@@ -7,7 +7,7 @@
   --spider-pad: clamp(6px, 1.5cqw, 13px);
   --spider-gap: clamp(2px, .8cqw, 7px);
   --spider-open: clamp(19px, 4.2cqw, 27px);
-  --spider-covered: clamp(6px, 1.8cqh, 10px);
+  --spider-back-step: clamp(15px, 3.5cqw, 24px);
   position: absolute;
   inset: 0;
   display: flex;
@@ -145,6 +145,7 @@
   overflow: auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: #9f956577 transparent;
 }
@@ -168,20 +169,17 @@
 }
 
 .spider-back {
-  height: var(--spider-covered);
-  border: 1px solid #d6c798a0;
-  border-bottom: 0;
-  background: repeating-linear-gradient(45deg, #693c33 0 4px, #543028 4px 8px);
-  box-shadow: inset 0 0 0 2px #744b3b, inset 0 -2px 5px #26181199;
+  aspect-ratio: var(--spider-aspect);
+  background: transparent;
 }
 
-.spider-back:last-child {
-  height: auto;
-  aspect-ratio: var(--spider-aspect, 76 / 108);
-  border-bottom: 1px solid #d6c798a0;
+.spider-back:not(:last-child) {
+  /* 叠放的是完整牌背，后牌只遮住下半部，不改变前牌自身尺寸。 */
+  margin-block-end: min(0px, calc(var(--spider-back-step) - 100% / var(--spider-aspect)));
 }
 
 .spider-card,
+.spider-back,
 .spider-empty {
   padding: 0;
   overflow: hidden;
@@ -189,11 +187,18 @@
   touch-action: manipulation;
 }
 
-.spider-card {
+.spider-card,
+.spider-back {
   border: 0;
+}
+
+.spider-card {
   color: #24332d;
   background: transparent;
 }
+
+.spider-card:disabled,
+.spider-back { pointer-events: none; }
 
 .spider-card:last-child,
 .spider-empty {
@@ -205,14 +210,13 @@
   border-radius: 4px 4px 0 0;
 }
 
-.spider-card[data-spider-movable],
-.spider-empty,
-.spider-card[data-spider-target] { cursor: pointer; }
-
 .spider-card[data-spider-movable] {
   cursor: grab;
   touch-action: pan-y pinch-zoom;
 }
+
+.spider-empty:not(:disabled),
+.spider-card[data-spider-target] { cursor: pointer; }
 
 .spider-card[data-suit="heart"],
 .spider-card[data-suit="diamond"],
@@ -240,18 +244,23 @@
   inset: 0;
   display: block;
   box-sizing: border-box;
-  border: 1px solid #d6c798;
+  border: 1px solid #dac18b;
   border-radius: 4px;
-  background: repeating-linear-gradient(45deg, #754237 0 4px, #542e28 4px 8px);
-  box-shadow: inset 0 0 0 2px #a1744b, inset 0 0 0 4px #44251f, inset 0 0 0 5px #a1744b;
+  background:
+    repeating-linear-gradient(45deg, #deb27b37 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(-45deg, #deb27b30 0 1px, transparent 1px 6px),
+    linear-gradient(#713f34, #492720);
+  box-shadow: inset 0 0 0 2px #492820, inset 0 0 0 3px #ba8958;
 }
 
 .spider-card-back::after {
   content: "";
   position: absolute;
-  inset: 33% 32%;
-  border: 1px solid #dab679;
-  background: #643830;
+  inset: 5px auto auto calc(50% - 4px);
+  width: 6px;
+  height: 6px;
+  border: 1px solid #f1ce8f;
+  background: #482820;
   transform: rotate(45deg);
 }
 
@@ -397,7 +406,7 @@
 @container gamefield (max-height: 340px) {
   .spider-root {
     --spider-open: 20px;
-    --spider-covered: 6px;
+    --spider-back-step: clamp(14px, 7cqh, 20px);
     --spider-pad: 6px;
     gap: 5px;
   }
@@ -412,7 +421,7 @@
 }
 
 @container gamefield (max-height: 185px) {
-  .spider-root { --spider-pad: 5px; --spider-open: 18px; --spider-covered: 4px; }
+  .spider-root { --spider-pad: 5px; --spider-open: 18px; }
   .spider-toolbar, .spider-button { min-height: 30px; }
 }
 

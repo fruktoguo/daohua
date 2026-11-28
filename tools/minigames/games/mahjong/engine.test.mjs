@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chooseAiAction, createMatch, isWinning, TILE_NAMES } from './engine.mjs';
+import { interactionFor } from './game.mjs';
 
 const SEATS = [0, 1, 2, 3];
 const MODES = ['easy', 'normal', 'hard'];
@@ -340,4 +341,69 @@ test('三档固定种子连续出招均合法、守恒、收局；常见单次�
     t.diagnostic(`${mode}: ${timings.length} 次，P95 ${p95.toFixed(3)} ms`);
     assert.ok(p95 < 16, `${mode} 单次决策 P95 ${p95.toFixed(2)} ms`);
   }
+});
+
+test('交互投影保留同点数摸牌的独立槽；锁定与他家摸牌时没有可执行入口', () => {
+  const east = [31, 0, 31, 2, 31, 31, 5, 10, 0, 9, 16, 18, 24];
+  const matches = [6, 7].map(draw => arrangedMatch([[...east, 0]], { draws: [draw], seed: draw }));
+  const opening = matches[0].view(0);
+  const ready = interactionFor(opening);
+  assert.equal(ready.turn, 0);
+  assert.deepEqual(ready.hand.map(slot => slot.tile), [...east].sort((a, b) => a - b).concat(0));
+  assert.deepEqual(ready.hand.filter(slot => slot.tile === 0), [
+    { tile: 0, slot: 'hand-0', enabled: true }, { tile: 0, slot: 'hand-1', enabled: true },
+    { tile: 0, slot: 'drawn', enabled: true },
+  ]);
+  assert.deepEqual(ready.choices.map(({ label, tiles, enabled }) => [label, tiles, enabled]), [['暗杠', [31], true]]);
+  const locked = interactionFor(opening, true);
+  assert.ok(locked.hand.every(slot => !slot.enabled));
+  assert.equal(locked.choices[0].enabled, false);
+
+  for (const match of matches) discardDrawn(match);
+  assert.notEqual(matches[0].view(1).drawn, matches[1].view(1).drawn);
+  const waiting = interactionFor(matches[0].view(0));
+  assert.deepEqual(waiting, interactionFor(matches[1].view(0)));
+  assert.equal(waiting.turn, 1);
+  assert.ok(waiting.hand.every(slot => slot.slot !== 'drawn' && !slot.enabled));
+  assert.deepEqual(waiting.choices, []);
+});
+
+test('交互投影明确区分响应的组合与来源，生效或终局后撤掉旧按钮', () => {
+  function claimMatch() {
+    const east = [2, 3, 4, 4, 4, 5, 6, 7, 9, 10, 11, 31, 31, 33];
+    const match = arrangedMatch([east, null, null, [4]], { draws: [12, 14, 27] });
+    for (let step = 0; step < 3; step++) discardDrawn(match);
+    play(match, 3, discard(4));
+    return match;
+  }
+  const match = claimMatch();
+  const view = match.view(0);
+  const response = interactionFor(view);
+  assert.equal(response.turn, null);
+  assert.deepEqual(response.claim, { seat: 3, tile: 4, index: 0 });
+  assert.ok(response.hand.every(slot => !slot.enabled));
+  assert.deepEqual(response.choices.map(({ action, label, tiles, from }) => [action, label, tiles, from?.seat]), [
+    [hu, '胡', [4], 3], [{ kind: 'peng' }, '碰', [4], 3], [{ kind: 'gangOpen' }, '明杠', [4], 3],
+    ...[2, 3, 4].map(start => [{ kind: 'chi', start }, '吃', [start, start + 1, start + 2], 3]),
+    [pass, '过', [], undefined],
+  ]);
+  assert.ok(response.choices.every(choice => choice.enabled));
+  assert.ok(interactionFor(view, true).choices.every(choice => !choice.enabled));
+
+  play(match, 0, response.choices.find(choice => choice.action.start === 4).action);
+  respond(match);
+  const after = interactionFor(match.view(0));
+  assert.equal(after.turn, 0);
+  assert.equal(after.claim, null);
+  assert.ok(after.hand.every(slot => slot.enabled && slot.slot !== 'drawn'));
+  assert.deepEqual(after.choices, []);
+
+  const winning = claimMatch();
+  play(winning, 0, hu);
+  respond(winning);
+  const end = interactionFor(winning.view(0));
+  assert.equal(end.turn, null);
+  assert.equal(end.claim, null);
+  assert.ok(end.hand.every(slot => !slot.enabled));
+  assert.deepEqual(end.choices, []);
 });

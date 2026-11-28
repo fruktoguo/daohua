@@ -66,10 +66,15 @@
   line-height: 1;
 }
 
-.mahjong-seat--active .mahjong-seat-label {
+.mahjong-seat:is([data-turn], [data-winner]) .mahjong-seat-label {
   border-color: #d4ac65;
   background: #304937;
   box-shadow: 0 0 9px #d6ad6552;
+}
+
+.mahjong-seat[data-can-respond] .mahjong-seat-label {
+  border-color: #aedccd;
+  background: #244d42;
 }
 
 .mahjong-portrait {
@@ -190,7 +195,10 @@
   background: #11292049;
 }
 
-.mahjong-river--active { border-color: #bda2696e; }
+.mahjong-river[data-responding] {
+  border-color: #92c6b2;
+  background: #23504480;
+}
 
 .mahjong-river-wind {
   margin-top: 1px;
@@ -199,7 +207,7 @@
   text-align: center;
 }
 
-.mahjong-river--active .mahjong-river-wind { color: var(--mahjong-gold); }
+.mahjong-river[data-responding] .mahjong-river-wind { color: #c3eedf; }
 
 .mahjong-river-tiles {
   display: flex;
@@ -322,23 +330,35 @@
 .mahjong-arriving,
 .mahjong-table[data-mahjong-motion] .mahjong-actions { visibility: hidden; }
 
-.mahjong-tile--play {
+.mahjong-tile--play:enabled {
   cursor: pointer;
   touch-action: manipulation;
-  transition: transform 105ms ease-out;
+  transition: box-shadow 105ms ease-out;
 }
 
 @media (hover: hover) {
-  .mahjong-table:not([data-mahjong-motion]) .mahjong-tile--play:hover {
-    transform: translateY(-3px);
+  .mahjong-tile--play:enabled:hover {
     box-shadow: 0 1px 4px #071a16, 0 0 0 1px #f6d18f;
   }
 }
 
-.mahjong-tile--play:focus-visible,
-.mahjong-action:focus-visible {
+.mahjong-tile--play:enabled[aria-pressed="true"] {
+  z-index: 1;
+  border-color: #d49b45;
+  background: linear-gradient(155deg, #fff4c8, #f2d58c);
+  box-shadow: 0 0 0 2px #e7b967, 0 0 8px #e5c18899;
+}
+
+.mahjong-tile--play:disabled,
+.mahjong-action:disabled {
+  cursor: default;
+  filter: saturate(.72) brightness(.88);
+}
+
+.mahjong-tile--play:enabled:focus-visible,
+.mahjong-action:enabled:focus-visible {
   z-index: 2;
-  outline: 2px solid #ffce78;
+  outline: 2px solid #aedccd;
   outline-offset: 1px;
 }
 
@@ -354,8 +374,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 3px 9px;
+  gap: 3px;
+  padding: 3px 6px;
   min-height: 29px;
   min-width: 35px;
   border: 1px solid #b59969;
@@ -376,7 +396,7 @@
   font-weight: bold;
 }
 
-.mahjong-action:active { filter: brightness(1.2); }
+.mahjong-action:enabled:active { filter: brightness(1.2); }
 .mahjong-action-tiles { display: inline-flex; gap: 1px; }
 
 @container gamefield (max-width: 465px) {
@@ -424,5 +444,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mahjong-tile--play { transition: none; }
+  .mahjong-tile--play:enabled { transition: none; }
 }

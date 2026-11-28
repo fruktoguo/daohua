@@ -126,7 +126,7 @@ function boardArt() {
     <circle class="ludo-goal-bezel" cx="8" cy="8" r="1.31"/>
     <circle class="ludo-goal-hub" cx="8" cy="8" r=".16"/>
     <g class="ludo-aim" data-visible="false">
-      <polyline class="ludo-aim-shadow"/><polyline class="ludo-aim-line"/><circle class="ludo-aim-target" r=".49"/>
+      <polyline class="ludo-aim-shadow"/><polyline class="ludo-aim-line"/><circle class="ludo-aim-target" r=".56"/>
     </g>
   </svg>`;
 }
@@ -223,17 +223,18 @@ export function mountGame(ui, mode) {
   root.className = 'ludo-root';
   root.dataset.e2e = 'ludo';
   root.innerHTML = `<div class="ludo-board" data-e2e="ludo-board" role="group" aria-label="飞行棋棋盘">${boardArt()}</div>
-    <div class="ludo-controls" role="group" aria-label="回合操作">
+    <div class="ludo-controls" role="group" aria-label="回合操作" tabindex="-1">
       <div class="ludo-readout"><strong class="ludo-turn" data-e2e="ludo-turn"></strong><span class="ludo-note"></span></div>
       <div class="ludo-die" data-e2e="dice" role="img">${dieArt()}</div>
       <button type="button" class="ludo-roll" data-e2e="roll">掷骰</button>
-      <div class="ludo-choices" data-visible="false">${PIECES.map((piece) => (
-        `<button type="button" class="ludo-choice ludo-color-0" data-e2e="pick-piece" data-piece="${piece}" aria-label="走 ${piece + 1} 号飞机">${piece + 1}</button>`
+      <div class="ludo-choices" data-visible="false" role="group" aria-label="飞机编号">${PIECES.map((piece) => (
+        `<button type="button" class="ludo-choice ludo-color-0" data-e2e="pick-piece" data-piece="${piece}">${piece + 1}</button>`
       )).join('')}</div>
       <div class="ludo-event" aria-live="polite"></div>
     </div>`;
 
   const board = root.querySelector('.ludo-board');
+  const controls = root.querySelector('.ludo-controls');
   const rollButton = root.querySelector('.ludo-roll');
   const die = root.querySelector('.ludo-die');
   const dieAir = die.querySelector('.ludo-die-air');
@@ -249,13 +250,17 @@ export function mountGame(ui, mode) {
   const aimTarget = aim.querySelector('circle');
   const { motion } = ui;
   const goals = SEATS.map((seat) => board.querySelectorAll(`[data-ludo-goal="${seat}"]`));
+  const noHover = window.matchMedia('(hover: none)');
+  const selectable = new Map();
+  const preview = { pointer: null, keyboard: null };
+  let latestPreview = 'pointer';
+  let selected = null;
   let state = createState();
   let busy = false;
   let bonus = false;
   let lastEvent = '';
   let disposed = false;
   let timer = null;
-  let selectable = [];
 
   const seats = ui.players.map(({ name, src }, seat) => {
     const node = document.createElement('div');
@@ -298,34 +303,108 @@ export function mountGame(ui, mode) {
     return node;
   }));
   candidates.forEach(bindChoice);
-  rollButton.addEventListener('click', () => { if (state.turn === 0) void startRoll(); });
+  rollButton.addEventListener('click', (event) => {
+    if (rollButton.disabled) return;
+    keepKeyboardFocus(event);
+    if (selected === null) void startRoll();
+    else void startMove(selected);
+  });
+  root.addEventListener('keydown', (event) => {
+    if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+    if (event.key === 'Escape' && selected !== null) {
+      if (document.activeElement === rollButton) controls.focus({ preventScroll: true });
+      selected = null;
+      clearPreview();
+      showTurn(state.phase, state.turn);
+    }
+  });
+  window.addEventListener('blur', clearPreview);
+  document.addEventListener('visibilitychange', clearPreview);
 
   function bindChoice(node, piece) {
-    node.addEventListener('click', () => { if (state.turn === 0 && !node.disabled) void startMove(piece); });
-    node.addEventListener('pointerenter', () => showAim(piece));
-    node.addEventListener('focus', () => showAim(piece));
-    node.addEventListener('pointerleave', clearAim);
-    node.addEventListener('blur', clearAim);
+    node.addEventListener('click', (event) => {
+      if (node.disabled || !selectable.has(piece)) return;
+      // 无悬停时先展示路线；两个入口都确认同一架飞机，不各自保留选择。
+      const needsPreview = event.pointerType === 'touch' || event.pointerType === 'pen' || (event.detail > 0 && noHover.matches);
+      if (selected !== piece && (selected !== null || needsPreview)) {
+        selected = piece;
+        updateAim();
+        showTurn(state.phase, state.turn);
+        return;
+      }
+      keepKeyboardFocus(event);
+      void startMove(piece);
+    });
+    node.addEventListener('pointerenter', (event) => {
+      if (event.pointerType !== 'touch') setPreview('pointer', node, piece);
+    });
+    node.addEventListener('focus', () => {
+      if (node.matches(':focus-visible')) setPreview('keyboard', node, piece);
+    });
+    const leavePointer = (event) => {
+      if (event.pointerType !== 'touch') leavePreview('pointer', node);
+    };
+    node.addEventListener('pointerleave', leavePointer);
+    node.addEventListener('pointercancel', leavePointer);
+    node.addEventListener('blur', () => leavePreview('keyboard', node));
   }
 
-  function clearAim() {
-    aim.dataset.visible = 'false';
+  function keepKeyboardFocus(event) {
+    // 原生按钮禁用会丢失焦点；焦点暂留在操作区，玩家移走后不抢回来。
+    if (event.detail === 0 && document.activeElement === event.currentTarget) {
+      controls.focus({ preventScroll: true });
+    }
   }
 
-  function showAim(piece) {
-    const move = selectable.find((candidate) => candidate.piece === piece);
-    if (!move) return;
-    const points = [move.from, ...move.steps.map(({ position }) => position)]
-      .map((position) => positionOnBoard(0, piece, position));
+  function setPreview(source, node, piece) {
+    if (!selectable.has(piece)) return;
+    preview[source] = { node, piece };
+    latestPreview = source;
+    updateAim();
+  }
+
+  function leavePreview(source, node) {
+    if (preview[source]?.node !== node) return;
+    preview[source] = null;
+    updateAim();
+  }
+
+  function clearPreview() {
+    preview.pointer = preview.keyboard = null;
+    updateAim();
+  }
+
+  function updateAim() {
+    const fallback = latestPreview === 'pointer' ? preview.keyboard : preview.pointer;
+    const piece = selected ?? (preview[latestPreview] ?? fallback)?.piece;
+    const move = selectable.get(piece);
+    for (const id of PIECES) {
+      const active = String(move?.piece === id);
+      const picked = selected === id;
+      for (const node of [pieces[0][id], candidates[id]]) {
+        node.dataset.active = active;
+        node.dataset.selected = String(picked);
+        if (picked) node.setAttribute('aria-current', 'true');
+        else node.removeAttribute('aria-current');
+      }
+    }
+    aim.dataset.visible = String(Boolean(move));
+    aim.dataset.selected = String(selected !== null);
+    if (!move) {
+      for (const line of aimLines) line.removeAttribute('points');
+      aimTarget.removeAttribute('cx');
+      aimTarget.removeAttribute('cy');
+      return;
+    }
+    const from = arrangePieces(state.pieces)[0][piece].point;
+    const points = [from, ...move.steps.map(({ position }) => positionOnBoard(0, piece, position))];
     for (const line of aimLines) line.setAttribute('points', pathThrough(points));
     const [x, y] = points.at(-1);
     aimTarget.setAttribute('cx', x);
     aimTarget.setAttribute('cy', y);
-    aim.dataset.visible = 'true';
   }
 
   function renderPieces(fleets, layout = arrangePieces(fleets)) {
-    const legalIds = new Set(selectable.map(({ piece }) => piece));
     fleets.forEach((fleet, seat) => {
       const finished = fleet.filter((position) => position === FINISH).length;
       seats[seat].tally.textContent = `${finished}/${PIECE_COUNT}`;
@@ -334,20 +413,27 @@ export function mountGame(ui, mode) {
       goals[seat].forEach((mark, piece) => { mark.dataset.filled = String(piece < finished); });
       fleet.forEach((position, piece) => {
         const node = pieces[seat][piece];
-        const enabled = seat === 0 && legalIds.has(piece);
+        const enabled = seat === 0 && selectable.has(piece);
         node.disabled = !enabled;
         node.dataset.legal = String(enabled);
         node.dataset.position = position;
         node.dataset.zone = zone(position);
         node.hidden = position === FINISH;
+        if (seat === 0) {
+          const choice = candidates[piece];
+          choice.disabled = !enabled;
+          choice.dataset.legal = node.dataset.legal;
+          choice.dataset.zone = node.dataset.zone;
+          const availability = node.hidden ? '，已归巢' : enabled ? '，可走' : '，不可走';
+          choice.setAttribute('aria-label', `${piece + 1} 号飞机${availability}`);
+        }
         if (node.hidden) return;
         const { point, stacked } = layout[seat][piece];
         node.dataset.stacked = String(stacked);
         setPosition(node, point);
       });
     });
-    candidates.forEach((node, piece) => { node.disabled = !legalIds.has(piece); });
-    candidateBar.dataset.visible = String(selectable.length > 0);
+    candidateBar.dataset.visible = String(selectable.size > 0);
   }
 
   function highlightSeat(turn) {
@@ -360,28 +446,46 @@ export function mountGame(ui, mode) {
     dieCube.style.transform = dieAngle(...DIE_REST[value ?? 0]);
   }
 
-  function paint(shown = state, phase = shown.phase, shownTurn = shown.turn) {
-    selectable = !busy && phase === 'move' && shownTurn === 0 ? legalMoves(state) : [];
+  function showTurn(phase, turn) {
+    const human = turn === 0;
     const label = phase === 'finished' ? '获胜'
       : phase === 'rolling' ? '掷骰中'
       : phase === 'passing' ? '无棋可走'
-      : phase === 'moving' ? '行棋'
-      : phase === 'move' ? '选棋'
+      : phase === 'handoff' ? '交接中'
+      : phase === 'moving' ? '行棋中'
+      : !human ? (bonus ? '待加掷' : '思考中')
+      : phase === 'move' ? (selected === null ? '选飞机' : `${selected + 1}号已选`)
       : bonus ? '加掷' : '待掷骰';
     root.dataset.phase = phase;
-    root.dataset.turn = shownTurn;
-    root.dataset.winner = shown.winner ?? '';
-    const name = ui.players[shownTurn].name;
-    turnName.className = `ludo-turn ludo-color-${shownTurn}`;
+    root.dataset.turn = turn;
+    const name = ui.players[turn].name;
+    turnName.className = `ludo-turn ludo-color-${turn}`;
     turnName.textContent = name;
     note.textContent = label;
-    event.textContent = lastEvent;
-    highlightSeat(shownTurn);
-    rollButton.disabled = busy || phase !== 'roll' || shownTurn !== 0;
-    showDie(shown.die);
-    clearAim();
-    renderPieces(shown.pieces);
+    highlightSeat(turn);
+    const action = busy || !human ? '' : phase === 'roll' ? 'roll' : phase === 'move' && selected !== null ? 'move' : '';
+    rollButton.dataset.action = action;
+    rollButton.disabled = action === '';
+    rollButton.textContent = action === 'move' ? '行棋' : action === 'roll' && bonus ? '再掷' : '掷骰';
     ui.setStatus(`${name} · ${label}`);
+  }
+
+  function showEvent(text) {
+    if (event.textContent !== text) event.textContent = text;
+  }
+
+  function paint(shown = state, phase = shown.phase, shownTurn = shown.turn) {
+    selectable.clear();
+    if (!busy && phase === 'move' && shownTurn === 0) {
+      for (const move of legalMoves(state)) selectable.set(move.piece, move);
+    }
+    selected = null;
+    clearPreview();
+    showTurn(phase, shownTurn);
+    root.dataset.winner = shown.winner ?? '';
+    showEvent(phase === 'passing' ? '' : lastEvent);
+    showDie(shown.die);
+    renderPieces(shown.pieces);
   }
 
   function currentRound() {
@@ -410,12 +514,15 @@ export function mountGame(ui, mode) {
       });
       return;
     }
+    if (state.turn === 0 && document.activeElement === controls) {
+      const next = state.phase === 'move' ? candidates.find((node) => !node.disabled) : rollButton;
+      next.focus({ preventScroll: true });
+    }
     if (score) ui.play('score');
     scheduleCpu();
   }
 
   function seatPulse(fx, turn, victory = false) {
-    highlightSeat(turn);
     return fx.animate(seats[turn].halo, [
       { transform: 'scale(.88)', opacity: 0 },
       { transform: 'scale(1.03)', opacity: 1, offset: .27 },
@@ -469,6 +576,7 @@ export function mountGame(ui, mode) {
     lastEvent = '';
     ui.play('deal');
     paint(before, 'rolling');
+    if (state.phase !== 'move') lastEvent = `${ui.players[before.turn].name}无棋可走`;
     try {
       await motion.run(async (fx) => {
         if (fx.cancelled) return;
@@ -476,7 +584,11 @@ export function mountGame(ui, mode) {
         if (fx.cancelled || state.phase === 'move') return;
         paint(state, 'passing', before.turn);
         await fx.wait(120);
-        if (!fx.cancelled) await seatPulse(fx, state.turn);
+        if (!fx.cancelled) {
+          showTurn('handoff', state.turn);
+          showEvent(lastEvent);
+          await seatPulse(fx, state.turn);
+        }
       });
     } finally {
       if (currentRound()) settleAction();
@@ -502,7 +614,7 @@ export function mountGame(ui, mode) {
     for (const [index, { position, kind }] of move.steps.entries()) {
       const slot = index === move.steps.length - 1 ? finalLocation : null;
       const to = rectAt(slot?.point ?? positionOnBoard(actor, move.piece, position));
-      if (event.textContent !== PHASE_LABEL[kind]) event.textContent = PHASE_LABEL[kind];
+      showEvent(PHASE_LABEL[kind]);
       await flyPlane(fx, piece, kind, from, to, unit, slot?.stacked ? stackScale : 1);
       if (fx.cancelled) return;
       from = to;
@@ -521,7 +633,7 @@ export function mountGame(ui, mode) {
     for (const victim of victims) victim.dataset.airborne = 'true';
     renderPieces(state.pieces, targetLayout);
     delete piece.dataset.airborne;
-    event.textContent = lastEvent;
+    showEvent(lastEvent);
     if (victims.length) {
       await Promise.all([
         fx.burst(from, { color: '#9f3b29', count: 6, radius: unit * .9, duration: 280 }),
@@ -534,6 +646,7 @@ export function mountGame(ui, mode) {
     }
     if (fx.cancelled) return;
     const victory = state.phase === 'finished';
+    if (state.turn !== actor) showTurn('handoff', state.turn);
     await Promise.all([
       ...(mark ? [fx.burst(mark, {
         color: GOLD, count: victory ? 8 : 4, radius: unit * (victory ? 1.58 : .72), duration: victory ? 410 : 235,
@@ -552,10 +665,14 @@ export function mountGame(ui, mode) {
     state = next;
     busy = true;
     bonus = state.turn === before.turn && state.phase !== 'finished';
+    lastEvent = '';
     paint(before, 'moving');
     const kind = move.steps.at(-1).kind;
-    lastEvent = victims.length ? `撞回 ×${victims.length}`
-      : move.to === FINISH ? '归巢' : kind === 'step' ? '' : PHASE_LABEL[kind];
+    const name = ui.players[before.turn].name;
+    const stack = state.pieces[before.turn].filter((position) => position === move.to).length;
+    lastEvent = victims.length ? `${name}撞回 ×${victims.length}`
+      : move.to === FINISH ? `${name}${id + 1}号归巢`
+      : stack > 1 ? `${name}叠子 ×${stack}` : kind === 'step' ? '' : `${name}${PHASE_LABEL[kind]}`;
     ui.play('move');
     try {
       await motion.run((fx) => presentMove(fx, before, move, piece, victims));
@@ -573,6 +690,8 @@ export function mountGame(ui, mode) {
   return () => {
     disposed = true;
     window.clearTimeout(timer);
+    window.removeEventListener('blur', clearPreview);
+    document.removeEventListener('visibilitychange', clearPreview);
     root.remove();
   };
 }

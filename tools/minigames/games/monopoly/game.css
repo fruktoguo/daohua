@@ -106,6 +106,7 @@
   line-height: 1.06;
   white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -123,10 +124,30 @@
 .monopoly-tile[data-kind='tax'],
 .monopoly-tile[data-kind='rest'] { background: linear-gradient(145deg, #555f43, #334332); }
 .monopoly-tile[data-kind='event'] { background: linear-gradient(145deg, #335956, #234744); }
-.monopoly-tile[aria-pressed='true'] { box-shadow: inset 0 0 0 1px #bbd3b8; }
-.monopoly-tile[data-landed] { box-shadow: inset 0 0 0 2px #f1d88e; background: linear-gradient(145deg, #526a49, #36593e); }
-.monopoly-tile[data-upgradeable] .monopoly-tile-value { color: #fae3a1; }
-.monopoly-tile-name { font-size: clamp(10px, 2.8cqmin, 14px); font-weight: 650; }
+.monopoly-tile[aria-pressed='true'] { box-shadow: inset 0 0 0 2px #98efd5; }
+.monopoly-tile[data-landed] { background: linear-gradient(145deg, #695d39, #49452c); }
+.monopoly-tile-cues { position: absolute; inset: 0; pointer-events: none; }
+.monopoly-tile[data-landed] .monopoly-tile-cues::before {
+  content: '';
+  position: absolute;
+  inset: auto 3px 5px auto;
+  inline-size: 5px;
+  block-size: 5px;
+  border-radius: 50%;
+  background: #ffe29b;
+}
+.monopoly-tile[data-upgradeable] .monopoly-tile-cues::after {
+  content: '';
+  position: absolute;
+  inset: auto auto 5px 4px;
+  inline-size: 6px;
+  block-size: 6px;
+  border: solid #98efd5;
+  border-width: 2px 0 0 2px;
+  transform: rotate(45deg);
+}
+.monopoly-tile-name { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; font-size: clamp(10px, 2.8cqmin, 14px); font-weight: 650; }
+.monopoly-tile > span { pointer-events: none; }
 .monopoly-tile-value { color: #d1e2ce; font-size: clamp(9px, 2.55cqmin, 12px); }
 .monopoly-tile[data-kind='start'] .monopoly-tile-value,
 .monopoly-tile[data-kind='event'] .monopoly-tile-value { color: #f5d88c; }
@@ -213,12 +234,16 @@
 }
 
 .monopoly-primary { background: linear-gradient(145deg, #f1d995, #c5a554); border-color: #f1d895; color: #23352a; }
+.monopoly-action:is([data-e2e='buy'], [data-e2e='upgrade']) { padding-inline: 6px; }
+.monopoly-action-cost { font-size: .82em; }
+.monopoly-action:disabled { background: #243e35; border-color: #506257; color: #a2afa1; cursor: not-allowed; }
 .monopoly-action[hidden], .monopoly-pawn[hidden] { display: none; }
+.monopoly-actions:focus-visible { outline: 1px dashed #b0c5ad; outline-offset: 2px; }
 .monopoly-action:focus-visible { outline: 2px solid #fff0bd; outline-offset: 2px; }
 .monopoly-tile:focus-visible { z-index: 1; outline: 2px solid #fff0bd; outline-offset: -3px; }
 
 @media (hover: hover) {
-  .monopoly-action:hover, .monopoly-tile:hover { filter: brightness(1.16); }
+  .monopoly-action:not(:disabled):hover, .monopoly-tile:hover { filter: brightness(1.16); }
 }
 
 .monopoly-pieces { position: absolute; z-index: 2; inset: 0; pointer-events: none; }
@@ -279,6 +304,25 @@
   }
   .monopoly-seats { order: 1; inline-size: 110px; grid-template-columns: minmax(0, 1fr); }
   .monopoly-seat { min-block-size: 40px; }
+}
+
+@container gamefield (min-width: 300px) and (max-height: 260px) {
+  /* 矮窗口把座位排在棋盘侧边，给环形点按区和中央操作留出高度。 */
+  .monopoly-table {
+    --monopoly-board-width: min(100cqw - 106px, 133cqh - 4px);
+    --monopoly-board-height: min(100cqh - 4px, var(--monopoly-board-width));
+    flex-direction: row;
+    gap: 6px;
+    padding: 2px;
+  }
+  .monopoly-seats { order: 1; inline-size: 96px; grid-template-columns: minmax(0, 1fr); }
+  .monopoly-seat { min-block-size: 28px; }
+  .monopoly-tile { padding-block: 1px 4px; }
+  .monopoly-hub { gap: 2px; padding: 2px; }
+  .monopoly-deed { gap: 1px; }
+  .monopoly-deed-name { font-size: 14px; }
+  .monopoly-actions { gap: 3px; min-block-size: 28px; }
+  .monopoly-action { min-inline-size: 42px; min-block-size: 28px; padding: 2px 4px; font-size: 11px; }
 }
 
 @container gamefield (max-width: 460px) and (min-height: 530px) {

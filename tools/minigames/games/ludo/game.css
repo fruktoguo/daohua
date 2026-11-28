@@ -76,7 +76,8 @@
 .ludo-aim-shadow, .ludo-aim-line { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 .ludo-aim-shadow { stroke: #f9e9b6; stroke-width: .17; }
 .ludo-aim-line { stroke: #653628; stroke-width: .076; stroke-dasharray: .10 .10; }
-.ludo-aim-target { fill: #ffefb33c; stroke: #683522; stroke-width: .085; }
+.ludo-aim[data-selected="true"] .ludo-aim-line { stroke-width: .11; }
+.ludo-aim-target { fill: #ffefb374; stroke: #683522; stroke-width: .10; }
 
 .ludo-seat {
   position: absolute;
@@ -140,7 +141,6 @@
   aspect-ratio: 1;
   border: 0;
   padding: 0;
-  border-radius: 50%;
   background: transparent;
   color: #fffae6;
   opacity: 1;
@@ -149,7 +149,7 @@
   touch-action: manipulation;
 }
 
-.ludo-piece[data-stacked="true"] { width: calc(100% * var(--ludo-stack-ratio)); }
+.ludo-piece[data-stacked="true"] { width: calc(100% * var(--ludo-stack-ratio)); border-radius: 50%; }
 .ludo-piece[hidden] { display: none; }
 .ludo-piece[data-airborne="true"] { visibility: hidden; }
 .ludo-piece[data-legal="true"] { z-index: 4; cursor: pointer; pointer-events: auto; }
@@ -181,7 +181,20 @@
   font: 700 clamp(6px, calc(var(--ludo-size) * .019), 11px)/1 system-ui, sans-serif;
 }
 
-.ludo-piece[data-stacked="true"] .ludo-piece-number { display: none; }
+.ludo-piece[data-stacked="true"] .ludo-token svg { display: none; }
+.ludo-piece[data-stacked="true"] .ludo-piece-number {
+  position: static;
+  aspect-ratio: auto;
+  background: none;
+  box-shadow: none;
+  font-size: clamp(6px, calc(var(--ludo-size) * .021), 11px);
+}
+
+.ludo-root[data-phase="move"][data-turn="0"] .ludo-piece[data-seat="0"][data-legal="false"] .ludo-token {
+  filter: saturate(.55);
+  opacity: .74;
+}
+
 .ludo-piece[data-legal="true"] .ludo-token {
   box-shadow: 0 0 0 1px #fff3ba, 0 0 0 2px #6d421c, 0 0 0 4px #ffd97c, 0 0 9px 3px #ad682ba6;
 }
@@ -190,7 +203,8 @@
   box-shadow: 0 0 0 1px #6d421c, 0 0 0 2px #ffe686, 0 0 6px 2px #ad682bb7;
 }
 
-.ludo-piece[data-legal="true"]:hover .ludo-token { filter: brightness(1.23); }
+.ludo-piece[data-active="true"] { z-index: 5; }
+.ludo-piece[data-active="true"] .ludo-token { filter: brightness(1.28); }
 .ludo-piece:focus-visible { z-index: 6; outline: 2px solid #452c1f; outline-offset: 4px; }
 
 .ludo-fx-plane {
@@ -220,6 +234,7 @@
   text-align: center;
 }
 
+.ludo-controls:focus-visible { outline: 1px solid #c69b55; outline-offset: 3px; border-radius: 6px; }
 .ludo-readout { grid-area: readout; display: grid; justify-items: center; gap: 4px; width: 100%; min-width: 0; }
 .ludo-turn {
   max-width: 100%;
@@ -290,6 +305,7 @@
 .ludo-die[data-value=""]:not([data-tumbling]) .ludo-die-face[data-face="1"] .ludo-pip--on { opacity: .25; }
 
 .ludo-roll, .ludo-choice {
+  position: relative;
   box-sizing: border-box;
   display: grid;
   place-items: center;
@@ -312,6 +328,7 @@
 }
 
 .ludo-roll:disabled { border-color: #9f986e; background: #7c8165; color: #fff5d5; cursor: default; box-shadow: none; }
+.ludo-roll[data-action="move"] { box-shadow: 0 0 0 1px #ffe8a2, 0 2px 6px #101e13a3; }
 .ludo-event { grid-area: event; min-height: 1.2em; color: #f0d598; white-space: nowrap; }
 .ludo-choices { grid-area: picks; display: grid; grid-template-columns: repeat(2, auto); justify-content: center; gap: 4px; }
 .ludo-choices[data-visible="false"] { visibility: hidden; }
@@ -325,9 +342,35 @@
   font: 750 14px/1 system-ui, sans-serif;
 }
 
-.ludo-choice:disabled { opacity: .47; cursor: default; }
-.ludo-roll:not(:disabled):hover, .ludo-choice:not(:disabled):hover { filter: brightness(1.14); }
+.ludo-choice:disabled { border: 1px dashed #8d896b; color: #c4ba9e; background: #283c33; cursor: default; }
+.ludo-choice[data-zone="finished"]::after {
+  content: '✓';
+  position: absolute;
+  inset: auto 3px 2px auto;
+  color: #c4d3af;
+  font-size: 9px;
+}
+
+.ludo-choice[data-legal="true"] { border-color: #ffe097; box-shadow: 0 0 0 1px #a36128; }
+.ludo-choice[data-active="true"] { background: #f0d693; color: #432a1c; }
 .ludo-roll:focus-visible, .ludo-choice:focus-visible { outline: 2px solid #fff1ad; outline-offset: 2px; }
+
+@media (hover: hover) {
+  .ludo-roll:not(:disabled):hover { filter: brightness(1.14); }
+}
+
+@media (pointer: coarse) {
+  /* 拾取范围伸到现有间隙中，不挤棋盘，也不盖住邻号或同格叠子。 */
+  .ludo-roll:not(:disabled)::before,
+  .ludo-choice[data-legal="true"]::before,
+  .ludo-piece[data-legal="true"][data-zone="hangar"]::before {
+    content: '';
+    position: absolute;
+    inset: -3px;
+  }
+  .ludo-choice[data-legal="true"]::before { inset: calc(-1 * var(--ludo-choice-touch, 3px)); }
+  .ludo-piece[data-legal="true"][data-zone="hangar"]::before { inset: -12%; }
+}
 
 @container gamefield (orientation: portrait) {
   .ludo-root {
@@ -342,7 +385,7 @@
     gap: 3px 12px;
   }
 
-  .ludo-choices { grid-template-columns: repeat(4, auto); gap: 6px; }
+  .ludo-choices { --ludo-choice-touch: 4px; grid-template-columns: repeat(4, auto); gap: 6px; }
 }
 
 @container gamefield (max-height: 310px) {

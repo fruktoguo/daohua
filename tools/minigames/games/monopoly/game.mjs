@@ -67,6 +67,25 @@ function cellValue(tile) {
   return tile.kind === 'event' ? '✦' : '·';
 }
 
+export function turnControls(state, selected, moving) {
+  const phaseActions = moving ? [] : legalActions(state);
+  const humanActions = state.seat === 0 ? phaseActions : [];
+  return {
+    phaseActions,
+    enabled: humanActions.filter(action => action.type !== 'upgrade' || action.tile === selected),
+    upgradeable: humanActions.flatMap(action => action.type === 'upgrade' ? [action.tile] : []),
+  };
+}
+
+function setActionTarget(button, verb, tile, amount) {
+  const [label, cost] = button.children;
+  label.textContent = tile ? `${verb} ${tile.name}` : verb;
+  cost.textContent = tile ? `−${amount}` : '';
+  cost.hidden = !tile;
+  if (tile) button.setAttribute('aria-label', `${label.textContent}，花费 ${amount}`);
+  else button.removeAttribute('aria-label');
+}
+
 export function mountGame(ui, mode) {
   const state = createGame();
   const root = document.createElement('section');
@@ -79,16 +98,16 @@ export function mountGame(ui, mode) {
           <span class="monopoly-counter" data-e2e="monopoly-round"></span>
           <span class="monopoly-dice" data-e2e="monopoly-dice" role="img"></span>
         </div>
-        <div class="monopoly-deed" data-e2e="monopoly-detail">
+        <div class="monopoly-deed" id="monopoly-detail" data-e2e="monopoly-detail">
           <strong class="monopoly-deed-name"></strong>
           <span class="monopoly-deed-meta"></span>
         </div>
         <div class="monopoly-log" data-e2e="monopoly-log" role="status"></div>
-        <div class="monopoly-actions">
+        <div class="monopoly-actions" role="group" aria-label="回合操作" tabindex="-1">
           <button type="button" class="monopoly-action monopoly-primary" data-e2e="roll">掷骰</button>
-          <button type="button" class="monopoly-action monopoly-primary" data-e2e="buy">买地</button>
+          <button type="button" class="monopoly-action monopoly-primary" data-e2e="buy"><span>买地</span><span class="monopoly-action-cost" hidden></span></button>
           <button type="button" class="monopoly-action" data-e2e="pass">略过</button>
-          <button type="button" class="monopoly-action monopoly-primary" data-e2e="upgrade">升级</button>
+          <button type="button" class="monopoly-action monopoly-primary" data-e2e="upgrade"><span>升级</span><span class="monopoly-action-cost" hidden></span></button>
           <button type="button" class="monopoly-action" data-e2e="end">结束回合</button>
         </div>
       </div>
@@ -103,7 +122,9 @@ export function mountGame(ui, mode) {
   const deedName = find('.monopoly-deed-name');
   const deedMeta = find('.monopoly-deed-meta');
   const log = find('.monopoly-log');
-  const actions = [...find('.monopoly-actions').children];
+  const actionRow = find('.monopoly-actions');
+  const actions = [...actionRow.children];
+  const buyButton = actions.find(button => button.dataset.e2e === 'buy');
   const upgradeButton = actions.find(button => button.dataset.e2e === 'upgrade');
   const seatName = seat => ui.players[seat].name;
   const diceCubes = [0, 1].map(index => {
@@ -158,13 +179,13 @@ export function mountGame(ui, mode) {
     return pawn;
   });
 
-  let selected = 0;
+  let inspected;
   let landed = 0;
   let timer;
   let moving = false;
   let closed = false;
   let resultShown = false;
-  let selectedUpgrade;
+  const selectedTile = () => inspected ?? landed;
   const inactive = () => closed || ui.motion.disposed;
   const cells = BOARD.map((tile, index) => {
     const cell = document.createElement('button');
@@ -173,13 +194,14 @@ export function mountGame(ui, mode) {
     cell.dataset.e2e = 'monopoly-tile';
     cell.dataset.tile = index;
     cell.dataset.kind = tile.kind;
+    cell.setAttribute('aria-controls', 'monopoly-detail');
     const [x, y] = gridPosition(index);
     cell.style.gridArea = `${y + 1} / ${x + 1}`;
     if (tile.kind === 'property') cell.style.setProperty('--monopoly-group', GROUP_COLORS[tile.group]);
-    cell.innerHTML = `<span class="monopoly-tile-name">${tile.name}</span><span class="monopoly-tile-value">${cellValue(tile)}</span><span class="monopoly-level" aria-hidden="true"></span>`;
+    cell.innerHTML = `<span class="monopoly-tile-name">${tile.name}</span><span class="monopoly-tile-value">${cellValue(tile)}</span><span class="monopoly-tile-cues" aria-hidden="true"></span><span class="monopoly-level" aria-hidden="true"></span>`;
     cell.addEventListener('click', () => {
-      if (moving || inactive()) return;
-      selected = index;
+      if (inactive()) return;
+      inspected = index;
       renderDetail();
       renderControls();
     });
@@ -203,40 +225,48 @@ export function mountGame(ui, mode) {
   }
 
   function renderDetail() {
-    const tile = BOARD[selected];
-    const deed = state.deeds[selected];
-    deedName.textContent = tile.name;
-    if (tile.kind === 'property') {
-      const owner = deed.owner === null ? '无主' : seatName(deed.owner);
-      deedMeta.textContent = `地价 ${tile.price} · 租金 ${rentAt(state, selected)} · ${owner}${deed.level ? ` ${deed.level} 级` : ''}`;
-    } else {
-      deedMeta.textContent = tile.kind === 'start' || tile.kind === 'tax' ? cellValue(tile) : '';
-    }
+    const selected = selectedTile();
+    deedName.textContent = BOARD[selected].name;
+    // 引擎先推进、动画后结算；查阅地契始终读取与棋盘和现金同步的已显示内容。
+    deedMeta.textContent = cells[selected].detail;
     cells.forEach(({ cell }, index) => cell.setAttribute('aria-pressed', String(index === selected)));
   }
 
   function renderControls() {
-    const playable = state.seat === 0 && !moving ? legalActions(state) : [];
-    const upgrades = playable.filter(action => action.type === 'upgrade');
-    selectedUpgrade = upgrades.find(action => action.tile === selected) ?? upgrades[0];
-    if (selectedUpgrade) {
-      const tile = BOARD[selectedUpgrade.tile];
-      upgradeButton.textContent = `升级 ${tile.name}`;
-      upgradeButton.title = `花费 ${tile.build}`;
+    const { phaseActions, enabled, upgradeable } = turnControls(state, selectedTile(), moving);
+    actionRow.setAttribute('aria-busy', String(moving));
+    for (const button of actions) {
+      const type = button.dataset.e2e;
+      button.disabled = !enabled.some(action => action.type === type);
+      // 动画期间只锁住现有按钮，不提前显示下一阶段（例如掷骰尚未落格时的买地）。
+      if (!moving) button.hidden = !phaseActions.some(action => action.type === type);
     }
-    for (const button of actions) button.hidden = !playable.some(action => action.type === button.dataset.e2e);
-    const available = new Set(upgrades.map(action => action.tile));
-    cells.forEach(({ cell }, index) => cell.toggleAttribute('data-upgradeable', available.has(index)));
+    if (!moving) {
+      const purchase = state.phase === 'purchase' ? BOARD[state.players[state.seat].position] : undefined;
+      setActionTarget(buyButton, '买地', purchase, purchase?.price);
+      const upgrade = enabled.find(action => action.type === 'upgrade');
+      const tile = upgrade && BOARD[upgrade.tile];
+      setActionTarget(upgradeButton, '升级', tile, tile?.build);
+    }
+    cells.forEach(({ cell }, index) => {
+      const available = upgradeable.includes(index);
+      cell.toggleAttribute('data-upgradeable', available);
+      cell.setAttribute('aria-label', `${cell.title}${available ? ' · 可升级' : ''}`);
+    });
   }
 
   function render() {
+    root.dataset.phase = state.phase;
     counter.textContent = `第 ${state.round}/${MAX_ROUNDS} 轮`;
     renderDice();
     const holdings = [0, 0, 0, 0];
-    cells.forEach(({ cell, level }, index) => {
+    cells.forEach((view, index) => {
+      const { cell, level } = view;
       const deed = state.deeds[index];
       const tile = BOARD[index];
       cell.toggleAttribute('data-landed', landed === index);
+      if (landed === index) cell.setAttribute('aria-current', 'location');
+      else cell.removeAttribute('aria-current');
       if (deed) {
         if (deed.owner === null) {
           delete cell.dataset.owner;
@@ -247,12 +277,12 @@ export function mountGame(ui, mode) {
           cell.style.setProperty('--monopoly-owner', SEAT_COLORS[deed.owner]);
         }
         level.textContent = '◆'.repeat(deed.level);
-        const owner = deed.owner === null ? '无主' : seatName(deed.owner);
-        cell.title = `${tile.name} · 地价 ${tile.price} · 租金 ${rentAt(state, index)} · ${owner}${deed.level ? ` · ${deed.level} 级` : ''}`;
+        const owner = deed.owner === null ? '无主' : `${seatName(deed.owner)} ${deed.level} 级`;
+        view.detail = `地价 ${tile.price} · 租金 ${rentAt(state, index)} · ${owner}`;
       } else {
-        cell.title = `${tile.name} ${cellValue(tile)}`;
+        view.detail = tile.kind === 'start' || tile.kind === 'tax' ? cellValue(tile) : '';
       }
-      cell.setAttribute('aria-label', `${cell.title}${landed === index ? ' · 当前落点' : ''}`);
+      cell.title = view.detail ? `${tile.name} · ${view.detail}` : tile.name;
     });
     state.players.forEach((player, seat) => {
       const { badge, cash, holdings: deedCount } = badges[seat];
@@ -433,6 +463,8 @@ export function mountGame(ui, mode) {
         if (move) {
           ui.play('move');
           ui.setStatus(`${seatName(move.seat)} · 掷出 ${move.dice.join(' + ')}`);
+        } else {
+          ui.setStatus(`${seatName(effects[0].seat)} · 结算中`);
         }
         await ui.motion.run(async fx => {
           if (fx.cancelled) return;
@@ -454,7 +486,7 @@ export function mountGame(ui, mode) {
       if (!inactive()) {
         moving = false;
         root.removeAttribute('data-moving');
-        if (move) selected = landed = move.to;
+        if (move) landed = move.to;
         showEffects(effects);
         render();
         advance();
@@ -462,10 +494,14 @@ export function mountGame(ui, mode) {
     }
   }
 
-  for (const button of actions) button.addEventListener('click', () => {
-    if (inactive() || moving || button.hidden || state.seat !== 0) return;
-    const type = button.dataset.e2e;
-    void run(type === 'upgrade' ? selectedUpgrade : { type });
+  for (const button of actions) button.addEventListener('click', event => {
+    if (inactive() || button.disabled || event.detail > 1) return;
+    const { enabled } = turnControls(state, selectedTile(), moving);
+    const action = enabled.find(candidate => candidate.type === button.dataset.e2e);
+    if (!action) return;
+    // 用键盘操作后把焦点留在操作区，不自动把长按 Enter 送进下一阶段。
+    if (event.detail === 0 && root.ownerDocument.activeElement === button) actionRow.focus({ preventScroll: true });
+    void run(action);
   });
   ui.field.append(root);
   render();

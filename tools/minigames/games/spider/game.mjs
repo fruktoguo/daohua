@@ -51,16 +51,25 @@ const corner = (rank, suit) => `<span class="spider-corner" aria-hidden="true">$
 const faces = new Map(Object.keys(SUITS).map(suit => [suit, Array.from({ length: 13 }, (_, i) =>
   faceArt(i + 1, suit) + corner(i + 1, suit))]))
 
-const backMarkup = '<span class="spider-back" data-e2e="back" aria-hidden="true"></span>'
-const pendingMarkup = '<span class="spider-card" data-spider-pending aria-hidden="true"><span class="spider-card-back"></span></span>'
+const backSlot = (attrs) => `<button type="button" disabled aria-hidden="true" ${attrs}><span class="spider-card-back"></span></button>`
+const backMarkup = backSlot('class="spider-back" data-e2e="back"')
+const pendingMarkup = backSlot('class="spider-card" data-spider-pending')
 const emptyMarkup = '<button type="button" class="spider-empty" data-e2e="empty" aria-label="空列"></button>'
+const faceSelector = '[data-e2e="card"]'
+const landingSelector = '[data-spider-bottom], .spider-empty'
 const paper = ({ suit, rank }, covered = false) =>
   `<span class="spider-paper">${covered ? corner(rank, suit) : faces.get(suit)[rank - 1]}</span>`
 
-function frontMarkup(card, index, movable = false) {
+function drawFront(card, index, slot = document.createElement('button')) {
   const { suit, rank } = card
-  return `<button type="button" class="spider-card" data-e2e="card" data-index="${index}" data-rank="${rank}" data-suit="${suit}"
-    aria-label="${SUITS[suit][0]}${rankLabel(rank)}" ${movable ? 'data-spider-movable' : ''}>${paper(card)}</button>`
+  slot.className = 'spider-card'
+  slot.type = 'button'
+  slot.disabled = true
+  Object.assign(slot.dataset, { e2e: 'card', index, rank, suit })
+  slot.removeAttribute('aria-hidden')
+  slot.setAttribute('aria-label', `${SUITS[suit][0]}${rankLabel(rank)}`)
+  slot.innerHTML = paper(card)
+  return slot
 }
 
 function backFlight(kind) {
@@ -121,11 +130,12 @@ export function mountGame(ui, mode) {
   function markChoices() {
     for (const [col, pile] of piles.entries()) {
       const target = selected && canMove(state, { ...selected, to: col })
-      const cards = pile.querySelectorAll('[data-e2e="card"]')
+      const cards = pile.querySelectorAll(faceSelector)
       for (const [index, card] of cards.entries()) {
         const picked = selected?.from === col && index === selected.start
         const carried = selected?.from === col && index >= selected.start
-        card.setAttribute('aria-pressed', String(picked))
+        if (card.hasAttribute('data-spider-movable')) card.setAttribute('aria-pressed', String(picked))
+        else card.removeAttribute('aria-pressed')
         card.toggleAttribute('data-spider-selected', carried)
         card.toggleAttribute('data-spider-anchor', picked)
         card.toggleAttribute('data-spider-hint-source', hint?.type === 'move' && hint.from === col && index === hint.start)
@@ -144,11 +154,10 @@ export function mountGame(ui, mode) {
 
   function drawPile(col, hidden, cards, opening = false) {
     const pile = piles[col]
-    const movable = opening ? 0 : movableStart(cards)
-    const fronts = cards.map((card, i) => opening ? pendingMarkup : frontMarkup(card, i, i >= movable)).join('')
     pile.toggleAttribute('data-spider-opening', opening)
-    pile.setAttribute('aria-label', `第 ${col + 1} 列，暗牌 ${hidden} 张`)
-    pile.innerHTML = backMarkup.repeat(hidden) + fronts + (hidden || fronts ? '' : emptyMarkup)
+    pile.innerHTML = backMarkup.repeat(hidden) + (opening ? pendingMarkup.repeat(cards.length) : '') +
+      (hidden || cards.length ? '' : emptyMarkup)
+    if (!opening) pile.append(...cards.map((card, index) => drawFront(card, index)))
   }
 
   function drawGroups(groups = state.completed.length) {
@@ -170,7 +179,7 @@ export function mountGame(ui, mode) {
     deal.title = deal.disabled && rows ? '有空列，不能补牌' : `补牌（余 ${rows} 排）`
   }
 
-  function syncRound(opening = false) {
+  function syncRound(opening = false, redraw = true) {
     phase = getPhase(state)
     root.dataset.phase = phase
     root.dataset.moves = String(state.moves)
@@ -178,7 +187,19 @@ export function mountGame(ui, mode) {
     drawStock()
     undoButton.disabled = !state.previous || phase === 'won'
     hintButton.disabled = phase !== 'playing'
-    state.columns.forEach(({ hidden, cards }, col) => drawPile(col, hidden.length, cards, opening))
+    state.columns.forEach(({ hidden, cards }, col) => {
+      if (redraw) drawPile(col, hidden.length, cards, opening)
+      const pile = piles[col]
+      pile.setAttribute('aria-label', `第 ${col + 1} 列，暗牌 ${hidden.length} 张`)
+      const movable = movableStart(cards)
+      for (const [index, card] of pile.querySelectorAll(faceSelector).entries()) {
+        const enabled = phase === 'playing' && index >= movable
+        card.disabled = !enabled
+        card.toggleAttribute('data-spider-movable', enabled)
+        card.toggleAttribute('data-spider-bottom', index === cards.length - 1)
+      }
+      if (!cards.length) pile.lastElementChild.disabled = phase !== 'playing'
+    })
     markChoices()
   }
 
@@ -198,16 +219,21 @@ export function mountGame(ui, mode) {
     busy = true
     root.dataset.spiderAction = kind
     root.setAttribute('aria-busy', 'true')
+    let completed = false
     try {
-      await ui.motion.run(action)
+      await ui.motion.run(async fx => {
+        if (fx.cancelled) return
+        await action(fx)
+        completed = !fx.cancelled
+      })
     } finally {
       if (!ui.motion.disposed && root.isConnected) {
-        for (const pile of heldPiles) pile.style.removeProperty('min-height')
-        heldPiles.clear()
         busy = false
         delete root.dataset.spiderAction
         root.removeAttribute('aria-busy')
-        finish?.()
+        finish?.(completed)
+        for (const pile of heldPiles) pile.style.removeProperty('min-height')
+        heldPiles.clear()
       }
     }
   }
@@ -216,16 +242,17 @@ export function mountGame(ui, mode) {
     slot.removeAttribute('data-spider-pending')
     slot.previousElementSibling?.removeAttribute('data-spider-preview')
     slot.dataset.spiderTurning = kind
-    await fx.animate(slot.firstElementChild, [{ transform: 'scaleX(1)' }, { transform: 'scaleX(.06)' }],
-      { duration: 68, easing: 'ease-in', fill: 'both' })
+    const revealing = kind === 'reveal'
+    // 移走上面的牌后，先露出同一张完整牌背；合拢前不向槽位写入牌面。
+    if (revealing) await fx.wait(160)
     if (fx.cancelled) return
-    slot.insertAdjacentHTML('beforebegin', frontMarkup(card, index))
-    const face = slot.previousElementSibling
-    face.dataset.spiderTurning = kind
-    slot.remove()
-    await fx.animate(face.firstElementChild, [{ transform: 'scaleX(.06)' }, { transform: 'scaleX(1)' }],
-      { duration: 84, easing: 'ease-out', fill: 'both' })
-    face.removeAttribute('data-spider-turning')
+    await fx.animate(slot.firstElementChild, [{ transform: 'scaleX(1)' }, { transform: 'scaleX(.06)' }],
+      { duration: revealing ? 115 : 68, easing: 'ease-in', fill: 'both' })
+    if (fx.cancelled) return
+    drawFront(card, index, slot)
+    await fx.animate(slot.firstElementChild, [{ transform: 'scaleX(.06)' }, { transform: 'scaleX(1)' }],
+      { duration: revealing ? 135 : 84, easing: 'ease-out', fill: 'both' })
+    slot.removeAttribute('data-spider-turning')
   }
 
   async function flyRow(fx, kind, placements) {
@@ -234,6 +261,7 @@ export function mountGame(ui, mode) {
     if (!opening) {
       for (const { col } of placements) {
         const pile = piles[col]
+        pile.lastElementChild.removeAttribute('data-spider-bottom')
         pile.lastElementChild.dataset.spiderPreview = ''
         pile.insertAdjacentHTML('beforeend', pendingMarkup)
       }
@@ -253,17 +281,21 @@ export function mountGame(ui, mode) {
     }))
   }
 
-  async function flyMove(fx, { from, to }, visual, cards, origin) {
-    const [source, target] = visual.placements
-    holdScrollHeight(piles[from])
-    drawPile(from, source.hidden, source.cards)
-    drawPile(to, target.hidden, target.cards)
-    const pile = piles[to]
-    const placed = Array.from(pile.children).slice(-cards.length)
-    const landing = stackRect(placed[0], placed.at(-1))
-    const under = placed[0].previousElementSibling
-    if (under?.matches('.spider-card')) under.dataset.spiderPreview = ''
+  async function flyMove(fx, { from, start, to }, cards, origin) {
+    const source = piles[from], target = piles[to]
+    holdScrollHeight(source)
+    Array.from(source.querySelectorAll(faceSelector)).slice(start).forEach(card => card.remove())
+    if (!source.lastElementChild) source.innerHTML = emptyMarkup
+    const under = target.lastElementChild
+    const offset = target.querySelectorAll(faceSelector).length
+    if (offset) {
+      under.removeAttribute('data-spider-bottom')
+      under.dataset.spiderPreview = ''
+    } else under.remove()
+    const placed = cards.map((card, index) => drawFront(card, offset + index))
+    target.append(...placed)
     placed.forEach(card => { card.dataset.spiderLifted = '' })
+    const landing = stackRect(placed[0], placed.at(-1))
     await fx.fly(stackFlight(cards, landing, 'move'), origin, landing, { duration: 210, lift: 13, tilt: 4 })
     placed.forEach(card => card.removeAttribute('data-spider-lifted'))
     under?.removeAttribute('data-spider-preview')
@@ -275,7 +307,7 @@ export function mountGame(ui, mode) {
     for (const { col, start, slot, cards } of collections) {
       if (fx.cancelled) return
       const pile = piles[col]
-      const group = Array.from(pile.querySelectorAll('.spider-card')).slice(start)
+      const group = Array.from(pile.querySelectorAll(faceSelector)).slice(start)
       const origin = stackRect(group[0], group.at(-1))
       const target = sets.children[slot].getBoundingClientRect()
       // 同尺寸的飞行层保留整串构图；入槽时围绕真实组槽中心缩小。
@@ -297,12 +329,8 @@ export function mountGame(ui, mode) {
       pulses.push(fx.burst(target, { count: 3, radius: 15, duration: 185 }))
     }
     if (fx.cancelled) return
-    await Promise.all([...pulses, ...reveals.map(({ col, card }) => {
-      const pile = piles[col], back = pile.lastElementChild
-      back.insertAdjacentHTML('afterend', pendingMarkup)
-      back.remove()
-      return turn(fx, pile.lastElementChild, card, 0, 'reveal')
-    })])
+    await Promise.all([...pulses, ...reveals.map(({ col, card }) =>
+      turn(fx, piles[col].lastElementChild, card, 0, 'reveal'))])
   }
 
   function apply(next, sound, visual, move, dragOrigin) {
@@ -314,21 +342,23 @@ export function mountGame(ui, mode) {
       piles[move.from].lastElementChild))
     state = next
     clearChoices()
+    markChoices()
     if (sound === 'undo') {
+      const affected = piles.filter((_, col) => before.columns[col] !== state.columns[col])
+      affected.forEach(holdScrollHeight)
       syncRound()
-      const restored = piles.filter((_, col) => before.columns[col] !== state.columns[col]).map(pile => pile.lastElementChild)
+      const restored = affected.map(pile => pile.lastElementChild)
       if (before.stock !== state.stock) restored.push(remaining)
       return present('undo', fx => Promise.all(restored.map(node => fx.animate(node,
         [{ transform: 'translateY(-4px)', opacity: .55 }, { transform: 'none', opacity: 1 }],
         { duration: 190, easing: 'ease-out' }))), () => ui.play('move'))
     }
     return present(sound, async fx => {
-      if (fx.cancelled) return
-      if (move) await flyMove(fx, move, visual, cards, origin)
+      if (move) await flyMove(fx, move, cards, origin)
       else await flyRow(fx, 'deal', visual.placements)
       if (!fx.cancelled) await collectAndReveal(fx, visual)
-    }, () => {
-      syncRound()
+    }, completed => {
+      syncRound(false, !completed)
       if (refocus && phase === 'playing' && (document.activeElement === document.body || tableau.contains(document.activeElement))) {
         piles[move?.to ?? 0].lastElementChild.focus({ preventScroll: true })
       }
@@ -348,13 +378,12 @@ export function mountGame(ui, mode) {
   }
 
   function reject(col, text, lifted) {
+    clearChoices()
     rejected = col
-    hint = null
     message = text
     markChoices()
     const tip = col === null ? null : piles[col].lastElementChild
     return present('reject', async fx => {
-      if (fx.cancelled) return
       const feedback = tip && fx.animate(tip,
         [0, -4, 3, -2, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 170 })
       if (lifted) {
@@ -364,6 +393,9 @@ export function mountGame(ui, mode) {
         from.forEach(card => card.removeAttribute('data-spider-lifted'))
       }
       await feedback
+    }, () => {
+      rejected = null
+      markChoices()
     })
   }
 
@@ -375,7 +407,7 @@ export function mountGame(ui, mode) {
   }
 
   function onClick(event) {
-    if (busy || drag?.visual || (event.detail > 0 && suppressClick)) return
+    if (busy || drag || (event.detail > 0 && suppressClick)) return
     const action = event.target.closest('.spider-button')?.dataset.e2e
     if (action === 'undo') return apply(undoMove(state), 'undo')
     if (action === 'deal') {
@@ -384,51 +416,56 @@ export function mountGame(ui, mode) {
       return apply(next, 'deal', visual)
     }
     if (action === 'hint') return showHint()
-    const pile = event.target.closest('.spider-pile')
-    if (!pile || phase !== 'playing') return
-    const col = Number(pile.dataset.col)
-    if (selected && selected.from !== col) return tryMove({ ...selected, to: col })
-    const card = event.target.closest('[data-e2e="card"]')
-    const start = card && Number(card.dataset.index)
-    const wasPicked = selected?.from === col && selected.start === start
-    const guide = hint?.from === col && hint.start === start ? hint : null
-    clearChoices()
-    if (card && !wasPicked) {
-      if (!card.hasAttribute('data-spider-movable')) return reject(col, '不能一起移动')
-      selected = { from: col, start }
-      hint = guide
+    if (!tableau.contains(event.target) || phase !== 'playing') return
+    const hit = event.target.closest('[data-spider-movable], .spider-empty')
+    const col = hit ? Number(hit.parentElement.dataset.col) : null
+    if (hit?.matches(landingSelector) && selected && selected.from !== col) {
+      const move = { ...selected, to: col }
+      if (canMove(state, move)) return tryMove(move)
     }
+    // 不能接牌的可移动牌可直接改选；暗牌和列背景只取消选择。
+    const start = hit?.hasAttribute('data-spider-movable') ? Number(hit.dataset.index) : null
+    const wasPicked = selected?.from === col && selected?.start === start
+    clearChoices()
+    if (start !== null && !wasPicked) selected = { from: col, start }
     markChoices()
   }
 
   function onPointerDown(event) {
-    if (!event.isPrimary || event.button !== 0 || drag?.visual) return
+    if (!event.isPrimary || event.button !== 0 || drag) return
     suppressClick = false
     if (busy || phase !== 'playing') return
     const card = event.target.closest('[data-spider-movable]')
     if (!card) return
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, card }
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, card,
+      board: tableau.getBoundingClientRect(), scroll: tableau.scrollTop }
   }
 
-  function dropColumn({ clientX, clientY }, { board, cuts }) {
-    if (clientX < board.left || clientX >= board.right || clientY < board.top || clientY >= board.bottom) return null
-    const first = cuts.findIndex(cut => clientX < cut)
-    return first === -1 ? piles.length - 1 : first
+  function boardUnchanged({ board, scroll }) {
+    const { left, top, width, height } = tableau.getBoundingClientRect()
+    return scroll === tableau.scrollTop && left === board.left && top === board.top &&
+      width === board.width && height === board.height
+  }
+
+  function dropSlot({ clientX, clientY }) {
+    const slot = document.elementFromPoint(clientX, clientY)?.closest(landingSelector)
+    return tableau.contains(slot) ? slot : null
   }
 
   function onPointerMove(event) {
     if (event.pointerId !== drag?.id) return
-    if (busy || !(event.buttons & 1)) return releaseDrag()
+    if (busy || !(event.buttons & 1)) return cancelDrag()
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y
     if (!drag.visual) {
       if (Math.hypot(dx, dy) < 6) return
+      // 触屏横移才拿起牌；纵向手势仍由牌桌滚动处理。
+      if (event.pointerType === 'touch' && Math.abs(dx) <= Math.abs(dy)) return cancelDrag()
+      if (!boardUnchanged(drag)) return cancelDrag()
       const from = Number(drag.card.parentElement.dataset.col), start = Number(drag.card.dataset.index)
-      const stack = Array.from(piles[from].querySelectorAll('.spider-card')).slice(start)
+      const stack = Array.from(piles[from].querySelectorAll(faceSelector)).slice(start)
       const cards = state.columns[from].cards.slice(start)
       const rect = stackRect(stack[0], stack.at(-1))
-      const bounds = root.getBoundingClientRect(), board = tableau.getBoundingClientRect()
-      const cols = piles.map(pile => pile.getBoundingClientRect())
-      const cuts = cols.slice(1).map(({ left }, i) => (cols[i].right + left) / 2)
+      const bounds = root.getBoundingClientRect()
       const visual = stackFlight(cards, rect, 'drag')
       Object.assign(visual.style, { left: `${rect.left - bounds.left}px`, top: `${rect.top - bounds.top}px`,
         width: `${rect.width}px`, height: `${rect.height}px` })
@@ -439,66 +476,82 @@ export function mountGame(ui, mode) {
       markChoices()
       stack.forEach(card => { card.dataset.spiderLifted = '' })
       root.append(visual)
-      Object.assign(drag, { from: stack, cards, rect, visual, board, cuts })
+      Object.assign(drag, { move: selected, from: stack, cards, rect, visual })
     }
     drag.visual.style.transform = `translate3d(${dx}px,${dy}px,0)`
-    const target = dropColumn(event, drag)
+    const target = dropSlot(event)
     if (target !== drag.target) {
-      if (drag.target != null) piles[drag.target].lastElementChild.removeAttribute('data-spider-drag-over')
-      if (target !== null) piles[target].lastElementChild.dataset.spiderDragOver = ''
+      drag.target?.removeAttribute('data-spider-drag-over')
+      if (target?.hasAttribute('data-spider-target')) target.dataset.spiderDragOver = ''
       drag.target = target
     }
   }
 
-  function releaseDrag() {
+  function cancelDrag() {
     const active = drag
+    if (!active) return
     drag = null
-    if (!active?.visual) return
     suppressClick = true
-    active.visual.remove()
-    active.from.forEach(card => card.removeAttribute('data-spider-lifted'))
-    if (active.target != null) piles[active.target].lastElementChild.removeAttribute('data-spider-drag-over')
+    active.visual?.remove()
+    active.from?.forEach(card => card.removeAttribute('data-spider-lifted'))
+    active.target?.removeAttribute('data-spider-drag-over')
     if (root.hasPointerCapture(active.id)) root.releasePointerCapture(active.id)
+    clearChoices()
+    markChoices()
   }
 
   function onPointerUp(event) {
     if (event.pointerId !== drag?.id) return
     const active = drag
-    releaseDrag()
-    if (!active.visual) return
-    const { left, top, width, height } = tableau.getBoundingClientRect()
-    if (left !== active.board.left || top !== active.board.top || width !== active.board.width || height !== active.board.height) return
-    const to = dropColumn(event, active)
+    if (!boardUnchanged(active)) return cancelDrag()
+    if (!active.visual) {
+      drag = null
+      return
+    }
+    const target = dropSlot(event)
+    const to = target ? Number(target.parentElement.dataset.col) : null
+    cancelDrag()
     active.dragRect = { ...active.rect, left: active.rect.left + event.clientX - active.x,
       top: active.rect.top + event.clientY - active.y }
-    if (to === null || to === selected.from) return reject(null, '', active)
-    return tryMove({ ...selected, to }, active)
+    if (to === null || to === active.move.from) return reject(null, '', active)
+    return tryMove({ ...active.move, to }, active)
   }
 
   function onPointerCancel(event) {
-    if (event.pointerId === drag?.id && (event.type !== 'lostpointercapture' || event.target === root)) releaseDrag()
+    if (event.pointerId !== drag?.id) return
+    if (event.type === 'lostpointercapture' && drag.visual && event.target !== root) return
+    cancelDrag()
   }
 
+  const resize = new ResizeObserver(() => { if (drag && !boardUnchanged(drag)) cancelDrag() })
+  resize.observe(tableau)
   root.addEventListener('click', onClick)
+  root.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || (!selected && !drag)) return
+    if (drag) return cancelDrag()
+    clearChoices()
+    markChoices()
+  })
   root.addEventListener('pointerdown', onPointerDown)
   root.addEventListener('pointermove', onPointerMove)
-  root.addEventListener('pointerup', onPointerUp)
   root.addEventListener('pointercancel', onPointerCancel)
   root.addEventListener('lostpointercapture', onPointerCancel)
-  window.addEventListener('scroll', releaseDrag, true)
-  window.addEventListener('resize', releaseDrag)
-  document.addEventListener('visibilitychange', releaseDrag)
+  window.addEventListener('pointerup', onPointerUp)
+  window.addEventListener('scroll', cancelDrag, true)
+  window.addEventListener('resize', cancelDrag)
+  document.addEventListener('visibilitychange', cancelDrag)
   clearChoices()
   syncRound(true)
-  present('opening', async fx => {
-    if (!fx.cancelled) await flyRow(fx, 'opening', state.columns.map(({ cards }, col) => ({ col, cards })))
-  }, syncRound)
+  present('opening', fx => flyRow(fx, 'opening', state.columns.map(({ cards }, col) => ({ col, cards }))),
+    completed => syncRound(false, !completed))
   ui.play('deal')
   return () => {
-    releaseDrag()
-    window.removeEventListener('scroll', releaseDrag, true)
-    window.removeEventListener('resize', releaseDrag)
-    document.removeEventListener('visibilitychange', releaseDrag)
+    cancelDrag()
+    resize.disconnect()
+    window.removeEventListener('pointerup', onPointerUp)
+    window.removeEventListener('scroll', cancelDrag, true)
+    window.removeEventListener('resize', cancelDrag)
+    document.removeEventListener('visibilitychange', cancelDrag)
     root.remove()
   }
 }

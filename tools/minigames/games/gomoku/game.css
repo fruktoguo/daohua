@@ -115,7 +115,7 @@
 }
 
 .gomoku-seat-stone[data-stone="black"], .gomoku-point[data-stone="black"] .gomoku-stone,
-.gomoku-fly-stone[data-stone="black"], .gomoku-point[data-stone="empty"]::before {
+.gomoku-fly-stone[data-stone="black"] {
   background: radial-gradient(ellipse at 30% 23%, #52645e, #29322e 36%, #121815 72%, #080e0d 100%);
   box-shadow: 0 1px 2px #120f0c9c, inset 0 0 0 1px #141b1894;
 }
@@ -146,6 +146,15 @@
 
 .gomoku-line-border { stroke: #50341e; stroke-width: 1.3; }
 .gomoku-star { fill: #55371f; }
+
+.gomoku-aim {
+  fill: none;
+  stroke: #234c40;
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+  opacity: .76;
+}
 
 .gomoku-grid {
   display: grid;
@@ -178,9 +187,9 @@
 }
 
 .gomoku-grid[aria-disabled="false"] .gomoku-point[data-stone="empty"] { cursor: pointer; }
-.gomoku-point:focus-visible { z-index: 1; outline: 2px solid #fff2bb; outline-offset: -2px; }
+.gomoku-grid .gomoku-point:focus-visible { z-index: 1; outline: 2px solid #25483d; outline-offset: -2px; }
 
-.gomoku-stone, .gomoku-fly-stone, .gomoku-point[data-stone="empty"]::before {
+.gomoku-stone, .gomoku-fly-stone {
   display: block;
   inline-size: 80%;
   aspect-ratio: 1;
@@ -189,32 +198,64 @@
 }
 
 .gomoku-fly-stone { inline-size: 100%; block-size: 100%; }
-.gomoku-point[data-stone="empty"]::before { content: ""; opacity: 0; }
-.gomoku-grid[aria-disabled="false"] .gomoku-point[data-stone="empty"]:active::before { opacity: .65; }
+
+.gomoku-grid[aria-disabled="false"] .gomoku-point[data-stone="empty"]::before {
+  content: "";
+  display: block;
+  inline-size: 62%;
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  border: 1px dashed #3e2d20;
+  border-radius: 50%;
+  background: radial-gradient(circle, #3e2d20 0 1px, transparent 1.5px), #29251c22;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.gomoku-grid[aria-disabled="false"]:not([data-input="pointer"], [data-input="touch"]) .gomoku-point[data-stone="empty"]:focus-visible::before {
+  opacity: 1;
+}
+
+.gomoku-grid[aria-disabled="false"] .gomoku-point[data-stone="empty"][data-preview="touch"]::before {
+  border-style: solid;
+  border-color: #234c40;
+  background: radial-gradient(circle, #234c40 0 1.5px, transparent 2px), #234c4030;
+  opacity: 1;
+}
+
+.gomoku-grid[aria-disabled="false"] .gomoku-point[data-stone="empty"]:active::before {
+  border-style: solid;
+  opacity: 1;
+  scale: .86;
+}
 
 .gomoku-point[data-flying] .gomoku-stone, .gomoku-point[data-flying]::after { opacity: 0; }
 
-.gomoku-point[data-last]::after, .gomoku-point[data-win]::after {
+.gomoku-point[data-last]::after, .gomoku-point[data-win]::before {
   content: "";
   position: absolute;
   inset: 0;
   margin: auto;
-  inline-size: 24%;
-  block-size: 24%;
   box-sizing: border-box;
-  border: 1px solid #fac97d;
-  border-radius: 50%;
-  box-shadow: 0 0 3px #392710a3;
   pointer-events: none;
 }
 
-.gomoku-point[data-stone="white"][data-last]::after { border-color: #8f3d2c; }
+.gomoku-point[data-last]::after {
+  inline-size: clamp(3px, 17%, 6px);
+  aspect-ratio: 1;
+  border-radius: 1px;
+  background: #ffd587;
+  box-shadow: 0 0 0 1px #241a1680;
+  rotate: 45deg;
+}
 
-.gomoku-point[data-win]::after, .gomoku-point[data-stone="white"][data-win]::after {
-  inline-size: 68%;
-  block-size: 68%;
-  border-color: #ffd875;
-  border-width: 2px;
+.gomoku-point[data-stone="white"][data-last]::after { background: #8f3d2c; }
+
+.gomoku-point[data-win]::before {
+  inline-size: 72%;
+  aspect-ratio: 1;
+  border: 2px solid #ffd875;
+  border-radius: 50%;
   box-shadow: 0 0 4px #ffbb4a, inset 0 0 2px #7a511a;
 }
 
@@ -242,8 +283,8 @@
   opacity: 0;
 }
 
-@media (hover: hover) {
-  .gomoku-grid[aria-disabled="false"] .gomoku-point[data-stone="empty"]:hover::before { opacity: .46; }
+@media (any-hover: hover) {
+  .gomoku-grid[aria-disabled="false"][data-input="pointer"] .gomoku-point[data-stone="empty"]:hover::before { opacity: 1; }
 }
 
 @container gamefield (max-width: 440px) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { applyAction, assetValue, BOARD, chooseAction, createGame, legalActions, MAX_ROUNDS, rentAt, START_BONUS } from './engine.mjs';
+import { turnControls } from './game.mjs';
 
 const use = (state, type, tile) => applyAction(state, tile === undefined ? { type } : { type, tile });
 
@@ -203,4 +204,26 @@ test('固定骰序完整对局只有合法有限操作，唯一存活者即时�
       assert.deepEqual(state.result.ranking.map(({ rank, bankrupt }) => [rank, bankrupt]), [[1, false], [2, true], [2, true], [2, true]]);
     }
   }
+});
+
+test('交互只放行当前阶段和所选升级，锁定动画与电脑回合不提交', () => {
+  const state = fourRounds({ debtorBuild: false });
+  const enabled = (selected, moving = false) => turnControls(state, selected, moving).enabled;
+  assert.deepEqual(enabled(11), [{ type: 'roll' }]);
+
+  roll(state, 8); // 落到柳溪街，正在查阅的长乐巷不能成为买地或升级目标。
+  assert.deepEqual(enabled(11, true), []);
+  assert.deepEqual(enabled(11), [{ type: 'buy' }, { type: 'pass' }]);
+  use(state, 'pass');
+  const { upgradeable } = turnControls(state, 2, false);
+  assert.deepEqual(upgradeable, [10, 11]);
+  assert.deepEqual(enabled(2), [{ type: 'end' }]);
+  assert.deepEqual(enabled(11), [{ type: 'upgrade', tile: 11 }, { type: 'end' }]);
+  use(state, 'upgrade', 11);
+  assert.deepEqual(enabled(10), [{ type: 'end' }]);
+  assert.deepEqual(enabled(10, true), []);
+  use(state, 'end');
+  assert.deepEqual(turnControls(state, 10, false), {
+    phaseActions: [{ type: 'roll' }], enabled: [], upgradeable: [],
+  });
 });

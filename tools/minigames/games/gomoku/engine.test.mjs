@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BLACK, HARD_LIMITS, SIZE, WHITE, chooseMove, createGame, playMove } from './engine.mjs';
+import { mountGame } from './game.mjs';
 
 const at = (row, col) => row * SIZE + col;
 const point = (state, coordinate) => playMove(state, at(...coordinate));
@@ -125,4 +126,162 @@ test('困难的双层前瞻改变贪心选点，候选和节点可计量且不�
   assert.ok(decision.nodes <= HARD_LIMITS.nodes);
   assert.deepEqual(chooseMove(state, 'hard'), decision);
   assert.deepEqual(state, before);
+});
+
+// 只模拟挂载所需的 DOM 事件和可暂停飞行；原生 click 派发与绘制另由浏览器验证。
+function boardFixture(t) {
+  const doc = Object.assign(new EventTarget(), { defaultView: new EventTarget(), createElement: node, createElementNS: node });
+  const previous = globalThis.document;
+  globalThis.document = doc;
+  const field = node();
+  let cleanup;
+  t.after(() => {
+    cleanup?.();
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+
+  function emit(receiver, target, type, props = {}) {
+    const event = Object.assign(new Event(type, { cancelable: true }), props);
+    Object.defineProperty(event, 'target', { value: target });
+    return receiver.dispatchEvent(event);
+  }
+  function node() {
+    const attributes = new Map();
+    const element = Object.assign(new EventTarget(), {
+      ownerDocument: doc, children: [], dataset: {}, style: {},
+      classList: { add(name) { element.className = name; } },
+      matches(selector) { return selector === ':focus-visible' || selector === `.${this.className}`; },
+      closest(selector) { return this.matches(selector) ? this : this.parent?.closest(selector); },
+      contains(target) { return target === this || Boolean(target?.parent && this.contains(target.parent)); },
+      append(...nodes) { for (const child of nodes) { child.parent = this; this.children.push(child); } },
+      remove() { this.parent.children = this.parent.children.filter(child => child !== this); },
+      setAttribute(key, value) { attributes.set(key, value); },
+      getAttribute(key) { return attributes.get(key) ?? null; },
+      removeAttribute(key) { attributes.delete(key); },
+      getBoundingClientRect: () => ({ width: 24 }),
+      focus() {
+        const old = doc.activeElement;
+        if (old === this) return;
+        const grid = old?.closest('.gomoku-grid');
+        if (grid) emit(grid, old, 'focusout');
+        doc.activeElement = this;
+        emit(this.closest('.gomoku-grid'), this, 'focusin');
+      },
+    });
+    return element;
+  }
+
+  const flights = [];
+  const motion = {
+    async run(show) {
+      await show({ animate() {}, burst() {}, fly: () => new Promise(resolve => flights.push(resolve)) });
+    },
+    cancel() {},
+  };
+  function start() {
+    cleanup?.();
+    const statuses = [];
+    cleanup = mountGame({
+      field, motion, players: [{ name: '你' }, { name: '电脑' }], play() {},
+      setStatus(text) {
+        const currentGrid = field.children[0].children[1].children[1];
+        statuses.push([text, currentGrid.getAttribute('aria-disabled')]);
+      },
+    }, 'easy');
+    const board = field.children[0].children[1];
+    const [lines, grid] = board.children;
+    const cells = grid.children.flatMap(row => row.children.map(cell => cell.children[0]));
+    const fire = (index, type, props) => emit(grid, cells[index], type, props);
+    const down = (index, pointerType) => fire(index, 'pointerdown', { pointerType, pointerId: 1, isPrimary: true, button: 0 });
+    const click = (index, detail = 0) => fire(index, 'click', { detail });
+    const release = (index, hit = index) => {
+      doc.elementFromPoint = () => cells[hit];
+      fire(index, 'pointerup', { pointerId: 1 });
+      click(index, 1);
+    };
+    const key = (index, type, value, props = {}) => fire(index, type, { key: value, ...props });
+    const advance = async () => {
+      flights.shift()();
+      await new Promise(resolve => setImmediate(resolve));
+    };
+    return { board, grid, cells, statuses, aim: lines.children.find(node => node.className === 'gomoku-aim'), down, click, release, key, advance };
+  }
+  return { doc, start };
+}
+
+test('触控首次和换格只瞄准；逃离、切换布局及重开不保留待落点', t => {
+  const { doc, start } = boardFixture(t);
+  const { board, cells, aim, down, release, key } = start();
+  const a = at(7, 7), b = at(7, 8);
+  const tap = index => { down(index, 'touch'); release(index); };
+  tap(a);
+  assert.equal(board.dataset.moves, '0');
+  assert.equal(cells[a].dataset.preview, 'touch');
+  assert.equal(doc.activeElement, cells[a]);
+  assert.equal(aim.getAttribute('d'), 'M15 1V29M1 15H29');
+  tap(b);
+  assert.equal(board.dataset.moves, '0');
+  assert.equal(cells[a].dataset.preview, undefined);
+  assert.equal(cells[b].dataset.preview, 'touch');
+  down(b, 'touch');
+  release(b, a);
+  assert.equal(board.dataset.moves, '0');
+  assert.equal(cells[b].dataset.preview, undefined);
+  tap(b);
+  key(b, 'keydown', 'Escape');
+  assert.equal(cells[b].dataset.preview, undefined);
+  assert.equal(aim.getAttribute('d'), null);
+  tap(b);
+  key(b, 'keydown', 'ArrowLeft');
+  assert.equal(cells[b].dataset.preview, undefined);
+  tap(b);
+  doc.defaultView.dispatchEvent(new Event('resize'));
+  assert.equal(aim.getAttribute('d'), null);
+  tap(b);
+  const next = start();
+  assert.equal(doc.activeElement, next.cells[a]);
+  assert.deepEqual(next.cells.filter(cell => cell.tabIndex === 0), [next.cells[a]]);
+  assert.equal(next.cells.some(cell => cell.dataset.preview), false);
+  next.down(a, 'touch'); next.release(a);
+  next.down(a, 'touch'); next.release(a);
+  assert.equal(next.board.dataset.moves, '1');
+  assert.equal(next.cells[a].dataset.preview, undefined);
+  assert.equal(next.cells[a].getAttribute('aria-disabled'), 'true');
+});
+
+test('移动焦点仍可原生激活；飞行中按下的鼠标和空格在解锁后也不能补落子', async t => {
+  const { doc, start } = boardFixture(t);
+  const { board, grid, cells, statuses, down, click, key, advance } = start();
+  const center = at(7, 7), a = at(7, 8), b = at(7, 9);
+  cells[center].focus();
+  assert.equal(key(center, 'keydown', 'ArrowRight'), false);
+  assert.equal(doc.activeElement, cells[a]);
+  assert.equal(key(a, 'keydown', 'Enter'), true);
+  click(a);
+  assert.equal(board.dataset.moves, '1');
+  assert.equal(cells[a].dataset.flying, '');
+  assert.deepEqual(statuses.at(-1), ['落子中', 'true']);
+  await advance();
+  assert.equal(board.dataset.turn, 'white');
+  assert.equal(board.dataset.moves, '2');
+  key(a, 'keydown', 'ArrowRight');
+  assert.equal(doc.activeElement, cells[b]);
+  assert.equal(key(b, 'keydown', ' '), false);
+  assert.equal(key(b, 'keydown', 'Enter'), false);
+  down(b, 'mouse');
+  await advance();
+  assert.equal(grid.getAttribute('aria-disabled'), 'false');
+  assert.deepEqual(statuses.filter(([text]) => text === '轮到你'), [['轮到你', 'false'], ['轮到你', 'false']]);
+  assert.equal(key(b, 'keydown', 'Enter', { repeat: true }), false);
+  assert.equal(key(b, 'keydown', 'Enter', { repeat: true, ctrlKey: true }), false);
+  assert.equal(key(b, 'keyup', ' '), false);
+  click(b, 1);
+  assert.equal(board.dataset.moves, '2');
+  assert.equal(key(a, 'keydown', 'Enter'), false);
+  assert.equal(key(b, 'keydown', ' '), true);
+  assert.equal(key(b, 'keyup', ' '), true);
+  click(b);
+  assert.equal(board.dataset.moves, '3');
+  assert.equal(cells[b].dataset.stone, 'black');
 });

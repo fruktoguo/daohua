@@ -13,8 +13,9 @@ export const game = {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const color = side => side === BLACK ? 'black' : 'white';
-const stoneName = side => side === BLACK ? '黑子' : '白子';
 const boardXY = index => [index % SIZE, Math.floor(index / SIZE)];
+const pointIndex = point => Number(point.dataset.index);
+const refocusGrid = new WeakSet();
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -83,8 +84,16 @@ function drawLines() {
   return svg;
 }
 
-function pointLabel(row, col, value) {
-  return `第 ${row + 1} 行第 ${col + 1} 列，${value}`;
+function labelPoint(point) {
+  const { row, col, stone, last, win, preview } = point.dataset;
+  const value = stone === 'empty' ? '空' : stone === 'black' ? '黑子' : '白子';
+  point.setAttribute('aria-label', `第 ${Number(row) + 1} 行第 ${Number(col) + 1} 列，${value}${preview ? '，待落' : ''}${last ? '，最后一手' : ''}${win ? '，胜线' : ''}`);
+}
+
+function markWin(point) {
+  if (point.dataset.win) return;
+  point.dataset.win = 'true';
+  labelPoint(point);
 }
 
 async function sweepWin(fx, board, cells, lastMove, winningLine) {
@@ -131,7 +140,7 @@ async function sweepWin(fx, board, cells, lastMove, winningLine) {
   try {
     await Promise.all([...beams, ...[...arrival].map(async ([index, time]) => {
       if (time > 0) await fx.wait(time);
-      if (!fx.cancelled) cells[index].dataset.win = 'true';
+      if (!fx.cancelled) markWin(cells[index]);
     })]);
   } finally {
     layer.remove();
@@ -151,6 +160,7 @@ export function mountGame(ui, mode) {
   board.dataset.e2e = 'gomoku-board';
   board.dataset.moves = '0';
   const grid = element('div', 'gomoku-grid');
+  const doc = grid.ownerDocument;
   grid.setAttribute('role', 'grid');
   grid.setAttribute('aria-label', '五子棋棋盘');
   const cells = [];
@@ -168,7 +178,7 @@ export function mountGame(ui, mode) {
       button.dataset.col = String(col);
       button.dataset.index = String(cells.length);
       button.dataset.stone = 'empty';
-      button.setAttribute('aria-label', pointLabel(row, col, '空'));
+      labelPoint(button);
       cells.push(button);
       tile.append(button);
       line.append(tile);
@@ -176,13 +186,50 @@ export function mountGame(ui, mode) {
     grid.append(line);
   }
   const lines = drawLines();
+  const aim = document.createElementNS(SVG_NS, 'path');
+  aim.classList.add('gomoku-aim');
+  lines.append(aim);
   board.append(lines, grid);
   layout.append(seats, board);
   ui.field.append(layout);
 
   let cursor = (SIZE ** 2 - 1) / 2;
   let moving = false;
+  let touchAim, pointerPress, spacePress;
   cells[cursor].tabIndex = 0;
+
+  const pointOf = event => event.target.closest('.gomoku-point');
+  const acceptsInput = () => !moving && !ui.motion.disposed && state.turn === BLACK && !state.winner && !state.draw;
+  const canChoose = point => point && acceptsInput() && state.board[pointIndex(point)] === 0;
+
+  function setTouchAim(point) {
+    if (point === touchAim) return;
+    if (touchAim) {
+      delete touchAim.dataset.preview;
+      labelPoint(touchAim);
+    }
+    touchAim = point;
+    if (!point) {
+      aim.removeAttribute('d');
+      return;
+    }
+    point.dataset.preview = 'touch';
+    labelPoint(point);
+    const [col, row] = boardXY(pointIndex(point));
+    const far = SIZE * 2 - 1;
+    aim.setAttribute('d', `M${2 * col + 1} 1V${far}M1 ${2 * row + 1}H${far}`);
+  }
+
+  function clearActivation() {
+    pointerPress = spacePress = undefined;
+    setTouchAim();
+  }
+
+  function syncInput() {
+    const playable = acceptsInput();
+    if (!playable) clearActivation();
+    grid.setAttribute('aria-disabled', String(!playable));
+  }
 
   function select(index) {
     if (cursor === index) return;
@@ -196,10 +243,10 @@ export function mountGame(ui, mode) {
   function syncTurn() {
     const finished = Boolean(state.winner || state.draw);
     board.dataset.turn = finished ? 'ended' : color(state.turn);
-    grid.setAttribute('aria-disabled', String(moving || finished || state.turn === WHITE));
+    syncInput();
     human.node.setAttribute('aria-current', String(!finished && state.turn === BLACK));
     computer.node.setAttribute('aria-current', String(!finished && state.turn === WHITE));
-    ui.setStatus(finished ? resultTitle() : state.turn === BLACK ? '轮到你' : '电脑思考');
+    ui.setStatus(finished ? resultTitle() : moving ? '落子中' : state.turn === BLACK ? '轮到你' : '电脑思考');
   }
 
   async function move(index) {
@@ -210,19 +257,22 @@ export function mountGame(ui, mode) {
 
     // 先确认规则和锁住输入；取消演出不会撤回已经生效的落子。
     moving = true;
-    grid.setAttribute('aria-disabled', 'true');
+    syncInput();
+    ui.setStatus('落子中');
     board.dataset.moves = String(state.moves);
     if (previous === -1) ui.motion.cancel();
-    else delete cells[previous].dataset.last;
+    else {
+      delete cells[previous].dataset.last;
+      labelPoint(cells[previous]);
+    }
     const point = cells[index];
     const stone = element('span', 'gomoku-stone');
     stone.setAttribute('aria-hidden', 'true');
-    const [col, row] = boardXY(index);
     const shade = color(side);
     point.dataset.stone = shade;
     point.dataset.last = 'true';
     point.setAttribute('aria-disabled', 'true');
-    point.setAttribute('aria-label', pointLabel(row, col, stoneName(side)));
+    labelPoint(point);
     point.append(stone);
 
     const finished = Boolean(state.winner || state.draw);
@@ -263,7 +313,7 @@ export function mountGame(ui, mode) {
     syncTurn();
 
     if (finished) {
-      for (const placed of state.winningLine) cells[placed].dataset.win = 'true';
+      for (const placed of state.winningLine) markWin(cells[placed]);
       ui.play('end');
       ui.result({ title: resultTitle(), rows: [['落子', String(state.moves)]] });
     } else if (state.turn === WHITE) {
@@ -272,17 +322,69 @@ export function mountGame(ui, mode) {
   }
 
   grid.addEventListener('focusin', event => {
-    if (event.target.matches('.gomoku-point')) select(Number(event.target.dataset.index));
+    const point = pointOf(event);
+    if (!point) return;
+    select(pointIndex(point));
+    if (point.matches(':focus-visible')) grid.dataset.input = 'keyboard';
+  });
+  grid.addEventListener('focusout', () => {
+    spacePress = undefined;
+    setTouchAim();
+  });
+  grid.addEventListener('pointermove', event => {
+    if (event.pointerType === 'touch' || grid.dataset.input === 'pointer') return;
+    grid.dataset.input = 'pointer';
+    setTouchAim();
+  });
+  grid.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    const point = pointOf(event);
+    const { pointerType, pointerId } = event;
+    grid.dataset.input = pointerType === 'touch' ? 'touch' : 'pointer';
+    pointerPress = canChoose(point) ? { point, pointerType, pointerId } : undefined;
+    if (!pointerPress || pointerType !== 'touch' || (touchAim && touchAim !== point)) setTouchAim();
+  });
+  grid.addEventListener('pointerup', event => {
+    const press = pointerPress;
+    if (press?.pointerType !== 'touch' || event.pointerId !== press.pointerId) return;
+    // 触屏隐式捕获仍可能把移出格子的抬手派到原点；按实际抬手位置判断。
+    if (doc.elementFromPoint(event.clientX, event.clientY)?.closest('.gomoku-point') !== press.point) clearActivation();
+  });
+  grid.addEventListener('pointercancel', event => {
+    if (event.pointerId === pointerPress?.pointerId) clearActivation();
   });
   grid.addEventListener('click', event => {
-    const button = event.target.closest('.gomoku-point');
-    if (!button || grid.getAttribute('aria-disabled') === 'true') return;
-    const index = Number(button.dataset.index);
+    const point = pointOf(event);
+    // 指针必须在本次可操作阶段按下同一点；原生键盘和辅助技术的 click 不需要指针手势。
+    const fromPointer = event.detail > 0;
+    const press = pointerPress;
+    if (fromPointer) pointerPress = undefined;
+    if (!canChoose(point) || (fromPointer && press?.point !== point)) return;
+    if (fromPointer && event.pointerType && press.pointerId !== event.pointerId) return;
+    const index = pointIndex(point);
     select(index);
+    if (fromPointer && press.pointerType === 'touch' && touchAim !== point) {
+      point.focus({ preventScroll: true });
+      grid.dataset.input = 'touch';
+      setTouchAim(point);
+      return;
+    }
     void move(index);
   });
   grid.addEventListener('keydown', event => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const activates = event.key === 'Enter' || event.key === ' ';
+    if (!activates && (event.altKey || event.ctrlKey || event.metaKey)) return;
+    grid.dataset.input = 'keyboard';
+    if (event.key === 'Escape') {
+      clearActivation();
+      return;
+    }
+    if (activates) {
+      const point = pointOf(event);
+      if (event.repeat || !canChoose(point)) event.preventDefault();
+      else if (event.key === ' ') spacePress = point;
+      return;
+    }
     const row = Math.floor(cursor / SIZE);
     const col = cursor % SIZE;
     let next = cursor;
@@ -299,7 +401,23 @@ export function mountGame(ui, mode) {
     select(next);
     cells[next].focus({ preventScroll: true });
   });
+  grid.addEventListener('keyup', event => {
+    if (event.key !== ' ') return;
+    const point = pointOf(event);
+    if (spacePress !== point || !canChoose(point)) event.preventDefault();
+    spacePress = undefined;
+  });
+
+  const listeners = new AbortController();
+  const lifetime = { signal: listeners.signal };
+  doc.addEventListener('click', event => {
+    if (!grid.contains(event.target)) clearActivation();
+  }, { ...lifetime, capture: true });
+  doc.addEventListener('fullscreenchange', clearActivation, lifetime);
+  doc.addEventListener('visibilitychange', clearActivation, lifetime);
+  doc.defaultView.addEventListener('resize', clearActivation, lifetime);
   syncTurn();
+  if (refocusGrid.delete(ui.field)) cells[cursor].focus({ preventScroll: true });
 
   void ui.motion.run(fx => {
     if (fx.cancelled) return;
@@ -310,5 +428,9 @@ export function mountGame(ui, mode) {
     ]);
   });
 
-  return () => layout.remove();
+  return () => {
+    if (grid.contains(doc.activeElement)) refocusGrid.add(ui.field);
+    listeners.abort();
+    layout.remove();
+  };
 }

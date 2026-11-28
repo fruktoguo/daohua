@@ -79,6 +79,28 @@ test('只移动连续同花色的明牌尾串，可接异花色大一阶或空�
   assert.deepEqual(undoMove(cleared).columns[3].hidden, [hiddenFirst, hiddenLast])
 })
 
+test('移牌凑成整组时按源列、收组列记录各自最后一张暗牌，撤销还原未公开的牌', () => {
+  const { card, pile, state, run } = fixture()
+  const ace = card(1), tail = run(13, 2)
+  const sourceHidden = [card(8, 'heart'), card(5, 'club')]
+  const targetHidden = [card(6, 'diamond'), card(9)]
+  const before = state([pile(tail, targetHidden), pile([ace], sourceHidden)])
+  const snapshot = structuredClone(before)
+  const move = { from: 1, start: 0, to: 0 }
+  let event
+  const next = moveCards(before, move, steps => { event = steps })
+  assert.deepEqual(event, {
+    placements: [{ col: 1, hidden: 2, cards: [] }, { col: 0, hidden: 2, cards: [...tail, ace] }],
+    collections: [{ col: 0, start: 0, slot: 0, cards: [...tail, ace] }],
+    reveals: [{ col: 1, card: sourceHidden[1] }, { col: 0, card: targetHidden[1] }],
+  })
+  assert.deepEqual(next.columns.slice(0, 2), [
+    pile([targetHidden[1]], targetHidden.slice(0, -1)),
+    pile([sourceHidden[1]], sourceHidden.slice(0, -1)),
+  ])
+  assert.deepEqual(undoMove(next), snapshot)
+})
+
 test('补牌前不得有空列；每次按列补一张，全部五排用尽且撤销能恢复牌堆', () => {
   const { card, pile, state } = fixture()
   const before = state([pile([card(6)]), ...Array.from({ length: 9 }, () => pile([card(7)]))],
