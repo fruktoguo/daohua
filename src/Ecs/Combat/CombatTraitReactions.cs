@@ -59,6 +59,7 @@ internal static class CombatTraitReactions
     internal static void AddRanhunStacks(CombatantState attacker, CombatantState target, double stacks, double at,
         CombatEncounterState? encounter = null)
     {
+        stacks = CombatBuffState.NormalizeStacks(stacks);
         if (stacks <= 0 || !CombatDamageSettlement.IsTargetAlive(encounter, target)) return;
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {

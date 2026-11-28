@@ -4,6 +4,7 @@
 import {
   CombatEncounterState,
   CombatantState,
+  normalizeBuffStacks,
   type CombatEvent,
 } from './combatModels.ts'
 import { BuffIds, TraitIds, containsTrait, traitLevelScale } from './rules.ts'
@@ -202,11 +203,10 @@ export class SimultaneousCombatWave {
         actual > 0 &&
         containsTrait(entry.target.stats.traits, TraitIds.Xuyi)
       ) {
-        xuyiGains.set(
-          entry.target,
-          (xuyiGains.get(entry.target) ?? 0) +
-            actual * traitLevelScale(entry.target.stats.traitLevels, TraitIds.Xuyi),
-        )
+        const gain = normalizeBuffStacks(actual * traitLevelScale(entry.target.stats.traitLevels, TraitIds.Xuyi))
+        if (gain > 0) {
+          xuyiGains.set(entry.target, (xuyiGains.get(entry.target) ?? 0) + gain)
+        }
       }
     }
 

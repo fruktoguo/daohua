@@ -499,7 +499,8 @@ internal static partial class ActionExecutionRules
                     var grant = yield.Buff!;
                     player.Buffs.Active.RemoveAll(buff => buff.BuffId == grant.BuffId);
                     player.Buffs.Active.Add(new ActiveBuff(grant.BuffId,
-                        target.ToUnixTimeMilliseconds() / 1000d + grant.DurationSeconds, yield.Amount,
+                        target.ToUnixTimeMilliseconds() / 1000d + grant.DurationSeconds,
+                        Math.Max(1, CombatBuffState.NormalizeStacks(yield.Amount)),
                         grant.Name, null, Effects: grant.Effects, StatRatios: grant.StatRatios));
                     buffTouched = true;
                     break;

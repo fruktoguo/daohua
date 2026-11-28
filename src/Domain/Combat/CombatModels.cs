@@ -305,6 +305,10 @@ public sealed record CombatBuffState(
             if (Effects[i].Channel == channel) return Effects[i].Value;
         return 0;
     }
+
+    /// <summary>将任意 Buff 层数规范化为非负整数（向下取整并吸收浮点下偏），确保全系统 Buff 永不出现小数层数。</summary>
+    public static double NormalizeStacks(double stacks)
+        => double.IsFinite(stacks) && stacks > 0 ? Math.Floor(stacks + 1e-9) : 0;
 }
 
 /// <summary>战斗单位生成模板：静态属性 + 可选技能槽 + 实体身份扩展。</summary>
@@ -487,21 +491,28 @@ public sealed class CombatantState
         }
     }
 
-    /// <summary>按 BuffId 原子替换（无则追加）：同 ID 重复授予的统一覆盖入口。</summary>
+    private static CombatBuffState NormalizeBuff(CombatBuffState buff)
+    {
+        var normalized = CombatBuffState.NormalizeStacks(buff.Stacks);
+        return normalized == buff.Stacks ? buff : buff with { Stacks = normalized };
+    }
+
+    /// <summary>按 BuffId 原子替换（无则追加）：同 ID 重复授予的统一覆盖入口；层数统一收敛为非负整数。</summary>
     public void SetBuff(CombatBuffState buff)
     {
         ArgumentNullException.ThrowIfNull(buff);
-        var index = _buffs.FindIndex(current => current.BuffId == buff.BuffId);
-        if (index < 0) _buffs.Add(buff);
-        else _buffs[index] = buff;
+        var normalized = NormalizeBuff(buff);
+        var index = _buffs.FindIndex(current => current.BuffId == normalized.BuffId);
+        if (index < 0) _buffs.Add(normalized);
+        else _buffs[index] = normalized;
         InvalidateBuffAggregates();
     }
 
-    /// <summary>追加一条 Buff（不查重；需要同 ID 覆盖语义时用 <see cref="SetBuff"/>）。</summary>
+    /// <summary>追加一条 Buff（不查重；需要同 ID 覆盖语义时用 <see cref="SetBuff"/>）；层数统一收敛为非负整数。</summary>
     public void AddBuff(CombatBuffState buff)
     {
         ArgumentNullException.ThrowIfNull(buff);
-        _buffs.Add(buff);
+        _buffs.Add(NormalizeBuff(buff));
         InvalidateBuffAggregates();
     }
 
@@ -513,13 +524,13 @@ public sealed class CombatantState
             InvalidateBuffAggregates();
     }
 
-    /// <summary>整体替换 Buff 列表（快照恢复与批量重注入）。</summary>
+    /// <summary>整体替换 Buff 列表（快照恢复与批量重注入）；层数统一收敛为非负整数。</summary>
     public void ReplaceBuffs(IReadOnlyList<CombatBuffState>? buffs)
     {
         _buffs.Clear();
         if (buffs is not null)
             for (var i = 0; i < buffs.Count; i++)
-                _buffs.Add(buffs[i]);
+                _buffs.Add(NormalizeBuff(buffs[i]));
         InvalidateBuffAggregates();
     }
 
@@ -706,7 +717,7 @@ public sealed class CombatantState
             var current = _buffs[i];
             var decay = current.EffectValue(BuffEffectChannel.DecayStacksPerSecond);
             if (decay <= 0) continue;
-            var nextStacks = current.Stacks - decay;
+            var nextStacks = CombatBuffState.NormalizeStacks(current.Stacks - decay);
             if (nextStacks <= 1e-12)
                 _buffs.RemoveAt(i);
             else

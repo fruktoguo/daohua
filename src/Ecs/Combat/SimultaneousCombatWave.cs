@@ -200,8 +200,9 @@ internal sealed class SimultaneousCombatWave
             if (entry.AccumulateXuyi && actual > 0
                 && CombatTraitRules.ContainsTrait(entry.Target.Stats.Traits, CombatTraitRules.XuyiTraitId))
             {
-                xuyiGains[entry.Target] = xuyiGains.GetValueOrDefault(entry.Target)
-                    + actual * CombatTraitRules.LevelScale(entry.Target, CombatTraitRules.XuyiTraitId);
+                var gain = CombatBuffState.NormalizeStacks(actual * CombatTraitRules.LevelScale(entry.Target, CombatTraitRules.XuyiTraitId));
+                if (gain > 0)
+                    xuyiGains[entry.Target] = xuyiGains.GetValueOrDefault(entry.Target) + gain;
             }
             if (before > 1e-12 && !entry.Target.IsAlive && _downedRecorded.Add(entry.Target))
                 recorder?.AppendDeferredDowned(entry.RecorderActionHandle, entry.Attacker, entry.Target);

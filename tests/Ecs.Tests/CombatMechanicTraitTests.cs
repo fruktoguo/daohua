@@ -242,6 +242,44 @@ public sealed class CombatMechanicTraitTests
     }
 
     [Fact]
+    public void BuffStacks_AlwaysIntegerForXuyiFractionalLossWaveAndDirectMutations()
+    {
+        // 1. 蓄意受击浮点实际扣血向下取整：Lv.2(×1.05) 扣 25.33 -> floor(26.5965)=26；极小伤害 0.4 -> floor(0.42)=0 不叠层
+        var battle = CombatEncounterState.Create("xuyi-int", 1, new(Stats(hp: 500) with
+        {
+            Traits = ["trait.xuyi"], TraitLevels = new Dictionary<string, int> { ["trait.xuyi"] = 2 }
+        }), [new(Stats())]);
+        CombatDamageSettlement.Apply(battle, battle.Enemies[0], battle.Player, 25.33);
+        Assert.Equal(26, battle.Player.BuffStacks("buff.xuyi"));
+        CombatDamageSettlement.Apply(battle, battle.Enemies[0], battle.Player, 0.4);
+        Assert.Equal(26, battle.Player.BuffStacks("buff.xuyi"));
+
+        // 2. 同刻波次下蓄意逐次取整与非波次一致，绝不保留小数层数
+        var waveBattle = CombatEncounterState.Create("xuyi-wave-int", 1, new(Stats(hp: 500) with
+        {
+            Traits = ["trait.xuyi"], TraitLevels = new Dictionary<string, int> { ["trait.xuyi"] = 2 }
+        }), [new(Stats())]);
+        var wave = new SimultaneousCombatWave(0);
+        waveBattle.ActiveWave = wave;
+        CombatDamageSettlement.Apply(waveBattle, waveBattle.Enemies[0], waveBattle.Player, 25.33);
+        CombatDamageSettlement.Apply(waveBattle, waveBattle.Enemies[0], waveBattle.Player, 0.4);
+        List<CombatEvent>? events = null;
+        wave.Commit(waveBattle, ref events);
+        waveBattle.ActiveWave = null;
+        Assert.Equal(26, waveBattle.Player.BuffStacks("buff.xuyi"));
+
+        // 3. SetBuff / AddBuff / ReplaceBuffs / AddRanhunStacks 写入门面统一整数化兜底
+        battle.Player.SetBuff(new CombatBuffState("buff.test.set", 10, 7.89, "测试"));
+        Assert.Equal(7, battle.Player.BuffStacks("buff.test.set"));
+        battle.Player.AddBuff(new CombatBuffState("buff.test.add", 10, 3.99, "测试2"));
+        Assert.Equal(3, battle.Player.BuffStacks("buff.test.add"));
+        battle.Player.ReplaceBuffs([new CombatBuffState("buff.test.rep", 10, 12.6, "测试3")]);
+        Assert.Equal(12, battle.Player.BuffStacks("buff.test.rep"));
+        CombatTraitReactions.AddRanhunStacks(battle.Enemies[0], battle.Player, 4.75, 1, battle);
+        Assert.Equal(4, battle.Player.BuffStacks(CombatTraitRules.RanhunBuffId));
+    }
+
+    [Fact]
     public void Xuyi_UsesStrictThresholdTruePrimaryAndPhysicalSplashWithoutRecursion()
     {
         var battle = CombatEventAdvanceSystem.Start("burst", 1,

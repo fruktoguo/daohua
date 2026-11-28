@@ -8,6 +8,7 @@ import {
   CombatSide,
   CombatantState,
   CombatUnitStatsBook,
+  normalizeBuffStacks,
   type AllyMark,
   type CombatAdvanceResult,
   type CombatBuffState,
@@ -594,19 +595,21 @@ export function applyCombatDamage(
     target.isAlive &&
     containsTrait(target.stats.traits, TraitIds.Xuyi)
   ) {
-    const existing = target.buffs.find((b) => b.buffId === BuffIds.Xuyi)
-    const addStacks = actual * traitLevelScale(target.stats.traitLevels, TraitIds.Xuyi)
-    target.setBuff({
-      buffId: BuffIds.Xuyi,
-      expiresAtSeconds: Number.MAX_VALUE,
-      stacks: (existing ? existing.stacks : 0) + addStacks,
-      name: '蓄意',
-      resetOnWave: true,
-      missingHitpointsPerStack: 0,
-      effects: null,
-      statRatios: null,
-      sourceUnitId: null,
-    })
+    const addStacks = normalizeBuffStacks(actual * traitLevelScale(target.stats.traitLevels, TraitIds.Xuyi))
+    if (addStacks > 0) {
+      const existing = target.buffs.find((b) => b.buffId === BuffIds.Xuyi)
+      target.setBuff({
+        buffId: BuffIds.Xuyi,
+        expiresAtSeconds: Number.MAX_VALUE,
+        stacks: (existing ? existing.stacks : 0) + addStacks,
+        name: '蓄意',
+        resetOnWave: true,
+        missingHitpointsPerStack: 0,
+        effects: null,
+        statRatios: null,
+        sourceUnitId: null,
+      })
+    }
   }
   if (!target.isAlive && encounter) encounter.notifyAliveCountsChanged()
   return { damage: shieldAbsorbed + hpDamage, actual }
@@ -635,7 +638,8 @@ export function addRanhunStacks(
   at: number,
   encounter: CombatEncounterState | null = null,
 ): void {
-  if (stacks <= 0 || !isTargetAlive(encounter, target)) return
+  const normalizedStacks = normalizeBuffStacks(stacks)
+  if (normalizedStacks <= 0 || !isTargetAlive(encounter, target)) return
   const wave = getActiveWave(encounter)
   const apply = () => {
     if (!target.isAlive) return
@@ -643,7 +647,7 @@ export function addRanhunStacks(
     target.setBuff({
       buffId: BuffIds.Ranhun,
       expiresAtSeconds: mergeBuffExpiry(existing?.expiresAtSeconds, at + 5),
-      stacks: stacks + (existing ? existing.stacks : 0),
+      stacks: normalizedStacks + (existing ? existing.stacks : 0),
       name: '燃烧',
       resetOnWave: true,
       missingHitpointsPerStack: 0,
@@ -1259,7 +1263,7 @@ function initialBuffStacks(
 ): number {
   const baseStacks =
     typeof buff.baseStacks === 'number' && Number.isFinite(buff.baseStacks)
-      ? Math.max(1, buff.baseStacks)
+      ? Math.max(1, normalizeBuffStacks(buff.baseStacks))
       : 1.0
   const missingPerStack = abilityNumber(buff, 'missingHitpointsPerStack')
   if (missingPerStack > 0) {
@@ -1326,7 +1330,7 @@ export function grantAbilityBuff(
       statRatios: null,
       sourceUnitId: caster.id,
     }
-    const stackCap = Math.max(1, abilityNumber(buff, 'maxStacks'))
+    const stackCap = Math.max(1, normalizeBuffStacks(abilityNumber(buff, 'maxStacks')))
     const existing = target.buffs.find((b) => b.buffId === buffId)
     let nextStacks = initialStacks
     if (existing) {

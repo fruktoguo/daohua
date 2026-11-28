@@ -57,6 +57,16 @@ export type CombatStatUnitKind = (typeof CombatStatUnitKind)[keyof typeof Combat
 export const BASE_THREAT = 100
 export const RESPAWN_RETRY_STEP_SECONDS = 1
 
+/** 将任意 Buff 层数规范化为非负整数（向下取整并吸收浮点下偏），确保全系统 Buff 永不出现小数层数。 */
+export function normalizeBuffStacks(stacks: number): number {
+  return Number.isFinite(stacks) && stacks > 0 ? Math.floor(stacks + 1e-9) : 0
+}
+
+function normalizeBuff(buff: CombatBuffState): CombatBuffState {
+  const normalized = normalizeBuffStacks(buff.stacks)
+  return normalized === buff.stacks ? buff : { ...buff, stacks: normalized }
+}
+
 export interface CombatBuffState {
   buffId: string
   expiresAtSeconds: number
@@ -270,14 +280,15 @@ export class CombatantState {
   }
 
   setBuff(buff: CombatBuffState): void {
-    const idx = this._buffs.findIndex((b) => b.buffId === buff.buffId)
-    if (idx < 0) this._buffs.push(buff)
-    else this._buffs[idx] = buff
+    const normalized = normalizeBuff(buff)
+    const idx = this._buffs.findIndex((b) => b.buffId === normalized.buffId)
+    if (idx < 0) this._buffs.push(normalized)
+    else this._buffs[idx] = normalized
     this.invalidateBuffAggregates()
   }
 
   addBuff(buff: CombatBuffState): void {
-    this._buffs.push(buff)
+    this._buffs.push(normalizeBuff(buff))
     this.invalidateBuffAggregates()
   }
 
@@ -298,7 +309,7 @@ export class CombatantState {
     this._buffs.length = 0
     if (buffs) {
       for (let i = 0; i < buffs.length; i++) {
-        this._buffs.push({ ...buffs[i] })
+        this._buffs.push({ ...buffs[i], stacks: normalizeBuffStacks(buffs[i].stacks) })
       }
     }
     this.invalidateBuffAggregates()
@@ -458,7 +469,7 @@ export class CombatantState {
         }
       }
       if (decay <= 0) continue
-      const nextStacks = current.stacks - decay
+      const nextStacks = normalizeBuffStacks(current.stacks - decay)
       if (nextStacks <= 1e-12) {
         this._buffs.splice(i, 1)
       } else {

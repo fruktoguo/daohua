@@ -38,10 +38,13 @@ internal static class CombatDamageSettlement
         if (accumulateXuyi && actual > 0 && target.IsAlive
             && CombatTraitRules.ContainsTrait(target.Stats.Traits, CombatTraitRules.XuyiTraitId))
         {
-            var existing = target.Buffs.FirstOrDefault(buff => buff.BuffId == CombatTraitRules.XuyiBuffId);
-            target.SetBuff(new CombatBuffState(CombatTraitRules.XuyiBuffId, CombatTraitRules.BattleLifetimeSeconds,
-                (existing?.Stacks ?? 0) + actual * CombatTraitRules.LevelScale(target, CombatTraitRules.XuyiTraitId),
-                "蓄意", ResetOnWave: true));
+            var gain = CombatBuffState.NormalizeStacks(actual * CombatTraitRules.LevelScale(target, CombatTraitRules.XuyiTraitId));
+            if (gain > 0)
+            {
+                var existing = target.Buffs.FirstOrDefault(buff => buff.BuffId == CombatTraitRules.XuyiBuffId);
+                target.SetBuff(new CombatBuffState(CombatTraitRules.XuyiBuffId, CombatTraitRules.BattleLifetimeSeconds,
+                    (existing?.Stacks ?? 0) + gain, "蓄意", ResetOnWave: true));
+            }
         }
         if (!target.IsAlive) encounter?.NotifyAliveCountsChanged();
         return (shieldAbsorbed + hpDamage, actual);

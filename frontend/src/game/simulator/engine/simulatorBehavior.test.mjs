@@ -1652,3 +1652,39 @@ test('新流派机制模拟：护盾卖血与迸裂、天罡断岳独立受击�
   assert.ok(partyTalismanRes.members[1].itemsLost.some(x => x.itemId === 'item.jian-talisman'))
   assert.ok(partyTalismanRes.members[1].combatAutoUseSlots.some(s => s.group === 'ability'))
 })
+
+test('全系统 Buff 层数整数化不变量：蓄意浮点实伤向下取整、同刻波次一致且写入入口无小数层数', async () => {
+  const { addRanhunStacks, applyCombatDamage } = await import('./combatEngine.ts')
+  const { SimultaneousCombatWave } = await import('./simultaneousWave.ts')
+
+  const xuyiStats = createCombatantStats(500, 10, 0, 10, 100, 0, CombatDamageKind.Physical, {
+    traits: ['trait.xuyi'],
+    traitLevels: { 'trait.xuyi': 2 },
+  })
+  const dummyStats = createCombatantStats(500, 10, 0, 10, 100, 0, CombatDamageKind.Physical)
+
+  const enc = CombatEncounterState.create('ts-xuyi-int', 1n, { stats: xuyiStats, skills: [] }, [{ stats: dummyStats, skills: [] }])
+  applyCombatDamage(enc, enc.enemies[0], enc.player, 25.33)
+  assert.equal(enc.player.buffStacks('buff.xuyi'), 26)
+  applyCombatDamage(enc, enc.enemies[0], enc.player, 0.4)
+  assert.equal(enc.player.buffStacks('buff.xuyi'), 26)
+
+  const waveEnc = CombatEncounterState.create('ts-xuyi-wave-int', 1n, { stats: xuyiStats, skills: [] }, [{ stats: dummyStats, skills: [] }])
+  const wave = new SimultaneousCombatWave(0)
+  waveEnc.activeWave = wave
+  applyCombatDamage(waveEnc, waveEnc.enemies[0], waveEnc.player, 25.33)
+  applyCombatDamage(waveEnc, waveEnc.enemies[0], waveEnc.player, 0.4)
+  const waveEvents = []
+  wave.commit(waveEnc, waveEvents)
+  waveEnc.activeWave = null
+  assert.equal(waveEnc.player.buffStacks('buff.xuyi'), 26)
+
+  enc.player.setBuff({ buffId: 'buff.test.set', expiresAtSeconds: 10, stacks: 7.89, name: '测试', resetOnWave: true, missingHitpointsPerStack: 0, effects: null, statRatios: null, sourceUnitId: null })
+  assert.equal(enc.player.buffStacks('buff.test.set'), 7)
+  enc.player.addBuff({ buffId: 'buff.test.add', expiresAtSeconds: 10, stacks: 3.99, name: '测试2', resetOnWave: true, missingHitpointsPerStack: 0, effects: null, statRatios: null, sourceUnitId: null })
+  assert.equal(enc.player.buffStacks('buff.test.add'), 3)
+  enc.player.replaceBuffs([{ buffId: 'buff.test.rep', expiresAtSeconds: 10, stacks: 12.6, name: '测试3', resetOnWave: true, missingHitpointsPerStack: 0, effects: null, statRatios: null, sourceUnitId: null }])
+  assert.equal(enc.player.buffStacks('buff.test.rep'), 12)
+  addRanhunStacks(enc.enemies[0], enc.player, 4.75, 1, enc)
+  assert.equal(enc.player.buffStacks('buff.ranhun'), 4)
+})

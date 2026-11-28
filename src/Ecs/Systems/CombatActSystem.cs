@@ -784,7 +784,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             ResetOnWave: buff.TryGetProperty("resetOnWave", out var resetFlag) && resetFlag.ValueKind == JsonValueKind.True,
             MissingHitpointsPerStack: missingPerStack > 0 ? missingPerStack / growth : 0,
             Effects: BuffEffectParser.Parse(buff, effectGrowth), SourceUnitId: caster.Id);
-        var stackCap = Math.Max(1, AbilityNumber(buff, "maxStacks"));
+        var stackCap = Math.Max(1, CombatBuffState.NormalizeStacks(AbilityNumber(buff, "maxStacks")));
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
             var previewExisting = target.Buffs.FirstOrDefault(current => current.BuffId == buffId);
@@ -852,7 +852,9 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     private static double InitialStacks(JsonElement buff, CombatantState caster, CombatantState target,
         double growth)
     {
-        var baseStacks = buff.TryGetProperty("baseStacks", out _) ? Math.Max(1, AbilityNumber(buff, "baseStacks")) : 1.0;
+        var baseStacks = buff.TryGetProperty("baseStacks", out _)
+            ? Math.Max(1, CombatBuffState.NormalizeStacks(AbilityNumber(buff, "baseStacks")))
+            : 1.0;
         var missingPerStack = AbilityNumber(buff, "missingHitpointsPerStack");
         if (missingPerStack > 0)
         {
