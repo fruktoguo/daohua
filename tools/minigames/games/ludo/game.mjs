@@ -188,13 +188,15 @@ function arrangePieces(fleets) {
 
 function flyPlane(fx, piece, kind, from, to, unit, toScale = 1) {
   const [duration, lift, tilt] = ARCS[kind];
-  const heading = Math.sign(to.left + to.width / 2 - from.left - from.width / 2) || 1;
-  const options = { duration, lift: lift * unit, tilt: tilt * heading, toScale };
+  const dx = to.left + to.width / 2 - from.left - from.width / 2;
+  const dy = to.top + to.height / 2 - from.top - from.height / 2;
+  const options = { duration, lift: lift * unit, tilt: dx < 0 ? -tilt : tilt, toScale };
   const trails = kind === 'hop' || kind === 'flight' ? [34, 69].map((delay, index) => {
     const trail = document.createElement('span');
     trail.className = `ludo-fx-trail ludo-color-${piece.dataset.seat}`;
+    trail.style.setProperty('--ludo-trail-heading', `${Math.atan2(dy, dx)}rad`);
     return fx.fly(trail, from, to, {
-      ...options, duration: duration - delay, delay, fromScale: .72 - index * .18, toScale: .22,
+      ...options, duration: duration - delay, delay, fromScale: .84 - index * .19, toScale: .27,
     });
   }) : [];
   const airplane = piece.firstElementChild.cloneNode(true);
@@ -500,7 +502,7 @@ export function mountGame(ui, mode) {
     for (const [index, { position, kind }] of move.steps.entries()) {
       const slot = index === move.steps.length - 1 ? finalLocation : null;
       const to = rectAt(slot?.point ?? positionOnBoard(actor, move.piece, position));
-      event.textContent = PHASE_LABEL[kind];
+      if (event.textContent !== PHASE_LABEL[kind]) event.textContent = PHASE_LABEL[kind];
       await flyPlane(fx, piece, kind, from, to, unit, slot?.stacked ? stackScale : 1);
       if (fx.cancelled) return;
       from = to;

@@ -202,10 +202,11 @@
 .ludo-fx-plane .ludo-piece-number { font: 700 var(--ludo-fx-badge)/1 system-ui, sans-serif; }
 .ludo-fx-trail {
   position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse, #fff4bf 0 10%, var(--ludo-trim) 24%, transparent 61%);
-  transform: scaleY(.70);
-  opacity: .78;
+  inset: 39% -32%;
+  border-radius: 50%;
+  background: linear-gradient(90deg, transparent 4%, var(--ludo-trim) 50%, #f2d174 83%, #fff3c6);
+  transform: rotate(var(--ludo-trail-heading));
+  opacity: .86;
 }
 
 .ludo-controls {
@@ -349,4 +350,3 @@
   .ludo-choice { width: 35px; height: 35px; }
   .ludo-die { margin-block: 1px 2px; }
 }
-

@@ -100,7 +100,7 @@ function flipTile(fx, node) {
   return fx.animate(node, [
     { transform: 'translateY(-3px) scaleX(.22)', opacity: .65 },
     { transform: 'translateY(0) scaleX(1)', opacity: 1 },
-  ], { duration: 85, easing: 'ease-out' });
+  ], { duration: 85, fill: 'backwards', easing: 'ease-out' });
 }
 
 function pulse(fx, node, duration, rise = 2) {
@@ -203,15 +203,27 @@ export function mountGame(ui, mode) {
   let lastStatus = '';
   const stale = () => disposed || ui.motion.disposed;
 
+  function setConcealed(slot, count) {
+    const text = `${count}`;
+    if (slot.count.textContent === text) return;
+    slot.count.textContent = text;
+    slot.concealed.setAttribute('aria-label', `${text}张暗牌`);
+  }
+
+  function revealDraw(view, seat) {
+    wall.textContent = view.wallLeft;
+    setConcealed(seats[seat], view.players[seat].concealed);
+  }
+
   function render(view) {
     const { phase, current, drawn, last } = view;
+    // 同一批最多一次摸牌；先显示这张牌仍在墙内时的公开张数，再随落点推进。
+    const drawingSeat = view.events.find(event => event.kind === 'draw')?.seat;
     const latest = last ? `${last.seat}:${last.index}:${last.tile}` : '';
     const previousScroll = rivers.map(({ tiles }) => tiles.scrollTop);
     for (const [seat, player] of view.players.entries()) {
       const slot = seats[seat];
-      const count = `${player.concealed}`;
-      if (slot.count.textContent !== count) slot.count.textContent = count;
-      slot.concealed.setAttribute('aria-label', `${count}张暗牌`);
+      setConcealed(slot, player.concealed - Number(seat === drawingSeat));
       updateMarkup(slot.melds, player.melds.map(meld =>
         `<div class="mahjong-meld" title="${MELD_LABELS[meld.kind]}" aria-label="${MELD_LABELS[meld.kind]}">${meld.tiles.map((tile, index) =>
           tileFace(tile, meld.source !== undefined && index === meld.tiles.indexOf(meld.taken) ? 'mahjong-tile--called' : ''),
@@ -222,7 +234,7 @@ export function mountGame(ui, mode) {
         last?.seat === seat && last.index === index ? 'mahjong-tile--latest' : '',
       )).join(''));
     }
-    wall.textContent = view.wallLeft;
+    wall.textContent = view.wallLeft + Number(drawingSeat !== undefined);
     pending.hidden = phase !== 'claim';
     updateMarkup(pending, phase === 'claim' ? `<b>${WINDS[last.seat]}出</b>${tileFace(last.tile)}` : '');
     const playable = phase === 'discard' && current === 0;
@@ -300,11 +312,18 @@ export function mountGame(ui, mode) {
         return fx => Promise.all([...tiles, ...others].map(play => play(fx)));
       }
       if (kind === 'draw') {
-        if (seat === 0) return land(null, wallBox, hand.lastElementChild, { duration: 195, lift: 24, tilt: -9 }, true);
+        const drawn = seat === 0 && land(null, wallBox, hand.lastElementChild, { duration: 195, lift: 24, tilt: -9 }, true);
         return async fx => {
+          if (drawn) {
+            await drawn(fx);
+            if (!fx.cancelled) revealDraw(view, seat);
+            return;
+          }
           const slot = seats[seat];
           const mark = rect(slot.mark);
           await fx.fly(flightTile(kind, null), wallBox, mark, { duration: 190, lift: 28, tilt: 10, toScale: 1.55 });
+          if (fx.cancelled) return;
+          revealDraw(view, seat);
           await Promise.all([
             pulse(fx, slot.concealed, 100),
             fx.burst(mark, { color: CELADON, count: 1, radius: 11, duration: 104 }),
@@ -473,6 +492,8 @@ export function mountGame(ui, mode) {
   }
 
   function complete(view) {
+    const draw = view.events.find(event => event.kind === 'draw');
+    if (draw) revealDraw(view, draw.seat);
     announce(view);
     const outcome = view.result;
     if (!outcome) {
