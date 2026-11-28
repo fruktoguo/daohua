@@ -43,6 +43,21 @@ test('固定种子重现地形，不规则地界之间留出隔离并保有内�
   }
 });
 
+test('镜湖、河段、山峰和云顶有独立可查核心，不占任何地产或道路', () => {
+  const { landmarks, lake, river } = terrain.scenery;
+  assert.deepEqual(new Set(landmarks.map(feature => feature.kind)), new Set(['lake', 'river', 'peak', 'cloud']));
+  const lakePin = landmarks.find(feature => feature.kind === 'lake');
+  assert.strictEqual(lakePin.outline, lake);
+  const [x, y] = lakePin.site;
+  assert.ok(river.filter(([, ry]) => Math.abs(y - ry) <= 3)
+    .every(([rx, , width]) => Math.abs(x - rx) > width + 8), '湖心不得退化为同一河段');
+  for (const { name, site, outline } of landmarks) {
+    assert.ok(inside(site, outline) && !terrain.parcels.some(parcel => inside(site, parcel.outline)), `${name} 的按钮核心被地契吞没`);
+    assert.ok([...terrain.roads.values()].every(road => edges(road).every(([from, to]) => distance(site, from, to) > 2.8)),
+      `${name} 的标记占用车道`);
+  }
+});
+
 test('独立遍历掷骰与选路确认全部 34 条地图边；道路有弧度、无假交叉或穿地', () => {
   const actual = new Set();
   const record = ({ from, path }) => path.forEach((tile, i) => actual.add(`${i === 0 ? from : path[i - 1]}:${tile}`));

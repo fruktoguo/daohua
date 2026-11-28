@@ -60,6 +60,15 @@ function cut(points, nx, ny, limit) {
   return kept;
 }
 
+function shape(site, outline) {
+  const left = Math.min(...outline.map(point => point[0]));
+  const top = Math.min(...outline.map(point => point[1]));
+  const width = Math.max(...outline.map(point => point[0])) - left;
+  const height = Math.max(...outline.map(point => point[1])) - top;
+  return { site, outline, box: [left, top, width, height],
+    local: outline.map(([x, y]) => [(x - left) / width * 100, (y - top) / height * 100]) };
+}
+
 function parcel(site, sites, index, seed) {
   const [x, y] = site;
   const width = 7.1 + 1.85 * fractal(x * .114, y * .114, seed + 81);
@@ -74,10 +83,8 @@ function parcel(site, sites, index, seed) {
   for (const [nx, ny, limit] of [[1, 0, 98.65], [-1, 0, -1.35], [0, 1, 98.65], [0, -1, -1.35]]) {
     outline = cut(outline, nx, ny, limit);
   }
-  const left = Math.min(...outline.map(point => point[0]));
-  const top = Math.min(...outline.map(point => point[1]));
-  const boxWidth = Math.max(...outline.map(point => point[0])) - left;
-  const boxHeight = Math.max(...outline.map(point => point[1])) - top;
+  const plot = shape(site, outline);
+  const [left, top, boxWidth, boxHeight] = plot.box;
   // 轴对齐的内部区域用于文字、建筑和停车位；边界凸起不决定内容可用空间。
   const rx = Math.min(x - left, left + boxWidth - x);
   const ry = Math.min(y - top, top + boxHeight - y);
@@ -86,11 +93,7 @@ function parcel(site, sites, index, seed) {
     const nx = by - ay, ny = ax - bx;
     return (nx * (ax - x) + ny * (ay - y)) / (Math.abs(nx) * rx + Math.abs(ny) * ry);
   }));
-  return {
-    site, outline, box: [left, top, boxWidth, boxHeight],
-    core: [rx * scale, ry * scale],
-    local: outline.map(([px, py]) => [(px - left) / boxWidth * 100, (py - top) / boxHeight * 100]),
-  };
+  return { ...plot, core: [rx * scale, ry * scale] };
 }
 
 function curvedEdge(a, b, seed) {
@@ -105,6 +108,22 @@ function curvedEdge(a, b, seed) {
       * (direction * .64 + .58 * fractal(x * .155, y * .155, seed + 971));
     return [x - dy / length * bend, y + dx / length * bend];
   }), b];
+}
+
+function makePeaks(seed) {
+  // 同一条山脊按远近叠三组；只扰动岩肩，不移动可查地貌或街道的锚点。
+  return [
+    [20.6, 22.8, 8.2, 15], [27, 26, 9.1, 13], [30.9, 29, 7, 11],
+    [55.5, 14.9, 8.1, 13], [63.1, 17.3, 8.8, 16], [59.5, 20, 6.7, 13],
+    [74.8, 43.9, 8.8, 14], [81.2, 47.7, 8, 17], [76.7, 51.5, 8.7, 14],
+  ].sort((a, b) => a[1] - b[1]).map(([x, y, width, height], index) => {
+    const profile = [[-1, 1], [-.77, .74], [-.53, .63], [-.38, .38], [-.2, .28], [0, 0],
+      [.16, .23], [.34, .31], [.52, .58], [.77, .74], [1, .94], [.4, 1.08], [-.35, 1.12]];
+    const rim = profile.map(([u, v], i) => [x + u * width, y + (v
+      + (i === 5 ? 0 : .13 * fractal(x * .18 + u, y * .14 + v, seed + index * 9))) * height]);
+    const fold = [[x + width * .12, y + height * .35], [x - width * .10, y + height * .64], [x + width * .22, y + height * 1.06]];
+    return { rim, face: [...rim.slice(0, 6), ...fold, rim.at(-1)], fold };
+  });
 }
 
 function makeScenery(seed, parcels, roads) {
@@ -123,6 +142,22 @@ function makeScenery(seed, parcels, roads) {
     const y = i - 2;
     return [streamX(y), y, floodplain(y)];
   });
+  const lakeCenter = [29.8, 49.6];
+  const lake = radial(lakeCenter, 14.3, 10.9, seed + 173, 56, .59, .2);
+  const riverReach = river.filter(([, y]) => y >= 51 && y <= 70);
+  const landmarks = [
+    { kind: 'lake', name: '镜湖', badge: '湖泊', nearby: [8, 7], ...shape(lakeCenter, lake) },
+    { kind: 'river', name: '天河', badge: '水脉', nearby: [20, 2], ...shape([streamX(61), 61], [
+      ...riverReach.map(([x, y, width]) => [x - width, y]),
+      ...riverReach.slice().reverse().map(([x, y, width]) => [x + width, y]),
+    ]) },
+    { kind: 'peak', name: '凌霄峰', badge: '石峰', nearby: [11, 10],
+      ...shape([25.8, 29.5], radial([25.8, 29.5], 7.8, 7.7, seed + 57, 18, .27)) },
+    { kind: 'peak', name: '望星岭', badge: '山岭', nearby: [19, 22],
+      ...shape([78.5, 58.2], radial([78.5, 58.2], 6.8, 7.7, seed + 93, 18, .28)) },
+    { kind: 'cloud', name: '流云顶', badge: '山巅云海', nearby: [14, 31],
+      ...shape([59.4, 24.4], radial([59.4, 24.4], 7.3, 6.2, seed + 126, 18, .31)) },
+  ];
   const hills = [
     [16, 20, 22, 24], [66, 15, 26, 17], [89, 39, 17, 25],
     [28, 57, 24, 25], [13, 85, 20, 23], [62, 83, 23, 15],
@@ -153,12 +188,13 @@ function makeScenery(seed, parcels, roads) {
       const py = y + hash(x | 0, y | 0, seed + 12) * 1.32;
       if (fractal(px * .103, py * .103, seed + 13) < .25
           || Math.abs(px - streamX(py)) < floodplain(py) + 1.2
+          || Math.hypot((px - lakeCenter[0]) / 15, (py - lakeCenter[1]) / 12) < 1.08
           || parcels.some(({ box: [lx, ly, w, h] }) =>
             px > lx - .6 && px < lx + w + .6 && py > ly - .65 && py < ly + h + .65)) continue;
       trees.push([px, py, .52 + .34 * (1 + hash(x | 0, y | 0, seed + 14))]);
     }
   }
-  return { river, hills, trees, bridges };
+  return { river, lake, lakeCenter, peaks: makePeaks(seed), hills, trees, bridges, landmarks };
 }
 
 export function createTerrain(seed = DEFAULT_SEED) {
