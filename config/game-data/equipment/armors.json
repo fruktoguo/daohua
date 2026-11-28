@@ -228,14 +228,14 @@
     "slot": "head",
     "tier": 1,
     "baseStatRatios": {
-      "physicalAttack": 0.06
+      "physicalAttack": 0.05
     },
     "flatStats": {
-      "physicalAttack": 6,
+      "physicalAttack": 5,
       "accuracy": 4,
       "criticalChance": 3,
-      "maxHitpoints": 4,
-      "physicalArmor": 4,
+      "maxHitpoints": 5,
+      "physicalArmor": 5,
       "physicalDamageBonusPoints": 2
     },
     "level": 9
@@ -253,8 +253,8 @@
       "physicalAttack": 10,
       "accuracy": 6,
       "criticalChance": 4,
-      "maxHitpoints": 8,
-      "physicalArmor": 10,
+      "maxHitpoints": 9,
+      "physicalArmor": 9,
       "physicalDamageBonusPoints": 2
     },
     "level": 9
@@ -266,14 +266,14 @@
     "slot": "legs",
     "tier": 1,
     "baseStatRatios": {
-      "physicalAttack": 0.06
+      "physicalAttack": 0.05
     },
     "flatStats": {
-      "physicalAttack": 6,
+      "physicalAttack": 5,
       "accuracy": 4,
       "criticalChance": 3,
-      "maxHitpoints": 4,
-      "physicalArmor": 4,
+      "maxHitpoints": 5,
+      "physicalArmor": 5,
       "physicalDamageBonusPoints": 2
     },
     "level": 9
@@ -285,14 +285,14 @@
     "slot": "head",
     "tier": 1,
     "baseStatRatios": {
-      "spellAttack": 0.06
+      "spellAttack": 0.05
     },
     "flatStats": {
-      "spellAttack": 6,
+      "spellAttack": 5,
       "accuracy": 4,
       "criticalChance": 3,
-      "maxHitpoints": 4,
-      "spellResistance": 4,
+      "maxHitpoints": 5,
+      "spellResistance": 5,
       "spellDamageBonusPoints": 2,
       "skillBonusPoints": 1
     },
@@ -311,8 +311,8 @@
       "spellAttack": 10,
       "accuracy": 6,
       "criticalChance": 4,
-      "maxHitpoints": 8,
-      "spellResistance": 10,
+      "maxHitpoints": 9,
+      "spellResistance": 9,
       "spellDamageBonusPoints": 2,
       "skillBonusPoints": 1
     },
@@ -325,14 +325,14 @@
     "slot": "legs",
     "tier": 1,
     "baseStatRatios": {
-      "spellAttack": 0.06
+      "spellAttack": 0.05
     },
     "flatStats": {
-      "spellAttack": 6,
+      "spellAttack": 5,
       "accuracy": 4,
       "criticalChance": 3,
-      "maxHitpoints": 4,
-      "spellResistance": 4,
+      "maxHitpoints": 5,
+      "spellResistance": 5,
       "spellDamageBonusPoints": 2,
       "skillBonusPoints": 1
     },
