@@ -1,5 +1,6 @@
 import { applyAction, BOARD, BRANCHES, chooseAction, createGame, legalActions, MAX_ROUNDS, OUTER_SIZE, rentAt, routePlans, START_BONUS } from './engine.mjs';
-import { buildingArt } from './map-art.mjs';
+import { buildingArt, terrainArt } from './map-art.mjs';
+import { createTerrain, pointList, roadSegment, traceRoads } from './terrain.mjs';
 
 export const game = {
   title: '大富翁',
@@ -13,6 +14,8 @@ const GROUP_COLORS = ['#c58c60', '#b1db82', '#e7916a', '#61c6ab', '#be9edc', '#e
 const DOTS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
 const DIE_AXES = [[0, 0], [0, 0], [0, 90], [90, 0], [-90, 0], [0, -90], [0, 180]];
 const GOLD = '#f4d78b', INCOME = '#75e9ba', EXPENSE = '#f59580', EVENT = '#d3b0ff';
+const terrain = createTerrain();
+const groundArt = terrainArt(terrain);
 
 const diePose = (pitch, yaw, twist = 0, x = 0, y = 0, size = 1) =>
   `translate3d(${x}px, ${y}px, calc(0px - var(--monopoly-die-depth))) scale(${size}) rotateZ(${twist}deg) rotateX(${pitch}deg) rotateY(${yaw}deg)`;
@@ -44,32 +47,34 @@ async function light(fx, flash, { kind, color, duration, delay = 0, mark = '' })
   }
 }
 
-function chipRect(node) {
-  const rect = node.getBoundingClientRect();
-  return { left: rect.left + rect.width / 2 - 20, top: rect.top + rect.height / 2 - 9, width: 40, height: 18 };
+function chipRect([x, y]) {
+  return { left: x - 20, top: y - 9, width: 40, height: 18 };
 }
 
-function outerGrid(index) {
-  if (index <= 6) return [6 - index, 6];
-  if (index <= 12) return [0, 12 - index];
-  if (index <= 18) return [index - 12, 0];
-  return [6, index - 18];
+function midpoint(node) {
+  const { left, top, width, height } = node.getBoundingClientRect();
+  return [left + width / 2, top + height / 2];
 }
 
-const INNER_GRID = new Map(BRANCHES.flatMap(({ entry, exit, tiles }) => {
-  const [x, y] = outerGrid(entry);
-  const dx = Math.sign(outerGrid(exit)[0] - x);
-  return tiles.map((tile, step) => [tile, [x + step * dx, y === 0 ? 1 : 5]]);
-}));
-const gridPosition = index => index < OUTER_SIZE ? outerGrid(index) : INNER_GRID.get(index);
-const routePoints = path => path.map(index => {
-  const [x, y] = gridPosition(index);
-  return `${x + .5},${y + .52}`;
-}).join(' ');
+const project = ({ left, top, width, height }, [x, y]) => [left + x * width / 100, top + y * height / 100];
 
 function pawnPoint(tile, seat, alone) {
-  const [x, y] = gridPosition(tile);
-  return [x + (alone ? .75 : .62 + seat % 2 * .245), y + (alone ? .63 : .47 + Math.floor(seat / 2) * .31)];
+  const { site: [x, y], core: [rx, ry] } = terrain.parcels[tile];
+  return [
+    x + rx * (alone ? .72 : .38 + seat % 2 * .8),
+    y + ry * (alone ? .43 : -.11 + Math.floor(seat / 2) * .78),
+  ];
+}
+
+function placeParcel(cell, parcel) {
+  const { site: [x, y], box: [left, top, width, height], core: [rx, ry], local } = parcel;
+  Object.assign(cell.style, { left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` });
+  cell.style.setProperty('--plot-x', `${100 * (x - left) / width}%`);
+  cell.style.setProperty('--plot-y', `${100 * (y - top) / height}%`);
+  cell.style.setProperty('--plot-rx', rx / 100);
+  cell.style.setProperty('--plot-ry', ry / 100);
+  // 按同一按钮局部坐标画边和裁命中区；外层地图边框不参与投影。
+  cell.style.clipPath = `polygon(${local.map(([px, py]) => `${px.toFixed(3)}% ${py.toFixed(3)}%`).join(',')})`;
 }
 
 function cellValue(tile) {
@@ -106,13 +111,13 @@ export function mountGame(ui, mode) {
   root.innerHTML = `
     <div class="monopoly-seats" aria-label="玩家"></div>
     <div class="monopoly-board" data-e2e="monopoly-board" role="group" aria-label="地产棋盘">
-      <svg class="monopoly-streets" viewBox="0 0 7 7" preserveAspectRatio="none" aria-hidden="true">
-        ${BRANCHES.map(({ entry, tiles, exit }) => `<polyline points="${routePoints([entry, ...tiles, exit])}"/>`).join('')}
-      </svg>
-      <svg class="monopoly-trails" viewBox="0 0 7 7" preserveAspectRatio="none" aria-hidden="true">
-        <polyline class="monopoly-trail-outer"/><polyline class="monopoly-trail-inner"/>
-      </svg>
-      <div class="monopoly-pieces" aria-hidden="true"></div>
+      <div class="monopoly-map">
+        <svg class="monopoly-terrain" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${groundArt}</svg>
+        <svg class="monopoly-trails" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <polyline class="monopoly-trail-outer"/><polyline class="monopoly-trail-inner"/>
+        </svg>
+        <div class="monopoly-pieces" aria-hidden="true"></div>
+      </div>
     </div>
     <div class="monopoly-hub">
         <div class="monopoly-round">
@@ -137,7 +142,7 @@ export function mountGame(ui, mode) {
     </div>`;
   const find = selector => root.querySelector(selector);
   const seats = find('.monopoly-seats');
-  const board = find('.monopoly-board');
+  const map = find('.monopoly-map');
   const pieces = find('.monopoly-pieces');
   const trails = [...find('.monopoly-trails').children];
   const counter = find('.monopoly-counter');
@@ -220,10 +225,13 @@ export function mountGame(ui, mode) {
     const pawn = pawns[seat];
     const alone = standsAlone(seat, tile);
     const [x, y] = pawnPoint(tile, seat, alone);
+    const [rx, ry] = terrain.parcels[tile].core;
     pawn.toggleAttribute('data-alone', alone);
     pawn.dataset.tile = tile;
-    pawn.style.left = `${x / 7 * 100}%`;
-    pawn.style.top = `${y / 7 * 100}%`;
+    pawn.style.left = `${x}%`;
+    pawn.style.top = `${y}%`;
+    pawn.style.setProperty('--pawn-rx', rx / 100);
+    pawn.style.setProperty('--pawn-ry', ry / 100);
   }
 
   const cells = BOARD.map((tile, index) => {
@@ -236,20 +244,23 @@ export function mountGame(ui, mode) {
     cell.toggleAttribute('data-inner', index >= OUTER_SIZE);
     cell.toggleAttribute('data-junction', BRANCHES.some(branch => branch.entry === index));
     cell.setAttribute('aria-controls', 'monopoly-detail');
-    const [x, y] = gridPosition(index);
-    cell.style.gridArea = `${y + 1} / ${x + 1}`;
+    const parcel = terrain.parcels[index];
+    placeParcel(cell, parcel);
     if (tile.kind === 'property') {
       cell.style.setProperty('--monopoly-group', GROUP_COLORS[tile.group]);
       cell.dataset.level = 0;
     }
-    cell.innerHTML = `<span class="monopoly-tile-name">${tile.name}</span><span class="monopoly-model">${buildingArt(tile, 0)}</span><span class="monopoly-tile-value">${cellValue(tile)}</span><span class="monopoly-tile-cues" aria-hidden="true"></span>`;
+    const boundary = pointList(parcel.local);
+    cell.innerHTML = `<svg class="monopoly-parcel" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <polygon class="monopoly-land" points="${boundary}"/><polygon class="monopoly-edge" points="${boundary}"/>
+      </svg><span class="monopoly-marker"><span class="monopoly-tile-name">${tile.name}</span><span class="monopoly-model">${buildingArt(tile, 0)}</span><span class="monopoly-tile-value">${cellValue(tile)}</span><span class="monopoly-tile-cues" aria-hidden="true"></span></span>`;
     cell.addEventListener('click', () => {
       if (inactive()) return;
       inspected = index;
       renderDetail();
       renderControls();
     });
-    board.append(cell);
+    map.append(cell);
     return { cell, model: cell.querySelector('.monopoly-model'), flash: mountFlash(cell) };
   });
 
@@ -281,7 +292,7 @@ export function mountGame(ui, mode) {
     stepsLabel.textContent = plans.length ? `余 ${state.stepsLeft} 格` : '';
     trails.forEach((trail, option) => {
       const plan = plans[option];
-      trail.setAttribute('points', plan ? routePoints([state.players[state.seat].position, ...plan.path]) : '');
+      trail.setAttribute('points', plan ? pointList(traceRoads(terrain, [state.players[state.seat].position, ...plan.path])) : '');
     });
     cells.forEach(({ cell }, index) => {
       const plan = plans.findIndex(candidate => candidate.to === index);
@@ -450,8 +461,10 @@ export function mountGame(ui, mode) {
       chip.dataset.amount = amount;
       chip.textContent = `${income ? '+' : creditor ? '' : '−'}${amount}`;
       chip.style.color = income ? INCOME : creditor ? GOLD : EXPENSE;
-      const from = income ? lot.cell : actor.cash;
-      const to = income ? actor.cash : creditor ? creditor.cash : lot.cell;
+      const lotPoint = project(map.getBoundingClientRect(), terrain.parcels[tile].site);
+      const purse = midpoint(actor.cash);
+      const from = income ? lotPoint : purse;
+      const to = income ? purse : creditor ? midpoint(creditor.cash) : lotPoint;
       cues.push(fx.fly(chip, chipRect(from), chipRect(to), { duration, delay, lift: 26, tilt: income ? 12 : -12, fromScale: .76, toScale: .9 }));
       if (creditor) cues.push(light(fx, creditor.flash, { kind: 'credit', color: INCOME, delay: arrival, duration: 218 * pace }));
     }
@@ -461,24 +474,30 @@ export function mountGame(ui, mode) {
   async function hopBoard(fx, move, start, pace) {
     const pawn = pawns[move.seat];
     const pawnRect = pawn.getBoundingClientRect();
-    const area = pieces.getBoundingClientRect();
-    const lift = Math.min(19, area.height / 24);
-    const stepTime = 91 * pace;
+    const area = map.getBoundingClientRect();
+    const anchor = [pawnRect.left + pawnRect.width / 2, pawnRect.top + pawnRect.height / 2];
+    const delta = point => project(area, point).map((value, i) => value - anchor[i]);
+    const lift = Math.min(3, area.height / 73);
+    const stepTime = 102 * pace;
     const count = move.path.length;
     const keyframes = [{ offset: 0, transform: pawnPose(0, 0), easing: 'ease-out' }];
     const cues = [];
-    let lastX = 0, lastY = 0;
+    let previous = move.from;
     for (const [step, index] of move.path.entries()) {
-      const [x, y] = pawnPoint(index, move.seat, standsAlone(move.seat, index));
-      const dx = area.left + x * area.width / 7 - (pawnRect.left + pawnRect.width / 2);
-      const dy = area.top + y * area.height / 7 - (pawnRect.top + pawnRect.height / 2);
       const final = step + 1 === count;
-      keyframes.push(
-        { offset: (step + .45) / count, transform: pawnPose((lastX + dx) / 2, (lastY + dy) / 2 - lift, 1.12, 1.23, Math.sign(dx - lastX) * 16), easing: 'ease-in' },
-        { offset: (step + .82) / count, transform: pawnPose(dx, dy, 1.32, .77), easing: 'ease-out' },
-        { offset: (step + 1) / count, transform: pawnPose(dx, dy), easing: 'ease-out' },
-      );
-      const delay = (step + .82) * stepTime;
+      const road = roadSegment(terrain, previous, index);
+      const enter = step === 0 ? .12 : 0, arrive = final ? .89 : 1;
+      // 起终停车位各留一小段，街道中段直接采样与高亮相同的路心。
+      for (let i = step === 0 ? 0 : 1; i < road.length; i += 1) {
+        const t = i / (road.length - 1);
+        const [dx, dy] = delta(road[i]);
+        const crest = Math.sin(Math.PI * t);
+        keyframes.push({
+          offset: (step + enter + (arrive - enter) * t) / count,
+          transform: pawnPose(dx, dy - lift * crest, 1 + .08 * crest, 1 + .11 * crest),
+        });
+      }
+      const delay = (step + arrive) * stepTime;
       const cue = final ? (state.phase === 'route' ? 'junction' : 'land') : 'step';
       const cueColor = cue === 'junction' ? INCOME : final ? GOLD : SEAT_COLORS[move.seat];
       if (index === 0 && start) cues.push(animateTransfer(fx, start, index, pace, delay));
@@ -486,11 +505,12 @@ export function mountGame(ui, mode) {
         kind: cue, color: cueColor, duration: (final ? 170 : 120) * pace, delay,
       }));
       if (final) {
+        const [dx, dy] = delta(pawnPoint(index, move.seat, standsAlone(move.seat, index)));
+        keyframes.push({ offset: 1, transform: pawnPose(dx, dy) });
         const rect = { left: pawnRect.left + dx, top: pawnRect.top + dy, width: pawnRect.width, height: pawnRect.height };
         cues.push(fx.burst(rect, { color: cueColor, count: 3, radius: Math.max(12, pawnRect.width * 1.8), duration: 170 * pace, delay }));
       }
-      lastX = dx;
-      lastY = dy;
+      previous = index;
     }
     // 格距只在起跳前测量；每格的抬升、压缩和余波走 transform / opacity。
     cues.push(fx.animate(pawn, keyframes, { duration: count * stepTime }).then(() => {

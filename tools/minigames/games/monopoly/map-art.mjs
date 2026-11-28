@@ -1,3 +1,5 @@
+import { pointList } from './terrain.mjs';
+
 const roof = `<path fill="currentColor" d="M1 11c6-1 9-4 11-8h12c3 5 7 7 13 8l-2 4H3Z"/>
   <path fill="none" stroke="#f7dfad" stroke-opacity=".76" d="M4 11h28M13 5l-3 6m8-6v6m5-6 3 6"/>`;
 const foot = '<path fill="#192c25" d="M0 28h38l-2 3H2Z"/><path fill="#b7a47d" d="M4 27h30v2H4Z"/>';
@@ -43,4 +45,49 @@ export function buildingArt(tile, level) {
     art = `${art}${wings}${level === 2 ? (kind === 'tower' ? spire : upper) : ''}`;
   }
   return `<svg class="monopoly-building" viewBox="0 0 38 32" data-building="${kind}" aria-hidden="true">${foot}${art}</svg>`;
+}
+
+const ribbon = (river, scale, shift = () => 0) => pointList([
+  ...river.map(([x, y, width]) => [x + shift(x, y) - width * scale, y]),
+  ...river.slice().reverse().map(([x, y, width]) => [x + shift(x, y) + width * scale, y]),
+]);
+
+export function terrainArt({ roads, scenery: { hills, river, trees, bridges } }) {
+  const causeway = [...roads.values()].map(points => `M${pointList(points)}`).join(' ');
+  const hillTones = ['#354c3c', '#415842', '#2a493d', '#345640', '#293f38', '#3c4b3c'];
+  const relief = hills.map((rings, index) => `<g stroke-linejoin="round">
+    ${rings.map((ring, level) => `<polygon points="${pointList(ring)}" fill="${level % 2 ? '#a9b37b' : hillTones[index]}"
+      fill-opacity="${level === 0 ? .64 : level % 2 ? .055 : .18}" stroke="${level > 2 ? '#a0a47a' : '#7b9a73'}"
+      stroke-opacity="${.17 + .028 * level}" stroke-width=".17"/>`).join('')}
+  </g>`).join('');
+  const woodland = trees.map(([x, y, size]) => `<g transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${size.toFixed(2)})">
+    <path d="M-1.24.7L-.5-.6h-.46L0-2.3.96-.6H.5L1.24.7Z" fill="#17372d"/>
+    <path d="M0-2.3v3.08M-.45.05l.45-.47.49.47" stroke="#83a476" stroke-opacity=".7" stroke-width=".18" fill="none"/>
+  </g>`).join('');
+  const crossings = bridges.map(({ x, y, angle, width }) => `<g transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${angle.toFixed(1)})">
+    <path d="M${-width / 2} -1H${width / 2}v2H${-width / 2}Z" fill="#a48e62" stroke="#26392e" stroke-width=".22"/>
+    <path d="M${-width / 2} -.87H${width / 2}M${-width / 2} .87H${width / 2}" stroke="#d7be88" stroke-width=".21"/>
+    <path d="M${-width / 2} 0H${width / 2}" stroke="#5a533e" stroke-dasharray=".22 .38" stroke-width="1.53"/>
+  </g>`).join('');
+  return `<defs>
+    <linearGradient id="monopoly-forest-floor" x2=".86" y2="1">
+      <stop stop-color="#324f3e"/><stop offset=".48" stop-color="#203f36"/><stop offset="1" stop-color="#172e2d"/>
+    </linearGradient>
+    <linearGradient id="monopoly-river-light" x2=".92" y2="1">
+      <stop stop-color="#4a8780"/><stop offset=".49" stop-color="#3c7d72"/><stop offset="1" stop-color="#235754"/>
+    </linearGradient>
+  </defs>
+  <path d="M0 0H100V100H0Z" fill="url(#monopoly-forest-floor)"/>
+  ${relief}
+  <polygon points="${ribbon(river, 1.37)}" fill="#7c9980" opacity=".25"/>
+  <polygon points="${ribbon(river, 1)}" fill="url(#monopoly-river-light)" stroke="#8abc9f" stroke-opacity=".65" stroke-width=".24"/>
+  <polygon points="${ribbon(river, .55, (_, y) => Math.sin(y * .15) * .36)}" fill="#234f50" opacity=".45"/>
+  <polyline points="${pointList(river.map(([x, y, width]) => [x + width * .29, y]))}"
+    fill="none" stroke="#95c7a6" stroke-opacity=".52" stroke-width=".17" stroke-dasharray="1.25 1.15 .47 1.9"/>
+  ${woodland}
+  <g class="monopoly-streets">
+    <path d="${causeway}" class="monopoly-road-edge"/><path d="${causeway}" class="monopoly-road-bed"/>
+    <path d="${causeway}" class="monopoly-road-mark"/>
+  </g>
+  ${crossings}`;
 }
