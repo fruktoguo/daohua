@@ -8,7 +8,7 @@
 
 斗地主对弈与牌桌：同道「对弈」独立子页（`DouDiZhuPage`）采用单卡高密度匹配面板——顶栏集成八阶品级下拉框（`.ddz-tier-select`，基于 `FloatingPopover` Portal 展现凡~帝八品品质色、底注与实时匹配人数）与「玩法」规则入口，下方单行紧凑排布「底注 / 验资 / 可用」微型指标芯片（`.ddz-stat-pill`：`ItemIcon` + `UnitNumber`，悬停「验资」展示十倍底注托管 `FloatingTooltip`）及匹配操作按钮；真实牌局使用 `frontend/src/components/doudizhu/DouDiZhuTable.tsx`；固定坐标扑克牌图案与编号边界为 `doudizhuArt.ts`，手牌槽位布局为 `doudizhuLayout.ts`，表现动画为 `doudizhuMotion.ts`，样式为同目录 `doudizhu.css`。角色复用 `CharacterAvatar`，灵石复用显式携带 `itemId` 的 `ItemIcon` / `UnitNumber`，角色互动菜单复用 `FloatingPopover`，玩法窗口复用 `Modal`。
 
-离线对弈试玩（非正式组件）：预览桌面三栏、移动竖屏和牌桌最大化时复用 [shell.html](../../tools/minigames/shell.html)、[shell.mjs](../../tools/minigames/shell.mjs)、[shell.css](../../tools/minigames/shell.css)；[build.mjs](../../tools/minigames/build.mjs) 将其和玩法打包进独立单页。交付与范围见 [对弈小游戏离线试玩](../tasks/TASK-20261128-03-对弈小游戏离线试玩.md)。
+离线对弈试玩（非正式组件）：预览桌面三栏、移动竖屏和牌桌最大化时复用 [shell.html](../../tools/minigames/shell.html)、[shell.mjs](../../tools/minigames/shell.mjs)、[shell.css](../../tools/minigames/shell.css)；逐张发牌、落点、飞行和结算等可取消的当局表现复用 [motion.mjs](../../tools/minigames/motion.mjs)。[build.mjs](../../tools/minigames/build.mjs) 将其和玩法打包进独立单页。交付与范围见 [对弈小游戏离线试玩](../tasks/TASK-20261128-03-对弈小游戏离线试玩.md)。
 
 ---
 

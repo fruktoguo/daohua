@@ -1,3 +1,5 @@
+import { createMotion } from './motion.mjs'
+
 const channels = [
   ['all', '综合'], ['world', '世界'], ['nearby', '附近'], ['system', '系统'],
   ['combat', '战斗'], ['friend', '好友'], ['sect', '宗门'], ['party', '队伍'],
@@ -59,8 +61,10 @@ export function mountShell(game, mountGame, art) {
   let forcePortrait = false
   let fallback = false
   let switchingFullscreen = false
+  let fullscreenMode = 'embedded'
   let mode = game.defaultMode
   let clean
+  let motion
   let audio
   let soundOn = false
   let dark = false
@@ -206,6 +210,7 @@ export function mountShell(game, mountGame, art) {
   })
 
   function setView(view) {
+    if (view !== app.dataset.view) motion?.cancel()
     app.dataset.view = view
     for (const button of navMobile.querySelectorAll('[data-view-to]')) {
       const current = button.dataset.viewTo === view
@@ -219,6 +224,7 @@ export function mountShell(game, mountGame, art) {
     if (target && !fallback) setView(target.dataset.viewTo)
   })
   function setLayout() {
+    motion?.cancel()
     const mobile = forcePortrait || narrow.matches
     const vertical = forcePortrait || (narrow.matches && portrait.matches)
     app.classList.toggle('mg-preview', forcePortrait && (!narrow.matches || !portrait.matches))
@@ -237,7 +243,10 @@ export function mountShell(game, mountGame, art) {
   portrait.addEventListener('change', setLayout)
 
   function syncFullscreen() {
-    const active = fallback || document.fullscreenElement === arena
+    const next = fallback ? 'page' : document.fullscreenElement === arena ? 'native' : 'embedded'
+    if (next !== fullscreenMode) motion?.cancel()
+    fullscreenMode = next
+    const active = next !== 'embedded'
     arena.classList.toggle('is-max', fallback)
     labelButton(full, active ? '还原' : '最大化')
     full.setAttribute('aria-pressed', String(active))
@@ -308,7 +317,7 @@ export function mountShell(game, mountGame, art) {
   function setStatus(text) {
     if (status.textContent !== text) status.textContent = text
   }
-  function showResult({ title, rows = [] }) {
+  function showResult({ title, rows = [] }, round) {
     byId('result-title').textContent = title
     byId('result-data').replaceChildren(...rows.map(([label, value]) => {
       const row = document.createElement('div')
@@ -320,15 +329,31 @@ export function mountShell(game, mountGame, art) {
     }))
     field.inert = true
     result.hidden = false
+    void round.run(fx => Promise.all([
+      fx.animate(result, [{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' }),
+      fx.animate(result.firstElementChild, [
+        { transform: 'translateY(14px) scale(.94)', opacity: 0 },
+        { transform: 'translateY(-2px) scale(1.015)', opacity: 1, offset: .72 },
+        { transform: 'translateY(0) scale(1)', opacity: 1 },
+      ], { duration: 300, easing: 'cubic-bezier(.22,.66,.28,1)' }),
+    ]))
     if (app.dataset.view === 'table') byId('rematch').focus({ preventScroll: true })
   }
   function start() {
+    motion?.dispose()
     clean?.()
     field.inert = false
     field.replaceChildren()
     result.hidden = true
     setStatus('')
-    clean = mountGame({ field, players: art.players, setStatus, result: showResult, play }, mode)
+    const round = createMotion(field)
+    motion = round
+    clean = mountGame({
+      field, players: art.players, motion: round,
+      setStatus: text => { if (!round.disposed) setStatus(text) },
+      result: outcome => { if (!round.disposed) showResult(outcome, round) },
+      play: cue => { if (!round.disposed) play(cue) },
+    }, mode)
   }
   reset.addEventListener('click', start)
   byId('rematch').addEventListener('click', () => {
