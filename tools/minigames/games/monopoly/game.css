@@ -394,13 +394,13 @@
   border-radius: 5px;
   background: linear-gradient(153deg, #254438, #16342d);
   box-shadow: inset 0 0 18px #0c2d2375;
-  overflow: hidden;
   text-align: center;
 }
 
-.monopoly-round { grid-area: round; display: flex; align-items: center; gap: 5px; color: var(--monopoly-gold); font-size: clamp(10px, 2.85cqmin, 14px); font-weight: 700; white-space: nowrap; }
+.monopoly-round { grid-area: round; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; max-inline-size: 100%; gap: 2px 5px; color: var(--monopoly-gold); font-size: clamp(10px, 2.85cqmin, 14px); font-weight: 700; white-space: nowrap; }
 .monopoly-steps { color: #b5e6d0; font-size: .86em; white-space: nowrap; }
-.monopoly-dice { display: flex; gap: 4px; }
+/* 翻滚可越过操作台边框；骰子不拦截下方的棋盘和控件。 */
+.monopoly-dice { position: relative; z-index: 1; display: flex; gap: 4px; pointer-events: none; }
 .monopoly-die {
   --monopoly-die-size: clamp(20px, 6cqmin, 30px);
   --monopoly-die-depth: calc(var(--monopoly-die-size) / 2);
@@ -543,7 +543,8 @@
   white-space: nowrap;
 }
 
-@container gamefield (min-width: 460px) and (max-height: 475px) {
+@container gamefield ((min-width: 460px) and (max-height: 475px))
+  or ((min-width: 375px) and (max-height: 300px) and (aspect-ratio > 7/5)) {
   .monopoly-table {
     --monopoly-side: clamp(124px, 25cqw, 164px);
     --monopoly-board-width: min(100cqw - var(--monopoly-side) - 20px, 170cqh - 12px, 700px);
@@ -557,7 +558,7 @@
   }
 }
 
-@container gamefield (min-width: 375px) and (max-height: 266px) {
+@container gamefield (min-width: 375px) and (max-height: 300px) and (aspect-ratio > 7/5) {
   /* 矮横屏并排三列；查看地契和切换操作不移动地图的投影框。 */
   .monopoly-table {
     --monopoly-side: clamp(106px, 21cqw, 151px);
@@ -572,6 +573,7 @@
   .monopoly-deed-name { font-size: 12px; }
   .monopoly-actions { gap: 3px; min-block-size: 28px; }
   .monopoly-action { min-inline-size: 42px; min-block-size: 28px; padding: 2px 4px; font-size: 11px; }
+  .monopoly-route { min-inline-size: 36px; padding-inline: 3px; }
 }
 
 @container gamefield (max-height: 207px) and (min-width: 460px) {

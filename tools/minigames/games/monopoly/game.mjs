@@ -1,5 +1,5 @@
 import { applyAction, BOARD, BRANCHES, chooseAction, createGame, legalActions, MAX_ROUNDS, OUTER_SIZE, rentAt, routePlans, START_BONUS } from './engine.mjs';
-import { localDelta, mountCamera } from './camera.mjs';
+import { clamp, localDelta, mountCamera } from './camera.mjs';
 import { mountMapInfo } from './map-info.mjs';
 import { buildingArt, landmarkArt, terrainArt } from './map-art.mjs';
 import { createTerrain, pointList, roadSegment, traceRoads } from './terrain.mjs';
@@ -469,19 +469,26 @@ export function mountGame(ui, mode) {
   }
 
   async function tumbleDice(fx, previous, values, pace) {
+    const table = root.getBoundingClientRect();
     await Promise.all(diceCubes.map(async ({ die, cube }, index) => {
       if (index) await fx.wait(84 * pace);
       if (fx.cancelled) return;
       die.setAttribute('data-rolling', '');
+      const slot = die.getBoundingClientRect();
+      // 骰体旋转会超出静止槽，按对局外沿给立体骰角和阴影留余量。
+      const gutter = 3 + slot.width * .65;
+      const toss = (pitch, yaw, twist, x, y, scale) => diePose(pitch, yaw, twist,
+        clamp(x, table.left - slot.left + gutter, table.right - slot.right - gutter),
+        clamp(y, table.top - slot.top + gutter, table.bottom - slot.bottom - gutter), scale);
       const direction = index ? -1 : 1;
       const [pitch, yaw] = DIE_AXES[previous?.[index] ?? 0];
       const [targetPitch, targetYaw] = DIE_AXES[values[index]];
       const endPitch = 720 * direction - targetPitch, endYaw = 720 * direction - targetYaw;
       await fx.animate(cube, [
         { transform: diePose(-pitch, -yaw), offset: 0 },
-        { transform: diePose(-pitch + 156 * direction, -yaw + 118 * direction, 25 * direction, index ? 14 : -6, -31, 1.16), offset: .29 },
-        { transform: diePose(endPitch - 175 * direction, endYaw - 144 * direction, -17 * direction, index ? 18 : -8, -19, 1.22), offset: .64 },
-        { transform: diePose(endPitch + 12 * direction, endYaw - 14 * direction, 7 * direction, -3 * direction, 4, .93), offset: .88 },
+        { transform: toss(-pitch + 156 * direction, -yaw + 118 * direction, 25 * direction, index ? 14 : -6, -31, 1.16), offset: .29 },
+        { transform: toss(endPitch - 175 * direction, endYaw - 144 * direction, -17 * direction, index ? 18 : -8, -19, 1.22), offset: .64 },
+        { transform: toss(endPitch + 12 * direction, endYaw - 14 * direction, 7 * direction, -3 * direction, 4, .93), offset: .88 },
         { transform: diePose(endPitch, endYaw), offset: 1 },
       ], { duration: (index ? 505 : 440) * pace, easing: 'ease-out' });
       if (!fx.cancelled) setDie(index, values[index]);
