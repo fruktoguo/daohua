@@ -110,16 +110,20 @@ test('同一弃牌先胡再碰／杠再吃；只有下家能吃且不受提交�
   const at = 4;
   const match = arrangedMatch([[at], [3, 5], [at, at, 3, 5], sevenWait(at)]);
   play(match, 0, discard(at));
+  assert.deepEqual(match.view(0).events, [{ kind: 'discard', seat: 0, riverIndex: 0 }]);
   assert.ok(match.view(1).legal.some(action => action.kind === 'chi' && action.start === 3));
   assert.ok(has(match.view(2), 'peng'));
   assert.ok(!has(match.view(2), 'chi'));
   assert.ok(has(match.view(3), 'hu'));
   play(match, 1, { kind: 'chi', start: 3 });
+  assert.deepEqual(match.view(0).events, []);
   play(match, 2, { kind: 'peng' });
   assert.equal(match.view(0).phase, 'claim');
+  assert.deepEqual(match.view(0).events, []);
   assert.equal(match.act(2, pass), false);
   play(match, 3, hu);
   assert.deepEqual(match.view(0).result, { kind: 'win', winner: 3, from: 0, tile: at });
+  assert.deepEqual(match.view(0).events, [{ kind: 'hu', seat: 3 }]);
   assert.equal(match.act(1, pass), false);
   assertTileConservation(match);
 
@@ -133,6 +137,7 @@ test('同一弃牌先胡再碰／杠再吃；只有下家能吃且不受提交�
   assert.ok(view.legal.every(action => action.kind === 'discard'));
   assert.deepEqual(view.players[0].river, []);
   assert.deepEqual(view.players[2].melds, [{ kind: 'peng', tiles: [at, at, at], source: 0, taken: at }]);
+  assert.deepEqual(pong.view(0).events, [{ kind: 'peng', seat: 2, meldIndex: 0 }]);
   assertTileConservation(pong);
 
   const chow = arrangedMatch([[at], [3, 5]]);
@@ -141,6 +146,7 @@ test('同一弃牌先胡再碰／杠再吃；只有下家能吃且不受提交�
   const taken = chow.view(1);
   assert.deepEqual([taken.current, taken.drawn, taken.wallLeft], [1, null, 83]);
   assert.deepEqual(taken.players[1].melds[0], { kind: 'chi', tiles: [3, 4, 5], source: 0, taken: at });
+  assert.deepEqual(chow.view(0).events, [{ kind: 'chi', seat: 1, meldIndex: 0 }]);
   assertTileConservation(chow);
 });
 
@@ -170,6 +176,7 @@ test('明杠、暗杠、补杠各从牌墙另一端补一张，暗杠花色隔�
   const west = open.view(2);
   assert.deepEqual([west.current, west.drawn, west.wallLeft, west.hand.length], [2, 28, 82, 11]);
   assert.deepEqual(west.players[2].melds, [{ kind: 'gangOpen', tiles: [20, 20, 20, 20], source: 0, taken: 20 }]);
+  assert.deepEqual(open.view(0).events, [{ kind: 'gangOpen', seat: 2, meldIndex: 0 }, { kind: 'draw', seat: 2 }]);
   assertTileConservation(open);
 
   const waitingWest = [7, 8, 9, 10, 11, 18, 19, 20, 31, 31, 31, 32, 32];
@@ -188,7 +195,44 @@ test('明杠、暗杠、补杠各从牌墙另一端补一张，暗杠花色隔�
   const south = upgrade.view(1);
   assert.deepEqual([south.phase, south.current, south.drawn, south.wallLeft], ['discard', 1, 32, 78]);
   assert.deepEqual(south.players[1].melds, [{ kind: 'gangAdded', tiles: [6, 6, 6, 6], source: 0, taken: 6 }]);
+  assert.deepEqual(upgrade.view(0).events, [{ kind: 'gangAdded', seat: 1, meldIndex: 0 }, { kind: 'draw', seat: 1 }]);
   assertTileConservation(upgrade);
+});
+
+test('公开表现保留连续同类裁决和各自的补摸，投影不共享可变事件', () => {
+  const match = arrangedMatch([[31, 31, 31, 31, 32, 32, 32, 0, 1, 5, 8, 10, 12, 15]], { supplements: [32, 27] });
+  assert.deepEqual(match.view(0).events, [{ kind: 'deal', seat: 0 }]);
+  const first = [{ kind: 'gangClosed', seat: 0, meldIndex: 0 }, { kind: 'draw', seat: 0 }];
+  play(match, 0, { kind: 'gangClosed', tile: 31 });
+  const snapshot = match.view(0);
+  assert.deepEqual(snapshot.events, first);
+  assert.equal(snapshot.drawn, 32);
+  snapshot.events[0].meldIndex = 99;
+  assert.deepEqual(match.view(0).events, first);
+  play(match, 0, { kind: 'gangClosed', tile: 32 });
+  assert.deepEqual(match.view(0).events, [{ kind: 'gangClosed', seat: 0, meldIndex: 1 }, { kind: 'draw', seat: 0 }]);
+  assert.equal(match.view(0).drawn, 27);
+});
+
+test('变更他家暗手、暗杠与补牌不会改变观察席的表现投影', () => {
+  const east = [0, 1, 3, 5, 6, 9, 10, 12, 14, 18, 20, 22, 24, 33];
+  const fixtures = [[30, 4, 27], [31, 7, 28]];
+  const matches = fixtures.map(([hidden, drawn, supplement], index) =>
+    arrangedMatch([east, Array(4).fill(hidden)], { draws: [drawn], supplements: [supplement], seed: index + 1 }));
+  for (const [index, match] of matches.entries()) {
+    const [hidden, drawn, supplement] = fixtures[index];
+    play(match, 0, discard(0));
+    respond(match);
+    assert.deepEqual(match.view(0).events.at(-1), { kind: 'draw', seat: 1 });
+    assert.equal(match.view(1).drawn, drawn);
+    assert.equal(match.view(0).drawn, null);
+    play(match, 1, { kind: 'gangClosed', tile: hidden });
+    assert.equal(match.view(1).drawn, supplement);
+    assert.deepEqual(match.view(1).players[1].melds[0].tiles, Array(4).fill(hidden));
+    assert.deepEqual(match.view(0).players[1].melds[0].tiles, Array(4).fill(null));
+    assert.deepEqual(match.view(0).events, [{ kind: 'gangClosed', seat: 1, meldIndex: 0 }, { kind: 'draw', seat: 1 }]);
+  }
+  assert.deepEqual(matches[0].view(0), matches[1].view(0));
 });
 
 test('最后一张可以自摸或放铳，牌墙空不能杠，碰后还能弃牌再流局', () => {
@@ -210,6 +254,7 @@ test('最后一张可以自摸或放铳，牌墙空不能杠，碰后还能弃�
   assert.equal(closed.act(3, { kind: 'gangClosed', tile: 20 }), false);
   discardDrawn(closed);
   assert.deepEqual(closed.view(0).result, { kind: 'draw' });
+  assert.deepEqual(closed.view(0).events.at(-1), { kind: 'exhaust' });
 
   const lastSupplement = arrangedMatch([null, null, [20, 20, 20]], {
     draws: [...Array(81).fill(null), 20], supplements: [27],

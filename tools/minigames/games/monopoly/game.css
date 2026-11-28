@@ -32,6 +32,7 @@
 }
 
 .monopoly-seat {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -151,30 +152,40 @@
 .monopoly-round { display: flex; align-items: center; gap: 8px; color: var(--monopoly-gold); font-size: clamp(11px, 3cqmin, 15px); font-weight: 700; }
 .monopoly-dice { display: flex; gap: 4px; }
 .monopoly-die {
+  --monopoly-die-size: clamp(20px, 6cqmin, 30px);
+  --monopoly-die-depth: calc(var(--monopoly-die-size) / 2);
+  position: relative;
+  inline-size: var(--monopoly-die-size);
+  aspect-ratio: 1;
+  perspective: 210px;
+}
+
+.monopoly-die-cube {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+.monopoly-die-face {
+  position: absolute;
+  inset: 0;
   display: grid;
   grid-template: repeat(3, 1fr) / repeat(3, 1fr);
   place-items: center;
-  inline-size: clamp(20px, 6cqmin, 30px);
-  aspect-ratio: 1;
   padding: 2px;
   box-sizing: border-box;
   border: 1px solid #f3dc9c;
   border-radius: 4px;
   background: linear-gradient(145deg, #f4e7bf, #c5ae73);
   box-shadow: 0 1px 2px #050f0c99;
+  backface-visibility: hidden;
 }
 
-.monopoly-pip { inline-size: 70%; aspect-ratio: 1; border-radius: 50%; }
-.monopoly-pip[data-on='true'] { background: #2e4738; }
-.monopoly-dice[aria-label='尚未掷骰'] .monopoly-die { opacity: .45; }
-.monopoly-table[data-moving] .monopoly-die { animation: monopoly-toss 240ms ease-out; }
-.monopoly-table[data-moving] .monopoly-die:last-child { animation-delay: 34ms; }
-
-@keyframes monopoly-toss {
-  0% { transform: translateY(-3px) rotate(-13deg); }
-  50% { transform: translateY(1px) rotate(8deg); }
-  100% { transform: none; }
-}
+.monopoly-die[data-rolling] :is([data-face='2'], [data-face='5']) { background: linear-gradient(145deg, #e5ce96, #a88c53); }
+.monopoly-die[data-rolling] :is([data-face='3'], [data-face='4']) { background: linear-gradient(145deg, #fff1cb, #cfb983); }
+.monopoly-pip { inline-size: 70%; aspect-ratio: 1; border-radius: 50%; background: #2e4738; }
+.monopoly-die:not([data-value], [data-rolling]) { opacity: .45; }
+.monopoly-die:not([data-value], [data-rolling]) .monopoly-pip { visibility: hidden; }
 
 .monopoly-deed { display: grid; align-items: center; gap: 3px; }
 .monopoly-deed-name { color: #f7e6b4; font-size: clamp(16px, 4.9cqmin, 27px); line-height: 1.12; }
@@ -225,6 +236,41 @@
 
 .monopoly-pawn[data-active] { outline: 1px solid #fff0be; z-index: 1; }
 
+.monopoly-flash {
+  position: absolute;
+  z-index: 1;
+  inset: 1px;
+  display: grid;
+  place-items: center;
+  border-radius: 3px;
+  color: var(--monopoly-flash, transparent);
+  background: radial-gradient(ellipse, color-mix(in srgb, currentColor 32%, transparent), transparent);
+  box-shadow: inset 0 0 0 2px currentColor, 0 0 9px -3px currentColor;
+  font: 800 clamp(13px, 4.4cqmin, 22px)/1 var(--font-ui, system-ui, sans-serif);
+  text-shadow: 0 1px 3px #0c231d, 0 0 5px #0c231d;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.monopoly-flash[data-effect='step'] { inset: auto 2px 2px; block-size: 35%; }
+.monopoly-seat > .monopoly-flash { justify-items: end; padding-inline-end: 4px; }
+
+/* 飞行筹码位于桌面动效层，不继承玩法根节点的样式。 */
+.monopoly-motion-chip {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+  box-sizing: border-box;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: linear-gradient(155deg, #324b35, #152a22);
+  box-shadow: 0 2px 6px #081711bb, inset 0 0 4px currentColor;
+  font: 800 11px/1 var(--font-ui, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 @container gamefield (min-width: 465px) and (max-height: 344px) {
   .monopoly-table {
     --monopoly-board-width: min(100cqw - 138px, 100cqh - 12px);
@@ -246,8 +292,4 @@
   .monopoly-holdings { font-size: 11px; }
   .monopoly-hub { gap: 12px; }
   .monopoly-action { min-block-size: 42px; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .monopoly-table[data-moving] .monopoly-die { animation: none; }
 }

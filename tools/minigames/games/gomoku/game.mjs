@@ -14,6 +14,7 @@ export const game = {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const color = side => side === BLACK ? 'black' : 'white';
 const stoneName = side => side === BLACK ? '黑子' : '白子';
+const boardXY = index => [index % SIZE, Math.floor(index / SIZE)];
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -40,8 +41,18 @@ function seat(player, side) {
   const badge = element('span', 'gomoku-seat-stone');
   badge.dataset.stone = color(side);
   badge.setAttribute('aria-hidden', 'true');
-  node.append(identity, badge);
-  return node;
+  const light = element('span', 'gomoku-seat-light');
+  light.setAttribute('aria-hidden', 'true');
+  node.append(identity, badge, light);
+  return { node, badge, light };
+}
+
+function passTurn(fx, seat) {
+  return fx.animate(seat.light, [
+    { transform: 'scale(.96,.84)', opacity: 0 },
+    { transform: 'scale(1)', opacity: 1, offset: .32 },
+    { transform: 'scale(1.03,1.12)', opacity: 0 },
+  ], { duration: 210, easing: 'ease-out' });
 }
 
 function drawLines() {
@@ -76,16 +87,69 @@ function pointLabel(row, col, value) {
   return `第 ${row + 1} 行第 ${col + 1} 列，${value}`;
 }
 
+async function sweepWin(fx, board, cells, lastMove, winningLine) {
+  const [originX, originY] = boardXY(lastMove);
+  const tracks = new Map();
+  // 胜线可能交叉。按经过最后一手的斜率分组，再沿每条线依次点亮。
+  for (const index of winningLine) {
+    if (index === lastMove) continue;
+    const [x, y] = boardXY(index);
+    const slope = x === originX ? Infinity : (y - originY) / (x - originX);
+    if (!tracks.has(slope)) tracks.set(slope, [lastMove]);
+    tracks.get(slope).push(index);
+  }
+
+  const sweep = 360;
+  const duration = 480;
+  const arrival = new Map();
+  const layer = element('div', 'gomoku-win-trace');
+  layer.setAttribute('aria-hidden', 'true');
+  board.append(layer);
+  const beams = [...tracks.values()].map(track => {
+    track.sort((a, b) => a - b);
+    const [startX, startY] = boardXY(track[0]);
+    const [endX, endY] = boardXY(track.at(-1));
+    const dx = endX - startX, dy = endY - startY;
+    const line = element('span', 'gomoku-win-line');
+    line.style.left = `${(startX + .5) * 100 / SIZE}%`;
+    line.style.top = `${(startY + .5) * 100 / SIZE}%`;
+    line.style.width = `${Math.hypot(dx, dy) * 100 / SIZE}%`;
+    line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+    const beam = element('span', 'gomoku-win-beam');
+    line.append(beam);
+    layer.append(line);
+    track.forEach((index, step) => {
+      const time = sweep * step / (track.length - 1);
+      arrival.set(index, Math.min(time, arrival.get(index) ?? sweep));
+    });
+    return fx.animate(beam, [
+      { transform: 'scaleX(0)', opacity: 1 },
+      { transform: 'scaleX(1)', opacity: 1, offset: sweep / duration },
+      { transform: 'scaleX(1)', opacity: 0 },
+    ], { duration });
+  });
+  try {
+    await Promise.all([...beams, ...[...arrival].map(async ([index, time]) => {
+      if (time > 0) await fx.wait(time);
+      if (!fx.cancelled) cells[index].dataset.win = 'true';
+    })]);
+  } finally {
+    layer.remove();
+  }
+}
+
 export function mountGame(ui, mode) {
   const state = createGame();
   const layout = element('div', 'gomoku-layout');
   layout.dataset.e2e = 'gomoku';
   const seats = element('div', 'gomoku-seats');
   const human = seat(ui.players[0], BLACK), computer = seat(ui.players[1], WHITE);
-  seats.append(human, computer);
+  const seatOf = side => side === BLACK ? human : computer;
+  seats.append(human.node, computer.node);
 
   const board = element('div', 'gomoku-board');
   board.dataset.e2e = 'gomoku-board';
+  board.dataset.moves = '0';
   const grid = element('div', 'gomoku-grid');
   grid.setAttribute('role', 'grid');
   grid.setAttribute('aria-label', '五子棋棋盘');
@@ -111,12 +175,13 @@ export function mountGame(ui, mode) {
     }
     grid.append(line);
   }
-  board.append(drawLines(), grid);
+  const lines = drawLines();
+  board.append(lines, grid);
   layout.append(seats, board);
   ui.field.append(layout);
 
   let cursor = (SIZE ** 2 - 1) / 2;
-  let pending;
+  let moving = false;
   cells[cursor].tabIndex = 0;
 
   function select(index) {
@@ -126,46 +191,83 @@ export function mountGame(ui, mode) {
     cells[cursor].tabIndex = 0;
   }
 
+  const resultTitle = () => state.draw ? '和棋' : state.winner === BLACK ? '你胜' : '电脑胜';
+
   function syncTurn() {
-    const finished = state.winner || state.draw;
+    const finished = Boolean(state.winner || state.draw);
     board.dataset.turn = finished ? 'ended' : color(state.turn);
-    board.dataset.moves = String(state.moves);
-    grid.setAttribute('aria-disabled', String(finished || state.turn === WHITE));
-    human.setAttribute('aria-current', String(!finished && state.turn === BLACK));
-    computer.setAttribute('aria-current', String(!finished && state.turn === WHITE));
-    ui.setStatus(finished ? (state.draw ? '和棋' : state.winner === BLACK ? '你胜' : '电脑胜') :
-      state.turn === BLACK ? '轮到你' : '电脑思考');
+    grid.setAttribute('aria-disabled', String(moving || finished || state.turn === WHITE));
+    human.node.setAttribute('aria-current', String(!finished && state.turn === BLACK));
+    computer.node.setAttribute('aria-current', String(!finished && state.turn === WHITE));
+    ui.setStatus(finished ? resultTitle() : state.turn === BLACK ? '轮到你' : '电脑思考');
   }
 
-  function move(index) {
+  async function move(index) {
+    if (moving || ui.motion.disposed) return;
     const previous = state.lastMove;
     const side = state.turn;
     if (!playMove(state, index)) return;
 
-    if (previous !== -1) delete cells[previous].dataset.last;
+    // 先确认规则和锁住输入；取消演出不会撤回已经生效的落子。
+    moving = true;
+    grid.setAttribute('aria-disabled', 'true');
+    board.dataset.moves = String(state.moves);
+    if (previous === -1) ui.motion.cancel();
+    else delete cells[previous].dataset.last;
     const point = cells[index];
-    point.dataset.stone = color(side);
+    const stone = element('span', 'gomoku-stone');
+    stone.setAttribute('aria-hidden', 'true');
+    const [col, row] = boardXY(index);
+    const shade = color(side);
+    point.dataset.stone = shade;
     point.dataset.last = 'true';
     point.setAttribute('aria-disabled', 'true');
-    point.setAttribute('aria-label', pointLabel(Math.floor(index / SIZE), index % SIZE, stoneName(side)));
-    ui.play('move');
+    point.setAttribute('aria-label', pointLabel(row, col, stoneName(side)));
+    point.append(stone);
+
+    const finished = Boolean(state.winner || state.draw);
+    await ui.motion.run(async fx => {
+      let target;
+      if (!fx.cancelled) {
+        point.dataset.flying = '';
+        target = stone.getBoundingClientRect();
+        const flyer = element('span', 'gomoku-fly-stone');
+        flyer.dataset.stone = shade;
+        const source = seatOf(side).badge.getBoundingClientRect();
+        await fx.fly(flyer, source, target, {
+          duration: 285,
+          lift: Math.min(40, 18 + target.width * .8),
+          tilt: side === BLACK ? -12 : 12,
+        });
+        delete point.dataset.flying;
+      }
+      if (ui.motion.disposed) return;
+      ui.play('move');
+      if (!finished) syncTurn();
+      if (fx.cancelled) return;
+
+      await Promise.all([
+        fx.animate(stone, [
+          { transform: 'scale(1)' },
+          { transform: 'scale(1.13,.80)', offset: .23 },
+          { transform: 'scale(.98,1.04)', offset: .57 },
+          { transform: 'scale(1)' },
+        ], { duration: 155 }),
+        fx.burst(target, { color: '#ffe1a1', count: 5, duration: 185 }),
+        !finished && passTurn(fx, seatOf(state.turn)),
+      ]);
+      if (state.winner && !fx.cancelled) await sweepWin(fx, board, cells, index, state.winningLine);
+    });
+    if (ui.motion.disposed) return;
+    moving = false;
     syncTurn();
 
-    if (state.winner || state.draw) {
+    if (finished) {
       for (const placed of state.winningLine) cells[placed].dataset.win = 'true';
-      pending = setTimeout(() => {
-        pending = undefined;
-        ui.play('end');
-        ui.result({
-          title: state.draw ? '和棋' : state.winner === BLACK ? '你胜' : '电脑胜',
-          rows: [['落子', String(state.moves)]],
-        });
-      }, 460);
+      ui.play('end');
+      ui.result({ title: resultTitle(), rows: [['落子', String(state.moves)]] });
     } else if (state.turn === WHITE) {
-      pending = setTimeout(() => {
-        pending = undefined;
-        move(chooseMove(state, mode).index);
-      }, 180);
+      void move(chooseMove(state, mode).index);
     }
   }
 
@@ -174,10 +276,10 @@ export function mountGame(ui, mode) {
   });
   grid.addEventListener('click', event => {
     const button = event.target.closest('.gomoku-point');
-    if (!button || state.turn !== BLACK || state.winner || state.draw) return;
+    if (!button || grid.getAttribute('aria-disabled') === 'true') return;
     const index = Number(button.dataset.index);
     select(index);
-    move(index);
+    void move(index);
   });
   grid.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -199,8 +301,14 @@ export function mountGame(ui, mode) {
   });
   syncTurn();
 
-  return () => {
-    clearTimeout(pending);
-    layout.remove();
-  };
+  void ui.motion.run(fx => {
+    if (fx.cancelled) return;
+    return Promise.all([
+      fx.animate(lines, [{ opacity: .32 }, { opacity: 1 }], { duration: 270, easing: 'ease-out' }),
+      fx.burst(cells[cursor].getBoundingClientRect(), { count: 0, radius: 24, duration: 300 }),
+      passTurn(fx, human),
+    ]);
+  });
+
+  return () => layout.remove();
 }

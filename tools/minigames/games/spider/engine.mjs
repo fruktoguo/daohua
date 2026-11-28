@@ -63,29 +63,45 @@ function remainingCards(cards) {
   return end
 }
 
-function settleColumn(hidden, cards, completed) {
+function settleColumn(hidden, cards, completed, visual, col) {
+  visual?.placements.push({ col, hidden: hidden.length, cards })
   const rest = remainingCards(cards)
-  for (let end = cards.length; end > rest; end -= RUN_SIZE) completed.push(cards.slice(end - RUN_SIZE, end))
-  if (rest === 0 && hidden.length > 0) return { hidden: hidden.slice(0, -1), cards: hidden.slice(-1) }
+  for (let end = cards.length; end > rest; end -= RUN_SIZE) {
+    const start = end - RUN_SIZE, group = cards.slice(start, end)
+    visual?.collections.push({ col, start, slot: completed.length, cards: group })
+    completed.push(group)
+  }
+  if (rest === 0 && hidden.length > 0) {
+    const revealed = hidden.slice(-1)
+    visual?.reveals.push({ col, card: revealed[0] })
+    return { hidden: hidden.slice(0, -1), cards: revealed }
+  }
   return { hidden, cards: rest === cards.length ? cards : cards.slice(0, rest) }
 }
 
-export function moveCards(state, move) {
+const visualSteps = () => ({ placements: [], collections: [], reveals: [] })
+
+/** 可选记录依播放顺序分段；不进入牌局、撤销历史或提示，未公开的牌仅记录张数。 */
+export function moveCards(state, move, record) {
   if (!canMove(state, move)) return null
   const { from, start, to } = move
   const { columns: before } = state
   const source = before[from], target = before[to]
   const columns = before.slice(), completed = state.completed.slice()
-  columns[from] = settleColumn(source.hidden, source.cards.slice(0, start), completed)
-  columns[to] = settleColumn(target.hidden, target.cards.concat(source.cards.slice(start)), completed)
+  const visual = record && visualSteps()
+  columns[from] = settleColumn(source.hidden, source.cards.slice(0, start), completed, visual, from)
+  columns[to] = settleColumn(target.hidden, target.cards.concat(source.cards.slice(start)), completed, visual, to)
+  record?.(visual)
   return { columns, stock: state.stock, completed, moves: state.moves + 1, previous: state }
 }
 
-export function dealRow(state) {
+export function dealRow(state, record) {
   if (!canDeal(state)) return null
   const completed = state.completed.slice()
+  const visual = record && visualSteps()
   const columns = state.columns.map(({ hidden, cards }, index) =>
-    settleColumn(hidden, [...cards, state.stock.at(-1 - index)], completed))
+    settleColumn(hidden, [...cards, state.stock.at(-1 - index)], completed, visual, index))
+  record?.(visual)
   return { columns, stock: state.stock.slice(0, -COLUMN_COUNT), completed, moves: state.moves + 1, previous: state }
 }
 

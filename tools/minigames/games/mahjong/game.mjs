@@ -77,6 +77,40 @@ function handTile(tile, drawn, playable) {
     : tileFace(tile, extra);
 }
 
+function sortedHand({ hand, drawn }) {
+  const sorted = hand.slice().sort((a, b) => a - b);
+  if (drawn !== null) sorted.splice(sorted.lastIndexOf(drawn), 1);
+  return sorted;
+}
+
+const rect = node => node.getBoundingClientRect();
+const GOLD = '#edce8c';
+const CELADON = '#aedccd';
+
+function flightTile(kind, tile) {
+  const visual = document.createElement('span');
+  visual.className = `mahjong-tile mahjong-fx-tile${tile === null ? ' mahjong-tile--back' : ''}`;
+  visual.dataset.mahjongFx = kind;
+  visual.setAttribute('aria-hidden', 'true');
+  if (tile !== null) visual.innerHTML = TILE_ART[tile];
+  return visual;
+}
+
+function flipTile(fx, node) {
+  return fx.animate(node, [
+    { transform: 'translateY(-3px) scaleX(.22)', opacity: .65 },
+    { transform: 'translateY(0) scaleX(1)', opacity: 1 },
+  ], { duration: 85, easing: 'ease-out' });
+}
+
+function pulse(fx, node, duration, rise = 2) {
+  return fx.animate(node, [
+    { transform: 'translateY(0) scale(1)' },
+    { transform: `translateY(${-rise}px) scale(1.10)`, offset: .38 },
+    { transform: 'translateY(0) scale(1)' },
+  ], { duration, easing: 'ease-out' });
+}
+
 function actionButtons(view) {
   const actions = view.legal.filter(action => action.kind !== 'discard');
   const ownTurn = view.phase === 'discard';
@@ -104,7 +138,7 @@ function seatMarkup(wind, seat) {
     <div class="mahjong-seat-label">
       <span class="mahjong-wind">${wind}</span><img class="mahjong-portrait" alt="">
       <strong class="mahjong-name"></strong>${seat === 0 ? '<span class="mahjong-dealer">庄</span>' : ''}
-      <span class="mahjong-concealed"></span>
+      <span class="mahjong-concealed"><i aria-hidden="true"></i><span></span></span>
     </div>
     <div class="mahjong-melds" aria-label="副露"></div>
   </section>`;
@@ -133,6 +167,8 @@ export function mountGame(ui, mode) {
   const match = createMatch();
   const hand = root.querySelector('.mahjong-hand');
   const controls = root.querySelector('.mahjong-actions');
+  const center = root.querySelector('.mahjong-center');
+  const wallMark = root.querySelector('.mahjong-wall i');
   const wall = root.querySelector('.mahjong-wall b');
   const pending = root.querySelector('.mahjong-pending');
   const seats = Array.from(root.querySelectorAll('.mahjong-seat'), (node, seat) => {
@@ -140,7 +176,11 @@ export function mountGame(ui, mode) {
     node.querySelector('.mahjong-name').textContent = ui.players[seat].name;
     if (ui.players[seat].src) portrait.src = ui.players[seat].src;
     else portrait.hidden = true;
-    return { node, concealed: node.querySelector('.mahjong-concealed'), melds: node.querySelector('.mahjong-melds') };
+    const concealed = node.querySelector('.mahjong-concealed');
+    return {
+      node, concealed, mark: concealed.firstElementChild, count: concealed.lastElementChild,
+      label: node.querySelector('.mahjong-seat-label'), melds: node.querySelector('.mahjong-melds'),
+    };
   });
   const rivers = Array.from(root.querySelectorAll('.mahjong-river'), node => ({
     node, tiles: node.querySelector('.mahjong-river-tiles'),
@@ -155,21 +195,22 @@ export function mountGame(ui, mode) {
   const describesWin = outcome => outcome.from === null ? '自摸' : '胡牌';
 
   let disposed = false;
+  let busy = false;
   let timer = null;
+  let stopScrollWait = null;
   let lastVisible = '';
   let myView = match.view(0);
   let lastStatus = '';
+  const stale = () => disposed || ui.motion.disposed;
 
   function render(view) {
-    const { phase, current, drawn, legal, last, result } = view;
-    const responding = phase === 'claim' && legal.length > 0;
-    const active = result?.winner ?? (result ? null : (phase === 'claim' ? last.seat : current));
+    const { phase, current, drawn, last } = view;
     const latest = last ? `${last.seat}:${last.index}:${last.tile}` : '';
+    const previousScroll = rivers.map(({ tiles }) => tiles.scrollTop);
     for (const [seat, player] of view.players.entries()) {
       const slot = seats[seat];
-      slot.node.classList.toggle('mahjong-seat--active', seat === active || seat === 0 && responding);
       const count = `${player.concealed}`;
-      if (slot.concealed.textContent !== count) slot.concealed.textContent = count;
+      if (slot.count.textContent !== count) slot.count.textContent = count;
       slot.concealed.setAttribute('aria-label', `${count}张暗牌`);
       updateMarkup(slot.melds, player.melds.map(meld =>
         `<div class="mahjong-meld" title="${MELD_LABELS[meld.kind]}" aria-label="${MELD_LABELS[meld.kind]}">${meld.tiles.map((tile, index) =>
@@ -177,24 +218,35 @@ export function mountGame(ui, mode) {
         ).join('')}</div>`,
       ).join(''));
       const river = rivers[seat];
-      river.node.classList.toggle('mahjong-river--active', seat === active);
       updateMarkup(river.tiles, player.river.map((tile, index) => tileFace(tile,
         last?.seat === seat && last.index === index ? 'mahjong-tile--latest' : '',
       )).join(''));
-      if (last?.seat === seat && latest !== lastVisible) river.tiles.scrollTop = river.tiles.scrollHeight;
     }
-    lastVisible = latest;
     wall.textContent = view.wallLeft;
     pending.hidden = phase !== 'claim';
     updateMarkup(pending, phase === 'claim' ? `<b>${WINDS[last.seat]}出</b>${tileFace(last.tile)}` : '');
-    const sorted = view.hand.slice().sort((a, b) => a - b);
-    if (drawn !== null) sorted.splice(sorted.lastIndexOf(drawn), 1);
     const playable = phase === 'discard' && current === 0;
-    updateMarkup(hand, sorted.map(tile => handTile(tile, false, playable)).join('') +
+    updateMarkup(hand, sortedHand(view).map(tile => handTile(tile, false, playable)).join('') +
       (drawn === null ? '' : handTile(drawn, true, playable)));
     const choices = actionButtons(view);
     updateMarkup(controls, choices);
     controls.hidden = !choices;
+    if (last && latest !== lastVisible) {
+      const { tiles } = rivers[last.seat];
+      tiles.scrollTop = tiles.scrollHeight;
+    }
+    lastVisible = latest;
+    return rivers.some(({ tiles }, seat) => tiles.scrollTop !== previousScroll[seat]);
+  }
+
+  function announce(view) {
+    const { phase, current, legal, last, result } = view;
+    const responding = phase === 'claim' && legal.length > 0;
+    const active = result?.winner ?? (result ? null : (phase === 'claim' ? last.seat : current));
+    for (const [seat, slot] of seats.entries()) {
+      slot.node.classList.toggle('mahjong-seat--active', seat === active || seat === 0 && responding);
+      rivers[seat].node.classList.toggle('mahjong-river--active', seat === active);
+    }
     const text = result?.kind === 'draw' ? '流局'
       : result ? `${nameOf(result.winner)}${describesWin(result)}`
         : phase === 'claim' ? (responding ? `回应${nameOf(last.seat)}` : '等待回应')
@@ -203,8 +255,190 @@ export function mountGame(ui, mode) {
     lastStatus = text;
   }
 
+  function capture(view) {
+    const tiles = sortedHand(view);
+    if (view.drawn !== null) tiles.push(view.drawn);
+    return {
+      hand: tiles.map((tile, index) => {
+        const node = hand.children[index];
+        return { tile, node, box: rect(node) };
+      }),
+      marks: seats.map(slot => rect(slot.mark)),
+      river: view.phase === 'claim' ? rect(rivers[view.last.seat].tiles.children[view.last.index]) : null,
+    };
+  }
+
+  function prepareSteps(view, before, clicked, mask) {
+    const take = (tile, node) => {
+      const index = before.hand.findIndex(slot => node ? slot.node === node : slot.tile === tile);
+      if (index < 0) throw new Error('公开手牌缺少移出的牌槽');
+      return before.hand.splice(index, 1)[0].box;
+    };
+    const wallBox = rect(wallMark);
+    const steps = view.events.map(({ kind, seat, riverIndex, meldIndex }) => {
+      // 先遮住已提交的落点，让同批后续事件也只在各自落地时出现。
+      function land(face, from, node, options, flip = false) {
+        mask.add(node);
+        const to = rect(node);
+        return async fx => {
+          await fx.fly(flightTile(kind, face), from, to, options);
+          if (fx.cancelled) return;
+          node.classList.remove('mahjong-arriving');
+          if (flip) await flipTile(fx, node);
+        };
+      }
+      if (kind === 'deal') {
+        const tiles = Array.from(hand.children, (node, index) => land(null, wallBox, node, {
+          duration: 230, delay: index * 16, lift: 17 + index % 3 * 5, tilt: index % 2 ? 9 : -9,
+        }, true));
+        const others = seats.slice(1).map((slot, index) => async fx => {
+          await fx.fly(flightTile(kind, null), wallBox, rect(slot.mark), {
+            duration: 240, delay: 28 + index * 49, lift: 24,
+          });
+          await pulse(fx, slot.concealed, 125);
+        });
+        return fx => Promise.all([...tiles, ...others].map(play => play(fx)));
+      }
+      if (kind === 'draw') {
+        if (seat === 0) return land(null, wallBox, hand.lastElementChild, { duration: 195, lift: 24, tilt: -9 }, true);
+        return async fx => {
+          const slot = seats[seat];
+          await fx.fly(flightTile(kind, null), wallBox, rect(slot.mark), { duration: 190, lift: 28, tilt: 10 });
+          await pulse(fx, slot.concealed, 100);
+        };
+      }
+      if (kind === 'discard') {
+        const tile = view.players[seat].river[riverIndex];
+        const node = rivers[seat].tiles.children[riverIndex];
+        const source = seat === 0 ? take(tile, clicked) : before.marks[seat];
+        const play = land(tile, source, node, { duration: 205, lift: 28, tilt: seat === 1 ? -13 : 13 });
+        if (!pending.hidden) mask.add(pending);
+        return async fx => {
+          await play(fx);
+          if (fx.cancelled) return;
+          pending.classList.remove('mahjong-arriving');
+          await fx.burst(rect(node), { color: GOLD, count: 3, radius: 16, duration: 108 });
+        };
+      }
+      if (meldIndex !== undefined) {
+        const meld = view.players[seat].melds[meldIndex];
+        const group = seats[seat].melds.children[meldIndex];
+        const taken = meld.tiles.indexOf(meld.taken);
+        const arrivals = meld.tiles.flatMap((tile, index) => {
+          if (kind === 'gangAdded' && index < meld.tiles.length - 1) return [];
+          const called = index === taken;
+          const from = called ? before.river : seat === 0 ? take(tile) : before.marks[seat];
+          // 非本席收拢时手牌先以背面飞行，只在公开副露槽到位后翻开。
+          const fromConcealed = seat !== 0 && !called;
+          return [land(fromConcealed ? null : tile, from, group.children[index], {
+            duration: called ? 235 : 205, delay: index * 23, lift: called ? 31 : 18, tilt: called ? 12 : -9,
+          }, fromConcealed && tile !== null)];
+        });
+        return async fx => {
+          await Promise.all(arrivals.map(play => play(fx)));
+          if (fx.cancelled) return;
+          await Promise.all([
+            pulse(fx, seats[seat].label, 138),
+            fx.burst(rect(group), { color: kind === 'chi' ? CELADON : GOLD, count: kind.startsWith('gang') ? 6 : 4, radius: 27, duration: 138 }),
+          ]);
+        };
+      }
+      if (kind === 'hu') {
+        const { from } = view.result;
+        const origin = from === null ? (seat === 0 ? hand.lastElementChild : seats[seat].mark)
+          : rivers[from].tiles.children[view.last.index];
+        const winner = seats[seat].label;
+        return fx => Promise.all([
+          pulse(fx, origin, 255, 4), pulse(fx, winner, 295, 4),
+          fx.burst(rect(origin), { color: GOLD, count: 4, radius: 20, duration: 225 }),
+          fx.burst(rect(winner), { color: '#ffda91', count: 8, radius: 46, duration: 285, delay: 62 }),
+        ]);
+      }
+      // 流局从空牌墙发出冷色余波，牌河不移动、不翻开暗手。
+      return fx => Promise.all([
+        pulse(fx, wallMark, 210),
+        fx.animate(center, [{ opacity: 1 }, { opacity: .76, offset: .38 }, { opacity: 1 }], { duration: 310 }),
+        fx.burst(wallBox, { color: CELADON, count: 2, radius: 48, duration: 300 }),
+      ]);
+    });
+
+    const sortAt = view.events.findIndex(event => event.seat === 0 && (
+      event.kind === 'draw' || event.kind === 'discard' || event.meldIndex !== undefined));
+    if (sortAt >= 0) {
+      const moves = sortedHand(view).flatMap((tile, index) => {
+        const node = hand.children[index];
+        const from = take(tile);
+        const to = rect(node);
+        const x = from.left - to.left, y = from.top - to.top;
+        if (Math.abs(x) < .5 && Math.abs(y) < .5) return [];
+        return [fx => fx.animate(node, [
+          { transform: `translate(${x}px, ${y}px)` },
+          { transform: 'translate(0)' },
+        ], { duration: 135, delay: index * 4, fill: 'backwards', easing: 'ease-out' })];
+      });
+      const play = steps[sortAt];
+      steps[sortAt] = fx => Promise.all([play(fx), ...moves.map(move => move(fx))]);
+    }
+    return steps;
+  }
+
+  function waitForRiverScroll() {
+    // 写入 scrollTop 是落点布局的一部分；其 scroll 事件须在共享效果层启用前送达。
+    return new Promise(resolve => {
+      const done = () => {
+        cancelAnimationFrame(frame);
+        document.removeEventListener('visibilitychange', done);
+        stopScrollWait = null;
+        resolve();
+      };
+      const frame = requestAnimationFrame(done);
+      stopScrollWait = done;
+      document.addEventListener('visibilitychange', done);
+    });
+  }
+
+  async function present(previous, clicked) {
+    const view = myView;
+    if (!view.events.length) {
+      render(view);
+      complete(view);
+      return;
+    }
+    const before = previous && capture(previous);
+    busy = hand.inert = controls.inert = true;
+    root.dataset.mahjongMotion = view.events[0].kind;
+    const mask = new Set();
+    try {
+      const scrolled = render(view);
+      const layout = scrolled && rect(root);
+      const steps = prepareSteps(view, before, clicked, mask);
+      for (const node of mask) node.classList.add('mahjong-arriving');
+      if (scrolled && !document.hidden) await waitForRiverScroll();
+      if (stale()) return;
+      const actual = layout && rect(root);
+      await ui.motion.run(async fx => {
+        const moved = layout && ['left', 'top', 'width', 'height'].some(key => actual[key] !== layout[key]);
+        for (const [index, { kind }] of view.events.entries()) {
+          if (stale()) return;
+          if (kind === 'discard') ui.play('move');
+          if (MELD_LABELS[kind]) ui.play('score');
+          if (moved || fx.cancelled) continue;
+          root.dataset.mahjongMotion = kind;
+          await steps[index](fx);
+        }
+      });
+    } finally {
+      if (!stale()) {
+        for (const node of mask) node.classList.remove('mahjong-arriving');
+        delete root.dataset.mahjongMotion;
+        busy = hand.inert = controls.inert = false;
+        complete(view);
+      }
+    }
+  }
+
   function schedule() {
-    if (disposed || myView.phase === 'end' || myView.legal.length) return;
+    if (stale() || myView.phase === 'end' || myView.legal.length) return;
     if (myView.phase === 'discard') {
       timer = setTimeout(() => playAi(myView.current), 180);
       return;
@@ -219,21 +453,21 @@ export function mountGame(ui, mode) {
 
   function playAi(seat) {
     timer = null;
-    if (!disposed) commit(seat, chooseAiAction(match.view(seat), mode));
+    if (!stale()) commit(seat, chooseAiAction(match.view(seat), mode));
   }
 
-  function commit(seat, action) {
-    if (disposed || !match.act(seat, action)) return;
+  function commit(seat, action, clicked) {
+    if (stale() || busy || !match.act(seat, action)) return;
     clearTimeout(timer);
     timer = null;
-    const priorEvent = myView.event.kind;
+    const previous = myView;
     myView = match.view(0);
-    if (action.kind === 'discard') ui.play('move');
-    if (MELD_LABELS[myView.event.kind] && (priorEvent !== myView.event.kind || action.kind.startsWith('gang'))) {
-      ui.play('score');
-    }
-    render(myView);
-    const outcome = myView.result;
+    void present(previous, clicked);
+  }
+
+  function complete(view) {
+    announce(view);
+    const outcome = view.result;
     if (!outcome) {
       schedule();
       return;
@@ -255,15 +489,18 @@ export function mountGame(ui, mode) {
       kind: e2e === 'discard' ? 'discard' : action,
       tile: tile === undefined ? undefined : Number(tile),
       start: start === undefined ? undefined : Number(start),
-    });
+    }, e2e === 'discard' ? button : null);
   }
 
   root.addEventListener('click', onClick);
-  render(myView);
+  announce(myView);
   ui.play('deal');
+  void present(null);
   return () => {
     disposed = true;
     clearTimeout(timer);
+    stopScrollWait?.();
+    ui.motion.cancel();
     root.removeEventListener('click', onClick);
     root.remove();
   };

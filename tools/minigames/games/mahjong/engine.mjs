@@ -91,12 +91,14 @@ export function createMatch({ random = Math.random } = {}) {
   let last = null;
   let pending = null;
   let result = null;
-  let event = { kind: 'deal', seat: 0 };
+  // 只保留本次生效的裁决顺序与公开位置；牌面仍由观察席快照过滤。
+  let events = [{ kind: 'deal', seat: 0 }];
 
   const finish = outcome => {
     phase = 'end';
     result = outcome;
     pending = null;
+    events.push(outcome.kind === 'win' ? { kind: 'hu', seat: outcome.winner } : { kind: 'exhaust' });
   };
 
   function draw(seat, supplement = false) {
@@ -109,7 +111,7 @@ export function createMatch({ random = Math.random } = {}) {
     // 补张从牌墙另一端拿；任一端都消耗同一副 136 张牌。
     drawn = supplement ? wall.shift() : wall.pop();
     seats[seat].hand.push(drawn);
-    if (!supplement) event = { kind: 'draw', seat };
+    events.push({ kind: 'draw', seat });
   }
 
   function legalFor(seat) {
@@ -166,7 +168,7 @@ export function createMatch({ random = Math.random } = {}) {
     });
     seats[discard.seat].river.pop();
     last = null;
-    event = { kind: action.kind, seat };
+    events.push({ kind: action.kind, seat, meldIndex: seats[seat].melds.length - 1 });
     current = seat;
     phase = 'discard';
     if (action.kind === 'gangOpen') draw(seat, true);
@@ -177,6 +179,7 @@ export function createMatch({ random = Math.random } = {}) {
     const action = legalFor(seat).find(choice => choice.kind === intent.kind &&
       choice.tile === intent.tile && choice.start === intent.start);
     if (!action) return false;
+    events = [];
     if (phase === 'claim') {
       pending.replies[seat] = action;
       pending.offers[seat] = [];
@@ -191,7 +194,7 @@ export function createMatch({ random = Math.random } = {}) {
       last = { seat, tile: action.tile, index: river.length };
       river.push(action.tile);
       drawn = null;
-      event = { kind: 'discard', seat };
+      events.push({ kind: 'discard', seat, riverIndex: last.index });
       pending = {
         offers: seats.map((player, candidate) => candidate === seat ? []
           : offersFor(player.hand, player.melds.length, candidate, last, wall.length)),
@@ -202,16 +205,19 @@ export function createMatch({ random = Math.random } = {}) {
     } else {
       const { hand, melds } = seats[seat];
       const tile = action.tile;
-      event = { kind: action.kind, seat };
+      let meldIndex;
       if (action.kind === 'gangClosed') {
         removeTiles(hand, copies(tile, 4));
         melds.push({ kind: action.kind, tiles: copies(tile, 4) });
+        meldIndex = melds.length - 1;
       } else {
         removeTiles(hand, [tile]);
-        const meld = melds.find(entry => entry.kind === 'peng' && entry.tiles[0] === tile);
+        meldIndex = melds.findIndex(entry => entry.kind === 'peng' && entry.tiles[0] === tile);
+        const meld = melds[meldIndex];
         meld.kind = action.kind;
         meld.tiles.push(tile);
       }
+      events.push({ kind: action.kind, seat, meldIndex });
       draw(seat, true);
     }
     return true;
@@ -230,7 +236,7 @@ export function createMatch({ random = Math.random } = {}) {
         })),
       })),
       last: last && { ...last },
-      event: { ...event },
+      events: events.map(entry => ({ ...entry })),
       result: result && { ...result },
       legal: legalFor(seat).map(action => ({ ...action })),
     };

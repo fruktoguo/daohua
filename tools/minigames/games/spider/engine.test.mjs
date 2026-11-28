@@ -125,6 +125,36 @@ test('异花色完整降序不收组；补牌凑齐 K 至 A 时立即收组并�
   assert.equal(mixed.columns[0].cards.length, 13)
 })
 
+test('同一排补牌按列保留收组前落点，再记录组槽与露出的暗牌，不泄漏未翻牌', () => {
+  const { card, pile, state, run } = fixture()
+  const done = Array.from({ length: 4 }, () => run())
+  const first = run(13, 2), second = run(13, 2)
+  const firstAce = card(1), secondAce = card(1)
+  const spare = [...run(), ...run()]
+  const row = [firstAce, ...spare.slice(11, 14), secondAce, ...spare.slice(14, 19)]
+  const piles = Array.from({ length: 10 }, (_, i) => pile([spare[3 + i - Number(i > 0) - Number(i > 4)]]))
+  piles[0] = pile(first, spare.slice(0, 2))
+  piles[4] = pile(second, [spare[2]])
+  piles[9].hidden = spare.slice(19)
+  const before = state(piles, row.slice().reverse(), done)
+  assertConserved(before, ['spade'])
+
+  const records = []
+  const next = dealRow(before, visual => records.push(visual))
+  assert.deepEqual(records, [{
+    placements: piles.map(({ hidden, cards }, col) => ({ col, hidden: hidden.length, cards: [...cards, row[col]] })),
+    collections: [
+      { col: 0, start: 0, slot: 4, cards: [...first, firstAce] },
+      { col: 4, start: 0, slot: 5, cards: [...second, secondAce] },
+    ],
+    reveals: [{ col: 0, card: spare[1] }, { col: 4, card: spare[2] }],
+  }])
+  assert.deepEqual(next, dealRow(before))
+  assert.equal(undoMove(next), before)
+  assert.equal(dealRow(next, () => assert.fail('非法补牌没有表现记录')), null)
+  assertConserved(next, ['spade'])
+})
+
 test('第七组不是终局，第八组仍经合法移牌收牌才胜利且卡牌守恒', () => {
   const { pile, state, run } = fixture()
   const before = state([pile(run(2)), pile(run(13, 3)), pile(run(2)), pile(run(13, 3))], [],
@@ -137,7 +167,16 @@ test('第七组不是终局，第八组仍经合法移牌收牌才胜利且卡�
   assert.equal(seventh.completed.length, 7)
   assert.equal(getPhase(seventh), 'playing')
   assertConserved(seventh, ['spade'])
-  const won = moveCards(seventh, { from: 2, start: 0, to: 3 })
+  const records = []
+  const won = moveCards(seventh, { from: 2, start: 0, to: 3 }, visual => records.push(visual))
+  assert.deepEqual(records, [{
+    placements: [
+      { col: 2, hidden: 0, cards: [] },
+      { col: 3, hidden: 0, cards: [...seventh.columns[3].cards, ...seventh.columns[2].cards] },
+    ],
+    collections: [{ col: 3, start: 0, slot: 7, cards: won.completed.at(-1) }],
+    reveals: [],
+  }])
   assert.equal(won.completed.length, 8)
   assert.equal(getPhase(won), 'won')
   assert.ok(won.columns.every(({ cards, hidden }) => !cards.length && !hidden.length))

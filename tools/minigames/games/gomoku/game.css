@@ -1,7 +1,5 @@
 .gomoku-layout {
   --gomoku-board-size: min(100cqw - 24px, 100cqh - 68px);
-  --gomoku-black: radial-gradient(ellipse at 30% 23%, #52645e, #29322e 36%, #121815 72%, #080e0d 100%);
-  --gomoku-white: radial-gradient(ellipse at 33% 23%, #fffae7, #e8dfc8 41%, #afa590 85%, #968b76);
   display: grid;
   grid-template: "seats" auto "board" auto / var(--gomoku-board-size);
   place-content: center;
@@ -27,6 +25,7 @@
 }
 
 .gomoku-seat {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -43,6 +42,16 @@
   border-color: #d0ad65b8;
   background: linear-gradient(106deg, #394536, #242c20);
   box-shadow: inset 0 0 9px #de9e3624, 0 1px 6px #10161052;
+}
+
+.gomoku-seat-light {
+  position: absolute;
+  inset: -1px;
+  border: 1px solid #ffe0a0;
+  border-radius: inherit;
+  box-shadow: 0 0 6px #ffcf776e, inset 0 0 7px #ffcf774a;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .gomoku-avatar {
@@ -105,14 +114,15 @@
   box-shadow: 0 4px 11px #080f0c87, inset 0 0 11px #55341359, inset 0 0 0 3px #ecd09228;
 }
 
-.gomoku-seat-stone[data-stone="black"], .gomoku-point[data-stone="black"]::before,
-.gomoku-board[data-turn="black"] .gomoku-point[data-stone="empty"]:active::before {
-  background: var(--gomoku-black);
+.gomoku-seat-stone[data-stone="black"], .gomoku-point[data-stone="black"] .gomoku-stone,
+.gomoku-fly-stone[data-stone="black"], .gomoku-point[data-stone="empty"]::before {
+  background: radial-gradient(ellipse at 30% 23%, #52645e, #29322e 36%, #121815 72%, #080e0d 100%);
   box-shadow: 0 1px 2px #120f0c9c, inset 0 0 0 1px #141b1894;
 }
 
-.gomoku-seat-stone[data-stone="white"], .gomoku-point[data-stone="white"]::before {
-  background: var(--gomoku-white);
+.gomoku-seat-stone[data-stone="white"], .gomoku-point[data-stone="white"] .gomoku-stone,
+.gomoku-fly-stone[data-stone="white"] {
+  background: radial-gradient(ellipse at 33% 23%, #fffae7, #e8dfc8 41%, #afa590 85%, #968b76);
   box-shadow: 0 1px 2px #120f0c9c, inset 0 0 0 1px #805d443d;
 }
 
@@ -167,22 +177,22 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.gomoku-board[data-turn="black"] .gomoku-point[data-stone="empty"] { cursor: pointer; }
+.gomoku-grid[aria-disabled="false"] .gomoku-point[data-stone="empty"] { cursor: pointer; }
 .gomoku-point:focus-visible { z-index: 1; outline: 2px solid #fff2bb; outline-offset: -2px; }
 
-.gomoku-point::before {
-  content: "";
+.gomoku-stone, .gomoku-fly-stone, .gomoku-point[data-stone="empty"]::before {
   display: block;
   inline-size: 80%;
   aspect-ratio: 1;
   border-radius: 50%;
-  opacity: 0;
+  pointer-events: none;
 }
 
-.gomoku-point:not([data-stone="empty"])::before { opacity: 1; }
-.gomoku-board[data-turn="black"] .gomoku-point[data-stone="empty"]:active::before { opacity: .65; }
+.gomoku-fly-stone { inline-size: 100%; block-size: 100%; }
+.gomoku-point[data-stone="empty"]::before { content: ""; opacity: 0; }
+.gomoku-grid[aria-disabled="false"] .gomoku-point[data-stone="empty"]:active::before { opacity: .65; }
 
-.gomoku-point[data-last]::before { animation: gomoku-settle 150ms ease-out; }
+.gomoku-point[data-flying] .gomoku-stone, .gomoku-point[data-flying]::after { opacity: 0; }
 
 .gomoku-point[data-last]::after, .gomoku-point[data-win]::after {
   content: "";
@@ -208,22 +218,32 @@
   box-shadow: 0 0 4px #ffbb4a, inset 0 0 2px #7a511a;
 }
 
-.gomoku-point[data-win]::before { filter: brightness(1.18); }
+.gomoku-win-trace {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
 
-@keyframes gomoku-settle {
-  from { transform: scale(.75); opacity: .65; }
-  to { transform: scale(1); opacity: 1; }
+.gomoku-win-line {
+  position: absolute;
+  block-size: 3px;
+  margin-block-start: -1.5px;
+  transform-origin: 0 50%;
+}
+
+.gomoku-win-beam {
+  display: block;
+  block-size: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f4b9508c, #ffda78 80%, #fff8df);
+  box-shadow: 0 0 6px #ffbd53;
+  transform-origin: 0 50%;
+  opacity: 0;
 }
 
 @media (hover: hover) {
-  .gomoku-board[data-turn="black"] .gomoku-point[data-stone="empty"]:hover::before {
-    background: var(--gomoku-black);
-    opacity: .46;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .gomoku-point[data-last]::before { animation: none; }
+  .gomoku-grid[aria-disabled="false"] .gomoku-point[data-stone="empty"]:hover::before { opacity: .46; }
 }
 
 @container gamefield (max-width: 440px) {

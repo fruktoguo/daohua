@@ -132,8 +132,77 @@ function boardArt() {
 }
 
 const PIP_PATTERN = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
+const DIE_REST = [[0, 0], [0, 0], [0, -90], [-90, 0], [90, 0], [0, 90], [0, 180]];
 const PLANE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.7c1 0 1.6 1.2 1.6 2.5v4l6.8 4.4v2.2l-6.8-2.3v4.1l2.1 1.7v1.6L12 19.8l-3.7 1.1v-1.6l2.1-1.7v-4.1l-6.8 2.3v-2.2l6.8-4.4v-4c0-1.3.6-2.5 1.6-2.5Z"/></svg>';
 const STACK_OFFSETS = [[0, 0], [-.23, -.21], [.23, -.21], [-.23, .22], [.23, .22]];
+// 普通格短弹，起飞、跳格和特殊航线分别拉开滞空时间与高度（棋格单位）。
+const ARCS = {
+  step: [100, .26, 7],
+  launch: [265, 1.05, 13],
+  hop: [290, 1.35, 17],
+  flight: [445, 2.1, 23],
+  capture: [360, 1.48, 27],
+  home: [205, .38, 9],
+};
+const GOLD = '#a36128';
+
+function dieArt() {
+  return `<span class="ludo-die-shadow" aria-hidden="true"></span><span class="ludo-die-air" aria-hidden="true">
+    <span class="ludo-die-cube">${PIP_PATTERN.slice(1).map((pips, face) => `
+      <span class="ludo-die-face" data-face="${face + 1}">
+        ${Array.from({ length: 9 }, (_, index) => `<i class="ludo-pip${pips.includes(index) ? ' ludo-pip--on' : ''}"></i>`).join('')}
+      </span>`).join('')}</span></span>`;
+}
+
+function dieAngle(x, y) {
+  return `translateZ(calc(-1 * var(--ludo-die-depth))) rotateX(${x}deg) rotateY(${y}deg)`;
+}
+
+function centeredRect(x, y, size) {
+  return { left: x - size / 2, top: y - size / 2, width: size, height: size };
+}
+
+/** 落到友机堆时，动画与静态棋子共用格内偏移。 */
+function arrangePieces(fleets) {
+  const stacks = new Map();
+  const layout = fleets.map((fleet, seat) => fleet.map((position, piece) => {
+    if (position === FINISH) return null;
+    const point = positionOnBoard(seat, piece, position);
+    const location = { point, stacked: false };
+    const key = point.join(',');
+    if (!stacks.has(key)) stacks.set(key, []);
+    stacks.get(key).push(location);
+    return location;
+  }));
+  for (const stack of stacks.values()) {
+    if (stack.length === 1) continue;
+    stack.forEach((location, index) => {
+      const [x, y] = location.point;
+      const [dx, dy] = STACK_OFFSETS[index + 1];
+      location.point = [x + dx, y + dy];
+      location.stacked = true;
+    });
+  }
+  return layout;
+}
+
+function flyPlane(fx, piece, kind, from, to, unit, toScale = 1) {
+  const [duration, lift, tilt] = ARCS[kind];
+  const heading = Math.sign(to.left + to.width / 2 - from.left - from.width / 2) || 1;
+  const options = { duration, lift: lift * unit, tilt: tilt * heading, toScale };
+  const trails = kind === 'hop' || kind === 'flight' ? [34, 69].map((delay, index) => {
+    const trail = document.createElement('span');
+    trail.className = `ludo-fx-trail ludo-color-${piece.dataset.seat}`;
+    return fx.fly(trail, from, to, {
+      ...options, duration: duration - delay, delay, fromScale: .72 - index * .18, toScale: .22,
+    });
+  }) : [];
+  const airplane = piece.firstElementChild.cloneNode(true);
+  airplane.classList.add('ludo-fx-plane', `ludo-color-${piece.dataset.seat}`);
+  airplane.dataset.ludoFlight = kind;
+  airplane.style.setProperty('--ludo-fx-badge', `${Math.max(6, Math.min(11, unit * .304))}px`);
+  return Promise.all([...trails, fx.fly(airplane, from, to, options)]);
+}
 
 function setPosition(node, [x, y]) {
   node.style.setProperty('--ludo-x', `${(x / BOARD_SIZE) * 100}%`);
@@ -154,7 +223,7 @@ export function mountGame(ui, mode) {
   root.innerHTML = `<div class="ludo-board" data-e2e="ludo-board" role="group" aria-label="飞行棋棋盘">${boardArt()}</div>
     <div class="ludo-controls" role="group" aria-label="回合操作">
       <div class="ludo-readout"><strong class="ludo-turn" data-e2e="ludo-turn"></strong><span class="ludo-note"></span></div>
-      <div class="ludo-die" data-e2e="dice" role="img">${Array.from({ length: 9 }, () => '<span class="ludo-pip"></span>').join('')}</div>
+      <div class="ludo-die" data-e2e="dice" role="img">${dieArt()}</div>
       <button type="button" class="ludo-roll" data-e2e="roll">掷骰</button>
       <div class="ludo-choices" data-visible="false">${PIECES.map((piece) => (
         `<button type="button" class="ludo-choice ludo-color-0" data-e2e="pick-piece" data-piece="${piece}" aria-label="走 ${piece + 1} 号飞机">${piece + 1}</button>`
@@ -165,7 +234,9 @@ export function mountGame(ui, mode) {
   const board = root.querySelector('.ludo-board');
   const rollButton = root.querySelector('.ludo-roll');
   const die = root.querySelector('.ludo-die');
-  const pips = Array.from(die.children);
+  const dieAir = die.querySelector('.ludo-die-air');
+  const dieCube = die.querySelector('.ludo-die-cube');
+  const dieShadow = die.querySelector('.ludo-die-shadow');
   const turnName = root.querySelector('.ludo-turn');
   const note = root.querySelector('.ludo-note');
   const event = root.querySelector('.ludo-event');
@@ -174,11 +245,10 @@ export function mountGame(ui, mode) {
   const aim = root.querySelector('.ludo-aim');
   const aimLines = aim.querySelectorAll('polyline');
   const aimTarget = aim.querySelector('circle');
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const { motion } = ui;
   const goals = SEATS.map((seat) => board.querySelectorAll(`[data-ludo-goal="${seat}"]`));
   let state = createState();
-  let busy = null;
-  let actor = state.turn;
+  let busy = false;
   let bonus = false;
   let lastEvent = '';
   let disposed = false;
@@ -204,9 +274,12 @@ export function mountGame(ui, mode) {
     label.textContent = name;
     const tally = document.createElement('span');
     tally.className = 'ludo-tally';
-    node.append(label, tally);
+    const halo = document.createElement('span');
+    halo.className = 'ludo-seat-halo';
+    halo.setAttribute('aria-hidden', 'true');
+    node.append(label, tally, halo);
     board.append(node);
-    return { node, tally };
+    return { node, tally, halo };
   });
 
   const pieces = SEATS.map((seat) => PIECES.map((piece) => {
@@ -223,10 +296,10 @@ export function mountGame(ui, mode) {
     return node;
   }));
   candidates.forEach(bindChoice);
-  rollButton.addEventListener('click', () => { if (state.turn === 0) startRoll(); });
+  rollButton.addEventListener('click', () => { if (state.turn === 0) void startRoll(); });
 
   function bindChoice(node, piece) {
-    node.addEventListener('click', () => { if (state.turn === 0 && !node.disabled) startMove(piece); });
+    node.addEventListener('click', () => { if (state.turn === 0 && !node.disabled) void startMove(piece); });
     node.addEventListener('pointerenter', () => showAim(piece));
     node.addEventListener('focus', () => showAim(piece));
     node.addEventListener('pointerleave', clearAim);
@@ -249,10 +322,9 @@ export function mountGame(ui, mode) {
     aim.dataset.visible = 'true';
   }
 
-  function renderPieces() {
-    const stacks = new Map();
+  function renderPieces(fleets, layout = arrangePieces(fleets)) {
     const legalIds = new Set(selectable.map(({ piece }) => piece));
-    state.pieces.forEach((fleet, seat) => {
+    fleets.forEach((fleet, seat) => {
       const finished = fleet.filter((position) => position === FINISH).length;
       seats[seat].tally.textContent = `${finished}/${PIECE_COUNT}`;
       seats[seat].tally.setAttribute('aria-label', `归巢 ${finished}/${PIECE_COUNT}`);
@@ -267,28 +339,27 @@ export function mountGame(ui, mode) {
         node.dataset.zone = zone(position);
         node.hidden = position === FINISH;
         if (node.hidden) return;
-        const point = positionOnBoard(seat, piece, position);
-        const key = point.join(',');
-        if (!stacks.has(key)) stacks.set(key, []);
-        stacks.get(key).push({ node, point });
+        const { point, stacked } = layout[seat][piece];
+        node.dataset.stacked = String(stacked);
+        setPosition(node, point);
       });
     });
-    for (const stack of stacks.values()) {
-      stack.forEach(({ node, point: [x, y] }, i) => {
-        const stacked = stack.length > 1;
-        const [dx, dy] = STACK_OFFSETS[stacked ? i + 1 : 0];
-        node.dataset.stacked = String(stacked);
-        setPosition(node, [x + dx, y + dy]);
-      });
-    }
     candidates.forEach((node, piece) => { node.disabled = !legalIds.has(piece); });
     candidateBar.dataset.visible = String(selectable.length > 0);
   }
 
-  function paint() {
-    const phase = busy ?? state.phase;
-    const shownTurn = busy ? actor : state.turn;
-    selectable = phase === 'move' && shownTurn === 0 ? legalMoves(state) : [];
+  function highlightSeat(turn) {
+    seats.forEach(({ node }, seat) => { node.dataset.active = String(seat === turn); });
+  }
+
+  function showDie(value) {
+    die.dataset.value = value ?? '';
+    die.setAttribute('aria-label', value === null ? '尚未掷骰' : `骰子 ${value} 点`);
+    dieCube.style.transform = dieAngle(...DIE_REST[value ?? 0]);
+  }
+
+  function paint(shown = state, phase = shown.phase, shownTurn = shown.turn) {
+    selectable = !busy && phase === 'move' && shownTurn === 0 ? legalMoves(state) : [];
     const label = phase === 'finished' ? '获胜'
       : phase === 'rolling' ? '掷骰中'
       : phase === 'passing' ? '无棋可走'
@@ -297,107 +368,202 @@ export function mountGame(ui, mode) {
       : bonus ? '加掷' : '待掷骰';
     root.dataset.phase = phase;
     root.dataset.turn = shownTurn;
-    root.dataset.winner = state.winner ?? '';
+    root.dataset.winner = shown.winner ?? '';
     const name = ui.players[shownTurn].name;
     turnName.className = `ludo-turn ludo-color-${shownTurn}`;
     turnName.textContent = name;
     note.textContent = label;
     event.textContent = lastEvent;
-    seats.forEach(({ node }, seat) => { node.dataset.active = String(seat === shownTurn); });
-    rollButton.disabled = phase !== 'roll' || shownTurn !== 0;
-    die.dataset.value = state.die ?? '';
-    die.setAttribute('aria-label', state.die === null ? '尚未掷骰' : `骰子 ${state.die} 点`);
-    pips.forEach((pip, index) => { pip.dataset.on = String(PIP_PATTERN[state.die ?? 0].includes(index)); });
+    highlightSeat(shownTurn);
+    rollButton.disabled = busy || phase !== 'roll' || shownTurn !== 0;
+    showDie(shown.die);
     clearAim();
-    renderPieces();
+    renderPieces(shown.pieces);
     ui.setStatus(`${name} · ${label}`);
   }
 
-  // 任一时刻只保留下一拍；卸载既取消它，也阻止旧局按钮再触发回调。
-  function later(fn, ms) {
-    timer = window.setTimeout(() => {
-      timer = null;
-      if (!disposed) fn();
-    }, ms);
+  function currentRound() {
+    return !disposed && !motion.disposed;
   }
 
+  // 一次确认只交棒一次；视觉取消不另开计时器，重开直接丢弃旧局的计时器。
   function scheduleCpu() {
     if (state.turn === 0 || state.phase === 'finished') return;
-    later(() => {
-      if (state.phase === 'roll') startRoll();
-      else startMove(chooseMove(state, mode));
+    timer = window.setTimeout(() => {
+      timer = null;
+      if (!currentRound()) return;
+      if (state.phase === 'roll') void startRoll();
+      else void startMove(chooseMove(state, mode));
     }, state.phase === 'roll' ? 290 : 190);
   }
 
-  function startRoll() {
-    if (disposed || busy || state.phase !== 'roll') return;
-    actor = state.turn;
-    state = rollDice(state);
-    busy = 'rolling';
+  function settleAction(score = false) {
+    busy = false;
+    paint();
+    if (state.phase === 'finished') {
+      ui.play('end');
+      ui.result({
+        title: state.winner === 0 ? '你赢了' : `${ui.players[state.winner].name}获胜`,
+        rows: state.pieces.map((fleet, seat) => [ui.players[seat].name, `归巢 ${fleet.filter((pos) => pos === FINISH).length}/${PIECE_COUNT}`]),
+      });
+      return;
+    }
+    if (score) ui.play('score');
+    scheduleCpu();
+  }
+
+  function seatPulse(fx, turn, victory = false) {
+    highlightSeat(turn);
+    return fx.animate(seats[turn].halo, [
+      { transform: 'scale(.88)', opacity: 0 },
+      { transform: 'scale(1.03)', opacity: 1, offset: .27 },
+      { transform: `scale(${victory ? 1.38 : 1.21})`, opacity: 0 },
+    ], { duration: victory ? 410 : 210, easing: 'ease-out' });
+  }
+
+  async function tumbleDie(fx, previous, confirmed, duration) {
+    const [x, y] = DIE_REST[previous ?? 0];
+    const [restX, restY] = DIE_REST[confirmed];
+    const endX = 360 + restX, endY = 360 + restY;
+    // 六面都是固定点阵，转一周后再回弹到规则已确认的朝向，不抽取展示骰点。
+    const spins = [
+      [0, x, y],
+      [.22, x + (endX - x) * .23, y + (endY - y) * .14],
+      [.49, x + (endX - x) * .60, y + (endY - y) * .55],
+      [.73, endX - 18, endY - 13],
+      [.86, endX + 7, endY + 5],
+      [1, endX, endY],
+    ];
+    die.dataset.tumbling = 'true';
+    try {
+      await Promise.all([
+        fx.animate(dieCube, spins.map(([offset, rx, ry]) => ({ offset, transform: dieAngle(rx, ry) })), { duration }),
+        fx.animate(dieAir, [
+          { transform: 'translate(0, 0) rotate(0deg)' },
+          { transform: 'translate(-5px, -13px) rotate(-11deg)', offset: .26 },
+          { transform: 'translate(3px, -7px) rotate(8deg)', offset: .55 },
+          { transform: 'translate(1px, 2px) rotate(-4deg) scaleY(.94)', offset: .73 },
+          { transform: 'translateY(-4px) rotate(2deg)', offset: .86 },
+          { transform: 'translate(0, 0) rotate(0deg)' },
+        ], { duration, easing: 'ease-in-out' }),
+        fx.animate(dieShadow, [
+          { transform: 'scale(1)', opacity: .76 },
+          { transform: 'scale(.74)', opacity: .38, offset: .26 },
+          { transform: 'scale(1.1)', opacity: .9, offset: .73 },
+          { transform: 'scale(1)', opacity: .76 },
+        ], { duration, easing: 'ease-out' }),
+      ]);
+    } finally {
+      delete die.dataset.tumbling;
+    }
+  }
+
+  async function startRoll() {
+    if (!currentRound() || busy || state.phase !== 'roll') return;
+    const before = state;
+    state = rollDice(before);
+    busy = true;
     bonus = false;
     lastEvent = '';
     ui.play('deal');
-    paint();
-    later(() => {
-      if (state.phase === 'move') {
-        busy = null;
-        paint();
-        scheduleCpu();
-      } else {
-        busy = 'passing';
-        paint();
-        later(() => {
-          busy = null;
-          paint();
-          scheduleCpu();
-        }, 190);
-      }
-    }, reduceMotion.matches ? 25 : 150);
+    paint(before, 'rolling');
+    try {
+      await motion.run(async (fx) => {
+        if (fx.cancelled) return;
+        await tumbleDie(fx, before.die, state.die, before.turn === 0 ? 520 : 440);
+        if (fx.cancelled || state.phase === 'move') return;
+        paint(state, 'passing', before.turn);
+        await fx.wait(120);
+        if (!fx.cancelled) await seatPulse(fx, state.turn);
+      });
+    } finally {
+      if (currentRound()) settleAction();
+    }
   }
 
-  function startMove(piece) {
-    if (disposed || busy || state.phase !== 'move') return;
-    actor = state.turn;
-    const { state: next, move } = playMove(state, piece);
-    const token = pieces[actor][piece];
-    busy = 'moving';
-    paint();
+  async function presentMove(fx, before, move, piece, victims) {
+    if (fx.cancelled) return;
+    const actor = before.turn;
+    const bounds = board.getBoundingClientRect();
+    const unit = bounds.width / BOARD_SIZE;
+    const sizes = getComputedStyle(board);
+    const pieceRatio = Number(sizes.getPropertyValue('--ludo-piece-ratio'));
+    const size = bounds.width * pieceRatio * Number(sizes.getPropertyValue('--ludo-token-ratio'));
+    const stackScale = Number(sizes.getPropertyValue('--ludo-stack-ratio')) / pieceRatio;
+    const rectAt = ([x, y]) => centeredRect(bounds.left + x * unit, bounds.top + y * unit, size);
+    const targetLayout = arrangePieces(state.pieces);
+    const finalLocation = targetLayout[actor][move.piece];
+    const victimStarts = victims.map((node) => node.firstElementChild.getBoundingClientRect());
+    let from = piece.firstElementChild.getBoundingClientRect();
+    piece.dataset.airborne = 'true';
+
+    for (const [index, { position, kind }] of move.steps.entries()) {
+      const slot = index === move.steps.length - 1 ? finalLocation : null;
+      const to = rectAt(slot?.point ?? positionOnBoard(actor, move.piece, position));
+      event.textContent = PHASE_LABEL[kind];
+      await flyPlane(fx, piece, kind, from, to, unit, slot?.stacked ? stackScale : 1);
+      if (fx.cancelled) return;
+      from = to;
+    }
+
+    let mark;
+    if (move.to === FINISH) {
+      const filled = before.pieces[actor].filter((position) => position === FINISH).length;
+      mark = goals[actor][filled].getBoundingClientRect();
+      const target = centeredRect(mark.left + mark.width / 2, mark.top + mark.height / 2, size);
+      await flyPlane(fx, piece, 'home', from, target, unit, .19);
+      if (fx.cancelled) return;
+    }
+
+    // 只在确认的最终格发生撞击；落点和返航所用机位都来自同一份终态。
+    for (const victim of victims) victim.dataset.airborne = 'true';
+    renderPieces(state.pieces, targetLayout);
+    delete piece.dataset.airborne;
+    event.textContent = lastEvent;
+    if (victims.length) {
+      await Promise.all([
+        fx.burst(from, { color: '#9f3b29', count: 6, radius: unit * .9, duration: 280 }),
+        ...victims.map(async (victim, index) => {
+          const { seat, piece: id } = move.captures[index];
+          await flyPlane(fx, victim, 'capture', victimStarts[index], rectAt(targetLayout[seat][id].point), unit);
+          if (!fx.cancelled) delete victim.dataset.airborne;
+        }),
+      ]);
+    }
+    if (fx.cancelled) return;
+    const victory = state.phase === 'finished';
+    await Promise.all([
+      ...(mark ? [fx.burst(mark, {
+        color: GOLD, count: victory ? 8 : 4, radius: unit * (victory ? 1.58 : .72), duration: victory ? 410 : 235,
+      })] : []),
+      ...(victory || state.turn !== actor || bonus ? [seatPulse(fx, state.turn, victory)] : []),
+    ]);
+  }
+
+  async function startMove(id) {
+    if (!currentRound() || busy || state.phase !== 'move') return;
+    const before = state;
+    const { state: next, move } = playMove(before, id);
+    const piece = pieces[before.turn][id];
+    const victims = move.captures.map(({ seat, piece }) => pieces[seat][piece]);
+    // 规则在第一帧前一次性生效；播放期间只暂留旧盘面，取消后必重绘终态。
+    state = next;
+    busy = true;
+    bonus = state.turn === before.turn && state.phase !== 'finished';
+    paint(before, 'moving');
+    const kind = move.steps.at(-1).kind;
+    lastEvent = victims.length ? `撞回 ×${victims.length}`
+      : move.to === FINISH ? '归巢' : kind === 'step' ? '' : PHASE_LABEL[kind];
     ui.play('move');
-
-    function finish() {
-      delete token.dataset.motion;
-      state = next;
-      busy = null;
-      bonus = state.turn === actor && state.phase !== 'finished';
-      const kind = move.steps.at(-1).kind;
-      lastEvent = move.captures.length ? `撞回 ×${move.captures.length}`
-        : move.to === FINISH ? '归巢' : kind === 'step' ? '' : PHASE_LABEL[kind];
-      paint();
-      if (state.phase === 'finished') {
-        ui.play('end');
-        ui.result({
-          title: state.winner === 0 ? '你赢了' : `${ui.players[state.winner].name}获胜`,
-          rows: state.pieces.map((fleet, seat) => [ui.players[seat].name, `归巢 ${fleet.filter((pos) => pos === FINISH).length}/${PIECE_COUNT}`]),
-        });
-        return;
+    try {
+      await motion.run((fx) => presentMove(fx, before, move, piece, victims));
+    } finally {
+      if (currentRound()) {
+        delete piece.dataset.airborne;
+        for (const victim of victims) delete victim.dataset.airborne;
+        settleAction(victims.length > 0 || move.to === FINISH);
       }
-      if (move.captures.length || move.to === FINISH) ui.play('score');
-      scheduleCpu();
     }
-
-    if (reduceMotion.matches) { finish(); return; }
-    function step(index) {
-      if (index === move.steps.length) { finish(); return; }
-      const { position, kind } = move.steps[index];
-      const duration = kind === 'step' ? 53 : kind === 'flight' ? 230 : 150;
-      token.dataset.motion = kind;
-      token.dataset.stacked = 'false';
-      token.style.setProperty('--ludo-motion-ms', `${duration}ms`);
-      setPosition(token, positionOnBoard(actor, piece, position));
-      if (event.textContent !== PHASE_LABEL[kind]) event.textContent = PHASE_LABEL[kind];
-      later(() => step(index + 1), duration);
-    }
-    step(0);
   }
 
   ui.field.append(root);
