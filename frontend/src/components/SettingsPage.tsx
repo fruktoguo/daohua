@@ -127,7 +127,7 @@ const RedeemRewardCard = memo(function RedeemRewardCard({
     t,
   })
   const enhancementLevel = reward.enhancementLevel ?? 0
-  const formattedQty = formatNumber(reward.quantity, { maxDecimals: 0 })
+  const formattedQty = formatNumber(reward.quantity, { showDecimals: false })
   const displayLabel = enhancementLevel > 0 ? `${meta.label} +${enhancementLevel}` : meta.label
 
   return (

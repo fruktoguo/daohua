@@ -1,6 +1,6 @@
 import { memo, type ReactNode, useCallback } from 'react'
 import { calculateRealmInfo, getTraitLevelScale } from '../game/combatConstants'
-import { describeAbility, formatAbilityCategory, formatExactNumber, formatInteger, formatNumber } from '../game/format'
+import { describeAbility, formatAbilityCategory, formatInteger, formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
 import { calculateEquipmentSellPrice, findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemMetadata, resolveDefaultEquipmentDefinition, resolveDefaultItemDefinition, resolveEquipmentBaseSellPrice, resolveItemCategoryLabel, resolveItemGrade, resolveItemMetadata, resolveItemSubCategory, resolveProtectionUnitPrice, type ItemMetadata, type ItemRarity } from '../game/ids'
@@ -572,7 +572,7 @@ export function describeItemEffects(definition?: ItemDefinition): ReactNode[] {
           tone="amber"
           value={t('market.effect.strikeDebuffValue', {
             name: ohbName,
-            stacks: formatNumber(ohb.baseStacks ?? 1),
+            stacks: formatNumber(ohb.baseStacks ?? 1, { showDecimals: false }),
             seconds: formatNumber(ohb.durationSeconds ?? 5),
           })}
         />,
@@ -1337,7 +1337,7 @@ function resolveMarketStatsAsideCard(
     subtitleNode = (
       <span className="daohua-market-aside-head-ref">
         <span className="daohua-market-aside-head-ref-label">{t('market.price.referencePriceLabel')}</span>
-        <span className="daohua-market-aside-head-ref-val">{formatExactNumber(referencePrice)}</span>
+        <span className="daohua-market-aside-head-ref-val">{formatNumber(referencePrice, { showDecimals: false })}</span>
         <span className="daohua-market-aside-head-ref-unit">{spiritUnit}</span>
       </span>
     )
@@ -1345,7 +1345,7 @@ function resolveMarketStatsAsideCard(
     subtitleNode = (
       <span className="daohua-market-aside-head-ref daohua-market-aside-head-ref--fallback">
         <span className="daohua-market-aside-head-ref-label">{t('market.price.guaranteedPriceLabel')}</span>
-        <span className="daohua-market-aside-head-ref-val">{formatExactNumber(vendorPrice)}</span>
+        <span className="daohua-market-aside-head-ref-val">{formatNumber(vendorPrice, { showDecimals: false })}</span>
         <span className="daohua-market-aside-head-ref-unit">{spiritUnit}</span>
       </span>
     )
@@ -2091,7 +2091,7 @@ export function createBuffAsideCard(
       glyph: 'realm',
       label: t('market.aside.badgeStacks'),
       tone: 'gold',
-      value: `×${formatNumber(buff.stacks)}`,
+      value: `×${formatNumber(buff.stacks, { showDecimals: false })}`,
     })
   }
 

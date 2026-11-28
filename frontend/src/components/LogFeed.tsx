@@ -1,6 +1,6 @@
 import { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { calculateRealmInfo } from '../game/combatConstants'
-import { formatValuation } from '../game/format'
+import { formatNumber, formatValuation } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
 import { useT } from '../i18n'
@@ -46,7 +46,7 @@ const LogRow = memo(function LogRow({ entry }: { entry: GameLogEntry }): React.J
   const isRepeated = entry.count > 1
   const repeatTitle = isRepeated
     ? t('combat.log.repeatTooltip', {
-        count: entry.count,
+        count: formatNumber(entry.count, { showDecimals: false }),
         first: formatLogTime(entry.timestampMs),
         latest: displayTime,
       })
@@ -57,7 +57,7 @@ const LogRow = memo(function LogRow({ entry }: { entry: GameLogEntry }): React.J
   // 使每条续行的「对/为」与首行「对」字像素级对齐（同 daojie 的 chat-merged-combat-indent 方案）。
   const lines = splitLogSegmentsByLines(entry.segments)
   const repeatCapsule = isRepeated ? (
-    <span className="log-repeat-capsule" title={repeatTitle}>× {entry.count}</span>
+    <span className="log-repeat-capsule" title={repeatTitle}>× {formatNumber(entry.count, { showDecimals: false })}</span>
   ) : null
 
   return (

@@ -720,7 +720,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                   {targetTitle(champions.bestSafe.result)} · {resultDiffLabel(champions.bestSafe.result)}
                 </span>
                 <span className="sim-champ-val">
-                  {t('combat.simulator.result.deaths')} <UnitNumber value={champions.bestSafe.summary.deaths} maxDecimals={0} disableTooltip />
+                  {t('combat.simulator.result.deaths')} <UnitNumber value={champions.bestSafe.summary.deaths} showDecimals={false} disableTooltip />
                   <span className="sim-champ-inline-sep">·</span>
                   <UnitNumber value={champions.bestSafe.summary.repeatsPerHour} maxDecimals={1} suffix={t('combat.report.encountersPerHour')} disableTooltip />
                 </span>
@@ -897,7 +897,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                             <UnitNumber value={summary.valuePerHour} maxDecimals={1} tooltipLabel={t('combat.simulator.compare.valuePerHour')} />
                           </td>
                           <td className={`sim-num-cell ${summary.deaths > 0 ? 'text-crimson' : 'text-emerald'}`}>
-                            <UnitNumber value={summary.deaths} maxDecimals={0} tooltipLabel={t('combat.simulator.result.deaths')} />
+                            <UnitNumber value={summary.deaths} showDecimals={false} tooltipLabel={t('combat.simulator.result.deaths')} />
                           </td>
                           <td>
                             <button
@@ -1038,7 +1038,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                       <div className="sim-kpi-row-item">
                         <span className="sim-kpi-label">{t('combat.simulator.dungeonKpiEnergy')}</span>
                         <span className="sim-kpi-val-inline">
-                          <UnitNumber value={current.dungeonSummary.totalEnergySpent} maxDecimals={0} tooltipLabel={t('combat.simulator.dungeonKpiEnergy')} />
+                          <UnitNumber value={current.dungeonSummary.totalEnergySpent} showDecimals={false} tooltipLabel={t('combat.simulator.dungeonKpiEnergy')} />
                           <small>{t('combat.simulator.dungeonCostBadge', { cost: current.dungeonSummary.energyPerRun })}/{t('combat.simulator.runsUnit')}</small>
                         </span>
                       </div>
@@ -1074,8 +1074,8 @@ export const SimulatorResults = memo(function SimulatorResults({
                       <div className="sim-kpi-row-item">
                         <span className="sim-kpi-label">{t('combat.simulator.result.encounters')}</span>
                         <span className="sim-kpi-val-inline">
-                          <UnitNumber value={currentMember.encounters} maxDecimals={0} tooltipLabel={t('combat.simulator.result.encounters')} />
-                          <small>{t('combat.simulator.result.cycles')} <UnitNumber value={currentMember.cycles} maxDecimals={0} disableTooltip /></small>
+                          <UnitNumber value={currentMember.encounters} showDecimals={false} tooltipLabel={t('combat.simulator.result.encounters')} />
+                          <small>{t('combat.simulator.result.cycles')} <UnitNumber value={currentMember.cycles} showDecimals={false} disableTooltip /></small>
                         </span>
                       </div>
                       <div className="sim-kpi-row-item">
@@ -1086,7 +1086,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                             : '—'}
                           <small>
                             {t('combat.simulator.result.repeats')}{' '}
-                            <UnitNumber value={currentMember.completedRepeats} maxDecimals={0} suffix={t('combat.simulator.encountersUnit')} disableTooltip />
+                            <UnitNumber value={currentMember.completedRepeats} showDecimals={false} suffix={t('combat.simulator.encountersUnit')} disableTooltip />
                           </small>
                         </span>
                       </div>
@@ -1104,14 +1104,14 @@ export const SimulatorResults = memo(function SimulatorResults({
                   <div className="sim-kpi-row-item">
                     <span className="sim-kpi-label">{t('combat.simulator.result.kills')}</span>
                     <span className="sim-kpi-val-inline">
-                      <UnitNumber value={currentMember.normalKills + currentMember.eliteKills + currentMember.bossKills} maxDecimals={0} tooltipLabel={t('combat.simulator.result.kills')} />
-                      <small>{currentMember.normalKills}+{currentMember.eliteKills}+{currentMember.bossKills}</small>
+                      <UnitNumber value={currentMember.normalKills + currentMember.eliteKills + currentMember.bossKills} showDecimals={false} tooltipLabel={t('combat.simulator.result.kills')} />
+                      <small>{formatNumber(currentMember.normalKills, { showDecimals: false })}+{formatNumber(currentMember.eliteKills, { showDecimals: false })}+{formatNumber(currentMember.bossKills, { showDecimals: false })}</small>
                     </span>
                   </div>
                   <div className="sim-kpi-row-item">
                     <span className="sim-kpi-label">{t('combat.simulator.result.deaths')}</span>
                     <span className={`sim-kpi-val-inline ${currentMember.deaths > 0 ? 'text-crimson' : 'text-emerald'}`}>
-                      <UnitNumber value={currentMember.deaths} maxDecimals={0} disableTooltip />
+                      <UnitNumber value={currentMember.deaths} showDecimals={false} disableTooltip />
                     </span>
                   </div>
                   <div className="sim-kpi-row-item">
@@ -1128,9 +1128,9 @@ export const SimulatorResults = memo(function SimulatorResults({
                   <div className="sim-kpi-row-item">
                     <span className="sim-kpi-label">{t('combat.simulator.hp')} / {t('combat.simulator.mp')}</span>
                     <span className="sim-kpi-val-inline">
-                      <UnitNumber value={currentMember.hitpoints} maxDecimals={0} disableTooltip /> / <UnitNumber value={currentMember.manapoints} maxDecimals={0} disableTooltip />
+                      <UnitNumber value={currentMember.hitpoints} showDecimals={false} disableTooltip /> / <UnitNumber value={currentMember.manapoints} showDecimals={false} disableTooltip />
                       <small>
-                        <UnitNumber value={currentMember.maxHitpoints} maxDecimals={0} disableTooltip /> / <UnitNumber value={currentMember.maxManapoints} maxDecimals={0} disableTooltip />
+                        <UnitNumber value={currentMember.maxHitpoints} showDecimals={false} disableTooltip /> / <UnitNumber value={currentMember.maxManapoints} showDecimals={false} disableTooltip />
                       </small>
                     </span>
                   </div>
@@ -1181,7 +1181,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                       <div className="wasm-sim-item-chips">
                         {currentMember.combatBuffCarry.map((b, i) => (
                           <span key={i} className="wasm-sim-tag">
-                            <ItemIcon itemId={b.buffId} />{b.name || b.buffId}×{b.stacks} {b.remainingSeconds.toFixed(1)}s
+                            <ItemIcon itemId={b.buffId} />{b.name || b.buffId}×{formatNumber(b.stacks, { showDecimals: false })} {b.remainingSeconds.toFixed(1)}s
                           </span>
                         ))}
                       </div>
@@ -1364,8 +1364,8 @@ export const SimulatorResults = memo(function SimulatorResults({
                       {currentMember.enemies.map((e, i) => (
                         <span key={i} className="wasm-sim-tag">
                           <LogTemplateText template={`{{enemy:${e.enemyId}|${enemyName(e.enemyId)}}}`} />
-                          {' '}{t('combat.simulator.hpShort')}<UnitNumber value={e.hitpoints} maxDecimals={0} disableTooltip />
-                          {' '}{t('combat.simulator.mpShort')}<UnitNumber value={e.manapoints} maxDecimals={0} disableTooltip />
+                          {' '}{t('combat.simulator.hpShort')}<UnitNumber value={e.hitpoints} showDecimals={false} disableTooltip />
+                          {' '}{t('combat.simulator.mpShort')}<UnitNumber value={e.manapoints} showDecimals={false} disableTooltip />
                         </span>
                       ))}
                     </div>
@@ -1448,7 +1448,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                             <span className="sim-item-full-name">{displayName}</span>
                             <div className="sim-item-stat-row">
                               <span className="sim-stat-sub">
-                                <UnitNumber value={item.quantity} prefix="×" maxDecimals={0} />
+                                <UnitNumber value={item.quantity} prefix="×" showDecimals={false} />
                               </span>
                               <span className="sim-stat-rate text-gold">
                                 <UnitNumber value={ratePerHour} maxDecimals={1} suffix={t('combat.simulator.result.perHour')} disableTooltip />

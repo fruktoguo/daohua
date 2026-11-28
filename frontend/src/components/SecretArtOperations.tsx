@@ -384,14 +384,14 @@ export const SecretArtOperations = memo(function SecretArtOperations({
                     <div className="convert-yield-row">
                       <ItemReference amount={liquefyUnitPrice} itemId="currency.spirit-stone" />
                       <span className="yield-chance-tag">
-                        {formatNumber(liquefyChance * 100, { maxDecimals: 0 })}%
+                        {formatNumber(liquefyChance * 100, { showDecimals: false })}%
                       </span>
                     </div>
                     {liquefyChance < 1 && (
                       <div className="convert-yield-row">
                         <span className="setting-desc">{t('app.secretArt.liquefyFailNote')}</span>
                         <span className="yield-chance-tag yield-chance-tag--rare">
-                          {formatNumber((1 - liquefyChance) * 100, { maxDecimals: 0 })}%
+                          {formatNumber((1 - liquefyChance) * 100, { showDecimals: false })}%
                         </span>
                       </div>
                     )}
@@ -457,7 +457,7 @@ export const SecretArtOperations = memo(function SecretArtOperations({
                   <span className="enhancement-duration-note">
                     {t('app.secretArt.speedNote', {
                       level: techniqueLevel,
-                      percent: formatNumber(techniqueLevel * TECHNIQUE_SPEED_RATIO_PER_LEVEL * 100, { maxDecimals: 0 }),
+                      percent: formatNumber(techniqueLevel * TECHNIQUE_SPEED_RATIO_PER_LEVEL * 100, { showDecimals: false }),
                     })}
                   </span>
                 )}

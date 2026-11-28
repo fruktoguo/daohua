@@ -964,7 +964,7 @@ const CodexCraftingEntry = memo(function CodexCraftingEntry({
           <div className="codex-hover-section" style={{ marginTop: 0, paddingTop: 0, borderTop: 'none', marginBottom: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 4 }}>
               <span className="codex-hover-title" style={{ color: 'var(--gold)' }}>
-                {t('app.codex.craftingDurationMeta', { technique: techniqueName, seconds: action.durationSeconds })}
+                {t('app.codex.craftingDurationMeta', { technique: techniqueName, seconds: formatNumber(action.durationSeconds) })}
               </span>
               <span
                 className={`codex-unlock-condition-pill codex-unlock-condition-pill--${
@@ -984,7 +984,7 @@ const CodexCraftingEntry = memo(function CodexCraftingEntry({
                   {inputEntries.map(([id, qty]) => (
                     <span className="codex-chip" key={id}>
                       <ItemIcon itemId={id} />
-                      {resolveAssetLabel(id, items, equipment)} ×{qty}
+                      {resolveAssetLabel(id, items, equipment)} ×{formatNumber(qty, { showDecimals: false })}
                     </span>
                   ))}
                 </div>

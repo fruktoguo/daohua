@@ -444,7 +444,7 @@ export const MarketOrderModal = memo(function MarketOrderModal({
                       onClick={() => setLevel(h.level)}
                       type="button"
                     >
-                      {h.level > 0 ? `+${h.level}` : t('market.enhance.noEnhancement')} ({h.amount})
+                      {h.level > 0 ? `+${h.level}` : t('market.enhance.noEnhancement')} ({formatNumber(h.amount, { showDecimals: false })})
                     </button>
                   ))}
                 </div>

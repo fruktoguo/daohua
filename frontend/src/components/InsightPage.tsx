@@ -924,7 +924,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                       tooltip={t('insight.technique.speedBonusTooltip')}
                       tooltipTone="gold"
                       tone={tech.tone}
-                      value={`+${formatNumber(tech.speedPercent, { maxDecimals: 0 })}%`}
+                      value={`+${formatNumber(tech.speedPercent, { showDecimals: false })}%`}
                     />
                     {tech.damageBonusPercent !== null && (
                       <PillBonusLabel
@@ -940,7 +940,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                         )}
                         tooltipTone="gold"
                         tone={tech.tone}
-                        value={`+${formatNumber(tech.damageBonusPercent, { maxDecimals: 0 })}%`}
+                        value={`+${formatNumber(tech.damageBonusPercent, { showDecimals: false })}%`}
                       />
                     )}
                   </div>

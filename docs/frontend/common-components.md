@@ -8,6 +8,8 @@
 
 斗地主对弈与牌桌：同道「对弈」独立子页（`DouDiZhuPage`）采用单卡高密度匹配面板——顶栏集成八阶品级下拉框（`.ddz-tier-select`，基于 `FloatingPopover` Portal 展现凡~帝八品品质色、底注与实时匹配人数）与「玩法」规则入口，下方单行紧凑排布「底注 / 验资 / 可用」微型指标芯片（`.ddz-stat-pill`：`ItemIcon` + `UnitNumber`，悬停「验资」展示十倍底注托管 `FloatingTooltip`）及匹配操作按钮；真实牌局使用 `frontend/src/components/doudizhu/DouDiZhuTable.tsx`；固定坐标扑克牌图案与编号边界为 `doudizhuArt.ts`，手牌槽位布局为 `doudizhuLayout.ts`，表现动画为 `doudizhuMotion.ts`，样式为同目录 `doudizhu.css`。角色复用 `CharacterAvatar`，灵石复用显式携带 `itemId` 的 `ItemIcon` / `UnitNumber`，角色互动菜单复用 `FloatingPopover`，玩法窗口复用 `Modal`。
 
+离线对弈试玩（非正式组件）：预览桌面三栏、移动竖屏和牌桌最大化时复用 [shell.html](../../tools/minigames/shell.html)、[shell.mjs](../../tools/minigames/shell.mjs)、[shell.css](../../tools/minigames/shell.css)；[build.mjs](../../tools/minigames/build.mjs) 将其和玩法打包进独立单页。交付与范围见 [对弈小游戏离线试玩](../tasks/TASK-20261128-03-对弈小游戏离线试玩.md)。
+
 ---
 
 ## 1. 悬浮提示、信息卡片与浮层菜单 (Hover / Click Floating Popovers)
@@ -25,7 +27,7 @@
   - **内功心法六维资质雷达图统一收拢 (`RootAspectRadarChart`)**：内功心法的六维（体魄/经脉/力道/根骨/身法/神识）资质加成与经验重分配彻底告别生硬文本，统一收拢为纯 SVG 矢量雷达图（`RootAspectRadarChart`），展示金虚线 100% 基准环、灵光青动态多边形、中心点与环周百分比数值（随心法等级动态放大，超常特化青蓝高亮、削减暗淡、绝弃危红），并在气泡、Aside 副卡与图鉴中无缝挂载。
   - **通用技能与技艺升级进度附属副气泡窗口 (Progress Aside Card)**：支持通过 `createProgressAsideCard` 与 `createAbilityProgressAsideCard`，在功法技能瓦片（斗法槽位、已学功法目录、选择器网格、内视面板）及左侧技艺栏二级菜单（炼丹/炼器/符箓/阵法/强化）hover 时，并排挂载独立的「升级进度」副气泡窗口。主卡片保持精简的效果叙述与当前加成属性（彻底剥离主悬浮信息内杂糅的经验数字），副卡片统一展示徽记（`[参悟]` / `[技艺]`）、当前等级与百分比副标、格式化经验差额（`当前进度：current / max`，满级显`已达最高等级`）以及带有前缘高光光斑与修仙五行色彩的渐变进度条（`.daohua-floating-aside-progress`）。
   - **通用描述/说明独立副气泡窗口 (Description Aside Card)**：支持通过 `createDescriptionAsideCard`（入参 `id`, `mark`, `title`, `subtitle`, `description`, `lines`, `tone`），在主卡片旁并排挂载独立的机制/规则说明信息窗。样式类为 `.daohua-floating-aside-desc`，文本支持纯文本与 `ValueText` 自动高亮，并维持紧凑优雅的微光卡片排版。首发场景落地于**内功心法六维资质倾向说明**（`createInternalRootExpAsideCard` / `resolveAbilityAsideCards`）：在功法神通面板装配槽与已学列表、功法网格待选列表、主界面战斗面板槽位、战斗属性面板、万象图鉴及储物袋/坊市秘籍残卷等全链路，挂载徽记为「倾向」、标题为「六维倾向说明」的灵气青修仙副气泡，清晰提示战斗时获取的六维经验会按照内功标注的六维百分比去增幅入账。
-  - **可交易物品与装备「市场价格」坊市行情副气泡联动**：针对所有可交易标的（`item.isTradable` 物品或装备类标的），自动通过 `resolveMarketStatsAsideCard` 命中 `gameStore.marketStats` 缓存（按 `itemId|强化等级` 索引），渲染「市场价格」副卡（金色调 `gold`、右上角标「坊市」）。**顶部 Header 右侧直接高亮呈现完整的公允市场参考价**（`formatExactNumber` 标准千分位精确数字 + 修仙金光微芒高亮，如 `参考价 16,590 灵石`；无成交记录时自动优雅标示 `保底价 5 灵石`；彻底消除主卡片已有的冗余物品名重复展示）。内部全面采用修仙微光胶囊徽章与数值高亮（`.daohua-market-aside-*`）：展示最低在售价（暖赤橙色调胶囊 `ask` 与单价/总量）、最高收购价（翡翠碧青色调胶囊 `bid` 与单价/总量）、系统回收价格（道金琥珀色调胶囊 `recycle` 与官价保底，装备不可回收清晰反馈）以及成交统计（灵气青色调胶囊 `volume`，徽章「成交」，舒展展示今日/本周成交量）。数据源由 `gameClient` 在线期间以 15s 周期后台静默拉取 `GET /api/v1/market/stats`（小表全量读），悬浮渲染零即时网络开销，页面切后台跳过 tick。
+  - **可交易物品与装备「市场价格」坊市行情副气泡联动**：针对所有可交易标的（`item.isTradable` 物品或装备类标的），自动通过 `resolveMarketStatsAsideCard` 命中 `gameStore.marketStats` 缓存（按 `itemId|强化等级` 索引），渲染「市场价格」副卡（金色调 `gold`、右上角标「坊市」）。**顶部 Header 右侧直接高亮呈现公允市场参考价**（`formatNumber(..., { showDecimals: false })` 通用中文万/亿单位 + 修仙金光微芒高亮，如 `参考价 1.65万 灵石`；无成交记录时自动优雅标示 `保底价 5 灵石`；彻底消除主卡片已有的冗余物品名重复展示）。内部全面采用修仙微光胶囊徽章与数值高亮（`.daohua-market-aside-*`）：展示最低在售价（暖赤橙色调胶囊 `ask` 与单价/总量）、最高收购价（翡翠碧青色调胶囊 `bid` 与单价/总量）、系统回收价格（道金琥珀色调胶囊 `recycle` 与官价保底，装备不可回收清晰反馈）以及成交统计（灵气青色调胶囊 `volume`，徽章「成交」，舒展展示今日/本周成交量）。数据源由 `gameClient` 在线期间以 15s 周期后台静默拉取 `GET /api/v1/market/stats`（小表全量读），悬浮渲染零即时网络开销，页面切后台跳过 tick。
   - **全物品动态来源反查独立副气泡窗口 (Item Sources Aside Card)**：通过 `resolveItemSourcesAsideCard`（源码 `frontend/src/game/itemSources.tsx`）在所有物品悬浮详情中挂载「获取途径」独立副卡片（碧玉色调 `jade`、右上角标「来源」）。内部基于全局 `encounters`（遭遇战怪物掉落）、`actions`（生活技艺配方与天地采集）与静态福袋规则（破损储物袋开启）构建高效倒排索引缓存（单次查询 $O(1)$）：结构化呈现【妖兽掉落】（怪物名、生命层次色彩、掉率与数量区间，超过 5 只核心妖兽自动截断折叠）、【生活技艺】（配方名、技艺门类与等级、单次产出数量）、【天地采集】与【福袋开启】。针对全域流通通用货币（**灵石**、**功德**），特殊归纳为修仙四大核心产出通道（妖兽讨伐普遍掉落、破损储物袋固定与暴击区间、坊市全服流转商贾变现、宗门悬赏历练），彻底消灭全图怪物机械罗列导致的极度垂地溢出痛点。样式类 `.daohua-source-aside-*`（[`floating-popover.css`](../../frontend/src/styles/floating-popover.css)）。
   - **储物袋开启可能产出与掉率主卡片内联展示 (Storage Bag Loot Effects)**：通过 `describeStorageBagEffects`（源码 `frontend/src/game/storageBagLoot.ts` 与 `frontend/src/components/ItemDisplay.tsx`），在所有修仙储物袋/宝箱类手动物品（`item.storage-bag.*`）主卡片效果区域直接平铺全部 5 项物品掉落（如 `灵石 1-1000 100%`、`灵石 1-10000 10%`、`功德 10-20 20%`、`功德 100-300 1%`、`觉醒石 1 0.1%`），支持条目内嵌物品图标展示（已移除冗余的右侧「开启可能获得」副卡片）。
   - **懒求值与密集长列表滚动性能保障**：`FloatingPopover` 具备 `isOpen` 短路懒计算机制，未展开时完全不执行 `content` 与 `mergedAsideCards` 的解析与 JSX 构建；在密集网格长列表（如坊市 `MarketBrowseGrid`）中，支持滚动抑制（`is-scrolling` 配合 `pointer-events: none`，命令式切换不经过 React 渲染）与视口渲染裁剪（`content-visibility: auto`）。非交互 hover 气泡（tooltip 语义）在**包含锚点的滚动容器**滚动时立即收起（等同原生 `title`）；与锚点无关的面板自滚（如底部日志 append 后自动滚底、侧栏滚动）不会触碰已打开的气泡。click/interactive 浮层滚动跟随则走 rAF 节流重定位，彻底消除滚动期间的逐事件 `getBoundingClientRect` 测量、整卡重渲染、`backdrop-filter` 重绘与高频 Hover 风暴。
@@ -216,8 +218,8 @@
 - **适用场景**：
   - 灵石/大额数值格式化（万、亿、兆）、时长格式化、百分比格式化 -> `formatNumber`, `formatDuration`, `formatPercent`
   - 通用进度描述文本（如 `5000/1万 (50%)`、`66万/100万 (66%)`、`已圆满 (100%)`）-> `formatProgressText`
-  - 大数自动改后缀与万进制紧凑展示（最多6位数字、最多2位小数、默认向下取整） -> `formatUnitNumber`
-  - 中文大数完整四位分段格式化，最多展示小数点后两位（如 `1234亿 7777万 5211`） -> `formatChineseSplitNumber`
+  - 大数自动改后缀与万进制紧凑展示（最多6位数字、最多2位小数、默认向下取整；支持 `showDecimals?: boolean` 开关控制原始数值是否展示小数，`false` 时 `<1万` 与悬停四位分段不展示小数点而 `≥1万` 进位仍可按 `maxDecimals` 保留紧凑小数） -> `formatUnitNumber`
+  - 中文大数完整四位分段格式化，默认最多展示小数点后两位，支持 `showDecimals?: boolean` 开关（如 `1234亿 7777万 5211`） -> `formatChineseSplitNumber`
   - 获取数值完整拆解信息 -> `getUnitNumberInfo`
 - **源码路径**：[`frontend/src/game/format.ts`](../../frontend/src/game/format.ts)
 
@@ -249,8 +251,8 @@
 ## 13. 基础修仙单位数值与自动换算组件 (UnitNumber)
 
 - **适用场景**：
-  - **大额数值/灵石/修为/战力紧凑展示**：支持万、亿、兆、京等阶梯自动改后缀，确保有效数字不超过 6 个字符，小数点后最多 2 位，默认向下取整。
-  - **内置 Hover 气泡与四位分割**：鼠标悬停自动弹出轻量 Tooltip，以中文每四位分割清晰展示完整数字（如 `1234亿 7777万 5211`），最多展示小数点后两位，兼具修仙色调高亮与标准千分位对照。
+  - **大额数值/灵石/修为/战力/Buff 层数紧凑展示**：支持万、亿、兆、京等阶梯自动改后缀，确保有效数字不超过 6 个字符，小数点后最多 2 位，默认向下取整；支持 `showDecimals?: boolean`（默认 `true`，传入 `false` 用于 Buff 层数、整数数量等无需小数场景，同步收敛 `<1万` 与悬停四位分段小数显示）。
+  - **内置 Hover 气泡与四位分割**：鼠标悬停自动弹出轻量 Tooltip，以中文每四位分割清晰展示完整数字（如 `1234亿 7777万 5211`），继承主体的 `showDecimals`/`maxDecimals`/`roundMode`/`padDecimals` 精度口径。
 - **组件源码**：[`frontend/src/components/UnitNumber.tsx`](../../frontend/src/components/UnitNumber.tsx)
 - **样式文件**：[`frontend/src/styles.css`](../../frontend/src/styles.css) (搜索 `.unit-number`, `.unit-number-tooltip-*`)
 
@@ -757,7 +759,7 @@
 
 - **适用场景**：
   - **12 榜专属二值图腾**（`frontend/src/assets/glyphs/lb.<boardId>.webp`，64×64 无损纯白二值 WebP，采用 CSS `mask-image` + `currentColor` 动态单色染色，复用于排行榜页大类 Tab、7 项技艺 `OptionToggle` 子榜按钮与「我的名次」栏） -> `LeaderboardGlyph`、`resolveLeaderboardGlyphUrl`
-  - **最高排名荣誉胶囊**（`variant="chat"` 用于 `LogFeed.tsx` 传音行头 `[时间] [境界] [宗门] [图腾 #N] 道号：`，内置 `FloatingTooltip` 悬停展示完整榜名与名次；`variant="guide"` 用于 `GuidePage` 作者上榜头衔；按 Top 1/2/3/常规分为金/银/铜/道金四档并完整适配深浅双主题） -> `LeaderboardRankBadge`
+  - **最高排名荣誉胶囊**（`variant="chat"` 用于 `LogFeed.tsx` 传音行头 `[时间] [境界] [宗门] [图腾 N] 道号：`——纯数字不带 `#`，内置 `FloatingTooltip` 悬停展示完整榜名与名次；`variant="guide"` 用于 `GuidePage` 作者上榜头衔；按 Top 1/2/3/常规分为金/银/铜/道金四档并完整适配深浅双主题） -> `LeaderboardRankBadge`
 - **附带扩展**：`OptionToggle`（`OptionToggleOption<T>`）新增可选 `icon?: React.ReactNode` 前置图标槽位。
 - **组件与纯逻辑源码**：
   - [`frontend/src/components/LeaderboardGlyph.tsx`](../../frontend/src/components/LeaderboardGlyph.tsx)

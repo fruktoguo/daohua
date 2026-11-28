@@ -129,3 +129,35 @@ test('formatDuelBattleRecord 合并多目标伤害并保留功法/物品/特质/
   assert.equal(secondAbility?.id, 'ability.zhanyu')
   assert.equal(secondAbility?.label, '踏云')
 })
+
+test('formatDuelBattleRecord 统一走通用万/亿单位且 Buff 层数不显示小数', () => {
+  const record = {
+    id: 'duel-unit-1',
+    at: 2000,
+    dur: 3.2,
+    out: 1,
+    tr: false,
+    u: [
+      { n: '甲', ally: true },
+      { n: '乙', ally: false },
+    ],
+    defs: ['ability.huoyan-fengbao', 'buff.ranhun'],
+    acts: [
+      {
+        t: 0.5,
+        a: 0,
+        k: 1,
+        d: 0,
+        fx: [
+          { s: 0, tg: 1, ek: 0, dk: 1, el: 4, fl: 1, v: 18500.456789123 },
+          { s: 0, tg: 1, ek: 3, v: 25.888888888888, df: 1 },
+        ],
+      },
+    ],
+  }
+  const formatted = formatDuelBattleRecord(record, catalog, t)
+  const text = formatted[0].segments.map(s => (s.type === 'text' ? s.value : s.label)).join('')
+  assert.match(text, /造成 1\.85万 点火属性术法伤害/)
+  assert.match(text, /×25/)
+  assert.doesNotMatch(text, /25\.88/)
+})

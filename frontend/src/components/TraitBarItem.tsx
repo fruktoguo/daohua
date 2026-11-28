@@ -8,6 +8,7 @@ import {
 import { FloatingInfoCard, FloatingPopover, FloatingTooltip, type FloatingAsideCard, type FloatingTone } from './FloatingPopover'
 import { createStandaloneBuffAsideCard, extractBuffBonusItems } from './ItemDisplay'
 import { getT, useT } from '../i18n'
+import { formatNumber } from '../game/format'
 import { isBuffEffectChannel, type BuffEffectEntry } from '../game/buffChannels'
 import { resolveLocalizedEntityName } from '../game/entityNames'
 export interface TraitBarItemProps {
@@ -238,7 +239,7 @@ export const TraitBarItem = memo(function TraitBarItem({
 
         {/* 抽取模式展示数量 */}
         {mode === 'awaken' && quantity !== undefined && (
-          <span className="trait-bar-quantity tone-gold">×{quantity}</span>
+          <span className="trait-bar-quantity tone-gold">×{formatNumber(quantity, { showDecimals: false })}</span>
         )}
 
         {/* 内视模式展示 Lv 与操作状态 */}
@@ -273,7 +274,7 @@ export const TraitBarItem = memo(function TraitBarItem({
         {mode === 'insight' && (
           <FloatingTooltip
             displayContents
-            title={`${t('insight.traits.expLabel')}：${exp} / ${reqExp} (${expProgress.toFixed(0)}%)`}
+            title={`${t('insight.traits.expLabel')}：${formatNumber(exp, { showDecimals: false })} / ${formatNumber(reqExp, { showDecimals: false })} (${expProgress.toFixed(0)}%)`}
           >
             <div className="trait-bar-exp-track" aria-hidden="true">
               <div

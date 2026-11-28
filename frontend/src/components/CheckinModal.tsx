@@ -179,7 +179,7 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
                     <span className="checkin-wallet-label">{t('app.checkin.walletBoundLabel')}</span>
                     <span className="checkin-wallet-val">
                       <ItemIcon className="checkin-inline-icon" itemId={CHECKIN_REWARD_ITEM_ID} />
-                      <span>{formatNumber(boundMeritOwned, { maxDecimals: 0 })}</span>
+                      <span>{formatNumber(boundMeritOwned, { showDecimals: false })}</span>
                     </span>
                   </div>
                   <div className="checkin-wallet-divider" aria-hidden="true" />
@@ -187,7 +187,7 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
                     <span className="checkin-wallet-label">{t('app.checkin.walletTotalLabel')}</span>
                     <span className="checkin-wallet-val">
                       <ItemIcon className="checkin-inline-icon" itemId={NORMAL_MERIT_ITEM_ID} />
-                      <span>{formatNumber(totalMeritOwned, { maxDecimals: 0 })}</span>
+                      <span>{formatNumber(totalMeritOwned, { showDecimals: false })}</span>
                     </span>
                   </div>
                 </div>
@@ -217,7 +217,7 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
                   {todayRewardMerit !== null && (
                     <div className="checkin-receipt-amount">
                       <ItemIcon className="checkin-receipt-icon" itemId={CHECKIN_REWARD_ITEM_ID} />
-                      <strong>{t('app.checkin.receiptAmount', { amount: todayRewardMerit })}</strong>
+                      <strong>{t('app.checkin.receiptAmount', { amount: formatNumber(todayRewardMerit, { showDecimals: false }) })}</strong>
                       {todayFortuneTier && (
                         <span className={`checkin-fortune-pill tone-${todayFortuneTone}`}>
                           {t(`app.checkin.fortune.${todayFortuneTier}`)}
@@ -273,7 +273,7 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
                   </span>
                   <strong className="checkin-metric-value">
                     {lastRewardMerit !== null
-                      ? t('app.checkin.metricMeritUnit', { amount: lastRewardMerit })
+                      ? t('app.checkin.metricMeritUnit', { amount: formatNumber(lastRewardMerit, { showDecimals: false }) })
                       : t('app.checkin.metricLastEmpty')}
                   </strong>
                 </div>
@@ -285,7 +285,7 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
                   <span className="checkin-period-summary">
                     {t('app.checkin.periodSummary', {
                       days: weekDays,
-                      merit: formatNumber(weekMerit, { maxDecimals: 0 }),
+                      merit: formatNumber(weekMerit, { showDecimals: false }),
                     })}
                   </span>
                 </div>
@@ -313,7 +313,7 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
                 <span className="checkin-period-summary">
                   {t('app.checkin.periodSummary', {
                     days: monthDays,
-                    merit: formatNumber(monthMerit, { maxDecimals: 0 }),
+                    merit: formatNumber(monthMerit, { showDecimals: false }),
                   })}
                 </span>
               </div>

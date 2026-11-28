@@ -55,8 +55,8 @@ const ChatOrderReference = memo(function ChatOrderReference({
         aria-label={t('market.chatOrderAria', {
           side: sideLabel,
           name: displayLabel,
-          price: order.price,
-          quantity: order.quantity,
+          price: formatNumber(order.price, { showDecimals: false }),
+          quantity: formatNumber(order.quantity, { showDecimals: false }),
         })}
         className={`chat-order-link chat-order-link--${order.side}`}
         onClick={handleClick}
@@ -72,10 +72,10 @@ const ChatOrderReference = memo(function ChatOrderReference({
         <span className="chat-order-name">{displayLabel}</span>
         <span className="chat-order-meta">
           <span className="chat-order-price">
-            @{order.price}
+            @<UnitNumber disableTooltip showDecimals={false} value={order.price} />
           </span>
           <span className="chat-order-qty">
-            × <UnitNumber disableTooltip value={order.quantity} />
+            × <UnitNumber disableTooltip showDecimals={false} value={order.quantity} />
           </span>
         </span>
       </span>

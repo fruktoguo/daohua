@@ -7,6 +7,7 @@ import { Icon } from './Icon'
 import { PillBonusLabel } from './PillLabel'
 import { StatGlyph } from './StatGlyph'
 import { useT } from '../i18n'
+import { formatNumber } from '../game/format'
 import {
   consumeFirstOpenHeavenGateGuide,
   markHeavenGateGuideSeen,
@@ -1009,17 +1010,17 @@ export const HeavenGateModal = memo(function HeavenGateModal({
         description={
           foundation < (usePill && hasPill ? rerollCostPill : rerollCostPlain)
             ? t('insight.heavenGate.rerollConfirmInsufficient', {
-                foundation: Math.floor(foundation).toLocaleString(),
-                cost: (usePill && hasPill ? rerollCostPill : rerollCostPlain).toLocaleString(),
+                foundation: formatNumber(foundation, { showDecimals: false }),
+                cost: formatNumber(usePill && hasPill ? rerollCostPill : rerollCostPlain, { showDecimals: false }),
               })
             : usePill && hasPill
             ? t('insight.heavenGate.rerollConfirmWithPillCostWithFoundation', {
-                foundation: Math.floor(foundation).toLocaleString(),
-                cost: rerollCostPill.toLocaleString(),
+                foundation: formatNumber(foundation, { showDecimals: false }),
+                cost: formatNumber(rerollCostPill, { showDecimals: false }),
               })
             : t('insight.heavenGate.rerollConfirmCostWithFoundation', {
-                foundation: Math.floor(foundation).toLocaleString(),
-                cost: rerollCostPlain.toLocaleString(),
+                foundation: formatNumber(foundation, { showDecimals: false }),
+                cost: formatNumber(rerollCostPlain, { showDecimals: false }),
               })
         }
         confirmLabel={t('insight.heavenGate.rerollBtn')}

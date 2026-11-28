@@ -87,7 +87,7 @@ function resolveAttachmentLabel(attachment: MailAttachmentDto): string {
     itemDefinition: findItemInCatalog(items, attachment.itemId) ?? null,
     equipmentDefinition: findEquipmentInCatalog(equipment, attachment.itemId) ?? null,
   })
-  return `${meta.label} ×${formatNumber(attachment.quantity, { maxDecimals: 0 })}`
+  return `${meta.label} ×${formatNumber(attachment.quantity, { showDecimals: false })}`
 }
 
 function formatClaimedSummaryNotice(granted: readonly MailAttachmentDto[]): string {

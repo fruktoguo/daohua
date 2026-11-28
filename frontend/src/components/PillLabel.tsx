@@ -52,6 +52,8 @@ export interface PillStatLabelProps {
   suffix?: ReactNode
   /** 原始精确数量（用于自动生成四位分段气泡） */
   quantity?: number | bigint | string
+  /** 是否在纯数字/四位分段气泡中显示小数（默认 true） */
+  showDecimals?: boolean
   /** 色系主题 */
   tone?: PillTone
   /** 可选底部经验进度条数据 */
@@ -82,6 +84,8 @@ export interface PillBonusLabelProps {
   suffix?: ReactNode
   /** 原始数量 */
   quantity?: number | bigint | string
+  /** 是否在纯数字/四位分段气泡中显示小数（默认 true） */
+  showDecimals?: boolean
   /** 色系主题 */
   tone?: PillTone
   /** 悬浮提示文本 */
@@ -102,10 +106,11 @@ function renderPillValue(
   value: string | number | ReactNode,
   label: string,
   hasOuterTooltip: boolean,
-  suffix?: ReactNode
+  suffix?: ReactNode,
+  showDecimals = true,
 ): ReactNode {
   if (typeof value === 'number') {
-    return <UnitNumber disableTooltip={hasOuterTooltip} suffix={suffix} tooltipLabel={label} value={value} />
+    return <UnitNumber disableTooltip={hasOuterTooltip} showDecimals={showDecimals} suffix={suffix} tooltipLabel={label} value={value} />
   }
   return (
     <>
@@ -125,6 +130,7 @@ export const PillStatLabel = memo(function PillStatLabel({
   value,
   suffix,
   quantity,
+  showDecimals = true,
   tone = 'default',
   progress,
   tooltip,
@@ -147,7 +153,7 @@ export const PillStatLabel = memo(function PillStatLabel({
       <div className="compound-stat-main">
         {icon && <span className="compound-icon">{icon}</span>}
         <span className="capsule-label">{label}</span>
-        <strong className="underlined-value">{renderPillValue(value, label, Boolean(tooltip) || isNumeric, suffix)}</strong>
+        <strong className="underlined-value">{renderPillValue(value, label, Boolean(tooltip) || isNumeric, suffix, showDecimals)}</strong>
         {progress?.text && <span className="compound-exp-text">{progress.text}</span>}
       </div>
       {progress && (
@@ -188,7 +194,7 @@ export const PillStatLabel = memo(function PillStatLabel({
   }
 
   if (isNumeric) {
-    const splitText = formatChineseSplitNumber(numericVal)
+    const splitText = formatChineseSplitNumber(numericVal, { showDecimals })
     const singleRowTooltip = (
       <div className="unit-number-tooltip-inline">
         <span className="unit-number-tooltip-label">{label || t('common.quantity')}</span>
@@ -215,6 +221,7 @@ export const PillBonusLabel = memo(function PillBonusLabel({
   value,
   suffix,
   quantity,
+  showDecimals = true,
   tone = 'default',
   tooltip,
   tooltipTone = 'gold',
@@ -229,7 +236,7 @@ export const PillBonusLabel = memo(function PillBonusLabel({
     <div className={`compound-bonus-label pill-tone--${tone} ${className}`} style={style}>
       {icon && <span className="compound-icon">{icon}</span>}
       <span className="capsule-label">{label}</span>
-      <span className="underlined-value">{renderPillValue(value, label, Boolean(tooltip) || isNumeric, suffix)}</span>
+      <span className="underlined-value">{renderPillValue(value, label, Boolean(tooltip) || isNumeric, suffix, showDecimals)}</span>
     </div>
   )
 
@@ -256,7 +263,7 @@ export const PillBonusLabel = memo(function PillBonusLabel({
   }
 
   if (isNumeric) {
-    const splitText = formatChineseSplitNumber(numericVal)
+    const splitText = formatChineseSplitNumber(numericVal, { showDecimals })
     const singleRowTooltip = (
       <div className="unit-number-tooltip-inline">
         <span className="unit-number-tooltip-label">{label || t('common.quantity')}</span>

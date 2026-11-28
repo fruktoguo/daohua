@@ -13,7 +13,7 @@ import {
   getRootCumulativeExpForLevel,
   getRootPointsForExp,
 } from '../../game/combatConstants'
-import { describeAbility, describeCombatTrigger } from '../../game/format'
+import { describeAbility, describeCombatTrigger, formatNumber } from '../../game/format'
 import { resolveCatalogItemMetadata, resolveItemCategoryLabel } from '../../game/ids'
 import { resolveItemIconUrl } from '../../game/itemIcons'
 import type {
@@ -579,13 +579,13 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                   <div className="wasm-sim-state">
                     {(member.buffs ?? []).map((b, i) => (
                       <span key={`b${i}`} className="wasm-sim-tag">
-                        <ItemIcon itemId={b.sourceItemId ?? b.buffId} />{b.name || b.buffId}×{b.stacks}{' '}
+                        <ItemIcon itemId={b.sourceItemId ?? b.buffId} />{b.name || b.buffId}×{formatNumber(b.stacks, { showDecimals: false })}{' '}
                         {Math.max(0, b.expiresAtUnixSeconds - member.capturedAtUnixSeconds).toFixed(1)}s
                       </span>
                     ))}
                     {(member.combatBuffCarry ?? []).map((b, i) => (
                       <span key={`c${i}`} className="wasm-sim-tag">
-                        <ItemIcon itemId={b.buffId} />{b.name || b.buffId}×{b.stacks} {b.remainingSeconds.toFixed(1)}s
+                        <ItemIcon itemId={b.buffId} />{b.name || b.buffId}×{formatNumber(b.stacks, { showDecimals: false })} {b.remainingSeconds.toFixed(1)}s
                       </span>
                     ))}
                     {(member.combatSkills?.cooldowns ?? []).map((c, i) => (

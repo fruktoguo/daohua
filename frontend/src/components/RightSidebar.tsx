@@ -2,7 +2,7 @@ import { memo, useMemo } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { selectPartyLoadoutLocked, useSocialStore } from '../game/socialStore'
 import { INVENTORY_GROUP_ORDER, calculateInventoryGroupTotalValue, getEquipmentMap, getItemMap, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveInventoryGroup, type InventoryGroupKey } from '../game/ids'
-import { formatNumber } from '../game/format'
+import { formatChineseSplitNumber, formatNumber } from '../game/format'
 import type { InventoryItem } from '../game/types'
 import { useUiStore, type RightColumnTab } from '../uiStore'
 import { useT } from '../i18n'
@@ -92,9 +92,9 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
               <span className="inventory-group-name">{t(`app.inventoryPanel.group.${group.key}`)}</span>
               <span
                 className="inventory-group-value"
-                title={t('app.inventoryPanel.groupTotalValueExact', { total: group.totalValue.toLocaleString('zh-CN') })}
+                title={t('app.inventoryPanel.groupTotalValueExact', { total: formatChineseSplitNumber(group.totalValue, { showDecimals: false }) })}
               >
-                （{t('app.inventoryPanel.groupTotalValue', { total: formatNumber(group.totalValue) })}）
+                （{t('app.inventoryPanel.groupTotalValue', { total: formatNumber(group.totalValue, { showDecimals: false }) })}）
               </span>
             </span>
             <span className="inventory-group-count">{group.list.length}</span>

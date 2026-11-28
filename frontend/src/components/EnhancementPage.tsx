@@ -538,7 +538,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
                 {techniqueLevel > 0 && (
                   <span className="enhancement-duration-note">{t('app.secretArt.speedNote', {
                     level: techniqueLevel,
-                    percent: formatNumber(techniqueLevel * TECHNIQUE_SPEED_RATIO_PER_LEVEL * 100, { maxDecimals: 0 }),
+                    percent: formatNumber(techniqueLevel * TECHNIQUE_SPEED_RATIO_PER_LEVEL * 100, { showDecimals: false }),
                   })}</span>
                 )}
               </dd>

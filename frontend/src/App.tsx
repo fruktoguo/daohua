@@ -1223,7 +1223,7 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
                       <ValueText
                         key="speed"
                         text={t('app.crafting.navTooltipSpeed', {
-                          value: formatNumber(state.speedPercent, { maxDecimals: 0 }),
+                          value: formatNumber(state.speedPercent, { showDecimals: false }),
                         })}
                       />,
                     ]}
@@ -2146,7 +2146,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
                   <span className="action-stat-pill action-stat-pill--buff" key={buff.buffId}>
                     <span className="action-stat-pill-label">{t('app.action.yieldKind.buff')}</span>
                     <strong className="action-stat-pill-value">
-                      {t('app.action.yieldBuff', { name: buff.name, stacks: buff.stacks, duration: buff.durationSeconds })}
+                      {t('app.action.yieldBuff', { name: buff.name, stacks: formatNumber(buff.stacks, { showDecimals: false }), duration: formatNumber(buff.durationSeconds) })}
                     </strong>
                   </span>
                 ))}

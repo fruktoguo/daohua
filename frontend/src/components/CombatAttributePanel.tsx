@@ -340,7 +340,7 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
                 <FloatingPopover
                   content={
                     <FloatingInfoCard
-                      badge={t('combat.arena.buffStacks', { n: formatNumber(buff.stacks) })}
+                      badge={t('combat.arena.buffStacks', { n: formatNumber(buff.stacks, { showDecimals: false }) })}
                       badgeTone="gold"
                       description={bonusItems.length > 0 ? <BonusAsideList items={bonusItems} /> : undefined}
                       subtitle={
@@ -360,7 +360,7 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
                   <PillStatLabel
                     label={displayName}
                     tone="gold"
-                    value={`×${formatNumber(buff.stacks)}`}
+                    value={`×${formatNumber(buff.stacks, { showDecimals: false })}`}
                   />
                 </FloatingPopover>
               )

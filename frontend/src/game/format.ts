@@ -1,5 +1,24 @@
 import type { CombatAbilityDefinition, CombatTrigger } from './types'
 import { getT, useI18nStore } from '../i18n'
+import {
+  CHINESE_SECTION_UNITS,
+  formatChineseSplitNumber,
+  formatUnitNumber,
+  parseNumericParts,
+  type FormatChineseSplitOptions,
+  type FormatUnitOptions,
+  type ParsedNumericParts,
+} from './unitNumberFormat'
+
+export {
+  CHINESE_SECTION_UNITS,
+  formatChineseSplitNumber,
+  formatUnitNumber,
+  parseNumericParts,
+  type FormatChineseSplitOptions,
+  type FormatUnitOptions,
+  type ParsedNumericParts,
+}
 
 /**
  * 功法加成属性条目结构（对齐装备复合加成展示风格）
@@ -540,13 +559,11 @@ export function formatValuation(value: number | null | undefined): string {
 }
 
 /**
- * 战斗属性与收益预览的整数显示约定：原始值先向零取整，再按默认精度走大数缩写。
- * 注意不能直接传 maxDecimals=0——那会把取整应用在万进制换算后的值上，
- * 导致 1.8万 被截成 1万（万以下尾数全丢）。
+ * 战斗属性与收益预览的整数显示约定：等价于 `formatUnitNumber(value, { showDecimals: false })`，
+ * 原始值向零取整（<1万绝不显示小数），≥1万自动按万/亿单位紧凑缩写（如 18500 → 1.85万）。
  */
 export function formatInteger(value: number | bigint | string): string {
-  const integral = typeof value === 'bigint' ? value : Math.trunc(Number(value))
-  return formatUnitNumber(integral)
+  return formatUnitNumber(value, { showDecimals: false })
 }
 
 /** formatProgressText 的展示选项 */
@@ -613,7 +630,7 @@ export function describeCombatTrigger(trigger: CombatTrigger): string {
       dependency,
       buff,
       comparator,
-      value: formatNumber(trigger.value),
+      value: formatNumber(trigger.value, { showDecimals: false }),
       unit: '',
     })
   }
@@ -644,333 +661,6 @@ export function describeCombatTrigger(trigger: CombatTrigger): string {
     unit,
   })
 }
-/**
- * 中文万进制大数阶梯单位数组 (万、亿、兆、京、垓、秭、穰、沟、涧、正、载、极)
- */
-export const CHINESE_SECTION_UNITS = [
-  '',
-  '万',
-  '亿',
-  '兆',
-  '京',
-  '垓',
-  '秭',
-  '穰',
-  '沟',
-  '涧',
-  '正',
-  '载',
-  '极',
-] as const
-
-/**
- * 单位数值格式化选项
- */
-export interface FormatUnitOptions {
-  /** 小数点后最多位数（默认 2）；整数部分达到 3 位时小数自动不再显示 */
-  maxDecimals?: number
-  /** 数字最大字符数（包含整数和小数，不含符号与单位），默认 6 */
-  maxDigits?: number
-  /** 取整模式：'round'(四舍五入, 默认) | 'floor'(向下截断) | 'ceil'(向上取整) */
-  roundMode?: 'round' | 'floor' | 'ceil'
-  /** 是否强制保留小数位数（默认 false，即去除末尾多余 0） */
-  padDecimals?: boolean
-}
-
-/**
- * 解析后的数值结构拆解
- */
-export interface ParsedNumericParts {
-  sign: string
-  intStr: string
-  decStr: string
-  isZero: boolean
-}
-
-/**
- * 将任意数值/大数解析为符号、整数部分、小数部分
- */
-export function parseNumericParts(value: number | bigint | string): ParsedNumericParts {
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value) || value === 0) {
-      return { sign: '', intStr: '0', decStr: '', isZero: true }
-    }
-    const isNeg = value < 0
-    const absVal = isNeg ? -value : value
-    if (Number.isInteger(absVal) && absVal < 1e15) {
-      return {
-        sign: isNeg ? '-' : '',
-        intStr: String(absVal),
-        decStr: '',
-        isZero: false,
-      }
-    }
-  }
-
-  if (typeof value === 'bigint') {
-    const isNeg = value < 0n
-    const absBig = isNeg ? -value : value
-    return {
-      sign: isNeg ? '-' : '',
-      intStr: absBig.toString(),
-      decStr: '',
-      isZero: value === 0n,
-    }
-  }
-
-  const rawStr = String(value).trim()
-  if (!rawStr || rawStr === 'NaN' || rawStr === 'undefined' || rawStr === 'null') {
-    return { sign: '', intStr: '0', decStr: '', isZero: true }
-  }
-
-  let normalized = rawStr
-  if (rawStr.includes('e') || rawStr.includes('E')) {
-    const num = Number(rawStr)
-    if (!Number.isFinite(num)) {
-      return { sign: '', intStr: '0', decStr: '', isZero: true }
-    }
-    normalized = num.toLocaleString('fullwide', { useGrouping: false })
-  }
-
-  let sign = ''
-  let rest = normalized
-  if (rest.startsWith('-')) {
-    sign = '-'
-    rest = rest.slice(1)
-  } else if (rest.startsWith('+')) {
-    rest = rest.slice(1)
-  }
-
-  const [rawInt = '0', rawDec = ''] = rest.split('.')
-  const intStr = rawInt.replace(/^0+(?=\d)/, '') || '0'
-  const decStr = rawDec.replace(/0+$/, '')
-  const isZero = intStr === '0' && (!decStr || decStr === '')
-
-  return {
-    sign: isZero ? '' : sign,
-    intStr,
-    decStr,
-    isZero,
-  }
-}
-
-/** 中文万进制分段格式化的精度与取整选项 */
-export interface FormatChineseSplitOptions {
-  /** 小数点后最多位数，默认 2 */
-  maxDecimals?: number
-  /** 取整模式：'round'(四舍五入, 默认) | 'floor'(向下截断) | 'ceil'(向上取整) */
-  roundMode?: 'round' | 'floor' | 'ceil'
-  /** 是否强制保留小数位数（默认 false，即去除末尾多余 0） */
-  padDecimals?: boolean
-}
-
-/**
- * 将整数字符串按万进制拆分并加上中文单位（如 12345678 -> "1234万 5678"）
- */
-function splitIntegerIntoChineseSections(intStr: string): string {
-  const cleanInt = intStr.replace(/^0+(?=\d)/, '') || '0'
-  if (cleanInt === '0') return '0'
-
-  const sections: { val: number; unit: string }[] = []
-  let remaining = cleanInt
-  let unitIdx = 0
-
-  while (remaining.length > 0) {
-    const start = Math.max(0, remaining.length - 4)
-    const chunk = remaining.slice(start)
-    remaining = remaining.slice(0, start)
-
-    const numVal = parseInt(chunk, 10)
-    const unit = CHINESE_SECTION_UNITS[unitIdx] ?? ''
-    sections.push({ val: numVal, unit })
-    unitIdx++
-  }
-
-  const nonZeroSections: string[] = []
-  for (let i = sections.length - 1; i >= 0; i--) {
-    const sec = sections[i]
-    if (sec.val > 0) {
-      nonZeroSections.push(`${sec.val}${sec.unit}`)
-    }
-  }
-
-  return nonZeroSections.length === 0 ? '0' : nonZeroSections.join(' ')
-}
-
-/**
- * 按照指定小数位与取整模式四舍五入/向下截断/向上取整
- */
-function roundToMaxDecimals(
-  val: number,
-  maxDecimals: number,
-  mode: 'round' | 'floor' | 'ceil',
-  padDecimals: boolean
-): string {
-  const factor = Math.pow(10, maxDecimals)
-  let rounded: number
-  if (mode === 'floor') {
-    rounded = Math.floor(val * factor + 1e-9) / factor
-  } else if (mode === 'ceil') {
-    rounded = Math.ceil(val * factor - 1e-9) / factor
-  } else {
-    rounded = Math.round(val * factor) / factor
-  }
-
-  if (padDecimals) {
-    return rounded.toFixed(maxDecimals)
-  }
-
-  const str = rounded.toFixed(maxDecimals)
-  return str.includes('.') ? str.replace(/\.?0+$/, '') : str
-}
-
-/**
- * 完整数字中文四位分段格式化（通用的完整数值悬浮展示，最多展示小数点后两位）
- * 例如：
- * 123477775211 -> "1234亿 7777万 5211"
- * 2000000000 -> "20亿"
- * 200005211 -> "2亿 5211"
- * 5211 -> "5211"
- * 10.5 -> "10.5"
- * 12345.678 -> "1万 2345.68"
- * 0 -> "0"
- * -123477775211 -> "-1234亿 7777万 5211"
- */
-export function formatChineseSplitNumber(
-  value: number | bigint | string,
-  options?: FormatChineseSplitOptions | number
-): string {
-  const opts: FormatChineseSplitOptions =
-    typeof options === 'number' ? { maxDecimals: options } : options ?? {}
-  const { maxDecimals = 2, roundMode = 'round', padDecimals = false } = opts
-
-  if (typeof value === 'bigint') {
-    const isNeg = value < 0n
-    const absBig = isNeg ? -value : value
-    if (absBig === 0n) return '0'
-    return `${isNeg ? '-' : ''}${splitIntegerIntoChineseSections(absBig.toString())}`
-  }
-
-  const rawStr = String(value).trim()
-  if (!rawStr || rawStr === 'NaN' || rawStr === 'undefined' || rawStr === 'null') {
-    return '0'
-  }
-
-  const num = typeof value === 'number' ? value : Number(rawStr)
-  if (isNaN(num)) return '0'
-  if (!isFinite(num)) return num > 0 ? '∞' : '-∞'
-  if (num === 0) return '0'
-
-  const isNeg = num < 0
-  const absVal = Math.abs(num)
-
-  const roundedStr = roundToMaxDecimals(absVal, maxDecimals, roundMode, padDecimals)
-  const [rawInt = '0', rawDec = ''] = roundedStr.split('.')
-  const sectionStr = splitIntegerIntoChineseSections(rawInt)
-  const decStr = padDecimals ? rawDec : rawDec.replace(/0+$/, '')
-
-  const decPart = decStr ? `.${decStr}` : ''
-  return `${isNeg ? '-' : ''}${sectionStr}${decPart}`
-}
-
-/**
- * 自动改后缀单位格式化：
- * 1. 智能精度——整数部分达到 3 位后不再显示小数（如 1447.89 → 1447、106万 → 106万），
- *    不足 3 位时最多保留 maxDecimals 位（默认 2，如 1.06万、9.99万）；
- * 2. 数字最多六个字符 (maxDigits=6) 兜底；
- * 3. 满万、亿、兆、京等阶梯自动进位改后缀，默认向下取整 (floor)
- * 例如：
- * 99999 -> "9.99万" (floor)
- * 99999999 -> "9999.99万" -> 整数位超 3 位收敛为 "9999万" (floor)
- * 2000000000 -> "20亿"
- * 200000000 -> "2亿"
- */
-export function formatUnitNumber(
-  value: number | bigint | string,
-  options?: FormatUnitOptions
-): string {
-  // 快路径：无格式化选项的非负小整数直接输出，跳过选项解析与阶梯计算（渲染热点优化）。
-  if (options === undefined && typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 10000) {
-    return String(value)
-  }
-
-  const { maxDecimals = 2, maxDigits = 6, roundMode = 'floor', padDecimals = false } = options ?? {}
-
-  const num = typeof value === 'number' ? value : Number(value)
-  if (isNaN(num)) return '0'
-  if (!isFinite(num)) return num > 0 ? '∞' : '-∞'
-  if (num === 0) return '0'
-
-  const isNeg = num < 0
-  const absVal = Math.abs(num)
-
-  // 小于 10000，直接展示数值
-  if (absVal < 10000) {
-    const formatted = formatWithinDigitLimit(absVal, maxDecimals, maxDigits, roundMode, padDecimals)
-    return `${isNeg ? '-' : ''}${formatted}`
-  }
-
-  // 匹配万进制阶梯
-  let unitIndex = 0
-  let scale = 1
-  while (unitIndex < CHINESE_SECTION_UNITS.length - 1 && absVal >= scale * 10000) {
-    scale *= 10000
-    unitIndex++
-  }
-
-  let scaled = absVal / scale
-  let formatted = formatWithinDigitLimit(scaled, maxDecimals, maxDigits, roundMode, padDecimals)
-
-  // 检查进位是否达到 10000（例如 9999.996 万进位为 1 亿）
-  if (Number(formatted) >= 10000 && unitIndex < CHINESE_SECTION_UNITS.length - 1) {
-    unitIndex++
-    scale *= 10000
-    scaled = absVal / scale
-    formatted = formatWithinDigitLimit(scaled, maxDecimals, maxDigits, roundMode, padDecimals)
-  }
-
-  // 降精度后整数位数仍超出上限：继续进位到更大的万进制单位；已到最大单位时尽力而为。
-  while (countNumericDigits(formatted) > maxDigits && unitIndex < CHINESE_SECTION_UNITS.length - 1) {
-    unitIndex++
-    scale *= 10000
-    scaled = absVal / scale
-    formatted = formatWithinDigitLimit(scaled, 0, maxDigits, roundMode, padDecimals)
-  }
-
-  const unitSymbol = CHINESE_SECTION_UNITS[unitIndex]
-  return `${isNeg ? '-' : ''}${formatted}${unitSymbol}`
-}
-
-/** 统计格式化文本中的数字字符数（不含符号、小数点与中文单位后缀） */
-function countNumericDigits(text: string): number {
-  let count = 0
-  for (const char of text) {
-    if (char >= '0' && char <= '9') count += 1
-  }
-  return count
-}
-
-/**
- * 在数字位数上限内格式化：智能精度——整数部分达到 3 位后不再显示小数（如 1447.89 → 1447），
- * 不足 3 位时保留最多 maxDecimals 位小数（如 1.06 → 1.06、9.999 → 9.99）；
- * 若数字位数仍超出 maxDigits 则逐位降低小数精度兜底。
- */
-function formatWithinDigitLimit(
-  val: number,
-  maxDecimals: number,
-  maxDigits: number,
-  roundMode: 'round' | 'floor' | 'ceil',
-  padDecimals: boolean,
-): string {
-  let decimals = val >= 100 ? 0 : maxDecimals
-  let formatted = roundToMaxDecimals(val, decimals, roundMode, padDecimals)
-  while (countNumericDigits(formatted) > maxDigits && decimals > 0) {
-    decimals -= 1
-    formatted = roundToMaxDecimals(val, decimals, roundMode, padDecimals)
-  }
-  return formatted
-}
-
 
 /**
  * 数值拆解信息对象（包含原始值、正负符号、紧凑数值、单位后缀、完整四位分段字符串等）
@@ -1002,7 +692,12 @@ export function getUnitNumberInfo(
   options?: FormatUnitOptions
 ): UnitNumberInfo {
   const compactText = formatUnitNumber(value, options)
-  const splitText = formatChineseSplitNumber(value)
+  const splitText = formatChineseSplitNumber(value, {
+    showDecimals: options?.showDecimals,
+    maxDecimals: options?.maxDecimals,
+    roundMode: options?.roundMode,
+    padDecimals: options?.padDecimals,
+  })
   const num = typeof value === 'number' ? value : Number(value)
   const standardText = !isNaN(num) ? formatExactNumber(num) : String(value)
 

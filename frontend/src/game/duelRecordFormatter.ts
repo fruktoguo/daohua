@@ -1,4 +1,5 @@
 import type { LogSegment } from '../logging/gameLogService'
+import { formatUnitNumber } from './unitNumberFormat.ts'
 import type {
   CombatAbilityDefinition,
   DuelBattleRecordDto,
@@ -45,10 +46,8 @@ const ACTION_FORMATION = 3
 const ACTION_TRAIT = 4
 const ACTION_PERIODIC = 5
 
-function formatRecordNumber(value: number): string {
-  if (!Number.isFinite(value)) return '0'
-  const rounded = Math.round(value * 100) / 100
-  return String(rounded)
+function formatRecordNumber(value: number, showDecimals = true): string {
+  return formatUnitNumber(value, { showDecimals })
 }
 
 function resolveUnitName(record: DuelBattleRecordDto, index: number): string {
@@ -199,7 +198,7 @@ function appendEffectClause(
         segments.push(buildEntitySegment(defId, catalog))
       }
       if ((effect.v ?? 0) > 1) {
-        segments.push({ type: 'text', value: ` ×${val}` })
+        segments.push({ type: 'text', value: ` ×${formatRecordNumber(effect.v ?? 0, false)}` })
       }
       return
     }

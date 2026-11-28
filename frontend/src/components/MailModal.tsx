@@ -64,7 +64,7 @@ const MailAttachmentCard = memo(function MailAttachmentCard({
     equipmentDefinition: equipmentDef,
     t,
   })
-  const formattedQty = formatNumber(attachment.quantity, { maxDecimals: 0 })
+  const formattedQty = formatNumber(attachment.quantity, { showDecimals: false })
 
   return (
     <div className={`mail-attachment-card${isClaimed ? ' is-claimed' : ''}`}>
@@ -148,9 +148,9 @@ const MailListRow = memo(function MailListRow({
                   t,
                 })
                 return (
-                  <span className="mail-list-attach-chip" key={att.itemId} title={`${meta.label} ×${att.quantity}`}>
+                  <span className="mail-list-attach-chip" key={att.itemId} title={`${meta.label} ×${formatNumber(att.quantity, { showDecimals: false })}`}>
                     <ItemIcon className="mail-list-attach-icon" itemId={att.itemId} />
-                    <span className="mail-list-attach-qty">×{formatNumber(att.quantity, { maxDecimals: 0 })}</span>
+                    <span className="mail-list-attach-qty">×{formatNumber(att.quantity, { showDecimals: false })}</span>
                   </span>
                 )
               })}

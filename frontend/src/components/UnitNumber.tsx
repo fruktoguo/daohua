@@ -17,6 +17,8 @@ export interface UnitNumberProps {
   prefix?: ReactNode
   /** 后缀 (如 "/s", "%", " 点") */
   suffix?: ReactNode
+  /** 是否显示小数（默认 true；为 false 时 <1万 与悬停四位分段不展示小数点，≥1万 进位仍可按 maxDecimals 展示紧凑小数） */
+  showDecimals?: boolean
   /** 精度：最大小数位数 (默认 2) */
   maxDecimals?: number
   /** 最大数字字符总数 (默认 6) */
@@ -53,6 +55,7 @@ export const UnitNumber = memo(function UnitNumber({
   tone,
   prefix,
   suffix,
+  showDecimals = true,
   maxDecimals = 2,
   maxDigits = 6,
   roundMode = 'floor',
@@ -69,14 +72,20 @@ export const UnitNumber = memo(function UnitNumber({
   const t = useT()
   // 1. 紧凑展示文本 (例如 "9999.99万", "20亿", "5211")
   const compactText = formatUnitNumber(value, {
+    showDecimals,
     maxDecimals,
     maxDigits,
     roundMode,
     padDecimals,
   })
 
-  // 2. 完整四位分段文本 (例如 "1234亿 7777万 5211")
-  const splitText = formatChineseSplitNumber(value)
+  // 2. 完整四位分段文本 (例如 "1234亿 7777万 5211")，与紧凑展示共用小数开关与精度
+  const splitText = formatChineseSplitNumber(value, {
+    showDecimals,
+    maxDecimals,
+    roundMode,
+    padDecimals,
+  })
 
   // 构建 Hover 提示内容 (严格保证单行展示：标题对应数量，然后显示具体数值，就只要这俩文本)
   const titleText = tooltipLabel ?? t('common.quantity')

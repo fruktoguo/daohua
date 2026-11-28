@@ -1562,7 +1562,7 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
                         >
                           <ItemIcon itemId={res.itemId} />
                           {res.name}
-                          {res.quantity > 1 && <small>×{res.quantity}</small>}
+                          {res.quantity > 1 && <small>×{formatNumber(res.quantity, { showDecimals: false })}</small>}
                         </ItemTooltipTarget>
                       )
                     })}

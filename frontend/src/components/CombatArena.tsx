@@ -525,7 +525,7 @@ function ArenaResource({
           <UnitNumber disableTooltip value={displayValue} />
           {normalizedShield >= 1 && (
             <span className="arena-resource-shield-text">
-              +<UnitNumber disableTooltip value={Math.round(normalizedShield)} />
+              +<UnitNumber disableTooltip roundMode="round" showDecimals={false} value={normalizedShield} />
             </span>
           )}
           {' / '}
@@ -831,7 +831,7 @@ function ArenaBuffSquare({ buff }: { buff: Buff }): React.JSX.Element {
     <FloatingPopover
       content={
         <FloatingInfoCard
-          badge={t('combat.arena.buffStacks', { n: formatNumber(buff.stacks) })}
+          badge={t('combat.arena.buffStacks', { n: formatNumber(buff.stacks, { showDecimals: false }) })}
           badgeTone={tone}
           description={bonusItems.length > 0 ? <BonusAsideList items={bonusItems} /> : t('combat.arena.buffGeneric')}
           subtitle={permanent
@@ -857,7 +857,7 @@ function ArenaBuffSquare({ buff }: { buff: Buff }): React.JSX.Element {
             ref={circleRef}
           />
         </svg>
-        {buff.stacks > 1 && <span className="arena-buff-stack">{buff.stacks}</span>}
+        {buff.stacks > 1 && <span className="arena-buff-stack">{formatNumber(buff.stacks, { showDecimals: false })}</span>}
       </div>
     </FloatingPopover>
   )
@@ -1677,7 +1677,7 @@ function ArenaLifeGoalCard({
             <div className="arena-life-inputs-list">
               {outputs.slice(1).map(row => {
                 const label = row.buffDurationSeconds !== undefined
-                  ? t('combat.life.buffChip', { name: row.name, stacks: formatNumber(row.perRound), duration: row.buffDurationSeconds })
+                  ? t('combat.life.buffChip', { name: row.name, stacks: formatNumber(row.perRound, { showDecimals: false }), duration: formatNumber(row.buffDurationSeconds ?? 0) })
                   : row.total !== null
                     ? t('combat.life.yieldChip', { name: row.name, n: formatNumber(row.perRound), total: formatNumber(row.total) })
                     : t('combat.life.yieldChipInfinite', { name: row.name, n: formatNumber(row.perRound) })
