@@ -81,6 +81,7 @@ Domain 不依赖 Protocol；禁止让 Domain 反向依赖 Server、前端或部�
 每次修改前必须：
 
 0. **文档先行**：`docs/design/总纲/` 为设计真源。若实现与设计文档存在偏差，必须先修订文档对齐设计意图，再修改实际逻辑；禁止让代码与文档长期分叉。新设计同样先落文档再落地实现。
+   - 对弈小游戏离线试玩的范围、对照真源与逐份验收以 [TASK-20261128-03 对弈小游戏离线试玩](docs/tasks/TASK-20261128-03-对弈小游戏离线试玩.md) 为准；原型阶段不接入正式游戏。
 1. 阅读相关代码、配置和调用点。
 2. 执行 `git status --short`，区分用户改动和本次改动。
 3. 执行 `git submodule status`，确认 YuoCore 没有缺失或漂移。
@@ -149,7 +150,7 @@ docker compose -f deploy/compose.prod.yaml down
 
 | 脚本 | 用途 |
 | --- | --- |
-| `verify.sh` | 合并必跑最小门禁：工具链、显式 restore + `--no-restore` Release 构建、Domain/Ecs/Server 三套测试（自动供给随机回环 PostgreSQL 一次性库，并按 trx `executed` 实际数硬校验非空，防「零匹配静默全绿」）、DataTool 校验、前端 i18n/日志标记/`node --test` 单测/生产构建、Compose 配置；默认无参数即日常快速口径（跳过 Compose 与 PostgresIntegration）；`--full` 才是合并/交付全量，`--backend` / `--frontend` 可叠加 `--full`，`--serial` 强制前后端串行；容量门禁不在其中，见 `capacity-target.sh`；双口径：存在 `../DaoHua-Private` 时自动升级完整口径（追加私有测试套与私有前端类型检查），开源环境保持纯开源口径 |
+| `verify.sh` | 合并必跑最小门禁：工具链、显式 restore + `--no-restore` Release 构建、Domain/Ecs/Server 三套测试（自动供给随机回环 PostgreSQL 一次性库，并按 trx `executed` 实际数硬校验非空，防「零匹配静默全绿」）、DataTool 校验、前端 i18n/日志标记/`node --test` 单测/生产构建、Compose 配置；默认无参数即日常快速口径（跳过 Compose 与 PostgresIntegration）；`--quick` 为编译级快检口径（仅查编译零错、DataTool 与前端词条/打包，跳过全部单测与 PG 容器）；`--full` 才是合并/交付全量，`--backend` / `--frontend` 可叠加 `--quick` 或 `--full`，`--serial` 强制前后端串行；容量门禁不在其中，见 `capacity-target.sh`；双口径：存在 `../DaoHua-Private` 时自动升级完整口径（追加私有测试套与私有前端类型检查），开源环境保持纯开源口径 |
 | `dev.sh` | 一键启动本地前后端联调（数据库自检、端口检查、后端热重启、前端 Vite、Docker 化 Caddy 域名入口 `http://daohua.localhost`）；交互终端由 TUI 前台接管（启动流程在后台子 shell 完成），`q`/`Ctrl+C` 停止，`:` 进入指令模式（help 查看），非 TTY 使用普通日志流 |
 | `dev-tui.mjs` | `dev.sh` 的无依赖 TUI 运维控制台（前台直读终端输入、事件驱动 + 行级 diff 渲染）：日志滚动回看/来源与级别过滤/长行折行，`:` 指令模式直连 `/ops/api` 查询与写操作 |
 | `dev-hot.mjs` | C# 源码监听与后端平滑热重启（由 `dev.sh` 调用）：只监听 Server 真实编译闭包（`src/Domain`/`src/Ecs`/`src/Protocol`/`src/Server`/`src/Server.Clean` + `config/game-data` + `vendor/YuoCore` + 存在时的 `../DaoHua-Private/server`），默认静默 3s 防抖后重建重启，构建窗口内的变更会补跑 |
@@ -164,9 +165,11 @@ docker compose -f deploy/compose.prod.yaml down
 | `frontend/src/**/*.test.mjs` | 前端纯逻辑单测（`node:test`，`verify.sh` 必跑）：图鉴材料分类互斥完备、境界命名、建筑/图鉴/境界计算、战斗反馈、背包分组、聊天与日志未读、战斗模拟器确定性 |
 | `export-i18n-csv.mjs` | 导出前端 i18n 词条模板 CSV |
 | `optimize-svg.mjs` | SVG 美术资源优化 |
-| `docker-build-prod.sh` | 生产镜像多阶段构建与 CCR 推送（`--push`/`--push-existing`） |
-| `deploy-prod.sh` | 生产服务器受控更新（`--image <不可变镜像>`） |
-| `release-prod.sh` | 正式服一键全自动打包与发布：前置门禁自检、三路并发（CCR 镜像构建推送 + 远端数据备份 + odin 掌机 arm64 交叉编译预传）、自动提取不可变 sha256 镜像并触发部署与双层烟测、HD 画质包自动生成上传（`/hd/*`）；**Android APK 默认不构建**，仅 `--with-apk` 显式要求时编译并发布 GitHub Releases |
+| `docker-build-prod.sh` | 生产镜像多阶段构建与 CCR 并发推送（`--push`/`--push-existing`/`--no-pull`） |
+| `deploy-prod.sh` | 生产服务器受控更新（`--image <不可变镜像>`，支持 `--smoke-level full\|public\|light\|none`） |
+| `deploy-web-hot.sh` | L0 纯前端零停机静态热更：打包 `frontend/dist` 流式上传至 `/opt/daohua/static/web.releases/<rev>/` 并原子切换 `/opt/daohua/static/web` 软链（无需建镜像、不重启容器、不断 WS；`--rollback` 一键秒级回退内置 `wwwroot`） |
+| `classify-release-scope.mjs` | 生产发布变更复杂度自适应分类器：对比线上运行 commit/Schema 与本地 `HEAD` 的 `git diff`，确定性输出四档发布路由（`fast`/`quick`/`standard`/`full`）与 `odin`/HD 包/Caddy/备份裁剪开关 |
+| `release-prod.sh` | 正式服自适应分级一键打包与发布（`--mode auto\|fast\|quick\|standard\|full`）：自动探测线上基线与复杂度，分流 L0 前端零停机热更或 L1~L3 容器发布，按物理耦合智能裁剪备份、`odin` 交叉编译、HD 画质包与烟测等级；**Android APK 默认不构建**，仅 `--with-apk` 显式要求时编译并发布 GitHub Releases |
 | `install-ccr-auth.sh` | 服务器 CCR 登录态安装（`docker login --password-stdin`） |
 | `init-local-db-roles.sh` | 本地 PostgreSQL 角色初始化（对齐 `deploy/postgres-local-roles.sql`） |
 | `migrate-local-db.sh` | 本地库兼容性迁移（按 `platform.schema_version` 链式执行 `migrations/` 已有可用脚本；`--dry-run` 空跑）。由 `reset-outdated-players.sh`/`dev.sh` 启动链自动调用，也可人工显式执行；日常开发完成数据库变更后应已增量补齐对应脚本以保障本地平滑升级；运行时与门禁均不引用 |

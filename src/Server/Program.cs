@@ -331,12 +331,16 @@ if (processRole == ServerProcessRole.Api)
     disconnectGrace.Expired += _ => app.Services.GetRequiredService<Server.Clean.Social.SocialRuntime>()
         .ReconcileResidentMembersAsync(CancellationToken.None);
 
-    // 生产镜像把前端构建产物拷入 wwwroot；本地开发由 Vite 提供前端，wwwroot 不存在。
-    // 仅在静态站点根存在时装配静态文件与 SPA 回退，避免开发态刷出 WebRootPath 告警。
+    // 生产镜像把前端构建产物拷入 wwwroot，同时支持宿主机只读热更覆盖层（Server:HotWebRootPath）；
+    // 本地开发由 Vite 提供前端，两者均未配置/不存在时不装配静态中间件，避免刷出 WebRootPath 告警。
     var webRootPath = app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
-    var hasWebRoot = Directory.Exists(webRootPath);
+    var hotWebRootPath = builder.Configuration["Server:HotWebRootPath"];
+    var webRootProvider = new HotWebRootFileProvider(hotWebRootPath, webRootPath);
+    app.Lifetime.ApplicationStopped.Register(webRootProvider.Dispose);
+    var hasWebRoot = webRootProvider.HasAnySource;
     var staticFileOptions = new StaticFileOptions
     {
+        FileProvider = hasWebRoot ? webRootProvider : null,
         OnPrepareResponse = ctx =>
         {
             // index.html 为应用入口：禁止一切缓存，保证每次启动加载的都是最新前端。

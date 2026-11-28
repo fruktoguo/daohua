@@ -145,10 +145,21 @@ done
 printf '镜像输入: main=%s YuoCore=%s private=%s schema=%s/%s\n' "$VCS_REF" "$yuo_revision" "$private_revision" "$DB_SCHEMA" "$SECTION_SCHEMA"
 
 if [[ "$PUSH" == "1" ]]; then
-  for image in "$RELEASE_IMAGE" "$RELEASE_COMPUTE_IMAGE" "$MOVING_IMAGE" "$MOVING_COMPUTE_IMAGE"; do
-    printf '推送镜像: %s\n' "$image"
-    docker push "$image"
-  done
+  printf '并发推送镜像对: %s ∥ %s\n' "$RELEASE_IMAGE" "$RELEASE_COMPUTE_IMAGE"
+  (
+    set -Eeuo pipefail
+    docker push "$RELEASE_IMAGE"
+    docker push "$MOVING_IMAGE"
+  ) &
+  pid_app_push=$!
+  (
+    set -Eeuo pipefail
+    docker push "$RELEASE_COMPUTE_IMAGE"
+    docker push "$MOVING_COMPUTE_IMAGE"
+  ) &
+  pid_compute_push=$!
+  wait "$pid_app_push"
+  wait "$pid_compute_push"
 else
   printf '本地构建完成；未传入 --push，因此没有修改 CCR。\n'
 fi

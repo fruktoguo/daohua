@@ -119,8 +119,13 @@ if [[ -f release-worker.expected ]]; then
   [[ "$(docker inspect --format '{{.Image}} {{.State.Health.Status}}' daohua-persistence-worker)" == "$app_id healthy" ]]
 fi
 curl --max-time 10 --fail --silent --show-error http://127.0.0.1:15128/readyz >/dev/null
-if [[ "$smoke" == 1 ]]; then
-  # 使用部署者上传的临时凭据文件，不写入发布配置或日志。
+# 容器换代成功后移除前端静态热更覆盖软链，使线上静态产物自动对齐回新镜像内置 wwwroot（保留最近 2 版历史包备查）。
+rm -f -- /opt/daohua/static/web /opt/daohua/static/web.tmp
+if [[ -d /opt/daohua/static/web.releases ]]; then
+  (cd /opt/daohua/static/web.releases && ls -1t | tail -n +3 | while IFS= read -r old; do rm -rf -- "$old"; done) || true
+fi
+if [[ "$smoke" == 1 || "$smoke" == "full" ]]; then
+  # 全量模式：先在服务器回环跑完整登录 + WebSocket 首帧烟测。
   (set -a; source "$stage/smoke.env"; set +a; node "$stage/smoke-production.mjs" http://127.0.0.1:15128)
 fi
 
@@ -133,9 +138,12 @@ printf '%s\n' "$schema" > schema-version.expected
 printf '%s\n' "$section" > section-version.expected
 systemctl enable --now daohua-db-backup.timer daohua-base-backup.timer daohua-ledger-archive.timer
 rm -f -- maintenance.flag
-if [[ "$smoke" == 1 ]]; then
-  # 用公网域名检验网关；失败时 EXIT handler 恢复维护并停写，锁尚未释放。
+if [[ "$smoke" == 1 || "$smoke" == "full" || "$smoke" == "public" ]]; then
+  # 用公网域名检验网关与完整 WS 首帧；失败时 EXIT handler 恢复维护并停写，锁尚未释放。
   (set -a; source "$stage/smoke.env"; set +a; SMOKE_REQUIRE_READYZ=0 node "$stage/smoke-production.mjs" https://daohua.yuohira.com)
+elif [[ "$smoke" == "light" ]]; then
+  # 轻量模式（L1 快发）：免注册登录，秒级核验公网网关 /readyz 拦截、/healthz、首页入口与 /api/v1/meta。
+  SMOKE_REQUIRE_READYZ=0 SMOKE_RUN_WEBSOCKET=0 node "$stage/smoke-production.mjs" https://daohua.yuohira.com
 fi
 rm -f -- release-worker.expected
 committed=1

@@ -12,9 +12,10 @@
 #
 # 模式：
 #   （无参数）   日常快速：后端三套测试（跳过 PG 集成）+ 前端 i18n/日志标记/单测/构建。
+#   --quick      极速编译：仅做编译、DataTool 严格校验、前端词条/日志标记与打包（跳过全部单测与 PG 容器）。
 #   --full       全量交付门禁：追加 PostgresIntegration 集成测试与 Compose 配置校验。
-#   --backend    只跑后端面（在该模式下叠加 --full 即含 PG 集成）。
-#   --frontend   只跑前端面：依赖安装、i18n 词条、日志标记、前端单测、契约、类型检查与构建。
+#   --backend    只跑后端面（在该模式下叠加 --quick 或 --full）。
+#   --frontend   只跑前端面：依赖安装、i18n 词条、日志标记、前端单测、契约、类型检查与构建（可叠加 --quick）。
 #   --serial     禁用前后端并发，强制纯串行执行。
 #   -h, --help   打印本用法。
 #
@@ -29,11 +30,12 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 usage() {
-  printf '用法: scripts/verify.sh [--full | --backend | --frontend]\n\n'
+  printf '用法: scripts/verify.sh [--quick | --full] [--backend | --frontend]\n\n'
   printf '  （无参数）   日常快速门禁：跳过 Compose 校验与 PostgresIntegration 集成测试\n'
+  printf '  --quick      极速编译门禁：仅检查编译零错误、DataTool 与前端词条/打包，跳过全部单测与 PG 容器\n'
   printf '  --full       全量交付门禁：含 PostgresIntegration 集成测试与 Compose 配置校验\n'
-  printf '  --backend    仅后端：Release 构建、三套测试、DataTool 校验（可叠加 --full）\n'
-  printf '  --frontend   仅前端：依赖安装、i18n、日志标记、单测、契约、类型检查与生产构建\n'
+  printf '  --backend    仅后端：Release 构建、测试与 DataTool 校验（可叠加 --quick 或 --full）\n'
+  printf '  --frontend   仅前端：依赖安装、i18n、日志标记、单测、契约、类型检查与生产构建（可叠加 --quick）\n'
   printf '  --serial     禁用前后端并发，强制纯串行执行\n'
   printf '\n环境变量: SKIP_NPM_CI=1 跳过前端依赖安装；VERIFY_DOCKER=1 追加生产镜像构建\n'
   printf '%s\n' '  --with-postgres -- <命令>  仅给一个测试宿主供给新库' \
@@ -108,11 +110,13 @@ if [[ "${1:-}" == --with-postgres ]]; then
 fi
 
 FULL=0
+QUICK=0
 SCOPE="all"
 PARALLEL=1
 for arg in "$@"; do
   case "$arg" in
     --full) FULL=1 ;;
+    --quick) QUICK=1 ;;
     --backend|--frontend)
       if [[ "$SCOPE" != all && "$SCOPE" != "${arg#--}" ]]; then
         printf '%s\n' '--backend 与 --frontend 不能同时指定。' >&2
@@ -128,6 +132,11 @@ for arg in "$@"; do
       ;;
   esac
 done
+
+if [[ "$FULL" -eq 1 && "$QUICK" -eq 1 ]]; then
+  printf '%s\n' '--full 与 --quick 不能同时指定。' >&2
+  exit 2
+fi
 
 RUN_BACKEND=1
 RUN_FRONTEND=1
@@ -213,24 +222,28 @@ run_backend_pipeline() {
   dotnet restore Game.slnx --disable-build-servers --nologo
   dotnet build Game.slnx --configuration Release --no-restore --disable-build-servers --nologo
 
-  if [[ -f tests/Domain.Tests/Domain.Tests.csproj ]]; then
-    printf '%s\n' '==> 领域测试'
-    run_suite domain tests/Domain.Tests/Domain.Tests.csproj 120
-  fi
-  if [[ -f tests/Ecs.Tests/Ecs.Tests.csproj ]]; then
-    printf '%s\n' '==> ECS 运行时与适配边界测试'
-    run_suite ecs tests/Ecs.Tests/Ecs.Tests.csproj 40
-  fi
-
-  if [[ -f tests/Server.Tests/Server.Tests.csproj ]]; then
-    if [[ "$RUN_INTEGRATION" -eq 1 ]]; then
-      printf '%s\n' '==> 服务端测试'
-      run_suite server tests/Server.Tests/Server.Tests.csproj 150
-    else
-      # --fast：跳过需要真实数据库的 PostgresIntegration 门禁，只跑纯内存/契约用例。
-      printf '%s\n' '==> 服务端测试（跳过 PostgresIntegration）'
-      run_suite server tests/Server.Tests/Server.Tests.csproj 50 --filter "Category!=PostgresIntegration"
+  if [[ "$QUICK" -eq 0 ]]; then
+    if [[ -f tests/Domain.Tests/Domain.Tests.csproj ]]; then
+      printf '%s\n' '==> 领域测试'
+      run_suite domain tests/Domain.Tests/Domain.Tests.csproj 120
     fi
+    if [[ -f tests/Ecs.Tests/Ecs.Tests.csproj ]]; then
+      printf '%s\n' '==> ECS 运行时与适配边界测试'
+      run_suite ecs tests/Ecs.Tests/Ecs.Tests.csproj 40
+    fi
+
+    if [[ -f tests/Server.Tests/Server.Tests.csproj ]]; then
+      if [[ "$RUN_INTEGRATION" -eq 1 ]]; then
+        printf '%s\n' '==> 服务端测试'
+        run_suite server tests/Server.Tests/Server.Tests.csproj 150
+      else
+        # --fast：跳过需要真实数据库的 PostgresIntegration 门禁，只跑纯内存/契约用例。
+        printf '%s\n' '==> 服务端测试（跳过 PostgresIntegration）'
+        run_suite server tests/Server.Tests/Server.Tests.csproj 50 --filter "Category!=PostgresIntegration"
+      fi
+    fi
+  else
+    printf '%s\n' '==> 跳过后端 xUnit 单测套件 (--quick 极速编译口径)'
   fi
 
   if [[ -f src/DataTool/DataTool.csproj ]]; then
@@ -238,7 +251,7 @@ run_backend_pipeline() {
     dotnet run --project src/DataTool/DataTool.csproj --configuration Release --no-build -- validate config/game-data --strict
   fi
 
-  if [[ "$PRIVATE_AVAILABLE" -eq 1 ]]; then
+  if [[ "$PRIVATE_AVAILABLE" -eq 1 && "$QUICK" -eq 0 ]]; then
     printf '%s\n' '==> 私有扩展模块测试（完整口径）'
     # 私有测试工程引用主仓库 Server：构建时 Server.Clean 自动注入私有源码（完整版），
     # 与生产完整构建同一代码路径；先显式构建再复用 run_suite 的 --no-build 与 trx 硬校验。
@@ -267,16 +280,20 @@ run_frontend_pipeline() {
   printf '%s\n' '==> 日志富文本标记转义校验'
   node scripts/check-log-markup.mjs
 
-  # 前端纯逻辑与工具单测（node:test）：启用 --experimental-strip-types 直跑 TS 测试模块。
-  printf '%s\n' '==> 前端逻辑与工具单测'
-  node --experimental-strip-types --test "frontend/src/**/*.test.mjs" "scripts/gen-asset-manifest.test.mjs" ".agents/skills/gityx-publish/scripts/gityx-publish.test.mjs"
+  if [[ "$QUICK" -eq 0 ]]; then
+    # 前端纯逻辑与工具单测（node:test）：启用 --experimental-strip-types 直跑 TS 测试模块。
+    printf '%s\n' '==> 前端逻辑与工具单测'
+    node --experimental-strip-types --test "frontend/src/**/*.test.mjs" "scripts/gen-asset-manifest.test.mjs" "scripts/classify-release-scope.test.mjs" ".agents/skills/gityx-publish/scripts/gityx-publish.test.mjs"
 
-  # 契约脚本的唯一既有入口是 tests/Server.Tests/FrontendContractTests（随 --backend 跑）。
-  # 全量/后端模式下它已被执行，此处再跑就是同一个脚本重复一遍；
-  # 只有「单独跑前端面」时它才完全缺席，因此在那种模式下直调一次补齐。
-  if [[ "$RUN_BACKEND" -eq 0 ]]; then
-    printf '%s\n' '==> 前后端契约解码校验（--frontend 补充执行）'
-    node scripts/check-frontend-contracts.mjs
+    # 契约脚本的唯一既有入口是 tests/Server.Tests/FrontendContractTests（随 --backend 跑）。
+    # 全量/后端模式下它已被执行，此处再跑就是同一个脚本重复一遍；
+    # 只有「单独跑前端面」时它才完全缺席，因此在那种模式下直调一次补齐。
+    if [[ "$RUN_BACKEND" -eq 0 ]]; then
+      printf '%s\n' '==> 前后端契约解码校验（--frontend 补充执行）'
+      node scripts/check-frontend-contracts.mjs
+    fi
+  else
+    printf '%s\n' '==> 跳过前端单测与契约扫描 (--quick 极速编译口径)'
   fi
 
   printf '%s\n' '==> 前端类型检查与生产构建'
@@ -369,7 +386,7 @@ summary_item() {
   fi
 }
 
-printf '\n门禁执行摘要（scope=%s，full=%s）：\n' "$SCOPE" "$FULL"
+printf '\n门禁执行摘要（scope=%s，quick=%s，full=%s）：\n' "$SCOPE" "$QUICK" "$FULL"
 summary_item '后端构建、测试与数据校验' "$RUN_BACKEND" '限定为前端'
 summary_item '前端门禁（含契约）' "$RUN_FRONTEND" '限定为后端'
 summary_item 'PostgresIntegration' "$RUN_INTEGRATION" '快速口径或限定为前端'

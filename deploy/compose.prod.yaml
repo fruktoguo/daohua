@@ -116,6 +116,10 @@ services:
       TapTap__ClientId: "${TAPTAP_CLIENT_ID:-}"
       TapTap__ClientSecret: "${TAPTAP_CLIENT_SECRET:-}"
       TapTap__RedirectUri: "${TAPTAP_REDIRECT_URI:-https://daohua.yuohira.com/api/v1/auth/taptap/callback}"
+      # 宿主机只读静态热更覆盖层（/opt/daohua/static/web 软链激活时优先直出，镜像发版时自动清理对齐）。
+      Server__HotWebRootPath: "/app/host-static/web"
+    volumes:
+      - ${STATIC_HOST_DIR:-/opt/daohua/static}:/app/host-static:ro
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777

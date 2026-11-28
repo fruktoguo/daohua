@@ -47,7 +47,7 @@ COMPUTE_IMAGE="${COMPUTE_IMAGE:-}"
 IMAGE_EXPLICIT=0
 COMPUTE_IMAGE_EXPLICIT=0
 INSTALL_CADDY=1
-RUN_PUBLIC_SMOKE=1
+SMOKE_LEVEL="full"
 REMOTE_TMP=""
 SMOKE_ENV_FILE=""
 
@@ -60,7 +60,8 @@ usage() {
     '  --image IMAGE     首次部署的 CCR 镜像，默认 prod' \
     '  --compute-image IMAGE  指定 ComputeNode 镜像（默认按 Server 镜像名推导）' \
     '  --skip-caddy      不修改远端 Caddy' \
-    '  --skip-smoke      不执行发布后的内网/公网烟测' \
+    '  --smoke-level LVL 烟测强度: full（默认内外网双轮）| public（公网单轮）| light（免登录秒级探活）| none' \
+    '  --skip-smoke      不执行发布后的内网/公网烟测（等价于 --smoke-level none）' \
     '  -h, --help        显示帮助'
 }
 
@@ -84,8 +85,12 @@ while (($# > 0)); do
       INSTALL_CADDY=0
       shift
       ;;
+    --smoke-level)
+      SMOKE_LEVEL="${2:?--smoke-level 缺少值}"
+      shift 2
+      ;;
     --skip-smoke)
-      RUN_PUBLIC_SMOKE=0
+      SMOKE_LEVEL="none"
       shift
       ;;
     -h|--help)
@@ -99,6 +104,14 @@ while (($# > 0)); do
       ;;
   esac
 done
+
+case "$SMOKE_LEVEL" in
+  1|full) APPLY_SMOKE_ARG="full"; NEED_SMOKE_AUTH=1 ;;
+  public) APPLY_SMOKE_ARG="public"; NEED_SMOKE_AUTH=1 ;;
+  light)  APPLY_SMOKE_ARG="light"; NEED_SMOKE_AUTH=0 ;;
+  0|none) APPLY_SMOKE_ARG="0"; NEED_SMOKE_AUTH=0 ;;
+  *) printf '未知 --smoke-level: %s（可选 full | public | light | none）\n' "$SMOKE_LEVEL" >&2; exit 2 ;;
+esac
 
 if [[ ! "$REMOTE_HOST" =~ ^[A-Za-z0-9._-]+$ ]]; then
   printf 'SSH 主机名包含非法字符: %s\n' "$REMOTE_HOST" >&2
@@ -116,8 +129,8 @@ if [[ ! "$IMAGE" =~ @sha256:[a-f0-9]{64}$ || ! "$COMPUTE_IMAGE" =~ @sha256:[a-f0
   printf '生产发布要求 Server/ComputeNode 均使用完整 @sha256 digest。\n' >&2
   exit 1
 fi
-if [[ "$RUN_PUBLIC_SMOKE" == "1" ]] && [[ -z "${SMOKE_COOKIE:-}" && -z "${SMOKE_SESSION_TOKEN:-}" && ( -z "${SMOKE_ACCOUNT:-}" || -z "${SMOKE_PASSWORD:-}" ) ]]; then
-  printf '启用发布烟测时必须显式提供 SMOKE_COOKIE、SMOKE_SESSION_TOKEN，或 SMOKE_ACCOUNT+SMOKE_PASSWORD；否则使用 --skip-smoke。\n' >&2
+if [[ "$NEED_SMOKE_AUTH" == "1" ]] && [[ -z "${SMOKE_COOKIE:-}" && -z "${SMOKE_SESSION_TOKEN:-}" && ( -z "${SMOKE_ACCOUNT:-}" || -z "${SMOKE_PASSWORD:-}" ) ]]; then
+  printf '启用登录级烟测 (%s) 时必须显式提供 SMOKE_COOKIE、SMOKE_SESSION_TOKEN，或 SMOKE_ACCOUNT+SMOKE_PASSWORD；否则使用 --smoke-level light 或 --skip-smoke。\n' "$SMOKE_LEVEL" >&2
   exit 1
 fi
 
@@ -147,7 +160,7 @@ if [[ "$REMOTE_TMP" != /tmp/daohua-deploy.* ]]; then
   printf '远端临时目录不符合预期: %s\n' "$REMOTE_TMP" >&2
   exit 1
 fi
-if [[ "$RUN_PUBLIC_SMOKE" == "1" ]]; then
+if [[ "$NEED_SMOKE_AUTH" == "1" ]]; then
   SMOKE_ENV_FILE="$(mktemp "${TMPDIR:-/tmp}/daohua-smoke-env.XXXXXX")"
   chmod 600 "$SMOKE_ENV_FILE"
   if [[ -n "${SMOKE_COOKIE:-}" ]]; then
@@ -234,8 +247,8 @@ ssh -o BatchMode=yes "$REMOTE_HOST" '
   fi
 '
 
-# 受控部署直接进入远端事务执行迁移、容器换代与双层烟测（已下线 CCR 自动更新竞争锁）。
-printf '==> 受控停写、迁移、切换和验收\n'
-ssh -o BatchMode=yes "$REMOTE_HOST" "sudo bash '$REMOTE_TMP/apply-prod-release.sh' '$REMOTE_TMP' '$IMAGE' '$COMPUTE_IMAGE' '$EXPECTED_SCHEMA_VERSION' '$EXPECTED_SECTION_VERSION' '$INSTALL_CADDY' '$RUN_PUBLIC_SMOKE'"
+# 受控部署直接进入远端事务执行迁移、容器换代与分级烟测（已下线 CCR 自动更新竞争锁）。
+printf '==> 受控停写、迁移、切换和验收 (smoke=%s)\n' "$APPLY_SMOKE_ARG"
+ssh -o BatchMode=yes "$REMOTE_HOST" "sudo bash '$REMOTE_TMP/apply-prod-release.sh' '$REMOTE_TMP' '$IMAGE' '$COMPUTE_IMAGE' '$EXPECTED_SCHEMA_VERSION' '$EXPECTED_SECTION_VERSION' '$INSTALL_CADDY' '$APPLY_SMOKE_ARG'"
 
 printf '生产部署完成。\n'
