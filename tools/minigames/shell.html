@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- 由 tools/minigames/build.mjs 生成。 -->
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>%TITLE% · 道化太初</title>
+  <style>
+%CSS%
+  </style>
+</head>
+<body>
+  <div class="mg-app" id="app" data-view="table">
+    <header class="mg-top" id="app-top"></header>
+    <div class="mg-stage">
+      <aside class="mg-panel mg-left" id="app-left" aria-label="导航"></aside>
+      <main class="mg-center">
+        <div class="mg-panel mg-main">
+          <section class="mg-table" id="arena" aria-label="%TITLE%">
+            <div class="mg-table-inner">
+              <header class="mg-table-header">
+                <div class="mg-brand"><h1>%TITLE%</h1><span id="status" role="status"></span></div>
+                <div class="mg-tools" id="game-tools"></div>
+              </header>
+              <div class="mg-felt">
+                <div class="mg-field" id="gamefield"></div>
+                <div class="mg-result-layer" id="result" hidden>
+                  <section class="mg-result" role="dialog" aria-labelledby="result-title">
+                    <h2 id="result-title"></h2><dl id="result-data"></dl>
+                    <button type="button" class="mg-action mg-primary" id="rematch" data-e2e="rematch">再来</button>
+                  </section>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+        <section class="mg-panel mg-chat" id="chat" aria-label="聊天和日志"></section>
+      </main>
+      <aside class="mg-panel mg-bag" id="bag" aria-label="背包"></aside>
+    </div>
+    <nav class="mg-mobile-nav" id="mobile-nav" aria-label="移动导航"></nav>
+  </div>
+  <script>
+%SCRIPT%
+  </script>
+</body>
+</html>
