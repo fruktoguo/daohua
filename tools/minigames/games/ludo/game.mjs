@@ -133,8 +133,7 @@ function boardArt() {
 
 const PIP_PATTERN = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
 const DIE_REST = [[0, 0], [0, 0], [0, -90], [-90, 0], [90, 0], [0, 90], [0, 180]];
-const PLANE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.7c1 0 1.6 1.2 1.6 2.5v4l6.8 4.4v2.2l-6.8-2.3v4.1l2.1 1.7v1.6L12 19.8l-3.7 1.1v-1.6l2.1-1.7v-4.1l-6.8 2.3v-2.2l6.8-4.4v-4c0-1.3.6-2.5 1.6-2.5Z"/></svg>';
-const STACK_OFFSETS = [[0, 0], [-.23, -.21], [.23, -.21], [-.23, .22], [.23, .22]];
+const STACK_OFFSETS = [[-.27, -.27], [.27, -.27], [-.27, .27], [.27, .27]];
 // 普通格短弹，起飞、跳格和特殊航线分别拉开滞空时间与高度（棋格单位）。
 const ARCS = {
   step: [100, .26, 7],
@@ -162,13 +161,22 @@ function centeredRect(x, y, size) {
   return { left: x - size / 2, top: y - size / 2, width: size, height: size };
 }
 
+function playerAvatar(src, className) {
+  const avatar = document.createElement('img');
+  avatar.className = className;
+  avatar.alt = '';
+  avatar.draggable = false;
+  avatar.src = src;
+  return avatar;
+}
+
 /** 落到友机堆时，动画与静态棋子共用格内偏移。 */
 function arrangePieces(fleets) {
   const stacks = new Map();
   const layout = fleets.map((fleet, seat) => fleet.map((position, piece) => {
     if (position === FINISH) return null;
     const point = positionOnBoard(seat, piece, position);
-    const location = { point, stacked: false };
+    const location = { point, stackSide: null };
     const key = point.join(',');
     if (!stacks.has(key)) stacks.set(key, []);
     stacks.get(key).push(location);
@@ -178,9 +186,9 @@ function arrangePieces(fleets) {
     if (stack.length === 1) continue;
     stack.forEach((location, index) => {
       const [x, y] = location.point;
-      const [dx, dy] = STACK_OFFSETS[index + 1];
+      const [dx, dy] = STACK_OFFSETS[index];
       location.point = [x + dx, y + dy];
-      location.stacked = true;
+      location.stackSide = dy < 0 ? 'top' : 'bottom';
     });
   }
   return layout;
@@ -199,11 +207,11 @@ function flyPlane(fx, piece, kind, from, to, unit, toScale = 1) {
       ...options, duration: duration - delay, delay, fromScale: .84 - index * .19, toScale: .27,
     });
   }) : [];
-  const airplane = piece.firstElementChild.cloneNode(true);
-  airplane.classList.add('ludo-fx-plane', `ludo-color-${piece.dataset.seat}`);
-  airplane.dataset.ludoFlight = kind;
-  airplane.style.setProperty('--ludo-fx-badge', `${Math.max(6, Math.min(11, unit * .304))}px`);
-  return Promise.all([...trails, fx.fly(airplane, from, to, options)]);
+  const token = piece.firstElementChild.cloneNode(true);
+  token.classList.add('ludo-fx-plane', `ludo-color-${piece.dataset.seat}`);
+  token.dataset.ludoFlight = kind;
+  token.style.setProperty('--ludo-badge-size', `${Math.max(9, Math.min(13, unit * .352))}px`);
+  return Promise.all([...trails, fx.fly(token, from, to, options)]);
 }
 
 function setPosition(node, [x, y]) {
@@ -268,14 +276,7 @@ export function mountGame(ui, mode) {
     node.dataset.e2e = 'ludo-seat';
     node.dataset.seat = seat;
     setPosition(node, [hangars[seat][0], hangars[seat][1] - 1.27]);
-    if (src) {
-      const avatar = document.createElement('img');
-      avatar.className = 'ludo-avatar';
-      avatar.alt = '';
-      avatar.draggable = false;
-      avatar.src = src;
-      node.append(avatar);
-    }
+    if (src) node.append(playerAvatar(src, 'ludo-avatar'));
     const label = document.createElement('span');
     label.className = 'ludo-seat-name';
     label.textContent = name;
@@ -297,7 +298,8 @@ export function mountGame(ui, mode) {
     node.dataset.seat = seat;
     node.dataset.piece = piece;
     node.setAttribute('aria-label', `${ui.players[seat].name}的 ${piece + 1} 号飞机`);
-    node.innerHTML = `<span class="ludo-token">${PLANE}<span class="ludo-piece-number" aria-hidden="true">${piece + 1}</span></span>`;
+    node.innerHTML = `<span class="ludo-token"><span class="ludo-piece-number" aria-hidden="true">${piece + 1}</span></span>`;
+    node.firstElementChild.prepend(playerAvatar(ui.players[seat].src, 'ludo-token-avatar'));
     if (seat === 0) bindChoice(node, piece);
     board.append(node);
     return node;
@@ -428,8 +430,9 @@ export function mountGame(ui, mode) {
           choice.setAttribute('aria-label', `${piece + 1} 号飞机${availability}`);
         }
         if (node.hidden) return;
-        const { point, stacked } = layout[seat][piece];
-        node.dataset.stacked = String(stacked);
+        const { point, stackSide } = layout[seat][piece];
+        node.dataset.stacked = String(stackSide !== null);
+        node.dataset.stackSide = stackSide ?? '';
         setPosition(node, point);
       });
     });
@@ -615,7 +618,7 @@ export function mountGame(ui, mode) {
       const slot = index === move.steps.length - 1 ? finalLocation : null;
       const to = rectAt(slot?.point ?? positionOnBoard(actor, move.piece, position));
       showEvent(PHASE_LABEL[kind]);
-      await flyPlane(fx, piece, kind, from, to, unit, slot?.stacked ? stackScale : 1);
+      await flyPlane(fx, piece, kind, from, to, unit, slot?.stackSide ? stackScale : 1);
       if (fx.cancelled) return;
       from = to;
     }

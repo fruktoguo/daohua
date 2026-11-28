@@ -462,8 +462,9 @@ export function mountGame(ui, mode) {
       if (event.pointerType === 'touch' && Math.abs(dx) <= Math.abs(dy)) return cancelDrag()
       if (!boardUnchanged(drag)) return cancelDrag()
       const from = Number(drag.card.parentElement.dataset.col), start = Number(drag.card.dataset.index)
-      const stack = Array.from(piles[from].querySelectorAll(faceSelector)).slice(start)
-      const cards = state.columns[from].cards.slice(start)
+      const pile = piles[from], { hidden, cards: faces } = state.columns[from]
+      const stack = Array.from(pile.querySelectorAll(faceSelector)).slice(start)
+      const cards = faces.slice(start)
       const rect = stackRect(stack[0], stack.at(-1))
       const bounds = root.getBoundingClientRect()
       const visual = stackFlight(cards, rect, 'drag')
@@ -471,12 +472,18 @@ export function mountGame(ui, mode) {
         width: `${rect.width}px`, height: `${rect.height}px` })
       visual.setAttribute('aria-hidden', 'true')
       root.setPointerCapture(event.pointerId)
+      // 明牌全拿起时原槽自然露底；部分拿起时只把实际末暗牌的图案移进腾出的牌位。
+      const back = start && hidden.length ? pile.children[hidden.length - 1] : null
+      if (back) {
+        back.style.setProperty('--spider-drag-back-offset', `${rect.top - back.getBoundingClientRect().top}px`)
+        back.dataset.spiderDragBack = ''
+      }
       clearChoices()
       selected = { from, start }
       markChoices()
       stack.forEach(card => { card.dataset.spiderLifted = '' })
       root.append(visual)
-      Object.assign(drag, { move: selected, from: stack, cards, rect, visual })
+      Object.assign(drag, { move: selected, from: stack, cards, rect, visual, back })
     }
     drag.visual.style.transform = `translate3d(${dx}px,${dy}px,0)`
     const target = dropSlot(event)
@@ -493,6 +500,10 @@ export function mountGame(ui, mode) {
     drag = null
     suppressClick = true
     active.visual?.remove()
+    if (active.back) {
+      delete active.back.dataset.spiderDragBack
+      active.back.style.removeProperty('--spider-drag-back-offset')
+    }
     active.from?.forEach(card => card.removeAttribute('data-spider-lifted'))
     active.target?.removeAttribute('data-spider-drag-over')
     if (root.hasPointerCapture(active.id)) root.releasePointerCapture(active.id)
@@ -523,15 +534,18 @@ export function mountGame(ui, mode) {
     cancelDrag()
   }
 
+  function onKeyDown(event) {
+    if (event.key !== 'Escape') return
+    // 拿起的按钮被隐藏时可能已失焦，以拖持状态而非焦点决定取消。
+    if (drag) return cancelDrag()
+    if (!selected || !root.contains(event.target)) return
+    clearChoices()
+    markChoices()
+  }
+
   const resize = new ResizeObserver(() => { if (drag && !boardUnchanged(drag)) cancelDrag() })
   resize.observe(tableau)
   root.addEventListener('click', onClick)
-  root.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || (!selected && !drag)) return
-    if (drag) return cancelDrag()
-    clearChoices()
-    markChoices()
-  })
   root.addEventListener('pointerdown', onPointerDown)
   root.addEventListener('pointermove', onPointerMove)
   root.addEventListener('pointercancel', onPointerCancel)
@@ -539,6 +553,7 @@ export function mountGame(ui, mode) {
   window.addEventListener('pointerup', onPointerUp)
   window.addEventListener('scroll', cancelDrag, true)
   window.addEventListener('resize', cancelDrag)
+  document.addEventListener('keydown', onKeyDown)
   document.addEventListener('visibilitychange', cancelDrag)
   clearChoices()
   syncRound(true)
@@ -551,6 +566,7 @@ export function mountGame(ui, mode) {
     window.removeEventListener('pointerup', onPointerUp)
     window.removeEventListener('scroll', cancelDrag, true)
     window.removeEventListener('resize', cancelDrag)
+    document.removeEventListener('keydown', onKeyDown)
     document.removeEventListener('visibilitychange', cancelDrag)
     root.remove()
   }

@@ -23,15 +23,15 @@
     #17382f;
 }
 
-.ludo-color-0 { --ludo-ink: #8b352a; --ludo-soft: #eed1ba; --ludo-trim: #b75e49; --ludo-face: #c05846; --ludo-deep: #80382e; }
-.ludo-color-1 { --ludo-ink: #75501f; --ludo-soft: #f1e2a6; --ludo-trim: #ab8134; --ludo-face: #a9772c; --ludo-deep: #65471c; }
-.ludo-color-2 { --ludo-ink: #355d81; --ludo-soft: #cbdfe5; --ludo-trim: #6888a7; --ludo-face: #527dac; --ludo-deep: #344d78; }
-.ludo-color-3 { --ludo-ink: #2f6658; --ludo-soft: #c1ddc2; --ludo-trim: #648b70; --ludo-face: #43836d; --ludo-deep: #2a584b; }
+.ludo-color-0 { --ludo-ink: #8b352a; --ludo-soft: #eed1ba; --ludo-trim: #b75e49; --ludo-face: #c05846; --ludo-deep: #80382e; --ludo-rim: #d74b46; }
+.ludo-color-1 { --ludo-ink: #75501f; --ludo-soft: #f1e2a6; --ludo-trim: #ab8134; --ludo-face: #a9772c; --ludo-deep: #65471c; --ludo-rim: #dfaa29; }
+.ludo-color-2 { --ludo-ink: #355d81; --ludo-soft: #cbdfe5; --ludo-trim: #6888a7; --ludo-face: #527dac; --ludo-deep: #344d78; --ludo-rim: #398bd4; }
+.ludo-color-3 { --ludo-ink: #2f6658; --ludo-soft: #c1ddc2; --ludo-trim: #648b70; --ludo-face: #43836d; --ludo-deep: #2a584b; --ludo-rim: #279968; }
 
 .ludo-board {
   --ludo-piece-ratio: .0615;
   --ludo-stack-ratio: .0312;
-  --ludo-token-ratio: .88;
+  --ludo-token-ratio: .92;
   position: relative;
   width: var(--ludo-size);
   aspect-ratio: 1;
@@ -155,39 +155,58 @@
 .ludo-piece[data-legal="true"] { z-index: 4; cursor: pointer; pointer-events: auto; }
 
 .ludo-token {
+  --ludo-badge-size: clamp(9px, calc(var(--ludo-size) * .022), 13px);
   position: relative;
-  display: grid;
-  place-items: center;
+  display: block;
+  box-sizing: border-box;
   width: calc(100% * var(--ludo-token-ratio));
   aspect-ratio: 1;
+  border: clamp(1px, .35cqw, 2px) solid var(--ludo-rim);
   border-radius: 50%;
-  background: radial-gradient(circle at 42% 31%, var(--ludo-face) 25%, var(--ludo-deep) 87%);
-  box-shadow: 0 0 0 1px #f6e4b8, 0 0 0 2px var(--ludo-deep), 0 2px 3px #271a127c, inset 0 1px 1px #fff9bd76;
+  background: var(--ludo-deep);
+  box-shadow: 0 0 0 1px var(--ludo-deep), 0 2px 3px #271a127c;
 }
 
-.ludo-token svg { display: block; width: 80%; fill: currentColor; }
+.ludo-token-avatar {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+
 .ludo-piece-number {
   position: absolute;
-  right: -8%;
-  bottom: -4%;
+  right: -13%;
+  bottom: -10%;
   display: grid;
   place-items: center;
-  min-width: 47%;
+  width: max(1.1em, 39%);
   aspect-ratio: 1;
   border-radius: 50%;
   background: var(--ludo-deep);
-  box-shadow: 0 0 0 1px #f3dfa9b3;
-  color: #fff4d3;
-  font: 700 clamp(6px, calc(var(--ludo-size) * .019), 11px)/1 system-ui, sans-serif;
+  box-shadow: 0 0 0 1px #f3dfa9;
+  color: #fff9e3;
+  font: 800 var(--ludo-badge-size)/1 system-ui, sans-serif;
 }
 
-.ludo-piece[data-stacked="true"] .ludo-token svg { display: none; }
+.ludo-piece[data-stacked="true"] .ludo-token {
+  --ludo-badge-size: clamp(8px, calc(var(--ludo-size) * .02), 11px);
+  border-width: 1px;
+}
+
+/* 编号朝叠子外侧，既留出头像，也不占相邻棋子的点击区。 */
 .ludo-piece[data-stacked="true"] .ludo-piece-number {
-  position: static;
-  aspect-ratio: auto;
-  background: none;
-  box-shadow: none;
-  font-size: clamp(6px, calc(var(--ludo-size) * .021), 11px);
+  right: auto;
+  bottom: -.55em;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.ludo-piece[data-stack-side="top"] .ludo-piece-number {
+  top: -.55em;
+  bottom: auto;
 }
 
 .ludo-root[data-phase="move"][data-turn="0"] .ludo-piece[data-seat="0"][data-legal="false"] .ludo-token {
@@ -210,10 +229,8 @@
 .ludo-fx-plane {
   width: 100%;
   height: 100%;
-  color: #fffae6;
 }
 
-.ludo-fx-plane .ludo-piece-number { font: 700 var(--ludo-fx-badge)/1 system-ui, sans-serif; }
 .ludo-fx-trail {
   position: absolute;
   inset: 39% -32%;

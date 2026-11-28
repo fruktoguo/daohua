@@ -264,6 +264,19 @@
   transform: rotate(45deg);
 }
 
+.spider-back:has(~ .spider-back[data-spider-drag-back]) > .spider-card-back {
+  /* 末暗牌移开后仍只画前面各张原有的露边。 */
+  clip-path: inset(0 0 max(0px, calc(100% - var(--spider-back-step))) 0);
+}
+
+.spider-back[data-spider-drag-back] { overflow: visible; }
+.spider-back[data-spider-drag-back] > .spider-card-back {
+  top: var(--spider-drag-back-offset);
+  bottom: auto;
+  height: 100%;
+  pointer-events: none;
+}
+
 .spider-flight {
   position: relative;
   display: block;

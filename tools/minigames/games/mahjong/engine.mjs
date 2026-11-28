@@ -6,6 +6,8 @@ export const TILE_NAMES = [
 ];
 
 const SEATS = [0, 1, 2, 3];
+export const WALL_STACKS_PER_SIDE = 17;
+export const WALL_SIZE = SEATS.length * WALL_STACKS_PER_SIDE * 2;
 const PRIORITY = { hu: 3, peng: 2, gangOpen: 2, chi: 1, pass: 0 };
 const countsOf = hand => {
   const counts = new Uint8Array(34);
@@ -76,7 +78,7 @@ const ownedForClaim = (action, tile) => action.kind === 'chi'
 
 /** 牌墙与暗手只在牌局闭包内；每个观察者拿到自己的操作和公开桌面快照。 */
 export function createMatch({ random = Math.random } = {}) {
-  const wall = Array.from({ length: 136 }, (_, index) => index >> 2);
+  const wall = Array.from({ length: WALL_SIZE }, (_, index) => index >> 2);
   for (let index = wall.length - 1; index > 0; index--) {
     const swap = Math.floor(random() * (index + 1));
     [wall[index], wall[swap]] = [wall[swap], wall[index]];
@@ -91,6 +93,8 @@ export function createMatch({ random = Math.random } = {}) {
   let last = null;
   let pending = null;
   let result = null;
+  // 公开槽号取洗牌后的原位置，与槽内牌种无关；剩余槽始终是连续区间。
+  let wallStart = 0;
   // 只保留本次生效的裁决顺序与公开位置；牌面仍由观察席快照过滤。
   let events = [{ kind: 'deal', seat: 0 }];
 
@@ -109,9 +113,10 @@ export function createMatch({ random = Math.random } = {}) {
     current = seat;
     phase = 'discard';
     // 补张从牌墙另一端拿；任一端都消耗同一副 136 张牌。
+    const slot = supplement ? wallStart++ : wallStart + wall.length - 1;
     drawn = supplement ? wall.shift() : wall.pop();
     seats[seat].hand.push(drawn);
-    events.push({ kind: 'draw', seat });
+    events.push({ kind: 'draw', seat, source: supplement ? 'supplement' : 'normal', slot });
   }
 
   function legalFor(seat) {
@@ -225,7 +230,7 @@ export function createMatch({ random = Math.random } = {}) {
 
   function view(seat) {
     return {
-      seat, phase, current, wallLeft: wall.length, drawn: seat === current ? drawn : null,
+      seat, phase, current, wallStart, wallLeft: wall.length, drawn: seat === current ? drawn : null,
       hand: seats[seat].hand.slice(),
       players: seats.map((player, index) => ({
         concealed: player.hand.length,

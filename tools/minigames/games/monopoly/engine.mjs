@@ -1,7 +1,7 @@
 const property = (name, group, price, rent, build) => ({ kind: 'property', name, group, price, rent, build });
 const event = { kind: 'event', name: '机缘' };
 
-export const BOARD = Object.freeze([
+const OUTER_BOARD = [
   { kind: 'start', name: '起点' },
   property('青竹巷', 0, 80, 18, 70),
   property('柳溪街', 0, 100, 22, 70),
@@ -26,7 +26,31 @@ export const BOARD = Object.freeze([
   event,
   property('白玉坊', 7, 260, 54, 160),
   property('太清街', 7, 280, 58, 160),
+];
+
+export const OUTER_SIZE = OUTER_BOARD.length;
+export const BOARD = Object.freeze([
+  ...OUTER_BOARD,
+  property('灵草铺', 8, 120, 30, 80),
+  { kind: 'tax', name: '市集关', amount: 70 },
+  property('百器铺', 8, 140, 34, 80),
+  { kind: 'guild', name: '商会' },
+  { kind: 'bank', name: '钱庄' },
+  property('云锦楼', 9, 150, 35, 95),
+  property('织霞坊', 9, 170, 39, 95),
+  { kind: 'event', name: '云驿', art: 'inn' },
 ].map(Object.freeze));
+
+export const BRANCHES = Object.freeze([
+  { entry: 2, exit: 5, name: '市集内街', tiles: Object.freeze([24, 25, 26, 27]) },
+  { entry: 14, exit: 17, name: '云坊内街', tiles: Object.freeze([28, 29, 30, 31]) },
+].map(Object.freeze));
+
+const FORKS = new Map(BRANCHES.map(branch => [branch.entry, branch]));
+const NEXT = BOARD.map((_, tile) => (tile + 1) % OUTER_SIZE);
+for (const { tiles, exit } of BRANCHES) {
+  tiles.forEach((tile, index) => { NEXT[tile] = tiles[index + 1] ?? exit; });
+}
 
 export const MAX_ROUNDS = 20;
 export const START_BONUS = 180;
@@ -37,14 +61,18 @@ const EVENTS = [
   ['拾得宝匣', 160], ['商会分红', 110], ['旅途补助', 70],
   ['驿道修缮', -80], ['货物损耗', -130], ['商会摊费', -180],
 ];
-const GROUPS = Array.from({ length: 8 }, (_, group) => BOARD.flatMap((tile, i) => tile.group === group ? [i] : []));
+const GROUPS = BOARD.reduce((groups, tile, index) => {
+  if (tile.kind === 'property') (groups[tile.group] ??= []).push(index);
+  return groups;
+}, []);
 const DICE_WAYS = [0, 0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1];
+const EVENT_FEE = -Math.min(...EVENTS.map(([, delta]) => delta));
 
 export function createGame() {
   return {
     players: Array.from({ length: 4 }, () => ({ cash: START_CASH, position: 0, bankrupt: false })),
     deeds: BOARD.map(tile => tile.kind === 'property' ? { owner: null, level: 0 } : null),
-    seat: 0, round: 1, phase: 'roll', dice: null, upgraded: false, result: null,
+    seat: 0, round: 1, phase: 'roll', dice: null, stepsLeft: 0, upgraded: false, result: null,
   };
 }
 
@@ -73,9 +101,37 @@ function upgradeActions(state) {
 
 export function legalActions(state) {
   if (state.phase === 'roll') return [{ type: 'roll' }];
+  if (state.phase === 'route') {
+    const { position } = state.players[state.seat];
+    return [NEXT[position], FORKS.get(position).tiles[0]].map(tile => ({ type: 'route', tile }));
+  }
   if (state.phase === 'purchase') return [{ type: 'buy' }, { type: 'pass' }];
   if (state.phase === 'manage') return [...upgradeActions(state), { type: 'end' }];
   return [];
+}
+
+// 未选路时停在首个有余步的岔口；选路后走完这次骰点，不在同一回合再次停下。
+function walk(from, steps, lane) {
+  const path = [];
+  let position = from;
+  let picked = false;
+  for (let i = 0; i < steps; i += 1) {
+    const fork = !picked && FORKS.get(position);
+    if (fork && lane === undefined) break;
+    position = fork && lane === 'inner' ? fork.tiles[0] : NEXT[position];
+    if (fork) picked = true;
+    path.push(position);
+  }
+  return path;
+}
+
+export function routePlans(state) {
+  if (state.phase !== 'route') return [];
+  const { position } = state.players[state.seat];
+  return legalActions(state).map((action, index) => {
+    const path = walk(position, state.stepsLeft, index ? 'inner' : 'outer');
+    return { action, name: index ? FORKS.get(position).name : '外街', path, to: path.at(-1) };
+  });
 }
 
 function finish(state, reason, survivors) {
@@ -128,22 +184,31 @@ function pay(state, amount, creditor, effect, effects) {
   nextTurn(state);
 }
 
-function roll(state, random, effects) {
+function facilityIncome(state, tile, cash) {
+  if (tile.kind === 'bank') return Math.max(0, Math.min(100, 300 - cash));
+  const holdings = state.deeds.filter(deed => deed?.owner === state.seat).length;
+  return Math.min(110, 35 + 15 * holdings);
+}
+
+function travel(state, path, steps, random, effects, dice) {
   const { seat } = state;
   const player = state.players[seat];
   const from = player.position;
-  const dice = [Math.floor(random() * 6) + 1, Math.floor(random() * 6) + 1];
-  const steps = dice[0] + dice[1];
-  const to = (from + steps) % BOARD.length;
-  state.dice = dice;
+  const to = path.at(-1) ?? from;
   player.position = to;
-  state.phase = 'manage';
-  effects.push({ type: 'move', seat, from, to, steps, dice });
-  if (from + steps >= BOARD.length) {
+  state.stepsLeft = steps - path.length;
+  state.phase = state.stepsLeft ? 'route' : 'manage';
+  effects.push({ type: 'move', seat, from, to, path, ...(dice && { dice }) });
+  if (path.includes(0)) {
     player.cash += START_BONUS;
     effects.push({ type: 'start', seat, amount: START_BONUS });
   }
+  if (!state.stepsLeft) land(state, to, random, effects);
+}
 
+function land(state, to, random, effects) {
+  const { seat } = state;
+  const player = state.players[seat];
   const tile = BOARD[to];
   if (tile.kind === 'tax') pay(state, tile.amount, null, { type: 'tax' }, effects);
   if (tile.kind === 'event') {
@@ -154,6 +219,11 @@ function roll(state, random, effects) {
       player.cash += delta;
       effects.push({ type: 'event', seat, name, delta });
     }
+  }
+  if (tile.kind === 'bank' || tile.kind === 'guild') {
+    const amount = facilityIncome(state, tile, player.cash);
+    player.cash += amount;
+    effects.push({ type: 'facility', seat, tile: to, amount, name: tile.name });
   }
   if (tile.kind === 'property') {
     const { owner } = state.deeds[to];
@@ -171,9 +241,18 @@ export function applyAction(state, action, random = Math.random) {
   const { seat } = state;
   const player = state.players[seat];
   switch (action.type) {
-    case 'roll':
-      roll(state, random, effects);
+    case 'roll': {
+      const dice = [Math.floor(random() * 6) + 1, Math.floor(random() * 6) + 1];
+      state.dice = dice;
+      const steps = dice[0] + dice[1];
+      travel(state, walk(player.position, steps), steps, random, effects, dice);
       break;
+    }
+    case 'route': {
+      const lane = action.tile === NEXT[player.position] ? 'outer' : 'inner';
+      travel(state, walk(player.position, state.stepsLeft, lane), state.stepsLeft, random, effects);
+      break;
+    }
     case 'buy': {
       const tile = player.position;
       player.cash -= BOARD[tile].price;
@@ -204,20 +283,27 @@ function rentIncrease(state, tile) {
   return BOARD[tile].rent * RENT_MULTIPLIER[state.deeds[tile].level + 1] - rentAt(state, tile);
 }
 
-function hardReserve(state) {
-  const { position } = state.players[state.seat];
-  const worstEventFee = -Math.min(...EVENTS.map(([, delta]) => delta));
+function expenseAt(state, index) {
+  const tile = BOARD[index];
+  const deed = state.deeds[index];
+  if (tile.kind === 'tax') return tile.amount;
+  if (tile.kind === 'event') return EVENT_FEE;
+  return deed && deed.owner !== null && deed.owner !== state.seat ? rentAt(state, index) : 0;
+}
+
+function arrivals(position, steps) {
+  const outer = walk(position, steps, 'outer');
+  const inner = walk(position, steps, 'inner');
+  const paths = outer.every((index, i) => index === inner[i]) ? [outer] : [outer, inner];
+  return paths.map(path => ({ index: path.at(-1), bonus: path.includes(0) ? START_BONUS : 0 }));
+}
+
+function hardReserve(state, position = state.players[state.seat].position) {
   let peak = 0;
   for (let steps = 2; steps <= 12; steps += 1) {
-    const index = (position + steps) % BOARD.length;
-    const tile = BOARD[index];
-    const deed = state.deeds[index];
-    let bill = 0;
-    if (tile.kind === 'tax') bill = tile.amount;
-    if (tile.kind === 'event') bill = worstEventFee;
-    if (deed && deed.owner !== null && deed.owner !== state.seat) bill = rentAt(state, index);
-    const startIncome = position + steps >= BOARD.length ? START_BONUS : 0;
-    peak = Math.max(peak, bill - startIncome);
+    // 已知有岔路可避开时，不把昂贵落点当作这一骰必交的租金。
+    const bills = arrivals(position, steps).map(({ index, bonus }) => expenseAt(state, index) - bonus);
+    peak = Math.max(peak, Math.min(...bills));
   }
   return Math.max(120, peak + 35);
 }
@@ -225,13 +311,15 @@ function hardReserve(state) {
 function expectedVisits(state) {
   const visits = BOARD.map(() => 0);
   const futureRounds = MAX_ROUNDS - state.round;
+  const weight = OUTER_SIZE + (BOARD.length - OUTER_SIZE) / 2;
   for (const [seat, player] of state.players.entries()) {
     if (seat === state.seat || player.bankrupt) continue;
     const rollsLeft = futureRounds + (seat > state.seat ? 1 : 0);
     if (rollsLeft === 0) continue;
-    for (let tile = 0; tile < BOARD.length; tile += 1) visits[tile] += (rollsLeft - 1) / BOARD.length;
+    for (let tile = 0; tile < BOARD.length; tile += 1) visits[tile] += (rollsLeft - 1) * (tile < OUTER_SIZE ? 1 : .5) / weight;
     for (let steps = 2; steps <= 12; steps += 1) {
-      visits[(player.position + steps) % BOARD.length] += DICE_WAYS[steps] / 36;
+      const options = arrivals(player.position, steps);
+      for (const { index } of options) visits[index] += DICE_WAYS[steps] / (36 * options.length);
     }
   }
   return visits;
@@ -249,12 +337,40 @@ function purchaseYield(state, tile, visits) {
   return value / land.price;
 }
 
+function chooseRoute(state, hard) {
+  const { cash } = state.players[state.seat];
+  const visits = hard ? expectedVisits(state) : null;
+  let best;
+  let bestScore = -Infinity;
+  for (const { action, path, to } of routePlans(state)) {
+    const tile = BOARD[to];
+    const bonus = path.includes(0) ? START_BONUS : 0;
+    const available = cash + bonus;
+    const outcomes = tile.kind === 'event' ? EVENTS.map(([, delta]) => delta)
+      : [tile.kind === 'bank' || tile.kind === 'guild' ? facilityIncome(state, tile, available) : -expenseAt(state, to)];
+    // 只读公开可能收支；避免破产比买下一块地更重要。
+    const net = outcomes.reduce((sum, delta) => sum + (available + delta < 0 ? -1600 : delta), 0) / outcomes.length;
+    const reserve = hard ? hardReserve(state, to) : 160;
+    const canBuy = state.deeds[to]?.owner === null && available >= tile.price;
+    const chance = canBuy ? hard
+      ? Math.min(90, purchaseYield(state, to, visits) * 55) * (available - tile.price >= reserve ? 1 : .3)
+      : 32 : 0;
+    const score = bonus + net + chance - (hard ? Math.max(0, reserve - available - net) * .45 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = action;
+    }
+  }
+  return best;
+}
+
 export function chooseAction(state, mode) {
   const legal = legalActions(state);
   if (legal.length < 2) return legal[0] ?? null;
   if (mode === 'easy') return legal[0];
 
   const hard = mode === 'hard';
+  if (state.phase === 'route') return chooseRoute(state, hard);
   const reserve = hard ? hardReserve(state) : 160;
   const { position, cash } = state.players[state.seat];
   if (!hard && state.phase === 'purchase') return cash - BOARD[position].price >= reserve ? legal[0] : legal[1];

@@ -1,4 +1,4 @@
-import { chooseAiAction, createMatch, TILE_NAMES, WINDS } from './engine.mjs';
+import { chooseAiAction, createMatch, TILE_NAMES, WALL_SIZE, WALL_STACKS_PER_SIDE, WINDS } from './engine.mjs';
 
 export const game = {
   title: '麻将',
@@ -64,6 +64,9 @@ const TILE_ART = TILE_NAMES.map((_, tile) => {
 
 const SEAT_AREAS = ['east', 'south', 'west', 'north'];
 const MELD_LABELS = { chi: '吃', peng: '碰', gangOpen: '明杠', gangClosed: '暗杠', gangAdded: '补杠' };
+const WALL_ORDER = [2, 1, 0, 3]; // 上、右、下、左，按环绕方向排槽。
+// 把连续的 53 个起手槽跨放在两边拐角，各边理完牌后仍有实牌；不移动任何引擎槽。
+const wallStackIndex = slot => Math.floor((slot + 26) % WALL_SIZE / 2);
 
 function tileFace(tile, { called = false, latest = false } = {}) {
   if (tile === null) return '<span class="mahjong-tile mahjong-tile--back" aria-hidden="true"></span>';
@@ -165,6 +168,13 @@ function riverMarkup(wind, seat) {
   </div>`;
 }
 
+function wallMarkup() {
+  const stacks = '<div class="mahjong-wall-stack"><i></i><i></i></div>'.repeat(WALL_STACKS_PER_SIDE);
+  return `<div class="mahjong-wall-ring" aria-hidden="true">${WALL_ORDER.map(seat =>
+    `<div class="mahjong-wall-side mahjong-wall-side--${SEAT_AREAS[seat]}">${stacks}</div>`,
+  ).join('')}</div>`;
+}
+
 export function mountGame(ui, mode) {
   const root = document.createElement('div');
   root.className = 'mahjong-table';
@@ -174,6 +184,7 @@ export function mountGame(ui, mode) {
   root.innerHTML = `<div class="mahjong-stage">
     ${WINDS.map(seatMarkup).join('')}
     <div class="mahjong-center">
+      ${wallMarkup()}
       ${WINDS.map(riverMarkup).join('')}
       <div class="mahjong-indicator"><span class="mahjong-wall"><i aria-hidden="true"></i>余牌 <b></b></span>
         <span class="mahjong-pending" hidden></span></div>
@@ -188,6 +199,7 @@ export function mountGame(ui, mode) {
   const center = root.querySelector('.mahjong-center');
   const wallMark = root.querySelector('.mahjong-wall i');
   const wall = root.querySelector('.mahjong-wall b');
+  const stacks = [...root.querySelectorAll('.mahjong-wall-stack')];
   const pending = root.querySelector('.mahjong-pending');
   const seats = Array.from(root.querySelectorAll('.mahjong-seat'), (node, seat) => {
     const portrait = node.querySelector('.mahjong-portrait');
@@ -230,20 +242,36 @@ export function mountGame(ui, mode) {
     slot.concealed.setAttribute('aria-label', `${text}张暗牌`);
   }
 
-  function revealDraw(view, seat) {
-    wall.textContent = view.wallLeft;
-    setConcealed(seats[seat], view.players[seat].concealed);
+  function showWall(start, left) {
+    const heights = new Uint8Array(stacks.length);
+    for (let slot = start; slot < start + left; slot++) heights[wallStackIndex(slot)]++;
+    for (const [index, stack] of stacks.entries()) {
+      const height = `${heights[index]}`;
+      if (stack.dataset.height !== height) stack.dataset.height = height;
+    }
+    wall.textContent = left;
+  }
+
+  function liftWallTile(slot) {
+    const stack = stacks[wallStackIndex(slot)];
+    const height = Number(stack.dataset.height);
+    // 背牌并无可见身份，两端都先从被消耗的实墩抽走露在最上面那层。
+    const box = rect(stack.children[height - 1]);
+    stack.dataset.height = height - 1;
+    wall.textContent = Number(wall.textContent) - 1;
+    return box;
   }
 
   function render(view) {
     const { phase, last } = view;
-    // 同一批最多一次摸牌；先显示这张牌仍在墙内时的公开张数，再随落点推进。
+    const dealing = view.events[0]?.kind === 'deal';
     const drawingSeat = view.events.find(event => event.kind === 'draw')?.seat;
+    if (dealing) showWall(0, WALL_SIZE);
     const latest = last ? `${last.seat}:${last.index}:${last.tile}` : '';
     const previousScroll = rivers.map(({ tiles }) => tiles.scrollTop);
     for (const [seat, player] of view.players.entries()) {
       const slot = seats[seat];
-      setConcealed(slot, player.concealed - Number(seat === drawingSeat));
+      setConcealed(slot, dealing ? 0 : player.concealed - Number(seat === drawingSeat));
       updateMarkup(slot.melds, player.melds.map(meld => {
         const called = meld.tiles.indexOf(meld.taken);
         const source = meld.source === undefined ? '' : ` · ${WINDS[meld.source]}家${TILE_NAMES[meld.taken]}`;
@@ -257,7 +285,6 @@ export function mountGame(ui, mode) {
         latest: last?.seat === seat && last.index === index,
       })).join(''));
     }
-    wall.textContent = view.wallLeft + Number(drawingSeat !== undefined);
     pending.hidden = phase !== 'claim';
     updateMarkup(pending, phase === 'claim' ? `<b>${WINDS[last.seat]}家待应</b>${tileFace(last.tile)}` : '');
     renderInteraction(view);
@@ -329,44 +356,63 @@ export function mountGame(ui, mode) {
       if (index < 0) throw new Error('公开手牌缺少移出的牌槽');
       return before.hand.splice(index, 1)[0].box;
     };
-    const wallBox = rect(wallMark);
-    const steps = view.events.map(({ kind, seat, riverIndex, meldIndex }) => {
+    const steps = view.events.map(({ kind, seat, source: drawSource, slot: wallSlot, riverIndex, meldIndex }) => {
       // 先遮住已提交的落点，让同批后续事件也只在各自落地时出现。
       function land(face, from, node, options, flip = false) {
         mask.add(node);
         const to = rect(node);
         return async fx => {
-          await fx.fly(flightTile(kind, face), from, to, options);
+          if (fx.cancelled) return;
+          const origin = typeof from === 'function' ? from() : from;
+          await fx.fly(flightTile(kind, face), origin, to, options);
           if (fx.cancelled) return;
           node.classList.remove('mahjong-arriving');
           if (flip) await flipTile(fx, node);
         };
       }
       if (kind === 'deal') {
-        const tiles = Array.from(hand.children, (node, index) => land(null, wallBox, node, {
-          duration: 230, delay: index * 16, lift: 17 + index % 3 * 5, tilt: index % 2 ? 9 : -9,
-        }, true));
-        const others = seats.slice(1).map((slot, index) => async fx => {
-          await fx.fly(flightTile(kind, null), wallBox, rect(slot.mark), {
-            duration: 240, delay: 28 + index * 49, lift: 24, toScale: 1.45,
-          });
-          await pulse(fx, slot.concealed, 125);
+        // 本席按引擎发牌次序飞向理好的槽；第 53 张单独落到庄家的摸牌位。
+        const ownSlots = [];
+        view.hand.slice(0, -1).map((tile, dealIndex) => ({ tile, dealIndex }))
+          .sort((left, right) => left.tile - right.tile)
+          .forEach(({ dealIndex }, index) => { ownSlots[dealIndex] = hand.children[index]; });
+        ownSlots.push(hand.lastElementChild);
+        const landed = seats.map(() => 0);
+        const deals = Array.from({ length: WALL_SIZE - view.wallLeft }, (_, index) => {
+          const recipient = index % seats.length;
+          const slot = seats[recipient];
+          const from = () => liftWallTile(WALL_SIZE - 1 - index);
+          const play = recipient === 0
+            ? land(null, from, ownSlots[Math.floor(index / seats.length)], {
+              duration: 215, lift: 20, tilt: -9,
+            }, true)
+            : fx => fx.fly(flightTile(kind, null), from(), rect(slot.mark), {
+              duration: 215, lift: 20, tilt: 9, toScale: 1.4,
+            });
+          return async fx => {
+            await fx.wait(75 + index * 10);
+            if (fx.cancelled) return;
+            await play(fx);
+            if (!fx.cancelled) setConcealed(slot, ++landed[recipient]);
+          };
         });
-        return fx => Promise.all([...tiles, ...others].map(play => play(fx)));
+        return fx => Promise.all(deals.map(play => play(fx)));
       }
       if (kind === 'draw') {
-        const drawn = seat === 0 && land(null, wallBox, hand.lastElementChild, { duration: 195, lift: 24, tilt: -9 }, true);
+        const from = () => liftWallTile(wallSlot);
+        const tilt = drawSource === 'supplement' ? 10 : -10;
+        const drawn = seat === 0 && land(null, from, hand.lastElementChild, { duration: 195, lift: 24, tilt }, true);
         return async fx => {
+          const slot = seats[seat];
           if (drawn) {
             await drawn(fx);
-            if (!fx.cancelled) revealDraw(view, seat);
+            if (!fx.cancelled) setConcealed(slot, view.players[seat].concealed);
             return;
           }
-          const slot = seats[seat];
           const mark = rect(slot.mark);
-          await fx.fly(flightTile(kind, null), wallBox, mark, { duration: 190, lift: 28, tilt: 10, toScale: 1.55 });
+          await fx.fly(flightTile(kind, null), from(), mark, { duration: 190, lift: 28, tilt, toScale: 1.55 });
           if (fx.cancelled) return;
-          revealDraw(view, seat);
+          setConcealed(slot, view.players[seat].concealed);
           await Promise.all([
             pulse(fx, slot.concealed, 100),
             fx.burst(mark, { color: CELADON, count: 1, radius: 11, duration: 104 }),
@@ -425,7 +471,7 @@ export function mountGame(ui, mode) {
         return fx => Promise.all([
           pulse(fx, wallMark, 210),
           fx.animate(center, [{ opacity: 1 }, { opacity: .76, offset: .38 }, { opacity: 1 }], { duration: 310 }),
-          fx.burst(wallBox, { color: CELADON, count: 2, radius: 48, duration: 300 }),
+          fx.burst(rect(wallMark), { color: CELADON, count: 2, radius: 48, duration: 300 }),
         ]);
       }
       throw new Error(`未知麻将表现事件：${kind}`);
@@ -543,7 +589,14 @@ export function mountGame(ui, mode) {
   function complete(view) {
     busy = false;
     const draw = view.events.find(event => event.kind === 'draw');
-    if (draw) revealDraw(view, draw.seat);
+    if (view.events[0]?.kind === 'deal') {
+      showWall(view.wallStart, view.wallLeft);
+      view.players.forEach((player, seat) => setConcealed(seats[seat], player.concealed));
+    } else if (draw) {
+      // 尺寸变化、减少动效或切屏取消时，仍以已提交的同一墙端为准。
+      showWall(view.wallStart, view.wallLeft);
+      setConcealed(seats[draw.seat], view.players[draw.seat].concealed);
+    }
     renderInteraction(view);
     const outcome = view.result;
     if (!outcome) {
