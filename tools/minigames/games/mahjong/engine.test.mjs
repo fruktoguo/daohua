@@ -99,6 +99,8 @@ test('全副 136 张开局，东家先打；四面子一对及七种对子才按
   assert.equal(match.act(1, discard(match.view(1).hand[0])), false);
   assert.equal(match.act(0, discard(99)), false);
   assert.deepEqual(match.view(0), east);
+  play(match, 0, discard(30));
+  assert.deepEqual(match.view(0).events, [{ kind: 'discard', seat: 0, riverIndex: 0 }, { kind: 'draw', seat: 1 }]);
   assert.equal(isWinning([0, 0, 0, 1, 2, 3, 9, 10, 11, 33, 33, 33, 32, 32]), true);
   assert.equal(isWinning([0, 1, 2, 9, 10, 11, 18, 19, 20, 31, 31], 1), true);
   assert.equal(isWinning([...sevenWait(3), 3]), true);

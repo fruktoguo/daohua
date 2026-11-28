@@ -307,8 +307,8 @@ export function mountGame(ui, mode) {
       const endPitch = 720 * direction - targetPitch, endYaw = 720 * direction - targetYaw;
       await fx.animate(cube, [
         { transform: diePose(-pitch, -yaw), offset: 0 },
-        { transform: diePose(-pitch + 156 * direction, -yaw + 118 * direction, 25 * direction, -13 * direction, -19, 1.16), offset: .29 },
-        { transform: diePose(endPitch - 175 * direction, endYaw - 144 * direction, -17 * direction, -18 * direction, -11, 1.22), offset: .64 },
+        { transform: diePose(-pitch + 156 * direction, -yaw + 118 * direction, 25 * direction, index ? 14 : -6, -31, 1.16), offset: .29 },
+        { transform: diePose(endPitch - 175 * direction, endYaw - 144 * direction, -17 * direction, index ? 18 : -8, -19, 1.22), offset: .64 },
         { transform: diePose(endPitch + 12 * direction, endYaw - 14 * direction, 7 * direction, -3 * direction, 4, .93), offset: .88 },
         { transform: diePose(endPitch, endYaw), offset: 1 },
       ], { duration: (index ? 505 : 440) * pace, easing: 'ease-out' });
@@ -415,7 +415,7 @@ export function mountGame(ui, mode) {
       timer = setTimeout(() => {
         timer = undefined;
         if (!inactive()) void run(chooseAction(state, mode));
-      }, state.phase === 'roll' ? 360 : 270);
+      }, state.phase === 'roll' ? 260 : 140);
     }
   }
 

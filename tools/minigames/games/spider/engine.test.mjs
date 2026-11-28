@@ -132,10 +132,9 @@ test('同一排补牌按列保留收组前落点，再记录组槽与露出的�
   const firstAce = card(1), secondAce = card(1)
   const spare = [...run(), ...run()]
   const row = [firstAce, ...spare.slice(11, 14), secondAce, ...spare.slice(14, 19)]
-  const piles = Array.from({ length: 10 }, (_, i) => pile([spare[3 + i - Number(i > 0) - Number(i > 4)]]))
-  piles[0] = pile(first, spare.slice(0, 2))
-  piles[4] = pile(second, [spare[2]])
-  piles[9].hidden = spare.slice(19)
+  const filler = spare.slice(3, 11).map(top => pile([top]))
+  const piles = [pile(first, spare.slice(0, 2)), ...filler.slice(0, 3), pile(second, [spare[2]]), ...filler.slice(3)]
+  piles.at(-1).hidden = spare.slice(19)
   const before = state(piles, row.slice().reverse(), done)
   assertConserved(before, ['spade'])
 

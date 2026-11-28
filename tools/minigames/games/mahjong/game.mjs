@@ -293,7 +293,7 @@ export function mountGame(ui, mode) {
         }, true));
         const others = seats.slice(1).map((slot, index) => async fx => {
           await fx.fly(flightTile(kind, null), wallBox, rect(slot.mark), {
-            duration: 240, delay: 28 + index * 49, lift: 24,
+            duration: 240, delay: 28 + index * 49, lift: 24, toScale: 1.45,
           });
           await pulse(fx, slot.concealed, 125);
         });
@@ -303,8 +303,12 @@ export function mountGame(ui, mode) {
         if (seat === 0) return land(null, wallBox, hand.lastElementChild, { duration: 195, lift: 24, tilt: -9 }, true);
         return async fx => {
           const slot = seats[seat];
-          await fx.fly(flightTile(kind, null), wallBox, rect(slot.mark), { duration: 190, lift: 28, tilt: 10 });
-          await pulse(fx, slot.concealed, 100);
+          const mark = rect(slot.mark);
+          await fx.fly(flightTile(kind, null), wallBox, mark, { duration: 190, lift: 28, tilt: 10, toScale: 1.55 });
+          await Promise.all([
+            pulse(fx, slot.concealed, 100),
+            fx.burst(mark, { color: CELADON, count: 1, radius: 11, duration: 104 }),
+          ]);
         };
       }
       if (kind === 'discard') {
@@ -354,12 +358,15 @@ export function mountGame(ui, mode) {
           fx.burst(rect(winner), { color: '#ffda91', count: 8, radius: 46, duration: 285, delay: 62 }),
         ]);
       }
-      // 流局从空牌墙发出冷色余波，牌河不移动、不翻开暗手。
-      return fx => Promise.all([
-        pulse(fx, wallMark, 210),
-        fx.animate(center, [{ opacity: 1 }, { opacity: .76, offset: .38 }, { opacity: 1 }], { duration: 310 }),
-        fx.burst(wallBox, { color: CELADON, count: 2, radius: 48, duration: 300 }),
-      ]);
+      if (kind === 'exhaust') {
+        // 流局从空牌墙发出冷色余波，牌河不移动、不翻开暗手。
+        return fx => Promise.all([
+          pulse(fx, wallMark, 210),
+          fx.animate(center, [{ opacity: 1 }, { opacity: .76, offset: .38 }, { opacity: 1 }], { duration: 310 }),
+          fx.burst(wallBox, { color: CELADON, count: 2, radius: 48, duration: 300 }),
+        ]);
+      }
+      throw new Error(`未知麻将表现事件：${kind}`);
     });
 
     const sortAt = view.events.findIndex(event => event.seat === 0 && (

@@ -47,15 +47,15 @@ function faceArt(rank, suit) {
   return `<svg class="spider-art" viewBox="0 0 76 108" aria-hidden="true">${art}</svg>`
 }
 
-const faces = new Map(Object.keys(SUITS).map((suit) => [suit, Array.from({ length: 13 }, (_, i) => {
-  const rank = i + 1
-  return `${faceArt(rank, suit)}<span class="spider-corner" aria-hidden="true">${rankLabel(rank)}${suitIcon(suit)}</span>`
-})]))
+const corner = (rank, suit) => `<span class="spider-corner" aria-hidden="true">${rankLabel(rank)}${suitIcon(suit)}</span>`
+const faces = new Map(Object.keys(SUITS).map(suit => [suit, Array.from({ length: 13 }, (_, i) =>
+  faceArt(i + 1, suit) + corner(i + 1, suit))]))
 
 const backMarkup = '<span class="spider-back" data-e2e="back" aria-hidden="true"></span>'
 const pendingMarkup = '<span class="spider-card" data-spider-pending aria-hidden="true"><span class="spider-card-back"></span></span>'
 const emptyMarkup = '<button type="button" class="spider-empty" data-e2e="empty" aria-label="空列"></button>'
-const paper = ({ suit, rank }) => `<span class="spider-paper">${faces.get(suit)[rank - 1]}</span>`
+const paper = ({ suit, rank }, covered = false) =>
+  `<span class="spider-paper">${covered ? corner(rank, suit) : faces.get(suit)[rank - 1]}</span>`
 
 function frontMarkup(card, index, movable = false) {
   const { suit, rank } = card
@@ -82,8 +82,9 @@ function stackFlight(cards, { height, step }, kind) {
   visual.dataset.e2e = `spider-${kind}-flight`
   const lap = 100 * step / height
   visual.style.setProperty('--spider-stack-card', `${100 - lap * (cards.length - 1)}%`)
+  visual.style.setProperty('--spider-stack-lap', `${lap}%`)
   visual.innerHTML = cards.map((card, i) =>
-    `<span class="spider-stack-cover" data-suit="${card.suit}" style="--spider-stack-top:${lap * i}%;--spider-stack-lap:${lap}%">${paper(card)}</span>`).join('')
+    `<span class="spider-stack-cover" data-suit="${card.suit}" style="--spider-stack-top:${lap * i}%">${paper(card, i < cards.length - 1)}</span>`).join('')
   return visual
 }
 
@@ -110,6 +111,7 @@ export function mountGame(ui, mode) {
   let state = createGame(mode)
   let phase, selected, hint, rejected, message
   let busy = false, drag = null, suppressClick = false
+  const heldPiles = new Set()
   tableau.innerHTML = state.columns.map((_, col) =>
     `<div class="spider-pile" data-e2e="column" data-col="${col}" role="group"></div>`).join('')
   sets.innerHTML = '<span class="spider-set"></span>'.repeat(8)
@@ -185,6 +187,13 @@ export function mountGame(ui, mode) {
     message = ''
   }
 
+  function holdScrollHeight(pile) {
+    if (!tableau.scrollTop || heldPiles.has(pile)) return
+    // 临时保留卷动区长度，收组自身不触发滚动取消；用户主动滚动仍立即中断。
+    pile.style.minHeight = `${pile.getBoundingClientRect().height}px`
+    heldPiles.add(pile)
+  }
+
   async function present(kind, action, finish) {
     busy = true
     root.dataset.spiderAction = kind
@@ -193,10 +202,12 @@ export function mountGame(ui, mode) {
       await ui.motion.run(action)
     } finally {
       if (!ui.motion.disposed && root.isConnected) {
+        for (const pile of heldPiles) pile.style.removeProperty('min-height')
+        heldPiles.clear()
         busy = false
         delete root.dataset.spiderAction
         root.removeAttribute('aria-busy')
-        finish()
+        finish?.()
       }
     }
   }
@@ -244,6 +255,7 @@ export function mountGame(ui, mode) {
 
   async function flyMove(fx, { from, to }, visual, cards, origin) {
     const [source, target] = visual.placements
+    holdScrollHeight(piles[from])
     drawPile(from, source.hidden, source.cards)
     drawPile(to, target.hidden, target.cards)
     const pile = piles[to]
@@ -269,13 +281,17 @@ export function mountGame(ui, mode) {
       // 同尺寸的飞行层保留整串构图；入槽时围绕真实组槽中心缩小。
       const landing = { ...origin, left: target.left + (target.width - origin.width) / 2,
         top: target.top + (target.height - origin.height) / 2 }
+      const under = group[0].previousElementSibling
+      if (under?.matches('.spider-card')) under.dataset.spiderPreview = ''
       group.forEach(card => { card.dataset.spiderLifted = '' })
       await fx.fly(stackFlight(cards, origin, 'collect'), origin, landing, {
         duration: 305, lift: 42, tilt: -13, fromScale: 1,
         toScale: Math.min(target.width / origin.width, target.height / origin.height),
       })
       if (fx.cancelled) return
+      holdScrollHeight(pile)
       group.forEach(card => card.remove())
+      under?.removeAttribute('data-spider-preview')
       if (!pile.lastElementChild) pile.innerHTML = emptyMarkup
       drawGroups(slot + 1)
       pulses.push(fx.burst(target, { count: 3, radius: 15, duration: 185 }))
@@ -348,7 +364,7 @@ export function mountGame(ui, mode) {
         from.forEach(card => card.removeAttribute('data-spider-lifted'))
       }
       await feedback
-    }, () => {})
+    })
   }
 
   function tryMove(move, lifted) {
@@ -386,7 +402,7 @@ export function mountGame(ui, mode) {
   }
 
   function onPointerDown(event) {
-    if (!event.isPrimary || event.button !== 0) return
+    if (!event.isPrimary || event.button !== 0 || drag?.visual) return
     suppressClick = false
     if (busy || phase !== 'playing') return
     const card = event.target.closest('[data-spider-movable]')
@@ -402,6 +418,7 @@ export function mountGame(ui, mode) {
 
   function onPointerMove(event) {
     if (event.pointerId !== drag?.id) return
+    if (busy || !(event.buttons & 1)) return releaseDrag()
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y
     if (!drag.visual) {
       if (Math.hypot(dx, dy) < 6) return
@@ -413,7 +430,8 @@ export function mountGame(ui, mode) {
       const cols = piles.map(pile => pile.getBoundingClientRect())
       const cuts = cols.slice(1).map(({ left }, i) => (cols[i].right + left) / 2)
       const visual = stackFlight(cards, rect, 'drag')
-      visual.style.cssText += `;left:${rect.left - bounds.left}px;top:${rect.top - bounds.top}px;width:${rect.width}px;height:${rect.height}px`
+      Object.assign(visual.style, { left: `${rect.left - bounds.left}px`, top: `${rect.top - bounds.top}px`,
+        width: `${rect.width}px`, height: `${rect.height}px` })
       visual.setAttribute('aria-hidden', 'true')
       root.setPointerCapture(event.pointerId)
       clearChoices()
