@@ -68,7 +68,7 @@ export const LeaderboardGlyph = memo(function LeaderboardGlyph({
 /**
  * 排行榜最高名次荣誉徽标组件 (`LeaderboardRankBadge`)。
  *
- * - `variant="chat"`：传音行头紧凑胶囊 `[图腾 #N]`，悬停展示完整榜名与名次（如「境界榜 第 1 名」）；
+ * - `variant="chat"`：传音行头紧凑胶囊 `[图腾 N]`（纯数字不带 `#`），悬停展示完整榜名与名次（如「境界榜 第 1 名」）；
  * - `variant="guide"`：道友攻略作者头衔胶囊 `[图腾 榜名 #N]`。
  */
 export const LeaderboardRankBadge = memo(function LeaderboardRankBadge({
@@ -99,7 +99,7 @@ export const LeaderboardRankBadge = memo(function LeaderboardRankBadge({
         className={`chat-rank-capsule is-${tier}`}
       >
         <LeaderboardGlyph boardId={badge.boardId} size={13} />
-        <span className="chat-rank-num">#{badge.rank}</span>
+        <span className="chat-rank-num">{badge.rank}</span>
       </span>
     </FloatingTooltip>
   )
