@@ -71,6 +71,24 @@
 .monopoly-seat-name { font-size: clamp(10px, 2.7cqmin, 14px); white-space: nowrap; }
 .monopoly-cash { color: #f4dfaa; font-size: clamp(9px, 2.5cqmin, 12px); font-weight: 650; }
 .monopoly-holdings { margin-inline-start: auto; color: var(--monopoly-muted); font-size: 9px; white-space: nowrap; }
+.monopoly-seat:has(.monopoly-wallet-delta) .monopoly-holdings { visibility: hidden; }
+.monopoly-wallet-delta {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 3px;
+  top: 50%;
+  padding: 2px 4px;
+  border: 1px solid color-mix(in srgb, currentColor 70%, transparent);
+  border-radius: 3px;
+  background: #16251d;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+:is(.monopoly-wallet-delta, .monopoly-receipt strong)[data-change='debit'] { color: #ffab97; }
+:is(.monopoly-wallet-delta, .monopoly-receipt strong)[data-change='credit'] { color: #91f1c5; }
 
 .monopoly-board {
   position: relative;
@@ -440,7 +458,10 @@
 .monopoly-deed { grid-area: deed; display: grid; align-content: center; align-self: stretch; gap: 2px; min-inline-size: 0; }
 .monopoly-deed-name { color: #f7e6b4; font-size: clamp(13px, 3.8cqmin, 18px); line-height: 1.12; }
 .monopoly-deed-meta { color: #d4e3ce; font-size: clamp(10px, 2.65cqmin, 12px); line-height: 1.18; }
-.monopoly-log { grid-area: log; align-self: center; max-inline-size: 100%; min-block-size: 1.25em; color: #d4dfca; font-size: clamp(10px, 2.65cqmin, 12px); line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.monopoly-log { grid-area: log; display: grid; gap: 1px; align-self: center; justify-self: stretch; min-inline-size: 0; min-block-size: 1.25em; color: #d4dfca; font-size: clamp(10px, 2.65cqmin, 12px); line-height: 1.25; }
+.monopoly-log-entry { display: flex; justify-content: center; align-items: baseline; gap: 3px; min-inline-size: 0; white-space: nowrap; }
+.monopoly-log-entry > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.monopoly-log-entry > b { flex: none; color: #f8e2a9; }
 .monopoly-actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; min-block-size: 35px; }
 
 .monopoly-action {
@@ -465,6 +486,7 @@
 .monopoly-primary { background: linear-gradient(145deg, #f1d995, #c5a554); border-color: #f1d895; color: #23352a; }
 .monopoly-action:is([data-e2e='buy'], [data-e2e='upgrade']) { padding-inline: 6px; }
 .monopoly-action-cost { font-size: .82em; }
+.monopoly-table[data-moving] .monopoly-action-cost { visibility: hidden; }
 .monopoly-route {
   flex-direction: column;
   gap: 2px;
@@ -525,7 +547,84 @@
 }
 
 .monopoly-flash[data-effect='step'] { inset: auto 2px 2px; block-size: 35%; }
+.monopoly-flash[data-effect='pass-gate'] { inset: auto 2px 2px; block-size: 44%; font-size: 14px; }
 .monopoly-seat > .monopoly-flash { justify-items: end; padding-inline-end: 4px; }
+
+/* 短回执和印章在同一可见层，不随镜头缩放，也不改变棋盘或操作的命中。 */
+.monopoly-event-layer {
+  position: absolute;
+  z-index: 42;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+/* 收据优先于查阅卡，演出结束后原查阅目标仍可见。 */
+.monopoly-event-layer:has(.monopoly-receipt) ~ .monopoly-info { visibility: hidden; }
+.monopoly-receipt {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  inline-size: max-content;
+  padding: 4px 7px 4px 5px;
+  border: 1px solid color-mix(in srgb, var(--monopoly-event-ink) 72%, #344238);
+  border-inline-start: 2px solid var(--monopoly-event-ink);
+  border-radius: 4px;
+  background: linear-gradient(135deg, #26382b, #10231e 65%, #162a21);
+  box-shadow: 0 3px 12px #081712ac, inset 0 0 7px #e3c98718;
+  opacity: 0;
+}
+.monopoly-receipt-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  box-sizing: border-box;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: var(--monopoly-event-ink);
+  background: #111e19;
+  box-shadow: inset 0 0 5px color-mix(in srgb, currentColor 38%, transparent);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 800;
+}
+.monopoly-receipt-copy { display: grid; gap: 1px; min-inline-size: 0; }
+.monopoly-receipt-copy b { color: #f7e9c6; font-size: 13px; line-height: 1.05; white-space: nowrap; }
+.monopoly-receipt-copy small { overflow: hidden; color: #c4d5c1; font-size: 10px; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.monopoly-receipt strong {
+  flex: none;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: #0e1a16;
+  color: #d6dfce;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.monopoly-settlement-seal {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inline-size: var(--seal-size);
+  block-size: var(--seal-size);
+  box-sizing: border-box;
+  border: 3px double currentColor;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 13%, #14241d);
+  box-shadow: 0 0 12px -3px currentColor;
+  font-size: calc(var(--seal-size) * .50);
+  font-weight: 850;
+  font-style: normal;
+  line-height: 1;
+  opacity: 0;
+}
+.monopoly-settlement-seal:is([data-event='start'], [data-event='facility'], [data-event='event']) { border-radius: 50%; }
+.monopoly-settlement-seal[data-event='tax'] { border: 2px dashed currentColor; }
+.monopoly-settlement-seal[data-event='rent'] { border-width: 1px; border-radius: 28% 5%; }
 
 /* 飞行筹码位于桌面动效层，不继承玩法根节点的样式。 */
 .monopoly-motion-chip {
@@ -535,13 +634,12 @@
   block-size: 100%;
   box-sizing: border-box;
   border: 1px solid currentColor;
-  border-radius: 999px;
+  border-radius: 50%;
   background: linear-gradient(155deg, #324b35, #152a22);
   box-shadow: 0 2px 6px #081711bb, inset 0 0 4px currentColor;
-  font: 800 11px/1 var(--font-ui, system-ui, sans-serif);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
+.monopoly-motion-chip svg { inline-size: 80%; block-size: 80%; fill: none; stroke: currentColor; }
+.monopoly-motion-chip svg path { fill: currentColor; }
 
 @container gamefield ((min-width: 460px) and (max-height: 475px))
   or ((min-width: 375px) and (max-height: 300px) and (aspect-ratio > 7/5)) {

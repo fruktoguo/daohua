@@ -1,5 +1,6 @@
 import { applyAction, BOARD, BRANCHES, chooseAction, createGame, legalActions, MAX_ROUNDS, OUTER_SIZE, rentAt, routePlans, START_BONUS } from './engine.mjs';
 import { clamp, localDelta, mountCamera } from './camera.mjs';
+import { EVENT, EXPENSE, GOLD, INCOME, mountEventScene, settlementCue } from './event-scene.mjs';
 import { mountMapInfo } from './map-info.mjs';
 import { buildingArt, landmarkArt, terrainArt } from './map-art.mjs';
 import { createTerrain, pointList, roadSegment, traceRoads } from './terrain.mjs';
@@ -15,7 +16,6 @@ const SEAT_COLORS = ['#f5ca75', '#5de3c7', '#a8bdf8', '#f09ab4'];
 const GROUP_COLORS = ['#c58c60', '#b1db82', '#e7916a', '#61c6ab', '#be9edc', '#ed777e', '#d7bd68', '#83b7ea', '#b0a762', '#c99ed0'];
 const DOTS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
 const DIE_AXES = [[0, 0], [0, 0], [0, 90], [90, 0], [-90, 0], [0, -90], [0, 180]];
-const GOLD = '#f4d78b', INCOME = '#75e9ba', EXPENSE = '#f59580', EVENT = '#d3b0ff';
 const terrain = createTerrain();
 const groundArt = terrainArt(terrain);
 
@@ -50,7 +50,7 @@ async function light(fx, flash, { kind, color, duration, delay = 0, mark = '' })
 }
 
 function chipRect([x, y]) {
-  return { left: x - 20, top: y - 9, width: 40, height: 18 };
+  return { left: x - 11, top: y - 11, width: 22, height: 22 };
 }
 
 function midpoint(node) {
@@ -149,8 +149,8 @@ export function mountGame(ui, mode) {
         <div class="monopoly-log" data-e2e="monopoly-log" role="status"></div>
         <div class="monopoly-actions" role="group" aria-label="回合操作" tabindex="-1">
           <button type="button" class="monopoly-action monopoly-primary" data-e2e="roll">掷骰</button>
-          <button type="button" class="monopoly-action monopoly-route" data-e2e="route-outer" data-lane="outer" hidden><span></span><span class="monopoly-route-to"></span></button>
-          <button type="button" class="monopoly-action monopoly-route" data-e2e="route-inner" data-lane="inner" hidden><span></span><span class="monopoly-route-to"></span></button>
+          <button type="button" class="monopoly-action monopoly-route" data-e2e="route-outer" data-lane="outer" hidden><span></span><span class="monopoly-route-to"><span></span><span class="monopoly-action-cost" hidden></span></span></button>
+          <button type="button" class="monopoly-action monopoly-route" data-e2e="route-inner" data-lane="inner" hidden><span></span><span class="monopoly-route-to"><span></span><span class="monopoly-action-cost" hidden></span></span></button>
           <button type="button" class="monopoly-action monopoly-primary" data-e2e="buy"><span>买地</span><span class="monopoly-action-cost" hidden></span></button>
           <button type="button" class="monopoly-action" data-e2e="pass">略过</button>
           <button type="button" class="monopoly-action monopoly-primary" data-e2e="upgrade"><span>升级</span><span class="monopoly-action-cost" hidden></span></button>
@@ -307,6 +307,7 @@ export function mountGame(ui, mode) {
       rows: [['邻近', nearby.map(index => BOARD[index].name).join(' · ')]] } });
   }
   ui.field.append(root);
+  const eventScene = mountEventScene(ui.field, viewport);
   const mapInfo = mountMapInfo(ui.field, viewport, node => mapItems.get(node).info, node => camera.reveal(mapItems.get(node).site));
   const camera = mountCamera(viewport, map, find('.monopoly-map-tools'), {
     changing() { mapInfo.hide(); ui.motion.cancel(); },
@@ -371,7 +372,10 @@ export function mountGame(ui, mode) {
         button.dataset.tile = plan.action.tile;
         label.textContent = plan.name;
         const destination = BOARD[plan.to];
-        to.textContent = `${destination.name}${destination.kind === 'tax' ? ` ${cellValue(destination)}` : ''}`;
+        const [name, cost] = to.children;
+        name.textContent = destination.name;
+        cost.textContent = ` ${cellValue(destination)}`;
+        cost.hidden = destination.kind !== 'tax';
       }
       const purchase = state.phase === 'purchase' ? BOARD[state.players[state.seat].position] : undefined;
       setActionTarget(buyButton, '买地', purchase, purchase?.price);
@@ -445,27 +449,38 @@ export function mountGame(ui, mode) {
     }
   }
 
-  function showEffects(effects) {
-    const main = effects.filter(effect => effect.type !== 'move');
-    if (main.length === 0) {
-      const move = effects.find(effect => effect.type === 'move');
-      if (move) log.textContent = `${seatName(move.seat)} · ${BOARD[move.to].name}`;
-      return;
-    }
-    const actor = seatName(main[0].seat);
-    log.textContent = `${actor} · ${main.map(effect => {
-      switch (effect.type) {
-        case 'start': return `起点 +${effect.amount}`;
-        case 'tax': return `缴税 −${effect.paid}`;
-        case 'rent': return `付租 −${effect.paid}`;
-        case 'event': return `${effect.name} ${effect.delta > 0 ? `+${effect.delta}` : `−${effect.paid}`}`;
-        case 'facility': return `${effect.name} +${effect.amount}`;
-        case 'bankruptcy': return '破产';
-        case 'buy': return `购入${BOARD[effect.tile].name} −${effect.amount}`;
-        case 'upgrade': return `${BOARD[effect.tile].name}升至${effect.level}级 −${effect.amount}`;
+  function writeLog(entries) {
+    log.replaceChildren(...entries.map(([label, value]) => {
+      const row = document.createElement('span');
+      row.className = 'monopoly-log-entry';
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      row.append(caption);
+      if (value) {
+        const amount = document.createElement('b');
+        amount.textContent = value;
+        row.append(' ', amount);
       }
-    }).join(' · ')}`;
-    ui.play(main.some(effect => effect.type === 'buy') ? 'deal' : 'score');
+      return row;
+    }));
+    log.title = entries.map(entry => entry.join(' ')).join(' · ');
+  }
+
+  const effectTile = (effect, move) => effect.type === 'start' ? 0 : effect.tile ?? move.to;
+
+  function showEffects(effects, move, pass, arrivalNote) {
+    const main = effects.filter(effect => effect.type !== 'move');
+    const rows = main.map(effect => {
+      const player = seatName(effect.seat);
+      if (effect.type === 'bankruptcy') return [`破产 · ${player}`];
+      const cue = settlementCue(effect, BOARD[effectTile(effect, move)], seatName);
+      return [effect.type === 'rent' ? cue.label : `${cue.label} · ${player}`, cue.result];
+    });
+    const note = pass || arrivalNote;
+    if (note) rows.push([`${note.title} · ${BOARD[note.tile].name}`]);
+    if (!rows.length && move) rows.push([`${seatName(move.seat)} · ${BOARD[move.to].name}`]);
+    if (rows.length) writeLog(rows);
+    if (main.length) ui.play(main.some(effect => effect.type === 'buy') ? 'deal' : 'score');
   }
 
   async function tumbleDice(fx, previous, values, pace) {
@@ -496,45 +511,103 @@ export function mountGame(ui, mode) {
     if (!fx.cancelled) renderDice();
   }
 
-  function animateTransfer(fx, effect, tile, pace, delay = 0) {
-    const actor = badges[effect.seat];
+  function visibleLot(frame, tile) {
+    const cameraFrame = camera.frame();
+    const point = cameraFrame.screen(cells[tile].site);
+    return frame.visible(point) && cameraFrame.visible(point) ? point : undefined;
+  }
+
+  async function animateNote(fx, cue, tile, duration) {
+    if (fx.cancelled) return;
+    const frame = eventScene.measure();
+    const point = visibleLot(frame, tile);
+    const slip = eventScene.receipt(fx, frame, cue, point, duration);
+    try {
+      await Promise.all([slip.motion, cue.type === 'rest' && point
+        ? light(fx, cells[tile].flash, { kind: 'rest', color: INCOME, duration }) : undefined]);
+    } finally {
+      slip.remove();
+    }
+  }
+
+  async function animateTransfer(fx, effect, tile, pace, delay = 0) {
+    if (delay) await fx.wait(delay);
+    if (fx.cancelled) return;
+    const { type, seat } = effect;
+    if (type !== 'start') ui.setStatus(`${seatName(seat)} · ${type === 'event' ? '抽取机缘' : '结算中'}`);
+    const cue = settlementCue(effect, BOARD[tile], seatName);
+    const actor = badges[seat];
     const lot = cells[tile];
-    const income = effect.type === 'start' || effect.type === 'facility' || (effect.type === 'event' && effect.delta > 0);
-    const creditor = effect.type === 'rent' ? badges[effect.creditor] : null;
-    // 不足额时 paid（包括零）是本次唯一实际支付额；租金只飞一枚筹码到收款方。
-    const amount = effect.paid ?? effect.amount ?? effect.delta;
-    const frame = camera.frame();
-    const lotPoint = frame.screen(lot.site);
-    const visible = frame.visible(lotPoint);
-    const flying = amount > 0 && (visible || creditor);
-    const duration = 300 * pace;
-    const arrival = delay + (flying ? duration - 20 : 0);
-    const mark = effect.type === 'upgrade' ? '◆'.repeat(effect.level) : { start: '✧', buy: '◇', event: '✦', facility: '+', tax: '−' }[effect.type];
-    const lotColor = effect.type === 'event' ? EVENT : income ? INCOME
-      : effect.type === 'rent' || effect.type === 'tax' ? EXPENSE : SEAT_COLORS[effect.seat];
-    const cues = [light(fx, actor.flash, { kind: income ? 'credit' : 'debit',
-      color: income ? INCOME : EXPENSE, delay: income ? arrival : delay, duration: 218 * pace })];
-    if (visible) {
-      const impact = income || creditor ? delay : arrival;
-      cues.push(light(fx, lot.flash, { kind: effect.type, color: lotColor, delay: impact, duration: 246 * pace, mark }));
-      if (amount > 0) cues.push(fx.burst(chipRect(lotPoint), { color: lotColor, count: effect.type === 'upgrade' ? 6 : 4,
-        radius: effect.type === 'upgrade' ? 19 : 14, duration: 216 * pace, delay: impact }));
+    const { amount, income, delta } = cue;
+    const creditor = cue.creditor === null ? null : badges[cue.creditor];
+    const frame = eventScene.measure();
+    const lotPoint = visibleLot(frame, tile);
+    const purse = midpoint(actor.cash);
+    const from = income ? lotPoint : purse;
+    const to = income ? purse : creditor ? midpoint(creditor.cash) : lotPoint;
+    const flies = amount > 0 && from && to && frame.visible(from) && frame.visible(to);
+    // 任何一席放不下时，整笔金额交给回执。飞筹只标方向，不再复写金额。
+    const inWallet = amount > 0 && eventScene.fitsWallet(frame, actor, delta)
+      && (!creditor || eventScene.fitsWallet(frame, creditor, amount));
+    const money = inWallet ? '' : cue.result;
+    const reveal = type === 'event' ? 156 * pace : 0;
+    const flight = (flies ? type === 'buy' ? 380 : 335 : amount ? 140 : 68) * pace;
+    const tail = (type === 'buy' ? 390 : 340) * pace;
+    const color = type === 'buy' || type === 'upgrade' ? SEAT_COLORS[seat] : cue.color;
+    const slip = eventScene.receipt(fx, frame, { ...cue, title: cue.before ?? cue.title,
+      mark: reveal ? '机' : type === 'buy' ? '◇' : cue.mark, color }, lotPoint, reveal + flight + tail, reveal ? '' : money);
+
+    const account = (player, change, duration) => Promise.all([
+      light(fx, player.flash, { kind: change > 0 ? 'credit' : 'debit', color: change > 0 ? INCOME : EXPENSE, duration }),
+      inWallet ? eventScene.wallet(fx, player, change, duration) : undefined,
+    ]);
+
+    async function settle() {
+      if (reveal) {
+        await fx.wait(reveal);
+        if (fx.cancelled) return;
+        slip.write(cue.title, cue.mark, money);
+      }
+      const cues = [];
+      if (amount && !income) cues.push(account(actor, delta, flight + tail * .61));
+      if (flies) {
+        const chip = document.createElement('span');
+        chip.className = 'monopoly-motion-chip';
+        chip.dataset.e2e = 'monopoly-chip';
+        chip.dataset.effect = type;
+        chip.dataset.amount = amount;
+        chip.style.color = income ? INCOME : type === 'buy' || type === 'upgrade' ? GOLD : EXPENSE;
+        chip.innerHTML = '<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6.7"/><path d="M9 5.8 12.2 9 9 12.2 5.8 9Z"/></svg>';
+        const lift = Math.max(0, Math.min(25, Math.min(from[1], to[1]) - frame.screen.top - 12));
+        cues.push(fx.fly(chip, chipRect(from), chipRect(to), { duration: flight, lift, tilt: income ? 12 : -12, fromScale: .72 }));
+      }
+
+      const impact = async () => {
+        // 入账事件先亮来源、后亮钱包；买地和税关等收到钱时才打印。
+        if (!income) await fx.wait(flight);
+        if (fx.cancelled) return;
+        if (cue.before && !reveal) slip.write(cue.title, cue.mark, money);
+        const pulses = [];
+        if (lotPoint) {
+          const mark = amount || income ? cue.mark : '欠';
+          pulses.push(light(fx, lot.flash, { kind: type, color, duration: tail * .79 }));
+          pulses.push(eventScene.seal(fx, frame, lotPoint, { mark, color, type }, tail * .87));
+          if (amount) pulses.push(fx.burst(chipRect(lotPoint), { color, count: type === 'buy' ? 8 : 5,
+            radius: type === 'buy' ? 24 : 17, duration: tail * .81 }));
+        }
+        const received = async () => {
+          if (income) await fx.wait(flight);
+          if (!fx.cancelled && amount && (income || creditor)) await account(income ? actor : creditor, amount, tail * .91);
+        };
+        await Promise.all([...pulses, received()]);
+      };
+      await Promise.all([...cues, impact()]);
     }
-    if (flying) {
-      const chip = document.createElement('span');
-      chip.className = 'monopoly-motion-chip';
-      chip.dataset.e2e = 'monopoly-chip';
-      chip.dataset.effect = effect.type;
-      chip.dataset.amount = amount;
-      chip.textContent = `${income ? '+' : creditor ? '' : '−'}${amount}`;
-      chip.style.color = income ? INCOME : creditor ? GOLD : EXPENSE;
-      const purse = midpoint(actor.cash);
-      const from = income ? lotPoint : purse;
-      const to = income ? purse : creditor ? midpoint(creditor.cash) : lotPoint;
-      cues.push(fx.fly(chip, chipRect(from), chipRect(to), { duration, delay, lift: 26, tilt: income ? 12 : -12, fromScale: .76, toScale: .9 }));
-      if (creditor) cues.push(light(fx, creditor.flash, { kind: 'credit', color: INCOME, delay: arrival, duration: 218 * pace }));
+    try {
+      await Promise.all([slip.motion, settle()]);
+    } finally {
+      slip.remove();
     }
-    return Promise.all(cues);
   }
 
   async function hopBoard(fx, move, start, pace) {
@@ -565,11 +638,11 @@ export function mountGame(ui, mode) {
         });
       }
       const delay = (step + arrive) * stepTime;
-      const cue = final ? (state.phase === 'route' ? 'junction' : 'land') : 'step';
+      const cue = final ? (state.phase === 'route' ? 'junction' : 'land') : BOARD[index].kind === 'tax' ? 'pass-gate' : 'step';
       const cueColor = cue === 'junction' ? INCOME : final ? GOLD : SEAT_COLORS[move.seat];
       if (index === 0 && start) cues.push(animateTransfer(fx, start, index, pace, delay));
       else if (frame.visible(frame.screen(cells[index].site))) cues.push(light(fx, cells[index].flash, {
-        kind: cue, color: cueColor, duration: (final ? 170 : 120) * pace, delay,
+        kind: cue, color: cueColor, duration: (final ? 170 : 120) * pace, delay, mark: cue === 'pass-gate' ? '›' : '',
       }));
       if (final) {
         const destination = pawnPoint(index, move.seat, standsAlone(move.seat, index));
@@ -595,9 +668,10 @@ export function mountGame(ui, mode) {
     await Promise.all(cues);
   }
 
-  function animateBankruptcy(fx, seat, pace) {
-    const pawn = pawns[seat], duration = 310 * pace;
+  function animateBankruptcy(fx, seat, tile, pace) {
+    const pawn = pawns[seat], duration = 414 * pace;
     return Promise.all([
+      animateNote(fx, { type: 'bankruptcy', mark: '退', color: EXPENSE, title: '破产', caption: seatName(seat) }, tile, duration),
       light(fx, badges[seat].flash, { kind: 'bankruptcy', color: EXPENSE, duration, mark: '×' }),
       fx.animate(pawn, [
         { transform: pawnPose(0, 0, 1, 1), opacity: 1 },
@@ -605,6 +679,18 @@ export function mountGame(ui, mode) {
         { transform: pawnPose(0, 5, .22, .22, 35), opacity: 0 },
       ], { duration, easing: 'ease-in-out' }).then(() => { if (!fx.cancelled) pawn.hidden = true; }),
     ]);
+  }
+
+  function finishPresentation(effect, pace) {
+    const lot = cells[effect.tile];
+    if (!visibleLot(eventScene.measure(), effect.tile)) return;
+    const bought = effect.type === 'buy';
+    const node = bought ? lot.cell.querySelector('.monopoly-claim') : lot.model.firstElementChild;
+    void ui.motion.run(fx => fx.animate(node, bought
+      ? [{ opacity: .54 }, { opacity: 1, offset: .30 }, { opacity: .80, offset: .58 }, { opacity: 1 }]
+      : [{ transform: 'translateY(4px) scale(.86)', opacity: .45 },
+        { transform: 'translateY(-3px) scale(1.08)', opacity: 1, offset: .58 }, { transform: 'translateY(0) scale(1)', opacity: 1 }],
+    { duration: 260 * pace, easing: 'ease-out' }));
   }
 
   function advance() {
@@ -630,13 +716,24 @@ export function mountGame(ui, mode) {
 
   async function run(action) {
     if (moving || inactive()) return;
+    const { seat } = state;
     const previousDice = state.dice;
-    const pace = state.seat === 0 ? 1 : .78;
+    const pace = seat === 0 ? 1 : .78;
     const effects = applyAction(state, action);
     const move = effects.find(effect => effect.type === 'move');
+    const note = (type, title, mark, tile, color = SEAT_COLORS[seat]) =>
+      ({ type, title, mark, tile, caption: `${seatName(seat)} · ${BOARD[tile].name}`, color });
+    const passTile = state.players[seat].position;
+    const pass = action.type === 'pass' && note('pass', '略过购置', '过', passTile);
+    // 起点奖励属于途中，不能替代落点的选路、可购或歇息提示。
+    const arrivalNote = move && (
+      state.phase === 'route' ? note('fork', '选择路线', '岔', move.to, INCOME)
+        : BOARD[move.to].kind === 'rest' ? note('rest', '歇息', '息', move.to, INCOME)
+        : state.phase === 'purchase' ? note('arrival', '可购地契', '地', move.to)
+        : undefined);
     let presented = false;
     try {
-      if (effects.length) {
+      if (effects.length || pass) {
         moving = true;
         root.setAttribute('data-moving', '');
         if (action.type === 'route') root.dataset.travelLane = action.tile >= OUTER_SIZE ? 'inner' : 'outer';
@@ -644,22 +741,27 @@ export function mountGame(ui, mode) {
         if (move) {
           ui.play('move');
           ui.setStatus(`${seatName(move.seat)} · ${move.dice ? `掷出 ${move.dice.join(' + ')}` : '行走中'}`);
-        } else {
-          ui.setStatus(`${seatName(effects[0].seat)} · 结算中`);
-        }
+        } else ui.setStatus(`${seatName(seat)} · ${pass ? '略过购置' : '结算中'}`);
         presented = await ui.motion.run(async fx => {
           if (fx.cancelled || camera.gesturing) return false;
           const start = effects.find(effect => effect.type === 'start');
           if (move) {
             if (move.dice) await tumbleDice(fx, previousDice, move.dice, pace);
-            if (!fx.cancelled && move.path.length) await hopBoard(fx, move, start, pace);
+            if (!fx.cancelled && move.path.length) {
+              const lane = action.type === 'route' && (action.tile >= OUTER_SIZE
+                ? BRANCHES.find(branch => branch.entry === move.from).name : '外街');
+              await Promise.all([hopBoard(fx, move, start, pace),
+                lane ? animateNote(fx, note('route', lane, '行', move.from, INCOME), move.from, 317 * pace) : undefined]);
+            }
           }
           for (const effect of effects) {
             if (fx.cancelled) break;
             if (effect === move || effect === start) continue;
-            if (effect.type === 'bankruptcy') await animateBankruptcy(fx, effect.seat, pace);
-            else await animateTransfer(fx, effect, effect.tile ?? move.to, pace);
+            if (effect.type === 'bankruptcy') await animateBankruptcy(fx, effect.seat, move.to, pace);
+            else await animateTransfer(fx, effect, effectTile(effect, move), pace);
           }
+          if (pass) await animateNote(fx, pass, passTile, 290 * pace);
+          if (arrivalNote) await animateNote(fx, arrivalNote, move.to, 290 * pace);
           return !fx.cancelled;
         });
       }
@@ -670,16 +772,14 @@ export function mountGame(ui, mode) {
         root.removeAttribute('data-moving');
         delete root.dataset.travelLane;
         if (move) landed = move.to;
-        showEffects(effects);
+        showEffects(effects, move, pass, arrivalNote);
         render();
-        const built = presented && effects.find(effect => effect.type === 'upgrade');
-        if (built) {
-          const building = cells[built.tile].model.firstElementChild;
-          void ui.motion.run(fx => fx.animate(building, [
-            { transform: 'translateY(3px) scale(.88)', opacity: .45 },
-            { transform: 'translateY(-3px) scale(1.08)', opacity: 1, offset: .54 },
-            { transform: 'translateY(0) scale(1)', opacity: 1 },
-          ], { duration: 218 * pace, easing: 'ease-out' }));
+        const deed = presented && effects.find(effect => effect.type === 'buy' || effect.type === 'upgrade');
+        if (deed) finishPresentation(deed, pace);
+        if (!state.result && seat !== state.seat && !camera.gesturing) {
+          void ui.motion.run(fx => fx.animate(badges[state.seat].badge.firstElementChild, [
+            { transform: 'scale(.88)' }, { transform: 'scale(1.11)', offset: .44 }, { transform: 'scale(1)' },
+          ], { duration: 164, easing: 'ease-out' }));
         }
         advance();
       }
@@ -704,6 +804,7 @@ export function mountGame(ui, mode) {
     ui.motion.cancel();
     camera.dispose();
     mapInfo.dispose();
+    eventScene.dispose();
     root.remove();
   };
 }
