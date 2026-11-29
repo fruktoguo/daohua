@@ -32,7 +32,7 @@ export type ConsumableKindFilter = 'any' | 'combatPotion' | 'combatGeneral' | 't
 export type MaterialRarityFilter = 'any' | 'common' | 'rare'
 
 
-/** 坊市标的网格卡片右下角显示模式：'owned' (自身拥有，默认) | 'onSale' (坊市在售) | 'bid' (坊市求购) | 'price' (参考价格) */
+/** 坊市标的网格卡片右下角显示模式：'owned' (自身拥有) | 'onSale' (坊市在售，默认) | 'bid' (坊市求购) | 'price' (参考价格) */
 export type MarketAmountDisplayMode = 'owned' | 'onSale' | 'bid' | 'price'
 /**
  * 坊市交易标的元数据定义
@@ -171,7 +171,7 @@ export const useMarketStore = create<MarketUiState>((set) => ({
   consumableKind: 'any',
   materialRarity: 'any',
   gradeFilter: 0,
-  amountDisplayMode: 'owned',
+  amountDisplayMode: 'onSale',
 
 
   setPrimaryTab: (primaryTab) => set({ primaryTab, subCategory: 'all', scrollTop: 0 }),
