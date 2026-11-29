@@ -33,6 +33,7 @@ import { LoginPage } from './components/LoginPage'
 import { ConnectingPage, ConnectionErrorPage } from './components/ConnectingPage'
 import { RightSidebar } from './components/RightSidebar'
 import { TaijiToggle } from './components/TaijiToggle'
+import { TopbarActionsMenu } from './components/TopbarActionsMenu'
 import { TopbarCommunityLinks } from './components/TopbarCommunityLinks'
 import { TopbarMailButton } from './components/TopbarMailButton'
 import { TutorialOverlay } from './tutorial/TutorialOverlay'
@@ -753,7 +754,7 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
 
 /**
  * 秘境体力胶囊：独立 1 秒刷新推算懒恢复倒计时，悬停（竖屏历练页同步支持点击）展示恢复速率与回满剩余时间。
- * - variant="topbar"：横屏顶栏常驻按钮，点击跳转「历练」页；竖屏（orientation: portrait）下经 CSS 隐藏。
+ * - variant="topbar"：收纳于顶栏右上角可展开工具菜单中，横竖屏展开后均可点击跳转「历练」页。
  * - variant="panel"：竖屏「历练」页标题栏右侧展示胶囊，避免在竖屏挤压顶栏第一行布局。
  */
 const TiliBadge = memo(function TiliBadge({
@@ -963,12 +964,12 @@ const TopBar = memo(function TopBar(): React.JSX.Element {
         </div>
       </div>
       <QueueCenter />
-      <div className="topbar-actions">
+      <TopbarActionsMenu>
         <TiliBadge variant="topbar" />
         <TopbarCommunityLinks />
         <TopbarMailButton />
         <TaijiToggle />
-      </div>
+      </TopbarActionsMenu>
     </header>
   )
 })

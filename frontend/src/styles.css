@@ -135,12 +135,97 @@ body::after {
 ::view-transition-old(root) { z-index: 0; }
 ::view-transition-new(root) { z-index: 2147483646; }
 
-/* 顶栏右上角操作区：容纳社区外链组与太极深浅色切换 */
+/* 顶栏右上角操作区：外部仅常驻展开/收起方向指示按钮，点击后横屏向左横向展开、纵屏向下纵向展开全部工具 */
 .topbar-actions {
-  display: flex;
+  position: relative;
+  display: inline-flex;
   align-items: center;
   justify-self: end;
+}
+
+.topbar-actions-toggle {
+  position: relative;
+  display: inline-grid;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--gold-dim);
+  border-radius: 50%;
+  background: rgba(201, 180, 109, 0.06);
+  color: var(--gold);
+  cursor: pointer;
+  transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+}
+
+.topbar-actions-toggle:hover {
+  border-color: var(--gold);
+  background: rgba(201, 180, 109, 0.14);
+  color: var(--gold-bright);
+  box-shadow: 0 0 10px var(--gold-faint);
+  transform: translateY(-1px);
+}
+
+.topbar-actions-toggle:active {
+  transform: translateY(0);
+}
+
+.topbar-actions-toggle.is-expanded {
+  border-color: var(--gold-bright);
+  background: rgba(201, 180, 109, 0.18);
+  color: var(--gold-bright);
+  box-shadow: 0 0 12px rgba(201, 180, 109, 0.28);
+}
+
+.topbar-actions-toggle.has-red-dot {
+  border-color: rgba(201, 180, 109, 0.55);
+  color: var(--gold-bright);
+}
+
+/* 方向指示双尖角：横屏收起指左（暗示向左展开），展开指右（暗示向右收起）；纵屏由 portrait 媒体查询覆写为指下/指上 */
+.topbar-actions-toggle-arrow {
+  display: block;
+  width: 18px;
+  height: 18px;
+  transform: rotate(180deg);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.topbar-actions-toggle.is-expanded .topbar-actions-toggle-arrow {
+  transform: rotate(0deg);
+}
+
+/* 展开工具托盘：横屏默认在开关左侧横向悬浮展开，不挤压队列区 */
+.topbar-actions-drawer {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
+  z-index: 35;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
   gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--gold-dim);
+  border-radius: 999px;
+  background: rgba(12, 10, 7, 0.96);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), 0 0 12px var(--gold-faint);
+  backdrop-filter: blur(10px);
+  max-width: calc(100vw - 68px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(10px, -50%) scale(0.96);
+  transform-origin: right center;
+  transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.18s ease;
+}
+
+.topbar-actions-drawer.is-expanded {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate(0, -50%) scale(1);
 }
 
 .topbar-link-btn {
@@ -296,7 +381,10 @@ button:disabled {
   opacity: 0.35;
 }
 
-.taiji-toggle::before {
+.taiji-toggle::before,
+.topbar-actions-toggle::before,
+.topbar-link-btn::before,
+.topbar-mail-btn::before {
   content: none;
 }
 
@@ -8475,8 +8563,37 @@ input[type="checkbox"] {
     padding-right: 0;
     border-right: 0;
   }
-  .topbar-actions .topbar-link-btn {
-    display: none;
+
+  .topbar-actions-toggle {
+    width: 34px;
+    height: 34px;
+  }
+
+  .topbar-actions-toggle-arrow {
+    width: 16px;
+    height: 16px;
+  }
+
+  .topbar-actions-drawer {
+    gap: 6px;
+    padding: 4px 8px;
+  }
+
+  .topbar-actions-drawer .topbar-link-btn,
+  .topbar-actions-drawer .topbar-mail-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .topbar-actions-drawer .topbar-link-btn svg,
+  .topbar-actions-drawer .topbar-mail-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .topbar-actions-drawer .taiji-toggle {
+    width: 36px;
+    height: 36px;
   }
 
 
@@ -8797,6 +8914,11 @@ input[type="checkbox"] {
   .topbar {
     padding-right: 8px;
     padding-left: 8px;
+  }
+
+  .topbar-actions-toggle {
+    width: 32px;
+    height: 32px;
   }
 
   .player-avatar {
@@ -13409,6 +13531,61 @@ input[type="checkbox"] {
 
 /* 竖屏对局铺满底部导航之上的全部视口高度，保留底部导航切换能力；全屏按钮可进一步铺满整屏。 */
 @media (orientation: portrait) {
+  /* 纵屏顶栏快捷工具：方向箭头指下/指上，展开托盘在按钮下方纵向（往下）展开并完整显示全部按钮 */
+  .topbar-actions-toggle-arrow {
+    transform: rotate(90deg);
+  }
+
+  .topbar-actions-toggle.is-expanded .topbar-actions-toggle-arrow {
+    transform: rotate(-90deg);
+  }
+
+  .topbar-actions-drawer {
+    top: calc(100% + 8px);
+    right: 0;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 7px;
+    border-radius: 20px;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 88px);
+    overflow-y: auto;
+    transform: translateY(-8px) scale(0.96);
+    transform-origin: top center;
+  }
+
+  .topbar-actions-drawer.is-expanded {
+    transform: translateY(0) scale(1);
+  }
+
+  .topbar-actions-drawer .topbar-link-btn,
+  .topbar-actions-drawer .topbar-mail-btn {
+    display: inline-grid;
+    width: 36px;
+    height: 36px;
+  }
+
+  .topbar-actions-drawer .topbar-mail-btn {
+    display: inline-flex;
+  }
+
+  .topbar-actions-drawer .taiji-toggle {
+    width: 38px;
+    height: 38px;
+  }
+
+  .topbar-actions-drawer .topbar-tili-btn--topbar {
+    display: inline-flex;
+    flex-direction: column;
+    height: auto;
+    padding: 5px 6px;
+    gap: 2px;
+    border-radius: 12px;
+    font-size: 10px;
+    line-height: 1.15;
+  }
+
   .main-content > .social-page.is-doudizhu-table {
     position: fixed;
     top: 0;

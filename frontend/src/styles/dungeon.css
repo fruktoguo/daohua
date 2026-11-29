@@ -639,10 +639,6 @@
 }
 
 @media (orientation: portrait) {
-  .topbar-actions .topbar-tili-btn--topbar {
-    display: none;
-  }
-
   .topbar-tili-btn--panel {
     display: inline-flex;
     height: 28px;

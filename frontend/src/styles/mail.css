@@ -1,6 +1,6 @@
 /* ============================================================================
  * 顶栏传书角标按钮与仙门传书独立高密度响应式弹窗样式
- * - 顶栏：桌面与竖屏右上角常驻（太极切换左侧），竖屏自动收窄左侧 .realm-progress；
+ * - 顶栏：收拢于右上角可展开工具菜单内（横竖屏展开全可见），未读红点在收起态上提至展开按钮角标；
  * - 弹窗：外层壳体零滚动锁定，桌面/矮横屏双栏独立滚动，竖屏单栏全高钻取；
  * - 显式约束所有图标 SVG 尺寸与 white-space，杜绝标题竖排错乱与双层空框套娃。
  * ========================================================================== */
@@ -937,17 +937,6 @@
 /* ====== 顶栏竖屏缩短境界进度条 + 弹窗竖屏/窄屏单栏全高钻取 ====== */
 
 @media (max-width: 960px) {
-  .topbar-actions .topbar-mail-btn {
-    display: inline-flex;
-    width: 34px;
-    height: 34px;
-  }
-
-  .topbar-actions .topbar-mail-btn svg {
-    width: 16px;
-    height: 16px;
-  }
-
   .topbar .realm-progress {
     max-width: 152px;
   }
@@ -1048,15 +1037,6 @@
 }
 
 @media (max-width: 520px) {
-  .topbar-actions {
-    gap: 6px;
-  }
-
-  .topbar-actions .topbar-mail-btn {
-    width: 32px;
-    height: 32px;
-  }
-
   .topbar .realm-progress {
     max-width: 118px;
   }

@@ -938,6 +938,36 @@
   /* 浅金渐变 hover 底上白字对比不足，浅色改用深金文字 */
   color: var(--gold-bright);
 }
+:root[data-theme="light"] .topbar-actions-toggle {
+  border-color: rgba(140, 105, 50, 0.34);
+  background: rgba(140, 105, 50, 0.06);
+  color: var(--gold-deep);
+}
+
+:root[data-theme="light"] .topbar-actions-toggle:hover {
+  border-color: var(--gold);
+  background: rgba(140, 105, 50, 0.14);
+  color: var(--gold-bright);
+  box-shadow: 0 0 10px rgba(184, 134, 11, 0.22);
+}
+
+:root[data-theme="light"] .topbar-actions-toggle.is-expanded {
+  border-color: var(--gold);
+  background: rgba(140, 105, 50, 0.18);
+  color: var(--gold-bright);
+  box-shadow: 0 0 12px rgba(184, 134, 11, 0.26);
+}
+
+:root[data-theme="light"] .topbar-actions-toggle.has-red-dot {
+  border-color: rgba(168, 56, 43, 0.45);
+}
+
+:root[data-theme="light"] .topbar-actions-drawer {
+  border-color: rgba(140, 105, 50, 0.34);
+  background: rgba(var(--surface-rgb), 0.97);
+  box-shadow: 0 8px 22px rgba(58, 42, 18, 0.16), 0 0 10px rgba(184, 134, 11, 0.12);
+}
+
 :root[data-theme="light"] .taiji-icon {
   box-shadow: 0 0 8px var(--gold-faint), inset 0 1px 4px rgba(71, 49, 18, 0.14);
 }
