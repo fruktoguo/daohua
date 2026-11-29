@@ -242,7 +242,8 @@ public sealed record ConsumableDefinition(
     double EnhancementSuccessBonus = 0,
     int StackableSlotCount = 0,
     ConsumableUniqueEffect UniqueEffect = ConsumableUniqueEffect.None,
-    double ManaCostRatio = 0)
+    double ManaCostRatio = 0,
+    double HitpointRestoreRegenRatio = 0)
 {
     /// <summary>药品类消耗品分类键：战斗域药品栏仅接受本分类的即时消耗品。</summary>
     public const string CategoryPill = "pill";
@@ -765,6 +766,8 @@ public sealed class GameDataCatalog
         Add(Combat.CombatTraitRules.JianyiBuffId, "剑意");
         Add(Combat.CombatTraitRules.TiangangBuffId, "天罡");
         Add(Combat.CombatTraitRules.ShenxingBuffId, "神行");
+        Add(Combat.CombatEquipmentRules.JianjueBuffId, "坚决");
+        Add(Combat.CombatEquipmentRules.CantianJueyiBuffId, "参天决意");
         return buffs;
     }
 
@@ -1252,6 +1255,9 @@ public sealed class GameDataCatalog
             }
             if (uniqueEffect != ConsumableUniqueEffect.None && stackableSlotCount > 1)
                 throw new DomainException(DomainErrorCode.InvalidArgument, $"消耗品 {id} 声明独特效果互斥时不得配置多槽叠加。");
+            var hitpointRestoreRegenRatio = JsonRead.Number(consumableProperty, "hitpointRestoreRegenRatio");
+            if (!double.IsFinite(hitpointRestoreRegenRatio) || hitpointRestoreRegenRatio < 0)
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"消耗品 {id} 的 hitpointRestoreRegenRatio 必须为非负有限数。");
             consumable = new ConsumableDefinition(
                 new ReadOnlySet<string>(usableBars),
                 JsonRead.Number(consumableProperty, "durationSeconds"),
@@ -1267,7 +1273,8 @@ public sealed class GameDataCatalog
                 JsonRead.Number(consumableProperty, "enhancementSuccessBonus"),
                 stackableSlotCount,
                 uniqueEffect,
-                JsonRead.Number(consumableProperty, "manaCostRatio"));
+                JsonRead.Number(consumableProperty, "manaCostRatio"),
+                hitpointRestoreRegenRatio);
         }
         var category = entry.TryGetProperty("category", out var categoryProperty)
             ? categoryProperty.GetString() ?? "general" : "general";

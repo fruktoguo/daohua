@@ -35,6 +35,9 @@ public sealed class FormationReactiveStrikeComponent : YuoComponent;
 /// <summary>蓄意与燃魂的命中反应能力标记。</summary>
 public sealed class TraitReactionComponent : YuoComponent;
 
+/// <summary>追忆装备命中被动（恶雷）的能力标记。</summary>
+public sealed class EquipmentReactionComponent : YuoComponent;
+
 /// <summary>
 /// 内联触发器派发器：无实体宿主（纯领域推进、斗法剧本）使用的等价路径。
 /// 与实体派发共用 CombatTriggerMath，参数直读 Stats.Effects——
@@ -105,6 +108,8 @@ public static class CombatTriggerSurface
         SyncMarker<TraitReactionComponent>(entity,
             CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.XuyiTraitId)
             || CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.RanhunTraitId));
+        SyncMarker<EquipmentReactionComponent>(entity,
+            (unit.Stats.EquipmentPassives & EquipmentPassives.Elei) != 0);
     }
 
     private static void SyncMarker<T>(YuoEntity entity, bool enabled) where T : YuoComponent, new()

@@ -733,3 +733,29 @@
   - 推进 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 的 `schema_version` 由 `50 -> 51`；
   - `INSERT INTO platform.schema_version(version, applied_at) VALUES (72, now()) ON CONFLICT (version) DO NOTHING`。
 - 【离线脚本 / 人工步骤】：无。
+
+## v72 -> v73
+
+- **变更日期**：2026-11-28 22:12:00
+- **关联任务**：`TASK-20261128-05`（追忆装备品阶调整与专属特殊效果实装）
+- **数据库版本**：`PostgresSchema.Version` 72 -> 73
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` `51 -> 52`；`MinReadableSchemaVersion` 保持 `41`
+- **迁移脚本状态**：已完成 `migrations/0073_v72_to_v73.sql`（支持目标版本幂等重试）
+- **存量处理结论**：无 DDL/权限变更，仅推进三处玩家存档标签 `51 -> 52` 并登记 `schema_version = 73`
+
+### 1. 变了什么
+- 【库结构/权限】无。
+- 【存档载荷】
+  - `actionQueue`（`CombatantSnapshot`）新增 `lastEleiTriggerAtSeconds: double? = null`、`starfallTriggered: bool = false`（伥虎镇魂佩恶雷内置冷却锚点与星陨镇灵冠本波触发标记，均可缺省解码）；
+  - `duel`（`DuelCombatant.Stats`）新增 `equipmentPassives: byte = 0`（装备机制被动位掩码，可缺省解码为 `None`）；
+  - 战内 `BuffEffectChannel` 末尾新增 `defensePostRatio (24)` 与 `magicResistancePostRatio (25)`（字符串键序列化，向后兼容）。
+- 【配表/持久化语义】调整 4 件追忆副本专属核心装备与 4 种追忆通关独占材料的品阶（`tier`/`quality` 升 1 阶）及白板属性数值，不删除或重命名任何既有 ID。
+
+### 2. 是否需要处理存量数据
+- **仅需推进存档标签**：旧 `v51` 存档缺失上述字段时按默认 `null`/`false`/`0` 透明解码，无需重写存量 JSON/Brotli 载荷或校验和。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0073_v72_to_v73.sql` 要点】：
+  - 推进 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 的 `schema_version` 由 `51 -> 52`；
+  - `INSERT INTO platform.schema_version(version, applied_at) VALUES (73, now()) ON CONFLICT (version) DO NOTHING`。
+- 【离线脚本 / 人工步骤】：无。

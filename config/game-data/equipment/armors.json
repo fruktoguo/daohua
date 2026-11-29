@@ -593,17 +593,18 @@
     "name": "金背撼岳甲",
     "description": "断界灵魄凝金铠，不动如岳御八荒。\n以断界灵魄晶熔入古道重甲锻成的镇关玄铠，兼修体魄护甲与灵抗屏障，巍然不动。",
     "slot": "armor",
-    "tier": 2,
-    "quality": 2,
+    "tier": 3,
+    "quality": 3,
     "baseStatRatios": {
-      "maxHitpoints": 0.14,
-      "physicalArmor": 0.2,
-      "spellResistance": 0.08
+      "maxHitpoints": 0.12,
+      "physicalArmor": 0.18,
+      "spellResistance": 0.06
     },
     "flatStats": {
       "maxHitpoints": 16,
       "physicalArmor": 12,
       "spellResistance": 6,
+      "physicalDamageReductionPoints": 2,
       "damageAbsorptionPoints": 4,
       "threatBonusPoints": 160
     },
@@ -617,17 +618,17 @@
     "name": "星陨镇灵冠",
     "description": "九霄星核镶玄冠，神识洞彻引天雷。\n以星陨古墟核心玄核精雕而成的紫金道冠，蕴含浩瀚星海灵压，催发术法会心破虚。",
     "slot": "head",
-    "tier": 3,
-    "quality": 3,
+    "tier": 4,
+    "quality": 4,
     "baseStatRatios": {
-      "spellAttack": 0.12,
-      "maxManapoints": 0.1
+      "spellAttack": 0.1,
+      "maxManapoints": 0.08
     },
     "flatStats": {
-      "spellAttack": 12,
-      "maxManapoints": 16,
-      "spellResistance": 8,
-      "criticalChance": 6,
+      "spellAttack": 10,
+      "maxManapoints": 12,
+      "spellResistance": 6,
+      "criticalChance": 5,
       "spellDamageBonusPoints": 4,
       "skillBonusPoints": 2
     },

@@ -46,8 +46,11 @@ internal static class CombatDamageSettlement
                     (existing?.Stacks ?? 0) + gain, "蓄意", ResetOnWave: true));
             }
         }
+        var totalDealt = shieldAbsorbed + hpDamage;
+        if (!ReferenceEquals(attacker, target) && totalDealt > 0 && target.IsAlive)
+            CombatEquipmentReactions.AddJianjueStacks(encounter, target, 1);
         if (!target.IsAlive) encounter?.NotifyAliveCountsChanged();
-        return (shieldAbsorbed + hpDamage, actual);
+        return (totalDealt, actual);
     }
 
     /// <summary>读取当前上下文下目标是否存活（同刻波次内读当前出手者视角虚拟存活，常规读真实存活）。</summary>

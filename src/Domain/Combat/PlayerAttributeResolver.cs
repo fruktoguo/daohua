@@ -95,6 +95,8 @@ public sealed record PlayerAttributes(
     public IReadOnlyList<string>? Traits { get; init; }
     /// <summary>随战携带的特质等级。</summary>
     public IReadOnlyDictionary<string, int>? TraitLevels { get; init; }
+    /// <summary>穿戴装备提供的战内机制被动标记位。</summary>
+    public EquipmentPassives EquipmentPassives { get; init; }
     /// <summary>折叠为战斗单位属性规格：普攻全流派统一走物理攻击力与物理伤害；术法攻击仅供技能结算。</summary>
     /// <param name="combatExperience">战斗经验对抗池取值（总纲 §7.7.6）：由调用方从 Progression.CombatExperience 注入；
     /// 属性面板不承载该字段——它不随装备/Buff/境界等属性输入修订号变化，缓存命中时也必须取调用方现值。</param>
@@ -144,6 +146,7 @@ public sealed record PlayerAttributes(
             Effects = Effects,
             Traits = Traits,
             TraitLevels = TraitLevels,
+            EquipmentPassives = EquipmentPassives,
             CombatExperience = combatExperience
         };
 }
@@ -222,6 +225,7 @@ public static class PlayerAttributeResolver
         LinggenValues linggen = default, int genjiPoints = 0)
     {
         var traits = traitIds is { Count: > 0 } ? traitIds.ToArray() : null;
+        var equipmentPassives = CombatEquipmentRules.ResolveFlags(equipment);
         var threatOnTaken = CombatTraitRules.ThreatOnTakenPoints(traits, traitLevels);
         // 符箓/阵法技艺等级每级分别提供 +1 点对应伤害增幅（总纲 §20.1.3，独立点数通道，仅作用于伤害型符/阵）。
         var talismanExp = loadout.TechniqueExperiences is not null
@@ -241,6 +245,7 @@ public static class PlayerAttributeResolver
                 FormationDamageBonusPoints = techniqueFormationDamagePoints,
                 Traits = traits,
                 TraitLevels = traitLevels,
+                EquipmentPassives = equipmentPassives,
                 Effects = new CombatEffectProfile(ThreatOnTakenPoints: threatOnTaken)
             };
         var a = catalog.BaseAttributes.At(level);
@@ -513,6 +518,7 @@ public static class PlayerAttributeResolver
             ResistanceScale = tier,
             Traits = traits,
             TraitLevels = traitLevels,
+            EquipmentPassives = equipmentPassives,
             Effects = new CombatEffectProfile(P("hpDrainPoints"), P("mpDrainPoints"), P("damageReflectPoints"), P("healingBonusPoints"), P("threatOnTakenPoints"))
         };
     }

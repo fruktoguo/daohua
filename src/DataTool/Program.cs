@@ -360,6 +360,12 @@ static void ValidateReferences(string directory)
                 $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 uniqueEffectType 必须为已定义的独特效果枚举值（0..1）。");
             Require(parsedUniqueEffectType == 0 || parsedStackableSlotCount <= 1,
                 $"{Rel(directory, file)} 物品 {Text(item, "id")} 声明非零 uniqueEffectType 时不得配置 stackableSlotCount > 1。");
+            var hpRegenRestoreRatio = Property(consumable, "hitpointRestoreRegenRatio");
+            Require(hpRegenRestoreRatio.ValueKind == JsonValueKind.Undefined
+                    || (hpRegenRestoreRatio.ValueKind == JsonValueKind.Number
+                        && double.IsFinite(hpRegenRestoreRatio.GetDouble())
+                        && hpRegenRestoreRatio.GetDouble() >= 0),
+                $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 hitpointRestoreRegenRatio 必须为非负有限数。");
             foreach (var bar in StringArray(consumable, "usableInActionTypes"))
                 Require(AutoUseBarVocabulary().Contains(bar),
                     $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 usableInActionTypes.{bar} 不是合法物品栏域。");
@@ -641,7 +647,7 @@ static HashSet<string> AbilityBuffKeys() => new(StringComparer.Ordinal)
     "missingHitpointsPerStack", "resistancePerStack", "resistanceStackRatio",
     "evasion", "evasionPostRatio", "parryPostRatio", "decayStacksPerSecond",
     "actionSpeedPoints", "criticalDamagePoints", "healingBonusPoints", "fireSpellDamagePerSecond",
-    "attackPowerPostRatio", "criticalPostRatio"
+    "attackPowerPostRatio", "criticalPostRatio", "defensePostRatio", "magicResistancePostRatio"
 };
 
 /// <summary>消耗品战外 Buff 授权键（含 statRatios 通用比率字典与回复后段乘区）。</summary>
@@ -651,7 +657,7 @@ static HashSet<string> ConsumableBuffKeys() => new(StringComparer.Ordinal)
     "attackSpeedPoints", "damageAbsorptionPoints", "damageBonusPoints", "threatPoints", "statRatios",
     "hpRegenPostRatio", "mpRegenPostRatio", "evasion", "evasionPostRatio", "parryPostRatio", "decayStacksPerSecond",
     "actionSpeedPoints", "criticalDamagePoints", "healingBonusPoints", "fireSpellDamagePerSecond", "teamWide",
-    "attackPowerPostRatio", "criticalPostRatio"
+    "attackPowerPostRatio", "criticalPostRatio", "defensePostRatio", "magicResistancePostRatio"
 };
 
 /// <summary>消耗品顶层授权键（durable 阵盘与 strike 雷击符规格）。</summary>
@@ -659,7 +665,7 @@ static HashSet<string> ConsumableKeys() => new(StringComparer.Ordinal)
 {
     "usableInActionTypes", "durationSeconds", "isContinuous", "durable",
     "cultivationMultiplier", "gatheringMultiplier", "alchemyMultiplier",
-    "cooldownSeconds", "manaCostRatio", "hitpointRestore", "manapointRestore", "buffs", "triggers", "strike",
+    "cooldownSeconds", "manaCostRatio", "hitpointRestore", "hitpointRestoreRegenRatio", "manapointRestore", "buffs", "triggers", "strike",
     "techniqueSpeedRatio", "enhancementSuccessBonus", "stackableSlotCount", "uniqueEffectType"
 };
 

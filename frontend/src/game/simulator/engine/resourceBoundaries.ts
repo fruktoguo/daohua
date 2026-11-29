@@ -10,11 +10,13 @@ import {
   grantAbilityBuff,
   notifyUnitAttacked,
   resolveConsumableCooldownSeconds,
+  resolveConsumableHitpointRestore,
   resolveConsumableManaCost,
   resolveConsumableRanhunStacks,
   resolveConsumableStrikePower,
   resolveStrikeDamage,
   rollTalismanCrit,
+  rollTalismanHit,
   settleWaveEndShields,
 } from './combatEngine.ts'
 import {
@@ -931,6 +933,8 @@ export function activateInstantConsumables(
     if (wallet.get(item.id, '') + consumed < 1) continue
 
     const hp = typeof rawCons.hitpointRestore === 'number' ? rawCons.hitpointRestore : 0
+    const hpRegenRatio =
+      typeof rawCons.hitpointRestoreRegenRatio === 'number' ? rawCons.hitpointRestoreRegenRatio : 0
     const mp = typeof rawCons.manapointRestore === 'number' ? rawCons.manapointRestore : 0
     const rawBuffs = Array.isArray(rawCons.buffs)
       ? (rawCons.buffs as Record<string, unknown>[])
@@ -938,12 +942,13 @@ export function activateInstantConsumables(
     if (definition.cooldownSeconds <= 0) {
       throw new Error('自动即时消耗品必须配置正冷却。')
     }
-    if (!rawBuffs && hp === 0 && mp === 0 && definition.strike === null) continue
+    if (!rawBuffs && hp === 0 && hpRegenRatio === 0 && mp === 0 && definition.strike === null) continue
 
     if (
       evalCaster === null &&
       (definition.strike !== null ||
         definition.manaCostRatio > 0 ||
+        hpRegenRatio > 0 ||
         item.subCategory === TECHNIQUE_SUBCATEGORY_TALISMAN)
     ) {
       ensureEvalContext()
@@ -1010,6 +1015,7 @@ export function activateInstantConsumables(
           evalCaster!.buffTotal(BuffEffectChannel.DamageBonusPoints),
       }
       let totalDamage = 0
+      let anyHit = false
       let anyCrit = false
       const seed = liveBattle?.seed ?? head.expedition?.seed ?? 0n
       const rollBase =
@@ -1019,45 +1025,51 @@ export function activateInstantConsumables(
         const evalFoe = evalEnemies![eIdx]
         if (!evalFoe.isAlive) continue
         if (!isAoE && evalFoe !== evalTarget) continue
+        let strikeHit = true
         if (hasDirectDamage) {
           const liveTargetForFormula =
             liveBattle && eIdx < liveBattle.enemies.length ? liveBattle.enemies[eIdx] : evalFoe
-          const isCrit = rollTalismanCrit(
-            seed,
-            0n,
-            rollBase + eIdx,
-            liveBattle?.player ?? evalCaster!,
-            liveTargetForFormula,
-          )
-          if (isCrit) anyCrit = true
-          let dmg = resolveStrikeDamage(strikeStats, liveTargetForFormula, isCrit)
-          dmg = applyStrikeDamageToBattle(
-            head,
-            eIdx,
-            dmg,
-            liveBattle,
-            evalCaster!,
-            evalFoe,
-            strikeElement,
-          )
-          totalDamage += dmg
-          const strikeDefId = evalFoe.definitionId
-          if (strikeDefId && player.report) {
-            const book = player.report.combatStats
-            book.register('player', player.displayName)
-            const strikeMonster = catalog.monsters.get(strikeDefId)
-            book.register(`monster:${strikeDefId}`, strikeMonster ? strikeMonster.name : strikeDefId)
-            book.recordHitKey(
-              'player',
-              `monster:${strikeDefId}`,
-              strike.damageKind,
+          const strikeAttacker = liveBattle?.player ?? evalCaster!
+          strikeHit = rollTalismanHit(seed, 0n, rollBase + eIdx, strikeAttacker, liveTargetForFormula)
+          if (strikeHit) {
+            anyHit = true
+            const isCrit = rollTalismanCrit(
+              seed,
+              0n,
+              rollBase + eIdx,
+              strikeAttacker,
+              liveTargetForFormula,
+            )
+            if (isCrit) anyCrit = true
+            let dmg = resolveStrikeDamage(strikeStats, liveTargetForFormula, isCrit)
+            dmg = applyStrikeDamageToBattle(
+              head,
+              eIdx,
               dmg,
-              Math.max(0, rawPower - dmg),
+              liveBattle,
+              evalCaster!,
+              evalFoe,
               strikeElement,
             )
+            totalDamage += dmg
+            const strikeDefId = evalFoe.definitionId
+            if (strikeDefId && player.report) {
+              const book = player.report.combatStats
+              book.register('player', player.displayName)
+              const strikeMonster = catalog.monsters.get(strikeDefId)
+              book.register(`monster:${strikeDefId}`, strikeMonster ? strikeMonster.name : strikeDefId)
+              book.recordHitKey(
+                'player',
+                `monster:${strikeDefId}`,
+                strike.damageKind,
+                dmg,
+                Math.max(0, rawPower - dmg),
+                strikeElement,
+              )
+            }
           }
         }
-        if (ranhunStacks > 0 || strike.onHitBuff !== null) {
+        if (strikeHit && (ranhunStacks > 0 || strike.onHitBuff !== null)) {
           applyStrikeTargetEffects(
             head,
             eIdx,
@@ -1084,7 +1096,9 @@ export function activateInstantConsumables(
       evalCaster = null
       player.recordStats(now, { lostItem: item.id, lostQuantity: 1 })
       const strikeMsg = hasDirectDamage
-        ? `自动使用 ${item.name}，造成 ${formatTrimmedFixed(totalDamage, 2)} 点伤害${anyCrit ? '（暴击）' : ''}。`
+        ? anyHit
+          ? `自动使用 ${item.name}，造成 ${formatTrimmedFixed(totalDamage, 2)} 点伤害${anyCrit ? '（暴击）' : ''}。`
+          : `自动使用 ${item.name}，被目标闪避。`
         : ranhunStacks > 0
           ? `自动使用 ${item.name}，施加 ${formatTrimmedFixed(ranhunStacks, 2)} 层燃烧。`
           : `自动使用 ${item.name}。`
@@ -1106,9 +1120,11 @@ export function activateInstantConsumables(
     }
 
     const hpBefore = player.state.hitpoints
-    player.state.hitpoints = Math.min(player.state.maxHitpoints, player.state.hitpoints + hp)
+    const totalHpRestore = resolveConsumableHitpointRestore(hp, hpRegenRatio, evalCaster)
+    player.state.hitpoints = Math.min(player.state.maxHitpoints, player.state.hitpoints + totalHpRestore)
     player.state.manapoints = Math.min(player.state.maxManapoints, player.state.manapoints + mp)
-    if (player.state.hitpoints > hpBefore) {
+    const healed = player.state.hitpoints - hpBefore
+    if (healed > 0) {
       const def = catalog.actions.get(head.actionId)
       player.ensureActionReport(head.id, head.actionId, def ? def.name : head.actionId)
       if (player.report) {
@@ -1116,7 +1132,7 @@ export function activateInstantConsumables(
           'player',
           player.displayName,
           false,
-          player.state.hitpoints - hpBefore,
+          healed,
         )
       }
     }
@@ -1204,10 +1220,14 @@ export function activateInstantConsumables(
     deltas.push({ itemId: item.id, variant: '', quantityDelta: -1 })
     evalCaster = null
     player.recordStats(now, { lostItem: item.id, lostQuantity: 1 })
+    const potionMsg =
+      hpRegenRatio > 0 && healed > 0
+        ? `自动使用 ${item.name}，恢复 ${formatTrimmedFixed(healed, 2)} 点气血。`
+        : `自动使用 ${item.name}。`
     events.add({
       atTicks,
       code: 'auto-use.activated',
-      message: `自动使用 ${item.name}。`,
+      message: potionMsg,
       actionId: null,
       itemDeltas: { [item.id]: -1 },
     })

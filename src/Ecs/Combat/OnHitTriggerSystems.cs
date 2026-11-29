@@ -82,3 +82,16 @@ public sealed class TraitReactionSystem : YuoSystem<CombatantComponent, TraitRea
         CombatTraitReactions.OnHit(trigger.Context);
     }
 }
+
+/// <summary>追忆装备命中反应（恶雷）的实体入口，与内联路径共用唯一规则。</summary>
+[SystemOrder(60)]
+public sealed class EquipmentReactionSystem : YuoSystem<CombatantComponent, EquipmentReactionComponent>, IOnHitTrigger
+{
+    /// <summary>只在攻击方结算装备命中反应。</summary>
+    public override void Run(CombatantComponent unit, EquipmentReactionComponent marker)
+    {
+        var trigger = unit.Entity.GetComponent<CombatTriggerInboxComponent>()?.Trigger;
+        if (trigger is null || !ReferenceEquals(trigger.Context.Attacker, unit.State)) return;
+        CombatEquipmentReactions.OnHit(trigger.Context);
+    }
+}

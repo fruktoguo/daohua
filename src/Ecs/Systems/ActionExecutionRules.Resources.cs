@@ -467,10 +467,11 @@ internal static partial class ActionExecutionRules
             if (wallet.Get(new AssetKey(id)) + consumed < 1) continue;
             double Read(JsonElement obj, string key) => obj.TryGetProperty(key, out var value) ? value.GetDouble() : 0;
             var hp = Read(raw, "hitpointRestore");
+            var hpRegenRatio = Read(raw, "hitpointRestoreRegenRatio");
             var mp = Read(raw, "manapointRestore");
             if (definition.CooldownSeconds <= 0) throw new DomainException(DomainErrorCode.InvalidArgument, "自动即时消耗品必须配置正冷却。");
-            if (!raw.TryGetProperty("buffs", out var buffs) && hp == 0 && mp == 0 && definition.Strike is null) continue;
-            if (evalCaster is null && (definition.Strike is not null || definition.ManaCostRatio > 0
+            if (!raw.TryGetProperty("buffs", out var buffs) && hp == 0 && hpRegenRatio == 0 && mp == 0 && definition.Strike is null) continue;
+            if (evalCaster is null && (definition.Strike is not null || definition.ManaCostRatio > 0 || hpRegenRatio > 0
                 || string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal)))
             {
                 if (liveBattle is { } evalBattle) SyncLiveBattleToEvalDocs(player, evalBattle);
@@ -525,6 +526,7 @@ internal static partial class ActionExecutionRules
                     TotalDamageBonusPoints = evalCaster.Stats.TotalDamageBonusPoints + evalCaster.BuffTotal(BuffEffectChannel.DamageBonusPoints)
                 };
                 var totalDamage = 0d;
+                var anyHit = false;
                 var anyCrit = false;
                 var seed = liveBattle?.Seed ?? player.Actions[0].Expedition?.Seed ?? 0;
                 var rollBase = (liveBattle?.Player.AttackCount ?? player.Actions[0].Expedition?.PlayerAttackCount ?? 0)
@@ -534,29 +536,37 @@ internal static partial class ActionExecutionRules
                     var evalFoe = evalEnemies[eIdx];
                     if (!evalFoe.IsAlive) continue;
                     if (!isAoE && !ReferenceEquals(evalFoe, evalTarget)) continue;
+                    var strikeHit = true;
                     if (hasDirectDamage)
                     {
                         var liveTargetForFormula = liveBattle is { } lb && eIdx < lb.Enemies.Count ? lb.Enemies[eIdx] : evalFoe;
-                        var isCrit = DeterministicCombatEngine.RollTalismanCrit(seed, 0UL, rollBase + eIdx,
-                            liveBattle?.Player ?? evalCaster, liveTargetForFormula);
-                        if (isCrit) anyCrit = true;
-                        var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, liveTargetForFormula, isCrit);
-                        dmg = ApplyStrikeDamage(player, player.Actions[0], eIdx, dmg, liveBattle, evalCaster, evalFoe, strikeElement);
-                        totalDamage += dmg;
-                        if (evalFoe.DefinitionId is { } strikeMonsterId
-                            && player.Duel.ReportFor(player.Actions[0].Id) is { } strikeReport)
+                        var strikeAttacker = liveBattle?.Player ?? evalCaster;
+                        strikeHit = DeterministicCombatEngine.RollTalismanHit(seed, 0UL, rollBase + eIdx,
+                            strikeAttacker, liveTargetForFormula);
+                        if (strikeHit)
                         {
-                            var strikeBook = strikeReport.CombatStats;
-                            strikeBook.Register("player", player.DisplayName);
-                            strikeBook.Register($"monster:{strikeMonsterId}",
-                                catalog.CombatMonsters.TryGetValue(strikeMonsterId, out var strikeMonster)
-                                    ? strikeMonster.Name : strikeMonsterId);
-                            strikeBook.RecordHit("player", $"monster:{strikeMonsterId}", strike.DamageKind,
-                                dmg, Math.Max(0, rawPower - dmg));
-                            ActionReportBook.FlushCombatStats(player, player.Actions[0].Id);
+                            anyHit = true;
+                            var isCrit = DeterministicCombatEngine.RollTalismanCrit(seed, 0UL, rollBase + eIdx,
+                                strikeAttacker, liveTargetForFormula);
+                            if (isCrit) anyCrit = true;
+                            var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, liveTargetForFormula, isCrit);
+                            dmg = ApplyStrikeDamage(player, player.Actions[0], eIdx, dmg, liveBattle, evalCaster, evalFoe, strikeElement);
+                            totalDamage += dmg;
+                            if (evalFoe.DefinitionId is { } strikeMonsterId
+                                && player.Duel.ReportFor(player.Actions[0].Id) is { } strikeReport)
+                            {
+                                var strikeBook = strikeReport.CombatStats;
+                                strikeBook.Register("player", player.DisplayName);
+                                strikeBook.Register($"monster:{strikeMonsterId}",
+                                    catalog.CombatMonsters.TryGetValue(strikeMonsterId, out var strikeMonster)
+                                        ? strikeMonster.Name : strikeMonsterId);
+                                strikeBook.RecordHit("player", $"monster:{strikeMonsterId}", strike.DamageKind,
+                                    dmg, Math.Max(0, rawPower - dmg));
+                                ActionReportBook.FlushCombatStats(player, player.Actions[0].Id);
+                            }
                         }
                     }
-                    if (ranhunStacks > 0 || strike.OnHitBuff is { ValueKind: JsonValueKind.Object })
+                    if (strikeHit && (ranhunStacks > 0 || strike.OnHitBuff is { ValueKind: JsonValueKind.Object }))
                     {
                         ApplyStrikeTargetEffects(player.Actions[0], eIdx, ranhunStacks, strike.OnHitBuff,
                             item.Id.Value, liveBattle, evalCaster, evalFoe);
@@ -573,7 +583,9 @@ internal static partial class ActionExecutionRules
                 evalCaster = null;
                 player.RecordStats(player.Actions[0].Id, now, new PlayerStatsDelta { LostItem = id, LostQuantity = 1 });
                 var strikeMsg = hasDirectDamage
-                    ? $"自动使用 {item.Name}，造成 {totalDamage:0.##} 点伤害{(anyCrit ? "（暴击）" : "")}。"
+                    ? anyHit
+                        ? $"自动使用 {item.Name}，造成 {totalDamage:0.##} 点伤害{(anyCrit ? "（暴击）" : "")}。"
+                        : $"自动使用 {item.Name}，被目标闪避。"
                     : ranhunStacks > 0
                         ? $"自动使用 {item.Name}，施加 {ranhunStacks:0.##} 层燃烧。"
                         : $"自动使用 {item.Name}。";
@@ -588,9 +600,11 @@ internal static partial class ActionExecutionRules
                 player.Resources.Manapoints = Math.Max(0, player.Resources.Manapoints - selfManaCost);
             }
             var hitpointsBeforePotion = player.Resources.Hitpoints;
-            player.Resources.Hitpoints = Math.Min(player.Resources.MaxHitpoints, player.Resources.Hitpoints + hp);
+            var totalHpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(hp, hpRegenRatio, evalCaster);
+            player.Resources.Hitpoints = Math.Min(player.Resources.MaxHitpoints, player.Resources.Hitpoints + totalHpRestore);
             player.Resources.Manapoints = Math.Min(player.Resources.MaxManapoints, player.Resources.Manapoints + mp);
-            if (player.Resources.Hitpoints > hitpointsBeforePotion)
+            var healed = player.Resources.Hitpoints - hitpointsBeforePotion;
+            if (healed > 0)
             {
                 var headAction = player.Actions[0];
                 player.EnsureActionReport(headAction.Id,
@@ -599,7 +613,7 @@ internal static partial class ActionExecutionRules
                 if (player.Duel.ReportFor(headAction.Id) is { } healReport)
                 {
                     healReport.CombatStats.RecordHealing("player", player.DisplayName, autoRegen: false,
-                        player.Resources.Hitpoints - hitpointsBeforePotion);
+                        healed);
                     ActionReportBook.FlushCombatStats(player, headAction.Id);
                 }
             }
@@ -672,7 +686,10 @@ internal static partial class ActionExecutionRules
             (deltas ??= []).Add(new AssetDelta(player.PlayerId, new AssetKey(id), -1, "auto-use"));
             evalCaster = null;
             player.RecordStats(player.Actions[0].Id, now, new PlayerStatsDelta { LostItem = id, LostQuantity = 1 });
-            events.Add(new SimulationEvent(at, "auto-use.activated", $"自动使用 {item.Name}。", ItemDeltas: new Dictionary<ItemId, double> { [id] = -1 }));
+            var potionMsg = hpRegenRatio > 0 && healed > 0
+                ? $"自动使用 {item.Name}，恢复 {healed:0.##} 点气血。"
+                : $"自动使用 {item.Name}。";
+            events.Add(new SimulationEvent(at, "auto-use.activated", potionMsg, ItemDeltas: new Dictionary<ItemId, double> { [id] = -1 }));
         }
         if (deltas is { Count: > 0 }) RuntimeInstrumentation.Count("consumable.activations", deltas.Count);
         return deltas ?? [];

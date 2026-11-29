@@ -83,6 +83,8 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                     }
                 }
             }
+            if (at >= CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9)
+                CombatEquipmentReactions.TickXingyun(encounter, at, ref context.Events);
             // 结算完毕后统一剔除到期 Buff：到期时刻所在边界已按完整效果结算，之后不再参与任何相位。
             for (var i = 0; i < encounter.PlayerAllies.Count; i++)
             {

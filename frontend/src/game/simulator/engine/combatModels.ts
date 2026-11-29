@@ -108,6 +108,8 @@ export interface CombatantSnapshot {
   respawnWaitingUntilSeconds: number | null
   traits: string[]
   traitLevels: Record<string, number> | null
+  lastEleiTriggerAtSeconds?: number | null
+  starfallTriggered?: boolean
 }
 
 export interface CombatEvent {
@@ -185,6 +187,8 @@ export class CombatantState {
   lastXueshaTriggerAtSeconds = -1
   lastShanshenbuTriggerAtSeconds = -1
   lastDirectDamageAtSeconds = -1
+  lastEleiTriggerAtSeconds = -1
+  starfallTriggered = false
   respawnAtSeconds = Number.POSITIVE_INFINITY
   respawnPolicy: CombatRespawnPolicy = CombatRespawnPolicy.Immediate
   respawnTargetIndex = -1
@@ -386,8 +390,16 @@ export class CombatantState {
         healingBonusPoints:
           this.stats.effects.healingBonusPoints + totals[BuffEffectChannel.HealingBonusPoints],
       },
-      defense: Math.max(0, this.stats.defense * resistance),
-      magicResistance: Math.max(0, this.stats.magicResistance * resistance),
+      defense: Math.max(
+        0,
+        this.stats.defense * resistance * postSoftRatio(totals[BuffEffectChannel.DefensePostRatio]),
+      ),
+      magicResistance: Math.max(
+        0,
+        this.stats.magicResistance *
+          resistance *
+          postSoftRatio(totals[BuffEffectChannel.MagicResistancePostRatio]),
+      ),
       evasion: Math.max(
         0,
         (this.stats.evasion + totals[BuffEffectChannel.Evasion]) *
@@ -1303,6 +1315,9 @@ export class CombatEncounterState {
         : null,
       traits: [...state.traits],
       traitLevels: state.traitLevels ? { ...state.traitLevels } : null,
+      lastEleiTriggerAtSeconds:
+        state.lastEleiTriggerAtSeconds >= 0 ? state.lastEleiTriggerAtSeconds : null,
+      starfallTriggered: state.starfallTriggered,
     }
   }
 
@@ -1335,6 +1350,8 @@ export class CombatEncounterState {
       state.skillCooldownUntil = null
     }
     state.skillCastCount = snap.skillCastCount
+    state.lastEleiTriggerAtSeconds = snap.lastEleiTriggerAtSeconds ?? -1
+    state.starfallTriggered = snap.starfallTriggered === true
     state.respawnAtSeconds = snap.respawnAtSeconds ?? Number.POSITIVE_INFINITY
     state.respawnPolicy = snap.respawnPolicy
     state.respawnTargetIndex = snap.respawnTargetIndex

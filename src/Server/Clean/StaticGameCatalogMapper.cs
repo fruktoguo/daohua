@@ -44,6 +44,7 @@ public static class StaticGameCatalogMapper
             var cooldownSeconds = hasConsumable ? ReadDouble(consumable, "cooldownSeconds", 0) : 0;
             var manaCostRatio = hasConsumable ? ReadDouble(consumable, "manaCostRatio", 0) : 0;
             var hitpointRestore = hasConsumable ? ReadDouble(consumable, "hitpointRestore", 0) : 0;
+            var hitpointRestoreRegenRatio = hasConsumable ? ReadDouble(consumable, "hitpointRestoreRegenRatio", 0) : 0;
             var manapointRestore = hasConsumable ? ReadDouble(consumable, "manapointRestore", 0) : 0;
             // 出厂默认触发条件：玩家未配置该物品条件时的回退值；键存在即覆盖（含空数组），前端据此区分三态。
             var triggers = hasConsumable && consumable.TryGetProperty("triggers", out var triggerArray)
@@ -121,6 +122,7 @@ public static class StaticGameCatalogMapper
                 cooldownSeconds,
                 manaCostRatio,
                 hitpointRestore,
+                hitpointRestoreRegenRatio,
                 manapointRestore,
                 durable,
                 strike,
@@ -147,6 +149,7 @@ public static class StaticGameCatalogMapper
                 var desc = ReadString(eq, "description");
                 var slot = ReadString(eq, "slot", "weapon");
                 var tier = ReadInt(eq, "tier", 1);
+                var quality = ReadInt(eq, "quality", tier);
                 var level = Domain.GameData.CraftingRecipeRules.ResolveEquipmentRequiredLevel(id, catalog.RawEquipments);
                 var sellPrice = Domain.Player.EnhancementRules.ComputeEquipmentBaseSellPrice(catalog, id, costCache) ?? 0;
             var baseStatRatios = eq.TryGetProperty("baseStatRatios", out var bsr) && bsr.ValueKind == JsonValueKind.Object
@@ -184,6 +187,7 @@ public static class StaticGameCatalogMapper
                 description = desc,
                 slot,
                 tier,
+                quality,
                 level,
                 sellPrice,
                 baseStatRatios,

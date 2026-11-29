@@ -178,6 +178,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 encounter.ActionRecorder?.EndAction();
             }
             unit.SkillCastCount += 1;
+            CombatEquipmentReactions.TriggerCantianJueyi(encounter, unit, opponents, ref events);
             return;
         }
         if (target is not null && !CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.CangfengTraitId))
@@ -195,6 +196,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             NotifyUnitAttacked(encounter, unit, target, encounter.ElapsedSeconds);
             if (dealtBasicDamage)
                 ConsumeJianyiAfterDirectDamage(encounter, unit);
+            CombatEquipmentReactions.TriggerCantianJueyi(encounter, unit, opponents, ref events);
         }
     }
 

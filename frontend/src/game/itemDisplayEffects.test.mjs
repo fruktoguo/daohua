@@ -455,3 +455,26 @@ test('describeItemEffects: 新增五种战斗符箓（剑符、怒焰符、定�
   assert.equal(yinshenLines.find(l => l.key === 'item-mana-cost')?.props.value, '10%')
   assert.equal(yinshenLines.find(l => l.key === 'item-duration')?.props.value, '10秒')
 })
+
+test('describeItemEffects: 瞬间回复丹药展示自动回血倍率与治疗加成提示', () => {
+  const cases = [
+    { itemId: 'item.huiyuan-powder', name: '回元散', ratio: 3, expected: '300% 自动回血' },
+    { itemId: 'item.xumai-balm', name: '续脉膏', ratio: 4, expected: '400% 自动回血' },
+    { itemId: 'item.dahuan-pill', name: '大还丹', ratio: 5, expected: '500% 自动回血' },
+  ]
+  for (const c of cases) {
+    const lines = describeItemEffects({
+      itemId: c.itemId,
+      name: c.name,
+      category: 'consumable',
+      subCategory: 'pill',
+      cooldownSeconds: 60,
+      hitpointRestore: 0,
+      hitpointRestoreRegenRatio: c.ratio,
+    })
+    const hpLine = lines.find(l => l.key === 'item-hp-regen-ratio')
+    assert.ok(hpLine, `${c.name} 应展示按自动回血倍率瞬回条目`)
+    assert.equal(hpLine.props.value, c.expected)
+    assert.ok(String(hpLine.props.tooltip).includes('治疗加成'), `${c.name} 提示应说明受治疗加成增幅`)
+  }
+})

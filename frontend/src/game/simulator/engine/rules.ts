@@ -151,6 +151,8 @@ export const BuffEffectChannel = {
   DecayStacksPerSecond: 21,
   AttackPowerPostRatio: 22,
   CriticalPostRatio: 23,
+  DefensePostRatio: 24,
+  MagicResistancePostRatio: 25,
 } as const
 export type BuffEffectChannel = (typeof BuffEffectChannel)[keyof typeof BuffEffectChannel]
 
@@ -195,6 +197,8 @@ export const BUFF_CHANNELS: readonly BuffEffectChannelInfo[] = [
   { channel: BuffEffectChannel.DecayStacksPerSecond, configKey: 'decayStacksPerSecond', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.Tick1s, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.AttackPowerPostRatio, configKey: 'attackPowerPostRatio', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.CriticalPostRatio, configKey: 'criticalPostRatio', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.DefensePostRatio, configKey: 'defensePostRatio', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.MagicResistancePostRatio, configKey: 'magicResistancePostRatio', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
 ]
 
 export const BUFF_CHANNEL_BY_KEY = new Map<string, BuffEffectChannelInfo>(
@@ -495,6 +499,7 @@ export interface CombatantStats {
   traits: string[] | null
   traitLevels: Record<string, number> | null
   combatExperience: number
+  equipmentPassives?: number
 }
 
 export function createCombatantStats(
@@ -561,6 +566,7 @@ export function createCombatantStats(
     traits: null,
     traitLevels: null,
     combatExperience: 0,
+    equipmentPassives: 0,
     ...overrides,
   }
 }
@@ -730,7 +736,64 @@ export const BuffIds = {
   Tiangang: 'buff.tiangang',
   Mabi: 'buff.mabi',
   Shenxing: 'buff.shenxing',
+  Jianjue: 'buff.jianjue',
+  CantianJueyi: 'buff.cantian-jueyi',
 } as const
+
+// ---------- 追忆副本核心装备机制被动规则（严格对应 Domain.Combat.CombatEquipmentRules） ----------
+
+export const EquipmentIds = {
+  ChanghuPendant: 'equipment.changhu-pendant',
+  GoldenApeCloak: 'equipment.golden-ape-cloak',
+  StarfallCrown: 'equipment.starfall-crown',
+  WuyinSpiritSword: 'equipment.wuyin-spirit-sword',
+} as const
+
+export const EquipmentPassives = {
+  None: 0,
+  Elei: 1 << 0,
+  Jianjue: 1 << 1,
+  Xingyun: 1 << 2,
+  QingmingJianyi: 1 << 3,
+} as const
+
+export const ELEI_COOLDOWN_SECONDS = 5.0
+export const ELEI_AD_RATIO = 1.0
+export const ELEI_AP_RATIO = 0.5
+export const JIANJUE_MAX_STACKS = 30
+export const JIANJUE_PER_STACK_RATIO = 0.01
+export const CANTIAN_DEFENSE_RATIO = 0.2
+export const CANTIAN_MAGIC_RESISTANCE_RATIO = 0.2
+export const XINGYUN_TRIGGER_AT_SECONDS = 10.0
+export const XINGYUN_AD_RATIO = 2.0
+export const XINGYUN_AP_RATIO = 1.0
+export const XINGYUN_BURN_AD_RATIO = 0.2
+export const XINGYUN_BURN_AP_RATIO = 0.1
+export const QINGMING_INITIAL_JIANYI_STACKS = 5
+
+export function passiveOfEquipment(itemId: string | null | undefined): number {
+  switch (itemId) {
+    case EquipmentIds.ChanghuPendant:
+      return EquipmentPassives.Elei
+    case EquipmentIds.GoldenApeCloak:
+      return EquipmentPassives.Jianjue
+    case EquipmentIds.StarfallCrown:
+      return EquipmentPassives.Xingyun
+    case EquipmentIds.WuyinSpiritSword:
+      return EquipmentPassives.QingmingJianyi
+    default:
+      return EquipmentPassives.None
+  }
+}
+
+export function resolveEquipmentPassives(equippedItemIds: readonly string[] | null | undefined): number {
+  if (!equippedItemIds || equippedItemIds.length === 0) return EquipmentPassives.None
+  let mask = EquipmentPassives.None
+  for (let i = 0; i < equippedItemIds.length; i++) {
+    mask |= passiveOfEquipment(equippedItemIds[i])
+  }
+  return mask
+}
 
 export const BATTLE_LIFETIME_SECONDS = Number.MAX_VALUE
 export const UNSEEN_BUFF_DURATION_SECONDS = 10

@@ -1520,7 +1520,7 @@
 
 ## 4.1 装备两段式数据模型与部位预算权重
 装备采用**两段式显式配置**（`baseStatRatios` 基础属性百分比增幅 + `flatStats` 固定值）：
-- 百分比点数类属性（技能增幅、物理伤害增幅、治疗提升、威胁、冷却缩减等 `*Points` 键）**一律放入 `flatStats`**，与固定值同受强化缩放；装备数据模型不再使用 `specialMechanics` 特效块。
+- **百分比点数类属性**（技能增幅、物理伤害增幅、治疗提升、威胁、冷却缩减等 `*Points` 键）**一律放入 `flatStats`**，与固定值同受强化缩放；配表 JSON 不平铺通用 `specialMechanics` 字段，追忆副本专属核心装备的机制被动按装备 ID 由领域与战斗引擎统一承载（见 §4.3.1）。
 - **白板预算口径**（沿用数值设计规范的量化体系）：基础属性每 1 点 = 1 点预算，百分比每 1% = 1 点，生命/灵力回复每 1 点 = 4 点；`*Points` 增伤、威胁、治疗、冷却等特殊点数**不计入白板预算**，属人工平衡，参考同阶同类装备取值。
 - **加载层防御属性全局 ×2 规则**：为弥补高阶/练气期角色防御底座偏薄的差距，原表预算仍按白板口径计量，由配置加载层（`GameDataCatalog`）在装载 `RawEquipments` 时对全部装备的防御相关属性（`maxHitpoints`、`physicalArmor`、`spellResistance`、`evasion`、`criticalAvoidance`、`parry`/`parryResolve`）统一执行 **× 2** 归一化；**百分比减伤/吸收/反伤点数**（`physicalDamageReductionPoints` 等 `*Points` 键）及输出/续航/辅助属性**不参与翻倍**。前后端经静态目录透传保持同源一致。
 - **装备固定回血按穿戴者的中境界进阶**：装备 `flatStats.hitpointRegen` 以原表值起算，按白板 × 强化倍率 × 中境界倍率并入固定回血。倍率以 ×1 起步；凡俗每进入「玄／天」各 +1（Lv7 / Lv13），此后每进入同一大境界的「中／后／极」各 +1（第 4 / 7 / 10 层）。大境界入口不额外加档。因此 Lv1 / 9 / 18 / 30 是 ×1 / ×2 / ×3 / ×6。只作用于装备固定回血，非装备来源、装备百分比回血、回蓝与 5 秒回复周期均不动。
@@ -1548,6 +1548,14 @@ $$\text{强化总倍率} = 1.05^{\text{强化等级}} \quad (\text{每级指数�
 - **稀有专属装备通用特殊属性继承律**：稀有材料打造的专属装备（如白虎煞牙匕、撼地金刚铠、九幽煞骨冠、陨星踏虚胫、坠星天核杖等）所附带的专属特效（暴伤、反伤、全伤吸收、行动速度、冷却缩减、掉宝等）属于**额外白送奖励**；同部位同流派制式装备原本具备的通用特殊属性（物理/术法增伤、技能增幅、物理减伤、重甲威胁等）**必须完整保留与继承**，不得因新增专属词条而将通用特殊属性丢弃。
 - **输出装备主攻等权**：含物攻或术攻的装备，将该主攻的 `百分比点 + 固定点` 等分；无防御词条的装备只在两种主攻之间重分。若原主攻预算为奇数，保留整数、最多相差 1 点，并优先给百分比偶数值。命中、暴击、破招、回灵与特殊点数不移动。
 - **主攻转已有防御**：已有防御词条的装备以原主攻池的 35% 为转移目标，余下主攻百分比与固定值严格同值；按近似目标的偶数优先（同等距离优先保留主攻），回复型饰品以回血整数或半点为约束。防具转给原有生命与护甲／法抗，混合刀转给已有固定和比例护甲，回血饰品只加回血；不凭空新增防御词条。每件原表白板预算严格守恒，按加载期防御 ×2 或装备固定回血阶梯生效，不回扣白板预算，也不改变特殊点数。
+
+### 4.3.1 追忆副本专属核心装备品阶跃迁与机制被动规约
+- **品阶比同级野外特殊装备高 1 阶**：追忆副本产出的通关独占材料与专属核心装备，其品阶（`tier` / `quality`）统一比同等级段野外精英/妖王稀有特殊装备**高出 1 个品阶**（Lv.12/16 段由黄品 Q2 `1.15×` 升至**玄品 Q3 `1.35×`**，Lv.24/30 段由玄品 Q3 `1.35×` 升至**地品 Q4 `1.60×`**），白板预算严格按新品阶倍率重算，同时遵守同部位通用特殊属性继承律。
+- **专属机制特效固定参数（不随强化二次缩放）**：追忆装备附带的机制被动比率、冷却与叠层数恒定不变，仅通过人物面板有效攻防（AD / AP / 护甲 / 法抗）自然享受装备强化收益：
+  1. **伥虎镇魂佩**（`equipment.changhu-pendant`，Lv.12 饰品，Q3 玄品，预算 37 点）—— **【恶雷】**：直接攻击命中且暴击时，对目标额外造成一次 `100% AD + 50% AP` 的木属性术法伤害；固定冷却 `5.0` 秒（不受冷却缩减影响，单次群攻对首个暴击目标触发）。
+  2. **金背撼岳甲**（`equipment.golden-ape-cloak`，Lv.16 衣服，Q3 玄品，预算 70 点）—— **【坚决 / 参天决意】**：受到任意非自伤伤害且存活时获得 `1` 层【坚决】（每层提升 `1%` 物理护甲与 `1%` 法术抗性，战内后段乘区软着陆，持续至本波战斗结束，上限 `30` 层）；叠满 `30` 层时获得战内永久状态【参天决意】，此后每次行动完成（普攻出手完成或主动技能吟唱完成）时，对所有存活敌方单位造成一次 `20% 物理护甲 + 20% 法术抗性` 的土属性物理伤害。
+  3. **星陨镇灵冠**（`equipment.starfall-crown`，Lv.24 头盔，Q4 地品，预算 51 点）—— **【星陨】**：每波战斗开始 `10.0` 秒后（穿戴者存活），对所有存活敌方单位造成一次 `200% AD + 100% AP` 的火属性物理伤害，并施加 `⌊20% AD + 10% AP⌋`（保底 `1` 层）的燃烧（`buff.ranhun`）。
+  4. **雾隐青冥剑**（`equipment.wuyin-spirit-sword`，Lv.30 武器，Q4 地品，预算 90 点）—— **【青冥剑意】**：每波战斗开始时获得 `5` 层【剑意】（`buff.jianyi`，持续 `10` 秒，造成直接伤害后散去）。
 
 ## 4.4 副手四路线定义
 副手替代原鞋履槽位（`slot: "off-hand"`），每阶四件任选其一，四路线的白板构成与特殊点数如下：
@@ -2758,7 +2766,7 @@ $$\text{最终灵力消耗} = \text{manaCost（配表点数）}$$
 
 Buff 的数值效果不再以平铺 record 字段承载，统一收敛为**效果通道（key/value）载荷**：`Effects = [(BuffEffectChannel, Value)]`。同一载荷形态被四类 Buff 载体共享——战内 `CombatBuffState`、跨波携带 `CombatBuffCarry`、组队定格 `ActionSustainedBuff`、战外持久 `ActiveBuff`（互转退化为载荷引用直传）；属性百分比修饰（`statRatios`，键空间开放）保留为并列字典通道，战外折算消费、战内结算本期不消费。
 
-**通道注册表（`BuffEffectRegistry`，单点真源）**——每个通道声明五项元数据：`ConfigKey`（配表 JSON 键名，与既有键完全同名，**配表零改动**）、`StackMode`（`PerStack` 值×层数 / `Instance` 值即总值）、`GrowsWithLevel`（授予时是否乘等级成长）、`TickGroup`（周期结算网格：无 / 5s 回复 / 1s tick，驱动自然边界调度标记）、`OutOfCombatPanel`（战外面板折算目标）。当前 22 通道：
+**通道注册表（`BuffEffectRegistry`，单点真源）**——每个通道声明五项元数据：`ConfigKey`（配表 JSON 键名，与既有键完全同名，**配表零改动**）、`StackMode`（`PerStack` 值×层数 / `Instance` 值即总值）、`GrowsWithLevel`（授予时是否乘等级成长）、`TickGroup`（周期结算网格：无 / 5s 回复 / 1s tick，驱动自然边界调度标记）、`OutOfCombatPanel`（战外面板折算目标）。当前 26 通道：
 
 | 通道 | ConfigKey | 叠层 | 吃成长 | 结算接入点 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -2780,6 +2788,8 @@ Buff 的数值效果不再以平铺 record 字段承载，统一收敛为**效�
 | `DecayStacksPerSecond` | `decayStacksPerSecond` | **Instance** | **否** | 1 秒网格自动减层通道（先结算当刻减伤/属性或周期效果，再逐实例扣减层数、降至 ≤0 剔除；如「势不可挡」5 层每秒 −1 层） |
 | `AttackPowerPostRatio` | `attackPowerPostRatio` | PerStack | 否 | 物理攻击后段百分比乘区（`SoftRatio` 软着陆；如「剑意」每层 `+0.30`） |
 | `CriticalPostRatio` | `criticalPostRatio` | PerStack | 否 | 暴击点数后段百分比乘区（`SoftRatio` 软着陆；如「剑意」每层 `+0.30`） |
+| `DefensePostRatio` | `defensePostRatio` | PerStack | 否 | 物理护甲后段百分比乘区（`SoftRatio` 软着陆；如「坚决」每层 `+0.01`） |
+| `MagicResistancePostRatio` | `magicResistancePostRatio` | PerStack | 否 | 法术抗性后段百分比乘区（`SoftRatio` 软着陆；如「坚决」每层 `+0.01`） |
 
 生命周期与派生元数据（`durationSeconds`/`maxStacks`/`stackPolicy`/`resetOnWave`/`noLevelGrowth`/`baseStacks`/`skipIfHasYixing`/`missingHitpointsPerStack`/`spellAttackStackPercent`/`resistancePerStack`+`resistanceStackRatio`）不是数值通道，保留强类型字段，不进注册表。其中 `noLevelGrowth: true` 使该 Buff 数值与层数均不随技能等级与技能增幅放大；`baseStacks` 为 `spellAttackStackPercent` 与 `resistancePerStack` 提供固定起始基底（缺省 1）；`skipIfHasYixing: true` 表示当施法者起手已持有「移形」时跳过授予该自我 Buff。
 
@@ -2968,7 +2978,7 @@ $$Experience \mathrel{+}= \text{credited};\quad Foundation \mathrel{+}= amp - \t
 | **地品** | 欲速则不达 | `trait.yusuzebuda` | 10 点 | 常驻战内 Buff：行动速度 +100 点，总增伤、治疗增幅各 -100 点；伤害无法击杀生命值大于 1 的目标，先降至 1，再次伤害可击杀 |
 | **地品** | 我要打十个 | `trait.woyaodashige` | 12 点 | 敌方每多一名存活单位增加一层 Buff，每层总增伤、免伤各 +10 点 |
 | **天品** | 单挑王 | `trait.dantiaowang` | 16 点 | 双方各剩一名存活单位时，获得总增伤、免伤、暴击伤害、行动速度各 +20 点的 Buff |
-| **灵阶** | 蓄意 | `trait.xuyi` | 25 点 | 实际扣血积为 Buff 层数；下一次命中攻击时，层数严格大于自身最大生命便全部消费，主目标承受等量真实伤害，其余敌人以层数为威力结算物理伤害 |
+| **灵阶** | 蓄意 | `trait.xuyi` | 25 点 | 实际扣血乘以成长倍率后向下取整（`floor(actual × scale)`）积为整数 Buff 层数；下一次命中攻击时，层数严格大于自身最大生命便全部消费，主目标承受等量真实伤害，其余敌人以层数为威力结算物理伤害 |
 | **天品** | 燃魂 | `trait.ranhun` | 16 点 | 直接火伤实际扣血的 2% 向下取整、至少 1 层施加「燃烧」（`buff.ranhun`）；每层每秒 1 点火属性术法威力，持续 5 秒，叠层并刷新到期 |
 | **天品** | 剑与心 | `trait.jianyuxin` | 12 点 | 物理攻击 +5%、术法攻击 +5%（每级 +5%）；自身拥有「移形」（`buff.yixing`）时，伤害型技能主要目标无视仇恨体系，改为从当前存活敌方中等概率随机选取 |
 | **天品** | 火神 | `trait.huoshen` | 12 点 | 火属性增伤 +10%（每级 +5%）；自身所有伤害的五行属性均转化为火属性（不改变物理、术法与真实伤害类别） |
@@ -2988,7 +2998,7 @@ $$Experience \mathrel{+}= \text{credited};\quad Foundation \mathrel{+}= amp - \t
 
 - 属性复用已有通道与乘区，补齐 `ActionSpeedPoints`、`CriticalDamagePoints`、`HealingBonusPoints` 的 Buff 入口；负增幅 -100 点为 ×0.5，-200 点为 ×1/3，同乘区点数相加。免伤 +10/+20 点分别为承伤 ÷1.1/÷1.2，不额外建立特质专属乘区。
 - 人数统计包含双方全部存活战斗单位。条件特质采用按需监听：进入本场战斗时统一定格特质 ID 和等级，仅为入战激活的特质挂接对应无状态检查器；战中装配与等级修改不改变本场效果，下一场战斗入场时生效。死亡与复活边界只派发给监听存活人数变化的检查器；没有监听者时直接返回，不检查未装备单位的特质或 Buff。普通面板刷新仍使用本场定格特质计算，不能将战中修改透传进当前战斗。开战在真实入场状态就绪后求值；战斗快照保存定格 ID 与等级，恢复继续本场定格并重建监听，不按当前玩家装配重新入战。监听表只属当前战斗运行时，不持久化引用。执行顺序固定为盟友序、敌人序及检查器顺序，不随装配 ID 的排列改变。Buff 改变只影响此后新决定的动作，不重排已经起手的读条。
-- 初见、隐身与条件属性 Buff 每波重建；蓄意、燃烧与移形每波清除（`ResetOnWave = true`）。蓄意按实际扣血累积，未命中与零伤害不累积；蓄意爆发不再累积蓄意、不触发其他命中反应。阈值严格为 `Stacks > MaxHitpoints`，先消费后伤害，不因主目标已被本次攻击击杀而取消其他目标的爆发。
+- 初见、隐身与条件属性 Buff 每波重建；蓄意、燃烧与移形每波清除（`ResetOnWave = true`）。**全系统所有 Buff 层数恒为非负整数**（写入与派生入口统一向下取整规整，严禁产生小数层数）。蓄意按单次实际扣血乘特质等级成长后向下取整（`floor(actual × scale + 1e-9)`）累积，未命中、零伤害或取整后为 0 时不累积；蓄意爆发不再累积蓄意、不触发其他命中反应。阈值严格为 `Stacks > MaxHitpoints`，先消费后伤害，不因主目标已被本次攻击击杀而取消其他目标的爆发。
 - **移形（`buff.yixing`）统一位移体系**：全部位移/闪现效果在回合时间轴中统一表现为「移形」Buff（基础时长 5.0 秒、叠层并按保高不降刷新到期，`MaxStacks = 99`，`ResetOnWave = true`）。移形固定提供 **+100% 闪避后段乘区（最终闪避 ×2）**，不随层数或技能等级叠加；施放**伤害型技能**时攻方命中固定 **×2**，并在该次技能结算完成后按技能次数消耗 **1 层**（连击/群攻无论命中几次均只扣 1 层；普通攻击及治疗/纯辅助技能既不享受 2× 命中也不消耗「移形」）。携带「闪身步」（`trait.shanshenbu`）的单位每次成功闪避敌方攻击时，若距上次触发已满 `3.0 / (1 + (Lv - 1) / 19.0)` 秒，赋予自身 1 层 5.0 秒「移形」。
 - **战内永久护盾（`Shield`）与血气化盾闭环**：每个战斗单位持有独立非负护盾池 `Shield`（战内默认永久持续不衰减，波次结束或阵亡清零）。敌人攻击经抗性、分类增减伤、暴击、总免伤与固定增减伤结算后的伤害先抵扣 `Shield`，护盾耗尽后的溢出部分再扣减 `Hitpoints`；被护盾吸收的部分不计入「蓄意」实际扣血层数。「血气化盾」（`trait.xueqihuadun`）在每波开战第 0 秒及每 5 秒回复边界末，将超出 `20% 最大生命` 的气血以绕过自身护盾的自损受击结算扣除（正常累积「蓄意」与「力微饭否」受击威胁，不触发反伤），并按 `100% × 等级成长` 注入 `Shield`；每波战斗结束时将存活持有者的剩余 `Shield` 按 `100% × (1 + 治疗增幅/100)` 转化为生命恢复后清零。
 - **养剑蓄势与藏锋止戈（`trait.yangjianshu` / `trait.cangfeng`）**：携带「养剑术」的存活单位在每个 `1.0s` 自然网格检查：若距上次造成普攻/伤害技能直伤满 1 秒（含开战未出手及技能长吟唱期间），获得 1 层持续 10.0s 的「剑意」（`buff.jianyi`，每层物攻后段 `+30%`、暴击后段 `+30%`、暴击伤害 `+30` 点，均乘特质等级成长）；一旦完成普攻或伤害型技能动作结算且实际打出伤害，立即散去全部「剑意」并记录直伤时刻。携带「藏锋」的单位在无可用技能时不再执行普通攻击，改为推进至最近技能就绪边界或下一整秒复查边界。
@@ -4007,7 +4017,8 @@ $$\mathbf{实际伤害} = \frac{\mathbf{RawDamage^2}}{\mathbf{RawDamage} + \math
 - 两套主题分别提供正文、次要文字、语义色、面板、输入框与交互状态配色。浅色普通文本对实际底色的对比度至少 4.5:1，焦点与必要控件边界至少 3:1；不能直接把深色高亮文字复用于浅色底。
 - 浅色正文、辅助文字、输入控件与原 400/500 字重的标签和标题统一提升至至少 600 字重（由 `--font-weight-regular`/`--font-weight-medium` 主题字重变量驱动），原有 600 及以上字重保留不变；深色沿用原有字重。
 - 切换只更新主题外观（配色与字重）与浏览器主题元数据，不重新挂载游戏界面，不触发网络命令，不改变输入值、滚动位置与游戏状态。
-- 顶栏右侧提供太极快捷开关：对称正置的阴阳双鱼太极图（鱼眼取对色、盘底为偏差暖米色），常态静止；浅色主题阳鱼居上，深色主题整体翻转 180° 令阴鱼居上，点击切换主题时再旋转 180°；主题切换经 View Transitions 做以触发点为圆心的全屏圆形扩散过渡，扩散区内呈现目标主题；不支持该 API 或减少动效偏好时直接切换。
+- 顶栏右侧统一收拢为**展开/收起工具指示按钮**（`TopbarActionsMenu`，默认横竖屏均收起；未读邮件或待领附件红点在收起态上提至该按钮角标）：点击后横屏在按钮左侧**横向展开**、竖屏/窄屏（`orientation: portrait` 或 `≤960px`）在按钮下方**纵向展开**浮动工具托盘，完整呈现**体力胶囊、社区外链（QQ 群 / GitHub / APK 下载）、仙门传书（邮件）与太极深浅色快捷开关**（竖屏下不再隐藏任何工具按钮）。
+- 太极快捷开关（`TaijiToggle`）保留对称正置的阴阳双鱼太极图（鱼眼取对色、盘底为偏差暖米色），常态静止；浅色主题阳鱼居上，深色主题整体翻转 180° 令阴鱼居上，点击切换主题时再旋转 180°；主题切换经 View Transitions 做以触发点为圆心的全屏圆形扩散过渡，扩散区内呈现目标主题；不支持该 API 或减少动效偏好时直接切换。
 
 ## 13.1.2 竖屏底部导航两级结构
 
@@ -5001,7 +5012,7 @@ ComputeNode -> Ecs + Domain（ECS 执行环境，无宿主/存储）
 | `Qi`/`LifetimeQi`/`qi` 收益/`qiReward`/`experienceReward`/`rootExpReward` | 灵气池废案（纯记账无消费）整链移除；怪物三奖励合并为单参数 `experience` |
 | `combatLosses` ↔ wire `totalDefeats` | 键名错位已知，前端仅展示用 |
 | 内功 `rootAttribute` 归属集合均分 | 升级为 `rootExpMultipliers` 乘率模型（非守恒，`share_i = exp×mult_i×eff`，归属维度各得全额口径）；`rootAttribute` 仅余主修维度标识语义 |
-| 「身价」词条 | 更名「身家」（招募估值展示名，TASK-20261011-06）；标识符 `valuation`/`minValuation` 不变 |
+| 「身价」词条 | 更名「身家」（TASK-20261011-06）；现阶段界面与排行展示暂切为「道行」（TASK-20261127-07），内部标识符 `valuation`/`minValuation` 不变 |
 | 嘲讽/清平乐/破阵子 `discipline=internal` | 过渡归类，真内功落地后统一改回 `spell` |
 
 ## 19.7 命名约定
@@ -5017,9 +5028,9 @@ ComputeNode -> Ecs + Domain（ECS 执行环境，无宿主/存储）
 | 中文名 | 变量名 | 一句话 |
 | :--- | :--- | :--- |
 | 同道 | `social`（TabId）/ 同道页 `SocialPage` | 左侧顶级社交入口容器 |
-| 队伍档案 | `PartyProfileRecord`/`PartyProfileDto` | 队名/目标类型/目标地图/身家门槛/公开性 |
+| 队伍档案 | `PartyProfileRecord`/`PartyProfileDto` | 队名/目标类型/目标地图/道行门槛/公开性 |
 | 目标类型 | `activityKind` | `any`/`combat`/`exploration`/`cultivation` |
-| 身家 | `valuation`/`Valuation`/`minValuation` | 装备+功法的市场/回收价估值，非战斗属性；界面文案入 i18n 可改名 |
+| 道行（原身家） | `valuation`/`Valuation`/`minValuation` | 当前口径为 `境界×2 + 根基×1.5 + 战斗装备等级×(1+强化×5%) + 携带功法等级 + 携带特质消耗×(1+特质等级×5%)`（工具不计）；原身家市场估值代码保留不删但暂不启用；内部协议键保持 `valuation` 不变，界面文案经 i18n 切换为「道行」 |
 | 匹配中（散人） | `party_seekers`/`PartySeekerDto`/`seeking` | 登记匹配条件的无队玩家 |
 | 组队大厅 | `PartyLobby`/`PartyLobbyEntryDto` | 公开队伍 + 匹配中散人列表（拉取式） |
 | 队伍链接 | `party_ref`/`PartyLinkDto`/`party.share` | 传音消息内嵌的队伍卡片，点击入队 |
@@ -5355,23 +5366,23 @@ ComputeNode -> Ecs + Domain（ECS 执行环境，无宿主/存储）
 - 一名玩家最多属于一个队伍（`social.party_members.player_id` 主键）。
 - 每名玩家最多一条待处理队伍邀请；加入任何队伍时邀请与匹配登记同步清除。
 
-## 21.3 身家（valuation）口径
+## 21.3 道行与身家（valuation）口径
 
-> 「身家」是招募用的量化参照，**不是战斗属性**；名称刻意不锁死——协议与代码统一用 `valuation`，界面文案集中在 i18n 词条（`social.valuation`），后续改名只动词条。
+> 「道行 / 身家」是招募与人物实力综合参照，**不直接参与战斗结算**；协议与库表统一沿用 `valuation` / `minValuation` 键名，界面文案集中在 i18n 词条。
+> 自 TASK-20261127-07 起，暂时将全部「身家」展示、组队门槛裁决与排行榜切换为**「道行」**计算口径；原有基于坊市与回收价的身家计算逻辑（`ValuationMath.Compute`）在代码中完整保留不删除，仅暂时停用。
 
+```text
+道行 = 境界根基 + 战斗装备 + 携带功法 + 携带特质（各项及总计保留至多 2 位小数）
+境界根基 = 境界等级(RealmLevel) × 2 + 根基点数(GenjiPoints) × 1.5
+战斗装备 = Σ 已穿戴非 tool-* 战斗装备：配表 level × (1 + 强化等级 × 5%)   （技艺工具不算）
+携带功法 = Σ AbilitySlots 中已携带非空功法槽位的等级（含 0 号内功与 1~4 号神通；符法·天命装配的符箓 item.* 不计）
+携带特质 = Σ TraitIds 中已激活特质：特质消耗点数(Cost) × (1 + 对应特质等级 × 5%)  （未收录特质等级按 1 级兜底）
+构成结构 = ValuationBreakdownDto { Equipment, Abilities, Tools, RealmAndGenji, Traits }，供前端 Hover 展示「道行构成」
 ```
-身家 = 战斗装备价值 + 功法价值 + 技艺工具价值
-战斗装备价值 = Σ 每件已穿戴战斗装备（slot 非 tool-*）的单价（强化 +N 按变体 "+N" 独立计价）
-技艺工具价值 = Σ 每件已穿戴技艺工具（slot 为 tool-*）的单价（强化 +N 按变体 "+N" 独立计价）
-功法价值 = Σ 每门已参悟功法：max(1, 累计经验 / 500) × 对应残卷单价
-装备单价(itemId, variant) = 坊市市场参考价 ?? 包含强化折旧的商店回收价（总纲 §4.6） ?? 0
-残卷单价(ability.X) = item.fragment.X 坊市参考价 ?? item.fragment.X 配表回收价 ?? 0
-构成结构 = ValuationBreakdownDto { Equipment, Abilities, Tools }，随各处身家字段下发供前端 Hover 展示
 
-- **经验残卷折算**：游戏内 1 本残卷固定注入 500 点经验（全本秘籍注入 10,000 经验 = 20 本残卷）。身家功法估值严格按消耗的残卷资财总量结算，不再采用荒谬的「等级 × 全本秘籍单价」。已习得功法底线按 1 本残卷计。
-- **六维/技艺不计入**：它们没有可交易的市场锚定价，身家保持「可支配资源口径」而非全角色强度。
-- **数据源**：在线玩家取运行时聚合快照（`PlayerAggregateState.Loadout`）；离线玩家读 `loadout` 持久化分段（含刷盘队列叠加）。入队裁决与匹配自动并入使用实时值；列表展示允许 ≤30s 的估值缓存。
-- **不可用兜底**：坊市分片未就绪/品种不在本进程分片 → 回落回收价；新玩家无 loadout 分段 → 身家 0。
+- **保留的旧「身家」归档口径（暂不启用）**：`战斗装备价值 + 功法价值(累计经验/500 × 残卷单价) + 技艺工具价值`，源码保留于 `ValuationMath.Compute`，追忆副本配置中的 `recommendedValuation`（`1,500 ~ 4,000万`）仍沿用旧身家量级暂不改动。
+- **数据源**：在线玩家取运行时聚合快照（`PlayerAggregateState.Progression` + `Loadout`）；离线玩家读 `progression` 与 `loadout` 持久化分段（含刷盘队列叠加）。入队裁决与匹配自动并入使用实时值；列表展示允许 ≤30s 的缓存。
+- **缺省兜底**：新玩家未生成 `progression`/`loadout` 分段时，按默认境界 1 级（`2` 点）或无装配返回 `0`（以实际读写通道为准）。
 
 ## 21.4 无队伍四入口
 
@@ -6143,7 +6154,7 @@ CREATE TABLE economy.shop_daily_purchases (
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `realm` | 境界榜 | `realmLevel` 降序 | `lifetimeExperience` 降序 → `player_seq` 升序 | projection 扩列 | 当前层修为 `experience`/`expToNext` |
 | `technique.{id}` ×7 | 技艺榜（炼丹 `alchemy`/炼器 `forging`/制符 `talisman`/强化 `enhancement`/阵法 `formation`/采集 `gathering`/挖掘 `mining`） | 技艺等级降序 | 技艺经验降序 → `player_seq` 升序 | loadout 分段 `TechniqueExperiences` + `TechniqueCatalog.LevelFor` | 等级 + 累计经验 |
-| `valuation` | 身家榜 | 身家总值降序 | `player_seq` 升序 | loadout 分段 + `PartyValuationService` 同口径估值 | 装备/功法/工具三分项 |
+| `valuation` | 道行榜（原身家榜） | 道行总值降序 | 境界根基降序 → 装备降序 → 功法降序 → 特质降序 → `player_seq` 升序 | `progression` + `loadout` 分段与 `PartyValuationService` 同口径道行 | 境界根基/战斗装备/携带功法/携带特质四分项 |
 | `spirit-stone` | 灵石榜 | 灵石余额降序 | `player_seq` 升序 | `economy.player_asset_balances`（`currency.spirit-stone`/`variant=''`） | 余额 |
 | `zongmen` | 宗门榜 | 成员数降序 | 大殿等级降序 → 宗门创建时刻升序 | `social.zongmen_members`+`social.zongmen`+`game.node_buildings` | 宗门名/前缀/成员数/大殿等级 |
 | `duel` | 斗法榜 | `duelWins` 降序（生平击破同道） | `duelLosses` 升序 → `realmLevel` 降序 → `player_seq` 升序 | projection 扩列 | 胜/负场 |
@@ -6172,10 +6183,10 @@ CREATE TABLE economy.shop_daily_purchases (
 | :--- | :--- | :--- |
 | 花名册 | `identity.players` JOIN `identity.accounts` | `player_id/display_name/player_seq`，过滤 `i.status = 1 AND NOT a.is_bot` |
 | 境界/斗法/展示 | `game.player_projection` 扩列 | `realm_rank`（已有）+ 新增 `experience/lifetime_experience/duel_wins/duel_losses/avatar`，由 `UpsertProjectionAsync` 同事务提取（progression/settings 载荷本就被解析，扩列零新增解码） |
-| 技艺/身家 | `player_state_sections` `loadout` 分段批量解码 | 走 `PostgresSectionRepository.LoadSectionsAsync` 同口径（落盘行 + 刷盘队列较新版本叠加）；`TechniqueExperiences` 定级、`Equipment`+`AbilityExperiences` 估值 |
+| 技艺/道行 | `player_state_sections` `loadout` + `progression` 分段批量解码 | 走 `PostgresSectionRepository.LoadSectionsAsync` 同口径（落盘行 + 刷盘队列较新版本叠加）；`TechniqueExperiences` 定级、`Progression`（`RealmLevel`/`GenjiPoints`/`TraitIds`/`UnlockedTraits`）+ `Loadout`（`Equipment`/`AbilitySlots`）计算道行 |
 | 灵石/宗门 | `economy.player_asset_balances` / `social.zongmen*` / `game.node_buildings` | 纯 SQL 聚合 |
 
-- 身家估值必须与 `PartyValuationService.Compute` **同一实现**（装备按 `itemId:+N` 变体的坊市参考价→回收价兜底；功法经验 ÷500 折算残卷×残卷单价；工具单列）：抽取共享纯计算入口（如 `ValuationMath.Evaluate(loadout, priceLookup, catalog)`），社交服务与榜单纯化共用，禁止复制口径。
+- 道行计算必须与 `PartyValuationService` **同一实现**（共用 `ValuationMath.ComputeDaohang(realmLevel, progression, loadout, catalog)`）：境界×2 + 根基×1.5 + 穿戴非工具战斗装备等级×(1+强化×5%) + 携带非空功法等级 + 携带特质消耗×(1+特质等级×5%)；原身家计算 `ValuationMath.Compute` 保留不删但暂不启用，社交服务与榜单物化共用同一方法，禁止复制口径。
 - 投影列缺失（新列启用前的旧行）按 0/缺省处理；`avatar` 缺省回落 `player`。
 - 不做在线运行时内存态覆盖：统一「落盘态」口径保证在线/离线同基准，小时粒度下内存-落盘窗口差无业务意义。
 
@@ -6244,11 +6255,11 @@ HTTP 拉取式（整点数据无推送诉求，WebSocket 不引入新消息）�
 ## 26.8 前端与荣誉头衔投影
 
 - **12 榜专属二值图腾**：12 个榜单各自配备纯白二值镂空图腾（MOSS-Image 体系 C），128×128 无损 WebP 母模归档于 `art/glyphs/lb.<boardId>.webp`，64×64 无损 WebP 运行时资产落盘于 `frontend/src/assets/glyphs/lb.<boardId>.webp`；前端公共组件 `LeaderboardGlyph` 以 CSS `mask-image` 动态单色染色，自适应名次色（金/银/铜/道金）与深浅双主题。
-- **个人最高排名荣誉投影（传音与攻略共享）**：从除宗门榜（`zongmen`）外的 11 张个人榜 Top 50（`1 <= rank <= 50`）中取 `rank` 最小的一项；多榜同名次并列时固定按 **`境界 > 斗法 > 身家 > 灵石 > 七技艺（炼丹/炼器/制符/强化/阵法/采集/挖矿）`** 裁决。服务端经 `LeaderboardRuntime` 内存快照 O(1) 实时派生，零写库、不侵入持久化表。
+- **个人最高排名荣誉投影（传音与攻略共享）**：从除宗门榜（`zongmen`）外的 11 张个人榜 Top 50（`1 <= rank <= 50`）中取 `rank` 最小的一项；多榜同名次并列时固定按 **`境界 > 斗法 > 道行 > 灵石 > 七技艺（炼丹/炼器/制符/强化/阵法/采集/挖矿）`** 裁决。服务端经 `LeaderboardRuntime` 内存快照 O(1) 实时派生，零写库、不侵入持久化表。
   - **传音频道**：角色道号前展示 `[时间] [境界] [宗门] [图腾 #N] 道号：`，悬停 `FloatingTooltip` 展示完整榜名与名次（如「境界榜 第 1 名」）。
   - **道友攻略**：作者名旁既有 `.guide-rank-pill` 同步前置对应榜单图腾。
 - 新页签 `leaderboard`：桌面端收拢于左侧导航栏「其他」可折叠分组下（与「图鉴」并列），移动端收拢于底部导航「更多」分组下；组件为 `LeaderboardPage`。
-- 二级榜 Tab：境界 / 技艺（七子页签或紧凑分组切换，均挂载对应榜单二值图腾，名称复用技艺既有 i18n 键）/ 身家 / 灵石 / 宗门 / 斗法。
+- 二级榜 Tab：境界 / 技艺（七子页签或紧凑分组切换，均挂载对应榜单二值图腾，名称复用技艺既有 i18n 键）/ 道行 / 灵石 / 宗门 / 斗法。
 - 行形态：名次徽标（1~3 名强化样式）+ 形象头像 + 道号（冠宗门前缀）+ 境界徽章 `RealmBadge` + 主数值与榜别副字段；点击玩家行弹 `PlayerCardModal`（已有名片体系，受目标修士配装隐私设置约束，禁止另建）。
 - 「我的名次」条：吸底/吸顶常驻显示本人在当前榜名次与分数；榜页顶注「结算于 HH:00，每小时整点更新」。
 - 拉取策略：入页拉一次 + `visibilitychange` 复验 + 手动刷新按钮；ETag 自动 304。
@@ -6679,12 +6690,12 @@ $$\text{Total}(d) = S(d) \times E(d) = \frac{\text{Cost}(d)}{30} \times (1 + 0.1
 
 追忆副本配表独立存放于 `config/game-data/dungeons/*.json`，由地图节点 `dungeonIds: string[]` 绑定所在地点，加载期自动注入 `ActionCatalog`（`Kind = Combat`、`ExecutionKind = Dungeon`、`HiddenFromCatalog = false`）供历练页展示。
 
-| 副本 ID | 追忆副本名 | 所在区域 / 节点 | 基准等级 | 通关独占特殊材料（可交易） | 专属核心装备（炼器锻造 + 现世凡阶起关底直出） |
+| 副本 ID | 追忆副本名 | 所在区域 / 节点 | 基准等级 | 通关独占特殊材料（可交易） | 专属核心装备（比同级野外特殊装高 1 品阶 + 专属机制特效） |
 | :--- | :--- | :--- | :---: | :--- | :--- |
-| `dungeon.qingyun-secret-gorge` | 追忆·青云古涧 | 青云仙山 · 云巅草庐 (`node.cloud-peak`) | `Lv.12` | 青云秘晶 (`item.qingyun-secret-crystal`) | 伥虎镇魂佩 (`equipment.changhu-pendant`，饰品) |
-| `dungeon.trail-boundary-rift` | 追忆·古道断界 | 青云古道 · 断界古关 (`node.boundary-pass`) | `Lv.16` | 断界灵魄晶 (`item.boundary-spirit-shard`) | 金背撼岳甲 (`equipment.golden-ape-cloak`，衣服) |
-| `dungeon.starfall-ancient-ruin` | 星陨古墟 -> 追忆·星陨古墟 | 星陨异境 · 坠星天坑 (`node.meteor-crater`) | `Lv.24` | 星陨玄核 (`item.starfall-astral-core`) | 星陨镇灵冠 (`equipment.starfall-crown`，头部) |
-| `dungeon.wumeng-sword-tomb` | 追忆·雾梦剑冢 | 雾梦泽 · 剑冢沉潭 (`node.sword-abyss`) | `Lv.30` | 剑冢凝魄石 (`item.wumeng-sword-soul`) | 雾隐青冥剑 (`equipment.wuyin-spirit-sword`，武器) |
+| `dungeon.qingyun-secret-gorge` | 追忆·青云古涧 | 青云仙山 · 云巅草庐 (`node.cloud-peak`) | `Lv.12` | 青云秘晶 (`item.qingyun-secret-crystal`，Q3 玄品) | 伥虎镇魂佩 (`equipment.changhu-pendant`，饰品，Q3 玄品 · 特效【恶雷】) |
+| `dungeon.trail-boundary-rift` | 追忆·古道断界 | 青云古道 · 断界古关 (`node.boundary-pass`) | `Lv.16` | 断界灵魄晶 (`item.boundary-spirit-shard`，Q3 玄品) | 金背撼岳甲 (`equipment.golden-ape-cloak`，衣服，Q3 玄品 · 特效【坚决/参天决意】) |
+| `dungeon.starfall-ancient-ruin` | 星陨古墟 -> 追忆·星陨古墟 | 星陨异境 · 坠星天坑 (`node.meteor-crater`) | `Lv.24` | 星陨玄核 (`item.starfall-astral-core`，Q4 地品) | 星陨镇灵冠 (`equipment.starfall-crown`，头部，Q4 地品 · 特效【星陨】) |
+| `dungeon.wumeng-sword-tomb` | 追忆·雾梦剑冢 | 雾梦泽 · 剑冢沉潭 (`node.sword-abyss`) | `Lv.30` | 剑冢凝魄石 (`item.wumeng-sword-soul`，Q4 地品) | 雾隐青冥剑 (`equipment.wuyin-spirit-sword`，武器，Q4 地品 · 特效【青冥剑意】) |
 
 ---
 

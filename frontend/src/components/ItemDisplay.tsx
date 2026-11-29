@@ -162,12 +162,12 @@ function ItemTooltipCardContent({
     ? {
         ...baseMetadata,
         category: subCategoryLabel,
-        tier: eqDef.tier ?? baseMetadata.tier,
+        tier: eqDef.quality ?? eqDef.tier ?? baseMetadata.tier,
         level: eqDef.level ?? baseMetadata.level ?? 1,
       }
     : baseMetadata
 
-  const tier = rawMetadata.tier ?? (eqDef?.tier || itemDef?.tier || 1)
+  const tier = rawMetadata.tier ?? (eqDef?.quality || eqDef?.tier || itemDef?.tier || 1)
   const normalizedTier = tier > 8 ? 1 : Math.max(1, Math.floor(tier))
   const grade = resolveItemGrade(normalizedTier)
   const levelNumber = eqDef?.level ?? itemDef?.level ?? rawMetadata.level ?? 1
@@ -299,6 +299,7 @@ export function resolveItemTooltipAsideCards(
         )
       }
     }
+    list.push(...resolveEquipmentPassiveAsideCards(eqDef.equipmentId || itemId))
   }
 
   // 2. 丹药/持续消耗品效果独立副气泡
@@ -439,6 +440,19 @@ export function describeItemEffects(definition?: ItemDefinition): ReactNode[] {
         label={t('market.effect.restoreHp')}
         tone="emerald"
         value={`+${formatNumber(definition.hitpointRestore)}`}
+      />
+    )
+  }
+  if (definition.hitpointRestoreRegenRatio && definition.hitpointRestoreRegenRatio > 0) {
+    lines.push(
+      <PillBonusLabel
+        key="item-hp-regen-ratio"
+        label={t('market.effect.restoreHp')}
+        tone="emerald"
+        tooltip={t('market.effect.restoreHpRegenRatioHint')}
+        value={t('market.effect.restoreHpRegenRatioValue', {
+          percent: Math.round(definition.hitpointRestoreRegenRatio * 100),
+        })}
       />
     )
   }
@@ -1238,6 +1252,23 @@ export function extractBuffBonusItems(buff: {
     )
   }
 
+  if (buff.buffId === 'buff.cantian-jueyi') {
+    items.push(
+      {
+        glyph: 'action-speed',
+        label: t('market.effect.badgeTriggerCondition'),
+        tone: 'amber',
+        value: t('market.effect.cantianTriggerValue'),
+      },
+      {
+        glyph: 'phys-damage',
+        label: t('market.effect.badgeCantianDamage'),
+        tone: 'bronze',
+        value: t('market.effect.cantianDamageFormula'),
+      }
+    )
+  }
+
   // 3. 若无点数解析，回退到原有文本解析
   if (items.length === 0) {
     const rawLines = describeBuffEffectLines(buff)
@@ -1252,6 +1283,190 @@ export function extractBuffBonusItems(buff: {
   }
 
   return items
+}
+
+/**
+ * 解析追忆副本专属核心装备的机制被动副卡与关联状态副卡。
+ * 特效比率、冷却与叠层上限均为固定值，不随装备强化等级二次乘算。
+ */
+export function resolveEquipmentPassiveAsideCards(equipmentId: string): FloatingAsideCard[] {
+  const t = getT()
+  switch (equipmentId) {
+    case 'equipment.changhu-pendant':
+      return [
+        createBonusAsideCard({
+          id: 'aside-eq-passive-elei',
+          mark: t('market.aside.equipmentPassive'),
+          title: t('market.effect.passiveEleiTitle'),
+          subtitle: t('market.effect.passiveEleiCooldown'),
+          tone: 'cyan',
+          items: [
+            {
+              glyph: 'crit',
+              label: t('market.effect.badgeTriggerCondition'),
+              tone: 'gold',
+              value: t('market.effect.passiveEleiTrigger'),
+            },
+            {
+              glyph: 'spell-atk',
+              label: t('market.effect.badgeEleiDamage'),
+              tone: 'emerald',
+              value: t('market.effect.passiveEleiDamage'),
+            },
+          ],
+        }),
+      ]
+    case 'equipment.golden-ape-cloak': {
+      const jianjueName = t('combat.trigger.buff.jianjue')
+      const cantianName = t('combat.trigger.buff.cantianJueyi')
+      const jianjueItems = extractBuffBonusItems({
+        buffId: 'buff.jianjue',
+        name: jianjueName,
+        effects: [
+          { channel: 'defensePostRatio', value: 0.01 },
+          { channel: 'magicResistancePostRatio', value: 0.01 },
+        ],
+        stacks: 1,
+        isPerStack: true,
+      })
+      const cantianItems = extractBuffBonusItems({
+        buffId: 'buff.cantian-jueyi',
+        name: cantianName,
+        stacks: 1,
+      })
+      return [
+        createBonusAsideCard({
+          id: 'aside-eq-passive-jianjue',
+          mark: t('market.aside.equipmentPassive'),
+          title: t('market.effect.passiveJianjueTitle'),
+          subtitle: t('market.aside.maxStacks', { stacks: 30 }),
+          tone: 'cyan',
+          items: [
+            {
+              glyph: 'armor',
+              label: t('market.effect.badgeTriggerCondition'),
+              tone: 'bronze',
+              value: t('market.effect.passiveJianjueTrigger'),
+            },
+            {
+              glyph: 'phys-damage',
+              label: t('market.effect.badgeFullStackAwaken'),
+              tone: 'gold',
+              value: t('market.effect.passiveJianjueAwaken'),
+            },
+          ],
+        }),
+        createStandaloneBuffAsideCard({
+          id: 'aside-eq-buff-jianjue',
+          name: jianjueName,
+          kind: 'buff',
+          subtitle: t('game.abilityAside.permanentInCombat'),
+          items: jianjueItems,
+        }),
+        createStandaloneBuffAsideCard({
+          id: 'aside-eq-buff-cantian-jueyi',
+          name: cantianName,
+          kind: 'state',
+          subtitle: t('game.abilityAside.permanentInCombat'),
+          items: cantianItems,
+        }),
+      ]
+    }
+    case 'equipment.starfall-crown': {
+      const ranhunName = t('combat.trigger.buff.ranhun')
+      const ranhunItems = extractBuffBonusItems({
+        buffId: 'buff.ranhun',
+        name: ranhunName,
+        effects: [{ channel: 'fireSpellDamagePerSecond', value: 1 }],
+        stacks: 1,
+        isPerStack: true,
+      })
+      return [
+        createBonusAsideCard({
+          id: 'aside-eq-passive-xingyun',
+          mark: t('market.aside.equipmentPassive'),
+          title: t('market.effect.passiveXingyunTitle'),
+          subtitle: t('market.effect.passiveOncePerBattle'),
+          tone: 'purple',
+          items: [
+            {
+              glyph: 'action-speed',
+              label: t('market.effect.badgeTriggerCondition'),
+              tone: 'amber',
+              value: t('market.effect.passiveXingyunTrigger'),
+            },
+            {
+              glyph: 'phys-damage',
+              label: t('market.effect.badgeXingyunDamage'),
+              tone: 'crimson',
+              value: t('market.effect.passiveXingyunDamage'),
+            },
+            {
+              glyph: 'element-fire',
+              label: t('market.effect.badgeXingyunBurn'),
+              tone: 'amber',
+              value: t('market.effect.passiveXingyunBurn'),
+            },
+          ],
+        }),
+        createStandaloneBuffAsideCard({
+          id: 'aside-eq-buff-xingyun-ranhun',
+          name: ranhunName,
+          kind: 'debuff',
+          durationSeconds: 5,
+          refreshOnStack: true,
+          items: ranhunItems,
+        }),
+      ]
+    }
+    case 'equipment.wuyin-spirit-sword': {
+      const jianyiName = t('combat.trigger.buff.jianyi')
+      const jianyiItems = extractBuffBonusItems({
+        buffId: 'buff.jianyi',
+        name: jianyiName,
+        effects: [
+          { channel: 'attackPowerPostRatio', value: 0.3 },
+          { channel: 'criticalPostRatio', value: 0.3 },
+          { channel: 'criticalDamagePoints', value: 30 },
+        ],
+        stacks: 1,
+        isPerStack: true,
+      })
+      return [
+        createBonusAsideCard({
+          id: 'aside-eq-passive-qingming',
+          mark: t('market.aside.equipmentPassive'),
+          title: t('market.effect.passiveQingmingTitle'),
+          subtitle: t('market.effect.passiveBattleStart'),
+          tone: 'purple',
+          items: [
+            {
+              glyph: 'action-speed',
+              label: t('market.effect.badgeTriggerCondition'),
+              tone: 'gold',
+              value: t('market.effect.passiveQingmingTrigger'),
+            },
+            {
+              glyph: 'phys-atk',
+              label: t('market.effect.badgeQingmingGrant'),
+              tone: 'gold',
+              value: t('market.effect.passiveQingmingGrant'),
+            },
+          ],
+        }),
+        createStandaloneBuffAsideCard({
+          id: 'aside-eq-buff-qingming-jianyi',
+          name: jianyiName,
+          kind: 'buff',
+          durationSeconds: 10,
+          refreshOnStack: true,
+          items: jianyiItems,
+        }),
+      ]
+    }
+    default:
+      return []
+  }
 }
 
 /**

@@ -19,10 +19,23 @@ import type { SkillSlotDefinition } from './catalog.ts'
 import {
   BuffEffectChannel,
   BuffIds,
+  CANTIAN_DEFENSE_RATIO,
+  CANTIAN_MAGIC_RESISTANCE_RATIO,
   CombatDamageKind,
   CombatElement,
+  ELEI_AD_RATIO,
+  ELEI_AP_RATIO,
+  ELEI_COOLDOWN_SECONDS,
+  EquipmentIds,
+  EquipmentPassives,
   PercentCurveMode,
+  QINGMING_INITIAL_JIANYI_STACKS,
   TraitIds,
+  XINGYUN_AD_RATIO,
+  XINGYUN_AP_RATIO,
+  XINGYUN_BURN_AD_RATIO,
+  XINGYUN_BURN_AP_RATIO,
+  XINGYUN_TRIGGER_AT_SECONDS,
   canTalismanCrit,
   containsTrait,
   mergeBuffExpiry,
@@ -52,6 +65,7 @@ import {
 } from './triggerWake.ts'
 import {
   SimultaneousCombatWave,
+  addJianjueStacks,
   limitDamageForHaste,
 } from './simultaneousWave.ts'
 import type { AbilityBuffJson, AbilityJson, ConsumableDefinition, ConsumableStrike } from './types.ts'
@@ -486,6 +500,74 @@ export function resolveConsumableManaCost(
   return baseManaCostRatio * mult * casterStats.maxManapoints
 }
 
+/**
+ * 计算单位当前战时有效生命自动回复（每 5 秒回复量，与战内 5 秒回复跳字严格同口径）：
+ * (stats.hpRegen + Σbuff.hpRegen) × (1 + Σbuff.hpRegenPostRatio)，下限截断为 0。
+ */
+export function resolveEffectiveHpRegen(unit: CombatantState): number {
+  let hp = unit.stats.hpRegen
+  let hpPost = 0
+  const buffs = unit.buffs
+  for (let i = 0; i < buffs.length; i++) {
+    const buff = buffs[i]
+    const effects = buff.effects
+    if (!effects || effects.length === 0) continue
+    const stacks = buff.stacks
+    for (let j = 0; j < effects.length; j++) {
+      const effect = effects[j]
+      if (effect.channel === BuffEffectChannel.HpRegen) {
+        hp += effect.value * stacks
+      } else if (effect.channel === BuffEffectChannel.HpRegenPostRatio) {
+        hpPost += effect.value * stacks
+      }
+    }
+  }
+  return Math.max(0, hp * (1 + hpPost))
+}
+
+/**
+ * 计算即时消耗品的单次气血瞬回量：固定回复 hitpointRestore 加上按战时有效生命自动回复倍率折算、
+ * 并受当前有效治疗加成（healingBonusPoints，Linear 乘区）增幅的瞬回量。
+ */
+export function resolveConsumableHitpointRestore(
+  flatRestore: number,
+  regenRatio: number,
+  caster: CombatantState | null,
+): number {
+  let total = flatRestore
+  if (regenRatio > 0 && caster !== null) {
+    const effectiveHpRegen = resolveEffectiveHpRegen(caster)
+    const healingMult = percentMultiplier(
+      caster.effectiveStats.effects.healingBonusPoints,
+      PercentCurveMode.Linear,
+    )
+    total += effectiveHpRegen * regenRatio * healingMult
+  }
+  return Math.max(0, total)
+}
+
+/**
+ * 判定直伤符箓是否命中（总纲 §20.2）：执行纯命中/闪避对抗（含战斗经验对抗修正），
+ * 不参与破招/化解，走独立确定性随机通道 26。
+ */
+export function rollTalismanHit(
+  seed: bigint,
+  side: bigint,
+  rollIndex: number,
+  caster: CombatantState,
+  target: CombatantState,
+): boolean {
+  const attackEff = caster.effectiveStats
+  const defenseEff = target.effectiveStats
+  const [accuracy, evasion] = applyCombatExperienceContest(
+    attackEff.accuracy,
+    defenseEff.evasion,
+    caster.stats.combatExperience,
+    target.stats.combatExperience,
+  )
+  return roll(seed, side, rollIndex, 26n) >= evasion / (evasion + accuracy + 100)
+}
+
 /** 判定直伤符箓是否触发暴击（仅携带「符法·破阵」时开启，走独立通道 25）。 */
 export function rollTalismanCrit(
   seed: bigint,
@@ -611,8 +693,12 @@ export function applyCombatDamage(
       })
     }
   }
+  const totalDealt = shieldAbsorbed + hpDamage
+  if (attacker !== target && totalDealt > 0 && target.isAlive) {
+    addJianjueStacks(target, 1)
+  }
   if (!target.isAlive && encounter) encounter.notifyAliveCountsChanged()
-  return { damage: shieldAbsorbed + hpDamage, actual }
+  return { damage: totalDealt, actual }
 }
 
 function buildStrikeStats(
@@ -703,14 +789,44 @@ export function applyXueqihuadun(
   return shieldGain
 }
 
+export function applyEquipmentBattleStart(unit: CombatantState): void {
+  if (
+    !unit.isAlive ||
+    ((unit.stats.equipmentPassives ?? 0) & EquipmentPassives.QingmingJianyi) === 0
+  ) {
+    return
+  }
+  const scale = traitLevelScale(unit.stats.traitLevels, TraitIds.Yangjianshu)
+  const existing = unit.buffs.find((b) => b.buffId === BuffIds.Jianyi)
+  const nextStacks = (existing ? existing.stacks : 0) + QINGMING_INITIAL_JIANYI_STACKS
+  const expiresAt = mergeBuffExpiry(existing?.expiresAtSeconds, 10.0)
+  unit.setBuff({
+    buffId: BuffIds.Jianyi,
+    expiresAtSeconds: expiresAt,
+    stacks: nextStacks,
+    name: '剑意',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: [
+      { channel: BuffEffectChannel.AttackPowerPostRatio, value: 0.3 * scale },
+      { channel: BuffEffectChannel.CriticalPostRatio, value: 0.3 * scale },
+      { channel: BuffEffectChannel.CriticalDamagePoints, value: 30.0 * scale },
+    ],
+    statRatios: null,
+    sourceUnitId: null,
+  })
+}
+
 export function applyBattleStartReactions(encounter: CombatEncounterState): void {
   if (encounter.battleStartReactionsApplied || encounter.elapsedSeconds > 1e-12) return
   encounter.battleStartReactionsApplied = true
   for (let i = 0; i < encounter.playerAllies.length; i++) {
     applyXueqihuadun(encounter, encounter.playerAllies[i])
+    applyEquipmentBattleStart(encounter.playerAllies[i])
   }
   for (let i = 0; i < encounter.enemies.length; i++) {
     applyXueqihuadun(encounter, encounter.enemies[i])
+    applyEquipmentBattleStart(encounter.enemies[i])
   }
 }
 
@@ -1198,6 +1314,67 @@ function triggerFormationReactiveStrike(
   }
 }
 
+function emitEquipmentOnHit(
+  context: CombatHitContext,
+  derivedEvents: CombatEvent[],
+): void {
+  const attacker = context.attacker
+  if (
+    !context.hit ||
+    !context.critical ||
+    !attacker.isAlive ||
+    ((attacker.stats.equipmentPassives ?? 0) & EquipmentPassives.Elei) === 0
+  ) {
+    return
+  }
+  const encounter = context.encounter
+  if (!isTargetAlive(encounter, context.target)) return
+  if (
+    attacker.lastEleiTriggerAtSeconds >= 0 &&
+    context.atSeconds - attacker.lastEleiTriggerAtSeconds < ELEI_COOLDOWN_SECONDS - 1e-9
+  ) {
+    return
+  }
+
+  attacker.lastEleiTriggerAtSeconds = context.atSeconds
+  const eff = attacker.effectiveStats
+  const power = eff.attackPower * ELEI_AD_RATIO + eff.spellAttack * ELEI_AP_RATIO
+  if (power <= 0) return
+
+  const wave = getActiveWave(encounter)
+  const strikeElement = resolveDamageElement(attacker.stats.traits, CombatElement.Wood)
+  const strikeStats = buildStrikeStats(attacker, power, CombatDamageKind.Spell, strikeElement)
+  const rawDamage = Math.max(0, resolveStrikeDamage(strikeStats, context.target))
+  const settled = applyCombatDamage(encounter, attacker, context.target, rawDamage)
+  applyRanhun(attacker, context.target, strikeElement, settled.actual, context.atSeconds, encounter)
+  if (wave) wave.addThreatDelta(attacker, settled.damage)
+  else attacker.threat += settled.damage
+  encounter.statsBook?.recordHitUnit(
+    attacker,
+    context.target,
+    CombatDamageKind.Spell,
+    settled.damage,
+    Math.max(0, power - settled.damage),
+    strikeElement,
+  )
+  derivedEvents.push({
+    atSeconds: context.atSeconds,
+    attackerId: attacker.id,
+    targetId: context.target.id,
+    damage: settled.damage,
+    hit: true,
+    damageKind: CombatDamageKind.Spell,
+    targetHitpointsAfter: context.target.hitpoints,
+    critical: false,
+    break: false,
+    parried: false,
+    abilityId: EquipmentIds.ChanghuPendant,
+    healing: 0,
+    attackerManapointsAfter: null,
+    targetManapointsAfter: null,
+  })
+}
+
 function drainPendingTriggers(encounter: CombatEncounterState): void {
   const pending = encounter.pendingTriggers
   if (pending.length === 0) return
@@ -1213,9 +1390,10 @@ function drainPendingTriggers(encounter: CombatEncounterState): void {
     }
     const ctx = trig.hitContext
     const isAttacker = trig.attacker === ctx.attacker
-    // 注意：EmitHitTriggers 入队序先 Attacker 条目（Order 50, 100, 110）再 Target 条目（Order 200, 300, 400）
+    // 注意：EmitHitTriggers 入队序先 Attacker 条目（Order 50, 60, 100, 110）再 Target 条目（Order 200, 300, 400）
     if (isAttacker) {
       emitTraitOnHit(ctx, state.events)
+      emitEquipmentOnHit(ctx, state.events)
       triggerHpDrain(ctx, ctx.attacker.stats.effects.hpDrainPoints, state.events)
       triggerManaDrain(ctx, ctx.attacker.stats.effects.mpDrainPoints)
     } else {
@@ -1849,6 +2027,69 @@ function castSkill(
   }
 }
 
+function triggerCantianJueyi(
+  encounter: CombatEncounterState,
+  caster: CombatantState,
+  opponents: readonly CombatantState[],
+  events: CombatEvent[],
+): void {
+  if (!caster.isAlive || caster.buffStacks(BuffIds.CantianJueyi) <= 0) return
+  const eff = caster.effectiveStats
+  const power =
+    eff.defense * CANTIAN_DEFENSE_RATIO +
+    eff.magicResistance * CANTIAN_MAGIC_RESISTANCE_RATIO
+  if (power <= 0) return
+
+  let hasAnyAliveOpponent = false
+  for (let i = 0; i < opponents.length; i++) {
+    if (isTargetAlive(encounter, opponents[i])) {
+      hasAnyAliveOpponent = true
+      break
+    }
+  }
+  if (!hasAnyAliveOpponent) return
+
+  const wave = getActiveWave(encounter)
+  const strikeElement = resolveDamageElement(caster.stats.traits, CombatElement.Earth)
+  const at = encounter.elapsedSeconds
+  for (let i = 0; i < opponents.length; i++) {
+    const foe = opponents[i]
+    if (!isTargetAlive(encounter, foe)) continue
+    const strikeStats = buildStrikeStats(caster, power, CombatDamageKind.Physical, strikeElement)
+    const rawDamage = Math.max(0, resolveStrikeDamage(strikeStats, foe))
+    const settled = applyCombatDamage(encounter, caster, foe, rawDamage)
+    applyRanhun(caster, foe, strikeElement, settled.actual, at, encounter)
+    if (wave) wave.addThreatDelta(caster, settled.damage)
+    else caster.threat += settled.damage
+    encounter.statsBook?.recordHitUnit(
+      caster,
+      foe,
+      CombatDamageKind.Physical,
+      settled.damage,
+      Math.max(0, power - settled.damage),
+      strikeElement,
+    )
+    events.push({
+      atSeconds: at,
+      attackerId: caster.id,
+      targetId: foe.id,
+      damage: settled.damage,
+      hit: true,
+      damageKind: CombatDamageKind.Physical,
+      targetHitpointsAfter: foe.hitpoints,
+      critical: false,
+      break: false,
+      parried: false,
+      abilityId: BuffIds.CantianJueyi,
+      healing: 0,
+      attackerManapointsAfter: caster.manapoints,
+      targetManapointsAfter: foe.manapoints,
+      attackerShieldAfter: caster.shield,
+      targetShieldAfter: foe.shield,
+    })
+  }
+}
+
 function resolvePending(
   encounter: CombatEncounterState,
   unit: CombatantState,
@@ -1873,6 +2114,7 @@ function resolvePending(
       events,
     )
     unit.skillCastCount += 1
+    triggerCantianJueyi(encounter, unit, opponents, events)
     return
   }
   if (target !== null && !containsTrait(unit.stats.traits, TraitIds.Cangfeng)) {
@@ -1888,6 +2130,7 @@ function resolvePending(
     if (dealtBasicDamage) {
       consumeJianyiAfterDirectDamage(encounter, unit)
     }
+    triggerCantianJueyi(encounter, unit, opponents, events)
   }
 }
 
@@ -2214,6 +2457,130 @@ function tickUnitBuffEffects(
   }
 }
 
+function collectXingyunCasters(
+  units: readonly CombatantState[],
+  casters: CombatantState[],
+): void {
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i]
+    if (
+      unit.starfallTriggered ||
+      ((unit.stats.equipmentPassives ?? 0) & EquipmentPassives.Xingyun) === 0
+    ) {
+      continue
+    }
+    unit.starfallTriggered = true
+    if (unit.isAlive) casters.push(unit)
+  }
+}
+
+function executeSingleXingyun(
+  encounter: CombatEncounterState,
+  caster: CombatantState,
+  at: number,
+  events: CombatEvent[],
+): void {
+  if (!caster.isAlive) return
+  const opponents = encounter.opponentsOf(caster)
+  let hasAnyAliveOpponent = false
+  for (let i = 0; i < opponents.length; i++) {
+    if (isTargetAlive(encounter, opponents[i])) {
+      hasAnyAliveOpponent = true
+      break
+    }
+  }
+  if (!hasAnyAliveOpponent) return
+
+  const eff = caster.effectiveStats
+  const ad = eff.attackPower
+  const ap = eff.spellAttack
+  const power = ad * XINGYUN_AD_RATIO + ap * XINGYUN_AP_RATIO
+  const burnStacks = Math.max(
+    1,
+    Math.floor(ad * XINGYUN_BURN_AD_RATIO + ap * XINGYUN_BURN_AP_RATIO + 1e-9),
+  )
+  const wave = getActiveWave(encounter)
+  const strikeElement = resolveDamageElement(caster.stats.traits, CombatElement.Fire)
+  for (let i = 0; i < opponents.length; i++) {
+    const foe = opponents[i]
+    if (!isTargetAlive(encounter, foe)) continue
+    const strikeStats = buildStrikeStats(
+      caster,
+      Math.max(0, power),
+      CombatDamageKind.Physical,
+      strikeElement,
+    )
+    const rawDamage = power > 0 ? Math.max(0, resolveStrikeDamage(strikeStats, foe)) : 0
+    const settled = applyCombatDamage(encounter, caster, foe, rawDamage)
+    applyRanhun(caster, foe, strikeElement, settled.actual, at, encounter)
+    if (wave) wave.addThreatDelta(caster, settled.damage)
+    else caster.threat += settled.damage
+    encounter.statsBook?.recordHitUnit(
+      caster,
+      foe,
+      CombatDamageKind.Physical,
+      settled.damage,
+      Math.max(0, power - settled.damage),
+      strikeElement,
+    )
+    events.push({
+      atSeconds: at,
+      attackerId: caster.id,
+      targetId: foe.id,
+      damage: settled.damage,
+      hit: true,
+      damageKind: CombatDamageKind.Physical,
+      targetHitpointsAfter: foe.hitpoints,
+      critical: false,
+      break: false,
+      parried: false,
+      abilityId: EquipmentIds.StarfallCrown,
+      healing: 0,
+      attackerManapointsAfter: caster.manapoints,
+      targetManapointsAfter: foe.manapoints,
+      attackerShieldAfter: caster.shield,
+      targetShieldAfter: foe.shield,
+    })
+    if (isTargetAlive(encounter, foe)) {
+      addRanhunStacks(caster, foe, burnStacks, at, encounter)
+    }
+  }
+}
+
+function tickXingyun(
+  encounter: CombatEncounterState,
+  at: number,
+  events: CombatEvent[],
+): void {
+  if (at < XINGYUN_TRIGGER_AT_SECONDS - 1e-9) return
+  const casters: CombatantState[] = []
+  const flipOrder = encounter.isSymmetric && (encounter.seed & 1n) !== 0n
+  const firstSide = flipOrder ? encounter.enemies : encounter.playerAllies
+  const secondSide = flipOrder ? encounter.playerAllies : encounter.enemies
+  collectXingyunCasters(firstSide, casters)
+  collectXingyunCasters(secondSide, casters)
+  if (casters.length === 0) return
+
+  if (encounter.isSymmetric && casters.length > 1 && encounter.activeWave === null) {
+    const wave = new SimultaneousCombatWave(events.length)
+    encounter.activeWave = wave
+    try {
+      for (let i = 0; i < casters.length; i++) {
+        wave.beginActor()
+        executeSingleXingyun(encounter, casters[i], at, events)
+      }
+    } finally {
+      encounter.activeWave = null
+    }
+    wave.commit(encounter, events)
+    return
+  }
+
+  for (let i = 0; i < casters.length; i++) {
+    executeSingleXingyun(encounter, casters[i], at, events)
+  }
+}
+
 function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, events: CombatEvent[]): void {
   const regenTick = Math.abs(effectAt / BUFF_TICK_SECONDS - Math.round(effectAt / BUFF_TICK_SECONDS)) <= 1e-9
   const secondTick =
@@ -2244,6 +2611,9 @@ function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, e
           if (effectAt > 1e-9) unit.decayBuffStacksPerSecond()
         }
       }
+    }
+    if (effectAt >= XINGYUN_TRIGGER_AT_SECONDS - 1e-9) {
+      tickXingyun(encounter, effectAt, events)
     }
     for (let i = 0; i < encounter.playerAllies.length; i++) {
       const ally = encounter.playerAllies[i]
@@ -2319,6 +2689,7 @@ function applyOutcomePhase(encounter: CombatEncounterState, events: CombatEvent[
 
 function scanBuffUnit(
   unit: CombatantState,
+  elapsedSeconds: number,
   state: { next: number; regenPending: boolean; threatTickPending: boolean },
 ): void {
   if (unit.stats.hpRegen !== 0 || unit.stats.mpRegen !== 0) state.regenPending = true
@@ -2343,6 +2714,14 @@ function scanBuffUnit(
   if (!state.threatTickPending && containsTrait(unit.stats.traits, TraitIds.Yangjianshu)) {
     state.threatTickPending = true
   }
+  if (
+    elapsedSeconds < XINGYUN_TRIGGER_AT_SECONDS - 1e-9 &&
+    !unit.starfallTriggered &&
+    ((unit.stats.equipmentPassives ?? 0) & EquipmentPassives.Xingyun) !== 0 &&
+    XINGYUN_TRIGGER_AT_SECONDS < state.next
+  ) {
+    state.next = XINGYUN_TRIGGER_AT_SECONDS
+  }
 }
 
 function nextBuffBoundary(encounter: CombatEncounterState): number {
@@ -2352,10 +2731,10 @@ function nextBuffBoundary(encounter: CombatEncounterState): number {
     threatTickPending: false,
   }
   for (let i = 0; i < encounter.playerAllies.length; i++) {
-    scanBuffUnit(encounter.playerAllies[i], state)
+    scanBuffUnit(encounter.playerAllies[i], encounter.elapsedSeconds, state)
   }
   for (let i = 0; i < encounter.enemies.length; i++) {
-    scanBuffUnit(encounter.enemies[i], state)
+    scanBuffUnit(encounter.enemies[i], encounter.elapsedSeconds, state)
   }
   if (state.regenPending) {
     state.next = Math.min(

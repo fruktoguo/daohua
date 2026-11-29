@@ -17,11 +17,13 @@ import {
   grantAbilityBuff,
   notifyUnitAttacked,
   resolveConsumableCooldownSeconds,
+  resolveConsumableHitpointRestore,
   resolveConsumableManaCost,
   resolveConsumableRanhunStacks,
   resolveConsumableStrikePower,
   resolveStrikeDamage,
   rollTalismanCrit,
+  rollTalismanHit,
   settleWaveEndShields,
 } from './combatEngine.ts'
 import {
@@ -1047,13 +1049,15 @@ export class ActionParticipationSessionEngine {
     const rawCons = rawItem?.consumable as Record<string, unknown> | undefined
     if (!rawCons) return false
     const hp = typeof rawCons.hitpointRestore === 'number' ? rawCons.hitpointRestore : 0
+    const hpRegenRatio =
+      typeof rawCons.hitpointRestoreRegenRatio === 'number' ? rawCons.hitpointRestoreRegenRatio : 0
     const mp = typeof rawCons.manapointRestore === 'number' ? rawCons.manapointRestore : 0
     const rawBuffs = Array.isArray(rawCons.buffs)
       ? (rawCons.buffs as Record<string, unknown>[])
       : null
     const hasBuffs = rawBuffs !== null
     const strike = consumable.strike
-    if (!hasBuffs && hp === 0 && mp === 0 && strike === null) return false
+    if (!hasBuffs && hp === 0 && hpRegenRatio === 0 && mp === 0 && strike === null) return false
 
     const memberIndex = row.memberIndex
     const caster = this._battle ? this._battle.playerAllies[memberIndex] : null
@@ -1130,6 +1134,7 @@ export class ActionParticipationSessionEngine {
         totalDamageBonusPoints: totalDmgBonus,
       }
       let totalDamage = 0
+      let anyHit = false
       let anyCrit = false
       const side = memberIndex === 0 ? 0n : 0x400n + BigInt(memberIndex)
       const rollBase = caster.attackCount + this._battle.sequence
@@ -1137,50 +1142,57 @@ export class ActionParticipationSessionEngine {
         const foe = this._battle.enemies[eIdx]
         if (!foe.isAlive) continue
         if (!isAoE && foe !== target) continue
+        let strikeHit = true
         if (hasDirectDamage) {
-          const isCrit = rollTalismanCrit(
-            this._battle.seed,
-            side,
-            rollBase + eIdx,
-            caster,
-            foe,
-          )
-          if (isCrit) anyCrit = true
-          let dmg = resolveStrikeDamage(strikeStats, foe, isCrit)
-          const settled = applyCombatDamage(this._battle, caster, foe, dmg)
-          dmg = settled.damage
-          totalDamage += dmg
-          applyRanhun(caster, foe, strikeElement, settled.actual, this._battle.elapsedSeconds)
-          if (foe.definitionId && this.canonical.report) {
-            const book = this.canonical.report.combatStats
-            const attackerKey = memberIndex === 0 ? 'player' : `ally:${memberIndex}`
-            book.register(attackerKey, this._spec.members[memberIndex].displayName)
-            const monster = this._catalog.monsters.get(foe.definitionId)
-            book.register(`monster:${foe.definitionId}`, monster ? monster.name : foe.definitionId)
-            book.recordHitKey(
-              attackerKey,
-              `monster:${foe.definitionId}`,
-              strike.damageKind,
-              dmg,
-              Math.max(0, rawPower - dmg),
-              strikeElement,
+          strikeHit = rollTalismanHit(this._battle.seed, side, rollBase + eIdx, caster, foe)
+          if (strikeHit) {
+            anyHit = true
+            const isCrit = rollTalismanCrit(
+              this._battle.seed,
+              side,
+              rollBase + eIdx,
+              caster,
+              foe,
             )
+            if (isCrit) anyCrit = true
+            let dmg = resolveStrikeDamage(strikeStats, foe, isCrit)
+            const settled = applyCombatDamage(this._battle, caster, foe, dmg)
+            dmg = settled.damage
+            totalDamage += dmg
+            applyRanhun(caster, foe, strikeElement, settled.actual, this._battle.elapsedSeconds)
+            if (foe.definitionId && this.canonical.report) {
+              const book = this.canonical.report.combatStats
+              const attackerKey = memberIndex === 0 ? 'player' : `ally:${memberIndex}`
+              book.register(attackerKey, this._spec.members[memberIndex].displayName)
+              const monster = this._catalog.monsters.get(foe.definitionId)
+              book.register(`monster:${foe.definitionId}`, monster ? monster.name : foe.definitionId)
+              book.recordHitKey(
+                attackerKey,
+                `monster:${foe.definitionId}`,
+                strike.damageKind,
+                dmg,
+                Math.max(0, rawPower - dmg),
+                strikeElement,
+              )
+            }
           }
         }
-        if (ranhunStacks > 0) {
-          addRanhunStacks(caster, foe, ranhunStacks, this._battle.elapsedSeconds, this._battle)
-        }
-        if (strike.onHitBuff !== null && foe.isAlive) {
-          grantAbilityBuff(
-            strike.onHitBuff,
-            caster,
-            foe,
-            this._battle.elapsedSeconds,
-            1.0,
-            itemId,
-            this._battle,
-            false,
-          )
+        if (strikeHit) {
+          if (ranhunStacks > 0) {
+            addRanhunStacks(caster, foe, ranhunStacks, this._battle.elapsedSeconds, this._battle)
+          }
+          if (strike.onHitBuff !== null && foe.isAlive) {
+            grantAbilityBuff(
+              strike.onHitBuff,
+              caster,
+              foe,
+              this._battle.elapsedSeconds,
+              1.0,
+              itemId,
+              this._battle,
+              false,
+            )
+          }
         }
         notifyUnitAttacked(this._battle, caster, foe, this._battle.elapsedSeconds)
       }
@@ -1191,7 +1203,9 @@ export class ActionParticipationSessionEngine {
       this.spendBalance(memberIndex, row.itemId)
       this._consumables![index] = { ...row, cooldownUntilUnixSeconds: now + cooldown }
       const strikeLog = hasDirectDamage
-        ? `自动使用 ${itemName}，造成 ${formatTrimmedFixed(totalDamage, 2)} 点伤害${anyCrit ? '（暴击）' : ''}。`
+        ? anyHit
+          ? `自动使用 ${itemName}，造成 ${formatTrimmedFixed(totalDamage, 2)} 点伤害${anyCrit ? '（暴击）' : ''}。`
+          : `自动使用 ${itemName}，被目标闪避。`
         : ranhunStacks > 0
           ? `自动使用 ${itemName}，施加 ${formatTrimmedFixed(ranhunStacks, 2)} 层燃烧。`
           : `自动使用 ${itemName}。`
@@ -1213,16 +1227,18 @@ export class ActionParticipationSessionEngine {
       }
     }
 
+    const healUnit = hpRegenRatio > 0 ? (caster ?? this.buildSessionEvalCaster(memberIndex)) : null
+    const totalHpRestore = resolveConsumableHitpointRestore(hp, hpRegenRatio, healUnit)
     let healed = 0
     if (caster !== null) {
       const before = caster.hitpoints
-      caster.hitpoints = Math.min(caster.stats.maxHitpoints, caster.hitpoints + hp)
+      caster.hitpoints = Math.min(caster.stats.maxHitpoints, caster.hitpoints + totalHpRestore)
       caster.manapoints = Math.min(caster.stats.maxManapoints, caster.manapoints + mp)
       healed = caster.hitpoints - before
     } else {
       const member = this._members[memberIndex]
       const before = member.state.hitpoints
-      member.state.hitpoints = Math.min(member.state.maxHitpoints, member.state.hitpoints + hp)
+      member.state.hitpoints = Math.min(member.state.maxHitpoints, member.state.hitpoints + totalHpRestore)
       member.state.manapoints = Math.min(member.state.maxManapoints, member.state.manapoints + mp)
       healed = member.state.hitpoints - before
       this.syncSessionExpeditionResources(memberIndex)
@@ -1271,7 +1287,11 @@ export class ActionParticipationSessionEngine {
     }
     this.spendBalance(memberIndex, row.itemId)
     this._consumables![index] = { ...row, cooldownUntilUnixSeconds: now + cooldown }
-    this.spendConsumable(memberIndex, itemId, atTicks, now, `自动使用 ${itemName}。`)
+    const potionLog =
+      hpRegenRatio > 0 && healed > 0
+        ? `自动使用 ${itemName}，恢复 ${formatTrimmedFixed(healed, 2)} 点气血。`
+        : `自动使用 ${itemName}。`
+    this.spendConsumable(memberIndex, itemId, atTicks, now, potionLog)
     return true
   }
 
@@ -1499,6 +1519,24 @@ export class ActionParticipationSessionEngine {
     caster.manapoints = member.state.manapoints
     const external = frozen.externalBuffs
     caster.externalBuffStacks = (buffId) => sumFrozenBuffStacks(external, buffId)
+    const carried =
+      memberIndex === 0
+        ? this.canonical.state.combatBuffCarry
+        : (this.action.expedition?.allies?.find((a) => a.memberIndex === memberIndex)?.combatBuffs ?? [])
+    for (const entry of carried) {
+      if (entry.remainingSeconds <= 0) continue
+      caster.setBuff({
+        buffId: entry.buffId,
+        expiresAtSeconds: entry.remainingSeconds,
+        stacks: entry.stacks,
+        name: entry.name,
+        resetOnWave: false,
+        missingHitpointsPerStack: entry.missingHitpointsPerStack,
+        effects: entry.effects,
+        statRatios: entry.statRatios,
+        sourceUnitId: null,
+      })
+    }
     return caster
   }
 

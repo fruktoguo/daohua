@@ -17,6 +17,7 @@ import {
   resolveEarthCriticalAvoidanceRatio,
   resolveEarthDefenseRatio,
   resolveEarthFixedDamageReduction,
+  resolveEquipmentPassives,
   resolveFireCriticalChanceRatio,
   resolveFireCriticalDamageBonusPoints,
   resolveLinggenDamagePoints,
@@ -529,6 +530,7 @@ export function resolveAttributesCore(
     effects,
     traits,
     traitLevels: traitLevels ?? null,
+    equipmentPassives: resolveEquipmentPassives(equippedItemIds),
   };
 }
 
@@ -590,6 +592,7 @@ export function playerAttributesToCombatantStats(
       traits: attrs.traits ? [...attrs.traits] : null,
       traitLevels: attrs.traitLevels ? { ...attrs.traitLevels } : null,
       combatExperience,
+      equipmentPassives: attrs.equipmentPassives ?? 0,
     },
   );
 }

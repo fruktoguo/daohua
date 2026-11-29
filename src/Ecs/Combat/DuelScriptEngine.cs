@@ -50,7 +50,7 @@ public static class DuelScriptEngine
         CombatElement Element,
         bool HasDirectDamage,
         double RawPower,
-        IReadOnlyList<(double Damage, bool Critical)> TargetDamages,
+        IReadOnlyList<(bool Hit, double Damage, bool Critical)> TargetDamages,
         double RanhunStacks,
         JsonElement? OnHitBuff);
 
@@ -566,26 +566,40 @@ public static class DuelScriptEngine
                                 {
                                     var foe = strike.Targets[tIdx];
                                     var wasOpponentAlive = foe.IsAlive;
+                                    var hit = true;
                                     var damage = 0d;
                                     var isCrit = false;
                                     if (strike.HasDirectDamage)
                                     {
                                         var precomputed = strike.TargetDamages[tIdx];
-                                        isCrit = precomputed.Critical;
-                                        var settled = CombatDamageSettlement.Apply(encounter, strike.Caster, foe, precomputed.Damage);
-                                        damage = settled.Damage;
-                                        var hitFlags = DuelRecordHitMark.Hit | (isCrit ? DuelRecordHitMark.Crit : DuelRecordHitMark.None);
-                                        encounter.ActionRecorder?.RecordDamage(strike.Caster, foe, DuelRecordEffectKind.Damage,
-                                            strike.DamageKind, strike.Element, hitFlags,
-                                            damage, itemId, targetDowned: wasOpponentAlive && !foe.IsAlive);
-                                        CombatTraitReactions.ApplyRanhun(strike.Caster, foe, strike.Element, settled.Actual, encounter.ElapsedSeconds, encounter);
-                                        statsBook.RecordHit(strike.Caster, foe, strike.DamageKind,
-                                            damage, Math.Max(0, strike.RawPower - damage));
+                                        hit = precomputed.Hit;
+                                        if (hit)
+                                        {
+                                            isCrit = precomputed.Critical;
+                                            var settled = CombatDamageSettlement.Apply(encounter, strike.Caster, foe, precomputed.Damage);
+                                            damage = settled.Damage;
+                                            var hitFlags = DuelRecordHitMark.Hit | (isCrit ? DuelRecordHitMark.Crit : DuelRecordHitMark.None);
+                                            encounter.ActionRecorder?.RecordDamage(strike.Caster, foe, DuelRecordEffectKind.Damage,
+                                                strike.DamageKind, strike.Element, hitFlags,
+                                                damage, itemId, targetDowned: wasOpponentAlive && !foe.IsAlive);
+                                            CombatTraitReactions.ApplyRanhun(strike.Caster, foe, strike.Element, settled.Actual, encounter.ElapsedSeconds, encounter);
+                                            statsBook.RecordHit(strike.Caster, foe, strike.DamageKind,
+                                                damage, Math.Max(0, strike.RawPower - damage));
+                                        }
+                                        else
+                                        {
+                                            encounter.ActionRecorder?.RecordDamage(strike.Caster, foe, DuelRecordEffectKind.Damage,
+                                                strike.DamageKind, strike.Element, DuelRecordHitMark.Dodge,
+                                                0, itemId, targetDowned: false);
+                                        }
                                     }
-                                    if (strike.RanhunStacks > 0 && foe.IsAlive)
-                                        CombatTraitReactions.AddRanhunStacks(strike.Caster, foe, strike.RanhunStacks, encounter.ElapsedSeconds, encounter);
-                                    if (strike.OnHitBuff is { ValueKind: JsonValueKind.Object } onHitSpec && foe.IsAlive)
-                                        Systems.CombatActSystem.GrantBuff(onHitSpec, strike.Caster, foe, encounter.ElapsedSeconds, 1.0, itemId, encounter, includeCasterSkillBonus: false);
+                                    if (hit)
+                                    {
+                                        if (strike.RanhunStacks > 0 && foe.IsAlive)
+                                            CombatTraitReactions.AddRanhunStacks(strike.Caster, foe, strike.RanhunStacks, encounter.ElapsedSeconds, encounter);
+                                        if (strike.OnHitBuff is { ValueKind: JsonValueKind.Object } onHitSpec && foe.IsAlive)
+                                            Systems.CombatActSystem.GrantBuff(onHitSpec, strike.Caster, foe, encounter.ElapsedSeconds, 1.0, itemId, encounter, includeCasterSkillBonus: false);
+                                    }
                                     Systems.CombatActSystem.NotifyUnitAttacked(encounter, strike.Caster, foe, encounter.ElapsedSeconds);
                                     SyncTrackedUnit(strike.Caster, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
                                     SyncTrackedUnit(foe, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
@@ -594,7 +608,7 @@ public static class DuelScriptEngine
                                         strike.Caster.Side == initiatorCombatSide,
                                         foe.Side == initiatorCombatSide,
                                         damage,
-                                        true,
+                                        hit,
                                         isCrit,
                                         foe.Hitpoints,
                                         itemId,
@@ -788,17 +802,24 @@ public static class DuelScriptEngine
                                 TotalDamageBonusPoints = caster.Stats.TotalDamageBonusPoints
                                     + caster.BuffTotal(BuffEffectChannel.DamageBonusPoints)
                             };
-                            var targetDamages = new (double Damage, bool Critical)[targets.Count];
+                            var targetDamages = new (bool Hit, double Damage, bool Critical)[targets.Count];
                             if (hasDirectDamage)
                             {
                                 var sideTag = Systems.CombatActSystem.SymmetricUnitSide(encounter.Seed, caster.Side, caster.SideIndex);
                                 var rollBase = caster.AttackCount + runtime.StrikeUseCount;
                                 for (var t = 0; t < targets.Count; t++)
                                 {
+                                    var isHit = DeterministicCombatEngine.RollTalismanHit(
+                                        encounter.Seed, sideTag, rollBase + t, caster, targets[t]);
+                                    if (!isHit)
+                                    {
+                                        targetDamages[t] = (false, 0, false);
+                                        continue;
+                                    }
                                     var isCrit = DeterministicCombatEngine.RollTalismanCrit(
                                         encounter.Seed, sideTag, rollBase + t, caster, targets[t]);
                                     var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, targets[t], isCrit);
-                                    targetDamages[t] = (dmg, isCrit);
+                                    targetDamages[t] = (true, dmg, isCrit);
                                 }
                             }
                             (plannedStrikes ??= []).Add(new PlannedStrike(
@@ -811,11 +832,14 @@ public static class DuelScriptEngine
                         var selfManaCost = DeterministicCombatEngine.ResolveConsumableManaCost(
                             slot.Item, slot.Consumable.ManaCostRatio, caster.Stats);
                         if (selfManaCost > 0 && caster.Manapoints < selfManaCost - 1e-9) continue;
-                        var hpRestore = JsonRead.Number(slot.RawConsumable, "hitpointRestore");
+                        var flatHpRestore = JsonRead.Number(slot.RawConsumable, "hitpointRestore");
+                        var hpRegenRatio = JsonRead.Number(slot.RawConsumable, "hitpointRestoreRegenRatio");
                         var mpRestore = JsonRead.Number(slot.RawConsumable, "manapointRestore");
                         var hasBuffs = slot.RawConsumable.TryGetProperty("buffs", out var buffsEl)
                             && buffsEl.ValueKind == JsonValueKind.Array;
-                        if (!hasBuffs && hpRestore == 0 && mpRestore == 0) continue;
+                        if (!hasBuffs && flatHpRestore == 0 && hpRegenRatio == 0 && mpRestore == 0) continue;
+                        var hpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(
+                            flatHpRestore, hpRegenRatio, caster);
                         (plannedPotions ??= []).Add(new PlannedPotion(caster, runtime, slot, selfManaCost, effectiveCooldown, hpRestore, mpRestore, hasBuffs, buffsEl));
                         break;
                     }

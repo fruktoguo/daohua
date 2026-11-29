@@ -237,6 +237,89 @@
     ]
   },
   {
+    "id": "alchemy.refine-huiyuan-powder",
+    "name": "回元散",
+    "description": "以草木精华佐凝气草、晨露细研成散，危急之际可瞬息引动生机回血。",
+    "type": "alchemy",
+    "technique": "alchemy",
+    "durationSeconds": 10,
+    "inputs": {
+      "item.herb-essence": 1,
+      "item.ningxue-grass": 1,
+      "item.morning-dew": 1
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.huiyuan-powder",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "alchemy.refine-xumai-balm",
+    "name": "续脉膏",
+    "description": "以双倍草木精华配粗韧狼皮与晨露慢熬成膏，瞬息激荡体内自愈生机。",
+    "type": "alchemy",
+    "technique": "alchemy",
+    "level": 9,
+    "durationSeconds": 12,
+    "inputs": {
+      "item.herb-essence": 2,
+      "item.rough-wolf-hide": 1,
+      "item.morning-dew": 1
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.xumai-balm",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "alchemy.refine-dahuan-pill",
+    "name": "大还丹",
+    "description": "伴灵精华调和伴灵花与水灵原核凝丹，服之刹那海量生机涌动、立挽危局。",
+    "type": "alchemy",
+    "technique": "alchemy",
+    "level": 18,
+    "durationSeconds": 15,
+    "inputs": {
+      "item.banling-essence": 2,
+      "item.banling-flower": 1,
+      "item.water-spirit-core": 1
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.dahuan-pill",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
     "id": "alchemy.refine-dingshen-incense",
     "name": "定神香",
     "description": "以草木精华拌和桃木细粉精制盘香，幽香定神，百工动作如飞。",

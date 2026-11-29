@@ -87,7 +87,11 @@ public enum BuffEffectChannel : byte
     /// <summary>物理攻击后段乘区比率（PerStack 型，走 SoftRatio 软着陆，如剑意每层 +30%）。</summary>
     AttackPowerPostRatio = 22,
     /// <summary>暴击点数后段乘区比率（PerStack 型，走 SoftRatio 软着陆，如剑意每层 +30%）。</summary>
-    CriticalPostRatio = 23
+    CriticalPostRatio = 23,
+    /// <summary>物理护甲后段乘区比率（PerStack 型，走 SoftRatio 软着陆，如坚决每层 +1%）。</summary>
+    DefensePostRatio = 24,
+    /// <summary>法术抗性后段乘区比率（PerStack 型，走 SoftRatio 软着陆，如坚决每层 +1%）。</summary>
+    MagicResistancePostRatio = 25
 }
 
 /// <summary>Buff 效果载荷条目：通道 + 每层基础值（Instance 型通道为总值）。</summary>
@@ -167,6 +171,10 @@ public static class BuffEffectRegistry
         new(BuffEffectChannel.AttackPowerPostRatio, "attackPowerPostRatio",
             BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
         new(BuffEffectChannel.CriticalPostRatio, "criticalPostRatio",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.DefensePostRatio, "defensePostRatio",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.MagicResistancePostRatio, "magicResistancePostRatio",
             BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
     ];
 

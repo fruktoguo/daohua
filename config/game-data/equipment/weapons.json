@@ -251,15 +251,15 @@
     "name": "雾隐青冥剑",
     "description": "沉潭剑魄铸青冥，一剑霜寒破九重。\n融雾梦剑冢千载凝魄石重炼的古道灵剑，剑气凛冽如霜，会心一击锋芒无匹。",
     "slot": "weapon",
-    "tier": 3,
-    "quality": 3,
+    "tier": 4,
+    "quality": 4,
     "baseStatRatios": {
-      "physicalAttack": 0.3,
-      "spellAttack": 0.08
+      "physicalAttack": 0.28,
+      "spellAttack": 0.06
     },
     "flatStats": {
-      "physicalAttack": 34,
-      "accuracy": 22,
+      "physicalAttack": 28,
+      "accuracy": 18,
       "criticalChance": 10,
       "physicalDamageBonusPoints": 22,
       "criticalDamageBonusPoints": 15

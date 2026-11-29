@@ -379,6 +379,7 @@ export interface PlayerAttributes {
   effects: CombatEffectProfile;
   traits: string[] | null;
   traitLevels: Record<string, number> | null;
+  equipmentPassives?: number;
 }
 
 export interface SimulatorResolvedProfileDto {
@@ -522,6 +523,7 @@ export interface ConsumableDefinition {
   enhancementSuccessBonus: number;
   stackableSlotCount: number;
   manaCostRatio: number;
+  hitpointRestoreRegenRatio: number;
 }
 
 export interface ItemDefinition {

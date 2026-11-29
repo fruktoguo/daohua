@@ -178,6 +178,84 @@
     "level": 18
   },
   {
+    "id": "item.huiyuan-powder",
+    "name": "回元散",
+    "description": "活血回元，立济危急。\n以草木精华佐凝气草与晨露研制的清润药散，入腹即引动周身生机，刹那间倍增自愈之力以固本回元。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 1,
+    "sellPrice": 85,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "cooldownSeconds": 60,
+      "hitpointRestoreRegenRatio": 3,
+      "triggers": [
+        {
+          "dependency": "self",
+          "condition": "current-hp-percentage",
+          "comparator": "less-than-equal",
+          "value": 70
+        }
+      ]
+    },
+    "subCategory": "pill",
+    "level": 1
+  },
+  {
+    "id": "item.xumai-balm",
+    "name": "续脉膏",
+    "description": "续筋接脉，生机勃发。\n江湖医家以浓炼草木精华配狼皮胶与晨露慢火熬就的赤玉药膏，危机之际骤然激发气血自愈潜能。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 1,
+    "sellPrice": 185,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "cooldownSeconds": 60,
+      "hitpointRestoreRegenRatio": 4,
+      "triggers": [
+        {
+          "dependency": "self",
+          "condition": "current-hp-percentage",
+          "comparator": "less-than-equal",
+          "value": 70
+        }
+      ]
+    },
+    "subCategory": "pill",
+    "level": 9
+  },
+  {
+    "id": "item.dahuan-pill",
+    "name": "大还丹",
+    "description": "丹火归真，起死回生。\n以伴灵精华、伴灵花与水灵原核共炼而成的道门疗伤圣丹，吞服瞬间澎湃生机倾泻而出，立挽危局。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 2,
+    "sellPrice": 490,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "cooldownSeconds": 60,
+      "hitpointRestoreRegenRatio": 5,
+      "triggers": [
+        {
+          "dependency": "self",
+          "condition": "current-hp-percentage",
+          "comparator": "less-than-equal",
+          "value": 70
+        }
+      ]
+    },
+    "subCategory": "pill",
+    "level": 18
+  },
+  {
     "id": "item.tongmai-pill",
     "name": "通脉丹",
     "description": "紫纹锁丹，药透经络。\n丹面铭刻着细密紫纹的凝气灵丹，丹晕如雾缭绕。",

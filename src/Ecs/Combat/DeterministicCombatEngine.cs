@@ -373,6 +373,68 @@ public static class DeterministicCombatEngine
         return baseManaCostRatio * mult * casterStats.MaxManapoints;
     }
 
+    /// <summary>
+    /// 计算单位当前战时有效生命自动回复（每 5 秒回复量，与战内 5 秒回复跳字严格同口径）：
+    /// (Stats.HpRegen + ΣBuff.HpRegen) × (1 + ΣBuff.HpRegenPostRatio)，下限截断为 0。
+    /// 脱战场景中 Stats.HpRegen 已由 PlayerAttributeResolver 聚合外置 Buff，同一公式完全自洽。
+    /// </summary>
+    internal static double ResolveEffectiveHpRegen(CombatantState unit)
+    {
+        double hp = unit.Stats.HpRegen;
+        double hpPost = 0;
+        var buffs = unit.Buffs;
+        for (var i = 0; i < buffs.Count; i++)
+        {
+            var buff = buffs[i];
+            var effects = buff.Effects;
+            if (effects is null || effects.Count == 0) continue;
+            var stacks = buff.Stacks;
+            for (var j = 0; j < effects.Count; j++)
+            {
+                var effect = effects[j];
+                if (effect.Channel == BuffEffectChannel.HpRegen)
+                    hp += effect.Value * stacks;
+                else if (effect.Channel == BuffEffectChannel.HpRegenPostRatio)
+                    hpPost += effect.Value * stacks;
+            }
+        }
+        return Math.Max(0, hp * (1 + hpPost));
+    }
+
+    /// <summary>
+    /// 计算即时消耗品的单次气血瞬回量：固定回复 hitpointRestore 加上按战时有效生命自动回复倍率折算、
+    /// 并受当前有效治疗加成（healingBonusPoints，Linear 乘区）增幅的瞬回量。
+    /// </summary>
+    internal static double ResolveConsumableHitpointRestore(
+        double flatRestore,
+        double regenRatio,
+        CombatantState? caster)
+    {
+        var total = flatRestore;
+        if (regenRatio > 0 && caster is not null)
+        {
+            var effectiveHpRegen = ResolveEffectiveHpRegen(caster);
+            var healingMult = PercentValue.Multiplier(
+                caster.EffectiveStats.Effects.HealingBonusPoints,
+                PercentCurveMode.Linear);
+            total += effectiveHpRegen * regenRatio * healingMult;
+        }
+        return Math.Max(0, total);
+    }
+
+    /// <summary>
+    /// 判定直伤符箓是否命中（总纲 §20.2）：执行纯命中/闪避对抗（含战斗经验对抗修正），
+    /// 不参与破招/化解，走独立确定性随机通道 26。
+    /// </summary>
+    internal static bool RollTalismanHit(long seed, ulong side, double rollIndex, CombatantState caster, CombatantState target)
+    {
+        var attackEff = caster.EffectiveStats;
+        var defenseEff = target.EffectiveStats;
+        var (accuracy, evasion) = ApplyCombatExperienceContest(
+            attackEff.Accuracy, defenseEff.Evasion, caster.Stats.CombatExperience, target.Stats.CombatExperience);
+        return Roll(seed, side, rollIndex, 26) >= evasion / (evasion + accuracy + 100);
+    }
+
     /// <summary>判定直伤符箓是否触发暴击（仅携带「符法·破阵」时开启，走独立通道 25）。</summary>
     internal static bool RollTalismanCrit(long seed, ulong side, double rollIndex, CombatantState caster, CombatantState target)
     {
@@ -385,7 +447,8 @@ public static class DeterministicCombatEngine
     }
 
     /// <summary>
-    /// 雷击符/剑符/阵盘类打击伤害（总纲 §20.2）：默认无命中/破招/格挡掷点；
+    /// 雷击符/剑符/阵盘类打击伤害（总纲 §20.2）：本方法本身无命中/破招/格挡掷点
+    /// （直伤符箓调用前需先经 <see cref="RollTalismanHit"/> 完成命中/闪避检定；天雷/血煞阵盘反击与装备被动直接调用）；
     /// 携带「符法·破阵」触发暴击时乘入暴伤乘区；固定走抗性平方穿透 → 攻方 Linear 增伤 → 守方 NonLinear 减伤 → 暴击 → 免伤收口。
     /// </summary>
     internal static double ResolveStrikeDamage(CombatantStats attack, CombatantState target, bool critical = false)

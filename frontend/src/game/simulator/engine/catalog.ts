@@ -603,6 +603,7 @@ function parseItem(entry: Record<string, unknown>, id: string): ItemDefinition {
       enhancementSuccessBonus: num(rawCons, 'enhancementSuccessBonus', 0),
       stackableSlotCount: Math.trunc(num(rawCons, 'stackableSlotCount', 0)),
       manaCostRatio: num(rawCons, 'manaCostRatio', 0),
+      hitpointRestoreRegenRatio: num(rawCons, 'hitpointRestoreRegenRatio', 0),
     };
   }
   const category = typeof entry.category === 'string' ? entry.category : 'general';
@@ -1107,6 +1108,8 @@ function deriveTriggerBuffIds(
   buffs.add(BuffIds.Tiangang);
   buffs.add(BuffIds.Mabi);
   buffs.add(BuffIds.Shenxing);
+  buffs.add(BuffIds.Jianjue);
+  buffs.add(BuffIds.CantianJueyi);
   // 保持与 TraitIds 引用的机制一致
   void TraitIds;
   return buffs;

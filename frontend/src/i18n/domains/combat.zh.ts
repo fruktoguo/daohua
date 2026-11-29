@@ -721,6 +721,10 @@ export const combatZh = {
         'buff.tiangang': '天罡',
         shenxing: '神行',
         'buff.shenxing': '神行',
+        jianjue: '坚决',
+        'buff.jianjue': '坚决',
+        cantianJueyi: '参天决意',
+        'buff.cantian-jueyi': '参天决意',
       },
     },
     simulator: {

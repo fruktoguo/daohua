@@ -1567,6 +1567,7 @@ internal static class CombatActionRules
                 RecordTailCombatEvent(duelEvent);
                 var itemCastEnd = i + 1;
                 var totalStrikeDamage = duelEvent.Damage;
+                var anyStrikeHit = duelEvent.Hit;
                 var anyStrikeCrit = duelEvent.Critical;
                 while (itemCastEnd < playback.Events.Count
                     && playback.Events[itemCastEnd].AtSeconds == duelEvent.AtSeconds
@@ -1580,6 +1581,7 @@ internal static class CombatActionRules
                     ApplyDuelResources(extraStrikeFrame);
                     RecordTailCombatEvent(extraStrikeFrame);
                     totalStrikeDamage += extraStrikeFrame.Damage;
+                    anyStrikeHit |= extraStrikeFrame.Hit;
                     anyStrikeCrit |= extraStrikeFrame.Critical;
                     itemCastEnd++;
                 }
@@ -1587,7 +1589,7 @@ internal static class CombatActionRules
                 if (IsSelfActor(duelEvent))
                 {
                     ApplyViewerDuelInstantConsumable(player, action.Id, gameData, assetBalances,
-                        totalStrikeDamage, anyStrikeCrit, instantItem, instantConsumable, eventAt,
+                        totalStrikeDamage, anyStrikeHit, anyStrikeCrit, instantItem, instantConsumable, eventAt,
                         eventAt.ToUnixTimeMilliseconds() / 1000d, endUnix, ref deltas, ref events);
                 }
                 else if (instantConsumable.Strike is not null)
@@ -1779,6 +1781,7 @@ internal static class CombatActionRules
         GameDataCatalog gameData,
         AssetWallet? assetBalances,
         double totalStrikeDamage,
+        bool anyStrikeHit,
         bool anyStrikeCrit,
         ItemDefinition item,
         ConsumableDefinition consumable,
@@ -1861,8 +1864,12 @@ internal static class CombatActionRules
             }
         }
         events ??= new SimulationEventTail();
-        var logText = consumable.Strike is not null && totalStrikeDamage > 0
-            ? $"自动使用 {item.Name}，造成 {totalStrikeDamage:0.##} 点伤害{(anyStrikeCrit ? "（暴击）" : "")}。"
+        var hasDirectStrikeDamage = consumable.Strike is { } st
+            && (st.ManaDamageRatio > 0 || st.SpellAttackRatio > 0 || st.PhysicalAttackRatio > 0 || st.FlatDamage > 0);
+        var logText = hasDirectStrikeDamage
+            ? anyStrikeHit
+                ? $"自动使用 {item.Name}，造成 {totalStrikeDamage:0.##} 点伤害{(anyStrikeCrit ? "（暴击）" : "")}。"
+                : $"自动使用 {item.Name}，被目标闪避。"
             : $"自动使用 {item.Name}。";
         events.Add(new SimulationEvent(eventAt, "auto-use.activated", logText,
             null, new Dictionary<ItemId, double> { [item.Id] = -1d }));

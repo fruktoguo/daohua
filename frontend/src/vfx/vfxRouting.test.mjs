@@ -137,6 +137,7 @@ test('vfxRouting：斩玉→踏云化形（实时战与斗法剧本）与阵盘�
 
 test('vfxRouting：消耗品自动使用日志解析与 18 项消耗品字典完备性', () => {
   assert.equal(parseAutoUseActivatedItemId('自动使用 雷击符，造成 182.4 点伤害。'), 'item.leiji-talisman')
+  assert.equal(parseAutoUseActivatedItemId('自动使用 雷击符，被目标闪避。'), 'item.leiji-talisman')
   assert.equal(parseAutoUseActivatedItemId('自动使用 剑符，造成 350 点伤害（暴击）。'), 'item.jian-talisman')
   assert.equal(parseAutoUseActivatedItemId('自动使用 怒焰符，施加 25 层燃烧。'), 'item.nuyan-talisman')
   assert.equal(parseAutoUseActivatedItemId('自动使用 定神符。'), 'item.dingshen-talisman')

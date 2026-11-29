@@ -101,9 +101,15 @@ internal static class CombatTraitReactions
         if (encounter.BattleStartReactionsApplied || encounter.ElapsedSeconds > 1e-12) return;
         encounter.BattleStartReactionsApplied = true;
         for (var i = 0; i < encounter.PlayerAllies.Count; i++)
+        {
             ApplyXueqihuadun(encounter, encounter.PlayerAllies[i], 0);
+            CombatEquipmentReactions.ApplyBattleStart(encounter, encounter.PlayerAllies[i]);
+        }
         for (var i = 0; i < encounter.Enemies.Count; i++)
+        {
             ApplyXueqihuadun(encounter, encounter.Enemies[i], 0);
+            CombatEquipmentReactions.ApplyBattleStart(encounter, encounter.Enemies[i]);
+        }
     }
 
     /// <summary>血气化盾：将超出 20% 最大生命的气血作为绕过自身护盾的受击伤害扣除（触发蓄意与受击涨威胁），转化为战内永久护盾。</summary>

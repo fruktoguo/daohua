@@ -1004,4 +1004,166 @@ public sealed class CombatMechanicTraitTests
         Assert.DoesNotContain(boss.DropTable, d => d.ItemId.Value is "item.tome.yueqian" or "item.fragment.yueqian");
         Assert.Contains(boss.DropTable, d => d.ItemId.Value == "item.dragon-pearl");
     }
+
+    [Fact]
+    public void DirectDamageTalismans_UsePureAccuracyEvasionContest_WhileFormationsAndDebuffTalismansRemainGuaranteed()
+    {
+        var catalog = Domain.GameData.GameDataCatalog.LoadEmbedded();
+
+        // 1. RollTalismanHit：0 闪避必中；高闪避可闪避；不受破招/化解影响；受战斗经验对抗修正影响
+        var lowAccStats = Stats(hp: 2000, interval: 100) with
+        {
+            Accuracy = 50,
+            BreakPower = 0,
+            CombatExperience = 100
+        };
+        var midEvaStats = Stats(hp: 2000, interval: 100) with
+        {
+            Evasion = 150,
+            ParryResolve = 0,
+            CombatExperience = 100
+        };
+        var probeBattle1 = CombatEventAdvanceSystem.Start("probe-1", 1,
+            new CombatantTemplate(lowAccStats),
+            [new CombatantTemplate(Stats(hp: 2000, interval: 100) with { Evasion = 0 }), new CombatantTemplate(midEvaStats)]);
+        var probeBattle2 = CombatEventAdvanceSystem.Start("probe-2", 1,
+            new CombatantTemplate(lowAccStats with { BreakPower = 100_000 }),
+            [new CombatantTemplate(midEvaStats with { ParryResolve = 100_000 })]);
+        var probeBattle3 = CombatEventAdvanceSystem.Start("probe-3", 1,
+            new CombatantTemplate(lowAccStats with { CombatExperience = 1000 }),
+            [new CombatantTemplate(midEvaStats)]);
+
+        var lowAccCaster = probeBattle1.Player;
+        var zeroEvaTarget = probeBattle1.Enemies[0];
+        var midEvaTarget = probeBattle1.Enemies[1];
+        var highBreakCaster = probeBattle2.Player;
+        var highParryTarget = probeBattle2.Enemies[0];
+        var highExpCaster = probeBattle3.Player;
+
+        var hitsNormal = 0;
+        var hitsHighExp = 0;
+        for (var i = 0; i < 200; i++)
+        {
+            Assert.True(DeterministicCombatEngine.RollTalismanHit(12345L, 0UL, i, lowAccCaster, zeroEvaTarget));
+            var h = DeterministicCombatEngine.RollTalismanHit(12345L, 0UL, i, lowAccCaster, midEvaTarget);
+            // 破招与化解不参与直伤符箓命中判定，结果必须逐次位级一致
+            Assert.Equal(h, DeterministicCombatEngine.RollTalismanHit(12345L, 0UL, i, highBreakCaster, highParryTarget));
+            if (h) hitsNormal++;
+            if (DeterministicCombatEngine.RollTalismanHit(12345L, 0UL, i, highExpCaster, midEvaTarget)) hitsHighExp++;
+        }
+        Assert.InRange(hitsNormal, 1, 199);
+        Assert.True(hitsHighExp > hitsNormal, $"战斗经验占优应提高直伤符箓命中次数：highExp={hitsHighExp}, normal={hitsNormal}");
+
+        // 2. 单人 PVE：面对超高闪避目标，雷击符被闪避（扣符、扣蓝、进冷却、0 伤、不触发火神燃魂、日志记闪避）；
+        //    定神符与怒焰符仍不受闪避影响直接生效。
+        var at = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "测试修士", at, catalog.Fingerprint);
+        player.Progression.RealmLevel = 30;
+        player.Progression.SetTraits([CombatTraitRules.HuoshenTraitId, CombatTraitRules.RanhunTraitId]);
+        var resolvedMaxMp = PlayerAttributeResolver.Resolve(player, catalog).MaxManapoints;
+        player.Resources.MaxManapoints = resolvedMaxMp;
+        player.Resources.Manapoints = resolvedMaxMp;
+        var casterStats = Stats(hp: 5000, attack: 100, interval: 100) with
+        {
+            SpellAttack = 120,
+            MaxManapoints = resolvedMaxMp,
+            Accuracy = 0,
+            Traits = [CombatTraitRules.HuoshenTraitId, CombatTraitRules.RanhunTraitId]
+        };
+        var monsterId = catalog.CombatMonsters.Keys.First();
+        var superEvadeEnemy = Stats(hp: 20_000, interval: 100) with { Evasion = 1_000_000_000 };
+        var battle = CombatEventAdvanceSystem.Start("talisman-evade-pve", 77,
+            new CombatantTemplate(casterStats),
+            [new CombatantTemplate(superEvadeEnemy, DefinitionId: monsterId)]);
+        battle.Enemies[0].DefinitionId = monsterId;
+        var action = player.EnqueuePriority(new ActionIntent(new ActionId("combat.hunt-qi-beast"), 1), at, catalog.Actions);
+        action.Expedition = new CombatExpeditionState(
+            "talisman-evade-pve", CombatExpeditionPhase.Combat, 0, 0, 77, 0,
+            battle.Player.Hitpoints, battle.Player.Manapoints, battle.Player.NextAttackAtSeconds,
+            battle.Player.AttackCount, battle.Player.Threat, CombatOutcome.Running, 1,
+            [new ExpeditionEnemyState(monsterId, CombatEncounterState.Snapshot(battle.Enemies[0]))])
+        {
+            PlayerState = CombatEncounterState.Snapshot(battle.Player)
+        };
+        player.Settings.AutoUseSlots.Add(new AutoUseSlotState(
+            Domain.GameData.AutoUseBar.Combat, 0, "item.leiji-talisman", 1, true, Group: AutoUseSlotState.SlotGroupGeneral));
+        player.Settings.AutoUseSlots.Add(new AutoUseSlotState(
+            Domain.GameData.AutoUseBar.Combat, 1, "item.dingshen-talisman", 1, true, Group: AutoUseSlotState.SlotGroupGeneral));
+        player.Settings.AutoUseSlots.Add(new AutoUseSlotState(
+            Domain.GameData.AutoUseBar.Combat, 2, "item.nuyan-talisman", 1, true, Group: AutoUseSlotState.SlotGroupGeneral));
+
+        var wallet = new AssetWallet(player.PlayerId);
+        wallet.Apply(new AssetDelta(player.PlayerId, new AssetKey(new ItemId("item.leiji-talisman")), 1, "test"));
+        wallet.Apply(new AssetDelta(player.PlayerId, new AssetKey(new ItemId("item.dingshen-talisman")), 1, "test"));
+        wallet.Apply(new AssetDelta(player.PlayerId, new AssetKey(new ItemId("item.nuyan-talisman")), 1, "test"));
+        var events = new SimulationEngine.SimulationEventTail();
+        var spent = ActionExecutionRules.ActivateInstantConsumables(player, catalog, wallet, at, events, liveState: battle);
+
+        Assert.Equal(3, spent.Count);
+        Assert.Equal(20_000.0, battle.Enemies[0].Hitpoints, 12);
+        Assert.Contains(events.View, e => e.Message.Contains("雷击符") && e.Message.Contains("被目标闪避"));
+        Assert.True(player.Settings.AutoUseSlots[0].CooldownUntilUnixSeconds > at.ToUnixTimeMilliseconds() / 1000d);
+        // 雷击符耗蓝 5% + 定神符 5% + 怒焰符 10% = 20%
+        Assert.Equal(resolvedMaxMp * 0.8, player.Resources.Manapoints, 6);
+        // 定神符麻痹与怒焰符燃烧均必中生效
+        Assert.Equal(5.0, battle.Enemies[0].BuffStacks("buff.mabi"), 12);
+        Assert.True(battle.Enemies[0].BuffStacks(CombatTraitRules.RanhunBuffId) > 0);
+
+        // 3. PVP 斗法：超高闪避方闪避直伤剑符，斗法事件 Hit=false、伤害 0、记录标 Dodge 且仍扣符进冷却；
+        //    同时天雷阵盘反击在有效命中后触发依然必中，不受被反击方超高闪避影响。
+        var isPlayerTrigger = JsonDocument.Parse("""{"dependency":"target-enemy","condition":"is-player","comparator":"is-active","value":1}""").RootElement.Clone();
+        var swordAttacker = new DuelCombatant(
+            PlayerId.New(), "持符者", 100,
+            Stats(hp: 20_000, attack: 100, interval: 100) with
+            {
+                Accuracy = 0,
+                Critical = 1_000_000,
+                MaxManapoints = 1000,
+                Traits = [CombatTraitRules.FufapozhenTraitId]
+            },
+            [], [], [],
+            ConsumableSlots: [new DuelConsumableSlotSnapshot(0, AutoUseSlotState.SlotGroupGeneral, "item.jian-talisman", 0, 0)],
+            ItemBalances: new Dictionary<string, double> { ["item.jian-talisman"] = 1 },
+            ConsumableTriggers: new Dictionary<string, JsonElement[]> { ["item.jian-talisman"] = [isPlayerTrigger] });
+        var evasiveDefender = new DuelCombatant(
+            PlayerId.New(), "极闪者", 100,
+            Stats(hp: 20_000, attack: 10, interval: 100) with { Evasion = 1_000_000_000 },
+            [], [], []);
+        var duelScript = DuelScriptEngine.Resolve(swordAttacker, evasiveDefender, 99L, DuelSettings.Default, catalog);
+        var jianEvent = Assert.Single(duelScript.Events, e => e.AbilityId == "item.jian-talisman");
+        Assert.False(jianEvent.Hit);
+        Assert.False(jianEvent.Critical);
+        Assert.Equal(0.0, jianEvent.Damage, 12);
+        Assert.Equal(20_000.0, jianEvent.TargetHitpointsAfter, 12);
+        Assert.NotNull(duelScript.InitiatorRecord);
+        var jianDefIdx = duelScript.InitiatorRecord!.Defs!.ToList().IndexOf("item.jian-talisman");
+        Assert.True(jianDefIdx >= 0);
+        Assert.Contains(duelScript.InitiatorRecord.Actions!, a =>
+            a.DefIndex == jianDefIdx && a.Effects is not null && a.Effects.Any(ef => (ef.Flags & DuelRecordHitMark.Dodge) != 0));
+
+        // 阵盘必中校验：持有天雷阵盘者超高命中普攻多次命中超高闪避目标，触发天雷阵盘反击时必中造成伤害
+        var formationUser = new DuelCombatant(
+            PlayerId.New(), "阵修", 100,
+            Stats(hp: 50_000, attack: 50, interval: 1.0) with
+            {
+                SpellAttack = 100,
+                Accuracy = 1e15,
+                MaxManapoints = 10_000
+            },
+            [], [], [],
+            ConsumableSlots: [new DuelConsumableSlotSnapshot(0, AutoUseSlotState.SlotGroupGeneral, "item.tianlei-formation-disk", 0, 0)],
+            ItemBalances: new Dictionary<string, double> { ["item.tianlei-formation-disk"] = 1 });
+        var formationTarget = new DuelCombatant(
+            PlayerId.New(), "高闪靶", 100,
+            Stats(hp: 50_000, attack: 1, interval: 100) with { Evasion = 1_000_000 },
+            [], [], []);
+        var formationDuel = DuelScriptEngine.Resolve(formationUser, formationTarget, 101L, DuelSettings.Default, catalog);
+        var tianleiProcs = formationDuel.Events.Where(e => e.AbilityId == "item.tianlei-formation-disk" && e.AbilityNameOverride != DuelScriptEvent.SustainedActivateMarker).ToArray();
+        Assert.NotEmpty(tianleiProcs);
+        Assert.All(tianleiProcs, ev =>
+        {
+            Assert.True(ev.Hit);
+            Assert.True(ev.Damage > 0);
+        });
+    }
 }

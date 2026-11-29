@@ -6,7 +6,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildGameDataCatalog } from './catalog.ts'
 import { CombatEncounterState, CombatantState } from './combatModels.ts'
-import { advanceCombatTo, decideInitialActions } from './combatEngine.ts'
+import {
+  advanceCombatTo,
+  decideInitialActions,
+  resolveConsumableHitpointRestore,
+  resolveEffectiveHpRegen,
+} from './combatEngine.ts'
 import { evaluateTriggers } from './triggerEvaluator.ts'
 import { CombatFactTracker, UnitChannel, resolveTriggerListWakeMask } from './triggerWake.ts'
 import { createDefaultProfile, listCombatNodeIds, listDungeonEntries, runSimulation } from './simulatorRunner.ts'
@@ -1687,4 +1692,329 @@ test('全系统 Buff 层数整数化不变量：蓄意浮点实伤向下取整�
   assert.equal(enc.player.buffStacks('buff.test.rep'), 12)
   addRanhunStacks(enc.enemies[0], enc.player, 4.75, 1, enc)
   assert.equal(enc.player.buffStacks('buff.ranhun'), 4)
+})
+
+test('追忆副本核心装备：品阶跃迁与恶雷/坚决·参天决意/星陨/青冥剑意四大机制被动', async () => {
+  const { buildSimulatorCatalogPayload } = await import('../../../../../scripts/gen-simulator-catalog.mjs')
+  const liveCatalog = buildGameDataCatalog(buildSimulatorCatalogPayload())
+  const {
+    EquipmentIds,
+    EquipmentPassives,
+    resolveEquipmentPassives,
+  } = await import('./rules.ts')
+
+  // 1. 配表品阶与被动位掩码解析
+  assert.equal(liveCatalog.rawItems.get('item.qingyun-secret-crystal')?.tier, 3)
+  assert.equal(liveCatalog.rawItems.get('item.boundary-spirit-shard')?.tier, 3)
+  assert.equal(liveCatalog.rawItems.get('item.starfall-astral-core')?.tier, 4)
+  assert.equal(liveCatalog.rawItems.get('item.wumeng-sword-soul')?.tier, 4)
+  assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.ChanghuPendant)?.quality, 3)
+  assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.GoldenApeCloak)?.quality, 3)
+  assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.StarfallCrown)?.quality, 4)
+  assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.WuyinSpiritSword)?.quality, 4)
+
+  const mask = resolveEquipmentPassives([
+    EquipmentIds.ChanghuPendant,
+    EquipmentIds.GoldenApeCloak,
+    EquipmentIds.StarfallCrown,
+    EquipmentIds.WuyinSpiritSword,
+  ])
+  assert.equal(
+    mask,
+    EquipmentPassives.Elei |
+      EquipmentPassives.Jianjue |
+      EquipmentPassives.Xingyun |
+      EquipmentPassives.QingmingJianyi,
+  )
+
+  // 2. 恶雷：暴击附加 100%AD+50%AP 木属性术法伤害，固定 5s 冷却不受 CDR 影响
+  const eleiAtk = createCombatantStats(5000, 100, 0, 1.0, 10_000, 0, CombatDamageKind.Physical, {
+    spellAttack: 80,
+    critical: 1_000_000,
+    cooldownReductionPoints: 300,
+    equipmentPassives: EquipmentPassives.Elei,
+  })
+  const dummyEnemy = createCombatantStats(50_000, 0, 0, 100, 0, 0, CombatDamageKind.Physical)
+  const eleiEnc = CombatEncounterState.create('ts-elei', 42n, { stats: eleiAtk, skills: [] }, [{ stats: dummyEnemy, skills: [] }])
+  decideInitialActions(eleiEnc)
+  const eleiRes = advanceCombatTo(eleiEnc, 6.5)
+  const eleiHits = eleiRes.events.filter((e) => e.abilityId === EquipmentIds.ChanghuPendant)
+  assert.equal(eleiHits.length, 2)
+  assert.ok(Math.abs(eleiHits[0].atSeconds - 1.0) < 1e-6)
+  assert.ok(Math.abs(eleiHits[1].atSeconds - 6.0) < 1e-6)
+  assert.ok(Math.abs(eleiHits[0].damage - 140 * (140 / 141)) < 1e-6)
+
+  // 3. 坚决与参天决意：受击 +1% 双抗封顶 30 层，满层后普攻与主动技能完成均对全体敌方造成 20%甲+20%抗 土系物理伤害
+  const healAbility = {
+    id: 'ability.test-self-heal',
+    category: 'spell',
+    effectType: 'heal',
+    flatHealing: 10,
+    castMilliseconds: 1000,
+    cooldownMilliseconds: 5000,
+    targetType: 'self',
+  }
+  const jianjuePlayer = createCombatantStats(100_000, 50, 100, 2.0, 10_000, 0, CombatDamageKind.Physical, {
+    magicResistance: 200,
+    equipmentPassives: EquipmentPassives.Jianjue,
+  })
+  const fastEnemy = createCombatantStats(50_000, 10, 0, 0.1, 10_000, 0, CombatDamageKind.Physical)
+  const jianjueEnc = CombatEncounterState.createAllied(
+    'ts-jianjue',
+    7n,
+    [{ stats: jianjuePlayer, skills: [{ ability: healAbility, level: 1, triggers: [] }] }],
+    0,
+    [{ stats: fastEnemy, skills: [] }, { stats: dummyEnemy, skills: [] }],
+  )
+  decideInitialActions(jianjueEnc)
+  advanceCombatTo(jianjueEnc, 1.0)
+  assert.equal(jianjueEnc.player.buffStacks('buff.jianjue'), 10)
+  assert.ok(Math.abs(jianjueEnc.player.effectiveStats.defense - 110) < 1e-6)
+  assert.ok(Math.abs(jianjueEnc.player.effectiveStats.magicResistance - 220) < 1e-6)
+
+  const jianjuePhase2 = advanceCombatTo(jianjueEnc, 5.5)
+  assert.equal(jianjueEnc.player.buffStacks('buff.jianjue'), 30)
+  assert.equal(jianjueEnc.player.buffStacks('buff.cantian-jueyi'), 1)
+  const cantianBasic = jianjuePhase2.events.filter((e) => e.abilityId === 'buff.cantian-jueyi')
+  assert.equal(cantianBasic.length, 2)
+  assert.ok(Math.abs(cantianBasic[0].damage - 78 * (78 / 79)) < 1e-6)
+
+  const jianjuePhase3 = advanceCombatTo(jianjueEnc, 7.2)
+  const cantianSkill = jianjuePhase3.events.filter(
+    (e) => e.abilityId === 'buff.cantian-jueyi' && Math.abs(e.atSeconds - 7.0) < 1e-6,
+  )
+  assert.equal(cantianSkill.length, 2)
+
+  // 4. 星陨：10.0s 自然边界轰击全体存活敌方（200%AD+100%AP 火系物理）并施加 20%AD+10%AP 层燃烧
+  const xingyunPlayer = createCombatantStats(10_000, 100, 0, 100, 10_000, 0, CombatDamageKind.Physical, {
+    spellAttack: 50,
+    equipmentPassives: EquipmentPassives.Xingyun,
+  })
+  const xingyunEnc = CombatEncounterState.create(
+    'ts-xingyun',
+    11n,
+    { stats: xingyunPlayer, skills: [] },
+    [{ stats: dummyEnemy, skills: [] }, { stats: dummyEnemy, skills: [] }],
+  )
+  decideInitialActions(xingyunEnc)
+  advanceCombatTo(xingyunEnc, 9.9)
+  assert.equal(xingyunEnc.player.starfallTriggered, false)
+  const xingyunAt10 = advanceCombatTo(xingyunEnc, 10.0)
+  assert.equal(xingyunEnc.player.starfallTriggered, true)
+  const starfallEvents = xingyunAt10.events.filter((e) => e.abilityId === EquipmentIds.StarfallCrown)
+  assert.equal(starfallEvents.length, 2)
+  assert.ok(Math.abs(starfallEvents[0].damage - 250 * (250 / 251)) < 1e-6)
+  assert.equal(xingyunEnc.enemies[0].buffStacks('buff.ranhun'), 25)
+  assert.equal(xingyunEnc.enemies[1].buffStacks('buff.ranhun'), 25)
+  const xingyunAfter = advanceCombatTo(xingyunEnc, 25.0)
+  assert.equal(xingyunAfter.events.filter((e) => e.abilityId === EquipmentIds.StarfallCrown).length, 0)
+
+  // 5. 青冥剑意：开战获得 5 层剑意，首次直伤后散去
+  const qingmingPlayer = createCombatantStats(10_000, 100, 0, 1.0, 10_000, 0, CombatDamageKind.Physical, {
+    critical: 20,
+    equipmentPassives: EquipmentPassives.QingmingJianyi,
+  })
+  const qingmingEnc = CombatEncounterState.create(
+    'ts-qingming',
+    9n,
+    { stats: qingmingPlayer, skills: [] },
+    [{ stats: dummyEnemy, skills: [] }],
+  )
+  decideInitialActions(qingmingEnc)
+  assert.equal(qingmingEnc.player.buffStacks('buff.jianyi'), 5)
+  assert.ok(Math.abs(qingmingEnc.player.effectiveStats.attackPower - 250) < 1e-6)
+  advanceCombatTo(qingmingEnc, 1.0)
+  assert.equal(qingmingEnc.player.buffStacks('buff.jianyi'), 0)
+})
+
+test('直伤符箓接入纯命中闪避检定：与服务端通道26同构、不受破招化解影响、未命中仍耗符并输出闪避日志', async () => {
+  const { rollTalismanHit } = await import('./combatEngine.ts')
+  const { buildSimulatorCatalogPayload } = await import('../../../../../scripts/gen-simulator-catalog.mjs')
+  const { activateInstantConsumables } = await import('./resourceBoundaries.ts')
+  const liveCatalog = buildGameDataCatalog(buildSimulatorCatalogPayload())
+
+  // 1. 纯命中/闪避公式：0 闪避必中；不受破招/化解影响；受战斗经验对抗修正影响
+  const lowAccStats = createCombatantStats(2000, 10, 0, 100, 50, 0, CombatDamageKind.Physical, {
+    breakPower: 0,
+    combatExperience: 100,
+  })
+  const midEvaStats = createCombatantStats(2000, 10, 0, 100, 0, 150, CombatDamageKind.Physical, {
+    parryResolve: 0,
+    combatExperience: 100,
+  })
+  const probe1 = CombatEncounterState.create('ts-probe-1', 1n, { stats: lowAccStats, skills: [] }, [
+    { stats: createCombatantStats(2000, 10, 0, 100, 0, 0, CombatDamageKind.Physical), skills: [] },
+    { stats: midEvaStats, skills: [] },
+  ])
+  const probe2 = CombatEncounterState.create(
+    'ts-probe-2',
+    1n,
+    { stats: { ...lowAccStats, breakPower: 100_000 }, skills: [] },
+    [{ stats: { ...midEvaStats, parryResolve: 100_000 }, skills: [] }],
+  )
+  const probe3 = CombatEncounterState.create(
+    'ts-probe-3',
+    1n,
+    { stats: { ...lowAccStats, combatExperience: 1000 }, skills: [] },
+    [{ stats: midEvaStats, skills: [] }],
+  )
+  const lowAccCaster = probe1.player
+  const zeroEvaTarget = probe1.enemies[0]
+  const midEvaTarget = probe1.enemies[1]
+  const highBreakCaster = probe2.player
+  const highParryTarget = probe2.enemies[0]
+  const highExpCaster = probe3.player
+
+  let hitsNormal = 0
+  let hitsHighExp = 0
+  for (let i = 0; i < 200; i++) {
+    assert.equal(rollTalismanHit(12345n, 0n, i, lowAccCaster, zeroEvaTarget), true)
+    const h = rollTalismanHit(12345n, 0n, i, lowAccCaster, midEvaTarget)
+    assert.equal(h, rollTalismanHit(12345n, 0n, i, highBreakCaster, highParryTarget))
+    if (h) hitsNormal++
+    if (rollTalismanHit(12345n, 0n, i, highExpCaster, midEvaTarget)) hitsHighExp++
+  }
+  assert.ok(hitsNormal > 0 && hitsNormal < 200)
+  assert.ok(hitsHighExp > hitsNormal, `战斗经验占优应提高命中次数: highExp=${hitsHighExp}, normal=${hitsNormal}`)
+
+  // 2. 单人战斗消耗品结算：超高闪避目标闪避雷击符，仍扣符/扣蓝/进冷却并记录闪避日志，定神符仍生效
+  const { AssetWallet, CombatExpeditionPhase, SimEventTail, buildStartTicks, createSimPlayerRuntime } = await import('./simulationState.ts')
+  const { restoreToState } = await import('./attributeResolver.ts')
+  const profile = createDefaultProfile(liveCatalog)
+  profile.displayName = '测试修士'
+  profile.realmLevel = 10
+  profile.maxHitpoints = 5000
+  profile.hitpoints = 5000
+  profile.maxManapoints = 1000
+  profile.manapoints = 1000
+  profile.combatAutoUseSlots = [
+    {
+      actionType: 'combat',
+      slotIndex: 0,
+      itemId: 'item.leiji-talisman',
+      quantity: 1,
+      enabled: true,
+      cooldownUntilUnixSeconds: 0,
+      remainingDurationSeconds: 0,
+      group: 'general',
+    },
+    {
+      actionType: 'combat',
+      slotIndex: 1,
+      itemId: 'item.dingshen-talisman',
+      quantity: 1,
+      enabled: true,
+      cooldownUntilUnixSeconds: 0,
+      remainingDurationSeconds: 0,
+      group: 'general',
+    },
+  ]
+  const nowSec = 1000
+  const atTicks = buildStartTicks(nowSec)
+  const playerState = restoreToState(
+    profile,
+    0,
+    'node.start',
+    { nodeId: 'node.start', buildings: [], effects: { combatHitpointRegen: 0, combatManapointRegen: 0, combatDamageReductionRatio: 0, monsterWeakenRatio: 0 }, usages: [] },
+    liveCatalog,
+    nowSec,
+  )
+  playerState.lastSimulatedAtTicks = atTicks
+  playerState.hitpoints = 5000
+  playerState.maxHitpoints = 5000
+  playerState.manapoints = playerState.maxManapoints
+  const casterStats = createCombatantStats(5000, 100, 0, 100, 0, 0, CombatDamageKind.Physical, {
+    spellAttack: 120,
+    maxManapoints: playerState.maxManapoints,
+  })
+  const superEvadeEnemy = createCombatantStats(20_000, 10, 0, 100, 0, 1_000_000_000, CombatDamageKind.Physical)
+  const combatActionId = [...liveCatalog.actions.keys()][0]
+  const sampleMonsterId = [...liveCatalog.monsters.keys()][0]
+  const battle = CombatEncounterState.create('ts-talisman-evade', 77n, { stats: casterStats, skills: [] }, [
+    { stats: superEvadeEnemy, skills: [], definitionId: sampleMonsterId },
+  ])
+  const player = createSimPlayerRuntime(playerState)
+  player.actions.push({
+    id: 'act-1',
+    actionId: combatActionId,
+    difficulty: 0,
+    pvpEnabled: false,
+    remainingRepeats: 1,
+    completedRepeats: 0,
+    progressSeconds: 0,
+    participation: null,
+    expedition: {
+      encounterId: 'ts-talisman-evade',
+      phase: CombatExpeditionPhase.Combat,
+      seed: 77n,
+      playerAttackCount: 0,
+      battleElapsedSeconds: 0,
+      playerState: CombatEncounterState.snapshot(battle.player),
+      enemies: [{ enemyId: sampleMonsterId, state: CombatEncounterState.snapshot(battle.enemies[0]) }],
+    },
+  })
+  const wallet = new AssetWallet(player.playerId)
+  wallet.apply('item.leiji-talisman', 1)
+  wallet.apply('item.dingshen-talisman', 1)
+  const eventTail = new SimEventTail()
+  const deltas = activateInstantConsumables(player, liveCatalog, wallet, atTicks, eventTail, null, battle)
+  assert.equal(deltas.length, 2)
+  assert.equal(battle.enemies[0].hitpoints, 20_000)
+  assert.ok(eventTail.view.some((e) => e.message.includes('雷击符') && e.message.includes('被目标闪避')))
+  assert.ok(player.state.autoUseSlots[0].cooldownUntilUnixSeconds > nowSec)
+  assert.equal(battle.enemies[0].buffStacks('buff.mabi'), 5)
+})
+
+test('瞬间回复丹药模拟：三档倍率加载、战时有效自动回复叠加回血 Buff 与治疗加成乘区同构', () => {
+  const liveCatalogJson = JSON.parse(
+    fs.readFileSync(path.resolve(__dirname, '../data/simulatorCatalog.json'), 'utf8'),
+  )
+  const liveCatalog = buildGameDataCatalog(liveCatalogJson)
+  const huiyuan = liveCatalog.items.get('item.huiyuan-powder')
+  const xumai = liveCatalog.items.get('item.xumai-balm')
+  const dahuan = liveCatalog.items.get('item.dahuan-pill')
+  assert.equal(huiyuan?.consumable?.hitpointRestoreRegenRatio, 3)
+  assert.equal(xumai?.consumable?.hitpointRestoreRegenRatio, 4)
+  assert.equal(dahuan?.consumable?.hitpointRestoreRegenRatio, 5)
+  assert.equal(huiyuan?.consumable?.cooldownSeconds, 60)
+  assert.equal(huiyuan?.consumable?.triggers?.[0]?.condition, 'current-hp-percentage')
+  assert.equal(huiyuan?.consumable?.triggers?.[0]?.value, 70)
+
+  const stats = createCombatantStats(10_000, 100, 0, 1.0, 100, 0, CombatDamageKind.Physical, {
+    hpRegen: 10,
+    effects: { hpDrainPoints: 0, mpDrainPoints: 0, damageReflectPoints: 0, healingBonusPoints: 50, threatOnTakenPoints: 0 },
+  })
+  const unit = new CombatantState('player', stats, null)
+  unit.setBuff({
+    buffId: 'buff.zhixue',
+    expiresAtSeconds: 30,
+    stacks: 1,
+    name: '止血散·回春',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: [
+      { channel: BuffEffectChannel.HpRegen, value: 36 },
+      { channel: BuffEffectChannel.HpRegenPostRatio, value: 0.5 },
+    ],
+    statRatios: null,
+    sourceUnitId: null,
+  })
+  // 有效自动回复 = (10 + 36) * 1.5 = 69；大还丹 500% = 345；治疗加成 +50 点（×1.5）= 517.5
+  assert.ok(Math.abs(resolveEffectiveHpRegen(unit) - 69) < 1e-9)
+  assert.ok(Math.abs(resolveConsumableHitpointRestore(0, 5, unit) - 517.5) < 1e-9)
+
+  // 负向总回复下限截断为 0，吃药不会倒扣血
+  unit.setBuff({
+    buffId: 'buff.debuff',
+    expiresAtSeconds: 30,
+    stacks: 1,
+    name: '重伤',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: [{ channel: BuffEffectChannel.HpRegen, value: -1000 }],
+    statRatios: null,
+    sourceUnitId: null,
+  })
+  assert.equal(resolveEffectiveHpRegen(unit), 0)
+  assert.equal(resolveConsumableHitpointRestore(0, 5, unit), 0)
 })

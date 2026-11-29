@@ -269,9 +269,9 @@ public sealed partial class CombatEventAdvanceSystem
         var threatTickPending = false;
         // 扫描顺序与原 Prepend(player) 一致：先全体盟友（成员序）后敌人；min 求值无平局歧义。
         for (var i = 0; i < encounter.PlayerAllies.Count; i++)
-            ScanBuffUnit(encounter.PlayerAllies[i], ref next, ref regenPending, ref threatTickPending);
+            ScanBuffUnit(encounter.PlayerAllies[i], encounter.ElapsedSeconds, ref next, ref regenPending, ref threatTickPending);
         for (var i = 0; i < encounter.Enemies.Count; i++)
-            ScanBuffUnit(encounter.Enemies[i], ref next, ref regenPending, ref threatTickPending);
+            ScanBuffUnit(encounter.Enemies[i], encounter.ElapsedSeconds, ref next, ref regenPending, ref threatTickPending);
         if (regenPending)
             next = Math.Min(next, (Math.Floor(encounter.ElapsedSeconds / Systems.CombatBuffTickSystem.TickSeconds) + 1) * Systems.CombatBuffTickSystem.TickSeconds);
         if (threatTickPending)
@@ -279,7 +279,7 @@ public sealed partial class CombatEventAdvanceSystem
         return next;
     }
 
-    private static void ScanBuffUnit(CombatantState unit, ref double next, ref bool regenPending, ref bool threatTickPending)
+    private static void ScanBuffUnit(CombatantState unit, double elapsedSeconds, ref double next, ref bool regenPending, ref bool threatTickPending)
     {
         if (unit.Stats.HpRegen != 0 || unit.Stats.MpRegen != 0) regenPending = true;
         var buffs = unit.Buffs;
@@ -298,6 +298,11 @@ public sealed partial class CombatEventAdvanceSystem
             regenPending = true;
         if (!threatTickPending && CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.YangjianshuTraitId))
             threatTickPending = true;
+        if (unit.IsAlive && !unit.StarfallTriggered
+            && elapsedSeconds < CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9
+            && (unit.Stats.EquipmentPassives & EquipmentPassives.Xingyun) != 0
+            && CombatEquipmentRules.XingyunTriggerAtSeconds < next)
+            next = CombatEquipmentRules.XingyunTriggerAtSeconds;
     }
 
 }

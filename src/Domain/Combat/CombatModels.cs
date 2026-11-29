@@ -194,6 +194,8 @@ public sealed record CombatantStats(
     public IReadOnlyList<string>? Traits { get; init; }
     /// <summary>随面板携带的特质等级，缺省等级为 1。</summary>
     public IReadOnlyDictionary<string, int>? TraitLevels { get; init; }
+    /// <summary>穿戴装备提供的战内机制被动标记位（恶雷/坚决/星陨/青冥剑意）。</summary>
+    public EquipmentPassives EquipmentPassives { get; init; }
 
     /// <summary>
     /// 战斗经验对抗池取值（总纲 §7.7.6）：玩家侧由 Progression.CombatExperience 注入，
@@ -226,6 +228,7 @@ public sealed record CombatantStats(
             || !double.IsFinite(ResistanceScale) || ResistanceScale <= 0
             || !double.IsFinite(CriticalDamagePoints) || CriticalDamagePoints < 0
             || !Enum.IsDefined(Element) || !Enum.IsDefined(DamageKind)
+            || (EquipmentPassives & ~EquipmentPassives.AllMask) != 0
             || (TraitLevels is not null && TraitLevels.Any(entry => string.IsNullOrWhiteSpace(entry.Key) || entry.Key.Length > 128 || entry.Value < 1))
             || (Traits is not null && Traits.Any(id => string.IsNullOrWhiteSpace(id) || id.Length > 128)))
             throw new DomainException(DomainErrorCode.InvalidArgument, "战斗属性无效。");
@@ -440,6 +443,10 @@ public sealed class CombatantState
     internal double LastShanshenbuTriggerAtSeconds { get; set; } = -1;
     /// <summary>上次造成普攻/伤害技能直伤的战斗时钟秒（-1 表示开战以来尚未造成直伤，供养剑术 1s 网格判定）。</summary>
     internal double LastDirectDamageAtSeconds { get; set; } = -1;
+    /// <summary>伥虎镇魂佩【恶雷】上次触发时刻（秒），固定 5s 冷却。</summary>
+    internal double LastEleiTriggerAtSeconds { get; set; } = -1;
+    /// <summary>星陨镇灵冠【星陨】本波战斗是否已触发。</summary>
+    internal bool StarfallTriggered { get; set; }
     /// <summary>
     /// 倒地复活截止点（战斗时钟秒）：仅友方单位使用——阵亡瞬间置为 ElapsedSeconds + 遭遇复活读条，
     /// 起身后回 +∞；敌方单位与团灭即败遭遇恒为 +∞。倒地单位不出手，回复/冷却照常推进。
@@ -640,8 +647,8 @@ public sealed class CombatantState
                 ActionSpeedPoints = Stats.ActionSpeedPoints + totals[(int)BuffEffectChannel.ActionSpeedPoints],
                 CriticalDamagePoints = Stats.CriticalDamagePoints + totals[(int)BuffEffectChannel.CriticalDamagePoints],
                 Effects = Stats.Effects with { HealingBonusPoints = Stats.Effects.HealingBonusPoints + totals[(int)BuffEffectChannel.HealingBonusPoints] },
-                Defense = Math.Max(0, Stats.Defense * resistance),
-                MagicResistance = Math.Max(0, Stats.MagicResistance * resistance),
+                Defense = Math.Max(0, Stats.Defense * resistance * PostSoftRatio(totals[(int)BuffEffectChannel.DefensePostRatio])),
+                MagicResistance = Math.Max(0, Stats.MagicResistance * resistance * PostSoftRatio(totals[(int)BuffEffectChannel.MagicResistancePostRatio])),
                 Evasion = Math.Max(0, (Stats.Evasion + totals[(int)BuffEffectChannel.Evasion]) * PostSoftRatio(totals[(int)BuffEffectChannel.EvasionPostRatio])),
                 ParryResolve = Math.Max(0, Stats.ParryResolve * PostSoftRatio(totals[(int)BuffEffectChannel.ParryPostRatio]))
             };
@@ -785,6 +792,10 @@ public sealed record CombatantSnapshot(
     public double? LastShanshenbuTriggerAtSeconds { get; init; }
     /// <summary>上次造成普攻/伤害技能直伤的战斗时钟秒；null 表示开战以来尚未造成直伤。</summary>
     public double? LastDirectDamageAtSeconds { get; init; }
+    /// <summary>伥虎镇魂佩【恶雷】上次触发的战斗时钟秒；null 表示尚未触发。</summary>
+    public double? LastEleiTriggerAtSeconds { get; init; }
+    /// <summary>星陨镇灵冠【星陨】本波战斗是否已触发；缺省为 false。</summary>
+    public bool StarfallTriggered { get; init; }
     /// <summary>快照字段的有限性/取值域校验（不含上限比对——上限依赖施法时面板）。</summary>
     internal bool IsValid => Traits is not null && Traits.IsValid && double.IsFinite(Hitpoints) && Hitpoints >= 0
         && double.IsFinite(Manapoints) && Manapoints >= 0
@@ -807,6 +818,7 @@ public sealed record CombatantSnapshot(
         && (LastXueshaTriggerAtSeconds is not { } xuesha || (double.IsFinite(xuesha) && xuesha >= 0))
         && (LastShanshenbuTriggerAtSeconds is not { } shanshen || (double.IsFinite(shanshen) && shanshen >= 0))
         && (LastDirectDamageAtSeconds is not { } lastDmg || (double.IsFinite(lastDmg) && lastDmg >= 0))
+        && (LastEleiTriggerAtSeconds is not { } elei || (double.IsFinite(elei) && elei >= 0))
         && (SkillCooldownUntil is null || SkillCooldownUntil.All(value => double.IsFinite(value) && value >= 0))
         && (Buffs is null || Buffs.All(buff => buff is not null && buff.IsValid));
 }
@@ -1273,7 +1285,9 @@ public sealed class CombatEncounterState
             LastTianleiTriggerAtSeconds = state.LastTianleiTriggerAtSeconds >= 0 ? state.LastTianleiTriggerAtSeconds : null,
             LastXueshaTriggerAtSeconds = state.LastXueshaTriggerAtSeconds >= 0 ? state.LastXueshaTriggerAtSeconds : null,
             LastShanshenbuTriggerAtSeconds = state.LastShanshenbuTriggerAtSeconds >= 0 ? state.LastShanshenbuTriggerAtSeconds : null,
-            LastDirectDamageAtSeconds = state.LastDirectDamageAtSeconds >= 0 ? state.LastDirectDamageAtSeconds : null
+            LastDirectDamageAtSeconds = state.LastDirectDamageAtSeconds >= 0 ? state.LastDirectDamageAtSeconds : null,
+            LastEleiTriggerAtSeconds = state.LastEleiTriggerAtSeconds >= 0 ? state.LastEleiTriggerAtSeconds : null,
+            StarfallTriggered = state.StarfallTriggered
         };
 
     private static void ApplySnapshot(CombatantState state, CombatantSnapshot snapshot, double maxHitpoints, double maxManapoints)
@@ -1312,6 +1326,8 @@ public sealed class CombatEncounterState
         state.LastXueshaTriggerAtSeconds = snapshot.LastXueshaTriggerAtSeconds ?? -1;
         state.LastShanshenbuTriggerAtSeconds = snapshot.LastShanshenbuTriggerAtSeconds ?? -1;
         state.LastDirectDamageAtSeconds = snapshot.LastDirectDamageAtSeconds ?? -1;
+        state.LastEleiTriggerAtSeconds = snapshot.LastEleiTriggerAtSeconds ?? -1;
+        state.StarfallTriggered = snapshot.StarfallTriggered;
         // 倒地复活截止点随快照恢复（友方单位口径）；null 表示未倒地。
         state.RespawnAtSeconds = snapshot.RespawnAtSeconds ?? double.PositiveInfinity;
         // 复活时机策略与等待上限随快照恢复：等待期间跨进程重启不丢失门禁输入。

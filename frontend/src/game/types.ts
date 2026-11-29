@@ -1248,6 +1248,8 @@ export interface ItemDefinition {
   cooldownSeconds: number
   /** 使用后即时恢复气血 */
   hitpointRestore: number
+  /** 使用后按当前战时有效每5秒生命自动回复倍率瞬间恢复气血（如 3 表示 300%，受治疗加成增幅） */
+  hitpointRestoreRegenRatio?: number
   /** 使用后即时恢复灵力 */
   manapointRestore: number
   /** 使用后附加的 Buff 效果列表 */
@@ -1850,6 +1852,8 @@ export interface CombatEquipmentDefinition {
   slot: EquipmentSlot
   /** 等阶 */
   tier: number
+  /** 装备品质档（1=凡品 ~ 8=帝品；缺省与 tier 同值） */
+  quality?: number
   /** 需求境界等级（穿戴门槛） */
   level?: number
   /** 白板商店回收售价（灵石，V0） */

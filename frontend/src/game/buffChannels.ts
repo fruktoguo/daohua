@@ -30,6 +30,8 @@ export type BuffEffectChannel =
   | 'decayStacksPerSecond'
   | 'attackPowerPostRatio'
   | 'criticalPostRatio'
+  | 'defensePostRatio'
+  | 'magicResistancePostRatio'
 
 /** 单条效果载荷：通道 + 每层基础值（resistancePoints 实例型通道为总值）。 */
 export interface BuffEffectEntry {
@@ -91,6 +93,8 @@ export const BUFF_CHANNELS: Record<BuffEffectChannel, BuffChannelDisplay> = {
   decayStacksPerSecond: { labelKey: 'market.effect.badgeDecayStacksPerSecond', glyph: 'lifespan', positiveTone: 'amber', negativeTone: 'crimson', format: 'flat', perStack: false },
   attackPowerPostRatio: { labelKey: 'market.effect.badgeAttackPower', glyph: 'phys-atk', positiveTone: 'gold', negativeTone: 'crimson', format: 'softPercentRaw', perStack: true },
   criticalPostRatio: { labelKey: 'market.effect.badgeCritical', glyph: 'crit', positiveTone: 'gold', negativeTone: 'crimson', format: 'softPercentRaw', perStack: true },
+  defensePostRatio: { labelKey: 'market.effect.badgeDefensePostRatio', glyph: 'armor', positiveTone: 'bronze', negativeTone: 'crimson', format: 'softPercentRaw', perStack: true },
+  magicResistancePostRatio: { labelKey: 'market.effect.badgeMagicResistancePostRatio', glyph: 'magic-res', positiveTone: 'violet', negativeTone: 'crimson', format: 'softPercentRaw', perStack: true },
 }
 
 /** wire 通道名 → 是否已登记（未登记通道不参与展示渲染）。 */
@@ -150,13 +154,17 @@ export function specToBuffEffects(
   const effects: BuffEffectEntry[] = []
   for (const [key, raw] of Object.entries(spec)) {
     if (raw === undefined || raw === 0 || !isBuffEffectChannel(key)) continue
-    // 双抗破防、终乘闪避/化解后段乘区、每秒减层及显式 noLevelGrowth 豁免等级成长（与服务端同式）。
+    // 双抗破防、终乘闪避/化解/攻暴/双抗后段乘区、每秒减层及显式 noLevelGrowth 豁免等级成长（与服务端同式）。
     const value =
       noGrowth ||
       key === 'resistancePoints' ||
       key === 'evasionPostRatio' ||
       key === 'parryPostRatio' ||
-      key === 'decayStacksPerSecond'
+      key === 'decayStacksPerSecond' ||
+      key === 'attackPowerPostRatio' ||
+      key === 'criticalPostRatio' ||
+      key === 'defensePostRatio' ||
+      key === 'magicResistancePostRatio'
         ? raw
         : raw * growth
     effects.push({ channel: key, value })

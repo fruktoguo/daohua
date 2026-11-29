@@ -7,7 +7,60 @@ import {
   normalizeBuffStacks,
   type CombatEvent,
 } from './combatModels.ts'
-import { BuffIds, TraitIds, containsTrait, traitLevelScale } from './rules.ts'
+import {
+  BATTLE_LIFETIME_SECONDS,
+  BuffEffectChannel,
+  BuffIds,
+  EquipmentPassives,
+  JIANJUE_MAX_STACKS,
+  JIANJUE_PER_STACK_RATIO,
+  TraitIds,
+  containsTrait,
+  traitLevelScale,
+} from './rules.ts'
+
+/** 受击叠层：金背撼岳甲【坚决】每次受击 +1 层（上限 30 层），满 30 层同步授予【参天决意】。 */
+export function addJianjueStacks(target: CombatantState, addedStacks: number): void {
+  if (
+    addedStacks <= 0 ||
+    !target.isAlive ||
+    ((target.stats.equipmentPassives ?? 0) & EquipmentPassives.Jianjue) === 0
+  ) {
+    return
+  }
+  const existing = target.buffs.find((b) => b.buffId === BuffIds.Jianjue)
+  const cur = existing ? existing.stacks : 0
+  const next = Math.min(JIANJUE_MAX_STACKS, cur + addedStacks)
+  if (next > cur) {
+    target.setBuff({
+      buffId: BuffIds.Jianjue,
+      expiresAtSeconds: BATTLE_LIFETIME_SECONDS,
+      stacks: next,
+      name: '坚决',
+      resetOnWave: true,
+      missingHitpointsPerStack: 0,
+      effects: [
+        { channel: BuffEffectChannel.DefensePostRatio, value: JIANJUE_PER_STACK_RATIO },
+        { channel: BuffEffectChannel.MagicResistancePostRatio, value: JIANJUE_PER_STACK_RATIO },
+      ],
+      statRatios: null,
+      sourceUnitId: null,
+    })
+  }
+  if (next >= JIANJUE_MAX_STACKS && target.buffStacks(BuffIds.CantianJueyi) <= 0) {
+    target.setBuff({
+      buffId: BuffIds.CantianJueyi,
+      expiresAtSeconds: BATTLE_LIFETIME_SECONDS,
+      stacks: 1,
+      name: '参天决意',
+      resetOnWave: true,
+      missingHitpointsPerStack: 0,
+      effects: null,
+      statRatios: null,
+      sourceUnitId: null,
+    })
+  }
+}
 
 interface PendingDamageEntry {
   attacker: CombatantState
@@ -172,6 +225,7 @@ export class SimultaneousCombatWave {
   /** 波末原子提交全部同刻状态变更并回填事件资源快照。 */
   commit(encounter: CombatEncounterState, events: CombatEvent[]): void {
     const xuyiGains = new Map<CombatantState, number>()
+    const jianjueHits = new Map<CombatantState, number>()
     const wasAliveBefore = new Map<CombatantState, boolean>()
     for (let i = 0; i < encounter.sideA.length; i++) {
       wasAliveBefore.set(encounter.sideA[i], encounter.sideA[i].isAlive)
@@ -188,8 +242,9 @@ export class SimultaneousCombatWave {
       const entry = this._damages[i]
       if (!entry.target.isAlive) continue
       let remaining = Math.max(0, entry.damage)
+      let absorbed = 0
       if (!entry.bypassShield && entry.target.shield > 0 && remaining > 0) {
-        const absorbed = Math.min(entry.target.shield, remaining)
+        absorbed = Math.min(entry.target.shield, remaining)
         entry.target.shield = Math.max(0, entry.target.shield - absorbed)
         remaining -= absorbed
       }
@@ -198,6 +253,13 @@ export class SimultaneousCombatWave {
       entry.target.hitpoints = Math.max(0, before - applied)
       const actual = before - entry.target.hitpoints
       if (!entry.target.isAlive) entry.target.shield = 0
+      if (
+        entry.attacker !== entry.target &&
+        absorbed + applied > 0 &&
+        ((entry.target.stats.equipmentPassives ?? 0) & EquipmentPassives.Jianjue) !== 0
+      ) {
+        jianjueHits.set(entry.target, (jianjueHits.get(entry.target) ?? 0) + 1)
+      }
       if (
         entry.accumulateXuyi &&
         actual > 0 &&
@@ -230,6 +292,11 @@ export class SimultaneousCombatWave {
         statRatios: null,
         sourceUnitId: null,
       })
+    }
+    for (const [unit, hits] of jianjueHits.entries()) {
+      if (unit.isAlive && hits > 0) {
+        addJianjueStacks(unit, hits)
+      }
     }
 
     for (let i = 0; i < this._heals.length; i++) {

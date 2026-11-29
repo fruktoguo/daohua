@@ -730,10 +730,11 @@ public sealed class ActionParticipationSessionEngine
         if (!_catalog.RawItems.TryGetValue(item.Id.Value, out var rawItem)
             || !rawItem.TryGetProperty("consumable", out var raw)) return false;
         var hp = Read(raw, "hitpointRestore");
+        var hpRegenRatio = Read(raw, "hitpointRestoreRegenRatio");
         var mp = Read(raw, "manapointRestore");
         var hasBuffs = raw.TryGetProperty("buffs", out var buffs) && buffs.ValueKind == JsonValueKind.Array;
         var strike = consumable.Strike;
-        if (!hasBuffs && hp == 0 && mp == 0 && strike is null) return false;
+        if (!hasBuffs && hp == 0 && hpRegenRatio == 0 && mp == 0 && strike is null) return false;
         var memberIndex = row.MemberIndex;
         // 施放方与敌方上下文：战斗相位取 canonical 单位；非战斗相位以冻结面板+成员资源装配（无敌方目标）。
         // 求值单位只是只读替身，不能进入回血/Buff/打击的写路径——那些只认战内真单位或成员资源池。
@@ -787,6 +788,7 @@ public sealed class ActionParticipationSessionEngine
                 TotalDamageBonusPoints = caster.Stats.TotalDamageBonusPoints + caster.BuffTotal(BuffEffectChannel.DamageBonusPoints)
             };
             var totalDamage = 0d;
+            var anyHit = false;
             var anyCrit = false;
             var allySide = CombatActSystem.AllySide(memberIndex);
             var rollBase = caster.AttackCount + _battle.Sequence;
@@ -795,31 +797,40 @@ public sealed class ActionParticipationSessionEngine
                 var foe = _battle.Enemies[eIdx];
                 if (!foe.IsAlive) continue;
                 if (!isAoE && !ReferenceEquals(foe, target)) continue;
+                var strikeHit = true;
                 if (hasDirectDamage)
                 {
-                    var isCrit = DeterministicCombatEngine.RollTalismanCrit(_battle.Seed, allySide, rollBase + eIdx, caster, foe);
-                    if (isCrit) anyCrit = true;
-                    var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, isCrit);
-                    var settled = CombatDamageSettlement.Apply(_battle, caster, foe, dmg);
-                    dmg = settled.Damage;
-                    totalDamage += dmg;
-                    CombatTraitReactions.ApplyRanhun(caster, foe, strikeElement, settled.Actual, _battle.ElapsedSeconds);
-                    if (foe.DefinitionId is { } monsterId
-                        && Canonical.Duel.ReportFor(Action.Id) is { } strikeReport)
+                    strikeHit = DeterministicCombatEngine.RollTalismanHit(_battle.Seed, allySide, rollBase + eIdx, caster, foe);
+                    if (strikeHit)
                     {
-                        var book = strikeReport.CombatStats;
-                        var attackerKey = memberIndex == 0 ? "player" : $"ally:{memberIndex}";
-                        book.Register(attackerKey, _spec.Members[memberIndex].DisplayName);
-                        book.Register($"monster:{monsterId}",
-                            _catalog.CombatMonsters.TryGetValue(monsterId, out var monster) ? monster.Name : monsterId);
-                        book.RecordHit(attackerKey, $"monster:{monsterId}", s.DamageKind,
-                            dmg, Math.Max(0, rawPower - dmg));
+                        anyHit = true;
+                        var isCrit = DeterministicCombatEngine.RollTalismanCrit(_battle.Seed, allySide, rollBase + eIdx, caster, foe);
+                        if (isCrit) anyCrit = true;
+                        var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, isCrit);
+                        var settled = CombatDamageSettlement.Apply(_battle, caster, foe, dmg);
+                        dmg = settled.Damage;
+                        totalDamage += dmg;
+                        CombatTraitReactions.ApplyRanhun(caster, foe, strikeElement, settled.Actual, _battle.ElapsedSeconds);
+                        if (foe.DefinitionId is { } monsterId
+                            && Canonical.Duel.ReportFor(Action.Id) is { } strikeReport)
+                        {
+                            var book = strikeReport.CombatStats;
+                            var attackerKey = memberIndex == 0 ? "player" : $"ally:{memberIndex}";
+                            book.Register(attackerKey, _spec.Members[memberIndex].DisplayName);
+                            book.Register($"monster:{monsterId}",
+                                _catalog.CombatMonsters.TryGetValue(monsterId, out var monster) ? monster.Name : monsterId);
+                            book.RecordHit(attackerKey, $"monster:{monsterId}", s.DamageKind,
+                                dmg, Math.Max(0, rawPower - dmg));
+                        }
                     }
                 }
-                if (ranhunStacks > 0)
-                    CombatTraitReactions.AddRanhunStacks(caster, foe, ranhunStacks, _battle.ElapsedSeconds, _battle);
-                if (s.OnHitBuff is { ValueKind: JsonValueKind.Object } onHitBuffSpec && foe.IsAlive)
-                    CombatActSystem.GrantBuff(onHitBuffSpec, caster, foe, _battle.ElapsedSeconds, 1.0, item.Id.Value, _battle, includeCasterSkillBonus: false);
+                if (strikeHit)
+                {
+                    if (ranhunStacks > 0)
+                        CombatTraitReactions.AddRanhunStacks(caster, foe, ranhunStacks, _battle.ElapsedSeconds, _battle);
+                    if (s.OnHitBuff is { ValueKind: JsonValueKind.Object } onHitBuffSpec && foe.IsAlive)
+                        CombatActSystem.GrantBuff(onHitBuffSpec, caster, foe, _battle.ElapsedSeconds, 1.0, item.Id.Value, _battle, includeCasterSkillBonus: false);
+                }
                 CombatActSystem.NotifyUnitAttacked(_battle, caster, foe, _battle.ElapsedSeconds);
             }
             if (!_battle.Enemies.Any(static e => e.IsAlive))
@@ -831,7 +842,9 @@ public sealed class ActionParticipationSessionEngine
             SpendBalance(memberIndex, row.ItemId);
             _consumables![index] = _consumables![index] with { CooldownUntilUnixSeconds = now + cooldown };
             var strikeLog = hasDirectDamage
-                ? $"自动使用 {item.Name}，造成 {totalDamage:0.##} 点伤害{(anyCrit ? "（暴击）" : "")}。"
+                ? anyHit
+                    ? $"自动使用 {item.Name}，造成 {totalDamage:0.##} 点伤害{(anyCrit ? "（暴击）" : "")}。"
+                    : $"自动使用 {item.Name}，被目标闪避。"
                 : ranhunStacks > 0
                     ? $"自动使用 {item.Name}，施加 {ranhunStacks:0.##} 层燃烧。"
                     : $"自动使用 {item.Name}。";
@@ -847,11 +860,13 @@ public sealed class ActionParticipationSessionEngine
             else _members[memberIndex].Resources.Manapoints = Math.Max(0, _members[memberIndex].Resources.Manapoints - selfManaCost);
         }
         // 恢复分支：战内写 canonical 单位，战外写成员资源池（并回写远征标量镜像）。
+        var healUnit = hpRegenRatio > 0 ? (caster ?? BuildSessionEvalCaster(memberIndex)) : null;
+        var totalHpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(hp, hpRegenRatio, healUnit);
         var healed = 0d;
         if (caster is not null)
         {
             var before = caster.Hitpoints;
-            caster.Hitpoints = Math.Min(caster.Stats.MaxHitpoints, caster.Hitpoints + hp);
+            caster.Hitpoints = Math.Min(caster.Stats.MaxHitpoints, caster.Hitpoints + totalHpRestore);
             caster.Manapoints = Math.Min(caster.Stats.MaxManapoints, caster.Manapoints + mp);
             healed = caster.Hitpoints - before;
         }
@@ -859,7 +874,7 @@ public sealed class ActionParticipationSessionEngine
         {
             var member = _members[memberIndex];
             var before = member.Resources.Hitpoints;
-            member.Resources.Hitpoints = Math.Min(member.Resources.MaxHitpoints, member.Resources.Hitpoints + hp);
+            member.Resources.Hitpoints = Math.Min(member.Resources.MaxHitpoints, member.Resources.Hitpoints + totalHpRestore);
             member.Resources.Manapoints = Math.Min(member.Resources.MaxManapoints, member.Resources.Manapoints + mp);
             healed = member.Resources.Hitpoints - before;
             SyncSessionExpeditionResources(memberIndex);
@@ -888,7 +903,10 @@ public sealed class ActionParticipationSessionEngine
             }
         SpendBalance(memberIndex, row.ItemId);
         _consumables![index] = _consumables![index] with { CooldownUntilUnixSeconds = now + cooldown };
-        SpendConsumable(memberIndex, item, at, now, $"自动使用 {item.Name}。");
+        var potionLog = hpRegenRatio > 0 && healed > 0
+            ? $"自动使用 {item.Name}，恢复 {healed:0.##} 点气血。"
+            : $"自动使用 {item.Name}。";
+        SpendConsumable(memberIndex, item, at, now, potionLog);
         return true;
     }
 
@@ -1087,6 +1105,19 @@ public sealed class ActionParticipationSessionEngine
         };
         var external = frozen.ExternalBuffs;
         caster.ExternalBuffStacks = buffId => CombatActionRules.SumFrozenBuffStacks(external, buffId);
+        var carried = memberIndex == 0
+            ? Canonical.Combat.Buffs.Buffs
+            : Action.Expedition?.Allies?.FirstOrDefault(a => a.MemberIndex == memberIndex)?.CombatBuffs?.Buffs;
+        if (carried is { Count: > 0 })
+        {
+            foreach (var entry in carried)
+            {
+                if (entry.RemainingSeconds <= 0) continue;
+                caster.SetBuff(new CombatBuffState(
+                    entry.BuffId, entry.RemainingSeconds, entry.Stacks, entry.Name,
+                    Effects: entry.Effects));
+            }
+        }
         return caster;
     }
 

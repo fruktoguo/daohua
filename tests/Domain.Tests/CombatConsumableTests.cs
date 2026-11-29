@@ -685,4 +685,186 @@ public sealed class CombatConsumableTests
         var slot = player.Settings.AutoUseSlots.Single(s => s.ItemId == secretIncense.Id.Value);
         Assert.Equal(300d - 4.0, slot.RemainingDurationSeconds, 6);
     }
+
+    /// <summary>三档瞬间回复丹药及其炼丹配方完整加载：Lv.1 回元散 300% / Lv.9 续脉膏 400% / Lv.18 大还丹 500%，60s 冷却且默认血量 ≤70% 触发。</summary>
+    [Fact]
+    public void InstantRegenRatioPillsLoadedWithTieredRatiosAndDefaultTrigger()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var expected = new[]
+        {
+            ("item.huiyuan-powder", "回元散", 1, 1, 3.0, "alchemy.refine-huiyuan-powder"),
+            ("item.xumai-balm", "续脉膏", 9, 1, 4.0, "alchemy.refine-xumai-balm"),
+            ("item.dahuan-pill", "大还丹", 18, 2, 5.0, "alchemy.refine-dahuan-pill"),
+        };
+
+        foreach (var (itemId, name, level, tier, ratio, actionId) in expected)
+        {
+            var item = catalog.Items[new ItemId(itemId)];
+            Assert.Equal(name, item.Name);
+            Assert.Equal(level, item.Level);
+            Assert.Equal(tier, item.Tier);
+            Assert.Equal("consumable", item.Category);
+            Assert.Equal("pill", item.SubCategory);
+            Assert.NotNull(item.Consumable);
+            Assert.False(item.Consumable!.IsContinuous);
+            Assert.Contains(AutoUseBar.Combat, item.Consumable.UsableInBars);
+            Assert.Equal(60, item.Consumable.CooldownSeconds);
+            Assert.Equal(ratio, item.Consumable.HitpointRestoreRegenRatio);
+            Assert.NotNull(item.Consumable.Triggers);
+            var trigger = Assert.Single(item.Consumable.Triggers!);
+            Assert.Equal("self", trigger.GetProperty("dependency").GetString());
+            Assert.Equal("current-hp-percentage", trigger.GetProperty("condition").GetString());
+            Assert.Equal("less-than-equal", trigger.GetProperty("comparator").GetString());
+            Assert.Equal(70, trigger.GetProperty("value").GetDouble());
+
+            var recipe = catalog.Actions.Get(new ActionId(actionId));
+            Assert.Equal(ActionKind.Alchemy, recipe.Kind);
+            Assert.Equal("alchemy", recipe.Technique);
+            Assert.Contains(recipe.Yields, y => y.Kind == ActionYieldKind.Item && y.Item == new ItemId(itemId) && y.Amount == 1);
+        }
+    }
+
+    /// <summary>
+    /// 瞬回丹药按「战时有效生命自动回复（含回血 Buff 与后段乘区）× 倍率 × 治疗加成」即时回复，
+    /// 遵循默认血量 ≤70% 触发阈值、计入非自动回复治疗统计并在激活日志报告恢复数值。
+    /// </summary>
+    [Fact]
+    public void InstantRegenRatioPillHealsByEffectiveRegenAndHealingBonus()
+    {
+        var embedded = GameDataCatalog.LoadEmbedded();
+        var combatAction = new ActionDefinition(new ActionId("combat.regen-pill-test"), "瞬回测试", ActionKind.Combat, 0,
+            new Dictionary<ItemId, double>(), [],
+            ExecutionKind: ActionExecutionKind.CombatEncounter, CombatEncounterId: "encounter.regen-pill-test");
+        var monster = new CombatMonsterDefinition("enemy.regen-pill-test", "木桩", 1, 1, CombatMonsterRank.Minion,
+            CombatantStats.Create(1_000_000, 0, 0, 100), [], []);
+        var encounter = new CombatEncounterDefinition("encounter.regen-pill-test", "瞬回遭遇", 1, 1, 1, 1, 1, 180,
+            [new CombatSpawnDefinition("enemy.regen-pill-test", 1, 1)], [], [], 0);
+        var catalog = new GameDataCatalog(
+            embedded.ContentVersion,
+            embedded.Fingerprint,
+            new ActionCatalog([combatAction]),
+            items: embedded.Items,
+            rawItems: embedded.RawItems,
+            rawEquipments: embedded.RawEquipments,
+            combatMonsters: new Dictionary<string, CombatMonsterDefinition> { [monster.Id] = monster },
+            combatEncounters: new Dictionary<string, CombatEncounterDefinition> { [encounter.Id] = encounter },
+            baseAttributes: embedded.BaseAttributes,
+            realmProgression: embedded.RealmProgression);
+
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "瞬回修士", Baseline, catalog.ContentVersion);
+        // 赋予木灵根 100 点 → ResolveWoodHealingBonusPoints(100) 带来正向治疗加成，用于验证治疗增幅乘区。
+        var woodLinggen = new LinggenValues(0, 100, 0, 0, 0);
+        player.Progression.HeavenGate.Apply(woodLinggen, woodLinggen, entered: true, rerollCount: 0);
+        var baseAttrs = PlayerAttributeResolver.Resolve(player, catalog);
+        player.Resources.MaxHitpoints = baseAttrs.MaxHitpoints;
+        player.Resources.Hitpoints = baseAttrs.MaxHitpoints;
+        var healingBonusPoints = baseAttrs.Effects.HealingBonusPoints;
+        Assert.True(healingBonusPoints > 0, "木灵根应提供正向治疗加成用于校验增幅乘区");
+        var expectedHealingMult = PercentValue.Multiplier(healingBonusPoints, PercentCurveMode.Linear);
+
+        var huiyuanId = new ItemId("item.huiyuan-powder");
+        var wallet = CreateWallet(player, (huiyuanId, 2));
+        player.ConfigureAutoUse(AutoUseBar.Combat, 0, huiyuanId.Value, 1, true, AutoUseSlotState.SlotGroupPotion);
+        player.Enqueue(new ActionIntent(combatAction.Id, -1), Baseline, catalog.Actions);
+
+        // 先推进到战斗中（1.2s，刚过 1s 寻敌）
+        SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(1.2), catalog, wallet);
+        Assert.Equal(CombatExpeditionPhase.Combat, player.Actions[0].Expedition?.Phase);
+
+        // 压到 80% 血量（> 70% 默认阈值）：不得消耗回元散
+        var maxHp = player.Resources.MaxHitpoints;
+        var hpAt80 = maxHp * 0.8;
+        player.Resources.Hitpoints = hpAt80;
+        player.Actions[0].Expedition = player.Actions[0].Expedition! with
+        {
+            PlayerHitpoints = hpAt80,
+            PlayerState = player.Actions[0].Expedition!.PlayerState! with { Hitpoints = hpAt80 }
+        };
+        var aboveThreshold = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(2.0), catalog, wallet);
+        aboveThreshold.AssetDeltas.ToList().ForEach(wallet.Apply);
+        Assert.Equal(2, wallet.Get(new AssetKey(huiyuanId)));
+
+        // 在战内挂上回血 Buff（+20 hpRegen）与后段回复乘区（+0.5 hpRegenPostRatio），再压血至 10%（≤70%）
+        var buffEffects = new List<BuffEffect>
+        {
+            new(BuffEffectChannel.HpRegen, 20),
+            new(BuffEffectChannel.HpRegenPostRatio, 0.5),
+        };
+        var battleBuffs = new List<CombatBuffState>
+        {
+            new("buff.test-regen-boost", 100, 1, "回春测试", ResetOnWave: true, Effects: buffEffects),
+        };
+        var lowHp = maxHp * 0.1;
+        player.Resources.Hitpoints = lowHp;
+        player.Actions[0].Expedition = player.Actions[0].Expedition! with
+        {
+            PlayerHitpoints = lowHp,
+            PlayerState = player.Actions[0].Expedition!.PlayerState! with
+            {
+                Hitpoints = lowHp,
+                Buffs = battleBuffs,
+            }
+        };
+
+        var triggered = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(2.5), catalog, wallet);
+        triggered.AssetDeltas.ToList().ForEach(wallet.Apply);
+
+        Assert.Equal(1, wallet.Get(new AssetKey(huiyuanId)));
+        var effectiveHpRegen = (baseAttrs.HpRegen + 20) * 1.5;
+        var expectedRawHeal = effectiveHpRegen * 3.0 * expectedHealingMult;
+        var expectedFinalHp = Math.Min(maxHp, lowHp + expectedRawHeal);
+        Assert.Equal(expectedFinalHp, player.Resources.Hitpoints, 6);
+
+        var activatedEvent = Assert.Single(triggered.Events, e => e.Code == "auto-use.activated");
+        Assert.Contains("回元散", activatedEvent.Message);
+        Assert.Contains("恢复", activatedEvent.Message);
+        var slot = player.Settings.AutoUseSlots.Single(s => s.ItemId == huiyuanId.Value);
+        Assert.True(slot.CooldownUntilUnixSeconds > (Baseline.AddSeconds(2.5) - DateTimeOffset.UnixEpoch).TotalSeconds + 59);
+    }
+
+    /// <summary>PVP 斗法与组队共斗会话中的瞬回丹药与单人战斗严格同口径（战时有效自动回复 × 倍率 × 治疗加成）。</summary>
+    [Fact]
+    public void InstantRegenRatioPillWorksConsistentlyInDuelAndPartySession()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var dahuanItem = catalog.Items[new ItemId("item.dahuan-pill")];
+        var dahuanRaw = catalog.RawItems["item.dahuan-pill"].GetProperty("consumable");
+        var zhixueItem = catalog.Items[new ItemId("item.zhixue-powder")];
+        var zhixueRaw = catalog.RawItems["item.zhixue-powder"].GetProperty("consumable");
+
+        // 1. PVP 斗法：双方初始满血，A 携带止血散（槽 0）+ 大还丹（槽 1，覆盖为无条件测试），自带 10 hpRegen + 50 点治疗加成（×1.5）
+        var statsA = CombatantStats.Create(10_000, 1, 0, 100) with
+        {
+            HpRegen = 10,
+            Effects = new CombatEffectProfile(HealingBonusPoints: 50),
+        };
+        var statsB = CombatantStats.Create(10_000, 1, 0, 100);
+        // 用单位直接压血调用核心结算函数 + 真实斗法推演交叉校验
+        var unit = new CombatantState("player", statsA) { Hitpoints = 1_000 };
+        unit.SetBuff(new CombatBuffState("buff.zhixue", 30, 1, "止血散·回春",
+            Effects: [new BuffEffect(BuffEffectChannel.HpRegen, 36)]));
+        // 有效回血 = 10 + 36 = 46；大还丹 500% = 230；治疗加成 +50 点（×1.5）= 345
+        var resolvedHeal = DeterministicCombatEngine.ResolveConsumableHitpointRestore(0, 5.0, unit);
+        Assert.Equal(345d, resolvedHeal, 6);
+
+        // 真实斗法：先用对手一击压低血量，大还丹按有效回血 × 500% × 治疗加成触发回血事件
+        var strongAttacker = CombatantStats.Create(10_000, 4_000, 0, 1.0, accuracy: 1_000_000);
+        var initiator = new DuelCombatant(
+            PlayerId.New(), "玩家甲", 100, statsA, [], [], [],
+            ConsumableSlots:
+            [
+                new DuelConsumableSlotSnapshot(0, AutoUseSlotState.SlotGroupPotion, zhixueItem.Id.Value, 0, 0),
+                new DuelConsumableSlotSnapshot(1, AutoUseSlotState.SlotGroupPotion, dahuanItem.Id.Value, 0, 0),
+            ],
+            ItemBalances: new Dictionary<string, double>
+            {
+                [zhixueItem.Id.Value] = 1,
+                [dahuanItem.Id.Value] = 1,
+            });
+        var defender = new DuelCombatant(PlayerId.New(), "玩家乙", 100, strongAttacker, [], [], []);
+        var script = DuelScriptEngine.Resolve(initiator, defender, seed: 42, settings: catalog.Duel, gameData: catalog);
+        var dahuanEvent = Assert.Single(script.Events, e => e.AbilityId == dahuanItem.Id.Value);
+        Assert.Equal(345d, dahuanEvent.Healing, 6);
+    }
 }

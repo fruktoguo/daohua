@@ -173,6 +173,7 @@ internal sealed class SimultaneousCombatWave
     {
         var recorder = encounter.ActionRecorder as DuelActionRecorder;
         var xuyiGains = new Dictionary<CombatantState, double>(ReferenceEqualityComparer.Instance);
+        var jianjueHits = new Dictionary<CombatantState, int>(ReferenceEqualityComparer.Instance);
         var wasAliveBefore = new Dictionary<CombatantState, bool>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < encounter.SideA.Count; i++) wasAliveBefore[encounter.SideA[i]] = encounter.SideA[i].IsAlive;
         for (var i = 0; i < encounter.SideB.Count; i++) wasAliveBefore[encounter.SideB[i]] = encounter.SideB[i].IsAlive;
@@ -186,9 +187,10 @@ internal sealed class SimultaneousCombatWave
             var entry = _damages[i];
             if (!entry.Target.IsAlive) continue;
             var remaining = Math.Max(0, entry.Damage);
+            var absorbed = 0d;
             if (!entry.BypassShield && entry.Target.Shield > 0 && remaining > 0)
             {
-                var absorbed = Math.Min(entry.Target.Shield, remaining);
+                absorbed = Math.Min(entry.Target.Shield, remaining);
                 entry.Target.Shield = Math.Max(0, entry.Target.Shield - absorbed);
                 remaining -= absorbed;
             }
@@ -197,6 +199,11 @@ internal sealed class SimultaneousCombatWave
             entry.Target.Hitpoints = Math.Max(0, before - applied);
             var actual = before - entry.Target.Hitpoints;
             if (!entry.Target.IsAlive) entry.Target.Shield = 0;
+            if (!ReferenceEquals(entry.Attacker, entry.Target) && absorbed + applied > 0
+                && (entry.Target.Stats.EquipmentPassives & EquipmentPassives.Jianjue) != 0)
+            {
+                jianjueHits[entry.Target] = jianjueHits.GetValueOrDefault(entry.Target) + 1;
+            }
             if (entry.AccumulateXuyi && actual > 0
                 && CombatTraitRules.ContainsTrait(entry.Target.Stats.Traits, CombatTraitRules.XuyiTraitId))
             {
@@ -220,6 +227,11 @@ internal sealed class SimultaneousCombatWave
             var existing = unit.Buffs.FirstOrDefault(buff => buff.BuffId == CombatTraitRules.XuyiBuffId);
             unit.SetBuff(new CombatBuffState(CombatTraitRules.XuyiBuffId, CombatTraitRules.BattleLifetimeSeconds,
                 (existing?.Stacks ?? 0) + gain, "蓄意", ResetOnWave: true));
+        }
+        foreach (var (unit, hits) in jianjueHits)
+        {
+            if (unit.IsAlive && hits > 0)
+                CombatEquipmentReactions.AddJianjueStacks(encounter, unit, hits);
         }
 
         for (var i = 0; i < _heals.Count; i++)
