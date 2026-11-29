@@ -308,6 +308,46 @@ export function balanceAsideColumns(
 }
 
 /**
+ * 同步浮层内复合属性加成行的单行/行内折行态：
+ * 单行放得下时保留经典「左标签 + 右数值」两端对齐；
+ * 仅当内容超出卡片可用宽度时挂载 `is-wrapped-inline`，切换为内联文本流——
+ * 首行紧跟在胶囊标题后展示，仅超出右边界的部分折至下一行并与标题左对齐。
+ */
+function syncWrappedBonusLabels(floatingEl: HTMLElement, force = false): void {
+  const labels = floatingEl.querySelectorAll<HTMLElement>(
+    '.daohua-bonus-aside-list .compound-bonus-label, .daohua-floating-card-line-item .compound-bonus-label, .daohua-floating-aside-lines .compound-bonus-label'
+  )
+  if (labels.length === 0) return
+
+  // 仅对首次挂载、文本变化或容器宽度变化的行重新测量，避免高频心跳重渲染时无意义重排
+  const targets: HTMLElement[] = []
+  for (let i = 0; i < labels.length; i++) {
+    const label = labels[i]
+    const containerW = label.parentElement?.clientWidth ?? label.clientWidth
+    const sig = `${containerW}:${label.textContent ?? ''}`
+    if (force || label.dataset.wrapSig !== sig) {
+      label.dataset.wrapSig = sig
+      label.classList.remove('is-wrapped-inline')
+      targets.push(label)
+    }
+  }
+  if (targets.length === 0) return
+
+  // 批量测量每行在未折行态下的自然宽度是否超出可用宽度
+  const overflowing: HTMLElement[] = []
+  for (let i = 0; i < targets.length; i++) {
+    const label = targets[i]
+    if (label.clientWidth > 0 && label.scrollWidth > label.clientWidth + 1) {
+      overflowing.push(label)
+    }
+  }
+
+  for (let i = 0; i < overflowing.length; i++) {
+    overflowing[i].classList.add('is-wrapped-inline')
+  }
+}
+
+/**
  * 检查当前是否偏好触屏/点击交互（移动端或无 hover 能力的设备）
  */
 function isTouchPointerDevice(): boolean {
@@ -626,15 +666,21 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
 
     useLayoutEffect(() => {
       if (isOpen) {
+        if (floatingRef.current) {
+          syncWrappedBonusLabels(floatingRef.current)
+        }
         updatePosition()
       }
-    }, [isOpen, updatePosition])
+    }, [asideCards, content, isOpen, quantity, updatePosition])
 
     // 监听视口变化、滚动、手势滑动和浮层大小变动
     useEffect(() => {
       if (!isOpen) return undefined
 
       const handleReposition = () => {
+        if (floatingRef.current) {
+          syncWrappedBonusLabels(floatingRef.current, true)
+        }
         updatePosition()
       }
 
