@@ -248,8 +248,9 @@
 
 .daohua-floating-aside-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 6px;
   margin-bottom: 4px;
   padding-bottom: 4px;
   border-bottom: 1px dashed rgba(201, 180, 109, 0.16);
@@ -257,6 +258,7 @@
 
 .daohua-floating-aside-mark {
   display: inline-block;
+  flex-shrink: 0;
   padding: 1px 5px;
   font-size: var(--text-2xs);
   border-radius: 2px;
@@ -269,12 +271,15 @@
   font-size: var(--text-base);
   font-weight: 600;
   letter-spacing: 0.5px;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .daohua-floating-aside-sub {
   margin-left: auto;
   font-size: var(--text-xs);
   color: var(--text-dim, rgba(233, 227, 210, 0.56));
+  overflow-wrap: break-word;
 }
 
 .daohua-floating-aside-lines {
@@ -286,6 +291,8 @@
 
 .daohua-floating-aside-lines li {
   margin-bottom: 2px;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .daohua-floating-aside-lines:has(.compound-bonus-label) {
@@ -437,6 +444,8 @@
   color: var(--text-sub, rgba(233, 227, 210, 0.85));
   text-align: justify;
   letter-spacing: 0.2px;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .daohua-floating-aside-desc .value-capsule {
@@ -939,8 +948,9 @@
 
 .daohua-effect-aside-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 6px;
   font-size: var(--text-xs);
   line-height: 1.35;
 }
@@ -1036,9 +1046,13 @@
 /* 数值展示容器 */
 .daohua-effect-aside-val-wrap {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: baseline;
+  justify-content: flex-end;
   gap: 3px;
   margin-left: auto;
+  max-width: 100%;
+  min-width: 0;
 }
 
 /* 核心高亮数值 */
@@ -1049,6 +1063,9 @@
   letter-spacing: 0.3px;
   font-variant-numeric: tabular-nums;
   color: #cde6e8;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  text-align: right;
 }
 
 .daohua-effect-aside-val.is-positive {
@@ -1078,8 +1095,12 @@
 
 .daohua-bonus-aside-list .compound-bonus-label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  row-gap: 4px;
   width: 100%;
+  min-width: 0;
+  white-space: normal;
   font-size: var(--text-sm);
   line-height: 1.35;
   box-sizing: border-box;
@@ -1099,6 +1120,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  max-width: 100%;
   padding: 2px 8px;
   border-radius: 9999px;
   background: rgba(0, 0, 0, 0.45);
@@ -1107,20 +1130,29 @@
   color: #f1f5f9;
   letter-spacing: 0.3px;
   margin-right: 8px;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
+  box-sizing: border-box;
 }
 
 .daohua-bonus-aside-list .compound-bonus-label .underlined-value {
+  display: inline-block;
   font-family: var(--font-numeric, "JetBrains Mono", Consolas, monospace);
   font-size: var(--text-base);
   font-weight: 700;
   letter-spacing: 0.3px;
   font-variant-numeric: tabular-nums;
   margin-left: auto;
-  white-space: nowrap;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  text-align: right;
   border-bottom: 2px solid currentColor;
   padding: 0 1px 1.5px 1px;
-  line-height: 1.15;
+  line-height: 1.3;
+  box-sizing: border-box;
 }
 
 
@@ -1282,6 +1314,8 @@
   line-height: 1.6;
   color: var(--text, #e9e3d2);
   white-space: pre-line;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 /* 键值对网格 */
@@ -1336,6 +1370,8 @@
   position: relative;
   padding-left: 12px;
   line-height: 1.5;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .daohua-floating-card-line-item::before {
@@ -1357,6 +1393,40 @@
 .daohua-floating-card-line-item:has(.compound-bonus-label)::before,
 .daohua-floating-card-line-item--bonus::before {
   display: none;
+}
+
+/* 悬浮主卡与副卡列表行内嵌的复合加成标签：放开换行，避免长效果公式被卡片裁切 */
+.daohua-floating-card-line-item .compound-bonus-label,
+.daohua-floating-aside-lines .compound-bonus-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 3px;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  box-sizing: border-box;
+}
+
+.daohua-floating-card-line-item .compound-bonus-label .capsule-label,
+.daohua-floating-aside-lines .compound-bonus-label .capsule-label {
+  flex-shrink: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
+  box-sizing: border-box;
+}
+
+.daohua-floating-card-line-item .compound-bonus-label .underlined-value,
+.daohua-floating-aside-lines .compound-bonus-label .underlined-value {
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  line-height: 1.3;
+  box-sizing: border-box;
 }
 
 /* 底部操作区 */
