@@ -65,8 +65,8 @@ public sealed class CombatFormationDiskTests
         // 2. 扣除 1% 最大法力值 (200 * 0.01 = 2)
         Assert.Equal(198, player.Manapoints);
 
-        // 3. 伤害：使用者 50% * 100 + 10 = 60 点木系法伤，经 0 抗性穿甲收口 60*(60/61)
-        var expectedDamage = 60.0 * 60.0 / 61.0;
+        // 3. 伤害：使用者 50% * 100 + 10 = 60 点木系法伤，经 0 法抗重击阻尼减伤收口
+        var expectedDamage = CombatResistanceTestMath.Damage(60, 0);
         Assert.Equal(expectedDamage, derived.Damage, 5);
         Assert.Equal(1000 - expectedDamage, enemy.Hitpoints, 5);
 
@@ -142,8 +142,8 @@ public sealed class CombatFormationDiskTests
         Assert.Equal("item.xuesha-formation-disk", derived.AbilityId);
         Assert.Equal(CombatDamageKind.Physical, derived.DamageKind);
 
-        // 伤害：使用者 10% * 800 = 80 点物理伤害（无五行），经 0 物防穿甲收口 80*(80/81)
-        var expectedDamage = 80.0 * 80.0 / 81.0;
+        // 伤害：使用者 10% * 800 = 80 点物理伤害（无五行），经 0 物防重击阻尼减伤收口
+        var expectedDamage = CombatResistanceTestMath.Damage(80, 0);
         Assert.Equal(expectedDamage, derived.Damage, 5);
         Assert.Equal(1000 - expectedDamage, enemy.Hitpoints, 5);
 

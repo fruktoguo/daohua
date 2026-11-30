@@ -306,6 +306,16 @@ export function applyCombatExperienceContest(
   return [accuracy * Math.max(0.5, 1 - (s - 1) / 16), evasion * Math.min(2, 1 + (s - 1) / 8)]
 }
 
+function applyCategoryResistance(rawDamage: number, resistance: number, resistanceScale: number): number {
+  if (rawDamage <= 0) return 0
+  const baseResistance = resistance * resistanceScale + 1
+  const effectiveResistance = Math.max(
+    baseResistance,
+    2.0 * Math.sqrt(rawDamage) * Math.sqrt(baseResistance),
+  )
+  return rawDamage * (rawDamage / (rawDamage + effectiveResistance))
+}
+
 export function resolveHit(context: CombatHitContext): void {
   const encounter = context.encounter
   const target = context.target
@@ -367,7 +377,7 @@ export function resolveHit(context: CombatHitContext): void {
   context.rawDamage = rawDamage
 
   let damage = hit
-    ? rawDamage * (rawDamage / (rawDamage + resistance * defenseEffective.resistanceScale + 1))
+    ? applyCategoryResistance(rawDamage, resistance, defenseEffective.resistanceScale)
     : 0
   damage *= percentMultiplier(
     attack.damageKind === CombatDamageKind.Physical
@@ -595,7 +605,7 @@ export function resolveStrikeDamage(
   const resistance =
     attack.damageKind === CombatDamageKind.Physical ? defense.defense : defense.magicResistance
   const rawDamage = attack.attackPower
-  let damage = rawDamage * (rawDamage / (rawDamage + resistance * defense.resistanceScale + 1))
+  let damage = applyCategoryResistance(rawDamage, resistance, defense.resistanceScale)
   damage *= percentMultiplier(
     attack.damageKind === CombatDamageKind.Physical
       ? attack.physicalDamageBonusPoints

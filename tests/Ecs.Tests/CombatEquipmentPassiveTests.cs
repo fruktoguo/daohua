@@ -104,8 +104,8 @@ public sealed class CombatEquipmentPassiveTests
         Assert.Equal(2, eleiEvents.Length);
         Assert.Equal(1.0, eleiEvents[0].AtSeconds, 6);
         Assert.Equal(6.0, eleiEvents[1].AtSeconds, 6);
-        // 原始威力 = 100*1.0 + 80*0.5 = 140，目标 0 法抗 => 140 * (140 / 141)
-        var expectedDamage = 140.0 * (140.0 / 141.0);
+        // 原始威力 = 100*1.0 + 80*0.5 = 140，目标 0 法抗 => 重击阻尼减伤
+        var expectedDamage = CombatResistanceTestMath.Damage(140, 0);
         Assert.Equal(expectedDamage, eleiEvents[0].Damage, 6);
         Assert.Equal(CombatDamageKind.Spell, eleiEvents[0].DamageKind);
 
@@ -174,7 +174,7 @@ public sealed class CombatEquipmentPassiveTests
 
         var basicCantian = phase2.Events.Where(e => e.AbilityId == CombatEquipmentRules.CantianJueyiBuffId).ToArray();
         Assert.Equal(2, basicCantian.Length);
-        var expectedCantianDmg = 78.0 * (78.0 / 79.0);
+        var expectedCantianDmg = CombatResistanceTestMath.Damage(78, 0);
         Assert.All(basicCantian, ev =>
         {
             Assert.Equal(CombatDamageKind.Physical, ev.DamageKind);
@@ -214,7 +214,7 @@ public sealed class CombatEquipmentPassiveTests
         Assert.Equal(2, starfallHits.Length);
 
         // 威力 = 200% * 100 + 100% * 50 = 250；灼烧层数 = floor(20% * 100 + 10% * 50) = 25 层
-        var expectedDmg = 250.0 * (250.0 / 251.0);
+        var expectedDmg = CombatResistanceTestMath.Damage(250, 0);
         Assert.All(starfallHits, ev =>
         {
             Assert.Equal(10.0, ev.AtSeconds, 6);

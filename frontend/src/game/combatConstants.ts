@@ -10,7 +10,8 @@ import { getT } from '../i18n'
 // =========================================================================
 
 // 抗性减伤由服务端 src/Ecs/Combat/DeterministicCombatEngine.cs 的 ResolveHit 结算：
-//   实际伤害 = 原始伤害² / (原始伤害 + 有效抗性 × K + 1)
+//   R = 有效抗性 × K + 1，R_eff = max(R, 2 × √(原始伤害 × R))
+//   实际伤害 = 原始伤害 × (原始伤害 / (原始伤害 + R_eff))
 // K = 守方等阶（BaseAttributeCatalog.TierAt(level)，T1=1 … T12=12），不是固定常数 5。
 // 前端只渲染数值与公式说明（见 insight.combat.armorTooltip / magicResTooltip），不得再引入固定减伤系数。
 

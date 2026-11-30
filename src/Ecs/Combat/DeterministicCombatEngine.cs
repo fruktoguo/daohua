@@ -209,6 +209,18 @@ public static class DeterministicCombatEngine
         => Systems.CombatActSystem.DecideInitialActions(encounter);
 
 
+    /// <summary>
+    /// 第一层大类抗性重击阻尼平方减伤（总纲 §7.7.1，A1 k=4）：
+    /// 常规段 D≤0.25R 与原平方公式逐位一致，高额段 R_eff=2√(D×R)。
+    /// </summary>
+    private static double ApplyCategoryResistance(double rawDamage, double resistance, double resistanceScale)
+    {
+        if (rawDamage <= 0) return 0;
+        var baseResistance = resistance * resistanceScale + 1;
+        var effectiveResistance = Math.Max(baseResistance, 2.0 * Math.Sqrt(rawDamage) * Math.Sqrt(baseResistance));
+        return rawDamage * (rawDamage / (rawDamage + effectiveResistance));
+    }
+
     /// <summary>纯命中与伤害解算：只填写本次命中结果，不变更单位资源、动作游标或事件队列。</summary>
     internal static void ResolveHit(CombatHitContext context)
     {
@@ -254,8 +266,8 @@ public static class DeterministicCombatEngine
             ? attackEffective.AttackPower * PercentValue.Multiplier(attack.BasicAttackBonusPoints, PercentCurveMode.Linear)
             : attack.AttackPower + context.Attacker.BuffTotal(BuffEffectChannel.AttackPower);
         context.RawDamage = rawDamage;
-        // 第一层：大类抗性平方穿甲。等价于 RawDamage² / (RawDamage + RES × K + 1)，先除后乘避免平方中间值溢出。
-        var damage = hit ? rawDamage * (rawDamage / (rawDamage + resistance * defenseEffective.ResistanceScale + 1)) : 0;
+        // 第一层：大类抗性重击阻尼平方减伤，先除后乘避免平方中间值溢出。
+        var damage = hit ? ApplyCategoryResistance(rawDamage, resistance, defenseEffective.ResistanceScale) : 0;
         // 第二层：攻方分类增伤（Linear 点数逐项乘算）：大类增伤 × 五行增伤 × 总增伤。
         damage *= PercentValue.Multiplier(
             attack.DamageKind == CombatDamageKind.Physical ? attack.PhysicalDamageBonusPoints : attack.SpellDamageBonusPoints,
@@ -449,15 +461,15 @@ public static class DeterministicCombatEngine
     /// <summary>
     /// 雷击符/剑符/阵盘类打击伤害（总纲 §20.2）：本方法本身无命中/破招/格挡掷点
     /// （直伤符箓调用前需先经 <see cref="RollTalismanHit"/> 完成命中/闪避检定；天雷/血煞阵盘反击与装备被动直接调用）；
-    /// 携带「符法·破阵」触发暴击时乘入暴伤乘区；固定走抗性平方穿透 → 攻方 Linear 增伤 → 守方 NonLinear 减伤 → 暴击 → 免伤收口。
+    /// 携带「符法·破阵」触发暴击时乘入暴伤乘区；固定走重击阻尼抗性减伤 → 攻方 Linear 增伤 → 守方 NonLinear 减伤 → 暴击 → 免伤收口。
     /// </summary>
     internal static double ResolveStrikeDamage(CombatantStats attack, CombatantState target, bool critical = false)
     {
         var defense = target.EffectiveStats;
         var resistance = attack.DamageKind == CombatDamageKind.Physical ? defense.Defense : defense.MagicResistance;
         var rawDamage = attack.AttackPower;
-        // 第一层：大类抗性平方穿甲（与 ResolveHit 同式）。
-        var damage = rawDamage * (rawDamage / (rawDamage + resistance * defense.ResistanceScale + 1));
+        // 第一层：大类抗性重击阻尼平方减伤（与 ResolveHit 同一辅助入口）。
+        var damage = ApplyCategoryResistance(rawDamage, resistance, defense.ResistanceScale);
         // 第二层：攻方分类增伤（Linear）：大类 × 五行 × 总增伤。
         damage *= PercentValue.Multiplier(
             attack.DamageKind == CombatDamageKind.Physical ? attack.PhysicalDamageBonusPoints : attack.SpellDamageBonusPoints,

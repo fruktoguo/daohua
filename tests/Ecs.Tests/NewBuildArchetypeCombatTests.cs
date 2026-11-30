@@ -141,7 +141,7 @@ public sealed class NewBuildArchetypeCombatTests
         Assert.Equal(0.0, battle.Player.Shield, 9);
         var hits = res.Events.Where(e => e.AbilityId == "ability.benglie").ToArray();
         Assert.Equal(2, hits.Length);
-        var expectedDmg = (750.0 * 750.0) / 751.0; // 100 AD + 200 (10% MaxHP) + 400 (消耗护盾) + 50
+        var expectedDmg = CombatResistanceTestMath.Damage(750, 0); // 100 AD + 200 (10% MaxHP) + 400 (消耗护盾) + 50
         foreach (var hit in hits)
             Assert.Equal(expectedDmg, hit.Damage, 6);
     }
@@ -183,7 +183,7 @@ public sealed class NewBuildArchetypeCombatTests
 
         var res = CombatEventAdvanceSystem.AdvanceTo(battle, 5.1);
         var hit = Assert.Single(res.Events, e => e.AbilityId == "ability.tiangang-duanyue");
-        var expectedDmg = ((400.0 * 400.0) / 401.0) * 1.2 * 1.4; // 先吃 2 层天罡 +20% 增伤，再乘 (1 + 0.2*2)
+        var expectedDmg = CombatResistanceTestMath.Damage(400, 0) * 1.2 * 1.4; // 先吃 2 层天罡 +20% 增伤，再乘 (1 + 0.2*2)
         Assert.Equal(expectedDmg, hit.Damage, 6);
         Assert.Equal(0.0, battle.Player.BuffStacks(CombatTraitRules.TiangangBuffId), 9);
     }

@@ -57,7 +57,7 @@ public static class DungeonDifficultyRules
     /// <summary>生命值双轴倍率（1.30^d，检验团队 DPS 与续航压力）。</summary>
     public static double HitpointMultiplier(int difficulty) => Math.Pow(1.30, Clamp(difficulty));
 
-    /// <summary>常规攻防与四维双轴倍率（1.15^d，适配平方减伤避免高阶完全破不了防）。</summary>
+    /// <summary>常规攻防与四维双轴倍率（1.15^d，适配重击阻尼平方减伤避免高阶完全破不了防）。</summary>
     public static double StatMultiplier(int difficulty) => Math.Pow(1.15, Clamp(difficulty));
 
     /// <summary>

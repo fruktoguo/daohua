@@ -44,6 +44,14 @@ const parityCases = JSON.parse(
 
 const catalog = buildGameDataCatalog(catalogJson)
 
+// 第一层重击阻尼平方减伤测试期望（K=1，总纲 §7.7.1），与 C# 服务端同一运算顺序。
+function categoryResistanceDamage(rawDamage, resistance) {
+  if (rawDamage <= 0) return 0
+  const baseResistance = resistance + 1
+  const effectiveResistance = Math.max(baseResistance, 2.0 * Math.sqrt(rawDamage) * Math.sqrt(baseResistance))
+  return rawDamage * (rawDamage / (rawDamage + effectiveResistance))
+}
+
 test('玩家双抗分来源缩放：境界和六维只翻固定值，装备目录已翻倍一次', async () => {
   const { resolveAttributesCore } = await import('./attributeResolver.ts')
   const { buildSimulatorCatalogPayload } = await import('../../../../../scripts/gen-simulator-catalog.mjs')
@@ -680,10 +688,10 @@ test('移形位移体系、剑与心特质与三新技能模拟行为正确', ()
   )
   decideInitialActions(fireEnc)
   advanceCombatTo(fireEnc, 3.1)
-  assert.equal(fireEnc.enemies[0].buffStacks('buff.ranhun'), 39)
+  assert.equal(fireEnc.enemies[0].buffStacks('buff.ranhun'), 38)
   const tickRes = advanceCombatTo(fireEnc, 4.1)
   const dot = tickRes.events.find(e => e.abilityId === 'trait.ranhun')
-  assert.ok(dot && Math.abs(dot.damage - (39 * 39) / 40) <= 1e-6)
+  assert.ok(dot && Math.abs(dot.damage - categoryResistanceDamage(38, 0)) <= 1e-6)
 })
 
 test('火神特质：全伤害转火（不改物理/术法/真伤类别）、等级缩放、衍生阵盘与符箓均按火属性结算', async () => {
@@ -729,7 +737,7 @@ test('火神特质：全伤害转火（不改物理/术法/真伤类别）、等
   basicEnc.statsBook = new CombatUnitStatsBook()
   decideInitialActions(basicEnc)
   const basicHit = advanceCombatTo(basicEnc, 1.1).events[0]
-  const expectedBasic = ((100 * 100) / 201) * 1.1 / 2
+  const expectedBasic = categoryResistanceDamage(100, 100) * 1.1 / 2
   assert.equal(basicHit.damageKind, CombatDamageKind.Physical)
   assert.ok(Math.abs(basicHit.damage - expectedBasic) <= 1e-8)
   assert.equal(basicEnc.enemies[0].buffStacks('buff.ranhun'), 1)
@@ -757,7 +765,7 @@ test('火神特质：全伤害转火（不改物理/术法/真伤类别）、等
   spellEnc.statsBook = new CombatUnitStatsBook()
   decideInitialActions(spellEnc)
   const spellHit = advanceCombatTo(spellEnc, 2.1).events[0]
-  const expectedSpell = ((110 * 110) / 211) * 1.1
+  const expectedSpell = categoryResistanceDamage(110, 100) * 1.1
   assert.equal(spellHit.damageKind, CombatDamageKind.Spell)
   assert.ok(Math.abs(spellHit.damage - expectedSpell) <= 1e-8)
   assert.equal(spellEnc.enemies[0].buffStacks('buff.ranhun'), 1)
@@ -807,9 +815,9 @@ test('火神特质：全伤害转火（不改物理/术法/真伤类别）、等
   const diskBookRow = diskEnc.statsBook.entries.find(e => e.unitKey === 'player')
   assert.ok(tianleiHit && xueshaHit, '30 秒高频受击应触发天雷与血煞阵盘')
   assert.equal(tianleiHit.damageKind, CombatDamageKind.Spell)
-  assert.ok(Math.abs(tianleiHit.damage - ((60 * 60) / 61) * 1.1) <= 1e-8)
+  assert.ok(Math.abs(tianleiHit.damage - categoryResistanceDamage(60, 0) * 1.1) <= 1e-8)
   assert.equal(xueshaHit.damageKind, CombatDamageKind.Physical)
-  assert.ok(Math.abs(xueshaHit.damage - ((200 * 200) / 201) * 1.1) <= 1e-8)
+  assert.ok(Math.abs(xueshaHit.damage - categoryResistanceDamage(200, 0) * 1.1) <= 1e-8)
   assert.ok(diskBookRow)
   assert.equal(diskBookRow.damageDealtByElement.wood, 0)
   assert.equal(diskBookRow.damageDealtByElement.none, 0)
@@ -856,7 +864,7 @@ test('火神特质：全伤害转火（不改物理/术法/真伤类别）、等
   assert.equal(primaryBurst.targetId, 'enemy:0')
   assert.equal(primaryBurst.damage, 200)
   assert.equal(splashBurst.targetId, 'enemy:1')
-  assert.ok(Math.abs(splashBurst.damage - (((200 * 200) / 201) * 1.1) / 2) <= 1e-8)
+  assert.ok(Math.abs(splashBurst.damage - (categoryResistanceDamage(200, 0) * 1.1) / 2) <= 1e-8)
   const xuyiBook = xuyiEnc.statsBook.entries.find(e => e.unitKey === 'player')
   assert.ok(xuyiBook)
   assert.equal(xuyiBook.damageDealtByElement.none, 0)
@@ -1365,8 +1373,8 @@ test('符箓与阵法技艺每级独立 +1% 伤害增幅在 TS 模拟器与服�
   const tHit50 = tForm50.res.events.find(e => e.abilityId === 'item.tianlei-formation-disk')
   const tHitTalisman = tTalisman50.res.events.find(e => e.abilityId === 'item.tianlei-formation-disk')
   assert.ok(tHit0 && tHit50 && tHitTalisman)
-  assert.ok(Math.abs(tHit0.damage - (60 * 60) / 161) < 1e-6)
-  assert.ok(Math.abs(tHit50.damage - (90 * 90) / 191) < 1e-6)
+  assert.ok(Math.abs(tHit0.damage - categoryResistanceDamage(60, 100)) < 1e-6)
+  assert.ok(Math.abs(tHit50.damage - categoryResistanceDamage(90, 100)) < 1e-6)
   assert.ok(Math.abs(tHit0.damage - tHitTalisman.damage) < 1e-9)
   assert.ok(Math.abs(t0.enc.player.manapoints - tForm50.enc.player.manapoints) < 1e-9, '天雷阵耗蓝不得被阵法增伤放大')
 
@@ -1377,8 +1385,8 @@ test('符箓与阵法技艺每级独立 +1% 伤害增幅在 TS 模拟器与服�
   const xHit50 = xForm50.res.events.find(e => e.abilityId === 'item.xuesha-formation-disk')
   const xHitTalisman = xTalisman50.res.events.find(e => e.abilityId === 'item.xuesha-formation-disk')
   assert.ok(xHit0 && xHit50 && xHitTalisman)
-  assert.ok(Math.abs(xHit0.damage - (1000 * 1000) / 1101) < 1e-6)
-  assert.ok(Math.abs(xHit50.damage - (1500 * 1500) / 1601) < 1e-6)
+  assert.ok(Math.abs(xHit0.damage - categoryResistanceDamage(1000, 100)) < 1e-6)
+  assert.ok(Math.abs(xHit50.damage - categoryResistanceDamage(1500, 100)) < 1e-6)
   assert.ok(Math.abs(xHit50.healing - xHit50.damage) < 1e-6)
   assert.ok(Math.abs(xHit0.damage - xHitTalisman.damage) < 1e-9)
 })
@@ -1490,7 +1498,7 @@ test('新流派机制模拟：护盾卖血与迸裂、天罡断岳独立受击�
   const benglieRes = advanceCombatTo(benglieEnc, 2.6)
   assert.equal(benglieEnc.player.shield, 0)
   const benglieHit = benglieRes.events.find(e => e.abilityId === 'ability.benglie')
-  assert.ok(benglieHit && Math.abs(benglieHit.damage - (750 * 750) / 751) < 1e-6)
+  assert.ok(benglieHit && Math.abs(benglieHit.damage - categoryResistanceDamage(750, 0)) < 1e-6)
 
   // 3. 天罡断岳：5s 吟唱期间多段连击只算 1 次受击叠 1 层天罡，释放时先吃天罡 +10%/层再乘 (1 + 0.2*层) 后清空天罡
   const multiHitSkill = {
@@ -1522,7 +1530,7 @@ test('新流派机制模拟：护盾卖血与迸裂、天罡断岳独立受击�
   const tgRes = advanceCombatTo(tgEnc, 5.1)
   const tgHit = tgRes.events.find(e => e.abilityId === 'ability.tiangang-duanyue')
   assert.ok(tgHit)
-  const expectedTgDmg = ((400 * 400) / 401) * 1.2 * 1.4
+  const expectedTgDmg = categoryResistanceDamage(400, 0) * 1.2 * 1.4
   assert.ok(Math.abs(tgHit.damage - expectedTgDmg) < 1e-6, `天罡断岳 2 层伤害应为 ${expectedTgDmg}，实际 ${tgHit.damage}`)
   assert.equal(tgEnc.player.buffStacks('buff.tiangang'), 0)
 
@@ -1742,7 +1750,7 @@ test('追忆副本核心装备：品阶跃迁与恶雷/坚决·参天决意/星�
   assert.equal(eleiHits.length, 2)
   assert.ok(Math.abs(eleiHits[0].atSeconds - 1.0) < 1e-6)
   assert.ok(Math.abs(eleiHits[1].atSeconds - 6.0) < 1e-6)
-  assert.ok(Math.abs(eleiHits[0].damage - 140 * (140 / 141)) < 1e-6)
+  assert.ok(Math.abs(eleiHits[0].damage - categoryResistanceDamage(140, 0)) < 1e-6)
 
   // 3. 坚决与参天决意：受击 +1% 双抗封顶 30 层，满层后普攻与主动技能完成均对全体敌方造成 20%甲+20%抗 土系物理伤害
   const healAbility = {
@@ -1777,7 +1785,7 @@ test('追忆副本核心装备：品阶跃迁与恶雷/坚决·参天决意/星�
   assert.equal(jianjueEnc.player.buffStacks('buff.cantian-jueyi'), 1)
   const cantianBasic = jianjuePhase2.events.filter((e) => e.abilityId === 'buff.cantian-jueyi')
   assert.equal(cantianBasic.length, 2)
-  assert.ok(Math.abs(cantianBasic[0].damage - 78 * (78 / 79)) < 1e-6)
+  assert.ok(Math.abs(cantianBasic[0].damage - categoryResistanceDamage(78, 0)) < 1e-6)
 
   const jianjuePhase3 = advanceCombatTo(jianjueEnc, 7.2)
   const cantianSkill = jianjuePhase3.events.filter(
@@ -1803,7 +1811,7 @@ test('追忆副本核心装备：品阶跃迁与恶雷/坚决·参天决意/星�
   assert.equal(xingyunEnc.player.starfallTriggered, true)
   const starfallEvents = xingyunAt10.events.filter((e) => e.abilityId === EquipmentIds.StarfallCrown)
   assert.equal(starfallEvents.length, 2)
-  assert.ok(Math.abs(starfallEvents[0].damage - 250 * (250 / 251)) < 1e-6)
+  assert.ok(Math.abs(starfallEvents[0].damage - categoryResistanceDamage(250, 0)) < 1e-6)
   assert.equal(xingyunEnc.enemies[0].buffStacks('buff.ranhun'), 25)
   assert.equal(xingyunEnc.enemies[1].buffStacks('buff.ranhun'), 25)
   const xingyunAfter = advanceCombatTo(xingyunEnc, 25.0)
