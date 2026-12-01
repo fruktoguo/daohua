@@ -1,16 +1,5 @@
 namespace Protocol;
 
-/// <summary>宗门成员三态存在感标识常量，由服务端按权威最大离线挂机时长裁定下发。</summary>
-public static class ZongmenMemberPresenceStates
-{
-    /// <summary>当前实时在线。</summary>
-    public const string Online = "online";
-    /// <summary>已断线但仍在最大离线挂机时长内（挂机中）。</summary>
-    public const string Idle = "idle";
-    /// <summary>挂机已超时（彻底离线）。</summary>
-    public const string Offline = "offline";
-}
-
 /// <summary>宗门成员公开资料；职位顺序为宗主至杂役，0 为宗主。</summary>
 /// <param name="Online">当前是否实时在线。</param>
 /// <param name="PresenceStatus">三态存在感：<c>online</c>（在线）、<c>idle</c>（挂机中）、<c>offline</c>（挂机超时已离线）。</param>
@@ -20,7 +9,7 @@ public sealed record ZongmenMemberDto(
     string DisplayName,
     int Role,
     bool Online,
-    string PresenceStatus = ZongmenMemberPresenceStates.Offline,
+    string PresenceStatus = PlayerPresenceStates.Offline,
     long? OfflineDurationSeconds = null);
 /// <summary>宗门申请或邀请，由有权处理该记录的角色读取。</summary>
 public sealed record ZongmenRequestDto(string ZongmenId, string ZongmenName, string PlayerId, string DisplayName, string Kind);

@@ -1080,8 +1080,17 @@ public sealed record SocialActionDto(
 /// <summary>好友条目。</summary>
 /// <param name="PlayerId">好友玩家 ID</param>
 /// <param name="DisplayName">好友道号</param>
-/// <param name="Online">是否在线</param>
-public sealed record FriendDto(string PlayerId, string DisplayName, bool Online);
+/// <param name="Online">是否实时在线（含断线宽限）</param>
+/// <param name="PresenceStatus">三态存在感：<c>online</c>在线、<c>idle</c>挂机、<c>offline</c>离线</param>
+/// <param name="OfflineSinceUnixMilliseconds">真实断线锚点（Unix 毫秒）；未知或非在线外的有效锚点缺失时为 null</param>
+/// <param name="OfflineIdleDeadlineUnixMilliseconds">离线挂机截止时刻（Unix 毫秒）；前端仅用于到期视觉翻转，不硬编码上限</param>
+public sealed record FriendDto(
+    string PlayerId,
+    string DisplayName,
+    bool Online,
+    string PresenceStatus = PlayerPresenceStates.Offline,
+    long? OfflineSinceUnixMilliseconds = null,
+    long? OfflineIdleDeadlineUnixMilliseconds = null);
 
 /// <summary>好友申请条目。</summary>
 /// <param name="RequestId">申请唯一标识（用于接受/拒绝）</param>
@@ -1124,6 +1133,9 @@ public sealed record PartyMemberDto(
     bool AssistMode = false,
     int TiliCurrent = 0,
     int TiliMax = 1680,
+    string PresenceStatus = PlayerPresenceStates.Offline,
+    long? OfflineSinceUnixMilliseconds = null,
+    long? OfflineIdleDeadlineUnixMilliseconds = null,
     string? PreparationGeneration = null);
 
 /// <summary>斗地主牌桌座位玩家信息投影。</summary>
@@ -1287,7 +1299,15 @@ public sealed record PartyLobbyRequestDto(string RequestId, string? ActivityKind
 /// <param name="DisplayName">成员道号</param>
 /// <param name="Online">是否在线</param>
 /// <param name="Valuation">成员身家</param>
-public sealed record PartyLobbyMemberDto(string PlayerId, string DisplayName, bool Online, double Valuation, ValuationBreakdownDto? ValuationBreakdown = null);
+public sealed record PartyLobbyMemberDto(
+    string PlayerId,
+    string DisplayName,
+    bool Online,
+    double Valuation,
+    ValuationBreakdownDto? ValuationBreakdown = null,
+    string PresenceStatus = PlayerPresenceStates.Offline,
+    long? OfflineSinceUnixMilliseconds = null,
+    long? OfflineIdleDeadlineUnixMilliseconds = null);
 
 /// <summary>大厅公开队伍条目。</summary>
 /// <param name="PartyId">队伍唯一标识（加入凭据）</param>
@@ -1332,7 +1352,10 @@ public sealed record PartyLobbySeekerDto(
     string NodeId,
     double MinValuation,
     long CreatedAtUnixMilliseconds,
-    ValuationBreakdownDto? ValuationBreakdown = null);
+    ValuationBreakdownDto? ValuationBreakdown = null,
+    string PresenceStatus = PlayerPresenceStates.Offline,
+    long? OfflineSinceUnixMilliseconds = null,
+    long? OfflineIdleDeadlineUnixMilliseconds = null);
 
 /// <summary>组队大厅下发载荷。</summary>
 /// <param name="RequestId">关联的 <see cref="PartyLobbyRequestDto"/> 请求 ID</param>
@@ -1437,7 +1460,10 @@ public sealed record PlayerCardDto(
     object? CurrentReport = null,
     bool LoadoutHidden = false,
     double? LoadoutInspectPrice = null,
-    double? LoadoutUnlockedUntilUnixSeconds = null);
+    double? LoadoutUnlockedUntilUnixSeconds = null,
+    string PresenceStatus = PlayerPresenceStates.Offline,
+    long? OfflineSinceUnixMilliseconds = null,
+    long? OfflineIdleDeadlineUnixMilliseconds = null);
 
 /// <summary>全服排行榜固定榜别标识与动态技艺榜前缀。</summary>
 public static class LeaderboardBoardIds

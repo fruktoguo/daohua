@@ -155,4 +155,32 @@ public sealed class WireEnvelopeTests
         using var payload = JsonDocument.Parse(envelope.Payload);
         Assert.Equal(streamId, payload.RootElement.GetProperty("events")[0].GetProperty("streamId").GetString());
     }
+    /// <summary>社交三态存在感字段按 camelCase 往返；空离线锚点/截止时间缺省不写入 JSON。</summary>
+    [Fact]
+    public void SocialStateEnvelope_RoundTripsThreeStatePresenceFields()
+    {
+        var requestId = Guid.NewGuid();
+        var idleId = Guid.NewGuid().ToString("D");
+        var offlineId = Guid.NewGuid().ToString("D");
+        var state = new SocialStateDto(
+            requestId.ToString("D"),
+            [
+                new FriendDto(idleId, "挂机道友", false, PlayerPresenceStates.Idle, 1_700_000_000_000L, 1_700_000_172_800L),
+                new FriendDto(offlineId, "离线道友", false, PlayerPresenceStates.Offline, null, null),
+            ],
+            [], [], null, null, []);
+        var bytes = WireEnvelopeCodec.Encode(WireEnvelope.Json(WireMessageType.SocialState, requestId, 1, state));
+        var decoded = WireEnvelopeCodec.Decode(bytes);
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<SocialStateDto>(decoded, out var restored));
+        var idle = restored!.Friends[0];
+        Assert.Equal(PlayerPresenceStates.Idle, idle.PresenceStatus);
+        Assert.Equal(1_700_000_000_000L, idle.OfflineSinceUnixMilliseconds);
+        Assert.Equal(1_700_000_172_800L, idle.OfflineIdleDeadlineUnixMilliseconds);
+        using var json = JsonDocument.Parse(decoded.Payload);
+        var offline = json.RootElement.GetProperty("friends")[1];
+        Assert.Equal("offline", offline.GetProperty("presenceStatus").GetString());
+        Assert.False(offline.TryGetProperty("offlineSinceUnixMilliseconds", out _));
+        Assert.False(offline.TryGetProperty("offlineIdleDeadlineUnixMilliseconds", out _));
+    }
+
 }

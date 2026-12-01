@@ -14,6 +14,8 @@ public sealed class OnlinePresenceRegistry
 {
     private readonly object _gate = new();
     private readonly Dictionary<Guid, Entry> _entries = [];
+    /// <summary>本进程已确认的真实断线锚点：用于断线宽限收尾事件早于投影落库时仍能正确投影挂机态；重启后由投影表兜底。</summary>
+    private readonly Dictionary<Guid, DateTimeOffset> _offlineSinceByPlayer = [];
     /// <summary>节点 → 在线玩家集合的倒排索引；与 <see cref="_entries"/> 同锁维护，只索引非空节点。</summary>
     private readonly Dictionary<string, HashSet<Guid>> _nodeIndex = [];
 
@@ -48,6 +50,7 @@ public sealed class OnlinePresenceRegistry
         lock (_gate)
         {
             newlyOnline = !_entries.TryGetValue(playerId, out var previous);
+            _offlineSinceByPlayer.Remove(playerId);
             _entries[playerId] = new Entry(displayName, nodeId, realmLevel, valuation, string.IsNullOrWhiteSpace(avatar) ? "player" : avatar, isBot);
             nodeChanged = previous.NodeId != nodeId;
             // 机器人账号仅保留在线登记与自身节点坐标，不写入附近倒排索引；若从非机器人切为机器人则摘除旧索引。
@@ -112,13 +115,15 @@ public sealed class OnlinePresenceRegistry
 
     /// <summary>移除在线登记（会话关闭）。</summary>
     /// <param name="playerId">玩家 ID。</param>
+    /// <param name="offlineSince">真实断线锚点；仅连接生命周期已确认时传入。</param>
     /// <param name="cancellationToken">取消标记。</param>
-    public ValueTask UnregisterAsync(Guid playerId, CancellationToken cancellationToken = default)
+    public ValueTask UnregisterAsync(Guid playerId, DateTimeOffset? offlineSince = null, CancellationToken cancellationToken = default)
     {
         List<Guid> affected;
         lock (_gate)
         {
             if (!_entries.Remove(playerId, out var previous)) return ValueTask.CompletedTask;
+            if (offlineSince is { } anchor) _offlineSinceByPlayer[playerId] = anchor;
             if (previous.IsBot)
             {
                 affected = [];
@@ -139,6 +144,12 @@ public sealed class OnlinePresenceRegistry
     public bool IsOnline(Guid playerId)
     {
         lock (_gate) return _entries.ContainsKey(playerId);
+    }
+
+    /// <summary>读取本进程已确认的真实断线锚点；未知或无记录返回 false。</summary>
+    public bool TryGetOfflineSince(Guid playerId, out DateTimeOffset offlineSince)
+    {
+        lock (_gate) return _offlineSinceByPlayer.TryGetValue(playerId, out offlineSince);
     }
 
     /// <summary>读取在线玩家 ID 快照（世界频道广播收件人）。</summary>

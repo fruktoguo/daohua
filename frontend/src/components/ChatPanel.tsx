@@ -19,6 +19,7 @@ import { FeedList, mergeFeedItems, toChatFeedItems, toLogFeedItems, useStickyScr
 import { EMPTY_CHAT_DRAFT, MAX_CHAT_BODY_LENGTH, useChatDraftStore } from '../logging/chatDraftStore'
 import { ChatQuote } from './ChatQuote'
 import { FloatingPopover } from './FloatingPopover'
+import { PresenceBadge } from './PresenceBadge'
 import { ChatEmojiPicker } from './ChatEmojiPicker'
 import { Icon } from './Icon'
 import { computeBlobSha256, uploadChatImage } from '../game/chatImageUploadService'
@@ -376,9 +377,11 @@ export function FriendChannelPanel(): React.JSX.Element {
                   type="button"
                 >
                   <span className="chat-entry-name">{friend.displayName}</span>
-                  <span className={`chat-presence chat-presence--${friend.online ? 'online' : 'offline'}`}>
-                    {friend.online ? t('combat.chat.online') : t('combat.chat.offline')}
-                  </span>
+                  <PresenceBadge
+                    offlineIdleDeadlineUnixMilliseconds={friend.offlineIdleDeadlineUnixMilliseconds}
+                    online={friend.online}
+                    presenceStatus={friend.presenceStatus}
+                  />
                 </button>
                 <span className="chat-entry-actions">
                   <button onClick={() => gameClient.sendSocialAction('friend.remove', friend.playerId)} type="button">
@@ -458,9 +461,11 @@ export function PartyChannelPanel(): React.JSX.Element {
                   {member.displayName}
                   {party && member.playerId === party.leaderId && <em className="chat-leader-mark">{t('combat.chat.partyLeader')}</em>}
                 </span>
-                <span className={`chat-presence chat-presence--${member.online ? 'online' : 'offline'}`}>
-                  {member.online ? t('combat.chat.online') : t('combat.chat.offline')}
-                </span>
+                <PresenceBadge
+                  offlineIdleDeadlineUnixMilliseconds={member.offlineIdleDeadlineUnixMilliseconds}
+                  online={member.online}
+                  presenceStatus={member.presenceStatus}
+                />
               </li>
             ))}
             {party === null && <li className="chat-entry-empty">{t('combat.chat.partyEmpty')}</li>}

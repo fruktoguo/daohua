@@ -32,6 +32,7 @@ import { Icon } from './Icon'
 import { FloatingPopover, FloatingTooltip, type FloatingPlacement } from './FloatingPopover'
 import { Modal } from './Modal'
 import { OptionToggle, type OptionToggleOption } from './OptionToggle'
+import { PresenceBadge } from './PresenceBadge'
 import { UnitNumber } from './UnitNumber'
 import { ValuationHoverTarget } from './ValuationDisplay'
 import { ItemIcon } from './ItemDisplay'
@@ -514,9 +515,11 @@ const LobbySection = memo(function LobbySection({ nodeNames }: { nodeNames: Read
           <li className="party-lobby-entry" key={seeker.playerId}>
             <div className="party-lobby-entry-head">
               <strong>{seeker.displayName}</strong>
-              <span className={`chat-presence chat-presence--${seeker.online ? 'online' : 'offline'}`}>
-                {seeker.online ? t('social.online') : t('social.offline')}
-              </span>
+              <PresenceBadge
+                offlineIdleDeadlineUnixMilliseconds={seeker.offlineIdleDeadlineUnixMilliseconds}
+                online={seeker.online}
+                presenceStatus={seeker.presenceStatus}
+              />
               <span className="badge">{t(`social.activity.${seeker.activityKind}`)}</span>
               <span className="party-lobby-node">{nodeLabel(seeker.nodeId, nodeNames, t('social.field.anyNode'))}</span>
             </div>
@@ -1028,9 +1031,11 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
                     {member.displayName}
                     {member.playerId === party.leaderId && <em className="chat-leader-mark">{t('social.members.leader')}</em>}
                   </strong>
-                  <span className={`chat-presence chat-presence--${member.online ? 'online' : 'offline'}`}>
-                    {member.online ? t('social.online') : t('social.offline')}
-                  </span>
+                  <PresenceBadge
+                    offlineIdleDeadlineUnixMilliseconds={member.offlineIdleDeadlineUnixMilliseconds}
+                    online={member.online}
+                    presenceStatus={member.presenceStatus}
+                  />
                 </div>
                 {member.levelMalus !== undefined && member.levelMalus > 0 && (
                   <FloatingTooltip

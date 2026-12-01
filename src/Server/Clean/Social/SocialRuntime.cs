@@ -264,9 +264,22 @@ public sealed class SocialRuntime
         var matchingTier = GetDouDiZhuMatchingTier(playerId);
         var queueCounts = GetDouDiZhuQueueCounts();
 
+        var presenceSubjectIds = new HashSet<Guid>();
+        foreach (var friend in snapshot.Friends) presenceSubjectIds.Add(friend.FriendId);
+        if (party is not null)
+            foreach (var member in party.Members) presenceSubjectIds.Add(member.PlayerId);
+        var offlineSinceMap = await _repository.GetPlayerOfflineSinceMapAsync(presenceSubjectIds, cancellationToken);
+
         var result = new SocialStateDto(
             requestId,
-            [.. snapshot.Friends.Select(friend => new FriendDto(friend.FriendId.ToString("D"), friend.DisplayName, _presence.IsOnline(friend.FriendId)))],
+            [.. snapshot.Friends.Select(friend =>
+            {
+                var online = _presence.IsOnline(friend.FriendId);
+                var presence = ResolvePresence(friend.FriendId, online, offlineSinceMap, serverNow);
+                return new FriendDto(
+                    friend.FriendId.ToString("D"), friend.DisplayName, online,
+                    presence.Status, presence.OfflineSinceUnixMilliseconds, presence.OfflineIdleDeadlineUnixMilliseconds);
+            })],
             [.. snapshot.IncomingRequests.Select(ToRequestDto)],
             [.. snapshot.OutgoingRequests.Select(ToRequestDto)],
             party is null
@@ -280,20 +293,26 @@ public sealed class SocialRuntime
                     party.Profile.MinValuation,
                     party.Profile.IsPublic,
                     party.Profile.PvpEnabled,
-                    [.. party.Members.Select(member => new PartyMemberDto(
-                        member.PlayerId.ToString("D"), member.DisplayName,
-                        _presence.IsOnline(member.PlayerId),
-                        valuations.TryGetValue(member.PlayerId, out var value) ? value.Total : 0,
-                        member.Ready,
-                        levelMap.GetValueOrDefault(member.PlayerId, 1),
-                        malusMap.GetValueOrDefault(member.PlayerId, 0),
-                        _presence.GetAvatar(member.PlayerId),
-                        valuations.TryGetValue(member.PlayerId, out var v) ? v.ToDto() : null,
-                        member.AssistMode,
-                        tiliMap.GetValueOrDefault(member.PlayerId, DungeonEnergyRules.InitialEnergy),
-                        DungeonEnergyRules.MaxEnergy,
-                        PreparationGeneration: member.PlayerId == playerId && member.PreparationGeneration != Guid.Empty
-                            ? member.PreparationGeneration.ToString("D") : null))],
+                    [.. party.Members.Select(member =>
+                    {
+                        var online = _presence.IsOnline(member.PlayerId);
+                        var presence = ResolvePresence(member.PlayerId, online, offlineSinceMap, serverNow);
+                        return new PartyMemberDto(
+                            member.PlayerId.ToString("D"), member.DisplayName,
+                            online,
+                            valuations.TryGetValue(member.PlayerId, out var value) ? value.Total : 0,
+                            member.Ready,
+                            levelMap.GetValueOrDefault(member.PlayerId, 1),
+                            malusMap.GetValueOrDefault(member.PlayerId, 0),
+                            _presence.GetAvatar(member.PlayerId),
+                            valuations.TryGetValue(member.PlayerId, out var v) ? v.ToDto() : null,
+                            member.AssistMode,
+                            tiliMap.GetValueOrDefault(member.PlayerId, DungeonEnergyRules.InitialEnergy),
+                            DungeonEnergyRules.MaxEnergy,
+                            presence.Status, presence.OfflineSinceUnixMilliseconds, presence.OfflineIdleDeadlineUnixMilliseconds,
+                            member.PlayerId == playerId && member.PreparationGeneration != Guid.Empty
+                                ? member.PreparationGeneration.ToString("D") : null);
+                    })],
                     party.OpenSlots,
                     snapshot.PartySession is { } session
                         ? new PartySessionDto(session.SessionId, session.EncounterId, session.NodeId,
@@ -341,6 +360,23 @@ public sealed class SocialRuntime
             }
         };
     }
+
+    /// <summary>按「实时在线位 → 本进程断线锚点 → 投影离线锚点」顺序解析三态存在感。</summary>
+    private PlayerPresenceResolution ResolvePresence(
+        Guid playerId,
+        bool online,
+        IReadOnlyDictionary<Guid, DateTimeOffset?> offlineSinceMap,
+        DateTimeOffset now)
+    {
+        DateTimeOffset? offlineSince = null;
+        if (!online)
+        {
+            if (_presence.TryGetOfflineSince(playerId, out var memoryAnchor)) offlineSince = memoryAnchor;
+            else if (offlineSinceMap.TryGetValue(playerId, out var persistedAnchor)) offlineSince = persistedAnchor;
+        }
+        return PlayerPresenceResolver.Resolve(online, offlineSince, now);
+    }
+
     private async ValueTask<IReadOnlyList<NearbyPlayerDto>> BuildNearbyPlayersAsync(Guid playerId, CancellationToken cancellationToken)
     {
         var nearby = _presence.SnapshotAtNode(_presence.GetNodeId(playerId));
@@ -380,6 +416,8 @@ public sealed class SocialRuntime
         foreach (var seeker in seekers)
             subjectIds.Add(seeker.PlayerId);
         var valuations = await _valuation.ComputeDisplayAsync(subjectIds, cancellationToken);
+        var offlineSinceMap = await _repository.GetPlayerOfflineSinceMapAsync(subjectIds, cancellationToken);
+        var serverNow = _clock.UtcNow;
 
         var entries = new List<PartyLobbyEntryDto>(parties.Count);
         foreach (var party in parties)
@@ -391,9 +429,12 @@ public sealed class SocialRuntime
             {
                 var value = valuations.TryGetValue(member.PlayerId, out var found) ? found : default;
                 if (value.Total < minMemberValuation) minMemberValuation = value.Total;
+                var online = _presence.IsOnline(member.PlayerId);
+                var presence = ResolvePresence(member.PlayerId, online, offlineSinceMap, serverNow);
                 memberDtos.Add(new PartyLobbyMemberDto(
                     member.PlayerId.ToString("D"), member.DisplayName,
-                    _presence.IsOnline(member.PlayerId), value.Total, value.ToDto()));
+                    online, value.Total, value.ToDto(),
+                    presence.Status, presence.OfflineSinceUnixMilliseconds, presence.OfflineIdleDeadlineUnixMilliseconds));
             }
             if (minMemberValuation < minValuation) continue;
             entries.Add(new PartyLobbyEntryDto(
@@ -415,12 +456,15 @@ public sealed class SocialRuntime
         {
             var value = valuations.TryGetValue(seeker.PlayerId, out var found) ? found : default;
             if (value.Total < minValuation) continue;
+            var online = _presence.IsOnline(seeker.PlayerId);
+            var presence = ResolvePresence(seeker.PlayerId, online, offlineSinceMap, serverNow);
             seekerDtos.Add(new PartyLobbySeekerDto(
                 seeker.PlayerId.ToString("D"), seeker.DisplayName,
-                _presence.IsOnline(seeker.PlayerId), value.Total,
+                online, value.Total,
                 seeker.ActivityKind, seeker.NodeId, seeker.MinValuation,
                 seeker.CreatedAt.ToUnixTimeMilliseconds(),
-                value.ToDto()));
+                value.ToDto(),
+                presence.Status, presence.OfflineSinceUnixMilliseconds, presence.OfflineIdleDeadlineUnixMilliseconds));
         }
 
         return new PartyLobbyDto(
@@ -534,13 +578,15 @@ public sealed class SocialRuntime
                 state.Loadout.TechniqueExperiences is { } techExps && techExps.TryGetValue(tech, out var exp) ? exp : 0,
                 _gameData.RealmProgression),
             StringComparer.Ordinal);
+        var cardOnline = _presence.IsOnline(targetId);
+        var cardPresence = PlayerPresenceResolver.Resolve(cardOnline, state.OfflineSinceAt, _clock.UtcNow);
         return new PlayerCardDto(
             request.RequestId,
             targetId.ToString("D"),
             DisplayName: identity.DisplayName,
             Avatar: state.Settings.Avatar,
             PlayerSeq: identity.PlayerSeq,
-            Online: _presence.IsOnline(targetId),
+            Online: cardOnline,
             RealmLevel: state.Progression.RealmLevel,
             Experience: state.Progression.Experience,
             // 名片瓶颈与内视/顶栏同一口径（总纲 §7.7.5.1）：含灵根乘区，否则入天门玩家名片显示裸瓶颈、进度越界。
@@ -575,7 +621,10 @@ public sealed class SocialRuntime
                 : null,
             LoadoutHidden: !canViewLoadout,
             LoadoutInspectPrice: loadoutInspectPrice,
-            LoadoutUnlockedUntilUnixSeconds: loadoutUnlockedUntilUnixSeconds);
+            LoadoutUnlockedUntilUnixSeconds: loadoutUnlockedUntilUnixSeconds,
+            PresenceStatus: cardPresence.Status,
+            OfflineSinceUnixMilliseconds: cardPresence.OfflineSinceUnixMilliseconds,
+            OfflineIdleDeadlineUnixMilliseconds: cardPresence.OfflineIdleDeadlineUnixMilliseconds);
     }
 
     /// <summary>执行一条社交指令。</summary>

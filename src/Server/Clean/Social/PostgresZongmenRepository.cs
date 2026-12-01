@@ -64,7 +64,6 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         DateTimeOffset? now = null)
     {
         var currentTime = now ?? DateTimeOffset.UtcNow;
-        var maxIdleLimit = PlayerLifecycleRules.OfflineIdleLimit;
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var readTransaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var ownId = await ScalarAsync(connection, readTransaction, "SELECT zongmen_id FROM social.zongmen_members WHERE player_id=$1", ct, playerId);
@@ -73,7 +72,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         {
             var members = new List<ZongmenMemberDto>();
             await using (var command = Command(connection, readTransaction, """
-                SELECT m.player_id,p.display_name,m.role,j.offline_since,j.last_active_at,p.created_at
+                SELECT m.player_id,p.display_name,m.role,j.offline_since
                 FROM social.zongmen_members m
                 JOIN identity.players p ON p.player_id=m.player_id
                 LEFT JOIN game.player_projection j ON j.player_id=m.player_id
@@ -85,10 +84,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                     var memberId = reader.GetGuid(0);
                     var isOnline = presence.IsOnline(memberId);
                     var offlineSince = reader.IsDBNull(3) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(3);
-                    var lastActiveAt = reader.IsDBNull(4) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(4);
-                    var createdAt = reader.GetFieldValue<DateTimeOffset>(5);
-                    var (presenceStatus, offlineDurationSeconds) = ResolveMemberPresence(
-                        isOnline, offlineSince, lastActiveAt, createdAt, currentTime, maxIdleLimit);
+                    var (presenceStatus, offlineDurationSeconds) = ResolveMemberPresence(isOnline, offlineSince, currentTime);
                     members.Add(new(
                         memberId.ToString("D"),
                         reader.GetString(1),
@@ -129,31 +125,14 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         return new(own, directory, invitations, applications);
     }
 
-    /// <summary>
-    /// 按权威最大离线挂机时长判定宗门成员三态存在感：
-    /// 在线直返 online；不在线且距断线锚点（缺失时回退最后活跃/建号时间）未满上限返 idle；
-    /// 已满或超过上限返 offline，并下发自实际断线时刻起算的总离线秒数。
-    /// </summary>
+    /// <summary>宗门成员三态存在感：实时在线优先；非在线只按 offline_since 与统一挂机上限裁定，锚点缺失保守判离线。</summary>
     internal static (string PresenceStatus, long? OfflineDurationSeconds) ResolveMemberPresence(
         bool online,
         DateTimeOffset? offlineSince,
-        DateTimeOffset? lastActiveAt,
-        DateTimeOffset createdAt,
-        DateTimeOffset now,
-        TimeSpan maxIdleLimit)
+        DateTimeOffset now)
     {
-        if (online)
-            return (ZongmenMemberPresenceStates.Online, null);
-
-        var anchor = offlineSince ?? lastActiveAt ?? createdAt;
-        var elapsed = now - anchor;
-        if (elapsed < TimeSpan.Zero)
-            elapsed = TimeSpan.Zero;
-
-        if (elapsed < maxIdleLimit)
-            return (ZongmenMemberPresenceStates.Idle, null);
-
-        return (ZongmenMemberPresenceStates.Offline, (long)Math.Floor(elapsed.TotalSeconds));
+        var resolution = PlayerPresenceResolver.Resolve(online, offlineSince, now);
+        return (resolution.Status, resolution.OfflineDurationSeconds);
     }
 
     public async ValueTask<IReadOnlyList<Guid>> MemberIdsAsync(Guid id, CancellationToken ct = default)

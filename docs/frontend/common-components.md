@@ -443,6 +443,7 @@
   - [`frontend/src/components/ChatPanel.tsx`](../../frontend/src/components/ChatPanel.tsx)
   - [`frontend/src/components/ChatSticker.tsx`](../../frontend/src/components/ChatSticker.tsx)
   - [`frontend/src/components/ChatEmojiPicker.tsx`](../../frontend/src/components/ChatEmojiPicker.tsx)
+- **玩家三态存在感徽标**：凡好友、队伍成员、组队大厅、角色名片等玩家在线状态展示，统一复用 `PresenceBadge`（`online` / `idle` / `offline` 三态，严格透传服务端 `presenceStatus` 与 `offlineIdleDeadlineUnixMilliseconds`，禁止再用 `online ? 在线 : 离线` 二态分支）；组件源码 [`frontend/src/components/PresenceBadge.tsx`](../../frontend/src/components/PresenceBadge.tsx)，纯状态推导见 [`frontend/src/game/presence.ts`](../../frontend/src/game/presence.ts)，样式沿用 `.chat-presence`。
 - **状态服务**：[`frontend/src/logging/gameLogService.ts`](../../frontend/src/logging/gameLogService.ts)（日志事件，按 `channel` 过滤）、[`frontend/src/logging/chatService.ts`](../../frontend/src/logging/chatService.ts)（传音消息，按会话键分组）、[`frontend/src/game/chatStickerService.ts`](../../frontend/src/game/chatStickerService.ts)（表情与表情包 IndexedDB v2 离线持久化、100 上限管理、多端 LWW 同步与过期自动重传）、[`frontend/src/game/chatImageUploadService.ts`](../../frontend/src/game/chatImageUploadService.ts)（开放 CORS 临时图床动态策略直传、串行队列与自适应 WebP 压缩）、[`frontend/src/game/socialStore.ts`](../../frontend/src/game/socialStore.ts)（好友/申请/队伍/附近修士）
 - **样式文件**：[`frontend/src/styles.css`](../../frontend/src/styles.css) (搜索 `.log-tabs`, `.chat-composer`, `.chat-sticker-*`, `.chat-repeat-*`, `.chat-picker-*`, `.chat-entry-list`, `.chat-presence`)
 - **设计真源**：[`docs/design/传音频道与日志分组.md`](../design/总纲/14-传音频道与日志分组.md)

@@ -3776,6 +3776,10 @@ input[type="checkbox"] {
   color: var(--jade);
 }
 
+.chat-presence--idle {
+  color: var(--amber, #d6a45b);
+}
+
 .chat-presence--offline {
   color: var(--text-dim);
 }
@@ -7702,6 +7706,30 @@ input[type="checkbox"] {
   flex-wrap: wrap;
   gap: 6px 8px;
   min-width: 0;
+}
+.loadout-preset-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  width: 100%;
+  min-width: 0;
+}
+.loadout-preset-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--text-main);
+  cursor: pointer;
+  user-select: none;
+}
+.loadout-preset-checkbox > input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent-gold, #d8b26a);
+  cursor: pointer;
 }
 
 .action-loadout-select > select { flex: 0 1 12rem; min-width: 0; max-width: 100%; text-overflow: ellipsis; }

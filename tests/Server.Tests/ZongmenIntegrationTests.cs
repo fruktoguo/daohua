@@ -283,7 +283,7 @@ public sealed class ZongmenIntegrationTests
 
     /// <summary>
     /// 宗门同门列表按权威最大离线挂机时长投影三态（online / idle / offline）：
-    /// 未超时不暴露离线时长；满/超时从实际断线锚点起算总离线秒数，并支持缺失 offline_since 时回退 last_active_at。
+    /// 未超时不暴露离线时长；满/超时从实际断线锚点起算总离线秒数；缺失 offline_since 时按严格口径判彻底离线且不伪造时长。
     /// </summary>
     [Fact]
     public async Task StateProjectsMemberThreeStatePresenceAndOfflineDurationFromAnchor()
@@ -321,7 +321,7 @@ public sealed class ZongmenIntegrationTests
         await UpsertProjection(exactTimeoutMember, "offline", now - limit, now - limit);
         // 超过最大挂机时长 3 小时，离线时长 = limit + 3h。
         await UpsertProjection(overdueMember, "offline", now - limit - TimeSpan.FromHours(3), now - limit - TimeSpan.FromHours(3));
-        // 缺少 offline_since 时回退 last_active_at 判定。
+        // 缺少 offline_since 时不回退 last_active_at，保守判彻底离线。
         await UpsertProjection(fallbackAnchorMember, "offline", null, now - limit - TimeSpan.FromHours(5));
 
         var state = await fixture.Repository.StateAsync(onlineMember, presence, "", default, now);
@@ -329,28 +329,28 @@ public sealed class ZongmenIntegrationTests
 
         var mOnline = byId[onlineMember.ToString("D")];
         Assert.True(mOnline.Online);
-        Assert.Equal(ZongmenMemberPresenceStates.Online, mOnline.PresenceStatus);
+        Assert.Equal(PlayerPresenceStates.Online, mOnline.PresenceStatus);
         Assert.Null(mOnline.OfflineDurationSeconds);
 
         var mIdle = byId[idleMember.ToString("D")];
         Assert.False(mIdle.Online);
-        Assert.Equal(ZongmenMemberPresenceStates.Idle, mIdle.PresenceStatus);
+        Assert.Equal(PlayerPresenceStates.Idle, mIdle.PresenceStatus);
         Assert.Null(mIdle.OfflineDurationSeconds);
 
         var mExact = byId[exactTimeoutMember.ToString("D")];
         Assert.False(mExact.Online);
-        Assert.Equal(ZongmenMemberPresenceStates.Offline, mExact.PresenceStatus);
+        Assert.Equal(PlayerPresenceStates.Offline, mExact.PresenceStatus);
         Assert.Equal((long)limit.TotalSeconds, mExact.OfflineDurationSeconds);
 
         var mOverdue = byId[overdueMember.ToString("D")];
         Assert.False(mOverdue.Online);
-        Assert.Equal(ZongmenMemberPresenceStates.Offline, mOverdue.PresenceStatus);
+        Assert.Equal(PlayerPresenceStates.Offline, mOverdue.PresenceStatus);
         Assert.Equal((long)(limit + TimeSpan.FromHours(3)).TotalSeconds, mOverdue.OfflineDurationSeconds);
 
         var mFallback = byId[fallbackAnchorMember.ToString("D")];
         Assert.False(mFallback.Online);
-        Assert.Equal(ZongmenMemberPresenceStates.Offline, mFallback.PresenceStatus);
-        Assert.Equal((long)(limit + TimeSpan.FromHours(5)).TotalSeconds, mFallback.OfflineDurationSeconds);
+        Assert.Equal(PlayerPresenceStates.Offline, mFallback.PresenceStatus);
+        Assert.Null(mFallback.OfflineDurationSeconds);
 
         Task UpsertProjection(Guid playerId, string presenceText, DateTimeOffset? offlineSince, DateTimeOffset lastActiveAt) =>
             fixture.Sql("""

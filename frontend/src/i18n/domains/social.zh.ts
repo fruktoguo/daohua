@@ -240,6 +240,7 @@ export const socialZh = {
       create: '创建队伍',
     },
     online: '在线',
+    idle: '挂机中',
     offline: '离线',
     memberCount: '{count} 人',
     memberCountOf: '{count}/{slots}',

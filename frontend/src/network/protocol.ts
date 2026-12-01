@@ -639,11 +639,17 @@ export interface SocialActionDto {
   preparationGeneration?: string | null
 }
 
+/** 玩家三态存在感标识（由服务端按权威最大离线挂机时长裁定）。 */
+export type PlayerPresenceStatus = 'online' | 'idle' | 'offline'
+
 /** 好友条目 */
 export interface FriendDto {
   playerId: string
   displayName: string
   online: boolean
+  presenceStatus?: PlayerPresenceStatus
+  offlineSinceUnixMilliseconds?: number | null
+  offlineIdleDeadlineUnixMilliseconds?: number | null
 }
 
 /** 好友申请条目 */
@@ -691,6 +697,9 @@ export interface PartyMemberDto {
   tiliMax?: number
   /** 仅本人收到，用于提交就绪代次。 */
   preparationGeneration?: string | null
+  presenceStatus?: PlayerPresenceStatus
+  offlineSinceUnixMilliseconds?: number | null
+  offlineIdleDeadlineUnixMilliseconds?: number | null
 }
 
 /** 斗地主牌桌座位玩家信息投影 */
@@ -862,6 +871,9 @@ export interface PartyLobbyMemberDto {
   online: boolean
   valuation: number
   valuationBreakdown?: ValuationBreakdownDto | null
+  presenceStatus?: PlayerPresenceStatus
+  offlineSinceUnixMilliseconds?: number | null
+  offlineIdleDeadlineUnixMilliseconds?: number | null
 }
 
 /** 大厅公开队伍条目 */
@@ -893,6 +905,9 @@ export interface PartyLobbySeekerDto {
   minValuation: number
   createdAtUnixMilliseconds: number
   valuationBreakdown?: ValuationBreakdownDto | null
+  presenceStatus?: PlayerPresenceStatus
+  offlineSinceUnixMilliseconds?: number | null
+  offlineIdleDeadlineUnixMilliseconds?: number | null
 }
 
 /** PartyLobby 组队大厅下发载荷 */
@@ -978,6 +993,9 @@ export interface PlayerCardDto {
   playerSeq: number
   /** 当前是否在线 */
   online: boolean
+  presenceStatus?: PlayerPresenceStatus
+  offlineSinceUnixMilliseconds?: number | null
+  offlineIdleDeadlineUnixMilliseconds?: number | null
   /** 境界等级 */
   realmLevel: number
   /** 当前修为 */
@@ -1320,7 +1338,7 @@ export function createRequestId(): string {
 }
 
 /** 宗门成员三态存在感标识（由服务端按权威最大离线挂机时长裁定）。 */
-export type ZongmenMemberPresenceStatus = 'online' | 'idle' | 'offline'
+export type ZongmenMemberPresenceStatus = PlayerPresenceStatus
 /** 宗门独立读投影；字段与 Protocol/ZongmenContracts.cs 一致。 */
 export interface ZongmenMemberDto {
   playerId: string

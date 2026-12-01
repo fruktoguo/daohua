@@ -22,6 +22,7 @@ import { FloatingTooltip } from './FloatingPopover'
 import { Icon } from './Icon'
 import { Modal } from './Modal'
 import { PillStatLabel, type PillTone } from './PillLabel'
+import { PresenceBadge } from './PresenceBadge'
 import { RealmBadge } from './RealmBadge'
 import { CombatAttributePanel } from './CombatAttributePanel'
 import { TraitBarItem } from './TraitBarItem'
@@ -288,9 +289,11 @@ const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCard
           <div className="player-card-hero-info">
             <div className="player-card-hero-name-row">
               <h3 className="player-card-name" id="player-card-title">{card.displayName ?? '—'}</h3>
-              <span className={`chat-presence chat-presence--${card.online ? 'online' : 'offline'}`}>
-                {card.online ? t('social.online') : t('social.offline')}
-              </span>
+              <PresenceBadge
+                offlineIdleDeadlineUnixMilliseconds={card.offlineIdleDeadlineUnixMilliseconds}
+                online={card.online}
+                presenceStatus={card.presenceStatus}
+              />
             </div>
             <ValuationHoverTarget breakdown={card.valuationBreakdown} valuation={card.valuation}>
               <div className="player-card-hero-valuation" style={{ cursor: 'help' }}>

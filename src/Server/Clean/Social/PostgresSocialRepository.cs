@@ -292,6 +292,26 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
         return new SocialStateSnapshot(friends, incoming, outgoing, party, invitation, seeker, partySession, doudizhuGame, doudizhuSeats);
     }
 
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyDictionary<Guid, DateTimeOffset?>> GetPlayerOfflineSinceMapAsync(IReadOnlyCollection<Guid> playerIds, CancellationToken cancellationToken = default)
+    {
+        if (playerIds.Count == 0) return new Dictionary<Guid, DateTimeOffset?>();
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("""
+            SELECT player_id, offline_since
+            FROM game.player_projection
+            WHERE player_id = ANY($1)
+            """, connection);
+        command.Parameters.Add(new NpgsqlParameter { Value = playerIds.ToArray() });
+        var result = new Dictionary<Guid, DateTimeOffset?>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            result[reader.GetGuid(0)] = reader.IsDBNull(1) ? null : reader.GetFieldValue<DateTimeOffset>(1);
+        }
+        return result;
+    }
+
     /// <summary>判断双方是否已是好友。</summary>
     public async ValueTask<bool> AreFriendsAsync(Guid left, Guid right, CancellationToken cancellationToken = default)
     {
