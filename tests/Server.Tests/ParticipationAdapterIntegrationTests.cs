@@ -239,8 +239,7 @@ public sealed class ParticipationAdapterIntegrationTests
         await using var fixture = await Fixture.CreateAsync(startSession: false);
         var opening = new EndDuringOpeningRuntime(fixture);
         var social = await fixture.CreateSocialRuntimeAsync(opening);
-        Assert.True((await social.ApplyAsync(fixture.Players[0],
-            new Protocol.SocialActionDto(Guid.NewGuid().ToString("D"), Protocol.SocialActions.PartyReady))).Success);
+        Assert.True((await social.ApplyAsync(fixture.Players[0], await fixture.ReadinessAsync(fixture.Players[0], Protocol.SocialActions.PartyReady))).Success);
         Assert.NotNull(opening.SessionId);
         try
         {
@@ -259,6 +258,128 @@ public sealed class ParticipationAdapterIntegrationTests
         }
     }
 
+    /// <summary>同代只固定一次本人配装；散场早于投递时仍消费私有首批，且不覆盖后续写入。</summary>
+    [Fact]
+    public async Task PrivateReadyPresetSurvivesEditAndEndBeforeDelivery()
+    {
+        await using var fixture = await Fixture.CreateAsync(startSession: false);
+        var player = fixture.Players[0];
+        var waiting = fixture.Players[2];
+        var opening = new EndDuringOpeningRuntime(fixture);
+        var social = await fixture.CreateSocialRuntimeAsync(opening);
+        Assert.True(await fixture.Social.TrySetPartyMemberReadyAsync(player, false));
+        Assert.True(await fixture.Social.TrySetPartyMemberReadyAsync(waiting, false));
+        var presetId = Guid.NewGuid();
+        const string sword = "equipment.xuantie-sword";
+        await fixture.Adapter.MutateOwnedAsync(player, aggregate =>
+        {
+            aggregate.Loadout.Equipment.Add(new(sword, 0));
+            aggregate.Loadout.EquippedItemIds.Add(new(sword));
+            var emptyEquipment = PlayerLoadoutPresets.Capture(aggregate, fixture.Catalog) with { Equipment = [] };
+            aggregate.Loadout.Presets.Add(new(presetId, "临阵", emptyEquipment));
+            aggregate.MarkDirty(PlayerSectionKind.Loadout);
+        });
+        var request = await fixture.ReadinessAsync(player, Protocol.SocialActions.PartyReady, presetId);
+        Assert.True((await social.ApplyAsync(player, request)).Success);
+        Assert.Null(await fixture.Social.GetActivePartySessionAsync(fixture.PartyId));
+        Assert.Contains(fixture.Adapter.TryGetLoaded(player)!.State.Loadout.Equipment, equipment => equipment.ItemId == sword);
+        var teammateProjection = await social.BuildStateAsync(waiting, null);
+        Assert.Null(Assert.Single(teammateProjection.Party!.Members, member => member.PlayerId == player.ToString("D")).PreparationGeneration);
+        Assert.NotNull(Assert.Single(teammateProjection.Party.Members, member => member.PlayerId == waiting.ToString("D")).PreparationGeneration);
+
+        await fixture.Adapter.MutateOwnedAsync(player, aggregate =>
+        {
+            aggregate.Loadout.Presets.Clear();
+            aggregate.Loadout.Presets.Add(new(presetId, "已修改", PlayerLoadoutPresets.Capture(aggregate, fixture.Catalog)));
+            aggregate.MarkDirty(PlayerSectionKind.Loadout);
+        });
+        // 同代重试甚至无需再查询已不存在的 ID，而不能覆盖冻结选择。
+        Assert.True((await social.ApplyAsync(player, request with { PresetId = Guid.NewGuid().ToString("D") })).Success);
+        Assert.True((await social.ApplyAsync(waiting, await fixture.ReadinessAsync(waiting, Protocol.SocialActions.PartyReady))).Success);
+        Assert.NotNull(opening.SessionId);
+        var sessionId = opening.SessionId!;
+        try
+        {
+            Assert.NotNull(opening.OpeningReceipts[player].OpeningLoadout);
+            Assert.All(fixture.Players.Where(id => id != player), id => Assert.Null(opening.OpeningReceipts[id].OpeningLoadout));
+            Assert.DoesNotContain(presetId.ToString("D"), (await fixture.Store.LoadAsync(sessionId))!.SpecJson);
+            var state = fixture.Adapter.TryGetLoaded(player)!.State;
+            Assert.DoesNotContain(state.Loadout.Equipment, equipment => equipment.ItemId == sword);
+            Assert.Equal(fixture.PersonalActions[player], Assert.Single(state.Actions).Id);
+            Assert.Empty(await fixture.Store.LoadPendingAsync(player));
+
+            await fixture.Adapter.MutateOwnedAsync(player, aggregate =>
+            {
+                aggregate.Loadout.Equipment.Add(new(sword, 0));
+                aggregate.Loadout.EquippedItemIds.Add(new(sword));
+                aggregate.MarkDirty(PlayerSectionKind.Loadout);
+            });
+            await fixture.Adapter.RemoveAsync(player, flush: true, offlineSince: null);
+            Assert.Contains((await fixture.Adapter.LoadAsync(player)).State.Loadout.Equipment, equipment => equipment.ItemId == sword);
+            var oldCancel = request with { Action = Protocol.SocialActions.PartyUnready, PresetId = null };
+            Assert.True((await social.ApplyAsync(player, oldCancel)).Success);
+            Assert.False((await social.ApplyAsync(player, request)).Success);
+            Assert.False(Assert.Single((await fixture.Social.GetPartyAsync(fixture.PartyId))!.Members, member => member.PlayerId == player).Ready);
+        }
+        finally
+        {
+            await fixture.SqlAsync("DELETE FROM social.party_session_inbox WHERE session_id=$1", sessionId);
+            await fixture.SqlAsync("DELETE FROM social.party_sessions WHERE session_id=$1", sessionId);
+        }
+    }
+
+    /// <summary>采集后精确装备变体失去持有时，必须从新钱包重算，不能提交旧面板。</summary>
+    [Fact]
+    public async Task OpeningRetriesWithNewEquipmentBalanceAfterCapture()
+    {
+        await using var fixture = await Fixture.CreateAsync(owned: true, startSession: false);
+        var player = fixture.Players[0];
+        const string sword = "equipment.xuantie-sword";
+        var key = EnhancementRules.KeyFor(new ItemId(sword), 2);
+        await fixture.SqlAsync("""
+            INSERT INTO economy.player_asset_balances(player_id, asset_id, variant, quantity, version, updated_at)
+            VALUES ($1, $2, $3, 1, 1, now())
+            """, player, sword, key.Variant);
+        Assert.True(await fixture.Social.TrySetPartyMemberReadyAsync(player, false));
+        var presetId = Guid.NewGuid();
+        await fixture.Adapter.MutateOwnedAsync(player, aggregate =>
+        {
+            var setup = PlayerLoadoutPresets.Capture(aggregate, fixture.Catalog) with
+            {
+                Equipment = [new("weapon", sword, 2)]
+            };
+            aggregate.Loadout.Presets.Add(new(presetId, "精确变体", setup));
+            aggregate.MarkDirty(PlayerSectionKind.Loadout);
+        });
+        var attempts = new List<PlayerLoadoutPresetApplication>();
+        var opening = new EndDuringOpeningRuntime(fixture, async proof =>
+        {
+            attempts.Add(Assert.Single(proof.Members, member => member.PlayerId == player).Loadout!);
+            if (attempts.Count == 1)
+                await fixture.SqlAsync("""
+                    UPDATE economy.player_asset_balances SET quantity = 0, version = 2
+                    WHERE player_id = $1 AND asset_id = $2 AND variant = $3
+                    """, player, sword, key.Variant);
+        });
+        var social = await fixture.CreateSocialRuntimeAsync(opening);
+        Assert.True((await social.ApplyAsync(player, await fixture.ReadinessAsync(player, Protocol.SocialActions.PartyReady, presetId))).Success);
+        Assert.NotNull(opening.SessionId);
+        try
+        {
+            Assert.Equal(2, attempts.Count);
+            Assert.Equal(2, Assert.Single(attempts[0].Config.Equipment).EnhancementLevel);
+            Assert.Empty(attempts[1].Config.Equipment);
+            Assert.Contains(sword, attempts[1].Skipped);
+            Assert.Empty(opening.OpeningReceipts[player].OpeningLoadout!.Config.Equipment);
+            Assert.DoesNotContain(fixture.Adapter.TryGetLoaded(player)!.State.Loadout.Equipment, equipment => equipment.ItemId == sword);
+        }
+        finally
+        {
+            await fixture.SqlAsync("DELETE FROM social.party_session_inbox WHERE session_id=$1", opening.SessionId!);
+            await fixture.SqlAsync("DELETE FROM social.party_sessions WHERE session_id=$1", opening.SessionId!);
+        }
+    }
+
     /// <summary>末位就绪的 party.ready 走完整仲裁链路：会话行与成员挂载在同指令内完成，
     /// 首个推进边界后成员远征投影即刻显示搜寻相位。</summary>
     [Fact]
@@ -266,8 +387,7 @@ public sealed class ParticipationAdapterIntegrationTests
     {
         await using var fixture = await Fixture.CreateAsync(startSession: false);
         var social = await fixture.CreateSocialRuntimeAsync();
-        Assert.True((await social.ApplyAsync(fixture.Players[0],
-            new Protocol.SocialActionDto(Guid.NewGuid().ToString("D"), Protocol.SocialActions.PartyReady))).Success);
+        Assert.True((await social.ApplyAsync(fixture.Players[0], await fixture.ReadinessAsync(fixture.Players[0], Protocol.SocialActions.PartyReady))).Success);
         var session = await fixture.Social.GetActivePartySessionAsync(fixture.PartyId);
         Assert.NotNull(session);
         try
@@ -302,8 +422,7 @@ public sealed class ParticipationAdapterIntegrationTests
         await fixture.Adapter.RemoveAsync(offline, flush: true, offlineSince: null);
         await fixture.Presence.UnregisterAsync(offline);
         var social = await fixture.CreateSocialRuntimeAsync();
-        Assert.True((await social.ApplyAsync(fixture.Players[0],
-            new Protocol.SocialActionDto(Guid.NewGuid().ToString("D"), Protocol.SocialActions.PartyReady))).Success);
+        Assert.True((await social.ApplyAsync(fixture.Players[0], await fixture.ReadinessAsync(fixture.Players[0], Protocol.SocialActions.PartyReady))).Success);
         var session = await fixture.Social.GetActivePartySessionAsync(fixture.PartyId);
         Assert.NotNull(session);
         try
@@ -336,15 +455,13 @@ public sealed class ParticipationAdapterIntegrationTests
         await fixture.Adapter.RemoveAsync(offline, flush: true, offlineSince: null);
         await fixture.Presence.UnregisterAsync(offline);
         var social = await fixture.CreateSocialRuntimeAsync();
-        Assert.True((await social.ApplyAsync(fixture.Players[0],
-            new Protocol.SocialActionDto(Guid.NewGuid().ToString("D"), Protocol.SocialActions.PartyUnready))).Success);
+        Assert.True((await social.ApplyAsync(fixture.Players[0], await fixture.ReadinessAsync(fixture.Players[0], Protocol.SocialActions.PartyUnready))).Success);
         Assert.Equal("member-unready", (await fixture.Store.LoadAsync(fixture.SessionId))!.EndReason);
         // 散场已强拉消费：收件箱清空、实体卸载、持久化气血按倒地复活规则定格。
         Assert.Empty(await fixture.Store.LoadPendingAsync(offline));
         Assert.Null(fixture.Adapter.TryGetLoaded(offline));
         // 取消者重新准备，常驻就绪位让仲裁直接重开。
-        Assert.True((await social.ApplyAsync(fixture.Players[0],
-            new Protocol.SocialActionDto(Guid.NewGuid().ToString("D"), Protocol.SocialActions.PartyReady))).Success);
+        Assert.True((await social.ApplyAsync(fixture.Players[0], await fixture.ReadinessAsync(fixture.Players[0], Protocol.SocialActions.PartyReady))).Success);
         var session = await fixture.Social.GetActivePartySessionAsync(fixture.PartyId);
         Assert.NotNull(session);
         try
@@ -370,8 +487,7 @@ public sealed class ParticipationAdapterIntegrationTests
     {
         await using var fixture = await Fixture.CreateAsync();
         var social = await fixture.CreateSocialRuntimeAsync();
-        Assert.True((await social.ApplyAsync(fixture.Players[1],
-            new Protocol.SocialActionDto(Guid.NewGuid().ToString("D"), Protocol.SocialActions.PartyUnready))).Success);
+        Assert.True((await social.ApplyAsync(fixture.Players[1], await fixture.ReadinessAsync(fixture.Players[1], Protocol.SocialActions.PartyUnready))).Success);
         Assert.Equal("member-unready", (await fixture.Store.LoadAsync(fixture.SessionId))!.EndReason);
         var party = await fixture.Social.GetPartyAsync(fixture.PartyId);
         Assert.NotNull(party);
@@ -494,8 +610,7 @@ public sealed class ParticipationAdapterIntegrationTests
         await fixture.Sections.FlushPendingAsync(256, TimeSpan.FromSeconds(30));
 
         var social = await fixture.CreateSocialRuntimeAsync();
-        Assert.True((await social.ApplyAsync(fixture.Players[0],
-            new Protocol.SocialActionDto(Guid.NewGuid().ToString("D"), Protocol.SocialActions.PartyUnready))).Success);
+        Assert.True((await social.ApplyAsync(fixture.Players[0], await fixture.ReadinessAsync(fixture.Players[0], Protocol.SocialActions.PartyUnready))).Success);
         Assert.NotNull((await fixture.Store.LoadAsync(fixture.SessionId))!.EndedAt);
         Assert.Empty(await fixture.Store.LoadPendingAsync(offline));
         Assert.Null(fixture.Adapter.TryGetLoaded(offline));
@@ -544,9 +659,11 @@ public sealed class ParticipationAdapterIntegrationTests
     }
 
     // 在检查点已提交、开场调用尚未返回的边界插入真实数据库取消准备及后台散场。
-    private sealed class EndDuringOpeningRuntime(Fixture fixture) : IActionParticipationRuntime
+    private sealed class EndDuringOpeningRuntime(Fixture fixture,
+        Func<ParticipationSessionOpening, ValueTask>? beforeCommit = null) : IActionParticipationRuntime
     {
         public string? SessionId { get; private set; }
+        public Dictionary<Guid, ActionParticipationMemberSettlement> OpeningReceipts { get; } = [];
         public DateTimeOffset? NextAdvanceBoundaryUtc => fixture.Runtime.NextAdvanceBoundaryUtc;
         public bool RequiresReconciliation(Guid playerId) => fixture.Runtime.RequiresReconciliation(playerId);
         public event Action<Guid>? WalletChanged
@@ -565,11 +682,20 @@ public sealed class ParticipationAdapterIntegrationTests
             fixture.Runtime.PrepareConnectionAsync(playerId, at, cancellationToken);
         public ValueTask<IReadOnlyList<ParticipationOfflineReserve>> LoadOfflineReservesAsync(Guid playerId,
             CancellationToken cancellationToken = default) => fixture.Runtime.LoadOfflineReservesAsync(playerId, cancellationToken);
+        public ValueTask CreateAsync(Guid partyId, ActionParticipationSpec spec,
+            CancellationToken cancellationToken = default) => throw new InvalidOperationException("应使用含开场证据的重载。");
+
         public async ValueTask CreateAsync(Guid partyId, ActionParticipationSpec spec,
-            CancellationToken cancellationToken = default)
+            ParticipationSessionOpening opening, CancellationToken cancellationToken = default)
         {
             SessionId = spec.SessionId;
-            await fixture.Runtime.CreateAsync(partyId, spec, cancellationToken);
+            if (beforeCommit is not null) await beforeCommit(opening);
+            await fixture.Runtime.CreateAsync(partyId, spec, opening, cancellationToken);
+            foreach (var playerId in fixture.Players)
+            {
+                var first = Assert.Single(await fixture.Store.LoadPendingAsync(playerId, cancellationToken));
+                OpeningReceipts[playerId] = JsonSerializer.Deserialize<ActionParticipationMemberSettlement>(first.PayloadJson, PersistenceJson.Options)!;
+            }
             await fixture.Social.TrySetPartyMemberReadyAsync(fixture.Players[1], false, cancellationToken);
             await fixture.Runtime.AdvanceOnlineAsync(fixture.Clock.UtcNow, cancellationToken);
         }
@@ -998,7 +1124,15 @@ public sealed class ParticipationAdapterIntegrationTests
                 new PartyValuationService(Adapter, Sections, market, Catalog),
                 new ChatRuntime(new PostgresChatRepository(Source), Social, Presence),
                 Catalog, NullLogger<SocialRuntime>.Instance, Adapter, Clock,
-                participation ?? Runtime, Sections));
+                participation ?? Runtime, Sections, new PostgresAssetRepository(Source)));
+        }
+
+        public async Task<Protocol.SocialActionDto> ReadinessAsync(Guid playerId, string action, Guid? presetId = null)
+        {
+            var party = (await Social.GetPartyAsync(PartyId))!;
+            var member = Assert.Single(party.Members, candidate => candidate.PlayerId == playerId);
+            return new(Guid.NewGuid().ToString("D"), action, PartyId: PartyId.ToString("D"),
+                PresetId: presetId?.ToString("D"), PreparationGeneration: member.PreparationGeneration.ToString("D"));
         }
 
         public string RewardSnapshot(Guid player)

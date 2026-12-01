@@ -121,6 +121,17 @@ public static class ConsumableTriggerResolver
 
 public sealed record CombatSkillCooldown(string AbilityId, double RemainingSeconds);
 
+/// <summary>单人波内技能定格；快照只带标识和条件，不复制配表技能定义。</summary>
+public sealed record CombatWaveAbility(PlayerAbilitySlot Slot, JsonElement[]? Triggers)
+{
+    internal static bool Same(CombatWaveAbility[]? left, CombatWaveAbility[]? right)
+        => ReferenceEquals(left, right) || left is not null && right is not null && left.Length == right.Length
+            && left.Zip(right).All(pair => pair.First.Slot == pair.Second.Slot
+                && (ReferenceEquals(pair.First.Triggers, pair.Second.Triggers)
+                    || pair.First.Triggers is { } a && pair.Second.Triggers is { } b && a.Length == b.Length
+                    && a.Zip(b).All(rule => JsonElement.DeepEquals(rule.First, rule.Second))));
+}
+
 /// <summary>
 /// 玩家技能的跨战持久化状态：冷却列表、当前吟唱技能与累计施放计数。
 /// 战内该状态由战斗单位的通用槽位时间线承载（SkillCooldownUntil/PendingSkillIndex/SkillCastCount），

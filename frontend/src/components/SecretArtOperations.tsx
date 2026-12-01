@@ -1,3 +1,4 @@
+import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
 import { memo, useMemo, useState } from 'react'
 import { ROOT_ASPECT_LABEL_KEYS } from '../game/actionCalculations'
 import {
@@ -161,6 +162,7 @@ export const SecretArtOperations = memo(function SecretArtOperations({
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [repeats, setRepeats] = useState<number>(1)
+  const loadout = useActionLoadout()
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null)
 
   const currentActionId = operation === 'liquefy'
@@ -175,7 +177,8 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   )
   const isActive = activeEntry !== null
 
-  const occupied = useMemo(() => collectOccupiedEquipmentCounts(combatEquipment, queueEntries), [combatEquipment, queueEntries])
+  const wornAtSelection = loadout.id ? undefined : combatEquipment
+  const occupied = useMemo(() => collectOccupiedEquipmentCounts(wornAtSelection, queueEntries), [wornAtSelection, queueEntries])
   const candidates = useMemo(
     () => collectSecretArtCandidates(operation, inventory, items, equipment, occupied, actions, t),
     [actions, equipment, inventory, items, occupied, operation, t],
@@ -256,13 +259,14 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   const submitAction = (startImmediately: boolean) => {
     if (!selected) return
     const enhancementLevel = Math.floor(selected.enhancementLevel ?? 0)
-    gameClient.sendCommand('action.enqueue', {
+    if (gameClient.sendCommand('action.enqueue', {
       actionId: currentActionId,
+      ...loadout.payload,
       repeatCount: repeats,
       targetItemId: selected.itemId,
       ...(enhancementLevel > 0 ? { parameters: { initialLevel: enhancementLevel } } : {}),
       priority: startImmediately,
-    })
+    })) loadout.reset()
   }
 
   const stop = () => {
@@ -307,6 +311,7 @@ export const SecretArtOperations = memo(function SecretArtOperations({
           </div>
         </div>
 
+        <ActionLoadoutSelect id={loadout.id} onSelect={loadout.setId} />
         <div className="enhancement-action-row">
           {isActive ? (
             <div className="action-modal-button-group">

@@ -1,6 +1,6 @@
 # daohua 生产构建与部署
 
-本文描述当前源码的部署契约，不代表生产已升级。全新库由权威 `PostgresSchema.Sql` 直建 **数据库 v61**；玩家八分段标签为 **v44**，快照最低读者为 **v41**。`0061_v60_to_v61.sql` 推进三处载荷标签，并同步最小刷盘权限；不重写 JSON、Brotli 或校验和。已在途的旧战斗缺失阵盘上次触发时刻，不能回推；新检查点开始保存该时刻。运行时不执行迁移；迁移目录可整体删除，不影响空库初始化。
+本文描述当前源码的部署契约，不代表生产已升级。全新库由权威 `PostgresSchema.Sql` 直建 **数据库 v74**；玩家八分段标签与快照最低读者均为 **v53**。`0074_v73_to_v74.sql` 增加组队准备代次、私有配装及开场排序字段，推进三处玩家载荷标签，不重写存档载荷或校验和。组队就绪必须携带本人准备代次，旧前端须更新后连接。运行时不执行迁移；删除迁移目录不影响空库初始化。
 
 ## 拓扑与边界
 
@@ -54,7 +54,7 @@ Storage__EnableSchemaBootstrap=true \
 dotnet run --project src/Server/Server.csproj --no-launch-profile
 ```
 
-API 默认监听 `127.0.0.1:5128`。启动时先完成数据库 schema v63 建立/校验，再初始化 Data Protection key ring；不会在首个请求中触发建表竞态。空库由 `PostgresSchema.Sql` 直建，玩家分段载荷标签为 v44。本地版本漂移由 `scripts/reset-outdated-players.sh` 先调用 `scripts/migrate-local-db.sh`，按 `platform.schema_version` 链式执行可自动应用的独立 SQL；v36→v37 被明确拦截，须停服、全库备份、等待有效租约过期后人工应用。迁移失败直接中止，不进入清零；迁移成功后仍有不可迁移的玩家载荷时，必须在控制台输入 `RESET` 才允许重置，无 TTY 则中止。迁移目录可整体删除，运行时与空库启动无任何依赖。已有远程数据的替换须先备份并单独授权，恢复归档必须使用匹配 schema 的应用版本。
+API 默认监听 `127.0.0.1:5128`。启动时先建立或校验本文开头所列数据库 schema，再初始化 Data Protection key ring；不会在首个请求中触发建表竞态。本地版本漂移由 `scripts/reset-outdated-players.sh` 先调用 `scripts/migrate-local-db.sh`，按 `platform.schema_version` 链式执行可自动应用的独立 SQL；v36→v37 被明确拦截，须停服、全库备份、等待有效租约过期后人工应用。迁移失败直接中止，不进入清零；迁移成功后仍有不可迁移的玩家载荷时，必须在控制台输入 `RESET` 才允许重置，无 TTY 则中止。已有远程数据的替换须先备份并单独授权，恢复归档必须使用匹配 schema 的应用版本。
 
 从 v62 升到 v63 须先应用 [`0063_v62_to_v63.sql`](../../migrations/0063_v62_to_v63.sql)，再启用传音引用和点赞。玩家载荷标签仍为 v44。全库备份和恢复应将 `social.chat_messages` 与 `social.chat_message_likes` 一并处理；新表只供 API 直接访问，裁剪消息时自动删除对应点赞。
 

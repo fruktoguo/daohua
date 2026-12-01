@@ -294,6 +294,8 @@ export interface ActionIntentRequest {
   auxItemId?: string | null
   /** 优先插队开关：为 true 时直接插入队首（Index 0），原队首行动挂起，后续队列完整保留 */
   priority?: boolean
+  /** 发起人所选配装；缺省不切换。 */
+  presetId?: string | null
 }
 
 /** ActionResult 行动入队回执载荷 */
@@ -631,6 +633,10 @@ export interface SocialActionDto {
   assistMode?: boolean | null
   /** 斗地主匹配阶位（1~8）；仅 doudizhu.match.join 使用 */
   douDiZhuTier?: number | null
+  /** 本人就绪所选配装，不随其他成员下发。 */
+  presetId?: string | null
+  /** 本人就绪或取消就绪所针对的准备代次。 */
+  preparationGeneration?: string | null
 }
 
 /** 好友条目 */
@@ -683,6 +689,8 @@ export interface PartyMemberDto {
   tiliCurrent?: number
   /** 秘境体力上限（1680） */
   tiliMax?: number
+  /** 仅本人收到，用于提交就绪代次。 */
+  preparationGeneration?: string | null
 }
 
 /** 斗地主牌桌座位玩家信息投影 */

@@ -1,3 +1,4 @@
+import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
 import { memo, useEffect, useMemo, useState } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
@@ -84,6 +85,7 @@ export const DungeonModal = memo(function DungeonModal({
   const [difficulty, setDifficulty] = useState<number>(0)
   const [selectedWaveNumber, setSelectedWaveNumber] = useState<number>(1)
   const [repeats, setRepeats] = useState<number>(1)
+  const loadout = useActionLoadout()
   const [nowSec, setNowSec] = useState<number>(() =>
     Math.floor((serverTimeMs + Math.max(0, performance.now() - lastSyncPerf)) / 1000),
   )
@@ -164,11 +166,13 @@ export const DungeonModal = memo(function DungeonModal({
     if (!atDungeonNode || !hasEnoughTili) return
     if (gameClient.sendCommand('action.enqueue', {
       actionId: dungeon.dungeonId,
+      ...loadout.payload,
       repeatCount: repeats,
       pvpEnabled: false,
       difficulty,
       priority,
     })) {
+      loadout.reset()
       onClose()
       setActiveTab('combat')
     }
@@ -186,6 +190,7 @@ export const DungeonModal = memo(function DungeonModal({
         },
       })
     }
+    loadout.reset()
     onClose()
     setSocialSubTab('party')
     setActiveTab('social')
@@ -194,7 +199,7 @@ export const DungeonModal = memo(function DungeonModal({
   return (
     <Modal
       labelledBy="dungeon-modal-title"
-      onClose={onClose}
+      onClose={() => { loadout.reset(); onClose() }}
       open={open}
       size="large"
     >
@@ -446,6 +451,7 @@ export const DungeonModal = memo(function DungeonModal({
 
         {/* 底部操作区：挑战次数（次） + 单人立即开始/加入队列 + 组队入口 */}
         <footer className="dungeon-modal-footer">
+          <ActionLoadoutSelect id={loadout.id} onSelect={loadout.setId} />
           <div className="dungeon-repeat-row">
             <span className="dungeon-repeat-label">{t('combat.dungeon.repeatLabel')}</span>
             <QuantitySelector

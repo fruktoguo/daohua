@@ -2437,7 +2437,8 @@ export const CombatArena = memo(function CombatArena({
   // 终止当前行动的二次确认目标（队首 entryId）；目标离开队首（自然完成/被移除）时自动失效收起弹窗
   const [pendingStopEntryId, setPendingStopEntryId] = useState<string | null>(null)
   // 组队讨伐终止确认：参与行动不可 action.remove，「终止」语义=取消参战（party.unready 散场）
-  const [pendingQuitSession, setPendingQuitSession] = useState(false)
+  const [pendingQuitSession, setPendingQuitSession] = useState<string | null>(null)
+  const activeSessionId = useSocialStore(state => state.party?.activeSession?.sessionId)
   // 战斗统计弹窗：入口仅战斗相位可见（悬浮于战场左上角），面板数据源为当前队首行动账本
   const [statsOpen, setStatsOpen] = useState(false)
   const closeStats = useCallback(() => setStatsOpen(false), [])
@@ -3170,7 +3171,7 @@ export const CombatArena = memo(function CombatArena({
               className="danger combat-stop-btn"
               onClick={() => {
                 if (hasActionParticipation(current)) {
-                  setPendingQuitSession(true)
+                  setPendingQuitSession(current.participation?.sessionId ?? null)
                   return
                 }
                 setPendingStopEntryId(current.entryId)
@@ -3446,9 +3447,9 @@ export const CombatArena = memo(function CombatArena({
       <ConfirmDialog
         danger
         description={t('social.confirm.quitSessionDesc')}
-        onClose={() => setPendingQuitSession(false)}
-        onConfirm={() => unreadyParty()}
-        open={pendingQuitSession}
+        onClose={() => setPendingQuitSession(null)}
+        onConfirm={() => { if (pendingQuitSession) unreadyParty(pendingQuitSession) }}
+        open={pendingQuitSession !== null && pendingQuitSession === activeSessionId}
         title={t('social.confirm.quitSessionTitle')}
       />
       <Modal

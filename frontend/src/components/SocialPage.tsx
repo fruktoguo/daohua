@@ -26,6 +26,8 @@ import { useUiStore } from '../uiStore'
 import { resolvePlayerActorId } from '../game/avatarStore'
 import { CharacterAvatar } from './CharacterAvatar'
 import { ConfirmDialog } from './ConfirmDialog'
+import { DropdownSelect } from './DropdownSelect'
+import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
 import { Icon } from './Icon'
 import { FloatingPopover, FloatingTooltip, type FloatingPlacement } from './FloatingPopover'
 import { Modal } from './Modal'
@@ -109,81 +111,6 @@ function useCurrentNodeField(form: PartyProfileFormState,
   }
   return { nodeId, onChange }
 }
-
-/**
- * 细条内联下拉 (DropdownSelect)
- *
- * 点击触发器展开贴边选项列表，选项层经 FloatingPopover 以 Portal 挂载到 body
- * （fixed 定位 + 视口夹持 + 上下翻转 + 滚动跟随）——不会被 modal/overflow 容器
- * 裁剪，也不改变任何布局尺寸；点外部或 Esc 关闭。面向队伍表单的轻量单选场景。
- */
-const DropdownSelect = memo(function DropdownSelect({
-  label,
-  value,
-  options,
-  onSelect,
-  className = '',
-}: {
-  /** 字段名（触发器无选中项时的占位文案） */
-  label: string
-  /** 当前选中项 id */
-  value: string
-  options: readonly { id: string; label: string; disabled?: boolean }[]
-  onSelect: (id: string) => void
-  className?: string
-}): React.JSX.Element {
-  const [open, setOpen] = useState(false)
-  // 打开瞬间量取触发器宽度：选项列表至少与触发器等宽（内容更宽时卡片自适应放大）。
-  const [triggerWidth, setTriggerWidth] = useState(0)
-  const [placement, setPlacement] = useState<FloatingPlacement>('bottom-start')
-  const rootRef = useRef<HTMLDivElement>(null)
-  const selected = options.find(option => option.id === value)
-
-  return (
-    <div className={`party-select${open ? ' is-open' : ''} ${className}`.trim()} ref={rootRef}>
-      <FloatingPopover
-        className="party-select-popover-card"
-        content={({ close }) => (
-          <div
-            className="party-select-options"
-            role="listbox"
-            style={triggerWidth > 0 ? { minWidth: triggerWidth } : undefined}
-          >
-            {options.map(option => (
-              <button
-                aria-selected={option.id === value}
-                className={`party-select-option${option.id === value ? ' is-selected' : ''}`}
-                disabled={option.disabled === true}
-                key={option.id}
-                onClick={() => {
-                  onSelect(option.id)
-                  close()
-                }}
-                role="option"
-                type="button"
-              >{option.label}</button>
-            ))}
-          </div>
-        )}
-        gap={3}
-        onOpenChange={next => {
-          setOpen(next)
-          if (next && rootRef.current) setTriggerWidth(Math.ceil(rootRef.current.getBoundingClientRect().width))
-        }}
-        onPlacementChange={setPlacement}
-        open={open}
-        placement="bottom-start"
-        size="auto"
-        trigger="click"
-        triggerAs="button"
-        triggerClassName="party-select-trigger"
-      >
-        <span className="party-select-value">{selected?.label ?? label}</span>
-        <span aria-hidden="true" className="party-select-arrow">{placement.startsWith('top') ? '▴' : '▾'}</span>
-      </FloatingPopover>
-    </div>
-  )
-})
 
 /** 目标类型/区域/地点/门槛的选择器行：无队伍三表单与队长编辑共用同一组控件。 */
 const PartyProfileFields = memo(function PartyProfileFields({
@@ -870,7 +797,12 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
   const [editing, setEditing] = useState(false)
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [confirmDisband, setConfirmDisband] = useState(false)
-  const [confirmQuitSession, setConfirmQuitSession] = useState(false)
+  const [confirmQuitSession, setConfirmQuitSession] = useState<{ sessionId: string; preparationGeneration: string } | null>(null)
+  const loadout = useActionLoadout()
+  const preparationGeneration = party?.members.find(member => member.playerId === myPlayerId)?.preparationGeneration
+  const readyPending = useSocialStore(state => Boolean(preparationGeneration && state.readyPendingGeneration === preparationGeneration))
+  const { setId: setLoadoutId } = loadout
+  useEffect(() => { setLoadoutId('') }, [party?.partyId, preparationGeneration, setLoadoutId])
   const [kickTarget, setKickTarget] = useState<{ playerId: string; name: string } | null>(null)
   if (!party) return null
 
@@ -894,10 +826,13 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
   // 会话期间成员变动（离队/移出/收窄槽位）即散场：确认弹窗统一追加散场提示。
   const sessionSuffix = sessionActive ? t('social.confirm.sessionSuffix') : ''
   const selfMember = party.members.find(member => member.playerId === myPlayerId)
+  const quitSessionId = confirmQuitSession?.sessionId === party.activeSession?.sessionId
+    && confirmQuitSession?.preparationGeneration === preparationGeneration ? confirmQuitSession?.sessionId : undefined
   const toggleSelfReady = (): void => {
-    if (sessionActive) setConfirmQuitSession(true)
+    if (party.activeSession && preparationGeneration)
+      setConfirmQuitSession({ sessionId: party.activeSession.sessionId, preparationGeneration })
     else if (selfMember?.ready) unreadyParty()
-    else readyParty()
+    else readyParty(loadout.payload.presetId)
   }
   const sortedMembers = [...party.members].sort(
     (a, b) => Number(b.playerId === party.leaderId) - Number(a.playerId === party.leaderId),
@@ -1062,6 +997,8 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
         <div className="party-ready-row">
           <span className="badge">{t('social.ready.count', { ready: readyCount, count: party.members.length })}</span>
           <span className="party-card-desc">{t('social.ready.hint')}</span>
+          {!sessionActive && !selfMember?.ready && <ActionLoadoutSelect id={loadout.id} onSelect={loadout.setId}
+            disabled={readyPending || !preparationGeneration} />}
         </div>
         {isDungeonParty && !hasPayingMember && (
           <p className="party-dungeon-warn" role="alert">{t('social.dungeon.allAssistWarn')}</p>
@@ -1153,7 +1090,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
                   {member.playerId === myPlayerId ? (
                     <>
                       <label className="party-slot-ready">
-                        <input checked={member.ready} onChange={toggleSelfReady} type="checkbox" />
+                        <input checked={member.ready} disabled={!preparationGeneration || readyPending} onChange={toggleSelfReady} type="checkbox" />
                         <span>{t('social.ready.status')}</span>
                       </label>
                       {isDungeonParty && (
@@ -1204,9 +1141,9 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
       <ConfirmDialog
         danger
         description={t('social.confirm.quitSessionDesc')}
-        onClose={() => setConfirmQuitSession(false)}
-        onConfirm={() => unreadyParty()}
-        open={confirmQuitSession}
+        onClose={() => setConfirmQuitSession(null)}
+        onConfirm={() => { if (quitSessionId) unreadyParty(quitSessionId) }}
+        open={Boolean(quitSessionId)}
         title={t('social.confirm.quitSessionTitle')}
       />
       <ConfirmDialog

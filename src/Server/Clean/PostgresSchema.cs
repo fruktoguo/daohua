@@ -101,8 +101,9 @@ public static class PostgresSchema
     /// v71：双阵营完全对称战斗与 1~5v1~5 多方斗法协议（actionQueue 斗法回放 DuelScriptEvent 新增 attackerUnitIndex/targetUnitIndex、DuelPlaybackState 新增 selfUnitIndex/selfUnits/opponentUnits，均可缺省解码；存档标签推进至 v50，无 DDL 变更）。
     /// v72：新战斗流派特质、护盾、三门神通与六符矩阵（actionQueue 战斗快照新增 shield/lastShanshenbuTriggerAtSeconds/lastDirectDamageAtSeconds、combat 分段新增 talismanCooldowns，均可缺省解码；存档标签推进至 v51，无 DDL 变更）。
     /// v73：追忆副本专属核心装备品阶调整与四大机制特效（actionQueue 战斗快照新增 lastEleiTriggerAtSeconds/starfallTriggered，均可缺省解码；存档标签推进至 v52，无 DDL 变更）。
+    /// v74：角色配装与行动切换；队伍成员绑定准备代次和私有配装，队伍会话记录使用的准备代次；存档标签推进至 v53。
     /// </summary>
-    public const int Version = 73;
+    public const int Version = 74;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """
@@ -742,7 +743,9 @@ public static class PostgresSchema
         -- 组队讨伐就绪标记（总纲 §21.13）：成员自开关，离队/被踢即随成员行删除。
         ready boolean NOT NULL DEFAULT false,
         -- 秘境副本助战标记（总纲 §30.5.3）：助战成员不扣体力不拿收益，照常参战。
-        assist_mode boolean NOT NULL DEFAULT false
+        assist_mode boolean NOT NULL DEFAULT false,
+        preparation_generation uuid NOT NULL DEFAULT gen_random_uuid(),
+        ready_preset jsonb NULL
     );
     CREATE INDEX IF NOT EXISTS ix_party_members_party ON social.party_members(party_id);
 
@@ -768,6 +771,8 @@ public static class PostgresSchema
         session_id varchar(64) PRIMARY KEY,
         party_id uuid NOT NULL,
         spec jsonb NOT NULL,
+        preparation_generations jsonb NOT NULL DEFAULT '{}'::jsonb,
+        opening_order bigint GENERATED ALWAYS AS IDENTITY,
         started_at timestamptz NOT NULL,
         runtime_state jsonb NULL,
         state_version bigint NOT NULL DEFAULT 0 CHECK (state_version >= 0),
@@ -1066,7 +1071,7 @@ public static class PostgresSchema
     INSERT INTO platform.schema_version(version, applied_at)
     VALUES (19, now()), (20, now()), (21, now()), (22, now()), (23, now()), (24, now()),
         (25, now()), (26, now()), (27, now()), (28, now()), (29, now()), (30, now()), (31, now()), (32, now()), (33, now()), (34, now()), (35, now()), (36, now()), (37, now()), (38, now()),
-        (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now())
+        (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now()), (74, now())
     ON CONFLICT (version) DO NOTHING;
     """;
 }

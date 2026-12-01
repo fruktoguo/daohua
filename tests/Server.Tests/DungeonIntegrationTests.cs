@@ -207,7 +207,7 @@ public sealed class DungeonSocialPostgresIntegrationTests
         Assert.Equal(5, loaded.Profile.DungeonRepeatCount);
         Assert.False(loaded.Profile.PvpEnabled);
 
-        // 2. 成员入队、切助战模式、全员准备后模拟自然终局复位全员 ready = false
+        // 2. 成员入队、切助战模式；结束当前准备代次不会误清助战。
         await repo.TryJoinPartyAsync(partyId, memberId, now.AddSeconds(1));
         Assert.True(await repo.TrySetPartyMemberAssistAsync(memberId, true));
         await repo.TrySetPartyMemberReadyAsync(leaderId, true);
@@ -219,10 +219,14 @@ public sealed class DungeonSocialPostgresIntegrationTests
         Assert.True(memberRow.AssistMode);
         Assert.All(beforeReset.Members, m => Assert.True(m.Ready));
 
-        await repo.ResetPartyMembersReadyAsync(partyId);
+        foreach (var prepared in beforeReset.Members)
+            Assert.True(await repo.TrySetPartyMemberReadyAsync(prepared.PlayerId, partyId,
+                prepared.PreparationGeneration, false, null));
         var afterReset = await repo.GetPartyAsync(partyId);
         Assert.NotNull(afterReset);
         Assert.All(afterReset!.Members, m => Assert.False(m.Ready));
+        Assert.DoesNotContain(afterReset.Members, m => beforeReset.Members
+            .Any(old => old.PlayerId == m.PlayerId && old.PreparationGeneration == m.PreparationGeneration));
         // 复位就绪不应误清助战标记
         Assert.True(Assert.Single(afterReset.Members, m => m.PlayerId == memberId).AssistMode);
     }

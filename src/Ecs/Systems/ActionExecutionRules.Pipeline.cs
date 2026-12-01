@@ -257,7 +257,7 @@ internal static partial class ActionExecutionRules
         if (e.PreparedAction is not { } action || e.Definition is not { ExecutionKind: ActionExecutionKind.Travel } definition
             || e.FrameTarget < NextBoundaryAt(e)) return;
         e.RemainingSeconds = AdvanceTravelBoundary(e.Player, action, definition, e.Catalog,
-            e.WindowStart, e.WindowEnd, e.RemainingSeconds, e.Core);
+            e.WindowStart, e.WindowEnd, e.RemainingSeconds, e.Core, e.WorkingWallet);
         e.Cursor = e.WindowStart.AddSecondsExact(e.WindowElapsedSeconds - e.RemainingSeconds);
         e.PreparedAction = null;
         e.Definition = null;

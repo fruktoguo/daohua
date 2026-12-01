@@ -61,7 +61,9 @@ public static class TimedActionDurationRules
         ActionDefinition definition,
         GameDataCatalog? gameData,
         AssetWallet? assets,
-        IReadOnlyDictionary<AssetKey, double>? deltas = null)
+        IReadOnlyDictionary<AssetKey, double>? deltas = null,
+        IReadOnlyList<PlayerEquipmentSlot>? candidateEquipment = null,
+        IReadOnlyList<AutoUseSlotState>? candidateAutoUse = null)
     {
         int? targetLevel = null;
         if (definition.Kind == ActionKind.Enhancement && !SecretArtRules.IsSecretArtAction(definition.Id.Value))
@@ -85,14 +87,14 @@ public static class TimedActionDurationRules
             targetLevel = current >= 0 ? current + 1 : null;
         }
 
-        var consumableSpeed = EffectiveConsumableSpeedRatio(player.Settings.AutoUseSlots, definition, gameData);
+        var consumableSpeed = EffectiveConsumableSpeedRatio(candidateAutoUse ?? player.Settings.AutoUseSlots, definition, gameData);
         return CalculateCore(
             ResolveBaseDuration(definition, action.Intent.TargetItemId, gameData),
             definition.Kind,
             definition.Technique,
             player.World.EffectiveNodeBuildingEffects,
             player.Loadout.TechniqueExperiences,
-            player.Loadout.Equipment,
+            candidateEquipment ?? player.Loadout.Equipment,
             gameData,
             targetLevel,
             player.Progression.HeavenGate.EffectiveValues,

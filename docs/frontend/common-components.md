@@ -90,6 +90,8 @@
 
 ## 5. 面板二级导航与子选项卡 (Panel Sub-Tabs Navigation)
 
+- **配装预设与行动选择**：[`LoadoutPresetPanel.tsx`](../../frontend/src/components/LoadoutPresetPanel.tsx) 沿用战场装配分组、实体瓦片、功法／物品网格；配装与模拟器复用 [`TraitSelectionList.tsx`](../../frontend/src/components/TraitSelectionList.tsx) 编辑特质；个人行动及队伍本人就绪使用 [`ActionLoadoutSelect.tsx`](../../frontend/src/components/ActionLoadoutSelect.tsx)，配装耗材栏域和队伍表单复用 [`DropdownSelect.tsx`](../../frontend/src/components/DropdownSelect.tsx)。
+
 - **适用场景**：
   - 面板主分类下的二级切换栏（如内视根基下的「六维」与「基础」切换，采用紧凑暗墨胶囊按键与金色微光高亮）。
   - **坊市多级分类子导航与多维筛选体系 (`MarketBrowseGrid`)**：一级主 Tab 为（全部/材料/装备/消耗品/功法）。材料保留 `.insight-sub-tabs` 二级子分类（灵材/矿石/异材/精材），并叠加稀有度筛选。全部品类共用 `.filter-bar` 多维筛选栏：桌面横屏下每个维度为「任意 + 互斥选项」单选 Toggle（`.option-toggle-group` + `OptionToggle` 公共组件，首项「任意」表示该维不过滤），维度间 AND 联合；**竖屏或窄屏模式（`(orientation: portrait), (max-width: 960px)`）下通过 `FilterDimension` 自动将一级品类、材料子分类及全部筛选维度收拢为紧凑原生下拉框（`.filter-grade-field` + `.filter-grade-select`）**，并与「搜索框 + 角标模式切换」单行工具栏（`.market-browse.is-compact`）协同释放物品网格纵向空间；品阶为跨品类全局原生下拉（`.filter-grade-select`，`0` 表示任意，1~8 阶对应品质档）。装备维度为类型（物理/法术/防御）与部位（六部位 + 工具），选中「工具」时类型下拉/Toggle 自动置灰禁用并在过滤中忽略类型维度；消耗品维度为战斗药品/战斗通用/技艺；功法维度为门类/伤害大类/载体形式。筛选状态常驻 `useMarketStore`。

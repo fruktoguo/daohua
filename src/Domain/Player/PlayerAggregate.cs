@@ -543,6 +543,8 @@ public sealed class PlayerSettingsState
     public bool QueuePaused { get; set; }
     /// <summary>各行动类型绑定的丹药/补给品自动使用槽位配置</summary>
     public List<AutoUseSlotState> AutoUseSlots { get; } = [];
+    /// <summary>已实际接手且应用配装的行动实例；另一行动接手后清除。</summary>
+    public Guid? AppliedPresetActionId { get; set; }
     /// <summary>改名冷却截止时刻（Unix 秒）；0 表示未冷却。</summary>
     public double RenameCooldownUntilUnixSeconds { get; set; }
     /// <summary>新手引导里程碑下标（见 <see cref="TutorialSteps"/>；服务端权威推进，达到终态后不再回退）</summary>
@@ -742,7 +744,8 @@ public sealed record ActionIntent(
     string? AnchorNodeId = null,
     string? TargetItemId = null,
     string? AuxItemId = null,
-    int Difficulty = 0)
+    int Difficulty = 0,
+    PlayerLoadoutPresetConfig? LoadoutPreset = null)
 {
 }
 
@@ -1649,6 +1652,7 @@ public sealed partial class PlayerAggregate
             for (var aIdx = 1; aIdx < Loadout.AbilitySlots.Count; aIdx++)
             {
                 if (!string.Equals(Loadout.AbilitySlots[aIdx].AbilityId, itemId, StringComparison.Ordinal)) continue;
+                PlayerLoadoutPresets.PreserveUnidentifiedWaves(this);
                 Loadout.AbilitySlots[aIdx] = new PlayerAbilitySlot(null, 1);
                 Touch(PlayerSectionKind.Loadout);
                 clearedDuplicate = true;

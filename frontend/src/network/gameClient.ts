@@ -116,7 +116,7 @@ export class GameClient {
   /** 最近一次登记的单位详情观察目标；重连握手完成后按原样重放，恢复按需属性投影。 */
   private lastInspectTarget: { side: 'enemy' | 'ally'; index: number } | null = null
   /** 待处理请求计时器；连接关闭后保留元数据，避免把可能已执行的命令静默判定为失败。 */
-  private readonly pendingRequests = new Map<string, number>()
+  private readonly pendingRequests = new Map<string, { timer: number; onResult?: (ok: boolean) => void }>()
   private readonly pendingChatSends = new Map<string, { finish: (ok: boolean) => void; timer: number }>()
   /** 手动测速与周期探活共用一份在途探测。 */
   private pendingPing: { requestId: string; sentAt: number; timer: number } | undefined
@@ -433,7 +433,7 @@ export class GameClient {
    */
   private readonly zongmenRequests = new Set<string>()
 
-  sendCommand<T extends object>(command: string, payload: T, expectedStateVersion = 0): boolean {
+  sendCommand<T extends object>(command: string, payload: T, expectedStateVersion = 0, onResult?: (ok: boolean) => void): boolean {
     if (!command || command.length > 96) {
       useGameStore.getState().setNotice(getT()('common.net.invalidCommand'))
       return false
@@ -452,14 +452,8 @@ export class GameClient {
         payload: commandPayload,
         expectedStateVersion,
       }))
-      this.awaitingReconnectRequests.delete(requestId)
       if (command.startsWith('zongmen.')) this.zongmenRequests.add(requestId)
-      this.pendingRequests.set(requestId, window.setTimeout(() => {
-        if (!this.pendingRequests.delete(requestId)) return
-        this.awaitingReconnectRequests.add(requestId)
-        if (this.zongmenRequests.delete(requestId)) window.dispatchEvent(new Event('daohua:zongmen-result'))
-        useGameStore.getState().setNotice(getT()('common.net.requestTimeout'))
-      }, GameClient.REQUEST_TIMEOUT_MS))
+      this.trackRequest(requestId, onResult)
       return true
     } catch {
       useGameStore.getState().setNotice(getT()('common.net.queueOffline'))
@@ -537,7 +531,10 @@ export class GameClient {
       interaction?: string | null
       assistMode?: boolean | null
       douDiZhuTier?: number | null
+      presetId?: string | null
+      preparationGeneration?: string | null
     },
+    onResult?: (ok: boolean) => void,
   ): boolean {
     const socket = this.ensureOpenSocket()
     if (!socket) return false
@@ -557,16 +554,13 @@ export class GameClient {
       ...(extras?.interaction ? { interaction: extras.interaction } : {}),
       ...(extras?.assistMode !== undefined ? { assistMode: extras.assistMode } : {}),
       ...(extras?.douDiZhuTier !== undefined && extras.douDiZhuTier !== null ? { douDiZhuTier: extras.douDiZhuTier } : {}),
+      ...(extras?.presetId ? { presetId: extras.presetId } : {}),
+      ...(extras?.preparationGeneration ? { preparationGeneration: extras.preparationGeneration } : {}),
     }
     if (!this.trySend(socket, WireMessageType.SocialAction, requestId, payload)) return false
     // 社交成功应答是带 requestId 的 SocialState（必达）、失败是 Error 帧：登记超时计时器做兜底，
     // 超时仅提示——状态由重连全量握手或下一次 StateChanged 广播最终一致。
-    this.awaitingReconnectRequests.delete(requestId)
-    this.pendingRequests.set(requestId, window.setTimeout(() => {
-      if (!this.pendingRequests.delete(requestId)) return
-      this.awaitingReconnectRequests.add(requestId)
-      useGameStore.getState().setNotice(getT()('common.net.requestTimeout'))
-    }, GameClient.REQUEST_TIMEOUT_MS))
+    this.trackRequest(requestId, onResult)
     return true
   }
 
@@ -798,10 +792,29 @@ export class GameClient {
     request.finish(ok)
   }
 
+  /** UI 只在配对的权威回执到达时确认成功；失败、超时或断线仅结束等待。 */
+  private trackRequest(requestId: string, onResult?: (ok: boolean) => void): void {
+    this.awaitingReconnectRequests.delete(requestId)
+    const timer = window.setTimeout(() => {
+      this.finishRequest(requestId, false)
+      this.awaitingReconnectRequests.add(requestId)
+      if (this.zongmenRequests.delete(requestId)) window.dispatchEvent(new Event('daohua:zongmen-result'))
+      useGameStore.getState().setNotice(getT()('common.net.requestTimeout'))
+    }, GameClient.REQUEST_TIMEOUT_MS)
+    this.pendingRequests.set(requestId, { timer, onResult })
+  }
+
+  private finishRequest(requestId: string, ok: boolean): void {
+    const request = this.pendingRequests.get(requestId)
+    if (!request) return
+    window.clearTimeout(request.timer)
+    this.pendingRequests.delete(requestId)
+    request.onResult?.(ok)
+  }
+
   private clearPendingRequests(): void {
     for (const id of this.pendingChatSends.keys()) this.finishChatSend(id, false)
-    for (const timer of this.pendingRequests.values()) window.clearTimeout(timer)
-    this.pendingRequests.clear()
+    for (const id of this.pendingRequests.keys()) this.finishRequest(id, false)
     if (this.zongmenRequests.size > 0) {
       this.zongmenRequests.clear()
       window.dispatchEvent(new Event('daohua:zongmen-result'))
@@ -810,9 +823,8 @@ export class GameClient {
 
   private markPendingRequestsAwaitingReconnect(): void {
     for (const id of this.pendingChatSends.keys()) this.finishChatSend(id, false)
-    for (const [requestId, timer] of this.pendingRequests) {
-      window.clearTimeout(timer)
-      this.pendingRequests.delete(requestId)
+    for (const requestId of this.pendingRequests.keys()) {
+      this.finishRequest(requestId, false)
       this.awaitingReconnectRequests.add(requestId)
     }
     if (this.zongmenRequests.size > 0) {
@@ -944,11 +956,6 @@ export class GameClient {
             if (authoritative) throw new Error('命令回执与信封不匹配。')
             return
           }
-          const timer = this.pendingRequests.get(result.requestId)
-          if (timer !== undefined) {
-            window.clearTimeout(timer)
-            this.pendingRequests.delete(result.requestId)
-          }
           this.awaitingReconnectRequests.delete(result.requestId)
           if (this.zongmenRequests.delete(result.requestId)) window.dispatchEvent(new Event('daohua:zongmen-result'))
           // 超 15s 晚到的回执仍要合入快照：pending 计时器只负责超时提示，资产差额仅由回执
@@ -975,6 +982,7 @@ export class GameClient {
             throw new Error('命令回执快照形态无效。')
           }
           if (result.message) useGameStore.getState().setNotice(result.message)
+          this.finishRequest(result.requestId, result.succeeded)
           if (result.succeeded && result.data && typeof result.data === 'object') {
             const custom = result.data as Record<string, unknown>
             if (Array.isArray(custom.awakenedTraits) && custom.awakenedTraits.length > 0) {
@@ -998,9 +1006,7 @@ export class GameClient {
           useSocialStore.getState().failCardRequest(error.requestId ?? envelope.requestId, error.code)
           this.finishChatSend(envelope.requestId, false)
           if (error.requestId) {
-            const timer = this.pendingRequests.get(error.requestId)
-            if (timer !== undefined) window.clearTimeout(timer)
-            this.pendingRequests.delete(error.requestId)
+            this.finishRequest(error.requestId, false)
             this.awaitingReconnectRequests.delete(error.requestId)
             if (this.zongmenRequests.delete(error.requestId)) {
               window.dispatchEvent(new Event('daohua:zongmen-result'))
@@ -1053,14 +1059,12 @@ export class GameClient {
         case WireMessageType.SocialState: {
           const state = decodeJsonPayload<SocialStateDto>(envelope)
           // 带 requestId 的应答即社交指令成功回执：配对清除超时计时器；主动推送无 requestId。
-          if (state?.requestId) {
-            const timer = this.pendingRequests.get(state.requestId)
-            if (timer !== undefined) window.clearTimeout(timer)
-            this.pendingRequests.delete(state.requestId)
-            this.awaitingReconnectRequests.delete(state.requestId)
-          }
           if (!state) throw new Error('社交状态载荷无效。')
           useSocialStore.getState().applyState(state)
+          if (state.requestId === envelope.requestId) {
+            this.finishRequest(state.requestId, true)
+            this.awaitingReconnectRequests.delete(state.requestId)
+          }
           appliedBusinessPayload = true
           break
         }

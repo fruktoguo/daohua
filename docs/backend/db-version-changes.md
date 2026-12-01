@@ -759,3 +759,22 @@
   - 推进 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 的 `schema_version` 由 `51 -> 52`；
   - `INSERT INTO platform.schema_version(version, applied_at) VALUES (73, now()) ON CONFLICT (version) DO NOTHING`。
 - 【离线脚本 / 人工步骤】：无。
+
+## v73 -> v74
+
+- **关联任务**：`TASK-20261201-02`（角色配装预设与个人／组队开场）
+- **数据库与存档版本**：数据库 `73 -> 74`；玩家载荷 `52 -> 53`；协议读者地板升为 `53`：旧客户端不携带就绪代次，须同版更新。
+
+### 1. 变了什么
+
+- 装配段新增本人预设，行动意图保存选定时的装配配置，设置段记录已应用预设的实际执行实例；单人远征存储本波技能身份。
+- `social.party_members` 增准备代次与私有配装；`social.party_sessions` 记录本局引用的准备代次及同刻开场次序，开场应用结果随既有成员回执持久化。
+
+### 2. 是否需要处理存量数据
+
+- 旧玩家分段字段可缺省解码，仅更新三处 `schema_version`，不改载荷或校验和。
+- 活跃旧会话无需换装，迁移以其已冻结成员当前尚就绪的准备代次填充终局复位依据。
+
+### 3. 如果要处理，怎么处理
+
+- 执行 `migrations/0074_v73_to_v74.sql`。该脚本事务内加列、回填活跃会话、更新标签并登记 `74`，可幂等重试；没有重置玩家数据的步骤。

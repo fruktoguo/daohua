@@ -7,7 +7,7 @@ public sealed record ActionParticipationTimedStats(double AtUnixSeconds, PlayerS
 
 /// <summary>
 /// 唯一会话推演生成的成员投影。资产、经验与账本为增量，战斗资源及展示态为终值；
-/// 不包含个人设置、实时装备或整个玩家聚合，消费不能覆盖玩家期间的其他操作。
+/// 仅首批可携带私有开场配装裁决；后续批次不包含个人配置或整个玩家聚合。
 /// </summary>
 public sealed record ActionParticipationMemberSettlement(
     string SessionId,
@@ -32,7 +32,8 @@ public sealed record ActionParticipationMemberSettlement(
     IReadOnlyList<DuelStagedItem>? StagedItems = null,
     IReadOnlyList<SessionConsumableSlot>? ConsumableSlots = null,
     int? TiliValue = null,
-    double? TiliUpdatedAtUnixSeconds = null);
+    double? TiliUpdatedAtUnixSeconds = null,
+    PlayerLoadoutPresetApplication? OpeningLoadout = null);
 
 /// <summary>
 /// 队伍会话的恢复检查点：冻结输入与唯一远征态共同恢复战斗，成员不持有可执行副本。

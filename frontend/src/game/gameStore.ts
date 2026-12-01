@@ -189,7 +189,7 @@ interface GameStore {
 /** 单组自动消耗槽位数（技艺各栏与战斗栏的单组均为 3 槽）。 */
 const AUTO_USE_SLOT_COUNT = 3
 /** 战斗装配的功法槽位下限（1 内功心法位 + 4 术法位；服务端扩容时取 max 保留）。 */
-const COMBAT_ABILITY_SLOT_COUNT = 5
+export const COMBAT_ABILITY_SLOT_COUNT = 5
 
 /** 槽位分组按下标位置判定：战斗栏域前 3 槽为药品栏，其余槽位（含非战斗栏域全部）为通用栏。 */
 function autoUseSlotGroup(bar: AutoUseBarType, index: number): AutoUseSlot['group'] {

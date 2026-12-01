@@ -51,6 +51,33 @@ public sealed record ParticipationSessionEconomyCommit(
     EconomyTransactionRequest? Transaction,
     IReadOnlyList<AssetBalanceRecord> ReadSet);
 
+/// <summary>开场采集的本人状态、收件箱和钱包证据；实际换装结果只写入该成员的首批收件箱。</summary>
+public sealed record ParticipationOpeningMember(
+    Guid PlayerId, Guid PreparationGeneration, bool AssistMode, long StateVersion,
+    IReadOnlyList<ParticipationInboxReceipt> Pending, IReadOnlyList<AssetBalanceRecord> EquipmentBalances,
+    PlayerLoadoutPresetApplication? Loadout);
+
+/// <summary>候选开场证据，不属于公开的冻结战斗规格。</summary>
+public sealed record ParticipationSessionOpening(PartyRecord Party, Guid OwnerInstanceId,
+    IReadOnlyList<ParticipationOpeningMember> Members);
+
+/// <summary>在玩家命令及个人推进互斥的边界内固定成员，并把在线权威状态提交到耐久队列。</summary>
+public interface IPartyOpeningPlayerBoundary
+{
+    ValueTask<PartyOpeningPlayerLease> AcquirePartyOpeningPlayersAsync(
+        IReadOnlyCollection<Guid> playerIds, CancellationToken cancellationToken);
+}
+
+/// <summary>玩家门在会话持久提交并登记收件箱提示后释放，不能覆盖开场投递。</summary>
+public sealed record PartyOpeningPlayerLease(Guid OwnerInstanceId, IDisposable Gate) : IDisposable
+{
+    public void Dispose() => Gate.Dispose();
+}
+
+/// <summary>开场候选证据发生变化，必须重新读取成员后再试。</summary>
+public sealed class ParticipationOpeningConflictException(string sessionId)
+    : InvalidOperationException($"组队开场证据已变化 session={sessionId}。");
+
 /// <summary>权威会话检查点与成员结算收件箱的持久化边界。</summary>
 public interface IParticipationSessionStore
 {
@@ -87,11 +114,25 @@ public interface IParticipationSessionStore
         ParticipationSessionEconomyCommit? economy = null, IReadOnlyList<ParticipationInboxItem>? inbox = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>组队正式开场：在同一事务复核准备、成员状态及装备持有证据。</summary>
+    ValueTask<ActionParticipationSessionRecord> CreateOrInitializeAsync(ActionParticipationSessionRecord session,
+        ParticipationSessionEconomyCommit? economy, IReadOnlyList<ParticipationInboxItem> inbox,
+        ParticipationSessionOpening opening, CancellationToken cancellationToken)
+        => throw new NotSupportedException("会话仓储未支持组队开场证据。");
+
     /// <summary>按版本原子保存检查点、工作钱包实耗与成员结算；版本、余额读集冲突或已散场时返回 false。</summary>
     ValueTask<bool> CommitAdvanceAsync(string sessionId, long expectedVersion, string stateJson,
         DateTimeOffset lastSimulatedAt, IReadOnlyList<ParticipationInboxItem> inbox,
         DateTimeOffset? endedAt = null, string? endReason = null,
         ParticipationSessionEconomyCommit? economy = null, CancellationToken cancellationToken = default);
+
+    /// <summary>秘境自然终局额外在同一事务复位本局使用的成员准备代次。</summary>
+    ValueTask<bool> CommitAdvanceAsync(string sessionId, long expectedVersion, string stateJson,
+        DateTimeOffset lastSimulatedAt, IReadOnlyList<ParticipationInboxItem> inbox,
+        DateTimeOffset? endedAt, string? endReason, ParticipationSessionEconomyCommit? economy,
+        bool resetDungeonPreparation, CancellationToken cancellationToken)
+        => CommitAdvanceAsync(sessionId, expectedVersion, stateJson, lastSimulatedAt, inbox,
+            endedAt, endReason, economy, cancellationToken);
 
     /// <summary>按会话与结算序号读取成员未消费结算。</summary>
     ValueTask<IReadOnlyList<ParticipationInboxItem>> LoadPendingAsync(Guid playerId, CancellationToken cancellationToken = default);

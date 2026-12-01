@@ -41,6 +41,7 @@ import type {
   ExpeditionProgress,
   InventoryItem,
   LinggenValues,
+  LoadoutPreset,
   MonsterDropDefinition,
   NearbyMonsterDefinition,
   NodeBuilding,
@@ -991,6 +992,40 @@ function mapTriggers(value: unknown): CombatTrigger[] {
   })
 }
 
+function mapPresets(value: unknown): LoadoutPreset[] {
+  if (value == null) return []
+  if (!Array.isArray(value)) throw new Error('配装预设载荷必须是数组。')
+  return value.map(entry => {
+    const preset = requiredObject(entry, 'preset')
+    const config = requiredObject(preset.config, 'preset.config')
+    if (!Array.isArray(config.equipment) || !Array.isArray(config.abilitySlots) || !Array.isArray(config.autoUseSlots))
+      throw new Error('配装槽位载荷无效。')
+    return {
+      id: identifierValue(preset.id, 'preset.id'),
+      name: identifierValue(preset.name, 'preset.name'),
+      config: {
+        equipment: config.equipment.map(entry => {
+          const row = requiredObject(entry, 'preset.equipment')
+          return { slot: identifierValue(row.slot, 'preset.equipment.slot'), itemId: identifierValue(row.itemId, 'preset.equipment.itemId'),
+            enhancementLevel: finiteNumber(row.enhancementLevel, 'preset.equipment.enhancementLevel') }
+        }),
+        abilitySlots: config.abilitySlots.map(entry => optionalString(entry, 'preset.abilitySlot')),
+        traitIds: requiredStrings(config.traitIds, 'preset.traitIds'),
+        autoUseSlots: config.autoUseSlots.map(entry => {
+          const row = requiredObject(entry, 'preset.autoUseSlot')
+          return { actionType: enumValue(row.actionType, AUTO_USE_BARS, 'preset.autoUseSlot.actionType'),
+            group: enumValue(row.group, ['general', 'potion'] as const, 'preset.autoUseSlot.group'),
+            slotIndex: finiteNumber(row.slotIndex, 'preset.autoUseSlot.slotIndex'),
+            itemId: identifierValue(row.itemId, 'preset.autoUseSlot.itemId'),
+            quantity: finiteNumber(row.quantity, 'preset.autoUseSlot.quantity'), enabled: row.enabled === true }
+        }),
+        abilityTriggers: mapAbilityTriggers(config.abilityTriggers, 'preset.abilityTriggers'),
+        consumableTriggers: mapAbilityTriggers(config.consumableTriggers, 'preset.consumableTriggers'),
+      },
+    }
+  })
+}
+
 function mapLoadout(value: unknown): CombatLoadout {
   const row = requiredObject(value, 'loadout')
   const core = requiredObject(row.coreAttributes, 'loadout.coreAttributes')
@@ -1027,6 +1062,7 @@ function mapLoadout(value: unknown): CombatLoadout {
     abilityTriggers: mapAbilityTriggers(row.abilityTriggers, 'loadout.abilityTriggers'),
     // 消耗品触发条件按物品 ID 挂接；缺省空对象。与功法同构：键存在即覆盖配表默认（空数组 = 恒可用）。
     consumableTriggers: mapAbilityTriggers(row.consumableTriggers, 'loadout.consumableTriggers'),
+    presets: mapPresets(row.presets),
   }
 }
 

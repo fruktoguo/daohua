@@ -233,7 +233,8 @@ public static class PlayerActionQueueRules
                         (work.Player.World.EdgeId is null ? work.Player.World.NodeId : null),
                     intent.TargetItemId,
                     intent.AuxItemId,
-                    intent.Difficulty);
+                    intent.Difficulty,
+                    intent.LoadoutPreset);
                 work.Action = new(instanceId, normalized, mutation.At)
                     { Travel = mutation.Travel, Participation = mutation.Participation };
                 // 插队顶替会移除同类远征行动（或将原队首远征压入次位）：若原先队首正处零血倒地，
@@ -374,7 +375,8 @@ public static class PlayerActionQueueRules
                 actions.Add(work.Action!);
                 break;
             case PlayerActionQueueMutationKind.EnqueuePriority:
-                if (work.Mutation.Travel is not null || actions.Any(a => a.Intent.ActionId == work.Action!.Intent.ActionId && a.Expedition is not null))
+                if (work.Mutation.Participation is null
+                    && (work.Mutation.Travel is not null || actions.Any(a => a.Intent.ActionId == work.Action!.Intent.ActionId && a.Expedition is not null)))
                     for (var i = actions.Count - 1; i >= 0; i--)
                         if (actions[i].Intent.ActionId == work.Action!.Intent.ActionId)
                         {

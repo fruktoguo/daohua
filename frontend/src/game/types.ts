@@ -1904,6 +1904,34 @@ export interface ConsumableSlot {
 /**
  * 玩家战斗装配方案
  */
+export interface LoadoutPresetEquipment extends EquippedItem {
+  slot: string
+}
+
+export interface LoadoutPresetAutoUse {
+  actionType: AutoUseBarType
+  slotIndex: number
+  group: 'general' | 'potion'
+  itemId: string
+  quantity: number
+  enabled: boolean
+}
+
+export interface LoadoutPresetConfig {
+  equipment: LoadoutPresetEquipment[]
+  abilitySlots: (string | null)[]
+  traitIds: string[]
+  autoUseSlots: LoadoutPresetAutoUse[]
+  abilityTriggers?: Record<string, CombatTrigger[]>
+  consumableTriggers?: Record<string, CombatTrigger[]>
+}
+
+export interface LoadoutPreset {
+  id: string
+  name: string
+  config: LoadoutPresetConfig
+}
+
 export interface CombatLoadout {
   /** 六维根基等级：体魄 */
   staminaLevel: number
@@ -1938,6 +1966,8 @@ export interface CombatLoadout {
   abilityTriggers?: Record<string, CombatTrigger[]>
   /** 消耗品自动使用触发条件：itemId -> 条件列表（键存在即覆盖配表默认；空数组 = 无条件恒可用） */
   consumableTriggers?: Record<string, CombatTrigger[]>
+  /** 角色本人保存的命名装配，不属于当前穿戴。 */
+  presets?: LoadoutPreset[]
 }
 
 /**

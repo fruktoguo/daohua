@@ -419,6 +419,8 @@ export interface FloatingPopoverProps {
   className?: string
   /** 触发器包裹层额外 CSS 类名 */
   triggerClassName?: string
+  /** 点击触发器的可访问名称。 */
+  triggerLabel?: string
   /** 触发器标签类型，默认 'span' */
   triggerAs?: 'span' | 'div' | 'button'
   /** 是否启用 display: contents，使包裹层对父级 flex/grid 布局完全透明 */
@@ -501,6 +503,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       displayContents = false,
       interactive = true,
       stopClickPropagation = false,
+      triggerLabel,
       disabled = false,
       open: controlledOpen,
       onOpenChange,
@@ -956,6 +959,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       : children
 
     const triggerProps = {
+      'aria-label': triggerLabel,
       'aria-controls': isOpen ? id : undefined,
       'aria-expanded': isOpen,
       'aria-haspopup': 'dialog' as const,
@@ -974,7 +978,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
 
     // triggerAs="button" 必须显式声明 type="button"，避免位于 <form> 内时按默认 submit 行为误触表单提交
     const triggerElement = triggerAs === 'button' ? (
-      <button {...triggerProps} ref={anchorRef as RefObject<HTMLButtonElement>} type="button">
+      <button {...triggerProps} disabled={disabled} ref={anchorRef as RefObject<HTMLButtonElement>} type="button">
         {triggerContent}
       </button>
     ) : triggerAs === 'div' ? (

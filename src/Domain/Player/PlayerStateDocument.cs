@@ -135,7 +135,8 @@ public sealed record PlayerSettingsStateDocument(
     /// <summary>非同队修士是否可见角色名片配装详情（缺省开放）</summary>
     bool PublicLoadoutVisible = true,
     /// <summary>非公开配装时的付费查阅价格（0 表示完全隐藏，正整数表示支付灵石查阅至当日零点）</summary>
-    double LoadoutInspectPrice = 0d)
+    double LoadoutInspectPrice = 0d,
+    Guid? AppliedPresetActionId = null)
 {
     /// <summary>检查形象是否已解锁（女剑修与男剑修恒为已解锁）。</summary>
     public bool IsAvatarUnlocked(string? avatar)
@@ -163,7 +164,8 @@ public sealed record PlayerSettingsStateDocument(
             && RespawnPolicy == other.RespawnPolicy
             && Nullable.Equals(RespawnTargetPlayerId, other.RespawnTargetPlayerId)
             && PublicLoadoutVisible == other.PublicLoadoutVisible
-            && LoadoutInspectPrice.Equals(other.LoadoutInspectPrice);
+            && LoadoutInspectPrice.Equals(other.LoadoutInspectPrice)
+            && AppliedPresetActionId == other.AppliedPresetActionId;
     }
 
     public override int GetHashCode()
@@ -182,6 +184,7 @@ public sealed record PlayerSettingsStateDocument(
         hash.Add(RespawnTargetPlayerId);
         hash.Add(PublicLoadoutVisible);
         hash.Add(LoadoutInspectPrice);
+        hash.Add(AppliedPresetActionId);
         return hash.ToHashCode();
     }
 }
@@ -372,6 +375,7 @@ public sealed partial class PlayerAggregate
             && _cachedSettingsDoc.RespawnTargetPlayerId == Settings.RespawnTargetPlayerId
             && _cachedSettingsDoc.PublicLoadoutVisible == Settings.PublicLoadoutVisible
             && _cachedSettingsDoc.LoadoutInspectPrice.Equals(Settings.LoadoutInspectPrice)
+            && _cachedSettingsDoc.AppliedPresetActionId == Settings.AppliedPresetActionId
             && _cachedSettingsDoc.UnlockedAvatars != null
             && _cachedSettingsDoc.UnlockedAvatars.Count == Settings.UnlockedAvatars.Count
             && ReferenceEquals(_cachedSettingsDoc.AutoUseSlots, slots))
@@ -393,7 +397,8 @@ public sealed partial class PlayerAggregate
             Settings.RespawnPolicy,
             Settings.RespawnTargetPlayerId,
             Settings.PublicLoadoutVisible,
-            Settings.LoadoutInspectPrice);
+            Settings.LoadoutInspectPrice,
+            Settings.AppliedPresetActionId);
     }
 
     private AutoUseSlotState[] GetCachedAutoUseSlots()
@@ -607,6 +612,7 @@ public sealed partial class PlayerAggregate
         aggregate.Settings.LoopEnabled = state.Settings.LoopEnabled;
         aggregate.Settings.AutoTravelEnabled = state.Settings.AutoTravelEnabled;
         aggregate.Settings.QueuePaused = state.Settings.QueuePaused;
+        aggregate.Settings.AppliedPresetActionId = state.Settings.AppliedPresetActionId;
         aggregate.Settings.RenameCooldownUntilUnixSeconds = state.Settings.RenameCooldownUntilUnixSeconds;
         aggregate.Settings.TutorialStep = state.Settings.TutorialStep;
         aggregate.Settings.TutorialRewardsStep = state.Settings.TutorialRewardsStep;
@@ -778,6 +784,7 @@ public sealed partial class PlayerAggregate
         Settings.LoopEnabled = restored.Settings.LoopEnabled;
         Settings.AutoTravelEnabled = restored.Settings.AutoTravelEnabled;
         Settings.QueuePaused = restored.Settings.QueuePaused;
+        Settings.AppliedPresetActionId = restored.Settings.AppliedPresetActionId;
         Settings.RenameCooldownUntilUnixSeconds = restored.Settings.RenameCooldownUntilUnixSeconds;
         Settings.TutorialStep = restored.Settings.TutorialStep;
         Settings.TutorialRewardsStep = restored.Settings.TutorialRewardsStep;
@@ -925,7 +932,8 @@ public sealed partial class PlayerAggregate
         long TechniqueExperiencesVersion,
         long EquippedItemIdsVersion,
         long AbilityTriggersVersion,
-        long ConsumableTriggersVersion);
+        long ConsumableTriggersVersion,
+        long PresetsVersion);
     private sealed record SettingsCheckpoint(PlayerSettingsStateDocument State);
     private sealed record ActionQueueCheckpoint(QueuedActionState[] Actions);
     private sealed record DuelCheckpoint(
@@ -1003,13 +1011,14 @@ public sealed partial class PlayerAggregate
             Loadout.TechniqueExperiences.Version,
             Loadout.EquippedItemIds.Version,
             Loadout.AbilityTriggers.Version,
-            Loadout.ConsumableTriggers.Version),
+            Loadout.ConsumableTriggers.Version,
+            Loadout.Presets.Version),
         PlayerSectionKind.Settings => new SettingsCheckpoint(
             new PlayerSettingsStateDocument(Settings.Locale, Settings.NotificationsEnabled, Settings.LoopEnabled,
                 Settings.AutoTravelEnabled, Settings.AutoUseSlots.ToArray(), Settings.RenameCooldownUntilUnixSeconds,
                 Settings.QueuePaused, Settings.TutorialStep, Settings.TutorialRewardsStep, Settings.Avatar,
                 Settings.UnlockedAvatars.ToArray(), Settings.RespawnPolicy, Settings.RespawnTargetPlayerId,
-                Settings.PublicLoadoutVisible, Settings.LoadoutInspectPrice)),
+                Settings.PublicLoadoutVisible, Settings.LoadoutInspectPrice, Settings.AppliedPresetActionId)),
         PlayerSectionKind.ActionQueue => new ActionQueueCheckpoint(ExportActions()),
         PlayerSectionKind.Duel => new DuelCheckpoint(
             ExportDuel(), Duel.StructureVersion, Duel.StagedItems.Version, Duel.Reports.Version, Duel.ActionReports.Version),
@@ -1077,7 +1086,7 @@ public sealed partial class PlayerAggregate
                 Loadout.RestoreRevisionCounters(
                     data.CoreAttributesVersion, data.AbilitySlotsVersion, data.EquipmentVersion,
                     data.AbilityExperiencesVersion, data.TechniqueExperiencesVersion, data.AbilityTriggersVersion,
-                    data.ConsumableTriggersVersion);
+                    data.ConsumableTriggersVersion, data.PresetsVersion);
                 Loadout.EquippedItemIds.RestoreVersion(data.EquippedItemIdsVersion);
                 break;
             }
@@ -1089,6 +1098,7 @@ public sealed partial class PlayerAggregate
                 Settings.LoopEnabled = data.State.LoopEnabled;
                 Settings.AutoTravelEnabled = data.State.AutoTravelEnabled;
                 Settings.QueuePaused = data.State.QueuePaused;
+                Settings.AppliedPresetActionId = data.State.AppliedPresetActionId;
                 Settings.RenameCooldownUntilUnixSeconds = data.State.RenameCooldownUntilUnixSeconds;
                 Settings.TutorialStep = data.State.TutorialStep;
         Settings.TutorialRewardsStep = data.State.TutorialRewardsStep;

@@ -833,7 +833,19 @@ export const appZh = {
       inventory: '储物袋',
       equipment: '装备',
       abilities: '功法',
+      loadout: '配装',
       tabAria: '右侧功能切换',
+    },
+    loadout: {
+      back: '返回配装',
+      create: '创建配装',
+      editTraits: '选择特质',
+      empty: '尚无配装',
+      emptySlot: '空',
+      name: '配装名称',
+      none: '不使用',
+      save: '保存配装',
+      use: '使用配装',
     },
     // 储物袋物品操作（左键悬浮菜单 / 右键直接使用 / 数量处置弹窗）
     inventoryPanel: {

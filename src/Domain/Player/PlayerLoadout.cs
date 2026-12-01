@@ -143,7 +143,8 @@ public sealed record PlayerLoadoutDocument(
     IReadOnlyDictionary<string, double>? AbilityExperiences = null,
     IReadOnlyDictionary<string, double>? TechniqueExperiences = null,
     IReadOnlyDictionary<string, JsonElement[]>? AbilityTriggers = null,
-    IReadOnlyDictionary<string, JsonElement[]>? ConsumableTriggers = null);
+    IReadOnlyDictionary<string, JsonElement[]>? ConsumableTriggers = null,
+    IReadOnlyList<PlayerLoadoutPreset>? Presets = null);
 
 /// <summary>装配分段运行时状态（六维根骨、功法槽位、装备与技能经验）。</summary>
 public sealed partial class PlayerLoadoutState
@@ -180,11 +181,13 @@ public sealed partial class PlayerLoadoutState
     /// <summary>消耗品自定义触发条件，键为物品 ID 字符串；覆盖配表 consumable.triggers 出厂默认，
     /// 与功法触发条件同构（键存在即覆盖，空数组 = 显式无条件恒可用）。</summary>
     public VersionedDictionary<string, JsonElement[]> ConsumableTriggers { get; } = new();
+    /// <summary>角色私有的命名配装，不参与属性计算。</summary>
+    public VersionedList<PlayerLoadoutPreset> Presets { get; } = new();
 
     /// <summary>装配文档导出修订号：槽位/装备/技能经验/技艺经验/触发条件/六维任一写入严格增大。</summary>
     internal long ExportRevision =>
         AbilitySlots.Version + Equipment.Version + AbilityExperiences.Version + TechniqueExperiences.Version
-        + AbilityTriggers.Version + ConsumableTriggers.Version + CoreAttributesVersion;
+        + AbilityTriggers.Version + ConsumableTriggers.Version + Presets.Version + CoreAttributesVersion;
 
     /// <summary>导出可持久化装配文档；触发条件 JSON 做防御性深拷贝。
     /// 修订号未变时直接复用上轮文档（位级一致），仅在装配变更时才重新克隆触发器与字典。</summary>
@@ -200,7 +203,8 @@ public sealed partial class PlayerLoadoutState
             AbilityTriggers.Count == 0 ? null : AbilityTriggers.ToDictionary(
                 pair => pair.Key, pair => pair.Value.Select(trigger => trigger.Clone()).ToArray(), StringComparer.Ordinal),
             ConsumableTriggers.Count == 0 ? null : ConsumableTriggers.ToDictionary(
-                pair => pair.Key, pair => pair.Value.Select(trigger => trigger.Clone()).ToArray(), StringComparer.Ordinal));
+                pair => pair.Key, pair => pair.Value.Select(trigger => trigger.Clone()).ToArray(), StringComparer.Ordinal),
+            Presets.ToArray());
         _exportedDocument = document;
         _exportedRevision = ExportRevision;
         return document;
@@ -272,12 +276,18 @@ public sealed partial class PlayerLoadoutState
             foreach (var pair in document.ConsumableTriggers)
                 ConsumableTriggers[pair.Key] = pair.Value.Select(trigger => trigger.Clone()).ToArray();
         }
+        // 实时装配替换只提交槽位，不能覆盖已保存的配装。
+        if (document.Presets is not null)
+        {
+            Presets.Clear();
+            Presets.AddRange(document.Presets);
+        }
     }
 
     /// <summary>分段回滚检查点专用：把装配各输入源修订号写回备份值；调用方须先把内容恢复到与版本一致的状态。</summary>
     internal void RestoreRevisionCounters(long coreAttributesVersion, long abilitySlotsVersion, long equipmentVersion,
         long abilityExperiencesVersion, long techniqueExperiencesVersion = 0, long abilityTriggersVersion = 0,
-        long consumableTriggersVersion = 0)
+        long consumableTriggersVersion = 0, long presetsVersion = 0)
     {
         CoreAttributesVersion = coreAttributesVersion;
         AbilitySlots.RestoreVersion(abilitySlotsVersion);
@@ -286,6 +296,8 @@ public sealed partial class PlayerLoadoutState
         TechniqueExperiences.RestoreVersion(techniqueExperiencesVersion);
         AbilityTriggers.RestoreVersion(abilityTriggersVersion);
         ConsumableTriggers.RestoreVersion(consumableTriggersVersion);
+        Presets.RestoreVersion(presetsVersion);
+        _exportedDocument = null;
     }
 }
 
@@ -415,6 +427,7 @@ public sealed partial class PlayerAggregate
         IReadOnlyDictionary<string, JsonElement[]>? abilityTriggers = null,
         IReadOnlyDictionary<string, JsonElement[]>? consumableTriggers = null)
     {
+        PlayerLoadoutPresets.PreserveUnidentifiedWaves(this);
         Loadout.Restore(new(Loadout.CoreAttributes, abilities, equipment,
             AbilityTriggers: abilityTriggers, ConsumableTriggers: consumableTriggers));
         Loadout.EquippedItemIds.Clear();
@@ -454,6 +467,7 @@ public sealed partial class PlayerAggregate
         {
             var id = Loadout.AbilitySlots[i].AbilityId;
             if (id is null || !id.StartsWith("item.", StringComparison.Ordinal)) continue;
+            if (!changed) PlayerLoadoutPresets.PreserveUnidentifiedWaves(this);
             Loadout.AbilitySlots[i] = new PlayerAbilitySlot(null, 1);
             changed = true;
         }

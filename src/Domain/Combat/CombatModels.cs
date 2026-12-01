@@ -1472,6 +1472,8 @@ public sealed record CombatExpeditionState(
     /// 上方的 Player* 标量字段是面向协议展示的镜像，Combat 相位必须携带完整快照。
     /// </summary>
     public CombatantSnapshot? PlayerState { get; init; }
+    /// <summary>单人波开场的功法 ID、等级与自定义条件；恢复本波时读条和冷却仍绑定原功法。</summary>
+    public CombatWaveAbility[]? PlayerWaveAbilities { get; init; }
     /// <summary>
     /// 原地复活截止点（战斗时钟秒）：仅原地复活遭遇的倒地窗口内非空，
     /// 其余相位与存活状态必须为 null。倒地窗口内 Enemies 保持原波次阵容不拆场。
@@ -1531,6 +1533,7 @@ public sealed record CombatExpeditionState(
             && EqualityComparer<DuelPlaybackState>.Default.Equals(Duel, other.Duel)
             && DuelSeekFailed == other.DuelSeekFailed
             && EqualityComparer<CombatantSnapshot>.Default.Equals(PlayerState, other.PlayerState)
+            && CombatWaveAbility.Same(PlayerWaveAbilities, other.PlayerWaveAbilities)
             && Nullable.Equals(PlayerRespawnAtSeconds, other.PlayerRespawnAtSeconds)
             && IsPinned == other.IsPinned
             && OriginNodeId == other.OriginNodeId
@@ -1561,6 +1564,8 @@ public sealed record CombatExpeditionState(
         hash.Add(Duel);
         hash.Add(DuelSeekFailed);
         hash.Add(PlayerState);
+        if (PlayerWaveAbilities is not null)
+            foreach (var ability in PlayerWaveAbilities) hash.Add(ability.Slot);
         hash.Add(PlayerRespawnAtSeconds);
         hash.Add(IsPinned);
         hash.Add(OriginNodeId);

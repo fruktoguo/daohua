@@ -151,7 +151,8 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
             WHERE party_id = (SELECT party_id FROM social.party_members WHERE player_id = $1)
             """, playerId));
         batch.BatchCommands.Add(Command("""
-            SELECT m.player_id, p.display_name, m.ready, m.assist_mode
+            SELECT m.player_id, p.display_name, m.ready, m.assist_mode,
+                   CASE WHEN m.player_id = $1 THEN m.preparation_generation END
             FROM social.party_members m
             JOIN identity.players p ON p.player_id = m.player_id
             WHERE m.party_id = (SELECT party_id FROM social.party_members WHERE player_id = $1)
@@ -233,7 +234,8 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
 
             await reader.NextResultAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
-                members.Add(new PartyMemberRecord(reader.GetGuid(0), reader.GetString(1), reader.GetBoolean(2), reader.GetBoolean(3)));
+                members.Add(new PartyMemberRecord(reader.GetGuid(0), reader.GetString(1), reader.GetBoolean(2),
+                    reader.GetBoolean(3), reader.IsDBNull(4) ? Guid.Empty : reader.GetGuid(4)));
 
             await reader.NextResultAsync(cancellationToken);
             invitation = await reader.ReadAsync(cancellationToken)
@@ -415,7 +417,7 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
             openSlots = partyReader.GetInt16(8);
         }
         await using var membersCommand = new NpgsqlCommand("""
-            SELECT m.player_id, p.display_name, m.ready, m.assist_mode
+            SELECT m.player_id, p.display_name, m.ready, m.assist_mode, m.preparation_generation, m.ready_preset::text
             FROM social.party_members m
             JOIN identity.players p ON p.player_id = m.player_id
             WHERE m.party_id = $1
@@ -425,7 +427,10 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
         var members = new List<PartyMemberRecord>();
         await using var reader = await membersCommand.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
-            members.Add(new PartyMemberRecord(reader.GetGuid(0), reader.GetString(1), reader.GetBoolean(2), reader.GetBoolean(3)));
+            members.Add(new PartyMemberRecord(reader.GetGuid(0), reader.GetString(1), reader.GetBoolean(2),
+                reader.GetBoolean(3), reader.GetGuid(4), reader.IsDBNull(5) ? null
+                    : JsonSerializer.Deserialize<PlayerLoadoutPresetConfig>(reader.GetString(5), PersistenceJson.Options)
+                        ?? throw new InvalidDataException("已就绪成员的私有配装为空。")));
         return new PartyRecord(partyId, leaderId, profile, createdAt, members, openSlots);
     }
 
@@ -1241,15 +1246,40 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    /// <summary>切换本人队伍就绪标记（party.ready/unready）。</summary>
+    /// <inheritdoc />
+    public async ValueTask<bool> TrySetPartyMemberReadyAsync(Guid playerId, Guid partyId, Guid preparationGeneration,
+        bool ready, PlayerLoadoutPresetConfig? preset, CancellationToken cancellationToken = default)
+    {
+        await using var command = dataSource.CreateCommand("""
+            UPDATE social.party_members
+            SET ready = $4,
+                preparation_generation = CASE WHEN $4 THEN preparation_generation ELSE gen_random_uuid() END,
+                ready_preset = CASE WHEN NOT $4 THEN NULL WHEN ready THEN ready_preset ELSE $5 END
+            WHERE player_id = $1 AND party_id = $2 AND preparation_generation = $3
+            """);
+        command.Parameters.AddWithValue(playerId);
+        command.Parameters.AddWithValue(partyId);
+        command.Parameters.AddWithValue(preparationGeneration);
+        command.Parameters.AddWithValue(ready);
+        command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Jsonb,
+            Value = preset is null ? DBNull.Value : JsonSerializer.Serialize(preset, PersistenceJson.Options) });
+        return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
+    }
+
+    /// <summary>宿主测试装配可按当前名册提交无配装就绪；网络请求必须携带客户端观察到的代次。</summary>
     public async ValueTask<bool> TrySetPartyMemberReadyAsync(Guid playerId, bool ready, CancellationToken cancellationToken = default)
     {
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var command = new NpgsqlCommand(
-            "UPDATE social.party_members SET ready = $2 WHERE player_id = $1", connection);
-        command.Parameters.Add(new NpgsqlParameter { Value = playerId });
-        command.Parameters.Add(new NpgsqlParameter { Value = ready });
-        return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
+        await using var command = dataSource.CreateCommand(
+            "SELECT party_id, preparation_generation FROM social.party_members WHERE player_id = $1");
+        command.Parameters.AddWithValue(playerId);
+        Guid partyId, generation;
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+        {
+            if (!await reader.ReadAsync(cancellationToken)) return false;
+            partyId = reader.GetGuid(0);
+            generation = reader.GetGuid(1);
+        }
+        return await TrySetPartyMemberReadyAsync(playerId, partyId, generation, ready, null, cancellationToken);
     }
 
     /// <summary>切换本人秘境助战模式开关（party.assist）。</summary>
@@ -1261,16 +1291,6 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
         command.Parameters.Add(new NpgsqlParameter { Value = playerId });
         command.Parameters.Add(new NpgsqlParameter { Value = assistMode });
         return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
-    }
-
-    /// <summary>复位整队全员就绪标记为 false（秘境自然终局时调用）。</summary>
-    public async ValueTask ResetPartyMembersReadyAsync(Guid partyId, CancellationToken cancellationToken = default)
-    {
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var command = new NpgsqlCommand(
-            "UPDATE social.party_members SET ready = false WHERE party_id = $1", connection);
-        command.Parameters.Add(new NpgsqlParameter { Value = partyId });
-        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     /// <summary>

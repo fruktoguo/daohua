@@ -564,7 +564,7 @@ public static partial class SimulationEngine
             if (definition.ExecutionKind == ActionExecutionKind.Travel)
             {
                 AdvanceTravelAction(player, action, definition, gameData, from, target, ref remainingSeconds,
-                    ref events, ref completedActions, ref completedRepeats, ref idleSkillChanged);
+                    ref events, ref completedActions, ref completedRepeats, ref idleSkillChanged, assetBalances, deltas);
                 continue;
             }
             var actionAt = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds);
@@ -829,8 +829,10 @@ public static partial class SimulationEngine
         ref SimulationEventTail? events,
         ref double completedActions,
         ref double completedRepeats,
-        ref bool idleSkillChanged)
-        => DaoHua.Ecs.Systems.ActionExecutionRules.AdvanceTravelAction(player, action, definition, gameData, from, target, ref remainingSeconds, ref events, ref completedActions, ref completedRepeats, ref idleSkillChanged);
+        ref bool idleSkillChanged,
+        AssetWallet? wallet,
+        IReadOnlyDictionary<AssetKey, double>? deltas)
+        => DaoHua.Ecs.Systems.ActionExecutionRules.AdvanceTravelAction(player, action, definition, gameData, from, target, ref remainingSeconds, ref events, ref completedActions, ref completedRepeats, ref idleSkillChanged, wallet, deltas);
 
 
     internal static long CreateSeed(string encounterId, double completedRepeats)

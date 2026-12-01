@@ -38,7 +38,7 @@ internal static partial class ActionExecutionRules
             player.Resources.Hitpoints = 1;
             player.MarkDirty(PlayerSectionKind.Combat);
         }
-        if (TryStartActionCore(player, action, definition, gameData, assets, at, deltas, ref events))
+        if (TryStartActionCore(player, action, definition, gameData, assets, at, deltas, ref events, commitHandoff: false))
             return true;
         if (player.Actions.Count <= 1) return false;
         if (!player.Settings.LoopEnabled)
@@ -58,7 +58,8 @@ internal static partial class ActionExecutionRules
 
     internal static bool TryStartActionCore(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog? gameData, AssetWallet? assets,
-        DateTimeOffset at, Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events)
+        DateTimeOffset at, Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events,
+        bool commitHandoff = true)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.action.start");
         var availableHere = (definition.AllowedNodeIds is null || definition.AllowedNodeIds.Count == 0
@@ -83,6 +84,20 @@ internal static partial class ActionExecutionRules
             : definition.ExecutionKind == ActionExecutionKind.CombatEncounter
                 ? "条件不足，行动受阻。"
                 : "当前位置不允许执行该行动。";
+        var candidate = availableHere && hasInputs && hasFoundation && levelUnlocked
+            && definition.ExecutionKind != ActionExecutionKind.Travel
+            && (definition.ExecutionKind != ActionExecutionKind.Dungeon || action.Expedition?.DungeonEnergyCharged == true)
+            ? ResolveLoadoutHandoff(player, action, gameData, assets, deltas)
+            : null;
+        PlayerLoadoutState? candidateLoadout = null;
+        IReadOnlyList<AutoUseSlotState>? candidateAutoUse = null;
+        if (candidate is not null)
+        {
+            candidateLoadout = new PlayerLoadoutState();
+            candidateLoadout.Equipment.AddRange(candidate.Config.Equipment.Select(item => new PlayerEquipmentSlot(item.ItemId, item.EnhancementLevel)));
+            if (definition.ExecutionKind == ActionExecutionKind.Timed)
+                candidateAutoUse = PlayerLoadoutPresets.MergeAutoUse(player.Settings.AutoUseSlots, candidate.Config.AutoUseSlots);
+        }
         if (availableHere && hasInputs && definition.Kind == ActionKind.Enhancement)
         {
             if (definition.Id.Value == EnhancementRules.ActionId)
@@ -92,8 +107,8 @@ internal static partial class ActionExecutionRules
                 var techniqueLevel = TechniqueCatalog.LevelFor(
                     player.Loadout.TechniqueExperiences.TryGetValue(TechniqueCatalog.Enhancement, out var storedExp) ? storedExp : 0,
                     gameData?.RealmProgression);
-                var enhancementBonus = EnhancementRules.EffectiveEnhancementSuccessBonus(player.Settings.AutoUseSlots, gameData);
-                var prep = EnhancementRules.Resolve(player.Loadout, action.Intent, holdings, gameData, techniqueLevel,
+                var enhancementBonus = EnhancementRules.EffectiveEnhancementSuccessBonus(candidateAutoUse ?? player.Settings.AutoUseSlots, gameData);
+                var prep = EnhancementRules.Resolve(candidateLoadout ?? player.Loadout, action.Intent, holdings, gameData, techniqueLevel,
                         out var check, out var reason, action.EnhancementCurrentLevel, enhancementBonus,
                         player.Actions, action.Id);
                 if (prep is null)
@@ -118,7 +133,7 @@ internal static partial class ActionExecutionRules
             }
             else if (SecretArtRules.IsSecretArtAction(definition.Id.Value))
             {
-                if (!CheckSecretArtInputs(player, action, definition, gameData, assets, deltas, out _, out var reason))
+                if (!CheckSecretArtInputs(player, action, definition, gameData, assets, deltas, out _, out var reason, candidateLoadout))
                 {
                     availableHere = true;
                     hasInputs = false;
@@ -145,9 +160,41 @@ internal static partial class ActionExecutionRules
         // 讨伐跟随驻留地点：准入通过但远征遭遇不属于此地时，就地按新地点重锚续跑。
         if (definition.ExecutionKind == ActionExecutionKind.CombatEncounter && gameData is not null)
             CombatActionRules.ReanchorExpeditionIfMoved(player, action, definition, gameData);
+        if (commitHandoff && definition.ExecutionKind != ActionExecutionKind.Travel
+            && (definition.ExecutionKind != ActionExecutionKind.Dungeon || action.Expedition?.DungeonEnergyCharged == true)
+            && (definition.ExecutionKind != ActionExecutionKind.Timed
+                || candidate is null && player.Settings.AppliedPresetActionId is null
+                || TimedActionDurationRules.Calculate(player, action, definition, gameData, assets, deltas,
+                    candidateLoadout?.Equipment, candidateAutoUse) > 0))
+            CommitLoadoutHandoff(player, action, candidate, gameData, at, ref events);
         player.EnsureActionReport(action.Id, definition.Id, definition.Name, at);
         action.Status = ActionQueueStatus.Running;
         return true;
+    }
+
+    internal static PlayerLoadoutPresetApplication? ResolveLoadoutHandoff(IPlayerResourceContext player,
+        IPlayerActionState action, GameDataCatalog? gameData, AssetWallet? assets, IReadOnlyDictionary<AssetKey, double>? deltas)
+    {
+        if (action.Intent.LoadoutPreset is not { } preset || player.Settings.AppliedPresetActionId == action.Id || gameData is null)
+            return null;
+        return PlayerLoadoutPresets.Resolve(player, preset, gameData,
+            key => (assets?.Get(key) ?? 0d) + (deltas?.GetValueOrDefault(key) ?? 0d));
+    }
+
+    internal static void CommitLoadoutHandoff(IPlayerResourceContext player, IPlayerActionState action,
+        PlayerLoadoutPresetApplication? candidate, GameDataCatalog? gameData, DateTimeOffset at, ref SimulationEventTail? events)
+    {
+        if (candidate is not null)
+        {
+            PlayerLoadoutPresets.Apply(player, candidate);
+            ApplyResourceAttributes(player, gameData!);
+            PlayerLoadoutPresets.ObserveHandoff(player, action.Id);
+            if (candidate.Skipped.Count != 0)
+                (events ??= new()).Add(new SimulationEvent(at, "action.loadout-partial",
+                    $"配装已切换，部分条目不可用：{string.Join("、", candidate.Skipped)}。", action.Intent.ActionId));
+        }
+        else if (action.Intent.LoadoutPreset is null)
+            PlayerLoadoutPresets.ObserveHandoff(player, null);
     }
 
     /// <summary>
@@ -955,7 +1002,8 @@ internal static partial class ActionExecutionRules
         AssetWallet? assets,
         IReadOnlyDictionary<AssetKey, double>? deltas,
         out (AssetKey Asset, int InitialLevel, ItemId TomeId) target,
-        out string reason)
+        out string reason,
+        PlayerLoadoutState? candidateLoadout = null)
     {
         target = default;
         if (!TryResolveSecretArtTarget(action, definition, gameData,
@@ -981,7 +1029,7 @@ internal static partial class ActionExecutionRules
                 return false;
             }
             var held = holdings.GetValueOrDefault(targetKey);
-            var occupiedCount = EnhancementRules.CountOccupied(player.Loadout, player.Actions, targetItemId, initialLevel, action.Id);
+            var occupiedCount = EnhancementRules.CountOccupied(candidateLoadout ?? player.Loadout, player.Actions, targetItemId, initialLevel, action.Id);
             if (held - occupiedCount < 1)
             {
                 reason = held >= 1 && occupiedCount > 0
@@ -1007,7 +1055,7 @@ internal static partial class ActionExecutionRules
                 return false;
             }
             var held = holdings.GetValueOrDefault(targetKey);
-            var occupiedCount = EnhancementRules.CountOccupied(player.Loadout, player.Actions, targetItemId, initialLevel, action.Id);
+            var occupiedCount = EnhancementRules.CountOccupied(candidateLoadout ?? player.Loadout, player.Actions, targetItemId, initialLevel, action.Id);
             if (held - occupiedCount < 1)
             {
                 reason = held >= 1 && occupiedCount > 0

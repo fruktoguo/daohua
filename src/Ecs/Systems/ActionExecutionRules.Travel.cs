@@ -22,11 +22,11 @@ internal static partial class ActionExecutionRules
     /// <summary>按原资源窗口预算推进移动，跨路段坐标与到达结算使用原浮点顺序。</summary>
     public static double AdvanceTravelBoundary(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog gameData, DateTimeOffset from, DateTimeOffset target,
-        double remainingSeconds, ActionMutationBatch mutations)
+        double remainingSeconds, ActionMutationBatch mutations, AssetWallet? wallet = null)
     {
         var idleSkillChanged = false;
         AdvanceTravelAction(player, action, definition, gameData, from, target, ref remainingSeconds,
-            ref mutations.EventTail, ref mutations.ActionCount, ref mutations.RepeatCount, ref idleSkillChanged);
+            ref mutations.EventTail, ref mutations.ActionCount, ref mutations.RepeatCount, ref idleSkillChanged, wallet, mutations.Deltas);
         if (idleSkillChanged) mutations.IdleSkillChanged = true;
         return remainingSeconds;
     }
@@ -103,7 +103,9 @@ internal static partial class ActionExecutionRules
         ref SimulationEventTail? events,
         ref double completedActions,
         ref double completedRepeats,
-        ref bool idleSkillChanged)
+        ref bool idleSkillChanged,
+        AssetWallet? wallet = null,
+        IReadOnlyDictionary<AssetKey, double>? deltas = null)
     {
         var worldGraph = gameData?.WorldGraph;
         var travel = PrepareTravelActionCore(player, action, definition, gameData,
@@ -126,6 +128,8 @@ internal static partial class ActionExecutionRules
             return;
         }
 
+        var handoffAt = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds);
+        CommitLoadoutHandoff(player, action, ResolveLoadoutHandoff(player, action, gameData, wallet, deltas), gameData, handoffAt, ref events);
         remainingSeconds -= step;
         if (AdvanceIdleSkillResources(player, step)) idleSkillChanged = true;
 

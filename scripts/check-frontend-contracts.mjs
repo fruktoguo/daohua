@@ -387,6 +387,17 @@ try {
       'item.zhixue-powder': [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 35 }],
       'item.shunqi-pill': [],
     },
+    presets: [{
+      id: '00000000-0000-0000-0000-000000000001',
+      name: '开场',
+      config: {
+        equipment: [{ slot: 'weapon', itemId: 'equipment.test', enhancementLevel: 2 }],
+        abilitySlots: [null, 'ability.test'],
+        traitIds: ['trait.test'],
+        autoUseSlots: [{ actionType: 'combat', group: 'potion', slotIndex: 0, itemId: 'item.zhixue-powder', quantity: 1, enabled: true }],
+        abilityTriggers: { 'ability.test': [] },
+      },
+    }],
   }
   const triggerSection = {
     section: 'loadout', schemaVersion: SNAPSHOT_SCHEMA_VERSION, sectionVersion: 1, data: triggerLoadout,
@@ -396,6 +407,10 @@ try {
   const triggerDelta = { playerId: current.playerId, stateVersion: 4, lastSimulatedAt: '2026-09-14T00:00:07Z', changedSections: [triggerSection] }
   const triggerPatch = await decodePlayerSnapshotDeltaDto(triggerDelta, current, Buffer.from(JSON.stringify(triggerDelta)))
   assert.equal(triggerPatch.combat.abilityTriggers['ability.test'][0].comparator, 'equal', 'equal 比较必须可解码')
+  assert.deepEqual(triggerPatch.combat.presets[0].config.abilityTriggers['ability.test'], [], '配装无条件覆盖不得影响身上条件')
+  assert.equal(triggerPatch.combat.presets[0].config.equipment[0].enhancementLevel, 2, '配装保留精确强化变体')
+  assert.equal(triggerPatch.combat.presets[0].config.autoUseSlots[0].group, 'potion', '配装保留消耗品栏域')
+  assert.deepEqual(triggerPatch.combat.equipment, [], '预设装备不得混入当前穿戴')
   assert.equal(triggerPatch.combat.consumableTriggers['item.zhixue-powder'][0].condition, 'current-hp-percentage', '消耗品条件必须走 consumableTriggers 通道解码')
   // 空数组是「显式无条件」的载体，必须原样保留而不是被折叠成键缺失。
   assert.deepEqual(triggerPatch.combat.consumableTriggers['item.shunqi-pill'], [], '空条件数组必须原样保留')

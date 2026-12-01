@@ -83,13 +83,12 @@ internal static partial class ActionExecutionRules
             naturalStep = Math.Min(naturalStep, untilCooldown);
             step = Math.Min(step, untilCooldown);
         }
-        if (player.Combat.TalismanCooldowns.Count > 0
-            && CombatTraitRules.CanEquipTalismanInAbilitySlot(player.Progression.TraitIds))
+        if (player.Combat.TalismanCooldowns.Count > 0 && ResolveAbilityTalismanWave(player, out var frozenAbilities))
         {
-            var abilitySlots = player.Loadout.AbilitySlots;
-            for (var i = 1; i < abilitySlots.Count; i++)
+            var count = frozenAbilities?.Length ?? player.Loadout.AbilitySlots.Count;
+            for (var i = frozenAbilities is null ? 1 : 0; i < count; i++)
             {
-                if (abilitySlots[i].AbilityId is { } talismanId
+                if (AbilityTalismanSlotId(player.Loadout, frozenAbilities, i) is { } talismanId
                     && player.Combat.TalismanCooldowns.TryGetValue(talismanId, out var talismanCdUntil)
                     && talismanCdUntil > nowUnix)
                 {
@@ -350,6 +349,23 @@ internal static partial class ActionExecutionRules
         return true;
     }
 
+    private static bool ResolveAbilityTalismanWave(IPlayerResourceContext player, out CombatWaveAbility[]? abilities)
+    {
+        if (player.Actions.Count > 0 && player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, PlayerState: { } combat } wave)
+        {
+            abilities = wave.PlayerWaveAbilities;
+            return CombatTraitRules.CanEquipTalismanInAbilitySlot(combat.Traits.Ids);
+        }
+        abilities = null;
+        return CombatTraitRules.CanEquipTalismanInAbilitySlot(player.Progression.TraitIds);
+    }
+
+    private static string? AbilityTalismanSlotId(PlayerLoadoutState loadout, CombatWaveAbility[]? abilities, int index)
+    {
+        var id = abilities is null ? loadout.AbilitySlots[index].AbilityId : abilities[index].Slot.AbilityId;
+        return id?.StartsWith("item.", StringComparison.Ordinal) == true ? id : null;
+    }
+
     /// <param name="wakeDelta">边界事实增量（TASK-20261112-15 订阅索引）：非 null 时仅唤醒
     /// 订阅事实已翻转的槽位；null 为全量判定（入场复查/冷却到期唤醒/未追踪路径）。</param>
     internal static List<AssetDelta> ActivateInstantConsumables(IPlayerResourceContext player,
@@ -369,15 +385,15 @@ internal static partial class ActionExecutionRules
         var anyEnabled = false;
         for (var i = 0; i < slots.Count; i++)
             if (slots[i].Enabled) { anyEnabled = true; break; }
-        var activeTraitsForSlotCheck = player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, PlayerState: { } cps }
-            ? cps.Traits.Ids
-            : player.Progression.TraitIds;
-        var allowAbilityTalismans = CombatTraitRules.CanEquipTalismanInAbilitySlot(activeTraitsForSlotCheck);
+        var allowAbilityTalismans = ResolveAbilityTalismanWave(player, out var frozenAbilities);
+        // 新存档的定格表不含空槽；旧波未发生换装时仍可直接读取原术法位。
+        var firstAbilitySlot = frozenAbilities is not null ? 0 : 1;
+        var abilitySlotCount = frozenAbilities?.Length ?? player.Loadout.AbilitySlots.Count;
         var anyAbilityTalisman = false;
         if (allowAbilityTalismans)
         {
-            for (var i = 1; i < player.Loadout.AbilitySlots.Count; i++)
-                if (player.Loadout.AbilitySlots[i].AbilityId is { } aid && aid.StartsWith("item.", StringComparison.Ordinal))
+            for (var i = firstAbilitySlot; i < abilitySlotCount; i++)
+                if (AbilityTalismanSlotId(player.Loadout, frozenAbilities, i) is not null)
                 { anyAbilityTalisman = true; break; }
         }
         if (!anyEnabled && !anyAbilityTalisman) return [];
@@ -397,11 +413,12 @@ internal static partial class ActionExecutionRules
         CombatantState? evalTarget = null;
         List<CombatantState>? evalAllies = null;
         List<CombatantState>? evalEnemies = null;
-        var totalCandidateCount = slots.Count + (anyAbilityTalisman ? Math.Max(0, player.Loadout.AbilitySlots.Count - 1) : 0);
+        var totalCandidateCount = slots.Count + (anyAbilityTalisman ? Math.Max(0, abilitySlotCount - firstAbilitySlot) : 0);
         for (var i = 0; i < totalCandidateCount; i++)
         {
             var isAbilityTalismanSlot = i >= slots.Count;
             AutoUseSlotState slot = default!;
+            var abilitySlotIdx = -1;
             string? slotItemId;
             double slotCooldownUntil;
             if (!isAbilityTalismanSlot)
@@ -416,9 +433,9 @@ internal static partial class ActionExecutionRules
             else
             {
                 if (!string.Equals(actionBarId, Domain.GameData.AutoUseBar.Combat, StringComparison.OrdinalIgnoreCase)) continue;
-                var abilitySlotIdx = i - slots.Count + 1;
-                slotItemId = player.Loadout.AbilitySlots[abilitySlotIdx].AbilityId;
-                if (slotItemId is null || !slotItemId.StartsWith("item.", StringComparison.Ordinal)) continue;
+                abilitySlotIdx = i - slots.Count + firstAbilitySlot;
+                slotItemId = AbilityTalismanSlotId(player.Loadout, frozenAbilities, abilitySlotIdx);
+                if (slotItemId is null) continue;
                 slotCooldownUntil = player.Combat.TalismanCooldowns.GetValueOrDefault(slotItemId);
                 if (slotCooldownUntil > now) continue;
             }
@@ -430,8 +447,9 @@ internal static partial class ActionExecutionRules
                 || !definition.UsableInBars.Contains(actionBarId!)
                 || !catalog.RawItems[id.Value].TryGetProperty("consumable", out var raw)) continue;
             // 消耗品使用条件与技能共用同一套触发判定模型；玩家自定义条件按物品 ID 覆盖配表默认。
-            var triggers = Domain.Combat.ConsumableTriggerResolver.Resolve(id.Value, definition,
-                player.Loadout.ConsumableTriggers);
+            var triggers = abilitySlotIdx >= 0 && frozenAbilities is not null
+                ? frozenAbilities[abilitySlotIdx].Triggers ?? definition.Triggers ?? []
+                : Domain.Combat.ConsumableTriggerResolver.Resolve(id.Value, definition, player.Loadout.ConsumableTriggers);
             // 订阅索引门控：边界增量未翻转本槽订阅事实时跳过——含「外部视图」兜底位与
             // 符箓灵力门槛通道，保证钱包脏/面板刷新/蓝量跨越仍能唤醒。
             if (wakeDelta is { } wd)

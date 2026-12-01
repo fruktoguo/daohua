@@ -27,7 +27,8 @@ public sealed record FriendRecord(Guid FriendId, string DisplayName);
 /// <param name="DisplayName">成员道号。</param>
 /// <param name="Ready">组队讨伐就绪标记（总纲 §21.13）。</param>
 /// <param name="AssistMode">秘境助战模式开关（true 表示零耗体且无收益）。</param>
-public sealed record PartyMemberRecord(Guid PlayerId, string DisplayName, bool Ready = false, bool AssistMode = false);
+public sealed record PartyMemberRecord(Guid PlayerId, string DisplayName, bool Ready = false, bool AssistMode = false,
+    Guid PreparationGeneration = default, PlayerLoadoutPresetConfig? ReadyPreset = null);
 
 /// <summary>队伍档案（招募标签与活动配置）。</summary>
 /// <param name="Name">队伍名称；空串表示尚未命名（展示层回落「{队长道号}的小队」）。</param>
@@ -386,14 +387,13 @@ public interface ISocialRepository
     /// <summary>移交队长（队长离开队伍时把队长位交给剩余成员）。</summary>
     ValueTask TryTransferPartyLeaderAsync(Guid partyId, Guid leaderId, CancellationToken cancellationToken = default);
 
-    /// <summary>切换本人队伍就绪标记（party.ready/unready）；玩家不在队伍中返回 false。</summary>
-    ValueTask<bool> TrySetPartyMemberReadyAsync(Guid playerId, bool ready, CancellationToken cancellationToken = default);
+    /// <summary>按本人、队伍与准备代次提交就绪配置；同代重试不覆盖已冻结的配置。</summary>
+    ValueTask<bool> TrySetPartyMemberReadyAsync(Guid playerId, Guid partyId, Guid preparationGeneration,
+        bool ready, PlayerLoadoutPresetConfig? preset, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("社交仓储未支持组队准备代次。");
 
     /// <summary>切换本人秘境助战模式开关（party.assist）；玩家不在队伍中返回 false。</summary>
     ValueTask<bool> TrySetPartyMemberAssistAsync(Guid playerId, bool assistMode, CancellationToken cancellationToken = default);
-
-    /// <summary>复位整队全员就绪标记为 false（秘境自然终局时防止立即重开）。</summary>
-    ValueTask ResetPartyMembersReadyAsync(Guid partyId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 调整开启槽位（party.slots，队长专用）：2~5 且不得低于当前队员数，

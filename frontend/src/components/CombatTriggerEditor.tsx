@@ -172,6 +172,8 @@ interface CombatTriggerEditorProps {
   initialTriggers?: CombatTrigger[]
   /** 出厂默认触发条件（用于「重置为默认」按钮） */
   defaultTriggers?: CombatTrigger[] | null
+  /** 提供时，「恢复默认」移除本地覆盖并回到配表，不复制此时的配表值。 */
+  onUseDefaults?: () => void
   /** 关闭弹窗回调 */
   onClose: () => void
   /** 保存触发条件回调（null 表示清空所有条件，默认总是释放） */
@@ -199,6 +201,7 @@ export function CombatTriggerEditor({
   title,
   initialTriggers,
   defaultTriggers,
+  onUseDefaults,
   onClose,
   onSave,
 }: CombatTriggerEditorProps): React.JSX.Element | null {
@@ -486,7 +489,14 @@ export function CombatTriggerEditor({
             type="button"
           >{t('combat.trigger.clearAll')}</button>
           <button
-            onClick={() => setTriggers(cloneTriggers(defaultTriggers ?? []))}
+            onClick={() => {
+              if (!onUseDefaults) {
+                setTriggers(cloneTriggers(defaultTriggers ?? []))
+                return
+              }
+              onUseDefaults()
+              onClose()
+            }}
             type="button"
           >{t('combat.trigger.resetDefault')}</button>
           <span>{t('combat.trigger.andHint', { count: formatNumber(triggers.length), max: formatNumber(maxTriggers) })}</span>

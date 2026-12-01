@@ -32,6 +32,7 @@ import { WorldMapPanel } from './components/WorldMapPanel'
 import { LoginPage } from './components/LoginPage'
 import { ConnectingPage, ConnectionErrorPage } from './components/ConnectingPage'
 import { RightSidebar } from './components/RightSidebar'
+import { ActionLoadoutSelect, useActionLoadout } from './components/ActionLoadoutSelect'
 import { TaijiToggle } from './components/TaijiToggle'
 import { TopbarActionsMenu } from './components/TopbarActionsMenu'
 import { TopbarCommunityLinks } from './components/TopbarCommunityLinks'
@@ -559,7 +560,8 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const [pendingRemoval, setPendingRemoval] = useState<QueueEntry | null>(null)
   const [pendingClearAll, setPendingClearAll] = useState(false)
-  const [pendingQuitSession, setPendingQuitSession] = useState(false)
+  const [pendingQuitSession, setPendingQuitSession] = useState<string | null>(null)
+  const activeSessionId = useSocialStore(state => state.party?.activeSession?.sessionId)
   const unreadyParty = useSocialStore(state => state.unreadyParty)
   const current = queue.entries[0]
   const upcoming = queue.entries.slice(1, 3)
@@ -569,7 +571,7 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
   const requestStopCurrent = useCallback(() => {
     if (!current) return
     if (hasActionParticipation(current)) {
-      setPendingQuitSession(true)
+      setPendingQuitSession(current.participation?.sessionId ?? null)
       return
     }
     setPendingRemoval(current)
@@ -689,7 +691,7 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
                     onClick={() => {
                       // 行动参与会话不走 action.remove：「移除」= 取消参战，经散场确认派发 party.unready
                       if (hasActionParticipation(entry)) {
-                        setPendingQuitSession(true)
+                        setPendingQuitSession(entry.participation?.sessionId ?? null)
                         return
                       }
                       setPendingRemoval(entry)
@@ -743,9 +745,9 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
       <ConfirmDialog
         danger
         description={t('social.confirm.quitSessionDesc')}
-        onClose={() => setPendingQuitSession(false)}
-        onConfirm={() => unreadyParty()}
-        open={pendingQuitSession}
+        onClose={() => setPendingQuitSession(null)}
+        onConfirm={() => { if (pendingQuitSession) unreadyParty(pendingQuitSession) }}
+        open={pendingQuitSession !== null && pendingQuitSession === activeSessionId}
         title={t('social.confirm.quitSessionTitle')}
       />
     </div>
@@ -1993,6 +1995,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
   const isDrawQi = action.id === 'cultivation.draw-qi' || action.type === 'cultivation'
   const stoneScale = (action.level ?? 1) >= 18 ? 2 : 1
   const [repeats, setRepeats] = useState(isManufacture ? 1 : -1)
+  const loadout = useActionLoadout()
   const [spiritStoneTier, setSpiritStoneTier] = useState<number>(0)
   const [pvpEnabled, setPvpEnabled] = useState(false)
   const [difficulty, setDifficulty] = useState(0)
@@ -2297,6 +2300,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
         </dl>
       )}
 
+      <ActionLoadoutSelect id={loadout.id} onSelect={loadout.setId} />
       {startsImmediately && <CombatEcologyPanel action={action} difficulty={difficulty} />}
 
       {startsImmediately && (
@@ -2397,6 +2401,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
             onClick={() => {
               if (gameClient.sendCommand('action.enqueue', {
                 actionId: action.id,
+                ...loadout.payload,
                 repeatCount: repeats,
                 pvpEnabled,
                 difficulty,
@@ -2419,6 +2424,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
             onClick={() => {
               if (gameClient.sendCommand('action.enqueue', {
                 actionId: action.id,
+                ...loadout.payload,
                 repeatCount: repeats,
                 pvpEnabled,
                 difficulty,
@@ -2442,6 +2448,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
           onClick={() => {
             if (gameClient.sendCommand('action.enqueue', {
               actionId: action.id,
+              ...loadout.payload,
               repeatCount: repeats,
               pvpEnabled,
               difficulty,

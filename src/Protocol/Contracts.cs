@@ -521,7 +521,8 @@ public sealed record ActionIntentRequest(
     string? TargetItemId = null,
     string? AuxItemId = null,
     int Difficulty = 0,
-    bool Priority = false);
+    bool Priority = false,
+    Guid? PresetId = null);
 
 /// <summary>行动排队意图应答 DTO</summary>
 /// <param name="RequestId">请求唯一标识</param>
@@ -1056,6 +1057,8 @@ public sealed record PartyProfileDto(
 /// <param name="Party">队伍档案补丁；<c>party.create</c>/<c>party.update</c>/<c>party.match.set</c>/<c>party.slots</c> 使用</param>
 /// <param name="AssistMode">秘境助战模式开关；仅 <c>party.assist</c> 使用</param>
 /// <param name="DouDiZhuTier">斗地主匹配阶位（1~8）；仅 <c>doudizhu.match.join</c> 使用</param>
+/// <param name="PresetId">本人选择的配装预设 ID；仅 <c>party.ready</c> 使用</param>
+/// <param name="PreparationGeneration">本人收到的准备代次；仅 <c>party.ready</c>/<c>party.unready</c> 使用</param>
 public sealed record SocialActionDto(
     string RequestId,
     string Action,
@@ -1070,7 +1073,9 @@ public sealed record SocialActionDto(
     IReadOnlyList<int>? Cards = null,
     string? Interaction = null,
     bool? AssistMode = null,
-    int? DouDiZhuTier = null);
+    int? DouDiZhuTier = null,
+    string? PresetId = null,
+    string? PreparationGeneration = null);
 
 /// <summary>好友条目。</summary>
 /// <param name="PlayerId">好友玩家 ID</param>
@@ -1118,7 +1123,8 @@ public sealed record PartyMemberDto(
     ValuationBreakdownDto? ValuationBreakdown = null,
     bool AssistMode = false,
     int TiliCurrent = 0,
-    int TiliMax = 1680);
+    int TiliMax = 1680,
+    string? PreparationGeneration = null);
 
 /// <summary>斗地主牌桌座位玩家信息投影。</summary>
 /// <param name="PlayerId">玩家唯一标识</param>

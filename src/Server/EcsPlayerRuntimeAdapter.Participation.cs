@@ -10,8 +10,32 @@ using Server.Clean.Social;
 
 namespace Server;
 
-public sealed partial class EcsPlayerRuntimeAdapter
+public sealed partial class EcsPlayerRuntimeAdapter : IPartyOpeningPlayerBoundary
 {
+    /// <inheritdoc />
+    public async ValueTask<PartyOpeningPlayerLease> AcquirePartyOpeningPlayersAsync(
+        IReadOnlyCollection<Guid> playerIds, CancellationToken cancellationToken)
+    {
+        var gate = await _playerGates.AcquireOrderedAsync(playerIds, cancellationToken: cancellationToken).ConfigureAwait(false);
+        try
+        {
+            foreach (var playerId in playerIds)
+            {
+                if (await TryResolveFencedCommitAsync(playerId, cancellationToken).ConfigureAwait(false) is { } fenced)
+                    throw fenced;
+                if (!_loaded.ContainsKey(playerId)) continue;
+                await RenewOwnershipLeaseIfDueAsync(playerId, cancellationToken, force: true).ConfigureAwait(false);
+                await FlushOwnedAsync(playerId, force: true, cancellationToken).ConfigureAwait(false);
+            }
+            return new PartyOpeningPlayerLease(_ownerInstanceId, gate);
+        }
+        catch
+        {
+            gate.Dispose();
+            throw;
+        }
+    }
+
     /// <summary>
     /// 玩家门内消费唯一会话产出的个人结算；收件箱回执随资产与分段原子提交。
     /// 此处只投影既定结果，不进入成员战斗推进，也不持有其他成员实体。
@@ -34,7 +58,7 @@ public sealed partial class EcsPlayerRuntimeAdapter
             sessions[sessionId] = await socialRepository.GetPartySessionAsync(sessionId, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("会话结算缺少权威会话记录。");
         // 同刻换场也必须先消费旧会话末批；组内序号才是个人收益消费顺序。
-        foreach (var group in pending.GroupBy(item => item.SessionId).OrderBy(group => sessions[group.Key].StartedAt))
+        foreach (var group in pending.GroupBy(item => item.SessionId))
         {
             var row = sessions[group.Key];
             var spec = JsonSerializer.Deserialize<ActionParticipationSpec>(row.SpecJson, PersistenceJson.Options)
@@ -54,6 +78,13 @@ public sealed partial class EcsPlayerRuntimeAdapter
                 {
                     ecs.MutatePlayer(playerId, aggregate =>
                     {
+                        if (settlement.OpeningLoadout is { } loadout)
+                        {
+                            if (item.Sequence != 1)
+                                throw new InvalidOperationException("组队开场配装只能随首批收件箱应用。");
+                            PlayerLoadoutPresets.Apply(aggregate, loadout);
+                            Domain.Combat.PlayerAttributeResolver.Apply(aggregate, gameData);
+                        }
                         if (aggregate.Actions.Count == 0 || aggregate.Actions[0].Participation?.SessionId != item.SessionId)
                         {
                             if (aggregate.Actions.Any(action => action.Participation is not null))

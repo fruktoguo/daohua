@@ -10,6 +10,7 @@ import { gameClient } from '../network/gameClient'
 import { FloatingTooltip } from './FloatingPopover'
 import { Icon } from './Icon'
 import { ConfirmDialog } from './ConfirmDialog'
+import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
 import { ItemIcon, ItemTooltipTarget } from './ItemDisplay'
 import { Modal } from './Modal'
 import { MonsterTooltipTarget } from './MonsterDisplay'
@@ -558,6 +559,8 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   const activeTravel = queue.find(entry => entry.executionKind === 'travel')
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(world.nodeId)
   const [travelModalOpen, setTravelModalOpen] = useState<boolean>(false)
+  const loadout = useActionLoadout()
+  const closeTravelModal = () => { loadout.reset(); setTravelModalOpen(false) }
   // 中断赶路的二次确认目标（行进中条目 entryId）；目标离场（抵达/被移除）时自动失效收起弹窗
   const [pendingStopTravelId, setPendingStopTravelId] = useState<string | null>(null)
   const mapFocusNodeId = useUiStore(state => state.mapFocusNodeId)
@@ -1729,7 +1732,7 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
       {selectedNode && (
         <Modal
           labelledBy="travel-confirm-modal-title"
-          onClose={() => setTravelModalOpen(false)}
+          onClose={closeTravelModal}
           open={travelModalOpen}
           size="small"
         >
@@ -1784,11 +1787,12 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
                 </div>
               )}
               <p className="travel-confirm-prompt">{t('combat.map.travelConfirmPrompt')}</p>
+              <ActionLoadoutSelect id={loadout.id} onSelect={loadout.setId} />
             </div>
 
             <div className="travel-confirm-actions">
               <button
-                onClick={() => setTravelModalOpen(false)}
+                onClick={closeTravelModal}
                 type="button"
               >
                 {t('combat.map.travelCancelBtn')}
@@ -1797,8 +1801,7 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
                 className="confirm-primary"
                 data-tour="travel-confirm"
                 onClick={() => {
-                  gameClient.sendCommand('world.travel', { targetNodeId: selectedNode.nodeId })
-                  setTravelModalOpen(false)
+                  if (gameClient.sendCommand('world.travel', { targetNodeId: selectedNode.nodeId, ...loadout.payload })) closeTravelModal()
                 }}
                 type="button"
               >

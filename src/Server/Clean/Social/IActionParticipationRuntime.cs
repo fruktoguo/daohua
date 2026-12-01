@@ -31,6 +31,11 @@ public interface IActionParticipationRuntime
     /// <summary>交付冻结槽位并把开场真实实耗、初始检查点与收件箱原子提交；重复交付不重演。</summary>
     ValueTask CreateAsync(Guid partyId, ActionParticipationSpec spec, CancellationToken cancellationToken = default);
 
+    /// <summary>以权威开场证据交付会话，并仅在本人首批回执携带配装结果。</summary>
+    ValueTask CreateAsync(Guid partyId, ActionParticipationSpec spec, ParticipationSessionOpening opening,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("会话宿主未支持组队开场证据。");
+
     /// <summary>只推进至少一名成员在线的活跃会话；全员离线时不执行战斗推演。</summary>
     ValueTask AdvanceOnlineAsync(DateTimeOffset target, CancellationToken cancellationToken = default);
 
@@ -49,6 +54,10 @@ public interface IActionParticipationRuntime
     /// <summary>在会话门内读取个人待消费批次与同序号检查点，临时补齐展示投影；不再次推进战斗。</summary>
     ValueTask<IReadOnlyList<ParticipationInboxItem>> LoadPendingAsync(Guid playerId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>开场候选需要最新收件箱，不可复用正常推进的短暂空结果提示。</summary>
+    ValueTask<IReadOnlyList<ParticipationInboxItem>> LoadPendingForOpeningAsync(Guid playerId,
+        CancellationToken cancellationToken = default) => LoadPendingAsync(playerId, cancellationToken);
 
     /// <summary>推进至散场边界，并将最终个人结算与散场检查点原子持久化。</summary>
     ValueTask EndAsync(string sessionId, DateTimeOffset at, string reason, CancellationToken cancellationToken = default);

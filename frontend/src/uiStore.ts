@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { CodexFilterState } from './game/codexFilters'
 import { DEFAULT_CODEX_FILTERS } from './game/codexFilters'
-import type { AwakenedTraitResult } from './game/types'
+import type { AwakenedTraitResult, LoadoutPresetConfig } from './game/types'
 import { MOBILE_NAV_GROUP_DEFS, MOBILE_NAV_GROUP_ORDER, mobileNavGroupIdOf, type MobileNavGroupId } from './mobileNav'
 
 /**
@@ -60,8 +60,17 @@ export type ForgingSubTab = 'refining' | 'weapon' | 'off-hand' | 'head' | 'armor
 /** 秘法顶部子选项卡：强化 vs 化灵 vs 分解 vs 转化 */
 export type EnhancementSubTab = 'enhance' | 'liquefy' | 'disassemble' | 'convert'
 
-/** 右侧主栏顶层子选项卡：储物袋 vs 装备 vs 功法 */
-export type RightColumnTab = 'inventory' | 'equipment' | 'abilities'
+/** 右侧主栏顶层子选项卡：储物袋、装备、功法、配装。 */
+export type RightColumnTab = 'inventory' | 'equipment' | 'abilities' | 'loadout'
+
+/** 临时配装草稿，跨连接错误页保留；账号会话切换时清除。 */
+export interface LoadoutEditorDraft {
+  key: string
+  presetId: string | null
+  name: string
+  config: LoadoutPresetConfig | null
+  saving: boolean
+}
 
 /** 挂机终端界面语言模式：中文直观视图 ('zh') vs 英文直译视图 ('en') */
 export type IdleTerminalLang = 'zh' | 'en'
@@ -126,6 +135,8 @@ interface UiStore {
   rightColumnTab: RightColumnTab
   /** 切换右侧主栏子选项卡 */
   setRightColumnTab: (tab: RightColumnTab) => void
+  loadoutEditorDraft: LoadoutEditorDraft | null
+  setLoadoutEditorDraft: (draft: LoadoutEditorDraft | null | ((current: LoadoutEditorDraft | null) => LoadoutEditorDraft | null)) => void
   /** 同道页当前子选项卡 */
   socialSubTab: SocialSubTab
   /** 切换同道页子选项卡 */
@@ -299,6 +310,10 @@ export const useUiStore = create<UiStore>(set => ({
   setEnhancementSubTab: enhancementSubTab => set({ enhancementSubTab }),
   rightColumnTab: 'inventory',
   setRightColumnTab: rightColumnTab => set({ rightColumnTab }),
+  loadoutEditorDraft: null,
+  setLoadoutEditorDraft: draft => set(state => ({
+    loadoutEditorDraft: typeof draft === 'function' ? draft(state.loadoutEditorDraft) : draft,
+  })),
   socialSubTab: 'party',
   setSocialSubTab: socialSubTab => set({ socialSubTab }),
   partySubTab: 'lobby',

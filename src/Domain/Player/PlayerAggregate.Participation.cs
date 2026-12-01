@@ -217,8 +217,10 @@ public sealed partial class PlayerAggregate
             return null;
         }
         var intent = new ActionIntent(spec.ActionId, -1, spec.NodeId, PvpEnabled: spec.PvpEnabled, Difficulty: spec.Difficulty);
-        return EnqueuePriority(intent, at, catalog,
+        var started = EnqueuePriority(intent, at, catalog,
             participation: new ActionParticipationBinding(spec, endsAtUnixSeconds, appliedSequence)) as QueuedAction;
+        if (started is not null) PlayerLoadoutPresets.ObserveHandoff(this, null);
+        return started;
     }
 
     /// <summary>

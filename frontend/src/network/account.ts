@@ -231,6 +231,7 @@ function activateSession(info: StoredAccountInfo | null): void {
   gameClient.dispose()
   useUiStore.getState().setMailOpen(false)
   useUiStore.getState().setCheckinModalOpen(false)
+  useUiStore.getState().setLoadoutEditorDraft(null)
   useMailStore.getState().reset()
   useCheckinStore.getState().reset()
   useGameStore.getState().resetGameStore()

@@ -1,4 +1,5 @@
 using DaoHua.Ecs;
+using Domain.Simulation;
 using Server.Clean;
 using Server.Clean.Social;
 
@@ -55,7 +56,15 @@ public sealed class ActionParticipationRuntime(
     /// <inheritdoc />
     public event Func<Guid, string, string, IReadOnlyList<Guid>, ValueTask>? SessionNaturallyEnded;
 
-    public async ValueTask CreateAsync(Guid partyId, ActionParticipationSpec spec, CancellationToken cancellationToken = default)
+    public ValueTask CreateAsync(Guid partyId, ActionParticipationSpec spec, CancellationToken cancellationToken = default) =>
+        CreateCoreAsync(partyId, spec, null, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask CreateAsync(Guid partyId, ActionParticipationSpec spec, ParticipationSessionOpening opening,
+        CancellationToken cancellationToken = default) => CreateCoreAsync(partyId, spec, opening, cancellationToken);
+
+    private async ValueTask CreateCoreAsync(Guid partyId, ActionParticipationSpec spec, ParticipationSessionOpening? opening,
+        CancellationToken cancellationToken)
     {
         await EnsureRelationsRestoredAsync(cancellationToken);
         using var relations = await AcquireRelationGatesAsync(spec.Members.Select(member => Guid.Parse(member.PlayerId)), cancellationToken);
@@ -66,6 +75,7 @@ public sealed class ActionParticipationRuntime(
             if (existing.PartyId != partyId || !JsonEquals(JsonSerializer.Serialize(ReadSpec(existing), PersistenceJson.Options), JsonSerializer.Serialize(spec, PersistenceJson.Options)))
                 throw new InvalidOperationException($"会话开场输入冲突 session={spec.SessionId}。");
             RegisterMembers(spec);
+            BumpInboxGeneration(spec.Members.Select(member => Guid.Parse(member.PlayerId)));
             return;
         }
         for (var attempt = 0; ; attempt++)
@@ -73,6 +83,24 @@ public sealed class ActionParticipationRuntime(
             var balances = await store.LoadConsumableBalancesForItemsAsync(ConsumableKeys(spec), cancellationToken);
             var engine = ActionParticipationSessionEngine.Create(spec, gameData, ToWorkingWallet(balances));
             var settlements = engine.AdvanceTo(AtUnixSeconds(spec.StartedAtUnixSeconds));
+            if (opening is not null)
+            {
+                var byPlayer = opening.Members.ToDictionary(member => member.PlayerId);
+                if (settlements.Count != byPlayer.Count || settlements.Any(settlement => settlement.Sequence != 1
+                    || !byPlayer.ContainsKey(settlement.PlayerId.Value)))
+                    throw new InvalidOperationException($"组队开场未产生全员首批收件箱 session={spec.SessionId}。");
+                settlements = settlements.Select(settlement =>
+                {
+                    if (byPlayer[settlement.PlayerId.Value].Loadout is not { } loadout) return settlement;
+                    return settlement with
+                    {
+                        OpeningLoadout = loadout,
+                        Events = loadout.Skipped.Count == 0 ? settlement.Events : [.. settlement.Events,
+                            new SimulationEvent(settlement.From, "action.loadout-partial",
+                                $"配装已切换，部分条目不可用：{string.Join("、", loadout.Skipped)}。", spec.ActionId)]
+                    };
+                }).ToArray();
+            }
             if (!spec.Members.Any(member => IsMemberOnline(Guid.Parse(member.PlayerId)))) engine.SwitchToOffline();
             var document = engine.Export();
             var deltas = engine.TakeAssetDeltas();
@@ -83,11 +111,12 @@ public sealed class ActionParticipationRuntime(
             ActionParticipationSessionRecord stored;
             try
             {
-                stored = await store.CreateOrInitializeAsync(candidate,
-                    EconomyCommit(spec.SessionId, document.Sequence, candidate.LastSimulatedAt, balances, deltas),
-                    Inbox(spec.SessionId, settlements), cancellationToken);
+                var economy = EconomyCommit(spec.SessionId, document.Sequence, candidate.LastSimulatedAt, balances, deltas);
+                var inbox = Inbox(spec.SessionId, settlements);
+                stored = opening is null ? await store.CreateOrInitializeAsync(candidate, economy, inbox, cancellationToken)
+                    : await store.CreateOrInitializeAsync(candidate, economy, inbox, opening, cancellationToken);
             }
-            catch (ParticipationSessionEconomyConflictException) when (attempt < 2) { continue; }
+            catch (ParticipationSessionEconomyConflictException) when (opening is null && attempt < 2) { continue; }
             catch (ParticipationSessionCommitOutcomeUnknownException exception)
             {
                 try
@@ -98,6 +127,9 @@ public sealed class ActionParticipationRuntime(
                 catch (Exception failure)
                 {
                     _fencedSessions[spec.SessionId] = new(exception.Version, IsInitialization: true);
+                    var unknownMembers = spec.Members.Select(member => Guid.Parse(member.PlayerId)).ToArray();
+                    RegisterMembers(spec);
+                    BumpInboxGeneration(unknownMembers);
                     _logger.LogError(failure, "组队开场提交证据读取失败，已隔离 session={SessionId}", spec.SessionId);
                     throw;
                 }
@@ -272,12 +304,21 @@ public sealed class ActionParticipationRuntime(
     }
 
     /// <inheritdoc />
-    public async ValueTask<IReadOnlyList<ParticipationInboxItem>> LoadPendingAsync(Guid playerId,
-        CancellationToken cancellationToken = default)
+    public ValueTask<IReadOnlyList<ParticipationInboxItem>> LoadPendingAsync(Guid playerId,
+        CancellationToken cancellationToken = default) => LoadPendingCoreAsync(playerId, false, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<ParticipationInboxItem>> LoadPendingForOpeningAsync(Guid playerId,
+        CancellationToken cancellationToken = default) => LoadPendingCoreAsync(playerId, true, cancellationToken);
+
+    private async ValueTask<IReadOnlyList<ParticipationInboxItem>> LoadPendingCoreAsync(Guid playerId,
+        bool forceRead, CancellationToken cancellationToken)
     {
+        if (_participants.TryGetValue(playerId, out var hintedSession))
+            ThrowIfFenced(hintedSession);
         var nowTicks = clock.UtcNow.UtcTicks;
         var gen = _inboxGen.GetValueOrDefault(playerId, 0);
-        if (_fencedSessions.IsEmpty
+        if (!forceRead && _fencedSessions.IsEmpty
             && _emptyInbox.TryGetValue(playerId, out var cachedEmpty)
             && cachedEmpty.Gen == gen
             && nowTicks > cachedEmpty.CheckedClockTicks
@@ -290,6 +331,7 @@ public sealed class ActionParticipationRuntime(
         if (initial.Count == 0 && _participants.TryGetValue(playerId, out var knownSession))
         {
             using var gate = await AcquireGateAsync(knownSession, cancellationToken);
+            ThrowIfFenced(knownSession);
             // 空收件箱读可能先于散场提交；在同一会话门内重读后才能清除提示。
             initial = await store.LoadPendingAsync(playerId, cancellationToken);
             if (initial.Count == 0 && (await store.ListActiveForMemberAsync(playerId, cancellationToken)).Count == 0)
@@ -605,7 +647,8 @@ public sealed class ActionParticipationRuntime(
             {
                 if (!await store.CommitAdvanceAsync(sessionId, previous.Version, stateJson, lastSimulatedAt,
                     Inbox(sessionId, settlements), endedAt, endReason,
-                    EconomyCommit(sessionId, nextDocument.Sequence, lastSimulatedAt, balances, deltas), cancellationToken))
+                    EconomyCommit(sessionId, nextDocument.Sequence, lastSimulatedAt, balances, deltas),
+                    resetDungeonPreparation: naturallyEnded && document.Spec.DungeonId is not null, cancellationToken))
                     continue;
             }
             catch (ParticipationSessionCommitOutcomeUnknownException exception)

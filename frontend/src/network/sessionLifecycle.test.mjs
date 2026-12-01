@@ -386,6 +386,48 @@ for (const outcome of ['401', '200', '503-body']) {
   })
 }
 
+test('配装保存只认配对回执；就绪等待回执期间不能发送另一套', async t => {
+  const env = setup(t)
+  const socket = env.login()
+  await socket.hello()
+  await socket.deliver(Wire.Snapshot, snapshot(account().playerId))
+  const outcomes = []
+  const save = () => gameClient.sendCommand('loadout.preset.save', { name: '测试配装' }, 0, ok => outcomes.push(ok))
+  assert.equal(save(), true)
+  const first = socket.sent.at(-1).requestId
+  assert.deepEqual(outcomes, [], '已发送不是已保存')
+  await socket.deliver(Wire.CommandResult, { requestId: first, succeeded: true }, createRequestId())
+  assert.deepEqual(outcomes, [])
+  await socket.deliver(Wire.CommandResult, { requestId: first, succeeded: false }, first)
+  assert.deepEqual(outcomes, [false])
+  assert.equal(save(), true)
+  const second = socket.sent.at(-1).requestId
+  await socket.deliver(Wire.CommandResult, { requestId: second, succeeded: true }, second)
+  assert.deepEqual(outcomes, [false, true])
+  assert.equal(save(), true)
+  const late = socket.sent.at(-1).requestId
+  env.fire(15_000)
+  await socket.deliver(Wire.CommandResult, { requestId: late, succeeded: true }, late)
+  assert.deepEqual(outcomes, [false, true, false], '超时已结束等待，迟到回执不能再次关闭草稿')
+
+  const self = { playerId: account().playerId, preparationGeneration: createRequestId(), ready: false }
+  const party = { partyId: createRequestId(), members: [self] }
+  await socket.deliver(Wire.SocialState, { party })
+  const social = useSocialStore.getState
+  assert.equal(social().readyParty(createRequestId()), true)
+  const ready = socket.sent.at(-1).requestId
+  assert.equal(social().readyPendingGeneration, self.preparationGeneration)
+  assert.equal(social().readyParty(createRequestId()), false, '不能用另一套覆盖在途就绪选择')
+  await socket.deliver(Wire.SocialState, {
+    requestId: ready,
+    party: { ...party, members: [{ ...self, ready: true }], activeSession: { sessionId: '新会话' } },
+  }, ready)
+  assert.equal(social().readyPendingGeneration, null)
+  assert.equal(social().party.members[0].ready, true)
+  assert.equal(social().unreadyParty('已结束会话'), false, '确认旧战斗不能取消新战斗')
+  assert.equal(socket.sent.at(-1).requestId, ready)
+})
+
 // C5：生产协议帧配对而不是直接调用 Store 的失败方法。
 test('在线名片与队友战报按 requestId 处理 Error、超时、迟到帧与重试', async t => {
   const env = setup(t)

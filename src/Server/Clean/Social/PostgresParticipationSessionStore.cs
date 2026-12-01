@@ -199,12 +199,22 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
     }
 
     /// <inheritdoc />
-    public async ValueTask<ActionParticipationSessionRecord> CreateOrInitializeAsync(ActionParticipationSessionRecord session,
+    public ValueTask<ActionParticipationSessionRecord> CreateOrInitializeAsync(ActionParticipationSessionRecord session,
         ParticipationSessionEconomyCommit? economy = null, IReadOnlyList<ParticipationInboxItem>? inbox = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        CreateOrInitializeCoreAsync(session, economy, inbox ?? [], null, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<ActionParticipationSessionRecord> CreateOrInitializeAsync(ActionParticipationSessionRecord session,
+        ParticipationSessionEconomyCommit? economy, IReadOnlyList<ParticipationInboxItem> inbox,
+        ParticipationSessionOpening opening, CancellationToken cancellationToken) =>
+        CreateOrInitializeCoreAsync(session, economy, inbox, opening, cancellationToken);
+
+    private async ValueTask<ActionParticipationSessionRecord> CreateOrInitializeCoreAsync(ActionParticipationSessionRecord session,
+        ParticipationSessionEconomyCommit? economy, IReadOnlyList<ParticipationInboxItem> inbox,
+        ParticipationSessionOpening? opening, CancellationToken cancellationToken)
     {
         ValidateSession(session);
-        inbox ??= [];
         ValidateInbox(session.SessionId, inbox);
         ValidateReadSet(economy);
         using var spec = JsonDocument.Parse(session.SpecJson);
@@ -218,14 +228,26 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
             await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
             await FenceSpecMembersAsync(connection, transaction, session.SpecJson, cancellationToken);
+            if (opening is not null)
+            {
+                await using var current = new NpgsqlCommand(
+                    $"SELECT {SelectColumns} FROM social.party_sessions WHERE session_id = $1 AND runtime_state IS NOT NULL",
+                    connection, transaction);
+                current.Parameters.AddWithValue(session.SessionId);
+                await using (var reader = await current.ExecuteReaderAsync(cancellationToken))
+                    if (await reader.ReadAsync(cancellationToken)) return ReadSession(reader);
+                if (!await ValidateOpeningAsync(connection, transaction, session, opening, cancellationToken))
+                    throw new ParticipationOpeningConflictException(session.SessionId);
+            }
             await using var command = new NpgsqlCommand($"""
                 INSERT INTO social.party_sessions
-                    (session_id, party_id, spec, started_at, runtime_state, state_version, last_simulated_at, ended_at, end_reason)
-                VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6, $4, $7, $8)
+                    (session_id, party_id, spec, started_at, runtime_state, state_version, last_simulated_at, ended_at, end_reason, preparation_generations)
+                VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6, $4, $7, $8, $9)
                 ON CONFLICT (session_id) DO UPDATE SET
                     runtime_state = EXCLUDED.runtime_state,
                     state_version = EXCLUDED.state_version,
-                    last_simulated_at = EXCLUDED.last_simulated_at
+                    last_simulated_at = EXCLUDED.last_simulated_at,
+                    preparation_generations = EXCLUDED.preparation_generations
                 WHERE social.party_sessions.runtime_state IS NULL
                   AND social.party_sessions.ended_at IS NULL
                   AND social.party_sessions.party_id = EXCLUDED.party_id
@@ -240,6 +262,8 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
             command.Parameters.AddWithValue(session.Version);
             command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = (object?)session.EndedAt ?? DBNull.Value });
             command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Varchar, Value = (object?)session.EndReason ?? DBNull.Value });
+            command.Parameters.AddWithValue(NpgsqlDbType.Jsonb, opening is null ? "{}"
+                : JsonSerializer.Serialize(opening.Members.ToDictionary(member => member.PlayerId, member => member.PreparationGeneration)));
             ActionParticipationSessionRecord? stored;
             await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
                 stored = await reader.ReadAsync(cancellationToken) ? ReadSession(reader) : null;
@@ -266,10 +290,18 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
     }
 
     /// <inheritdoc />
-    public async ValueTask<bool> CommitAdvanceAsync(string sessionId, long expectedVersion, string stateJson,
+    public ValueTask<bool> CommitAdvanceAsync(string sessionId, long expectedVersion, string stateJson,
         DateTimeOffset lastSimulatedAt, IReadOnlyList<ParticipationInboxItem> inbox,
         DateTimeOffset? endedAt = null, string? endReason = null,
-        ParticipationSessionEconomyCommit? economy = null, CancellationToken cancellationToken = default)
+        ParticipationSessionEconomyCommit? economy = null, CancellationToken cancellationToken = default) =>
+        CommitAdvanceAsync(sessionId, expectedVersion, stateJson, lastSimulatedAt, inbox, endedAt, endReason,
+            economy, resetDungeonPreparation: false, cancellationToken);
+
+    /// <inheritdoc />
+    public async ValueTask<bool> CommitAdvanceAsync(string sessionId, long expectedVersion, string stateJson,
+        DateTimeOffset lastSimulatedAt, IReadOnlyList<ParticipationInboxItem> inbox, DateTimeOffset? endedAt,
+        string? endReason, ParticipationSessionEconomyCommit? economy, bool resetDungeonPreparation,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 64 || expectedVersion < 0 || string.IsNullOrWhiteSpace(stateJson))
             throw new ArgumentException("会话检查点标识、版本或载荷无效。");
@@ -311,7 +343,19 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
                 await transaction.RollbackAsync(CancellationToken.None);
                 return false;
             }
-            // 就绪位跨会话常驻（总纲 §21.13）；未消费份额仍是离线成员唯一收益交付证据，不能修剪。
+            if (resetDungeonPreparation)
+            {
+                await using var reset = new NpgsqlCommand("""
+                    UPDATE social.party_members m
+                    SET ready = false, preparation_generation = gen_random_uuid(), ready_preset = NULL
+                    FROM social.party_sessions s, LATERAL jsonb_each_text(s.preparation_generations) used(player_id, generation)
+                    WHERE s.session_id = $1 AND s.ended_at IS NOT NULL AND m.party_id = s.party_id
+                      AND m.player_id = used.player_id::uuid AND m.preparation_generation = used.generation::uuid
+                    """, connection, transaction);
+                reset.Parameters.AddWithValue(sessionId);
+                await reset.ExecuteNonQueryAsync(cancellationToken);
+            }
+            // 普通散场保留同代就绪；未消费份额仍是离线成员唯一交付证据，不能修剪。
             await using (var prune = new NpgsqlCommand("DELETE FROM social.party_session_inbox WHERE session_id = $1 AND consumed_at IS NOT NULL", connection, transaction))
             {
                 prune.Parameters.AddWithValue(sessionId);
@@ -328,9 +372,10 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
     public async ValueTask<IReadOnlyList<ParticipationInboxItem>> LoadPendingAsync(Guid playerId, CancellationToken cancellationToken = default)
     {
         await using var command = dataSource.CreateCommand("""
-            SELECT session_id, player_id, sequence, payload::text, created_at
-            FROM social.party_session_inbox WHERE player_id = $1 AND consumed_at IS NULL
-            ORDER BY created_at, session_id, sequence
+            SELECT i.session_id, i.player_id, i.sequence, i.payload::text, i.created_at
+            FROM social.party_session_inbox i JOIN social.party_sessions s USING (session_id)
+            WHERE i.player_id = $1 AND i.consumed_at IS NULL
+            ORDER BY s.started_at, s.opening_order, i.sequence
             """);
         command.Parameters.AddWithValue(playerId);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -338,6 +383,116 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
         while (await reader.ReadAsync(cancellationToken))
             result.Add(new ParticipationInboxItem(reader.GetString(0), reader.GetGuid(1), reader.GetInt64(2), reader.GetString(3), reader.GetFieldValue<DateTimeOffset>(4)));
         return result;
+    }
+
+    private static async ValueTask<bool> ValidateOpeningAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        ActionParticipationSessionRecord session, ParticipationSessionOpening opening, CancellationToken cancellationToken)
+    {
+        var party = opening.Party;
+        await using (var profile = new NpgsqlCommand("""
+            SELECT 1 FROM social.parties
+            WHERE party_id = $1 AND leader_id = $2 AND open_slots = $3 AND activity_kind = $4 AND node_id = $5
+              AND pvp_enabled = $6 AND difficulty = $7 AND dungeon_id = $8 AND dungeon_repeat_count = $9
+            FOR UPDATE
+            """, connection, transaction))
+        {
+            profile.Parameters.AddWithValue(session.PartyId);
+            profile.Parameters.AddWithValue(party.LeaderId);
+            profile.Parameters.AddWithValue(party.OpenSlots);
+            profile.Parameters.AddWithValue(party.Profile.ActivityKind);
+            profile.Parameters.AddWithValue(party.Profile.NodeId);
+            profile.Parameters.AddWithValue(party.Profile.PvpEnabled);
+            profile.Parameters.AddWithValue(party.Profile.Difficulty);
+            profile.Parameters.AddWithValue(party.Profile.DungeonId);
+            profile.Parameters.AddWithValue(party.Profile.DungeonRepeatCount);
+            if (await profile.ExecuteScalarAsync(cancellationToken) is null) return false;
+        }
+        var members = opening.Members.ToDictionary(member => member.PlayerId);
+        await using (var roster = new NpgsqlCommand("""
+            SELECT player_id, preparation_generation, ready, assist_mode
+            FROM social.party_members WHERE party_id = $1 ORDER BY player_id FOR UPDATE
+            """, connection, transaction))
+        {
+            roster.Parameters.AddWithValue(session.PartyId);
+            await using var reader = await roster.ExecuteReaderAsync(cancellationToken);
+            var count = 0;
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                if (!members.TryGetValue(reader.GetGuid(0), out var member) || member.PreparationGeneration != reader.GetGuid(1)
+                    || !reader.GetBoolean(2) || member.AssistMode != reader.GetBoolean(3)) return false;
+                count++;
+            }
+            if (count != members.Count || count != party.OpenSlots) return false;
+        }
+
+        // 身份行锁与玩家写、冷算、会话收件箱共用。同实例未落盘状态由宿主持有玩家门隔离；
+        // 别的活跃所有者不能以本实例的旧耐久面板开战。
+        await using (var unavailable = new NpgsqlCommand("""
+            SELECT EXISTS (
+                SELECT 1 FROM identity.players p
+                LEFT JOIN game.player_runtime_leases l USING (player_id)
+                WHERE p.player_id = ANY($1)
+                  AND (p.status <> 1 OR (l.owner_instance_id <> $2 AND l.lease_until > clock_timestamp()))
+                UNION ALL
+                SELECT 1 FROM social.party_sessions s
+                WHERE s.ended_at IS NULL AND (s.party_id = $3 OR s.spec @> ANY($4::jsonb[]))
+            )
+            """, connection, transaction))
+        {
+            unavailable.Parameters.AddWithValue(members.Keys.ToArray());
+            unavailable.Parameters.AddWithValue(opening.OwnerInstanceId);
+            unavailable.Parameters.AddWithValue(session.PartyId);
+            unavailable.Parameters.AddWithValue(NpgsqlDbType.Array | NpgsqlDbType.Jsonb,
+                members.Keys.Select(id => JsonSerializer.Serialize(new { members = new[] { new { playerId = id } } })).ToArray());
+            if ((bool)(await unavailable.ExecuteScalarAsync(cancellationToken))!) return false;
+        }
+        foreach (var member in opening.Members)
+        {
+            await using var proof = new NpgsqlBatch(connection, transaction);
+            var version = new NpgsqlBatchCommand("""
+                SELECT greatest(0,
+                    (SELECT state_version FROM game.player_state_heads WHERE player_id = $1),
+                    (SELECT max(section_version) FROM game.player_state_sections WHERE player_id = $1),
+                    (SELECT max(state_version) FROM platform.section_flush_queue WHERE player_id = $1 AND status = 'pending'))
+                """);
+            version.Parameters.AddWithValue(member.PlayerId);
+            proof.BatchCommands.Add(version);
+            var pending = new NpgsqlBatchCommand("""
+                SELECT session_id, sequence FROM social.party_session_inbox
+                WHERE player_id = $1 AND consumed_at IS NULL
+                """);
+            pending.Parameters.AddWithValue(member.PlayerId);
+            proof.BatchCommands.Add(pending);
+            // 对缺件验证正余额仍不存在，不制造零余额行；精确变体的正余额还必须匹配版本。
+            foreach (var balance in member.EquipmentBalances)
+            {
+                var equipment = new NpgsqlBatchCommand("""
+                    SELECT quantity, version FROM economy.player_asset_balances
+                    WHERE player_id = $1 AND asset_id = $2 AND variant = $3 AND quantity > 0
+                    FOR UPDATE
+                    """);
+                equipment.Parameters.AddWithValue(member.PlayerId);
+                equipment.Parameters.AddWithValue(balance.AssetId);
+                equipment.Parameters.AddWithValue(balance.Variant);
+                proof.BatchCommands.Add(equipment);
+            }
+            await using var reader = await proof.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken) || reader.GetInt64(0) != member.StateVersion) return false;
+            await reader.NextResultAsync(cancellationToken);
+            var remaining = member.Pending.ToHashSet();
+            while (await reader.ReadAsync(cancellationToken))
+                if (!remaining.Remove(new ParticipationInboxReceipt(reader.GetString(0), member.PlayerId, reader.GetInt64(1))))
+                    return false;
+            if (remaining.Count != 0) return false;
+            foreach (var balance in member.EquipmentBalances)
+            {
+                await reader.NextResultAsync(cancellationToken);
+                var present = await reader.ReadAsync(cancellationToken);
+                if (present != (balance.Quantity > 0)
+                    || present && (reader.GetDouble(0) != balance.Quantity || reader.GetInt64(1) != balance.Version)) return false;
+            }
+        }
+        return true;
     }
 
     private static int[] CollectGateStripes(IEnumerable<Guid> members, ParticipationSessionEconomyCommit? economy,

@@ -1,0 +1,172 @@
+using System.Text.Json;
+using DaoHua.Ecs;
+using Domain.Combat;
+using Domain.Common;
+using Domain.Economy;
+using Domain.GameData;
+using Domain.Persistence;
+using Domain.Player;
+using Server.Clean;
+using Xunit;
+
+namespace Ecs.Tests;
+
+public sealed class LoadoutPresetTests
+{
+    private static readonly DateTimeOffset At = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+    private static readonly ActionId A = new("test.preset-a");
+    private static readonly ActionId B = new("test.preset-b");
+
+    [Fact]
+    public void LostWeaponOnlyKeepsItsSlotAndWeaponConflictDoesNotAffectArmor()
+    {
+        var (player, catalog, wallet) = Create();
+        var config = new PlayerLoadoutPresetConfig([new("weapon", "equipment.missing", 0), new("off-hand", "equipment.side", 0), new("armor", "equipment.coat", 0)], [], [], []);
+        player.ReplaceCombatSlots([], [new("equipment.blade", 0)]);
+        var single = PlayerLoadoutPresets.Resolve(player, config, catalog, wallet.Get);
+        PlayerLoadoutPresets.Apply(player, single);
+        Assert.Equal(new[] { "equipment.blade", "equipment.coat", "equipment.side" }, player.Loadout.Equipment.Select(e => e.ItemId).Order());
+        Assert.Equal(new[] { "equipment.missing" }, single.Skipped);
+
+        var missingTwoHand = config with { Equipment = [new("two-hand", "equipment.missing-two-hand", 0)] };
+        PlayerLoadoutPresets.Apply(player, PlayerLoadoutPresets.Resolve(player, missingTwoHand, catalog, wallet.Get));
+        Assert.Equal("equipment.blade", Assert.Single(player.Loadout.Equipment).ItemId);
+
+        player.ReplaceCombatSlots([], [new("equipment.greatsword", 0)]);
+        var twoHands = PlayerLoadoutPresets.Resolve(player, config, catalog, wallet.Get);
+        PlayerLoadoutPresets.Apply(player, twoHands);
+        Assert.Equal(new[] { "equipment.coat", "equipment.greatsword" }, player.Loadout.Equipment.Select(e => e.ItemId).Order());
+        PlayerLoadoutPresets.Apply(player, PlayerLoadoutPresets.Resolve(player, config with { Equipment = [] }, catalog, wallet.Get));
+        Assert.Empty(player.Loadout.Equipment);
+    }
+
+    [Fact]
+    public void LegacyWaveCapturesSkillIdentityBeforeManualEditThenSurvivesPresetAndReload()
+    {
+        var (player, catalog, _) = Create();
+        const string original = "ability.original";
+        const string manual = "ability.manual";
+        const string selected = "ability.preset";
+        player.ReplaceCombatSlots([new(original, 3)], [],
+            new Dictionary<string, JsonElement[]> { [original] = [] });
+        var action = player.Enqueue(new(A), At, catalog.Actions);
+        action.Expedition = new("test.wave", CombatExpeditionPhase.Combat, 0, 10, 1, 2, 100, 50, 4, 0, 0, CombatOutcome.Running,
+            Enemies: [new("enemy.test", new(100, 50, 8, 0, 0))])
+        {
+            PlayerState = new(100, 50, 4, 0, 0, PendingSkillIndex: 0, SkillCooldownUntil: [9])
+        };
+
+        player.ReplaceCombatSlots([new(manual, 1)], []);
+        PlayerLoadoutPresets.Apply(player, new(new([], [selected], [], []), []));
+
+        var restored = PlayerAggregate.Restore(RoundTrip(player.ExportState()));
+        Assert.Equal(selected, Assert.Single(restored.Loadout.AbilitySlots).AbilityId);
+        var wave = Assert.Single(restored.Actions).Expedition!;
+        var frozen = Assert.Single(wave.PlayerWaveAbilities!);
+        Assert.Equal(new PlayerAbilitySlot(original, 3), frozen.Slot);
+        Assert.Empty(frozen.Triggers!);
+        Assert.Equal(0, wave.PlayerState!.PendingSkillIndex);
+        Assert.Equal(9d, Assert.Single(wave.PlayerState.SkillCooldownUntil!));
+    }
+
+    [Fact]
+    public async Task FrozenQueueVersionAndHandoffSurviveReloadAndAgreeAcrossThreePaths()
+    {
+        var (player, catalog, wallet) = Create();
+        player.SetLoopEnabled(true);
+        var config = new PlayerLoadoutPresetConfig([new("weapon", "equipment.blade", 0)], [], [], []);
+        var preset = new PlayerLoadoutPreset(Guid.NewGuid(), "采集", config);
+        player.Loadout.Presets.Add(preset);
+        var first = player.Enqueue(new(A, LoadoutPreset: PlayerLoadoutPresets.Find(player.Loadout, preset.Id)), At, catalog.Actions);
+        player.Enqueue(new(B), At, catalog.Actions);
+        player.Loadout.Presets[0] = preset with { Config = config with { Equipment = [] } };
+        player.SetQueuePaused(true);
+        var seed = RoundTrip(player.ExportState());
+        foreach (var mode in new[] { "aggregate", "normal", "bulk" })
+        {
+            var state = await Advance(seed, catalog, wallet, At.AddSeconds(1), mode);
+            Assert.Empty(state.Loadout.Equipment);
+            Assert.Null(state.Settings.AppliedPresetActionId);
+            var resumed = PlayerAggregate.Restore(state);
+            resumed.SetQueuePaused(false);
+            state = await Advance(resumed.ExportState(), catalog, wallet, At.AddSeconds(2), mode);
+            Assert.Equal("equipment.blade", Assert.Single(state.Loadout.Equipment).ItemId);
+            Assert.Equal(first.Id, state.Settings.AppliedPresetActionId);
+            resumed = PlayerAggregate.Restore(RoundTrip(state));
+            resumed.ReplaceCombatSlots([], []);
+            state = await Advance(resumed.ExportState(), catalog, wallet, At.AddSeconds(3), mode);
+            Assert.Empty(state.Loadout.Equipment); // 同一行动续跑不重套。
+            state = await Advance(state, catalog, wallet, At.AddSeconds(6), mode);
+            Assert.Null(state.Settings.AppliedPresetActionId); // B 确实接手，且本身未选配装。
+            Assert.Empty(state.Loadout.Equipment);
+            state = await Advance(RoundTrip(state), catalog, wallet, At.AddSeconds(8), mode);
+            Assert.Equal("equipment.blade", Assert.Single(state.Loadout.Equipment).ItemId);
+            Assert.Equal(first.Id, state.Settings.AppliedPresetActionId);
+        }
+    }
+
+    [Fact]
+    public void RetriedCreationAfterReloadDoesNotCreateOrOverwriteAnotherPreset()
+    {
+        var (player, catalog, wallet) = Create();
+        var createId = Guid.NewGuid();
+        var command = JsonSerializer.SerializeToElement(new { createId, name = "采集" });
+        LoadoutPresetCommand.Save(command, player, wallet, catalog);
+
+        player = PlayerAggregate.Restore(RoundTrip(player.ExportState()));
+        player.ReplaceCombatSlots([], [new("equipment.blade", 0)]);
+        LoadoutPresetCommand.Save(command, player, wallet, catalog);
+
+        var preset = Assert.Single(player.Loadout.Presets);
+        Assert.Equal(createId, preset.Id);
+        Assert.Empty(preset.Config.Equipment);
+    }
+
+    [Fact]
+    public void AutoUseRetainsOnlyExistingSameItemDurationAndKeepsCooldownOnReplacement()
+    {
+        var old = new[] { new AutoUseSlotState("combat", 0, "item.old", 1, true, 80, 111, "general") };
+        Assert.Equal(80, Assert.Single(PlayerLoadoutPresets.MergeAutoUse(old, [new("combat", 0, "general", "item.old", 1, true)])).RemainingDurationSeconds);
+        var swapped = Assert.Single(PlayerLoadoutPresets.MergeAutoUse(old, [new("combat", 0, "general", "item.new", 1, true)]));
+        Assert.Equal(0, swapped.RemainingDurationSeconds);
+        Assert.Equal(111, swapped.CooldownUntilUnixSeconds);
+    }
+
+    private static (PlayerAggregate, GameDataCatalog, AssetWallet) Create()
+    {
+        var actions = new ActionCatalog([new(A, "甲", ActionKind.Exploration, 4, new Dictionary<ItemId, double>(), []),
+            new(B, "乙", ActionKind.Exploration, 2, new Dictionary<ItemId, double>(), [])]);
+        var items = new[] { ("equipment.blade", "weapon"), ("equipment.missing", "weapon"), ("equipment.greatsword", "two-hand"),
+            ("equipment.side", "off-hand"), ("equipment.coat", "armor") };
+        var data = new GameDataCatalog("test", "test", actions, rawEquipments: items.ToDictionary(item => item.Item1,
+            item => JsonSerializer.SerializeToElement(new { id = item.Item1, slot = item.Item2 })));
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "配装", At, data.Fingerprint);
+        var wallet = new AssetWallet(player.PlayerId);
+        foreach (var (id, _) in items.Where(item => item.Item1 != "equipment.missing")) wallet.Credit(new(new ItemId(id)), 1, "测试");
+        return (player, data, wallet);
+    }
+
+    private static async Task<PlayerAggregateState> Advance(PlayerAggregateState state, GameDataCatalog data, AssetWallet wallet, DateTimeOffset until, string mode)
+    {
+        if (mode == "aggregate")
+        {
+            var player = PlayerAggregate.Restore(state);
+            SimulationEngine.AdvanceTo(player, until, data, wallet);
+            return player.ExportState();
+        }
+        using var runtime = new EcsGameRuntime(data, state.LastSimulatedAt);
+        var id = runtime.CreatePlayer(state, wallet.Balances);
+        if (mode == "bulk") await runtime.RunPlayerOnceAsync(id, until);
+        else await runtime.RunOnceAsync(until);
+        return runtime.ExportSnapshot(id).State;
+    }
+
+    private static PlayerAggregateState RoundTrip(PlayerAggregateState state)
+    {
+        var sections = SectionCodec.EncodeAggregateFull(state, state.LastSimulatedAt).ToDictionary(w => w.SectionKind,
+            w => new StoredSection(w.PlayerId, w.SectionKind, w.StateVersion, w.SchemaVersion, w.Codec, w.Payload.ToArray(), w.RawBytes, w.Checksum, w.UpdatedAt));
+        return SectionCodec.DecodeAggregate(new(new(state.PlayerId.Value, state.AccountId.Value, state.DisplayName, state.CreatedAt),
+            new(state.PlayerId.Value, state.StateVersion, SectionCodec.CurrentSchemaVersion, state.LastSimulatedAt,
+                state.GameDataFingerprint, SectionCodec.ComputeHeadChecksum(sections.Values), state.LastSimulatedAt), sections, []));
+    }
+}

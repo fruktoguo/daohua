@@ -10,6 +10,7 @@ import { InventoryItemCell } from './InventoryItemCell'
 import { EquipmentPanel } from './EquipmentPanel'
 import { AbilitiesPanel } from './AbilitiesPanel'
 import { PartyLoadoutLock } from './PartyLoadoutLock'
+import { LoadoutPresetPanel } from './LoadoutPresetPanel'
 import { StagedLootSection } from './StagedLootSection'
 
 /**
@@ -113,23 +114,25 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
 /** 侧栏 Tab 配置：id 对应 uiStore 的 RightColumnTab，labelKey 拼入 app.rightTab.* 词条 */
 interface TabConfig {
   id: RightColumnTab
-  labelKey: 'inventory' | 'equipment' | 'abilities'
+  labelKey: RightColumnTab
 }
 
-/** 侧栏固定三 Tab：储物袋 / 装备 / 功法 */
+/** 侧栏页签：储物袋 / 装备 / 功法 / 配装。 */
 const TABS: readonly TabConfig[] = [
   { id: 'inventory', labelKey: 'inventory' },
   { id: 'equipment', labelKey: 'equipment' },
   { id: 'abilities', labelKey: 'abilities' },
+  { id: 'loadout', labelKey: 'loadout' },
 ]
 
 /**
  * 客户端右侧主栏多 Tab 容器组件 (RightSidebar)
  *
- * 聚合三大核心修士系统：
+ * 聚合角色的随身物品与装配：
  * 1. 【储物袋】：行囊材料、丹药、装备与道具网格；
  * 2. 【装备】：本命虚影与六部位装备阵列及技艺工具预留；
  * 3. 【功法】：斗法神通装配与已学功法秘籍目录。
+ * 4. 【配装】：编辑个人命名预设，不修改当前装配。
  */
 export const RightSidebar = memo(function RightSidebar({ className = '' }: { className?: string }): React.JSX.Element {
   const t = useT()
@@ -155,13 +158,14 @@ export const RightSidebar = memo(function RightSidebar({ className = '' }: { cla
             )
           })}
         </nav>
-        <PartyLoadoutLock />
+        {rightColumnTab !== 'loadout' && <PartyLoadoutLock />}
       </header>
 
       <div className="right-sidebar-body">
         {rightColumnTab === 'inventory' && <InventoryPanel locked={locked} />}
         {rightColumnTab === 'equipment' && <EquipmentPanel locked={locked} />}
         {rightColumnTab === 'abilities' && <AbilitiesPanel locked={locked} />}
+        {rightColumnTab === 'loadout' && <LoadoutPresetPanel />}
       </div>
     </section>
   )

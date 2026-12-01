@@ -620,15 +620,16 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             await ecs.RunPlayerOnceAsync(playerId, now, cancellationToken).ConfigureAwait(false);
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                         {
+                            var frozenIntent = intent with { LoadoutPreset = PlayerLoadoutPresets.Find(aggregate.Loadout, request.PresetId) };
                             if (request.Priority)
                             {
                                 if (aggregate.Actions.Count > 0)
                                     forfeit = aggregate.ApplyDuelForfeit(now, gameData.Duel);
-                                aggregate.EnqueuePriority(intent, now, gameData.Actions);
+                                aggregate.EnqueuePriority(frozenIntent, now, gameData.Actions);
                             }
                             else
                             {
-                                aggregate.Enqueue(intent, now, gameData.Actions);
+                                aggregate.Enqueue(frozenIntent, now, gameData.Actions);
                             }
                         }, destroyEncounters: request.Priority);
                         break;
@@ -776,6 +777,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 slotItem?.Consumable?.StackableSlotCount ?? 0,
                                 slotItem?.Consumable?.UniqueEffect ?? ConsumableUniqueEffect.None,
                                 gameData));
+                        break;
+                    }
+                    case "loadout.preset.save":
+                    {
+                        touched = ecs.MutatePlayer(playerId, aggregate => LoadoutPresetCommand.Save(payload, aggregate, wallet, gameData));
                         break;
                     }
                     case "loadout.replace":
@@ -1175,6 +1181,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         if (string.IsNullOrWhiteSpace(targetNodeId))
                             return new PlayerCommandResult(false, "INVALID_TARGET", "目标世界节点无效。", before);
                         targetNodeId = targetNodeId.Trim();
+                        var travelPreset = payload.TryGetProperty("presetId", out var presetElement) && presetElement.ValueKind != JsonValueKind.Null
+                            ? presetElement.GetGuid() : (Guid?)null;
                         var travelNow = _simulationClock.UtcNow;
                         if (ZongmenRules.TryResidenceId(targetNodeId, out _))
                         {
@@ -1245,7 +1253,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 plan.EdgeIds, plan.Segments);
                             forfeit = aggregate.ApplyDuelForfeit(travelNow, gameData.Duel);
                             var enqueuedAt = aggregate.LastSimulatedAt > travelNow ? aggregate.LastSimulatedAt : travelNow;
-                            aggregate.EnqueuePriority(new ActionIntent(new ActionId("world.travel"), 1, targetNodeId),
+                            aggregate.EnqueuePriority(new ActionIntent(new ActionId("world.travel"), 1, targetNodeId,
+                                    LoadoutPreset: PlayerLoadoutPresets.Find(aggregate.Loadout, travelPreset)),
                                 enqueuedAt, gameData.Actions, travelState);
                         }, destroyEncounters: !alreadyAtTargetNode);
                         break;
@@ -3377,7 +3386,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private static bool ShouldPersistReceipt(string command) => command.StartsWith("zongmen.", StringComparison.Ordinal) || command is
         "action.enqueue" or "action.remove" or
         "queue.configure" or "queue.move" or "queue.clear" or "queue.auto_use.configure" or
-        "loadout.replace" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "world.travel" or
+        "loadout.replace" or "loadout.preset.save" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "world.travel" or
         "building.build" or "building.upgrade" or "building.contribute" or "player.rename" or "player.set_avatar" or "player.set_privacy" or "player.unlock_avatar" or "market.claim" or
         "item.discard" or "item.sell" or "trait.set" or "item.use" or "tutorial.skip" or "tutorial.restart" or "simulation.advance";
 

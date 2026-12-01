@@ -291,7 +291,9 @@ public sealed class SocialRuntime
                         valuations.TryGetValue(member.PlayerId, out var v) ? v.ToDto() : null,
                         member.AssistMode,
                         tiliMap.GetValueOrDefault(member.PlayerId, DungeonEnergyRules.InitialEnergy),
-                        DungeonEnergyRules.MaxEnergy))],
+                        DungeonEnergyRules.MaxEnergy,
+                        PreparationGeneration: member.PlayerId == playerId && member.PreparationGeneration != Guid.Empty
+                            ? member.PreparationGeneration.ToString("D") : null))],
                     party.OpenSlots,
                     snapshot.PartySession is { } session
                         ? new PartySessionDto(session.SessionId, session.EncounterId, session.NodeId,
@@ -890,16 +892,39 @@ public sealed class SocialRuntime
             }
             case SocialActions.PartyReady or SocialActions.PartyUnready:
             {
-                // 就绪标记是成员本人的会话意愿开关（总纲 §21.13）；重复置位幂等。
                 var ready = action.Action == SocialActions.PartyReady;
-                if (!await _repository.TrySetPartyMemberReadyAsync(playerId, ready, cancellationToken))
+                if (!Guid.TryParse(action.PartyId, out var partyId) || partyId == Guid.Empty
+                    || !Guid.TryParse(action.PreparationGeneration, out var generation) || generation == Guid.Empty)
+                    return new SocialOutcome(SocialFailure.InvalidPartyProfile, "队伍准备状态已变化，请重试。");
+                var party = await _repository.GetPartyAsync(partyId, cancellationToken);
+                var member = party?.Members.FirstOrDefault(member => member.PlayerId == playerId);
+                if (member is null)
                     return new SocialOutcome(SocialFailure.NotInParty);
-                if (await _repository.GetPartyIdAsync(playerId, cancellationToken) is { } ownedPartyId)
+                if (member.PreparationGeneration != generation)
+                    return new SocialOutcome(SocialFailure.InvalidPartyProfile, "队伍准备状态已变化，请重试。");
+
+                // 同代已经就绪时不再次查找配装；并发选中同代也只有第一次写入保留配置。
+                bool committed;
+                if (ready && !member.Ready && action.PresetId is { } rawPresetId)
                 {
-                    await ArbitratePartySessionAsync(ownedPartyId, ready ? "member-ready" : "member-unready", cancellationToken);
-                    if (await _repository.GetPartyAsync(ownedPartyId, cancellationToken) is { } refreshed)
-                        await NotifyAsync([.. refreshed.Members.Select(member => member.PlayerId)], playerId);
+                    if (!Guid.TryParse(rawPresetId, out var presetId) || presetId == Guid.Empty)
+                        return new SocialOutcome(SocialFailure.InvalidPartyProfile, "该配装不存在。");
+                    using (await PartyOpeningPlayers.AcquirePartyOpeningPlayersAsync([playerId], cancellationToken))
+                    {
+                        var bundle = await _sections!.LoadAsync(playerId, cancellationToken);
+                        var preset = bundle is null ? null : DecodePartyMember(bundle).Loadout.Presets
+                            ?.FirstOrDefault(candidate => candidate.Id == presetId)?.Config;
+                        if (preset is null) return new SocialOutcome(SocialFailure.InvalidPartyProfile, "该配装不存在。");
+                        committed = await _repository.TrySetPartyMemberReadyAsync(playerId, partyId, generation, true, preset, cancellationToken);
+                    }
                 }
+                else
+                    committed = await _repository.TrySetPartyMemberReadyAsync(playerId, partyId, generation, ready, null, cancellationToken);
+                if (!committed)
+                    return new SocialOutcome(SocialFailure.InvalidPartyProfile, "队伍准备状态已变化，请重试。");
+                await ArbitratePartySessionAsync(partyId, ready ? "member-ready" : "member-unready", cancellationToken);
+                if (await _repository.GetPartyAsync(partyId, cancellationToken) is { } refreshed)
+                    await NotifyAsync([.. refreshed.Members.Select(member => member.PlayerId)], playerId);
                 return SocialOutcome.Ok;
             }
             case SocialActions.PartySlots:
@@ -1729,13 +1754,62 @@ public sealed class SocialRuntime
         return projections.TryGetValue(memberId, out var nodeId) ? nodeId : null;
     }
 
-    /// <summary>
-    /// 开打：冻结全员面板 → 钉死遭遇 → 写会话行占活跃位（并发仲裁收敛点）→ 逐成员入队 session 行动。
-    /// 行先行、行动后投递：投递失败的成员由各自装载对账与看门狗兜底补发。
-    /// </summary>
+    private IPartyOpeningPlayerBoundary PartyOpeningPlayers => _players as IPartyOpeningPlayerBoundary
+        ?? throw new InvalidOperationException("未装配组队开场玩家所有权通道。");
+
+    /// <summary>开场证据冲突时从最新名册与有效成员状态重算；确认提交后才尝试通知在线玩家。</summary>
     private async ValueTask StartSessionAsync(PartyRecord party, string targetNode, CancellationToken cancellationToken)
     {
-        var startedAt = _clock.UtcNow;
+        (string SessionId, string EncounterId)? started;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                started = await TryCommitSessionAsync(party, targetNode, cancellationToken);
+                break;
+            }
+            catch (Exception exception) when (exception is ParticipationOpeningConflictException or ParticipationSessionEconomyConflictException)
+            {
+                if (attempt == 2)
+                {
+                    _logger.LogWarning(exception, "组队开场证据持续变化，暂不开战（队伍 {PartyId}）。", party.PartyId);
+                    return;
+                }
+                var latest = await _repository.GetPartyAsync(party.PartyId, cancellationToken);
+                if (latest is null || await _repository.GetActivePartySessionAsync(party.PartyId, cancellationToken) is not null
+                    || await ResolveReadyTargetNodeAsync(latest, cancellationToken) is not { } latestTarget)
+                    return;
+                party = latest;
+                targetNode = latestTarget;
+            }
+        }
+        if (started is not { } opened) return;
+        var undelivered = 0;
+        foreach (var member in party.Members)
+        {
+            if (_players?.TryGetLoaded(member.PlayerId) is null) continue;
+            try
+            {
+                await ApplySessionMutationAsync(member.PlayerId, null, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                undelivered++;
+                _logger.LogError(exception, "组队讨伐行动投递失败：成员 {PlayerId}（会话 {SessionId}）。", member.PlayerId, opened.SessionId);
+            }
+        }
+        if (undelivered > 0)
+            _logger.LogWarning("组队讨伐会话 {SessionId} 有 {Count} 名成员行动未投递；将由收件箱对账恢复。", opened.SessionId, undelivered);
+        await ReconcileResidentMembersAsync(cancellationToken);
+        await NotifyAsync([.. party.Members.Select(member => member.PlayerId)]);
+        _logger.LogInformation("组队讨伐会话 {SessionId} 开打：队伍 {PartyId}，遭遇 {EncounterId}，成员 {Count} 人。",
+            opened.SessionId, party.PartyId, opened.EncounterId, party.Members.Count);
+    }
+
+    /// <summary>按统一的玩家门顺序固定已加载成员；从有效耐久数据构造候选，不改变真实配装。</summary>
+    private async ValueTask<(string SessionId, string EncounterId)?> TryCommitSessionAsync(PartyRecord party,
+        string targetNode, CancellationToken cancellationToken)
+    {
         var isDungeon = party.Profile.ActivityKind == PartyActivityKinds.Dungeon;
         DungeonDefinition? dungeon = null;
         ActionDefinition? action;
@@ -1750,12 +1824,12 @@ public sealed class SocialRuntime
             {
                 _logger.LogWarning("组队秘境开战放弃：秘境 {DungeonId} 不存在或与目标节点 {NodeId} 不匹配（队伍 {PartyId}）。",
                     party.Profile.DungeonId, targetNode, party.PartyId);
-                return;
+                return null;
             }
             if (!_gameData.Actions.TryGet(new ActionId(dungeon.Id), out action))
             {
                 _logger.LogWarning("组队秘境开战放弃：配表缺少秘境行动 {DungeonId}（队伍 {PartyId}）。", dungeon.Id, party.PartyId);
-                return;
+                return null;
             }
             encounterId = dungeon.Id;
         }
@@ -1764,12 +1838,12 @@ public sealed class SocialRuntime
             if (!_gameData.WorldGraph.TryGetNode(targetNode, out var node) || node.EncounterIds.Count == 0)
             {
                 _logger.LogWarning("组队讨伐开战放弃：目标节点 {NodeId} 不在世界图或无遭遇池（队伍 {PartyId}）。", targetNode, party.PartyId);
-                return;
+                return null;
             }
             if (party.Profile.ActivityKind is not ("any" or "combat"))
             {
                 _logger.LogInformation("行动参与开战跳过：队伍目标类型 {ActivityKind} 不是讨伐或秘境（队伍 {PartyId}）。", party.Profile.ActivityKind, party.PartyId);
-                return;
+                return null;
             }
             action = _gameData.Actions.All
                 .Where(definition => definition.Kind == ActionKind.Combat
@@ -1781,48 +1855,27 @@ public sealed class SocialRuntime
             if (action is null)
             {
                 _logger.LogWarning("行动参与开战放弃：目标节点 {NodeId} 没有可用讨伐行动（队伍 {PartyId}）。", targetNode, party.PartyId);
-                return;
+                return null;
             }
             encounterId = node.EncounterIds[(int)(seed % node.EncounterIds.Count)];
         }
         var sessionId = $"action:{Guid.NewGuid():N}";
 
-        // 逐成员冻结面板：已装载成员经所有权通道采集最新内存态并强制落盘；
-        // 未装载成员直接解码持久化真源（durable 队列叠加已落库段），不做全量装载与冷补算。
-        // 离线成员的冻结面板以其最后提交状态为准；任一成员失败整局放弃，不开半个会话。
-        var snapshots = new ActionParticipantSnapshot?[party.Members.Count];
+        using var owners = await PartyOpeningPlayers.AcquirePartyOpeningPlayersAsync(
+            [.. party.Members.Select(member => member.PlayerId)], cancellationToken);
+        var snapshots = new ActionParticipantSnapshot[party.Members.Count];
+        var evidence = new ParticipationOpeningMember[party.Members.Count];
         for (var i = 0; i < party.Members.Count; i++)
         {
             var member = party.Members[i];
-            try
-            {
-                if (_players?.TryGetLoaded(member.PlayerId) is not null)
-                {
-                    await ApplySessionMutationAsync(member.PlayerId,
-                        aggregate => snapshots[i] = aggregate.CaptureActionParticipantSnapshot(_gameData),
-                        cancellationToken);
-                    // 恢复从 durable 队列读取驻留真源；冻结后先提交成员状态，再交付会话检查点。
-                    await _players!.FlushAsync(member.PlayerId, force: true, cancellationToken);
-                }
-                else
-                {
-                    snapshots[i] = await CapturePersistedSnapshotAsync(member.PlayerId, cancellationToken);
-                }
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(exception, "组队讨伐开战放弃：成员 {PlayerId} 冻结面板采集异常（队伍 {PartyId}）。", member.PlayerId, party.PartyId);
-                return;
-            }
-            if (snapshots[i] is null)
-            {
-                _logger.LogError("组队讨伐开战放弃：成员 {PlayerId} 冻结面板为空（队伍 {PartyId}）。", member.PlayerId, party.PartyId);
-                return;
-            }
+            var captured = await CapturePartyOpeningMemberAsync(member, targetNode, cancellationToken);
+            if (captured is not { } candidate) return null;
+            snapshots[i] = candidate.Snapshot;
+            evidence[i] = candidate.Evidence;
         }
 
         // 冻结采集完成后再定统一开场边界，避免成员装载时钟晚于会话开始。
-        startedAt = _clock.UtcNow;
+        var startedAt = _clock.UtcNow;
         var startedAtUnix = startedAt.ToUnixTimeMilliseconds() / 1000d;
 
         if (isDungeon)
@@ -1843,7 +1896,7 @@ public sealed class SocialRuntime
             if (payingCount == 0)
             {
                 _logger.LogInformation("组队秘境开战跳过：队伍 {PartyId} 无体力充足的非助战成员（需 {Cost} 点体力）。", party.PartyId, energyCost);
-                return;
+                return null;
             }
         }
 
@@ -1852,9 +1905,9 @@ public sealed class SocialRuntime
             : (await _nodeBuildings.EffectsForAsync(targetNode, startedAt, cancellationToken)).MonsterWeakenRatio;
         var spec = new ActionParticipationSpec(
             sessionId, encounterId, targetNode, seed,
-            snapshots.Average(member => member!.SearchSpeedPoints),
+            snapshots.Average(member => member.SearchSpeedPoints),
             startedAtUnix,
-            [.. snapshots.Select(member => member!)])
+            snapshots)
         {
             ActionId = action.Id,
             PvpEnabled = isDungeon ? false : party.Profile.PvpEnabled,
@@ -1866,35 +1919,12 @@ public sealed class SocialRuntime
         if (!spec.IsValid)
         {
             _logger.LogError("组队讨伐开战放弃：会话规格不合法（队伍 {PartyId}，会话 {SessionId}）。", party.PartyId, sessionId);
-            return;
+            return null;
         }
         var participation = _participation ?? throw new InvalidOperationException("未装配行动参与权威宿主。");
         // 开场实际扣件、初始检查点与成员收件箱由会话宿主同事务提交，个人状态不预扣库存。
-        await participation.CreateAsync(party.PartyId, spec, cancellationToken);
-
-        var undelivered = 0;
-        foreach (var member in party.Members)
-        {
-            // 未装载成员不强行装载投递：其下次上线的装载对账会按活跃会话行补发挂载。
-            if (_players?.TryGetLoaded(member.PlayerId) is null) continue;
-            try
-            {
-                // 玩家变更通道先按持久化真源建立活动引用或消费终局；不重复执行旧开场规格。
-                await ApplySessionMutationAsync(member.PlayerId, null, cancellationToken);
-            }
-            catch (Exception exception)
-            {
-                undelivered++;
-                _logger.LogError(exception, "组队讨伐行动投递失败：成员 {PlayerId}（会话 {SessionId}）。", member.PlayerId, sessionId);
-            }
-        }
-        if (undelivered > 0)
-            _logger.LogWarning("组队讨伐会话 {SessionId} 有 {Count} 名成员行动未投递；其装载对账将按活跃会话行补发。", sessionId, undelivered);
-        // 开打后常驻对账：名册有人在线时离线成员即入常驻簿（§14.6）。
-        await ReconcileResidentMembersAsync(cancellationToken);
-        await NotifyAsync([.. party.Members.Select(member => member.PlayerId)]);
-        _logger.LogInformation("组队讨伐会话 {SessionId} 开打：队伍 {PartyId}，遭遇 {EncounterId}，成员 {Count} 人。",
-            sessionId, party.PartyId, encounterId, party.Members.Count);
+        await participation.CreateAsync(party.PartyId, spec, new ParticipationSessionOpening(party, owners.OwnerInstanceId, evidence), cancellationToken);
+        return (sessionId, encounterId);
     }
 
     /// 散场：权威会话推进到结束边界并投递末批，随后成员在自身所有权内消费并恢复个人行动。
@@ -1924,16 +1954,12 @@ public sealed class SocialRuntime
 
     /// <summary>
     /// 会话自然终局回调（秘境通关达目标把数、全员团灭或付费成员体力不足）：
-    /// 在队伍门内复位全员就绪标记（防止下次仲裁立即重开造成死循环），再逐成员拉起终局结算消费并推送最新社交状态。
+    /// 准备代次已在终局事务中复位；回调只拉起成员结算及推送，不会再改准备状态。
     /// </summary>
     public async ValueTask HandleSessionNaturallyEndedAsync(Guid partyId, string sessionId, string reason, IReadOnlyList<Guid> memberIds)
     {
         try
         {
-            using (var gateLease = await _partyGates.AcquireAsync(partyId, CancellationToken.None))
-            {
-                await _repository.ResetPartyMembersReadyAsync(partyId, CancellationToken.None);
-            }
             foreach (var memberId in memberIds)
             {
                 try
@@ -1947,7 +1973,7 @@ public sealed class SocialRuntime
             }
             await ReconcileResidentMembersAsync(CancellationToken.None);
             await NotifyAsync(memberIds);
-            _logger.LogInformation("组队秘境会话 {SessionId} 自然结束：{Reason}，已复位队伍 {PartyId} 全员就绪状态。", sessionId, reason, partyId);
+            _logger.LogInformation("组队秘境会话 {SessionId} 自然结束：{Reason}（队伍 {PartyId}）。", sessionId, reason, partyId);
         }
         catch (Exception exception)
         {
@@ -1963,18 +1989,46 @@ public sealed class SocialRuntime
     /// 先按装载对账同口径在临时聚合上重放结算投影，冻结消费后的有效面板——
     /// 「离线成员不能从旧状态开下一场」（总纲 §21.13），如散场复活回血必须生效。
     /// </summary>
-    private async ValueTask<ActionParticipantSnapshot?> CapturePersistedSnapshotAsync(Guid memberId, CancellationToken cancellationToken)
+    private async ValueTask<(ActionParticipantSnapshot Snapshot, ParticipationOpeningMember Evidence)?>
+        CapturePartyOpeningMemberAsync(PartyMemberRecord member, string targetNode, CancellationToken cancellationToken)
     {
-        if (_sections is null) return null;
-        var bundle = await _sections.LoadAsync(memberId, cancellationToken);
+        var bundle = await _sections!.LoadAsync(member.PlayerId, cancellationToken);
         if (bundle is null) return null;
-        var state = bundle.Head.StateVersion > 0 || bundle.Sections.Count > 0
-            ? SectionCodec.DecodeAggregate(bundle)
-            : PlayerAggregate.Create(new PlayerId(memberId), new AccountId(bundle.Identity.AccountId),
-                bundle.Identity.DisplayName, bundle.Identity.CreatedAt, _gameData.Fingerprint).ExportState();
-        state = await ProjectPendingSettlementsAsync(memberId, state, cancellationToken);
-        return ActionParticipantSnapshot.FromState(state, _gameData);
+        var state = DecodePartyMember(bundle);
+        if (state.World.EdgeId is not null || !string.Equals(state.World.NodeId, targetNode, StringComparison.Ordinal))
+            return null;
+        var pending = await _participation!.LoadPendingForOpeningAsync(member.PlayerId, cancellationToken);
+        var projected = new Dictionary<Domain.Economy.AssetKey, double>();
+        var aggregate = await ProjectPendingSettlementsAsync(member.PlayerId, state, pending, projected, cancellationToken);
+        var balancesRead = new Dictionary<Domain.Economy.AssetKey, AssetBalanceRecord>();
+        PlayerLoadoutPresetApplication? loadout = null;
+        if (member.ReadyPreset is { } preset)
+        {
+            var wallet = (await _assetBalances!.LoadBalancesAsync(member.PlayerId, cancellationToken))
+                .ToDictionary(row => new Domain.Economy.AssetKey(new ItemId(row.AssetId), row.Variant));
+            double Balance(Domain.Economy.AssetKey key)
+            {
+                var row = wallet.GetValueOrDefault(key) ?? new AssetBalanceRecord(member.PlayerId, key.ItemId.Value, key.Variant, 0, 0);
+                balancesRead.TryAdd(key, row);
+                return row.Quantity + projected.GetValueOrDefault(key);
+            }
+            loadout = PlayerLoadoutPresets.Resolve(aggregate, preset, _gameData, Balance);
+            foreach (var equipped in loadout.Config.Equipment)
+                Balance(EnhancementRules.KeyFor(new ItemId(equipped.ItemId), (int)equipped.EnhancementLevel));
+            PlayerLoadoutPresets.Apply(aggregate, loadout);
+            PlayerAttributeResolver.Apply(aggregate, _gameData);
+        }
+        return (aggregate.CaptureActionParticipantSnapshot(_gameData),
+            new ParticipationOpeningMember(member.PlayerId, member.PreparationGeneration, member.AssistMode, bundle.Head.StateVersion,
+                [.. pending.Select(item => new ParticipationInboxReceipt(item.SessionId, item.PlayerId, item.Sequence))],
+                [.. balancesRead.Values], loadout));
     }
+
+    private PlayerAggregateState DecodePartyMember(PlayerStateBundle bundle) =>
+        bundle.Head.StateVersion > 0 || bundle.Sections.Count > 0
+            ? SectionCodec.DecodeAggregate(bundle)
+            : PlayerAggregate.Create(new PlayerId(bundle.Identity.PlayerId), new AccountId(bundle.Identity.AccountId),
+                bundle.Identity.DisplayName, bundle.Identity.CreatedAt, _gameData.Fingerprint).ExportState();
 
     /// <summary>
     /// 未消费会话结算的只读终局投影：把装载对账的消费语义（会话绑定补齐→逐条结算→
@@ -1982,19 +2036,18 @@ public sealed class SocialRuntime
     /// 只读投影不消费收件箱、不写分段，成员上线对账仍是唯一入账口径；
     /// 结算损坏或绑定断裂沿用消费路径的失败语义，显式抛出由开战采集兜底。
     /// </summary>
-    private async ValueTask<PlayerAggregateState> ProjectPendingSettlementsAsync(Guid memberId,
-        PlayerAggregateState state, CancellationToken cancellationToken)
+    private async ValueTask<PlayerAggregate> ProjectPendingSettlementsAsync(Guid memberId,
+        PlayerAggregateState state, IReadOnlyList<ParticipationInboxItem> pending,
+        Dictionary<Domain.Economy.AssetKey, double> projected, CancellationToken cancellationToken)
     {
-        if (_participation is null) return state;
-        var pending = await _participation.LoadPendingAsync(memberId, cancellationToken);
-        if (pending.Count == 0) return state;
+        var aggregate = PlayerAggregate.Restore(state);
+        if (pending.Count == 0) return aggregate;
         var sessions = new Dictionary<string, PartySessionRecord>(StringComparer.Ordinal);
         foreach (var sessionId in pending.Select(item => item.SessionId).Distinct())
             sessions[sessionId] = await _repository.GetPartySessionAsync(sessionId, cancellationToken)
                 ?? throw new InvalidOperationException("会话结算缺少权威会话记录。");
-        var aggregate = PlayerAggregate.Restore(state);
         // 同刻换场也必须先消费旧会话末批；组内序号才是个人收益消费顺序。
-        foreach (var group in pending.GroupBy(item => item.SessionId).OrderBy(group => sessions[group.Key].StartedAt))
+        foreach (var group in pending.GroupBy(item => item.SessionId))
         {
             var row = sessions[group.Key];
             var spec = JsonSerializer.Deserialize<ActionParticipationSpec>(row.SpecJson, PersistenceJson.Options)
@@ -2005,6 +2058,13 @@ public sealed class SocialRuntime
                     ?? throw new InvalidOperationException("会话个人结算载荷为空。");
                 if (settlement.PlayerId.Value != memberId || settlement.SessionId != item.SessionId || settlement.Sequence != item.Sequence)
                     throw new InvalidOperationException("会话收件箱与个人结算身份不一致。");
+                if (settlement.OpeningLoadout is { } loadout)
+                {
+                    if (item.Sequence != 1)
+                        throw new InvalidOperationException("组队开场配装只能随首批收件箱投影。");
+                    PlayerLoadoutPresets.Apply(aggregate, loadout);
+                    PlayerAttributeResolver.Apply(aggregate, _gameData);
+                }
                 if (aggregate.Actions.Count == 0 || aggregate.Actions[0].Participation?.SessionId != item.SessionId)
                 {
                     if (aggregate.Actions.Any(action => action.Participation is not null))
@@ -2013,15 +2073,17 @@ public sealed class SocialRuntime
                         row.EndedAt?.ToUnixTimeMilliseconds() / 1000d ?? double.PositiveInfinity,
                         appliedSequence: item.Sequence - 1);
                 }
-                aggregate.ApplyActionParticipationSettlement(settlement, _gameData);
+                foreach (var delta in aggregate.ApplyActionParticipationSettlement(settlement, _gameData).AssetDeltas)
+                    projected[delta.Asset] = projected.GetValueOrDefault(delta.Asset) + delta.QuantityDelta;
                 if (settlement.EndsAtUnixSeconds is { } endsAt)
                 {
                     aggregate.EndActionParticipation(item.SessionId, endsAt);
                     aggregate.RemoveAction(aggregate.Actions[0].Id, endedAtUnixSeconds: endsAt);
+                    PlayerAttributeResolver.Apply(aggregate, _gameData);
                 }
             }
         }
-        return aggregate.ExportState();
+        return aggregate;
     }
 
     /// <summary>

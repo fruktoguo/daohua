@@ -332,7 +332,7 @@ internal static class CombatActionRules
 
             var entryAt = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds);
             var preparation = PrepareCombatEntry(player, action, definition, encounter, updated,
-                gameData, assetBalances, entryAt);
+                gameData, assetBalances, entryAt, deltas);
             foreach (var (asset, quantity) in preparation.AssetDeltas)
                 AddDelta(deltas ??= new Dictionary<AssetKey, double>(), asset, quantity);
             foreach (var simulationEvent in preparation.Events)
@@ -944,9 +944,14 @@ internal static class CombatActionRules
         else
         {
             // 玩家方技能槽与怪物同构：装配功法折叠为通用技能槽进入同一条动作时间线。
+            var frozenSkills = expedition.PlayerWaveAbilities;
             var playerTemplate = new CombatantTemplate(
                 PlayerAttributeResolver.ResolveForCombat(player, gameData, selfSnapshot.Traits).ToCombatant(player.Progression.CombatExperience),
-                SkillSlot.FromAbilitySlots(player.Loadout.AbilitySlots, gameData.Abilities, player.Loadout.AbilityTriggers));
+                frozenSkills is null
+                    ? SkillSlot.FromAbilitySlots(player.Loadout.AbilitySlots, gameData.Abilities, player.Loadout.AbilityTriggers)
+                    : SkillSlot.FromAbilitySlots(frozenSkills.Select(skill => skill.Slot).ToArray(), gameData.Abilities,
+                        frozenSkills.Where(skill => skill.Triggers is not null)
+                            .ToDictionary(skill => skill.Slot.AbilityId!, skill => skill.Triggers!, StringComparer.Ordinal)));
             battleState = CombatEncounterState.Restore(
                 encounter.Id,
                 expedition.Seed,
@@ -1083,7 +1088,8 @@ internal static class CombatActionRules
         CombatExpeditionState completedSearch,
         GameDataCatalog gameData,
         AssetWallet? assetBalances,
-        DateTimeOffset entryAt)
+        DateTimeOffset entryAt,
+        IReadOnlyDictionary<AssetKey, double>? priorDeltas = null)
     {
         ArgumentNullException.ThrowIfNull(player);
         ArgumentNullException.ThrowIfNull(action);
@@ -1129,6 +1135,10 @@ internal static class CombatActionRules
             AddCombatEventAt(ref events, entryAt, "dungeon.started",
                 $"消耗 {energyCost} 点体力，踏入 {dungeon.Name}（{DungeonDifficultyRules.DisplayName(dungeonDiff)}）！",
                 definition.Id);
+            if (player.Resources.Hitpoints > 0)
+                ActionExecutionRules.CommitLoadoutHandoff(player, action,
+                    ActionExecutionRules.ResolveLoadoutHandoff(player, action, gameData, assetBalances, priorDeltas),
+                    gameData, entryAt, ref events);
         }
 
         var partySize = spec?.Members.Count ?? 1;
@@ -1338,6 +1348,7 @@ internal static class CombatActionRules
             PhaseDurationSeconds = 0,
             Outcome = CombatOutcome.Running,
             DuelSeekFailed = false,
+            PlayerWaveAbilities = spec is null ? PlayerLoadoutPresets.CaptureWaveAbilities(player.Loadout) : null,
             // 波间搜寻保留的上一波终局事件到此失效：新一波敌人的单位序号从 0 重新编号，
             // 残留事件会命中新目标重放幽灵跳字与受击，入场必须清空。
             RecentEvents = null

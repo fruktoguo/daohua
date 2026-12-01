@@ -440,6 +440,7 @@ public static class ProtocolSnapshotMapper
             techniqueExperiences = state.Loadout.TechniqueExperiences ?? new Dictionary<string, double>(),
             abilityTriggers = state.Loadout.AbilityTriggers ?? new Dictionary<string, JsonElement[]>(),
             consumableTriggers = state.Loadout.ConsumableTriggers ?? new Dictionary<string, JsonElement[]>(),
+            presets = state.Loadout.Presets ?? [],
         };
     }
 
@@ -638,7 +639,18 @@ public static class ProtocolSnapshotMapper
             result[i] = new
             {
                 id = action.Id,
-                intent = action.Intent,
+                intent = new
+                {
+                    action.Intent.ActionId,
+                    action.Intent.RepeatCount,
+                    action.Intent.TargetNodeId,
+                    action.Intent.Parameters,
+                    action.Intent.PvpEnabled,
+                    action.Intent.AnchorNodeId,
+                    action.Intent.TargetItemId,
+                    action.Intent.AuxItemId,
+                    action.Intent.Difficulty
+                },
                 actionName,
                 actionType,
                 // 强化队列显示：目标/辅助物品在 intent 之外再平铺一行字段，前端队列行免回读嵌套对象。

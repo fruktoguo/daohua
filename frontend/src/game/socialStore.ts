@@ -79,6 +79,8 @@ interface SocialStore {
   outgoingRequests: readonly FriendRequestDto[]
   /** 所在队伍；未组队为 null */
   party: PartyDto | null
+  /** 等待本人就绪或取消就绪回执的准备代次。 */
+  readyPendingGeneration: string | null
   /** 确认解锁的会话 ID；不持久化，散场后清除。 */
   unlockedPartyLoadoutSessionId: string | null
   unlockPartyLoadout: (sessionId: string) => void
@@ -131,12 +133,12 @@ interface SocialStore {
    * 本人切换为已准备（party.ready 社交指令）。
    * 无队伍、本人已准备或会话进行中（阵容锁定）时不派发，返回 false。
    */
-  readyParty: () => boolean
+  readyParty: (presetId?: string) => boolean
   /**
    * 本人取消准备（party.unready 社交指令）。
    * 无队伍或本人未准备时不派发；会话进行中取消即触发全队散场（服务端裁决），仍允许派发。
    */
-  unreadyParty: () => boolean
+  unreadyParty: (expectedSessionId?: string) => boolean
   /**
    * 队长设置开启槽位数（party.slots 社交指令，party 载荷携带 openSlots）。
    * 校验：整数且 2~5、不得低于当前队员数（§21.13.5 收窄需先移出成员）；不合法返回 false。
@@ -176,7 +178,7 @@ interface SocialStore {
   setRespawnPolicy: (policy: RespawnPolicy, targetPlayerId?: string | null) => boolean
 }
 
-const EMPTY: Pick<SocialStore, 'douDiZhuInteractions' | 'douDiZhuGame' | 'douDiZhuMatchingTier' | 'douDiZhuQueueCounts' | 'friends' | 'incomingRequests' | 'outgoingRequests' | 'party' | 'unlockedPartyLoadoutSessionId' | 'partyInvitation' | 'seeking' | 'nearbyPlayers' | 'lobby' | 'myValuation' | 'myValuationBreakdown' | 'playerCard' | 'playerCardRequestId' | 'playerCardError' | 'activeFriendId' | 'teammateReports'> = {
+const EMPTY: Pick<SocialStore, 'douDiZhuInteractions' | 'douDiZhuGame' | 'douDiZhuMatchingTier' | 'douDiZhuQueueCounts' | 'friends' | 'incomingRequests' | 'outgoingRequests' | 'party' | 'readyPendingGeneration' | 'unlockedPartyLoadoutSessionId' | 'partyInvitation' | 'seeking' | 'nearbyPlayers' | 'lobby' | 'myValuation' | 'myValuationBreakdown' | 'playerCard' | 'playerCardRequestId' | 'playerCardError' | 'activeFriendId' | 'teammateReports'> = {
   douDiZhuInteractions: [],
   douDiZhuGame: null,
   douDiZhuMatchingTier: null,
@@ -185,6 +187,7 @@ const EMPTY: Pick<SocialStore, 'douDiZhuInteractions' | 'douDiZhuGame' | 'douDiZ
   incomingRequests: [],
   outgoingRequests: [],
   party: null,
+  readyPendingGeneration: null,
   unlockedPartyLoadoutSessionId: null,
   partyInvitation: null,
   seeking: null,
@@ -348,19 +351,37 @@ export const useSocialStore = create<SocialStore>((set, get) => ({
     for (const requestId of pendingCards.keys()) takeCardRequest(requestId)
     set({ ...EMPTY })
   },
-  readyParty: () => {
+  readyParty: presetId => {
     const party = get().party
     if (!party || party.activeSession) return false
     const self = party.members.find(member => member.playerId === gameClient.playerId)
-    if (self?.ready) return false
-    return gameClient.sendSocialAction('party.ready')
+    const generation = self?.preparationGeneration
+    if (!generation || self.ready || get().readyPendingGeneration === generation) return false
+    const done = () => {
+      if (get().readyPendingGeneration === generation) set({ readyPendingGeneration: null })
+    }
+    set({ readyPendingGeneration: generation })
+    const sent = gameClient.sendSocialAction('party.ready', undefined, undefined, {
+      partyId: party.partyId, preparationGeneration: generation, presetId,
+    }, done)
+    if (!sent) done()
+    return sent
   },
-  unreadyParty: () => {
+  unreadyParty: expectedSessionId => {
     const party = get().party
-    if (!party) return false
+    if (!party || (expectedSessionId !== undefined && party.activeSession?.sessionId !== expectedSessionId)) return false
     const self = party.members.find(member => member.playerId === gameClient.playerId)
-    if (self !== undefined && !self.ready) return false
-    return gameClient.sendSocialAction('party.unready')
+    const generation = self?.preparationGeneration
+    if (!generation || !self.ready || get().readyPendingGeneration === generation) return false
+    const done = () => {
+      if (get().readyPendingGeneration === generation) set({ readyPendingGeneration: null })
+    }
+    set({ readyPendingGeneration: generation })
+    const sent = gameClient.sendSocialAction('party.unready', undefined, undefined, {
+      partyId: party.partyId, preparationGeneration: generation,
+    }, done)
+    if (!sent) done()
+    return sent
   },
   setPartySlots: openSlots => {
     const party = get().party

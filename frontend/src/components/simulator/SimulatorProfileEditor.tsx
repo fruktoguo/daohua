@@ -30,6 +30,7 @@ import { CombatTriggerEditor } from '../CombatTriggerEditor'
 import { CombatAttributePanel } from '../CombatAttributePanel'
 import { RealmBadge } from '../RealmBadge'
 import { TraitBarItem } from '../TraitBarItem'
+import { TraitSelectionList } from '../TraitSelectionList'
 import { FloatingPopover } from '../FloatingPopover'
 import { StatGlyph } from '../StatGlyph'
 import type { CombatAttributes, CombatTrigger, EquipmentSlot } from '../../game/types'
@@ -424,23 +425,9 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
         <span>{t('combat.simulator.addTraitBtn')}</span>
         <span className="wasm-sim-trait-cap">{traitCost}/{traitCapacity}</span>
       </div>
-      <div className="wasm-sim-trait-popover-list">
-        {allTraitDefs.map(def => {
-          const equipped = traitIdSet.has(def.id)
-          const level = unlockedMap.get(def.id)?.level ?? 1
-          return (
-            <TraitBarItem
-              key={def.id}
-              def={def}
-              level={level}
-              mode="insight"
-              isEquipped={equipped}
-              disabled={disabled}
-              onClick={() => { if (!disabled) toggleTrait(def.id) }}
-            />
-          )
-        })}
-      </div>
+      <TraitSelectionList choices={allTraitDefs.map(def => ({
+        def, level: unlockedMap.get(def.id)?.level ?? 1, isEquipped: traitIdSet.has(def.id), disabled,
+      }))} onToggle={toggleTrait} />
     </div>
   )
 

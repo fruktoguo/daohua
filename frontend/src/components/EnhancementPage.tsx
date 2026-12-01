@@ -26,6 +26,7 @@ import { useT, type TFunction } from '../i18n'
 import { gameClient } from '../network/gameClient'
 import { MAX_ACTION_REPEATS } from '../network/protocol'
 import { ChoiceMenu } from './CatalogPicker'
+import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
 import { FloatingInfoCard, FloatingPopover } from './FloatingPopover'
 import { ActionDetailItem, ItemReference } from './ItemDisplay'
 import { ItemGridPicker, ItemUseSlot, itemPickerEntryKey, type ItemPickerEntry } from './ItemGridPicker'
@@ -148,11 +149,14 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
   const [userUseProtection, setUserUseProtection] = useState(false)
   const [userProtectionItemId, setUserProtectionItemId] = useState<string | null>(null)
   const [userRepeats, setUserRepeats] = useState(-1)
+  const loadout = useActionLoadout()
+  // 有预设时，当前穿戴不是开场占用证据；强化锁仍不可选，最终候选由服务端裁决。
+  const wornAtSelection = loadout.id ? undefined : combat?.equipment
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null)
 
   const candidates = useMemo(
-    () => collectEquipmentCandidates(inventory, combat?.equipment, queueEntries, equipmentCatalog, items, t),
-    [combat?.equipment, equipmentCatalog, inventory, items, queueEntries, t],
+    () => collectEquipmentCandidates(inventory, wornAtSelection, queueEntries, equipmentCatalog, items, t),
+    [wornAtSelection, equipmentCatalog, inventory, items, queueEntries, t],
   )
   const userSelected = candidates.find(c => itemPickerEntryKey(c.itemId, c.variant) === userSelectedKey) ?? null
   const selected = userSelected
@@ -213,9 +217,9 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
     const rawAmount = getItemAmount(inventory, id)
     const eqDef = findEquipmentInCatalog(equipmentCatalog, id)
     if (!eqDef) return rawAmount
-    const occupied = collectOccupiedEquipmentCounts(combat?.equipment, queueEntries).get(`${id}#0`) ?? 0
+    const occupied = collectOccupiedEquipmentCounts(wornAtSelection, queueEntries).get(`${id}#0`) ?? 0
     return Math.max(0, rawAmount - occupied)
-  }, [combat?.equipment, equipmentCatalog, inventory, queueEntries])
+  }, [wornAtSelection, equipmentCatalog, inventory, queueEntries])
   const protectionOwned = protectionItemId ? getAvailableProtectionAmount(protectionItemId) : 0
   // 保护材料即目标装备且当前为 +0 时，本体与代护件共用同一资产键，需持有 ≥2。
   const protectionRequired = protectionItemId !== null && protectionItemId === selected?.itemId && currentLevel === 0 ? 2 : 1
@@ -294,8 +298,9 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
     if (!selected || maxedOut) return
     // 强化行动入队：targetItemId 携带装备基础 ID，parameters 附带目标等级与起始等级；
     // 勾选保护材料有效时经 auxItemId 下发；优先插队经 priority 下发（直接插入队首挂起原行动，不丢弃后续队列）。
-    gameClient.sendCommand('action.enqueue', {
+    if (gameClient.sendCommand('action.enqueue', {
       actionId: ENHANCE_ACTION_ID,
+      ...loadout.payload,
       repeatCount: repeats,
       targetItemId: selected.itemId,
       ...(useProtection && protectionItemId ? { auxItemId: protectionItemId } : {}),
@@ -305,7 +310,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
         protectLevel: useProtection ? protectLevel : 0,
       },
       priority: startImmediately,
-    })
+    })) loadout.reset()
   }
   const stopEnhancement = useCallback(() => {
     if (!activeEnhanceEntry) return
@@ -405,6 +410,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
             value={repeats}
           />
         </div>
+        <ActionLoadoutSelect id={loadout.id} onSelect={loadout.setId} />
         {isEnhancing ? (
           <div className="action-modal-button-group">
             <button
@@ -601,5 +607,5 @@ export const EnhancementPage = memo(function EnhancementPage(): React.JSX.Elemen
   if (subTab === 'enhance') {
     return <EquipmentEnhancementPanel />
   }
-  return <SecretArtOperations operation={subTab} />
+  return <SecretArtOperations key={subTab} operation={subTab} />
 })
