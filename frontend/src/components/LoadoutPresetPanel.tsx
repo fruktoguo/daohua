@@ -4,6 +4,8 @@ import { resolveAssetName, resolveEntityName } from '../game/entityNames'
 import { describeAbility } from '../game/format'
 import { COMBAT_ABILITY_SLOT_COUNT, useGameStore } from '../game/gameStore'
 import { AUTO_USE_BARS, AUTO_USE_BAR_SLOT_COUNT, autoUseBarLabel, getOccupiedEquipmentCounts, learnedAbilityLevel, parseEnhancementVariant, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
+import { arePresetConfigsEqual, captureCurrentLoadoutPresetConfig, configForSave } from '../game/loadoutPresets'
+import { selectPartyLoadoutLocked, useSocialStore } from '../game/socialStore'
 import type { AutoUseBarType, CombatTrigger, EquipmentSlot, LoadoutPreset, LoadoutPresetAutoUse, LoadoutPresetConfig } from '../game/types'
 import { useT } from '../i18n'
 import { gameClient } from '../network/gameClient'
@@ -11,16 +13,19 @@ import { createRequestId } from '../network/protocol'
 import { useUiStore, type LoadoutEditorDraft } from '../uiStore'
 import { AbilityGridPicker } from './AbilityGridPicker'
 import { CombatTriggerEditor } from './CombatTriggerEditor'
+import { ConfirmDialog } from './ConfirmDialog'
 import { DropdownSelect } from './DropdownSelect'
 import { EffectTooltipTarget, resolveAbilityAsideCards } from './EffectTooltip'
 import { FloatingPopover } from './FloatingPopover'
 import { ItemGridPicker, itemPickerEntryKey, type ItemPickerEntry } from './ItemGridPicker'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
 import { Modal } from './Modal'
+import { PartyLoadoutLock } from './PartyLoadoutLock'
 import { TraitBarItem } from './TraitBarItem'
 import { TraitSelectionList } from './TraitSelectionList'
 
 const EMPTY_PRESETS: readonly LoadoutPreset[] = []
+const EMPTY_TRAITS: readonly string[] = []
 const GEAR_LABELS = {
   weapon: 'slotWeapon', 'off-hand': 'slotOffHand', head: 'slotHead', armor: 'slotArmor', legs: 'slotLegs',
   trinket: 'slotTrinket', ring: 'slotTrinket', neck: 'slotTrinket', talisman: 'slotTrinket',
@@ -36,15 +41,6 @@ function visibleSlot(slot: string) { return slot === 'two-hand' ? 'weapon' : slo
 function sameSlot(a: ItemSlot, b: ItemSlot) { return a.actionType === b.actionType && a.group === b.group && a.slotIndex === b.slotIndex }
 function variant(level: number) { return level > 0 ? `+${level}` : null }
 
-/** 只保存当前预设引用的条件；留空与显式无条件仍然有别。 */
-function configForSave(config: LoadoutPresetConfig): LoadoutPresetConfig {
-  const abilities = new Set(config.abilitySlots.filter(id => id && !id.startsWith('item.')))
-  const items = new Set([...config.autoUseSlots.map(slot => slot.itemId), ...config.abilitySlots.filter(id => id?.startsWith('item.'))])
-  const keep = (map: Record<string, CombatTrigger[]> | undefined, ids: ReadonlySet<string | null>) =>
-    Object.fromEntries(Object.entries(map ?? {}).filter(([id]) => ids.has(id)))
-  return { ...config, abilityTriggers: keep(config.abilityTriggers, abilities), consumableTriggers: keep(config.consumableTriggers, items) }
-}
-
 function updateEditor(key: string, change: (current: LoadoutEditorDraft) => LoadoutEditorDraft | null) {
   useUiStore.getState().setLoadoutEditorDraft(current => current?.key === key ? change(current) : current)
 }
@@ -55,8 +51,9 @@ function savePreset(key: string) {
   if (editor?.key !== key || editor.saving || !editor.name.trim()) return
   const payload = {
     name: editor.name.trim(),
-    ...(editor.presetId ? { id: editor.presetId } : { createId: key }),
-    ...(editor.config ? { config: configForSave(editor.config) } : {}),
+    ...(editor.presetId
+      ? { id: editor.presetId, ...(editor.config ? { config: configForSave(editor.config) } : {}) }
+      : { createId: key, importCurrent: editor.importCurrent }),
   }
   updateEditor(key, current => ({ ...current, saving: true }))
   const sent = gameClient.sendCommand('loadout.preset.save', payload, 0, ok => {
@@ -72,7 +69,7 @@ export function LoadoutPresetPanel(): React.JSX.Element {
   const editor = useUiStore(state => state.loadoutEditorDraft)
   const setEditor = useUiStore(state => state.setLoadoutEditorDraft)
   const openEditor = (preset?: LoadoutPreset) => setEditor({
-    key: createRequestId(), presetId: preset?.id ?? null, name: preset?.name ?? '', config: null, saving: false,
+    key: createRequestId(), presetId: preset?.id ?? null, name: preset?.name ?? '', importCurrent: true, config: null, saving: false,
   })
   const nameField = useRef<HTMLInputElement>(null)
   const titleId = useId()
@@ -100,6 +97,18 @@ export function LoadoutPresetPanel(): React.JSX.Element {
               updateEditor(creation.key, current => ({ ...current, name }))
             }} ref={nameField} required value={creation.name} />
           </label>
+          <label className="loadout-preset-checkbox">
+            <input
+              checked={creation.importCurrent}
+              disabled={creation.saving}
+              onChange={event => {
+                const importCurrent = event.target.checked
+                updateEditor(creation.key, current => ({ ...current, importCurrent }))
+              }}
+              type="checkbox"
+            />
+            <span>{t('app.loadout.importCurrentOnCreate')}</span>
+          </label>
           <button className="confirm-primary" disabled={creation.saving || !creation.name.trim()} type="submit">{t('app.loadout.create')}</button>
         </form>
       </Modal>}
@@ -115,8 +124,11 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
   const abilities = useGameStore(state => state.abilities)
   const inventory = useGameStore(state => state.inventory)
   const entries = useGameStore(state => state.queue.entries)
+  const autoUseSlots = useGameStore(state => state.queue.autoUseSlots)
+  const equippedTraitIds = useGameStore(state => state.stats.traitIds ?? EMPTY_TRAITS)
   const unlockedTraits = useGameStore(state => state.stats.unlockedTraits)
   const realm = useGameStore(state => state.stats.realmLevel)
+  const locked = useSocialStore(selectPartyLoadoutLocked)
   const { name, saving } = editor
   const draft = editor.config ?? preset.config
   const setDraft = (change: LoadoutPresetConfig | ((current: LoadoutPresetConfig) => LoadoutPresetConfig)) =>
@@ -126,6 +138,9 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
   const [target, setTarget] = useState<Target | null>(null)
   const [editingTrigger, setEditingTrigger] = useState<string | null>(null)
   const [bar, setBar] = useState<AutoUseBarType>('combat')
+  const [applying, setApplying] = useState(false)
+  const [confirmApplyOpen, setConfirmApplyOpen] = useState(false)
+  const busy = saving || applying
   const equipmentById = useMemo(() => new Map(equipment.map(item => [item.equipmentId, item])), [equipment])
   const itemById = useMemo(() => new Map(items.map(item => [item.itemId, item])), [items])
   const abilityById = useMemo(() => new Map(abilities.map(ability => [ability.abilityId, ability])), [abilities])
@@ -134,6 +149,44 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
     inventory.forEach(row => map.set(row.itemId, (map.get(row.itemId) ?? 0) + row.amount))
     return map
   }, [inventory])
+  const variantAmountByKey = useMemo(() => {
+    const map = new Map<string, number>()
+    inventory.forEach(row => {
+      const key = `${row.itemId}#${parseEnhancementVariant(row.variant)}`
+      map.set(key, (map.get(key) ?? 0) + row.amount)
+    })
+    return map
+  }, [inventory])
+  const hasUnsavedChanges = useMemo(
+    () => name.trim() !== preset.name || (editor.config !== null && !arePresetConfigsEqual(editor.config, preset.config)),
+    [name, preset.name, editor.config, preset.config],
+  )
+  const handleImportCurrent = () => {
+    if (busy) return
+    closePicker()
+    const lockedCounts = getOccupiedEquipmentCounts(undefined, entries)
+    const captured = captureCurrentLoadoutPresetConfig({
+      combat: loadout,
+      equipmentById,
+      autoUseSlots,
+      traitIds: equippedTraitIds,
+      abilitySlotCount: COMBAT_ABILITY_SLOT_COUNT,
+      availableEquipmentQuantity: (itemId, enhancementLevel) => {
+        const key = `${itemId}#${enhancementLevel}`
+        return (variantAmountByKey.get(key) ?? 0) - (lockedCounts.get(key) ?? 0)
+      },
+    })
+    setDraft(captured)
+    useGameStore.getState().setNotice(t('app.loadout.importedNotice'))
+  }
+  const handleApplyPreset = () => {
+    if (busy || locked || hasUnsavedChanges) return
+    setApplying(true)
+    const sent = gameClient.sendCommand('loadout.preset.apply', { id: preset.id }, 0, () => {
+      setApplying(false)
+    })
+    if (!sent) setApplying(false)
+  }
   const levelFor = (id: string) => learnedAbilityLevel(loadout?.abilityExperiences, id)
   const slots = Array.from({ length: Math.max(COMBAT_ABILITY_SLOT_COUNT, draft.abilitySlots.length) }, (_, i) => draft.abilitySlots[i] ?? null)
   const spent = draft.traitIds.reduce((sum, id) => sum + (TRAIT_DEFINITIONS[id]?.cost ?? 0), 0)
@@ -183,7 +236,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
     const title = !id ? t('app.loadout.emptySlot') : ability ? resolveEntityName(t, 'ability', id, ability.name)
       : resolveAssetName(t, id, equip?.name, item?.name)
     const metadata = id ? resolveCatalogItemMetadata(id, { itemDefinition: item, equipmentDefinition: equip, t }) : null
-    const button = <button aria-label={`${label}：${title}`} className="loadout-preset-slot" disabled={saving} onClick={event => onClick(event.currentTarget)} type="button">
+    const button = <button aria-label={`${label}：${title}`} className="loadout-preset-slot" disabled={busy} onClick={event => onClick(event.currentTarget)} type="button">
       {id && metadata ? <ItemTile category={ability ? label : resolveItemCategoryLabel(resolveItemSubCategory(id, item, equip), t)} className="inventory-cell" itemId={id}
         enhancementLevel={enhancement} level={level ?? metadata.level} name={title} rarity={ability ? (ability.discipline === 'internal' ? 'emperor' : 'mystic') : metadata.rarity} />
         : <span className="item-tile loadout-preset-slot-empty">{t('app.loadout.emptySlot')}</span>}
@@ -215,19 +268,38 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
   }
 
   const triggerDefaults = editingTrigger ? itemById.get(editingTrigger)?.triggers ?? abilityById.get(editingTrigger)?.defaultTriggers : undefined
+  const applyDisabledReason = hasUnsavedChanges ? t('app.loadout.saveBeforeApply') : locked ? t('app.partyLoadout.locked') : undefined
   return (
     <section className="loadout-preset-page">
+      <PartyLoadoutLock />
       <header className="loadout-preset-toolbar">
-        <button className="ghost-button" disabled={saving} onClick={() => updateEditor(editor.key, () => null)} type="button">{t('app.loadout.back')}</button>
-        <input aria-label={t('app.loadout.name')} disabled={saving} maxLength={32} onChange={event => {
+        <button className="ghost-button" disabled={busy} onClick={() => updateEditor(editor.key, () => null)} type="button">{t('app.loadout.back')}</button>
+        <input aria-label={t('app.loadout.name')} disabled={busy} maxLength={32} onChange={event => {
           const name = event.target.value
           updateEditor(editor.key, current => ({ ...current, name }))
         }} value={name} />
-        <button className="confirm-primary" disabled={saving || !name.trim()} type="button" onClick={() => {
+        <button className="confirm-primary" disabled={busy || !name.trim()} type="button" onClick={() => {
           closePicker()
           savePreset(editor.key)
         }}>{t('app.loadout.save')}</button>
       </header>
+      <div className="loadout-preset-actions">
+        <button className="ghost-button" disabled={busy} onClick={handleImportCurrent} type="button">
+          {t('app.loadout.importCurrent')}
+        </button>
+        <button
+          className="ghost-button"
+          disabled={busy || locked || hasUnsavedChanges}
+          onClick={() => {
+            closePicker()
+            setConfirmApplyOpen(true)
+          }}
+          title={applyDisabledReason}
+          type="button"
+        >
+          {t('app.loadout.applyThis')}
+        </button>
+      </div>
       <div className="insight-pill-group">
         <h4 className="insight-pill-group-title">{t('insight.combat.loadoutAbilities')}</h4>
         <div className="abilities-learned-grid">{slots.map((id, index) => slotButton(`ability:${index}`, abilityLabel(index), id,
@@ -242,7 +314,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
       </div>
       <div className="insight-pill-group">
         <div className="loadout-preset-toolbar"><h4 className="insight-pill-group-title">{t('insight.combat.loadoutTraits')}</h4>
-          <FloatingPopover disabled={saving} interactive placement="bottom-start" trigger="click" content={
+          <FloatingPopover disabled={busy} interactive placement="bottom-start" trigger="click" content={
             <div className="wasm-sim-trait-popover"><TraitSelectionList
               empty={<p className="nearby-empty">{t('app.loadout.emptySlot')}</p>}
               choices={(unlockedTraits ?? []).flatMap(trait => {
@@ -254,7 +326,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
                 const traitIds = draft.traitIds.includes(id) ? draft.traitIds.filter(old => old !== id) : [...draft.traitIds, id]
                 setDraft({ ...draft, traitIds, abilitySlots: traitIds.includes('trait.fufatianming') ? slots : slots.map(slot => slot?.startsWith('item.') ? null : slot) })
               }} /></div>}>
-            <button className="ghost-button" disabled={saving} type="button">{t('app.loadout.editTraits')} · {spent}/{capacity}</button>
+            <button className="ghost-button" disabled={busy} type="button">{t('app.loadout.editTraits')} · {spent}/{capacity}</button>
           </FloatingPopover>
         </div>
         <div className="insight-traits-bar-list">{draft.traitIds.map(id => TRAIT_DEFINITIONS[id] && <TraitBarItem def={TRAIT_DEFINITIONS[id]}
@@ -262,7 +334,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
       </div>
       <div className="insight-pill-group">
         <div className="loadout-preset-toolbar"><h4 className="insight-pill-group-title">{t('app.combatPanel.consumablesGroup')}</h4>
-          <DropdownSelect disabled={saving} label={t('app.action.autoUseLabel')} onSelect={value => { closePicker(); setBar(value as AutoUseBarType) }}
+          <DropdownSelect disabled={busy} label={t('app.action.autoUseLabel')} onSelect={value => { closePicker(); setBar(value as AutoUseBarType) }}
             options={AUTO_USE_BARS.map(id => ({ id, label: autoUseBarLabel(id) }))} value={bar} /></div>
         {(bar === 'combat' ? ['potion', 'general'] as const : ['general'] as const).map(group => (
           <div className="loadout-preset-consumables" key={group}>
@@ -292,6 +364,14 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
       {editingTrigger && <CombatTriggerEditor open onClose={() => setEditingTrigger(null)} title={resolveAssetName(t, editingTrigger)}
         initialTriggers={conditionFor(editingTrigger) ?? triggerDefaults ?? []} defaultTriggers={triggerDefaults}
         onUseDefaults={() => setCondition(editingTrigger, undefined)} onSave={triggers => setCondition(editingTrigger, triggers ?? [])} />}
+      <ConfirmDialog
+        confirmLabel={t('app.loadout.applyThis')}
+        description={t('app.loadout.applyConfirmDescription')}
+        onClose={() => setConfirmApplyOpen(false)}
+        onConfirm={handleApplyPreset}
+        open={confirmApplyOpen}
+        title={t('app.loadout.applyConfirmTitle', { name: preset.name })}
+      />
     </section>
   )
 }

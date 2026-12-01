@@ -784,6 +784,17 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         touched = ecs.MutatePlayer(playerId, aggregate => LoadoutPresetCommand.Save(payload, aggregate, wallet, gameData));
                         break;
                     }
+                    case "loadout.preset.apply":
+                    {
+                        IReadOnlyList<string> skipped = [];
+                        touched = ecs.MutatePlayer(playerId, aggregate =>
+                        {
+                            skipped = LoadoutPresetCommand.Apply(payload, aggregate, wallet, gameData);
+                        });
+                        if (skipped.Count > 0)
+                            customNotice = $"已应用配装，以下条目已跳过：{string.Join("、", skipped)}。";
+                        break;
+                    }
                     case "loadout.replace":
                     {
                         touched = ecs.MutatePlayer(playerId, aggregate => LoadoutCommand.Apply(payload, aggregate, wallet, gameData));
@@ -3012,6 +3023,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         "player.set_privacy" => "隐私设置已更新。",
         "player.unlock_avatar" => "本命形象已解锁并更新。",
         "trait.set" => "特质装配已保存。",
+        "loadout.preset.apply" => "已应用配装。",
         "item.use" => "觉醒石使用成功，特质已觉醒或提升！",
         "shop.buy" => "购买成功，货物已入储物袋。",
         _ => string.Empty,
@@ -3386,7 +3398,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private static bool ShouldPersistReceipt(string command) => command.StartsWith("zongmen.", StringComparison.Ordinal) || command is
         "action.enqueue" or "action.remove" or
         "queue.configure" or "queue.move" or "queue.clear" or "queue.auto_use.configure" or
-        "loadout.replace" or "loadout.preset.save" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "world.travel" or
+        "loadout.replace" or "loadout.preset.save" or "loadout.preset.apply" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "world.travel" or
         "building.build" or "building.upgrade" or "building.contribute" or "player.rename" or "player.set_avatar" or "player.set_privacy" or "player.unlock_avatar" or "market.claim" or
         "item.discard" or "item.sell" or "trait.set" or "item.use" or "tutorial.skip" or "tutorial.restart" or "simulation.advance";
 

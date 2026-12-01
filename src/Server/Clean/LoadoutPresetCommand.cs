@@ -6,7 +6,7 @@ using Protocol;
 
 namespace Server.Clean;
 
-/// <summary>处理角色自己的命名配装；不会修改实际穿戴。</summary>
+/// <summary>处理角色自己的命名配装：保存与编辑预设不修改实际穿戴，显式应用预设时原子覆盖当前装配。</summary>
 public static class LoadoutPresetCommand
 {
     public static void Save(JsonElement payload, PlayerAggregate player, AssetWallet wallet, GameDataCatalog data)
@@ -37,14 +37,51 @@ public static class LoadoutPresetCommand
             if (presets.Count >= PlayerLoadoutPresets.MaxPresets)
                 throw new DomainException(DomainErrorCode.Conflict, $"最多保存 {PlayerLoadoutPresets.MaxPresets} 套配装。");
         }
-        // 改名不重新校验装配，允许已失去部分装备的预设仍能改名。
-        var config = request.Config is null && index >= 0 ? presets[index].Config
-            : PlayerLoadoutPresets.ValidateForSave(player, request.Config ?? PlayerLoadoutPresets.Capture(player, data), data, wallet.Get);
+        // 改名不重新校验装配，允许已失去部分装备的预设仍能改名；创建时可按开关决定导入当前装配或建空白配装。
+        PlayerLoadoutPresetConfig config;
+        if (request.Config is null && index >= 0)
+            config = presets[index].Config;
+        else if (request.Config is null && request.ImportCurrent == false)
+            config = PlayerLoadoutPresets.Empty;
+        else
+            config = PlayerLoadoutPresets.ValidateForSave(player,
+                request.Config ?? PlayerLoadoutPresets.Capture(player, data, wallet.Get), data, wallet.Get);
         var preset = new PlayerLoadoutPreset(request.Id ?? request.CreateId ?? Guid.NewGuid(), name, config);
         if (index >= 0) presets[index] = preset;
         else presets.Add(preset);
         player.Touch(PlayerSectionKind.Loadout);
     }
 
-    private sealed record SaveRequest(Guid? Id, Guid? CreateId, string? Name, PlayerLoadoutPresetConfig? Config);
+    /// <summary>将指定命名配装解析并原子覆盖到角色当前实际装配，返回被跳过的可读条目名列表。</summary>
+    public static IReadOnlyList<string> Apply(JsonElement payload, PlayerAggregate player, AssetWallet wallet, GameDataCatalog data)
+    {
+        var request = payload.Deserialize<ApplyRequest>(ProtocolJson.Options)
+            ?? throw new DomainException(DomainErrorCode.InvalidArgument, "配装载荷无效。");
+        if (request.Id == Guid.Empty)
+            throw new DomainException(DomainErrorCode.InvalidArgument, "配装标识无效。");
+        var preset = player.Loadout.Presets.FirstOrDefault(item => item.Id == request.Id)
+            ?? throw new DomainException(DomainErrorCode.NotFound, "该配装不存在。");
+        var resolved = PlayerLoadoutPresets.Resolve(player, preset.Config, data, wallet.Get);
+        PlayerLoadoutPresets.Apply(player, resolved);
+        Domain.Combat.PlayerAttributeResolver.Apply(player, data);
+        return resolved.Skipped.Select(entry => ResolveSkippedDisplayName(entry, data)).ToArray();
+    }
+
+    private static string ResolveSkippedDisplayName(string entry, GameDataCatalog data)
+    {
+        if (data.RawEquipments.TryGetValue(entry, out var equip)
+            && equip.TryGetProperty("name", out var equipName) && equipName.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(equipName.GetString()))
+            return equipName.GetString()!;
+        if (data.Items.TryGetValue(new ItemId(entry), out var item) && !string.IsNullOrWhiteSpace(item.Name))
+            return item.Name;
+        if (data.Abilities.TryGetValue(entry, out var ability)
+            && ability.TryGetProperty("name", out var abilityName) && abilityName.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(abilityName.GetString()))
+            return abilityName.GetString()!;
+        return entry;
+    }
+
+    private sealed record SaveRequest(Guid? Id, Guid? CreateId, string? Name, PlayerLoadoutPresetConfig? Config, bool? ImportCurrent = null);
+    private sealed record ApplyRequest(Guid Id);
 }

@@ -33,17 +33,26 @@ public static class PlayerLoadoutPresets
     public const int MaxConfigBytes = 8 * 1024;
     private const int AbilitySlotCount = 16;
     private const int AutoUseSlotCount = 27;
+    public static readonly PlayerLoadoutPresetConfig Empty = new([], [], [], []);
 
     public static PlayerLoadoutPresetConfig? Find(PlayerLoadoutState loadout, Guid? id)
         => id is null ? null : loadout.Presets.FirstOrDefault(preset => preset.Id == id)?.Config
             ?? throw Invalid("该配装不存在。");
 
-    public static PlayerLoadoutPresetConfig Capture(IPlayerResourceContext player, GameDataCatalog data)
+    public static PlayerLoadoutPresetConfig Capture(IPlayerResourceContext player, GameDataCatalog data,
+        Func<AssetKey, double>? balance = null)
     {
+        var equipment = CurrentEquipment(player, data);
+        if (balance is not null)
+        {
+            equipment = equipment.Where(e =>
+                balance(EnhancementRules.KeyFor(new ItemId(e.ItemId), (int)e.EnhancementLevel))
+                - EnhancementRules.CountEnhanceLocked(player.Actions, e.ItemId, (int)e.EnhancementLevel) >= 1).ToArray();
+        }
         var abilities = player.Loadout.AbilitySlots.Select(slot => slot.AbilityId).ToArray();
         var slots = player.Settings.AutoUseSlots.Where(slot => slot.ItemId is not null).Select(slot =>
             new PlayerLoadoutPresetAutoUse(slot.ActionType, slot.SlotIndex, slot.Group, slot.ItemId!, slot.Quantity, slot.Enabled)).ToArray();
-        return new PlayerLoadoutPresetConfig(CurrentEquipment(player, data), abilities, player.Progression.TraitIds.ToArray(), slots,
+        return new PlayerLoadoutPresetConfig(equipment, abilities, player.Progression.TraitIds.ToArray(), slots,
             SelectTriggers(player.Loadout.AbilityTriggers, abilities.Where(IsAbility).Select(id => id!)),
             SelectTriggers(player.Loadout.ConsumableTriggers, ConsumableIds(abilities, slots)));
     }

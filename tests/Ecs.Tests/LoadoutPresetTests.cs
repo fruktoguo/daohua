@@ -132,6 +132,46 @@ public sealed class LoadoutPresetTests
         Assert.Equal(111, swapped.CooldownUntilUnixSeconds);
     }
 
+    [Fact]
+    public void CreateWithImportCurrentToggleCapturesOrCreatesEmpty()
+    {
+        var (player, catalog, wallet) = Create();
+        player.ReplaceCombatSlots([], [new("equipment.blade", 0), new("equipment.coat", 0)]);
+
+        var importedId = Guid.NewGuid();
+        LoadoutPresetCommand.Save(JsonSerializer.SerializeToElement(new { createId = importedId, name = "带入当前", importCurrent = true }), player, wallet, catalog);
+        var imported = player.Loadout.Presets.Single(p => p.Id == importedId);
+        Assert.Equal(new[] { "equipment.blade", "equipment.coat" }, imported.Config.Equipment.Select(e => e.ItemId).Order());
+
+        var blankId = Guid.NewGuid();
+        LoadoutPresetCommand.Save(JsonSerializer.SerializeToElement(new { createId = blankId, name = "空白配装", importCurrent = false }), player, wallet, catalog);
+        var blank = player.Loadout.Presets.Single(p => p.Id == blankId);
+        Assert.Empty(blank.Config.Equipment);
+        Assert.Empty(blank.Config.AbilitySlots);
+        Assert.Empty(blank.Config.TraitIds);
+        Assert.Empty(blank.Config.AutoUseSlots);
+    }
+
+    [Fact]
+    public void ApplyCommandOverwritesCurrentLoadoutAndReportsSkipped()
+    {
+        var (player, catalog, wallet) = Create();
+        player.ReplaceCombatSlots([], [new("equipment.blade", 0), new("equipment.side", 0)]);
+        var presetId = Guid.NewGuid();
+        player.Loadout.Presets.Add(new(presetId, "切装测试",
+            new([new("weapon", "equipment.missing", 0), new("armor", "equipment.coat", 0)], [], [], [])));
+
+        var skipped = LoadoutPresetCommand.Apply(JsonSerializer.SerializeToElement(new { id = presetId }), player, wallet, catalog);
+
+        Assert.Equal(new[] { "equipment.missing" }, skipped);
+        // 缺失的主手保留原穿戴，未在预设中的副手被卸下，合法衣服成功换上。
+        Assert.Equal(new[] { "equipment.blade", "equipment.coat" }, player.Loadout.Equipment.Select(e => e.ItemId).Order());
+
+        var missingError = Assert.Throws<DomainException>(() =>
+            LoadoutPresetCommand.Apply(JsonSerializer.SerializeToElement(new { id = Guid.NewGuid() }), player, wallet, catalog));
+        Assert.Equal(DomainErrorCode.NotFound, missingError.Code);
+    }
+
     private static (PlayerAggregate, GameDataCatalog, AssetWallet) Create()
     {
         var actions = new ActionCatalog([new(A, "甲", ActionKind.Exploration, 4, new Dictionary<ItemId, double>(), []),
