@@ -28,7 +28,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON identity.accounts, identity.players,
     social.friend_requests, social.friendships, social.parties, social.party_members,
     social.party_sessions, social.party_session_inbox, social.party_invitations, social.party_seekers, social.doudizhu_games,
     social.player_invitations, social.chat_messages,
-    social.broadcast_mails, social.player_mail_states, social.player_mails, social.player_stickers,
+    social.broadcast_mails, social.player_mail_states, social.player_mails, social.scheduled_mails, social.player_stickers,
     social.guide_posts, social.guide_daily_quotas, social.guide_post_views, social.guide_post_likes,
     social.guide_post_unlocks, social.guide_post_tips, social.loadout_inspect_grants,
     social.zongmen, social.zongmen_members, social.zongmen_requests, social.zongmen_departures TO daohua_api;
@@ -37,7 +37,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON game.player_state_heads, game.player_sta
     social.friend_requests, social.friendships, social.parties, social.party_members,
     social.party_sessions, social.party_invitations, social.party_seekers,
     social.player_invitations, social.chat_messages,
-    social.broadcast_mails, social.player_mail_states, social.player_mails, social.player_stickers TO daohua_worker;
+    social.broadcast_mails, social.player_mail_states, social.player_mails, social.scheduled_mails, social.player_stickers TO daohua_worker;
 GRANT SELECT, INSERT, DELETE ON social.chat_message_likes TO daohua_api;
 -- 独立 worker 需要身份行锁而不是身份 DML；审计只供 outbox 首次插入与 event_id 幂等。
 ALTER FUNCTION game.lock_player_for_section_flush(uuid) OWNER TO daohua_bootstrap;

@@ -447,6 +447,244 @@ public sealed class MailIntegrationTests
         Assert.Equal(1000d, await fixture.GetAssetBalanceAsync(futurePlayer, "item.gongde-bound"));
     }
 
+    /// <summary>
+    /// 定时与循环邮件集成校验：
+    /// 1. 未到点前对玩家完全不可见，到点单事务原子派发且不重复；
+    /// 2. 每日循环按 maxRuns 自动推进与终结，onlyExistingPlayers 以实际派发时刻为准；
+    /// 3. 个人每周定时邮件正常投递，若目标角色失效则自动暂停并落盘 lastError（不死循环报错）；
+    /// 4. 留存清理仅清理超期终态计划，绝不删除 active/paused 计划。
+    /// </summary>
+    [Fact]
+    public async Task ScheduledMails_OnceRecurringPersonalAndRetention_WorkAtomically()
+    {
+        await using var fixture = await MailFixture.CreateAsync();
+        var baseNow = new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero); // 东八区 08:00
+        var veteran = await fixture.CreatePlayerAsync("定时老修", createdAtOffset: TimeSpan.FromDays(-1), isBot: false);
+
+        // 1. 单次全服定时邮件（预约 1 小时后）
+        var onceSchedule = await fixture.Runtime.CreateScheduledMailAsync(new OpsCreateScheduledMailRequest(
+            MailKind: "broadcast",
+            TargetPlayerId: null,
+            TargetDisplayName: null,
+            Title: "预约维护补偿",
+            Body: "停服补偿已到账。",
+            SenderName: "道化司",
+            Attachments: [new MailAttachmentDto("currency.spirit-stone", 200)],
+            ScheduledAt: baseNow.AddHours(1),
+            Recurrence: "once",
+            TimeZoneId: "Asia/Shanghai",
+            OnlyExistingPlayers: true,
+            ExpireDays: 7), nowOverride: baseNow);
+        Assert.Equal("active", onceSchedule.Status);
+        Assert.Equal(baseNow.AddHours(1), onceSchedule.NextRunAt);
+
+        // 未到点：派发 0 条，玩家邮箱仍为空
+        Assert.Empty(await fixture.Runtime.ProcessDueScheduledMailsAsync(now: baseNow.AddMinutes(59)));
+        Assert.Empty((await fixture.Runtime.ListMailsAsync(veteran)).Mails);
+
+        // 到点派发：生成 1 条全服广播，计划变为 completed；重复扫描不再发第二封
+        var onceDispatch = await fixture.Runtime.ProcessDueScheduledMailsAsync(now: baseNow.AddHours(1));
+        var onceOutcome = Assert.Single(onceDispatch);
+        Assert.True(onceOutcome.Succeeded);
+        Assert.Equal("completed", onceOutcome.Status);
+        Assert.Null(onceOutcome.NextRunAt);
+        Assert.NotNull(onceOutcome.Broadcast);
+        Assert.Empty(await fixture.Runtime.ProcessDueScheduledMailsAsync(now: baseNow.AddHours(1).AddSeconds(10)));
+        Assert.Equal(1L, await fixture.CountAsync("SELECT count(*) FROM social.broadcast_mails"));
+
+        var veteranMails = await fixture.Runtime.ListMailsAsync(veteran);
+        Assert.Contains(veteranMails.Mails, m => m.MailKey == onceOutcome.DispatchedMailKey && m.Title == "预约维护补偿");
+
+        // 2. 每日循环全服邮件（最多执行 2 次）
+        var dailySchedule = await fixture.Runtime.CreateScheduledMailAsync(new OpsCreateScheduledMailRequest(
+            MailKind: "broadcast",
+            TargetPlayerId: null,
+            TargetDisplayName: null,
+            Title: "每日修行补给",
+            Body: "每日灵石补给。",
+            SenderName: "仙门执事",
+            Attachments: [new MailAttachmentDto("currency.spirit-stone", 50)],
+            ScheduledAt: baseNow.AddHours(2),
+            Recurrence: "daily",
+            TimeZoneId: "Asia/Shanghai",
+            OnlyExistingPlayers: false,
+            ExpireDays: 3,
+            MaxRuns: 2), nowOverride: baseNow);
+
+        var day1 = Assert.Single(await fixture.Runtime.ProcessDueScheduledMailsAsync(now: baseNow.AddHours(2)));
+        Assert.True(day1.Succeeded);
+        Assert.Equal("active", day1.Status);
+        Assert.Equal(baseNow.AddHours(2).AddDays(1), day1.NextRunAt);
+
+        var day2 = Assert.Single(await fixture.Runtime.ProcessDueScheduledMailsAsync(now: baseNow.AddHours(2).AddDays(1)));
+        Assert.True(day2.Succeeded);
+        Assert.Equal("completed", day2.Status);
+        Assert.Null(day2.NextRunAt);
+
+        var reloadedDaily = await fixture.Runtime.GetScheduledMailAsync(dailySchedule.ScheduleId);
+        Assert.NotNull(reloadedDaily);
+        Assert.Equal(2, reloadedDaily!.RunCount);
+        Assert.Equal("completed", reloadedDaily.Status);
+        Assert.Equal(day2.DispatchedMailKey, reloadedDaily.LastDispatchedMailKey);
+
+        // 3. 个人每周定时邮件 + 目标失效自动暂停保护
+        var personalSchedule = await fixture.Runtime.CreateScheduledMailAsync(new OpsCreateScheduledMailRequest(
+            MailKind: "personal",
+            TargetPlayerId: null,
+            TargetDisplayName: "定时老修",
+            Title: "每周私信俸禄",
+            Body: "本周俸禄请查收。",
+            SenderName: "宗门司库",
+            Attachments: [new MailAttachmentDto("item.ningxue-grass", 3)],
+            ScheduledAt: baseNow.AddHours(3),
+            Recurrence: "weekly",
+            TimeZoneId: "Asia/Shanghai",
+            ExpireDays: 14), nowOverride: baseNow);
+        Assert.Equal(veteran, personalSchedule.TargetPlayerId);
+
+        var week1 = Assert.Single(await fixture.Runtime.ProcessDueScheduledMailsAsync(now: baseNow.AddHours(3)));
+        Assert.True(week1.Succeeded);
+        Assert.Equal("active", week1.Status);
+        Assert.Equal(baseNow.AddHours(3).AddDays(7), week1.NextRunAt);
+        Assert.Equal(1L, await fixture.CountAsync("SELECT count(*) FROM social.player_mails WHERE player_id = $1", veteran));
+
+        // 模拟目标角色被封禁/失效后下周触发：自动暂停并记录 last_error，避免死循环重试
+        await fixture.Sql("UPDATE identity.players SET status = 0 WHERE player_id = $1", veteran);
+        var week2 = Assert.Single(await fixture.Runtime.ProcessDueScheduledMailsAsync(now: baseNow.AddHours(3).AddDays(7)));
+        Assert.False(week2.Succeeded);
+        Assert.Equal("paused", week2.Status);
+        Assert.False(string.IsNullOrWhiteSpace(week2.ErrorMessage));
+        Assert.Empty(await fixture.Runtime.ProcessDueScheduledMailsAsync(now: baseNow.AddHours(3).AddDays(7).AddMinutes(1)));
+
+        // 4. 留存清理：只清理超过 30 天的 completed/cancelled 计划，保留 paused/active 计划
+        var retention = new PostgresRetentionRepository(
+            fixture.Source,
+            new ServerOptions(
+                "test", "Host=unused;Database=unused", 128,
+                TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(30), 64,
+                TimeSpan.FromSeconds(1), TimeSpan.FromDays(30), 64 * 1024, 128, 1, 0,
+                EnableSchemaBootstrap: false),
+            NullLogger<PostgresRetentionRepository>.Instance);
+        await retention.PruneAsync(baseNow.AddDays(60));
+        Assert.Null(await fixture.Runtime.GetScheduledMailAsync(onceSchedule.ScheduleId));
+        Assert.Null(await fixture.Runtime.GetScheduledMailAsync(dailySchedule.ScheduleId));
+        Assert.NotNull(await fixture.Runtime.GetScheduledMailAsync(personalSchedule.ScheduleId));
+    }
+
+    /// <summary>
+    /// Ops 定时邮件 HTTP API 端到端测试：鉴权、创建、参数护栏、查询/详情、局部更新与启停、取消后不可再改。
+    /// </summary>
+    [Fact]
+    public async Task ScheduledMailOpsEndpoints_FullLifecycleViaHttpApi()
+    {
+        await using var fixture = await MailFixture.CreateAsync();
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddSingleton(fixture.Runtime);
+        builder.Services.AddSingleton(new OpsOptions(true, "/ops", 500, OpsToken));
+        var app = builder.Build();
+        var opsGroup = app.MapGroup("/ops");
+        opsGroup.AddEndpointFilter(async (ctx, next) =>
+        {
+            if (OpsPanel.RejectUnauthorized(ctx.HttpContext, new OpsOptions(true, "/ops", 500, OpsToken)) is { } rejected)
+                return rejected;
+            return await next(ctx);
+        });
+        opsGroup.MapOpsMailActions();
+        await app.StartAsync();
+
+        try
+        {
+            using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+            var futureAt = DateTimeOffset.UtcNow.AddHours(6);
+
+            // 1. 无令牌访问返回 401
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/ops/api/mails/schedules")).StatusCode);
+            client.DefaultRequestHeaders.Add(OpsPanel.TokenHeader, OpsToken);
+
+            // 2. 预约过去时间被 400 拦截（防止 AI 填错日期瞬间误发）
+            var pastResp = await client.PostAsJsonAsync("/ops/api/actions/mail-schedule-create", new
+            {
+                mailKind = "broadcast",
+                title = "过去时间误发拦截",
+                body = "不应创建成功",
+                recurrence = "once",
+                scheduledAt = DateTimeOffset.UtcNow.AddHours(-2),
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, pastResp.StatusCode);
+
+            // 3. 创建每月循环全服邮件
+            var createResp = await client.PostAsJsonAsync("/ops/api/actions/mail-schedule-create", new
+            {
+                mailKind = "broadcast",
+                title = "月度灵石礼盒",
+                body = "每月固定发放 {{item:currency.spirit-stone|灵石}}。",
+                senderName = "道化司",
+                attachments = new[] { new { itemId = "currency.spirit-stone", quantity = 500 } },
+                onlyExistingPlayers = true,
+                expireDays = 15,
+                recurrence = "monthly",
+                timeZoneId = "Asia/Shanghai",
+                scheduledAt = futureAt,
+            });
+            Assert.Equal(HttpStatusCode.OK, createResp.StatusCode);
+            var createdJson = await createResp.Content.ReadFromJsonAsync<JsonElement>();
+            var scheduleId = createdJson.GetProperty("schedule").GetProperty("scheduleId").GetInt64();
+            Assert.Equal("monthly", createdJson.GetProperty("schedule").GetProperty("recurrence").GetString());
+            Assert.Equal("active", createdJson.GetProperty("schedule").GetProperty("status").GetString());
+
+            // 4. 查询列表与单条详情
+            var listResp = await client.GetAsync("/ops/api/mails/schedules?status=active");
+            Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+            var listJson = await listResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(1, listJson.GetProperty("items").GetArrayLength());
+
+            var detailResp = await client.GetAsync($"/ops/api/mails/schedules/{scheduleId}");
+            Assert.Equal(HttpStatusCode.OK, detailResp.StatusCode);
+            var detailJson = await detailResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("月度灵石礼盒", detailJson.GetProperty("schedule").GetProperty("title").GetString());
+
+            // 5. 局部更新：改标题、改每周并暂停 -> 再恢复启用
+            var pauseResp = await client.PostAsJsonAsync("/ops/api/actions/mail-schedule-update", new
+            {
+                scheduleId,
+                title = "周度灵石礼盒",
+                recurrence = "weekly",
+                enabled = false,
+            });
+            Assert.Equal(HttpStatusCode.OK, pauseResp.StatusCode);
+            var pausedJson = await pauseResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("paused", pausedJson.GetProperty("schedule").GetProperty("status").GetString());
+            Assert.Equal("weekly", pausedJson.GetProperty("schedule").GetProperty("recurrence").GetString());
+            Assert.Equal("周度灵石礼盒", pausedJson.GetProperty("schedule").GetProperty("title").GetString());
+
+            var resumeResp = await client.PostAsJsonAsync("/ops/api/actions/mail-schedule-update", new
+            {
+                scheduleId,
+                enabled = true,
+            });
+            Assert.Equal(HttpStatusCode.OK, resumeResp.StatusCode);
+            var resumedJson = await resumeResp.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("active", resumedJson.GetProperty("schedule").GetProperty("status").GetString());
+
+            // 6. 取消计划后变为 cancelled，再尝试修改返回 400
+            var cancelResp = await client.PostAsJsonAsync("/ops/api/actions/mail-schedule-cancel", new { scheduleId });
+            Assert.Equal(HttpStatusCode.OK, cancelResp.StatusCode);
+
+            var updateAfterCancel = await client.PostAsJsonAsync("/ops/api/actions/mail-schedule-update", new
+            {
+                scheduleId,
+                title = "已取消后不应修改成功",
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, updateAfterCancel.StatusCode);
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
     private sealed class MailFixture : IAsyncDisposable, IParticipationAssetBoundary, IPlayerRuntime
     {
         public NpgsqlDataSource Source { get; }
@@ -467,7 +705,7 @@ public sealed class MailIntegrationTests
             var source = PostgresTestSchema.GetSharedDataSource(PostgresTestSchema.RequireConnectionString("邮件系统集成测试"));
             await PostgresTestSchema.EnsureAsync(source);
             var fixture = new MailFixture(source);
-            await fixture.Sql("TRUNCATE social.broadcast_mails, social.player_mail_states, social.player_mails RESTART IDENTITY");
+            await fixture.Sql("TRUNCATE social.broadcast_mails, social.player_mail_states, social.player_mails, social.scheduled_mails RESTART IDENTITY");
             return fixture;
         }
 

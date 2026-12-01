@@ -39,6 +39,7 @@ public sealed class PostgresRetentionRepository(
         ShopDailyPurchases,
         ExpiredPlayerMails,
         ExpiredBroadcastMails,
+        TerminalScheduledMails,
         StickerTombstones,
         ExpiredLoadoutInspectGrants,
         ExpiredGuideDailyQuotas,
@@ -279,6 +280,14 @@ public sealed class PostgresRetentionRepository(
                 LIMIT $2
                 """, "DELETE FROM social.broadcast_mails m USING ({0}) doomed WHERE m.broadcast_id = doomed.broadcast_id"),
 
+            new(CleanupStepKind.TerminalScheduledMails, ledgerBefore, normalBatch, """
+                SELECT schedule_id
+                FROM social.scheduled_mails
+                WHERE status IN ('completed', 'cancelled') AND updated_at < $1
+                ORDER BY updated_at
+                LIMIT $2
+                """, "DELETE FROM social.scheduled_mails s USING ({0}) doomed WHERE s.schedule_id = doomed.schedule_id"),
+
             // 9. 传音表情包软删除墓碑：超过 30 天的 deleted_at 记录彻底清除（deleted_at 为 Unix 毫秒时间戳）。
             new(CleanupStepKind.StickerTombstones, stickerTombstonesBeforeMs, normalBatch, """
                 SELECT player_id, sticker_id
@@ -378,7 +387,9 @@ public sealed class PostgresRetentionRepository(
             totals[(int)CleanupStepKind.ParticipationInboxes],
             totals[(int)CleanupStepKind.NonWhitelistTransactions] + totals[(int)CleanupStepKind.WhitelistTransactions],
             totals[(int)CleanupStepKind.TransientIdempotency],
-            totals[(int)CleanupStepKind.ExpiredPlayerMails] + totals[(int)CleanupStepKind.ExpiredBroadcastMails],
+            totals[(int)CleanupStepKind.ExpiredPlayerMails]
+                + totals[(int)CleanupStepKind.ExpiredBroadcastMails]
+                + totals[(int)CleanupStepKind.TerminalScheduledMails],
             totals[(int)CleanupStepKind.DuelLogs],
             totals[(int)CleanupStepKind.MarketTrades],
             totals[(int)CleanupStepKind.TerminalOrders],

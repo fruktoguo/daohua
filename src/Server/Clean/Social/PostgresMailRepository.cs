@@ -681,62 +681,79 @@ public sealed class PostgresMailRepository(
         {
             await using var tx = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
             await LockPlayerStateAsync(connection, tx, resolvedPlayerId, ct).ConfigureAwait(false);
-
-            await using (var insertCmd = new NpgsqlCommand("""
-                INSERT INTO social.player_mails
-                    (mail_id, player_id, title, body, sender_name, attachments, has_attachments, is_read, is_claimed, created_at, expires_at)
-                VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, false, $8, $9, $10)
-                """, connection, tx))
-            {
-                insertCmd.Parameters.Add(new NpgsqlParameter { Value = mailId });
-                insertCmd.Parameters.Add(new NpgsqlParameter { Value = resolvedPlayerId });
-                insertCmd.Parameters.Add(new NpgsqlParameter { Value = title });
-                insertCmd.Parameters.Add(new NpgsqlParameter { Value = body });
-                insertCmd.Parameters.Add(new NpgsqlParameter { Value = senderName });
-                insertCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Jsonb, Value = attachmentsJson });
-                insertCmd.Parameters.Add(new NpgsqlParameter { Value = hasAttachments });
-                insertCmd.Parameters.Add(new NpgsqlParameter { Value = !hasAttachments });
-                insertCmd.Parameters.Add(new NpgsqlParameter { Value = createdAt });
-                insertCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = (object?)expiresAt ?? DBNull.Value });
-                await insertCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-
-            // 单人 100 封上限防溢出：优先删最旧「已读且无未领附件」，其次已读带附件，最后未读
-            await using (var trimCmd = new NpgsqlCommand("""
-                WITH overflow AS (
-                    SELECT count(*)::integer - $2 AS excess
-                    FROM social.player_mails
-                    WHERE player_id = $1
-                ),
-                doomed AS (
-                    SELECT m.mail_id
-                    FROM social.player_mails m, overflow
-                    WHERE m.player_id = $1 AND overflow.excess > 0
-                    ORDER BY
-                        CASE
-                            WHEN m.is_read AND (NOT m.has_attachments OR m.is_claimed) THEN 0
-                            WHEN m.is_read THEN 1
-                            ELSE 2
-                        END ASC,
-                        m.created_at ASC,
-                        m.mail_id ASC
-                    LIMIT GREATEST(0, (SELECT excess FROM overflow))
-                )
-                DELETE FROM social.player_mails m
-                USING doomed
-                WHERE m.mail_id = doomed.mail_id
-                """, connection, tx))
-            {
-                trimCmd.Parameters.Add(new NpgsqlParameter { Value = resolvedPlayerId });
-                trimCmd.Parameters.Add(new NpgsqlParameter { Value = MailRules.MaxPlayerMails });
-                await trimCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-
+            await InsertPersonalMailAndTrimAsync(
+                connection, tx, mailId, resolvedPlayerId, title, body, senderName,
+                attachmentsJson, hasAttachments, createdAt, expiresAt, ct).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
         }
 
         var summary = await GetSummaryAsync(resolvedPlayerId, activeBroadcasts, createdAt, false, accountCreatedAt, ct).ConfigureAwait(false);
         return (resolvedPlayerId, mailId, summary);
+    }
+
+    private static async ValueTask InsertPersonalMailAndTrimAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction tx,
+        Guid mailId,
+        Guid playerId,
+        string title,
+        string body,
+        string senderName,
+        string attachmentsJson,
+        bool hasAttachments,
+        DateTimeOffset createdAt,
+        DateTimeOffset? expiresAt,
+        CancellationToken ct)
+    {
+        await using (var insertCmd = new NpgsqlCommand("""
+            INSERT INTO social.player_mails
+                (mail_id, player_id, title, body, sender_name, attachments, has_attachments, is_read, is_claimed, created_at, expires_at)
+            VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, false, $8, $9, $10)
+            """, connection, tx))
+        {
+            insertCmd.Parameters.Add(new NpgsqlParameter { Value = mailId });
+            insertCmd.Parameters.Add(new NpgsqlParameter { Value = playerId });
+            insertCmd.Parameters.Add(new NpgsqlParameter { Value = title });
+            insertCmd.Parameters.Add(new NpgsqlParameter { Value = body });
+            insertCmd.Parameters.Add(new NpgsqlParameter { Value = senderName });
+            insertCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Jsonb, Value = attachmentsJson });
+            insertCmd.Parameters.Add(new NpgsqlParameter { Value = hasAttachments });
+            insertCmd.Parameters.Add(new NpgsqlParameter { Value = !hasAttachments });
+            insertCmd.Parameters.Add(new NpgsqlParameter { Value = createdAt });
+            insertCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = (object?)expiresAt ?? DBNull.Value });
+            await insertCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        // 单人 100 封上限防溢出：优先删最旧「已读且无未领附件」，其次已读带附件，最后未读
+        await using (var trimCmd = new NpgsqlCommand("""
+            WITH overflow AS (
+                SELECT count(*)::integer - $2 AS excess
+                FROM social.player_mails
+                WHERE player_id = $1
+            ),
+            doomed AS (
+                SELECT m.mail_id
+                FROM social.player_mails m, overflow
+                WHERE m.player_id = $1 AND overflow.excess > 0
+                ORDER BY
+                    CASE
+                        WHEN m.is_read AND (NOT m.has_attachments OR m.is_claimed) THEN 0
+                        WHEN m.is_read THEN 1
+                        ELSE 2
+                    END ASC,
+                    m.created_at ASC,
+                    m.mail_id ASC
+                LIMIT GREATEST(0, (SELECT excess FROM overflow))
+            )
+            DELETE FROM social.player_mails m
+            USING doomed
+            WHERE m.mail_id = doomed.mail_id
+            """, connection, tx))
+        {
+            trimCmd.Parameters.Add(new NpgsqlParameter { Value = playerId });
+            trimCmd.Parameters.Add(new NpgsqlParameter { Value = MailRules.MaxPlayerMails });
+            await trimCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>写入一条全服群发公告（只落 1 行）。</summary>
@@ -814,6 +831,464 @@ public sealed class PostgresMailRepository(
                 revokedAt is null && (expiresAt is null || expiresAt > now)));
         }
         return list;
+    }
+
+    /// <summary>按 UUID 或道号解析有效的非机器人收件角色（供创建/修改个人定时邮件前预校验）。</summary>
+    public async ValueTask<(Guid PlayerId, string DisplayName, DateTimeOffset AccountCreatedAt)> ResolvePersonalTargetAsync(
+        Guid? targetPlayerId,
+        string? targetDisplayName,
+        CancellationToken ct = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await ResolvePersonalTargetCoreAsync(connection, null, targetPlayerId, targetDisplayName, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>创建一条定时/循环邮件计划。</summary>
+    public async ValueTask<OpsScheduledMailDto> InsertScheduledMailAsync(
+        string mailKind,
+        Guid? targetPlayerId,
+        string? targetDisplayName,
+        string title,
+        string body,
+        string senderName,
+        IReadOnlyList<MailAttachmentDto> attachments,
+        bool onlyExistingPlayers,
+        int? expireDays,
+        bool neverExpire,
+        string recurrence,
+        string timeZoneId,
+        DateTimeOffset anchorAt,
+        DateTimeOffset? nextRunAt,
+        DateTimeOffset? endAt,
+        int? maxRuns,
+        string status,
+        DateTimeOffset now,
+        CancellationToken ct = default)
+    {
+        var attachmentsJson = SerializeAttachments(attachments);
+        await using var connection = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand("""
+            INSERT INTO social.scheduled_mails
+                (mail_kind, target_player_id, target_display_name, title, body, sender_name, attachments,
+                 only_existing_players, expire_days, never_expire, recurrence, time_zone_id, anchor_at,
+                 next_run_at, end_at, max_runs, run_count, status, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16, 0, $17, $18, $18)
+            RETURNING schedule_id, mail_kind, target_player_id, target_display_name, title, body, sender_name,
+                      attachments::text, only_existing_players, expire_days, never_expire, recurrence, time_zone_id,
+                      anchor_at, next_run_at, end_at, max_runs, run_count, status, last_run_at,
+                      last_dispatched_mail_key, last_error, created_at, updated_at
+            """, connection);
+        cmd.Parameters.Add(new NpgsqlParameter { Value = mailKind });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Uuid, Value = (object?)targetPlayerId ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Text, Value = (object?)targetDisplayName ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = title });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = body });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = senderName });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Jsonb, Value = attachmentsJson });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = onlyExistingPlayers });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Integer, Value = (object?)expireDays ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = neverExpire });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = recurrence });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = timeZoneId });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = anchorAt });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = (object?)nextRunAt ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = (object?)endAt ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Integer, Value = (object?)maxRuns ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = status });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = now });
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        await reader.ReadAsync(ct).ConfigureAwait(false);
+        return ReadScheduledMailDto(reader);
+    }
+
+    /// <summary>按计划 ID 查询单条定时邮件计划（不存在返回 null）。</summary>
+    public async ValueTask<OpsScheduledMailDto?> GetScheduledMailAsync(long scheduleId, CancellationToken ct = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand("""
+            SELECT schedule_id, mail_kind, target_player_id, target_display_name, title, body, sender_name,
+                   attachments::text, only_existing_players, expire_days, never_expire, recurrence, time_zone_id,
+                   anchor_at, next_run_at, end_at, max_runs, run_count, status, last_run_at,
+                   last_dispatched_mail_key, last_error, created_at, updated_at
+            FROM social.scheduled_mails
+            WHERE schedule_id = $1
+            LIMIT 1
+            """, connection);
+        cmd.Parameters.Add(new NpgsqlParameter { Value = scheduleId });
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+            return null;
+        return ReadScheduledMailDto(reader);
+    }
+
+    /// <summary>查询定时/循环邮件计划列表（支持可选状态过滤，活跃与暂停计划优先）。</summary>
+    public async ValueTask<IReadOnlyList<OpsScheduledMailDto>> ListScheduledMailsAsync(
+        string? statusFilter,
+        int limit,
+        CancellationToken ct = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = statusFilter is null
+            ? new NpgsqlCommand("""
+                SELECT schedule_id, mail_kind, target_player_id, target_display_name, title, body, sender_name,
+                       attachments::text, only_existing_players, expire_days, never_expire, recurrence, time_zone_id,
+                       anchor_at, next_run_at, end_at, max_runs, run_count, status, last_run_at,
+                       last_dispatched_mail_key, last_error, created_at, updated_at
+                FROM social.scheduled_mails
+                ORDER BY
+                    CASE status
+                        WHEN 'active' THEN 0
+                        WHEN 'paused' THEN 1
+                        WHEN 'completed' THEN 2
+                        ELSE 3
+                    END ASC,
+                    next_run_at ASC NULLS LAST,
+                    schedule_id DESC
+                LIMIT $1
+                """, connection)
+            {
+                Parameters = { new NpgsqlParameter { Value = limit } }
+            }
+            : new NpgsqlCommand("""
+                SELECT schedule_id, mail_kind, target_player_id, target_display_name, title, body, sender_name,
+                       attachments::text, only_existing_players, expire_days, never_expire, recurrence, time_zone_id,
+                       anchor_at, next_run_at, end_at, max_runs, run_count, status, last_run_at,
+                       last_dispatched_mail_key, last_error, created_at, updated_at
+                FROM social.scheduled_mails
+                WHERE status = $1
+                ORDER BY next_run_at ASC NULLS LAST, schedule_id DESC
+                LIMIT $2
+                """, connection)
+            {
+                Parameters =
+                {
+                    new NpgsqlParameter { Value = statusFilter },
+                    new NpgsqlParameter { Value = limit }
+                }
+            };
+
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var list = new List<OpsScheduledMailDto>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            list.Add(ReadScheduledMailDto(reader));
+        return list;
+    }
+
+    /// <summary>更新一条尚未终结（active / paused）的定时邮件计划；若已终结或不存在返回 null。</summary>
+    public async ValueTask<OpsScheduledMailDto?> UpdateScheduledMailAsync(
+        long scheduleId,
+        Guid? targetPlayerId,
+        string? targetDisplayName,
+        string title,
+        string body,
+        string senderName,
+        IReadOnlyList<MailAttachmentDto> attachments,
+        bool onlyExistingPlayers,
+        int? expireDays,
+        bool neverExpire,
+        string recurrence,
+        string timeZoneId,
+        DateTimeOffset anchorAt,
+        DateTimeOffset? nextRunAt,
+        DateTimeOffset? endAt,
+        int? maxRuns,
+        string status,
+        bool clearLastError,
+        DateTimeOffset now,
+        CancellationToken ct = default)
+    {
+        var attachmentsJson = SerializeAttachments(attachments);
+        await using var connection = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand("""
+            UPDATE social.scheduled_mails
+               SET target_player_id = $2,
+                   target_display_name = $3,
+                   title = $4,
+                   body = $5,
+                   sender_name = $6,
+                   attachments = $7::jsonb,
+                   only_existing_players = $8,
+                   expire_days = $9,
+                   never_expire = $10,
+                   recurrence = $11,
+                   time_zone_id = $12,
+                   anchor_at = $13,
+                   next_run_at = $14,
+                   end_at = $15,
+                   max_runs = $16,
+                   status = $17,
+                   last_error = CASE WHEN $18 THEN NULL ELSE last_error END,
+                   updated_at = $19
+             WHERE schedule_id = $1 AND status IN ('active', 'paused')
+            RETURNING schedule_id, mail_kind, target_player_id, target_display_name, title, body, sender_name,
+                      attachments::text, only_existing_players, expire_days, never_expire, recurrence, time_zone_id,
+                      anchor_at, next_run_at, end_at, max_runs, run_count, status, last_run_at,
+                      last_dispatched_mail_key, last_error, created_at, updated_at
+            """, connection);
+        cmd.Parameters.Add(new NpgsqlParameter { Value = scheduleId });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Uuid, Value = (object?)targetPlayerId ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Text, Value = (object?)targetDisplayName ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = title });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = body });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = senderName });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Jsonb, Value = attachmentsJson });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = onlyExistingPlayers });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Integer, Value = (object?)expireDays ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = neverExpire });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = recurrence });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = timeZoneId });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = anchorAt });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = (object?)nextRunAt ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = (object?)endAt ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Integer, Value = (object?)maxRuns ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = status });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = clearLastError });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = now });
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+            return null;
+        return ReadScheduledMailDto(reader);
+    }
+
+    /// <summary>取消一条尚未终结的定时邮件计划；已终结或不存在返回 false。</summary>
+    public async ValueTask<bool> CancelScheduledMailAsync(long scheduleId, DateTimeOffset now, CancellationToken ct = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand("""
+            UPDATE social.scheduled_mails
+               SET status = 'cancelled',
+                   next_run_at = NULL,
+                   updated_at = $2
+             WHERE schedule_id = $1 AND status IN ('active', 'paused')
+            """, connection);
+        cmd.Parameters.Add(new NpgsqlParameter { Value = scheduleId });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = now });
+        return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0;
+    }
+
+    /// <summary>
+    /// 在单一数据库事务内原子认领并派发一条已到期的定时邮件计划（`FOR UPDATE SKIP LOCKED`）：
+    /// - 写邮件行（`broadcast_mails` 或 `player_mails`）与推进 `next_run_at`/`run_count`/`status` 同事务提交，杜绝重复发信；
+    /// - 若个人目标失效或变为机器人，同事务将计划置为 `paused` 并记录 `last_error`，防止后台死循环告警。
+    /// </summary>
+    public async ValueTask<ScheduledMailDispatchOutcome?> DispatchNextDueScheduledMailAsync(
+        DateTimeOffset now,
+        CancellationToken ct = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var tx = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+        OpsScheduledMailDto? due = null;
+        await using (var selectCmd = new NpgsqlCommand("""
+            SELECT schedule_id, mail_kind, target_player_id, target_display_name, title, body, sender_name,
+                   attachments::text, only_existing_players, expire_days, never_expire, recurrence, time_zone_id,
+                   anchor_at, next_run_at, end_at, max_runs, run_count, status, last_run_at,
+                   last_dispatched_mail_key, last_error, created_at, updated_at
+            FROM social.scheduled_mails
+            WHERE status = 'active' AND next_run_at IS NOT NULL AND next_run_at <= $1
+            ORDER BY next_run_at ASC, schedule_id ASC
+            FOR UPDATE SKIP LOCKED
+            LIMIT 1
+            """, connection, tx))
+        {
+            selectCmd.Parameters.Add(new NpgsqlParameter { Value = now });
+            await using var reader = await selectCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (await reader.ReadAsync(ct).ConfigureAwait(false))
+                due = ReadScheduledMailDto(reader);
+        }
+
+        if (due is null)
+        {
+            await tx.RollbackAsync(ct).ConfigureAwait(false);
+            return null;
+        }
+
+        var expiresAt = due.NeverExpire
+            ? (DateTimeOffset?)null
+            : now.AddDays(due.ExpireDays ?? MailRules.DefaultExpireDays);
+        var attachmentsJson = SerializeAttachments(due.Attachments);
+
+        string dispatchedMailKey;
+        BroadcastMailRecord? createdBroadcast = null;
+        Guid? personalPlayerId = null;
+        DateTimeOffset? personalAccountCreatedAt = null;
+
+        if (string.Equals(due.MailKind, MailScheduleCalculator.MailKindBroadcast, StringComparison.Ordinal))
+        {
+            await using var insertBroadcast = new NpgsqlCommand("""
+                INSERT INTO social.broadcast_mails
+                    (title, body, sender_name, attachments, only_existing_players, created_at, expires_at, revoked_at)
+                VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, NULL)
+                RETURNING broadcast_id, title, body, sender_name, attachments::text, only_existing_players, created_at, expires_at, revoked_at
+                """, connection, tx);
+            insertBroadcast.Parameters.Add(new NpgsqlParameter { Value = due.Title });
+            insertBroadcast.Parameters.Add(new NpgsqlParameter { Value = due.Body });
+            insertBroadcast.Parameters.Add(new NpgsqlParameter { Value = due.SenderName });
+            insertBroadcast.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Jsonb, Value = attachmentsJson });
+            insertBroadcast.Parameters.Add(new NpgsqlParameter { Value = due.OnlyExistingPlayers });
+            insertBroadcast.Parameters.Add(new NpgsqlParameter { Value = now });
+            insertBroadcast.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = (object?)expiresAt ?? DBNull.Value });
+            await using var bReader = await insertBroadcast.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            await bReader.ReadAsync(ct).ConfigureAwait(false);
+            createdBroadcast = ReadBroadcastRecord(bReader);
+            dispatchedMailKey = createdBroadcast.MailKey;
+        }
+        else
+        {
+            (Guid PlayerId, string DisplayName, DateTimeOffset AccountCreatedAt) resolved;
+            try
+            {
+                resolved = await ResolvePersonalTargetCoreAsync(
+                    connection, tx, due.TargetPlayerId, due.TargetDisplayName, ct).ConfigureAwait(false);
+            }
+            catch (MailOperationException ex)
+            {
+                await using var pauseCmd = new NpgsqlCommand("""
+                    UPDATE social.scheduled_mails
+                       SET status = 'paused',
+                           last_error = $2,
+                           updated_at = $3
+                     WHERE schedule_id = $1
+                    """, connection, tx);
+                pauseCmd.Parameters.Add(new NpgsqlParameter { Value = due.ScheduleId });
+                pauseCmd.Parameters.Add(new NpgsqlParameter { Value = ex.Message });
+                pauseCmd.Parameters.Add(new NpgsqlParameter { Value = now });
+                await pauseCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                return new ScheduledMailDispatchOutcome(
+                    due.ScheduleId,
+                    due.MailKind,
+                    Succeeded: false,
+                    DispatchedMailKey: null,
+                    Broadcast: null,
+                    PersonalTargetPlayerId: due.TargetPlayerId,
+                    PersonalTargetAccountCreatedAt: null,
+                    NextRunAt: due.NextRunAt,
+                    Status: MailScheduleCalculator.StatusPaused,
+                    ErrorMessage: ex.Message);
+            }
+
+            personalPlayerId = resolved.PlayerId;
+            personalAccountCreatedAt = resolved.AccountCreatedAt;
+            var mailId = Guid.NewGuid();
+            await LockPlayerStateAsync(connection, tx, resolved.PlayerId, ct).ConfigureAwait(false);
+            await InsertPersonalMailAndTrimAsync(
+                connection, tx, mailId, resolved.PlayerId, due.Title, due.Body, due.SenderName,
+                attachmentsJson, due.Attachments.Count > 0, now, expiresAt, ct).ConfigureAwait(false);
+            dispatchedMailKey = MailKeyCodec.FormatPersonal(mailId);
+        }
+
+        var (_, tz) = MailScheduleCalculator.ResolveTimeZone(due.TimeZoneId);
+        var newRunCount = due.RunCount + 1;
+        var nextRunAt = MailScheduleCalculator.ComputeNextRunAfter(
+            due.AnchorAt, due.Recurrence, tz, now, due.EndAt, due.MaxRuns, newRunCount);
+        var newStatus = nextRunAt is null
+            ? MailScheduleCalculator.StatusCompleted
+            : MailScheduleCalculator.StatusActive;
+
+        await using (var updateCmd = new NpgsqlCommand("""
+            UPDATE social.scheduled_mails
+               SET run_count = $2,
+                   last_run_at = $3,
+                   last_dispatched_mail_key = $4,
+                   last_error = NULL,
+                   next_run_at = $5,
+                   status = $6,
+                   updated_at = $3
+             WHERE schedule_id = $1
+            """, connection, tx))
+        {
+            updateCmd.Parameters.Add(new NpgsqlParameter { Value = due.ScheduleId });
+            updateCmd.Parameters.Add(new NpgsqlParameter { Value = newRunCount });
+            updateCmd.Parameters.Add(new NpgsqlParameter { Value = now });
+            updateCmd.Parameters.Add(new NpgsqlParameter { Value = dispatchedMailKey });
+            updateCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = (object?)nextRunAt ?? DBNull.Value });
+            updateCmd.Parameters.Add(new NpgsqlParameter { Value = newStatus });
+            await updateCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+        return new ScheduledMailDispatchOutcome(
+            due.ScheduleId,
+            due.MailKind,
+            Succeeded: true,
+            DispatchedMailKey: dispatchedMailKey,
+            Broadcast: createdBroadcast,
+            PersonalTargetPlayerId: personalPlayerId,
+            PersonalTargetAccountCreatedAt: personalAccountCreatedAt,
+            NextRunAt: nextRunAt,
+            Status: newStatus,
+            ErrorMessage: null);
+    }
+
+    private static async ValueTask<(Guid PlayerId, string DisplayName, DateTimeOffset AccountCreatedAt)> ResolvePersonalTargetCoreAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction? tx,
+        Guid? targetPlayerId,
+        string? targetDisplayName,
+        CancellationToken ct)
+    {
+        await using var lookupCmd = targetPlayerId is { } explicitId && explicitId != Guid.Empty
+            ? new NpgsqlCommand("""
+                SELECT p.player_id, p.display_name, a.is_bot, a.created_at
+                FROM identity.players p
+                JOIN identity.accounts a ON a.account_id = p.account_id
+                WHERE p.player_id = $1 AND p.status = 1 AND a.status = 1
+                LIMIT 1
+                """, connection, tx)
+            {
+                Parameters = { new NpgsqlParameter { Value = explicitId } }
+            }
+            : new NpgsqlCommand("""
+                SELECT p.player_id, p.display_name, a.is_bot, a.created_at
+                FROM identity.players p
+                JOIN identity.accounts a ON a.account_id = p.account_id
+                WHERE p.display_name_normalized = $1 AND p.status = 1 AND a.status = 1
+                LIMIT 1
+                """, connection, tx)
+            {
+                Parameters = { new NpgsqlParameter { Value = PostgresAccountRepository.NormalizeNameForLookup(targetDisplayName ?? string.Empty) } }
+            };
+
+        await using var reader = await lookupCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+            throw new MailOperationException(MailOperationFailure.NotFound, "目标角色不存在或状态不可用。");
+        var playerId = reader.GetGuid(0);
+        var displayName = reader.GetString(1);
+        var isBot = reader.GetBoolean(2);
+        var accountCreatedAt = reader.GetFieldValue<DateTimeOffset>(3);
+        if (isBot)
+            throw new MailOperationException(MailOperationFailure.BotRestricted, "目标账号为机器人账号，禁止发送个人邮件。");
+        return (playerId, displayName, accountCreatedAt);
+    }
+
+    private static OpsScheduledMailDto ReadScheduledMailDto(NpgsqlDataReader reader)
+    {
+        return new OpsScheduledMailDto(
+            ScheduleId: reader.GetInt64(0),
+            MailKind: reader.GetString(1),
+            TargetPlayerId: reader.IsDBNull(2) ? null : reader.GetGuid(2),
+            TargetDisplayName: reader.IsDBNull(3) ? null : reader.GetString(3),
+            Title: reader.GetString(4),
+            Body: reader.GetString(5),
+            SenderName: reader.GetString(6),
+            Attachments: DeserializeAttachments(reader.GetString(7)),
+            OnlyExistingPlayers: reader.GetBoolean(8),
+            ExpireDays: reader.IsDBNull(9) ? null : reader.GetInt32(9),
+            NeverExpire: reader.GetBoolean(10),
+            Recurrence: reader.GetString(11),
+            TimeZoneId: reader.GetString(12),
+            AnchorAt: reader.GetFieldValue<DateTimeOffset>(13),
+            NextRunAt: reader.IsDBNull(14) ? null : reader.GetFieldValue<DateTimeOffset>(14),
+            EndAt: reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15),
+            MaxRuns: reader.IsDBNull(16) ? null : reader.GetInt32(16),
+            RunCount: reader.GetInt32(17),
+            Status: reader.GetString(18),
+            LastRunAt: reader.IsDBNull(19) ? null : reader.GetFieldValue<DateTimeOffset>(19),
+            LastDispatchedMailKey: reader.IsDBNull(20) ? null : reader.GetString(20),
+            LastError: reader.IsDBNull(21) ? null : reader.GetString(21),
+            CreatedAt: reader.GetFieldValue<DateTimeOffset>(22),
+            UpdatedAt: reader.GetFieldValue<DateTimeOffset>(23));
     }
 
     private async ValueTask<(IReadOnlyList<string> ClaimedKeys, IReadOnlyList<MailAttachmentDto> GrantedAttachments)> ExecuteClaimTransactionWithRetryAsync(

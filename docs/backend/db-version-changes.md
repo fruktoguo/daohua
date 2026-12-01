@@ -778,3 +778,30 @@
 ### 3. 如果要处理，怎么处理
 
 - 执行 `migrations/0074_v73_to_v74.sql`。该脚本事务内加列、回填活跃会话、更新标签并登记 `74`，可幂等重试；没有重置玩家数据的步骤。
+
+## v74 -> v75
+
+- **变更日期**：2026-12-01 21:13:00
+- **关联任务**：`TASK-20261201-05`（定时邮件系统与循环调度 Ops API）
+- **数据库版本**：`PostgresSchema.Version` 74 -> 75
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 保持 `53` 不变；`MinReadableSchemaVersion` 保持 `53`
+- **迁移脚本状态**：已完成 `migrations/0075_v74_to_v75.sql`（支持目标版本幂等重试）
+- **存量处理结论**：纯新增旁路表与索引及最小角色权限，无需处理存量玩家数据与存档标签
+
+### 1. 变了什么
+- 【库结构/权限】
+  - 新增 `social.scheduled_mails` 定时与循环邮件计划表（支持 `broadcast`/`personal` 双轨、`once`/`daily`/`weekly`/`monthly` 四种周期、时区锚点 `time_zone_id`/`anchor_at`、截止条件 `end_at`/`max_runs` 及执行轨迹）；
+  - 新增活跃到期部分索引 `ix_scheduled_mails_due(next_run_at, schedule_id) WHERE status = 'active' AND next_run_at IS NOT NULL` 与终态清理部分索引 `ix_scheduled_mails_terminal(updated_at) WHERE status IN ('completed', 'cancelled')`；
+  - 补齐 `daohua_bootstrap` 属主与 `daohua_api` / `daohua_worker` DML 及 `social` 序列权限。
+- 【存档载荷】无变更（玩家八分段载荷与标签保持 `v53`）。
+- 【配表/持久化语义】无。
+
+### 2. 是否需要处理存量数据
+- **无需处理存量数据**：`social.scheduled_mails` 为全新空表，不影响既有邮件表与玩家存档。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0075_v74_to_v75.sql` 要点】：
+  - 幂等创建 `social.scheduled_mails` 表及两张部分索引；
+  - 设置表属主为 `daohua_bootstrap`，向 `daohua_api`/`daohua_worker` 授予 DML 与 `social` 序列权限；
+  - `INSERT INTO platform.schema_version(version, applied_at) VALUES (75, now()) ON CONFLICT (version) DO NOTHING`。
+- 【离线脚本 / 人工步骤】：无。

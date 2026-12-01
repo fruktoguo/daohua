@@ -22,6 +22,41 @@ interface OpsBroadcastMailItem {
   isActive: boolean
 }
 
+/** 运维定时/循环传书计划投影。 */
+interface OpsScheduledMailItem {
+  scheduleId: number
+  mailKind: 'broadcast' | 'personal'
+  targetPlayerId: string | null
+  targetDisplayName: string | null
+  title: string
+  senderName: string
+  attachments: Array<{ itemId: string; quantity: number }>
+  onlyExistingPlayers: boolean
+  recurrence: 'once' | 'daily' | 'weekly' | 'monthly'
+  timeZoneId: string
+  nextRunAt: string | null
+  endAt: string | null
+  maxRuns: number | null
+  runCount: number
+  status: 'active' | 'paused' | 'completed' | 'cancelled'
+  lastRunAt: string | null
+  lastError: string | null
+}
+
+const RECURRENCE_LABELS: Record<OpsScheduledMailItem['recurrence'], string> = {
+  once: '仅一次',
+  daily: '每天',
+  weekly: '每周',
+  monthly: '每月',
+}
+
+const SCHEDULE_STATUS_LABELS: Record<OpsScheduledMailItem['status'], string> = {
+  active: '启用中',
+  paused: '已暂停',
+  completed: '已完成',
+  cancelled: '已取消',
+}
+
 /** 待确认的运维写操作。 */
 interface PendingAction {
   title: string
@@ -53,9 +88,15 @@ export function OpsActionsView(): React.JSX.Element {
   const [mailNeverExpire, setMailNeverExpire] = useState(false)
   const [mailBody, setMailBody] = useState('')
   const [mailAttachments, setMailAttachments] = useState<MailAttachmentDraft[]>([])
+  const [mailScheduled, setMailScheduled] = useState(false)
+  const [mailScheduledAt, setMailScheduledAt] = useState('')
+  const [mailRecurrence, setMailRecurrence] = useState<'once' | 'daily' | 'weekly' | 'monthly'>('once')
   const [broadcasts, setBroadcasts] = useState<OpsBroadcastMailItem[]>([])
   const [loadingBroadcasts, setLoadingBroadcasts] = useState(false)
   const [broadcastError, setBroadcastError] = useState<string | null>(null)
+  const [schedules, setSchedules] = useState<OpsScheduledMailItem[]>([])
+  const [loadingSchedules, setLoadingSchedules] = useState(false)
+  const [scheduleError, setScheduleError] = useState<string | null>(null)
 
   const loadBroadcasts = useCallback(async (signal?: AbortSignal) => {
     setLoadingBroadcasts(true)
@@ -71,11 +112,26 @@ export function OpsActionsView(): React.JSX.Element {
     }
   }, [])
 
+  const loadSchedules = useCallback(async (signal?: AbortSignal) => {
+    setLoadingSchedules(true)
+    setScheduleError(null)
+    try {
+      const data = await opsGet<{ items: OpsScheduledMailItem[] }>('/mails/schedules', signal)
+      setSchedules(data.items)
+    } catch (cause) {
+      if (signal?.aborted) return
+      setScheduleError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      if (!signal?.aborted) setLoadingSchedules(false)
+    }
+  }, [])
+
   useEffect(() => {
     const controller = new AbortController()
     void loadBroadcasts(controller.signal)
+    void loadSchedules(controller.signal)
     return () => controller.abort()
-  }, [loadBroadcasts])
+  }, [loadBroadcasts, loadSchedules])
 
   const execute = async (action: () => Promise<unknown>): Promise<void> => {
     setBusy(true)
@@ -335,6 +391,41 @@ export function OpsActionsView(): React.JSX.Element {
         </div>
 
         <div className="ops-toolbar">
+          <label>
+            <input
+              checked={mailScheduled}
+              type="checkbox"
+              onChange={event => setMailScheduled(event.target.checked)}
+            />
+            定时 / 循环发送
+          </label>
+          {mailScheduled && (
+            <>
+              <label>
+                首次发送时间
+                <input
+                  type="datetime-local"
+                  value={mailScheduledAt}
+                  onChange={event => setMailScheduledAt(event.target.value)}
+                />
+              </label>
+              <label>
+                循环周期
+                <select
+                  value={mailRecurrence}
+                  onChange={event => setMailRecurrence(event.target.value as 'once' | 'daily' | 'weekly' | 'monthly')}
+                >
+                  <option value="once">仅一次</option>
+                  <option value="daily">每天</option>
+                  <option value="weekly">每周</option>
+                  <option value="monthly">每月</option>
+                </select>
+              </label>
+            </>
+          )}
+        </div>
+
+        <div className="ops-toolbar">
           <button
             type="button"
             disabled={busy}
@@ -358,6 +449,44 @@ export function OpsActionsView(): React.JSX.Element {
               const expireNum = Number(mailExpireDays)
               const expireDays = !mailNeverExpire && Number.isFinite(expireNum) && expireNum > 0 ? Math.floor(expireNum) : null
               const senderName = mailSender.trim() || null
+
+              if (mailScheduled) {
+                const parsedDate = mailScheduledAt ? new Date(mailScheduledAt) : null
+                if (!parsedDate || Number.isNaN(parsedDate.getTime())) {
+                  setError('请先填写有效的首次发送时间。')
+                  return
+                }
+                const pId = mailMode === 'personal' ? (targetPlayerId.trim() || null) : null
+                const dName = mailMode === 'personal' ? (targetDisplayName.trim() || null) : null
+                if (mailMode === 'personal' && !pId && !dName) {
+                  setError('个人定时传书必须填写目标玩家 UUID 或修士道号。')
+                  return
+                }
+                setPending({
+                  title: '确认创建定时传书计划',
+                  description: `将于 ${parsedDate.toLocaleString()} 按「${RECURRENCE_LABELS[mailRecurrence]}」创建${mailMode === 'broadcast' ? '全服群发' : `个人(${pId ?? dName})`}计划「${title}」（附带 ${parsedAttachments.length} 种附件）。`,
+                  danger: mailMode === 'broadcast',
+                  run: async () => {
+                    const res = await opsPost('/actions/mail-schedule-create', {
+                      mailKind: mailMode,
+                      targetPlayerId: pId,
+                      targetDisplayName: dName,
+                      title,
+                      body,
+                      senderName,
+                      attachments: parsedAttachments,
+                      onlyExistingPlayers,
+                      expireDays,
+                      neverExpire: mailNeverExpire,
+                      recurrence: mailRecurrence,
+                      scheduledAt: parsedDate.toISOString(),
+                    })
+                    await loadSchedules()
+                    return res
+                  },
+                })
+                return
+              }
 
               if (mailMode === 'personal') {
                 const pId = targetPlayerId.trim() || null
@@ -404,7 +533,9 @@ export function OpsActionsView(): React.JSX.Element {
               })
             }}
           >
-            {mailMode === 'personal' ? '发送个人传书' : '发布全服群发'}
+            {mailScheduled
+              ? '创建定时计划'
+              : (mailMode === 'personal' ? '发送个人传书' : '发布全服群发')}
           </button>
         </div>
       </OpsCard>
@@ -471,6 +602,102 @@ export function OpsActionsView(): React.JSX.Element {
                     </td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </OpsCard>
+
+      <OpsCard
+        title="定时与循环传书计划"
+        extra={(
+          <button type="button" disabled={loadingSchedules} onClick={() => void loadSchedules()}>
+            {loadingSchedules ? '刷新中…' : '刷新列表'}
+          </button>
+        )}
+      >
+        {scheduleError && <p className="ops-error-text">加载失败：{scheduleError}</p>}
+        {schedules.length === 0 ? (
+          <p className="ops-empty">暂无定时传书计划（支持经 /ops/api/actions/mail-schedule-* 创建与管理）。</p>
+        ) : (
+          <div className="ops-table-wrap">
+            <table className="ops-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>类型</th>
+                  <th>标题</th>
+                  <th>循环</th>
+                  <th>下次触发</th>
+                  <th className="ops-numeric">已发</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {schedules.map(item => {
+                  const isTerminal = item.status === 'completed' || item.status === 'cancelled'
+                  return (
+                    <tr key={item.scheduleId}>
+                      <td className="ops-numeric">{item.scheduleId}</td>
+                      <td>{item.mailKind === 'broadcast' ? '全服' : (item.targetDisplayName ?? item.targetPlayerId ?? '个人')}</td>
+                      <td>
+                        {item.title}
+                        {item.lastError && <div className="ops-error-text">{item.lastError}</div>}
+                      </td>
+                      <td>{RECURRENCE_LABELS[item.recurrence]}</td>
+                      <td>{item.nextRunAt ? new Date(item.nextRunAt).toLocaleString() : '—'}</td>
+                      <td className="ops-numeric">{item.maxRuns ? `${item.runCount}/${item.maxRuns}` : item.runCount}</td>
+                      <td>
+                        <OpsPill tone={item.status === 'active' ? 'jade' : item.status === 'paused' ? 'warn' : 'muted'}>
+                          {SCHEDULE_STATUS_LABELS[item.status]}
+                        </OpsPill>
+                      </td>
+                      <td>
+                        <span style={{ display: 'inline-flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            disabled={busy || isTerminal}
+                            onClick={() => {
+                              const nextEnabled = item.status !== 'active'
+                              setPending({
+                                title: nextEnabled ? '恢复定时传书计划' : '暂停定时传书计划',
+                                description: `将${nextEnabled ? '恢复启用' : '暂停'}定时计划 #${item.scheduleId}「${item.title}」。`,
+                                danger: false,
+                                run: async () => {
+                                  const res = await opsPost('/actions/mail-schedule-update', {
+                                    scheduleId: item.scheduleId,
+                                    enabled: nextEnabled,
+                                  })
+                                  await loadSchedules()
+                                  return res
+                                },
+                              })
+                            }}
+                          >
+                            {item.status === 'active' ? '暂停' : '恢复'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || isTerminal}
+                            onClick={() => setPending({
+                              title: '取消定时传书计划',
+                              description: `将永久取消定时计划 #${item.scheduleId}「${item.title}」（已发出的历史邮件不受影响）。`,
+                              danger: true,
+                              run: async () => {
+                                const res = await opsPost('/actions/mail-schedule-cancel', { scheduleId: item.scheduleId })
+                                await loadSchedules()
+                                return res
+                              },
+                            })}
+                          >
+                            取消
+                          </button>
+                        </span>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>

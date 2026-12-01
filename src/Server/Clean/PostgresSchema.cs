@@ -102,8 +102,9 @@ public static class PostgresSchema
     /// v72：新战斗流派特质、护盾、三门神通与六符矩阵（actionQueue 战斗快照新增 shield/lastShanshenbuTriggerAtSeconds/lastDirectDamageAtSeconds、combat 分段新增 talismanCooldowns，均可缺省解码；存档标签推进至 v51，无 DDL 变更）。
     /// v73：追忆副本专属核心装备品阶调整与四大机制特效（actionQueue 战斗快照新增 lastEleiTriggerAtSeconds/starfallTriggered，均可缺省解码；存档标签推进至 v52，无 DDL 变更）。
     /// v74：角色配装与行动切换；队伍成员绑定准备代次和私有配装，队伍会话记录使用的准备代次；存档标签推进至 v53。
+    /// v75：定时邮件与循环调度（新增 social.scheduled_mails 旁路调度表及到期部分索引）；存档标签保持 v53 不变。
     /// </summary>
-    public const int Version = 74;
+    public const int Version = 75;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """
@@ -916,6 +917,40 @@ public static class PostgresSchema
     CREATE INDEX IF NOT EXISTS ix_player_mails_expires
         ON social.player_mails(expires_at);
 
+    -- 定时与循环邮件计划（双轨解耦旁路表：到点单事务写入 broadcast_mails/player_mails 并推进 next_run_at）
+    CREATE TABLE IF NOT EXISTS social.scheduled_mails (
+        schedule_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        mail_kind varchar(16) NOT NULL CHECK (mail_kind IN ('broadcast', 'personal')),
+        target_player_id uuid NULL,
+        target_display_name text NULL,
+        title text NOT NULL,
+        body text NOT NULL,
+        sender_name text NOT NULL,
+        attachments jsonb NOT NULL DEFAULT '[]'::jsonb,
+        only_existing_players boolean NOT NULL DEFAULT true,
+        expire_days integer NULL CHECK (expire_days IS NULL OR (expire_days >= 1 AND expire_days <= 365)),
+        never_expire boolean NOT NULL DEFAULT false,
+        recurrence varchar(16) NOT NULL CHECK (recurrence IN ('once', 'daily', 'weekly', 'monthly')),
+        time_zone_id varchar(64) NOT NULL DEFAULT 'Asia/Shanghai',
+        anchor_at timestamptz NOT NULL,
+        next_run_at timestamptz NULL,
+        end_at timestamptz NULL,
+        max_runs integer NULL CHECK (max_runs IS NULL OR max_runs >= 1),
+        run_count integer NOT NULL DEFAULT 0 CHECK (run_count >= 0),
+        status varchar(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'completed', 'cancelled')),
+        last_run_at timestamptz NULL,
+        last_dispatched_mail_key text NULL,
+        last_error text NULL,
+        created_at timestamptz NOT NULL,
+        updated_at timestamptz NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ix_scheduled_mails_due
+        ON social.scheduled_mails(next_run_at, schedule_id)
+        WHERE status = 'active' AND next_run_at IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS ix_scheduled_mails_terminal
+        ON social.scheduled_mails(updated_at)
+        WHERE status IN ('completed', 'cancelled');
+
     -- 传音自定义表情包多端同步旁路表（单角色活跃上限 100 个，deleted_at 为跨端离线删改墓碑，30 天由清理器回收）。
     CREATE TABLE IF NOT EXISTS social.player_stickers (
         player_id uuid NOT NULL REFERENCES identity.players(player_id) ON DELETE CASCADE,
@@ -1071,7 +1106,7 @@ public static class PostgresSchema
     INSERT INTO platform.schema_version(version, applied_at)
     VALUES (19, now()), (20, now()), (21, now()), (22, now()), (23, now()), (24, now()),
         (25, now()), (26, now()), (27, now()), (28, now()), (29, now()), (30, now()), (31, now()), (32, now()), (33, now()), (34, now()), (35, now()), (36, now()), (37, now()), (38, now()),
-        (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now()), (74, now())
+        (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now()), (74, now()), (75, now())
     ON CONFLICT (version) DO NOTHING;
     """;
 }

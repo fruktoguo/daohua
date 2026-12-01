@@ -82,6 +82,8 @@
 | `GET /ops/api/config` | 配表版本/指纹、协议版本、schema 版本、脱敏运行时配置摘要 | `GameDataCatalog` / `ServerOptions`（**绝不输出连接串与令牌**） |
 | `GET /ops/api/logs` | 日志环形缓冲，支持 `level` / `category` / `q`（关键词）/ `limit` | `OpsLogBuffer`（扩展过滤） |
 | `GET /ops/api/mails/broadcasts` | 最近全服群发公告列表与生效/撤销/过期状态 | `MailRuntime.ListOpsBroadcastsAsync` |
+| `GET /ops/api/mails/schedules` | 定时与循环邮件计划列表（支持 `?status=active\|paused\|completed\|cancelled` 过滤） | `MailRuntime.ListScheduledMailsAsync` |
+| `GET /ops/api/mails/schedules/{scheduleId}` | 单条定时邮件计划完整详情（含正文、附件、锚点与执行轨迹） | `MailRuntime.GetScheduledMailAsync` |
 
 ### 4.2 写操作
 
@@ -97,6 +99,9 @@
 | `POST /ops/api/actions/mail-send-player` | 向指定玩家（UUID 或道号）发送个人定向邮件（可带多附件） | `MailRuntime.SendPlayerMailAsync` → `Ops.Audit` |
 | `POST /ops/api/actions/mail-send-broadcast` | 发送全服群发邮件（可配置 `onlyExistingPlayers` 与有效期） | `MailRuntime.SendBroadcastMailAsync` → 单帧摘要推在线会话 → `Ops.Audit` |
 | `POST /ops/api/actions/mail-revoke-broadcast` | 撤销指定全服群发公告并刷新全局不可变公告缓存 | `MailRuntime.RevokeBroadcastMailAsync` → `Ops.Audit` |
+| `POST /ops/api/actions/mail-schedule-create` | 创建定时/循环邮件计划（支持全服/个人、`once`/`daily`/`weekly`/`monthly`、时区、截止时间与次数上限） | `MailRuntime.CreateScheduledMailAsync` → `Ops.Audit` |
+| `POST /ops/api/actions/mail-schedule-update` | 局部修改定时邮件计划内容、时间、循环规则或启停状态（`enabled`） | `MailRuntime.UpdateScheduledMailAsync` → `Ops.Audit` |
+| `POST /ops/api/actions/mail-schedule-cancel` | 取消尚未终结的定时邮件计划（不影响已发历史邮件） | `MailRuntime.CancelScheduledMailAsync` → `Ops.Audit` |
 
 约束：
 

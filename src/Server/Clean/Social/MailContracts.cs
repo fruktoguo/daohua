@@ -24,6 +24,14 @@ public static class MailRules
     public const string DefaultSenderName = "道化司";
     /// <summary>个人与全服群发列表展示上限。</summary>
     public const int OpsBroadcastListLimit = 50;
+    /// <summary>运营后台定时邮件计划列表展示上限。</summary>
+    public const int OpsScheduleListLimit = 100;
+    /// <summary>定时邮件默认日历时区（IANA 标识）。</summary>
+    public const string DefaultScheduleTimeZoneId = "Asia/Shanghai";
+    /// <summary>允许预约时间相对当前时刻的最大时钟回拨容差（防止误填历史时间立即误发）。</summary>
+    public static readonly TimeSpan PastScheduleTolerance = TimeSpan.FromMinutes(1);
+    /// <summary>单轮定时扫描最多连续派发的到期计划条数。</summary>
+    public const int MaxSchedulesPerDispatchBatch = 64;
 }
 
 /// <summary>邮件键所属物理轨道。</summary>
@@ -127,6 +135,90 @@ public sealed record OpsSendBroadcastMailRequest(
 
 /// <summary>运营后台撤销全服群发公告请求。</summary>
 public sealed record OpsRevokeBroadcastMailRequest(long BroadcastId);
+
+/// <summary>运营后台定时/循环邮件计划视图（含内容、附件、调度锚点与执行轨迹）。</summary>
+public sealed record OpsScheduledMailDto(
+    long ScheduleId,
+    string MailKind,
+    Guid? TargetPlayerId,
+    string? TargetDisplayName,
+    string Title,
+    string Body,
+    string SenderName,
+    IReadOnlyList<MailAttachmentDto> Attachments,
+    bool OnlyExistingPlayers,
+    int? ExpireDays,
+    bool NeverExpire,
+    string Recurrence,
+    string TimeZoneId,
+    DateTimeOffset AnchorAt,
+    DateTimeOffset? NextRunAt,
+    DateTimeOffset? EndAt,
+    int? MaxRuns,
+    int RunCount,
+    string Status,
+    DateTimeOffset? LastRunAt,
+    string? LastDispatchedMailKey,
+    string? LastError,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+/// <summary>运营后台创建定时/循环邮件计划请求。</summary>
+public sealed record OpsCreateScheduledMailRequest(
+    string MailKind,
+    string? TargetPlayerId,
+    string? TargetDisplayName,
+    string Title,
+    string Body,
+    string? SenderName,
+    IReadOnlyList<MailAttachmentDto>? Attachments,
+    DateTimeOffset ScheduledAt,
+    string? Recurrence = null,
+    string? TimeZoneId = null,
+    bool OnlyExistingPlayers = true,
+    int? ExpireDays = null,
+    bool NeverExpire = false,
+    DateTimeOffset? EndAt = null,
+    int? MaxRuns = null,
+    bool Paused = false);
+
+/// <summary>运营后台局部更新定时/循环邮件计划请求（null 字段表示保持原值）。</summary>
+public sealed record OpsUpdateScheduledMailRequest(
+    long ScheduleId,
+    string? TargetPlayerId = null,
+    string? TargetDisplayName = null,
+    string? Title = null,
+    string? Body = null,
+    string? SenderName = null,
+    IReadOnlyList<MailAttachmentDto>? Attachments = null,
+    bool ClearAttachments = false,
+    bool? OnlyExistingPlayers = null,
+    int? ExpireDays = null,
+    bool? NeverExpire = null,
+    string? Recurrence = null,
+    DateTimeOffset? ScheduledAt = null,
+    string? TimeZoneId = null,
+    DateTimeOffset? EndAt = null,
+    bool ClearEndAt = false,
+    int? MaxRuns = null,
+    bool ClearMaxRuns = false,
+    bool? Enabled = null);
+
+/// <summary>运营后台取消定时/循环邮件计划请求。</summary>
+public sealed record OpsCancelScheduledMailRequest(long ScheduleId);
+
+/// <summary>单条定时邮件到期派发结果（用于事务提交后的缓存刷新与在线红点推送）。</summary>
+public sealed record ScheduledMailDispatchOutcome(
+    long ScheduleId,
+    string MailKind,
+    bool Succeeded,
+    string? DispatchedMailKey,
+    BroadcastMailRecord? Broadcast,
+    Guid? PersonalTargetPlayerId,
+    DateTimeOffset? PersonalTargetAccountCreatedAt,
+    DateTimeOffset? NextRunAt,
+    string Status,
+    string? ErrorMessage);
 
 /// <summary>邮件领域错误原因码。</summary>
 public enum MailOperationFailure

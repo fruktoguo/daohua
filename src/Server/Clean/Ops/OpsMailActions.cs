@@ -20,6 +20,40 @@ public static class OpsMailActions
             return Results.Ok(new { items });
         });
 
+        group.MapGet("/api/mails/schedules", async (HttpContext context, string? status, CancellationToken ct) =>
+        {
+            var mail = context.RequestServices.GetService<MailRuntime>();
+            if (mail is null)
+                return Results.NotFound(new { code = "MAIL_UNAVAILABLE", message = "当前进程角色未启用邮件服务。" });
+            try
+            {
+                var items = await mail.ListScheduledMailsAsync(status, ct).ConfigureAwait(false);
+                return Results.Ok(new { items });
+            }
+            catch (MailOperationException ex)
+            {
+                return MapFailure(ex);
+            }
+        });
+
+        group.MapGet("/api/mails/schedules/{scheduleId:long}", async (HttpContext context, long scheduleId, CancellationToken ct) =>
+        {
+            var mail = context.RequestServices.GetService<MailRuntime>();
+            if (mail is null)
+                return Results.NotFound(new { code = "MAIL_UNAVAILABLE", message = "当前进程角色未启用邮件服务。" });
+            try
+            {
+                var item = await mail.GetScheduledMailAsync(scheduleId, ct).ConfigureAwait(false);
+                if (item is null)
+                    return Results.NotFound(new { code = "SCHEDULE_NOT_FOUND", message = "定时邮件计划不存在。" });
+                return Results.Ok(new { schedule = item });
+            }
+            catch (MailOperationException ex)
+            {
+                return MapFailure(ex);
+            }
+        });
+
         group.MapPost("/api/actions/mail-send-player", async (
             HttpContext context,
             OpsSendPlayerMailRequest request,
@@ -98,6 +132,77 @@ public static class OpsMailActions
                     return Results.NotFound(new { code = "BROADCAST_NOT_FOUND", message = "公告不存在或已撤回。" });
                 OpsPanel.Audit(loggerFactory, context, "mail.revoke-broadcast", null);
                 return Results.Ok(new { action = "mail-revoke-broadcast", broadcastId = request.BroadcastId, revoked = true });
+            }
+            catch (MailOperationException ex)
+            {
+                return MapFailure(ex);
+            }
+        });
+
+        group.MapPost("/api/actions/mail-schedule-create", async (
+            HttpContext context,
+            OpsCreateScheduledMailRequest request,
+            OpsOptions opts,
+            ILoggerFactory loggerFactory,
+            CancellationToken ct) =>
+        {
+            if (OpsPanel.RejectWriteRequest(context, opts) is { } rejected) return rejected;
+            var mail = context.RequestServices.GetService<MailRuntime>();
+            if (mail is null)
+                return Results.NotFound(new { code = "MAIL_UNAVAILABLE", message = "当前进程角色未启用邮件服务。" });
+            try
+            {
+                var schedule = await mail.CreateScheduledMailAsync(request, nowOverride: null, CancellationToken.None).ConfigureAwait(false);
+                OpsPanel.Audit(loggerFactory, context, "mail.schedule-create", schedule.TargetPlayerId);
+                return Results.Ok(new { action = "mail-schedule-create", schedule });
+            }
+            catch (MailOperationException ex)
+            {
+                return MapFailure(ex);
+            }
+        });
+
+        group.MapPost("/api/actions/mail-schedule-update", async (
+            HttpContext context,
+            OpsUpdateScheduledMailRequest request,
+            OpsOptions opts,
+            ILoggerFactory loggerFactory,
+            CancellationToken ct) =>
+        {
+            if (OpsPanel.RejectWriteRequest(context, opts) is { } rejected) return rejected;
+            var mail = context.RequestServices.GetService<MailRuntime>();
+            if (mail is null)
+                return Results.NotFound(new { code = "MAIL_UNAVAILABLE", message = "当前进程角色未启用邮件服务。" });
+            try
+            {
+                var schedule = await mail.UpdateScheduledMailAsync(request, nowOverride: null, CancellationToken.None).ConfigureAwait(false);
+                OpsPanel.Audit(loggerFactory, context, "mail.schedule-update", schedule.TargetPlayerId);
+                return Results.Ok(new { action = "mail-schedule-update", schedule });
+            }
+            catch (MailOperationException ex)
+            {
+                return MapFailure(ex);
+            }
+        });
+
+        group.MapPost("/api/actions/mail-schedule-cancel", async (
+            HttpContext context,
+            OpsCancelScheduledMailRequest request,
+            OpsOptions opts,
+            ILoggerFactory loggerFactory,
+            CancellationToken ct) =>
+        {
+            if (OpsPanel.RejectWriteRequest(context, opts) is { } rejected) return rejected;
+            var mail = context.RequestServices.GetService<MailRuntime>();
+            if (mail is null)
+                return Results.NotFound(new { code = "MAIL_UNAVAILABLE", message = "当前进程角色未启用邮件服务。" });
+            try
+            {
+                var cancelled = await mail.CancelScheduledMailAsync(request.ScheduleId, nowOverride: null, CancellationToken.None).ConfigureAwait(false);
+                if (!cancelled)
+                    return Results.NotFound(new { code = "SCHEDULE_NOT_FOUND", message = "定时邮件计划不存在或已终结。" });
+                OpsPanel.Audit(loggerFactory, context, "mail.schedule-cancel", null);
+                return Results.Ok(new { action = "mail-schedule-cancel", scheduleId = request.ScheduleId, cancelled = true });
             }
             catch (MailOperationException ex)
             {

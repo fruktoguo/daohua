@@ -177,21 +177,7 @@ public sealed class MailRuntime(
             ct).ConfigureAwait(false);
 
         await ForceRefreshBroadcastCacheAsync(CancellationToken.None).ConfigureAwait(false);
-
-        if (sessions is not null)
-        {
-            // 零扇出优化：全服群发仅序列化 1 次轻帧载荷，逐在线连接投递点亮红点，绝不为几千连接回查数据库。
-            var frameBytes = (ReadOnlyMemory<byte>)JsonSerializer.SerializeToUtf8Bytes(
-                new MailSummaryDto(0, 0, ForceRedDot: true), ProtocolJson.Options);
-            foreach (var session in sessions.SnapshotSessions())
-            {
-                if (session.IsBot) continue;
-                if (created.OnlyExistingPlayers && session.AccountCreatedAt > created.CreatedAt) continue;
-                try { session.TrySendDroppableEnvelope(WireMessageType.MailSummary, Guid.NewGuid(), frameBytes); }
-                catch { /* 单会话通道异常或已关闭，忽略以防阻断其余在线连接 */ }
-            }
-        }
-
+        NotifyOnlineSessionsForBroadcast(created);
         return created;
     }
 
@@ -209,6 +195,284 @@ public sealed class MailRuntime(
     /// <summary>运营后台查询最近全服群发公告清单。</summary>
     public ValueTask<IReadOnlyList<OpsBroadcastMailDto>> ListOpsBroadcastsAsync(CancellationToken ct = default)
         => repository.ListOpsBroadcastsAsync(DateTimeOffset.UtcNow, ct);
+
+    /// <summary>运营后台创建定时或循环邮件计划（支持全服群发与个人定向，支持 once/daily/weekly/monthly）。</summary>
+    public async ValueTask<OpsScheduledMailDto> CreateScheduledMailAsync(
+        OpsCreateScheduledMailRequest request,
+        DateTimeOffset? nowOverride = null,
+        CancellationToken ct = default)
+    {
+        var now = nowOverride?.ToUniversalTime() ?? DateTimeOffset.UtcNow;
+        var mailKind = MailScheduleCalculator.NormalizeMailKind(request.MailKind);
+        var recurrence = MailScheduleCalculator.NormalizeRecurrence(request.Recurrence);
+        var (timeZoneId, _) = MailScheduleCalculator.ResolveTimeZone(request.TimeZoneId);
+
+        if (request.ScheduledAt == default)
+            throw new MailOperationException(MailOperationFailure.InvalidArgument, "请指定计划发送时间 scheduledAt。");
+        var scheduledUtc = request.ScheduledAt.ToUniversalTime();
+        if (scheduledUtc < now - MailRules.PastScheduleTolerance)
+            throw new MailOperationException(MailOperationFailure.InvalidArgument, "预约发送时间不能早于当前时间。");
+
+        DateTimeOffset? endUtc = request.EndAt?.ToUniversalTime();
+        if (endUtc is { } end && end < scheduledUtc)
+            throw new MailOperationException(MailOperationFailure.InvalidArgument, "循环截止时间 endAt 不能早于首次计划时间 scheduledAt。");
+
+        if (request.MaxRuns is { } maxRuns && maxRuns < 1)
+            throw new MailOperationException(MailOperationFailure.InvalidArgument, "最大执行次数 maxRuns 必须大于等于 1。");
+
+        var (title, body, sender, attachments, normalizedExpireDays) = ValidateScheduledContent(
+            request.Title, request.Body, request.SenderName, request.Attachments, request.ExpireDays, request.NeverExpire);
+
+        Guid? resolvedPlayerId = null;
+        string? resolvedDisplayName = null;
+        if (string.Equals(mailKind, MailScheduleCalculator.MailKindPersonal, StringComparison.Ordinal))
+        {
+            var (parsedId, trimmedName) = ParsePersonalTargetArguments(request.TargetPlayerId, request.TargetDisplayName);
+            var target = await repository.ResolvePersonalTargetAsync(parsedId, trimmedName, ct).ConfigureAwait(false);
+            resolvedPlayerId = target.PlayerId;
+            resolvedDisplayName = target.DisplayName;
+        }
+
+        var initialStatus = request.Paused
+            ? MailScheduleCalculator.StatusPaused
+            : MailScheduleCalculator.StatusActive;
+
+        return await repository.InsertScheduledMailAsync(
+            mailKind,
+            resolvedPlayerId,
+            resolvedDisplayName,
+            title,
+            body,
+            sender,
+            attachments,
+            onlyExistingPlayers: string.Equals(mailKind, MailScheduleCalculator.MailKindBroadcast, StringComparison.Ordinal)
+                && request.OnlyExistingPlayers,
+            expireDays: normalizedExpireDays,
+            neverExpire: request.NeverExpire,
+            recurrence: recurrence,
+            timeZoneId: timeZoneId,
+            anchorAt: scheduledUtc,
+            nextRunAt: scheduledUtc,
+            endAt: endUtc,
+            maxRuns: request.MaxRuns,
+            status: initialStatus,
+            now: now,
+            ct: ct).ConfigureAwait(false);
+    }
+
+    /// <summary>运营后台局部修改定时/循环邮件计划（或切换 active/paused 状态）。</summary>
+    public async ValueTask<OpsScheduledMailDto> UpdateScheduledMailAsync(
+        OpsUpdateScheduledMailRequest request,
+        DateTimeOffset? nowOverride = null,
+        CancellationToken ct = default)
+    {
+        if (request.ScheduleId <= 0)
+            throw new MailOperationException(MailOperationFailure.InvalidArgument, "定时邮件计划 ID 无效。");
+
+        var now = nowOverride?.ToUniversalTime() ?? DateTimeOffset.UtcNow;
+        var existing = await repository.GetScheduledMailAsync(request.ScheduleId, ct).ConfigureAwait(false)
+            ?? throw new MailOperationException(MailOperationFailure.NotFound, "定时邮件计划不存在。");
+
+        if (existing.Status is MailScheduleCalculator.StatusCompleted or MailScheduleCalculator.StatusCancelled)
+            throw new MailOperationException(MailOperationFailure.InvalidArgument, $"定时邮件计划当前状态为 {existing.Status}，不可修改。");
+
+        var recurrence = request.Recurrence is not null
+            ? MailScheduleCalculator.NormalizeRecurrence(request.Recurrence)
+            : existing.Recurrence;
+        var (timeZoneId, timeZone) = request.TimeZoneId is not null
+            ? MailScheduleCalculator.ResolveTimeZone(request.TimeZoneId)
+            : MailScheduleCalculator.ResolveTimeZone(existing.TimeZoneId);
+
+        var neverExpire = request.NeverExpire ?? existing.NeverExpire;
+        var rawExpireDays = request.ExpireDays ?? existing.ExpireDays;
+        var rawAttachments = request.ClearAttachments
+            ? Array.Empty<MailAttachmentDto>()
+            : (request.Attachments ?? existing.Attachments);
+        var (title, body, sender, attachments, normalizedExpireDays) = ValidateScheduledContent(
+            request.Title ?? existing.Title,
+            request.Body ?? existing.Body,
+            request.SenderName ?? existing.SenderName,
+            rawAttachments,
+            rawExpireDays,
+            neverExpire);
+
+        var onlyExistingPlayers = string.Equals(existing.MailKind, MailScheduleCalculator.MailKindBroadcast, StringComparison.Ordinal)
+            && (request.OnlyExistingPlayers ?? existing.OnlyExistingPlayers);
+
+        var resolvedPlayerId = existing.TargetPlayerId;
+        var resolvedDisplayName = existing.TargetDisplayName;
+        var targetChanged = request.TargetPlayerId is not null || request.TargetDisplayName is not null;
+        if (string.Equals(existing.MailKind, MailScheduleCalculator.MailKindPersonal, StringComparison.Ordinal) && targetChanged)
+        {
+            var (parsedId, trimmedName) = ParsePersonalTargetArguments(request.TargetPlayerId, request.TargetDisplayName);
+            var target = await repository.ResolvePersonalTargetAsync(parsedId, trimmedName, ct).ConfigureAwait(false);
+            resolvedPlayerId = target.PlayerId;
+            resolvedDisplayName = target.DisplayName;
+        }
+
+        DateTimeOffset? endUtc = request.ClearEndAt
+            ? null
+            : (request.EndAt?.ToUniversalTime() ?? existing.EndAt);
+        int? maxRuns = request.ClearMaxRuns
+            ? null
+            : (request.MaxRuns ?? existing.MaxRuns);
+
+        if (maxRuns is { } limit)
+        {
+            if (limit < 1)
+                throw new MailOperationException(MailOperationFailure.InvalidArgument, "最大执行次数 maxRuns 必须大于等于 1。");
+            if (limit <= existing.RunCount)
+                throw new MailOperationException(MailOperationFailure.InvalidArgument, $"最大执行次数 maxRuns（{limit}）必须大于已执行次数（{existing.RunCount}）。");
+        }
+
+        var targetStatus = request.Enabled is null
+            ? existing.Status
+            : (request.Enabled.Value ? MailScheduleCalculator.StatusActive : MailScheduleCalculator.StatusPaused);
+
+        DateTimeOffset anchorUtc = existing.AnchorAt;
+        DateTimeOffset? nextRunUtc = existing.NextRunAt;
+
+        if (request.ScheduledAt is { } newScheduled)
+        {
+            var scheduledUtc = newScheduled.ToUniversalTime();
+            if (scheduledUtc < now - MailRules.PastScheduleTolerance)
+                throw new MailOperationException(MailOperationFailure.InvalidArgument, "新的预约发送时间不能早于当前时间。");
+            anchorUtc = scheduledUtc;
+            nextRunUtc = scheduledUtc;
+        }
+        else if (targetStatus == MailScheduleCalculator.StatusActive && (nextRunUtc is null || nextRunUtc <= now))
+        {
+            if (string.Equals(recurrence, MailScheduleCalculator.RecurrenceOnce, StringComparison.Ordinal))
+            {
+                throw new MailOperationException(
+                    MailOperationFailure.InvalidArgument,
+                    "一次性定时邮件原预约时间已过，恢复启用时请同时指定新的 scheduledAt。");
+            }
+
+            nextRunUtc = MailScheduleCalculator.ComputeNextRunAfter(
+                anchorUtc, recurrence, timeZone, now, endUtc, maxRuns, existing.RunCount)
+                ?? throw new MailOperationException(
+                    MailOperationFailure.InvalidArgument,
+                    "按当前循环规则与截止条件已无未来可触发时刻，请调整 endAt/maxRuns 或取消该计划。");
+        }
+
+        if (endUtc is { } end && nextRunUtc is { } next && next > end)
+            throw new MailOperationException(MailOperationFailure.InvalidArgument, "循环截止时间 endAt 不能早于下一次触发时间 nextRunAt。");
+
+        var clearLastError = targetChanged || request.Enabled == true || request.ScheduledAt is not null;
+        var updated = await repository.UpdateScheduledMailAsync(
+            request.ScheduleId,
+            resolvedPlayerId,
+            resolvedDisplayName,
+            title,
+            body,
+            sender,
+            attachments,
+            onlyExistingPlayers,
+            normalizedExpireDays,
+            neverExpire,
+            recurrence,
+            timeZoneId,
+            anchorUtc,
+            nextRunUtc,
+            endUtc,
+            maxRuns,
+            targetStatus,
+            clearLastError,
+            now,
+            ct).ConfigureAwait(false);
+
+        return updated ?? throw new MailOperationException(MailOperationFailure.InvalidArgument, "定时邮件计划已终结或状态冲突，无法修改。");
+    }
+
+    /// <summary>运营后台取消尚未终结的定时邮件计划。</summary>
+    public async ValueTask<bool> CancelScheduledMailAsync(
+        long scheduleId,
+        DateTimeOffset? nowOverride = null,
+        CancellationToken ct = default)
+    {
+        if (scheduleId <= 0)
+            throw new MailOperationException(MailOperationFailure.InvalidArgument, "定时邮件计划 ID 无效。");
+        var now = nowOverride?.ToUniversalTime() ?? DateTimeOffset.UtcNow;
+        return await repository.CancelScheduledMailAsync(scheduleId, now, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>运营后台查询单条定时邮件计划详情。</summary>
+    public ValueTask<OpsScheduledMailDto?> GetScheduledMailAsync(long scheduleId, CancellationToken ct = default)
+    {
+        if (scheduleId <= 0)
+            throw new MailOperationException(MailOperationFailure.InvalidArgument, "定时邮件计划 ID 无效。");
+        return repository.GetScheduledMailAsync(scheduleId, ct);
+    }
+
+    /// <summary>运营后台查询定时/循环邮件计划列表。</summary>
+    public ValueTask<IReadOnlyList<OpsScheduledMailDto>> ListScheduledMailsAsync(
+        string? statusFilter = null,
+        CancellationToken ct = default)
+    {
+        var normalizedStatus = MailScheduleCalculator.NormalizeStatusFilter(statusFilter);
+        return repository.ListScheduledMailsAsync(normalizedStatus, MailRules.OpsScheduleListLimit, ct);
+    }
+
+    /// <summary>
+    /// 拉取并原子派发所有已到期的定时邮件计划（最多 <paramref name="maxBatch"/> 条）。
+    /// 事务提交后统一刷新广播缓存并推送在线红点摘要，供后台 Worker 与集成测试直接调用。
+    /// </summary>
+    public async ValueTask<IReadOnlyList<ScheduledMailDispatchOutcome>> ProcessDueScheduledMailsAsync(
+        DateTimeOffset? now = null,
+        int maxBatch = MailRules.MaxSchedulesPerDispatchBatch,
+        CancellationToken ct = default)
+    {
+        var effectiveNow = now?.ToUniversalTime() ?? DateTimeOffset.UtcNow;
+        var limit = Math.Clamp(maxBatch, 1, MailRules.MaxSchedulesPerDispatchBatch);
+        var outcomes = new List<ScheduledMailDispatchOutcome>();
+
+        for (var i = 0; i < limit; i++)
+        {
+            var outcome = await repository.DispatchNextDueScheduledMailAsync(effectiveNow, ct).ConfigureAwait(false);
+            if (outcome is null)
+                break;
+            outcomes.Add(outcome);
+        }
+
+        if (outcomes.Count == 0)
+            return outcomes;
+
+        var anyBroadcast = outcomes.Any(o => o.Succeeded && o.Broadcast is not null);
+        if (anyBroadcast)
+        {
+            await ForceRefreshBroadcastCacheAsync(CancellationToken.None).ConfigureAwait(false);
+            foreach (var outcome in outcomes)
+            {
+                if (outcome.Succeeded && outcome.Broadcast is { } broadcast)
+                    NotifyOnlineSessionsForBroadcast(broadcast);
+            }
+        }
+
+        if (sessions is not null)
+        {
+            ImmutableArray<BroadcastMailRecord>? cachedBroadcasts = null;
+            foreach (var outcome in outcomes)
+            {
+                if (!outcome.Succeeded || outcome.PersonalTargetPlayerId is not { } targetPlayerId)
+                    continue;
+                if (!sessions.TryGet(targetPlayerId, out var session) || session.IsBot)
+                    continue;
+
+                cachedBroadcasts ??= await GetActiveBroadcastsAsync(CancellationToken.None).ConfigureAwait(false);
+                var summary = await repository.GetSummaryAsync(
+                    targetPlayerId,
+                    cachedBroadcasts.Value,
+                    effectiveNow,
+                    knownIsBot: false,
+                    knownAccountCreatedAt: outcome.PersonalTargetAccountCreatedAt,
+                    CancellationToken.None).ConfigureAwait(false);
+                PushSummaryToSession(targetPlayerId, summary);
+            }
+        }
+
+        return outcomes;
+    }
 
     internal async ValueTask ForceRefreshBroadcastCacheAsync(CancellationToken ct = default)
     {
@@ -238,11 +502,59 @@ public sealed class MailRuntime(
         return loaded;
     }
 
+    private void NotifyOnlineSessionsForBroadcast(BroadcastMailRecord created)
+    {
+        if (sessions is null) return;
+        // 零扇出优化：全服群发仅序列化 1 次轻帧载荷，逐在线连接投递点亮红点，绝不为几千连接回查数据库。
+        var frameBytes = (ReadOnlyMemory<byte>)JsonSerializer.SerializeToUtf8Bytes(
+            new MailSummaryDto(0, 0, ForceRedDot: true), ProtocolJson.Options);
+        foreach (var session in sessions.SnapshotSessions())
+        {
+            if (session.IsBot) continue;
+            if (created.OnlyExistingPlayers && session.AccountCreatedAt > created.CreatedAt) continue;
+            try { session.TrySendDroppableEnvelope(WireMessageType.MailSummary, Guid.NewGuid(), frameBytes); }
+            catch { /* 单会话通道异常或已关闭，忽略以防阻断其余在线连接 */ }
+        }
+    }
+
     private void PushSummaryToSession(Guid playerId, MailSummaryDto summary)
     {
         if (sessions is null || !sessions.TryGet(playerId, out var session) || session.IsBot) return;
         var bytes = (ReadOnlyMemory<byte>)JsonSerializer.SerializeToUtf8Bytes(summary, ProtocolJson.Options);
         session.TrySendDroppableEnvelope(WireMessageType.MailSummary, Guid.NewGuid(), bytes);
+    }
+
+    private static (Guid? TargetPlayerId, string? TargetDisplayName) ParsePersonalTargetArguments(
+        string? rawTargetPlayerId,
+        string? rawTargetDisplayName)
+    {
+        if (string.IsNullOrWhiteSpace(rawTargetPlayerId) && string.IsNullOrWhiteSpace(rawTargetDisplayName))
+            throw new MailOperationException(MailOperationFailure.InvalidArgument, "请指定收件角色 UUID 或道号。");
+
+        Guid? parsedTargetId = null;
+        if (!string.IsNullOrWhiteSpace(rawTargetPlayerId))
+        {
+            if (!Guid.TryParse(rawTargetPlayerId.Trim(), out var targetGuid) || targetGuid == Guid.Empty)
+                throw new MailOperationException(MailOperationFailure.InvalidArgument, "收件角色 UUID 格式无效。");
+            parsedTargetId = targetGuid;
+        }
+
+        var trimmedName = string.IsNullOrWhiteSpace(rawTargetDisplayName) ? null : rawTargetDisplayName.Trim();
+        return (parsedTargetId, trimmedName);
+    }
+
+    private (string Title, string Body, string SenderName, IReadOnlyList<MailAttachmentDto> Attachments, int? ExpireDays) ValidateScheduledContent(
+        string? rawTitle,
+        string? rawBody,
+        string? rawSender,
+        IReadOnlyList<MailAttachmentDto>? rawAttachments,
+        int? rawExpireDays,
+        bool neverExpire)
+    {
+        var (title, body, sender, attachments, _) = ValidateContent(
+            rawTitle, rawBody, rawSender, rawAttachments, rawExpireDays, neverExpire, out _);
+        int? normalizedExpireDays = neverExpire ? null : (rawExpireDays ?? MailRules.DefaultExpireDays);
+        return (title, body, sender, attachments, normalizedExpireDays);
     }
 
     private (string Title, string Body, string SenderName, IReadOnlyList<MailAttachmentDto> Attachments, DateTimeOffset? ExpiresAt) ValidateContent(
