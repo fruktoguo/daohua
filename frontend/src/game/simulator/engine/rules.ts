@@ -859,7 +859,7 @@ const TRAIT_LIST: TraitDefinition[] = [
   { id: TraitIds.Fufatiangang, name: '符法·天罡', quality: 3, cost: 8, points: { talismanDamageBonusPoints: 30 } },
   { id: TraitIds.Fufatianming, name: '符法·天命', quality: 5, cost: 16, points: { talismanDamageBonusPoints: 10 } },
   { id: TraitIds.Yangjianshu, name: '养剑术', quality: 5, cost: 16 },
-  { id: TraitIds.Cangfeng, name: '藏锋', quality: 4, cost: 12, points: { skillBonusPoints: 20 } },
+  { id: TraitIds.Cangfeng, name: '藏锋', quality: 4, cost: 8, points: { skillBonusPoints: 10 } },
   { id: TraitIds.Xueqihuadun, name: '血气化盾', quality: 6, cost: 20 },
   { id: TraitIds.Shanshenbu, name: '闪身步', quality: 5, cost: 15 },
 ]

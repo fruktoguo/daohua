@@ -451,9 +451,9 @@ public static class CombatTraitRules
             Description: "符应天命化神通。主动术法槽位可装配符箓（全栏同名互斥、无吟唱瞬发）。符箓增伤提升 10%"));
         Add(new(YangjianshuTraitId, "养剑术", 5, 16,
             Description: "匣中养剑蓄绝锋。战斗中每 1 秒未造成直接伤害即获得 1 层「剑意」（持续 10 秒，叠层刷新）：每层使物理攻击提升 30%、暴击提升 30%、暴击伤害提升 30%；造成直接伤害后散去全部剑意"));
-        Add(new(CangfengTraitId, "藏锋", 4, 12,
-            Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["skillBonusPoints"] = 20 },
-            Description: "敛锷藏锋待天时。战斗中不再施展普通攻击。技能增幅提升 20%"));
+        Add(new(CangfengTraitId, "藏锋", 4, 8,
+            Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["skillBonusPoints"] = 10 },
+            Description: "敛锷藏锋待天时。战斗中不再施展普通攻击。技能增幅提升 10%"));
         Add(new(XueqihuadunTraitId, "血气化盾", 6, 20,
             Description: "燃血凝罡铸坚壁。开战及战斗中每 5 秒，将当前气血超出 20% 最大生命的部分视作受击伤害扣除（计入受击反应），并按 100% 转化为战内永久护盾；每波战斗结束时，剩余护盾等量转化为治疗（受治疗增幅加成）"));
         Add(new(ShanshenbuTraitId, "闪身步", 5, 15,

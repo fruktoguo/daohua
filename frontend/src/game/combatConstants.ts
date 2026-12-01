@@ -1499,9 +1499,9 @@ const TRAIT_DEFINITION_INPUTS: Readonly<Record<string, TraitDefInput>> = {
     },
   },
   'trait.cangfeng': {
-    id: 'trait.cangfeng', name: '藏锋', quality: 4, cost: 12,
+    id: 'trait.cangfeng', name: '藏锋', quality: 4, cost: 8,
     flavor: '敛锷藏锋待天时',
-    points: { skillBonusPoints: 20 },
+    points: { skillBonusPoints: 10 },
     mechanics: () => '战斗中不再施展普通攻击',
   },
   'trait.xueqihuadun': {

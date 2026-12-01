@@ -1577,7 +1577,7 @@ test('新流派机制模拟：护盾卖血与迸裂、天罡断岳独立受击�
   }
   const cangfengCaster = createCombatantStats(5_000, 100, 0, 0.5, 1_000_000, 0, CombatDamageKind.Physical, {
     traits: ['trait.yangjianshu', 'trait.cangfeng'],
-    skillBonusPoints: 20,
+    skillBonusPoints: 10,
   })
   const cfEnc = CombatEncounterState.create(
     'ts-yangjian-cangfeng',

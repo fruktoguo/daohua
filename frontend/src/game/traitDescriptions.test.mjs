@@ -164,7 +164,7 @@ test('机制特质：等级成长只提升收益，固定惩罚与持续时间�
   assert.match(formatTraitDescription('trait.fufatiangang', 3), /符箓增伤提升 33%/)
   assert.match(formatTraitDescription('trait.fufatianming', 3), /符箓增伤提升 11%/)
   assert.match(formatTraitDescription('trait.yangjianshu', 3), /物理攻击提升 33%、暴击提升 33%、暴击伤害提升 33%/)
-  assert.match(formatTraitDescription('trait.cangfeng', 3), /技能增幅提升 22%/)
+  assert.match(formatTraitDescription('trait.cangfeng', 3), /技能增幅提升 11%/)
   assert.equal(TRAIT_DEFINITIONS['trait.xueqihuadun'].quality, 6)
   assert.equal(TRAIT_DEFINITIONS['trait.xueqihuadun'].cost, 20)
   assert.match(formatTraitDescription('trait.xueqihuadun', 3), /超出 20% 最大生命.*按 110% 转化为战内永久护盾/)

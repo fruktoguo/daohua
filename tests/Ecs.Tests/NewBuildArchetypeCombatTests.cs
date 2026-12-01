@@ -33,7 +33,7 @@ public sealed class NewBuildArchetypeCombatTests
             (CombatTraitRules.FufatiangangTraitId, 3, 8),
             (CombatTraitRules.FufatianmingTraitId, 5, 16),
             (CombatTraitRules.YangjianshuTraitId, 5, 16),
-            (CombatTraitRules.CangfengTraitId, 4, 12),
+            (CombatTraitRules.CangfengTraitId, 4, 8),
             (CombatTraitRules.XueqihuadunTraitId, 6, 20),
             (CombatTraitRules.ShanshenbuTraitId, 5, 15),
         };
@@ -65,6 +65,15 @@ public sealed class NewBuildArchetypeCombatTests
         Assert.Equal(-500.0, ffjPoints["basicAttackBonusPoints"], 12);
         Assert.Equal(420.0, CombatTraitRules.TalismanCooldownSpeedPoints([CombatTraitRules.FufajiTraitId], ffjLevels), 12);
         Assert.Equal(4.0, CombatTraitRules.TalismanManaCostMultiplier([CombatTraitRules.FufajiTraitId]), 12);
+
+        var cfRatios = new Dictionary<string, double>();
+        var cfPoints = new Dictionary<string, double>();
+        CombatTraitRules.AccumulateModifiers(
+            [CombatTraitRules.CangfengTraitId],
+            new Dictionary<string, int> { [CombatTraitRules.CangfengTraitId] = 3 },
+            cfRatios,
+            cfPoints);
+        Assert.Equal(11.0, cfPoints["skillBonusPoints"], 12);
 
         // 闪身步：Lv.1 冷却 3.0s，Lv.20 反比例缩至 1.5s
         Assert.Equal(3.0, CombatTraitRules.ShanshenbuCooldownSeconds([CombatTraitRules.ShanshenbuTraitId]), 12);
@@ -213,7 +222,7 @@ public sealed class NewBuildArchetypeCombatTests
         var cangfengCaster = Stats(hp: 5000, attack: 100, interval: 0.5) with
         {
             Traits = [CombatTraitRules.YangjianshuTraitId, CombatTraitRules.CangfengTraitId],
-            SkillBonusPoints = 20
+            SkillBonusPoints = 10
         };
         var cfBattle = CombatEventAdvanceSystem.Start(
             "yangjian-cangfeng",
