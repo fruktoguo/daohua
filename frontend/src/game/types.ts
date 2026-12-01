@@ -1293,18 +1293,22 @@ export const ConsumableUniqueEffect = {
 } as const
 
 /**
- * 消耗品即时打击定义（雷击符/剑符/怒焰符/定神符等）
+ * 消耗品即时打击定义（雷击符/血剑符/怒焰符/定神符等）
  */
 export interface ConsumableStrikeDefinition {
   /** 祭出消耗灵力占比（×最大灵力值） */
   manaCostRatio: number
   /** 基础伤害占比（×最大灵力值） */
   manaDamageRatio: number
+  /** 气血消耗占比（×当前气血值，如血剑符 0.05） */
+  hitpointCostRatio?: number
+  /** 伤害中按自身最大生命折算的部分（如血剑符 0.2，对标雷击符灵力折算） */
+  hitpointDamageRatio?: number
   /** 术法攻击加成占比（×术法攻击） */
   spellAttackRatio: number
-  /** 物理攻击加成占比（×物理攻击，如剑符 3.2） */
+  /** 物理攻击加成占比（×物理攻击，如血剑符 3.2） */
   physicalAttackRatio?: number
-  /** 固定附加伤害（如剑符 30） */
+  /** 固定附加伤害（如血剑符 30） */
   flatDamage?: number
   /** 伤害大类：'physical' | 'spell'（缺省 'spell'） */
   damageKind?: string

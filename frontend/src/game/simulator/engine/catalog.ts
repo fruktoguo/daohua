@@ -574,6 +574,8 @@ function parseItem(entry: Record<string, unknown>, id: string): ItemDefinition {
       strike = {
         manaCostRatio: num(rawStrike, 'manaCostRatio', 0),
         manaDamageRatio: num(rawStrike, 'manaDamageRatio', 0),
+        hitpointDamageRatio: num(rawStrike, 'hitpointDamageRatio', 0),
+        hitpointCostRatio: num(rawStrike, 'hitpointCostRatio', 0),
         spellAttackRatio: num(rawStrike, 'spellAttackRatio', 0),
         element: parseCombatElement(typeof rawStrike.element === 'string' ? rawStrike.element : 'none'),
         physicalAttackRatio: num(rawStrike, 'physicalAttackRatio', 0),

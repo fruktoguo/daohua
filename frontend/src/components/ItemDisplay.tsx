@@ -530,19 +530,26 @@ export function describeItemEffects(definition?: ItemDefinition): ReactNode[] {
   const fufajiLevel = hasFufaji ? Math.max(1, combatAttributes?.traitLevels?.['trait.fufaji'] ?? 1) : 1
   const fufajiManaMult = hasFufaji ? 4 : 1
 
-  // 即时打击规格（符箓）：支持雷击符（灵力+术攻）、剑符（物攻+固定）、怒焰符（群体燃烧）、定神符（附带麻痹）
+  // 即时打击规格（符箓）：支持雷击符（灵力+术攻）、血剑符（物攻+固定+气血）、怒焰符（群体燃烧）、定神符（附带麻痹）
   if (definition.strike) {
     const strike = definition.strike
-    if ((strike.physicalAttackRatio ?? 0) > 0 || (strike.flatDamage ?? 0) > 0) {
+    const strikeHpDamageRatio = strike.hitpointDamageRatio ?? 0
+    if ((strike.physicalAttackRatio ?? 0) > 0 || (strike.flatDamage ?? 0) > 0 || strikeHpDamageRatio > 0) {
       lines.push(
         <PillBonusLabel
           key="item-strike"
           label={t('market.effect.strikePhysDamage', { element: t(`combat.encounter.element.${strike.element}`) })}
           tone="crimson"
-          value={t('market.effect.strikePhysDamageFormula', {
-            ad: formatNumber((strike.physicalAttackRatio ?? 0) * 100 * talismanScale, { maxDecimals: 1 }),
-            flat: formatNumber((strike.flatDamage ?? 0) * talismanScale, { maxDecimals: 1 }),
-          })}
+          value={strikeHpDamageRatio > 0
+            ? t('market.effect.strikePhysDamageFormulaHp', {
+              ad: formatNumber((strike.physicalAttackRatio ?? 0) * 100 * talismanScale, { maxDecimals: 1 }),
+              flat: formatNumber((strike.flatDamage ?? 0) * talismanScale, { maxDecimals: 1 }),
+              hp: formatNumber(strikeHpDamageRatio * 100 * talismanScale, { maxDecimals: 1 }),
+            })
+            : t('market.effect.strikePhysDamageFormula', {
+              ad: formatNumber((strike.physicalAttackRatio ?? 0) * 100 * talismanScale, { maxDecimals: 1 }),
+              flat: formatNumber((strike.flatDamage ?? 0) * talismanScale, { maxDecimals: 1 }),
+            })}
         />,
       )
     } else if (strike.manaDamageRatio > 0 || strike.spellAttackRatio > 0) {
@@ -599,6 +606,17 @@ export function describeItemEffects(definition?: ItemDefinition): ReactNode[] {
           label={t('market.effect.strikeCost')}
           tone="cyan"
           value={`${formatNumber(strike.manaCostRatio * fufajiManaMult * 100, { maxDecimals: 1 })}%`}
+        />,
+      )
+    }
+    // 气血祭出代价按当前气血折算，「符法·疾」灵力消耗惩罚不波及本通道。
+    if ((strike.hitpointCostRatio ?? 0) > 0) {
+      lines.push(
+        <PillBonusLabel
+          key="item-strike-hp-cost"
+          label={t('market.effect.strikeCostHp')}
+          tone="cyan"
+          value={`${formatNumber((strike.hitpointCostRatio ?? 0) * 100, { maxDecimals: 1 })}%`}
         />,
       )
     }

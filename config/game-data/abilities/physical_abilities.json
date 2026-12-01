@@ -138,7 +138,7 @@
   {
     "id": "ability.sui-gang",
     "name": "碎罡",
-    "description": "崩碎自身护体罡气，化坚甲为无边煞力，舍身狂暴，撼天裂地。",
+    "description": "碎甲化煞，舍身撼岳。",
     "style": "blade",
     "tier": 1,
     "category": "physical",
@@ -191,7 +191,7 @@
   {
     "id": "ability.zhanyu",
     "name": "斩玉",
-    "description": "剑光凝霜斩碎玉。若身负「移形」，则借势化态为「踏云」，凌空掠影横扫全体敌阵。",
+    "description": "剑光凝霜斩碎玉，身踏流云扫群锋。",
     "style": "sword",
     "tier": 3,
     "category": "physical",
@@ -218,7 +218,7 @@
   {
     "id": "ability.shunshan",
     "name": "瞬闪",
-    "description": "身剑合一化电刺出。未负「移形」时借剑势遁入移形；若起手已怀「移形」，则消耗移形强行锁定破绽，击杀目标立即重置本技冷却且不再重复施加移形。",
+    "description": "身剑合一化电刺，锋芒过处势复初。",
     "style": "sword",
     "tier": 3,
     "category": "physical",
@@ -255,7 +255,7 @@
   {
     "id": "ability.pojun",
     "name": "破军",
-    "description": "悍勇刀势横扫全体敌阵，随即自身踏入「移形」并蓄起五重「势不可挡」护体霸气，起始减半所受伤害且每秒削减一重。",
+    "description": "悍勇破军，横扫千军。",
     "style": "blade",
     "tier": 2,
     "category": "physical",
@@ -304,7 +304,7 @@
   {
     "id": "ability.gangqi-huti",
     "name": "罡气护体",
-    "description": "引周身精元凝作厚重护体罡罩，在战局中常驻抵御外邪锋芒。",
+    "description": "精元凝罡气，周身御万邪。",
     "style": "body",
     "tier": 1,
     "category": "physical",
@@ -322,7 +322,7 @@
   {
     "id": "ability.benglie",
     "name": "迸裂",
-    "description": "燃耗精血引爆周身护体罡盾，化作崩山裂地之厚土狂澜席卷全体敌阵。",
+    "description": "燃血碎罡盾，厚土裂山崩。",
     "style": "body",
     "tier": 2,
     "category": "physical",
@@ -352,7 +352,7 @@
   {
     "id": "ability.tiangang-duanyue",
     "name": "天罡断岳",
-    "description": "横刀驻足蓄势五息，任凭万刃加身皆化作护体天罡；待刀势圆满一斩断岳，尽倾所蓄天罡以雷霆万钧之威横扫敌群。",
+    "description": "横刀蓄万钧，一斩断山岳。",
     "style": "blade",
     "tier": 2,
     "category": "physical",

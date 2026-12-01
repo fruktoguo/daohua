@@ -162,10 +162,54 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
     const effPerLevel = ability.rootExpEfficiencyPerLevel ?? 0.02
     const eff = Math.max(0, 1.0 + effPerLevel * levelOffset)
 
+    // 内功核心机制说明：六维经验按倍率独立灌注（非均分）。
+    // 展示值为当前参悟等级下的实际倍率（配表倍率 × eff），与服务端 share_i = experience × mult_i × eff 同式。
+    // 六维顺序与玩家向名称对齐内视面板权威口径（insight.root.*）：体/脉/骨/力/识/身。
+    // 配表键 attack 对应内视「力道」（insight.root.strength）。
+    const DIM_ORDER = ['stamina', 'meridians', 'bone', 'attack', 'consciousness', 'agility'] as const
+    const DIM_INSIGHT_KEY: Record<string, string> = {
+      stamina: 'stamina', meridians: 'meridians', bone: 'bone',
+      attack: 'strength', consciousness: 'consciousness', agility: 'agility',
+    }
+    const mults = ability.rootExpMultipliers ?? {}
+    const formatMult = (value: number) => {
+      const rounded = Math.round(value * 100) / 100
+      return `${+rounded.toFixed(2)}`
+    }
+    const explicitDims: string[] = []
+    let restCount = 0
+    for (const dim of DIM_ORDER) {
+      const base = mults[dim]
+      if (base === undefined) {
+        restCount++
+        continue
+      }
+      const dimLabel = t(`insight.root.${DIM_INSIGHT_KEY[dim]}.name`)
+      const actualMult = base * eff
+      explicitDims.push(base === 0
+        ? `[[${dimLabel} ${t('game.abilityDesc.internalExpZero')}]]`
+        : `[[${dimLabel} ×${formatMult(actualMult)}]]`)
+    }
+    const allExplicit = restCount === 0
+    const uniform = explicitDims.length === DIM_ORDER.length
+      && DIM_ORDER.every(dim => mults[dim] === mults[DIM_ORDER[0]] && mults[dim] !== 0)
+    let dimClause: string
+    if (uniform) {
+      dimClause = t('game.abilityDesc.internalExpUniform', { mult: formatMult((mults[DIM_ORDER[0]] ?? 1) * eff) })
+    } else {
+      const parts = [...explicitDims]
+      if (!allExplicit) parts.push(t('game.abilityDesc.internalExpRest', { mult: formatMult(eff) }))
+      dimClause = parts.join('、')
+    }
+    const mechanismSentence = `${t('game.abilityDesc.internalExpInfuse', { dims: dimClause })}；${t('game.abilityDesc.internalExpPerLevel', { pct: +((effPerLevel * 100).toFixed(1)) })}。`
+    const internalDescription = ability.description
+      ? `${ability.description}\n${mechanismSentence}`
+      : mechanismSentence
+
     return {
       title: ability.name,
       badge: '内功心法',
-      description: ability.description ?? '',
+      description: internalDescription,
       lines,
       bonuses,
       radarMultipliers: ability.rootExpMultipliers,
@@ -234,7 +278,7 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
 
   /**
    * 层数派生构成：与服务端优先级一致（已损气血 > 法攻百分比 > 双抗百分比 > 固定初始层数）。
-   * 未标 noLevelGrowth 时等级成长放大百分比/层数，不改变每层效果量；展示值随技能等级即时变化。
+   * 未标 noLevelGrowth 时等级成长放大百分比/最终层数，不改变每层效果量；展示值随技能等级即时变化。
    */
   const stackComposition = (spec: NonNullable<typeof ability.buff>): string | null => {
     const effGrowth = spec.noLevelGrowth ? 1 : levelGrowth
@@ -264,8 +308,9 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
         ratio: abilityRatioPercent((spec.resistanceStackRatio ?? 1) * effGrowth),
       })
     }
-    if (base > 1) {
-      return t('game.abilityDesc.buffStackFixed', { n: formatNumber(base) })
+    if (spec.baseStacks !== undefined) {
+      const scaledBase = spec.noLevelGrowth ? base : Math.ceil(base * effGrowth - 1e-9)
+      return t('game.abilityDesc.buffStackFixed', { n: formatNumber(scaledBase) })
     }
     return null
   }
@@ -273,7 +318,8 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
   const buffLabel = (spec: NonNullable<typeof ability.buff>, index: number, totalCount: number): string =>
     `[[${spec.name || (totalCount === 1 ? t('game.abilityAside.buffTitle') : t('game.abilityAside.buffFallback', { index: index + 1 }))}]]`
 
-  /** 统一施加句：支持指定施加对象、单/多 Buff 展开、层数构成与最大持续时间。 */
+  /** 统一施加句：支持指定施加对象、单/多 Buff 展开、层数构成与最大持续时间。
+   *  层数构成统一以「Buff 名（构成）」后置括号表达，避免前置胶囊碎片切断阅读流。 */
   const formatBuffSpecsClause = (
     specs: NonNullable<typeof ability.buff>[],
     targetLabel: string,
@@ -294,7 +340,7 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
       const tokens = specs.map((spec, index) => {
         const composition = stackComposition(spec)
         const label = buffLabel(spec, index, specs.length)
-        return composition ? `${composition}的 ${label}` : label
+        return composition ? `${label}（${composition}）` : label
       })
       body = t(templateKeys.multi, {
         target: targetLabel,
@@ -441,7 +487,9 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
   const lines = [
     t('game.abilityDesc.level', { n: normalizedLevel }),
     // 配表字段可缺省，服务端按 0 处理，前端同口径。
-    t('game.abilityDesc.cooldownTime', { n: ((ability.cooldownMilliseconds ?? 0) / 1000).toFixed(1) }),
+    (ability.cooldownMilliseconds ?? 0) > 0
+      ? t('game.abilityDesc.cooldownTime', { n: ((ability.cooldownMilliseconds ?? 0) / 1000).toFixed(1) })
+      : t('game.abilityDesc.cooldownNone'),
     t('game.abilityDesc.castTime', { n: ((ability.castMilliseconds ?? 0) / 1000).toFixed(1) }),
     costLine,
   ]
@@ -487,7 +535,9 @@ export function describeMorphAbility(
   const description = `${mainClause}；${t('game.abilityDesc.yixingMorphSkillConsumeClause')}。`
   const lines = [
     t('game.abilityDesc.level', { n: normalizedLevel }),
-    t('game.abilityDesc.cooldownTime', { n: ((ability.cooldownMilliseconds ?? 0) / 1000).toFixed(1) }),
+    (ability.cooldownMilliseconds ?? 0) > 0
+      ? t('game.abilityDesc.cooldownTime', { n: ((ability.cooldownMilliseconds ?? 0) / 1000).toFixed(1) })
+      : t('game.abilityDesc.cooldownNone'),
     t('game.abilityDesc.castTime', { n: ((ability.castMilliseconds ?? 0) / 1000).toFixed(1) }),
     t('game.abilityDesc.manaCost', { n: formatNumber(ability.manaCost ?? 0) }),
   ]

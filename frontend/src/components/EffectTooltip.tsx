@@ -160,13 +160,13 @@ export function extractSingleBuffSpecBonusItems(
   level = 1
 ): BonusAsideItem[] {
   // Buff 效果量随功法等级成长（与服务端 CastSkill 同式：每级 +2% 线性成长）。
-  // 有层数派生的 Buff 把成长折入层数，每层效果量保持配置基础值，不再二次放大。
+  // 有层数派生或显式 baseStacks 的 Buff 把成长折入层数，每层效果量保持配置基础值，不再二次放大。
   const levelGrowth = buff.noLevelGrowth ? 1 : 1 + (Math.max(1, level) - 1) * 0.02
   const isStacked = Boolean(
     (buff.resistancePerStack && buff.resistancePerStack > 0) ||
     (buff.missingHitpointsPerStack && buff.missingHitpointsPerStack > 0) ||
     (buff.spellAttackStackPercent && buff.spellAttackStackPercent > 0) ||
-    ((buff.baseStacks ?? 1) > 1 && (buff.decayStacksPerSecond ?? 0) > 0) ||
+    buff.baseStacks !== undefined ||
     buff.buffId === 'buff.tiangang'
   )
   const effectGrowth = isStacked || buff.noLevelGrowth ? 1 : levelGrowth
@@ -296,7 +296,7 @@ export function createAbilityBuffAsideCards(
       name: buffName,
       kind: isDebuff ? 'debuff' : 'buff',
       durationSeconds: spec.durationSeconds,
-      refreshOnStack: spec.buffId === 'buff.yixing' || spec.buffId === 'buff.ranhun' || spec.buffId === 'buff.tiangang',
+      refreshOnStack: spec.buffId === 'buff.yixing' || spec.buffId === 'buff.ranhun' || spec.buffId === 'buff.tiangang' || spec.buffId === 'buff.xingjin-sulv',
       items,
     })
   })

@@ -221,6 +221,23 @@ public static class DeterministicCombatEngine
         return rawDamage * (rawDamage / (rawDamage + effectiveResistance));
     }
 
+    /// <summary>
+    /// 闪避 vs 命中根号慢尾对抗概率（总纲 §7.7.3 第 1 条）：
+    /// r = E / (2A + 100)，P_miss = r³ / (1 + 0.5r²√r + r³)，E &lt;= 0 时为 0；命中判定为 roll &gt;= P_miss。
+    /// 数学等价倒数稳定式固定操作次序——防 r³ 极端溢出 Infinity/Infinity = NaN，全程无 pow，
+    /// sqrt 为 IEEE-754 正确舍入；与前端模拟器 calculateEvadeChance 严格同操作次序，位级一致。
+    /// </summary>
+    public static double CalculateEvadeChance(double evasion, double accuracy)
+    {
+        if (evasion <= 0) return 0;
+        var hitTerm = 2.0 * accuracy + 100.0;
+        var r = evasion / hitTerm;
+        var sqrtR = Math.Sqrt(r);
+        var invR3 = 1.0 / (r * r * r);
+        var denom = (1.0 + 0.5 / sqrtR) + invR3;
+        return 1.0 / denom;
+    }
+
     /// <summary>纯命中与伤害解算：只填写本次命中结果，不变更单位资源、动作游标或事件队列。</summary>
     internal static void ResolveHit(CombatHitContext context)
     {
@@ -242,7 +259,7 @@ public static class DeterministicCombatEngine
         var evasion = defenseEffective.Evasion * (parried ? 2 : 1);
         // 战斗经验对抗修正（总纲 §7.7.6）：作用于两侧等效输入，不占随机通道，不改暴击/破招判定与伤害链。
         (accuracy, evasion) = ApplyCombatExperienceContest(accuracy, evasion, attack.CombatExperience, defense.CombatExperience);
-        var hit = Roll(encounter.Seed, side, context.Count, 1) >= evasion / (evasion + accuracy + 100);
+        var hit = Roll(encounter.Seed, side, context.Count, 1) >= CalculateEvadeChance(evasion, accuracy);
         if (context.ZeroDirectDamage)
         {
             // 零直伤施加型技能（如「灼心」）：完整结算破招/化解与命中检定，跳过暴击、面板直伤与固定伤害加成。
@@ -336,6 +353,7 @@ public static class DeterministicCombatEngine
         CombatantStats casterStats)
     {
         var basePower = strike.ManaDamageRatio * casterStats.MaxManapoints
+            + strike.HitpointDamageRatio * casterStats.MaxHitpoints
             + strike.SpellAttackRatio * casterStats.SpellAttack
             + strike.PhysicalAttackRatio * casterStats.AttackPower
             + strike.FlatDamage;
@@ -384,6 +402,13 @@ public static class DeterministicCombatEngine
             : 1.0;
         return baseManaCostRatio * mult * casterStats.MaxManapoints;
     }
+
+    /// <summary>
+    /// 计算消耗品实际气血消耗（按当前气血而非上限折算）：血剑符类打击以精血为祭，
+    /// 「符法·疾」灵力消耗惩罚不波及本通道。
+    /// </summary>
+    internal static double ResolveConsumableHitpointCost(double baseHitpointCostRatio, double currentHitpoints)
+        => baseHitpointCostRatio > 0 ? baseHitpointCostRatio * currentHitpoints : 0;
 
     /// <summary>
     /// 计算单位当前战时有效生命自动回复（每 5 秒回复量，与战内 5 秒回复跳字严格同口径）：
@@ -444,7 +469,7 @@ public static class DeterministicCombatEngine
         var defenseEff = target.EffectiveStats;
         var (accuracy, evasion) = ApplyCombatExperienceContest(
             attackEff.Accuracy, defenseEff.Evasion, caster.Stats.CombatExperience, target.Stats.CombatExperience);
-        return Roll(seed, side, rollIndex, 26) >= evasion / (evasion + accuracy + 100);
+        return Roll(seed, side, rollIndex, 26) >= CalculateEvadeChance(evasion, accuracy);
     }
 
     /// <summary>判定直伤符箓是否触发暴击（仅携带「符法·破阵」时开启，走独立通道 25）。</summary>
@@ -459,7 +484,7 @@ public static class DeterministicCombatEngine
     }
 
     /// <summary>
-    /// 雷击符/剑符/阵盘类打击伤害（总纲 §20.2）：本方法本身无命中/破招/格挡掷点
+    /// 雷击符/血剑符/阵盘类打击伤害（总纲 §20.2）：本方法本身无命中/破招/格挡掷点
     /// （直伤符箓调用前需先经 <see cref="RollTalismanHit"/> 完成命中/闪避检定；天雷/血煞阵盘反击与装备被动直接调用）；
     /// 携带「符法·破阵」触发暴击时乘入暴伤乘区；固定走重击阻尼抗性减伤 → 攻方 Linear 增伤 → 守方 NonLinear 减伤 → 暴击 → 免伤收口。
     /// </summary>

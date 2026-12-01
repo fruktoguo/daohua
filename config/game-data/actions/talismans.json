@@ -81,8 +81,8 @@
   },
   {
     "id": "talisman.draw-jian",
-    "name": "剑符",
-    "description": "以灵松晶配古旧残魄灵符承载锋锐杀意，将凌厉庚金剑芒封入寸纸之中。",
+    "name": "血剑符",
+    "description": "以灵松晶配古旧残魄灵符承载锋锐杀意，取自身精血为引，将凌厉庚金剑芒封入寸纸之中。",
     "type": "alchemy",
     "technique": "talisman",
     "executionKind": "timed",

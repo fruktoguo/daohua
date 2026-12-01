@@ -316,6 +316,22 @@ function applyCategoryResistance(rawDamage: number, resistance: number, resistan
   return rawDamage * (rawDamage / (rawDamage + effectiveResistance))
 }
 
+/**
+ * 闪避 vs 命中根号慢尾对抗概率（总纲 §7.7.3 第 1 条）：
+ * r = E / (2A + 100)，P_miss = r³ / (1 + 0.5r²√r + r³)，E <= 0 时为 0；命中判定为 roll >= P_miss。
+ * 数学等价倒数稳定式固定操作次序——防 r³ 极端溢出 Infinity/Infinity = NaN，全程无 pow，
+ * sqrt 为 IEEE-754 正确舍入；与服务端 C# CalculateEvadeChance 严格同操作次序，位级一致。
+ */
+export function calculateEvadeChance(evasion: number, accuracy: number): number {
+  if (evasion <= 0) return 0
+  const hitTerm = 2.0 * accuracy + 100.0
+  const r = evasion / hitTerm
+  const sqrtR = Math.sqrt(r)
+  const invR3 = 1.0 / (r * r * r)
+  const denom = (1.0 + 0.5 / sqrtR) + invR3
+  return 1.0 / denom
+}
+
 export function resolveHit(context: CombatHitContext): void {
   const encounter = context.encounter
   const target = context.target
@@ -348,7 +364,7 @@ export function resolveHit(context: CombatHitContext): void {
   )
 
   const hit =
-    roll(encounter.seed, side, context.count, 1n) >= evasion / (evasion + accuracy + 100)
+    roll(encounter.seed, side, context.count, 1n) >= calculateEvadeChance(evasion, accuracy)
   if (context.zeroDirectDamage) {
     context.hit = hit
     context.critical = false
@@ -454,12 +470,13 @@ export function resolveConsumableStrikePower(
   item: { displaySubCategory: string },
   strike: Pick<
     ConsumableStrike,
-    'manaDamageRatio' | 'spellAttackRatio' | 'physicalAttackRatio' | 'flatDamage'
+    'manaDamageRatio' | 'hitpointDamageRatio' | 'spellAttackRatio' | 'physicalAttackRatio' | 'flatDamage'
   >,
   casterStats: CombatantStats,
 ): number {
   const basePower =
     strike.manaDamageRatio * casterStats.maxManapoints +
+    strike.hitpointDamageRatio * casterStats.maxHitpoints +
     strike.spellAttackRatio * casterStats.spellAttack +
     strike.physicalAttackRatio * casterStats.attackPower +
     strike.flatDamage
@@ -508,6 +525,14 @@ export function resolveConsumableManaCost(
   const mult =
     item.displaySubCategory === 'talisman' ? talismanManaCostMultiplier(casterStats.traits) : 1.0
   return baseManaCostRatio * mult * casterStats.maxManapoints
+}
+
+/** 计算消耗品实际气血消耗（按当前气血而非上限折算；「符法·疾」灵力消耗惩罚不波及本通道）。 */
+export function resolveConsumableHitpointCost(
+  baseHitpointCostRatio: number,
+  currentHitpoints: number,
+): number {
+  return baseHitpointCostRatio > 0 ? baseHitpointCostRatio * currentHitpoints : 0
 }
 
 /**
@@ -575,7 +600,7 @@ export function rollTalismanHit(
     caster.stats.combatExperience,
     target.stats.combatExperience,
   )
-  return roll(seed, side, rollIndex, 26n) >= evasion / (evasion + accuracy + 100)
+  return roll(seed, side, rollIndex, 26n) >= calculateEvadeChance(evasion, accuracy)
 }
 
 /** 判定直伤符箓是否触发暴击（仅携带「符法·破阵」时开启，走独立通道 25）。 */
@@ -1449,6 +1474,7 @@ function initialBuffStacks(
   target: CombatantState,
   growth: number,
 ): number {
+  const hasFixedBaseStacks = Object.prototype.hasOwnProperty.call(buff, 'baseStacks')
   const baseStacks =
     typeof buff.baseStacks === 'number' && Number.isFinite(buff.baseStacks)
       ? Math.max(1, normalizeBuffStacks(buff.baseStacks))
@@ -1474,7 +1500,10 @@ function initialBuffStacks(
     const ratio = abilityNumber(buff, 'resistanceStackRatio')
     return baseStacks + Math.floor((resistance * ratio * growth) / resistancePerStack + 1e-9)
   }
-  return baseStacks
+  // 与服务端 InitialStacks 同式：纯固定层数型 Buff 的成长只放大最终总层数并向上取整。
+  return hasFixedBaseStacks
+    ? Math.max(1, Math.ceil(baseStacks * growth - 1e-9))
+    : baseStacks
 }
 
 export function grantAbilityBuff(
@@ -1496,10 +1525,12 @@ export function grantAbilityBuff(
     const missingPerStack = abilityNumber(buff, 'missingHitpointsPerStack')
     const spellStackPercent = abilityNumber(buff, 'spellAttackStackPercent')
     const resistancePerStack = abilityNumber(buff, 'resistancePerStack')
-    const hasStackDerivation = missingPerStack > 0 || spellStackPercent > 0 || resistancePerStack > 0
-    const effectiveLevelGrowth = abilityFlag(buff, 'noLevelGrowth') ? 1.0 : levelGrowth
+    const hasFixedBaseStacks = Object.prototype.hasOwnProperty.call(buff, 'baseStacks')
+    const hasStackDerivation = missingPerStack > 0 || spellStackPercent > 0 || resistancePerStack > 0 || hasFixedBaseStacks
+    const noLevelGrowth = abilityFlag(buff, 'noLevelGrowth')
+    const effectiveLevelGrowth = noLevelGrowth ? 1.0 : levelGrowth
 
-    const skillMult = includeCasterSkillBonus
+    const skillMult = includeCasterSkillBonus && !noLevelGrowth
       ? percentMultiplier(caster.stats.skillBonusPoints, PercentCurveMode.Linear)
       : 1.0
     const growth = effectiveLevelGrowth * skillMult

@@ -757,9 +757,9 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     }
 
     /// <summary>
-    /// 授予单条 Buff 规格：层数由施法者属性（法攻百分比 / 双抗总和按比例）与目标状态
-    /// （每损失 N 点气血 1 层）或固定 <c>baseStacks</c> 派生；标记 <c>noLevelGrowth</c> 者数值与派生层数均豁免技能等级放大。
-    /// 重复授予时持续时间遵循「保高不降」原则。
+    /// 授予单条 Buff 规格：层数由施法者属性（法攻百分比 / 双抗总和按比例）、目标状态
+    /// （每损失 N 点气血 1 层）或固定 <c>baseStacks</c> 派生；标记 <c>noLevelGrowth</c> 者层数豁免技能等级与技能增幅放大。
+    /// 层数承载强度时每层效果值恒定，重复授予持续时间遵循「保高不降」原则。
     /// </summary>
     internal static void GrantBuff(JsonElement buff, CombatantState caster, CombatantState target,
         double grantedAtSeconds, double levelGrowth, string abilityId, CombatEncounterState? encounter = null,
@@ -771,9 +771,11 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         var missingPerStack = AbilityNumber(buff, "missingHitpointsPerStack");
         var spellStackPercent = AbilityNumber(buff, "spellAttackStackPercent");
         var resistancePerStack = AbilityNumber(buff, "resistancePerStack");
-        var hasStackDerivation = missingPerStack > 0 || spellStackPercent > 0 || resistancePerStack > 0;
-        var effectiveLevelGrowth = AbilityFlag(buff, "noLevelGrowth") ? 1.0 : levelGrowth;
-        var skillMult = includeCasterSkillBonus
+        var hasFixedBaseStacks = buff.TryGetProperty("baseStacks", out _);
+        var hasStackDerivation = missingPerStack > 0 || spellStackPercent > 0 || resistancePerStack > 0 || hasFixedBaseStacks;
+        var noLevelGrowth = AbilityFlag(buff, "noLevelGrowth");
+        var effectiveLevelGrowth = noLevelGrowth ? 1.0 : levelGrowth;
+        var skillMult = includeCasterSkillBonus && !noLevelGrowth
             ? PercentValue.Multiplier(caster.Stats.SkillBonusPoints, PercentCurveMode.Linear)
             : 1.0;
         var growth = effectiveLevelGrowth * skillMult;
@@ -848,13 +850,14 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     /// <paramref name="growth"/> 折算（每 N 点已损 1 层，满血 0 层）；否则
     /// <c>spellAttackStackPercent</c> 按「(基础层数 + 施法者术法攻击百分比) × 施法者治疗增幅向下取整（保底 1 层）」；
     /// 否则 <c>resistancePerStack</c> 按「基础层数 + 施法者双抗总和比例向下取整」；
-    /// 均未配置时取 <c>baseStacks</c>（缺省 1.0）。
+    /// 均无动态派生时显式 <c>baseStacks</c> 作为强度基底乘 <paramref name="growth"/> 并向上取整，未显式配置时为固定 1 层。
     /// </summary>
     /// <param name="growth">等级成长 × 技能增幅；已损气血阈值与层数百分比共用同一成长乘区。</param>
     private static double InitialStacks(JsonElement buff, CombatantState caster, CombatantState target,
         double growth)
     {
-        var baseStacks = buff.TryGetProperty("baseStacks", out _)
+        var hasFixedBaseStacks = buff.TryGetProperty("baseStacks", out _);
+        var baseStacks = hasFixedBaseStacks
             ? Math.Max(1, CombatBuffState.NormalizeStacks(AbilityNumber(buff, "baseStacks")))
             : 1.0;
         var missingPerStack = AbilityNumber(buff, "missingHitpointsPerStack");
@@ -883,7 +886,11 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             var ratio = AbilityNumber(buff, "resistanceStackRatio");
             return baseStacks + Math.Floor(resistance * ratio * growth / resistancePerStack + 1e-9);
         }
-        return baseStacks;
+        // 纯固定层数型 Buff 的强度由层数承载：成长乘区只放大最终总层数并向上取整，
+        // 每层效果值保持配置量子，不再经 effectGrowth 二次缩放。
+        return hasFixedBaseStacks
+            ? Math.Max(1, Math.Ceiling(baseStacks * growth - 1e-9))
+            : baseStacks;
     }
 
     private static void EmitHitTriggers(CombatEncounterState encounter, CombatHitContext context,

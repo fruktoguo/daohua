@@ -366,16 +366,18 @@ test('describeEquipmentEffects: 强化技艺工具展示随强化缩放的秘法
 })
 
 
-test('describeItemEffects: 新增五种战斗符箓（剑符、怒焰符、定神符、神行符、隐身符）主卡片展示公式、消耗与冷却', () => {
+test('describeItemEffects: 新增五种战斗符箓（血剑符、怒焰符、定神符、神行符、隐身符）主卡片展示公式、消耗与冷却', () => {
   const jian = {
     itemId: 'item.jian-talisman',
-    name: '剑符',
+    name: '血剑符',
     category: 'consumable',
     subCategory: 'talisman',
     cooldownSeconds: 60,
     strike: {
-      manaCostRatio: 0.1,
+      manaCostRatio: 0,
       manaDamageRatio: 0,
+      hitpointDamageRatio: 0.2,
+      hitpointCostRatio: 0.05,
       spellAttackRatio: 0,
       physicalAttackRatio: 3.2,
       flatDamage: 30,
@@ -385,9 +387,10 @@ test('describeItemEffects: 新增五种战斗符箓（剑符、怒焰符、定�
   }
   const jianLines = describeItemEffects(jian)
   const jianStrike = jianLines.find(l => l.key === 'item-strike')
-  const jianCost = jianLines.find(l => l.key === 'item-strike-cost')
-  assert.ok(jianStrike && String(jianStrike.props.value).includes('320%') && String(jianStrike.props.value).includes('30'))
-  assert.equal(jianCost?.props.value, '10%')
+  const jianHpCost = jianLines.find(l => l.key === 'item-strike-hp-cost')
+  assert.ok(jianStrike && String(jianStrike.props.value).includes('320%') && String(jianStrike.props.value).includes('30') && String(jianStrike.props.value).includes('20%'))
+  assert.equal(jianLines.find(l => l.key === 'item-strike-cost'), undefined)
+  assert.equal(jianHpCost?.props.value, '5%')
 
   const nuyan = {
     itemId: 'item.nuyan-talisman',

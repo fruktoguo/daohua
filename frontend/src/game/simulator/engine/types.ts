@@ -497,6 +497,8 @@ export interface AbilityJson {
 export interface ConsumableStrike {
   manaCostRatio: number;
   manaDamageRatio: number;
+  hitpointDamageRatio: number;
+  hitpointCostRatio: number;
   spellAttackRatio: number;
   element: number;
   physicalAttackRatio: number;

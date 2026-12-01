@@ -168,6 +168,30 @@ public sealed class CombatBuffChannelTests
     }
 
     /// <summary>
+    /// 行进速率通道门禁：ActionSpeedPoints 为 PerStack 一层 1 点，
+    /// 20/21/22 等层数直接等量折叠进行动速度面板，不随层数发生非线性衰减。
+    /// </summary>
+    [Fact]
+    public void XingjinSulvActionSpeedPointsFoldPerStackIntoEffectiveStats()
+    {
+        var info = BuffEffectRegistry.Info(BuffEffectChannel.ActionSpeedPoints);
+        Assert.Equal("actionSpeedPoints", info.ConfigKey);
+        Assert.Equal(BuffEffectStackMode.PerStack, info.StackMode);
+
+        using var spec = System.Text.Json.JsonDocument.Parse(
+            """{"buffId":"buff.xingjin-sulv","name":"行进速率","durationSeconds":5.0,"baseStacks":20,"maxStacks":99,"actionSpeedPoints":1.0}""");
+        var parsed = BuffEffectParser.Parse(spec.RootElement, effectGrowth: 1.0);
+        var effect = Assert.Single(parsed!);
+        Assert.Equal(BuffEffectChannel.ActionSpeedPoints, effect.Channel);
+        Assert.Equal(1.0, effect.Value, 12);
+
+        var unit = UnitWithBuffs(new CombatBuffState("buff.xingjin-sulv", 5.0, 22,
+            Name: "行进速率", ResetOnWave: true, Effects: parsed));
+        Assert.Equal(22.0, unit.BuffTotal(BuffEffectChannel.ActionSpeedPoints), 12);
+        Assert.Equal(22.0, unit.EffectiveStats.ActionSpeedPoints, 12);
+    }
+
+    /// <summary>
     /// 麻痹与势不可挡新通道门禁：ParryPostRatio / EvasionPostRatio 为 PerStack 且豁免成长，按反比例软着陆公式折算入 EffectiveStats；
     /// DecayStacksPerSecond 标记为 Tick1s 驱动 1 秒自然边界并逐秒扣层至 0 自动移除。
     /// </summary>

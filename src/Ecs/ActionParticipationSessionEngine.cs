@@ -181,6 +181,8 @@ public sealed class ActionParticipationSessionEngine
                 mask = TriggerWakePlanner.ResolveMask(triggers, selfInEnemies: false);
                 if (consumable.Strike is not null || consumable.ManaCostRatio > 0)
                     mask = mask.Union(new SlotWakeMask { Self = UnitChannel.Mana });
+                if (consumable.Strike is { HitpointCostRatio: > 0 })
+                    mask = mask.Union(new SlotWakeMask { Self = UnitChannel.Hp });
             }
             // 词表外物品或未注册依赖一律退化为全量订阅；外部视图兜底覆盖钱包脏/面板刷新。
             masks[s] = mask.Union(new SlotWakeMask { Facts = BattleFact.External });
@@ -763,6 +765,8 @@ public sealed class ActionParticipationSessionEngine
             if (caster is null || _battle is null) return false;
             var manaCost = DeterministicCombatEngine.ResolveConsumableManaCost(item, s.ManaCostRatio, caster.Stats);
             if (caster.Manapoints < manaCost - 1e-9) return false;
+            var hpCost = DeterministicCombatEngine.ResolveConsumableHitpointCost(s.HitpointCostRatio, caster.Hitpoints);
+            if (caster.Hitpoints < hpCost - 1e-9) return false;
             var isAoE = string.Equals(s.TargetType, "allEnemies", StringComparison.Ordinal);
             if (isAoE)
             {
@@ -773,7 +777,8 @@ public sealed class ActionParticipationSessionEngine
                 return false;
             }
             caster.Manapoints = Math.Max(0, caster.Manapoints - manaCost);
-            var hasDirectDamage = s.ManaDamageRatio > 0 || s.SpellAttackRatio > 0
+            caster.Hitpoints = Math.Max(0, caster.Hitpoints - hpCost);
+            var hasDirectDamage = s.ManaDamageRatio > 0 || s.HitpointDamageRatio > 0 || s.SpellAttackRatio > 0
                 || s.PhysicalAttackRatio > 0 || s.FlatDamage > 0;
             var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(item, s, caster.Stats);
             var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, s.Element);

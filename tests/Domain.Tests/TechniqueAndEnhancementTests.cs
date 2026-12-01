@@ -938,6 +938,111 @@ public sealed class TechniqueAndEnhancementTests
         Assert.DoesNotContain(result.Events, entry => entry.Code == "auto-use.activated");
     }
 
+    /// <summary>
+    /// 血剑符类打击：祭出消耗当前气血 5%（不占灵力），伤害含 20%×自身最大生命分量，
+    /// 其余结算口径与灵力打击符箓一致。
+    /// </summary>
+    [Fact]
+    public void StrikeTalismanConsumesHitpointsAndDamagesPrimaryEnemy()
+    {
+        var strike = new ItemId("item.test-bloodstrike");
+        var strikeJson = """
+            {"id":"item.test-bloodstrike","name":"测试血剑符","kind":"consumable","category":"talisman",
+             "consumable":{"usableInActionTypes":["combat"],"cooldownSeconds":60,
+             "strike":{"hitpointCostRatio":0.05,"hitpointDamageRatio":0.2,"physicalAttackRatio":3.2,"flatDamage":30,"damageKind":"physical","element":"metal"}}}
+            """;
+        var actions = new ActionCatalog([
+            new ActionDefinition(new ActionId("combat.test"), "讨伐测试", ActionKind.Combat, 0,
+                new Dictionary<ItemId, double>(), [],
+                ExecutionKind: ActionExecutionKind.CombatEncounter, CombatEncounterId: "encounter.test")
+        ]);
+        var items = new Dictionary<ItemId, ItemDefinition>
+        {
+            [strike] = new(strike, "测试血剑符", "", true, 0,
+                new ConsumableDefinition(new HashSet<string> { "combat" },
+                    Strike: new ConsumableStrike(0, 0, 0, CombatElement.Metal,
+                        PhysicalAttackRatio: 3.2, FlatDamage: 30,
+                        DamageKind: CombatDamageKind.Physical,
+                        HitpointDamageRatio: 0.2, HitpointCostRatio: 0.05),
+                    CooldownSeconds: 60),
+                "talisman"),
+        };
+        var rawItems = new Dictionary<string, JsonElement> { [strike.Value] = Json(strikeJson) };
+        var monster = new CombatMonsterDefinition("enemy.test", "测试妖兽", 1, 1, CombatMonsterRank.Minion,
+            CombatantStats.Create(100_000, 0, 0, 2), [], []);
+        var encounter = new CombatEncounterDefinition("encounter.test", "测试遭遇", 1, 1, 1, 1, 1, 180,
+            [new CombatSpawnDefinition("enemy.test", 1, 1)], [], [], 0);
+        var catalog = new GameDataCatalog("test-1", "test-fingerprint", actions,
+            items: items, rawItems: rawItems,
+            combatMonsters: new Dictionary<string, CombatMonsterDefinition> { [monster.Id] = monster },
+            combatEncounters: new Dictionary<string, CombatEncounterDefinition> { [encounter.Id] = encounter });
+        var player = CreatePlayer("符修");
+        var wallet = CreateWallet(player, (new AssetKey(strike), 1));
+        player.ConfigureAutoUse("combat", 0, strike.Value, 1, true, AutoUseSlotState.SlotGroupGeneral);
+        player.Enqueue(new ActionIntent(new ActionId("combat.test"), -1), Baseline, catalog.Actions);
+
+        // 气血消耗 5% 当前气血：扣件、气血下降、灵力分文不动、冷却生效、敌人承伤。
+        var result = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(6), catalog, wallet);
+        result.AssetDeltas.ToList().ForEach(wallet.Apply);
+        Assert.Equal(0, wallet.Get(new AssetKey(strike)));
+        Assert.Equal(100, player.Resources.Manapoints, 9);
+        Assert.Equal(95, player.Resources.Hitpoints, 6);
+        Assert.True(player.Settings.AutoUseSlots[0].CooldownUntilUnixSeconds > 0);
+        var enemyState = player.Actions[0].Expedition?.Enemies?[0].State;
+        Assert.NotNull(enemyState);
+        Assert.True(enemyState!.Hitpoints < 100_000, "气血打击应已对敌人造成伤害");
+        Assert.Contains(result.Events, entry => entry.Code == "auto-use.activated");
+    }
+
+    /// <summary>气血祭出代价超出当前气血时不激活：不扣件、不进入冷却、敌人快照不动。</summary>
+    [Fact]
+    public void StrikeTalismanSkipsWhenHitpointsInsufficient()
+    {
+        var strike = new ItemId("item.test-bloodstrike");
+        var strikeJson = """
+            {"id":"item.test-bloodstrike","name":"测试血剑符","kind":"consumable","category":"talisman",
+             "consumable":{"usableInActionTypes":["combat"],"cooldownSeconds":60,
+             "strike":{"hitpointCostRatio":1.5,"hitpointDamageRatio":0.2,"physicalAttackRatio":3.2,"flatDamage":30,"damageKind":"physical","element":"metal"}}}
+            """;
+        var actions = new ActionCatalog([
+            new ActionDefinition(new ActionId("combat.test"), "讨伐测试", ActionKind.Combat, 0,
+                new Dictionary<ItemId, double>(), [],
+                ExecutionKind: ActionExecutionKind.CombatEncounter, CombatEncounterId: "encounter.test")
+        ]);
+        var items = new Dictionary<ItemId, ItemDefinition>
+        {
+            [strike] = new(strike, "测试血剑符", "", true, 0,
+                new ConsumableDefinition(new HashSet<string> { "combat" },
+                    Strike: new ConsumableStrike(0, 0, 0, CombatElement.Metal,
+                        PhysicalAttackRatio: 3.2, FlatDamage: 30,
+                        DamageKind: CombatDamageKind.Physical,
+                        HitpointDamageRatio: 0.2, HitpointCostRatio: 1.5),
+                    CooldownSeconds: 60),
+                "talisman"),
+        };
+        var rawItems = new Dictionary<string, JsonElement> { [strike.Value] = Json(strikeJson) };
+        var monster = new CombatMonsterDefinition("enemy.test", "测试妖兽", 1, 1, CombatMonsterRank.Minion,
+            CombatantStats.Create(100_000, 0, 0, 2), [], []);
+        var encounter = new CombatEncounterDefinition("encounter.test", "测试遭遇", 1, 1, 1, 1, 1, 180,
+            [new CombatSpawnDefinition("enemy.test", 1, 1)], [], [], 0);
+        var catalog = new GameDataCatalog("test-1", "test-fingerprint", actions,
+            items: items, rawItems: rawItems,
+            combatMonsters: new Dictionary<string, CombatMonsterDefinition> { [monster.Id] = monster },
+            combatEncounters: new Dictionary<string, CombatEncounterDefinition> { [encounter.Id] = encounter });
+        var player = CreatePlayer("符修");
+        var wallet = CreateWallet(player, (new AssetKey(strike), 1));
+        player.ConfigureAutoUse("combat", 0, strike.Value, 1, true, AutoUseSlotState.SlotGroupGeneral);
+        player.Enqueue(new ActionIntent(new ActionId("combat.test"), -1), Baseline, catalog.Actions);
+
+        // hitpointCostRatio 1.5 × 当前气血 100 = 150 > 气血 100 → 气血不足跳过激活。
+        player.Resources.Hitpoints = 100;
+        var result = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(6), catalog, wallet);
+        result.AssetDeltas.ToList().ForEach(wallet.Apply);
+        Assert.Equal(1, wallet.Get(new AssetKey(strike)));
+        Assert.Equal(0, player.Settings.AutoUseSlots[0].CooldownUntilUnixSeconds);
+        Assert.DoesNotContain(result.Events, entry => entry.Code == "auto-use.activated");
+    }
+
     /// <summary>旧版装配文档（缺技艺经验字段）恢复安全：不抹除既有累计，等级按 0 起算。</summary>
     [Fact]
     public void LoadoutRestoreToleratesMissingTechniqueExperiences()

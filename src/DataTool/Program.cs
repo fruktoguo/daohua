@@ -387,14 +387,17 @@ static void ValidateReferences(string directory)
                     $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 strike.{key} 不在授权词汇表内。");
             if (strike.ValueKind == JsonValueKind.Object)
             {
-                Require(Number(strike, "manaCostRatio", 0) > 0
+                Require((Number(strike, "manaCostRatio", 0) > 0 || Number(strike, "hitpointCostRatio", 0) > 0)
+                        && Number(strike, "manaCostRatio", 0) >= 0
+                        && Number(strike, "hitpointCostRatio", 0) >= 0
                         && Number(strike, "manaDamageRatio", 0) >= 0
+                        && Number(strike, "hitpointDamageRatio", 0) >= 0
                         && Number(strike, "spellAttackRatio", 0) >= 0
                         && Number(strike, "physicalAttackRatio", 0) >= 0
                         && Number(strike, "flatDamage", 0) >= 0
                         && Number(strike, "ranhunBaseStacks", 0) >= 0
                         && Number(strike, "ranhunSpellAttackRatio", 0) >= 0,
-                    $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 strike 比率必须为非负且 manaCostRatio>0。");
+                    $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 strike 比率必须为非负且灵力/气血消耗至少其一为正。");
                 var element = Text(strike, "element");
                 Require(element.Length == 0 || CombatElementVocabulary().Contains(element),
                     $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 strike.element={element} 不是合法元素。");
@@ -669,10 +672,11 @@ static HashSet<string> ConsumableKeys() => new(StringComparer.Ordinal)
     "techniqueSpeedRatio", "enhancementSuccessBonus", "stackableSlotCount", "uniqueEffectType"
 };
 
-/// <summary>雷击符打击规格授权键。</summary>
+/// <summary>符箓打击规格授权键。</summary>
 static HashSet<string> StrikeKeys() => new(StringComparer.Ordinal)
 {
-    "manaCostRatio", "manaDamageRatio", "spellAttackRatio", "physicalAttackRatio", "flatDamage",
+    "manaCostRatio", "manaDamageRatio", "hitpointDamageRatio", "hitpointCostRatio",
+    "spellAttackRatio", "physicalAttackRatio", "flatDamage",
     "damageKind", "targetType", "element", "ranhunBaseStacks", "ranhunSpellAttackRatio", "onHitBuff"
 };
 

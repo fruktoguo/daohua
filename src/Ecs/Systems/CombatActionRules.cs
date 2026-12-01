@@ -1865,7 +1865,8 @@ internal static class CombatActionRules
         }
         events ??= new SimulationEventTail();
         var hasDirectStrikeDamage = consumable.Strike is { } st
-            && (st.ManaDamageRatio > 0 || st.SpellAttackRatio > 0 || st.PhysicalAttackRatio > 0 || st.FlatDamage > 0);
+            && (st.ManaDamageRatio > 0 || st.HitpointDamageRatio > 0 || st.SpellAttackRatio > 0
+                || st.PhysicalAttackRatio > 0 || st.FlatDamage > 0);
         var logText = hasDirectStrikeDamage
             ? anyStrikeHit
                 ? $"自动使用 {item.Name}，造成 {totalStrikeDamage:0.##} 点伤害{(anyStrikeCrit ? "（暴击）" : "")}。"

@@ -53,12 +53,14 @@ public static class StaticGameCatalogMapper
                 : [];
             // durable 持续消耗品：部署后不消耗不耗竭、槽位持有即生效。
             var durable = hasConsumable && ReadBool(consumable, "durable", false);
-            // strike 即时打击（雷击符/剑符/怒焰符/定神符）：耗蓝代价 + 物理/术法/状态折算一击。
+            // strike 即时打击（雷击符/血剑符/怒焰符/定神符）：耗蓝/耗血代价 + 物理/术法/状态折算一击。
             var strike = hasConsumable && consumable.TryGetProperty("strike", out var strikeElement) && strikeElement.ValueKind == JsonValueKind.Object
                 ? new
                 {
                     manaCostRatio = ReadDouble(strikeElement, "manaCostRatio", 0),
                     manaDamageRatio = ReadDouble(strikeElement, "manaDamageRatio", 0),
+                    hitpointDamageRatio = ReadDouble(strikeElement, "hitpointDamageRatio", 0),
+                    hitpointCostRatio = ReadDouble(strikeElement, "hitpointCostRatio", 0),
                     spellAttackRatio = ReadDouble(strikeElement, "spellAttackRatio", 0),
                     physicalAttackRatio = ReadDouble(strikeElement, "physicalAttackRatio", 0),
                     flatDamage = ReadDouble(strikeElement, "flatDamage", 0),

@@ -84,7 +84,7 @@ test('describeAbility：甘露主描述只保留施加关系与层数构成，�
 
   const camelResult = describeAbility(ganluCamel, 1)
   assert.ok(
-    camelResult.description.includes('对生命值百分比最低的队友施加 [[8%术法攻击]] [[+ 1层]] 的 [[甘露]]，持续 10 秒。'),
+    camelResult.description.includes('对生命值百分比最低的队友施加 [[甘露]]（[[1 + 8%×术法攻击]] 层），持续 10 秒。'),
     `甘露主描述应只保留施加关系、层数构成与持续时间，实际为: ${camelResult.description}`
   )
   assert.ok(
@@ -99,7 +99,7 @@ test('describeAbility：甘露主描述只保留施加关系与层数构成，�
 
   const lv2Result = describeAbility(ganluCamel, 2)
   assert.ok(
-    lv2Result.description.includes('[[8.2%术法攻击]] [[+ 1层]]'),
+    lv2Result.description.includes('[[1 + 8.2%×术法攻击]] 层'),
     `甘露层数百分比应随等级成长，实际为: ${lv2Result.description}`
   )
 
@@ -203,7 +203,7 @@ test('describeAbility：碎罡三 Buff 胶囊化，层数构成随等级成长�
   }
   const lv1 = describeAbility(suiGang, 1)
   assert.ok(
-    lv1.description.includes('对自身施加 [[碎罡]]、[[1 + 30%双抗]] 层的 [[煞力]]、每 [[5 点已损气血]] [[1 层]]的 [[罡锋]]，持续 20 秒。'),
+    lv1.description.includes('对自身施加 [[碎罡]]、[[煞力]]（[[1 + 30%×双抗]] 层）、[[罡锋]]（[[每损 5 点气血 1 层]]），持续 20 秒。'),
     `碎罡主描述应交代各 Buff 层数构成与持续时间，实际为: ${lv1.description}`
   )
   assert.ok(
@@ -218,8 +218,8 @@ test('describeAbility：碎罡三 Buff 胶囊化，层数构成随等级成长�
 
   const lv2 = describeAbility(suiGang, 2)
   assert.ok(
-    lv2.description.includes('[[1 + 30.6%双抗]] 层的 [[煞力]]')
-      && lv2.description.includes('每 [[4.9 点已损气血]] [[1 层]]的 [[罡锋]]'),
+    lv2.description.includes('[[煞力]]（[[1 + 30.6%×双抗]] 层）')
+      && lv2.description.includes('[[罡锋]]（[[每损 4.9 点气血 1 层]]）'),
     `碎罡层数构成应随等级成长并体现在主描述中，实际为: ${lv2.description}`
   )
 })
@@ -256,26 +256,38 @@ test('describeAbility：跃迁、斩玉(踏云)与火焰风暴按等级与机制
   const yueqian = {
     abilityId: 'ability.yueqian',
     name: '跃迁',
-    description: '缩地成寸，腾挪移形。引符阵庇佑全体友方周身气机游离，步虚避锋。',
+    description: '缩地成寸，步虚避锋。',
     targetType: 'allAllies',
     category: 'spell',
     element: 'none',
     cooldownMilliseconds: 24000,
     castMilliseconds: 3000,
     manaCost: 50,
-    buff: {
-      buffId: 'buff.yixing',
-      name: '移形',
-      durationSeconds: 5.0,
-      maxStacks: 99,
-      evasionPostRatio: 1.0,
-    },
+    buffs: [
+      {
+        buffId: 'buff.yixing',
+        name: '移形',
+        durationSeconds: 5.0,
+        baseStacks: 3,
+        maxStacks: 99,
+        noLevelGrowth: true,
+        evasionPostRatio: 1.0,
+      },
+      {
+        buffId: 'buff.xingjin-sulv',
+        name: '行进速率',
+        durationSeconds: 5.0,
+        baseStacks: 20,
+        maxStacks: 99,
+        actionSpeedPoints: 1.0,
+      },
+    ],
   }
   const yueqianLv1 = describeAbility(yueqian, 1)
   const yueqianLv5 = describeAbility(yueqian, 5)
   assert.ok(
-    yueqianLv1.description.includes('对己方全体施加 [[移形]]，持续 5 秒。'),
-    `跃迁主描述应统一交代施加移形与持续时间，实际为: ${yueqianLv1.description}`
+    yueqianLv1.description.includes('对己方全体施加 [[移形]]（[[3 层]]）、[[行进速率]]（[[20 层]]），持续 5 秒。'),
+    `跃迁主描述应统一交代移形与行进速率层数，实际为: ${yueqianLv1.description}`
   )
   assert.equal(
     yueqianLv1.lines.length,
@@ -283,15 +295,15 @@ test('describeAbility：跃迁、斩玉(踏云)与火焰风暴按等级与机制
     `跃迁主卡片应仅保留四项基础属性行，实际为: ${yueqianLv1.lines.join(' | ')}`
   )
   assert.ok(
-    yueqianLv5.description.includes('对己方全体施加 [[移形]]，持续 5 秒。'),
-    `跃迁 Lv.5 主描述结构应保持一致，实际为: ${yueqianLv5.description}`
+    yueqianLv5.description.includes('对己方全体施加 [[移形]]（[[3 层]]）、[[行进速率]]（[[22 层]]），持续 5 秒。'),
+    `跃迁 Lv.5 主描述应保持移形固定 3 层、行进速率按总层数向上取整成长，实际为: ${yueqianLv5.description}`
   )
   assert.equal(describeMorphAbility(yueqian, 1), null)
 
   const zhanyu = {
     abilityId: 'ability.zhanyu',
     name: '斩玉',
-    description: '剑光凝霜斩碎玉。若身负「移形」，则借势化态为「踏云」，凌空掠影横扫全体敌阵。',
+    description: '剑光凝霜斩碎玉。',
     targetType: 'enemy',
     category: 'physical',
     element: 'metal',
@@ -328,7 +340,7 @@ test('describeAbility：跃迁、斩玉(踏云)与火焰风暴按等级与机制
   const huoyan = {
     abilityId: 'ability.huoyan-fengbao',
     name: '火焰风暴',
-    description: '赤焰狂飙席卷四野，烈火焚身引燃魂魄，余烬久烧不息。',
+    description: '赤焰燎原，余烬不息。',
     targetType: 'allEnemies',
     category: 'spell',
     element: 'fire',
@@ -343,7 +355,7 @@ test('describeAbility：跃迁、斩玉(踏云)与火焰风暴按等级与机制
   const huoyanLv1 = describeAbility(huoyan, 1)
   const huoyanLv2 = describeAbility(huoyan, 2)
   assert.ok(
-    huoyanLv1.description.includes('对敌方全体造成[[100%术法攻击]] [[+50]] 火属性术法伤害；并对命中目标施加 [[20%术法攻击]] [[+5 层]] 的 [[燃烧]]，持续 5 秒。'),
+    huoyanLv1.description.includes('对敌方全体造成[[100%术法攻击]] [[+50]] 火属性术法伤害；并对命中目标施加 [[燃烧]]（[[5 + 20%×术法攻击]] 层），持续 5 秒。'),
     `火焰风暴 Lv.1 主描述异常，实际为: ${huoyanLv1.description}`
   )
   assert.equal(
@@ -352,7 +364,7 @@ test('describeAbility：跃迁、斩玉(踏云)与火焰风暴按等级与机制
     `火焰风暴主卡片应仅保留四项基础属性行，实际为: ${huoyanLv1.lines.join(' | ')}`
   )
   assert.ok(
-    huoyanLv2.description.includes('对敌方全体造成[[102%术法攻击]] [[+51]] 火属性术法伤害；并对命中目标施加 [[20.4%术法攻击]] [[+5.1 层]] 的 [[燃烧]]，持续 5 秒。'),
+    huoyanLv2.description.includes('对敌方全体造成[[102%术法攻击]] [[+51]] 火属性术法伤害；并对命中目标施加 [[燃烧]]（[[5.1 + 20.4%×术法攻击]] 层），持续 5 秒。'),
     `火焰风暴 Lv.2 主描述应随等级成长，实际为: ${huoyanLv2.description}`
   )
 })
@@ -396,7 +408,7 @@ test('describeAbility：雾梦泽 20 级五新技能主描述与固定基底层�
   }
   const zhuoxinDesc = describeAbility(zhuoxin, 1)
   assert.ok(
-    zhuoxinDesc.description.includes('对单个目标施加 [[50%术法攻击]] [[+10 层]] 的 [[燃烧]]，持续 5 秒。'),
+    zhuoxinDesc.description.includes('对单个目标施加 [[燃烧]]（[[10 + 50%×术法攻击]] 层），持续 5 秒。'),
     `灼心描述异常: ${zhuoxinDesc.description}`,
   )
 
@@ -443,11 +455,11 @@ test('describeAbility：雾梦泽 20 级五新技能主描述与固定基底层�
   const shanguiLv1 = describeAbility(shangui, 1)
   const shanguiLv2 = describeAbility(shangui, 2)
   assert.ok(
-    shanguiLv1.description.includes('对己方全体施加 [[12%术法攻击]] [[+5 层]] 的 [[甘露]]，持续 10 秒。'),
+    shanguiLv1.description.includes('对己方全体施加 [[甘露]]（[[5 + 12%×术法攻击]] 层），持续 10 秒。'),
     `山鬼谣 Lv.1 描述异常: ${shanguiLv1.description}`,
   )
   assert.ok(
-    shanguiLv2.description.includes('对己方全体施加 [[12.2%术法攻击]] [[+5 层]] 的 [[甘露]]，持续 10 秒。'),
+    shanguiLv2.description.includes('对己方全体施加 [[甘露]]（[[5 + 12.2%×术法攻击]] 层），持续 10 秒。'),
     `山鬼谣 Lv.2 百分比应成长且 5 层基底保持固定，实际为: ${shanguiLv2.description}`,
   )
 
@@ -466,7 +478,7 @@ test('describeAbility：雾梦泽 20 级五新技能主描述与固定基底层�
   }
   const pojunDesc = describeAbility(pojun, 1)
   assert.ok(
-    pojunDesc.description.includes('对敌方全体造成[[120%物理攻击]] [[+50]] 金属性物理伤害；自身获得 [[移形]]、[[5 层]]的 [[势不可挡]]，持续 5 秒。'),
+    pojunDesc.description.includes('对敌方全体造成[[120%物理攻击]] [[+50]] 金属性物理伤害；自身获得 [[移形]]、[[势不可挡]]（[[5 层]]），持续 5 秒。'),
     `破军描述异常: ${pojunDesc.description}`,
   )
 })

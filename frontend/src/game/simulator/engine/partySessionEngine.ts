@@ -17,6 +17,7 @@ import {
   grantAbilityBuff,
   notifyUnitAttacked,
   resolveConsumableCooldownSeconds,
+  resolveConsumableHitpointCost,
   resolveConsumableHitpointRestore,
   resolveConsumableManaCost,
   resolveConsumableRanhunStacks,
@@ -623,6 +624,9 @@ export class ActionParticipationSessionEngine {
         if (item.consumable.strike !== null || item.consumable.manaCostRatio > 0) {
           mask = unionWakeMask(mask, { ...EMPTY_WAKE_MASK, self: UnitChannel.Mana })
         }
+        if (item.consumable.strike !== null && item.consumable.strike.hitpointCostRatio > 0) {
+          mask = unionWakeMask(mask, { ...EMPTY_WAKE_MASK, self: UnitChannel.Hp })
+        }
       }
       masks[s] = unionWakeMask(mask, { ...EMPTY_WAKE_MASK, facts: BattleFact.External })
     }
@@ -1104,6 +1108,8 @@ export class ActionParticipationSessionEngine {
       if (caster === null || this._battle === null) return false
       const manaCost = resolveConsumableManaCost(itemDef, strike.manaCostRatio, caster.stats)
       if (caster.manapoints < manaCost - 1e-9) return false
+      const hpCost = resolveConsumableHitpointCost(strike.hitpointCostRatio, caster.hitpoints)
+      if (caster.hitpoints < hpCost - 1e-9) return false
       const isAoE = strike.targetType === 'allEnemies'
       if (isAoE) {
         if (!this._battle.enemies.some((e) => e.isAlive)) return false
@@ -1111,8 +1117,10 @@ export class ActionParticipationSessionEngine {
         return false
       }
       caster.manapoints = Math.max(0, caster.manapoints - manaCost)
+      caster.hitpoints = Math.max(0, caster.hitpoints - hpCost)
       const hasDirectDamage =
         strike.manaDamageRatio > 0 ||
+        strike.hitpointDamageRatio > 0 ||
         strike.spellAttackRatio > 0 ||
         strike.physicalAttackRatio > 0 ||
         strike.flatDamage > 0

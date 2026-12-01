@@ -440,8 +440,10 @@ internal static partial class ActionExecutionRules
                     .Union(new Domain.Combat.SlotWakeMask
                     {
                         Facts = Domain.Combat.BattleFact.External,
-                        Self = (definition.Strike is not null || definition.ManaCostRatio > 0)
-                            ? Domain.Combat.UnitChannel.Mana : 0,
+                        Self = ((definition.Strike is not null || definition.ManaCostRatio > 0)
+                                ? Domain.Combat.UnitChannel.Mana : 0)
+                            | (definition.Strike is { HitpointCostRatio: > 0 }
+                                ? Domain.Combat.UnitChannel.Hp : 0),
                     });
                 if (!mask.WakesOn(wd, liveBattle?.SelfIndex ?? 0)) continue;
             }
@@ -497,6 +499,8 @@ internal static partial class ActionExecutionRules
             {
                 var manaCost = DeterministicCombatEngine.ResolveConsumableManaCost(item, strike.ManaCostRatio, evalCaster!.Stats);
                 if (player.Resources.Manapoints < manaCost - 1e-9) continue;
+                var hpCost = DeterministicCombatEngine.ResolveConsumableHitpointCost(strike.HitpointCostRatio, player.Resources.Hitpoints);
+                if (player.Resources.Hitpoints < hpCost - 1e-9) continue;
                 var isAoE = string.Equals(strike.TargetType, "allEnemies", StringComparison.Ordinal);
                 if (isAoE)
                 {
@@ -510,8 +514,9 @@ internal static partial class ActionExecutionRules
                     if (evalTarget is null || evalEnemies!.IndexOf(evalTarget) < 0) continue;
                 }
                 player.Resources.Manapoints = Math.Max(0, player.Resources.Manapoints - manaCost);
+                player.Resources.Hitpoints = Math.Max(0, player.Resources.Hitpoints - hpCost);
                 SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle);
-                var hasDirectDamage = strike.ManaDamageRatio > 0 || strike.SpellAttackRatio > 0
+                var hasDirectDamage = strike.ManaDamageRatio > 0 || strike.HitpointDamageRatio > 0 || strike.SpellAttackRatio > 0
                     || strike.PhysicalAttackRatio > 0 || strike.FlatDamage > 0;
                 var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(item, strike, evalCaster.Stats);
                 var strikeElement = CombatTraitRules.ResolveDamageElement(evalCaster.Stats.Traits, strike.Element);

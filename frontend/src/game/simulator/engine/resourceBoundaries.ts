@@ -10,6 +10,7 @@ import {
   grantAbilityBuff,
   notifyUnitAttacked,
   resolveConsumableCooldownSeconds,
+  resolveConsumableHitpointCost,
   resolveConsumableHitpointRestore,
   resolveConsumableManaCost,
   resolveConsumableRanhunStacks,
@@ -907,7 +908,11 @@ export function activateInstantConsumables(
         definition.strike !== null || definition.manaCostRatio > 0
           ? unionWakeMask(baseMask, { ...EMPTY_WAKE_MASK, self: UnitChannel.Mana })
           : baseMask
-      const mask = unionWakeMask(withMana, { ...EMPTY_WAKE_MASK, facts: BattleFact.External })
+      const withHp =
+        definition.strike !== null && definition.strike.hitpointCostRatio > 0
+          ? unionWakeMask(withMana, { ...EMPTY_WAKE_MASK, self: UnitChannel.Hp })
+          : withMana
+      const mask = unionWakeMask(withHp, { ...EMPTY_WAKE_MASK, facts: BattleFact.External })
       const selfIdx = liveBattle?.selfIndex ?? 0
       if (!wakeMaskWakesOn(mask, wakeDelta, selfIdx)) continue
     }
@@ -975,6 +980,8 @@ export function activateInstantConsumables(
       ensureEvalContext()
       const manaCost = resolveConsumableManaCost(item, strike.manaCostRatio, evalCaster!.stats)
       if (player.state.manapoints < manaCost - 1e-9) continue
+      const hpCost = resolveConsumableHitpointCost(strike.hitpointCostRatio, player.state.hitpoints)
+      if (player.state.hitpoints < hpCost - 1e-9) continue
       const isAoE = strike.targetType === 'allEnemies'
       if (isAoE) {
         let anyAliveEnemy = false
@@ -990,10 +997,12 @@ export function activateInstantConsumables(
       }
 
       player.state.manapoints = Math.max(0, player.state.manapoints - manaCost)
+      player.state.hitpoints = Math.max(0, player.state.hitpoints - hpCost)
       syncConsumableResourcesToBattle(player, head, liveBattle)
 
       const hasDirectDamage =
         strike.manaDamageRatio > 0 ||
+        strike.hitpointDamageRatio > 0 ||
         strike.spellAttackRatio > 0 ||
         strike.physicalAttackRatio > 0 ||
         strike.flatDamage > 0

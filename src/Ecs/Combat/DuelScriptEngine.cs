@@ -45,6 +45,7 @@ public static class DuelScriptEngine
         DuelConsumableRuntime Runtime,
         DuelSlotRuntime Slot,
         double ManaCost,
+        double HitpointCost,
         double CooldownSeconds,
         CombatDamageKind DamageKind,
         CombatElement Element,
@@ -559,6 +560,7 @@ public static class DuelScriptEngine
                             var strike = plannedStrikes[s];
                             var itemId = strike.Slot.Item.Id.Value;
                             strike.Caster.Manapoints = Math.Max(0, strike.Caster.Manapoints - strike.ManaCost);
+                            strike.Caster.Hitpoints = Math.Max(0, strike.Caster.Hitpoints - strike.HitpointCost);
                             encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, strike.Caster, DuelRecordActionKind.Item, itemId);
                             try
                             {
@@ -772,6 +774,9 @@ public static class DuelScriptEngine
                             var manaCost = DeterministicCombatEngine.ResolveConsumableManaCost(
                                 slot.Item, strike.ManaCostRatio, caster.Stats);
                             if (caster.Manapoints < manaCost - 1e-9) continue;
+                            var hpCost = DeterministicCombatEngine.ResolveConsumableHitpointCost(
+                                strike.HitpointCostRatio, caster.Hitpoints);
+                            if (caster.Hitpoints < hpCost - 1e-9) continue;
                             var isAoE = string.Equals(strike.TargetType, "allEnemies", StringComparison.Ordinal);
                             List<CombatantState> targets;
                             if (isAoE)
@@ -786,8 +791,8 @@ public static class DuelScriptEngine
                                 if (opponent is null || !opponent.IsAlive) continue;
                                 targets = [opponent];
                             }
-                            var hasDirectDamage = strike.ManaDamageRatio > 0 || strike.SpellAttackRatio > 0
-                                || strike.PhysicalAttackRatio > 0 || strike.FlatDamage > 0;
+                            var hasDirectDamage = strike.ManaDamageRatio > 0 || strike.HitpointDamageRatio > 0
+                                || strike.SpellAttackRatio > 0 || strike.PhysicalAttackRatio > 0 || strike.FlatDamage > 0;
                             var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(slot.Item, strike, caster.Stats);
                             var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, strike.Element);
                             var effectiveCaster = caster.EffectiveStats;
@@ -823,7 +828,7 @@ public static class DuelScriptEngine
                                 }
                             }
                             (plannedStrikes ??= []).Add(new PlannedStrike(
-                                caster, targets, runtime, slot, manaCost, effectiveCooldown,
+                                caster, targets, runtime, slot, manaCost, hpCost, effectiveCooldown,
                                 strike.DamageKind, strikeElement, hasDirectDamage, rawPower,
                                 targetDamages, ranhunStacks, strike.OnHitBuff));
                             break;

@@ -55,8 +55,8 @@ export const CONTEST_OPPONENT_FACTOR = 1.0
  * 
  * 【中文公式说明】：
  * 1. 通用对抗成功概率 = 自身属性 / (自身属性 + 对方对抗属性 * 对抗放大系数 + 基础平滑常数 100.0)
- * 2. 闪避概率 = 守方闪避 / (守方闪避 + 攻方命中 * 对抗放大系数 + 100.0)
- * 3. 命中概率 = 1.0 - 闪避概率 = (攻方命中 * 对抗放大系数 + 100.0) / (守方闪避 + 攻方命中 * 对抗放大系数 + 100.0)
+ * 2. 闪避概率（根号慢尾曲线）：r = 守方闪避 / (2 × 攻方命中 + 100.0)，闪避率 = r³ / (1 + 0.5r²√r + r³)，守方闪避 <= 0 时为 0
+ * 3. 命中概率 = 1.0 - 闪避概率；r = 1 精确 40%，半闪点 r ≈ 1.222
  * 4. 暴击概率 = 攻方暴击 / (攻方暴击 + 守方免暴 * 对抗放大系数 + 100.0)
  */
 export const CONTEST_BASE_CONST = 100.0
@@ -78,30 +78,27 @@ export function calculateContestRate(
 }
 
 /**
- * 闪避概率计算 (闪避 vs 命中)
- * 闪避率 = 守方闪避 / (守方闪避 + 攻方命中 * 系数 + 100.0)
- * 0闪避0命中时闪避率为0% (即100%命中)
+ * 闪避概率计算 (闪避 vs 命中，根号慢尾曲线，总纲 §7.7.3 第 1 条)
+ * r = 守方闪避 / (2 × 攻方命中 + 100.0)，闪避率 = r³ / (1 + 0.5r²√r + r³)
+ * 守方闪避 <= 0 时闪避率为 0% (即100%命中)；r = 1 精确 40%，半闪点 r ≈ 1.222，高闪避端 0.5/√r 慢尾逼近 100%。
+ * 数学等价倒数稳定式：与服务端 CalculateEvadeChance / 模拟器 calculateEvadeChance 严格同操作次序。
  */
-export function calculateDodgeContestRate(
-  evasion: number,
-  hit: number,
-  factor = CONTEST_OPPONENT_FACTOR,
-  baseConst = CONTEST_BASE_CONST,
-): number {
-  return calculateContestRate(evasion, hit, factor, baseConst)
+export function calculateDodgeContestRate(evasion: number, hit: number): number {
+  if (evasion <= 0) return 0
+  const hitTerm = 2.0 * hit + 100.0
+  const r = evasion / hitTerm
+  const sqrtR = Math.sqrt(r)
+  const invR3 = 1.0 / (r * r * r)
+  const denom = (1.0 + 0.5 / sqrtR) + invR3
+  return 1.0 / denom
 }
 
 /**
  * 命中概率计算 (命中 vs 闪避)
  * 命中率 = 1.0 - 闪避率
  */
-export function calculateHitContestRate(
-  hit: number,
-  evasion: number,
-  factor = CONTEST_OPPONENT_FACTOR,
-  baseConst = CONTEST_BASE_CONST,
-): number {
-  return 1.0 - calculateDodgeContestRate(evasion, hit, factor, baseConst)
+export function calculateHitContestRate(hit: number, evasion: number): number {
+  return 1.0 - calculateDodgeContestRate(evasion, hit)
 }
 
 /**
@@ -1150,7 +1147,14 @@ export interface TraitMeta {
   name: string
   quality: number // 1~6（凡黄玄地天灵）
   cost: number
-  description: string
+  /** 古风韵文一句：意境点缀，不书写机制条款 */
+  flavor: string
+  /** 属性百分比加成镜像（与服务端 CombatTraitRules / 模拟器 TRAIT_LIST 逐位一致）：正值随特质等级每级 +5% 线性成长，负向惩罚锁定不变 */
+  statRatios?: Readonly<Record<string, number>>
+  /** 点数通道加成镜像：成长与锁定规则同 statRatios */
+  points?: Readonly<Record<string, number>>
+  /** 代码硬编码机制的机制句模板（scale = 正向等级缩放倍率，level = 特质等级）；拼于属性句之前 */
+  mechanics?: (scale: number, level: number) => string
   /** 特质附带或激活的战内 Buff 效果定义（若有） */
   buff?: {
     buffId: string
@@ -1159,63 +1163,262 @@ export interface TraitMeta {
     threatPoints?: number
     [key: string]: unknown
   }
+  /** 一级完整描述（韵文 + 机制，由 buildTraitDescription 自动生成，禁止手工填写） */
+  description: string
+}
+
+/** 特质属性百分比键 → 面板中文名（与内视面板术语一致） */
+const TRAIT_STAT_RATIO_NAMES: Readonly<Record<string, string>> = {
+  physicalAttack: '物理攻击',
+  spellAttack: '术法攻击',
+  maxHitpoints: '最大生命',
+  maxManapoints: '最大灵力',
+  physicalArmor: '物理护甲',
+  spellResistance: '法术抗性',
+  evasion: '闪避',
+  accuracy: '命中',
+  criticalChance: '暴击',
+  criticalAvoidance: '免爆',
+  parry: '拆招',
+  break: '破招',
+  hitpointRegen: '生命自动回复',
+  manapointRegen: '灵力自动回复',
+}
+
+/** 特质点数通道键 → 面板中文名（与斗法「特殊」面板增减对一致） */
+const TRAIT_POINTS_CHANNEL_NAMES: Readonly<Record<string, string>> = {
+  totalDamageBonusPoints: '增伤',
+  physicalDamageReductionPoints: '物理减伤',
+  spellDamageReductionPoints: '术法减伤',
+  fireDamageBonusPoints: '火属性增伤',
+  formationDamageBonusPoints: '阵法增伤',
+  skillBonusPoints: '技能增幅',
+  basicAttackBonusPoints: '普攻增幅',
+  talismanDamageBonusPoints: '符箓增伤',
+  criticalDamageBonusPoints: '暴击伤害',
+  damageAbsorptionPoints: '免伤',
+  actionSpeedPoints: '行动速度',
+  healingBonusPoints: '治疗增幅',
+}
+
+/** 减伤/免伤类通道（NonLinear 收敛：正点数按 点数/(100+点数) 折算减伤，负点数按承伤精确放大） */
+const TRAIT_REDUCTION_CHANNELS: ReadonlySet<string> = new Set([
+  'physicalDamageReductionPoints',
+  'spellDamageReductionPoints',
+  'damageAbsorptionPoints',
+])
+
+/** 减伤类通道负向时的「承伤增加」短名（物理减伤 → 物理伤害） */
+const TRAIT_REDUCTION_NEGATIVE_NAMES: Readonly<Record<string, string>> = {
+  physicalDamageReductionPoints: '物理',
+  spellDamageReductionPoints: '术法',
+  damageAbsorptionPoints: '',
 }
 
 /**
- * 前端特质定义字典（与服务端 CombatTraitRules 保持一致）
+ * 点数 → 玩家向效果百分比折算（总纲 §7.12 文案规约：禁止暴露「点」口径）：
+ * 增伤/速度类 Linear 通道正点数与百分比严格相等，负点数按 100/(100+|p|) 渐近收敛；
+ * 减伤/免伤类 NonLinear 通道正点数按 p/(100+p) 收敛，负点数承伤精确放大 |p|%。
  */
-export const TRAIT_DEFINITIONS: Readonly<Record<string, TraitMeta>> = Object.freeze({
+function convertTraitPointsToEffectPercent(channel: string, points: number): number {
+  if (TRAIT_REDUCTION_CHANNELS.has(channel)) {
+    return points >= 0 ? (points / (100 + points)) * 100 : Math.abs(points)
+  }
+  return points >= 0 ? points : (Math.abs(points) / (100 + Math.abs(points))) * 100
+}
+
+/** 特质数值格式化：最多两位小数并去尾零 */
+function fmtTraitNumber(value: number): string {
+  return String(Number(value.toFixed(2)))
+}
+
+/** 名称并列连接：两名用「与」，三名及以上顿号相连 */
+function joinTraitNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? ''
+  if (names.length === 2) return `${names[0]}与${names[1]}`
+  return `${names.slice(0, -1).join('、')}与${names[names.length - 1]}`
+}
+
+/**
+ * 属性/点数修饰子句生成：按声明顺序保序，同值合并为「A与B各提升 N」，
+ * 正向数值随特质等级缩放、负向惩罚锁定不变（与服务端 AccumulateModifiers 同口径）。
+ */
+function buildTraitModifierClauses(
+  entries: Readonly<Record<string, number>> | undefined,
+  names: Readonly<Record<string, string>>,
+  scale: number,
+  unit: '%' | ' 点',
+): string[] {
+  if (!entries) return []
+  const grouped: { value: number; names: string[] }[] = []
+  for (const [key, raw] of Object.entries(entries)) {
+    const label = names[key]
+    if (!label) continue
+    // 比率键按百分比显示（0.05 ≡ 5%），点数通道键直接按点数显示
+    const magnitude = unit === '%' ? raw * 100 : raw
+    const value = raw > 0 ? magnitude * scale : magnitude
+    const existing = grouped.find(group => Math.abs(group.value - value) < 1e-9)
+    if (existing) existing.names.push(label)
+    else grouped.push({ value, names: [label] })
+  }
+  return grouped.map(group => {
+    const verb = group.value > 0 ? '提升' : '降低'
+    const magnitude = fmtTraitNumber(Math.abs(group.value))
+    const subject = joinTraitNames(group.names)
+    return group.names.length > 1
+      ? `${subject}各${verb} ${magnitude}${unit}`
+      : `${subject}${verb} ${magnitude}${unit}`
+  })
+}
+
+/**
+ * 点数通道修饰子句生成：数值先折算为玩家向效果百分比再按同值分组，
+ * 负向减伤类通道改写为「受到的×伤害增加 N%」的承伤口径。
+ */
+function buildTraitPointsClauses(
+  entries: Readonly<Record<string, number>> | undefined,
+  scale: number,
+): string[] {
+  if (!entries) return []
+  const grouped: { key: string; channelKeys: string[]; names: string[]; percent: number; negative: boolean; reduction: boolean }[] = []
+  for (const [key, raw] of Object.entries(entries)) {
+    const label = TRAIT_POINTS_CHANNEL_NAMES[key]
+    if (!label) continue
+    const points = raw > 0 ? raw * scale : raw
+    const percent = convertTraitPointsToEffectPercent(key, points)
+    const negative = raw < 0
+    const reduction = TRAIT_REDUCTION_CHANNELS.has(key)
+    const groupKey = `${negative}:${reduction}:${percent.toFixed(6)}`
+    const existing = grouped.find(group => group.key === groupKey)
+    if (existing) {
+      existing.names.push(label)
+      existing.channelKeys.push(key)
+    } else {
+      grouped.push({ key: groupKey, channelKeys: [key], names: [label], percent, negative, reduction })
+    }
+  }
+  return grouped.map(group => {
+    const magnitude = fmtTraitNumber(group.percent)
+    if (group.negative && group.reduction) {
+      // 负向减伤 = 承伤精确放大：改用「受到的×伤害增加 N%」口径（短名取自组内通道）
+      const shortNames = group.channelKeys.map(key => TRAIT_REDUCTION_NEGATIVE_NAMES[key] ?? '')
+      const joined = shortNames.length > 1 ? joinTraitNames(shortNames) : (shortNames[0] ?? '')
+      return `受到的${joined}伤害增加 ${magnitude}%`
+    }
+    const verb = group.negative ? '降低' : '提升'
+    const subject = joinTraitNames(group.names)
+    return group.names.length > 1
+      ? `${subject}各${verb} ${magnitude}%`
+      : `${subject}${verb} ${magnitude}%`
+  })
+}
+
+type TraitDefInput = Omit<TraitMeta, 'description'>
+
+/**
+ * 特质完整描述生成：古风韵文一句 + 机制完整叙述。
+ * 机制顺序为「硬编码机制句 → 属性/点数修饰句」，修饰句内部按配表声明顺序并列。
+ */
+function buildTraitDescription(def: TraitDefInput, level: number): string {
+  const scale = getTraitLevelScale(level)
+  const sentences: string[] = [def.flavor]
+  const mechanics = def.mechanics?.(scale, level)
+  if (mechanics) sentences.push(mechanics)
+  const modifierClauses = [
+    ...buildTraitModifierClauses(def.statRatios, TRAIT_STAT_RATIO_NAMES, scale, '%'),
+    ...buildTraitPointsClauses(def.points, scale),
+  ]
+  if (modifierClauses.length > 0) sentences.push(modifierClauses.join('、'))
+  return sentences.join('。')
+}
+
+const TRAIT_DEFINITION_INPUTS: Readonly<Record<string, TraitDefInput>> = {
   // Q1 凡品 (白) · 消耗 2 点
-  'trait.tianshengmanli': { id: 'trait.tianshengmanli', name: '天生蛮力', quality: 1, cost: 2, description: '骨壮筋强撼岳峦。物理攻击提升 5%' },
-  'trait.qiganchongying': { id: 'trait.qiganchongying', name: '气感充盈', quality: 1, cost: 2, description: '灵机微动感清微。术法攻击提升 5%' },
-  'trait.jinqiangguijan': { id: 'trait.jinqiangguijan', name: '筋强骨健', quality: 1, cost: 2, description: '气血充盈根基厚。最大生命提升 12%' },
-  'trait.jingluoweitong': { id: 'trait.jingluoweitong', name: '经络微通', quality: 1, cost: 2, description: '百脉舒张蕴流泉。最大灵力提升 15%' },
-  'trait.tiepihoujian': { id: 'trait.tiepihoujian', name: '铁皮厚茧', quality: 1, cost: 2, description: '肌若坚韧抗锋芒。物理护甲提升 12%' },
-  'trait.bihankangre': { id: 'trait.bihankangre', name: '避寒抗热', quality: 1, cost: 2, description: '万毒难侵避水火。法术抗性提升 12%' },
-  'trait.qinglingxiaobu': { id: 'trait.qinglingxiaobu', name: '轻灵小步', quality: 1, cost: 2, description: '足踏轻风移寸影。闪避与命中各提升 8%' },
+  'trait.tianshengmanli': { id: 'trait.tianshengmanli', name: '天生蛮力', quality: 1, cost: 2, flavor: '骨壮筋强撼岳峦', statRatios: { physicalAttack: 0.05 } },
+  'trait.qiganchongying': { id: 'trait.qiganchongying', name: '气感充盈', quality: 1, cost: 2, flavor: '灵机微动感清微', statRatios: { spellAttack: 0.05 } },
+  'trait.jinqiangguijan': { id: 'trait.jinqiangguijan', name: '筋强骨健', quality: 1, cost: 2, flavor: '气血充盈根基厚', statRatios: { maxHitpoints: 0.12 } },
+  'trait.jingluoweitong': { id: 'trait.jingluoweitong', name: '经络微通', quality: 1, cost: 2, flavor: '百脉舒张蕴流泉', statRatios: { maxManapoints: 0.15 } },
+  'trait.tiepihoujian': { id: 'trait.tiepihoujian', name: '铁皮厚茧', quality: 1, cost: 2, flavor: '肌若坚韧抗锋芒', statRatios: { physicalArmor: 0.12 } },
+  'trait.bihankangre': { id: 'trait.bihankangre', name: '避寒抗热', quality: 1, cost: 2, flavor: '万毒难侵避水火', statRatios: { spellResistance: 0.12 } },
+  'trait.qinglingxiaobu': { id: 'trait.qinglingxiaobu', name: '轻灵小步', quality: 1, cost: 2, flavor: '足踏轻风移寸影', statRatios: { evasion: 0.08, accuracy: 0.08 } },
 
   // Q2 黄品 (绿) · 消耗 5 点
-  'trait.tianshengjiangu': { id: 'trait.tianshengjiangu', name: '天生剑骨', quality: 2, cost: 5, description: '骨若青锋藏绝壁。物理攻击提升 12.5%、暴击提升 15%' },
-  'trait.xuanyinlingqiao': { id: 'trait.xuanyinlingqiao', name: '玄阴灵窍', quality: 2, cost: 5, description: '窍引玄阴涵浩渺。术法攻击提升 12.5%、最大灵力提升 20%' },
-  'trait.tongjiaotiezhu': { id: 'trait.tongjiaotiezhu', name: '铜浇铁铸', quality: 2, cost: 5, description: '身铸精铜百劫牢。最大生命与物理护甲各提升 22%' },
-  'trait.daoxinanhe': { id: 'trait.daoxinanhe', name: '道心安和', quality: 2, cost: 5, description: '心沉似水不惊澜。法术抗性提升 22%、免爆提升 20%' },
-  'trait.fengxingbu': { id: 'trait.fengxingbu', name: '风行步', quality: 2, cost: 5, description: '身化游风捕不捉。闪避提升 25%、拆招提升 20%' },
-  'trait.ningshenfayan': { id: 'trait.ningshenfayan', name: '凝神法眼', quality: 2, cost: 5, description: '慧眼如炬破微芒。命中提升 25%、破招提升 20%' },
-  'trait.tunamianchang': { id: 'trait.tunamianchang', name: '吐纳绵长', quality: 2, cost: 5, description: '呼吸绵绵归造化。生命与灵力自动回复各提升 30%' },
+  'trait.tianshengjiangu': { id: 'trait.tianshengjiangu', name: '天生剑骨', quality: 2, cost: 5, flavor: '骨若青锋藏绝壁', statRatios: { physicalAttack: 0.125, criticalChance: 0.15 } },
+  'trait.xuanyinlingqiao': { id: 'trait.xuanyinlingqiao', name: '玄阴灵窍', quality: 2, cost: 5, flavor: '窍引玄阴涵浩渺', statRatios: { spellAttack: 0.125, maxManapoints: 0.20 } },
+  'trait.tongjiaotiezhu': { id: 'trait.tongjiaotiezhu', name: '铜浇铁铸', quality: 2, cost: 5, flavor: '身铸精铜百劫牢', statRatios: { maxHitpoints: 0.22, physicalArmor: 0.22 } },
+  'trait.daoxinanhe': { id: 'trait.daoxinanhe', name: '道心安和', quality: 2, cost: 5, flavor: '心沉似水不惊澜', statRatios: { spellResistance: 0.22, criticalAvoidance: 0.20 } },
+  'trait.fengxingbu': { id: 'trait.fengxingbu', name: '风行步', quality: 2, cost: 5, flavor: '身化游风捕不捉', statRatios: { evasion: 0.25, parry: 0.20 } },
+  'trait.ningshenfayan': { id: 'trait.ningshenfayan', name: '凝神法眼', quality: 2, cost: 5, flavor: '慧眼如炬破微芒', statRatios: { accuracy: 0.25, break: 0.20 } },
+  'trait.tunamianchang': { id: 'trait.tunamianchang', name: '吐纳绵长', quality: 2, cost: 5, flavor: '呼吸绵绵归造化', statRatios: { hitpointRegen: 0.30, manapointRegen: 0.30 } },
 
   // Q3 玄品 (蓝) · 消耗 10 点
-  'trait.chunyangzhenmai': { id: 'trait.chunyangzhenmai', name: '纯阳真脉', quality: 3, cost: 10, description: '纯阳炽烈焚百邪。物理攻击提升 27.5%、破招提升 30%' },
-  'trait.taiyinfahun': { id: 'trait.taiyinfahun', name: '太阴法魂', quality: 3, cost: 10, description: '寒月凝魂照太虚。术法攻击提升 27.5%、暴击提升 30%' },
-  'trait.panshijingang': { id: 'trait.panshijingang', name: '磐石金刚', quality: 3, cost: 10, description: '擎天巨岳立玄黄。最大生命与物理护甲各提升 40%、法抗提升 35%' },
-  'trait.taxuewuying': { id: 'trait.taxuewuying', name: '踏雪无影', quality: 3, cost: 10, description: '踏雪无痕踏月行。闪避提升 45%、拆招提升 35%、命中提升 25%' },
-  'trait.shengjiyongdong': { id: 'trait.shengjiyongdong', name: '生机涌动', quality: 3, cost: 10, description: '春风化雨润灵根。最大生命提升 35%、生命与灵力自动回复各提升 65%' },
+  'trait.chunyangzhenmai': { id: 'trait.chunyangzhenmai', name: '纯阳真脉', quality: 3, cost: 10, flavor: '纯阳炽烈焚百邪', statRatios: { physicalAttack: 0.275, break: 0.30 } },
+  'trait.taiyinfahun': { id: 'trait.taiyinfahun', name: '太阴法魂', quality: 3, cost: 10, flavor: '寒月凝魂照太虚', statRatios: { spellAttack: 0.275, criticalChance: 0.30 } },
+  'trait.panshijingang': { id: 'trait.panshijingang', name: '磐石金刚', quality: 3, cost: 10, flavor: '擎天巨岳立玄黄', statRatios: { maxHitpoints: 0.40, physicalArmor: 0.40, spellResistance: 0.35 } },
+  'trait.taxuewuying': { id: 'trait.taxuewuying', name: '踏雪无影', quality: 3, cost: 10, flavor: '踏雪无痕踏月行', statRatios: { evasion: 0.45, parry: 0.35, accuracy: 0.25 } },
+  'trait.shengjiyongdong': { id: 'trait.shengjiyongdong', name: '生机涌动', quality: 3, cost: 10, flavor: '春风化雨润灵根', statRatios: { maxHitpoints: 0.35, hitpointRegen: 0.65, manapointRegen: 0.65 } },
 
   // Q4 地品 (紫) · 消耗 15 点
-  'trait.houtukunyushen': { id: 'trait.houtukunyushen', name: '厚土坤舆身', quality: 4, cost: 15, description: '坤舆厚德载千钧。双抗各提升 70%、最大生命提升 55%、全伤害降低 15%' },
-  'trait.lieyangkuangzhangu': { id: 'trait.lieyangkuangzhangu', name: '烈阳狂战骨', quality: 4, cost: 15, description: '烈阳燃尽生与死。物理攻击提升 42.5%、暴击与破招各提升 35%、最大生命降低 15%' },
-  'trait.minghaishihunti': { id: 'trait.minghaishihunti', name: '冥海噬魂体', quality: 4, cost: 15, description: '冥海无涯纳万川。术法攻击提升 42.5%、最大灵力提升 50%、暴击提升 30%、护甲降低 20%' },
-  'trait.kurongchangqingjue': { id: 'trait.kurongchangqingjue', name: '枯荣长青诀', quality: 4, cost: 15, description: '一枯一荣皆生机。生命与灵力自动回复各提升 110%、最大生命提升 50%、全伤害降低 15%' },
-
+  'trait.houtukunyushen': { id: 'trait.houtukunyushen', name: '厚土坤舆身', quality: 4, cost: 15, flavor: '坤舆厚德载千钧', statRatios: { physicalArmor: 0.70, spellResistance: 0.70, maxHitpoints: 0.55 }, points: { totalDamageBonusPoints: -15 } },
+  'trait.lieyangkuangzhangu': { id: 'trait.lieyangkuangzhangu', name: '烈阳狂战骨', quality: 4, cost: 15, flavor: '烈阳燃尽生与死', statRatios: { physicalAttack: 0.425, criticalChance: 0.35, break: 0.35, maxHitpoints: -0.15 } },
+  'trait.minghaishihunti': { id: 'trait.minghaishihunti', name: '冥海噬魂体', quality: 4, cost: 15, flavor: '冥海无涯纳万川', statRatios: { spellAttack: 0.425, maxManapoints: 0.50, criticalChance: 0.30, physicalArmor: -0.20 } },
+  'trait.kurongchangqingjue': { id: 'trait.kurongchangqingjue', name: '枯荣长青诀', quality: 4, cost: 15, flavor: '一枯一荣皆生机', statRatios: { hitpointRegen: 1.10, manapointRegen: 1.10, maxHitpoints: 0.50 }, points: { totalDamageBonusPoints: -15 } },
   // Q5 天品 (金) · 消耗 20 点
-  'trait.yaodutongyuan': { id: 'trait.yaodutongyuan', name: '药毒同源', quality: 5, cost: 20, description: '药毒归一逆生死。生命与灵力自动回复各提升 160%、最大生命提升 75%、全伤害降低 25%' },
-  'trait.wanjianguiyi': { id: 'trait.wanjianguiyi', name: '万剑归一', quality: 5, cost: 20, description: '绝意一剑无死生。物理攻击提升 60%、暴击提升 50%、破招提升 45%、最大生命降低 25%、受到全伤害增加 15%' },
-  'trait.jiuyoushiling': { id: 'trait.jiuyoushiling', name: '九幽噬灵', quality: 5, cost: 20, description: '九幽吞噬逆天穹。术法攻击提升 60%、最大灵力提升 75%、暴击提升 40%、护甲降低 30%、闪避降低 25%' },
-  'trait.budongmingwang': { id: 'trait.budongmingwang', name: '不动明王', quality: 5, cost: 20, description: '明王镇世不动尊。双抗各提升 110%、最大生命提升 85%、全伤害降低 30%' },
-  'trait.tianshekuanggu': { id: 'trait.tianshekuanggu', name: '天煞狂骨', quality: 5, cost: 20, description: '天煞孤星命入骨。双攻各提升 45%、暴击提升 60%、生命自动回复降低 50%、免爆降低 25%' },
+  'trait.yaodutongyuan': { id: 'trait.yaodutongyuan', name: '药毒同源', quality: 5, cost: 20, flavor: '药毒归一逆生死', statRatios: { hitpointRegen: 1.60, manapointRegen: 1.60, maxHitpoints: 0.75 }, points: { totalDamageBonusPoints: -25 } },
+  'trait.wanjianguiyi': { id: 'trait.wanjianguiyi', name: '万剑归一', quality: 5, cost: 20, flavor: '绝意一剑无死生', statRatios: { physicalAttack: 0.6, criticalChance: 0.50, break: 0.45, maxHitpoints: -0.25 }, points: { physicalDamageReductionPoints: -15, spellDamageReductionPoints: -15 } },
+  'trait.jiuyoushiling': { id: 'trait.jiuyoushiling', name: '九幽噬灵', quality: 5, cost: 20, flavor: '九幽吞噬逆天穹', statRatios: { spellAttack: 0.6, maxManapoints: 0.75, criticalChance: 0.40, physicalArmor: -0.30, evasion: -0.25 } },
+  'trait.budongmingwang': { id: 'trait.budongmingwang', name: '不动明王', quality: 5, cost: 20, flavor: '明王镇世不动尊', statRatios: { physicalArmor: 1.10, spellResistance: 1.10, maxHitpoints: 0.85 }, points: { totalDamageBonusPoints: -30 } },
+  'trait.tianshekuanggu': { id: 'trait.tianshekuanggu', name: '天煞狂骨', quality: 5, cost: 20, flavor: '天煞孤星命入骨', statRatios: { physicalAttack: 0.45, spellAttack: 0.45, criticalChance: 0.60, hitpointRegen: -0.50, criticalAvoidance: -0.25 } },
 
   // 机制特质
-  'trait.chujian': { id: 'trait.chujian', name: '初见', quality: 3, cost: 8, description: '开战后闪避提升 300%，持续 2 秒', buff: { buffId: 'buff.chujian', name: '初见', durationSeconds: 2, evasionPostRatio: 3 } },
-  'trait.yusuzebuda': { id: 'trait.yusuzebuda', name: '欲速则不达', quality: 4, cost: 10, description: '行动速度提升 100%，伤害与治疗增幅各降低 100 点；无法击杀生命值大于 1 的目标，先降至 1，再次攻击可击杀', buff: { buffId: 'buff.yusuzebuda', name: '欲速则不达', actionSpeedPoints: 100, damageBonusPoints: -100, healingBonusPoints: -100 } },
-  'trait.woyaodashige': { id: 'trait.woyaodashige', name: '我要打十个', quality: 4, cost: 12, description: '敌方每多一名存活单位，增伤与免伤各提升 10 点', buff: { buffId: 'buff.woyaodashige', name: '我要打十个', damageBonusPoints: 10, damageAbsorptionPoints: 10 } },
-  'trait.dantiaowang': { id: 'trait.dantiaowang', name: '单挑王', quality: 5, cost: 16, description: '双方各剩一名存活单位时，增伤、免伤、暴击伤害与行动速度各提升 20 点', buff: { buffId: 'buff.dantiaowang', name: '单挑王', damageBonusPoints: 20, damageAbsorptionPoints: 20, criticalDamagePoints: 20, actionSpeedPoints: 20 } },
-  'trait.xuyi': { id: 'trait.xuyi', name: '蓄意', quality: 6, cost: 25, description: '受到的实际伤害积为蓄意层数；命中攻击时，若层数超过最大生命值，消耗全部层数对所有敌人造成等量威力伤害，主目标为真实伤害，其余为物理伤害', buff: { buffId: 'buff.xuyi', name: '蓄意' } },
-  'trait.ranhun': { id: 'trait.ranhun', name: '燃魂', quality: 5, cost: 16, description: '直接火伤按实际伤害的 2% 施加燃烧，向下取整且至少 1 层；每层每秒造成 1 点火属性术法威力伤害，持续 5 秒，叠层并刷新持续时间', buff: { buffId: 'buff.ranhun', name: '燃烧', durationSeconds: 5, fireSpellDamagePerSecond: 1 } },
+  'trait.chujian': {
+    id: 'trait.chujian', name: '初见', quality: 3, cost: 8,
+    flavor: '惊鸿一瞥占先机',
+    mechanics: scale => `开战后闪避提升 ${fmtTraitNumber(300 * scale)}%，持续 2 秒`,
+    buff: { buffId: 'buff.chujian', name: '初见', durationSeconds: 2, evasionPostRatio: 3 },
+  },
+  'trait.yusuzebuda': {
+    id: 'trait.yusuzebuda', name: '欲速则不达', quality: 4, cost: 10,
+    flavor: '疾行易蹶，躁进难终',
+    mechanics: scale => `开战常驻：行动速度提升 ${fmtTraitNumber(100 * scale)}%，增伤与治疗增幅各降低 50%（惩罚不随等级成长）；攻击无法击杀生命值大于 1 的目标，至多将其气血压至 1`,
+    buff: { buffId: 'buff.yusuzebuda', name: '欲速则不达', actionSpeedPoints: 100, damageBonusPoints: -100, healingBonusPoints: -100 },
+  },
+  'trait.woyaodashige': {
+    id: 'trait.woyaodashige', name: '我要打十个', quality: 4, cost: 12,
+    flavor: '一夫当关，万夫莫开',
+    mechanics: scale => {
+      const bonus = 10 * scale
+      const absorb = (bonus / (100 + bonus)) * 100
+      return `敌方存活单位超过 1 名时，每超出 1 名，自身增伤提升 ${fmtTraitNumber(bonus)}%、免伤提升 ${fmtTraitNumber(absorb)}%`
+    },
+    buff: { buffId: 'buff.woyaodashige', name: '我要打十个', damageBonusPoints: 10, damageAbsorptionPoints: 10 },
+  },
+  'trait.dantiaowang': {
+    id: 'trait.dantiaowang', name: '单挑王', quality: 5, cost: 16,
+    flavor: '孤锋所向，舍我其谁',
+    mechanics: scale => {
+      const bonus = 20 * scale
+      const absorb = (bonus / (100 + bonus)) * 100
+      return `双方各仅剩 1 名存活单位时，自身增伤提升 ${fmtTraitNumber(bonus)}%、免伤提升 ${fmtTraitNumber(absorb)}%、暴击伤害提升 ${fmtTraitNumber(bonus)}%、行动速度提升 ${fmtTraitNumber(bonus)}%`
+    },
+    buff: { buffId: 'buff.dantiaowang', name: '单挑王', damageBonusPoints: 20, damageAbsorptionPoints: 20, criticalDamagePoints: 20, actionSpeedPoints: 20 },
+  },
+  'trait.xuyi': {
+    id: 'trait.xuyi', name: '蓄意', quality: 6, cost: 25,
+    flavor: '蓄锐千重，一发千钧',
+    mechanics: scale => `受到的实际伤害按 ${fmtTraitNumber(100 * scale)}% 积为「蓄意」层数（向下取整）；自身攻击命中时，若层数超过最大生命，消耗全部层数爆发：对主目标造成等同层数的真实伤害，对其余敌方单位各造成等同层数威力的物理伤害，爆发不重新积蓄`,
+    buff: { buffId: 'buff.xuyi', name: '蓄意' },
+  },
+  'trait.ranhun': {
+    id: 'trait.ranhun', name: '燃魂', quality: 5, cost: 16,
+    flavor: '焚魂煮血，星火燎原',
+    mechanics: scale => `造成的直接火属性伤害按实际伤害的 ${fmtTraitNumber(2 * scale)}% 为目标施加「燃烧」（向下取整，至少 1 层）：每层每秒造成 1 点火属性术法威力伤害，持续 5 秒，叠层刷新持续时间`,
+    buff: { buffId: 'buff.ranhun', name: '燃烧', durationSeconds: 5, fireSpellDamagePerSecond: 1 },
+  },
   'trait.bukandaowo': {
-    id: 'trait.bukandaowo',
-    name: '看不到我',
-    quality: 3,
-    cost: 8,
-    description: '身遁虚无匿形迹。开战后获得隐身状态，气机消弭避开敌方视线，持续 10 秒',
+    id: 'trait.bukandaowo', name: '看不到我', quality: 3, cost: 8,
+    flavor: '身遁虚无匿形迹',
+    mechanics: scale => `开战后获得「隐身」，持续 ${fmtTraitNumber(10 * scale)} 秒：自身有效威胁归零，敌方几乎不再将你选为攻击目标`,
     buff: {
       buffId: 'buff.yinshen',
       name: '隐身',
@@ -1224,18 +1427,15 @@ export const TRAIT_DEFINITIONS: Readonly<Record<string, TraitMeta>> = Object.fre
     },
   },
   'trait.liweifanfou': {
-    id: 'trait.liweifanfou',
-    name: '力微饭否',
-    quality: 3,
-    cost: 8,
-    description: '不动如山撼未动。受到伤害时以坚韧气魄招引敌意，将所受之威等额化为敌方瞩目',
+    id: 'trait.liweifanfou', name: '力微饭否', quality: 3, cost: 8,
+    flavor: '不动如山撼未动',
+    mechanics: scale => `受到伤害时，按该次攻击原始伤害（减免前）的 ${fmtTraitNumber(100 * scale)}% 累积自身威胁`,
   },
   'trait.jianyuxin': {
-    id: 'trait.jianyuxin',
-    name: '剑与心',
-    quality: 5,
-    cost: 12,
-    description: '剑随意动，心御其锋。物理与术法攻击各提升 5%；拥有「移形」时，伤害型技能的主要目标无视仇恨随机选取',
+    id: 'trait.jianyuxin', name: '剑与心', quality: 5, cost: 12,
+    flavor: '剑随意动，心御其锋',
+    statRatios: { physicalAttack: 0.05, spellAttack: 0.05 },
+    mechanics: () => '拥有「移形」时，伤害型技能的主要目标无视威胁随机选取',
     buff: {
       buffId: 'buff.yixing',
       name: '移形',
@@ -1244,53 +1444,51 @@ export const TRAIT_DEFINITIONS: Readonly<Record<string, TraitMeta>> = Object.fre
     },
   },
   'trait.huoshen': {
-    id: 'trait.huoshen',
-    name: '火神',
-    quality: 5,
-    cost: 12,
-    description: '火焰尊主，万法归炎。自身所有伤害转为火属性（保留物理、术法与真实伤害类别），火属性增伤提升 10%',
+    id: 'trait.huoshen', name: '火神', quality: 5, cost: 12,
+    flavor: '火焰尊主，万法归炎',
+    points: { fireDamageBonusPoints: 10 },
+    mechanics: () => '自身造成的所有伤害转为火属性（保留物理、术法与真实伤害类别）',
   },
   'trait.zhenfadashi': {
-    id: 'trait.zhenfadashi',
-    name: '阵法大师',
-    quality: 5,
-    cost: 16,
-    description: '阵眼通玄御万象。阵法伤害提升 200%，技能与普攻增幅各降低 500 点',
+    id: 'trait.zhenfadashi', name: '阵法大师', quality: 5, cost: 16,
+    flavor: '阵眼通玄御万象',
+    points: { formationDamageBonusPoints: 200, skillBonusPoints: -500, basicAttackBonusPoints: -500 },
   },
   'trait.fufaji': {
-    id: 'trait.fufaji',
-    name: '符法·疾',
-    quality: 5,
-    cost: 16,
-    description: '疾书神符若惊电。符箓冷却加速 400 点（冷却时间缩短 80%），符箓灵力消耗变为 400%，技能与普攻增幅各降低 500 点',
+    id: 'trait.fufaji', name: '符法·疾', quality: 5, cost: 16,
+    flavor: '疾书神符若惊电',
+    points: { skillBonusPoints: -500, basicAttackBonusPoints: -500 },
+    mechanics: scale => {
+      const pts = 400 * scale
+      const cdPct = fmtTraitNumber((pts / (100 + pts)) * 100)
+      return `符箓冷却时间缩短 ${cdPct}%，符箓灵力消耗变为 400%（不随等级成长）`
+    },
   },
   'trait.fufapozhen': {
-    id: 'trait.fufapozhen',
-    name: '符法·破阵',
-    quality: 4,
-    cost: 12,
-    description: '符芒破阵贯玄关。直接伤害型符箓可触发暴击，暴击提升 10%、暴击伤害提升 10 点',
+    id: 'trait.fufapozhen', name: '符法·破阵', quality: 4, cost: 12,
+    flavor: '符芒破阵贯玄关',
+    statRatios: { criticalChance: 0.10 },
+    points: { criticalDamageBonusPoints: 10 },
+    mechanics: () => '符箓造成的伤害可触发暴击',
   },
   'trait.fufatiangang': {
-    id: 'trait.fufatiangang',
-    name: '符法·天罡',
-    quality: 3,
-    cost: 8,
-    description: '天罡凝笔镇邪祟。符箓伤害提升 30%',
+    id: 'trait.fufatiangang', name: '符法·天罡', quality: 3, cost: 8,
+    flavor: '天罡凝笔镇邪祟',
+    points: { talismanDamageBonusPoints: 30 },
   },
   'trait.fufatianming': {
-    id: 'trait.fufatianming',
-    name: '符法·天命',
-    quality: 5,
-    cost: 16,
-    description: '符应天命化神通。主动术法槽位可装配符箓并按神通序列瞬发，符箓伤害提升 10%',
+    id: 'trait.fufatianming', name: '符法·天命', quality: 5, cost: 16,
+    flavor: '符应天命化神通',
+    points: { talismanDamageBonusPoints: 10 },
+    mechanics: () => '主动术法槽位可装配符箓（全栏同名互斥、无吟唱瞬发）',
   },
   'trait.yangjianshu': {
-    id: 'trait.yangjianshu',
-    name: '养剑术',
-    quality: 5,
-    cost: 16,
-    description: '匣中养剑蓄绝锋。战斗中每 1 秒未造成直接伤害获得 1 层「剑意」（持续 10 秒，叠层刷新），每层使物理攻击提升 30%、暴击提升 30%、暴击伤害提升 30 点；造成直接伤害后移除全部剑意',
+    id: 'trait.yangjianshu', name: '养剑术', quality: 5, cost: 16,
+    flavor: '匣中养剑蓄绝锋',
+    mechanics: scale => {
+      const val = fmtTraitNumber(30 * scale)
+      return `战斗中每 1 秒未造成直接伤害即获得 1 层「剑意」（持续 10 秒，叠层刷新）：每层使物理攻击提升 ${val}%、暴击提升 ${val}%、暴击伤害提升 ${val}%；造成直接伤害后散去全部剑意`
+    },
     buff: {
       buffId: 'buff.jianyi',
       name: '剑意',
@@ -1301,25 +1499,24 @@ export const TRAIT_DEFINITIONS: Readonly<Record<string, TraitMeta>> = Object.fre
     },
   },
   'trait.cangfeng': {
-    id: 'trait.cangfeng',
-    name: '藏锋',
-    quality: 4,
-    cost: 12,
-    description: '敛锷藏锋待天时。战斗中不再施展普通攻击，技能增幅提升 20%',
+    id: 'trait.cangfeng', name: '藏锋', quality: 4, cost: 12,
+    flavor: '敛锷藏锋待天时',
+    points: { skillBonusPoints: 20 },
+    mechanics: () => '战斗中不再施展普通攻击',
   },
   'trait.xueqihuadun': {
-    id: 'trait.xueqihuadun',
-    name: '血气化盾',
-    quality: 6,
-    cost: 20,
-    description: '燃血凝罡铸坚壁。开战及每 5 秒将超出 20% 最大生命值的当前气血视作受击扣除（计入受击反应），并按 100% 转化为战内永久护盾；战斗结束时将剩余护盾等量转化为治疗（受治疗增幅加成）',
+    id: 'trait.xueqihuadun', name: '血气化盾', quality: 6, cost: 20,
+    flavor: '燃血凝罡铸坚壁',
+    mechanics: scale => `开战及战斗中每 5 秒，将当前气血超出 20% 最大生命的部分视作受击伤害扣除（计入受击反应），并按 ${fmtTraitNumber(100 * scale)}% 转化为战内永久护盾；每波战斗结束时，剩余护盾等量转化为治疗（受治疗增幅加成）`,
   },
   'trait.shanshenbu': {
-    id: 'trait.shanshenbu',
-    name: '闪身步',
-    quality: 5,
-    cost: 15,
-    description: '足踏虚空避寒芒。闪避攻击时获得 1 层「移形」（持续 5 秒），每 3 秒最多触发一次（随特质等级反比例缩短，20 级缩至 1.5 秒）',
+    id: 'trait.shanshenbu', name: '闪身步', quality: 5, cost: 15,
+    flavor: '足踏虚空避寒芒',
+    mechanics: (_scale, level) => {
+      const clampedLv = Math.max(1, Math.min(20, Math.floor(level)))
+      const cd = Number((3.0 / (1.0 + (clampedLv - 1) / 19.0)).toFixed(2))
+      return `闪避攻击时获得 1 层「移形」（持续 5 秒），每 ${cd} 秒最多触发一次（随特质等级反比例缩短，20 级缩至 1.5 秒）`
+    },
     buff: {
       buffId: 'buff.yixing',
       name: '移形',
@@ -1327,7 +1524,20 @@ export const TRAIT_DEFINITIONS: Readonly<Record<string, TraitMeta>> = Object.fre
       evasionPostRatio: 1,
     },
   },
-})
+}
+
+/**
+ * 前端特质定义字典（结构镜像与服务端 CombatTraitRules、模拟器 TRAIT_LIST 逐位一致；
+ * description 由 buildTraitDescription 按一级数值自动生成，高等级经 formatTraitDescription 重算）。
+ */
+export const TRAIT_DEFINITIONS: Readonly<Record<string, TraitMeta>> = Object.freeze(
+  Object.fromEntries(
+    Object.entries(TRAIT_DEFINITION_INPUTS).map(([id, def]) => [
+      id,
+      Object.freeze({ ...def, description: buildTraitDescription(def, 1) }),
+    ]),
+  ),
+)
 /**
  * 根据角色境界等级计算当前特质点数容量上限（总纲 §7.12.1）：
  * 初始底座 5 点 + 每小境界 1 点 + 每境界阶段额外 1 点 + 每大境界额外 1 点。
@@ -1381,86 +1591,16 @@ export function getTraitLevelScale(level: number): number {
 }
 
 /**
- * 格式化特质当前等级的效果描述（动态计算 5% 缩放数值）
+ * 格式化特质当前等级的效果描述：韵文 + 机制数值按等级缩放重算
+ * （正向属性每级 +5% 线性成长，负向惩罚锁定不变，与服务端 AccumulateModifiers 同口径）。
  */
 export function formatTraitDescription(id: string, level = 1): string {
   const meta = TRAIT_DEFINITIONS[id]
   if (!meta) return ''
   if (level <= 1) return meta.description
-  const scale = getTraitLevelScale(level)
-  const number = (value: number) => Number(value.toFixed(2))
-  if (id === 'trait.chujian') return `开战后闪避提升 ${number(300 * scale)}%，持续 2 秒`
-  if (id === 'trait.yusuzebuda') return meta.description.replace('100%', `${number(100 * scale)}%`)
-  if (id === 'trait.woyaodashige') return meta.description.replace('10 点', `${number(10 * scale)} 点`)
-  if (id === 'trait.dantiaowang') return meta.description.replace('20 点', `${number(20 * scale)} 点`)
-  if (id === 'trait.xuyi') return meta.description.replace('实际伤害积为', `实际伤害的 ${number(100 * scale)}% 积为`)
-  if (id === 'trait.ranhun') return meta.description.replace('2%', `${number(2 * scale)}%`)
-  // 对数值进行 5% 缩放替换（如 10% -> 10.5%，10 秒 -> 10.5 秒）
-  if (id === 'trait.bukandaowo') {
-    const dur = (10 * scale).toFixed(1).replace(/\.0$/, '')
-    return `身遁虚无匿形迹。开战后获得隐身状态，气机消弭避开敌方视线，持续 ${dur} 秒`
-  }
-  if (id === 'trait.liweifanfou') {
-    const pct = Math.round(100 * scale)
-    return `不动如山撼未动。受到伤害时以坚韧气魄招引敌意，将所受之威的 ${pct}% 化为敌方瞩目`
-  }
-  if (id === 'trait.zhenfadashi') {
-    return `阵眼通玄御万象。阵法伤害提升 ${number(200 * scale)}%，技能与普攻增幅各降低 500 点`
-  }
-  if (id === 'trait.fufaji') {
-    const pts = number(400 * scale)
-    const cdPct = number((pts / (100 + pts)) * 100)
-    return `疾书神符若惊电。符箓冷却加速 ${pts} 点（冷却时间缩短 ${cdPct}%），符箓灵力消耗变为 400%，技能与普攻增幅各降低 500 点`
-  }
-  if (id === 'trait.fufapozhen') {
-    const val = number(10 * scale)
-    return `符芒破阵贯玄关。直接伤害型符箓可触发暴击，暴击提升 ${val}%、暴击伤害提升 ${val} 点`
-  }
-  if (id === 'trait.yangjianshu') {
-    const val = number(30 * scale)
-    return `匣中养剑蓄绝锋。战斗中每 1 秒未造成直接伤害获得 1 层「剑意」（持续 10 秒，叠层刷新），每层使物理攻击提升 ${val}%、暴击提升 ${val}%、暴击伤害提升 ${val} 点；造成直接伤害后移除全部剑意`
-  }
-  if (id === 'trait.xueqihuadun') {
-    const conv = number(100 * scale)
-    return `燃血凝罡铸坚壁。开战及每 5 秒将超出 20% 最大生命值的当前气血视作受击扣除（计入受击反应），并按 ${conv}% 转化为战内永久护盾；战斗结束时将剩余护盾等量转化为治疗（受治疗增幅加成）`
-  }
-  if (id === 'trait.shanshenbu') {
-    const clampedLv = Math.max(1, Math.min(20, Math.floor(level)))
-    const cd = Number((3.0 / (1.0 + (clampedLv - 1) / 19.0)).toFixed(2))
-    return `足踏虚空避寒芒。闪避攻击时获得 1 层「移形」（持续 5 秒），每 ${cd} 秒最多触发一次（随特质等级反比例缩短，20 级缩至 1.5 秒）`
-  }
-  // 普通数值特质：按正则将正向百分比提取并缩放（双刃剑惩罚锁定不放大）
-  return meta.description.replace(/([+-])?(\d+(?:\.\d+)?)%/g, (match, prefix, numStr, offset, fullStr) => {
-    const val = Number.parseFloat(numStr)
-    if (Number.isNaN(val)) return match
-
-    // 获取当前百分比修饰的前置短语（向前回溯至最近的标点符号或句首）
-    const prefixText = fullStr.slice(0, offset)
-    const lastPunctIndex = Math.max(
-      prefixText.lastIndexOf('。'),
-      prefixText.lastIndexOf('、'),
-      prefixText.lastIndexOf('，'),
-      prefixText.lastIndexOf('；'),
-      prefixText.lastIndexOf(';')
-    )
-    const clause = lastPunctIndex >= 0 ? prefixText.slice(lastPunctIndex + 1) : prefixText
-
-    // 双刃剑惩罚锁定不放大：显式负号、降低/减少/削弱/扣除、受到伤害增加/承伤增加等
-    const isPenalty =
-      prefix === '-' ||
-      clause.includes('降低') ||
-      clause.includes('减少') ||
-      clause.includes('削弱') ||
-      clause.includes('扣除') ||
-      clause.includes('受到') ||
-      clause.includes('承伤')
-
-    if (isPenalty) return match
-
-    const scaled = (val * scale).toFixed(1).replace(/\.0$/, '')
-    return `${prefix ?? ''}${scaled}%`
-  })
+  return buildTraitDescription(meta, level)
 }
+
 
 /**
  * 已装配特质展示视图：attributes.traits（装配 ID 序）× traitLevels（已解锁等级表）

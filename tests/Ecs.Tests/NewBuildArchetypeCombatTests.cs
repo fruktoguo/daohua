@@ -279,7 +279,7 @@ public sealed class NewBuildArchetypeCombatTests
         player.Resources.MaxManapoints = resolved.MaxManapoints;
         player.Resources.Manapoints = resolved.MaxManapoints;
 
-        // 主动术法槽装配剑符、怒焰符、定神符；普通消耗品栏装配神行符、隐身符
+        // 主动术法槽装配血剑符、怒焰符、定神符；普通消耗品栏装配神行符、隐身符
         player.Loadout.AbilitySlots.Clear();
         player.Loadout.AbilitySlots.Add(new(null, 1));
         player.Loadout.AbilitySlots.Add(new("item.jian-talisman", 1));
@@ -336,20 +336,21 @@ public sealed class NewBuildArchetypeCombatTests
         Assert.Equal(12.0, battle.Player.Buffs.Single(b => b.BuffId == "buff.yinshen").ExpiresAtSeconds, 9);
 
         var events = new SimulationEngine.SimulationEventTail();
-        // 首轮满蓝：符法·疾使符箓耗蓝 ×4，神行符(20%) + 隐身符(40%) + 剑符(40%) 恰好耗尽 100% 灵力（验证 ×4 耗蓝门禁）
+        // 首轮满蓝：符法·疾使符箓耗蓝 ×4，神行符(20%) + 隐身符(40%) + 怒焰符(40%) 恰好耗尽 100% 灵力；
+        // 血剑符改祭当前气血不占灵力，同轮随怒焰符一并触发（验证 ×4 耗蓝门禁与气血代价通道）
         var spentFirst = ActionExecutionRules.ActivateInstantConsumables(player, catalog, wallet, start, events, liveState: battle);
-        Assert.Equal(3, spentFirst.Count);
+        Assert.Equal(4, spentFirst.Count);
         Assert.Equal(0.0, player.Resources.Manapoints, 6);
         Assert.Equal(12.0, battle.Player.Buffs.Single(b => b.BuffId == "buff.yinshen").ExpiresAtSeconds, 9);
         Assert.Equal(10.0, battle.Player.EffectiveStats.ActionSpeedPoints, 9);
         Assert.Equal(start.ToUnixTimeMilliseconds() / 1000.0 + 12.0, player.Combat.TalismanCooldowns["item.jian-talisman"], 6);
 
-        // 补满灵力后触发剩余两张术法槽符箓：怒焰符(40%) + 定神符(20%) = 消耗 60% 灵力，剩余 40%
+        // 补满灵力后仅剩定神符可施（血剑符、怒焰符首轮已触发进入冷却）：定神符(20%) 消耗，剩余 80%
         player.Resources.Manapoints = resolved.MaxManapoints;
         battle.Player.Manapoints = resolved.MaxManapoints;
         var spentSecond = ActionExecutionRules.ActivateInstantConsumables(player, catalog, wallet, start, events, liveState: battle);
-        Assert.Equal(2, spentSecond.Count);
-        Assert.Equal(resolved.MaxManapoints * 0.4, player.Resources.Manapoints, 6);
+        Assert.Single(spentSecond);
+        Assert.Equal(resolved.MaxManapoints * 0.8, player.Resources.Manapoints, 6);
         Assert.True(battle.Enemies[0].BuffStacks(CombatTraitRules.RanhunBuffId) >= 14);
         Assert.True(battle.Enemies[1].BuffStacks(CombatTraitRules.RanhunBuffId) >= 14);
 

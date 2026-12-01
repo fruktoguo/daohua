@@ -203,12 +203,14 @@ public sealed record ActionYield(
     double? AmountMax = null);
 
 /// <summary>
-/// 即时打击类消耗品的打击规格（雷击符）：扣除自身灵力后对当前主要敌人造成一次无命中/暴击掷点的技能伤害。
+/// 即时打击类消耗品的打击规格（雷击符/血剑符）：扣除自身灵力或气血后对当前主要敌人造成一次无命中/暴击掷点的技能伤害。
 /// </summary>
 /// <param name="ManaCostRatio">灵力消耗占上限比率。</param>
 /// <param name="ManaDamageRatio">伤害中按灵力上限折算的部分。</param>
 /// <param name="SpellAttackRatio">伤害中按法攻折算的部分。</param>
 /// <param name="Element">打击元素（决定攻方增伤与守方减伤的元素通道）。</param>
+/// <param name="HitpointDamageRatio">伤害中按自身最大生命折算的部分（对标雷击符的灵力上限折算）。</param>
+/// <param name="HitpointCostRatio">气血消耗占当前气血比率（按当前值而非上限折算；「符法·疾」灵力消耗惩罚不波及本通道）。</param>
 public sealed record ConsumableStrike(
     double ManaCostRatio,
     double ManaDamageRatio,
@@ -220,7 +222,9 @@ public sealed record ConsumableStrike(
     string TargetType = "targetEnemy",
     double RanhunBaseStacks = 0,
     double RanhunSpellAttackRatio = 0,
-    JsonElement? OnHitBuff = null);
+    JsonElement? OnHitBuff = null,
+    double HitpointDamageRatio = 0,
+    double HitpointCostRatio = 0);
 
 /// <summary>
 /// 持续/自动消耗品对各行动类型提供的权威效果定义。
@@ -1239,7 +1243,9 @@ public sealed class GameDataCatalog
                     targetType,
                     JsonRead.Number(strikeProperty, "ranhunBaseStacks"),
                     JsonRead.Number(strikeProperty, "ranhunSpellAttackRatio"),
-                    onHitBuff);
+                    onHitBuff,
+                    JsonRead.Number(strikeProperty, "hitpointDamageRatio"),
+                    JsonRead.Number(strikeProperty, "hitpointCostRatio"));
             }
             var stackableSlotCount = 0;
             if (consumableProperty.TryGetProperty("stackableSlotCount", out var stackableSlotCountProperty)
@@ -1695,8 +1701,12 @@ public sealed class GameDataCatalog
                     !double.IsFinite(consumable.GatheringMultiplier) || consumable.GatheringMultiplier <= 0 ||
                     !double.IsFinite(consumable.AlchemyMultiplier) || consumable.AlchemyMultiplier <= 0 ||
                     consumable.Strike is { } strike && (
-                        !double.IsFinite(strike.ManaCostRatio) || strike.ManaCostRatio <= 0 ||
+                        // 祭出代价：灵力（占上限）与气血（占当前值）至少其一为正，两通道均不得为负。
+                        !double.IsFinite(strike.ManaCostRatio) || strike.ManaCostRatio < 0 ||
+                        !double.IsFinite(strike.HitpointCostRatio) || strike.HitpointCostRatio < 0 ||
+                        strike.ManaCostRatio <= 0 && strike.HitpointCostRatio <= 0 ||
                         !double.IsFinite(strike.ManaDamageRatio) || strike.ManaDamageRatio < 0 ||
+                        !double.IsFinite(strike.HitpointDamageRatio) || strike.HitpointDamageRatio < 0 ||
                         !double.IsFinite(strike.SpellAttackRatio) || strike.SpellAttackRatio < 0 ||
                         !Enum.IsDefined(strike.Element) || consumable.IsContinuous)))
                 throw new DomainException(DomainErrorCode.InvalidArgument, "物品定义无效。");

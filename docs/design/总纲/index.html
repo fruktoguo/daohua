@@ -1551,7 +1551,7 @@ $$\text{强化总倍率} = 1.05^{\text{强化等级}} \quad (\text{每级指数�
 
 ### 4.3.1 追忆副本专属核心装备品阶跃迁与机制被动规约
 - **品阶比同级野外特殊装备高 1 阶**：追忆副本产出的通关独占材料与专属核心装备，其品阶（`tier` / `quality`）统一比同等级段野外精英/妖王稀有特殊装备**高出 1 个品阶**（Lv.12/16 段由黄品 Q2 `1.15×` 升至**玄品 Q3 `1.35×`**，Lv.24/30 段由玄品 Q3 `1.35×` 升至**地品 Q4 `1.60×`**），白板预算严格按新品阶倍率重算，同时遵守同部位通用特殊属性继承律。
-- **专属机制特效固定参数（不随强化二次缩放）**：追忆装备附带的机制被动比率、冷却与叠层数恒定不变，仅通过人物面板有效攻防（AD / AP / 护甲 / 法抗）自然享受装备强化收益：
+- **专属机制特效固定参数（不随强化二次缩放）**：追忆装备附带的机制被动比率、冷却与叠层数恒定不变，仅通过人物面板有效攻防（AD / AP / 护甲 / 法抗）自然享受装备强化收益；凡机制被动授予 Buff，外部成长同样只能表现为层数变化或本次授予持续时间变化，不得改变每层效果值（见 [第七篇](./07-战斗数值与内视规约.md) §7.9.5.2）：
   1. **伥虎镇魂佩**（`equipment.changhu-pendant`，Lv.12 饰品，Q3 玄品，预算 37 点）—— **【恶雷】**：直接攻击命中且暴击时，对目标额外造成一次 `100% AD + 50% AP` 的木属性术法伤害；固定冷却 `5.0` 秒（不受冷却缩减影响，单次群攻对首个暴击目标触发）。
   2. **金背撼岳甲**（`equipment.golden-ape-cloak`，Lv.16 衣服，Q3 玄品，预算 70 点）—— **【坚决 / 参天决意】**：受到任意非自伤伤害且存活时获得 `1` 层【坚决】（每层提升 `1%` 物理护甲与 `1%` 法术抗性，战内后段乘区软着陆，持续至本波战斗结束，上限 `30` 层）；叠满 `30` 层时获得战内永久状态【参天决意】，此后每次行动完成（普攻出手完成或主动技能吟唱完成）时，对所有存活敌方单位造成一次 `20% 物理护甲 + 20% 法术抗性` 的土属性物理伤害。
   3. **星陨镇灵冠**（`equipment.starfall-crown`，Lv.24 头盔，Q4 地品，预算 51 点）—— **【星陨】**：每波战斗开始 `10.0` 秒后（穿戴者存活），对所有存活敌方单位造成一次 `200% AD + 100% AP` 的火属性物理伤害，并施加 `⌊20% AD + 10% AP⌋`（保底 `1` 层）的燃烧（`buff.ranhun`）。
@@ -1775,7 +1775,7 @@ $$T(N) = T_0 \times \left( 1 + 0.30 \times (N - 1) \right)$$
 | **破阵子** | `ability.pozhen-melody` | **T2 叩天门** | 符箓 (`talisman`) | 无 (`none`) | 60.0s | 5.0s | 50.0 MP | 全体友方 | 蓄力施展全队战阵增益：全体存活友方伤害提升 **40%**（总增伤乘区），持续 **10.0s** |
 | **甘露** | `ability.ganlu` | **T1 凡胎** | 五行 (`fiveElements`) | 水 (`water`) | 20.0s | 1.5s | 20.0 MP | 生命值百分比最低的队友 | 为生命值百分比最低的存活队友施加 10.0s「甘露」回血增益（`buff.ganlu`）：**每层每秒恢复 1 点气血**（独立 1 秒网格通道，`hpRegenPerSecond: 1.0`，不改写面板 5 秒自动回复属性）；**层数 = `max(1, floor((1 + 施法者术法攻击 × 8% × 等级成长 × (1 + 技能增幅点数/100)) × (1 + 治疗增幅点数/100)))`**（`spellAttackStackPercent: 0.08`，基础 1 层 + 百分比额外层数，总层数受施法者治疗增幅独立乘区放大并向下取整，不改变每层回血量；保底 1 层）；叠层采用 `maxKeep` 策略（不可重复且无上限：取历史最高层数与新层数较大值，刷新持续时间，杜绝多人无限续杯滚雪球） |
 | **潮汐** | `ability.tide` | **T1 进阶** | 五行 (`fiveElements`) | 水 (`water`) | **0.0s (0CD)** | 3.0s | 10.0 MP | 全体敌方 | 引动水灵浪涌：造成 **`50% AP + 10`** 水系法术群攻伤害；持续站桩重炮输出，潮汐之灵掉落秘籍/残卷 |
-| **跃迁** | `ability.yueqian` | **T2 叩天门** | 符箓 (`talisman`) | 无 (`none`) | 24.0s | 3.0s | 50.0 MP | 全体友方 | 为全体存活友方施加 1 层、持续 **5.0s** 的位移增益「移形」（`buff.yixing`，`resetOnWave: true`、`maxStacks: 99`；重复授予叠层并刷新持续时间，只要层数 ≥1 即固定提供 2× 闪避与伤害型技能 2× 命中，单次施放伤害型技能消耗 1 层，默认 `self buff-stacks == 0 buff.yixing` 时触发） |
+| **跃迁** | `ability.yueqian` | **T2 叩天门** | 符箓 (`talisman`) | 无 (`none`) | 24.0s | 3.0s | 50.0 MP | 全体友方 | 为全体存活友方同时施加两种持续 **5.0s** 的增益：①固定添加 **3 层**位移增益「移形」（`buff.yixing`，`resetOnWave: true`、`maxStacks: 99`、`noLevelGrowth: true`；只要层数 ≥1 即固定提供 2× 闪避与伤害型技能 2× 命中，单次施放伤害型技能消耗 1 层）；②添加基础 **20 层**「行进速率」（`buff.xingjin-sulv`，`resetOnWave: true`、`maxStacks: 99`；每层固定 **+1 点行动速度**即 +1% 行动速度，显式 `baseStacks` 纯固定层数按 §7.9.5.2 通用规则随 `等级成长 × 技能增幅` 折算并最终向上取整，单层效果值恒定不缩放）。两者重复授予均叠层至上限并按「保高不降」刷新持续时间，默认 `self buff-stacks == 0 buff.yixing` 时触发 |
 | **火焰风暴** | `ability.huoyan-fengbao` | **T2 叩天门** | 五行 (`fiveElements`) | 火 (`fire`) | 18.0s | 3.0s | 30.0 MP | 全体敌方 | 唤起焚天火风：对全体存活敌方造成 **`100% AP + 50`** 火系术法群攻伤害，并对命中且存活的敌方附加 **`max(1, floor((max(0, AP) × 技能增幅 × 20% + 5) × 等级成长))`** 层「燃烧」（`buff.ranhun`，复用既有 5.0s 火灼 Buff：每层每秒 1 点火法威力、可叠层刷新到期且与「燃魂」特质同池互通） |
 | **天雷破** | `ability.tianlei-po` | **T2 叩天门** | 五行 (`fiveElements`) | 木 (`wood`) | 18.0s | 2.0s | 20.0 MP | 至多 2 名敌方 (`maxTargets: 2`) | 从存活敌方中依威胁抽取至多 **2** 个目标，造成 **`110% AP + 50`** 木系术法伤害，并对命中且存活目标附加持续 **5.0s** 的「麻痹」（`buff.mabi`，`noLevelGrowth: true`、`resetOnWave: true`、`maxStacks: 99`）：每层闪避后段乘区 −20%（`evasionPostRatio: -0.2`）、化解后段乘区 −20%（`parryPostRatio: -0.2`）且行动速度点数 −10（`actionSpeedPoints: -10.0`） |
 | **灼心** | `ability.zhuoxin` | **T2 叩天门** | 五行 (`fiveElements`) | 火 (`fire`) | 20.0s | 2.0s | 20.0 MP | 单体敌方 | 零直伤火毒咒印：对单体敌方执行命中检定（`damageRatio = 0`、`flatDamage = 0`），命中且目标存活时附加 **`max(1, floor((max(0, AP) × 技能增幅 × 50% + 10) × 等级成长))`** 层「燃烧」（`buff.ranhun`，持续 5.0s、每层每秒 1 点火法威力、与「燃魂」及「火焰风暴」同池叠加并刷新到期） |
@@ -1798,8 +1798,9 @@ $$T(N) = T_0 \times \left( 1 + 0.30 \times (N - 1) \right)$$
    - 一次批量只针对同一种 `itemId`；**扣减前先按钱包快照校验持有量**，不足整笔拒绝并返回 `INSUFFICIENT_ITEM`（扣减与习得在同一经济事务中原子提交或整体回滚）。
    - 单次 `quantity` 上限 1e12 本且不得超过当前持有量；超出按 `INVALID_QUANTITY` 拒绝。
 5. **等级成长推导规则**：
-   - 全部技能数值项每级 **+2.0% 线性成长**：`LevelGrowth = 1 + 0.02 × (Lv − 1)`——伤害倍率、固定伤害、治疗量与支援数值（`threatGain`、Buff 增伤/免伤/威胁增幅/每秒威胁等点数及固定回复）同式；
-   - 时长与叠层上限不成长。
+   - 全部技能直接结算数值项每级 **+2.0% 线性成长**：`LevelGrowth = 1 + 0.02 × (Lv − 1)`——伤害倍率、固定伤害、治疗量与直接支援数值（如 `threatGain`）同式；
+   - 技能授予 Buff 的可变数值遵循 [第七篇](./07-战斗数值与内视规约.md) §7.9.5.2「层数化铁律」：等级成长与技能增幅只允许折算为授予层数/动态层数或本次授予持续时间，Buff 每层效果值恒定；不得直接放大 Buff 的增伤/免伤/威胁增幅/每秒威胁/固定回复等单层数值。
+   - 叠层上限、周期网格与触发机制不成长；持续时间仅在设计中显式声明为强度轴时，才可随等级延长本次授予时长。
 
 ## 5.3 内功心法体系（10 门内功心法）
 
@@ -1861,7 +1862,11 @@ $$T(N) = T_0 \times \left( 1 + 0.30 \times (N - 1) \right)$$
    - 具体功法落地时**以整洁好记、符合玩家心智为最高优先级**，可在理论基准上下适度取整，不机械死抠零头（例如 T3 Q3 玄阶玄品理论标尺为 1152%，首门玄门正宗心法《玄元一气功》采用六合同修全维均等方案，直接整洁取整为六维各 200% / 总和 1200% 翻倍，且无常驻 passive 效果，纯粹以强大的潜能倍率彰显高阶底蕴）。
 5. **秘籍/残卷物品**：每门内功按 §5.2 同规范配 `item.tome.<id>` / `item.fragment.<id>`；投放途径（掉落/坊市/引导）由后续任务统一规划。
 6. **历史归类清理**：嘲讽/清平乐/破阵子三门曾以 `internal` 过渡归类，随真内功落地统一改回 `discipline: "spell"`——`internal` 门类自此只收经验调整型被动心法。
-7. **文案纯仙侠风味红线（严禁带出游戏术语）**：所有功法、心法、秘籍、残卷的剧情介绍与悬浮描述，必须保持纯正沉浸的仙侠世界观风味，**绝对禁止出现“六维”等现代游戏系统术语**；统一使用“周天百骸、形神兼修、内外浑融、根基道基”等修仙语境进行沉浸表达。
+7. **功法与特质文案双层规约（适用于全部技能、内功、特质及关联 Buff 状态）**：玩家可见的实体说明严格分离为**风味韵文层**与**机制说明层**两层，严禁互相侵蚀：
+   - **风味韵文层（配表 `description` 字段唯一职责）**：一行至两句点题韵文，只承载仙侠意境与技能气质。韵文意象**鼓励自然呼应机制**（如「一剑贯星斗，余势仍未休」暗合击杀连锁、「怒喝惊四野，引敌向吾身」暗合嘲讽引怪），但**严禁书写机制条款**——不得出现条件分支（「若身负××则……」）、不得出现具体数值、不得出现效果枚举，此类内容一律移交机制层表达。物品类（秘籍/装备）韵文后可换行附一句外观/来历叙述，同样禁止机制条款。
+   - **机制说明层（自动生成优先）**：技能机制叙述由前端 `describeAbility` 按配表结构化字段（伤害倍率/固定值/层数构成/目标类型/Buff 授予/资源消耗）**自动拼装生成**，数值永远与配表逐位一致，调表零文案维护成本；机制特质的特殊机制（代码硬编码、无法从结构化字段推导者）允许手写机制文本，但必须集中于单一文件管理、数值参数化插值（含特质每级 +5% 等级成长缩放），并在注释中锚定对应结算代码入口。严禁任何形式的「配表调数值、文案手工追」双轨失真路径。
+   - **术语红线**：机制层的属性措辞必须使用游戏内既有的玩家向统一口径（物理攻击、术法攻击、增伤、免伤、闪避、命中、暴击、行动速度等内视面板词汇），**绝对禁止暴露开发侧系统术语**——「六维」「乘区」「点数通道」「Buff ID」「PostRatio」「NonLinear」等词永不出现在玩家可见文本中；涉及点数类数值时按效果折算为玩家可理解的百分比或倍数表述。
+   - **历史债务警示**：T3 批次技能（斩玉/瞬闪/破军/天罡断岳等）曾将机制条款以古风修辞混写入 `description`，造成与自动生成机制文本双重叙述、相互矛盾，属本规约明确禁止的反模式；新增技能验收时必须逐条核对两层分离。
 
 <!-- FILE:06-持续消耗品机制与生活制造体系.md -->
 # 第六篇 持续消耗品机制与生活制造体系
@@ -2394,13 +2399,15 @@ $$\text{最终灵力消耗} = \text{manaCost（配表点数）}$$
 
 ### 7.7.3 三大对抗机制与触发概率公式 (常数 $K = 100.0$)
 
-**对抗数值而非固定百分比**：命中、闪避、暴击、免爆、破招、化解全部为「点数」属性，触发概率由**攻防双方点数**与常数 $K=100$ 共同决定，形如 $\frac{\text{我方点数}}{\text{我方点数} + \text{对方点数} + 100}$；不存在写死的百分比面板。双方等点数时概率低于 $50\%$ 并随总点数渐近逼近 $50\%$——常数项是收敛阻尼，数值膨胀天然不溢出，每点边际收益递减。
+**对抗数值而非固定百分比**：命中、闪避、暴击、免爆、破招、化解全部为「点数」属性，触发概率由**攻防双方点数**与常数 $K=100$ 共同决定；不存在写死的百分比面板。除「闪避 vs 命中」采用根号慢尾曲线（见第 1 条）外，暴击/免爆与破招/化解仍形如 $\frac{\text{我方点数}}{\text{我方点数} + \text{对方点数} + 100}$——双方等点数时概率低于 $50\%$ 并随总点数渐近逼近 $50\%$，常数项是收敛阻尼，数值膨胀天然不溢出，每点边际收益递减。
 
-1. **闪避 vs 命中对抗 (先判定是否被闪避)**：
-   攻击发起时，系统优先判定守方是否成功闪避：
-   $$\text{闪避概率} = \frac{\text{守方闪避}}{\text{守方闪避} + \text{攻方命中} + 100.0}$$
+1. **闪避 vs 命中对抗 (先判定是否被闪避；根号慢尾曲线)**：
+   攻击发起时，系统优先判定守方是否成功闪避。记完成破招/化解翻倍与战斗经验对抗修正（§7.7.6）后的等效闪避为 $E$、等效命中为 $A$，先取无量纲比值 $r = \dfrac{E}{2A + 100}$：
+   $$\text{闪避概率} = \frac{r^3}{1 + 0.5\,r^2\sqrt{r} + r^3}\quad(E \le 0 \text{ 时取 } 0)$$
+   - **设计意图**：前期低属性时分母由常数项 $1$ 主导、闪避概率 $\approx r^3$，新手必中保护不变；中后期同等对抗（$E \approx A$，$r \to 0.5$）闪避率压制在约 $9\%\sim10\%$（几乎不闪避）；$r = 1$（$E = 2A+100$）时精确 $40\%$，半闪点（$50\%$）上移至 $r \approx 1.222$；高闪避端 $1 - P \approx \dfrac{0.5}{\sqrt{r}}$——以平方根速率**缓慢**逼近 $100\%$（「根号慢尾」），闪避流天花板显著高于三次方快消式，闪避优势方堆属性始终保有可观边际收益；
+   - **双端位级一致实现**：`2.0 × A` 为 2 的幂精确乘、`sqrt` 双端均为 IEEE-754 正确舍入、全程无 `pow`；为防 $r^3$ 极端溢出 `Infinity/Infinity = NaN`，采用数学等价倒数稳定式固定操作次序——`hitTerm = 2.0 × A + 100.0`、`r = E / hitTerm`、`sqrtR = √r`、`invR3 = 1.0 / (r·r·r)`、闪避概率 $= \dfrac{1.0}{(1.0 + 0.5/\text{sqrtR}) + \text{invR3}}$（$r = 0$ 时分母为 $+\infty$ 自然得 $0$）；命中判定仍为 `roll >= 闪避概率`；
    - **闪避成功**：本次攻击完全落空，造成 0 伤害；
-   - **闪避失败 (即命中)**：进入后续伤害与暴击减免结算。$0$ 闪避对 $0$ 命中时闪避率为 $0\%$ (默认必中)。
+   - **闪避失败 (即命中)**：进入后续伤害与暴击减免结算。$E \le 0$ 时闪避率为 $0\%$（默认必中，含 $0$ 闪避对 $0$ 命中）。
 
 2. **暴击 vs 免爆对抗**：
    命中后判定是否触发暴击：
@@ -2767,13 +2774,16 @@ $$\text{最终灵力消耗} = \text{manaCost（配表点数）}$$
 
 #### 7.9.5.2 施法者属性与动态层数加成
 
+**Buff 可变数值层数化铁律（上位核心设定；层数/时长双轴）**：凡通过 Buff 实现的数值增减（无论正向增益还是负向减益，负向减益的“提升”指惩罚绝对幅度增大），其强度随技能等级、特质等级、装备特效、施法者面板或其他外部成长提升时，提升量只有两条合法出口：①增加 Buff 层数（含固定层数、动态派生层数、层数消耗或衰减）；②延长本次授予的持续时间。`Effects[]` 中每个通道的 `Value` 必须恒为该 Buff 固定不变的一层基础量子，禁止在授予或刷新时按任何外部等级/成长系数重新缩放。合法形态是「每层效果固定 × 层数变化」（如 `Stacks = floor(基数 × Growth)`）或「每层效果固定 × 本次授予时长变化」；非法形态是 `Value = base × LevelScale` 或 `value × effectGrowth`。若强度不能被整数层精确表达，必须先重设更小的每层量子、层数派生公式与取整规则，不得用小数层或缩放单层数值绕过。“本次添加的持续时间”指本次授予动作自身的 `durationSeconds`：重复授予仍按既有叠层与「保高不降」规则合并；时长成长必须逐项显式设计，且不得借时长轴修改周期网格、触发频率或其他机制参数。固定状态型/开关型效果（位移次数、隐身威胁压制、固定控制比率等）不属于可变数值成长，默认不随等级放大；叠层上限、冷却、触发条件与周期网格等机制参数不得以任何形式承载 Buff 数值强度成长，如设计确需变化，必须作为独立机制条款单列，且不得替代或绕过“层数/本次授予时长”双轴。
+
 技能 Buff 支持根据施法者即时面板属性动态推导施加层数（如 `spellAttackStackPercent`）：
 - **法攻百分比层数**：$\text{Stacks} = \max(1, \lfloor (1 + \text{caster.Stats.SpellAttack} \times \text{spellAttackStackPercent} \times \text{AbilityLevelGrowth} \times (1 + \text{SkillBonusPoints}/100)) \times (1 + \text{caster.EffectiveStats.Effects.HealingBonusPoints}/100) \rfloor$（基础 1 层 + 百分比额外层数，总层数受施法者治疗增幅独立乘区放大，向下取整，保底 1 层）；
-- **成长归属**：所有层数派生通道（法攻百分比、双抗百分比、已损气血阈值）都共享乘区 $\text{Growth} = \text{AbilityLevelGrowth} \times (1 + \text{SkillBonusPoints}/100)$，成长只提升层数，Buff 每层效果量保持配置基础值，不再另乘等级成长。
+- **成长归属与双轴出口**：所有层数派生通道（法攻百分比、双抗百分比、已损气血阈值）都共享乘区 $\text{Growth} = \text{AbilityLevelGrowth} \times (1 + \text{SkillBonusPoints}/100)$，成长只提升层数或本次授予持续时间，Buff 每层效果量保持配置基础值，不再另乘等级成长；未显式声明时长成长的 Buff 不因等级自动延长。
 - **其他层数派生来源**（同样遵循「层数承载数值、Buff 只存每层基础量」）：
   - `resistancePerStack` + `resistanceStackRatio`：$\text{Stacks} = 1 + \lfloor (\text{Defense} + \text{MagicResistance}) \times \text{resistanceStackRatio} \times \text{Growth} / \text{resistancePerStack} \rfloor$（碎罡·煞力：双抗总和 ×30%，基础 1 层）；
   - `missingHitpointsPerStack`：$\text{Stacks} = \lfloor (\text{MaxHitpoints} - \text{Hitpoints}) \times \text{Growth} / \text{missingHitpointsPerStack} \rfloor$，**随血线动态重算**（罡锋：每损失 5 点生命 1 层），满血为 0 层且 Buff 惰性存在不下线；授予时把 $\text{missingHitpointsPerStack} / \text{Growth}$ 作为等效阈值写入 Buff，后续重算沿用同一成长口径；
-  - 派生来源同表并存时按 `missingHitpointsPerStack` → `spellAttackStackPercent` → `resistancePerStack` 顺序取首个命中；均未配置为基础 1 层。
+  - `baseStacks` 纯固定层数：显式配置 `baseStacks` 且三类动态派生均未命中时，固定层数本身就是 Buff 强度承载量，按 $\text{Stacks} = \lceil \text{baseStacks} \times \text{Growth} \rceil$ 折算，**最终总层数向上取整**（如「行进速率」基础 20 层、每层固定 +1 行动速度）；标记 `noLevelGrowth: true` 的固定状态/次数型 Buff 仍豁免该成长。`baseStacks` 与 `spellAttackStackPercent` / `resistancePerStack` 同配时仅作固定起始基底，不单独重复缩放；
+  - 派生来源同表并存时按 `missingHitpointsPerStack` → `spellAttackStackPercent` → `resistancePerStack` → `baseStacks` 顺序取首个命中；均未配置为基础 1 层。
 - **多 Buff 授予**：技能可配置 `buffs[]` 数组一次授予多个战内 Buff（碎罡同时授予「碎罡」「煞力」与「罡锋」）；单 `buff` 对象为兼容形态，两者共用同一授予与校验路径。
 - **回复周期分通道**：面板自动回复（`hpRegen`/`mpRegen`）沿 5 秒网格（`TickSeconds = 5`）落账；技能授予的「每层每秒 N 血」走独立的 1 秒网格通道（`hpRegenPerSecond`），**不得**折算成面板 `hpRegen`——折算会让 Buff 到期后面板值语义残留，且与「每秒」的实际跳血次数不符。10 秒「甘露」（11 层）按每秒通道在 2/3/4/5/6/7/8/9/10/11 各跳 11 点，共 10 跳 110 血；若折算成 `hpRegen = 22`，5 秒网格只会跳 2 次共 110 血但集中在 5s/10s 两点，中途血线不同。
 - **到期边界归属**：Buff 的到期时刻（`ExpiresAtSeconds = 授予时钟 + duration`）属于生效区间闭区间，该边界上的周期效果必须照常结算，结算完成后才剔除 Buff。即「甘露」在 10.0s 到期时，第 10.0s 的每秒跳血仍按完整层数入账。若先剔除再结算，到期点恰好压在网格上会整跳丢失。
@@ -2782,32 +2792,32 @@ $$\text{最终灵力消耗} = \text{manaCost（配表点数）}$$
 
 Buff 的数值效果不再以平铺 record 字段承载，统一收敛为**效果通道（key/value）载荷**：`Effects = [(BuffEffectChannel, Value)]`。同一载荷形态被四类 Buff 载体共享——战内 `CombatBuffState`、跨波携带 `CombatBuffCarry`、组队定格 `ActionSustainedBuff`、战外持久 `ActiveBuff`（互转退化为载荷引用直传）；属性百分比修饰（`statRatios`，键空间开放）保留为并列字典通道，战外折算消费、战内结算本期不消费。
 
-**通道注册表（`BuffEffectRegistry`，单点真源）**——每个通道声明五项元数据：`ConfigKey`（配表 JSON 键名，与既有键完全同名，**配表零改动**）、`StackMode`（`PerStack` 值×层数 / `Instance` 值即总值）、`GrowsWithLevel`（授予时是否乘等级成长）、`TickGroup`（周期结算网格：无 / 5s 回复 / 1s tick，驱动自然边界调度标记）、`OutOfCombatPanel`（战外面板折算目标）。当前 26 通道：
+**通道注册表（`BuffEffectRegistry`，单点真源）**——每个通道声明四项元数据：`ConfigKey`（配表 JSON 键名，与既有键完全同名，**配表零改动**）、`StackMode`（`PerStack` 值×层数 / `Instance` 值即总值）、`TickGroup`（周期结算网格：无 / 5s 回复 / 1s tick，驱动自然边界调度标记）、`OutOfCombatPanel`（战外面板折算目标）。注册表不再声明“是否吃等级成长”——在 §7.9.5.2 层数化铁律下，任何通道值都不得乘技能等级、特质等级、装备特效或技能增幅等外部成长；需要成长的 Buff 必须把成长折算进层数。当前 26 通道：
 
-| 通道 | ConfigKey | 叠层 | 吃成长 | 结算接入点 |
-| :--- | :--- | :--- | :--- | :--- |
-| `HpRegen` / `MpRegen` | `hpRegen` / `mpRegen` | PerStack | 是 | 5 秒网格回复 |
-| `HpRegenPostRatio` / `MpRegenPostRatio` | `hpRegenPostRatio` / `mpRegenPostRatio` | PerStack | 是 | 5 秒网格回复后段乘区 |
-| `HpRegenPerSecond` | `hpRegenPerSecond` | PerStack | 是 | 1 秒网格独立回血（不折入面板 hpRegen） |
-| `ThreatPerSecondMaxHpPoints` | `threatPerSecondMaxHpPoints` | PerStack | 是 | 1 秒网格威胁成长 |
-| `AttackSpeedPoints` | `attackSpeedPoints` | PerStack | 是 | 普攻读条攻速除数 |
-| `AttackPower` / `Accuracy` / `Critical` | `attackPower` / `accuracy` / `critical` | PerStack | 是 | `EffectiveStats` 攻方折叠（每层线性） |
-| `DamageBonusPoints` | `damageBonusPoints` | PerStack | 是 | 总增伤 Linear 乘区（与面板同乘区合并） |
-| `DamageAbsorptionPoints` | `damageAbsorptionPoints` | PerStack | 是 | 总免伤 NonLinear 收口（与面板同乘区合并） |
-| `ResistancePoints` | `resistancePoints` | **Instance** | **否** | 双抗乘区（正增负破防，逐实例累加后统一乘算，不随层数放大） |
-| `ThreatPoints` | `threatPoints` | PerStack | 是 | 有效威胁乘区（§7.8.1） |
-| `Evasion` | `evasion` | PerStack | 是 | 闪避固定值 |
-| `EvasionPostRatio` | `evasionPostRatio` | PerStack | 否 | 闪避后段乘区（走 `SoftRatio` 软着陆：+100% 即 `×2.0`，-100% 即 `÷2.0` 总值减半；「移形」单实例标记固定不随层数放大，「麻痹」每层 `-0.2` 叠 5 层为 `-1.0` 即闪避减半） |
-| `ActionSpeedPoints` / `CriticalDamagePoints` / `HealingBonusPoints` | `actionSpeedPoints` / `criticalDamagePoints` / `healingBonusPoints` | PerStack | 是 | 行动读条、暴击倍率与主动治疗 |
-| `FireSpellDamagePerSecond` | `fireSpellDamagePerSecond` | PerStack | 是 | 1 秒网格火属性术法持续伤害，来源随 Buff 保存 |
-| `ParryPostRatio` | `parryPostRatio` | PerStack | 否 | 化解后段乘区（走 `SoftRatio` 软着陆：正 `1+x`、负 `1/(1+\|x\|)`；如「麻痹」每层 `-0.2`，5 层合计 `-1.0` 使最终化解 `×0.5` 减半，永不归零） |
-| `DecayStacksPerSecond` | `decayStacksPerSecond` | **Instance** | **否** | 1 秒网格自动减层通道（先结算当刻减伤/属性或周期效果，再逐实例扣减层数、降至 ≤0 剔除；如「势不可挡」5 层每秒 −1 层） |
-| `AttackPowerPostRatio` | `attackPowerPostRatio` | PerStack | 否 | 物理攻击后段百分比乘区（`SoftRatio` 软着陆；如「剑意」每层 `+0.30`） |
-| `CriticalPostRatio` | `criticalPostRatio` | PerStack | 否 | 暴击点数后段百分比乘区（`SoftRatio` 软着陆；如「剑意」每层 `+0.30`） |
-| `DefensePostRatio` | `defensePostRatio` | PerStack | 否 | 物理护甲后段百分比乘区（`SoftRatio` 软着陆；如「坚决」每层 `+0.01`） |
-| `MagicResistancePostRatio` | `magicResistancePostRatio` | PerStack | 否 | 法术抗性后段百分比乘区（`SoftRatio` 软着陆；如「坚决」每层 `+0.01`） |
+| 通道 | ConfigKey | 叠层 | 结算接入点 |
+| :--- | :--- | :--- | :--- |
+| `HpRegen` / `MpRegen` | `hpRegen` / `mpRegen` | PerStack | 5 秒网格回复 |
+| `HpRegenPostRatio` / `MpRegenPostRatio` | `hpRegenPostRatio` / `mpRegenPostRatio` | PerStack | 5 秒网格回复后段乘区 |
+| `HpRegenPerSecond` | `hpRegenPerSecond` | PerStack | 1 秒网格独立回血（不折入面板 hpRegen） |
+| `ThreatPerSecondMaxHpPoints` | `threatPerSecondMaxHpPoints` | PerStack | 1 秒网格威胁成长 |
+| `AttackSpeedPoints` | `attackSpeedPoints` | PerStack | 普攻读条攻速除数 |
+| `AttackPower` / `Accuracy` / `Critical` | `attackPower` / `accuracy` / `critical` | PerStack | `EffectiveStats` 攻方折叠（每层线性） |
+| `DamageBonusPoints` | `damageBonusPoints` | PerStack | 总增伤 Linear 乘区（与面板同乘区合并） |
+| `DamageAbsorptionPoints` | `damageAbsorptionPoints` | PerStack | 总免伤 NonLinear 收口（与面板同乘区合并） |
+| `ResistancePoints` | `resistancePoints` | **Instance** | 双抗乘区（正增负破防，逐实例累加后统一乘算，不随层数放大） |
+| `ThreatPoints` | `threatPoints` | PerStack | 有效威胁乘区（§7.8.1） |
+| `Evasion` | `evasion` | PerStack | 闪避固定值 |
+| `EvasionPostRatio` | `evasionPostRatio` | PerStack | 闪避后段乘区（走 `SoftRatio` 软着陆：+100% 即 `×2.0`，-100% 即 `÷2.0` 总值减半；「移形」单实例标记固定不随层数放大，「麻痹」每层 `-0.2` 叠 5 层为 `-1.0` 即闪避减半） |
+| `ActionSpeedPoints` / `CriticalDamagePoints` / `HealingBonusPoints` | `actionSpeedPoints` / `criticalDamagePoints` / `healingBonusPoints` | PerStack | 行动读条、暴击倍率与主动治疗 |
+| `FireSpellDamagePerSecond` | `fireSpellDamagePerSecond` | PerStack | 1 秒网格火属性术法持续伤害，来源随 Buff 保存 |
+| `ParryPostRatio` | `parryPostRatio` | PerStack | 化解后段乘区（走 `SoftRatio` 软着陆：正 `1+x`、负 `1/(1+\|x\|)`；如「麻痹」每层 `-0.2`，5 层合计 `-1.0` 使最终化解 `×0.5` 减半，永不归零） |
+| `DecayStacksPerSecond` | `decayStacksPerSecond` | **Instance** | 1 秒网格自动减层通道（先结算当刻减伤/属性或周期效果，再逐实例扣减层数、降至 ≤0 剔除；如「势不可挡」5 层每秒 −1 层） |
+| `AttackPowerPostRatio` | `attackPowerPostRatio` | PerStack | 物理攻击后段百分比乘区（`SoftRatio` 软着陆；如「剑意」每层 `+0.30`） |
+| `CriticalPostRatio` | `criticalPostRatio` | PerStack | 暴击点数后段百分比乘区（`SoftRatio` 软着陆；如「剑意」每层 `+0.30`） |
+| `DefensePostRatio` | `defensePostRatio` | PerStack | 物理护甲后段百分比乘区（`SoftRatio` 软着陆；如「坚决」每层 `+0.01`） |
+| `MagicResistancePostRatio` | `magicResistancePostRatio` | PerStack | 法术抗性后段百分比乘区（`SoftRatio` 软着陆；如「坚决」每层 `+0.01`） |
 
-生命周期与派生元数据（`durationSeconds`/`maxStacks`/`stackPolicy`/`resetOnWave`/`noLevelGrowth`/`baseStacks`/`skipIfHasYixing`/`missingHitpointsPerStack`/`spellAttackStackPercent`/`resistancePerStack`+`resistanceStackRatio`）不是数值通道，保留强类型字段，不进注册表。其中 `noLevelGrowth: true` 使该 Buff 数值与层数均不随技能等级与技能增幅放大；`baseStacks` 为 `spellAttackStackPercent` 与 `resistancePerStack` 提供固定起始基底（缺省 1）；`skipIfHasYixing: true` 表示当施法者起手已持有「移形」时跳过授予该自我 Buff。
+生命周期与派生元数据（`durationSeconds`/`maxStacks`/`stackPolicy`/`resetOnWave`/`noLevelGrowth`/`baseStacks`/`skipIfHasYixing`/`missingHitpointsPerStack`/`spellAttackStackPercent`/`resistancePerStack`+`resistanceStackRatio`）不是数值通道，保留强类型字段，不进注册表。其中 `noLevelGrowth: true` 只豁免该 Buff 的层数派生成长（技能等级与技能增幅不再提高授予/动态层数）；Buff 每层效果值本来就恒定，不存在再用该标记豁免“数值成长”的语义。`baseStacks` 在 `spellAttackStackPercent` 与 `resistancePerStack` 派生中提供固定起始基底（缺省 1）；在无动态派生的纯固定层数 Buff 中作为强度基底按 §7.9.5.2 成长折层并向上取整；`skipIfHasYixing: true` 表示当施法者起手已持有「移形」时跳过授予该自我 Buff。
 
 **聚合缓存**：每个战斗单位维护按通道索引的聚合数组（`BuffTotals`，一次遍历按列表序累加——与逐字段求和逐位同序，战斗结算数值不变）与「存在 5s/1s 网格通道」标记；`EffectiveStats` 折叠面板脏标记缓存。缓存失效点封闭于既有函数：授予/替换、到期剔除、已损气血层数重算、跨波重注入、快照恢复、开战特质授予、战外 Buff 注入、换面板。
 
@@ -3003,7 +3013,7 @@ $$Experience \mathrel{+}= \text{credited};\quad Foundation \mathrel{+}= amp - \t
 | **地品** | 符法·破阵 | `trait.fufapozhen` | 12 点 | 符箓可触发暴击；暴击提升 10%、暴击伤害 +10 点（每级 +5%） |
 | **玄品** | 符法·天罡 | `trait.fufatiangang` | 8 点 | 符箓造成的伤害 +30 点（`talismanDamageBonusPoints: 30`，每级 +5%） |
 | **天品** | 符法·天命 | `trait.fufatianming` | 16 点 | 主动术法槽位可装配符箓（全栏同名互斥、无吟唱瞬发）；符箓造成的伤害 +10 点（每级 +5%） |
-| **天品** | 养剑术 | `trait.yangjianshu` | 16 点 | 战斗中每秒未造成直接伤害获得 1 层「剑意」（`buff.jianyi`，最多持续 10 秒，获层刷新时长；每层物理攻击 +30%、暴击 +30%、暴击伤害 +30 点，每级 +5%），普攻或伤害型技能结算后散去全部剑意 |
+| **天品** | 养剑术 | `trait.yangjianshu` | 16 点 | 战斗中每秒未造成直接伤害获得 1 层「剑意」（`buff.jianyi`，最多持续 10 秒，获层刷新时长；每层物理攻击 +30%、暴击 +30%、暴击伤害 +30 点；单层值固定，等级成长只能转化为层数或获层节奏），普攻或伤害型技能结算后散去全部剑意 |
 | **地品** | 藏锋 | `trait.cangfeng` | 12 点 | 战斗中不再进行普通攻击（无可用技能时收剑待机）；技能增幅 +20 点（每级 +5%） |
 | **灵阶** | 血气化盾 | `trait.xueqihuadun` | 20 点 | 每波开战第 0 秒及此后每 5 秒，将超出 20% 最大生命值的气血作为受击伤害扣除（触发蓄意等受击反应），按 100%（每级 +5%）转为战内永久护盾；每波战斗结束时将剩余护盾转为治疗（吃治疗增幅） |
 | **天品** | 闪身步 | `trait.shanshenbu` | 15 点 | 成功闪避敌方攻击时获得 1 层「移形」（5.0s），内置冷却基础 3.0 秒，随等级按反比例曲线缩短（20 级满级加速 100% 缩至 1.5 秒） |
@@ -3017,7 +3027,7 @@ $$Experience \mathrel{+}= \text{credited};\quad Foundation \mathrel{+}= amp - \t
 - 初见、隐身与条件属性 Buff 每波重建；蓄意、燃烧与移形每波清除（`ResetOnWave = true`）。**全系统所有 Buff 层数恒为非负整数**（写入与派生入口统一向下取整规整，严禁产生小数层数）。蓄意按单次实际扣血乘特质等级成长后向下取整（`floor(actual × scale + 1e-9)`）累积，未命中、零伤害或取整后为 0 时不累积；蓄意爆发不再累积蓄意、不触发其他命中反应。阈值严格为 `Stacks > MaxHitpoints`，先消费后伤害，不因主目标已被本次攻击击杀而取消其他目标的爆发。
 - **移形（`buff.yixing`）统一位移体系**：全部位移/闪现效果在回合时间轴中统一表现为「移形」Buff（基础时长 5.0 秒、叠层并按保高不降刷新到期，`MaxStacks = 99`，`ResetOnWave = true`）。移形固定提供 **+100% 闪避后段乘区（最终闪避 ×2）**，不随层数或技能等级叠加；施放**伤害型技能**时攻方命中固定 **×2**，并在该次技能结算完成后按技能次数消耗 **1 层**（连击/群攻无论命中几次均只扣 1 层；普通攻击及治疗/纯辅助技能既不享受 2× 命中也不消耗「移形」）。携带「闪身步」（`trait.shanshenbu`）的单位每次成功闪避敌方攻击时，若距上次触发已满 `3.0 / (1 + (Lv - 1) / 19.0)` 秒，赋予自身 1 层 5.0 秒「移形」。
 - **战内永久护盾（`Shield`）与血气化盾闭环**：每个战斗单位持有独立非负护盾池 `Shield`（战内默认永久持续不衰减，波次结束或阵亡清零）。敌人攻击经抗性、分类增减伤、暴击、总免伤与固定增减伤结算后的伤害先抵扣 `Shield`，护盾耗尽后的溢出部分再扣减 `Hitpoints`；被护盾吸收的部分不计入「蓄意」实际扣血层数。「血气化盾」（`trait.xueqihuadun`）在每波开战第 0 秒及每 5 秒回复边界末，将超出 `20% 最大生命` 的气血以绕过自身护盾的自损受击结算扣除（正常累积「蓄意」与「力微饭否」受击威胁，不触发反伤），并按 `100% × 等级成长` 注入 `Shield`；每波战斗结束时将存活持有者的剩余 `Shield` 按 `100% × (1 + 治疗增幅/100)` 转化为生命恢复后清零。
-- **养剑蓄势与藏锋止戈（`trait.yangjianshu` / `trait.cangfeng`）**：携带「养剑术」的存活单位在每个 `1.0s` 自然网格检查：若距上次造成普攻/伤害技能直伤满 1 秒（含开战未出手及技能长吟唱期间），获得 1 层持续 10.0s 的「剑意」（`buff.jianyi`，每层物攻后段 `+30%`、暴击后段 `+30%`、暴击伤害 `+30` 点，均乘特质等级成长）；一旦完成普攻或伤害型技能动作结算且实际打出伤害，立即散去全部「剑意」并记录直伤时刻。携带「藏锋」的单位在无可用技能时不再执行普通攻击，改为推进至最近技能就绪边界或下一整秒复查边界。
+- **养剑蓄势与藏锋止戈（`trait.yangjianshu` / `trait.cangfeng`）**：携带「养剑术」的存活单位在每个 `1.0s` 自然网格检查：若距上次造成普攻/伤害技能直伤满 1 秒（含开战未出手及技能长吟唱期间），获得 1 层持续 10.0s 的「剑意」（`buff.jianyi`，每层物攻后段 `+30%`、暴击后段 `+30%`、暴击伤害 `+30` 点；单层值固定，特质等级成长只能转化为层数或获层节奏，不得放大单层数值）；一旦完成普攻或伤害型技能动作结算且实际打出伤害，立即散去全部「剑意」并记录直伤时刻。携带「藏锋」的单位在无可用技能时不再执行普通攻击，改为推进至最近技能就绪边界或下一整秒复查边界。
 - **符法四特质与术法槽装符（`trait.fufaji` / `fufapozhen` / `fufatiangang` / `fufatianming`）**：符箓（`subCategory = talisman`）独立走 `TalismanDamageBonusPoints` 乘区（直伤威力与怒焰符燃烧层数同享加成，并实时投影至前端物品悬浮面板）；「符法·疾」为符箓注入 `400 × 等级成长` 点冷却加速（NonLinear 曲线，Lv1 冷却 ×0.20）并将符箓 `manaCostRatio` 放大至 4.0×；「符法·破阵」使直伤符箓走攻守暴击对抗与暴伤乘区；「符法·天命」允许 1~N 号主动术法槽装配符箓，与自动物品栏共用全栏同名互斥、无吟唱瞬发、按物品 ID 共享触发条件与独立冷却，卸下该特质时自动清退术法槽内已装符箓。
 - **剑与心（`trait.jianyuxin`）主目标重选**：装备「剑与心」且施法者于起手结算时拥有「移形」的情况下，任意伤害型技能的主要目标选择跳过仇恨加权（`EffectiveThreat`），改用同确定性随机数槽从全部存活敌方中等概率随机选取（包括 `allEnemies` 群体技能的 `picked[0]` 主目标），使依赖主目标的后续效果（如 `蓄意` 主目标真伤）跟随此次随机主目标结算。
 - **斩玉 → 踏云条件切态**：`ability.zhanyu` 起手结算时若自身拥有「移形」，切换为「踏云」态将目标拓展为全体存活敌方（`allEnemies`），享受本技能 2× 命中并在施放后消耗 1 层「移形」，日志展示为 `{{ability:ability.zhanyu|踏云}}`（悬停卡片与技能熟练度经验仍归属 `ability.zhanyu`）。
@@ -3028,7 +3038,7 @@ $$Experience \mathrel{+}= \text{credited};\quad Foundation \mathrel{+}= amp - \t
 - 燃烧（`buff.ranhun`）仅由直接火属性攻击施加（含 `trait.ranhun` 触发及「火焰风暴」命中直附，每层每秒 1 点火法威力、持续 5 秒、同池叠层刷新到期），零实际扣血（特质触发）或目标已阵亡不施加。叠层单一 Buff，最后施加者承担后续伤害归属；使用已有整秒自然边界，在到期同刻先跳伤再移除。周期威力走常规火属性术法增减伤链，不再次施加燃烧或触发命中反应；可积蓄意。来源身份与层数、到期一同保存，恢复不得丢失归属。
 - **火神（`trait.huoshen`）全伤转火边界**：携带「火神」的单位发起常规攻击（普攻、主动与连锁技能）、雷击符类即时伤害消耗品、阵盘受击反击（天雷/血煞阵盘）及「蓄意」触发时的非主目标物理溅射，在严格保留 `DamageKind`（物理/术法）不变的前提下，五行属性统一转化为 `CombatElement.Fire`，按现行管线吃火属性增伤（含火神自身 +10% 起步加成）与受击方火减伤/抗性，并正常联动「燃魂」（含转火后的阵盘受击反击）。「蓄意」主目标真实伤害仍跳过护甲、常规增减伤、暴击与固定增减伤规则（仅模拟器按元素统计记为火属性）；装备反伤（`DamageReflect`）维持按受击伤害百分比直接扣血、不走增减伤且不触发燃魂的原规则。正项火属性增伤随特质等级按 `1 + 0.05 × (Lv - 1)` 成长。
 - 欲速则不达在共享最终扣血入口裁决，覆盖普攻、技能、即时打击、反伤与持续伤害；记录实际扣血供特质读取，保留既有统计的减免后伤害口径。治疗惩罚作用于主动治疗与生命汲取，不改变自动回复。
-- 正向机制数值按 `1 + 0.05 × (Lv-1)` 成长：初见提升闪避增幅、欲速提升行动速度、人数 Buff 提升每层点数；蓄意提升积蓄速率、燃魂提升施加比例，避免层数与每层威力双重成长。负面 -100 点、持续时间、人数条件、释放阈值与每层燃烧威力固定。既有隐身时长成长规则保持。
+- 正向机制数值按 `1 + 0.05 × (Lv-1)` 成长时，若落点是 Buff 可变数值，必须只转化为层数、层数派生速率、层数获得节奏或本次授予持续时间；初见闪避、欲速行动速度、人数条件 Buff 与剑意等数值型 Buff 的单层效果值恒定为 Lv1 基础量子，严禁按特质等级放大。蓄意提升积蓄速率、燃魂提升施加比例是正确范式——成长只改变层数，每层威力固定；隐身时长成长也是合法范式——成长只延长本次授予持续时间，不改变隐身威胁压制值。负面 -100 点、人数条件、释放阈值与每层燃烧威力固定。
 - 面板随战透传特质等级；Buff 快照新增来源单位标识。真实伤害单独统计输出与承伤，不计入物理、术法或减免列；对应存档标签升级至 v41、数据库内容版本升级至 v48，SQL 迁移只推进可缺省字段的标签，不重写战斗载荷。
 
 ### 7.12.4 特质等级成长与觉醒石规约
@@ -3058,7 +3068,8 @@ $$Experience \mathrel{+}= \text{credited};\quad Foundation \mathrel{+}= amp - \t
      - 正向增益按 $1 + 0.05 \times (\text{Lv} - 1)$ 线性提升；
      - **负面惩罚（生命/双防/闪避削减、造成全伤害降低、承伤增加等）固定不变**，杜绝升级带来负反馈。
    - **机制特质等级成长**：
-     - `trait.bukandaowo`（看不到我）：开战隐身持续时长每级提升 5%：
+     - **Buff 落点硬约束**：机制特质成长落点为 Buff 可变数值时，只准改变层数、获层节奏、动态派生层数或本次授予持续时间，禁止改变每层效果值；详见 §7.9.5.2。
+     - `trait.bukandaowo`（看不到我）：开战隐身持续时长每级提升 5%，属于合法的“本次授予持续时间”强度轴，隐身威胁压制值不变：
        $$\text{Duration} = 10 \times [1 + 0.05 \times (\text{Lv} - 1)] \text{ 秒}$$
      - `trait.liweifanfou`（力微饭否）：受到伤害转化为自身威胁的比率点数每级提升 5%：
        $$\text{ThreatOnTakenPoints} = 100 \times [1 + 0.05 \times (\text{Lv} - 1)]$$
@@ -3075,6 +3086,10 @@ $$Experience \mathrel{+}= \text{credited};\quad Foundation \mathrel{+}= amp - \t
    - 点击卡片进行勾选/取消勾选装配，实时演算当前占用与剩余容量；
    - 超出当前境界容量上限的未勾选特质自动禁用并提示「特质点数不足」；
    - 点击「保存装配」向服务端发送 `trait.set` 命令，服务端经单写者原子校验并持久化；当前战斗沿用入场定格特质，新装配在下一场战斗入场时统一生效。
+4. **特质文案双层规约**（与 [第五篇](./05-技能神通与秘籍残卷体系.md) §5.3.3 第 7 条功法文案双层规约同构）：
+   - **风味韵文层**：每个特质一句点题韵文（如「骨壮筋强撼岳峦」「匣中养剑蓄绝锋」），严禁写入机制条款与数值；
+   - **机制说明层**：基础数值特质（Q1~Q5 属性类）的百分比词条由结构化 `StatRatios`/`Points` 数据**自动生成**并按当前特质等级缩放显示（每级 +5% 线性成长，双刃剑负向惩罚锁定不放大）；机制特质（看不到我/蓄意/燃魂/闪身步等硬编码机制）允许手写机制文本，但必须数值参数化、集中单一文件管理，并锚定 §7.12.3.1 统一结算口径——手写文本与代码结算语义逐条对齐，等级成长规则（哪些数值成长、哪些锁定）必须写清；
+   - 特质描述中的点数类数值按玩家向效果口径表述（如「行动速度 +100 点」写为「行动速度提升 100%」（NonLinear 除数下读条 ×0.5），减伤点数按承伤反比例折算），禁止暴露「乘区」「点数通道」等开发术语。
 
 ## 7.13 本地战斗预演与实战同源规约
 
@@ -4960,6 +4975,8 @@ ComputeNode -> Ecs + Domain（ECS 执行环境，无宿主/存储）
 | 普攻间隔 | `AttackIntervalSeconds` | wire 下发毫秒 `attackIntervalMilliseconds` |
 | 威胁 | `Threat`/`ThreatBonusPoints` | 仇恨值与增幅点数 |
 | 特质 | `CombatantStats.Traits`（`trait.*` ID 集合） | 常驻特殊效果标识：三分流（属性/常驻修饰/条件触发），见 §7.12 |
+| Buff 可变数值层数化 | `CombatBuffState.Stacks` / `BuffEffect.Value` | 上位铁律：外部成长只改变层数/动态派生层数或本次授予持续时间，`Value` 恒为一层固定基础量子，禁止按等级系数放大（§7.9.5.2） |
+| Buff 效果通道 | `BuffEffectChannel` / `BuffEffectRegistry` | Buff 数值载荷的 key/value 通道注册表；通道声明叠层方式、周期网格与战外折算，不再声明“吃等级成长”（§7.9.5.3） |
 | 受击涨威胁点数 | `CombatEffectProfile.ThreatOnTakenPoints` | 受击时按原始伤害 ×点数/100 累积自身威胁（力微饭否=100） |
 | 五行 | `CombatElement` | Metal/Wood/Water/Fire/Earth/None |
 | 伤害大类 | `CombatDamageKind` | Physical/Spell |
@@ -5235,12 +5252,12 @@ ComputeNode -> Ecs + Domain（ECS 执行环境，无宿主/存储）
 
 ## 20.2 符箓谱系与符法联动
 
-符箓为**战斗通用栏即时消耗品**（`usableInActionTypes=["combat"]`，`subCategory="talisman"`，基础冷却统一 60 秒，无吟唱；装备特质 `trait.fufatianming` 时亦可装入主动术法槽，全栏同名符箓互斥）。符箓不吃技能增幅，统一受 `TalismanDamageBonusPoints`（符箓技艺每级 +1 点及符法特质加成）放大直伤威力与怒焰符燃烧层数，并实时展示于物品悬浮详情面板；持有 `trait.fufaji` 时冷却乘 `100/(100 + 400×等级成长)`、灵力消耗 ×4.0；**直伤符箓**（雷击符、剑符等含直伤项的打击符箓）施放时参与纯**命中/闪避对抗**（含双方战斗经验对抗修正 `ApplyCombatExperienceContest`，公式 `roll >= evasion / (evasion + accuracy + 100)`，走独立确定性随机通道 `26`，**不参与破招/化解**），未命中时照常消耗符箓与灵力并进入冷却、造成 0 伤害且不触发暴击与燃魂等命中后反应（定神符、怒焰符等非直伤施加型符箓以及触发前提已为有效命中的天雷/血煞阵盘反击仍不额外掷命中）；持有 `trait.fufapozhen` 时命中的直伤符箓参与暴击对抗与暴伤乘算。制造售价严格遵循「原材料卖店总价 × 2.0」与线性耗时模型（T1 20s / T2 26s）：
+符箓为**战斗通用栏即时消耗品**（`usableInActionTypes=["combat"]`，`subCategory="talisman"`，基础冷却统一 60 秒，无吟唱；装备特质 `trait.fufatianming` 时亦可装入主动术法槽，全栏同名符箓互斥）。符箓不吃技能增幅，统一受 `TalismanDamageBonusPoints`（符箓技艺每级 +1 点及符法特质加成）放大直伤威力与怒焰符燃烧层数，并实时展示于物品悬浮详情面板；持有 `trait.fufaji` 时冷却乘 `100/(100 + 400×等级成长)`、灵力消耗 ×4.0（仅作用于灵力通道，气血祭出代价不放大）；**直伤符箓**（雷击符、血剑符等含直伤项的打击符箓）施放时参与纯**命中/闪避对抗**（含双方战斗经验对抗修正 `ApplyCombatExperienceContest`，公式 `roll >= r³ / (1 + 0.5r²√r + r³)`，其中 `r = evasion / (2 × accuracy + 100)`（根号慢尾曲线，同总纲 §7.7.3 第 1 条），走独立确定性随机通道 `26`，**不参与破招/化解**），未命中时照常消耗符箓与祭出代价（灵力或气血）并进入冷却、造成 0 伤害且不触发暴击与燃魂等命中后反应（定神符、怒焰符等非直伤施加型符箓以及触发前提已为有效命中的天雷/血煞阵盘反击仍不额外掷命中）；持有 `trait.fufapozhen` 时命中的直伤符箓参与暴击对抗与暴伤乘算。制造售价严格遵循「原材料卖店总价 × 2.0」与线性耗时模型（T1 20s / T2 26s）：
 
 - **雷击符**（`item.leiji-talisman` / `talisman.draw-leiji`，T1 Lv.1）：`桃木晶×3`，20s，回收价 180；耗蓝 `5%`，单体木系术法伤害 `20% MaxMP + 200% AP`。
 - **神行符**（`item.shenxing-talisman` / `talisman.draw-shenxing`，T1 Lv.6）：`桃木晶×3 + 晨露×2`，20s，回收价 212；耗蓝 `5%`，赋予自身 60s「神行」（`buff.shenxing`，行动速度 +10 点，单层保高刷新）。
 - **定神符**（`item.dingshen-talisman` / `talisman.draw-dingshen`，T1 Lv.10）：`桃木晶×3 + 破碎灵核×2`，20s，回收价 228；耗蓝 `5%`，对当前最高威胁敌人施加 5 层、持续 5s 的「麻痹」（`buff.mabi`，每层闪避 `-20%`、化解 `-20%`、行动速度 `-10` 点，合计闪避与化解软着陆减半、行动速度 `-50` 点）。
-- **剑符**（`item.jian-talisman` / `talisman.draw-jian`，T2 Lv.18）：`灵松晶×3 + 残魄灵符×1`，26s，回收价 580；耗蓝 `10%`，单体金系物理伤害 `320% AD + 30`。
+- **血剑符**（`item.jian-talisman` / `talisman.draw-jian`，T2 Lv.18）：`灵松晶×3 + 残魄灵符×1`，26s，回收价 580；祭出耗气血 `5% 当前气血`（不占灵力，「符法·疾」×4 惩罚不波及气血通道），单体金系物理伤害 `320% AD + 30 + 20% MaxHP`。
 - **怒焰符**（`item.nuyan-talisman` / `talisman.draw-nuyan`，T2 Lv.18）：`灵松晶×3 + 火羽×2`，26s，回收价 612；耗蓝 `10%`，对全体存活敌人施加 `floor((10% AP + 10) × (1 + 符箓伤害增幅/100))` 层「燃烧」（`buff.ranhun`，持续 5s）。
 - **隐身符**（`item.yinshen-talisman` / `talisman.draw-yinshen`，T2 Lv.20）：`灵松晶×3 + 伴灵精华×1`，26s，回收价 692；耗蓝 `10%`，赋予自身 10s「隐身」（`buff.yinshen`，威胁增幅 `-100` 点，与看不到我同源且剩余时长保高不降）。
 

@@ -45,7 +45,7 @@ export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
         items: [
           '追忆副本专属装备全面升级并实装四大专属特效：{{item:equipment.changhu-pendant|伥虎镇魂佩}}与 {{item:item.qingyun-secret-crystal|青云秘晶}}、{{item:equipment.golden-ape-cloak|金背撼岳甲}}与 {{item:item.boundary-spirit-shard|断界灵魄晶}} 升为玄品，{{item:equipment.starfall-crown|星陨镇灵冠}}与 {{item:item.starfall-astral-core|星陨玄核}}、{{item:equipment.wuyin-spirit-sword|雾隐青冥剑}}与 {{item:item.wumeng-sword-soul|剑冢凝魄石}} 升为地品并按新品阶重配白板属性；同步赋予【恶雷】（暴击追加木属性术法伤害，固定 5 秒冷却）、【坚决 / 参天决意】（受击叠双抗，满 30 层后每次行动触发全敌土属性物理反震）、【星陨】（开战 10 秒陨落全敌火伤并附 {{buff:buff.ranhun|燃烧}}）与【青冥剑意】（开战即获 5 层 {{buff:buff.jianyi|剑意}}）四项装备特效。',
           '炼丹新增三档瞬间回复生命丹药：{{item:item.huiyuan-powder|回元散}}（1 级，瞬回 300% 自动回血量）、{{item:item.xumai-balm|续脉膏}}（9 级，400%）与 {{item:item.dahuan-pill|大还丹}}（18 级，500%）；均按角色战时有效生命自动回复并受治疗加成增幅，固定 60 秒冷却，默认气血不高于 70% 时自动服用。',
-          '拓展战斗流派体系：新增 {{trait:trait.zhenfadashi|阵法大师}}、{{trait:trait.fufaji|符法·疾}}、{{trait:trait.fufapozhen|符法·破阵}}、{{trait:trait.fufatiangang|符法·天罡}}、{{trait:trait.fufatianming|符法·天命}}、{{trait:trait.yangjianshu|养剑术}}、{{trait:trait.cangfeng|藏锋}}、{{trait:trait.xueqihuadun|血气化盾}}、{{trait:trait.shanshenbu|闪身步}} 九项先天特质，新增 {{ability:ability.gangqi-huti|罡气护体}}、{{ability:ability.benglie|迸裂}}、{{ability:ability.tiangang-duanyue|天罡断岳}} 三门功法（附对应秘籍残卷），新增 {{item:item.shenxing-talisman|神行符}}、{{item:item.dingshen-talisman|定神符}}、{{item:item.jian-talisman|剑符}}、{{item:item.nuyan-talisman|怒焰符}}、{{item:item.yinshen-talisman|隐身符}} 五张战斗符箓及战内护盾机制。',
+          '拓展战斗流派体系：新增 {{trait:trait.zhenfadashi|阵法大师}}、{{trait:trait.fufaji|符法·疾}}、{{trait:trait.fufapozhen|符法·破阵}}、{{trait:trait.fufatiangang|符法·天罡}}、{{trait:trait.fufatianming|符法·天命}}、{{trait:trait.yangjianshu|养剑术}}、{{trait:trait.cangfeng|藏锋}}、{{trait:trait.xueqihuadun|血气化盾}}、{{trait:trait.shanshenbu|闪身步}} 九项先天特质，新增 {{ability:ability.gangqi-huti|罡气护体}}、{{ability:ability.benglie|迸裂}}、{{ability:ability.tiangang-duanyue|天罡断岳}} 三门功法（附对应秘籍残卷），新增 {{item:item.shenxing-talisman|神行符}}、{{item:item.dingshen-talisman|定神符}}、{{item:item.jian-talisman|血剑符}}、{{item:item.nuyan-talisman|怒焰符}}、{{item:item.yinshen-talisman|隐身符}} 五张战斗符箓及战内护盾机制。',
           '新增练气 18 级与筑基 30 级两套共 14 件生活技艺进阶装备（效率提升 20% 与 30%）；强化类技艺工具新增固定强化成功率加成（1 级、18 级、30 级分别提供 +3%、+5%、+7%，与强化消耗品加算并受高阶成功率上限约束）。',
           '对弈斗地主脱离组队迁入「同道 → 对弈」独立子页，开放凡阶至帝阶八档全局跨队匹配、十倍底注验资托管与实时匹配人数显示。',
           '全服十二排行榜新增专属国风图腾，任一个人榜前 50 名修士将在传音聊天展示最高排名徽标；道友攻略详情与编辑页支持一键分享至传音频道，点击即可直达阅读。',
@@ -54,7 +54,7 @@ export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
       {
         category: 'balance',
         items: [
-          '直伤型战斗符箓接入命中与闪避检定：{{item:item.leiji-talisman|雷击符}}、{{item:item.jian-talisman|剑符}} 改为参与纯命中与闪避对抗（计入双方战斗经验修正，不参与破招与化解），未命中时仍消耗符箓、灵力并进入冷却；{{item:item.tianlei-formation-disk|天雷阵盘}}、{{item:item.xuesha-formation-disk|血煞阵盘}} 反击及 {{item:item.dingshen-talisman|定神符}}、{{item:item.nuyan-talisman|怒焰符}} 保持不变。',
+          '直伤型战斗符箓接入命中与闪避检定：{{item:item.leiji-talisman|雷击符}}、{{item:item.jian-talisman|血剑符}} 改为参与纯命中与闪避对抗（计入双方战斗经验修正，不参与破招与化解），未命中时仍消耗符箓、灵力并进入冷却；{{item:item.tianlei-formation-disk|天雷阵盘}}、{{item:item.xuesha-formation-disk|血煞阵盘}} 反击及 {{item:item.dingshen-talisman|定神符}}、{{item:item.nuyan-talisman|怒焰符}} 保持不变。',
           '「身家」展示、组队门槛与对应排行榜口径暂切换为「道行」，按境界、根基、战斗装备等级与强化、携带功法与特质综合折算修士战力积累。',
           '同道斗法与战斗升级为双阵营完全对称同刻结算，支持同刻出手互杀判平；微调一阶头部与腿部防具的攻防属性配比，并调优 {{trait:trait.shanshenbu|闪身步}}（天品 15 点）、{{trait:trait.xueqihuadun|血气化盾}}（灵阶 20 点）与 {{trait:trait.fufatiangang|符法·天罡}}（玄品 8 点）的品阶与消耗。',
         ],

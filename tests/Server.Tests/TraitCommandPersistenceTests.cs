@@ -134,7 +134,7 @@ public sealed class TraitCommandPersistenceTests
         var rejected = await runtime.ExecuteAsync(playerId, "loadout.replace", loadoutPayload, 0, Guid.NewGuid());
         Assert.False(rejected.Success);
 
-        // 2. 装配「符法·天命」后，术法槽可装配剑符，并自动将消耗品栏同物品槽清空互斥
+        // 2. 装配「符法·天命」后，术法槽可装配血剑符，并自动将消耗品栏同物品槽清空互斥
         var equipTrait = await runtime.ExecuteAsync(playerId, "trait.set",
             JsonSerializer.SerializeToElement(new { traitIds = new[] { CombatTraitRules.FufatianmingTraitId } }),
             0, Guid.NewGuid());

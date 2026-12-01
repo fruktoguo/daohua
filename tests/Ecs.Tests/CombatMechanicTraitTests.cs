@@ -384,7 +384,7 @@ public sealed class CombatMechanicTraitTests
         var yueqian = catalog.Abilities["ability.yueqian"];
         var zhanyu = catalog.Abilities["ability.zhanyu"];
 
-        // 1. 盟友施放「跃迁」：3s 后全体友方获得 5s「移形」（固定 ×2 闪避），并在下一次决策点唤醒依赖 self buff-stacks>=1 buff.yixing 的慢攻队友。
+        // 1. 盟友施放「跃迁」：3s 后全体友方获得 5s「移形」（3 层固定次数、×2 闪避）与「行进速率」（20 层、每层 +1 行动速度点）。
         var yixingGateTrigger = TriggerJson("self", "buff-stacks", "greater-than-equal", 1, CombatTraitRules.YixingBuffId);
         var slowAllyStats = Stats(attack: 100, interval: 1.6) with { Evasion = 10, MaxManapoints = 500, Accuracy = 1000 };
         var casterStats = Stats(attack: 10, interval: 100) with { Evasion = 15, MaxManapoints = 500 };
@@ -405,18 +405,22 @@ public sealed class CombatMechanicTraitTests
 
         var playerYixing = Assert.Single(alliedBattle.Player.Buffs, b => b.BuffId == CombatTraitRules.YixingBuffId);
         var allyYixing = Assert.Single(alliedBattle.PlayerAllies[1].Buffs, b => b.BuffId == CombatTraitRules.YixingBuffId);
-        Assert.Equal(1, playerYixing.Stacks);
+        Assert.Equal(3, playerYixing.Stacks);
+        Assert.Equal(3, allyYixing.Stacks);
         Assert.Equal(8.0, playerYixing.ExpiresAtSeconds, 8);
         Assert.Equal(20.0, alliedBattle.Player.EffectiveStats.Evasion, 8);
         Assert.Equal(30.0, alliedBattle.PlayerAllies[1].EffectiveStats.Evasion, 8);
+        Assert.Equal(20.0, alliedBattle.Player.BuffStacks("buff.xingjin-sulv"), 8);
+        Assert.Equal(20.0, alliedBattle.Player.EffectiveStats.ActionSpeedPoints, 8);
+        Assert.Equal(20.0, alliedBattle.PlayerAllies[1].EffectiveStats.ActionSpeedPoints, 8);
 
-        // 3.2s 普攻落刀决策被唤醒：player 立即起手斩玉（0.5s 吟唱），于 3.7s 触发切态「踏云」打全体 2 敌，且仅消耗 1 层移形。
+        // 3.2s 普攻落刀决策被唤醒：player 立即起手斩玉；行进速率使 0.5s 吟唱缩短为约 0.417s，随后触发切态「踏云」打全体 2 敌，且仅消耗 1 层移形。
         var followUp = CombatEventAdvanceSystem.AdvanceTo(alliedBattle, 3.8);
         var tayunHits = followUp.Events.Where(e => e.AbilityId == "ability.zhanyu").ToArray();
         Assert.Equal(2, tayunHits.Length);
         Assert.All(tayunHits, e => Assert.Equal("踏云", e.AbilityNameOverride));
-        Assert.DoesNotContain(alliedBattle.Player.Buffs, b => b.BuffId == CombatTraitRules.YixingBuffId);
-        Assert.Equal(10.0, alliedBattle.Player.EffectiveStats.Evasion, 8);
+        Assert.Equal(2, alliedBattle.Player.BuffStacks(CombatTraitRules.YixingBuffId));
+        Assert.Equal(20.0, alliedBattle.Player.EffectiveStats.Evasion, 8);
 
         // 2. 叠层刷新持续时间但保持固定 2× 闪避；普攻与治疗不消耗也不吃 2× 命中；多段伤害只消耗 1 层且 2× 命中等价于双倍面板命中。
         var healSkill = JsonDocument.Parse("""{"id":"ability.test-heal-yixing","category":"spell","effectType":"heal","healingRatio":1,"castMilliseconds":500,"cooldownMilliseconds":50000,"targetType":"self"}""").RootElement.Clone();
@@ -462,9 +466,32 @@ public sealed class CombatMechanicTraitTests
             Effects: [new BuffEffect(BuffEffectChannel.EvasionPostRatio, 1.0)]));
         CombatEventAdvanceSystem.AdvanceTo(refreshBattle, 3.1);
         var refreshed = Assert.Single(refreshBattle.Player.Buffs, b => b.BuffId == CombatTraitRules.YixingBuffId);
-        Assert.Equal(2, refreshed.Stacks);
+        Assert.Equal(4, refreshed.Stacks);
         Assert.Equal(8.0, refreshed.ExpiresAtSeconds, 8);
         Assert.Equal(20.0, refreshBattle.Player.EffectiveStats.Evasion, 8);
+        Assert.Equal(20.0, refreshBattle.Player.BuffStacks("buff.xingjin-sulv"), 8);
+        Assert.Equal(20.0, refreshBattle.Player.EffectiveStats.ActionSpeedPoints, 8);
+
+        // 3. 行进速率采用通用技能成长：最终总层数向上取整，每层效果值恒为 1 点；移形作为固定次数豁免成长。
+        foreach (var (level, expectedSpeedStacks) in new[] { (1, 20.0), (2, 21.0), (3, 21.0), (4, 22.0), (5, 22.0) })
+        {
+            var growthBattle = CombatEventAdvanceSystem.Start($"yueqian-growth-{level}", 11,
+                new CombatantTemplate(casterStats, [new SkillSlot(yueqian, Level: level, Triggers: [])]),
+                [new(enemyStats)]);
+            CombatEventAdvanceSystem.AdvanceTo(growthBattle, 3.1);
+            Assert.Equal(3.0, growthBattle.Player.BuffStacks(CombatTraitRules.YixingBuffId), 8);
+            Assert.Equal(expectedSpeedStacks, growthBattle.Player.BuffStacks("buff.xingjin-sulv"), 8);
+            Assert.Equal(expectedSpeedStacks, growthBattle.Player.EffectiveStats.ActionSpeedPoints, 8);
+        }
+
+        // 技能增幅作为同一通用乘区进入总层数：Lv1 +50% 时 ceil(20 × 1.5) = 30，移形仍为 3 层。
+        var skillBonusBattle = CombatEventAdvanceSystem.Start("yueqian-skill-bonus", 11,
+            new CombatantTemplate(casterStats with { SkillBonusPoints = 50 }, [new SkillSlot(yueqian, Level: 1, Triggers: [])]),
+            [new(enemyStats)]);
+        CombatEventAdvanceSystem.AdvanceTo(skillBonusBattle, 3.1);
+        Assert.Equal(3.0, skillBonusBattle.Player.BuffStacks(CombatTraitRules.YixingBuffId), 8);
+        Assert.Equal(30.0, skillBonusBattle.Player.BuffStacks("buff.xingjin-sulv"), 8);
+        Assert.Equal(30.0, skillBonusBattle.Player.EffectiveStats.ActionSpeedPoints, 8);
     }
 
     [Fact]
@@ -1109,7 +1136,7 @@ public sealed class CombatMechanicTraitTests
         Assert.Equal(5.0, battle.Enemies[0].BuffStacks("buff.mabi"), 12);
         Assert.True(battle.Enemies[0].BuffStacks(CombatTraitRules.RanhunBuffId) > 0);
 
-        // 3. PVP 斗法：超高闪避方闪避直伤剑符，斗法事件 Hit=false、伤害 0、记录标 Dodge 且仍扣符进冷却；
+        // 3. PVP 斗法：超高闪避方闪避直伤血剑符，斗法事件 Hit=false、伤害 0、记录标 Dodge 且仍扣符进冷却；
         //    同时天雷阵盘反击在有效命中后触发依然必中，不受被反击方超高闪避影响。
         var isPlayerTrigger = JsonDocument.Parse("""{"dependency":"target-enemy","condition":"is-player","comparator":"is-active","value":1}""").RootElement.Clone();
         var swordAttacker = new DuelCombatant(

@@ -595,15 +595,43 @@ test('移形位移体系、剑与心特质与三新技能模拟行为正确', ()
   )
   decideInitialActions(teamEncounter)
   advanceCombatTo(teamEncounter, 3.0)
-  assert.equal(teamEncounter.player.buffStacks('buff.yixing'), 1)
+  assert.equal(teamEncounter.player.buffStacks('buff.yixing'), 3)
+  assert.equal(teamEncounter.player.buffStacks('buff.xingjin-sulv'), 20)
   assert.equal(teamEncounter.player.effectiveStats.evasion, 20)
+  assert.equal(teamEncounter.player.effectiveStats.actionSpeedPoints, 20)
   assert.equal(teamEncounter.playerAllies[1].effectiveStats.evasion, 30)
+  assert.equal(teamEncounter.playerAllies[1].effectiveStats.actionSpeedPoints, 20)
 
   const morphRes = advanceCombatTo(teamEncounter, 3.8)
   const tayunEvents = morphRes.events.filter(e => e.abilityId === 'ability.zhanyu')
   assert.equal(tayunEvents.length, 2, '拥有移形时斩玉应切换为踏云命中 2 名敌人')
   assert.ok(tayunEvents.every(e => e.abilityNameOverride === '踏云'))
-  assert.equal(teamEncounter.player.buffStacks('buff.yixing'), 0, '踏云只应消耗 1 层移形')
+  assert.equal(teamEncounter.player.buffStacks('buff.yixing'), 2, '踏云只应消耗 1 层移形')
+
+  // 1b. 行进速率走固定层数成长：最终总层数向上取整，移形固定次数豁免成长
+  for (const [level, expectedSpeedStacks] of [[1, 20], [2, 21], [3, 21], [4, 22], [5, 22]]) {
+    const growthEncounter = CombatEncounterState.createAllied(
+      'sim-yueqian-growth',
+      7n,
+      [
+        {
+          stats: makeUnitStats({ evasion: 15 }),
+          skills: [{ ability: yueqian, abilityId: 'ability.yueqian', level, triggers: [] }],
+        },
+      ],
+      0,
+      [{ stats: makeUnitStats({ maxHitpoints: 20000 }), skills: [] }],
+    )
+    decideInitialActions(growthEncounter)
+    advanceCombatTo(growthEncounter, 3.0)
+    assert.equal(growthEncounter.player.buffStacks('buff.yixing'), 3, `Lv${level} 移形应固定 3 层`)
+    assert.equal(
+      growthEncounter.player.buffStacks('buff.xingjin-sulv'),
+      expectedSpeedStacks,
+      `Lv${level} 行进速率总层数应向上取整为 ${expectedSpeedStacks}`,
+    )
+    assert.equal(growthEncounter.player.effectiveStats.actionSpeedPoints, expectedSpeedStacks)
+  }
 
   // 2. 普攻不消耗移形
   const basicOnly = CombatEncounterState.create(
@@ -1647,7 +1675,7 @@ test('新流派机制模拟：护盾卖血与迸裂、天罡断岳独立受击�
     environment: env,
   }, liveCatalog)
   const m0 = soloTalismanRes.members[0]
-  assert.ok(m0.itemsLost.some(x => x.itemId === 'item.jian-talisman' && x.quantity >= 2), '符法·疾缩短 80% 冷却至 12s，60 秒内术法槽剑符应多次瞬发')
+  assert.ok(m0.itemsLost.some(x => x.itemId === 'item.jian-talisman' && x.quantity >= 2), '符法·疾缩短 80% 冷却至 12s，60 秒内术法槽血剑符应多次瞬发')
   assert.ok(m0.itemsLost.some(x => x.itemId === 'item.shenxing-talisman'), '神行符应正常消耗触发')
   assert.ok(m0.itemsLost.some(x => x.itemId === 'item.yinshen-talisman'), '隐身符应正常消耗触发')
   assert.ok(m0.combatAutoUseSlots.some(s => s.group === 'ability' && s.itemId === 'item.jian-talisman' && s.cooldownUntilUnixSeconds > 0), '结算快照应导出主动术法槽符箓冷却')

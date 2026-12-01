@@ -46,7 +46,7 @@ export const INSTANT_CONSUMABLE_NAME_TO_ITEM: Readonly<Record<string, string>> =
   雷击符: 'item.leiji-talisman',
   神行符: 'item.shenxing-talisman',
   定神符: 'item.dingshen-talisman',
-  剑符: 'item.jian-talisman',
+  血剑符: 'item.jian-talisman',
   怒焰符: 'item.nuyan-talisman',
   隐身符: 'item.yinshen-talisman',
   止血散: 'item.zhixue-powder',
