@@ -1313,6 +1313,17 @@
     --mobile-consumable-slot-size: 48px;
   }
 
+  /* 竖屏槽位变量随容器同步收缩：.item-tile/.item-use-slot/.auto-use-slot 等全线以
+     var(--item-slot-size)/var(--item-tile-size) 钉尺寸（含 min/max-width），其中
+     .auto-use-slot .item-use-slot:not(.item-use-slot--empty) 特异性高于托盘 100% 覆盖，
+     仅靠容器链宽度覆盖无法压住已装配格内 64px 瓦片（实测竖屏物品卡溢出空槽一圈）。
+     在托盘作用域重定义变量后，无论层叠胜负如何，所有引用统一解析为同一槽位尺寸。 */
+  .auto-use-tray,
+  .combat-slot-tray {
+    --item-slot-size: var(--mobile-consumable-slot-size);
+    --item-tile-size: var(--mobile-consumable-slot-size);
+  }
+
   /* 竖屏：行动页自动消耗品托盘，统一槽位大小（48px），避免不规则拉伸 */
   .auto-use-tray {
     grid-template-columns: minmax(0, 1fr);
