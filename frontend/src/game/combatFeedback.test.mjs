@@ -8,7 +8,9 @@ import {
   COMBAT_EVENT_REPLAY_LIMIT,
   collectScheduledCombatEvents,
   combatHitDelayMilliseconds,
+  estimateCombatFloatWidth,
   markHandledCombatEvents,
+  resolveCombatFloatPlacement,
 } from './combatFeedback.ts'
 
 function event(overrides = {}) {
@@ -123,4 +125,40 @@ test('combatFeedback：markHandledCombatEvents 静默消费切页期间积压事
   const scheduled = collectScheduledCombatEvents([...backlog, fresh], () => true, handled)
   assert.equal(scheduled.length, 1)
   assert.equal(scheduled[0].event, fresh)
+})
+
+test('combatFeedback：连续同锚点浮字避让活跃水平/纵向位置', () => {
+  const active = []
+  const placements = []
+  for (let index = 0; index < 6; index += 1) {
+    const now = 1_000 + index * 110
+    const placement = resolveCombatFloatPlacement({
+      anchorRatio: 0.5,
+      containerWidth: 96,
+      now,
+      activePlacements: active,
+      sequence: index + 1,
+      direction: 'up',
+      width: 40,
+      height: 18,
+    })
+    placements.push(placement)
+    active.push({ ...placement, anchorRatio: 0.5, createdAt: now })
+  }
+
+  assert.equal(placements[0].lane, 0)
+  assert.equal(placements[0].spreadY, 0)
+  for (let index = 1; index < placements.length; index += 1) {
+    const dx = Math.abs(placements[index].lane - placements[index - 1].lane)
+    const dy = Math.abs(placements[index].spreadY - placements[index - 1].spreadY)
+    assert.ok(dx >= 28 || dy >= 11, `相邻浮字仍过近：dx=${dx}, dy=${dy}`)
+  }
+})
+
+test('combatFeedback：浮字宽度估算随数字长度与特殊标签增长', () => {
+  const short = estimateCombatFloatWidth('-12', 15)
+  const long = estimateCombatFloatWidth('-123456', 15)
+  const withBadge = estimateCombatFloatWidth('-12', 15, 1)
+  assert.ok(long > short)
+  assert.ok(withBadge > short)
 })

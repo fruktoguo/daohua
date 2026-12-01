@@ -3,7 +3,7 @@ import { resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from 
 import { PillStatLabel, type PillTone } from './PillLabel'
 import { resolveEquippedTraitViews } from '../game/combatConstants'
 import { sortEquippedItemsBySlot } from '../game/equipmentOrder'
-import { describeAbility, formatAbilityCategory, formatNumber } from '../game/format'
+import { describeAbility, formatAbilityCategory, formatInteger, formatNumber } from '../game/format'
 import { PercentValue } from '../game/percentValue'
 import { useGameStore } from '../game/gameStore'
 import {
@@ -77,6 +77,7 @@ const DEFAULT_EPSILON = 1e-9
 export const CombatAttributePanel = memo(function CombatAttributePanel({
   attributes,
   buffs = [],
+  shield = 0,
   drops,
   loadout,
   activeGroup: controlledActiveGroup,
@@ -86,6 +87,8 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
   /** 服务端权威战斗属性终值（玩家 combat.attributes / 敌怪 attributes / 斗法镜像 opponentAttributes 同一形状） */
   attributes: CombatAttributes
   buffs?: readonly Buff[]
+  /** 点击时刻固化的剩余护盾值（达标时增益组首位以同形态护盾条目展示；内视等非战斗场景恒为 0） */
+  shield?: number
   /** 敌怪掉落条目（仅战场敌怪详情提供；undefined = 不渲染掉落 Tab） */
   drops?: readonly MonsterDropDefinition[]
   /** 单位装配（功法槽 + 已穿戴装备）；null/undefined = 不渲染装配 Tab */
@@ -326,11 +329,34 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
         )
       )}
 
-      {/* 生效中的增益 Buff：条目平铺「名称×层数」，悬浮气泡展示具体效果行（与坊市/战斗场景同一解析口径） */}
-      {buffs.length > 0 && (
+      {/* 生效中的增益 Buff：条目平铺「名称×层数」，悬浮气泡展示具体效果行（与坊市/战斗场景同一解析口径）；
+          护盾与战场 Buff 行同形态——作为增益组首位条目注入，数值为点击时刻固化的剩余护盾值 */}
+      {(buffs.length > 0 || shield >= 1) && (
         <div className="insight-pill-group">
           <h4 className="insight-pill-group-title">{t('insight.combat.groupBuffs')}</h4>
           <div className="insight-pill-group-items">
+            {shield >= 1 && (
+              <FloatingPopover
+                content={
+                  <FloatingInfoCard
+                    badge={formatInteger(shield)}
+                    badgeTone="cyan"
+                    description={t('combat.arena.shieldDesc')}
+                    title={t('combat.arena.shieldName')}
+                  />
+                }
+                interactive={false}
+                openDelay={60}
+                placement="top"
+                size="small"
+              >
+                <PillStatLabel
+                  label={t('combat.arena.shieldName')}
+                  tone="cyan"
+                  value={formatInteger(shield)}
+                />
+              </FloatingPopover>
+            )}
             {buffs.map(buff => {
               const displayName = resolveLocalizedEntityName(t, 'buff', buff.buffId, buff.name)
               const bonusItems = extractBuffBonusItems(buff)

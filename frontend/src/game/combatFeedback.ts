@@ -30,6 +30,144 @@ export const COMBAT_COMBO_STEP_MS = 110
 /** 单张卡面同时保留的浮字/切片上限：避免连续多段与多单位集火时数字被挤出画面 */
 export const COMBAT_RESOURCE_EFFECT_LIMIT = 24
 
+/** 浮字表现存活时间（毫秒）：与 React 清理定时器保持一致，用于活跃位置占用裁剪 */
+export const COMBAT_FLOAT_LIFETIME_MS = 1_100
+
+/** 一条仍占用屏幕位置的战斗浮字 Placement（坐标均为资源条局部 px） */
+export interface CombatFloatPlacement {
+  /** 跳字锚点（占资源条宽度比例 0~1） */
+  anchorRatio: number
+  /** 水平错位车道（px，正值向右） */
+  lane: number
+  /** 纵向错位（px，正值向下；与上浮/下沉动画位移叠加） */
+  spreadY: number
+  /** 估算文本宽度（px，含特殊标签图标） */
+  width: number
+  /** 估算文本高度（px） */
+  height: number
+  /** 生成时刻（`performance.now()` 毫秒） */
+  createdAt: number
+}
+
+/** 活跃位置感知的一次浮字车道解算请求 */
+export interface CombatFloatPlacementRequest {
+  anchorRatio: number
+  containerWidth: number
+  now: number
+  activePlacements: readonly CombatFloatPlacement[]
+  /** 单调递增的表现序号，仅用于对称候选的稳定轮换 */
+  sequence: number
+  /** 浮字主运动方向：气血上浮 / 灵力下沉 */
+  direction: 'up' | 'down'
+  width: number
+  height: number
+}
+
+/**
+ * 估算战斗浮字文本宽度：Impact/Arial Black 数字较窄、中文按近全宽计；
+ * 只用于避让评分，不参与真实排版，宁可略宽也不能把两条长数字判成不重叠。
+ */
+export function estimateCombatFloatWidth(text: string, fontSize: number, badgeIconCount = 0): number {
+  let units = 0
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0
+    if (/\s/u.test(char)) units += 0.35
+    else if (code > 0xff) units += 0.95
+    else if (char >= '0' && char <= '9') units += 0.58
+    else if ('+-×x.,%'.includes(char)) units += 0.48
+    else units += 0.62
+  }
+  const badgeWidth = badgeIconCount > 0
+    ? badgeIconCount * 17 + Math.max(0, badgeIconCount - 1)
+    : 0
+  return Math.max(18, Math.ceil(units * fontSize + badgeWidth + 5))
+}
+
+/**
+ * 为一条新浮字选择水平车道与纵向错位。
+ *
+ * 候选点覆盖资源条两侧的多档车道；评分同时考虑：
+ * 1. 与活跃浮字估算矩形是否重叠（活跃浮字按年龄折算当前上浮/下沉位置）；
+ * 2. 文本溢出资源条两侧的程度；
+ * 3. 无冲突时尽量贴近原受击锚点。
+ * 输出是确定性评分结果，不引入随机数，便于单测与回放复现。
+ */
+export function resolveCombatFloatPlacement({
+  anchorRatio,
+  containerWidth,
+  now,
+  activePlacements,
+  sequence,
+  direction,
+  width,
+  height,
+}: CombatFloatPlacementRequest): Omit<CombatFloatPlacement, 'anchorRatio' | 'createdAt'> {
+  const widthPx = Math.max(40, Number.isFinite(containerWidth) ? containerWidth : 0)
+  const anchor = Math.max(0, Math.min(1, anchorRatio))
+  const maxLane = Math.min(58, Math.max(42, widthPx * 0.6))
+  const laneFractions = [0, 0.55, -0.55, 1, -1, 0.78, -0.78, 0.28, -0.28]
+  // 顺运动方向允许拉开一整行，逆运动方向保持小幅，避免浮字压回资源条或相邻行动条。
+  const spreadCandidates = direction === 'up' ? [0, -8, 4] : [0, 8, -4]
+  const candidates: Array<{ lane: number; spreadY: number }> = []
+  for (const fraction of laneFractions) {
+    for (const spreadY of spreadCandidates) {
+      candidates.push({ lane: maxLane * fraction, spreadY })
+    }
+  }
+
+  const directionSign = direction === 'up' ? -1 : 1
+  const candidateAnchorX = (anchor - 0.5) * widthPx
+  const rotation = ((Math.floor(sequence) % candidates.length) + candidates.length) % candidates.length
+  let best: { lane: number; spreadY: number; score: number } | null = null
+
+  for (let order = 0; order < candidates.length; order += 1) {
+    const candidate = candidates[(order + rotation) % candidates.length]
+    const candidateX = candidateAnchorX + candidate.lane
+    let score = Math.abs(candidate.lane) * 0.45 + Math.abs(candidate.spreadY) * 0.7
+
+    // 边缘软化约束：窄卡片允许适度外溢换取可读性，但避免无意义地压到相邻单位。
+    const centerFromLeft = anchor * widthPx + candidate.lane
+    const halfWidth = width / 2
+    const allowedOverflow = 18
+    const leftOverflow = Math.max(0, -allowedOverflow - (centerFromLeft - halfWidth))
+    const rightOverflow = Math.max(0, centerFromLeft + halfWidth - (widthPx + allowedOverflow))
+    score += (leftOverflow + rightOverflow) * 1.2
+
+    for (const active of activePlacements) {
+      const age = now - active.createdAt
+      if (!Number.isFinite(age) || age < 0 || age >= COMBAT_FLOAT_LIFETIME_MS) continue
+      const progress = Math.min(1, age / 1_020)
+      const activeX = (active.anchorRatio - 0.5) * widthPx + active.lane
+      const activeY = active.spreadY + directionSign * 39 * progress
+      const dx = Math.abs(candidateX - activeX)
+      const dy = Math.abs(candidate.spreadY - activeY)
+      const requiredX = Math.max(1, (width + active.width) / 2 + 5)
+      const requiredY = Math.max(1, (height + active.height) / 2 + 3)
+      const nx = dx / requiredX
+      const ny = dy / requiredY
+      const recencyWeight = 1 - Math.min(0.35, (age / COMBAT_FLOAT_LIFETIME_MS) * 0.35)
+      if (nx < 1 && ny < 1) {
+        score += (1 - nx) * (1 - ny) * 380 * recencyWeight
+      }
+      if (nx < 1.35 && ny < 1.35) {
+        score += (1.35 - nx) * (1.35 - ny) * 32 * recencyWeight
+      }
+    }
+
+    if (!best || score < best.score - 0.0001) {
+      best = { lane: candidate.lane, spreadY: candidate.spreadY, score }
+    }
+  }
+
+  const chosen = best ?? { lane: 0, spreadY: 0 }
+  return {
+    lane: Math.round(chosen.lane * 100) / 100,
+    spreadY: chosen.spreadY,
+    width,
+    height,
+  }
+}
+
 /** 一条被排期的新战斗事件 */
 export interface ScheduledCombatEvent {
   event: CombatRecentEvent

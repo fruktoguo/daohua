@@ -29,7 +29,16 @@ import { useCombatVfx } from '../vfx/useCombatVfx'
 import { useCombatVfxStore, useDocumentVisible } from '../game/combatVfxStore'
 import { StatGlyph } from './StatGlyph'
 import { useUiStore } from '../uiStore'
-import { COMBAT_RESOURCE_EFFECT_LIMIT, collectScheduledCombatEvents, combatHitDelayMilliseconds, markHandledCombatEvents } from '../game/combatFeedback'
+import {
+  COMBAT_FLOAT_LIFETIME_MS,
+  COMBAT_RESOURCE_EFFECT_LIMIT,
+  collectScheduledCombatEvents,
+  combatHitDelayMilliseconds,
+  estimateCombatFloatWidth,
+  markHandledCombatEvents,
+  resolveCombatFloatPlacement,
+} from '../game/combatFeedback'
+import type { CombatFloatPlacement } from '../game/combatFeedback'
 import { computeArenaFormationScale, resolveOccupiedRows } from '../game/combatScale'
 
 import { scaleMonsterAttributes, scaleMonsterDrops } from '../game/combatDifficulty'
@@ -69,6 +78,8 @@ interface ResourceEffect {
   width: number
   /** 跳字横向错位车道（px），错开连续多条跳字避免相互重叠 */
   lane: number
+  /** 跳字纵向错位（px，正值向下），与水平车道组成二维避让 */
+  spreadY: number
 }
 
 /** 实体动作类型（攻击或施法） */
@@ -140,6 +151,35 @@ function formatDamageDelta(delta: number): string {
   return `-${formatInteger(Math.max(1, Math.round(Math.abs(delta))))}`
 }
 
+/** 新建浮字输入：水平/纵向车道由活跃位置避让器统一分配 */
+type ResourceEffectInput = Omit<ResourceEffect, 'lane' | 'spreadY'>
+
+/** 活跃浮字占位记录：额外携带效果 id 以便清理定时器精确释放 */
+type ActiveCombatFloatPlacement = CombatFloatPlacement & { id: number }
+
+/** 与渲染 fallback 完全同口径的浮字文本解析，供宽度估算使用 */
+function resolveResourceEffectText(effect: Pick<ResourceEffect, 'delta' | 'text'>): string {
+  return effect.text ?? ((effect.delta ?? 0) > 0 ? `+${formatInteger(effect.delta!)}` : formatDamageDelta(effect.delta ?? 0))
+}
+
+/** 与 expedition/vfx 样式字号保持同口径的估算字号（仅用于碰撞矩形，不影响真实渲染） */
+function combatFloatFontSize(kind: ResourceEffect['kind'], vfxEnabled: boolean): number {
+  if (!vfxEnabled) return 14
+  switch (kind) {
+    case 'break-crit': return 23
+    case 'crit': return 21
+    case 'break': return 18
+    case 'dodge':
+    case 'parry': return 14
+    default: return 15
+  }
+}
+
+/** 特殊标签占宽图标数：破招·暴击为双图标，其余单图标 */
+function combatFloatBadgeIconCount(badge: ResourceEffect['badge']): number {
+  return badge === 'break-crit' ? 2 : badge ? 1 : 0
+}
+
 /**
  * 校验战斗事件的实体 ID（攻击者或受击目标）是否匹配当前卡片
  */
@@ -205,7 +245,6 @@ function ArenaResource({
   actorKey,
   value,
   max,
-  shield = 0,
   tone,
   recentEvents,
   frozen = false,
@@ -218,8 +257,6 @@ function ArenaResource({
   value: number
   /** 最大上限数值 */
   max: number
-  /** 当前护盾值（仅 hp 条渲染银金色护盾段） */
-  shield?: number
   /** 色调类型：hp 气血红 / mp 灵力蓝 */
   tone: 'hp' | 'mp'
   /** 最近产生的战斗对抗事件（普攻/技能命中/闪避/破招/拆招/暴击） */
@@ -234,12 +271,13 @@ function ArenaResource({
   const t = useT()
   const normalizedMax = Math.max(1, max)
   const normalizedValue = Math.max(0, Math.min(normalizedMax, value))
-  const normalizedShield = tone === 'hp' && !frozen ? Math.max(0, shield) : 0
   const [displayValue, setDisplayValue] = useState(normalizedValue)
   const previousRef = useRef({ actorKey, max: normalizedMax, value: normalizedValue })
   const nextEffectId = useRef(1)
   const timers = useRef(new Set<number>())
   const [effects, setEffects] = useState<ResourceEffect[]>([])
+  const floatLayerRef = useRef<HTMLSpanElement>(null)
+  const activeFloatPlacementsRef = useRef<ActiveCombatFloatPlacement[]>([])
   const handledEventsRef = useRef(new Set<string>())
   const wasVisibleRef = useRef(isVisible)
   const prevVfxEnabledRef = useRef(vfxEnabled)
@@ -257,14 +295,49 @@ function ArenaResource({
     pendingDropRef.current = null
   }, [])
 
-  const pushEffect = useCallback((effect: ResourceEffect) => {
-    setEffects(current => [...current.slice(-(COMBAT_RESOURCE_EFFECT_LIMIT - 1)), effect])
+  const pushEffect = useCallback((effect: ResourceEffectInput) => {
+    const now = performance.now()
+    activeFloatPlacementsRef.current = activeFloatPlacementsRef.current.filter(
+      item => now - item.createdAt < COMBAT_FLOAT_LIFETIME_MS,
+    )
+    const containerWidth = floatLayerRef.current?.offsetWidth || 96
+    const anchorRatio = Math.max(0.08, Math.min(0.92, effect.left + effect.width / 2))
+    const fontSize = combatFloatFontSize(effect.kind, vfxEnabled)
+    const estimatedWidth = estimateCombatFloatWidth(
+      resolveResourceEffectText(effect),
+      fontSize,
+      combatFloatBadgeIconCount(effect.badge),
+    )
+    const placement = resolveCombatFloatPlacement({
+      anchorRatio,
+      containerWidth,
+      now,
+      activePlacements: activeFloatPlacementsRef.current,
+      sequence: effect.id,
+      direction: tone === 'mp' ? 'down' : 'up',
+      width: estimatedWidth,
+      height: Math.ceil(fontSize * 1.15),
+    })
+    activeFloatPlacementsRef.current.push({
+      id: effect.id,
+      anchorRatio,
+      createdAt: now,
+      ...placement,
+    })
+
+    const placedEffect: ResourceEffect = {
+      ...effect,
+      lane: placement.lane,
+      spreadY: placement.spreadY,
+    }
+    setEffects(current => [...current.slice(-(COMBAT_RESOURCE_EFFECT_LIMIT - 1)), placedEffect])
     const cleanupTimer = window.setTimeout(() => {
+      activeFloatPlacementsRef.current = activeFloatPlacementsRef.current.filter(item => item.id !== effect.id)
       setEffects(current => current.filter(item => item.id !== effect.id))
       timers.current.delete(cleanupTimer)
-    }, 1_100)
+    }, COMBAT_FLOAT_LIFETIME_MS)
     timers.current.add(cleanupTimer)
-  }, [])
+  }, [tone, vfxEnabled])
 
   // 1. 切换目标/上限变化：清空上一单位在途计时器与待定掉血，状态归位；
   //    切换单位同时重置已消费事件（服务端入场会清空 RecentEvents），避免跨波同值事件碰撞。
@@ -276,6 +349,7 @@ function ArenaResource({
     clearPendingTimers()
     previousRef.current = { actorKey, max: normalizedMax, value: normalizedValue }
     setDisplayValue(normalizedValue)
+    activeFloatPlacementsRef.current = []
     setEffects([])
   }, [actorKey, clearPendingTimers, normalizedMax])
 
@@ -285,6 +359,7 @@ function ArenaResource({
     if (!isVisible) {
       wasVisibleRef.current = false
       clearPendingTimers()
+      activeFloatPlacementsRef.current = []
       setEffects([])
       if (tone === 'hp' && recentEvents && recentEvents.length > 0) {
         markHandledCombatEvents(
@@ -299,6 +374,7 @@ function ArenaResource({
     if (!wasVisibleRef.current) {
       wasVisibleRef.current = true
       clearPendingTimers()
+      activeFloatPlacementsRef.current = []
       setEffects([])
       setDisplayValue(normalizedValue)
       previousRef.current = { actorKey, max: normalizedMax, value: normalizedValue }
@@ -317,6 +393,7 @@ function ArenaResource({
       if (!vfxEnabled) {
         clearPendingTimers()
         setDisplayValue(normalizedValue)
+        activeFloatPlacementsRef.current = []
         setEffects([])
       }
     }
@@ -330,7 +407,7 @@ function ArenaResource({
     )
     if (scheduled.length === 0) return
 
-    for (const { event, key, delay, comboIndex } of scheduled) {
+    for (const { event, key, delay } of scheduled) {
       handled.add(key)
       if (handled.size > 200) {
         const oldest = handled.values().next().value
@@ -361,7 +438,6 @@ function ArenaResource({
             kind: 'dodge',
             left: 0.35,
             width: 0.3,
-            lane: (((id + comboIndex) % 5) - 2) * 14,
           })
           return
         }
@@ -420,7 +496,6 @@ function ArenaResource({
           kind: badgeKind ?? 'damage',
           left: Math.max(0, Math.min(1, sliceEndHp / normalizedMax)),
           width: Math.max(0, Math.min(1, (sliceStartHp - sliceEndHp) / normalizedMax)),
-          lane: (((id + comboIndex) % 5) - 2) * 14,
         })
       }, hitDelay)
       timers.current.add(triggerTimer)
@@ -463,7 +538,6 @@ function ArenaResource({
       delta,
       left: Math.min(previous.value, normalizedValue) / normalizedMax,
       width: Math.min(1, Math.abs(delta) / normalizedMax),
-      lane: ((id % 5) - 2) * 14,
     })
   }, [actorKey, frozen, isVisible, normalizedMax, normalizedValue, pushEffect, tone, vfxEnabled])
 
@@ -471,6 +545,7 @@ function ArenaResource({
   useEffect(() => {
     if (!frozen) return
     pendingDropRef.current = null
+    activeFloatPlacementsRef.current = []
     setEffects([])
   }, [frozen])
 
@@ -479,20 +554,11 @@ function ArenaResource({
     timers.current.clear()
   }, [])
 
-  const totalDenom = normalizedShield > 0 ? Math.max(normalizedMax, displayValue + normalizedShield) : normalizedMax
-
   return (
     <div className={`arena-resource arena-resource--${tone}`}>
       <div className="arena-resource-meter">
         <div className="arena-resource-track">
-          {normalizedShield > 0 && (
-            <b
-              aria-hidden="true"
-              className="arena-resource-shield-fill"
-              style={{ transform: `scaleX(${Math.min(1, (displayValue + normalizedShield) / totalDenom)})` }}
-            />
-          )}
-          <i style={{ transform: `scaleX(${Math.min(1, displayValue / totalDenom)})` }} />
+          <i style={{ transform: `scaleX(${Math.min(1, displayValue / normalizedMax)})` }} />
         </div>
         <span className="arena-resource-shards" aria-hidden="true">
           {vfxEnabled && tone === 'hp' && effects
@@ -523,15 +589,10 @@ function ArenaResource({
         </span>
         <span className="arena-resource-badge">
           <UnitNumber disableTooltip value={displayValue} />
-          {normalizedShield >= 1 && (
-            <span className="arena-resource-shield-text">
-              +<UnitNumber disableTooltip roundMode="round" showDecimals={false} value={normalizedShield} />
-            </span>
-          )}
           {' / '}
           <UnitNumber disableTooltip value={normalizedMax} />
         </span>
-        <span className="arena-resource-floats" aria-live="polite">
+        <span className="arena-resource-floats" aria-live="polite" ref={floatLayerRef}>
           {effects.map(effect => {
             const emClass = effect.kind
               ? `is-${effect.kind}`
@@ -544,6 +605,8 @@ function ArenaResource({
                 key={effect.id}
                 style={{
                   '--float-drift': `${effect.lane}px`,
+                  '--float-drift-start': `${effect.lane * 0.55}px`,
+                  '--float-spread-y': `${effect.spreadY}px`,
                   left: `${Math.max(0.08, Math.min(0.92, effect.left + effect.width / 2)) * 100}%`,
                 } as CSSProperties}
               >
@@ -864,14 +927,59 @@ function ArenaBuffSquare({ buff }: { buff: Buff }): React.JSX.Element {
 }
 
 /**
- * 实体增益/减益 Buff 列表横条组件
+ * 战场护盾方块组件 (ArenaShieldSquare)
+ *
+ * 护盾与其他 Buff 同形态展示：单字字形 + 常驻满环（护盾无自然倒计时，持续至被消耗或波末清空），
+ * 右下角角标为当前剩余护盾值；悬浮卡片给出精确数值与抵扣语义。
  */
-function ArenaActorBuffs({ buffs = [] }: { buffs?: readonly Buff[] }): React.JSX.Element | null {
+function ArenaShieldSquare({ shield }: { shield: number }): React.JSX.Element {
   const t = useT()
-  if (!buffs || buffs.length === 0) return null
+  const displayShield = Math.max(0, shield)
+  const formatted = formatInteger(displayShield)
+  return (
+    <FloatingPopover
+      content={
+        <FloatingInfoCard
+          badge={formatted}
+          badgeTone="cyan"
+          description={t('combat.arena.shieldDesc')}
+          title={t('combat.arena.shieldName')}
+        />
+      }
+      interactive={false}
+      openDelay={60}
+      placement="bottom"
+      size="small"
+    >
+      <div className="arena-buff-square arena-buff-square--cyan">
+        <span className="arena-buff-glyph">{t('combat.arena.shieldGlyph')}</span>
+        <svg className="arena-buff-cd-svg" viewBox="0 0 24 24">
+          <circle className="arena-buff-cd-bg" cx="12" cy="12" r={9} />
+          <circle
+            className="arena-buff-cd-fill"
+            cx="12"
+            cy="12"
+            r={9}
+            style={{ strokeDasharray: `${2 * Math.PI * 9}`, strokeDashoffset: '0' }}
+          />
+        </svg>
+        <span className="arena-buff-stack">{formatted}</span>
+      </div>
+    </FloatingPopover>
+  )
+}
+
+/**
+ * 实体增益/减益 Buff 列表横条组件；护盾值达标时以同形态护盾方块排在最前。
+ */
+function ArenaActorBuffs({ buffs = [], shield = 0 }: { buffs?: readonly Buff[]; shield?: number }): React.JSX.Element | null {
+  const t = useT()
+  const hasShield = shield >= 1
+  if ((!buffs || buffs.length === 0) && !hasShield) return null
 
   return (
     <div className="arena-actor-buff-list" aria-label={t('combat.arena.buffsAria')}>
+      {hasShield && <ArenaShieldSquare shield={shield} />}
       {buffs.map(buff => (
         <ArenaBuffSquare buff={buff} key={buff.buffId} />
       ))}
@@ -1356,7 +1464,6 @@ function ArenaActor({
               isVisible={isVisible}
               max={maxHp}
               recentEvents={recentEvents}
-              shield={shield}
               tone="hp"
               value={hp}
               vfxEnabled={vfxEnabled}
@@ -1403,7 +1510,7 @@ function ArenaActor({
           )}
         </div>
         <ArenaActionBar action={action} role={role} />
-        <ArenaActorBuffs buffs={buffs} />
+        <ArenaActorBuffs buffs={buffs} shield={shield} />
       </div>
     </article>
   )
@@ -1897,6 +2004,7 @@ function CharacterAttributeModal({
   role = 'player',
   visual,
   buffs,
+  shield = 0,
   drops,
   onClose,
   open,
@@ -1911,6 +2019,8 @@ function CharacterAttributeModal({
   role?: 'player' | 'enemy'
   visual?: CharacterVisual | null
   buffs: readonly Buff[]
+  /** 点击时刻固化的剩余护盾值（达标时增益组以同形态护盾条目展示） */
+  shield?: number
   /** 敌怪掉落条目（仅敌怪详情传入，驱动第四个「掉落」Tab；undefined 不渲染该 Tab） */
   drops?: readonly MonsterDropDefinition[]
   onClose: () => void
@@ -1943,7 +2053,7 @@ function CharacterAttributeModal({
         </div>
       </header>
       {attributes
-        ? <CombatAttributePanel attributes={attributes} buffs={buffs} drops={drops} loadout={loadout} />
+        ? <CombatAttributePanel attributes={attributes} buffs={buffs} drops={drops} loadout={loadout} shield={shield} />
         : <p className="nearby-empty">{t('insight.combat.attributesLoading')}</p>}
     </Modal>
   )
@@ -1967,6 +2077,8 @@ interface InspectedCharacterSnapshot {
   visual: CharacterVisual | null
   attributes: CombatAttributes | null
   buffs: readonly Buff[]
+  /** 点击时刻的剩余护盾值（与 Buff 列表同帧固化，详情弹窗以同形态护盾条目展示） */
+  shield?: number
   loadout?: UnitLoadoutView | null
   drops?: readonly MonsterDropDefinition[]
   enemyId?: string | null
@@ -2853,6 +2965,7 @@ export const CombatArena = memo(function CombatArena({
       visual: playerVisual ?? null,
       attributes: combatAttributes ?? null,
       buffs: [...playerDisplayBuffs],
+      shield: playerShield,
       loadout: {
         skills: combatLoadout?.abilitySlots ?? [],
         equipment: combatLoadout?.equipment ?? [],
@@ -2861,7 +2974,7 @@ export const CombatArena = memo(function CombatArena({
       drops: undefined,
       enemyId: null,
     })
-  }, [selfActorId, playerName, playerVisual, combatAttributes, playerDisplayBuffs, combatLoadout])
+  }, [selfActorId, playerName, playerVisual, combatAttributes, playerDisplayBuffs, playerShield, combatLoadout])
 
   const handleInspectAlly = useCallback((ally: AllyDisplayState) => {
     gameClient.sendUnitInspect({ side: 'ally', index: ally.memberIndex })
@@ -2876,6 +2989,7 @@ export const CombatArena = memo(function CombatArena({
       visual: null,
       attributes: ally.attributes ?? cachedAttr ?? null,
       buffs: [...(ally.buffs ?? [])],
+      shield: ally.shield ?? 0,
       loadout: {
         skills: ally.skills ?? cachedLoadout?.skills ?? [],
         equipment: ally.equipment ?? cachedLoadout?.equipment ?? null,
@@ -2909,6 +3023,7 @@ export const CombatArena = memo(function CombatArena({
         visual: entry.visual ?? null,
         attributes: initialAttributes,
         buffs: [...(entry.buffs ?? [])],
+        shield: entry.shield ?? 0,
         loadout,
         drops: undefined,
         enemyId: null,
@@ -2957,6 +3072,7 @@ export const CombatArena = memo(function CombatArena({
       visual: entry.visual ?? null,
       attributes: initialAttributes,
       buffs: [...(entry.buffs ?? [])],
+      shield: entry.shield ?? 0,
       loadout,
       drops,
       enemyId: entry.enemyId ?? null,
@@ -3354,6 +3470,7 @@ export const CombatArena = memo(function CombatArena({
         onClose={handleCloseInspect}
         open={inspectedSnapshot !== null}
         role={inspectedSnapshot?.role ?? 'player'}
+        shield={inspectedSnapshot?.shield ?? 0}
         title={inspectedSnapshot?.title ?? ''}
         visual={inspectedSnapshot?.visual ?? null}
       />
