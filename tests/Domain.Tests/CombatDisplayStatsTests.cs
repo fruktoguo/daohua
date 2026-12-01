@@ -1,0 +1,167 @@
+using Domain.Combat;
+using Domain.Common;
+using Domain.GameData;
+using Domain.Player;
+using Xunit;
+
+namespace Domain.Tests;
+
+/// <summary>
+/// 战内实时展示属性折叠（<see cref="CombatantState.ResolveDisplayStats"/>）与
+/// 入战特质定格解析（<see cref="PlayerAttributeResolver.ResolveForCombat(PlayerAggregateState, GameDataCatalog, CombatTraitState)"/>）单测。
+/// </summary>
+public sealed class CombatDisplayStatsTests
+{
+    [Fact]
+    public void ResolveDisplayStats_NoBuffsNoBonuses_ReturnsSameInstance()
+    {
+        var baseStats = CombatantStats.Create(1000, 100, 80, 2.0, 50, 40) with
+        {
+            MagicResistance = 60,
+            Critical = 30,
+            ParryResolve = 50,
+            HpRegen = 20,
+            MpRegen = 10
+        };
+
+        var result = CombatantState.ResolveDisplayStats(baseStats, null);
+
+        Assert.Same(baseStats, result);
+    }
+
+    [Fact]
+    public void ResolveDisplayStats_FoldsAllPanelChannelsConsistentWithCombatSettlement()
+    {
+        var baseStats = CombatantStats.Create(1000, 100, 80, 2.0, 50, 40) with
+        {
+            MagicResistance = 60,
+            Critical = 20,
+            CriticalDamagePoints = 50,
+            ParryResolve = 100,
+            HpRegen = 20,
+            MpRegen = 10,
+            AttackSpeedPoints = 10,
+            ActionSpeedPoints = 5,
+            TotalDamageBonusPoints = 15,
+            DamageAbsorptionPoints = 10,
+            ThreatBonusPoints = 20,
+            Effects = new CombatEffectProfile(HealingBonusPoints: 12)
+        };
+
+        var buffs = new CombatBuffState[]
+        {
+            // 剑意：2 层后段物理攻击 +30%/层、暴击 +30%/层、暴伤 +30/层
+            new("buff.jianyi", 30, Stacks: 2, Name: "剑意", Effects:
+            [
+                new(BuffEffectChannel.AttackPower, 10),
+                new(BuffEffectChannel.AttackPowerPostRatio, 0.30),
+                new(BuffEffectChannel.Critical, 5),
+                new(BuffEffectChannel.CriticalPostRatio, 0.30),
+                new(BuffEffectChannel.CriticalDamagePoints, 30)
+            ]),
+            // 破防（Instance，3 层也仅按单实例 -100 点即 100/(100+100)=×0.5 生效）+ 坚决（10 层护甲/法抗后段 +1%/层）
+            new("buff.armor_break", 20, Stacks: 3, Name: "破防", Effects:
+            [
+                new(BuffEffectChannel.ResistancePoints, -100)
+            ]),
+            new("buff.jianjue", 20, Stacks: 10, Name: "坚决", Effects:
+            [
+                new(BuffEffectChannel.DefensePostRatio, 0.01),
+                new(BuffEffectChannel.MagicResistancePostRatio, 0.01)
+            ]),
+            // 移形：3 层仅按单实例 +1.0 闪避后段；再叠 5 层麻痹（每层 -0.2 闪避与化解后段）
+            new(CombatTraitRules.YixingBuffId, 20, Stacks: 3, Name: "移形", Effects:
+            [
+                new(BuffEffectChannel.EvasionPostRatio, 1.0)
+            ]),
+            new("buff.paralyze", 20, Stacks: 5, Name: "麻痹", Effects:
+            [
+                new(BuffEffectChannel.EvasionPostRatio, -0.2),
+                new(BuffEffectChannel.ParryPostRatio, -0.2)
+            ]),
+            // 攻速/行速/增伤/免伤/威胁/治疗/命中/回复与回复后段乘区
+            new("buff.war_song", 30, Stacks: 2, Name: "战歌", Effects:
+            [
+                new(BuffEffectChannel.Accuracy, 15),
+                new(BuffEffectChannel.Evasion, 10),
+                new(BuffEffectChannel.AttackSpeedPoints, 25),
+                new(BuffEffectChannel.ActionSpeedPoints, 10),
+                new(BuffEffectChannel.DamageBonusPoints, 20),
+                new(BuffEffectChannel.DamageAbsorptionPoints, 15),
+                new(BuffEffectChannel.ThreatPoints, 50),
+                new(BuffEffectChannel.HealingBonusPoints, 10),
+                new(BuffEffectChannel.HpRegen, 5),
+                new(BuffEffectChannel.HpRegenPostRatio, 0.25),
+                new(BuffEffectChannel.MpRegen, 4),
+                new(BuffEffectChannel.MpRegenPostRatio, 0.5)
+            ])
+        };
+
+        var display = CombatantState.ResolveDisplayStats(
+            baseStats, buffs, threatBonusPoints: 30, bonusAbsorptionPoints: 8);
+
+        // 与引擎 CombatantState.EffectiveStats 逐字段完全同源
+        var liveUnit = new CombatantState("unit", baseStats);
+        liveUnit.ReplaceBuffs(buffs);
+        var engineEffective = liveUnit.EffectiveStats;
+
+        Assert.Equal(engineEffective.AttackPower, display.AttackPower, 10);
+        Assert.Equal(engineEffective.Accuracy, display.Accuracy, 10);
+        Assert.Equal(engineEffective.Critical, display.Critical, 10);
+        Assert.Equal(engineEffective.ActionSpeedPoints, display.ActionSpeedPoints, 10);
+        Assert.Equal(engineEffective.CriticalDamagePoints, display.CriticalDamagePoints, 10);
+        Assert.Equal(engineEffective.Effects.HealingBonusPoints, display.Effects.HealingBonusPoints, 10);
+        Assert.Equal(engineEffective.Defense, display.Defense, 10);
+        Assert.Equal(engineEffective.MagicResistance, display.MagicResistance, 10);
+        Assert.Equal(engineEffective.Evasion, display.Evasion, 10);
+        Assert.Equal(engineEffective.ParryResolve, display.ParryResolve, 10);
+
+        // 校验独立结算点通道与精确公式值
+        Assert.Equal((100 + 20) * 1.6, display.AttackPower, 10);
+        Assert.Equal((20 + 10) * 1.6, display.Critical, 10);
+        Assert.Equal(80 * 0.5 * 1.1, display.Defense, 10);
+        Assert.Equal(60 * 0.5 * 1.1, display.MagicResistance, 10);
+        // 移形(+1.0 单实例) + 麻痹(-1.0) = 0 -> PostSoftRatio(0) = 1.0；闪避 = (40 + 20) * 1.0 = 60
+        Assert.Equal(60, display.Evasion, 10);
+        // 化解后段 -1.0 -> 1 / (1 + 1) = 0.5 -> 100 * 0.5 = 50
+        Assert.Equal(50, display.ParryResolve, 10);
+        Assert.Equal(10 + 50, display.AttackSpeedPoints, 10);
+        Assert.Equal(5 + 20, display.ActionSpeedPoints, 10);
+        Assert.Equal(15 + 40, display.TotalDamageBonusPoints, 10);
+        Assert.Equal(10 + 8 + 30, display.DamageAbsorptionPoints, 10);
+        Assert.Equal(20 + 30 + 100, display.ThreatBonusPoints, 10);
+        Assert.Equal((20 + 10) * 1.5, display.HpRegen, 10);
+        Assert.Equal((10 + 8) * 2.0, display.MpRegen, 10);
+    }
+
+    [Fact]
+    public void ResolveForCombat_AggregateState_UsesFrozenTraitsInsteadOfCurrentTraits()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var playerId = new PlayerId(Guid.Parse("50000000-0000-4000-8000-000000000001"));
+        var baseState = PlayerAggregate.Create(
+            playerId,
+            new AccountId(playerId.Value),
+            "测试修士",
+            DateTimeOffset.UnixEpoch,
+            catalog.Fingerprint).ExportState();
+
+        var withTrait = baseState with
+        {
+            Progression = baseState.Progression with
+            {
+                TraitIds = ["trait.tiepihoujian"],
+                UnlockedTraits = [new TraitProgressState("trait.tiepihoujian", 5, 0)]
+            }
+        };
+
+        var outOfCombatWithTrait = PlayerAttributeResolver.Resolve(withTrait, catalog);
+        var outOfCombatNoTrait = PlayerAttributeResolver.Resolve(baseState, catalog);
+        // 战外换上了特质，但本场入战定格特质为空 -> ResolveForCombat 应与无特质面板完全一致
+        var inCombatFrozen = PlayerAttributeResolver.ResolveForCombat(withTrait, catalog, CombatTraitState.Empty);
+
+        Assert.NotEqual(outOfCombatNoTrait.Armor, outOfCombatWithTrait.Armor);
+        Assert.Equal(outOfCombatNoTrait.Armor, inCombatFrozen.Armor, 10);
+        Assert.Equal(outOfCombatNoTrait.MaxHitpoints, inCombatFrozen.MaxHitpoints, 10);
+    }
+}

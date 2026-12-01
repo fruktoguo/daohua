@@ -2748,7 +2748,7 @@ $$\text{最终灵力消耗} = \text{manaCost（配表点数）}$$
 - **`resetOnWave` 特例开关**：配表 `buff.resetOnWave: true` 的 Buff 不进入跨波携带（波次清空即消散），默认 `false`。**战外 Buff、持续消耗品槽注入、特质授予（如隐身）等由外部真源每波重新注入的 Buff 恒视为每波重置**——携带会造成复活幽灵副本并逃逸其真实生命周期。
 - **行动结束统一移除**：携带态只在整场战斗行动结束时移除——行动实例离队（移除/完成出队/插队顶替/队列清空/散场结算/迁地重锚）时统一清空；倒地、原地复活、波次轮转、斗法回放均不移除。
 - **波中持久化**：战斗进行中的实时 Buff 随 `CombatantSnapshot.Buffs` 持久化（战斗时钟到期时刻），进程重启恢复精确还原，与携带态分工互不重叠。
-- **详情面板口径**：战内 Buff 的威胁增幅点数折入属性面板的「威胁增幅」展示值（与 §7.8.1 有效威胁同乘区），面板与目标判定读取同一有效值。
+- **详情面板口径**：战斗交锋相位下，点击参战单位（玩家自身、组队盟友或敌怪）展示该单位**战斗中实时折叠后的有效属性面板**——按战斗结算同源公式一次性折入全部作用于面板的战内 Buff 通道（攻击力与攻击后段比率、命中、暴击与暴击后段比率、暴击伤害、攻速与行动速度及联动攻击间隔、双抗破防与护甲/法抗后段比率、闪避与闪避后段比率含「移形」单实例口径、化解后段比率、总增伤、免伤、治疗增幅、威胁增幅、每 5 秒气血/灵力回复与后段乘区）及单位实时修正（嘲讽威胁、额外免伤）。该口径由服务端只读端点 `GET /api/v1/players/{playerId}/combat-stats?side=self|ally|enemy&index=0` 按需投影（同时返回基础面板与实时有效面板，不额外占用 WebSocket 快照带宽）；前端仅在点击打开弹窗瞬间拉取一次点击时刻快照，脱战/非交锋相位沿用外部面板，斗法回放沿用入战定格面板。
 - **作用范围**：战内 Buff 默认作用于持有者单体；**阵法类持续消耗品（`subCategory=formation`）的 Buff 全队生效**——注入己方全部在场单位而非仅使用者（单人与组队同口径：组队按各成员开打定格散布到盟友阵列，同 `buffId` 按成员序后者覆盖）。其余持续消耗品 Buff 仍只加使用者。
 
 #### 7.9.5.1 战内 Buff 叠层策略与持续时间结算规约（Stacking Policy）
@@ -2782,7 +2782,7 @@ $$\text{最终灵力消耗} = \text{manaCost（配表点数）}$$
 - **其他层数派生来源**（同样遵循「层数承载数值、Buff 只存每层基础量」）：
   - `resistancePerStack` + `resistanceStackRatio`：$\text{Stacks} = 1 + \lfloor (\text{Defense} + \text{MagicResistance}) \times \text{resistanceStackRatio} \times \text{Growth} / \text{resistancePerStack} \rfloor$（碎罡·煞力：双抗总和 ×30%，基础 1 层）；
   - `missingHitpointsPerStack`：$\text{Stacks} = \lfloor (\text{MaxHitpoints} - \text{Hitpoints}) \times \text{Growth} / \text{missingHitpointsPerStack} \rfloor$，**随血线动态重算**（罡锋：每损失 5 点生命 1 层），满血为 0 层且 Buff 惰性存在不下线；授予时把 $\text{missingHitpointsPerStack} / \text{Growth}$ 作为等效阈值写入 Buff，后续重算沿用同一成长口径；
-  - `baseStacks` 纯固定层数：显式配置 `baseStacks` 且三类动态派生均未命中时，固定层数本身就是 Buff 强度承载量，按 $\text{Stacks} = \lceil \text{baseStacks} \times \text{Growth} \rceil$ 折算，**最终总层数向上取整**（如「行进速率」基础 20 层、每层固定 +1 行动速度）；标记 `noLevelGrowth: true` 的固定状态/次数型 Buff 仍豁免该成长。`baseStacks` 与 `spellAttackStackPercent` / `resistancePerStack` 同配时仅作固定起始基底，不单独重复缩放；
+  - `baseStacks` 纯固定层数：显式配置 `baseStacks` 且三类动态派生均未命中时，固定层数本身就是 Buff 强度承载量，按 $\text{Stacks} = \lceil \text{baseStacks} \times \text{Growth} \rceil$ 折算，**最终总层数向上取整**（如「行进速率」基础 20 层、每层固定 +1 行动速度；无技能增幅时 Lv1/Lv2/Lv3/Lv4 分别为 20/21/21/22 层）；标记 `noLevelGrowth: true` 的固定状态/次数型 Buff 仍豁免该成长。`baseStacks` 与 `spellAttackStackPercent` / `resistancePerStack` 同配时仅作固定起始基底，不单独重复缩放；
   - 派生来源同表并存时按 `missingHitpointsPerStack` → `spellAttackStackPercent` → `resistancePerStack` → `baseStacks` 顺序取首个命中；均未配置为基础 1 层。
 - **多 Buff 授予**：技能可配置 `buffs[]` 数组一次授予多个战内 Buff（碎罡同时授予「碎罡」「煞力」与「罡锋」）；单 `buff` 对象为兼容形态，两者共用同一授予与校验路径。
 - **回复周期分通道**：面板自动回复（`hpRegen`/`mpRegen`）沿 5 秒网格（`TickSeconds = 5`）落账；技能授予的「每层每秒 N 血」走独立的 1 秒网格通道（`hpRegenPerSecond`），**不得**折算成面板 `hpRegen`——折算会让 Buff 到期后面板值语义残留，且与「每秒」的实际跳血次数不符。10 秒「甘露」（11 层）按每秒通道在 2/3/4/5/6/7/8/9/10/11 各跳 11 点，共 10 跳 110 血；若折算成 `hpRegen = 22`，5 秒网格只会跳 2 次共 110 血但集中在 5s/10s 两点，中途血线不同。
@@ -5005,7 +5005,7 @@ ComputeNode -> Ecs + Domain（ECS 执行环境，无宿主/存储）
 | 自动消耗品槽 | `AutoUseSlotState` | 四行动域 ×（药品栏/通用栏） |
 | 技艺 | `TechniqueId`/`TechniqueExperiences` | 七项：炼丹/炼器/符箓/秘法/阵法/采集/挖掘；秘法沿用 `enhancement` 存储键并驱动装备强化，另含化灵/分解/转化即时操作；累计经验按共享削减段表（前 30 段 95%→0% 线性下调，与境界/六维同表）定级，每级 +5% 对应行动速度 |
 | 强化等级变体 | `AssetKey(itemId, "+N")` | 强化后装备的独立余额行；`PlayerEquipmentSlot.EnhancementLevel` 记录已装备档位 |
-| 打击消耗品 | `consumable.strike` | 雷击符等即时打击：灵力比例消耗 + 法攻系数的一次性元素伤害 |
+| 打击消耗品 | `consumable.strike` | 雷击符/血剑符等即时打击：灵力或气血比例消耗 + 属性系数的一次性元素伤害 |
 | 耐久阵盘 | `consumable.durable` | 持续消耗品特例：槽位启用+持有即生效，不消耗不耗竭（聚灵阵盘） |
 | 后段回复乘区 | `HpRegenPostRatio`/`MpRegenPostRatio` | 全部固定回复合并后再乘的乘区（聚灵阵 (R+5)×1.3） |
 
@@ -5382,6 +5382,7 @@ ComputeNode -> Ecs + Domain（ECS 执行环境，无宿主/存储）
 2. **同道 Tab**：左侧顶级导航「同道」是社交入口容器，本期只有「队伍」一个子页；好友管理仍留在聊天面板内，后续子页以同一子 Tab 结构扩展。
 3. **服务端权威**：队伍档案、成员关系、匹配登记、大厅结果与身家数值全部由服务端产出；前端不本地推演成员/门槛/匹配结果，只保存最近一次服务端视图。
 4. **存在感与持久化通知分离**：上线/下线/换节点只改变附近成员及在线位，主服按会话最近一次已入队的社交视图重新投影，禁止为纯存在感事件反复加载整套 PostgreSQL 社交关系。持久化社交变更仍从数据库构建完整视图；新会话尚无视图时由握手全量下发建立基线，可丢弃推送失败不前移基线。异步多订阅通知必须逐个等待，所有通知共享并行上限，不能只等待多播委托的最后返回值；协议仍使用同一 `SocialStateDto`。
+5. **玩家存在感三态统一**：凡好友、队伍成员、组队大厅、角色名片等界面展示玩家在线状态，一律使用总纲01 §1.2 的三态口径——`online`（实时在线，含断线宽限）、`idle`（断线未达 `PlayerLifecycleRules.OfflineIdleLimit` 的离线挂机）、`offline`（挂机超时或缺少有效离线锚点的彻底离线）。服务端统一下发 `presenceStatus`；对非在线玩家同时尽量下发精确 `offlineSinceUnixMilliseconds` 与 `offlineIdleDeadlineUnixMilliseconds`，前端仅用于到期视觉翻转，不自行硬编码 48h 阈值。离线锚点以 `offline_since` / 聚合 `OfflineSinceAt` 为准，缺失时保守判 `offline`；`last_active_at` 不参与三态判定。
 
 ## 21.2 队伍档案（Party Profile）
 
@@ -5438,8 +5439,8 @@ ComputeNode -> Ecs + Domain（ECS 执行环境，无宿主/存储）
 
 - 拉取式：`PartyLobbyRequest(25) {requestId, activityKind?, nodeId?, minValuation?}` → `PartyLobby(26) {requestId, myValuation, parties[], seekers[]}`。
 - `activityKind`/`nodeId` 筛选沿用「不限双向通配」口径（同 §21.5）；`minValuation` 筛选语义：公开队伍按「成员最低身家 ≥ 阈值」、散人按「本人身家 ≥ 阈值」。
-- 公开队伍条目含成员预览（道号/在线/身家），前端据此展示加入可行性（我的身家 < 门槛时置灰但可见）。
-- 散人条目含道号/在线/身家/目标/队友门槛；本人是队长时提供「邀请」按钮。
+- 公开队伍条目含成员预览（道号/三态存在感/身家），前端据此展示加入可行性（我的身家 < 门槛时置灰但可见）。
+- 散人条目含道号/三态存在感/身家/目标/队友门槛；本人是队长时提供「邀请」按钮。
 - 上限：各类列表最多返回最近 50 条，按创建时间倒序。
 
 ## 21.7 队伍管理与权限
@@ -5531,7 +5532,7 @@ ALTER TABLE social.chat_messages ADD party_ref uuid REFERENCES social.parties(pa
 - `uiStore.TabId` 新增 `social`；侧边导航「同道」+ 底部快捷栏同位。
 - `SocialPage`（同道）→ 子 Tab「队伍」→ `PartyPanel`：
   - 无队伍：模式页签（大厅/匹配/创建，单面板切换）→ 匹配表单 / 大厅 / 创建表单；创建与匹配表单默认「讨伐 + 当前地点」，大厅筛选默认不限全量展示；
-  - 有队伍：档案头（名称徽标/目标/门槛/公开）+「队伍信息/组队大厅」页签；信息页含成员表（队长徽标、在线点、身家）、管理区（队长：改名/目标编辑/门槛/公开开关/踢人/解散/邀请）、全体成员可用的「分享队伍」（世界/附近/好友三向）与离队/解散；大厅页是散人邀请入口（邀请按钮仅队长可见）。
+  - 有队伍：档案头（名称徽标/目标/门槛/公开）+「队伍信息/组队大厅」页签；信息页含成员表（队长徽标、三态存在感徽标、身家）、管理区（队长：改名/目标编辑/门槛/公开开关/踢人/解散/邀请）、全体成员可用的「分享队伍」（世界/附近/好友三向）与离队/解散；大厅页是散人邀请入口（邀请按钮仅队长可见）。
 - `socialStore` 增 `seeking`、`lobby`（最近一次大厅结果 + `myValuation`）。
 - `ChatRow` 卡片渲染与加入按钮；文案全部入 `social` i18n 域。
 
@@ -5682,7 +5683,7 @@ ALTER TABLE social.chat_messages ADD party_ref uuid REFERENCES social.parties(pa
 - **查询通道**：`PlayerCardRequest{playerId}` → `PlayerCard`，一次按需查询应答，
   不随社交状态常驻下发（成员详情体量大、打开率低，常驻快照带宽不划算）；应答帧必达。
 - **授权与隐私边界**：默认全域修士可查询角色名片（支持队伍成员、排行榜行点击、附近同道、传音聊天道号点击等按需检视）。玩家可在「设置 → 隐私」中设置是否对非同队成员开放配装详情（`publicLoadoutVisible`，默认 `true`），对**本人与当前同队成员始终保持完整开放**。
-  - 当目标开启隐私保护（`publicLoadoutVisible = false`）且查询方非本人、非当前同队成员时，仍允许打开名片查看不可抄配装的公开信息（道号、立绘、序号、在线状态、境界牌匾与修为、总身家与构成估值、六维根骨、战斗基础/特殊属性、生活技艺等级），服务端裁撤置空敏感配装字段（主动/心法功法槽位、已习得功法与经验、装备与工具、领悟特质与等级、战斗消耗品与自动使用槽、进行中行动战报）并下发 `loadoutHidden = true`，前端在配装子页展示隐私提示。
+  - 当目标开启隐私保护（`publicLoadoutVisible = false`）且查询方非本人、非当前同队成员时，仍允许打开名片查看不可抄配装的公开信息（道号、立绘、序号、三态存在感、境界牌匾与修为、总身家与构成估值、六维根骨、战斗基础/特殊属性、生活技艺等级），服务端裁撤置空敏感配装字段（主动/心法功法槽位、已习得功法与经验、装备与工具、领悟特质与等级、战斗消耗品与自动使用槽、进行中行动战报）并下发 `loadoutHidden = true`，前端在配装子页展示隐私提示。
   - 目标身份不存在时返回 `error="not-found"`，统一以 `error` 字段随 `PlayerCard` 应答下发。
 - **数据源**：已装载玩家读运行时内存态，未装载玩家读持久化分段真源
   （`LoadAsync` + `DecodeAggregate`，与身家估值同一展示口径——不投影未消费会话结算）。
@@ -6120,7 +6121,7 @@ CREATE TABLE economy.shop_daily_purchases (
 - 宗门主界面按角色是否在宗进行状态分流呈现：
   - 在宗态：顶部分为 3～4 个二级 Tab（概览、同门、拜帖、建筑）：
     - 概览：展示宗门字号前缀、全名、驻地地点、大殿等级、成员规模与修仙门规介绍；提供前往挂靠地点/进入驻地、宗门传音、迁址/解散（宗主）与退出宗门等核心宗务操作；
-    - 同门：展示同门弟子花名册（三态存在感、道号、职位），长老及以上管理者可进行职位任免、移交宗主或逐出同门。成员存在感由服务端按权威最大离线挂机时长（`PlayerLifecycleRules.OfflineIdleLimit`，当前 48h，支持后续按规则扩展，前端不硬编码阈值）裁定三态：**在线**（绿点）、**挂机中**（断线未满最大离线挂机时长，琥珀点与「挂机中」标识，不展示离线时长）、**已离线**（挂机超时，灰点并展示自实际断线时刻起算的简化离线时长 `xdxh`，如 `离线 2d0h`、`离线 2d3h`，不足 1 天写作 `xh`）；
+    - 同门：展示同门弟子花名册（三态存在感、道号、职位），长老及以上管理者可进行职位任免、移交宗主或逐出同门。成员存在感由服务端按权威最大离线挂机时长（`PlayerLifecycleRules.OfflineIdleLimit`，当前 48h，支持后续按规则扩展，前端不硬编码阈值）裁定三态：**在线**（绿点）、**挂机中**（断线未满最大离线挂机时长，琥珀点与「挂机中」标识，不展示离线时长）、**已离线**（挂机超时或缺少有效离线锚点，灰点；有精确锚点时展示自实际断线时刻起算的简化离线时长 `xdxh`，如 `离线 2d0h`、`离线 2d3h`，不足 1 天写作 `xh`）；离线锚点只读 `offline_since`，`last_active_at` 不参与判定；
     - 拜帖（权限动态呈现）：仅当角色拥有同意入宗审批权限（长老及以上，`myRole <= 3`）时可见该 Tab；展示招收弟子邀请输入框与待审批拜帖列表；普通弟子仅见其余 3 个 Tab；
     - 建筑：展示宗门大殿当前等级、人数容量扩充加成规则、升级材料需求与驻地公共设施建设指引；
   - 散修未入宗态：拆分平铺表单，顶部提供「创建宗门」独立弹窗入口；主视区优先展示角色当前驻留地点附近的所有宗门名录；支持查看宗门驻地挂靠点并点击「递交拜帖」（发送入宗申请）；

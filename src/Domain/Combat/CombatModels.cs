@@ -542,18 +542,20 @@ public sealed class CombatantState
     }
 
     /// <summary>
-    /// 按通道索引重建聚合数组：外层 Buff 列表序、内层效果载荷序累加，与逐通道遍历求和逐位同序。
-    /// 顺带结算周期网格存在性——与原逐字段非零判定同口径（值为 0 的条目不产生结算网格，层数不参与判定）。
+    /// 按通道索引累加战内 Buff 列表的效果总量（PerStack 按层数放大，Instance 取单实例值；
+    /// 「移形」闪避后段固定按单实例生效）。供单位热路径缓存与面板展示折叠共用，保证单点真源。
     /// </summary>
-    private double[] EnsureBuffTotals()
+    private static double[] AccumulateBuffTotals(
+        IReadOnlyList<CombatBuffState> buffs,
+        out bool regenPending,
+        out bool tick1sPending)
     {
-        if (_buffTotals is not null) return _buffTotals;
         var totals = new double[BuffEffectRegistry.ChannelCount];
-        var regenPending = false;
-        var tick1sPending = false;
-        for (var i = 0; i < Buffs.Count; i++)
+        regenPending = false;
+        tick1sPending = false;
+        for (var i = 0; i < buffs.Count; i++)
         {
-            var buff = Buffs[i];
+            var buff = buffs[i];
             var effects = buff.Effects;
             if (effects is null) continue;
             for (var j = 0; j < effects.Count; j++)
@@ -571,6 +573,17 @@ public sealed class CombatantState
                 else if (info.TickGroup == BuffEffectTickGroup.Tick1s) tick1sPending = true;
             }
         }
+        return totals;
+    }
+
+    /// <summary>
+    /// 按通道索引重建聚合数组：外层 Buff 列表序、内层效果载荷序累加，与逐通道遍历求和逐位同序。
+    /// 顺带结算周期网格存在性——与原逐字段非零判定同口径（值为 0 的条目不产生结算网格，层数不参与判定）。
+    /// </summary>
+    private double[] EnsureBuffTotals()
+    {
+        if (_buffTotals is not null) return _buffTotals;
+        var totals = AccumulateBuffTotals(Buffs, out var regenPending, out var tick1sPending);
         _buffRegenPending = regenPending;
         _buffTick1sPending = tick1sPending;
         return _buffTotals = totals;
@@ -653,6 +666,66 @@ public sealed class CombatantState
                 ParryResolve = Math.Max(0, Stats.ParryResolve * PostSoftRatio(totals[(int)BuffEffectChannel.ParryPostRatio]))
             };
         }
+    }
+
+    /// <summary>
+    /// 将基础参战面板与当前生效的战内 Buff 及单位修正值（嘲讽威胁修正、额外免伤点数）
+    /// 按战斗结算完全同源的公式折叠为完整实时展示面板（总纲 §7.9.5 详情面板口径）。
+    /// 本方法仅用于只读展示投影，不改变引擎内部 <see cref="EffectiveStats"/> 语义，避免伤害结算点双计。
+    /// </summary>
+    /// <param name="baseStats">单位基础参战面板（玩家战内定格/单人实时面板、组队冻结面板或缩放后怪物面板）。</param>
+    /// <param name="buffs">当前生效中的战内 Buff 列表；为空时仅折叠单位修正值。</param>
+    /// <param name="threatBonusPoints">单位战内嘲讽/临时威胁增幅修正点数。</param>
+    /// <param name="bonusAbsorptionPoints">单位战内额外免伤点数。</param>
+    /// <returns>折叠全部面板有效战内 Buff 后的实时战斗属性。</returns>
+    public static CombatantStats ResolveDisplayStats(
+        CombatantStats baseStats,
+        IReadOnlyList<CombatBuffState>? buffs,
+        double threatBonusPoints = 0,
+        double bonusAbsorptionPoints = 0)
+    {
+        ArgumentNullException.ThrowIfNull(baseStats);
+        var hasBuffs = buffs is { Count: > 0 };
+        if (!hasBuffs && threatBonusPoints == 0 && bonusAbsorptionPoints == 0)
+            return baseStats;
+
+        var totals = hasBuffs
+            ? AccumulateBuffTotals(buffs!, out _, out _)
+            : new double[BuffEffectRegistry.ChannelCount];
+        var resistanceTotal = totals[(int)BuffEffectChannel.ResistancePoints];
+        var resistance = resistanceTotal == 0
+            ? 1.0
+            : PercentValue.Multiplier(resistanceTotal, PercentCurveMode.Linear);
+        return baseStats with
+        {
+            AttackPower = Math.Max(0, (baseStats.AttackPower + totals[(int)BuffEffectChannel.AttackPower])
+                * PostSoftRatio(totals[(int)BuffEffectChannel.AttackPowerPostRatio])),
+            Accuracy = Math.Max(0, baseStats.Accuracy + totals[(int)BuffEffectChannel.Accuracy]),
+            Critical = Math.Max(0, (baseStats.Critical + totals[(int)BuffEffectChannel.Critical])
+                * PostSoftRatio(totals[(int)BuffEffectChannel.CriticalPostRatio])),
+            AttackSpeedPoints = baseStats.AttackSpeedPoints + totals[(int)BuffEffectChannel.AttackSpeedPoints],
+            ActionSpeedPoints = baseStats.ActionSpeedPoints + totals[(int)BuffEffectChannel.ActionSpeedPoints],
+            CriticalDamagePoints = baseStats.CriticalDamagePoints + totals[(int)BuffEffectChannel.CriticalDamagePoints],
+            TotalDamageBonusPoints = baseStats.TotalDamageBonusPoints + totals[(int)BuffEffectChannel.DamageBonusPoints],
+            DamageAbsorptionPoints = baseStats.DamageAbsorptionPoints + bonusAbsorptionPoints + totals[(int)BuffEffectChannel.DamageAbsorptionPoints],
+            ThreatBonusPoints = baseStats.ThreatBonusPoints + threatBonusPoints + totals[(int)BuffEffectChannel.ThreatPoints],
+            HpRegen = (baseStats.HpRegen + totals[(int)BuffEffectChannel.HpRegen])
+                * (1 + totals[(int)BuffEffectChannel.HpRegenPostRatio]),
+            MpRegen = (baseStats.MpRegen + totals[(int)BuffEffectChannel.MpRegen])
+                * (1 + totals[(int)BuffEffectChannel.MpRegenPostRatio]),
+            Effects = baseStats.Effects with
+            {
+                HealingBonusPoints = baseStats.Effects.HealingBonusPoints + totals[(int)BuffEffectChannel.HealingBonusPoints]
+            },
+            Defense = Math.Max(0, baseStats.Defense * resistance
+                * PostSoftRatio(totals[(int)BuffEffectChannel.DefensePostRatio])),
+            MagicResistance = Math.Max(0, baseStats.MagicResistance * resistance
+                * PostSoftRatio(totals[(int)BuffEffectChannel.MagicResistancePostRatio])),
+            Evasion = Math.Max(0, (baseStats.Evasion + totals[(int)BuffEffectChannel.Evasion])
+                * PostSoftRatio(totals[(int)BuffEffectChannel.EvasionPostRatio])),
+            ParryResolve = Math.Max(0, baseStats.ParryResolve
+                * PostSoftRatio(totals[(int)BuffEffectChannel.ParryPostRatio]))
+        };
     }
 
     /// <summary>

@@ -68,6 +68,7 @@ export interface LoadoutEditorDraft {
   key: string
   presetId: string | null
   name: string
+  importCurrent: boolean
   config: LoadoutPresetConfig | null
   saving: boolean
 }

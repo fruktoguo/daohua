@@ -105,6 +105,7 @@
 
 .dungeon-diff-pill {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   padding: 2px 8px;
   border: 1px solid var(--dg-accent, var(--gold));
@@ -114,6 +115,14 @@
   font-size: var(--text-xs);
   font-weight: var(--font-weight-medium);
   line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* 顶部队列标题行内紧凑尺寸，与 17px 行高和普通 .badge 齐平 */
+.qc-title .dungeon-diff-pill {
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 15px;
 }
 
 /* ==================== 3. 追忆副本备战弹窗 (DungeonModal) ==================== */
@@ -338,6 +347,10 @@
   opacity: 0.65;
 }
 
+.dungeon-loot-row > .daohua-floating-trigger {
+  flex: 0 0 auto;
+}
+
 .dungeon-loot-tile {
   width: 48px;
   height: 48px;
@@ -443,12 +456,13 @@
   position: relative;
   z-index: 9;
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   flex-wrap: wrap;
   padding: 6px 12px;
-  margin: 0 10px 4px;
+  margin: 6px 10px 0;
   border: 1px solid rgba(201, 180, 109, 0.34);
   border-radius: 4px;
   background: rgba(16, 15, 12, 0.86);
@@ -599,6 +613,32 @@
   border-color: rgba(125, 82, 26, 0.32);
 }
 
+:root[data-theme="light"] .arena-dungeon-pip {
+  border-color: rgba(125, 82, 26, 0.34);
+  background: rgba(125, 82, 26, 0.08);
+}
+
+:root[data-theme="light"] .arena-dungeon-pip.is-elite {
+  border-color: rgba(105, 64, 140, 0.56);
+  background: rgba(105, 64, 140, 0.08);
+}
+
+:root[data-theme="light"] .arena-dungeon-pip.is-boss {
+  border-color: rgba(155, 52, 40, 0.62);
+  background: rgba(155, 52, 40, 0.08);
+}
+
+:root[data-theme="light"] .arena-dungeon-pip.is-done {
+  border-color: var(--jade);
+  background: var(--jade);
+}
+
+:root[data-theme="light"] .arena-dungeon-pip.is-active {
+  border-color: var(--gold-bright);
+  background: var(--gold);
+  box-shadow: 0 0 6px rgba(125, 82, 26, 0.35);
+}
+
 :root[data-theme="light"] .dungeon-diff-tone--normal { --dg-accent: #4c5868; --dg-bg: rgba(76, 88, 104, 0.08); }
 :root[data-theme="light"] .dungeon-diff-tone--hard { --dg-accent: #176043; --dg-bg: rgba(23, 96, 67, 0.09); }
 :root[data-theme="light"] .dungeon-diff-tone--hell { --dg-accent: #9b3428; --dg-bg: rgba(155, 52, 40, 0.10); }
@@ -611,11 +651,24 @@
 :root[data-theme="light"] .dungeon-diff-tone--divine { --dg-accent: #9b3428; --dg-bg: rgba(155, 52, 40, 0.10); }
 :root[data-theme="light"] .dungeon-diff-tone--chaos { --dg-accent: #902b28; --dg-bg: rgba(144, 43, 40, 0.12); }
 
+:root[data-theme="light"] .dungeon-modal-meta-chip,
 :root[data-theme="light"] .dungeon-diff-select-bar,
 :root[data-theme="light"] .dungeon-wave-browser,
 :root[data-theme="light"] .dungeon-currency-pill,
 :root[data-theme="light"] .dungeon-loot-row {
   background: rgba(var(--surface-rgb), 0.78);
+}
+
+:root[data-theme="light"] .dungeon-wave-kind.is-normal {
+  background: rgba(76, 88, 104, 0.12);
+}
+
+:root[data-theme="light"] .dungeon-wave-kind.is-elite {
+  background: rgba(105, 64, 140, 0.14);
+}
+
+:root[data-theme="light"] .dungeon-wave-kind.is-boss {
+  background: rgba(155, 52, 40, 0.14);
 }
 
 :root[data-theme="light"] .party-tili-badge {
@@ -630,6 +683,24 @@
 
 /* ==================== 7. 窄屏与竖屏响应 ==================== */
 @media (max-width: 720px) {
+  .arena-dungeon-banner {
+    gap: 5px 8px;
+    padding: 4px 8px;
+    margin: 4px 6px 0;
+  }
+  .arena-dungeon-head {
+    gap: 5px;
+  }
+  .arena-dungeon-pips {
+    gap: 3px;
+  }
+  .arena-dungeon-pip {
+    width: 11px;
+    height: 7px;
+  }
+  .arena-dungeon-pip.is-boss {
+    width: 15px;
+  }
   .dungeon-wave-browser {
     grid-template-columns: 1fr;
   }

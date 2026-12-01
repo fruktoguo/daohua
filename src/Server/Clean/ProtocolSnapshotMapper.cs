@@ -486,9 +486,14 @@ public static class ProtocolSnapshotMapper
         traitLevels = includeTraits ? a.TraitLevels : null
     };
 
-    /// <summary>战斗单位静态属性（怪物/斗法镜像）到统一属性投影的重载；
-    /// <paramref name="extraThreatBonusPoints"/> 折入战内 Buff 威胁点，使详情增幅与有效威胁同口径。</summary>
-    public static object ToAttributesDto(CombatantStats s, double extraThreatBonusPoints = 0) => new
+    /// <summary>战斗单位属性（怪物/斗法镜像/战内折叠实时面板）到统一属性投影的重载；
+    /// <paramref name="extraThreatBonusPoints"/> 折入战内 Buff 威胁点，使详情增幅与有效威胁同口径；
+    /// <paramref name="cultivationExpBonusPoints"/> 与 <paramref name="combatExpBonusPoints"/> 供玩家自身战内面板透传修为增幅。</summary>
+    public static object ToAttributesDto(
+        CombatantStats s,
+        double extraThreatBonusPoints = 0,
+        double cultivationExpBonusPoints = 0,
+        double combatExpBonusPoints = 0) => new
     {
         s.MaxHitpoints, s.MaxManapoints,
         physicalAttack = s.AttackPower, s.SpellAttack,
@@ -514,8 +519,8 @@ public static class ProtocolSnapshotMapper
         s.FixedPhysicalDamageBonus, s.FixedPhysicalDamageReduction,
         s.FixedSpellDamageBonus, s.FixedSpellDamageReduction,
         s.AttackSpeedPoints, s.ActionSpeedPoints, s.CooldownReductionPoints,
-        cultivationExpBonusPoints = 0d,
-        combatExpBonusPoints = 0d,
+        cultivationExpBonusPoints,
+        combatExpBonusPoints,
         threatBonusPoints = s.ThreatBonusPoints + extraThreatBonusPoints,
         hpDrainPoints = s.Effects.HpDrainPoints, mpDrainPoints = s.Effects.MpDrainPoints,
         damageReflectPoints = s.Effects.DamageReflectPoints, healingBonusPoints = s.Effects.HealingBonusPoints,
@@ -694,7 +699,7 @@ public static class ProtocolSnapshotMapper
         => gameData is not null && gameData.WorldGraph.TryGetEdge(edgeId, out var edge) ? edge.Distance : durationSeconds;
 
     /// <summary>战斗远征相位到协议字符串的映射；wire 上只存在六个相位词。</summary>
-    private static string MapExpeditionPhase(CombatExpeditionPhase phase) => phase switch
+    internal static string MapExpeditionPhase(CombatExpeditionPhase phase) => phase switch
     {
         CombatExpeditionPhase.InitialSearch => "initial-search",
         CombatExpeditionPhase.Search => "search",
@@ -897,23 +902,39 @@ public static class ProtocolSnapshotMapper
         }
     }
 
-    private static object ToExpeditionEnemyDto(ExpeditionEnemyState enemy, GameDataCatalog? gameData, bool includeAttributes, Action? onAttributesProjected = null, double monsterWeakenRatio = 0, int difficulty = 0, bool isDungeon = false, string? dungeonId = null, int maxPartyRealmLevel = 1)
+    /// <summary>
+    /// 按与战斗引擎完全一致的口径解析远征敌怪定义及基础参战面板（秘境动态等级 + 难度缩放；野外难度缩放 + 封魔阵削弱）。
+    /// 供快照投影与实时战斗数值端点共用，保证单点真源。
+    /// </summary>
+    internal static (CombatMonsterDefinition? Definition, CombatantStats? Stats) ResolveExpeditionEnemyStats(
+        string enemyId,
+        GameDataCatalog? gameData,
+        double monsterWeakenRatio,
+        int difficulty,
+        bool isDungeon,
+        string? dungeonId,
+        int maxPartyRealmLevel)
     {
         var definition = gameData is null
             ? null
-            : (isDungeon && !string.IsNullOrEmpty(dungeonId) && gameData.Dungeons.TryGetValue(dungeonId, out var dungeonDef) && gameData.CombatMonsters.ContainsKey(enemy.EnemyId)
-                ? gameData.ResolveDungeonMonster(dungeonDef, enemy.EnemyId, difficulty, maxPartyRealmLevel)
-                : gameData.CombatMonsters.GetValueOrDefault(enemy.EnemyId));
-        var found = definition is not null;
-        var scaledStats = found
-            ? (isDungeon
-                ? Domain.Combat.DungeonDifficultyRules.ScaleMonsterStats(definition!.Stats, difficulty)
-                : Domain.Combat.CombatDifficultyRules.ScaleMonsterStats(definition!.Stats, difficulty))
-            : null;
+            : (isDungeon && !string.IsNullOrEmpty(dungeonId) && gameData.Dungeons.TryGetValue(dungeonId, out var dungeonDef) && gameData.CombatMonsters.ContainsKey(enemyId)
+                ? gameData.ResolveDungeonMonster(dungeonDef, enemyId, difficulty, maxPartyRealmLevel)
+                : gameData.CombatMonsters.GetValueOrDefault(enemyId));
+        if (definition is null)
+            return (null, null);
+        var scaledStats = isDungeon
+            ? Domain.Combat.DungeonDifficultyRules.ScaleMonsterStats(definition.Stats, difficulty)
+            : Domain.Combat.CombatDifficultyRules.ScaleMonsterStats(definition.Stats, difficulty);
         // 封魔阵类节点削弱随展示口径同步折减：秘境独立于野外节点建筑不适用削弱。
-        var stats = scaledStats is not null
-            ? (isDungeon ? scaledStats : NodeBuildingRules.WeakenMonsterStats(scaledStats, monsterWeakenRatio))
-            : null;
+        var stats = isDungeon ? scaledStats : NodeBuildingRules.WeakenMonsterStats(scaledStats, monsterWeakenRatio);
+        return (definition, stats);
+    }
+
+    private static object ToExpeditionEnemyDto(ExpeditionEnemyState enemy, GameDataCatalog? gameData, bool includeAttributes, Action? onAttributesProjected = null, double monsterWeakenRatio = 0, int difficulty = 0, bool isDungeon = false, string? dungeonId = null, int maxPartyRealmLevel = 1)
+    {
+        var (definition, stats) = ResolveExpeditionEnemyStats(
+            enemy.EnemyId, gameData, monsterWeakenRatio, difficulty, isDungeon, dungeonId, maxPartyRealmLevel);
+        var found = definition is not null;
         JsonElement? visual = null;
         if (gameData is not null
             && gameData.Monsters.TryGetValue(enemy.EnemyId, out var raw)
@@ -963,7 +984,7 @@ public static class ProtocolSnapshotMapper
             }).ToArray();
 
     /// <summary>战内 Buff 投影：名称/层数/战斗时钟到期时刻与效果通道载荷随单位快照下发，结算权威在服务端。</summary>
-    private static object[]? ToCombatBuffsDto(IReadOnlyList<CombatBuffState>? buffs)
+    internal static object[]? ToCombatBuffsDto(IReadOnlyList<CombatBuffState>? buffs)
     {
         if (buffs is null || buffs.Count == 0) return null;
         return buffs.Select(buff => (object)new
@@ -976,7 +997,7 @@ public static class ProtocolSnapshotMapper
 
     /// <summary>跨波携带 Buff 投影：剩余秒数折算为冻结时钟基准上的到期时刻（expiresAt = battleElapsed + 剩余），
     /// 前端按同一 battleElapsed 反推后倒计时即剩余时长，与战斗相位 DTO 同构。</summary>
-    private static object[]? ToCombatBuffsDto(PlayerCombatBuffState? carried, double battleElapsedSeconds)
+    internal static object[]? ToCombatBuffsDto(PlayerCombatBuffState? carried, double battleElapsedSeconds)
     {
         if (carried is null || carried.Buffs.Count == 0) return null;
         return carried.Buffs.Select(carry => (object)new

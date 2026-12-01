@@ -12,7 +12,7 @@ namespace Domain.Player;
 /// <param name="DisplayName">成员显示名：战报标签与掉落归属文案使用。</param>
 /// <param name="RealmLevel">境界等级：等级惩罚（MWI malus）与面板冻结的基准。</param>
 /// <param name="DropBonusPoints">掉落增幅点数：共享掉率合计与个人归属权重。</param>
-/// <param name="SearchSpeedPoints">寻敌速度点数（行动速度通道）：全队寻敌取最大值（探路最快者带路）。</param>
+/// <param name="SearchSpeedPoints">寻敌速度点数（独立寻怪通道，与行动速度解耦）：多人组队取全队在场成员算术平均值。</param>
 /// <param name="InitialHitpoints">入场气血：会话创建时的当前值（冻结）。</param>
 /// <param name="InitialManapoints">入场灵力：会话创建时的当前值（冻结）。</param>
 /// <param name="Stats">冻结战斗面板（境界+装备+Buff+六维结算结果）。</param>
@@ -169,7 +169,7 @@ public sealed record ActionConsumableSlot(
 /// <param name="EncounterId">目标遭遇 ID：会话创建时按参与目标节点遭遇池钉死，会话内不走节点池重锚。</param>
 /// <param name="NodeId">参与目标节点：诊断与重锚豁免记录。</param>
 /// <param name="Seed">会话随机种子：波次选择、战斗抽样与掉落/归属掷点的公共源。</param>
-/// <param name="SearchSpeedPoints">参与者寻敌速度点数（行动速度通道）：波间搜寻时长 ÷(1+点数/100)，对全员一致。</param>
+/// <param name="SearchSpeedPoints">参与者寻敌速度点数（独立寻怪通道）：波间搜寻时长 ÷(1+点数/100)，对全员一致。</param>
 /// <param name="StartedAtUnixSeconds">会话开打墙钟（Unix 秒）。</param>
 /// <param name="Members">在场成员冻结快照，顺序即盟友阵列顺序（本机成员的下标为 SelfIndex）。</param>
 public sealed record ActionParticipationSpec(

@@ -1568,6 +1568,9 @@ public sealed class EcsAdapterBoundaryTests
         public ValueTask<IReadOnlyDictionary<Guid, string>> GetPlayerNodeMapAsync(
             IReadOnlyCollection<Guid> playerIds, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
+        public ValueTask<IReadOnlyDictionary<Guid, DateTimeOffset?>> GetPlayerOfflineSinceMapAsync(
+            IReadOnlyCollection<Guid> playerIds, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset?>>(new Dictionary<Guid, DateTimeOffset?>());
         public ValueTask<IReadOnlyList<PartyMemberEviction>> DeleteInactivePartyMembersAsync(
             DateTimeOffset cutoff, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public ValueTask<int> CountOfflineIdlePlayersAsync(

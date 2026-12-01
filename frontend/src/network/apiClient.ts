@@ -1,5 +1,6 @@
 import { registerBaseAttributeAnchors, type BaseAttributeAnchor } from '../game/combatConstants'
-import type { ActionDefinition, BuildingDefinition, CombatAbilityDefinition, CombatEncounterDefinition, CombatEquipmentDefinition, DungeonDefinition, ItemDefinition, MapNodeBuilding, MarketBook, MarketItemStats, MarketOrder, MarketVariantSummary, PlayerDuelRecordsResponseDto, ShopState, TriggerBuffOption, TriggerSpec, WorldMapDefinition } from '../game/types'
+import type { ActionDefinition, BuildingDefinition, CombatAbilityDefinition, CombatAttributes, CombatBuffEntry, CombatEncounterDefinition, CombatEquipmentDefinition, DungeonDefinition, ExpeditionPhase, ItemDefinition, MapNodeBuilding, MarketBook, MarketItemStats, MarketOrder, MarketVariantSummary, PlayerDuelRecordsResponseDto, ShopState, TriggerBuffOption, TriggerSpec, WorldMapDefinition } from '../game/types'
+import { mapCombatAttributes, mapCombatBuffs } from './snapshot'
 import type { SimulatorEnvironmentDto, SimulatorProfileDto } from '../game/simulator/simulatorTypes'
 import {
   createRequestId,
@@ -460,6 +461,73 @@ export function fetchSimulatorProfile(playerId: string, targetPlayerId?: string,
 
 export function fetchSimulatorEnvironment(playerId: string, signal?: AbortSignal): Promise<SimulatorEnvironmentDto> {
   return requestJson<SimulatorEnvironmentDto>(`/api/v1/players/${encodeURIComponent(playerId)}/simulator-environment`, { signal })
+}
+
+/** 服务端战内实时属性查询目标阵营。 */
+export type CombatStatsSide = 'self' | 'ally' | 'enemy'
+
+/** 服务端 `GET /api/v1/players/{playerId}/combat-stats` 返回的实时属性载荷。 */
+export interface LiveCombatStatsResponse {
+  side: CombatStatsSide
+  index: number
+  inCombat: boolean
+  phase: ExpeditionPhase | null
+  battleElapsedSeconds: number
+  serverTimeUnixMilliseconds: number
+  unit: {
+    name: string
+    playerId: string | null
+    enemyId: string | null
+    hitpoints: number
+    maxHitpoints: number
+    manapoints: number
+    maxManapoints: number
+    shield: number
+    effectiveThreat: number
+  }
+  baseAttributes: CombatAttributes
+  effectiveAttributes: CombatAttributes
+  buffs: CombatBuffEntry[] | null
+}
+
+/**
+ * 拉取玩家自身或当前战斗中指定盟友/敌怪的基础面板与战内实时折叠面板（点击瞬间权威快照）。
+ * 脱战时 `inCombat` 为 false，`effectiveAttributes` 与外部固定面板口径一致。
+ */
+export async function fetchLiveCombatStats(
+  playerId: string,
+  options?: { side?: CombatStatsSide; index?: number },
+  signal?: AbortSignal,
+): Promise<LiveCombatStatsResponse> {
+  const params = new URLSearchParams()
+  if (options?.side && options.side !== 'self') params.set('side', options.side)
+  if (options?.index !== undefined && options.index !== 0) params.set('index', String(options.index))
+  const qs = params.toString()
+  const url = `/api/v1/players/${encodeURIComponent(playerId)}/combat-stats${qs ? `?${qs}` : ''}`
+  const raw = await requestJson<Record<string, unknown>>(url, { signal })
+  const unit = (raw.unit ?? {}) as Record<string, unknown>
+  return {
+    side: (raw.side === 'ally' || raw.side === 'enemy' ? raw.side : 'self') as CombatStatsSide,
+    index: typeof raw.index === 'number' && Number.isFinite(raw.index) ? raw.index : 0,
+    inCombat: Boolean(raw.inCombat),
+    phase: typeof raw.phase === 'string' ? raw.phase as ExpeditionPhase : null,
+    battleElapsedSeconds: typeof raw.battleElapsedSeconds === 'number' && Number.isFinite(raw.battleElapsedSeconds) ? raw.battleElapsedSeconds : 0,
+    serverTimeUnixMilliseconds: typeof raw.serverTimeUnixMilliseconds === 'number' && Number.isFinite(raw.serverTimeUnixMilliseconds) ? raw.serverTimeUnixMilliseconds : Date.now(),
+    unit: {
+      name: typeof unit.name === 'string' ? unit.name : '',
+      playerId: typeof unit.playerId === 'string' ? unit.playerId : null,
+      enemyId: typeof unit.enemyId === 'string' ? unit.enemyId : null,
+      hitpoints: typeof unit.hitpoints === 'number' && Number.isFinite(unit.hitpoints) ? unit.hitpoints : 0,
+      maxHitpoints: typeof unit.maxHitpoints === 'number' && Number.isFinite(unit.maxHitpoints) ? unit.maxHitpoints : 1,
+      manapoints: typeof unit.manapoints === 'number' && Number.isFinite(unit.manapoints) ? unit.manapoints : 0,
+      maxManapoints: typeof unit.maxManapoints === 'number' && Number.isFinite(unit.maxManapoints) ? unit.maxManapoints : 1,
+      shield: typeof unit.shield === 'number' && Number.isFinite(unit.shield) ? unit.shield : 0,
+      effectiveThreat: typeof unit.effectiveThreat === 'number' && Number.isFinite(unit.effectiveThreat) ? unit.effectiveThreat : 0,
+    },
+    baseAttributes: mapCombatAttributes(raw.baseAttributes, 'combat-stats.baseAttributes'),
+    effectiveAttributes: mapCombatAttributes(raw.effectiveAttributes, 'combat-stats.effectiveAttributes'),
+    buffs: mapCombatBuffs(raw.buffs, 'combat-stats.buffs'),
+  }
 }
 
 /** 排行榜 HTTP 接口异常（保留 HTTP 状态码与服务端错误标题，便于 UI 精确区分 503 整点凝练等待态与 404/401） */

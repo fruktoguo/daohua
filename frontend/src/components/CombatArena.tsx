@@ -14,6 +14,7 @@ import { calculateActionYieldPreview } from '../game/actionCalculations'
 import type { ResourceYieldKind } from '../game/actionCalculations'
 import type { ActionDefinition, Buff, CharacterVisual, CombatAbilityDefinition, CombatAbilitySlot, CombatActionState, CombatAttributes, CombatBuffEntry, CombatRecentEvent, EquippedItem, ExpeditionAlly, ExpeditionDuel, ExpeditionEnemy, ExpeditionProgress, MonsterDropDefinition, QueueEntry, WorldMapDefinition, WorldState } from '../game/types'
 import { gameClient } from '../network/gameClient'
+import { fetchLiveCombatStats, type CombatStatsSide } from '../network/apiClient'
 import { getT, hasTranslation, useT } from '../i18n'
 import { Modal } from './Modal'
 import { useSmoothProgressRef } from '../game/useSmoothProgress'
@@ -2082,6 +2083,8 @@ interface InspectedCharacterSnapshot {
   loadout?: UnitLoadoutView | null
   drops?: readonly MonsterDropDefinition[]
   enemyId?: string | null
+  /** 已通过 combat-stats HTTP 端点获取该次点击的战内实时折叠数值；置 true 后不再被 UnitInspect 静态属性回写覆盖 */
+  liveStatsResolved?: boolean
 }
 
 /** 展示态空表：尸体/实时波次均无时的稳定引用 */
@@ -2412,6 +2415,7 @@ export const CombatArena = memo(function CombatArena({
   /** 所在页签是否处于隐藏态：隐藏时冻结高频战斗订阅，保持挂载但不随战斗增量重渲 */
   hidden?: boolean
 }): React.JSX.Element {
+  const playerId = useGameStore(state => state.playerId)
   const playerName = useGameStore(state => state.name)
   const playerVisual = useGameStore(state => state.visual)
   const combatResources = useGameStore(hidden ? () => FROZEN_COMBAT_RESOURCES : state => state.combatResources)
@@ -2432,6 +2436,10 @@ export const CombatArena = memo(function CombatArena({
   const lastQueueSyncPerformanceTime = useGameStore(hidden ? () => 0 : state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime)
   // 详情弹窗静态快照：点击单位时获取一次，不随战斗持续推进或单位死亡改变。
   const [inspectedSnapshot, setInspectedSnapshot] = useState<InspectedCharacterSnapshot | null>(null)
+  // 点击拉取战内实时属性时的在途请求控制与序号防竞态（切换目标或关闭弹窗即中止旧请求）
+  const inspectFetchAbortRef = useRef<AbortController | null>(null)
+  const inspectRequestSeqRef = useRef(0)
+  useEffect(() => () => { inspectFetchAbortRef.current?.abort() }, [])
   // 玩家本地装配：详情弹窗「装配」Tab 的玩家数据源（功法槽 + 已穿戴装备，实时值；隐藏态冻结）。
   const combatLoadout = useGameStoreWhenVisible(hidden, state => state.combat)
   // 终止当前行动的二次确认目标（队首 entryId）；目标离开队首（自然完成/被移除）时自动失效收起弹窗
@@ -2507,7 +2515,7 @@ export const CombatArena = memo(function CombatArena({
       if (enemy.attributes) {
         cache.set(`enemy:${dungeonCachePrefix}${enemy.enemyId}:${currentDifficulty}`, enemy.attributes)
         setInspectedSnapshot(prev => {
-          if (prev && prev.role === 'enemy' && prev.enemyId === enemy.enemyId) {
+          if (prev && !prev.liveStatsResolved && prev.role === 'enemy' && prev.enemyId === enemy.enemyId) {
             const staticAttr = findCombatantInCatalog(encounters, maps, enemy.enemyId)?.attributes
             if (!prev.attributes || prev.attributes === staticAttr) {
               return { ...prev, attributes: enemy.attributes ?? null }
@@ -2521,12 +2529,12 @@ export const CombatArena = memo(function CombatArena({
       if (ally.attributes) cache.set(`ally:${ally.playerId}`, ally.attributes)
       if (ally.skills || ally.equipment)
         loadoutCache.set(`ally:${ally.playerId}`, { skills: ally.skills, equipment: ally.equipment })
-      if (ally.attributes) {
+      if (ally.attributes || ally.skills || ally.equipment) {
         setInspectedSnapshot(prev => {
           if (prev && prev.role === 'player' && prev.targetKey.startsWith(`ally:${ally.memberIndex}:`)) {
             return {
               ...prev,
-              attributes: prev.attributes ?? ally.attributes ?? null,
+              attributes: prev.liveStatsResolved ? prev.attributes : (prev.attributes ?? ally.attributes ?? null),
               loadout: (ally.skills || ally.equipment)
                 ? {
                     skills: ally.skills ?? prev.loadout?.skills ?? [],
@@ -2954,9 +2962,56 @@ export const CombatArena = memo(function CombatArena({
     return null
   }, [current, expedition, isCombat, isLifeAction, isTravel, queuePaused, lastQueueSyncPerformanceTime, combatAttributes, combatResources, abilities, world, maps, t])
 
+  /**
+   * 战斗交锋相位下，点击参战单位时向服务端 `/combat-stats` 拉取一次点击时刻的战内实时折叠数值；
+   * 仅替换该次打开弹窗快照中的属性、护盾与同帧 Buff，弹窗打开期间不轮询刷新。
+   */
+  const requestLiveInspectStats = useCallback((
+    targetKey: string,
+    side: CombatStatsSide,
+    index: number,
+    mergeExternalBuffs?: readonly Buff[],
+  ) => {
+    inspectFetchAbortRef.current?.abort()
+    inspectFetchAbortRef.current = null
+    const reqSeq = ++inspectRequestSeqRef.current
+    if (!playerId || playerId === 'local-player') return
+
+    const controller = new AbortController()
+    inspectFetchAbortRef.current = controller
+    void fetchLiveCombatStats(playerId, { side, index }, controller.signal)
+      .then(result => {
+        if (controller.signal.aborted || inspectRequestSeqRef.current !== reqSeq || !result.inCombat) return
+        const mappedLiveBuffs = (result.buffs ?? []).map(entry =>
+          combatBuffToBuff(entry, result.battleElapsedSeconds, result.serverTimeUnixMilliseconds))
+        const nextBuffs = mergeExternalBuffs
+          ? (() => {
+              const seen = new Set(mappedLiveBuffs.map(b => b.buffId))
+              return [...mappedLiveBuffs, ...mergeExternalBuffs.filter(b => !seen.has(b.buffId))]
+            })()
+          : mappedLiveBuffs
+        setInspectedSnapshot(prev => {
+          if (!prev || prev.targetKey !== targetKey) return prev
+          return {
+            ...prev,
+            attributes: result.effectiveAttributes,
+            shield: result.unit.shield,
+            buffs: nextBuffs,
+            liveStatsResolved: true,
+          }
+        })
+      })
+      .catch(() => {
+        // 目标瞬时离场（404）、请求取消或网络抖动时静默保留弹窗现有兜底数值
+      })
+  }, [playerId])
+
   // 详情弹窗静态快照构建（点击时获取一次，不随战斗后续推进或单位死亡改变）
   const handleInspectPlayer = useCallback(() => {
     gameClient.sendUnitInspect(null)
+    inspectFetchAbortRef.current?.abort()
+    inspectFetchAbortRef.current = null
+    inspectRequestSeqRef.current += 1
     setInspectedSnapshot({
       targetKey: 'player',
       actorId: selfActorId,
@@ -2974,11 +3029,18 @@ export const CombatArena = memo(function CombatArena({
       },
       drops: undefined,
       enemyId: null,
+      liveStatsResolved: false,
     })
-  }, [selfActorId, playerName, playerVisual, combatAttributes, playerDisplayBuffs, playerShield, combatLoadout])
+    if (expedition?.phase === 'combat') {
+      requestLiveInspectStats('player', 'self', 0, buffs)
+    }
+  }, [selfActorId, playerName, playerVisual, combatAttributes, playerDisplayBuffs, playerShield, combatLoadout, expedition?.phase, requestLiveInspectStats, buffs])
 
   const handleInspectAlly = useCallback((ally: AllyDisplayState) => {
     gameClient.sendUnitInspect({ side: 'ally', index: ally.memberIndex })
+    inspectFetchAbortRef.current?.abort()
+    inspectFetchAbortRef.current = null
+    inspectRequestSeqRef.current += 1
     const cachedAttr = inspectedAttributesCacheRef.current.get(`ally:${ally.playerId}`)
     const cachedLoadout = inspectedLoadoutCacheRef.current.get(`ally:${ally.playerId}`)
     setInspectedSnapshot({
@@ -2998,11 +3060,18 @@ export const CombatArena = memo(function CombatArena({
       },
       drops: undefined,
       enemyId: null,
+      liveStatsResolved: false,
     })
-  }, [selfActorId, combatLoadout?.abilityExperiences])
+    if (expedition?.phase === 'combat') {
+      requestLiveInspectStats(ally.actorKey, 'ally', ally.memberIndex, ally.isSelf ? buffs : undefined)
+    }
+  }, [selfActorId, combatLoadout?.abilityExperiences, expedition?.phase, requestLiveInspectStats, buffs])
 
   const handleInspectEnemy = useCallback((entry: EnemyDisplayState, index: number) => {
     gameClient.sendUnitInspect({ side: 'enemy', index })
+    inspectFetchAbortRef.current?.abort()
+    inspectFetchAbortRef.current = null
+    inspectRequestSeqRef.current += 1
     const isDuelEnemy = expedition?.phase === 'duel'
     if (isDuelEnemy) {
       const duelUnit = expedition?.duel?.opponentUnits?.[index] ?? null
@@ -3028,6 +3097,7 @@ export const CombatArena = memo(function CombatArena({
         loadout,
         drops: undefined,
         enemyId: null,
+        liveStatsResolved: false,
       })
       return
     }
@@ -3077,10 +3147,17 @@ export const CombatArena = memo(function CombatArena({
       loadout,
       drops,
       enemyId: entry.enemyId ?? null,
+      liveStatsResolved: false,
     })
-  }, [encounters, maps, expedition?.phase, expedition?.duel, activeEncounterId, currentDifficulty, activeDungeonId, activeDungeon, maxPartyRealmLevel, dungeonLevelAnchors, dungeonCachePrefix])
+    if (expedition?.phase === 'combat') {
+      requestLiveInspectStats(entry.actorKey, 'enemy', index)
+    }
+  }, [encounters, maps, expedition?.phase, expedition?.duel, activeEncounterId, currentDifficulty, activeDungeonId, activeDungeon, maxPartyRealmLevel, dungeonLevelAnchors, dungeonCachePrefix, requestLiveInspectStats])
 
   const handleCloseInspect = useCallback(() => {
+    inspectFetchAbortRef.current?.abort()
+    inspectFetchAbortRef.current = null
+    inspectRequestSeqRef.current += 1
     setInspectedSnapshot(null)
     gameClient.sendUnitInspect(null)
   }, [])

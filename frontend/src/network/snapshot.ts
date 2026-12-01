@@ -158,9 +158,9 @@ function emptySlot(): AutoUseSlot {
 
 /**
  * 统一战斗属性解码：玩家 combat.attributes、远征敌方条目 attributes、斗法镜像
- * opponentAttributes 共用同一字段集与语义（全部百分比属性按点数下发）。
+ * opponentAttributes 与 combat-stats HTTP 端点共用同一字段集与语义（全部百分比属性按点数下发）。
  */
-function mapCombatAttributes(value: unknown, name: string): CombatAttributes {
+export function mapCombatAttributes(value: unknown, name: string): CombatAttributes {
   const source = requiredObject(value, name)
   const numericKeys = [
     'maxHitpoints', 'maxManapoints', 'physicalAttack', 'spellAttack', 'armor', 'magicResistance',
@@ -437,7 +437,7 @@ function mapBuffEffects(value: unknown, label: string): BuffEffectEntry[] {
   })
 }
 
-function mapCombatBuffs(value: unknown, label: string): CombatBuffEntry[] | null {
+export function mapCombatBuffs(value: unknown, label: string): CombatBuffEntry[] | null {
   if (value === null || value === undefined) return null
   return arrayValue(value).map((entry, index) => {
     const buff = object(entry)

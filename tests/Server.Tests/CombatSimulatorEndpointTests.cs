@@ -372,6 +372,9 @@ public sealed class CombatSimulatorEndpointAuthTests
             => throw new NotSupportedException();
         public ValueTask<IReadOnlyDictionary<Guid, string>> GetPlayerNodeMapAsync(IReadOnlyCollection<Guid> playerIds, CancellationToken ct = default)
             => throw new NotSupportedException();
+        public ValueTask<IReadOnlyDictionary<Guid, DateTimeOffset?>> GetPlayerOfflineSinceMapAsync(
+            IReadOnlyCollection<Guid> playerIds, CancellationToken ct = default)
+            => ValueTask.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset?>>(new Dictionary<Guid, DateTimeOffset?>());
         public ValueTask<IReadOnlyList<PartyMemberEviction>> DeleteInactivePartyMembersAsync(DateTimeOffset cutoff, CancellationToken ct = default)
             => throw new NotSupportedException();
         public ValueTask<int> CountOfflineIdlePlayersAsync(DateTimeOffset cutoff, IReadOnlyCollection<Guid> onlinePlayerIds, CancellationToken ct = default)

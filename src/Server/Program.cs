@@ -288,6 +288,7 @@ if (processRole == ServerProcessRole.Api)
         // 组队讨伐看门狗（总纲 §21.13）：周期逐出 48h 离线成员并对账参与绑定；重启保留检查点。
         builder.Services.AddHostedService<Server.Clean.Social.PartySessionWatchdog>();
         builder.Services.AddHostedService<Server.Clean.Social.DouDiZhuTurnWatchdog>();
+        builder.Services.AddHostedService<Server.Clean.Social.ScheduledMailWorker>();
         builder.Services.AddHostedService<Server.Clean.Leaderboards.LeaderboardSnapshotWorker>();
     }
     // 同一宽限注册表单例兼任 hosted service：停机时立即收尾全部在途宽限条目。
@@ -876,6 +877,7 @@ if (processRole == ServerProcessRole.Api)
     }).RequireRateLimiting("command");
     DuelRecordEndpoints.Map(players);
     SimulatorEndpoints.Map(players);
+    CombatStatsEndpoints.Map(players);
     players.MapPost("/{playerId:guid}/commands", async (Guid playerId, CommandEnvelopeDto request, ClaimsPrincipal user, IPlayerRuntime runtime, GameDataCatalog gameData, CancellationToken ct) =>
     {
         if (!IsPlayer(user, playerId)) return Results.Forbid();
