@@ -1,5 +1,5 @@
 import { memo, type ReactNode, useCallback } from 'react'
-import { calculateRealmInfo, getTraitLevelScale } from '../game/combatConstants'
+import { calculateRealmInfo, ENHANCE_MAX_LEVEL, getTraitLevelScale } from '../game/combatConstants'
 import { describeAbility, formatAbilityCategory, formatInteger, formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
@@ -2344,6 +2344,7 @@ export function createBuffAsideCard(
  * 物品标准卡片瓦片组件 (ItemTile)
  *
  * 紧凑的修仙网格方块：左上角品类丝带、右上角等阶 Lv、左下角强化 +N（仅强化装备）、中间名称与右下角拥有数量。
+ * 强化满级时为整个格子加一层彩色流光，战斗装备与生活工具共用。
  * 若该物品 ID 已配备图标资源，中间的文本名称会被图标整块替换；未配备时保持文本渲染。
  */
 export function ItemTile({
@@ -2368,6 +2369,7 @@ export function ItemTile({
     (amount === undefined ? null : <UnitNumber disableTooltip prefix="×" value={amount} />)
   return (
     <span className={`item-tile ${className}`.trim()} data-rarity={rarity}>
+      {enhancementLevel === ENHANCE_MAX_LEVEL && <span className="item-tile-max-light" aria-hidden="true" />}
       <span className="item-type-ribbon" aria-hidden="true"><span>{categoryLabel}</span></span>
       {level !== undefined && (
         <span className="item-corner item-corner--top-right">

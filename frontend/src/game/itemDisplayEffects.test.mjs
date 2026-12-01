@@ -129,7 +129,22 @@ await build({
   ],
 })
 
-const { describeItemEffects, describeEquipmentEffects, resolveItemAsideCards, extractBuffBonusItems } = await import(pathToFileURL(tempOut).href)
+const { describeItemEffects, describeEquipmentEffects, resolveItemAsideCards, extractBuffBonusItems, ItemTile } = await import(pathToFileURL(tempOut).href)
+
+test('ItemTile: 只有强化满级的战斗装备和生活工具渲染流光层', () => {
+  const sword = { category: 'weapon', itemId: 'equipment.qingfeng-sword', name: '青锋剑' }
+  const tool = { category: 'tool-gathering', itemId: 'equipment.tool-herb-hoe', name: '桃木铲' }
+  const material = { category: 'mineral', itemId: 'item.refined-iron', name: '百炼铁' }
+  const lightLayers = (item, enhancementLevel) => ItemTile({
+    ...item, enhancementLevel, className: 'inventory-cell', rarity: 'mundane',
+  }).props.children.filter(child => child?.props?.className === 'item-tile-max-light')
+
+  assert.deepEqual(lightLayers(sword, 19), [])
+  assert.deepEqual(lightLayers(tool, 19), [])
+  assert.deepEqual(lightLayers(material), [])
+  assert.deepEqual(lightLayers(sword, 20).map(layer => layer.props['aria-hidden']), ['true'])
+  assert.deepEqual(lightLayers(tool, 20).map(layer => layer.props['aria-hidden']), ['true'])
+})
 
 test('describeItemEffects: 战斗药品（如止血散）从 buffEffects 提取持续时间与冷却', () => {
   const zhixueItem = {
