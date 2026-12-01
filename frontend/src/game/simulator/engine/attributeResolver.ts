@@ -521,7 +521,7 @@ export function resolveAttributesCore(
     fixedSpellDamageReduction: F('fixedSpellDamageReduction') + P('fixedSpellDamageReduction'),
     attackSpeedPoints: P('attackSpeedPoints'),
     actionSpeedPoints: P('actionSpeedPoints'),
-    searchSpeedPoints: P('actionSpeedPoints') + P('searchSpeedPoints'),
+    searchSpeedPoints: P('searchSpeedPoints'),
     cooldownReductionPoints: P('cooldownReductionPoints'),
     dropBonusPoints: P('dropBonusPoints'),
     cultivationExpBonusPoints: P('cultivationExpBonusPoints'),

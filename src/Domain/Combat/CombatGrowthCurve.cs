@@ -19,7 +19,7 @@ public static class CombatGrowthCurve
     public static double Progress(double level)
         => Math.Pow((Math.Clamp(level, 1, MaxLevel) - 1) / (MaxLevel - 1), 2);
 
-    /// <summary>行动速度基准点数：注入行动速度通道，满级 +100（全部读条等效 ×0.5，含波间寻敌）。</summary>
+    /// <summary>行动速度基准点数：注入行动速度通道，满级 +100（战斗内读条等效 ×0.5，不影响波间寻敌）。</summary>
     public static double ActionSpeedPoints(double level) => SpeedPoints(level);
 
     /// <summary>攻击速度基准点数：注入攻击速度通道，与行动速度同曲线；满级 +100（普攻间隔第二除数）。</summary>

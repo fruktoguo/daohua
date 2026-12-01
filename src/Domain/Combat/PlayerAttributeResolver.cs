@@ -74,9 +74,9 @@ public sealed record PlayerAttributes(
     // ── 特殊属性点数 ──
     /// <summary>攻击速度点数（NonLinear：仅缩短普攻读条）。</summary>
     public double AttackSpeedPoints { get; init; }
-    /// <summary>行动速度点数（NonLinear：缩短全部读条）。</summary>
+    /// <summary>行动速度点数（NonLinear：缩短战斗内普攻与技能吟唱读条，不影响波间寻怪时长）。</summary>
     public double ActionSpeedPoints { get; init; }
-    /// <summary>寻敌速度点数（NonLinear：波间搜寻时长除数；水灵根与行动速度通道注入）。</summary>
+    /// <summary>寻敌速度点数（NonLinear：波间搜寻时长除数；独立通道，由水灵根等专属渠道注入，与行动速度解耦）。</summary>
     public double SearchSpeedPoints { get; init; }
     /// <summary>冷却缩减点数（NonLinear：缩短全部冷却）。</summary>
     public double CooldownReductionPoints { get; init; }
@@ -209,6 +209,16 @@ public static class PlayerAttributeResolver
                 player.Resources.MaxManapoints, player.Combat.AttackPower, player.Combat.Defense), catalog,
             player.World.EffectiveNodeBuildingEffects, traits.Ids, traits.Levels, player.Progression.HeavenGate.EffectiveValues,
             player.Progression.Genji.Points);
+
+    /// <summary>从聚合快照解析战斗中基础面板：沿用本场入战定格特质，其余输入读取当前快照。</summary>
+    public static PlayerAttributes ResolveForCombat(PlayerAggregateState state,
+        GameDataCatalog catalog, CombatTraitState traits)
+        => Resolve(state.Progression.RealmLevel, state.EquippedItemIds ?? [], state.Loadout, state.Buffs, state.Combat, catalog,
+            string.Equals(state.World.NodeBuildingNodeId, state.World.NodeId, StringComparison.Ordinal)
+                ? state.World.NodeBuildingEffects
+                : null, traits.Ids, traits.Levels,
+            state.Progression.HeavenGateEntered ? state.Progression.HeavenGateConfirmed ?? LinggenValues.Empty : LinggenValues.Empty,
+            state.Progression.GenjiPoints);
 
     /// <summary>同一组直接分段的属性输入修订号，允许状态所有者复用已解析面板。</summary>
     public static long InputRevision(PlayerProgression progression, PlayerWorldState world,
@@ -510,7 +520,7 @@ public static class PlayerAttributeResolver
             FixedSpellDamageReduction = flat.GetValueOrDefault("fixedSpellDamageReduction") + P("fixedSpellDamageReduction"),
             AttackSpeedPoints = P("attackSpeedPoints"),
             ActionSpeedPoints = P("actionSpeedPoints"),
-            SearchSpeedPoints = P("actionSpeedPoints") + P("searchSpeedPoints"),
+            SearchSpeedPoints = P("searchSpeedPoints"),
             CooldownReductionPoints = P("cooldownReductionPoints"),
             DropBonusPoints = P("dropBonusPoints"),
             CultivationExpBonusPoints = P("cultivationExpBonusPoints"),

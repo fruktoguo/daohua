@@ -2054,3 +2054,67 @@ test('瞬间回复丹药模拟：三档倍率加载、战时有效自动回复�
   assert.equal(resolveEffectiveHpRegen(unit), 0)
   assert.equal(resolveConsumableHitpointRestore(0, 5, unit), 0)
 })
+
+test('行动速度仅影响战斗内读条，不渗入寻怪速度；水灵根独立缩短波间寻怪时长', async () => {
+  const { resolveAttributesCore } = await import('./attributeResolver.ts')
+  const { createCombatSearchState } = await import('./combatActionRules.ts')
+  const { CombatExpeditionPhase } = await import('./simulationState.ts')
+  const { buildSimulatorCatalogPayload } = await import('../../../../../scripts/gen-simulator-catalog.mjs')
+  const currentCatalog = buildGameDataCatalog(buildSimulatorCatalogPayload())
+
+  const roots = {
+    staminaExp: 0, meridiansExp: 0, attackExp: 0, boneExp: 0, agilityExp: 0, consciousnessExp: 0,
+  }
+  const equipmentSlots = [{ itemId: 'equipment.fentian-greaves', enhancementLevel: 0 }]
+  const abilitySlots = [{ abilityId: 'ability.feiyan-gong', level: 1 }]
+  const withActionSpeed = resolveAttributesCore(
+    1,
+    ['equipment.fentian-greaves'],
+    equipmentSlots,
+    abilitySlots,
+    null,
+    roots,
+    [],
+    currentCatalog,
+    null,
+    null,
+    null,
+    { metal: 0, wood: 0, water: 0, fire: 0, earth: 0 },
+  )
+  assert.ok(Math.abs(withActionSpeed.actionSpeedPoints - 13.75) < 1e-9)
+  assert.equal(withActionSpeed.searchSpeedPoints, 0)
+
+  const withWater = resolveAttributesCore(
+    1,
+    ['equipment.fentian-greaves'],
+    equipmentSlots,
+    abilitySlots,
+    null,
+    roots,
+    [],
+    currentCatalog,
+    null,
+    null,
+    null,
+    { metal: 0, wood: 0, water: 100, fire: 0, earth: 0 },
+  )
+  assert.ok(Math.abs(withWater.actionSpeedPoints - 13.75) < 1e-9)
+  assert.equal(withWater.searchSpeedPoints, 20)
+
+  const encounter = [...currentCatalog.combatEncounters.values()].find(e => !currentCatalog.dungeons.has(e.id))
+  assert.ok(encounter)
+  const fakePlayer = (attrs) => ({
+    playerId: 'p1',
+    state: { hitpoints: 100, manapoints: 50 },
+    resolveAttributes: () => attrs,
+  })
+  const searchNoWater = createCombatSearchState(
+    fakePlayer(withActionSpeed), encounter, CombatExpeditionPhase.Search, currentCatalog, 1, null, 2,
+  )
+  assert.ok(Math.abs(searchNoWater.phaseDurationSeconds - encounter.respawnSeconds) < 1e-9)
+
+  const searchWithWater = createCombatSearchState(
+    fakePlayer(withWater), encounter, CombatExpeditionPhase.Search, currentCatalog, 1, null, 2,
+  )
+  assert.ok(Math.abs(searchWithWater.phaseDurationSeconds - encounter.respawnSeconds / 1.2) < 1e-9)
+})

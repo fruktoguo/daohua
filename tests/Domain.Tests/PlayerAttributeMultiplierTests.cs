@@ -153,7 +153,8 @@ public sealed class PlayerAttributeMultiplierTests
         Assert.Equal(baseAttrs.Effects.DamageReflectPoints + 15.0, resolved.Effects.DamageReflectPoints, precision: 6);
         Assert.Equal(baseAttrs.DamageAbsorptionPoints + 8.0, resolved.DamageAbsorptionPoints, precision: 6);
         Assert.Equal(baseAttrs.ActionSpeedPoints + 10.0, resolved.ActionSpeedPoints, precision: 6);
-        Assert.Equal(baseAttrs.SearchSpeedPoints + 10.0, resolved.SearchSpeedPoints, precision: 6);
+        // 行动速度仅影响战斗内动作/吟唱读条，不得渗入寻怪速度通道
+        Assert.Equal(baseAttrs.SearchSpeedPoints, resolved.SearchSpeedPoints, precision: 6);
         Assert.Equal(baseAttrs.CooldownReductionPoints + 15.0, resolved.CooldownReductionPoints, precision: 6);
     }
 
@@ -305,5 +306,40 @@ public sealed class PlayerAttributeMultiplierTests
         Assert.Equal(5.0, ring.GetProperty("flatStats").GetProperty("physicalAttack").GetDouble(), precision: 9);
         Assert.Equal(7.0, ring.GetProperty("flatStats").GetProperty("criticalChance").GetDouble(), precision: 9);
         Assert.Equal(5.0, ring.GetProperty("flatStats").GetProperty("hitpointRegen").GetDouble(), precision: 9);
+    }
+
+    [Fact]
+    public void ActionSpeed_DoesNotAffectWaveSearchDuration_WhileWaterLinggenDoes()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var encounter = catalog.CombatEncounters.Values.First(e => !catalog.Dungeons.ContainsKey(e.Id));
+        var player = CreatePlayer(catalog);
+
+        // 装配飞燕功（行动速度 +3.75 点）并穿戴陨星踏虚胫（行动速度 +10 点）
+        player.Loadout.AbilitySlots.Add(new PlayerAbilitySlot("ability.feiyan-gong", 1));
+        player.Loadout.EquippedItemIds.Add(new ItemId("equipment.fentian-greaves"));
+        player.Loadout.Equipment.Add(new PlayerEquipmentSlot("equipment.fentian-greaves", EnhancementLevel: 0));
+
+        var withActionSpeed = PlayerAttributeResolver.Resolve(player, catalog);
+        Assert.Equal(13.75, withActionSpeed.ActionSpeedPoints, precision: 6);
+        Assert.Equal(0.0, withActionSpeed.SearchSpeedPoints, precision: 6);
+
+        var waveSearch = SimulationEngine.CreateCombatSearchState(
+            player, encounter, CombatExpeditionPhase.Search, catalog, completedRepeats: 1, waveNumber: 2);
+        Assert.Equal(encounter.RespawnSeconds, waveSearch.PhaseDurationSeconds, precision: 6);
+
+        // 水灵根 100 点独立提供 +20 寻怪速度，不受行动速度影响且正确缩短波间寻怪
+        player.Progression.HeavenGate.Apply(
+            new LinggenValues(Metal: 0, Wood: 0, Water: 100, Fire: 0, Earth: 0),
+            new LinggenValues(Metal: 0, Wood: 0, Water: 100, Fire: 0, Earth: 0),
+            entered: true, rerollCount: 0);
+
+        var withWater = PlayerAttributeResolver.Resolve(player, catalog);
+        Assert.Equal(13.75, withWater.ActionSpeedPoints, precision: 6);
+        Assert.Equal(20.0, withWater.SearchSpeedPoints, precision: 6);
+
+        var waterWaveSearch = SimulationEngine.CreateCombatSearchState(
+            player, encounter, CombatExpeditionPhase.Search, catalog, completedRepeats: 1, waveNumber: 2);
+        Assert.Equal(encounter.RespawnSeconds / 1.2, waterWaveSearch.PhaseDurationSeconds, precision: 6);
     }
 }
