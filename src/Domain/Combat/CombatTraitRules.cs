@@ -272,7 +272,7 @@ public static class CombatTraitRules
         traitLevels ??= unit.Stats.TraitLevels;
         if (ContainsTrait(unit.Stats.Traits, FirstSightTraitId))
             unit.AddBuff(new CombatBuffState("buff.chujian", 2, Name: "初见", ResetOnWave: true,
-                Effects: [new(BuffEffectChannel.EvasionPostRatio, 3 * LevelScale(unit, FirstSightTraitId))]));
+                Effects: [new(BuffEffectChannel.EvasionPostRatio, 6 * LevelScale(unit, FirstSightTraitId))]));
         if (ContainsTrait(unit.Stats.Traits, HasteTraitId))
             unit.AddBuff(new CombatBuffState("buff.yusuzebuda", BattleLifetimeSeconds, Name: "欲速则不达", ResetOnWave: true,
                 Effects: [new(BuffEffectChannel.ActionSpeedPoints, 100 * LevelScale(unit, HasteTraitId)),
@@ -412,7 +412,7 @@ public static class CombatTraitRules
         Add(new(ThreatOnTakenTraitId, "力微饭否", 3, 8,
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["threatOnTakenPoints"] = ThreatOnTakenTraitPoints },
             Description: "不动如山撼未动。受到伤害时，按该次攻击原始伤害（减免前）的 100% 累积自身威胁"));
-        Add(new(FirstSightTraitId, "初见", 3, 8, Description: "惊鸿一瞥占先机。开战后闪避提升 300%，持续 2 秒"));
+        Add(new(FirstSightTraitId, "初见", 3, 8, Description: "惊鸿一瞥占先机。开战后闪避提升 600%，持续 2 秒"));
         Add(new(HasteTraitId, "欲速则不达", 4, 10, Description: "疾行易蹶，躁进难终。开战常驻：行动速度提升 100%，增伤与治疗增幅各降低 50%（惩罚不随等级成长）；攻击无法击杀生命值大于 1 的目标，至多将其气血压至 1"));
         Add(new(OutnumberedTraitId, "我要打十个", 4, 12, Description: "一夫当关，万夫莫开。敌方存活单位超过 1 名时，每超出 1 名，自身增伤提升 10%、免伤提升 9.09%"));
         Add(new(DuelKingTraitId, "单挑王", 5, 16, Description: "孤锋所向，舍我其谁。双方各仅剩 1 名存活单位时，自身增伤提升 20%、免伤提升 16.67%、暴击伤害提升 20%、行动速度提升 20%"));

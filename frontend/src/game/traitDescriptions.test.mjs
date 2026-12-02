@@ -136,7 +136,7 @@ test('特质描述：双刃剑特质升级时正向增益提升，负面惩罚�
 })
 
 test('机制特质：等级成长只提升收益，固定惩罚与持续时间不变', () => {
-  assert.match(formatTraitDescription('trait.chujian', 3), /330%，持续 2 秒/)
+  assert.match(formatTraitDescription('trait.chujian', 3), /660%，持续 2 秒/)
   assert.match(formatTraitDescription('trait.yusuzebuda', 3), /行动速度提升 110%，增伤与治疗增幅各降低 50%/)
   assert.match(formatTraitDescription('trait.woyaodashige', 3), /增伤提升 11%、免伤提升 9\.91%/)
   assert.match(formatTraitDescription('trait.dantiaowang', 3), /增伤提升 22%、免伤提升 18\.03%、暴击伤害提升 22%、行动速度提升 22%/)

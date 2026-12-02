@@ -62,7 +62,7 @@ public sealed class CombatMechanicTraitTests
             TraitLevels = new Dictionary<string, int> { ["trait.chujian"] = 3, ["trait.yusuzebuda"] = 3 }
         };
         var battle = CombatEventAdvanceSystem.Start("start", 1, stats, Stats());
-        Assert.Equal(86, battle.Player.EffectiveStats.Evasion, 8);
+        Assert.Equal(152, battle.Player.EffectiveStats.Evasion, 8);
         Assert.Equal(110, battle.Player.EffectiveStats.ActionSpeedPoints, 8);
         Assert.Equal(-100, battle.Player.BuffTotal(BuffEffectChannel.DamageBonusPoints));
         Assert.Equal(-100, battle.Player.EffectiveStats.Effects.HealingBonusPoints);

@@ -1374,8 +1374,8 @@ const TRAIT_DEFINITION_INPUTS: Readonly<Record<string, TraitDefInput>> = {
   'trait.chujian': {
     id: 'trait.chujian', name: '初见', quality: 3, cost: 8,
     flavor: '惊鸿一瞥占先机',
-    mechanics: scale => `开战后闪避提升 ${fmtTraitNumber(300 * scale)}%，持续 2 秒`,
-    buff: { buffId: 'buff.chujian', name: '初见', durationSeconds: 2, evasionPostRatio: 3 },
+    mechanics: scale => `开战后闪避提升 ${fmtTraitNumber(600 * scale)}%，持续 2 秒`,
+    buff: { buffId: 'buff.chujian', name: '初见', durationSeconds: 2, evasionPostRatio: 6 },
   },
   'trait.yusuzebuda': {
     id: 'trait.yusuzebuda', name: '欲速则不达', quality: 4, cost: 10,
