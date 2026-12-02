@@ -35,6 +35,12 @@ test('运行态中文快照在英文态复用现有实体译名，语言切换�
     assert.equal(resolveLocalizedEntityName(getT(), 'enemy', 'player.test', '木灵'), '木灵')
     assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'formation.juling', '聚灵'), 'Spirit-Gathering')
     assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'buff.ranhun', '燃烧'), 'Burning')
+    assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'buff.xuyi', '蓄意'), 'Haymaker')
+    assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'buff.cantian-jueyi', '参天决意'), 'Sky-Reaching Resolve')
+    assert.equal(resolveLocalizedEntityName(getT(), 'mechanic', 'break', '破招'), 'Break')
+    assert.equal(resolveLocalizedEntityName(getT(), 'mechanic', 'parry', '化解'), 'Parry')
+    assert.equal(resolveLocalizedEntityName(getT(), 'mechanic', 'crit', '暴击'), 'Crit')
+    assert.equal(resolveLocalizedEntityName(getT(), 'mechanic', 'dodge', '闪避'), 'Dodge')
     const localizedBuffs = localizeTriggerBuffs([{ buffId: 'buff.ranhun', name: '燃烧' }], getT())
     assert.equal(localizedBuffs[0].name, 'Burning')
     const rawWorldState = Object.freeze({

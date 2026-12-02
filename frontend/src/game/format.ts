@@ -663,6 +663,11 @@ export function formatProgressText(
 export function resolveTriggerBuffName(buffId: string | null | undefined): string {
   const t = getT()
   if (!buffId) return t('combat.trigger.unspecifiedBuff') || '指定状态'
+  if (buffId.startsWith('ability-buff:')) {
+    const abilityKey = `game.ability.${buffId.slice(13)}.name`
+    const abilityName = t(abilityKey)
+    if (abilityName && abilityName !== abilityKey) return abilityName
+  }
   const stripped = buffId.startsWith('buff.') ? buffId.slice(5) : buffId
   const direct = t(`combat.trigger.buff.${stripped}`)
   if (direct && !direct.startsWith('combat.trigger.buff.')) return direct

@@ -3,6 +3,7 @@ import { GuidePage } from './GuidePage'
 import { DouDiZhuTable } from './doudizhu/DouDiZhuTable'
 import { DOUDIZHU_TIERS, getDouDiZhuTierMeta } from './doudizhu/doudizhuRules'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
 import { PARTY_OPEN_SLOTS_DEFAULT, PARTY_OPEN_SLOTS_MAX, PARTY_OPEN_SLOTS_MIN, useSocialStore } from '../game/socialStore'
 import { formatValuation } from '../game/format'
@@ -448,7 +449,7 @@ const LobbySection = memo(function LobbySection({ nodeNames }: { nodeNames: Read
                   const diffMeta = getDungeonDifficultyMeta(entry.difficulty ?? 0)
                   return (
                     <>
-                      <span className="party-lobby-node">{dg?.name ?? entry.dungeonId}</span>
+                      <span className="party-lobby-node">{resolveLocalizedEntityName(t, 'dungeon', entry.dungeonId, dg?.name)}</span>
                       <span className={`dungeon-diff-pill dungeon-diff-tone--${diffMeta.styleTone}`}>
                         {t('social.dungeon.lobbyDiffCost', {
                           difficulty: t('combat.dungeon.fullDifficultyLabel', {

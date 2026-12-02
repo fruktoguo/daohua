@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Modal } from '../Modal'
 import { Icon } from '../Icon'
 import { FloatingInfoCard, FloatingPopover } from '../FloatingPopover'
+import { resolveLocalizedEntityName } from '../../game/entityNames'
 import { useT } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
 import { useSocialStore } from '../../game/socialStore'
@@ -281,6 +282,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   }, [maps])
 
   const dungeonEntries = useMemo(() => {
+    const storeDungeonById = new Map((storeDungeons ?? []).map(d => [d.dungeonId, d]))
     const source: SimulatorDungeonCatalogEntryDto[] = dungeonCatalog && dungeonCatalog.length > 0
       ? dungeonCatalog
       : (storeDungeons ?? []).map(d => ({
@@ -296,15 +298,18 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         }))
     return source.map(d => {
       const meta = nodeMetaMap.get(d.nodeId)
+      const storeDef = storeDungeonById.get(d.id)
       return {
         ...d,
-        nodeName: meta?.name ?? d.nodeId,
+        name: resolveLocalizedEntityName(t, 'dungeon', d.id, storeDef?.name, d.name),
+        description: storeDef?.description ?? d.description,
+        nodeName: resolveLocalizedEntityName(t, 'location', d.nodeId, meta?.name),
         mapId: meta?.mapId ?? '',
         mapName: meta?.mapName ?? '',
         entry: nodeEnvMap.get(d.nodeId) ?? null,
       }
     })
-  }, [dungeonCatalog, nodeEnvMap, nodeMetaMap, storeDungeons])
+  }, [dungeonCatalog, nodeEnvMap, nodeMetaMap, storeDungeons, t])
 
   const dungeonEntryMap = useMemo(() => {
     const map = new Map<string, (typeof dungeonEntries)[number]>()
@@ -313,8 +318,12 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   }, [dungeonEntries])
 
   const nodeName = useCallback((id: string) =>
-    combatNodes.find(n => n.id === id)?.name
-    ?? nodeMetaMap.get(id)?.name ?? id, [combatNodes, nodeMetaMap])
+    resolveLocalizedEntityName(
+      t,
+      'location',
+      id,
+      combatNodes.find(n => n.id === id)?.name ?? nodeMetaMap.get(id)?.name,
+    ), [combatNodes, nodeMetaMap, t])
 
   const alive = useCallback((gen: number) => open && openGenRef.current === gen, [open])
 

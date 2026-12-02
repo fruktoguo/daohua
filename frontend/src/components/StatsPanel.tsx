@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from 'react'
 import { useGameStore } from '../game/gameStore'
-import { localizeActionDisplayText, resolveActionDefinition } from '../game/ids'
+import { resolveQueueActionName } from '../game/ids'
 import { useSocialStore } from '../game/socialStore'
 import { useT } from '../i18n'
 import { ItemReference } from './ItemDisplay'
@@ -27,6 +27,7 @@ export const StatsPanel = memo(function StatsPanel(): React.JSX.Element {
   const duel = useGameStore(state => state.duel)
   const world = useGameStore(state => state.world)
   const maps = useGameStore(state => state.maps)
+  const actions = useGameStore(state => state.actions)
   const serverTime = useGameStore(state => state.serverTimeUnixSeconds)
   const lastSyncPerformanceTime = useGameStore(state => state.lastSyncPerformanceTime)
 
@@ -94,12 +95,7 @@ export const StatsPanel = memo(function StatsPanel(): React.JSX.Element {
   const isEmpty = !isLoadingTeammate && !current && (!isSelf || !hasDuelSection)
 
   const actionTitle = current
-    ? localizeActionDisplayText(
-      resolveActionDefinition(current.actionId)?.name
-        || current.actionName || current.actionId || t('combat.report.currentSection'),
-      world,
-      maps,
-    )
+    ? resolveQueueActionName(current, actions, world, maps)
     : ''
 
   return (

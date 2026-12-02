@@ -1,12 +1,13 @@
 import { memo, useEffect, useMemo, useState } from 'react'
 import { resolvePlayerActorId, useAvatarStore } from '../game/avatarStore'
+import { resolveAssetName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
 import { sendLoadoutReplace } from '../game/loadoutCommands'
 import { collectOccupiedEquipmentCounts, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { useT } from '../i18n'
 import { buildItemChatMarkup } from '../game/chatMarkup'
 import { shareToChat } from '../game/chatShare'
-import type { CombatEquipmentDefinition, EquipmentSlot, EquippedItem, ItemDefinition } from '../game/types'
+import type { CombatEquipmentDefinition, EquipmentSlot, EquippedItem, InventoryItem, ItemDefinition } from '../game/types'
 import { CharacterAvatar } from './CharacterAvatar'
 import { ItemGridPicker, itemPickerEntryKey, type ItemPickerEntry } from './ItemGridPicker'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
@@ -177,6 +178,9 @@ const EquipmentSlotCard = memo(function EquipmentSlotCard({
   )
 })
 
+const EMPTY_EQUIPPED_LIST: readonly EquippedItem[] = []
+const EMPTY_INVENTORY: readonly InventoryItem[] = []
+
 /**
  * 装备管理面板 (EquipmentPanel)
  *
@@ -196,14 +200,16 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
   const avatarId = useAvatarStore(state => state.avatarId)
   const realmLevel = useGameStore(state => state.stats.realmLevel)
   const expToNextLinggen = useGameStore(state => state.stats.expToNextLinggen)
-  const combat = useGameStore(state => state.combat)
-  const inventory = useGameStore(state => state.inventory)
+  const hasCombat = useGameStore(state => state.combat !== null)
+  const equippedList = useGameStore(state => state.combat?.equipment ?? EMPTY_EQUIPPED_LIST)
   const itemCatalog = useGameStore(state => state.items)
   const equipmentCatalog = useGameStore(state => state.equipment)
-  const queueEntries = useGameStore(state => state.queue?.entries)
 
   const [pickingSlot, setActivePickingSlot] = useState<{ config: SlotConfig; anchor: HTMLElement } | null>(null)
   const activePickingSlot = locked && !pickingSlot?.config.slot.startsWith('tool-') ? null : pickingSlot
+  const isPicking = activePickingSlot !== null
+  const inventory = useGameStore(state => (isPicking ? state.inventory : EMPTY_INVENTORY))
+  const queueEntries = useGameStore(state => (isPicking ? state.queue?.entries : undefined))
   useEffect(() => {
     if (locked) setActivePickingSlot(previous => previous?.config.slot.startsWith('tool-') ? previous : null)
   }, [locked])
@@ -213,8 +219,6 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
     () => calculateRealmInfo(experience ?? 0, realmLevel, serverExpToNextCap(expToNextLinggen, realmLevel)),
     [realmLevel, experience, expToNextLinggen, t],
   )
-
-  const equippedList = combat?.equipment ?? []
 
   // 构建各槽位当前装备的映射（六部位归并展示位 + tool-* 工具槽位精确落位）
   const slotEquippedMap = useMemo(() => {
@@ -246,7 +250,7 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
     const targetSlot = activePickingSlot.config.slot
 
     // 1. 过滤背包中符合该槽位的可用装备（扣除已穿戴与强化锁定，tool-* 工具槽按协议槽位精确比对）
-    const occupiedCounts = collectOccupiedEquipmentCounts(combat?.equipment, queueEntries)
+    const occupiedCounts = collectOccupiedEquipmentCounts(equippedList, queueEntries)
     const matchingInventoryItems: ItemPickerEntry[] = []
     for (const inv of inventory) {
       if (inv.amount <= 0) continue
@@ -284,11 +288,12 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
     if (currentEquipped && !matchingInventoryItems.some(item => itemPickerEntryKey(item.itemId, item.variant) === equippedKey)) {
       const itemDef = currentEquipped.definition
       const eqDef = currentEquipped.equipmentDef
+      const equippedName = resolveAssetName(t, currentEquipped.item.itemId, itemDef?.name, eqDef?.name)
       matchingInventoryItems.unshift({
         itemId: currentEquipped.item.itemId,
         name: currentEquipped.item.enhancementLevel > 0
-          ? `${itemDef?.name ?? eqDef?.name ?? currentEquipped.item.itemId} +${Math.floor(currentEquipped.item.enhancementLevel)}`
-          : (itemDef?.name ?? eqDef?.name ?? currentEquipped.item.itemId),
+          ? `${equippedName} +${Math.floor(currentEquipped.item.enhancementLevel)}`
+          : equippedName,
         amount: 1,
         tier: itemDef?.tier ?? eqDef?.tier ?? 1,
         category: resolveItemCategoryLabel(resolveItemSubCategory(currentEquipped.item.itemId, itemDef, eqDef), t),
@@ -301,15 +306,15 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
     }
 
     return matchingInventoryItems
-  }, [activePickingSlot, inventory, equipmentCatalog, itemCatalog, slotEquippedMap, t, combat?.equipment, queueEntries])
+  }, [activePickingSlot, inventory, equipmentCatalog, itemCatalog, slotEquippedMap, t, equippedList, queueEntries])
 
   // 处理装备选择 / 卸下（entry 携带变体：穿戴 +N 行时以对应强化等级写入槽位）
   const handleSelectEquipment = (selectedItemId: string | null, entry?: ItemPickerEntry | null) => {
-    if (!combat || !activePickingSlot) return
+    if (!hasCombat || !activePickingSlot) return
     const targetSlot = activePickingSlot.config.slot
 
     // 剔除当前槽位已穿戴的装备（tool-* 工具槽同样按精确比对互斥）
-    const nextEquipped = (combat.equipment ?? []).filter(eq => {
+    const nextEquipped = equippedList.filter(eq => {
       const eqDef = findEquipmentInCatalog(equipmentCatalog, eq.itemId)
       if (!eqDef) return true
       return !isSlotMatchTarget(eqDef.slot, targetSlot)
@@ -319,7 +324,7 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
     if (selectedItemId) {
       const selectedEqDef = findEquipmentInCatalog(equipmentCatalog, selectedItemId)
       const requiredLevel = selectedEqDef?.level ?? 1
-      const isAlreadyEquipped = (combat.equipment ?? []).some(eq => eq.itemId === selectedItemId)
+      const isAlreadyEquipped = equippedList.some(eq => eq.itemId === selectedItemId)
       if (!isAlreadyEquipped && (realmLevel ?? 1) < requiredLevel) {
         useGameStore.getState().setNotice(t('app.inventoryPanel.equipmentRealmTooLow', { level: requiredLevel }))
         return

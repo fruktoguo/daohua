@@ -127,11 +127,13 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
   const inventory = useGameStore(state => state.inventory)
   const items = useGameStore(state => state.items)
   const equipmentCatalog = useGameStore(state => state.equipment)
-  const combat = useGameStore(state => state.combat)
-  const world = useGameStore(state => state.world)
+  const combatEquipment = useGameStore(state => state.combat?.equipment)
+  const enhancementTechExp = useGameStore(state => state.combat?.techniqueExperiences?.enhancement ?? 0)
+  const buildingEnhancementSpeed = useGameStore(state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
   const queueEntries = useGameStore(state => state.queue?.entries)
   const enhancementAutoUseSlots = useGameStore(state => state.queue?.autoUseSlots?.enhancement)
-  const stats = useGameStore(state => state.stats)
+  const heavenGateEntered = useGameStore(state => Boolean(state.stats?.heavenGateEntered))
+  const heavenGateMetal = useGameStore(state => state.stats?.heavenGateConfirmed?.metal ?? 0)
   const playerId = useGameStore(state => state.playerId)
 
   // 正在执行或排队中的强化行动（从权威队列获取）
@@ -149,7 +151,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
   const [userRepeats, setUserRepeats] = useState(-1)
   const loadout = useActionLoadout()
   // 有预设时，当前穿戴不是开场占用证据；强化锁仍不可选，最终候选由服务端裁决。
-  const wornAtSelection = loadout.id ? undefined : combat?.equipment
+  const wornAtSelection = loadout.id ? undefined : combatEquipment
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null)
 
   const occupiedCounts = useMemo(
@@ -200,7 +202,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
   useEffect(() => {
     setUserProtectLevel(prev => Math.min(Math.max(ENHANCE_MIN_PROTECT_LEVEL, prev), Math.max(ENHANCE_MIN_PROTECT_LEVEL, userTargetLevel)))
   }, [userTargetLevel])
-  const techniqueProgress = calculateTechniqueProgress(combat?.techniqueExperiences?.enhancement ?? 0)
+  const techniqueProgress = calculateTechniqueProgress(enhancementTechExp)
   const techniqueLevel = techniqueProgress.level
 
   const spiritOwned = getItemAmount(inventory, SPIRIT_STONE_ITEM_ID)
@@ -234,7 +236,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
   // speedRatio 与技艺等级加成并入同一除数（服务端 TimedActionDuration 同口径）。
   const toolSpeedRatio = useMemo(() => {
     let ratio = 0
-    for (const eq of combat?.equipment ?? []) {
+    for (const eq of combatEquipment ?? []) {
       const bonus = findEquipmentInCatalog(equipmentCatalog, eq.itemId)?.techniqueBonus
       if (bonus && bonus.technique === 'enhancement' && Number.isFinite(bonus.speedRatio) && bonus.speedRatio > 0) {
         const level = eq.enhancementLevel ?? 0
@@ -242,12 +244,12 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
       }
     }
     return ratio
-  }, [combat?.equipment, equipmentCatalog])
+  }, [combatEquipment, equipmentCatalog])
   // 金灵根对装备强化速度的加成（100 点 = +25%）
   const linggenSpeedRatio = useMemo(() => {
-    if (!stats?.heavenGateEntered || !stats.heavenGateConfirmed) return 0
-    return 0.25 * (Math.max(0, Math.min(100, stats.heavenGateConfirmed.metal ?? 0)) / 100)
-  }, [stats?.heavenGateEntered, stats?.heavenGateConfirmed])
+    if (!heavenGateEntered) return 0
+    return 0.25 * (Math.max(0, Math.min(100, heavenGateMetal)) / 100)
+  }, [heavenGateEntered, heavenGateMetal])
 
   // 强化感悟经验按装备自身显式 level 结算（与服务端 ResolveItemLevel 同口径，缺省 1）
   const itemLevel = resolveCatalogItemLevel(selected?.equipmentDefinition, selected?.definition)
@@ -261,8 +263,8 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
     [enhancementAutoUseSlots, items, inventory],
   )
   const toolSuccessBonuses = useMemo(
-    () => resolveEquippedEnhancementToolBonuses(combat?.equipment, equipmentCatalog),
-    [combat?.equipment, equipmentCatalog],
+    () => resolveEquippedEnhancementToolBonuses(combatEquipment, equipmentCatalog),
+    [combatEquipment, equipmentCatalog],
   )
   const successBonusSummary = useMemo(() => ({
     totalBonus: toolSuccessBonuses.totalBonus + consumableBonuses.totalBonus,
@@ -271,12 +273,12 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
   const preview = useMemo(() => {
     const successRate = enhanceSuccessRate(nextLevel, techniqueLevel, successBonusSummary.totalBonus)
     const spiritCost = enhanceSpiritStoneCost(nextLevel)
-    const buildingSpeed = world?.buildingEffects?.enhancementSpeedRatio ?? 0
+    const buildingSpeed = buildingEnhancementSpeed
     const baseDuration = enhanceBaseDurationSeconds(nextLevel)
     const durationAfterBuilding = buildingSpeed > 0 ? baseDuration / (1 + buildingSpeed) : baseDuration
     const actualDuration = durationAfterBuilding / (1 + TECHNIQUE_SPEED_RATIO_PER_LEVEL * techniqueLevel + toolSpeedRatio + linggenSpeedRatio)
     return { successRate, spiritCost, baseDuration, actualDuration }
-  }, [nextLevel, techniqueLevel, successBonusSummary.totalBonus, toolSpeedRatio, linggenSpeedRatio, world?.buildingEffects?.enhancementSpeedRatio])
+  }, [nextLevel, techniqueLevel, successBonusSummary.totalBonus, toolSpeedRatio, linggenSpeedRatio, buildingEnhancementSpeed])
 
   const enhancementStats = useEnhancementStats(playerId, selected?.itemId)
   const historyRows = useMemo(() => {

@@ -45,8 +45,13 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
   const claim = useCheckinStore(state => state.claim)
 
   const itemsCatalog = useGameStore(state => state.items)
-  const inventory = useGameStore(state => state.inventory)
-  const serverTimeUnixSeconds = useGameStore(state => state.serverTimeUnixSeconds)
+  const boundMeritOwned = useGameStore(state =>
+    open ? (state.inventory.find(entry => entry.itemId === CHECKIN_REWARD_ITEM_ID)?.amount ?? 0) : 0,
+  )
+  const normalMeritOwned = useGameStore(state =>
+    open ? (state.inventory.find(entry => entry.itemId === NORMAL_MERIT_ITEM_ID)?.amount ?? 0) : 0,
+  )
+  const serverTimeUnixSeconds = useGameStore(state => (open ? state.serverTimeUnixSeconds : 0))
 
   // 打开弹窗时拉取最新权威签到状态；若恰好跨日则同步校正。
   useEffect(() => {
@@ -78,14 +83,6 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
     [rewardDef, t],
   )
 
-  const boundMeritOwned = useMemo(
-    () => inventory.find(entry => entry.itemId === CHECKIN_REWARD_ITEM_ID)?.amount ?? 0,
-    [inventory],
-  )
-  const normalMeritOwned = useMemo(
-    () => inventory.find(entry => entry.itemId === NORMAL_MERIT_ITEM_ID)?.amount ?? 0,
-    [inventory],
-  )
   const totalMeritOwned = boundMeritOwned + normalMeritOwned
 
   if (!open) return null

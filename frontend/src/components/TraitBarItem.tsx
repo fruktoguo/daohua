@@ -73,6 +73,7 @@ export const TraitInfoCard = memo(function TraitInfoCard({
   const tone = TRAIT_QUALITY_TONE_MAP[quality] ?? 'muted'
   const qualityName = t(`insight.traits.qualityQ${quality}`)
   const desc = formatTraitDescription(def.id, level)
+  const displayName = resolveLocalizedEntityName(t, 'trait', def.id, def.name)
 
   return (
     <FloatingInfoCard
@@ -104,7 +105,7 @@ export const TraitInfoCard = memo(function TraitInfoCard({
         ) : undefined
       }
       subtitle={`${t('insight.traits.capacityLabel')}：${def.cost} ${t('insight.traits.pointUnit')}`}
-      title={def.name}
+      title={displayName}
     />
   )
 })
@@ -189,6 +190,7 @@ export const TraitBarItem = memo(function TraitBarItem({
   const t = useT()
   const quality = def.quality ?? 1
   const qualityName = t(`insight.traits.qualityQ${quality}`)
+  const displayName = resolveLocalizedEntityName(t, 'trait', def.id, def.name)
   const reqExp = getExpForNextTraitLevel(level)
   const expProgress = Math.min(100, Math.max(0, (exp / reqExp) * 100))
   const asideCards = useMemo(() => resolveTraitAsideCards(def, level), [def, level, t])
@@ -232,7 +234,7 @@ export const TraitBarItem = memo(function TraitBarItem({
         <span className="trait-bar-quality-tag">{qualityName}</span>
 
         {/* 特质名称 */}
-        <strong className="trait-bar-name">{def.name}</strong>
+        <strong className="trait-bar-name">{displayName}</strong>
 
         {/* 消耗点数（内视和图鉴中展示） */}
         {mode !== 'awaken' && <span className="trait-bar-cost">{t('insight.traits.costValue', { cost: def.cost })}</span>}

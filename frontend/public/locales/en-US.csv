@@ -2244,6 +2244,8 @@ combat.trigger.boolNo,否,No
 combat.trigger.boolNone,无,None
 combat.trigger.boolYes,是,Yes
 combat.trigger.buff.buff.cantian-jueyi,参天决意,Sky-Reaching Resolve
+combat.trigger.buff.buff.chujian,初见,First Sight
+combat.trigger.buff.buff.dantiaowang,单挑王,Duel King
 combat.trigger.buff.buff.fire-talisman,赤焰符,Crimson Flame Talisman
 combat.trigger.buff.buff.fuyue,负岳,Mountain Burden
 combat.trigger.buff.buff.guixu,归虚,Return to Void
@@ -2263,11 +2265,17 @@ combat.trigger.buff.buff.shibukedang,势不可挡,Unstoppable
 combat.trigger.buff.buff.shunqi,顺气丸,Qi-Soothing Pill
 combat.trigger.buff.buff.spirit-tea,凝神茶,Mind-Calming Tea
 combat.trigger.buff.buff.tiangang,天罡,Celestial Astral
+combat.trigger.buff.buff.woyaodashige,我要打十个,One Against Ten
 combat.trigger.buff.buff.xingjin-sulv,行进速率,Momentum
+combat.trigger.buff.buff.xuyi,蓄意,Haymaker
 combat.trigger.buff.buff.yinshen,隐身,Stealth
 combat.trigger.buff.buff.yixing,移形,Shifting Form
+combat.trigger.buff.buff.yusuzebuda,欲速则不达,Haste Makes Waste
 combat.trigger.buff.buff.zhixue,止血散,Hemostatic Powder
+combat.trigger.buff.cantian-jueyi,参天决意,Sky-Reaching Resolve
 combat.trigger.buff.cantianJueyi,参天决意,Sky-Reaching Resolve
+combat.trigger.buff.chujian,初见,First Sight
+combat.trigger.buff.dantiaowang,单挑王,Duel King
 combat.trigger.buff.fire-talisman,赤焰符,Crimson Flame Talisman
 combat.trigger.buff.formation.juling,聚灵,Spirit-Gathering
 combat.trigger.buff.formation.mizong,迷踪,Illusory Mist
@@ -2297,9 +2305,12 @@ combat.trigger.buff.spirit-tea,凝神茶,Mind-Calming Tea
 combat.trigger.buff.sui-gang,碎罡,Astral Shatter
 combat.trigger.buff.taunt,嘲讽,Taunt
 combat.trigger.buff.tiangang,天罡,Celestial Astral
+combat.trigger.buff.woyaodashige,我要打十个,One Against Ten
 combat.trigger.buff.xingjin-sulv,行进速率,Momentum
+combat.trigger.buff.xuyi,蓄意,Haymaker
 combat.trigger.buff.yinshen,隐身,Stealth
 combat.trigger.buff.yixing,移形,Shifting Form
+combat.trigger.buff.yusuzebuda,欲速则不达,Haste Makes Waste
 combat.trigger.buff.zhixue,止血散,Hemostatic Powder
 combat.trigger.buffLabel,具体状态,Target Status
 combat.trigger.buffStackUnit,层,stacks

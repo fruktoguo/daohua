@@ -154,11 +154,12 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   const items = useGameStore(state => state.items)
   const equipment = useGameStore(state => state.equipment)
   const combatEquipment = useGameStore(state => state.combat?.equipment)
-  const techniqueExperiences = useGameStore(state => state.combat?.techniqueExperiences)
+  const enhancementTechExp = useGameStore(state => state.combat?.techniqueExperiences?.enhancement ?? 0)
   const queueEntries = useGameStore(state => state.queue?.entries)
   const actions = useGameStore(state => state.actions)
-  const world = useGameStore(state => state.world)
-  const stats = useGameStore(state => state.stats)
+  const buildingSpeed = useGameStore(state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
+  const heavenGateEntered = useGameStore(state => Boolean(state.stats?.heavenGateEntered))
+  const heavenGateMetal = useGameStore(state => state.stats?.heavenGateConfirmed?.metal ?? 0)
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [repeats, setRepeats] = useState<number>(1)
@@ -202,7 +203,7 @@ export const SecretArtOperations = memo(function SecretArtOperations({
       : CONVERT_BASE_DURATION
 
   // 秘法技艺等级与加速（统称秘法速度，与增强曲线同源立方公式）
-  const techniqueLevel = calculateTechniqueProgress(techniqueExperiences?.['enhancement'] ?? 0).level
+  const techniqueLevel = calculateTechniqueProgress(enhancementTechExp).level
   const toolSpeedRatio = useMemo(() => {
     let ratio = 0
     for (const eq of combatEquipment ?? []) {
@@ -216,11 +217,10 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   }, [combatEquipment, equipment])
 
   const linggenSpeedRatio = useMemo(() => {
-    if (!stats?.heavenGateEntered || !stats.heavenGateConfirmed) return 0
-    return 0.25 * (Math.max(0, Math.min(100, stats.heavenGateConfirmed.metal ?? 0)) / 100)
-  }, [stats?.heavenGateConfirmed, stats?.heavenGateEntered])
+    if (!heavenGateEntered) return 0
+    return 0.25 * (Math.max(0, Math.min(100, heavenGateMetal)) / 100)
+  }, [heavenGateEntered, heavenGateMetal])
 
-  const buildingSpeed = world?.buildingEffects?.enhancementSpeedRatio ?? 0
   const durationAfterBuilding = buildingSpeed > 0 ? baseDuration / (1 + buildingSpeed) : baseDuration
   const actualDuration = durationAfterBuilding / (1 + TECHNIQUE_SPEED_RATIO_PER_LEVEL * techniqueLevel + toolSpeedRatio + linggenSpeedRatio)
 

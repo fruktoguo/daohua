@@ -1,5 +1,6 @@
 import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
 import { memo, useEffect, useMemo, useState } from 'react'
+import { resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
 import {
@@ -65,19 +66,19 @@ export const DungeonModal = memo(function DungeonModal({
   onClose,
 }: DungeonModalProps): React.JSX.Element | null {
   const t = useT()
-  const world = useGameStore(state => state.world)
+  const currentNodeId = useGameStore(state => (open ? state.world.nodeId : null))
   const maps = useGameStore(state => state.maps)
   const dungeons = useGameStore(state => state.dungeons)
   const items = useGameStore(state => state.items)
   const equipment = useGameStore(state => state.equipment)
-  const queueEntries = useGameStore(state => state.queue.entries)
+  const queueLength = useGameStore(state => (open ? state.queue.entries.length : 0))
   const playerId = useGameStore(state => state.playerId)
-  const realmLevel = useGameStore(state => state.stats.realmLevel) ?? 1
-  const tiliValue = useGameStore(state => state.stats.tiliValue)
-  const tiliUpdatedAt = useGameStore(state => state.stats.tiliUpdatedAtUnixSeconds)
-  const tiliFallback = useGameStore(state => state.stats.tiliCurrent)
-  const serverTimeMs = useGameStore(state => state.serverTimeUnixMilliseconds)
-  const lastSyncPerf = useGameStore(state => state.lastSyncPerformanceTime)
+  const realmLevel = useGameStore(state => (open ? state.stats.realmLevel : 1)) ?? 1
+  const tiliValue = useGameStore(state => (open ? state.stats.tiliValue : undefined))
+  const tiliUpdatedAt = useGameStore(state => (open ? state.stats.tiliUpdatedAtUnixSeconds : undefined))
+  const tiliFallback = useGameStore(state => (open ? state.stats.tiliCurrent : undefined))
+  const serverTimeMs = useGameStore(state => (open ? state.serverTimeUnixMilliseconds : 0))
+  const lastSyncPerf = useGameStore(state => (open ? state.lastSyncPerformanceTime : 0))
   const party = useSocialStore(state => state.party)
   const setActiveTab = useUiStore(state => state.setActiveTab)
   const setSocialSubTab = useUiStore(state => state.setSocialSubTab)
@@ -117,10 +118,10 @@ export const DungeonModal = memo(function DungeonModal({
     if (!dungeon) return ''
     for (const m of maps) {
       const found = m.nodes.find(n => n.nodeId === dungeon.nodeId)
-      if (found) return found.name
+      if (found) return resolveLocalizedEntityName(t, 'location', dungeon.nodeId, found.name)
     }
-    return dungeon.nodeId
-  }, [dungeon, maps])
+    return resolveLocalizedEntityName(t, 'location', dungeon.nodeId)
+  }, [dungeon, maps, t])
 
   const currentMode = getDungeonMode(difficulty)
   const modeDifficulties = useMemo(() => getDungeonDifficultiesByMode(currentMode), [currentMode])
@@ -150,10 +151,9 @@ export const DungeonModal = memo(function DungeonModal({
   const diffMeta = getDungeonDifficultyMeta(difficulty)
   const energyCost = getDungeonEnergyCost(difficulty)
   const recommendedVal = dungeon.recommendedValuation[difficulty] ?? dungeon.recommendedValuation[0] ?? 0
-  const atDungeonNode = world.nodeId === dungeon.nodeId
+  const atDungeonNode = currentNodeId === dungeon.nodeId
   const hasEnoughTili = energy.current >= energyCost
   const isPartyLeader = party !== null && party.leaderId === playerId
-  const queueLength = queueEntries.length
   const minMonsterLevel = resolveDungeonMinMonsterLevel(dungeon)
   const realityTargetLevel = resolveDungeonTargetBaseLevel(minMonsterLevel, maxPartyRealmLevel, difficulty)
 

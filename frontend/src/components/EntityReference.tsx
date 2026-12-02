@@ -101,7 +101,9 @@ function formatActionYieldSummary(
       return yieldEntry.amount > 1 ? `${itemName} ×${formatNumber(yieldEntry.amount)}` : itemName
     }
     case 'buff':
-      return yieldEntry.name ?? (yieldEntry.id ? resolveTriggerBuffName(yieldEntry.id) : null)
+      return yieldEntry.id
+        ? resolveLocalizedEntityName(t, 'buff', yieldEntry.id, yieldEntry.name, resolveTriggerBuffName(yieldEntry.id))
+        : (yieldEntry.name ?? null)
     default:
       return null
   }
@@ -493,11 +495,12 @@ function resolveBuffCard(
     if (trait.buff?.buffId !== buffId) continue
     const card = resolveTraitAsideCards(trait, 1)[0]
     if (!card) continue
+    const traitName = resolveLocalizedEntityName(t, 'trait', trait.id, trait.name)
     return {
-      title: trait.buff.name || trait.name,
+      title: resolveLocalizedEntityName(t, 'buff', buffId, trait.buff.name, traitName),
       badge: card.mark ?? t('app.changelog.ref.buffBadge'),
       tone: card.tone ?? 'purple',
-      subtitle: t('app.changelog.ref.buffSourceTrait', { name: trait.name }),
+      subtitle: t('app.changelog.ref.buffSourceTrait', { name: traitName }),
       content: card.content,
       cardLines: card.lines,
       description: trait.description,
@@ -529,7 +532,7 @@ function resolveBuffCard(
     const card: FloatingAsideCard | undefined = createAbilityBuffAsideCards(ability, 1)[matchedIndex]
     if (!card) continue
     return {
-      title: spec.name || resolveTriggerBuffName(buffId),
+      title: resolveLocalizedEntityName(t, 'buff', buffId, spec.name, resolveTriggerBuffName(buffId)),
       badge: card.mark ?? t('app.changelog.ref.buffBadge'),
       tone: card.tone ?? 'qi',
       subtitle: t('app.changelog.ref.buffSourceAbility', { name: ability.name }),
@@ -547,7 +550,7 @@ function resolveBuffCard(
     const matched = cards.find(card => card.title === buffDef.name) ?? cards[0]
     if (!matched) continue
     return {
-      title: buffDef.name || item.name,
+      title: resolveLocalizedEntityName(t, 'buff', buffId, buffDef.name, item.name),
       badge: matched.mark ?? t('app.changelog.ref.buffBadge'),
       tone: matched.tone ?? 'emerald',
       subtitle: t('app.changelog.ref.buffSourceItem', { name: item.name }),
@@ -568,7 +571,7 @@ function resolveBuffCard(
       statRatios: buffYield.modifiers?.statRatios,
     })
     return {
-      title: buffYield.name ?? resolveTriggerBuffName(buffId),
+      title: resolveLocalizedEntityName(t, 'buff', buffId, buffYield.name, resolveTriggerBuffName(buffId)),
       badge: t('app.changelog.ref.buffBadge'),
       tone: 'jade',
       subtitle: t('app.changelog.ref.buffSourceAction', { name: action.name }),

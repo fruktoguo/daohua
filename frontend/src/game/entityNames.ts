@@ -60,11 +60,18 @@ function entityI18nNameKey(kind: EntityNameKind | 'encounter' | 'dungeon', id: s
     case 'location':
       return id.startsWith('map.') ? `game.map.${id}.name` : `game.node.${id}.name`
     case 'buff':
+      if (id.startsWith('ability-buff:')) return `game.ability.${id.slice(13)}.name`
       return `combat.trigger.buff.${id.startsWith('buff.') ? id.slice(5) : id}`
     case 'trait':
       return `game.trait.${id}.name`
     case 'mechanic':
-      return `game.mechanic.${id}.name`
+      switch (id) {
+        case 'break': return 'combat.stats.duelRecordMechanicBreak'
+        case 'parry': return 'combat.stats.duelRecordMechanicParry'
+        case 'crit': return 'combat.stats.duelRecordMechanicCrit'
+        case 'dodge': return 'combat.stats.duelRecordMechanicDodge'
+        default: return `game.mechanic.${id}.name`
+      }
     default:
       return undefined
   }
@@ -86,7 +93,11 @@ export function resolveLocalizedEntityName(
 ): string {
   const key = entityI18nNameKey(kind, id)
   const hasTranslationFn = (i18n as { hasTranslation?: (k: string) => boolean }).hasTranslation
-  const i18nCandidate = key && (!hasTranslationFn || hasTranslationFn(key)) ? t(key) : undefined
+  let i18nCandidate = key && (!hasTranslationFn || hasTranslationFn(key)) ? t(key) : undefined
+  if (!i18nCandidate && kind === 'buff' && id && !id.startsWith('ability-buff:')) {
+    const altKey = `combat.trigger.buff.${id}`
+    if (!hasTranslationFn || hasTranslationFn(altKey)) i18nCandidate = t(altKey)
+  }
   const fallbackKind: EntityNameKind = kind === 'encounter' || kind === 'dungeon' ? 'location' : kind
   if (isExternalLocaleActive()) {
     return resolveEntityName(t, fallbackKind, id, i18nCandidate, ...candidates)

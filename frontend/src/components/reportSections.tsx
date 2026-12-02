@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
 import { formatRemainingSeconds } from '../game/format'
 import { findAbilityInCatalog } from '../game/ids'
@@ -55,7 +56,7 @@ export const ReportExpSection = memo(function ReportExpSection({ report }: { rep
     .filter(entry => entry.experience > 0)
     .map(entry => ({
       abilityId: entry.abilityId,
-      label: findAbilityInCatalog(abilities, entry.abilityId)?.name || entry.abilityId,
+      label: resolveLocalizedEntityName(t, 'ability', entry.abilityId, findAbilityInCatalog(abilities, entry.abilityId)?.name),
       value: entry.experience,
     }))
   const techniqueExpEntries = report.techniqueExp
@@ -79,7 +80,7 @@ export const ReportExpSection = memo(function ReportExpSection({ report }: { rep
     } else if (entry.kind === 'technique') {
       name = techniqueLabel(t, entry.targetId)
     } else {
-      name = findAbilityInCatalog(abilities, entry.targetId)?.name || entry.targetId
+      name = resolveLocalizedEntityName(t, 'ability', entry.targetId, findAbilityInCatalog(abilities, entry.targetId)?.name)
     }
     const key = `${entry.kind}:${entry.targetId}`
     const existing = levelUpByTarget.get(key)

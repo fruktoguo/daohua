@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react'
 import { specToBuffEffects } from '../game/buffChannels'
 import { calculateAbilityLevelAndProgress } from '../game/combatConstants'
+import { resolveLocalizedEntityName } from '../game/entityNames'
 import { getT } from '../i18n'
 import {
   createDescriptionAsideCard,
@@ -282,9 +283,11 @@ export function createAbilityBuffAsideCards(
   const t = getT()
   const cards: FloatingAsideCard[] = buffSpecs.map((spec, index) => {
     const items = extractSingleBuffSpecBonusItems(spec, level)
-    const buffName = spec.name || (buffSpecs.length === 1
-      ? t('game.abilityAside.buffTitle')
-      : t('game.abilityAside.buffFallback', { index: index + 1 }))
+    const buffName = spec.buffId
+      ? resolveLocalizedEntityName(t, 'buff', spec.buffId, spec.name)
+      : (spec.name || (buffSpecs.length === 1
+          ? t('game.abilityAside.buffTitle')
+          : t('game.abilityAside.buffFallback', { index: index + 1 })))
     const isDebuff =
       (spec.resistancePoints ?? 0) < 0 ||
       (spec.damageAbsorptionPoints ?? 0) < 0 ||
