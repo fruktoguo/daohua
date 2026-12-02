@@ -901,7 +901,7 @@ export const RichContentSegmentView = memo(function RichContentSegmentView({
           className={`log-reference log-reference--mechanic log-reference--mechanic-${segment.id}`}
           data-mechanic={segment.id}
         >
-          {resolveEntityName(t, 'mechanic', segment.id, segment.label)}
+          {resolveLocalizedEntityName(t, 'mechanic', segment.id, segment.label)}
         </span>
       )
     case 'character':

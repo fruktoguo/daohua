@@ -532,7 +532,11 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
           setCondition(editingTrigger, triggers)
         }}
         open
-        title={resolveAssetName(t, editingTrigger)}
+        title={t('app.combatPanel.triggerEditorTitle', {
+          name: editingTrigger.startsWith('ability.')
+            ? resolveLocalizedEntityName(t, 'ability', editingTrigger, abilityById.get(editingTrigger)?.name)
+            : resolveAssetName(t, editingTrigger, itemById.get(editingTrigger)?.name),
+        })}
       />}
       <ConfirmDialog
         confirmLabel={t('app.loadout.applyThis')}

@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { TRAIT_DEFINITIONS } from '../game/combatConstants'
 import { formatDuelBattleRecord } from '../game/duelRecordFormatter'
+import { resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
 import { useT } from '../i18n'
 import { fetchPlayerDuelRecords } from '../network/apiClient'
@@ -208,7 +209,14 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
                 <div className="combat-stats-row" key={row.unit.unitKey}>
                   <span className="combat-stats-rank">{index + 1}</span>
                   <span className="combat-stats-name">
-                    {row.unit.displayName || row.unit.unitKey}
+                    {row.unit.kind === 'monster'
+                      ? resolveLocalizedEntityName(
+                          t,
+                          'enemy',
+                          row.unit.unitKey.startsWith('monster:') ? row.unit.unitKey.slice(8) : row.unit.unitKey,
+                          row.unit.displayName,
+                        )
+                      : (row.unit.displayName || row.unit.unitKey)}
                     {row.unit.kind === 'ally' && <em className="combat-stats-tag">{t('combat.report.combatantAllyTag')}</em>}
                     {row.unit.kind === 'monster' && <em className="combat-stats-tag">{t('combat.report.combatantMonsterTag')}</em>}
                   </span>

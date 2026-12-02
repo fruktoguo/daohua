@@ -3,7 +3,7 @@ import { resolvePlayerActorId, useAvatarStore } from '../game/avatarStore'
 import { useGameStore } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
 import { useT } from '../i18n'
-import type { BuildingDefinition, NearbyMonsterDefinition } from '../game/types'
+import type { BuildingDefinition, InventoryItem, NearbyMonsterDefinition } from '../game/types'
 import { resolveItemMetadata, resolveWorldLocationName } from '../game/ids'
 import { CharacterAvatar } from './CharacterAvatar'
 import { Modal } from './Modal'
@@ -28,6 +28,7 @@ export type NearbyTab = 'monsters' | 'people' | 'buildings'
 
 /** 建筑分组展示顺序（与配表 group 字段一致） */
 const BUILDING_GROUP_ORDER = ['production', 'combat', 'other'] as const
+const EMPTY_INVENTORY: readonly InventoryItem[] = []
 
 const buildingGroupLabelKey = (group: string): string =>
   group === 'production' ? 'combat.nearby.groupProduction'
@@ -104,16 +105,16 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
   const playerId = useGameStore(state => state.playerId)
   const name = useGameStore(state => state.name)
   const world = useGameStore(state => state.world)
-  const stats = useGameStore(state => state.stats)
-  const experience = useGameStore(state => state.stats.experience)
+  const realmLevel = useGameStore(state => state.stats.realmLevel ?? 1)
+  const expToNextLinggen = useGameStore(state => state.stats.expToNextLinggen)
+  const experience = useGameStore(state => (tab === 'people' ? state.stats.experience : 0))
   // 自身徽章按服务端权威瓶颈（含灵根乘区）折算；旁人与怪物没有该字段，保持纯等级展示。
   const selfRealmInfo = useMemo(
-    () => calculateRealmInfo(experience ?? 0, stats.realmLevel ?? 1,
-      serverExpToNextCap(stats.expToNextLinggen, stats.realmLevel ?? 1)),
-    [experience, stats.realmLevel, stats.expToNextLinggen, t],
+    () => calculateRealmInfo(experience ?? 0, realmLevel,
+      serverExpToNextCap(expToNextLinggen, realmLevel)),
+    [experience, realmLevel, expToNextLinggen, t],
   )
   const buildingCatalog = useGameStore(state => state.buildings)
-  const inventory = useGameStore(state => state.inventory)
   const avatarId = useAvatarStore(state => state.avatarId)
   const nearbyPlayers = useSocialStore(state => state.nearbyPlayers)
   const myValuation = useSocialStore(state => state.myValuation)
@@ -124,6 +125,7 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
   const [contributeBuildingId, setContributeBuildingId] = useState<string | null>(null)
   const [contributeDraft, setContributeDraft] = useState<Record<string, number>>({})
   const [contributeConfirming, setContributeConfirming] = useState(false)
+  const inventory = useGameStore(state => (contributeBuildingId !== null ? state.inventory : EMPTY_INVENTORY))
 
   const monsters = world.monsters ?? []
   const eliteEnemies = world.eliteEnemies ?? []
@@ -153,7 +155,6 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
   // 排除已存在同类与未解锁图鉴的建筑（未达所需境界不出现在候选列表中）。null = 该节点不可建造（隐藏加号卡）。
   const buildCandidates = useMemo(() => {
     if (buildableIds === null) return []
-    const realmLevel = stats.realmLevel ?? 1
     const occupied = new Set(nodeBuildings.map(building => building.entityId))
     return buildableIds
       .map(id => buildingCatalog.find(definition => definition.buildingId === id))
@@ -165,7 +166,7 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
           || (world.nodeId !== null && definition.availableNodeIds.includes(world.nodeId)))
         && realmLevel >= definition.requiredRealmLevel)
       .map(definition => ({ definition, locked: false }))
-  }, [buildableIds, nodeBuildings, buildingCatalog, stats.realmLevel, world.nodeId])
+  }, [buildableIds, nodeBuildings, buildingCatalog, realmLevel, world.nodeId])
 
   const detailBuilding = nodeBuildings.find(building => building.entityId === detailBuildingId) ?? null
   const contributeBuilding = nodeBuildings.find(building => building.entityId === contributeBuildingId) ?? null

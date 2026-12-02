@@ -211,18 +211,15 @@ const PlayerCardConsumableTile = memo(function PlayerCardConsumableTile({ slot }
 const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCardDto }): React.JSX.Element {
   const t = useT()
   const equipmentCatalog = useGameStore(state => state.equipment)
-  const inventory = useGameStore(state => state.inventory)
+  const mySpiritStones = useGameStore(state =>
+    Math.floor(state.inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0),
+  )
   const requestPlayerCard = useSocialStore(state => state.requestPlayerCard)
   const [activeTab, setActiveTab] = useState<'base' | 'special' | 'loadout' | 'dimensions' | 'techniques'>('base')
   const [unlockConfirmOpen, setUnlockConfirmOpen] = useState(false)
   const [unlockingLoadout, setUnlockingLoadout] = useState(false)
   const myPlayerId = useGameStore(state => state.playerId)
   const isSelf = myPlayerId !== null && myPlayerId === card.playerId
-
-  const mySpiritStones = useMemo(
-    () => Math.floor(inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0),
-    [inventory],
-  )
 
   const inspectPrice = typeof card.loadoutInspectPrice === 'number' && card.loadoutInspectPrice > 0
     ? Math.floor(card.loadoutInspectPrice)

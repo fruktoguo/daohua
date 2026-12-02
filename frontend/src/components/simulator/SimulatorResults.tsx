@@ -14,6 +14,7 @@ type SimulatorNodeEnvironmentDto = SimulatorEnvironmentDto['nodes'][number]
 import {
   findCombatantInCatalog, resolveCatalogItemMetadata,
 } from '../../game/ids'
+import { resolveAssetName, resolveLocalizedEntityName } from '../../game/entityNames'
 import { formatNumber } from '../../game/format'
 import { getDungeonDifficultyMeta } from '../../game/dungeonRules'
 import { FloatingInfoCard, FloatingPopover } from '../FloatingPopover'
@@ -340,25 +341,42 @@ export const SimulatorResults = memo(function SimulatorResults({
     return map
   }, [maps])
 
-  const enemyName = useCallback((id: string) =>
-    findCombatantInCatalog(encounters, maps, id)?.name ?? id, [encounters, maps])
+  const enemyName = useCallback((id: string, fallbackName?: string | null) => {
+    const cleanId = id.startsWith('monster:') ? id.slice(8) : id
+    const catalogMonster = findCombatantInCatalog(encounters, maps, cleanId)
+    return resolveLocalizedEntityName(t, 'enemy', cleanId, catalogMonster?.name, fallbackName)
+  }, [encounters, maps, t])
+
+  const unitDisplayName = useCallback((u: SimulatorCombatUnitStatDto) =>
+    u.unitKey.startsWith('monster:') || u.unitKey.startsWith('enemy.')
+      ? enemyName(u.unitKey, u.displayName)
+      : (u.displayName || enemyName(u.unitKey)), [enemyName])
 
   const abilityName = useCallback((id: string | null) =>
-    id ? (abilities.find(a => a.abilityId === id)?.name ?? id) : '—', [abilities])
+    id
+      ? (id.startsWith('item.')
+          ? resolveAssetName(t, id, items.find(i => i.itemId === id)?.name)
+          : resolveLocalizedEntityName(t, 'ability', id, abilities.find(a => a.abilityId === id)?.name))
+      : '—', [abilities, items, t])
 
   const itemDisplayName = useCallback((id: string) =>
-    items.find(i => i.itemId === id)?.name
-    ?? equipmentCatalog.find(e => e.equipmentId === id)?.name
-    ?? id, [equipmentCatalog, items])
+    resolveAssetName(
+      t,
+      id,
+      items.find(i => i.itemId === id)?.name ?? equipmentCatalog.find(e => e.equipmentId === id)?.name,
+    ), [equipmentCatalog, items, t])
 
   const isDungeonBatch = useMemo(() =>
     results.length > 0 && results.every(isDungeonResult), [results])
 
   const targetTitle = useCallback((result: SimulatorRunResultDto) => {
+    if (result.dungeonId) {
+      const catalogDungeon = dungeons.find(d => d.dungeonId === result.dungeonId)
+      return resolveLocalizedEntityName(t, 'dungeon', result.dungeonId, catalogDungeon?.name, result.dungeonSummary?.dungeonName)
+    }
     if (result.dungeonSummary?.dungeonName) return result.dungeonSummary.dungeonName
-    if (result.dungeonId) return dungeons.find(d => d.dungeonId === result.dungeonId)?.name ?? result.dungeonId
     return nodeName(result.nodeId)
-  }, [dungeons, nodeName])
+  }, [dungeons, nodeName, t])
 
   const resultDiffLabel = useCallback((result: SimulatorRunResultDto) => {
     if (isDungeonResult(result)) {
@@ -1181,7 +1199,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                       <div className="wasm-sim-item-chips">
                         {currentMember.combatBuffCarry.map((b, i) => (
                           <span key={i} className="wasm-sim-tag">
-                            <ItemIcon itemId={b.buffId} />{b.name || b.buffId}×{formatNumber(b.stacks, { showDecimals: false })} {b.remainingSeconds.toFixed(1)}s
+                            <ItemIcon itemId={b.buffId} />{resolveLocalizedEntityName(t, 'buff', b.buffId, b.name)}×{formatNumber(b.stacks, { showDecimals: false })} {b.remainingSeconds.toFixed(1)}s
                           </span>
                         ))}
                       </div>
@@ -1262,7 +1280,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                           const healRate = perSec(u.healingRegen + u.healingOther)
                           return (
                             <tr key={ui}>
-                              <td className="sim-unit-name-cell">{u.displayName || enemyName(u.unitKey)}</td>
+                              <td className="sim-unit-name-cell">{unitDisplayName(u)}</td>
                               <td>
                                 <FloatingPopover
                                   trigger="hover"
@@ -1319,7 +1337,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                           const takenRate = physRate + spellRate + trueRate
                           return (
                             <tr key={ui}>
-                              <td className="sim-unit-name-cell">{u.displayName || enemyName(u.unitKey)}</td>
+                              <td className="sim-unit-name-cell">{unitDisplayName(u)}</td>
                               <td>
                                 <FloatingPopover
                                   trigger="hover"

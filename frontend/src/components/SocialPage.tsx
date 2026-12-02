@@ -1286,7 +1286,9 @@ const DouDiZhuTierSelect = memo(function DouDiZhuTierSelect({
 export const DouDiZhuPage = memo(function DouDiZhuPage(): React.JSX.Element {
   const t = useT()
   const playerId = useGameStore(state => state.playerId)
-  const inventory = useGameStore(state => state.inventory)
+  const mySpiritStones = useGameStore(state =>
+    Math.floor(state.inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0),
+  )
   const game = useSocialStore(state => state.douDiZhuGame)
   const matchingTier = useSocialStore(state => state.douDiZhuMatchingTier)
   const queueCounts = useSocialStore(state => state.douDiZhuQueueCounts)
@@ -1301,11 +1303,6 @@ export const DouDiZhuPage = memo(function DouDiZhuPage(): React.JSX.Element {
 
   const [selectedTier, setSelectedTier] = useState<number>(() => matchingTier ?? 1)
   const [rulesOpen, setRulesOpen] = useState(false)
-
-  const mySpiritStones = useMemo(
-    () => Math.floor(inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0),
-    [inventory],
-  )
 
   useEffect(() => {
     if (matchingTier !== null) setSelectedTier(matchingTier)

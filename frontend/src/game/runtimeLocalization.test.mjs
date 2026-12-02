@@ -8,10 +8,12 @@ const root = process.cwd()
 const [
   { resolveQueueActionName, resolveWorldLocationName, localizeActionDisplayText },
   { resolveLocalizedEntityName },
+  { localizeTriggerBuffs, localizeWorldState },
   { getT, LOCALES, useI18nStore },
 ] = await Promise.all([
   import('./ids.ts'),
   import('./entityNames.ts'),
+  import('./catalogLocalization.ts'),
   import('../i18n/index.ts'),
 ])
 
@@ -33,6 +35,26 @@ test('运行态中文快照在英文态复用现有实体译名，语言切换�
     assert.equal(resolveLocalizedEntityName(getT(), 'enemy', 'player.test', '木灵'), '木灵')
     assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'formation.juling', '聚灵'), 'Spirit-Gathering')
     assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'buff.ranhun', '燃烧'), 'Burning')
+    const localizedBuffs = localizeTriggerBuffs([{ buffId: 'buff.ranhun', name: '燃烧' }], getT())
+    assert.equal(localizedBuffs[0].name, 'Burning')
+    const rawWorldState = Object.freeze({
+      mapId: 'map.qingyun-mountains',
+      nodeId: 'node.yunxi-village',
+      edgeId: null,
+      edgeProgress: 0,
+      x: 0,
+      y: 0,
+      locationName: '云溪村',
+      cultivationMultiplier: 1,
+      availableActionIds: [],
+      encounterIds: [],
+      npcs: [{ entityId: 'npc.village-chief', name: '云溪老村长', description: '村长', effect: '指引' }],
+      buildings: [],
+      monsters: [{ monsterId: 'enemy.wood-spirit', name: '木灵', level: 1, tier: 1, rank: 'normal', budgetCost: 1, maxHitpoints: 100, physicalAttack: 10, armor: 0, drops: [] }],
+    })
+    const enWorld = localizeWorldState(rawWorldState, getT())
+    assert.equal(enWorld.locationName, 'Yunxi Village')
+    assert.equal(enWorld.monsters[0].name, 'Wood Spirit')
     assert.equal(
       localizeActionDisplayText('Crusade: Qingyun Immortal Mountain', world, [{ mapId: world.mapId, name: 'Qingyun Immortal Mountain' }]),
       'Crusade: Yunxi Village',
@@ -45,6 +67,7 @@ test('运行态中文快照在英文态复用现有实体译名，语言切换�
     assert.equal(resolveQueueActionName(entry), '采摘 凝气草')
     assert.equal(resolveWorldLocationName(world), '云溪村')
     assert.equal(resolveLocalizedEntityName(getT(), 'enemy', 'enemy.wood-spirit', '木灵'), '木灵')
+    assert.equal(localizeWorldState(rawWorldState, getT()).monsters[0].name, '木灵')
   } finally {
     globalThis.fetch = originalFetch
     await useI18nStore.getState().setLocale('zh-CN')

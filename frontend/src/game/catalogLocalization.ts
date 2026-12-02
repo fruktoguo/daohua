@@ -9,8 +9,12 @@ import type {
   DungeonDefinition,
   ItemDefinition,
   NearbyEntity,
+  NearbyMonsterDefinition,
+  NodeBuilding,
+  TriggerBuffOption,
   WorldMapDefinition,
   WorldNodeDefinition,
+  WorldState,
 } from './types'
 
 /** 若词条存在且非空则使用当前语言译文，否则保留服务端原始文案 */
@@ -93,12 +97,37 @@ export function localizeEncounters(encounters: readonly CombatEncounterDefinitio
 }
 
 function localizeNearbyEntity(entity: NearbyEntity, prefix: 'npc' | 'building', t: TFunction): NearbyEntity {
-  return {
-    ...entity,
-    name: tr(t, `game.${prefix}.${entity.entityId}.name`, entity.name),
-    description: tr(t, `game.${prefix}.${entity.entityId}.description`, entity.description),
-    effect: tr(t, `game.${prefix}.${entity.entityId}.effect`, entity.effect),
-  }
+  const name = tr(t, `game.${prefix}.${entity.entityId}.name`, entity.name)
+  const description = tr(t, `game.${prefix}.${entity.entityId}.description`, entity.description)
+  const effect = tr(t, `game.${prefix}.${entity.entityId}.effect`, entity.effect)
+  return name === entity.name && description === entity.description && effect === entity.effect
+    ? entity
+    : { ...entity, name, description, effect }
+}
+
+function localizeNearbyMonster(monster: NearbyMonsterDefinition, t: TFunction): NearbyMonsterDefinition {
+  const name = tr(t, `game.monster.${monster.monsterId}.name`, monster.name)
+  return name === monster.name ? monster : { ...monster, name }
+}
+
+function localizeNodeBuilding(building: NodeBuilding, t: TFunction): NodeBuilding {
+  const name = tr(t, `game.building.${building.entityId}.name`, building.name)
+  const description = tr(t, `game.building.${building.entityId}.description`, building.description)
+  const effect = tr(t, `game.building.${building.entityId}.effect`, building.effect)
+  return name === building.name && description === building.description && effect === building.effect
+    ? building
+    : { ...building, name, description, effect }
+}
+
+function mapIfChanged<T>(list: readonly T[] | undefined, fn: (item: T) => T): T[] | undefined {
+  if (!Array.isArray(list) || list.length === 0) return list as T[] | undefined
+  let changed = false
+  const next = list.map(item => {
+    const mapped = fn(item)
+    if (mapped !== item) changed = true
+    return mapped
+  })
+  return changed ? next : (list as T[])
 }
 
 function localizeWorldNode(node: WorldNodeDefinition, t: TFunction): WorldNodeDefinition {
@@ -135,4 +164,47 @@ export function localizeDungeons(dungeons: readonly DungeonDefinition[], t: TFun
       enemies: wave.enemies.map(enemy => localizeCombatant(enemy, t)),
     })),
   }))
+}
+
+/** 本地化触发条件可选 Buff 词表 */
+export function localizeTriggerBuffs(buffs: readonly TriggerBuffOption[], t: TFunction): TriggerBuffOption[] {
+  return buffs.map(buff => {
+    const stripped = buff.buffId.startsWith('buff.') ? buff.buffId.slice(5) : buff.buffId
+    const name = tr(t, `combat.trigger.buff.${stripped}`, tr(t, `combat.trigger.buff.${buff.buffId}`, buff.name))
+    return name === buff.name ? buff : { ...buff, name }
+  })
+}
+
+/** 本地化实时世界位置快照（含地点名、周边 NPC、建筑、公共工程与栖息妖兽；全字段未变时保留原引用） */
+export function localizeWorldState(world: WorldState, t: TFunction): WorldState {
+  const locationName = world.nodeId
+    ? tr(t, `game.node.${world.nodeId}.name`, world.locationName)
+    : world.locationName
+  const npcs = mapIfChanged(world.npcs, npc => localizeNearbyEntity(npc, 'npc', t)) ?? world.npcs
+  const buildings = mapIfChanged(world.buildings, b => localizeNearbyEntity(b, 'building', t)) ?? world.buildings
+  const nodeBuildings = mapIfChanged(world.nodeBuildings, b => localizeNodeBuilding(b, t))
+  const monsters = mapIfChanged(world.monsters, m => localizeNearbyMonster(m, t))
+  const eliteEnemies = mapIfChanged(world.eliteEnemies, m => localizeNearbyMonster(m, t))
+  const bossEnemies = mapIfChanged(world.bossEnemies, m => localizeNearbyMonster(m, t))
+  if (
+    locationName === world.locationName
+    && npcs === world.npcs
+    && buildings === world.buildings
+    && nodeBuildings === world.nodeBuildings
+    && monsters === world.monsters
+    && eliteEnemies === world.eliteEnemies
+    && bossEnemies === world.bossEnemies
+  ) {
+    return world
+  }
+  return {
+    ...world,
+    locationName,
+    npcs,
+    buildings,
+    nodeBuildings,
+    monsters,
+    eliteEnemies,
+    bossEnemies,
+  }
 }

@@ -14,6 +14,7 @@ import {
   getRootPointsForExp,
 } from '../../game/combatConstants'
 import { describeAbility, describeCombatTrigger, formatNumber } from '../../game/format'
+import { resolveAssetName, resolveLocalizedEntityName } from '../../game/entityNames'
 import { resolveCatalogItemMetadata, resolveItemCategoryLabel } from '../../game/ids'
 import { resolveItemIconUrl } from '../../game/itemIcons'
 import type {
@@ -117,15 +118,17 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
   const [traitPickerOpen, setTraitPickerOpen] = useState(false)
 
   const itemName = useCallback((id: string) =>
-    items.find(item => item.itemId === id)?.name
-    ?? equipmentCatalog.find(eq => eq.equipmentId === id)?.name
-    ?? id, [equipmentCatalog, items])
+    resolveAssetName(
+      t,
+      id,
+      items.find(item => item.itemId === id)?.name ?? equipmentCatalog.find(eq => eq.equipmentId === id)?.name,
+    ), [equipmentCatalog, items, t])
 
   const abilityName = useCallback((id: string | null) =>
     id
       ? (id.startsWith('item.')
-          ? (items.find(i => i.itemId === id)?.name ?? id)
-          : (abilities.find(a => a.abilityId === id)?.name ?? id))
+          ? resolveAssetName(t, id, items.find(i => i.itemId === id)?.name)
+          : resolveLocalizedEntityName(t, 'ability', id, abilities.find(a => a.abilityId === id)?.name))
       : t('combat.simulator.emptySlot'), [abilities, items, t])
 
   const patch = useCallback((partial: Partial<SimulatorProfileDto>) => onChange({ ...member, ...partial }), [member, onChange])
@@ -566,13 +569,13 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                   <div className="wasm-sim-state">
                     {(member.buffs ?? []).map((b, i) => (
                       <span key={`b${i}`} className="wasm-sim-tag">
-                        <ItemIcon itemId={b.sourceItemId ?? b.buffId} />{b.name || b.buffId}×{formatNumber(b.stacks, { showDecimals: false })}{' '}
+                        <ItemIcon itemId={b.sourceItemId ?? b.buffId} />{resolveLocalizedEntityName(t, 'buff', b.buffId, b.name)}×{formatNumber(b.stacks, { showDecimals: false })}{' '}
                         {Math.max(0, b.expiresAtUnixSeconds - member.capturedAtUnixSeconds).toFixed(1)}s
                       </span>
                     ))}
                     {(member.combatBuffCarry ?? []).map((b, i) => (
                       <span key={`c${i}`} className="wasm-sim-tag">
-                        <ItemIcon itemId={b.buffId} />{b.name || b.buffId}×{formatNumber(b.stacks, { showDecimals: false })} {b.remainingSeconds.toFixed(1)}s
+                        <ItemIcon itemId={b.buffId} />{resolveLocalizedEntityName(t, 'buff', b.buffId, b.name)}×{formatNumber(b.stacks, { showDecimals: false })} {b.remainingSeconds.toFixed(1)}s
                       </span>
                     ))}
                     {(member.combatSkills?.cooldowns ?? []).map((c, i) => (

@@ -153,6 +153,8 @@ const TRAIT_GRADE_QUALITY: Record<Exclude<CodexTraitGrade, 'all'>, number> = {
 /** 等阶下拉档位：与品质档 `ITEM_GRADE_ORDER`（1~8 阶）同域 */
 const GRADE_TIERS: ReadonlyArray<number> = [1, 2, 3, 4, 5, 6, 7, 8]
 
+const EMPTY_LEARNED_ABILITY_IDS: readonly string[] = []
+
 /**
  * 万象图鉴页面组件
  * 对应主界面顶级页签 'codex'
@@ -176,8 +178,9 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
     [setCodexFilters, codexCategory],
   )
 
-  const stats = useGameStore(state => state.stats)
-  const realmLevel = stats.realmLevel ?? 1
+  const realmLevel = useGameStore(state => state.stats.realmLevel ?? 1)
+  const defeatedMonsterIds = useGameStore(state => state.stats.defeatedMonsterIds)
+  const unlockedTraits = useGameStore(state => state.stats.unlockedTraits)
 
   const actions = useGameStore(state => state.actions)
   const buildings = useGameStore(state => state.buildings)
@@ -187,7 +190,7 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
   const items = useGameStore(state => state.items)
   const equipment = useGameStore(state => state.equipment)
   const inventory = useGameStore(state => state.inventory)
-  const learnedAbilityIds = useGameStore(state => state.combat?.learnedAbilityIds ?? [])
+  const learnedAbilityIds = useGameStore(state => state.combat?.learnedAbilityIds ?? EMPTY_LEARNED_ABILITY_IDS)
   const techniqueExperiences = useGameStore(state => state.combat?.techniqueExperiences)
 
   // 玩家当前各生活技艺等级（材料与配方的技艺解锁判定共用）
@@ -436,7 +439,7 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
     return Array.from(map.values()).sort((a, b) => (a.level ?? 1) - (b.level ?? 1))
   }, [encounters, maps])
 
-  const defeatedSet = useMemo(() => new Set(stats.defeatedMonsterIds ?? []), [stats.defeatedMonsterIds])
+  const defeatedSet = useMemo(() => new Set(defeatedMonsterIds ?? []), [defeatedMonsterIds])
   const isMonsterDefeated = useCallback(
     (monster: CombatantDefinition): boolean => defeatedSet.has(monster.enemyId),
     [defeatedSet],
@@ -472,11 +475,11 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
   // ===== 5. 特质志 =====
   const unlockedTraitsMap = useMemo(() => {
     const map = new Map<string, number>()
-    for (const ut of stats.unlockedTraits ?? []) {
+    for (const ut of unlockedTraits ?? []) {
       map.set(ut.id, ut.level)
     }
     return map
-  }, [stats.unlockedTraits])
+  }, [unlockedTraits])
 
   const allTraits = useMemo(() => Object.values(TRAIT_DEFINITIONS).sort((a, b) => {
     if (a.quality !== b.quality) return a.quality - b.quality

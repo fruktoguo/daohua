@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FloatingPopover } from './FloatingPopover'
 import { Modal } from './Modal'
-import { describeCombatTrigger, formatNumber } from '../game/format'
+import { describeCombatTrigger, formatNumber, resolveTriggerBuffName } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { DEFAULT_TRIGGER_SPEC, type CombatTrigger, type CombatTriggerDependency, type CombatTriggerCondition, type CombatTriggerComparator } from '../game/types'
 import { useT } from '../i18n'
@@ -451,11 +451,13 @@ export function CombatTriggerEditor({
                       className="combat-trigger-field--buff"
                       label={t('combat.trigger.buffLabel')}
                       onSelect={value => updateTrigger(index, { buffId: value || null })}
-                      options={triggerBuffs.map(buff => ({
-                        id: buff.buffId,
-                        label: buff.name,
-                        subtitle: buff.buffId,
-                      }))}
+                      options={triggerBuffs.map(buff => {
+                        const localized = resolveTriggerBuffName(buff.buffId)
+                        return {
+                          id: buff.buffId,
+                          label: localized !== buff.buffId ? localized : buff.name,
+                        }
+                      })}
                       value={trigger.buffId ?? defaultBuffId ?? ''}
                     />
                   )}

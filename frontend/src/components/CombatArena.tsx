@@ -2311,7 +2311,9 @@ function duelActionState(
       const ability = duelEvent.abilityId ? findAbilityInCatalog(abilities, duelEvent.abilityId) : undefined
       return {
         kind: ability ? 'cast' : 'attack',
-        name: ability?.name ?? 'attack',
+        name: duelEvent.abilityId
+          ? resolveLocalizedEntityName(getT(), 'ability', duelEvent.abilityId, ability?.name)
+          : 'attack',
         durationMilliseconds: duration,
         elapsedMilliseconds: Math.max(0, Math.min(duration, duration - remaining)),
         completesAtUnixMilliseconds: serverNowUnixMilliseconds + remaining,

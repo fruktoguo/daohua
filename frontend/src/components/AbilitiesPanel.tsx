@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { assignAbilityToSlot, findItemInCatalog, learnedAbilityLevel, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { sendLoadoutReplace } from '../game/loadoutCommands'
 import { describeAbility, formatAbilityCategory, formatNumber } from '../game/format'
@@ -449,8 +450,8 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
           open
           title={t('app.abilitiesPanel.triggerEditorTitle', {
             name: editingTrigger.kind === 'item'
-              ? (findItemInCatalog(items, editingTrigger.id)?.name ?? editingTrigger.id)
-              : (abilities.find(entry => entry.abilityId === editingTrigger.id)?.name ?? editingTrigger.id),
+              ? resolveAssetName(t, editingTrigger.id, findItemInCatalog(items, editingTrigger.id)?.name)
+              : resolveLocalizedEntityName(t, 'ability', editingTrigger.id, abilities.find(entry => entry.abilityId === editingTrigger.id)?.name),
           })}
         />
       )}

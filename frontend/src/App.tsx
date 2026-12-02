@@ -45,6 +45,7 @@ import { UnitNumber } from './components/UnitNumber'
 import { StatGlyph } from './components/StatGlyph'
 import { Icon, type IconName } from './components/Icon'
 import { calculateRealmInfo, calculateRealmProgress, calculateTechniqueExperience, calculateTechniqueProgress, getTraitLevelScale, serverExpToNextCap, TECHNIQUE_IDS, TECHNIQUE_SPEED_RATIO_PER_LEVEL } from './game/combatConstants'
+import { resolveAssetName, resolveLocalizedEntityName } from './game/entityNames'
 import { ACTION_TAB_META, assignAbilityToSlot, autoUseBarFor, autoUseBarLabel, findAbilityInCatalog, findActionInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, isActionUnlocked, learnedAbilityLevel, localizeActionDisplayText, resolveActionDefinition, resolveActionLevel, resolveActionRarity, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, resolveQueueActionName, resolveQueueEntryEnhancementLevel, resolveWorldLocationName } from './game/ids'
 import { getDifficultyBracket } from './game/combatDifficulty'
 import { computeDungeonEnergy, getDungeonDifficultyMeta } from './game/dungeonRules'
@@ -1839,7 +1840,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
           onSave={saveItemTriggers}
           open
           title={t('app.combatPanel.triggerEditorTitle', {
-            name: findItemInCatalog(itemCatalog, editingTriggerItemId)?.name ?? editingTriggerItemId,
+            name: resolveAssetName(t, editingTriggerItemId, findItemInCatalog(itemCatalog, editingTriggerItemId)?.name),
           })}
         />
       )}
@@ -2839,8 +2840,8 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
           open
           title={t('app.combatPanel.triggerEditorTitle', {
             name: editingTrigger.kind === 'item'
-              ? (findItemInCatalog(itemCatalog, editingTrigger.id)?.name ?? editingTrigger.id)
-              : (findAbilityInCatalog(abilities, editingTrigger.id)?.name ?? editingTrigger.id),
+              ? resolveAssetName(t, editingTrigger.id, findItemInCatalog(itemCatalog, editingTrigger.id)?.name)
+              : resolveLocalizedEntityName(t, 'ability', editingTrigger.id, findAbilityInCatalog(abilities, editingTrigger.id)?.name),
           })}
         />
       )}

@@ -215,11 +215,10 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
   const setAvatarId = useAvatarStore(state => state.setAvatarId)
   const avatarSrc = getPlayerAvatarSrc(avatarId)
   const isUnlocked = useAvatarStore(state => state.isUnlocked)
-  const inventory = useGameStore(state => state.inventory)
+  const boundMerit = useGameStore(state => state.inventory.find(item => item.itemId === 'item.gongde-bound')?.amount ?? 0)
+  const normalMerit = useGameStore(state => state.inventory.find(item => item.itemId === 'item.gongde')?.amount ?? 0)
   const [pendingUnlockAvatar, setPendingUnlockAvatar] = useState<AvatarOption | null>(null)
 
-  const boundMerit = inventory.find(item => item.itemId === 'item.gongde-bound')?.amount ?? 0
-  const normalMerit = inventory.find(item => item.itemId === 'item.gongde')?.amount ?? 0
   const totalMerit = boundMerit + normalMerit
   const [remainingCooldown, setRemainingCooldown] = useState(renameCooldownSeconds)
 

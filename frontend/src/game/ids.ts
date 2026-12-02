@@ -1704,7 +1704,7 @@ export function resolveItemMetadata(itemId: string, t = getT()): ItemMetadata | 
     const tier = Math.max(1, fallback?.tier ?? 1)
     const grade = resolveItemGrade(tier)
     return {
-      label: resolveEntityName(t, 'equipment', itemId, label, fallback?.name),
+      label: resolveAssetName(t, itemId, label, fallback?.name),
       glyph: '武',
       tone: 'gray',
       category: resolveItemCategoryLabel(fallback?.slot ?? 'equipment', t),

@@ -1,13 +1,13 @@
 import { useRef } from 'react'
 import { create } from 'zustand'
 import { gameClient } from '../network/gameClient'
-import { getT, hasTranslation, useI18nStore } from '../i18n'
+import { getT, useI18nStore } from '../i18n'
 import { AUTO_USE_BARS, AUTO_USE_BAR_SLOT_COUNT, findActionInCatalog, registerCatalogActions, resolveActionDefinition, resolveActionDefinitions } from './ids'
-import { localizeAbilities, localizeActions, localizeBuildings, localizeDungeons, localizeEncounters, localizeEquipment, localizeItems, localizeMaps } from './catalogLocalization'
+import { localizeAbilities, localizeActions, localizeBuildings, localizeDungeons, localizeEncounters, localizeEquipment, localizeItems, localizeMaps, localizeTriggerBuffs, localizeWorldState } from './catalogLocalization'
 import { mergeBattleReportHistory } from './battleReportStore'
 import { ingestStagedEnhancements } from './enhancementRecordStore'
 import { useUiStore } from '../uiStore'
-import type { ActionDefinition, AutoUseBarType, AutoUseSlot, BuildingDefinition, CombatAbilityDefinition, CombatEncounterDefinition, CombatEquipmentDefinition, DungeonDefinition, ItemDefinition, MarketItemStats, PlayerPatch, PlayerSnapshot, QueueState, TriggerBuffOption, TriggerSpec, WorldMapDefinition } from './types'
+import type { ActionDefinition, AutoUseBarType, AutoUseSlot, BuildingDefinition, CombatAbilityDefinition, CombatEncounterDefinition, CombatEquipmentDefinition, DungeonDefinition, ItemDefinition, MarketItemStats, PlayerPatch, PlayerSnapshot, QueueState, TriggerBuffOption, TriggerSpec, WorldMapDefinition, WorldState } from './types'
 import { DEFAULT_TRIGGER_SPEC } from './types'
 
 /** 服务端原始目录缓存：语言切换时基于权威原值即时重算本地化视图 */
@@ -20,6 +20,8 @@ const rawCatalogCache: {
   equipment: readonly CombatEquipmentDefinition[] | null
   maps: readonly WorldMapDefinition[] | null
   buildings: readonly BuildingDefinition[] | null
+  triggerBuffs: readonly TriggerBuffOption[] | null
+  world: WorldState | null
 } = {
   actions: null,
   items: null,
@@ -29,6 +31,8 @@ const rawCatalogCache: {
   equipment: null,
   maps: null,
   buildings: null,
+  triggerBuffs: null,
+  world: null,
 }
 
 /**
@@ -456,7 +460,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
     rawCatalogCache.buildings = buildings
     set({ buildings: localizeBuildings(buildings, getT()) })
   },
-  setTriggerBuffs: (triggerBuffs) => set({ triggerBuffs }),
+  setTriggerBuffs: (triggerBuffs) => {
+    rawCatalogCache.triggerBuffs = triggerBuffs
+    set({ triggerBuffs: localizeTriggerBuffs(triggerBuffs, getT()) })
+  },
   setTriggerSpec: (triggerSpec) => set({ triggerSpec }),
   setMarketStats: (marketStats) => set({ marketStats }),
   applySnapshot: (snapshot) => {
@@ -474,6 +481,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
     const now = performance.now()
+    const rawWorld = snapshot.world ?? initial.world!
+    rawCatalogCache.world = rawWorld
     set({
       playerId: snapshot.playerId,
       name: snapshot.name,
@@ -497,7 +506,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       combat: normalizeCombat(snapshot.combat),
       combatResources: snapshot.combatResources,
       combatAttributes: snapshot.combatAttributes,
-      world: snapshot.world ?? initial.world!,
+      world: localizeWorldState(rawWorld, getT()),
       duel: snapshot.duel,
       tutorialStep: snapshot.tutorialStep,
       respawnPolicy: snapshot.respawnPolicy,
@@ -541,6 +550,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     // （战报/统计/行动弹窗）随每条增量整体重渲、击穿子组件 memo。
     const nextServerTimeMs = patch.serverTimeUnixMilliseconds ?? patch.serverTimeUnixSeconds * 1000
     const serverClockAdvanced = nextServerTimeMs !== state.serverTimeUnixMilliseconds
+    let nextWorld = state.world
+    if (patch.world && patch.world !== state.world) {
+      rawCatalogCache.world = patch.world
+      nextWorld = localizeWorldState(patch.world, getT())
+    }
     set({
       playerId: patch.playerId || state.playerId,
       name: patch.name ?? state.name,
@@ -563,7 +577,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       combat: normalizeCombat(patch.combat) ?? state.combat,
       combatResources: patch.combatResources ?? state.combatResources,
       combatAttributes: patch.combatAttributes ?? state.combatAttributes,
-      world: patch.world ?? state.world,
+      world: nextWorld,
       duel: patch.duel ?? state.duel,
       tutorialStep: patch.tutorialStep ?? state.tutorialStep,
       respawnPolicy: patch.respawnPolicy ?? state.respawnPolicy,
@@ -605,7 +619,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       loadoutInspectPrice: state.loadoutInspectPrice,
     }
   },
-  resetGameStore: () => set({
+  resetGameStore: () => {
+    rawCatalogCache.world = null
+    set({
     playerId: initial.playerId,
     name: initial.name,
     account: initial.name,
@@ -639,7 +655,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     publicLoadoutVisible: initial.publicLoadoutVisible,
     loadoutInspectPrice: initial.loadoutInspectPrice,
     marketStats: {},
-  }),
+    })
+  },
 }))
 
 // 语言包切换就绪后自动重算全部已缓存目录与当前队列/地点名，无需刷新页面即可整站切换语言。
@@ -663,6 +680,7 @@ if (typeof useI18nStore?.subscribe === 'function') {
     if (rawCatalogCache.equipment) patch.equipment = localizeEquipment(rawCatalogCache.equipment, t)
     if (rawCatalogCache.maps) patch.maps = localizeMaps(rawCatalogCache.maps, t)
     if (rawCatalogCache.buildings) patch.buildings = localizeBuildings(rawCatalogCache.buildings, t)
+    if (rawCatalogCache.triggerBuffs) patch.triggerBuffs = localizeTriggerBuffs(rawCatalogCache.triggerBuffs, t)
 
     if (storeState.queue.entries.length > 0) {
       patch.queue = {
@@ -673,12 +691,8 @@ if (typeof useI18nStore?.subscribe === 'function') {
         }),
       }
     }
-    if (storeState.world.nodeId) {
-      const nodeKey = `game.node.${storeState.world.nodeId}.name`
-      if (hasTranslation(nodeKey)) {
-        patch.world = { ...storeState.world, locationName: t(nodeKey) }
-      }
-    }
+    const rawWorld = rawCatalogCache.world ?? storeState.world
+    patch.world = localizeWorldState(rawWorld, t)
     useGameStore.setState(patch)
   })
 }
