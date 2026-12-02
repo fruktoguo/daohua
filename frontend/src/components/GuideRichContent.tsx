@@ -1,11 +1,11 @@
 import React, { memo, useMemo, useState } from 'react'
-import { parseGuideBlocks, type GuideInlineNode } from '../game/guideMarkup'
+import { parseGuideBlocks, type GuideInlineNode, type GuideLinggenElement } from '../game/guideMarkup'
 import { resolveEntityName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
 import { useUiStore } from '../uiStore'
 import { useT } from '../i18n'
 import { ChatImageLightbox } from './ChatImageLightbox'
-import { FloatingTooltip } from './FloatingPopover'
+import { FloatingInfoCard, FloatingPopover, FloatingTooltip, type FloatingTone } from './FloatingPopover'
 import { Icon } from './Icon'
 import { ItemReference } from './ItemDisplay'
 import { QqEmoji } from './QqEmoji'
@@ -90,6 +90,112 @@ const GuideLocationReference = memo(function GuideLocationReference({
   )
 })
 
+const LINGGEN_META: Readonly<Record<GuideLinggenElement, {
+  nameKey:
+    | 'insight.heavenGate.element.metal'
+    | 'insight.heavenGate.element.wood'
+    | 'insight.heavenGate.element.water'
+    | 'insight.heavenGate.element.fire'
+    | 'insight.heavenGate.element.earth'
+  routeKey:
+    | 'insight.heavenGate.guide.route.metal'
+    | 'insight.heavenGate.guide.route.wood'
+    | 'insight.heavenGate.guide.route.water'
+    | 'insight.heavenGate.guide.route.fire'
+    | 'insight.heavenGate.guide.route.earth'
+  descKey:
+    | 'insight.heavenGate.guide.desc.metal'
+    | 'insight.heavenGate.guide.desc.wood'
+    | 'insight.heavenGate.guide.desc.water'
+    | 'insight.heavenGate.guide.desc.fire'
+    | 'insight.heavenGate.guide.desc.earth'
+  tone: FloatingTone
+}>> = {
+  metal: {
+    nameKey: 'insight.heavenGate.element.metal',
+    routeKey: 'insight.heavenGate.guide.route.metal',
+    descKey: 'insight.heavenGate.guide.desc.metal',
+    tone: 'gold',
+  },
+  wood: {
+    nameKey: 'insight.heavenGate.element.wood',
+    routeKey: 'insight.heavenGate.guide.route.wood',
+    descKey: 'insight.heavenGate.guide.desc.wood',
+    tone: 'emerald',
+  },
+  water: {
+    nameKey: 'insight.heavenGate.element.water',
+    routeKey: 'insight.heavenGate.guide.route.water',
+    descKey: 'insight.heavenGate.guide.desc.water',
+    tone: 'cyan',
+  },
+  fire: {
+    nameKey: 'insight.heavenGate.element.fire',
+    routeKey: 'insight.heavenGate.guide.route.fire',
+    descKey: 'insight.heavenGate.guide.desc.fire',
+    tone: 'crimson',
+  },
+  earth: {
+    nameKey: 'insight.heavenGate.element.earth',
+    routeKey: 'insight.heavenGate.guide.route.earth',
+    descKey: 'insight.heavenGate.guide.desc.earth',
+    tone: 'amber',
+  },
+}
+
+/** 攻略内嵌五行灵根胶囊：悬浮弹出游戏同款 FloatingInfoCard 展示满值加成与擅长路线 */
+const GuideLinggenReference = memo(function GuideLinggenReference({
+  element,
+  label,
+}: {
+  element: GuideLinggenElement
+  label?: string
+}): React.JSX.Element {
+  const t = useT()
+  const meta = LINGGEN_META[element]
+  const elemChar = t(meta.nameKey)
+  const fullName = t('social.guide.linggenTitle', { element: elemChar })
+  const displayLabel = label || fullName
+
+  return (
+    <FloatingPopover
+      content={(
+        <FloatingInfoCard
+          badge={t('social.guide.linggenBadge')}
+          badgeTone={meta.tone}
+          description={t(meta.descKey)}
+          footer={t('social.guide.linggenFooter')}
+          subtitle={t(meta.routeKey)}
+          title={fullName}
+        />
+      )}
+      interactive={false}
+      placement="top"
+      size="medium"
+      trigger="hover"
+    >
+      <span className={`guide-linggen-pill guide-linggen-pill--${element}`}>
+        {displayLabel}
+      </span>
+    </FloatingPopover>
+  )
+})
+
+/** 攻略内嵌自定义悬浮提示词条：悬浮弹出游戏同款 FloatingTooltip */
+const GuideTipReference = memo(function GuideTipReference({
+  label,
+  tooltip,
+}: {
+  label: string
+  tooltip: string
+}): React.JSX.Element {
+  return (
+    <FloatingTooltip placement="top" size="small" title={tooltip} tone="gold">
+      <span className="guide-tip-pill">{label}</span>
+    </FloatingTooltip>
+  )
+})
+
 function renderInlineList(
   nodes: readonly GuideInlineNode[],
   onZoom: (src: string, alt: string) => void,
@@ -116,6 +222,10 @@ function renderInlineList(
         )
       case 'location':
         return <GuideLocationReference key={`${index}-${node.nodeId}`} name={node.name} nodeId={node.nodeId} />
+      case 'linggen':
+        return <GuideLinggenReference element={node.element} key={`${index}-${node.element}`} label={node.label} />
+      case 'tip':
+        return <GuideTipReference key={`${index}-${node.label}`} label={node.label} tooltip={node.tooltip} />
     }
   })
 }

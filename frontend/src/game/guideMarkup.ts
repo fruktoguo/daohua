@@ -86,6 +86,32 @@ export const GUIDE_KAOMOJI_CATEGORIES: ReadonlyArray<{
   },
 ]
 
+/** 五行灵根标识 */
+export type GuideLinggenElement = 'metal' | 'wood' | 'water' | 'fire' | 'earth'
+
+const LINGGEN_ALIAS_MAP: Readonly<Record<string, GuideLinggenElement>> = {
+  metal: 'metal',
+  jin: 'metal',
+  金: 'metal',
+  金灵根: 'metal',
+  wood: 'wood',
+  mu: 'wood',
+  木: 'wood',
+  木灵根: 'wood',
+  water: 'water',
+  shui: 'water',
+  水: 'water',
+  水灵根: 'water',
+  fire: 'fire',
+  huo: 'fire',
+  火: 'fire',
+  火灵根: 'fire',
+  earth: 'earth',
+  tu: 'earth',
+  土: 'earth',
+  土灵根: 'earth',
+}
+
 /** 行内富文本 AST 节点 */
 export type GuideInlineNode =
   | { type: 'text'; text: string }
@@ -95,6 +121,8 @@ export type GuideInlineNode =
   | { type: 'qqEmoji'; name: string }
   | { type: 'item'; itemId: string; enhancementLevel: number }
   | { type: 'location'; nodeId: string; name?: string }
+  | { type: 'linggen'; element: GuideLinggenElement; label?: string }
+  | { type: 'tip'; label: string; tooltip: string }
 
 /** 块级富文本 AST 节点 */
 export type GuideBlockNode =
@@ -144,7 +172,7 @@ export function isAutoParseableImageUrl(rawUrl: string): boolean {
  * 6. [表情名] 内置动态表情候选
  */
 const INLINE_TOKEN_RE =
-  /`([^`\n]+)`|!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)|\{\{(item|location|map|img|sticker):([^}\n]+)\}\}|\*\*([^*\n]+)\*\*|(https?:\/\/[a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]+?\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#][a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]*)?)|\[([^\[\]\s]{1,10})\]/gi
+  /`([^`\n]+)`|!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)|\{\{(item|location|map|img|sticker|linggen|tip):([^}\n]+)\}\}|\*\*([^*\n]+)\*\*|(https?:\/\/[a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]+?\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#][a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]*)?)|\[([^\[\]\s]{1,10})\]/gi
 
 function appendText(out: GuideInlineNode[], text: string): void {
   if (!text) return
@@ -215,6 +243,29 @@ export function parseGuideInlines(line: string, allowBold = true): GuideInlineNo
         const locName = idx >= 0 ? payload.slice(idx + 1).trim() : undefined
         if (nodeId && /^[a-zA-Z0-9._-]+$/.test(nodeId)) {
           result.push({ type: 'location', nodeId, name: locName || undefined })
+        } else {
+          appendText(result, fullMatch)
+        }
+      } else if (kind === 'linggen') {
+        const sepIdx = payload.indexOf('|')
+        const rawKey = (sepIdx >= 0 ? payload.slice(0, sepIdx) : payload).trim().toLowerCase()
+        const customLabel = sepIdx >= 0 ? payload.slice(sepIdx + 1).trim() : ''
+        const element = LINGGEN_ALIAS_MAP[rawKey]
+        if (element) {
+          result.push({ type: 'linggen', element, label: customLabel || undefined })
+        } else {
+          appendText(result, fullMatch)
+        }
+      } else if (kind === 'tip') {
+        const sepIdx = payload.indexOf('|')
+        if (sepIdx > 0) {
+          const label = payload.slice(0, sepIdx).trim()
+          const tooltip = payload.slice(sepIdx + 1).trim()
+          if (label && tooltip) {
+            result.push({ type: 'tip', label, tooltip })
+          } else {
+            appendText(result, fullMatch)
+          }
         } else {
           appendText(result, fullMatch)
         }

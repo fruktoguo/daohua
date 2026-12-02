@@ -39,6 +39,18 @@ test('guideMarkup：自动解析内置表情、颜文字、裸图片链接、Mar
   assert.equal(sanitizeSafeHttpImageUrl('data:image/png;base64,AAAA'), null)
 })
 
+test('guideMarkup：解析五行灵根胶囊与自定义悬浮提示，非法格式安全退回纯文本', () => {
+  const inlines = parseGuideInlines(
+    '炼丹优先 {{linggen:火}}，治疗选 {{linggen:wood|木系}}，注意 {{tip:五灵根|需要三倍经验升级}}，无效 {{linggen:雷}} 与 {{tip:缺说明}}',
+  )
+
+  assert.ok(inlines.some(n => n.type === 'linggen' && n.element === 'fire' && n.label === undefined))
+  assert.ok(inlines.some(n => n.type === 'linggen' && n.element === 'wood' && n.label === '木系'))
+  assert.ok(inlines.some(n => n.type === 'tip' && n.label === '五灵根' && n.tooltip === '需要三倍经验升级'))
+  assert.ok(inlines.some(n => n.type === 'text' && n.text.includes('{{linggen:雷}}')))
+  assert.ok(inlines.some(n => n.type === 'text' && n.text.includes('{{tip:缺说明}}')))
+})
+
 test('guideMarkup：块级 AST 正确切分标题、引用、列表、代码块与分割线，且编辑器插入保留选区语义', () => {
   const doc = [
     '# 剑修筑基指南',

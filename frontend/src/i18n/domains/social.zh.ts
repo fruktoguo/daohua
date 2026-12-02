@@ -153,6 +153,9 @@ export const socialZh = {
       errorTipRange: '打赏数额须为 1 至 {max} 的整数灵石',
       imageLoadFailed: '图片无法加载',
       zoomImageAria: '点击放大查看图片',
+      linggenBadge: '五行灵根',
+      linggenTitle: '{element}灵根',
+      linggenFooter: '同系属性伤害满值 +25% · 同系属性减伤满值 20%',
       createModalTitle: '撰写修仙攻略',
       editModalTitle: '编辑攻略',
       mode: {

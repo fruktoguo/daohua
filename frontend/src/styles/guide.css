@@ -594,6 +594,101 @@
   background: rgba(127, 140, 155, 0.18);
 }
 
+/* 五行灵根悬浮胶囊（{{linggen:...}}） */
+.guide-linggen-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  margin: 0 1px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: help;
+  vertical-align: baseline;
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+
+.guide-linggen-pill:hover {
+  filter: brightness(1.14);
+}
+
+.guide-linggen-pill--metal {
+  color: #f2cf6c;
+  background: rgba(242, 207, 108, 0.13);
+  border: 1px solid rgba(242, 207, 108, 0.36);
+}
+
+.guide-linggen-pill--wood {
+  color: #6fd193;
+  background: rgba(111, 209, 147, 0.13);
+  border: 1px solid rgba(111, 209, 147, 0.36);
+}
+
+.guide-linggen-pill--water {
+  color: #6bc4f5;
+  background: rgba(107, 196, 245, 0.13);
+  border: 1px solid rgba(107, 196, 245, 0.36);
+}
+
+.guide-linggen-pill--fire {
+  color: #f2836b;
+  background: rgba(242, 131, 107, 0.14);
+  border: 1px solid rgba(242, 131, 107, 0.38);
+}
+
+.guide-linggen-pill--earth {
+  color: #d9a76a;
+  background: rgba(217, 167, 106, 0.13);
+  border: 1px solid rgba(217, 167, 106, 0.36);
+}
+
+/* 浅色主题下加深五行灵根胶囊文字对比度 */
+:root[data-theme='light'] .guide-linggen-pill--metal {
+  color: #8f6814;
+  background: rgba(212, 166, 48, 0.14);
+  border-color: rgba(180, 134, 24, 0.42);
+}
+
+:root[data-theme='light'] .guide-linggen-pill--wood {
+  color: #1f7a44;
+  background: rgba(48, 168, 96, 0.13);
+  border-color: rgba(31, 122, 68, 0.38);
+}
+
+:root[data-theme='light'] .guide-linggen-pill--water {
+  color: #15679b;
+  background: rgba(45, 145, 212, 0.13);
+  border-color: rgba(21, 103, 155, 0.38);
+}
+
+:root[data-theme='light'] .guide-linggen-pill--fire {
+  color: #b83c24;
+  background: rgba(220, 82, 54, 0.12);
+  border-color: rgba(184, 60, 36, 0.38);
+}
+
+:root[data-theme='light'] .guide-linggen-pill--earth {
+  color: #8c561f;
+  background: rgba(184, 120, 52, 0.13);
+  border-color: rgba(140, 86, 31, 0.38);
+}
+
+/* 自定义悬浮说明词条（{{tip:文本|说明}}） */
+.guide-tip-pill {
+  display: inline;
+  font-weight: 600;
+  color: var(--gold-bright, #f0c75e);
+  border-bottom: 1px dashed rgba(240, 199, 94, 0.65);
+  padding-bottom: 1px;
+  cursor: help;
+}
+
+:root[data-theme='light'] .guide-tip-pill {
+  color: #8f6412;
+  border-bottom-color: rgba(143, 100, 18, 0.55);
+}
+
 .guide-rich-pre {
   margin: 0;
   padding: 10px 12px;
