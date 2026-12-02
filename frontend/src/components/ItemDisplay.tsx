@@ -2367,9 +2367,10 @@ export function ItemTile({
   const bottomRight =
     bottomRightLabel ??
     (amount === undefined ? null : <UnitNumber disableTooltip prefix="×" value={amount} />)
+  const isMaxEnhanced = enhancementLevel >= ENHANCE_MAX_LEVEL
   return (
-    <span className={`item-tile ${className}`.trim()} data-rarity={rarity}>
-      {enhancementLevel === ENHANCE_MAX_LEVEL && <span className="item-tile-max-light" aria-hidden="true" />}
+    <span className={`item-tile ${isMaxEnhanced ? 'is-max-enhanced' : ''} ${className}`.trim()} data-rarity={rarity}>
+      {isMaxEnhanced && <span className="item-tile-max-light" aria-hidden="true" />}
       <span className="item-type-ribbon" aria-hidden="true"><span>{categoryLabel}</span></span>
       {level !== undefined && (
         <span className="item-corner item-corner--top-right">
@@ -2525,6 +2526,7 @@ export function ItemReference({
   const overrideLabel = readableEntityName(itemId, label)
   const baseLabel = resolveAssetName(t, itemId, overrideLabel, definition?.name, equipmentDef?.name)
   const lvl = Math.max(0, Math.floor(enhancementLevel ?? 0))
+  const isMaxEnhanced = lvl >= ENHANCE_MAX_LEVEL
   const displayLabel = !overrideLabel && lvl > 0 ? `${baseLabel} +${lvl}` : baseLabel
   const tone = rarityToTone(metadata.rarity)
 
@@ -2532,12 +2534,13 @@ export function ItemReference({
     return (
       <ItemTooltipTarget
         amount={amount}
-        className={`item-reference-compound pill-tone--${tone} ${className}`.trim()}
+        className={`item-reference-compound pill-tone--${tone}${isMaxEnhanced ? ' is-max-enhanced' : ''} ${className}`.trim()}
         definition={definition}
         enhancementLevel={lvl}
         equipmentDefinition={equipmentDef}
         itemId={itemId}
       >
+        {isMaxEnhanced && <span aria-hidden="true" className="item-ref-max-sheen" />}
         <ItemIcon itemId={itemId} />
         <span className="capsule-label">{displayLabel}</span>
         {valueContent ?? (amount !== undefined && (
@@ -2552,14 +2555,15 @@ export function ItemReference({
   return (
     <ItemTooltipTarget
       amount={amount}
-      className={`item-reference pill-tone--${tone} ${className}`.trim()}
+      className={`item-reference pill-tone--${tone}${isMaxEnhanced ? ' is-max-enhanced' : ''} ${className}`.trim()}
       definition={definition}
       enhancementLevel={lvl}
       equipmentDefinition={equipmentDef}
       itemId={itemId}
     >
+      {isMaxEnhanced && <span aria-hidden="true" className="item-ref-max-sheen" />}
       <ItemIcon itemId={itemId} />
-      {displayLabel}
+      {isMaxEnhanced ? <span className="item-ref-max-label">{displayLabel}</span> : displayLabel}
     </ItemTooltipTarget>
   )
 }

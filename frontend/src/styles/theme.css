@@ -452,8 +452,43 @@
   color: var(--rose);
 }
 
-:root[data-theme="light"] .chat-composer input {
+:root[data-theme="light"] .chat-composer input,
+:root[data-theme="light"] .chat-rich-input-wrap {
   background: rgba(var(--surface-rgb), 0.28);
+}
+
+:root[data-theme="light"] .chat-input-sticker-chip {
+  background: rgba(var(--surface-rgb), 0.72);
+}
+
+:root[data-theme="light"] .item-reference.is-max-enhanced,
+:root[data-theme="light"] .item-reference-compound.is-max-enhanced,
+:root[data-theme="light"] .chat-order-link.is-max-enhanced {
+  border-color: rgba(74, 152, 206, 0.78);
+  background:
+    linear-gradient(
+      115deg,
+      rgba(222, 166, 48, 0.16) 0%,
+      rgba(56, 174, 212, 0.18) 40%,
+      rgba(146, 90, 210, 0.16) 75%,
+      rgba(210, 108, 152, 0.14) 100%
+    ),
+    rgba(255, 252, 245, 0.9);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.7),
+    0 0 0 1px rgba(196, 148, 52, 0.22),
+    0 0 7px rgba(68, 174, 218, 0.34),
+    0 0 12px rgba(146, 92, 206, 0.24);
+}
+
+:root[data-theme="light"] .item-reference.is-max-enhanced .item-ref-max-label,
+:root[data-theme="light"] .item-reference-compound.is-max-enhanced .capsule-label,
+:root[data-theme="light"] .chat-order-link.is-max-enhanced .chat-order-name {
+  background: linear-gradient(95deg, #8e5608 0%, #0f6f8a 52%, #6d319c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: none;
 }
 
 :root[data-theme="light"] .combat-ecology-panel {

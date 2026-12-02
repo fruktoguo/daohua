@@ -66,6 +66,15 @@ export type ChatMarkupSegment =
       raw: string
     }
 
+/** 传音聊天行内标记允许的最大装备强化等级（与 combatConstants.ts 中 ENHANCE_MAX_LEVEL = 20 同源） */
+export const CHAT_MAX_ENHANCEMENT_LEVEL = 20
+
+/** 将强化等级钳制在合法区间 [0, CHAT_MAX_ENHANCEMENT_LEVEL]，防止手写或伪造超限强化等级 */
+export function clampChatEnhancementLevel(level: number): number {
+  if (!Number.isFinite(level) || level <= 0) return 0
+  return Math.min(CHAT_MAX_ENHANCEMENT_LEVEL, Math.floor(level))
+}
+
 /** 行内标记匹配正则：{{item:...}}、{{order:...}}、{{party:...}}、{{location:...}}、{{map:...}}、{{guide:...}}、{{img:...}} 或 {{sticker:...}} */
 const CHAT_MARKUP_PATTERN = /\{\{(item|order|party|location|map|guide|img|sticker):([^}]+)\}\}/g
 /** 匹配经典 QQ 表情中括号标记，如 [微笑]、[呲牙] */
@@ -75,6 +84,30 @@ const IMAGE_EXT_PATTERN = /\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#]|$)/i
 
 /** 匹配正文中的有效图片直链（支持中文紧随混排，不吞并后续汉字或中文标点） */
 const IMAGE_URL_PATTERN = /(https?:\/\/[a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]+?\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#][a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]*)?)/gi
+
+/**
+ * 纯文本防伪转义：将用户手动输入或粘贴的 `{{kind:...}}` 原始标记在两个左花括号之间插入零宽字符，
+ * 使其发送后在聊天记录中按普通文本显示，不会被解析为物品/订单/队伍/地点/攻略/图片胶囊。
+ */
+export function escapePlainChatMarkup(text: string): string {
+  if (!text || !text.includes('{{')) return text
+  return text.replace(CHAT_MARKUP_PATTERN, (match) => `{\u200B${match.slice(1)}`)
+}
+
+/** 原子富文本分段类型（除普通文本外的所有聊天富文本微件） */
+export type ChatTokenSegment = Exclude<ChatMarkupSegment, { type: 'text' }>
+
+/**
+ * 解析单个受信任的富文本标记串（供输入框插入不可编辑原子芯片使用）。
+ * 仅当整段字符串恰好对应单一富文本微件时返回该分段，否则返回 null。
+ */
+export function parseSingleChatMarkupToken(raw: string): ChatTokenSegment | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const segments = parseChatMarkup(trimmed)
+  if (segments.length !== 1 || segments[0].type === 'text') return null
+  return segments[0]
+}
 /** 判断某字符串是否为图片链接（具备图片后缀，或整段就是有效 http 链接且长度在合理范围） */
 export function isImageUrl(url: string): boolean {
   const trimmed = url.trim()
@@ -96,7 +129,7 @@ export function buildStickerChatMarkup(url: string): string {
  */
 export function buildItemChatMarkup(itemId: string, enhancementLevel = 0): string {
   const trimmedId = itemId.trim()
-  const lvl = Math.max(0, Math.floor(enhancementLevel))
+  const lvl = clampChatEnhancementLevel(enhancementLevel)
   if (lvl > 0) {
     return `{{item:${trimmedId}:${lvl}}}`
   }
@@ -126,7 +159,7 @@ export function buildOrderChatMarkup({
 }: OrderMarkupParams): string {
   const trimmedOrderId = orderId.trim()
   const trimmedItemId = itemId.trim()
-  const lvl = Math.max(0, Math.floor(enhancementLevel))
+  const lvl = clampChatEnhancementLevel(enhancementLevel)
   return `{{order:${trimmedOrderId}:${side}:${trimmedItemId}:${lvl}:${price}:${quantity}}}`
 }
 
@@ -246,7 +279,7 @@ export function parseChatMarkup(body: string): readonly ChatMarkupSegment[] {
       if (parts.length > 1) {
         const parsed = Number(parts[1])
         if (Number.isFinite(parsed) && parsed >= 0) {
-          enhancementLevel = Math.floor(parsed)
+          enhancementLevel = clampChatEnhancementLevel(parsed)
         }
       }
       segments.push({
@@ -289,7 +322,7 @@ export function parseChatMarkup(body: string): readonly ChatMarkupSegment[] {
         orderId,
         side,
         itemId,
-        enhancementLevel: Math.floor(enhancementLevel),
+        enhancementLevel: clampChatEnhancementLevel(enhancementLevel),
         price,
         quantity,
         raw,

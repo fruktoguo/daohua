@@ -16,15 +16,21 @@ import { filterLogEntries, gameLogService } from '../logging/gameLogService'
 import type { ChatChannel } from '../network/protocol'
 import { gameClient } from '../network/gameClient'
 import { FeedList, mergeFeedItems, toChatFeedItems, toLogFeedItems, useStickyScroll } from './LogFeed'
-import { EMPTY_CHAT_DRAFT, MAX_CHAT_BODY_LENGTH, useChatDraftStore } from '../logging/chatDraftStore'
+import {
+  EMPTY_CHAT_DRAFT,
+  hasSendableDraftContent,
+  MAX_CHAT_BODY_LENGTH,
+  useChatDraftStore,
+  type ChatDraftNode,
+} from '../logging/chatDraftStore'
 import { ChatQuote } from './ChatQuote'
+import { ChatRichInput, type ChatRichInputHandle } from './ChatRichInput'
 import { FloatingPopover } from './FloatingPopover'
 import { PresenceBadge } from './PresenceBadge'
 import { ChatEmojiPicker } from './ChatEmojiPicker'
 import { Icon } from './Icon'
 import { computeBlobSha256, uploadChatImage } from '../game/chatImageUploadService'
 import { chatStickerService, MAX_CUSTOM_STICKERS } from '../game/chatStickerService'
-import { useMountedTimeout } from '../hooks/useMountedTimeout'
 /**
  * 传音输入框组件 (ChatComposer)
  *
@@ -45,107 +51,75 @@ const ChatComposer = memo(function ChatComposer(props: ChatComposerProps): React
 function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation }: ChatComposerProps & { generation: number }): React.JSX.Element {
   const isCurrentSession = () => generation === chatStickerService.getGeneration()
   const t = useT()
-  const mountedTimeout = useMountedTimeout()
   const key = conversationKey(channel, scope)
   const draft = useChatDraftStore(state => state.drafts.get(key) ?? EMPTY_CHAT_DRAFT)
   const shouldFocus = useChatDraftStore(state => state.focusKey === key)
-  const setDraft = (body: string): void => useChatDraftStore.getState().edit(key, previous => ({ ...previous, body }))
+  const setDraftNodes = (nodes: readonly ChatDraftNode[]): void => useChatDraftStore.getState().setNodes(key, nodes)
   const [pickerOpen, setPickerOpen] = useState(false)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<ChatRichInputHandle>(null)
   const [uploading, setUploading] = useState(false)
   const [sending, setSending] = useState(false)
   const disabled = hint !== undefined
   useLayoutEffect(() => {
     if (!shouldFocus || !inputRef.current || uploading || sending) return
-    const input = inputRef.current
     useChatDraftStore.getState().consumeFocus(key)
-    input.focus({ preventScroll: true })
-    input.setSelectionRange(input.value.length, input.value.length)
+    inputRef.current.focusToEnd()
   }, [key, shouldFocus, disabled, uploading, sending])
-  const handleInsertText = (text: string): void => {
+  const handleInsertToken = (raw: string): void => {
     if (!isCurrentSession()) return
     const input = inputRef.current
-    const body = useChatDraftStore.getState().drafts.get(key)?.body ?? ''
     if (!input) {
-      if (!useChatDraftStore.getState().append(key, text)) useGameStore.getState().setNotice(t('combat.chat.tooLong'))
+      if (!useChatDraftStore.getState().append(key, raw)) useGameStore.getState().setNotice(t('combat.chat.tooLong'))
       return
     }
-    const start = input.selectionStart ?? input.value.length
-    const end = input.selectionEnd ?? input.value.length
-    const before = body.slice(0, start)
-    const after = body.slice(end)
-    const next = before + text + after
-    if (next.length > MAX_CHAT_BODY_LENGTH) {
-      useGameStore.getState().setNotice(t('combat.chat.tooLong'))
-      return
-    }
-    setDraft(next)
-    mountedTimeout(() => {
-      input.focus()
-      const newPos = start + text.length
-      input.setSelectionRange(newPos, newPos)
-    }, 20)
+    input.insertToken(raw)
   }
-  const handlePaste = async (event: React.ClipboardEvent<HTMLInputElement>): Promise<void> => {
-    if (!isCurrentSession()) return
-    const items = event.clipboardData?.items
-    if (!items) return
-
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i]
-      if (item.type.startsWith('image/')) {
-        event.preventDefault()
-        const blob = item.getAsFile()
-        if (!blob) return
-
-        if (uploading) return
-        setUploading(true)
-        useGameStore.getState().setNotice(t('combat.chat.uploadingImage'))
-        try {
-          const sha256 = await computeBlobSha256(blob).catch(() => '')
-          if (!isCurrentSession()) return
-          const existing = sha256 ? chatStickerService.findSticker(sha256) : undefined
-          if (existing) {
-            const ready = await chatStickerService.ensureStickerReadyForSend(existing.url, b => uploadChatImage(b))
-            if (!isCurrentSession()) return
-            await chatStickerService.saveImageBlob(ready.url, blob, sha256)
-            if (!isCurrentSession()) return
-            handleInsertText(ready.url)
-            useGameStore.getState().setNotice(
-              ready.healed ? t('combat.chat.stickerHealedInserted') : t('combat.chat.uploadReused')
-            )
-            return
-          }
-
-          const uploaded = await uploadChatImage(blob)
-          if (!isCurrentSession()) return
-          handleInsertText(uploaded.url)
-          const addRes = chatStickerService.addCustomStickerDetailed(uploaded.url, {
-            sha256: uploaded.sha256,
-            mime: uploaded.mime,
-            blob: uploaded.blob,
-            skipCacheFetch: true,
-          })
-          if (addRes.reason === 'limit') {
-            useGameStore.getState().setNotice(
-              t('combat.chat.stickerPasteLimitNotice', { max: MAX_CUSTOM_STICKERS })
-            )
-          } else {
-            useGameStore.getState().setNotice(
-              uploaded.transcodedFromGif ? t('combat.chat.stickerGifConverted') : t('combat.chat.uploadSuccess')
-            )
-          }
-        } catch (err: unknown) {
-          if (!isCurrentSession()) return
-          const errMsg = err instanceof Error ? err.message : t('combat.chat.uploadFailed')
-          useGameStore.getState().setNotice(
-            errMsg === 'IMAGE_TOO_LARGE' ? t('combat.chat.uploadImageTooLarge') : t('combat.chat.uploadFailed')
-          )
-        } finally {
-          if (isCurrentSession()) setUploading(false)
-        }
+  const handlePasteImage = async (blob: Blob): Promise<void> => {
+    if (!isCurrentSession() || uploading) return
+    setUploading(true)
+    useGameStore.getState().setNotice(t('combat.chat.uploadingImage'))
+    try {
+      const sha256 = await computeBlobSha256(blob).catch(() => '')
+      if (!isCurrentSession()) return
+      const existing = sha256 ? chatStickerService.findSticker(sha256) : undefined
+      if (existing) {
+        const ready = await chatStickerService.ensureStickerReadyForSend(existing.url, b => uploadChatImage(b))
+        if (!isCurrentSession()) return
+        await chatStickerService.saveImageBlob(ready.url, blob, sha256)
+        if (!isCurrentSession()) return
+        handleInsertToken(ready.url)
+        useGameStore.getState().setNotice(
+          ready.healed ? t('combat.chat.stickerHealedInserted') : t('combat.chat.uploadReused')
+        )
         return
       }
+
+      const uploaded = await uploadChatImage(blob)
+      if (!isCurrentSession()) return
+      handleInsertToken(uploaded.url)
+      const addRes = chatStickerService.addCustomStickerDetailed(uploaded.url, {
+        sha256: uploaded.sha256,
+        mime: uploaded.mime,
+        blob: uploaded.blob,
+        skipCacheFetch: true,
+      })
+      if (addRes.reason === 'limit') {
+        useGameStore.getState().setNotice(
+          t('combat.chat.stickerPasteLimitNotice', { max: MAX_CUSTOM_STICKERS })
+        )
+      } else {
+        useGameStore.getState().setNotice(
+          uploaded.transcodedFromGif ? t('combat.chat.stickerGifConverted') : t('combat.chat.uploadSuccess')
+        )
+      }
+    } catch (err: unknown) {
+      if (!isCurrentSession()) return
+      const errMsg = err instanceof Error ? err.message : t('combat.chat.uploadFailed')
+      useGameStore.getState().setNotice(
+        errMsg === 'IMAGE_TOO_LARGE' ? t('combat.chat.uploadImageTooLarge') : t('combat.chat.uploadFailed')
+      )
+    } finally {
+      if (isCurrentSession()) setUploading(false)
     }
   }
 
@@ -182,6 +156,8 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
   }
   if (disabled) return <p className="chat-composer-hint">{hint}</p>
 
+  const canSend = hasSendableDraftContent(draft.nodes) && !uploading && !sending
+
   return (
     <form
       className="chat-composer"
@@ -198,8 +174,8 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
         content={
           <ChatEmojiPicker
             onClose={() => setPickerOpen(false)}
-            onSelectEmoji={handleInsertText}
-            onSelectSticker={handleInsertText}
+            onSelectEmoji={handleInsertToken}
+            onSelectSticker={handleInsertToken}
           />
         }
         interactive
@@ -221,17 +197,18 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
           <Icon name="smile" size={16} />
         </button>
       </FloatingPopover>
-      <input
-        aria-label={t('combat.chat.inputAria')}
+      <ChatRichInput
+        ariaLabel={t('combat.chat.inputAria')}
         disabled={uploading || sending}
-        maxLength={MAX_CHAT_BODY_LENGTH}
-        onChange={event => setDraft(event.target.value)}
-        onPaste={handlePaste}
+        nodes={draft.nodes}
+        onChange={setDraftNodes}
+        onPasteImage={blob => { void handlePasteImage(blob) }}
+        onSubmit={() => { void submit() }}
+        onTooLong={() => useGameStore.getState().setNotice(t('combat.chat.tooLong'))}
         placeholder={uploading ? t('combat.chat.uploadingImage') : t('combat.chat.placeholder')}
         ref={inputRef}
-        value={draft.body}
       />
-      <button disabled={draft.body.trim().length === 0 || uploading || sending} type="submit">{t('combat.chat.send')}</button>
+      <button disabled={!canSend} type="submit">{t('combat.chat.send')}</button>
     </form>
   )
 }

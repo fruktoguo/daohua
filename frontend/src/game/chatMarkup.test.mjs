@@ -6,7 +6,10 @@ import {
   buildPartyChatMarkup,
   buildLocationChatMarkup,
   buildGuideChatMarkup,
+  CHAT_MAX_ENHANCEMENT_LEVEL,
+  escapePlainChatMarkup,
   parseChatMarkup,
+  parseSingleChatMarkupToken,
 } from './chatMarkup.ts'
 import { getQqEmojiUrls, QQ_EMOJI_LIST } from './qqEmojis.ts'
 
@@ -280,4 +283,33 @@ test('chatMarkup: 205 个经典内置动态表情名称与 QSid 唯一且支持�
     assert.ok(urls.cfUrl.startsWith('https://img.yuohira.com/emotes/s'))
     assert.ok(urls.localUrl.startsWith('/emotes/s'))
   }
+})
+
+test('chatMarkup: 强化等级超限钳制到 20 且纯文本防伪转义杜绝手打伪造标记', () => {
+  // 构建与解析均将强化等级钳制在 [0, 20]
+  assert.equal(buildItemChatMarkup('equipment.weapon-sword-t1-iron', 99), `{{item:equipment.weapon-sword-t1-iron:${CHAT_MAX_ENHANCEMENT_LEVEL}}}`)
+  const [clampedItem] = parseChatMarkup('{{item:equipment.weapon-sword-t1-iron:99}}')
+  assert.equal(clampedItem?.type, 'item')
+  if (clampedItem?.type === 'item') {
+    assert.equal(clampedItem.enhancementLevel, 20)
+  }
+
+  const [clampedOrder] = parseChatMarkup('{{order:ord-1:sell:equipment.weapon-sword-t1-iron:99:1000:1}}')
+  assert.equal(clampedOrder?.type, 'order')
+  if (clampedOrder?.type === 'order') {
+    assert.equal(clampedOrder.enhancementLevel, 20)
+  }
+
+  // 纯文本中手打的 {{item:...:99}} 经防伪转义后再解析不再成为物品胶囊
+  const forged = '看我的神器 {{item:equipment.weapon-sword-t1-iron:99}} [微笑]'
+  const escaped = escapePlainChatMarkup(forged)
+  const parsed = parseChatMarkup(escaped)
+  assert.ok(parsed.every((seg) => seg.type !== 'item'), '手打的原始装备标记不得被解析为 item 胶囊')
+  assert.ok(parsed.some((seg) => seg.type === 'qqEmoji' && seg.name === '微笑'), '普通 QQ 表情应保持可用')
+
+  // 单标记解析器：合法单标记返回对应分段，混排或纯文本返回 null
+  const single = parseSingleChatMarkupToken('{{item:equipment.weapon-sword-t1-iron:20}}')
+  assert.equal(single?.type, 'item')
+  assert.equal(parseSingleChatMarkupToken('普通文字'), null)
+  assert.equal(parseSingleChatMarkupToken('前缀 {{item:item.herb}}'), null)
 })

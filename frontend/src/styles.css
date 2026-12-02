@@ -3619,6 +3619,7 @@ input[type="checkbox"] {
 .chat-composer {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
   flex-shrink: 0;
   gap: 6px;
   margin-top: 6px;
@@ -3634,6 +3635,126 @@ input[type="checkbox"] {
   color: var(--text);
   background: rgba(0, 0, 0, 0.28);
   font-size: 12px;
+}
+
+/* 传音所见即所得富文本输入框：承载纯文本与不可编辑原子芯片（物品/订单/队伍/地点/攻略/表情/缩略贴图） */
+.chat-rich-input-wrap {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--gold-faint);
+  background: rgba(0, 0, 0, 0.28);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chat-rich-input-wrap:focus-within {
+  border-color: var(--gold-dim);
+  box-shadow: 0 0 0 1px rgba(201, 180, 109, 0.22);
+}
+
+.chat-rich-input-wrap.is-disabled {
+  opacity: 0.62;
+  pointer-events: none;
+}
+
+.chat-rich-input {
+  min-height: 26px;
+  max-height: 76px;
+  overflow-y: auto;
+  padding: 3px 8px;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  outline: none;
+}
+
+.chat-rich-input-placeholder {
+  position: absolute;
+  top: 3px;
+  left: 8px;
+  right: 8px;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  user-select: none;
+}
+
+.chat-input-token {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin: 0 2px;
+  user-select: none;
+  cursor: default;
+}
+
+.chat-input-token .chat-order-link,
+.chat-input-token .chat-party-link,
+.chat-input-token .chat-location-link,
+.chat-input-token .chat-guide-link {
+  cursor: default;
+  margin: 0;
+}
+
+.chat-input-sticker-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 1px;
+  border: 1px solid var(--gold-dim);
+  border-radius: 3px;
+  background: rgba(16, 18, 24, 0.72);
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.chat-input-sticker-thumb,
+.chat-input-sticker-thumb .chat-sticker-wrapper,
+.chat-input-sticker-thumb .chat-sticker-image {
+  display: block;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  max-width: 18px;
+  max-height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  object-fit: cover;
+  border-radius: 2px;
+}
+
+.chat-input-sticker-thumb .chat-sticker-placeholder {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  padding: 0;
+  border: 0;
+  gap: 0;
+}
+
+.chat-input-sticker-thumb .chat-sticker-placeholder-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.chat-input-sticker-thumb .chat-sticker-placeholder-text {
+  display: none;
+}
+
+.chat-input-sticker-popover-img .chat-sticker-image {
+  max-width: 140px;
+  max-height: 140px;
 }
 
 .chat-composer button {
@@ -8255,6 +8376,108 @@ input[type="checkbox"] {
   align-items: center;
   gap: 3px;
   color: var(--gold-bright);
+}
+
+/* 行内满级 +20 仙器流彩胶囊（覆盖聊天消息、聊天输入框预览、日志物品引用与坊市订单分享） */
+.item-reference.is-max-enhanced,
+.item-reference-compound.is-max-enhanced,
+.chat-order-link.is-max-enhanced {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid rgba(138, 230, 255, 0.78);
+  background:
+    linear-gradient(
+      115deg,
+      rgba(255, 224, 132, 0.16) 0%,
+      rgba(88, 222, 255, 0.2) 38%,
+      rgba(186, 118, 255, 0.22) 72%,
+      rgba(255, 166, 198, 0.16) 100%
+    ),
+    rgba(14, 17, 26, 0.84);
+  box-shadow:
+    inset 0 0 0 1px rgba(242, 250, 255, 0.24),
+    0 0 0 1px rgba(255, 226, 138, 0.24),
+    0 0 8px rgba(84, 220, 255, 0.44),
+    0 0 14px rgba(188, 118, 255, 0.3);
+}
+
+.item-reference.is-max-enhanced {
+  padding: 1px 7px 1px 5px;
+  margin: 0 2px;
+  border-radius: 9999px;
+  vertical-align: middle;
+  line-height: 1.35;
+}
+
+.item-reference.is-max-enhanced:hover,
+.item-reference-compound.is-max-enhanced:hover,
+.chat-order-link.is-max-enhanced:hover,
+.chat-order-link.is-max-enhanced:focus-visible {
+  border-color: rgba(255, 236, 166, 0.92);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 252, 236, 0.42),
+    0 0 10px rgba(98, 228, 255, 0.62),
+    0 0 18px rgba(196, 126, 255, 0.44);
+}
+
+.item-reference.is-max-enhanced .item-ref-max-label,
+.item-reference-compound.is-max-enhanced .capsule-label,
+.chat-order-link.is-max-enhanced .chat-order-name {
+  font-weight: 700;
+  background: linear-gradient(95deg, #fff5c4 0%, #8ff4ff 48%, #f2c4ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 4px rgba(114, 226, 255, 0.45));
+}
+
+.item-ref-max-sheen {
+  position: absolute;
+  inset: -20% -50%;
+  z-index: 0;
+  background: linear-gradient(
+    112deg,
+    transparent 35%,
+    rgba(255, 238, 174, 0.2) 45%,
+    rgba(244, 253, 255, 0.48) 50%,
+    rgba(132, 232, 255, 0.22) 55%,
+    transparent 65%
+  );
+  transform: translate3d(-65%, 0, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.item-reference.is-max-enhanced > :not(.item-ref-max-sheen),
+.item-reference-compound.is-max-enhanced > :not(.item-ref-max-sheen),
+.chat-order-link.is-max-enhanced > :not(.item-ref-max-sheen) {
+  position: relative;
+  z-index: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .item-ref-max-sheen {
+    animation: item-ref-max-sheen-sweep 3.6s cubic-bezier(0.35, 0, 0.25, 1) infinite;
+  }
+}
+
+@keyframes item-ref-max-sheen-sweep {
+  0% {
+    transform: translate3d(-65%, 0, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.95;
+  }
+  42% {
+    transform: translate3d(65%, 0, 0);
+    opacity: 0.9;
+  }
+  52%, 100% {
+    transform: translate3d(65%, 0, 0);
+    opacity: 0;
+  }
 }
 
 /*

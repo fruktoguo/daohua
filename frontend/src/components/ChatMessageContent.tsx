@@ -1,7 +1,8 @@
 import { memo, useMemo } from 'react'
+import { ENHANCE_MAX_LEVEL } from '../game/combatConstants'
 import { resolveAssetName, resolveEntityName } from '../game/entityNames'
 import { formatNumber, formatValuation } from '../game/format'
-import { parseChatMarkup, type ChatMarkupSegment } from '../game/chatMarkup'
+import { parseChatMarkup, type ChatMarkupSegment, type ChatTokenSegment } from '../game/chatMarkup'
 import { findEquipmentInCatalog, findItemInCatalog } from '../game/ids'
 import { useGameStore } from '../game/gameStore'
 import { useMarketStore } from '../game/marketStore'
@@ -18,16 +19,21 @@ import { UnitNumber } from './UnitNumber'
 /** 单条订单超链接胶囊 (ChatOrderReference) */
 const ChatOrderReference = memo(function ChatOrderReference({
   order,
+  interactive = true,
 }: {
   order: Extract<ChatMarkupSegment, { type: 'order' }>
+  /** 输入框预览态设为 false，保留悬停详情但禁用点击跳转 */
+  interactive?: boolean
 }): React.JSX.Element {
   const t = useT()
   const definition = useGameStore((state) => findItemInCatalog(state.items, order.itemId))
   const equipmentDef = useGameStore((state) => findEquipmentInCatalog(state.equipment, order.itemId))
   const baseLabel = resolveAssetName(t, order.itemId, definition?.name, equipmentDef?.name)
   const displayLabel = order.enhancementLevel > 0 ? `${baseLabel} +${order.enhancementLevel}` : baseLabel
+  const isMaxEnhanced = order.enhancementLevel >= ENHANCE_MAX_LEVEL
   const sideLabel = order.side === 'buy' ? t('market.side.buy') : t('market.side.sell')
   const handleClick = (e: React.MouseEvent | React.KeyboardEvent): void => {
+    if (!interactive) return
     // 允许冒泡或阻止冒泡：阻止冒泡避免触发整行的其他点击行为
     e.stopPropagation()
     useUiStore.getState().setActiveTab('market')
@@ -37,6 +43,7 @@ const ChatOrderReference = memo(function ChatOrderReference({
   }
 
   const handleKeyDown = (e: React.KeyboardEvent): void => {
+    if (!interactive) return
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       handleClick(e)
@@ -58,13 +65,14 @@ const ChatOrderReference = memo(function ChatOrderReference({
           price: formatNumber(order.price, { showDecimals: false }),
           quantity: formatNumber(order.quantity, { showDecimals: false }),
         })}
-        className={`chat-order-link chat-order-link--${order.side}`}
-        onClick={handleClick}
-        onKeyDown={handleKeyDown}
-        role="button"
-        tabIndex={0}
-        title={t('market.chatOrderClickHint')}
+        className={`chat-order-link chat-order-link--${order.side}${isMaxEnhanced ? ' is-max-enhanced' : ''}`}
+        onClick={interactive ? handleClick : undefined}
+        onKeyDown={interactive ? handleKeyDown : undefined}
+        role={interactive ? 'button' : undefined}
+        tabIndex={interactive ? 0 : undefined}
+        title={interactive ? t('market.chatOrderClickHint') : undefined}
       >
+        {isMaxEnhanced && <span aria-hidden="true" className="item-ref-max-sheen" />}
         <span className={`chat-order-badge chat-order-badge--${order.side}`}>
           {sideLabel}
         </span>
@@ -86,8 +94,10 @@ const ChatOrderReference = memo(function ChatOrderReference({
 /** 单条队伍超链接胶囊 (ChatPartyReference) */
 const ChatPartyReference = memo(function ChatPartyReference({
   party,
+  interactive = true,
 }: {
   party: Extract<ChatMarkupSegment, { type: 'party' }>
+  interactive?: boolean
 }): React.JSX.Element {
   const t = useT()
   const maps = useGameStore((state) => state.maps)
@@ -106,6 +116,7 @@ const ChatPartyReference = memo(function ChatPartyReference({
   const maxSlots = party.maxSlots ?? 3
 
   const handleClick = (e: React.MouseEvent | React.KeyboardEvent): void => {
+    if (!interactive) return
     e.stopPropagation()
     const myParty = useSocialStore.getState().party
     if (myParty) {
@@ -125,6 +136,7 @@ const ChatPartyReference = memo(function ChatPartyReference({
   }
 
   const handleKeyDown = (e: React.KeyboardEvent): void => {
+    if (!interactive) return
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       handleClick(e)
@@ -160,9 +172,11 @@ const ChatPartyReference = memo(function ChatPartyReference({
           <span>{memberCount} / {maxSlots}</span>
         </p>
       </div>
-      <div className="chat-link-popover-hint">
-        <small className="text-jade">{t('combat.chat.partyClickActionHint')}</small>
-      </div>
+      {interactive && (
+        <div className="chat-link-popover-hint">
+          <small className="text-jade">{t('combat.chat.partyClickActionHint')}</small>
+        </div>
+      )}
     </div>
   )
 
@@ -175,10 +189,10 @@ const ChatPartyReference = memo(function ChatPartyReference({
           slots: maxSlots,
         })}
         className="chat-party-link"
-        onClick={handleClick}
-        onKeyDown={handleKeyDown}
-        role="button"
-        tabIndex={0}
+        onClick={interactive ? handleClick : undefined}
+        onKeyDown={interactive ? handleKeyDown : undefined}
+        role={interactive ? 'button' : undefined}
+        tabIndex={interactive ? 0 : undefined}
       >
         <span className="chat-party-badge"><Icon name="social" size={10} /> {t('social.sub.party')}</span>
         <span className="chat-party-name">{displayName}</span>
@@ -193,8 +207,10 @@ const ChatPartyReference = memo(function ChatPartyReference({
 /** 单条地点超链接胶囊 (ChatLocationReference) */
 const ChatLocationReference = memo(function ChatLocationReference({
   location,
+  interactive = true,
 }: {
   location: Extract<ChatMarkupSegment, { type: 'location' }>
+  interactive?: boolean
 }): React.JSX.Element {
   const t = useT()
   const maps = useGameStore((state) => state.maps)
@@ -209,12 +225,14 @@ const ChatLocationReference = memo(function ChatLocationReference({
   const displayName = resolveEntityName(t, 'location', location.nodeId, location.name, nodeInfo?.node.name)
 
   const handleClick = (e: React.MouseEvent | React.KeyboardEvent): void => {
+    if (!interactive) return
     e.stopPropagation()
     useUiStore.getState().navigateToMapNode(location.nodeId)
     useGameStore.getState().setNotice(t('combat.chat.locationLocated', { name: displayName }))
   }
 
   const handleKeyDown = (e: React.KeyboardEvent): void => {
+    if (!interactive) return
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       handleClick(e)
@@ -237,9 +255,11 @@ const ChatLocationReference = memo(function ChatLocationReference({
           <p className="chat-link-popover-desc">{nodeInfo.node.description}</p>
         )}
       </div>
-      <div className="chat-link-popover-hint">
-        <small className="text-jade">{t('combat.chat.locationClickActionHint')}</small>
-      </div>
+      {interactive && (
+        <div className="chat-link-popover-hint">
+          <small className="text-jade">{t('combat.chat.locationClickActionHint')}</small>
+        </div>
+      )}
     </div>
   )
 
@@ -248,10 +268,10 @@ const ChatLocationReference = memo(function ChatLocationReference({
       <span
         aria-label={t('combat.chat.locationAria', { name: displayName })}
         className="chat-location-link"
-        onClick={handleClick}
-        onKeyDown={handleKeyDown}
-        role="button"
-        tabIndex={0}
+        onClick={interactive ? handleClick : undefined}
+        onKeyDown={interactive ? handleKeyDown : undefined}
+        role={interactive ? 'button' : undefined}
+        tabIndex={interactive ? 0 : undefined}
       >
         <span className="chat-location-badge"><Icon name="pin" size={10} /> {t('combat.chat.locationBadge')}</span>
         <span className="chat-location-name">{displayName}</span>
@@ -263,19 +283,23 @@ const ChatLocationReference = memo(function ChatLocationReference({
 /** 单条攻略超链接胶囊 (ChatGuideReference)：点击跳转「同道 → 攻略」并直达对应攻略详情 */
 const ChatGuideReference = memo(function ChatGuideReference({
   guide,
+  interactive = true,
 }: {
   guide: Extract<ChatMarkupSegment, { type: 'guide' }>
+  interactive?: boolean
 }): React.JSX.Element {
   const t = useT()
   const displayTitle = guide.title || t('social.guide.untitledPreview')
   const isPaid = guide.unlockPrice > 0
 
   const handleClick = (e: React.MouseEvent | React.KeyboardEvent): void => {
+    if (!interactive) return
     e.stopPropagation()
     useUiStore.getState().navigateToGuidePost(guide.postId)
   }
 
   const handleKeyDown = (e: React.KeyboardEvent): void => {
+    if (!interactive) return
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       handleClick(e)
@@ -299,9 +323,11 @@ const ChatGuideReference = memo(function ChatGuideReference({
           )}
         </p>
       </div>
-      <div className="chat-link-popover-hint">
-        <small className="text-jade">{t('combat.chat.guideClickActionHint')}</small>
-      </div>
+      {interactive && (
+        <div className="chat-link-popover-hint">
+          <small className="text-jade">{t('combat.chat.guideClickActionHint')}</small>
+        </div>
+      )}
     </div>
   )
 
@@ -310,10 +336,10 @@ const ChatGuideReference = memo(function ChatGuideReference({
       <span
         aria-label={t('combat.chat.guideAria', { title: displayTitle })}
         className={`chat-guide-link${isPaid ? ' is-paid' : ''}`}
-        onClick={handleClick}
-        onKeyDown={handleKeyDown}
-        role="button"
-        tabIndex={0}
+        onClick={interactive ? handleClick : undefined}
+        onKeyDown={interactive ? handleKeyDown : undefined}
+        role={interactive ? 'button' : undefined}
+        tabIndex={interactive ? 0 : undefined}
       >
         <span className="chat-guide-badge"><Icon name="codex" size={10} /> {t('combat.chat.guideBadge')}</span>
         <span className="chat-guide-name">{displayTitle}</span>
@@ -328,6 +354,55 @@ const ChatGuideReference = memo(function ChatGuideReference({
       </span>
     </FloatingTooltip>
   )
+})
+
+/**
+ * 传音输入框原子微件预览渲染器 (ChatMarkupTokenPreview)
+ *
+ * 与最终消息正文共用同一套胶囊组件与视觉样式，保证输入框内所见即所得；
+ * 预览态下禁用胶囊的页面跳转，图片/表情包渲染为紧凑行内缩略芯片（悬停看预览）。
+ */
+export const ChatMarkupTokenPreview = memo(function ChatMarkupTokenPreview({
+  segment,
+}: {
+  segment: ChatTokenSegment
+}): React.JSX.Element | null {
+  if (segment.type === 'item') {
+    return (
+      <ItemReference
+        enhancementLevel={segment.enhancementLevel}
+        itemId={segment.itemId}
+      />
+    )
+  }
+  if (segment.type === 'order') {
+    return <ChatOrderReference interactive={false} order={segment} />
+  }
+  if (segment.type === 'party') {
+    return <ChatPartyReference interactive={false} party={segment} />
+  }
+  if (segment.type === 'location') {
+    return <ChatLocationReference interactive={false} location={segment} />
+  }
+  if (segment.type === 'guide') {
+    return <ChatGuideReference guide={segment} interactive={false} />
+  }
+  if (segment.type === 'qqEmoji') {
+    return <QqEmoji name={segment.name} />
+  }
+  if (segment.type === 'sticker') {
+    return (
+      <FloatingTooltip
+        placement="top"
+        title={<ChatSticker className="chat-input-sticker-popover-img" url={segment.url} />}
+      >
+        <span className="chat-input-sticker-chip">
+          <ChatSticker className="chat-input-sticker-thumb" url={segment.url} />
+        </span>
+      </FloatingTooltip>
+    )
+  }
+  return null
 })
 
 /**

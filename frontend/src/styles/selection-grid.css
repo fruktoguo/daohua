@@ -234,56 +234,127 @@
     inset 0 0 20px rgba(236, 86, 72, 0.1);
 }
 
-/* 装饰层在隔离的瓦片内低于图标和角标；内缘高光在已穿戴槽裁切外辉时仍可见。 */
+/* 满级 +20 仙器流辉层：置于隔离瓦片内低于图标与角标，彻底移除旋转斜横条，
+   改为「平滑极光环晕 + 周期性对角珠光平扫 + 内外仙辉描边」，仅使用合成器属性 transform/opacity。 */
 .item-tile-max-light {
-  --item-max-core-rgb: 12, 15, 26;
+  --item-max-core-rgb: 14, 16, 26;
   position: absolute;
   z-index: -1;
   inset: 0;
   overflow: hidden;
   border-radius: inherit;
   box-shadow:
-    0 0 0 1px rgba(185, 233, 255, 0.78),
-    0 0 7px rgba(82, 218, 255, 0.66),
-    0 0 13px rgba(179, 105, 255, 0.48);
+    inset 0 0 0 1px rgba(242, 249, 255, 0.86),
+    inset 0 0 11px rgba(120, 228, 255, 0.44),
+    inset 0 0 18px rgba(198, 128, 255, 0.24),
+    0 0 0 1px rgba(188, 236, 255, 0.82),
+    0 0 9px rgba(90, 220, 255, 0.62),
+    0 0 16px rgba(192, 118, 255, 0.44);
   pointer-events: none;
 }
 
 :root[data-theme="light"] .item-tile-max-light {
   --item-max-core-rgb: var(--surface-rgb);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 252, 240, 0.92),
+    inset 0 0 10px rgba(82, 184, 226, 0.42),
+    0 0 0 1px rgba(112, 168, 224, 0.84),
+    0 0 8px rgba(72, 176, 226, 0.46),
+    0 0 14px rgba(156, 102, 214, 0.34);
 }
 
 .item-tile-max-light::before,
 .item-tile-max-light::after {
   position: absolute;
   content: "";
+  pointer-events: none;
 }
 
-/* 旋转整张渐变纹理而非逐帧重绘渐变角度；扩出的范围填满旋转中的四角。 */
+/* 底层极光环晕：纯平滑多色道韵绕边流动，中央深核柔和压暗以突出像素图标，无任何硬边斜杠 */
 .item-tile-max-light::before {
-  inset: -25%;
+  inset: -40%;
   background:
-    linear-gradient(122deg, transparent 40%, rgba(222, 251, 255, 0.2) 44%, transparent 47%, rgba(255, 255, 255, 0.46) 49.5%, transparent 53%),
-    radial-gradient(circle closest-side, rgba(var(--item-max-core-rgb), 0.95) 25%, rgba(var(--item-max-core-rgb), 0.64) 47%, transparent 92%),
-    conic-gradient(from 24deg, #78eeff, #6a8dff 15%, #b37cff 29%, #ff7ec8 44%, #ffaf74 59%, #ffe69a 72%, #77ffd3 86%, #78eeff);
+    radial-gradient(
+      circle closest-side,
+      rgba(var(--item-max-core-rgb), 0.96) 24%,
+      rgba(var(--item-max-core-rgb), 0.72) 45%,
+      rgba(var(--item-max-core-rgb), 0.16) 68%,
+      transparent 92%
+    ),
+    conic-gradient(
+      from 0deg,
+      #ffe58f 0%,
+      #74f2ff 18%,
+      #7c9dff 36%,
+      #cf7dff 54%,
+      #ff8cc6 72%,
+      #ffc176 86%,
+      #ffe58f 100%
+    );
+  opacity: 0.94;
 }
 
+/* 中层珠光流霞：周期性从左上斜向平扫掠过，柔和羽化而非绕心旋转的横条 */
 .item-tile-max-light::after {
-  inset: 0;
-  border-radius: inherit;
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 250, 255, 0.82),
-    inset 0 0 8px rgba(209, 231, 255, 0.48);
+  inset: -12% -60%;
+  background: linear-gradient(
+    112deg,
+    transparent 34%,
+    rgba(255, 238, 176, 0.16) 44%,
+    rgba(240, 252, 255, 0.44) 50%,
+    rgba(136, 232, 255, 0.2) 56%,
+    transparent 66%
+  );
+  transform: translate3d(-65%, 0, 0);
+  opacity: 0;
+}
+
+/* 满级 +20 左下角强化角标专属仙金流彩高光 */
+.item-tile.is-max-enhanced .item-corner--bottom-left {
+  color: #fff6d2;
+  background: linear-gradient(115deg, rgba(16, 26, 40, 0.88), rgba(44, 24, 58, 0.88));
+  border: 1px solid rgba(154, 234, 255, 0.65);
+  border-radius: 3px;
+  padding: 0 3px;
+  text-shadow: 0 0 6px rgba(108, 228, 255, 0.85), 0 0 10px rgba(255, 218, 122, 0.6);
+  box-shadow: 0 0 6px rgba(114, 224, 255, 0.42);
+}
+
+:root[data-theme="light"] .item-tile.is-max-enhanced .item-corner--bottom-left {
+  color: #fff8df;
+  background: linear-gradient(115deg, rgba(46, 94, 138, 0.94), rgba(118, 66, 154, 0.94));
+  border-color: rgba(255, 226, 146, 0.85);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .item-tile-max-light::before {
-    animation: item-tile-max-light-orbit 5.6s linear infinite;
+    animation: item-tile-max-light-orbit 5.2s linear infinite;
+  }
+  .item-tile-max-light::after {
+    animation: item-tile-max-sheen 3.6s cubic-bezier(0.35, 0, 0.25, 1) infinite;
   }
 }
 
 @keyframes item-tile-max-light-orbit {
   to { transform: rotate(1turn); }
+}
+
+@keyframes item-tile-max-sheen {
+  0% {
+    transform: translate3d(-65%, 0, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.95;
+  }
+  42% {
+    transform: translate3d(65%, 0, 0);
+    opacity: 0.9;
+  }
+  52%, 100% {
+    transform: translate3d(65%, 0, 0);
+    opacity: 0;
+  }
 }
 
 /* 瓦片 hover 辉光：由 ItemTile 内的 .item-tile-glow 叠加层承载 box-shadow，
