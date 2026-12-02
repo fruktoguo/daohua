@@ -241,6 +241,32 @@ describe('queueTimeEstimate：紧凑时长格式化与行动剩余总时间推�
     assert.equal(estSecret.effectiveCount, 3)
     assert.equal(formatQueueRepeatsText(estSecret, estSecret.baseRemainingSeconds, t), '∞ (x3 18秒)')
 
+    // 化灵行动仅传 parameters.initialLevel 且与普通炼器同在队列时，互不错误自锁或锁死原料
+    const liquefySword = {
+      entryId: 's2',
+      actionId: 'secret_art.liquefy',
+      type: 'enhancement',
+      executionKind: 'timed',
+      targetItemId: 'equipment.pogang-sword',
+      enhancementCurrentLevel: null,
+      parameters: { initialLevel: 0 },
+      progressSeconds: 0,
+      durationSeconds: 10,
+      remainingRepeats: 100,
+      status: 'pending',
+    }
+    const estLiquefy = calculateQueueActionEstimate({
+      entry: liquefySword,
+      inventory: [
+        { itemId: 'equipment.pogang-sword', variant: null, amount: 13, name: '破罡剑', subCategory: 'weapon' },
+        { itemId: 'equipment.pogang-sword', variant: '+7', amount: 1, name: '破罡剑', subCategory: 'weapon' },
+      ],
+      combatEquipment: [{ slot: 'weapon', itemId: 'equipment.pogang-sword', enhancementLevel: 7 }],
+      queueEntries: [liquefySword],
+      equipmentCatalog: [{ equipmentId: 'equipment.pogang-sword' }],
+    })
+    assert.equal(estLiquefy.effectiveCount, 13)
+
     const pillAction = {
       id: 'alchemy.refine-reverse-fate-pill',
       name: '逆命丹',

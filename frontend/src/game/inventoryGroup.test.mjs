@@ -32,7 +32,15 @@ await build({
   ],
 })
 
-const { resolveInventoryGroup, resolveItemCategoryLabel, resolveInventoryItemUnitPrice, calculateInventoryGroupTotalValue } = await import(pathToFileURL(tempOut).href)
+const {
+  resolveInventoryGroup,
+  resolveItemCategoryLabel,
+  resolveInventoryItemUnitPrice,
+  calculateInventoryGroupTotalValue,
+  collectOccupiedEquipmentCounts,
+  getOccupiedEquipmentCounts,
+  resolveQueueEntryEnhancementLevel,
+} = await import(pathToFileURL(tempOut).href)
 
 // 测试完毕后清理临时文件
 test.after(() => {
@@ -167,4 +175,46 @@ test('inventoryGroup: calculateInventoryGroupTotalValue 正确扣除占用并合
     ['equipment.qingfeng-sword#0', 2],
   ])
   assert.equal(calculateInventoryGroupTotalValue(eqBagItems, items, equipment, allOccupiedCounts), 0)
+})
+
+test('inventoryGroup: collectOccupiedEquipmentCounts 仅锁定已穿戴与装备强化，不误锁秘法队列目标', () => {
+  const combatEquipment = [
+    { itemId: 'equipment.pogang-sword', enhancementLevel: 7 },
+  ]
+  const queueEntries = [
+    // 同属 enhancement 大类的三种秘法行动：化灵、分解、转化——绝不能被当成强化锁定扣减背包件数
+    { actionId: 'secret_art.liquefy', type: 'enhancement', targetItemId: 'equipment.pogang-sword' },
+    { actionId: 'secret_art.liquefy', type: 'enhancement', targetItemId: 'item.refined-copper' },
+    { actionId: 'secret_art.disassemble', type: 'enhancement', targetItemId: 'equipment.pogang-sword', parameters: { initialLevel: 3 } },
+    { actionId: 'secret_art.convert', type: 'enhancement', targetItemId: 'item.fragment.heavy-slash' },
+    // 真正的装备强化队列：按当前追踪等级或 initialLevel 锁定 1 件
+    { actionId: 'enhance.equipment', type: 'enhancement', targetItemId: 'equipment.qingfeng-sword', enhancementCurrentLevel: 2 },
+    { actionId: 'enhance.equipment', type: 'enhancement', targetItemId: 'equipment.pogang-sword', parameters: { initialLevel: 4 } },
+  ]
+
+  const occupied = collectOccupiedEquipmentCounts(combatEquipment, queueEntries)
+  // 穿戴的 +7 破罡剑被占 1 件；+0 与 +3 的破罡剑仅被秘法排队，占用必须为 0
+  assert.equal(occupied.get('equipment.pogang-sword#7'), 1)
+  assert.equal(occupied.get('equipment.pogang-sword#0') ?? 0, 0)
+  assert.equal(occupied.get('equipment.pogang-sword#3') ?? 0, 0)
+  // 秘法化灵/转化的材料与残卷占用必须为 0
+  assert.equal(occupied.get('item.refined-copper#0') ?? 0, 0)
+  assert.equal(occupied.get('item.fragment.heavy-slash#0') ?? 0, 0)
+  // 真正的强化队列准确锁定对应变体
+  assert.equal(occupied.get('equipment.qingfeng-sword#2'), 1)
+  assert.equal(occupied.get('equipment.pogang-sword#4'), 1)
+
+  // 缓存版返回一致结果
+  const cached = getOccupiedEquipmentCounts(combatEquipment, queueEntries)
+  assert.equal(cached.get('equipment.pogang-sword#0') ?? 0, 0)
+  assert.equal(cached.get('equipment.pogang-sword#4'), 1)
+})
+
+test('inventoryGroup: resolveQueueEntryEnhancementLevel 正确回退 initialLevel 并夹紧边界', () => {
+  assert.equal(resolveQueueEntryEnhancementLevel({ enhancementCurrentLevel: 5, parameters: { initialLevel: 2 } }), 5)
+  assert.equal(resolveQueueEntryEnhancementLevel({ enhancementCurrentLevel: null, parameters: { initialLevel: 7 } }), 7)
+  assert.equal(resolveQueueEntryEnhancementLevel({ enhancementCurrentLevel: undefined, parameters: { initialLevel: 3.9 } }), 3)
+  assert.equal(resolveQueueEntryEnhancementLevel({ enhancementCurrentLevel: null, parameters: { initialLevel: -2 } }), 0)
+  assert.equal(resolveQueueEntryEnhancementLevel({ enhancementCurrentLevel: 99 }), 20)
+  assert.equal(resolveQueueEntryEnhancementLevel(null), 0)
 })

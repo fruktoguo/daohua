@@ -45,7 +45,7 @@ import { UnitNumber } from './components/UnitNumber'
 import { StatGlyph } from './components/StatGlyph'
 import { Icon, type IconName } from './components/Icon'
 import { calculateRealmInfo, calculateRealmProgress, calculateTechniqueExperience, calculateTechniqueProgress, getTraitLevelScale, serverExpToNextCap, TECHNIQUE_IDS, TECHNIQUE_SPEED_RATIO_PER_LEVEL } from './game/combatConstants'
-import { ACTION_TAB_META, assignAbilityToSlot, autoUseBarFor, autoUseBarLabel, findAbilityInCatalog, findActionInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, isActionUnlocked, learnedAbilityLevel, localizeActionDisplayText, resolveActionDefinition, resolveActionLevel, resolveActionRarity, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, resolveQueueActionName, resolveWorldLocationName } from './game/ids'
+import { ACTION_TAB_META, assignAbilityToSlot, autoUseBarFor, autoUseBarLabel, findAbilityInCatalog, findActionInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, isActionUnlocked, learnedAbilityLevel, localizeActionDisplayText, resolveActionDefinition, resolveActionLevel, resolveActionRarity, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, resolveQueueActionName, resolveQueueEntryEnhancementLevel, resolveWorldLocationName } from './game/ids'
 import { getDifficultyBracket } from './game/combatDifficulty'
 import { computeDungeonEnergy, getDungeonDifficultyMeta } from './game/dungeonRules'
 import { useGameStore, useGameStoreWhenVisible } from './game/gameStore'
@@ -120,9 +120,8 @@ function resolveQueueEntryName(
     const targetName = findEquipmentInCatalog(state.equipment, entry.targetItemId)?.name
       ?? findItemInCatalog(state.items, entry.targetItemId)?.name
       ?? entry.targetItemId
-    const currentPart = entry.enhancementCurrentLevel != null && entry.enhancementCurrentLevel > 0
-      ? ` +${Math.floor(entry.enhancementCurrentLevel)}`
-      : ''
+    const currentLevel = resolveQueueEntryEnhancementLevel(entry)
+    const currentPart = currentLevel > 0 ? ` +${currentLevel}` : ''
     const targetPart = entry.targetLevel != null && entry.targetLevel > 0 ? ` → +${Math.floor(entry.targetLevel)}` : ''
     const levelSuffix = currentPart ? `${currentPart}${targetPart}` : (targetPart ? ` ${targetPart.trim()}` : '')
     return `${localized} · ${targetName}${levelSuffix}`

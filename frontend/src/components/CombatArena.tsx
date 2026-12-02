@@ -8,8 +8,8 @@ import { UnitNumber } from './UnitNumber'
 import { resolvePlayerActorId, useAvatarStore } from '../game/avatarStore'
 import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
-import { findAbilityInCatalog, findCombatantInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, localizeActionDisplayText, resolveAssetLabel, resolveCatalogItemLevel, resolveItemMetadata, resolveQueueActionName } from '../game/ids'
-import { calculateEnhancementYields, ENHANCE_ACTION_ID, SPIRIT_STONE_ITEM_ID } from '../game/combatConstants'
+import { findAbilityInCatalog, findCombatantInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, localizeActionDisplayText, resolveAssetLabel, resolveCatalogItemLevel, resolveItemMetadata, resolveQueueActionName, resolveQueueEntryEnhancementLevel } from '../game/ids'
+import { calculateEnhancementYields, ENHANCE_ACTION_ID, ENHANCE_MAX_LEVEL, ENHANCE_MIN_PROTECT_LEVEL, enhanceSpiritStoneCost, SPIRIT_STONE_ITEM_ID } from '../game/combatConstants'
 import { calculateActionYieldPreview } from '../game/actionCalculations'
 import type { ResourceYieldKind } from '../game/actionCalculations'
 import type { ActionDefinition, Buff, CharacterVisual, CombatAbilityDefinition, CombatAbilitySlot, CombatActionState, CombatAttributes, CombatBuffEntry, CombatRecentEvent, EquippedItem, ExpeditionAlly, ExpeditionDuel, ExpeditionEnemy, ExpeditionProgress, MonsterDropDefinition, QueueEntry, WorldMapDefinition, WorldState } from '../game/types'
@@ -1614,17 +1614,18 @@ function ArenaLifeGoalCard({
   const itemYieldIcon = (itemId: string) => resolveItemIconUrl(itemId)
     ? <ItemIcon className="arena-life-icon-img" itemId={itemId} />
     : <StatGlyph glyph={yieldFallbackGlyph} size={30} />
+  const enhanceCurrentLevel = isEnhancement ? resolveQueueEntryEnhancementLevel(queueEntry) : 0
+  const enhanceNextLevel = Math.min(ENHANCE_MAX_LEVEL, enhanceCurrentLevel + 1)
   if (isEnhancement) {
     const targetItemId = queueEntry?.targetItemId
     const targetLevel = queueEntry?.targetLevel ?? 1
-    const currentTracked = queueEntry?.enhancementCurrentLevel ?? null
     const targetEq = targetItemId ? findEquipmentInCatalog(equipmentCatalog, targetItemId) : null
     const targetItem = targetItemId ? findItemInCatalog(itemCatalog, targetItemId) : null
     const baseName = targetItemId
       ? resolveAssetName(t, targetItemId, targetEq?.name, targetItem?.name)
       : t('app.crafting.enhancement')
-    const displayName = currentTracked !== null && currentTracked > 0
-      ? `${baseName} +${currentTracked} → +${targetLevel}`
+    const displayName = enhanceCurrentLevel > 0
+      ? `${baseName} +${enhanceCurrentLevel} → +${targetLevel}`
       : `${baseName} +${targetLevel}`
     const meta = targetItemId ? resolveItemMetadata(targetItemId) : null
 
@@ -1640,9 +1641,8 @@ function ArenaLifeGoalCard({
     })
 
     // 强化经验按「下一级 (current + 1)」对应基础耗时 (5 + nextLevel) 结算，避免 +N 目标虚高预览；缺省时按 +1 起步。
-    const nextLevel = Math.min(20, (currentTracked ?? 0) + 1)
     const itemLvl = resolveCatalogItemLevel(targetEq, targetItem)
-    const yields = calculateEnhancementYields(itemLvl, nextLevel)
+    const yields = calculateEnhancementYields(itemLvl, enhanceNextLevel)
     outputs.push({
       key: 'rootexp:consciousness',
       name: t('combat.attr.divineSense'),
@@ -1713,11 +1713,15 @@ function ArenaLifeGoalCard({
   const primary = outputs[0] ?? null
   const isPendingBreakthrough = yieldPreview?.cultivation?.isPendingBreakthrough === true
 
-  // 所需原料分析
+  // 所需原料分析：装备强化按下一级 (current + 1) 灵石消耗与起护等级口径展示，与服务端 EnhancementRules 对齐
+  const rawProtectLevel = queueEntry?.parameters?.protectLevel
+  const effectiveProtectLevel = typeof rawProtectLevel === 'number' && Number.isFinite(rawProtectLevel)
+    ? Math.max(ENHANCE_MIN_PROTECT_LEVEL, Math.floor(rawProtectLevel))
+    : 0
   const inputs: Record<string, number> = isEnhancement
     ? {
-        [SPIRIT_STONE_ITEM_ID]: Math.max(1, queueEntry?.targetLevel ?? 1) * 10,
-        ...(queueEntry?.auxItemId ? { [queueEntry.auxItemId]: 1 } : {}),
+        [SPIRIT_STONE_ITEM_ID]: enhanceSpiritStoneCost(enhanceNextLevel),
+        ...(queueEntry?.auxItemId && enhanceCurrentLevel >= effectiveProtectLevel ? { [queueEntry.auxItemId]: 1 } : {}),
       }
     : (actionDef?.inputs || {})
   const inputEntries = Object.entries(inputs)

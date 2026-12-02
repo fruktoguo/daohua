@@ -17,6 +17,7 @@ import {
   findItemInCatalog,
   localizeActionDisplayText,
   resolveActionDefinition,
+  resolveQueueEntryEnhancementLevel,
 } from '../game/ids'
 import {
   calculateQueueActionEstimate,
@@ -92,9 +93,8 @@ function formatEntryDisplayName(
       : humanizeEntityId(entry.actionId, entry.actionId)
     if (entry.targetItemId) {
       const targetEn = humanizeEntityId(entry.targetItemId, entry.targetItemId)
-      const curPart = entry.enhancementCurrentLevel != null && entry.enhancementCurrentLevel > 0
-        ? ` +${Math.floor(entry.enhancementCurrentLevel)}`
-        : ''
+      const currentLevel = resolveQueueEntryEnhancementLevel(entry)
+      const curPart = currentLevel > 0 ? ` +${currentLevel}` : ''
       const tgtPart = entry.targetLevel != null && entry.targetLevel > 0
         ? ` -> +${Math.floor(entry.targetLevel)}`
         : ''
@@ -116,9 +116,8 @@ function formatEntryDisplayName(
     const targetName = findEquipmentInCatalog(equipment, entry.targetItemId)?.name
       ?? findItemInCatalog(items, entry.targetItemId)?.name
       ?? entry.targetItemId
-    const curPart = entry.enhancementCurrentLevel != null && entry.enhancementCurrentLevel > 0
-      ? ` +${Math.floor(entry.enhancementCurrentLevel)}`
-      : ''
+    const currentLevel = resolveQueueEntryEnhancementLevel(entry)
+    const curPart = currentLevel > 0 ? ` +${currentLevel}` : ''
     const tgtPart = entry.targetLevel != null && entry.targetLevel > 0
       ? ` -> +${Math.floor(entry.targetLevel)}`
       : ''

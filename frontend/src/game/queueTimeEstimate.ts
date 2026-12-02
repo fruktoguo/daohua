@@ -18,7 +18,9 @@ import {
 } from './combatConstants'
 import {
   getEquipmentMap,
+  getOccupiedEquipmentCounts,
   parseEnhancementVariant,
+  resolveQueueEntryEnhancementLevel,
 } from './ids'
 
 export type QueueEstimateTranslateFn = (
@@ -133,32 +135,6 @@ function getAvailableInventoryAmount(
   return Math.max(0, Math.floor(owned - occupied))
 }
 
-/**
- * 按服务端 `EnhancementRules.CountOccupied` 同源口径统计已穿戴与强化队列锁定件数：
- * 仅计入已穿戴装备与 `enhance.equipment` 队列占用，不把秘法队列自身计为自锁占用。
- */
-function collectServerAlignedOccupiedCounts(
-  combatEquipment?: readonly EquippedItem[],
-  queueEntries?: readonly QueueEntry[],
-): Map<string, number> {
-  const counts = new Map<string, number>()
-  for (const eq of combatEquipment ?? []) {
-    const key = `${eq.itemId}#${Math.floor(eq.enhancementLevel)}`
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-  for (const qEntry of queueEntries ?? []) {
-    if (qEntry.actionId === ENHANCE_ACTION_ID && qEntry.targetItemId) {
-      const level = Math.max(0, Math.floor(
-        qEntry.enhancementCurrentLevel
-          ?? (typeof qEntry.parameters?.initialLevel === 'number' ? qEntry.parameters.initialLevel : 0),
-      ))
-      const key = `${qEntry.targetItemId}#${level}`
-      counts.set(key, (counts.get(key) ?? 0) + 1)
-    }
-  }
-  return counts
-}
-
 /** 判定当前行动是否适用材料次数上限，并返回对应上限 */
 function resolveResourceBound({
   entry,
@@ -179,11 +155,11 @@ function resolveResourceBound({
 
   const eqCatalog = equipmentCatalog ?? []
   const equipmentMap = getEquipmentMap(eqCatalog)
-  const resolvedOccupied = collectServerAlignedOccupiedCounts(combatEquipment, queueEntries)
+  const resolvedOccupied = getOccupiedEquipmentCounts(combatEquipment, queueEntries)
 
   // 装备强化：按当前目标等级对应的单轮灵石（及触发保护时的保护材料）估算最大可执行次数
   if (entry.actionId === ENHANCE_ACTION_ID) {
-    const currentLevel = Math.max(0, Math.floor(entry.enhancementCurrentLevel ?? entry.parameters?.initialLevel ?? 0))
+    const currentLevel = resolveQueueEntryEnhancementLevel(entry)
     const spiritCost = enhanceSpiritStoneCost(currentLevel + 1)
     const spiritOwned = getAvailableInventoryAmount(inventory, SPIRIT_STONE_ITEM_ID, 0, equipmentMap, resolvedOccupied)
     let maxSupported = spiritCost > 0 ? Math.floor(spiritOwned / spiritCost) : Number.POSITIVE_INFINITY
@@ -201,7 +177,7 @@ function resolveResourceBound({
 
   // 秘法（化灵 / 分解 / 转化）：每次固定消耗 1 件目标物品/对应强化变体
   if (SECRET_ART_ACTION_IDS.has(entry.actionId)) {
-    const targetLevel = Math.max(0, Math.floor(entry.enhancementCurrentLevel ?? entry.parameters?.initialLevel ?? 0))
+    const targetLevel = resolveQueueEntryEnhancementLevel(entry)
     const available = getAvailableInventoryAmount(inventory, entry.targetItemId!, targetLevel, equipmentMap, resolvedOccupied)
     return { kind: 'bounded', maxSupported: available }
   }

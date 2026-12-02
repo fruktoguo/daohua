@@ -1,5 +1,5 @@
 import { getT, hasTranslation, type TFunction } from '../i18n'
-import { calculateAbilityLevelAndProgress } from './combatConstants'
+import { calculateAbilityLevelAndProgress, ENHANCE_ACTION_ID, ENHANCE_MAX_LEVEL } from './combatConstants'
 import { isExternalLocaleActive, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from './entityNames'
 import type { ActionDefinition, ActionType, AutoUseBarType, CombatAbilitySlot, CombatantDefinition, CombatEncounterDefinition, CombatEquipmentDefinition, EquippedItem, InventoryItem, ItemDefinition, MarketItemStats, QueueEntry, WorldMapDefinition, WorldState } from './types'
 
@@ -1265,8 +1265,25 @@ export function calculateInventoryGroupTotalValue(
 }
 
 /**
- * 汇总当前所有被占用的装备实例数量（已穿戴 + 正在进行强化锁定的装备）：
+ * 解析队列条目当前关联的目标强化等级（与服务端 `EnhancementRules.ResolveEnhancementLevel` 同口径）：
+ * 优先取服务端已追踪的 `enhancementCurrentLevel`，尚未开轮或秘法队列回退意图参数 `parameters.initialLevel`，缺省 0。
+ */
+export function resolveQueueEntryEnhancementLevel(
+  entry?: Pick<QueueEntry, 'enhancementCurrentLevel' | 'parameters'> | null,
+): number {
+  const raw = typeof entry?.enhancementCurrentLevel === 'number' && Number.isFinite(entry.enhancementCurrentLevel)
+    ? entry.enhancementCurrentLevel
+    : (typeof entry?.parameters?.initialLevel === 'number' && Number.isFinite(entry.parameters.initialLevel)
+        ? entry.parameters.initialLevel
+        : 0)
+  return Math.max(0, Math.min(ENHANCE_MAX_LEVEL, Math.floor(raw)))
+}
+
+/**
+ * 汇总当前所有被占用的装备实例数量（已穿戴 + 正在进行装备强化锁定的装备）：
  * 复合键为 `${itemId}#${enhancementLevel}`。
+ * 严格与服务端 `EnhancementRules.CountOccupied` 同口径：仅 `enhance.equipment` 锁定目标件，
+ * 同属 `enhancement` 大类的秘法行动（化灵/分解/转化）不锁定物品。
  * 背包陈列、挑选器与槽位装配中，可支配数量 = 钱包持存 - 该占用计数。
  */
 export function collectOccupiedEquipmentCounts(
@@ -1275,15 +1292,12 @@ export function collectOccupiedEquipmentCounts(
 ): Map<string, number> {
   const counts = new Map<string, number>()
   for (const eq of combatEquipment ?? []) {
-    const key = `${eq.itemId}#${Math.floor(eq.enhancementLevel)}`
+    const key = `${eq.itemId}#${Math.max(0, Math.floor(eq.enhancementLevel))}`
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
   for (const qEntry of queueEntries ?? []) {
-    if ((qEntry.type === 'enhancement' || qEntry.actionId === 'enhance.equipment') && qEntry.targetItemId) {
-      const level = Math.floor(
-        qEntry.enhancementCurrentLevel
-          ?? (typeof qEntry.parameters?.initialLevel === 'number' ? qEntry.parameters.initialLevel : 0)
-      )
+    if (qEntry.actionId === ENHANCE_ACTION_ID && qEntry.targetItemId) {
+      const level = resolveQueueEntryEnhancementLevel(qEntry)
       const key = `${qEntry.targetItemId}#${level}`
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }

@@ -21,7 +21,7 @@ import { useEnhancementStats } from '../game/enhancementRecordStore'
 import { useGameStore } from '../game/gameStore'
 import { useUiStore } from '../uiStore'
 import { collectOccupiedEquipmentCounts, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemLevel, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
-import type { CombatEquipmentDefinition, EquippedItem, InventoryItem, ItemDefinition, QueueEntry } from '../game/types'
+import type { CombatEquipmentDefinition, InventoryItem, ItemDefinition } from '../game/types'
 import { useT, type TFunction } from '../i18n'
 import { gameClient } from '../network/gameClient'
 import { MAX_ACTION_REPEATS } from '../network/protocol'
@@ -41,13 +41,11 @@ import { SecretArtOperations } from './SecretArtOperations'
  */
 function collectEquipmentCandidates(
   inventory: readonly InventoryItem[],
-  combatEquipment: readonly EquippedItem[] | undefined,
-  queueEntries: readonly QueueEntry[] | undefined,
+  occupiedCounts: ReadonlyMap<string, number>,
   equipmentCatalog: readonly CombatEquipmentDefinition[],
   itemCatalog: readonly ItemDefinition[],
   t: TFunction,
 ): ItemPickerEntry[] {
-  const occupiedCounts = collectOccupiedEquipmentCounts(combatEquipment, queueEntries)
   const heldCounts = new Map<string, { itemId: string; level: number; amount: number }>()
   for (const inv of inventory) {
     const eqDef = findEquipmentInCatalog(equipmentCatalog, inv.itemId)
@@ -154,9 +152,13 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
   const wornAtSelection = loadout.id ? undefined : combat?.equipment
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null)
 
+  const occupiedCounts = useMemo(
+    () => collectOccupiedEquipmentCounts(wornAtSelection, queueEntries),
+    [wornAtSelection, queueEntries],
+  )
   const candidates = useMemo(
-    () => collectEquipmentCandidates(inventory, wornAtSelection, queueEntries, equipmentCatalog, items, t),
-    [wornAtSelection, equipmentCatalog, inventory, items, queueEntries, t],
+    () => collectEquipmentCandidates(inventory, occupiedCounts, equipmentCatalog, items, t),
+    [occupiedCounts, equipmentCatalog, inventory, items, t],
   )
   const userSelected = candidates.find(c => itemPickerEntryKey(c.itemId, c.variant) === userSelectedKey) ?? null
   const selected = userSelected
@@ -217,9 +219,9 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
     const rawAmount = getItemAmount(inventory, id)
     const eqDef = findEquipmentInCatalog(equipmentCatalog, id)
     if (!eqDef) return rawAmount
-    const occupied = collectOccupiedEquipmentCounts(wornAtSelection, queueEntries).get(`${id}#0`) ?? 0
+    const occupied = occupiedCounts.get(`${id}#0`) ?? 0
     return Math.max(0, rawAmount - occupied)
-  }, [wornAtSelection, equipmentCatalog, inventory, queueEntries])
+  }, [occupiedCounts, equipmentCatalog, inventory])
   const protectionOwned = protectionItemId ? getAvailableProtectionAmount(protectionItemId) : 0
   // 保护材料即目标装备且当前为 +0 时，本体与代护件共用同一资产键，需持有 ≥2。
   const protectionRequired = protectionItemId !== null && protectionItemId === selected?.itemId && currentLevel === 0 ? 2 : 1
