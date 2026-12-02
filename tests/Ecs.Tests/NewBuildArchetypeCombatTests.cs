@@ -353,6 +353,13 @@ public sealed class NewBuildArchetypeCombatTests
         Assert.Equal(12.0, battle.Player.Buffs.Single(b => b.BuffId == "buff.yinshen").ExpiresAtSeconds, 9);
         Assert.Equal(10.0, battle.Player.EffectiveStats.ActionSpeedPoints, 9);
         Assert.Equal(start.ToUnixTimeMilliseconds() / 1000.0 + 12.0, player.Combat.TalismanCooldowns["item.jian-talisman"], 6);
+        using (var ecsRuntime = new EcsGameRuntime(catalog, start))
+        {
+            ecsRuntime.CreatePlayer(player.ExportState(), Array.Empty<AssetBalance>());
+            var exportedCombat = ecsRuntime.ExportSnapshot(player.PlayerId.Value).State.Combat;
+            Assert.NotNull(exportedCombat.TalismanCooldowns);
+            Assert.Equal(start.ToUnixTimeMilliseconds() / 1000.0 + 12.0, exportedCombat.TalismanCooldowns!["item.jian-talisman"], 6);
+        }
 
         // 补满灵力后仅剩定神符可施（血剑符、怒焰符首轮已触发进入冷却）：定神符(20%) 消耗，剩余 80%
         player.Resources.Manapoints = resolved.MaxManapoints;

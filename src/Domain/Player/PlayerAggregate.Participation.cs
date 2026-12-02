@@ -285,13 +285,22 @@ public sealed partial class PlayerAggregate
             InternalArt: CaptureInternalArt(Loadout, gameData),
             RespawnPolicy: Settings.RespawnPolicy,
             RespawnTargetPlayerId: Settings.RespawnTargetPlayerId?.ToString("D"),
-            ConsumableTriggers: Loadout.ConsumableTriggers.Count == 0 ? null
-                : Loadout.ConsumableTriggers.ToDictionary(
-                    pair => pair.Key,
-                    pair => pair.Value.Select(trigger => trigger.Clone()).ToArray(),
-                    StringComparer.Ordinal),
+            ConsumableTriggers: CloneTriggerMap(Loadout.ConsumableTriggers),
             InitialTiliValue: resolvedTiliValue,
             InitialTiliUpdatedAtUnixSeconds: resolvedTiliUpdatedAt);
+    }
+
+    internal static Dictionary<string, JsonElement[]>? CloneTriggerMap(IReadOnlyDictionary<string, JsonElement[]> source)
+    {
+        if (source.Count == 0) return null;
+        var cloned = new Dictionary<string, JsonElement[]>(source.Count, StringComparer.Ordinal);
+        foreach (var (key, triggers) in source)
+        {
+            var copy = new JsonElement[triggers.Length];
+            for (var i = 0; i < copy.Length; i++) copy[i] = triggers[i].Clone();
+            cloned[key] = copy;
+        }
+        return cloned;
     }
 
     /// <summary>

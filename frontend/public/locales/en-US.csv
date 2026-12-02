@@ -1368,6 +1368,9 @@ combat.arena.portraitAria,"{name}形象","{name} portrait"
 combat.arena.regenerating,"调息中","Meditating"
 combat.arena.respawnWaiting,"等待复活条件","Awaiting revival"
 combat.arena.sealFallback,"修","D"
+combat.arena.shieldDesc,"受到伤害时优先于气血抵扣，波次结束时剩余护盾清零","Absorbs incoming damage before HP; remaining shield clears when the wave ends"
+combat.arena.shieldGlyph,"盾","SHD"
+combat.arena.shieldName,"护盾","Shield"
 combat.arena.sigilHunt,"觅","H"
 combat.arena.sigilSearch,"识","S"
 combat.arena.stopConfirmBtn,"终止","Stop"
@@ -2234,9 +2237,11 @@ combat.trigger.buff.buff.ningqi,"凝气","Condensed Qi"
 combat.trigger.buff.buff.qi-gathering,"引气","Qi-Drawing"
 combat.trigger.buff.buff.ranhun,"燃烧","Burning"
 combat.trigger.buff.buff.shengji,"生肌","Flesh Regeneration"
+combat.trigger.buff.buff.shenxing,"神行","Swift Stride"
 combat.trigger.buff.buff.shibukedang,"势不可挡","Unstoppable"
 combat.trigger.buff.buff.shunqi,"顺气丸","Qi-Soothing Pill"
 combat.trigger.buff.buff.spirit-tea,"凝神茶","Mind-Calming Tea"
+combat.trigger.buff.buff.tiangang,"天罡","Celestial Astral"
 combat.trigger.buff.buff.xingjin-sulv,"行进速率","Momentum"
 combat.trigger.buff.buff.yinshen,"隐身","Stealth"
 combat.trigger.buff.buff.yixing,"移形","Shifting Form"
@@ -2257,11 +2262,13 @@ combat.trigger.buff.qi-gathering,"引气","Qi-Drawing"
 combat.trigger.buff.ranhun,"燃烧","Burning"
 combat.trigger.buff.sha-li,"煞力","Fiendish Might"
 combat.trigger.buff.shengji,"生肌","Flesh Regeneration"
+combat.trigger.buff.shenxing,"神行","Swift Stride"
 combat.trigger.buff.shibukedang,"势不可挡","Unstoppable"
 combat.trigger.buff.shunqi,"顺气丸","Qi-Soothing Pill"
 combat.trigger.buff.spirit-tea,"凝神茶","Mind-Calming Tea"
 combat.trigger.buff.sui-gang,"碎罡","Astral Shatter"
 combat.trigger.buff.taunt,"嘲讽","Taunt"
+combat.trigger.buff.tiangang,"天罡","Celestial Astral"
 combat.trigger.buff.xingjin-sulv,"行进速率","Momentum"
 combat.trigger.buff.yinshen,"隐身","Stealth"
 combat.trigger.buff.yixing,"移形","Shifting Form"
@@ -2361,6 +2368,8 @@ common.unknownName.location,"未知地点","Unknown Location"
 common.unknownName.mechanic,"未知机制","Unknown Mechanic"
 common.unknownName.trait,"未知特质","Unknown Trait"
 common.upgradeProgress,"升级进度","Upgrade Progress"
+game.ability.ability.benglie.description,"燃耗精血引爆周身护体罡盾，化作崩山裂地之厚土狂澜席卷全体敌阵。","Burn essence blood to detonate your protective astral shield into an earth-shattering shockwave that sweeps across all enemies."
+game.ability.ability.benglie.name,"迸裂","Astral Rupture"
 game.ability.ability.blazing-blast.description,"轰炎一怒焚千里。","A furious burst of flame that scorches a thousand miles."
 game.ability.ability.blazing-blast.name,"轰炎","Blazing Blast"
 game.ability.ability.chain-strike.description,"剑势连绵，环环相扣。","Unbroken swordplay, each strike linked to the next."
@@ -2371,6 +2380,8 @@ game.ability.ability.feiyan-gong.description,"身轻如燕，踏雪无痕。吐�
 game.ability.ability.feiyan-gong.name,"飞燕功","Flying Swallow Art"
 game.ability.ability.fenxue-gong.description,"燃血为薪，力可崩山。魔道刚猛心法，彻底献祭生机气血，换取撼地狂力。","Burn blood as kindling to unleash mountain-shattering might. A fierce demonic internal art that sacrifices vitality for earth-shaking power."
 game.ability.ability.fenxue-gong.name,"焚血功","Blood-Burning Art"
+game.ability.ability.gangqi-huti.description,"引周身精元凝作厚重护体罡罩，在战局中常驻抵御外邪锋芒。","Condense vital essence into a thick protective astral barrier that steadily wards off enemy strikes in battle."
+game.ability.ability.gangqi-huti.name,"罡气护体","Astral Barrier"
 game.ability.ability.ganlu.description,"天降甘露，润物无声。","Heaven sends down sweet dew, nourishing all in silence."
 game.ability.ability.ganlu.name,"甘露","Sweet Dew"
 game.ability.ability.heavy-clouds.description,"重云压城阙，掌落万敌崩。","Heavy clouds crush the city walls; a single palm strike shatters ten thousand foes."
@@ -2405,6 +2416,8 @@ game.ability.ability.sui-gang.description,"崩碎自身护体罡气，化坚甲�
 game.ability.ability.sui-gang.name,"碎罡","Shatter Astral"
 game.ability.ability.taunt.description,"怒喝惊四野，引敌向吾身。","A thunderous roar startles the wilds, drawing every foe's wrath."
 game.ability.ability.taunt.name,"嘲讽","Taunt"
+game.ability.ability.tiangang-duanyue.description,"横刀驻足蓄势五息，任凭万刃加身皆化作护体天罡；待刀势圆满一斩断岳，尽倾所蓄天罡以雷霆万钧之威横扫敌群。","Stand firm with blade raised for five breaths, turning incoming blows into protective Celestial Astral stacks; at full momentum, unleash a mountain-severing cleave that expends all Celestial Astral to sweep every foe."
+game.ability.ability.tiangang-duanyue.name,"天罡断岳","Celestial Mountain Cleave"
 game.ability.ability.tianlei-po.description,"引动枯木神雷劈落，随机击中至多两名敌方并令其周身麻痹，迟滞身法步履。","Summon Withered-Wood Divine Thunder to strike up to 2 random enemies, numbing their limbs and slowing their movement."
 game.ability.ability.tianlei-po.name,"天雷破","Heavenly Thunder Strike"
 game.ability.ability.tide.description,"引动幽深潮汐暗涌，巨浪滔天，席卷全体敌阵。","Stir deep abyssal tides into towering waves that crash across all enemies."
@@ -2432,7 +2445,7 @@ game.abilityAside.duelCondition,"双方各剩 1 人时生效","Active when 1 com
 game.abilityAside.durationRefresh,"持续 {seconds} 秒 · 叠层刷新","Lasts {seconds}s · Stack refreshes duration"
 game.abilityAside.internalBonusMark,"心法","Art"
 game.abilityAside.internalBonusTitle,"内功增益","Internal Art Bonus"
-game.abilityAside.internalRootExpDesc,"战斗中所获六维根基经验，将按照此心法标注的六维百分比进行增幅获取。","Six-Dimension Root Base EXP earned in combat is boosted by the percentages shown on this Internal Art."
+game.abilityAside.internalRootExpDesc,"修练与战斗所获六维经验按倍率独立灌注各维（非均分）：×1 为原速，高于 ×1 加速成长，低于 ×1 减缓，×0 彻底停长。雷达图数值为当前参悟等级下的实际倍率（含参悟效率加成）。","Six-Dimension EXP from cultivation and combat is infused independently per dimension by multiplier (not split): ×1 is base speed, >×1 accelerates growth, <×1 slows it, and ×0 halts growth. Radar values show effective multipliers at the current mastery level."
 game.abilityAside.internalRootExpMark,"倾向","Affinity"
 game.abilityAside.internalRootExpTitle,"六维倾向说明","Six-Dimension Affinity"
 game.abilityAside.perExtraEnemyStack,"按敌方额外存活数叠层","Stacks per extra living enemy"
@@ -2447,7 +2460,7 @@ game.abilityDesc.attackStat.spell,"术法攻击","Spell ATK"
 game.abilityDesc.blind,"致盲 {chance}，持续 {duration} 秒","Blind {chance} for {duration}s"
 game.abilityDesc.buffApplyMulti,"对{target}施加 {buffs}","Applies {buffs} to {target}"
 game.abilityDesc.buffApplySimple,"对{target}施加 {buff}","Applies {buff} to {target}"
-game.abilityDesc.buffApplySingle,"对{target}施加 {composition} 的 {buff}","Applies {composition} of {buff} to {target}"
+game.abilityDesc.buffApplySingle,"对{target}施加 {buff}（{composition}）","Applies {buff} ({composition}) to {target}"
 game.abilityDesc.buffDetail,"{buff}：{detail}","{buff}: {detail}"
 game.abilityDesc.buffDetailAbsorb,"伤害减免 {n}","DMG Reduction {n}"
 game.abilityDesc.buffDetailAccuracyCritical,"每层命中/暴击 +{n}","Accuracy/Crit +{n} per stack"
@@ -2461,12 +2474,16 @@ game.abilityDesc.buffDetailYixingRule,"伤害型技能命中翻倍并在每次�
 game.abilityDesc.buffDuration,"持续 {n} 秒","Lasts {n}s"
 game.abilityDesc.buffEffectApply,"使{target}{detail}","Grants {target}: {detail}"
 game.abilityDesc.buffStackFixed,"[[{n} 层]]","[[{n} stacks]]"
-game.abilityDesc.buffStackFormulaPair,"[[{ratio}{stat}]] [[+{base} 层]]","[[{ratio} {stat}]] [[+{base} stacks]]"
-game.abilityDesc.buffStackMissingComposition,"每 [[{n} 点已损气血]] [[1 层]]","[[1 stack]] per [[{n} missing HP]]"
-game.abilityDesc.buffStackResistanceComposition,"[[1 + {ratio}双抗]] 层","[[1 + {ratio} Dual RES]] stacks"
-game.abilityDesc.buffStackSpellFormula,"[[{ratio}术法攻击]] [[+ 1层]]","[[{ratio} Spell ATK]] [[+1 stack]]"
+game.abilityDesc.buffStackFormulaPair,"[[{base} + {ratio}×{stat}]] 层","[[{base} + {ratio}×{stat}]] stacks"
+game.abilityDesc.buffStackMissingComposition,"[[每损 {n} 点气血 1 层]]","[[1 stack per {n} missing HP]]"
+game.abilityDesc.buffStackResistanceComposition,"[[1 + {ratio}×双抗]] 层","[[1 + {ratio}×Dual RES]] stacks"
+game.abilityDesc.buffStackSpellFormula,"[[1 + {ratio}×术法攻击]] 层","[[1 + {ratio}×Spell ATK]] stacks"
 game.abilityDesc.castTime,"吟唱 {n} 秒","Cast {n}s"
 game.abilityDesc.chainOnKill,"若击杀目标，余势贯穿至另一名敌人造成同等伤害，至多贯穿{n}次","On kill, excess force chains to another enemy for equal damage, up to {n} times"
+game.abilityDesc.channelingAttackedBuffClause,"引导期间每次受独立攻击获得 1 层 {buff}，持续 {n} 秒","During channeling, gains 1 stack of {buff} for {n}s each time hit by an independent attack"
+game.abilityDesc.consumeBuffExtraDamageClause,"施放时每层 {buff} 在计入其自身增伤后额外提升 [[{ratio}]] 伤害，结算后移除全部 {buff}","On cast, each stack of {buff} grants [[{ratio}]] extra DMG beyond its own bonus, then removes all {buff}"
+game.abilityDesc.consumedShieldStat,"当前护盾","Current Shield"
+game.abilityDesc.cooldownNone,"无冷却","No CD"
 game.abilityDesc.cooldownTime,"冷却 {n} 秒","CD {n}s"
 game.abilityDesc.damageKindElement,"{element}属性{category}伤害","{element} {category} DMG"
 game.abilityDesc.damageKindPlain,"{category}伤害","{category} DMG"
@@ -2476,9 +2493,11 @@ game.abilityDesc.effectBuffAccuracy,"每层命中 +{n}","Accuracy +{n} per stack
 game.abilityDesc.effectBuffAttackPower,"每层物攻 +{n}","Physical ATK +{n} per stack"
 game.abilityDesc.effectBuffCritical,"每层暴击 +{n}","Crit +{n} per stack"
 game.abilityDesc.effectBuffThreatPerSecond,"每秒获得 {n} 最大生命的威胁","Gains Threat equal to {n} Max HP per second"
+game.abilityDesc.effectConsumeShieldDamage,"消耗全部当前护盾，对{target}造成{expr}{damageKind}","Consumes all Current Shield to deal {expr} {damageKind} to {target}"
 game.abilityDesc.effectDamage,"对{target}造成{expr}{damageKind}","Deals {expr} {damageKind} to {target}"
 game.abilityDesc.effectHeal,"为{target}恢复{expr}生命","Restores {expr} HP to {target}"
 game.abilityDesc.effectMultiHit,"对{target}连续斩击{count}次，每次造成{expr}{damageKind}","Strikes {target} {count} times, dealing {expr} {damageKind} each"
+game.abilityDesc.effectShieldMaxHp,"获得 [[{ratio}最大生命]] 的护盾","Gains a Shield equal to [[{ratio} Max HP]]"
 game.abilityDesc.effectThreat,"提升自身威胁值","Increases self Threat"
 game.abilityDesc.effectThreatGain,"引动敌意向己，获得 {n} 点威胁值","Draws enemy aggro, gaining {n} Threat"
 game.abilityDesc.elementWord.earth,"土","Earth"
@@ -2487,20 +2506,27 @@ game.abilityDesc.elementWord.metal,"金","Metal"
 game.abilityDesc.elementWord.water,"水","Water"
 game.abilityDesc.elementWord.wood,"木","Wood"
 game.abilityDesc.hitTargetRef,"命中目标","Hit Target"
+game.abilityDesc.hpCostMaxHp,"气血消耗 {n} 最大生命","HP Cost {n} Max HP"
 game.abilityDesc.hpDrain,"生命汲取 {n}","Lifesteal {n}"
+game.abilityDesc.internalExpInfuse,"修练与战斗所获六维经验按倍率独立灌注各维（非均分）：{dims}","Six-Dimension EXP from cultivation and combat is infused per dimension: {dims}"
+game.abilityDesc.internalExpPerLevel,"参悟每级提升灌注效率 {pct}%","Each mastery level increases infusion efficiency by {pct}%"
+game.abilityDesc.internalExpRest,"其余各维 ×{mult}","other dimensions ×{mult}"
+game.abilityDesc.internalExpUniform,"[[六维全数 ×{mult}]]","[[All Six Dimensions ×{mult}]]"
+game.abilityDesc.internalExpZero,"×0（经验停长）","×0 (EXP halted)"
 game.abilityDesc.level,"等级 {n}","Lv.{n}"
 game.abilityDesc.manaCost,"灵力消耗 {n}","MP Cost {n}"
+game.abilityDesc.maxHpStat,"最大生命","Max HP"
 game.abilityDesc.multiHitEnd,"目标中途死亡则连击停止","Stops if the target dies mid-combo"
 game.abilityDesc.onHitBuffMulti,"并对{target}施加 {buffs}","and applies {buffs} to {target}"
 game.abilityDesc.onHitBuffSimple,"并对{target}施加 {buff}","and applies {buff} to {target}"
-game.abilityDesc.onHitBuffSingle,"并对{target}施加 {composition} 的 {buff}","and applies {composition} of {buff} to {target}"
+game.abilityDesc.onHitBuffSingle,"并对{target}施加 {buff}（{composition}）","and applies {buff} ({composition}) to {target}"
 game.abilityDesc.penetration,"抗性穿透 {n}","RES Penetration {n}"
-game.abilityDesc.ranhunApplyClause,"并对命中目标施加 {composition} 的 {buff}","and applies {composition} of {buff} to hit targets"
+game.abilityDesc.ranhunApplyClause,"并对命中目标施加 {buff}（{composition}）","and applies {buff} ({composition}) to hit targets"
 game.abilityDesc.resetCooldownOnYixingKillClause,"若起手已持有[[移形]]且本次击杀目标，则立即重置冷却且不再施加[[移形]]","If [[Shifting Form]] was active on cast and this skill kills the target, immediately resets CD without reapplying [[Shifting Form]]"
 game.abilityDesc.selfBuffIfNoYixing,"若起手未持有[[移形]]，则自身获得 {buff}","If [[Shifting Form]] is not active on cast, gains {buff}"
 game.abilityDesc.selfBuffMulti,"自身获得 {buffs}","Gains {buffs}"
 game.abilityDesc.selfBuffSimple,"自身获得 {buff}","Gains {buff}"
-game.abilityDesc.selfBuffSingle,"自身获得 {composition} 的 {buff}","Gains {composition} of {buff}"
+game.abilityDesc.selfBuffSingle,"自身获得 {buff}（{composition}）","Gains {buff} ({composition})"
 game.abilityDesc.silence,"沉默 {chance}，持续 {duration} 秒","Silence {chance} for {duration}s"
 game.abilityDesc.stun,"定身 {chance}，持续 {duration} 秒","Stun {chance} for {duration}s"
 game.abilityDesc.threatRatioClause,"威胁获取提升 {n}","Threat generation +{n}"
@@ -2806,8 +2832,18 @@ game.action.secret_art.disassemble.description,"以秘法逆转铸器铭纹，�
 game.action.secret_art.disassemble.name,"装备分解","Gear Disassembly"
 game.action.secret_art.liquefy.description,"以秘法真火萃取物品灵蕴，化为本源灵石。","Refine an item's spiritual essence with secret true fire, distilling it into pure Spirit Stones."
 game.action.secret_art.liquefy.name,"物品化灵","Item Liquefaction"
+game.action.talisman.draw-dingshen.description,"融桃木晶与破碎灵核之微芒落笔成敕，绘就镇锁敌魂、麻痹肢体的定神灵符。","Inscribe an edict with peachwood crystal and shattered spirit-core gleam to craft a Mind-Locking Talisman that binds enemy spirits and numbs their limbs."
+game.action.talisman.draw-dingshen.name,"定神符","Mind-Locking Talisman"
+game.action.talisman.draw-jian.description,"以灵松晶配古旧残魄灵符承载锋锐杀意，取自身精血为引，将凌厉庚金剑芒封入寸纸之中。","Pair spirit-pine crystal with an ancient remnant talisman and seal razor-sharp Metal sword-light into paper with a drop of essence blood."
+game.action.talisman.draw-jian.name,"血剑符","Blood-Sword Talisman"
 game.action.talisman.draw-leiji.description,"以桃木晶为引，朱砂走笔勾勒雷纹，绘成一击即发的木行雷击灵符。","Guided by peachwood crystal, trace cinnabar thunder runes in a single stroke to craft a hair-trigger Wood-element lightning talisman."
 game.action.talisman.draw-leiji.name,"雷击符","Lightning Strike Talisman"
+game.action.talisman.draw-nuyan.description,"采灵松晶与赤红火羽研磨成朱，走笔间星火流窜，绘成焚烧群敌的怒焰灵符。","Grind spirit-pine crystal and crimson fire-feather into vermilion ink to inscribe a Raging Flame Talisman that scorches enemy ranks."
+game.action.talisman.draw-nuyan.name,"怒焰符","Raging Flame Talisman"
+game.action.talisman.draw-shenxing.description,"取桃木晶与破晓晨露调墨，勾画御风神行符纹，成符可助身法迅捷如风。","Blend peachwood crystal with dawn dew to trace wind-riding runes, crafting a Swift-Stride Talisman that hastens movement like the gale."
+game.action.talisman.draw-shenxing.name,"神行符","Swift-Stride Talisman"
+game.action.talisman.draw-yinshen.description,"以灵松晶合伴灵精华调引虚空清气，凝笔绘成敛息匿影、消弭敌意的隐身灵符。","Combine spirit-pine crystal with companion-spirit essence to channel void clarity into a Stealth Talisman that conceals aura and sheds aggro."
+game.action.talisman.draw-yinshen.name,"隐身符","Stealth Talisman"
 game.action.world.travel.description,"沿已规划的山道前往目标地点。","Follow the charted mountain trails toward your destination."
 game.action.world.travel.name,"赶路","Travel"
 game.bar.alchemy,"炼丹物品","Alchemy Items"
@@ -2957,7 +2993,8 @@ game.item.equipment.canglang-vest.description,"整张狼革裁就，动如疾风
 采整块粗韧妖狼外皮缝制的贴身皮甲，质轻且韧，拳脚迅疾。","Cut from a single wolf pelt, swift as a gale.
 A fitted vest stitched from coarse demon-wolf hide, light and supple for rapid strikes."
 game.item.equipment.canglang-vest.label,"苍狼轻裘","Direwolf Light Vest"
-game.item.equipment.changhu-pendant.description,"青云秘晶镇妖魂，气血绵延护道心。\n以追忆·青云古涧所产青云秘晶配古兽灵骨精雕的镇魂玉佩，固本培元，气血法力生生不息。","A soul-calming jade pendant carved from Qingyun Secret Crystals and ancient beast bones, bolstering vitality and mana."
+game.item.equipment.changhu-pendant.description,"青云秘晶镇妖魂，气血绵延护道心。
+以追忆·青云古涧所产青云秘晶配古兽灵骨精雕的镇魂玉佩，固本培元，气血法力生生不息。","A soul-calming jade pendant carved from Qingyun Secret Crystals and ancient beast bones, bolstering vitality and mana."
 game.item.equipment.changhu-pendant.label,"伥虎镇魂佩","Chang Tiger Soul Pendant"
 game.item.equipment.chaoyuan-staff.description,"松芯为杖，云聚朝元。
 引灵松树芯雕琢的长杖，杖头盘旋如祥云聚顶。","Pine heartwood staff, clouds gathering at the crown.
@@ -2995,7 +3032,8 @@ game.item.equipment.ganlu-flask.description,"甘露一滴，枯木回春。
 盛有清晨甘露的小瓷瓶，贴身携带可润养经脉。","A single drop of sweet dew revives withered wood.
 A small porcelain vial holding morning dew; carried close, it gently nourishes the meridians."
 game.item.equipment.ganlu-flask.label,"甘露瓶","Sweet-Dew Vial"
-game.item.equipment.golden-ape-cloak.description,"断界灵魄凝金铠，不动如岳御八荒。\n以断界灵魄晶熔入古道重甲锻成的镇关玄铠，兼修体魄护甲与灵抗屏障，巍然不动。","Heavy bastion armor forged with Boundary Spirit Shards, reinforcing both physical armor and spell resistance."
+game.item.equipment.golden-ape-cloak.description,"断界灵魄凝金铠，不动如岳御八荒。
+以断界灵魄晶熔入古道重甲锻成的镇关玄铠，兼修体魄护甲与灵抗屏障，巍然不动。","Heavy bastion armor forged with Boundary Spirit Shards, reinforcing both physical armor and spell resistance."
 game.item.equipment.golden-ape-cloak.label,"金背撼岳甲","Golden Ape Mountain Armor"
 game.item.equipment.handi-armor.description,"猿骨铸龙脊，狂心御万击。
 以金背巨猿金刚肋骨为主架、嵌狂暴煞心于护心宝镜之重装战铠，坚不可摧，震击反噬。","Ape ribs cast a dragon spine; wild fury withstands ten thousand blows.
@@ -3097,7 +3135,8 @@ game.item.equipment.songfeng-zither.description,"抚弦生松涛，清响入云�
 千年引灵松精雕而成的古琴，抚弦宛如松涛阵阵。","Plucked strings stir pine waves; clear notes drift into high clouds.
 A zither sculpted from millennial Spirit-Guiding Pine, echoing like wind through a pine forest."
 game.item.equipment.songfeng-zither.label,"松风琴","Pine-Wind Zither"
-game.item.equipment.starfall-crown.description,"九霄星核镶玄冠，神识洞彻引天雷。\n以星陨古墟核心玄核精雕而成的紫金道冠，蕴含浩瀚星海灵压，催发术法会心破虚。","A purple-gold crown inlaid with Starfall Astral Cores, amplifying spell power and critical strikes."
+game.item.equipment.starfall-crown.description,"九霄星核镶玄冠，神识洞彻引天雷。
+以星陨古墟核心玄核精雕而成的紫金道冠，蕴含浩瀚星海灵压，催发术法会心破虚。","A purple-gold crown inlaid with Starfall Astral Cores, amplifying spell power and critical strikes."
 game.item.equipment.starfall-crown.label,"星陨镇灵冠","Starfall Spirit Crown"
 game.item.equipment.suma-robe.description,"宽袍麻袖不染尘。
 以粗麻纺织的宽松道袍，宽袖飘逸，不染俗尘。","Wide sleeves of coarse hemp, unstained by worldly dust.
@@ -3215,7 +3254,8 @@ game.item.equipment.tool-zihao-brush.description,"紫毫聚真元，一笔落风
 灵松晶雕琢笔身、火羽残符祭炼毫锋的筑基符笔，蘸墨即通天地灵气，成符极速。","Violet bristles gather true Qi; one stroke summons wind and cloud.
 A Foundation talisman brush with a spirit-pine crystal shaft and feather-talisman bristles that channel ambient Qi at blazing speed."
 game.item.equipment.tool-zihao-brush.label,"紫毫承雷笔","Violet-Tip Thunder Brush"
-game.item.equipment.wuyin-spirit-sword.description,"沉潭剑魄铸青冥，一剑霜寒破九重。\n融雾梦剑冢千载凝魄石重炼的古道灵剑，剑气凛冽如霜，会心一击锋芒无匹。","An ancient spirit sword reforged with Wumeng Sword Soul Stones, unleashing frost-sharp critical strikes."
+game.item.equipment.wuyin-spirit-sword.description,"沉潭剑魄铸青冥，一剑霜寒破九重。
+融雾梦剑冢千载凝魄石重炼的古道灵剑，剑气凛冽如霜，会心一击锋芒无匹。","An ancient spirit sword reforged with Wumeng Sword Soul Stones, unleashing frost-sharp critical strikes."
 game.item.equipment.wuyin-spirit-sword.label,"雾隐青冥剑","Wuyin Azure Spirit Sword"
 game.item.equipment.xingqi-pants.description,"宽裤行气，周天自畅。
 宽大舒适的练功长裤，透气吸汗，利于周天行气。","Loose trousers for smooth Qi flow through every circuit.
@@ -3299,7 +3339,8 @@ game.item.item.black-croc-scale.description,"寒潭镇水鳞，玄甲抗千锋�
 雾梦泽寒潭玄鳄颔下唯一倒生的玄黑护心逆鳞，水火难侵、坚胜精钢。","Cold-pool water-warding scale; dark armor defies a thousand blades.
 The sole inverted heart-guard scale beneath a Wumeng Marsh Black Crocodile's jaw, impervious to water and fire and harder than refined steel."
 game.item.item.black-croc-scale.label,"玄鳄逆鳞","Black-Croc Reverse Scale"
-game.item.item.boundary-spirit-shard.description,"追忆·古道断界通关独占灵晶。\n古关界隙崩裂处沉积的玄金灵魄结晶，质重如山，用于锻造「金背撼岳甲」或作为其强化保护材料。","Clear-exclusive crystal from Memory · Boundary Rift. Used to forge or protect enhancement of Golden Ape Mountain Armor."
+game.item.item.boundary-spirit-shard.description,"追忆·古道断界通关独占灵晶。
+古关界隙崩裂处沉积的玄金灵魄结晶，质重如山，用于锻造「金背撼岳甲」或作为其强化保护材料。","Clear-exclusive crystal from Memory · Boundary Rift. Used to forge or protect enhancement of Golden Ape Mountain Armor."
 game.item.item.boundary-spirit-shard.label,"断界灵魄晶","Boundary Spirit Shard"
 game.item.item.broken-blade.description,"断刃埋沙，杀气未销。
 战场遗迹中出土的古战断刃，虽缺锋芒，却自有一股肃杀戾气。","Broken edge buried in sand, its killing intent undimmed.
@@ -3333,6 +3374,10 @@ game.item.item.dingshen-incense.description,"幽香定神，百艺自通。
 凡间匠师采集静心草木精制的盘香，点燃后香烟凝而不散，使人神清气爽、手眼敏捷，百工技艺动作如飞。","Faint fragrance steadies the mind, making all crafts effortless.
 Coil incense blended by mortal artisans from calming herbs; its lingering smoke sharpens focus and quickens every craft."
 game.item.item.dingshen-incense.label,"定神香","Mind-Steadying Incense"
+game.item.item.dingshen-talisman.description,"黄纸敕令锁神魂。
+古法勾勒锁神咒印的黄纸灵符，祭出直镇敌首泥丸，令其手足麻木、招架滞涩。","Yellow-paper edict locks the spirit soul.
+A yellow-paper talisman inscribed with ancient spirit-locking seals; once cast, it suppresses the foe's mind, numbing limbs and slowing parry."
+game.item.item.dingshen-talisman.label,"定神符","Mind-Locking Talisman"
 game.item.item.dragon-pearl.description,"沉潭锁剑魄，蛟珠蕴真元。
 雾隐剑魄温养百年而生的苍青宝珠，珠内剑意与泽水龙气交融吐纳，乃筑基重宝胚料。","Sunken pool locks sword-soul; flood-dragon pearl holds true Qi.
 A celadon pearl nurtured for a century by mist-veiled sword souls, fusing sword intent with marsh-dragon Qi—a prime Foundation-tier treasure."
@@ -3341,6 +3386,10 @@ game.item.item.fire-feather.description,"灵禽遗赤羽，星火缀翎梢。
 灵禽异鸟身上的赤红翎羽，羽丝流转着点点火光星芒。","Spirit fowl shed crimson plumes, starfire tipping every barb.
 Scarlet plumage from a spirit bird, shimmering with tiny sparks along its vanes."
 game.item.item.fire-feather.label,"火羽","Fire Feather"
+game.item.item.fragment.benglie.description,"碎罡撼坤舆，崩石裂九渊。
+布满裂痕的石刻拓片，隐有土石崩摧之震意。","Shattered astral qi shakes the earth; collapsing stone rends the abyss.
+A cracked stone-carving rubbing faintly pulsing with earth-shattering force."
+game.item.item.fragment.benglie.label,"《迸裂·残卷》","Astral Rupture Fragment"
 game.item.item.fragment.blazing-blast.description,"轰炎一怒焚千里。
 绘有炽烈火纹的朱红古卷，卷轴触手灼热。","A blazing burst scorches a thousand miles.
 An ancient vermilion scroll painted with fierce flame runes, scorching hot to the touch."
@@ -3361,6 +3410,10 @@ game.item.item.fragment.fenxue-gong.description,"燃血为薪，力可崩山。
 散发刺鼻血腥气的赤褐残卷，记载魔道燃血极意，代价惊人。","Burn blood as fuel; gain strength to topple peaks.
 A russet fragment reeking of iron, recording a demonic blood-burning secret art at a steep cost."
 game.item.item.fragment.fenxue-gong.label,"《焚血功·残卷》","Blood-Burning Art Fragment"
+game.item.item.fragment.gangqi-huti.description,"真罡凝金钟，百刃莫能伤。
+兽皮拓印的护体行气散页，触手沉凝温厚。","True astral qi condenses a golden bell, unharmed by a hundred blades.
+A beast-hide rubbing of protective qi-circulation notes, heavy and warm to the touch."
+game.item.item.fragment.gangqi-huti.label,"《罡气护体·残卷》","Astral Barrier Fragment"
 game.item.item.fragment.ganlu.description,"天降甘露，润物无声。
 以清水写就的道门符诀典籍，纸页间隐有露珠滚动不落。","Heaven sends sweet dew, nourishing all in silence.
 A Taoist talisman manual written in pure water, with dewdrops gliding across its pages."
@@ -3429,6 +3482,10 @@ game.item.item.fragment.taunt.description,"一声断喝，万敌回首。
 记载引敌锁神之术的杂家古册，言语乖张奇诡。","One sharp shout turns ten thousand foes' heads.
 An eccentric heterodox scroll detailing arts to provoke foes and lock their attention."
 game.item.item.fragment.taunt.label,"《嘲讽·残卷》","Taunt Fragment"
+game.item.item.fragment.tiangang-duanyue.description,"万击铸天罡，一刀断苍岳。
+沉铁夹页中残存的半幅蓄刀图谱，锋芒内敛而霸气凛然。","Ten thousand blows forge Celestial Astral; a single slash severs the peak.
+Half a blade-channeling chart preserved between iron plates, radiating restrained, overbearing majesty."
+game.item.item.fragment.tiangang-duanyue.label,"《天罡断岳·残卷》","Celestial Mountain Cleave Fragment"
 game.item.item.fragment.tianlei-po.description,"乙木隐霹雳，双雷震四方。
 古雷法秘籍散落一角，指尖轻触犹能感到微微电弧酥麻。","Yin-Wood hides thunderbolts; twin lightning shakes the four quarters.
 A stray corner of an ancient thunder tome that still tingles the fingertips with static."
@@ -3495,6 +3552,10 @@ game.item.item.huiyuan-powder.description,"活血回元，立济危急。
 以草木精华佐凝气草与晨露研制的清润药散，入腹即引动周身生机，刹那间倍增自愈之力以固本回元。","Quicken blood and restore origin in immediate peril.
 A refreshing medicinal powder crafted from herbal essence, Qi-Condensing Grass, and morning dew; once taken, it multiplies natural vitality in an instant."
 game.item.item.huiyuan-powder.label,"回元散","Vitality-Restoring Powder"
+game.item.item.jian-talisman.description,"饮血为引，符出剑鸣。
+以自身精血为引的杀伐灵符，祭出时符纸化作白虹剑芒，精血催锋，一击洞穿金铁。","Guided by essence blood, the talisman sings like a drawn sword.
+A lethal talisman catalyzed by one's own essence blood, transforming into a white-rainbow sword ray that pierces metal and stone."
+game.item.item.jian-talisman.label,"血剑符","Blood-Sword Talisman"
 game.item.item.xumai-balm.description,"续筋接脉，生机勃发。
 江湖医家以浓炼草木精华配狼皮胶与晨露慢火熬就的赤玉药膏，危机之际骤然激发气血自愈潜能。","Mend sinews and reconnect meridians as vitality bursts forth.
 A crimson-jade balm simmered by master healers from concentrated herbal essence, wolf-hide gelatin, and morning dew, igniting natural self-healing in crisis."
@@ -3535,6 +3596,10 @@ game.item.item.ningxue-grass.description,"幽谷凝气，叶脉含朱。
 生长在深山背阴处的暗红草药，叶脉如血丝交织，触之温润微凉。","Deep in shadowed valleys, crimson-veined leaves gather Qi.
 A dark red herb growing on shaded mountain slopes. Its veins intertwine like threads of blood, cool yet gentle to the touch."
 game.item.item.ningxue-grass.label,"凝气草","Qi-Condensing Grass"
+game.item.item.nuyan-talisman.description,"赤符焚空降火云。
+揉入灵禽赤羽精粹绘成的烈焰灵符，祭出后漫天火雨覆压敌群，引燃蚀骨业火。","Crimson talisman burns the sky, bringing down clouds of fire.
+A blazing talisman drawn with spirit-bird fire-feather essence, raining searing flames across all enemies."
+game.item.item.nuyan-talisman.label,"怒焰符","Raging Flame Talisman"
 game.item.item.peach-wood-crystal.description,"桃木凝晶琥珀光。
 自百年老桃木中淬炼凝结的琥珀状灵晶，木香淡雅，通体晶莹。","Ancient peach wood condenses into amber radiance.
 A translucent amber spirit crystal refined from century-old peach wood, exuding a delicate, calming fragrance."
@@ -3551,7 +3616,8 @@ game.item.item.qingling-incense.description,"青木凝芯，神通灵犀。
 以道门百年青灵木芯配以清心灵露凝练的上乘线香，香气通灵彻髓，助叩关修士神识清澈、真气流转极速。","Azure wood core awakens the spirit to keen clarity.
 Fine stick incense crafted from century-old azure spirit-wood heart and mind-clearing dew. Its fragrance pierces the marrow, sharpening Divine Sense and accelerating True Qi flow during breakthroughs."
 game.item.item.qingling-incense.label,"青灵香","Qingling Incense"
-game.item.item.qingyun-secret-crystal.description,"追忆·青云古涧通关独占灵晶。\n自云海灵涧深脉凝结的澄澈青晶，灵韵醇厚，用于锻造「伥虎镇魂佩」或作为其强化保护材料。","Clear-exclusive crystal from Memory · Qingyun Gorge. Used to forge or protect enhancement of Chang Tiger Soul Pendant."
+game.item.item.qingyun-secret-crystal.description,"追忆·青云古涧通关独占灵晶。
+自云海灵涧深脉凝结的澄澈青晶，灵韵醇厚，用于锻造「伥虎镇魂佩」或作为其强化保护材料。","Clear-exclusive crystal from Memory · Qingyun Gorge. Used to forge or protect enhancement of Chang Tiger Soul Pendant."
 game.item.item.qingyun-secret-crystal.label,"青云秘晶","Qingyun Secret Crystal"
 game.item.item.refined-copper.description,"地火炼赤铜，精纯流金泽。
 赤铜经地火淬炼出的赤金铜精，光泽流转，致密纯正。","Earthfire tempers crimson copper into flowing gold.
@@ -3581,6 +3647,10 @@ game.item.item.shengji-balm.description,"金创生肌，肉芽速生。
 江湖名医以世俗奇药调配的暗青药膏，敷于创口可止血收口，凝结气罡防护周全。","Mends torn flesh and knits new sinew in haste.
 A dark-green salve compounded by renowned mortal physicians. Applied to wounds, it stanches bleeding and condenses a protective Qi barrier."
 game.item.item.shengji-balm.label,"生肌膏","Flesh-Knitting Balm"
+game.item.item.shenxing-talisman.description,"符贴双足起清风。
+以晨露调和朱砂绘就的轻身灵符，激发后清风缠足，身法出手迅捷轻灵。","Clear wind rises beneath talisman-bound steps.
+A swiftness talisman painted with dawn dew and cinnabar, wrapping the feet in wind to quicken movement and strikes."
+game.item.item.shenxing-talisman.label,"神行符","Swift-Stride Talisman"
 game.item.item.shunqi-pill.description,"丸转清凉顺气脉。
 圆润微润的暗黄药丸，气味清凉醒脑。","A cool, soothing pellet that smooths the Qi channels.
 A smooth, slightly moist dark-yellow pill with a crisp, refreshing scent."
@@ -3593,7 +3663,8 @@ game.item.item.spirit-pine-crystal.description,"松芯凝翠藏灵风。
 引灵松树芯灵髓凝出的青翠松晶，晶莹透亮，内含一缕清灵松风。","Emerald pine heart crystallizes a breath of spirit wind.
 A translucent green crystal condensed from the core marrow of a Spirit-Drawing Pine, sealing a wisp of pure mountain breeze inside."
 game.item.item.spirit-pine-crystal.label,"灵松晶","Spirit-Pine Crystal"
-game.item.item.starfall-astral-core.description,"追忆·星陨古墟通关独占奇珍。\n天外陨星落入古墟凝炼出的紫金玄核，星辉不息，用于锻造「星陨镇灵冠」或作为其强化保护材料。","Clear-exclusive core from Memory · Starfall Ruin. Used to forge or protect enhancement of Starfall Spirit Crown."
+game.item.item.starfall-astral-core.description,"追忆·星陨古墟通关独占奇珍。
+天外陨星落入古墟凝炼出的紫金玄核，星辉不息，用于锻造「星陨镇灵冠」或作为其强化保护材料。","Clear-exclusive core from Memory · Starfall Ruin. Used to forge or protect enhancement of Starfall Spirit Crown."
 game.item.item.starfall-astral-core.label,"星陨玄核","Starfall Astral Core"
 game.item.item.storage-bag.broken.description,"岁月磨蚀的低阶储物袋，袋口符印残缺，内有乾坤封存。
 使用后可尝试破除残余封禁，获取封存于其中的灵石、功德与珍稀机缘。","A low-grade storage pouch worn by the years, its mouth-seal frayed yet still holding a pocket space within.
@@ -3605,6 +3676,10 @@ game.item.item.tianlei-formation-disk.description,"雷殛隐阵方寸间。
 雷击木精雕的八角阵盘，铭刻引雷符纹。阵起之时，敌遭重创必招天雷反噬，唯施阵者须常注法力维系。","Heavenly thunder slumbers within an octagonal array.
 An octagonal disk finely carved from lightning-struck wood and etched with thunder-drawing runes. Once active, heavily wounded foes suffer heavenly lightning backlash, though the caster must continually channel MP to sustain it."
 game.item.item.tianlei-formation-disk.label,"天雷阵盘","Heavenly Thunder Formation Disk"
+game.item.item.tome.benglie.description,"碎罡撼坤舆，崩石裂九渊。
+记载以血催罡、自震护盾化作灭敌崩岩之凶悍体修杀招。","Shattered astral qi shakes the earth; collapsing stone rends the abyss.
+Records a fierce body-refining killer technique that fuels astral force with blood and detonates one's shield into crushing rock."
+game.item.item.tome.benglie.label,"《迸裂秘籍》","Astral Rupture Tome"
 game.item.item.tome.blazing-blast.description,"轰炎一怒焚千里。
 绘有炽烈火纹的朱红古卷，卷轴触手灼热。","A single burst of fury scorches a thousand li.
 A crimson scroll painted with roaring flame motifs, searing hot to the touch."
@@ -3625,6 +3700,10 @@ game.item.item.tome.fenxue-gong.description,"燃血为薪，力可崩山。
 散发刺鼻血腥气的赤褐残卷，记载魔道燃血极意，代价惊人。","Burn blood as fuel to gain strength that topples mountains.
 A tattered russet scroll reeking of pungent blood, chronicling a demonic blood-burning art with a terrifying price."
 game.item.item.tome.fenxue-gong.label,"《焚血功秘籍》","Bloodburn Tome"
+game.item.item.tome.gangqi-huti.description,"真罡凝金钟，百刃莫能伤。
+炼体宗门外放护身真罡之秘传图录，字画雄浑敦厚，重若山岳。","True astral qi condenses a golden bell, unharmed by a hundred blades.
+A secret body-refining manual on projecting protective astral qi, written with mountain-heavy strokes."
+game.item.item.tome.gangqi-huti.label,"《罡气护体秘籍》","Astral Barrier Tome"
 game.item.item.tome.ganlu.description,"天降甘露，润物无声。
 以清水写就的道门符诀典籍，纸页间隐有露珠滚动不落。","Heaven sends sweet dew to nourish all things in silence.
 A Daoist talismanic manual written with clear water; droplets seem to roll endlessly across its pages without ever falling."
@@ -3693,6 +3772,10 @@ game.item.item.tome.taunt.description,"一声断喝，万敌回首。
 记载引敌锁神之术的杂家古册，言语乖张奇诡。","One sharp shout turns ten thousand foes around.
 An eccentric, miscellaneous scroll detailing the art of baiting enemies and locking their focus."
 game.item.item.tome.taunt.label,"《嘲讽秘籍》","Taunt Tome"
+game.item.item.tome.tiangang-duanyue.description,"万击铸天罡，一刀断苍岳。
+古刀宗镇派霸刀总纲，讲求立身万军之中受刃养势，刀落之时山河俱断。","Ten thousand blows forge Celestial Astral; a single slash severs the peak.
+A grand saber manual of an ancient sect, teaching one to weather myriad blades to build momentum before cleaving mountains in one stroke."
+game.item.item.tome.tiangang-duanyue.label,"《天罡断岳秘籍》","Celestial Mountain Cleave Tome"
 game.item.item.tome.tianlei-po.description,"乙木隐霹雳，双雷震四方。
 记载引动木系神雷并附带麻痹之力的古雷法全本，雷纹在纸面游走不绝。","Wood-born thunderclaps shake all four quarters with twin bolts.
 A complete ancient thunder-law text summoning Wood-aligned divine lightning with paralyzing force; arcs of lightning course endlessly across its pages."
@@ -3735,7 +3818,8 @@ A Qi-condensing spirit pill etched with fine purple striations and wreathed in a
 game.item.item.tongmai-pill.label,"通脉丹","Meridian-Clearing Pill"
 game.item.item.water-spirit-core.description,"潮汐之灵体内凝聚的纯净水精灵核，触手温润冰凉，蕴含微弱潮汐灵力。","A pure Water-essence core condensed inside a Tide Spirit. Smooth and cool to the touch, it holds a faint pulse of tidal spirit power."
 game.item.item.water-spirit-core.label,"水灵原核","Water Spirit Core"
-game.item.item.wumeng-sword-soul.description,"追忆·雾梦剑冢通关独占奇珍。\n沉潭千载古剑剑意汇聚凝结而成的青冥剑魄石，寒锋凛然，用于锻造「雾隐青冥剑」或作为其强化保护材料。","Clear-exclusive stone from Memory · Wumeng Sword Tomb. Used to forge or protect enhancement of Wuyin Azure Spirit Sword."
+game.item.item.wumeng-sword-soul.description,"追忆·雾梦剑冢通关独占奇珍。
+沉潭千载古剑剑意汇聚凝结而成的青冥剑魄石，寒锋凛然，用于锻造「雾隐青冥剑」或作为其强化保护材料。","Clear-exclusive stone from Memory · Wumeng Sword Tomb. Used to forge or protect enhancement of Wuyin Azure Spirit Sword."
 game.item.item.wumeng-sword-soul.label,"剑冢凝魄石","Wumeng Sword Soul Stone"
 game.item.item.xuesha-formation-disk.description,"煞气滔滔噬生机。
 浸透凶兽精血的森冷骨盘，以自身生机气血为引展开血海之阵，敌受创则煞气崩裂直刺其魄，并反哺自身。","Surging baleful Qi devours the living.
@@ -3745,6 +3829,10 @@ game.item.item.yinlingsong-wood.description,"绝壁生苍松，引风聚灵韵�
 扎根于绝壁云海间的苍劲古松，松针苍翠，自生引聚清风灵韵之势。","A gnarled pine clinging to sheer cliffs gathers wind and spirit aura.
 A weathered pine rooted amid cliffside cloud-seas, its evergreen needles naturally drawing pure breezes and spiritual essence."
 game.item.item.yinlingsong-wood.label,"引灵松","Spirit-Drawing Pine"
+game.item.item.yinshen-talisman.description,"敛息匿影遁虚空。
+以伴灵清露调墨秘制的匿踪灵符，贴身激发即可隐去周身气机形迹，令群敌无从锁定。","Conceal breath and vanish into the void.
+A stealth talisman brewed with companion-spirit clear dew, hiding one's aura and presence from enemy lock-on."
+game.item.item.yinshen-talisman.label,"隐身符","Stealth Talisman"
 game.item.item.zhixue-powder.description,"草木凝朱粉，敷之血自宁。
 由草木研磨而成的暗红药粉，药性辛温，微带草木清气。","Herbs ground to crimson dust stanch the flow of blood.
 A dark-red herbal powder, pungent and warming, carrying a faint scent of mountain flora."
@@ -4864,8 +4952,17 @@ market.effect.restoreHpRegenRatioHint,"按当前战时有效每5秒生命自动�
 market.effect.restoreHpRegenRatioValue,"{percent}% 自动回血","{percent}% HP Regen"
 market.effect.restoreMp,"即时恢复灵力","Instant MP Restore"
 market.effect.strikeCost,"祭出消耗灵力","Cast MP Cost"
+market.effect.strikeCostHp,"祭出消耗当前气血","Cast Current HP Cost"
 market.effect.strikeDamage,"祭出{element}伤害","Cast {element} DMG"
 market.effect.strikeDamageFormula,"灵力 {mana}% + 术攻 {ap}%","{mana}% MP + {ap}% Spell ATK"
+market.effect.strikeDebuffApply,"祭出镇魂减益","Cast Spirit-Lock Debuff"
+market.effect.strikeDebuffValue,"{name} ×{stacks} 层（{seconds}秒）","{name} ×{stacks} ({seconds}s)"
+market.effect.strikePhysDamage,"祭出{element}物理伤害","Cast {element} Physical DMG"
+market.effect.strikePhysDamageFormula,"物攻 {ad}% + {flat}","{ad}% Phys ATK + {flat}"
+market.effect.strikePhysDamageFormulaHp,"物攻 {ad}% + {flat} + 气血 {hp}%","{ad}% Phys ATK + {flat} + {hp}% HP"
+market.effect.strikeRanhunApply,"祭出群体灼烧","Cast AoE Burn"
+market.effect.strikeRanhunFormula,"术攻 {ap}% + {base} 层","{ap}% Spell ATK + {base} stacks"
+market.effect.strikeRanhunFormulaLive,"术攻 {ap}% + {base} 层（当前 {cur} 层）","{ap}% Spell ATK + {base} stacks (Current: {cur})"
 market.effect.tenacityFlat,"控制韧性 +{n}","Tenacity +{n}"
 market.effect.threatBonus,"额外威胁值 +{n}%","Bonus Threat +{n}%"
 market.effect.threatPerSecondMaxHp,"每秒获得相当于最大生命 {n} 的威胁值","Gain Threat equal to {n} Max HP /s"
@@ -5313,7 +5410,7 @@ social.dungeon.tiliShortBadge,"体力不足 · 自动助战","Low Tili · Auto A
 social.field.activity,"目标","Goal"
 social.field.anyNode,"不限","Any"
 social.field.anyRegion,"不限","Any"
-social.field.difficulty,"难度","Difficulty"
+social.field.difficulty,"等阶","Tier"
 social.field.dungeon,"追忆副本","Memory Dungeon"
 social.field.dungeonRepeat,"挑战次数","Challenges"
 social.field.dungeonRepeatCount,"{count} 次","{count} Times"
@@ -5378,6 +5475,9 @@ social.guide.kaomoji.joy,"喜悦","Joy"
 social.guide.kaomoji.surprise,"惊讶","Shock"
 social.guide.likeBtn,"推荐","Recommend"
 social.guide.likedBtn,"已推荐","Recommended"
+social.guide.linggenBadge,"五行灵根","Five-Element Spiritual Root"
+social.guide.linggenFooter,"同系属性伤害满值 +25% · 同系属性减伤满值 20%","Same-element DMG up to +25% · Same-element DMG Reduction up to 20%"
+social.guide.linggenTitle,"{element}灵根","{element} Spiritual Root"
 social.guide.listPlaceholder,"要点条目","List item"
 social.guide.livePreview,"实时排版预览","Live Preview"
 social.guide.loadFailed,"攻略加载失败，请稍后重试","Failed to load guides, please retry"
@@ -5605,8 +5705,10 @@ social.zongmen.transfer,"移交宗主","Transfer Leadership"
 social.zongmen.transferConfirm,"确认将宗主移交给「{name}」？你将成为副宗主。","Transfer Sect Master to ""{name}""? You will become Vice Sect Master."
 combat.trigger.buff.buff.cantian-jueyi,"参天决意","Sky-Reaching Resolve"
 combat.trigger.buff.buff.jianjue,"坚决","Resolute"
+combat.trigger.buff.buff.jianyi,"剑意","Sword Intent"
 combat.trigger.buff.cantianJueyi,"参天决意","Sky-Reaching Resolve"
 combat.trigger.buff.jianjue,"坚决","Resolute"
+combat.trigger.buff.jianyi,"剑意","Sword Intent"
 market.aside.equipmentPassive,"专属特效","Signature Effect"
 market.effect.badgeCantianDamage,"群体震击","AoE Shockwave"
 market.effect.badgeDefensePostRatio,"物理护甲","Physical Armor"

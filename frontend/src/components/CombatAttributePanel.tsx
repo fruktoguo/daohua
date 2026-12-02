@@ -1,5 +1,5 @@
 import { memo, useState } from 'react'
-import { resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
+import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { PillStatLabel, type PillTone } from './PillLabel'
 import { resolveEquippedTraitViews } from '../game/combatConstants'
 import { sortEquippedItemsBySlot } from '../game/equipmentOrder'
@@ -469,7 +469,7 @@ const UnitLoadoutSection = memo(function UnitLoadoutSection({
               const iconUrl = resolveItemIconUrl(slot.abilityId)
               const level = Math.max(1, Math.floor(slot.level))
               // 丝带文案与已学功法目录同口径：非无属性优先元素名，否则按功法大类。
-              const abilityName = resolveEntityName(t, 'ability', slot.abilityId, ability?.name)
+              const abilityName = resolveLocalizedEntityName(t, 'ability', slot.abilityId, ability?.name)
               const ribbonLabel = ability?.element && ability.element !== 'none'
                 ? t(`combat.encounter.element.${ability.element}`)
                 : formatAbilityCategory(ability?.category)

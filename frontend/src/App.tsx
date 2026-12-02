@@ -384,8 +384,8 @@ const CombatActionPhaseProgress = memo(function CombatActionPhaseProgress({
 const CombatActionProgress = memo(function CombatActionProgress({ entry }: { entry: QueueEntry }): React.JSX.Element {
   const t = useT()
   const expedition = entry.expedition
-  const combatResources = useGameStore(state => state.combatResources)
-  const combatAttributes = useGameStore(state => state.combatAttributes)
+  const resourceMaxHitpoints = useGameStore(state => state.combatResources?.maxHitpoints)
+  const attributeMaxHitpoints = useGameStore(state => state.combatAttributes?.maxHitpoints)
   // 斗法回放相位同样展示双方实时气血；duel-pending 等其余阶段走通用相位进度。
   if (expedition && expedition.phase !== 'combat' && expedition.phase !== 'duel') {
     const phaseEntry: QueueEntry = {
@@ -398,7 +398,7 @@ const CombatActionProgress = memo(function CombatActionProgress({ entry }: { ent
 
   // 己方上限取自战斗资源分段；敌方总量为同波全体敌人当前/最大血量之和（上限走 wire 常驻标量），
   // 斗法相位取回放载荷中的对手镜像血量。
-  const playerMax = Math.max(1, combatResources?.maxHitpoints ?? combatAttributes?.maxHitpoints ?? 1)
+  const playerMax = Math.max(1, resourceMaxHitpoints ?? attributeMaxHitpoints ?? 1)
   const playerValue = Math.max(0, Math.min(playerMax, expedition?.playerHitpoints ?? playerMax))
   let enemyValue = 0
   let enemyMax = 0

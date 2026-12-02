@@ -39,7 +39,7 @@ const UNKNOWN_NAME_KEYS = {
 export type EntityNameKind = keyof typeof UNKNOWN_NAME_KEYS
 
 /** 根据实体类别与 ID 推导对应的标准 i18n 名称词条键 */
-function entityI18nNameKey(kind: EntityNameKind | 'encounter', id: string): string | undefined {
+function entityI18nNameKey(kind: EntityNameKind | 'encounter' | 'dungeon', id: string): string | undefined {
   if (!id) return undefined
   switch (kind) {
     case 'item':
@@ -53,12 +53,18 @@ function entityI18nNameKey(kind: EntityNameKind | 'encounter', id: string): stri
       return `game.building.${id}.name`
     case 'encounter':
       return `game.encounter.${id}.name`
+    case 'dungeon':
+      return `game.dungeon.${id}.name`
     case 'enemy':
       return `game.monster.${id}.name`
     case 'location':
       return id.startsWith('map.') ? `game.map.${id}.name` : `game.node.${id}.name`
     case 'buff':
       return `combat.trigger.buff.${id.startsWith('buff.') ? id.slice(5) : id}`
+    case 'trait':
+      return `game.trait.${id}.name`
+    case 'mechanic':
+      return `game.mechanic.${id}.name`
     default:
       return undefined
   }
@@ -74,14 +80,14 @@ export function resolveEntityName(t: TFunction, kind: EntityNameKind, id: string
  */
 export function resolveLocalizedEntityName(
   t: TFunction,
-  kind: EntityNameKind | 'encounter',
+  kind: EntityNameKind | 'encounter' | 'dungeon',
   id: string,
   ...candidates: (string | null | undefined)[]
 ): string {
   const key = entityI18nNameKey(kind, id)
   const hasTranslationFn = (i18n as { hasTranslation?: (k: string) => boolean }).hasTranslation
   const i18nCandidate = key && (!hasTranslationFn || hasTranslationFn(key)) ? t(key) : undefined
-  const fallbackKind: EntityNameKind = kind === 'encounter' ? 'location' : kind
+  const fallbackKind: EntityNameKind = kind === 'encounter' || kind === 'dungeon' ? 'location' : kind
   if (isExternalLocaleActive()) {
     return resolveEntityName(t, fallbackKind, id, i18nCandidate, ...candidates)
   }

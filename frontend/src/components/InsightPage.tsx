@@ -49,6 +49,10 @@ type InsightTab = 'roots' | 'foundation' | 'combat' | 'technique' | 'biography' 
 /** 根基模块二级子 Tab 标识 (六维灵根与基础属性乘区) */
 type RootsSubTab = 'sixDimensions' | 'baseAttributes' | 'linggen'
 
+const EMPTY_BUFFS: NonNullable<ReturnType<typeof useGameStore.getState>['buffs']> = []
+const EMPTY_ABILITY_SLOTS: NonNullable<NonNullable<ReturnType<typeof useGameStore.getState>['combat']>['abilitySlots']> = []
+const EMPTY_EXPERIENCES: Readonly<Record<string, number>> = {}
+
 /**
  * 角色内视修行总览主页面 (InsightPage)
  *
@@ -79,14 +83,29 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const name = useGameStore(state => state.name)
   const stats = useGameStore(state => state.stats)
   const isPendingBreakthrough = useGameStore(state => state.isPendingBreakthrough)
-  const loadout = useGameStore(state => state.combat)
-  const attributes = useGameStore(state => state.combatAttributes)
-  const buffs = useGameStore(state => state.buffs)
-  const inventory = useGameStore(state => state.inventory)
+  const staminaRawLevel = useGameStore(state => state.combat?.staminaLevel)
+  const meridiansRawLevel = useGameStore(state => state.combat?.meridiansLevel)
+  const boneRawLevel = useGameStore(state => state.combat?.boneLevel)
+  const attackRawLevel = useGameStore(state => state.combat?.attackLevel)
+  const consciousnessRawLevel = useGameStore(state => state.combat?.consciousnessLevel)
+  const agilityRawLevel = useGameStore(state => state.combat?.agilityLevel)
+  const staminaRawExp = useGameStore(state => state.combat?.staminaExp)
+  const meridiansRawExp = useGameStore(state => state.combat?.meridiansExp)
+  const boneRawExp = useGameStore(state => state.combat?.boneExp)
+  const attackRawExp = useGameStore(state => state.combat?.attackExp)
+  const consciousnessRawExp = useGameStore(state => state.combat?.consciousnessExp)
+  const agilityRawExp = useGameStore(state => state.combat?.agilityExp)
+  const techniqueExperiences = useGameStore(state => activeTab === 'technique' ? state.combat?.techniqueExperiences : undefined)
+  const combatAbilitySlots = useGameStore(state => activeTab === 'combat' ? state.combat?.abilitySlots : undefined)
+  const combatEquipment = useGameStore(state => activeTab === 'combat' ? state.combat?.equipment : undefined)
+  const combatAbilityExperiences = useGameStore(state => activeTab === 'combat' ? state.combat?.abilityExperiences : undefined)
+  const attributes = useGameStore(state => activeTab === 'combat' ? state.combatAttributes : null)
+  const buffs = useGameStore(state => activeTab === 'combat' ? state.buffs : EMPTY_BUFFS)
   // 逆命丹持有量：逆天改命时可选消耗，把底蕴成本从 25% 降到 5%。
-  const reverseFatePillCount = useMemo(
-    () => inventory.reduce((total, item) => item.itemId === 'item.reverse-fate-pill' ? total + item.amount : total, 0),
-    [inventory],
+  const reverseFatePillCount = useGameStore(state =>
+    isHeavenGateModalOpen
+      ? state.inventory.reduce((total, item) => item.itemId === 'item.reverse-fate-pill' ? total + item.amount : total, 0)
+      : 0,
   )
 
   // 境界计算体系 (大境界 · 境界阶段 · 小境界)
@@ -128,12 +147,12 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   // 六维根基换算定义 (横向展示：数值胶囊 + 属性加成胶囊列表)
   // 文本统一从 insight.root.* 词典取，经验进度按原始等级结算，右侧衍生加成按「原始点数 + 根基向上取整加成」有效值结算
   const dimensions = useMemo(() => {
-    const staminaLevel = Math.floor(Math.max(0, loadout?.staminaLevel ?? DEFAULT_ROOT_ATTRIBUTE_POINTS)) // 体魄
-    const meridiansLevel = Math.floor(Math.max(0, loadout?.meridiansLevel ?? DEFAULT_ROOT_ATTRIBUTE_POINTS)) // 经脉
-    const boneLevel = Math.floor(Math.max(0, loadout?.boneLevel ?? DEFAULT_ROOT_ATTRIBUTE_POINTS)) // 根骨
-    const strengthLevel = Math.floor(Math.max(0, loadout?.attackLevel ?? DEFAULT_ROOT_ATTRIBUTE_POINTS)) // 力道
-    const consciousnessLevel = Math.floor(Math.max(0, loadout?.consciousnessLevel ?? DEFAULT_ROOT_ATTRIBUTE_POINTS)) // 神识
-    const agilityLevel = Math.floor(Math.max(0, loadout?.agilityLevel ?? DEFAULT_ROOT_ATTRIBUTE_POINTS)) // 身法
+    const staminaLevel = Math.floor(Math.max(0, staminaRawLevel ?? DEFAULT_ROOT_ATTRIBUTE_POINTS)) // 体魄
+    const meridiansLevel = Math.floor(Math.max(0, meridiansRawLevel ?? DEFAULT_ROOT_ATTRIBUTE_POINTS)) // 经脉
+    const boneLevel = Math.floor(Math.max(0, boneRawLevel ?? DEFAULT_ROOT_ATTRIBUTE_POINTS)) // 根骨
+    const strengthLevel = Math.floor(Math.max(0, attackRawLevel ?? DEFAULT_ROOT_ATTRIBUTE_POINTS)) // 力道
+    const consciousnessLevel = Math.floor(Math.max(0, consciousnessRawLevel ?? DEFAULT_ROOT_ATTRIBUTE_POINTS)) // 神识
+    const agilityLevel = Math.floor(Math.max(0, agilityRawLevel ?? DEFAULT_ROOT_ATTRIBUTE_POINTS)) // 身法
 
     const staminaBonus = resolveGenjiBonusPoints(staminaLevel, genjiPoints)
     const meridiansBonus = resolveGenjiBonusPoints(meridiansLevel, genjiPoints)
@@ -170,7 +189,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         level: staminaLevel,
         genjiBonus: staminaBonus,
         effectiveLevel: effStamina,
-        progress: getProgress(staminaLevel, loadout?.staminaExp),
+        progress: getProgress(staminaLevel, staminaRawExp),
         bonuses: [
           { value: `${Math.floor(effStamina)}% +${Math.floor(effStamina * 12)}`, tone: 'emerald' as PillTone },
           { value: `${Math.floor(effStamina)}% +${Math.floor(effStamina)}`, tone: 'bronze' as PillTone },
@@ -183,7 +202,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         level: meridiansLevel,
         genjiBonus: meridiansBonus,
         effectiveLevel: effMeridians,
-        progress: getProgress(meridiansLevel, loadout?.meridiansExp),
+        progress: getProgress(meridiansLevel, meridiansRawExp),
         bonuses: [
           { value: `${Math.floor(effMeridians)}% +${Math.floor(effMeridians * 7)}`, tone: 'cyan' as PillTone },
           { value: `${Math.floor(effMeridians)}% +${Math.floor(effMeridians)}`, tone: 'violet' as PillTone },
@@ -196,7 +215,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         level: boneLevel,
         genjiBonus: boneBonus,
         effectiveLevel: effBone,
-        progress: getProgress(boneLevel, loadout?.boneExp),
+        progress: getProgress(boneLevel, boneRawExp),
         bonuses: [
           { value: `${Math.floor(effBone)}% +${Math.floor(effBone * 12)}`, tone: 'amber' as PillTone },
           { value: `${Math.floor(effBone)}% +${Math.floor(effBone * 7)}`, tone: 'silver' as PillTone },
@@ -209,7 +228,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         level: strengthLevel,
         genjiBonus: strengthBonus,
         effectiveLevel: effStrength,
-        progress: getProgress(strengthLevel, loadout?.attackExp),
+        progress: getProgress(strengthLevel, attackRawExp),
         bonuses: [
           { value: `${Math.floor(effStrength)}% +${Math.floor(effStrength)}`, tone: 'crimson' as PillTone },
           { value: `${Math.floor(effStrength)}% +${Math.floor(effStrength)}`, tone: 'slate' as PillTone },
@@ -222,7 +241,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         level: consciousnessLevel,
         genjiBonus: consciousnessBonus,
         effectiveLevel: effConsciousness,
-        progress: getProgress(consciousnessLevel, loadout?.consciousnessExp),
+        progress: getProgress(consciousnessLevel, consciousnessRawExp),
         bonuses: [
           { value: `${Math.floor(effConsciousness * 2)}% +${Math.floor(effConsciousness * 2)}`, tone: 'purple' as PillTone },
           { value: `${Math.floor(effConsciousness)}% +${Math.floor(effConsciousness)}`, tone: 'sky' as PillTone },
@@ -234,7 +253,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         level: agilityLevel,
         genjiBonus: agilityBonus,
         effectiveLevel: effAgility,
-        progress: getProgress(agilityLevel, loadout?.agilityExp),
+        progress: getProgress(agilityLevel, agilityRawExp),
         bonuses: [
           { value: `${Math.floor(effAgility)}% +${Math.floor(effAgility)}`, tone: 'teal' as PillTone },
           { value: `${Math.floor(effAgility)}% +${Math.floor(effAgility)}`, tone: 'muted' as PillTone },
@@ -243,18 +262,18 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       },
     ]
   }, [
-    loadout?.attackLevel,
-    loadout?.boneLevel,
-    loadout?.meridiansLevel,
-    loadout?.staminaLevel,
-    loadout?.agilityLevel,
-    loadout?.consciousnessLevel,
-    loadout?.attackExp,
-    loadout?.boneExp,
-    loadout?.meridiansExp,
-    loadout?.staminaExp,
-    loadout?.agilityExp,
-    loadout?.consciousnessExp,
+    attackRawLevel,
+    boneRawLevel,
+    meridiansRawLevel,
+    staminaRawLevel,
+    agilityRawLevel,
+    consciousnessRawLevel,
+    attackRawExp,
+    boneRawExp,
+    meridiansRawExp,
+    staminaRawExp,
+    agilityRawExp,
+    consciousnessRawExp,
     genjiPoints,
   ])
 
@@ -337,7 +356,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
 
   // 七项生活技艺：等级/经验进度复用修为曲线前 30 级线性削减的技艺曲线（0 级起步），每级提供对应技艺行动 5% 速度加成
   const techniques = useMemo(() => {
-    const experiences = loadout?.techniqueExperiences ?? {}
+    const experiences = techniqueExperiences ?? EMPTY_EXPERIENCES
     const tones: Record<string, PillTone> = {
       alchemy: 'emerald',
       forging: 'crimson',
@@ -371,7 +390,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         },
       }
     })
-  }, [loadout?.techniqueExperiences, t])
+  }, [techniqueExperiences, t])
 
   // 0. 当前境界基础属性底座 (Base Flat · 乘区一)
   const basePool = useMemo(() => calculateBaseAttributes(stats.experience ?? 0, stats.realmLevel), [stats.realmLevel, stats.experience])
@@ -379,10 +398,14 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   // 斗法战斗属性：直接渲染服务端权威终值 (combat.attributes)，与战场单位详情弹窗共用同一面板
 
   // 4. 生平记录 (斩妖为怪物击败数，破敌严格为斗法击败玩家数，败走为败退次数，苦修为修炼时长，全部向下取整)
-  const duel = useGameStore(state => state.duel)
+  const duelPlayersDefeated = useGameStore(state =>
+    activeTab === 'biography' && state.duel
+      ? Math.floor((state.duel.reports ?? []).reduce((sum, report) => sum + report.duelWins, 0))
+      : null,
+  )
   const biographyData = useMemo(() => {
     const totalMonsters: number = Math.floor(stats.combatEnemiesDefeated ?? 0.0)
-    const playersDefeated: number = Math.floor((duel?.reports ?? []).reduce((sum, report) => sum + report.duelWins, 0))
+    const playersDefeated: number = duelPlayersDefeated ?? 0
     const totalDefeats: number = Math.floor(stats.combatLosses ?? 0.0)
     const cultivationSeconds: number = Math.floor(stats.cultivationSeconds ?? 0.0)
     const cultivationHours: number = Math.floor(cultivationSeconds / 3600.0)
@@ -398,7 +421,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     stats.combatEnemiesDefeated,
     stats.combatLosses,
     stats.cultivationSeconds,
-    duel,
+    duelPlayersDefeated,
   ])
 
   return (
@@ -892,9 +915,9 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                 attributes={attributes}
                 buffs={buffs}
                 loadout={{
-                  skills: loadout?.abilitySlots ?? [],
-                  equipment: loadout?.equipment,
-                  abilityExperiences: loadout?.abilityExperiences ?? {},
+                  skills: combatAbilitySlots ?? EMPTY_ABILITY_SLOTS,
+                  equipment: combatEquipment,
+                  abilityExperiences: (combatAbilityExperiences ?? EMPTY_EXPERIENCES) as Record<string, number>,
                 }}
               />
             )}
@@ -968,7 +991,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
             <div className="insight-pill-group">
               <h4 className="insight-pill-group-title">{t('insight.bio.groupRivalry')}</h4>
               <div className="insight-pill-group-items">
-                <PillStatLabel icon={<StatGlyph glyph="bio-pvp-win" />} label={t('insight.bio.playersDefeated')} value={duel === undefined ? t('common.emptyData') : biographyData.playersDefeated} tone="emerald" tooltip={t('insight.bio.playersDefeatedTooltip')} />
+                <PillStatLabel icon={<StatGlyph glyph="bio-pvp-win" />} label={t('insight.bio.playersDefeated')} value={duelPlayersDefeated === null ? t('common.emptyData') : biographyData.playersDefeated} tone="emerald" tooltip={t('insight.bio.playersDefeatedTooltip')} />
                 <PillStatLabel icon={<StatGlyph glyph="bio-pvp-loss" />} label={t('insight.bio.totalDefeats')} value={stats.combatLosses === undefined ? t('common.emptyData') : biographyData.totalDefeats} tone="crimson" tooltip={t('insight.bio.totalDefeatsTooltip')} />
               </div>
             </div>

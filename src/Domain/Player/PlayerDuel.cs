@@ -782,10 +782,7 @@ public sealed partial class PlayerAggregate
         }
         IReadOnlyDictionary<string, JsonElement[]>? consumableTriggers = Loadout.ConsumableTriggers.Count == 0
             ? null
-            : Loadout.ConsumableTriggers.ToDictionary(
-                pair => pair.Key,
-                pair => pair.Value.Select(trigger => trigger.Clone()).ToArray(),
-                StringComparer.Ordinal);
+            : CloneTriggerMap(Loadout.ConsumableTriggers);
         var externalBuffs = Buffs.Active.Count == 0 ? null : Buffs.Active.ToArray();
         return new DuelCombatant(PlayerId, DisplayName, DuelPower(gameData), stats, skills,
             Duel.StagedItems.ToArray(), Loadout.Equipment.ToArray(), Avatar: Settings.Avatar,

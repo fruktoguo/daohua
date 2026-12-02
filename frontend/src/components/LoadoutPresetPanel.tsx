@@ -1,12 +1,12 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import { calculateTraitCapacity, TRAIT_DEFINITIONS } from '../game/combatConstants'
-import { resolveAssetName, resolveEntityName } from '../game/entityNames'
+import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { describeAbility } from '../game/format'
 import { COMBAT_ABILITY_SLOT_COUNT, useGameStore } from '../game/gameStore'
 import { AUTO_USE_BARS, AUTO_USE_BAR_SLOT_COUNT, autoUseBarLabel, getOccupiedEquipmentCounts, learnedAbilityLevel, parseEnhancementVariant, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { arePresetConfigsEqual, captureCurrentLoadoutPresetConfig, configForSave } from '../game/loadoutPresets'
 import { selectPartyLoadoutLocked, useSocialStore } from '../game/socialStore'
-import type { AutoUseBarType, CombatTrigger, EquipmentSlot, LoadoutPreset, LoadoutPresetAutoUse, LoadoutPresetConfig } from '../game/types'
+import type { AutoUseBarType, CombatTrigger, EquipmentSlot, LoadoutPreset, LoadoutPresetAutoUse, LoadoutPresetConfig, QueueEntry } from '../game/types'
 import { useT } from '../i18n'
 import { gameClient } from '../network/gameClient'
 import { createRequestId } from '../network/protocol'
@@ -26,6 +26,7 @@ import { TraitSelectionList } from './TraitSelectionList'
 
 const EMPTY_PRESETS: readonly LoadoutPreset[] = []
 const EMPTY_TRAITS: readonly string[] = []
+const EMPTY_QUEUE_ENTRIES: readonly QueueEntry[] = []
 const GEAR_LABELS = {
   weapon: 'slotWeapon', 'off-hand': 'slotOffHand', head: 'slotHead', armor: 'slotArmor', legs: 'slotLegs',
   trinket: 'slotTrinket', ring: 'slotTrinket', neck: 'slotTrinket', talisman: 'slotTrinket',
@@ -118,14 +119,13 @@ export function LoadoutPresetPanel(): React.JSX.Element {
 
 function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor: LoadoutEditorDraft }): React.JSX.Element {
   const t = useT()
-  const loadout = useGameStore(state => state.combat)
+  const equippedItems = useGameStore(state => state.combat?.equipment)
+  const learnedAbilityIds = useGameStore(state => state.combat?.learnedAbilityIds)
+  const abilityExperiences = useGameStore(state => state.combat?.abilityExperiences)
   const equipment = useGameStore(state => state.equipment)
   const items = useGameStore(state => state.items)
   const abilities = useGameStore(state => state.abilities)
   const inventory = useGameStore(state => state.inventory)
-  const entries = useGameStore(state => state.queue.entries)
-  const autoUseSlots = useGameStore(state => state.queue.autoUseSlots)
-  const equippedTraitIds = useGameStore(state => state.stats.traitIds ?? EMPTY_TRAITS)
   const unlockedTraits = useGameStore(state => state.stats.unlockedTraits)
   const realm = useGameStore(state => state.stats.realmLevel)
   const locked = useSocialStore(selectPartyLoadoutLocked)
@@ -136,6 +136,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
       ...current, config: typeof change === 'function' ? change(current.config ?? preset.config) : change,
     }))
   const [target, setTarget] = useState<Target | null>(null)
+  const entries = useGameStore(state => target?.kind === 'equipment' ? state.queue.entries : EMPTY_QUEUE_ENTRIES)
   const [editingTrigger, setEditingTrigger] = useState<string | null>(null)
   const [bar, setBar] = useState<AutoUseBarType>('combat')
   const [applying, setApplying] = useState(false)
@@ -164,12 +165,13 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
   const handleImportCurrent = () => {
     if (busy) return
     closePicker()
-    const lockedCounts = getOccupiedEquipmentCounts(undefined, entries)
+    const liveState = useGameStore.getState()
+    const lockedCounts = getOccupiedEquipmentCounts(undefined, liveState.queue.entries)
     const captured = captureCurrentLoadoutPresetConfig({
-      combat: loadout,
+      combat: liveState.combat,
       equipmentById,
-      autoUseSlots,
-      traitIds: equippedTraitIds,
+      autoUseSlots: liveState.queue.autoUseSlots,
+      traitIds: liveState.stats.traitIds ?? EMPTY_TRAITS,
       abilitySlotCount: COMBAT_ABILITY_SLOT_COUNT,
       availableEquipmentQuantity: (itemId, enhancementLevel) => {
         const key = `${itemId}#${enhancementLevel}`
@@ -187,7 +189,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
     })
     if (!sent) setApplying(false)
   }
-  const levelFor = (id: string) => learnedAbilityLevel(loadout?.abilityExperiences, id)
+  const levelFor = (id: string) => learnedAbilityLevel(abilityExperiences, id)
   const slots = Array.from({ length: Math.max(COMBAT_ABILITY_SLOT_COUNT, draft.abilitySlots.length) }, (_, i) => draft.abilitySlots[i] ?? null)
   const spent = draft.traitIds.reduce((sum, id) => sum + (TRAIT_DEFINITIONS[id]?.cost ?? 0), 0)
   const capacity = calculateTraitCapacity(realm)
@@ -216,24 +218,25 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
       return inventory.flatMap(entry => {
         const def = equipmentById.get(entry.itemId)
         const level = parseEnhancementVariant(entry.variant)
-        const wearing = loadout?.equipment?.some(item => item.itemId === entry.itemId && item.enhancementLevel === level)
+        const wearing = equippedItems?.some(item => item.itemId === entry.itemId && item.enhancementLevel === level)
         const amount = entry.amount - (locked.get(`${entry.itemId}#${level}`) ?? 0)
         if (!def || visibleSlot(def.slot) !== target.slot || amount <= 0 || (!wearing && (realm ?? 1) < (def.level ?? 1))) return []
-        return [{ ...entry, amount, description: def.description ?? '', category: resolveItemCategoryLabel(resolveItemSubCategory(entry.itemId, itemById.get(entry.itemId), def), t),
+        const localizedName = resolveAssetName(t, entry.itemId, def.name, entry.name)
+        return [{ ...entry, name: localizedName, amount, description: def.description ?? '', category: resolveItemCategoryLabel(resolveItemSubCategory(entry.itemId, itemById.get(entry.itemId), def), t),
           tier: def.tier, enhancementLevel: level, equipmentDefinition: def, definition: itemById.get(entry.itemId) }]
       })
     }
     if (target?.kind !== 'consumable') return []
     return items.flatMap(item => item.category === 'consumable' && item.usableBars.includes(target.slot.actionType)
       && (target.slot.group === 'general' || (item.subCategory === 'pill' && !item.isContinuous)) && (amountById.get(item.itemId) ?? 0) > 0
-      ? [{ itemId: item.itemId, name: item.name, amount: amountById.get(item.itemId)!, tier: item.tier,
+      ? [{ itemId: item.itemId, name: resolveAssetName(t, item.itemId, item.name), amount: amountById.get(item.itemId)!, tier: item.tier,
         description: item.description, category: resolveItemCategoryLabel(resolveItemSubCategory(item.itemId, item), t), definition: item }] : [])
-  }, [target, entries, inventory, equipmentById, loadout?.equipment, realm, itemById, items, amountById, t])
+  }, [target, entries, inventory, equipmentById, equippedItems, realm, itemById, items, amountById, t])
   const slotButton = (key: string, label: string, id: string | null, onClick: (anchor: HTMLElement) => void, level?: number, enhancement = 0) => {
     const item = id ? itemById.get(id) : undefined
     const equip = id ? equipmentById.get(id) : undefined
     const ability = id ? abilityById.get(id) : undefined
-    const title = !id ? t('app.loadout.emptySlot') : ability ? resolveEntityName(t, 'ability', id, ability.name)
+    const title = !id ? t('app.loadout.emptySlot') : ability ? resolveLocalizedEntityName(t, 'ability', id, ability.name)
       : resolveAssetName(t, id, equip?.name, item?.name)
     const metadata = id ? resolveCatalogItemMetadata(id, { itemDefinition: item, equipmentDefinition: equip, t }) : null
     const button = <button aria-label={`${label}：${title}`} className="loadout-preset-slot" disabled={busy} onClick={event => onClick(event.currentTarget)} type="button">
@@ -242,7 +245,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
         : <span className="item-tile loadout-preset-slot-empty">{t('app.loadout.emptySlot')}</span>}
       <small>{label}</small>
     </button>
-    if (id && ability) return <EffectTooltipTarget asideCards={resolveAbilityAsideCards(ability, loadout?.abilityExperiences?.[id], 'qi', levelFor(id))}
+    if (id && ability) return <EffectTooltipTarget asideCards={resolveAbilityAsideCards(ability, abilityExperiences?.[id], 'qi', levelFor(id))}
       content={describeAbility(ability, levelFor(id))} key={key} tabIndex={-1}>{button}</EffectTooltipTarget>
     return id && metadata ? <ItemTooltipTarget key={key} definition={item} enhancementLevel={enhancement}
       equipmentDefinition={equip} itemId={id} metadata={metadata}>{button}</ItemTooltipTarget> : <span key={key}>{button}</span>
@@ -349,8 +352,8 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
           </div>
         ))}
       </div>
-      {target?.kind === 'ability' && <AbilityGridPicker abilities={abilities.filter(ability => loadout?.learnedAbilityIds?.includes(ability.abilityId))}
-        abilityExperiences={loadout?.abilityExperiences} anchor={target.anchor} itemAmountFor={id => amountById.get(id) ?? 0} levelFor={levelFor}
+      {target?.kind === 'ability' && <AbilityGridPicker abilities={abilities.filter(ability => learnedAbilityIds?.includes(ability.abilityId))}
+        abilityExperiences={abilityExperiences} anchor={target.anchor} itemAmountFor={id => amountById.get(id) ?? 0} levelFor={levelFor}
         onClose={closePicker} onSelect={id => setDraft({ ...draft, abilitySlots: slots.map((old, index) => index === target.index ? id : old === id ? null : old),
           autoUseSlots: id ? draft.autoUseSlots.filter(slot => slot.itemId !== id) : draft.autoUseSlots })} open slotIndex={target.index}
         talismanItems={hasTalismanTrait ? items.filter(item => item.subCategory === 'talisman' && !item.isContinuous && !item.durable && item.usableBars.includes('combat')) : undefined}

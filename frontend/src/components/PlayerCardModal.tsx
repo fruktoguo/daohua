@@ -1,6 +1,6 @@
 import '../styles/guide.css'
 import { memo, useCallback, useMemo, useState } from 'react'
-import { resolveEntityName } from '../game/entityNames'
+import { resolveLocalizedEntityName } from '../game/entityNames'
 import { calculateRealmInfo, getRootCumulativeExpForLevel, resolveEquippedTraitViews } from '../game/combatConstants'
 import { resolveGenjiBonusPoints } from '../game/genjiCalculations'
 import { sortEquippedItemsBySlot } from '../game/equipmentOrder'
@@ -119,7 +119,7 @@ const PlayerCardAbilityTile = memo(function PlayerCardAbilityTile({ abilityId, l
     )
   }
   const ability = findAbilityInCatalog(abilities, abilityId)
-  const abilityName = resolveEntityName(t, 'ability', abilityId, ability?.name)
+  const abilityName = resolveLocalizedEntityName(t, 'ability', abilityId, ability?.name)
   const iconUrl = resolveItemIconUrl(abilityId)
   const lv = Math.max(1, Math.floor(level))
   const ribbonLabel = ability?.element && ability.element !== 'none'

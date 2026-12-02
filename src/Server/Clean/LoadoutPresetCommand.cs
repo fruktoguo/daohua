@@ -64,22 +64,7 @@ public static class LoadoutPresetCommand
         var resolved = PlayerLoadoutPresets.Resolve(player, preset.Config, data, wallet.Get);
         PlayerLoadoutPresets.Apply(player, resolved);
         Domain.Combat.PlayerAttributeResolver.Apply(player, data);
-        return resolved.Skipped.Select(entry => ResolveSkippedDisplayName(entry, data)).ToArray();
-    }
-
-    private static string ResolveSkippedDisplayName(string entry, GameDataCatalog data)
-    {
-        if (data.RawEquipments.TryGetValue(entry, out var equip)
-            && equip.TryGetProperty("name", out var equipName) && equipName.ValueKind == JsonValueKind.String
-            && !string.IsNullOrWhiteSpace(equipName.GetString()))
-            return equipName.GetString()!;
-        if (data.Items.TryGetValue(new ItemId(entry), out var item) && !string.IsNullOrWhiteSpace(item.Name))
-            return item.Name;
-        if (data.Abilities.TryGetValue(entry, out var ability)
-            && ability.TryGetProperty("name", out var abilityName) && abilityName.ValueKind == JsonValueKind.String
-            && !string.IsNullOrWhiteSpace(abilityName.GetString()))
-            return abilityName.GetString()!;
-        return entry;
+        return PlayerLoadoutPresets.ResolveSkippedDisplayNames(resolved.Skipped, data);
     }
 
     private sealed record SaveRequest(Guid? Id, Guid? CreateId, string? Name, PlayerLoadoutPresetConfig? Config, bool? ImportCurrent = null);

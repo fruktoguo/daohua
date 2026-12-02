@@ -391,7 +391,7 @@ export const TraitReference = memo(function TraitReference({
 }): React.JSX.Element {
   const t = useT()
   const def = TRAIT_DEFINITIONS[traitId]
-  const displayLabel = resolveEntityName(t, 'trait', traitId, label, def?.name)
+  const displayLabel = resolveLocalizedEntityName(t, 'trait', traitId, label, def?.name)
 
   const renderAsideCards = useCallback(
     () => (def ? resolveTraitAsideCards(def, level) : []),

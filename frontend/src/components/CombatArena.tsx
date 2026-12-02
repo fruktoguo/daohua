@@ -1,5 +1,5 @@
 import type { BuffEffectChannel } from '../game/buffChannels'
-import { resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
+import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { hasActionParticipation } from '../game/types'
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
@@ -2203,7 +2203,7 @@ function enemyActionState(
     const ability = findAbilityInCatalog(abilities, entry.pendingAbilityId)
     return {
       kind: 'cast',
-      name: resolveEntityName(getT(), 'ability', entry.pendingAbilityId, ability?.name),
+      name: resolveLocalizedEntityName(getT(), 'ability', entry.pendingAbilityId, ability?.name),
       durationMilliseconds: duration,
       elapsedMilliseconds: Math.max(0, Math.min(duration, duration - remaining)),
       completesAtUnixMilliseconds: serverNowUnixMilliseconds + remaining,
@@ -2265,7 +2265,7 @@ function allyActionState(
     const ability = findAbilityInCatalog(abilities, ally.pendingAbilityId)
     return {
       kind: 'cast',
-      name: resolveEntityName(getT(), 'ability', ally.pendingAbilityId, ability?.name),
+      name: resolveLocalizedEntityName(getT(), 'ability', ally.pendingAbilityId, ability?.name),
       durationMilliseconds: duration,
       elapsedMilliseconds: Math.max(0, Math.min(duration, duration - remaining)),
       completesAtUnixMilliseconds: serverNowUnixMilliseconds + remaining,
@@ -2910,7 +2910,7 @@ export const CombatArena = memo(function CombatArena({
         const remaining = Math.max(0, combatResources?.castRemainingMilliseconds ?? 0)
         return {
           kind: 'cast',
-          name: resolveEntityName(t, 'ability', castingId, ability?.name),
+          name: resolveLocalizedEntityName(t, 'ability', castingId, ability?.name),
           durationMilliseconds: duration,
           elapsedMilliseconds: Math.max(0, Math.min(duration, duration - remaining)),
           completesAtUnixMilliseconds: serverNow + remaining,

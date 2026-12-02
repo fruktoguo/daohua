@@ -152,6 +152,20 @@ public sealed partial class PlayerLoadoutState
     private PlayerCoreAttributes _coreAttributes = new();
     private PlayerLoadoutDocument? _exportedDocument;
     private long _exportedRevision = -1;
+    private PlayerAbilitySlot[] _cachedAbilitySlots = [];
+    private long _cachedAbilitySlotsVersion = -1;
+    private PlayerEquipmentSlot[] _cachedEquipment = [];
+    private long _cachedEquipmentVersion = -1;
+    private Dictionary<string, double>? _cachedAbilityExperiences;
+    private long _cachedAbilityExperiencesVersion = -1;
+    private Dictionary<string, double>? _cachedTechniqueExperiences;
+    private long _cachedTechniqueExperiencesVersion = -1;
+    private Dictionary<string, JsonElement[]>? _cachedAbilityTriggers;
+    private long _cachedAbilityTriggersVersion = -1;
+    private Dictionary<string, JsonElement[]>? _cachedConsumableTriggers;
+    private long _cachedConsumableTriggersVersion = -1;
+    private PlayerLoadoutPreset[] _cachedPresets = [];
+    private long _cachedPresetsVersion = -1;
 
     /// <summary>六维根骨经验；等级由境界修为表派生点成本表导出；写入递增版本号（属性解析与装配导出共用输入）。</summary>
     public PlayerCoreAttributes CoreAttributes
@@ -195,16 +209,61 @@ public sealed partial class PlayerLoadoutState
     public PlayerLoadoutDocument Export()
     {
         if (_exportedDocument is { } cached && _exportedRevision == ExportRevision) return cached;
+        if (_cachedAbilitySlotsVersion != AbilitySlots.Version)
+        {
+            _cachedAbilitySlots = AbilitySlots.ToArray();
+            _cachedAbilitySlotsVersion = AbilitySlots.Version;
+        }
+        if (_cachedEquipmentVersion != Equipment.Version)
+        {
+            _cachedEquipment = Equipment.ToArray();
+            _cachedEquipmentVersion = Equipment.Version;
+        }
+        if (_cachedAbilityExperiencesVersion != AbilityExperiences.Version)
+        {
+            if (AbilityExperiences.Count == 0) _cachedAbilityExperiences = null;
+            else
+            {
+                var map = new Dictionary<string, double>(AbilityExperiences.Count, StringComparer.Ordinal);
+                foreach (var (id, exp) in AbilityExperiences) map[id.Value] = exp;
+                _cachedAbilityExperiences = map;
+            }
+            _cachedAbilityExperiencesVersion = AbilityExperiences.Version;
+        }
+        if (_cachedTechniqueExperiencesVersion != TechniqueExperiences.Version)
+        {
+            if (TechniqueExperiences.Count == 0) _cachedTechniqueExperiences = null;
+            else
+            {
+                var map = new Dictionary<string, double>(TechniqueExperiences.Count, StringComparer.Ordinal);
+                foreach (var (id, exp) in TechniqueExperiences) map[id] = exp;
+                _cachedTechniqueExperiences = map;
+            }
+            _cachedTechniqueExperiencesVersion = TechniqueExperiences.Version;
+        }
+        if (_cachedAbilityTriggersVersion != AbilityTriggers.Version)
+        {
+            _cachedAbilityTriggers = PlayerAggregate.CloneTriggerMap(AbilityTriggers);
+            _cachedAbilityTriggersVersion = AbilityTriggers.Version;
+        }
+        if (_cachedConsumableTriggersVersion != ConsumableTriggers.Version)
+        {
+            _cachedConsumableTriggers = PlayerAggregate.CloneTriggerMap(ConsumableTriggers);
+            _cachedConsumableTriggersVersion = ConsumableTriggers.Version;
+        }
+        if (_cachedPresetsVersion != Presets.Version)
+        {
+            _cachedPresets = Presets.ToArray();
+            _cachedPresetsVersion = Presets.Version;
+        }
         var document = new PlayerLoadoutDocument(CoreAttributes,
-            AbilitySlots.ToArray(),
-            Equipment.ToArray(),
-            AbilityExperiences.Count == 0 ? null : AbilityExperiences.ToDictionary(pair => pair.Key.Value, pair => pair.Value, StringComparer.Ordinal),
-            TechniqueExperiences.Count == 0 ? null : TechniqueExperiences.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
-            AbilityTriggers.Count == 0 ? null : AbilityTriggers.ToDictionary(
-                pair => pair.Key, pair => pair.Value.Select(trigger => trigger.Clone()).ToArray(), StringComparer.Ordinal),
-            ConsumableTriggers.Count == 0 ? null : ConsumableTriggers.ToDictionary(
-                pair => pair.Key, pair => pair.Value.Select(trigger => trigger.Clone()).ToArray(), StringComparer.Ordinal),
-            Presets.ToArray());
+            _cachedAbilitySlots,
+            _cachedEquipment,
+            _cachedAbilityExperiences,
+            _cachedTechniqueExperiences,
+            _cachedAbilityTriggers,
+            _cachedConsumableTriggers,
+            _cachedPresets);
         _exportedDocument = document;
         _exportedRevision = ExportRevision;
         return document;

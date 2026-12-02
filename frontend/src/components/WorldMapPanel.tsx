@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStoreWhenVisible } from '../game/gameStore'
 import { formatNumber } from '../game/format'
 import { findEquipmentInCatalog, findItemInCatalog, resolveItemMetadata, resolveWorldLocationName } from '../game/ids'
@@ -1636,7 +1637,15 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
                     ))}
                     {nodePlayerBuildings.map(pb => {
                       const definition = buildingCatalog.find(entry => entry.buildingId === pb.buildingId)
-                      const name = definition?.name ?? pb.buildingId
+                      const name = resolveLocalizedEntityName(t, 'building', pb.buildingId, definition?.name)
+                      const descKey = `game.building.${pb.buildingId}.description`
+                      const effectKey = `game.building.${pb.buildingId}.effect`
+                      const localizedDesc = isExternalLocaleActive()
+                        ? (t(descKey) !== descKey ? t(descKey) : definition?.description)
+                        : (definition?.description || (t(descKey) !== descKey ? t(descKey) : undefined))
+                      const localizedEffect = isExternalLocaleActive()
+                        ? (t(effectKey) !== effectKey ? t(effectKey) : definition?.effect)
+                        : (definition?.effect || (t(effectKey) !== effectKey ? t(effectKey) : undefined))
                       const statusText = pb.level > 0
                         ? (pb.targetLevel > pb.level
                           ? t('combat.nearby.buildingUpgrading', { level: pb.targetLevel })
@@ -1658,8 +1667,8 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
                                 )}
                                 <strong className="text-gold">{name} · {statusText}</strong>
                               </div>
-                              {definition?.description && <p>{definition.description}</p>}
-                              {definition?.effect && <small className="text-jade">{definition.effect}</small>}
+                              {localizedDesc && <p>{localizedDesc}</p>}
+                              {localizedEffect && <small className="text-jade">{localizedEffect}</small>}
                             </div>
                           }
                           tone="gold"

@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { resolveAssetName } from '../game/entityNames'
 import { parseEnhancementVariant, resolveEquipmentBaseSellPrice, resolveItemCategoryLabel, resolveItemSubCategory, type ItemMetadata } from '../game/ids'
 import { getT, useT } from '../i18n'
 import { useGameStore } from '../game/gameStore'
@@ -130,14 +131,13 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
   const catalog = useGameStore(state => state.items)
   const equipmentCatalog = useGameStore(state => state.equipment)
   const playerId = useGameStore(state => state.playerId)
-  const inventory = useGameStore(state => state.inventory)
   const setNotice = useGameStore(state => state.setNotice)
   const instruments = useMemo<MarketInstrument[]>(() => {
     const tradableItems: MarketInstrument[] = catalog
       .filter(item => item.isTradable)
       .map(item => ({
         itemId: item.itemId,
-        name: item.name,
+        name: resolveAssetName(t, item.itemId, item.name),
         category: item.category,
         subCategory: item.subCategory ?? undefined,
         tier: item.tier,
@@ -147,7 +147,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
 
     const tradableEquipments: MarketInstrument[] = (equipmentCatalog ?? []).map(eq => ({
       itemId: eq.equipmentId,
-      name: eq.name,
+      name: resolveAssetName(t, eq.equipmentId, eq.name),
       category: 'equipment',
       subCategory: eq.slot,
       tier: eq.tier,
@@ -156,7 +156,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
     }))
 
     return [...tradableItems, ...tradableEquipments].sort(compareMarketInstruments)
-  }, [catalog, equipmentCatalog])
+  }, [catalog, equipmentCatalog, t])
 
   const activeTab = useMarketStore(state => state.activeTab)
   const setActiveTab = useMarketStore(state => state.setActiveTab)
@@ -321,17 +321,19 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
     else setSelectedItemId(null)
   }, [isEquipment, setSelectedItemId])
   const handleBackToList = useCallback(() => setSelectedItemId(null), [setSelectedItemId])
+  const selectedTargetId = selected?.itemId ?? null
   // 当前盘口视图的持有量按 (itemId, "+N") 变体行计数，不同强化等级余额互不相混。
-  const selectedAmount = selected
-    ? (inventory.find(item => item.itemId === selected.itemId && parseEnhancementVariant(item.variant) === effectiveLevel)?.amount ?? 0)
-    : 0
+  const selectedAmount = useGameStore(state => {
+    if (!selectedTargetId) return 0
+    return state.inventory.find(item => item.itemId === selectedTargetId && parseEnhancementVariant(item.variant) === effectiveLevel)?.amount ?? 0
+  })
   // 等级选择视图物品卡显示全部变体合计持有量（聚合口径与浏览网格角标一致）。
-  const totalSelectedAmount = useMemo(() => {
-    if (!selected) return 0
+  const totalSelectedAmount = useGameStore(state => {
+    if (!selectedTargetId) return 0
     let total = 0
-    for (const entry of inventory) if (entry.itemId === selected.itemId) total += entry.amount
+    for (const entry of state.inventory) if (entry.itemId === selectedTargetId) total += entry.amount
     return total
-  }, [inventory, selected])
+  })
   const selectedMetadata = useMemo(() => (selected ? resolveMarketInstrumentMetadata(selected, t) : null), [selected, t])
   // 轮询返回的盘口只对「当前选中标的 + 当前等级」生效，切换等级时旧簿不落屏（先显占位档）。
   const activeBook = book !== null && book.itemId === selectedItemId && book.enhancementLevel === effectiveLevel ? book : null

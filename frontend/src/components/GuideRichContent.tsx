@@ -1,6 +1,6 @@
 import React, { memo, useMemo, useState } from 'react'
 import { parseGuideBlocks, type GuideInlineNode, type GuideLinggenElement } from '../game/guideMarkup'
-import { resolveEntityName } from '../game/entityNames'
+import { resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
 import { useUiStore } from '../uiStore'
 import { useT } from '../i18n'
@@ -68,12 +68,13 @@ const GuideLocationReference = memo(function GuideLocationReference({
   const nodeInfo = useMemo(() => {
     for (const m of maps) {
       const found = m.nodes.find(n => n.nodeId === nodeId)
-      if (found) return { node: found, mapName: m.name }
+      if (found) return { node: found, mapId: m.mapId, mapName: m.name }
     }
     return null
   }, [maps, nodeId])
 
-  const displayName = resolveEntityName(t, 'location', nodeId, name, nodeInfo?.node.name)
+  const displayName = resolveLocalizedEntityName(t, 'location', nodeId, name, nodeInfo?.node.name)
+  const localizedMapName = nodeInfo ? resolveLocalizedEntityName(t, 'location', nodeInfo.mapId, nodeInfo.mapName) : null
 
   const handleLocate = (): void => {
     useUiStore.getState().navigateToMapNode(nodeId)
@@ -81,7 +82,7 @@ const GuideLocationReference = memo(function GuideLocationReference({
   }
 
   return (
-    <FloatingTooltip placement="top" title={nodeInfo?.mapName ? `${nodeInfo.mapName} · ${displayName}` : displayName} tone="jade">
+    <FloatingTooltip placement="top" title={localizedMapName ? `${localizedMapName} · ${displayName}` : displayName} tone="jade">
       <button className="chat-location-link guide-location-pill" onClick={handleLocate} type="button">
         <Icon name="pin" size={11} />
         <span>{displayName}</span>

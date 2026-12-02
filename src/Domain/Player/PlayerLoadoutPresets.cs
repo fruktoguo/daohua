@@ -36,8 +36,16 @@ public static class PlayerLoadoutPresets
     public static readonly PlayerLoadoutPresetConfig Empty = new([], [], [], []);
 
     public static PlayerLoadoutPresetConfig? Find(PlayerLoadoutState loadout, Guid? id)
-        => id is null ? null : loadout.Presets.FirstOrDefault(preset => preset.Id == id)?.Config
-            ?? throw Invalid("该配装不存在。");
+    {
+        if (id is null) return null;
+        var target = id.Value;
+        for (var i = 0; i < loadout.Presets.Count; i++)
+        {
+            var preset = loadout.Presets[i];
+            if (preset.Id == target) return preset.Config;
+        }
+        throw Invalid("该配装不存在。");
+    }
 
     public static PlayerLoadoutPresetConfig Capture(IPlayerResourceContext player, GameDataCatalog data,
         Func<AssetKey, double>? balance = null)
@@ -45,16 +53,29 @@ public static class PlayerLoadoutPresets
         var equipment = CurrentEquipment(player, data);
         if (balance is not null)
         {
-            equipment = equipment.Where(e =>
-                balance(EnhancementRules.KeyFor(new ItemId(e.ItemId), (int)e.EnhancementLevel))
-                - EnhancementRules.CountEnhanceLocked(player.Actions, e.ItemId, (int)e.EnhancementLevel) >= 1).ToArray();
+            var filtered = new List<PlayerLoadoutPresetEquipment>(equipment.Length);
+            for (var i = 0; i < equipment.Length; i++)
+            {
+                var e = equipment[i];
+                if (balance(EnhancementRules.KeyFor(new ItemId(e.ItemId), (int)e.EnhancementLevel))
+                    - EnhancementRules.CountEnhanceLocked(player.Actions, e.ItemId, (int)e.EnhancementLevel) >= 1)
+                    filtered.Add(e);
+            }
+            equipment = filtered.Count == equipment.Length ? equipment : filtered.ToArray();
         }
-        var abilities = player.Loadout.AbilitySlots.Select(slot => slot.AbilityId).ToArray();
-        var slots = player.Settings.AutoUseSlots.Where(slot => slot.ItemId is not null).Select(slot =>
-            new PlayerLoadoutPresetAutoUse(slot.ActionType, slot.SlotIndex, slot.Group, slot.ItemId!, slot.Quantity, slot.Enabled)).ToArray();
+        var abilities = new string?[player.Loadout.AbilitySlots.Count];
+        for (var i = 0; i < abilities.Length; i++) abilities[i] = player.Loadout.AbilitySlots[i].AbilityId;
+        var slotsList = new List<PlayerLoadoutPresetAutoUse>(player.Settings.AutoUseSlots.Count);
+        for (var i = 0; i < player.Settings.AutoUseSlots.Count; i++)
+        {
+            var slot = player.Settings.AutoUseSlots[i];
+            if (slot.ItemId is not null)
+                slotsList.Add(new PlayerLoadoutPresetAutoUse(slot.ActionType, slot.SlotIndex, slot.Group, slot.ItemId, slot.Quantity, slot.Enabled));
+        }
+        var slots = slotsList.ToArray();
         return new PlayerLoadoutPresetConfig(equipment, abilities, player.Progression.TraitIds.ToArray(), slots,
-            SelectTriggers(player.Loadout.AbilityTriggers, abilities.Where(IsAbility).Select(id => id!)),
-            SelectTriggers(player.Loadout.ConsumableTriggers, ConsumableIds(abilities, slots)));
+            SelectAbilityTriggers(player.Loadout.AbilityTriggers, abilities),
+            SelectConsumableTriggers(player.Loadout.ConsumableTriggers, abilities, slots));
     }
 
     public static PlayerLoadoutPresetConfig ValidateForSave(IPlayerResourceContext player, PlayerLoadoutPresetConfig config,
@@ -76,7 +97,7 @@ public static class PlayerLoadoutPresets
             ConsumableTriggers = NormalizeTriggers(config.ConsumableTriggers, itemIds, data)
         };
         var resolved = Resolve(player, normalized, data, balance);
-        if (resolved.Skipped.Count != 0) throw Invalid("配装中含有不可选或互斥的条目：" + string.Join("、", resolved.Skipped));
+        if (resolved.Skipped.Count != 0) throw Invalid("配装中含有不可选或互斥的条目：" + FormatSkippedDisplayNames(resolved.Skipped, data));
         if (JsonSerializer.SerializeToUtf8Bytes(normalized, PersistenceJson.Options).Length > MaxConfigBytes)
             throw Invalid("配装配置过大，请减少自定义释放条件。");
         return normalized;
@@ -310,8 +331,40 @@ public static class PlayerLoadoutPresets
         return result.Count == 0 ? null : result;
     }
 
-    private static Dictionary<string, JsonElement[]>? SelectTriggers(VersionedDictionary<string, JsonElement[]> source, IEnumerable<string> ids)
-        => ids.Distinct(StringComparer.Ordinal).Where(source.ContainsKey).ToDictionary(id => id, id => source[id], StringComparer.Ordinal);
+    private static Dictionary<string, JsonElement[]>? SelectAbilityTriggers(VersionedDictionary<string, JsonElement[]> source, string?[] abilities)
+    {
+        if (source.Count == 0 || abilities.Length == 0) return null;
+        Dictionary<string, JsonElement[]>? result = null;
+        for (var i = 0; i < abilities.Length; i++)
+        {
+            var id = abilities[i];
+            if (IsAbility(id) && source.TryGetValue(id!, out var triggers))
+                (result ??= new Dictionary<string, JsonElement[]>(StringComparer.Ordinal))[id!] = triggers;
+        }
+        return result;
+    }
+
+    private static Dictionary<string, JsonElement[]>? SelectConsumableTriggers(
+        VersionedDictionary<string, JsonElement[]> source,
+        string?[] abilities,
+        PlayerLoadoutPresetAutoUse[] autoUse)
+    {
+        if (source.Count == 0) return null;
+        Dictionary<string, JsonElement[]>? result = null;
+        for (var i = 0; i < abilities.Length; i++)
+        {
+            var id = abilities[i];
+            if (id?.StartsWith("item.", StringComparison.Ordinal) == true && source.TryGetValue(id, out var triggers))
+                (result ??= new Dictionary<string, JsonElement[]>(StringComparer.Ordinal))[id] = triggers;
+        }
+        for (var i = 0; i < autoUse.Length; i++)
+        {
+            var id = autoUse[i].ItemId;
+            if (source.TryGetValue(id, out var triggers))
+                (result ??= new Dictionary<string, JsonElement[]>(StringComparer.Ordinal))[id] = triggers;
+        }
+        return result;
+    }
 
     private static Dictionary<string, JsonElement[]>? NormalizeTriggers(IReadOnlyDictionary<string, JsonElement[]>? source, HashSet<string> ids, GameDataCatalog data)
     {
@@ -348,11 +401,49 @@ public static class PlayerLoadoutPresets
     }
 
     private static PlayerLoadoutPresetEquipment[] CurrentEquipment(IPlayerResourceContext player, GameDataCatalog data)
-        => player.Loadout.Equipment.Select(e => (Equipment: e, Slot: SlotFor(data, e.ItemId)))
-            .Where(e => e.Slot is not null).Select(e => new PlayerLoadoutPresetEquipment(e.Slot!, e.Equipment.ItemId, e.Equipment.EnhancementLevel)).ToArray();
+    {
+        if (player.Loadout.Equipment.Count == 0) return [];
+        var list = new List<PlayerLoadoutPresetEquipment>(player.Loadout.Equipment.Count);
+        for (var i = 0; i < player.Loadout.Equipment.Count; i++)
+        {
+            var e = player.Loadout.Equipment[i];
+            if (SlotFor(data, e.ItemId) is { } slot)
+                list.Add(new PlayerLoadoutPresetEquipment(slot, e.ItemId, e.EnhancementLevel));
+        }
+        return list.ToArray();
+    }
 
     private static IEnumerable<string> ConsumableIds(IEnumerable<string?> abilities, IEnumerable<PlayerLoadoutPresetAutoUse> autoUse)
         => abilities.Where(id => id?.StartsWith("item.", StringComparison.Ordinal) == true).Select(id => id!).Concat(autoUse.Select(slot => slot.ItemId));
+
+    public static string ResolveSkippedDisplayName(string entry, GameDataCatalog? data)
+    {
+        if (data is null || string.IsNullOrWhiteSpace(entry)) return entry;
+        if (data.RawEquipments.TryGetValue(entry, out var equip)
+            && equip.TryGetProperty("name", out var equipName) && equipName.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(equipName.GetString()))
+            return equipName.GetString()!;
+        if (data.Items.TryGetValue(new ItemId(entry), out var item) && !string.IsNullOrWhiteSpace(item.Name))
+            return item.Name;
+        if (data.Abilities.TryGetValue(entry, out var ability)
+            && ability.TryGetProperty("name", out var abilityName) && abilityName.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(abilityName.GetString()))
+            return abilityName.GetString()!;
+        if (CombatTraitRules.AllTraits.TryGetValue(entry, out var trait) && !string.IsNullOrWhiteSpace(trait.Name))
+            return trait.Name;
+        return entry;
+    }
+
+    public static string[] ResolveSkippedDisplayNames(IReadOnlyList<string> skipped, GameDataCatalog? data)
+    {
+        if (skipped.Count == 0) return [];
+        var names = new string[skipped.Count];
+        for (var i = 0; i < skipped.Count; i++) names[i] = ResolveSkippedDisplayName(skipped[i], data);
+        return names;
+    }
+
+    public static string FormatSkippedDisplayNames(IReadOnlyList<string> skipped, GameDataCatalog? data)
+        => skipped.Count == 0 ? string.Empty : string.Join("、", ResolveSkippedDisplayNames(skipped, data));
 
     private static bool IsAbility(string? id) => id?.StartsWith("ability.", StringComparison.Ordinal) == true;
     private static bool IsWeapon(string slot) => slot is "weapon" or "off-hand" or "two-hand";

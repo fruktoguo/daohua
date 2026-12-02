@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react'
 import { ENHANCE_MAX_LEVEL } from '../game/combatConstants'
-import { resolveAssetName, resolveEntityName } from '../game/entityNames'
+import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { formatNumber, formatValuation } from '../game/format'
 import { parseChatMarkup, type ChatMarkupSegment, type ChatTokenSegment } from '../game/chatMarkup'
 import { findEquipmentInCatalog, findItemInCatalog } from '../game/ids'
@@ -222,7 +222,7 @@ const ChatLocationReference = memo(function ChatLocationReference({
     return null
   }, [maps, location.nodeId])
 
-  const displayName = resolveEntityName(t, 'location', location.nodeId, location.name, nodeInfo?.node.name)
+  const displayName = resolveLocalizedEntityName(t, 'location', location.nodeId, location.name, nodeInfo?.node.name)
 
   const handleClick = (e: React.MouseEvent | React.KeyboardEvent): void => {
     if (!interactive) return
