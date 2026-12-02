@@ -152,8 +152,10 @@ public static class PlayerLoadoutPresets
         var autoUse = new List<PlayerLoadoutPresetAutoUse>();
         var badSlots = new HashSet<(string, string, int)>();
         var slotKeys = new HashSet<(string, string, int)>();
-        var autoIds = new Dictionary<string, int>(StringComparer.Ordinal);
-        var unique = new HashSet<ConsumableUniqueEffect>();
+        // 同物品多槽上限与独特效果互斥按物品栏域（ActionType）独立计数，跨栏互不冲突。
+        var autoIds = new Dictionary<(string ActionType, string ItemId), int>();
+        var autoItemIds = new HashSet<string>(StringComparer.Ordinal);
+        var unique = new HashSet<(string ActionType, ConsumableUniqueEffect Effect)>();
         bool TryAddAuto(PlayerLoadoutPresetAutoUse slot)
         {
             if (!AutoUseBar.IsKnown(slot.ActionType) || slot.SlotIndex < 0 || slot.SlotIndex >= AutoUseBar.SlotCountFor(slot.ActionType)
@@ -164,13 +166,16 @@ public static class PlayerLoadoutPresets
                 || !consumable.UsableInBars.Contains(slot.ActionType)
                 || slot.Group == AutoUseSlotState.SlotGroupPotion && (slot.ActionType != AutoUseBar.Combat
                     || item.DisplaySubCategory != ConsumableDefinition.CategoryPill || consumable.IsContinuous)) return false;
-            var count = autoIds.GetValueOrDefault(slot.ItemId);
+            var itemKey = (slot.ActionType, slot.ItemId);
+            var count = autoIds.GetValueOrDefault(itemKey);
             var effect = consumable.UniqueEffect;
+            var uniqueKey = (slot.ActionType, effect);
             if (count >= (effect == ConsumableUniqueEffect.None ? Math.Max(1, consumable.StackableSlotCount) : 1)
-                || effect != ConsumableUniqueEffect.None && unique.Contains(effect)
+                || effect != ConsumableUniqueEffect.None && unique.Contains(uniqueKey)
                 || !slotKeys.Add((slot.ActionType, slot.Group, slot.SlotIndex))) return false;
-            if (effect != ConsumableUniqueEffect.None) unique.Add(effect);
-            autoIds[slot.ItemId] = count + 1;
+            if (effect != ConsumableUniqueEffect.None) unique.Add(uniqueKey);
+            autoIds[itemKey] = count + 1;
+            autoItemIds.Add(slot.ItemId);
             autoUse.Add(slot);
             return true;
         }
@@ -178,7 +183,7 @@ public static class PlayerLoadoutPresets
             if (!TryAddAuto(slot)) { skipped.Add(slot.ItemId); badSlots.Add((slot.ActionType, slot.Group, slot.SlotIndex)); }
         foreach (var index in badAbilitySlots)
             if (index < player.Loadout.AbilitySlots.Count && player.Loadout.AbilitySlots[index].AbilityId is { } previous
-                && AbilityAllowed(index, previous) && !autoIds.ContainsKey(previous) && ids.Add(previous)) abilities[index] = previous;
+                && AbilityAllowed(index, previous) && !autoItemIds.Contains(previous) && ids.Add(previous)) abilities[index] = previous;
         foreach (var previous in player.Settings.AutoUseSlots)
             if (previous.ItemId is { } itemId && badSlots.Contains((previous.ActionType, previous.Group, previous.SlotIndex)))
                 TryAddAuto(new(previous.ActionType, previous.SlotIndex, previous.Group, itemId, previous.Quantity, previous.Enabled));

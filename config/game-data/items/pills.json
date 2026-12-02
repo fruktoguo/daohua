@@ -334,7 +334,8 @@
         "alchemy",
         "forging",
         "talisman",
-        "formation"
+        "formation",
+        "enhancement"
       ],
       "durationSeconds": 300,
       "isContinuous": true,
@@ -358,7 +359,8 @@
         "alchemy",
         "forging",
         "talisman",
-        "formation"
+        "formation",
+        "enhancement"
       ],
       "durationSeconds": 300,
       "isContinuous": true,

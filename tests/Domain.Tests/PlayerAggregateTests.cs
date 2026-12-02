@@ -52,26 +52,42 @@ public sealed class PlayerAggregateTests
     }
 
     /// <summary>消耗品重复占槽按配置上限归一化，并保留本次新配置的位置。</summary>
+    /// <summary>自动使用同物品多槽上限按物品栏域独立计数：同栏超限时顶替同栏旧槽，跨栏互不移除。</summary>
     [Fact]
     public void AutoUseDuplicateItemSlotsRespectConfiguredLimit()
     {
         var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "重复槽位", Baseline, "catalog-a");
         const string incenseId = "item.dingshen-incense";
 
+        // 1. 缺省上限（单栏 1 槽）：同栏放第二个会顶掉旧槽，但跨栏配置互不影响
         player.ConfigureAutoUse("exploration", 0, incenseId, 1, true, stackableSlotCount: 0);
         player.ConfigureAutoUse("exploration", 1, incenseId, 1, true, stackableSlotCount: 0);
-        Assert.Null(player.Settings.AutoUseSlots.Single(slot => slot.SlotIndex == 0).ItemId);
-        Assert.Equal(incenseId, player.Settings.AutoUseSlots.Single(slot => slot.SlotIndex == 1).ItemId);
+        Assert.Null(player.Settings.AutoUseSlots.Single(slot => slot.ActionType == "exploration" && slot.SlotIndex == 0).ItemId);
+        Assert.Equal(incenseId, player.Settings.AutoUseSlots.Single(slot => slot.ActionType == "exploration" && slot.SlotIndex == 1).ItemId);
 
+        player.ConfigureAutoUse("alchemy", 0, incenseId, 1, true, stackableSlotCount: 0);
+        Assert.Equal(incenseId, player.Settings.AutoUseSlots.Single(slot => slot.ActionType == "exploration" && slot.SlotIndex == 1).ItemId);
+        Assert.Equal(incenseId, player.Settings.AutoUseSlots.Single(slot => slot.ActionType == "alchemy" && slot.SlotIndex == 0).ItemId);
+
+        // 2. 多槽上限（单栏 3 槽）：同栏放第 4 个时只顶替同栏最旧占位，跨栏配置彼此独立
         player.ConfigureAutoUse("exploration", 0, incenseId, 1, true, stackableSlotCount: 3);
         player.ConfigureAutoUse("exploration", 2, incenseId, 1, true, stackableSlotCount: 3);
-        player.ConfigureAutoUse("alchemy", 0, incenseId, 1, true, stackableSlotCount: 3);
-        Assert.Equal(3, player.Settings.AutoUseSlots.Count(slot => slot.ItemId == incenseId));
+        Assert.Equal(3, player.Settings.AutoUseSlots.Count(slot => slot.ActionType == "exploration" && slot.ItemId == incenseId));
 
+        player.ConfigureAutoUse("exploration", 3, incenseId, 1, true, stackableSlotCount: 3);
+        Assert.Equal(3, player.Settings.AutoUseSlots.Count(slot => slot.ActionType == "exploration" && slot.ItemId == incenseId));
+        Assert.Null(player.Settings.AutoUseSlots.Single(slot => slot.ActionType == "exploration" && slot.SlotIndex == 0).ItemId);
+        Assert.Equal(incenseId, player.Settings.AutoUseSlots.Single(slot => slot.ActionType == "exploration" && slot.SlotIndex == 3).ItemId);
+
+        // 其余技艺栏位独立配置不会顶掉历练或炼丹栏的香
         player.ConfigureAutoUse("forging", 0, incenseId, 1, true, stackableSlotCount: 3);
-        Assert.Equal(3, player.Settings.AutoUseSlots.Count(slot => slot.ItemId == incenseId));
-        Assert.Equal(incenseId, player.Settings.AutoUseSlots.Single(slot => slot.ActionType == "forging").ItemId);
-        Assert.Null(player.Settings.AutoUseSlots.Single(slot => slot.ActionType == "alchemy").ItemId);
+        player.ConfigureAutoUse("talisman", 0, incenseId, 1, true, stackableSlotCount: 3);
+        player.ConfigureAutoUse("formation", 0, incenseId, 1, true, stackableSlotCount: 3);
+        Assert.Equal(3, player.Settings.AutoUseSlots.Count(slot => slot.ActionType == "exploration" && slot.ItemId == incenseId));
+        Assert.Equal(incenseId, player.Settings.AutoUseSlots.Single(slot => slot.ActionType == "alchemy" && slot.SlotIndex == 0).ItemId);
+        Assert.Equal(incenseId, player.Settings.AutoUseSlots.Single(slot => slot.ActionType == "forging" && slot.SlotIndex == 0).ItemId);
+        Assert.Equal(incenseId, player.Settings.AutoUseSlots.Single(slot => slot.ActionType == "talisman" && slot.SlotIndex == 0).ItemId);
+        Assert.Equal(incenseId, player.Settings.AutoUseSlots.Single(slot => slot.ActionType == "formation" && slot.SlotIndex == 0).ItemId);
     }
 
     /// <summary>内嵌消耗品目录默认不允许重复占槽，仅定神香与青灵香开放三槽；淬灵粉与固灵砂归属强化成功率独特效果组。</summary>

@@ -258,9 +258,10 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
     } else {
       const def = id ? itemById.get(id) : undefined
       const unique = def?.uniqueEffectType ?? 0
+      // 同物品多槽上限与独特效果互斥按物品栏域（actionType）独立计数，跨栏互不顶替
       const remaining = draft.autoUseSlots.filter(slot => !sameSlot(slot, target.slot)
-        && (!unique || itemById.get(slot.itemId)?.uniqueEffectType !== unique))
-      const oldCopies = remaining.filter(slot => slot.itemId === id)
+        && (!unique || slot.actionType !== target.slot.actionType || itemById.get(slot.itemId)?.uniqueEffectType !== unique))
+      const oldCopies = remaining.filter(slot => slot.actionType === target.slot.actionType && slot.itemId === id)
       const evicted = new Set(oldCopies.slice(0, Math.max(0, oldCopies.length + 1 - Math.max(1, def?.stackableSlotCount ?? 0))))
       setDraft({ ...draft, autoUseSlots: id ? [...remaining.filter(slot => !evicted.has(slot)), { ...target.slot, itemId: id, quantity: 1, enabled: true }] : remaining,
         abilitySlots: id ? slots.map(ability => ability === id ? null : ability) : slots })

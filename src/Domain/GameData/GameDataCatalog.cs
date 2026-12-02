@@ -86,8 +86,8 @@ public static class AutoUseBar
 
 /// <summary>
 /// 自动消耗品独特效果互斥类型（总纲 §6.2.2）：
-/// 0 为普通类型（不跨物品互斥，仅受自身 stackableSlotCount 约束）；
-/// 非 0 表示独特效果组，角色全部自动使用槽中同一独特效果类型至多装载 1 件。
+/// 0 为普通类型（不跨物品互斥，仅受同栏域 stackableSlotCount 约束）；
+/// 非 0 表示独特效果组，同一物品栏域内同一独特效果类型至多装载 1 件。
 /// </summary>
 public enum ConsumableUniqueEffect
 {
@@ -230,7 +230,7 @@ public sealed record ConsumableStrike(
 /// 持续/自动消耗品对各行动类型提供的权威效果定义。
 /// </summary>
 /// <param name="UsableInBars">物品可装配的物品栏域集合（<see cref="AutoUseBar"/> 词表）；物品栏准入唯一权威键。</param>
-/// <param name="StackableSlotCount">同一物品允许同时占用的自动使用槽总数上限；0 表示最多占一个槽。</param>
+/// <param name="StackableSlotCount">同一物品在单个物品栏域内允许同时占用的自动使用槽上限；0 表示单栏最多占 1 槽，不同栏域相互独立计数。</param>
 public sealed record ConsumableDefinition(
     IReadOnlySet<string> UsableInBars,
     double DurationSeconds = 0,

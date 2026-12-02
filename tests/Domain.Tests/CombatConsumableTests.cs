@@ -466,6 +466,38 @@ public sealed class CombatConsumableTests
         Assert.True(slot.RemainingDurationSeconds > 0, $"RemainingDurationSeconds={slot.RemainingDurationSeconds}");
     }
 
+    /// <summary>定神香/青灵香在秘法（enhancement）行动上正常充能并加速单轮耗时。</summary>
+    [Fact]
+    public void DingshenIncenseActivatesOnEnhancementAction()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var dingshen = new ItemId("item.dingshen-incense");
+        var qingling = new ItemId("item.qingling-incense");
+        Assert.Contains(AutoUseBar.Enhancement, catalog.Items[dingshen].Consumable!.UsableInBars);
+        Assert.Contains(AutoUseBar.Enhancement, catalog.Items[qingling].Consumable!.UsableInBars);
+
+        var player = CreateSkillPlayer("秘法修");
+        var sword = new ItemId("equipment.qingfeng-sword");
+        var stone = new ItemId(EnhancementRules.SpiritStoneItemId);
+        var wallet = CreateAssetWallet(player,
+            (new AssetKey(dingshen), 3),
+            (new AssetKey(sword), 1),
+            (new AssetKey(stone), 500));
+        player.ConfigureAutoUse("enhancement", 0, dingshen.Value, 1, true, stackableSlotCount: 3);
+        player.Enqueue(new ActionIntent(new ActionId(EnhancementRules.ActionId), -1, TargetItemId: sword.Value),
+            Baseline, catalog.Actions);
+
+        // +1 强化基准耗时 6s；定神香 +30% 速度后约 4.615s，推进 5s 应完成至少一轮。
+        var result = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(5), catalog, wallet);
+        result.AssetDeltas.ToList().ForEach(wallet.Apply);
+
+        Assert.True(result.CompletedRepeats > 0, $"未完成任何轮次，事件: {string.Join(", ", result.Events.Select(e => e.Code))}");
+        Assert.True(wallet.Get(new AssetKey(dingshen)) < 3, "定神香未被消耗");
+        Assert.Contains(result.Events, e => e.Code == "auto-use.activated");
+        var slot = player.Settings.AutoUseSlots.Single(s => s.ActionType == AutoUseBar.Enhancement && s.ItemId == dingshen.Value);
+        Assert.True(slot.RemainingDurationSeconds > 0, $"RemainingDurationSeconds={slot.RemainingDurationSeconds}");
+    }
+
     /// <summary>淬灵粉在装备强化行动上正常充能：消耗 1 件并充入 300 秒持续时长。</summary>
     [Fact]
     public void CuilingPowderActivatesOnEnhancementAction()

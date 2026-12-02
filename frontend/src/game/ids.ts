@@ -1855,9 +1855,10 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
     level: 1,
     sellPrice: 120,
     isTradable: true,
-    usableBars: ['exploration', 'alchemy', 'forging', 'talisman', 'formation'],
+    usableBars: ['exploration', 'alchemy', 'forging', 'talisman', 'formation', 'enhancement'],
     durationSeconds: 300,
     isContinuous: true,
+    stackableSlotCount: 3,
     techniqueSpeedRatio: 0.3,
   },
   'item.qingling-incense': {
@@ -1871,9 +1872,10 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
     level: 18,
     sellPrice: 380,
     isTradable: true,
-    usableBars: ['exploration', 'alchemy', 'forging', 'talisman', 'formation'],
+    usableBars: ['exploration', 'alchemy', 'forging', 'talisman', 'formation', 'enhancement'],
     durationSeconds: 300,
     isContinuous: true,
+    stackableSlotCount: 3,
     techniqueSpeedRatio: 0.5,
   },
   'item.cuiling-powder': {
