@@ -165,8 +165,7 @@
     "manaCost": 20.0,
     "rootAttribute": "meridians",
     "discipline": "spell"
-  }
-  ,
+  },
   {
     "id": "ability.tide",
     "name": "潮汐",
@@ -364,6 +363,142 @@
     ],
     "manaCost": 40.0,
     "rootAttribute": "meridians",
+    "discipline": "spell"
+  },
+  {
+    "id": "ability.zhuiyue",
+    "name": "坠岳",
+    "description": "一印唤得玄山倾，万钧坠落裂灵罡。",
+    "style": "fiveElements",
+    "tier": 3,
+    "category": "spell",
+    "element": "earth",
+    "cooldownMilliseconds": 26000,
+    "castMilliseconds": 3000,
+    "targetType": "allEnemies",
+    "damageRatio": 1.45,
+    "flatDamage": 110,
+    "onHitBuff": {
+      "buffId": "buff.shanqing",
+      "name": "山倾",
+      "durationSeconds": 8.0,
+      "stackPolicy": "maxKeep",
+      "resetOnWave": true,
+      "noLevelGrowth": true,
+      "resistancePoints": -40.0
+    },
+    "defaultTriggers": [
+      {
+        "dependency": "target-enemy",
+        "condition": "current-hp",
+        "comparator": "greater-than",
+        "value": 1.0,
+        "buffId": null
+      }
+    ],
+    "manaCost": 45.0,
+    "rootAttribute": "consciousness",
+    "discipline": "spell"
+  },
+  {
+    "id": "ability.huanxisha",
+    "name": "浣溪沙",
+    "description": "浣溪一曲净尘埃，碧水回春润枯骸。",
+    "style": "fiveElements",
+    "tier": 3,
+    "category": "spell",
+    "element": "water",
+    "cooldownMilliseconds": 30000,
+    "castMilliseconds": 2000,
+    "effectType": "heal",
+    "targetType": "allAllies",
+    "damageRatio": 0.0,
+    "healingRatio": 0.7,
+    "flatHealing": 60,
+    "defaultTriggers": [
+      {
+        "dependency": "allies",
+        "condition": "lowest-hp-percentage",
+        "comparator": "less-than",
+        "value": 75.0,
+        "buffId": null
+      }
+    ],
+    "manaCost": 45.0,
+    "rootAttribute": "meridians",
+    "discipline": "spell"
+  },
+  {
+    "id": "ability.guixu",
+    "name": "归虚",
+    "description": "一念归虚绝尘机，万法符阵尽消弥。",
+    "style": "talisman",
+    "tier": 3,
+    "category": "spell",
+    "element": "none",
+    "cooldownMilliseconds": 24000,
+    "castMilliseconds": 0,
+    "targetType": "self",
+    "damageRatio": 0.0,
+    "buff": {
+      "buffId": "buff.guixu",
+      "name": "归虚",
+      "durationSeconds": 3.0,
+      "baseStacks": 100,
+      "stackPolicy": "maxKeep",
+      "resetOnWave": true,
+      "damageAbsorptionPoints": 1.0,
+      "talismanFormationDamageReductionPoints": 1.0
+    },
+    "defaultTriggers": [
+      {
+        "dependency": "self",
+        "condition": "buff-stacks",
+        "comparator": "equal",
+        "value": 0.0,
+        "buffId": "buff.guixu"
+      }
+    ],
+    "manaCost": 25.0,
+    "rootAttribute": "consciousness",
+    "discipline": "spell"
+  },
+  {
+    "id": "ability.jingzhe",
+    "name": "惊蛰",
+    "description": "春雷初动惊蛰起，三道紫电落苍冥。",
+    "style": "fiveElements",
+    "tier": 3,
+    "category": "spell",
+    "element": "wood",
+    "cooldownMilliseconds": 22000,
+    "castMilliseconds": 1500,
+    "targetType": "targetEnemy",
+    "damageRatio": 0.65,
+    "flatDamage": 45,
+    "hitCount": 3,
+    "onHitBuff": {
+      "buffId": "buff.mabi",
+      "name": "麻痹",
+      "durationSeconds": 5.0,
+      "maxStacks": 99,
+      "resetOnWave": true,
+      "noLevelGrowth": true,
+      "evasionPostRatio": -0.2,
+      "parryPostRatio": -0.2,
+      "actionSpeedPoints": -10.0
+    },
+    "defaultTriggers": [
+      {
+        "dependency": "target-enemy",
+        "condition": "current-hp",
+        "comparator": "greater-than",
+        "value": 1.0,
+        "buffId": null
+      }
+    ],
+    "manaCost": 35.0,
+    "rootAttribute": "consciousness",
     "discipline": "spell"
   }
 ]

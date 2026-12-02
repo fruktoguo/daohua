@@ -1,0 +1,100 @@
+[
+  {
+    "id": "encounter.xuanxu-steps",
+    "name": "古阶傀影",
+    "minBudget": 80,
+    "maxBudget": 145,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.xuanjia-golem",
+        "weight": 2,
+        "strength": 45
+      },
+      {
+        "enemyId": "enemy.chixiao-falcon",
+        "weight": 2,
+        "strength": 50
+      }
+    ],
+    "maxTotalStrength": 145
+  },
+  {
+    "id": "encounter.xuanyu-mine",
+    "name": "玄矿镇兽",
+    "minBudget": 90,
+    "maxBudget": 160,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.xuanjia-golem",
+        "weight": 3,
+        "strength": 45
+      },
+      {
+        "enemyId": "enemy.ancient-hall-spirit",
+        "weight": 1,
+        "strength": 55
+      }
+    ],
+    "maxTotalStrength": 160,
+    "eliteEnemyIds": [
+      "enemy.xuanyu-mountain-beast"
+    ],
+    "battlesPerElite": 5
+  },
+  {
+    "id": "encounter.duanxiao-hall",
+    "name": "断霄雷影",
+    "minBudget": 100,
+    "maxBudget": 175,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.chixiao-falcon",
+        "weight": 1,
+        "strength": 50
+      },
+      {
+        "enemyId": "enemy.ancient-hall-spirit",
+        "weight": 3,
+        "strength": 55
+      }
+    ],
+    "maxTotalStrength": 175,
+    "eliteEnemyIds": [
+      "enemy.jiuxiao-thunder-puppet"
+    ],
+    "battlesPerElite": 5
+  },
+  {
+    "id": "encounter.tianshu-terrace",
+    "name": "天枢问鼎",
+    "minBudget": 115,
+    "maxBudget": 195,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.xuanjia-golem",
+        "weight": 1,
+        "strength": 45
+      },
+      {
+        "enemyId": "enemy.chixiao-falcon",
+        "weight": 1,
+        "strength": 50
+      },
+      {
+        "enemyId": "enemy.ancient-hall-spirit",
+        "weight": 1,
+        "strength": 55
+      }
+    ],
+    "maxTotalStrength": 195,
+    "eliteEnemyIds": [
+      "enemy.xuanyu-mountain-beast",
+      "enemy.jiuxiao-thunder-puppet"
+    ],
+    "bossEnemyIds": [
+      "enemy.zhenxu-guardian"
+    ],
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
+  }
+]

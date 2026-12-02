@@ -92,6 +92,10 @@ export function abilityPassiveStatLabel(stat: string): string {
     case 'threatBonusPoints': return t('game.abilityStat.threatBonusPoints')
     case 'healingBonusPoints': return t('game.abilityStat.healingBonusPoints')
     case 'damageAbsorptionPoints': return t('game.abilityStat.damageAbsorptionPoints')
+    case 'damageReflectPoints': return t('game.abilityStat.damageReflectPoints')
+    case 'talismanDamageBonusPoints': return t('game.abilityStat.talismanDamageBonusPoints')
+    case 'formationDamageBonusPoints': return t('game.abilityStat.formationDamageBonusPoints')
+    case 'cooldownReductionPoints': return t('game.abilityStat.cooldownReductionPoints')
     case 'cultivationExpBonusPoints': return t('game.abilityStat.cultivationExpBonusPoints')
     case 'combatExpBonusPoints': return t('game.abilityStat.combatExpBonusPoints')
     default: return stat
@@ -142,6 +146,10 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
         threatBonusPoints: 'crimson',
         healingBonusPoints: 'violet',
         damageAbsorptionPoints: 'emerald',
+        damageReflectPoints: 'crimson',
+        talismanDamageBonusPoints: 'amber',
+        formationDamageBonusPoints: 'indigo',
+        cooldownReductionPoints: 'teal',
         cultivationExpBonusPoints: 'gold',
         combatExpBonusPoints: 'amber',
       }

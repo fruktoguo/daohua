@@ -91,7 +91,15 @@ public enum BuffEffectChannel : byte
     /// <summary>物理护甲后段乘区比率（PerStack 型，走 SoftRatio 软着陆，如坚决每层 +1%）。</summary>
     DefensePostRatio = 24,
     /// <summary>法术抗性后段乘区比率（PerStack 型，走 SoftRatio 软着陆，如坚决每层 +1%）。</summary>
-    MagicResistancePostRatio = 25
+    MagicResistancePostRatio = 25,
+    /// <summary>普攻增幅点数（PerStack 型，Linear 乘区，如惊鸿每层 +1% 普攻伤害）。</summary>
+    BasicAttackBonusPoints = 26,
+    /// <summary>破招等级加成（PerStack 型，折叠进有效破招，如惊鸿每层 +1 破招）。</summary>
+    BreakPower = 27,
+    /// <summary>伤害反弹点数（PerStack 型，Linear 乘区，如负岳每层 +1% 反伤）。</summary>
+    DamageReflectPoints = 28,
+    /// <summary>符箓与阵法专属减伤点数（PerStack 型，NonLinear 独立乘区，仅抵御符箓或阵盘伤害时额外生效，如归虚每层 +1 点）。</summary>
+    TalismanFormationDamageReductionPoints = 29
 }
 
 /// <summary>Buff 效果载荷条目：通道 + 每层基础值（Instance 型通道为总值）。</summary>
@@ -175,6 +183,14 @@ public static class BuffEffectRegistry
         new(BuffEffectChannel.DefensePostRatio, "defensePostRatio",
             BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
         new(BuffEffectChannel.MagicResistancePostRatio, "magicResistancePostRatio",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.BasicAttackBonusPoints, "basicAttackBonusPoints",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.BreakPower, "breakPower",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.DamageReflectPoints, "damageReflectPoints",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.TalismanFormationDamageReductionPoints, "talismanFormationDamageReductionPoints",
             BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
     ];
 

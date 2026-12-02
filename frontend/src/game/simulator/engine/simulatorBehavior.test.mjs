@@ -1743,11 +1743,11 @@ test('追忆副本核心装备：品阶跃迁与恶雷/坚决·参天决意/星�
   assert.equal(liveCatalog.rawItems.get('item.qingyun-secret-crystal')?.tier, 3)
   assert.equal(liveCatalog.rawItems.get('item.boundary-spirit-shard')?.tier, 3)
   assert.equal(liveCatalog.rawItems.get('item.starfall-astral-core')?.tier, 4)
-  assert.equal(liveCatalog.rawItems.get('item.wumeng-sword-soul')?.tier, 4)
+  assert.equal(liveCatalog.rawItems.get('item.wumeng-sword-soul')?.tier, 5)
   assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.ChanghuPendant)?.quality, 3)
   assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.GoldenApeCloak)?.quality, 3)
   assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.StarfallCrown)?.quality, 4)
-  assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.WuyinSpiritSword)?.quality, 4)
+  assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.WuyinSpiritSword)?.quality, 5)
 
   const mask = resolveEquipmentPassives([
     EquipmentIds.ChanghuPendant,

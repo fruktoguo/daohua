@@ -156,5 +156,109 @@
         "aspect": "consciousness"
       }
     ]
+  },
+  {
+    "id": "craft.refine-hanxuan-iron",
+    "name": "寒玄铁精",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "item.hanxuan-iron": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.refined-hanxuan-iron",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "craft.refine-qingming-wood-crystal",
+    "name": "青冥木晶",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "item.qingming-wood": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.qingming-wood-crystal",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "craft.refine-xuanyu-essence",
+    "name": "玄玉精髓",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 34,
+    "durationSeconds": 16,
+    "inputs": {
+      "item.xuanyu-ore": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.xuanyu-essence",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "craft.refine-cangwu-brocade",
+    "name": "苍梧灵锦",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 34,
+    "durationSeconds": 16,
+    "inputs": {
+      "item.cangwu-vine": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.cangwu-brocade",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
   }
 ]

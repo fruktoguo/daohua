@@ -27,7 +27,7 @@ public sealed class CombatEquipmentPassiveTests
         Assert.Equal(3, catalog.RawItems["item.qingyun-secret-crystal"].GetProperty("tier").GetInt32());
         Assert.Equal(3, catalog.RawItems["item.boundary-spirit-shard"].GetProperty("tier").GetInt32());
         Assert.Equal(4, catalog.RawItems["item.starfall-astral-core"].GetProperty("tier").GetInt32());
-        Assert.Equal(4, catalog.RawItems["item.wumeng-sword-soul"].GetProperty("tier").GetInt32());
+        Assert.Equal(5, catalog.RawItems["item.wumeng-sword-soul"].GetProperty("tier").GetInt32());
 
         var changhu = catalog.RawEquipments["equipment.changhu-pendant"];
         var goldenApe = catalog.RawEquipments["equipment.golden-ape-cloak"];
@@ -37,7 +37,7 @@ public sealed class CombatEquipmentPassiveTests
         Assert.Equal((3, 3), (changhu.GetProperty("tier").GetInt32(), changhu.GetProperty("quality").GetInt32()));
         Assert.Equal((3, 3), (goldenApe.GetProperty("tier").GetInt32(), goldenApe.GetProperty("quality").GetInt32()));
         Assert.Equal((4, 4), (starfall.GetProperty("tier").GetInt32(), starfall.GetProperty("quality").GetInt32()));
-        Assert.Equal((4, 4), (wuyin.GetProperty("tier").GetInt32(), wuyin.GetProperty("quality").GetInt32()));
+        Assert.Equal((5, 5), (wuyin.GetProperty("tier").GetInt32(), wuyin.GetProperty("quality").GetInt32()));
 
         var player = PlayerAggregate.Create(
             new PlayerId(Guid.NewGuid()),

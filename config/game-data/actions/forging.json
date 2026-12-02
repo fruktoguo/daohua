@@ -2366,5 +2366,1159 @@
         "aspect": "consciousness"
       }
     ]
+  },
+  {
+    "id": "forge.jiying-sword",
+    "name": "疾影剑",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.pogang-sword": 2,
+      "item.refined-hanxuan-iron": 7,
+      "item.beast-fang": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jiying-sword",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qingming-greatsword",
+    "name": "青冥重剑",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.pogang-sword": 2,
+      "item.refined-hanxuan-iron": 7,
+      "item.beast-fang": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qingming-greatsword",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.zhenyue-blade",
+    "name": "镇岳重刀",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.zhansha-blade": 2,
+      "item.refined-hanxuan-iron": 7,
+      "item.beast-fang": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.zhenyue-blade",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.xuanji-blade",
+    "name": "玄棘反震刀",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.zhansha-blade": 2,
+      "item.refined-hanxuan-iron": 7,
+      "item.beast-fang": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.xuanji-blade",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.taiqing-staff",
+    "name": "太清玉杖",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.chaoyuan-staff": 2,
+      "item.qingming-wood-crystal": 7,
+      "item.soul-talisman": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.taiqing-staff",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.lingxiao-staff",
+    "name": "灵霄迅雷杖",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.chaoyuan-staff": 2,
+      "item.qingming-wood-crystal": 7,
+      "item.fire-feather": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.lingxiao-staff",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jinglian-zither",
+    "name": "净莲焦尾琴",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.songfeng-zither": 2,
+      "item.qingming-wood-crystal": 7,
+      "item.soul-talisman": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jinglian-zither",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.liuguang-zither",
+    "name": "流光松韵琴",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.songfeng-zither": 2,
+      "item.qingming-wood-crystal": 7,
+      "item.fire-feather": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.liuguang-zither",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.xuanzhuan-brush",
+    "name": "玄篆朱砂笔",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.chaoyuan-staff": 2,
+      "item.qingming-wood-crystal": 7,
+      "item.soul-talisman": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.xuanzhuan-brush",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.bagua-disk",
+    "name": "八卦玄机盘",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.chaoyuan-staff": 2,
+      "item.refined-hanxuan-iron": 4,
+      "item.qingming-wood-crystal": 3,
+      "item.soul-talisman": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.bagua-disk",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jiying-armor",
+    "name": "疾影劲装",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.liegang-armor": 2,
+      "item.refined-hanxuan-iron": 7,
+      "item.beast-fang": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jiying-armor",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qingming-robe",
+    "name": "青冥战袍",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.liegang-armor": 2,
+      "item.refined-hanxuan-iron": 7,
+      "item.beast-fang": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qingming-robe",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.zhenyue-armor",
+    "name": "镇岳玄铠",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.yulin-armor": 2,
+      "item.refined-hanxuan-iron": 7,
+      "item.beast-fang": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.zhenyue-armor",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.xuanji-armor",
+    "name": "玄棘震岳铠",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.yulin-armor": 2,
+      "item.refined-hanxuan-iron": 7,
+      "item.beast-fang": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.xuanji-armor",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.taiqing-robe",
+    "name": "太清玄羽袍",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.pichen-shirt": 2,
+      "item.qingming-wood-crystal": 7,
+      "item.fire-feather": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.taiqing-robe",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.lingxiao-robe",
+    "name": "灵霄雷纹袍",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.pichen-shirt": 2,
+      "item.qingming-wood-crystal": 7,
+      "item.fire-feather": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.lingxiao-robe",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jinglian-robe",
+    "name": "净莲慈航袍",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.pichen-shirt": 2,
+      "item.qingming-wood-crystal": 7,
+      "item.soul-talisman": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jinglian-robe",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.liuguang-robe",
+    "name": "流光云袖袍",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.pichen-shirt": 2,
+      "item.qingming-wood-crystal": 7,
+      "item.fire-feather": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.liuguang-robe",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.xuanzhuan-robe",
+    "name": "玄篆藏符袍",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.pichen-shirt": 2,
+      "item.qingming-wood-crystal": 7,
+      "item.soul-talisman": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.xuanzhuan-robe",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qimen-robe",
+    "name": "奇门星罗袍",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 24,
+    "inputs": {
+      "equipment.yulin-armor": 2,
+      "item.refined-hanxuan-iron": 4,
+      "item.qingming-wood-crystal": 3,
+      "item.soul-talisman": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qimen-robe",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jiying-dagger",
+    "name": "疾影玄匕",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.xuantie-dart": 2,
+      "item.refined-hanxuan-iron": 5,
+      "item.beast-fang": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jiying-dagger",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.xuantie-buckler",
+    "name": "玄铁壁盾",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.xuanjia-guard": 2,
+      "item.refined-hanxuan-iron": 5,
+      "item.beast-fang": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.xuantie-buckler",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.xuanji-shield",
+    "name": "玄棘铁盾",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.xuanjia-guard": 2,
+      "item.refined-hanxuan-iron": 5,
+      "item.beast-fang": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.xuanji-shield",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.xuanling-bead",
+    "name": "玄灵法珠",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.yaoling-bead": 2,
+      "item.qingming-wood-crystal": 5,
+      "item.soul-talisman": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.xuanling-bead",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.lingxiao-bead",
+    "name": "灵霄雷珠",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.yaoling-bead": 2,
+      "item.qingming-wood-crystal": 5,
+      "item.fire-feather": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.lingxiao-bead",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.biyu-censer",
+    "name": "碧玉甘露盏",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.huichun-bell": 2,
+      "item.qingming-wood-crystal": 5,
+      "item.fire-feather": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.biyu-censer",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.xuanzhuan-pouch",
+    "name": "玄篆符囊",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.yaoling-bead": 2,
+      "item.qingming-wood-crystal": 5,
+      "item.soul-talisman": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.xuanzhuan-pouch",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jiying-scarf",
+    "name": "疾影玄巾",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.zhanfeng-scarf": 2,
+      "item.cangwu-brocade": 5,
+      "item.chixiao-feather": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jiying-scarf",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qingming-crown",
+    "name": "青冥战冠",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.zhanfeng-scarf": 2,
+      "item.xuanyu-essence": 5,
+      "item.xuanjia-shell": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qingming-crown",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.zhenyue-helmet",
+    "name": "镇岳玄盔",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.chijin-helmet": 2,
+      "item.xuanyu-essence": 5,
+      "item.xuanjia-shell": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.zhenyue-helmet",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.taiqing-crown",
+    "name": "太清莲冠",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.ziwu-crown": 2,
+      "item.cangwu-brocade": 5,
+      "item.ruin-seal": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.taiqing-crown",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qingming-pants",
+    "name": "青冥战裤",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.tafeng-pants": 2,
+      "item.cangwu-brocade": 5,
+      "item.chixiao-feather": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qingming-pants",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.xuanji-greaves",
+    "name": "玄棘护胫",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.tazhen-greaves": 2,
+      "item.xuanyu-essence": 5,
+      "item.xuanjia-shell": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.xuanji-greaves",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.lingxiao-skirt",
+    "name": "灵霄雷裳",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.liuyun-skirt": 2,
+      "item.cangwu-brocade": 5,
+      "item.ruin-seal": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.lingxiao-skirt",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.hupo-ring",
+    "name": "青冥虎魄戒",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.chiwen-ring": 2,
+      "item.xuanyu-essence": 5,
+      "item.chixiao-feather": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.hupo-ring",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.taiqing-pendant",
+    "name": "太清凝神佩",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.juling-pendant": 2,
+      "item.xuanyu-essence": 5,
+      "item.ruin-seal": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.taiqing-pendant",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.jinglian-pendant",
+    "name": "净莲玉露佩",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.juling-pendant": 2,
+      "item.cangwu-brocade": 5,
+      "item.ruin-seal": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.jinglian-pendant",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.qimen-pendant",
+    "name": "奇门阵玉",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "equipment.juling-pendant": 2,
+      "item.xuanyu-essence": 5,
+      "item.xuanjia-shell": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.qimen-pendant",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.black-croc-shield",
+    "name": "玄鳄逆鳞盾",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 27,
+    "durationSeconds": 35,
+    "inputs": {
+      "item.black-croc-scale": 1,
+      "equipment.xuanjia-guard": 40,
+      "item.refined-copper": 50,
+      "item.beast-fang": 30
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.black-croc-shield",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.guiche-crimson-fan",
+    "name": "鬼车赤羽扇",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 28,
+    "durationSeconds": 35,
+    "inputs": {
+      "item.guiche-crimson-plume": 1,
+      "equipment.yaoling-bead": 40,
+      "item.spirit-pine-crystal": 50,
+      "item.fire-feather": 30
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.guiche-crimson-fan",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "forge.dragon-pearl-pendant",
+    "name": "青渊龙珠佩",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 45,
+    "inputs": {
+      "item.dragon-pearl": 1,
+      "equipment.chiwen-ring": 30,
+      "equipment.juling-pendant": 30,
+      "item.refined-hanxuan-iron": 25,
+      "item.qingming-wood-crystal": 25
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.dragon-pearl-pendant",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
   }
 ]

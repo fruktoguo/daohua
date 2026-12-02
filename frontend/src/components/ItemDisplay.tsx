@@ -2103,6 +2103,7 @@ const POINT_STAT_LABELS: Record<string, { label: string; curve: 'linear' | 'nonl
   cooldownReductionPoints: { label: 'market.stat.cooldownReduction', curve: 'rate' },
   criticalDamageBonusPoints: { label: 'market.stat.criticalDamage', curve: 'linear' },
   threatBonusPoints: { label: 'market.stat.threatBonus', curve: 'linear' },
+  threatOnTakenPoints: { label: 'market.stat.threatOnTaken', curve: 'linear' },
   hpDrainPoints: { label: 'market.stat.hpDrain', curve: 'linear' },
   mpDrainPoints: { label: 'market.stat.mpDrain', curve: 'linear' },
   damageReflectPoints: { label: 'market.stat.damageReflect', curve: 'linear' },

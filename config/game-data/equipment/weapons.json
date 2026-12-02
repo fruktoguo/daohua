@@ -249,24 +249,224 @@
   {
     "id": "equipment.wuyin-spirit-sword",
     "name": "雾隐青冥剑",
-    "description": "沉潭剑魄铸青冥，一剑霜寒破九重。\n融雾梦剑冢千载凝魄石重炼的古道灵剑，剑气凛冽如霜，会心一击锋芒无匹。",
+    "description": "沉潭剑魄铸青冥，一剑霜寒破九重。\n融雾梦剑冢千载凝魄石重炼的古道天品灵剑，剑气凛冽如霜，会心一击锋芒无匹。",
     "slot": "weapon",
-    "tier": 4,
-    "quality": 4,
+    "tier": 5,
+    "quality": 5,
     "baseStatRatios": {
-      "physicalAttack": 0.28,
-      "spellAttack": 0.06
+      "physicalAttack": 0.44
     },
     "flatStats": {
-      "physicalAttack": 28,
-      "accuracy": 18,
-      "criticalChance": 10,
-      "physicalDamageBonusPoints": 22,
-      "criticalDamageBonusPoints": 15
+      "physicalAttack": 44,
+      "accuracy": 27,
+      "criticalChance": 18,
+      "physicalDamageBonusPoints": 28,
+      "criticalDamageBonusPoints": 25
     },
     "enhanceProtectionItems": [
       "item.wumeng-sword-soul"
     ],
+    "level": 30
+  },
+  {
+    "id": "equipment.jiying-sword",
+    "name": "疾影剑",
+    "description": "剑光掠影似流风，一息寒芒落九重。\n以寒玄铁精淬炼而成的细长灵剑，剑身轻薄如叶，出剑疾若流星。",
+    "slot": "weapon",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalAttack": 0.32
+    },
+    "flatStats": {
+      "physicalAttack": 32,
+      "accuracy": 16,
+      "breakPower": 14,
+      "physicalDamageBonusPoints": 16,
+      "basicAttackBonusPoints": 18,
+      "attackSpeedPoints": 12
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.qingming-greatsword",
+    "name": "青冥重剑",
+    "description": "青冥寒锋镇千山，一剑破岳惊云澜。\n寒玄铁精与灵钢叠锻而成的宽刃灵剑，剑脊沉凝，催发剑诀威势无匹。",
+    "slot": "weapon",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalAttack": 0.36
+    },
+    "flatStats": {
+      "physicalAttack": 36,
+      "accuracy": 14,
+      "criticalChance": 8,
+      "physicalDamageBonusPoints": 22,
+      "skillBonusPoints": 14,
+      "criticalDamageBonusPoints": 12
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.zhenyue-blade",
+    "name": "镇岳重刀",
+    "description": "重刀立岳镇山河，玄铁横空万敌惊。\n寒玄铁精厚铸的筑基重刃，刀背宽厚如壁，挥舞间自带镇压八荒之势。",
+    "slot": "weapon",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalAttack": 0.14,
+      "physicalArmor": 0.38
+    },
+    "flatStats": {
+      "physicalAttack": 14,
+      "physicalArmor": 28,
+      "threatBonusPoints": 400
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.xuanji-blade",
+    "name": "玄棘反震刀",
+    "description": "倒棘环刃寒铁铸，来锋几重震几重。\n刀背遍布玄铁倒刺的奇门厚刀，格挡之时借势反震敌锋。",
+    "slot": "weapon",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalAttack": 0.12,
+      "maxHitpoints": 0.24,
+      "physicalArmor": 0.2
+    },
+    "flatStats": {
+      "physicalAttack": 12,
+      "maxHitpoints": 16,
+      "physicalArmor": 10,
+      "damageReflectPoints": 16,
+      "threatBonusPoints": 320,
+      "threatOnTakenPoints": 100
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.taiqing-staff",
+    "name": "太清玉杖",
+    "description": "太清灵木凝玄晶，杖指云天万法明。\n青冥木晶为心雕琢而成的道门法杖，灵纹通透，凝聚浩瀚术法之威。",
+    "slot": "weapon",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.36
+    },
+    "flatStats": {
+      "spellAttack": 36,
+      "accuracy": 22,
+      "spellDamageBonusPoints": 22,
+      "skillBonusPoints": 11
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.lingxiao-staff",
+    "name": "灵霄迅雷杖",
+    "description": "紫电绕杖引清风，咒落瞬息动九霄。\n青冥沉木刻录迅雷灵轨的轻灵法杖，施法流转如电掣风驰。",
+    "slot": "weapon",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.3
+    },
+    "flatStats": {
+      "spellAttack": 30,
+      "accuracy": 16,
+      "maxManapoints": 10,
+      "manapointRegen": 2,
+      "spellDamageBonusPoints": 16,
+      "skillBonusPoints": 8,
+      "actionSpeedPoints": 10,
+      "cooldownReductionPoints": 8
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.jinglian-zither",
+    "name": "净莲焦尾琴",
+    "description": "净莲清响润丹田，一曲春风生枯枝。\n青冥木晶漆制的七弦古琴，弦音温润澄澈，回春济世之效卓绝。",
+    "slot": "weapon",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.26
+    },
+    "flatStats": {
+      "spellAttack": 26,
+      "manapointRegen": 4.5,
+      "healingBonusPoints": 115,
+      "spellDamageBonusPoints": 20,
+      "skillBonusPoints": 10
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.liuguang-zither",
+    "name": "流光松韵琴",
+    "description": "指落松涛逐流光，清弦不绝续灵枢。\n音色清越明快的筑基灵琴，抚弄间真元流转极速，曲调接续无碍。",
+    "slot": "weapon",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.22
+    },
+    "flatStats": {
+      "spellAttack": 22,
+      "maxManapoints": 10,
+      "manapointRegen": 4,
+      "healingBonusPoints": 75,
+      "cooldownReductionPoints": 12,
+      "spellDamageBonusPoints": 18,
+      "skillBonusPoints": 9
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.xuanzhuan-brush",
+    "name": "玄篆朱砂笔",
+    "description": "笔走龙蛇召天雷，玄篆落纸万符鸣。\n青冥木晶为管、灵兽玄毫为锋的战符法笔，凌空点画即可激扬灵符威能。",
+    "slot": "weapon",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.26
+    },
+    "flatStats": {
+      "spellAttack": 26,
+      "accuracy": 16,
+      "criticalChance": 10,
+      "manapointRegen": 4,
+      "talismanDamageBonusPoints": 16,
+      "criticalDamageBonusPoints": 8
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.bagua-disk",
+    "name": "八卦玄机盘",
+    "description": "方寸八卦定乾坤，盘转奇门杀机生。\n寒玄铁精嵌青冥木晶雕成的掌中玄盘，执之可稳固周天大阵、倍增阵威。",
+    "slot": "weapon",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalArmor": 0.22,
+      "spellResistance": 0.22
+    },
+    "flatStats": {
+      "evasion": 14,
+      "criticalAvoidance": 8,
+      "hitpointRegen": 3,
+      "manapointRegen": 4,
+      "formationDamageBonusPoints": 16,
+      "damageAbsorptionPoints": 3
+    },
     "level": 30
   }
 ]

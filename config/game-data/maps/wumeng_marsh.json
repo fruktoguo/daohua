@@ -12,6 +12,7 @@
         "x": 135,
         "y": -3,
         "availableActionIds": [
+          "explore.chop-qingming-wood",
           "combat.sweep-wumeng-marsh"
         ],
         "encounterIds": [
@@ -27,6 +28,7 @@
         "y": -17,
         "cultivationMultiplier": 1.1,
         "availableActionIds": [
+          "explore.mine-hanxuan-iron",
           "combat.sweep-wumeng-marsh"
         ],
         "encounterIds": [
@@ -42,6 +44,7 @@
         "y": -21,
         "cultivationMultiplier": 1.15,
         "availableActionIds": [
+          "explore.chop-qingming-wood",
           "combat.sweep-wumeng-marsh"
         ],
         "encounterIds": [
@@ -57,6 +60,7 @@
         "y": -36,
         "cultivationMultiplier": 1.2,
         "availableActionIds": [
+          "explore.mine-hanxuan-iron",
           "combat.sweep-wumeng-marsh"
         ],
         "encounterIds": [

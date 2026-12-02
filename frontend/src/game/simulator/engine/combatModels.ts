@@ -385,10 +385,17 @@ export class CombatantState {
       actionSpeedPoints: this.stats.actionSpeedPoints + totals[BuffEffectChannel.ActionSpeedPoints],
       criticalDamagePoints:
         this.stats.criticalDamagePoints + totals[BuffEffectChannel.CriticalDamagePoints],
+      basicAttackBonusPoints:
+        this.stats.basicAttackBonusPoints + totals[BuffEffectChannel.BasicAttackBonusPoints],
+      breakPower: Math.max(0, this.stats.breakPower + totals[BuffEffectChannel.BreakPower]),
       effects: {
         ...this.stats.effects,
         healingBonusPoints:
           this.stats.effects.healingBonusPoints + totals[BuffEffectChannel.HealingBonusPoints],
+        damageReflectPoints: Math.max(
+          0,
+          this.stats.effects.damageReflectPoints + totals[BuffEffectChannel.DamageReflectPoints],
+        ),
       },
       defense: Math.max(
         0,
@@ -563,7 +570,7 @@ export function applyBattleStartTraits(unit: CombatantState): void {
       effects: [
         {
           channel: BuffEffectChannel.EvasionPostRatio,
-          value: 3 * traitLevelScale(traitLevels, TraitIds.FirstSight),
+          value: 6 * traitLevelScale(traitLevels, TraitIds.FirstSight),
         },
       ],
       statRatios: null,

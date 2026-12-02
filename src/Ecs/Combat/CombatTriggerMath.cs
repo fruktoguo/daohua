@@ -137,7 +137,7 @@ public static class CombatTriggerMath
                         Element = strikeElement
                     };
                     strikeStats = strikeStats with { TotalDamageBonusPoints = ally.Stats.TotalDamageBonusPoints + ally.BuffTotal(BuffEffectChannel.DamageBonusPoints) };
-                    var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target));
+                    var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, isTalismanOrFormation: true));
                     if (damage > 0)
                     {
                         var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
@@ -183,7 +183,7 @@ public static class CombatTriggerMath
                         Element = strikeElement
                     };
                     strikeStats = strikeStats with { TotalDamageBonusPoints = ally.Stats.TotalDamageBonusPoints + ally.BuffTotal(BuffEffectChannel.DamageBonusPoints) };
-                    var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target));
+                    var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, isTalismanOrFormation: true));
                     if (damage > 0)
                     {
                         var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);

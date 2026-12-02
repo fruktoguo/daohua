@@ -1163,7 +1163,8 @@ export class ActionParticipationSessionEngine {
               foe,
             )
             if (isCrit) anyCrit = true
-            let dmg = resolveStrikeDamage(strikeStats, foe, isCrit)
+            const isTalisman = itemDef.displaySubCategory === 'talisman'
+            let dmg = resolveStrikeDamage(strikeStats, foe, isCrit, isTalisman)
             const settled = applyCombatDamage(this._battle, caster, foe, dmg)
             dmg = settled.damage
             totalDamage += dmg

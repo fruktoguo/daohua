@@ -180,5 +180,187 @@
       "item.sha-fang"
     ],
     "level": 12
+  },
+  {
+    "id": "equipment.jiying-dagger",
+    "name": "疾影玄匕",
+    "description": "反握寒匕逐剑影，双锋交错疾如雨。\n寒玄铁精淬火打制的轻捷副匕，专配快剑连击，大幅加快出手节奏。",
+    "slot": "off-hand",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalAttack": 0.2
+    },
+    "flatStats": {
+      "physicalAttack": 20,
+      "accuracy": 8,
+      "breakPower": 6,
+      "physicalDamageBonusPoints": 6,
+      "basicAttackBonusPoints": 8,
+      "attackSpeedPoints": 6
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.xuantie-buckler",
+    "name": "玄铁壁盾",
+    "description": "玄铁成壁挡千锋，纵有狂澜难撼身。\n寒玄铁精厚铸的筑基战盾，双防兼备，为前排筑起铁壁防线。",
+    "slot": "off-hand",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalArmor": 0.14,
+      "spellResistance": 0.14
+    },
+    "flatStats": {
+      "maxHitpoints": 26,
+      "physicalDamageReductionPoints": 8
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.xuanji-shield",
+    "name": "玄棘铁盾",
+    "description": "尖棘满盾藏锋刃，挥臂格挡反伤敌。\n盾面焊铸菱形玄铁尖刺的沉重圆盾，受击之际以凌厉反震回敬强敌。",
+    "slot": "off-hand",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "maxHitpoints": 0.16,
+      "physicalArmor": 0.12
+    },
+    "flatStats": {
+      "maxHitpoints": 18,
+      "physicalArmor": 8,
+      "damageReflectPoints": 10,
+      "physicalDamageReductionPoints": 4,
+      "threatOnTakenPoints": 100
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.xuanling-bead",
+    "name": "玄灵法珠",
+    "description": "玄珠映月纳清灵，一念催动术法明。\n青冥木晶凝练打磨的通灵宝珠，掌中悬浮旋转，极大增幅术法神通。",
+    "slot": "off-hand",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.2
+    },
+    "flatStats": {
+      "spellAttack": 20,
+      "accuracy": 14,
+      "spellDamageBonusPoints": 8,
+      "skillBonusPoints": 4
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.lingxiao-bead",
+    "name": "灵霄雷珠",
+    "description": "雷光隐珠疾如电，咒出瞬息破云霄。\n内蕴紫电灵纹的青冥晶珠，显著缩短施法吟唱与神通调息间隙。",
+    "slot": "off-hand",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.16
+    },
+    "flatStats": {
+      "spellAttack": 16,
+      "accuracy": 10,
+      "maxManapoints": 12,
+      "spellDamageBonusPoints": 6,
+      "skillBonusPoints": 3,
+      "actionSpeedPoints": 6,
+      "cooldownReductionPoints": 4
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.biyu-censer",
+    "name": "碧玉甘露盏",
+    "description": "翠盏甘露润百脉，清香袅袅续神元。\n青冥木晶雕琢的温润宝盏，常盛灵露，兼顾回血回灵与调息加速。",
+    "slot": "off-hand",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {},
+    "flatStats": {
+      "hitpointRegen": 4,
+      "manapointRegen": 3.5,
+      "maxManapoints": 24,
+      "healingBonusPoints": 10,
+      "cooldownReductionPoints": 10
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.xuanzhuan-pouch",
+    "name": "玄篆符囊",
+    "description": "灵囊藏符如星海，瞬息掣出破敌阵。\n以青冥木晶丝织就的符修专用灵囊，助推灵力恢复并催发灵符会心爆发。",
+    "slot": "off-hand",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.12
+    },
+    "flatStats": {
+      "spellAttack": 12,
+      "accuracy": 6,
+      "criticalChance": 8,
+      "manapointRegen": 4,
+      "talismanDamageBonusPoints": 12,
+      "criticalDamageBonusPoints": 6
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.black-croc-shield",
+    "name": "玄鳄逆鳞盾",
+    "description": "寒潭逆鳞铸重壁，水火不侵气血盈。\n取寒潭玄鳄颔下护心逆鳞精锻而成的厚重宝盾，气血雄浑，受击之时愈战愈勇。",
+    "slot": "off-hand",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "maxHitpoints": 0.14,
+      "physicalArmor": 0.1
+    },
+    "flatStats": {
+      "maxHitpoints": 11,
+      "physicalArmor": 8,
+      "physicalDamageReductionPoints": 6,
+      "healingBonusPoints": 15,
+      "threatOnTakenPoints": 100
+    },
+    "enhanceProtectionItems": [
+      "item.black-croc-scale"
+    ],
+    "level": 27
+  },
+  {
+    "id": "equipment.guiche-crimson-fan",
+    "name": "鬼车赤羽扇",
+    "description": "九首赤翎扇风云，催符引阵燃离火。\n以雾梦泽妖禽鬼车炽红长翎编缀而成的奇门宝扇，轻摇间符阵同催、烈炎随生。",
+    "slot": "off-hand",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.12
+    },
+    "flatStats": {
+      "spellAttack": 12,
+      "accuracy": 5,
+      "criticalChance": 6,
+      "manapointRegen": 2,
+      "spellDamageBonusPoints": 6,
+      "skillBonusPoints": 3,
+      "talismanDamageBonusPoints": 12,
+      "formationDamageBonusPoints": 12,
+      "fireDamageBonusPoints": 10
+    },
+    "enhanceProtectionItems": [
+      "item.guiche-crimson-plume"
+    ],
+    "level": 28
   }
 ]

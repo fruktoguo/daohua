@@ -636,5 +636,372 @@
       "item.starfall-astral-core"
     ],
     "level": 24
+  },
+  {
+    "id": "equipment.jiying-armor",
+    "name": "疾影劲装",
+    "description": "束袖轻甲随风舞，迅影连锋势难挡。\n以寒玄铁丝与柔韧兽革混织的贴身劲装，利落轻便，利于连绵出剑。",
+    "slot": "armor",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalAttack": 0.2
+    },
+    "flatStats": {
+      "physicalAttack": 20,
+      "accuracy": 10,
+      "breakPower": 10,
+      "maxHitpoints": 16,
+      "physicalArmor": 18,
+      "physicalDamageBonusPoints": 2,
+      "basicAttackBonusPoints": 10,
+      "attackSpeedPoints": 6
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.qingming-robe",
+    "name": "青冥战袍",
+    "description": "玄铁衬袍御剑意，蓄势一击破千军。\n内嵌寒玄铁鳞片的筑基剑修战袍，兼护要害与剑诀爆发之力。",
+    "slot": "armor",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalAttack": 0.2
+    },
+    "flatStats": {
+      "physicalAttack": 20,
+      "accuracy": 10,
+      "criticalChance": 10,
+      "maxHitpoints": 16,
+      "physicalArmor": 18,
+      "physicalDamageBonusPoints": 3,
+      "skillBonusPoints": 6,
+      "criticalDamageBonusPoints": 6
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.zhenyue-armor",
+    "name": "镇岳玄铠",
+    "description": "层鳞玄甲重如岳，刀兵雷火不能侵。\n寒玄铁精层叠锻造的筑基重铠，沉雄厚重，稳固阵线不可动摇。",
+    "slot": "armor",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalArmor": 0.38,
+      "spellResistance": 0.1
+    },
+    "flatStats": {
+      "maxHitpoints": 24,
+      "physicalArmor": 16,
+      "spellResistance": 6,
+      "physicalDamageReductionPoints": 3,
+      "threatBonusPoints": 260
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.xuanji-armor",
+    "name": "玄棘震岳铠",
+    "description": "玄棘覆胸寒芒刺，触甲反噬骨自寒。\n甲面密布短棘倒棱的玄铁重铠，敌袭落甲之时劲力反震其身。",
+    "slot": "armor",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "maxHitpoints": 0.24,
+      "physicalArmor": 0.24
+    },
+    "flatStats": {
+      "maxHitpoints": 26,
+      "physicalArmor": 20,
+      "damageReflectPoints": 14,
+      "physicalDamageReductionPoints": 2,
+      "threatBonusPoints": 200,
+      "threatOnTakenPoints": 80
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.taiqing-robe",
+    "name": "太清玄羽袍",
+    "description": "玄羽织袍清气绕，道韵流转御万灵。\n青冥木晶丝与火羽交织而成的道门法袍，轻盈飘逸，大幅增幅术法威力。",
+    "slot": "armor",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.2
+    },
+    "flatStats": {
+      "spellAttack": 20,
+      "accuracy": 12,
+      "criticalChance": 8,
+      "maxHitpoints": 16,
+      "spellResistance": 18,
+      "spellDamageBonusPoints": 3,
+      "skillBonusPoints": 1.5
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.lingxiao-robe",
+    "name": "灵霄雷纹袍",
+    "description": "雷纹暗绣袖生风，吐纳连绵法不绝。\n绣满流云雷纹的轻便法衣，令周天行气迅疾通畅，施法节奏大增。",
+    "slot": "armor",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.16
+    },
+    "flatStats": {
+      "spellAttack": 16,
+      "accuracy": 10,
+      "maxManapoints": 16,
+      "maxHitpoints": 14,
+      "spellResistance": 14,
+      "manapointRegen": 2,
+      "spellDamageBonusPoints": 2,
+      "skillBonusPoints": 1,
+      "actionSpeedPoints": 6,
+      "cooldownReductionPoints": 4
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.jinglian-robe",
+    "name": "净莲慈航袍",
+    "description": "白莲映雪道心澄，妙手回春泽众生。\n青冥木晶温养而成的素雅仙袍，暗蕴充沛生机，显著增益疗愈之效。",
+    "slot": "armor",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.16
+    },
+    "flatStats": {
+      "spellAttack": 16,
+      "maxManapoints": 18,
+      "maxHitpoints": 16,
+      "spellResistance": 12,
+      "manapointRegen": 4,
+      "healingBonusPoints": 30
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.liuguang-robe",
+    "name": "流光云袖袍",
+    "description": "云袖拂风灵息续，曲终未歇又起弦。\n织入清灵流光纹的素色长袍，回气绵长且加速术法调息轮转。",
+    "slot": "armor",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.12
+    },
+    "flatStats": {
+      "spellAttack": 12,
+      "maxManapoints": 24,
+      "maxHitpoints": 14,
+      "spellResistance": 12,
+      "manapointRegen": 5,
+      "healingBonusPoints": 15,
+      "cooldownReductionPoints": 8
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.xuanzhuan-robe",
+    "name": "玄篆藏符袍",
+    "description": "广袖暗藏千道符，抬手风云随咒生。\n袖口内缝三十六道聚灵符袋的道袍，回灵绵密并显著强化灵符杀力。",
+    "slot": "armor",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.16,
+      "physicalArmor": 0.12,
+      "spellResistance": 0.12
+    },
+    "flatStats": {
+      "spellAttack": 16,
+      "maxHitpoints": 6,
+      "physicalArmor": 6,
+      "spellResistance": 6,
+      "manapointRegen": 5,
+      "talismanDamageBonusPoints": 12,
+      "cooldownReductionPoints": 5
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.qimen-robe",
+    "name": "奇门星罗袍",
+    "description": "星罗棋布覆玄衣，稳坐阵眼万法避。\n绘有周天星宿阵图的厚实法袍，双抗稳固、气血灵力生生不息，最宜阵师御阵。",
+    "slot": "armor",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalArmor": 0.2,
+      "spellResistance": 0.2
+    },
+    "flatStats": {
+      "physicalArmor": 12,
+      "spellResistance": 12,
+      "maxHitpoints": 6,
+      "hitpointRegen": 3,
+      "manapointRegen": 3,
+      "formationDamageBonusPoints": 12,
+      "physicalDamageReductionPoints": 2,
+      "spellDamageReductionPoints": 2
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.jiying-scarf",
+    "name": "疾影玄巾",
+    "description": "玄巾束发目如电，破招寻隙一念间。\n苍梧灵锦配玄玉精髓织成的束发武巾，凝神定目，令攻势快绝无伦。",
+    "slot": "head",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalAttack": 0.12
+    },
+    "flatStats": {
+      "physicalAttack": 12,
+      "accuracy": 6,
+      "breakPower": 6,
+      "maxHitpoints": 9,
+      "physicalArmor": 9,
+      "physicalDamageBonusPoints": 2,
+      "basicAttackBonusPoints": 6,
+      "attackSpeedPoints": 4
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.qingming-crown",
+    "name": "青冥战冠",
+    "description": "玄玉束冠剑意凛，心澄气聚斩苍穹。\n以玄玉精髓精雕而成的筑基战冠，凝聚剑修杀伐之气与暴击锋芒。",
+    "slot": "head",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalAttack": 0.12
+    },
+    "flatStats": {
+      "physicalAttack": 12,
+      "accuracy": 6,
+      "criticalChance": 6,
+      "maxHitpoints": 9,
+      "physicalArmor": 9,
+      "physicalDamageBonusPoints": 3,
+      "skillBonusPoints": 4,
+      "cooldownReductionPoints": 3
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.zhenyue-helmet",
+    "name": "镇岳玄盔",
+    "description": "玄玉覆首稳如磐，千军压阵面不改。\n玄玉精髓与精铁合铸的重装全盔，厚实护颅，巍然屹立阵前。",
+    "slot": "head",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalArmor": 0.2,
+      "spellResistance": 0.06
+    },
+    "flatStats": {
+      "maxHitpoints": 13,
+      "physicalArmor": 9,
+      "spellResistance": 6,
+      "physicalDamageReductionPoints": 3,
+      "threatBonusPoints": 190
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.taiqing-crown",
+    "name": "太清莲冠",
+    "description": "苍梧玉莲束道髻，神识通幽引太清。\n苍梧灵锦缠丝、玄玉雕莲而成的道门法冠，涵养神识并增幅法诀威力。",
+    "slot": "head",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.12
+    },
+    "flatStats": {
+      "spellAttack": 12,
+      "accuracy": 7,
+      "criticalChance": 5,
+      "maxHitpoints": 9,
+      "spellResistance": 9,
+      "spellDamageBonusPoints": 3,
+      "skillBonusPoints": 1.5
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.qingming-pants",
+    "name": "青冥战裤",
+    "description": "步踏玄罡蓄雷霆，纵身一跃剑光横。\n苍梧灵锦织就并嵌玄玉护膝的利落战裤，助剑修沉腰发力、蓄势斩敌。",
+    "slot": "legs",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalAttack": 0.12
+    },
+    "flatStats": {
+      "physicalAttack": 12,
+      "accuracy": 6,
+      "criticalChance": 6,
+      "maxHitpoints": 9,
+      "physicalArmor": 9,
+      "physicalDamageBonusPoints": 3,
+      "skillBonusPoints": 4,
+      "cooldownReductionPoints": 3
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.xuanji-greaves",
+    "name": "玄棘护胫",
+    "description": "棘铁缠胫立如松，近身搏杀血自溅。\n玄玉精髓与锐刺铁片合铸的护腿重胫，稳固下盘并反震近身之敌。",
+    "slot": "legs",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "maxHitpoints": 0.14,
+      "physicalArmor": 0.12
+    },
+    "flatStats": {
+      "maxHitpoints": 16,
+      "physicalArmor": 12,
+      "damageReflectPoints": 8,
+      "physicalDamageReductionPoints": 2,
+      "threatBonusPoints": 140
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.lingxiao-skirt",
+    "name": "灵霄雷裳",
+    "description": "步踏流雷衣袂举，灵息绵延法无休。\n苍梧灵锦裁就的轻盈法裳，步履生风，令术法流转更为迅捷顺畅。",
+    "slot": "legs",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.1
+    },
+    "flatStats": {
+      "spellAttack": 10,
+      "accuracy": 6,
+      "maxManapoints": 10,
+      "spellResistance": 10,
+      "manapointRegen": 2,
+      "spellDamageBonusPoints": 2,
+      "skillBonusPoints": 1,
+      "actionSpeedPoints": 5,
+      "cooldownReductionPoints": 3
+    },
+    "level": 30
   }
 ]

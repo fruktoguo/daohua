@@ -1,0 +1,104 @@
+[
+  {
+    "id": "map.cangwu-ruins",
+    "name": "苍梧玄墟",
+    "description": "位于剑冢沉潭极北的上古宗门遗墟（修仙五图）。云雾散尽后现出巍峨玉阶、玄玉深矿与断霄古殿，筑基中后期乃至半步金丹修士方能深入探微。",
+    "backgroundSeed": 135791,
+    "nodes": [
+      {
+        "id": "node.xuanxu-steps",
+        "name": "玄墟古阶",
+        "description": "从剑冢沉潭北上踏入苍梧玄墟的漫长白玉古阶，断壁间苍梧灵藤垂落千尺，玄甲石傀与赤霄灵隼常年盘踞阶畔。",
+        "x": 136,
+        "y": -72,
+        "cultivationMultiplier": 1.25,
+        "availableActionIds": [
+          "explore.gather-cangwu-vine",
+          "combat.sweep-cangwu-ruins"
+        ],
+        "encounterIds": [
+          "encounter.xuanxu-steps"
+        ],
+        "buildableTemplate": "all"
+      },
+      {
+        "id": "node.xuanyu-mine",
+        "name": "玄玉灵矿",
+        "description": "玄墟西麓崩裂出的幽深古玉矿谷，墨青玄玉原石沿地脉裸露，沉雄如山的玄玉镇山兽守护着矿心。",
+        "x": 112,
+        "y": -96,
+        "cultivationMultiplier": 1.3,
+        "availableActionIds": [
+          "explore.mine-xuanyu-ore",
+          "combat.sweep-cangwu-ruins"
+        ],
+        "encounterIds": [
+          "encounter.xuanyu-mine"
+        ],
+        "buildableTemplate": "all"
+      },
+      {
+        "id": "node.duanxiao-hall",
+        "name": "断霄古殿",
+        "description": "悬于东崖之上的残破宗门正殿，檐角雷纹犹存，古殿残灵与裹挟紫电的九霄雷傀在殿柱间游弋。",
+        "x": 160,
+        "y": -100,
+        "cultivationMultiplier": 1.35,
+        "availableActionIds": [
+          "combat.sweep-cangwu-ruins"
+        ],
+        "encounterIds": [
+          "encounter.duanxiao-hall"
+        ],
+        "buildableTemplate": "all"
+      },
+      {
+        "id": "node.tianshu-terrace",
+        "name": "天枢灵台",
+        "description": "苍梧玄墟绝顶的太古星阵主台，云海翻涌脚下，半步金丹境的镇墟玄傀静立星枢中央问鼎群修。",
+        "x": 136,
+        "y": -128,
+        "cultivationMultiplier": 1.4,
+        "availableActionIds": [
+          "combat.sweep-cangwu-ruins"
+        ],
+        "encounterIds": [
+          "encounter.tianshu-terrace"
+        ],
+        "buildableTemplate": "all"
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge.sword-abyss-xuanxu-steps",
+        "fromNodeId": "node.sword-abyss",
+        "toNodeId": "node.xuanxu-steps",
+        "durationSeconds": 65
+      },
+      {
+        "id": "edge.xuanxu-steps-mine",
+        "fromNodeId": "node.xuanxu-steps",
+        "toNodeId": "node.xuanyu-mine",
+        "durationSeconds": 32
+      },
+      {
+        "id": "edge.xuanxu-steps-hall",
+        "fromNodeId": "node.xuanxu-steps",
+        "toNodeId": "node.duanxiao-hall",
+        "durationSeconds": 34
+      },
+      {
+        "id": "edge.mine-tianshu",
+        "fromNodeId": "node.xuanyu-mine",
+        "toNodeId": "node.tianshu-terrace",
+        "durationSeconds": 38
+      },
+      {
+        "id": "edge.hall-tianshu",
+        "fromNodeId": "node.duanxiao-hall",
+        "toNodeId": "node.tianshu-terrace",
+        "durationSeconds": 38
+      }
+    ]
+  }
+]

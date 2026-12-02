@@ -823,7 +823,8 @@ public static class DuelScriptEngine
                                     }
                                     var isCrit = DeterministicCombatEngine.RollTalismanCrit(
                                         encounter.Seed, sideTag, rollBase + t, caster, targets[t]);
-                                    var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, targets[t], isCrit);
+                                    var isTalisman = string.Equals(slot.Item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal);
+                                    var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, targets[t], isCrit, isTalisman);
                                     targetDamages[t] = (true, dmg, isCrit);
                                 }
                             }

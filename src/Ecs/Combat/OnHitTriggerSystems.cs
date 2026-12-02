@@ -40,7 +40,7 @@ public sealed class ThornsSystem : YuoSystem<CombatantComponent, ThornsComponent
     {
         var trigger = unit.Entity.GetComponent<CombatTriggerInboxComponent>()?.Trigger;
         if (trigger is null || !ReferenceEquals(trigger.Context.Target, unit.State)) return;
-        CombatTriggerMath.DamageReflect(trigger.Context, unit.State!.Stats.Effects.DamageReflectPoints);
+        CombatTriggerMath.DamageReflect(trigger.Context, unit.State!.EffectiveStats.Effects.DamageReflectPoints);
     }
 }
 

@@ -388,7 +388,7 @@ export function resolveHit(context: CombatHitContext): void {
   const rawDamage =
     abilityId === null
       ? attackEffective.attackPower *
-        percentMultiplier(attack.basicAttackBonusPoints, PercentCurveMode.Linear)
+        percentMultiplier(attackEffective.basicAttackBonusPoints, PercentCurveMode.Linear)
       : attack.attackPower + context.attacker.buffTotal(BuffEffectChannel.AttackPower)
   context.rawDamage = rawDamage
 
@@ -625,6 +625,7 @@ export function resolveStrikeDamage(
   attack: CombatantStats,
   target: CombatantState,
   critical = false,
+  isTalismanOrFormation = false,
 ): number {
   const defense = target.effectiveStats
   const resistance =
@@ -665,6 +666,14 @@ export function resolveStrikeDamage(
       target.buffTotal(BuffEffectChannel.DamageAbsorptionPoints),
     PercentCurveMode.NonLinear,
   )
+  if (isTalismanOrFormation) {
+    const talismanFormationRed = target.buffTotal(
+      BuffEffectChannel.TalismanFormationDamageReductionPoints,
+    )
+    if (talismanFormationRed !== 0) {
+      damage *= percentMultiplier(talismanFormationRed, PercentCurveMode.NonLinear)
+    }
+  }
   const fixedBonus =
     attack.fixedDamageBonus +
     (attack.damageKind === CombatDamageKind.Physical
@@ -1238,7 +1247,7 @@ function triggerFormationReactiveStrike(
           totalDamageBonusPoints:
             ally.stats.totalDamageBonusPoints + ally.buffTotal(BuffEffectChannel.DamageBonusPoints),
         }
-        const rawDmg = Math.max(0, resolveStrikeDamage(strikeStats, context.target))
+        const rawDmg = Math.max(0, resolveStrikeDamage(strikeStats, context.target, false, true))
         if (rawDmg > 0) {
           const settled = applyCombatDamage(encounter, ally, context.target, rawDmg)
           const actualDamage = settled.actual
@@ -1295,7 +1304,7 @@ function triggerFormationReactiveStrike(
           totalDamageBonusPoints:
             ally.stats.totalDamageBonusPoints + ally.buffTotal(BuffEffectChannel.DamageBonusPoints),
         }
-        const rawDmg = Math.max(0, resolveStrikeDamage(strikeStats, context.target))
+        const rawDmg = Math.max(0, resolveStrikeDamage(strikeStats, context.target, false, true))
         if (rawDmg > 0) {
           const settled = applyCombatDamage(encounter, ally, context.target, rawDmg)
           const actualDamage = settled.actual
@@ -1432,7 +1441,7 @@ function drainPendingTriggers(encounter: CombatEncounterState): void {
       triggerHpDrain(ctx, ctx.attacker.stats.effects.hpDrainPoints, state.events)
       triggerManaDrain(ctx, ctx.attacker.stats.effects.mpDrainPoints)
     } else {
-      triggerDamageReflect(ctx, ctx.target.stats.effects.damageReflectPoints, state.events)
+      triggerDamageReflect(ctx, ctx.target.effectiveStats.effects.damageReflectPoints, state.events)
       triggerThreatOnTaken(ctx, ctx.target.stats.effects.threatOnTakenPoints)
       triggerFormationReactiveStrike(ctx, state.events, state.rollState)
     }

@@ -37,8 +37,7 @@
       "node.meteor-crater",
       "node.xuanyuan-ruins"
     ]
-  }
-  ,
+  },
   {
     "id": "combat.hunt-trail-beast",
     "name": "讨伐 青云古道",
@@ -69,6 +68,22 @@
       "node.venom-fen",
       "node.mist-heart",
       "node.sword-abyss"
+    ]
+  },
+  {
+    "id": "combat.sweep-cangwu-ruins",
+    "name": "讨伐 苍梧玄墟",
+    "description": "北越剑冢沉潭踏入苍梧玄墟——古阶石傀、玄矿镇兽、断霄雷傀与天枢玄傀，直面筑基后期试炼。",
+    "type": "combat",
+    "level": 34,
+    "durationSeconds": 0,
+    "executionKind": "combatEncounter",
+    "combatEncounterId": "encounter.tianshu-terrace",
+    "availableNodeIds": [
+      "node.xuanxu-steps",
+      "node.xuanyu-mine",
+      "node.duanxiao-hall",
+      "node.tianshu-terrace"
     ]
   }
 ]

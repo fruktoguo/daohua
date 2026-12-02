@@ -32,6 +32,10 @@ export type BuffEffectChannel =
   | 'criticalPostRatio'
   | 'defensePostRatio'
   | 'magicResistancePostRatio'
+  | 'basicAttackBonusPoints'
+  | 'breakPower'
+  | 'damageReflectPoints'
+  | 'talismanFormationDamageReductionPoints'
 
 /** 单条效果载荷：通道 + 每层基础值（resistancePoints 实例型通道为总值）。 */
 export interface BuffEffectEntry {
@@ -75,14 +79,14 @@ export const BUFF_CHANNELS: Record<BuffEffectChannel, BuffChannelDisplay> = {
   mpRegenPostRatio: { labelKey: 'market.effect.badgeMpPostRatio', glyph: 'mp-regen', positiveTone: 'cyan', negativeTone: 'crimson', format: 'percentRaw', perStack: false },
   hpRegenPerSecond: { labelKey: 'market.effect.badgeHpRegenPerSecond', glyph: 'hp-regen', positiveTone: 'emerald', negativeTone: 'crimson', format: 'flat', perStack: true },
   threatPerSecondMaxHpPoints: { labelKey: 'market.effect.badgeThreatSec', glyph: 'threat-bonus', positiveTone: 'amber', negativeTone: 'crimson', format: 'threatPerSecond', perStack: false },
-  attackSpeedPoints: { labelKey: 'market.effect.badgeAttackSpeed', glyph: 'attack-speed', positiveTone: 'purple', negativeTone: 'crimson', format: 'percentPoint', perStack: false },
+  attackSpeedPoints: { labelKey: 'market.effect.badgeAttackSpeed', glyph: 'attack-speed', positiveTone: 'purple', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
   attackPower: { labelKey: 'market.effect.badgeAttackPower', glyph: 'phys-atk', positiveTone: 'gold', negativeTone: 'crimson', format: 'flat', perStack: true },
   accuracy: { labelKey: 'market.effect.badgeAccuracy', glyph: 'accuracy', positiveTone: 'jade', negativeTone: 'crimson', format: 'flat', perStack: true },
   critical: { labelKey: 'market.effect.badgeCritical', glyph: 'crit', positiveTone: 'gold', negativeTone: 'crimson', format: 'flat', perStack: true },
   damageBonusPoints: { labelKey: 'market.effect.badgeDamageBonus', glyph: 'phys-damage', positiveTone: 'gold', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
   damageAbsorptionPoints: { labelKey: 'market.effect.badgeDamageAbsorption', glyph: 'total-damage', positiveTone: 'jade', negativeTone: 'crimson', format: 'absorption', perStack: true },
   resistancePoints: { labelKey: 'market.effect.badgeResistance', glyph: 'foundation', positiveTone: 'jade', negativeTone: 'crimson', format: 'resistance', perStack: false },
-  threatPoints: { labelKey: 'market.effect.badgeThreat', glyph: 'threat-bonus', positiveTone: 'amber', negativeTone: 'crimson', format: 'percentPoint', perStack: false },
+  threatPoints: { labelKey: 'market.effect.badgeThreat', glyph: 'threat-bonus', positiveTone: 'amber', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
   evasion: { labelKey: 'market.effect.badgeEvasion', glyph: 'evasion', positiveTone: 'cyan', negativeTone: 'crimson', format: 'flat', perStack: true },
   evasionPostRatio: { labelKey: 'market.effect.badgeEvasionPostRatio', glyph: 'evasion', positiveTone: 'cyan', negativeTone: 'crimson', format: 'softPercentRaw', perStack: true },
   actionSpeedPoints: { labelKey: 'market.effect.badgeActionSpeed', glyph: 'action-speed', positiveTone: 'purple', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
@@ -95,6 +99,10 @@ export const BUFF_CHANNELS: Record<BuffEffectChannel, BuffChannelDisplay> = {
   criticalPostRatio: { labelKey: 'market.effect.badgeCritical', glyph: 'crit', positiveTone: 'gold', negativeTone: 'crimson', format: 'softPercentRaw', perStack: true },
   defensePostRatio: { labelKey: 'market.effect.badgeDefensePostRatio', glyph: 'armor', positiveTone: 'bronze', negativeTone: 'crimson', format: 'softPercentRaw', perStack: true },
   magicResistancePostRatio: { labelKey: 'market.effect.badgeMagicResistancePostRatio', glyph: 'magic-res', positiveTone: 'violet', negativeTone: 'crimson', format: 'softPercentRaw', perStack: true },
+  basicAttackBonusPoints: { labelKey: 'market.effect.badgeBasicAttackBonus', glyph: 'phys-atk', positiveTone: 'gold', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
+  breakPower: { labelKey: 'market.effect.badgeBreakPower', glyph: 'break-power', positiveTone: 'amber', negativeTone: 'crimson', format: 'flat', perStack: true },
+  damageReflectPoints: { labelKey: 'market.effect.badgeDamageReflect', glyph: 'armor', positiveTone: 'amber', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
+  talismanFormationDamageReductionPoints: { labelKey: 'market.effect.badgeTalismanFormationReduction', glyph: 'total-damage', positiveTone: 'cyan', negativeTone: 'crimson', format: 'absorption', perStack: true },
 }
 
 /** wire 通道名 → 是否已登记（未登记通道不参与展示渲染）。 */
@@ -164,7 +172,11 @@ export function specToBuffEffects(
       key === 'attackPowerPostRatio' ||
       key === 'criticalPostRatio' ||
       key === 'defensePostRatio' ||
-      key === 'magicResistancePostRatio'
+      key === 'magicResistancePostRatio' ||
+      key === 'basicAttackBonusPoints' ||
+      key === 'breakPower' ||
+      key === 'damageReflectPoints' ||
+      key === 'talismanFormationDamageReductionPoints'
         ? raw
         : raw * growth
     effects.push({ channel: key, value })

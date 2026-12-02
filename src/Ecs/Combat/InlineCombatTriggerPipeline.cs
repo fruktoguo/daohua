@@ -161,7 +161,7 @@ public sealed class InlineThornsHandler : CombatTriggerHandler, IInlineOnHitTrig
 
         CombatTriggerMath.DamageReflect(
             trigger.Context,
-            trigger.Context.Target.Stats.Effects.DamageReflectPoints);
+            trigger.Context.Target.EffectiveStats.Effects.DamageReflectPoints);
     }
 }
 

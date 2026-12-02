@@ -102,7 +102,8 @@ public static class CombatTriggerSurface
     {
         SyncMarker<OnHitLeechComponent>(entity, unit.Stats.Effects.HpDrainPoints > 0);
         SyncMarker<ManaLeechComponent>(entity, unit.Stats.Effects.MpDrainPoints > 0);
-        SyncMarker<ThornsComponent>(entity, unit.Stats.Effects.DamageReflectPoints > 0);
+        // 反伤可由战内 Buff（如「负岳」）动态授予，标记常驻并在 ThornsSystem 按 EffectiveStats 实时零成本门控。
+        SyncMarker<ThornsComponent>(entity, true);
         SyncMarker<ThreatOnTakenComponent>(entity, unit.Stats.Effects.ThreatOnTakenPoints > 0);
         SyncMarker<FormationReactiveStrikeComponent>(entity, true);
         SyncMarker<TraitReactionComponent>(entity,

@@ -386,5 +386,77 @@
     "manaCost": 100,
     "rootAttribute": "stamina",
     "discipline": "spell"
+  },
+  {
+    "id": "ability.jinghong",
+    "name": "惊鸿",
+    "description": "惊鸿照水掠寒芒，一息千锋未肯休。",
+    "style": "sword",
+    "tier": 3,
+    "category": "physical",
+    "element": "metal",
+    "cooldownMilliseconds": 28000,
+    "castMilliseconds": 500,
+    "targetType": "self",
+    "damageRatio": 0,
+    "buff": {
+      "buffId": "buff.jinghong",
+      "name": "惊鸿",
+      "durationSeconds": 12,
+      "baseStacks": 20,
+      "stackPolicy": "maxKeep",
+      "resetOnWave": true,
+      "attackSpeedPoints": 1,
+      "basicAttackBonusPoints": 1,
+      "breakPower": 1
+    },
+    "defaultTriggers": [
+      {
+        "dependency": "self",
+        "condition": "buff-stacks",
+        "comparator": "equal",
+        "value": 0,
+        "buffId": "buff.jinghong"
+      }
+    ],
+    "manaCost": 25,
+    "rootAttribute": "agility",
+    "discipline": "spell"
+  },
+  {
+    "id": "ability.fuyue",
+    "name": "负岳",
+    "description": "身负千岳镇狂澜，来锋几重还几重。",
+    "style": "body",
+    "tier": 3,
+    "category": "physical",
+    "element": "earth",
+    "cooldownMilliseconds": 30000,
+    "castMilliseconds": 500,
+    "targetType": "self",
+    "damageRatio": 0,
+    "buff": {
+      "buffId": "buff.fuyue",
+      "name": "负岳",
+      "durationSeconds": 15,
+      "baseStacks": 25,
+      "stackPolicy": "maxKeep",
+      "resetOnWave": true,
+      "damageReflectPoints": 1,
+      "defensePostRatio": 0.01,
+      "threatPoints": 5
+    },
+    "defaultTriggers": [
+      {
+        "dependency": "self",
+        "condition": "buff-stacks",
+        "comparator": "equal",
+        "value": 0,
+        "buffId": "buff.fuyue"
+      }
+    ],
+    "manaCost": 30,
+    "rootAttribute": "stamina",
+    "discipline": "spell"
   }
 ]

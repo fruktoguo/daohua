@@ -227,5 +227,123 @@
         "aspect": "stamina"
       }
     ]
+  },
+  {
+    "id": "explore.mine-hanxuan-iron",
+    "name": "开采 寒玄铁矿",
+    "description": "在毒瘴浅沼与剑冢沉潭开采沉潜于寒水淤泥中的寒玄铁原矿。",
+    "type": "exploration",
+    "technique": "mining",
+    "level": 30,
+    "durationSeconds": 10,
+    "availableNodeIds": [
+      "node.venom-fen",
+      "node.sword-abyss"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.hanxuan-iron",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 50,
+        "aspect": "attack"
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 50,
+        "aspect": "stamina"
+      }
+    ]
+  },
+  {
+    "id": "explore.chop-qingming-wood",
+    "name": "采伐 青冥沉木",
+    "description": "在泽畔荒径与迷雾泽心采伐浸润百年雾岚灵气的青冥沉木。",
+    "type": "exploration",
+    "technique": "gathering",
+    "level": 30,
+    "durationSeconds": 10,
+    "availableNodeIds": [
+      "node.mist-edge",
+      "node.mist-heart"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.qingming-wood",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "agility"
+      }
+    ]
+  },
+  {
+    "id": "explore.mine-xuanyu-ore",
+    "name": "开采 玄玉原石",
+    "description": "在苍梧玄墟西麓的玄玉灵矿开采温润厚重的玄玉原石。",
+    "type": "exploration",
+    "technique": "mining",
+    "level": 34,
+    "durationSeconds": 10,
+    "availableNodeIds": [
+      "node.xuanyu-mine"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.xuanyu-ore",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 50,
+        "aspect": "attack"
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 50,
+        "aspect": "stamina"
+      }
+    ]
+  },
+  {
+    "id": "explore.gather-cangwu-vine",
+    "name": "采集 苍梧灵藤",
+    "description": "在玄墟古阶断壁间采撷坚韧如金丝的苍梧灵藤。",
+    "type": "exploration",
+    "technique": "gathering",
+    "level": 34,
+    "durationSeconds": 10,
+    "availableNodeIds": [
+      "node.xuanxu-steps"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.cangwu-vine",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "agility"
+      }
+    ]
   }
 ]

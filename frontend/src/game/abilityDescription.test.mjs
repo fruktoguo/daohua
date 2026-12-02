@@ -560,6 +560,73 @@ test('describeAbility：罡气护体、迸裂与天罡断岳主描述与气血�
   )
 })
 
+test('describeAbility：筑基期六门主动神通与六本玄品内功被动词条精准渲染', () => {
+  const guixu = {
+    abilityId: 'ability.guixu',
+    name: '归虚',
+    targetType: 'self',
+    category: 'spell',
+    element: 'none',
+    cooldownMilliseconds: 18000,
+    castMilliseconds: 0,
+    manaCost: 45,
+    buff: {
+      buffId: 'buff.guixu',
+      name: '归虚',
+      durationSeconds: 3,
+      baseStacks: 100,
+      maxStacks: 250,
+      damageAbsorptionPoints: 1,
+      talismanFormationDamageReductionPoints: 1,
+    },
+  }
+  const guixuLv1 = describeAbility(guixu, 1)
+  const guixuLv2 = describeAbility(guixu, 2)
+  assert.ok(guixuLv1.description.includes('[[归虚]]（[[100 层]]）') && guixuLv1.description.includes('持续 3 秒'))
+  assert.ok(guixuLv2.description.includes('[[归虚]]（[[102 层]]）'))
+  assert.ok(guixuLv1.lines.some(l => l.includes('0.0')))
+
+  const yinfu = {
+    abilityId: 'ability.yinfu-jing',
+    name: '阴符经',
+    discipline: 'internal',
+    cultivationExpBonusPoints: 10,
+    rootExpEfficiencyPerLevel: 0.04,
+    passiveEfficiencyPerLevel: 0.05,
+    rootExpMultipliers: { stamina: 1.5, meridians: 2.3, bone: 1.7, attack: 1.0, consciousness: 3.0, agility: 2.0 },
+    passive: { talismanDamageBonusPoints: 12, formationDamageBonusPoints: 12 },
+  }
+  const yinfuDesc = describeAbility(yinfu, 1)
+  assert.ok(yinfuDesc.bonuses?.some(b => b.label === '符箓伤害' && b.value === '+12%'))
+  assert.ok(yinfuDesc.bonuses?.some(b => b.label === '阵法伤害' && b.value === '+12%'))
+
+  const xuanyue = {
+    abilityId: 'ability.xuanyue-zhenyuan',
+    name: '玄岳镇元经',
+    discipline: 'internal',
+    cultivationExpBonusPoints: 10,
+    rootExpEfficiencyPerLevel: 0.04,
+    passiveEfficiencyPerLevel: 0.05,
+    rootExpMultipliers: { stamina: 2.8, meridians: 1.2, bone: 3.2, attack: 1.5, consciousness: 1.5, agility: 1.3 },
+    passive: { damageAbsorptionPoints: 8, damageReflectPoints: 10 },
+  }
+  const xuanyueDesc = describeAbility(xuanyue, 1)
+  assert.ok(xuanyueDesc.bonuses?.some(b => b.label === '伤害反弹' && b.value === '+10%'))
+
+  const chengfeng = {
+    abilityId: 'ability.chengfeng-yuxu',
+    name: '乘风御虚经',
+    discipline: 'internal',
+    cultivationExpBonusPoints: 10,
+    rootExpEfficiencyPerLevel: 0.04,
+    passiveEfficiencyPerLevel: 0.05,
+    rootExpMultipliers: { stamina: 1.5, meridians: 2.2, bone: 1.5, attack: 1.5, consciousness: 2.0, agility: 2.8 },
+    passive: { actionSpeedPoints: 10, cooldownReductionPoints: 8 },
+  }
+  const chengfengDesc = describeAbility(chengfeng, 1)
+  assert.ok(chengfengDesc.bonuses?.some(b => b.label === '冷却缩减' && b.value === '+8%'))
+})
+
 test('formatValuation: 小于 1 万保留至多 2 位小数，满万自动转中文单位', () => {
   assert.equal(formatValuation(0), '0')
   assert.equal(formatValuation(-5), '0')

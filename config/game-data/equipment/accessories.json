@@ -135,5 +135,103 @@
       "item.qingyun-secret-crystal"
     ],
     "level": 12
+  },
+  {
+    "id": "equipment.hupo-ring",
+    "name": "青冥虎魄戒",
+    "description": "虎魄凝光绕玄指，杀气内敛血气旺。\n玄玉精髓嵌古兽虎魄雕琢而成的指环，强健气血并助益锋锐暴击。",
+    "slot": "trinket",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalAttack": 0.08
+    },
+    "flatStats": {
+      "physicalAttack": 8,
+      "criticalChance": 10,
+      "hitpointRegen": 7
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.taiqing-pendant",
+    "name": "太清凝神佩",
+    "description": "玄玉温润照灵台，清气周天回真元。\n以玄玉精髓精雕而成的太清玉佩，佩之神识澄明、回灵绵绵不绝。",
+    "slot": "trinket",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.12
+    },
+    "flatStats": {
+      "spellAttack": 12,
+      "criticalChance": 10,
+      "manapointRegen": 5
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.jinglian-pendant",
+    "name": "净莲玉露佩",
+    "description": "莲心凝露润枯骨，生机长存护道心。\n苍梧灵锦系玄玉雕莲而成的济世玉佩，生机盎然，显著提升疗愈神效。",
+    "slot": "trinket",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "spellAttack": 0.08
+    },
+    "flatStats": {
+      "spellAttack": 8,
+      "maxHitpoints": 10,
+      "hitpointRegen": 3,
+      "manapointRegen": 4,
+      "healingBonusPoints": 25
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.qimen-pendant",
+    "name": "奇门阵玉",
+    "description": "八门遁甲刻玄玉，灵息长驻阵不衰。\n铭刻奇门阵纹的苍青玄玉佩，双抗稳固且回气绵长，令杀阵威力倍增。",
+    "slot": "trinket",
+    "tier": 3,
+    "quality": 3,
+    "baseStatRatios": {
+      "physicalArmor": 0.08,
+      "spellResistance": 0.08
+    },
+    "flatStats": {
+      "evasion": 6,
+      "hitpointRegen": 4,
+      "manapointRegen": 4,
+      "formationDamageBonusPoints": 12,
+      "cooldownReductionPoints": 4
+    },
+    "level": 30
+  },
+  {
+    "id": "equipment.dragon-pearl-pendant",
+    "name": "青渊龙珠佩",
+    "description": "沉潭蛟珠纳千澜，符阵同辉神通速。\n以雾隐剑魄温养百载之苍青龙珠镶嵌而成的地品重宝，双抗双回兼备，符阵共鸣、诸法流转如飞。",
+    "slot": "trinket",
+    "tier": 4,
+    "quality": 4,
+    "baseStatRatios": {
+      "physicalArmor": 0.08,
+      "spellResistance": 0.08
+    },
+    "flatStats": {
+      "criticalChance": 12,
+      "maxHitpoints": 4,
+      "hitpointRegen": 4,
+      "manapointRegen": 4,
+      "cooldownReductionPoints": 10,
+      "talismanDamageBonusPoints": 15,
+      "formationDamageBonusPoints": 15
+    },
+    "enhanceProtectionItems": [
+      "item.dragon-pearl"
+    ],
+    "level": 30
   }
 ]

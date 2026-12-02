@@ -659,7 +659,13 @@ public sealed class CombatantState
                 Critical = Math.Max(0, (Stats.Critical + totals[(int)BuffEffectChannel.Critical]) * PostSoftRatio(totals[(int)BuffEffectChannel.CriticalPostRatio])),
                 ActionSpeedPoints = Stats.ActionSpeedPoints + totals[(int)BuffEffectChannel.ActionSpeedPoints],
                 CriticalDamagePoints = Stats.CriticalDamagePoints + totals[(int)BuffEffectChannel.CriticalDamagePoints],
-                Effects = Stats.Effects with { HealingBonusPoints = Stats.Effects.HealingBonusPoints + totals[(int)BuffEffectChannel.HealingBonusPoints] },
+                BasicAttackBonusPoints = Stats.BasicAttackBonusPoints + totals[(int)BuffEffectChannel.BasicAttackBonusPoints],
+                BreakPower = Math.Max(0, Stats.BreakPower + totals[(int)BuffEffectChannel.BreakPower]),
+                Effects = Stats.Effects with
+                {
+                    HealingBonusPoints = Stats.Effects.HealingBonusPoints + totals[(int)BuffEffectChannel.HealingBonusPoints],
+                    DamageReflectPoints = Math.Max(0, Stats.Effects.DamageReflectPoints + totals[(int)BuffEffectChannel.DamageReflectPoints])
+                },
                 Defense = Math.Max(0, Stats.Defense * resistance * PostSoftRatio(totals[(int)BuffEffectChannel.DefensePostRatio])),
                 MagicResistance = Math.Max(0, Stats.MagicResistance * resistance * PostSoftRatio(totals[(int)BuffEffectChannel.MagicResistancePostRatio])),
                 Evasion = Math.Max(0, (Stats.Evasion + totals[(int)BuffEffectChannel.Evasion]) * PostSoftRatio(totals[(int)BuffEffectChannel.EvasionPostRatio])),
@@ -706,6 +712,8 @@ public sealed class CombatantState
             AttackSpeedPoints = baseStats.AttackSpeedPoints + totals[(int)BuffEffectChannel.AttackSpeedPoints],
             ActionSpeedPoints = baseStats.ActionSpeedPoints + totals[(int)BuffEffectChannel.ActionSpeedPoints],
             CriticalDamagePoints = baseStats.CriticalDamagePoints + totals[(int)BuffEffectChannel.CriticalDamagePoints],
+            BasicAttackBonusPoints = baseStats.BasicAttackBonusPoints + totals[(int)BuffEffectChannel.BasicAttackBonusPoints],
+            BreakPower = Math.Max(0, baseStats.BreakPower + totals[(int)BuffEffectChannel.BreakPower]),
             TotalDamageBonusPoints = baseStats.TotalDamageBonusPoints + totals[(int)BuffEffectChannel.DamageBonusPoints],
             DamageAbsorptionPoints = baseStats.DamageAbsorptionPoints + bonusAbsorptionPoints + totals[(int)BuffEffectChannel.DamageAbsorptionPoints],
             ThreatBonusPoints = baseStats.ThreatBonusPoints + threatBonusPoints + totals[(int)BuffEffectChannel.ThreatPoints],
@@ -715,7 +723,8 @@ public sealed class CombatantState
                 * (1 + totals[(int)BuffEffectChannel.MpRegenPostRatio]),
             Effects = baseStats.Effects with
             {
-                HealingBonusPoints = baseStats.Effects.HealingBonusPoints + totals[(int)BuffEffectChannel.HealingBonusPoints]
+                HealingBonusPoints = baseStats.Effects.HealingBonusPoints + totals[(int)BuffEffectChannel.HealingBonusPoints],
+                DamageReflectPoints = Math.Max(0, baseStats.Effects.DamageReflectPoints + totals[(int)BuffEffectChannel.DamageReflectPoints])
             },
             Defense = Math.Max(0, baseStats.Defense * resistance
                 * PostSoftRatio(totals[(int)BuffEffectChannel.DefensePostRatio])),

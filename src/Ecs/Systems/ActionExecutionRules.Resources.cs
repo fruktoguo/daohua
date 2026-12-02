@@ -572,7 +572,8 @@ internal static partial class ActionExecutionRules
                             var isCrit = DeterministicCombatEngine.RollTalismanCrit(seed, 0UL, rollBase + eIdx,
                                 strikeAttacker, liveTargetForFormula);
                             if (isCrit) anyCrit = true;
-                            var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, liveTargetForFormula, isCrit);
+                            var isTalisman = string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal);
+                            var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, liveTargetForFormula, isCrit, isTalisman);
                             dmg = ApplyStrikeDamage(player, player.Actions[0], eIdx, dmg, liveBattle, evalCaster, evalFoe, strikeElement);
                             totalDamage += dmg;
                             if (evalFoe.DefinitionId is { } strikeMonsterId

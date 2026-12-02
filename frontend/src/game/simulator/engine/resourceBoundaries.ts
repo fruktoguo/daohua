@@ -1050,7 +1050,8 @@ export function activateInstantConsumables(
               liveTargetForFormula,
             )
             if (isCrit) anyCrit = true
-            let dmg = resolveStrikeDamage(strikeStats, liveTargetForFormula, isCrit)
+            const isTalisman = item.displaySubCategory === 'talisman'
+            let dmg = resolveStrikeDamage(strikeStats, liveTargetForFormula, isCrit, isTalisman)
             dmg = applyStrikeDamageToBattle(
               head,
               eIdx,

@@ -280,7 +280,7 @@ public static class DeterministicCombatEngine
         // 技能命中的 AttackPower 已在出手构造时并入技能增幅与倍率，此处不再二次乘算。
         // 技能命中沿用出手时构造的 AttackPower（已含倍率），仅叠加战内 Buff 的攻击力加成。
         var rawDamage = abilityId is null
-            ? attackEffective.AttackPower * PercentValue.Multiplier(attack.BasicAttackBonusPoints, PercentCurveMode.Linear)
+            ? attackEffective.AttackPower * PercentValue.Multiplier(attackEffective.BasicAttackBonusPoints, PercentCurveMode.Linear)
             : attack.AttackPower + context.Attacker.BuffTotal(BuffEffectChannel.AttackPower);
         context.RawDamage = rawDamage;
         // 第一层：大类抗性重击阻尼平方减伤，先除后乘避免平方中间值溢出。
@@ -488,7 +488,8 @@ public static class DeterministicCombatEngine
     /// （直伤符箓调用前需先经 <see cref="RollTalismanHit"/> 完成命中/闪避检定；天雷/血煞阵盘反击与装备被动直接调用）；
     /// 携带「符法·破阵」触发暴击时乘入暴伤乘区；固定走重击阻尼抗性减伤 → 攻方 Linear 增伤 → 守方 NonLinear 减伤 → 暴击 → 免伤收口。
     /// </summary>
-    internal static double ResolveStrikeDamage(CombatantStats attack, CombatantState target, bool critical = false)
+    internal static double ResolveStrikeDamage(
+        CombatantStats attack, CombatantState target, bool critical = false, bool isTalismanOrFormation = false)
     {
         var defense = target.EffectiveStats;
         var resistance = attack.DamageKind == CombatDamageKind.Physical ? defense.Defense : defense.MagicResistance;
@@ -530,6 +531,13 @@ public static class DeterministicCombatEngine
         damage *= PercentValue.Multiplier(
             defense.DamageAbsorptionPoints + target.BonusAbsorptionPoints + target.BuffTotal(BuffEffectChannel.DamageAbsorptionPoints),
             PercentCurveMode.NonLinear);
+        // 符箓与阵盘专属减伤（独立 NonLinear 乘区，如「归虚」100 点 = 额外 50% 符阵减伤）。
+        if (isTalismanOrFormation)
+        {
+            var talismanFormationRed = target.BuffTotal(BuffEffectChannel.TalismanFormationDamageReductionPoints);
+            if (talismanFormationRed != 0)
+                damage *= PercentValue.Multiplier(talismanFormationRed, PercentCurveMode.NonLinear);
+        }
         // 第六层：固定伤害增减修正（总纲 §7.7.1）。
         var fixedBonus = attack.FixedDamageBonus
             + (attack.DamageKind == CombatDamageKind.Physical ? attack.FixedPhysicalDamageBonus : attack.FixedSpellDamageBonus);

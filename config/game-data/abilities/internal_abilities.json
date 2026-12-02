@@ -214,5 +214,162 @@
       "agility": 2.0,
       "consciousness": 2.0
     }
+  },
+  {
+    "id": "ability.taibai-jianjing",
+    "name": "太白剑经",
+    "description": "太白庚金凝百炼，锋出无声斩虚空。",
+    "discipline": "internal",
+    "style": "body",
+    "tier": 3,
+    "quality": 3,
+    "category": "physical",
+    "element": "none",
+    "rootAttribute": "attack",
+    "rootExpEfficiencyPerLevel": 0.04,
+    "rootExpMultipliers": {
+      "attack": 3.5,
+      "agility": 3.0,
+      "stamina": 1.5,
+      "bone": 1.5,
+      "meridians": 1.0,
+      "consciousness": 1.0
+    },
+    "passiveEfficiencyPerLevel": 0.05,
+    "passive": {
+      "physicalDamageBonusPoints": 14,
+      "attackSpeedPoints": 6
+    }
+  },
+  {
+    "id": "ability.ziwei-dongxuan",
+    "name": "紫微洞玄经",
+    "description": "紫微照灵台，洞玄御九天。",
+    "discipline": "internal",
+    "style": "mind",
+    "tier": 3,
+    "quality": 3,
+    "category": "spell",
+    "element": "none",
+    "rootAttribute": "consciousness",
+    "rootExpEfficiencyPerLevel": 0.04,
+    "rootExpMultipliers": {
+      "consciousness": 3.5,
+      "meridians": 3.0,
+      "bone": 2.0,
+      "stamina": 1.0,
+      "agility": 1.0,
+      "attack": 1.0
+    },
+    "passiveEfficiencyPerLevel": 0.05,
+    "passive": {
+      "spellDamageBonusPoints": 14,
+      "actionSpeedPoints": 6
+    }
+  },
+  {
+    "id": "ability.xuanyue-zhenyuan",
+    "name": "玄岳镇元经",
+    "description": "玄岳镇坤元，不动如山壑。",
+    "discipline": "internal",
+    "style": "body",
+    "tier": 3,
+    "quality": 3,
+    "category": "physical",
+    "element": "none",
+    "rootAttribute": "stamina",
+    "rootExpEfficiencyPerLevel": 0.04,
+    "rootExpMultipliers": {
+      "stamina": 3.5,
+      "bone": 3.0,
+      "meridians": 1.5,
+      "attack": 1.5,
+      "agility": 1.0,
+      "consciousness": 1.0
+    },
+    "passiveEfficiencyPerLevel": 0.05,
+    "passive": {
+      "physicalDamageReductionPoints": 10,
+      "spellDamageReductionPoints": 10,
+      "damageReflectPoints": 8
+    }
+  },
+  {
+    "id": "ability.huangting-jing",
+    "name": "黄庭经",
+    "description": "黄庭内景守元和，气血绵长岁不老。",
+    "discipline": "internal",
+    "style": "five-elements",
+    "tier": 3,
+    "quality": 3,
+    "category": "spell",
+    "element": "none",
+    "rootAttribute": "meridians",
+    "rootExpEfficiencyPerLevel": 0.04,
+    "rootExpMultipliers": {
+      "meridians": 3.5,
+      "bone": 3.0,
+      "stamina": 2.0,
+      "consciousness": 1.0,
+      "agility": 1.0,
+      "attack": 1.0
+    },
+    "passiveEfficiencyPerLevel": 0.05,
+    "passive": {
+      "healingBonusPoints": 18,
+      "cooldownReductionPoints": 5
+    }
+  },
+  {
+    "id": "ability.yinfu-jing",
+    "name": "阴符经",
+    "description": "观天之道，执天之行；符阵同源，万物归枢。",
+    "discipline": "internal",
+    "style": "mind",
+    "tier": 3,
+    "quality": 3,
+    "category": "spell",
+    "element": "none",
+    "rootAttribute": "consciousness",
+    "rootExpEfficiencyPerLevel": 0.04,
+    "rootExpMultipliers": {
+      "consciousness": 3.0,
+      "meridians": 3.0,
+      "bone": 2.0,
+      "stamina": 1.5,
+      "agility": 1.0,
+      "attack": 1.0
+    },
+    "passiveEfficiencyPerLevel": 0.05,
+    "passive": {
+      "talismanDamageBonusPoints": 12,
+      "formationDamageBonusPoints": 12
+    }
+  },
+  {
+    "id": "ability.chengfeng-yuxu",
+    "name": "乘风御虚经",
+    "description": "乘风破云霭，御虚步九霄。",
+    "discipline": "internal",
+    "style": "body",
+    "tier": 3,
+    "quality": 3,
+    "category": "physical",
+    "element": "none",
+    "rootAttribute": "agility",
+    "rootExpEfficiencyPerLevel": 0.04,
+    "rootExpMultipliers": {
+      "agility": 3.5,
+      "attack": 2.5,
+      "consciousness": 2.0,
+      "bone": 1.5,
+      "stamina": 1.0,
+      "meridians": 1.0
+    },
+    "passiveEfficiencyPerLevel": 0.05,
+    "passive": {
+      "criticalDamageBonusPoints": 15,
+      "actionSpeedPoints": 6
+    }
   }
 ]
