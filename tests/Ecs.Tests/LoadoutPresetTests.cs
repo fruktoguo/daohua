@@ -172,6 +172,121 @@ public sealed class LoadoutPresetTests
         Assert.Equal(DomainErrorCode.NotFound, missingError.Code);
     }
 
+    [Fact]
+    public void DeleteCommandRemovesPresetPreservesQueuedSnapshotAndRejectsMissing()
+    {
+        var (player, catalog, wallet) = Create();
+        var keepId = Guid.NewGuid();
+        var dropId = Guid.NewGuid();
+        var dropConfig = new PlayerLoadoutPresetConfig([new("weapon", "equipment.blade", 0)], [], [], []);
+        player.Loadout.Presets.Add(new(keepId, "保留", PlayerLoadoutPresets.Empty));
+        player.Loadout.Presets.Add(new(dropId, "待删", dropConfig));
+        var queued = player.Enqueue(new(A, LoadoutPreset: PlayerLoadoutPresets.Find(player.Loadout, dropId)), At, catalog.Actions);
+
+        LoadoutPresetCommand.Delete(JsonSerializer.SerializeToElement(new { id = dropId }), player);
+
+        Assert.Equal(keepId, Assert.Single(player.Loadout.Presets).Id);
+        // 已入队行动持有冻结快照，删除配装不影响已排队意图。
+        Assert.Equal("equipment.blade", Assert.Single(queued.Intent.LoadoutPreset!.Equipment).ItemId);
+
+        var missing = Assert.Throws<DomainException>(() =>
+            LoadoutPresetCommand.Delete(JsonSerializer.SerializeToElement(new { id = dropId }), player));
+        Assert.Equal(DomainErrorCode.NotFound, missing.Code);
+    }
+
+    [Fact]
+    public void ImportDoesNotCopyTriggersAndApplyOnlyOverwritesCustomizedTriggers()
+    {
+        var (player, catalog, wallet) = CreateWithTriggers();
+        var ruleInitial = Trigger("self", "current-hp-percentage", "less-than-equal", 60);
+        var ruleLater = Trigger("self", "current-hp-percentage", "less-than-equal", 35);
+        var rulePreset = Trigger("self", "current-mana-percentage", "greater-than-equal", 40);
+
+        player.LearnAbility(new AbilityId("ability.spell-a"));
+        player.LearnAbility(new AbilityId("ability.spell-b"));
+        player.ReplaceCombatSlots(
+            [new(null, 1), new("ability.spell-a", 1), new("ability.spell-b", 1)],
+            [],
+            new Dictionary<string, JsonElement[]>
+            {
+                ["ability.spell-a"] = [ruleInitial],
+                ["ability.spell-b"] = [ruleInitial],
+            },
+            new Dictionary<string, JsonElement[]>
+            {
+                ["item.pill-heal"] = [ruleInitial],
+            });
+        player.ConfigureAutoUse(AutoUseBar.Combat, 0, "item.pill-heal", 1, true, AutoUseSlotState.SlotGroupPotion, 1, ConsumableUniqueEffect.None, catalog);
+
+        // 1. 导入当前装配创建配装：不得拷贝玩家当前释放条件，默认保持「不修改（跟随当前）」。
+        var presetId = Guid.NewGuid();
+        LoadoutPresetCommand.Save(JsonSerializer.SerializeToElement(new { createId = presetId, name = "跟随当前", importCurrent = true }), player, wallet, catalog);
+        var created = player.Loadout.Presets.Single(p => p.Id == presetId);
+        Assert.Null(created.Config.AbilityTriggers);
+        Assert.Null(created.Config.ConsumableTriggers);
+
+        // 2. 玩家后续修改自己的条件后，再应用该配装：所有「不修改」条目应保留玩家最新条件，不被改回。
+        player.Loadout.AbilityTriggers["ability.spell-a"] = [ruleLater];
+        player.Loadout.AbilityTriggers["ability.spell-b"] = [ruleLater];
+        player.Loadout.ConsumableTriggers["item.pill-heal"] = [ruleLater];
+        LoadoutPresetCommand.Apply(JsonSerializer.SerializeToElement(new { id = presetId }), player, wallet, catalog);
+        Assert.Equal(35, player.Loadout.AbilityTriggers["ability.spell-a"][0].GetProperty("value").GetDouble());
+        Assert.Equal(35, player.Loadout.AbilityTriggers["ability.spell-b"][0].GetProperty("value").GetDouble());
+        Assert.Equal(35, player.Loadout.ConsumableTriggers["item.pill-heal"][0].GetProperty("value").GetDouble());
+
+        // 3. 在配装里单独修改 spell-a 为自定义条件、pill-heal 为显式无条件，spell-b 保持不修改。
+        var customizedConfig = created.Config with
+        {
+            AbilityTriggers = new Dictionary<string, JsonElement[]> { ["ability.spell-a"] = [rulePreset] },
+            ConsumableTriggers = new Dictionary<string, JsonElement[]> { ["item.pill-heal"] = [] },
+        };
+        LoadoutPresetCommand.Save(JsonSerializer.SerializeToElement(new { id = presetId, name = "部分覆盖", config = customizedConfig }, Protocol.ProtocolJson.Options), player, wallet, catalog);
+        LoadoutPresetCommand.Apply(JsonSerializer.SerializeToElement(new { id = presetId }), player, wallet, catalog);
+
+        Assert.Equal("current-mana-percentage", player.Loadout.AbilityTriggers["ability.spell-a"][0].GetProperty("condition").GetString());
+        Assert.Equal(40, player.Loadout.AbilityTriggers["ability.spell-a"][0].GetProperty("value").GetDouble());
+        // spell-b 未单独修改，保持玩家当前条件 35 不变。
+        Assert.Equal(35, player.Loadout.AbilityTriggers["ability.spell-b"][0].GetProperty("value").GetDouble());
+        // pill-heal 显式设为无条件，被覆盖为空数组。
+        Assert.Empty(player.Loadout.ConsumableTriggers["item.pill-heal"]);
+    }
+
+    private static JsonElement Trigger(string dependency, string condition, string comparator, double value)
+        => JsonSerializer.SerializeToElement(new { dependency, condition, comparator, value });
+
+    private static (PlayerAggregate, GameDataCatalog, AssetWallet) CreateWithTriggers()
+    {
+        var actions = new ActionCatalog([new(A, "甲", ActionKind.Exploration, 4, new Dictionary<ItemId, double>(), []),
+            new(B, "乙", ActionKind.Exploration, 2, new Dictionary<ItemId, double>(), [])]);
+        var abilities = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+        {
+            ["ability.spell-a"] = JsonSerializer.SerializeToElement(new { id = "ability.spell-a", name = "剑诀甲", discipline = "spell", category = "physical", damageRatio = 1.0, cooldownMilliseconds = 3000 }),
+            ["ability.spell-b"] = JsonSerializer.SerializeToElement(new { id = "ability.spell-b", name = "剑诀乙", discipline = "spell", category = "physical", damageRatio = 1.0, cooldownMilliseconds = 3000 }),
+        };
+        var pillDef = new ItemDefinition(
+            new ItemId("item.pill-heal"),
+            "疗伤丹",
+            "测试丹药",
+            IsTradable: true,
+            SellPrice: 0,
+            Consumable: new ConsumableDefinition(
+                new HashSet<string>(StringComparer.Ordinal) { AutoUseBar.Combat },
+                IsContinuous: false,
+                CooldownSeconds: 60),
+            Category: ItemDefinition.CategoryConsumable,
+            SubCategory: ConsumableDefinition.CategoryPill);
+        var data = new GameDataCatalog(
+            "test",
+            "test",
+            actions,
+            items: new Dictionary<ItemId, ItemDefinition> { [pillDef.Id] = pillDef },
+            abilities: abilities);
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "配装", At, data.Fingerprint);
+        var wallet = new AssetWallet(player.PlayerId);
+        wallet.Credit(new(pillDef.Id), 5, "测试");
+        return (player, data, wallet);
+    }
+
     private static (PlayerAggregate, GameDataCatalog, AssetWallet) Create()
     {
         var actions = new ActionCatalog([new(A, "甲", ActionKind.Exploration, 4, new Dictionary<ItemId, double>(), []),

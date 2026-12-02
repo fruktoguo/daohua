@@ -67,6 +67,24 @@ public static class LoadoutPresetCommand
         return PlayerLoadoutPresets.ResolveSkippedDisplayNames(resolved.Skipped, data);
     }
 
+    /// <summary>删除角色指定的命名配装；已冻结在行动队列或组队就绪态中的快照不受影响。</summary>
+    public static void Delete(JsonElement payload, PlayerAggregate player)
+    {
+        var request = payload.Deserialize<DeleteRequest>(ProtocolJson.Options)
+            ?? throw new DomainException(DomainErrorCode.InvalidArgument, "配装载荷无效。");
+        if (request.Id == Guid.Empty)
+            throw new DomainException(DomainErrorCode.InvalidArgument, "配装标识无效。");
+        var presets = player.Loadout.Presets;
+        var index = -1;
+        for (var i = 0; i < presets.Count; i++)
+            if (presets[i].Id == request.Id) { index = i; break; }
+        if (index < 0)
+            throw new DomainException(DomainErrorCode.NotFound, "该配装不存在。");
+        presets.RemoveAt(index);
+        player.Touch(PlayerSectionKind.Loadout);
+    }
+
     private sealed record SaveRequest(Guid? Id, Guid? CreateId, string? Name, PlayerLoadoutPresetConfig? Config, bool? ImportCurrent = null);
     private sealed record ApplyRequest(Guid Id);
+    private sealed record DeleteRequest(Guid Id);
 }

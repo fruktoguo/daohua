@@ -174,6 +174,16 @@ interface CombatTriggerEditorProps {
   defaultTriggers?: CombatTrigger[] | null
   /** 提供时，「恢复默认」移除本地覆盖并回到配表，不复制此时的配表值。 */
   onUseDefaults?: () => void
+  /** 可选顶部模式说明（如配装编辑器区分「不修改/跟随当前」与「配装独立条件」） */
+  modeHint?: string
+  /** 顶部模式说明色调 */
+  modeHintTone?: 'follow' | 'custom'
+  /** 可选「不修改（跟随当前）」按钮文案（配装编辑模式专用） */
+  followCurrentLabel?: string
+  /** 是否当前已处于「不修改（跟随当前）」状态 */
+  isFollowingCurrent?: boolean
+  /** 点击「不修改（跟随当前）」回调（清除配装独立覆盖并关闭弹窗） */
+  onFollowCurrent?: () => void
   /** 关闭弹窗回调 */
   onClose: () => void
   /** 保存触发条件回调（null 表示清空所有条件，默认总是释放） */
@@ -202,6 +212,11 @@ export function CombatTriggerEditor({
   initialTriggers,
   defaultTriggers,
   onUseDefaults,
+  modeHint,
+  modeHintTone = 'follow',
+  followCurrentLabel,
+  isFollowingCurrent = false,
+  onFollowCurrent,
   onClose,
   onSave,
 }: CombatTriggerEditorProps): React.JSX.Element | null {
@@ -290,6 +305,11 @@ export function CombatTriggerEditor({
             <p className="combat-trigger-hint">
               {t('game.trigger.editor.hint', { max: formatNumber(maxTriggers) })}
             </p>
+            {modeHint && (
+              <p className={`combat-trigger-mode-hint combat-trigger-mode-hint--${modeHintTone}`}>
+                {modeHint}
+              </p>
+            )}
           </div>
         </header>
 
@@ -488,6 +508,16 @@ export function CombatTriggerEditor({
             }}
             type="button"
           >{t('combat.trigger.clearAll')}</button>
+          {onFollowCurrent && followCurrentLabel && (
+            <button
+              disabled={isFollowingCurrent}
+              onClick={() => {
+                onFollowCurrent()
+                onClose()
+              }}
+              type="button"
+            >{followCurrentLabel}</button>
+          )}
           <button
             onClick={() => {
               if (!onUseDefaults) {

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { arePresetConfigsEqual, captureCurrentLoadoutPresetConfig, configForSave } from './loadoutPresets.ts'
+import { arePresetConfigsEqual, areTriggerListsEqual, captureCurrentLoadoutPresetConfig, configForSave } from './loadoutPresets.ts'
 
 describe('loadoutPresets', () => {
-  it('正确抓取当前装配并映射战斗双组消耗品槽与过滤锁定装备', () => {
+  it('抓取当前装配时正确映射槽位与过滤锁定装备，且释放条件默认保持不修改', () => {
     const equipmentById = new Map([
       ['equipment.blade', { slot: 'weapon' }],
       ['equipment.coat', { slot: 'armor' }],
@@ -26,11 +26,11 @@ describe('loadoutPresets', () => {
           { abilityId: 'item.talisman.fire', level: 1 },
         ],
         abilityTriggers: {
-          'ability.spell-1': [{ dependency: 'self', condition: 'hp-percent', comparator: '<=', value: 50 }],
-          'ability.unused': [{ dependency: 'self', condition: 'hp-percent', comparator: '<=', value: 80 }],
+          'ability.spell-1': [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 50 }],
+          'ability.unused': [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 80 }],
         },
         consumableTriggers: {
-          'item.pill.heal': [{ dependency: 'self', condition: 'hp-percent', comparator: '<=', value: 70 }],
+          'item.pill.heal': [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 70 }],
           'item.talisman.fire': [],
           'item.unused': [],
         },
@@ -62,17 +62,18 @@ describe('loadoutPresets', () => {
       { actionType: 'combat', slotIndex: 0, group: 'potion', itemId: 'item.pill.heal', quantity: 1, enabled: true },
       { actionType: 'combat', slotIndex: 1, group: 'general', itemId: 'item.pill.buff', quantity: 2, enabled: true },
     ])
-    assert.deepEqual(Object.keys(captured.abilityTriggers ?? {}), ['ability.spell-1'])
-    assert.deepEqual(Object.keys(captured.consumableTriggers ?? {}).sort(), ['item.pill.heal', 'item.talisman.fire'])
+    // 导入当前装配不得拷贝玩家当前释放条件，避免后续改条件时被配装覆盖回去。
+    assert.deepEqual(captured.abilityTriggers, {})
+    assert.deepEqual(captured.consumableTriggers, {})
   })
 
-  it('判断配装等价性时忽略尾部空术法槽、槽位顺序及无关触发条件', () => {
+  it('判断配装等价性时忽略尾部空术法槽、槽位顺序及无关触发条件，并区分不修改/无条件/自定义三态', () => {
     const a = {
       equipment: [
         { slot: 'armor', itemId: 'equipment.coat', enhancementLevel: 0 },
         { slot: 'weapon', itemId: 'equipment.blade', enhancementLevel: 2 },
       ],
-      abilitySlots: ['ability.internal-1', null, null],
+      abilitySlots: ['ability.internal-1', 'ability.spell-1', null],
       traitIds: ['trait.a'],
       autoUseSlots: [],
       abilityTriggers: { 'ability.unused': [] },
@@ -82,12 +83,31 @@ describe('loadoutPresets', () => {
         { slot: 'weapon', itemId: 'equipment.blade', enhancementLevel: 2 },
         { slot: 'armor', itemId: 'equipment.coat', enhancementLevel: 0 },
       ],
-      abilitySlots: ['ability.internal-1'],
+      abilitySlots: ['ability.internal-1', 'ability.spell-1'],
       traitIds: ['trait.a'],
       autoUseSlots: [],
       abilityTriggers: {},
     })
     assert.equal(arePresetConfigsEqual(a, b), true)
     assert.equal(arePresetConfigsEqual(a, { ...b, traitIds: [] }), false)
+    // 不修改（缺键）与显式无条件（[]）在语义上必须区分
+    assert.equal(arePresetConfigsEqual(b, { ...b, abilityTriggers: { 'ability.spell-1': [] } }), false)
+  })
+
+  it('areTriggerListsEqual 规范化依赖别名与布尔比较器数值差异', () => {
+    assert.equal(
+      areTriggerListsEqual(
+        [{ dependency: 'target', condition: 'is-boss', comparator: 'is-active', value: 0 }],
+        [{ dependency: 'target-enemy', condition: 'is-boss', comparator: 'is-active', value: 1 }],
+      ),
+      true,
+    )
+    assert.equal(
+      areTriggerListsEqual(
+        [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 50 }],
+        [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 40 }],
+      ),
+      false,
+    )
   })
 })

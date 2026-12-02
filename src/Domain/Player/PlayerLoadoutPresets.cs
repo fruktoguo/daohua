@@ -73,9 +73,8 @@ public static class PlayerLoadoutPresets
                 slotsList.Add(new PlayerLoadoutPresetAutoUse(slot.ActionType, slot.SlotIndex, slot.Group, slot.ItemId, slot.Quantity, slot.Enabled));
         }
         var slots = slotsList.ToArray();
-        return new PlayerLoadoutPresetConfig(equipment, abilities, player.Progression.TraitIds.ToArray(), slots,
-            SelectAbilityTriggers(player.Loadout.AbilityTriggers, abilities),
-            SelectConsumableTriggers(player.Loadout.ConsumableTriggers, abilities, slots));
+        // 导入当前装配时条件默认保持「不修改（跟随当前）」，避免把玩家当前条件固死进配装。
+        return new PlayerLoadoutPresetConfig(equipment, abilities, player.Progression.TraitIds.ToArray(), slots);
     }
 
     public static PlayerLoadoutPresetConfig ValidateForSave(IPlayerResourceContext player, PlayerLoadoutPresetConfig config,
@@ -209,9 +208,9 @@ public static class PlayerLoadoutPresets
             if (previous.ItemId is { } itemId && badSlots.Contains((previous.ActionType, previous.Group, previous.SlotIndex)))
                 TryAddAuto(new(previous.ActionType, previous.SlotIndex, previous.Group, itemId, previous.Quantity, previous.Enabled));
 
-        var abilityTriggers = ResolveTriggers(config.AbilityTriggers, player.Loadout.AbilityTriggers,
+        var abilityTriggers = ResolveTriggers(config.AbilityTriggers,
             abilities.Where(IsAbility).Select(id => id!), config.AbilitySlots.Where(IsAbility).Select(id => id!), data);
-        var consumableTriggers = ResolveTriggers(config.ConsumableTriggers, player.Loadout.ConsumableTriggers,
+        var consumableTriggers = ResolveTriggers(config.ConsumableTriggers,
             ConsumableIds(abilities, autoUse), ConsumableIds(config.AbilitySlots, config.AutoUseSlots), data);
         return new(new(equipment, abilities, traits, autoUse, abilityTriggers, consumableTriggers), skipped);
     }
@@ -299,71 +298,36 @@ public static class PlayerLoadoutPresets
         player.MarkDirty(PlayerSectionKind.Settings);
     }
 
+    /// <summary>仅覆盖配装内显式设置的释放条件；缺键条目表示「不修改」，保留玩家当前条件不变。</summary>
     private static bool ApplyTriggers(VersionedDictionary<string, JsonElement[]> current, IReadOnlyDictionary<string, JsonElement[]>? selected,
         IEnumerable<string> managed)
     {
+        if (selected is null || selected.Count == 0) return false;
         var changed = false;
         foreach (var id in managed.Distinct(StringComparer.Ordinal))
         {
-            if (selected is not null && selected.TryGetValue(id, out var triggers))
-            {
-                if (current.TryGetValue(id, out var old) && old.Length == triggers.Length
-                    && old.Zip(triggers).All(pair => JsonElement.DeepEquals(pair.First, pair.Second))) continue;
-                current[id] = triggers;
-                changed = true;
-            }
-            else changed |= current.Remove(id);
+            if (!selected.TryGetValue(id, out var triggers)) continue;
+            if (current.TryGetValue(id, out var old) && old.Length == triggers.Length
+                && old.Zip(triggers).All(pair => JsonElement.DeepEquals(pair.First, pair.Second))) continue;
+            current[id] = triggers;
+            changed = true;
         }
         return changed;
     }
 
     private static Dictionary<string, JsonElement[]>? ResolveTriggers(IReadOnlyDictionary<string, JsonElement[]>? selected,
-        IReadOnlyDictionary<string, JsonElement[]> current, IEnumerable<string> applied, IEnumerable<string> requested, GameDataCatalog data)
+        IEnumerable<string> applied, IEnumerable<string> requested, GameDataCatalog data)
     {
+        if (selected is null || selected.Count == 0) return null;
         var requestedIds = requested.ToHashSet(StringComparer.Ordinal);
         var result = new Dictionary<string, JsonElement[]>(StringComparer.Ordinal);
         foreach (var id in applied.Distinct(StringComparer.Ordinal))
         {
-            var from = requestedIds.Contains(id) ? selected : current;
-            if (from?.TryGetValue(id, out var triggers) == true && triggers.All(rule => JsonRead.Text(rule, "condition") != "buff-stacks"
+            if (!requestedIds.Contains(id)) continue;
+            if (selected.TryGetValue(id, out var triggers) && triggers.All(rule => JsonRead.Text(rule, "condition") != "buff-stacks"
                 || data.TriggerBuffIds.Contains(JsonRead.Text(rule, "buffId") ?? string.Empty))) result.Add(id, triggers);
         }
         return result.Count == 0 ? null : result;
-    }
-
-    private static Dictionary<string, JsonElement[]>? SelectAbilityTriggers(VersionedDictionary<string, JsonElement[]> source, string?[] abilities)
-    {
-        if (source.Count == 0 || abilities.Length == 0) return null;
-        Dictionary<string, JsonElement[]>? result = null;
-        for (var i = 0; i < abilities.Length; i++)
-        {
-            var id = abilities[i];
-            if (IsAbility(id) && source.TryGetValue(id!, out var triggers))
-                (result ??= new Dictionary<string, JsonElement[]>(StringComparer.Ordinal))[id!] = triggers;
-        }
-        return result;
-    }
-
-    private static Dictionary<string, JsonElement[]>? SelectConsumableTriggers(
-        VersionedDictionary<string, JsonElement[]> source,
-        string?[] abilities,
-        PlayerLoadoutPresetAutoUse[] autoUse)
-    {
-        if (source.Count == 0) return null;
-        Dictionary<string, JsonElement[]>? result = null;
-        for (var i = 0; i < abilities.Length; i++)
-        {
-            var id = abilities[i];
-            if (id?.StartsWith("item.", StringComparison.Ordinal) == true && source.TryGetValue(id, out var triggers))
-                (result ??= new Dictionary<string, JsonElement[]>(StringComparer.Ordinal))[id] = triggers;
-        }
-        for (var i = 0; i < autoUse.Length; i++)
-        {
-            var id = autoUse[i].ItemId;
-            if (source.TryGetValue(id, out var triggers))
-                (result ??= new Dictionary<string, JsonElement[]>(StringComparer.Ordinal))[id] = triggers;
-        }
-        return result;
     }
 
     private static Dictionary<string, JsonElement[]>? NormalizeTriggers(IReadOnlyDictionary<string, JsonElement[]>? source, HashSet<string> ids, GameDataCatalog data)

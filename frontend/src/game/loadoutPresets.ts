@@ -31,7 +31,40 @@ function cloneTriggerMap(
   return result
 }
 
-/** 只保存当前预设引用的条件；留空与显式无条件仍然有别。 */
+const BOOL_COMPARATORS = new Set(['is-active', 'is-inactive'])
+
+function normalizeTriggerDependency(dependency: CombatTrigger['dependency']): string {
+  if (dependency === 'target') return 'target-enemy'
+  if (dependency === 'ally') return 'allies'
+  if (dependency === 'enemy') return 'enemies'
+  return dependency
+}
+
+/** 比较两组触发条件在语义上是否完全一致（规范化依赖别名与布尔比较器阈值）。 */
+export function areTriggerListsEqual(
+  a: readonly CombatTrigger[] | undefined | null,
+  b: readonly CombatTrigger[] | undefined | null,
+): boolean {
+  const left = a ?? []
+  const right = b ?? []
+  if (left.length !== right.length) return false
+  for (let i = 0; i < left.length; i++) {
+    const l = left[i]
+    const r = right[i]
+    if (normalizeTriggerDependency(l.dependency) !== normalizeTriggerDependency(r.dependency)) return false
+    if (l.condition !== r.condition) return false
+    if (l.comparator !== r.comparator) return false
+    if (!BOOL_COMPARATORS.has(l.comparator)) {
+      const lv = Number.isFinite(l.value) ? l.value : 0
+      const rv = Number.isFinite(r.value) ? r.value : 0
+      if (lv !== rv) return false
+    }
+    if ((l.buffId ?? null) !== (r.buffId ?? null)) return false
+  }
+  return true
+}
+
+/** 只保存当前预设引用的条件；缺键表示「不修改（跟随当前）」，空数组表示显式无条件。 */
 export function configForSave(config: LoadoutPresetConfig): LoadoutPresetConfig {
   const abilities = new Set(config.abilitySlots.filter(id => id && !id.startsWith('item.')))
   const items = new Set([
@@ -104,13 +137,14 @@ export function captureCurrentLoadoutPresetConfig(input: CaptureCurrentLoadoutIn
     }
   }
 
+  // 导入当前装配时条件一律保持「不修改（跟随当前）」，避免把玩家当前条件写死进配装。
   return configForSave({
     equipment,
     abilitySlots,
     traitIds,
     autoUseSlots,
-    abilityTriggers: input.combat?.abilityTriggers,
-    consumableTriggers: input.combat?.consumableTriggers,
+    abilityTriggers: {},
+    consumableTriggers: {},
   })
 }
 
