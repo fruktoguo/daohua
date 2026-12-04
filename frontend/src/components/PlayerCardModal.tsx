@@ -1,7 +1,7 @@
 import '../styles/guide.css'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
-import { calculateRealmInfo, getRootCumulativeExpForLevel, resolveEquippedTraitViews } from '../game/combatConstants'
+import { calculateRealmInfo, getRootCumulativeExpForLevel, hitpointRegenLadderMultiplier, resolveEquippedTraitViews } from '../game/combatConstants'
 import { resolveGenjiBonusPoints } from '../game/genjiCalculations'
 import { sortEquippedItemsBySlot } from '../game/equipmentOrder'
 import { describeAbility, formatAbilityCategory, formatNumber, formatValuation } from '../game/format'
@@ -566,7 +566,9 @@ const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCard
                   label={t(`insight.root.${dim.id}.name`)}
                   progress={dimensionProgress(level, card.coreAttributes?.[dim.expKey] ?? 0)}
                   tone={dim.tone}
-                  tooltip={t(`insight.root.${dim.id}.desc`)}
+                  tooltip={t(`insight.root.${dim.id}.desc`, {
+                    hpRegenFlat: Number((0.5 * hitpointRegenLadderMultiplier(card.realmLevel)).toFixed(1)),
+                  })}
                   value={
                     bonus > 0 ? (
                       <>

@@ -25,6 +25,43 @@ function normalizeEquipment(entry) {
   return normalized
 }
 
+// 固定气血回复中境界阶梯倍率（总纲 §7.9.2）：与服务端 CombatGrowthCurve 同式。
+function hitpointRegenLadderMultiplier(level) {
+  const realmLevel = Math.max(1, Math.floor(Number(level) || 1))
+  if (realmLevel <= 18) return 1 + Math.floor((realmLevel - 1) / 6)
+  const layerIndex = realmLevel - 19
+  return 3 + Math.floor(layerIndex / 12) * 3 + Math.floor((layerIndex % 12) / 3)
+}
+
+function scaleHpRegenEntry(buff, multiplier) {
+  if (buff && typeof buff === 'object' && typeof buff.hpRegen === 'number') {
+    return { ...buff, hpRegen: buff.hpRegen * multiplier }
+  }
+  return buff
+}
+
+// 消耗品 Buff 固定回血按物品自身等级在目录层预乘（总纲 §7.9.2），与服务端 GameDataCatalog 同口径。
+function normalizeConsumableRegen(entry) {
+  const consumable = entry?.consumable
+  if (!consumable || typeof consumable !== 'object') return entry
+  const multiplier = hitpointRegenLadderMultiplier(entry.level)
+  if (multiplier === 1) return entry
+  const hasBuffs = Array.isArray(consumable.buffs) && consumable.buffs.some((b) => typeof b?.hpRegen === 'number')
+  const hasOnHit = typeof consumable.strike?.onHitBuff?.hpRegen === 'number'
+  if (!hasBuffs && !hasOnHit) return entry
+  const normalized = { ...entry, consumable: { ...consumable } }
+  if (hasBuffs) {
+    normalized.consumable.buffs = consumable.buffs.map((b) => scaleHpRegenEntry(b, multiplier))
+  }
+  if (hasOnHit) {
+    normalized.consumable.strike = {
+      ...consumable.strike,
+      onHitBuff: scaleHpRegenEntry(consumable.strike.onHitBuff, multiplier),
+    }
+  }
+  return normalized
+}
+
 function collectJsonFiles(dir) {
   const result = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -86,7 +123,7 @@ export function buildSimulatorCatalogPayload() {
       if (!entry || typeof entry !== 'object' || typeof entry.id !== 'string') continue
       const id = entry.id
       if (id.startsWith('item.') || id.startsWith('currency.')) {
-        if (!rawItems[id]) rawItems[id] = entry
+        if (!rawItems[id]) rawItems[id] = normalizeConsumableRegen(entry)
       } else if (id.startsWith('ability.')) {
         abilities[id] = entry
       } else if (id.startsWith('equipment.')) {

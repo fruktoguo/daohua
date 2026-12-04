@@ -66,9 +66,13 @@ function softRatio(ratio: number): number {
   return ratio >= 0 ? 1 + ratio : 1 / (1 - ratio);
 }
 
-/** 装备固定回血只随穿戴者的中境界阶段加档，与服务端玩家结算一致。 */
-function equipmentHpRegenMultiplier(level: number): number {
-  const realmLevel = Math.floor(level);
+/**
+ * 固定气血回复中境界阶梯倍率（总纲 §7.9.2）：×1 起步，凡俗 Lv7/Lv13 各 +1，
+ * 修真后每大境界第 4/7/10 层各 +1，大境界入口不加档（Lv1/9/18/30 = ×1/×2/×3/×6）。
+ * 角色自身来源按玩家境界、消耗品 Buff 按物品自身等级共用同一阶梯，与服务端结算一致。
+ */
+export function hitpointRegenLadderMultiplier(level: number): number {
+  const realmLevel = Math.max(1, Math.floor(level));
   if (realmLevel <= 18) return 1 + Math.floor((realmLevel - 1) / 6);
   const layerIndex = realmLevel - 19;
   return 3 + Math.floor(layerIndex / 12) * 3 + Math.floor((layerIndex % 12) / 3);
@@ -266,7 +270,6 @@ export function resolveAttributesCore(
     }
   }
 
-  const gearHpRegenScale = equipmentHpRegenMultiplier(level);
   for (const eqId of equippedItemIds) {
     const item = catalog.rawEquipments.get(eqId);
     if (!item) continue;
@@ -286,8 +289,7 @@ export function resolveAttributesCore(
         if (statName.endsWith('Points')) {
           points.set(statName, P(statName) + numberVal * enhancementScale);
         } else {
-          const value = numberVal * enhancementScale;
-          flat.set(statName, F(statName) + (statName === 'hitpointRegen' ? value * gearHpRegenScale : value));
+          flat.set(statName, F(statName) + numberVal * enhancementScale);
         }
       }
     }
@@ -327,10 +329,11 @@ export function resolveAttributesCore(
         const numberVal = Number(rawVal);
         if (!Number.isFinite(numberVal)) continue;
         const scaledNumber = numberVal * passiveScale;
-        if (k.endsWith('Points')) {
-          points.set(k, P(k) + scaledNumber);
+        const key = normalizeEquipmentStatKey(k);
+        if (key.endsWith('Points')) {
+          points.set(key, P(key) + scaledNumber);
         } else {
-          flat.set(k, F(k) + scaledNumber);
+          flat.set(key, F(key) + scaledNumber);
         }
       }
     }
@@ -454,7 +457,10 @@ export function resolveAttributesCore(
     softRatio(R(key)) *
     softRatio(buffRatios.get(key) ?? 0);
 
-  const hpRegen = (stat('hitpointRegen', a.hpRegen) + hpRegenFlat) * (1 + hpRegenPost);
+  // 角色自身固定回血（基础锚点/六维/装备/内功 passive）同源同倍率，对固定池聚合输出整体乘 M(玩家境界)；
+  // 后段加项不参与——节点建筑自成长、消耗品 Buff 目录层已按物品等级预乘、技能治疗走每秒通道豁免。
+  const hpRegenLadder = hitpointRegenLadderMultiplier(level);
+  const hpRegen = (stat('hitpointRegen', a.hpRegen) * hpRegenLadder + hpRegenFlat) * (1 + hpRegenPost);
   const mpRegen = (stat('manapointRegen', a.mpRegen) + mpRegenFlat) * (1 + mpRegenPost);
   const tier = catalog.baseAttributes.tierAt(level);
   addPoint('criticalDamageBonusPoints', CRITICAL_DAMAGE_BASE_POINTS);
@@ -824,20 +830,32 @@ export function syncDurableConsumableBuffs(
       changed = true;
     }
   }
-  for (const want of desired) {
-    let existingIdx = -1;
-    for (let i = 0; i < activeBuffs.length; i++) {
-      const cur = activeBuffs[i];
-      if (
-        cur.buffId === want.buffId &&
-        cur.sourceItemId === want.sourceItemId &&
-        (!Number.isFinite(cur.expiresAtUnixSeconds) || cur.expiresAtUnixSeconds >= Number.MAX_VALUE)
-      ) {
-        existingIdx = i;
-        break;
+  const durableEffectsEqual = (
+    a: readonly { channel: number; value: number }[],
+    b: readonly { channel: number; value: number }[],
+  ): boolean => {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i].channel !== b[i].channel || Math.abs(a[i].value - b[i].value) > 1e-9) {
+        return false;
       }
     }
-    if (existingIdx < 0) {
+    return true;
+  };
+  for (const want of desired) {
+    const alreadyExact = activeBuffs.some(
+      (cur) =>
+        cur.buffId === want.buffId &&
+        cur.sourceItemId === want.sourceItemId &&
+        (!Number.isFinite(cur.expiresAtUnixSeconds) || cur.expiresAtUnixSeconds >= Number.MAX_VALUE) &&
+        durableEffectsEqual(cur.effects ?? [], want.effects ?? []),
+    );
+    if (!alreadyExact) {
+      for (let i = activeBuffs.length - 1; i >= 0; i--) {
+        if (activeBuffs[i].buffId === want.buffId) {
+          activeBuffs.splice(i, 1);
+        }
+      }
       activeBuffs.push(want);
       changed = true;
     }

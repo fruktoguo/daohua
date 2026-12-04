@@ -332,7 +332,6 @@ public static class PlayerAttributeResolver
                 flat["fixedDamageReduction"] = flat.GetValueOrDefault("fixedDamageReduction") + HeavenGateRules.ResolveEarthFixedDamageReduction(earth);
             }
         }
-        var equipmentHpRegenMultiplier = EquipmentHpRegenMultiplier(level);
         foreach (var id in equipment)
         {
             // 配表历史删项或未知装备优雅跳过，不提供加成但拒绝阻断玩家加载与模拟
@@ -349,9 +348,7 @@ public static class PlayerAttributeResolver
                     if (!double.IsFinite(number)) throw new DomainException(DomainErrorCode.InvalidArgument, "装备属性必须为有限数值。");
                     var statName = NormalizeEquipmentStatKey(stat.Name);
                     var target = statName.EndsWith("Points", StringComparison.Ordinal) ? points : flat;
-                    var value = number * enhancementScale;
-                    if (statName == "hitpointRegen") value *= equipmentHpRegenMultiplier;
-                    target[statName] = target.GetValueOrDefault(statName) + value;
+                    target[statName] = target.GetValueOrDefault(statName) + number * enhancementScale;
                 }
             Add(item, "baseStatRatios", ratios, enhancementScale);
         }
@@ -475,8 +472,11 @@ public static class PlayerAttributeResolver
             ((value + RootFlat(key)) * (1 + RootRatio(key)) + flat.GetValueOrDefault(key))
             * SoftRatio(ratios.GetValueOrDefault(key))
             * SoftRatio(buffRatios.GetValueOrDefault(key));
-        // 回复收口公式（总纲 §20.3）：(面板回复 + Σ固定加成) × (1 + Σ后段比率)。
-        double hpRegen = (Stat("hitpointRegen", a.HpRegen) + hpRegenFlat) * (1 + hpRegenPost);
+        // 回复收口公式（总纲 §20.3 + §7.9.2 中境界阶梯）：角色自身固定回血（基础锚点/六维/装备/内功 passive）
+        // 同源同倍率，等价于对固定池聚合输出整体乘一次 M(玩家境界)；后段加项不参与阶梯——节点建筑已随建筑等级自成长、
+        // 消耗品 Buff 已在目录加载层按物品等级预乘、技能治疗走每秒通道豁免。(面板回复×M + Σ固定加成) × (1 + Σ后段比率)。
+        var hpRegenLadder = CombatGrowthCurve.HitpointRegenLadderMultiplier(level);
+        double hpRegen = (Stat("hitpointRegen", a.HpRegen) * hpRegenLadder + hpRegenFlat) * (1 + hpRegenPost);
         double mpRegen = (Stat("manapointRegen", a.MpRegen) + mpRegenFlat) * (1 + mpRegenPost);
         // 玩家特殊属性为获取型——境界不保送成长点数（装备/内功/特质/Buff 等渠道见上方汇总），
         // 仅保留暴击伤害通道基础 50 点（总纲 §7.7.5）；等阶仅作动态抗性系数 ResistanceScale。
@@ -544,16 +544,6 @@ public static class PlayerAttributeResolver
         (CombatElement.Fire, "fire"),
         (CombatElement.Earth, "earth")
     ];
-
-    /// <summary>装备固定回血：以 ×1 起步，只在中境界分段晋级时 +1（总纲 §4.1）。</summary>
-    private static double EquipmentHpRegenMultiplier(int realmLevel)
-    {
-        if (realmLevel <= 18) return 1 + (realmLevel - 1) / 6;
-
-        // 凡俗「玄／天」共升两档；修真每 12 层有三次晋级，大境界入口不重复加档。
-        var layerIndex = realmLevel - 19;
-        return 3 + layerIndex / 12 * 3 + layerIndex % 12 / 3;
-    }
 
     /// <summary>百分比比率按双模式 Linear 结算：正值 1+x，负值 1/(1+|x|) 软着陆。</summary>
     private static double SoftRatio(double ratio)

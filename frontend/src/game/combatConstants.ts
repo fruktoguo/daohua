@@ -162,7 +162,7 @@ export const ROOT_ATTRIBUTES_CONFIG = {
     hpRatioPerLevel: 0.01,
     armorFlatPerLevel: 1,
     armorRatioPerLevel: 0.01,
-    hpRegenFlatPerLevel: 1,
+    hpRegenFlatPerLevel: 0.5,
     hpRegenRatioPerLevel: 0.01,
   },
   meridians: {
@@ -1082,6 +1082,17 @@ export function registerBaseAttributeAnchors(anchors: readonly BaseAttributeAnch
  * @param explicitRealmLevel 可选的服务端权威境界等级
  * @returns 角色当前境界对应的基础属性池
  */
+/**
+ * 固定气血回复中境界阶梯倍率（总纲 §7.9.2，与服务端 CombatGrowthCurve.HitpointRegenLadderMultiplier 同式）：
+ * ×1 起步；凡俗 Lv7 / Lv13 各 +1；修真后每大境界第 4 / 7 / 10 层各 +1，大境界入口不加档。
+ */
+export function hitpointRegenLadderMultiplier(level = 1): number {
+  const realmLevel = Math.max(1, Math.floor(Number.isFinite(level) ? level : 1))
+  if (realmLevel <= 18) return 1 + Math.floor((realmLevel - 1) / 6)
+  const layerIndex = realmLevel - 19
+  return 3 + Math.floor(layerIndex / 12) * 3 + Math.floor((layerIndex % 12) / 3)
+}
+
 export function calculateBaseAttributes(experience = 0, explicitRealmLevel?: number): BaseAttributePool {
   if (BASE_FLAT_ANCHORS.length === 0) throw new Error('基础属性目录尚未加载。')
   const progress = calculateRealmProgress(experience, explicitRealmLevel)
@@ -1107,8 +1118,8 @@ export function calculateBaseAttributes(experience = 0, explicitRealmLevel?: num
   const baseMp = Math.floor(low.mp + (high.mp - low.mp) * t)
   const baseAd = Math.floor(low.ad + (high.ad - low.ad) * t)
   const baseAp = Math.floor(low.ap + (high.ap - low.ap) * t)
-  const baseArmor = Math.floor(low.armor + (high.armor - low.armor) * t)
-  const baseMagicRes = Math.floor(low.mr + (high.mr - low.mr) * t)
+  const baseArmor = Math.floor((low.armor + (high.armor - low.armor) * t) * 2)
+  const baseMagicRes = Math.floor((low.mr + (high.mr - low.mr) * t) * 2)
   const baseAccuracy = Math.floor(low.acc + (high.acc - low.acc) * t)
   const baseEvasion = Math.floor(low.eva + (high.eva - low.eva) * t)
   const baseCrit = Math.floor(low.crit + (high.crit - low.crit) * t)
@@ -1116,8 +1127,9 @@ export function calculateBaseAttributes(experience = 0, explicitRealmLevel?: num
   const baseBreak = Math.floor(low.breakPt + (high.breakPt - low.breakPt) * t)
   const baseParry = Math.floor(low.parry + (high.parry - low.parry) * t)
 
-  // 回复点数和其他属性一样由目录提供，不按生命或灵力上限反算。
-  const baseHpRegen = low.hpRegen + (high.hpRegen - low.hpRegen) * t
+  // 回复点数由目录提供；角色基础气血回复随整数境界等级乘中境界阶梯（总纲 §7.9.2），灵力回复不参与。
+  const baseHpRegen = (low.hpRegen + (high.hpRegen - low.hpRegen) * t)
+    * hitpointRegenLadderMultiplier(progress.level)
   const baseMpRegen = low.mpRegen + (high.mpRegen - low.mpRegen) * t
 
   return {

@@ -13,6 +13,7 @@ import {
   calculateRealmInfo,
   calculateRealmProgress,
   calculateBaseAttributes,
+  hitpointRegenLadderMultiplier,
   calculateTechniqueProgress,
   calculateTraitCapacity,
   serverExpToNextCap,
@@ -186,6 +187,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     const effStrength = strengthLevel + strengthBonus
     const effConsciousness = consciousnessLevel + consciousnessBonus
     const effAgility = agilityLevel + agilityBonus
+    const hpRegenLadder = hitpointRegenLadderMultiplier(stats.realmLevel ?? 1)
 
     // 格式化经验进度：升级所需经验 = 下一级累计经验 - 当前级累计经验；
     // 当前经验 = loadout 下发的真实六维经验 - 当前级累计经验（缺省按 0 处理）。
@@ -212,7 +214,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         bonuses: [
           { value: `${Math.floor(effStamina)}% +${Math.floor(effStamina * 12)}`, tone: 'emerald' as PillTone },
           { value: `${Math.floor(effStamina)}% +${Math.floor(effStamina)}`, tone: 'bronze' as PillTone },
-          { value: `${Math.floor(effStamina)}% +${Number((effStamina * 0.5).toFixed(1))}`, tone: 'emerald' as PillTone },
+          { value: `${Math.floor(effStamina)}% +${Number((effStamina * 0.5 * hpRegenLadder).toFixed(1))}`, tone: 'emerald' as PillTone },
         ],
       },
       {
@@ -294,6 +296,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     agilityRawExp,
     consciousnessRawExp,
     genjiPoints,
+    stats.realmLevel,
   ])
 
   const maxEffectiveRootLevel = useMemo(
@@ -411,8 +414,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     })
   }, [techniqueExperiences, t])
 
-  // 0. 当前境界基础属性底座 (Base Flat · 乘区一)
-  const basePool = useMemo(() => calculateBaseAttributes(stats.experience ?? 0, stats.realmLevel), [stats.realmLevel, stats.experience])
+  // 0. 当前境界基础属性底座 (Base Flat · 乘区一，对齐服务端按整数境界等级取锚点，不做层内修为插值)
+  const basePool = useMemo(() => calculateBaseAttributes(0, stats.realmLevel), [stats.realmLevel])
 
   // 斗法战斗属性：直接渲染服务端权威终值 (combat.attributes)，与战场单位详情弹窗共用同一面板
 
@@ -723,7 +726,9 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                       }
                       tone={dim.tone}
                       progress={dim.progress}
-                      tooltip={t(`insight.root.${dim.id}.desc`)}
+                      tooltip={t(`insight.root.${dim.id}.desc`, {
+                        hpRegenFlat: Number((0.5 * hitpointRegenLadderMultiplier(stats.realmLevel ?? 1)).toFixed(1)),
+                      })}
                       tooltipTone={dim.tone === 'purple' ? 'purple' : dim.tone === 'qi' ? 'qi' : dim.tone === 'jade' ? 'jade' : 'gold'}
                     />
                     <div className="insight-root-bonuses">

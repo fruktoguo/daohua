@@ -42,6 +42,23 @@ public static class CombatGrowthCurve
     /// <summary>技能等级成长：全部数值项每级 +2.0% 线性成长（伤害/治疗/支援数值同式）。</summary>
     public static double AbilityLevelGrowth(double level) => 1 + (level - 1) * 0.02;
 
+    /// <summary>
+    /// 固定气血回复中境界阶梯倍率（总纲 §7.9.2）：×1 起步；凡俗每进入「玄／天」各 +1（Lv7 / Lv13）；
+    /// 修真后每进入同一大境界的「中／后／极」各 +1（第 4 / 7 / 10 层），大境界入口不额外加档
+    ///（Lv1 / 9 / 18 / 30 = ×1 / ×2 / ×3 / ×6）。角色自身来源（基础锚点/六维/内功 passive/装备）按玩家境界、
+    /// 消耗品 Buff 固定回血按物品自身等级，共用本阶梯；建筑、技能每秒治疗、灵力回复与怪物侧不参与。
+    /// </summary>
+    /// <param name="realmLevel">阶梯索引等级（玩家境界等级或物品等级，&lt; 1 时按 1 计）。</param>
+    public static double HitpointRegenLadderMultiplier(int realmLevel)
+    {
+        realmLevel = Math.Max(1, realmLevel);
+        if (realmLevel <= 18) return 1 + (realmLevel - 1) / 6;
+
+        // 凡俗「玄／天」共升两档；修真每 12 层有三次晋级，大境界入口不重复加档。
+        var layerIndex = realmLevel - 19;
+        return 3 + layerIndex / 12 * 3 + layerIndex % 12 / 3;
+    }
+
     /// <summary>速度类基准点数：100·(1/(1−0.5·x²)−1)，满级 +100（NonLinear 除数下时间 ×0.5）。</summary>
     private static double SpeedPoints(double level) => 100 * (1 / (1 - 0.5 * Progress(level)) - 1);
 }

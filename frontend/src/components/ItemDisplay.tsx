@@ -2194,7 +2194,7 @@ export function resolveManualAsideCard(
   return {
     id: `aside-manual-${ability.abilityId}`,
     mark,
-    title: ability.name,
+    title: resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name),
     subtitle,
     tone: 'qi',
     lines,
@@ -2480,11 +2480,15 @@ export function extractEquipmentBonusItems(
       const label = EQUIPMENT_FLAT_LABEL_KEYS[key] ? t(EQUIPMENT_FLAT_LABEL_KEYS[key]) : key
       const tone = (STAT_TONE_MAP[key] ?? 'default') as PillTone
       const glyph = resolveStatGlyph(key) ?? undefined
+      const isRegenFlat = key === 'hitpointRegen' || key === 'hpRegen' || key === 'manapointRegen' || key === 'mpRegen'
+      const formattedFlat = isRegenFlat
+        ? formatNumber(val * enhanceScale, { maxDecimals: 1 })
+        : formatInteger(val * enhanceScale)
       items.push({
         glyph,
         label,
         tone,
-        value: `+${formatInteger(val * enhanceScale)}`,
+        value: `+${formattedFlat}`,
       })
     }
   }

@@ -257,7 +257,8 @@ public sealed class PlayerAttributeMultiplierTests
         player.Progression.RealmLevel = level;
         var bare = PlayerAttributeResolver.Resolve(player, catalog);
         var realm = catalog.BaseAttributes!.At(level);
-        Assert.Equal(realm.HpRegen, bare.HpRegen, precision: 9);
+        // 基础自愈锚点同属角色自身来源，随玩家境界乘中境界阶梯（总纲 §7.9.2，TASK-20261204-01）。
+        Assert.Equal(realm.HpRegen * multiplier, bare.HpRegen, precision: 9);
         Assert.Equal(realm.MpRegen, bare.MpRegen, precision: 9);
 
         const string pendant = "equipment.shouya-pendant"; // 白板 +3 回血
@@ -271,6 +272,27 @@ public sealed class PlayerAttributeMultiplierTests
         var scale = Math.Pow(1.05, enhancement);
         Assert.Equal((3 + 2) * scale * multiplier, geared.HpRegen - bare.HpRegen, precision: 9);
         Assert.Equal(scale, geared.MpRegen - bare.MpRegen, precision: 9);
+    }
+
+    [Fact]
+    public void ConsumableBuffHpRegen_ScalesByItemLevelAtCatalogLoad()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+
+        // 消耗品 Buff 固定回血按物品自身等级在目录加载层预乘中境界阶梯（总纲 §7.9.2）：
+        // 止血散 Lv1 ×1 / 生肌膏 Lv9 ×2 / 黄芽丹 Lv18 ×3 / 玄元丹 Lv30 ×6；灵力回复不参与。
+        static double BuffHpRegen(GameDataCatalog catalog, string itemId)
+            => catalog.RawItems[itemId].GetProperty("consumable").GetProperty("buffs")[0].GetProperty("hpRegen").GetDouble();
+        Assert.Equal(36.0, BuffHpRegen(catalog, "item.zhixue-powder"), precision: 9);
+        Assert.Equal(144.0, BuffHpRegen(catalog, "item.shengji-balm"), precision: 9);
+        Assert.Equal(450.0, BuffHpRegen(catalog, "item.huangya-pill"), precision: 9);
+        Assert.Equal(2280.0, BuffHpRegen(catalog, "item.xuanyuan-pill"), precision: 9);
+
+        // 回蓝 Buff 与后段减伤点数保持配表白板原值，不随阶梯放大。
+        var shunqi = catalog.RawItems["item.shunqi-pill"].GetProperty("consumable").GetProperty("buffs")[0];
+        Assert.Equal(24.0, shunqi.GetProperty("mpRegen").GetDouble(), precision: 9);
+        var shengji = catalog.RawItems["item.shengji-balm"].GetProperty("consumable").GetProperty("buffs")[0];
+        Assert.Equal(15.0, shengji.GetProperty("damageAbsorptionPoints").GetDouble(), precision: 9);
     }
 
     [Fact]
@@ -341,5 +363,34 @@ public sealed class PlayerAttributeMultiplierTests
         var waterWaveSearch = SimulationEngine.CreateCombatSearchState(
             player, encounter, CombatExpeditionPhase.Search, catalog, completedRepeats: 1, waveNumber: 2);
         Assert.Equal(encounter.RespawnSeconds / 1.2, waterWaveSearch.PhaseDurationSeconds, precision: 6);
+    }
+
+    [Fact]
+    public void HitpointRegenLadder_ScalesStamina_WhileKeepingNodeBuildingAndPreScaledPillUnscaled()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var progression = catalog.RealmProgression!;
+        var player = CreatePlayer(catalog);
+        player.Progression.RealmLevel = 30; // M(30) = 6
+        player.Loadout.CoreAttributes = new PlayerCoreAttributes(
+            StaminaExp: progression.RootCumulativeExpFor(20)); // 体魄 20 点：+10 固定回血、+20% 百分比回血
+
+        var anchor = catalog.BaseAttributes!.At(30);
+        var withStamina = PlayerAttributeResolver.Resolve(player, catalog);
+        Assert.Equal((anchor.HpRegen + 20 * 0.5) * 1.20 * 6.0, withStamina.HpRegen, precision: 9);
+
+        // 节点建筑回春阵（+12）与已预乘丹药 Buff（+36）位于后段 hpRegenFlat，不再重复乘玩家境界阶梯 ×6。
+        player.World.NodeBuildingNodeId = player.World.NodeId;
+        player.World.NodeBuildingEffects = new BuildingEffectSet(CombatHitpointRegen: 12.0);
+        player.Buffs.Active.Add(new ActiveBuff(
+            "buff.zhixue",
+            double.MaxValue,
+            1,
+            "止血",
+            "item.zhixue-powder",
+            Effects: [new BuffEffect(BuffEffectChannel.HpRegen, 36.0)]));
+
+        var combined = PlayerAttributeResolver.Resolve(player, catalog);
+        Assert.Equal(withStamina.HpRegen + 12.0 + 36.0, combined.HpRegen, precision: 9);
     }
 }

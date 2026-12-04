@@ -833,9 +833,12 @@ public sealed class GameDataCatalog
                 var id = idProperty.GetString() ?? string.Empty;
                 if (id.StartsWith("item.", StringComparison.Ordinal) || id.StartsWith("currency.", StringComparison.Ordinal))
                 {
-                    var definition = ParseItem(entry, id);
+                    // 消耗品 Buff 固定回血按物品自身等级在加载层预乘中境界阶梯（总纲 §7.9.2），
+                    // typed 定义与原始 JSON 同源继承，战斗引擎与脱战路径零改动。
+                    var normalizedEntry = ScaleConsumableHitpointRegen(entry);
+                    var definition = ParseItem(normalizedEntry, id);
                     items.Add(definition.Id, definition);
-                    rawItems.TryAdd(id, entry.Clone());
+                    rawItems.TryAdd(id, normalizedEntry);
                 }
                 else if (id.StartsWith("ability.", StringComparison.Ordinal))
                 {
@@ -1681,6 +1684,56 @@ public sealed class GameDataCatalog
             if (obj.TryGetPropertyValue(key, out var valNode) && valNode is JsonValue val && val.TryGetValue<double>(out var num))
                 obj[key] = JsonValue.Create(num * 2.0);
         }
+    }
+
+    /// <summary>
+    /// 消耗品加载期归一化（总纲 §7.9.2 中境界阶梯）：保持原配表 JSON 数值守恒不变，在加载层将
+    /// <c>consumable.buffs[]</c> 与 <c>consumable.strike.onHitBuff</c> 的固定气血回复 <c>hpRegen</c>
+    /// 按物品自身 <c>level</c> 代入 <see cref="Combat.CombatGrowthCurve.HitpointRegenLadderMultiplier"/> 一次性预乘。
+    /// 静态恒定、与使用者境界无关；灵力回复、后段比率、瞬回倍率与其余通道保持原值。
+    /// </summary>
+    private static JsonElement ScaleConsumableHitpointRegen(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object) return element.Clone();
+        if (!element.TryGetProperty("consumable", out var consumable) || consumable.ValueKind != JsonValueKind.Object)
+            return element.Clone();
+        var multiplier = Combat.CombatGrowthCurve.HitpointRegenLadderMultiplier((int)JsonRead.Number(element, "level"));
+        if (multiplier == 1.0 || !HasConsumableHpRegen(consumable)) return element.Clone();
+
+        var node = JsonNode.Parse(element.GetRawText())?.AsObject();
+        if (node is null) return element.Clone();
+        if (node.TryGetPropertyValue("consumable", out var consumableNode) && consumableNode is JsonObject consumableObj)
+        {
+            if (consumableObj.TryGetPropertyValue("buffs", out var buffsNode) && buffsNode is JsonArray buffsArray)
+                foreach (var buff in buffsArray)
+                    ScaleHpRegenEntry(buff, multiplier);
+            if (consumableObj.TryGetPropertyValue("strike", out var strikeNode) && strikeNode is JsonObject strikeObj
+                && strikeObj.TryGetPropertyValue("onHitBuff", out var onHitBuffNode))
+                ScaleHpRegenEntry(onHitBuffNode, multiplier);
+        }
+        return JsonSerializer.SerializeToElement(node);
+    }
+
+    /// <summary>快速判定消耗品块内是否存在固定气血回复键，避免无回血物品走 JSON 重建。</summary>
+    private static bool HasConsumableHpRegen(JsonElement consumable)
+    {
+        if (consumable.TryGetProperty("buffs", out var buffs) && buffs.ValueKind == JsonValueKind.Array)
+            foreach (var buff in buffs.EnumerateArray())
+                if (buff.ValueKind == JsonValueKind.Object && buff.TryGetProperty("hpRegen", out var value) && value.ValueKind == JsonValueKind.Number)
+                    return true;
+        if (consumable.TryGetProperty("strike", out var strike) && strike.ValueKind == JsonValueKind.Object
+            && strike.TryGetProperty("onHitBuff", out var onHitBuff) && onHitBuff.ValueKind == JsonValueKind.Object
+            && onHitBuff.TryGetProperty("hpRegen", out var hitValue) && hitValue.ValueKind == JsonValueKind.Number)
+            return true;
+        return false;
+    }
+
+    /// <summary>对单个 Buff JSON 节点的 hpRegen 键执行倍率缩放；缺键或非数值保持原样。</summary>
+    private static void ScaleHpRegenEntry(JsonNode? buffNode, double multiplier)
+    {
+        if (buffNode is not JsonObject buff) return;
+        if (buff.TryGetPropertyValue("hpRegen", out var valNode) && valNode is JsonValue val && val.TryGetValue<double>(out var num))
+            buff["hpRegen"] = JsonValue.Create(num * multiplier);
     }
 
     private static ReadOnlyDictionary<ItemId, ItemDefinition> NormalizeItems(IReadOnlyDictionary<ItemId, ItemDefinition>? items)
