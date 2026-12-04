@@ -415,10 +415,12 @@ export const SecretArtOperations = memo(function SecretArtOperations({
                 )}
                 {operation === 'convert' && (
                   <div className="secret-art-convert-yields">
-                    <div className="convert-yield-row">
-                      <ItemReference amount={1} itemId={tomeId ?? 'item.tome.unknown'} />
-                      <span className="yield-chance-tag yield-chance-tag--rare">5%</span>
-                    </div>
+                    {tomeId && (
+                      <div className="convert-yield-row">
+                        <ItemReference amount={1} itemId={tomeId} />
+                        <span className="yield-chance-tag yield-chance-tag--rare">5%</span>
+                      </div>
+                    )}
                     <div className="convert-yield-row">
                       <ItemReference amount={convertFallbackStones} itemId="currency.spirit-stone" />
                       <span className="yield-chance-tag">95%</span>

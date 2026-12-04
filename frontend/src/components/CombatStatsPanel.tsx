@@ -64,6 +64,7 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
   const headPhase = useGameStore(state => state.queue.entries[0]?.expedition?.phase)
   const abilities = useGameStore(state => state.abilities)
   const items = useGameStore(state => state.items)
+  const equipment = useGameStore(state => state.equipment)
   const buffs = useGameStore(state => state.triggerBuffs)
 
   const [panelTab, setPanelTab] = useState<PanelTabKey>('stats')
@@ -117,8 +118,8 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
 
   const formattedActions = useMemo(() => {
     if (!selectedRecord) return []
-    return formatDuelBattleRecord(selectedRecord, { abilities, items, buffs, traits: TRAIT_DEFINITIONS }, t)
-  }, [selectedRecord, abilities, items, buffs, t])
+    return formatDuelBattleRecord(selectedRecord, { abilities, items, equipment, buffs, traits: TRAIT_DEFINITIONS }, t)
+  }, [selectedRecord, abilities, items, equipment, buffs, t])
 
   // 只渲染确有结算的单位行（全零注册行不占位）；敌我分侧，不混排。
   const combatants = (current?.combatants ?? []).filter(unit =>

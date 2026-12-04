@@ -210,6 +210,33 @@
     ]
   },
   {
+    "id": "craft.extract-wuling-essence",
+    "name": "雾灵精华",
+    "description": "",
+    "type": "alchemy",
+    "technique": "alchemy",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "item.wuling-grass": 2,
+      "item.morning-dew": 1
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.wuling-essence",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
     "id": "craft.refine-xuanyu-essence",
     "name": "玄玉精髓",
     "description": "",

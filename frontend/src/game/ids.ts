@@ -146,7 +146,7 @@ const ACTION_DEFINITION_CORES: readonly ActionDefinitionCore[] = [
   // 符箓绘制（符箓技艺）
   { id: 'talisman.shenxing-talisman', type: 'alchemy', technique: 'talisman', level: 6, durationSeconds: 20, inputs: { 'item.peach-wood-crystal': 2, 'item.morning-dew': 1, 'item.beast-hide': 1 }, yields: [{ kind: 'item', per: 'repeat', id: 'item.shenxing-talisman', amount: 1 }, { kind: 'rootexp', per: 'repeat', amount: 46, aspect: 'consciousness' }] },
   { id: 'talisman.dingshen-talisman', type: 'alchemy', technique: 'talisman', level: 10, durationSeconds: 20, inputs: { 'item.peach-wood-crystal': 2, 'item.broken-spirit-core': 1 }, yields: [{ kind: 'item', per: 'repeat', id: 'item.dingshen-talisman', amount: 1 }, { kind: 'rootexp', per: 'repeat', amount: 80, aspect: 'consciousness' }] },
-  { id: 'talisman.jian-talisman', type: 'alchemy', technique: 'talisman', level: 18, durationSeconds: 26, inputs: { 'item.spirit-pine-crystal': 2, 'item.refined-copper': 2, 'item.beast-fang': 1 }, yields: [{ kind: 'item', per: 'repeat', id: 'item.jian-talisman', amount: 1 }, { kind: 'rootexp', per: 'repeat', amount: 347, aspect: 'consciousness' }] },
+  { id: 'talisman.jian-talisman', type: 'alchemy', technique: 'talisman', level: 1, durationSeconds: 20, inputs: { 'item.refined-iron': 3 }, yields: [{ kind: 'item', per: 'repeat', id: 'item.jian-talisman', amount: 1 }, { kind: 'rootexp', per: 'repeat', amount: 20, aspect: 'consciousness' }] },
   { id: 'talisman.nuyan-talisman', type: 'alchemy', technique: 'talisman', level: 18, durationSeconds: 26, inputs: { 'item.spirit-pine-crystal': 2, 'item.banling-essence': 1, 'item.fire-feather': 1 }, yields: [{ kind: 'item', per: 'repeat', id: 'item.nuyan-talisman', amount: 1 }, { kind: 'rootexp', per: 'repeat', amount: 347, aspect: 'consciousness' }] },
   { id: 'talisman.yinshen-talisman', type: 'alchemy', technique: 'talisman', level: 20, durationSeconds: 26, inputs: { 'item.spirit-pine-crystal': 2, 'item.banling-essence': 1, 'item.soul-talisman': 1 }, yields: [{ kind: 'item', per: 'repeat', id: 'item.yinshen-talisman', amount: 1 }, { kind: 'rootexp', per: 'repeat', amount: 486, aspect: 'consciousness' }] },
 ]
@@ -1138,10 +1138,11 @@ export const EQUIPMENT_BASE_SELL_PRICES: Readonly<Record<string, number>> = {
   'equipment.songfeng-zither': 2188,
   'equipment.duanchen-blade': 122080,
   'equipment.demon-core-staff': 159480,
-  'equipment.changhu-pendant': 6600,
-  'equipment.golden-ape-cloak': 23400,
-  'equipment.starfall-crown': 97400,
-  'equipment.wuyin-spirit-sword': 194000,
+  'equipment.changhu-pendant': 4560,
+  'equipment.golden-ape-cloak': 16540,
+  'equipment.starfall-crown': 61820,
+  'equipment.wuyin-spirit-sword': 123840,
+  'equipment.cangwu-tianshu-staff': 171380,
 }
 
 /**
@@ -1317,6 +1318,14 @@ let occupiedCountsCache: Map<string, number> = new Map()
  * 若各自重建整表，成本随「背包格数 × 装备与队列长度」放大。这里按两个入参的引用身份缓存，
  * 同一份状态只构建一次表，其余读取退化为 O(1) 查表。返回值只读，调用方不得修改。
  */
+function occupiedMapsEqual(left: ReadonlyMap<string, number>, right: ReadonlyMap<string, number>): boolean {
+  if (left.size !== right.size) return false
+  for (const [key, value] of left) {
+    if (right.get(key) !== value) return false
+  }
+  return true
+}
+
 export function getOccupiedEquipmentCounts(
   combatEquipment?: readonly EquippedItem[],
   queueEntries?: readonly QueueEntry[],
@@ -1324,7 +1333,10 @@ export function getOccupiedEquipmentCounts(
   if (combatEquipment === occupiedEquipmentSourceRef && queueEntries === occupiedQueueSourceRef) {
     return occupiedCountsCache
   }
-  occupiedCountsCache = collectOccupiedEquipmentCounts(combatEquipment, queueEntries)
+  const nextCounts = collectOccupiedEquipmentCounts(combatEquipment, queueEntries)
+  if (!occupiedMapsEqual(occupiedCountsCache, nextCounts)) {
+    occupiedCountsCache = nextCounts
+  }
   occupiedEquipmentSourceRef = combatEquipment
   occupiedQueueSourceRef = queueEntries
   return occupiedCountsCache
@@ -1369,13 +1381,21 @@ const ITEM_META_CORES: Record<string, ItemMetaCore> = {
   'item.leiji-talisman': { glyph: '雷', tone: 'cyan', rarity: 'mundane', level: 1, subCategory: 'talisman' },
   'item.shenxing-talisman': { glyph: '风', tone: 'emerald', rarity: 'mundane', level: 6, subCategory: 'talisman' },
   'item.dingshen-talisman': { glyph: '定', tone: 'amber', rarity: 'mundane', level: 10, subCategory: 'talisman' },
-  'item.jian-talisman': { glyph: '剑', tone: 'gold', rarity: 'yellow', level: 18, subCategory: 'talisman' },
+  'item.jian-talisman': { glyph: '剑', tone: 'gold', rarity: 'mundane', level: 1, subCategory: 'talisman' },
   'item.nuyan-talisman': { glyph: '焰', tone: 'crimson', rarity: 'yellow', level: 18, subCategory: 'talisman' },
   'item.yinshen-talisman': { glyph: '隐', tone: 'purple', rarity: 'yellow', level: 20, subCategory: 'talisman' },
+  'item.jingtao-talisman': { glyph: '涛', tone: 'cyan', rarity: 'mystic', level: 30, subCategory: 'talisman' },
+  'item.xuandun-talisman': { glyph: '盾', tone: 'amber', rarity: 'mystic', level: 30, subCategory: 'talisman' },
+  'item.pogang-talisman': { glyph: '破', tone: 'crimson', rarity: 'mystic', level: 30, subCategory: 'talisman' },
   'item.juling-formation-disk': { glyph: '阵', tone: 'violet', rarity: 'mundane', level: 1, subCategory: 'formation' },
   'item.tianlei-formation-disk': { glyph: '阵', tone: 'cyan', rarity: 'mundane', level: 9, subCategory: 'formation' },
   'item.mizong-formation-disk': { glyph: '阵', tone: 'emerald', rarity: 'mundane', level: 9, subCategory: 'formation' },
   'item.xuesha-formation-disk': { glyph: '阵', tone: 'crimson', rarity: 'mundane', level: 9, subCategory: 'formation' },
+  'item.jingang-formation-disk': { glyph: '阵', tone: 'amber', rarity: 'yellow', level: 18, subCategory: 'formation' },
+  'item.gengjin-formation-disk': { glyph: '阵', tone: 'gold', rarity: 'yellow', level: 18, subCategory: 'formation' },
+  'item.pojun-formation-disk': { glyph: '阵', tone: 'crimson', rarity: 'mystic', level: 30, subCategory: 'formation' },
+  'item.fentian-formation-disk': { glyph: '阵', tone: 'crimson', rarity: 'mystic', level: 30, subCategory: 'formation' },
+  'item.zhenyue-formation-disk': { glyph: '阵', tone: 'amber', rarity: 'mystic', level: 30, subCategory: 'formation' },
   'item.broken-blade': { glyph: '材', tone: 'cyan', rarity: 'mystic', level: 20, subCategory: 'exoticMaterial' },
   'item.sha-bone': { glyph: '材', tone: 'cyan', rarity: 'mystic', level: 22, subCategory: 'exoticMaterial' },
   'item.demon-core': { glyph: '材', tone: 'cyan', rarity: 'mystic', level: 24, subCategory: 'exoticMaterial' },
@@ -1400,6 +1420,14 @@ const ITEM_META_CORES: Record<string, ItemMetaCore> = {
   'item.huiyuan-powder': { glyph: '丹', tone: 'emerald', rarity: 'mundane', level: 1, subCategory: 'pill' },
   'item.xumai-balm': { glyph: '丹', tone: 'emerald', rarity: 'mundane', level: 9, subCategory: 'pill' },
   'item.dahuan-pill': { glyph: '丹', tone: 'gold', rarity: 'yellow', level: 18, subCategory: 'pill' },
+  'item.wuling-grass': { glyph: '草', tone: 'emerald', rarity: 'mundane', level: 30, subCategory: 'spiritMaterial' },
+  'item.wuling-essence': { glyph: '材', tone: 'emerald', rarity: 'mundane', level: 30, subCategory: 'refinedMaterial' },
+  'item.xuanyuan-pill': { glyph: '丹', tone: 'emerald', rarity: 'mystic', level: 30, subCategory: 'pill' },
+  'item.peiyuan-pill': { glyph: '丹', tone: 'cyan', rarity: 'mystic', level: 30, subCategory: 'pill' },
+  'item.jiuzhuan-pill': { glyph: '丹', tone: 'gold', rarity: 'mystic', level: 30, subCategory: 'pill' },
+  'item.yunling-pill': { glyph: '丹', tone: 'cyan', rarity: 'mystic', level: 30, subCategory: 'pill' },
+  'item.xuanming-incense': { glyph: '香', tone: 'purple', rarity: 'mystic', level: 30, subCategory: 'explorationSupply' },
+  'item.zhenling-sand': { glyph: '砂', tone: 'cyan', rarity: 'mystic', level: 30, subCategory: 'enhancementSupply' },
   'currency.spirit-stone': { glyph: '◈', tone: 'gold', rarity: 'heaven', level: 1, subCategory: 'currency', rarityLabelOverride: 'currency' },
   'item.gongde': { glyph: '功', tone: 'gold', rarity: 'heaven', level: 1, subCategory: 'currency', rarityLabelOverride: 'currency' },
   'item.gongde-bound': { glyph: '德', tone: 'gold', rarity: 'heaven', level: 1, subCategory: 'currency', rarityLabelOverride: 'currency' },
@@ -1505,10 +1533,12 @@ const ITEM_META_CORES: Record<string, ItemMetaCore> = {
   'item.boundary-spirit-shard': { glyph: '晶', tone: 'cyan', rarity: 'mystic', level: 16, subCategory: 'exoticMaterial' },
   'item.starfall-astral-core': { glyph: '核', tone: 'violet', rarity: 'earth', level: 24, subCategory: 'exoticMaterial' },
   'item.wumeng-sword-soul': { glyph: '石', tone: 'gold', rarity: 'heaven', level: 30, subCategory: 'exoticMaterial' },
+  'item.cangwu-tianshu-crystal': { glyph: '晶', tone: 'gold', rarity: 'heaven', level: 42, subCategory: 'exoticMaterial' },
   'equipment.changhu-pendant': { glyph: '佩', tone: 'cyan', rarity: 'mystic', level: 12, subCategory: 'trinket' },
   'equipment.golden-ape-cloak': { glyph: '甲', tone: 'cyan', rarity: 'mystic', level: 16, subCategory: 'armor' },
   'equipment.starfall-crown': { glyph: '冠', tone: 'violet', rarity: 'earth', level: 24, subCategory: 'head' },
   'equipment.wuyin-spirit-sword': { glyph: '武', tone: 'gold', rarity: 'heaven', level: 30, subCategory: 'weapon' },
+  'equipment.cangwu-tianshu-staff': { glyph: '武', tone: 'gold', rarity: 'heaven', level: 30, subCategory: 'weapon' },
   // 一阶野外材料与秘籍（配表 items/manuals 全量对齐，防止未登记条目丢失图标与品类）
   'item.rock-fang': { glyph: '牙', tone: 'gray', rarity: 'mundane', level: 14, subCategory: 'exoticMaterial' },
   'item.water-spirit-core': { glyph: '水', tone: 'gray', rarity: 'mundane', level: 11, subCategory: 'exoticMaterial' },
@@ -2368,6 +2398,7 @@ export function resolveDefaultItemDefinition(itemId: string): ItemDefinition | u
     hitpointRestore: def.hitpointRestore ?? 0,
     hitpointRestoreRegenRatio: def.hitpointRestoreRegenRatio ?? 0,
     manapointRestore: def.manapointRestore ?? 0,
+    shieldMaxHpRatio: def.shieldMaxHpRatio ?? 0,
     buffEffects: def.buffEffects ?? null,
     durationSeconds: def.durationSeconds ?? 0,
     isContinuous: def.isContinuous ?? false,

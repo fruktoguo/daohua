@@ -408,5 +408,149 @@
     },
     "subCategory": "enhancementSupply",
     "level": 18
+  },
+  {
+    "id": "item.xuanyuan-pill",
+    "name": "玄元丹",
+    "description": "玄元固本，生机长存。\n以雾灵精华配雾灵草凝炼而成的玄品疗伤灵丹，药力沉厚绵长，护持筑基修士气血周全。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 960,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "cooldownSeconds": 60,
+      "buffs": [
+        {
+          "buffId": "buff.xuanyuan",
+          "name": "玄元丹·固元",
+          "durationSeconds": 30,
+          "hpRegen": 380,
+          "damageAbsorptionPoints": 60
+        }
+      ],
+      "triggers": []
+    },
+    "subCategory": "pill",
+    "level": 30
+  },
+  {
+    "id": "item.peiyuan-pill",
+    "name": "培元丹",
+    "description": "培元归海，真元澎湃。\n以雾灵精华合青冥沉木髓慢火收丹，服之气海潮生、真元充盈，并催发凌厉攻势。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 960,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "cooldownSeconds": 60,
+      "buffs": [
+        {
+          "buffId": "buff.peiyuan",
+          "name": "培元丹·归海",
+          "durationSeconds": 30,
+          "mpRegen": 400,
+          "damageBonusPoints": 25
+        }
+      ],
+      "triggers": []
+    },
+    "subCategory": "pill",
+    "level": 30
+  },
+  {
+    "id": "item.jiuzhuan-pill",
+    "name": "九转还灵丹",
+    "description": "九转回春，绝处逢生。\n九炼雾灵精华与妖兽灵牙精粹而成的玄品急救宝丹，入喉刹那引动浩瀚生机瞬息复元。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 940,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "cooldownSeconds": 60,
+      "hitpointRestoreRegenRatio": 6,
+      "triggers": [
+        {
+          "dependency": "self",
+          "condition": "current-hp-percentage",
+          "comparator": "less-than-equal",
+          "value": 70
+        }
+      ]
+    },
+    "subCategory": "pill",
+    "level": 30
+  },
+  {
+    "id": "item.yunling-pill",
+    "name": "蕴灵丹",
+    "description": "丹蕴清灵，吐纳成潮。\n通体流转苍青丹晕的筑基修炼灵丹，吞服后灵脉洞开，引动天地灵气倍速归入丹田。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 480,
+    "consumable": {
+      "usableInActionTypes": [
+        "exploration"
+      ],
+      "durationSeconds": 300,
+      "isContinuous": true,
+      "cultivationMultiplier": 1.7
+    },
+    "subCategory": "pill",
+    "level": 30
+  },
+  {
+    "id": "item.xuanming-incense",
+    "name": "玄冥香",
+    "description": "沉木凝幽香，神思彻九天。\n以雾灵精华浸透百年青冥沉木芯压制而成的玄品灵香，燃之神魂空明，百工技艺极速运转。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 960,
+    "consumable": {
+      "usableInActionTypes": [
+        "exploration",
+        "alchemy",
+        "forging",
+        "talisman",
+        "formation",
+        "enhancement"
+      ],
+      "durationSeconds": 300,
+      "isContinuous": true,
+      "stackableSlotCount": 3,
+      "techniqueSpeedRatio": 0.7
+    },
+    "subCategory": "explorationSupply",
+    "level": 30
+  },
+  {
+    "id": "item.zhenling-sand",
+    "name": "镇灵玄砂",
+    "description": "寒铁凝玄砂，镇器固灵胎。\n寒玄铁精佐妖兽灵牙反复研磨提纯的幽蓝玄砂，淬器时稳锁灵纹回路，使强化成功率提高七厘。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 1150,
+    "consumable": {
+      "usableInActionTypes": [
+        "enhancement"
+      ],
+      "durationSeconds": 300,
+      "isContinuous": true,
+      "enhancementSuccessBonus": 0.07,
+      "uniqueEffectType": 1
+    },
+    "subCategory": "enhancementSupply",
+    "level": 30
   }
 ]

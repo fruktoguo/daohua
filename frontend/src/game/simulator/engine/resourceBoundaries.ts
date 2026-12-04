@@ -34,7 +34,9 @@ import {
   CombatElement,
   PercentCurveMode,
   TECHNIQUE_SUBCATEGORY_TALISMAN,
+  TraitIds,
   canEquipTalismanInAbilitySlot,
+  containsTrait,
   mergeBuffExpiry,
   parseBuffEffects,
   percentMultiplier,
@@ -619,6 +621,8 @@ function buildConsumableEvalUnits(
   const caster = new CombatantState('player', casterStats)
   caster.hitpoints = player.state.hitpoints
   caster.manapoints = player.state.manapoints
+  caster.shield = combatPlayerState?.shield ?? 0
+  caster.bonusAbsorptionPoints = combatPlayerState?.bonusAbsorptionPoints ?? 0
   const activeBuffs = player.state.buffs
   caster.externalBuffStacks = (buffId) =>
     sumUnmergedActiveBuffStacks(caster.buffs, activeBuffs, buffId, nowUnix)
@@ -653,8 +657,10 @@ function buildConsumableEvalUnits(
       const unit = new CombatantState(`enemy:${i}`, unitStats)
       unit.hitpoints = enemy.state.hitpoints
       unit.manapoints = enemy.state.manapoints
+      unit.shield = enemy.state.shield ?? 0
       unit.threat = enemy.state.threat
       unit.threatBonusPoints = enemy.state.threatBonusPoints
+      unit.bonusAbsorptionPoints = enemy.state.bonusAbsorptionPoints
       unit.definitionId = enemy.enemyId
       unit.rank = monster.rank
       if (enemy.state.buffs && enemy.state.buffs.length > 0) {
@@ -673,6 +679,7 @@ function buildConsumableEvalUnits(
 }
 
 function applyStrikeDamageToBattle(
+  player: SimPlayerRuntime,
   action: SimActionState,
   targetIndex: number,
   damage: number,
@@ -694,6 +701,8 @@ function applyStrikeDamageToBattle(
     if (!liveBattle.enemies.some((e) => e.isAlive)) {
       liveBattle.outcome = CombatOutcome.PlayerWon
       settleWaveEndShields(liveBattle, null)
+      player.state.hitpoints = Math.max(0, Math.min(liveBattle.player.hitpoints, player.state.maxHitpoints))
+      syncLiveBattleToEvalDocs(player, liveBattle)
     }
     return settled.damage
   }
@@ -721,10 +730,27 @@ function applyStrikeDamageToBattle(
       break
     }
   }
+  let nextPlayerHitpoints = snap.playerHitpoints
+  let nextPlayerState = snap.playerState
+  if (allDead && snap.playerState) {
+    const ps = snap.playerState
+    const healMult = percentMultiplier(attacker.effectiveStats.effects.healingBonusPoints, PercentCurveMode.Linear)
+    const healed =
+      (ps.shield ?? 0) > 0 && containsTrait(attacker.stats.traits, TraitIds.Xueqihuadun)
+        ? Math.min(player.state.maxHitpoints, ps.hitpoints + (ps.shield ?? 0) * healMult)
+        : ps.hitpoints
+    if (healed > player.state.hitpoints) {
+      player.state.hitpoints = healed
+    }
+    nextPlayerHitpoints = healed
+    nextPlayerState = { ...ps, hitpoints: healed, shield: 0 }
+  }
   action.expedition = {
     ...snap,
     enemies: updated,
     outcome: allDead ? CombatOutcome.PlayerWon : snap.outcome,
+    playerHitpoints: nextPlayerHitpoints,
+    playerState: nextPlayerState,
   }
   return res.damage
 }
@@ -941,19 +967,30 @@ export function activateInstantConsumables(
     const hpRegenRatio =
       typeof rawCons.hitpointRestoreRegenRatio === 'number' ? rawCons.hitpointRestoreRegenRatio : 0
     const mp = typeof rawCons.manapointRestore === 'number' ? rawCons.manapointRestore : 0
+    const shieldMaxHpRatio =
+      typeof rawCons.shieldMaxHpRatio === 'number' ? rawCons.shieldMaxHpRatio : 0
     const rawBuffs = Array.isArray(rawCons.buffs)
       ? (rawCons.buffs as Record<string, unknown>[])
       : null
     if (definition.cooldownSeconds <= 0) {
       throw new Error('自动即时消耗品必须配置正冷却。')
     }
-    if (!rawBuffs && hp === 0 && hpRegenRatio === 0 && mp === 0 && definition.strike === null) continue
+    if (!rawBuffs && hp === 0 && hpRegenRatio === 0 && mp === 0 && shieldMaxHpRatio === 0 && definition.strike === null) continue
+    if (shieldMaxHpRatio > 0 && !rawBuffs && hp === 0 && hpRegenRatio === 0 && mp === 0 && definition.strike === null) {
+      const combatRunning =
+        liveBattle !== null
+          ? liveBattle.outcome === CombatOutcome.Running
+          : head.expedition?.phase === CombatExpeditionPhase.Combat &&
+            head.expedition.outcome === CombatOutcome.Running
+      if (!combatRunning) continue
+    }
 
     if (
       evalCaster === null &&
       (definition.strike !== null ||
         definition.manaCostRatio > 0 ||
         hpRegenRatio > 0 ||
+        shieldMaxHpRatio > 0 ||
         item.subCategory === TECHNIQUE_SUBCATEGORY_TALISMAN)
     ) {
       ensureEvalContext()
@@ -1053,6 +1090,7 @@ export function activateInstantConsumables(
             const isTalisman = item.displaySubCategory === 'talisman'
             let dmg = resolveStrikeDamage(strikeStats, liveTargetForFormula, isCrit, isTalisman)
             dmg = applyStrikeDamageToBattle(
+              player,
               head,
               eIdx,
               dmg,
@@ -1147,6 +1185,27 @@ export function activateInstantConsumables(
       }
     }
     syncConsumableResourcesToBattle(player, head, liveBattle)
+    const shieldGain =
+      shieldMaxHpRatio > 0 && evalCaster !== null ? evalCaster.stats.maxHitpoints * shieldMaxHpRatio : 0
+    if (shieldGain > 0) {
+      if (liveBattle && liveBattle.outcome === CombatOutcome.Running && liveBattle.player.isAlive) {
+        liveBattle.player.shield += shieldGain
+      }
+      if (
+        head.expedition?.phase === CombatExpeditionPhase.Combat &&
+        head.expedition.outcome === CombatOutcome.Running &&
+        head.expedition.playerState
+      ) {
+        head.expedition = {
+          ...head.expedition,
+          playerState: {
+            ...head.expedition.playerState,
+            shield: (head.expedition.playerState.shield ?? 0) + shieldGain,
+          },
+        }
+        player.markDirty(PlayerSectionKind.ActionQueue)
+      }
+    }
     if (rawBuffs) {
       for (const buff of rawBuffs) {
         const buffId = String(buff.buffId)
@@ -1233,7 +1292,9 @@ export function activateInstantConsumables(
     const potionMsg =
       hpRegenRatio > 0 && healed > 0
         ? `自动使用 ${item.name}，恢复 ${formatTrimmedFixed(healed, 2)} 点气血。`
-        : `自动使用 ${item.name}。`
+        : shieldGain > 0
+          ? `自动使用 ${item.name}，获得 ${formatTrimmedFixed(shieldGain, 2)} 点护盾。`
+          : `自动使用 ${item.name}。`
     events.add({
       atTicks,
       code: 'auto-use.activated',

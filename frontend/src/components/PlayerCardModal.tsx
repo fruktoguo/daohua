@@ -1,6 +1,6 @@
 import '../styles/guide.css'
 import { memo, useCallback, useMemo, useState } from 'react'
-import { resolveLocalizedEntityName } from '../game/entityNames'
+import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { calculateRealmInfo, getRootCumulativeExpForLevel, resolveEquippedTraitViews } from '../game/combatConstants'
 import { resolveGenjiBonusPoints } from '../game/genjiCalculations'
 import { sortEquippedItemsBySlot } from '../game/equipmentOrder'
@@ -10,7 +10,7 @@ import { ConditionedTile } from './ConditionedTile'
 import { ConfirmDialog } from './ConfirmDialog'
 import { resolveAbilityAsideCards } from './EffectTooltip'
 import { useGameStore } from '../game/gameStore'
-import { findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, resolveCatalogItemMetadata } from '../game/ids'
+import { findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { useSocialStore } from '../game/socialStore'
 import { useT } from '../i18n'
 import { unlockPlayerCardLoadout } from '../network/apiClient'
@@ -109,6 +109,7 @@ const PlayerCardAbilityTile = memo(function PlayerCardAbilityTile({ abilityId, l
 }): React.JSX.Element {
   const t = useT()
   const abilities = useGameStore(state => state.abilities)
+  const itemCatalog = useGameStore(state => state.items)
   if (!abilityId) {
     return (
       <span className="item-use-slot-shell item-use-slot-shell--empty">
@@ -116,6 +117,28 @@ const PlayerCardAbilityTile = memo(function PlayerCardAbilityTile({ abilityId, l
           <span>{t('social.card.slotEmpty')}</span>
         </span>
       </span>
+    )
+  }
+  if (abilityId.startsWith('item.')) {
+    const itemDef = findItemInCatalog(itemCatalog, abilityId)
+    const metadata = resolveCatalogItemMetadata(abilityId, {
+      itemDefinition: itemDef,
+      glyph: '符',
+      tone: 'gold',
+      t,
+    })
+    const displayName = resolveAssetName(t, abilityId, itemDef?.name)
+    return (
+      <ItemTooltipTarget definition={itemDef} itemId={abilityId} metadata={metadata}>
+        <ItemTile
+          category={resolveItemCategoryLabel(resolveItemSubCategory(abilityId, itemDef), t)}
+          className="inventory-cell"
+          itemId={abilityId}
+          level={metadata.level}
+          name={displayName}
+          rarity={metadata.rarity}
+        />
+      </ItemTooltipTarget>
     )
   }
   const ability = findAbilityInCatalog(abilities, abilityId)
@@ -187,7 +210,8 @@ const PlayerCardConsumableTile = memo(function PlayerCardConsumableTile({ slot }
             category={metadata.category}
             className="item-use-slot-cell"
             itemId={slot.itemId}
-            name={itemDef?.name ?? metadata.label}
+            level={metadata.level}
+            name={resolveAssetName(t, slot.itemId, itemDef?.name, undefined, metadata.label)}
             rarity={metadata.rarity}
           />
           {!slot.enabled && <span className="player-card-slot-disabled-badge">{t('social.card.slotDisabled')}</span>}

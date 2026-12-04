@@ -497,19 +497,23 @@ public sealed partial class PlayerAggregate
         {
             var slotId = abilities[i].AbilityId;
             if (slotId is null || !slotId.StartsWith("item.", StringComparison.Ordinal)) continue;
+            var maxClearedCooldown = 0d;
             for (var s = 0; s < Settings.AutoUseSlots.Count; s++)
             {
                 var autoSlot = Settings.AutoUseSlots[s];
                 if (!string.Equals(autoSlot.ItemId, slotId, StringComparison.Ordinal)) continue;
+                if (autoSlot.CooldownUntilUnixSeconds > maxClearedCooldown)
+                    maxClearedCooldown = autoSlot.CooldownUntilUnixSeconds;
                 Settings.AutoUseSlots[s] = autoSlot with
                 {
                     ItemId = null,
                     Enabled = false,
-                    RemainingDurationSeconds = 0,
-                    CooldownUntilUnixSeconds = 0
+                    RemainingDurationSeconds = 0
                 };
                 settingsCleared = true;
             }
+            if (maxClearedCooldown > Combat.TalismanCooldowns.GetValueOrDefault(slotId))
+                Combat.TalismanCooldowns[slotId] = maxClearedCooldown;
         }
         if (settingsCleared) Touch(PlayerSectionKind.Settings);
         Touch(PlayerSectionKind.Loadout);

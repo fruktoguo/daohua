@@ -253,9 +253,9 @@ test('制造面板分类隔离：炼丹池绝不混入炼器/阵法/符箓，且
   const combatPills = alchemyPool.filter(a => !isExtraction(a) && isCombatPill(a))
   const cultivationPills = alchemyPool.filter(a => !isExtraction(a) && !isCombatPill(a))
 
-  assert.equal(extractions.length, 2, '提炼子类应有草木精华与伴灵精华')
-  assert.equal(combatPills.length, 9, '斗法子类应有止血散、顺气丸、生肌膏、凝气散、黄芽丹、合气丹、回元散、续脉膏、大还丹')
-  assert.equal(cultivationPills.length, 7, '修炼子类应有引气丹、通脉丹、逆命丹、定神香、青灵香、淬灵粉、固灵砂')
+  assert.equal(extractions.length, 3, '提炼子类应有草木精华、伴灵精华与雾灵精华')
+  assert.equal(combatPills.length, 12, '斗法子类应有止血散、顺气丸、生肌膏、凝气散、黄芽丹、合气丹、回元散、续脉膏、大还丹、玄元丹、培元丹、九转还灵丹')
+  assert.equal(cultivationPills.length, 10, '修炼子类应有引气丹、通脉丹、蕴灵丹、逆命丹、定神香、青灵香、玄冥香、淬灵粉、固灵砂、镇灵玄砂')
   assert.equal(extractions.length + combatPills.length + cultivationPills.length, alchemyPool.length, '炼丹池三级分类总数应等于炼丹池全量')
 })
 

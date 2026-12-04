@@ -225,6 +225,7 @@ public static class PlayerAttributeResolver
         PlayerBuffState buffs, PlayerLoadoutState loadout)
         => progression.RealmLevelVersion + world.AttributeInputVersion + buffs.Active.Version
             + loadout.EquippedItemIds.Version + loadout.Equipment.Version + loadout.CoreAttributesVersion
+            + loadout.AbilityExperiences.Version
             + loadout.TechniqueExperiences.Version
             + progression.TraitIds.Version + progression.UnlockedTraits.Version + loadout.AbilitySlots.Version
             + progression.HeavenGate.Version + progression.Genji.Version;
@@ -380,8 +381,9 @@ public static class PlayerAttributeResolver
                 var number = stat.Value.GetDouble();
                 if (!double.IsFinite(number)) continue;
                 var scaledNumber = number * passiveScale;
-                var target = stat.Name.EndsWith("Points", StringComparison.Ordinal) ? points : flat;
-                target[stat.Name] = target.GetValueOrDefault(stat.Name) + scaledNumber;
+                var statName = NormalizeEquipmentStatKey(stat.Name);
+                var target = statName.EndsWith("Points", StringComparison.Ordinal) ? points : flat;
+                target[statName] = target.GetValueOrDefault(statName) + scaledNumber;
             }
         }
         var core = loadout.CoreAttributes;

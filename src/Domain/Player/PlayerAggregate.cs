@@ -934,6 +934,7 @@ public sealed partial class PlayerAggregate
         + Loadout.EquippedItemIds.Version
         + Loadout.Equipment.Version
         + Loadout.CoreAttributesVersion
+        + Loadout.AbilityExperiences.Version
         + Loadout.TechniqueExperiences.Version
         + Progression.TraitIds.Version
         + Progression.UnlockedTraits.Version
@@ -1589,6 +1590,8 @@ public sealed partial class PlayerAggregate
                 ? Settings.AutoUseSlots[index].RemainingDurationSeconds
                 : 0d;
         var cooldown = index >= 0 ? Settings.AutoUseSlots[index].CooldownUntilUnixSeconds : 0;
+        if (itemId is not null && Combat.TalismanCooldowns.TryGetValue(itemId, out var talismanCooldown) && talismanCooldown > cooldown)
+            cooldown = talismanCooldown;
         var value = new AutoUseSlotState(actionType, slotIndex, itemId, quantity, normalizedEnabled,
             remainingDurationSeconds, cooldown, group);
         var unchanged = index >= 0 && Settings.AutoUseSlots[index] == value;
@@ -1626,8 +1629,7 @@ public sealed partial class PlayerAggregate
                 {
                     ItemId = null,
                     Enabled = false,
-                    RemainingDurationSeconds = 0,
-                    CooldownUntilUnixSeconds = 0
+                    RemainingDurationSeconds = 0
                 };
                 clearedDuplicate = true;
             }
@@ -1646,8 +1648,7 @@ public sealed partial class PlayerAggregate
                     {
                         ItemId = null,
                         Enabled = false,
-                        RemainingDurationSeconds = 0,
-                        CooldownUntilUnixSeconds = 0
+                        RemainingDurationSeconds = 0
                     };
                     clearedDuplicate = true;
                 }

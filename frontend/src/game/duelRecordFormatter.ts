@@ -1,7 +1,10 @@
 import type { LogSegment } from '../logging/gameLogService'
+import { getT } from '../i18n/index.ts'
+import { isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from './entityNames.ts'
 import { formatUnitNumber } from './unitNumberFormat.ts'
 import type {
   CombatAbilityDefinition,
+  CombatEquipmentDefinition,
   DuelBattleRecordDto,
   DuelRecordEffectDto,
   ItemDefinition,
@@ -11,6 +14,7 @@ import type {
 export interface DuelRecordCatalog {
   abilities: ReadonlyArray<CombatAbilityDefinition>
   items: ReadonlyArray<ItemDefinition>
+  equipment?: ReadonlyArray<CombatEquipmentDefinition>
   buffs?: ReadonlyArray<TriggerBuffOption>
   traits?: Readonly<Record<string, { name: string }>>
 }
@@ -84,31 +88,41 @@ function buildEntitySegment(
   catalog: DuelRecordCatalog,
   overrideLabel?: string | null,
 ): LogSegment {
+  const t = getT()
   const ability = catalog.abilities.find(a => a.abilityId === defId)
   if (ability) {
+    const localizedOverride = overrideLabel
+      ? (isExternalLocaleActive() && ability.yixingMorphName
+          ? t(`game.ability.${defId}.morphName`)
+          : overrideLabel)
+      : undefined
+    const safeOverride = localizedOverride && !localizedOverride.startsWith('game.ability.')
+      ? localizedOverride
+      : (!isExternalLocaleActive() ? overrideLabel : undefined)
     return {
       type: 'reference',
       kind: 'ability',
       id: defId,
-      label: overrideLabel || ability.name || defId,
+      label: safeOverride || resolveLocalizedEntityName(t, 'ability', defId, ability.name),
     }
   }
   const item = catalog.items.find(i => i.itemId === defId)
-  if (item) {
+  const equipment = catalog.equipment?.find(eq => eq.equipmentId === defId)
+  if (item || equipment || defId.startsWith('item.') || defId.startsWith('equipment.')) {
     return {
       type: 'reference',
       kind: 'item',
       id: defId,
-      label: overrideLabel || item.name || defId,
+      label: overrideLabel || resolveAssetName(t, defId, item?.name, equipment?.name),
     }
   }
   const trait = catalog.traits?.[defId]
-  if (trait) {
+  if (trait || defId.startsWith('trait.')) {
     return {
       type: 'reference',
       kind: 'trait',
       id: defId,
-      label: overrideLabel || trait.name || defId,
+      label: overrideLabel || resolveLocalizedEntityName(t, 'trait', defId, trait?.name),
     }
   }
   const buff = catalog.buffs?.find(b => b.buffId === defId)
@@ -117,16 +131,15 @@ function buildEntitySegment(
       type: 'reference',
       kind: 'buff',
       id: defId,
-      label: overrideLabel || buff?.name || defId,
+      label: overrideLabel || resolveLocalizedEntityName(t, 'buff', defId, buff?.name),
     }
   }
-  if (defId.startsWith('item.')) {
-    return { type: 'reference', kind: 'item', id: defId, label: overrideLabel || defId }
+  return {
+    type: 'reference',
+    kind: 'ability',
+    id: defId,
+    label: overrideLabel || resolveLocalizedEntityName(t, 'ability', defId),
   }
-  if (defId.startsWith('trait.')) {
-    return { type: 'reference', kind: 'trait', id: defId, label: overrideLabel || defId }
-  }
-  return { type: 'reference', kind: 'ability', id: defId, label: overrideLabel || defId }
 }
 
 function appendMechanicSegments(segments: LogSegment[], flags: number, t: DuelRecordTranslator): void {
@@ -239,7 +252,7 @@ function appendEffectClause(
         segments.push(buildEntitySegment(defId, catalog))
         segments.push({
           type: 'text',
-          value: defId.includes('tianlei')
+          value: !defId.includes('xuesha') && !defId.includes('xueqihuadun')
             ? t('combat.stats.duelRecordUpkeepMana', { value: val })
             : t('combat.stats.duelRecordUpkeepHp', { value: val }),
         })

@@ -805,3 +805,24 @@
   - 设置表属主为 `daohua_bootstrap`，向 `daohua_api`/`daohua_worker` 授予 DML 与 `social` 序列权限；
   - `INSERT INTO platform.schema_version(version, applied_at) VALUES (75, now()) ON CONFLICT (version) DO NOTHING`。
 - 【离线脚本 / 人工步骤】：无。
+
+
+## v75 -> v76
+
+- **变更日期**：2026-12-03 11:52:00
+- **关联任务**：`TASK-20261203-01`（筑基期 30 级消耗品与符阵体系拓展及血剑符调级）
+- **数据库版本**：`PostgresSchema.Version` 75 -> 76
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 53 -> 54；`MinReadableSchemaVersion` 保持不变
+- **迁移脚本状态**：已完成 `migrations/0076_v75_to_v76.sql`
+- **存量处理结论**：仅推进版本号与三处玩家存档标签（`53 -> 54`），无 DDL 变更、不改写存量载荷字节
+
+### 1. 变了什么
+- 【库结构/权限】无。
+- 【存档载荷】`actionQueue` 战斗单位快照 `CombatantSnapshot` 新增可选属性 `lastZhenyueTriggerAtSeconds`（镇岳玄阵受击反震冷却锚点，可缺省解码为 `null` → 运行时 `-1`）。
+- 【配表/持久化语义】新增 16 件物品（雾灵草、雾灵精华、玄元丹、培元丹、九转还灵丹、蕴灵丹、玄冥香、镇灵玄砂、惊涛符、玄盾符、破罡符、金刚阵盘、庚金剑阵盘、破军杀阵盘、焚天炎阵盘、镇岳玄阵盘）与对应配方；既有 `item.jian-talisman`（血剑符）ID 保持不变，仅调整等级/原料/卖价与移除固定伤害，不影响存量余额与冷却加载。
+
+### 2. 是否需要处理存量数据
+- 仅需将 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 的 `schema_version` 标签由 `53` 推进至 `54`，并写入 `platform.schema_version = 76`。
+
+### 3. 如何处理
+- 正常执行自动链迁移脚本 `migrations/0076_v75_to_v76.sql` 即可无损完成升级。

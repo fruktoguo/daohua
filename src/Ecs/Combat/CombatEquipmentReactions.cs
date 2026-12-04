@@ -3,12 +3,12 @@ using Domain.Combat;
 namespace DaoHua.Ecs;
 
 /// <summary>
-/// 追忆副本专属核心装备机制被动反应（恶雷 / 坚决·参天决意 / 星陨 / 青冥剑意）。
+/// 追忆副本专属核心装备机制被动反应（恶雷 / 坚决·参天决意 / 星陨 / 青冥剑意 / 玄枢衍法）。
 /// 实体路径与内联路径共用唯一结算规则，对称模式下自动接入同刻波次缓冲。
 /// </summary>
 internal static class CombatEquipmentReactions
 {
-    /// <summary>开战第 0 秒反应：雾隐青冥剑【青冥剑意】直接获得 5 层剑意（持续 10s，造成直伤后散去）。</summary>
+    /// <summary>开战第 0 秒反应：雾隐青冥剑【青冥剑意】直接获得 2 层剑意（持续 10s，造成直伤后散去）。</summary>
     internal static void ApplyBattleStart(CombatEncounterState encounter, CombatantState unit)
     {
         if (!unit.IsAlive || (unit.Stats.EquipmentPassives & EquipmentPassives.QingmingJianyi) == 0)
@@ -66,7 +66,11 @@ internal static class CombatEquipmentReactions
         context.Emit(new CombatEvent(context.AtSeconds, attacker.Id, context.Target.Id,
             settled.Damage, true, CombatDamageKind.Spell, context.Target.Hitpoints)
         {
-            AbilityId = CombatEquipmentRules.ChanghuPendantId
+            AbilityId = CombatEquipmentRules.ChanghuPendantId,
+            AttackerManapointsAfter = attacker.Manapoints,
+            TargetManapointsAfter = context.Target.Manapoints,
+            AttackerShieldAfter = attacker.Shield,
+            TargetShieldAfter = context.Target.Shield
         });
     }
 
@@ -106,7 +110,7 @@ internal static class CombatEquipmentReactions
     internal static void TriggerCantianJueyi(CombatEncounterState encounter, CombatantState caster,
         IReadOnlyList<CombatantState> opponents, ref List<CombatEvent>? events)
     {
-        if (!caster.IsAlive || caster.BuffStacks(CombatEquipmentRules.CantianJueyiBuffId) <= 0)
+        if (!CombatDamageSettlement.IsTargetAlive(encounter, caster) || caster.BuffStacks(CombatEquipmentRules.CantianJueyiBuffId) <= 0)
             return;
         var eff = caster.EffectiveStats;
         var power = eff.Defense * CombatEquipmentRules.CantianDefenseRatio
@@ -266,6 +270,40 @@ internal static class CombatEquipmentReactions
         {
             recorder?.EndAction();
         }
+    }
+
+    /// <summary>
+    /// 主动术法神通施放完成反应：苍梧天枢杖【玄枢衍法】为施法者叠加 1 层「天枢」（上限 10 层，持续至本波结束，每层 +5% 技能增幅）。
+    /// 在本次术法伤害/治疗结算完毕后触发，确保从下一发术法起生效。
+    /// </summary>
+    internal static void ApplyXuanshuYanfa(CombatEncounterState encounter, CombatantState caster)
+    {
+        if (!CombatDamageSettlement.IsTargetAlive(encounter, caster) || (caster.Stats.EquipmentPassives & EquipmentPassives.XuanshuYanfa) == 0)
+            return;
+        if (encounter.ActiveWave is SimultaneousCombatWave wave)
+        {
+            wave.DeferBuffOp(() =>
+            {
+                if (!caster.IsAlive) return;
+                var cur = caster.BuffStacks(CombatEquipmentRules.TianshuBuffId);
+                var next = Math.Min(CombatEquipmentRules.XuanshuMaxStacks, cur + 1);
+                if (next <= cur) return;
+                caster.SetBuff(new CombatBuffState(CombatEquipmentRules.TianshuBuffId,
+                    CombatTraitRules.BattleLifetimeSeconds, next, "天枢", ResetOnWave: true,
+                    Effects: [new(BuffEffectChannel.SkillBonusPoints, CombatEquipmentRules.XuanshuPerStackSkillBonusPoints)]));
+                encounter.ActionRecorder?.RecordBuff(caster, caster, CombatEquipmentRules.TianshuBuffId, next,
+                    DuelRecordActionKind.Trait, encounter.ElapsedSeconds, CombatEquipmentRules.CangwuTianshuStaffId);
+            });
+            return;
+        }
+        var currentStacks = caster.BuffStacks(CombatEquipmentRules.TianshuBuffId);
+        var nextStacks = Math.Min(CombatEquipmentRules.XuanshuMaxStacks, currentStacks + 1);
+        if (nextStacks <= currentStacks) return;
+        caster.SetBuff(new CombatBuffState(CombatEquipmentRules.TianshuBuffId,
+            CombatTraitRules.BattleLifetimeSeconds, nextStacks, "天枢", ResetOnWave: true,
+            Effects: [new(BuffEffectChannel.SkillBonusPoints, CombatEquipmentRules.XuanshuPerStackSkillBonusPoints)]));
+        encounter.ActionRecorder?.RecordBuff(caster, caster, CombatEquipmentRules.TianshuBuffId, nextStacks,
+            DuelRecordActionKind.Trait, encounter.ElapsedSeconds, CombatEquipmentRules.CangwuTianshuStaffId);
     }
 }
 

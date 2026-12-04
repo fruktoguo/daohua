@@ -63,6 +63,7 @@ public static class DuelScriptEngine
         double CooldownSeconds,
         double HpRestore,
         double MpRestore,
+        double ShieldGain,
         bool HasBuffs,
         JsonElement BuffsEl);
 
@@ -378,7 +379,7 @@ public static class DuelScriptEngine
         }
     }
 
-    /// <summary>注入持续消耗品 Buff：阵法类全队在场存活单位生效（总纲 §7.9.5），其余作用于使用者单体。</summary>
+    /// <summary>注入持续消耗品 Buff：光环阵盘（teamWide != false）对全队在场存活单位生效（总纲 §7.9.5），个人奇阵盘与丹药仅作用于使用者单体。</summary>
     private static void InjectSustainedSlotBuffs(CombatantState caster, IReadOnlyList<CombatantState>? teamTargets,
         DuelSlotRuntime slot, double expiresAtSeconds, ICombatActionRecorder? recorder = null)
     {
@@ -389,9 +390,10 @@ public static class DuelScriptEngine
             var buffId = buff.GetProperty("buffId").GetString()!;
             var name = JsonRead.Text(buff, "name") ?? buffId;
             var effects = BuffEffectParser.Parse(buff, 1.0);
-            if (teamTargets is not null)
+            var isTeamWide = teamTargets is not null && (!buff.TryGetProperty("teamWide", out var tw) || tw.GetBoolean());
+            if (isTeamWide)
             {
-                for (var t = 0; t < teamTargets.Count; t++)
+                for (var t = 0; t < teamTargets!.Count; t++)
                 {
                     var target = teamTargets[t];
                     if (!target.IsAlive) continue;
@@ -648,6 +650,7 @@ public static class DuelScriptEngine
                             var mpBefore = potion.Caster.Manapoints;
                             potion.Caster.Hitpoints = Math.Min(potion.Caster.Stats.MaxHitpoints, potion.Caster.Hitpoints + potion.HpRestore);
                             potion.Caster.Manapoints = Math.Min(potion.Caster.Stats.MaxManapoints, potion.Caster.Manapoints + potion.MpRestore);
+                            if (potion.ShieldGain > 0) potion.Caster.Shield += potion.ShieldGain;
                             potion.Caster.SyncDerivedStacks();
                             var healed = potion.Caster.Hitpoints - hpBefore;
                             var mpRestored = potion.Caster.Manapoints - mpBefore;
@@ -656,6 +659,7 @@ public static class DuelScriptEngine
                             encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, potion.Caster, DuelRecordActionKind.Item, itemId);
                             try
                             {
+                                if (potion.ManaCost > 0) encounter.ActionRecorder?.RecordUpkeep(potion.Caster, potion.ManaCost, itemId);
                                 if (healed > 0) encounter.ActionRecorder?.RecordHeal(potion.Caster, potion.Caster, DuelRecordEffectKind.Heal, healed, itemId);
                                 if (mpRestored > 0) encounter.ActionRecorder?.RecordMana(potion.Caster, potion.Caster, DuelRecordEffectKind.ManaRestore, mpRestored, itemId);
                                 if (potion.HasBuffs)
@@ -841,12 +845,14 @@ public static class DuelScriptEngine
                         var flatHpRestore = JsonRead.Number(slot.RawConsumable, "hitpointRestore");
                         var hpRegenRatio = JsonRead.Number(slot.RawConsumable, "hitpointRestoreRegenRatio");
                         var mpRestore = JsonRead.Number(slot.RawConsumable, "manapointRestore");
+                        var shieldMaxHpRatio = JsonRead.Number(slot.RawConsumable, "shieldMaxHpRatio");
                         var hasBuffs = slot.RawConsumable.TryGetProperty("buffs", out var buffsEl)
                             && buffsEl.ValueKind == JsonValueKind.Array;
-                        if (!hasBuffs && flatHpRestore == 0 && hpRegenRatio == 0 && mpRestore == 0) continue;
+                        if (!hasBuffs && flatHpRestore == 0 && hpRegenRatio == 0 && mpRestore == 0 && shieldMaxHpRatio == 0) continue;
                         var hpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(
                             flatHpRestore, hpRegenRatio, caster);
-                        (plannedPotions ??= []).Add(new PlannedPotion(caster, runtime, slot, selfManaCost, effectiveCooldown, hpRestore, mpRestore, hasBuffs, buffsEl));
+                        var shieldGain = shieldMaxHpRatio > 0 ? caster.Stats.MaxHitpoints * shieldMaxHpRatio : 0;
+                        (plannedPotions ??= []).Add(new PlannedPotion(caster, runtime, slot, selfManaCost, effectiveCooldown, hpRestore, mpRestore, shieldGain, hasBuffs, buffsEl));
                         break;
                     }
                 }

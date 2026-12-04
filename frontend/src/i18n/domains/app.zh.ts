@@ -274,6 +274,7 @@ export const appZh = {
         buffDuration: '持续 {seconds} 秒',
         buffSourceTrait: '源自特质：{name}',
         buffSourceAbility: '源自功法：{name}',
+        buffSourceEquipment: '源自装备：{name}',
         buffSourceItem: '源自物品：{name}',
         buffSourceAction: '源自行动：{name}',
         actionSubtitle: '修行行动 · {type}',
@@ -403,7 +404,7 @@ export const appZh = {
             consumables: {
               title: '战斗消耗品：斗法丹药 vs 通用位',
               tag: '战备细节',
-              body: '「斗法丹药」栏专注自动回血/回蓝；「通用消耗品」栏还可装阵法与符箓补强战局。\n阵法偏持续辅助：{{item:item.juling-formation-disk|聚灵阵盘}} 全队回蓝，{{item:item.tianlei-formation-disk|天雷阵盘}} 受击概率降雷伤；符箓为瞬发特化：{{item:item.leiji-talisman|雷击符}} 无施法前摇，PVP 抢先手极强。',
+              body: '「斗法丹药」栏专注自动回血/回蓝；「通用消耗品」栏还可装阵法与符箓补强战局。\n阵法偏持续辅助：{{item:item.juling-formation-disk|聚灵阵盘}} 全队回蓝，{{item:item.tianlei-formation-disk|天雷阵盘}} 敌受创概率降雷伤；符箓为瞬发特化：{{item:item.leiji-talisman|雷击符}} 无施法前摇，PVP 抢先手极强。',
               tip: '遭遇强敌或修士斗法前，务必在通用栏配好阵盘与瞬发符箓。',
               jumpLabel: '配置战斗消耗品',
             },

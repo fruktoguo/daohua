@@ -489,9 +489,18 @@ internal static partial class ActionExecutionRules
             var hp = Read(raw, "hitpointRestore");
             var hpRegenRatio = Read(raw, "hitpointRestoreRegenRatio");
             var mp = Read(raw, "manapointRestore");
+            var shieldMaxHpRatio = Read(raw, "shieldMaxHpRatio");
             if (definition.CooldownSeconds <= 0) throw new DomainException(DomainErrorCode.InvalidArgument, "自动即时消耗品必须配置正冷却。");
-            if (!raw.TryGetProperty("buffs", out var buffs) && hp == 0 && hpRegenRatio == 0 && mp == 0 && definition.Strike is null) continue;
-            if (evalCaster is null && (definition.Strike is not null || definition.ManaCostRatio > 0 || hpRegenRatio > 0
+            var hasBuffArray = raw.TryGetProperty("buffs", out var buffs) && buffs.ValueKind == JsonValueKind.Array;
+            if (!hasBuffArray && hp == 0 && hpRegenRatio == 0 && mp == 0 && shieldMaxHpRatio == 0 && definition.Strike is null) continue;
+            if (shieldMaxHpRatio > 0 && !hasBuffArray && hp == 0 && hpRegenRatio == 0 && mp == 0 && definition.Strike is null)
+            {
+                var combatRunning = liveBattle is not null
+                    ? liveBattle.Outcome == CombatOutcome.Running
+                    : player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, Outcome: CombatOutcome.Running };
+                if (!combatRunning) continue;
+            }
+            if (evalCaster is null && (definition.Strike is not null || definition.ManaCostRatio > 0 || hpRegenRatio > 0 || shieldMaxHpRatio > 0
                 || string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal)))
             {
                 if (liveBattle is { } evalBattle) SyncLiveBattleToEvalDocs(player, evalBattle);
@@ -642,7 +651,24 @@ internal static partial class ActionExecutionRules
                 }
             }
             SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle);
-            if (buffs.ValueKind == JsonValueKind.Array)
+            var shieldGain = shieldMaxHpRatio > 0 && evalCaster is not null
+                ? evalCaster.Stats.MaxHitpoints * shieldMaxHpRatio
+                : 0;
+            if (shieldGain > 0)
+            {
+                if (liveBattle is { Outcome: CombatOutcome.Running } shieldBattle && shieldBattle.Player.IsAlive)
+                    shieldBattle.Player.Shield += shieldGain;
+                if (player.Actions[0] is QueuedAction shieldAction
+                    && shieldAction.Expedition is { Phase: CombatExpeditionPhase.Combat, Outcome: CombatOutcome.Running, PlayerState: { } shieldPlayerState } shieldExpedition)
+                {
+                    shieldAction.Expedition = shieldExpedition with
+                    {
+                        PlayerState = shieldPlayerState with { Shield = shieldPlayerState.Shield + shieldGain }
+                    };
+                    player.MarkDirty(PlayerSectionKind.ActionQueue);
+                }
+            }
+            if (hasBuffArray)
             {
                 foreach (var buff in buffs.EnumerateArray())
                 {
@@ -712,7 +738,9 @@ internal static partial class ActionExecutionRules
             player.RecordStats(player.Actions[0].Id, now, new PlayerStatsDelta { LostItem = id, LostQuantity = 1 });
             var potionMsg = hpRegenRatio > 0 && healed > 0
                 ? $"自动使用 {item.Name}，恢复 {healed:0.##} 点气血。"
-                : $"自动使用 {item.Name}。";
+                : shieldGain > 0
+                    ? $"自动使用 {item.Name}，获得 {shieldGain:0.##} 点护盾。"
+                    : $"自动使用 {item.Name}。";
             events.Add(new SimulationEvent(at, "auto-use.activated", potionMsg, ItemDeltas: new Dictionary<ItemId, double> { [id] = -1 }));
         }
         if (deltas is { Count: > 0 }) RuntimeInstrumentation.Count("consumable.activations", deltas.Count);
@@ -730,13 +758,16 @@ internal static partial class ActionExecutionRules
     {
         // 战斗进行中沿用入战定格特质（与 RestoreCombatBattle / RefreshStats 同口径），防止战中换特质导致雷击符转火与燃魂口径错位。
         var expedition = player.Actions[0].Expedition;
-        var casterAttributes = expedition is { Phase: CombatExpeditionPhase.Combat, PlayerState: { } combatPlayerState }
-            ? PlayerAttributeResolver.ResolveForCombat(player, catalog, combatPlayerState.Traits)
+        var activeCombatPlayer = expedition is { Phase: CombatExpeditionPhase.Combat } ? expedition.PlayerState : null;
+        var casterAttributes = activeCombatPlayer is not null
+            ? PlayerAttributeResolver.ResolveForCombat(player, catalog, activeCombatPlayer.Traits)
             : player.ResolveAttributes(catalog);
         var caster = new CombatantState("player", casterAttributes.ToCombatant(player.Progression.CombatExperience))
         {
             Hitpoints = player.Resources.Hitpoints,
-            Manapoints = player.Resources.Manapoints
+            Manapoints = player.Resources.Manapoints,
+            Shield = activeCombatPlayer?.Shield ?? 0,
+            BonusAbsorptionPoints = activeCombatPlayer?.BonusAbsorptionPoints ?? 0
         };
         var activeBuffs = player.Buffs.Active;
         caster.ExternalBuffStacks = buffId => SumUnmergedActiveBuffStacks(caster, activeBuffs, buffId, nowUnix);
@@ -744,20 +775,39 @@ internal static partial class ActionExecutionRules
         allies = [caster];
         enemies = [];
         // 求值单位与战内口径一致：先按行动难度缩放，再按当前节点封魔阵类建筑投影折减，并保留怪物 Rank。
-        var weaken = player.World.EffectiveNodeBuildingEffects.MonsterWeakenRatio;
-        var difficulty = player.Actions[0].Participation?.Spec?.Difficulty ?? player.Actions[0].Intent.Difficulty;
+        DungeonDefinition? dungeon = null;
+        var isDungeon = expedition?.DungeonId is { Length: > 0 } dungeonId
+            && catalog.Dungeons.TryGetValue(dungeonId, out dungeon);
+        var weaken = isDungeon ? 0 : player.World.EffectiveNodeBuildingEffects.MonsterWeakenRatio;
+        var spec = player.Actions[0].Participation?.Spec;
+        var difficulty = spec?.Difficulty ?? player.Actions[0].Intent.Difficulty;
+        var maxPartyRealmLevel = player.Progression.RealmLevel;
+        if (spec is { Members.Count: > 0 })
+        {
+            maxPartyRealmLevel = spec.Members[0].RealmLevel;
+            for (var m = 1; m < spec.Members.Count; m++)
+                if (spec.Members[m].RealmLevel > maxPartyRealmLevel) maxPartyRealmLevel = spec.Members[m].RealmLevel;
+        }
         if (player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, Enemies: { Count: > 0 } waveEnemies })
             for (var i = 0; i < waveEnemies.Count; i++)
             {
                 var enemy = waveEnemies[i];
-                if (!catalog.CombatMonsters.TryGetValue(enemy.EnemyId, out var monster)) continue;
-                var scaledStats = CombatDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty);
-                var unit = new CombatantState($"enemy:{i}", NodeBuildingRules.WeakenMonsterStats(scaledStats, weaken))
+                CombatMonsterDefinition? monster;
+                if (isDungeon)
+                    monster = catalog.ResolveDungeonMonster(dungeon!, enemy.EnemyId, difficulty, maxPartyRealmLevel);
+                else if (!catalog.CombatMonsters.TryGetValue(enemy.EnemyId, out monster))
+                    continue;
+                var unitStats = isDungeon
+                    ? DungeonDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty)
+                    : NodeBuildingRules.WeakenMonsterStats(CombatDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty), weaken);
+                var unit = new CombatantState($"enemy:{i}", unitStats)
                 {
                     Hitpoints = enemy.State.Hitpoints,
                     Manapoints = enemy.State.Manapoints,
+                    Shield = enemy.State.Shield,
                     Threat = enemy.State.Threat,
                     ThreatBonusPoints = enemy.State.ThreatBonusPoints,
+                    BonusAbsorptionPoints = enemy.State.BonusAbsorptionPoints,
                     // 求值单位同样携带怪物定义 ID 与阶层：打击记账按 monster:{defId} 归并，is-boss/is-elite/has-boss/has-elite 依赖 Rank。
                     DefinitionId = enemy.EnemyId,
                     Rank = monster.Rank
@@ -879,6 +929,8 @@ internal static partial class ActionExecutionRules
                 live.Outcome = CombatOutcome.PlayerWon;
                 List<CombatEvent>? dummyEvents = null;
                 CombatTraitReactions.SettleWaveEndShields(live, ref dummyEvents);
+                player.Resources.Hitpoints = Math.Clamp(live.Player.Hitpoints, 0, player.Resources.MaxHitpoints);
+                SyncLiveBattleToEvalDocs(player, live);
             }
             return settled.Damage;
         }
@@ -896,10 +948,25 @@ internal static partial class ActionExecutionRules
         var allDead = true;
         for (var i = 0; i < updated.Length; i++)
             if (updated[i].State.Hitpoints > 0) { allDead = false; break; }
+        var nextPlayerHitpoints = snap.PlayerHitpoints;
+        var nextPlayerState = snap.PlayerState;
+        if (allDead && snap.PlayerState is { } ps)
+        {
+            var healMult = PercentValue.Multiplier(attacker.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear);
+            var healed = ps.Shield > 0 && CombatTraitRules.ContainsTrait(attacker.Stats.Traits, CombatTraitRules.XueqihuadunTraitId)
+                ? Math.Min(player.Resources.MaxHitpoints, ps.Hitpoints + ps.Shield * healMult)
+                : ps.Hitpoints;
+            if (healed > player.Resources.Hitpoints)
+                player.Resources.Hitpoints = healed;
+            nextPlayerHitpoints = healed;
+            nextPlayerState = ps with { Hitpoints = healed, Shield = 0 };
+        }
         action.Expedition = snap with
         {
             Enemies = updated,
-            Outcome = allDead ? CombatOutcome.PlayerWon : snap.Outcome
+            Outcome = allDead ? CombatOutcome.PlayerWon : snap.Outcome,
+            PlayerHitpoints = nextPlayerHitpoints,
+            PlayerState = nextPlayerState
         };
         return damage;
     }

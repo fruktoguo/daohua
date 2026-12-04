@@ -424,5 +424,168 @@
         "aspect": "consciousness"
       }
     ]
+  },
+  {
+    "id": "alchemy.refine-xuanyuan-pill",
+    "name": "玄元丹",
+    "description": "以雾灵精华与雾灵草慢火凝丹，药力醇厚绵长，护持气血周全。",
+    "type": "alchemy",
+    "technique": "alchemy",
+    "level": 30,
+    "durationSeconds": 18,
+    "inputs": {
+      "item.wuling-essence": 2,
+      "item.wuling-grass": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.xuanyuan-pill",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "alchemy.refine-peiyuan-pill",
+    "name": "培元丹",
+    "description": "以雾灵精华调和青冥沉木精髓收丹，服之气海潮生、真元充盈。",
+    "type": "alchemy",
+    "technique": "alchemy",
+    "level": 30,
+    "durationSeconds": 18,
+    "inputs": {
+      "item.wuling-essence": 2,
+      "item.qingming-wood": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.peiyuan-pill",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "alchemy.refine-jiuzhuan-pill",
+    "name": "九转还灵丹",
+    "description": "雾灵精华佐雾灵草与妖兽灵牙九炼成丹，危机之际瞬息涌动浩瀚生机。",
+    "type": "alchemy",
+    "technique": "alchemy",
+    "level": 30,
+    "durationSeconds": 18,
+    "inputs": {
+      "item.wuling-essence": 2,
+      "item.wuling-grass": 1,
+      "item.beast-fang": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.jiuzhuan-pill",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "alchemy.refine-yunling-pill",
+    "name": "蕴灵丹",
+    "description": "以雾灵精华融雾灵草炼就筑基吐纳灵丹，引动天地灵气倍速入脉。",
+    "type": "alchemy",
+    "technique": "alchemy",
+    "level": 30,
+    "durationSeconds": 16,
+    "inputs": {
+      "item.wuling-essence": 1,
+      "item.wuling-grass": 1
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.yunling-pill",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "alchemy.refine-xuanming-incense",
+    "name": "玄冥香",
+    "description": "以雾灵精华浸透百年青冥沉木芯压制玄香，神思通明、百艺如飞。",
+    "type": "alchemy",
+    "technique": "alchemy",
+    "level": 30,
+    "durationSeconds": 18,
+    "inputs": {
+      "item.wuling-essence": 2,
+      "item.qingming-wood": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.xuanming-incense",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "alchemy.refine-zhenling-sand",
+    "name": "镇灵玄砂",
+    "description": "以寒玄铁精配妖兽灵牙反复澄洗研磨成玄砂，稳锁法器灵胎助益强化。",
+    "type": "alchemy",
+    "technique": "alchemy",
+    "level": 30,
+    "durationSeconds": 18,
+    "inputs": {
+      "item.refined-hanxuan-iron": 2,
+      "item.beast-fang": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.zhenling-sand",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
   }
 ]

@@ -280,3 +280,120 @@ test('多人斗法增量解码保留 selfUnitIndex、selfUnits、opponentUnits �
   assert.equal(duel.events[0].attackerUnitIndex, 1)
   assert.equal(duel.events[0].targetUnitIndex, 1)
 })
+
+test('战斗远征增量解码保留藏锋 idle 出手类别', async () => {
+  useGameStore.getState().resetGameStore()
+  const playerId = '50000000-0000-4000-8000-000000000031'
+  const seedSnapshot = {
+    ...useGameStore.getState().toSnapshotView(),
+    playerId,
+    version: 1,
+  }
+  useGameStore.getState().applySnapshot(seedSnapshot)
+  const currentView = useGameStore.getState().toSnapshotView()
+  const actionQueueData = [
+    {
+      id: 'act-cangfeng-idle',
+      actionName: '讨伐测试',
+      actionType: 'combat',
+      executionKind: 'combat-encounter',
+      combatEncounterId: 'encounter.test',
+      status: 'running',
+      intent: { actionId: 'combat.test' },
+      expedition: {
+        encounterId: 'encounter.test',
+        phase: 'combat',
+        phaseElapsedSeconds: 0,
+        phaseDurationSeconds: 0,
+        playerHitpoints: 100,
+        playerManapoints: 50,
+        seed: 99,
+        battleElapsedSeconds: 1.0,
+        playerNextAttackAtSeconds: 2.0,
+        playerPendingActionKind: 'idle',
+        playerAttackCount: 0,
+        playerThreat: 0,
+        waveNumber: 1,
+        playerRespawnAtSeconds: null,
+        playerRespawnDurationSeconds: null,
+        playerRespawnWaitingUntilSeconds: null,
+        outcome: 0,
+        enemies: [
+          {
+            enemyId: 'enemy.wood-spirit',
+            name: '木灵',
+            rank: 'normal',
+            visual: null,
+            hitpoints: 100,
+            manapoints: 20,
+            shield: 0,
+            maxHitpoints: 100,
+            maxManapoints: 20,
+            nextAttackAtSeconds: 2.0,
+            attackCount: 0,
+            threat: 0,
+            pendingAbilityId: null,
+            pendingActionDurationSeconds: 2,
+            pendingActionKind: 'idle',
+            attributes: null,
+            buffs: [],
+          },
+        ],
+        difficulty: 0,
+        playerBuffs: [],
+        allies: [
+          {
+            memberIndex: 1,
+            playerId: 'ally-player',
+            displayName: '队友',
+            avatar: 'player',
+            hitpoints: 90,
+            manapoints: 40,
+            shield: 0,
+            maxHitpoints: 100,
+            maxManapoints: 50,
+            nextAttackAtSeconds: 2.0,
+            attackCount: 0,
+            threat: 0,
+            pendingAbilityId: null,
+            pendingActionDurationSeconds: 2,
+            pendingActionKind: 'idle',
+            respawnAtSeconds: null,
+            respawnWaitingUntilSeconds: null,
+            attributes: null,
+            skills: null,
+            equipment: null,
+            buffs: [],
+          },
+        ],
+        selfIndex: 0,
+        recentEvents: null,
+      },
+    },
+  ]
+  const checksum = createHash('sha256')
+    .update(Buffer.from(JSON.stringify(actionQueueData), 'utf8'))
+    .digest('hex')
+  const deltaDto = {
+    playerId,
+    stateVersion: 2,
+    lastSimulatedAt: '2026-12-03T00:00:01Z',
+    changedSections: [
+      {
+        section: 'action_queue',
+        sectionVersion: 1,
+        schemaVersion: 54,
+        minReaderSchemaVersion: 41,
+        checksum,
+        updatedAt: '2026-12-03T00:00:01Z',
+        data: actionQueueData,
+      },
+    ],
+  }
+  const deltaBytes = new TextEncoder().encode(JSON.stringify(deltaDto))
+  const patch = await decodePlayerSnapshotDeltaDto(deltaDto, currentView, deltaBytes, ['changedSections'])
+  const expedition = patch.queue?.entries[0]?.expedition
+  assert.equal(expedition?.playerPendingActionKind, 'idle')
+  assert.equal(expedition?.enemies?.[0]?.pendingActionKind, 'idle')
+  assert.equal(expedition?.allies?.[0]?.pendingActionKind, 'idle')
+})

@@ -179,6 +179,8 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             }
             unit.SkillCastCount += 1;
             CombatEquipmentReactions.TriggerCantianJueyi(encounter, unit, opponents, ref events);
+            if (AbilityText(slot.Ability, "category") == "spell")
+                CombatEquipmentReactions.ApplyXuanshuYanfa(encounter, unit);
             return;
         }
         if (target is not null && !CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.CangfengTraitId))
@@ -389,7 +391,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             caster.Threat += threatGain;
             caster.ThreatBonusPoints += threatPoints;
         }
-        var skillBonusMult = PercentValue.Multiplier(caster.Stats.SkillBonusPoints, PercentCurveMode.Linear);
+        var skillBonusMult = PercentValue.Multiplier(caster.EffectiveStats.SkillBonusPoints, PercentCurveMode.Linear);
         // 治疗量吃技能增幅点数（Linear，含等阶成长注入），与技能伤害同通道。
         var healOutput = attackBase * skillBonusMult
             * AbilityNumber(ability, "healingRatio") * levelGrowth
@@ -776,7 +778,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         var noLevelGrowth = AbilityFlag(buff, "noLevelGrowth");
         var effectiveLevelGrowth = noLevelGrowth ? 1.0 : levelGrowth;
         var skillMult = includeCasterSkillBonus && !noLevelGrowth
-            ? PercentValue.Multiplier(caster.Stats.SkillBonusPoints, PercentCurveMode.Linear)
+            ? PercentValue.Multiplier(caster.EffectiveStats.SkillBonusPoints, PercentCurveMode.Linear)
             : 1.0;
         var growth = effectiveLevelGrowth * skillMult;
         var effectGrowth = hasStackDerivation ? 1.0 : effectiveLevelGrowth;

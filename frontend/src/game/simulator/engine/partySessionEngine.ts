@@ -979,6 +979,7 @@ export class ActionParticipationSessionEngine {
         cooldownUntilUnixSeconds: 0,
       }
       this._consumables![index] = row
+      this.overlaySessionSustained(now)
       this._collectors[row.memberIndex].events.add({
         atTicks,
         code: 'auto-use.depleted',
@@ -989,6 +990,7 @@ export class ActionParticipationSessionEngine {
     }
     if (
       this._battle === null ||
+      this._battle.outcome !== CombatOutcome.Running ||
       row.sustainedExpiresAtUnixSeconds > 0 ||
       this.availableQuantity(row.memberIndex, row.itemId) < 1
     ) {
@@ -1023,7 +1025,7 @@ export class ActionParticipationSessionEngine {
       sustainedExpiresAtUnixSeconds: now + durationSeconds,
       cooldownUntilUnixSeconds: 0,
     }
-    this.injectSustained(row.memberIndex, itemId, durationSeconds)
+    this.overlaySessionSustained(now)
     this.spendConsumable(
       row.memberIndex,
       itemId,
@@ -1056,15 +1058,28 @@ export class ActionParticipationSessionEngine {
     const hpRegenRatio =
       typeof rawCons.hitpointRestoreRegenRatio === 'number' ? rawCons.hitpointRestoreRegenRatio : 0
     const mp = typeof rawCons.manapointRestore === 'number' ? rawCons.manapointRestore : 0
+    const shieldMaxHpRatio =
+      typeof rawCons.shieldMaxHpRatio === 'number' ? rawCons.shieldMaxHpRatio : 0
     const rawBuffs = Array.isArray(rawCons.buffs)
       ? (rawCons.buffs as Record<string, unknown>[])
       : null
     const hasBuffs = rawBuffs !== null
     const strike = consumable.strike
-    if (!hasBuffs && hp === 0 && hpRegenRatio === 0 && mp === 0 && strike === null) return false
+    if (!hasBuffs && hp === 0 && hpRegenRatio === 0 && mp === 0 && shieldMaxHpRatio === 0 && strike === null) return false
 
     const memberIndex = row.memberIndex
     const caster = this._battle ? this._battle.playerAllies[memberIndex] : null
+    if (
+      shieldMaxHpRatio > 0 &&
+      !hasBuffs &&
+      hp === 0 &&
+      hpRegenRatio === 0 &&
+      mp === 0 &&
+      strike === null &&
+      (this._battle === null || this._battle.outcome !== CombatOutcome.Running)
+    ) {
+      return false
+    }
     if (caster !== null ? !caster.isAlive : this._members[memberIndex].state.hitpoints <= 0) {
       return false
     }
@@ -1239,11 +1254,16 @@ export class ActionParticipationSessionEngine {
     const healUnit = hpRegenRatio > 0 ? (caster ?? this.buildSessionEvalCaster(memberIndex)) : null
     const totalHpRestore = resolveConsumableHitpointRestore(hp, hpRegenRatio, healUnit)
     let healed = 0
+    let shieldGain = 0
     if (caster !== null) {
       const before = caster.hitpoints
       caster.hitpoints = Math.min(caster.stats.maxHitpoints, caster.hitpoints + totalHpRestore)
       caster.manapoints = Math.min(caster.stats.maxManapoints, caster.manapoints + mp)
       healed = caster.hitpoints - before
+      if (shieldMaxHpRatio > 0 && caster.isAlive && this._battle?.outcome === CombatOutcome.Running) {
+        shieldGain = caster.stats.maxHitpoints * shieldMaxHpRatio
+        caster.shield += shieldGain
+      }
     } else {
       const member = this._members[memberIndex]
       const before = member.state.hitpoints
@@ -1299,7 +1319,9 @@ export class ActionParticipationSessionEngine {
     const potionLog =
       hpRegenRatio > 0 && healed > 0
         ? `自动使用 ${itemName}，恢复 ${formatTrimmedFixed(healed, 2)} 点气血。`
-        : `自动使用 ${itemName}。`
+        : shieldGain > 0
+          ? `自动使用 ${itemName}，获得 ${formatTrimmedFixed(shieldGain, 2)} 点护盾。`
+          : `自动使用 ${itemName}。`
     this.spendConsumable(memberIndex, itemId, atTicks, now, potionLog)
     return true
   }

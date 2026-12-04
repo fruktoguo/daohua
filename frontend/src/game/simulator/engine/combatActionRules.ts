@@ -657,9 +657,12 @@ function injectSustainedCombatBuffs(
       for (let u = 0; u < battle.playerAllies.length; u++) {
         const unit = battle.playerAllies[u]
         if (!teamWide && unit !== battle.player) continue
+        const expiresAtSeconds = battle.elapsedSeconds + slot.remainingDurationSeconds
+        const existing = unit.buffs.find((current) => current.buffId === buffId)
+        if (existing && existing.expiresAtSeconds >= expiresAtSeconds) continue
         unit.setBuff({
           buffId,
-          expiresAtSeconds: battle.elapsedSeconds + slot.remainingDurationSeconds,
+          expiresAtSeconds,
           stacks: 1,
           name,
           resetOnWave: true,
@@ -1099,7 +1102,7 @@ export function restoreCombatBattle(
       enemyAttacks += waveEnemies[i].state.attackCount
     }
     const playerTemplate: CombatantTemplate = {
-      stats: player.resolveAttributesForCombat(catalog, selfSnapshot.traits),
+      stats: player.resolveAttributesForCombat(catalog, selfSnapshot.traits, selfSnapshot.traitLevels),
       skills: buildSkillSlotsFromAbilitySlots(
         player.state.abilitySlots,
         catalog.abilities,
@@ -1272,7 +1275,11 @@ function abilityDisplayName(catalog: GameDataCatalog, abilityId: string): string
   const tr = ALL_TRAITS.get(abilityId)
   if (tr) return tr.name
   const it = catalog.items.get(abilityId)
-  return it ? it.name : abilityId
+  if (it) return it.name
+  const eq = catalog.rawEquipments.get(abilityId)
+  if (eq && typeof eq.name === 'string' && eq.name.length > 0) return eq.name
+  if (abilityId === 'buff.cantian-jueyi') return '参天决意'
+  return abilityId
 }
 
 function formatCombatantLabel(
@@ -1352,7 +1359,11 @@ function buildCastMessage(
     ? `${attackerLabel}触发 ${abilityDisplayName(catalog, abilityId)}`
     : !catalog.abilities.has(abilityId) && catalog.items.has(abilityId)
       ? `${attackerLabel}施放 {{item:${abilityId}|${displayName}}}`
-      : `${attackerLabel}施放 {{ability:${abilityId}|${displayName}}}`
+      : !catalog.abilities.has(abilityId) && catalog.rawEquipments.has(abilityId)
+        ? `${attackerLabel}触发 {{item:${abilityId}|${displayName}}}`
+        : !catalog.abilities.has(abilityId) && catalog.triggerBuffIds.has(abilityId)
+          ? `${attackerLabel}触发 {{buff:${abilityId}|${displayName}}}`
+          : `${attackerLabel}施放 {{ability:${abilityId}|${displayName}}}`
   if (clauses.length === 0) {
     return `${prefix}。`
   }

@@ -2398,6 +2398,10 @@ internal static class CombatActionRules
             : CombatTraitRules.AllTraits.TryGetValue(abilityId, out var trait) ? trait.Name
             : new ItemId(abilityId) is { IsValid: true } itemId && gameData.Items.TryGetValue(itemId, out var item)
                 ? item.Name
+            : gameData.RawEquipments.TryGetValue(abilityId, out var eq)
+                ? DeterministicCombatEngine.AbilityText(eq, "name") ?? abilityId
+            : gameData.TriggerBuffs.TryGetValue(abilityId, out var buffName)
+                ? buffName
                 : abilityId;
 
     /// <summary>施放行起手段：「{出手方}施放 {{ability:id|名称}}」或物品「{{item:id|名称}}」，供前端悬浮卡解析（切态时显示覆写名但仍锚定原 ID）。</summary>
@@ -2406,12 +2410,25 @@ internal static class CombatActionRules
     {
         if (CombatTraitRules.AllTraits.ContainsKey(abilityId))
             return new StringBuilder(attackerLabel).Append("触发 ").Append(AbilityName(gameData, abilityId));
-        if (!gameData.Abilities.ContainsKey(abilityId)
-            && new ItemId(abilityId) is { IsValid: true } itemId
-            && gameData.Items.TryGetValue(itemId, out var item))
+        if (!gameData.Abilities.ContainsKey(abilityId))
         {
-            var itemName = string.IsNullOrWhiteSpace(abilityNameOverride) ? item.Name : abilityNameOverride;
-            return new StringBuilder(attackerLabel).Append("施放 {{item:").Append(abilityId).Append('|').Append(itemName).Append("}}");
+            if (new ItemId(abilityId) is { IsValid: true } itemId && gameData.Items.TryGetValue(itemId, out var item))
+            {
+                var itemName = string.IsNullOrWhiteSpace(abilityNameOverride) ? item.Name : abilityNameOverride;
+                return new StringBuilder(attackerLabel).Append("施放 {{item:").Append(abilityId).Append('|').Append(itemName).Append("}}");
+            }
+            if (gameData.RawEquipments.TryGetValue(abilityId, out var eq))
+            {
+                var eqName = string.IsNullOrWhiteSpace(abilityNameOverride)
+                    ? DeterministicCombatEngine.AbilityText(eq, "name") ?? abilityId
+                    : abilityNameOverride;
+                return new StringBuilder(attackerLabel).Append("触发 {{item:").Append(abilityId).Append('|').Append(eqName).Append("}}");
+            }
+            if (gameData.TriggerBuffs.TryGetValue(abilityId, out var buffName))
+            {
+                var resolvedBuffName = string.IsNullOrWhiteSpace(abilityNameOverride) ? buffName : abilityNameOverride;
+                return new StringBuilder(attackerLabel).Append("触发 {{buff:").Append(abilityId).Append('|').Append(resolvedBuffName).Append("}}");
+            }
         }
         return new StringBuilder(attackerLabel).Append("施放 {{ability:").Append(abilityId).Append('|')
             .Append(string.IsNullOrWhiteSpace(abilityNameOverride) ? AbilityName(gameData, abilityId) : abilityNameOverride)
@@ -2601,8 +2618,11 @@ internal static class CombatActionRules
                 {
                     var unit = battle.PlayerAllies[unitIndex];
                     if (!teamWide && !ReferenceEquals(unit, battle.Player)) continue;
+                    var expiresAt = battle.ElapsedSeconds + slot.RemainingDurationSeconds;
+                    var existing = unit.Buffs.FirstOrDefault(current => current.BuffId == buffId);
+                    if (existing is not null && existing.ExpiresAtSeconds >= expiresAt) continue;
                     unit.SetBuff(new CombatBuffState(buffId,
-                        battle.ElapsedSeconds + slot.RemainingDurationSeconds, 1,
+                        expiresAt, 1,
                         JsonRead.Text(buff, "name") ?? buffId, ResetOnWave: true,
                         Effects: effects));
                 }

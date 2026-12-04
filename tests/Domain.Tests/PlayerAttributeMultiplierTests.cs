@@ -199,7 +199,7 @@ public sealed class PlayerAttributeMultiplierTests
             Assert.Equal(spellBonus * 0.5, skillBonusProp.GetDouble(), precision: 9);
             checkedCount++;
         }
-        Assert.Equal(31, checkedCount);
+        Assert.Equal(32, checkedCount);
     }
 
     [Fact]

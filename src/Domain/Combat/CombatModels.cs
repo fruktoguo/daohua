@@ -407,7 +407,7 @@ public sealed class CombatantState
     public double Manapoints { get; internal set; }
     /// <summary>当前战内永久护盾值（减伤后优先抵扣伤害；阵亡或波次结束清零）。</summary>
     public double Shield { get; internal set; }
-    /// <summary>下一次普通攻击或出手的预定战斗时间（秒）</summary>
+    /// <summary>下一次普攻、技能结算或「藏锋」待机复查的预定战斗时间（秒）。</summary>
     public double NextAttackAtSeconds { get; internal set; }
     /// <summary>累计出手攻击次数</summary>
     public double AttackCount { get; internal set; }
@@ -439,6 +439,8 @@ public sealed class CombatantState
     internal double LastTianleiTriggerAtSeconds { get; set; } = -1;
     /// <summary>血煞阵上次触发时刻（秒），保证单人每秒最多触发一次。</summary>
     internal double LastXueshaTriggerAtSeconds { get; set; } = -1;
+    /// <summary>镇岳玄阵受击反震上次触发时刻（秒），保证单人每秒最多触发一次。</summary>
+    internal double LastZhenyueTriggerAtSeconds { get; set; } = -1;
     /// <summary>闪身步上次触发时刻（秒），按特质等级反比例内置冷却。</summary>
     internal double LastShanshenbuTriggerAtSeconds { get; set; } = -1;
     /// <summary>上次造成普攻/伤害技能直伤的战斗时钟秒（-1 表示开战以来尚未造成直伤，供养剑术 1s 网格判定）。</summary>
@@ -660,6 +662,7 @@ public sealed class CombatantState
                 ActionSpeedPoints = Stats.ActionSpeedPoints + totals[(int)BuffEffectChannel.ActionSpeedPoints],
                 CriticalDamagePoints = Stats.CriticalDamagePoints + totals[(int)BuffEffectChannel.CriticalDamagePoints],
                 BasicAttackBonusPoints = Stats.BasicAttackBonusPoints + totals[(int)BuffEffectChannel.BasicAttackBonusPoints],
+                SkillBonusPoints = Stats.SkillBonusPoints + totals[(int)BuffEffectChannel.SkillBonusPoints],
                 BreakPower = Math.Max(0, Stats.BreakPower + totals[(int)BuffEffectChannel.BreakPower]),
                 Effects = Stats.Effects with
                 {
@@ -713,6 +716,7 @@ public sealed class CombatantState
             ActionSpeedPoints = baseStats.ActionSpeedPoints + totals[(int)BuffEffectChannel.ActionSpeedPoints],
             CriticalDamagePoints = baseStats.CriticalDamagePoints + totals[(int)BuffEffectChannel.CriticalDamagePoints],
             BasicAttackBonusPoints = baseStats.BasicAttackBonusPoints + totals[(int)BuffEffectChannel.BasicAttackBonusPoints],
+            SkillBonusPoints = baseStats.SkillBonusPoints + totals[(int)BuffEffectChannel.SkillBonusPoints],
             BreakPower = Math.Max(0, baseStats.BreakPower + totals[(int)BuffEffectChannel.BreakPower]),
             TotalDamageBonusPoints = baseStats.TotalDamageBonusPoints + totals[(int)BuffEffectChannel.DamageBonusPoints],
             DamageAbsorptionPoints = baseStats.DamageAbsorptionPoints + bonusAbsorptionPoints + totals[(int)BuffEffectChannel.DamageAbsorptionPoints],
@@ -870,6 +874,8 @@ public sealed record CombatantSnapshot(
     public double? LastTianleiTriggerAtSeconds { get; init; }
     /// <summary>血煞阵上次触发的战斗时钟秒；null 表示没有触发记录。</summary>
     public double? LastXueshaTriggerAtSeconds { get; init; }
+    /// <summary>镇岳玄阵受击反震上次触发的战斗时钟秒；null 表示没有触发记录。</summary>
+    public double? LastZhenyueTriggerAtSeconds { get; init; }
     /// <summary>闪身步上次触发的战斗时钟秒；null 表示没有触发记录。</summary>
     public double? LastShanshenbuTriggerAtSeconds { get; init; }
     /// <summary>上次造成普攻/伤害技能直伤的战斗时钟秒；null 表示开战以来尚未造成直伤。</summary>
@@ -898,6 +904,7 @@ public sealed record CombatantSnapshot(
             || (double.IsFinite(RespawnWaitingUntilSeconds.Value) && RespawnWaitingUntilSeconds.Value >= 0))
         && (LastTianleiTriggerAtSeconds is not { } tianlei || (double.IsFinite(tianlei) && tianlei >= 0))
         && (LastXueshaTriggerAtSeconds is not { } xuesha || (double.IsFinite(xuesha) && xuesha >= 0))
+        && (LastZhenyueTriggerAtSeconds is not { } zhenyue || (double.IsFinite(zhenyue) && zhenyue >= 0))
         && (LastShanshenbuTriggerAtSeconds is not { } shanshen || (double.IsFinite(shanshen) && shanshen >= 0))
         && (LastDirectDamageAtSeconds is not { } lastDmg || (double.IsFinite(lastDmg) && lastDmg >= 0))
         && (LastEleiTriggerAtSeconds is not { } elei || (double.IsFinite(elei) && elei >= 0))
@@ -1366,6 +1373,7 @@ public sealed class CombatEncounterState
             Shield = state.Shield,
             LastTianleiTriggerAtSeconds = state.LastTianleiTriggerAtSeconds >= 0 ? state.LastTianleiTriggerAtSeconds : null,
             LastXueshaTriggerAtSeconds = state.LastXueshaTriggerAtSeconds >= 0 ? state.LastXueshaTriggerAtSeconds : null,
+            LastZhenyueTriggerAtSeconds = state.LastZhenyueTriggerAtSeconds >= 0 ? state.LastZhenyueTriggerAtSeconds : null,
             LastShanshenbuTriggerAtSeconds = state.LastShanshenbuTriggerAtSeconds >= 0 ? state.LastShanshenbuTriggerAtSeconds : null,
             LastDirectDamageAtSeconds = state.LastDirectDamageAtSeconds >= 0 ? state.LastDirectDamageAtSeconds : null,
             LastEleiTriggerAtSeconds = state.LastEleiTriggerAtSeconds >= 0 ? state.LastEleiTriggerAtSeconds : null,
@@ -1406,6 +1414,7 @@ public sealed class CombatEncounterState
         state.SkillCastCount = snapshot.SkillCastCount;
         state.LastTianleiTriggerAtSeconds = snapshot.LastTianleiTriggerAtSeconds ?? -1;
         state.LastXueshaTriggerAtSeconds = snapshot.LastXueshaTriggerAtSeconds ?? -1;
+        state.LastZhenyueTriggerAtSeconds = snapshot.LastZhenyueTriggerAtSeconds ?? -1;
         state.LastShanshenbuTriggerAtSeconds = snapshot.LastShanshenbuTriggerAtSeconds ?? -1;
         state.LastDirectDamageAtSeconds = snapshot.LastDirectDamageAtSeconds ?? -1;
         state.LastEleiTriggerAtSeconds = snapshot.LastEleiTriggerAtSeconds ?? -1;

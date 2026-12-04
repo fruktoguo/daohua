@@ -266,6 +266,46 @@ public sealed class FrontendContractTests
         Assert.Equal(t5Stats.MaxHitpoints, attrMaxHp);
     }
 
+    /// <summary>藏锋待机复查边界必须以 idle 投影，普攻与技能吟唱类别不得被混淆。</summary>
+    [Fact]
+    public void ExpeditionProjection_MarksCangfengIdleInsteadOfBasicAttack()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var cangfeng = new CombatTraitState([CombatTraitRules.CangfengTraitId]);
+        var enemyId = "enemy.wood-spirit";
+        var expedition = new CombatExpeditionState(
+            "encounter.qi-beast", CombatExpeditionPhase.Combat, 0, 0, 123456L,
+            100, 100, 2, 0, 10, 100, CombatOutcome.Running, 1,
+            [
+                new ExpeditionEnemyState(enemyId,
+                    new CombatantSnapshot(100, 10, 2, 0, 10, PendingSkillIndex: -1) { Traits = cangfeng }),
+                new ExpeditionEnemyState(enemyId,
+                    new CombatantSnapshot(100, 10, 2, 0, 10, PendingSkillIndex: -1)),
+                new ExpeditionEnemyState(enemyId,
+                    new CombatantSnapshot(100, 10, 2, 0, 10, PendingSkillIndex: 0) { Traits = cangfeng })
+            ])
+        {
+            PlayerState = new CombatantSnapshot(100, 100, 2, 0, 100, PendingSkillIndex: -1) { Traits = cangfeng }
+        };
+        var action = new QueuedActionState(
+            Guid.NewGuid(),
+            new ActionIntent(new ActionId("combat.hunt-qi-beast"), -1),
+            DateTimeOffset.UtcNow,
+            ActionQueueStatus.Running,
+            0, -1, 0,
+            expedition);
+
+        var projected = ProtocolSnapshotMapper.ToActionQueueSection([action], catalog);
+        var json = JsonSerializer.Serialize(projected, ProtocolJson.Options);
+        using var doc = JsonDocument.Parse(json);
+        var expElem = doc.RootElement[0].GetProperty("expedition");
+        Assert.Equal("idle", expElem.GetProperty("playerPendingActionKind").GetString());
+        var enemies = expElem.GetProperty("enemies");
+        Assert.Equal("idle", enemies[0].GetProperty("pendingActionKind").GetString());
+        Assert.Equal("attack", enemies[1].GetProperty("pendingActionKind").GetString());
+        Assert.Equal("cast", enemies[2].GetProperty("pendingActionKind").GetString());
+    }
+
     /// <summary>行动队列中的斗法回放必须投影 viewerIsInitiator 与 forfeited 标记，避免客户端误判胜负与认输状态。</summary>
     [Fact]
     public void ToActionQueueSection_ProjectsDuelViewerIsInitiatorAndForfeited()

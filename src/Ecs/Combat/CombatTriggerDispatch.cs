@@ -72,7 +72,9 @@ public sealed class InlineCombatTriggerSink : ICombatTriggerSink
         trigger.Events[trigger.MainEventIndex] = trigger.Events[trigger.MainEventIndex] with
         {
             AttackerManapointsAfter = context.Attacker.Manapoints,
-            TargetManapointsAfter = context.Target.Manapoints
+            TargetManapointsAfter = context.Target.Manapoints,
+            AttackerShieldAfter = context.Attacker.Shield,
+            TargetShieldAfter = context.Target.Shield
         };
         if (context.DerivedEvents is { } derived)
         {

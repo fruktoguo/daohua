@@ -569,13 +569,13 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                   <div className="wasm-sim-state">
                     {(member.buffs ?? []).map((b, i) => (
                       <span key={`b${i}`} className="wasm-sim-tag">
-                        <ItemIcon itemId={b.sourceItemId ?? b.buffId} />{resolveLocalizedEntityName(t, 'buff', b.buffId, b.name)}×{formatNumber(b.stacks, { showDecimals: false })}{' '}
+                        {b.sourceItemId && <ItemIcon itemId={b.sourceItemId} />}{resolveLocalizedEntityName(t, 'buff', b.buffId, b.name)}×{formatNumber(b.stacks, { showDecimals: false })}{' '}
                         {Math.max(0, b.expiresAtUnixSeconds - member.capturedAtUnixSeconds).toFixed(1)}s
                       </span>
                     ))}
                     {(member.combatBuffCarry ?? []).map((b, i) => (
                       <span key={`c${i}`} className="wasm-sim-tag">
-                        <ItemIcon itemId={b.buffId} />{resolveLocalizedEntityName(t, 'buff', b.buffId, b.name)}×{formatNumber(b.stacks, { showDecimals: false })} {b.remainingSeconds.toFixed(1)}s
+                        {resolveLocalizedEntityName(t, 'buff', b.buffId, b.name)}×{formatNumber(b.stacks, { showDecimals: false })} {b.remainingSeconds.toFixed(1)}s
                       </span>
                     ))}
                     {(member.combatSkills?.cooldowns ?? []).map((c, i) => (
@@ -1191,9 +1191,9 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                         definition: def,
                       } : slot.itemId ? {
                         itemId: slot.itemId,
-                        name: slot.itemId,
+                        name: resolveAssetName(t, slot.itemId),
                         description: '',
-                        category: 'consumable',
+                        category: resolveItemCategoryLabel('consumable', t),
                         tier: 1,
                         amount: 1,
                       } : null

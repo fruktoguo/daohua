@@ -2,7 +2,7 @@ import { memo, type ReactNode, useCallback } from 'react'
 import { calculateRealmInfo, ENHANCE_MAX_LEVEL, getTraitLevelScale } from '../game/combatConstants'
 import { describeAbility, formatAbilityCategory, formatInteger, formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
-import { readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
+import { isExternalLocaleActive, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
 import { calculateEquipmentSellPrice, findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemMetadata, resolveDefaultEquipmentDefinition, resolveDefaultItemDefinition, resolveEquipmentBaseSellPrice, resolveItemCategoryLabel, resolveItemGrade, resolveItemMetadata, resolveItemSubCategory, resolveProtectionUnitPrice, type ItemMetadata, type ItemRarity } from '../game/ids'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import { getT, useT } from '../i18n'
@@ -156,7 +156,9 @@ function ItemTooltipCardContent({
         category: subCategoryLabel,
         tier: itemDef.tier ?? baseMetadata.tier,
         level: itemDef.level ?? baseMetadata.level ?? 1,
-        description: itemDef.description || baseMetadata.description,
+        description: isExternalLocaleActive()
+          ? (baseMetadata.description || itemDef.description)
+          : (itemDef.description || baseMetadata.description),
       }
     : eqDef
     ? {
@@ -466,6 +468,19 @@ export function describeItemEffects(definition?: ItemDefinition): ReactNode[] {
       />
     )
   }
+  if (definition.shieldMaxHpRatio && definition.shieldMaxHpRatio > 0) {
+    lines.push(
+      <PillBonusLabel
+        key="item-shield-max-hp"
+        icon={<StatGlyph glyph="armor" size={14.5} />}
+        label={t('market.effect.shieldMaxHp')}
+        tone="gold"
+        value={t('market.effect.shieldMaxHpValue', {
+          percent: Math.round(definition.shieldMaxHpRatio * 100),
+        })}
+      />
+    )
+  }
   // 持续/技艺增益属性
   if (definition.techniqueSpeedRatio && definition.techniqueSpeedRatio > 0) {
     lines.push(
@@ -535,21 +550,22 @@ export function describeItemEffects(definition?: ItemDefinition): ReactNode[] {
     const strike = definition.strike
     const strikeHpDamageRatio = strike.hitpointDamageRatio ?? 0
     if ((strike.physicalAttackRatio ?? 0) > 0 || (strike.flatDamage ?? 0) > 0 || strikeHpDamageRatio > 0) {
+      const hasFlat = (strike.flatDamage ?? 0) > 0
+      const adStr = formatNumber((strike.physicalAttackRatio ?? 0) * 100 * talismanScale, { maxDecimals: 1 })
+      const flatStr = formatNumber((strike.flatDamage ?? 0) * talismanScale, { maxDecimals: 1 })
+      const hpStr = formatNumber(strikeHpDamageRatio * 100 * talismanScale, { maxDecimals: 1 })
       lines.push(
         <PillBonusLabel
           key="item-strike"
           label={t('market.effect.strikePhysDamage', { element: t(`combat.encounter.element.${strike.element}`) })}
           tone="crimson"
           value={strikeHpDamageRatio > 0
-            ? t('market.effect.strikePhysDamageFormulaHp', {
-              ad: formatNumber((strike.physicalAttackRatio ?? 0) * 100 * talismanScale, { maxDecimals: 1 }),
-              flat: formatNumber((strike.flatDamage ?? 0) * talismanScale, { maxDecimals: 1 }),
-              hp: formatNumber(strikeHpDamageRatio * 100 * talismanScale, { maxDecimals: 1 }),
-            })
-            : t('market.effect.strikePhysDamageFormula', {
-              ad: formatNumber((strike.physicalAttackRatio ?? 0) * 100 * talismanScale, { maxDecimals: 1 }),
-              flat: formatNumber((strike.flatDamage ?? 0) * talismanScale, { maxDecimals: 1 }),
-            })}
+            ? (hasFlat
+                ? t('market.effect.strikePhysDamageFormulaHp', { ad: adStr, flat: flatStr, hp: hpStr })
+                : t('market.effect.strikePhysDamageFormulaHpNoFlat', { ad: adStr, hp: hpStr }))
+            : (hasFlat
+                ? t('market.effect.strikePhysDamageFormula', { ad: adStr, flat: flatStr })
+                : t('market.effect.strikePhysDamageFormulaNoFlat', { ad: adStr }))}
         />,
       )
     } else if (strike.manaDamageRatio > 0 || strike.spellAttackRatio > 0) {
@@ -707,8 +723,106 @@ export function describeItemEffects(definition?: ItemDefinition): ReactNode[] {
         value={t('market.effect.xueshaCostValue')}
       />,
     )
-  } else if (definition.itemId === 'item.mizong-formation-disk' || definition.itemId === 'item.juling-formation-disk') {
-    // 迷踪阵盘与聚灵阵盘的属性增益由侧边 Aside 卡片展示，主卡片仅标记布阵范围
+  } else if (definition.itemId === 'item.gengjin-formation-disk') {
+    lines.push(
+      <PillBonusLabel
+        key="item-formation-scope"
+        icon={<StatGlyph glyph="realm" size={14.5} />}
+        label={t('market.effect.badgeFormationScope')}
+        tone="gold"
+        value={t('market.effect.formationScopePersonal')}
+      />,
+      <PillBonusLabel
+        key="item-gengjin-trigger"
+        icon={<StatGlyph glyph="crit" size={14.5} />}
+        label={t('market.effect.badgeGengjinTrigger')}
+        tone="gold"
+        value={t('market.effect.gengjinTriggerValue')}
+      />,
+      <PillBonusLabel
+        key="item-gengjin-damage"
+        icon={<StatGlyph glyph="phys-damage" size={14.5} />}
+        label={t('market.effect.badgeGengjinDamage')}
+        tone="gold"
+        value={t('market.effect.gengjinDamageFormula')}
+      />,
+      <PillBonusLabel
+        key="item-gengjin-cost"
+        icon={<StatGlyph glyph="mp-regen" size={14.5} />}
+        label={t('market.effect.badgeGengjinCost')}
+        tone="crimson"
+        value={t('market.effect.gengjinCostValue')}
+      />,
+    )
+  } else if (definition.itemId === 'item.fentian-formation-disk') {
+    lines.push(
+      <PillBonusLabel
+        key="item-formation-scope"
+        icon={<StatGlyph glyph="realm" size={14.5} />}
+        label={t('market.effect.badgeFormationScope')}
+        tone="gold"
+        value={t('market.effect.formationScopePersonal')}
+      />,
+      <PillBonusLabel
+        key="item-fentian-trigger"
+        icon={<StatGlyph glyph="crit" size={14.5} />}
+        label={t('market.effect.badgeFentianTrigger')}
+        tone="crimson"
+        value={t('market.effect.fentianTriggerValue')}
+      />,
+      <PillBonusLabel
+        key="item-fentian-damage"
+        icon={<StatGlyph glyph="spell-damage" size={14.5} />}
+        label={t('market.effect.badgeFentianDamage')}
+        tone="crimson"
+        value={t('market.effect.fentianDamageFormula')}
+      />,
+      <PillBonusLabel
+        key="item-fentian-cost"
+        icon={<StatGlyph glyph="mp-regen" size={14.5} />}
+        label={t('market.effect.badgeFentianCost')}
+        tone="crimson"
+        value={t('market.effect.fentianCostValue')}
+      />,
+    )
+  } else if (definition.itemId === 'item.zhenyue-formation-disk') {
+    lines.push(
+      <PillBonusLabel
+        key="item-formation-scope"
+        icon={<StatGlyph glyph="realm" size={14.5} />}
+        label={t('market.effect.badgeFormationScope')}
+        tone="gold"
+        value={t('market.effect.formationScopePersonal')}
+      />,
+      <PillBonusLabel
+        key="item-zhenyue-shield"
+        icon={<StatGlyph glyph="armor" size={14.5} />}
+        label={t('market.effect.badgeZhenyueShield')}
+        tone="gold"
+        value={t('market.effect.zhenyueShieldValue')}
+      />,
+      <PillBonusLabel
+        key="item-zhenyue-counter"
+        icon={<StatGlyph glyph="phys-damage" size={14.5} />}
+        label={t('market.effect.badgeZhenyueCounter')}
+        tone="amber"
+        value={t('market.effect.zhenyueCounterFormula')}
+      />,
+      <PillBonusLabel
+        key="item-zhenyue-cost"
+        icon={<StatGlyph glyph="mp-regen" size={14.5} />}
+        label={t('market.effect.badgeZhenyueCost')}
+        tone="crimson"
+        value={t('market.effect.zhenyueCostValue')}
+      />,
+    )
+  } else if (
+    definition.itemId === 'item.mizong-formation-disk' ||
+    definition.itemId === 'item.juling-formation-disk' ||
+    definition.itemId === 'item.jingang-formation-disk' ||
+    definition.itemId === 'item.pojun-formation-disk'
+  ) {
+    // 团队光环阵盘的属性增益由侧边 Aside 卡片展示，主卡片仅标记布阵范围
     lines.push(
       <PillBonusLabel
         key="item-formation-scope"
@@ -779,8 +893,9 @@ function describeManualEffects(
   const allAbilities = abilities.length > 0 ? abilities : useGameStore.getState().abilities
   const itemDef = useGameStore.getState().items.find(i => i.itemId === itemId)
   const fallbackName = itemDef?.name ? itemDef.name.replace(/^《|秘籍》|·残卷》|》$/g, '') : slug
-  const abilityName = findAbilityInCatalog(allAbilities, `ability.${slug}`)?.name ?? fallbackName
-  const bookTitle = `《${abilityName}》`
+  const abilityDef = findAbilityInCatalog(allAbilities, `ability.${slug}`)
+  const abilityName = resolveLocalizedEntityName(t, 'ability', `ability.${slug}`, abilityDef?.name, fallbackName)
+  const bookTitle = isExternalLocaleActive() ? `"${abilityName}"` : `《${abilityName}》`
   if (isTome) {
     return [
       <PillBonusLabel
@@ -931,6 +1046,11 @@ export function describeBuffEffectLines(buff: {
       'formation.xuesha': 'market.effect.knownXuesha',
       'formation.mizong': 'market.effect.knownMizong',
       'formation.juling': 'market.effect.knownJuling',
+      'formation.jingang': 'market.effect.knownJingang',
+      'formation.gengjin': 'market.effect.knownGengjin',
+      'formation.pojun': 'market.effect.knownPojun',
+      'formation.fentian': 'market.effect.knownFentian',
+      'formation.zhenyue': 'market.effect.knownZhenyue',
     }
     const knownKey = KNOWN_BUFF_EFFECT_KEYS[buff.buffId]
     if (knownKey) {
@@ -1177,6 +1297,90 @@ export function extractBuffBonusItems(buff: {
       },
     ]
   }
+  if (buff.buffId === 'formation.gengjin') {
+    return [
+      {
+        glyph: 'realm',
+        label: t('market.effect.badgeFormationScope'),
+        tone: 'gold',
+        value: t('market.effect.formationScopePersonal'),
+      },
+      {
+        glyph: 'crit',
+        label: t('market.effect.badgeGengjinTrigger'),
+        tone: 'gold',
+        value: t('market.effect.gengjinTriggerValue'),
+      },
+      {
+        glyph: 'phys-damage',
+        label: t('market.effect.badgeGengjinDamage'),
+        tone: 'gold',
+        value: t('market.effect.gengjinDamageFormula'),
+      },
+      {
+        glyph: 'mp-regen',
+        label: t('market.effect.badgeGengjinCost'),
+        tone: 'crimson',
+        value: t('market.effect.gengjinCostValue'),
+      },
+    ]
+  }
+  if (buff.buffId === 'formation.fentian') {
+    return [
+      {
+        glyph: 'realm',
+        label: t('market.effect.badgeFormationScope'),
+        tone: 'gold',
+        value: t('market.effect.formationScopePersonal'),
+      },
+      {
+        glyph: 'crit',
+        label: t('market.effect.badgeFentianTrigger'),
+        tone: 'crimson',
+        value: t('market.effect.fentianTriggerValue'),
+      },
+      {
+        glyph: 'spell-damage',
+        label: t('market.effect.badgeFentianDamage'),
+        tone: 'crimson',
+        value: t('market.effect.fentianDamageFormula'),
+      },
+      {
+        glyph: 'mp-regen',
+        label: t('market.effect.badgeFentianCost'),
+        tone: 'crimson',
+        value: t('market.effect.fentianCostValue'),
+      },
+    ]
+  }
+  if (buff.buffId === 'formation.zhenyue') {
+    return [
+      {
+        glyph: 'realm',
+        label: t('market.effect.badgeFormationScope'),
+        tone: 'gold',
+        value: t('market.effect.formationScopePersonal'),
+      },
+      {
+        glyph: 'armor',
+        label: t('market.effect.badgeZhenyueShield'),
+        tone: 'gold',
+        value: t('market.effect.zhenyueShieldValue'),
+      },
+      {
+        glyph: 'phys-damage',
+        label: t('market.effect.badgeZhenyueCounter'),
+        tone: 'amber',
+        value: t('market.effect.zhenyueCounterFormula'),
+      },
+      {
+        glyph: 'mp-regen',
+        label: t('market.effect.badgeZhenyueCost'),
+        tone: 'crimson',
+        value: t('market.effect.zhenyueCostValue'),
+      },
+    ]
+  }
   if (buff.buffId === 'formation.juling') {
     return [
       {
@@ -1256,7 +1460,7 @@ export function extractBuffBonusItems(buff: {
         value: t('market.effect.xuyiStackSourceValue'),
       },
       {
-        glyph: 'break-power',
+        glyph: 'parry-break',
         label: t('market.effect.badgeXuyiBurstTrigger'),
         tone: 'purple',
         value: t('market.effect.xuyiBurstTriggerValue'),
@@ -1479,6 +1683,46 @@ export function resolveEquipmentPassiveAsideCards(equipmentId: string): Floating
           durationSeconds: 10,
           refreshOnStack: true,
           items: jianyiItems,
+        }),
+      ]
+    }
+    case 'equipment.cangwu-tianshu-staff': {
+      const tianshuName = t('combat.trigger.buff.tianshu')
+      const tianshuItems = extractBuffBonusItems({
+        buffId: 'buff.tianshu',
+        name: tianshuName,
+        effects: [{ channel: 'skillBonusPoints', value: 5 }],
+        stacks: 1,
+        isPerStack: true,
+      })
+      return [
+        createBonusAsideCard({
+          id: 'aside-eq-passive-xuanshu',
+          mark: t('market.aside.equipmentPassive'),
+          title: t('market.effect.passiveXuanshuTitle'),
+          subtitle: t('market.aside.maxStacks', { stacks: 10 }),
+          tone: 'purple',
+          items: [
+            {
+              glyph: 'spell-atk',
+              label: t('market.effect.badgeTriggerCondition'),
+              tone: 'indigo',
+              value: t('market.effect.passiveXuanshuTrigger'),
+            },
+            {
+              glyph: 'skill-bonus',
+              label: t('market.effect.badgeXuanshuGrant'),
+              tone: 'gold',
+              value: t('market.effect.passiveXuanshuGrant'),
+            },
+          ],
+        }),
+        createStandaloneBuffAsideCard({
+          id: 'aside-eq-buff-tianshu',
+          name: tianshuName,
+          kind: 'buff',
+          subtitle: t('game.abilityAside.permanentInCombat'),
+          items: tianshuItems,
         }),
       ]
     }
@@ -1714,7 +1958,7 @@ export function resolveItemAsideCards(
       createBonusAsideCard({
         id: `aside-cultivation-${definition.itemId}`,
         mark: t('market.aside.buff'),
-        title: definition.name || fallbackName || t('market.aside.buff'),
+        title: fallbackName || definition.name || t('market.aside.buff'),
         subtitle: durationSubtitle,
         tone: 'qi',
         items,
@@ -1736,7 +1980,7 @@ export function resolveItemAsideCards(
       createBonusAsideCard({
         id: `aside-gathering-${definition.itemId}`,
         mark: t('market.aside.buff'),
-        title: definition.name || fallbackName || t('market.aside.buff'),
+        title: fallbackName || definition.name || t('market.aside.buff'),
         subtitle: durationSubtitle,
         tone: 'jade',
         items,
@@ -1758,7 +2002,7 @@ export function resolveItemAsideCards(
       createBonusAsideCard({
         id: `aside-alchemy-${definition.itemId}`,
         mark: t('market.aside.buff'),
-        title: definition.name || fallbackName || t('market.aside.buff'),
+        title: fallbackName || definition.name || t('market.aside.buff'),
         subtitle: durationSubtitle,
         tone: 'gold',
         items,
@@ -1780,7 +2024,7 @@ export function resolveItemAsideCards(
       createBonusAsideCard({
         id: `aside-technique-${definition.itemId}`,
         mark: t('market.aside.buff'),
-        title: definition.name || fallbackName || t('market.aside.buff'),
+        title: fallbackName || definition.name || t('market.aside.buff'),
         subtitle: durationSubtitle,
         tone: 'gold',
         items,
@@ -1802,7 +2046,7 @@ export function resolveItemAsideCards(
       createBonusAsideCard({
         id: `aside-enhancement-${definition.itemId}`,
         mark: t('market.aside.buff'),
-        title: definition.name || fallbackName || t('market.aside.buff'),
+        title: fallbackName || definition.name || t('market.aside.buff'),
         subtitle: durationSubtitle,
         tone: 'gold',
         items,
@@ -1812,8 +2056,14 @@ export function resolveItemAsideCards(
 
   // 4. 战斗丹药与阵法附带的 Buff 效果 (如止血散、顺气丸、迷踪阵、神行符、隐身符)
   for (const buff of definition.buffEffects ?? []) {
-    // 天雷阵盘与血煞阵盘机制已在主卡片自身内部完整展示，不在此生成右侧增益副气泡
-    if (buff.buffId === 'formation.tianlei' || buff.buffId === 'formation.xuesha') {
+    // 杀伐奇阵盘机制已在主卡片自身内部完整展示，不在此生成右侧增益副气泡
+    if (
+      buff.buffId === 'formation.tianlei' ||
+      buff.buffId === 'formation.xuesha' ||
+      buff.buffId === 'formation.gengjin' ||
+      buff.buffId === 'formation.fentian' ||
+      buff.buffId === 'formation.zhenyue'
+    ) {
       continue
     }
     // 配表 Buff 定义为平铺键规格：转换为通道载荷后走统一注册表解析。
@@ -1923,14 +2173,18 @@ export function resolveManualAsideCard(
   const categoryLabel = formatAbilityCategory(ability.category, ability.element)
   const subtitle = styleLabel ? `${styleLabel} · ${categoryLabel}` : categoryLabel
 
-  const bonusElements = abilityInfo.bonuses?.map((bonus) => (
-    <PillBonusLabel
-      key={bonus.key}
-      label={bonus.label}
-      tone={bonus.tone as PillTone}
-      value={bonus.value}
-    />
-  )) ?? []
+  const bonusElements = abilityInfo.bonuses?.map((bonus) => {
+    const glyph = resolveStatGlyph(bonus.key) ?? resolveStatGlyph(bonus.label)
+    return (
+      <PillBonusLabel
+        key={bonus.key}
+        icon={glyph ? <StatGlyph glyph={glyph} size={14.5} /> : undefined}
+        label={bonus.label}
+        tone={bonus.tone as PillTone}
+        value={bonus.value}
+      />
+    )
+  }) ?? []
 
   const lines = [
     ...abilityInfo.lines,
@@ -2206,7 +2460,12 @@ export function extractEquipmentBonusItems(
       if (point) {
         // 点数键（*Points）为百分比点数通道，与固定值同乘强化倍率（口径同服务端 PlayerAttributeResolver）。
         const scaled = val * enhanceScale
-        const effective = +(point.curve === 'nonlinear' ? scaled / (100 + Math.abs(scaled)) * 100 : scaled).toFixed(1)
+        const rawEffective = point.curve === 'nonlinear'
+          ? (scaled >= 0 ? (scaled / (100 + scaled)) * 100 : scaled)
+          : point.curve === 'linear'
+            ? (scaled >= 0 ? scaled : -(Math.abs(scaled) / (100 + Math.abs(scaled))) * 100)
+            : scaled
+        const effective = +rawEffective.toFixed(1)
         const isTemplate = point.label.startsWith('market.effect.')
         const glyph = resolveStatGlyph(key) ?? undefined
         const tone = (STAT_TONE_MAP[key] ?? STAT_TONE_MAP[key.replace(/Points$/, '')] ?? 'default') as PillTone

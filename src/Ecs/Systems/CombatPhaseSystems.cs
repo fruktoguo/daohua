@@ -82,6 +82,8 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                         if (at > 1e-9) unit.DecayBuffStacksPerSecond();
                     }
                 }
+                if (regenTick && at > 1e-9)
+                    CombatTriggerMath.TickPeriodicFormations(encounter, at, ref context.Events);
             }
             if (at >= CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9)
                 CombatEquipmentReactions.TickXingyun(encounter, at, ref context.Events);
@@ -183,6 +185,7 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                     var hpBefore = unit.Hitpoints;
                     unit.Hitpoints = Math.Max(1, unit.Hitpoints - unit.Stats.MaxHitpoints * 0.01);
                     xueshaUpkeep = hpBefore - unit.Hitpoints;
+                    if (xueshaUpkeep > 0) unit.SyncDerivedStacks();
                 }
             }
             if (recorder is not null && (totalHealed > 1e-9 || totalMpRestored > 1e-9 || tianleiUpkeep > 1e-9 || xueshaUpkeep > 1e-9))

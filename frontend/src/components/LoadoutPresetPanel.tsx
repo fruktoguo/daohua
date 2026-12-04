@@ -437,7 +437,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
           abilityLabel(index),
           id,
           anchor => setTarget({ kind: 'ability', index, anchor }),
-          id ? levelFor(id) : undefined,
+          id && !id.startsWith('item.') ? levelFor(id) : undefined,
           0,
           id && index > 0 ? id : undefined,
         ))}</div>

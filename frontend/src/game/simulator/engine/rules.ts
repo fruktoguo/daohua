@@ -157,6 +157,7 @@ export const BuffEffectChannel = {
   BreakPower: 27,
   DamageReflectPoints: 28,
   TalismanFormationDamageReductionPoints: 29,
+  SkillBonusPoints: 30,
 } as const
 export type BuffEffectChannel = (typeof BuffEffectChannel)[keyof typeof BuffEffectChannel]
 
@@ -207,6 +208,7 @@ export const BUFF_CHANNELS: readonly BuffEffectChannelInfo[] = [
   { channel: BuffEffectChannel.BreakPower, configKey: 'breakPower', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.DamageReflectPoints, configKey: 'damageReflectPoints', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.TalismanFormationDamageReductionPoints, configKey: 'talismanFormationDamageReductionPoints', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.SkillBonusPoints, configKey: 'skillBonusPoints', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
 ]
 
 export const BUFF_CHANNEL_BY_KEY = new Map<string, BuffEffectChannelInfo>(
@@ -746,6 +748,7 @@ export const BuffIds = {
   Shenxing: 'buff.shenxing',
   Jianjue: 'buff.jianjue',
   CantianJueyi: 'buff.cantian-jueyi',
+  Tianshu: 'buff.tianshu',
 } as const
 
 // ---------- 追忆副本核心装备机制被动规则（严格对应 Domain.Combat.CombatEquipmentRules） ----------
@@ -755,6 +758,7 @@ export const EquipmentIds = {
   GoldenApeCloak: 'equipment.golden-ape-cloak',
   StarfallCrown: 'equipment.starfall-crown',
   WuyinSpiritSword: 'equipment.wuyin-spirit-sword',
+  CangwuTianshuStaff: 'equipment.cangwu-tianshu-staff',
 } as const
 
 export const EquipmentPassives = {
@@ -763,6 +767,7 @@ export const EquipmentPassives = {
   Jianjue: 1 << 1,
   Xingyun: 1 << 2,
   QingmingJianyi: 1 << 3,
+  XuanshuYanfa: 1 << 4,
 } as const
 
 export const ELEI_COOLDOWN_SECONDS = 5.0
@@ -777,7 +782,9 @@ export const XINGYUN_AD_RATIO = 2.0
 export const XINGYUN_AP_RATIO = 1.0
 export const XINGYUN_BURN_AD_RATIO = 0.2
 export const XINGYUN_BURN_AP_RATIO = 0.1
-export const QINGMING_INITIAL_JIANYI_STACKS = 5
+export const QINGMING_INITIAL_JIANYI_STACKS = 2
+export const XUANSHU_MAX_STACKS = 10
+export const XUANSHU_PER_STACK_SKILL_BONUS_POINTS = 5.0
 
 export function passiveOfEquipment(itemId: string | null | undefined): number {
   switch (itemId) {
@@ -789,6 +796,8 @@ export function passiveOfEquipment(itemId: string | null | undefined): number {
       return EquipmentPassives.Xingyun
     case EquipmentIds.WuyinSpiritSword:
       return EquipmentPassives.QingmingJianyi
+    case EquipmentIds.CangwuTianshuStaff:
+      return EquipmentPassives.XuanshuYanfa
     default:
       return EquipmentPassives.None
   }

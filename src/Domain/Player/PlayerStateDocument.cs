@@ -769,6 +769,9 @@ public sealed partial class PlayerAggregate
         Resources.RegenCarrySeconds = restored.Resources.RegenCarrySeconds;
         Combat.Skills = restored.Combat.Skills;
         Combat.Buffs = restored.Combat.Buffs;
+        Combat.TalismanCooldowns.Clear();
+        foreach (var (talismanId, cdUntil) in restored.Combat.TalismanCooldowns)
+            Combat.TalismanCooldowns[talismanId] = cdUntil;
         Buffs.Active.Clear();
         Buffs.Active.AddRange(restored.Buffs.Active);
         Loadout.EquippedInstances.Clear();

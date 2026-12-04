@@ -65,6 +65,9 @@
         "encounterIds": [
           "encounter.tianshu-terrace"
         ],
+        "dungeonIds": [
+          "dungeon.cangwu-tianshu-ruin"
+        ],
         "buildableTemplate": "all"
       }
     ],

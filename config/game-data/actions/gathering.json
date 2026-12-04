@@ -289,6 +289,33 @@
     ]
   },
   {
+    "id": "explore.gather-wuling-grass",
+    "name": "采摘 雾灵草",
+    "description": "在泽畔荒径与迷雾泽心的寒雾浅滩间采摘灵气充沛的雾灵草。",
+    "type": "exploration",
+    "technique": "gathering",
+    "level": 30,
+    "durationSeconds": 10,
+    "availableNodeIds": [
+      "node.mist-edge",
+      "node.mist-heart"
+    ],
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.wuling-grass",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "agility"
+      }
+    ]
+  },
+  {
     "id": "explore.mine-xuanyu-ore",
     "name": "开采 玄玉原石",
     "description": "在苍梧玄墟西麓的玄玉灵矿开采温润厚重的玄玉原石。",

@@ -631,6 +631,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             player.RemoveComponent<ThreatOnTakenComponent>();
             player.RemoveComponent<FormationReactiveStrikeComponent>();
             player.RemoveComponent<TraitReactionComponent>();
+            player.RemoveComponent<EquipmentReactionComponent>();
             player.RemoveComponent<CombatTriggerInboxComponent>();
             player.RemoveComponent<SkillStateComponent>();
             player.RemoveComponent<BuffComponent>();

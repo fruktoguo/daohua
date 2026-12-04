@@ -82,14 +82,13 @@
   {
     "id": "talisman.draw-jian",
     "name": "血剑符",
-    "description": "以灵松晶配古旧残魄灵符承载锋锐杀意，取自身精血为引，将凌厉庚金剑芒封入寸纸之中。",
+    "description": "以百炼铁精粉为墨、取自身精血为引，将凌厉庚金剑芒封入寸纸之中。",
     "type": "alchemy",
     "technique": "talisman",
     "executionKind": "timed",
-    "durationSeconds": 26,
+    "durationSeconds": 20,
     "inputs": {
-      "item.spirit-pine-crystal": 3,
-      "item.soul-talisman": 1
+      "item.refined-iron": 3
     },
     "yields": [
       {
@@ -150,6 +149,90 @@
         "kind": "item",
         "per": "repeat",
         "id": "item.yinshen-talisman",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "talisman.draw-jingtao",
+    "name": "惊涛符",
+    "description": "以青冥木晶与古旧残魄灵符引聚大泽水灵，笔走龙蛇绘就横扫群敌的水行惊涛灵符。",
+    "type": "alchemy",
+    "technique": "talisman",
+    "executionKind": "timed",
+    "level": 30,
+    "durationSeconds": 32,
+    "inputs": {
+      "item.qingming-wood-crystal": 3,
+      "item.soul-talisman": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.jingtao-talisman",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "talisman.draw-xuandun",
+    "name": "玄盾符",
+    "description": "研寒玄铁精佐兽牙灵粉入墨勾纹，成符激发即可于身周化生厚重玄罡护盾。",
+    "type": "alchemy",
+    "technique": "talisman",
+    "executionKind": "timed",
+    "level": 30,
+    "durationSeconds": 32,
+    "inputs": {
+      "item.refined-hanxuan-iron": 3,
+      "item.beast-fang": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.xuandun-talisman",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "talisman.draw-pogang",
+    "name": "破罡符",
+    "description": "取青冥木晶合炽烈火羽绘成裂罡符敕，祭出震散群敌双抗与护体减伤。",
+    "type": "alchemy",
+    "technique": "talisman",
+    "executionKind": "timed",
+    "level": 30,
+    "durationSeconds": 32,
+    "inputs": {
+      "item.qingming-wood-crystal": 3,
+      "item.fire-feather": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.pogang-talisman",
         "amount": 1
       },
       {

@@ -108,6 +108,11 @@ export interface CombatantSnapshot {
   respawnWaitingUntilSeconds: number | null
   traits: string[]
   traitLevels: Record<string, number> | null
+  lastTianleiTriggerAtSeconds?: number | null
+  lastXueshaTriggerAtSeconds?: number | null
+  lastZhenyueTriggerAtSeconds?: number | null
+  lastShanshenbuTriggerAtSeconds?: number | null
+  lastDirectDamageAtSeconds?: number | null
   lastEleiTriggerAtSeconds?: number | null
   starfallTriggered?: boolean
 }
@@ -185,6 +190,7 @@ export class CombatantState {
   skillCastCount = 0
   lastTianleiTriggerAtSeconds = -1
   lastXueshaTriggerAtSeconds = -1
+  lastZhenyueTriggerAtSeconds = -1
   lastShanshenbuTriggerAtSeconds = -1
   lastDirectDamageAtSeconds = -1
   lastEleiTriggerAtSeconds = -1
@@ -387,6 +393,8 @@ export class CombatantState {
         this.stats.criticalDamagePoints + totals[BuffEffectChannel.CriticalDamagePoints],
       basicAttackBonusPoints:
         this.stats.basicAttackBonusPoints + totals[BuffEffectChannel.BasicAttackBonusPoints],
+      skillBonusPoints:
+        this.stats.skillBonusPoints + totals[BuffEffectChannel.SkillBonusPoints],
       breakPower: Math.max(0, this.stats.breakPower + totals[BuffEffectChannel.BreakPower]),
       effects: {
         ...this.stats.effects,
@@ -427,6 +435,8 @@ export class CombatantState {
       traits: this.traits,
       traitLevels: this.traitLevels,
     }
+    if (this.hitpoints > stats.maxHitpoints) this.hitpoints = stats.maxHitpoints
+    if (this.manapoints > stats.maxManapoints) this.manapoints = stats.maxManapoints
     this.invalidateBuffAggregates()
   }
 
@@ -1322,6 +1332,16 @@ export class CombatEncounterState {
         : null,
       traits: [...state.traits],
       traitLevels: state.traitLevels ? { ...state.traitLevels } : null,
+      lastTianleiTriggerAtSeconds:
+        state.lastTianleiTriggerAtSeconds >= 0 ? state.lastTianleiTriggerAtSeconds : null,
+      lastXueshaTriggerAtSeconds:
+        state.lastXueshaTriggerAtSeconds >= 0 ? state.lastXueshaTriggerAtSeconds : null,
+      lastZhenyueTriggerAtSeconds:
+        state.lastZhenyueTriggerAtSeconds >= 0 ? state.lastZhenyueTriggerAtSeconds : null,
+      lastShanshenbuTriggerAtSeconds:
+        state.lastShanshenbuTriggerAtSeconds >= 0 ? state.lastShanshenbuTriggerAtSeconds : null,
+      lastDirectDamageAtSeconds:
+        state.lastDirectDamageAtSeconds >= 0 ? state.lastDirectDamageAtSeconds : null,
       lastEleiTriggerAtSeconds:
         state.lastEleiTriggerAtSeconds >= 0 ? state.lastEleiTriggerAtSeconds : null,
       starfallTriggered: state.starfallTriggered,
@@ -1336,7 +1356,7 @@ export class CombatEncounterState {
   ): void {
     state.hitpoints = Math.max(0, Math.min(snap.hitpoints, maxHitpoints))
     state.manapoints = Math.max(0, Math.min(snap.manapoints, maxManapoints))
-    state.shield = Math.max(0, snap.shield ?? 0)
+    state.shield = state.hitpoints <= 1e-12 ? 0 : Math.max(0, snap.shield ?? 0)
     state.nextAttackAtSeconds = snap.nextAttackAtSeconds
     state.attackCount = snap.attackCount
     state.threat = snap.threat
@@ -1357,6 +1377,11 @@ export class CombatEncounterState {
       state.skillCooldownUntil = null
     }
     state.skillCastCount = snap.skillCastCount
+    state.lastTianleiTriggerAtSeconds = snap.lastTianleiTriggerAtSeconds ?? -1
+    state.lastXueshaTriggerAtSeconds = snap.lastXueshaTriggerAtSeconds ?? -1
+    state.lastZhenyueTriggerAtSeconds = snap.lastZhenyueTriggerAtSeconds ?? -1
+    state.lastShanshenbuTriggerAtSeconds = snap.lastShanshenbuTriggerAtSeconds ?? -1
+    state.lastDirectDamageAtSeconds = snap.lastDirectDamageAtSeconds ?? -1
     state.lastEleiTriggerAtSeconds = snap.lastEleiTriggerAtSeconds ?? -1
     state.starfallTriggered = snap.starfallTriggered === true
     state.respawnAtSeconds = snap.respawnAtSeconds ?? Number.POSITIVE_INFINITY
@@ -1444,6 +1469,8 @@ export class CombatEncounterState {
     encounter.elapsedSeconds = elapsedSeconds
     encounter.outcome = outcome
     encounter.sequence = sequence
+    encounter.battleStartReactionsApplied = true
+    encounter.waveEndShieldsSettled = outcome !== CombatOutcome.Running
     encounter.initializeTraitListeners()
     return encounter
   }

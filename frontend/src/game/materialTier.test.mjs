@@ -36,6 +36,7 @@ const rareEquipmentIds = new Set([
   'equipment.golden-ape-cloak',
   'equipment.starfall-crown',
   'equipment.wuyin-spirit-sword',
+  'equipment.cangwu-tianshu-staff',
   'equipment.black-croc-shield',
   'equipment.guiche-crimson-fan',
   'equipment.dragon-pearl-pendant'

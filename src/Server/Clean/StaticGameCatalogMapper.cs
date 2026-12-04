@@ -46,6 +46,7 @@ public static class StaticGameCatalogMapper
             var hitpointRestore = hasConsumable ? ReadDouble(consumable, "hitpointRestore", 0) : 0;
             var hitpointRestoreRegenRatio = hasConsumable ? ReadDouble(consumable, "hitpointRestoreRegenRatio", 0) : 0;
             var manapointRestore = hasConsumable ? ReadDouble(consumable, "manapointRestore", 0) : 0;
+            var shieldMaxHpRatio = hasConsumable ? ReadDouble(consumable, "shieldMaxHpRatio", 0) : 0;
             // 出厂默认触发条件：玩家未配置该物品条件时的回退值；键存在即覆盖（含空数组），前端据此区分三态。
             var triggers = hasConsumable && consumable.TryGetProperty("triggers", out var triggerArray)
                 && triggerArray.ValueKind == JsonValueKind.Array
@@ -94,7 +95,18 @@ public static class StaticGameCatalogMapper
                     evasionPostRatio = ReadDouble(b, "evasionPostRatio", 0),
                     attackSpeedPoints = ReadDouble(b, "attackSpeedPoints", 0),
                     actionSpeedPoints = ReadDouble(b, "actionSpeedPoints", 0),
+                    damageBonusPoints = ReadDouble(b, "damageBonusPoints", 0),
                     damageAbsorptionPoints = ReadDouble(b, "damageAbsorptionPoints", 0),
+                    criticalDamagePoints = ReadDouble(b, "criticalDamagePoints", 0),
+                    healingBonusPoints = ReadDouble(b, "healingBonusPoints", 0),
+                    basicAttackBonusPoints = ReadDouble(b, "basicAttackBonusPoints", 0),
+                    skillBonusPoints = ReadDouble(b, "skillBonusPoints", 0),
+                    resistancePoints = ReadDouble(b, "resistancePoints", 0),
+                    breakPower = ReadDouble(b, "breakPower", 0),
+                    damageReflectPoints = ReadDouble(b, "damageReflectPoints", 0),
+                    talismanFormationDamageReductionPoints = ReadDouble(b, "talismanFormationDamageReductionPoints", 0),
+                    defensePostRatio = ReadDouble(b, "defensePostRatio", 0),
+                    magicResistancePostRatio = ReadDouble(b, "magicResistancePostRatio", 0),
                     threatPoints = ReadDouble(b, "threatPoints", 0)
                 }).ToArray()
                 : [];
@@ -126,6 +138,7 @@ public static class StaticGameCatalogMapper
                 hitpointRestore,
                 hitpointRestoreRegenRatio,
                 manapointRestore,
+                shieldMaxHpRatio,
                 durable,
                 strike,
                 triggers,

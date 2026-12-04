@@ -366,6 +366,12 @@ static void ValidateReferences(string directory)
                         && double.IsFinite(hpRegenRestoreRatio.GetDouble())
                         && hpRegenRestoreRatio.GetDouble() >= 0),
                 $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 hitpointRestoreRegenRatio 必须为非负有限数。");
+            var shieldMaxHpRatio = Property(consumable, "shieldMaxHpRatio");
+            Require(shieldMaxHpRatio.ValueKind == JsonValueKind.Undefined
+                    || (shieldMaxHpRatio.ValueKind == JsonValueKind.Number
+                        && double.IsFinite(shieldMaxHpRatio.GetDouble())
+                        && shieldMaxHpRatio.GetDouble() >= 0),
+                $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 shieldMaxHpRatio 必须为非负有限数。");
             foreach (var bar in StringArray(consumable, "usableInActionTypes"))
                 Require(AutoUseBarVocabulary().Contains(bar),
                     $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 usableInActionTypes.{bar} 不是合法物品栏域。");
@@ -651,7 +657,7 @@ static HashSet<string> AbilityBuffKeys() => new(StringComparer.Ordinal)
     "evasion", "evasionPostRatio", "parryPostRatio", "decayStacksPerSecond",
     "actionSpeedPoints", "criticalDamagePoints", "healingBonusPoints", "fireSpellDamagePerSecond",
     "attackPowerPostRatio", "criticalPostRatio", "defensePostRatio", "magicResistancePostRatio",
-    "basicAttackBonusPoints", "breakPower", "damageReflectPoints", "talismanFormationDamageReductionPoints"
+    "basicAttackBonusPoints", "breakPower", "damageReflectPoints", "talismanFormationDamageReductionPoints", "skillBonusPoints"
 };
 
 /// <summary>消耗品战外 Buff 授权键（含 statRatios 通用比率字典与回复后段乘区）。</summary>
@@ -662,7 +668,7 @@ static HashSet<string> ConsumableBuffKeys() => new(StringComparer.Ordinal)
     "hpRegenPostRatio", "mpRegenPostRatio", "evasion", "evasionPostRatio", "parryPostRatio", "decayStacksPerSecond",
     "actionSpeedPoints", "criticalDamagePoints", "healingBonusPoints", "fireSpellDamagePerSecond", "teamWide",
     "attackPowerPostRatio", "criticalPostRatio", "defensePostRatio", "magicResistancePostRatio",
-    "basicAttackBonusPoints", "breakPower", "damageReflectPoints", "talismanFormationDamageReductionPoints"
+    "basicAttackBonusPoints", "breakPower", "damageReflectPoints", "talismanFormationDamageReductionPoints", "skillBonusPoints"
 };
 
 /// <summary>消耗品顶层授权键（durable 阵盘与 strike 雷击符规格）。</summary>
@@ -670,7 +676,7 @@ static HashSet<string> ConsumableKeys() => new(StringComparer.Ordinal)
 {
     "usableInActionTypes", "durationSeconds", "isContinuous", "durable",
     "cultivationMultiplier", "gatheringMultiplier", "alchemyMultiplier",
-    "cooldownSeconds", "manaCostRatio", "hitpointRestore", "hitpointRestoreRegenRatio", "manapointRestore", "buffs", "triggers", "strike",
+    "cooldownSeconds", "manaCostRatio", "hitpointRestore", "hitpointRestoreRegenRatio", "manapointRestore", "shieldMaxHpRatio", "buffs", "triggers", "strike",
     "techniqueSpeedRatio", "enhancementSuccessBonus", "stackableSlotCount", "uniqueEffectType"
 };
 

@@ -381,7 +381,12 @@ export const DungeonModal = memo(function DungeonModal({
                 const meta = resolveItemMetadata(entry.itemId, t)
                 const tier = eqDef?.tier ?? itemDef?.tier ?? meta?.tier ?? 1
                 const grade = resolveItemGrade(tier)
-                const label = itemDef?.name ?? eqDef?.name ?? meta?.label ?? entry.itemId
+                const label = resolveLocalizedEntityName(
+                  t,
+                  'item',
+                  entry.itemId,
+                  itemDef?.name ?? eqDef?.name ?? meta?.label,
+                )
                 const category = resolveItemCategoryLabel(
                   resolveItemSubCategory(entry.itemId, itemDef, eqDef, meta?.category),
                   t,

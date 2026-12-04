@@ -464,6 +464,24 @@ export class CombatVfxRuntime {
     }
   }
 
+  private static readonly CONSUMABLE_VFX_FALLBACK_MAP: Readonly<Record<string, { vfxId: string; mode: 'single-enemy' | 'all-enemies' | 'self'; element?: string }>> = {
+    'item.leiji-talisman': { vfxId: 'item.leiji-talisman', mode: 'single-enemy', element: 'wood' },
+    'item.jian-talisman': { vfxId: 'item.leiji-talisman', mode: 'single-enemy', element: 'metal' },
+    'item.dingshen-talisman': { vfxId: 'item.leiji-talisman', mode: 'single-enemy', element: 'water' },
+    'item.pogang-talisman': { vfxId: 'item.leiji-talisman', mode: 'single-enemy', element: 'earth' },
+    'item.nuyan-talisman': { vfxId: 'item.leiji-talisman', mode: 'all-enemies', element: 'fire' },
+    'item.jingtao-talisman': { vfxId: 'item.leiji-talisman', mode: 'all-enemies', element: 'water' },
+    'item.xuandun-talisman': { vfxId: 'item.huangya-pill', mode: 'self', element: 'earth' },
+    'item.shenxing-talisman': { vfxId: 'item.ningqi-powder', mode: 'self', element: 'wood' },
+    'item.yinshen-talisman': { vfxId: 'item.shunqi-pill', mode: 'self', element: 'water' },
+    'item.xuanyuan-pill': { vfxId: 'item.huangya-pill', mode: 'self' },
+    'item.peiyuan-pill': { vfxId: 'item.heqi-pill', mode: 'self' },
+    'item.huiyuan-powder': { vfxId: 'item.zhixue-powder', mode: 'self' },
+    'item.xumai-balm': { vfxId: 'item.shengji-balm', mode: 'self' },
+    'item.dahuan-pill': { vfxId: 'item.huangya-pill', mode: 'self' },
+    'item.jiuzhuan-pill': { vfxId: 'item.huangya-pill', mode: 'self' },
+  }
+
   /** 播放雷击符与 6 种战斗丹药的即时激活特效（支持本机/盟友与斗法敌方镜像双侧施放） */
   playConsumable(
     itemId: string,
@@ -471,40 +489,47 @@ export class CombatVfxRuntime {
     selfIndex?: number | null,
     preferredEnemyTargetId?: string | null,
   ): void {
-    if (this.disposed || !this.playbackActive || !this.engine.has(itemId)) return
+    if (this.disposed || !this.playbackActive) return
+    const fallback = CombatVfxRuntime.CONSUMABLE_VFX_FALLBACK_MAP[itemId]
+    const resolvedVfxId = this.engine.has(itemId) ? itemId : fallback?.vfxId
+    if (!resolvedVfxId || !this.engine.has(resolvedVfxId)) return
     const isEnemy = isEnemySideId(actorId)
     const side: 'ally' | 'enemy' = isEnemy ? 'enemy' : 'ally'
     const casterEl = this.findActorEl(actorId, selfIndex)
     const allyEls = this.collectSideEls('ally', true)
     const enemyEls = this.collectSideEls('enemy', true)
 
-    if (itemId === 'item.leiji-talisman') {
+    if (fallback?.mode === 'single-enemy' || fallback?.mode === 'all-enemies') {
       const targetPool = isEnemy ? allyEls : enemyEls
       const targetEl =
         (preferredEnemyTargetId ? this.findActorEl(preferredEnemyTargetId, selfIndex) : null) ??
         targetPool[0] ??
         null
-      if (!casterEl && !targetEl) return
-      this.engine.play(itemId, {
+      const resolvedTargets = fallback.mode === 'all-enemies'
+        ? (targetPool.length > 0 ? targetPool : (targetEl ? [targetEl] : []))
+        : (targetEl ? [targetEl] : [])
+      if (!casterEl && resolvedTargets.length === 0) return
+      this.engine.play(resolvedVfxId, {
         side,
         casterEl,
-        targetEl,
-        targetEls: targetEl ? [targetEl] : [],
+        targetEl: resolvedTargets[0] ?? targetEl,
+        targetEls: resolvedTargets,
         allyEls,
         enemyEls,
-        element: 'wood',
+        element: fallback.element ?? 'wood',
       })
       return
     }
 
     if (!casterEl) return
-    this.engine.play(itemId, {
+    this.engine.play(resolvedVfxId, {
       side,
       casterEl,
       targetEl: casterEl,
       targetEls: [casterEl],
       allyEls,
       enemyEls,
+      ...(fallback?.element ? { element: fallback.element } : {}),
     })
   }
 

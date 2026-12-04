@@ -292,7 +292,11 @@ public sealed partial class CombatEventAdvanceSystem
                 if (buffs[i].ExpiresAtSeconds < next) next = buffs[i].ExpiresAtSeconds;
         }
         if (!regenPending && (buffs.Count > 0 || unit.ExternalBuffStacks is not null)
-            && (unit.BuffStacks("formation.tianlei") > 0 || unit.BuffStacks("formation.xuesha") > 0))
+            && (unit.BuffStacks("formation.tianlei") > 0
+                || unit.BuffStacks("formation.xuesha") > 0
+                || unit.BuffStacks("formation.gengjin") > 0
+                || unit.BuffStacks("formation.fentian") > 0
+                || unit.BuffStacks("formation.zhenyue") > 0))
             regenPending = true;
         if (!regenPending && CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.XueqihuadunTraitId))
             regenPending = true;

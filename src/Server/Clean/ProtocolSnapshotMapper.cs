@@ -710,6 +710,14 @@ public static class ProtocolSnapshotMapper
         _ => throw new ArgumentOutOfRangeException(nameof(phase), phase, null)
     };
 
+    /// <summary>出手时间线类别投影：吟唱优先；「藏锋」无技能时的下一时刻只是复查边界，不得让客户端误认为普攻。</summary>
+    private static string PendingActionKindOf(CombatantSnapshot? state)
+    {
+        if (state is null) return "attack";
+        if (state.PendingSkillIndex >= 0) return "cast";
+        return CombatTraitRules.ContainsTrait(state.Traits.Ids, CombatTraitRules.CangfengTraitId) ? "idle" : "attack";
+    }
+
     /// <summary>
     /// 战斗远征白名单投影：只保留界面渲染与确定性回放所需的字段；
     /// Seed/Outcome 等审计标量保留下发供前端校验，PlayerState/内部撮合标记不外泄。
@@ -749,6 +757,7 @@ public static class ProtocolSnapshotMapper
                         ? duelSelf[expedition.Duel.SelfUnitIndex].Shield
                         : 0d,
             expedition.PlayerNextAttackAtSeconds, expedition.PlayerAttackCount,
+            playerPendingActionKind = PendingActionKindOf(expedition.PlayerState),
             // 本机有效威胁：镜像基础值 ×(1+面板增幅+PlayerState 修正/战内 Buff 点数/100)。
             playerThreat = CombatantState.ComputeEffectiveThreat(
                 expedition.PlayerThreat, playerThreatBonusPoints,
@@ -857,6 +866,7 @@ public static class ProtocolSnapshotMapper
                     state.Threat, member.Stats.ThreatBonusPoints,
                     state.ThreatBonusPoints, state.Buffs),
                 pendingAbilityId, pendingActionDurationSeconds = pendingDuration,
+                pendingActionKind = PendingActionKindOf(state),
                 respawnAtSeconds = state.RespawnAtSeconds,
                 // 读条已走完但策略条件未成立：等待复查时刻（null 表示未在等待）。
                 respawnWaitingUntilSeconds = state.RespawnWaitingUntilSeconds,
@@ -965,6 +975,7 @@ public static class ProtocolSnapshotMapper
                 enemy.State.Threat, definition?.Stats.ThreatBonusPoints ?? 0,
                 enemy.State.ThreatBonusPoints, enemy.State.Buffs),
             enemy.PendingAbilityId, enemy.PendingActionDurationSeconds,
+            pendingActionKind = PendingActionKindOf(enemy.State),
             buffs = ToCombatBuffsDto(enemy.State.Buffs),
             // 血蓝条分母常驻：血/蓝当前值没有上限无法渲染进度条，两个标量属实时字段。
             maxHitpoints = stats?.MaxHitpoints,

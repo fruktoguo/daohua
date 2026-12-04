@@ -40,8 +40,10 @@ import {
   BonusAsideList,
   ItemIcon,
   ItemReference,
+  describeItemEffects,
   extractBuffBonusItems,
-  resolveItemTooltipAsideCards,
+  resolveEquipmentPassiveAsideCards,
+  resolveItemAsideCards,
 } from './ItemDisplay'
 import { MonsterTooltipTarget } from './MonsterDisplay'
 import { PillBonusLabel, type PillTone } from './PillLabel'
@@ -519,8 +521,9 @@ function resolveBuffCard(
     const selfSpecs = ability.selfBuffs && ability.selfBuffs.length > 0
       ? ability.selfBuffs
       : ability.selfBuff ? [ability.selfBuff] : []
+    const channelingSpecs = ability.channelingAttackedBuff ? [ability.channelingAttackedBuff] : []
     const seenBuffIds = new Set<string>()
-    const specs = [...primarySpecs, ...onHitSpecs, ...selfSpecs].filter((spec, index) => {
+    const specs = [...primarySpecs, ...onHitSpecs, ...selfSpecs, ...channelingSpecs].filter((spec, index) => {
       const key = spec.buffId || `__idx_${index}`
       if (seenBuffIds.has(key)) return false
       seenBuffIds.add(key)
@@ -535,25 +538,45 @@ function resolveBuffCard(
       title: resolveLocalizedEntityName(t, 'buff', buffId, spec.name, resolveTriggerBuffName(buffId)),
       badge: card.mark ?? t('app.changelog.ref.buffBadge'),
       tone: card.tone ?? 'qi',
-      subtitle: t('app.changelog.ref.buffSourceAbility', { name: ability.name }),
+      subtitle: t('app.changelog.ref.buffSourceAbility', {
+        name: resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name),
+      }),
       content: card.content,
       cardLines: card.lines,
       durationSeconds: spec.durationSeconds,
     }
   }
 
-  // 3. 检索丹药与阵法物品所挂接的持续/战内 Buff，复用 resolveItemTooltipAsideCards
+  // 3. 检索丹药与阵法物品所挂接的持续/战内 Buff，直接查纯状态副卡避免被坊市行情/掉落来源副卡劫持
   for (const item of items) {
     const buffDef = item.buffEffects?.find(entry => entry.buffId === buffId)
+      ?? (item.strike?.onHitBuff?.buffId === buffId ? item.strike.onHitBuff : undefined)
     if (!buffDef) continue
-    const cards = resolveItemTooltipAsideCards(item.itemId)
-    const matched = cards.find(card => card.title === buffDef.name) ?? cards[0]
-    if (!matched) continue
+    const localizedItemName = resolveLocalizedEntityName(t, 'item', item.itemId, item.name)
+    const cards = resolveItemAsideCards(item, localizedItemName)
+    const matched =
+      cards.find(card =>
+        card.id === `aside-buff-${buffDef.name}`
+        || card.id === `aside-strike-debuff-${item.itemId}-${buffId}`
+        || card.title === buffDef.name,
+      )
+    if (!matched) {
+      const effectLines = describeItemEffects(item)
+      if (effectLines.length === 0) continue
+      return {
+        title: resolveLocalizedEntityName(t, 'buff', buffId, buffDef.name, localizedItemName),
+        badge: t('app.changelog.ref.buffBadge'),
+        tone: 'gold',
+        subtitle: t('app.changelog.ref.buffSourceItem', { name: localizedItemName }),
+        cardLines: effectLines,
+        durationSeconds: buffDef.durationSeconds,
+      }
+    }
     return {
-      title: resolveLocalizedEntityName(t, 'buff', buffId, buffDef.name, item.name),
+      title: resolveLocalizedEntityName(t, 'buff', buffId, buffDef.name, localizedItemName),
       badge: matched.mark ?? t('app.changelog.ref.buffBadge'),
       tone: matched.tone ?? 'emerald',
-      subtitle: t('app.changelog.ref.buffSourceItem', { name: item.name }),
+      subtitle: t('app.changelog.ref.buffSourceItem', { name: localizedItemName }),
       content: matched.content,
       cardLines: matched.lines,
       durationSeconds: buffDef.durationSeconds,
@@ -574,9 +597,43 @@ function resolveBuffCard(
       title: resolveLocalizedEntityName(t, 'buff', buffId, buffYield.name, resolveTriggerBuffName(buffId)),
       badge: t('app.changelog.ref.buffBadge'),
       tone: 'jade',
-      subtitle: t('app.changelog.ref.buffSourceAction', { name: action.name }),
+      subtitle: t('app.changelog.ref.buffSourceAction', {
+        name: resolveLocalizedEntityName(t, 'action', action.id, action.name),
+      }),
       content: bonusItems.length > 0 ? <BonusAsideList items={bonusItems} /> : null,
       durationSeconds: buffYield.durationSeconds ?? undefined,
+    }
+  }
+
+  // 5. 检索追忆天品装备被动付与的专属战内状态（坚决 / 参天决意 / 天枢）
+  const equipmentPassiveSources: Record<string, { equipmentId: string; cardId: string }> = {
+    'buff.jianjue': {
+      equipmentId: 'equipment.golden-ape-cloak',
+      cardId: 'aside-eq-buff-jianjue',
+    },
+    'buff.cantian-jueyi': {
+      equipmentId: 'equipment.golden-ape-cloak',
+      cardId: 'aside-eq-buff-cantian-jueyi',
+    },
+    'buff.tianshu': {
+      equipmentId: 'equipment.cangwu-tianshu-staff',
+      cardId: 'aside-eq-buff-tianshu',
+    },
+  }
+  const eqSource = equipmentPassiveSources[buffId]
+  if (eqSource) {
+    const cards = resolveEquipmentPassiveAsideCards(eqSource.equipmentId)
+    const matched = cards.find(card => card.id === eqSource.cardId)
+    if (matched) {
+      const localizedEqName = resolveLocalizedEntityName(t, 'item', eqSource.equipmentId)
+      return {
+        title: resolveLocalizedEntityName(t, 'buff', buffId, matched.title, resolveTriggerBuffName(buffId)),
+        badge: matched.mark ?? t('app.changelog.ref.buffBadge'),
+        tone: matched.tone ?? 'purple',
+        subtitle: t('app.changelog.ref.buffSourceEquipment', { name: localizedEqName }),
+        content: matched.content,
+        cardLines: matched.lines,
+      }
     }
   }
 

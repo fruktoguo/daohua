@@ -102,16 +102,24 @@ export function extractInternalAbilityBonusItems(
     const passiveEffPerLevel = ability.passiveEfficiencyPerLevel ?? 0.05
     const passiveScale = Math.max(0, 1.0 + passiveEffPerLevel * levelOffset)
     const statTones: Record<string, PillTone> = {
+      totalDamageBonusPoints: 'gold',
+      basicAttackBonusPoints: 'crimson',
+      skillBonusPoints: 'indigo',
       physicalDamageBonusPoints: 'crimson',
       spellDamageBonusPoints: 'indigo',
       physicalDamageReductionPoints: 'emerald',
       spellDamageReductionPoints: 'violet',
+      talismanFormationDamageReductionPoints: 'emerald',
       actionSpeedPoints: 'teal',
       attackSpeedPoints: 'teal',
       criticalDamageBonusPoints: 'gold',
       threatBonusPoints: 'crimson',
       healingBonusPoints: 'violet',
       damageAbsorptionPoints: 'emerald',
+      damageReflectPoints: 'crimson',
+      talismanDamageBonusPoints: 'amber',
+      formationDamageBonusPoints: 'indigo',
+      cooldownReductionPoints: 'teal',
       cultivationExpBonusPoints: 'gold',
       combatExpBonusPoints: 'amber',
     }

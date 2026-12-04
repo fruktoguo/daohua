@@ -1199,7 +1199,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                       <div className="wasm-sim-item-chips">
                         {currentMember.combatBuffCarry.map((b, i) => (
                           <span key={i} className="wasm-sim-tag">
-                            <ItemIcon itemId={b.buffId} />{resolveLocalizedEntityName(t, 'buff', b.buffId, b.name)}×{formatNumber(b.stacks, { showDecimals: false })} {b.remainingSeconds.toFixed(1)}s
+                            {resolveLocalizedEntityName(t, 'buff', b.buffId, b.name)}×{formatNumber(b.stacks, { showDecimals: false })} {b.remainingSeconds.toFixed(1)}s
                           </span>
                         ))}
                       </div>

@@ -197,6 +197,11 @@ function isActorMatchingId(entityId: string, actorKey: string): boolean {
   if (actorKey.startsWith('enemy:')) {
     if (!entityId.startsWith('enemy:')) return false
     if (actorKey.startsWith('enemy:duel:')) {
+      const duelParts = actorKey.split(':')
+      if (duelParts.length >= 4 && /^\d+$/.test(duelParts[2])) {
+        const targetIdx = entityId === 'enemy' ? '0' : entityId.split(':')[1]
+        return duelParts[2] === targetIdx
+      }
       return entityId === 'enemy:0' || entityId === 'enemy'
     }
     const actorParts = actorKey.split(':')
@@ -637,11 +642,9 @@ function ArenaResource({
  * 采用 Web Animations API (Element.animate) 结合服务端绝对截止时间戳，
  * 在跨帧与网络同步间隔中提供 60fps 丝滑线性进度填充，自动对齐时钟漂移。
  */
-function SmoothActionFill({ action }: { action?: CombatActionState | null }): React.JSX.Element {
+const SmoothActionFill = memo(function SmoothActionFill({ action }: { action?: CombatActionState | null }): React.JSX.Element {
   const fillRef = useRef<HTMLElement>(null)
   const animationRef = useRef<Animation | null>(null)
-  const serverTimeUnixMilliseconds = useGameStore(state => state.serverTimeUnixMilliseconds)
-  const lastSyncPerformanceTime = useGameStore(state => state.lastSyncPerformanceTime)
   const anchorRef = useRef<{
     signature: string
     elapsed: number
@@ -664,9 +667,7 @@ function SmoothActionFill({ action }: { action?: CombatActionState | null }): Re
     const now = performance.now()
     const duration = Math.max(1, action.durationMilliseconds)
     const relativeElapsed = Math.max(0, Math.min(duration, action.elapsedMilliseconds))
-    const clientDateNowAtSync = Date.now() - Math.max(0, performance.now() - lastSyncPerformanceTime)
-    const estimatedClockSkew = serverTimeUnixMilliseconds - clientDateNowAtSync
-    const estimatedServerNow = Date.now() + estimatedClockSkew
+    const estimatedServerNow = estimateServerNowUnixMilliseconds()
     const hasAbsoluteDeadline = action.completesAtUnixMilliseconds != null
     const remainingAtRender = hasAbsoluteDeadline
       ? Math.max(0, Math.min(duration, action.completesAtUnixMilliseconds! - estimatedServerNow))
@@ -699,14 +700,12 @@ function SmoothActionFill({ action }: { action?: CombatActionState | null }): Re
     action?.elapsedMilliseconds,
     action?.kind,
     action?.name,
-    lastSyncPerformanceTime,
-    serverTimeUnixMilliseconds,
   ])
 
   useEffect(() => () => animationRef.current?.cancel(), [])
 
   return <b ref={fillRef} />
-}
+})
 
 /**
  * 行动条倒计时文字徽章 (ActionCountdownBadge)
@@ -724,8 +723,6 @@ const ActionCountdownBadge = memo(function ActionCountdownBadge({
 }): React.JSX.Element {
   const t = useT()
   const badgeRef = useRef<HTMLSpanElement>(null)
-  const serverTimeUnixMilliseconds = useGameStore(state => state.serverTimeUnixMilliseconds)
-  const lastSyncPerformanceTime = useGameStore(state => state.lastSyncPerformanceTime)
 
   useLayoutEffect(() => {
     const badge = badgeRef.current
@@ -755,16 +752,14 @@ const ActionCountdownBadge = memo(function ActionCountdownBadge({
       baseName = t('combat.arena.basicAttack')
     }
     const relativeElapsed = Math.max(0, Math.min(duration, action.elapsedMilliseconds))
-    const clientDateNowAtSync = Date.now() - Math.max(0, performance.now() - lastSyncPerformanceTime)
-    const estimatedClockSkew = serverTimeUnixMilliseconds - clientDateNowAtSync
     const hasAbsoluteDeadline = action.completesAtUnixMilliseconds != null
     const startPerfTime = performance.now()
     const initialRemaining = hasAbsoluteDeadline
-      ? Math.max(0, Math.min(duration, action.completesAtUnixMilliseconds! - (Date.now() + estimatedClockSkew)))
+      ? Math.max(0, Math.min(duration, action.completesAtUnixMilliseconds! - estimateServerNowUnixMilliseconds()))
       : Math.max(0, duration - relativeElapsed)
 
     const tick = () => {
-      const estimatedServerNow = Date.now() + estimatedClockSkew
+      const estimatedServerNow = estimateServerNowUnixMilliseconds()
       // 本轮剩余时长以本轮时长 duration 为上界：绝对截止时间戳与本地估算时钟都可能因同步间隔出现偏差，
       // 但「剩余不得超过本轮时长」是行动条本身的语义不变量，越界即说明估算时钟不可信。
       const currentRemaining = hasAbsoluteDeadline
@@ -796,9 +791,7 @@ const ActionCountdownBadge = memo(function ActionCountdownBadge({
     action?.elapsedMilliseconds,
     action?.kind,
     action?.name,
-    lastSyncPerformanceTime,
     role,
-    serverTimeUnixMilliseconds,
     t,
   ])
 
@@ -823,6 +816,36 @@ function ArenaActionBar({ action, role }: { action?: CombatActionState | null; r
 }
 
 /**
+ * 战场 Buff 悬停详情卡片（仅在悬停展开时订阅服务端秒钟，避免常驻方块随每次快照跳变重绘）
+ */
+function ArenaBuffTooltipCard({
+  buff,
+  displayName,
+  tone,
+}: {
+  buff: Buff
+  displayName: string
+  tone: 'qi' | 'jade' | 'purple' | 'danger' | 'gold'
+}): React.JSX.Element {
+  const t = useT()
+  const serverTime = useGameStore(state => state.serverTimeUnixSeconds)
+  const permanent = buff.expiresAtUnixSeconds >= 1e15
+  const remaining = permanent ? 0 : Math.max(0, buff.expiresAtUnixSeconds - serverTime)
+  const bonusItems = extractBuffBonusItems(buff)
+  return (
+    <FloatingInfoCard
+      badge={t('combat.arena.buffStacks', { n: formatNumber(buff.stacks, { showDecimals: false }) })}
+      badgeTone={tone}
+      description={bonusItems.length > 0 ? <BonusAsideList items={bonusItems} /> : t('combat.arena.buffGeneric')}
+      subtitle={permanent
+        ? t('combat.arena.buffPermanent')
+        : t('combat.arena.buffRemaining', { n: formatNumber(remaining) })}
+      title={displayName}
+    />
+  )
+}
+
+/**
  * 战场 Buff 方块组件 (ArenaBuffSquare)
  *
  * 具备圆形 SVG 环形倒计时动画遮罩与悬浮详细属性气泡卡片。
@@ -830,14 +853,14 @@ function ArenaActionBar({ action, role }: { action?: CombatActionState | null; r
 function ArenaBuffSquare({ buff }: { buff: Buff }): React.JSX.Element {
   const t = useT()
   const displayName = resolveLocalizedEntityName(t, 'buff', buff.buffId, buff.name)
-  const serverTime = useGameStore(state => state.serverTimeUnixSeconds)
-  // durable 阵盘类永驻 Buff：到期时间投影为有限哨兵（≥1e15），按常驻展示而非倒计时。
-  const permanent = buff.expiresAtUnixSeconds >= 1e15
-  const remaining = permanent ? 0 : Math.max(0, buff.expiresAtUnixSeconds - serverTime)
   const circleRef = useRef<SVGCircleElement>(null)
   // 环形倒计时基准：服务端同步到该 buff（到期时间变化）时，以同步时刻的剩余时间重建基准，
   // 使 buff 被刷新为更长或更短的持续时间时比例都保持真实；常驻 Buff 不重建倒计时基准。
-  const [baseDuration, setBaseDuration] = useState(() => Math.max(10, remaining))
+  const [baseDuration, setBaseDuration] = useState(() =>
+    buff.expiresAtUnixSeconds >= 1e15
+      ? 10
+      : Math.max(10, Math.max(0, buff.expiresAtUnixSeconds - useGameStore.getState().serverTimeUnixSeconds)),
+  )
   useEffect(() => {
     if (buff.expiresAtUnixSeconds >= 1e15) return
     const syncedRemaining = buff.expiresAtUnixSeconds - useGameStore.getState().serverTimeUnixSeconds
@@ -846,7 +869,6 @@ function ArenaBuffSquare({ buff }: { buff: Buff }): React.JSX.Element {
   const total = baseDuration
 
   // 效果说明与单字图标：效果行经通道注册表解析；色调按结算语义粗分，字形取 Buff 名首字。
-  const bonusItems = extractBuffBonusItems(buff)
   const hasChannel = (channel: BuffEffectChannel) =>
     buff.effects.some(effect => effect.channel === channel && effect.value > 0)
   const tone: 'qi' | 'jade' | 'purple' | 'danger' | 'gold' =
@@ -893,17 +915,7 @@ function ArenaBuffSquare({ buff }: { buff: Buff }): React.JSX.Element {
 
   return (
     <FloatingPopover
-      content={
-        <FloatingInfoCard
-          badge={t('combat.arena.buffStacks', { n: formatNumber(buff.stacks, { showDecimals: false }) })}
-          badgeTone={tone}
-          description={bonusItems.length > 0 ? <BonusAsideList items={bonusItems} /> : t('combat.arena.buffGeneric')}
-          subtitle={permanent
-            ? t('combat.arena.buffPermanent')
-            : t('combat.arena.buffRemaining', { n: formatNumber(remaining) })}
-          title={displayName}
-        />
-      }
+      content={<ArenaBuffTooltipCard buff={buff} displayName={displayName} tone={tone} />}
       interactive={false}
       openDelay={60}
       placement="bottom"
@@ -1995,13 +2007,15 @@ function ArenaIdleCard(): React.JSX.Element {
   )
 }
 
+const EMPTY_INSPECT_BUFFS: readonly Buff[] = []
+
 /**
  * 参战单位详细属性与生效 Buff 模态窗组件 (CharacterAttributeModal)
  *
  * 角色、敌怪与斗法镜像共用同一斗法属性面板 (CombatAttributePanel)，
  * 数值统一来自服务端下发的 CombatAttributes 终值，前端不做任何派生估算。
  */
-function CharacterAttributeModal({
+const CharacterAttributeModal = memo(function CharacterAttributeModal({
   actorId,
   attributes,
   loadout,
@@ -2062,7 +2076,7 @@ function CharacterAttributeModal({
         : <p className="nearby-empty">{t('insight.combat.attributesLoading')}</p>}
     </Modal>
   )
-}
+})
 
 /** 敌方单位铺位顺序：纵深优先（前排中→中排中→后排中→前排上→…），同波敌人沿前后轴展开而非上下堆叠 */
 const ENEMY_DEPTH_SLOTS: readonly number[] = [1, 4, 7, 2, 5, 8, 3, 6, 9]
@@ -2195,6 +2209,7 @@ function enemyActionState(
   serverNowUnixMilliseconds: number,
   abilities: readonly CombatAbilityDefinition[],
 ): CombatActionState | null {
+  if (entry.pendingActionKind === 'idle') return null
   const remaining = Math.max(0, (entry.nextAttackAtSeconds - battleElapsedSeconds) * 1000)
   const duration = Math.max(1, entry.pendingActionDurationSeconds > 0
     ? entry.pendingActionDurationSeconds * 1000
@@ -2259,6 +2274,7 @@ function allyActionState(
   }
   // 与敌方一致：仅战斗相位推进出手条；搜寻/复活相位盟友待机不读条。
   if (phase !== 'combat') return null
+  if (ally.pendingActionKind === 'idle') return null
   const remaining = Math.max(0, (ally.nextAttackAtSeconds - battleElapsedSeconds) * 1000)
   const duration = Math.max(1, ally.pendingActionDurationSeconds > 0 ? ally.pendingActionDurationSeconds * 1000 : 2000)
   if (ally.pendingAbilityId) {
@@ -2299,7 +2315,13 @@ function duelActionState(
   for (const duelEvent of duel.events) {
     if (duelEvent.attackerIsInitiator !== attackerIsInitiatorSide) continue
     if ((duelEvent.attackerUnitIndex ?? 0) !== attackerUnitIndex) continue
-    if (duelEvent.abilityId?.startsWith('item.') || duelEvent.abilityId?.startsWith('trait.')) continue
+    if (
+      duelEvent.abilityId?.startsWith('item.')
+      || duelEvent.abilityId?.startsWith('trait.')
+      || duelEvent.abilityId?.startsWith('equipment.')
+      || duelEvent.abilityId?.startsWith('buff.')
+      || duelEvent.abilityId?.startsWith('formation.')
+    ) continue
     if (!duelEvent.abilityId && duelEvent.attackerIsInitiator === duelEvent.targetIsInitiator
       && (duelEvent.attackerUnitIndex ?? 0) === (duelEvent.targetUnitIndex ?? 0)) continue
     if (duelEvent.atSeconds > battleElapsedSeconds + 1e-9) {
@@ -2942,6 +2964,7 @@ export const CombatArena = memo(function CombatArena({
             completesAtUnixMilliseconds: serverNow + remaining,
           }
         }
+        if (expedition.playerPendingActionKind === 'idle') return null
         return attackActionState(expedition.playerNextAttackAtSeconds ?? 0, battleElapsed, attackInterval, serverNow)
       }
       if (expedition?.phase === 'duel') {
@@ -3547,7 +3570,7 @@ export const CombatArena = memo(function CombatArena({
       <CharacterAttributeModal
         actorId={inspectedSnapshot?.actorId}
         attributes={inspectedSnapshot?.attributes ?? null}
-        buffs={inspectedSnapshot?.buffs ?? []}
+        buffs={inspectedSnapshot?.buffs ?? EMPTY_INSPECT_BUFFS}
         loadout={inspectedSnapshot?.loadout}
         drops={inspectedSnapshot?.drops}
         name={inspectedSnapshot?.name}

@@ -1055,10 +1055,11 @@ test('追忆副本模拟：目录解析、单人/组队十波通关、现世动�
   )
   const liveCatalog = buildGameDataCatalog(liveCatalogJson)
   const dungeons = listDungeonEntries(liveCatalog)
-  assert.equal(dungeons.length, 4)
+  assert.equal(dungeons.length, 5)
   assert.deepEqual(
     dungeons.map(d => d.id).sort(),
     [
+      'dungeon.cangwu-tianshu-ruin',
       'dungeon.qingyun-secret-gorge',
       'dungeon.starfall-ancient-ruin',
       'dungeon.trail-boundary-rift',
@@ -1744,23 +1745,27 @@ test('追忆副本核心装备：品阶跃迁与恶雷/坚决·参天决意/星�
   assert.equal(liveCatalog.rawItems.get('item.boundary-spirit-shard')?.tier, 3)
   assert.equal(liveCatalog.rawItems.get('item.starfall-astral-core')?.tier, 4)
   assert.equal(liveCatalog.rawItems.get('item.wumeng-sword-soul')?.tier, 5)
+  assert.equal(liveCatalog.rawItems.get('item.cangwu-tianshu-crystal')?.tier, 5)
   assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.ChanghuPendant)?.quality, 3)
   assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.GoldenApeCloak)?.quality, 3)
   assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.StarfallCrown)?.quality, 4)
   assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.WuyinSpiritSword)?.quality, 5)
+  assert.equal(liveCatalog.rawEquipments.get(EquipmentIds.CangwuTianshuStaff)?.quality, 5)
 
   const mask = resolveEquipmentPassives([
     EquipmentIds.ChanghuPendant,
     EquipmentIds.GoldenApeCloak,
     EquipmentIds.StarfallCrown,
     EquipmentIds.WuyinSpiritSword,
+    EquipmentIds.CangwuTianshuStaff,
   ])
   assert.equal(
     mask,
     EquipmentPassives.Elei |
       EquipmentPassives.Jianjue |
       EquipmentPassives.Xingyun |
-      EquipmentPassives.QingmingJianyi,
+      EquipmentPassives.QingmingJianyi |
+      EquipmentPassives.XuanshuYanfa,
   )
 
   // 2. 恶雷：暴击附加 100%AD+50%AP 木属性术法伤害，固定 5s 冷却不受 CDR 影响
@@ -1845,7 +1850,7 @@ test('追忆副本核心装备：品阶跃迁与恶雷/坚决·参天决意/星�
   const xingyunAfter = advanceCombatTo(xingyunEnc, 25.0)
   assert.equal(xingyunAfter.events.filter((e) => e.abilityId === EquipmentIds.StarfallCrown).length, 0)
 
-  // 5. 青冥剑意：开战获得 5 层剑意，首次直伤后散去
+  // 5. 青冥剑意：开战获得 2 层剑意，首次直伤后散去
   const qingmingPlayer = createCombatantStats(10_000, 100, 0, 1.0, 10_000, 0, CombatDamageKind.Physical, {
     critical: 20,
     equipmentPassives: EquipmentPassives.QingmingJianyi,
@@ -1857,10 +1862,51 @@ test('追忆副本核心装备：品阶跃迁与恶雷/坚决·参天决意/星�
     [{ stats: dummyEnemy, skills: [] }],
   )
   decideInitialActions(qingmingEnc)
-  assert.equal(qingmingEnc.player.buffStacks('buff.jianyi'), 5)
-  assert.ok(Math.abs(qingmingEnc.player.effectiveStats.attackPower - 250) < 1e-6)
+  assert.equal(qingmingEnc.player.buffStacks('buff.jianyi'), 2)
+  assert.ok(Math.abs(qingmingEnc.player.effectiveStats.attackPower - 160) < 1e-6)
   advanceCombatTo(qingmingEnc, 1.0)
   assert.equal(qingmingEnc.player.buffStacks('buff.jianyi'), 0)
+
+  // 6. 玄枢衍法：每次完成主动术法神通施放后叠 1 层天枢（最高 10 层，每层 +5% 技能增幅，满层 +50%；普攻与武学不叠层）
+  const spellBolt = {
+    id: 'ability.test-xuanshu-bolt',
+    category: 'spell',
+    effectType: 'damage',
+    damageRatio: 1.0,
+    castMilliseconds: 1000,
+    cooldownMilliseconds: 0,
+    targetType: 'targetEnemy',
+    element: 'water',
+  }
+  const xuanshuPlayer = createCombatantStats(10_000, 100, 0, 100, 10_000, 0, CombatDamageKind.Spell, {
+    spellAttack: 100,
+    equipmentPassives: EquipmentPassives.XuanshuYanfa,
+  })
+  const xuanshuEnc = CombatEncounterState.createAllied(
+    'ts-xuanshu',
+    13n,
+    [{ stats: xuanshuPlayer, skills: [{ ability: spellBolt, level: 1, triggers: [] }] }],
+    0,
+    [{ stats: dummyEnemy, skills: [] }],
+  )
+  decideInitialActions(xuanshuEnc)
+  const cast1 = advanceCombatTo(xuanshuEnc, 1.0)
+  const hit1 = cast1.events.find((e) => e.abilityId === 'ability.test-xuanshu-bolt')
+  assert.ok(hit1 && Math.abs(hit1.damage - categoryResistanceDamage(100, 0)) < 1e-6)
+  assert.equal(xuanshuEnc.player.buffStacks('buff.tianshu'), 1)
+  assert.ok(Math.abs(xuanshuEnc.player.effectiveStats.skillBonusPoints - 5) < 1e-6)
+
+  const cast2 = advanceCombatTo(xuanshuEnc, 2.0)
+  const hit2 = cast2.events.find((e) => e.abilityId === 'ability.test-xuanshu-bolt')
+  assert.ok(hit2 && Math.abs(hit2.damage - categoryResistanceDamage(105, 0)) < 1e-6)
+  assert.equal(xuanshuEnc.player.buffStacks('buff.tianshu'), 2)
+
+  // 连续施放到第 12 发：层数严格封顶 10 层（+50% 技能增幅 -> 威力 150）
+  const castTail = advanceCombatTo(xuanshuEnc, 12.0)
+  assert.equal(xuanshuEnc.player.buffStacks('buff.tianshu'), 10)
+  assert.ok(Math.abs(xuanshuEnc.player.effectiveStats.skillBonusPoints - 50) < 1e-6)
+  const lastHit = castTail.events.filter((e) => e.abilityId === 'ability.test-xuanshu-bolt').at(-1)
+  assert.ok(lastHit && Math.abs(lastHit.damage - categoryResistanceDamage(150, 0)) < 1e-6)
 })
 
 test('直伤符箓接入纯命中闪避检定：与服务端通道26同构、不受破招化解影响、未命中仍耗符并输出闪避日志', async () => {

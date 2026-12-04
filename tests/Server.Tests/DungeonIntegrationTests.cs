@@ -25,11 +25,17 @@ public sealed class DungeonServerContractTests
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         var projected = StaticGameCatalogMapper.Dungeons(catalog);
-        Assert.Equal(4, projected.Count);
+        Assert.Equal(5, projected.Count);
 
         var json = JsonSerializer.Serialize(projected, ProtocolJson.Options);
         using var doc = JsonDocument.Parse(json);
-        Assert.Equal(4, doc.RootElement.GetArrayLength());
+        Assert.Equal(5, doc.RootElement.GetArrayLength());
+
+        var fifth = doc.RootElement[4];
+        Assert.Equal("dungeon.cangwu-tianshu-ruin", fifth.GetProperty("dungeonId").GetString());
+        Assert.Equal("追忆·苍梧天枢", fifth.GetProperty("name").GetString());
+        Assert.Equal("node.tianshu-terrace", fifth.GetProperty("nodeId").GetString());
+        Assert.Equal(10, fifth.GetProperty("totalWaves").GetInt32());
 
         var first = doc.RootElement[0];
         Assert.Equal("dungeon.qingyun-secret-gorge", first.GetProperty("dungeonId").GetString());

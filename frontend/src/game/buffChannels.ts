@@ -36,6 +36,7 @@ export type BuffEffectChannel =
   | 'breakPower'
   | 'damageReflectPoints'
   | 'talismanFormationDamageReductionPoints'
+  | 'skillBonusPoints'
 
 /** 单条效果载荷：通道 + 每层基础值（resistancePoints 实例型通道为总值）。 */
 export interface BuffEffectEntry {
@@ -46,10 +47,11 @@ export interface BuffEffectEntry {
 /** 数值展示格式（决定 value 的换算与符号呈现）。 */
 export type BuffChannelFormat =
   | 'flat' // +N 固定值
-  | 'percentPoint' // 点数 → signedPercent(v/100)
+  | 'percentPoint' // Linear 点数 → 正值 +v%、负值双曲软着陆 -|v|/(100+|v|)
+  | 'linearSignedPoint' // 速率/威胁线性有符号点数 → signedPercent(v/100)
   | 'percentRaw' // 比率原值 → signedPercent(v)
   | 'softPercentRaw' // 普通数值百分比乘区：正值 +v、负值双曲软着陆 -|v|/(1+|v|)
-  | 'absorption' // NonLinear 减伤 x/(100+|x|)
+  | 'absorption' // NonLinear 减伤：正值 +x/(100+x)、负值线性易伤 -|x|%
   | 'resistance' // 正值 1+x/100、负值 -|x|/(100+|x|)
   | 'threatPerSecond' // +x.x%（每秒威胁）
 
@@ -79,17 +81,17 @@ export const BUFF_CHANNELS: Record<BuffEffectChannel, BuffChannelDisplay> = {
   mpRegenPostRatio: { labelKey: 'market.effect.badgeMpPostRatio', glyph: 'mp-regen', positiveTone: 'cyan', negativeTone: 'crimson', format: 'percentRaw', perStack: false },
   hpRegenPerSecond: { labelKey: 'market.effect.badgeHpRegenPerSecond', glyph: 'hp-regen', positiveTone: 'emerald', negativeTone: 'crimson', format: 'flat', perStack: true },
   threatPerSecondMaxHpPoints: { labelKey: 'market.effect.badgeThreatSec', glyph: 'threat-bonus', positiveTone: 'amber', negativeTone: 'crimson', format: 'threatPerSecond', perStack: false },
-  attackSpeedPoints: { labelKey: 'market.effect.badgeAttackSpeed', glyph: 'attack-speed', positiveTone: 'purple', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
+  attackSpeedPoints: { labelKey: 'market.effect.badgeAttackSpeed', glyph: 'attack-speed', positiveTone: 'purple', negativeTone: 'crimson', format: 'linearSignedPoint', perStack: true },
   attackPower: { labelKey: 'market.effect.badgeAttackPower', glyph: 'phys-atk', positiveTone: 'gold', negativeTone: 'crimson', format: 'flat', perStack: true },
   accuracy: { labelKey: 'market.effect.badgeAccuracy', glyph: 'accuracy', positiveTone: 'jade', negativeTone: 'crimson', format: 'flat', perStack: true },
   critical: { labelKey: 'market.effect.badgeCritical', glyph: 'crit', positiveTone: 'gold', negativeTone: 'crimson', format: 'flat', perStack: true },
   damageBonusPoints: { labelKey: 'market.effect.badgeDamageBonus', glyph: 'phys-damage', positiveTone: 'gold', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
   damageAbsorptionPoints: { labelKey: 'market.effect.badgeDamageAbsorption', glyph: 'total-damage', positiveTone: 'jade', negativeTone: 'crimson', format: 'absorption', perStack: true },
   resistancePoints: { labelKey: 'market.effect.badgeResistance', glyph: 'foundation', positiveTone: 'jade', negativeTone: 'crimson', format: 'resistance', perStack: false },
-  threatPoints: { labelKey: 'market.effect.badgeThreat', glyph: 'threat-bonus', positiveTone: 'amber', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
+  threatPoints: { labelKey: 'market.effect.badgeThreat', glyph: 'threat-bonus', positiveTone: 'amber', negativeTone: 'crimson', format: 'linearSignedPoint', perStack: true },
   evasion: { labelKey: 'market.effect.badgeEvasion', glyph: 'evasion', positiveTone: 'cyan', negativeTone: 'crimson', format: 'flat', perStack: true },
   evasionPostRatio: { labelKey: 'market.effect.badgeEvasionPostRatio', glyph: 'evasion', positiveTone: 'cyan', negativeTone: 'crimson', format: 'softPercentRaw', perStack: true },
-  actionSpeedPoints: { labelKey: 'market.effect.badgeActionSpeed', glyph: 'action-speed', positiveTone: 'purple', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
+  actionSpeedPoints: { labelKey: 'market.effect.badgeActionSpeed', glyph: 'action-speed', positiveTone: 'purple', negativeTone: 'crimson', format: 'linearSignedPoint', perStack: true },
   criticalDamagePoints: { labelKey: 'market.effect.badgeCriticalDamage', glyph: 'crit', positiveTone: 'gold', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
   healingBonusPoints: { labelKey: 'market.effect.badgeHealingBonus', glyph: 'hp-regen', positiveTone: 'emerald', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
   fireSpellDamagePerSecond: { labelKey: 'market.effect.badgeFireDamagePerSecond', glyph: 'element-fire', positiveTone: 'crimson', negativeTone: 'crimson', format: 'flat', perStack: true },
@@ -100,9 +102,10 @@ export const BUFF_CHANNELS: Record<BuffEffectChannel, BuffChannelDisplay> = {
   defensePostRatio: { labelKey: 'market.effect.badgeDefensePostRatio', glyph: 'armor', positiveTone: 'bronze', negativeTone: 'crimson', format: 'softPercentRaw', perStack: true },
   magicResistancePostRatio: { labelKey: 'market.effect.badgeMagicResistancePostRatio', glyph: 'magic-res', positiveTone: 'violet', negativeTone: 'crimson', format: 'softPercentRaw', perStack: true },
   basicAttackBonusPoints: { labelKey: 'market.effect.badgeBasicAttackBonus', glyph: 'phys-atk', positiveTone: 'gold', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
-  breakPower: { labelKey: 'market.effect.badgeBreakPower', glyph: 'break-power', positiveTone: 'amber', negativeTone: 'crimson', format: 'flat', perStack: true },
+  breakPower: { labelKey: 'market.effect.badgeBreakPower', glyph: 'parry-break', positiveTone: 'amber', negativeTone: 'crimson', format: 'flat', perStack: true },
   damageReflectPoints: { labelKey: 'market.effect.badgeDamageReflect', glyph: 'armor', positiveTone: 'amber', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
   talismanFormationDamageReductionPoints: { labelKey: 'market.effect.badgeTalismanFormationReduction', glyph: 'total-damage', positiveTone: 'cyan', negativeTone: 'crimson', format: 'absorption', perStack: true },
+  skillBonusPoints: { labelKey: 'market.effect.badgeSkillBonus', glyph: 'skill-bonus', positiveTone: 'indigo', negativeTone: 'crimson', format: 'percentPoint', perStack: true },
 }
 
 /** wire 通道名 → 是否已登记（未登记通道不参与展示渲染）。 */
@@ -129,7 +132,11 @@ export function formatBuffChannelValue(
   switch (info.format) {
     case 'flat':
       return `${scaled > 0 ? '+' : ''}${formatNumber(scaled)}${perStackSuffix}`
-    case 'percentPoint':
+    case 'percentPoint': {
+      const ratio = scaled >= 0 ? scaled / 100 : -Math.abs(scaled) / (100 + Math.abs(scaled))
+      return `${signedPercent(ratio)}${perStackSuffix}`
+    }
+    case 'linearSignedPoint':
       return `${signedPercent(scaled / 100)}${perStackSuffix}`
     case 'percentRaw':
       return signedPercent(scaled)
@@ -138,7 +145,9 @@ export function formatBuffChannelValue(
       return `${signedPercent(ratio)}${perStackSuffix}`
     }
     case 'absorption': {
-      const percent = Math.abs(+(scaled / (100 + Math.abs(scaled)) * 100).toFixed(1))
+      const percent = scaled >= 0
+        ? +(scaled / (100 + scaled) * 100).toFixed(1)
+        : +Math.abs(scaled).toFixed(1)
       return `${scaled > 0 ? '+' : '-'}${percent}%${perStackSuffix}`
     }
     case 'resistance': {
@@ -176,7 +185,8 @@ export function specToBuffEffects(
       key === 'basicAttackBonusPoints' ||
       key === 'breakPower' ||
       key === 'damageReflectPoints' ||
-      key === 'talismanFormationDamageReductionPoints'
+      key === 'talismanFormationDamageReductionPoints' ||
+      key === 'skillBonusPoints'
         ? raw
         : raw * growth
     effects.push({ channel: key, value })

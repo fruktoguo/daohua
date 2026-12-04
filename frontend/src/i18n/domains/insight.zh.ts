@@ -494,7 +494,7 @@ export const insightZh = {
       basicAttackBonus: '普攻增幅',
       basicAttackBonusTooltip: '增幅普通攻击的伤害\n公式：普攻伤害 ×(1+普攻增幅/100)',
       skillBonus: '技能增幅',
-      skillBonusTooltip: '增幅功法技能的伤害\n公式：技能伤害 ×(1+技能增幅/100)',
+      skillBonusTooltip: '增幅主动功法的技能伤害、攻击加成治疗、护盾与可成长状态层数\n公式：技能效果 ×(1+技能增幅/100)',
       talismanDamageBonus: '符箓伤害',
       talismanDamageBonusTooltip: '增幅造成伤害的符箓威力（如雷击符），由符箓技艺等渠道提供\n公式：符箓原始威力 ×(1+符箓伤害/100)',
       formationDamageBonus: '阵法伤害',

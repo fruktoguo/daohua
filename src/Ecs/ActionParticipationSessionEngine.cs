@@ -696,10 +696,11 @@ public sealed class ActionParticipationSessionEngine
         if (row.SustainedExpiresAtUnixSeconds > 0 && row.SustainedExpiresAtUnixSeconds <= now)
         {
             _consumables![index] = row = row with { SustainedExpiresAtUnixSeconds = 0, CooldownUntilUnixSeconds = 0 };
+            OverlaySessionSustained(now);
             _collectors[row.MemberIndex].Events.Add(new(at, "auto-use.depleted",
                 $"{item.Name} 的持续时间已耗尽。", _spec.ActionId));
         }
-        if (_battle is null || row.SustainedExpiresAtUnixSeconds > 0
+        if (_battle is not { Outcome: CombatOutcome.Running } || row.SustainedExpiresAtUnixSeconds > 0
             || AvailableQuantity(row.MemberIndex, row.ItemId) < 1) return false;
         var caster = _battle.PlayerAllies[row.MemberIndex];
         // 倒地成员不再充能新周期（与单人 Hitpoints<=0 跳过同口径）；已生效周期按墙钟照常耗竭。
@@ -717,7 +718,7 @@ public sealed class ActionParticipationSessionEngine
         _consumables![index] = _consumables![index] with {
             SustainedExpiresAtUnixSeconds = now + consumable.DurationSeconds,
             CooldownUntilUnixSeconds = 0 };
-        InjectSustained(row.MemberIndex, item, consumable.DurationSeconds);
+        OverlaySessionSustained(now);
         SpendConsumable(row.MemberIndex, item, at, now,
             $"自动使用 {item.Name}，可生效 {consumable.DurationSeconds:0.######} 秒。");
         return true;
@@ -734,13 +735,17 @@ public sealed class ActionParticipationSessionEngine
         var hp = Read(raw, "hitpointRestore");
         var hpRegenRatio = Read(raw, "hitpointRestoreRegenRatio");
         var mp = Read(raw, "manapointRestore");
+        var shieldMaxHpRatio = Read(raw, "shieldMaxHpRatio");
         var hasBuffs = raw.TryGetProperty("buffs", out var buffs) && buffs.ValueKind == JsonValueKind.Array;
         var strike = consumable.Strike;
-        if (!hasBuffs && hp == 0 && hpRegenRatio == 0 && mp == 0 && strike is null) return false;
+        if (!hasBuffs && hp == 0 && hpRegenRatio == 0 && mp == 0 && shieldMaxHpRatio == 0 && strike is null) return false;
         var memberIndex = row.MemberIndex;
         // 施放方与敌方上下文：战斗相位取 canonical 单位；非战斗相位以冻结面板+成员资源装配（无敌方目标）。
         // 求值单位只是只读替身，不能进入回血/Buff/打击的写路径——那些只认战内真单位或成员资源池。
         CombatantState? caster = _battle?.PlayerAllies[memberIndex];
+        if (shieldMaxHpRatio > 0 && !hasBuffs && hp == 0 && hpRegenRatio == 0 && mp == 0 && strike is null
+            && _battle is not { Outcome: CombatOutcome.Running })
+            return false;
         // 倒地单位不吃药、不打符，现有持续周期仍按墙钟到期。
         if (caster is not null ? !caster.IsAlive : _members[memberIndex].Resources.Hitpoints <= 0) return false;
         CombatantState? target = _battle is { } battle ? HighestThreatAlive(battle.Enemies) : null;
@@ -811,7 +816,8 @@ public sealed class ActionParticipationSessionEngine
                         anyHit = true;
                         var isCrit = DeterministicCombatEngine.RollTalismanCrit(_battle.Seed, allySide, rollBase + eIdx, caster, foe);
                         if (isCrit) anyCrit = true;
-                        var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, isCrit);
+                        var isTalisman = string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal);
+                        var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, isCrit, isTalisman);
                         var settled = CombatDamageSettlement.Apply(_battle, caster, foe, dmg);
                         dmg = settled.Damage;
                         totalDamage += dmg;
@@ -868,12 +874,18 @@ public sealed class ActionParticipationSessionEngine
         var healUnit = hpRegenRatio > 0 ? (caster ?? BuildSessionEvalCaster(memberIndex)) : null;
         var totalHpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(hp, hpRegenRatio, healUnit);
         var healed = 0d;
+        var shieldGain = 0d;
         if (caster is not null)
         {
             var before = caster.Hitpoints;
             caster.Hitpoints = Math.Min(caster.Stats.MaxHitpoints, caster.Hitpoints + totalHpRestore);
             caster.Manapoints = Math.Min(caster.Stats.MaxManapoints, caster.Manapoints + mp);
             healed = caster.Hitpoints - before;
+            if (shieldMaxHpRatio > 0 && caster.IsAlive && _battle is { Outcome: CombatOutcome.Running })
+            {
+                shieldGain = caster.Stats.MaxHitpoints * shieldMaxHpRatio;
+                caster.Shield += shieldGain;
+            }
         }
         else
         {
@@ -910,7 +922,9 @@ public sealed class ActionParticipationSessionEngine
         _consumables![index] = _consumables![index] with { CooldownUntilUnixSeconds = now + cooldown };
         var potionLog = hpRegenRatio > 0 && healed > 0
             ? $"自动使用 {item.Name}，恢复 {healed:0.##} 点气血。"
-            : $"自动使用 {item.Name}。";
+            : shieldGain > 0
+                ? $"自动使用 {item.Name}，获得 {shieldGain:0.##} 点护盾。"
+                : $"自动使用 {item.Name}。";
         SpendConsumable(memberIndex, item, at, now, potionLog);
         return true;
     }
@@ -996,53 +1010,49 @@ public sealed class ActionParticipationSessionEngine
     private void OverlaySessionSustained(double nowUnix)
     {
         if (_consumables is null || _battle is null) return;
-        var activeTargets = new HashSet<(int UnitIndex, string BuffId)>();
+        var cleared = new HashSet<(int UnitIndex, string BuffId)>();
+        var best = new Dictionary<(int UnitIndex, string BuffId), (string Name, double RemainingSeconds, IReadOnlyList<BuffEffect>? Effects)>();
         for (var s = 0; s < _consumables.Length; s++)
         {
             var row = _consumables[s];
             var remaining = row.SustainedExpiresAtUnixSeconds - nowUnix;
-            if (remaining <= 0 || !TryGetSustainedBuffs(row.ItemId, out var baseTeamWide, out var buffs)) continue;
-            foreach (var buff in buffs.EnumerateArray())
-            {
-                var buffId = buff.GetProperty("buffId").GetString()!;
-                if (IsBuffTeamWide(baseTeamWide, buff))
-                {
-                    for (var u = 0; u < _battle.PlayerAllies.Count; u++)
-                        activeTargets.Add((u, buffId));
-                }
-                else if (row.MemberIndex >= 0 && row.MemberIndex < _battle.PlayerAllies.Count)
-                {
-                    activeTargets.Add((row.MemberIndex, buffId));
-                }
-            }
-        }
-
-        for (var s = 0; s < _consumables.Length; s++)
-        {
-            var row = _consumables[s];
-            var remaining = row.SustainedExpiresAtUnixSeconds - nowUnix;
-            if (remaining > 0 || !TryGetSustainedBuffs(row.ItemId, out var baseTeamWide, out var buffs)) continue;
+            if (!TryGetSustainedBuffs(row.ItemId, out var baseTeamWide, out var buffs)) continue;
             foreach (var buff in buffs.EnumerateArray())
             {
                 var buffId = buff.GetProperty("buffId").GetString()!;
                 var teamWide = IsBuffTeamWide(baseTeamWide, buff);
+                IReadOnlyList<BuffEffect>? parsedEffects = null;
+                var parsedEffectsReady = false;
+                string? parsedName = null;
                 for (var u = 0; u < _battle.PlayerAllies.Count; u++)
                 {
                     if (!teamWide && u != row.MemberIndex) continue;
-                    if (activeTargets.Contains((u, buffId))) continue;
-                    _battle.PlayerAllies[u].RemoveBuffsWhere(current => current.BuffId == buffId);
+                    var key = (u, buffId);
+                    cleared.Add(key);
+                    if (remaining <= 0) continue;
+                    if (!best.TryGetValue(key, out var prev) || remaining > prev.RemainingSeconds)
+                    {
+                        if (!parsedEffectsReady)
+                        {
+                            parsedEffects = BuffEffectParser.Parse(buff, 1.0);
+                            parsedEffectsReady = true;
+                        }
+                        parsedName ??= BuffName(buff, buffId);
+                        best[key] = (parsedName, remaining, parsedEffects);
+                    }
                 }
             }
         }
 
-        for (var s = 0; s < _consumables.Length; s++)
+        foreach (var (u, buffId) in cleared)
         {
-            var row = _consumables[s];
-            var remaining = row.SustainedExpiresAtUnixSeconds - nowUnix;
-            if (remaining <= 0) continue;
-            if (!_catalog.Items.TryGetValue(new ItemId(row.ItemId), out var item)
-                || item.Consumable is not { IsContinuous: true, DurationSeconds: > 0, Durable: false }) continue;
-            InjectSustained(row.MemberIndex, item, remaining);
+            _battle.PlayerAllies[u].RemoveBuffsWhere(current => current.BuffId == buffId);
+        }
+
+        foreach (var ((u, buffId), entry) in best)
+        {
+            _battle.PlayerAllies[u].AddBuff(new CombatBuffState(buffId, _battle.ElapsedSeconds + entry.RemainingSeconds, 1,
+                entry.Name, ResetOnWave: true, Effects: entry.Effects));
         }
     }
 
@@ -1515,7 +1525,7 @@ public sealed class ActionParticipationSessionEngine
             canonical.PlayerAllies.Select(unit => ProjectSnapshot(CombatEncounterState.Snapshot(unit), memberIndex)).ToArray(), memberIndex,
             canonical.Enemies.Select(enemy => new CombatantTemplate(enemy.Stats, enemy.Skills)).ToArray(),
             canonical.Enemies.Select(enemy => ProjectSnapshot(CombatEncounterState.Snapshot(enemy), memberIndex)).ToArray(), canonical.ElapsedSeconds,
-            canonical.Outcome, canonical.Sequence, canonical.PlayerRespawnSeconds);
+            canonical.Outcome, canonical.Sequence, canonical.PlayerRespawnSeconds, canonical.WipeEndsBattle);
         for (var i = 0; i < encounter.Enemies.Count; i++)
             encounter.Enemies[i].DefinitionId = canonical.Enemies[i].DefinitionId;
         return encounter;

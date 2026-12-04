@@ -406,7 +406,7 @@ export function useCombatVfx(
       const entryId = isCombat ? (current?.entryId ?? null) : null
       const phase = expedition?.phase ?? null
       const waveNumber = expedition?.waveNumber ?? null
-      const selfIndex = expedition?.selfIndex ?? null
+      const selfIndex = expedition?.selfIndex ?? expedition?.duel?.selfUnitIndex ?? null
       const abilityById = getAbilityMap(state.abilities)
 
       // 1. 离战或切回初搜/斗法撮合等待：彻底清台并重置追踪器
@@ -623,11 +623,11 @@ export function useCombatVfx(
                   : null
               runtime.schedule(batch.delayMs, () => {
                 if (batch.abilityId && INSTANT_CONSUMABLE_ITEM_IDS.has(batch.abilityId)) {
-                  const targetId = batch.canonicalAttackerKey === 'player' ? 'enemy:0' : 'player'
+                  const targetId = batch.targetIds[0] ?? (batch.canonicalAttackerKey === 'player' ? 'enemy:0' : 'player')
                   if (batch.canonicalAttackerKey === 'player') {
                     emitConsumableWithDedup(batch.abilityId, 'player', selfIndex, targetId)
                   } else {
-                    runtime.playConsumable(batch.abilityId, 'enemy:0', selfIndex, targetId)
+                    runtime.playConsumable(batch.abilityId, batch.attackerId, selfIndex, targetId)
                   }
                   return
                 }

@@ -119,7 +119,7 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
   if (dependency === 'battle') {
     return condition === 'elapsed-seconds'
       ? { ...EMPTY_WAKE_MASK, facts: BattleFact.Elapsed, selfInEnemies }
-      : FULL_WAKE_MASK
+      : { ...FULL_WAKE_MASK, selfInEnemies }
   }
 
   if (dependency === 'ally' || dependency === 'allies' || dependency === 'enemy' || dependency === 'enemies') {
@@ -128,9 +128,9 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
     const factBit = targetSideIsEnemies ? BattleFact.EnemyList : BattleFact.AllyList
     let ch = 0
     if (condition === 'alive-count' || condition === 'dead-count') ch = UnitChannel.Alive
-    else if (condition === 'total-count') ch = 0
+    else if (condition === 'total-count') ch = UnitChannel.Alive
     else if (condition === 'total-hp-percentage') ch = UnitChannel.Alive | UnitChannel.Hp | UnitChannel.Stats
-    else if (condition === 'total-mana-percentage') ch = UnitChannel.Mana | UnitChannel.Stats
+    else if (condition === 'total-mana-percentage') ch = UnitChannel.Alive | UnitChannel.Mana | UnitChannel.Stats
     else if (condition === 'lowest-hp-percentage' || condition === 'highest-hp-percentage') {
       ch = UnitChannel.Alive | UnitChannel.Hp | UnitChannel.Stats
     } else if (
@@ -141,7 +141,7 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
     ) {
       ch = UnitChannel.Alive
     } else {
-      return FULL_WAKE_MASK
+      return { ...FULL_WAKE_MASK, selfInEnemies }
     }
     return targetSideIsEnemies
       ? { ...EMPTY_WAKE_MASK, enemySide: ch, facts: factBit, selfInEnemies }
@@ -149,10 +149,10 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
   }
 
   let condCh = 0
-  if (condition === 'current-hp') condCh = UnitChannel.Hp
+  if (condition === 'current-hp') condCh = UnitChannel.Hp | UnitChannel.Stats
   else if (condition === 'missing-hp' || condition === 'current-hp-percentage' || condition === 'missing-hp-percentage') {
     condCh = UnitChannel.Hp | UnitChannel.Stats
-  } else if (condition === 'current-mana') condCh = UnitChannel.Mana
+  } else if (condition === 'current-mana') condCh = UnitChannel.Mana | UnitChannel.Stats
   else if (
     condition === 'missing-mana' ||
     condition === 'current-mana-percentage' ||
@@ -172,7 +172,7 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
   ) {
     condCh = UnitChannel.None
   } else {
-    return FULL_WAKE_MASK
+    return { ...FULL_WAKE_MASK, selfInEnemies }
   }
 
   let baseMask: SlotWakeMask
@@ -194,7 +194,7 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
       ? { ...EMPTY_WAKE_MASK, allySide: ch, facts: BattleFact.AllyList, selfInEnemies }
       : { ...EMPTY_WAKE_MASK, enemySide: ch, facts: BattleFact.EnemyList, selfInEnemies }
   } else {
-    return FULL_WAKE_MASK
+    return { ...FULL_WAKE_MASK, selfInEnemies }
   }
 
   if (condition === 'buff-stacks') {
@@ -206,8 +206,10 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
 interface UnitSnap {
   hp: number
   mana: number
+  shield: number
   alive: boolean
   buffCount: number
+  permanentBuffCount: number
   buffStackSum: number
   buffExpirySum: number
   threat: number
@@ -217,20 +219,25 @@ interface UnitSnap {
 function captureUnitSnap(unit: CombatantState): UnitSnap {
   let stackSum = 0
   let expirySum = 0
+  let permanentCount = 0
   const buffs = unit.buffs
   for (let i = 0; i < buffs.length; i++) {
     stackSum += buffs[i].stacks
     // 排除常驻哨兵到期时间（BATTLE_LIFETIME_SECONDS / 非有限值），防止高精度吞没或溢出 +Infinity 导致漏唤醒
     const exp = buffs[i].expiresAtSeconds
-    if (Number.isFinite(exp) && exp < BATTLE_LIFETIME_SECONDS) {
+    if (!Number.isFinite(exp) || exp >= BATTLE_LIFETIME_SECONDS / 2) {
+      permanentCount++
+    } else {
       expirySum += exp
     }
   }
   return {
     hp: unit.hitpoints,
     mana: unit.manapoints,
+    shield: unit.shield,
     alive: unit.isAlive,
     buffCount: buffs.length,
+    permanentBuffCount: permanentCount,
     buffStackSum: stackSum,
     buffExpirySum: expirySum,
     threat: unit.effectiveThreat,
@@ -254,10 +261,12 @@ function diffUnitList(
       if (prev.stats !== snap.stats) ch |= UnitChannel.Stats | UnitChannel.Hp | UnitChannel.Mana
       if (prev.hp !== snap.hp) ch |= UnitChannel.Hp
       if (prev.mana !== snap.mana) ch |= UnitChannel.Mana
+      if (prev.shield !== snap.shield) ch |= UnitChannel.Hp | UnitChannel.Buff
       if (prev.alive !== snap.alive) ch |= UnitChannel.Alive | UnitChannel.Hp
       if (prev.threat !== snap.threat) ch |= UnitChannel.Threat
       if (
         prev.buffCount !== snap.buffCount ||
+        prev.permanentBuffCount !== snap.permanentBuffCount ||
         prev.buffStackSum !== snap.buffStackSum ||
         prev.buffExpirySum !== snap.buffExpirySum
       ) {

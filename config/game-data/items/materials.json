@@ -409,8 +409,8 @@
     "description": "饮血为引，符出剑鸣。\n以自身精血为引的杀伐灵符，祭出时符纸化作白虹剑芒，精血催锋，一击洞穿金铁。",
     "kind": "consumable",
     "category": "consumable",
-    "tier": 2,
-    "sellPrice": 580,
+    "tier": 1,
+    "sellPrice": 180,
     "consumable": {
       "usableInActionTypes": [
         "combat"
@@ -423,12 +423,11 @@
         "hitpointDamageRatio": 0.2,
         "damageKind": "physical",
         "physicalAttackRatio": 3.2,
-        "flatDamage": 30,
         "element": "metal"
       }
     },
     "subCategory": "talisman",
-    "level": 18
+    "level": 1
   },
   {
     "id": "item.nuyan-talisman",
@@ -491,6 +490,89 @@
     },
     "subCategory": "talisman",
     "level": 20
+  },
+  {
+    "id": "item.jingtao-talisman",
+    "name": "惊涛符",
+    "description": "符起沧澜翻雪浪。\n以青冥木晶与古符残魄凝墨勾勒的水行杀伐灵符，祭出时幻化奔涌惊涛横扫群敌。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 1700,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "isContinuous": false,
+      "cooldownSeconds": 60,
+      "triggers": [],
+      "strike": {
+        "manaCostRatio": 0.1,
+        "manaDamageRatio": 0.12,
+        "spellAttackRatio": 1.3,
+        "damageKind": "spell",
+        "targetType": "allEnemies",
+        "element": "water"
+      }
+    },
+    "subCategory": "talisman",
+    "level": 30
+  },
+  {
+    "id": "item.xuandun-talisman",
+    "name": "玄盾符",
+    "description": "玄纹凝罡护周身。\n以寒玄铁精研粉入墨绘就的土行护道灵符，激发刹那于身周凝结厚重玄盾抵御强锋。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 1692,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "isContinuous": false,
+      "cooldownSeconds": 60,
+      "manaCostRatio": 0.1,
+      "shieldMaxHpRatio": 0.2,
+      "triggers": []
+    },
+    "subCategory": "talisman",
+    "level": 30
+  },
+  {
+    "id": "item.pogang-talisman",
+    "name": "破罡符",
+    "description": "敕令裂罡万甲摧。\n青冥灵纹佐烈焰赤羽所制的破防灵符，祭出后震裂群敌护体灵罡，令其双抗与减伤大溃。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 1692,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "isContinuous": false,
+      "cooldownSeconds": 60,
+      "triggers": [],
+      "strike": {
+        "manaCostRatio": 0.08,
+        "targetType": "allEnemies",
+        "element": "none",
+        "onHitBuff": {
+          "buffId": "buff.pogang",
+          "name": "破罡",
+          "durationSeconds": 8,
+          "baseStacks": 1,
+          "maxStacks": 1,
+          "resetOnWave": true,
+          "noLevelGrowth": true,
+          "resistancePoints": -35,
+          "damageAbsorptionPoints": -15
+        }
+      }
+    },
+    "subCategory": "talisman",
+    "level": 30
   },
   {
     "id": "item.juling-formation-disk",
@@ -594,6 +676,137 @@
     },
     "subCategory": "formation",
     "level": 9
+  },
+  {
+    "id": "item.jingang-formation-disk",
+    "name": "金刚阵盘",
+    "description": "赤铜铸阵如铜墙。\n以赤铜精嵌重甲厚皮祭炼的守御阵盘，展阵后玄黄光壁笼罩全队，大幅厚植双抗与减伤之能。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 2,
+    "sellPrice": 1200,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "isContinuous": true,
+      "durationSeconds": 300,
+      "buffs": [
+        {
+          "buffId": "formation.jingang",
+          "name": "金刚阵",
+          "teamWide": true,
+          "defensePostRatio": 0.25,
+          "magicResistancePostRatio": 0.25,
+          "damageAbsorptionPoints": 15
+        }
+      ]
+    },
+    "subCategory": "formation",
+    "level": 18
+  },
+  {
+    "id": "item.gengjin-formation-disk",
+    "name": "庚金剑阵盘",
+    "description": "剑匣悬阵斩锋芒。\n赤铜铭刻庚金杀纹的锐利剑盘，每五息借法力催动一道凌厉金系剑芒直取敌首。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 2,
+    "sellPrice": 1200,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "isContinuous": true,
+      "durationSeconds": 300,
+      "buffs": [
+        {
+          "buffId": "formation.gengjin",
+          "name": "庚金剑阵",
+          "teamWide": false
+        }
+      ]
+    },
+    "subCategory": "formation",
+    "level": 18
+  },
+  {
+    "id": "item.pojun-formation-disk",
+    "name": "破军杀阵盘",
+    "description": "杀星临阵锐无双。\n以寒玄铁精与青冥木晶合铸的攻伐阵盘，阵成之际战意沸腾，全队伤害、暴伤与出手节律齐升。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 3384,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "isContinuous": true,
+      "durationSeconds": 300,
+      "buffs": [
+        {
+          "buffId": "formation.pojun",
+          "name": "破军杀阵",
+          "teamWide": true,
+          "damageBonusPoints": 15,
+          "criticalDamagePoints": 25,
+          "actionSpeedPoints": 10
+        }
+      ]
+    },
+    "subCategory": "formation",
+    "level": 30
+  },
+  {
+    "id": "item.fentian-formation-disk",
+    "name": "焚天炎阵盘",
+    "description": "离火倾穹焚八荒。\n青冥木晶融合赤羽火精刻就的八方离火阵盘，每五息倾泻离火炎瀑席卷群敌，烈焰蚀骨难消。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 3384,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "isContinuous": true,
+      "durationSeconds": 300,
+      "buffs": [
+        {
+          "buffId": "formation.fentian",
+          "name": "焚天炎阵",
+          "teamWide": false
+        }
+      ]
+    },
+    "subCategory": "formation",
+    "level": 30
+  },
+  {
+    "id": "item.zhenyue-formation-disk",
+    "name": "镇岳玄阵盘",
+    "description": "玄山镇守返千锋。\n以寒玄铁精与古符残印凝铸的厚土镇守阵盘，每五息自凝玄罡护盾，受敌袭时更以双抗之势反震来敌。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 3400,
+    "consumable": {
+      "usableInActionTypes": [
+        "combat"
+      ],
+      "isContinuous": true,
+      "durationSeconds": 300,
+      "buffs": [
+        {
+          "buffId": "formation.zhenyue",
+          "name": "镇岳玄阵",
+          "teamWide": false
+        }
+      ]
+    },
+    "subCategory": "formation",
+    "level": 30
   },
   {
     "id": "currency.spirit-stone",
@@ -758,6 +971,18 @@
     "level": 30
   },
   {
+    "id": "item.cangwu-tianshu-crystal",
+    "name": "天枢玄晶",
+    "description": "追忆·苍梧天枢通关独占天品奇珍。\n采自苍梧玄墟天枢星阵枢心的太古灵晶，内蕴周天衍法星辉，用于锻造「苍梧天枢杖」或作为其强化保护材料。",
+    "kind": "material",
+    "category": "material",
+    "tier": 5,
+    "sellPrice": 2000,
+    "isTradable": true,
+    "subCategory": "exoticMaterial",
+    "level": 42
+  },
+  {
     "id": "item.hanxuan-iron",
     "name": "寒玄铁",
     "description": "寒潭沉矿冷如霜。\n雾梦泽深水淤泥下埋藏的玄黑寒铁原矿，入手冰冽，质地远胜赤铜。",
@@ -772,6 +997,17 @@
     "id": "item.qingming-wood",
     "name": "青冥沉木",
     "description": "百载沉泽木成青。\n浸泡雾梦大泽灵雾百年的苍青古木，木质致密泛玉泽，极善传导灵气。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 45,
+    "subCategory": "spiritMaterial",
+    "level": 30
+  },
+  {
+    "id": "item.wuling-grass",
+    "name": "雾灵草",
+    "description": "泽雾凝翠润灵根。\n生于雾梦大泽浅滩灵雾中的碧玉灵草，叶尖常挂清寒灵露，药性醇和而充沛。",
     "kind": "material",
     "category": "material",
     "tier": 1,
@@ -820,6 +1056,17 @@
     "category": "material",
     "tier": 1,
     "sellPrice": 270,
+    "subCategory": "refinedMaterial",
+    "level": 30
+  },
+  {
+    "id": "item.wuling-essence",
+    "name": "雾灵精华",
+    "description": "泽雾萃琼液，丹火自生辉。\n以雾灵草配晨露文火萃取的翡翠灵液，灵气澄澈浓稠，乃筑基灵丹核心药引。",
+    "kind": "material",
+    "category": "material",
+    "tier": 1,
+    "sellPrice": 196,
     "subCategory": "refinedMaterial",
     "level": 30
   },

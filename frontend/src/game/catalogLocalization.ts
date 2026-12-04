@@ -63,6 +63,7 @@ export function localizeAbilities(abilities: readonly CombatAbilityDefinition[],
     ...ab,
     name: tr(t, `game.ability.${ab.abilityId}.name`, ab.name),
     description: trOptional(t, `game.ability.${ab.abilityId}.description`, ab.description),
+    yixingMorphName: ab.yixingMorphName ? tr(t, `game.ability.${ab.abilityId}.morphName`, ab.yixingMorphName) : ab.yixingMorphName,
   }))
 }
 
@@ -72,6 +73,7 @@ export function localizeBuildings(buildings: readonly BuildingDefinition[], t: T
     ...building,
     name: tr(t, `game.building.${building.buildingId}.name`, building.name),
     description: tr(t, `game.building.${building.buildingId}.description`, building.description),
+    effect: tr(t, `game.building.${building.buildingId}.effect`, building.effect),
   }))
 }
 

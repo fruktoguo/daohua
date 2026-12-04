@@ -28,16 +28,19 @@ public sealed class CombatEquipmentPassiveTests
         Assert.Equal(3, catalog.RawItems["item.boundary-spirit-shard"].GetProperty("tier").GetInt32());
         Assert.Equal(4, catalog.RawItems["item.starfall-astral-core"].GetProperty("tier").GetInt32());
         Assert.Equal(5, catalog.RawItems["item.wumeng-sword-soul"].GetProperty("tier").GetInt32());
+        Assert.Equal(5, catalog.RawItems["item.cangwu-tianshu-crystal"].GetProperty("tier").GetInt32());
 
         var changhu = catalog.RawEquipments["equipment.changhu-pendant"];
         var goldenApe = catalog.RawEquipments["equipment.golden-ape-cloak"];
         var starfall = catalog.RawEquipments["equipment.starfall-crown"];
         var wuyin = catalog.RawEquipments["equipment.wuyin-spirit-sword"];
+        var tianshuStaff = catalog.RawEquipments["equipment.cangwu-tianshu-staff"];
 
         Assert.Equal((3, 3), (changhu.GetProperty("tier").GetInt32(), changhu.GetProperty("quality").GetInt32()));
         Assert.Equal((3, 3), (goldenApe.GetProperty("tier").GetInt32(), goldenApe.GetProperty("quality").GetInt32()));
         Assert.Equal((4, 4), (starfall.GetProperty("tier").GetInt32(), starfall.GetProperty("quality").GetInt32()));
         Assert.Equal((5, 5), (wuyin.GetProperty("tier").GetInt32(), wuyin.GetProperty("quality").GetInt32()));
+        Assert.Equal((5, 5), (tianshuStaff.GetProperty("tier").GetInt32(), tianshuStaff.GetProperty("quality").GetInt32()));
 
         var player = PlayerAggregate.Create(
             new PlayerId(Guid.NewGuid()),
@@ -51,7 +54,8 @@ public sealed class CombatEquipmentPassiveTests
             CombatEquipmentRules.ChanghuPendantId,
             CombatEquipmentRules.GoldenApeCloakId,
             CombatEquipmentRules.StarfallCrownId,
-            CombatEquipmentRules.WuyinSpiritSwordId
+            CombatEquipmentRules.WuyinSpiritSwordId,
+            CombatEquipmentRules.CangwuTianshuStaffId
         })
         {
             player.Loadout.EquippedItemIds.Add(new ItemId(eqId));
@@ -61,6 +65,9 @@ public sealed class CombatEquipmentPassiveTests
         var resolved = PlayerAttributeResolver.Resolve(player, catalog);
         Assert.Equal(EquipmentPassives.AllMask, resolved.EquipmentPassives);
         Assert.Equal(EquipmentPassives.AllMask, resolved.ToCombatant(0).EquipmentPassives);
+        Assert.Contains(CombatEquipmentRules.JianjueBuffId, catalog.TriggerBuffIds);
+        Assert.Contains(CombatEquipmentRules.CantianJueyiBuffId, catalog.TriggerBuffIds);
+        Assert.Contains(CombatEquipmentRules.TianshuBuffId, catalog.TriggerBuffIds);
     }
 
     [Fact]
@@ -229,7 +236,7 @@ public sealed class CombatEquipmentPassiveTests
     }
 
     [Fact]
-    public void QingmingJianyi_GrantsFiveJianyiStacksAtBattleStartAndConsumesOnFirstDirectHit()
+    public void QingmingJianyi_GrantsTwoJianyiStacksAtBattleStartAndConsumesOnFirstDirectHit()
     {
         var playerStats = Stats(hp: 10_000, attack: 100, interval: 1.0) with
         {
@@ -239,17 +246,69 @@ public sealed class CombatEquipmentPassiveTests
         var enemyStats = Stats(hp: 50_000, attack: 0, interval: 100);
         var encounter = CombatEventAdvanceSystem.Start("qingming-start", 9, playerStats, enemyStats);
 
-        // 开战第 0 秒即获得 5 层剑意（+150% 物攻 -> 250，+150% 暴击 -> 50，+150 暴伤点 -> 200）
-        Assert.Equal(5, encounter.Player.BuffStacks(CombatTraitRules.JianyiBuffId));
-        Assert.Equal(250.0, encounter.Player.EffectiveStats.AttackPower, 6);
-        Assert.Equal(50.0, encounter.Player.EffectiveStats.Critical, 6);
-        Assert.Equal(200.0, encounter.Player.EffectiveStats.CriticalDamagePoints, 6);
+        // 开战第 0 秒即获得 2 层剑意（+60% 物攻 -> 160，+60% 暴击 -> 32，+60 暴伤点 -> 110）
+        Assert.Equal(2, encounter.Player.BuffStacks(CombatTraitRules.JianyiBuffId));
+        Assert.Equal(160.0, encounter.Player.EffectiveStats.AttackPower, 6);
+        Assert.Equal(32.0, encounter.Player.EffectiveStats.Critical, 6);
+        Assert.Equal(110.0, encounter.Player.EffectiveStats.CriticalDamagePoints, 6);
 
         // 1.0s 首次普攻造成直接伤害后，剑意散去
         var step = CombatEventAdvanceSystem.AdvanceTo(encounter, 1.0);
         Assert.Single(step.Events);
-        Assert.True(step.Events[0].Damage > 200.0);
+        Assert.True(step.Events[0].Damage > 100.0);
         Assert.Equal(0, encounter.Player.BuffStacks(CombatTraitRules.JianyiBuffId));
         Assert.Equal(100.0, encounter.Player.EffectiveStats.AttackPower, 6);
+    }
+
+    [Fact]
+    public void XuanshuYanfa_StacksTianshuOnActiveSpellCastUpToTenAndAmplifiesSkillDamage()
+    {
+        var spellBolt = JsonDocument.Parse(
+            """{"id":"ability.test-xuanshu-bolt","category":"spell","effectType":"damage","damageRatio":1.0,"castMilliseconds":1000,"cooldownMilliseconds":0,"targetType":"targetEnemy","element":"water"}""")
+            .RootElement.Clone();
+        var martialSlash = JsonDocument.Parse(
+            """{"id":"ability.test-martial-slash","category":"martial","effectType":"damage","damageRatio":1.0,"castMilliseconds":1000,"cooldownMilliseconds":0,"targetType":"targetEnemy","element":"metal"}""")
+            .RootElement.Clone();
+
+        var casterStats = Stats(hp: 10_000, attack: 100, interval: 100) with
+        {
+            SpellAttack = 100,
+            DamageKind = CombatDamageKind.Spell,
+            EquipmentPassives = EquipmentPassives.XuanshuYanfa
+        };
+        var dummyStats = Stats(hp: 100_000, attack: 0, interval: 100);
+
+        // 1. 主动武学与普攻不触发【玄枢衍法】叠层
+        var martialEnc = CombatEventAdvanceSystem.Start(
+            "xuanshu-martial", 15,
+            new CombatantTemplate(casterStats, [new SkillSlot(martialSlash, 1, [])]),
+            [new CombatantTemplate(dummyStats)]);
+        CombatEventAdvanceSystem.AdvanceTo(martialEnc, 1.0);
+        Assert.Equal(0, martialEnc.Player.BuffStacks(CombatEquipmentRules.TianshuBuffId));
+
+        // 2. 主动术法神通：第 1 发按 0 层威力 100 结算，完成后叠 1 层天枢（+5% 技能增幅）
+        var spellEnc = CombatEventAdvanceSystem.Start(
+            "xuanshu-spell", 13,
+            new CombatantTemplate(casterStats, [new SkillSlot(spellBolt, 1, [])]),
+            [new CombatantTemplate(dummyStats)]);
+        var cast1 = CombatEventAdvanceSystem.AdvanceTo(spellEnc, 1.0);
+        var hit1 = Assert.Single(cast1.Events, e => e.AbilityId == "ability.test-xuanshu-bolt");
+        Assert.Equal(CombatResistanceTestMath.Damage(100, 0), hit1.Damage, 6);
+        Assert.Equal(1, spellEnc.Player.BuffStacks(CombatEquipmentRules.TianshuBuffId));
+        Assert.Equal(5.0, spellEnc.Player.EffectiveStats.SkillBonusPoints, 6);
+        Assert.Equal(5.0, CombatantState.ResolveDisplayStats(spellEnc.Player.Stats, spellEnc.Player.Buffs).SkillBonusPoints, 6);
+
+        // 第 2 发吃 1 层天枢（威力 105），完成后叠至 2 层
+        var cast2 = CombatEventAdvanceSystem.AdvanceTo(spellEnc, 2.0);
+        var hit2 = Assert.Single(cast2.Events, e => e.AbilityId == "ability.test-xuanshu-bolt");
+        Assert.Equal(CombatResistanceTestMath.Damage(105, 0), hit2.Damage, 6);
+        Assert.Equal(2, spellEnc.Player.BuffStacks(CombatEquipmentRules.TianshuBuffId));
+
+        // 推进至第 12 发：层数严格封顶 10 层（+50% 技能增幅 -> 威力 150）
+        var castTail = CombatEventAdvanceSystem.AdvanceTo(spellEnc, 12.0);
+        Assert.Equal(10, spellEnc.Player.BuffStacks(CombatEquipmentRules.TianshuBuffId));
+        Assert.Equal(50.0, spellEnc.Player.EffectiveStats.SkillBonusPoints, 6);
+        var lastHit = castTail.Events.Last(e => e.AbilityId == "ability.test-xuanshu-bolt");
+        Assert.Equal(CombatResistanceTestMath.Damage(150, 0), lastHit.Damage, 6);
     }
 }

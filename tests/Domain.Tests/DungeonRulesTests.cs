@@ -208,7 +208,8 @@ public sealed class DungeonRulesTests
             "dungeon.qingyun-secret-gorge",
             "dungeon.trail-boundary-rift",
             "dungeon.starfall-ancient-ruin",
-            "dungeon.wumeng-sword-tomb"
+            "dungeon.wumeng-sword-tomb",
+            "dungeon.cangwu-tianshu-ruin"
         ];
 
         Assert.Equal(expectedDungeons.Length, catalog.Dungeons.Count);

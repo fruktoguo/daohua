@@ -27,6 +27,7 @@ import type {
   CombatAttributes,
   CombatBuffEntry,
   CombatLoadout,
+  CombatPendingActionKind,
   CombatRecentEvent,
   CombatResourceState,
   CombatTrigger,
@@ -476,6 +477,11 @@ function mapCombatRecentEvents(value: unknown): CombatRecentEvent[] | null {
   })
 }
 
+function mapPendingActionKind(value: unknown, label: string): CombatPendingActionKind | null {
+  if (value === null || value === undefined) return null
+  return enumValue(value, ['attack', 'cast', 'idle'] as const, label)
+}
+
 function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
   const row = object(value)
   if (Object.keys(row).length === 0) throw new Error(`行动 ${actionId} 的战斗远征载荷无效。`)
@@ -499,6 +505,7 @@ function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
   finiteValue(row.seed, `行动 ${actionId} 的 seed`)
   const battleElapsedSeconds = finiteNumber(row.battleElapsedSeconds, `行动 ${actionId} 的 battleElapsedSeconds`)
   const playerNextAttackAtSeconds = finiteNumber(row.playerNextAttackAtSeconds, `行动 ${actionId} 的 playerNextAttackAtSeconds`)
+  const playerPendingActionKind = mapPendingActionKind(row.playerPendingActionKind, `行动 ${actionId} 的 playerPendingActionKind`)
   finiteNumber(row.playerAttackCount, `行动 ${actionId} 的 playerAttackCount`)
   const playerThreat = finiteNumber(row.playerThreat, `行动 ${actionId} 的 playerThreat`)
   const waveNumber = finiteInteger(row.waveNumber, `行动 ${actionId} 的 waveNumber`)
@@ -543,6 +550,7 @@ function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
           ? null
           : identifierValue(enemy.pendingAbilityId, `${label}.pendingAbilityId`),
         pendingActionDurationSeconds: finiteNumber(enemy.pendingActionDurationSeconds, `${label}.pendingActionDurationSeconds`),
+        pendingActionKind: mapPendingActionKind(enemy.pendingActionKind, `${label}.pendingActionKind`),
         attributes: enemy.attributes === null || enemy.attributes === undefined
           ? null
           : mapCombatAttributes(enemy.attributes, `${label}.attributes`),
@@ -579,6 +587,7 @@ function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
             ? null
             : identifierValue(ally.pendingAbilityId, `${label}.pendingAbilityId`),
           pendingActionDurationSeconds: finiteNumber(ally.pendingActionDurationSeconds, `${label}.pendingActionDurationSeconds`),
+          pendingActionKind: mapPendingActionKind(ally.pendingActionKind, `${label}.pendingActionKind`),
           respawnAtSeconds: ally.respawnAtSeconds === null || ally.respawnAtSeconds === undefined
             ? null
             : finiteNumber(ally.respawnAtSeconds, `${label}.respawnAtSeconds`),
@@ -609,6 +618,7 @@ function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
     playerShield,
     battleElapsedSeconds,
     playerNextAttackAtSeconds,
+    playerPendingActionKind,
     enemyHitpoints: primary?.hitpoints ?? 0,
     enemyManapoints: primary?.manapoints ?? 0,
     enemyId: primary?.enemyId ?? null,

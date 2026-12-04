@@ -1,5 +1,6 @@
 import type { CombatAbilityDefinition, CombatTrigger } from './types'
 import { getT, useI18nStore } from '../i18n'
+import { resolveLocalizedEntityName } from './entityNames.ts'
 import {
   CHINESE_SECTION_UNITS,
   formatChineseSplitNumber,
@@ -82,10 +83,14 @@ export function resolveAbilityTargetLabel(rawTargetType = 'enemy', maxTargets?: 
 export function abilityPassiveStatLabel(stat: string): string {
   const t = getT()
   switch (stat) {
+    case 'totalDamageBonusPoints': return t('game.abilityStat.totalDamageBonusPoints')
+    case 'basicAttackBonusPoints': return t('game.abilityStat.basicAttackBonusPoints')
+    case 'skillBonusPoints': return t('game.abilityStat.skillBonusPoints')
     case 'physicalDamageBonusPoints': return t('game.abilityStat.physicalDamageBonusPoints')
     case 'spellDamageBonusPoints': return t('game.abilityStat.spellDamageBonusPoints')
     case 'physicalDamageReductionPoints': return t('game.abilityStat.physicalDamageReductionPoints')
     case 'spellDamageReductionPoints': return t('game.abilityStat.spellDamageReductionPoints')
+    case 'talismanFormationDamageReductionPoints': return t('game.abilityStat.talismanFormationDamageReductionPoints')
     case 'actionSpeedPoints': return t('game.abilityStat.actionSpeedPoints')
     case 'attackSpeedPoints': return t('game.abilityStat.attackSpeedPoints')
     case 'criticalDamageBonusPoints': return t('game.abilityStat.criticalDamageBonusPoints')
@@ -136,10 +141,14 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
       const passiveEffPerLevel = ability.passiveEfficiencyPerLevel ?? 0.05
       const passiveScale = Math.max(0, 1.0 + passiveEffPerLevel * levelOffset)
       const statTones: Record<string, string> = {
+        totalDamageBonusPoints: 'gold',
+        basicAttackBonusPoints: 'crimson',
+        skillBonusPoints: 'indigo',
         physicalDamageBonusPoints: 'crimson',
         spellDamageBonusPoints: 'indigo',
         physicalDamageReductionPoints: 'emerald',
         spellDamageReductionPoints: 'violet',
+        talismanFormationDamageReductionPoints: 'emerald',
         actionSpeedPoints: 'teal',
         attackSpeedPoints: 'teal',
         criticalDamageBonusPoints: 'gold',
@@ -216,7 +225,7 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
 
     return {
       title: ability.name,
-      badge: '内功心法',
+      badge: t('app.abilitiesPanel.slotInternalBadge'),
       description: internalDescription,
       lines,
       bonuses,
@@ -323,8 +332,12 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
     return null
   }
 
-  const buffLabel = (spec: NonNullable<typeof ability.buff>, index: number, totalCount: number): string =>
-    `[[${spec.name || (totalCount === 1 ? t('game.abilityAside.buffTitle') : t('game.abilityAside.buffFallback', { index: index + 1 }))}]]`
+  const buffLabel = (spec: NonNullable<typeof ability.buff>, index: number, totalCount: number): string => {
+    const localizedName = spec.buffId
+      ? resolveLocalizedEntityName(t, 'buff', spec.buffId, spec.name)
+      : spec.name
+    return `[[${localizedName || (totalCount === 1 ? t('game.abilityAside.buffTitle') : t('game.abilityAside.buffFallback', { index: index + 1 }))}]]`
+  }
 
   /** 统一施加句：支持指定施加对象、单/多 Buff 展开、层数构成与最大持续时间。
    *  层数构成统一以「Buff 名（构成）」后置括号表达，避免前置胶囊碎片切断阅读流。 */
@@ -429,7 +442,7 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
   }
   if ((ability.consumeBuffExtraDamagePerStack ?? 0) > 0 && ability.consumeBuffId) {
     const cName = ability.channelingAttackedBuff?.buffId === ability.consumeBuffId && ability.channelingAttackedBuff.name
-      ? ability.channelingAttackedBuff.name
+      ? resolveLocalizedEntityName(t, 'buff', ability.consumeBuffId, ability.channelingAttackedBuff.name)
       : resolveTriggerBuffName(ability.consumeBuffId)
     clauses.push(t('game.abilityDesc.consumeBuffExtraDamageClause', {
       buff: `[[${cName}]]`,
@@ -444,8 +457,11 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
     clauses.push(t('game.abilityDesc.chainOnKill', { n: formatNumber(chainCount) }))
   }
   if (ability.yixingMorphName) {
+    const morphKey = `game.ability.${ability.abilityId}.morphName`
+    const translatedMorph = t(morphKey)
+    const morphTitle = translatedMorph !== morphKey ? translatedMorph : ability.yixingMorphName
     clauses.push(t('game.abilityDesc.yixingMorphClause', {
-      name: `[[${ability.yixingMorphName}]]`,
+      name: `[[${morphTitle}]]`,
     }))
   }
   if (hasRanhunAttach && !ranhunHandledAsPrimary) {
@@ -549,8 +565,11 @@ export function describeMorphAbility(
     t('game.abilityDesc.castTime', { n: ((ability.castMilliseconds ?? 0) / 1000).toFixed(1) }),
     t('game.abilityDesc.manaCost', { n: formatNumber(ability.manaCost ?? 0) }),
   ]
+  const morphKey = `game.ability.${ability.abilityId}.morphName`
+  const translatedMorph = t(morphKey)
+  const morphTitle = translatedMorph !== morphKey ? translatedMorph : ability.yixingMorphName
   return {
-    title: ability.yixingMorphName,
+    title: morphTitle,
     badge: formatAbilityCategory(ability.category, ability.element),
     description,
     lines,
@@ -701,13 +720,13 @@ export function describeCombatTrigger(trigger: CombatTrigger): string {
   if (trigger.comparator === 'is-active' || trigger.comparator === 'is-inactive') {
     const active = trigger.comparator === 'is-active'
     if (trigger.condition.startsWith('is-')) {
-      const role = condition.replace(/^是/, '')
+      const role = condition.replace(/^(?:是|Is\s+)/i, '')
       return active
         ? t('game.trigger.template.roleIs', { dependency, role })
         : t('game.trigger.template.roleIsNot', { dependency, role })
     }
     if (trigger.condition.startsWith('has-')) {
-      const role = condition.replace(/^有/, '')
+      const role = condition.replace(/^(?:有|Has\s+)/i, '')
       return active
         ? t('game.trigger.template.roleHas', { dependency, role })
         : t('game.trigger.template.roleHasNot', { dependency, role })

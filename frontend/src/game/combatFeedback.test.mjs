@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   COMBAT_ATTACK_HIT_DELAY_MS,
   COMBAT_CAST_HIT_DELAY_MS,
@@ -161,4 +162,12 @@ test('combatFeedback：浮字宽度估算随数字长度与特殊标签增长', 
   const withBadge = estimateCombatFloatWidth('-12', 15, 1)
   assert.ok(long > short)
   assert.ok(withBadge > short)
+})
+
+
+test('combatArena：idle 出手时间线不得合成普攻行动条', () => {
+  const source = readFileSync(new URL('../components/CombatArena.tsx', import.meta.url), 'utf8')
+  assert.match(source, /if \(expedition\.playerPendingActionKind === 'idle'\) return null/, '玩家藏锋待机必须停止普攻条')
+  assert.match(source, /if \(ally\.pendingActionKind === 'idle'\) return null/, '队友藏锋待机必须停止普攻条')
+  assert.match(source, /if \(entry\.pendingActionKind === 'idle'\) return null/, '敌怪藏锋待机必须停止普攻条')
 })

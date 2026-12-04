@@ -17,10 +17,12 @@ public enum EquipmentPassives : byte
     Jianjue = 1 << 1,
     /// <summary>星陨镇灵冠 ·【星陨】：开战 10s 后对全体敌方造成火属性物理伤害并施加燃烧。</summary>
     Xingyun = 1 << 2,
-    /// <summary>雾隐青冥剑 ·【青冥剑意】：开战时获得 5 层剑意。</summary>
+    /// <summary>雾隐青冥剑 ·【青冥剑意】：开战时获得 2 层剑意。</summary>
     QingmingJianyi = 1 << 3,
+    /// <summary>苍梧天枢杖 ·【玄枢衍法】：每次完成主动术法神通施放后叠加 1 层天枢（上限 10 层，每层 +5% 技能增幅）。</summary>
+    XuanshuYanfa = 1 << 4,
     /// <summary>全部合法标记位掩码。</summary>
-    AllMask = Elei | Jianjue | Xingyun | QingmingJianyi
+    AllMask = Elei | Jianjue | Xingyun | QingmingJianyi | XuanshuYanfa
 }
 
 /// <summary>追忆副本专属核心装备被动常量与解析规则（总纲 §4.3.1 / §30.6）。</summary>
@@ -34,11 +36,15 @@ public static class CombatEquipmentRules
     public const string StarfallCrownId = "equipment.starfall-crown";
     /// <summary>雾隐青冥剑（青冥剑意）。</summary>
     public const string WuyinSpiritSwordId = "equipment.wuyin-spirit-sword";
+    /// <summary>苍梧天枢杖（玄枢衍法）。</summary>
+    public const string CangwuTianshuStaffId = "equipment.cangwu-tianshu-staff";
 
     /// <summary>金背撼岳甲受击叠层状态「坚决」标识。</summary>
     public const string JianjueBuffId = "buff.jianjue";
     /// <summary>金背撼岳甲满层永久状态「参天决意」标识。</summary>
     public const string CantianJueyiBuffId = "buff.cantian-jueyi";
+    /// <summary>苍梧天枢杖施法叠层状态「天枢」标识。</summary>
+    public const string TianshuBuffId = "buff.tianshu";
 
     /// <summary>【恶雷】固定冷却秒数（不受冷却缩减影响）。</summary>
     public const double EleiCooldownSeconds = 5.0;
@@ -68,7 +74,12 @@ public static class CombatEquipmentRules
     public const double XingyunBurnApRatio = 0.10;
 
     /// <summary>【青冥剑意】开战初始授予剑意层数。</summary>
-    public const int QingmingInitialJianyiStacks = 5;
+    public const int QingmingInitialJianyiStacks = 2;
+
+    /// <summary>【玄枢衍法】「天枢」最大叠加层数。</summary>
+    public const int XuanshuMaxStacks = 10;
+    /// <summary>【玄枢衍法】每层「天枢」提供的固定技能增幅点数（+5%）。</summary>
+    public const double XuanshuPerStackSkillBonusPoints = 5.0;
 
     /// <summary>从穿戴装备 ID 列表解析战内机制被动标记位。</summary>
     public static EquipmentPassives ResolveFlags(IReadOnlyList<ItemId>? equippedItems)
@@ -87,6 +98,7 @@ public static class CombatEquipmentRules
         GoldenApeCloakId => EquipmentPassives.Jianjue,
         StarfallCrownId => EquipmentPassives.Xingyun,
         WuyinSpiritSwordId => EquipmentPassives.QingmingJianyi,
+        CangwuTianshuStaffId => EquipmentPassives.XuanshuYanfa,
         _ => EquipmentPassives.None
     };
 }

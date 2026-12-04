@@ -165,6 +165,8 @@ public static class SimulationSchedule
         foreach (var slot in player.Settings.AutoUseSlots)
             if (slot.Enabled)
                 ConsiderUnix(slot.CooldownUntilUnixSeconds);
+        foreach (var talismanCdUntil in player.Combat.TalismanCooldowns.Values)
+            ConsiderUnix(talismanCdUntil);
 
         if (!double.IsFinite(best)) return null;
         var boundedSeconds = Math.Max(0, best);

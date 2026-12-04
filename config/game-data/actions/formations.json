@@ -109,5 +109,146 @@
         "aspect": "consciousness"
       }
     ]
+  },
+  {
+    "id": "formation.craft-jingang",
+    "name": "金刚阵盘",
+    "description": "以赤铜精铸基、重甲厚皮稳阵，篆刻金刚不动法纹，护佑全队坚如磐石。",
+    "type": "alchemy",
+    "technique": "formation",
+    "executionKind": "timed",
+    "level": 18,
+    "durationSeconds": 39,
+    "inputs": {
+      "item.refined-copper": 6,
+      "item.thick-beast-hide": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.jingang-formation-disk",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "formation.craft-gengjin",
+    "name": "庚金剑阵盘",
+    "description": "以赤铜精熔铸剑台、嵌坚岩獠齿为锋，布成每五息催动庚金剑芒斩敌的杀伐剑阵。",
+    "type": "alchemy",
+    "technique": "formation",
+    "executionKind": "timed",
+    "level": 18,
+    "durationSeconds": 39,
+    "inputs": {
+      "item.refined-copper": 6,
+      "item.rock-fang": 2
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.gengjin-formation-disk",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "formation.craft-pojun",
+    "name": "破军杀阵盘",
+    "description": "以寒玄铁精合青冥木晶铸盘、兽牙定煞，展阵催发全队凶猛战意与暴击杀力。",
+    "type": "alchemy",
+    "technique": "formation",
+    "executionKind": "timed",
+    "level": 30,
+    "durationSeconds": 48,
+    "inputs": {
+      "item.refined-hanxuan-iron": 4,
+      "item.qingming-wood-crystal": 2,
+      "item.beast-fang": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.pojun-formation-disk",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "formation.craft-fentian",
+    "name": "焚天炎阵盘",
+    "description": "以青冥木晶刻录离火炎枢、火羽引燃真炎，每五息倾泻离火炎瀑焚烧群敌。",
+    "type": "alchemy",
+    "technique": "formation",
+    "executionKind": "timed",
+    "level": 30,
+    "durationSeconds": 48,
+    "inputs": {
+      "item.qingming-wood-crystal": 6,
+      "item.fire-feather": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.fentian-formation-disk",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
+    "id": "formation.craft-zhenyue",
+    "name": "镇岳玄阵盘",
+    "description": "以寒玄铁精铸岳台、古旧残魄灵符定阵眼，每五息凝盾护身且受击即以双抗反震来敌。",
+    "type": "alchemy",
+    "technique": "formation",
+    "executionKind": "timed",
+    "level": 30,
+    "durationSeconds": 48,
+    "inputs": {
+      "item.refined-hanxuan-iron": 6,
+      "item.soul-talisman": 4
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.zhenyue-formation-disk",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
   }
 ]

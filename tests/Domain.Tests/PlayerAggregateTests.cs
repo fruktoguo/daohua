@@ -97,13 +97,15 @@ public sealed class PlayerAggregateTests
         var catalog = GameDataCatalog.LoadEmbedded();
         Assert.Equal(3, catalog.Items[new ItemId("item.dingshen-incense")].Consumable!.StackableSlotCount);
         Assert.Equal(3, catalog.Items[new ItemId("item.qingling-incense")].Consumable!.StackableSlotCount);
+        Assert.Equal(3, catalog.Items[new ItemId("item.xuanming-incense")].Consumable!.StackableSlotCount);
         Assert.All(catalog.Items.Values.Where(item => item.Consumable is not null
-                && item.Id.Value is not ("item.dingshen-incense" or "item.qingling-incense")),
+                && item.Id.Value is not ("item.dingshen-incense" or "item.qingling-incense" or "item.xuanming-incense")),
             item => Assert.Equal(0, item.Consumable!.StackableSlotCount));
         Assert.Equal(ConsumableUniqueEffect.EnhancementSuccess, catalog.Items[new ItemId("item.cuiling-powder")].Consumable!.UniqueEffect);
         Assert.Equal(ConsumableUniqueEffect.EnhancementSuccess, catalog.Items[new ItemId("item.guling-sand")].Consumable!.UniqueEffect);
+        Assert.Equal(ConsumableUniqueEffect.EnhancementSuccess, catalog.Items[new ItemId("item.zhenling-sand")].Consumable!.UniqueEffect);
         Assert.All(catalog.Items.Values.Where(item => item.Consumable is not null
-                && item.Id.Value is not ("item.cuiling-powder" or "item.guling-sand")),
+                && item.Id.Value is not ("item.cuiling-powder" or "item.guling-sand" or "item.zhenling-sand")),
             item => Assert.Equal(ConsumableUniqueEffect.None, item.Consumable!.UniqueEffect));
     }
 

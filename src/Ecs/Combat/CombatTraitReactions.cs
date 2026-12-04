@@ -51,7 +51,14 @@ internal static class CombatTraitReactions
                 strikeElement, DuelRecordHitMark.Hit, settled.Damage, CombatTraitRules.XuyiTraitId,
                 targetDowned: wasAlive && !CombatDamageSettlement.IsTargetAlive(context.Encounter, target));
             context.Emit(new CombatEvent(context.AtSeconds, attacker.Id, target.Id, settled.Damage, true,
-                primary ? CombatDamageKind.True : CombatDamageKind.Physical, target.Hitpoints) { AbilityId = CombatTraitRules.XuyiTraitId });
+                primary ? CombatDamageKind.True : CombatDamageKind.Physical, target.Hitpoints)
+            {
+                AbilityId = CombatTraitRules.XuyiTraitId,
+                AttackerManapointsAfter = attacker.Manapoints,
+                TargetManapointsAfter = target.Manapoints,
+                AttackerShieldAfter = attacker.Shield,
+                TargetShieldAfter = target.Shield
+            });
         }
     }
 

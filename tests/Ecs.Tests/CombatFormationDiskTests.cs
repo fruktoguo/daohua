@@ -231,4 +231,131 @@ public sealed class CombatFormationDiskTests
         Assert.Null(context.DerivedEvents);
         Assert.Equal(1.0, player.Manapoints);
     }
+
+    [Fact]
+    public void GengjinAndFentianPeriodicFormations_TriggerAtFiveSecondGrid_AndScaleWithFormationBonus()
+    {
+        var playerStats = CombatantStats.Create(5000, 200, 100, 99.0) with
+        {
+            SpellAttack = 300,
+            MaxManapoints = 1000,
+            FormationDamageBonusPoints = 50 // +50% 阵法增伤
+        };
+        var enemy1 = CombatantStats.Create(5000, 10, 0, 99.0) with { Defense = 0, MagicResistance = 0 };
+        var enemy2 = CombatantStats.Create(5000, 10, 0, 99.0) with { Defense = 0, MagicResistance = 0 };
+        var encounter = CombatEncounterState.Create(
+            "periodic-formation-test",
+            77,
+            new CombatantTemplate(playerStats),
+            [new CombatantTemplate(enemy1), new CombatantTemplate(enemy2)]);
+        var player = encounter.Player;
+        player.Manapoints = 1000;
+        encounter.Enemies[1].Threat = encounter.Enemies[0].Threat + 500; // 让敌人 2 为最高威胁目标
+        player.AddBuff(new CombatBuffState("formation.gengjin", 300, 1));
+        player.AddBuff(new CombatBuffState("formation.fentian", 300, 1));
+
+        var result = DeterministicCombatEngine.AdvanceTo(encounter, 5.0);
+
+        // 庚金 2% (20) + 焚天 4% (40) = 60 蓝消耗
+        Assert.Equal(940, player.Manapoints, 5);
+        // 庚金只打最高威胁敌人 2：(200 * 1.8 + 25) * 1.5 = 577.5
+        var gengjinEv = Assert.Single(result.Events, e => e.AbilityId == "item.gengjin-formation-disk");
+        Assert.Equal(encounter.Enemies[1].Id, gengjinEv.TargetId);
+        Assert.Equal(CombatResistanceTestMath.Damage(577.5, 0), gengjinEv.Damage, 5);
+        // 焚天打全体 2 名敌人：(300 * 1.2 + 1000 * 0.1) * 1.5 = 690
+        var fentianEvs = result.Events.Where(e => e.AbilityId == "item.fentian-formation-disk").ToList();
+        Assert.Equal(2, fentianEvs.Count);
+        foreach (var ev in fentianEvs)
+            Assert.Equal(CombatResistanceTestMath.Damage(690.0, 0), ev.Damage, 5);
+    }
+
+    [Fact]
+    public void ZhenyueFormation_GrantsPeriodicShield_AndCountersOnHitWithDefenseAndMres()
+    {
+        var playerStats = CombatantStats.Create(2000, 10, 200, 99.0) with
+        {
+            MagicResistance = 150,
+            MaxManapoints = 500,
+            FormationDamageBonusPoints = 100 // +100% 阵法增伤
+        };
+        var enemyStats = CombatantStats.Create(3000, 10, 0, 99.0) with { Defense = 0, MagicResistance = 0 };
+        var (encounter, player, enemy) = CreateEncounter(playerStats, enemyStats);
+        player.Manapoints = 500;
+        player.AddBuff(new CombatBuffState("formation.zhenyue", 300, 1));
+
+        // 1. 推进到 5s：消耗 2% 蓝 (10) 获得 5% MaxHP 护盾 (100)
+        DeterministicCombatEngine.AdvanceTo(encounter, 5.0);
+        Assert.Equal(490, player.Manapoints, 5);
+        Assert.Equal(100, player.Shield, 5);
+
+        // 2. 玩家受击时触发镇岳反震：(200 * 0.6 + 150 * 0.4) * 2.0 = 360 土系物理
+        var hitContext = new CombatHitContext
+        {
+            Encounter = encounter,
+            Attacker = enemy,
+            Target = player,
+            AttackStats = enemy.EffectiveStats,
+            Side = 1,
+            Count = 1,
+            AtSeconds = 6.0,
+            Hit = true,
+            Damage = 50,
+            RawDamage = 50
+        };
+        CombatTriggerMath.FormationReactiveStrike(hitContext);
+        var counter = Assert.Single(hitContext.DerivedEvents!);
+        Assert.Equal("item.zhenyue-formation-disk", counter.AbilityId);
+        Assert.Equal(enemy.Id, counter.TargetId);
+        Assert.Equal(CombatResistanceTestMath.Damage(360.0, 0), counter.Damage, 5);
+
+        // 3. 1s 内置冷却：6.5s 再受击不重复反震
+        var hitContext2 = new CombatHitContext
+        {
+            Encounter = encounter,
+            Attacker = enemy,
+            Target = player,
+            AttackStats = enemy.EffectiveStats,
+            Side = 1,
+            Count = 2,
+            AtSeconds = 6.5,
+            Hit = true,
+            Damage = 50,
+            RawDamage = 50
+        };
+        CombatTriggerMath.FormationReactiveStrike(hitContext2);
+        Assert.Null(hitContext2.DerivedEvents);
+    }
+
+    [Fact]
+    public void XuandunTalisman_GrantsShieldInDuel_AndBloodSwordTalismanIsLevelOne()
+    {
+        var catalog = Domain.GameData.GameDataCatalog.LoadEmbedded();
+        var jian = catalog.Items[new Domain.Common.ItemId("item.jian-talisman")];
+        Assert.Equal(1, jian.Level);
+        Assert.Equal(1, jian.Tier);
+        Assert.Equal(180, jian.SellPrice);
+        Assert.Equal(0, jian.Consumable!.Strike!.FlatDamage);
+
+        var xuandun = catalog.Items[new Domain.Common.ItemId("item.xuandun-talisman")];
+        Assert.Equal(30, xuandun.Level);
+        Assert.Equal(0.2, xuandun.Consumable!.ShieldMaxHpRatio, 6);
+
+        var selfStats = CombatantStats.Create(2000, 10, 50, 99.0) with { MaxManapoints = 500 };
+        var foeStats = CombatantStats.Create(2000, 10, 50, 99.0);
+        var initiator = new DuelCombatant(
+            Domain.Common.PlayerId.New(), "甲", 100, selfStats, [], [], [],
+            ConsumableSlots: [new DuelConsumableSlotSnapshot(0, Domain.Player.AutoUseSlotState.SlotGroupGeneral, "item.xuandun-talisman", 0, 0)],
+            ItemBalances: new Dictionary<string, double> { ["item.xuandun-talisman"] = 1 });
+        var defender = new DuelCombatant(Domain.Common.PlayerId.New(), "乙", 100, foeStats, [], [], []);
+        var script = DuelScriptEngine.Resolve(initiator, defender, 101, DuelSettings.Default, catalog);
+        var shieldEvent = Assert.Single(script.Events, e => e.AbilityId == "item.xuandun-talisman");
+        Assert.Equal(400, shieldEvent.AttackerShieldAfter, 5);
+        Assert.Equal(450, shieldEvent.AttackerManapointsAfter, 5);
+        Assert.NotNull(script.InitiatorRecord?.Actions);
+        Assert.NotNull(script.InitiatorRecord.Defs);
+        Assert.Contains(script.InitiatorRecord.Actions, act =>
+            act.Kind == DuelRecordActionKind.Item
+            && act.DefIndex is { } di
+            && script.InitiatorRecord.Defs[di] == "item.xuandun-talisman");
+    }
 }

@@ -526,6 +526,7 @@ export interface ConsumableDefinition {
   stackableSlotCount: number;
   manaCostRatio: number;
   hitpointRestoreRegenRatio: number;
+  shieldMaxHpRatio: number;
 }
 
 export interface ItemDefinition {

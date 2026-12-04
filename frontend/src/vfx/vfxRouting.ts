@@ -15,9 +15,14 @@ export const FORMATION_BUFF_TO_VFX: Readonly<Record<string, FormationBuffVfxMeta
   'formation.mizong': { vfxId: 'item.mizong-formation-disk', itemId: 'item.mizong-formation-disk', teamWide: true },
   'formation.tianlei': { vfxId: 'item.tianlei-formation-disk', itemId: 'item.tianlei-formation-disk', teamWide: false },
   'formation.xuesha': { vfxId: 'item.xuesha-formation-disk', itemId: 'item.xuesha-formation-disk', teamWide: false },
+  'formation.jingang': { vfxId: 'item.juling-formation-disk', itemId: 'item.jingang-formation-disk', teamWide: true },
+  'formation.gengjin': { vfxId: 'item.tianlei-formation-disk', itemId: 'item.gengjin-formation-disk', teamWide: false },
+  'formation.pojun': { vfxId: 'item.mizong-formation-disk', itemId: 'item.pojun-formation-disk', teamWide: true },
+  'formation.fentian': { vfxId: 'item.xuesha-formation-disk', itemId: 'item.fentian-formation-disk', teamWide: false },
+  'formation.zhenyue': { vfxId: 'item.juling-formation-disk', itemId: 'item.zhenyue-formation-disk', teamWide: false },
 }
 
-/** 6 种即时战斗丹药 Buff -> 消耗品物品 ID */
+/** 即时战斗丹药 Buff -> 消耗品物品 ID */
 export const PILL_BUFF_TO_ITEM: Readonly<Record<string, string>> = {
   'buff.zhixue': 'item.zhixue-powder',
   'buff.shunqi': 'item.shunqi-pill',
@@ -25,12 +30,17 @@ export const PILL_BUFF_TO_ITEM: Readonly<Record<string, string>> = {
   'buff.ningqi': 'item.ningqi-powder',
   'buff.huangya': 'item.huangya-pill',
   'buff.heqi': 'item.heqi-pill',
+  'buff.xuanyuan': 'item.xuanyuan-pill',
+  'buff.peiyuan': 'item.peiyuan-pill',
 }
 
-/** 阵法反击/吸血触发事件 abilityId -> 触发态 VFX 注册 ID */
+/** 阵法反击/周期触发事件 abilityId -> 触发态 VFX 注册 ID */
 export const FORMATION_PROC_MAP: Readonly<Record<string, string>> = {
   'item.tianlei-formation-disk': 'item.tianlei-formation-disk.proc',
   'item.xuesha-formation-disk': 'item.xuesha-formation-disk.proc',
+  'item.gengjin-formation-disk': 'item.tianlei-formation-disk.proc',
+  'item.fentian-formation-disk': 'item.xuesha-formation-disk.proc',
+  'item.zhenyue-formation-disk': 'item.tianlei-formation-disk.proc',
 }
 
 /** 阵法物品 ID -> 阵法 Buff ID（用于联动当前激活阵盘 handle） */
@@ -39,6 +49,11 @@ export const FORMATION_ITEM_TO_BUFF: Readonly<Record<string, string>> = {
   'item.mizong-formation-disk': 'formation.mizong',
   'item.tianlei-formation-disk': 'formation.tianlei',
   'item.xuesha-formation-disk': 'formation.xuesha',
+  'item.jingang-formation-disk': 'formation.jingang',
+  'item.gengjin-formation-disk': 'formation.gengjin',
+  'item.pojun-formation-disk': 'formation.pojun',
+  'item.fentian-formation-disk': 'formation.fentian',
+  'item.zhenyue-formation-disk': 'formation.zhenyue',
 }
 
 /** 即时消耗品中文显示名 -> 消耗品物品 ID（用于原始日志流解析） */
@@ -49,12 +64,21 @@ export const INSTANT_CONSUMABLE_NAME_TO_ITEM: Readonly<Record<string, string>> =
   血剑符: 'item.jian-talisman',
   怒焰符: 'item.nuyan-talisman',
   隐身符: 'item.yinshen-talisman',
+  惊涛符: 'item.jingtao-talisman',
+  玄盾符: 'item.xuandun-talisman',
+  破罡符: 'item.pogang-talisman',
   止血散: 'item.zhixue-powder',
   顺气丸: 'item.shunqi-pill',
   生肌膏: 'item.shengji-balm',
   凝气散: 'item.ningqi-powder',
   黄芽丹: 'item.huangya-pill',
   合气丹: 'item.heqi-pill',
+  玄元丹: 'item.xuanyuan-pill',
+  培元丹: 'item.peiyuan-pill',
+  回元散: 'item.huiyuan-powder',
+  续脉膏: 'item.xumai-balm',
+  大还丹: 'item.dahuan-pill',
+  九转还灵丹: 'item.jiuzhuan-pill',
 }
 
 /** 支持独立即时演出特效的全部消耗品物品 ID 集合 */
@@ -80,7 +104,13 @@ export function normalizeActorCanonicalKey(entityId: string, selfIndex?: number 
     const parts = trimmed.split(':')
     if (parts.length >= 2) return `ally:${parts[1]}`
   }
-  if (trimmed === 'enemy' || trimmed.startsWith('enemy:duel:')) return 'enemy:0'
+  if (trimmed === 'enemy' || trimmed.startsWith('enemy:duel:')) {
+    const duelParts = trimmed.split(':')
+    if (duelParts.length >= 4 && /^\d+$/.test(duelParts[2])) {
+      return `enemy:${duelParts[2]}`
+    }
+    return 'enemy:0'
+  }
   if (trimmed.startsWith('enemy:')) {
     const parts = trimmed.split(':')
     // 远征野怪 DOM actorKey 格式为 enemy:waveNumber:index:enemyId
@@ -118,6 +148,11 @@ export function isActorIdMatchingDomKey(
   if (domActorKey.startsWith('enemy:')) {
     if (entityId !== 'enemy' && !entityId.startsWith('enemy:')) return false
     if (domActorKey.startsWith('enemy:duel:')) {
+      const duelParts = domActorKey.split(':')
+      if (duelParts.length >= 4 && /^\d+$/.test(duelParts[2])) {
+        const targetIdx = entityId === 'enemy' ? '0' : entityId.split(':')[1]
+        return duelParts[2] === targetIdx
+      }
       return entityId === 'enemy:0' || entityId === 'enemy'
     }
     const domParts = domActorKey.split(':')

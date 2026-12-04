@@ -17,6 +17,7 @@ import {
 } from './combatModels.ts'
 import type { SkillSlotDefinition } from './catalog.ts'
 import {
+  BATTLE_LIFETIME_SECONDS,
   BuffEffectChannel,
   BuffIds,
   CANTIAN_DEFENSE_RATIO,
@@ -36,6 +37,8 @@ import {
   XINGYUN_BURN_AD_RATIO,
   XINGYUN_BURN_AP_RATIO,
   XINGYUN_TRIGGER_AT_SECONDS,
+  XUANSHU_MAX_STACKS,
+  XUANSHU_PER_STACK_SKILL_BONUS_POINTS,
   canTalismanCrit,
   containsTrait,
   mergeBuffExpiry,
@@ -959,14 +962,6 @@ function emitTraitOnHit(
           target,
         )
     const settled = applyCombatDamage(context.encounter, attacker, target, rawDamage, false)
-    applyRanhun(
-      attacker,
-      target,
-      burstElement,
-      settled.actual,
-      context.atSeconds,
-      context.encounter,
-    )
     if (wave) wave.addThreatDelta(attacker, settled.damage)
     else attacker.threat += settled.damage
     context.encounter.statsBook?.recordHitUnit(
@@ -990,8 +985,10 @@ function emitTraitOnHit(
       parried: false,
       abilityId: TraitIds.Xuyi,
       healing: 0,
-      attackerManapointsAfter: null,
-      targetManapointsAfter: null,
+      attackerManapointsAfter: attacker.manapoints,
+      targetManapointsAfter: target.manapoints,
+      attackerShieldAfter: attacker.shield,
+      targetShieldAfter: target.shield,
     })
   }
 
@@ -1193,8 +1190,10 @@ function triggerDamageReflect(
     parried: false,
     abilityId: null,
     healing: 0,
-    attackerManapointsAfter: null,
-    targetManapointsAfter: null,
+    attackerManapointsAfter: context.target.manapoints,
+    targetManapointsAfter: context.attacker.manapoints,
+    attackerShieldAfter: context.target.shield,
+    targetShieldAfter: context.attacker.shield,
   })
 }
 
@@ -1275,8 +1274,10 @@ function triggerFormationReactiveStrike(
             parried: false,
             abilityId: 'item.tianlei-formation-disk',
             healing: 0,
-            attackerManapointsAfter: null,
-            targetManapointsAfter: null,
+            attackerManapointsAfter: ally.manapoints,
+            targetManapointsAfter: context.target.manapoints,
+            attackerShieldAfter: ally.shield,
+            targetShieldAfter: context.target.shield,
           })
         }
       }
@@ -1349,12 +1350,289 @@ function triggerFormationReactiveStrike(
             parried: false,
             abilityId: 'item.xuesha-formation-disk',
             healing: heal,
-            attackerManapointsAfter: null,
-            targetManapointsAfter: null,
+            attackerManapointsAfter: ally.manapoints,
+            targetManapointsAfter: context.target.manapoints,
+            attackerShieldAfter: ally.shield,
+            targetShieldAfter: context.target.shield,
           })
         }
       }
     }
+  }
+
+  // 3. 镇岳玄阵盘：自身存活受击时（1s 内置 CD），对攻击方触发土系物理阵法反震 (60% Armor + 40% MagicResistance) × 阵法增伤
+  const defender = context.target
+  const attacker = context.attacker
+  if (
+    defender.isAlive &&
+    defender.buffStacks('formation.zhenyue') > 0 &&
+    defender !== attacker &&
+    isTargetAlive(encounter, attacker)
+  ) {
+    const canTrigger =
+      defender.lastZhenyueTriggerAtSeconds < 0 ||
+      context.atSeconds - defender.lastZhenyueTriggerAtSeconds >= 1.0 - 1e-9
+    if (canTrigger) {
+      defender.lastZhenyueTriggerAtSeconds = context.atSeconds
+      const eff = defender.effectiveStats
+      const rawDamage =
+        (eff.defense * 0.6 + eff.magicResistance * 0.4) *
+        percentMultiplier(defender.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
+      if (rawDamage > 0) {
+        const strikeElement = resolveDamageElement(defender.stats.traits, CombatElement.Earth)
+        const strikeStats: CombatantStats = {
+          ...eff,
+          attackPower: rawDamage,
+          damageKind: CombatDamageKind.Physical,
+          element: strikeElement,
+          totalDamageBonusPoints:
+            defender.stats.totalDamageBonusPoints + defender.buffTotal(BuffEffectChannel.DamageBonusPoints),
+        }
+        const rawDmg = Math.max(0, resolveStrikeDamage(strikeStats, attacker, false, true))
+        if (rawDmg > 0) {
+          const settled = applyCombatDamage(encounter, defender, attacker, rawDmg)
+          const dealtDamage = settled.damage
+          applyRanhun(defender, attacker, strikeElement, settled.actual, context.atSeconds, encounter)
+          if (wave) wave.addThreatDelta(defender, dealtDamage)
+          else defender.threat += dealtDamage
+          encounter.statsBook?.recordHitUnit(
+            defender,
+            attacker,
+            CombatDamageKind.Physical,
+            dealtDamage,
+            Math.max(0, rawDamage - dealtDamage),
+            strikeElement,
+          )
+          derivedEvents.push({
+            atSeconds: context.atSeconds,
+            attackerId: defender.id,
+            targetId: attacker.id,
+            damage: dealtDamage,
+            hit: true,
+            damageKind: CombatDamageKind.Physical,
+            targetHitpointsAfter: attacker.hitpoints,
+            critical: false,
+            break: false,
+            parried: false,
+            abilityId: 'item.zhenyue-formation-disk',
+            healing: 0,
+            attackerManapointsAfter: defender.manapoints,
+            targetManapointsAfter: attacker.manapoints,
+            attackerShieldAfter: defender.shield,
+            targetShieldAfter: attacker.shield,
+          })
+        }
+      }
+    }
+  }
+}
+
+function collectPeriodicFormationCasters(
+  units: readonly CombatantState[],
+  casters: CombatantState[],
+): void {
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i]
+    if (!unit.isAlive) continue
+    if (
+      unit.buffStacks('formation.gengjin') > 0 ||
+      unit.buffStacks('formation.fentian') > 0 ||
+      unit.buffStacks('formation.zhenyue') > 0
+    ) {
+      casters.push(unit)
+    }
+  }
+}
+
+function pickHighestThreatAlive(
+  encounter: CombatEncounterState,
+  units: readonly CombatantState[],
+): CombatantState | null {
+  let best: CombatantState | null = null
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i]
+    if (!isTargetAlive(encounter, unit)) continue
+    if (best === null || unit.effectiveThreat > best.effectiveThreat) best = unit
+  }
+  return best
+}
+
+function executePeriodicFormationsForUnit(
+  encounter: CombatEncounterState,
+  caster: CombatantState,
+  at: number,
+  events: CombatEvent[],
+): void {
+  if (!caster.isAlive) return
+  const wave = encounter.activeWave
+  const opponents = encounter.opponentsOf(caster)
+  const formationMult = percentMultiplier(caster.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
+
+  // 1. 庚金剑阵盘：每 5s 耗 2% MaxMP，对最高威胁存活敌方斩出 (180% AD + 25) × 阵法增伤 金系物理重击
+  if (caster.buffStacks('formation.gengjin') > 0) {
+    const manaCost = caster.stats.maxManapoints * 0.02
+    const availMana = wave ? wave.getEffectiveMana(caster) : caster.manapoints
+    const target = pickHighestThreatAlive(encounter, opponents)
+    if (target !== null && availMana >= manaCost - 1e-9) {
+      if (wave) wave.addManaDelta(caster, -manaCost)
+      else caster.manapoints = Math.max(0, caster.manapoints - manaCost)
+      const eff = caster.effectiveStats
+      const rawDamage = (eff.attackPower * 1.8 + 25.0) * formationMult
+      const strikeElement = resolveDamageElement(caster.stats.traits, CombatElement.Metal)
+      const strikeStats: CombatantStats = {
+        ...eff,
+        attackPower: rawDamage,
+        damageKind: CombatDamageKind.Physical,
+        element: strikeElement,
+        totalDamageBonusPoints:
+          caster.stats.totalDamageBonusPoints + caster.buffTotal(BuffEffectChannel.DamageBonusPoints),
+      }
+      const rawDmg = Math.max(0, resolveStrikeDamage(strikeStats, target, false, true))
+      if (rawDmg > 0) {
+        const settled = applyCombatDamage(encounter, caster, target, rawDmg)
+        const dealtDamage = settled.damage
+        applyRanhun(caster, target, strikeElement, settled.actual, at, encounter)
+        if (wave) wave.addThreatDelta(caster, dealtDamage)
+        else caster.threat += dealtDamage
+        encounter.statsBook?.recordHitUnit(
+          caster,
+          target,
+          CombatDamageKind.Physical,
+          dealtDamage,
+          Math.max(0, rawDamage - dealtDamage),
+          strikeElement,
+        )
+        events.push({
+          atSeconds: at,
+          attackerId: caster.id,
+          targetId: target.id,
+          damage: dealtDamage,
+          hit: true,
+          damageKind: CombatDamageKind.Physical,
+          targetHitpointsAfter: target.hitpoints,
+          critical: false,
+          break: false,
+          parried: false,
+          abilityId: 'item.gengjin-formation-disk',
+          healing: 0,
+          attackerManapointsAfter: caster.manapoints,
+          targetManapointsAfter: target.manapoints,
+          attackerShieldAfter: caster.shield,
+          targetShieldAfter: target.shield,
+        })
+      }
+    }
+  }
+
+  // 2. 焚天炎阵盘：每 5s 耗 4% MaxMP，对全体存活敌方降下 (120% AP + 10% MaxMP) × 阵法增伤 火系术法轰击
+  if (caster.buffStacks('formation.fentian') > 0) {
+    const manaCost = caster.stats.maxManapoints * 0.04
+    const availMana = wave ? wave.getEffectiveMana(caster) : caster.manapoints
+    let hasAliveOpponent = false
+    for (let i = 0; i < opponents.length; i++) {
+      if (isTargetAlive(encounter, opponents[i])) {
+        hasAliveOpponent = true
+        break
+      }
+    }
+    if (hasAliveOpponent && availMana >= manaCost - 1e-9) {
+      if (wave) wave.addManaDelta(caster, -manaCost)
+      else caster.manapoints = Math.max(0, caster.manapoints - manaCost)
+      const eff = caster.effectiveStats
+      const rawDamage = (eff.spellAttack * 1.2 + caster.stats.maxManapoints * 0.1) * formationMult
+      const strikeElement = resolveDamageElement(caster.stats.traits, CombatElement.Fire)
+      const strikeStats: CombatantStats = {
+        ...eff,
+        attackPower: rawDamage,
+        damageKind: CombatDamageKind.Spell,
+        element: strikeElement,
+        totalDamageBonusPoints:
+          caster.stats.totalDamageBonusPoints + caster.buffTotal(BuffEffectChannel.DamageBonusPoints),
+      }
+      for (let i = 0; i < opponents.length; i++) {
+        const foe = opponents[i]
+        if (!isTargetAlive(encounter, foe)) continue
+        const rawDmg = Math.max(0, resolveStrikeDamage(strikeStats, foe, false, true))
+        if (rawDmg <= 0) continue
+        const settled = applyCombatDamage(encounter, caster, foe, rawDmg)
+        const dealtDamage = settled.damage
+        applyRanhun(caster, foe, strikeElement, settled.actual, at, encounter)
+        if (wave) wave.addThreatDelta(caster, dealtDamage)
+        else caster.threat += dealtDamage
+        encounter.statsBook?.recordHitUnit(
+          caster,
+          foe,
+          CombatDamageKind.Spell,
+          dealtDamage,
+          Math.max(0, rawDamage - dealtDamage),
+          strikeElement,
+        )
+        events.push({
+          atSeconds: at,
+          attackerId: caster.id,
+          targetId: foe.id,
+          damage: dealtDamage,
+          hit: true,
+          damageKind: CombatDamageKind.Spell,
+          targetHitpointsAfter: foe.hitpoints,
+          critical: false,
+          break: false,
+          parried: false,
+          abilityId: 'item.fentian-formation-disk',
+          healing: 0,
+          attackerManapointsAfter: caster.manapoints,
+          targetManapointsAfter: foe.manapoints,
+          attackerShieldAfter: caster.shield,
+          targetShieldAfter: foe.shield,
+        })
+      }
+    }
+  }
+
+  // 3. 镇岳玄阵盘：每 5s 耗 2% MaxMP，为自身凝结 5% MaxHP 永久战内护盾
+  if (caster.buffStacks('formation.zhenyue') > 0) {
+    const manaCost = caster.stats.maxManapoints * 0.02
+    const availMana = wave ? wave.getEffectiveMana(caster) : caster.manapoints
+    const shieldGain = caster.stats.maxHitpoints * 0.05
+    if (shieldGain > 0 && availMana >= manaCost - 1e-9) {
+      if (wave) wave.addManaDelta(caster, -manaCost)
+      else caster.manapoints = Math.max(0, caster.manapoints - manaCost)
+      if (wave) wave.addShieldGain(caster, shieldGain)
+      else caster.shield += shieldGain
+    }
+  }
+}
+
+function tickPeriodicFormations(
+  encounter: CombatEncounterState,
+  at: number,
+  events: CombatEvent[],
+): void {
+  const casters: CombatantState[] = []
+  const flipOrder = encounter.isSymmetric && (encounter.seed & 1n) !== 0n
+  const firstSide = flipOrder ? encounter.enemies : encounter.playerAllies
+  const secondSide = flipOrder ? encounter.playerAllies : encounter.enemies
+  collectPeriodicFormationCasters(firstSide, casters)
+  collectPeriodicFormationCasters(secondSide, casters)
+  if (casters.length === 0) return
+
+  if (encounter.isSymmetric && casters.length > 1 && encounter.activeWave === null) {
+    const wave = new SimultaneousCombatWave(events.length)
+    encounter.activeWave = wave
+    try {
+      for (let i = 0; i < casters.length; i++) {
+        wave.beginActor()
+        executePeriodicFormationsForUnit(encounter, casters[i], at, events)
+      }
+    } finally {
+      encounter.activeWave = null
+    }
+    wave.commit(encounter, events)
+    return
+  }
+
+  for (let i = 0; i < casters.length; i++) {
+    executePeriodicFormationsForUnit(encounter, casters[i], at, events)
   }
 }
 
@@ -1414,8 +1692,10 @@ function emitEquipmentOnHit(
     parried: false,
     abilityId: EquipmentIds.ChanghuPendant,
     healing: 0,
-    attackerManapointsAfter: null,
-    targetManapointsAfter: null,
+    attackerManapointsAfter: attacker.manapoints,
+    targetManapointsAfter: context.target.manapoints,
+    attackerShieldAfter: attacker.shield,
+    targetShieldAfter: context.target.shield,
   })
 }
 
@@ -1451,6 +1731,8 @@ function drainPendingTriggers(encounter: CombatEncounterState): void {
       const mainEv = trig.events[trig.mainEventIndex]
       mainEv.attackerManapointsAfter = ctx.attacker.manapoints
       mainEv.targetManapointsAfter = ctx.target.manapoints
+      mainEv.attackerShieldAfter = ctx.attacker.shield
+      mainEv.targetShieldAfter = ctx.target.shield
       for (let d = 0; d < state.events.length; d++) {
         trig.events.push(state.events[d])
       }
@@ -1540,7 +1822,7 @@ export function grantAbilityBuff(
     const effectiveLevelGrowth = noLevelGrowth ? 1.0 : levelGrowth
 
     const skillMult = includeCasterSkillBonus && !noLevelGrowth
-      ? percentMultiplier(caster.stats.skillBonusPoints, PercentCurveMode.Linear)
+      ? percentMultiplier(caster.effectiveStats.skillBonusPoints, PercentCurveMode.Linear)
       : 1.0
     const growth = effectiveLevelGrowth * skillMult
     const effectGrowth = hasStackDerivation ? 1.0 : effectiveLevelGrowth
@@ -1770,7 +2052,7 @@ function castSkill(
     caster.threatBonusPoints += abilityNumber(ability, 'threatPoints') * levelGrowth
   }
 
-  const skillBonusMult = percentMultiplier(caster.stats.skillBonusPoints, PercentCurveMode.Linear)
+  const skillBonusMult = percentMultiplier(caster.effectiveStats.skillBonusPoints, PercentCurveMode.Linear)
   const healOutput =
     attackBase *
       skillBonusMult *
@@ -2083,7 +2365,7 @@ function triggerCantianJueyi(
   opponents: readonly CombatantState[],
   events: CombatEvent[],
 ): void {
-  if (!caster.isAlive || caster.buffStacks(BuffIds.CantianJueyi) <= 0) return
+  if (!isTargetAlive(encounter, caster) || caster.buffStacks(BuffIds.CantianJueyi) <= 0) return
   const eff = caster.effectiveStats
   const power =
     eff.defense * CANTIAN_DEFENSE_RATIO +
@@ -2140,6 +2422,35 @@ function triggerCantianJueyi(
   }
 }
 
+function applyXuanshuYanfa(
+  encounter: CombatEncounterState,
+  caster: CombatantState,
+): void {
+  if (!isTargetAlive(encounter, caster) || ((caster.stats.equipmentPassives ?? 0) & EquipmentPassives.XuanshuYanfa) === 0) {
+    return
+  }
+  const grant = () => {
+    if (!caster.isAlive) return
+    const cur = caster.buffStacks(BuffIds.Tianshu)
+    const next = Math.min(XUANSHU_MAX_STACKS, cur + 1)
+    if (next <= cur) return
+    caster.setBuff({
+      buffId: BuffIds.Tianshu,
+      expiresAtSeconds: BATTLE_LIFETIME_SECONDS,
+      stacks: next,
+      name: '天枢',
+      resetOnWave: true,
+      missingHitpointsPerStack: 0,
+      effects: [{ channel: BuffEffectChannel.SkillBonusPoints, value: XUANSHU_PER_STACK_SKILL_BONUS_POINTS }],
+      statRatios: null,
+      sourceUnitId: null,
+    })
+  }
+  const wave = getActiveWave(encounter)
+  if (wave) wave.deferBuffOp(grant)
+  else grant()
+}
+
 function resolvePending(
   encounter: CombatEncounterState,
   unit: CombatantState,
@@ -2152,19 +2463,23 @@ function resolvePending(
   const pending = unit.pendingSkillIndex
   unit.pendingSkillIndex = -1
   if (pending >= 0 && pending < unit.skills.length) {
+    const slot = unit.skills[pending]
     castSkill(
       encounter,
       unit,
       allies,
       opponents,
       target,
-      unit.skills[pending],
+      slot,
       pending,
       side + SKILL_SIDE_OFFSET,
       events,
     )
     unit.skillCastCount += 1
     triggerCantianJueyi(encounter, unit, opponents, events)
+    if (abilityText(slot.ability, 'category') === 'spell') {
+      applyXuanshuYanfa(encounter, unit)
+    }
     return
   }
   if (target !== null && !containsTrait(unit.stats.traits, TraitIds.Cangfeng)) {
@@ -2503,7 +2818,9 @@ function tickUnitBuffEffects(
     unit.manapoints = Math.max(0, unit.manapoints - unit.stats.maxManapoints * 0.01)
   }
   if (unit.isAlive && unit.buffStacks('formation.xuesha') > 0) {
+    const hpBefore = unit.hitpoints
     unit.hitpoints = Math.max(1, unit.hitpoints - unit.stats.maxHitpoints * 0.01)
+    if (hpBefore - unit.hitpoints > 0) unit.syncDerivedStacks()
   }
 }
 
@@ -2661,6 +2978,9 @@ function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, e
           if (effectAt > 1e-9) unit.decayBuffStacksPerSecond()
         }
       }
+      if (regenTick && effectAt > 1e-9) {
+        tickPeriodicFormations(encounter, effectAt, events)
+      }
     }
     if (effectAt >= XINGYUN_TRIGGER_AT_SECONDS - 1e-9) {
       tickXingyun(encounter, effectAt, events)
@@ -2754,7 +3074,11 @@ function scanBuffUnit(
   if (
     !state.regenPending &&
     (buffs.length > 0 || unit.externalBuffStacks !== null) &&
-    (unit.buffStacks('formation.tianlei') > 0 || unit.buffStacks('formation.xuesha') > 0)
+    (unit.buffStacks('formation.tianlei') > 0 ||
+      unit.buffStacks('formation.xuesha') > 0 ||
+      unit.buffStacks('formation.gengjin') > 0 ||
+      unit.buffStacks('formation.fentian') > 0 ||
+      unit.buffStacks('formation.zhenyue') > 0)
   ) {
     state.regenPending = true
   }
@@ -2765,6 +3089,7 @@ function scanBuffUnit(
     state.threatTickPending = true
   }
   if (
+    unit.isAlive &&
     elapsedSeconds < XINGYUN_TRIGGER_AT_SECONDS - 1e-9 &&
     !unit.starfallTriggered &&
     ((unit.stats.equipmentPassives ?? 0) & EquipmentPassives.Xingyun) !== 0 &&

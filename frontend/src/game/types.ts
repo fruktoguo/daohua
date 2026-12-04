@@ -67,6 +67,12 @@ export type ExpeditionPhase = 'initial-search' | 'search' | 'combat' | 'respawn'
 export type CombatActionKind = 'attack' | 'cast' | 'control' | 'wait' | 'respawn' | 'respawn-wait'
 
 /**
+ * 服务端出手时间线类别：attack 普攻读条、cast 技能吟唱、idle 收剑待机/复查边界。
+ * 「藏锋」无可用技能时仍需要推进到下一复查点，但该时间点不是普攻。
+ */
+export type CombatPendingActionKind = 'attack' | 'cast' | 'idle'
+
+/**
  * 战斗流派/武道门类：御剑 (sword)、重刃 (blade)、符箓 (talisman)、五行奇术 (five-elements)、横练肉身 (body)
  */
 export type CombatStyle = 'sword' | 'blade' | 'talisman' | 'five-elements' | 'body'
@@ -523,16 +529,18 @@ export interface ExpeditionEnemy {
   maxHitpoints?: number | null
   /** 灵力上限 */
   maxManapoints?: number | null
-  /** 下一次出手的战斗时刻（秒）；吟唱中为吟唱完成时刻 */
+  /** 下一次动作或待机复查的战斗时刻（秒）；吟唱中为吟唱完成时刻 */
   nextAttackAtSeconds: number
   /** 累计出手次数 */
   attackCount: number
   /** 有效威胁值：基础实际值×(1+威胁增幅点数/100)，与目标判定同口径 */
   threat: number
-  /** 正在吟唱的技能 ID；为 null 时下一次出手是普通攻击 */
+  /** 正在吟唱的技能 ID；idle 状态下也为 null */
   pendingAbilityId?: string | null
   /** 当前动作总时长秒数（吟唱时长或普攻间隔，服务端权威值） */
   pendingActionDurationSeconds: number
+  /** 服务端权威出手时间线类别；idle 表示收剑待机/复查边界，不得合成普攻表现 */
+  pendingActionKind?: CombatPendingActionKind | null
   /** 完整战斗属性面板（与玩家 combat.attributes 同一形状）；仅被观察目标命中时随快照携带 */
   attributes?: CombatAttributes | null
   /** 生效中的战内 Buff（战斗时钟到期时刻随快照下发） */
@@ -563,16 +571,18 @@ export interface ExpeditionAlly {
   maxHitpoints?: number | null
   /** 灵力上限 */
   maxManapoints?: number | null
-  /** 下一次出手的战斗时刻（秒，与 battleElapsedSeconds 同一时钟） */
+  /** 下一次动作或待机复查的战斗时刻（秒，与 battleElapsedSeconds 同一时钟） */
   nextAttackAtSeconds: number
   /** 累计出手次数 */
   attackCount: number
   /** 有效威胁值：基础实际值×(1+威胁增幅点数/100)，与目标判定同口径 */
   threat: number
-  /** 正在吟唱的技能 ID；为 null 时下一次出手是普通攻击 */
+  /** 正在吟唱的技能 ID；idle 状态下也为 null */
   pendingAbilityId?: string | null
   /** 当前动作总时长秒数（吟唱时长或普攻间隔，服务端权威值） */
   pendingActionDurationSeconds: number
+  /** 服务端权威出手时间线类别；idle 表示收剑待机/复查边界，不得合成普攻表现 */
+  pendingActionKind?: CombatPendingActionKind | null
   /** 倒地复活截止点（战斗时钟秒）；存活或无复活窗口时为 null */
   respawnAtSeconds?: number | null
   /** 复活等待条件标记（战斗时钟秒）：读条已走完但复活策略条件尚未成立时的下次复查时刻；
@@ -640,8 +650,10 @@ export interface ExpeditionProgress {
   playerShield?: number | null
   /** 本场战斗已流逝的战斗时钟秒数（出手/技能时刻表的参照系） */
   battleElapsedSeconds?: number
-  /** 玩家下一次出手的战斗时刻（秒），配合 battleElapsedSeconds 推导行动条 */
+  /** 玩家下一次动作或待机复查的战斗时刻（秒），配合 battleElapsedSeconds 推导行动条 */
   playerNextAttackAtSeconds?: number
+  /** 服务端权威出手时间线类别；idle 表示藏锋收剑待机/复查边界，不得合成普攻表现 */
+  playerPendingActionKind?: CombatPendingActionKind | null
   /** 敌方当前生命值（首个存活敌人） */
   enemyHitpoints?: number | null
   /** 敌方当前灵力值（首个存活敌人） */
@@ -1252,6 +1264,8 @@ export interface ItemDefinition {
   hitpointRestoreRegenRatio?: number
   /** 使用后即时恢复灵力 */
   manapointRestore: number
+  /** 使用后按自身最大生命值赋予永久战内护盾比率（如 0.2 表示 20% MaxHP） */
+  shieldMaxHpRatio?: number
   /** 使用后附加的 Buff 效果列表 */
   buffEffects?: ItemBuffEffectDefinition[] | null
   /** 持续生效总秒数（持续型消耗品） */
@@ -1337,8 +1351,20 @@ export interface BuffModifiers {
   attackSpeedPoints?: number
   /** 行动速度点数（NonLinear，如神行符 +10） */
   actionSpeedPoints?: number
+  /** 总增伤点数（Linear，如合气丹 +15、破军杀阵 +15） */
+  damageBonusPoints?: number
   /** 免伤点数（NonLinear 总减伤乘区） */
   damageAbsorptionPoints?: number
+  /** 暴击伤害点数（Linear，如破军杀阵 +25） */
+  criticalDamagePoints?: number
+  /** 普攻增幅点数（Linear） */
+  basicAttackBonusPoints?: number
+  /** 技能增幅点数（Linear） */
+  skillBonusPoints?: number
+  /** 物理护甲后段比率（如金刚阵 +0.25） */
+  defensePostRatio?: number
+  /** 法术抗性后段比率（如金刚阵 +0.25） */
+  magicResistancePostRatio?: number
   /** 威胁增幅点数（Linear，如隐身符 -100） */
   threatPoints?: number
   /** 气血回复后段比率（生效值 = 基础回复 ×(1+Σ比率)，与 mpRegenPostRatio 同为回复乘区末段） */
@@ -1603,6 +1629,8 @@ export interface AbilityBuffSpec {
   actionSpeedPoints?: number
   threatPoints?: number
   damageBonusPoints?: number
+  basicAttackBonusPoints?: number
+  skillBonusPoints?: number
   threatPerSecondMaxHpPoints?: number
   /** 每层物理攻击力加成 */
   attackPower?: number

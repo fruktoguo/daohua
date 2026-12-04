@@ -2368,6 +2368,35 @@
     ]
   },
   {
+    "id": "forge.cangwu-tianshu-staff",
+    "name": "苍梧天枢杖",
+    "description": "",
+    "type": "alchemy",
+    "technique": "forging",
+    "level": 30,
+    "durationSeconds": 45,
+    "inputs": {
+      "item.cangwu-tianshu-crystal": 15,
+      "equipment.chaoyuan-staff": 35,
+      "item.qingming-wood-crystal": 60,
+      "item.ruin-seal": 40
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "equipment.cangwu-tianshu-staff",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
     "id": "forge.jiying-sword",
     "name": "疾影剑",
     "description": "",

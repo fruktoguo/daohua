@@ -269,6 +269,29 @@
     "level": 30
   },
   {
+    "id": "equipment.cangwu-tianshu-staff",
+    "name": "苍梧天枢杖",
+    "description": "星枢倒悬照苍梧，玄纹演法破太虚。\n以追忆·苍梧天枢所产天枢玄晶嵌青冥神木重炼的筑基天品法杖，杖引周天玄机，愈战愈炽。",
+    "slot": "weapon",
+    "tier": 5,
+    "quality": 5,
+    "baseStatRatios": {
+      "spellAttack": 0.44
+    },
+    "flatStats": {
+      "spellAttack": 44,
+      "accuracy": 27,
+      "criticalChance": 18,
+      "spellDamageBonusPoints": 28,
+      "skillBonusPoints": 14,
+      "cooldownReductionPoints": 15
+    },
+    "enhanceProtectionItems": [
+      "item.cangwu-tianshu-crystal"
+    ],
+    "level": 30
+  },
+  {
     "id": "equipment.jiying-sword",
     "name": "疾影剑",
     "description": "剑光掠影似流风，一息寒芒落九重。\n以寒玄铁精淬炼而成的细长灵剑，剑身轻薄如叶，出剑疾若流星。",
