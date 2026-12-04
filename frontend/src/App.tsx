@@ -1507,9 +1507,9 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
       && isActionAvailableAtNode(action, worldNodeId)
   )), [actions, worldNodeId])
 
-  const itemCatalog = useGameStore(state => state.items)
-  const equipmentCatalog = useGameStore(state => state.equipment)
-  const encounters = useGameStore(state => state.encounters)
+  const itemCatalog = useGameStoreWhenVisible(hidden, state => state.items)
+  const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
+  const encounters = useGameStoreWhenVisible(hidden, state => state.encounters)
 
   // 当前模式与当前子选项卡下的行动列表过滤与等级升序排列
   const filteredActions = useMemo(() => {
@@ -1666,7 +1666,7 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
       {hasBeenVisible && (
         <>
           {craftingMode === 'enhancement' ? (
-            <EnhancementPage />
+            <EnhancementPage hidden={hidden} />
           ) : (
             <div className="action-cards">
               {filteredActions.map(action => <ActionCard action={action} hidden={hidden} key={action.id} onOpen={setSelectedAction} />)}
@@ -2581,9 +2581,14 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
     return abilities.filter(ability => learnedAbilityIds.has(ability.abilityId))
   }, [abilities, learnedAbilityIds])
   const hasFufaTianming = useMemo(() => Boolean(traitIds?.includes('trait.fufatianming')), [traitIds])
+  const pickerOpen = !locked && pickerTarget !== null
   const itemAmountFor = useCallback((id: string) => itemAmount(inventory, id), [inventory])
+  const abilityLevelFor = useCallback(
+    (abilityId: string) => learnedAbilityLevel(combat?.abilityExperiences, abilityId),
+    [combat?.abilityExperiences],
+  )
   const pickerTalismanItems = useMemo(() => {
-    if (!hasFufaTianming) return undefined
+    if (!pickerOpen || !hasFufaTianming) return undefined
     const autoUsedIds = new Set((combatAutoUseSlots ?? []).map(s => s.itemId).filter((id): id is string => Boolean(id)))
     return itemCatalog.filter(item =>
       item.category === 'consumable'
@@ -2592,13 +2597,11 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
       && !autoUsedIds.has(item.itemId)
       && itemAmount(inventory, item.itemId) > 0,
     )
-  }, [combatAutoUseSlots, hasFufaTianming, inventory, itemCatalog])
+  }, [combatAutoUseSlots, hasFufaTianming, inventory, itemCatalog, pickerOpen])
   if (!combat) return null
 
   // 装配变更统一经 sendLoadoutReplace 发送：内部完成槽位类别互斥与等级归一化。
   const update = (patch: Partial<typeof combat>) => sendLoadoutReplace(patch)
-  // 已参悟等级由功法经验经立方曲线导出，与服务端 AbilityExpCurve 同式。
-  const abilityLevelFor = (abilityId: string) => learnedAbilityLevel(combat.abilityExperiences, abilityId)
   // 重复装配按「移动」处理：assignAbilityToSlot 会把功法或符箓从原槽位移到新槽位。
   const withAbility = (index: number, abilityId: string | null) => assignAbilityToSlot(combat.abilitySlots, index, abilityId)
   // 触发条件跟随功法或符箓：分别读写 combat.abilityTriggers / combat.consumableTriggers。
@@ -2819,7 +2822,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
 
       <AbilityGridPicker
         abilities={learnedAbilities}
-        abilityExperiences={combat.abilityExperiences}
+        abilityExperiences={pickerOpen ? combat.abilityExperiences : undefined}
         allowEmpty
         anchor={pickerTarget?.anchor ?? null}
         itemAmountFor={itemAmountFor}
@@ -2833,7 +2836,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
               : undefined
         }
         onSelect={selectPickerValue}
-        open={!locked && pickerTarget !== null}
+        open={pickerOpen}
         slotIndex={pickerTarget?.index}
         talismanItems={pickerTalismanItems}
         title={pickerTitle}

@@ -1307,9 +1307,23 @@ export function collectOccupiedEquipmentCounts(
   return counts
 }
 
-let occupiedEquipmentSourceRef: readonly EquippedItem[] | undefined
-let occupiedQueueSourceRef: readonly QueueEntry[] | undefined
-let occupiedCountsCache: Map<string, number> = new Map()
+interface OccupiedCountsCacheSlot {
+  equipmentRef: readonly EquippedItem[] | undefined
+  queueRef: readonly QueueEntry[] | undefined
+  counts: Map<string, number>
+}
+
+const occupiedWithEquipmentSlot: OccupiedCountsCacheSlot = {
+  equipmentRef: undefined,
+  queueRef: undefined,
+  counts: new Map(),
+}
+
+const occupiedQueueOnlySlot: OccupiedCountsCacheSlot = {
+  equipmentRef: undefined,
+  queueRef: undefined,
+  counts: new Map(),
+}
 
 /**
  * 已穿戴/强化锁定占用计数的按引用缓存版本。
@@ -1330,16 +1344,17 @@ export function getOccupiedEquipmentCounts(
   combatEquipment?: readonly EquippedItem[],
   queueEntries?: readonly QueueEntry[],
 ): Map<string, number> {
-  if (combatEquipment === occupiedEquipmentSourceRef && queueEntries === occupiedQueueSourceRef) {
-    return occupiedCountsCache
+  const slot = combatEquipment === undefined ? occupiedQueueOnlySlot : occupiedWithEquipmentSlot
+  if (combatEquipment === slot.equipmentRef && queueEntries === slot.queueRef) {
+    return slot.counts
   }
   const nextCounts = collectOccupiedEquipmentCounts(combatEquipment, queueEntries)
-  if (!occupiedMapsEqual(occupiedCountsCache, nextCounts)) {
-    occupiedCountsCache = nextCounts
+  if (!occupiedMapsEqual(slot.counts, nextCounts)) {
+    slot.counts = nextCounts
   }
-  occupiedEquipmentSourceRef = combatEquipment
-  occupiedQueueSourceRef = queueEntries
-  return occupiedCountsCache
+  slot.equipmentRef = combatEquipment
+  slot.queueRef = queueEntries
+  return slot.counts
 }
 
 /**
@@ -1785,7 +1800,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.qi-gathering-pill': {
     itemId: 'item.qi-gathering-pill',
     name: '引气丹',
-    description: '通体泛着淡青色光泽的初阶灵丹，散发着淡淡的草木清香。',
+    description: '丹光淡青，引气归真。\n修炼收益提高 30%，持续 300 秒。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'pill',
@@ -1801,7 +1816,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.zhixue-powder': {
     itemId: 'item.zhixue-powder',
     name: '止血散',
-    description: '由草木研磨而成的暗红药粉，药性辛温，微带草木清气。',
+    description: '草木凝朱粉，敷之血自宁。\n获得持续 30 秒的「止血散·回春」：每 5 秒恢复 36 点气血，伤害减免提高 4.8%。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'pill',
@@ -1825,7 +1840,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.shunqi-pill': {
     itemId: 'item.shunqi-pill',
     name: '顺气丸',
-    description: '圆润微润的暗黄药丸，气味清凉醒脑。',
+    description: '丸转清凉顺气脉。\n获得持续 30 秒的「顺气丸·凝神」：每 5 秒恢复 24 点灵力，攻击速度提高 5%。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'pill',
@@ -1848,7 +1863,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.huiyuan-powder': {
     itemId: 'item.huiyuan-powder',
     name: '回元散',
-    description: '活血回元，立济危急。\n以草木精华佐凝气草与晨露研制的清润药散，入腹即引动周身生机，刹那间倍增自愈之力以固本回元。',
+    description: '活血回元，立济危急。\n气血不高于 70% 时自动使用，立即按当前每 5 秒气血回复量的 300% 恢复气血。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'pill',
@@ -1865,7 +1880,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.xumai-balm': {
     itemId: 'item.xumai-balm',
     name: '续脉膏',
-    description: '续筋接脉，生机勃发。\n江湖医家以浓炼草木精华配狼皮胶与晨露慢火熬就的赤玉药膏，危机之际骤然激发气血自愈潜能。',
+    description: '续筋接脉，生机勃发。\n气血不高于 70% 时自动使用，立即按当前每 5 秒气血回复量的 400% 恢复气血。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'pill',
@@ -1882,7 +1897,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.dahuan-pill': {
     itemId: 'item.dahuan-pill',
     name: '大还丹',
-    description: '丹火归真，起死回生。\n以伴灵精华、伴灵花与水灵原核共炼而成的道门疗伤圣丹，吞服瞬间澎湃生机倾泻而出，立挽危局。',
+    description: '丹火归真，起死回生。\n气血不高于 70% 时自动使用，立即按当前每 5 秒气血回复量的 500% 恢复气血。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'pill',
@@ -1899,7 +1914,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.tongmai-pill': {
     itemId: 'item.tongmai-pill',
     name: '通脉丹',
-    description: '丹面铭刻着细密紫纹的凝气灵丹，丹晕如雾缭绕。',
+    description: '紫纹锁丹，药透经络。\n修炼收益提高 50%，持续 300 秒。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'pill',
@@ -1915,7 +1930,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.gathering-incense': {
     itemId: 'item.gathering-incense',
     name: '寻灵香',
-    description: '以幽谷异草凝制的线香，点燃后青烟袅袅，香气沉静。',
+    description: '青烟袅袅起，引路觅灵踪。\n采集产出提高 50%，持续 300 秒。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'explorationSupply',
@@ -1931,7 +1946,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.alchemy-flame': {
     itemId: 'item.alchemy-flame',
     name: '地火引',
-    description: '封存在温玉小管中的一缕地脉火苗，静默跳动，热力含而不发。',
+    description: '地火苗藏玉管中。\n炼丹产出提高 25%，持续 300 秒。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'alchemySupply',
@@ -1947,7 +1962,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.reverse-fate-pill': {
     itemId: 'item.reverse-fate-pill',
     name: '逆命丹',
-    description: '丹成可暂借一线天命。\n色泽晦暗如墨的异种丹丸，入喉后逆冲经络，为逆天改命强行撕开一道缝隙。',
+    description: '丹成可暂借一线天命。\n逆天改命时消耗 1 枚，底蕴消耗由 25% 降至 5%。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'pill',
@@ -1971,7 +1986,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.dingshen-incense': {
     itemId: 'item.dingshen-incense',
     name: '定神香',
-    description: '幽香定神，百艺自通。\n凡间匠师采集静心草木精制的盘香，点燃后香烟凝而不散，使人神清气爽、手眼敏捷，百工技艺动作如飞。',
+    description: '幽香定神，百艺自通。\n技艺行动速度提高 30%，持续 300 秒，最多可同时使用 3 份。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'explorationSupply',
@@ -1988,7 +2003,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.qingling-incense': {
     itemId: 'item.qingling-incense',
     name: '青灵香',
-    description: '青木凝芯，神通灵犀。\n以道门百年青灵木芯配以清心灵露凝练的上乘线香，香气通灵彻髓，助叩关修士神识清澈、真气流转极速。',
+    description: '青木凝芯，神通灵犀。\n技艺行动速度提高 50%，持续 300 秒，最多可同时使用 3 份。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'explorationSupply',
@@ -2005,7 +2020,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.cuiling-powder': {
     itemId: 'item.cuiling-powder',
     name: '淬灵粉',
-    description: '淬灵生辉，抚平微瑕。\n粗炼灵骨研磨而成的细腻白灰，涂敷于待强法器胎体之上，能稍稍平复材质内应力，使强化成功率提高三厘。',
+    description: '淬灵生辉，抚平微瑕。\n强化成功率提高 3%，持续 300 秒；同类辅料效果不可叠加。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'enhancementSupply',
@@ -2022,7 +2037,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.guling-sand': {
     itemId: 'item.guling-sand',
     name: '固灵砂',
-    description: '金砂固胎，脉络贯通。\n地脉灵矿反复澄洗析出的纯净金砂，淬炼时借火温渗入法器回路稳固胚胎，使强化成功率提高五厘。',
+    description: '金砂固胎，脉络贯通。\n强化成功率提高 5%，持续 300 秒；同类辅料效果不可叠加。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'enhancementSupply',

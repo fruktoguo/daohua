@@ -14,11 +14,11 @@ import {
   TECHNIQUE_SPEED_RATIO_PER_LEVEL,
 } from '../game/combatConstants'
 import { formatNumber } from '../game/format'
-import { useGameStore } from '../game/gameStore'
+import { useGameStoreWhenVisible } from '../game/gameStore'
 import {
-  collectOccupiedEquipmentCounts,
   findEquipmentInCatalog,
   findItemInCatalog,
+  getOccupiedEquipmentCounts,
   parseEnhancementVariant,
   resolveCatalogItemLevel,
   resolveInventoryItemUnitPrice,
@@ -146,20 +146,21 @@ export function collectSecretArtCandidates(
 
 export const SecretArtOperations = memo(function SecretArtOperations({
   operation,
+  hidden = false,
 }: {
   operation: SecretArtOperation
+  hidden?: boolean
 }): React.JSX.Element {
   const t = useT()
-  const inventory = useGameStore(state => state.inventory)
-  const items = useGameStore(state => state.items)
-  const equipment = useGameStore(state => state.equipment)
-  const combatEquipment = useGameStore(state => state.combat?.equipment)
-  const enhancementTechExp = useGameStore(state => state.combat?.techniqueExperiences?.enhancement ?? 0)
-  const queueEntries = useGameStore(state => state.queue?.entries)
-  const actions = useGameStore(state => state.actions)
-  const buildingSpeed = useGameStore(state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
-  const heavenGateEntered = useGameStore(state => Boolean(state.stats?.heavenGateEntered))
-  const heavenGateMetal = useGameStore(state => state.stats?.heavenGateConfirmed?.metal ?? 0)
+  const inventory = useGameStoreWhenVisible(hidden, state => state.inventory)
+  const items = useGameStoreWhenVisible(hidden, state => state.items)
+  const equipment = useGameStoreWhenVisible(hidden, state => state.equipment)
+  const combatEquipment = useGameStoreWhenVisible(hidden, state => state.combat?.equipment)
+  const enhancementTechExp = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences?.enhancement ?? 0)
+  const actions = useGameStoreWhenVisible(hidden, state => state.actions)
+  const buildingSpeed = useGameStoreWhenVisible(hidden, state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
+  const heavenGateEntered = useGameStoreWhenVisible(hidden, state => Boolean(state.stats?.heavenGateEntered))
+  const heavenGateMetal = useGameStoreWhenVisible(hidden, state => state.stats?.heavenGateConfirmed?.metal ?? 0)
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [repeats, setRepeats] = useState<number>(1)
@@ -172,17 +173,21 @@ export const SecretArtOperations = memo(function SecretArtOperations({
       ? DISASSEMBLE_ACTION_ID
       : CONVERT_ACTION_ID
 
-  const activeEntry = useMemo(
-    () => queueEntries?.find(e => e.actionId === currentActionId) ?? null,
-    [queueEntries, currentActionId],
+  const activeEntry = useGameStoreWhenVisible(
+    hidden,
+    state => state.queue?.entries?.find(e => e.actionId === currentActionId) ?? null,
   )
+  const queueLength = useGameStoreWhenVisible(hidden, state => state.queue?.entries?.length ?? 0)
   const isActive = activeEntry !== null
 
   const wornAtSelection = loadout.id ? undefined : combatEquipment
-  const occupied = useMemo(() => collectOccupiedEquipmentCounts(wornAtSelection, queueEntries), [wornAtSelection, queueEntries])
+  const occupied = useGameStoreWhenVisible(
+    hidden,
+    state => getOccupiedEquipmentCounts(wornAtSelection, state.queue?.entries),
+  )
   const candidates = useMemo(
-    () => collectSecretArtCandidates(operation, inventory, items, equipment, occupied, actions, t),
-    [actions, equipment, inventory, items, occupied, operation, t],
+    () => (hidden ? [] : collectSecretArtCandidates(operation, inventory, items, equipment, occupied, actions, t)),
+    [actions, equipment, hidden, inventory, items, occupied, operation, t],
   )
 
   const selected = useMemo(() => {
@@ -253,8 +258,6 @@ export const SecretArtOperations = memo(function SecretArtOperations({
     () => calculateSecretArtYields(itemLevel, baseDuration),
     [itemLevel, baseDuration],
   )
-
-  const queueLength = queueEntries?.length ?? 0
 
   const submitAction = (startImmediately: boolean) => {
     if (!selected) return

@@ -56,11 +56,16 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
   )
 
   const hasFufaTianming = useMemo(() => Boolean(traitIds?.includes('trait.fufatianming')), [traitIds])
+  const pickerOpen = !locked && activePicker !== null
   const itemAmountFor = useCallback((itemId: string): number => {
     return inventory.reduce((sum, entry) => entry.itemId === itemId && !entry.variant ? sum + entry.amount : sum, 0)
   }, [inventory])
+  const abilityLevelFor = useCallback(
+    (abilityId: string) => learnedAbilityLevel(combat?.abilityExperiences, abilityId),
+    [combat?.abilityExperiences],
+  )
   const pickerTalismanItems = useMemo(() => {
-    if (!hasFufaTianming) return undefined
+    if (!pickerOpen || !hasFufaTianming) return undefined
     const autoUsedIds = new Set((combatAutoUseSlots ?? []).map(s => s.itemId).filter((id): id is string => Boolean(id)))
     return items.filter(item =>
       item.category === 'consumable'
@@ -69,7 +74,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
       && !autoUsedIds.has(item.itemId)
       && itemAmountFor(item.itemId) > 0,
     )
-  }, [combatAutoUseSlots, hasFufaTianming, itemAmountFor, items])
+  }, [combatAutoUseSlots, hasFufaTianming, itemAmountFor, items, pickerOpen])
 
   if (!combat) return <div className="abilities-panel-empty">{t('common.emptyData')}</div>
 
@@ -98,8 +103,6 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
     }
   }
 
-  // 已习得技能的参悟等级由技能经验经立方曲线导出，与服务端 AbilityExpCurve 同式。
-  const abilityLevelFor = (abilityId: string) => learnedAbilityLevel(combat.abilityExperiences, abilityId)
   // 检查某个功法当前装备在哪个槽位
   const getEquippedSlotIndex = (abilityId: string): number | null => {
     const idx = combat.abilitySlots.findIndex(slot => slot.abilityId === abilityId)
@@ -404,7 +407,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
       {/* 功法待选列表（贴靠目标槽位浮出，顶部旁边展示大号触发条件按钮） */}
       <AbilityGridPicker
         abilities={learnedAbilities}
-        abilityExperiences={combat.abilityExperiences}
+        abilityExperiences={pickerOpen ? combat.abilityExperiences : undefined}
         allowEmpty
         anchor={activePicker?.anchor ?? null}
         itemAmountFor={itemAmountFor}

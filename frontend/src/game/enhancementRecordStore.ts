@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 import type { EnhancementLevelStat, StagedEnhancementRecord } from './types.ts'
 
 /** 本地存储键名前缀 */
@@ -232,11 +232,23 @@ function subscribe(callback: () => void): () => void {
     listeners.delete(callback)
   }
 }
+const EMPTY_ENHANCEMENT_STATS: Record<number, AggregatedEnhancementLevelStat> = Object.freeze({})
+const statsSnapshotCache = new Map<string, { revision: number; stats: Record<number, AggregatedEnhancementLevelStat> }>()
+
 /**
  * React Hook：响应式获取指定玩家指定装备在各个强化等级的综合战绩
  */
 export function useEnhancementStats(playerId: string, itemId: string | null | undefined): Record<number, AggregatedEnhancementLevelStat> {
-  useSyncExternalStore(subscribe, () => storeRevision)
-  if (!playerId || !itemId) return {}
-  return getEnhancementStats(playerId, itemId)
+  const getSnapshot = useCallback((): Record<number, AggregatedEnhancementLevelStat> => {
+    if (!playerId || !itemId) return EMPTY_ENHANCEMENT_STATS
+    const cacheKey = `${playerId}\u0000${itemId}`
+    const cached = statsSnapshotCache.get(cacheKey)
+    if (cached && cached.revision === storeRevision) {
+      return cached.stats
+    }
+    const next = getEnhancementStats(playerId, itemId)
+    statsSnapshotCache.set(cacheKey, { revision: storeRevision, stats: next })
+    return next
+  }, [playerId, itemId])
+  return useSyncExternalStore(subscribe, getSnapshot)
 }

@@ -84,6 +84,8 @@ function getMetadata(item: ItemPickerEntry, t: TFunction): ItemMetadata {
   })
 }
 
+const EMPTY_CANDIDATE_OPTIONS: readonly CandidateOption[] = []
+
 /**
  * 物品网格待选列表组件 (ItemGridPicker)
  *
@@ -117,7 +119,9 @@ export function ItemGridPicker({
       ariaLabel: t('market.picker.editConditions'),
     }
   }, [onEditCondition, triggerCount, t])
-  const options = useMemo<readonly CandidateOption[]>(() => items.map(item => {
+  const options = useMemo<readonly CandidateOption[]>(() => {
+    if (!open) return EMPTY_CANDIDATE_OPTIONS
+    return items.map(item => {
     const metadata = getMetadata(item, t)
     const categoryLabel = resolveItemCategoryLabel(
       resolveItemSubCategory(item.itemId, item.definition, item.equipmentDefinition, item.category), t)
@@ -155,7 +159,8 @@ export function ItemGridPicker({
         </ItemTooltipTarget>
       ),
     }
-  }), [ignoreQuantity, items, t])
+  })
+  }, [ignoreQuantity, items, open, t])
 
   return (
     <CandidatePicker

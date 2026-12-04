@@ -15,6 +15,7 @@ import { resolveAssetName } from '../game/entityNames'
 import { uploadChatImage } from '../game/chatImageUploadService'
 import { useGameStore } from '../game/gameStore'
 import { findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant } from '../game/ids'
+import type { CombatEquipmentDefinition, EquippedItem, InventoryItem, ItemDefinition } from '../game/types'
 import type { GuidePostDetailDto, GuidePostUpsertPayload } from '../network/protocol'
 import { useT } from '../i18n'
 import { ChatEmojiPicker } from './ChatEmojiPicker'
@@ -88,6 +89,11 @@ export function clearGuideLocalDraft(playerId: string | null): void {
  *    游戏自带表情与个人云表情包（ChatEmojiPicker）、分类颜文字面板、图片链接插入/上传与随身物品胶囊插入；
  * 3. 支持付费解锁门槛设定（免费公开 vs 1~100,000 灵石解锁）与本地草稿自动防丢。
  */
+const EMPTY_GUIDE_INVENTORY: readonly InventoryItem[] = []
+const EMPTY_GUIDE_ITEMS: readonly ItemDefinition[] = []
+const EMPTY_GUIDE_EQUIPMENT: readonly CombatEquipmentDefinition[] = []
+const EMPTY_GUIDE_EQUIPPED: readonly EquippedItem[] = []
+
 export const GuideEditorModal = memo(function GuideEditorModal({
   open,
   editingPost,
@@ -96,12 +102,6 @@ export const GuideEditorModal = memo(function GuideEditorModal({
   onSubmit,
 }: GuideEditorModalProps): React.JSX.Element | null {
   const t = useT()
-  const playerId = useGameStore(state => state.playerId)
-  const inventory = useGameStore(state => state.inventory)
-  const itemsCatalog = useGameStore(state => state.items)
-  const equipmentCatalog = useGameStore(state => state.equipment)
-  const equippedItems = useGameStore(state => state.combat?.equipment)
-
   const [title, setTitle] = useState('')
   const [summary, setSummary] = useState('')
   const [body, setBody] = useState('')
@@ -120,6 +120,12 @@ export const GuideEditorModal = memo(function GuideEditorModal({
   const [itemOpen, setItemOpen] = useState(false)
   const [itemFilter, setItemFilter] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
+
+  const playerId = useGameStore(state => (open ? state.playerId : ''))
+  const inventory = useGameStore(state => (open && itemOpen ? state.inventory : EMPTY_GUIDE_INVENTORY))
+  const itemsCatalog = useGameStore(state => (open && itemOpen ? state.items : EMPTY_GUIDE_ITEMS))
+  const equipmentCatalog = useGameStore(state => (open && itemOpen ? state.equipment : EMPTY_GUIDE_EQUIPMENT))
+  const equippedItems = useGameStore(state => (open && itemOpen ? (state.combat?.equipment ?? EMPTY_GUIDE_EQUIPPED) : EMPTY_GUIDE_EQUIPPED))
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -253,6 +259,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
 
   // 汇总玩家已穿戴装备与背包物品供快捷插入胶囊
   const candidateItems = useMemo(() => {
+    if (!open || !itemOpen) return []
     const seen = new Set<string>()
     const list: Array<{ key: string; itemId: string; enhancementLevel: number; label: string }> = []
 
@@ -282,7 +289,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
 
     const q = itemFilter.trim().toLowerCase()
     return q ? list.filter(entry => entry.label.toLowerCase().includes(q) || entry.itemId.toLowerCase().includes(q)) : list.slice(0, 60)
-  }, [equippedItems, equipmentCatalog, inventory, itemFilter, itemsCatalog, t])
+  }, [equippedItems, equipmentCatalog, inventory, itemFilter, itemOpen, itemsCatalog, open, t])
 
   const titleCount = useMemo(() => countUnicodeRunes(title.trim()), [title])
   const summaryCount = useMemo(() => countUnicodeRunes(summary.trim()), [summary])

@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { PillStatLabel, type PillTone } from './PillLabel'
 import { resolveEquippedTraitViews } from '../game/combatConstants'
@@ -32,6 +32,34 @@ import { TraitBarItem } from './TraitBarItem'
 
 /** 斗法属性面板分组 Tab 标识：基础战斗属性 | 特殊与增减伤属性 | 功法与装备装配 | 掉落明细（仅敌怪详情） */
 type CombatAttributeGroupTab = 'base' | 'special' | 'loadout' | 'drops'
+
+const AttributeBuffTooltipCard = memo(function AttributeBuffTooltipCard({
+  buff,
+  displayName,
+}: {
+  buff: Buff
+  displayName: string
+}): React.JSX.Element {
+  const t = useT()
+  const permanent = buff.expiresAtUnixSeconds >= 1e15
+  const remainingSeconds = useGameStore(state =>
+    permanent ? 0 : Math.max(0, Math.ceil(buff.expiresAtUnixSeconds - state.serverTimeUnixSeconds)),
+  )
+  const bonusItems = useMemo(() => extractBuffBonusItems(buff), [buff])
+  return (
+    <FloatingInfoCard
+      badge={t('combat.arena.buffStacks', { n: formatNumber(buff.stacks, { showDecimals: false }) })}
+      badgeTone="gold"
+      description={bonusItems.length > 0 ? <BonusAsideList items={bonusItems} /> : undefined}
+      subtitle={
+        permanent
+          ? t('combat.arena.buffPermanent')
+          : t('combat.arena.buffRemaining', { n: formatNumber(remainingSeconds, { showDecimals: false }) })
+      }
+      title={displayName}
+    />
+  )
+})
 
 /**
  * 单位装配视图（详情弹窗「装配」Tab 的数据载荷）：
@@ -98,7 +126,6 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
   hideTabs?: boolean
 }): React.JSX.Element {
    const t = useT()
-   const serverTime = useGameStore(state => state.serverTimeUnixSeconds)
    const [internalGroup, setInternalGroup] = useState<CombatAttributeGroupTab>('base')
   const activeGroup = controlledActiveGroup ?? internalGroup
   const setActiveGroup = (group: CombatAttributeGroupTab) => {
@@ -359,24 +386,9 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
             )}
             {buffs.map(buff => {
               const displayName = resolveLocalizedEntityName(t, 'buff', buff.buffId, buff.name)
-              const bonusItems = extractBuffBonusItems(buff)
-              const permanent = buff.expiresAtUnixSeconds >= 1e15
-              const remaining = permanent ? 0 : Math.max(0, buff.expiresAtUnixSeconds - serverTime)
               return (
                 <FloatingPopover
-                  content={
-                    <FloatingInfoCard
-                      badge={t('combat.arena.buffStacks', { n: formatNumber(buff.stacks, { showDecimals: false }) })}
-                      badgeTone="gold"
-                      description={bonusItems.length > 0 ? <BonusAsideList items={bonusItems} /> : undefined}
-                      subtitle={
-                        permanent
-                          ? t('combat.arena.buffPermanent')
-                          : t('combat.arena.buffRemaining', { n: formatNumber(remaining) })
-                      }
-                      title={displayName}
-                    />
-                  }
+                  content={<AttributeBuffTooltipCard buff={buff} displayName={displayName} />}
                   interactive={false}
                   key={buff.buffId}
                   openDelay={60}

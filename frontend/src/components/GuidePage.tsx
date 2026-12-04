@@ -161,7 +161,6 @@ const GuidePostCard = memo(function GuidePostCard({
 export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const t = useT()
   const selfPlayerId = useGameStore(state => state.playerId)
-  const inventory = useGameStore(state => state.inventory)
   const requestPlayerCard = useSocialStore(state => state.requestPlayerCard)
   const setActiveTab = useUiStore(state => state.setActiveTab)
   const guideFocusPostId = useUiStore(state => state.guideFocusPostId)
@@ -194,9 +193,8 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const [pendingTipAmount, setPendingTipAmount] = useState<number | null>(null)
   const [tipping, setTipping] = useState(false)
 
-  const mySpiritStones = useMemo(
-    () => Math.floor(inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0),
-    [inventory],
+  const mySpiritStones = useGameStore(state =>
+    Math.floor(state.inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0),
   )
 
   // 拉取攻略列表

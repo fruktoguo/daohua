@@ -270,7 +270,6 @@ const ShopBuyModal = memo(function ShopBuyModal({
 export function ShopPage(): React.JSX.Element {
   const t = useT()
   const playerId = useGameStore(state => state.playerId)
-  const inventory = useGameStore(state => state.inventory)
   const catalogItems = useGameStore(state => state.items)
   const [state, setState] = useState<ShopState | null>(null)
   const [loading, setLoading] = useState(false)
@@ -281,28 +280,25 @@ export function ShopPage(): React.JSX.Element {
   const controllerRef = useRef<AbortController | null>(null)
   const fallbackTimerRef = useRef<number | null>(null)
 
-  const boundMerit = useMemo(
-    () => inventory.find(item => item.itemId === BOUND_MERIT_ITEM_ID && !item.variant)?.amount ?? 0,
-    [inventory],
+  const boundMerit = useGameStore(state =>
+    state.inventory.find(item => item.itemId === BOUND_MERIT_ITEM_ID && !item.variant)?.amount ?? 0,
   )
-  const normalMerit = useMemo(
-    () => inventory.find(item => item.itemId === NORMAL_MERIT_ITEM_ID && !item.variant)?.amount ?? 0,
-    [inventory],
+  const normalMerit = useGameStore(state =>
+    state.inventory.find(item => item.itemId === NORMAL_MERIT_ITEM_ID && !item.variant)?.amount ?? 0,
   )
   const totalMerit = boundMerit + normalMerit
+  const selectedOfferItemId = activeOffer?.itemId ?? null
+  const selectedOfferOwnedAmount = useGameStore(state =>
+    selectedOfferItemId
+      ? state.inventory.reduce((sum, item) => (item.itemId === selectedOfferItemId && !item.variant ? sum + item.amount : sum), 0)
+      : 0,
+  )
 
   const definitions = useMemo(() => {
     const map = new Map<string, ItemDefinition>()
     for (const definition of catalogItems) map.set(definition.itemId, definition)
     return map
   }, [catalogItems])
-
-  const ownedOf = useCallback(
-    (itemId: string) => inventory
-      .filter(item => item.itemId === itemId && !item.variant)
-      .reduce((sum, item) => sum + item.amount, 0),
-    [inventory],
-  )
 
   const load = useCallback(async () => {
     if (!playerId) return
@@ -420,7 +416,7 @@ export function ShopPage(): React.JSX.Element {
         onClose={() => setActiveOffer(null)}
         onConfirm={handleBuy}
         open={currentSelectedOffer !== null}
-        ownedAmount={currentSelectedOffer ? ownedOf(currentSelectedOffer.itemId) : 0}
+        ownedAmount={currentSelectedOffer ? selectedOfferOwnedAmount : 0}
         pending={pendingOfferId !== null}
         totalMerit={totalMerit}
       />

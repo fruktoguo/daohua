@@ -19,9 +19,9 @@ import {
   resolveEquippedEnhancementToolBonuses,
 } from '../game/sustainedConsumables'
 import { useEnhancementStats } from '../game/enhancementRecordStore'
-import { useGameStore } from '../game/gameStore'
+import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import { useUiStore } from '../uiStore'
-import { collectOccupiedEquipmentCounts, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemLevel, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
+import { findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveCatalogItemLevel, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import type { CombatEquipmentDefinition, InventoryItem, ItemDefinition } from '../game/types'
 import { useT, type TFunction } from '../i18n'
 import { gameClient } from '../network/gameClient'
@@ -123,25 +123,24 @@ function TermHint({ hint, term }: { hint: string; term: string }): React.JSX.Ele
  * 循环轮次，右侧实时镜像服务端公式预览：费用、成功率、成败产物、技艺经验与
  * 单轮耗时。成功率/耗时仅为前端预览镜像，权威结算以服务端为准。
  */
-const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): React.JSX.Element {
+const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidden = false }: { hidden?: boolean }): React.JSX.Element {
   const t = useT()
-  const inventory = useGameStore(state => state.inventory)
-  const items = useGameStore(state => state.items)
-  const equipmentCatalog = useGameStore(state => state.equipment)
-  const combatEquipment = useGameStore(state => state.combat?.equipment)
-  const enhancementTechExp = useGameStore(state => state.combat?.techniqueExperiences?.enhancement ?? 0)
-  const buildingEnhancementSpeed = useGameStore(state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
-  const queueEntries = useGameStore(state => state.queue?.entries)
-  const enhancementAutoUseSlots = useGameStore(state => state.queue?.autoUseSlots?.enhancement)
-  const heavenGateEntered = useGameStore(state => Boolean(state.stats?.heavenGateEntered))
-  const heavenGateMetal = useGameStore(state => state.stats?.heavenGateConfirmed?.metal ?? 0)
+  const inventory = useGameStoreWhenVisible(hidden, state => state.inventory)
+  const items = useGameStoreWhenVisible(hidden, state => state.items)
+  const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
+  const combatEquipment = useGameStoreWhenVisible(hidden, state => state.combat?.equipment)
+  const enhancementTechExp = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences?.enhancement ?? 0)
+  const buildingEnhancementSpeed = useGameStoreWhenVisible(hidden, state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
+  const activeEnhanceEntry = useGameStoreWhenVisible(
+    hidden,
+    state => state.queue?.entries?.find(e => e.actionId === ENHANCE_ACTION_ID) ?? null,
+  )
+  const queueLength = useGameStoreWhenVisible(hidden, state => state.queue?.entries?.length ?? 0)
+  const enhancementAutoUseSlots = useGameStoreWhenVisible(hidden, state => state.queue?.autoUseSlots?.enhancement)
+  const heavenGateEntered = useGameStoreWhenVisible(hidden, state => Boolean(state.stats?.heavenGateEntered))
+  const heavenGateMetal = useGameStoreWhenVisible(hidden, state => state.stats?.heavenGateConfirmed?.metal ?? 0)
   const playerId = useGameStore(state => state.playerId)
 
-  // 正在执行或排队中的强化行动（从权威队列获取）
-  const activeEnhanceEntry = useMemo(
-    () => queueEntries?.find(e => e.actionId === ENHANCE_ACTION_ID) ?? null,
-    [queueEntries]
-  )
   const isEnhancing = activeEnhanceEntry !== null
 
   const [userSelectedKey, setUserSelectedKey] = useState<string | null>(null)
@@ -155,13 +154,13 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
   const wornAtSelection = loadout.id ? undefined : combatEquipment
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null)
 
-  const occupiedCounts = useMemo(
-    () => collectOccupiedEquipmentCounts(wornAtSelection, queueEntries),
-    [wornAtSelection, queueEntries],
+  const occupiedCounts = useGameStoreWhenVisible(
+    hidden,
+    state => getOccupiedEquipmentCounts(wornAtSelection, state.queue?.entries),
   )
   const candidates = useMemo(
-    () => collectEquipmentCandidates(inventory, occupiedCounts, equipmentCatalog, items, t),
-    [occupiedCounts, equipmentCatalog, inventory, items, t],
+    () => (hidden ? [] : collectEquipmentCandidates(inventory, occupiedCounts, equipmentCatalog, items, t)),
+    [hidden, occupiedCounts, equipmentCatalog, inventory, items, t],
   )
   const userSelected = candidates.find(c => itemPickerEntryKey(c.itemId, c.variant) === userSelectedKey) ?? null
   const selected = userSelected
@@ -442,7 +441,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
           >
             {t('app.enhancement.successRateMaxed', { max: ENHANCE_MAX_LEVEL })}
           </button>
-        ) : (queueEntries?.length ?? 0) > 0 ? (
+        ) : queueLength > 0 ? (
           <div className="action-modal-button-group">
             <button
               className="action-modal-submit action-modal-submit--secondary"
@@ -607,10 +606,10 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
 })
 
 /** 秘法工作台：根据当前子分类分流渲染装备强化（enhance）与三类即时物品操作（化灵/分解/转化）。 */
-export const EnhancementPage = memo(function EnhancementPage(): React.JSX.Element {
+export const EnhancementPage = memo(function EnhancementPage({ hidden = false }: { hidden?: boolean } = {}): React.JSX.Element {
   const subTab = useUiStore(state => state.enhancementSubTab)
   if (subTab === 'enhance') {
-    return <EquipmentEnhancementPanel />
+    return <EquipmentEnhancementPanel hidden={hidden} />
   }
-  return <SecretArtOperations key={subTab} operation={subTab} />
+  return <SecretArtOperations hidden={hidden} key={subTab} operation={subTab} />
 })

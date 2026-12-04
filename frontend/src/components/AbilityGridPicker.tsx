@@ -8,6 +8,8 @@ import { CandidatePicker, type CandidateOption } from './CandidatePicker'
 import { EffectTooltipTarget, resolveAbilityAsideCards } from './EffectTooltip'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
 
+const EMPTY_ABILITY_OPTIONS: readonly CandidateOption[] = []
+
 /** AbilityGridPicker 功法待选列表 Props */
 export interface AbilityGridPickerProps {
   /** 待选列表展开状态 */
@@ -94,6 +96,7 @@ export function AbilityGridPicker({
     }
   }, [onEditCondition, triggerCount, t])
   const options = useMemo<readonly CandidateOption[]>(() => {
+    if (!open) return EMPTY_ABILITY_OPTIONS
     const abilityOpts: CandidateOption[] = slotAbilities.map(ability => {
       const learnedLevel = levelFor?.(ability.abilityId) ?? 1
       const abilityExp = abilityExperiences
@@ -175,7 +178,7 @@ export function AbilityGridPicker({
     }
 
     return abilityOpts
-  }, [abilityExperiences, isInternalSlot, itemAmountFor, levelFor, rarity, ribbonLabel, slotAbilities, slotIndex, t, talismanItems])
+  }, [abilityExperiences, isInternalSlot, itemAmountFor, levelFor, open, rarity, ribbonLabel, slotAbilities, slotIndex, t, talismanItems])
 
   return (
     <CandidatePicker
