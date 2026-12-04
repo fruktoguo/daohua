@@ -1756,12 +1756,16 @@ public sealed class SocialRuntime
                 && party.Members.All(member => session.MemberIds.Contains(member.PlayerId));
             var expectedDungeonId = party.Profile.ActivityKind == PartyActivityKinds.Dungeon ? party.Profile.DungeonId : string.Empty;
             var sessionDungeonId = session.DungeonId ?? string.Empty;
+            var activityDrift = sessionDungeonId.Length > 0
+                ? party.Profile.ActivityKind != PartyActivityKinds.Dungeon
+                : party.Profile.ActivityKind is not ("any" or "combat");
             var dungeonDrift = !string.Equals(expectedDungeonId, sessionDungeonId, StringComparison.Ordinal)
                 || (expectedDungeonId.Length > 0 && session.DungeonRepeatCount != party.Profile.DungeonRepeatCount)
                 || (sessionDungeonId.Length > 0 && reason == "member-assist-changed");
             if (forceDissolve
                 || stillTarget is null
                 || !rosterIntact
+                || activityDrift
                 || !string.Equals(stillTarget, session.NodeId, StringComparison.Ordinal)
                 || session.PvpEnabled != party.Profile.PvpEnabled
                 || session.Difficulty != party.Profile.Difficulty

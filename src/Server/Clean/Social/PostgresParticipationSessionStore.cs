@@ -59,8 +59,28 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
                 WHEN EXISTS (
                     SELECT 1 FROM social.party_members m WHERE m.party_id = s.party_id AND NOT m.ready
                 ) THEN 'member-unready'
-                WHEN COALESCE(p.dungeon_id, '') <> COALESCE(s.spec ->> 'dungeonId', '') THEN 'dungeon-changed'
+                WHEN (CASE WHEN COALESCE(s.spec ->> 'dungeonId', '') <> ''
+                           THEN p.activity_kind <> 'dungeon'
+                           ELSE p.activity_kind NOT IN ('any', 'combat') END) THEN 'activity-kind-changed'
+                WHEN (CASE WHEN p.activity_kind = 'dungeon' THEN COALESCE(p.dungeon_id, '') ELSE '' END)
+                        <> COALESCE(s.spec ->> 'dungeonId', '') THEN 'dungeon-changed'
                 WHEN p.difficulty <> COALESCE((s.spec ->> 'difficulty')::smallint, 0) THEN 'difficulty-changed'
+                WHEN (CASE WHEN p.activity_kind = 'dungeon' THEN false ELSE p.pvp_enabled END)
+                        <> COALESCE((s.spec ->> 'pvpEnabled')::boolean, false) THEN 'pvp-changed'
+                WHEN COALESCE(s.spec ->> 'dungeonId', '') <> ''
+                    AND p.dungeon_repeat_count <> COALESCE((s.spec ->> 'dungeonRepeatCount')::integer, 1) THEN 'dungeon-repeat-changed'
+                WHEN COALESCE(s.spec ->> 'dungeonId', '') <> ''
+                    AND EXISTS (
+                        SELECT 1 FROM jsonb_array_elements(s.spec -> 'members') member
+                        JOIN social.party_members m ON m.party_id = s.party_id AND m.player_id = (member ->> 'playerId')::uuid
+                        WHERE m.assist_mode <> COALESCE((member ->> 'assistMode')::boolean, false)
+                    ) THEN 'member-assist-changed'
+                WHEN s.preparation_generations <> '{}'::jsonb
+                    AND EXISTS (
+                        SELECT 1 FROM jsonb_each_text(s.preparation_generations) used(player_id, generation)
+                        JOIN social.party_members m ON m.party_id = s.party_id AND m.player_id = used.player_id::uuid
+                        WHERE m.preparation_generation <> used.generation::uuid
+                    ) THEN 'member-preparation-changed'
                 ELSE NULL
             END, s.spec ->> 'nodeId', NULLIF(p.node_id, ''), p.leader_id
             FROM social.party_sessions s

@@ -259,6 +259,7 @@ public sealed class WebSocketSession(
     }
 
     internal bool IsOlderThanPushBaseline(long stateVersion) => stateVersion < _lastPushedStateVersion;
+    internal long LastPushedStateVersion => _lastPushedStateVersion;
 
     /// 是否存在被拥塞丢弃且尚未补投的快照增量：为 true 时发送循环排空后应触发一次全段重投。
     public bool DeltaResyncPending => _deltaResyncPending;
@@ -616,13 +617,15 @@ public static class WebSocketEndpoint
                 session.MarkDeltaDropped();
                 return false;
             }
+            var lastBaselineVersion = session.LastPushedStateVersion;
             var (previousSections, previousAssets) = session.ReadPushBaseline();
+            var effectiveTouched = session.DeltaResyncPending ? null : touchedSections;
             // 按需属性为一次性交付：仅「登记后尚未送达」期间投影；本帧实际写入属性且入队成功才解除武装，
             // 被慢消费者丢弃时保留武装由下一拍重投，保证客户端最终拿到面板数据。
             var pendingInspect = session.PendingInspectedUnit;
             var attributesProjected = false;
             var delta = ProtocolSnapshotMapper.BuildDelta(
-                snapshot, gameData.Fingerprint, gameData, touchedSections,
+                snapshot, gameData.Fingerprint, gameData, effectiveTouched,
                 previousSections, previousAssets,
                 out var nextSections, out var nextAssets,
                 pendingInspect, () => attributesProjected = true);
@@ -635,6 +638,8 @@ public static class WebSocketEndpoint
             }
             if (attributesProjected) session.MarkInspectedAttributesDelivered(pendingInspect);
             session.CommitPushBaseline(nextSections, nextAssets, snapshot.StateVersion);
+            if (session.DeltaResyncPending && snapshot.StateVersion > lastBaselineVersion)
+                session.CompleteDeltaResync();
             return true;
         }
     }
@@ -1194,7 +1199,8 @@ public static class WebSocketEndpoint
         var attributesProjected = false;
         var data = result.Data is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(result.Data, ProtocolJson.Options);
         var (previousSections, previousAssets) = session.ReadPushBaseline();
-        if (snapshot.TouchedSections is { } touched && previousSections is not null && !session.IsOlderThanPushBaseline(snapshot.StateVersion))
+        if (!session.HandshakeSnapshotPending && !session.DeltaResyncPending
+            && snapshot.TouchedSections is { } touched && previousSections is not null && !session.IsOlderThanPushBaseline(snapshot.StateVersion))
         {
             var delta = ProtocolSnapshotMapper.BuildDelta(snapshot, gameData.Fingerprint, gameData, touched,
                 previousSections, previousAssets, out var nextSections, out var nextAssets,
