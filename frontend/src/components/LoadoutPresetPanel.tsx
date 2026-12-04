@@ -1,5 +1,7 @@
 import { useId, useMemo, useRef, useState } from 'react'
-import { calculateTraitCapacity, TRAIT_DEFINITIONS } from '../game/combatConstants'
+import { calculateTraitCapacity } from '../game/combatConstants'
+import { displayTraitDefinition } from '../game/traitCatalog'
+import { useTraitCatalog } from '../game/useTraitCatalog'
 import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { describeAbility } from '../game/format'
 import { COMBAT_ABILITY_SLOT_COUNT, useGameStore } from '../game/gameStore'
@@ -160,6 +162,7 @@ export function LoadoutPresetPanel(): React.JSX.Element {
 
 function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor: LoadoutEditorDraft }): React.JSX.Element {
   const t = useT()
+  const { catalog: traitCatalog } = useTraitCatalog()
   const equippedItems = useGameStore(state => state.combat?.equipment)
   const learnedAbilityIds = useGameStore(state => state.combat?.learnedAbilityIds)
   const abilityExperiences = useGameStore(state => state.combat?.abilityExperiences)
@@ -245,7 +248,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
   }
   const levelFor = (id: string) => learnedAbilityLevel(abilityExperiences, id)
   const slots = Array.from({ length: Math.max(COMBAT_ABILITY_SLOT_COUNT, draft.abilitySlots.length) }, (_, i) => draft.abilitySlots[i] ?? null)
-  const spent = draft.traitIds.reduce((sum, id) => sum + (TRAIT_DEFINITIONS[id]?.cost ?? 0), 0)
+  const spent = draft.traitIds.reduce((sum, id) => sum + (displayTraitDefinition(traitCatalog, id)?.cost ?? 0), 0)
   const capacity = calculateTraitCapacity(realm)
   const hasTalismanTrait = draft.traitIds.includes('trait.fufatianming')
   const closePicker = () => setTarget(null)
@@ -455,7 +458,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
             <div className="wasm-sim-trait-popover"><TraitSelectionList
               empty={<p className="nearby-empty">{t('app.loadout.emptySlot')}</p>}
               choices={(unlockedTraits ?? []).flatMap(trait => {
-                const def = TRAIT_DEFINITIONS[trait.id]
+                const def = displayTraitDefinition(traitCatalog, trait.id)
                 if (!def) return []
                 const isEquipped = draft.traitIds.includes(trait.id)
                 return [{ def, level: trait.level, isEquipped, disabled: !isEquipped && spent + def.cost > capacity }]
@@ -470,8 +473,11 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
             <button className="ghost-button" disabled={busy} type="button">{t('app.loadout.editTraits')} · {spent}/{capacity}</button>
           </FloatingPopover>
         </div>
-        <div className="insight-traits-bar-list">{draft.traitIds.map(id => TRAIT_DEFINITIONS[id] && <TraitBarItem def={TRAIT_DEFINITIONS[id]}
-          isEquipped key={id} level={unlockedTraits?.find(trait => trait.id === id)?.level} mode="codex" />)}</div>
+        <div className="insight-traits-bar-list">{draft.traitIds.map(id => {
+          const def = displayTraitDefinition(traitCatalog, id)
+          return def && <TraitBarItem def={def}
+            isEquipped key={id} level={unlockedTraits?.find(trait => trait.id === id)?.level} mode="codex" />
+        })}</div>
       </div>
       <div className="insight-pill-group">
         <div className="loadout-preset-toolbar"><h4 className="insight-pill-group-title">{t('app.combatPanel.consumablesGroup')}</h4>

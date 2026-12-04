@@ -365,6 +365,37 @@ export interface CommandResultDto {
   data?: unknown | null
 }
 
+/** `trait.awaken`：指定目录版本，多选主标签按并集抽取。 */
+export interface TraitAwakenRequestDto {
+  quantity: number
+  catalogRevision: string
+  mainTagIds?: readonly string[]
+}
+
+export interface TraitSecondaryTagDto {
+  id: string
+  name: string
+}
+
+export interface TraitCatalogEntryDto {
+  traitId: string
+  name: string
+  quality: number
+  cost: number
+  description: string
+  mainTagIds: readonly string[]
+  secondaryTagIds: readonly string[]
+}
+
+/** 公开特质目录，独立更新，不依赖战斗配表版本。 */
+export interface TraitCatalogDto {
+  revision: string
+  maxBatchQuantity: number
+  mainTagIds: readonly string[]
+  secondaryTags: readonly TraitSecondaryTagDto[]
+  traits: readonly TraitCatalogEntryDto[]
+}
+
 /** Error 协议级错误帧载荷 */
 export interface ErrorDto {
   /** 服务端错误码 */

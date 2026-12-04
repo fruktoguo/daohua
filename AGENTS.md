@@ -65,7 +65,7 @@ Domain 不依赖 Protocol；禁止让 Domain 反向依赖 Server、前端或部�
 - 目标服务器按 `2c4g/40g` 预算设计：至少支持 `5000+` 注册账号存储、`100+` 持续网络收发、`500+` 高峰网络收发、`2000+` 偶尔上线/离线挂机玩家补算。
 - 主存储固定为 PostgreSQL：账号、玩家快照、durable outbox、市场账本和市场流水均落库；应用容器不挂载数据卷。
 - **两层持久化与 5 类白名单日志规范（硬规则）**：
-  - 玩家状态与钱包表（`game.player_state_heads` / `player_state_sections` / `economy.player_asset_balances`）只承载当前最新状态与余额，禁止沉淀单人高频过程历史。日常单人高频行为（采集、制造、炼器、强化、秘术、修炼、旅行、PVE 战斗与掉落、`ability.learn`、`item.use`、`progression.heaven_gate`、`item.discard`、`item.sell`、`tutorial.skip`）必须走内存模拟 + WebSocket 推流或 `PersistLedger = false`，禁止写入不可变账本（`economy.transactions` / `transaction_lines`），且在线模拟增量随脏状态每 **10 分钟**（`Storage:OnlineCheckpointIntervalSeconds = 600`）或关键生命周期边界（上线补算、下线、停机、库交易前对账、PVP 斗法结算）同事务原子落盘，禁止每 Tick 写库或单边推进 `LastSimulatedAt`。
+  - 玩家状态与钱包表（`game.player_state_heads` / `player_state_sections` / `economy.player_asset_balances`）只承载当前最新状态与余额，禁止沉淀单人高频过程历史。日常单人高频行为（采集、制造、炼器、强化、秘术、修炼、旅行、PVE 战斗与掉落、`ability.learn`、`item.use`、`trait.awaken`、`progression.heaven_gate`、`item.discard`、`item.sell`、`tutorial.skip`）必须走内存模拟 + WebSocket 推流或 `PersistLedger = false`，禁止写入不可变账本（`economy.transactions` / `transaction_lines`），且在线模拟增量随脏状态每 **10 分钟**（`Storage:OnlineCheckpointIntervalSeconds = 600`）或关键生命周期边界（上线补算、下线、停机、库交易前对账、PVP 斗法结算）同事务原子落盘，禁止每 Tick 写库或单边推进 `LastSimulatedAt`。
   - 完整持久化账本与行为日志**严格限于 5 类白名单**：① 坊市挂单与成交（`market` / `market.orders` / `market.trades` / `market.settlement_claims`）；② 系统商店购买与绑定功德消费日志（`shop.buy` / `player.unlock_avatar` / `economy.shop_daily_purchases`）；③ 玩家账号及角色登入、上线与离线审计（`identity.audit_events` 中的 `auth.account.*`、`player.online`、`player.offline`）；④ 完整 PVP 斗法日志（`game.duel_logs`，记录双方、节点、胜负/认输与双方损益明细）；⑤ 邮件领奖与跨玩家/宗门/组队消耗品/运营发放资产交互（`mail.claim` / `participation.assets` / `building.contribute` / `invitation.*` / `doudizhu.settlement` / `zongmen.*` / `ops.*`；组队讨伐战斗个人掉落结算 `participation.settlement` 沿用 `PersistLedger = false` 不入流水表）。
   - **统一 30 天流水留存与 2 小时幂等键回收**：`PostgresRetentionWorker` 每 **5 分钟**执行多批排空，`economy.transient_idempotency` 保留 **2 小时**，所有上述白名单日志与历史事务流水（包括 `market.trades`、无活跃引用的终态 `market.orders`、`game.duel_logs`、`identity.audit_events` 等）线上热表统一保留 **30 天**，期满自动删除；长期留档由整点逻辑备份与算力节点异地同步承担。
   - `2c4g/40g` 单机生产数据库关闭连续 WAL 归档（`archive_mode=off`），避免 WAL 段堆积打满根分区。
@@ -83,6 +83,7 @@ Domain 不依赖 Protocol；禁止让 Domain 反向依赖 Server、前端或部�
 0. **文档先行**：`docs/design/总纲/` 为设计真源。若实现与设计文档存在偏差，必须先修订文档对齐设计意图，再修改实际逻辑；禁止让代码与文档长期分叉。新设计同样先落文档再落地实现。
    - 对弈小游戏离线试玩的范围、对照真源与逐份验收以 [TASK-20261128-03 对弈小游戏离线试玩](docs/tasks/TASK-20261128-03-对弈小游戏离线试玩.md) 为准；原型阶段不接入正式游戏。
    - 角色配装预设、行动开场切换和组队就绪边界以 [总纲 §2.4.5 角色配装预设与行动开场](docs/design/总纲/02-角色核心与常驻实体设计.md#245-角色配装预设与行动开场) 为准。
+   - 特质主副标签与定向觉醒以 [总纲 §7.12.4](docs/design/总纲/07-战斗数值与内视规约.md#7124-特质等级成长与觉醒石规约) 为准；新增任何特质必须声明主、副标签。
 1. 阅读相关代码、配置和调用点。
 2. 执行 `git status --short`，区分用户改动和本次改动。
 3. 执行 `git submodule status`，确认 YuoCore 没有缺失或漂移。

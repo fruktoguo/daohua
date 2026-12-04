@@ -4,6 +4,7 @@ using Domain.Common;
 using Domain.GameData;
 using Domain.Persistence;
 using Domain.Player;
+using Protocol;
 using Server.Clean;
 using Xunit;
 using StoredHead = Domain.Persistence.PlayerStateHead;
@@ -66,7 +67,7 @@ public sealed class TraitCommandPersistenceTests
     }
 
     [Fact]
-    public async Task AwakeningStone_MarksProgressionDirtyAndPersistsUnlockedTraitsWithAssetCommit()
+    public async Task AwakeningStone_BatchStaysInPoolAndProgressesDuplicatesWithOneAssetCommit()
     {
         var playerId = Guid.NewGuid();
         var repo = new RecordingRepository(playerId, aggregate =>
@@ -77,7 +78,7 @@ public sealed class TraitCommandPersistenceTests
         var economy = new RecordingEconomy();
         await using var runtime = EcsRuntimeFactory.Create(
             repo,
-            new FixedAssets(playerId, "item.awakening-stone", 2),
+            new FixedAssets(playerId, "item.awakening-stone", CombatTraitRules.MaxAwakeningBatchQuantity),
             economy,
             Catalog,
             TestSimulationClock.Fixed(Epoch),
@@ -86,18 +87,67 @@ public sealed class TraitCommandPersistenceTests
         var before = await runtime.LoadAsync(playerId);
 
         var requestId = Guid.NewGuid();
-        var payload = JsonSerializer.SerializeToElement(new
-        {
-            itemId = "item.awakening-stone",
-            quantity = 1
-        });
-        var result = await runtime.ExecuteAsync(playerId, "item.use", payload, 0, requestId);
+        var payload = JsonSerializer.SerializeToElement(
+            new TraitAwakenRequestDto(CombatTraitRules.MaxAwakeningBatchQuantity, TraitAwakeningCatalog.Value.Revision, ["qimen"]), ProtocolJson.Options);
+        // 验收正式 Command 信封的 JSON 往返，而非只测试私有载荷解析器。
+        var envelope = new WireEnvelope(ProtocolConstants.CurrentVersion, WireMessageType.Command, requestId, 1, WireCodec.Json,
+            JsonSerializer.SerializeToUtf8Bytes(new CommandEnvelopeDto(requestId.ToString(), TraitAwakeningCatalog.Command, payload), ProtocolJson.Options));
+        Assert.True(WireEnvelopeCodec.TryDecode(WireEnvelopeCodec.Encode(envelope), out var decoded));
+        Assert.True(WireEnvelopeCodec.TryDeserializeJson<CommandEnvelopeDto>(decoded, out var received));
+        var result = await runtime.ExecuteAsync(playerId, received!.Command, received.Payload, 0, requestId);
 
         Assert.True(result.Success, $"{result.Code}: {result.Message}");
         Assert.True(result.Snapshot.StateVersion > before.StateVersion);
         Assert.Contains(PlayerSectionKind.Progression, result.Snapshot.TouchedSections!);
-        Assert.NotEmpty(result.Snapshot.State.Progression.UnlockedTraits!);
-        Assert.Contains(economy.CommittedSections, w => w.SectionKind == PlayerSectionKinds.Progression);
+        var data = JsonSerializer.SerializeToElement(result.Data, ProtocolJson.Options);
+        var draws = data.GetProperty("awakenedTraits").Deserialize<AwakenedTraitResultDto[]>(ProtocolJson.Options)!;
+        Assert.Equal(CombatTraitRules.MaxAwakeningBatchQuantity, draws.Length);
+        Assert.All(draws, draw => Assert.Contains("qimen", CombatTraitRules.AllTraits[draw.TraitId].MainTagIds));
+        foreach (var group in draws.GroupBy(draw => draw.TraitId))
+        {
+            Assert.True(group.First().IsNew);
+            Assert.Equal(1, group.First().Level);
+            Assert.All(group.Skip(1), draw => Assert.False(draw.IsNew));
+            var last = group.Last();
+            // 100 抽小于 Lv.20 所需总数，不触及满级截断。
+            Assert.Equal(group.Count() - 1, (last.Level - 1) * last.Level / 2 + last.Exp);
+        }
+        Assert.Contains(draws, draw => draw.LeveledUp);
+        var transaction = Assert.Single(economy.Commits);
+        Assert.Equal(-draws.Length, Assert.Single(transaction.Deltas).Delta);
+        Assert.Contains(transaction.Sections!, write => write.SectionKind == PlayerSectionKinds.Progression);
+        Assert.Equal(requestId, Assert.Single(transaction.Receipts!).RequestId);
+        Assert.False(transaction.PersistLedger);
+    }
+
+    [Theory]
+    [InlineData("trait.awaken", """{"quantity":101,"catalogRevision":"current"}""", "INVALID_PAYLOAD")]
+    [InlineData("trait.awaken", """{"quantity":1.5,"catalogRevision":"current"}""", "INVALID_PAYLOAD")]
+    [InlineData("trait.awaken", """{"quantity":"2","catalogRevision":"current"}""", "INVALID_PAYLOAD")]
+    [InlineData("trait.awaken", """[]""", "INVALID_PAYLOAD")]
+    [InlineData("trait.awaken", """{"quantity":1,"catalogRevision":"current","mainTagIds":null,"mainTagIds":[]}""", "INVALID_PAYLOAD")]
+    [InlineData("trait.awaken", """{"quantity":1,"catalogRevision":"current","mainTagIds":["physical-attack"]}""", "INVALID_PAYLOAD")]
+    [InlineData("trait.awaken", """{"quantity":1,"catalogRevision":"current","mainTagIds":["spell","spell"]}""", "INVALID_PAYLOAD")]
+    [InlineData("trait.awaken", """{"quantity":1,"catalogRevision":"stale","mainTagIds":["qimen"]}""", "AWAKENING_CATALOG_CHANGED")]
+    [InlineData("trait.awaken", """{"quantity":3,"catalogRevision":"current"}""", "INSUFFICIENT_RESOURCE")]
+    [InlineData("item.use", """{"itemId":"item.awakening-stone","quantity":1}""", "AWAKENING_CATALOG_CHANGED")]
+    public async Task AwakeningStone_RejectsInvalidOrLegacyRequestsWithoutProgressOrDebit(string command, string json, string code)
+    {
+        var playerId = Guid.NewGuid();
+        var economy = new RecordingEconomy();
+        await using var runtime = EcsRuntimeFactory.Create(
+            new RecordingRepository(playerId, _ => { }), new FixedAssets(playerId, "item.awakening-stone", 2),
+            economy, Catalog, TestSimulationClock.Fixed(Epoch), Epoch);
+        var before = await runtime.LoadAsync(playerId);
+        using var payload = JsonDocument.Parse(json.Replace("current", TraitAwakeningCatalog.Value.Revision, StringComparison.Ordinal));
+
+        var result = await runtime.ExecuteAsync(playerId, command, payload.RootElement, 0, Guid.NewGuid());
+
+        Assert.False(result.Success);
+        Assert.Equal(code, result.Code);
+        Assert.Equal(before.StateVersion, result.Snapshot.StateVersion);
+        Assert.Empty(economy.Commits);
+        Assert.Null(result.Data);
     }
 
     [Fact]
@@ -214,13 +264,12 @@ public sealed class TraitCommandPersistenceTests
 
     private sealed class RecordingEconomy : IEconomyTransactionStore
     {
-        public List<SectionWrite> CommittedSections { get; } = [];
+        public List<EconomyTransactionRequest> Commits { get; } = [];
 
         public ValueTask<EconomyTransactionResult> CommitAsync(EconomyTransactionRequest request,
             CancellationToken cancellationToken = default)
         {
-            if (request.Sections is { Count: > 0 } sections)
-                CommittedSections.AddRange(sections);
+            Commits.Add(request);
             return ValueTask.FromResult(new EconomyTransactionResult(request.TransactionId, request.IdempotencyKey,
                 true, false, Epoch, request.ResultPayload));
         }

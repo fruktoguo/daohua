@@ -1,4 +1,4 @@
-import { memo, useId, useState } from 'react'
+import { memo, useEffect, useId, useState } from 'react'
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
@@ -9,8 +9,13 @@ import { useT } from '../i18n'
 import { buildItemChatMarkup } from '../game/chatMarkup'
 import { shareToChat } from '../game/chatShare'
 import { gameClient } from '../network/gameClient'
+import { createRequestId, type TraitAwakenRequestDto } from '../network/protocol'
+import { resolveAwakeningCandidates, traitMainTagLabel } from '../game/traitCatalog'
+import { finishPendingAwakening, rememberPendingAwakening, usePendingAwakening } from '../game/traitAwakeningSettlement'
+import { refreshTraitCatalog, useTraitCatalog } from '../game/useTraitCatalog'
 import { useUiStore } from '../uiStore'
 import type { InventoryItem } from '../game/types'
+import { AwakeningSettlementButton } from './AwakeningSettlementButton'
 import { FloatingMenuDivider, FloatingMenuGroup, FloatingMenuItem, FloatingPopover } from './FloatingPopover'
 import { ItemCard } from './ItemDisplay'
 import { Modal } from './Modal'
@@ -54,15 +59,56 @@ function ItemQuantityDialog({
   const isUse = mode === 'use'
   const isDiscard = mode === 'discard'
   const isTome = item.itemId.startsWith('item.tome.')
-  const isAwakeningStone = item.itemId === 'item.awakening-stone'
+  const isAwakeningStone = isUse && item.itemId === 'item.awakening-stone'
   const isStorageBag = item.itemId.startsWith('item.storage-bag')
-  const max = Math.max(1, Math.floor(item.amount))
+  const { catalog, status: catalogStatus } = useTraitCatalog(false)
+  const playerId = useGameStore(state => state.playerId)
+  const pendingRequestId = usePendingAwakening(isAwakeningStone ? playerId : null)
   const [quantity, setQuantity] = useState(1)
+  const [mainTagIds, setMainTagIds] = useState<string[]>([])
+  const [pending, setPending] = useState(false)
+  const [staleRevision, setStaleRevision] = useState<string | null>(null)
+  useEffect(() => {
+    if (isAwakeningStone) void refreshTraitCatalog()
+  }, [isAwakeningStone])
+  const max = Math.max(1, Math.min(Math.floor(item.amount), isAwakeningStone ? catalog?.maxBatchQuantity ?? 1 : Infinity))
+  const useQuantity = Math.min(max, quantity)
   const presets = [...new Set([1, 10, 100, max].filter(value => value >= 1 && value <= max))].sort((a, b) => a - b)
+  const candidates = isAwakeningStone && catalog ? resolveAwakeningCandidates(catalog, mainTagIds) : null
+  const stale = staleRevision !== null && catalog?.revision === staleRevision
+  const canAwaken = catalogStatus === 'ready' && !stale && candidates !== null && candidates.length > 0
+
+  const toggleTag = (tag: string) => {
+    setMainTagIds(selected => {
+      const available = selected.filter(id => catalog?.activeMainTagIds.includes(id))
+      return available.includes(tag) ? available.filter(id => id !== tag) : [...available, tag]
+    })
+  }
 
   const confirm = () => {
+    if (isAwakeningStone) {
+      if (!playerId || pending || pendingRequestId || !catalog || !canAwaken) return
+      const request: TraitAwakenRequestDto = { quantity: useQuantity, catalogRevision: catalog.revision, mainTagIds }
+      const requestId = createRequestId()
+      const sent = gameClient.sendCommand('trait.awaken', request, 0, (ok, code) => {
+        setPending(false)
+        if (!ok && (code === undefined || code === 'AWAKENING_SETTLEMENT_UNKNOWN' || code === 'MESSAGE_FAILED')) return
+        finishPendingAwakening(playerId, requestId)
+        if (ok) {
+          onClose()
+        } else if (code === 'AWAKENING_CATALOG_CHANGED') {
+          setStaleRevision(request.catalogRevision)
+          void refreshTraitCatalog()
+        }
+      }, requestId)
+      if (sent) {
+        rememberPendingAwakening(playerId, requestId)
+        setPending(true)
+      }
+      return
+    }
     if (isUse) {
-      if (item.itemId === 'item.awakening-stone' || isStorageBag) {
+      if (isStorageBag) {
         gameClient.sendCommand('item.use', { itemId: item.itemId, quantity })
       } else {
         gameClient.sendCommand('ability.learn', { itemId: item.itemId, quantity })
@@ -78,7 +124,7 @@ function ItemQuantityDialog({
   }
 
   return (
-    <Modal labelledBy={titleId} onClose={onClose} open size="small">
+    <Modal dismissible={!pending} labelledBy={titleId} onClose={onClose} open size="small">
       <div className="confirm-dialog">
          <h2 id={titleId}>
            {isUse
@@ -89,8 +135,10 @@ function ItemQuantityDialog({
                 : t('app.inventoryPanel.useTitle', { name: item.name })
              : t(isDiscard ? 'app.inventoryPanel.discardTitle' : 'app.inventoryPanel.recycleTitle', { name: item.name })}
          </h2>
-         <p>
-           {isUse
+         <p aria-live={pendingRequestId ? 'polite' : undefined}>
+           {pendingRequestId
+             ? t(pending ? 'app.awakeningPool.checking' : 'app.awakeningPool.pending')
+             : isUse
             ? isStorageBag
               ? t('app.inventoryPanel.useStorageBagDescription')
               : isAwakeningStone
@@ -100,27 +148,52 @@ function ItemQuantityDialog({
                ? t('app.inventoryPanel.discardDescription')
                : t('app.inventoryPanel.recycleDescription', { price: formatNumber(unitPrice) })}
          </p>
-         <QuantitySelector
+        {isAwakeningStone && !pendingRequestId && (
+          <div className="awakening-pool">
+            {catalog && (
+              <div aria-label={t('app.awakeningPool.title')} className="option-toggle-group" role="group">
+                <button aria-pressed={mainTagIds.length === 0} className={`option-toggle-btn${mainTagIds.length === 0 ? ' active' : ''}`}
+                  disabled={pending} onClick={() => setMainTagIds([])} type="button">{t('app.awakeningPool.all')}</button>
+                {catalog.activeMainTagIds.map(tag => {
+                  const selected = mainTagIds.includes(tag)
+                  return <button aria-pressed={selected} className={`option-toggle-btn${selected ? ' active' : ''}`}
+                    disabled={pending} key={tag} onClick={() => toggleTag(tag)} type="button">{traitMainTagLabel(t, tag)}</button>
+                })}
+              </div>
+            )}
+            <div aria-live="polite" className="awakening-pool-summary">
+              {catalogStatus === 'error' || (catalogStatus === 'ready' && stale) ? (
+                <button className="option-toggle-btn" onClick={() => void refreshTraitCatalog()} type="button">{t('app.awakeningPool.retry')}</button>
+              ) : catalogStatus !== 'ready' ? t('app.awakeningPool.loading')
+                : candidates ? t('app.awakeningPool.count', { count: candidates.length }) : t('app.awakeningPool.reselect')}
+            </div>
+          </div>
+        )}
+        {!pendingRequestId && <QuantitySelector
           ariaLabel={t(isUse ? (isStorageBag ? 'app.inventoryPanel.useStorageBagQuantityAria' : isAwakeningStone ? 'app.inventoryPanel.useAwakenQuantityAria' : 'app.inventoryPanel.useQuantityAria') : 'app.inventoryPanel.quantityAria')}
           max={max}
           onChange={value => setQuantity(Math.max(1, Math.min(max, value)))}
           presets={presets}
-          value={quantity}
-        />
+          value={isAwakeningStone ? useQuantity : quantity}
+        />}
         {mode === 'recycle' && (
           <p className="inventory-dialog-total">
             {t('app.inventoryPanel.recycleTotal', { total: formatNumber(unitPrice * quantity) })}
           </p>
         )}
         <div className="confirm-dialog-actions">
-          <button onClick={onClose} type="button">{t('common.cancel')}</button>
-          <button
+          <button disabled={pending} onClick={onClose} type="button">{t('common.cancel')}</button>
+          {playerId && pendingRequestId ? (
+            <AwakeningSettlementButton className="confirm-primary" disabled={pending} onConfirmed={onClose}
+              playerId={playerId} requestId={pendingRequestId} />
+          ) : <button
             className={isDiscard ? 'danger confirm-primary' : 'confirm-primary'}
+            disabled={isAwakeningStone && (pending || !canAwaken)}
             onClick={confirm}
             type="button"
           >
             {t(isUse ? (isStorageBag ? 'app.inventoryPanel.confirmOpen' : isAwakeningStone ? 'app.inventoryPanel.confirmAwaken' : 'app.inventoryPanel.confirmUse') : isDiscard ? 'app.inventoryPanel.confirmDiscard' : 'app.inventoryPanel.confirmRecycle')}
-          </button>
+          </button>}
         </div>
       </div>
     </Modal>

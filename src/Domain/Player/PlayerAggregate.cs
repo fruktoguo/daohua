@@ -281,10 +281,8 @@ public sealed class PlayerProgression
     /// <summary>
     /// 使用觉醒石觉醒特质（总纲 §7.12.4）：抽取一项特质，未拥有初入 Lv 1，已拥有累积经验并判定升级。
     /// </summary>
-    public (string TraitId, int Level, int Exp, bool LeveledUp, bool IsNew) AwakenTrait(Random random, string? targetTraitId = null)
+    public (string TraitId, int Level, int Exp, bool LeveledUp, bool IsNew) AwakenTrait(string traitId)
     {
-        ArgumentNullException.ThrowIfNull(random);
-        var traitId = targetTraitId ?? Domain.Combat.CombatTraitRules.PickRandomTrait(random);
         if (!Domain.Combat.CombatTraitRules.AllTraits.ContainsKey(traitId))
             throw new DomainException(DomainErrorCode.InvalidArgument, $"未知特质 {traitId}。");
 

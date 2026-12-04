@@ -27,7 +27,7 @@ export type CodexAbilityDamage = 'all' | 'physical' | 'spell'
 /** 妖兽生命层次：普通 / 精英 / 妖王 */
 export type CodexMonsterRank = 'all' | 'normal' | 'elite' | 'boss'
 
-/** 特质品阶：全部 / 凡品 ~ 天品（对齐 `TRAIT_DEFINITIONS.quality` 1~5） */
+/** 特质品阶：全部 / 凡品 ~ 灵阶（目录品阶 1~6）。 */
 export type CodexTraitGrade = 'all' | 'q1' | 'q2' | 'q3' | 'q4' | 'q5' | 'q6'
 
 /** 收录状态：全部 / 已收录 / 未收录 */
@@ -42,6 +42,8 @@ export interface CodexFilterState {
   abilityDamage: CodexAbilityDamage
   monsterRank: CodexMonsterRank
   traitGrade: CodexTraitGrade
+  traitMainTag: string
+  traitSecondaryTag: string
   /** 等阶过滤：0 表示任意，1~8 对应品质档 */
   grade: number
   collect: CodexCollectFilter
@@ -56,6 +58,8 @@ export const DEFAULT_CODEX_FILTERS: CodexFilterState = {
   abilityDamage: 'all',
   monsterRank: 'all',
   traitGrade: 'all',
+  traitMainTag: 'all',
+  traitSecondaryTag: 'all',
   grade: 0,
   collect: 'all',
 }

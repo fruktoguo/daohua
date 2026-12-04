@@ -96,6 +96,19 @@ app.awaken.skipBtn,跳过,Skip
 app.awaken.subtitle,天地玄机初露，气运造化入体。,Heavenly mysteries unfold as fortune infuses your vessel.
 app.awaken.takeBtn,收下,Claim
 app.awaken.title,先天觉醒,Innate Awakening
+app.awakeningPool.all,"全池","All traits"
+app.awakeningPool.checkSettlement,"查询觉醒结果","Check awakening"
+app.awakeningPool.checkUnavailable,"暂时无法查询，请稍后再查。","Can't check the result right now. Try again later."
+app.awakeningPool.checking,"正在确认觉醒…","Checking your awakening…"
+app.awakeningPool.confirmed,"该次觉醒已完成。","That awakening is complete."
+app.awakeningPool.count,"可抽 {count} 项","{count} possible traits"
+app.awakeningPool.loading,"正在读取特质…","Loading traits…"
+app.awakeningPool.notConfirmed,"暂未查到结果，请核对储物袋和特质。","No result found yet. Check your inventory and traits."
+app.awakeningPool.pending,"觉醒结果待确认，查询不会再次扣石。","Result pending. Checking won't use more stones."
+app.awakeningPool.receiptInvalid,"觉醒查询回执无效。","The awakening result response was invalid."
+app.awakeningPool.reselect,"候选已变更，请重选。","The pool changed. Choose again."
+app.awakeningPool.retry,"重读特质","Reload traits"
+app.awakeningPool.title,"觉醒范围","Awakening pool"
 app.changelog.categories.balance,数值平衡,Balance
 app.changelog.categories.feature,新增功能,New Features
 app.changelog.categories.fix,问题修复,Bug Fixes
@@ -716,7 +729,7 @@ app.inventoryPanel.recycleTitle,出售 {name},Sell {name}
 app.inventoryPanel.recycleTotal,合计可得 {total} 灵石,Total: {total} Spirit Stones
 app.inventoryPanel.trade,交易,Trade
 app.inventoryPanel.useAwaken,觉醒,Awaken
-app.inventoryPanel.useAwakenDescription,使用觉醒石感悟天地机缘，随机觉醒先天特质，或为已觉醒特质注入突破经验。,Use Awakening Stones to attune with heaven and earth—randomly awaken an innate Trait or infuse breakthrough EXP into an existing one.
+app.inventoryPanel.useAwakenDescription,"消耗觉醒石，觉醒或提升特质。","Use stones to awaken or improve traits."
 app.inventoryPanel.useAwakenQuantityAria,觉醒数量,Awakening quantity
 app.inventoryPanel.useAwakenTitle,觉醒 {name},Awaken {name}
 app.inventoryPanel.useEquip,装备,Equip
@@ -1247,6 +1260,57 @@ app.topbar.tiliRecoveryRate,每小时自然恢复 +10 点（每 6 分钟 +1 点�
 app.topbar.tiliTitle,追忆副本 · 体力,Memory Dungeon · Tili
 app.topbar.tiliValue,{current} / {max},{current} / {max}
 app.topbar.totalSpirit,总修为,Lifetime Cultivation
+app.traitTags.main.mishu,"秘术","Secret Arts"
+app.traitTags.main.physical,"物理","Physical"
+app.traitTags.main.qimen,"奇门","Esoteric Arts"
+app.traitTags.main.spell,"术法","Spell"
+app.traitTags.main.survival,"生存","Survival"
+app.traitTags.main.technique,"技艺","Craft"
+app.traitTags.mainLabel,"主标签","Main Tag"
+app.traitTags.secondary.accuracy,"命中","Accuracy"
+app.traitTags.secondary.action-speed,"行动速度","Action Speed"
+app.traitTags.secondary.armor,"护甲","Armor"
+app.traitTags.secondary.battle-start,"开战","Battle Start"
+app.traitTags.secondary.break,"破招","Break"
+app.traitTags.secondary.burn,"燃烧","Burn"
+app.traitTags.secondary.cooldown-speed,"冷却加速","Cooldown Speed"
+app.traitTags.secondary.cost,"有代价","Trade-off"
+app.traitTags.secondary.critical,"暴击","Critical Hit"
+app.traitTags.secondary.critical-avoidance,"免爆","Critical Avoidance"
+app.traitTags.secondary.critical-damage,"暴击伤害","Critical Damage"
+app.traitTags.secondary.damage-bonus,"增伤","Damage Bonus"
+app.traitTags.secondary.damage-over-time,"持续伤害","Damage over Time"
+app.traitTags.secondary.damage-reduction,"免伤","Damage Reduction"
+app.traitTags.secondary.duel,"单挑","One-on-one"
+app.traitTags.secondary.element-conversion,"元素转换","Element Conversion"
+app.traitTags.secondary.evasion,"闪避","Evasion"
+app.traitTags.secondary.fire,"火属性","Fire"
+app.traitTags.secondary.formation,"阵法","Formation"
+app.traitTags.secondary.hitpoints-regen,"气血自回","Health Regen"
+app.traitTags.secondary.invisibility,"隐身","Invisibility"
+app.traitTags.secondary.kill-limit,"击杀限制","Kill Restriction"
+app.traitTags.secondary.manapoints-regen,"灵力自回","Mana Regen"
+app.traitTags.secondary.max-hitpoints,"气血上限","Max Health"
+app.traitTags.secondary.max-manapoints,"灵力上限","Max Mana"
+app.traitTags.secondary.multiple-enemies,"多敌","Multiple Enemies"
+app.traitTags.secondary.no-basic-attack,"禁用普攻","No Basic Attacks"
+app.traitTags.secondary.parry,"化解","Parry"
+app.traitTags.secondary.physical-attack,"物理攻击","Physical Attack"
+app.traitTags.secondary.receiving-hit,"受击","On Being Hit"
+app.traitTags.secondary.resistance,"法抗","Spell Resistance"
+app.traitTags.secondary.shield,"护盾","Shield"
+app.traitTags.secondary.skill,"技能","Skill"
+app.traitTags.secondary.slot-change,"槽位改造","Slot Change"
+app.traitTags.secondary.spell-attack,"术法攻击","Spell Attack"
+app.traitTags.secondary.splash,"溅射","Splash"
+app.traitTags.secondary.stacking,"叠层","Stacking"
+app.traitTags.secondary.talisman,"符箓","Talisman"
+app.traitTags.secondary.threat,"威胁","Threat"
+app.traitTags.secondary.true-damage,"真实伤害","True Damage"
+app.traitTags.secondary.wave-end-healing,"波末治疗","Wave-end Healing"
+app.traitTags.secondary.xushi,"蓄势","Charge"
+app.traitTags.secondary.yixing,"移形","Shift"
+app.traitTags.secondaryLabel,"副标签","Secondary Tag"
 app.tutorial.alchemy.enqueue.body,材料已备齐，点击「入队」开始炼丹。,"Materials are ready. Click ""Enqueue"" to begin refining."
 app.tutorial.alchemy.enqueue.title,入队炼丹,Queue Alchemy
 app.tutorial.alchemy.intro.body,"方才的收获之外，师门又赠你一批炼丹材料。

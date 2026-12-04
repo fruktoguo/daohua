@@ -584,9 +584,10 @@
 ## 35. 特质长条展示与抽卡交互组件 (TraitBarItem & AwakenResultModal)
 
 - **适用场景**：
+  - **觉醒石选池**：原背包确认弹窗复用 `Modal`、`QuantitySelector` 与选项胶囊，在确认前多选主标签并显示候选数；弹窗与背包共用只读待查按钮 -> [`InventoryItemCell.tsx`](../../frontend/src/components/InventoryItemCell.tsx)、[`AwakeningSettlementButton.tsx`](../../frontend/src/components/AwakeningSettlementButton.tsx)、[`traitCatalog.ts`](../../frontend/src/game/traitCatalog.ts)
   - **觉醒石抽取结果展示**（`mode="awaken"`：特质名称、抽中数量 `×N`、品阶边框色彩与微光、新觉醒 `NEW` 斜角标、每秒 5 个逐个弹现动效、Hover 查看完整效果浮层） -> `AwakenResultModal`, `TraitBarItem`
   - **内视特质面板配置**（`mode="insight"`：名称、等级 `Lv.N`、底部升级经验细横条且 Hover 展示详细升级经验文本、面板内联直接点击装备/卸下无须二级弹窗） -> `InsightPage`, `TraitBarItem`
-  - **万象图鉴特质志**（`mode="codex"`：特质名称、按品阶子 Tab 过滤、点数消耗、当前领悟状态与等级） -> `CodexPage`, `TraitBarItem`
+  - **万象图鉴特质志**（`mode="codex"`：按品阶、主/副标签和收录状态筛选，展示点数及当前领悟状态与等级）；共有特质详情通过 `TraitInfoCard` 展示主、副标签 -> `CodexPage`, `TraitBarItem`
 - **组件源码**：
   - [`frontend/src/components/TraitBarItem.tsx`](../../frontend/src/components/TraitBarItem.tsx)
   - [`frontend/src/components/AwakenResultModal.tsx`](../../frontend/src/components/AwakenResultModal.tsx)

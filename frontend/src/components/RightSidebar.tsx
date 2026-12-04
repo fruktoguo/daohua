@@ -3,10 +3,12 @@ import { useGameStore } from '../game/gameStore'
 import { selectPartyLoadoutLocked, useSocialStore } from '../game/socialStore'
 import { INVENTORY_GROUP_ORDER, calculateInventoryGroupTotalValue, getEquipmentMap, getItemMap, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveInventoryGroup, type InventoryGroupKey } from '../game/ids'
 import { formatChineseSplitNumber, formatNumber } from '../game/format'
+import { usePendingAwakening } from '../game/traitAwakeningSettlement'
 import type { InventoryItem } from '../game/types'
 import { useUiStore, type RightColumnTab } from '../uiStore'
 import { useT } from '../i18n'
 import { InventoryItemCell } from './InventoryItemCell'
+import { AwakeningSettlementButton } from './AwakeningSettlementButton'
 import { EquipmentPanel } from './EquipmentPanel'
 import { AbilitiesPanel } from './AbilitiesPanel'
 import { PartyLoadoutLock } from './PartyLoadoutLock'
@@ -20,6 +22,8 @@ import { StagedLootSection } from './StagedLootSection'
  */
 export const InventoryPanel = memo(function InventoryPanel({ className = '', locked }: { className?: string; locked: boolean }): React.JSX.Element {
   const t = useT()
+  const playerId = useGameStore(state => state.playerId)
+  const pendingAwakening = usePendingAwakening(playerId)
   const inventory = useGameStore(state => state.inventory)
   const items = useGameStore(state => state.items)
   const equipment = useGameStore(state => state.equipment)
@@ -83,6 +87,9 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
   }, [sortedGroups, occupiedCounts, items, equipment])
   return (
     <div className={`inventory-view-panel ${className}`.trim()}>
+      {playerId && pendingAwakening && (
+        <AwakeningSettlementButton className="option-toggle-btn" playerId={playerId} requestId={pendingAwakening} />
+      )}
       <StagedLootSection className="inventory-staged-loot" variant="card" />
       {groups.map(group => (
         <section className="inventory-group" key={group.key}>

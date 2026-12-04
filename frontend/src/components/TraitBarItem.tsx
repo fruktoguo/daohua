@@ -3,6 +3,7 @@ import {
   formatTraitDescription,
   getExpForNextTraitLevel,
   getTraitLevelScale,
+  TRAIT_DEFINITIONS,
   type TraitMeta,
 } from '../game/combatConstants'
 import { FloatingInfoCard, FloatingPopover, FloatingTooltip, type FloatingAsideCard, type FloatingTone } from './FloatingPopover'
@@ -11,6 +12,8 @@ import { getT, useT } from '../i18n'
 import { formatNumber } from '../game/format'
 import { isBuffEffectChannel, type BuffEffectEntry } from '../game/buffChannels'
 import { resolveLocalizedEntityName } from '../game/entityNames'
+import { traitMainTagLabel, traitSecondaryTagLabel } from '../game/traitCatalog'
+import { useTraitCatalog } from '../game/useTraitCatalog'
 export interface TraitBarItemProps {
   /** 特质定义 */
   def: TraitMeta
@@ -69,10 +72,12 @@ export const TraitInfoCard = memo(function TraitInfoCard({
   onAction?: () => void
 }): React.JSX.Element {
   const t = useT()
+  const { catalog } = useTraitCatalog(true, def.id)
+  const tagged = catalog?.byId.get(def.id)
   const quality = def.quality ?? 1
   const tone = TRAIT_QUALITY_TONE_MAP[quality] ?? 'muted'
   const qualityName = t(`insight.traits.qualityQ${quality}`)
-  const desc = formatTraitDescription(def.id, level)
+  const desc = TRAIT_DEFINITIONS[def.id] ? formatTraitDescription(def.id, level) : def.description
   const displayName = resolveLocalizedEntityName(t, 'trait', def.id, def.name)
 
   return (
@@ -80,6 +85,11 @@ export const TraitInfoCard = memo(function TraitInfoCard({
       badge={qualityName}
       badgeTone={tone}
       description={desc}
+      lines={catalog && tagged ? [
+        `${t('app.traitTags.mainLabel')}：${tagged.mainTagIds.map(id => traitMainTagLabel(t, id)).join(' · ')}`,
+        `${t('app.traitTags.secondaryLabel')}：${tagged.secondaryTagIds.map(id =>
+          traitSecondaryTagLabel(t, { id, name: catalog.secondaryTagNames.get(id)! })).join(' · ')}`,
+      ] : undefined}
       footer={
         (level > 1 || actionLabel) ? (
           <div className="trait-popover-footer">

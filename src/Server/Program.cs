@@ -463,6 +463,7 @@ if (processRole == ServerProcessRole.Api)
     {
         return StaticGameCatalogMapper.Items(gameData);
     });
+    catalog.MapCatalogGet("/traits", _ => TraitAwakeningCatalog.Value);
     // 触发条件可引用的 Buff 词表：由配表派生（消耗品 buffs / 功法 buff / 行动产出 Buff / 特质注入），
     // 前端条件编辑器只能从这里取项，杜绝引用配表中不存在的 Buff 造成层数恒 0 的死条件。
     catalog.MapCatalogGet("/buffs", (GameDataCatalog gameData) =>
@@ -878,6 +879,15 @@ if (processRole == ServerProcessRole.Api)
     DuelRecordEndpoints.Map(players);
     SimulatorEndpoints.Map(players);
     CombatStatsEndpoints.Map(players);
+    players.MapGet("/{playerId:guid}/traits/awakening/{requestId:guid}", async (Guid playerId, Guid requestId,
+        ClaimsPrincipal user, HttpContext context, IEconomyTransactionStore economy, CancellationToken ct) =>
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!IsPlayer(user, playerId)) return Results.Forbid();
+        if (requestId == Guid.Empty) return Results.BadRequest(Problem(400, "INVALID_REQUEST_ID", "请求标识不能为空。"));
+        var evidence = await economy.FindCommittedAsync(TraitAwakeningCatalog.CreateTransaction(playerId, requestId), ct);
+        return Results.Ok(new { confirmed = evidence is { Applied: true } });
+    }).RequireRateLimiting("command");
     players.MapPost("/{playerId:guid}/commands", async (Guid playerId, CommandEnvelopeDto request, ClaimsPrincipal user, IPlayerRuntime runtime, GameDataCatalog gameData, CancellationToken ct) =>
     {
         if (!IsPlayer(user, playerId)) return Results.Forbid();
@@ -889,6 +899,10 @@ if (processRole == ServerProcessRole.Api)
         try
         {
             result = await runtime.ExecuteAsync(playerId, request.Command, request.Payload, request.ExpectedStateVersion, requestId, ct);
+        }
+        catch (EconomyCommitOutcomeUnknownException) when (request.Command == TraitAwakeningCatalog.Command)
+        {
+            return Results.Json(Problem(503, TraitAwakeningCatalog.SettlementUnknown, TraitAwakeningCatalog.SettlementUnknownMessage), statusCode: 503);
         }
         catch (ObjectDisposedException)
         {

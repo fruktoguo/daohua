@@ -47,8 +47,9 @@ public sealed class DisconnectGraceRegistryTests
         var player = Guid.NewGuid();
         await presence.RegisterAsync(player, "测试", null);
 
-        await registry.ScheduleAsync(player, DateTimeOffset.UtcNow);
-        await registry.CancelAsync(player, CancellationToken.None);
+        var disconnectedAt = DateTimeOffset.UtcNow;
+        await registry.ScheduleAsync(player, disconnectedAt);
+        Assert.Equal(disconnectedAt, await registry.CancelAsync(player, CancellationToken.None));
         await Task.Delay(TimeSpan.FromMilliseconds(160));
 
         Assert.True(presence.IsOnline(player));

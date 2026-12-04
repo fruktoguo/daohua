@@ -1,13 +1,17 @@
+using System.Collections.ObjectModel;
+
 namespace Domain.Combat;
 
 /// <summary>
-/// 特质定义（总纲 §7.12）：表示特质的品阶、点数消耗、属性百分比加成与点数通道加成。
+/// 特质定义（总纲 §7.12）：主、副标签与品阶、点数和效果一起声明，不写入玩家存档。
 /// </summary>
 public sealed record TraitDefinition(
     string Id,
     string Name,
     int Quality,
     int Cost,
+    IReadOnlyList<string> MainTagIds,
+    IReadOnlyList<string> SecondaryTagIds,
     IReadOnlyDictionary<string, double>? StatRatios = null,
     IReadOnlyDictionary<string, double>? Points = null,
     string Description = "");
@@ -118,12 +122,71 @@ public static class CombatTraitRules
     /// <summary>力微饭否折算点数：原始伤害 1:1 转为自身威胁。</summary>
     public const double ThreatOnTakenTraitPoints = 100;
 
-    /// <summary>
-    /// 全特质静态注册表（Q1 凡品、Q2 黄品、Q3 玄品、Q4 地品、Q5 天品及机制特质）。
-    /// </summary>
+    private const string Physical = "physical", Spell = "spell", Survival = "survival",
+        Qimen = "qimen", Mishu = "mishu", Technique = "technique";
+
+    /// <summary>固定的六类觉醒主标签；尚无成员的类别不构成可选池。</summary>
+    public static readonly IReadOnlyList<string> MainTagIds =
+        Array.AsReadOnly(new[] { Physical, Spell, Survival, Qimen, Mishu, Technique });
+
+    /// <summary>副标签词表。新增副标签同时登记稳定 ID 和玩家可见的默认显示名。</summary>
+    public static readonly IReadOnlyDictionary<string, string> SecondaryTagNames = new ReadOnlyDictionary<string, string>(
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["action-speed"] = "行动速度",
+            ["armor"] = "护甲",
+            ["battle-start"] = "开战",
+            ["break"] = "破招",
+            ["burn"] = "燃烧",
+            ["cooldown-speed"] = "冷却加速",
+            ["cost"] = "有代价",
+            ["critical"] = "暴击",
+            ["critical-avoidance"] = "免爆",
+            ["critical-damage"] = "暴击伤害",
+            ["damage-bonus"] = "增伤",
+            ["damage-over-time"] = "持续伤害",
+            ["damage-reduction"] = "免伤",
+            ["duel"] = "单挑",
+            ["element-conversion"] = "元素转换",
+            ["evasion"] = "闪避",
+            ["fire"] = "火属性",
+            ["formation"] = "阵法",
+            ["hitpoints-regen"] = "气血自回",
+            ["accuracy"] = "命中",
+            ["invisibility"] = "隐身",
+            ["kill-limit"] = "击杀限制",
+            ["manapoints-regen"] = "灵力自回",
+            ["max-hitpoints"] = "气血上限",
+            ["max-manapoints"] = "灵力上限",
+            ["multiple-enemies"] = "多敌",
+            ["no-basic-attack"] = "禁用普攻",
+            ["parry"] = "化解",
+            ["physical-attack"] = "物理攻击",
+            ["receiving-hit"] = "受击",
+            ["resistance"] = "法抗",
+            ["shield"] = "护盾",
+            ["skill"] = "技能",
+            ["slot-change"] = "槽位改造",
+            ["spell-attack"] = "术法攻击",
+            ["splash"] = "溅射",
+            ["stacking"] = "叠层",
+            ["talisman"] = "符箓",
+            ["threat"] = "威胁",
+            ["true-damage"] = "真实伤害",
+            ["wave-end-healing"] = "波末治疗",
+            ["xushi"] = "蓄势",
+            ["yixing"] = "移形",
+        });
+
+    /// <summary>全特质静态注册表；新增定义必须同时填写主、副标签。</summary>
     public static readonly IReadOnlyDictionary<string, TraitDefinition> AllTraits = RegisterAllTraits();
-    /// <summary>全特质 ID 列表，供觉醒石抽取等概率选定。</summary>
-    public static readonly IReadOnlyList<string> AllTraitIds = AllTraits.Keys.ToArray();
+    /// <summary>全池随特质注册表更新。</summary>
+    public static readonly IReadOnlyList<string> AllTraitIds = Array.AsReadOnly(AllTraits.Keys.ToArray());
+    private static readonly HashSet<string> ActiveMainTagIds =
+        AllTraits.Values.SelectMany(trait => trait.MainTagIds).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>每批觉醒的上限，限制逐颗结果与命令回执体积。</summary>
+    public const int MaxAwakeningBatchQuantity = 100;
 
     /// <summary>特质升至下一级所需经验点数：Lv N -> N+1 需 N 点经验。</summary>
     public static int ExpForNextLevel(int level) => Math.Max(1, level);
@@ -147,11 +210,15 @@ public static class CombatTraitRules
         return (level, exp, leveledUp);
     }
 
-    /// <summary>从全量特质池中等概率随机抽取一项特质 ID。</summary>
-    public static string PickRandomTrait(Random random)
+    /// <summary>按主标签求并集。非法、重复或当前无成员的选择返回 null，不回退至全池。</summary>
+    public static IReadOnlyList<string>? ResolveAwakeningPool(IReadOnlyList<string> mainTagIds)
     {
-        ArgumentNullException.ThrowIfNull(random);
-        return AllTraitIds[random.Next(AllTraitIds.Count)];
+        if (mainTagIds.Count == 0) return AllTraitIds;
+        var selected = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var tagId in mainTagIds)
+            if (!ActiveMainTagIds.Contains(tagId) || !selected.Add(tagId)) return null;
+        return AllTraits.Values.Where(trait => trait.MainTagIds.Any(selected.Contains))
+            .Select(trait => trait.Id).ToArray();
     }
 
     /// <summary>
@@ -301,130 +368,143 @@ public static class CombatTraitRules
         return false;
     }
 
-    private static Dictionary<string, TraitDefinition> RegisterAllTraits()
+    private static ReadOnlyDictionary<string, TraitDefinition> RegisterAllTraits()
     {
         var dict = new Dictionary<string, TraitDefinition>(StringComparer.Ordinal);
-        void Add(TraitDefinition trait) => dict[trait.Id] = trait;
+        void Add(TraitDefinition trait)
+        {
+            if (!ValidTags(trait.MainTagIds, MainTagIds.Contains)
+                || !ValidTags(trait.SecondaryTagIds, SecondaryTagNames.ContainsKey))
+                throw new InvalidOperationException($"特质 {trait.Id} 必须声明非空、已知且不重复的主、副标签。");
+            dict.Add(trait.Id, trait with
+            {
+                MainTagIds = Array.AsReadOnly(trait.MainTagIds.ToArray()),
+                SecondaryTagIds = Array.AsReadOnly(trait.SecondaryTagIds.ToArray()),
+            });
+        }
+
+        static bool ValidTags(IReadOnlyList<string> tags, Func<string, bool> isKnown) =>
+            tags.Count > 0 && tags.All(isKnown) && tags.Distinct(StringComparer.Ordinal).Count() == tags.Count;
 
         // 表内物攻与术攻为品阶配平后减半的实际值，其余属性保留配平值。
         // ==================== Q1 凡品 (白) · 消耗 2 点 ====================
-        Add(new("trait.tianshengmanli", "天生蛮力", 1, 2,
+        Add(new("trait.tianshengmanli", "天生蛮力", 1, 2, [Physical], ["physical-attack"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalAttack"] = 0.05 },
             Description: "骨壮筋强撼岳峦。物理攻击提升 5%"));
-        Add(new("trait.qiganchongying", "气感充盈", 1, 2,
+        Add(new("trait.qiganchongying", "气感充盈", 1, 2, [Spell], ["spell-attack"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["spellAttack"] = 0.05 },
             Description: "灵机微动感清微。术法攻击提升 5%"));
-        Add(new("trait.jinqiangguijan", "筋强骨健", 1, 2,
+        Add(new("trait.jinqiangguijan", "筋强骨健", 1, 2, [Survival], ["max-hitpoints"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["maxHitpoints"] = 0.12 },
             Description: "气血充盈根基厚。最大生命提升 12%"));
-        Add(new("trait.jingluoweitong", "经络微通", 1, 2,
+        Add(new("trait.jingluoweitong", "经络微通", 1, 2, [Survival], ["max-manapoints"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["maxManapoints"] = 0.15 },
             Description: "百脉舒张蕴流泉。最大灵力提升 15%"));
-        Add(new("trait.tiepihoujian", "铁皮厚茧", 1, 2,
+        Add(new("trait.tiepihoujian", "铁皮厚茧", 1, 2, [Survival], ["armor"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalArmor"] = 0.12 },
             Description: "肌若坚韧抗锋芒。物理护甲提升 12%"));
-        Add(new("trait.bihankangre", "避寒抗热", 1, 2,
+        Add(new("trait.bihankangre", "避寒抗热", 1, 2, [Survival], ["resistance"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["spellResistance"] = 0.12 },
             Description: "万毒难侵避水火。法术抗性提升 12%"));
-        Add(new("trait.qinglingxiaobu", "轻灵小步", 1, 2,
+        Add(new("trait.qinglingxiaobu", "轻灵小步", 1, 2, [Survival], ["evasion", "accuracy"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["evasion"] = 0.08, ["accuracy"] = 0.08 },
             Description: "足踏轻风移寸影。闪避与命中各提升 8%"));
 
         // ==================== Q2 黄品 (绿) · 消耗 5 点 ====================
-        Add(new("trait.tianshengjiangu", "天生剑骨", 2, 5,
+        Add(new("trait.tianshengjiangu", "天生剑骨", 2, 5, [Physical], ["physical-attack", "critical"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalAttack"] = 0.125, ["criticalChance"] = 0.15 },
             Description: "骨若青锋藏绝壁。物理攻击提升 12.5%、暴击提升 15%"));
-        Add(new("trait.xuanyinlingqiao", "玄阴灵窍", 2, 5,
+        Add(new("trait.xuanyinlingqiao", "玄阴灵窍", 2, 5, [Spell], ["spell-attack", "max-manapoints"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["spellAttack"] = 0.125, ["maxManapoints"] = 0.20 },
             Description: "窍引玄阴涵浩渺。术法攻击提升 12.5%、最大灵力提升 20%"));
-        Add(new("trait.tongjiaotiezhu", "铜浇铁铸", 2, 5,
+        Add(new("trait.tongjiaotiezhu", "铜浇铁铸", 2, 5, [Survival], ["max-hitpoints", "armor"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["maxHitpoints"] = 0.22, ["physicalArmor"] = 0.22 },
             Description: "身铸精铜百劫牢。最大生命与物理护甲各提升 22%"));
-        Add(new("trait.daoxinanhe", "道心安和", 2, 5,
+        Add(new("trait.daoxinanhe", "道心安和", 2, 5, [Survival], ["resistance", "critical-avoidance"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["spellResistance"] = 0.22, ["criticalAvoidance"] = 0.20 },
             Description: "心沉似水不惊澜。法术抗性提升 22%、免爆提升 20%"));
-        Add(new("trait.fengxingbu", "风行步", 2, 5,
+        Add(new("trait.fengxingbu", "风行步", 2, 5, [Survival], ["evasion", "parry"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["evasion"] = 0.25, ["parry"] = 0.20 },
             Description: "身化游风捕不捉。闪避提升 25%、拆招提升 20%"));
-        Add(new("trait.ningshenfayan", "凝神法眼", 2, 5,
+        Add(new("trait.ningshenfayan", "凝神法眼", 2, 5, [Physical, Spell], ["accuracy", "break"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["accuracy"] = 0.25, ["break"] = 0.20 },
             Description: "慧眼如炬破微芒。命中提升 25%、破招提升 20%"));
-        Add(new("trait.tunamianchang", "吐纳绵长", 2, 5,
+        Add(new("trait.tunamianchang", "吐纳绵长", 2, 5, [Survival], ["hitpoints-regen", "manapoints-regen"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["hitpointRegen"] = 0.30, ["manapointRegen"] = 0.30 },
             Description: "呼吸绵绵归造化。生命自动回复与灵力自动回复各提升 30%"));
 
         // ==================== Q3 玄品 (蓝) · 消耗 10 点 ====================
-        Add(new("trait.chunyangzhenmai", "纯阳真脉", 3, 10,
+        Add(new("trait.chunyangzhenmai", "纯阳真脉", 3, 10, [Physical], ["physical-attack", "break"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalAttack"] = 0.275, ["break"] = 0.30 },
             Description: "纯阳炽烈焚百邪。物理攻击提升 27.5%、破招提升 30%"));
-        Add(new("trait.taiyinfahun", "太阴法魂", 3, 10,
+        Add(new("trait.taiyinfahun", "太阴法魂", 3, 10, [Spell], ["spell-attack", "critical"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["spellAttack"] = 0.275, ["criticalChance"] = 0.30 },
             Description: "寒月凝魂照太虚。术法攻击提升 27.5%、暴击提升 30%"));
-        Add(new("trait.panshijingang", "磐石金刚", 3, 10,
+        Add(new("trait.panshijingang", "磐石金刚", 3, 10, [Survival], ["max-hitpoints", "armor", "resistance"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["maxHitpoints"] = 0.40, ["physicalArmor"] = 0.40, ["spellResistance"] = 0.35 },
             Description: "擎天巨岳立玄黄。最大生命与物理护甲各提升 40%、法术抗性提升 35%"));
-        Add(new("trait.taxuewuying", "踏雪无影", 3, 10,
+        Add(new("trait.taxuewuying", "踏雪无影", 3, 10, [Survival], ["evasion", "parry", "accuracy"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["evasion"] = 0.45, ["parry"] = 0.35, ["accuracy"] = 0.25 },
             Description: "踏雪无痕踏月行。闪避提升 45%、拆招提升 35%、命中提升 25%"));
-        Add(new("trait.shengjiyongdong", "生机涌动", 3, 10,
+        Add(new("trait.shengjiyongdong", "生机涌动", 3, 10, [Survival], ["max-hitpoints", "hitpoints-regen", "manapoints-regen"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["maxHitpoints"] = 0.35, ["hitpointRegen"] = 0.65, ["manapointRegen"] = 0.65 },
             Description: "春风化雨润灵根。最大生命提升 35%、生命自动回复与灵力自动回复各提升 65%"));
 
         // ==================== Q4 地品 (紫) · 消耗 15 点 ====================
-        Add(new("trait.houtukunyushen", "厚土坤舆身", 4, 15,
+        Add(new("trait.houtukunyushen", "厚土坤舆身", 4, 15, [Survival], ["max-hitpoints", "armor", "resistance", "cost"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalArmor"] = 0.70, ["spellResistance"] = 0.70, ["maxHitpoints"] = 0.55 },
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["totalDamageBonusPoints"] = -15 },
             Description: "坤舆厚德载千钧。物理护甲与法术抗性各提升 70%、最大生命提升 55%、增伤降低 13.04%"));
-        Add(new("trait.lieyangkuangzhangu", "烈阳狂战骨", 4, 15,
+        Add(new("trait.lieyangkuangzhangu", "烈阳狂战骨", 4, 15, [Physical], ["physical-attack", "critical", "break", "cost"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalAttack"] = 0.425, ["criticalChance"] = 0.35, ["break"] = 0.35, ["maxHitpoints"] = -0.15 },
             Description: "烈阳燃尽生与死。物理攻击提升 42.5%、暴击与破招各提升 35%、最大生命降低 15%"));
-        Add(new("trait.minghaishihunti", "冥海噬魂体", 4, 15,
+        Add(new("trait.minghaishihunti", "冥海噬魂体", 4, 15, [Spell], ["spell-attack", "max-manapoints", "critical", "cost"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["spellAttack"] = 0.425, ["maxManapoints"] = 0.50, ["criticalChance"] = 0.30, ["physicalArmor"] = -0.20 },
             Description: "冥海无涯纳万川。术法攻击提升 42.5%、最大灵力提升 50%、暴击提升 30%、物理护甲降低 20%"));
-        Add(new("trait.kurongchangqingjue", "枯荣长青诀", 4, 15,
+        Add(new("trait.kurongchangqingjue", "枯荣长青诀", 4, 15, [Survival], ["max-hitpoints", "hitpoints-regen", "manapoints-regen", "cost"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["hitpointRegen"] = 1.10, ["manapointRegen"] = 1.10, ["maxHitpoints"] = 0.50 },
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["totalDamageBonusPoints"] = -15 },
             Description: "一枯一荣皆生机。生命自动回复与灵力自动回复各提升 110%、最大生命提升 50%、增伤降低 13.04%"));
 
         // ==================== Q5 天品 (金) · 消耗 20 点 ====================
-        Add(new("trait.yaodutongyuan", "药毒同源", 5, 20,
+        Add(new("trait.yaodutongyuan", "药毒同源", 5, 20, [Survival], ["max-hitpoints", "hitpoints-regen", "manapoints-regen", "cost"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["hitpointRegen"] = 1.60, ["manapointRegen"] = 1.60, ["maxHitpoints"] = 0.75 },
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["totalDamageBonusPoints"] = -25 },
             Description: "药毒归一逆生死。生命自动回复与灵力自动回复各提升 160%、最大生命提升 75%、增伤降低 20%"));
-        Add(new("trait.wanjianguiyi", "万剑归一", 5, 20,
+        Add(new("trait.wanjianguiyi", "万剑归一", 5, 20, [Physical], ["physical-attack", "critical", "break", "cost"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalAttack"] = 0.6, ["criticalChance"] = 0.50, ["break"] = 0.45, ["maxHitpoints"] = -0.25 },
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalDamageReductionPoints"] = -15, ["spellDamageReductionPoints"] = -15 },
             Description: "绝意一剑无死生。物理攻击提升 60%、暴击提升 50%、破招提升 45%、最大生命降低 25%、受到的物理与术法伤害增加 15%"));
-        Add(new("trait.jiuyoushiling", "九幽噬灵", 5, 20,
+        Add(new("trait.jiuyoushiling", "九幽噬灵", 5, 20, [Spell], ["spell-attack", "max-manapoints", "critical", "cost"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["spellAttack"] = 0.6, ["maxManapoints"] = 0.75, ["criticalChance"] = 0.40, ["physicalArmor"] = -0.30, ["evasion"] = -0.25 },
             Description: "九幽吞噬逆天穹。术法攻击提升 60%、最大灵力提升 75%、暴击提升 40%、物理护甲降低 30%、闪避降低 25%"));
-        Add(new("trait.budongmingwang", "不动明王", 5, 20,
+        Add(new("trait.budongmingwang", "不动明王", 5, 20, [Survival], ["max-hitpoints", "armor", "resistance", "cost"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalArmor"] = 1.10, ["spellResistance"] = 1.10, ["maxHitpoints"] = 0.85 },
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["totalDamageBonusPoints"] = -30 },
             Description: "明王镇世不动尊。物理护甲与法术抗性各提升 110%、最大生命提升 85%、增伤降低 23.08%"));
-        Add(new("trait.tianshekuanggu", "天煞狂骨", 5, 20,
+        Add(new("trait.tianshekuanggu", "天煞狂骨", 5, 20, [Physical, Spell], ["physical-attack", "spell-attack", "critical", "cost"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalAttack"] = 0.45, ["spellAttack"] = 0.45, ["criticalChance"] = 0.60, ["hitpointRegen"] = -0.50, ["criticalAvoidance"] = -0.25 },
             Description: "天煞孤星命入骨。物理攻击与术法攻击各提升 45%、暴击提升 60%、生命自动回复降低 50%、免爆降低 25%"));
 
         // ==================== 机制特质 · 单项消耗 ====================
-        Add(new(UnseenTraitId, "看不到我", 3, 8,
+        Add(new(UnseenTraitId, "看不到我", 3, 8, [Survival], ["battle-start", "invisibility", "threat"],
             Description: "身遁虚无匿形迹。开战后获得「隐身」，持续 10 秒：自身有效威胁归零，敌方几乎不再将你选为攻击目标"));
-        Add(new(ThreatOnTakenTraitId, "力微饭否", 3, 8,
+        Add(new(ThreatOnTakenTraitId, "力微饭否", 3, 8, [Survival], ["receiving-hit", "threat"],
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["threatOnTakenPoints"] = ThreatOnTakenTraitPoints },
             Description: "不动如山撼未动。受到伤害时，按该次攻击原始伤害（减免前）的 100% 累积自身威胁"));
-        Add(new(FirstSightTraitId, "初见", 3, 8, Description: "惊鸿一瞥占先机。开战后闪避提升 600%，持续 2 秒"));
-        Add(new(HasteTraitId, "欲速则不达", 4, 10, Description: "疾行易蹶，躁进难终。开战常驻：行动速度提升 100%，增伤与治疗增幅各降低 50%（惩罚不随等级成长）；攻击无法击杀生命值大于 1 的目标，至多将其气血压至 1"));
-        Add(new(OutnumberedTraitId, "我要打十个", 4, 12, Description: "一夫当关，万夫莫开。敌方存活单位超过 1 名时，每超出 1 名，自身增伤提升 10%、免伤提升 9.09%"));
-        Add(new(DuelKingTraitId, "单挑王", 5, 16, Description: "孤锋所向，舍我其谁。双方各仅剩 1 名存活单位时，自身增伤提升 20%、免伤提升 16.67%、暴击伤害提升 20%、行动速度提升 20%"));
-        Add(new(XuyiTraitId, "蓄意", 6, 25, Description: "蓄锐千重，一发千钧。受到的实际伤害按 100% 积为「蓄意」层数（向下取整）；自身攻击命中时，若层数超过最大生命，消耗全部层数爆发：对主目标造成等同层数的真实伤害，对其余敌方单位各造成等同层数威力的物理伤害，爆发不重新积蓄"));
-        Add(new(RanhunTraitId, "燃魂", 5, 16, Description: "焚魂煮血，星火燎原。造成的直接火属性伤害按实际伤害的 2% 为目标施加「燃烧」（向下取整，至少 1 层）：每层每秒造成 1 点火属性术法威力伤害，持续 5 秒，叠层刷新持续时间"));
-        Add(new(JianyuxinTraitId, "剑与心", 5, 12,
+        Add(new(FirstSightTraitId, "初见", 3, 8, [Survival], ["battle-start", "evasion"], Description: "惊鸿一瞥占先机。开战后闪避提升 600%，持续 2 秒"));
+        Add(new(HasteTraitId, "欲速则不达", 4, 10, [Mishu], ["action-speed", "kill-limit", "cost"], Description: "疾行易蹶，躁进难终。开战常驻：行动速度提升 100%，增伤与治疗增幅各降低 50%（惩罚不随等级成长）；攻击无法击杀生命值大于 1 的目标，至多将其气血压至 1"));
+        Add(new(OutnumberedTraitId, "我要打十个", 4, 12, [Mishu], ["multiple-enemies", "damage-bonus", "damage-reduction"], Description: "一夫当关，万夫莫开。敌方存活单位超过 1 名时，每超出 1 名，自身增伤提升 10%、免伤提升 9.09%"));
+        Add(new(DuelKingTraitId, "单挑王", 5, 16, [Mishu], ["duel", "damage-bonus", "damage-reduction", "critical-damage", "action-speed"], Description: "孤锋所向，舍我其谁。双方各仅剩 1 名存活单位时，自身增伤提升 20%、免伤提升 16.67%、暴击伤害提升 20%、行动速度提升 20%"));
+        Add(new(XuyiTraitId, "蓄意", 6, 25, [Mishu], ["receiving-hit", "xushi", "stacking", "true-damage", "splash"], Description: "蓄锐千重，一发千钧。受到的实际伤害按 100% 积为「蓄意」层数（向下取整）；自身攻击命中时，若层数超过最大生命，消耗全部层数爆发：对主目标造成等同层数的真实伤害，对其余敌方单位各造成等同层数威力的物理伤害，爆发不重新积蓄"));
+        Add(new(RanhunTraitId, "燃魂", 5, 16, [Mishu], ["fire", "burn", "damage-over-time", "stacking"], Description: "焚魂煮血，星火燎原。造成的直接火属性伤害按实际伤害的 2% 为目标施加「燃烧」（向下取整，至少 1 层）：每层每秒造成 1 点火属性术法威力伤害，持续 5 秒，叠层刷新持续时间"));
+        Add(new(JianyuxinTraitId, "剑与心", 5, 12, [Survival], ["yixing", "threat", "skill", "physical-attack", "spell-attack"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalAttack"] = 0.05, ["spellAttack"] = 0.05 },
             Description: "剑随意动，心御其锋。拥有「移形」时，伤害型技能的主要目标无视威胁随机选取。物理攻击与术法攻击各提升 5%"));
-        Add(new(HuoshenTraitId, "火神", 5, 12,
+        Add(new(HuoshenTraitId, "火神", 5, 12, [Mishu], ["fire", "element-conversion", "damage-bonus"],
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["fireDamageBonusPoints"] = 10 },
             Description: "火焰尊主，万法归炎。自身造成的所有伤害转为火属性（保留物理、术法与真实伤害类别）。火属性增伤提升 10%"));
-        Add(new(ZhenfadashiTraitId, "阵法大师", 5, 16,
+        Add(new(ZhenfadashiTraitId, "阵法大师", 5, 16, [Qimen], ["formation", "damage-bonus", "cost"],
             Points: new Dictionary<string, double>(StringComparer.Ordinal)
             {
                 ["formationDamageBonusPoints"] = 200,
@@ -432,32 +512,32 @@ public static class CombatTraitRules
                 ["basicAttackBonusPoints"] = -500
             },
             Description: "阵眼通玄御万象。阵法增伤提升 200%、技能增幅与普攻增幅各降低 83.33%"));
-        Add(new(FufajiTraitId, "符法·疾", 5, 16,
+        Add(new(FufajiTraitId, "符法·疾", 5, 16, [Qimen], ["talisman", "cooldown-speed", "cost"],
             Points: new Dictionary<string, double>(StringComparer.Ordinal)
             {
                 ["skillBonusPoints"] = -500,
                 ["basicAttackBonusPoints"] = -500
             },
             Description: "疾书神符若惊电。符箓冷却时间缩短 80%，符箓灵力消耗变为 400%（不随等级成长）。技能增幅与普攻增幅各降低 83.33%"));
-        Add(new(FufapozhenTraitId, "符法·破阵", 4, 12,
+        Add(new(FufapozhenTraitId, "符法·破阵", 4, 12, [Qimen], ["talisman", "critical", "critical-damage"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["criticalChance"] = 0.10 },
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["criticalDamageBonusPoints"] = 10 },
             Description: "符芒破阵贯玄关。符箓造成的伤害可触发暴击。暴击提升 10%、暴击伤害提升 10%"));
-        Add(new(FufatiangangTraitId, "符法·天罡", 3, 8,
+        Add(new(FufatiangangTraitId, "符法·天罡", 3, 8, [Qimen], ["talisman", "damage-bonus"],
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["talismanDamageBonusPoints"] = 30 },
             Description: "天罡凝笔镇邪祟。符箓增伤提升 30%"));
-        Add(new(FufatianmingTraitId, "符法·天命", 5, 16,
+        Add(new(FufatianmingTraitId, "符法·天命", 5, 16, [Qimen], ["talisman", "slot-change", "damage-bonus"],
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["talismanDamageBonusPoints"] = 10 },
             Description: "符应天命化神通。主动术法槽位可装配符箓（全栏同名互斥、无吟唱瞬发）。符箓增伤提升 10%"));
-        Add(new(YangjianshuTraitId, "养剑术", 5, 16,
+        Add(new(YangjianshuTraitId, "养剑术", 5, 16, [Physical], ["physical-attack", "critical", "critical-damage", "xushi", "stacking"],
             Description: "匣中养剑蓄绝锋。战斗中每 1 秒未造成直接伤害即获得 1 层「剑意」（持续 10 秒，叠层刷新）：每层使物理攻击提升 30%、暴击提升 30%、暴击伤害提升 30%；造成直接伤害后散去全部剑意"));
-        Add(new(CangfengTraitId, "藏锋", 4, 8,
+        Add(new(CangfengTraitId, "藏锋", 4, 8, [Mishu], ["skill", "no-basic-attack", "cost"],
             Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["skillBonusPoints"] = 10 },
             Description: "敛锷藏锋待天时。战斗中不再施展普通攻击。技能增幅提升 10%"));
-        Add(new(XueqihuadunTraitId, "血气化盾", 6, 20,
+        Add(new(XueqihuadunTraitId, "血气化盾", 6, 20, [Survival], ["battle-start", "shield", "receiving-hit", "wave-end-healing", "cost"],
             Description: "燃血凝罡铸坚壁。开战及战斗中每 5 秒，将当前气血超出 20% 最大生命的部分视作受击伤害扣除（计入受击反应），并按 100% 转化为战内永久护盾；每波战斗结束时，剩余护盾等量转化为治疗（受治疗增幅加成）"));
-        Add(new(ShanshenbuTraitId, "闪身步", 5, 15,
+        Add(new(ShanshenbuTraitId, "闪身步", 5, 15, [Survival], ["evasion", "yixing"],
             Description: "足踏虚空避寒芒。闪避攻击时获得 1 层「移形」（持续 5 秒），每 3 秒最多触发一次（随特质等级反比例缩短，20 级缩至 1.5 秒）"));
-        return dict;
+        return new ReadOnlyDictionary<string, TraitDefinition>(dict);
     }
 }

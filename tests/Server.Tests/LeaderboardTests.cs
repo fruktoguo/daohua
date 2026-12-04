@@ -380,7 +380,7 @@ public sealed class LeaderboardTests
         agg1.Progression.DuelWins = 999999;
         agg1.Progression.DuelLosses = 2;
         agg1.Progression.Genji.Apply(10, true);
-        agg1.Progression.AwakenTrait(new Random(1), "trait.tianshengmanli");
+        agg1.Progression.AwakenTrait("trait.tianshengmanli");
         agg1.Progression.SetTraits(["trait.tianshengmanli"]);
         agg1.LearnAbility(new Domain.Common.AbilityId("ability.palm-lightning"));
         agg1.Loadout.AbilitySlots[1] = new PlayerAbilitySlot("ability.palm-lightning", 10);

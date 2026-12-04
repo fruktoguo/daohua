@@ -80,7 +80,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     // COMMIT 无法精确重放确认时保留租约与错误证据，拒绝装载、推进和刷盘，防止不确定终态覆盖 durable 状态。
     private readonly ConcurrentDictionary<Guid, EconomyCommitOutcomeUnknownException> _fencedCommits = new();
     // 栅栏对应的只读核实入口。查不到不等于原事务回滚，绝不能触发旧请求补写。
-    private readonly ConcurrentDictionary<Guid, Func<CancellationToken, ValueTask<bool>>> _fenceResolvers = new();
+    private readonly ConcurrentDictionary<Guid, CommitFenceResolver> _fenceResolvers = new();
+    // 宽限已走完但觉醒结局未明：核实后按真实断线时刻完成卸载，不把无连接角色留在在线推进。
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _awakeningDisconnectAt = new();
     private readonly ConcurrentDictionary<Guid, PlayerLogBuffer> _logs = new();
     // 玩家级单写者门：按需分配并在无引用后回收释放，避免长运行会话键表无限增长。
     private readonly RefCountedGateMap<Guid> _playerGates = new();
@@ -152,6 +154,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
 
     private sealed record RuntimeNotification(Guid PlayerId, IReadOnlyList<LogEventDto>? Logs,
         PlayerRuntimeSnapshot? Snapshot = null);
+
+    private sealed record CommitFenceResolver(Func<CancellationToken, ValueTask<bool>> IsCommitted,
+        bool RestoreResidentPlayer);
 
     private sealed class RecentRequests
     {
@@ -297,6 +302,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             {
                 await TryRecordLifecycleAuditAsync(playerId, snapshot, isOnline: true, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
             }
+            _awakeningDisconnectAt.TryRemove(playerId, out _);
             return snapshot;
         }
         finally
@@ -316,7 +322,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (playerId == Guid.Empty) throw new ArgumentException("PlayerId 不能为空。", nameof(playerId));
         // 结局未知的栅栏先做一次性幂等核实：确认已提交即解除并继续，仍无法确认才 fail-closed。
-        if (await TryResolveFencedCommitAsync(playerId, cancellationToken).ConfigureAwait(false) is { } fenced) throw fenced;
+        if (await TryResolveFencedCommitAsync(playerId, notifications).ConfigureAwait(false) is { } fenced) throw fenced;
         if (_loaded.TryGetValue(playerId, out var cached)) return cached;
 
         // 多实例写保护闸门：未抢到 player_runtime_leases 租约即 fail-closed，不进入加载。
@@ -485,6 +491,10 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     || !Guid.TryParse(requestElement.GetString(), out var payloadRequestId)
                     || payloadRequestId != requestId))
                 return new PlayerCommandResult(false, "REQUEST_ID_MISMATCH", "命令载荷中的请求 ID 无效或不一致。", before);
+            var isAwakening = command == TraitAwakeningCatalog.Command;
+            var awakeningRequest = isAwakening ? TraitAwakeningCatalog.ReadRequest(payload) : null;
+            if (isAwakening && awakeningRequest is null)
+                return new PlayerCommandResult(false, "INVALID_PAYLOAD", "觉醒参数或数量无效。", before);
             var payloadHash = Convert.ToHexStringLower(SHA256.HashData(
                 JsonSerializer.SerializeToUtf8Bytes(payload, ServerJson.Options)));
             var recent = _recentRequests.GetOrAdd(playerId, static _ => new RecentRequests());
@@ -503,6 +513,20 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     return new PlayerCommandResult(true, "IDEMPOTENT_REPLAY", SuccessNotice(command), before);
                 }
             }
+            EconomyTransactionRequest? awakeningTransaction = null;
+            IReadOnlyList<string>? awakeningPool = null;
+            if (awakeningRequest is not null)
+            {
+                // 回执可能早于短期幂等键过期，先按历史请求认领，不能提示已结算的请求重新确认消费。
+                awakeningTransaction = TraitAwakeningCatalog.CreateTransaction(playerId, requestId);
+                if (await economy.FindCommittedAsync(awakeningTransaction, cancellationToken).ConfigureAwait(false) is { Applied: true })
+                    return new PlayerCommandResult(true, "IDEMPOTENT_REPLAY", SuccessNotice(command), before);
+                if (!string.Equals(awakeningRequest.CatalogRevision, TraitAwakeningCatalog.Value.Revision, StringComparison.Ordinal))
+                    return new PlayerCommandResult(false, TraitAwakeningCatalog.CatalogChanged, "觉醒候选已更新，请重新确认。", before);
+                awakeningPool = CombatTraitRules.ResolveAwakeningPool(awakeningRequest.MainTagIds ?? []);
+                if (awakeningPool is null)
+                    return new PlayerCommandResult(false, "INVALID_PAYLOAD", "主标签重复、无效或没有候选。", before);
+            }
             if (expectedStateVersion > 0 && (publishedAtReceipt is { } published
                     ? !published.Contains(expectedStateVersion)
                     : entryStateVersion != expectedStateVersion))
@@ -510,9 +534,14 @@ public sealed partial class EcsPlayerRuntimeAdapter(
 
             // 任何显式玩家命令进入前，先把在线推进缓冲的未落盘资产与脏分段原子提交到持久层，
             // 确保后续扣费/交易/推演与数据库权威余额严格一致。
-            if (HasPendingSimulationDeltas(playerId))
+            if (HasPendingSimulationDeltas(playerId)
+                || (isAwakening && (ecs.GetDirtySections(playerId).Length > 0 || _pendingReceipts[playerId].Count > 0)))
             {
                 await FlushOwnedAsync(playerId, force: true, cancellationToken).ConfigureAwait(false);
+                // 已有事务的迟到重放会重载权威状态，必须先确认此前合法的进度已保存。
+                if (isAwakening && (!_loaded.ContainsKey(playerId) || ecs.GetDirtySections(playerId).Length > 0
+                    || _pendingReceipts[playerId].Count > 0 || HasPendingSimulationDeltas(playerId)))
+                    return new PlayerCommandResult(false, "PLAYER_OWNERSHIP_LOST", "觉醒前状态未能保存，请稍后重试。", before);
                 before = ToSnapshot(ecs.ExportSnapshot(playerId));
             }
             var duelBeforeCommand = GetActiveDuelPlayback(before);
@@ -876,6 +905,63 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         });
                         break;
                     }
+                    case TraitAwakeningCatalog.Command:
+                    {
+                        var quantity = awakeningRequest!.Quantity;
+                        var stoneKey = StorageBagOpenRules.AwakeningStoneItemId;
+                        if (wallet.Get(new AssetKey(stoneKey)) + 1e-9 < quantity)
+                            return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "觉醒石数量不足。", before);
+
+                        var candidates = awakeningPool!;
+                        var awakenedList = new List<AwakenedTraitResultDto>(quantity);
+                        touched = ecs.MutatePlayer(playerId, aggregate =>
+                        {
+                            for (var i = 0; i < quantity; i++)
+                            {
+                                var (traitId, level, exp, leveledUp, isNew) =
+                                    aggregate.Progression.AwakenTrait(candidates[Random.Shared.Next(candidates.Count)]);
+                                awakenedList.Add(new AwakenedTraitResultDto(traitId, level, exp, leveledUp, isNew));
+                            }
+                            aggregate.Touch(PlayerSectionKind.Progression);
+                        });
+
+                        var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
+                        var awakenReceipt = CreateReceipt(playerId, requestId, command, payloadHash, mutated.StateVersion);
+                        EconomyTransactionResult committed;
+                        try
+                        {
+                            committed = await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
+                                awakeningTransaction! with { Deltas = [new Server.Clean.AssetDelta(playerId, stoneKey.Value, string.Empty, -quantity)] },
+                                awakenReceipt, cancellationToken, mutated, requireFreshCommit: true).ConfigureAwait(false);
+                        }
+                        catch (EconomyInsufficientBalanceException)
+                        {
+                            return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "觉醒石数量不足。", before);
+                        }
+                        if (!committed.Applied)
+                            return new PlayerCommandResult(false, "AWAKENING_NOT_APPLIED", "觉醒未完成，未消耗觉醒石。", before);
+                        if (committed.AlreadyCommitted)
+                        {
+                            // 键的存在只能证明已处理，不能证明此次内存抽样与库内结果相同。
+                            PlayerRuntimeSnapshot restored;
+                            try
+                            {
+                                restored = await RestoreCommittedAwakeningOwnedAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
+                            }
+                            catch (Exception reloadError)
+                            {
+                                var unknown = new EconomyCommitOutcomeUnknownException(committed.TransactionId, reloadError);
+                                FenceUnknownCommit(playerId, unknown, static _ => ValueTask.FromResult(true), restoreResidentPlayer: true);
+                                throw unknown;
+                            }
+                            notifications.Add(new RuntimeNotification(playerId, null, restored));
+                            return new PlayerCommandResult(true, "IDEMPOTENT_REPLAY", SuccessNotice(command), restored);
+                        }
+                        receiptAlreadyCommitted = true;
+                        customNotice = "觉醒完成。";
+                        customData = new { awakenedTraits = awakenedList };
+                        break;
+                    }
                     case "item.use":
                     {
                         var useItemId = payload.TryGetProperty("itemId", out var useItemElem) && useItemElem.ValueKind == JsonValueKind.String
@@ -884,39 +970,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             ? parsedQty : 1;
                         if (string.IsNullOrWhiteSpace(useItemId) || useQuantity <= 0)
                             return new PlayerCommandResult(false, "INVALID_PAYLOAD", "物品或数量无效。", before);
-
-                        if (string.Equals(useItemId, "item.awakening-stone", StringComparison.Ordinal))
-                        {
-                            var stoneKey = new ItemId("item.awakening-stone");
-                            var ownedStones = wallet.Get(new AssetKey(stoneKey));
-                            if (ownedStones + 1e-9 < useQuantity)
-                                return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "觉醒石数量不足。", before);
-
-                            var awakenedList = new List<AwakenedTraitResultDto>(useQuantity);
-                            touched = ecs.MutatePlayer(playerId, aggregate =>
-                            {
-                                for (var i = 0; i < useQuantity; i++)
-                                {
-                                    var (traitId, level, exp, leveledUp, isNew) = aggregate.Progression.AwakenTrait(Random.Shared);
-                                    awakenedList.Add(new AwakenedTraitResultDto(traitId, level, exp, leveledUp, isNew));
-                                }
-                                aggregate.Touch(PlayerSectionKind.Progression);
-                            });
-                            customData = new { awakenedTraits = awakenedList };
-
-                            var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
-                            var useReceipt = CreateReceipt(playerId, requestId, command, payloadHash, mutated.StateVersion);
-                            await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
-                                new EconomyTransactionRequest(
-                                    requestId, $"item-use:{playerId:D}:{requestId:D}", command, playerId,
-                                    [new Server.Clean.AssetDelta(playerId, stoneKey.Value, string.Empty, -useQuantity)], DateTimeOffset.UtcNow,
-                                    JsonSerializer.SerializeToUtf8Bytes(new { itemId = stoneKey.Value, quantity = useQuantity }),
-                                    PersistLedger: false),
-                                useReceipt, cancellationToken).ConfigureAwait(false);
-                            receiptAlreadyCommitted = true;
-                            break;
-                        }
-
+                        if (string.Equals(useItemId, StorageBagOpenRules.AwakeningStoneItemId.Value, StringComparison.Ordinal))
+                            return new PlayerCommandResult(false, TraitAwakeningCatalog.CatalogChanged, "觉醒方式已更新，请刷新后再试。", before);
                         if (string.Equals(useItemId, StorageBagDropRules.BrokenBagItemId.Value, StringComparison.Ordinal))
                         {
                             var bagKey = StorageBagDropRules.BrokenBagItemId;
@@ -2072,12 +2127,13 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             }
             uncommitted.ExceptWith(failedLease);
             // fenced 玩家仍参加上面的续租，但不允许进入任何变更、推进或刷盘路径；
-            // 主动扫一遍 _fencedCommits（含 LoadOwnedAsync 失败但仍持租的未装载玩家），确认已提交即解除并归还空闲租约。
+            // 主动扫一遍 _fencedCommits（含 LoadOwnedAsync 失败但仍持租的未装载玩家），
+            // 确认已提交后恢复驻留觉醒或归还空闲租约。
             var fenced = new HashSet<Guid>();
             foreach (var playerId in fencedCandidates)
             {
                 if (lostSet.Contains(playerId) || failedLease.Contains(playerId)) continue;
-                if (await TryResolveFencedCommitAsync(playerId, cancellationToken).ConfigureAwait(false) is not null)
+                if (await TryResolveFencedCommitAsync(playerId, notifications).ConfigureAwait(false) is not null)
                 {
                     fenced.Add(playerId);
                     continue;
@@ -2091,7 +2147,22 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     }
                 }
             }
-            // 核实成功会丢弃陈旧内存状态：这些玩家本轮没有可推进实体，等下次装载重建。
+            if (!_awakeningDisconnectAt.IsEmpty)
+            {
+                foreach (var playerId in allIds)
+                {
+                    if (fenced.Contains(playerId) || lostSet.Contains(playerId) || failedLease.Contains(playerId)
+                        || !_awakeningDisconnectAt.TryGetValue(playerId, out var disconnectedAt)) continue;
+                    fenced.Add(playerId);
+                    try { await RemoveLoadedOwnedAsync(playerId, flush: true, disconnectedAt, cancellationToken).ConfigureAwait(false); }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        playerFailures.Add(exception);
+                        _logger.LogError(exception, "觉醒核实后的断线收尾失败，将重试 playerId={PlayerId}", playerId);
+                    }
+                }
+            }
+            // 未核实和已逐出的玩家均不进入本轮推进。
             // 连续失败退避中的玩家暂跳过推进与斗法撮合，避免单名异常玩家拖死全服 50ms 空转。
             ids = ids.Where(id => !fenced.Contains(id) && _loaded.ContainsKey(id) && !IsSimulationBackedOff(id, target)).ToArray();
             uncommitted.ExceptWith(fenced);
@@ -2574,22 +2645,35 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     /// <inheritdoc />
     public async ValueTask RemoveAsync(Guid playerId, bool flush, DateTimeOffset? offlineSince, CancellationToken cancellationToken = default)
     {
-        if (!_loaded.TryGetValue(playerId, out var snapshot)) return;
+        if (!_loaded.ContainsKey(playerId)) return;
         RefCountedGateMap<Guid>.Releaser gateLease;
         using (RuntimeInstrumentation.Measure("queue.actor_wait"))
             gateLease = await _playerGates.AcquireAsync(playerId, cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!_loaded.TryGetValue(playerId, out snapshot)) return;
+            if (!_loaded.ContainsKey(playerId)) return;
             // 卸载前同样先核实未知结局：确认已提交后允许正常落盘卸载，避免玩家因栅栏无法离线。
-            if (await TryResolveFencedCommitAsync(playerId, cancellationToken).ConfigureAwait(false) is { } fenced) throw fenced;
-            // 核实成功已丢弃陈旧内存状态（实体与缓存均已移除）：本实例不再持有可卸载状态，直接归还租约。
-            if (!_loaded.ContainsKey(playerId))
+            if (await TryResolveFencedCommitAsync(playerId, unloading: true).ConfigureAwait(false) is { } fenced)
             {
-                if (_leaseRenewedAt.TryRemove(playerId, out _) && ownership is not null)
-                    await ownership.ReleaseAsync(playerId, _ownerInstanceId, CancellationToken.None).ConfigureAwait(false);
-                return;
+                if (flush && offlineSince is { } disconnectedAt
+                    && _fenceResolvers.TryGetValue(playerId, out var resolve) && resolve.RestoreResidentPlayer)
+                {
+                    _awakeningDisconnectAt.TryAdd(playerId, disconnectedAt);
+                    return;
+                }
+                throw fenced;
             }
+            await RemoveLoadedOwnedAsync(playerId, flush, offlineSince, cancellationToken).ConfigureAwait(false);
+        }
+        finally { gateLease.Dispose(); }
+    }
+
+    /// <summary>调用方持有玩家门且提交结局已核实；按连接生命周期写回并逐出驻留实体。</summary>
+    private async ValueTask RemoveLoadedOwnedAsync(Guid playerId, bool flush, DateTimeOffset? offlineSince,
+        CancellationToken cancellationToken)
+    {
+        if (_loaded.TryGetValue(playerId, out var snapshot))
+        {
             await RenewOwnershipLeaseIfDueAsync(playerId, cancellationToken).ConfigureAwait(false);
             var wasOnline = snapshot.State.Presence == PresenceState.Online;
             var offlineAt = offlineSince ?? _simulationClock.UtcNow;
@@ -2607,11 +2691,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             }
             if (!ClearLoadedPlayerStateOwned(playerId)) throw new InvalidOperationException($"ECS 玩家实体不存在：{playerId:D}");
             RuntimeInstrumentation.Count("lifecycle.player_unloaded");
-            // 归还租约：仅当本实例确实持有时才释放，避免误删他实例租约。
-            if (_leaseRenewedAt.TryRemove(playerId, out _) && ownership is not null)
-                await ownership.ReleaseAsync(playerId, _ownerInstanceId, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gateLease.Dispose(); }
+        _awakeningDisconnectAt.TryRemove(playerId, out _);
+        // 非驻留恢复的核实分支也可能留下持有的空闲租约。
+        if (_leaseRenewedAt.TryRemove(playerId, out _) && ownership is not null)
+            await ownership.ReleaseAsync(playerId, _ownerInstanceId, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -2710,6 +2794,12 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             try
             {
                 if (!_loaded.ContainsKey(playerId)) return;
+                if (_fencedCommits.ContainsKey(playerId))
+                {
+                    // 热刷不可导出未确认的 ECS 状态；入账由权威恢复或下次门内推进同步。
+                    _walletReloadRequired[playerId] = 0;
+                    return;
+                }
                 var changed = await ReloadWalletAsync(playerId, cancellationToken).ConfigureAwait(false);
                 if (!changed) return;
                 // 显式传空触及分段集合：ProtocolSnapshotMapper.BuildDelta 仅对 Assets 做差量比对，跳过 8 段全编码。
@@ -2757,25 +2847,31 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private async ValueTask FlushLoadedAsync(Guid playerId, bool force, CancellationToken cancellationToken)
     {
         if (!_loaded.ContainsKey(playerId)) return;
+        List<RuntimeNotification>? notifications = null;
         RefCountedGateMap<Guid>.Releaser gateLease;
         using (RuntimeInstrumentation.Measure("queue.actor_wait"))
             gateLease = await _playerGates.AcquireAsync(playerId, cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_loaded.ContainsKey(playerId)) await FlushOwnedAsync(playerId, force, cancellationToken).ConfigureAwait(false);
+            if (_fencedCommits.ContainsKey(playerId)) notifications = [];
+            if (_loaded.ContainsKey(playerId)) await FlushOwnedAsync(playerId, force, cancellationToken, notifications: notifications).ConfigureAwait(false);
         }
-        finally { gateLease.Dispose(); }
+        finally
+        {
+            gateLease.Dispose();
+            if (notifications is not null) await EmitNotificationsAsync(notifications).ConfigureAwait(false);
+        }
     }
 
     private async ValueTask FlushOwnedAsync(Guid playerId, bool force, CancellationToken cancellationToken,
-        HashSet<Guid>? uncommittedBatch = null)
+        HashSet<Guid>? uncommittedBatch = null, List<RuntimeNotification>? notifications = null)
     {
         try
         {
             await RenewOwnershipLeaseIfDueAsync(playerId, cancellationToken).ConfigureAwait(false);
             // 刷盘同样先核实未知结局：确认提交后必须继续刷盘，否则脏分段滞留到下次进程重启。
-            if (await TryResolveFencedCommitAsync(playerId, cancellationToken).ConfigureAwait(false) is { } fenced) throw fenced;
-            // 核实成功会丢弃陈旧内存状态：此时没有可刷内容，等待下一次装载重建。
+            if (await TryResolveFencedCommitAsync(playerId, notifications).ConfigureAwait(false) is { } fenced) throw fenced;
+            // 无驻留实体时没有可刷内容，等待下一次装载重建。
             if (!_loaded.ContainsKey(playerId)) return;
         }
         catch (Exception ex) when (ex is PlayerOwnershipLostException or InvalidDataException)
@@ -2907,6 +3003,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private bool ClearLoadedPlayerStateOwned(Guid playerId)
     {
         var removedFromEcs = ecs.RemovePlayer(playerId);
+        _awakeningDisconnectAt.TryRemove(playerId, out _);
         _loaded.TryRemove(playerId, out _);
         _wallets.TryRemove(playerId, out _);
         _dirtyAt.TryRemove(playerId, out _);
@@ -3048,7 +3145,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         "trait.set" => "特质装配已保存。",
         "loadout.preset.apply" => "已应用配装。",
         "loadout.preset.delete" => "已删除配装。",
-        "item.use" => "觉醒石使用成功，特质已觉醒或提升！",
+        TraitAwakeningCatalog.Command => "觉醒请求已处理。",
         "shop.buy" => "购买成功，货物已入储物袋。",
         _ => string.Empty,
     };
@@ -3163,7 +3260,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private async ValueTask<EconomyTransactionResult> CommitPlayerAssetsAsync(Guid playerId,
         PlayerRuntimeSnapshot before, IEnumerable<PlayerSectionKind> dirtySectionsBefore,
         EconomyTransactionRequest request, CommandReceipt? receipt, CancellationToken cancellationToken,
-        PlayerRuntimeSnapshot? afterSnapshot = null, bool consumesSimulationBuffer = false)
+        PlayerRuntimeSnapshot? afterSnapshot = null, bool consumesSimulationBuffer = false, bool requireFreshCommit = false)
     {
         var dirtyBefore = dirtySectionsBefore.ToArray();
         var dirty = ecs.GetDirtySections(playerId).ToHashSet();
@@ -3190,10 +3287,19 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         EconomyTransactionResult result;
         try
         {
-            result = await CommitWithConfirmationAsync(playerId, stableRequest, cancellationToken).ConfigureAwait(false);
+            result = await CommitWithConfirmationAsync(playerId, stableRequest, cancellationToken,
+                publishUnconfirmedSnapshot: !requireFreshCommit).ConfigureAwait(false);
             if (!result.Applied) throw new InvalidOperationException("玩家资产与状态事务未提交。");
+            if (requireFreshCommit && result.AlreadyCommitted) return result;
         }
         catch (EconomyCommitOutcomeUnknownException) { throw; }
+        catch (Npgsql.PostgresException exception) when (requireFreshCommit)
+        {
+            // PostgreSQL 已明确拒绝事务；与 COMMIT 期间失联的未知结局区分，回滚后返回匹配原请求的失败回执。
+            RestoreUncommittedPlayer(playerId, before, dirtyBefore);
+            _logger.LogError(exception, "觉醒事务未提交 player={PlayerId} transaction={TransactionId}", playerId, request.TransactionId);
+            return new EconomyTransactionResult(request.TransactionId, request.IdempotencyKey, false, false, default, default);
+        }
         catch
         {
             RestoreUncommittedPlayer(playerId, before, dirtyBefore);
@@ -3219,7 +3325,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private Guid? RuntimeOwnerFence => ownership is null ? null : _ownerInstanceId;
 
     private async ValueTask<EconomyTransactionResult> CommitWithConfirmationAsync(Guid playerId,
-        EconomyTransactionRequest request, CancellationToken cancellationToken)
+        EconomyTransactionRequest request, CancellationToken cancellationToken, bool publishUnconfirmedSnapshot = true)
     {
         var stable = request with { RequiredRuntimeOwner = RuntimeOwnerFence };
         try { return await economy.CommitAsync(stable, cancellationToken).ConfigureAwait(false); }
@@ -3236,16 +3342,17 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 unknown.Data["RuntimeConfirmationError"] = confirmationError;
             }
             FenceUnknownCommit(playerId, unknown, async token =>
-                await economy.FindCommittedAsync(stable, token).ConfigureAwait(false) is { Applied: true });
-            _loaded[playerId] = ToSnapshot(ecs.ExportSnapshot(playerId));
+                await economy.FindCommittedAsync(stable, token).ConfigureAwait(false) is { Applied: true },
+                restoreResidentPlayer: !publishUnconfirmedSnapshot);
+            if (publishUnconfirmedSnapshot) _loaded[playerId] = ToSnapshot(ecs.ExportSnapshot(playerId));
             throw;
         }
     }
 
     private void FenceUnknownCommit(Guid playerId, EconomyCommitOutcomeUnknownException unknown,
-        Func<CancellationToken, ValueTask<bool>> findCommitted)
+        Func<CancellationToken, ValueTask<bool>> findCommitted, bool restoreResidentPlayer = false)
     {
-        _fenceResolvers[playerId] = findCommitted;
+        _fenceResolvers[playerId] = new CommitFenceResolver(findCommitted, restoreResidentPlayer);
         _fencedCommits[playerId] = unknown;
         _logger.LogCritical(unknown, "资产提交结局无法确认，隔离玩家写入 player={PlayerId} transaction={TransactionId}",
             playerId, unknown.TransactionId);
@@ -3264,30 +3371,61 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         return receipt is not null && receipt.Command == expected.Command && receipt.PayloadHash == expected.PayloadHash;
     }
 
-    /// <summary>结局未知可以无租约读证据，但只有确认已提交才解栅栏，并始终丢弃旧实体。</summary>
+    /// <summary>确认提交后先替换或逐出不确定的内存状态，再解除栅栏。</summary>
     private async ValueTask<EconomyCommitOutcomeUnknownException?> TryResolveFencedCommitAsync(
-        Guid playerId, CancellationToken cancellationToken)
+        Guid playerId, List<RuntimeNotification>? notifications = null, bool unloading = false)
     {
         if (!_fencedCommits.TryGetValue(playerId, out var unknown)) return null;
         if (!_fenceResolvers.TryGetValue(playerId, out var resolve)) return unknown;
+        var restoreResident = resolve.RestoreResidentPlayer && _loaded.ContainsKey(playerId);
+        // 仍连接的玩家需要权威推送；不具备锁外派发的入口把恢复留给批推进或装载。
+        if (restoreResident && notifications is null && !unloading) return unknown;
         try
         {
             using var confirmation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            if (!await resolve(confirmation.Token).ConfigureAwait(false)) return unknown;
+            if (!await resolve.IsCommitted(confirmation.Token).ConfigureAwait(false)) return unknown;
+            if (restoreResident)
+            {
+                var restored = await RestoreCommittedAwakeningOwnedAsync(playerId, confirmation.Token).ConfigureAwait(false);
+                if (!_awakeningDisconnectAt.ContainsKey(playerId))
+                    notifications?.Add(new RuntimeNotification(playerId, null, restored));
+            }
+            else
+            {
+                DiscardInMemoryStateForRecovery(playerId);
+            }
         }
         catch (Exception resolutionError)
         {
             unknown.Data["ResolutionError"] = resolutionError;
             return unknown;
         }
-        // 只证明既有事务已提交，不授予所有权；后续写路径必须重新装载。
         _fencedCommits.TryRemove(playerId, out _);
         _fenceResolvers.TryRemove(playerId, out _);
-        // 已提交事务同时带走了分段写回与资产扣减，内存实体在结局未知期间没有同步这份权威状态，
-        // 无论缓存命中与否都必须无条件清零 ECS 实体与派生状态，由下次装载从 durable 事实重建。
-        DiscardInMemoryStateForRecovery(playerId);
-        _logger.LogWarning(unknown, "资产提交结局已由幂等事实确认，解除玩家写入栅栏并丢弃陈旧内存状态 player={PlayerId}", playerId);
+        _logger.LogWarning(unknown, "资产提交结局已由幂等事实确认，解除玩家写入栅栏 player={PlayerId}", playerId);
         return null;
+    }
+
+    /// <summary>觉醒提交前已刷净既有进度；用库内版本恢复原实体，不重复触发冷装载的断线语义。</summary>
+    private async ValueTask<PlayerRuntimeSnapshot> RestoreCommittedAwakeningOwnedAsync(Guid playerId, CancellationToken cancellationToken)
+    {
+        await RenewOwnershipLeaseIfDueAsync(playerId, cancellationToken, force: true).ConfigureAwait(false);
+        var bundle = await sections.LoadAsync(playerId, cancellationToken).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"觉醒后的玩家不存在：{playerId:D}");
+        var state = SectionCodec.DecodeAggregate(bundle);
+        _walletReloadRequired.TryRemove(playerId, out _);
+        var rows = await assets.LoadBalancesAsync(playerId, cancellationToken).ConfigureAwait(false);
+        var wallet = rows.ToDictionary(row => new AssetKey(new ItemId(row.AssetId), row.Variant));
+        ecs.RestorePlayer(playerId, state, wallet.Select(pair =>
+            new AssetBalance(new PlayerId(playerId), pair.Key, pair.Value.Quantity, pair.Value.Version)).ToArray());
+        ecs.RestoreDirtySections(playerId, []);
+        _dirtyAt[playerId].Clear();
+        _wallets[playerId] = wallet;
+        var snapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
+        _attributeRevisions[playerId] = ecs.AttributeRevision(playerId);
+        MarkCheckpointSynced(playerId, snapshot);
+        _loaded[playerId] = snapshot;
+        return snapshot;
     }
 
     /// <summary>
@@ -3424,7 +3562,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         "queue.configure" or "queue.move" or "queue.clear" or "queue.auto_use.configure" or
         "loadout.replace" or "loadout.preset.save" or "loadout.preset.apply" or "loadout.preset.delete" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "world.travel" or
         "building.build" or "building.upgrade" or "building.contribute" or "player.rename" or "player.set_avatar" or "player.set_privacy" or "player.unlock_avatar" or "market.claim" or
-        "item.discard" or "item.sell" or "trait.set" or "item.use" or "tutorial.skip" or "tutorial.restart" or "simulation.advance";
+        "item.discard" or "item.sell" or "trait.set" or TraitAwakeningCatalog.Command or "item.use" or "tutorial.skip" or "tutorial.restart" or "simulation.advance";
 
     private void RestoreUncommittedPlayer(Guid playerId, PlayerRuntimeSnapshot before,
         IEnumerable<PlayerSectionKind> dirtySectionsBefore)

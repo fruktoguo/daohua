@@ -3,6 +3,8 @@ import { useGameStore } from '../game/gameStore'
 import { useMailStore } from '../game/mailStore'
 import { useCheckinStore } from '../game/checkinStore'
 import { useSocialStore } from '../game/socialStore'
+import { finishPendingAwakening } from '../game/traitAwakeningSettlement'
+import { refreshTraitCatalog } from '../game/useTraitCatalog'
 import { getT } from '../i18n'
 import { useChatDraftStore } from '../logging/chatDraftStore'
 import { chatService } from '../logging/chatService'
@@ -116,7 +118,7 @@ export class GameClient {
   /** 最近一次登记的单位详情观察目标；重连握手完成后按原样重放，恢复按需属性投影。 */
   private lastInspectTarget: { side: 'enemy' | 'ally'; index: number } | null = null
   /** 待处理请求计时器；连接关闭后保留元数据，避免把可能已执行的命令静默判定为失败。 */
-  private readonly pendingRequests = new Map<string, { timer: number; onResult?: (ok: boolean) => void }>()
+  private readonly pendingRequests = new Map<string, { timer: number; onResult?: (ok: boolean, code?: string) => void }>()
   private readonly pendingChatSends = new Map<string, { finish: (ok: boolean) => void; timer: number }>()
   /** 手动测速与周期探活共用一份在途探测。 */
   private pendingPing: { requestId: string; sentAt: number; timer: number } | undefined
@@ -430,10 +432,13 @@ export class GameClient {
    * @param expectedStateVersion 期望状态版本；缺省为 0 表示不做乐观并发校验（契约定义）。
    *   常规业务操作单写者隔离与内部不变量由服务端保证，不与后台持续模拟推进的 StateVersion 竞争，
    *   避免频繁误报「玩家状态版本已变化」。
+   * @param onResult 配对回执回调；没有错误码的失败表示没有收到权威回执。
+   * @param requestId 需要独立核对原请求时由调用方先生成。
    */
   private readonly zongmenRequests = new Set<string>()
 
-  sendCommand<T extends object>(command: string, payload: T, expectedStateVersion = 0, onResult?: (ok: boolean) => void): boolean {
+  sendCommand<T extends object>(command: string, payload: T, expectedStateVersion = 0,
+    onResult?: (ok: boolean, code?: string) => void, requestId = createRequestId()): boolean {
     if (!command || command.length > 96) {
       useGameStore.getState().setNotice(getT()('common.net.invalidCommand'))
       return false
@@ -443,7 +448,6 @@ export class GameClient {
       useGameStore.getState().setNotice(getT()('common.net.queueOffline'))
       return false
     }
-    const requestId = createRequestId()
     const commandPayload = { ...payload, requestId }
     try {
       socket.send(encodeJsonEnvelope(WireMessageType.Command, requestId, this.nextOutboundSequence(), {
@@ -453,7 +457,7 @@ export class GameClient {
         expectedStateVersion,
       }))
       if (command.startsWith('zongmen.')) this.zongmenRequests.add(requestId)
-      this.trackRequest(requestId, onResult)
+      this.trackRequest(requestId, onResult, command === 'trait.awaken')
       return true
     } catch {
       useGameStore.getState().setNotice(getT()('common.net.queueOffline'))
@@ -793,23 +797,23 @@ export class GameClient {
   }
 
   /** UI 只在配对的权威回执到达时确认成功；失败、超时或断线仅结束等待。 */
-  private trackRequest(requestId: string, onResult?: (ok: boolean) => void): void {
+  private trackRequest(requestId: string, onResult?: (ok: boolean, code?: string) => void, isAwakening = false): void {
     this.awaitingReconnectRequests.delete(requestId)
     const timer = window.setTimeout(() => {
       this.finishRequest(requestId, false)
       this.awaitingReconnectRequests.add(requestId)
       if (this.zongmenRequests.delete(requestId)) window.dispatchEvent(new Event('daohua:zongmen-result'))
-      useGameStore.getState().setNotice(getT()('common.net.requestTimeout'))
+      useGameStore.getState().setNotice(getT()(isAwakening ? 'app.awakeningPool.pending' : 'common.net.requestTimeout'))
     }, GameClient.REQUEST_TIMEOUT_MS)
     this.pendingRequests.set(requestId, { timer, onResult })
   }
 
-  private finishRequest(requestId: string, ok: boolean): void {
+  private finishRequest(requestId: string, ok: boolean, code?: string): void {
     const request = this.pendingRequests.get(requestId)
     if (!request) return
     window.clearTimeout(request.timer)
     this.pendingRequests.delete(requestId)
-    request.onResult?.(ok)
+    request.onResult?.(ok, code)
   }
 
   private clearPendingRequests(): void {
@@ -982,7 +986,10 @@ export class GameClient {
             throw new Error('命令回执快照形态无效。')
           }
           if (result.message) useGameStore.getState().setNotice(result.message)
-          this.finishRequest(result.requestId, result.succeeded)
+          // 迟到的明确回执仍结清原请求；不能依赖已超时的弹窗回调。
+          if (result.code !== 'AWAKENING_SETTLEMENT_UNKNOWN' && finishPendingAwakening(sourcePlayerId, result.requestId)
+            && result.code === 'AWAKENING_CATALOG_CHANGED') void refreshTraitCatalog()
+          this.finishRequest(result.requestId, result.succeeded, result.code)
           if (result.succeeded && result.data && typeof result.data === 'object') {
             const custom = result.data as Record<string, unknown>
             if (Array.isArray(custom.awakenedTraits) && custom.awakenedTraits.length > 0) {
@@ -1006,7 +1013,10 @@ export class GameClient {
           useSocialStore.getState().failCardRequest(error.requestId ?? envelope.requestId, error.code)
           this.finishChatSend(envelope.requestId, false)
           if (error.requestId) {
-            this.finishRequest(error.requestId, false)
+            if (error.code === 'INVALID_COMMAND' || error.code === 'HANDSHAKE_REQUIRED') {
+              finishPendingAwakening(sourcePlayerId, error.requestId)
+            }
+            this.finishRequest(error.requestId, false, error.code)
             this.awaitingReconnectRequests.delete(error.requestId)
             if (this.zongmenRequests.delete(error.requestId)) {
               window.dispatchEvent(new Event('daohua:zongmen-result'))

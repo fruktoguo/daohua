@@ -1,6 +1,7 @@
 import React, { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Modal } from './Modal'
-import { TRAIT_DEFINITIONS } from '../game/combatConstants'
+import { displayTraitDefinition } from '../game/traitCatalog'
+import { useTraitCatalog } from '../game/useTraitCatalog'
 import { useT } from '../i18n'
 import { useUiStore } from '../uiStore'
 import { TraitBarItem } from './TraitBarItem'
@@ -13,6 +14,7 @@ export const AwakenResultModal = memo(function AwakenResultModal(): React.JSX.El
   const titleId = useId()
   const t = useT()
   const awakenResults = useUiStore(state => state.awakenResults)
+  const { catalog } = useTraitCatalog(awakenResults !== null)
   const closeAwakenResult = useUiStore(state => state.closeAwakenResult)
   const listEndRef = useRef<HTMLDivElement | null>(null)
 
@@ -47,7 +49,7 @@ export const AwakenResultModal = memo(function AwakenResultModal(): React.JSX.El
 
     return Array.from(map.values())
       .map(item => {
-        const def = TRAIT_DEFINITIONS[item.traitId]
+        const def = displayTraitDefinition(catalog, item.traitId)
         if (!def) return null
         return {
           ...item,
@@ -55,7 +57,7 @@ export const AwakenResultModal = memo(function AwakenResultModal(): React.JSX.El
         }
       })
       .filter((item): item is NonNullable<typeof item> => item !== null)
-  }, [awakenResults])
+  }, [awakenResults, catalog])
 
   // 动画逐个弹出：每秒 5 个（200ms 一个）
   const [visibleCount, setVisibleCount] = useState(0)

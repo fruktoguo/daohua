@@ -24,7 +24,9 @@ import {
   type CodexMonsterRank,
   type CodexTraitGrade,
 } from '../game/codexFilters'
-import { calculateTechniqueProgress, TECHNIQUE_IDS, TRAIT_DEFINITIONS } from '../game/combatConstants'
+import { calculateTechniqueProgress, TECHNIQUE_IDS } from '../game/combatConstants'
+import { traitMainTagLabel, traitSecondaryTagLabel } from '../game/traitCatalog'
+import { refreshTraitCatalog, useTraitCatalog } from '../game/useTraitCatalog'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import {
@@ -168,6 +170,7 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
   const t = useT()
 
   const codexCategory = useUiStore(state => state.codexCategory)
+  const { catalog: traitCatalog, status: traitCatalogStatus } = useTraitCatalog(codexCategory === 'trait', true)
   const setCodexCategory = useUiStore(state => state.setCodexCategory)
   const codexFilters = useUiStore(state => state.codexFilters)
   const setCodexFilters = useUiStore(state => state.setCodexFilters)
@@ -481,11 +484,13 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
     return map
   }, [unlockedTraits])
 
-  const allTraits = useMemo(() => Object.values(TRAIT_DEFINITIONS).sort((a, b) => {
+  const allTraits = useMemo(() => [...(traitCatalog?.traits ?? [])].sort((a, b) => {
     if (a.quality !== b.quality) return a.quality - b.quality
     if (a.cost !== b.cost) return a.cost - b.cost
     return a.id.localeCompare(b.id)
-  }), [])
+  }), [traitCatalog])
+  const mainTag = traitCatalog?.activeMainTagIds.includes(filters.traitMainTag) ? filters.traitMainTag : 'all'
+  const secondaryTag = traitCatalog?.secondaryTags.some(tag => tag.id === filters.traitSecondaryTag) ? filters.traitSecondaryTag : 'all'
 
   const isTraitUnlocked = useCallback(
     (trait: { id: string }): boolean => unlockedTraitsMap.has(trait.id),
@@ -515,8 +520,10 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
 
   const visibleTraits = useMemo(() => allTraits
     .filter(tr => matchesCodexTraitGrade(tr.quality, filters.traitGrade))
+    .filter(tr => (mainTag === 'all' || tr.mainTagIds.includes(mainTag))
+      && (secondaryTag === 'all' || tr.secondaryTagIds.includes(secondaryTag)))
     .filter(tr => matchesCodexCollect(filters.collect, isTraitUnlocked(tr))),
-  [allTraits, filters.traitGrade, filters.collect, isTraitUnlocked])
+  [allTraits, filters.traitGrade, filters.collect, isTraitUnlocked, mainTag, secondaryTag])
 
   // ===== 收录状态与等阶（跨分类共用维度） =====
   const collectOptions = useMemo<ReadonlyArray<OptionToggleOption<NonNullable<CodexFilterState['collect']>>>>(() => [
@@ -660,6 +667,24 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
                 options={traitGradeOptions}
                 value={filters.traitGrade}
               />
+              {traitCatalog && (
+                <>
+                  <label className="filter-grade-field">
+                    <span className="filter-label">{t('app.traitTags.mainLabel')}</span>
+                    <select className="filter-grade-select" value={mainTag} onChange={event => updateFilters({ traitMainTag: event.target.value })}>
+                      <option value="all">{t('app.codex.filterAll')}</option>
+                      {traitCatalog.activeMainTagIds.map(id => <option key={id} value={id}>{traitMainTagLabel(t, id)}</option>)}
+                    </select>
+                  </label>
+                  <label className="filter-grade-field">
+                    <span className="filter-label">{t('app.traitTags.secondaryLabel')}</span>
+                    <select className="filter-grade-select" value={secondaryTag} onChange={event => updateFilters({ traitSecondaryTag: event.target.value })}>
+                      <option value="all">{t('app.codex.filterAll')}</option>
+                      {traitCatalog.secondaryTags.map(tag => <option key={tag.id} value={tag.id}>{traitSecondaryTagLabel(t, tag)}</option>)}
+                    </select>
+                  </label>
+                </>
+              )}
             </>
           )}
 
@@ -785,7 +810,12 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
               />
             ))}
             {visibleTraits.length === 0 && (
-              <div className="codex-empty">{t('app.codex.emptyCategory')}</div>
+              <div className="codex-empty">
+                {traitCatalog ? t('app.codex.emptyCategory')
+                  : traitCatalogStatus === 'error' ? (
+                    <button type="button" onClick={() => void refreshTraitCatalog()}>{t('app.awakeningPool.retry')}</button>
+                  ) : t('app.awakeningPool.loading')}
+              </div>
             )}
           </div>
         )}

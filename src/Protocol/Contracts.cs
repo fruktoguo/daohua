@@ -557,6 +557,22 @@ public sealed record CommandEnvelopeDto(
     JsonElement Payload,
     long ExpectedStateVersion = 0);
 
+/// <summary>定向觉醒命令的业务载荷；未选择主标签时使用全池。</summary>
+public sealed record TraitAwakenRequestDto(int Quantity, string CatalogRevision, IReadOnlyList<string>? MainTagIds = null);
+
+/// <summary>副标签 ID 与可用于无本地译文时的显示名。</summary>
+public sealed record TraitSecondaryTagDto(string Id, string Name);
+
+/// <summary>供觉醒预览与图鉴共用的公开特质定义，不含玩家进度。</summary>
+public sealed record TraitCatalogEntryDto(
+    string TraitId, string Name, int Quality, int Cost, string Description,
+    IReadOnlyList<string> MainTagIds, IReadOnlyList<string> SecondaryTagIds);
+
+/// <summary>特质目录的内容版本独立于战斗目录指纹。</summary>
+public sealed record TraitCatalogDto(
+    string Revision, int MaxBatchQuantity, IReadOnlyList<string> MainTagIds,
+    IReadOnlyList<TraitSecondaryTagDto> SecondaryTags, IReadOnlyList<TraitCatalogEntryDto> Traits);
+
 /// <summary>命令回执快照形态常量（与前端 CommandResultSnapshotForm 严格一一对应）。</summary>
 public static class CommandResultSnapshotForms
 {

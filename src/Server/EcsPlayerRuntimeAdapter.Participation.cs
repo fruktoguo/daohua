@@ -21,7 +21,7 @@ public sealed partial class EcsPlayerRuntimeAdapter : IPartyOpeningPlayerBoundar
         {
             foreach (var playerId in playerIds)
             {
-                if (await TryResolveFencedCommitAsync(playerId, cancellationToken).ConfigureAwait(false) is { } fenced)
+                if (await TryResolveFencedCommitAsync(playerId).ConfigureAwait(false) is { } fenced)
                     throw fenced;
                 if (!_loaded.ContainsKey(playerId)) continue;
                 await RenewOwnershipLeaseIfDueAsync(playerId, cancellationToken, force: true).ConfigureAwait(false);

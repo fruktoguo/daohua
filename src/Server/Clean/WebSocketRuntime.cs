@@ -63,6 +63,8 @@ public sealed class WebSocketSession(
     public bool IsBot { get; } = isBot;
     /// <summary>账号创建时刻（UTC），供全服群发历史角色门槛无库判定。</summary>
     public DateTimeOffset AccountCreatedAt { get; } = accountCreatedAt;
+    /// <summary>握手中途失败时恢复已取消的原断线宽限；只有成功接管后才丢弃原锚点。</summary>
+    internal DateTimeOffset? PriorDisconnectAt { get; set; }
     /// <summary>下行消息输出通道读取端</summary>
     public ChannelReader<byte[]> Outbound => _outbound.Reader;
     /// <summary>
@@ -569,7 +571,7 @@ public static class WebSocketEndpoint
             var owned = admission.Release(session);
             // 断线宽限（总纲18 §14.3）：在线位与实体常驻宽限期，到期才注销存在感并按断线时刻落盘卸载；
             // 宽限为 0 时等价于断开即卸载。被顶替的旧会话不做任何拆除，由新会话接管同一实体。
-            if (owned) await grace.ScheduleAsync(playerId, simulationClock.UtcNow);
+            if (owned) await grace.ScheduleAsync(playerId, session.PriorDisconnectAt ?? simulationClock.UtcNow);
             // 兜底关闭：主流程未发出关闭帧时（如发送循环异常）仍尝试按 CloseHint 收尾。
             if (session.CloseHint is { } closeHint && socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
             {
@@ -806,10 +808,11 @@ public static class WebSocketEndpoint
                                         data.tabGuardConfig, data.initialStats)));
                             }, cancellationToken);
                         // 重连取消在途宽限：未触发的定时作废；收尾已在执行则等待完成，保证与装载串行（§14.3）。
-                        await grace.CancelAsync(session.PlayerId, cancellationToken);
+                        session.PriorDisconnectAt = await grace.CancelAsync(session.PlayerId, cancellationToken);
                         await using (var connectionInventory = await social.PrepareConnectionAsync(session.PlayerId, cancellationToken))
                         {
                         var initial = await runtime.AttachConnectionAsync(session.PlayerId, cancellationToken);
+                        session.PriorDisconnectAt = null;
                         displayName = initial.DisplayName;
                         // 握手数据获取并行化：快照编码（CPU）、社交/聊天/存在感（独立 IO 与内存计算）互不依赖，
                         // 总耗时取最大而非求和；下行发送顺序保持 HelloAck → Snapshot → LogBatch → SocialState → ChatHistory 不变。
@@ -959,6 +962,16 @@ public static class WebSocketEndpoint
                         try
                         {
                             commandResult = await runtime.ExecuteAsync(session.PlayerId, commandEnvelope.Command, commandEnvelope.Payload, commandEnvelope.ExpectedStateVersion, commandRequestId, cancellationToken);
+                        }
+                        catch (Exception exception) when (commandEnvelope.Command == TraitAwakeningCatalog.Command
+                            && exception is not OperationCanceledException)
+                        {
+                            // 异常也可能发生在扣石提交后；未获得权威回执时只允许查询，不能引导重发。
+                            logger.LogWarning(exception, "觉醒回执未能确认 playerId={PlayerId} requestId={RequestId}", session.PlayerId, commandRequestId);
+                            await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId,
+                                new ErrorDto(TraitAwakeningCatalog.SettlementUnknown, TraitAwakeningCatalog.SettlementUnknownMessage,
+                                    commandEnvelope.RequestId), cancellationToken);
+                            continue;
                         }
                         catch (ObjectDisposedException)
                         {

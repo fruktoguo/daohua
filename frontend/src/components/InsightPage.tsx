@@ -16,8 +16,10 @@ import {
   calculateTechniqueProgress,
   calculateTraitCapacity,
   serverExpToNextCap,
-  TRAIT_DEFINITIONS,
+  type TraitMeta,
 } from '../game/combatConstants'
+import { displayTraitDefinition } from '../game/traitCatalog'
+import { useTraitCatalog } from '../game/useTraitCatalog'
 import {
   GENJI_REALM_LEVEL,
   GENJI_REQUIRED_ATTR_LEVEL,
@@ -69,6 +71,7 @@ const EMPTY_EXPERIENCES: Readonly<Record<string, number>> = {}
 export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const t = useT()
   const [activeTab, setActiveTab] = useState<InsightTab>('roots')
+  const { catalog: traitCatalog } = useTraitCatalog(activeTab === 'traits', true)
   const [rootsSubTab, setRootsSubTab] = useState<RootsSubTab>('sixDimensions')
   const [isBreakthroughModalOpen, setIsBreakthroughModalOpen] = useState(false)
   const [isHeavenGateModalOpen, setIsHeavenGateModalOpen] = useState(false)
@@ -325,14 +328,14 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     const progressMap = new Map((stats.unlockedTraits ?? []).map(t => [t.id, t]))
     return ids
       .map(id => {
-        const def = TRAIT_DEFINITIONS[id]
+        const def = displayTraitDefinition(traitCatalog, id)
         const prog = progressMap.get(id)
         const level = prog?.level ?? 1
         const exp = prog?.exp ?? 0
         return def ? { id, def, level, exp } : null
       })
-      .filter((t): t is { id: string; def: (typeof TRAIT_DEFINITIONS)[string]; level: number; exp: number } => t !== null)
-  }, [stats.traitIds, stats.unlockedTraits])
+      .filter((t): t is { id: string; def: TraitMeta; level: number; exp: number } => t !== null)
+  }, [stats.traitIds, stats.unlockedTraits, traitCatalog])
 
   const equippedTraitCost = useMemo(() => {
     return equippedTraits.reduce((sum, item) => sum + item.def.cost, 0)
@@ -342,7 +345,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     const list = stats.unlockedTraits ?? []
     return [...list]
       .map(item => {
-        const def = TRAIT_DEFINITIONS[item.id]
+        const def = displayTraitDefinition(traitCatalog, item.id)
         return def ? { ...item, def } : null
       })
       .filter((item): item is NonNullable<typeof item> => item !== null)
@@ -351,7 +354,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         if (b.level !== a.level) return b.level - a.level
         return a.id.localeCompare(b.id)
       })
-  }, [stats.unlockedTraits])
+  }, [stats.unlockedTraits, traitCatalog])
 
   const equippedTraitIdSet = useMemo(() => new Set(stats.traitIds ?? []), [stats.traitIds])
 

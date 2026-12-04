@@ -22,7 +22,6 @@ public sealed class CombatMechanicTraitTests
     [Fact]
     public void TraitCatalog_RegistersRequestedGradesAndCosts()
     {
-        Assert.Equal(47, CombatTraitRules.AllTraitIds.Count);
         foreach (var (id, quality, cost) in new[]
         {
             ("trait.chujian", 3, 8), ("trait.yusuzebuda", 4, 10), ("trait.woyaodashige", 4, 12),

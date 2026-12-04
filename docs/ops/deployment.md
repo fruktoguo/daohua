@@ -208,6 +208,8 @@ schema v61 将身份/命令回执、租约、账本等留存集中在 API；独�
 
 技能目录 `GET /api/v1/catalog/abilities` 返回当前技能配表及前端协议字段；`manaCost` 已按战斗规约换算为实际灵力点数，前端直接显示，不再次乘倍率。默认触发条件与装配协议统一使用 kebab-case。目录包含设计配置，无伤害、治疗等已实现效果的技能不能装配；技能吟唱、冷却与施放计数属于战斗持久化状态。
 
+特质目录 `GET /api/v1/catalog/traits` 提供主副标签及基础定义；觉醒专用 `trait.awaken` 经既有 HTTP/WS 命令信封提交 `quantity`、`catalogRevision` 与可选 `mainTagIds`。使用独立目录版本，过期拒绝且不扣觉醒石；初次发布该功能时应用和前端须一起更新，旧 `item.use` 不再消费觉醒石。标签变更不改变战斗配表指纹。结果不明时，`GET /api/v1/players/{playerId}/traits/awakening/{requestId}` 仅允许本角色只读查询，短期键缺失不代表回滚，不提供补写能力。
+
 触发条件相关目录端点：
 
 - `GET /api/v1/catalog/buffs`：查询条件可引用的 Buff 词表（`[{ buffId, name }]`，按键排序）。由服务端从当前配表派生——消耗品 `consumable.buffs[].buffId`、功法 `buff.buffId`（缺省时引擎合成 `ability-buff:<abilityId>`）、行动产出 Buff 与特质注入 Buff。前端条件编辑器只能从这里取项；引用配表中不存在的 Buff 会在 `loadout.replace` 命令期被拒绝，因为该条件的层数恒为 0。

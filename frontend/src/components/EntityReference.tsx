@@ -3,6 +3,8 @@ import { getBuildingBonusFormulas } from '../game/buildingCalculations'
 import { resolveBuildingIconUrl } from '../game/buildingIcons'
 import { formatRealmUnlockCondition } from '../game/codexCalculations'
 import { TRAIT_DEFINITIONS } from '../game/combatConstants'
+import { displayTraitDefinition } from '../game/traitCatalog'
+import { useTraitCatalog } from '../game/useTraitCatalog'
 import { describeAbility, formatNumber, resolveTriggerBuffName } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
@@ -394,7 +396,8 @@ export const TraitReference = memo(function TraitReference({
   className?: string
 }): React.JSX.Element {
   const t = useT()
-  const def = TRAIT_DEFINITIONS[traitId]
+  const { catalog } = useTraitCatalog(!TRAIT_DEFINITIONS[traitId], traitId)
+  const def = displayTraitDefinition(catalog, traitId)
   const displayLabel = resolveLocalizedEntityName(t, 'trait', traitId, label, def?.name)
 
   const renderAsideCards = useCallback(

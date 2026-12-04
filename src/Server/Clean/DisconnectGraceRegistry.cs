@@ -59,10 +59,11 @@ public sealed class DisconnectGraceRegistry : IHostedService
 
     /// <summary>
     /// 取消尚未触发的宽限定时；若到期收尾已在执行则等待其完成后返回（收尾不可中断）。
-    /// 新连接握手在装载前调用，保证「复用实体」与「卸载收尾」不会并发。
+    /// 新连接在装载前取消宽限；若未成功接管，返回的原断线时刻仍可用于恢复宽限。
     /// </summary>
-    public async ValueTask CancelAsync(Guid playerId, CancellationToken cancellationToken = default)
+    public async ValueTask<DateTimeOffset?> CancelAsync(Guid playerId, CancellationToken cancellationToken = default)
     {
+        DateTimeOffset? disconnectedAt = null;
         while (_entries.TryGetValue(playerId, out var entry))
         {
             CancellationTokenSource? timer = null;
@@ -72,6 +73,7 @@ public sealed class DisconnectGraceRegistry : IHostedService
                 switch (entry.State)
                 {
                     case EntryState.Pending:
+                        disconnectedAt = entry.DisconnectedAt;
                         entry.State = EntryState.Cancelled;
                         timer = entry.Timer;
                         _entries.TryRemove(new KeyValuePair<Guid, Entry>(playerId, entry));
@@ -80,7 +82,7 @@ public sealed class DisconnectGraceRegistry : IHostedService
                         completion = entry.Completion;
                         break;
                     default:
-                        return;
+                        return disconnectedAt;
                 }
             }
             timer?.Cancel();
@@ -90,8 +92,9 @@ public sealed class DisconnectGraceRegistry : IHostedService
                 await completion.WaitAsync(cancellationToken).ConfigureAwait(false);
                 _entries.TryRemove(new KeyValuePair<Guid, Entry>(playerId, entry));
             }
-            if (completion is null) return;
+            if (completion is null) return disconnectedAt;
         }
+        return disconnectedAt;
     }
 
     /// <inheritdoc />
