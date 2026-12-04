@@ -1413,6 +1413,7 @@ public sealed partial class PlayerAggregate
     /// 按前 50% 降费挪至后 50% 的对称守恒曲线扣除当前层修为（非底蕴），根基点数 +1 并标记 Progression 脏。
     /// </summary>
     /// <param name="realm">境界修为配表（不可空，用于计算含灵根乘区的本层升级修为基数）。</param>
+    /// <param name="useZhujiPill">是否按筑基丹口径结算本次 20% 修为成本；物品扣减由宿主资产事务负责。</param>
     public void CondenseGenji(Domain.GameData.RealmProgressionCatalog? realm, bool useZhujiPill = false)
     {
         if (!GenjiRules.IsGenjiRealm(Progression.RealmLevel))
