@@ -148,3 +148,23 @@
 - **唯一推荐方案**：
   - 将 `CombatActSystem.cs:375` 与 `combatEngine.ts:2044` 的 `caster.Stats.AttackPower` 改为 `caster.EffectiveStats.AttackPower`（法系同理读 `caster.EffectiveStats.SpellAttack`），并同步移除 `DeterministicCombatEngine.cs:284` 与 `combatEngine.ts:395` 末尾多余的 `+ context.Attacker.BuffTotal(BuffEffectChannel.AttackPower)`，使主动物理技能与普攻同源吃 `EffectiveStats.AttackPower`（既享受 `buff.jianyi` 后段乘区，也使 `buff.sha-li` 正常进入技能倍率基数且不污染 `damageRatio == 0` 技能）。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 8. `[GA-PEND-008]` 单人 PVE 战中触发即时增益丹药（止血散/生肌膏/黄芽丹/玄元丹/顺气丸等）双写 `ActiveBuff` 与 `CombatBuffState`，导致下一次出手面板刷新后本波剩余时间产生 `2×` 双倍结算（战斗数值平衡与黄金基线重录裁定）
+
+- **首次检出轮次**：2026-12-04 第 9 轮（5 路并行，结合在途 `TASK-20261204-01` 穿透发现）
+- **类别**：单人战斗消耗品结算数值 / 在线与离线等价性 / 模拟器黄金基线
+- **精确位置**：
+  - `src/Ecs/Systems/ActionExecutionRules.Resources.cs:671-731`
+  - `src/Ecs/EcsActionPipeline.cs:294-318`、`src/Ecs/Engine/SimulationEngine.cs:785-800`
+  - `frontend/src/game/simulator/engine/resourceBoundaries.ts:1209-1278`、`frontend/src/game/simulator/engine/simulationEngine.ts:381-403`
+- **现象与影响**：
+  1. 波次入场 `InjectCombatOnlyActiveBuffs`（`CombatActionRules.cs:2576`）遵循「仅将 `OutOfCombatPanel == BuffOutOfCombatPanel.None` 的战内专属通道注入 `unit.Buffs`」的不变量，因为 `HpRegen`、`MpRegen`、`DamageAbsorptionPoints`、`AttackSpeedPoints` 等 `OutOfCombatPanel != None` 通道已由 `PlayerAttributeResolver.ResolveForCombat` 从 `player.Buffs.Active` 折入 `unit.Stats`；
+  2. 但单人战斗中触发即时丹药时，`ActivateInstantConsumables`（C# 第 681–698 行 / TS `resourceBoundaries.ts:1223-1251`）既将完整 `Effects` 写入 `player.Buffs.Active`，又未过滤 `OutOfCombatPanel == None` 便将全量通道再次注入 `liveUnit.Buffs` 与 `PlayerState.Buffs`；
+  3. 一旦到达下一出手边界刷新面板（`SimulationEngine.cs:796` / 下一步 `Pipeline.cs:187` / 重连 `RestoreCombatBattle`），`unit.Stats.HpRegen` 已折入丹药回血（如 Lv30 玄元丹 `+2280`），同时 `unit.Buffs` 仍携带 `CombatBuffState(HpRegen = 2280)`，导致本波剩余时间内 5s 回复网格、瞬回丹 `hitpointRestoreRegenRatio` 基数及战内面板全部按 **`2×` 双倍（`+4560`）** 结算（跨入下一波或组队会话又恢复 `1×`）；此外 `EcsActionPipeline.cs:316` 缺少 `SimulationEngine.cs:793-799` 的 `acted` 边界刷新分支。
+- **需二次确认原因**：
+  - 修复该双计问题会直接将单人 PVE 波中即时回血/回蓝/减伤丹药的实际续航收益从当前的 `2×` 收敛回配表标称的 `1×`，直接影响单人越级讨伐数值体感，且需同步重录当前工作区正在编辑的 `frontend/src/game/simulator/__golden__/parityCases.json`（其中 `solo_rich_traits_1h` 战中服用了 `止血散`）。
+- **唯一推荐方案**：
+  - 在 `ActionExecutionRules.Resources.cs:689-698` 与 `resourceBoundaries.ts:1235-1252` 构建 `battleBuffs` 时与 `InjectCombatOnlyActiveBuffs` 保持严格同构，仅保留 `OutOfCombatPanel == BuffOutOfCombatPanel.None` 的战内专属通道；同时在 `EcsActionPipeline.cs`、`SimulationEngine.cs` 与 `simulationEngine.ts` 的 `EvaluateConsumablesAt` 激活消耗品后按修订号即时调用 `RefreshStats`（并在 `EcsActionPipeline.cs` 补齐 `acted` 边界刷新），随后从 C# 权威引擎重录一次 `parityCases.json`。
+- **用户裁定批注**：`[待决定]`
