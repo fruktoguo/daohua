@@ -128,3 +128,23 @@
     3. 将 `worldMapVisibility.test.mjs` 与 `terminalIdleTelemetry.test.mjs` 中的脆弱源码正则断言精简或替换为纯逻辑行为单测。
   - **方案 B**：保留现有测试文件与断言不动。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 7. `[GA-PEND-007]` 主动物理技能未读取 `EffectiveStats.AttackPower`，导致「养剑术 / 青冥剑意」（`buff.jianyi`）对全部物理技能 0 加成却散功，且「煞力」（`buff.sha-li`）未乘技能倍率（战斗数值平衡裁定）
+
+- **首次检出轮次**：2026-12-04 第 8 轮（5 路并行）
+- **类别**：战斗伤害公式 / 流派数值平衡
+- **精确位置**：
+  - `src/Ecs/Systems/CombatActSystem.cs:374-376, 520-533, 613-614`
+  - `src/Ecs/Combat/DeterministicCombatEngine.cs:281-284`
+  - `frontend/src/game/simulator/engine/combatEngine.ts:391-395, 2043-2045`
+- **现象与影响**：
+  1. `CombatModels.EffectiveStats.AttackPower` 将战内攻击力加成（`BuffEffectChannel.AttackPower`，如碎罡·煞力 `buff.sha-li`）与攻击后段比率（`BuffEffectChannel.AttackPowerPostRatio`，如养剑术 / 雾隐青冥剑的 `buff.jianyi` 每层 `+30%`）统一折叠；
+  2. 但 `CombatActSystem.CastSkill`（C# 第 375 行 / TS 第 2044 行）取技能攻击基数时读取了未折叠战内 Buff 的静态面板 `caster.Stats.AttackPower`，导致所有主动物理技能完全吃不到 `buff.jianyi` 的每层 `+30%` 物理攻击乘区（实际加成为 **0%**），却在第 614 行 `ConsumeJianyiAfterDirectDamage` 造成直伤后立即清空全部剑意层数，使「养剑术 + 藏锋（禁普攻纯技能）」流派及 30 级天品武器「雾隐青冥剑」在技能端的攻击乘区失效；
+  3. 同时 `DeterministicCombatEngine.cs:284`（及 TS `395` 行）将 `context.Attacker.BuffTotal(BuffEffectChannel.AttackPower)` 平加在已乘完倍率的 `attack.AttackPower` 末尾，既不随技能 `damageRatio` 缩放，也会向 `damageRatio == 0` 的纯生命/护盾倍率技能附加固定攻击值。
+- **需二次确认原因**：
+  - 修复该处会直接改变线上「养剑术 / 雾隐青冥剑 / 碎罡」流派在 PVE 与 PVP 中的物理技能伤害数值平衡，且与在途 `TASK-20261130-05`（剑意层数化结算改造）存在设计联动，按规则交由你拍板确认。
+- **唯一推荐方案**：
+  - 将 `CombatActSystem.cs:375` 与 `combatEngine.ts:2044` 的 `caster.Stats.AttackPower` 改为 `caster.EffectiveStats.AttackPower`（法系同理读 `caster.EffectiveStats.SpellAttack`），并同步移除 `DeterministicCombatEngine.cs:284` 与 `combatEngine.ts:395` 末尾多余的 `+ context.Attacker.BuffTotal(BuffEffectChannel.AttackPower)`，使主动物理技能与普攻同源吃 `EffectiveStats.AttackPower`（既享受 `buff.jianyi` 后段乘区，也使 `buff.sha-li` 正常进入技能倍率基数且不污染 `damageRatio == 0` 技能）。
+- **用户裁定批注**：`[待决定]`
