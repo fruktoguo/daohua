@@ -1,7 +1,8 @@
 import { memo, useMemo, useState } from 'react'
 import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { PillStatLabel, type PillTone } from './PillLabel'
-import { resolveEquippedTraitViews } from '../game/combatConstants'
+import { hasUnknownStaticTrait, resolveCatalogEquippedTraitViews } from '../game/traitCatalog'
+import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { sortEquippedItemsBySlot } from '../game/equipmentOrder'
 import { describeAbility, formatAbilityCategory, formatInteger, formatNumber } from '../game/format'
 import { PercentValue } from '../game/percentValue'
@@ -436,7 +437,8 @@ const UnitLoadoutSection = memo(function UnitLoadoutSection({
   // 装备按固定槽位序展示（武器→副手→头→衣→裤→饰品→技艺工具），不再随穿戴先后漂移
   const equipment = sortEquippedItemsBySlot(loadout.equipment ?? [], equipmentCatalog)
   // 已装配特质只读视图：与面板数值同源（盟友/镜像为开打/撮合冻结值）
-  const traits = resolveEquippedTraitViews(attributes.traits, attributes.traitLevels)
+  const traitCatalog = useTraitCatalogValue(hasUnknownStaticTrait(attributes.traits))
+  const traits = resolveCatalogEquippedTraitViews(traitCatalog, attributes.traits, attributes.traitLevels)
 
   if (skills.length === 0 && equipment.length === 0 && traits.length === 0) {
     return <p className="nearby-empty">{t('insight.combat.loadoutEmpty')}</p>

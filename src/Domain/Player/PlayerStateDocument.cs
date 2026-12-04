@@ -377,7 +377,7 @@ public sealed partial class PlayerAggregate
             && _cachedSettingsDoc.LoadoutInspectPrice.Equals(Settings.LoadoutInspectPrice)
             && _cachedSettingsDoc.AppliedPresetActionId == Settings.AppliedPresetActionId
             && _cachedSettingsDoc.UnlockedAvatars != null
-            && _cachedSettingsDoc.UnlockedAvatars.Count == Settings.UnlockedAvatars.Count
+            && AvatarsMatch(_cachedSettingsDoc.UnlockedAvatars, Settings.UnlockedAvatars)
             && ReferenceEquals(_cachedSettingsDoc.AutoUseSlots, slots))
         {
             return _cachedSettingsDoc;
@@ -399,6 +399,16 @@ public sealed partial class PlayerAggregate
             Settings.PublicLoadoutVisible,
             Settings.LoadoutInspectPrice,
             Settings.AppliedPresetActionId);
+    }
+
+    private static bool AvatarsMatch(IReadOnlyList<string> cached, HashSet<string> current)
+    {
+        if (cached.Count != current.Count) return false;
+        for (var i = 0; i < cached.Count; i++)
+        {
+            if (!current.Contains(cached[i])) return false;
+        }
+        return true;
     }
 
     private AutoUseSlotState[] GetCachedAutoUseSlots()

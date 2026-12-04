@@ -397,16 +397,29 @@ public static class DuelScriptEngine
                 {
                     var target = teamTargets[t];
                     if (!target.IsAlive) continue;
-                    target.SetBuff(new CombatBuffState(buffId, expiresAtSeconds, 1, name, ResetOnWave: true, Effects: effects));
+                    var existingExpiry = FindBuffExpiry(target, buffId);
+                    var mergedExpiry = CombatTraitRules.MergeBuffExpiry(existingExpiry, expiresAtSeconds);
+                    target.SetBuff(new CombatBuffState(buffId, mergedExpiry, 1, name, ResetOnWave: true, Effects: effects));
                     recorder?.RecordBuff(caster, target, buffId, 1);
                 }
             }
             else
             {
-                caster.SetBuff(new CombatBuffState(buffId, expiresAtSeconds, 1, name, ResetOnWave: true, Effects: effects));
+                var existingExpiry = FindBuffExpiry(caster, buffId);
+                var mergedExpiry = CombatTraitRules.MergeBuffExpiry(existingExpiry, expiresAtSeconds);
+                caster.SetBuff(new CombatBuffState(buffId, mergedExpiry, 1, name, ResetOnWave: true, Effects: effects));
                 recorder?.RecordBuff(caster, caster, buffId, 1);
             }
         }
+    }
+
+    private static double? FindBuffExpiry(CombatantState unit, string buffId)
+    {
+        for (var i = 0; i < unit.Buffs.Count; i++)
+        {
+            if (unit.Buffs[i].BuffId == buffId) return unit.Buffs[i].ExpiresAtSeconds;
+        }
+        return null;
     }
 
     private static void ExpireSideSustainedSlots(DuelConsumableRuntime?[] runtimes, double elapsed)
@@ -562,10 +575,27 @@ public static class DuelScriptEngine
                             var strike = plannedStrikes[s];
                             var itemId = strike.Slot.Item.Id.Value;
                             strike.Caster.Manapoints = Math.Max(0, strike.Caster.Manapoints - strike.ManaCost);
+                            var hpBeforeCost = strike.Caster.Hitpoints;
                             strike.Caster.Hitpoints = Math.Max(0, strike.Caster.Hitpoints - strike.HitpointCost);
+                            var hpSpent = hpBeforeCost - strike.Caster.Hitpoints;
+                            if (hpSpent > 0)
+                            {
+                                strike.Caster.SyncDerivedStacks();
+                                if (!strike.Caster.IsAlive)
+                                {
+                                    strike.Caster.Shield = 0;
+                                    encounter.NotifyAliveCountsChanged();
+                                }
+                            }
                             encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, strike.Caster, DuelRecordActionKind.Item, itemId);
                             try
                             {
+                                if (strike.ManaCost > 0)
+                                    encounter.ActionRecorder?.RecordUpkeep(strike.Caster, strike.ManaCost, itemId);
+                                if (hpSpent > 0)
+                                    encounter.ActionRecorder?.RecordDamage(strike.Caster, strike.Caster, DuelRecordEffectKind.Damage,
+                                        CombatDamageKind.True, CombatElement.None, DuelRecordHitMark.Hit,
+                                        hpSpent, itemId, targetDowned: !strike.Caster.IsAlive);
                                 for (var tIdx = 0; tIdx < strike.Targets.Count; tIdx++)
                                 {
                                     var foe = strike.Targets[tIdx];
@@ -605,7 +635,15 @@ public static class DuelScriptEngine
                                             Systems.CombatActSystem.GrantBuff(onHitSpec, strike.Caster, foe, encounter.ElapsedSeconds, 1.0, itemId, encounter, includeCasterSkillBonus: false);
                                     }
                                     Systems.CombatActSystem.NotifyUnitAttacked(encounter, strike.Caster, foe, encounter.ElapsedSeconds);
-                                    SyncTrackedUnit(strike.Caster, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+                                    if (hpSpent <= 0)
+                                        SyncTrackedUnit(strike.Caster, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+                                    else
+                                    {
+                                        var casterMpArr = strike.Caster.Side == CombatSide.SideA ? trackedSideAMp : trackedSideBMp;
+                                        var casterShieldArr = strike.Caster.Side == CombatSide.SideA ? trackedSideAShield : trackedSideBShield;
+                                        casterMpArr[strike.Caster.SideIndex] = strike.Caster.Manapoints;
+                                        casterShieldArr[strike.Caster.SideIndex] = strike.Caster.Shield;
+                                    }
                                     SyncTrackedUnit(foe, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
                                     events.Add(new DuelScriptEvent(
                                         encounter.ElapsedSeconds,
@@ -629,6 +667,9 @@ public static class DuelScriptEngine
                             {
                                 encounter.ActionRecorder?.EndAction();
                             }
+                            if (hpSpent > 0)
+                                EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
+                                    trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
                             strike.Runtime.Balances[itemId] = strike.Runtime.Balances.GetValueOrDefault(itemId) - 1d;
                             strike.Slot.AvailableAtSeconds = encounter.ElapsedSeconds + strike.CooldownSeconds;
                             strike.Runtime.StrikeUseCount += 1;
@@ -670,8 +711,8 @@ public static class DuelScriptEngine
                                         var duration = JsonRead.Number(buff, "durationSeconds");
                                         if (duration <= 0) continue;
                                         var effects = BuffEffectParser.Parse(buff, 1.0);
-                                        var existingBuff = potion.Caster.Buffs.FirstOrDefault(b => b.BuffId == buffId);
-                                        var mergedExp = CombatTraitRules.MergeBuffExpiry(existingBuff?.ExpiresAtSeconds, encounter.ElapsedSeconds + duration);
+                                        var existingExpiry = FindBuffExpiry(potion.Caster, buffId);
+                                        var mergedExp = CombatTraitRules.MergeBuffExpiry(existingExpiry, encounter.ElapsedSeconds + duration);
                                         potion.Caster.SetBuff(new CombatBuffState(buffId, mergedExp, 1,
                                             JsonRead.Text(buff, "name") ?? buffId, ResetOnWave: true, Effects: effects));
                                         encounter.ActionRecorder?.RecordBuff(potion.Caster, potion.Caster, buffId, 1);

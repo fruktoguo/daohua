@@ -1,7 +1,9 @@
 import '../styles/guide.css'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
-import { calculateRealmInfo, getRootCumulativeExpForLevel, hitpointRegenLadderMultiplier, resolveEquippedTraitViews } from '../game/combatConstants'
+import { calculateRealmInfo, getRootCumulativeExpForLevel, hitpointRegenLadderMultiplier } from '../game/combatConstants'
+import { hasUnknownStaticTrait, resolveCatalogEquippedTraitViews } from '../game/traitCatalog'
+import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { resolveGenjiBonusPoints } from '../game/genjiCalculations'
 import { sortEquippedItemsBySlot } from '../game/equipmentOrder'
 import { describeAbility, formatAbilityCategory, formatNumber, formatValuation } from '../game/format'
@@ -274,6 +276,7 @@ const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCard
     [card.experience, card.realmLevel, card.experienceToNext, t],
   )
 
+  const traitCatalog = useTraitCatalogValue(hasUnknownStaticTrait(card.attributes?.traits))
   const { combatEquipment, toolEquipment, traits } = useMemo(() => {
     const combat: NonNullable<PlayerCardDto['equipment']> = []
     const tools: NonNullable<PlayerCardDto['equipment']> = []
@@ -287,9 +290,9 @@ const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCard
       combatEquipment: sortEquippedItemsBySlot(combat, equipmentCatalog),
       toolEquipment: sortEquippedItemsBySlot(tools, equipmentCatalog),
       // 已装配特质随 attributes 面板同帧下发（总纲 §7.12），只读展示
-      traits: resolveEquippedTraitViews(card.attributes?.traits, card.attributes?.traitLevels),
+      traits: resolveCatalogEquippedTraitViews(traitCatalog, card.attributes?.traits, card.attributes?.traitLevels),
     }
-  }, [card.equipment, card.attributes, equipmentCatalog])
+  }, [card.equipment, card.attributes, equipmentCatalog, traitCatalog])
 
   const potionSlots = (card.autoUseSlots ?? []).filter(slot => slot.group === 'potion')
   const generalSlots = (card.autoUseSlots ?? []).filter(slot => slot.group !== 'potion')

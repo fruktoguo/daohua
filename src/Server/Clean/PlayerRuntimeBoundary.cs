@@ -120,6 +120,11 @@ public interface IPlayerRuntime : IAsyncDisposable
     ValueTask<IReadOnlyList<PlayerRuntimeSnapshot>> GetLoadedSnapshotsAsync(CancellationToken cancellationToken = default);
     /// <summary>外部入账（如邮件领奖）提交后重读在线玩家钱包并立刻向 WebSocket 订阅者推送资产差量，不推进领域存档版本号。</summary>
     ValueTask ReloadWalletAndNotifyAsync(Guid playerId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    /// <summary>
+    /// 在玩家单写者门闸内核实指定特质觉醒请求是否已落账：
+    /// 已落账或已有回执返回 true；门闸排空且无未决围栏时确认未落账返回 false；围栏恢复失败抛异常。
+    /// </summary>
+    ValueTask<bool> IsTraitAwakeningConfirmedAsync(Guid playerId, Guid requestId, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
 }
 
 /// <summary>跨宿主共用的运行时快照载荷。</summary>

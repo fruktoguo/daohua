@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useState } from 'react'
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
-import { calculateEquipmentSellPrice, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveEquipmentBaseSellPrice, resolveProtectionUnitPrice } from '../game/ids'
+import { findEquipmentInCatalog, parseEnhancementVariant } from '../game/ids'
 import { sendLoadoutReplace } from '../game/loadoutCommands'
 import { useMarketStore } from '../game/marketStore'
 import { useT } from '../i18n'
@@ -11,10 +11,10 @@ import { shareToChat } from '../game/chatShare'
 import { gameClient } from '../network/gameClient'
 import { createRequestId, type TraitAwakenRequestDto } from '../network/protocol'
 import { resolveAwakeningCandidates, traitMainTagLabel } from '../game/traitCatalog'
-import { finishPendingAwakening, rememberPendingAwakening, usePendingAwakening } from '../game/traitAwakeningSettlement'
+import { finishPendingAwakening, markPendingAwakeningUncertain, rememberPendingAwakening, usePendingAwakening } from '../game/traitAwakeningSettlement'
 import { refreshTraitCatalog, useTraitCatalog } from '../game/useTraitCatalog'
 import { useUiStore } from '../uiStore'
-import type { InventoryItem } from '../game/types'
+import type { CombatEquipmentDefinition, InventoryItem, ItemDefinition } from '../game/types'
 import { AwakeningSettlementButton } from './AwakeningSettlementButton'
 import { FloatingMenuDivider, FloatingMenuGroup, FloatingMenuItem, FloatingPopover } from './FloatingPopover'
 import { ItemCard } from './ItemDisplay'
@@ -92,7 +92,10 @@ function ItemQuantityDialog({
       const requestId = createRequestId()
       const sent = gameClient.sendCommand('trait.awaken', request, 0, (ok, code) => {
         setPending(false)
-        if (!ok && (code === undefined || code === 'AWAKENING_SETTLEMENT_UNKNOWN' || code === 'MESSAGE_FAILED')) return
+        if (!ok && (code === undefined || code === 'AWAKENING_SETTLEMENT_UNKNOWN' || code === 'MESSAGE_FAILED')) {
+          markPendingAwakeningUncertain(playerId, requestId)
+          return
+        }
         finishPendingAwakening(playerId, requestId)
         if (ok) {
           onClose()
@@ -215,21 +218,22 @@ function ItemQuantityDialog({
  */
 export const InventoryItemCell = memo(function InventoryItemCell({
   combatLoadoutLocked,
+  definition,
+  equipmentDef,
   item,
+  occupiedCount,
+  unitPrice,
 }: {
   combatLoadoutLocked: boolean
+  definition?: ItemDefinition
+  equipmentDef?: CombatEquipmentDefinition
   item: InventoryItem
+  occupiedCount: number
+  unitPrice: number
 }): React.JSX.Element {
   const t = useT()
-  const definition = useGameStore(state => findItemInCatalog(state.items, item.itemId))
-  const equipmentDef = useGameStore(state => findEquipmentInCatalog(state.equipment, item.itemId))
   const equipLocked = combatLoadoutLocked && equipmentDef !== undefined && !equipmentDef.slot.startsWith('tool-')
-  // 已装配与强化锁定计数按 (itemId, 强化等级) 精确匹配：背包中同物不同 +N 变体行互不串位。
-  // 占用表按状态引用缓存，每格 selector 只做一次 O(1) 查表，避免每补丁为每格重建整表。
   const enhancementLevel = parseEnhancementVariant(item.variant)
-  const occupiedCount = useGameStore(
-    state => getOccupiedEquipmentCounts(state.combat?.equipment, state.queue?.entries).get(`${item.itemId}#${enhancementLevel}`) ?? 0
-  )
   // 钱包持存含已装备/锁定件数：背包可支配数量需扣除同级已占用件；全数占用时不可直接使用/回收。
   const occupied = occupiedCount >= item.amount
   const localizedBaseName = resolveAssetName(t, item.itemId, definition?.name, equipmentDef?.name, item.name)
@@ -246,15 +250,6 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   const isManual = item.itemId.startsWith('item.tome.') || item.itemId.startsWith('item.fragment.')
   const usable = !occupied && (isManual || isAwakeningStone || isStorageBag || equipmentDef !== undefined)
   const tradable = equipmentDef !== undefined || definition?.isTradable === true
-  // 回收单价：装备按当前强化等级查表折算（保护单价按配表白名单最低回收价），普通物品直接取配表 sellPrice
-  const itemsCatalog = useGameStore(state => state.items)
-  const equipmentCatalog = useGameStore(state => state.equipment)
-  const isEquipment = equipmentDef !== undefined || item.itemId.startsWith('equipment.')
-  const eqBasePrice = isEquipment ? resolveEquipmentBaseSellPrice(item.itemId, equipmentDef) : 0
-  const protectionPrice = eqBasePrice > 0 ? resolveProtectionUnitPrice(eqBasePrice, equipmentDef, itemsCatalog, equipmentCatalog) : 0
-  const unitPrice = eqBasePrice > 0
-    ? calculateEquipmentSellPrice(eqBasePrice, protectionPrice, enhancementLevel)
-    : (definition?.sellPrice ?? 0)
   const recyclable = !occupied
     && unitPrice > 0
     && !item.itemId.startsWith('currency.')

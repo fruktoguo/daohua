@@ -1,10 +1,10 @@
 import { memo, useMemo } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { selectPartyLoadoutLocked, useSocialStore } from '../game/socialStore'
-import { INVENTORY_GROUP_ORDER, calculateInventoryGroupTotalValue, getEquipmentMap, getItemMap, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveInventoryGroup, type InventoryGroupKey } from '../game/ids'
+import { INVENTORY_GROUP_ORDER, calculateEquipmentSellPrice, calculateInventoryGroupTotalValue, getEquipmentMap, getItemMap, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveEquipmentBaseSellPrice, resolveInventoryGroup, resolveProtectionUnitPrice, type InventoryGroupKey } from '../game/ids'
 import { formatChineseSplitNumber, formatNumber } from '../game/format'
-import { usePendingAwakening } from '../game/traitAwakeningSettlement'
-import type { InventoryItem } from '../game/types'
+import { useUncertainAwakening } from '../game/traitAwakeningSettlement'
+import type { CombatEquipmentDefinition, InventoryItem, ItemDefinition } from '../game/types'
 import { useUiStore, type RightColumnTab } from '../uiStore'
 import { useT } from '../i18n'
 import { InventoryItemCell } from './InventoryItemCell'
@@ -23,7 +23,7 @@ import { StagedLootSection } from './StagedLootSection'
 export const InventoryPanel = memo(function InventoryPanel({ className = '', locked }: { className?: string; locked: boolean }): React.JSX.Element {
   const t = useT()
   const playerId = useGameStore(state => state.playerId)
-  const pendingAwakening = usePendingAwakening(playerId)
+  const pendingAwakening = useUncertainAwakening(playerId)
   const inventory = useGameStore(state => state.inventory)
   const items = useGameStore(state => state.items)
   const equipment = useGameStore(state => state.equipment)
@@ -77,9 +77,31 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
               item.amount - (occupiedCounts.get(`${item.itemId}#${parseEnhancementVariant(item.variant)}`) ?? 0) > 0
             )
         const totalValue = calculateInventoryGroupTotalValue(filteredList, itemMap, eqMap, occupiedCounts)
+        const entries: Array<{
+          item: InventoryItem
+          definition?: ItemDefinition
+          equipmentDef?: CombatEquipmentDefinition
+          occupiedCount: number
+          unitPrice: number
+        }> = filteredList.map(item => {
+          const definition = itemMap.get(item.itemId)
+          const equipmentDef = eqMap.get(item.itemId)
+          const enhancementLevel = parseEnhancementVariant(item.variant)
+          const occupiedCount = equipmentDef
+            ? (occupiedCounts.get(`${item.itemId}#${enhancementLevel}`) ?? 0)
+            : 0
+          const isEquipment = equipmentDef !== undefined || item.itemId.startsWith('equipment.')
+          const eqBasePrice = isEquipment ? resolveEquipmentBaseSellPrice(item.itemId, equipmentDef) : 0
+          const protectionPrice = eqBasePrice > 0 ? resolveProtectionUnitPrice(eqBasePrice, equipmentDef, items, equipment) : 0
+          const unitPrice = eqBasePrice > 0
+            ? calculateEquipmentSellPrice(eqBasePrice, protectionPrice, enhancementLevel)
+            : (definition?.sellPrice ?? 0)
+          return { item, definition, equipmentDef, occupiedCount, unitPrice }
+        })
         return {
           key: group.key,
           list: filteredList,
+          entries,
           totalValue,
         }
       })
@@ -106,8 +128,16 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
             <span className="inventory-group-count">{group.list.length}</span>
           </div>
           <div className="inventory-grid">
-            {group.list.map(item => (
-              <InventoryItemCell combatLoadoutLocked={locked && group.key === 'equipment'} item={item} key={`${item.itemId}#${item.variant ?? ''}`} />
+            {group.entries.map(({ item, definition, equipmentDef, occupiedCount, unitPrice }) => (
+              <InventoryItemCell
+                combatLoadoutLocked={locked && group.key === 'equipment'}
+                definition={definition}
+                equipmentDef={equipmentDef}
+                item={item}
+                key={`${item.itemId}#${item.variant ?? ''}`}
+                occupiedCount={occupiedCount}
+                unitPrice={unitPrice}
+              />
             ))}
           </div>
         </section>

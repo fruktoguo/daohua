@@ -1969,7 +1969,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
     tier: 2,
     level: 18,
     sellPrice: 0,
-    isTradable: false,
+    isTradable: true,
   },
   'item.zhuji-pill': {
     itemId: 'item.zhuji-pill',
@@ -1981,7 +1981,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
     tier: 3,
     level: 31,
     sellPrice: 0,
-    isTradable: false,
+    isTradable: true,
   },
   'item.dingshen-incense': {
     itemId: 'item.dingshen-incense',

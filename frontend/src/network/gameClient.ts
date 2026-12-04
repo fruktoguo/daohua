@@ -808,6 +808,14 @@ export class GameClient {
     this.pendingRequests.set(requestId, { timer, onResult })
   }
 
+  /** 仅在连接完成握手且非当前在途请求时，服务端单写者门闸返回的 confirmed=false 才代表可安全解除待查锁死。 */
+  public canReleaseUnconfirmedAwakening(playerId: string, requestId: string): boolean {
+    return this.playerId === playerId
+      && this.helloAckReceived
+      && !this.pendingRequests.has(requestId)
+      && !this.awaitingReconnectRequests.has(requestId)
+  }
+
   private finishRequest(requestId: string, ok: boolean, code?: string): void {
     const request = this.pendingRequests.get(requestId)
     if (!request) return
@@ -1013,7 +1021,12 @@ export class GameClient {
           useSocialStore.getState().failCardRequest(error.requestId ?? envelope.requestId, error.code)
           this.finishChatSend(envelope.requestId, false)
           if (error.requestId) {
-            if (error.code === 'INVALID_COMMAND' || error.code === 'HANDSHAKE_REQUIRED') {
+            if (
+              error.code === 'INVALID_COMMAND'
+              || error.code === 'HANDSHAKE_REQUIRED'
+              || error.code === 'INVALID_SEQUENCE'
+              || error.code === 'SESSION_CLOSED'
+            ) {
               finishPendingAwakening(sourcePlayerId, error.requestId)
             }
             this.finishRequest(error.requestId, false, error.code)

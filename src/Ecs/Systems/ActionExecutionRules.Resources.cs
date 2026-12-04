@@ -337,7 +337,10 @@ internal static partial class ActionExecutionRules
         bool emitEvent = true)
     {
         if (player.LastSimulatedAt >= target) return false;
-        player.ExpireBuffs(target.ToUnixTimeMilliseconds() / 1000d);
+        var targetUnix = target.ToUnixTimeMilliseconds() / 1000d;
+        player.ExpireBuffs(targetUnix);
+        if (PruneExpiredTalismanCooldowns(player.Combat.TalismanCooldowns, targetUnix))
+            player.MarkDirty(PlayerSectionKind.Combat);
         if (!player.Combat.Skills.IsEmpty)
         {
             player.Combat.Skills = PlayerCombatSkillState.Empty;
@@ -346,6 +349,22 @@ internal static partial class ActionExecutionRules
         player.LastSimulatedAt = target;
         if (emitEvent)
             request.AddEvent(new SimulationEvent(target, "offline.capped", "离线补算达到 48 小时上限，超出部分未累积收益。", null));
+        return true;
+    }
+
+    /// <summary>清理已到期的符箓冷却项；有实际清理时返回 true 以便调用方标脏 Combat 分段。</summary>
+    internal static bool PruneExpiredTalismanCooldowns(Dictionary<string, double> cooldowns, double nowUnix)
+    {
+        if (cooldowns.Count == 0) return false;
+        List<string>? expired = null;
+        foreach (var (id, until) in cooldowns)
+        {
+            if (until <= nowUnix + 1e-9)
+                (expired ??= []).Add(id);
+        }
+        if (expired is null) return false;
+        for (var i = 0; i < expired.Count; i++)
+            cooldowns.Remove(expired[i]);
         return true;
     }
 

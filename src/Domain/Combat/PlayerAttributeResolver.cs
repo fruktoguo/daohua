@@ -183,7 +183,7 @@ public static class PlayerAttributeResolver
             new(player.Resources.Hitpoints, player.Resources.MaxHitpoints, player.Resources.Manapoints,
                 player.Resources.MaxManapoints, player.Combat.AttackPower, player.Combat.Defense), catalog,
             player.World.EffectiveNodeBuildingEffects, player.Progression.TraitIds,
-            player.Progression.UnlockedTraits.ToDictionary(k => k.Key, v => v.Value.Level, StringComparer.Ordinal),
+            ExtractEquippedTraitLevels(player.Progression.TraitIds, player.Progression.UnlockedTraits),
             player.Progression.HeavenGate.EffectiveValues,
             player.Progression.Genji.Points);
         if (catalog.BaseAttributes is not null)
@@ -197,9 +197,25 @@ public static class PlayerAttributeResolver
         => Resolve(progression.RealmLevel, loadout.EquippedItemIds, loadout.Export(), buffs.Active,
             new(resources.Hitpoints, resources.MaxHitpoints, resources.Manapoints, resources.MaxManapoints,
                 combat.AttackPower, combat.Defense), catalog, world.EffectiveNodeBuildingEffects, progression.TraitIds,
-            progression.UnlockedTraits.ToDictionary(k => k.Key, v => v.Value.Level, StringComparer.Ordinal),
+            ExtractEquippedTraitLevels(progression.TraitIds, progression.UnlockedTraits),
             progression.HeavenGate.EffectiveValues,
             progression.Genji.Points);
+
+    /// <summary>仅提取当前已装配特质（最多 4 个）的等级映射，避免每次缓存失效都复制整张已解锁特质字典。</summary>
+    private static Dictionary<string, int>? ExtractEquippedTraitLevels(
+        Domain.Common.VersionedList<string> equippedTraitIds,
+        Domain.Common.VersionedDictionary<string, TraitProgressState> unlockedTraits)
+    {
+        if (equippedTraitIds.Count == 0 || unlockedTraits.Count == 0) return null;
+        var levels = new Dictionary<string, int>(equippedTraitIds.Count, StringComparer.Ordinal);
+        for (var i = 0; i < equippedTraitIds.Count; i++)
+        {
+            var id = equippedTraitIds[i];
+            if (unlockedTraits.TryGetValue(id, out var progress))
+                levels[id] = progress.Level;
+        }
+        return levels;
+    }
 
     /// <summary>战斗跨步刷新或恢复时沿用本场定格特质，其余属性输入仍读取当前分段。</summary>
     public static PlayerAttributes ResolveForCombat(Domain.Simulation.IPlayerResourceContext player,

@@ -2546,18 +2546,33 @@ const AbilityCooldownOverlay = memo(function AbilityCooldownOverlay({
   return <span className="combat-ability-cooldown" ref={overlayRef} />
 })
 
+const EMPTY_INVENTORY_LIST: readonly InventoryItem[] = []
+
 /**
  * 战斗装配面板（配置功法技能槽与释放条件触发器；战斗消耗品槽统一走
  * queue.autoUseSlots 通道，由 AutoUseSlotGroup 渲染，loadout 不再重复携带）
  */
 const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: { hidden?: boolean } = {}): React.JSX.Element | null {
   const t = useT()
+  const [editingTrigger, setEditingTrigger] = useState<{ kind: 'ability' | 'item'; id: string } | null>(null)
+  const [pickerTarget, setPickerTarget] = useState<CombatPickerTarget | null>(null)
   const combat = useGameStoreWhenVisible(hidden, state => state.combat)
   const abilities = useGameStoreWhenVisible(hidden, state => state.abilities)
   const itemCatalog = useGameStoreWhenVisible(hidden, state => state.items)
-  const inventory = useGameStoreWhenVisible(hidden, state => state.inventory)
+  const hasEquippedTalisman = Boolean(combat?.abilitySlots?.some(slot => slot.abilityId?.startsWith('item.')))
+  const inventory = useGameStoreWhenVisible(
+    hidden || (!pickerTarget && !hasEquippedTalisman),
+    state => state.inventory,
+  ) ?? EMPTY_INVENTORY_LIST
   const traitIds = useGameStoreWhenVisible(hidden, state => state.stats?.traitIds)
-  const combatAttributes = useGameStoreWhenVisible(hidden, state => state.combatAttributes)
+  const cooldownReductionPoints = useGameStoreWhenVisible(
+    hidden || !hasEquippedTalisman,
+    state => state.combatAttributes?.cooldownReductionPoints ?? 0,
+  ) ?? 0
+  const fufajiTraitLevel = useGameStoreWhenVisible(
+    hidden || !hasEquippedTalisman,
+    state => state.combatAttributes?.traitLevels?.['trait.fufaji'] ?? 1,
+  ) ?? 1
   const combatAutoUseSlots = useGameStoreWhenVisible(hidden, state => state.queue.autoUseSlots.combat)
   const abilityCooldowns = useGameStoreWhenVisible(
     hidden,
@@ -2567,8 +2582,6 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
     hidden,
     state => state.combatResources?.talismanCooldownMilliseconds,
   ) ?? EMPTY_ABILITY_COOLDOWNS
-  const [editingTrigger, setEditingTrigger] = useState<{ kind: 'ability' | 'item'; id: string } | null>(null)
-  const [pickerTarget, setPickerTarget] = useState<CombatPickerTarget | null>(null)
   const locked = useSocialStore(selectPartyLoadoutLocked)
   useEffect(() => {
     if (!locked) return
@@ -2642,8 +2655,8 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
   }
 
   const hasFufaji = Boolean(traitIds?.includes('trait.fufaji'))
-  const fufajiLv = hasFufaji ? Math.max(1, combatAttributes?.traitLevels?.['trait.fufaji'] ?? 1) : 1
-  const talismanCdPts = (combatAttributes?.cooldownReductionPoints ?? 0) + (hasFufaji ? 400 * getTraitLevelScale(fufajiLv) : 0)
+  const fufajiLv = hasFufaji ? Math.max(1, fufajiTraitLevel) : 1
+  const talismanCdPts = cooldownReductionPoints + (hasFufaji ? 400 * getTraitLevelScale(fufajiLv) : 0)
   const talismanCdFactor = talismanCdPts >= 0 ? 100 / (100 + talismanCdPts) : (100 - talismanCdPts) / 100
 
   return (
@@ -3614,7 +3627,7 @@ export default function App(): React.JSX.Element {
         <div className="motes" aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>
         <TopBar />
         <div className="app-body">
-          <Sidebar />
+          {!mobileLayout && <Sidebar />}
           <div className="center-column">
             <main className="main-content">
               <ExplorationPage hidden={activeTab !== 'exploration'} />
@@ -3646,14 +3659,14 @@ export default function App(): React.JSX.Element {
                 {activeTab === 'settings' && <SettingsPage />}
               </Suspense>
               {activeTab === 'records' && <RecordsPanel />}
-              {activeTab === 'inventory' && <RightSidebar className="mobile-tab" />}
+              {activeTab === 'inventory' && mobileLayout && <RightSidebar className="mobile-tab" />}
               {activeTab === 'log' && mobileLayout && <GameLogPanel className="mobile-tab" expandable={false} />}
             </main>
             <div className="desktop-log">{!mobileLayout && <GameLogPanel />}</div>
           </div>
-          <aside className="right-column"><RightSidebar /></aside>
+          {!mobileLayout && <aside className="right-column"><RightSidebar /></aside>}
         </div>
-        <BottomNav />
+        {mobileLayout && <BottomNav />}
         <TutorialOverlay />
         <PlayerCardModal />
         <AwakenResultModal />

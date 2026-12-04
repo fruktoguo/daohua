@@ -7,7 +7,7 @@ import { useGameStore } from '../game/gameStore'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import { useT } from '../i18n'
 import { resolveAbilityAsideCards } from './EffectTooltip'
-import type { CombatTrigger } from '../game/types'
+import type { CombatTrigger, InventoryItem } from '../game/types'
 import { AbilityGridPicker } from './AbilityGridPicker'
 import { CombatTriggerEditor } from './CombatTriggerEditor'
 import { ConditionedTile } from './ConditionedTile'
@@ -23,16 +23,20 @@ type TriggerEditTarget = { kind: 'ability' | 'item'; id: string }
  *    槽位与功法类别互斥——内功位只收 discipline=internal 的心法，术法位收术法（及「符法·天命」激活时的符箓），与服务端 loadout.replace 校验一致；
  * 2. 【已学功法分组总览】：已习得功法按内功心法 / 神通术法两组分列，支持查看详细词条、五行属性、灵力消耗与装配状态。
  */
+const EMPTY_INVENTORY: readonly InventoryItem[] = []
+
 export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked: boolean }): React.JSX.Element {
   const t = useT()
   const combat = useGameStore(state => state.combat)
   const abilities = useGameStore(state => state.abilities)
   const items = useGameStore(state => state.items)
-  const inventory = useGameStore(state => state.inventory)
   const traitIds = useGameStore(state => state.stats?.traitIds)
   const combatAutoUseSlots = useGameStore(state => state.queue.autoUseSlots.combat)
 
   const [activePicker, setActivePicker] = useState<{ index: number; anchor: HTMLElement } | null>(null)
+  const hasEquippedTalisman = Boolean(combat?.abilitySlots?.some(slot => slot.abilityId?.startsWith('item.')))
+  const needInventory = (activePicker !== null && Boolean(traitIds?.includes('trait.fufaji'))) || hasEquippedTalisman
+  const inventory = useGameStore(state => (needInventory ? state.inventory : EMPTY_INVENTORY))
   // 触发条件按功法 ID 或符箓物品 ID 编辑（跟随实体而非槽位）。
   const [editingTrigger, setEditingTrigger] = useState<TriggerEditTarget | null>(null)
   useEffect(() => {

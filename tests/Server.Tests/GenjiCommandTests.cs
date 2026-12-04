@@ -46,13 +46,14 @@ public sealed class GenjiCommandTests
             TestSimulationClock.Fixed(Epoch),
             Epoch);
 
-        await runtime.LoadAsync(playerId);
+        var loaded = await runtime.LoadAsync(playerId);
 
         var requestId = Guid.NewGuid();
         var payload = JsonSerializer.SerializeToElement(new { requestId = requestId.ToString("D"), count = 2 });
         var result = await runtime.ExecuteAsync(playerId, "progression.genji", payload, 0, requestId);
 
         Assert.True(result.Success, $"{result.Code}: {result.Message}");
+        Assert.Equal(loaded.StateVersion + 1, result.Snapshot.StateVersion);
         Assert.Equal(2, result.Snapshot.State.Progression.GenjiPoints);
         Assert.True(result.Snapshot.State.Progression.GenjiUnlocked);
         Assert.True(result.Snapshot.WireAttributesChanged);

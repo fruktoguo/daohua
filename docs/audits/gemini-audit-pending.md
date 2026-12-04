@@ -168,3 +168,39 @@
 - **唯一推荐方案**：
   - 在 `ActionExecutionRules.Resources.cs:689-698` 与 `resourceBoundaries.ts:1235-1252` 构建 `battleBuffs` 时与 `InjectCombatOnlyActiveBuffs` 保持严格同构，仅保留 `OutOfCombatPanel == BuffOutOfCombatPanel.None` 的战内专属通道；同时在 `EcsActionPipeline.cs`、`SimulationEngine.cs` 与 `simulationEngine.ts` 的 `EvaluateConsumablesAt` 激活消耗品后按修订号即时调用 `RefreshStats`（并在 `EcsActionPipeline.cs` 补齐 `acted` 边界刷新），随后从 C# 权威引擎重录一次 `parityCases.json`。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 9. `[GA-PEND-009]` PVP 斗法镜像对 `Buffs.Active` 战前丹药永久烘焙致 `2×` 叠加，而战内专属 `ExternalBuffs`（神行符/隐身符/合气丹）为 `0×` 失效
+
+- **首次检出轮次**：2026-12-05 第 10~11 轮（5 路并行）
+- **类别**：PVP 战斗数值平衡 / 战前增益继承口径
+- **精确位置**：
+  - `src/Domain/Player/PlayerDuel.cs:735, 786`（`BuildDuelMirror` 静态烘焙 `Buffs.Active` 与拷入 `ExternalBuffs`）
+  - `src/Ecs/Combat/DuelScriptEngine.cs:129-130, 249-260, 665-679`（开战未注入 `ExternalBuffs`、战内再服同款丹药独立叠加）
+- **现象与量化影响**：
+  1. `BuildDuelMirror` 调用 `PlayerAttributeResolver.Resolve` 将战外 `OutOfCombatPanel != None` 的 `Buffs.Active`（如仅剩 `1s` 的玄元丹 `+2280` 回血或防御/攻击丹）永久烘焙进冻结的 `DuelCombatant.Stats`，使其在 300s 斗法中永不过期；战内再自动服用同款丹药时写入 `DuelCombatant.Buffs`，触发 **`2×` 双倍属性/回复叠加**；
+  2. 与之相反，`OutOfCombatPanel == None` 的战前增益（神行符、隐身符、合气丹）虽被拷入 `DuelCombatant.ExternalBuffs`，但 `DuelScriptEngine` 开战从未将其注入 `unit.Buffs`，在 PVP 中实际为 **`0×` 无效**。
+- **需二次确认原因**：
+  - 统一口径会直接改变 PVP 斗法中战前丹药与符箓的实际收益上限（消除 `2×` 叠加并激活战前神行/隐身/合气），属于玩法与数值平衡裁定。
+- **唯一推荐方案**：
+  - 构建斗法镜像时剥离 `Buffs.Active` 对静态 `DuelCombatant.Stats` 的烘焙，统一按各战前增益的真实剩余秒数（上限截断至 300s）注入开战初始 `DuelCombatant.Buffs`，使所有战前丹符均按真实剩余时间自然到期、且战内同源触发维持 `1×` 刷新。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 10. `[GA-PEND-010]` 瞬发直伤符箓（血剑符/雷击符/惊涛符）享受满层「剑意」增幅却不散功、且不打断「藏锋」叠层
+
+- **首次检出轮次**：2026-12-05 第 10~11 轮（5 路并行）
+- **类别**：战斗机制与流派平衡（养剑术 / 藏锋 / 符法联动）
+- **精确位置**：
+  - `src/Ecs/Systems/ActionExecutionRules.Resources.cs:625-650`
+  - `src/Ecs/ActionParticipationSessionEngine.cs:885-915`
+  - `src/Ecs/Combat/DuelScriptEngine.cs:568-606`
+- **现象与量化影响**：
+  - 瞬发直伤符箓结算直接读取 `caster.EffectiveStats`（血剑符作为物理直伤可吃满每层 `buff.jianyi` `+30%` 物攻/暴击/爆伤），但造成直伤后既未调用 `ConsumeJianyiAfterDirectDamage` 散去剑意，也未更新 `LastDirectDamageAtSeconds` 打断「藏锋」叠层，使玩家可常驻满层剑意白嫖高爆发符箓输出。
+- **需二次确认原因**：
+  - 若原本有意允许「养剑藏锋 + 符箓」作为特殊流派共存，则属机制保留；若要求与普攻/主动技能直伤同口径散功并重置藏锋计时，则会改变符法流派强度。
+- **唯一推荐方案**：
+  - 瞬发直伤符箓造成实际直伤后统一对齐普攻/主动技能直伤口径：更新 `LastDirectDamageAtSeconds` 并在物理直伤结算后调用 `ConsumeJianyiAfterDirectDamage`。
+- **用户裁定批注**：`[待决定]`

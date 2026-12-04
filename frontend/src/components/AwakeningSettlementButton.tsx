@@ -22,6 +22,9 @@ export function AwakeningSettlementButton({ playerId, requestId, className, disa
     }
     try {
       if (!await queryAwakeningSettlement(playerId, requestId)) {
+        if (gameClient.canReleaseUnconfirmedAwakening(playerId, requestId)) {
+          finishPendingAwakening(playerId, requestId)
+        }
         notify(t('app.awakeningPool.notConfirmed'))
       } else if (finishPendingAwakening(playerId, requestId) && useGameStore.getState().playerId === playerId) {
         notify(t('app.awakeningPool.confirmed'))

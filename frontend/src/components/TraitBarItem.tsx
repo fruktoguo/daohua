@@ -1,4 +1,4 @@
-import React, { memo, useMemo } from 'react'
+import React, { memo, useCallback } from 'react'
 import {
   formatTraitDescription,
   getExpForNextTraitLevel,
@@ -11,9 +11,9 @@ import { createStandaloneBuffAsideCard, extractBuffBonusItems } from './ItemDisp
 import { getT, useT } from '../i18n'
 import { formatNumber } from '../game/format'
 import { isBuffEffectChannel, type BuffEffectEntry } from '../game/buffChannels'
-import { resolveLocalizedEntityName } from '../game/entityNames'
+import { isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
 import { traitMainTagLabel, traitSecondaryTagLabel } from '../game/traitCatalog'
-import { useTraitCatalog } from '../game/useTraitCatalog'
+import { useTraitCatalogValue } from '../game/useTraitCatalog'
 export interface TraitBarItemProps {
   /** 特质定义 */
   def: TraitMeta
@@ -72,13 +72,14 @@ export const TraitInfoCard = memo(function TraitInfoCard({
   onAction?: () => void
 }): React.JSX.Element {
   const t = useT()
-  const { catalog } = useTraitCatalog(true, def.id)
+  const catalog = useTraitCatalogValue(true, def.id)
   const tagged = catalog?.byId.get(def.id)
   const quality = def.quality ?? 1
   const tone = TRAIT_QUALITY_TONE_MAP[quality] ?? 'muted'
   const qualityName = t(`insight.traits.qualityQ${quality}`)
   const desc = TRAIT_DEFINITIONS[def.id] ? formatTraitDescription(def.id, level) : def.description
   const displayName = resolveLocalizedEntityName(t, 'trait', def.id, def.name)
+  const colon = isExternalLocaleActive() ? ': ' : '：'
 
   return (
     <FloatingInfoCard
@@ -86,8 +87,8 @@ export const TraitInfoCard = memo(function TraitInfoCard({
       badgeTone={tone}
       description={desc}
       lines={catalog && tagged ? [
-        `${t('app.traitTags.mainLabel')}：${tagged.mainTagIds.map(id => traitMainTagLabel(t, id)).join(' · ')}`,
-        `${t('app.traitTags.secondaryLabel')}：${tagged.secondaryTagIds.map(id =>
+        `${t('app.traitTags.mainLabel')}${colon}${tagged.mainTagIds.map(id => traitMainTagLabel(t, id)).join(' · ')}`,
+        `${t('app.traitTags.secondaryLabel')}${colon}${tagged.secondaryTagIds.map(id =>
           traitSecondaryTagLabel(t, { id, name: catalog.secondaryTagNames.get(id)! })).join(' · ')}`,
       ] : undefined}
       footer={
@@ -114,7 +115,7 @@ export const TraitInfoCard = memo(function TraitInfoCard({
           </div>
         ) : undefined
       }
-      subtitle={`${t('insight.traits.capacityLabel')}：${def.cost} ${t('insight.traits.pointUnit')}`}
+      subtitle={`${t('insight.traits.capacityLabel')}${colon}${def.cost} ${t('insight.traits.pointUnit')}`}
       title={displayName}
     />
   )
@@ -203,7 +204,7 @@ export const TraitBarItem = memo(function TraitBarItem({
   const displayName = resolveLocalizedEntityName(t, 'trait', def.id, def.name)
   const reqExp = getExpForNextTraitLevel(level)
   const expProgress = Math.min(100, Math.max(0, (exp / reqExp) * 100))
-  const asideCards = useMemo(() => resolveTraitAsideCards(def, level), [def, level, t])
+  const renderAsideCards = useCallback(() => resolveTraitAsideCards(def, level), [def, level, t])
 
   // 浮层内容构建
   const popoverContent = (
@@ -223,7 +224,7 @@ export const TraitBarItem = memo(function TraitBarItem({
   }
 
   return (
-    <FloatingPopover asideCards={asideCards.length > 0 ? asideCards : undefined} content={popoverContent} disabled={false} displayContents interactive size="small">
+    <FloatingPopover asideCards={renderAsideCards} content={popoverContent} disabled={false} displayContents interactive size="small">
       <div
         className={`trait-bar-item trait-quality--q${quality} ${mode === 'awaken' ? 'is-awaken-mode' : ''} ${
           isEquipped ? 'is-equipped' : ''
@@ -286,7 +287,7 @@ export const TraitBarItem = memo(function TraitBarItem({
         {mode === 'insight' && (
           <FloatingTooltip
             displayContents
-            title={`${t('insight.traits.expLabel')}：${formatNumber(exp, { showDecimals: false })} / ${formatNumber(reqExp, { showDecimals: false })} (${expProgress.toFixed(0)}%)`}
+            title={`${t('insight.traits.expLabel')}${isExternalLocaleActive() ? ': ' : '：'}${formatNumber(exp, { showDecimals: false })} / ${formatNumber(reqExp, { showDecimals: false })} (${expProgress.toFixed(0)}%)`}
           >
             <div className="trait-bar-exp-track" aria-hidden="true">
               <div

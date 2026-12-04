@@ -1,8 +1,7 @@
 import React from 'react'
 import { getT, type TFunction } from '../i18n'
-import { resolveLocalizedEntityName } from './entityNames'
+import { resolveAssetName, resolveLocalizedEntityName } from './entityNames'
 import { useGameStore } from './gameStore'
-import { resolveAssetLabel } from './ids'
 import type {
   ActionDefinition,
   CombatantDefinition,
@@ -153,6 +152,7 @@ const STATIC_PACK_RULES: readonly StaticPackRule[] = [
 let cachedEncountersRef: readonly CombatEncounterDefinition[] | null = null
 let cachedActionsRef: readonly ActionDefinition[] | null = null
 let cachedDungeonsRef: readonly DungeonDefinition[] | null = null
+let cachedT: TFunction | null = null
 
 let monsterDropsIndex: Map<string, ItemMonsterSource[]> = new Map()
 let dungeonLootIndex: Map<string, ItemDungeonSource[]> = new Map()
@@ -221,7 +221,13 @@ function rebuildIndexIfNeeded(
   dungeons: readonly DungeonDefinition[] = []
 ): void {
   const safeDungeons = Array.isArray(dungeons) ? dungeons : []
-  if (encounters === cachedEncountersRef && actions === cachedActionsRef && safeDungeons === cachedDungeonsRef) {
+  const currentT = getT()
+  if (
+    encounters === cachedEncountersRef
+    && actions === cachedActionsRef
+    && safeDungeons === cachedDungeonsRef
+    && currentT === cachedT
+  ) {
     return
   }
 
@@ -341,6 +347,7 @@ function rebuildIndexIfNeeded(
   cachedEncountersRef = encounters
   cachedActionsRef = actions
   cachedDungeonsRef = safeDungeons
+  cachedT = currentT
 }
 
 /**
@@ -370,7 +377,7 @@ export function resolveItemSources(itemId: string): ItemSourcesResult {
   for (const rule of STATIC_PACK_RULES) {
     if (rule.targetItemId === itemId) {
       const packDef = store.items.find(i => i.itemId === rule.packItemId)
-      const packName = packDef?.name || resolveAssetLabel(rule.packItemId, store.items)
+      const packName = resolveAssetName(t, rule.packItemId, packDef?.name)
       packs.push({
         packItemId: rule.packItemId,
         packName,

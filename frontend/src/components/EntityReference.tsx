@@ -4,10 +4,10 @@ import { resolveBuildingIconUrl } from '../game/buildingIcons'
 import { formatRealmUnlockCondition } from '../game/codexCalculations'
 import { TRAIT_DEFINITIONS } from '../game/combatConstants'
 import { displayTraitDefinition } from '../game/traitCatalog'
-import { useTraitCatalog } from '../game/useTraitCatalog'
+import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { describeAbility, formatNumber, resolveTriggerBuffName } from '../game/format'
 import { useGameStore } from '../game/gameStore'
-import { resolveEntityName, resolveLocalizedEntityName, stripPerCasterBuffSuffix } from '../game/entityNames'
+import { isExternalLocaleActive, resolveEntityName, resolveLocalizedEntityName, stripPerCasterBuffSuffix } from '../game/entityNames'
 import {
   findAbilityInCatalog,
   findActionInCatalog,
@@ -398,7 +398,7 @@ export const TraitReference = memo(function TraitReference({
   className?: string
 }): React.JSX.Element {
   const t = useT()
-  const { catalog } = useTraitCatalog(!TRAIT_DEFINITIONS[traitId], traitId)
+  const catalog = useTraitCatalogValue(!TRAIT_DEFINITIONS[traitId], traitId)
   const def = displayTraitDefinition(catalog, traitId)
   const displayLabel = resolveLocalizedEntityName(t, 'trait', traitId, label, def?.name)
 
@@ -779,6 +779,12 @@ export const ActionReference = memo(function ActionReference({
     .map(y => formatActionYieldSummary(y, items, equipment, t))
     .filter((entry): entry is string => Boolean(entry))
 
+  const localizedActionTitle = resolveLocalizedEntityName(t, 'action', actionId, action.name)
+  const actionDescKey = `game.action.${actionId}.description`
+  const localizedActionDesc = isExternalLocaleActive() && t(actionDescKey) !== actionDescKey
+    ? t(actionDescKey)
+    : action.description
+
   return (
     <FloatingPopover
       closeDelay={120}
@@ -788,9 +794,9 @@ export const ActionReference = memo(function ActionReference({
           badgeTone="gold"
           description={
             <div>
-              {action.description && (
+              {localizedActionDesc && (
                 <div className="codex-effect-text" style={{ marginBottom: 6 }}>
-                  {action.description}
+                  {localizedActionDesc}
                 </div>
               )}
               {action.foundationCostRatio && action.foundationCostRatio > 0 ? (
@@ -827,7 +833,7 @@ export const ActionReference = memo(function ActionReference({
               : undefined
           }
           subtitle={t('app.changelog.ref.actionSubtitle', { type: typeLabel })}
-          title={action.name}
+          title={localizedActionTitle}
         />
       }
       gap={8}

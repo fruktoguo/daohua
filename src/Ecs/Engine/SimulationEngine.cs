@@ -441,7 +441,13 @@ public static partial class SimulationEngine
         if (player.LastSimulatedAt < target)
         {
             // 跳过 48 小时上限外的尾段时间：清理过期增益并把时钟推进到真实目标，不结算收益。
-            changed |= ((IPlayerResourceContext)player).ExpireBuffs(target.ToUnixTimeMilliseconds() / 1000d);
+            var targetUnix = target.ToUnixTimeMilliseconds() / 1000d;
+            changed |= ((IPlayerResourceContext)player).ExpireBuffs(targetUnix);
+            if (Systems.ActionExecutionRules.PruneExpiredTalismanCooldowns(player.Combat.TalismanCooldowns, targetUnix))
+            {
+                player.MarkDirty(PlayerSectionKind.Combat);
+                changed = true;
+            }
             if (!player.Combat.Skills.IsEmpty)
             {
                 // 超上限丢弃技能时钟会改变 combat 分段内容：必须标脏，保证增量推送与刷盘不漏。

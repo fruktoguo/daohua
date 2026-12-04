@@ -1313,18 +1313,27 @@ export const DouDiZhuPage = memo(function DouDiZhuPage(): React.JSX.Element {
   useEffect(() => {
     if (game !== null) return undefined
     let cancelled = false
+    let inFlight = false
     const pullQueues = (): void => {
+      if (inFlight || document.visibilityState !== 'visible') return
+      inFlight = true
       requestJson<DouDiZhuQueuesResponseDto>('/api/v1/doudizhu/queues')
         .then(dto => {
           if (!cancelled) applyQueues(dto)
         })
         .catch(() => { /* 忽略瞬时网络抖动，由下次轮询或 WS 状态帧恢复 */ })
+        .finally(() => { inFlight = false })
+    }
+    const handleVisibility = (): void => {
+      if (document.visibilityState === 'visible') pullQueues()
     }
     pullQueues()
     const timer = window.setInterval(pullQueues, 3000)
+    document.addEventListener('visibilitychange', handleVisibility)
     return () => {
       cancelled = true
       window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', handleVisibility)
     }
   }, [game !== null, applyQueues])
 

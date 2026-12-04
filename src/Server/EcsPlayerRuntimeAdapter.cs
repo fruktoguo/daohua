@@ -1211,14 +1211,21 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         var count = 1;
                         if (payload.ValueKind == JsonValueKind.Object
                             && payload.TryGetProperty("count", out var countElem)
-                            && countElem.ValueKind == JsonValueKind.Number)
+                            && countElem.ValueKind != JsonValueKind.Undefined)
                         {
-                            if (!countElem.TryGetInt32(out count) || count < 1 || count > 1000)
+                            if (countElem.ValueKind != JsonValueKind.Number
+                                || !countElem.TryGetInt32(out count) || count < 1 || count > 1000)
                                 return new PlayerCommandResult(false, "INVALID_PAYLOAD", "根基凝练次数无效。", before);
                         }
-                        var usePill = payload.ValueKind == JsonValueKind.Object
+                        var usePill = false;
+                        if (payload.ValueKind == JsonValueKind.Object
                             && payload.TryGetProperty("usePill", out var pillElement)
-                            && pillElement.ValueKind == JsonValueKind.True;
+                            && pillElement.ValueKind != JsonValueKind.Undefined)
+                        {
+                            if (pillElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                                return new PlayerCommandResult(false, "INVALID_PAYLOAD", "筑基丹使用标记无效。", before);
+                            usePill = pillElement.ValueKind == JsonValueKind.True;
+                        }
                         var pillKey = new AssetKey(new ItemId(GenjiRules.ZhujiPillItemId));
                         if (usePill && wallet.Get(pillKey) + 1e-9 < count)
                             return new PlayerCommandResult(false, "INSUFFICIENT_ITEM", "筑基丹数量不足。", before);
@@ -1226,19 +1233,27 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                         {
                             for (var i = 0; i < count; i++)
-                                aggregate.CondenseGenji(gameData.RealmProgression, usePill);
+                                aggregate.CondenseGenji(gameData.RealmProgression, usePill, touch: false);
+                            aggregate.Touch(PlayerSectionKind.Progression);
                         });
                         if (!usePill) break;
                         var genjiSnapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
-                        await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
-                            new EconomyTransactionRequest(requestId, $"genji-zhuji-pill:{playerId:D}:{requestId:D}", command,
-                                playerId,
-                                [new Server.Clean.AssetDelta(playerId, GenjiRules.ZhujiPillItemId, string.Empty, -count)],
-                                DateTimeOffset.UtcNow,
-                                JsonSerializer.SerializeToUtf8Bytes(new { count, usePill }),
-                                PersistLedger: false),
-                            CreateReceipt(playerId, requestId, command, payloadHash, genjiSnapshot.StateVersion),
-                            cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
+                                new EconomyTransactionRequest(requestId, $"genji-zhuji-pill:{playerId:D}:{requestId:D}", command,
+                                    playerId,
+                                    [new Server.Clean.AssetDelta(playerId, GenjiRules.ZhujiPillItemId, string.Empty, -count)],
+                                    DateTimeOffset.UtcNow,
+                                    JsonSerializer.SerializeToUtf8Bytes(new { count, usePill }),
+                                    PersistLedger: false),
+                                CreateReceipt(playerId, requestId, command, payloadHash, genjiSnapshot.StateVersion),
+                                cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (EconomyInsufficientBalanceException)
+                        {
+                            return new PlayerCommandResult(false, "INSUFFICIENT_ITEM", "筑基丹数量不足。", before);
+                        }
                         receiptAlreadyCommitted = true;
                         break;
                     }
@@ -2822,6 +2837,52 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             _logger.LogWarning(exception, "钱包热刷新失败，标记待重读 player={PlayerId}", playerId);
             if (_loaded.ContainsKey(playerId)) _walletReloadRequired[playerId] = 0;
         }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> IsTraitAwakeningConfirmedAsync(Guid playerId, Guid requestId, CancellationToken cancellationToken = default)
+    {
+        var notifications = new List<RuntimeNotification>();
+        bool confirmed;
+        RefCountedGateMap<Guid>.Releaser gateLease;
+        using (RuntimeInstrumentation.Measure("queue.actor_wait"))
+            gateLease = await _playerGates.AcquireAsync(playerId, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // 若存在未决提交围栏，必须先恢复核实；仍无法确认则向上抛异常（HTTP 侧回 503），严禁误判未扣石。
+            if (await TryResolveFencedCommitAsync(playerId, notifications).ConfigureAwait(false) is { } fenced)
+                throw fenced;
+
+            var evidence = await economy.FindCommittedAsync(
+                TraitAwakeningCatalog.CreateTransaction(playerId, requestId), cancellationToken).ConfigureAwait(false);
+            if (evidence is { Applied: true })
+            {
+                confirmed = true;
+            }
+            else if (_recentRequests.TryGetValue(playerId, out var recent)
+                && recent.Entries.TryGetValue(requestId, out var mem)
+                && mem.Command == TraitAwakeningCatalog.Command)
+            {
+                confirmed = true;
+            }
+            else if (commandReceipts is not null
+                && await commandReceipts.FindAsync(playerId, requestId, cancellationToken).ConfigureAwait(false) is { } receipt
+                && receipt.Command == TraitAwakeningCatalog.Command)
+            {
+                confirmed = true;
+            }
+            else
+            {
+                confirmed = false;
+            }
+        }
+        finally
+        {
+            gateLease.Dispose();
+        }
+        if (notifications.Count > 0)
+            await EmitNotificationsAsync(notifications).ConfigureAwait(false);
+        return confirmed;
     }
 
     /// <summary>

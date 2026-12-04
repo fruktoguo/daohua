@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useMemo } from 'react'
+import { isExternalLocaleActive } from '../game/entityNames'
 
 import {
   formatDualUnlockCondition,
@@ -565,7 +566,7 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
           <div className="codex-title-group">
             <h2 className="codex-title">{t('app.codex.title')}</h2>
             <span className="codex-progress-badge">
-              {t('app.codex.totalProgress')}：{grandUnlocked} / {grandTotal} ({grandPercent}%)
+              {t('app.codex.totalProgress')}{isExternalLocaleActive() ? ': ' : '：'}{grandUnlocked} / {grandTotal} ({grandPercent}%)
             </span>
           </div>
         </div>
@@ -1008,10 +1009,15 @@ const CodexCraftingEntry = memo(function CodexCraftingEntry({
                 {formatDualUnlockCondition(requiredLevel, action.technique && !action.foundationCostRatio ? techniqueName : null)}
               </span>
             </div>
+            {(action.foundationCostRatio ?? 0) > 0 && (
+              <div className="codex-effect-text" style={{ marginBottom: inputEntries.length > 0 ? 4 : 0 }}>
+                {t('app.changelog.ref.actionFoundationCost', { percent: formatNumber((action.foundationCostRatio ?? 0) * 100) })}
+              </div>
+            )}
             {inputEntries.length > 0 && (
               <div>
                 <span className="codex-stat-line" style={{ display: 'block', marginBottom: 3 }}>
-                  {t('app.codex.requiresInputs')}：
+                  {t('app.codex.requiresInputs')}{isExternalLocaleActive() ? ': ' : '：'}
                 </span>
                 <div className="codex-chips-wrap">
                   {inputEntries.map(([id, qty]) => (

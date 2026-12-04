@@ -518,6 +518,111 @@ function reconcileCombatResources(
   }
 }
 
+const EMPTY_STAGED_ITEMS: NonNullable<PlayerSnapshot['duel']>['stagedItems'] = []
+
+function shallowEqualOptionalStringArray(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+): boolean {
+  if (left === right) return true
+  if (!left || !right) return false
+  return shallowEqualStringArray(left, right)
+}
+
+function shallowEqualLinggenValues(
+  left: PlayerSnapshot['stats']['heavenGateRolled'],
+  right: PlayerSnapshot['stats']['heavenGateRolled'],
+): boolean {
+  if (left === right) return true
+  if (!left || !right) return false
+  return left.metal === right.metal
+    && left.wood === right.wood
+    && left.water === right.water
+    && left.fire === right.fire
+    && left.earth === right.earth
+}
+
+function shallowEqualTraitProgressList(
+  left: PlayerSnapshot['stats']['unlockedTraits'],
+  right: PlayerSnapshot['stats']['unlockedTraits'],
+): boolean {
+  if (left === right) return true
+  if (!left || !right || left.length !== right.length) return false
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i].id !== right[i].id || left[i].level !== right[i].level || left[i].exp !== right[i].exp) {
+      return false
+    }
+  }
+  return true
+}
+
+function reconcileStats(
+  next: PlayerSnapshot['stats'],
+  prev: PlayerSnapshot['stats'] | undefined,
+): PlayerSnapshot['stats'] {
+  if (!prev) return next
+  const defeatedMonsterIds = shallowEqualOptionalStringArray(prev.defeatedMonsterIds, next.defeatedMonsterIds)
+    ? prev.defeatedMonsterIds
+    : next.defeatedMonsterIds
+  const traitIds = shallowEqualOptionalStringArray(prev.traitIds, next.traitIds)
+    ? prev.traitIds
+    : next.traitIds
+  const unlockedTraits = shallowEqualTraitProgressList(prev.unlockedTraits, next.unlockedTraits)
+    ? prev.unlockedTraits
+    : next.unlockedTraits
+  const heavenGateRolled = shallowEqualLinggenValues(prev.heavenGateRolled, next.heavenGateRolled)
+    ? prev.heavenGateRolled
+    : next.heavenGateRolled
+  const heavenGateConfirmed = shallowEqualLinggenValues(prev.heavenGateConfirmed, next.heavenGateConfirmed)
+    ? prev.heavenGateConfirmed
+    : next.heavenGateConfirmed
+  const stagedEnhancements =
+    prev.stagedEnhancements
+    && next.stagedEnhancements
+    && prev.stagedEnhancements.length === 0
+    && next.stagedEnhancements.length === 0
+      ? prev.stagedEnhancements
+      : next.stagedEnhancements
+  if (
+    defeatedMonsterIds === next.defeatedMonsterIds
+    && traitIds === next.traitIds
+    && unlockedTraits === next.unlockedTraits
+    && heavenGateRolled === next.heavenGateRolled
+    && heavenGateConfirmed === next.heavenGateConfirmed
+    && stagedEnhancements === next.stagedEnhancements
+  ) {
+    return next
+  }
+  return {
+    ...next,
+    defeatedMonsterIds,
+    traitIds,
+    unlockedTraits,
+    heavenGateRolled,
+    heavenGateConfirmed,
+    stagedEnhancements,
+  }
+}
+
+function reconcileDuel(
+  next: PlayerSnapshot['duel'],
+  prev: PlayerSnapshot['duel'],
+): PlayerSnapshot['duel'] {
+  if (!next) return next
+  const normalizedStaged = next.stagedItems.length === 0 ? EMPTY_STAGED_ITEMS : next.stagedItems
+  const stagedItems = prev
+    && prev.stagedItems.length === normalizedStaged.length
+    && prev.stagedItems.every((left, i) => {
+      const right = normalizedStaged[i]
+      return left.itemId === right.itemId
+        && left.quantity === right.quantity
+        && left.acquiredAtUnixSeconds === right.acquiredAtUnixSeconds
+    })
+    ? prev.stagedItems
+    : normalizedStaged
+  return stagedItems === next.stagedItems ? next : { ...next, stagedItems }
+}
+
 /**
  * 游戏核心全局 Zustand 状态机
  */
@@ -693,12 +798,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       queue: normalizeQueue(snapshot.queue),
       inventory: snapshot.inventory,
       buffs: snapshot.buffs,
-      stats: snapshot.stats,
+      stats: reconcileStats(snapshot.stats, state.stats),
       combat: normalizeCombat(snapshot.combat),
       combatResources: snapshot.combatResources,
       combatAttributes: snapshot.combatAttributes,
       world: localizeWorldState(rawWorld, getT()),
-      duel: snapshot.duel,
+      duel: reconcileDuel(snapshot.duel, state.duel),
       tutorialStep: snapshot.tutorialStep,
       respawnPolicy: snapshot.respawnPolicy,
       respawnTargetPlayerId: snapshot.respawnTargetPlayerId,
@@ -764,12 +869,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       queue,
       inventory: patch.inventory ?? state.inventory,
       buffs: patch.buffs ?? state.buffs,
-      stats: patch.stats ?? state.stats,
+      stats: patch.stats ? reconcileStats(patch.stats, state.stats) : state.stats,
       combat: patch.combat ? normalizeCombat(patch.combat, state.combat) : state.combat,
       combatResources: patch.combatResources ? reconcileCombatResources(patch.combatResources, state.combatResources) : state.combatResources,
       combatAttributes: patch.combatAttributes ?? state.combatAttributes,
       world: nextWorld,
-      duel: patch.duel ?? state.duel,
+      duel: patch.duel ? reconcileDuel(patch.duel, state.duel) : state.duel,
       tutorialStep: patch.tutorialStep ?? state.tutorialStep,
       respawnPolicy: patch.respawnPolicy ?? state.respawnPolicy,
       respawnTargetPlayerId: patch.respawnTargetPlayerId === undefined

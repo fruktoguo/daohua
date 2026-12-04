@@ -528,8 +528,18 @@ public sealed class SocialRuntime
 
         var configuredPrice = PlayerSettingsState.NormalizeLoadoutInspectPrice(
             state.Settings.LoadoutInspectPrice, state.Settings.PublicLoadoutVisible);
-        // 完全隐藏例外只认服务端会话账号与启动配置；目标开放付费查阅时保持原付费边界。
-        var completelyHiddenAccess = configuredPrice <= 0d
+        var effectiveInspectPrice = configuredPrice;
+        if (!state.Settings.PublicLoadoutVisible && configuredPrice > 0d && _guides is not null)
+        {
+            var targetFlags = await _guides.GetPlayerFlagsAsync(targetId, cancellationToken);
+            if (targetFlags is { IsBot: true })
+            {
+                effectiveInspectPrice = 0d;
+            }
+        }
+        // 完全隐藏例外只认服务端会话账号与启动配置；目标实际开放付费查阅时保持原付费边界。
+        var completelyHiddenAccess = !state.Settings.PublicLoadoutVisible
+            && effectiveInspectPrice <= 0d
             && accountId != Guid.Empty
             && _serverOptions?.CompletelyHiddenLoadoutAccessAccounts.Contains(accountId) == true;
         var canViewLoadout = isSelf || isTeammate || state.Settings.PublicLoadoutVisible || completelyHiddenAccess;
@@ -544,13 +554,9 @@ public sealed class SocialRuntime
                 loadoutUnlockedUntilUnixSeconds = expiresAt.ToUnixTimeMilliseconds() / 1000d;
             }
         }
-        if (!canViewLoadout && configuredPrice > 0d)
+        if (!canViewLoadout && effectiveInspectPrice > 0d)
         {
-            var targetFlags = _guides is null ? null : await _guides.GetPlayerFlagsAsync(targetId, cancellationToken);
-            if (targetFlags is null || !targetFlags.Value.IsBot)
-            {
-                loadoutInspectPrice = configuredPrice;
-            }
+            loadoutInspectPrice = effectiveInspectPrice;
         }
         var core = state.Loadout.CoreAttributes;
         var levels = core.Levels(_gameData.RealmProgression);

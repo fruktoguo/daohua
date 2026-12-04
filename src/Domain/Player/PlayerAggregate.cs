@@ -1413,7 +1413,8 @@ public sealed partial class PlayerAggregate
     /// </summary>
     /// <param name="realm">境界修为配表（不可空，用于计算含灵根乘区的本层升级修为基数）。</param>
     /// <param name="useZhujiPill">是否按筑基丹口径结算本次 20% 修为成本；物品扣减由宿主资产事务负责。</param>
-    public void CondenseGenji(Domain.GameData.RealmProgressionCatalog? realm, bool useZhujiPill = false)
+    /// <param name="touch">是否立即推进 Progression 脏段与版本号；批量循环调用时可传 false 并在循环结束后单次 Touch。</param>
+    public void CondenseGenji(Domain.GameData.RealmProgressionCatalog? realm, bool useZhujiPill = false, bool touch = true)
     {
         if (!GenjiRules.IsGenjiRealm(Progression.RealmLevel))
             throw new DomainException(DomainErrorCode.Conflict,
@@ -1450,7 +1451,7 @@ public sealed partial class PlayerAggregate
 
         Progression.Experience = Math.Max(0d, Progression.Experience - cost);
         Progression.Genji.Apply(Progression.Genji.Points + 1, unlocked: true);
-        Touch(PlayerSectionKind.Progression);
+        if (touch) Touch(PlayerSectionKind.Progression);
     }
 
     /// <summary>

@@ -1,8 +1,8 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import { calculateTraitCapacity } from '../game/combatConstants'
 import { displayTraitDefinition } from '../game/traitCatalog'
-import { useTraitCatalog } from '../game/useTraitCatalog'
-import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
+import { useTraitCatalogValue } from '../game/useTraitCatalog'
+import { isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { describeAbility } from '../game/format'
 import { COMBAT_ABILITY_SLOT_COUNT, useGameStore } from '../game/gameStore'
 import { AUTO_USE_BARS, AUTO_USE_BAR_SLOT_COUNT, autoUseBarLabel, getOccupiedEquipmentCounts, learnedAbilityLevel, parseEnhancementVariant, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
@@ -162,7 +162,7 @@ export function LoadoutPresetPanel(): React.JSX.Element {
 
 function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor: LoadoutEditorDraft }): React.JSX.Element {
   const t = useT()
-  const { catalog: traitCatalog } = useTraitCatalog()
+  const traitCatalog = useTraitCatalogValue()
   const equippedItems = useGameStore(state => state.combat?.equipment)
   const learnedAbilityIds = useGameStore(state => state.combat?.learnedAbilityIds)
   const abilityExperiences = useGameStore(state => state.combat?.abilityExperiences)
@@ -319,7 +319,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
     const title = !id ? t('app.loadout.emptySlot') : ability ? resolveLocalizedEntityName(t, 'ability', id, ability.name)
       : resolveAssetName(t, id, equip?.name, item?.name)
     const metadata = id ? resolveCatalogItemMetadata(id, { itemDefinition: item, equipmentDefinition: equip, t }) : null
-    const button = <button aria-label={`${label}：${title}`} className="loadout-preset-slot" disabled={busy} onClick={event => onClick(event.currentTarget)} type="button">
+    const button = <button aria-label={`${label}${isExternalLocaleActive() ? ': ' : '：'}${title}`} className="loadout-preset-slot" disabled={busy} onClick={event => onClick(event.currentTarget)} type="button">
       {id && metadata ? <ItemTile category={ability ? label : resolveItemCategoryLabel(resolveItemSubCategory(id, item, equip), t)} className="inventory-cell" itemId={id}
         enhancementLevel={enhancement} level={level ?? metadata.level} name={title} rarity={ability ? (ability.discipline === 'internal' ? 'emperor' : 'mystic') : metadata.rarity} />
         : <span className="item-tile loadout-preset-slot-empty">{t('app.loadout.emptySlot')}</span>}

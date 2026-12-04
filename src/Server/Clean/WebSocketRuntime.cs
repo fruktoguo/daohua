@@ -65,6 +65,8 @@ public sealed class WebSocketSession(
     public DateTimeOffset AccountCreatedAt { get; } = accountCreatedAt;
     /// <summary>握手中途失败时恢复已取消的原断线宽限；只有成功接管后才丢弃原锚点。</summary>
     internal DateTimeOffset? PriorDisconnectAt { get; set; }
+    /// <summary>本连接是否已完成运行时装载（AttachConnectionAsync）；未装载前闪断且无原断线锚点时不挂幽灵宽限。</summary>
+    internal bool RuntimeAttached { get; set; }
     /// <summary>下行消息输出通道读取端</summary>
     public ChannelReader<byte[]> Outbound => _outbound.Reader;
     /// <summary>
@@ -571,7 +573,8 @@ public static class WebSocketEndpoint
             var owned = admission.Release(session);
             // 断线宽限（总纲18 §14.3）：在线位与实体常驻宽限期，到期才注销存在感并按断线时刻落盘卸载；
             // 宽限为 0 时等价于断开即卸载。被顶替的旧会话不做任何拆除，由新会话接管同一实体。
-            if (owned) await grace.ScheduleAsync(playerId, session.PriorDisconnectAt ?? simulationClock.UtcNow);
+            if (owned && (session.RuntimeAttached || session.PriorDisconnectAt is not null))
+                await grace.ScheduleAsync(playerId, session.PriorDisconnectAt ?? simulationClock.UtcNow);
             // 兜底关闭：主流程未发出关闭帧时（如发送循环异常）仍尝试按 CloseHint 收尾。
             if (session.CloseHint is { } closeHint && socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
             {
@@ -710,7 +713,8 @@ public static class WebSocketEndpoint
                 }
                 if (envelope.ProtocolVersion != ProtocolConstants.CurrentVersion || envelope.Sequence <= lastInboundSequence)
                 {
-                    await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId, new ErrorDto("INVALID_SEQUENCE", "协议版本或消息序号无效。"), cancellationToken);
+                    await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId,
+                        new ErrorDto("INVALID_SEQUENCE", "协议版本或消息序号无效。", envelope.RequestId.ToString("D")), cancellationToken);
                     continue;
                 }
                 lastInboundSequence = envelope.Sequence;
@@ -792,6 +796,10 @@ public static class WebSocketEndpoint
                             try { await kicked.TeardownCompleted.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken); }
                             catch (TimeoutException) { logger.LogWarning("被顶替会话拆除超时，继续准入 playerId={PlayerId}", session.PlayerId); }
                         }
+                        // 准入生效后立即收口在途宽限（早于后续可取消 IO）：
+                        // 未触发的 Pending 返回原断线锚点供接管失败兜底；已在执行的 Tearing 用独立令牌等完，避免取消覆盖原锚点或挂幽灵宽限。
+                        session.PriorDisconnectAt = await grace.CancelAsync(session.PlayerId, CancellationToken.None);
+                        cancellationToken.ThrowIfCancellationRequested();
                         var serverVersion = typeof(WebSocketEndpoint).Assembly
                             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
                             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
@@ -807,11 +815,10 @@ public static class WebSocketEndpoint
                                     new HelloResponse(data.serverVersion, ProtocolConstants.CurrentVersion, data.Fingerprint, sequence,
                                         data.tabGuardConfig, data.initialStats)));
                             }, cancellationToken);
-                        // 重连取消在途宽限：未触发的定时作废；收尾已在执行则等待完成，保证与装载串行（§14.3）。
-                        session.PriorDisconnectAt = await grace.CancelAsync(session.PlayerId, cancellationToken);
                         await using (var connectionInventory = await social.PrepareConnectionAsync(session.PlayerId, cancellationToken))
                         {
                         var initial = await runtime.AttachConnectionAsync(session.PlayerId, cancellationToken);
+                        session.RuntimeAttached = true;
                         session.PriorDisconnectAt = null;
                         displayName = initial.DisplayName;
                         // 握手数据获取并行化：快照编码（CPU）、社交/聊天/存在感（独立 IO 与内存计算）互不依赖，
@@ -909,7 +916,8 @@ public static class WebSocketEndpoint
                         catch (ObjectDisposedException)
                         {
                             // actor 已随旧会话销毁：返回明确错误，后续命令会触发重新加载。
-                            await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId, new ErrorDto("SESSION_CLOSED", "玩家会话已关闭，请重新连接。"), cancellationToken);
+                            await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId,
+                                new ErrorDto("SESSION_CLOSED", "玩家会话已关闭，请重新连接。", action.RequestId), cancellationToken);
                             continue;
                         }
                         // 优先插队落位队首、常规入队落位队尾：回执 Id 与剩余轮次必须取自同一目标实例。
@@ -976,7 +984,8 @@ public static class WebSocketEndpoint
                         catch (ObjectDisposedException)
                         {
                             // actor 已随旧会话销毁：返回明确错误，后续命令会触发重新加载。
-                            await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId, new ErrorDto("SESSION_CLOSED", "玩家会话已关闭，请重新连接。"), cancellationToken);
+                            await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId,
+                                new ErrorDto("SESSION_CLOSED", "玩家会话已关闭，请重新连接。", commandEnvelope.RequestId), cancellationToken);
                             continue;
                         }
                         // 回执快照双形态：触及差集精确且已有推送基线 → delta；否则全量兜底。

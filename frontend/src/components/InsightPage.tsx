@@ -6,6 +6,8 @@ import { FloatingTooltip } from './FloatingPopover'
 import { UnitNumber } from './UnitNumber'
 import {
   DEFAULT_ROOT_ATTRIBUTE_POINTS,
+  MAX_REALM_LEVEL,
+  REALM_LEVEL_UPGRADE_EXP_TO_NEXT,
   TECHNIQUE_IDS,
   TECHNIQUE_SPEED_RATIO_PER_LEVEL,
   TECHNIQUE_DAMAGE_BONUS_POINTS_PER_LEVEL,
@@ -20,7 +22,8 @@ import {
   type TraitMeta,
 } from '../game/combatConstants'
 import { displayTraitDefinition } from '../game/traitCatalog'
-import { useTraitCatalog } from '../game/useTraitCatalog'
+import { useTraitCatalogValue } from '../game/useTraitCatalog'
+import { isExternalLocaleActive } from '../game/entityNames'
 import {
   GENJI_REALM_LEVEL,
   GENJI_REQUIRED_ATTR_LEVEL,
@@ -72,7 +75,7 @@ const EMPTY_EXPERIENCES: Readonly<Record<string, number>> = {}
 export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const t = useT()
   const [activeTab, setActiveTab] = useState<InsightTab>('roots')
-  const { catalog: traitCatalog } = useTraitCatalog(activeTab === 'traits', true)
+  const traitCatalog = useTraitCatalogValue(activeTab === 'traits', true)
   const [rootsSubTab, setRootsSubTab] = useState<RootsSubTab>('sixDimensions')
   const [isBreakthroughModalOpen, setIsBreakthroughModalOpen] = useState(false)
   const [isHeavenGateModalOpen, setIsHeavenGateModalOpen] = useState(false)
@@ -147,21 +150,34 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     () => (stats.genjiCap && stats.genjiCap > 0 ? stats.genjiCap : calculateGenjiCap(realmLevel)),
     [stats.genjiCap, realmLevel],
   )
-  const genjiUnlocked = isGenjiUnlocked(realmLevel, stats.genjiUnlocked, genjiPoints, expFull)
+  // 对齐 GenjiRules.ResolveEffectiveExpCap：Lv.127 飞升满级无下一重修为表项，回退取 Lv.126 瓶颈 × 灵根乘区
+  const genjiEffectiveExpCap = useMemo(() => {
+    if (authoritativeExpToNext > 0) return authoritativeExpToNext
+    if (realmLevel >= MAX_REALM_LEVEL) {
+      const prevCap = REALM_LEVEL_UPGRADE_EXP_TO_NEXT[MAX_REALM_LEVEL - 2] ?? 0
+      const linggenMult = typeof stats.linggenMultiplier === 'number' && Number.isFinite(stats.linggenMultiplier) && stats.linggenMultiplier > 0
+        ? stats.linggenMultiplier
+        : 1
+      return prevCap * linggenMult
+    }
+    return 0
+  }, [authoritativeExpToNext, realmLevel, stats.linggenMultiplier])
+  const currentExp = stats.experience ?? 0
+  const genjiExpReached = isPendingBreakthrough || (genjiEffectiveExpCap > 0 && currentExp + 1e-9 >= genjiEffectiveExpCap)
+  const genjiUnlocked = isGenjiUnlocked(realmLevel, stats.genjiUnlocked, genjiPoints, genjiExpReached)
   const genjiBaseCost = useMemo(() => {
     if (genjiPoints >= genjiCap) return 0
     if (stats.genjiNextCost && stats.genjiNextCost > 0) return stats.genjiNextCost
-    return resolveGenjiCondenseCost(authoritativeExpToNext, genjiPoints, genjiCap)
-  }, [stats.genjiNextCost, authoritativeExpToNext, genjiPoints, genjiCap])
+    return resolveGenjiCondenseCost(genjiEffectiveExpCap, genjiPoints, genjiCap)
+  }, [stats.genjiNextCost, genjiEffectiveExpCap, genjiPoints, genjiCap])
   const genjiPillActive = useZhujiPill && hasZhujiPill
   const genjiNextCost = useMemo(() => {
     if (!genjiPillActive) return genjiBaseCost
-    return resolveGenjiCondenseCost(authoritativeExpToNext, genjiPoints, genjiCap, true)
-  }, [genjiPillActive, genjiBaseCost, authoritativeExpToNext, genjiPoints, genjiCap])
-  const currentExp = stats.experience ?? 0
+    return resolveGenjiCondenseCost(genjiEffectiveExpCap, genjiPoints, genjiCap, true)
+  }, [genjiPillActive, genjiBaseCost, genjiEffectiveExpCap, genjiPoints, genjiCap])
   const canCondenseGenji = genjiUnlocked && genjiPoints < genjiCap && genjiNextCost > 0 && currentExp + 1e-9 >= genjiNextCost
-  const genjiCostPercent = authoritativeExpToNext > 0 && genjiNextCost > 0
-    ? Number(((genjiNextCost / authoritativeExpToNext) * 100).toFixed(1))
+  const genjiCostPercent = genjiEffectiveExpCap > 0 && genjiNextCost > 0
+    ? Number(((genjiNextCost / genjiEffectiveExpCap) * 100).toFixed(1))
     : 0
 
   // 六维根基换算定义 (横向展示：数值胶囊 + 属性加成胶囊列表)
@@ -664,7 +680,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                       {genjiPoints < genjiCap ? (
                         <>
                           <div className="insight-genji-cost">
-                            <span className="insight-genji-cost-label">{t('insight.genji.costLabel')}：</span>
+                            <span className="insight-genji-cost-label">{t('insight.genji.costLabel')}{isExternalLocaleActive() ? ': ' : '：'}</span>
                             <strong className={canCondenseGenji ? 'tone-gold' : 'insight-genji-cost-lack'}>
                               <UnitNumber tooltipLabel={t('insight.genji.costLabel')} value={Math.floor(genjiNextCost)} />
                               {' '}{t('insight.genji.costUnit')}

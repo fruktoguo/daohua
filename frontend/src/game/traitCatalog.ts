@@ -1,6 +1,6 @@
 import type { TFunction } from '../i18n'
 import type { TraitCatalogDto, TraitCatalogEntryDto, TraitSecondaryTagDto } from '../network/protocol'
-import { TRAIT_DEFINITIONS, type TraitMeta } from './combatConstants'
+import { TRAIT_DEFINITIONS, type EquippedTraitView, type TraitMeta } from './combatConstants'
 
 export type TaggedTrait = TraitMeta & Pick<TraitCatalogEntryDto, 'mainTagIds' | 'secondaryTagIds'>
 
@@ -97,12 +97,35 @@ export function resolveAwakeningCandidates(catalog: TraitCatalog, mainTagIds: re
 }
 
 export function traitMainTagLabel(t: TFunction, id: string): string {
-  return t(`app.traitTags.main.${id}`)
+  const key = `app.traitTags.main.${id}`
+  const label = t(key)
+  return label === key ? id : label
 }
 
 /** 完成目录加载后以服务端为准；尚未读目录的旧入口可先显示已有本地说明。 */
 export function displayTraitDefinition(catalog: TraitCatalog | null, id: string): TraitMeta | undefined {
   return catalog ? catalog.byId.get(id) : TRAIT_DEFINITIONS[id]
+}
+
+export function hasUnknownStaticTrait(traits: readonly string[] | null | undefined): boolean {
+  return Boolean(traits?.some(id => !TRAIT_DEFINITIONS[id]))
+}
+
+/** 结合服务端动态特质目录解析已装配特质视图，避免热增特质在名片与战斗单位检视面板被静态表静默丢弃。 */
+export function resolveCatalogEquippedTraitViews(
+  catalog: TraitCatalog | null,
+  traits: readonly string[] | null | undefined,
+  traitLevels: Readonly<Record<string, number>> | null | undefined,
+): EquippedTraitView[] {
+  if (!traits || traits.length === 0) return []
+  const views: EquippedTraitView[] = []
+  for (const id of traits) {
+    const def = displayTraitDefinition(catalog, id)
+    if (!def) continue
+    const rawLevel = traitLevels?.[id]
+    views.push({ id, level: rawLevel !== undefined ? Math.max(1, Math.floor(rawLevel)) : 1, def })
+  }
+  return views
 }
 
 export function traitSecondaryTagLabel(t: TFunction, tag: TraitSecondaryTagDto): string {

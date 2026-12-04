@@ -880,13 +880,20 @@ if (processRole == ServerProcessRole.Api)
     SimulatorEndpoints.Map(players);
     CombatStatsEndpoints.Map(players);
     players.MapGet("/{playerId:guid}/traits/awakening/{requestId:guid}", async (Guid playerId, Guid requestId,
-        ClaimsPrincipal user, HttpContext context, IEconomyTransactionStore economy, CancellationToken ct) =>
+        ClaimsPrincipal user, HttpContext context, IPlayerRuntime runtime, CancellationToken ct) =>
     {
         context.Response.Headers.CacheControl = "no-store";
         if (!IsPlayer(user, playerId)) return Results.Forbid();
         if (requestId == Guid.Empty) return Results.BadRequest(Problem(400, "INVALID_REQUEST_ID", "请求标识不能为空。"));
-        var evidence = await economy.FindCommittedAsync(TraitAwakeningCatalog.CreateTransaction(playerId, requestId), ct);
-        return Results.Ok(new { confirmed = evidence is { Applied: true } });
+        try
+        {
+            var confirmed = await runtime.IsTraitAwakeningConfirmedAsync(playerId, requestId, ct);
+            return Results.Ok(new { confirmed });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return Results.Json(Problem(503, TraitAwakeningCatalog.SettlementUnknown, TraitAwakeningCatalog.SettlementUnknownMessage), statusCode: 503);
+        }
     }).RequireRateLimiting("command");
     players.MapPost("/{playerId:guid}/commands", async (Guid playerId, CommandEnvelopeDto request, ClaimsPrincipal user, IPlayerRuntime runtime, GameDataCatalog gameData, CancellationToken ct) =>
     {

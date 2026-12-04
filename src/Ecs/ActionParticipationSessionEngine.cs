@@ -1086,31 +1086,6 @@ public sealed class ActionParticipationSessionEngine
     private static bool IsBuffTeamWide(bool baseTeamWide, JsonElement buff)
         => baseTeamWide && (!buff.TryGetProperty("teamWide", out var tw) || tw.GetBoolean());
 
-    /// <summary>持续 Buff 就地注入/清除：按各 Buff 的 teamWide 判定全队或仅施放者自身生效；remainingSeconds &gt; 0 时按剩余重注入，否则仅清除受影响范围。</summary>
-    private void InjectSustained(int memberIndex, ItemDefinition item, double remainingSeconds)
-    {
-        if (_battle is null || !_catalog.RawItems.TryGetValue(item.Id.Value, out var rawItem)
-            || !rawItem.TryGetProperty("consumable", out var raw)
-            || !raw.TryGetProperty("buffs", out var buffs) || buffs.ValueKind != JsonValueKind.Array) return;
-        var baseTeamWide = string.Equals(item.SubCategory, AutoUseBar.Formation, StringComparison.Ordinal);
-        var expiresAt = _battle.ElapsedSeconds + remainingSeconds;
-        foreach (var buff in buffs.EnumerateArray())
-        {
-            var teamWide = IsBuffTeamWide(baseTeamWide, buff);
-            var buffId = buff.GetProperty("buffId").GetString()!;
-            var effects = remainingSeconds > 0 ? BuffEffectParser.Parse(buff, 1.0) : null;
-            for (var u = 0; u < _battle.PlayerAllies.Count; u++)
-            {
-                if (!teamWide && u != memberIndex) continue;
-                var unit = _battle.PlayerAllies[u];
-                unit.RemoveBuffsWhere(current => current.BuffId == buffId);
-                if (remainingSeconds > 0)
-                    unit.AddBuff(new CombatBuffState(buffId, expiresAt, 1,
-                        BuffName(buff, buffId), ResetOnWave: true, Effects: effects));
-            }
-        }
-    }
-
     /// <summary>实耗记入个人失去账本与自动使用事件；资产扣件已由会话输出，不再进入成员资产投影。</summary>
     private void SpendConsumable(int memberIndex, ItemDefinition item, DateTimeOffset at, double now, string message)
     {

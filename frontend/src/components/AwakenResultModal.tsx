@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Modal } from './Modal'
 import { displayTraitDefinition } from '../game/traitCatalog'
-import { useTraitCatalog } from '../game/useTraitCatalog'
+import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { useT } from '../i18n'
 import { useUiStore } from '../uiStore'
 import { TraitBarItem } from './TraitBarItem'
@@ -14,7 +14,7 @@ export const AwakenResultModal = memo(function AwakenResultModal(): React.JSX.El
   const titleId = useId()
   const t = useT()
   const awakenResults = useUiStore(state => state.awakenResults)
-  const { catalog } = useTraitCatalog(awakenResults !== null)
+  const catalog = useTraitCatalogValue(awakenResults !== null)
   const closeAwakenResult = useUiStore(state => state.closeAwakenResult)
   const listEndRef = useRef<HTMLDivElement | null>(null)
 
