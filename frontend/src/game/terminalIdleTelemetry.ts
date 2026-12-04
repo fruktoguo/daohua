@@ -111,6 +111,7 @@ const SPECIAL_ENTITY_ENGLISH_NAMES: Readonly<Record<string, string>> = {
   'item.gongde-bound': 'Bound Merit',
   'item.storage-bag.broken': 'Broken Storage Bag',
   'item.reverse-fate-pill': 'Reverse-Fate Pill',
+  'item.zhuji-pill': 'Foundation Pill',
 }
 
 /** 需剥离的实体语义 ID 命名空间前缀 */

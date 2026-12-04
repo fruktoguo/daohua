@@ -2688,6 +2688,8 @@ game.action.alchemy.refine-zhenling-sand.description,以寒玄铁精配妖兽灵
 game.action.alchemy.refine-zhenling-sand.name,镇灵玄砂,Spirit-Quelling Sand
 game.action.alchemy.refine-zhixue-powder.description,研磨凝气草炼制而成的凡品止血散剂，可迅速闭合寻常外伤创口。,Mortal hemostatic powder ground from Qi-Condensing Grass to swiftly close ordinary wounds.
 game.action.alchemy.refine-zhixue-powder.name,止血散,Hemostatic Powder
+game.action.alchemy.refine-zhuji-pill.description,以升级所需修为的底蕴凝作筑基灵丹，为凝练根基省下大量修为。,Refined from Foundation equal to a level-up's Cultivation into a Foundation pill that saves substantial Cultivation when condensing Root Base.
+game.action.alchemy.refine-zhuji-pill.name,筑基丹,Foundation Pill
 game.action.combat.hunt-qi-beast.description,在青云仙山各处搜寻妖兽踪迹，迎战山野灵物与守山妖兽。,"Track demon beasts across Qingyun Immortal Mountain, battling wild spirit creatures and mountain guardians."
 game.action.combat.hunt-qi-beast.name,讨伐 青云仙山,Crusade: Qingyun Immortal Mountain
 game.action.combat.hunt-trail-beast.description,在青云古道沿线搜寻凶兽踪迹——驿路苍狼、险栈暗涌、落石巨獠、古关暴猿，步步凶险。,"Hunt fierce beasts along Qingyun Ancient Trail—post-road wolves, cliffside currents, falling-rock tuskers, and ancient-pass apes."
@@ -4461,6 +4463,10 @@ game.item.item.zhixue-powder.description,"草木凝朱粉，敷之血自宁。
 由草木研磨而成的暗红药粉，药性辛温，微带草木清气。","Herbs ground to crimson dust stanch the flow of blood.
 A dark-red herbal powder, pungent and warming, carrying a faint scent of mountain flora."
 game.item.item.zhixue-powder.label,止血散,Hemostatic Powder
+game.item.item.zhuji-pill.description,"丹蕴厚土，道基自坚。
+凝练根基时消耗 1 枚，本次凝练修为消耗降低 80%。","The pill bears the weight of earth, firming the dao foundation.
+When condensing Root Base, consume 1 pill to reduce this condensation's Cultivation cost by 80%."
+game.item.item.zhuji-pill.label,筑基丹,Foundation Pill
 game.item.item.zixiao-thunder-crystal.description,"九霄劫雷凝紫晶，电光流转震神魂。
 九霄雷傀核心处析出的地品雷系晶核，电弧隐现，威能狂暴。","Nine-Heavens tribulation thunder solidifies into violet crystal.
 An Earth-grade lightning crystal extracted from a Nine-Heavens Thunder Puppet, crackling with volatile arcs."
@@ -5011,6 +5017,7 @@ insight.genji.tooltip,"半步筑基修为圆满后开启常驻养成：
 • Breaking through to Foundation requires any effective Six Dimension ≥ 99 (not required for later realms).
 • Root Base cap accumulates in a pool (30 at Half-Step Foundation; +4 per minor / +8 per mid / +20 per major realm).
 • Before 50% of current cap, Cultivation cost is discounted (down to 20% of base, i.e., 10% upgrade Cultivation); saved cost shifts symmetrically to the 50%–100% refinement range."
+insight.genji.useZhujiPill,用筑基丹（剩 {count}）,Use Foundation Pill ({count} left)
 insight.heavenGate.acceptBtn,采纳新灵根,Adopt New Spirit Root
 insight.heavenGate.acceptConfirmBody,确认采纳当前调配的五行灵根替换原道根？新灵根将正式生效，五行增减与破镜乘区随之确立。,"Adopt this adjusted Five-Element Spirit Root to replace your current one? The new Spirit Root, elemental modifiers, and breakthrough multiplier will take effect immediately."
 insight.heavenGate.acceptConfirmTitle,采纳新灵根,Adopt New Spirit Root

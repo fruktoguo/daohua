@@ -1161,12 +1161,30 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             if (!countElem.TryGetInt32(out count) || count < 1 || count > 1000)
                                 return new PlayerCommandResult(false, "INVALID_PAYLOAD", "根基凝练次数无效。", before);
                         }
+                        var usePill = payload.ValueKind == JsonValueKind.Object
+                            && payload.TryGetProperty("usePill", out var pillElement)
+                            && pillElement.ValueKind == JsonValueKind.True;
+                        var pillKey = new AssetKey(new ItemId(GenjiRules.ZhujiPillItemId));
+                        if (usePill && wallet.Get(pillKey) + 1e-9 < count)
+                            return new PlayerCommandResult(false, "INSUFFICIENT_ITEM", "筑基丹数量不足。", before);
 
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                         {
                             for (var i = 0; i < count; i++)
-                                aggregate.CondenseGenji(gameData.RealmProgression);
+                                aggregate.CondenseGenji(gameData.RealmProgression, usePill);
                         });
+                        if (!usePill) break;
+                        var genjiSnapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
+                        await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
+                            new EconomyTransactionRequest(requestId, $"genji-zhuji-pill:{playerId:D}:{requestId:D}", command,
+                                playerId,
+                                [new Server.Clean.AssetDelta(playerId, GenjiRules.ZhujiPillItemId, string.Empty, -count)],
+                                DateTimeOffset.UtcNow,
+                                JsonSerializer.SerializeToUtf8Bytes(new { count, usePill }),
+                                PersistLedger: false),
+                            CreateReceipt(playerId, requestId, command, payloadHash, genjiSnapshot.StateVersion),
+                            cancellationToken).ConfigureAwait(false);
+                        receiptAlreadyCommitted = true;
                         break;
                     }
                     case var zongmenCommand when zongmenCommand.StartsWith("zongmen.", StringComparison.Ordinal):

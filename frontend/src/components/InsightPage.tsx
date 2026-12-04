@@ -42,6 +42,7 @@ import {
 } from '../game/linggenCalculations'
 import { StatGlyph } from './StatGlyph'
 import { TraitBarItem } from './TraitBarItem'
+import { ItemIcon } from './ItemDisplay'
 
 /** 内视五大核心模块 Tab 标识 */
 type InsightTab = 'roots' | 'foundation' | 'combat' | 'technique' | 'biography' | 'traits'
@@ -72,6 +73,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const [isBreakthroughModalOpen, setIsBreakthroughModalOpen] = useState(false)
   const [isHeavenGateModalOpen, setIsHeavenGateModalOpen] = useState(false)
   const [isGenjiHighlighted, setIsGenjiHighlighted] = useState(false)
+  const [useZhujiPill, setUseZhujiPill] = useState(false)
   const genjiHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
@@ -107,6 +109,15 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       ? state.inventory.reduce((total, item) => item.itemId === 'item.reverse-fate-pill' ? total + item.amount : total, 0)
       : 0,
   )
+  // 筑基丹持有量：根基凝练时可选消耗，仅将本次凝练修为成本降至 20%。
+  const zhujiPillCount = useGameStore(state =>
+    state.inventory.reduce((total, item) => item.itemId === 'item.zhuji-pill' ? total + item.amount : total, 0),
+  )
+  const hasZhujiPill = zhujiPillCount > 0
+
+  useEffect(() => {
+    if (!hasZhujiPill && useZhujiPill) setUseZhujiPill(false)
+  }, [hasZhujiPill, useZhujiPill])
 
   // 境界计算体系 (大境界 · 境界阶段 · 小境界)
   // 入天门后瓶颈 = 配表值 × 灵根乘区（总纲 §7.7.5.1），必须用服务端权威 expToNextLinggen；
@@ -133,11 +144,16 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     [stats.genjiCap, realmLevel],
   )
   const genjiUnlocked = isGenjiUnlocked(realmLevel, stats.genjiUnlocked, genjiPoints, expFull)
-  const genjiNextCost = useMemo(() => {
+  const genjiBaseCost = useMemo(() => {
     if (genjiPoints >= genjiCap) return 0
     if (stats.genjiNextCost && stats.genjiNextCost > 0) return stats.genjiNextCost
     return resolveGenjiCondenseCost(authoritativeExpToNext, genjiPoints, genjiCap)
   }, [stats.genjiNextCost, authoritativeExpToNext, genjiPoints, genjiCap])
+  const genjiPillActive = useZhujiPill && hasZhujiPill
+  const genjiNextCost = useMemo(() => {
+    if (!genjiPillActive) return genjiBaseCost
+    return resolveGenjiCondenseCost(authoritativeExpToNext, genjiPoints, genjiCap, true)
+  }, [genjiPillActive, genjiBaseCost, authoritativeExpToNext, genjiPoints, genjiCap])
   const currentExp = stats.experience ?? 0
   const canCondenseGenji = genjiUnlocked && genjiPoints < genjiCap && genjiNextCost > 0 && currentExp + 1e-9 >= genjiNextCost
   const genjiCostPercent = authoritativeExpToNext > 0 && genjiNextCost > 0
@@ -294,7 +310,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       return
     }
     if (canCondenseGenji) {
-      gameClient.sendCommand('progression.genji', {})
+      gameClient.sendCommand('progression.genji', { usePill: genjiPillActive })
     } else {
       setIsGenjiHighlighted(true)
       if (genjiHighlightTimerRef.current) clearTimeout(genjiHighlightTimerRef.current)
@@ -628,6 +644,17 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                       </div>
                     </div>
                     <div className="insight-genji-actions">
+                      {genjiPoints < genjiCap && hasZhujiPill && (
+                        <label className="insight-genji-pill-toggle">
+                          <input
+                            type="checkbox"
+                            checked={useZhujiPill}
+                            onChange={event => setUseZhujiPill(event.currentTarget.checked)}
+                          />
+                          <ItemIcon itemId="item.zhuji-pill" />
+                          <span>{t('insight.genji.useZhujiPill', { count: zhujiPillCount })}</span>
+                        </label>
+                      )}
                       {genjiPoints < genjiCap ? (
                         <>
                           <div className="insight-genji-cost">
@@ -645,7 +672,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                           {canCondenseGenji ? (
                             <button
                               className="insight-breakthrough-btn insight-genji-btn"
-                              onClick={() => gameClient.sendCommand('progression.genji', {})}
+                              onClick={() => gameClient.sendCommand('progression.genji', { usePill: genjiPillActive })}
                               type="button"
                             >
                               {t('insight.genji.condenseBtn')}

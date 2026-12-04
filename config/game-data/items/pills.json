@@ -322,6 +322,17 @@
     "level": 18
   },
   {
+    "id": "item.zhuji-pill",
+    "name": "筑基丹",
+    "description": "丹蕴厚土，道基自坚。\n凝练根基时消耗 1 枚，本次凝练修为消耗降低 80%。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 3,
+    "sellPrice": 0,
+    "subCategory": "pill",
+    "level": 31
+  },
+  {
     "id": "item.dingshen-incense",
     "name": "定神香",
     "description": "幽香定神，百艺自通。\n凡间匠师采集静心草木精制的盘香，点燃后香烟凝而不散，使人神清气爽、手眼敏捷，百工技艺动作如飞。",

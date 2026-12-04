@@ -10363,6 +10363,30 @@ input[type="checkbox"] {
   flex-wrap: wrap;
 }
 
+.insight-genji-pill-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 1px 6px 1px 3px;
+  border: 1px solid rgba(212, 175, 55, 0.24);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.insight-genji-pill-toggle input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: #d4af37;
+  cursor: pointer;
+}
+
 .insight-genji-cost {
   display: inline-flex;
   align-items: baseline;

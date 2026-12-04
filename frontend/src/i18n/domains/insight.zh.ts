@@ -41,6 +41,7 @@ export const insightZh = {
       costLabel: '凝练消耗',
       costUnit: '修为',
       costRatioHint: '（占本层升级 {percent}%）',
+      useZhujiPill: '用筑基丹（剩 {count}）',
       condenseBtn: '凝练根基',
       condenseInsufficientTip: '当前修为不足（还需 {lack} 修为）',
       capReached: '本境根基已圆满（破境后继续提升上限）',

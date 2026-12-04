@@ -34,6 +34,9 @@ export const GENJI_BASE_EXP_COST_RATIO = 0.5
 /** 0 点起步相对于标准单点成本的最低倍率（20%，即 10% 升级修为） */
 export const GENJI_MIN_RELATIVE_MULTIPLIER = 0.2
 
+/** 筑基丹生效后的本次凝练修为成本倍率（降低 80%，即按 20% 结算） */
+export const GENJI_ZHUJI_PILL_COST_MULTIPLIER = 0.2
+
 /**
  * 计算指定境界等级的累计根基上限（与 `GenjiRules.CalculateCap` 完全一致）。
  */
@@ -100,11 +103,12 @@ export function resolveGenjiCondenseCost(
   expCapWithLinggen: number,
   currentPoints: number,
   maxCap: number,
+  useZhujiPill = false,
 ): number {
   if (!Number.isFinite(expCapWithLinggen) || expCapWithLinggen <= 0) return 0
   const mult = resolveGenjiRelativeMultiplier(currentPoints, maxCap)
   if (mult <= 0) return 0
-  const raw = expCapWithLinggen * GENJI_BASE_EXP_COST_RATIO * mult
+  const raw = expCapWithLinggen * GENJI_BASE_EXP_COST_RATIO * mult * (useZhujiPill ? GENJI_ZHUJI_PILL_COST_MULTIPLIER : 1)
   return Math.max(1, roundAwayFromZero(raw))
 }
 

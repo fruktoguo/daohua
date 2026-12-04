@@ -31,6 +31,47 @@ public sealed class EcsAlchemyFoundationCostTests
         Assert.Equal(HeavenGateRules.HeavenGateRealmLevel, action.Level);
         Assert.Equal(HeavenGateRules.HeavenGateRealmLevel, CraftingRecipeRules.ResolveRequiredRealmLevel(action, catalog));
         Assert.Equal(0, catalog.Actions.Get(new ActionId("alchemy.refine-qi-pill")).FoundationCostRatio);
+
+        var zhujiAction = catalog.Actions.Get(new ActionId("alchemy.refine-zhuji-pill"));
+        Assert.Equal(GenjiRules.ZhujiPillFoundationRatio, zhujiAction.FoundationCostRatio);
+        Assert.Equal(GenjiRules.ZhujiPillRecipeRealmLevel, zhujiAction.Level);
+        Assert.Equal(GenjiRules.ZhujiPillRecipeRealmLevel, CraftingRecipeRules.ResolveRequiredRealmLevel(zhujiAction, catalog));
+        Assert.Contains(zhujiAction.Yields, yield => yield.Kind == ActionYieldKind.Item
+            && yield.Item == new ItemId(GenjiRules.ZhujiPillItemId) && yield.Amount == 1);
+    }
+
+    /// <summary>
+    /// 筑基丹硬门槛：Lv.30 半步筑基即使底蕴充足也不得借生活技艺提前炼制；
+    /// 达到 Lv.31 筑基一层后同一配方可正常产出。
+    /// </summary>
+    [Fact]
+    public async Task ZhujiPillRecipeRequiresFoundationRealmLevel31()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var actionId = new ActionId("alchemy.refine-zhuji-pill");
+        var pillKey = new AssetKey(new ItemId(GenjiRules.ZhujiPillItemId));
+
+        var underLevel = CreatePlayer(catalog);
+        underLevel.Progression.RealmLevel = GenjiRules.GenjiRealmLevel;
+        underLevel.Progression.Foundation = 100_000_000;
+        underLevel.Enqueue(new(actionId, 1), From, catalog.Actions);
+        using var blockedRuntime = new EcsGameRuntime(catalog, From);
+        var blockedId = blockedRuntime.CreatePlayer(underLevel.ExportState());
+        await blockedRuntime.RunPlayerOnceAsync(blockedId, From.AddSeconds(70));
+        var blocked = blockedRuntime.ExportSnapshot(blockedId);
+        Assert.Equal(ActionQueueStatus.Blocked, blocked.State.Actions[0].Status);
+        Assert.Equal(0, blocked.Assets.GetValueOrDefault(pillKey));
+
+        var foundationRealm = CreatePlayer(catalog);
+        foundationRealm.Progression.RealmLevel = GenjiRules.ZhujiPillRecipeRealmLevel;
+        foundationRealm.Progression.Foundation = 100_000_000;
+        foundationRealm.Enqueue(new(actionId, 1), From, catalog.Actions);
+        using var runtime = new EcsGameRuntime(catalog, From);
+        var id = runtime.CreatePlayer(foundationRealm.ExportState());
+        await runtime.RunPlayerOnceAsync(id, From.AddSeconds(70));
+        var snapshot = runtime.ExportSnapshot(id);
+        Assert.Empty(snapshot.State.Actions);
+        Assert.Equal(1, snapshot.Assets.GetValueOrDefault(pillKey));
     }
 
     /// <summary>

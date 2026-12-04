@@ -129,6 +129,31 @@
     ]
   },
   {
+    "id": "alchemy.refine-zhuji-pill",
+    "name": "筑基丹",
+    "description": "以升级所需修为的底蕴凝作筑基灵丹，为凝练根基省下大量修为。",
+    "type": "alchemy",
+    "technique": "alchemy",
+    "level": 31,
+    "durationSeconds": 60,
+    "inputs": {},
+    "foundationCostRatio": 0.5,
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.zhuji-pill",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
+  },
+  {
     "id": "alchemy.refine-shengji-balm",
     "name": "生肌膏",
     "description": "以草木精华配以粗韧狼皮胶熬制，金创敷之肉芽速生。",

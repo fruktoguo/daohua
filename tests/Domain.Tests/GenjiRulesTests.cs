@@ -92,6 +92,34 @@ public sealed class GenjiRulesTests
     }
 
     [Fact]
+    public void ZhujiPillReducesOnlyCurrentCondenseCostToTwentyPercent()
+    {
+        const double expCap = 100_000d;
+        const int points = 0;
+        const int cap = 30;
+        var plainCost = GenjiRules.ResolveCondenseExpCost(expCap, points, cap);
+        var pillCost = GenjiRules.ResolveCondenseExpCost(expCap, points, cap, useZhujiPill: true);
+        Assert.Equal(10_000d, plainCost);
+        Assert.Equal(2_000d, pillCost);
+        Assert.Equal(plainCost * GenjiRules.ZhujiPillCostMultiplier, pillCost);
+
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "筑基丹试炼", DateTimeOffset.UtcNow, Catalog.Fingerprint);
+        player.Progression.HeavenGate.Apply(
+            new LinggenValues(100, 0, 0, 0, 0),
+            new LinggenValues(100, 0, 0, 0, 0),
+            entered: true,
+            rerollCount: 0);
+        player.Progression.RealmLevel = GenjiRules.GenjiRealmLevel;
+        var realmCap = HeavenGateRules.ResolveExpCapWithLinggen(
+            player.Progression.RealmLevel, player.Progression.HeavenGate.EffectiveValues, true, Catalog.RealmProgression);
+        player.Progression.Experience = realmCap;
+        var expected = GenjiRules.ResolveCondenseExpCost(realmCap, 0, GenjiRules.CalculateCap(30), useZhujiPill: true);
+        player.CondenseGenji(Catalog.RealmProgression, useZhujiPill: true);
+        Assert.Equal(realmCap - expected, player.Progression.Experience, 6);
+        Assert.Equal(1, player.Progression.Genji.Points);
+    }
+
+    [Fact]
     public void CondenseAndBreakthrough_EnforcesUnlockFullExpSpendAnd99AttributeGate()
     {
         var realm = Catalog.RealmProgression!;

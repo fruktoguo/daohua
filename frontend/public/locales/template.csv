@@ -2656,6 +2656,8 @@ game.action.alchemy.refine-zhenling-sand.description,"以寒玄铁精配妖兽�
 game.action.alchemy.refine-zhenling-sand.name,"镇灵玄砂",""
 game.action.alchemy.refine-zhixue-powder.description,"研磨凝气草炼制而成的凡品止血散剂，可迅速闭合寻常外伤创口。",""
 game.action.alchemy.refine-zhixue-powder.name,"止血散",""
+game.action.alchemy.refine-zhuji-pill.description,"以升级所需修为的底蕴凝作筑基灵丹，为凝练根基省下大量修为。",""
+game.action.alchemy.refine-zhuji-pill.name,"筑基丹",""
 game.action.combat.hunt-qi-beast.description,"在青云仙山各处搜寻妖兽踪迹，迎战山野灵物与守山妖兽。",""
 game.action.combat.hunt-qi-beast.name,"讨伐 青云仙山",""
 game.action.combat.hunt-trail-beast.description,"在青云古道沿线搜寻凶兽踪迹——驿路苍狼、险栈暗涌、落石巨獠、古关暴猿，步步凶险。",""
@@ -4123,6 +4125,9 @@ game.item.item.zhenyue-formation-disk.label,"镇岳玄阵盘",""
 game.item.item.zhixue-powder.description,"草木凝朱粉，敷之血自宁。
 由草木研磨而成的暗红药粉，药性辛温，微带草木清气。",""
 game.item.item.zhixue-powder.label,"止血散",""
+game.item.item.zhuji-pill.description,"丹蕴厚土，道基自坚。
+凝练根基时消耗 1 枚，本次凝练修为消耗降低 80%。",""
+game.item.item.zhuji-pill.label,"筑基丹",""
 game.item.item.zixiao-thunder-crystal.description,"九霄劫雷凝紫晶，电光流转震神魂。
 九霄雷傀核心处析出的地品雷系晶核，电弧隐现，威能狂暴。",""
 game.item.item.zixiao-thunder-crystal.label,"紫霄雷晶",""
@@ -4625,6 +4630,7 @@ insight.genji.tooltip,"半步筑基修为圆满后开启常驻养成：
 • 突破至筑基期需任意一项有效六维达到 99 点，后续境界不再强制要求；
 • 根基上限保留在累计池中（半步筑基 30 点，后续小境界 +4 / 中境界 +8 / 大境界 +20）；
 • 达到当前上限 50% 前享修为消耗减免（最低为基准的 20%，即 10% 升级修为），省下的修为对称后移至后 50% 精修区间。",""
+insight.genji.useZhujiPill,"用筑基丹（剩 {count}）",""
 insight.heavenGate.acceptBtn,"采纳新灵根",""
 insight.heavenGate.acceptConfirmBody,"确认采纳当前调配的五行灵根替换原道根？新灵根将正式生效，五行增减与破镜乘区随之确立。",""
 insight.heavenGate.acceptConfirmTitle,"采纳新灵根",""

@@ -149,7 +149,7 @@ test('codexFilters: 默认筛选状态为「全部维度不过滤」', () => {
     assert.ok(value === 'all' || value === 0, `默认筛选必须是不做过滤的取值，实际是 ${String(value)}`)
   }
 })
-test('codexFilters: 逆命丹配方解析为 18 级且底蕴配方必须境界达标才解锁', () => {
+test('codexFilters: 逆命丹与筑基丹底蕴配方必须境界达标才解锁', () => {
   const reversePill = actions.find(a => a.id === 'alchemy.refine-reverse-fate-pill')
   assert.ok(reversePill, '配表必须存在逆命丹炼制行动')
   assert.equal(reversePill.level, 18, '逆命丹行动必须显式配置 level: 18')
@@ -157,6 +157,12 @@ test('codexFilters: 逆命丹配方解析为 18 级且底蕴配方必须境界�
   const pillItem = pills.find(it => it.id === 'item.reverse-fate-pill')
   assert.ok(pillItem, '配表必须存在逆命丹道具')
   assert.equal(pillItem.tier, 2, '逆命丹道具必须配置 tier: 2')
+  const zhujiPill = actions.find(a => a.id === 'alchemy.refine-zhuji-pill')
+  assert.ok(zhujiPill, '配表必须存在筑基丹炼制行动')
+  assert.equal(zhujiPill.level, 31, '筑基丹行动必须显式配置 level: 31')
+  const zhujiItem = pills.find(it => it.id === 'item.zhuji-pill')
+  assert.ok(zhujiItem, '配表必须存在筑基丹道具')
+  assert.equal(zhujiItem.tier, 3, '筑基丹道具必须配置 tier: 3')
 
   // 模拟 App.tsx / CodexPage.tsx 中的解锁判定（直读显式 action.level，缺省 1 级）：
   const isUnlocked = (action, realmLevel, techLevel) => {
@@ -173,6 +179,10 @@ test('codexFilters: 逆命丹配方解析为 18 级且底蕴配方必须境界�
 
   // 18 级境界，技艺 0 级也可放行
   assert.equal(isUnlocked(reversePill, 18, 0), true)
+
+  // 30 级半步筑基即使炼丹技艺 40 级也不得提前炼制筑基丹，31 级筑基一层直接放行
+  assert.equal(isUnlocked(zhujiPill, 30, 40), false)
+  assert.equal(isUnlocked(zhujiPill, 31, 0), true)
 })
 
 test('codexFilters: 三大战术阵盘与消耗品配方完整录入图鉴且产出对齐', () => {
@@ -255,7 +265,7 @@ test('制造面板分类隔离：炼丹池绝不混入炼器/阵法/符箓，且
 
   assert.equal(extractions.length, 3, '提炼子类应有草木精华、伴灵精华与雾灵精华')
   assert.equal(combatPills.length, 12, '斗法子类应有止血散、顺气丸、生肌膏、凝气散、黄芽丹、合气丹、回元散、续脉膏、大还丹、玄元丹、培元丹、九转还灵丹')
-  assert.equal(cultivationPills.length, 10, '修炼子类应有引气丹、通脉丹、蕴灵丹、逆命丹、定神香、青灵香、玄冥香、淬灵粉、固灵砂、镇灵玄砂')
+  assert.equal(cultivationPills.length, 11, '修炼子类应有引气丹、通脉丹、蕴灵丹、逆命丹、筑基丹、定神香、青灵香、玄冥香、淬灵粉、固灵砂、镇灵玄砂')
   assert.equal(extractions.length + combatPills.length + cultivationPills.length, alchemyPool.length, '炼丹池三级分类总数应等于炼丹池全量')
 })
 

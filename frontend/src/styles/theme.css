@@ -426,6 +426,11 @@
 :root[data-theme="light"] .insight-genji-bar {
   background: rgba(0, 0, 0, 0.08);
 }
+
+:root[data-theme="light"] .insight-genji-pill-toggle {
+  background: rgba(var(--surface-rgb), 0.42);
+  border-color: rgba(180, 130, 36, 0.28);
+}
 :root[data-theme="light"] .item-reference-compound,
 :root[data-theme="light"] .contribute-list input[type="number"],
 :root[data-theme="light"] .daohua-floating-card-stats {

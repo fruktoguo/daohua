@@ -74,6 +74,88 @@ public sealed class GenjiCommandTests
         Assert.True(doc.RootElement.GetProperty("genjiNextCost").GetDouble() > 0);
     }
 
+    [Fact]
+    public async Task CondenseGenjiWithZhujiPillDebitsOnePillDiscountsCostAndReplaysIdempotently()
+    {
+        var playerId = Guid.NewGuid();
+        var realm = Catalog.RealmProgression!;
+        var cap30 = HeavenGateRules.ResolveExpCapWithLinggen(
+            30, new LinggenValues(100, 0, 0, 0, 0), entered: true, realm);
+        var plainCost = GenjiRules.ResolveCondenseExpCost(cap30, 0, GenjiRules.CalculateCap(30));
+        var pillCost = GenjiRules.ResolveCondenseExpCost(cap30, 0, GenjiRules.CalculateCap(30), useZhujiPill: true);
+        Assert.True(pillCost < plainCost);
+
+        var economy = new RecordingEconomy();
+        await using var runtime = EcsRuntimeFactory.Create(
+            new FakeRepository(playerId, aggregate =>
+            {
+                aggregate.Progression.HeavenGate.Apply(
+                    new LinggenValues(100, 0, 0, 0, 0),
+                    new LinggenValues(100, 0, 0, 0, 0),
+                    entered: true,
+                    rerollCount: 0);
+                aggregate.Progression.RealmLevel = 30;
+                aggregate.Progression.Experience = cap30;
+            }),
+            new PillAssets(playerId, 1),
+            economy,
+            Catalog,
+            TestSimulationClock.Fixed(Epoch),
+            Epoch);
+        await runtime.LoadAsync(playerId);
+
+        var requestId = Guid.NewGuid();
+        var payload = JsonSerializer.SerializeToElement(new { requestId = requestId.ToString("D"), count = 1, usePill = true });
+        var result = await runtime.ExecuteAsync(playerId, "progression.genji", payload, 0, requestId);
+
+        Assert.True(result.Success, $"{result.Code}: {result.Message}");
+        Assert.Equal(1, result.Snapshot.State.Progression.GenjiPoints);
+        Assert.Equal(cap30 - pillCost, result.Snapshot.State.Progression.Experience, 6);
+        Assert.Equal(1, economy.CommitCount);
+        var delta = Assert.Single(economy.LastRequest!.Deltas);
+        Assert.Equal(GenjiRules.ZhujiPillItemId, delta.AssetId);
+        Assert.Equal(-1d, delta.Delta);
+
+        var replay = await runtime.ExecuteAsync(playerId, "progression.genji", payload, 0, requestId);
+        Assert.True(replay.Success);
+        Assert.Equal(1, replay.Snapshot.State.Progression.GenjiPoints);
+        Assert.Equal(result.Snapshot.State.Progression.Experience, replay.Snapshot.State.Progression.Experience, 6);
+        Assert.Equal(1, economy.CommitCount);
+    }
+
+    [Fact]
+    public async Task CondenseGenjiWithZhujiPillWithoutItemIsRejectedBeforeMutation()
+    {
+        var playerId = Guid.NewGuid();
+        var realm = Catalog.RealmProgression!;
+        var cap30 = HeavenGateRules.ResolveExpCapWithLinggen(
+            30, new LinggenValues(100, 0, 0, 0, 0), entered: true, realm);
+        await using var runtime = EcsRuntimeFactory.Create(
+            new FakeRepository(playerId, aggregate =>
+            {
+                aggregate.Progression.HeavenGate.Apply(
+                    new LinggenValues(100, 0, 0, 0, 0),
+                    new LinggenValues(100, 0, 0, 0, 0),
+                    entered: true,
+                    rerollCount: 0);
+                aggregate.Progression.RealmLevel = 30;
+                aggregate.Progression.Experience = cap30;
+            }),
+            new EmptyAssets(),
+            new NoopEconomy(),
+            Catalog,
+            TestSimulationClock.Fixed(Epoch),
+            Epoch);
+        await runtime.LoadAsync(playerId);
+
+        var payload = JsonSerializer.SerializeToElement(new { count = 1, usePill = true });
+        var rejected = await runtime.ExecuteAsync(playerId, "progression.genji", payload, 0, Guid.NewGuid());
+        Assert.False(rejected.Success);
+        Assert.Equal("INSUFFICIENT_ITEM", rejected.Code);
+        Assert.Equal(0, rejected.Snapshot.State.Progression.GenjiPoints);
+        Assert.Equal(cap30, rejected.Snapshot.State.Progression.Experience, 6);
+    }
+
     private sealed class FakeRepository : IPlayerStateRepository
     {
         private readonly PlayerStateBundle _bundle;
@@ -118,5 +200,30 @@ public sealed class GenjiCommandTests
             CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(new EconomyTransactionResult(request.TransactionId, request.IdempotencyKey,
                 true, false, Epoch, request.ResultPayload));
+    }
+
+    /// <summary>只持有一行筑基丹余额的钱包假实现；数量为 0 时等价空钱包。</summary>
+    private sealed class PillAssets(Guid playerId, double quantity) : IAssetBalanceRepository
+    {
+        public ValueTask<IReadOnlyList<AssetBalanceRecord>> LoadBalancesAsync(Guid id,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<AssetBalanceRecord>>(quantity <= 0
+                ? []
+                : [new AssetBalanceRecord(playerId, GenjiRules.ZhujiPillItemId, string.Empty, quantity, 1)]);
+    }
+
+    private sealed class RecordingEconomy : IEconomyTransactionStore
+    {
+        public EconomyTransactionRequest? LastRequest { get; private set; }
+        public int CommitCount { get; private set; }
+
+        public ValueTask<EconomyTransactionResult> CommitAsync(EconomyTransactionRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            LastRequest = request;
+            CommitCount++;
+            return ValueTask.FromResult(new EconomyTransactionResult(request.TransactionId, request.IdempotencyKey,
+                true, false, Epoch, request.ResultPayload));
+        }
     }
 }

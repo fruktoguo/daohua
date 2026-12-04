@@ -61,6 +61,18 @@ public static class GenjiRules
     /// <summary>0 点起步时相对于标准基准成本的最低折扣倍率（20%，即当前境界升级修为的 10%）。</summary>
     public const double MinRelativeCostMultiplier = 0.20;
 
+    /// <summary>筑基丹道具 ID：凝练根基时可选消耗，仅降低本次凝练修为成本。</summary>
+    public const string ZhujiPillItemId = "item.zhuji-pill";
+
+    /// <summary>筑基丹炼制门槛：Lv.31 筑基一层。</summary>
+    public const int ZhujiPillRecipeRealmLevel = 31;
+
+    /// <summary>炼制筑基丹消耗的底蕴比例：按当前升级所需修为折算（50%）。</summary>
+    public const double ZhujiPillFoundationRatio = 0.50;
+
+    /// <summary>使用筑基丹后的本次凝练修为成本倍率（降低 80%，即按 20% 结算）。</summary>
+    public const double ZhujiPillCostMultiplier = 0.20;
+
     /// <summary>是否已到达可接触根基系统的境界（Lv.30 及以上）。</summary>
     public static bool IsGenjiRealm(int realmLevel) => realmLevel >= GenjiRealmLevel;
 
@@ -168,7 +180,9 @@ public static class GenjiRules
     /// <param name="expCapWithLinggen">含灵根乘区的当前境界有效升级修为上限。</param>
     /// <param name="currentPoints">当前已凝练根基点数。</param>
     /// <param name="maxCap">当前境界可达根基上限。</param>
-    public static double ResolveCondenseExpCost(double expCapWithLinggen, int currentPoints, int maxCap)
+    /// <param name="useZhujiPill">是否消耗筑基丹，仅将本次凝练成本降至 20%。</param>
+    public static double ResolveCondenseExpCost(double expCapWithLinggen, int currentPoints, int maxCap,
+        bool useZhujiPill = false)
     {
         if (!double.IsFinite(expCapWithLinggen) || expCapWithLinggen <= 0
             || maxCap <= 0 || currentPoints < 0 || currentPoints >= maxCap)
@@ -176,6 +190,7 @@ public static class GenjiRules
         var baseCost = expCapWithLinggen * BaseExpCostRatio;
         var multiplier = ResolveRelativeCostMultiplier(currentPoints, maxCap);
         if (multiplier <= 0) return 0;
-        return Math.Max(1d, Math.Round(baseCost * multiplier, MidpointRounding.AwayFromZero));
+        var pillMultiplier = useZhujiPill ? ZhujiPillCostMultiplier : 1.0;
+        return Math.Max(1d, Math.Round(baseCost * multiplier * pillMultiplier, MidpointRounding.AwayFromZero));
     }
 }

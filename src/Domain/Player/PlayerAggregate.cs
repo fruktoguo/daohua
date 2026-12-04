@@ -1413,7 +1413,7 @@ public sealed partial class PlayerAggregate
     /// 按前 50% 降费挪至后 50% 的对称守恒曲线扣除当前层修为（非底蕴），根基点数 +1 并标记 Progression 脏。
     /// </summary>
     /// <param name="realm">境界修为配表（不可空，用于计算含灵根乘区的本层升级修为基数）。</param>
-    public void CondenseGenji(Domain.GameData.RealmProgressionCatalog? realm)
+    public void CondenseGenji(Domain.GameData.RealmProgressionCatalog? realm, bool useZhujiPill = false)
     {
         if (!GenjiRules.IsGenjiRealm(Progression.RealmLevel))
             throw new DomainException(DomainErrorCode.Conflict,
@@ -1441,7 +1441,7 @@ public sealed partial class PlayerAggregate
         if (Progression.Genji.Points >= maxCap)
             throw new DomainException(DomainErrorCode.Conflict, "已达当前境界根基上限，突破更高境界后可继续凝练。");
 
-        var cost = GenjiRules.ResolveCondenseExpCost(expCap, Progression.Genji.Points, maxCap);
+        var cost = GenjiRules.ResolveCondenseExpCost(expCap, Progression.Genji.Points, maxCap, useZhujiPill);
         if (cost <= 0)
             throw new DomainException(DomainErrorCode.Conflict, "当前根基消耗无效。");
 
