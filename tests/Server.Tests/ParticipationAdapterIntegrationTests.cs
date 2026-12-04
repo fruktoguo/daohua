@@ -999,6 +999,58 @@ public sealed class ParticipationAdapterIntegrationTests
         Assert.NotEmpty(restoredPublicCard.Equipment ?? []);
     }
 
+    /// <summary>完全隐藏访问配置：配置账号可直接查看完全隐藏配装，但目标开放付费查阅时仍保持原价格边界。</summary>
+    [Fact]
+    public async Task BuildPlayerCardAsync_ConfiguredAccountSeesCompleteHiddenLoadoutButNotPaidInspection()
+    {
+        await using var fixture = await Fixture.CreateAsync(startSession: false);
+        var viewer = fixture.Players[0];
+        var target = fixture.Players[1];
+        var social = await fixture.CreateSocialRuntimeAsync(completelyHiddenLoadoutAccessAccounts: [viewer]);
+
+        await fixture.Adapter.MutateOwnedAsync(target, aggregate =>
+        {
+            aggregate.LearnAbility(new AbilityId("ability.palm-lightning"));
+            aggregate.Loadout.AbilitySlots[0] = new Domain.Player.PlayerAbilitySlot("ability.palm-lightning", 2);
+            aggregate.Loadout.EquippedItemIds.Add(new ItemId("equipment.xuantie-sword"));
+            aggregate.Loadout.Equipment.Add(new Domain.Player.PlayerEquipmentSlot("equipment.xuantie-sword", 0));
+            aggregate.Touch(Domain.Player.PlayerSectionKind.Loadout);
+        });
+        Assert.True((await social.ApplyAsync(target,
+            new Protocol.SocialActionDto(Guid.NewGuid().ToString("D"), Protocol.SocialActions.PartyLeave))).Success);
+
+        // 完全隐藏（价格为 0）：测试夹具中 account_id 与 player_id 相同，命中配置后直接返回完整搭配。
+        await fixture.Adapter.MutateOwnedAsync(target, aggregate => aggregate.SetLoadoutPrivacy(false, 0d));
+        var bypassCard = await social.BuildPlayerCardAsync(
+            viewer,
+            new Protocol.PlayerCardRequestDto(Guid.NewGuid().ToString("D"), target.ToString("D")),
+            viewer);
+        Assert.Null(bypassCard.Error);
+        Assert.False(bypassCard.LoadoutHidden);
+        Assert.NotEmpty(bypassCard.Equipment ?? []);
+        Assert.Contains(bypassCard.AbilitySlots ?? [], slot => slot.AbilityId == "ability.palm-lightning");
+        Assert.Null(bypassCard.LoadoutInspectPrice);
+
+        var unrelatedAccountCard = await social.BuildPlayerCardAsync(
+            viewer,
+            new Protocol.PlayerCardRequestDto(Guid.NewGuid().ToString("D"), target.ToString("D")),
+            Guid.NewGuid());
+        Assert.True(unrelatedAccountCard.LoadoutHidden);
+        Assert.Null(unrelatedAccountCard.Equipment);
+
+        // 付费查阅（价格大于 0）：账号级完全隐藏例外不适用，仍按原价格向访客呈现。
+        await fixture.Adapter.MutateOwnedAsync(target, aggregate => aggregate.SetLoadoutPrivacy(false, 80d));
+        var paidCard = await social.BuildPlayerCardAsync(
+            viewer,
+            new Protocol.PlayerCardRequestDto(Guid.NewGuid().ToString("D"), target.ToString("D")),
+            viewer);
+        Assert.Null(paidCard.Error);
+        Assert.True(paidCard.LoadoutHidden);
+        Assert.Equal(80d, paidCard.LoadoutInspectPrice);
+        Assert.Null(paidCard.Equipment);
+        Assert.Null(paidCard.AbilitySlots);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private Fixture(NpgsqlDataSource source, DateTimeOffset startedAt, Guid[] players, bool owned)
@@ -1112,19 +1164,28 @@ public sealed class ParticipationAdapterIntegrationTests
         }
 
         /// <summary>装配真实社交运行时：完整仲裁链路（开打/散场/成员就绪位常驻）与生产同构。</summary>
-        public async Task<SocialRuntime> CreateSocialRuntimeAsync(IActionParticipationRuntime? participation = null)
+        public async Task<SocialRuntime> CreateSocialRuntimeAsync(
+            IActionParticipationRuntime? participation = null,
+            IReadOnlyList<Guid>? completelyHiddenLoadoutAccessAccounts = null)
         {
-            var options = ServerOptions.From(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            var config = new Dictionary<string, string?>
             {
                 ["Storage:ConnectionString"] = "Host=unused;Database=unused"
-            }).Build());
+            };
+            if (completelyHiddenLoadoutAccessAccounts is not null)
+            {
+                for (var index = 0; index < completelyHiddenLoadoutAccessAccounts.Count; index++)
+                    config[$"Social:CompletelyHiddenLoadoutAccessAccounts:{index}"] = completelyHiddenLoadoutAccessAccounts[index].ToString("D");
+            }
+            var options = ServerOptions.From(new ConfigurationBuilder().AddInMemoryCollection(config).Build());
             var market = new MarketRuntime(new PostgresMarketRepository(Source, options,
                 NullLogger<PostgresMarketRepository>.Instance), options, NullLogger<MarketRuntime>.Instance);
             return await Task.FromResult(new SocialRuntime(Social, Presence,
                 new PartyValuationService(Adapter, Sections, market, Catalog),
                 new ChatRuntime(new PostgresChatRepository(Source), Social, Presence),
                 Catalog, NullLogger<SocialRuntime>.Instance, Adapter, Clock,
-                participation ?? Runtime, Sections, new PostgresAssetRepository(Source)));
+                participation ?? Runtime, Sections, new PostgresAssetRepository(Source),
+                serverOptions: options));
         }
 
         public async Task<Protocol.SocialActionDto> ReadinessAsync(Guid playerId, string action, Guid? presetId = null)

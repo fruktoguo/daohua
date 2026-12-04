@@ -1094,7 +1094,7 @@ public static class WebSocketEndpoint
                         }
                         // 查询应答必达：弹窗加载态等不回可丢帧兜底；错误语义经载荷 error 字段下发。
                         await session.SendJsonAsync(WireMessageType.PlayerCard, envelope.RequestId,
-                            await social.BuildPlayerCardAsync(session.PlayerId, cardRequest, cancellationToken), cancellationToken);
+                            await social.BuildPlayerCardAsync(session.PlayerId, cardRequest, session.AccountId, cancellationToken), cancellationToken);
                         break;
                     case WireMessageType.UnitInspect:
                         if (!handshaken)

@@ -13,6 +13,8 @@
 
 API 使用 `daohua_session` HttpOnly Cookie 认证，服务端从会话声明取得 `player_id`；客户端不能在 URL 或请求体中声明另一个玩家取得权限。内测账号密码长度为 6-24 个字符。ComputeNode 仅接受 `X-Compute-Token` 头（无 `Authorization` 回退）；节点不连接生产数据库、不处理账号和市场写入。
 
+角色名片「完全隐藏」例外的账号集合仅由服务端 `Social:CompletelyHiddenLoadoutAccessAccounts` 启动配置按会话账号 ID 判定；客户端不能声明或变更该权限。该例外不适用于「付费查阅」状态，不减免任何费用，协议与前端均无额外标识。
+
 宗门状态通过鉴权 `GET /api/v1/zongmen` 读取，写入复用 `zongmen.*` 玩家命令；私密节点建筑仅对本宗成员开放。schema v49 新增组织表并启用 `sect` 传音，完整备份/恢复须同时保留组织、节点建筑、聊天和经济流水；驻地角色由主服执行离宗时刻裁决与离线补算，详见[宗门设计](../design/总纲/25-宗门与专属驻地.md)。
 
 完整客户端装配环境执行验证时，由操作者将已安装客户端的模块声明传入 `DAOHUA_LOADTEST_MODULE_DECLARATION`（容量压测）或 `SMOKE_MODULE_DECLARATION`（烟测）；开源环境可留空。验证客户端携带自身 User-Agent，仍经过正常鉴权与接入校验。

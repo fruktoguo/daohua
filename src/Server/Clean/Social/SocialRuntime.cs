@@ -58,6 +58,8 @@ public sealed class SocialRuntime
     private readonly IAssetBalanceRepository? _assetBalances;
     /// <summary>节点公共建筑注册表：开打定格时读取目标节点封魔阵类怪物削弱比并冻结进会话规格。</summary>
     private readonly NodeBuildingRegistry? _nodeBuildings;
+    /// <summary>服务端宿主配置：角色名片隐私例外的账号集合只从此处读取，客户端请求不参与判定。</summary>
+    private readonly ServerOptions? _serverOptions;
     /// <summary>组队讨伐的每队伍裁决门：按需分配并在无引用时回收释放，避免历史解散队伍门闩长期滞留。</summary>
     private readonly RefCountedGateMap<Guid> _partyGates = new();
     /// <summary>实例级通知并发门：跨并发存在感触发共享 4 个实际通知槽位。</summary>
@@ -98,6 +100,7 @@ public sealed class SocialRuntime
     /// <param name="simulationClock">模拟时钟；缺省按环境装配（与玩家运行时同口径）。</param>
     /// <param name="sections">玩家持久化分段仓储（离线成员冻结面板数据源）；为 null 时未装载成员无法定格。</param>
     /// <param name="nodeBuildings">节点公共建筑注册表（目标节点怪物削弱比数据源）；为 null 时会话恒无削弱。</param>
+    /// <param name="serverOptions">服务端宿主配置（角色名片隐私例外账号集合）；为 null 时不启用任何例外。</param>
     public SocialRuntime(
         ISocialRepository repository,
         OnlinePresenceRegistry presence,
@@ -112,10 +115,12 @@ public sealed class SocialRuntime
         IAssetBalanceRepository? assetBalances = null,
         NodeBuildingRegistry? nodeBuildings = null,
         PostgresZongmenRepository? zongmen = null,
-        PostgresGuideRepository? guides = null)
+        PostgresGuideRepository? guides = null,
+        ServerOptions? serverOptions = null)
     {
         _zongmen = zongmen;
         _guides = guides;
+        _serverOptions = serverOptions;
         _repository = repository;
         _presence = presence;
         _valuation = valuation;
@@ -477,15 +482,17 @@ public sealed class SocialRuntime
 
     /// <summary>
     /// 构建队伍成员角色信息卡（总纲 §21.14）：一次按需查询应答，不随社交状态常驻下发。
-    /// 授权边界：仅可查看本人与同队成员；其余返回 <c>error="forbidden"</c>，身份不存在返回 <c>error="not-found"</c>。
+    /// 授权边界：基础名片全域可查；配装对本人、同队成员、公开目标与有效付费查阅者开放。
+    /// 目标处于「完全隐藏」（未开放付费查阅）时，服务端配置账号可直接查看；「付费查阅」不适用该例外。
     /// 数据源：已装载玩家读运行时内存态，未装载玩家读持久化分段真源（与身家估值同一展示口径——
     /// 不投影未消费会话结算）；六维等级经境界修为表服务端派生，与 loadout 分段投影同形。
     /// </summary>
     /// <param name="playerId">请求玩家 ID。</param>
     /// <param name="request">角色信息卡请求（已校验的合法 playerId）。</param>
+    /// <param name="accountId">请求方会话绑定的账号 ID；空值表示不使用账号级例外。</param>
     /// <param name="cancellationToken">取消标记。</param>
     /// <returns>角色信息卡载荷。</returns>
-    public async ValueTask<PlayerCardDto> BuildPlayerCardAsync(Guid playerId, PlayerCardRequestDto request, CancellationToken cancellationToken = default)
+    public async ValueTask<PlayerCardDto> BuildPlayerCardAsync(Guid playerId, PlayerCardRequestDto request, Guid accountId = default, CancellationToken cancellationToken = default)
     {
         if (!Guid.TryParse(request.PlayerId, out var targetId) || targetId == Guid.Empty)
             return new PlayerCardDto(request.RequestId, request.PlayerId ?? string.Empty, Error: "not-found");
@@ -519,7 +526,13 @@ public sealed class SocialRuntime
                     bundle.Identity.DisplayName, bundle.Identity.CreatedAt, _gameData.Fingerprint).ExportState();
         }
 
-        var canViewLoadout = isSelf || isTeammate || state.Settings.PublicLoadoutVisible;
+        var configuredPrice = PlayerSettingsState.NormalizeLoadoutInspectPrice(
+            state.Settings.LoadoutInspectPrice, state.Settings.PublicLoadoutVisible);
+        // 完全隐藏例外只认服务端会话账号与启动配置；目标开放付费查阅时保持原付费边界。
+        var completelyHiddenAccess = configuredPrice <= 0d
+            && accountId != Guid.Empty
+            && _serverOptions?.CompletelyHiddenLoadoutAccessAccounts.Contains(accountId) == true;
+        var canViewLoadout = isSelf || isTeammate || state.Settings.PublicLoadoutVisible || completelyHiddenAccess;
         double? loadoutInspectPrice = null;
         double? loadoutUnlockedUntilUnixSeconds = null;
         if (!canViewLoadout && _guides is not null)
@@ -531,17 +544,12 @@ public sealed class SocialRuntime
                 loadoutUnlockedUntilUnixSeconds = expiresAt.ToUnixTimeMilliseconds() / 1000d;
             }
         }
-        if (!canViewLoadout)
+        if (!canViewLoadout && configuredPrice > 0d)
         {
-            var configuredPrice = PlayerSettingsState.NormalizeLoadoutInspectPrice(
-                state.Settings.LoadoutInspectPrice, state.Settings.PublicLoadoutVisible);
-            if (configuredPrice > 0d)
+            var targetFlags = _guides is null ? null : await _guides.GetPlayerFlagsAsync(targetId, cancellationToken);
+            if (targetFlags is null || !targetFlags.Value.IsBot)
             {
-                var targetFlags = _guides is null ? null : await _guides.GetPlayerFlagsAsync(targetId, cancellationToken);
-                if (targetFlags is null || !targetFlags.Value.IsBot)
-                {
-                    loadoutInspectPrice = configuredPrice;
-                }
+                loadoutInspectPrice = configuredPrice;
             }
         }
         var core = state.Loadout.CoreAttributes;
