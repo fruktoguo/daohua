@@ -1238,14 +1238,17 @@ function triggerFormationReactiveStrike(
           (ally.effectiveStats.spellAttack * 0.5 + 10) *
           percentMultiplier(ally.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
         const strikeElement = resolveDamageElement(ally.stats.traits, CombatElement.Wood)
+        const damageBonusPoints =
+          ally.stats.totalDamageBonusPoints + ally.buffTotal(BuffEffectChannel.DamageBonusPoints)
         const strikeStats: CombatantStats = {
           ...ally.effectiveStats,
           attackPower: rawDamage,
           damageKind: CombatDamageKind.Spell,
           element: strikeElement,
-          totalDamageBonusPoints:
-            ally.stats.totalDamageBonusPoints + ally.buffTotal(BuffEffectChannel.DamageBonusPoints),
+          totalDamageBonusPoints: damageBonusPoints,
         }
+        const unmitigatedTianlei =
+          rawDamage * percentMultiplier(damageBonusPoints, PercentCurveMode.Linear)
         const rawDmg = Math.max(0, resolveStrikeDamage(strikeStats, context.target, false, true))
         if (rawDmg > 0) {
           const settled = applyCombatDamage(encounter, ally, context.target, rawDmg)
@@ -1258,7 +1261,7 @@ function triggerFormationReactiveStrike(
             context.target,
             CombatDamageKind.Spell,
             settled.damage,
-            0,
+            Math.max(0, unmitigatedTianlei - settled.damage),
             strikeElement,
           )
           derivedEvents.push({
@@ -1329,12 +1332,15 @@ function triggerFormationReactiveStrike(
           }
           if (wave) wave.addThreatDelta(ally, settled.damage)
           else ally.threat += settled.damage
+          const unmitigatedXuesha =
+            rawDamage *
+            percentMultiplier(strikeStats.totalDamageBonusPoints, PercentCurveMode.Linear)
           encounter.statsBook?.recordHitUnit(
             ally,
             context.target,
             CombatDamageKind.Physical,
             settled.damage,
-            0,
+            Math.max(0, unmitigatedXuesha - settled.damage),
             strikeElement,
           )
           derivedEvents.push({
@@ -3429,6 +3435,7 @@ export function advanceCombatTo(
   ) {
     encounter.outcome = CombatOutcome.EnemyWon
     encounter.timedOut = true
+    settleWaveEndShields(encounter)
   }
 
   return {

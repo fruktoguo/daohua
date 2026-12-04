@@ -914,7 +914,7 @@ export function activateInstantConsumables(
     if (!item || !item.consumable || item.consumable.isContinuous || item.consumable.durable) {
       continue
     }
-    if (isAbilityTalismanSlot && item.subCategory !== TECHNIQUE_SUBCATEGORY_TALISMAN) {
+    if (isAbilityTalismanSlot && item.displaySubCategory !== TECHNIQUE_SUBCATEGORY_TALISMAN) {
       continue
     }
     const definition = item.consumable
@@ -991,7 +991,7 @@ export function activateInstantConsumables(
         definition.manaCostRatio > 0 ||
         hpRegenRatio > 0 ||
         shieldMaxHpRatio > 0 ||
-        item.subCategory === TECHNIQUE_SUBCATEGORY_TALISMAN)
+        item.displaySubCategory === TECHNIQUE_SUBCATEGORY_TALISMAN)
     ) {
       ensureEvalContext()
     }

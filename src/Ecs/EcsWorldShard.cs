@@ -1253,6 +1253,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     private static void ApplyAggregateState(YuoEntity entity, PlayerAggregate restored, IReadOnlyCollection<AssetBalance> balances)
     {
         var identity = entity.GetOrAddComponent<PlayerIdentityComponent>();
+        identity.DisplayName = restored.DisplayName;
         identity.StateVersion = restored.StateVersion;
         identity.Presence = restored.Presence;
         identity.OfflineSinceAt = restored.OfflineSinceAt;

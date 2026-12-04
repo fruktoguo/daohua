@@ -300,7 +300,7 @@ public sealed class PlayerProgression
     }
 
     /// <summary>分段回滚检查点专用：按备份文档就地恢复全部字段，并把境界修订号写回备份值。</summary>
-    internal void RestoreSnapshot(PlayerProgressionState state, long realmLevelVersion, long traitIdsVersion, long defeatedMonsterIdsVersion, long unlockedTraitsVersion, long stagedEnhancementsVersion, long genjiVersion)
+    internal void RestoreSnapshot(PlayerProgressionState state, long realmLevelVersion, long traitIdsVersion, long defeatedMonsterIdsVersion, long unlockedTraitsVersion, long stagedEnhancementsVersion, long heavenGateVersion, long genjiVersion)
     {
         _realmLevel = state.RealmLevel;
         RealmLevelVersion = realmLevelVersion;
@@ -331,6 +331,7 @@ public sealed class PlayerProgression
         CultivationSeconds = state.CultivationSeconds;
         AgeSeconds = state.AgeSeconds;
         HeavenGate.Apply(state.HeavenGateRolled, state.HeavenGateConfirmed, state.HeavenGateEntered, state.HeavenGateRerollCount);
+        HeavenGate.RestoreVersion(heavenGateVersion);
         Genji.Apply(state.GenjiPoints, state.GenjiUnlocked);
         Genji.RestoreVersion(genjiVersion);
         TiliValue = state.TiliValue;

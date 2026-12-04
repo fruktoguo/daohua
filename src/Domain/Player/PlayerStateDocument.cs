@@ -919,7 +919,7 @@ public sealed partial class PlayerAggregate
         long SectionVersion,
         Domain.Combat.DuelSettings DuelSettingsTuning);
 
-    private sealed record ProgressionCheckpoint(PlayerProgressionState State, long RealmLevelVersion, long TraitIdsVersion, long DefeatedMonsterIdsVersion, long UnlockedTraitsVersion, long StagedEnhancementsVersion, long GenjiVersion);
+    private sealed record ProgressionCheckpoint(PlayerProgressionState State, long RealmLevelVersion, long TraitIdsVersion, long DefeatedMonsterIdsVersion, long UnlockedTraitsVersion, long StagedEnhancementsVersion, long HeavenGateVersion, long GenjiVersion);
     private sealed record WorldCheckpoint(PlayerWorldStateDocument State, long AttributeInputVersion);
     private sealed record CombatCheckpoint(PlayerCombatStateDocument State);
     private sealed record BuffsCheckpoint(ActiveBuff[] Items, long Version);
@@ -993,6 +993,7 @@ public sealed partial class PlayerAggregate
             Progression.DefeatedMonsterIds.Version,
             Progression.UnlockedTraits.Version,
             Progression.StagedEnhancements.Version,
+            Progression.HeavenGate.Version,
             Progression.Genji.Version),
         PlayerSectionKind.World => new WorldCheckpoint(
             new PlayerWorldStateDocument(World.NodeId, World.X, World.Y, World.ExplorationSeed, World.EdgeId, World.EdgeProgress,
@@ -1041,7 +1042,7 @@ public sealed partial class PlayerAggregate
             case PlayerSectionKind.Progression:
             {
                 var data = (ProgressionCheckpoint)checkpoint;
-                Progression.RestoreSnapshot(data.State, data.RealmLevelVersion, data.TraitIdsVersion, data.DefeatedMonsterIdsVersion, data.UnlockedTraitsVersion, data.StagedEnhancementsVersion, data.GenjiVersion);
+                Progression.RestoreSnapshot(data.State, data.RealmLevelVersion, data.TraitIdsVersion, data.DefeatedMonsterIdsVersion, data.UnlockedTraitsVersion, data.StagedEnhancementsVersion, data.HeavenGateVersion, data.GenjiVersion);
                 break;
             }
             case PlayerSectionKind.World:

@@ -142,7 +142,9 @@ public static class CombatTriggerMath
                         DamageKind = CombatDamageKind.Spell,
                         Element = strikeElement
                     };
-                    strikeStats = strikeStats with { TotalDamageBonusPoints = ally.Stats.TotalDamageBonusPoints + ally.BuffTotal(BuffEffectChannel.DamageBonusPoints) };
+                    var damageBonusPoints = ally.Stats.TotalDamageBonusPoints + ally.BuffTotal(BuffEffectChannel.DamageBonusPoints);
+                    strikeStats = strikeStats with { TotalDamageBonusPoints = damageBonusPoints };
+                    var unmitigatedTianlei = rawDamage * PercentValue.Multiplier(damageBonusPoints, PercentCurveMode.Linear);
                     var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, isTalismanOrFormation: true));
                     if (damage > 0)
                     {
@@ -151,7 +153,8 @@ public static class CombatTriggerMath
                         CombatTraitReactions.ApplyRanhun(ally, context.Target, strikeElement, settled.Actual, context.AtSeconds, encounter);
                         if (wave is not null) wave.AddThreatDelta(ally, settled.Damage);
                         else ally.Threat += settled.Damage;
-                        encounter.StatsBook?.RecordHit(ally, context.Target, CombatDamageKind.Spell, settled.Damage, 0);
+                        encounter.StatsBook?.RecordHit(ally, context.Target, CombatDamageKind.Spell,
+                            settled.Damage, Math.Max(0, unmitigatedTianlei - settled.Damage));
                         encounter.ActionRecorder?.RecordDamage(ally, context.Target, DuelRecordEffectKind.FormationStrike,
                             CombatDamageKind.Spell, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
                             "item.tianlei-formation-disk", targetDowned: wasTargetAlive && !CombatDamageSettlement.IsTargetAlive(encounter, context.Target));
@@ -217,7 +220,9 @@ public static class CombatTriggerMath
 
                         if (wave is not null) wave.AddThreatDelta(ally, settled.Damage);
                         else ally.Threat += settled.Damage;
-                        encounter.StatsBook?.RecordHit(ally, context.Target, CombatDamageKind.Physical, settled.Damage, 0);
+                        var unmitigatedXuesha = rawDamage * PercentValue.Multiplier(strikeStats.TotalDamageBonusPoints, PercentCurveMode.Linear);
+                        encounter.StatsBook?.RecordHit(ally, context.Target, CombatDamageKind.Physical,
+                            settled.Damage, Math.Max(0, unmitigatedXuesha - settled.Damage));
                         encounter.ActionRecorder?.RecordDamage(ally, context.Target, DuelRecordEffectKind.FormationStrike,
                             CombatDamageKind.Physical, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
                             "item.xuesha-formation-disk", targetDowned: wasTargetAlive && !CombatDamageSettlement.IsTargetAlive(encounter, context.Target));

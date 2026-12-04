@@ -833,8 +833,10 @@ public static class ProtocolSnapshotMapper
                 ally = FindAllyMirror(expedition.Allies, i);
                 // 镜像缺失时以开打定格初值兜底展示（战斗相位内盟友镜像恒在，搜索相位口径一致）。
                 state = ally?.State ?? new CombatantSnapshot(member.InitialHitpoints, member.InitialManapoints, 0, 0, 0);
-                pendingAbilityId = ally?.PendingAbilityId;
-                pendingDuration = ally?.PendingActionDurationSeconds ?? 0;
+                pendingAbilityId = ally?.PendingAbilityId ?? (expedition.Phase == CombatExpeditionPhase.Combat ? PendingAbilityIdOf(member, state) : null);
+                pendingDuration = ally is { PendingActionDurationSeconds: > 0 }
+                    ? ally.PendingActionDurationSeconds
+                    : (expedition.Phase == CombatExpeditionPhase.Combat ? PendingDurationOf(member, state) : 0);
             }
             // 观察目标命中该成员位才投影属性与装配：冻结面板、功法槽与已穿戴装备均为开打定格的
             // 共享剧本输入，与敌怪同一交付口径（一次性携带，前端按 ally:{playerId} 缓存复用）。
@@ -898,17 +900,21 @@ public static class ProtocolSnapshotMapper
                 ? idElement.GetString()
                 : null;
 
-        /// <summary>本机位动作时长：吟唱按配表毫秒×行动速度乘率，普攻按间隔×攻速×行动速度（与引擎导出公式一致）。</summary>
+        /// <summary>成员动作时长：吟唱按配表毫秒×战内行动速度乘率，普攻按间隔×战内攻速×战内行动速度（与引擎导出公式一致）。</summary>
         static double PendingDurationOf(ActionParticipantSnapshot member, CombatantSnapshot state)
         {
-            var speed = PercentValue.Multiplier(member.Stats.ActionSpeedPoints, PercentCurveMode.NonLinear);
+            var actionSpeedPoints = member.Stats.ActionSpeedPoints
+                + CombatantState.SumBuffEffect(state.Buffs, BuffEffectChannel.ActionSpeedPoints);
+            var speed = PercentValue.Multiplier(actionSpeedPoints, PercentCurveMode.NonLinear);
             if (state.PendingSkillIndex >= 0 && state.PendingSkillIndex < member.Skills.Count
                 && member.Skills[state.PendingSkillIndex].Ability is { } ability
                 && ability.TryGetProperty("castMilliseconds", out var castElement)
                 && castElement.TryGetDouble(out var castMs) && castMs > 0)
                 return castMs / 1000 * speed;
+            var attackSpeedPoints = member.Stats.AttackSpeedPoints
+                + CombatantState.SumBuffEffect(state.Buffs, BuffEffectChannel.AttackSpeedPoints);
             return member.Stats.AttackIntervalSeconds
-                * PercentValue.Multiplier(member.Stats.AttackSpeedPoints, PercentCurveMode.NonLinear) * speed;
+                * PercentValue.Multiplier(attackSpeedPoints, PercentCurveMode.NonLinear) * speed;
         }
     }
 

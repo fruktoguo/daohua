@@ -71,7 +71,7 @@ public sealed class CombatEventSystem : YuoSystem<CombatEncounterComponent>, IUp
     {
         if (!CombatSystemGate.IsActive(encounter)) return;
         using var measurement = RuntimeInstrumentation.MeasureCurrent("ecs.system.run.CombatEventSystem");
-        if (encounter.LastEvents.Count == 0) return;
-        encounter.Entity.GetOrAddComponent<CombatLogComponent>().Events.AddRange(encounter.LastEvents);
+        // 单帧战斗事件已由 EcsActionPipeline.AdvanceCombatStep 消费转译为实时战报流；
+        // 不再向遭遇实体无界追加历史列表，消除长波次与多小时离线推进的堆内存增长。
     }
 }

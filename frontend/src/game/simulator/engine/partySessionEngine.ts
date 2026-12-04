@@ -31,6 +31,7 @@ import {
   CombatOutcome,
   CombatantState,
   CombatEncounterState,
+  sumBuffEffect,
   type AllyMark,
   type CombatAdvanceResult,
   type CombatantSnapshot,
@@ -50,6 +51,7 @@ import {
   AutoUseBar,
   BuffEffectChannel,
   CombatElement,
+  PercentCurveMode,
   SlotGroupAbility,
   SlotGroupGeneral,
   SlotGroupPotion,
@@ -58,6 +60,7 @@ import {
   canEquipTalismanInAbilitySlot,
   mergeBuffExpiry,
   parseBuffEffects,
+  percentMultiplier,
   resolveDamageElement,
   type CombatRespawnPolicy,
 } from './rules.ts'
@@ -254,7 +257,7 @@ export function captureConsumableSlots(
       const item = catalog.items.get(itemIdText)
       if (
         !item ||
-        item.subCategory !== TECHNIQUE_SUBCATEGORY_TALISMAN ||
+        item.displaySubCategory !== TECHNIQUE_SUBCATEGORY_TALISMAN ||
         !item.consumable ||
         item.consumable.isContinuous ||
         item.consumable.durable ||
@@ -757,6 +760,19 @@ export class ActionParticipationSessionEngine {
         }
       } else if (this.pendingConsumableWake(advancedUnix)) {
         this.evaluateConsumableCascade(cursorTicks)
+      }
+      if (
+        this._battle &&
+        this._battle.outcome !== CombatOutcome.Running &&
+        this.action.expedition?.phase === CombatExpeditionPhase.Combat
+      ) {
+        this.advanceBattle(cursorTicks, cursorTicks, 0)
+        if (this._naturalEndReason !== null) {
+          this.flushBattle()
+          this.synchronizeViews()
+          actualEndTicks = cursorTicks
+          break
+        }
       }
       this.flushBattle()
       this.synchronizeViews()
@@ -1738,6 +1754,7 @@ export class ActionParticipationSessionEngine {
       action.expedition = projectExpedition(
         before,
         i,
+        this._spec.members[0],
         this.canonical.state.combatSkills,
         this.canonical.state.combatBuffCarry,
       )
@@ -1830,6 +1847,7 @@ export class ActionParticipationSessionEngine {
       const view = projectExpedition(
         canonical,
         i,
+        this._spec.members[0],
         this.canonical.state.combatSkills,
         this.canonical.state.combatBuffCarry,
       )
@@ -1922,6 +1940,7 @@ function projectSnapshotSources(
 function projectExpedition(
   canonical: SimCombatExpeditionState,
   memberIndex: number,
+  canonicalSpec: ActionParticipantSnapshot,
   canonicalSkills: CombatSkillStateModel,
   canonicalBuffs: CombatBuffCarryState[],
 ): SimCombatExpeditionState {
@@ -1951,6 +1970,39 @@ function projectExpedition(
     },
     memberIndex,
   )
+  const inCombat = canonical.phase === CombatExpeditionPhase.Combat
+  const leaderSkillSlot =
+    inCombat &&
+    previousSelf.pendingSkillIndex >= 0 &&
+    previousSelf.pendingSkillIndex < canonicalSpec.skills.length
+      ? canonicalSpec.skills[previousSelf.pendingSkillIndex]
+      : null
+  const leaderPendingAction =
+    leaderSkillSlot && typeof leaderSkillSlot.ability.id === 'string'
+      ? leaderSkillSlot.ability.id
+      : null
+  const leaderActionSpeed = percentMultiplier(
+    canonicalSpec.stats.actionSpeedPoints +
+      sumBuffEffect(previousSelf.buffs, BuffEffectChannel.ActionSpeedPoints),
+    PercentCurveMode.NonLinear,
+  )
+  let leaderPendingDuration = 0
+  if (inCombat) {
+    if (leaderSkillSlot) {
+      const rawCastMs = leaderSkillSlot.ability.castMilliseconds
+      const castMs = typeof rawCastMs === 'number' && Number.isFinite(rawCastMs) && rawCastMs > 0 ? rawCastMs : 0
+      leaderPendingDuration = (castMs / 1000) * leaderActionSpeed
+    } else {
+      leaderPendingDuration =
+        canonicalSpec.stats.attackIntervalSeconds *
+        percentMultiplier(
+          canonicalSpec.stats.attackSpeedPoints +
+            sumBuffEffect(previousSelf.buffs, BuffEffectChannel.AttackSpeedPoints),
+          PercentCurveMode.NonLinear,
+        ) *
+        leaderActionSpeed
+    }
+  }
   const others = canonical.allies!
     .filter((a) => a.memberIndex !== memberIndex)
     .map((ally) => ({ ...ally, state: projectSnapshotSources(ally.state, memberIndex) }))
@@ -1959,8 +2011,8 @@ function projectExpedition(
     state: previousSelf,
     combatSkills: canonicalSkills,
     combatBuffs: canonicalBuffs,
-    pendingAction: null,
-    pendingActionDurationSeconds: 0,
+    pendingAction: leaderPendingAction,
+    pendingActionDurationSeconds: leaderPendingDuration,
   })
   others.sort((left, right) => left.memberIndex - right.memberIndex)
   const projectedEnemies = canonical.enemies

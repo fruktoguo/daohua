@@ -3577,6 +3577,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             _dirtyAt[playerId].Remove(kind);
         TrackDirty(playerId);
         // 恢复实体即可：宿主已发布快照尚未前移，必须保留其触及分段/属性增量元数据；装载失败也不应创建缓存。
+        if (_attributeRevisions.ContainsKey(playerId))
+            _attributeRevisions[playerId] = ecs.AttributeRevision(playerId);
         ecs.DrainSimulationResult(playerId);
         ecs.DrainSimulationEvents(playerId);
     }

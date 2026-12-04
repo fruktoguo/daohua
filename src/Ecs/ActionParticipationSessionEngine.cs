@@ -399,7 +399,7 @@ public sealed class ActionParticipationSessionEngine
         var settlements = new ActionParticipationMemberSettlement[document.Spec.Members.Count];
         for (var i = 0; i < settlements.Length; i++)
         {
-            var view = ProjectExpedition(expedition, i, document.Skills, document.Buffs);
+            var view = ProjectExpedition(expedition, i, document.Spec.Members[0], document.Skills, document.Buffs);
             var skills = i == 0 ? document.Skills
                 : expedition.Allies!.First(ally => ally.MemberIndex == i).CombatSkills ?? PlayerCombatSkillState.Empty;
             var buffs = i == 0 ? document.Buffs
@@ -520,6 +520,19 @@ public sealed class ActionParticipationSessionEngine
             else if (PendingConsumableWake(ToUnix(cursor)))
             {
                 EvaluateConsumableCascade(cursor);
+            }
+            // 窗口末即时打击符箓清空本波末敌时，同刻执行零预算波次收尾与秘境终局裁决，防止残留非 Running 的 _battle 引发 0ms 空转或漏判通关。
+            if (_battle is { Outcome: not CombatOutcome.Running } && Action.Expedition?.Phase == CombatExpeditionPhase.Combat)
+            {
+                AdvanceBattle(cursor, cursor, 0);
+                if (_naturalEndReason is not null)
+                {
+                    FlushBattle();
+                    SynchronizeViews();
+                    ending = true;
+                    target = cursor;
+                    break;
+                }
             }
             FlushBattle();
             SynchronizeViews();
@@ -1438,7 +1451,7 @@ public sealed class ActionParticipationSessionEngine
         ValidateCheckpoint(document);
         var index = document.Spec.SelfIndexOf(playerId);
         if (index < 0) throw new DomainException(DomainErrorCode.NotFound, "玩家不在会话中。");
-        return ProjectExpedition(document.Expedition!, index, document.Skills, document.Buffs);
+        return ProjectExpedition(document.Expedition!, index, document.Spec.Members[0], document.Skills, document.Buffs);
     }
 
     /// <summary>从检查点累计账本读取成员视角，不恢复或推进战斗。</summary>
@@ -1484,21 +1497,53 @@ public sealed class ActionParticipationSessionEngine
     }
 
     private CombatExpeditionState ProjectExpedition(CombatExpeditionState canonical, int memberIndex)
-        => ProjectExpedition(canonical, memberIndex, Canonical.Combat.Skills, Canonical.Combat.Buffs);
+        => ProjectExpedition(canonical, memberIndex, _spec.Members[0], Canonical.Combat.Skills, Canonical.Combat.Buffs);
 
     private static CombatExpeditionState ProjectExpedition(CombatExpeditionState canonical, int memberIndex,
-        PlayerCombatSkillState canonicalSkills, PlayerCombatBuffState canonicalBuffs)
+        ActionParticipantSnapshot canonicalSpec, PlayerCombatSkillState canonicalSkills, PlayerCombatBuffState canonicalBuffs)
     {
         if (memberIndex == 0) return canonical;
         var self = canonical.Allies!.First(ally => ally.MemberIndex == memberIndex);
         var previousSelf = canonical.PlayerState ?? new CombatantSnapshot(canonical.PlayerHitpoints,
             canonical.PlayerManapoints, canonical.PlayerNextAttackAtSeconds, canonical.PlayerAttackCount,
             canonical.PlayerThreat, RespawnAtSeconds: canonical.PlayerRespawnAtSeconds);
+        var projectedLeader = ProjectSnapshot(previousSelf, memberIndex);
+        var inCombat = canonical.Phase == CombatExpeditionPhase.Combat;
+        var leaderPendingAbility = inCombat
+            && projectedLeader.PendingSkillIndex >= 0 && projectedLeader.PendingSkillIndex < canonicalSpec.Skills.Count
+            && canonicalSpec.Skills[projectedLeader.PendingSkillIndex].Ability.TryGetProperty("id", out var leaderSkillIdEl)
+            ? leaderSkillIdEl.GetString()
+            : null;
+        var leaderActionSpeed = PercentValue.Multiplier(
+            canonicalSpec.Stats.ActionSpeedPoints + CombatantState.SumBuffEffect(projectedLeader.Buffs, BuffEffectChannel.ActionSpeedPoints),
+            PercentCurveMode.NonLinear);
+        double leaderPendingDuration = 0;
+        if (inCombat)
+        {
+            if (projectedLeader.PendingSkillIndex >= 0 && projectedLeader.PendingSkillIndex < canonicalSpec.Skills.Count
+                && canonicalSpec.Skills[projectedLeader.PendingSkillIndex].Ability.TryGetProperty("castMilliseconds", out var castEl)
+                && castEl.TryGetDouble(out var castMs) && castMs > 0)
+            {
+                leaderPendingDuration = castMs / 1000d * leaderActionSpeed;
+            }
+            else
+            {
+                leaderPendingDuration = canonicalSpec.Stats.AttackIntervalSeconds
+                    * PercentValue.Multiplier(
+                        canonicalSpec.Stats.AttackSpeedPoints + CombatantState.SumBuffEffect(projectedLeader.Buffs, BuffEffectChannel.AttackSpeedPoints),
+                        PercentCurveMode.NonLinear)
+                    * leaderActionSpeed;
+            }
+        }
         var others = canonical.Allies!
             .Where(ally => ally.MemberIndex != memberIndex)
             .Select(ally => ally with { State = ProjectSnapshot(ally.State, memberIndex) })
             .ToList();
-        others.Add(new(0, ProjectSnapshot(previousSelf, memberIndex), CombatSkills: canonicalSkills, CombatBuffs: canonicalBuffs));
+        others.Add(new(0, projectedLeader,
+            PendingAbilityId: leaderPendingAbility,
+            PendingActionDurationSeconds: leaderPendingDuration,
+            CombatSkills: canonicalSkills,
+            CombatBuffs: canonicalBuffs));
         others.Sort((left, right) => left.MemberIndex.CompareTo(right.MemberIndex));
         return canonical with
         {
