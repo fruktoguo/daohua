@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Modal } from '../Modal'
 import { Icon } from '../Icon'
 import { FloatingInfoCard, FloatingPopover } from '../FloatingPopover'
-import { resolveLocalizedEntityName } from '../../game/entityNames'
+import { localeParens, resolveLocalizedEntityName } from '../../game/entityNames'
 import { useT } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
 import { useSocialStore } from '../../game/socialStore'
@@ -778,7 +778,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     } catch (err) {
       if (!owns()) return
       const message = err instanceof Error ? err.message : String(err)
-      if (!message.includes('已取消')) {
+      if (!(err instanceof Error && err.name === 'AbortError') && !message.includes('已取消')) {
         setError(message)
         const partial = slots.filter((x): x is SimulatorRunResultDto => x !== undefined)
         if (partial.length > 0) {
@@ -1004,7 +1004,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                 <div className="sim-editor-toolbar">
                   <button type="button" className="sim-btn sim-btn--primary" disabled={running}
                     onClick={() => importSelf().catch(err => { if (err?.name !== 'AbortError') setError(String(err?.message ?? err)) })}>
-                    {t('combat.simulator.importSelf')}（{name}）
+                    {t('combat.simulator.importSelf')}{localeParens(name)}
                   </button>
                   {allyCandidates.length > 0 && (
                     <div className="sim-teammate-import-select">
@@ -1125,10 +1125,10 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                             value={selectedMapId}
                             onChange={e => setSelectedMapId(e.target.value)}
                           >
-                            <option value="all">{t('combat.simulator.regionAll')}（{combatNodes.length}）</option>
+                            <option value="all">{t('combat.simulator.regionAll')}{localeParens(combatNodes.length)}</option>
                             {regionOptions.map(region => (
                               <option key={region.mapId} value={region.mapId}>
-                                {region.mapName}（{region.count}）
+                                {region.mapName}{localeParens(region.count)}
                               </option>
                             ))}
                           </select>

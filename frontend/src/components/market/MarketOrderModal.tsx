@@ -15,6 +15,20 @@ import { useMountedTimeout } from '../../hooks/useMountedTimeout'
 
 /** 挂单单价上限：防止 ×2 步进无限放大导致总价显示失真（服务端仅要求有限正数）。 */
 const MARKET_ORDER_MAX_PRICE = 999_999_999
+const MODAL_BOOK_DEPTH = 20
+
+function selectInstrumentHoldingsKey(
+  inventory: ReadonlyArray<{ itemId: string; variant?: string | null; amount: number }>,
+  itemId: string | null,
+): string {
+  if (!itemId) return ''
+  let key = ''
+  for (const entry of inventory) {
+    if (entry.itemId !== itemId || entry.amount <= 0) continue
+    key += `${key ? '|' : ''}${parseEnhancementVariant(entry.variant)}:${entry.amount}`
+  }
+  return key
+}
 
 
 /** 挂单交易模态弹窗 Props */
@@ -70,7 +84,13 @@ export const MarketOrderModal = memo(function MarketOrderModal({
 }: MarketOrderModalProps): React.JSX.Element | null {
   const t = useT()
   const mountedTimeout = useMountedTimeout()
-  const inventory = useGameStore(state => state.inventory)
+  const targetItemId = open && instrument ? instrument.itemId : null
+  const holdingsKey = useGameStore(state => selectInstrumentHoldingsKey(state.inventory, targetItemId))
+  const spiritAmount = useGameStore(state => (
+    open
+      ? (state.inventory.find(item => item.itemId === 'currency.spirit-stone' && !item.variant)?.amount ?? 0)
+      : 0
+  ))
   const connection = useGameStore(state => state.connection)
   const setNotice = useGameStore(state => state.setNotice)
   const isEquipment = instrument !== null && isEquipmentInstrument(instrument)
@@ -94,22 +114,28 @@ export const MarketOrderModal = memo(function MarketOrderModal({
 
   // 标的各强化等级背包持存列表（用于在表单头提供一键点选芯片）
   const heldLevels = useMemo(() => {
-    if (!instrument || !isEquipment) return []
+    if (!instrument || !holdingsKey) return []
     const counts = new Map<number, number>()
-    for (const item of inventory) {
-      if (item.itemId !== instrument.itemId) continue
-      const lvl = parseEnhancementVariant(item.variant)
-      counts.set(lvl, (counts.get(lvl) ?? 0) + item.amount)
+    for (const part of holdingsKey.split('|')) {
+      const sep = part.indexOf(':')
+      if (sep <= 0) continue
+      const lvl = Number(part.slice(0, sep))
+      const amount = Number(part.slice(sep + 1))
+      if (Number.isFinite(lvl) && Number.isFinite(amount) && amount > 0) {
+        counts.set(lvl, (counts.get(lvl) ?? 0) + amount)
+      }
     }
+    if (!isEquipment) return Array.from(counts.entries()).map(([lvl, amount]) => ({ level: lvl, amount }))
     return Array.from(counts.entries())
       .map(([lvl, amount]) => ({ level: lvl, amount }))
       .sort((a, b) => a.level - b.level)
-  }, [inventory, instrument, isEquipment])
+  }, [holdingsKey, instrument, isEquipment])
 
   // 选定强化等级下的背包持存（数量随选中的强化等级动态读取）
-  const selectedAmount = instrument
-    ? (inventory.find(item => item.itemId === instrument.itemId && parseEnhancementVariant(item.variant) === level)?.amount ?? 0)
-    : 0
+  const selectedAmount = useMemo(
+    () => heldLevels.find(entry => entry.level === level)?.amount ?? 0,
+    [heldLevels, level],
+  )
 
   // 选定强化等级下的已穿戴（含工具）与强化队列锁定件数（用于可卖量扣除）
   const combatEquipment = useGameStore(state => state.combat?.equipment)
@@ -123,7 +149,6 @@ export const MarketOrderModal = memo(function MarketOrderModal({
 
   // 选定强化等级下真正可支配售卖的件数（扣除已穿戴与强化队列锁定）
   const availableAmount = Math.max(0, selectedAmount - occupiedCount)
-  const spiritAmount = inventory.find(item => item.itemId === 'currency.spirit-stone' && !item.variant)?.amount ?? 0
 
   // 该标的（含当前强化等级）已有的活动挂单：命中即禁止再挂新单（买/卖双向都拦）。
   // 与服务端「同一玩家同一标的至多一笔活动挂单」同口径：同 itemId 同 "+N" 变体视为同一标的。
@@ -230,7 +255,8 @@ export const MarketOrderModal = memo(function MarketOrderModal({
 
     setActiveBook(null)
     let cancelled = false
-    fetchMarketBook(instrumentId, level).then(b => {
+    const controller = new AbortController()
+    fetchMarketBook(instrumentId, level, MODAL_BOOK_DEPTH, controller.signal).then(b => {
       if (cancelled) return
       if (b) setActiveBook(b)
       applyDefaultPriceOnce(b ?? null)
@@ -238,7 +264,10 @@ export const MarketOrderModal = memo(function MarketOrderModal({
       if (cancelled) return
       applyDefaultPriceOnce(null)
     })
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [instrumentId, level, open, side])
 
   // 挂单数量会在下方随买卖方向、可售库存与可承受灵石上限统一钳位

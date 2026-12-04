@@ -331,39 +331,25 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
     return amounts
   }, [inventory])
 
-  // 3.1 坊市在售字典 O(1) 映射：从 marketStats 聚合该 itemId 下全部变体（如装备的各强化等级）活动卖单剩余总量
-  const marketOnSaleMap = useMemo(() => {
-    const map = new Map<string, number>()
+  // 3. 单遍扫描 marketStats 同时聚合在售总量、求购总量与基础参考价（避免三次 Object.values 全表遍历）
+  const { marketOnSaleMap, marketBidMap, marketPriceMap } = useMemo(() => {
+    const onSale = new Map<string, number>()
+    const bid = new Map<string, number>()
+    const price = new Map<string, number>()
     for (const stats of Object.values(marketStats)) {
       if (stats.askQuantity > 0) {
-        map.set(stats.itemId, (map.get(stats.itemId) ?? 0) + stats.askQuantity)
+        onSale.set(stats.itemId, (onSale.get(stats.itemId) ?? 0) + stats.askQuantity)
       }
-    }
-    return map
-  }, [marketStats])
-
-  // 3.2 坊市求购字典 O(1) 映射：从 marketStats 聚合该 itemId 下全部变体（如装备的各强化等级）活动买单剩余总量
-  const marketBidMap = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const stats of Object.values(marketStats)) {
       if (stats.bidQuantity > 0) {
-        map.set(stats.itemId, (map.get(stats.itemId) ?? 0) + stats.bidQuantity)
+        bid.set(stats.itemId, (bid.get(stats.itemId) ?? 0) + stats.bidQuantity)
       }
-    }
-    return map
-  }, [marketStats])
-
-  // 3.3 坊市参考价格字典 O(1) 映射：从 marketStats 索引该 itemId 基础 0 级的滑动平均成交价（若无 0 级成交可回退其他等级最低成交价）
-  const marketPriceMap = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const stats of Object.values(marketStats)) {
       if (stats.referencePrice && stats.referencePrice > 0) {
-        if (stats.enhancementLevel === 0 || !map.has(stats.itemId)) {
-          map.set(stats.itemId, stats.referencePrice)
+        if (stats.enhancementLevel === 0 || !price.has(stats.itemId)) {
+          price.set(stats.itemId, stats.referencePrice)
         }
       }
     }
-    return map
+    return { marketOnSaleMap: onSale, marketBidMap: bid, marketPriceMap: price }
   }, [marketStats])
 
   const resetScroll = useCallback(() => {

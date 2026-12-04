@@ -97,9 +97,9 @@ public sealed class PlayerActionQueueCombatReleaseSystem : YuoSystem<PlayerActio
     public override void Run(PlayerActionQueueMutationComponent mutation, PlayerCombatComponent combat)
     {
         var work = mutation.Work;
-        // 推进会话（EcsPlayerActionContext）的遭遇释放由战斗段 Yield 清理点负责，这里只处理命令路径。
-        if (!work.Changed || !work.HeadChanged || combat.EncounterEntityId == 0
-            || work.Player is EcsPlayerActionContext) return;
+        // HeadChanged 仅在队首实例 Guid 实际改变或队列清空时置 true（同实例连刷为 false），
+        // 无论命令路径还是模拟内 PrepareQueue 受阻轮转/插队，均须释放旧队首遗留的遭遇实体。
+        if (!work.Changed || !work.HeadChanged || combat.EncounterEntityId == 0) return;
         mutation.Entity.World.WorldMain.GetComponent<EcsClockComponent>()!.ReleaseCombatBattle!(mutation.Entity);
     }
 }

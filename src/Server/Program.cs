@@ -507,8 +507,9 @@ if (processRole == ServerProcessRole.Api)
     // 数据来自注册表读路径（含惰性完工结算），不落任何玩家分段。
     app.MapGet("/api/v1/world/node-buildings", async (ClaimsPrincipal user, NodeBuildingRegistry nodeBuildings, GameDataCatalog gameData, Server.Clean.Social.PostgresZongmenRepository zongmen, CancellationToken ct) =>
     {
+        if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
         var now = DateTimeOffset.UtcNow;
-        var own = await zongmen.FindForPlayerAsync(Guid.Parse(user.FindFirstValue("player_id")!), ct);
+        var own = await zongmen.FindForPlayerAsync(playerId, ct);
         var index = await nodeBuildings.AllBuildingsAsync(now, ct);
         var nowUnixSeconds = now.ToUnixTimeMilliseconds() / 1000d;
         var result = new Dictionary<string, object[]>(StringComparer.Ordinal);

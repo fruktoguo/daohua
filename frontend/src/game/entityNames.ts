@@ -7,6 +7,16 @@ export function isExternalLocaleActive(): boolean {
   return Boolean(loaded && loaded !== 'zh-CN')
 }
 
+/** 根据当前已加载语言返回键值分隔冒号（中文全角 `：` / 外语半角 `: `） */
+export function localeColon(): string {
+  return isExternalLocaleActive() ? ': ' : '：'
+}
+
+/** 根据当前已加载语言包裹括号文本（中文全角 `（...）` / 外语半角 ` (...)`） */
+export function localeParens(text: string | number): string {
+  return isExternalLocaleActive() ? ` (${text})` : `（${text}）`
+}
+
 // 不把玩家可读的英文名或带点号的名称误判为键；只识别已知词典命名空间。
 const TRANSLATION_KEY = /^(?:app|combat|common|game|insight|market|shop|social)(?:\.[\w-]+){2,}$/
 

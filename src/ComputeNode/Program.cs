@@ -42,10 +42,6 @@ else if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCOR
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 // 配表随 Domain 程序集内嵌装载：节点与主服跑同一 Domain.dll 时指纹天然同源，
 // 无需文件系统配表目录，也不会出现部分文件缺失导致的指纹漂移。
-builder.Services.AddSingleton(GameDataCatalog.LoadEmbedded());
-builder.Services.AddSingleton<DeterministicBatchEngine>();
-builder.Services.AddSingleton<ComputeMetrics>();
-
 // 令牌是节点唯一的安全边界：允许无令牌启动等于把补算接口裸露给任何可达者，宁可启动失败。
 var token = builder.Configuration["ComputeNode:Token"]
             ?? Environment.GetEnvironmentVariable("DAOHUA_COMPUTE_TOKEN");
@@ -63,6 +59,9 @@ var maxConcurrentBatches = Math.Clamp(
     builder.Configuration.GetValue("ComputeNode:MaxConcurrentBatches", Math.Max(1, Environment.ProcessorCount)),
     1,
     64);
+builder.Services.AddSingleton(GameDataCatalog.LoadEmbedded());
+builder.Services.AddSingleton(sp => new DeterministicBatchEngine(sp.GetRequiredService<GameDataCatalog>(), maxConcurrentBatches));
+builder.Services.AddSingleton<ComputeMetrics>();
 // 并发闸：超限时立即以 429 拒绝而非排队——节点可被主服务水平替换，快速失败更利于重试调度。
 // 注册为 DI 单例供调试口与 UpstreamLinkWorker 共用：两侧批次合计不超 MaxConcurrentBatches，
 // 防止调试批次挤爆节点算力。

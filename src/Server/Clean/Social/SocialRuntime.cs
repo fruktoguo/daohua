@@ -914,16 +914,17 @@ public sealed class SocialRuntime
                 var party = await _repository.GetPartyAsync(partyId.Value, cancellationToken);
                 if (party is null) return new SocialOutcome(SocialFailure.NotInParty);
                 var senderName = party.Members.FirstOrDefault(member => member.PlayerId == playerId)?.DisplayName ?? string.Empty;
+                var senderRealmLevel = _players?.TryGetLoaded(playerId)?.State.Progression.RealmLevel ?? 1;
                 var share = await _chat.SendPartyShareAsync(
-                    playerId, senderName, action.Channel, ResolveTargetId(action), party, senderRealmLevel: 1, cancellationToken: cancellationToken);
+                    playerId, senderName, action.Channel, ResolveTargetId(action), party, senderRealmLevel, cancellationToken: cancellationToken);
                 if (share.Status != ChatSendStatus.Ok)
                 {
                     return new SocialOutcome(share.Status == ChatSendStatus.RateLimited
                         ? SocialFailure.RateLimited
                         : SocialFailure.ChannelUnavailable);
                 }
-                // 队伍卡片发言不改变社交状态，但仍回执一帧供前端确认。
-                return SocialOutcome.Ok;
+                // 队伍卡片发言不改变社交状态，回执一帧供前端确认并向目标传音作用域实时广播卡片。
+                return new SocialOutcome(SocialFailure.None, ChatBroadcast: share);
             }
             case SocialActions.PartyLeave:
             {
@@ -1164,63 +1165,74 @@ public sealed class SocialRuntime
 
                     var trio = targetQueue.Take(3).ToArray();
                     targetQueue.RemoveRange(0, 3);
-
-                    if (_players is not null)
+                    var trioSettled = false;
+                    try
                     {
+                        // 凑桌跨三人刷盘与建局托管不得绑定第 3 人连接取消令牌，防止单人闪断把另外两人蒸发为幽灵匹配态。
+                        if (_players is not null)
+                        {
+                            foreach (var pid in trio)
+                                await _players.FlushAsync(pid, force: true, CancellationToken.None);
+                        }
+
+                        var shuffled = trio.ToArray();
+                        for (var s = shuffled.Length - 1; s > 0; s--)
+                        {
+                            var swap = System.Security.Cryptography.RandomNumberGenerator.GetInt32(s + 1);
+                            (shuffled[s], shuffled[swap]) = (shuffled[swap], shuffled[s]);
+                        }
+
+                        var game = DouDiZhuGame.Create(Guid.NewGuid(), tier, shuffled, now);
+                        var created = await _repository.TryCreateDouDiZhuGameAsync(game, CancellationToken.None);
+                        if (created.Created)
+                        {
+                            foreach (var pid in trio)
+                            {
+                                _douDiZhuMatchingTierByPlayer.TryRemove(pid, out _);
+                                startedPlayers.Add(pid);
+                                notifyTargets.Add(pid);
+                            }
+                            trioSettled = true;
+                            continue;
+                        }
+
+                        var invalidSet = new HashSet<Guid>(
+                            (created.InsufficientPlayerIds ?? []).Concat(created.BusyPlayerIds ?? []));
+                        if (invalidSet.Count == 0)
+                            invalidSet.UnionWith(trio);
+                        if (invalidSet.Contains(playerId) && (created.InsufficientPlayerIds?.Contains(playerId) == true))
+                            selfEvictedInsufficient = true;
+
+                        var validRemainders = new List<Guid>(3);
                         foreach (var pid in trio)
-                            await _players.FlushAsync(pid, force: true, cancellationToken);
-                    }
-
-                    var shuffled = trio.ToArray();
-                    for (var s = shuffled.Length - 1; s > 0; s--)
-                    {
-                        var swap = System.Security.Cryptography.RandomNumberGenerator.GetInt32(s + 1);
-                        (shuffled[s], shuffled[swap]) = (shuffled[swap], shuffled[s]);
-                    }
-
-                    var game = DouDiZhuGame.Create(Guid.NewGuid(), tier, shuffled, now);
-                    var created = await _repository.TryCreateDouDiZhuGameAsync(game, cancellationToken);
-                    if (created.Created)
-                    {
-                        foreach (var pid in trio)
                         {
-                            _douDiZhuMatchingTierByPlayer.TryRemove(pid, out _);
-                            startedPlayers.Add(pid);
-                            notifyTargets.Add(pid);
+                            if (invalidSet.Contains(pid))
+                            {
+                                _douDiZhuMatchingTierByPlayer.TryRemove(pid, out _);
+                                notifyTargets.Add(pid);
+                            }
+                            else
+                            {
+                                validRemainders.Add(pid);
+                            }
                         }
-                        continue;
+                        if (validRemainders.Count > 0)
+                            targetQueue.InsertRange(0, validRemainders);
+                        trioSettled = true;
+                        if (targetQueue.Count < 3) break;
                     }
-
-                    var invalidSet = new HashSet<Guid>(
-                        (created.InsufficientPlayerIds ?? []).Concat(created.BusyPlayerIds ?? []));
-                    if (invalidSet.Count == 0)
-                        invalidSet.UnionWith(trio);
-                    if (invalidSet.Contains(playerId) && (created.InsufficientPlayerIds?.Contains(playerId) == true))
-                        selfEvictedInsufficient = true;
-
-                    var validRemainders = new List<Guid>(3);
-                    foreach (var pid in trio)
+                    finally
                     {
-                        if (invalidSet.Contains(pid))
-                        {
-                            _douDiZhuMatchingTierByPlayer.TryRemove(pid, out _);
-                            notifyTargets.Add(pid);
-                        }
-                        else
-                        {
-                            validRemainders.Add(pid);
-                        }
+                        if (!trioSettled)
+                            targetQueue.InsertRange(0, trio);
                     }
-                    if (validRemainders.Count > 0)
-                        targetQueue.InsertRange(0, validRemainders);
-                    if (targetQueue.Count < 3) break;
                 }
 
                 foreach (var peer in targetQueue) notifyTargets.Add(peer);
-                RefreshDouDiZhuQueueSnapshotOwned();
             }
             finally
             {
+                RefreshDouDiZhuQueueSnapshotOwned();
                 _douDiZhuMatchGate.Release();
             }
 

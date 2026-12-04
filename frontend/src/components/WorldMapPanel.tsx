@@ -1284,9 +1284,16 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   // 待中断目标仅在仍在行进时有效；目的地名优先按 wire 字段 travelDestinationNodeId 从地图定义解析
   const stopTravelTarget = activeTravel && activeTravel.entryId === pendingStopTravelId ? activeTravel : null
   const stopTravelDestName = stopTravelTarget?.travelDestinationNodeId
-    ? maps.find(m => m.nodes.some(n => n.nodeId === stopTravelTarget.travelDestinationNodeId))
-        ?.nodes.find(n => n.nodeId === stopTravelTarget.travelDestinationNodeId)?.name
-    : undefined
+    ? resolveLocalizedEntityName(
+        t,
+        'location',
+        stopTravelTarget.travelDestinationNodeId,
+        maps.find(m => m.nodes.some(n => n.nodeId === stopTravelTarget.travelDestinationNodeId))
+          ?.nodes.find(n => n.nodeId === stopTravelTarget.travelDestinationNodeId)?.name,
+      )
+    : (stopTravelTarget
+        ? resolveLocalizedEntityName(t, 'action', stopTravelTarget.actionId, stopTravelTarget.actionName)
+        : undefined)
 
   if (worldIndex.nodes.length === 0) {
     return <div className="world-map-loading">{t('combat.map.loading')}</div>

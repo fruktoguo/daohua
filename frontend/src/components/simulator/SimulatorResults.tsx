@@ -14,7 +14,7 @@ type SimulatorNodeEnvironmentDto = SimulatorEnvironmentDto['nodes'][number]
 import {
   findCombatantInCatalog, resolveCatalogItemMetadata,
 } from '../../game/ids'
-import { resolveAssetName, resolveLocalizedEntityName } from '../../game/entityNames'
+import { isExternalLocaleActive, localeColon, localeParens, resolveAssetName, resolveLocalizedEntityName } from '../../game/entityNames'
 import { formatNumber } from '../../game/format'
 import { getDungeonDifficultyMeta } from '../../game/dungeonRules'
 import { FloatingInfoCard, FloatingPopover } from '../FloatingPopover'
@@ -1239,7 +1239,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                                     )
                                   : <ItemReference itemId={slot.itemId} amount={slot.quantity} className="wasm-sim-asset-inline" />
                                 : `#${slot.slotIndex} —`}
-                              {slot.enabled ? '' : `（${t('combat.simulator.slotDisabled')}）`}
+                              {slot.enabled ? '' : localeParens(t('combat.simulator.slotDisabled'))}
                             </span>
                           )
                         })}
@@ -1410,11 +1410,14 @@ export const SimulatorResults = memo(function SimulatorResults({
                         {' · '}<UnitNumber value={currentValuation.known / currentHours} maxDecimals={1} suffix={t('combat.simulator.result.perHour')} tooltipLabel={t('combat.simulator.compare.valuePerHour')} />
                       </span>
                     )}
-                    <em className="wasm-sim-valuation-note">（{t('combat.simulator.currentMarket')}）</em>
+                    <em className="wasm-sim-valuation-note">{localeParens(t('combat.simulator.currentMarket'))}</em>
                     {currentValuation.unknownIds.length > 0 && (
                       <em className="wasm-sim-valuation-note">
-                        （{t('combat.simulator.unpriced')}：{currentValuation.unknownIds.map(id =>
-                          <ItemReference key={id} itemId={id} className="wasm-sim-asset-inline" />)}）
+                        {isExternalLocaleActive() ? ' (' : '（'}
+                        {t('combat.simulator.unpriced')}{localeColon()}
+                        {currentValuation.unknownIds.map(id =>
+                          <ItemReference key={id} itemId={id} className="wasm-sim-asset-inline" />)}
+                        {isExternalLocaleActive() ? ')' : '）'}
                       </em>
                     )}
                   </span>
@@ -1505,8 +1508,8 @@ export const SimulatorResults = memo(function SimulatorResults({
               <div className="sim-logs-content">
                 <div className="sim-log-stream-header">
                   <span className="sim-log-stream-title">
-                    {t('combat.simulator.result.events')}（{currentMember.events.length}
-                    {currentMember.droppedEventCount > 0 ? ` +${currentMember.droppedEventCount}` : ''}）
+                    {t('combat.simulator.result.events')}
+                    {localeParens(`${currentMember.events.length}${currentMember.droppedEventCount > 0 ? ` +${currentMember.droppedEventCount}` : ''}`)}
                   </span>
                 </div>
                 <div className="sim-log-stream-body">

@@ -1081,6 +1081,8 @@ public static class WebSocketEndpoint
                                 new ErrorDto(SocialErrorCode(socialOutcome.Failure), SocialErrorMessage(socialOutcome.Failure, socialOutcome.Message), envelope.RequestId.ToString("D")), cancellationToken);
                             continue;
                         }
+                        if (socialOutcome.ChatBroadcast is { } chatShare)
+                            BroadcastChat(sessions, chatShare);
                         // 社交操作的成功应答必达：它是发起方唯一的操作确认（StateChanged 广播排除发起方，
                         // 且广播形态在可丢弃清单内），丢失会让客户端永久看不到本次操作结果。
                         await session.SendJsonAsync(WireMessageType.SocialState, envelope.RequestId,

@@ -3,6 +3,7 @@ import { useGameStore } from '../game/gameStore'
 import { selectPartyLoadoutLocked, useSocialStore } from '../game/socialStore'
 import { INVENTORY_GROUP_ORDER, calculateEquipmentSellPrice, calculateInventoryGroupTotalValue, getEquipmentMap, getItemMap, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveEquipmentBaseSellPrice, resolveInventoryGroup, resolveProtectionUnitPrice, type InventoryGroupKey } from '../game/ids'
 import { formatChineseSplitNumber, formatNumber } from '../game/format'
+import { isExternalLocaleActive, localeParens } from '../game/entityNames'
 import { useUncertainAwakening } from '../game/traitAwakeningSettlement'
 import type { CombatEquipmentDefinition, InventoryItem, ItemDefinition } from '../game/types'
 import { useUiStore, type RightColumnTab } from '../uiStore'
@@ -120,9 +121,13 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
               <span className="inventory-group-name">{t(`app.inventoryPanel.group.${group.key}`)}</span>
               <span
                 className="inventory-group-value"
-                title={t('app.inventoryPanel.groupTotalValueExact', { total: formatChineseSplitNumber(group.totalValue, { showDecimals: false }) })}
+                title={t('app.inventoryPanel.groupTotalValueExact', {
+                  total: isExternalLocaleActive()
+                    ? formatNumber(group.totalValue, { showDecimals: false })
+                    : formatChineseSplitNumber(group.totalValue, { showDecimals: false }),
+                })}
               >
-                （{t('app.inventoryPanel.groupTotalValue', { total: formatNumber(group.totalValue, { showDecimals: false }) })}）
+                {localeParens(t('app.inventoryPanel.groupTotalValue', { total: formatNumber(group.totalValue, { showDecimals: false }) }))}
               </span>
             </span>
             <span className="inventory-group-count">{group.list.length}</span>

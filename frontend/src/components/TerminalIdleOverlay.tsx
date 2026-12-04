@@ -1254,7 +1254,7 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
                         ? humanizeEntityId(y.itemId, y.itemId)
                         : (findItemInCatalog(items, y.itemId)?.name
                           ?? findEquipmentInCatalog(equipment, y.itemId)?.name
-                          ?? y.itemId)
+                          ?? resolveAssetName(t, y.itemId))
                       return (
                         <tr key={y.itemId} className={idx === 0 ? 'is-highlight' : undefined}>
                           <td>{itemName}</td>

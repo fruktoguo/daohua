@@ -13,13 +13,32 @@ namespace DaoHua.ComputeNode;
 ///    资产增量随结果回传，由主服在结果落库事务内经既有经济事务原子入账——
 ///    节点不创造第二套资产协议，也不直接写余额。
 /// </summary>
-public sealed class DeterministicBatchEngine(GameDataCatalog gameData) : IDisposable
+public sealed class DeterministicBatchEngine : IDisposable
 {
-    /// <summary>共享的无网络、无存储确定性补算执行器。</summary>
-    private readonly DeterministicCatchUpEngine _engine = new(gameData);
+    private readonly System.Threading.Channels.Channel<DeterministicCatchUpEngine> _pool;
+    private readonly DeterministicCatchUpEngine[] _instances;
+
+    /// <summary>按节点并发上限池化独立 ECS 执行分片，避免多路批次在单分片信号量上串行排队。</summary>
+    public DeterministicBatchEngine(GameDataCatalog gameData, int concurrency = 1)
+    {
+        var count = Math.Clamp(concurrency, 1, 64);
+        _pool = System.Threading.Channels.Channel.CreateBounded<DeterministicCatchUpEngine>(count);
+        _instances = new DeterministicCatchUpEngine[count];
+        for (var i = 0; i < count; i++)
+        {
+            var engine = new DeterministicCatchUpEngine(gameData);
+            _instances[i] = engine;
+            _pool.Writer.TryWrite(engine);
+        }
+    }
 
     /// <summary>释放跨任务复用的独立 ECS 执行环境。</summary>
-    public void Dispose() => _engine.Dispose();
+    public void Dispose()
+    {
+        _pool.Writer.TryComplete();
+        for (var i = 0; i < _instances.Length; i++)
+            _instances[i].Dispose();
+    }
 
     /// <summary>
     /// 对单个离线任务执行确定性时间快进推演。
@@ -92,7 +111,16 @@ public sealed class DeterministicBatchEngine(GameDataCatalog gameData) : IDispos
             ? rows.Select(row => new AssetBalance(
                 new PlayerId(job.PlayerId), new AssetKey(new ItemId(row.AssetId), row.Variant ?? ""), row.Quantity, row.Version)).ToArray()
             : null;
-        var result = await _engine.AdvanceAsync(bundle, balances, target, stamp, cancellationToken).ConfigureAwait(false);
+        var engine = await _pool.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        DeterministicCatchUpResult result;
+        try
+        {
+            result = await engine.AdvanceAsync(bundle, balances, target, stamp, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _pool.Writer.TryWrite(engine);
+        }
 
         var output = new List<SectionPayload>(result.Sections.Count);
         long outputBytes = 0;

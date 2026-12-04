@@ -57,6 +57,12 @@ interface PendingCall {
   reject: (error: Error) => void
 }
 
+function createSimulatorCancelError(): Error {
+  const error = new Error('战斗预演已取消。')
+  error.name = 'AbortError'
+  return error
+}
+
 export function createSimulatorBridge(
   workerUrl?: string | URL,
 ): SimulatorBridge {
@@ -142,7 +148,7 @@ export function createSimulatorBridge(
 
   const call = async (op: string, payload?: string): Promise<string> => {
     const instance = await ensureWorker()
-    if (readyWorker !== instance) throw new Error('战斗预演已取消。')
+    if (readyWorker !== instance) throw createSimulatorCancelError()
     const id = ++sequence
     return new Promise<string>((resolve, reject) => {
       pending.set(id, { resolve, reject })
@@ -180,7 +186,7 @@ export function createSimulatorBridge(
     createDefaultProfile: () => call('createDefaultProfile'),
     resolveProfiles: (requestJson) => call('resolveProfiles', requestJson),
     run: (requestJson) => call('run', requestJson),
-    cancelAll: () => teardown(new Error('战斗预演已取消。'), generation),
+    cancelAll: () => teardown(createSimulatorCancelError(), generation),
   }
 }
 
@@ -241,7 +247,7 @@ export function runSimulatorBatch(
 
     try {
       await Promise.all(bridges.map(runWorkerLoop))
-      if (cancelled) throw new Error('战斗预演已取消。')
+      if (cancelled) throw createSimulatorCancelError()
       if (firstError !== null) throw firstError
       return outputs
     } finally {

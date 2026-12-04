@@ -68,7 +68,9 @@ public sealed class MailRuntime(
     {
         var now = DateTimeOffset.UtcNow;
         var broadcasts = await GetActiveBroadcastsAsync(ct).ConfigureAwait(false);
-        return await repository.GetDetailAndMarkReadAsync(playerId, mailKey, broadcasts, now, ct).ConfigureAwait(false);
+        var result = await repository.GetDetailAndMarkReadAsync(playerId, mailKey, broadcasts, now, ct).ConfigureAwait(false);
+        PushSummaryToSession(playerId, result.Summary);
+        return result;
     }
 
     /// <summary>显式标记单封邮件为已读。</summary>
@@ -76,7 +78,9 @@ public sealed class MailRuntime(
     {
         var now = DateTimeOffset.UtcNow;
         var broadcasts = await GetActiveBroadcastsAsync(ct).ConfigureAwait(false);
-        return await repository.MarkReadAsync(playerId, mailKey, broadcasts, now, ct).ConfigureAwait(false);
+        var result = await repository.MarkReadAsync(playerId, mailKey, broadcasts, now, ct).ConfigureAwait(false);
+        PushSummaryToSession(playerId, result.Summary);
+        return result;
     }
 
     /// <summary>领取单封邮件附件，成功后热刷新在线玩家 ECS 钱包并推送红点摘要。</summary>

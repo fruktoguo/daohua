@@ -130,6 +130,7 @@ public sealed class ChatRuntime
         var scopeKey = await ResolveScopeAsync(channel, senderId, targetId, cancellationToken);
         if (scopeKey is null) return new ChatSendOutcome(ChatSendStatus.ChannelUnavailable);
 
+        senderName = ZongmenRules.DisplayName(senderName, _zongmen is null ? null : await _zongmen.PrefixAsync(senderId, cancellationToken));
         var link = new PartyLinkRecord(
             party.PartyId, party.Profile.Name, party.Profile.ActivityKind,
             party.Profile.NodeId, party.Profile.MinValuation, party.Members.Count);

@@ -14,7 +14,7 @@ import {
   getRootPointsForExp,
 } from '../../game/combatConstants'
 import { describeAbility, describeCombatTrigger, formatNumber } from '../../game/format'
-import { resolveAssetName, resolveLocalizedEntityName } from '../../game/entityNames'
+import { localeParens, resolveAssetName, resolveLocalizedEntityName } from '../../game/entityNames'
 import { resolveCatalogItemMetadata, resolveItemCategoryLabel } from '../../game/ids'
 import { resolveItemIconUrl } from '../../game/itemIcons'
 import type {
@@ -628,7 +628,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
           <div className="sim-stats-category-block">
             <div className="wasm-sim-section-head">
               <h5 className="sim-stats-category-title">
-                {t('combat.simulator.equippedTraits')}（{traitCost}/{traitCapacity}）
+                {t('combat.simulator.equippedTraits')}{localeParens(`${traitCost}/${traitCapacity}`)}
               </h5>
               <FloatingPopover
                 open={traitPickerOpen}

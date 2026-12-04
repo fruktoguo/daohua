@@ -204,3 +204,54 @@
 - **唯一推荐方案**：
   - 瞬发直伤符箓造成实际直伤后统一对齐普攻/主动技能直伤口径：更新 `LastDirectDamageAtSeconds` 并在物理直伤结算后调用 `ConsumeJianyiAfterDirectDamage`。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 11. `[GA-PEND-011]` `secret_art.convert`（残卷推演合书）混入公开墙钟毫秒时间戳，可被脚本暂停微调刷出 100% 合书率
+
+- **首次检出轮次**：2026-12-05 第 12 轮（4 路并行）
+- **类别**：安全防作弊 / 随机源确定性与存档结构裁定
+- **精确位置**：
+  - `src/Ecs/Systems/ActionExecutionRules.Timed.cs:1281-1289`
+  - `src/Domain/Player/SecretArtRules.cs:49-55`
+- **现象与量化影响**：
+  - 装备强化与化灵均使用与墙钟无关的 `DeterministicRoll.Next(seed, 0, completedRepeats, channel)`，唯独 `secret_art.convert` 使用 `SHA256($"{action.Id:D}:{action.CompletedRepeats}:{target.ToUnixTimeMilliseconds()}")`。由于 `action.Id`、`CompletedRepeats` 与结算时刻对客户端公开且无服务端私有盐，外部脚本可本地穷举未来毫秒并通过 `queue.pause` / `resume` 微调 `target`，将标称 `5%` 的秘籍合成率刷成 `100%`（若仅去掉时间戳而不引入服务端私有盐，因 `action.Id` 公开且轮末才扣残卷，仍可通过读条中途取消重排刷首轮种子）。
+- **需二次确认原因**：
+  - 彻底根治需在服务端存档头或角色表引入不向客户端下发的私有随机盐（涉及数据库/持久化字段扩展或服务端密钥派生约定）。
+- **唯一推荐方案**：
+  - 以服务端环境变量 HMAC 密钥（或 `game.player_state_heads` 私有随机种子列）对 `(playerId, action.Id, completedRepeats)` 计算 HMAC-SHA256 替代墙钟毫秒哈希，既保持离线补算确定性，又令客户端无法本地预计算任何轮次结果。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 12. `[GA-PEND-012]` `NodeBuildings.SpeedRatioFor` 低等级采集建筑直接覆盖高等级探索建筑引发反向减速
+
+- **首次检出轮次**：2026-12-05 第 12 轮（4 路并行）
+- **类别**：节点/宗门建筑数值公式语义
+- **精确位置**：
+  - `src/Domain/World/NodeBuildings.cs:75, 88`
+- **现象与量化影响**：
+  - `SpeedRatioFor` 对 `"gathering"` 技艺与无技艺纯探索行动（`ActionKind.Exploration`）均写为 `GatheringSpeedRatio > 0 ? GatheringSpeedRatio : ExplorationSpeedRatio`。当某节点已有高等级探索建筑（如 `+20%`），后续新建 1 级采集建筑（如 `+5%`）后，`GatheringSpeedRatio > 0` 成立，导致采集与纯探索行动加速均从 `+20%` 跌落至 `+5%`。
+- **需二次确认原因**：
+  - 修改建筑加速叠算/保高口径直接影响全图公共建筑与宗门建筑的实际产出速率。
+- **唯一推荐方案**：
+  - `"gathering"` 分支改为 `Math.Max(GatheringSpeedRatio, ExplorationSpeedRatio)` 保高不降，第 `88` 行无技艺纯探索行动改为仅读取 `ExplorationSpeedRatio`。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 13. `[GA-PEND-013]` 追忆秘境单波 `600s` 战斗超时判负机制在前端模拟器与后端权威引擎间分叉
+
+- **首次检出轮次**：2026-12-05 第 12 轮（4 路并行）
+- **类别**：追忆秘境战斗规则 / 双端同构裁定
+- **精确位置**：
+  - `frontend/src/game/simulator/engine/rules.ts:296`（`DUNGEON_WAVE_TIMEOUT_SECONDS = 600.0`）
+  - `frontend/src/game/simulator/engine/combatActionRules.ts:916, 1132, 2002`
+  - `src/Ecs/Systems/CombatActionRules.cs:528-565`
+- **现象与量化影响**：
+  - 前端模拟器对追忆秘境单波强制注入 `600s` 超时判负，而后端 ECS 生产引擎对追忆秘境无单波超时上限：高坦低攻流派单波超过 10 分钟时，模拟器预测通关率为 `0%`，真服却可磨死通关（或遭遇高回血怪陷入无限卡波）。
+- **需二次确认原因**：
+  - 为真服补齐 `600s` 超时或移除模拟器超时均会直接改变龟甲续航流在追忆秘境中的胜负判定。
+- **唯一推荐方案**：
+  - 后端 `CombatActionRules` 同步实装追忆秘境单波 `600s` 超时判负，既消除高回血怪死锁风险，也与模拟器预测 1:1 对齐。
+- **用户裁定批注**：`[待决定]`

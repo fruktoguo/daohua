@@ -18,6 +18,18 @@ interface MarketEnhancementRowData {
   bestBid: number | null
 }
 
+function selectInstrumentHoldingsKey(
+  inventory: ReadonlyArray<{ itemId: string; variant?: string | null; amount: number }>,
+  itemId: string,
+): string {
+  let key = ''
+  for (const entry of inventory) {
+    if (entry.itemId !== itemId || entry.amount <= 0) continue
+    key += `${key ? '|' : ''}${parseEnhancementVariant(entry.variant)}:${entry.amount}`
+  }
+  return key
+}
+
 /** 单个强化等级行情行 Props */
 interface MarketEnhancementRowProps extends MarketEnhancementRowData {
   /** 交易标的（装备） */
@@ -154,18 +166,23 @@ export const MarketEnhancementPicker = memo(function MarketEnhancementPicker({
   onViewBook,
 }: MarketEnhancementPickerProps): React.JSX.Element {
   const t = useT()
-  const inventory = useGameStore(state => state.inventory)
+  const holdingsKey = useGameStore(state => selectInstrumentHoldingsKey(state.inventory, instrument.itemId))
 
   // 该标的各强化等级钱包变体行持有量索引（"+N" → 等级 → 数量），行渲染 O(1) 查询。
   const heldByLevel = useMemo(() => {
     const map = new Map<number, number>()
-    for (const entry of inventory) {
-      if (entry.itemId !== instrument.itemId) continue
-      const level = parseEnhancementVariant(entry.variant)
-      map.set(level, (map.get(level) ?? 0) + entry.amount)
+    if (!holdingsKey) return map
+    for (const part of holdingsKey.split('|')) {
+      const sep = part.indexOf(':')
+      if (sep <= 0) continue
+      const level = Number(part.slice(0, sep))
+      const amount = Number(part.slice(sep + 1))
+      if (Number.isFinite(level) && Number.isFinite(amount) && amount > 0) {
+        map.set(level, (map.get(level) ?? 0) + amount)
+      }
     }
     return map
-  }, [inventory, instrument.itemId])
+  }, [holdingsKey])
 
   // 展示等级集合：市场上已有挂单的等级 + 玩家持有的强化等级 + 基础 0 级（常驻展示）。
   // 即使某等级全服尚无任何挂单，只要玩家持有该变体，也必须展示行并提供出售入口。

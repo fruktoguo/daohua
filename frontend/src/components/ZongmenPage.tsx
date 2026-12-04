@@ -2,7 +2,7 @@ import { useLogUnreadStore } from '../logging/logUnreadStore'
 import { memo, useMemo, useState } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { resolveWorldLocationName } from '../game/ids'
-import { resolveLocalizedEntityName } from '../game/entityNames'
+import { localeColon, resolveLocalizedEntityName } from '../game/entityNames'
 import { useZongmenStore } from '../game/zongmenStore'
 import { useT } from '../i18n'
 import { useUiStore } from '../uiStore'
@@ -402,16 +402,20 @@ const ZongmenBuildingsSection = memo(function ZongmenBuildingsSection({
   currentNodeId: string
 }): React.JSX.Element {
   const t = useT()
-  const world = useGameStore(state => state.world)
+  const hallLevel = useGameStore(
+    state => state.world.nodeBuildings?.find(b => b.entityId === 'building.zongmen-dadian')?.level,
+  )
+  const hallTargetLevel = useGameStore(
+    state => state.world.nodeBuildings?.find(b => b.entityId === 'building.zongmen-dadian')?.targetLevel,
+  )
   const buildingCatalog = useGameStore(state => state.buildings)
   const [detailOpen, setDetailOpen] = useState(false)
   const atResidence = currentNodeId === own.nodeId
 
   const hallDef = buildingCatalog.find(d => d.buildingId === 'building.zongmen-dadian')
-  const hallBuilding = (world.nodeBuildings ?? []).find(b => b.entityId === 'building.zongmen-dadian')
-  const effectiveLevel = hallBuilding?.level ?? own.hallLevel
-  const isUpgrading = (hallBuilding?.targetLevel ?? 0) > effectiveLevel
-  const targetLevel = isUpgrading ? (hallBuilding?.targetLevel ?? effectiveLevel + 1) : effectiveLevel + 1
+  const effectiveLevel = hallLevel ?? own.hallLevel
+  const isUpgrading = (hallTargetLevel ?? 0) > effectiveLevel
+  const targetLevel = isUpgrading ? (hallTargetLevel ?? effectiveLevel + 1) : effectiveLevel + 1
   const iconUrl = resolveBuildingIconUrl('building.zongmen-dadian')
   const buildingName = hallDef?.name ?? t('social.zongmen.hallBuildingName')
   const buildingEffect = hallDef?.effect ?? t('social.zongmen.hallBonusDesc')
@@ -528,7 +532,7 @@ const ZongmenBuildingsSection = memo(function ZongmenBuildingsSection({
               <h4 className="building-section-title">{t('combat.nearby.buildingSectionInfo')}</h4>
               <p className="building-desc">{hallDef?.description ?? ''}</p>
               <div className="building-bonuses-current">
-                <span className="building-bonus-title">{t('combat.nearby.buildingCurrentBonus')}：</span>
+                <span className="building-bonus-title">{t('combat.nearby.buildingCurrentBonus')}{localeColon()}</span>
                 <span className="building-bonus-pill pill-tone--jade">
                   <span className="capsule-label">{t('social.zongmen.scale')}</span>
                   <span className="underlined-value">{t('social.zongmen.capacityPeople', { count: own.capacity })}</span>
@@ -878,7 +882,7 @@ export const ZongmenPage = memo(function ZongmenPage(): React.JSX.Element {
     const matched = nodes.find(node => node.nodeId === id)
     return resolveLocalizedEntityName(t, 'location', id, matched?.name)
   }
-  const currentNodeName = currentNodeId ? locationName(currentNodeId) : (world?.locationName ?? '')
+  const currentNodeName = currentNodeId ? locationName(currentNodeId) : (world ? resolveWorldLocationName(world) : '')
   const ask = (title: string, description: string, action: () => void): void => setConfirm({ title, description, action })
 
   return (

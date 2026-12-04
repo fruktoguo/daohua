@@ -1,6 +1,6 @@
 import '../styles/guide.css'
 import { memo, useCallback, useMemo, useState } from 'react'
-import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
+import { localeColon, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { calculateRealmInfo, getRootCumulativeExpForLevel, hitpointRegenLadderMultiplier } from '../game/combatConstants'
 import { hasUnknownStaticTrait, resolveCatalogEquippedTraitViews } from '../game/traitCatalog'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
@@ -321,7 +321,7 @@ const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCard
             </div>
             <ValuationHoverTarget breakdown={card.valuationBreakdown} valuation={card.valuation}>
               <div className="player-card-hero-valuation" style={{ cursor: 'help' }}>
-                <span className="player-card-stat-label">{t('social.card.valuation')}：</span>
+                <span className="player-card-stat-label">{t('social.card.valuation')}{localeColon()}</span>
                 <strong className="player-card-stat-value tone-gold">{formatValuation(card.valuation)}</strong>
               </div>
             </ValuationHoverTarget>

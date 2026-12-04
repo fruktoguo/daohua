@@ -300,7 +300,7 @@ export function createCombatSearchState(
   const duration = dungeon
     ? phase === CombatExpeditionPhase.InitialSearch
       ? DUNGEON_INITIAL_SEARCH_SECONDS
-      : dungeon.waveRestSeconds
+      : Math.max(1.0, dungeon.waveRestSeconds)
     : phase === CombatExpeditionPhase.InitialSearch
       ? encounter.searchSeconds
       : encounter.respawnSeconds *
@@ -2047,6 +2047,20 @@ export function completeCombatAdvanceCore(
           : player.state.maxManapoints
         player.state.combatSkills = createEmptyCombatSkillState()
         player.state.combatBuffCarry = []
+        player.state.talismanCooldowns = {}
+        let clearedSlotCooldown = false
+        for (let i = 0; i < player.state.autoUseSlots.length; i += 1) {
+          if (player.state.autoUseSlots[i].cooldownUntilUnixSeconds !== 0) {
+            player.state.autoUseSlots[i] = {
+              ...player.state.autoUseSlots[i],
+              cooldownUntilUnixSeconds: 0,
+            }
+            clearedSlotCooldown = true
+          }
+        }
+        if (clearedSlotCooldown) {
+          player.markDirty(PlayerSectionKind.Settings)
+        }
         player.markDirty(PlayerSectionKind.Combat)
         const nextRunSearch = createCombatSearchState(
           player,

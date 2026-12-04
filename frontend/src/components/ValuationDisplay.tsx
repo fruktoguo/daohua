@@ -2,6 +2,7 @@ import React, { memo } from 'react'
 import { FloatingTooltip } from './FloatingPopover'
 import type { ValuationBreakdownDto } from '../network/protocol'
 import { formatValuation } from '../game/format'
+import { localeColon } from '../game/entityNames'
 import { useT } from '../i18n'
 
 export interface ValuationHoverTargetProps {
@@ -114,7 +115,7 @@ export const ValuationDisplay = memo(function ValuationDisplay({
   placement = 'top',
 }: ValuationDisplayProps): React.JSX.Element {
   const t = useT()
-  const label = prefix ?? `${t('social.card.valuation')}：`
+  const label = prefix ?? `${t('social.card.valuation')}${localeColon()}`
 
   return (
     <ValuationHoverTarget breakdown={breakdown} placement={placement} valuation={valuation}>

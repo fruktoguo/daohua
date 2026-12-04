@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { formatNumber } from '../../game/format'
 import { UnitNumber } from '../UnitNumber'
 import { useT } from '../../i18n'
@@ -6,6 +6,9 @@ import type { MarketBook, MarketLevel, MarketOrder } from '../../game/types'
 
 /** 盘口深度默认占位行数（确保盘口高度规整不跳动） */
 const BOOK_PLACEHOLDER_ROWS = 8
+const DEFAULT_SIDES: ReadonlyArray<'bid' | 'ask'> = ['bid', 'ask']
+const EMPTY_LEVELS: readonly MarketLevel[] = []
+const EMPTY_ORDER_MAP: ReadonlyMap<number, MarketOrder> = new Map()
 
 /**
  * 盘口单向深度档位列表渲染组件 (MarketRows)
@@ -13,7 +16,7 @@ const BOOK_PLACEHOLDER_ROWS = 8
  * 三列布局：单价、挂单总量、快捷交易按钮；快捷按钮只挂在最优档（买一/卖一）行上，
  * 买盘最优档对应「按买一价卖出」，卖盘最优档对应「按卖一价买入」。
  */
-function MarketRows({ levels, side, onQuickTrade, ownOrdersByPrice, onCancelOrder }: {
+const MarketRows = memo(function MarketRows({ levels, side, onQuickTrade, ownOrdersByPrice, onCancelOrder }: {
   levels: readonly MarketLevel[]
   side: 'ask' | 'bid'
   onQuickTrade?: (price: number) => void
@@ -69,7 +72,7 @@ function MarketRows({ levels, side, onQuickTrade, ownOrdersByPrice, onCancelOrde
           ))}
     </div>
   )
-}
+})
 
 /** 盘口深度面板 Props */
 interface MarketBookPanelProps {
@@ -96,33 +99,41 @@ interface MarketBookPanelProps {
  */
 export const MarketBookPanel = memo(function MarketBookPanel({
   book,
-  sides = ['bid', 'ask'],
+  sides = DEFAULT_SIDES,
   onQuickTrade,
   orders,
   onCancelOrder,
 }: MarketBookPanelProps): React.JSX.Element {
   const t = useT()
+  const handleQuickSell = useCallback(
+    (price: number) => { onQuickTrade?.('sell', price) },
+    [onQuickTrade],
+  )
+  const handleQuickBuy = useCallback(
+    (price: number) => { onQuickTrade?.('buy', price) },
+    [onQuickTrade],
+  )
 
   const ownBidsByPrice = useMemo(() => {
-    if (!book || !orders || orders.length === 0) return new Map<number, MarketOrder>()
+    if (!book || !orders || orders.length === 0) return EMPTY_ORDER_MAP
     const map = new Map<number, MarketOrder>()
     for (const order of orders) {
       if (order.itemId === book.itemId && order.enhancementLevel === book.enhancementLevel && order.side === 'buy') {
         map.set(order.price, order)
       }
     }
-    return map
+    return map.size === 0 ? EMPTY_ORDER_MAP : map
   }, [book, orders])
 
   const ownAsksByPrice = useMemo(() => {
-    if (!book || !orders || orders.length === 0) return new Map<number, MarketOrder>()
+    if (!book || !orders || orders.length === 0) return EMPTY_ORDER_MAP
     const map = new Map<number, MarketOrder>()
     for (const order of orders) {
       if (order.itemId === book.itemId && order.enhancementLevel === book.enhancementLevel && order.side === 'sell') {
         map.set(order.price, order)
       }
     }
-    return map
+    return map.size === 0 ? EMPTY_ORDER_MAP : map
   }, [book, orders])
   return (
     <div className="market-book-panel">
@@ -134,9 +145,9 @@ export const MarketBookPanel = memo(function MarketBookPanel({
               <span className="market-book-side-tag market-book-side-tag--bid">{t('market.book.bidTag')}</span>
             </div>
             <MarketRows
-              levels={book?.bids ?? []}
+              levels={book?.bids ?? EMPTY_LEVELS}
               onCancelOrder={onCancelOrder}
-              onQuickTrade={onQuickTrade ? price => onQuickTrade('sell', price) : undefined}
+              onQuickTrade={onQuickTrade ? handleQuickSell : undefined}
               ownOrdersByPrice={ownBidsByPrice}
               side="bid"
             />
@@ -149,9 +160,9 @@ export const MarketBookPanel = memo(function MarketBookPanel({
               <span className="market-book-side-tag market-book-side-tag--ask">{t('market.book.askTag')}</span>
             </div>
             <MarketRows
-              levels={book?.asks ?? []}
+              levels={book?.asks ?? EMPTY_LEVELS}
               onCancelOrder={onCancelOrder}
-              onQuickTrade={onQuickTrade ? price => onQuickTrade('buy', price) : undefined}
+              onQuickTrade={onQuickTrade ? handleQuickBuy : undefined}
               ownOrdersByPrice={ownAsksByPrice}
               side="ask"
             />

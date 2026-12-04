@@ -64,7 +64,7 @@ public static class LeaderboardEndpoints
     {
         context.Response.Headers.ETag = payload.ETag;
         context.Response.Headers.CacheControl = "private, max-age=60";
-        context.Response.Headers.Vary = "Cookie";
+        context.Response.Headers.Vary = "Cookie, Authorization";
 
         if (payload.NotModified)
             return Results.StatusCode(StatusCodes.Status304NotModified);

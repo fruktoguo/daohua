@@ -166,6 +166,12 @@ internal static partial class ActionExecutionRules
                 {
                     e.Battle = playerCombat.EncounterEntityId == 0 ? null
                         : e.Entity.World.GetEntity(playerCombat.EncounterEntityId)?.GetComponent<CombatEncounterComponent>();
+                    if (e.Battle is not null
+                        && (e.Battle.EncounterId != action.Expedition.EncounterId || e.Battle.Seed != action.Expedition.Seed))
+                    {
+                        e.Entity.World.WorldMain.GetComponent<EcsClockComponent>()!.ReleaseCombatBattle!(e.Entity);
+                        e.Battle = null;
+                    }
                     if (e.Battle is null)
                     {
                         var encounter = CombatActionRules.ResolveEncounter(e.Catalog, action.Expedition.EncounterId);

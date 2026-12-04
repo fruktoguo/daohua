@@ -14,6 +14,7 @@ import { useGameStore } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
 import { resolvePlayerActorId } from '../game/avatarStore'
 import { calculateRealmInfo, TECHNIQUE_IDS } from '../game/combatConstants'
+import { isExternalLocaleActive } from '../game/entityNames'
 import { formatNumber, formatValuation } from '../game/format'
 import {
   formatLeaderboardTimestamp,
@@ -504,9 +505,9 @@ function renderMyRankMetric(
     case 'technique':
       return (
         <span className="leaderboard-my-score">
-          Lv.{myRank.techniqueLevel ?? 0}（
+          Lv.{myRank.techniqueLevel ?? 0}{isExternalLocaleActive() ? ' (' : '（'}
           <UnitNumber suffix={` ${t('app.leaderboard.expSuffix')}`} value={myRank.score} />
-          ）
+          {isExternalLocaleActive() ? ')' : '）'}
         </span>
       )
 

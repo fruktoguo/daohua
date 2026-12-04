@@ -15,6 +15,7 @@ import { isEquipmentInstrument, resolveMarketInstrumentMetadata, type MarketInst
 import { compareMarketInstruments } from '../game/marketSort'
 import { MarketOrderModal } from './market/MarketOrderModal'
 import { MarketOwnOrders } from './market/MarketOwnOrders'
+import { useMountedTimeout } from '../hooks/useMountedTimeout'
 
 /** 坊市行情深度轮询间隔（3秒） */
 const REFRESH_INTERVAL_MS = 3_000
@@ -173,6 +174,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
   // 装备标的详情层级：null = 强化等级选择视图，N = 该等级盘口详情视图（非装备恒按 0 级盘口处理）。
   const [detailLevel, setDetailLevel] = useState<number | null>(null)
   const refreshRef = useRef<(() => void) | null>(null)
+  const mountedTimeout = useMountedTimeout()
 
   useEffect(() => {
     if (selectedItemId && !instruments.some(item => item.itemId === selectedItemId)) {
@@ -191,8 +193,15 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
   // 非装备没有变体簿概念，恒按 0 级基础盘口处理。
   const effectiveLevel = isEquipment ? (detailLevel ?? 0) : 0
   const inPickerView = isEquipment && detailLevel === null
+  const needOrders = activeTab === 'orders' || selectedItemId !== null || orderModal !== null
+  const needPolling = selectedItemId !== null || needOrders
 
   useEffect(() => {
+    if (!needPolling) {
+      refreshRef.current = null
+      setLoading(false)
+      return undefined
+    }
     // disposed 阻止卸载后回写；inFlight 阻止上一轮未完成的轮询重入；controller 随卸载中止在途请求。
     let disposed = false
     let inFlight = false
@@ -215,9 +224,11 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
       inFlight = true
       controller = new AbortController()
       const now = Date.now()
-      const shouldRefreshOrders = force
+      const shouldRefreshOrders = needOrders && (
+        force
         || lastOrdersAt === 0
         || now - lastOrdersAt >= ORDERS_REFRESH_INTERVAL_MS
+      )
       // 等级选择视图轮询变体摘要（各 "+N" 盘口买一/卖一），盘口详情视图轮询当前等级深度簿。
       const shouldRefreshBook = selectedItemId !== null && !inPickerView
       const shouldRefreshVariants = selectedItemId !== null && inPickerView
@@ -250,7 +261,8 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
           hasFailure = true
         }
         if (ordersResult.status === 'fulfilled' && ordersResult.value !== null) {
-          setOrders(ordersResult.value)
+          const nextOrders = ordersResult.value
+          setOrders(prev => (prev.length === 0 && nextOrders.length === 0 ? prev : nextOrders))
           lastOrdersAt = now
         } else if (ordersResult.status === 'rejected' && !isAbortError(ordersResult.reason)) {
           hasFailure = true
@@ -298,7 +310,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       if (timer !== null) window.clearTimeout(timer)
     }
-  }, [selectedItemId, playerId, detailLevel, isEquipment, inPickerView, effectiveLevel])
+  }, [selectedItemId, playerId, detailLevel, isEquipment, inPickerView, effectiveLevel, needOrders, needPolling])
 
   const refresh = useCallback(() => refreshRef.current?.(), [])
   const closeOrderModal = useCallback(() => setOrderModal(null), [])
@@ -313,8 +325,8 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
   const handleCancelOrder = useCallback((orderId: string) => {
     if (!gameClient.sendCommand('market.cancel', { orderId })) return
     setNotice(getT()('market.notice.cancelSubmitted'))
-    window.setTimeout(refresh, 120)
-  }, [refresh, setNotice])
+    mountedTimeout(refresh, 120)
+  }, [mountedTimeout, refresh, setNotice])
   // 盘口详情返回：装备回到强化等级选择视图，非装备直接回标的列表。
   const handleBackFromDetail = useCallback(() => {
     if (isEquipment) setDetailLevel(null)
@@ -426,7 +438,6 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
                 onCancelOrder={handleCancelOrder}
                 onQuickTrade={openQuickTrade}
                 orders={orders}
-                sides={['bid', 'ask']}
               />
             </div>
           )

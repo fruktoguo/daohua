@@ -1,5 +1,5 @@
 import { getDifficultyExperienceMultiplier, scaleMonsterAttributes, scaleMonsterDrops } from '../game/combatDifficulty'
-import { resolveLocalizedEntityName } from '../game/entityNames'
+import { localeColon, resolveLocalizedEntityName } from '../game/entityNames'
 import { memo, useMemo, type ReactNode } from 'react'
 import { calculateRealmInfo } from '../game/combatConstants'
 import { describeAbility, formatAbilityCategory, formatInteger } from '../game/format'
@@ -291,13 +291,14 @@ export const MonsterInfoCard = memo(function MonsterInfoCard({
     .filter((slot): slot is { abilityId: string; level?: number } => Boolean(slot.abilityId))
   const displayDrops = preScaled ? resolved.drops : scaleMonsterDrops(resolved.drops, difficulty)
 
+  const colon = localeColon()
   const lines = [
-    ...(intervalHint ? [`${t('combat.nearby.statInterval')}：${intervalHint}`] : []),
-    ...(rewardParts.length > 0 ? [`${t('combat.map.monsterReward')}：${rewardParts.join(' · ')}`] : []),
+    ...(intervalHint ? [`${t('combat.nearby.statInterval')}${colon}${intervalHint}`] : []),
+    ...(rewardParts.length > 0 ? [`${t('combat.map.monsterReward')}${colon}${rewardParts.join(' · ')}`] : []),
     ...(activeSkills.length > 0
       ? [
           <span className="world-monster-abilities-block" key="abilities">
-            {t('combat.ecology.abilities')}：
+            {t('combat.ecology.abilities')}{colon}
             <span className="world-monster-abilities-row">
               {activeSkills.map((slot, index) => (
                 <MonsterAbilityTile
@@ -313,7 +314,7 @@ export const MonsterInfoCard = memo(function MonsterInfoCard({
     ...(displayDrops.length > 0
       ? [
           <span key="drops">
-            {t('combat.map.monsterDrops')}：
+            {t('combat.map.monsterDrops')}{colon}
             <span className="world-monster-drops-row">
               {displayDrops.map(drop => (
                 <ItemDropReference drop={drop} key={drop.itemId} />

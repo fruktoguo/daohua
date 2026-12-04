@@ -115,7 +115,7 @@ public static class TimedActionDurationRules
                 ?? (action.Intent.Parameters is not null && action.Intent.Parameters.TryGetValue(EnhancementRules.InitialLevelParameter, out var initialParam) && double.IsFinite(initialParam)
                     ? (int)Math.Floor(initialParam)
                     : 0);
-            targetLevel = current + 1;
+            targetLevel = current >= 0 && current < EnhancementRules.MaxLevel ? current + 1 : null;
         }
 
         var consumableSpeed = EffectiveConsumableSpeedRatio(state.Settings.AutoUseSlots, definition, gameData);
@@ -155,12 +155,13 @@ public static class TimedActionDurationRules
     {
         if (slots is null || slots.Count == 0 || gameData is null) return 0;
         var bar = AutoUseBar.For(definition);
+        if (bar is null) return 0;
         var ratio = 0d;
         for (var i = 0; i < slots.Count; i++)
         {
             var slot = slots[i];
             if (!slot.Enabled || slot.ItemId is null || slot.RemainingDurationSeconds <= 0) continue;
-            if (bar is not null && !string.Equals(slot.ActionType, bar, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!string.Equals(slot.ActionType, bar, StringComparison.OrdinalIgnoreCase)) continue;
             if (!gameData.Items.TryGetValue(new ItemId(slot.ItemId), out var item) || item.Consumable is null) continue;
             if (item.Consumable.TechniqueSpeedRatio > 0)
                 ratio += item.Consumable.TechniqueSpeedRatio;
