@@ -2,9 +2,10 @@ import { memo, useMemo, useState } from 'react'
 import { resolvePlayerActorId, useAvatarStore } from '../game/avatarStore'
 import { useGameStore } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
+import { resolveAssetName } from '../game/entityNames'
 import { useT } from '../i18n'
 import type { BuildingDefinition, InventoryItem, NearbyMonsterDefinition } from '../game/types'
-import { resolveItemMetadata, resolveWorldLocationName } from '../game/ids'
+import { resolveWorldLocationName } from '../game/ids'
 import { CharacterAvatar } from './CharacterAvatar'
 import { Modal } from './Modal'
 import { formatInteger, formatRemainingSeconds, formatValuation } from '../game/format'
@@ -282,7 +283,7 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
                       <strong className="nearby-player-name">{name}</strong>
                       <ValuationHoverTarget breakdown={myValuationBreakdown} valuation={myValuation ?? 0}>
                         <div className="nearby-player-valuation" style={{ cursor: 'help' }}>
-                          {t('social.card.valuation')}：<span className="tone-gold">{formatValuation(myValuation ?? 0)}</span>
+                          {t('social.card.valuation')}: <span className="tone-gold">{formatValuation(myValuation ?? 0)}</span>
                         </div>
                       </ValuationHoverTarget>
                     </div>
@@ -310,7 +311,7 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
                           <strong className="nearby-player-name">{player.displayName}</strong>
                           <ValuationHoverTarget breakdown={player.valuationBreakdown} valuation={player.valuation ?? 0}>
                             <div className="nearby-player-valuation" style={{ cursor: 'help' }}>
-                              {t('social.card.valuation')}：<span className="tone-gold">{formatValuation(player.valuation ?? 0)}</span>
+                              {t('social.card.valuation')}: <span className="tone-gold">{formatValuation(player.valuation ?? 0)}</span>
                             </div>
                           </ValuationHoverTarget>
                           <div className="nearby-player-actions" onClick={e => e.stopPropagation()}>
@@ -570,7 +571,7 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
                 <h4 className="building-section-title">{t('combat.nearby.buildingSectionInfo')}</h4>
                 <p className="building-desc">{detailBuilding.description}</p>
                 <div className="building-bonuses-current">
-                  <span className="building-bonus-title">{t('combat.nearby.buildingCurrentBonus')}：</span>
+                  <span className="building-bonus-title">{t('combat.nearby.buildingCurrentBonus')}: </span>
                   {bonusItems.length > 0 && detailBuilding.level > 0 ? (
                     <div className="building-bonus-tags">
                       {bonusItems.map(item => (
@@ -751,7 +752,7 @@ export const NearbyPanel = memo(function NearbyPanel({ tab }: { tab: NearbyTab }
                       {t('combat.nearby.contributeNeed', { amount: formatInteger(remaining) })}
                     </small>
                     <input
-                      aria-label={resolveItemMetadata(entry.itemId)?.label ?? entry.itemId}
+                      aria-label={resolveAssetName(t, entry.itemId)}
                       max={max}
                       min={0}
                       onChange={event => {

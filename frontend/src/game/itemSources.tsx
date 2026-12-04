@@ -1,5 +1,6 @@
 import React from 'react'
 import { getT, type TFunction } from '../i18n'
+import { resolveLocalizedEntityName } from './entityNames'
 import { useGameStore } from './gameStore'
 import { resolveAssetLabel } from './ids'
 import type {
@@ -236,10 +237,11 @@ function rebuildIndexIfNeeded(
 
     for (const drop of monster.drops) {
       if (!drop.itemId) continue
+      const t = getT()
       const existing = nextMonsterMap.get(drop.itemId) ?? []
       existing.push({
         enemyId: monster.enemyId,
-        enemyName: monster.name || monster.enemyId,
+        enemyName: resolveLocalizedEntityName(t, 'enemy', monster.enemyId, monster.name),
         rank: monster.rank,
         tier: monster.tier,
         level: monster.level,
@@ -286,7 +288,7 @@ function rebuildIndexIfNeeded(
 
       const entry: ItemActionSource = {
         actionId: action.id,
-        actionName: action.name || action.id,
+        actionName: resolveLocalizedEntityName(getT(), 'action', action.id, action.name),
         category: isCrafting ? 'crafting' : 'gathering',
         technique: action.technique,
         level: action.level,
@@ -321,7 +323,7 @@ function rebuildIndexIfNeeded(
       const existing = nextDungeonMap.get(loot.itemId) ?? []
       existing.push({
         dungeonId: dungeon.dungeonId,
-        dungeonName: dungeon.name || dungeon.dungeonId,
+        dungeonName: resolveLocalizedEntityName(getT(), 'dungeon', dungeon.dungeonId, dungeon.name),
         kind: loot.kind,
         minQuantity: loot.minQuantity,
         maxQuantity: loot.maxQuantity,
@@ -602,7 +604,7 @@ function ItemSourcesAsideContent({
               const diffMeta = getDungeonDifficultyMeta(d.minDifficulty)
               const modeLabel = t(`combat.dungeon.mode.${diffMeta.mode}`)
               const tierLabel = t(`combat.dungeon.difficulty.${diffMeta.key}`)
-              const diffLabel = `${modeLabel}·${tierLabel}`
+              const diffLabel = `${modeLabel} · ${tierLabel}`
               const rateText = d.kind === 'guaranteed'
                 ? t('game.itemSources.dungeonGuaranteed')
                 : t('game.itemSources.dungeonRareFrom', {

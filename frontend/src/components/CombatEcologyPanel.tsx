@@ -161,7 +161,7 @@ export const CombatEcologyPanel = memo(function CombatEcologyPanel({
         </div>
         <dl>
           {encounterNames.length > 0 && (
-            <div><dt>{t('combat.ecology.encounters')}</dt><dd>{encounterNames.join('、')}</dd></div>
+            <div><dt>{t('combat.ecology.encounters')}</dt><dd>{encounterNames.join(t('combat.stats.duelRecordListSep'))}</dd></div>
           )}
           {hasBudget && (
             <div>

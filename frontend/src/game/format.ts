@@ -165,11 +165,12 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
       for (const [stat, baseVal] of Object.entries(ability.passive)) {
         if (typeof baseVal === 'number' && baseVal !== 0) {
           const scaledVal = Math.round(baseVal * passiveScale * 100) / 100
+          const isPoints = stat.endsWith('Points')
           bonuses.push({
             key: stat,
             label: abilityPassiveStatLabel(stat),
             tone: statTones[stat] ?? 'default',
-            value: `${scaledVal > 0 ? '+' : ''}${scaledVal}%`,
+            value: `${scaledVal > 0 ? '+' : ''}${scaledVal}${isPoints ? '%' : ''}`,
           })
         }
       }

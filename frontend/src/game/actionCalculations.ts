@@ -4,7 +4,8 @@
 
 import type { ActionDefinition, AutoUseBarType, AutoUseSlot, InventoryItem, ItemDefinition, NodeBuildingEffectSet, Stats } from './types'
 import { calculateRealmProgress, calculateTechniqueProgress, serverExpToNextCap, TECHNIQUE_IDS, TECHNIQUE_SPEED_RATIO_PER_LEVEL } from './combatConstants'
-import { autoUseBarFor, findEquipmentInCatalog } from './ids'
+import { resolveAssetName } from './entityNames'
+import { autoUseBarFor, findEquipmentInCatalog, resolveWorldLocationName } from './ids'
 import { getT } from '../i18n'
 import { linggenTechniqueSpeedRatio } from './linggenCalculations'
 import { hasActiveSustainedEffect } from './sustainedConsumables'
@@ -95,6 +96,7 @@ interface CalculateActionParams {
   items: readonly ItemDefinition[] | ItemDefinition[]
   autoUseSlots?: Record<AutoUseBarType, AutoUseSlot[]>
   world?: {
+    nodeId?: string | null
     locationName?: string
     cultivationMultiplier?: number
     buildingEffects?: NodeBuildingEffectSet
@@ -252,7 +254,9 @@ export function calculateActionYieldPreview({
       const diffPercent = Math.round((worldMultiplier - 1.0) * 100)
       const sign = diffPercent > 0 ? '+' : ''
       bonuses.push({
-        sourceName: world.locationName || t('app.action.bonusWorldSourceFallback'),
+        sourceName: (world.nodeId
+          ? resolveWorldLocationName({ nodeId: world.nodeId, locationName: world.locationName ?? '' })
+          : world.locationName) || t('app.action.bonusWorldSourceFallback'),
         tag: `${sign}${diffPercent}%`,
         type: 'world',
         multiplier: worldMultiplier,
@@ -305,7 +309,7 @@ export function calculateActionYieldPreview({
       const scale = Math.pow(1.05, enhanceLevel)
       const effectiveRatio = bonus.speedRatio * scale
       techniqueSpeedRatio += effectiveRatio
-      const baseName = eqDef.name ?? equipped.itemId
+      const baseName = resolveAssetName(t, equipped.itemId, eqDef.name)
       const toolName = enhanceLevel > 0 ? `${baseName} +${enhanceLevel}` : baseName
       const speedPercent = +(effectiveRatio * 100).toFixed(1)
       bonuses.push({

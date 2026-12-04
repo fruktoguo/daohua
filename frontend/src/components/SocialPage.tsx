@@ -19,7 +19,7 @@ import {
   getDungeonMode,
   type DungeonMode,
 } from '../game/dungeonRules'
-import { useT } from '../i18n'
+import { useI18nStore, useT } from '../i18n'
 import { requestJson } from '../network/apiClient'
 import { gameClient } from '../network/gameClient'
 import { PartyActivityKind, type PartyActivityKind as PartyActivityKindType, type PartyMemberDto, type PartyProfileDto } from '../network/protocol'
@@ -1484,6 +1484,7 @@ async function copyText(text: string): Promise<boolean> {
  */
 const InviteView = memo(function InviteView(): React.JSX.Element | null {
   const t = useT()
+  const locale = useI18nStore(state => state.locale)
   const [overview, setOverview] = useState<InvitationOverviewDto | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [copiedKey, setCopiedKey] = useState<'code' | 'link' | null>(null)
@@ -1560,7 +1561,7 @@ const InviteView = memo(function InviteView(): React.JSX.Element | null {
                 <span className="invite-realm">{calculateRealmInfo(0, invitee.highestRealmLevel).minorName}</span>
                 <span className={`invite-milestone${invitee.qiRewarded ? ' is-done' : ''}`}>{t('social.invite.milestoneQi')}</span>
                 <span className={`invite-milestone${invitee.foundationRewarded ? ' is-done' : ''}`}>{t('social.invite.milestoneFoundation')}</span>
-                <span className="invite-date">{new Date(invitee.createdAt).toLocaleDateString()}</span>
+                <span className="invite-date">{new Date(invitee.createdAt).toLocaleDateString(locale)}</span>
               </div>
             ))}
           </div>

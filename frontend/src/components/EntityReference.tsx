@@ -7,7 +7,7 @@ import { displayTraitDefinition } from '../game/traitCatalog'
 import { useTraitCatalog } from '../game/useTraitCatalog'
 import { describeAbility, formatNumber, resolveTriggerBuffName } from '../game/format'
 import { useGameStore } from '../game/gameStore'
-import { resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
+import { resolveEntityName, resolveLocalizedEntityName, stripPerCasterBuffSuffix } from '../game/entityNames'
 import {
   findAbilityInCatalog,
   findActionInCatalog,
@@ -23,6 +23,7 @@ import type {
   ActionYield,
   BuildingDefinition,
   CombatAbilityDefinition,
+  CombatEquipmentDefinition,
   ItemDefinition,
   WorldMapDefinition,
   WorldNodeDefinition,
@@ -81,6 +82,7 @@ function resolveActionTypeLabel(actionType: ActionDefinition['type'], t: TFuncti
 function formatActionYieldSummary(
   yieldEntry: ActionYield,
   items: readonly ItemDefinition[],
+  equipment: readonly CombatEquipmentDefinition[],
   t: TFunction,
 ): string | null {
   switch (yieldEntry.kind) {
@@ -101,7 +103,7 @@ function formatActionYieldSummary(
       return t('app.changelog.ref.yieldHp', { amount: formatNumber(yieldEntry.amount) })
     case 'item': {
       if (!yieldEntry.id) return null
-      const itemName = resolveAssetLabel(yieldEntry.id, items)
+      const itemName = resolveAssetLabel(yieldEntry.id, items, equipment)
       return yieldEntry.amount > 1 ? `${itemName} ×${formatNumber(yieldEntry.amount)}` : itemName
     }
     case 'buff':
@@ -266,7 +268,7 @@ export const BuildingInfoCard = memo(function BuildingInfoCard({
 
           {building.materials && building.materials.length > 0 && (
             <div className="codex-hover-section" style={{ marginTop: 0, paddingTop: 4, borderTop: 'none', marginBottom: 6 }}>
-              <span className="codex-hover-title">{t('app.codex.buildingMaterials')}：</span>
+              <span className="codex-hover-title">{t('app.codex.buildingMaterials')}: </span>
               <div className="codex-chips-wrap">
                 {building.materials.map(mat => {
                   const matName = resolveAssetLabel(mat.itemId, items)
@@ -488,14 +490,40 @@ interface ResolvedBuffCard {
   durationSeconds?: number
 }
 
+const SHARED_MECHANIC_BUFFS = new Set(['buff.yixing', 'buff.ranhun'])
+
 function resolveBuffCard(
-  buffId: string,
+  rawBuffId: string,
   abilities: readonly CombatAbilityDefinition[],
   items: readonly ItemDefinition[],
   actions: readonly ActionDefinition[],
   t: TFunction,
 ): ResolvedBuffCard | null {
-  // 1. 优先从特质定义（含移形、燃烧、隐身等核心机制）查找，复用 resolveTraitAsideCards
+  const buffId = stripPerCasterBuffSuffix(rawBuffId)
+
+  // 0. 多源共用的通用机制状态（移形 / 燃烧）：由功法、符箓、装备与特质共同授予，不绑定单一特质来源或混入特定特质被动文案
+  if (SHARED_MECHANIC_BUFFS.has(buffId)) {
+    const isRanhun = buffId === 'buff.ranhun'
+    const title = resolveLocalizedEntityName(t, 'buff', buffId, resolveTriggerBuffName(buffId))
+    const bonusItems = extractBuffBonusItems({
+      buffId,
+      name: title,
+      effects: isRanhun
+        ? [{ channel: 'fireSpellDamagePerSecond', value: 1 }]
+        : [{ channel: 'evasionPostRatio', value: 1 }],
+      stacks: 1,
+      isPerStack: isRanhun,
+    })
+    return {
+      title,
+      badge: isRanhun ? t('market.aside.debuff') : t('market.aside.buff'),
+      tone: isRanhun ? 'danger' : 'jade',
+      subtitle: t('game.abilityAside.durationRefresh', { seconds: 5 }),
+      content: <BonusAsideList items={bonusItems} />,
+    }
+  }
+
+  // 1. 专属特质状态（初见、欲速则不达、我要打十个、单挑王、蓄意、隐身、剑意）：仅渲染纯状态通道条目，不拼入特质本体静态中文描述
   for (const trait of Object.values(TRAIT_DEFINITIONS)) {
     if (trait.buff?.buffId !== buffId) continue
     const card = resolveTraitAsideCards(trait, 1)[0]
@@ -508,7 +536,6 @@ function resolveBuffCard(
       subtitle: t('app.changelog.ref.buffSourceTrait', { name: traitName }),
       content: card.content,
       cardLines: card.lines,
-      description: trait.description,
       durationSeconds: trait.buff.durationSeconds,
     }
   }
@@ -747,8 +774,9 @@ export const ActionReference = memo(function ActionReference({
   const level = resolveActionLevel(action, items, equipment, encounters)
   const typeLabel = resolveActionTypeLabel(action.type, t)
   const inputEntries = action.inputs ? Object.entries(action.inputs) : []
+  const listSep = t('combat.stats.duelRecordListSep')
   const yieldSummaries = (action.yields ?? [])
-    .map(y => formatActionYieldSummary(y, items, t))
+    .map(y => formatActionYieldSummary(y, items, equipment, t))
     .filter((entry): entry is string => Boolean(entry))
 
   return (
@@ -787,7 +815,7 @@ export const ActionReference = memo(function ActionReference({
                 <div className="codex-hover-section" style={{ marginTop: 6, paddingTop: 6 }}>
                   <span className="codex-hover-title">{t('app.changelog.ref.actionYieldLabel')}</span>
                   <div className="codex-effect-text" style={{ marginTop: 2 }}>
-                    <ValueText className="effect-value-capsule" text={yieldSummaries.join('、')} />
+                    <ValueText className="effect-value-capsule" text={yieldSummaries.join(listSep)} />
                   </div>
                 </div>
               )}
@@ -891,7 +919,7 @@ export const LocationReference = memo(function LocationReference({
                 <div className="codex-hover-section" style={{ marginTop: 4, paddingTop: 6 }}>
                   <span className="codex-hover-title">{t('app.changelog.ref.locationBuildings')}</span>
                   <div className="codex-effect-text" style={{ marginTop: 2 }}>
-                    {node.buildings.map(b => b.name).join('、')}
+                    {node.buildings.map(b => b.name).join(t('combat.stats.duelRecordListSep'))}
                   </div>
                 </div>
               )}

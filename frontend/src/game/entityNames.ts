@@ -39,6 +39,13 @@ const UNKNOWN_NAME_KEYS = {
 export type EntityNameKind = keyof typeof UNKNOWN_NAME_KEYS
 
 /** 根据实体类别与 ID 推导对应的标准 i18n 名称词条键 */
+/** 剥离 perCaster 叠层策略在运行态追加的 `:<casterId>` 实例后缀（保留 `ability-buff:<abilityId>` 前缀） */
+export function stripPerCasterBuffSuffix(id: string): string {
+  if (!id || id.startsWith('ability-buff:')) return id
+  const colonIndex = id.indexOf(':')
+  return colonIndex > 0 ? id.slice(0, colonIndex) : id
+}
+
 function entityI18nNameKey(kind: EntityNameKind | 'encounter' | 'dungeon', id: string): string | undefined {
   if (!id) return undefined
   switch (kind) {
@@ -59,9 +66,11 @@ function entityI18nNameKey(kind: EntityNameKind | 'encounter' | 'dungeon', id: s
       return `game.monster.${id}.name`
     case 'location':
       return id.startsWith('map.') ? `game.map.${id}.name` : `game.node.${id}.name`
-    case 'buff':
-      if (id.startsWith('ability-buff:')) return `game.ability.${id.slice(13)}.name`
-      return `combat.trigger.buff.${id.startsWith('buff.') ? id.slice(5) : id}`
+    case 'buff': {
+      const baseId = stripPerCasterBuffSuffix(id)
+      if (baseId.startsWith('ability-buff:')) return `game.ability.${baseId.slice(13)}.name`
+      return `combat.trigger.buff.${baseId.startsWith('buff.') ? baseId.slice(5) : baseId}`
+    }
     case 'trait':
       return `game.trait.${id}.name`
     case 'mechanic':
@@ -95,7 +104,8 @@ export function resolveLocalizedEntityName(
   const hasTranslationFn = (i18n as { hasTranslation?: (k: string) => boolean }).hasTranslation
   let i18nCandidate = key && (!hasTranslationFn || hasTranslationFn(key)) ? t(key) : undefined
   if (!i18nCandidate && kind === 'buff' && id && !id.startsWith('ability-buff:')) {
-    const altKey = `combat.trigger.buff.${id}`
+    const baseId = stripPerCasterBuffSuffix(id)
+    const altKey = `combat.trigger.buff.${baseId}`
     if (!hasTranslationFn || hasTranslationFn(altKey)) i18nCandidate = t(altKey)
   }
   const fallbackKind: EntityNameKind = kind === 'encounter' || kind === 'dungeon' ? 'location' : kind

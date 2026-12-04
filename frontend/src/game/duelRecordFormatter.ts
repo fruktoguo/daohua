@@ -106,6 +106,7 @@ function buildEntitySegment(
       label: safeOverride || resolveLocalizedEntityName(t, 'ability', defId, ability.name),
     }
   }
+  const safeOverride = !isExternalLocaleActive() ? (overrideLabel || undefined) : undefined
   const item = catalog.items.find(i => i.itemId === defId)
   const equipment = catalog.equipment?.find(eq => eq.equipmentId === defId)
   if (item || equipment || defId.startsWith('item.') || defId.startsWith('equipment.')) {
@@ -113,7 +114,7 @@ function buildEntitySegment(
       type: 'reference',
       kind: 'item',
       id: defId,
-      label: overrideLabel || resolveAssetName(t, defId, item?.name, equipment?.name),
+      label: safeOverride || resolveAssetName(t, defId, item?.name, equipment?.name),
     }
   }
   const trait = catalog.traits?.[defId]
@@ -122,7 +123,7 @@ function buildEntitySegment(
       type: 'reference',
       kind: 'trait',
       id: defId,
-      label: overrideLabel || resolveLocalizedEntityName(t, 'trait', defId, trait?.name),
+      label: safeOverride || resolveLocalizedEntityName(t, 'trait', defId, trait?.name),
     }
   }
   const buff = catalog.buffs?.find(b => b.buffId === defId)
@@ -131,14 +132,14 @@ function buildEntitySegment(
       type: 'reference',
       kind: 'buff',
       id: defId,
-      label: overrideLabel || resolveLocalizedEntityName(t, 'buff', defId, buff?.name),
+      label: safeOverride || resolveLocalizedEntityName(t, 'buff', defId, buff?.name),
     }
   }
   return {
     type: 'reference',
     kind: 'ability',
     id: defId,
-    label: overrideLabel || resolveLocalizedEntityName(t, 'ability', defId),
+    label: safeOverride || resolveLocalizedEntityName(t, 'ability', defId),
   }
 }
 

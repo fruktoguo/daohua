@@ -43,7 +43,8 @@ import {
   type TerminalJobStatus,
 } from '../game/terminalIdleTelemetry'
 import type { ActionDefinition, QueueEntry, WorldMapDefinition, WorldState } from '../game/types'
-import { useT } from '../i18n'
+import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
+import { getT, useT } from '../i18n'
 import { gameLogService, type GameLogEntry, type LogChannel } from '../logging/gameLogService'
 import { gameClient } from '../network/gameClient'
 import { useUiStore, type IdleTerminalLang } from '../uiStore'
@@ -106,16 +107,23 @@ function formatEntryDisplayName(
     return base
   }
 
+  const t = getT()
   const rawName = (entry.actionName && entry.actionName !== entry.actionId)
     ? entry.actionName
-    : (findActionInCatalog(actions, entry.actionId) ?? resolveActionDefinition(entry.actionId))?.name
-      || entry.actionName
-      || entry.actionId
+    : resolveLocalizedEntityName(
+        t,
+        'action',
+        entry.actionId,
+        (findActionInCatalog(actions, entry.actionId) ?? resolveActionDefinition(entry.actionId))?.name,
+      )
   let display = world ? localizeActionDisplayText(rawName, world, maps) : rawName
   if (entry.targetItemId) {
-    const targetName = findEquipmentInCatalog(equipment, entry.targetItemId)?.name
-      ?? findItemInCatalog(items, entry.targetItemId)?.name
-      ?? entry.targetItemId
+    const targetName = resolveAssetName(
+      t,
+      entry.targetItemId,
+      findEquipmentInCatalog(equipment, entry.targetItemId)?.name,
+      findItemInCatalog(items, entry.targetItemId)?.name,
+    )
     const currentLevel = resolveQueueEntryEnhancementLevel(entry)
     const curPart = currentLevel > 0 ? ` +${currentLevel}` : ''
     const tgtPart = entry.targetLevel != null && entry.targetLevel > 0
@@ -324,7 +332,7 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
       const itemDef = findItemInCatalog(items, slot.itemId)
       const itemName = isEn
         ? humanizeEntityId(slot.itemId, slot.itemId)
-        : (itemDef?.name ?? slot.itemId)
+        : resolveAssetName(t, slot.itemId, itemDef?.name)
       const stock = inventory.find(inv => inv.itemId === slot.itemId && !inv.variant)?.amount ?? 0
       rows.push({
         slotLabel: `#${idx + 1}`,
