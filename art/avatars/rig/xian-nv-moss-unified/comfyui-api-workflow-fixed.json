@@ -1,0 +1,73 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "neutral-template.png"
+    }
+  },
+  "2": {
+    "class_type": "MOSSImageUNETLoader",
+    "inputs": {
+      "unet_name": "moss_image_sft_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "3": {
+    "class_type": "MOSSImageCLIPLoader",
+    "inputs": {
+      "clip_name": "moss_image_qwen35_9b_int8_convrot.safetensors",
+      "device": "default"
+    }
+  },
+  "4": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae_small.safetensors"
+    }
+  },
+  "5": {
+    "class_type": "MOSSImageUnified",
+    "inputs": {
+      "正向提示词": "Replace the nine flat silhouettes with artwork for a jade-and-ivory Chinese sword immortal, one STICKER per existing colored shape. Keep each sticker the same location and the same size as its colored shape; use the surrounding pure black as unchanged negative space. Orange (top left): beautiful elegant ADULT Chinese woman in right profile, small black updo and jade hairpin, crop at neck, absolutely no shoulders or clothing. Blue (top middle): armless, sleeveless crossed-collar ivory vest, jade waist sash, pleated dark jade ankle skirt and two right-facing shoes. The torso must have clean naked armholes with no attached sleeves, arms or ribbons. Yellow (top right): a vertical silver jian with the tip at TOP and jade colored little hilt at BOTTOM. Green and lavender shapes in lower rows: four narrow short horizontal fabric sleeve segments colored ink-jade and ivory with clean oblique ends. Do not make long hanging robes out of the sleeves. Lime and red shapes: two small beige curled fists; wrist at left, knuckles at right. Consistent premium readable 2D painted game art, crisp edges, large color fields. Exactly nine separate parts with black gutters, no labels or figures.",
+      "负向提示词": "assembled body, attached arms, attached head, duplicate parts, extra props, outstretched sleeve across cells, split arm, hair across parts, hands attached to weapon, front-facing portrait, juvenile face, mascot, text, grid, signage, color guide markers, aura, shadow on the background, gradients, watermark, sketch, photo, 3D render",
+      "开启Turbo加速": true,
+      "运行模式": "图像编辑 (Image Edit)",
+      "开启提示词智能扩写": true,
+      "扩写随机种子": 0,
+      "宽度": 1024,
+      "高度": 1024,
+      "随机种子": 3476180809,
+      "采样步数": 8,
+      "CFG引导值": 1.0,
+      "采样算法": "euler",
+      "调度器": "normal",
+      "开启SLG跳层引导": false,
+      "参考图_编辑原图": [
+        "1",
+        0
+      ],
+      "自定义_Diffusion模型": [
+        "2",
+        0
+      ],
+      "自定义_CLIP模型": [
+        "3",
+        0
+      ],
+      "自定义_VAE模型": [
+        "4",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "5",
+        0
+      ],
+      "filename_prefix": "daohua-fairy-dual-lora/fairy-fixed"
+    }
+  }
+}

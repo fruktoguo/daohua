@@ -1,0 +1,123 @@
+{
+  "1": {
+    "class_type": "MOSSImageUNETLoader",
+    "inputs": {
+      "unet_name": "moss_image_sft_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "2": {
+    "class_type": "MOSSImageCLIPLoader",
+    "inputs": {
+      "clip_name": "moss_image_qwen35_9b_int8_convrot.safetensors",
+      "device": "default"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae_small.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "text": "{\"summary\":{\"canvas\":\"single\",\"caption\":\"A 1024-square matte black geometry key for modular 2D paper-doll animation, not an illustration. Exactly nine disconnected plain shape cutouts in a clean three-column by three-row arrangement; large equal black gutters, no touching and no overlap. First row: orange blank head profile facing right, solid blue armless body with stumpy feet, single yellow vertical sword silhouette. Second row: three horizontal turquoise, emerald and lime shapes, from the shoulder capsule through tapered forearm to small mitten. Third row: the same sequence in violet, pink and red, slightly smaller. One completely solid uniform flat color per cutout, hard plain edges. All nine silhouettes are simple joined pieces with solid interiors. Orthographic at eye level. The shapes have no outline, face, hair, outfit, decoration, highlights, texture, drop shadows, bevel, grid, labels, numbers or text. Completely pure black background.\"},\"items\":[{\"label\":\"object\",\"caption\":\"Upper left. A blank right-facing side-view head outline: one oval cranium, a very small triangular nose on its right edge, and a short neck tab at its lowest edge. The head has no ears, hair, eyes, marks or holes. Fill the whole silhouette with a single solid tangerine orange (#F58F44), no secondary color or border. Isolated on black.\",\"bbox\":[-411,-417,-212,-217]},{\"label\":\"object\",\"caption\":\"Upper middle. A single upright blank body outline from a neckless shoulder line to hips and two short blocky legs. A modest shoulder bulge, narrow waist and two short feet on a shared baseline, toes slightly right. No head, no arms, no clothing seams or holes above the feet. Taller than the head. Fill the whole silhouette with a single solid cornflower blue (#568CF4), no secondary color or border. Isolated on black.\",\"bbox\":[-443,-87,-106,109]},{\"label\":\"object\",\"caption\":\"Upper right. A slim straight vertical sword silhouette with an upward pointed tip, short horizontal rectangular crossbar and a small integral handle below it. Entirely one filled shape, no ornament. Fill the whole silhouette with a single solid lemon yellow (#F9DB55), no secondary color or border. Isolated on black.\",\"bbox\":[-434,287,-110,393]},{\"label\":\"object\",\"caption\":\"Middle row left. One low horizontal capsule with a wider rounded shoulder on the left and gently narrowed elbow end on the right. Length approximately twice its height. Flat profile. Fill the whole silhouette with a single solid turquoise (#22C7B4), no secondary color or border. Isolated on black.\",\"bbox\":[-9,-398,53,-253]},{\"label\":\"object\",\"caption\":\"Middle row center. One low horizontal rounded trapezoid slightly tapering from the broad elbow on its left to the wrist on its right. Similar length to the left capsule. Flat profile. Fill the whole silhouette with a single solid emerald green (#40DB66), no secondary color or border. Isolated on black.\",\"bbox\":[-8,-70,49,76]},{\"label\":\"object\",\"caption\":\"Middle row right. One small horizontal mitten-shaped outline, flat short wrist on its left, chunky rounded fist on its right, and at most one small projecting thumb. No drawn fingers. Fill the whole silhouette with a single solid lime green (#CBEB62), no secondary color or border. Isolated on black.\",\"bbox\":[-7,260,46,342]},{\"label\":\"object\",\"caption\":\"Bottom row left. One low horizontal capsule, rounded slightly broad shoulder end to the left, narrower elbow on the right. Almost as long as the upper capsule, slightly narrower. Fill the whole silhouette with a single solid violet (#A979E4), no secondary color or border. Isolated on black.\",\"bbox\":[235,-396,290,-262]},{\"label\":\"object\",\"caption\":\"Bottom row center. One horizontal rounded trapezoid with broad left elbow and smaller right wrist. Almost as long as the green piece above, slightly narrower. Fill the whole silhouette with a single solid pink (#F16AB7), no secondary color or border. Isolated on black.\",\"bbox\":[234,-68,286,68]},{\"label\":\"object\",\"caption\":\"Bottom row right. A small plain horizontal mitten-shaped outline with a short flat left wrist and a gently rounded right tip; same scale as the lime piece above, slightly smaller. No drawn fingers. Fill the whole silhouette with a single solid red (#EF5D65), no secondary color or border. Isolated on black.\",\"bbox\":[238,262,286,338]}],\"bbox_coord_space\":\"abs_centralized\",\"bbox_format\":\"yxyx\"}"
+    }
+  },
+  "5": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "text": "portrait, assembled person, photo, eyes, eyebrows, face detail, hair, fabric, decoration, line art, outline, gradients, volume lighting, connected shapes, extra shapes, labels, text, grid, watermark"
+    }
+  },
+  "6": {
+    "class_type": "EmptyFlux2LatentImage",
+    "inputs": {
+      "width": 1024,
+      "height": 1024,
+      "batch_size": 1
+    }
+  },
+  "7": {
+    "class_type": "ModelSamplingSD3",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "shift": 5.0
+    }
+  },
+  "8": {
+    "class_type": "SkipLayerGuidanceDiTSimple",
+    "inputs": {
+      "model": [
+        "7",
+        0
+      ],
+      "double_layers": "",
+      "single_layers": "22",
+      "start_percent": 0.0,
+      "end_percent": 1.0
+    }
+  },
+  "9": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "8",
+        0
+      ],
+      "positive": [
+        "4",
+        0
+      ],
+      "negative": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "6",
+        0
+      ],
+      "seed": 3476180809,
+      "steps": 36,
+      "cfg": 3.3,
+      "sampler_name": "euler",
+      "scheduler": "sgm_uniform",
+      "denoise": 1.0
+    }
+  },
+  "10": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "9",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  },
+  "11": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "10",
+        0
+      ],
+      "filename_prefix": "daohua-rig-neutral/template-a"
+    }
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "size": [
+    1024,
+    1024
+  ],
+  "format": "[x, y, width, height]；原点在左上。",
+  "regionPixelCount": 9,
+  "maxCenterShiftPx": 3.2,
+  "parts": [
+    {
+      "id": "head",
+      "color": "#F58F44",
+      "box": [
+        97,
+        105,
+        200,
+        192
+      ],
+      "pixels": 28422,
+      "centerShiftPx": 2.1
+    },
+    {
+      "id": "body",
+      "color": "#568CF4",
+      "box": [
+        426,
+        71,
+        194,
+        335
+      ],
+      "pixels": 46833,
+      "centerShiftPx": 1.0
+    },
+    {
+      "id": "sword",
+      "color": "#F9DB55",
+      "box": [
+        802,
+        79,
+        96,
+        322
+      ],
+      "pixels": 13611,
+      "centerShiftPx": 2.0
+    },
+    {
+      "id": "near-upper",
+      "color": "#22C7B4",
+      "box": [
+        115,
+        505,
+        142,
+        61
+      ],
+      "pixels": 7635,
+      "centerShiftPx": 1.6
+    },
+    {
+      "id": "near-fore",
+      "color": "#40DB66",
+      "box": [
+        441,
+        506,
+        144,
+        58
+      ],
+      "pixels": 7298,
+      "centerShiftPx": 3.2
+    },
+    {
+      "id": "near-hand",
+      "color": "#CBEB62",
+      "box": [
+        778,
+        503,
+        72,
+        55
+      ],
+      "pixels": 3098,
+      "centerShiftPx": 1.4
+    },
+    {
+      "id": "far-upper",
+      "color": "#A979E4",
+      "box": [
+        115,
+        747,
+        133,
+        55
+      ],
+      "pixels": 6633,
+      "centerShiftPx": 1.5
+    },
+    {
+      "id": "far-fore",
+      "color": "#F16AB7",
+      "box": [
+        444,
+        747,
+        135,
+        54
+      ],
+      "pixels": 6417,
+      "centerShiftPx": 2.1
+    },
+    {
+      "id": "far-hand",
+      "color": "#EF5D65",
+      "box": [
+        777,
+        745,
+        72,
+        52
+      ],
+      "pixels": 2966,
+      "centerShiftPx": 3.2
+    }
+  ]
+}

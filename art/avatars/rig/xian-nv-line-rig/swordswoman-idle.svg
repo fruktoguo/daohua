@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 246" width="660" height="492">
+        <defs>
+          <path id="robe-form" d="M-10-130C-18-128-25-124-26-115-27-104-21-95-16-85-20-61-28-34-39-15Q-24-9-9-10Q17-7 40-15C29-34 20-57 16-84 23-95 26-111 20-121 17-126 10-128 7-131Z"/>
+          <clipPath id="robe-clip"><use href="#robe-form"/></clipPath>
+        </defs>
+        
+        <g id="figure" stroke="#203c3a" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+          <g id="far-hand" fill="#e9cbb1" transform="translate(157.64 155.76) rotate(87)">
+            <path d="M-6-3.8Q-1-4.5 5-5.6Q8-8 11-6L16-4Q18-1 16 2.8Q15 6 10.5 6.2L-6 4.7Z"/>
+          </g>
+          <g id="far-cloth" fill="none">
+            <path id="far-ink" stroke="#203c3a" stroke-width="21.2" d="M159 104L152.29 124.64Q150.66 129.68 152.03 134.8L157.64 155.76"/>
+            <path id="far-color" stroke="#a8c3b7" stroke-width="16.7" d="M159 104L152.29 124.64Q150.66 129.68 152.03 134.8L157.64 155.76"/>
+            <path id="far-cuff" d="M-5-6.7Q-6.2 0-5 6.7" stroke="#769a8e" stroke-width="1.8" transform="translate(157.64 155.76) rotate(75)"/>
+          </g>
+          <g id="head" transform="translate(139 90) rotate(0)">
+            <path d="M-31-57C-42-54-49-58-49-66-49-74-41-79-33-78-27-77-23-72-24-66Z" fill="#263d3e"/>
+            <path d="M-12 5Q-9-5-13-12C-21-17-28-28-26-43-24-57-12-66 3-65 15-65 22-60 25-51 27-43 25-38 28-34L32-29Q34-26 30-25L27-23 26-17Q25-10 18-9L11-10Q7-5 10 5Z" fill="#f4d6b8"/>
+            <path d="M-16-13C-28-15-36-26-35-42-35-59-22-72-4-73 11-73 23-65 25-53L24-44Q21-52 16-54C13-48 6-44-1-42Q-8-40-11-31-13-28-19-28L-16-22Q-12-17-16-13Z" fill="#263d3e"/>
+            <path d="M-32-54Q-23-66-8-67" stroke="#63817b" stroke-width="1.55" fill="none"/>
+            <path d="m-36-58-6-13" stroke="#9cc8b5" stroke-width="2.25"/>
+            <path d="m-43-73 3 3-2 3-3-3Z" stroke-width="1.2" fill="#b8dacf"/>
+            <path d="M16.8-36Q20-38.8 24-37.1" fill="none" stroke-width="1.65"/>
+            <ellipse cx="22" cy="-35.45" rx="1.25" ry="1.75" fill="#203c3a" stroke="none"/>
+            <path d="M23-20q2.2.35 3.4-.35" fill="none" stroke="#9d6e62" stroke-width="1.3"/>
+          </g>
+          <g id="body" transform="translate(143 218) rotate(0)">
+            <path d="M-25-21 -24-9Q-28-6-28-3-29 0-25 0H-11Q-7 0-8-4L-9-21Z" fill="#55736b"/>
+            <path d="M10-22Q10-11 13-6 19-4 24-3 30-2.5 28 0H13Q7 0 7-4L3-22Z" fill="#2c4b45"/>
+            <use href="#robe-form" fill="#bcdbca" stroke="none"/>
+            <g clip-path="url(#robe-clip)">
+              <path d="M-31-136H32V-88Q10-82-11-84L-32-88Z" fill="#cbe4d5" stroke="none"/>
+              <path d="M-11-129Q1-113 15-104L23-118 17-124Q14-115 12-113L-4-131Z" fill="#fff2dc" stroke="none"/>
+              <path d="M18-124C9-112 0-103-17-94" fill="none" stroke="#467c6b" stroke-width="2.5"/>
+              <path d="M-20-89Q-1-85 19-91L19-81Q-1-76-21-81Z" fill="#7fae9c" stroke-width="1.45"/>
+              <path d="M-1-80Q-7-53-17-34M12-78Q14-51 23-30" fill="none" stroke="#6e9e8b" stroke-width="1.45"/>
+            </g>
+            <use href="#robe-form" fill="none"/>
+            <path d="m4-85 3.5 3.5-3.5 4-3.5-3.5Z" fill="#f6e6c6" stroke-width="1.35"/>
+          </g>
+          <g id="sword" transform="translate(181.09 118.27) rotate(19)">
+            <path d="M-4-16-3-76 0-86 4-75 4-16Z" fill="#edf6ed"/>
+            <path d="M.4-74v54" fill="none" stroke="#94b7a9" stroke-width="1.1"/>
+            <path d="M-2.7-14H3v23Q1 12-2.7 9.2Z" fill="#69968a" stroke-width="1.9"/>
+            <path d="M-9-15Q-5-17 0-16 5-17 9-15L7-12.5H-7Z" fill="#90baaa" stroke-width="1.8"/>
+          </g>
+          <g id="near-hand" fill="#f4d6b8" transform="translate(168.8 114.04) rotate(19)">
+            <path d="M-6.5-4.8Q-1-4.9 2.7-6.6 6-10 8.8-8.8L12-6.2Q18-7.2 20-3.2 22 1.5 18.8 5.5 17 7.7 12.5 7L5.8 5.8Q.5 4.2-6.5 5.4Z"/>
+            <path d="M9.7-5.2Q12-3 14.4-3.8" fill="none" stroke="#a27761" stroke-width="1.3"/>
+          </g>
+          <g id="near-cloth" fill="none">
+            <path id="near-ink" stroke="#203c3a" stroke-width="23.8" d="M129 103L140.6 124.81Q143.08 129.49 147.63 126.76L168.8 114.04"/>
+            <path id="near-color" stroke="#cbe4d5" stroke-width="19.3" d="M129 103L140.6 124.81Q143.08 129.49 147.63 126.76L168.8 114.04"/>
+            <path id="near-cuff" d="M-5.5-7.9Q-6.7 0-5.5 7.9" stroke="#fff2dc" stroke-width="2.45" transform="translate(168.8 114.04) rotate(-31)"/>
+          </g>
+        </g>
+        
+      </svg>

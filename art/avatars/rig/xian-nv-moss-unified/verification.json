@@ -1,0 +1,29 @@
+{
+  "parts": 9,
+  "samples": 226,
+  "jointOpaque4px": {
+    "far-upper:pivot": 4,
+    "far-upper:distal": 4,
+    "far-fore:pivot": 4,
+    "far-fore:distal": 4,
+    "far-hand:pivot": 4,
+    "body:neck": 4,
+    "body:nearShoulder": 4,
+    "body:farShoulder": 4,
+    "head:pivot": 4,
+    "near-upper:pivot": 4,
+    "near-upper:distal": 4,
+    "near-fore:pivot": 4,
+    "near-fore:distal": 4,
+    "sword:pivot": 4,
+    "near-hand:pivot": 4,
+    "near-hand:grip": 4
+  },
+  "atlasBytes": 148972,
+  "rigBounds": [
+    -346,
+    -608,
+    499,
+    27
+  ]
+}

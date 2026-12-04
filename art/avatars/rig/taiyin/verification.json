@@ -1,0 +1,36 @@
+{
+  "sweep": 960,
+  "rasterCount": 380,
+  "margin": 40,
+  "disconnected": 3,
+  "minima": {
+    "领口": 42,
+    "近肩": 81,
+    "远肩": 81,
+    "近肘": 81,
+    "远肘": 81,
+    "近腕": 48,
+    "远腕": 48,
+    "握点": 49,
+    "腰口": 81,
+    "后鞋": 81,
+    "前鞋": 72
+  },
+  "notable": [],
+  "errors": [],
+  "actions": 20,
+  "distinct": 20,
+  "headHeight": 306,
+  "viewports": [
+    {
+      "width": 1240,
+      "height": 840
+    },
+    {
+      "width": 390,
+      "height": 850
+    }
+  ],
+  "browser": "158.0.8127.89",
+  "networkRequests": 0
+}

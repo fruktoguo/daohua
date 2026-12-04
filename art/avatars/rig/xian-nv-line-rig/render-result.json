@@ -1,0 +1,15 @@
+{
+  "seed": 2853317341,
+  "steps": 8,
+  "cfg": 1.0,
+  "scheduler": "normal",
+  "elapsedSeconds": 32.1,
+  "sourceSha256": "2bea60246f4f762a1406ac6e17a94065ed18a889b30669ddbb09ea729cb5b707",
+  "outputSha256": "066a8821b053b9fa098ef8bf57c3dbd16f47374d432e7cd987f7dff5fbe7ac4c",
+  "node": "MOSSImageUnified",
+  "loras": [
+    "moss_image_edit_lora_rank_64_bf16.safetensors",
+    "moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors"
+  ],
+  "用途": "作为画风参考，不裁成动画贴片。"
+}

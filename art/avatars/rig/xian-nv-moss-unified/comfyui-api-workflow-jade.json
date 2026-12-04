@@ -1,0 +1,73 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "neutral-template.png"
+    }
+  },
+  "2": {
+    "class_type": "MOSSImageUNETLoader",
+    "inputs": {
+      "unet_name": "moss_image_sft_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "3": {
+    "class_type": "MOSSImageCLIPLoader",
+    "inputs": {
+      "clip_name": "moss_image_qwen35_9b_int8_convrot.safetensors",
+      "device": "default"
+    }
+  },
+  "4": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae_small.safetensors"
+    }
+  },
+  "5": {
+    "class_type": "MOSSImageUnified",
+    "inputs": {
+      "正向提示词": "Redraw the nine colored silhouettes in the template as a beautiful, finished 2D game sprite parts sheet for ONE elegant adult Chinese sword immortal woman. Keep exactly the reference 3 by 3 arrangement, centers, approximate dimensions and right-facing eye-level orthographic view. Each part is isolated and still fully detached. Keep the empty background pure solid black. Replace every diagram color with one cohesive art palette: dark ink navy, warm porcelain ivory, and a restrained touch of cool jade green. Delicate Chinese ink contours, refined painted cel shading as broad clean planes, no gradients or glitter, no heavy cardboard border. Top left: only her right-facing head in profile, graceful serene adult face with elegant almond eye, delicate nose, black swept hair, a small high hair bun with one pale jade hairpin, one short swept-back lock, short neck ending where the orange neck tab was. Top center: only a headless ARMLESS slender body. Chinese xianxia crossed-collar ivory hanfu dress with a dark teal underlayer, narrow jade waist sash and softly swept short robe skirt, two small dark cloth shoes planted at the original baseline. No arms attached to the body. Top right: only one slim vertical porcelain-silver Chinese jian, pointing up, compact antique jade guard and dark grip; no hand attached. Middle row from left: one horizontal dark-ink wide upper sleeve with round shoulder at left, then one detached horizontal ivory-and-jade forearm sleeve tapered towards a cuff at right, then one compact closed feminine gripping hand with short horizontal wrist on left. Bottom row: matching three pieces from the farther arm in slightly darker lighting, again upper sleeve, forearm sleeve, and one small relaxed hand. Keep all wrists and all sleeves horizontal, each strictly in its own cell. Let the hair bun and pleated hem reshape the generic silhouette locally, but put the neck, shoulders, cuffs, wrists and shoes at their original attachment positions. Do not assemble her. Flat black gaps separate all nine objects.",
+      "负向提示词": "assembled body, attached arms, attached head, duplicate parts, extra props, outstretched sleeve across cells, split arm, hair across parts, hands attached to weapon, front-facing portrait, juvenile face, mascot, text, grid, signage, color guide markers, aura, shadow on the background, gradients, watermark, sketch, photo, 3D render",
+      "开启Turbo加速": true,
+      "运行模式": "图像编辑 (Image Edit)",
+      "开启提示词智能扩写": true,
+      "扩写随机种子": 0,
+      "宽度": 1024,
+      "高度": 1024,
+      "随机种子": 1984202651,
+      "采样步数": 8,
+      "CFG引导值": 1.0,
+      "采样算法": "euler",
+      "调度器": "normal",
+      "开启SLG跳层引导": false,
+      "参考图_编辑原图": [
+        "1",
+        0
+      ],
+      "自定义_Diffusion模型": [
+        "2",
+        0
+      ],
+      "自定义_CLIP模型": [
+        "3",
+        0
+      ],
+      "自定义_VAE模型": [
+        "4",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "5",
+        0
+      ],
+      "filename_prefix": "daohua-fairy-dual-lora/fairy-jade"
+    }
+  }
+}

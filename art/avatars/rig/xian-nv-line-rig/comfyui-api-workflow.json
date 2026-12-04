@@ -1,0 +1,73 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "assembled-guide.png"
+    }
+  },
+  "2": {
+    "class_type": "MOSSImageUNETLoader",
+    "inputs": {
+      "unet_name": "moss_image_sft_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "3": {
+    "class_type": "MOSSImageCLIPLoader",
+    "inputs": {
+      "clip_name": "moss_image_qwen35_9b_int8_convrot.safetensors",
+      "device": "default"
+    }
+  },
+  "4": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae_small.safetensors"
+    }
+  },
+  "5": {
+    "class_type": "MOSSImageUnified",
+    "inputs": {
+      "正向提示词": "Redraw the single assembled mannequin as a beautiful very simple clean line drawing of one adult Chinese xianxia sword immortal woman. Keep the original right-facing SIDE PROFILE, both feet placed down, bent sword arm and the complete connected body in the same composition. Do not separate or restack the parts. Use an outlined 2D sprite made of just a few broad solid flat fills. One dark ink outline with the same thickness throughout; no gradients, no shadows, no textures, no surface decoration, no realistic rendering, no heavy white border. Keep the flat solid black background. Simple round neat black hair bun, a single little jade hair pin, one curved eye line on a clean profile, an ivory crossed collar over a muted jade ankle length hanfu, one simple sash and two small dark shoes. Show the near shoulder, elbow and wrist as one physically connected sleeve from collar to cuff, exactly the same shade and outline style. A small simple hand firmly grips the jade hilt of her straight silver jian. Readable and lively at tiny game sprite size; clean charming drawing like a few precise pen strokes, not the detailed style of a character portrait.",
+      "负向提示词": "nine separate parts, floating arms, disconnected wrist, details, painted portrait, realistic fingers, ornate clothing, golden decoration, 3D shading, gradients, patterns, smoke, backdrop, text, watermark",
+      "开启Turbo加速": true,
+      "运行模式": "图像编辑 (Image Edit)",
+      "开启提示词智能扩写": true,
+      "扩写随机种子": 0,
+      "宽度": 1024,
+      "高度": 1024,
+      "随机种子": 2853317341,
+      "采样步数": 8,
+      "CFG引导值": 1.0,
+      "采样算法": "euler",
+      "调度器": "normal",
+      "开启SLG跳层引导": false,
+      "参考图_编辑原图": [
+        "1",
+        0
+      ],
+      "自定义_Diffusion模型": [
+        "2",
+        0
+      ],
+      "自定义_CLIP模型": [
+        "3",
+        0
+      ],
+      "自定义_VAE模型": [
+        "4",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "5",
+        0
+      ],
+      "filename_prefix": "daohua-fairy-line/fairy-reference"
+    }
+  }
+}

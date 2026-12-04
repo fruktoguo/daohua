@@ -1,0 +1,241 @@
+{
+  "runs": {
+    "jade": {
+      "seed": 1984202651,
+      "steps": 8,
+      "cfg": 1.0,
+      "scheduler": "normal",
+      "elapsedSeconds": 78.4,
+      "sourceSha256": "5f49cc227c796f4c2faea4e085f24e676904c78bec0cc13813c91616742ff59e",
+      "outputSha256": "71faa493c49c7f6b587dc7323702907338395a1172457a49f6d91c0d25940d57",
+      "node": "MOSSImageUnified",
+      "loras": [
+        "moss_image_edit_lora_rank_64_bf16.safetensors",
+        "moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors"
+      ]
+    },
+    "fixed": {
+      "seed": 3476180809,
+      "steps": 8,
+      "cfg": 1.0,
+      "scheduler": "normal",
+      "elapsedSeconds": 128.3,
+      "sourceSha256": "5f49cc227c796f4c2faea4e085f24e676904c78bec0cc13813c91616742ff59e",
+      "outputSha256": "e849cf165a86ae086d086b8b6b198bfc45e8bd0d818682c7dde4f383972f1d99",
+      "node": "MOSSImageUnified",
+      "loras": [
+        "moss_image_edit_lora_rank_64_bf16.safetensors",
+        "moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors"
+      ]
+    }
+  },
+  "cuts": {
+    "head": {
+      "box": [
+        126,
+        110,
+        142,
+        181
+      ],
+      "source": "fixed",
+      "referenceBox": [
+        97,
+        105,
+        200,
+        192
+      ],
+      "pixels": 14458,
+      "sourceCrop": [
+        79,
+        66,
+        319,
+        371
+      ],
+      "clipped": false
+    },
+    "body": {
+      "box": [
+        444,
+        71,
+        157,
+        335
+      ],
+      "source": "fixed",
+      "referenceBox": [
+        426,
+        71,
+        194,
+        335
+      ],
+      "pixels": 30147,
+      "sourceCrop": [
+        418,
+        55,
+        675,
+        604
+      ],
+      "clipped": false
+    },
+    "sword": {
+      "box": [
+        830,
+        79,
+        39,
+        322
+      ],
+      "source": "fixed",
+      "referenceBox": [
+        802,
+        79,
+        96,
+        322
+      ],
+      "pixels": 5095,
+      "sourceCrop": [
+        827,
+        37,
+        896,
+        604
+      ],
+      "clipped": false
+    },
+    "near-upper": {
+      "box": [
+        114,
+        493,
+        144,
+        85
+      ],
+      "source": "jade",
+      "referenceBox": [
+        115,
+        505,
+        142,
+        61
+      ],
+      "pixels": 7963,
+      "sourceCrop": [
+        39,
+        543,
+        340,
+        742
+      ],
+      "clipped": false
+    },
+    "near-fore": {
+      "box": [
+        440,
+        500,
+        145,
+        69
+      ],
+      "source": "jade",
+      "referenceBox": [
+        441,
+        506,
+        144,
+        58
+      ],
+      "pixels": 6694,
+      "sourceCrop": [
+        393,
+        576,
+        688,
+        741
+      ],
+      "clipped": false
+    },
+    "near-hand": {
+      "box": [
+        780,
+        512,
+        69,
+        36
+      ],
+      "source": "fixed",
+      "referenceBox": [
+        778,
+        503,
+        72,
+        55
+      ],
+      "pixels": 1529,
+      "sourceCrop": [
+        747,
+        869,
+        903,
+        950
+      ],
+      "clipped": false
+    },
+    "far-upper": {
+      "box": [
+        114,
+        734,
+        134,
+        80
+      ],
+      "source": "jade",
+      "referenceBox": [
+        115,
+        747,
+        133,
+        55
+      ],
+      "pixels": 5450,
+      "sourceCrop": [
+        30,
+        765,
+        340,
+        976
+      ],
+      "clipped": false
+    },
+    "far-fore": {
+      "box": [
+        444,
+        744,
+        134,
+        60
+      ],
+      "source": "jade",
+      "referenceBox": [
+        444,
+        747,
+        135,
+        54
+      ],
+      "pixels": 6108,
+      "sourceCrop": [
+        399,
+        830,
+        679,
+        942
+      ],
+      "clipped": false
+    },
+    "far-hand": {
+      "box": [
+        782,
+        754,
+        63,
+        34
+      ],
+      "source": "fixed",
+      "referenceBox": [
+        777,
+        745,
+        72,
+        52
+      ],
+      "pixels": 1399,
+      "sourceCrop": [
+        118,
+        864,
+        259,
+        939
+      ],
+      "clipped": false
+    }
+  }
+}

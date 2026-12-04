@@ -1,0 +1,136 @@
+<svg id="view" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 584 426" role="img" aria-label="太阴侧视骨骼动作" width="584" height="426">
+        <defs>
+          <path id="star-mark" d="M0-6 1.22-1.3 5.8 0 1.22 1.3 0 6-1.22 1.3-5.8 0-1.22-1.3Z"/>
+          <path id="torso-shape" d="M-8-101Q1-102 7-104C16-99 20-92 23-82Q25-71 23-60C27-47 22-40 19-33Q16-23 20 5 2 14-25 5Q-20-13-20-33C-27-52-31-70-26-81Q-23-93-13-97Z"/>
+          <clipPath id="torso-clip"><use href="#torso-shape"/></clipPath>
+          <clipPath id="skirt-clip"><use href="#skirt-outline"/></clipPath>
+        </defs>
+        
+        <g id="figure" stroke-linecap="round" stroke-linejoin="round">
+          <g id="mantle" stroke="#222735" stroke-width="1.4" transform="translate(267.76 141.07) rotate(-6)">
+            <path id="ribbon-wide" fill="#e0d8c3" stroke="#b9b6ad" d="M-24-54C-29-21-48 17 -63.904 34C-81.7488 59 -116.28 66 -130.28 96Q-117.28 89 -104.28 89C-92.28 68 -57.4848 65 -44.376 34C-28 11-22-23-17-53Z"/>
+            <path id="ribbon-thin" fill="#9bb0d2" stroke="#5f6d88" d="M-22-51Q-40 26 -79.96 49Q-106.28 71 -118.28 115L-109.28 108Q-98.28 79 -66.168 53Q-35 29-17-52Z"/>
+            <path id="back-hair" fill="#191d29" stroke="#b0a89b" d="M-18-49C-27-43-27-18-35 5C-41.584 29 -67.3824 47 -81.28 65L-101.28 93Q-88.28 92 -73.28 78L-81.28 104Q-64.28 100 -52.96 84L-53.8016 101C-33.7456 83 -22.64 49-16 22Q-10 1-11-25L-8-43Z"/>
+            <path id="hair-line" fill="none" stroke="#596477" stroke-width="1.15" d="M-22-28Q-32 35 -74.28 82M-17-20Q-21.9504 47 -53.96 83"/>
+          </g>
+          <g id="far-hand" fill="#ddcbb6" stroke="#283243" stroke-width="1.25" transform="translate(352.94 171.69) rotate(-13)">
+            <path id="far-fist" d="M-7-5 2-5.5Q4-8 8-6.6l6 2.7q2.7 2 1.1 5.6Q13 6 9 6L-7 4.5Z" display="none"/>
+            <path id="far-palm" display="inline" d="M-7-4.3 2-4.8Q4-8 8-7L11-5Q15-6 21-10q2.2-.6 2 .7-2.5 5.8-9 9.2Q10 5.8 5 5L-7 4.2Z"/>
+          </g>
+          <g id="far-sleeve" stroke-linejoin="round">
+            <path id="far-shell" fill="#282f41" stroke="#acafa9" stroke-width="1.4" d="M271.68 174.73Q278.29 177.01 315.23 189.51A9 9 0 0 0 320.49 189.7Q348.13 184.34 355.99 183.09Q355.06 171.12 349.88 160.29Q342.45 163.14 322.26 170.59Q318.49 171.6 314.81 170.33Q284.28 159.61 277.67 157.33Q271.64 164.99 271.68 174.73Z"/>
+            <path id="far-band" fill="#b6b8b1" d="M349.62 183.65L355.82 182.46Q355.06 171.12 350.05 160.92L344.08 162.98Q346.85 173.32 349.62 183.65Z"/>
+            <path id="far-thread" fill="none" stroke="#6f82a6" stroke-width="1.25" d="M347.07 183.41Q344.53 173.94 342 164.47"/>
+          </g>
+          <g id="far-boot" stroke="#141b28" stroke-width="1.2" transform="translate(239 385) rotate(0)">
+            <path d="M-7-13Q-2-15 5-13L6-7q5 3 10 3 4 0 4 3.6L-7 0-8-3Z" fill="#343d50"/>
+            <path d="M-6-9h11" fill="none" stroke="#a1a8ac"/>
+          </g>
+          <g id="near-boot" stroke="#141b28" stroke-width="1.2" transform="translate(281 385) rotate(0)">
+            <path d="M-7-13q8-3 13 0L7-7Q11-4 19-3.7 22-3.5 21.6-.5L-7.3 0-8-3Z" fill="#30374b"/>
+            <path d="M-6-9H5" fill="none" stroke="#d6ceb7"/>
+          </g>
+          <g id="skirt" stroke-width="1.55" transform="translate(263 242) rotate(0)">
+            <path id="skirt-back" fill="#272d3d" stroke="#aca99f" d="M-18-11Q-25 34 -67.08 115.9Q-76.08 129.9 -92.08 133.9Q-55.08 139.9 33 136.9Q16 108.9 12-9Z"/>
+            <path id="skirt-outline" fill="#1b2232" stroke="#e5dbc4" d="M-21-9Q-2-12 20-10C22 21 27 106.9 43 135.9Q41 140.9 24 138.9L-12 141.9Q-23.08 146.9 -68.08 137.9C-49.08 107.9 -30.74 32-21-9Z"/>
+            <path id="skirt-ivory" fill="#e9e0cc" stroke="#161e2f" d="M-11-9 3-10C0.26000000000000023 32 -2.7399999999999998 106.9 -25.08 140.3L-41.08 140.20000000000002C-27.74 109.9 -17.74 36-11-9Z"/>
+            <path id="skirt-overlap" fill="#222b3e" stroke="#151e2d" d="M10-8 20-9C23 29 27 111.9 42 134.9Q32 140.6 24 139.5C11 114.9 15.26 36 10-8Z"/>
+            <path id="skirt-edge" fill="none" stroke="#9aabc4" stroke-width=".9" d="M-14 18Q-25.74 103.9 -58.08 129.9M6 14Q8.26 104.9 10 130.9"/>
+            <path id="skirt-blue" fill="none" stroke="#789ce6" stroke-width="1.25" d="M17 6Q22 114.9 35 131.9"/>
+            <g id="skirt-stars" fill="#d2dcef" stroke="none" clip-path="url(#skirt-clip)">
+              <use href="#star-mark" transform="translate(-23 47) scale(.8)"/><use href="#star-mark" transform="translate(-45 89) scale(.55)"/>
+              <use href="#star-mark" transform="translate(20 91) scale(.62)"/><use href="#star-mark" transform="translate(5 59) scale(.35)"/>
+              <path d="M-31 55l-8 12-1 11m54-13 3 12 7 7" fill="none" stroke="#526790" stroke-width=".68"/>
+              <circle cx="-39" cy="67" r="1.24"/><circle cx="-40" cy="78" r="1.05"/><circle cx="24" cy="84" r=".95"/>
+            </g>
+          </g>
+          <g id="torso" stroke="#192232" stroke-width="1.65" transform="translate(263 242) rotate(1)">
+            <use href="#torso-shape" fill="#1e2535" stroke="none"/>
+            <g clip-path="url(#torso-clip)" stroke="none">
+              <path d="M-25-96-9-100Q-5-87 9-70L19-57 6-51Q-6-69-24-76Z" fill="#f0e6d1"/>
+              <path d="M7-102Q13-87 24-75L27-57Q13-67 5-81L-2-97Z" fill="#e9dfcc"/>
+              <path d="M-23-59Q-11-49 11-58L18-48Q-2-37-19-43Z" fill="#292f42"/>
+              <path d="M-18-34-14-25 18-31 19-39Z" fill="#d6cdb9"/>
+              <path d="M-24-26Q-2-30 18-32L18-22Q2-17-24-18Z" fill="#7383a4"/>
+              <path d="M-22-20Q-2-20 20-25L20-15Q0-12-22-13Z" fill="#202943"/>
+              <path d="M-21-12Q1-13 19-16L21-12 19-9Q-1-3-23-7Z" fill="#a3b6d1"/>
+            </g>
+            <use href="#torso-shape" fill="none" stroke="#ddd4bf" stroke-width="1.35"/>
+            <path d="M-6-95q12 24 25 33M-9-91Q6-66 15-60" fill="none" stroke="#8295b5" stroke-width="1.18"/>
+            <path d="m10-23 4.5 4.3-4.5 5.9-4.4-5Z" fill="#cfdeff" stroke="#6386cf" stroke-width="1.4"/>
+          </g>
+          <g id="head" stroke="#262d3e" stroke-width="1.35" transform="translate(267.76 141.07) rotate(-6)">
+            <path d="M-20-45Q-27-52-23-58-20-63-17-68L1-69Q6-65 8-53L3-44Z" fill="#1c222d" stroke="#e2d6be" stroke-width="1.7"/>
+            <path d="M-9-48Q2-54 12-50 20-47 20-40Q20-34 21-30L26-25Q27-23 23-22L21-20Q22-18 19-17L18-12Q17-8 11-9L5-11Q0-4 4 5L-12 7Q-10-1-13-10-19-16-20-26-20-41-9-48Z" fill="#f3e7d3"/>
+            <path d="M-12-14Q-7-7-2-9Q-6-4-3 3L-12 6Q-10-1-13-10Z" fill="#dbcdb7" stroke="none"/>
+            <path d="M-15-35Q-20-37-18-28-17-22-11-22L-9-26" fill="#eee1cc"/>
+            <path d="M-13-30q-3-2-2 1l2 3" fill="none" stroke="#9a8279" stroke-width=".85"/>
+            <path d="M-18-27Q-26-30-27-40-27-52-15-56 1-63 16-54Q24-49 22-40 21-45 16-47 13-47 7-41 0-35-6-33L-10-29-14-24-13-32Q-17-36-18-27Z" fill="#191f2a" stroke="#c8c1ae" stroke-width="1.25"/>
+            <path d="M-11-33Q-13-19-8-11L-11-14Q-15-20-15-29ZM16-48Q23-44 23-33L22-31Q21-43 15-46Z" fill="#1a202d" stroke="none"/>
+            <path d="M7-34q4.2-2.8 9.7-1.4M9.6-30.8q3.4 2.2 6.9 0" fill="none" stroke-width="1.1"/>
+            <path d="M9.6-30.5q3.6-1.7 7-.85L13.7-28.8Z" fill="#25364c" stroke="none"/>
+            <path d="M17.4-17.9q1.6.62 2.5.15" fill="none" stroke="#8f6a67" stroke-width=".9"/>
+            <path d="m15.5-24 2 .6-2 1.1-1.58-.62Z" fill="#6b93e0" stroke="none"/>
+            <path d="M-19-55q-7-2-9-1-1 1 2 2l17 4m-18-9 13 3" fill="none" stroke="#e8dfca" stroke-width="1.6"/>
+            <path d="M-21-57q2-4 5-2l1-4q3 0 4 4 5-2 6 0l-3 4q-7 2-13-2Z" fill="#efe5cf" stroke-width=".85"/>
+            <path d="m-13-60 1.7 2.55-1.7 2.6-1.5-2.5Z" fill="#87a9ee" stroke="#6386be" stroke-width=".75"/>
+            <path d="M-25-54l-1.3 18 2.5 2.4 3.4-2 1.8-17Z" fill="#e5dfcf" stroke="#535c71" stroke-width=".9"/>
+            <path d="m-23.8-48-1.1 11.4" fill="none" stroke="#75a1eb" stroke-width="1.25"/>
+          </g>
+          <g id="held" stroke="#172334" stroke-width="1.45" transform="translate(312.92 162.46) rotate(9)">
+            <g id="held-sword" display="none">
+              <path d="M-4.5-15-3.8-109 0-122 4.4-109 4.5-15Z" fill="#dce7ee" stroke="#67819b"/>
+              <path d="M0-114 1-106 1.1-19-1.3-19Z" fill="#8ba7c9" stroke="none"/>
+              <path d="M-3-14H3.4L2.5 11Q0 13.5-3 10Z" fill="#303c56" stroke="#a9b5c2"/>
+              <path d="M-12-16Q-8-18-2-17H2Q7-18 12-16L10-12 4-13-4-13-10-12Z" fill="#dae0d7"/>
+              <path d="m0-18 2.4 2.8L0-12l-2.5-2.8Z" fill="#7299ed" stroke="none"/>
+            </g>
+            <g id="held-shield" display="none">
+              <path d="M-6-6Q-2-9 6-8L7 6Q1 9-6 6Z" fill="#393f54" stroke="#c4cacf"/>
+              <path d="M-9-20 17-29 33-22Q41-17 42-9 42 14 32 27L18 37 3 27Q-8 17-10 2Z" fill="#26324b" stroke="#d9d7c9" stroke-width="1.8"/>
+              <path d="M-5-16 17-24 31-18Q37-14 37-7 36 11 28 22L18 30 7 22Q-2 15-5 1Z" fill="#1d2a45" stroke="#657fae"/>
+              <path d="M21-13Q8-15 5-3 2 11 17 16L24 12Q12 11 12 2 11-7 21-13Z" fill="#e6deca" stroke="none"/>
+              <use href="#star-mark" transform="translate(22 -2) scale(1.28)" fill="#8fb6ff" stroke="none"/>
+              <circle cx="30.5" cy="-10" r="1.35" fill="#cbd9f5" stroke="none"/>
+            </g>
+            <g id="held-saber" display="none">
+              <path d="M-5.6-17C-10-49-4-85 8-110 11-116 17-120 24-123Q18-114 15-103C9-79 8-45 8-17Z" fill="#b8c9db" stroke="#8196b1"/>
+              <path d="M23-121Q17-113 14-103C7-74 6-43 6-20L1-20C.4-51 4-82 12-103q4-11 11-18Z" fill="#e4e8e3" stroke="none"/>
+              <path d="M-3-14H4L2.8 12Q.1 15-3.8 12Z" fill="#303b54" stroke="#bac0bc"/>
+              <path d="M-9-16Q-3-19 6-17L10-16 7-11-7-11Z" fill="#ded9c9"/>
+              <path d="M-1-11 2.5-8-1-5 2.5-2" fill="none" stroke="#87a1cf" stroke-width=".9"/>
+            </g>
+            <g id="held-staff" display="inline">
+              <path d="M-3.2-79H3.2L2.2 96 0 103-2.8 96Z" fill="#384962" stroke="#bac2c1"/>
+              <path d="M-1.8-71 .1 91" fill="none" stroke="#7d96bd" stroke-width="1"/>
+              <path d="m-3 14 6-3v6l-6 3zm0-27 6-2v6l-6 2z" fill="#d4d3c3" stroke="none"/>
+              <path d="M8-116Q-12-122-19-104-24-91-13-81-8-76 0-75 15-77 18-91 10-82 1-87-10-93-8-103-6-113 8-116Z" fill="#e2ddc8" stroke="#8d9eb8"/>
+              <path d="m1-115 3.1 7 7 3-7 2.8-3.1 7-3.1-7-7-2.8 7-3Z" fill="#80adfa" stroke="#b5c8e3" stroke-width="1"/>
+            </g>
+          </g>
+          <g id="near-hand" fill="#f0dfc7" stroke="#333744" stroke-width="1.25" transform="translate(301.07 160.58) rotate(9)">
+            <path d="M-8-5Q-1-5 2-6Q5-9 7-8l4 2.9q4-.6 7.5 1.7Q22 0 17.4 5.2L11 6 6 5.3-8 4.5Z"/>
+            <path d="M9.3-4.3Q11.5-1 15-1.8" fill="none" stroke="#9d8776" stroke-width=".92"/>
+          </g>
+          <g id="near-sleeve" stroke-linejoin="round">
+            <path id="near-shell" fill="#242b3e" stroke="#ddd6c3" stroke-width="1.6" d="M235.03 165.89Q239.89 170.93 270 200.24A10.5 10.5 0 0 0 286.05 199.12Q306.43 175.36 312.39 168.81Q302.36 158.8 289.74 152.36Q285.36 160.05 278.71 173.49Q276.42 176.65 273.71 173.84Q256.87 154.54 252.01 149.5Q241.3 155.4 235.03 165.89Z"/>
+            <path id="near-band" fill="#f0e6d0" d="M307.8 173.26L311.87 168.43Q302.36 158.8 290.27 152.74L286.93 158.1Q297.37 165.68 307.8 173.26Z"/>
+            <path id="near-thread" fill="none" stroke="#7798d5" stroke-width="1.3" d="M305.66 174.68Q295.95 167.62 286.25 160.57"/>
+            <path id="near-seam" fill="none" stroke="#64748f" stroke-width="1" d="M284.5 174.88Q287.18 168.3 290.48 162.91"/>
+            <use id="sleeve-star" href="#star-mark" fill="#a1bdf3" stroke="none" transform="translate(293.52 174.38) rotate(-54) scale(.44)"/>
+          </g>
+        </g>
+        <g id="fx" pointer-events="none" stroke-linecap="round" stroke-linejoin="round" display="inline" opacity="1">
+          <path id="fx-main" fill="none" stroke="#c1d7fe" stroke-width="2.6" d="M355.9 161.82q27 17 54 -5"/>
+          <path id="fx-other" fill="none" stroke="#6a98f6" stroke-width="1.5" d="M338.9 153.82q16 4 28 0"/>
+          <g id="fx-pin" fill="#e0ebff" transform="translate(418.9 132.82) rotate(0) scale(0.69)"><use href="#star-mark"/><use href="#star-mark" transform="translate(-13 -15) scale(.45)"/><circle cx="16" cy="5" r="1.6"/></g>
+          <g id="orb" display="inline" transform="translate(382.9 146.82) rotate(0) scale(0.85)">
+            <circle r="22" fill="#14294d" stroke="#8db7fd" stroke-width="1.55"/>
+            <circle r="17.3" fill="none" stroke="#496fad" stroke-width=".72" stroke-dasharray="1 3"/>
+            <use href="#star-mark" transform="scale(1.8)" fill="#d6e6ff"/>
+            <g fill="#97baf5"><use href="#star-mark" transform="translate(-12 5) scale(.45)"/><use href="#star-mark" transform="translate(11 -10) scale(.58)"/><circle cx="10" cy="10" r="1.2"/></g>
+            <ellipse id="orb-ring" rx="33" ry="7" fill="none" stroke="#eff2dc" stroke-width="1.55" transform="rotate(20)"/>
+          </g>
+        </g>
+        
+      </svg>
