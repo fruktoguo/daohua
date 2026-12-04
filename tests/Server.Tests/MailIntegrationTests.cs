@@ -458,7 +458,7 @@ public sealed class MailIntegrationTests
     public async Task ScheduledMails_OnceRecurringPersonalAndRetention_WorkAtomically()
     {
         await using var fixture = await MailFixture.CreateAsync();
-        var baseNow = new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero); // 东八区 08:00
+        var baseNow = new DateTimeOffset(DateTimeOffset.UtcNow.UtcDateTime.Date.AddDays(1), TimeSpan.Zero); // 明日 00:00 UTC（东八区 08:00），永晚于 veteran 创建时刻
         var veteran = await fixture.CreatePlayerAsync("定时老修", createdAtOffset: TimeSpan.FromDays(-1), isBot: false);
 
         // 1. 单次全服定时邮件（预约 1 小时后）
