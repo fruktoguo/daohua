@@ -2485,7 +2485,7 @@ common.unknownName.location,未知地点,Unknown Location
 common.unknownName.mechanic,未知机制,Unknown Mechanic
 common.unknownName.trait,未知特质,Unknown Trait
 common.upgradeProgress,升级进度,Upgrade Progress
-game.ability.ability.benglie.description,燃耗精血引爆周身护体罡盾，化作崩山裂地之厚土狂澜席卷全体敌阵。,Burn essence blood to detonate your protective astral shield into an earth-shattering shockwave that sweeps across all enemies.
+game.ability.ability.benglie.description,燃血碎罡盾，厚土裂山崩。,Burn blood to shatter the ward; thick earth cracks and mountains collapse.
 game.ability.ability.benglie.name,迸裂,Astral Rupture
 game.ability.ability.blazing-blast.description,轰炎一怒焚千里。,A furious burst of flame that scorches a thousand miles.
 game.ability.ability.blazing-blast.name,轰炎,Blazing Blast
@@ -2493,15 +2493,15 @@ game.ability.ability.chain-strike.description,剑势连绵，环环相扣。,"Un
 game.ability.ability.chain-strike.name,连环,Chain Strike
 game.ability.ability.chengfeng-yuxu.description,乘风破云霭，御虚步九霄。,"Ride the gale through mist and cloud, treading the void across the Nine Heavens."
 game.ability.ability.chengfeng-yuxu.name,乘风御虚经,Wind-Riding Void Scripture
-game.ability.ability.cunshen-jue.description,存神内视，万虑皆空。上乘修仙冥想法，神识出窍，洞察天机，术法威能大增。,"Guard the spirit and gaze inward until all worldly thoughts vanish. A supreme meditative art that projects Divine Sense to fathom heaven's secrets, greatly amplifying spell potency."
+game.ability.ability.cunshen-jue.description,存神内视，万虑皆空。,"Preserve the spirit in inward vision, and ten thousand thoughts fall empty."
 game.ability.ability.cunshen-jue.name,存神诀,Spirit-Preserving Art
-game.ability.ability.feiyan-gong.description,身轻如燕，踏雪无痕。吐纳轻灵之气，游走闪避，疾步如风。,"Light as a swallow, leaving no trace on snow. Breathe in nimble Qi to weave, evade, and stride like the wind."
+game.ability.ability.feiyan-gong.description,身轻如燕，踏雪无痕。,"Light as a swallow, leaving no trace on snow."
 game.ability.ability.feiyan-gong.name,飞燕功,Flying Swallow Art
-game.ability.ability.fenxue-gong.description,燃血为薪，力可崩山。魔道刚猛心法，彻底献祭生机气血，换取撼地狂力。,Burn blood as kindling to unleash mountain-shattering might. A fierce demonic internal art that sacrifices vitality for earth-shaking power.
+game.ability.ability.fenxue-gong.description,燃血为薪，力可崩山。,"Burn blood as fuel, and strength can shatter mountains."
 game.ability.ability.fenxue-gong.name,焚血功,Blood-Burning Art
 game.ability.ability.fuyue.description,身负千岳镇狂澜，来锋几重还几重。,Bear a thousand peaks against the surging tide; every incoming edge rebounds in kind.
 game.ability.ability.fuyue.name,负岳,Mountain Burden
-game.ability.ability.gangqi-huti.description,引周身精元凝作厚重护体罡罩，在战局中常驻抵御外邪锋芒。,Condense vital essence into a thick protective astral barrier that steadily wards off enemy strikes in battle.
+game.ability.ability.gangqi-huti.description,精元凝罡气，周身御万邪。,"Essence condenses into warded Qi, shielding the body from all evil."
 game.ability.ability.gangqi-huti.name,罡气护体,Astral Barrier
 game.ability.ability.ganlu.description,天降甘露，润物无声。,"Heaven sends down sweet dew, nourishing all in silence."
 game.ability.ability.ganlu.name,甘露,Sweet Dew
@@ -2515,66 +2515,66 @@ game.ability.ability.huangting-jing.description,黄庭内景守元和，气血�
 game.ability.ability.huangting-jing.name,黄庭经,Yellow Court Scripture
 game.ability.ability.huanxisha.description,浣溪一曲净尘埃，碧水回春润枯骸。,A melody by the Silk-Washing Stream cleanses all dust; emerald springs restore withered bones.
 game.ability.ability.huanxisha.name,浣溪沙,Silk-Washing Stream
-game.ability.ability.huoyan-fengbao.description,赤焰狂飙席卷四野，烈火焚身引燃魂魄，余烬久烧不息。,"A crimson gale sweeps the battlefield, scorching flesh and igniting the soul with lingering embers."
+game.ability.ability.huoyan-fengbao.description,赤焰狂飙卷四野，余烬焚魂久不熄。,"Crimson flames rage across the wilds, their embers burning souls long after."
 game.ability.ability.huoyan-fengbao.name,火焰风暴,Flame Storm
 game.ability.ability.jinghong.description,惊鸿照水掠寒芒，一息千锋未肯休。,A startled swan skims cold water with icy gleam; a thousand strikes fall in a single breath.
 game.ability.ability.jinghong.name,惊鸿,Startled Swan
 game.ability.ability.jingzhe.description,春雷初动惊蛰起，三道紫电落苍冥。,Spring thunder stirs the Awakening of Insects; three violet bolts cleave the azure sky.
 game.ability.ability.jingzhe.name,惊蛰,Awakening Thunder
-game.ability.ability.lianjing-huaqi-jue.description,炼精化气，舍形求真。玄门速成秘法，将肉身本源精气全数转化为境界修为。,"Refine essence into Qi, casting aside form to seek truth. A swift orthodox secret art that converts bodily essence into pure Cultivation."
+game.ability.ability.lianjing-huaqi-jue.description,炼精化气，舍形求真。,"Refine essence into Qi, forsaking form to seek truth."
 game.ability.ability.lianjing-huaqi-jue.name,炼精化气诀,Essence-to-Qi Art
 game.ability.ability.lightning-attraction.description,九霄雷落，万钧天威。,Nine-heavens thunder descends with ten-thousand-fold majesty.
 game.ability.ability.lightning-attraction.name,雷光引,Lightning Draw
-game.ability.ability.manniu-jin.description,力蛮如牛，不尚机巧。淬炼一身蛮力与筋肉，专修刚猛武道。,"Brute force like an ox, scorning petty tricks. Temper raw strength and sinew in the way of unyielding martial might."
+game.ability.ability.manniu-jin.description,力蛮如牛，不尚机巧。,"Brute force like an ox, scorning petty tricks."
 game.ability.ability.manniu-jin.name,蛮牛劲,Raging Ox Force
 game.ability.ability.palm-lightning.description,袖中掌起一声雷。,A clap of thunder bursts from the sleeve at a palm's flick.
 game.ability.ability.palm-lightning.name,掌心雷,Palm Lightning
-game.ability.ability.pojun.description,悍勇刀势横扫全体敌阵，随即自身踏入「移形」并蓄起五重「势不可挡」护体霸气，起始减半所受伤害且每秒削减一重。,"Sweep all foes with a ferocious blade, then enter Shifting Form and gather 5 stacks of Unstoppable aura, halving incoming damage at first and shedding 1 stack per second."
+game.ability.ability.pojun.description,悍勇破军，横扫千军。,"Fierce as the Army-Breaker, sweeping away a thousand foes."
 game.ability.ability.pojun.name,破军,Army Breaker
 game.ability.ability.pozhen-melody.description,一曲破阵壮军威。,A formation-breaking tune that rouses the army's might.
 game.ability.ability.pozhen-melody.name,破阵子,Formation-Breaker Tune
 game.ability.ability.qingping-melody.description,清平一曲起，枯木又逢春。,"As the serene melody rises, withered trees meet spring anew."
 game.ability.ability.qingping-melody.name,清平乐,Serene Peace Tune
-game.ability.ability.qingxin-jue.description,清心寡欲，灵台空明。涤荡凡思杂念，凝练神识，专精术法奥义。,Calm the heart and curb desire until the spirit terrace shines clear. Purge stray thoughts to refine Divine Sense and master arcane spells.
+game.ability.ability.qingxin-jue.description,清心寡欲，灵台空明。,A clear heart and few desires leave the spirit platform bright.
 game.ability.ability.qingxin-jue.name,清心诀,Clear-Heart Art
-game.ability.ability.shangui-yao.description,轻吟楚辞山鬼灵祝，降下漫天碧水灵露滋养全体友方，持续疗愈周身气血。,"Chant the Mountain Spirit's sacred hymn, calling down azure spirit dew to nourish and steadily heal all allies."
+game.ability.ability.shangui-yao.description,轻吟山鬼祝，碧露润群生。,Softly chant the mountain spirit's blessing; azure dew nourishes all life.
 game.ability.ability.shangui-yao.name,山鬼谣,Mountain Spirit Ballad
-game.ability.ability.shunshan.description,身剑合一化电刺出。未负「移形」时借剑势遁入移形；若起手已怀「移形」，则消耗移形强行锁定破绽，击杀目标立即重置本技冷却且不再重复施加移形。,"Become one with the sword and thrust like lightning. If not in Shifting Form, slip into it with the blade's momentum; if already in Shifting Form, consume it to lock onto a flaw—killing the target resets cooldown immediately without reapplying Shifting Form."
+game.ability.ability.shunshan.description,身剑合一化电刺，锋芒过处势复初。,"Body and sword become one lightning thrust; where its edge passes, momentum returns anew."
 game.ability.ability.shunshan.name,瞬闪,Flash Step
 game.ability.ability.star-piercer.description,一剑贯星斗，余势仍未休。,"One sword pierces the stars, its lingering force unbroken."
 game.ability.ability.star-piercer.name,贯星,Star Piercer
-game.ability.ability.sui-gang.description,崩碎自身护体罡气，化坚甲为无边煞力，舍身狂暴，撼天裂地。,"Shatter your own protective astral Qi, turning solid armor into boundless fiendish fury to shake heaven and earth."
+game.ability.ability.sui-gang.description,碎甲化煞，舍身撼岳。,Shatter armor into baleful force; abandon defense to shake the peak.
 game.ability.ability.sui-gang.name,碎罡,Shatter Astral
 game.ability.ability.taibai-jianjing.description,太白庚金凝百炼，锋出无声斩虚空。,"Tempered a hundredfold in Great White metal qi, the silent edge slices through the void."
 game.ability.ability.taibai-jianjing.name,太白剑经,Great White Sword Scripture
 game.ability.ability.taunt.description,怒喝惊四野，引敌向吾身。,"A thunderous roar startles the wilds, drawing every foe's wrath."
 game.ability.ability.taunt.name,嘲讽,Taunt
-game.ability.ability.tiangang-duanyue.description,横刀驻足蓄势五息，任凭万刃加身皆化作护体天罡；待刀势圆满一斩断岳，尽倾所蓄天罡以雷霆万钧之威横扫敌群。,"Stand firm with blade raised for five breaths, turning incoming blows into protective Celestial Astral stacks; at full momentum, unleash a mountain-severing cleave that expends all Celestial Astral to sweep every foe."
+game.ability.ability.tiangang-duanyue.description,横刀蓄万钧，一斩断山岳。,The horizontal blade gathers ten thousand jun; one strike severs the mountain.
 game.ability.ability.tiangang-duanyue.name,天罡断岳,Celestial Mountain Cleave
-game.ability.ability.tianlei-po.description,引动枯木神雷劈落，随机击中至多两名敌方并令其周身麻痹，迟滞身法步履。,"Summon Withered-Wood Divine Thunder to strike up to 2 random enemies, numbing their limbs and slowing their movement."
+game.ability.ability.tianlei-po.description,神雷劈落惊四野，麻痹缠身步履迟。,Divine thunder falls and shakes the wilds; numbing paralysis slows every step.
 game.ability.ability.tianlei-po.name,天雷破,Heavenly Thunder Strike
-game.ability.ability.tide.description,引动幽深潮汐暗涌，巨浪滔天，席卷全体敌阵。,Stir deep abyssal tides into towering waves that crash across all enemies.
+game.ability.ability.tide.description,潮汐暗涌，巨浪滔天。,Hidden tides surge; giant waves flood the heavens.
 game.ability.ability.tide.name,潮汐,Tide
-game.ability.ability.tiebu-shan.description,筋骨如铁，刀枪不入。横练筋骨皮肉，铸就铜浇铁铸之躯。,"Sinews like iron, impervious to blade and spear. Temper skin, bone, and flesh into an unyielding frame of bronze and iron."
+game.ability.ability.tiebu-shan.description,筋骨如铁，刀枪不入。,"Sinews like iron, impervious to blade and spear."
 game.ability.ability.tiebu-shan.name,铁布衫,Iron Shirt
-game.ability.ability.tuna-gong.description,一呼一吸，气行周身。道家入门心法，调和经脉，固本培元。,"With every breath, Qi courses through the body. An introductory Daoist internal art that harmonizes Meridians and steadies the root."
+game.ability.ability.tuna-gong.description,一呼一吸，气行周身。,"With every breath, Qi courses through the body."
 game.ability.ability.tuna-gong.name,吐纳功,Breathing Art
-game.ability.ability.xiaozhoutian-gong.description,气行任督，周天不息。玄门正宗护体心法，灵息搬运，周天循环，坚不可摧。,Qi circulates endlessly through Ren and Du vessels. An orthodox defensive art that cycles spirit breath in an unbreakable microcosmic orbit.
+game.ability.ability.xiaozhoutian-gong.description,气行任督，周天不息。,Qi moves through Ren and Du in an unending heavenly cycle.
 game.ability.ability.xiaozhoutian-gong.name,小周天功,Minor Orbit Art
-game.ability.ability.xuanyuan-yiqi-gong.description,玄元一气，六合归真。玄门上乘筑基心法，采天地纯粹玄元之气，周天百骸形神兼修，无偏无颇。,Primordial Qi unites the six directions in truth. A superior Foundation internal art that draws pure heaven-earth Qi to cultivate body and spirit in perfect balance.
+game.ability.ability.xuanyuan-yiqi-gong.description,玄元一气，六合归真。,One profound primal breath returns the six directions to truth.
 game.ability.ability.xuanyuan-yiqi-gong.name,玄元一气功,Primordial Unity Art
 game.ability.ability.xuanyue-zhenyuan.description,玄岳镇坤元，不动如山壑。,"The Profound Peak anchors earth's origin, unmoving as a mountain chasm."
 game.ability.ability.xuanyue-zhenyuan.name,玄岳镇元经,Xuan-Peak Origin Scripture
 game.ability.ability.yinfu-jing.description,观天之道，执天之行；符阵同源，万物归枢。,"Observe Heaven's Way and wield Heaven's course; talismans and arrays share one source, all things return to the pivot."
 game.ability.ability.yinfu-jing.name,阴符经,Hidden Talisman Scripture
-game.ability.ability.yueqian.description,缩地成寸，腾挪移形。引符阵庇佑全体友方周身气机游离，步虚避锋。,"Shrink the earth to an inch and shift through space. Channel a talisman array to cloak all allies in elusive Qi, stepping through void to evade blades."
+game.ability.ability.yueqian.description,缩地成寸，腾挪移形。,Shrink the earth to an inch; shift and transpose form.
 game.ability.ability.yueqian.name,跃迁,Void Leap
-game.ability.ability.zhanyu.description,剑光凝霜斩碎玉。若身负「移形」，则借势化态为「踏云」，凌空掠影横扫全体敌阵。,"Frost-condensed sword light cleaves jade. While in Shifting Form, morphs into Cloud-Treading to sweep all enemies from midair."
+game.ability.ability.zhanyu.description,剑光凝霜斩碎玉，身踏流云扫群锋。,Sword light frosts and shatters jade; cloudborne steps sweep away a thousand blades.
 game.ability.ability.zhanyu.morphName,踏云,Cloud-Treading
 game.ability.ability.zhanyu.name,斩玉,Jade Cleaver
 game.ability.ability.zhuiyue.description,一印唤得玄山倾，万钧坠落裂灵罡。,One seal summons a collapsing mountain peak; ten thousand tons shatter spiritual wards.
 game.ability.ability.zhuiyue.name,坠岳,Falling Peak
-game.ability.ability.zhuoxin.description,隔空种下无形毒炎咒印，不造成直接破体伤害，命中后于敌方肺腑间引燃大量业火余烬。,"Plant an invisible venom-flame curse from afar. Deals no direct impact damage, but ignites abundant Karmafire Embers within the target's vitals on hit."
+game.ability.ability.zhuoxin.description,隔空种毒炎，余烬灼心腑。,Plant venom flame from afar; embers scorch the heart within.
 game.ability.ability.zhuoxin.name,灼心,Heart Scorch
 game.ability.ability.ziwei-dongxuan.description,紫微照灵台，洞玄御九天。,The Polar Star illuminates the Spirit Terrace; profound clarity commands the Nine Heavens.
 game.ability.ability.ziwei-dongxuan.name,紫微洞玄经,Ziwei Profound Scripture
@@ -3780,8 +3780,8 @@ game.item.equipment.ziwu-crown.description,"青玉雕冠，道韵涵光。
 A jade coronet polished from Spirit-Guiding Pine crystal, warm and translucent."
 game.item.equipment.ziwu-crown.label,子午冠,Meridian Crown
 game.item.item.alchemy-flame.description,"地火苗藏玉管中。
-封存在温玉小管中的一缕地脉火苗，静默跳动，热力含而不发。","Earth-fire spark sealed within a jade tube.
-A wisp of subterranean flame preserved in warm jade, pulsing quietly with restrained heat."
+炼丹产出提高 25%，持续 300 秒。","A seed of earth-fire hidden within jade.
+Increases alchemy output by 25% for 300 seconds."
 game.item.item.alchemy-flame.label,地火引,Earth-Fire Spark
 game.item.item.ape-heart.description,撼地巨猿狂暴之力的精粹煞心，握在掌中仍有雄浑沉重的搏动之感。,"The berserk fiend-heart of an Earthshaker Giant Ape, still throbbing heavily in the palm."
 game.item.item.ape-heart.label,暴猿煞心,Berserk Ape Heart
@@ -3845,12 +3845,12 @@ game.item.item.crimson-copper.description,"灵脉赤铜含火纹。
 Reddish ore found along shallow spirit veins, warm to the touch with molten streaks inside."
 game.item.item.crimson-copper.label,赤铜,Crimson Copper
 game.item.item.cuiling-powder.description,"淬灵生辉，抚平微瑕。
-粗炼灵骨研磨而成的细腻白灰，涂敷于待强法器胎体之上，能稍稍平复材质内应力，使强化成功率提高三厘。","Quenching spirit brings luster and smooths tiny flaws.
-Fine white ash ground from roughly refined spirit bone; dusted onto an artifact before enhancement, it eases internal stress and raises success rate by 0.3%."
+强化成功率提高 3%，持续 300 秒；同类辅料效果不可叠加。","Tempered spirit luster smooths hidden flaws.
+Increases enhancement success rate by 3% for 300 seconds; effects of the same adjuvant type do not stack."
 game.item.item.cuiling-powder.label,淬灵粉,Spirit-Quench Powder
 game.item.item.dahuan-pill.description,"丹火归真，起死回生。
-以伴灵精华、伴灵花与水灵原核共炼而成的道门疗伤圣丹，吞服瞬间澎湃生机倾泻而出，立挽危局。","Pill-fire returns to truth, snatching life from death.
-A sacred Daoist healing pill refined from Companion Essence, Companion Flower, and a water spirit core; swallowing it unleashes surging vitality to save the brink."
+气血不高于 70% 时自动使用，立即按当前每 5 秒气血回复量的 500% 恢复气血。","The pill fire returns to truth, raising life from the brink.
+Automatically used when HP is at or below 70%, instantly restoring HP equal to 500% of your current HP regeneration per 5 seconds."
 game.item.item.dahuan-pill.label,大还丹,Grand Restoration Pill
 game.item.item.dark-iron.description,"乌金沉矿色如墨。
 深山老矿采掘出的未淬原铁，色沉如墨，质地沉重坚硬。","Dark metal ore, black as ink.
@@ -3865,20 +3865,20 @@ game.item.item.demon-dan.description,"凶兽凝丹魄，煞纹隐血光。
 A turbid beast orb formed inside deep-mountain predators, traced with faint crimson malice."
 game.item.item.demon-dan.label,妖丹,Demon Orb
 game.item.item.dingshen-incense.description,"幽香定神，百艺自通。
-凡间匠师采集静心草木精制的盘香，点燃后香烟凝而不散，使人神清气爽、手眼敏捷，百工技艺动作如飞。","Faint fragrance steadies the mind, making all crafts effortless.
-Coil incense blended by mortal artisans from calming herbs; its lingering smoke sharpens focus and quickens every craft."
+技艺行动速度提高 30%，持续 300 秒，最多可同时使用 3 份。","Calming incense steadies the spirit and opens every craft.
+Increases technique action speed by 30% for 300 seconds; up to 3 portions can be used at once."
 game.item.item.dingshen-incense.label,定神香,Mind-Steadying Incense
 game.item.item.dingshen-talisman.description,"黄纸敕令锁神魂。
-古法勾勒锁神咒印的黄纸灵符，祭出直镇敌首泥丸，令其手足麻木、招架滞涩。","Yellow-paper edict locks the spirit soul.
-A yellow-paper talisman inscribed with ancient spirit-locking seals; once cast, it suppresses the foe's mind, numbing limbs and slowing parry."
+对当前敌方目标施加 5 层持续 5 秒的「麻痹」：每层使其行动速度降低 10%，闪避与化解效果降低 16.7%。","A yellow-paper edict binds the spirit.
+Applies 5 stacks of «Numbness» to the current enemy target for 5 seconds: each stack reduces its action speed by 10% and its evasion and parry effectiveness by 16.7%."
 game.item.item.dingshen-talisman.label,定神符,Mind-Locking Talisman
 game.item.item.dragon-pearl.description,"沉潭锁剑魄，蛟珠蕴真元。
 雾隐剑魄温养百年而生的苍青宝珠，珠内剑意与泽水龙气交融吐纳，乃筑基重宝胚料。","Sunken pool locks sword-soul; flood-dragon pearl holds true Qi.
 A celadon pearl nurtured for a century by mist-veiled sword souls, fusing sword intent with marsh-dragon Qi—a prime Foundation-tier treasure."
 game.item.item.dragon-pearl.label,龙珠,Dragon Pearl
 game.item.item.fentian-formation-disk.description,"离火倾穹焚八荒。
-青冥木晶融合赤羽火精刻就的八方离火阵盘，每五息倾泻离火炎瀑席卷群敌，烈焰蚀骨难消。","Li-Fire pours down to scorch the eight wastes.
-A blazing formation disk carved from Azure-Abyss Wood Crystal and Fire Feathers that unleashes an AoE flame cascade every 5 seconds."
+每 5 秒消耗 4% 最大灵力，对敌方全体造成 120% 术法攻击 + 10% 最大灵力的火属性术法伤害，阵势持续 300 秒。","Fire pours from the heavens and burns the eight wilds.
+Every 5 seconds, consumes 4% of maximum Mana to deal Fire spell damage equal to 120% of Spell Attack + 10% of maximum Mana to all enemies; the formation lasts 300 seconds."
 game.item.item.fentian-formation-disk.label,焚天炎阵盘,Sky-Scorching Array Disk
 game.item.item.fire-feather.description,"灵禽遗赤羽，星火缀翎梢。
 灵禽异鸟身上的赤红翎羽，羽丝流转着点点火光星芒。","Spirit fowl shed crimson plumes, starfire tipping every barb.
@@ -4069,12 +4069,12 @@ game.item.item.fragment.ziwei-dongxuan.description,"紫微照灵台，洞玄御�
 Half a spellcraft scroll transcribed on star-patterned paper, every character faintly luminous."
 game.item.item.fragment.ziwei-dongxuan.label,《紫微洞玄经·残卷》,Ziwei Profound Scripture (Fragment)
 game.item.item.gathering-incense.description,"青烟袅袅起，引路觅灵踪。
-以幽谷异草凝制的线香，点燃后青烟袅袅，香气沉静。","Blue smoke curls upward, guiding the search for spirit traces.
-Stick incense pressed from secluded valley herbs; when lit, its calm smoke aids foraging."
+采集产出提高 50%，持续 300 秒。","Curling azure smoke guides the way to spirit herbs.
+Increases gathering output by 50% for 300 seconds."
 game.item.item.gathering-incense.label,寻灵香,Spirit-Seeking Incense
 game.item.item.gengjin-formation-disk.description,"剑匣悬阵斩锋芒。
-赤铜铭刻庚金杀纹的锐利剑盘，每五息借法力催动一道凌厉金系剑芒直取敌首。","Suspended sword sigils cleave every guard.
-A sharp Metal-element formation disk etched in Refined Copper that fires a piercing sword beam at the prime foe every 5 seconds."
+每 5 秒消耗 2% 最大灵力，斩出金系剑芒，对威胁最高的敌方造成 180% 物理攻击 + 25 点金属性物理伤害，阵势持续 300 秒。","A sword box hangs in the array, eager to loose its edge.
+Every 5 seconds, consumes 2% of maximum Mana to unleash a Metal sword beam at the highest-threat enemy, dealing Metal physical damage equal to 180% of Physical Attack + 25; the formation lasts 300 seconds."
 game.item.item.gengjin-formation-disk.label,庚金剑阵盘,Gengjin Sword Array Disk
 game.item.item.golden-ape-bone.description,撼地金背猿身上的粗大金骨，隐隐透出金属光泽，密度惊人。,"Thick golden bone from an Earthshaker Golden-Back Ape, gleaming faintly with astonishing metallic density."
 game.item.item.golden-ape-bone.label,金背猿骨,Golden-Ape Bone
@@ -4087,76 +4087,76 @@ game.item.item.guiche-crimson-plume.description,"九首哀鸣散，赤羽带残�
 Blazing red neck-plumes shed by the nine-headed Guiche in deep Wumeng Marsh, humming with wind, thunder, and venom-fire."
 game.item.item.guiche-crimson-plume.label,鬼车赤翎,Guiche Crimson Plume
 game.item.item.guling-sand.description,"金砂固胎，脉络贯通。
-地脉灵矿反复澄洗析出的纯净金砂，淬炼时借火温渗入法器回路稳固胚胎，使强化成功率提高五厘。","Golden sand steadies the vessel and opens every circuit.
-Pure golden sand washed from earth-vein ore; infused under hearth-heat, it stabilizes artifact cores and raises enhancement success by 0.5%."
+强化成功率提高 5%，持续 300 秒；同类辅料效果不可叠加。","Golden sand braces the vessel and opens its channels.
+Increases enhancement success rate by 5% for 300 seconds; effects of the same adjuvant type do not stack."
 game.item.item.guling-sand.label,固灵砂,Spirit-Steadying Sand
 game.item.item.hanxuan-iron.description,"寒潭沉矿冷如霜。
 雾梦泽深水淤泥下埋藏的玄黑寒铁原矿，入手冰冽，质地远胜赤铜。","Abyssal ore as frigid as winter frost.
 Pitch-black cold iron ore buried beneath the deep silt of Wumeng Marsh, far surpassing crimson copper in density."
 game.item.item.hanxuan-iron.label,寒玄铁,Cold-Xuan Iron
 game.item.item.heqi-pill.description,"吐纳六合，引气归元。
-炼气期修士常备的基础灵丹，吞服即可助紫府吸纳天地灵气，加速真气周天搬运。","Breathe in the six harmonies; draw Qi back to the origin.
-A staple Qi Refining pill that helps the dantian absorb ambient Qi and speed microcosmic circulation."
+获得持续 30 秒的「合气丹·吐纳」：每 5 秒恢复 100 点灵力，伤害提高 15%。","Draw in the six harmonies and return Qi to origin.
+Grants «Qi-Harmonizing Pill: Breathing» for 30 seconds: restores 100 Mana every 5 seconds and increases damage by 15%."
 game.item.item.heqi-pill.label,合气丹,Qi-Harmonizing Pill
 game.item.item.herb-essence.description,"百草凝露，生机内蕴。
 萃取百草朝露精粹而成的碧绿药露，香气清纯，生机内蕴。","Hundred herbs condense dew, brimming with inner vitality.
 Emerald elixir distilled from morning dew and myriad herbs, crisp-scented and teeming with life."
 game.item.item.herb-essence.label,草木精华,Herb Essence
 game.item.item.huangya-pill.description,"黄芽初生，生机绵绵。
-道门低阶灵草初生嫩芽淬炼的初品灵丹，温润柔和，可护持叩关修士经脉血肉不伤。","Yellow sprouts awaken, breathing endless vitality.
-A mild entry-grade pill refined from tender spirit sprouts, gently shielding meridians and flesh during breakthroughs."
+获得持续 30 秒的「黄芽丹·润脉」：每 5 秒恢复 450 点气血，伤害减免提高 28.6%。","Yellow sprouts rise, lifeblood ever-renewed.
+Grants «Yellow Sprout Pill: Meridian Nourishment» for 30 seconds: restores 450 HP every 5 seconds and increases damage reduction by 28.6%."
 game.item.item.huangya-pill.label,黄芽丹,Yellow-Sprout Pill
 game.item.item.huiyuan-powder.description,"活血回元，立济危急。
-以草木精华佐凝气草与晨露研制的清润药散，入腹即引动周身生机，刹那间倍增自愈之力以固本回元。","Quicken blood and restore origin in immediate peril.
-A refreshing medicinal powder crafted from herbal essence, Qi-Condensing Grass, and morning dew; once taken, it multiplies natural vitality in an instant."
+气血不高于 70% 时自动使用，立即按当前每 5 秒气血回复量的 300% 恢复气血。","Quicken blood and restore origin in immediate peril.
+Automatically used when HP is at or below 70%, instantly restoring HP equal to 300% of your current HP regeneration per 5 seconds."
 game.item.item.huiyuan-powder.label,回元散,Vitality-Restoring Powder
 game.item.item.jian-talisman.description,"饮血为引，符出剑鸣。
-以自身精血为引的杀伐灵符，祭出时符纸化作白虹剑芒，精血催锋，一击洞穿金铁。","Guided by essence blood, the talisman sings like a drawn sword.
-A lethal talisman catalyzed by one's own essence blood, transforming into a white-rainbow sword ray that pierces metal and stone."
+消耗当前气血的 5%，对当前敌方目标造成 320% 物理攻击 + 20% 最大气血的金属性物理伤害。","Blood is the offering; the talisman rings forth as a sword.
+Consumes 5% of current HP to deal Metal physical damage equal to 320% of Physical Attack + 20% of maximum HP to the current enemy target."
 game.item.item.jian-talisman.label,血剑符,Blood-Sword Talisman
 game.item.item.jingang-formation-disk.description,"赤铜铸阵如铜墙。
-以赤铜精嵌重甲厚皮祭炼的守御阵盘，展阵后玄黄光壁笼罩全队，大幅厚植双抗与减伤之能。","Crimson bronze forged into an iron wall.
-A defensive formation disk inlaid with Refined Copper and Thick Beast Hide that fortifies the entire party's resistances and mitigation."
+全队护甲与法抗效果提高 25%，伤害减免提高 13%，持续 300 秒。","Copper cast into an array becomes an unbroken wall.
+For 300 seconds, the party gains 25% increased Armor and Magic Resistance effectiveness and 13% increased damage reduction."
 game.item.item.jingang-formation-disk.label,金刚阵盘,Vajra Formation Disk
 game.item.item.jingtao-talisman.description,"符起沧澜翻雪浪。
-以青冥木晶与古符残魄凝墨勾勒的水行杀伐灵符，祭出时幻化奔涌惊涛横扫群敌。","A single slip summons rolling tides.
-A Water-element offensive talisman drawn with Azure-Abyss Wood Crystal and Soul Talismans that sweeps all enemies."
+对敌方全体造成 12% 最大灵力 + 130% 术法攻击的水属性术法伤害。","The talisman stirs gray waves into rolling white surf.
+Deals Water spell damage equal to 12% of maximum Mana + 130% of Spell Attack to all enemies."
 game.item.item.jingtao-talisman.label,惊涛符,Surging Tide Talisman
 game.item.item.jiuzhuan-pill.description,"九转回春，绝处逢生。
-九炼雾灵精华与妖兽灵牙精粹而成的玄品急救宝丹，入喉刹那引动浩瀚生机瞬息复元。","Nine turns of spring snatch life from the brink.
-A Mystic-grade emergency remedy nine-times refined from Mist-Spirit Essence and Beast Fangs that triggers surging instant healing."
+气血不高于 70% 时自动使用，立即按当前每 5 秒气血回复量的 600% 恢复气血。","Nine cycles refine the spirit, restoring life from ruin.
+Automatically used when HP is at or below 70%, instantly restoring HP equal to 600% of your current HP regeneration per 5 seconds."
 game.item.item.jiuzhuan-pill.label,九转还灵丹,Nine-Turn Spirit Pill
 game.item.item.juling-formation-disk.description,"阵盘方寸聚灵潮。
-桃木晶纹密布的方寸阵盘，置于身侧便展开无形聚灵小阵，四方灵气源源汇入全队人体内。","An inch-wide disk gathers tides of spirit Qi.
-A palm-sized disk etched with peachwood crystal runes; carried at one's side, it projects a subtle array that continuously channels ambient Qi into the entire party."
+全队每 5 秒灵力回复增加 5 点，灵力回复提高 30%，持续 300 秒。","An inch-wide disk gathers tides of spirit Qi.
+For 300 seconds, the party gains 5 additional Mana regeneration every 5 seconds and 30% increased Mana regeneration."
 game.item.item.juling-formation-disk.label,聚灵阵盘,Spirit-Gathering Formation Disk
 game.item.item.leiji-talisman.description,"朱笔走雷纹，祭出召天霆。
-朱砂勾勒雷纹的青色灵符，符面电光游走不散，祭出即唤木行天雷直击敌首。","Vermilion strokes trace thunder runes; cast it to summon heavenly wrath.
-An azure spirit talisman inscribed with lightning sigils in cinnabar. Crackling arcs dance across its face, calling down Wood-aligned heavenly thunder upon the enemy's head."
+对当前敌方目标造成 20% 最大灵力 + 200% 术法攻击的木属性术法伤害。","Vermilion strokes trace thunder runes; cast it to summon heavenly wrath.
+Deals Wood spell damage equal to 20% of maximum Mana + 200% of Spell Attack to the current enemy target."
 game.item.item.leiji-talisman.label,雷击符,Lightning Strike Talisman
 game.item.item.meteor-fragment.description,"星坠九霄，火痕犹烈。
 自九天星穹坠落的大地陨铁碎片，表面布满星火熔铸的焦痕。","Fallen from the nine heavens, its starfire scars still burn.
 A shard of celestial meteoric iron plunged from the firmament, its surface pitted with scorch marks forged by starfire."
 game.item.item.meteor-fragment.label,陨星破片,Meteorite Shard
 game.item.item.mizong-formation-disk.description,"幻烟缥缈影难寻。
-流云玉石雕琢的方寸阵盘，布设后云雾缭绕全队身侧，步法虚实莫测，极大提升全队闪避游走之能。","Phantom mists swirl where no shadow can be traced.
-An inch-wide formation disk carved from cloud-flow jade. Once deployed, mist coils around the entire party, making their footwork elusive and vastly boosting Evasion."
+全队闪避增加 10 点，闪避效果提高 30%，持续 300 秒。","Illusory mist drifts, and no shadow can be found.
+For 300 seconds, the party gains 10 Evasion and 30% increased evasion effectiveness."
 game.item.item.mizong-formation-disk.label,迷踪阵盘,Mist-Trace Formation Disk
 game.item.item.morning-dew.description,"破晓凝珠润草尖。
 破晓清晨凝结于山涧草木叶尖的无根甘露，清澈明净，不染尘埃。","Dawn condenses pearls upon the blades of grass.
 Rootless sweet dew gathered from mountain herbs at daybreak—crystal clear and untouched by mortal dust."
 game.item.item.morning-dew.label,晨露,Morning Dew
 game.item.item.ningqi-powder.description,"调气顺脉，吐纳归心。
-凡俗宗师自灵草中析出的清凉药散，服之平复翻涌气血，短时加快内劲运转与出手速度。","Calm the breath, soothe the meridians, and center the mind.
-A cooling medicinal powder distilled from spirit herbs by mortal grandmasters. Taking it settles surging Qi and briefly hastens internal circulation and strike speed."
+获得持续 30 秒的「凝气散·凝神」：每 5 秒恢复 48 点灵力，攻击速度提高 10%。","Qi settles and the pulse returns to stillness.
+Grants «Qi-Condensing Powder: Focus» for 30 seconds: restores 48 Mana every 5 seconds and increases attack speed by 10%."
 game.item.item.ningqi-powder.label,凝气散,Qi-Condensing Powder
 game.item.item.ningxue-grass.description,"幽谷凝气，叶脉含朱。
 生长在深山背阴处的暗红草药，叶脉如血丝交织，触之温润微凉。","Deep in shadowed valleys, crimson-veined leaves gather Qi.
 A dark red herb growing on shaded mountain slopes. Its veins intertwine like threads of blood, cool yet gentle to the touch."
 game.item.item.ningxue-grass.label,凝气草,Qi-Condensing Grass
 game.item.item.nuyan-talisman.description,"赤符焚空降火云。
-揉入灵禽赤羽精粹绘成的烈焰灵符，祭出后漫天火雨覆压敌群，引燃蚀骨业火。","Crimson talisman burns the sky, bringing down clouds of fire.
-A blazing talisman drawn with spirit-bird fire-feather essence, raining searing flames across all enemies."
+对敌方全体施加 10 + 10% 术法攻击层数的「燃烧」，每层每秒造成 1 点火属性术法伤害，持续 5 秒。","A crimson talisman burns the sky and calls down fire clouds.
+Applies «Burning» to all enemies with stacks equal to 10 + 10% of Spell Attack; each stack deals 1 Fire spell damage per second for 5 seconds."
 game.item.item.nuyan-talisman.label,怒焰符,Raging Flame Talisman
 game.item.item.peach-wood-crystal.description,"桃木凝晶琥珀光。
 自百年老桃木中淬炼凝结的琥珀状灵晶，木香淡雅，通体晶莹。","Ancient peach wood condenses into amber radiance.
@@ -4167,24 +4167,24 @@ game.item.item.peach-wood.description,"向阳生古木，纯阳辟百邪。
 Century-old timber felled from sun-drenched ridges. Dense and resilient, it carries a faint aura of pure Yang."
 game.item.item.peach-wood.label,桃木,Peach Wood
 game.item.item.peiyuan-pill.description,"培元归海，真元澎湃。
-以雾灵精华合青冥沉木髓慢火收丹，服之气海潮生、真元充盈，并催发凌厉攻势。","Nurturing the core fills the sea of Qi.
-A Mystic-grade spiritual pill combining Mist-Spirit Essence and Azure-Abyss Timber pith to replenish Mana and amplify offense."
+获得持续 30 秒的「培元丹·归海」：每 5 秒恢复 400 点灵力，伤害提高 25%。","Profound medicine returns to the sea of Qi.
+Grants «Origin-Nurturing Pill: Returning Sea» for 30 seconds: restores 400 Mana every 5 seconds and increases damage by 25%."
 game.item.item.peiyuan-pill.label,培元丹,Peiyuan Pill
-game.item.item.pogang-talisman.description,"敕令裂罡万甲摧。
-青冥灵纹佐烈焰赤羽所制的破防灵符，祭出后震裂群敌护体灵罡，令其双抗与减伤大溃。","One decree fractures ten thousand shields.
-A sunder talisman crafted with Azure-Abyss Wood Crystal and Fire Feathers that shreds enemy resistances and mitigation."
+game.item.item.pogang-talisman.description,"敕令裂罡，万甲同摧。
+对敌方全体施加持续 8 秒的「破罡」：双抗降低 25.9%，伤害减免降低 15%。","One edict sunders ten thousand wards.
+Applies «Ward Sundering» to all enemies for 8 seconds: reduces Armor and Magic Resistance by 25.9% and damage reduction by 15%."
 game.item.item.pogang-talisman.label,破罡符,Guard-Sunder Talisman
 game.item.item.pojun-formation-disk.description,"杀星临阵锐无双。
-以寒玄铁精与青冥木晶合铸的攻伐阵盘，阵成之际战意沸腾，全队伤害、暴伤与出手节律齐升。","When the breaker star rises, none can stand.
-An offensive array disk forged from Cold-Xuan Iron Essence and Azure-Abyss Wood Crystal that elevates party damage, crit damage, and tempo."
+全队伤害提高 15%，暴击伤害提高 25%，行动速度提高 10%，持续 300 秒。","The killing star descends, unmatched in its edge.
+For 300 seconds, the party gains 15% increased damage, 25% increased critical damage, and 10% increased action speed."
 game.item.item.pojun-formation-disk.label,破军杀阵盘,Army-Breaker Array Disk
 game.item.item.qi-gathering-pill.description,"丹光淡青，引气归真。
-通体泛着淡青色光泽的初阶灵丹，散发着淡淡的草木清香。","Pale azure luster draws Qi back to its source.
-An entry-grade spirit pill gleaming with a faint cyan sheen and a crisp herbal aroma."
+修炼收益提高 30%，持续 300 秒。","Pale azure luster draws Qi back to its source.
+Increases cultivation gains by 30% for 300 seconds."
 game.item.item.qi-gathering-pill.label,引气丹,Qi-Drawing Pill
 game.item.item.qingling-incense.description,"青木凝芯，神通灵犀。
-以道门百年青灵木芯配以清心灵露凝练的上乘线香，香气通灵彻髓，助叩关修士神识清澈、真气流转极速。","Azure wood core awakens the spirit to keen clarity.
-Fine stick incense crafted from century-old azure spirit-wood heart and mind-clearing dew. Its fragrance pierces the marrow, sharpening Divine Sense and accelerating True Qi flow during breakthroughs."
+技艺行动速度提高 50%，持续 300 秒，最多可同时使用 3 份。","Azure wood forms the core; spirit resonance clears the senses.
+Increases technique action speed by 50% for 300 seconds; up to 3 portions can be used at once."
 game.item.item.qingling-incense.label,青灵香,Qingling Incense
 game.item.item.qingming-wood-crystal.description,"沉木化晶青光湛。
 自青冥沉木灵芯凝炼而成的青翠晶块，灵韵通透，最宜炼制法杖灵琴与道袍。","Sunken timber condenses into lucid emerald crystal.
@@ -4210,8 +4210,8 @@ game.item.item.refined-iron.description,"凡火千锤炼，精铁去浊尘。
 Refined iron ore purified through relentless forging, yielding uniform, unyielding metal."
 game.item.item.refined-iron.label,百炼铁,Hundred-Forged Iron
 game.item.item.reverse-fate-pill.description,"丹成可暂借一线天命。
-色泽晦暗如墨的异种丹丸，入喉后逆冲经络，为逆天改命强行撕开一道缝隙。","A single pill borrows a sliver of Heaven's decree.
-An anomalous, ink-dark pill. Once swallowed, it surges backward through the meridians, tearing open a narrow rift to defy one's fated destiny."
+逆天改命时消耗 1 枚，底蕴消耗由 25% 降至 5%。","The finished pill borrows a single thread of heaven’s mandate.
+When defying fate to reroll Spiritual Roots, consume 1 pill to reduce the Foundation cost from 25% to 5%."
 game.item.item.reverse-fate-pill.label,逆命丹,Reverse-Fate Pill
 game.item.item.rock-fang.description,铁甲岩獠口中突出的灰白獠牙，质如岩石，沉重尖锐。,"A heavy, razor-sharp ash-white tusk jutting from an Iron-Plated Rock Boar, hard as solid stone."
 game.item.item.rock-fang.label,坚岩獠齿,Rock-Hard Tusk
@@ -4230,16 +4230,16 @@ game.item.item.sha-fang.description,"森白利齿浸血腥。
 Pale, dagger-sharp fangs torn from a vicious beast, reeking of blood and chilling malice."
 game.item.item.sha-fang.label,煞齿,Baleful Fang
 game.item.item.shengji-balm.description,"金创生肌，肉芽速生。
-江湖名医以世俗奇药调配的暗青药膏，敷于创口可止血收口，凝结气罡防护周全。","Mends torn flesh and knits new sinew in haste.
-A dark-green salve compounded by renowned mortal physicians. Applied to wounds, it stanches bleeding and condenses a protective Qi barrier."
+获得持续 30 秒的「生肌膏·复肌」：每 5 秒恢复 144 点气血，伤害减免提高 13%。","A balm for wounds that speeds new flesh.
+Grants «Flesh-Mending Balm: Renewal» for 30 seconds: restores 144 HP every 5 seconds and increases damage reduction by 13%."
 game.item.item.shengji-balm.label,生肌膏,Flesh-Knitting Balm
 game.item.item.shenxing-talisman.description,"符贴双足起清风。
-以晨露调和朱砂绘就的轻身灵符，激发后清风缠足，身法出手迅捷轻灵。","Clear wind rises beneath talisman-bound steps.
-A swiftness talisman painted with dawn dew and cinnabar, wrapping the feet in wind to quicken movement and strikes."
+获得持续 60 秒的「神行」：行动速度提高 10%。","Clear wind rises beneath talisman-bound steps.
+Grants «Divine Stride» for 60 seconds: increases action speed by 10%."
 game.item.item.shenxing-talisman.label,神行符,Swift-Stride Talisman
 game.item.item.shunqi-pill.description,"丸转清凉顺气脉。
-圆润微润的暗黄药丸，气味清凉醒脑。","A cool, soothing pellet that smooths the Qi channels.
-A smooth, slightly moist dark-yellow pill with a crisp, refreshing scent."
+获得持续 30 秒的「顺气丸·凝神」：每 5 秒恢复 24 点灵力，攻击速度提高 5%。","A cool pellet smooths the flow of Qi.
+Grants «Qi-Soothing Pill: Focus» for 30 seconds: restores 24 Mana every 5 seconds and increases attack speed by 5%."
 game.item.item.shunqi-pill.label,顺气丸,Qi-Smoothing Pill
 game.item.item.soul-talisman.description,"朱砂斑驳符灵在。
 残破泛黄的古旧符纸，朱砂符印斑驳，仍隐有灵力回荡。","Faded cinnabar still holds a lingering spark of spirit.
@@ -4263,8 +4263,8 @@ game.item.item.taigu-xuan-heart.label,太古玄心,Primordial Xuan Heart
 game.item.item.thick-beast-hide.description,附着泥沙硬石的厚重兽皮，粗砺坚固，胜似凡铁皮革。,"Heavy beast hide caked with grit and gravel—coarse, durable, and tougher than common iron-studded leather."
 game.item.item.thick-beast-hide.label,重甲厚皮,Heavy Beast Hide
 game.item.item.tianlei-formation-disk.description,"雷殛隐阵方寸间。
-雷击木精雕的八角阵盘，铭刻引雷符纹。阵起之时，敌遭重创必招天雷反噬，唯施阵者须常注法力维系。","Heavenly thunder slumbers within an octagonal array.
-An octagonal disk finely carved from lightning-struck wood and etched with thunder-drawing runes. Once active, heavily wounded foes suffer heavenly lightning backlash, though the caster must continually channel MP to sustain it."
+敌方受到伤害后有 20% 概率引动天雷，造成 50% 术法攻击 + 10 点木属性术法伤害；触发间隔 1 秒，每次触发消耗 1% 最大灵力，阵势每 5 秒消耗 1% 最大灵力，持续 300 秒。","Thunder hides within a palm-sized array.
+When an enemy takes damage, there is a 20% chance to call down lightning, dealing Wood spell damage equal to 50% of Spell Attack + 10; the effect can trigger once per second, each trigger consumes 1% of maximum Mana, the formation consumes another 1% maximum Mana every 5 seconds, and it lasts 300 seconds."
 game.item.item.tianlei-formation-disk.label,天雷阵盘,Heavenly Thunder Formation Disk
 game.item.item.tome.benglie.description,"碎罡撼坤舆，崩石裂九渊。
 记载以血催罡、自震护盾化作灭敌崩岩之凶悍体修杀招。","Shattered astral qi shakes the earth; collapsing stone rends the abyss.
@@ -4451,8 +4451,8 @@ game.item.item.tome.ziwei-dongxuan.description,"紫微照灵台，洞玄御九�
 An orthodox Foundation spellcraft scripture drawing Polar Star qi to clarify spirit sense and widen meridians."
 game.item.item.tome.ziwei-dongxuan.label,《紫微洞玄经》,Ziwei Profound Scripture
 game.item.item.tongmai-pill.description,"紫纹锁丹，药透经络。
-丹面铭刻着细密紫纹的凝气灵丹，丹晕如雾缭绕。","Violet veins lock the pill; medicine pierces the meridians.
-A Qi-condensing spirit pill etched with fine purple striations and wreathed in a misty medicinal halo."
+修炼收益提高 50%，持续 300 秒。","Violet runes seal the pill, its power piercing the meridians.
+Increases cultivation gains by 50% for 300 seconds."
 game.item.item.tongmai-pill.label,通脉丹,Meridian-Clearing Pill
 game.item.item.water-spirit-core.description,潮汐之灵体内凝聚的纯净水精灵核，触手温润冰凉，蕴含微弱潮汐灵力。,"A pure Water-essence core condensed inside a Tide Spirit. Smooth and cool to the touch, it holds a faint pulse of tidal spirit power."
 game.item.item.water-spirit-core.label,水灵原核,Water Spirit Core
@@ -4468,16 +4468,16 @@ game.item.item.wumeng-sword-soul.description,"追忆·雾梦剑冢通关独占�
 沉潭千载古剑剑意汇聚凝结而成的青冥剑魄石，寒锋凛然，用于锻造「雾隐青冥剑」或作为其强化保护材料。",Clear-exclusive stone from Memory · Wumeng Sword Tomb. Used to forge or protect enhancement of Wuyin Azure Spirit Sword.
 game.item.item.wumeng-sword-soul.label,剑冢凝魄石,Wumeng Sword Soul Stone
 game.item.item.xuandun-talisman.description,"玄纹凝罡护周身。
-以寒玄铁精研粉入墨绘就的土行护道灵符，激发刹那于身周凝结厚重玄盾抵御强锋。","Mystic sigils condense into an unyielding barrier.
-An Earth-element protective talisman inked with Cold-Xuan Iron Essence that grants a durable battle shield."
+获得相当于 20% 最大气血的护盾。","Profound runes condense into warded light.
+Grants a shield equal to 20% of maximum HP."
 game.item.item.xuandun-talisman.label,玄盾符,Xuan-Shield Talisman
 game.item.item.xuanjia-shell.description,"石傀遗甲厚如岩。
 玄甲石傀崩碎后遗留的厚重玄石甲片，坚硬致密，可嵌合护具要害。","Stone golem armor plates thick as bedrock.
 Dense dark-stone carapace plates left by shattered Dark-Shell Golems, ideal for reinforcing heavy armor."
 game.item.item.xuanjia-shell.label,玄甲妖壳,Dark-Shell Carapace
 game.item.item.xuanming-incense.description,"沉木凝幽香，神思彻九天。
-以雾灵精华浸透百年青冥沉木芯压制而成的玄品灵香，燃之神魂空明，百工技艺极速运转。","Submerged wood yields tranquil smoke that clears the mind.
-A Mystic-grade craft incense pressed from Azure-Abyss Timber pith and Mist-Spirit Essence, vastly speeding up all arts."
+技艺行动速度提高 70%，持续 300 秒，最多可同时使用 3 份。","A wisp of profound fragrance gathers heaven and earth in the heart.
+Increases technique action speed by 70% for 300 seconds; up to 3 portions can be used at once."
 game.item.item.xuanming-incense.label,玄冥香,Xuanming Incense
 game.item.item.xuanyu-beast-core.description,"镇山巨兽凝玉核，沉雄地脉蕴其中。
 玄玉镇山兽心府凝结的地品灵核，厚重如山，乃筑基重宝胚料。","A mountain-guarding colossus condenses an earthen jade core.
@@ -4492,40 +4492,40 @@ game.item.item.xuanyu-ore.description,"古墟灵脉凝玄玉。
 Uncut dark-emerald jade boulders mined in the deep valleys of Cangwu Xuan Ruins, brimming with rich Foundation qi."
 game.item.item.xuanyu-ore.label,玄玉原石,Xuan-Jade Raw Ore
 game.item.item.xuanyuan-pill.description,"玄元固本，生机长存。
-以雾灵精华配雾灵草凝炼而成的玄品疗伤灵丹，药力沉厚绵长，护持筑基修士气血周全。","Steadfast origin, enduring vitality.
-A Mystic-grade restorative pill refined from Mist-Spirit Essence and Mist-Spirit Grass that steadily mends wounds and cushions incoming blows."
+获得持续 30 秒的「玄元丹·固元」：每 5 秒恢复 2280 点气血，伤害减免提高 37.5%。","Profound origin firms the root, and vitality endures.
+Grants «Xuanyuan Pill: Root Stabilization» for 30 seconds: restores 2280 HP every 5 seconds and increases damage reduction by 37.5%."
 game.item.item.xuanyuan-pill.label,玄元丹,Xuanyuan Pill
 game.item.item.xuesha-formation-disk.description,"煞气滔滔噬生机。
-浸透凶兽精血的森冷骨盘，以自身生机气血为引展开血海之阵，敌受创则煞气崩裂直刺其魄，并反哺自身。","Surging baleful Qi devours the living.
-A chilling bone disk steeped in fierce beast blood. Channeling one's own vitality spreads a sea-of-blood array; wounded enemies trigger erupting malice that pierces their spirit and feeds vitality back to the caster."
+敌方受到伤害后有 20% 概率造成相当于自身 10% 最大气血的物理伤害，并按实际伤害回复气血；触发间隔 1 秒，阵势每 5 秒消耗 1% 最大气血，持续 300 秒。","Surging baleful blood devours the spark of life.
+When an enemy takes damage, there is a 20% chance to deal physical damage equal to 10% of your maximum HP and heal for the actual damage dealt; the effect can trigger once per second, the formation consumes 1% of maximum HP every 5 seconds, and it lasts 300 seconds."
 game.item.item.xuesha-formation-disk.label,血煞阵盘,Blood-Baleful Formation Disk
 game.item.item.xumai-balm.description,"续筋接脉，生机勃发。
-江湖医家以浓炼草木精华配狼皮胶与晨露慢火熬就的赤玉药膏，危机之际骤然激发气血自愈潜能。","Mend sinews and reconnect meridians as vitality bursts forth.
-A crimson-jade balm simmered by master healers from concentrated herbal essence, wolf-hide gelatin, and morning dew, igniting natural self-healing in crisis."
+气血不高于 70% 时自动使用，立即按当前每 5 秒气血回复量的 400% 恢复气血。","Mends sinews and vessels with surging vitality.
+Automatically used when HP is at or below 70%, instantly restoring HP equal to 400% of your current HP regeneration per 5 seconds."
 game.item.item.xumai-balm.label,续脉膏,Meridian-Mending Balm
 game.item.item.yinlingsong-wood.description,"绝壁生苍松，引风聚灵韵。
 扎根于绝壁云海间的苍劲古松，松针苍翠，自生引聚清风灵韵之势。","A gnarled pine clinging to sheer cliffs gathers wind and spirit aura.
 A weathered pine rooted amid cliffside cloud-seas, its evergreen needles naturally drawing pure breezes and spiritual essence."
 game.item.item.yinlingsong-wood.label,引灵松,Spirit-Drawing Pine
 game.item.item.yinshen-talisman.description,"敛息匿影遁虚空。
-以伴灵清露调墨秘制的匿踪灵符，贴身激发即可隐去周身气机形迹，令群敌无从锁定。","Conceal breath and vanish into the void.
-A stealth talisman brewed with companion-spirit clear dew, hiding one's aura and presence from enemy lock-on."
+获得持续 10 秒的「隐身」：自身威胁降低 100%。","Breath fades, shadows scatter, and form slips into the void.
+Grants «Invisibility» for 10 seconds: reduces your threat by 100%."
 game.item.item.yinshen-talisman.label,隐身符,Stealth Talisman
 game.item.item.yunling-pill.description,"丹蕴清灵，吐纳成潮。
-通体流转苍青丹晕的筑基修炼灵丹，吞服后灵脉洞开，引动天地灵气倍速归入丹田。","Clear spirit within draws Qi like a tide.
-A Foundation-tier cultivation pill glowing with azure halo that dramatically boosts meditation gains."
+修炼收益提高 70%，持续 300 秒。","The dantian cradles a spirit pearl amid revolving mist.
+Increases cultivation gains by 70% for 300 seconds."
 game.item.item.yunling-pill.label,蕴灵丹,Spirit-Nurturing Pill
 game.item.item.zhenling-sand.description,"寒铁凝玄砂，镇器固灵胎。
-寒玄铁精佐妖兽灵牙反复研磨提纯的幽蓝玄砂，淬器时稳锁灵纹回路，使强化成功率提高七厘。","Cold iron sand steadies the vessel's spirit.
-Azure sand milled from Cold-Xuan Iron Essence and Beast Fangs that locks artifact channels, raising enhancement success by 7%."
+强化成功率提高 7%，持续 300 秒；同类辅料效果不可叠加。","Cold iron condenses to profound sand, steadying the vessel’s spirit.
+Increases enhancement success rate by 7% for 300 seconds; effects of the same adjuvant type do not stack."
 game.item.item.zhenling-sand.label,镇灵玄砂,Spirit-Quelling Sand
 game.item.item.zhenyue-formation-disk.description,"玄山镇守返千锋。
-以寒玄铁精与古符残印凝铸的厚土镇守阵盘，每五息自凝玄罡护盾，受敌袭时更以双抗之势反震来敌。","Steadfast as a mountain, rebounding a thousand blades.
-An Earth-element bastion disk cast from Cold-Xuan Iron Essence and Soul Talismans that forms shields every 5s and counters attackers with both defenses."
+每 5 秒消耗 2% 最大灵力，获得相当于 5% 最大气血的护盾；受击时以 60% 护甲 + 40% 法抗造成土属性物理反震（1 秒间隔），阵势持续 300 秒。","A profound mountain stands guard and returns a thousand blades.
+Every 5 seconds, consumes 2% of maximum Mana to gain a shield equal to 5% of maximum HP; when hit, counters the attacker with Earth physical damage based on 60% of Armor + 40% of Magic Resistance (1-second interval). The formation lasts 300 seconds."
 game.item.item.zhenyue-formation-disk.label,镇岳玄阵盘,Peak-Guarding Array Disk
 game.item.item.zhixue-powder.description,"草木凝朱粉，敷之血自宁。
-由草木研磨而成的暗红药粉，药性辛温，微带草木清气。","Herbs ground to crimson dust stanch the flow of blood.
-A dark-red herbal powder, pungent and warming, carrying a faint scent of mountain flora."
+获得持续 30 秒的「止血散·回春」：每 5 秒恢复 36 点气血，伤害减免提高 4.8%。","Herbs ground to crimson dust stanch the flow of blood.
+Grants «Staunching Powder: Rejuvenation» for 30 seconds: restores 36 HP every 5 seconds and increases damage reduction by 4.8%."
 game.item.item.zhixue-powder.label,止血散,Hemostatic Powder
 game.item.item.zhuji-pill.description,"丹蕴厚土，道基自坚。
 凝练根基时消耗 1 枚，本次凝练修为消耗降低 80%。","The pill bears the weight of earth, firming the dao foundation.
@@ -4838,7 +4838,9 @@ insight.base.evasionTooltip,"闪避敌方攻击的概率
 公式：r = 闪避 / (2 × 对方命中 + 100)，闪避率 = r³ / (1 + 0.5r²√r + r³)","Chance to evade an enemy attack.
 Formula: r = Evasion / (2 × Enemy Accuracy + 100), Evasion Rate = r³ / (1 + 0.5r²√r + r³)"
 insight.base.hpRegen,生命回复,HP Regen
-insight.base.hpRegenTooltip,每5秒自然回复的生命值,HP naturally restored every 5 seconds.
+insight.base.hpRegenTooltip,"每5秒自然回复的生命值
+角色自身固定回血（基础/体魄/装备/内功）随中境界阶梯放大（凡俗玄/天及修真每大境界中/后/极各 +1 倍），建筑与丹药固定回血不重复乘玩家阶梯","HP naturally restored every 5 seconds.
+Character flat HP Regen (Base / Stamina / Gear / Internal Art) scales with the mid-realm ladder (+1x at Mortal Mystic/Heaven and each Mid/Late/Peak sub-stage); Building and Pill flat regen are not multiplied again."
 insight.base.magicRes,术法抗性,Magic RES
 insight.base.maxHp,生命上限,Max HP
 insight.base.maxHpTooltip,能够承受的最大伤害,Maximum damage you can endure.
@@ -4982,7 +4984,9 @@ insight.combat.hpDrainTooltip,"按造成的伤害回复自身气血
 公式：回复量 = 实伤 ×气血汲取/100","Restores HP based on damage dealt.
 Formula: Restored = Actual DMG × Life Steal / 100"
 insight.combat.hpRegen,生命回复,HP Regen
-insight.combat.hpRegenTooltip,每5秒自然恢复的生命值,HP naturally restored every 5 seconds.
+insight.combat.hpRegenTooltip,"每5秒自然恢复的生命值
+角色自身固定回血（基础/体魄/装备/内功）随中境界阶梯放大（凡俗玄/天及修真每大境界中/后/极各 +1 倍），建筑与丹药固定回血不重复乘玩家阶梯","HP naturally restored every 5 seconds.
+Character flat HP Regen (Base / Stamina / Gear / Internal Art) scales with the mid-realm ladder (+1x at Mortal Mystic/Heaven and each Mid/Late/Peak sub-stage); Building and Pill flat regen are not multiplied again."
 insight.combat.hpTooltip,能够承受的伤害上限，归零则倒地,Maximum damage you can endure; reaching zero results in defeat.
 insight.combat.loadoutAbilities,功法,Abilities
 insight.combat.loadoutEmpty,暂无功法、装备与特质,"No Abilities, equipment, or Traits equipped."
@@ -5358,8 +5362,8 @@ insight.root.stamina.benefit1,生命上限,Max HP
 insight.root.stamina.benefit2,护甲,Armor
 insight.root.stamina.benefit3,生命回复,HP Regen
 insight.root.stamina.desc,"肉身如炉，百炼成钢。
-每点提升 1% +12 生命上限、1% +1 护甲、1% +0.5 生命回复。","Flesh like a furnace, tempered into steel.
-Each point grants +1% +12 Max HP, +1% +1 Armor, +1% +0.5 HP Regen."
+每点提升 1% +12 生命上限、1% +1 护甲、1% +{hpRegenFlat} 生命回复（随中境界阶梯成长）。","Flesh like a furnace, tempered into steel.
+Each point grants +1% +12 Max HP, +1% +1 Armor, +1% +{hpRegenFlat} HP Regen (scales with mid-realm stages)."
 insight.root.stamina.name,体魄,Stamina
 insight.root.stamina.pinyin,tǐ pò,tǐ pò
 insight.root.strength.benefit1,物理攻击,Physical ATK

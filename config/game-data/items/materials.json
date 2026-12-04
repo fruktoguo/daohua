@@ -310,7 +310,7 @@
   {
     "id": "item.leiji-talisman",
     "name": "雷击符",
-    "description": "朱笔走雷纹，祭出召天霆。\n朱砂勾勒雷纹的青色灵符，符面电光游走不散，祭出即唤木行天雷直击敌首。",
+    "description": "朱笔走雷纹，祭出召天霆。\n对当前敌方目标造成 20% 最大灵力 + 200% 术法攻击的木属性术法伤害。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 1,
@@ -335,7 +335,7 @@
   {
     "id": "item.shenxing-talisman",
     "name": "神行符",
-    "description": "符贴双足起清风。\n以晨露调和朱砂绘就的轻身灵符，激发后清风缠足，身法出手迅捷轻灵。",
+    "description": "符贴双足起清风。\n获得持续 60 秒的「神行」：行动速度提高 10%。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 1,
@@ -371,7 +371,7 @@
   {
     "id": "item.dingshen-talisman",
     "name": "定神符",
-    "description": "黄纸敕令锁神魂。\n古法勾勒锁神咒印的黄纸灵符，祭出直镇敌首泥丸，令其手足麻木、招架滞涩。",
+    "description": "黄纸敕令锁神魂。\n对当前敌方目标施加 5 层持续 5 秒的「麻痹」：每层使其行动速度降低 10%，闪避与化解效果降低 16.7%。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 1,
@@ -406,7 +406,7 @@
   {
     "id": "item.jian-talisman",
     "name": "血剑符",
-    "description": "饮血为引，符出剑鸣。\n以自身精血为引的杀伐灵符，祭出时符纸化作白虹剑芒，精血催锋，一击洞穿金铁。",
+    "description": "饮血为引，符出剑鸣。\n消耗当前气血的 5%，对当前敌方目标造成 320% 物理攻击 + 20% 最大气血的金属性物理伤害。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 1,
@@ -432,7 +432,7 @@
   {
     "id": "item.nuyan-talisman",
     "name": "怒焰符",
-    "description": "赤符焚空降火云。\n揉入灵禽赤羽精粹绘成的烈焰灵符，祭出后漫天火雨覆压敌群，引燃蚀骨业火。",
+    "description": "赤符焚空降火云。\n对敌方全体施加 10 + 10% 术法攻击层数的「燃烧」，每层每秒造成 1 点火属性术法伤害，持续 5 秒。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 2,
@@ -458,7 +458,7 @@
   {
     "id": "item.yinshen-talisman",
     "name": "隐身符",
-    "description": "敛息匿影遁虚空。\n以伴灵清露调墨秘制的匿踪灵符，贴身激发即可隐去周身气机形迹，令群敌无从锁定。",
+    "description": "敛息匿影遁虚空。\n获得持续 10 秒的「隐身」：自身威胁降低 100%。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 2,
@@ -494,7 +494,7 @@
   {
     "id": "item.jingtao-talisman",
     "name": "惊涛符",
-    "description": "符起沧澜翻雪浪。\n以青冥木晶与古符残魄凝墨勾勒的水行杀伐灵符，祭出时幻化奔涌惊涛横扫群敌。",
+    "description": "符起沧澜翻雪浪。\n对敌方全体造成 12% 最大灵力 + 130% 术法攻击的水属性术法伤害。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 3,
@@ -521,7 +521,7 @@
   {
     "id": "item.xuandun-talisman",
     "name": "玄盾符",
-    "description": "玄纹凝罡护周身。\n以寒玄铁精研粉入墨绘就的土行护道灵符，激发刹那于身周凝结厚重玄盾抵御强锋。",
+    "description": "玄纹凝罡护周身。\n获得相当于 20% 最大气血的护盾。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 3,
@@ -542,7 +542,7 @@
   {
     "id": "item.pogang-talisman",
     "name": "破罡符",
-    "description": "敕令裂罡万甲摧。\n青冥灵纹佐烈焰赤羽所制的破防灵符，祭出后震裂群敌护体灵罡，令其双抗与减伤大溃。",
+    "description": "敕令裂罡，万甲同摧。\n对敌方全体施加持续 8 秒的「破罡」：双抗降低 25.9%，伤害减免降低 15%。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 3,
@@ -577,7 +577,7 @@
   {
     "id": "item.juling-formation-disk",
     "name": "聚灵阵盘",
-    "description": "阵盘方寸聚灵潮。\n桃木晶纹密布的方寸阵盘，置于身侧便展开无形聚灵小阵，四方灵气源源汇入全队人体内。",
+    "description": "阵盘方寸聚灵潮。\n全队每 5 秒灵力回复增加 5 点，灵力回复提高 30%，持续 300 秒。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 1,
@@ -603,7 +603,7 @@
   {
     "id": "item.tianlei-formation-disk",
     "name": "天雷阵盘",
-    "description": "雷殛隐阵方寸间。\n雷击木精雕的八角阵盘，铭刻引雷符纹。阵起之时，敌遭重创必招天雷反噬，唯施阵者须常注法力维系。",
+    "description": "雷殛隐阵方寸间。\n敌方受到伤害后有 20% 概率引动天雷，造成 50% 术法攻击 + 10 点木属性术法伤害；触发间隔 1 秒，每次触发消耗 1% 最大灵力，阵势每 5 秒消耗 1% 最大灵力，持续 300 秒。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 1,
@@ -628,7 +628,7 @@
   {
     "id": "item.mizong-formation-disk",
     "name": "迷踪阵盘",
-    "description": "幻烟缥缈影难寻。\n流云玉石雕琢的方寸阵盘，布设后云雾缭绕全队身侧，步法虚实莫测，极大提升全队闪避游走之能。",
+    "description": "幻烟缥缈影难寻。\n全队闪避增加 10 点，闪避效果提高 30%，持续 300 秒。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 1,
@@ -655,7 +655,7 @@
   {
     "id": "item.xuesha-formation-disk",
     "name": "血煞阵盘",
-    "description": "煞气滔滔噬生机。\n浸透凶兽精血的森冷骨盘，以自身生机气血为引展开血海之阵，敌受创则煞气崩裂直刺其魄，并反哺自身。",
+    "description": "煞气滔滔噬生机。\n敌方受到伤害后有 20% 概率造成相当于自身 10% 最大气血的物理伤害，并按实际伤害回复气血；触发间隔 1 秒，阵势每 5 秒消耗 1% 最大气血，持续 300 秒。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 1,
@@ -680,7 +680,7 @@
   {
     "id": "item.jingang-formation-disk",
     "name": "金刚阵盘",
-    "description": "赤铜铸阵如铜墙。\n以赤铜精嵌重甲厚皮祭炼的守御阵盘，展阵后玄黄光壁笼罩全队，大幅厚植双抗与减伤之能。",
+    "description": "赤铜铸阵如铜墙。\n全队护甲与法抗效果提高 25%，伤害减免提高 13%，持续 300 秒。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 2,
@@ -708,7 +708,7 @@
   {
     "id": "item.gengjin-formation-disk",
     "name": "庚金剑阵盘",
-    "description": "剑匣悬阵斩锋芒。\n赤铜铭刻庚金杀纹的锐利剑盘，每五息借法力催动一道凌厉金系剑芒直取敌首。",
+    "description": "剑匣悬阵斩锋芒。\n每 5 秒消耗 2% 最大灵力，斩出金系剑芒，对威胁最高的敌方造成 180% 物理攻击 + 25 点金属性物理伤害，阵势持续 300 秒。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 2,
@@ -733,7 +733,7 @@
   {
     "id": "item.pojun-formation-disk",
     "name": "破军杀阵盘",
-    "description": "杀星临阵锐无双。\n以寒玄铁精与青冥木晶合铸的攻伐阵盘，阵成之际战意沸腾，全队伤害、暴伤与出手节律齐升。",
+    "description": "杀星临阵锐无双。\n全队伤害提高 15%，暴击伤害提高 25%，行动速度提高 10%，持续 300 秒。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 3,
@@ -761,7 +761,7 @@
   {
     "id": "item.fentian-formation-disk",
     "name": "焚天炎阵盘",
-    "description": "离火倾穹焚八荒。\n青冥木晶融合赤羽火精刻就的八方离火阵盘，每五息倾泻离火炎瀑席卷群敌，烈焰蚀骨难消。",
+    "description": "离火倾穹焚八荒。\n每 5 秒消耗 4% 最大灵力，对敌方全体造成 120% 术法攻击 + 10% 最大灵力的火属性术法伤害，阵势持续 300 秒。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 3,
@@ -786,7 +786,7 @@
   {
     "id": "item.zhenyue-formation-disk",
     "name": "镇岳玄阵盘",
-    "description": "玄山镇守返千锋。\n以寒玄铁精与古符残印凝铸的厚土镇守阵盘，每五息自凝玄罡护盾，受敌袭时更以双抗之势反震来敌。",
+    "description": "玄山镇守返千锋。\n每 5 秒消耗 2% 最大灵力，获得相当于 5% 最大气血的护盾；受击时以 60% 护甲 + 40% 法抗造成土属性物理反震（1 秒间隔），阵势持续 300 秒。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 3,
