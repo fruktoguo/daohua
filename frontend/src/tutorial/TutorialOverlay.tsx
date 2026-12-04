@@ -160,28 +160,6 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
     left: window.visualViewport?.offsetLeft ?? 0,
   }))
 
-  useEffect(() => {
-    const vv = window.visualViewport
-    const update = () => setViewport(prev => {
-      const next = {
-        w: vv?.width ?? window.innerWidth,
-        h: vv?.height ?? window.innerHeight,
-        top: vv?.offsetTop ?? 0,
-        left: vv?.offsetLeft ?? 0,
-      }
-      return prev.w === next.w && prev.h === next.h && prev.top === next.top && prev.left === next.left ? prev : next
-    })
-    update()
-    window.addEventListener('resize', update)
-    vv?.addEventListener('resize', update)
-    vv?.addEventListener('scroll', update)
-    return () => {
-      window.removeEventListener('resize', update)
-      vv?.removeEventListener('resize', update)
-      vv?.removeEventListener('scroll', update)
-    }
-  }, [])
-
   useLayoutEffect(() => {
     const el = cardRef.current
     if (!el) return
@@ -232,6 +210,28 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
   }, [tutorialExternalSkipSeq])
 
   const overlayVisible = hasSnapshot && phase !== 'hidden' && (milestone !== null || phase === 'finished')
+  useEffect(() => {
+    if (!overlayVisible) return undefined
+    const vv = window.visualViewport
+    const update = () => setViewport(prev => {
+      const next = {
+        w: vv?.width ?? window.innerWidth,
+        h: vv?.height ?? window.innerHeight,
+        top: vv?.offsetTop ?? 0,
+        left: vv?.offsetLeft ?? 0,
+      }
+      return prev.w === next.w && prev.h === next.h && prev.top === next.top && prev.left === next.left ? prev : next
+    })
+    update()
+    window.addEventListener('resize', update)
+    vv?.addEventListener('resize', update)
+    vv?.addEventListener('scroll', update)
+    return () => {
+      window.removeEventListener('resize', update)
+      vv?.removeEventListener('resize', update)
+      vv?.removeEventListener('scroll', update)
+    }
+  }, [overlayVisible])
   useEffect(() => {
     useUiStore.getState().setTutorialOverlayActive(overlayVisible)
     return () => useUiStore.getState().setTutorialOverlayActive(false)

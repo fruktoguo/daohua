@@ -12,7 +12,6 @@ import { QqEmoji } from './QqEmoji'
 import { FloatingMenuGroup, FloatingMenuItem, FloatingPopover } from './FloatingPopover'
 import { useGameStore } from '../game/gameStore'
 import { useT } from '../i18n'
-import { StatGlyph } from './StatGlyph'
 import { Icon } from './Icon'
 
 export interface ChatEmojiPickerProps {
@@ -56,7 +55,7 @@ const StickerPickerItem = memo(function StickerPickerItem({
   const menuContent = (
     <FloatingMenuGroup>
       <FloatingMenuItem
-        icon={<StatGlyph glyph="qi" size={14} />}
+        icon={<Icon name="close" size={14} />}
         label={t('combat.chat.deleteSticker')}
         onClick={handleDelete}
         tone="crimson"

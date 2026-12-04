@@ -1,6 +1,6 @@
-import { memo, useMemo, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { useT } from '../i18n'
-import { filterLogEntries, gameLogService, type LogChannel } from '../logging/gameLogService'
+import { gameLogService, type LogChannel } from '../logging/gameLogService'
 import { useLogUnreadStore, type LogGroupId } from '../logging/logUnreadStore'
 import { AggregatePanel, ChatChannelPanel, FriendChannelPanel, PartyChannelPanel } from './ChatPanel'
 import { FeedList, LogPanelExpandedContext, toLogFeedItems, useStickyScroll } from './LogFeed'
@@ -28,8 +28,10 @@ const LOG_GROUPS: readonly { id: LogGroupId; labelKey: string }[] = [
  */
 const LogGroupPanel = memo(function LogGroupPanel({ channel }: { channel: LogChannel }): React.JSX.Element {
   const t = useT()
-  const logState = useSyncExternalStore(gameLogService.subscribe, gameLogService.getSnapshot)
-  const items = useMemo(() => toLogFeedItems(filterLogEntries(logState.latest, channel)), [logState, channel])
+  const subscribe = useCallback((listener: () => void) => gameLogService.subscribeChannel(channel, listener), [channel])
+  const getSnapshot = useCallback(() => gameLogService.getChannelSnapshot(channel), [channel])
+  const logState = useSyncExternalStore(subscribe, getSnapshot)
+  const items = useMemo(() => toLogFeedItems(logState.latest), [logState])
   const { listRef, onScroll } = useStickyScroll(logState.revision)
 
   return (
@@ -49,7 +51,7 @@ const LogGroupPanel = memo(function LogGroupPanel({ channel }: { channel: LogCha
  * 4. 桌面端从固定底边向上展开，主内容与停靠空间不重排；
  *    竖屏日志本身就是全屏 Tab，expandable=false 时不渲染该按钮。
  */
-export function GameLogPanel({ className = '', expandable = true }: { className?: string; expandable?: boolean }): React.JSX.Element {
+export const GameLogPanel = memo(function GameLogPanel({ className = '', expandable = true }: { className?: string; expandable?: boolean }): React.JSX.Element {
   const t = useT()
   const group = useLogUnreadStore(state => state.activeGroup)
   const setActiveGroup = useLogUnreadStore(state => state.setActiveGroup)
@@ -129,4 +131,4 @@ export function GameLogPanel({ className = '', expandable = true }: { className?
       </LogPanelExpandedContext.Provider>
     </section>
   )
-}
+})

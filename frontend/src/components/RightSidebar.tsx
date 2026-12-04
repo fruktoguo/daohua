@@ -23,8 +23,7 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
   const inventory = useGameStore(state => state.inventory)
   const items = useGameStore(state => state.items)
   const equipment = useGameStore(state => state.equipment)
-  const equippedList = useGameStore(state => state.combat?.equipment)
-  const queueEntries = useGameStore(state => state.queue?.entries)
+  const occupiedCounts = useGameStore(state => getOccupiedEquipmentCounts(state.combat?.equipment, state.queue?.entries))
 
   // 阶段一（重）：按配表分组 + 排序。结果只取决于背包与配表，与「已穿戴/强化锁定」无关，
   // 因此不再被高频的队列补丁牵着走——此前每次队列推进都要对整包做一遍 localeCompare 排序。
@@ -64,7 +63,6 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
   // 同物不同 +N 行互不串位；全数占用的行与随之为空的组被丢弃。占用表按状态引用缓存，
   // 队列补丁到这里只退化为一次 O(袋内条目) 过滤。
   const groups = useMemo(() => {
-    const occupiedCounts = getOccupiedEquipmentCounts(equippedList, queueEntries)
     const itemMap = getItemMap(items)
     const eqMap = getEquipmentMap(equipment)
     return sortedGroups
@@ -82,7 +80,7 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
         }
       })
       .filter(group => group.list.length > 0)
-  }, [sortedGroups, equippedList, queueEntries, items, equipment])
+  }, [sortedGroups, occupiedCounts, items, equipment])
   return (
     <div className={`inventory-view-panel ${className}`.trim()}>
       <StagedLootSection className="inventory-staged-loot" variant="card" />

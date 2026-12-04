@@ -1,4 +1,5 @@
 import { memo, useId, useState } from 'react'
+import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { calculateEquipmentSellPrice, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveEquipmentBaseSellPrice, resolveProtectionUnitPrice } from '../game/ids'
@@ -158,7 +159,13 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   )
   // 钱包持存含已装备/锁定件数：背包可支配数量需扣除同级已占用件；全数占用时不可直接使用/回收。
   const occupied = occupiedCount >= item.amount
-  const bagItem = occupiedCount > 0 ? { ...item, amount: Math.max(0, item.amount - occupiedCount) } : item
+  const localizedBaseName = resolveAssetName(t, item.itemId, definition?.name, equipmentDef?.name, item.name)
+  const displayTitle = enhancementLevel > 0 ? `${localizedBaseName} +${enhancementLevel}` : localizedBaseName
+  const bagItem = {
+    ...item,
+    name: localizedBaseName,
+    amount: occupiedCount > 0 ? Math.max(0, item.amount - occupiedCount) : item.amount,
+  }
   const [dialog, setDialog] = useState<ItemQuantityDialogMode | null>(null)
 
   const isAwakeningStone = item.itemId === 'item.awakening-stone'
@@ -226,7 +233,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   }
 
   const menuContent = (
-    <FloatingMenuGroup title={enhancementLevel > 0 ? `${item.name} +${enhancementLevel}` : item.name}>
+    <FloatingMenuGroup title={displayTitle}>
       {usable && (
         <FloatingMenuItem
           disabled={equipLocked}
@@ -278,7 +285,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
       </FloatingPopover>
       {dialog !== null && (
         <ItemQuantityDialog
-          item={bagItem}
+          item={enhancementLevel > 0 ? { ...bagItem, name: displayTitle } : bagItem}
           mode={dialog}
           onClose={() => setDialog(null)}
           unitPrice={unitPrice}

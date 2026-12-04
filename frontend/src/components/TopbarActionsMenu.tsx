@@ -5,7 +5,7 @@ import { useUiStore } from '../uiStore'
 import { FloatingTooltip } from './FloatingPopover'
 
 interface TopbarActionsMenuProps {
-  children: ReactNode
+  children: ReactNode | ((expanded: boolean) => ReactNode)
 }
 
 /**
@@ -87,7 +87,7 @@ export const TopbarActionsMenu = memo(function TopbarActionsMenu({
         id={drawerId}
         inert={!expanded}
       >
-        {children}
+        {typeof children === 'function' ? children(expanded) : children}
       </div>
       <FloatingTooltip displayContents placement="bottom" title={toggleLabel} tone="gold">
         <button

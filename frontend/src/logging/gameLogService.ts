@@ -214,8 +214,16 @@ export function filterLogEntries(entries: readonly GameLogEntry[], channel: LogC
  */
 class GameLogService {
   private readonly listeners = new Set<() => void>()
+  private readonly channelListeners: Record<LogChannel, Set<() => void>> = {
+    system: new Set(),
+    combat: new Set(),
+  }
   private readonly rawBatchListeners = new Set<(playerId: string, events: readonly LogEvent[]) => void>()
   private snapshot: GameLogSnapshot = { playerId: null, latest: [], revision: 0, receivedCount: 0 }
+  private channelSnapshots: Record<LogChannel, GameLogSnapshot> = {
+    system: { playerId: null, latest: [], revision: 0, receivedCount: 0 },
+    combat: { playerId: null, latest: [], revision: 0, receivedCount: 0 },
+  }
   private collapsedEntries: GameLogEntry[] = []
   /** 已摄入的实际日志序号闭区间；相邻区间合并，避免逐条展开服务端累计折叠项。 */
   private seenSequenceRanges: { start: number; end: number }[] = []
@@ -226,6 +234,13 @@ class GameLogService {
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  /** 按独立日志频道订阅变更（避免战斗高频日志唤醒综合/系统面板） */
+  readonly subscribeChannel = (channel: LogChannel, listener: () => void): (() => void) => {
+    const set = this.channelListeners[channel]
+    set.add(listener)
+    return () => set.delete(listener)
   }
 
   /**
@@ -240,6 +255,9 @@ class GameLogService {
   /** 读取当前快照（不可变引用，配合 revision 判断变更） */
   readonly getSnapshot = (): GameLogSnapshot => this.snapshot
 
+  /** 读取指定频道快照（不可变引用，仅该频道实际变更时递增 revision） */
+  readonly getChannelSnapshot = (channel: LogChannel): GameLogSnapshot => this.channelSnapshots[channel]
+
   /** 切换激活玩家：清空缓冲与去重集合；同一玩家重复调用为空操作 */
   activate(playerId: string): void {
     if (this.snapshot.playerId === playerId) return
@@ -248,7 +266,11 @@ class GameLogService {
     this.seenSequenceFloor = 0
     this.currentStreamId = undefined
     this.snapshot = { playerId, latest: [], revision: this.snapshot.revision + 1, receivedCount: 0 }
-    this.notify()
+    this.channelSnapshots = {
+      system: { playerId, latest: [], revision: this.channelSnapshots.system.revision + 1, receivedCount: 0 },
+      combat: { playerId, latest: [], revision: this.channelSnapshots.combat.revision + 1, receivedCount: 0 },
+    }
+    this.notify(true, true)
   }
 
   /** 摄入快照携带的全量日志（events 缺省视为空） */
@@ -320,11 +342,22 @@ class GameLogService {
 
     const sortedAdditions = additions.slice().sort(compare)
     let received = 0
+    let systemReceived = 0
+    let combatReceived = 0
+    let systemChanged = false
+    let combatChanged = false
 
     for (const entry of sortedAdditions) {
       // 高频消耗品自动使用与到期耗尽不入日志展示
       if (entry.template.startsWith('自动使用 ') || entry.template.endsWith('的持续时间已耗尽。')) continue
       received += 1
+      if (entry.channel === 'system') {
+        systemReceived += 1
+        systemChanged = true
+      } else if (entry.channel === 'combat') {
+        combatReceived += 1
+        combatChanged = true
+      }
 
       const incomingCount = typeof entry.count === 'number' && entry.count > 0 ? entry.count : 1
       const last = this.collapsedEntries[this.collapsedEntries.length - 1]
@@ -337,10 +370,14 @@ class GameLogService {
       } else {
         this.collapsedEntries.push(materialize(entry))
         if (this.collapsedEntries.length > VISIBLE_LOG_LIMIT) {
-          this.collapsedEntries.shift()
+          const evicted = this.collapsedEntries.shift()
+          if (evicted?.channel === 'system') systemChanged = true
+          else if (evicted?.channel === 'combat') combatChanged = true
         }
       }
     }
+
+    if (received === 0) return
 
     this.snapshot = {
       ...this.snapshot,
@@ -348,11 +385,33 @@ class GameLogService {
       revision: this.snapshot.revision + 1,
       receivedCount: this.snapshot.receivedCount + received,
     }
-    this.notify()
+    if (systemChanged) {
+      this.channelSnapshots.system = {
+        playerId: this.snapshot.playerId,
+        latest: filterLogEntries(this.collapsedEntries, 'system'),
+        revision: this.channelSnapshots.system.revision + 1,
+        receivedCount: this.channelSnapshots.system.receivedCount + systemReceived,
+      }
+    }
+    if (combatChanged) {
+      this.channelSnapshots.combat = {
+        playerId: this.snapshot.playerId,
+        latest: filterLogEntries(this.collapsedEntries, 'combat'),
+        revision: this.channelSnapshots.combat.revision + 1,
+        receivedCount: this.channelSnapshots.combat.receivedCount + combatReceived,
+      }
+    }
+    this.notify(systemChanged, combatChanged)
   }
 
-  private notify(): void {
+  private notify(systemChanged: boolean, combatChanged: boolean): void {
     for (const listener of this.listeners) listener()
+    if (systemChanged) {
+      for (const listener of this.channelListeners.system) listener()
+    }
+    if (combatChanged) {
+      for (const listener of this.channelListeners.combat) listener()
+    }
   }
 }
 

@@ -88,7 +88,7 @@ const dataFiles = walk(dataDir, ['.json']).filter(
   file => !file.endsWith('manifest.json') && !file.endsWith('expected-attributes.json'),
 )
 const rows = []
-const namedGroups = new Set(['abilities', 'actions', 'buildings', 'encounters', 'equipment', 'items', 'maps', 'monsters'])
+const namedGroups = new Set(['abilities', 'actions', 'buildings', 'dungeons', 'encounters', 'equipment', 'items', 'maps', 'monsters'])
 let namedRows = 0
 function requireCatalogName(row, file) {
   namedRows++
@@ -98,6 +98,7 @@ function requireCatalogName(row, file) {
 }
 const catalogAbilities = []
 const catalogBuildings = []
+const catalogDungeons = []
 const catalogEncounters = []
 const catalogMonsters = []
 const catalogMaps = []
@@ -114,6 +115,7 @@ for (const file of dataFiles) {
     requireCatalogName(row, relative)
     if (group === 'abilities') catalogAbilities.push(row)
     else if (group === 'buildings') catalogBuildings.push(row)
+    else if (group === 'dungeons') catalogDungeons.push(row)
     else if (group === 'encounters') catalogEncounters.push(row)
     else if (group === 'monsters') catalogMonsters.push(row)
     else if (group === 'maps') {
@@ -276,6 +278,15 @@ for (const row of catalogAbilities) {
 for (const row of catalogBuildings) {
   requireName(`game.building.${row.id}.name`, row.id)
   if (typeof row.description === 'string' && row.description.trim()) requireKey(`game.building.${row.id}.description`)
+  if (typeof row.effect === 'string' && row.effect.trim()) requireKey(`game.building.${row.id}.effect`)
+}
+for (const row of catalogDungeons) {
+  requireName(`game.dungeon.${row.id}.name`, row.id)
+  requireName(`game.action.${row.id}.name`, row.id)
+  if (typeof row.description === 'string' && row.description.trim()) {
+    requireKey(`game.dungeon.${row.id}.description`)
+    requireKey(`game.action.${row.id}.description`)
+  }
 }
 for (const row of catalogEncounters) requireName(`game.encounter.${row.id}.name`, row.id)
 for (const row of catalogMonsters) requireName(`game.monster.${row.id}.name`, row.id)

@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from 'react'
-import { useGameStore } from '../game/gameStore'
+import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import { formatNumber, formatRemainingSeconds } from '../game/format'
 import { calculateBriefStats } from '../game/statsCalculations'
 import { useT } from '../i18n'
@@ -168,37 +168,39 @@ export const ReportBriefSection = memo(function ReportBriefSection({
  * 仅在当前队首行动为战斗任务且存在进行中战报时渲染，数据源与「统计 → 简要」同源。
  */
 export const CombatHeaderRateBar = memo(function CombatHeaderRateBar({
-  hidden,
+  hidden = false,
 }: {
   hidden?: boolean
 }): React.JSX.Element | null {
   const t = useT()
-  const isCombatHead = useGameStore(state => state.queue.entries[0]?.executionKind === 'combat-encounter' || state.queue.entries[0]?.executionKind === 'dungeon')
-  const currentReport = useGameStore(state => state.duel.currentReport)
-  const serverTime = useGameStore(state => state.serverTimeUnixSeconds)
-  const lastSyncPerformanceTime = useGameStore(state => state.lastSyncPerformanceTime)
-  const itemsCatalog = useGameStore(state => state.items)
-  const marketStats = useGameStore(state => state.marketStats)
-  const equipmentsCatalog = useGameStore(state => state.equipment)
+  const isCombatHead = useGameStoreWhenVisible(
+    hidden,
+    state => state.queue.entries[0]?.executionKind === 'combat-encounter' || state.queue.entries[0]?.executionKind === 'dungeon',
+  )
+  const currentReport = useGameStoreWhenVisible(hidden, state => state.duel.currentReport)
+  const itemsCatalog = useGameStoreWhenVisible(hidden, state => state.items)
+  const marketStats = useGameStoreWhenVisible(hidden, state => state.marketStats)
+  const equipmentsCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
 
-  const active = Boolean(isCombatHead && currentReport)
+  const active = Boolean(!hidden && isCombatHead && currentReport)
   const [tick, setTick] = useState(0)
   useEffect(() => {
-    if (hidden || !active) return undefined
+    if (!active) return undefined
     const timer = window.setInterval(() => setTick(value => value + 1), 1000)
     return () => window.clearInterval(timer)
-  }, [active, hidden])
+  }, [active])
 
   const stats = useMemo(() => {
     if (!active || !currentReport) return null
     void tick
-    const estimatedServerNow = serverTime + Math.max(0, performance.now() - lastSyncPerformanceTime) / 1000
+    const { serverTimeUnixSeconds, lastSyncPerformanceTime } = useGameStore.getState()
+    const estimatedServerNow = serverTimeUnixSeconds + Math.max(0, performance.now() - lastSyncPerformanceTime) / 1000
     return calculateBriefStats(currentReport, estimatedServerNow, {
       items: itemsCatalog,
       marketStats,
       equipments: equipmentsCatalog,
     })
-  }, [active, currentReport, serverTime, lastSyncPerformanceTime, itemsCatalog, marketStats, equipmentsCatalog, tick])
+  }, [active, currentReport, itemsCatalog, marketStats, equipmentsCatalog, tick])
 
   if (!stats) return null
 

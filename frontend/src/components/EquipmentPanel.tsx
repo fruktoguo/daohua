@@ -13,7 +13,7 @@ import { ItemGridPicker, itemPickerEntryKey, type ItemPickerEntry } from './Item
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
 import { RealmBadge } from './RealmBadge'
 import { calculateRealmInfo, serverExpToNextCap } from '../game/combatConstants'
-import { StatGlyph } from './StatGlyph'
+import { Icon } from './Icon'
 
 /** 槽位标签词条键（app.equipmentPanel 段下）：六部位 + 七技艺工具空槽文案 */
 type EquipmentSlotLabelKey =
@@ -159,7 +159,7 @@ const EquipmentSlotCard = memo(function EquipmentSlotCard({
           title={t('combat.chat.shareItem')}
           type="button"
         >
-          <StatGlyph glyph="qi" size={12} />
+          <Icon name="chat" size={12} />
         </button>
       </ItemTooltipTarget>
     )
@@ -181,6 +181,18 @@ const EquipmentSlotCard = memo(function EquipmentSlotCard({
 const EMPTY_EQUIPPED_LIST: readonly EquippedItem[] = []
 const EMPTY_INVENTORY: readonly InventoryItem[] = []
 
+const EquipmentRealmBadge = memo(function EquipmentRealmBadge(): React.JSX.Element {
+  const t = useT()
+  const experience = useGameStore(state => state.stats.experience)
+  const realmLevel = useGameStore(state => state.stats.realmLevel)
+  const expToNextLinggen = useGameStore(state => state.stats.expToNextLinggen)
+  const realmInfo = useMemo(
+    () => calculateRealmInfo(experience ?? 0, realmLevel, serverExpToNextCap(expToNextLinggen, realmLevel)),
+    [realmLevel, experience, expToNextLinggen, t],
+  )
+  return <RealmBadge realmInfo={realmInfo} />
+})
+
 /**
  * 装备管理面板 (EquipmentPanel)
  *
@@ -196,10 +208,8 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
   const t = useT()
   const playerName = useGameStore(state => state.name)
   const visual = useGameStore(state => state.visual)
-  const experience = useGameStore(state => state.stats.experience)
   const avatarId = useAvatarStore(state => state.avatarId)
   const realmLevel = useGameStore(state => state.stats.realmLevel)
-  const expToNextLinggen = useGameStore(state => state.stats.expToNextLinggen)
   const hasCombat = useGameStore(state => state.combat !== null)
   const equippedList = useGameStore(state => state.combat?.equipment ?? EMPTY_EQUIPPED_LIST)
   const itemCatalog = useGameStore(state => state.items)
@@ -213,12 +223,6 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
   useEffect(() => {
     if (locked) setActivePickingSlot(previous => previous?.config.slot.startsWith('tool-') ? previous : null)
   }, [locked])
-
-  // 徽章层进进度按服务端权威瓶颈（含灵根乘区）折算，与顶栏/内视同口径。
-  const realmInfo = useMemo(
-    () => calculateRealmInfo(experience ?? 0, realmLevel, serverExpToNextCap(expToNextLinggen, realmLevel)),
-    [realmLevel, experience, expToNextLinggen, t],
-  )
 
   // 构建各槽位当前装备的映射（六部位归并展示位 + tool-* 工具槽位精确落位）
   const slotEquippedMap = useMemo(() => {
@@ -262,10 +266,11 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
       const occupied = occupiedCounts.get(`${inv.itemId}#${invEnhancementLevel}`) ?? 0
       const availableAmount = inv.amount - occupied
       if (availableAmount <= 0) continue
+      const invBaseName = resolveAssetName(t, inv.itemId, itemDef?.name, eqDef.name, inv.name)
 
       matchingInventoryItems.push({
         itemId: inv.itemId,
-        name: invEnhancementLevel > 0 ? `${inv.name} +${invEnhancementLevel}` : inv.name,
+        name: invEnhancementLevel > 0 ? `${invBaseName} +${invEnhancementLevel}` : invBaseName,
         amount: availableAmount,
         tier: inv.tier ?? eqDef.tier,
         category: resolveItemCategoryLabel(resolveItemSubCategory(inv.itemId, itemDef, eqDef, inv.subCategory), t),
@@ -393,7 +398,7 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
           <div className="equipment-avatar-meta">
             <strong className="equipment-avatar-name">{playerName}</strong>
             <div className="equipment-avatar-badge-wrap">
-              <RealmBadge realmInfo={realmInfo} />
+              <EquipmentRealmBadge />
             </div>
           </div>
         </div>

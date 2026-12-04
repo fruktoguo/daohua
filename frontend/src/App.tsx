@@ -230,15 +230,20 @@ const CurrentActionRepeatsLabel = memo(function CurrentActionRepeatsLabel({
 /**
  * 响应式监听移动端断点 (< 960px) 的自定义 Hook
  */
-function useMobileLayout(): boolean {
-  const [mobile, setMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia(MOBILE_LAYOUT_QUERY).matches)
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches)
   useEffect(() => {
-    const media = window.matchMedia(MOBILE_LAYOUT_QUERY)
-    const update = () => setMobile(media.matches)
+    const media = window.matchMedia(query)
+    const update = () => setMatches(media.matches)
+    update()
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
-  }, [])
-  return mobile
+  }, [query])
+  return matches
+}
+
+function useMobileLayout(): boolean {
+  return useMediaQuery(MOBILE_LAYOUT_QUERY)
 }
 
 /**
@@ -776,6 +781,13 @@ const TiliBadge = memo(function TiliBadge({
     return Math.floor((s.serverTimeUnixMilliseconds + Math.max(0, performance.now() - s.lastSyncPerformanceTime)) / 1000)
   })
 
+  const energy = useMemo(
+    () => computeDungeonEnergy(tiliValue, tiliUpdatedAt, nowSec, tiliFallback),
+    [tiliValue, tiliUpdatedAt, nowSec, tiliFallback],
+  )
+  const isFull = energy.current >= energy.max
+  const isLow = energy.current < 30
+
   useEffect(() => {
     if (!active) return undefined
     const syncNow = () => {
@@ -784,16 +796,14 @@ const TiliBadge = memo(function TiliBadge({
       setNowSec(Math.floor(estimatedMs / 1000))
     }
     syncNow()
+    const s = useGameStore.getState()
+    const currentNowSec = Math.floor((s.serverTimeUnixMilliseconds + Math.max(0, performance.now() - s.lastSyncPerformanceTime)) / 1000)
+    if (computeDungeonEnergy(tiliValue, tiliUpdatedAt, currentNowSec, tiliFallback).current >= energy.max) {
+      return undefined
+    }
     const timer = window.setInterval(syncNow, 1000)
     return () => window.clearInterval(timer)
-  }, [active])
-
-  const energy = useMemo(
-    () => computeDungeonEnergy(tiliValue, tiliUpdatedAt, nowSec, tiliFallback),
-    [tiliValue, tiliUpdatedAt, nowSec, tiliFallback],
-  )
-  const isFull = energy.current >= energy.max
-  const isLow = energy.current < 30
+  }, [active, tiliValue, tiliUpdatedAt, tiliFallback, energy.max])
 
   const tooltip = (
     <div className="topbar-tili-tooltip">
@@ -967,10 +977,14 @@ const TopBar = memo(function TopBar(): React.JSX.Element {
       </div>
       <QueueCenter />
       <TopbarActionsMenu>
-        <TiliBadge variant="topbar" />
-        <TopbarCommunityLinks />
-        <TopbarMailButton />
-        <TaijiToggle />
+        {expanded => (
+          <>
+            <TiliBadge active={expanded} variant="topbar" />
+            <TopbarCommunityLinks />
+            <TopbarMailButton />
+            <TaijiToggle />
+          </>
+        )}
       </TopbarActionsMenu>
     </header>
   )
@@ -1711,7 +1725,8 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
   const inventory = useGameStoreWhenVisible(hidden, state => state.inventory)
   const itemCatalog = useGameStoreWhenVisible(hidden, state => state.items)
   const isCombat = bar === 'combat'
-  const combat = useGameStoreWhenVisible(hidden, state => state.combat)
+  const consumableTriggers = useGameStoreWhenVisible(hidden, state => isCombat ? state.combat?.consumableTriggers : undefined)
+  const combatAbilitySlots = useGameStoreWhenVisible(hidden, state => isCombat ? state.combat?.abilitySlots : undefined)
   const [picker, setPicker] = useState<{ index: number; anchor: HTMLElement } | null>(null)
   const [editingTriggerItemId, setEditingTriggerItemId] = useState<string | null>(null)
 
@@ -1721,19 +1736,22 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
     // 不得写 abilityTriggers（键必须是已习得功法，服务端会拒绝消耗品 ID）。
     sendLoadoutReplace({
       consumableTriggers: {
-        ...(combat?.consumableTriggers ?? {}),
+        ...(consumableTriggers ?? {}),
         [editingTriggerItemId]: triggers ?? [],
       },
     })
-  }, [editingTriggerItemId, combat?.consumableTriggers])
+  }, [editingTriggerItemId, consumableTriggers])
   const slottedTalismanIds = useMemo(() => new Set(
     isCombat
-      ? (combat?.abilitySlots ?? [])
+      ? (combatAbilitySlots ?? [])
           .map(s => s.abilityId)
           .filter((id): id is string => Boolean(id && id.startsWith('item.')))
       : [],
-  ), [combat?.abilitySlots, isCombat])
-  const pickerItems = useMemo<ItemPickerEntry[]>(() => itemCatalog
+  ), [combatAbilitySlots, isCombat])
+  const pickerOpen = picker !== null
+  const pickerItems = useMemo<ItemPickerEntry[]>(() => {
+    if (!pickerOpen) return []
+    return itemCatalog
       .filter(item => item.category === 'consumable' && item.usableBars.includes(bar) && itemAmount(inventory, item.itemId) > 0
         && !slottedTalismanIds.has(item.itemId)
         // 药品栏只放药品类即时消耗品；通用栏任意适用自动消耗品皆可（手动消耗品不入栏）。
@@ -1746,7 +1764,8 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
         tier: item.tier,
         amount: itemAmount(inventory, item.itemId),
         definition: item,
-      })), [inventory, itemCatalog, slotGroup, t, bar])
+      }))
+  }, [pickerOpen, inventory, itemCatalog, slottedTalismanIds, slotGroup, t, bar])
 
   const updateSlot = useCallback((index: number, itemId: string | null) => {
     gameClient.sendCommand('queue.auto_use.configure', {
@@ -1780,7 +1799,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
           } : null
           const cooldownMs = consumableCooldowns?.[slotOffset + index] ?? 0
           const itemTriggers = isCombat && slot.itemId
-            ? (combat?.consumableTriggers?.[slot.itemId] ?? selectedDefinition?.triggers ?? [])
+            ? (consumableTriggers?.[slot.itemId] ?? selectedDefinition?.triggers ?? [])
             : []
           const conditionCount = itemTriggers.length
           return (
@@ -1813,7 +1832,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
       </div>
       {(() => {
         const pickerItemTriggers = isCombat && pickerSlot?.itemId
-          ? (combat?.consumableTriggers?.[pickerSlot.itemId] ?? findItemInCatalog(itemCatalog, pickerSlot.itemId)?.triggers ?? [])
+          ? (consumableTriggers?.[pickerSlot.itemId] ?? findItemInCatalog(itemCatalog, pickerSlot.itemId)?.triggers ?? [])
           : []
         return (
           <ItemGridPicker
@@ -1835,7 +1854,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
       {isCombat && editingTriggerItemId !== null && (
         <CombatTriggerEditor
           defaultTriggers={findItemInCatalog(itemCatalog, editingTriggerItemId)?.triggers ?? []}
-          initialTriggers={combat?.consumableTriggers?.[editingTriggerItemId] ?? findItemInCatalog(itemCatalog, editingTriggerItemId)?.triggers ?? []}
+          initialTriggers={consumableTriggers?.[editingTriggerItemId] ?? findItemInCatalog(itemCatalog, editingTriggerItemId)?.triggers ?? []}
           onClose={() => setEditingTriggerItemId(null)}
           onSave={saveItemTriggers}
           open
@@ -3031,6 +3050,7 @@ const CombatDetailsPage = memo(function CombatDetailsPage({ hidden }: { hidden: 
   const closeReport = useCallback(() => setReportOpen(false), [])
   const togglePortraitExpanded = useCallback(() => setPortraitExpanded(prev => !prev), [])
   const expanded = !hidden && portraitExpanded
+  const compactCombatRateBar = useMediaQuery('(max-width: 640px)')
 
   // 切离详情页时退出竖屏全屏，避免再次切回时意外直接遮盖顶栏与底栏。
   useEffect(() => {
@@ -3059,7 +3079,7 @@ const CombatDetailsPage = memo(function CombatDetailsPage({ hidden }: { hidden: 
       <header className="panel-header combat-detail-panel-header">
         <h2>{t('app.nav.combat')}</h2>
         <div className="combat-detail-header-actions">
-          <CombatHeaderRateBar hidden={hidden} />
+          {!compactCombatRateBar && <CombatHeaderRateBar hidden={hidden} />}
           <button
             className="ghost-button battle-report-open"
             onClick={() => setReportOpen(true)}
@@ -3106,9 +3126,11 @@ const CombatDetailsPage = memo(function CombatDetailsPage({ hidden }: { hidden: 
         </button>
       </header>
       <div className="expedition-content expedition-content--duel">
-        <div className="combat-mobile-rate-strip">
-          <CombatHeaderRateBar hidden={hidden} />
-        </div>
+        {compactCombatRateBar && (
+          <div className="combat-mobile-rate-strip">
+            <CombatHeaderRateBar hidden={hidden} />
+          </div>
+        )}
         <div className="expedition-duel">
           {hasBeenVisible && (
             <Suspense fallback={<PanelLoading label={t('app.nav.combat')} />}>
@@ -3291,7 +3313,7 @@ export default function App(): React.JSX.Element {
     if (connection !== 'online' || !hasReceivedSnapshot) { useZongmenStore.getState().reset(); return }
     const refresh = (): void => {
       if (document.visibilityState !== 'visible') return
-      void useZongmenStore.getState().refresh()
+      void useZongmenStore.getState().refresh(undefined, { silent: true })
     }
     refresh()
     const timer = window.setInterval(refresh, 15_000)
@@ -3324,7 +3346,6 @@ export default function App(): React.JSX.Element {
   const checkinSummary = useCheckinStore(state => state.summary)
   const checkinStatus = useCheckinStore(state => state.status)
   const checkinDismissedDay = useCheckinStore(state => state.dismissedDayIndex)
-  const serverTimeUnixSeconds = useGameStore(state => state.serverTimeUnixSeconds)
   const [catalogReady, setCatalogReady] = useState(false)
   const latestNoticeEntry = useMemo(() => resolveLatestNoticeEntry(), [])
   const dismissedSessionNoticeIdsRef = useRef<Set<string>>(new Set())
@@ -3333,9 +3354,10 @@ export default function App(): React.JSX.Element {
   const lastChinaDayIndexRef = useRef<number | null>(null)
 
   useEffect(() => {
-    if (serverTimeUnixSeconds > 0) {
-      serverClockAnchorRef.current = { serverSec: serverTimeUnixSeconds, clientMs: Date.now() }
-      const dayIndex = getChinaDayIndex(serverTimeUnixSeconds)
+    const syncServerClock = (serverSec: number): void => {
+      if (serverSec <= 0) return
+      serverClockAnchorRef.current = { serverSec, clientMs: Date.now() }
+      const dayIndex = getChinaDayIndex(serverSec)
       if (lastChinaDayIndexRef.current === null) {
         lastChinaDayIndexRef.current = dayIndex
       } else if (dayIndex > lastChinaDayIndexRef.current && connection === 'online' && hasReceivedSnapshot) {
@@ -3343,7 +3365,14 @@ export default function App(): React.JSX.Element {
         void useCheckinStore.getState().refreshStatus({ silent: true })
       }
     }
-  }, [serverTimeUnixSeconds, connection, hasReceivedSnapshot])
+    let prevServerSec = useGameStore.getState().serverTimeUnixSeconds
+    syncServerClock(prevServerSec)
+    return useGameStore.subscribe(state => {
+      if (state.serverTimeUnixSeconds === prevServerSec) return
+      prevServerSec = state.serverTimeUnixSeconds
+      syncServerClock(state.serverTimeUnixSeconds)
+    })
+  }, [connection, hasReceivedSnapshot])
 
   useEffect(() => {
     if (!catalogReady || !hasReceivedSnapshot || connection !== 'online' || tabBlocked || !currentAccount) {

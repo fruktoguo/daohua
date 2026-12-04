@@ -105,10 +105,11 @@ const ChatPartyReference = memo(function ChatPartyReference({
     if (!party.nodeId) return null
     for (const m of maps) {
       const found = m.nodes.find((n) => n.nodeId === party.nodeId)
-      if (found) return found.name
+      if (found) return resolveLocalizedEntityName(t, 'location', party.nodeId, found.name)
     }
-    return party.nodeId
-  }, [maps, party.nodeId])
+    if (party.nodeId.startsWith('node.zongmen.')) return party.nodeId
+    return resolveLocalizedEntityName(t, 'location', party.nodeId)
+  }, [maps, party.nodeId, t])
 
   const displayName = party.name || t('social.invitation.unnamed')
   const activityLabel = party.activityKind ? t(`social.activity.${party.activityKind}`) : null

@@ -24,8 +24,6 @@ export const StagedLootSection = memo(function StagedLootSection({
   const t = useT()
   const stagedItems = useGameStore(state => state.duel.stagedItems)
   const activeDuelId = useGameStore(state => state.duel.activeDuelId)
-  const serverTime = useGameStore(state => state.serverTimeUnixSeconds)
-  const lastSyncPerformanceTime = useGameStore(state => state.lastSyncPerformanceTime)
 
   const hasStaged = stagedItems.length > 0
   const isFrozen = Boolean(activeDuelId)
@@ -41,7 +39,8 @@ export const StagedLootSection = memo(function StagedLootSection({
 
   if (!hasStaged) return null
 
-  const estimatedServerNow = serverTime + Math.max(0, performance.now() - lastSyncPerformanceTime) / 1000
+  const { serverTimeUnixSeconds, lastSyncPerformanceTime } = useGameStore.getState()
+  const estimatedServerNow = serverTimeUnixSeconds + Math.max(0, performance.now() - lastSyncPerformanceTime) / 1000
   const summary = summarizeStagedLoot(stagedItems, estimatedServerNow)
   if (!summary) return null
 

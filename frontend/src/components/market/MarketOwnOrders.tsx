@@ -4,9 +4,9 @@ import { resolveAssetLabel } from '../../game/ids'
 import { buildOrderChatMarkup } from '../../game/chatMarkup'
 import { shareToChat } from '../../game/chatShare'
 import { ItemIcon } from '../ItemDisplay'
-import { StatGlyph } from '../StatGlyph'
+import { Icon } from '../Icon'
 import { UnitNumber } from '../UnitNumber'
-import { getT, useT } from '../../i18n'
+import { getT, useI18nStore, useT } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
 import type { MarketOrder } from '../../game/types'
 import { gameClient } from '../../network/gameClient'
@@ -34,6 +34,7 @@ export const MarketOwnOrders = memo(function MarketOwnOrders({
   onChanged,
 }: MarketOwnOrdersProps): React.JSX.Element {
   const t = useT()
+  const locale = useI18nStore(state => state.locale)
   const mountedTimeout = useMountedTimeout()
   const catalog = useGameStore(state => state.items)
   const equipmentCatalog = useGameStore(state => state.equipment)
@@ -104,8 +105,8 @@ export const MarketOwnOrders = memo(function MarketOwnOrders({
                     t('market.status.open')
                   )}
                 </span>
-                <time dateTime={order.expiresAt ?? order.createdAt} title={t('market.createdAt', { time: new Date(order.createdAt).toLocaleString('zh-CN') })}>
-                  {order.expiresAt ? t('market.expiresOn', { date: new Date(order.expiresAt).toLocaleDateString('zh-CN') }) : t('market.noExpiry')}
+                <time dateTime={order.expiresAt ?? order.createdAt} title={t('market.createdAt', { time: new Date(order.createdAt).toLocaleString(locale) })}>
+                  {order.expiresAt ? t('market.expiresOn', { date: new Date(order.expiresAt).toLocaleDateString(locale) }) : t('market.noExpiry')}
                 </time>
                 <span className="market-own-actions">
                   <button
@@ -115,7 +116,7 @@ export const MarketOwnOrders = memo(function MarketOwnOrders({
                     title={t('market.shareOrder')}
                     type="button"
                   >
-                    <StatGlyph glyph="qi" size={12} />
+                    <Icon name="chat" size={12} />
                   </button>
                   <button
                     aria-label={t('market.cancelOrder')}

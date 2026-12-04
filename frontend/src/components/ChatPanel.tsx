@@ -1,6 +1,6 @@
 import { useChatImageGeneration } from './useChatImageLease'
 import { useZongmenStore } from '../game/zongmenStore'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
 import { useT } from '../i18n'
@@ -12,7 +12,7 @@ import {
   selectChannelMessages,
   selectFriendMessages,
 } from '../logging/chatService'
-import { filterLogEntries, gameLogService } from '../logging/gameLogService'
+import { gameLogService } from '../logging/gameLogService'
 import type { ChatChannel } from '../network/protocol'
 import { gameClient } from '../network/gameClient'
 import { FeedList, mergeFeedItems, toChatFeedItems, toLogFeedItems, useStickyScroll } from './LogFeed'
@@ -218,7 +218,7 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
  *
  * 世界 / 附近 / 队伍三个「单会话」频道共用同一模板：历史回放 + 实时消息 + 输入框。
  */
-export function ChatChannelPanel({ channel }: { channel: Exclude<ChatChannel, 'friend'> }): React.JSX.Element {
+export const ChatChannelPanel = memo(function ChatChannelPanel({ channel }: { channel: Exclude<ChatChannel, 'friend'> }): React.JSX.Element {
   const t = useT()
   const nodeId = useGameStore(state => state.world.nodeId)
   const partyId = useSocialStore(state => state.party?.partyId ?? null)
@@ -250,14 +250,14 @@ export function ChatChannelPanel({ channel }: { channel: Exclude<ChatChannel, 'f
       <ChatComposer channel={channel} scope={scope} hint={hint} />
     </>
   )
-}
+})
 
 /**
  * 好友私聊频道面板 (FriendChannelPanel)
  *
  * 左列为好友列表与好友申请处理，右列为与当前选中好友的私聊记录与输入框。
  */
-export function FriendChannelPanel(): React.JSX.Element {
+export const FriendChannelPanel = memo(function FriendChannelPanel(): React.JSX.Element {
   const t = useT()
   const friends = useSocialStore(state => state.friends)
   const incoming = useSocialStore(state => state.incomingRequests)
@@ -389,14 +389,14 @@ export function FriendChannelPanel(): React.JSX.Element {
       </section>
     </div>
   )
-}
+})
 
 /**
  * 队伍频道面板 (PartyChannelPanel)
  *
  * 展示队伍成员与队伍群聊；未组队时给出通过好友邀请组队的入口。
  */
-export function PartyChannelPanel(): React.JSX.Element {
+export const PartyChannelPanel = memo(function PartyChannelPanel(): React.JSX.Element {
   const t = useT()
   const party = useSocialStore(state => state.party)
   const invitation = useSocialStore(state => state.partyInvitation)
@@ -490,21 +490,22 @@ export function PartyChannelPanel(): React.JSX.Element {
       </section>
     </div>
   )
-}
+})
 
 /**
  * 综合分组面板 (AggregatePanel)
  *
  * 只读合并三源：系统日志 + 好友私聊 + 队伍群聊，按时间正序统一渲染。
  */
-export function AggregatePanel(): React.JSX.Element {
+export const AggregatePanel = memo(function AggregatePanel(): React.JSX.Element {
   const t = useT()
-  const logState = useSyncExternalStore(gameLogService.subscribe, gameLogService.getSnapshot)
+  const subscribeSystemLogs = useCallback((listener: () => void) => gameLogService.subscribeChannel('system', listener), [])
+  const getSystemSnapshot = useCallback(() => gameLogService.getChannelSnapshot('system'), [])
+  const logState = useSyncExternalStore(subscribeSystemLogs, getSystemSnapshot)
   const chatState = useSyncExternalStore(chatService.subscribe, chatService.getSnapshot)
 
   const items = useMemo(() => {
-    const systemLogs = filterLogEntries(logState.latest, 'system')
-    return mergeFeedItems(toLogFeedItems(systemLogs), toChatFeedItems(selectAggregateMessages(chatState)))
+    return mergeFeedItems(toLogFeedItems(logState.latest), toChatFeedItems(selectAggregateMessages(chatState)))
   }, [logState.revision, chatState.revision])
 
   const { listRef, onScroll } = useStickyScroll(logState.revision + chatState.revision)
@@ -514,4 +515,4 @@ export function AggregatePanel(): React.JSX.Element {
       {items.length === 0 ? <li className="log-state-row">{t('combat.chat.empty')}</li> : <FeedList items={items} />}
     </ol>
   )
-}
+})

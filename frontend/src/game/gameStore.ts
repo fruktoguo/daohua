@@ -6,6 +6,7 @@ import { AUTO_USE_BARS, AUTO_USE_BAR_SLOT_COUNT, findActionInCatalog, registerCa
 import { localizeAbilities, localizeActions, localizeBuildings, localizeDungeons, localizeEncounters, localizeEquipment, localizeItems, localizeMaps, localizeTriggerBuffs, localizeWorldState } from './catalogLocalization'
 import { mergeBattleReportHistory } from './battleReportStore'
 import { ingestStagedEnhancements } from './enhancementRecordStore'
+import { withZongmenResidence } from './zongmenMap'
 import { useUiStore } from '../uiStore'
 import type { ActionDefinition, AutoUseBarType, AutoUseSlot, BuildingDefinition, CombatAbilityDefinition, CombatEncounterDefinition, CombatEquipmentDefinition, DungeonDefinition, ItemDefinition, MarketItemStats, PlayerPatch, PlayerSnapshot, QueueState, TriggerBuffOption, TriggerSpec, WorldMapDefinition, WorldState } from './types'
 import { DEFAULT_TRIGGER_SPEC } from './types'
@@ -19,6 +20,8 @@ const rawCatalogCache: {
   dungeons: readonly DungeonDefinition[] | null
   equipment: readonly CombatEquipmentDefinition[] | null
   maps: readonly WorldMapDefinition[] | null
+  zongmenOwn: { nodeId: string; anchorNodeId: string; name: string } | null
+  zongmenSignature: string
   buildings: readonly BuildingDefinition[] | null
   triggerBuffs: readonly TriggerBuffOption[] | null
   world: WorldState | null
@@ -30,6 +33,8 @@ const rawCatalogCache: {
   dungeons: null,
   equipment: null,
   maps: null,
+  zongmenOwn: null,
+  zongmenSignature: '',
   buildings: null,
   triggerBuffs: null,
   world: null,
@@ -172,6 +177,8 @@ interface GameStore {
   setEquipment: (equipment: readonly CombatEquipmentDefinition[]) => void
   /** 更新世界地图目录 */
   setMaps: (maps: readonly WorldMapDefinition[]) => void
+  /** 按本宗驻地投影个人地图（签名未变时零克隆短路，不污染原始目录缓存） */
+  syncZongmenResidence: (own: { nodeId: string; anchorNodeId: string; name: string } | null) => void
   /** 更新可建造建筑目录 */
   setBuildings: (buildings: readonly BuildingDefinition[]) => void
   /** 更新触发条件 Buff 词表（配表派生） */
@@ -298,45 +305,216 @@ function normalizeAutoUseSlot(slot: AutoUseSlot | null | undefined, group: AutoU
 /**
  * 归一化各物品栏域的自动消耗槽位集合：历练/战斗 6 槽（战斗前 3 药品栏、后 3 通用栏），技艺各栏 3 槽
  */
+function shallowEqualAutoUseSlotList(left: readonly AutoUseSlot[] | undefined, right: readonly AutoUseSlot[]): boolean {
+  if (!left || left.length !== right.length) return false
+  for (let i = 0; i < right.length; i += 1) {
+    const a = left[i]
+    const b = right[i]
+    if (
+      a.itemId !== b.itemId
+      || a.quantity !== b.quantity
+      || a.enabled !== b.enabled
+      || a.remainingDurationSeconds !== b.remainingDurationSeconds
+      || a.group !== b.group
+    ) return false
+  }
+  return true
+}
+
 function normalizeAutoUseSlots(
   slots: Partial<Record<AutoUseBarType, AutoUseSlot[]>> | null | undefined,
+  prevSlots?: QueueState['autoUseSlots'],
 ): QueueState['autoUseSlots'] {
+  if (prevSlots && slots === prevSlots) return prevSlots
   const normalized = {} as QueueState['autoUseSlots']
+  let allSame = Boolean(prevSlots)
   for (const bar of AUTO_USE_BARS) {
     const list = Array.isArray(slots?.[bar]) ? slots[bar] : []
-    normalized[bar] = Array.from({ length: AUTO_USE_BAR_SLOT_COUNT[bar] }, (_, index) => normalizeAutoUseSlot(list[index], autoUseSlotGroup(bar, index)))
+    const nextBar = Array.from(
+      { length: AUTO_USE_BAR_SLOT_COUNT[bar] },
+      (_, index) => normalizeAutoUseSlot(list[index], autoUseSlotGroup(bar, index)),
+    )
+    const prevBar = prevSlots?.[bar]
+    if (prevBar && shallowEqualAutoUseSlotList(prevBar, nextBar)) {
+      normalized[bar] = prevBar
+    } else {
+      normalized[bar] = nextBar
+      allSame = false
+    }
   }
-  return normalized
+  return allSame && prevSlots ? prevSlots : normalized
 }
 
 /**
  * 归一化行动队列对象
  */
-function normalizeQueue(queue: PlayerSnapshot['queue']): PlayerSnapshot['queue'] {
-  return { ...queue, autoUseSlots: normalizeAutoUseSlots(queue.autoUseSlots) }
+function normalizeQueue(
+  queue: PlayerSnapshot['queue'],
+  prevQueue?: PlayerSnapshot['queue'],
+): PlayerSnapshot['queue'] {
+  const autoUseSlots = normalizeAutoUseSlots(queue.autoUseSlots, prevQueue?.autoUseSlots)
+  return autoUseSlots === queue.autoUseSlots ? queue : { ...queue, autoUseSlots }
+}
+
+function shallowEqualNumberRecord(
+  left: Readonly<Record<string, number>> | null | undefined,
+  right: Readonly<Record<string, number>> | null | undefined,
+): boolean {
+  if (left === right) return true
+  if (!left || !right) return false
+  const leftKeys = Object.keys(left)
+  const rightKeys = Object.keys(right)
+  if (leftKeys.length !== rightKeys.length) return false
+  for (const key of leftKeys) {
+    if (left[key] !== right[key]) return false
+  }
+  return true
+}
+
+function shallowEqualNumberArray(left: readonly number[] | null | undefined, right: readonly number[] | null | undefined): boolean {
+  if (left === right) return true
+  if (!left || !right || left.length !== right.length) return false
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i] !== right[i]) return false
+  }
+  return true
+}
+
+function shallowEqualStringArray(left: readonly string[] | undefined, right: readonly string[]): boolean {
+  if (left === right) return true
+  if (!left || left.length !== right.length) return false
+  for (let i = 0; i < right.length; i += 1) {
+    if (left[i] !== right[i]) return false
+  }
+  return true
+}
+
+type TriggerMapValue = NonNullable<NonNullable<PlayerSnapshot['combat']>['abilityTriggers']>
+
+function shallowEqualTriggerMap(left: TriggerMapValue | undefined, right: TriggerMapValue): boolean {
+  if (left === right) return true
+  if (!left) return false
+  const leftKeys = Object.keys(left)
+  const rightKeys = Object.keys(right)
+  if (leftKeys.length !== rightKeys.length) return false
+  for (const key of leftKeys) {
+    const a = left[key]
+    const b = right[key]
+    if (!b || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i += 1) {
+      if (
+        a[i].dependency !== b[i].dependency
+        || a[i].condition !== b[i].condition
+        || a[i].comparator !== b[i].comparator
+        || a[i].value !== b[i].value
+        || a[i].buffId !== b[i].buffId
+      ) return false
+    }
+  }
+  return true
 }
 
 /**
  * 归一化战斗装配对象（补齐至 5 个技能槽，并保证已学技能列表完整；
  * learnedAbilityIds 缺失时从已装配技能槽反推。消耗品槽位收敛于 queue.autoUseSlots，不在此归一化。）
  */
-function normalizeCombat(combat: PlayerSnapshot['combat']): PlayerSnapshot['combat'] {
+function normalizeCombat(
+  combat: PlayerSnapshot['combat'],
+  prevCombat?: PlayerSnapshot['combat'],
+): PlayerSnapshot['combat'] {
   if (!combat) return combat
   const abilitySlots = Array.isArray(combat.abilitySlots) ? combat.abilitySlots : []
   const targetSlotCount = Math.max(COMBAT_ABILITY_SLOT_COUNT, abilitySlots.length)
-  const normalizedAbilitySlots = Array.from({ length: targetSlotCount }, (_, index) => ({
+  let normalizedAbilitySlots = Array.from({ length: targetSlotCount }, (_, index) => ({
     abilityId: abilitySlots[index]?.abilityId ?? null,
     level: Math.max(1, abilitySlots[index]?.level ?? 1),
   }))
-  const learnedAbilityIds = Array.isArray(combat.learnedAbilityIds)
+  if (
+    prevCombat?.abilitySlots
+    && prevCombat.abilitySlots.length === normalizedAbilitySlots.length
+    && prevCombat.abilitySlots.every((s, i) => s.abilityId === normalizedAbilitySlots[i].abilityId && s.level === normalizedAbilitySlots[i].level)
+  ) {
+    normalizedAbilitySlots = prevCombat.abilitySlots
+  }
+  let learnedAbilityIds = Array.isArray(combat.learnedAbilityIds)
     ? combat.learnedAbilityIds
     : normalizedAbilitySlots.map(slot => slot.abilityId).filter((abilityId): abilityId is string => Boolean(abilityId))
+  if (prevCombat?.learnedAbilityIds && shallowEqualStringArray(prevCombat.learnedAbilityIds, learnedAbilityIds)) {
+    learnedAbilityIds = prevCombat.learnedAbilityIds
+  }
+  const equipment = (
+    combat.equipment
+    && prevCombat?.equipment
+    && prevCombat.equipment.length === combat.equipment.length
+    && prevCombat.equipment.every((eq, i) => eq.itemId === combat.equipment![i].itemId && eq.enhancementLevel === combat.equipment![i].enhancementLevel)
+  ) ? prevCombat.equipment : combat.equipment
+  const rawAbilityTriggers = combat.abilityTriggers ?? {}
+  const abilityTriggers = prevCombat?.abilityTriggers && shallowEqualTriggerMap(prevCombat.abilityTriggers, rawAbilityTriggers)
+    ? prevCombat.abilityTriggers
+    : rawAbilityTriggers
+  const rawConsumableTriggers = combat.consumableTriggers ?? {}
+  const consumableTriggers = prevCombat?.consumableTriggers && shallowEqualTriggerMap(prevCombat.consumableTriggers, rawConsumableTriggers)
+    ? prevCombat.consumableTriggers
+    : rawConsumableTriggers
+  const abilityExperiences = prevCombat?.abilityExperiences && shallowEqualNumberRecord(prevCombat.abilityExperiences, combat.abilityExperiences)
+    ? prevCombat.abilityExperiences
+    : combat.abilityExperiences
+  const techniqueExperiences = prevCombat?.techniqueExperiences && shallowEqualNumberRecord(prevCombat.techniqueExperiences, combat.techniqueExperiences)
+    ? prevCombat.techniqueExperiences
+    : combat.techniqueExperiences
+  const presets = (
+    prevCombat?.presets
+    && combat.presets
+    && prevCombat.presets.length === combat.presets.length
+    && JSON.stringify(prevCombat.presets) === JSON.stringify(combat.presets)
+  ) ? prevCombat.presets : combat.presets
   return {
     ...combat,
+    equipment,
     abilitySlots: normalizedAbilitySlots,
     learnedAbilityIds,
+    abilityExperiences,
+    techniqueExperiences,
     // 功法触发条件按功法 ID 挂接；快照缺省时兜底为空表，读取方无需再判空。
-    abilityTriggers: combat.abilityTriggers ?? {},
+    abilityTriggers,
+    consumableTriggers,
+    presets,
+  }
+}
+
+function reconcileCombatResources(
+  next: PlayerSnapshot['combatResources'],
+  prev: PlayerSnapshot['combatResources'],
+): PlayerSnapshot['combatResources'] {
+  if (!next || !prev) return next
+  const abilityCooldownMilliseconds = shallowEqualNumberRecord(prev.abilityCooldownMilliseconds, next.abilityCooldownMilliseconds)
+    ? prev.abilityCooldownMilliseconds
+    : next.abilityCooldownMilliseconds
+  const talismanCooldownMilliseconds = shallowEqualNumberRecord(prev.talismanCooldownMilliseconds, next.talismanCooldownMilliseconds)
+    ? prev.talismanCooldownMilliseconds
+    : next.talismanCooldownMilliseconds
+  const consumableCooldownMilliseconds = shallowEqualNumberArray(prev.consumableCooldownMilliseconds, next.consumableCooldownMilliseconds)
+    ? prev.consumableCooldownMilliseconds
+    : next.consumableCooldownMilliseconds
+  if (
+    prev.hitpoints === next.hitpoints
+    && prev.manapoints === next.manapoints
+    && prev.maxHitpoints === next.maxHitpoints
+    && prev.maxManapoints === next.maxManapoints
+    && prev.castingAbilityId === next.castingAbilityId
+    && prev.castRemainingMilliseconds === next.castRemainingMilliseconds
+    && prev.castTotalMilliseconds === next.castTotalMilliseconds
+    && abilityCooldownMilliseconds === prev.abilityCooldownMilliseconds
+    && talismanCooldownMilliseconds === prev.talismanCooldownMilliseconds
+    && consumableCooldownMilliseconds === prev.consumableCooldownMilliseconds
+  ) {
+    return prev
+  }
+  return {
+    ...next,
+    abilityCooldownMilliseconds,
+    talismanCooldownMilliseconds,
+    consumableCooldownMilliseconds,
   }
 }
 
@@ -454,7 +632,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   setMaps: (maps) => {
     rawCatalogCache.maps = maps
-    set({ maps: localizeMaps(maps, getT()) })
+    const projected = rawCatalogCache.zongmenOwn
+      ? withZongmenResidence(maps, rawCatalogCache.zongmenOwn)
+      : maps
+    set({ maps: localizeMaps(projected, getT()) })
+  },
+  syncZongmenResidence: (own) => {
+    const normalized = own ? { nodeId: own.nodeId, anchorNodeId: own.anchorNodeId, name: own.name } : null
+    const nextSig = normalized ? `${normalized.nodeId}|${normalized.anchorNodeId}|${normalized.name}` : ''
+    if (nextSig === rawCatalogCache.zongmenSignature) return
+    rawCatalogCache.zongmenOwn = normalized
+    rawCatalogCache.zongmenSignature = nextSig
+    if (!rawCatalogCache.maps) return
+    const projected = normalized ? withZongmenResidence(rawCatalogCache.maps, normalized) : rawCatalogCache.maps
+    set({ maps: localizeMaps(projected, getT()) })
   },
   setBuildings: (buildings) => {
     rawCatalogCache.buildings = buildings
@@ -544,7 +735,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     // action_queue 分段为唯一行动队列通道（全量分段替换），仅当队列分段或暂停状态实际变更时刷新队列同步时间锚点。
     const hasQueueUpdate = patch.queueEntriesUpdated ?? Boolean(patch.queue)
     const now = performance.now()
-    const queue = patch.queue ? normalizeQueue(patch.queue) : state.queue
+    const queue = patch.queue ? normalizeQueue(patch.queue, state.queue) : state.queue
     // 服务端时钟锚点仅在时刻真实前进时重置：同秒内的重复推送若也前移锚点，
     // 会让「快照时刻 + 本地流逝」的插值时钟倒跳（最多 1 秒），并让订阅锚点的面板
     // （战报/统计/行动弹窗）随每条增量整体重渲、击穿子组件 memo。
@@ -574,8 +765,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       inventory: patch.inventory ?? state.inventory,
       buffs: patch.buffs ?? state.buffs,
       stats: patch.stats ?? state.stats,
-      combat: normalizeCombat(patch.combat) ?? state.combat,
-      combatResources: patch.combatResources ?? state.combatResources,
+      combat: patch.combat ? normalizeCombat(patch.combat, state.combat) : state.combat,
+      combatResources: patch.combatResources ? reconcileCombatResources(patch.combatResources, state.combatResources) : state.combatResources,
       combatAttributes: patch.combatAttributes ?? state.combatAttributes,
       world: nextWorld,
       duel: patch.duel ?? state.duel,
@@ -678,7 +869,12 @@ if (typeof useI18nStore?.subscribe === 'function') {
     if (rawCatalogCache.encounters) patch.encounters = localizeEncounters(rawCatalogCache.encounters, t)
     if (rawCatalogCache.dungeons) patch.dungeons = localizeDungeons(rawCatalogCache.dungeons, t)
     if (rawCatalogCache.equipment) patch.equipment = localizeEquipment(rawCatalogCache.equipment, t)
-    if (rawCatalogCache.maps) patch.maps = localizeMaps(rawCatalogCache.maps, t)
+    if (rawCatalogCache.maps) {
+      const projected = rawCatalogCache.zongmenOwn
+        ? withZongmenResidence(rawCatalogCache.maps, rawCatalogCache.zongmenOwn)
+        : rawCatalogCache.maps
+      patch.maps = localizeMaps(projected, t)
+    }
     if (rawCatalogCache.buildings) patch.buildings = localizeBuildings(rawCatalogCache.buildings, t)
     if (rawCatalogCache.triggerBuffs) patch.triggerBuffs = localizeTriggerBuffs(rawCatalogCache.triggerBuffs, t)
 

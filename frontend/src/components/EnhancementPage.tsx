@@ -12,6 +12,7 @@ import {
   enhanceSpiritStoneCost,
   enhanceSuccessRate,
 } from '../game/combatConstants'
+import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import {
   resolveEffectiveEnhancementSuccessBonuses,
@@ -69,7 +70,7 @@ function collectEquipmentCandidates(
     const eqDef = findEquipmentInCatalog(equipmentCatalog, held.itemId)
     if (!eqDef) continue
     const itemDef = findItemInCatalog(itemCatalog, held.itemId)
-    const baseName = itemDef?.name ?? eqDef.name
+    const baseName = resolveAssetName(t, held.itemId, itemDef?.name, eqDef.name)
     candidates.push({
       itemId: held.itemId,
       name: held.level > 0 ? `${baseName} +${held.level}` : baseName,
@@ -230,7 +231,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel(): Rea
   const isProtectedThisRound = useProtection && protectionItemId !== null && currentLevel >= protectLevel && protectionOwned >= protectionRequired
 
   const protectionName = (id: string) =>
-    findItemInCatalog(items, id)?.name ?? findEquipmentInCatalog(equipmentCatalog, id)?.name ?? id
+    resolveAssetName(t, id, findItemInCatalog(items, id)?.name, findEquipmentInCatalog(equipmentCatalog, id)?.name)
 
   // 淬灵砧等已装备强化工具的速度加成：techniqueBonus.technique === 'enhancement' 的
   // speedRatio 与技艺等级加成并入同一除数（服务端 TimedActionDuration 同口径）。

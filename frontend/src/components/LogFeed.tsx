@@ -272,7 +272,7 @@ export function mergeFeedItems(left: FeedItem[], right: FeedItem[]): FeedItem[] 
   return [...left, ...right].sort((a, b) => a.timestampMs - b.timestampMs || a.id.localeCompare(b.id))
 }
 
-export function FeedList({ items }: { items: readonly FeedItem[] }): React.JSX.Element {
+export const FeedList = memo(function FeedList({ items }: { items: readonly FeedItem[] }): React.JSX.Element {
   // 计算连续 >= 2 句完全相同聊天消息中的最后一条，附带其重复数量
   const chatRepeatInfo = useMemo(() => {
     const lastIndexToCountMap = new Map<string, number>()
@@ -330,7 +330,7 @@ export function FeedList({ items }: { items: readonly FeedItem[] }): React.JSX.E
           />)}
     </>
   )
-}
+})
 
 /**
  * 贴底滚动 Hook：玩家未向上翻查历史时，新内容自动滚动到最新一行。

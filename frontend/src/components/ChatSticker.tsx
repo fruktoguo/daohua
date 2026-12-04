@@ -5,7 +5,6 @@ import { FloatingMenuItem, FloatingMenuGroup, FloatingPopover } from './Floating
 import { ChatImageLightbox } from './ChatImageLightbox'
 import { useGameStore } from '../game/gameStore'
 import { useT } from '../i18n'
-import { StatGlyph } from './StatGlyph'
 import { uploadChatImage } from '../game/chatImageUploadService'
 import { Icon } from './Icon'
 
@@ -169,7 +168,7 @@ function ChatStickerImage({
     <FloatingMenuGroup>
       {!isSaved ? (
         <FloatingMenuItem
-          icon={<StatGlyph glyph="qi" size={14} />}
+          icon={<Icon name="image" size={14} />}
           label={t('combat.chat.addToStickers')}
           onClick={() => void handleAddToStickers()}
           tone="jade"
