@@ -215,6 +215,15 @@ export function formatBuildingModifierValue(
   return `${sign}${clean}${unit}`
 }
 
+function resolveModifierLabel(
+  descriptor: BuildingBonusDescriptor,
+  resolveLabel?: (key: string, defaultText: string) => string
+): string {
+  if (resolveLabel) return resolveLabel(descriptor.labelKey, descriptor.defaultLabel)
+  const translated = getT()(descriptor.labelKey)
+  return translated && translated !== descriptor.labelKey ? translated : descriptor.defaultLabel
+}
+
 /**
  * 解析建筑在指定等级下的单项修饰值（支持 baseModifiers 与 growthModifiers 分级）
  */
@@ -264,10 +273,10 @@ export function getBuildingBonusItems(
     if (baseVal <= 0) continue
 
     const actualValue = resolveModifierValueAtLevel(baseModifiers, growthModifiers, descriptor.key, effectiveLevel)
-    const label = resolveLabel ? resolveLabel(descriptor.labelKey, descriptor.defaultLabel) : descriptor.defaultLabel
+    const label = resolveModifierLabel(descriptor, resolveLabel)
     const valueText = effectiveLevel > 0
       ? formatBuildingModifierValue(descriptor, actualValue)
-      : '0%'
+      : (descriptor.isRatio ? '0%' : '0')
 
     items.push({
       key: descriptor.key,
@@ -305,7 +314,7 @@ export function getBuildingUpgradeComparison(
     const afterValue = resolveModifierValueAtLevel(baseModifiers, growthModifiers, descriptor.key, toLevel)
     const deltaValue = afterValue - beforeValue
 
-    const label = resolveLabel ? resolveLabel(descriptor.labelKey, descriptor.defaultLabel) : descriptor.defaultLabel
+    const label = resolveModifierLabel(descriptor, resolveLabel)
     const before = fromLevel > 0 ? formatBuildingModifierValue(descriptor, beforeValue) : (descriptor.isRatio ? '0%' : '0')
     const after = formatBuildingModifierValue(descriptor, afterValue)
     const delta = formatBuildingModifierValue(descriptor, deltaValue, true)
@@ -342,7 +351,7 @@ export function getBuildingBonusFormulas(
     if (baseVal <= 0) continue
 
     const growthVal = growthModifiers?.[descriptor.key] ?? baseVal
-    const label = resolveLabel ? resolveLabel(descriptor.labelKey, descriptor.defaultLabel) : descriptor.defaultLabel
+    const label = resolveModifierLabel(descriptor, resolveLabel)
     formulas.push({
       key: descriptor.key,
       label,
@@ -375,7 +384,7 @@ export function getBuildingSummaryBonusText(
     if (baseVal <= 0) continue
 
     const val = resolveModifierValueAtLevel(baseModifiers, growthModifiers, descriptor.key, targetLevel)
-    const label = resolveLabel ? resolveLabel(descriptor.labelKey, descriptor.defaultLabel) : descriptor.defaultLabel
+    const label = resolveModifierLabel(descriptor, resolveLabel)
     const formatted = formatBuildingModifierValue(descriptor, val)
     bonuses.push(`${label} ${formatted}`)
   }

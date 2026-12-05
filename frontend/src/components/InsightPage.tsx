@@ -443,7 +443,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   )
   const biographyData = useMemo(() => {
     const totalMonsters: number = Math.floor(stats.combatEnemiesDefeated ?? 0.0)
-    const playersDefeated: number = duelPlayersDefeated ?? 0
+    const playersDefeated: number =
+      stats.duelWins !== undefined ? Math.floor(stats.duelWins) : (duelPlayersDefeated ?? 0)
     const totalDefeats: number = Math.floor(stats.combatLosses ?? 0.0)
     const cultivationSeconds: number = Math.floor(stats.cultivationSeconds ?? 0.0)
     const cultivationHours: number = Math.floor(cultivationSeconds / 3600.0)
@@ -457,6 +458,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     }
   }, [
     stats.combatEnemiesDefeated,
+    stats.duelWins,
     stats.combatLosses,
     stats.cultivationSeconds,
     duelPlayersDefeated,

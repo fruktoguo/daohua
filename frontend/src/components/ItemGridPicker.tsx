@@ -401,7 +401,7 @@ export function ItemUseSlot({
         {onCondition && (
           <button
             aria-label={t('market.picker.editConditionsWithCount', { name: item.name, count: formatNumber(conditionCount) })}
-            className="item-slot-inline-action item-slot-inline-action--condition"
+            className={`item-slot-inline-action item-slot-inline-action--condition${conditionCount > 0 ? ' has-triggers' : ''}`}
             onClick={onCondition}
             title={t('market.picker.editConditions')}
             type="button"

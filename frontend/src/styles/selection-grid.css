@@ -764,6 +764,7 @@
 ):is(:hover, :has(:focus-visible)) .item-slot-inline-action--condition {
   /* keyframe 的 opacity/transform 走合成器线程，hover 不逐帧重绘 */
   animation: item-condition-rise-in 0.18s cubic-bezier(0.2, 0.72, 0.2, 1) both;
+  pointer-events: auto;
 }
 
 :is(.conditioned-tile, .item-use-slot-tooltip):hover .item-slot-inline-action--condition {

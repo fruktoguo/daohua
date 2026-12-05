@@ -67,13 +67,18 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   handleCopyError = (): void => {
+    const t = getT()
     const { error, errorInfo } = this.state
+    const none = t('app.errorBoundary.reportNone')
     const content = [
-      `【道化太初 异常报告】`,
-      `时间: ${new Date().toISOString()}`,
-      `错误: ${error?.name ?? 'Error'}: ${error?.message ?? 'Unknown'}`,
-      `堆栈:\n${error?.stack ?? '无'}`,
-      `组件调用栈:\n${errorInfo?.componentStack ?? '无'}`,
+      t('app.errorBoundary.reportHeader'),
+      t('app.errorBoundary.reportTime', { time: new Date().toISOString() }),
+      t('app.errorBoundary.reportError', {
+        name: error?.name ?? 'Error',
+        message: error?.message ?? 'Unknown',
+      }),
+      `${t('app.errorBoundary.reportStackLabel')}\n${error?.stack ?? none}`,
+      `${t('app.errorBoundary.reportComponentStackLabel')}\n${errorInfo?.componentStack ?? none}`,
     ].join('\n\n')
 
     if (navigator.clipboard) {

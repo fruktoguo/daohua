@@ -722,6 +722,7 @@ const ActionCountdownBadge = memo(function ActionCountdownBadge({
   role: 'player' | 'enemy'
 }): React.JSX.Element {
   const t = useT()
+  const documentVisible = useDocumentVisible()
   const badgeRef = useRef<HTMLSpanElement>(null)
 
   useLayoutEffect(() => {
@@ -779,8 +780,10 @@ const ActionCountdownBadge = memo(function ActionCountdownBadge({
     }
 
     // 倒计时文本精度 0.1s：100ms 低频刷新与显示精度对齐，不再占用 rAF 逐帧唤醒
-    let intervalId: number | undefined = window.setInterval(tick, 100)
+    let intervalId: number | undefined
     tick()
+    if (!documentVisible) return undefined
+    intervalId = window.setInterval(tick, 100)
 
     return () => {
       if (intervalId !== undefined) window.clearInterval(intervalId)
@@ -791,6 +794,7 @@ const ActionCountdownBadge = memo(function ActionCountdownBadge({
     action?.elapsedMilliseconds,
     action?.kind,
     action?.name,
+    documentVisible,
     role,
     t,
   ])
@@ -852,6 +856,7 @@ function ArenaBuffTooltipCard({
  */
 function ArenaBuffSquare({ buff }: { buff: Buff }): React.JSX.Element {
   const t = useT()
+  const documentVisible = useDocumentVisible()
   const displayName = resolveLocalizedEntityName(t, 'buff', buff.buffId, buff.name)
   const circleRef = useRef<SVGCircleElement>(null)
   // 环形倒计时基准：服务端同步到该 buff（到期时间变化）时，以同步时刻的剩余时间重建基准，
@@ -908,10 +913,11 @@ function ArenaBuffSquare({ buff }: { buff: Buff }): React.JSX.Element {
       }
     }
 
-    intervalId = window.setInterval(update, 200)
     update()
+    if (!documentVisible) return undefined
+    intervalId = window.setInterval(update, 200)
     return () => window.clearInterval(intervalId!)
-  }, [buff.expiresAtUnixSeconds, circumference, total])
+  }, [buff.expiresAtUnixSeconds, circumference, documentVisible, total])
 
   return (
     <FloatingPopover
@@ -1065,6 +1071,7 @@ function ArenaPhaseFill({
  */
 function ArenaPhaseState({ expedition }: { expedition: ExpeditionProgress }): React.JSX.Element {
   const t = useT()
+  const documentVisible = useDocumentVisible()
   const timeRef = useRef<HTMLSpanElement>(null)
   const lastQueueSyncPerformanceTime = useGameStore(state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime)
   const paused = useGameStore(state => state.queue.paused)
@@ -1087,10 +1094,10 @@ function ArenaPhaseState({ expedition }: { expedition: ExpeditionProgress }): Re
       if (el.textContent !== text) el.textContent = text
     }
     render()
-    if (paused) return undefined
+    if (paused || !documentVisible) return undefined
     const id = window.setInterval(render, 100)
     return () => window.clearInterval(id)
-  }, [baseRemaining, lastQueueSyncPerformanceTime, paused])
+  }, [baseRemaining, documentVisible, lastQueueSyncPerformanceTime, paused])
 
   return (
     <div className={`arena-search-state arena-search-state--${expedition.phase}`} role="status" aria-label={title}>
@@ -2458,7 +2465,7 @@ export const CombatArena = memo(function CombatArena({
   const encounters = useGameStore(state => state.encounters)
   const dungeons = useGameStore(state => state.dungeons)
   const queue = useGameStore(hidden ? () => FROZEN_QUEUE_ENTRIES : state => state.queue.entries)
-  const queuePaused = useGameStore(state => state.queue.paused)
+  const queuePaused = useGameStore(hidden ? () => false : state => state.queue.paused)
   // 队列进度的采样基准：必须与非战斗进度条（useSmoothProgressRef）完全一致，
   // 否则角色行动条与右侧行动卡片会因「非队列补丁」（入灵气、掉落等）产生 0~1 秒的显示差。
   const lastQueueSyncPerformanceTime = useGameStore(hidden ? () => 0 : state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime)
@@ -2468,8 +2475,6 @@ export const CombatArena = memo(function CombatArena({
   const inspectFetchAbortRef = useRef<AbortController | null>(null)
   const inspectRequestSeqRef = useRef(0)
   useEffect(() => () => { inspectFetchAbortRef.current?.abort() }, [])
-  // 玩家本地装配：详情弹窗「装配」Tab 的玩家数据源（功法槽 + 已穿戴装备，实时值；隐藏态冻结）。
-  const combatLoadout = useGameStoreWhenVisible(hidden, state => state.combat)
   // 终止当前行动的二次确认目标（队首 entryId）；目标离开队首（自然完成/被移除）时自动失效收起弹窗
   const [pendingStopEntryId, setPendingStopEntryId] = useState<string | null>(null)
   // 组队讨伐终止确认：参与行动不可 action.remove，「终止」语义=取消参战（party.unready 散场）
@@ -2521,14 +2526,16 @@ export const CombatArena = memo(function CombatArena({
     [activeDungeonId, dungeons],
   )
   const dungeonLevelAnchors = useMemo(() => extractDungeonLevelAnchors(dungeons), [dungeons])
-  const realmLevel = useGameStore(state => state.stats.realmLevel) ?? 1
-  const party = useSocialStore(state => state.party)
-  const maxPartyRealmLevel = useMemo(() => {
-    if (party && party.members.length > 0 && current && hasActionParticipation(current)) {
-      return Math.max(realmLevel, ...party.members.map(m => m.realmLevel ?? 1))
-    }
-    return Math.max(1, realmLevel)
-  }, [party, current, realmLevel])
+  const realmLevel = useGameStore(hidden ? () => 1 : state => state.stats.realmLevel) ?? 1
+  const hasCurrentParticipation = Boolean(current && hasActionParticipation(current))
+  const maxPartyMemberRealmLevel = useSocialStore(state =>
+    !hidden && hasCurrentParticipation && state.party && state.party.members.length > 0
+      ? Math.max(1, ...state.party.members.map(m => m.realmLevel ?? 1))
+      : 1,
+  )
+  const maxPartyRealmLevel = hasCurrentParticipation
+    ? Math.max(1, realmLevel, maxPartyMemberRealmLevel)
+    : Math.max(1, realmLevel)
   const dungeonCachePrefix = activeDungeonId ? `d:lv${maxPartyRealmLevel}:` : ''
   // 统计入口随战斗行动存亡：行动出队/切换为非战斗行动时自动收起已开弹窗
   useEffect(() => {
@@ -3041,6 +3048,7 @@ export const CombatArena = memo(function CombatArena({
     inspectFetchAbortRef.current?.abort()
     inspectFetchAbortRef.current = null
     inspectRequestSeqRef.current += 1
+    const liveCombat = useGameStore.getState().combat
     setInspectedSnapshot({
       targetKey: 'player',
       actorId: selfActorId,
@@ -3052,9 +3060,9 @@ export const CombatArena = memo(function CombatArena({
       buffs: [...playerDisplayBuffs],
       shield: playerShield,
       loadout: {
-        skills: combatLoadout?.abilitySlots ?? [],
-        equipment: combatLoadout?.equipment ?? [],
-        abilityExperiences: combatLoadout?.abilityExperiences ?? {},
+        skills: liveCombat?.abilitySlots ?? [],
+        equipment: liveCombat?.equipment ?? [],
+        abilityExperiences: liveCombat?.abilityExperiences ?? {},
       },
       drops: undefined,
       enemyId: null,
@@ -3063,7 +3071,7 @@ export const CombatArena = memo(function CombatArena({
     if (expedition?.phase === 'combat') {
       requestLiveInspectStats('player', 'self', 0, buffs)
     }
-  }, [selfActorId, playerName, playerVisual, combatAttributes, playerDisplayBuffs, playerShield, combatLoadout, expedition?.phase, requestLiveInspectStats, buffs])
+  }, [selfActorId, playerName, playerVisual, combatAttributes, playerDisplayBuffs, playerShield, expedition?.phase, requestLiveInspectStats, buffs])
 
   const handleInspectAlly = useCallback((ally: AllyDisplayState) => {
     gameClient.sendUnitInspect({ side: 'ally', index: ally.memberIndex })
@@ -3072,6 +3080,7 @@ export const CombatArena = memo(function CombatArena({
     inspectRequestSeqRef.current += 1
     const cachedAttr = inspectedAttributesCacheRef.current.get(`ally:${ally.playerId}`)
     const cachedLoadout = inspectedLoadoutCacheRef.current.get(`ally:${ally.playerId}`)
+    const liveCombat = ally.isSelf ? useGameStore.getState().combat : undefined
     setInspectedSnapshot({
       targetKey: ally.actorKey,
       actorId: ally.isSelf ? selfActorId : resolvePlayerActorId(ally.avatar),
@@ -3085,7 +3094,7 @@ export const CombatArena = memo(function CombatArena({
       loadout: {
         skills: ally.skills ?? cachedLoadout?.skills ?? [],
         equipment: ally.equipment ?? cachedLoadout?.equipment ?? null,
-        abilityExperiences: ally.isSelf ? (combatLoadout?.abilityExperiences ?? {}) : undefined,
+        abilityExperiences: ally.isSelf ? (liveCombat?.abilityExperiences ?? {}) : undefined,
       },
       drops: undefined,
       enemyId: null,
@@ -3094,7 +3103,7 @@ export const CombatArena = memo(function CombatArena({
     if (expedition?.phase === 'combat') {
       requestLiveInspectStats(ally.actorKey, 'ally', ally.memberIndex, ally.isSelf ? buffs : undefined)
     }
-  }, [selfActorId, combatLoadout?.abilityExperiences, expedition?.phase, requestLiveInspectStats, buffs])
+  }, [selfActorId, expedition?.phase, requestLiveInspectStats, buffs])
 
   const handleInspectEnemy = useCallback((entry: EnemyDisplayState, index: number) => {
     gameClient.sendUnitInspect({ side: 'enemy', index })

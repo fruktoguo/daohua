@@ -191,8 +191,6 @@ const PlayerCardConsumableTile = memo(function PlayerCardConsumableTile({ slot }
   const itemDef = findItemInCatalog(itemCatalog, slot.itemId)
   const metadata = resolveCatalogItemMetadata(slot.itemId, {
     itemDefinition: itemDef,
-    category: itemDef?.category ?? 'consumable',
-    glyph: '丹',
     tone: 'emerald',
     t,
   })
@@ -224,8 +222,14 @@ const PlayerCardConsumableTile = memo(function PlayerCardConsumableTile({ slot }
 const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCardDto }): React.JSX.Element {
   const t = useT()
   const equipmentCatalog = useGameStore(state => state.equipment)
+  const inspectPrice = typeof card.loadoutInspectPrice === 'number' && card.loadoutInspectPrice > 0
+    ? Math.floor(card.loadoutInspectPrice)
+    : 0
+  const needSpiritStones = Boolean(card.loadoutHidden) && inspectPrice > 0
   const mySpiritStones = useGameStore(state =>
-    Math.floor(state.inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0),
+    needSpiritStones
+      ? Math.floor(state.inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0)
+      : 0,
   )
   const requestPlayerCard = useSocialStore(state => state.requestPlayerCard)
   const [activeTab, setActiveTab] = useState<'base' | 'special' | 'loadout' | 'dimensions' | 'techniques'>('base')
@@ -234,22 +238,23 @@ const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCard
   const myPlayerId = useGameStore(state => state.playerId)
   const isSelf = myPlayerId !== null && myPlayerId === card.playerId
 
-  const inspectPrice = typeof card.loadoutInspectPrice === 'number' && card.loadoutInspectPrice > 0
-    ? Math.floor(card.loadoutInspectPrice)
-    : 0
-
   const handleConfirmUnlockLoadout = useCallback(async () => {
     if (unlockingLoadout || inspectPrice <= 0) return
+    const targetId = card.playerId
     setUnlockingLoadout(true)
     try {
-      await unlockPlayerCardLoadout(card.playerId, inspectPrice)
-      setUnlockConfirmOpen(false)
-      useGameStore.getState().setNotice(t('social.card.unlockSuccessNotice'))
-      requestPlayerCard(card.playerId)
+      await unlockPlayerCardLoadout(targetId, inspectPrice)
+      if (useSocialStore.getState().playerCard?.playerId === targetId) {
+        setUnlockConfirmOpen(false)
+        useGameStore.getState().setNotice(t('social.card.unlockSuccessNotice'))
+        requestPlayerCard(targetId)
+      }
     } catch (err) {
-      setUnlockConfirmOpen(false)
-      useGameStore.getState().setNotice(err instanceof Error ? err.message : t('social.card.errorGeneric'))
-      requestPlayerCard(card.playerId)
+      if (useSocialStore.getState().playerCard?.playerId === targetId) {
+        setUnlockConfirmOpen(false)
+        useGameStore.getState().setNotice(err instanceof Error ? err.message : t('social.card.errorGeneric'))
+        requestPlayerCard(targetId)
+      }
     } finally {
       setUnlockingLoadout(false)
     }

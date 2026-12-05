@@ -50,6 +50,7 @@ import { ACTION_TAB_META, assignAbilityToSlot, autoUseBarFor, autoUseBarLabel, f
 import { getDifficultyBracket } from './game/combatDifficulty'
 import { computeDungeonEnergy, getDungeonDifficultyMeta } from './game/dungeonRules'
 import { useGameStore, useGameStoreWhenVisible } from './game/gameStore'
+import { useDocumentVisible } from './game/combatVfxStore'
 import { computeMsUntilNextChinaMidnight, getChinaDayIndex, hasCheckinRedDot, readDismissedCheckinDay, useCheckinStore } from './game/checkinStore'
 import { selectPartyLoadoutLocked, useSocialStore } from './game/socialStore'
 import { sendLoadoutReplace } from './game/loadoutCommands'
@@ -144,6 +145,7 @@ function formatRepeatsLabel(remainingRepeats: number, t: (key: string, params?: 
 }
 
 const EMPTY_QUEUE_ESTIMATE_INVENTORY: readonly InventoryItem[] = []
+const EMPTY_PICKER_INVENTORY: InventoryItem[] = []
 const EMPTY_QUEUE_ESTIMATE_EQUIPPED: readonly EquippedItem[] = []
 const EMPTY_QUEUE_ESTIMATE_ENTRIES: readonly QueueEntry[] = []
 const EMPTY_QUEUE_ESTIMATE_EQUIPMENT_DEFS: readonly CombatEquipmentDefinition[] = []
@@ -203,6 +205,7 @@ const CurrentActionRepeatsLabel = memo(function CurrentActionRepeatsLabel({
     estimate.hasEstimate &&
     estimate.effectiveCount > 0 &&
     estimate.roundDurationSeconds > 0
+  const documentVisible = useDocumentVisible()
 
   useLayoutEffect(() => {
     const el = spanRef.current
@@ -218,10 +221,10 @@ const CurrentActionRepeatsLabel = memo(function CurrentActionRepeatsLabel({
       }
     }
     renderText()
-    if (!shouldTick) return undefined
+    if (!shouldTick || !documentVisible) return undefined
     const timerId = window.setInterval(renderText, 250)
     return () => window.clearInterval(timerId)
-  }, [estimate, lastQueueSyncPerformanceTime, shouldTick, t])
+  }, [documentVisible, estimate, lastQueueSyncPerformanceTime, shouldTick, t])
 
   const initialText = formatQueueRepeatsText(estimate, estimate.baseRemainingSeconds, t)
   return <span className="qc-repeats" ref={spanRef}>{initialText}</span>
@@ -552,17 +555,20 @@ const QueueCurrentStage = memo(function QueueCurrentStage({ entry, onStop }: { e
   )
 })
 
+const FROZEN_QUEUE_CENTER_WORLD = useGameStore.getState().world
+
 /**
  * 顶部行动队列总控中心组件（展示当前行动、后续队列预览、循环开关与展开下拉抽屉）
  */
 const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
   const t = useT()
   const queue = useGameStore(state => state.queue)
-  const world = useGameStore(state => state.world)
+  const [open, setOpen] = useState(false)
+  const needsWorldContext = open || queue.entries.some(entry => entry.executionKind === 'travel' || entry.actionId === 'world.travel')
+  const world = useGameStore(needsWorldContext ? state => state.world : () => FROZEN_QUEUE_CENTER_WORLD)
   const maps = useGameStore(state => state.maps)
   // 组队讨伐伪行动（§21.13）：徽标成员数取自队伍活跃会话，会话可能先于快照到达
   const partyMemberCount = useSocialStore(state => state.party?.activeSession?.memberIds.length ?? 0)
-  const [open, setOpen] = useState(false)
   const [pendingRemoval, setPendingRemoval] = useState<QueueEntry | null>(null)
   const [pendingClearAll, setPendingClearAll] = useState(false)
   const [pendingQuitSession, setPendingQuitSession] = useState<string | null>(null)
@@ -862,33 +868,14 @@ const TiliBadge = memo(function TiliBadge({
   )
 })
 
-/**
- * 客户端全局顶栏组件（包含道号、境界徽章、修为进度条与队列控制中心）
- */
-const TopBar = memo(function TopBar(): React.JSX.Element {
+/** 连接状态悬浮详情：仅在 Tooltip 展开时挂载订阅心跳延迟与在线分项，避免 ping 波动重绘整个顶栏 */
+const ConnectionStatusTooltipContent = memo(function ConnectionStatusTooltipContent(): React.JSX.Element {
   const t = useT()
-  const name = useGameStore(state => state.name)
-  const zongmenPrefix = useZongmenStore(state => state.zongmen?.prefix)
-  const experience = useGameStore(state => state.stats.experience)
-  const lifetimeExperience = useGameStore(state => state.stats.lifetimeExperience)
-  const realmLevel = useGameStore(state => state.stats.realmLevel)
-  const expToNextLinggen = useGameStore(state => state.stats.expToNextLinggen)
   const connection = useGameStore(state => state.connection)
   const latencyMs = useGameStore(state => state.latencyMs)
   const onlineCount = useGameStore(state => state.onlineCount)
   const offlineCount = useGameStore(state => state.offlineCount)
   const offlineIdleCount = useGameStore(state => state.offlineIdleCount)
-  const setActiveTab = useUiStore(state => state.setActiveTab)
-  // 入天门后本层瓶颈含灵根乘区（总纲 §7.7.5.1），进度条与徽章统一取服务端权威 expToNextLinggen。
-  const expToNextCap = serverExpToNextCap(expToNextLinggen, realmLevel)
-  const realmProgress = useMemo(
-    () => calculateRealmProgress(experience ?? 0, realmLevel, expToNextCap),
-    [realmLevel, experience, expToNextCap],
-  )
-  const realmInfo = useMemo(
-    () => calculateRealmInfo(experience ?? 0, realmLevel, expToNextCap),
-    [realmLevel, experience, expToNextCap, t],
-  )
   const connectionText = connection === 'online'
     ? t('app.topbar.connected')
     : connection === 'connecting'
@@ -901,7 +888,7 @@ const TopBar = memo(function TopBar(): React.JSX.Element {
     : latencyMs !== null
       ? t('app.topbar.latency', { ms: latencyMs })
       : '-'
-  const connectionTooltip = (
+  return (
     <div className="connection-status-tooltip">
       <div className="connection-status-tooltip-row">
         <span className="connection-status-tooltip-label">{t('app.topbar.latencyLabel')}</span>
@@ -927,6 +914,47 @@ const TopBar = memo(function TopBar(): React.JSX.Element {
       </div>
     </div>
   )
+})
+
+/** 累计总修为悬浮详情：仅在悬停修为条时订阅 lifetimeExperience，避免满修挂机期间顶栏逐拍重绘 */
+const LifetimeSpiritTooltipContent = memo(function LifetimeSpiritTooltipContent(): React.JSX.Element {
+  const t = useT()
+  const lifetimeExperience = useGameStore(state => state.stats.lifetimeExperience)
+  return (
+    <div className="unit-number-tooltip-inline">
+      <span className="unit-number-tooltip-label">{t('app.topbar.totalSpirit')}</span>
+      <strong className="unit-number-tooltip-split">{formatChineseSplitNumber(lifetimeExperience ?? 0)}</strong>
+    </div>
+  )
+})
+
+/**
+ * 客户端全局顶栏组件（包含道号、境界徽章、修为进度条与队列控制中心）
+ */
+const TopBar = memo(function TopBar(): React.JSX.Element {
+  const t = useT()
+  const name = useGameStore(state => state.name)
+  const zongmenPrefix = useZongmenStore(state => state.zongmen?.prefix)
+  const experience = useGameStore(state => state.stats.experience)
+  const realmLevel = useGameStore(state => state.stats.realmLevel)
+  const expToNextLinggen = useGameStore(state => state.stats.expToNextLinggen)
+  const connection = useGameStore(state => state.connection)
+  const presenceTotal = useGameStore(state =>
+    state.connection === 'online' && state.onlineCount !== null && state.offlineIdleCount !== null
+      ? state.onlineCount + state.offlineIdleCount
+      : null,
+  )
+  const setActiveTab = useUiStore(state => state.setActiveTab)
+  // 入天门后本层瓶颈含灵根乘区（总纲 §7.7.5.1），进度条与徽章统一取服务端权威 expToNextLinggen。
+  const expToNextCap = serverExpToNextCap(expToNextLinggen, realmLevel)
+  const realmProgress = useMemo(
+    () => calculateRealmProgress(experience ?? 0, realmLevel, expToNextCap),
+    [realmLevel, experience, expToNextCap],
+  )
+  const realmInfo = useMemo(
+    () => calculateRealmInfo(experience ?? 0, realmLevel, expToNextCap),
+    [realmLevel, experience, expToNextCap, t],
+  )
   const progressDisplay = formatProgressText(realmProgress.currentLayerExp, realmProgress.expToNext, {
     completedText: t('app.topbar.ascendedComplete'),
     percentDecimals: 0,
@@ -946,26 +974,21 @@ const TopBar = memo(function TopBar(): React.JSX.Element {
           <div className="player-line">
             <strong className="player-name">{zongmenPrefix ? `[${zongmenPrefix}] ${name}` : name}</strong>
             <RealmBadge realmInfo={realmInfo} />
-            <FloatingTooltip placement="bottom" title={connectionTooltip} tone={connection === 'online' ? 'jade' : 'danger'}>
+            <FloatingTooltip placement="bottom" title={<ConnectionStatusTooltipContent />} tone={connection === 'online' ? 'jade' : 'danger'}>
               <span className="connection-dot-wrap">
                 <span
                   className={`connection-dot connection-dot--${connection}`}
                   onMouseEnter={() => gameClient.pingNow()}
                 />
-                {connection === 'online' && onlineCount !== null && offlineIdleCount !== null && (
-                  <span className="presence-total">{onlineCount + offlineIdleCount}</span>
+                {presenceTotal !== null && (
+                  <span className="presence-total">{presenceTotal}</span>
                 )}
               </span>
             </FloatingTooltip>
           </div>
           <FloatingTooltip
             placement="bottom"
-            title={
-              <div className="unit-number-tooltip-inline">
-                <span className="unit-number-tooltip-label">{t('app.topbar.totalSpirit')}</span>
-                <strong className="unit-number-tooltip-split">{formatChineseSplitNumber(lifetimeExperience ?? 0)}</strong>
-              </div>
-            }
+            title={<LifetimeSpiritTooltipContent />}
             tone="qi"
           >
             <div className="realm-progress">
@@ -1123,7 +1146,7 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
 
   // 技艺子菜单等级与经验进度：技艺经验随 combat 快照下发，等级按「修为曲线前 30 级线性削减」的技艺曲线导出（0 级起步）；
   // 满级（expToNext=0）时进度条恒显满格，悬浮气泡经验行改显「已臻化境」。
-  const techniqueExperiences = useGameStore(state => state.combat?.techniqueExperiences)
+  const techniqueExperiences = useGameStore(state => (craftingNavExpanded ? state.combat?.techniqueExperiences : undefined))
   const techniqueStates = useMemo(() => {
     const states = {} as Record<CraftingMode, {
       level: number
@@ -1722,13 +1745,30 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
     hidden,
     state => bar === 'combat' ? state.combatResources?.consumableCooldownMilliseconds : undefined,
   )
-  const inventory = useGameStoreWhenVisible(hidden, state => state.inventory)
   const itemCatalog = useGameStoreWhenVisible(hidden, state => state.items)
   const isCombat = bar === 'combat'
   const consumableTriggers = useGameStoreWhenVisible(hidden, state => isCombat ? state.combat?.consumableTriggers : undefined)
   const combatAbilitySlots = useGameStoreWhenVisible(hidden, state => isCombat ? state.combat?.abilitySlots : undefined)
   const [picker, setPicker] = useState<{ index: number; anchor: HTMLElement } | null>(null)
   const [editingTriggerItemId, setEditingTriggerItemId] = useState<string | null>(null)
+  const pickerOpen = picker !== null
+  const pickerInventory = useGameStoreWhenVisible(
+    hidden || !pickerOpen,
+    state => (pickerOpen ? state.inventory : EMPTY_PICKER_INVENTORY),
+  )
+  const slotAmountsKey = useGameStoreWhenVisible(hidden, state =>
+    slots.map(slot => (slot.itemId ? `${slot.itemId}:${itemAmount(state.inventory, slot.itemId)}` : '')).join('|'),
+  )
+  const slotAmountsMap = useMemo(() => {
+    const map = new Map<string, number>()
+    if (!slotAmountsKey) return map
+    for (const part of slotAmountsKey.split('|')) {
+      if (!part) continue
+      const sep = part.lastIndexOf(':')
+      if (sep > 0) map.set(part.slice(0, sep), Number(part.slice(sep + 1)) || 0)
+    }
+    return map
+  }, [slotAmountsKey])
 
   const saveItemTriggers = useCallback((triggers: CombatTrigger[] | null) => {
     if (!editingTriggerItemId) return
@@ -1748,11 +1788,10 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
           .filter((id): id is string => Boolean(id && id.startsWith('item.')))
       : [],
   ), [combatAbilitySlots, isCombat])
-  const pickerOpen = picker !== null
   const pickerItems = useMemo<ItemPickerEntry[]>(() => {
     if (!pickerOpen) return []
     return itemCatalog
-      .filter(item => item.category === 'consumable' && item.usableBars.includes(bar) && itemAmount(inventory, item.itemId) > 0
+      .filter(item => item.category === 'consumable' && item.usableBars.includes(bar) && itemAmount(pickerInventory, item.itemId) > 0
         && !slottedTalismanIds.has(item.itemId)
         // 药品栏只放药品类即时消耗品；通用栏任意适用自动消耗品皆可（手动消耗品不入栏）。
         && (slotGroup !== 'potion' || (item.subCategory === 'pill' && !item.isContinuous)))
@@ -1762,10 +1801,10 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
         description: item.description,
         category: resolveItemCategoryLabel(resolveItemSubCategory(item.itemId, item), t),
         tier: item.tier,
-        amount: itemAmount(inventory, item.itemId),
+        amount: itemAmount(pickerInventory, item.itemId),
         definition: item,
       }))
-  }, [pickerOpen, inventory, itemCatalog, slottedTalismanIds, slotGroup, t, bar])
+  }, [pickerOpen, pickerInventory, itemCatalog, slottedTalismanIds, slotGroup, t, bar])
 
   const updateSlot = useCallback((index: number, itemId: string | null) => {
     gameClient.sendCommand('queue.auto_use.configure', {
@@ -1794,7 +1833,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
             description: selectedDefinition.description,
             category: resolveItemCategoryLabel(resolveItemSubCategory(selectedDefinition.itemId, selectedDefinition), t),
             tier: selectedDefinition.tier,
-            amount: itemAmount(inventory, selectedDefinition.itemId),
+            amount: slotAmountsMap.get(selectedDefinition.itemId) ?? 0,
             definition: selectedDefinition,
           } : null
           const cooldownMs = consumableCooldowns?.[slotOffset + index] ?? 0
@@ -2865,6 +2904,8 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
       />
       {!locked && editingTrigger !== null && (
         <CombatTriggerEditor
+          allowBasicAttackHold={editingTrigger.kind === 'ability'
+            && findAbilityInCatalog(abilities, editingTrigger.id)?.discipline !== 'internal'}
           defaultTriggers={editingTrigger.kind === 'item'
             ? (findItemInCatalog(itemCatalog, editingTrigger.id)?.triggers ?? [])
             : (findAbilityInCatalog(abilities, editingTrigger.id)?.defaultTriggers ?? [])}
