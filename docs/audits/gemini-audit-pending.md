@@ -255,3 +255,40 @@
 - **唯一推荐方案**：
   - 后端 `CombatActionRules` 同步实装追忆秘境单波 `600s` 超时判负，既消除高回血怪死锁风险，也与模拟器预测 1:1 对齐。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 14. `[GA-PEND-014]` 非符箓类战斗消耗品（丹药等）通过「先卸空槽位、再重新装入」两步操作绕过槽位级冷却（涉及分段持久化结构与 Schema 版本推进）
+
+- **首次检出轮次**：2026-12-05 第 13 轮（5 路并行）
+- **类别**：战斗消耗品冷却防作弊 / 玩家分段持久化结构裁定
+- **精确位置**：
+  - `src/Domain/Player/PlayerAggregate.cs:620-690`（`ConfigureAutoUse` 与 `PlayerSettingsState.AutoUseSlots`）
+  - `src/Domain/Player/PlayerStateDocument.cs`（`PlayerCombatStateDocument` 仅持久化 `TalismanCooldowns`，无通用消耗品冷却字典）
+  - `src/Ecs/Systems/ActionExecutionRules.Resources.cs` / `src/Ecs/Combat/DuelScriptEngine.cs`
+- **现象与量化影响**：
+  - 本轮 `GA-FIX-20261205-09` 已在不改动持久化 Schema 的前提下封堵了单条命令同栏换槽、互斥槽顶替、配装预设切换清零冷却以及符箓跨栏切换刷 CD 的路径；但普通战斗丹药（如 60s 冷却的疗伤丹）冷却仍仅挂在 `AutoUseSlot.CooldownUntilUnixSeconds` 槽位记录上。若客户端先发一条 `queue.auto_use.configure(itemId: null)` 将槽位卸空（此时槽位无归属物品），紧接着再发第二条命令重新装回同名丹药，因聚合内不存在跨命令留存的非符箓物品冷却表，仍可重置丹药冷却。
+- **需二次确认原因**：
+  - 彻底按 `UniqueEffect ?? ItemId` 跨槽位卸空保留冷却，需在 `PlayerCombatStateDocument` 新增持久化字典（如 `ConsumableCooldowns`）并按 `AGENTS.md` §3 硬规则同步推进 `PostgresSchema.Version`、`SectionCodec.CurrentSchemaVersion` 及编写 `migrations/` SQL 脚本。
+- **唯一推荐方案**：
+  - 在 `PlayerCombatState` / `PlayerCombatStateDocument` 新增可缺省解码的 `ConsumableCooldowns`（键为 `UniqueEffect ?? ItemId`，值为截止 Unix 秒），卸下/触发/恢复战斗消耗品统一读写该表并在离线封顶时清理过期键，同步递增 `SectionCodec.CurrentSchemaVersion` 与 `PostgresSchema.Version`。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 15. `[GA-PEND-015]` 角色名片移除消耗品数量展示后，`PlayerCardAutoUseSlotDto` 仍执行离线余额/储备查库并明文下发完整库存数量及遗留未引用词条
+
+- **首次检出轮次**：2026-12-05 第 14 轮
+- **类别**：协议契约精简 / 无效数据库查询损耗与隐私暴露面裁定
+- **精确位置**：
+  - `src/Protocol/Contracts.cs:1424`（`PlayerCardAutoUseSlotDto` 的 `Quantity` / `OfflineReserveQuantity` 字段）
+  - `src/Server/Clean/Social/SocialRuntime.cs:565-585`（公开/已解锁名片每次请求触发 `_assetBalances.LoadBalancesAsync` 与 `_participation.LoadOfflineReservesAsync`）
+  - `frontend/src/network/protocol.ts:979-988`
+  - `frontend/src/i18n/domains/social.zh.ts:504-506`、`frontend/public/locales/template.csv`、`frontend/public/locales/en-US.csv`（遗留 `social.card.{availableQuantity,offlineReserveQuantity,offlineReserveHint}` 3 条零引用词条）
+- **现象与量化影响**：
+  - 提交 `b3de9dfb`（`TASK-20261205-05`）按界面设计移除了角色名片消耗品槽的数量与离线储备展示，当时为避免扩散协议改动保留了 `PlayerCardAutoUseSlotDto` 原字段；这导致每次查看任意公开装配角色名片时，后端仍无条件执行 `_participation.LoadOfflineReservesAsync`（及离线目标的 `_assetBalances.LoadBalancesAsync`）数据库查询，并在 WebSocket 响应中向查看者明文暴露目标玩家背包及离线储备的精确消耗品库存数量，同时前端词典残留 3 条死词条。
+- **需二次确认原因**：
+  - 涉及跨前后端共享协议 `PlayerCardAutoUseSlotDto` 字段删减及死词条同步清理，需确认近期是否不再恢复名片消耗品数量展示。
+- **唯一推荐方案**：
+  - 从 `PlayerCardAutoUseSlotDto`（`Contracts.cs` 与 `protocol.ts`）移除 `Quantity` 与 `OfflineReserveQuantity`，删除 `SocialRuntime.cs:567-577` 的余额与离线储备查库聚合逻辑，并同步清理 `social.zh.ts`、`template.csv`、`en-US.csv` 中 `social.card.{availableQuantity,offlineReserveQuantity,offlineReserveHint}` 3 条未引用词条。
+- **用户裁定批注**：`[待决定]`
