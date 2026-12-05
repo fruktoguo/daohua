@@ -20,7 +20,6 @@ import type { PlayerCardAutoUseSlotDto, PlayerCardDto } from '../network/protoco
 import { resolvePlayerActorId } from '../game/avatarStore'
 import { CharacterAvatar } from './CharacterAvatar'
 import { ItemIcon, ItemTile, ItemTooltipTarget } from './ItemDisplay'
-import { FloatingTooltip } from './FloatingPopover'
 import { Icon } from './Icon'
 import { Modal } from './Modal'
 import { PillStatLabel, type PillTone } from './PillLabel'
@@ -174,7 +173,7 @@ const PlayerCardAbilityTile = memo(function PlayerCardAbilityTile({ abilityId, l
   )
 })
 
-/** 战斗消耗品只读瓦片；普通钱包和不可售离线储备分别展示，不合并数量。 */
+/** 战斗消耗品只读瓦片：只展示已装配的物品类型与启用状态，不展示数量。 */
 const PlayerCardConsumableTile = memo(function PlayerCardConsumableTile({ slot }: {
   slot?: PlayerCardAutoUseSlotDto
 }): React.JSX.Element {
@@ -201,14 +200,12 @@ const PlayerCardConsumableTile = memo(function PlayerCardConsumableTile({ slot }
   return (
     <span className="player-card-consumable-group">
       <ItemTooltipTarget
-        amount={slot.quantity}
         definition={itemDef}
         itemId={slot.itemId}
         metadata={metadata}
       >
         <span className="item-use-slot-shell" data-rarity={metadata.rarity}>
           <ItemTile
-            amount={slot.quantity}
             category={metadata.category}
             className="item-use-slot-cell"
             itemId={slot.itemId}
@@ -219,16 +216,6 @@ const PlayerCardConsumableTile = memo(function PlayerCardConsumableTile({ slot }
           {!slot.enabled && <span className="player-card-slot-disabled-badge">{t('social.card.slotDisabled')}</span>}
         </span>
       </ItemTooltipTarget>
-      <span className="player-card-consumable-label">
-        {t('social.card.availableQuantity', { quantity: formatNumber(slot.quantity) })}
-      </span>
-      {slot.offlineReserveQuantity > 0 && (
-        <FloatingTooltip title={t('social.card.offlineReserveHint')}>
-          <span className="player-card-consumable-label">
-            {t('social.card.offlineReserveQuantity', { quantity: formatNumber(slot.offlineReserveQuantity) })}
-          </span>
-        </FloatingTooltip>
-      )}
     </span>
   )
 })
