@@ -1,4 +1,4 @@
-import { useCallback, useState, type MouseEvent, type ReactNode, useLayoutEffect, useMemo, useRef } from 'react'
+import { type MouseEvent, type ReactNode, useLayoutEffect, useMemo, useRef } from 'react'
 import { formatNumber } from '../game/format'
 import { resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, type ItemMetadata } from '../game/ids'
 import { useGameStore } from '../game/gameStore'
@@ -6,7 +6,6 @@ import { useT, type TFunction } from '../i18n'
 import type { ActionDefinition, AutoUseBarType, CombatEquipmentDefinition, ItemDefinition, QueueEntry } from '../game/types'
 import { resolveSustainedDurationClock } from '../game/sustainedConsumables'
 import { CandidatePicker, type CandidateOption } from './CandidatePicker'
-import type { FloatingPlacement } from './FloatingPopover'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
 
 /**
@@ -338,12 +337,6 @@ export function ItemUseSlot({
   onCondition?: () => void
 }): React.JSX.Element {
   const t = useT()
-  const [side, setSide] = useState<'top' | 'bottom'>('top')
-  const handlePlacementChange = useCallback((placement: FloatingPlacement) => {
-    const next = placement.startsWith('top') ? 'bottom' : 'top'
-    setSide(prev => (prev === next ? prev : next))
-  }, [])
-
   if (!item) {
     return (
       <button aria-label={t('common.selectItem')} className="item-use-slot item-use-slot--empty" onClick={onClick} type="button">
@@ -366,9 +359,9 @@ export function ItemUseSlot({
       definition={item.definition}
       enhancementLevel={item.enhancementLevel}
       equipmentDefinition={item.equipmentDefinition}
+      fitAnchorSide={Boolean(onCondition)}
       itemId={item.itemId}
       metadata={metadata}
-      onPlacementChange={handlePlacementChange}
       tabIndex={-1}
     >
       <span
@@ -408,7 +401,7 @@ export function ItemUseSlot({
         {onCondition && (
           <button
             aria-label={t('market.picker.editConditionsWithCount', { name: item.name, count: formatNumber(conditionCount) })}
-            className={`item-slot-inline-action item-slot-inline-action--condition${side === 'bottom' ? ' is-below' : ''}`}
+            className="item-slot-inline-action item-slot-inline-action--condition"
             onClick={onCondition}
             title={t('market.picker.editConditions')}
             type="button"

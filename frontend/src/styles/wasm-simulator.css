@@ -625,7 +625,6 @@
 .sim-combat-slot-tray {
   width: 100%;
   box-sizing: border-box;
-  overflow-x: auto;
   justify-content: center;
 }
 
@@ -637,6 +636,11 @@
   width: 100%;
   justify-content: center;
   flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.sim-combat-slot-tray .combat-slot-row--consumables .combat-slot-section {
+  min-width: min-content;
 }
 
 .sim-ability-levels-bar,

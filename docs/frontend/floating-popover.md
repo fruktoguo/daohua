@@ -65,6 +65,7 @@
    - 空间充裕时保持 `1.0`（无任何缩小与性能开销）；
 2. **上下自动翻转（Auto-Flip Y）**：基于缩放后的物理尺寸（`scaledH = floatingH * scale`），若优选下方（`bottom`）但下方可视空间小于 `scaledH + gap`，且上方空间更充足，则自动翻转至上方（`top`），反之亦然；
 3. **左右自动翻转（Auto-Flip X）**：若优选右侧（`right`）但右侧空间小于 `scaledW + gap`，自动翻转至左侧；
+   - 功法、符箓和消耗品槽启用 `fitAnchorSide` 时，提示卡在上下翻转后优先缩小到不越过瓦片的另一侧（仍保留 50% 下限）；框外的「条件」按钮根据实际落位移到相反边缘。
 4. **视口边界物理安全夹持（Viewport Clamp）**：
    $$\text{left} = \text{clamp}(\text{padding}, \text{rawLeft}, \text{viewportWidth} - \text{scaledW} - \text{padding})$$
    $$\text{top} = \text{clamp}(\text{padding}, \text{rawTop}, \text{viewportHeight} - \text{scaledH} - \text{padding})$$

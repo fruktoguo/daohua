@@ -455,6 +455,8 @@ export interface FloatingPopoverProps {
   /** 实际落位变化回调：每次重定位产出 actualPlacement（含上下翻转结果）时同步通知，
       供宿主侧按悬浮卡真实方向避让附件元素（如瓦片框外条件按钮） */
   onPlacementChange?: (placement: FloatingPlacement) => void
+  /** 上下落位时优先缩进锚点一侧，避免盖住另一侧的独立操作 */
+  fitAnchorSide?: boolean
   /** 外部锚点元素：提供后浮层以该元素为锚点做定位、判外点击排除与滚动跟随
       （manual 受控模式下让待选列表等浮层贴靠任意槽位元素）；缺省用自身触发器 */
   anchorEl?: HTMLElement | null
@@ -516,6 +518,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       quantityTitle,
       onContextMenu,
       onPlacementChange,
+      fitAnchorSide,
       anchorEl,
     },
     ref
@@ -649,6 +652,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       const result = computeSafeFloatingPosition(anchorRect, floatingSize, placement, {
         gap,
         padding,
+        fitAnchorSide,
       })
       setPos((prev) => {
         if (
@@ -665,7 +669,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
         lastPlacementRef.current = result.actualPlacement
         onPlacementChangeRef.current?.(result.actualPlacement)
       }
-    }, [gap, getEffectiveAnchorElement, isOpen, padding, placement, setOpen])
+    }, [fitAnchorSide, gap, getEffectiveAnchorElement, isOpen, padding, placement, setOpen])
 
     useLayoutEffect(() => {
       if (isOpen) {
@@ -965,6 +969,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       'aria-haspopup': 'dialog' as const,
       className: `daohua-floating-trigger ${displayContents ? 'daohua-floating-trigger--contents' : ''} ${triggerClassName}`.trim(),
       'data-floating-trigger': trigger,
+      'data-floating-placement': fitAnchorSide ? pos.actualPlacement : undefined,
       onClick: handleTriggerClick,
       onContextMenu: handleTriggerContextMenu,
       onMouseEnter: handleTriggerMouseEnter,

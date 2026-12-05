@@ -98,3 +98,15 @@ test('悬浮窗定位算法 - 上下翻转判定联动缩放后尺寸', () => {
   assert.equal(result.scale, 1.0, '上方空间充裕无需缩放')
   assert.equal(result.top, 500 - 400 - 8) // anchor.top - height - gap
 })
+
+test('带条件按钮的瓦片不让超高提示卡跨过锚点盖住入口', () => {
+  const anchor = { left: 100, top: 330, right: 148, bottom: 378, width: 48, height: 48 }
+  const size = { width: 300, height: 480 }
+  const viewport = { width: 390, height: 600 }
+  const regular = computeSafeFloatingPosition(anchor, size, 'bottom', { viewport })
+  const fitted = computeSafeFloatingPosition(anchor, size, 'bottom', { viewport, fitAnchorSide: true })
+
+  assert.ok(regular.top + size.height * regular.scale > anchor.bottom)
+  assert.equal(fitted.actualPlacement, 'top')
+  assert.ok(fitted.top + size.height * fitted.scale <= anchor.bottom)
+})

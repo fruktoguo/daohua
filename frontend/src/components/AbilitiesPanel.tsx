@@ -163,6 +163,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
             amount={amount}
             className="combat-ability-slot-shell"
             definition={talismanItem}
+            fitAnchorSide={!locked}
             itemId={talismanId}
             metadata={metadata}
             tabIndex={locked ? 0 : -1}

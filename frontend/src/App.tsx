@@ -2698,6 +2698,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
                       amount={amount}
                       className="combat-ability-slot-shell"
                       definition={talismanDef}
+                      fitAnchorSide={!locked}
                       itemId={talismanId}
                       metadata={metadata}
                       tabIndex={locked ? 0 : -1}

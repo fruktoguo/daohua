@@ -49,11 +49,17 @@
   width: 100%;
 }
 
+/* 放不下战场和装配行时沿用主内容区滚动，详情面板不另建滚动容器。 */
+.main-content > .expedition-page:has(> .expedition-content--duel) {
+  height: auto;
+  flex-shrink: 0;
+}
+
 .expedition-content--duel {
+  flex: 1 0 auto;
   flex-direction: column;
   margin-right: -12px;
   margin-left: -12px;
-  overflow: hidden;
 }
 
 .world-map-loading,
@@ -1767,13 +1773,10 @@
 .expedition-duel {
   display: grid;
   width: 100%;
-  flex: 1 1 0;
-  height: 100%;
+  flex: 1 0 auto;
   min-width: 0;
-  min-height: 0;
   grid-template-rows: minmax(200px, 1fr) auto;
   gap: 10px;
-  overflow: hidden;
 }
 
 .combat-arena-shell {
@@ -3980,6 +3983,12 @@
   padding: 8px 0 12px;
   scrollbar-width: thin;
 }
+
+/* 条件按钮可翻到瓦片下缘；与装配栏底部的 6px 一起留足按钮及外扩热区。 */
+.expedition-duel-config .combat-slot-tray {
+  padding-bottom: 28px;
+}
+
 .combat-slot-row--consumables {
   display: flex;
   flex-direction: row;
@@ -5079,7 +5088,6 @@
     align-items: stretch;
     gap: 8px;
     padding: 10px 0 14px;
-    overflow-x: hidden;
   }
 
   /* 消耗品栏位整行：左右各一组（药品3格/通用3格），同在一行且有独立完整背景框 */
@@ -5161,7 +5169,7 @@
     padding-top: 0;
     width: 100%;
     min-width: 0;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
   }
 }
 
@@ -5275,11 +5283,6 @@
 }
 
 @media (min-width: 961px) {
-  .expedition-duel-config {
-    overflow-y: auto;
-    overflow-x: hidden;
-  }
-
   .combat-slot-tray {
     flex-wrap: wrap;
     row-gap: 8px;
@@ -5822,8 +5825,6 @@
 
   .main-content > .expedition-page.is-combat-detail-expanded:not([hidden]) > .expedition-content--duel {
     flex: 1;
-    min-height: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
+    overflow: hidden auto;
   }
 }

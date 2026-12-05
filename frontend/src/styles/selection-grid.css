@@ -672,7 +672,6 @@
   inset: -6px 0;
   border-radius: 8px;
   background: transparent;
-  pointer-events: auto;
 }
 
 /* 已配置触发条件时（如「条件2」）：边框微光高亮与明度强调 */
@@ -685,8 +684,8 @@
 .item-slot-inline-action--condition {
   /* 框外 Hover 条件调节按钮：宽度翻倍（min-width: 80px，水平 padding 翻倍至 18px，居中对齐），
      高度提升 50%（min-height: 30px，垂直 padding 5px，字号提升至 13px 粗体）；
-     默认悬于瓦片上缘外侧居中（bottom: 100%），悬浮卡经视口翻转到瓦片上方时由组件加
-     is-below 切到下缘外侧避让。只用 opacity + pointer-events 隐藏而不用
+     默认悬于瓦片上缘；悬浮卡翻到上方时按锚点落位切到下缘。
+     只用 opacity + pointer-events 隐藏而不用
      visibility/display，保留键盘 Tab 聚焦可达性。 */
   display: inline-flex;
   align-items: center;
@@ -702,17 +701,19 @@
   bottom: 100%;
   left: 50%;
   transform: translateX(-50%);
-  transform-origin: bottom center;
   opacity: 0;
   pointer-events: none;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.7), 0 0 6px rgba(201, 180, 109, 0.2);
   z-index: 10006 !important;
 }
 
-.item-slot-inline-action--condition.is-below {
-  bottom: auto;
+:is(
+  .conditioned-tile:has(> [data-floating-placement^="top"]),
+  .item-use-slot-tooltip[data-floating-placement^="top"]
+) .item-slot-inline-action--condition {
+  --condition-enter-y: -4px;
   top: 100%;
-  transform-origin: top center;
+  bottom: auto;
 }
 
 @media (hover: none), (pointer: coarse) {
@@ -753,42 +754,30 @@
   .auto-use-slot,
   .combat-slot-card,
   .abilities-slot-card
-):is(:hover, :focus-visible, :focus-within) {
+):is(:hover, :has(:focus-visible)) {
   z-index: 10005 !important;
 }
 
 :is(
   .conditioned-tile,
   .item-use-slot-tooltip
-):is(:hover, :focus-visible, :focus-within) .item-slot-inline-action--condition {
-  pointer-events: auto;
+):is(:hover, :has(:focus-visible)) .item-slot-inline-action--condition {
   /* keyframe 的 opacity/transform 走合成器线程，hover 不逐帧重绘 */
   animation: item-condition-rise-in 0.18s cubic-bezier(0.2, 0.72, 0.2, 1) both;
 }
 
-:is(
-  .conditioned-tile,
-  .item-use-slot-tooltip
-):is(:hover, :focus-visible, :focus-within) .item-slot-inline-action--condition.is-below {
-  animation-name: item-condition-rise-in-below;
+:is(.conditioned-tile, .item-use-slot-tooltip):hover .item-slot-inline-action--condition {
+  pointer-events: auto;
 }
 
-/* 上缘浮现：从略下方浮入；下缘浮现（is-below）：从略上方浮入 */
+/* 上缘从下方浮入，下缘从上方浮入。 */
 @keyframes item-condition-rise-in {
-  from { opacity: 0; transform: translateX(-50%) translateY(4px); }
-  to { opacity: 1; transform: translateX(-50%) translateY(0); }
-}
-
-@keyframes item-condition-rise-in-below {
-  from { opacity: 0; transform: translateX(-50%) translateY(-4px); }
+  from { opacity: 0; transform: translateX(-50%) translateY(var(--condition-enter-y, 4px)); }
   to { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
 
 /* 鼠标落到浮现后的按钮上：提亮反馈 */
-:is(
-  .conditioned-tile,
-  .item-use-slot-tooltip
-):is(:hover, :focus-visible, :focus-within) .item-slot-inline-action--condition:hover:not(:disabled) {
+.item-slot-inline-action--condition:hover:not(:disabled) {
   filter: brightness(1.12) drop-shadow(0 0 4px rgba(201, 180, 109, 0.28));
 }
 

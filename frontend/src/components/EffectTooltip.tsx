@@ -9,7 +9,6 @@ import {
   FloatingInfoCard,
   FloatingPopover,
   type FloatingAsideCard,
-  type FloatingPlacement,
   type FloatingTone,
 } from './FloatingPopover'
 import { PillBonusLabel, type PillTone } from './PillLabel'
@@ -421,7 +420,7 @@ export function EffectTooltipTarget({
   className = '',
   content,
   tabIndex = 0,
-  onPlacementChange,
+  fitAnchorSide,
   onOpenChange,
   asideCards,
 }: {
@@ -433,8 +432,8 @@ export function EffectTooltipTarget({
   content?: EffectTooltipContent | null
   /** 无障碍键盘聚焦顺序 */
   tabIndex?: number
-  /** 悬浮卡实际落位变化回调（含视口翻转结果），供宿主避让附件元素 */
-  onPlacementChange?: (placement: FloatingPlacement) => void
+  /** 锚点另一侧有独立操作时，让悬浮卡优先缩进自身落位一侧 */
+  fitAnchorSide?: boolean
   /** 悬浮卡展开/收起状态变化回调 */
   onOpenChange?: (open: boolean) => void
   /** 附属气泡列表（如技能升级进度） */
@@ -484,8 +483,8 @@ export function EffectTooltipTarget({
         />
       }
       gap={8}
+      fitAnchorSide={fitAnchorSide}
       interactive={false}
-      onPlacementChange={onPlacementChange}
       onOpenChange={onOpenChange}
       openDelay={60}
       placement="bottom"

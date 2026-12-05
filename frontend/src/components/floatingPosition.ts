@@ -37,6 +37,8 @@ export interface PositionResult {
 export interface ComputeSafeFloatingPositionOptions {
   gap?: FloatingGap
   padding?: number
+  /** 上下落位时优先缩进锚点一侧，给另一侧的操作入口留空间 */
+  fitAnchorSide?: boolean
   /** 最小缩放比例下限，默认 0.5（即最多缩小至 50%） */
   minScale?: number
   /** 自定义视口尺寸（默认取 window.innerWidth/innerHeight，单测或特定容器可覆盖） */
@@ -53,7 +55,7 @@ export function computeSafeFloatingPosition(
   placement: FloatingPlacement = 'bottom',
   options: ComputeSafeFloatingPositionOptions = {}
 ): PositionResult {
-  const { gap = 8, padding = 10, minScale = 0.5, viewport } = options
+  const { gap = 8, padding = 10, fitAnchorSide = false, minScale = 0.5, viewport } = options
   const gapObj = typeof gap === 'number'
     ? { top: gap, bottom: gap, left: gap, right: gap }
     : { top: 8, bottom: 8, left: 8, right: 8, ...gap }
@@ -75,11 +77,9 @@ export function computeSafeFloatingPosition(
   const neededScale = Math.min(scaleH, scaleW)
   const clampedScale = Math.max(minScale, Math.min(1, neededScale))
   // 消除微小浮点误差，若 >= 0.995 则规整为 1，其余保留 3 位小数
-  const scale = clampedScale >= 0.995 ? 1 : Math.round(clampedScale * 1000) / 1000
-
-  // 物理有效缩放尺寸（在 transform-origin: top left 下对应渲染包围盒）
-  const scaledW = floatingW * scale
-  const scaledH = floatingH * scale
+  const viewportScale = clampedScale >= 0.995 ? 1 : Math.round(clampedScale * 1000) / 1000
+  const viewportScaledH = floatingH * viewportScale
+  const viewportScaledW = floatingW * viewportScale
 
   // 1. 判断主要方向
   let primary: 'top' | 'bottom' | 'left' | 'right' = 'bottom'
@@ -88,7 +88,7 @@ export function computeSafeFloatingPosition(
   if (placement === 'auto') {
     const spaceBelow = viewportHeight - anchorRect.bottom
     const spaceAbove = anchorRect.top
-    primary = spaceBelow >= scaledH + gapObj.bottom || spaceBelow >= spaceAbove ? 'bottom' : 'top'
+    primary = spaceBelow >= viewportScaledH + gapObj.bottom || spaceBelow >= spaceAbove ? 'bottom' : 'top'
   } else {
     const parts = placement.split('-')
     primary = parts[0] as 'top' | 'bottom' | 'left' | 'right'
@@ -101,13 +101,13 @@ export function computeSafeFloatingPosition(
   if (primary === 'bottom') {
     const spaceBelow = viewportHeight - anchorRect.bottom
     const spaceAbove = anchorRect.top
-    if (spaceBelow < scaledH + gapObj.bottom && spaceAbove > spaceBelow) {
+    if (spaceBelow < viewportScaledH + gapObj.bottom && spaceAbove > spaceBelow) {
       primary = 'top'
     }
   } else if (primary === 'top') {
     const spaceAbove = anchorRect.top
     const spaceBelow = viewportHeight - anchorRect.bottom
-    if (spaceAbove < scaledH + gapObj.top && spaceBelow > spaceAbove) {
+    if (spaceAbove < viewportScaledH + gapObj.top && spaceBelow > spaceAbove) {
       primary = 'bottom'
     }
   }
@@ -116,16 +116,25 @@ export function computeSafeFloatingPosition(
   if (primary === 'right') {
     const spaceRight = viewportWidth - anchorRect.right
     const spaceLeft = anchorRect.left
-    if (spaceRight < scaledW + gapObj.right && spaceLeft > spaceRight) {
+    if (spaceRight < viewportScaledW + gapObj.right && spaceLeft > spaceRight) {
       primary = 'left'
     }
   } else if (primary === 'left') {
     const spaceLeft = anchorRect.left
     const spaceRight = viewportWidth - anchorRect.right
-    if (spaceLeft < scaledW + gapObj.left && spaceRight > spaceLeft) {
+    if (spaceLeft < viewportScaledW + gapObj.left && spaceRight > spaceLeft) {
       primary = 'right'
     }
   }
+
+  // 有条件按钮的瓦片先保住锚点另一侧；仍以 50% 为可读性下限。
+  let scale = viewportScale
+  if (fitAnchorSide && floatingH > 0 && (primary === 'top' || primary === 'bottom')) {
+    const sideHeight = primary === 'top' ? anchorRect.bottom : viewportHeight - anchorRect.top
+    scale = Math.max(minScale, Math.min(scale, Math.floor((sideHeight - padding) / floatingH * 1000) / 1000))
+  }
+  const scaledW = floatingW * scale
+  const scaledH = floatingH * scale
 
   let rawLeft = 0
   let rawTop = 0

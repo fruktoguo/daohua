@@ -962,6 +962,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                         <ItemTooltipTarget
                           className="combat-ability-slot-shell"
                           definition={talismanDef}
+                          fitAnchorSide
                           itemId={talismanId}
                           metadata={displayMeta}
                           tabIndex={-1}

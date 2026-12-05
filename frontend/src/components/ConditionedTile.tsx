@@ -1,6 +1,6 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { EffectTooltipTarget, type EffectTooltipContent } from './EffectTooltip'
-import type { FloatingAsideCard, FloatingPlacement } from './FloatingPopover'
+import type { FloatingAsideCard } from './FloatingPopover'
 
 /**
  * 「瓦片 + 悬浮卡 + 框外条件按钮」组合容器 (ConditionedTile)
@@ -16,7 +16,6 @@ export function ConditionedTile({
   className = '',
   condition,
   content,
-  defaultSide = 'top',
   extras,
   triggerClassName = '',
   triggerTabIndex,
@@ -43,8 +42,6 @@ export function ConditionedTile({
   } | null
   /** 悬浮卡内容（null 时 tooltip 关闭，仅渲染瓦片与按钮） */
   content?: EffectTooltipContent | null
-  /** 初始条件按钮方位，默认 'top'；已知悬浮卡恒落在上方时可传 'bottom' 避免翻转跳动 */
-  defaultSide?: 'top' | 'bottom'
   /** 容器级附加元素（Lv 徽标等，置于悬浮卡触发域之外） */
   extras?: ReactNode
   /** 悬浮卡触发层样式类名（如 combat-ability-slot-shell / item-grid-picker-tooltip） */
@@ -54,13 +51,6 @@ export function ConditionedTile({
   /** 附属气泡列表（如升级进度） */
   asideCards?: readonly FloatingAsideCard[] | (() => readonly FloatingAsideCard[])
 }): React.JSX.Element {
-  // 条件按钮方位：悬浮卡落在上方（翻转结果）时按钮走下方外侧，其余方位恒走上方外侧。
-  const [side, setSide] = useState<'top' | 'bottom'>(defaultSide)
-  const handlePlacementChange = useCallback((placement: FloatingPlacement) => {
-    const next = placement.startsWith('top') ? 'bottom' : 'top'
-    setSide(previous => (previous === next ? previous : next))
-  }, [])
-
   const hasTriggers = condition?.hasTriggers ?? false
 
   return (
@@ -69,7 +59,7 @@ export function ConditionedTile({
         asideCards={asideCards}
         className={triggerClassName}
         content={content}
-        onPlacementChange={handlePlacementChange}
+        fitAnchorSide={Boolean(condition)}
         tabIndex={triggerTabIndex}
       >
         {children}
@@ -78,7 +68,7 @@ export function ConditionedTile({
       {condition && (
         <button
           aria-label={condition.ariaLabel}
-          className={`item-slot-inline-action item-slot-inline-action--condition${side === 'bottom' ? ' is-below' : ''}${hasTriggers ? ' has-triggers' : ''}`}
+          className={`item-slot-inline-action item-slot-inline-action--condition${hasTriggers ? ' has-triggers' : ''}`}
           onClick={(e) => {
             e.stopPropagation()
             condition.onClick()

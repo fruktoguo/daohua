@@ -9,7 +9,7 @@ import { getT, useT } from '../i18n'
 import { BUFF_CHANNELS, formatBuffChannelValue, isBuffEffectChannel, specToBuffEffects, type BuffEffectEntry } from '../game/buffChannels'
 import { marketStatsKey } from '../network/apiClient'
 import type { Buff, CombatAbilityDefinition, CombatEquipmentDefinition, InventoryItem, ItemDefinition, MonsterDropDefinition } from '../game/types'
-import { type FloatingAsideCard, FloatingInfoCard, type FloatingPlacement, FloatingPopover, type FloatingTone } from './FloatingPopover'
+import { type FloatingAsideCard, FloatingInfoCard, FloatingPopover, type FloatingTone } from './FloatingPopover'
 import { PillBonusLabel, type PillTone } from './PillLabel'
 import { UnitNumber } from './UnitNumber'
 import { ValueText } from './ValueText'
@@ -45,8 +45,8 @@ export interface ItemTooltipTargetProps {
   extraAsideCards?: readonly FloatingAsideCard[]
   /** 鼠标悬停展开延时 (ms)，默认 60ms */
   openDelay?: number
-  /** 悬浮卡实际落位变化回调（含视口翻转结果），供宿主避让附件元素 */
-  onPlacementChange?: (placement: FloatingPlacement) => void
+  /** 锚点另一侧有独立操作时，让悬浮卡优先缩进自身落位一侧 */
+  fitAnchorSide?: boolean
 }
 
 /** 物品网格方块 Props */
@@ -372,7 +372,7 @@ export function ItemTooltipTarget({
   displayContents,
   extraAsideCards,
   openDelay = 60,
-  onPlacementChange,
+  fitAnchorSide,
 }: ItemTooltipTargetProps): React.JSX.Element {
   const renderContent = useCallback(
     () => (
@@ -407,9 +407,9 @@ export function ItemTooltipTarget({
       closeDelay={120}
       content={renderContent}
       displayContents={displayContents}
+      fitAnchorSide={fitAnchorSide}
       gap={8}
       interactive={false}
-      onPlacementChange={onPlacementChange}
       openDelay={openDelay}
       placement="bottom"
       quantity={amount}
