@@ -129,7 +129,7 @@
       "maxHitpoints": 11,
       "hitpointRegen": 2,
       "manapointRegen": 1.5,
-      "physicalDamageReductionPoints": 2
+      "damageAbsorptionPoints": 2
     },
     "enhanceProtectionItems": [
       "item.qingyun-secret-crystal"

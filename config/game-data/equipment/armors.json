@@ -12,7 +12,7 @@
       "maxHitpoints": 6,
       "physicalArmor": 4,
       "spellResistance": 2,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "threatBonusPoints": 100
     },
     "level": 1
@@ -30,7 +30,7 @@
       "maxHitpoints": 10,
       "physicalArmor": 8,
       "spellResistance": 2,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "threatBonusPoints": 150
     },
     "level": 1
@@ -48,7 +48,7 @@
       "physicalArmor": 5,
       "spellResistance": 1,
       "maxHitpoints": 6,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "threatBonusPoints": 100
     },
     "level": 1
@@ -178,7 +178,7 @@
       "maxHitpoints": 7,
       "physicalArmor": 5,
       "spellResistance": 3,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "threatBonusPoints": 120
     },
     "level": 9
@@ -197,7 +197,7 @@
       "maxHitpoints": 12,
       "physicalArmor": 9,
       "spellResistance": 3,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "threatBonusPoints": 180
     },
     "level": 9
@@ -216,7 +216,7 @@
       "maxHitpoints": 7,
       "physicalArmor": 6,
       "spellResistance": 2,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "threatBonusPoints": 120
     },
     "level": 9
@@ -353,7 +353,7 @@
       "maxHitpoints": 9,
       "physicalArmor": 6,
       "spellResistance": 4,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "threatBonusPoints": 150
     },
     "level": 18
@@ -373,7 +373,7 @@
       "maxHitpoints": 16,
       "physicalArmor": 12,
       "spellResistance": 4,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "threatBonusPoints": 200
     },
     "level": 18
@@ -393,7 +393,7 @@
       "physicalArmor": 7,
       "spellResistance": 3,
       "maxHitpoints": 9,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "threatBonusPoints": 150
     },
     "level": 18
@@ -535,7 +535,7 @@
     "flatStats": {
       "physicalArmor": 13,
       "maxHitpoints": 11,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "threatBonusPoints": 180,
       "damageReflectPoints": 11
     },
@@ -558,8 +558,7 @@
     "flatStats": {
       "spellResistance": 8,
       "maxHitpoints": 11,
-      "physicalDamageReductionPoints": 2,
-      "damageAbsorptionPoints": 8
+      "damageAbsorptionPoints": 10
     },
     "enhanceProtectionItems": [
       "item.sha-bone"
@@ -580,7 +579,7 @@
     "flatStats": {
       "evasion": 10,
       "criticalAvoidance": 7,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "actionSpeedPoints": 10
     },
     "enhanceProtectionItems": [
@@ -604,8 +603,7 @@
       "maxHitpoints": 16,
       "physicalArmor": 12,
       "spellResistance": 6,
-      "physicalDamageReductionPoints": 2,
-      "damageAbsorptionPoints": 4,
+      "damageAbsorptionPoints": 6,
       "threatBonusPoints": 160
     },
     "enhanceProtectionItems": [
@@ -696,7 +694,7 @@
       "maxHitpoints": 24,
       "physicalArmor": 16,
       "spellResistance": 6,
-      "physicalDamageReductionPoints": 3,
+      "damageAbsorptionPoints": 3,
       "threatBonusPoints": 260
     },
     "level": 30
@@ -716,7 +714,7 @@
       "maxHitpoints": 26,
       "physicalArmor": 20,
       "damageReflectPoints": 10,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "threatBonusPoints": 200,
       "threatOnTakenPoints": 80
     },
@@ -849,7 +847,7 @@
       "hitpointRegen": 3,
       "manapointRegen": 3,
       "formationDamageBonusPoints": 12,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "spellDamageReductionPoints": 2
     },
     "level": 30
@@ -913,7 +911,7 @@
       "maxHitpoints": 13,
       "physicalArmor": 9,
       "spellResistance": 6,
-      "physicalDamageReductionPoints": 3,
+      "damageAbsorptionPoints": 3,
       "threatBonusPoints": 190
     },
     "level": 30
@@ -976,7 +974,7 @@
       "maxHitpoints": 16,
       "physicalArmor": 12,
       "damageReflectPoints": 6,
-      "physicalDamageReductionPoints": 2,
+      "damageAbsorptionPoints": 2,
       "threatBonusPoints": 140
     },
     "level": 30

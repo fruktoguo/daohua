@@ -41,7 +41,7 @@
     },
     "flatStats": {
       "maxHitpoints": 10,
-      "physicalDamageReductionPoints": 4
+      "damageAbsorptionPoints": 4
     },
     "level": 1
   },
@@ -71,7 +71,7 @@
     },
     "flatStats": {
       "maxHitpoints": 13,
-      "physicalDamageReductionPoints": 4
+      "damageAbsorptionPoints": 4
     },
     "level": 9
   },
@@ -140,7 +140,7 @@
     },
     "flatStats": {
       "maxHitpoints": 17,
-      "physicalDamageReductionPoints": 6
+      "damageAbsorptionPoints": 6
     },
     "level": 18
   },
@@ -214,7 +214,7 @@
     },
     "flatStats": {
       "maxHitpoints": 26,
-      "physicalDamageReductionPoints": 8
+      "damageAbsorptionPoints": 8
     },
     "level": 30
   },
@@ -233,7 +233,7 @@
       "maxHitpoints": 18,
       "physicalArmor": 8,
       "damageReflectPoints": 7,
-      "physicalDamageReductionPoints": 4,
+      "damageAbsorptionPoints": 4,
       "threatOnTakenPoints": 100
     },
     "level": 30
@@ -328,7 +328,7 @@
     "flatStats": {
       "maxHitpoints": 11,
       "physicalArmor": 8,
-      "physicalDamageReductionPoints": 6,
+      "damageAbsorptionPoints": 6,
       "healingBonusPoints": 15,
       "threatOnTakenPoints": 100
     },
