@@ -92,4 +92,43 @@ public sealed class AdmissionTests
     {
         Assert.False(new OpenHelloAdmissionHook(new SessionRegistry()).TabGuardEnabled(AccountRiskPolicy.Default));
     }
+
+    /// <summary>开放语义下的共存副连接在登出（CloseByTokenHash）与改密（CloseByAccountExcept）时同步关闭，且主会话顶补跳过已关闭连接。</summary>
+    [Fact]
+    public void OpenHook_CoexistingSecondarySessions_AreClosedOnRevoke_And_SkippedOnPromotion()
+    {
+        var sessions = new SessionRegistry();
+        var hook = new OpenHelloAdmissionHook(sessions);
+        var accountId = Guid.NewGuid();
+        var playerId = Guid.NewGuid();
+        var hashA = new byte[32];
+        hashA[0] = 1;
+        var hashB = new byte[32];
+        hashB[0] = 2;
+
+        var primary = new WebSocketSession(playerId, 8, accountId, hashA);
+        var secondary = new WebSocketSession(playerId, 8, accountId, hashB);
+        var third = new WebSocketSession(playerId, 8, accountId, hashA);
+
+        hook.Admit(primary, null, null, AccountRiskPolicy.Default);
+        hook.Admit(secondary, null, null, AccountRiskPolicy.Default);
+        hook.Admit(third, null, null, AccountRiskPolicy.Default);
+
+        // 登出 secondary 的令牌哈希，即使它不在 _sessions 主槽位，也必须被请求关闭。
+        Assert.Equal(1, sessions.CloseByTokenHash(hashB, 1008, "revoked"));
+        Assert.NotNull(secondary.CloseHint);
+        Assert.Null(primary.CloseHint);
+
+        // primary 断开时，顶补应跳过已有 CloseHint 的 secondary，直接顶补仍健康的 third。
+        Assert.False(hook.Release(primary));
+        Assert.True(sessions.TryGet(playerId, out var promoted) && ReferenceEquals(third, promoted));
+
+        // 改密保留空豁免时关闭剩余共存会话。
+        Assert.True(sessions.CloseByAccountExcept(accountId, null, 1008, "password changed") >= 1);
+        Assert.NotNull(third.CloseHint);
+
+        Assert.False(hook.Release(secondary));
+        Assert.True(hook.Release(third));
+        Assert.Equal(0, sessions.Count);
+    }
 }

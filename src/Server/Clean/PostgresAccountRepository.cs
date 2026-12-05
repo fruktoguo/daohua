@@ -656,61 +656,8 @@ public sealed class PostgresAccountRepository(
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
 
         // 1. 优先根据 taptap_openid 查询已有账号
-        await using (var query = new NpgsqlCommand("""
-            SELECT a.account_id, a.login_normalized, p.player_id, p.display_name, p.player_seq, a.status, p.status
-            FROM identity.accounts a
-            JOIN identity.players p ON a.account_id = p.account_id
-            WHERE a.taptap_openid = $1
-            LIMIT 1
-            """, connection))
-        {
-            query.Parameters.Add(new NpgsqlParameter { Value = cleanOpenId });
-            await using var reader = await query.ExecuteReaderAsync(cancellationToken);
-            if (await reader.ReadAsync(cancellationToken))
-            {
-                var accountId = reader.GetGuid(0);
-                var loginNorm = reader.GetString(1);
-                var playerId = reader.GetGuid(2);
-                var displayName = reader.GetString(3);
-                var playerSeq = reader.GetInt64(4);
-                var accStatus = reader.GetInt16(5);
-                var playerStatus = reader.GetInt16(6);
-
-                if (accStatus != 1 || playerStatus != 1)
-                    return FailureLogin("ACCOUNT_DISABLED", "该账号已被禁用。");
-
-                await reader.DisposeAsync();
-
-                // 已有账号登录同事务执行风控检查并记录审计事件。
-                await using var tx = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
-                var decision = await PostgresAccountRiskRepository.EvaluateAsync(
-                    connection, tx, accountId, riskHashes, riskPolicy, cancellationToken,
-                    registration: false, requireDeviceSignal: false);
-                await PostgresAccountRiskRepository.AppendEventAsync(
-                    connection, tx, accountId, decision, now, cancellationToken, "login");
-                if (!decision.Allowed)
-                {
-                    await tx.CommitAsync(cancellationToken);
-                    return FailureLogin(decision.ErrorCode!, decision.Message!);
-                }
-
-                await PostgresAccountRiskRepository.PersistSignalsAsync(
-                    connection, tx, accountId, riskHashes, now, cancellationToken);
-                await using (var update = new NpgsqlCommand("UPDATE identity.players SET last_seen_at = now() WHERE player_id = $1", connection, tx))
-                {
-                    update.Parameters.Add(new NpgsqlParameter { Value = playerId });
-                    await update.ExecuteNonQueryAsync(cancellationToken);
-                }
-
-                var token = CreateSessionToken();
-                var tokenHash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
-                await InsertSessionAsync(connection, tx, accountId, tokenHash, now, now.Add(options.SessionLifetime), cancellationToken);
-                await outbox.AppendAsync(connection, tx, accountId, "account", "auth.account.login_taptap", JsonSerializer.SerializeToUtf8Bytes(new { accountId, playerId, openId = cleanOpenId }), now, cancellationToken);
-                await tx.CommitAsync(cancellationToken);
-
-                return new AccountLoginResult(true, accountId, playerId, loginNorm, displayName, null, null, token, playerSeq);
-            }
-        }
+        if (await TryLoginExistingAsync(now) is { } existingResult)
+            return existingResult;
 
         // 2. 未找到账号 -> 自动创建新账号并强绑定该 openId (一人一号)
         var newAccountId = Guid.NewGuid();
@@ -772,7 +719,7 @@ public sealed class PostgresAccountRepository(
             }
 
             long playerSeq;
-            var inviteCode = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            var inviteCode = GenerateInviteCode();
             await using (var insertPlayer = new NpgsqlCommand("""
                 INSERT INTO identity.players
                     (player_id, account_id, display_name, display_name_normalized,
@@ -818,8 +765,74 @@ public sealed class PostgresAccountRepository(
                 logger.LogWarning(ex, "TapTap 创号邀请码碰撞 openId={OpenId}", cleanOpenId);
                 return FailureLogin("INVITE_CODE_CONFLICT", "生成道友标识冲突，请重试登录。");
             }
+            // 并发首次登录命中 taptap_openid 唯一索引冲突时，回查刚落库的已有账号完成登录。
+            if (await TryLoginExistingAsync(DateTimeOffset.UtcNow) is { } racedResult)
+                return racedResult;
             logger.LogWarning(ex, "TapTap 创号遇到唯一性冲突 openId={OpenId} constraint={Constraint}", cleanOpenId, ex.ConstraintName);
             return FailureLogin("TAPTAP_DUPLICATE", "该 TapTap 账号已被使用。");
+        }
+
+        async ValueTask<AccountLoginResult?> TryLoginExistingAsync(DateTimeOffset loginAt)
+        {
+            await using var query = new NpgsqlCommand("""
+            SELECT a.account_id, a.login_normalized, p.player_id, p.display_name, p.player_seq, a.status, p.status
+            FROM identity.accounts a
+            JOIN identity.players p ON a.account_id = p.account_id
+            WHERE a.taptap_openid = $1
+            LIMIT 1
+            """, connection);
+            query.Parameters.Add(new NpgsqlParameter { Value = cleanOpenId });
+            Guid accountId;
+            string loginNorm;
+            Guid playerId;
+            string displayName;
+            long playerSeq;
+            short accStatus;
+            short playerStatus;
+            await using (var reader = await query.ExecuteReaderAsync(cancellationToken))
+            {
+                if (!await reader.ReadAsync(cancellationToken))
+                    return null;
+                accountId = reader.GetGuid(0);
+                loginNorm = reader.GetString(1);
+                playerId = reader.GetGuid(2);
+                displayName = reader.GetString(3);
+                playerSeq = reader.GetInt64(4);
+                accStatus = reader.GetInt16(5);
+                playerStatus = reader.GetInt16(6);
+            }
+
+            if (accStatus != 1 || playerStatus != 1)
+                return FailureLogin("ACCOUNT_DISABLED", "该账号已被禁用。");
+
+            // 已有账号登录同事务执行风控检查并记录审计事件。
+            await using var tx = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
+            var decision = await PostgresAccountRiskRepository.EvaluateAsync(
+                connection, tx, accountId, riskHashes, riskPolicy, cancellationToken,
+                registration: false, requireDeviceSignal: false);
+            await PostgresAccountRiskRepository.AppendEventAsync(
+                connection, tx, accountId, decision, loginAt, cancellationToken, "login");
+            if (!decision.Allowed)
+            {
+                await tx.CommitAsync(cancellationToken);
+                return FailureLogin(decision.ErrorCode!, decision.Message!);
+            }
+
+            await PostgresAccountRiskRepository.PersistSignalsAsync(
+                connection, tx, accountId, riskHashes, loginAt, cancellationToken);
+            await using (var update = new NpgsqlCommand("UPDATE identity.players SET last_seen_at = now() WHERE player_id = $1", connection, tx))
+            {
+                update.Parameters.Add(new NpgsqlParameter { Value = playerId });
+                await update.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            var token = CreateSessionToken();
+            var tokenHash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+            await InsertSessionAsync(connection, tx, accountId, tokenHash, loginAt, loginAt.Add(options.SessionLifetime), cancellationToken);
+            await outbox.AppendAsync(connection, tx, accountId, "account", "auth.account.login_taptap", JsonSerializer.SerializeToUtf8Bytes(new { accountId, playerId, openId = cleanOpenId }), loginAt, cancellationToken);
+            await tx.CommitAsync(cancellationToken);
+
+            return new AccountLoginResult(true, accountId, playerId, loginNorm, displayName, null, null, token, playerSeq);
         }
     }
 

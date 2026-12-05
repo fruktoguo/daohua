@@ -67,6 +67,8 @@ public sealed class WebSocketSession(
     internal DateTimeOffset? PriorDisconnectAt { get; set; }
     /// <summary>本连接是否已完成运行时装载（AttachConnectionAsync）；未装载前闪断且无原断线锚点时不挂幽灵宽限。</summary>
     internal bool RuntimeAttached { get; set; }
+    /// <summary>本连接是否已通过 Hello 准入登记；未通过准入即终止的连接在收尾时不得误调 Release。</summary>
+    internal volatile bool Admitted;
     /// <summary>下行消息输出通道读取端</summary>
     public ChannelReader<byte[]> Outbound => _outbound.Reader;
     /// <summary>
@@ -293,8 +295,11 @@ public sealed class WebSocketSession(
 public sealed class SessionRegistry
 {
     private readonly ConcurrentDictionary<Guid, WebSocketSession> _sessions = new();
+    private readonly ConcurrentDictionary<WebSocketSession, byte> _trackedSessions = new(ReferenceEqualityComparer.Instance);
     /// <summary>当前在线会话数。</summary>
     public int Count => _sessions.Count;
+    internal void TrackSession(WebSocketSession session) => _trackedSessions.TryAdd(session, 0);
+    internal void UntrackSession(WebSocketSession session) => _trackedSessions.TryRemove(session, out _);
     /// <summary>在线会话玩家 ID 快照（本地运维面板只读视图）。</summary>
     public IReadOnlyList<Guid> SnapshotPlayerIds() => _sessions.Keys.ToArray();
     /// <summary>当前全部在线会话引用快照（用于全服传书单帧旁路广播，避免按玩家二次字典查表）。</summary>
@@ -308,7 +313,12 @@ public sealed class SessionRegistry
     /// 互斥语义登记：玩家无在线会话时登记成功；已有在线会话时返回 false，调用方负责拒绝新连接。
     /// </summary>
     /// <param name="session">待登记的新会话。</param>
-    public bool TryAdd(WebSocketSession session) => _sessions.TryAdd(session.PlayerId, session);
+    public bool TryAdd(WebSocketSession session)
+    {
+        if (!_sessions.TryAdd(session.PlayerId, session)) return false;
+        _trackedSessions.TryAdd(session, 0);
+        return true;
+    }
 
     /// <summary>
     /// 互踢语义登记：原子地把会话注册为指定玩家的当前会话；
@@ -325,11 +335,14 @@ public sealed class SessionRegistry
             {
                 if (ReferenceEquals(existing, session))
                 {
+                    _trackedSessions.TryAdd(session, 0);
                     kicked = null;
                     return true;
                 }
                 if (_sessions.TryUpdate(session.PlayerId, session, existing))
                 {
+                    _trackedSessions.TryRemove(existing, out _);
+                    _trackedSessions.TryAdd(session, 0);
                     kicked = existing;
                     return true;
                 }
@@ -337,6 +350,7 @@ public sealed class SessionRegistry
             }
             if (_sessions.TryAdd(session.PlayerId, session))
             {
+                _trackedSessions.TryAdd(session, 0);
                 kicked = null;
                 return true;
             }
@@ -353,9 +367,13 @@ public sealed class SessionRegistry
     public bool Remove(Guid playerId, WebSocketSession session)
     {
         var removed = ((ICollection<KeyValuePair<Guid, WebSocketSession>>)_sessions).Remove(new(playerId, session));
+        if (removed) _trackedSessions.TryRemove(session, out _);
         session.Complete();
         return removed;
     }
+
+    private IEnumerable<WebSocketSession> EnumerateAllTrackedSessions()
+        => _sessions.Values.Concat(_trackedSessions.Keys).Distinct<WebSocketSession>(ReferenceEqualityComparer.Instance);
 
     /// <summary>
     /// 按会话令牌哈希关闭匹配的在线会话（登出吊销踢线）：使命令通道与被吊销的 HTTP 会话同步失效。
@@ -364,7 +382,7 @@ public sealed class SessionRegistry
     public int CloseByTokenHash(byte[] tokenHash, int closeCode, string reason)
     {
         var closed = 0;
-        foreach (var session in _sessions.Values)
+        foreach (var session in EnumerateAllTrackedSessions())
         {
             if (session.AuthSessionTokenHash is not { } hash || !CryptographicOperations.FixedTimeEquals(hash, tokenHash)) continue;
             session.RequestClose(closeCode, reason);
@@ -382,7 +400,7 @@ public sealed class SessionRegistry
     {
         if (accountId == Guid.Empty) return 0;
         var closed = 0;
-        foreach (var session in _sessions.Values)
+        foreach (var session in EnumerateAllTrackedSessions())
         {
             if (session.AccountId != accountId) continue;
             if (exceptTokenHash is not null && session.AuthSessionTokenHash is { } hash
@@ -530,7 +548,7 @@ public static class WebSocketEndpoint
         {
             var sendTask = SendLoopAsync(socket, session, ResyncDroppedDelta, token, logger);
             var receiveTask = ReceiveLoopAsync(socket, session, runtime, gameData, admission, options, token, logger, chat, social, presence, sessions,
-                accountRisk, riskContext, context, accountId, isBot, grace, presenceStats);
+                accountRisk, riskContext, context, accountId, isBot, grace, presenceStats, wsSessionToken);
             await Task.WhenAny(sendTask, receiveTask);
             // 服务端主动终止路径（被顶替/准入拒绝）：先冲刷通知帧再发关闭帧。
             // 顺序硬约束：取消令牌会中止阻塞中的 ReceiveAsync 并把 socket 置为 Aborted，
@@ -569,8 +587,8 @@ public static class WebSocketEndpoint
             runtime.SnapshotUpdated -= OnSnapshotUpdated;
             runtime.LogBatchEmitted -= OnLogBatchEmitted;
             social.StateChanged -= OnSocialStateChanged;
-            // 会话释放按实例配对：被顶替的旧会话返回 false，不得触碰新会话已加载的 Actor。
-            var owned = admission.Release(session);
+            // 仅已成功通过准入的会话才释放登记位；准入拒绝前即终止的连接不误调 Release 截断错误帧。
+            var owned = session.Admitted && admission.Release(session);
             // 断线宽限（总纲18 §14.3）：在线位与实体常驻宽限期，到期才注销存在感并按断线时刻落盘卸载；
             // 宽限为 0 时等价于断开即卸载。被顶替的旧会话不做任何拆除，由新会话接管同一实体。
             if (owned && (session.RuntimeAttached || session.PriorDisconnectAt is not null))
@@ -688,7 +706,8 @@ public static class WebSocketEndpoint
         Guid accountId,
         bool isBot,
         DisconnectGraceRegistry grace,
-        Social.IPlayerPresenceStatsService presenceStats)
+        Social.IPlayerPresenceStatsService presenceStats,
+        string? wsSessionToken)
     {
         using var messageReader = new PlayerWebSocketMessageReader(options.MaxWebSocketMessageBytes);
         long lastInboundSequence = 0;
@@ -778,6 +797,15 @@ public static class WebSocketEndpoint
                             await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId,
                                 new ErrorDto(admit.ErrorCode!, admit.Message ?? "连接被拒绝。", envelope.RequestId.ToString("D")), cancellationToken);
                             session.RequestClose(admit.CloseCode!.Value, admit.Message ?? string.Empty);
+                            return;
+                        }
+                        session.Admitted = true;
+                        // 入表后复核一次会话令牌：封堵 HTTP 升级后、Hello 准入登记前并发登出/改密吊销会话的时间窗。
+                        if (!string.IsNullOrWhiteSpace(wsSessionToken)
+                            && context.RequestServices.GetService<IAccountRepository>() is { } accounts
+                            && await accounts.ValidateSessionAsync(wsSessionToken, cancellationToken) is null)
+                        {
+                            session.RequestClose(1008, "会话已吊销，请重新登录。");
                             return;
                         }
                         if (admit.KickedSession is { } kicked)

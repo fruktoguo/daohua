@@ -966,8 +966,12 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     {
                         var useItemId = payload.TryGetProperty("itemId", out var useItemElem) && useItemElem.ValueKind == JsonValueKind.String
                             ? useItemElem.GetString() : null;
-                        var useQuantity = payload.TryGetProperty("quantity", out var useQtyElem) && useQtyElem.TryGetInt32(out var parsedQty)
-                            ? parsedQty : 1;
+                        var useQuantity = 1;
+                        if (payload.TryGetProperty("quantity", out var useQtyElem) && useQtyElem.ValueKind != JsonValueKind.Null)
+                        {
+                            if (useQtyElem.ValueKind != JsonValueKind.Number || !useQtyElem.TryGetInt32(out useQuantity))
+                                throw new DomainException(DomainErrorCode.InvalidArgument, "物品数量无效。");
+                        }
                         if (string.IsNullOrWhiteSpace(useItemId) || useQuantity <= 0)
                             return new PlayerCommandResult(false, "INVALID_PAYLOAD", "物品或数量无效。", before);
                         if (string.Equals(useItemId, StorageBagOpenRules.AwakeningStoneItemId.Value, StringComparison.Ordinal))
@@ -1772,7 +1776,13 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     }
                     case "player.unlock_avatar":
                     {
-                        var avatar = payload.TryGetProperty("avatar", out var avatarElement) ? avatarElement.GetString() : null;
+                        string? avatar = null;
+                        if (payload.TryGetProperty("avatar", out var avatarElement) && avatarElement.ValueKind != JsonValueKind.Null)
+                        {
+                            if (avatarElement.ValueKind != JsonValueKind.String)
+                                throw new DomainException(DomainErrorCode.InvalidArgument, "形象标识无效。");
+                            avatar = avatarElement.GetString();
+                        }
                         var normalized = PlayerAggregate.NormalizeAvatar(avatar);
                         if (before.State.Settings.IsAvatarUnlocked(normalized))
                         {
@@ -1844,7 +1854,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     }
                     case "player.presence":
                     {
-                        var value = payload.TryGetProperty("presence", out var presence) ? presence.GetString() : null;
+                        var value = payload.TryGetProperty("presence", out var presenceElement) && presenceElement.ValueKind == JsonValueKind.String
+                            ? presenceElement.GetString() : null;
                         var state = value?.ToLowerInvariant() switch
                         {
                             "online" => PresenceState.Online,

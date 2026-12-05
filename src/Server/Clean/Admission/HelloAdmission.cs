@@ -64,46 +64,51 @@ public interface IHelloAdmissionHook
 /// <param name="sessions">在线会话注册表</param>
 public sealed class OpenHelloAdmissionHook(SessionRegistry sessions) : IHelloAdmissionHook
 {
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, List<WebSocketSession>> _coexisting = new();
+    private readonly object _gate = new();
+    private readonly Dictionary<Guid, List<WebSocketSession>> _coexisting = new();
 
     public HelloAdmissionVerdict Admit(WebSocketSession session, string? deviceKey, string? moduleDeclaration, AccountAbuse.AccountRiskPolicy policy)
     {
-        var list = _coexisting.GetOrAdd(session.PlayerId, _ => []);
-        lock (list)
+        lock (_gate)
         {
-            list.Add(session);
+            if (!_coexisting.TryGetValue(session.PlayerId, out var list))
+            {
+                list = [];
+                _coexisting[session.PlayerId] = list;
+            }
+            if (!list.Any(item => ReferenceEquals(item, session)))
+                list.Add(session);
+            sessions.TrackSession(session);
+            // 互斥登记失败（已有在线会话）时静默共存：开放语义不拒绝任何连接，广播与运维可见性归属首个会话。
+            sessions.TryAdd(session);
         }
-        // 互斥登记失败（已有在线会话）时静默共存：开放语义不拒绝任何连接，广播与运维可见性归属首个会话。
-        sessions.TryAdd(session);
         return HelloAdmissionVerdict.Accept();
     }
 
     public bool Release(WebSocketSession session)
     {
-        var removedFromRegistry = sessions.Remove(session.PlayerId, session);
-        if (!_coexisting.TryGetValue(session.PlayerId, out var list))
-            return removedFromRegistry;
-
-        WebSocketSession? promoted = null;
-        bool lastDisconnected;
-        lock (list)
+        lock (_gate)
         {
+            sessions.UntrackSession(session);
+            var removedFromRegistry = sessions.Remove(session.PlayerId, session);
+            if (!_coexisting.TryGetValue(session.PlayerId, out var list))
+                return removedFromRegistry;
+
             list.RemoveAll(item => ReferenceEquals(item, session));
-            lastDisconnected = list.Count == 0;
-            if (!lastDisconnected)
-                promoted = list[0];
-        }
+            if (list.Count == 0)
+            {
+                _coexisting.Remove(session.PlayerId);
+                return true;
+            }
 
-        if (lastDisconnected)
-        {
-            _coexisting.TryRemove(new KeyValuePair<Guid, List<WebSocketSession>>(session.PlayerId, list));
-            return true;
+            // 若被移除的是注册表中的主会话，自动把仍在活跃（未进入关闭流程）的共存连接顶补进注册表。
+            if (removedFromRegistry)
+            {
+                var promoted = list.FirstOrDefault(item => item.CloseHint is null) ?? list[0];
+                sessions.TryAdd(promoted);
+            }
+            return false;
         }
-
-        // 若被移除的是注册表中的主会话，自动把仍在活跃的共存连接顶补进注册表，保持单播/运维可见。
-        if (removedFromRegistry && promoted is not null)
-            sessions.TryAdd(promoted);
-        return false;
     }
 
     public bool TabGuardEnabled(AccountAbuse.AccountRiskPolicy policy) => false;

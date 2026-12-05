@@ -348,7 +348,9 @@ public sealed class PostgresRetentionRepository(
         var hasBacklog = new bool[(int)CleanupStepKind.Count];
         Array.Fill(hasBacklog, true);
 
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        try
+        {
         for (var pass = 0; pass < MaxPassesPerCycle; pass++)
         {
             var anyHitCap = false;
@@ -362,18 +364,47 @@ public sealed class PostgresRetentionRepository(
                 var shouldRun = hasBacklog[idx] || (step.TriggeredBy is { } dep && hasBacklog[(int)dep]);
                 if (!shouldRun) continue;
 
-                await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-                var deleted = step.Kind == CleanupStepKind.DeadFlushQueue
-                    ? await DeleteReplacedDeadSectionsAsync(connection, transaction, deadBefore, step.BatchSize, cancellationToken)
-                    : await DeleteBatchAsync(connection, transaction, step.SelectorSql, step.DeleteTemplate,
-                        step.Cutoff, step.BatchSize, cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                NpgsqlTransaction? transaction = null;
+                try
+                {
+                    if (connection.FullState != System.Data.ConnectionState.Open)
+                    {
+                        await connection.DisposeAsync();
+                        connection = await dataSource.OpenConnectionAsync(cancellationToken);
+                    }
+                    transaction = await connection.BeginTransactionAsync(cancellationToken);
+                    var deleted = step.Kind == CleanupStepKind.DeadFlushQueue
+                        ? await DeleteReplacedDeadSectionsAsync(connection, transaction, deadBefore, step.BatchSize, cancellationToken)
+                        : await DeleteBatchAsync(connection, transaction, step.SelectorSql, step.DeleteTemplate,
+                            step.Cutoff, step.BatchSize, cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
 
-                totals[idx] += deleted;
-                hasBacklog[idx] = deleted >= step.BatchSize;
-                if (hasBacklog[idx]) anyHitCap = true;
+                    totals[idx] += deleted;
+                    hasBacklog[idx] = deleted >= step.BatchSize;
+                    if (hasBacklog[idx]) anyHitCap = true;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    if (transaction is not null)
+                    {
+                        try { await transaction.RollbackAsync(CancellationToken.None); }
+                        catch { }
+                    }
+                    hasBacklog[idx] = false;
+                    logger.LogWarning(ex, "留存清理单步异常，已隔离并继续清理后续表 step={Step} pass={Pass}", step.Kind, pass);
+                }
+                finally
+                {
+                    if (transaction is not null)
+                        await transaction.DisposeAsync();
+                }
             }
             if (!anyHitCap) break;
+        }
+        }
+        finally
+        {
+            await connection.DisposeAsync();
         }
 
         var result = new RetentionResult(

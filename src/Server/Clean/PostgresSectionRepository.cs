@@ -784,7 +784,9 @@ public sealed class PostgresSectionRepository(
         var leaseToken = Guid.NewGuid();
         var claimed = new List<FlushQueueItem>(maxRows);
 
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        try
+        {
         await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
         {
             // 以 UPDATE ... FROM CTE 原子领取，避免 SELECT 后事务回滚导致租约没有落盘。
@@ -866,17 +868,26 @@ public sealed class PostgresSectionRepository(
                 .Concat(items.Where(supersededByWinner.ContainsKey)
                              .SelectMany(item => supersededByWinner[item]))
                 .ToArray();
-            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            NpgsqlTransaction? transaction = null;
             try
             {
+                if (connection.FullState != System.Data.ConnectionState.Open)
+                {
+                    await connection.DisposeAsync();
+                    connection = await dataSource.OpenConnectionAsync(cancellationToken);
+                }
+                transaction = await connection.BeginTransactionAsync(cancellationToken);
                 await ApplyBatchAsync(connection, transaction, items, queueIds, now, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 applied += queueIds.Length;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                try { await transaction.RollbackAsync(CancellationToken.None); }
-                catch (Exception rollbackEx) { logger.LogDebug(rollbackEx, "分段刷盘异常回滚原事务失败，准备切新连接释放租约"); }
+                if (transaction is not null)
+                {
+                    try { await transaction.RollbackAsync(CancellationToken.None); }
+                    catch (Exception rollbackEx) { logger.LogDebug(rollbackEx, "分段刷盘异常回滚原事务失败，准备切新连接释放租约"); }
+                }
                 failed += queueIds.Length;
                 if (_flushErrorLog.TryAcquire())
                     logger.LogError(ex, "写入玩家 section 批次失败 player={PlayerId} version={Version} sections={Sections}",
@@ -897,10 +908,20 @@ public sealed class PostgresSectionRepository(
                         group.Key.PlayerId, group.Key.StateVersion);
                 }
             }
+            finally
+            {
+                if (transaction is not null)
+                    await transaction.DisposeAsync();
+            }
         }
 
         stopwatch.Stop();
         return new FlushBatchResult(claimed.Count, applied, failed, stopwatch.Elapsed);
+        }
+        finally
+        {
+            await connection.DisposeAsync();
+        }
     }
 
     /// <summary>
