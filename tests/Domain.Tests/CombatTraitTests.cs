@@ -58,19 +58,7 @@ public sealed class CombatTraitTests
         Assert.Equal(-15, pointsWj["physicalDamageReductionPoints"], precision: 4);
         Assert.Equal(-15, pointsWj["spellDamageReductionPoints"], precision: 4);
 
-        // 2. 不动明王：双抗 110%、最大生命 85%、全伤害降低 -30 点
-        var bdLevels = new Dictionary<string, int> { ["trait.budongmingwang"] = 5 }; // 5级 (1.20x)
-        var ratiosBd = new Dictionary<string, double>();
-        var pointsBd = new Dictionary<string, double>();
-        CombatTraitRules.AccumulateModifiers(["trait.budongmingwang"], bdLevels, ratiosBd, pointsBd);
-
-        Assert.Equal(1.10 * 1.20, ratiosBd["physicalArmor"], precision: 4);
-        Assert.Equal(1.10 * 1.20, ratiosBd["spellResistance"], precision: 4);
-        Assert.Equal(0.85 * 1.20, ratiosBd["maxHitpoints"], precision: 4);
-        // 全伤害降低惩罚锁定 -30 点不变
-        Assert.Equal(-30, pointsBd["totalDamageBonusPoints"], precision: 4);
-
-        // 3. 九幽噬灵：术攻 60%、最大灵力 75%、暴击 40%、护甲 -30%、闪避 -25%
+        // 2. 九幽噬灵：术攻 60%、最大灵力 75%、暴击 40%、护甲 -30%、闪避 -25%
         var jyLevels = new Dictionary<string, int> { ["trait.jiuyoushiling"] = 3 }; // 3级 (1.10x)
         var ratiosJy = new Dictionary<string, double>();
         var pointsJy = new Dictionary<string, double>();
@@ -82,6 +70,30 @@ public sealed class CombatTraitTests
         // 负面惩罚锁定不变
         Assert.Equal(-0.30, ratiosJy["physicalArmor"], precision: 4);
         Assert.Equal(-0.25, ratiosJy["evasion"], precision: 4);
+    }
+
+    [Theory]
+    [InlineData("trait.houtukunyushen", 85.0 / 115, 0.70, 0.55)]
+    [InlineData("trait.budongmingwang", 70.0 / 130, 1.10, 0.85)]
+    public void DefenseTrait_LowersBothAttackStatsWithoutPenalizingTotalDamage(
+        string traitId, double attackMultiplier, double defenseRatio, double hitpointRatio)
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "双抗修士", DateTimeOffset.UnixEpoch, catalog.Fingerprint);
+        player.Progression.RealmLevel = 30;
+        var baseline = PlayerAttributeResolver.Resolve(player, catalog);
+
+        player.Progression.TraitIds.Add(traitId);
+        player.Progression.UnlockedTraits[traitId] = new(traitId, 5, 0);
+        var equipped = PlayerAttributeResolver.Resolve(player, catalog);
+
+        // 五级只成长正项；两项攻击仍按一级的固定降幅结算。
+        Assert.Equal(baseline.PhysicalAttack * attackMultiplier, equipped.PhysicalAttack, precision: 9);
+        Assert.Equal(baseline.SpellAttack * attackMultiplier, equipped.SpellAttack, precision: 9);
+        Assert.Equal(baseline.TotalDamageBonusPoints, equipped.TotalDamageBonusPoints);
+        Assert.Equal(baseline.Armor * (1 + defenseRatio * 1.20), equipped.Armor, precision: 9);
+        Assert.Equal(baseline.MagicResistance * (1 + defenseRatio * 1.20), equipped.MagicResistance, precision: 9);
+        Assert.Equal(baseline.MaxHitpoints * (1 + hitpointRatio * 1.20), equipped.MaxHitpoints, precision: 9);
     }
 
     [Fact]

@@ -849,7 +849,7 @@ const TRAIT_LIST: TraitDefinition[] = [
   { id: 'trait.taxuewuying', name: '踏雪无影', quality: 3, cost: 10, statRatios: { evasion: 0.45, parry: 0.35, accuracy: 0.25 } },
   { id: 'trait.shengjiyongdong', name: '生机涌动', quality: 3, cost: 10, statRatios: { maxHitpoints: 0.35, hitpointRegen: 0.65, manapointRegen: 0.65 } },
   // Q4 地品
-  { id: 'trait.houtukunyushen', name: '厚土坤舆身', quality: 4, cost: 15, statRatios: { physicalArmor: 0.70, spellResistance: 0.70, maxHitpoints: 0.55 }, points: { totalDamageBonusPoints: -15 } },
+  { id: 'trait.houtukunyushen', name: '厚土坤舆身', quality: 4, cost: 15, statRatios: { physicalArmor: 0.70, spellResistance: 0.70, maxHitpoints: 0.55, physicalAttack: -30 / 85, spellAttack: -30 / 85 } },
   { id: 'trait.lieyangkuangzhangu', name: '烈阳狂战骨', quality: 4, cost: 15, statRatios: { physicalAttack: 0.425, criticalChance: 0.35, break: 0.35, maxHitpoints: -0.15 } },
   { id: 'trait.minghaishihunti', name: '冥海噬魂体', quality: 4, cost: 15, statRatios: { spellAttack: 0.425, maxManapoints: 0.50, criticalChance: 0.30, physicalArmor: -0.20 } },
   { id: 'trait.kurongchangqingjue', name: '枯荣长青诀', quality: 4, cost: 15, statRatios: { hitpointRegen: 1.10, manapointRegen: 1.10, maxHitpoints: 0.50 }, points: { totalDamageBonusPoints: -15 } },
@@ -857,7 +857,7 @@ const TRAIT_LIST: TraitDefinition[] = [
   { id: 'trait.yaodutongyuan', name: '药毒同源', quality: 5, cost: 20, statRatios: { hitpointRegen: 1.60, manapointRegen: 1.60, maxHitpoints: 0.75 }, points: { totalDamageBonusPoints: -25 } },
   { id: 'trait.wanjianguiyi', name: '万剑归一', quality: 5, cost: 20, statRatios: { physicalAttack: 0.6, criticalChance: 0.50, break: 0.45, maxHitpoints: -0.25 }, points: { physicalDamageReductionPoints: -15, spellDamageReductionPoints: -15 } },
   { id: 'trait.jiuyoushiling', name: '九幽噬灵', quality: 5, cost: 20, statRatios: { spellAttack: 0.6, maxManapoints: 0.75, criticalChance: 0.40, physicalArmor: -0.30, evasion: -0.25 } },
-  { id: 'trait.budongmingwang', name: '不动明王', quality: 5, cost: 20, statRatios: { physicalArmor: 1.10, spellResistance: 1.10, maxHitpoints: 0.85 }, points: { totalDamageBonusPoints: -30 } },
+  { id: 'trait.budongmingwang', name: '不动明王', quality: 5, cost: 20, statRatios: { physicalArmor: 1.10, spellResistance: 1.10, maxHitpoints: 0.85, physicalAttack: -60 / 70, spellAttack: -60 / 70 } },
   { id: 'trait.tianshekuanggu', name: '天煞狂骨', quality: 5, cost: 20, statRatios: { physicalAttack: 0.45, spellAttack: 0.45, criticalChance: 0.60, hitpointRegen: -0.50, criticalAvoidance: -0.25 } },
   // 机制特质
   { id: TraitIds.Unseen, name: '看不到我', quality: 3, cost: 8 },

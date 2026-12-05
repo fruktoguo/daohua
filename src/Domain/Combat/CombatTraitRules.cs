@@ -452,9 +452,8 @@ public static class CombatTraitRules
 
         // ==================== Q4 地品 (紫) · 消耗 15 点 ====================
         Add(new("trait.houtukunyushen", "厚土坤舆身", 4, 15, [Survival], ["max-hitpoints", "armor", "resistance", "cost"],
-            StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalArmor"] = 0.70, ["spellResistance"] = 0.70, ["maxHitpoints"] = 0.55 },
-            Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["totalDamageBonusPoints"] = -15 },
-            Description: "坤舆厚德载千钧。物理护甲与法术抗性各提升 70%、最大生命提升 55%、增伤降低 13.04%"));
+            StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalArmor"] = 0.70, ["spellResistance"] = 0.70, ["maxHitpoints"] = 0.55, ["physicalAttack"] = -30.0 / 85, ["spellAttack"] = -30.0 / 85 },
+            Description: "坤舆厚德载千钧。物理护甲与法术抗性各提升 70%、最大生命提升 55%、物理攻击与术法攻击各降低 26.09%"));
         Add(new("trait.lieyangkuangzhangu", "烈阳狂战骨", 4, 15, [Physical], ["physical-attack", "critical", "break", "cost"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalAttack"] = 0.425, ["criticalChance"] = 0.35, ["break"] = 0.35, ["maxHitpoints"] = -0.15 },
             Description: "烈阳燃尽生与死。物理攻击提升 42.5%、暴击与破招各提升 35%、最大生命降低 15%"));
@@ -479,9 +478,8 @@ public static class CombatTraitRules
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["spellAttack"] = 0.6, ["maxManapoints"] = 0.75, ["criticalChance"] = 0.40, ["physicalArmor"] = -0.30, ["evasion"] = -0.25 },
             Description: "九幽吞噬逆天穹。术法攻击提升 60%、最大灵力提升 75%、暴击提升 40%、物理护甲降低 30%、闪避降低 25%"));
         Add(new("trait.budongmingwang", "不动明王", 5, 20, [Survival], ["max-hitpoints", "armor", "resistance", "cost"],
-            StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalArmor"] = 1.10, ["spellResistance"] = 1.10, ["maxHitpoints"] = 0.85 },
-            Points: new Dictionary<string, double>(StringComparer.Ordinal) { ["totalDamageBonusPoints"] = -30 },
-            Description: "明王镇世不动尊。物理护甲与法术抗性各提升 110%、最大生命提升 85%、增伤降低 23.08%"));
+            StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalArmor"] = 1.10, ["spellResistance"] = 1.10, ["maxHitpoints"] = 0.85, ["physicalAttack"] = -60.0 / 70, ["spellAttack"] = -60.0 / 70 },
+            Description: "明王镇世不动尊。物理护甲与法术抗性各提升 110%、最大生命提升 85%、物理攻击与术法攻击各降低 46.15%"));
         Add(new("trait.tianshekuanggu", "天煞狂骨", 5, 20, [Physical, Spell], ["physical-attack", "spell-attack", "critical", "cost"],
             StatRatios: new Dictionary<string, double>(StringComparer.Ordinal) { ["physicalAttack"] = 0.45, ["spellAttack"] = 0.45, ["criticalChance"] = 0.60, ["hitpointRegen"] = -0.50, ["criticalAvoidance"] = -0.25 },
             Description: "天煞孤星命入骨。物理攻击与术法攻击各提升 45%、暴击提升 60%、生命自动回复降低 50%、免爆降低 25%"));
