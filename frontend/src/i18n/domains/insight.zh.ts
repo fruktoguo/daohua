@@ -509,7 +509,7 @@ export const insightZh = {
       mpDrain: '灵力汲取',
       mpDrainTooltip: '按造成的伤害夺取敌方灵力\n公式：夺取量 = 实伤 ×灵力汲取/100',
       damageReflect: '伤害反弹',
-      damageReflectTooltip: '将受到的伤害部分弹回攻击方\n公式：反弹量 = 承伤 ×伤害反弹/100',
+      damageReflectTooltip: '受击后反弹物理伤害，不可闪避，不会暴击。\n反伤威力 =（自身护甲 + 法抗）× 反伤率，受对方护甲与物理减伤影响。',
       totalBoostReduce: '全部伤害',
       totalBoostReduceTooltip: '增加自身造成的全部伤害\n减少自身受到的全部伤害',
       physBoostReduce: '物理伤害',

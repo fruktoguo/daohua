@@ -150,18 +150,16 @@ public sealed class InlineManaLeechHandler : CombatTriggerHandler, IInlineOnHitT
     }
 }
 
-/// <summary>内联伤害反弹：受击方把实收伤害按比例弹回攻击方（与实体路径 ThornsSystem 等价）。</summary>
+/// <summary>内联伤害反弹：受击方按自身有效双抗反弹物理伤害（与实体路径 ThornsSystem 等价）。</summary>
 [CombatTriggerOrder(200)]
 public sealed class InlineThornsHandler : CombatTriggerHandler, IInlineOnHitTrigger
 {
-    /// <summary>宿主为受击方时按 Stats.Effects.DamageReflectPoints 结算伤害反弹。</summary>
+    /// <summary>宿主为受击方时交由共用规则结算反伤。</summary>
     public void OnHit(PendingCombatTrigger trigger)
     {
         if (!ReferenceEquals(trigger.Unit, trigger.Context.Target)) return;
 
-        CombatTriggerMath.DamageReflect(
-            trigger.Context,
-            trigger.Context.Target.EffectiveStats.Effects.DamageReflectPoints);
+        CombatTriggerMath.DamageReflect(trigger.Context);
     }
 }
 

@@ -134,7 +134,7 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
     onGroupChange?.(group)
   }
   // 点数制属性按双曲线渲染有效百分比：增伤类 Linear（+x 点 = +x%），减伤/速率类 NonLinear。
-  const linearText = (points: number) => PercentValue.linear(points).format()
+  const linearText = (points: number, decimals = 0) => PercentValue.linear(points).format(decimals)
   const nonLinearText = (points: number) => PercentValue.nonLinear(points).format()
   const pointsText = (points: number) => formatNumber(Math.floor(points))
   // 暴击伤害点数折算倍率展示：倍率 = 1+点数/100（50 点即 150%）。
@@ -161,8 +161,8 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
     pill(key, Math.floor(raw), tone, !atDefault(raw))
   const pointsPill = (key: string, points: number, tone: PillTone) =>
     pill(key, pointsText(points), tone, !atDefault(points))
-  const linearPill = (key: string, points: number, tone: PillTone) =>
-    pill(key, linearText(points), tone, !atDefault(points))
+  const linearPill = (key: string, points: number, tone: PillTone, decimals = 0) =>
+    pill(key, linearText(points, decimals), tone, !atDefault(points))
   const nonLinearPill = (key: string, points: number, tone: PillTone) =>
     pill(key, nonLinearText(points), tone, !atDefault(points))
   const boostReducePill = (key: string, bonus: number, reduction: number, tone: PillTone) =>
@@ -203,7 +203,8 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
     [linearPill('healingBonus', attributes.healingBonusPoints, 'violet'),
       linearPill('hpDrain', attributes.hpDrainPoints, 'emerald'),
       linearPill('mpDrain', attributes.mpDrainPoints, 'cyan'),
-      linearPill('damageReflect', attributes.damageReflectPoints, 'bronze')],
+      linearPill('damageReflect', attributes.damageReflectPoints, 'bronze',
+        Number.isInteger(attributes.damageReflectPoints) ? 0 : 1)],
   ]
 
   // 伤害增减整组收在「特殊」最下面：大类增减对 + 五行增减对（增伤 Linear / 减伤 NonLinear）

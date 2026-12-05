@@ -4577,8 +4577,8 @@ insight.combat.cultivationExpBonus,"修为获取",""
 insight.combat.cultivationExpBonusTooltip,"增幅全渠道获得的境界修为（含打坐修行与击杀）
 公式：最终修为 ×(1+修为获取/100)",""
 insight.combat.damageReflect,"伤害反弹",""
-insight.combat.damageReflectTooltip,"将受到的伤害部分弹回攻击方
-公式：反弹量 = 承伤 ×伤害反弹/100",""
+insight.combat.damageReflectTooltip,"受击后反弹物理伤害，不可闪避，不会暴击。
+反伤威力 =（自身护甲 + 法抗）× 反伤率，受对方护甲与物理减伤影响。",""
 insight.combat.dropsEmpty,"没有掉落物",""
 insight.combat.earthBoostReduce,"土",""
 insight.combat.earthBoostReduceTooltip,"增加自身造成的土系伤害

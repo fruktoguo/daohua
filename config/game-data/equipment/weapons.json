@@ -365,7 +365,7 @@
       "physicalAttack": 12,
       "maxHitpoints": 16,
       "physicalArmor": 10,
-      "damageReflectPoints": 16,
+      "damageReflectPoints": 11.2,
       "threatBonusPoints": 320,
       "threatOnTakenPoints": 100
     },

@@ -232,7 +232,7 @@
     "flatStats": {
       "maxHitpoints": 18,
       "physicalArmor": 8,
-      "damageReflectPoints": 10,
+      "damageReflectPoints": 7,
       "physicalDamageReductionPoints": 4,
       "threatOnTakenPoints": 100
     },

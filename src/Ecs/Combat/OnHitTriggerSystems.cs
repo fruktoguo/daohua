@@ -31,16 +31,16 @@ public sealed class ManaLeechSystem : YuoSystem<CombatantComponent, ManaLeechCom
     }
 }
 
-/// <summary>伤害反弹：受击方把实收伤害按比例弹回攻击方（原 DamageReflectHook 等价位）。</summary>
+/// <summary>伤害反弹：受击方按自身有效双抗反弹物理伤害。</summary>
 [SystemOrder(200)]
 public sealed class ThornsSystem : YuoSystem<CombatantComponent, ThornsComponent>, IOnHitTrigger
 {
-    /// <summary>Tag 派发入口：信箱负载宿主为受击方时把实收伤害按比例弹回攻击方。</summary>
+    /// <summary>Tag 派发入口：信箱负载宿主为受击方时交由共用规则结算反伤。</summary>
     public override void Run(CombatantComponent unit, ThornsComponent thorns)
     {
         var trigger = unit.Entity.GetComponent<CombatTriggerInboxComponent>()?.Trigger;
         if (trigger is null || !ReferenceEquals(trigger.Context.Target, unit.State)) return;
-        CombatTriggerMath.DamageReflect(trigger.Context, unit.State!.EffectiveStats.Effects.DamageReflectPoints);
+        CombatTriggerMath.DamageReflect(trigger.Context);
     }
 }
 

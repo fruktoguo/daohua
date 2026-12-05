@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildGameDataCatalog } from './catalog.ts'
-import { CombatEncounterState, CombatantState } from './combatModels.ts'
+import { CombatEncounterState, CombatantState, CombatUnitStatsBook } from './combatModels.ts'
 import {
   advanceCombatTo,
   decideInitialActions,
@@ -19,6 +19,7 @@ import {
   BATTLE_LIFETIME_SECONDS,
   BuffEffectChannel,
   CombatDamageKind,
+  CombatElement,
   CombatRespawnPolicy,
   abilityLevelForExp,
   createCombatantStats,
@@ -1418,6 +1419,50 @@ test('符箓与阵法技艺每级独立 +1% 伤害增幅在 TS 模拟器与服�
   assert.ok(Math.abs(xHit50.damage - categoryResistanceDamage(1500, 100)) < 1e-6)
   assert.ok(Math.abs(xHit50.healing - xHit50.damage) < 1e-6)
   assert.ok(Math.abs(xHit0.damage - xHitTalisman.damage) < 1e-9)
+})
+
+test('双抗反伤固定为无五行物理伤害，不随原攻击类型，未命中和零伤不触发', () => {
+  function runReflect(attack, evasion) {
+    const reflector = createCombatantStats(1000, 10, 160, 100, 0, evasion, CombatDamageKind.Physical, {
+      magicResistance: 240,
+      critical: 1_000_000_000,
+      traits: ['trait.huoshen', 'trait.ranhun'],
+      effects: { hpDrainPoints: 0, mpDrainPoints: 0, damageReflectPoints: 25, healingBonusPoints: 0, threatOnTakenPoints: 0 },
+    })
+    const attacker = createCombatantStats(1000, attack, 399, 1, 0, 1_000_000_000, CombatDamageKind.Spell, {
+      element: CombatElement.Fire,
+      physicalDamageReductionPoints: 100,
+    })
+    const enc = CombatEncounterState.create('reflect', 42n, { stats: reflector, skills: [] }, [{ stats: attacker, skills: [] }])
+    enc.statsBook = new CombatUnitStatsBook()
+    decideInitialActions(enc)
+    return { enc, events: advanceCombatTo(enc, 1.1).events }
+  }
+
+  const { enc, events: [incoming, reflection, ...otherEvents] } = runReflect(300, 0)
+  assert.equal(incoming.damageKind, CombatDamageKind.Spell)
+  assert.ok(incoming.damage > 0)
+  assert.equal(reflection.damageKind, CombatDamageKind.Physical)
+  assert.equal(reflection.hit, true)
+  assert.equal(reflection.critical, false)
+  assert.equal(reflection.damage, 10)
+  assert.equal(enc.enemies[0].hitpoints, 990)
+  assert.equal(enc.enemies[0].buffStacks('buff.ranhun'), 0)
+  assert.equal(otherEvents.length, 0)
+
+  const dealt = enc.statsBook.entries.find(e => e.unitKey === enc.player.id)
+  assert.equal(dealt.damageDealtByElement.none, 10)
+  assert.equal(dealt.damageDealtByElement.fire, 0)
+  const taken = enc.statsBook.entries.find(e => e.unitKey === enc.enemies[0].id)
+  assert.equal(taken.damageMitigatedPhysical, 90)
+
+  const miss = runReflect(300, 1_000_000_000).events
+  assert.equal(miss.length, 1)
+  assert.equal(miss[0].hit, false)
+  const zero = runReflect(0, 0).events
+  assert.equal(zero.length, 1)
+  assert.equal(zero[0].hit, true)
+  assert.equal(zero[0].damage, 0)
 })
 
 test('前端模拟器对称遭遇：双侧均识别为玩家、右侧阵盘反击生效、同刻致命互杀判平且满血吸血对称', () => {

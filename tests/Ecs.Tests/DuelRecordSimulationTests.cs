@@ -34,6 +34,7 @@ public sealed class DuelRecordSimulationTests
         var defStats = CombatantStats.Create(550, 25, 0, 1.1) with
         {
             MaxManapoints = 200,
+            MagicResistance = 100,
             Accuracy = 100,
             Evasion = 0,
             Effects = new CombatEffectProfile(DamageReflectPoints: 10),
@@ -90,7 +91,10 @@ public sealed class DuelRecordSimulationTests
             && e.DamageKind == CombatDamageKind.Spell
             && e.Element == CombatElement.Fire);
         Assert.Contains(skillAction.Effects!, e => e.Kind == DuelRecordEffectKind.HpDrain);
-        Assert.Contains(skillAction.Effects!, e => e.Kind == DuelRecordEffectKind.Reflect);
+        var reflection = Assert.Single(skillAction.Effects!, e => e.Kind == DuelRecordEffectKind.Reflect);
+        Assert.Equal(CombatDamageKind.Physical, reflection.DamageKind);
+        Assert.Equal(CombatElement.None, reflection.Element);
+        Assert.Equal(DuelRecordHitMark.Hit, reflection.Flags);
     }
 
     [Fact]

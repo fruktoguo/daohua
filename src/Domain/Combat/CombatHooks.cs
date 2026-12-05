@@ -8,7 +8,7 @@ namespace Domain.Combat;
 /// </summary>
 /// <param name="HpDrainPoints">气血汲取点数：命中后按「实伤 × 点数/100」回血（Linear 非负钳制，普攻与技能同构）。</param>
 /// <param name="MpDrainPoints">灵力汲取点数：命中后按「实伤 × 点数/100」从目标灵力池偷取灵力。</param>
-/// <param name="DamageReflectPoints">伤害反弹点数：受击落账后把实收伤害按「点数/100」弹回攻击方。</param>
+/// <param name="DamageReflectPoints">伤害反弹点数：受击落账后按自身有效双抗之和乘以「点数/100」作为反弹物理威力。</param>
 /// <param name="HealingBonusPoints">治疗增幅点数（Linear）：施放治疗技能时按 1+点数/100 放大治疗量。</param>
 /// <param name="ThreatOnTakenPoints">受击涨威胁点数：受到伤害（命中）时按攻击方面板原始伤害 ×点数/100 累积自身威胁。</param>
 public sealed record CombatEffectProfile(

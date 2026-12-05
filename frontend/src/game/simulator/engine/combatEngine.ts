@@ -1158,24 +1158,29 @@ function triggerManaDrain(context: CombatHitContext, points: number): void {
 
 function triggerDamageReflect(
   context: CombatHitContext,
-  points: number,
   derivedEvents: CombatEvent[],
 ): void {
-  if (!context.hit || context.damage <= 0 || !context.attacker.isAlive) return
+  if (!context.hit || context.damage <= 0) return
+  const reflectorStats = context.target.effectiveStats
+  const points = reflectorStats.effects.damageReflectPoints
   if (points <= 0) return
-  let reflected = (context.damage * points) / 100
-  if (reflected <= 0) return
-  reflected = applyCombatDamage(context.encounter, context.target, context.attacker, reflected).damage
+  if (!isTargetAlive(context.encounter, context.attacker)) return
+  const rawDamage = ((reflectorStats.defense + reflectorStats.magicResistance) * points) / 100
+  const attackerStats = context.attacker.effectiveStats
+  const damage = applyCategoryResistance(rawDamage, attackerStats.defense, attackerStats.resistanceScale)
+    * percentMultiplier(attackerStats.physicalDamageReductionPoints, PercentCurveMode.NonLinear)
+  if (damage <= 0) return
+  const reflected = applyCombatDamage(context.encounter, context.target, context.attacker, damage).damage
   const wave = getActiveWave(context.encounter)
   if (wave) wave.addThreatDelta(context.target, reflected)
   else context.target.threat += reflected
   context.encounter.statsBook?.recordHitUnit(
     context.target,
     context.attacker,
-    context.attackStats.damageKind,
+    CombatDamageKind.Physical,
     reflected,
-    0,
-    context.attackStats.element,
+    Math.max(0, rawDamage - reflected),
+    CombatElement.None,
   )
   derivedEvents.push({
     atSeconds: context.atSeconds,
@@ -1183,7 +1188,7 @@ function triggerDamageReflect(
     targetId: context.attacker.id,
     damage: reflected,
     hit: true,
-    damageKind: context.attackStats.damageKind,
+    damageKind: CombatDamageKind.Physical,
     targetHitpointsAfter: context.attacker.hitpoints,
     critical: false,
     break: false,
@@ -1727,7 +1732,7 @@ function drainPendingTriggers(encounter: CombatEncounterState): void {
       triggerHpDrain(ctx, ctx.attacker.stats.effects.hpDrainPoints, state.events)
       triggerManaDrain(ctx, ctx.attacker.stats.effects.mpDrainPoints)
     } else {
-      triggerDamageReflect(ctx, ctx.target.effectiveStats.effects.damageReflectPoints, state.events)
+      triggerDamageReflect(ctx, state.events)
       triggerThreatOnTaken(ctx, ctx.target.stats.effects.threatOnTakenPoints)
       triggerFormationReactiveStrike(ctx, state.events, state.rollState)
     }

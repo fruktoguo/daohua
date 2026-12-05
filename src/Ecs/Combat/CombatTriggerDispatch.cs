@@ -23,7 +23,7 @@ public sealed class OnHitLeechComponent : YuoComponent;
 /// <summary>命中后按实伤从目标灵力池偷取灵力标记组件。</summary>
 public sealed class ManaLeechComponent : YuoComponent;
 
-/// <summary>受击落账后把实收伤害按比例弹回攻击方标记组件。</summary>
+/// <summary>受击后按自身有效双抗反弹物理伤害的标记组件。</summary>
 public sealed class ThornsComponent : YuoComponent;
 
 /// <summary>受击时按攻击方面板原始伤害累积自身威胁标记组件（力微饭否类嘲讽）。</summary>

@@ -59,27 +59,32 @@ public static class CombatTriggerMath
         context.Encounter.ActionRecorder?.RecordMana(context.Attacker, context.Target, DuelRecordEffectKind.ManaDrain, drained);
     }
 
-    /// <summary>伤害反弹：受击方把实收伤害按比例弹回攻击方；衍生伤害直接落账并计入受击方威胁值。</summary>
-    public static void DamageReflect(CombatHitContext context, double points)
+    /// <summary>受击后以自身有效双抗反弹物理伤害，经过攻击方护甲与物理减伤，不再判定命中和暴击。</summary>
+    public static void DamageReflect(CombatHitContext context)
     {
-        if (!context.Hit || context.Damage <= 0 || !context.Attacker.IsAlive) return;
+        if (!context.Hit || context.Damage <= 0) return;
+        var reflectorStats = context.Target.EffectiveStats;
+        var points = reflectorStats.Effects.DamageReflectPoints;
         if (points <= 0) return;
-        var reflected = context.Damage * points / 100;
-        if (reflected <= 0) return;
-        var wasAttackerAlive = CombatDamageSettlement.IsTargetAlive(context.Encounter, context.Attacker);
-        reflected = CombatDamageSettlement.Apply(context.Encounter, context.Target, context.Attacker, reflected).Damage;
+        if (!CombatDamageSettlement.IsTargetAlive(context.Encounter, context.Attacker)) return;
+        var rawDamage = (reflectorStats.Defense + reflectorStats.MagicResistance) * points / 100;
+        var attackerStats = context.Attacker.EffectiveStats;
+        var damage = DeterministicCombatEngine.ApplyCategoryResistance(rawDamage, attackerStats.Defense, attackerStats.ResistanceScale)
+            * PercentValue.Multiplier(attackerStats.PhysicalDamageReductionPoints, PercentCurveMode.NonLinear);
+        if (damage <= 0) return;
+        var reflected = CombatDamageSettlement.Apply(context.Encounter, context.Target, context.Attacker, damage).Damage;
         if (context.Encounter.ActiveWave is SimultaneousCombatWave wave)
             wave.AddThreatDelta(context.Target, reflected);
         else
             context.Target.Threat += reflected;
-        // 反伤按受击方输出、攻击方实收入账；反弹伤害不再走减免链，减免记 0。
+        // 原受击方计物理输出，原攻击方计物理承伤与减免。
         context.Encounter.StatsBook?.RecordHit(context.Target, context.Attacker,
-            context.AttackStats.DamageKind, reflected, 0);
+            CombatDamageKind.Physical, reflected, Math.Max(0, rawDamage - reflected));
         context.Encounter.ActionRecorder?.RecordDamage(context.Target, context.Attacker, DuelRecordEffectKind.Reflect,
-            context.AttackStats.DamageKind, CombatElement.None, DuelRecordHitMark.Hit, reflected,
-            targetDowned: wasAttackerAlive && !CombatDamageSettlement.IsTargetAlive(context.Encounter, context.Attacker));
+            CombatDamageKind.Physical, CombatElement.None, DuelRecordHitMark.Hit, reflected,
+            targetDowned: !CombatDamageSettlement.IsTargetAlive(context.Encounter, context.Attacker));
         context.Emit(new CombatEvent(context.AtSeconds, context.Target.Id, context.Attacker.Id,
-            reflected, true, context.AttackStats.DamageKind, context.Attacker.Hitpoints)
+            reflected, true, CombatDamageKind.Physical, context.Attacker.Hitpoints)
         {
             AttackerManapointsAfter = context.Target.Manapoints,
             TargetManapointsAfter = context.Attacker.Manapoints,

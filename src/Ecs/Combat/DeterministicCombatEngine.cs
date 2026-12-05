@@ -213,7 +213,7 @@ public static class DeterministicCombatEngine
     /// 第一层大类抗性重击阻尼平方减伤（总纲 §7.7.1，A1 k=4）：
     /// 常规段 D≤0.25R 与原平方公式逐位一致，高额段 R_eff=2√(D×R)。
     /// </summary>
-    private static double ApplyCategoryResistance(double rawDamage, double resistance, double resistanceScale)
+    internal static double ApplyCategoryResistance(double rawDamage, double resistance, double resistanceScale)
     {
         if (rawDamage <= 0) return 0;
         var baseResistance = resistance * resistanceScale + 1;

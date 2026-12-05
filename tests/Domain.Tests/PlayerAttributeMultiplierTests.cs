@@ -150,7 +150,7 @@ public sealed class PlayerAttributeMultiplierTests
         // 其余 6 件稀有特殊装备专属通道同步验证
         Assert.Equal(baseAttrs.CriticalDamagePoints + 30.0, resolved.CriticalDamagePoints, precision: 6);
         Assert.Equal(baseAttrs.DropBonusPoints + 5.0, resolved.DropBonusPoints, precision: 6);
-        Assert.Equal(baseAttrs.Effects.DamageReflectPoints + 15.0, resolved.Effects.DamageReflectPoints, precision: 6);
+        Assert.Equal(baseAttrs.Effects.DamageReflectPoints + 10.5, resolved.Effects.DamageReflectPoints, precision: 6);
         Assert.Equal(baseAttrs.DamageAbsorptionPoints + 8.0, resolved.DamageAbsorptionPoints, precision: 6);
         Assert.Equal(baseAttrs.ActionSpeedPoints + 10.0, resolved.ActionSpeedPoints, precision: 6);
         // 行动速度仅影响战斗内动作/吟唱读条，不得渗入寻怪速度通道

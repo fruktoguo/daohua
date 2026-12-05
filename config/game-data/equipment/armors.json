@@ -537,7 +537,7 @@
       "maxHitpoints": 11,
       "physicalDamageReductionPoints": 2,
       "threatBonusPoints": 180,
-      "damageReflectPoints": 15
+      "damageReflectPoints": 10.5
     },
     "enhanceProtectionItems": [
       "item.ape-heart"
@@ -715,7 +715,7 @@
     "flatStats": {
       "maxHitpoints": 26,
       "physicalArmor": 20,
-      "damageReflectPoints": 14,
+      "damageReflectPoints": 9.8,
       "physicalDamageReductionPoints": 2,
       "threatBonusPoints": 200,
       "threatOnTakenPoints": 80
@@ -975,7 +975,7 @@
     "flatStats": {
       "maxHitpoints": 16,
       "physicalArmor": 12,
-      "damageReflectPoints": 8,
+      "damageReflectPoints": 5.6,
       "physicalDamageReductionPoints": 2,
       "threatBonusPoints": 140
     },
