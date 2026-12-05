@@ -20,6 +20,67 @@ public sealed class SkillTriggerEvaluatorTests
         => new(maxHp, 10, 10, 2.0) { MaxManapoints = maxMana };
 
     [Fact]
+    public void TriggerBuffCatalog_FollowsActualGrantsAndSynthesizedIds()
+    {
+        var data = GameDataCatalog.Parse(["""
+            [
+              {
+                "id":"ability.trigger-test", "name":"测试技能", "category":"spell",
+                "damageRatio":1, "cooldownMilliseconds":1000,
+                "onHitBuff":{"buffId":"buff.overridden","durationSeconds":3},
+                "onHitBuffs":[{"name":"技能附加状态","durationSeconds":3}]
+              },
+              {
+                "id":"ability.trigger-test-heal", "name":"测试治疗", "category":"spell", "targetType":"self",
+                "effectType":"heal", "flatHealing":1, "cooldownMilliseconds":1000,
+                "buff":{"buffId":"buff.unreachable-heal","durationSeconds":3}
+              },
+              {
+                "id":"item.trigger-test-talisman", "name":"测试符",
+                "consumable":{"usableInActionTypes":["combat"],"strike":{
+                  "manaCostRatio":0.1,"flatDamage":1,"onHitBuff":{"name":"符箓附加状态","durationSeconds":3}
+                }}
+              },
+              {
+                "id":"item.trigger-test-pill", "name":"测试丹",
+                "consumable":{"usableInActionTypes":["combat"],"buffs":[
+                  {"buffId":"buff.trigger-test-pill","name":"测试丹·增益","durationSeconds":3}
+                ]}
+              }
+            ]
+            """u8.ToArray()]);
+
+        Assert.Equal("技能附加状态", data.TriggerBuffs["ability-buff:ability.trigger-test"]);
+        Assert.Equal("符箓附加状态", data.TriggerBuffs["ability-buff:item.trigger-test-talisman"]);
+        Assert.Equal("测试丹·增益", data.TriggerBuffs["buff.trigger-test-pill"]);
+        Assert.DoesNotContain("buff.overridden", data.TriggerBuffIds);
+        Assert.DoesNotContain("buff.unreachable-heal", data.TriggerBuffIds);
+
+        var embedded = GameDataCatalog.LoadEmbedded();
+        Assert.Equal("玄元丹·固元", embedded.TriggerBuffs["buff.xuanyuan"]);
+        Assert.Equal("培元丹·归海", embedded.TriggerBuffs["buff.peiyuan"]);
+        Assert.DoesNotContain("item.jiuzhuan-pill", embedded.TriggerBuffIds);
+    }
+
+    [Fact]
+    public void MonsterSkillSlots_RejectInternalAbilityWithReservedShieldId()
+    {
+        var embedded = GameDataCatalog.LoadEmbedded();
+        var error = Assert.Throws<Domain.Common.DomainException>(() => new GameDataCatalog(
+            "test", "vocabulary", ActionCatalog.Default,
+            monsters: new Dictionary<string, JsonElement>
+            {
+                ["enemy.test"] = Json("""{"skills":[{"abilityId":"ability.test-internal"}]}""")
+            },
+            baseAttributes: embedded.BaseAttributes, expectedAttributes: embedded.ExpectedAttributes,
+            abilities: new Dictionary<string, JsonElement>
+            {
+                ["ability.test-internal"] = Json("""{"discipline":"internal","buff":{"buffId":"status.shield"}}""")
+            }));
+        Assert.Contains("不能将内功", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void BattleElapsedSeconds_EvaluatesCorrectly()
     {
         var caster = new CombatantState("player", CreateStats());

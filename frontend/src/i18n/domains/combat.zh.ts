@@ -629,6 +629,9 @@ export const combatZh = {
       conditionLabel: '判断属性',
       comparatorLabel: '比较方式',
       buffLabel: '具体状态',
+      searchBuff: '搜索状态',
+      noMatchingOptions: '无匹配结果',
+      shieldPresence: '有护盾为 1 层，无护盾为 0 层',
       selectBuff: '选择状态',
       unspecifiedBuff: '指定状态',
       threshold: '阈值',
@@ -678,6 +681,7 @@ export const combatZh = {
         buffStacks: '指定状态/Buff的叠加层数',
       },
       buff: {
+        'status.shield': '护盾',
         'spirit-tea': '凝神茶',
         'fire-talisman': '赤焰符',
         'qi-gathering': '引气',

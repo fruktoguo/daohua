@@ -105,6 +105,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
   const items = useGameStore(state => state.items)
   const equipmentCatalog = useGameStore(state => state.equipment)
   const abilities = useGameStore(state => state.abilities)
+  const triggerBuffs = useGameStore(state => state.triggerBuffs)
 
   const [internalSubTab, setInternalSubTab] = useState<SubTabKey>('profile')
   const subTab = controlledSubTab ?? internalSubTab
@@ -212,8 +213,10 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
     const mode = triggerMode(dict, key)
     if (mode === 'none') return t('combat.simulator.triggerNone')
     const list = resolveActiveTriggers(kind, key)
-    return list.length > 0 ? list.map(describeCombatTrigger).join(' · ') : t('combat.simulator.triggerDefault')
-  }, [abilityTriggers, consumableTriggers, resolveActiveTriggers, t, triggerMode])
+    return list.length > 0
+      ? list.map(trigger => describeCombatTrigger(trigger, triggerBuffs.find(buff => buff.buffId === trigger.buffId)?.name)).join(' · ')
+      : t('combat.simulator.triggerDefault')
+  }, [abilityTriggers, consumableTriggers, resolveActiveTriggers, t, triggerBuffs, triggerMode])
 
   const saveTrigger = (target: NonNullable<TriggerTarget>, triggers: CombatTrigger[] | null) => {
     const dict = target.kind === 'ability' ? { ...abilityTriggers } : { ...consumableTriggers }

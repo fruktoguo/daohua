@@ -62,6 +62,8 @@ public readonly struct SlotWakeMask
     public BattleFact Facts { get; init; }
     /// <summary>施放方单位位于 Enemies 数组（敌方单位施放技能时为 true）。</summary>
     public bool SelfInEnemies { get; init; }
+    /// <summary>技能起手可能早于同刻事实增量折叠，此槽的判定必须读取实时状态。</summary>
+    public bool RequiresLiveSkillCheck { get; init; }
 
     /// <summary>全量订阅：永不跳过判定（未知条件/未接入追踪路径的兜底）。</summary>
     public static SlotWakeMask Full { get; } = new()
@@ -89,6 +91,7 @@ public readonly struct SlotWakeMask
         EnemySide = EnemySide | other.EnemySide,
         Facts = Facts | other.Facts,
         SelfInEnemies = SelfInEnemies,
+        RequiresLiveSkillCheck = RequiresLiveSkillCheck || other.RequiresLiveSkillCheck,
     };
 
     /// <summary>
@@ -189,6 +192,9 @@ public static class TriggerWakePlanner
             };
         }
 
+        // 护盾状态读取余额，沿事实追踪器已有的气血通道唤醒，不依赖 Buff 列表或外部层数。
+        var isShieldStatus = condition == "buff-stacks"
+            && JsonRead.Text(trigger, "buffId") == SkillTriggerEvaluator.ShieldStatusId;
         // 单体条件通道：数值条件读可变输入；身份/控制类为静态/恒零，无订阅位。
         var condCh = condition switch
         {
@@ -196,7 +202,7 @@ public static class TriggerWakePlanner
             "current-hp-percentage" or "missing-hp-percentage" => UnitChannel.Hp | UnitChannel.Stats,
             "current-mana" or "missing-mana" => UnitChannel.Mana | UnitChannel.Stats,
             "current-mana-percentage" or "missing-mana-percentage" => UnitChannel.Mana | UnitChannel.Stats,
-            "buff-stacks" => UnitChannel.Buff,
+            "buff-stacks" => isShieldStatus ? UnitChannel.Hp : UnitChannel.Buff,
             "is-player" or "is-elite" or "is-boss" or "is-summon"
                 or "stun-status" or "blind-status" or "silence-status" => UnitChannel.None,
             _ => (UnitChannel)0xFF,
@@ -220,6 +226,7 @@ public static class TriggerWakePlanner
             _ => SlotWakeMask.Full,
         };
         // buff-stacks 的外部层数视图（宿主注入委托）不可 diff：以外部事实位兜底唤醒。
+        if (isShieldStatus) return mask with { RequiresLiveSkillCheck = true };
         if (condition == "buff-stacks")
             mask = mask.Union(new SlotWakeMask { Facts = BattleFact.External });
         return mask;

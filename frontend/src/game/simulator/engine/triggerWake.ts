@@ -1,5 +1,6 @@
 // 触发条件订阅掩码与边界事实追踪（严格对应 Domain.Combat.TriggerWake / CombatFactTracker）
 
+import { SHIELD_STATUS_ID } from '../../triggerStates.ts'
 import type { CombatantState, CombatEncounterState } from './combatModels.ts'
 import { BATTLE_LIFETIME_SECONDS, type CombatantStats } from './rules.ts'
 import type { TriggerConditionJson } from './types.ts'
@@ -32,6 +33,7 @@ export interface SlotWakeMask {
   readonly enemySide: number
   readonly facts: number
   readonly selfInEnemies: boolean
+  readonly requiresLiveSkillCheck: boolean
 }
 
 export const EMPTY_WAKE_MASK: SlotWakeMask = {
@@ -40,6 +42,7 @@ export const EMPTY_WAKE_MASK: SlotWakeMask = {
   enemySide: 0,
   facts: 0,
   selfInEnemies: false,
+  requiresLiveSkillCheck: false,
 }
 
 export const FULL_WAKE_MASK: SlotWakeMask = {
@@ -48,6 +51,7 @@ export const FULL_WAKE_MASK: SlotWakeMask = {
   enemySide: UnitChannel.All,
   facts: BattleFact.All,
   selfInEnemies: false,
+  requiresLiveSkillCheck: false,
 }
 
 export interface CombatFactDelta {
@@ -73,6 +77,7 @@ export function unionWakeMask(a: SlotWakeMask, b: SlotWakeMask): SlotWakeMask {
     enemySide: a.enemySide | b.enemySide,
     facts: a.facts | b.facts,
     selfInEnemies: a.selfInEnemies || b.selfInEnemies,
+    requiresLiveSkillCheck: a.requiresLiveSkillCheck || b.requiresLiveSkillCheck,
   }
 }
 
@@ -114,6 +119,7 @@ export function resolveTriggerListWakeMask(
 function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: boolean): SlotWakeMask {
   const dependency = typeof trigger.dependency === 'string' ? trigger.dependency : ''
   const condition = typeof trigger.condition === 'string' ? trigger.condition : ''
+  const isShieldStatus = condition === 'buff-stacks' && trigger.buffId === SHIELD_STATUS_ID
   const opponentSideIsAllies = selfInEnemies
 
   if (dependency === 'battle') {
@@ -160,7 +166,7 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
   ) {
     condCh = UnitChannel.Mana | UnitChannel.Stats
   } else if (condition === 'buff-stacks') {
-    condCh = UnitChannel.Buff
+    condCh = isShieldStatus ? UnitChannel.Hp : UnitChannel.Buff
   } else if (
     condition === 'is-player' ||
     condition === 'is-elite' ||
@@ -197,6 +203,7 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
     return { ...FULL_WAKE_MASK, selfInEnemies }
   }
 
+  if (isShieldStatus) return { ...baseMask, requiresLiveSkillCheck: true }
   if (condition === 'buff-stacks') {
     baseMask = unionWakeMask(baseMask, { ...EMPTY_WAKE_MASK, facts: BattleFact.External })
   }
@@ -259,9 +266,8 @@ function diffUnitList(
       ch = 0xff
     } else {
       if (prev.stats !== snap.stats) ch |= UnitChannel.Stats | UnitChannel.Hp | UnitChannel.Mana
-      if (prev.hp !== snap.hp) ch |= UnitChannel.Hp
+      if (prev.hp !== snap.hp || prev.shield !== snap.shield) ch |= UnitChannel.Hp
       if (prev.mana !== snap.mana) ch |= UnitChannel.Mana
-      if (prev.shield !== snap.shield) ch |= UnitChannel.Hp | UnitChannel.Buff
       if (prev.alive !== snap.alive) ch |= UnitChannel.Alive | UnitChannel.Hp
       if (prev.threat !== snap.threat) ch |= UnitChannel.Threat
       if (
@@ -355,11 +361,11 @@ function foldSide(
     for (let s = 0; s < pending.length; s++) {
       const p = pending[s]
       pending[s] = {
+        ...p,
         self: p.self | dSelf,
         allySide: p.allySide | allyUnion,
         enemySide: p.enemySide | enemyUnion,
         facts: p.facts | facts,
-        selfInEnemies: p.selfInEnemies,
       }
     }
   }

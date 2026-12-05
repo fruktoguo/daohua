@@ -365,7 +365,7 @@
   - 功法自动施放触发条件的编辑与配置弹窗（支持自身/目标/友方与敌方单体及集合对象依赖，气血/真元比例或固定阈值条件，群体存活/阵亡数量聚合条件，生效/未生效状态比较，`equal` 浮点等值比较；条数上限与 Buff 词表均由服务端下发） -> `CombatTriggerEditor`
   - **两条独立存储通道，不可混用**：功法条件走 `combat.abilityTriggers`（`abilityId → CombatTrigger[]`），消耗品条件走 `combat.consumableTriggers`（`itemId → CombatTrigger[]`）。前者键必须是已习得功法，写消耗品 ID 会被服务端以「功法未习得」拒绝，故消耗品条件必须走后者。
   - **条件列表三态语义**：键**缺失** = 未配置（回退配表 `defaultTriggers` / `consumable.triggers` 出厂默认）；键存在且为 **空数组** = 玩家显式选择「无条件恒可用」，不回退默认；键存在且非空 = AND 约束。因此「清空全部」写入空数组而非删除键，命令层不得把空数组折叠为键缺失。消耗品与功法同构。
-  - **Buff 词表与规约常量均来自服务端**：`buff-stacks` 的可选 Buff 取自 `GET /api/v1/catalog/buffs`（服务端从消耗品 `consumable.buffs[]`、功法 `buff.buffId` 或合成 `ability-buff:<id>`、行动产出 Buff、特质注入 Buff 派生），条数上限与 `equal` 容差取自 `GET /api/v1/catalog/triggers`；前端**禁止**硬编码 Buff 列表与上限，引用配表中不存在的 Buff 会被服务端在命令期拒绝（该条件层数恒 0，属死配置）。
+  - **状态目录与搜索**：`buff-stacks` 的可选状态取自 `GET /api/v1/catalog/buffs`，在「具体状态」下拉按名称或标识筛选；护盾也在此选择。生效来源与判断值见[总纲 §7.8.3](../design/总纲/07-战斗数值与内视规约.md#783-出手决策顺序与使用条件触发判定)；条数上限与 `equal` 容差取自 `GET /api/v1/catalog/triggers`。前端不另写候选列表或上限。
   - **触发条件跟随功法 ID 而非槽位**：`combat.abilityTriggers` 中的功法条件在卸下再装配、跨槽位移动同一功法时保留；已学功法目录瓦片与装配槽位均可打开同一功法维度的编辑器，编辑器标题用功法名。槽位字段 `CombatAbilitySlot` 不携带 `triggers`。消耗品条件同理按物品 ID 挂接，不随槽位走。
   - **未展开时 Hover 浮现与展开时弹窗大按钮接管互斥机制**：
     - **未展开选择时**：瓦片（功法槽、已学功法、战斗详情消耗品槽）鼠标 hover/focus-within 时从上缘/下缘外侧浮现暗金微光条件胶囊（11px 字号、3px 9px 内边距、`::before` 扩充 34px×60px 连续热区防滑脱）；

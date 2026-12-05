@@ -4833,6 +4833,32 @@ input[type="checkbox"] {
   gap: 2px;
 }
 
+.combat-trigger-dropdown.is-searchable {
+  display: flex;
+  flex-direction: column;
+  min-width: min(210px, calc(100vw - 32px));
+  overflow: hidden;
+}
+
+.combat-trigger-dropdown.is-searchable .combat-trigger-dropdown-options {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.combat-trigger-dropdown-search {
+  flex: none;
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 4px 8px;
+  font-size: var(--text-sm);
+}
+
+.combat-trigger-dropdown-empty {
+  padding: 6px 8px;
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+}
+
 .combat-trigger-dropdown-item {
   display: flex;
   flex-direction: column;

@@ -2378,6 +2378,7 @@ combat.trigger.buff.shenxing,神行,Swift Stride
 combat.trigger.buff.shibukedang,势不可挡,Unstoppable
 combat.trigger.buff.shunqi,顺气丸,Qi-Soothing Pill
 combat.trigger.buff.spirit-tea,凝神茶,Mind-Calming Tea
+combat.trigger.buff.status.shield,护盾,Shield
 combat.trigger.buff.sui-gang,碎罡,Astral Shatter
 combat.trigger.buff.taunt,嘲讽,Taunt
 combat.trigger.buff.tiangang,天罡,Celestial Astral
@@ -2397,13 +2398,16 @@ combat.trigger.comparatorLabel,比较方式,Comparator
 combat.trigger.conditionLabel,判断属性,Property
 combat.trigger.dependencyLabel,观察对象,Subject
 combat.trigger.indexLabel,条件 {n},Condition {n}
+combat.trigger.noMatchingOptions,无匹配结果,No matching results
 combat.trigger.pointUnit,点,pts
 combat.trigger.removeAria,删除条件 {n},Remove condition {n}
 combat.trigger.resetDefault,重置为默认,Reset to Default
 combat.trigger.ruleOverview,规则总览,Rule Overview
 combat.trigger.save,保存条件,Save Conditions
+combat.trigger.searchBuff,搜索状态,Search statuses
 combat.trigger.secondUnit,秒,s
 combat.trigger.selectBuff,选择状态,Select Status
+combat.trigger.shieldPresence,有护盾为 1 层，无护盾为 0 层,"1 with a shield, 0 without one"
 combat.trigger.subtitle.aliveCount,集合中的存活成员数量,Number of living members in the set
 combat.trigger.subtitle.allies,我方队伍/同盟全体单位构成的集合,Set of all allied party/coalition units
 combat.trigger.subtitle.allyHighestHp,友方队伍中生命值最高的成员,Allied party member with the highest HP

@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FloatingPopover } from './FloatingPopover'
 import { Modal } from './Modal'
-import { describeCombatTrigger, formatNumber, resolveTriggerBuffName } from '../game/format'
+import { describeCombatTrigger, formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
+import { SHIELD_STATUS_ID } from '../game/triggerStates'
 import { DEFAULT_TRIGGER_SPEC, type CombatTrigger, type CombatTriggerDependency, type CombatTriggerCondition, type CombatTriggerComparator } from '../game/types'
 import { useT } from '../i18n'
 
@@ -38,34 +39,92 @@ function TriggerSelectField({
   options,
   onSelect,
   className = '',
+  searchLabel,
 }: {
   label: string
   value: string
   options: readonly TriggerSelectOption[]
   onSelect: (value: string) => void
   className?: string
+  searchLabel?: string
 }): React.JSX.Element {
+  const t = useT()
   const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const selected = options.find(option => option.id === value)
+  const keyword = query.trim().toLowerCase()
+  const visibleOptions = keyword
+    ? options.filter(option => option.label.toLowerCase().includes(keyword) || option.id.toLowerCase().includes(keyword))
+    : options
+  const closeToAnchor = () => {
+    setOpen(false)
+    buttonRef.current?.focus({ preventScroll: true })
+  }
+  const handleSearchEscape = (event: React.KeyboardEvent) => {
+    if (event.key !== 'Escape') return
+    event.stopPropagation()
+    if (event.nativeEvent.isComposing) return
+    event.preventDefault()
+    closeToAnchor()
+  }
+  const handleDropdownKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    handleSearchEscape(event)
+    if (event.key !== 'Tab') return
+    const first = searchRef.current
+    if (!first) return
+    const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+    const end = buttons[buttons.length - 1] ?? first
+    if (event.shiftKey ? event.target === first : event.target === end) {
+      event.preventDefault()
+      const next = event.shiftKey ? end : first
+      next.focus()
+    }
+  }
 
   return (
     <div className={`combat-trigger-field ${className}`.trim()}>
       <FloatingPopover
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={next => {
+          setOpen(next)
+          if (next) setQuery('')
+        }}
         trigger="click"
         placement="bottom-start"
         gap={4}
         displayContents
         className="combat-trigger-popover"
         interactive
-        closeOnContentClick
-        closeOnEsc
+        closeOnContentClick={!searchLabel}
+        closeOnEsc={!searchLabel}
         content={
-          <div className="combat-trigger-dropdown" role="listbox" aria-label={label}>
+          <div
+            aria-label={searchLabel ? label : undefined}
+            className={`combat-trigger-dropdown${searchLabel ? ' is-searchable' : ''}`}
+            onKeyDown={searchLabel ? handleDropdownKeyDown : undefined}
+            role={searchLabel ? 'dialog' : undefined}
+          >
             <div className="combat-trigger-dropdown-title">{label}</div>
-            <div className="combat-trigger-dropdown-options">
-              {options.map(option => (
+            {searchLabel && (
+              <input
+                aria-label={searchLabel}
+                autoComplete="off"
+                autoFocus
+                className="combat-trigger-dropdown-search"
+                onChange={event => setQuery(event.target.value)}
+                placeholder={searchLabel}
+                ref={searchRef}
+                type="search"
+                value={query}
+              />
+            )}
+            {searchLabel && visibleOptions.length === 0 && (
+              <span className="combat-trigger-dropdown-empty" role="status">{t('combat.trigger.noMatchingOptions')}</span>
+            )}
+            <div className="combat-trigger-dropdown-options" role="listbox" aria-label={label}>
+              {visibleOptions.map(option => (
                 <button
                   key={option.id}
                   type="button"
@@ -75,7 +134,7 @@ function TriggerSelectField({
                   className={`combat-trigger-dropdown-item${option.id === value ? ' is-selected' : ''}`}
                   onClick={() => {
                     onSelect(option.id)
-                    setOpen(false)
+                    closeToAnchor()
                   }}
                 >
                   <span className="combat-trigger-item-label">{option.label}</span>
@@ -89,9 +148,11 @@ function TriggerSelectField({
         }
       >
         <button
+          ref={buttonRef}
+          onKeyDown={searchLabel && open ? handleSearchEscape : undefined}
           type="button"
           className={`combat-trigger-field-btn${open ? ' is-active' : ''}`}
-          aria-haspopup="listbox"
+          aria-haspopup={searchLabel ? 'dialog' : 'listbox'}
           aria-expanded={open}
           aria-label={label}
         >
@@ -227,6 +288,11 @@ export function CombatTriggerEditor({
   const triggerSpec = useGameStore(state => state.triggerSpec ?? DEFAULT_TRIGGER_SPEC)
   const triggerBuffs = useGameStore(state => state.triggerBuffs)
   const maxTriggers = triggerSpec.maxTriggersPerList
+  const buffOptions = useMemo(() => triggerBuffs.map(buff => ({
+    id: buff.buffId,
+    label: buff.name,
+    subtitle: buff.buffId === SHIELD_STATUS_ID ? t('combat.trigger.shieldPresence') : undefined,
+  })), [t, triggerBuffs])
 
   const initialTriggersRef = useRef(initialTriggers)
   initialTriggersRef.current = initialTriggers
@@ -292,9 +358,10 @@ export function CombatTriggerEditor({
   }
 
   // 格式化当前条件的自然语言总结文本
-  const summary = useMemo(() => (
-    triggers.map(trigger => describeCombatTrigger(trigger)).join(t('combat.trigger.summarySeparator'))
-  ), [t, triggers])
+  const ruleDescriptions = useMemo(() => triggers.map(trigger => describeCombatTrigger(
+    trigger, buffOptions.find(buff => buff.id === trigger.buffId)?.label,
+  )), [buffOptions, triggers])
+  const summary = ruleDescriptions.join(t('combat.trigger.summarySeparator'))
 
   return (
     <Modal open={open} labelledBy={titleId} onClose={onClose} size="large" className="combat-trigger-modal">
@@ -412,8 +479,8 @@ export function CombatTriggerEditor({
                   <span className="combat-trigger-index">
                     {t('combat.trigger.indexLabel', { n: formatNumber(index + 1) })}
                   </span>
-                  <span className="combat-trigger-preview" title={describeCombatTrigger(trigger)}>
-                    {describeCombatTrigger(trigger)}
+                  <span className="combat-trigger-preview" title={ruleDescriptions[index]}>
+                    {ruleDescriptions[index]}
                   </span>
                   <button
                     aria-label={t('combat.trigger.removeAria', { n: formatNumber(index + 1) })}
@@ -451,13 +518,8 @@ export function CombatTriggerEditor({
                       className="combat-trigger-field--buff"
                       label={t('combat.trigger.buffLabel')}
                       onSelect={value => updateTrigger(index, { buffId: value || null })}
-                      options={triggerBuffs.map(buff => {
-                        const localized = resolveTriggerBuffName(buff.buffId)
-                        return {
-                          id: buff.buffId,
-                          label: localized !== buff.buffId ? localized : buff.name,
-                        }
-                      })}
+                      options={buffOptions}
+                      searchLabel={t('combat.trigger.searchBuff')}
                       value={trigger.buffId ?? defaultBuffId ?? ''}
                     />
                   )}

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DaoHua.Ecs.Systems;
 using Domain.Combat;
 using Domain.Common;
 using Xunit;
@@ -128,6 +129,61 @@ public sealed class TriggerWakeTests
         Assert.True(mask.WakesOn(threatDelta, 0));
         Assert.False(mask.WakesOn(manaDelta, 0));
         Assert.True((mask.Facts & BattleFact.EnemyList) != 0);
+    }
+
+    [Fact]
+    public void LiveShieldState_WakesOnGainAndBreakWithoutABuffChange()
+    {
+        var stats = CombatantStats.Create(1_000, 50, 10, 1);
+        var encounter = CombatEncounterState.CreateAllied("wake.shield", 51,
+            [new CombatantTemplate(stats)], 0, [new CombatantTemplate(stats)]);
+        var target = encounter.Enemies[0];
+        var tracker = new CombatFactTracker(encounter);
+        var shield = Trigger("target-enemy", "buff-stacks", "greater-than", buffId: "status.shield");
+        var shieldMask = TriggerWakePlanner.ResolveMask([shield], false);
+        var buffMask = TriggerWakePlanner.ResolveMask([Trigger("target-enemy", "buff-stacks", buffId: "buff.xuanyuan")], false);
+        bool IsMatch() => SkillTriggerEvaluator.MatchesAll([shield], encounter.Player, target, encounter.PlayerAllies, encounter.Enemies);
+
+        Assert.False(IsMatch());
+        target.Shield = 25;
+        var gained = tracker.Advance(encounter);
+        Assert.True(shieldMask.WakesOn(gained, 0));
+        Assert.False(buffMask.WakesOn(gained, 0));
+        Assert.True(IsMatch());
+        Assert.Empty(target.Buffs);
+
+        target.Shield = 0;
+        Assert.True(shieldMask.WakesOn(tracker.Advance(encounter), 0));
+        Assert.False(IsMatch());
+    }
+
+    [Theory]
+    [InlineData(0, 25, 1)]
+    [InlineData(25, 0, 0)]
+    public void ShieldCondition_SkillDecisionReadsSameBoundaryValueBeforeWakeFold(
+        double initialShield, double settledShield, double requiredPresence)
+    {
+        var stats = CombatantStats.Create(1_000, 50, 10, 1);
+        var ability = JsonSerializer.SerializeToElement(new { id = "ability.test", castMilliseconds = 1000 });
+        var trigger = JsonSerializer.SerializeToElement(new
+        {
+            dependency = "target-enemy", condition = "buff-stacks", comparator = "equal",
+            buffId = "status.shield", value = requiredPresence
+        });
+        var slot = new SkillSlot(ability, 1, [trigger]);
+        var encounter = CombatEncounterState.CreateAllied("wake.shield.decision", 51,
+            [new CombatantTemplate(stats, [slot])], 0, [new CombatantTemplate(stats)]);
+        var caster = encounter.Player;
+        var target = encounter.Enemies[0];
+        target.Shield = initialShield;
+        _ = new CombatFactTracker(encounter);
+        CombatActSystem.DecideNextAction(encounter, caster, encounter.PlayerAllies, encounter.Enemies, target);
+        Assert.Equal(-1, caster.PendingSkillIndex);
+
+        // 结算已更新盾值，但同刻的边界收尾还没有折叠事实增量。
+        target.Shield = settledShield;
+        CombatActSystem.DecideNextAction(encounter, caster, encounter.PlayerAllies, encounter.Enemies, target);
+        Assert.Equal(0, caster.PendingSkillIndex);
     }
 
     /// <summary>敌方施放方的订阅位折算到遭遇绝对侧：enemy caster 的 ally 依赖落在 EnemySide。</summary>

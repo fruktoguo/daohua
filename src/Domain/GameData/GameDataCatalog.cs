@@ -693,10 +693,7 @@ public sealed class GameDataCatalog
     public IReadOnlyDictionary<string, DungeonDefinition> Dungeons { get; }
 
     /// <summary>
-    /// 触发条件可引用的 Buff 标识 → 显示名派生表：从当前配表枚举实际可被授予的 Buff——
-    /// 消耗品 <c>consumable.buffs[].buffId</c>、功法 <c>buff.buffId</c>（缺省时引擎合成
-    /// <c>ability-buff:&lt;abilityId&gt;</c>）、行动产出 Buff <c>yields[].buff.buffId</c> 与特质注入 Buff。
-    /// 条件编辑器只能从这里取项，杜绝引用配表中不存在、层数恒为 0 的静默死配置。
+    /// 触发条件可引用的状态标识 → 显示名：从实际授予的配表 Buff、固有机制 Buff 与护盾余额状态派生。
     /// </summary>
     public IReadOnlyDictionary<string, string> TriggerBuffs { get; }
 
@@ -717,8 +714,11 @@ public sealed class GameDataCatalog
             buffs.TryAdd(buffId, string.IsNullOrWhiteSpace(name) ? buffId : name);
         }
 
-        // 消耗品战内 Buff：与求值路径读取的同一来源（原始配表 consumable.buffs 及 strike.onHitBuff）。
-        foreach (var raw in rawItems.Values)
+        void AddGranted(JsonElement buff, string sourceId, string? sourceName)
+            => Add(CombatBuffSpec.ResolveGrantedId(buff, sourceId), JsonRead.Text(buff, "name") ?? sourceName);
+
+        // 消耗品直接 Buff 读取配表标识；命中附加经技能授予通道，允许合成标识。
+        foreach (var (itemId, raw) in rawItems)
         {
             if (!raw.TryGetProperty("consumable", out var consumable)
                 || consumable.ValueKind != JsonValueKind.Object) continue;
@@ -730,29 +730,32 @@ public sealed class GameDataCatalog
             if (consumable.TryGetProperty("strike", out var strikeEl) && strikeEl.ValueKind == JsonValueKind.Object
                 && strikeEl.TryGetProperty("onHitBuff", out var strikeBuff) && strikeBuff.ValueKind == JsonValueKind.Object)
             {
-                Add(JsonRead.Text(strikeBuff, "buffId"), JsonRead.Text(strikeBuff, "name"));
+                AddGranted(strikeBuff, itemId, JsonRead.Text(raw, "name"));
             }
         }
-        // 功法战内 Buff：显式 buffId 优先，缺省走引擎合成的 ability-buff:<abilityId>。
-        // 同时扫描主 Buff（buff/buffs[]）、命中附加（onHitBuff/onHitBuffs[]）、自我增益（selfBuff/selfBuffs[]）与引导受击增益（channelingAttackedBuff）。
-        string[] abilitySingleBuffKeys = ["buff", "onHitBuff", "selfBuff", "channelingAttackedBuff"];
-        string[] abilityArrayBuffKeys = ["buffs", "onHitBuffs", "selfBuffs"];
+        // 妖兽也从同一技能目录取规格；内功不进入施放序列。
         foreach (var (abilityId, ability) in abilities)
         {
+            if (JsonRead.Text(ability, "discipline") == "internal") continue;
             var abilityName = JsonRead.Text(ability, "name");
-            foreach (var key in abilityArrayBuffKeys)
+            if (ability.TryGetProperty("channelingAttackedBuff", out var channeling) && channeling.ValueKind == JsonValueKind.Object)
+                AddGranted(channeling, abilityId, abilityName);
+            // 吟唱受击在施放前结算；确定走治疗分支的技能完成时则不会再授予各组 Buff。
+            if (JsonRead.Text(ability, "effectType") == "heal"
+                || JsonRead.Number(ability, "flatHealing") > 0 && JsonRead.Number(ability, "healingRatio") >= 0) continue;
+            var onHit = CombatBuffSpec.ReadAbilityGroup(ability, "onHitBuff", "onHitBuffs");
+            var hasOffensivePayload = onHit.Count > 0
+                || JsonRead.Number(ability, "damageRatio") + JsonRead.Number(ability, "flatDamage")
+                    + JsonRead.Number(ability, "maxHpDamageRatio") + JsonRead.Number(ability, "shieldDamageRatio") > 0
+                || JsonRead.Number(ability, "ranhunBaseStacks") > 0 || JsonRead.Number(ability, "ranhunSpellAttackRatio") > 0;
+            if (CombatBuffSpec.UsesSupportBranch(JsonRead.Text(ability, "targetType"), hasOffensivePayload))
             {
-                if (!ability.TryGetProperty(key, out var buffArray) || buffArray.ValueKind != JsonValueKind.Array) continue;
-                foreach (var entry in buffArray.EnumerateArray())
-                    if (entry.ValueKind == JsonValueKind.Object)
-                        Add(JsonRead.Text(entry, "buffId") ?? $"ability-buff:{abilityId}",
-                            JsonRead.Text(entry, "name") ?? abilityName);
+                foreach (var buff in CombatBuffSpec.ReadAbilityGroup(ability)) AddGranted(buff, abilityId, abilityName);
             }
-            foreach (var key in abilitySingleBuffKeys)
+            else
             {
-                if (!ability.TryGetProperty(key, out var buff) || buff.ValueKind != JsonValueKind.Object) continue;
-                Add(JsonRead.Text(buff, "buffId") ?? $"ability-buff:{abilityId}",
-                    JsonRead.Text(buff, "name") ?? abilityName);
+                foreach (var buff in onHit) AddGranted(buff, abilityId, abilityName);
+                foreach (var buff in CombatBuffSpec.ReadAbilityGroup(ability, "selfBuff", "selfBuffs")) AddGranted(buff, abilityId, abilityName);
             }
         }
         // 行动产出 Buff（打坐/历练授予的长效增益）。
@@ -769,11 +772,12 @@ public sealed class GameDataCatalog
         Add(Combat.CombatTraitRules.RanhunBuffId, "燃烧");
         Add(Combat.CombatTraitRules.YixingBuffId, "移形");
         Add(Combat.CombatTraitRules.JianyiBuffId, "剑意");
-        Add(Combat.CombatTraitRules.TiangangBuffId, "天罡");
-        Add(Combat.CombatTraitRules.ShenxingBuffId, "神行");
         Add(Combat.CombatEquipmentRules.JianjueBuffId, "坚决");
         Add(Combat.CombatEquipmentRules.CantianJueyiBuffId, "参天决意");
         Add(Combat.CombatEquipmentRules.TianshuBuffId, "天枢");
+        // 保留词观察护盾资源，不能被真实 Buff 占用。
+        if (!buffs.TryAdd(SkillTriggerEvaluator.ShieldStatusId, "护盾"))
+            throw new DomainException(DomainErrorCode.InvalidArgument, $"状态标识 {SkillTriggerEvaluator.ShieldStatusId} 为护盾保留。");
         return buffs;
     }
 
@@ -1465,6 +1469,8 @@ public sealed class GameDataCatalog
             var abilityId = JsonRead.Text(skill, "abilityId", "");
             if (!abilities.TryGetValue(abilityId, out var ability))
                 throw new DomainException(DomainErrorCode.NotFound, $"怪物 {id} 引用了不存在的技能 {abilityId}。");
+            if (JsonRead.Text(ability, "discipline") == "internal")
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"怪物 {id} 不能将内功 {abilityId} 装入施放槽。");
             // 触发门槛解析顺序：槽位 triggers → triggerHpRatio 简写折叠 → 配表 defaultTriggers → 恒可用。
             IReadOnlyList<JsonElement> triggers;
             if (skill.TryGetProperty("triggers", out var slotTriggers) && slotTriggers.ValueKind == JsonValueKind.Array)

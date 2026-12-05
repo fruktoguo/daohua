@@ -699,8 +699,9 @@ export function resolveTriggerBuffName(buffId: string | null | undefined): strin
 /**
  * 战斗触发条件转展示文案（如「当自身生命百分比不高于 50% 时」、「当目标凝神茶状态层数大于 0 时」）
  * @param trigger 触发条件对象
+ * @param buffName 当前目录的显示名；没有目录时才查词典
  */
-export function describeCombatTrigger(trigger: CombatTrigger): string {
+export function describeCombatTrigger(trigger: CombatTrigger, buffName?: string): string {
   const t = getT()
   const dependency = t(`game.trigger.dependency.${trigger.dependency}`)
   const condition = t(`game.trigger.condition.${trigger.condition}`)
@@ -708,7 +709,7 @@ export function describeCombatTrigger(trigger: CombatTrigger): string {
 
   // 状态层数（Buff Stacks）条件：显式注入具体状态名称与层数判断
   if (trigger.condition === 'buff-stacks') {
-    const buff = resolveTriggerBuffName(trigger.buffId)
+    const buff = buffName ?? resolveTriggerBuffName(trigger.buffId)
     return t('game.trigger.template.buffStack', {
       dependency,
       buff,

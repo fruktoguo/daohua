@@ -238,6 +238,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 if (slot.Triggers is { Count: > 0 } triggers)
                 {
                     if (verdicts[i] is bool cached && tracking
+                        && !masks[i].RequiresLiveSkillCheck
                         && ReferenceEquals(verdictTargets[i], target)
                         && !masks[i].Intersects(pending[i]))
                     {
@@ -461,10 +462,10 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             + maxHpDamageRatio + shieldDamageRatio > 0;
         var ranhunBase = AbilityNumber(ability, "ranhunBaseStacks");
         var ranhunRatio = AbilityNumber(ability, "ranhunSpellAttackRatio");
-        var onHitBuffSpecs = AbilityBuffSpecs(ability, "onHitBuff", "onHitBuffs");
-        var selfBuffSpecs = AbilityBuffSpecs(ability, "selfBuff", "selfBuffs");
+        var onHitBuffSpecs = CombatBuffSpec.ReadAbilityGroup(ability, "onHitBuff", "onHitBuffs");
+        var selfBuffSpecs = CombatBuffSpec.ReadAbilityGroup(ability, "selfBuff", "selfBuffs");
         var hasOffensivePayload = hasDamage || ranhunBase > 0 || ranhunRatio > 0 || onHitBuffSpecs.Count > 0;
-        if (targetType == "self" || !hasOffensivePayload && targetType is not ("targetEnemy" or "allEnemies"))
+        if (CombatBuffSpec.UsesSupportBranch(targetType, hasOffensivePayload))
         {
             // 支援技：以自身/友方为目标的零伤害技能（含护盾赋予如「罡气护体」及战内 Buff）。
             var shieldMaxHpRatio = AbilityNumber(ability, "shieldMaxHpRatio");
@@ -477,7 +478,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                     else caster.Shield += shieldGain;
                 }
             }
-            var buffSpecs = AbilityBuffSpecs(ability);
+            var buffSpecs = CombatBuffSpec.ReadAbilityGroup(ability);
             if (buffSpecs.Count > 0)
             {
                 if (targetType == "lowestHitpointsAlly")
@@ -742,23 +743,6 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     }
 
     /// <summary>
-    /// 解析技能授予的战内 Buff 规格列表：优先指定数组键（如 <c>buffs[]</c>/<c>onHitBuffs[]</c>），回落对应单对象键（<c>buff</c>/<c>onHitBuff</c>）。
-    /// </summary>
-    private static List<JsonElement> AbilityBuffSpecs(JsonElement ability, string singleKey = "buff", string arrayKey = "buffs")
-    {
-        if (ability.TryGetProperty(arrayKey, out var array) && array.ValueKind == JsonValueKind.Array)
-        {
-            var specs = new List<JsonElement>(array.GetArrayLength());
-            foreach (var entry in array.EnumerateArray())
-                if (entry.ValueKind == JsonValueKind.Object) specs.Add(entry);
-            return specs;
-        }
-        return ability.TryGetProperty(singleKey, out var single) && single.ValueKind == JsonValueKind.Object
-            ? [single]
-            : [];
-    }
-
-    /// <summary>
     /// 授予单条 Buff 规格：层数由施法者属性（法攻百分比 / 双抗总和按比例）、目标状态
     /// （每损失 N 点气血 1 层）或固定 <c>baseStacks</c> 派生；标记 <c>noLevelGrowth</c> 者层数豁免技能等级与技能增幅放大。
     /// 层数承载强度时每层效果值恒定，重复授予持续时间遵循「保高不降」原则。
@@ -767,7 +751,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         double grantedAtSeconds, double levelGrowth, string abilityId, CombatEncounterState? encounter = null,
         bool includeCasterSkillBonus = true)
     {
-        var baseBuffId = AbilityText(buff, "buffId") ?? $"ability-buff:{abilityId}";
+        var baseBuffId = CombatBuffSpec.ResolveGrantedId(buff, abilityId);
         var policy = AbilityText(buff, "stackPolicy") ?? "capped";
         var buffId = policy == "perCaster" ? $"{baseBuffId}:{caster.Id}" : baseBuffId;
         var missingPerStack = AbilityNumber(buff, "missingHitpointsPerStack");

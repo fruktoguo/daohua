@@ -1,5 +1,6 @@
 // 技能与消耗品触发条件求值与默认条件推断（严格对应 Domain.Combat.SkillTriggerEvaluator / SkillSlot / ConsumableTriggerResolver）
 
+import { SHIELD_STATUS_ID } from '../../triggerStates.ts'
 import type { SkillSlotDefinition } from './catalog.ts'
 import type { CombatantState } from './combatModels.ts'
 import { CombatMonsterRank } from './rules.ts'
@@ -184,6 +185,7 @@ function readCondition(trigger: TriggerConditionJson, unit: CombatantState): num
     case 'missing-mana-percentage':
       return maxMana > 0 ? ((maxMana - unit.manapoints) / maxMana) * 100 : 0
     case 'buff-stacks':
+      if (trigger.buffId === SHIELD_STATUS_ID) return unit.shield > 0 ? 1 : 0
       return unit.buffStacks(typeof trigger.buffId === 'string' ? trigger.buffId : null)
     case 'stun-status':
     case 'blind-status':

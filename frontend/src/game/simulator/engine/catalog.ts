@@ -1,4 +1,6 @@
 import { roundAwayFromZero, roundToEven } from './math.ts';
+import { SHIELD_STATUS_ID } from '../../triggerStates.ts';
+import { abilityBuffSpecs, usesSupportBranch } from './buffSpecs.ts';
 import {
   AutoUseBar,
   BuffIds,
@@ -684,6 +686,9 @@ function buildMonsterDefinition(
       if (!ability) {
         throw new Error(`怪物 ${id} 引用了不存在的技能 ${abilityId}。`);
       }
+      if (ability.discipline === 'internal') {
+        throw new Error(`怪物 ${id} 不能将内功 ${abilityId} 装入施放槽。`);
+      }
       let triggers: TriggerConditionJson[];
       if (Array.isArray(skill.triggers)) {
         triggers = skill.triggers as TriggerConditionJson[];
@@ -1058,41 +1063,38 @@ function deriveTriggerBuffIds(
 ): Set<string> {
   const buffs = new Set<string>();
   const add = (buffId: unknown) => {
+    if (buffId === SHIELD_STATUS_ID) throw new Error(`状态标识 ${SHIELD_STATUS_ID} 为护盾保留。`);
     if (typeof buffId === 'string' && buffId.trim().length > 0) buffs.add(buffId);
   };
-  for (const raw of rawItems.values()) {
+  const addGranted = (sourceId: string, spec: unknown) => {
+    if (!spec || typeof spec !== 'object') return;
+    const id = (spec as Record<string, unknown>).buffId;
+    add(typeof id === 'string' ? id : `ability-buff:${sourceId}`);
+  };
+  for (const [itemId, raw] of rawItems) {
     const cons = raw.consumable as Record<string, unknown> | undefined;
     if (!cons) continue;
     if (Array.isArray(cons.buffs)) {
       for (const buff of cons.buffs as Record<string, unknown>[]) add(buff?.buffId);
     }
     const rawStrike = cons.strike as Record<string, unknown> | undefined;
-    if (rawStrike && rawStrike.onHitBuff && typeof rawStrike.onHitBuff === 'object') {
-      add((rawStrike.onHitBuff as Record<string, unknown>).buffId);
-    }
+    addGranted(itemId, rawStrike?.onHitBuff);
   }
-  const addAbilityBuffGroup = (
-    abilityId: string,
-    single: unknown,
-    arr: unknown,
-  ) => {
-    if (Array.isArray(arr)) {
-      for (const entry of arr) {
-        if (entry && typeof entry === 'object') {
-          add(((entry as Record<string, unknown>).buffId as string | undefined) ?? `ability-buff:${abilityId}`);
-        }
-      }
-      return;
-    }
-    if (single && typeof single === 'object') {
-      add(((single as Record<string, unknown>).buffId as string | undefined) ?? `ability-buff:${abilityId}`);
-    }
-  };
   for (const [abilityId, ability] of abilities.entries()) {
-    addAbilityBuffGroup(abilityId, ability.buff, ability.buffs);
-    addAbilityBuffGroup(abilityId, ability.onHitBuff, ability.onHitBuffs);
-    addAbilityBuffGroup(abilityId, ability.selfBuff, ability.selfBuffs);
-    addAbilityBuffGroup(abilityId, ability.channelingAttackedBuff, undefined);
+    if (ability.discipline === 'internal') continue;
+    addGranted(abilityId, ability.channelingAttackedBuff);
+    if (ability.effectType === 'heal' || num(ability, 'flatHealing', 0) > 0 && num(ability, 'healingRatio', 0) >= 0) continue;
+    const onHit = abilityBuffSpecs(ability, 'onHitBuff', 'onHitBuffs');
+    const hasOffensivePayload = onHit.length > 0
+      || num(ability, 'damageRatio', 0) + num(ability, 'flatDamage', 0)
+        + num(ability, 'maxHpDamageRatio', 0) + num(ability, 'shieldDamageRatio', 0) > 0
+      || num(ability, 'ranhunBaseStacks', 0) > 0 || num(ability, 'ranhunSpellAttackRatio', 0) > 0;
+    if (usesSupportBranch(ability.targetType, hasOffensivePayload)) {
+      for (const buff of abilityBuffSpecs(ability)) addGranted(abilityId, buff);
+    } else {
+      for (const buff of onHit) addGranted(abilityId, buff);
+      for (const buff of abilityBuffSpecs(ability, 'selfBuff', 'selfBuffs')) addGranted(abilityId, buff);
+    }
   }
   if (Array.isArray(actionYieldBuffs)) {
     for (const grant of actionYieldBuffs) add(grant.buffId);
@@ -1108,12 +1110,10 @@ function deriveTriggerBuffIds(
   buffs.add(BuffIds.Ranhun);
   buffs.add(BuffIds.Yixing);
   buffs.add(BuffIds.Jianyi);
-  buffs.add(BuffIds.Tiangang);
-  buffs.add(BuffIds.Mabi);
-  buffs.add(BuffIds.Shenxing);
   buffs.add(BuffIds.Jianjue);
   buffs.add(BuffIds.CantianJueyi);
   buffs.add(BuffIds.Tianshu);
+  buffs.add(SHIELD_STATUS_ID);
   // 保持与 TraitIds 引用的机制一致
   void TraitIds;
   return buffs;

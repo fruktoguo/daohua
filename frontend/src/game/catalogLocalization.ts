@@ -1,4 +1,5 @@
 import { hasTranslation, type TFunction } from '../i18n/index.ts'
+import { resolveLocalizedEntityName } from './entityNames.ts'
 import type {
   ActionDefinition,
   BuildingDefinition,
@@ -171,8 +172,7 @@ export function localizeDungeons(dungeons: readonly DungeonDefinition[], t: TFun
 /** 本地化触发条件可选 Buff 词表 */
 export function localizeTriggerBuffs(buffs: readonly TriggerBuffOption[], t: TFunction): TriggerBuffOption[] {
   return buffs.map(buff => {
-    const stripped = buff.buffId.startsWith('buff.') ? buff.buffId.slice(5) : buff.buffId
-    const name = tr(t, `combat.trigger.buff.${stripped}`, tr(t, `combat.trigger.buff.${buff.buffId}`, buff.name))
+    const name = resolveLocalizedEntityName(t, 'buff', buff.buffId, buff.name)
     return name === buff.name ? buff : { ...buff, name }
   })
 }

@@ -14,6 +14,9 @@ public static class SkillTriggerEvaluator
     /// <summary>单条技能/消耗品的触发条件条数上限：服务端装载期、命令期与前端编辑器共用此单一常量。</summary>
     public const int MaxTriggersPerList = 4;
 
+    /// <summary>在状态选择器中观察实时护盾余额的保留标识，不会授予 Buff。</summary>
+    internal const string ShieldStatusId = "status.shield";
+
     /// <summary>数值等值比较容差：气血/灵力百分比由除法的浮点结果参与比较，
     /// 精确 `==` 在连续量上永不成立，故 equal 一律按本容差判定。前端模拟器必须同值对齐。</summary>
     public const double EqualTolerance = 1e-6;
@@ -510,10 +513,13 @@ public static class SkillTriggerEvaluator
             "current-mana-percentage" => maxMana > 0 ? unit.Manapoints / maxMana * 100 : 0,
             "missing-mana-percentage" => maxMana > 0 ? (maxMana - unit.Manapoints) / maxMana * 100 : 0,
             // Buff 层数经单位注入的 Buff 视图求值（战内 Buff + 宿主注入的战外视图）。
-            "buff-stacks" => unit.BuffStacks(JsonRead.Text(trigger, "buffId")),
+            "buff-stacks" => ReadBuffStacks(unit, JsonRead.Text(trigger, "buffId")),
             // 控制类状态条件为预留词表：当前战斗模型无眩晕/致盲/沉默实现，恒按 0 层处理。
             "stun-status" or "blind-status" or "silence-status" => 0d,
             _ => double.NaN
         };
     }
+
+    private static double ReadBuffStacks(CombatantState unit, string? buffId)
+        => buffId == ShieldStatusId ? (unit.Shield > 0 ? 1d : 0d) : unit.BuffStacks(buffId);
 }

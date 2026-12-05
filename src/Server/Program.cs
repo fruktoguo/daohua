@@ -464,8 +464,7 @@ if (processRole == ServerProcessRole.Api)
         return StaticGameCatalogMapper.Items(gameData);
     });
     catalog.MapCatalogGet("/traits", _ => TraitAwakeningCatalog.Value);
-    // 触发条件可引用的 Buff 词表：由配表派生（消耗品 buffs / 功法 buff / 行动产出 Buff / 特质注入），
-    // 前端条件编辑器只能从这里取项，杜绝引用配表中不存在的 Buff 造成层数恒 0 的死条件。
+    // 触发条件候选：实际授予的 Buff 以及可观察的护盾状态，命令校验读取同一词表。
     catalog.MapCatalogGet("/buffs", (GameDataCatalog gameData) =>
     {
         return gameData.TriggerBuffs

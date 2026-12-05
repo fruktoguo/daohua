@@ -2,6 +2,7 @@
 // 严格对应 DaoHua.Ecs.Combat.DeterministicCombatEngine / CombatActSystem / CombatPhaseSystems / CombatEventAdvanceSystem / CombatTriggerMath
 
 import { deterministicRollNext } from './deterministicRoll.ts'
+import { abilityBuffSpecs, usesSupportBranch } from './buffSpecs.ts'
 import {
   CombatEncounterState,
   CombatOutcome,
@@ -1754,22 +1755,6 @@ function drainPendingTriggers(encounter: CombatEncounterState): void {
 
 // ---------- 出手系统（CombatActSystem） ----------
 
-function abilityBuffSpecs(
-  ability: AbilityJson,
-  singleKey: 'buff' | 'onHitBuff' | 'selfBuff' = 'buff',
-  arrayKey: 'buffs' | 'onHitBuffs' | 'selfBuffs' = 'buffs',
-): AbilityBuffJson[] {
-  const arr = ability[arrayKey]
-  if (Array.isArray(arr)) {
-    return arr.filter((b): b is AbilityBuffJson => b !== null && typeof b === 'object')
-  }
-  const single = ability[singleKey]
-  if (single && typeof single === 'object') {
-    return [single]
-  }
-  return []
-}
-
 function initialBuffStacks(
   buff: AbilityBuffJson,
   caster: CombatantState,
@@ -2149,7 +2134,7 @@ function castSkill(
   const selfBuffSpecs = abilityBuffSpecs(ability, 'selfBuff', 'selfBuffs')
   const hasOffensivePayload =
     hasDamage || ranhunBase > 0 || ranhunRatio > 0 || onHitBuffSpecs.length > 0
-  if (targetType === 'self' || (!hasOffensivePayload && targetType !== 'targetEnemy' && targetType !== 'allEnemies')) {
+  if (usesSupportBranch(targetType, hasOffensivePayload)) {
     const shieldMaxHpRatio = abilityNumber(ability, 'shieldMaxHpRatio')
     if (shieldMaxHpRatio > 0) {
       const shieldGain = caster.stats.maxHitpoints * shieldMaxHpRatio * levelGrowth * skillBonusMult
@@ -2574,6 +2559,7 @@ export function decideNextAction(
         if (
           cached !== null &&
           tracking &&
+          !masks[i].requiresLiveSkillCheck &&
           verdictTargets[i] === target &&
           !maskIntersects(masks[i], pending[i])
         ) {

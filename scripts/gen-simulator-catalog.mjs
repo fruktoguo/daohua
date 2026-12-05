@@ -81,6 +81,13 @@ function collectJsonFiles(dir) {
   return result
 }
 
+// 与服务端 ParseYields 使用相同的收益类型和扁平字段，不把非 Buff 的引用当成授予。
+export function readActionYieldBuff(yieldEntry) {
+  if (typeof yieldEntry?.kind !== 'string' || yieldEntry.kind.toLowerCase() !== 'buff') return null
+  const { id, name } = yieldEntry
+  return typeof id === 'string' && id.trim() ? { id, name: name || id } : null
+}
+
 export function buildSimulatorCatalogPayload() {
   const files = collectJsonFiles(gameDataDir)
   const digest = createHash('sha256')
@@ -143,12 +150,8 @@ export function buildSimulatorCatalogPayload() {
       } else if ('durationSeconds' in entry) {
         if (Array.isArray(entry.yields)) {
           for (const y of entry.yields) {
-            // 配表 yield 增益条目把 buff ID 与名称直接放在 y.id / y.name（与 GameDataCatalog.ParseYields 一致）
-            const buffId = y?.kind === 'buff' ? y?.id : y?.buff?.buffId
-            const buffName = y?.kind === 'buff' ? y?.name : y?.buff?.name
-            if (buffId && !actionYieldBuffs[buffId]) {
-              actionYieldBuffs[buffId] = buffName || buffId
-            }
+            const buff = readActionYieldBuff(y)
+            if (buff && !actionYieldBuffs[buff.id]) actionYieldBuffs[buff.id] = buff.name
           }
         }
         if ((entry.type === 'combat' || entry.kind === 'combat') && entry.executionKind === 'combatEncounter') {
