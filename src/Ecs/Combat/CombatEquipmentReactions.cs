@@ -58,7 +58,7 @@ internal static class CombatEquipmentReactions
         if (wave is not null) wave.AddThreatDelta(attacker, settled.Damage);
         else attacker.Threat += settled.Damage;
         encounter.StatsBook?.RecordHit(attacker, context.Target, CombatDamageKind.Spell,
-            settled.Damage, Math.Max(0, power - settled.Damage));
+            settled.Damage, Math.Max(0, power - settled.Damage), CombatEquipmentRules.ChanghuPendantId);
         encounter.ActionRecorder?.RecordDamage(attacker, context.Target, DuelRecordEffectKind.Damage,
             CombatDamageKind.Spell, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
             CombatEquipmentRules.ChanghuPendantId,
@@ -141,7 +141,7 @@ internal static class CombatEquipmentReactions
                 if (wave is not null) wave.AddThreatDelta(caster, settled.Damage);
                 else caster.Threat += settled.Damage;
                 encounter.StatsBook?.RecordHit(caster, foe, CombatDamageKind.Physical,
-                    settled.Damage, Math.Max(0, power - settled.Damage));
+                    settled.Damage, Math.Max(0, power - settled.Damage), CombatEquipmentRules.GoldenApeCloakId);
                 recorder?.RecordDamage(caster, foe, DuelRecordEffectKind.Damage,
                     CombatDamageKind.Physical, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
                     CombatEquipmentRules.GoldenApeCloakId,
@@ -248,7 +248,7 @@ internal static class CombatEquipmentReactions
                 if (wave is not null) wave.AddThreatDelta(caster, settled.Damage);
                 else caster.Threat += settled.Damage;
                 encounter.StatsBook?.RecordHit(caster, foe, CombatDamageKind.Physical,
-                    settled.Damage, Math.Max(0, power - settled.Damage));
+                    settled.Damage, Math.Max(0, power - settled.Damage), CombatEquipmentRules.StarfallCrownId);
                 recorder?.RecordDamage(caster, foe, DuelRecordEffectKind.Damage,
                     CombatDamageKind.Physical, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
                     CombatEquipmentRules.StarfallCrownId,

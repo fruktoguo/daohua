@@ -153,8 +153,14 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
         var inbox = entity.GetComponent<CombatTriggerInboxComponent>()
             ?? throw new DomainException(DomainErrorCode.InvariantViolation, "战斗单位缺少触发器信箱组件。");
         inbox.Trigger = trigger;
-        YuoWorld.RunSystem(TagTypeOf(trigger.Kind), entity);
-        inbox.Trigger = null;
+        try
+        {
+            YuoWorld.RunSystem(TagTypeOf(trigger.Kind), entity);
+        }
+        finally
+        {
+            inbox.Trigger = null;
+        }
         InlineCombatTriggerSink.Settle(trigger);
     }
 

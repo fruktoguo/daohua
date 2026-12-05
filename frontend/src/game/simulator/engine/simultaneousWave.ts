@@ -309,7 +309,7 @@ export class SimultaneousCombatWave {
         )
         if (actualHealed > 1e-9) {
           heal.target.hitpoints += actualHealed
-          encounter.statsBook?.recordHealingUnit(heal.source, false, actualHealed)
+          encounter.statsBook?.recordHealingUnit(heal.source, false, actualHealed, heal.defId ?? undefined)
         }
       }
       if (heal.combatEventIndex >= 0 && heal.combatEventIndex < events.length) {

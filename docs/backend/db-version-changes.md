@@ -826,3 +826,43 @@
 
 ### 3. 如何处理
 - 正常执行自动链迁移脚本 `migrations/0076_v75_to_v76.sql` 即可无损完成升级。
+
+
+## v76 -> v77
+
+- **变更日期**：2026-12-05
+- **关联任务**：战斗统计来源细分（输出侧伤害按来源拆分、非自动回复治疗按来源拆分）
+- **数据库版本**：`PostgresSchema.Version` 76 -> 77
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 54 -> 55；`MinReadableSchemaVersion` 保持 53 不变（additive 可缺省解码）
+- **迁移脚本状态**：已完成 `migrations/0077_v76_to_v77.sql`
+- **存量处理结论**：仅推进版本号与三处玩家存档标签（`54 -> 55`），无 DDL 变更、不改写存量载荷字节
+
+### 1. 变了什么
+- 【库结构/权限】无。
+- 【存档载荷】`duel` 分段行动账本战斗单位统计 `CombatUnitStatDocument` 新增可选字段 `damageSources`（输出侧伤害来源明细数组 `{sourceKey, physical, spell, trueDamage}`）与 `healingSources`（非自动回复治疗来源明细数组 `{sourceKey, amount}`），均可缺省解码为 `null`；来源键直用配表定义 ID（`ability.*`/`item.*`/`equipment.*`/`trait.*`），内建机制以 `$` 前缀保留键（`$basic` 普攻、`$reflect` 反伤、`$drain` 气血汲取）。
+- 【配表/持久化语义】无。
+
+### 2. 是否需要处理存量数据
+- 仅需将 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 的 `schema_version` 标签由 `54` 推进至 `55`，并写入 `platform.schema_version = 77`。
+- 旧载荷无来源字段，解码后来源明细为空、单位总量统计完整保留；新记账自升级后开始累积来源明细，无需回填。
+
+### 3. 如何处理
+- 正常执行自动链迁移脚本 `migrations/0077_v76_to_v77.sql` 即可无损完成升级。
+
+## v77 -> v78
+
+- **变更日期**：2026-12-05
+- **关联任务**：`TASK-20261205-03` 战斗施放条件（第二段）
+- **数据库版本**：`PostgresSchema.Version` 77 -> 78
+- **存档载荷标签与读者地板**：`SectionCodec.CurrentSchemaVersion` 55 -> 56，快照 `MinReadableSchemaVersion` 53 -> 56
+- **迁移脚本**：`migrations/0078_v77_to_v78.sql`
+
+### 1. 变了什么
+- 【库结构/权限】无。
+- 【存档载荷】原技能、消耗品、预设及战斗定格条件的 JSON 数组形状不变；新增 `casting-ability` 条件及 `abilityId` 技能引用，主动功法可声明 `is-inactive-hold-basic`。旧前端不认识这些比较词，整包与增量快照均要求 v56 读者。
+
+### 2. 是否需要处理存量数据
+- 原条件继续有效，不需要清空或改写任何载荷字节、编码或校验和。三处玩家存档的版本标签由 55 推进到 56。
+
+### 3. 如何处理
+- 先应用前序迁移使数据库到 v77，再运行 `0078_v77_to_v78.sql`。服务端、计算节点与前端随新版一并更新；v55 及以前的客户端需要刷新到新版。

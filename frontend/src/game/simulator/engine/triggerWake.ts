@@ -1,7 +1,8 @@
 // 触发条件订阅掩码与边界事实追踪（严格对应 Domain.Combat.TriggerWake / CombatFactTracker）
 
 import { SHIELD_STATUS_ID } from '../../triggerStates.ts'
-import type { CombatantState, CombatEncounterState } from './combatModels.ts'
+import { CASTING_ABILITY_CONDITION } from '../../triggerCasting.ts'
+import { CombatOutcome, type CombatantState, type CombatEncounterState } from './combatModels.ts'
 import { BATTLE_LIFETIME_SECONDS, type CombatantStats } from './rules.ts'
 import type { TriggerConditionJson } from './types.ts'
 
@@ -14,7 +15,8 @@ export const UnitChannel = {
   Alive: 1 << 3,
   Threat: 1 << 4,
   Stats: 1 << 5,
-  All: 0x3f,
+  Casting: 1 << 6,
+  All: 0x7f,
 } as const
 
 /** 全局/集合级事实位掩码 */
@@ -167,6 +169,8 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
     condCh = UnitChannel.Mana | UnitChannel.Stats
   } else if (condition === 'buff-stacks') {
     condCh = isShieldStatus ? UnitChannel.Hp : UnitChannel.Buff
+  } else if (condition === CASTING_ABILITY_CONDITION) {
+    condCh = UnitChannel.Casting | UnitChannel.Alive
   } else if (
     condition === 'is-player' ||
     condition === 'is-elite' ||
@@ -203,7 +207,7 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
     return { ...FULL_WAKE_MASK, selfInEnemies }
   }
 
-  if (isShieldStatus) return { ...baseMask, requiresLiveSkillCheck: true }
+  if (isShieldStatus || condition === CASTING_ABILITY_CONDITION) return { ...baseMask, requiresLiveSkillCheck: true }
   if (condition === 'buff-stacks') {
     baseMask = unionWakeMask(baseMask, { ...EMPTY_WAKE_MASK, facts: BattleFact.External })
   }
@@ -215,6 +219,7 @@ interface UnitSnap {
   mana: number
   shield: number
   alive: boolean
+  pendingSkillIndex: number
   buffCount: number
   permanentBuffCount: number
   buffStackSum: number
@@ -223,7 +228,7 @@ interface UnitSnap {
   stats: CombatantStats | null
 }
 
-function captureUnitSnap(unit: CombatantState): UnitSnap {
+function captureUnitSnap(unit: CombatantState, castingVisible: boolean): UnitSnap {
   let stackSum = 0
   let expirySum = 0
   let permanentCount = 0
@@ -243,6 +248,7 @@ function captureUnitSnap(unit: CombatantState): UnitSnap {
     mana: unit.manapoints,
     shield: unit.shield,
     alive: unit.isAlive,
+    pendingSkillIndex: castingVisible ? unit.pendingSkillIndex : -1,
     buffCount: buffs.length,
     permanentBuffCount: permanentCount,
     buffStackSum: stackSum,
@@ -256,10 +262,11 @@ function diffUnitList(
   units: readonly CombatantState[],
   snaps: UnitSnap[],
   delta: Uint8Array,
+  castingVisible: boolean,
 ): number {
   let union = 0
   for (let i = 0; i < units.length; i++) {
-    const snap = captureUnitSnap(units[i])
+    const snap = captureUnitSnap(units[i], castingVisible)
     const prev = snaps[i]
     let ch = 0
     if (!prev || prev.stats === null) {
@@ -269,6 +276,7 @@ function diffUnitList(
       if (prev.hp !== snap.hp || prev.shield !== snap.shield) ch |= UnitChannel.Hp
       if (prev.mana !== snap.mana) ch |= UnitChannel.Mana
       if (prev.alive !== snap.alive) ch |= UnitChannel.Alive | UnitChannel.Hp
+      if (prev.pendingSkillIndex !== snap.pendingSkillIndex) ch |= UnitChannel.Casting
       if (prev.threat !== snap.threat) ch |= UnitChannel.Threat
       if (
         prev.buffCount !== snap.buffCount ||
@@ -305,8 +313,9 @@ export class CombatFactTracker {
     state.wakeTracking = true
     invalidateVerdicts(state.playerAllies)
     invalidateVerdicts(state.enemies)
-    this.allies = state.playerAllies.map(captureUnitSnap)
-    this.enemies = state.enemies.map(captureUnitSnap)
+    const castingVisible = state.outcome === CombatOutcome.Running
+    this.allies = state.playerAllies.map(unit => captureUnitSnap(unit, castingVisible))
+    this.enemies = state.enemies.map(unit => captureUnitSnap(unit, castingVisible))
     this.allyDelta = new Uint8Array(this.allies.length)
     this.enemyDelta = new Uint8Array(this.enemies.length)
   }
@@ -328,8 +337,9 @@ export class CombatFactTracker {
       this.enemies.length = state.enemies.length
       this.enemyDelta = new Uint8Array(state.enemies.length)
     }
-    const allyUnion = diffUnitList(state.playerAllies, this.allies, this.allyDelta)
-    const enemyUnion = diffUnitList(state.enemies, this.enemies, this.enemyDelta)
+    const castingVisible = state.outcome === CombatOutcome.Running
+    const allyUnion = diffUnitList(state.playerAllies, this.allies, this.allyDelta, castingVisible)
+    const enemyUnion = diffUnitList(state.enemies, this.enemies, this.enemyDelta, castingVisible)
     return {
       allies: this.allyDelta,
       enemies: this.enemyDelta,

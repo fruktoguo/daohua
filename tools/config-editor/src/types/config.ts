@@ -93,14 +93,14 @@ export interface ItemConfig {
 }
 
 // 4. Abilities (abilities.json)
-// 触发条件五元组：CombatSkillEngine.ValidateTrigger / LoadoutCommand.ReadTriggers 词汇表
-/** 技能/消耗品共用的战内触发条件五元组。dependency/condition/comparator 三段词表由 CombatSkillEngine.ValidateTrigger 强制；condition=buff-stacks 时 buffId 必填，否则触发器无效。 */
+/** 技能/消耗品共用的战内触发条件；字段矩阵由 SkillTriggerEvaluator 校验。 */
 export interface CombatTrigger {
   dependency: string; // self | target-enemy | ally-lowest-hp | ally-highest-hp | enemy-lowest-hp | enemy-highest-hp
   condition: string; // current-hp | missing-hp | *-percentage | current-mana | missing-mana | buff-stacks
   comparator: string; // greater-than-equal | less-than-equal | greater-than | less-than
   value: number;
   buffId?: string | null; // condition=buff-stacks 时必需
+  abilityId?: string; // condition=casting-ability 时必需
 }
 
 // 技能增益块：ApplySupport / CastSkill 消费

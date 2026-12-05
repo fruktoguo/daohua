@@ -161,7 +161,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         => ExecuteOwned(() => GetPlayer(playerId).GetComponent<PlayerIdentityComponent>()!.DirtySections.ToArray());
 
     public void MarkDirty(Guid playerId, PlayerSectionKind section)
-        => ExecuteOwned(() => GetPlayer(playerId).GetComponent<PlayerIdentityComponent>()!.DirtySections.Add(section));
+        => ExecuteOwned(() => GetPlayer(playerId).GetComponent<PlayerIdentityComponent>()!.MarkDirty(section));
 
     public void AcknowledgeDirtySections(Guid playerId, IEnumerable<PlayerSectionKind> sections)
         => ExecuteOwned(() => GetPlayer(playerId).GetComponent<PlayerIdentityComponent>()!.DirtySections.ExceptWith(sections));

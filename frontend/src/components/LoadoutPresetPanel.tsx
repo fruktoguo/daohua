@@ -519,6 +519,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
         onEditCondition={target.kind === 'consumable' && target.slot.actionType === 'combat' && pickItem ? () => openConditionEditor(pickItem.itemId) : undefined}
         triggerCount={target.kind === 'consumable' && target.slot.actionType === 'combat' && pickItem ? conditionFor(pickItem.itemId)?.length : undefined} />}
       {editingTrigger && <CombatTriggerEditor
+        allowBasicAttackHold={editingTrigger.startsWith('ability.') && abilityById.get(editingTrigger)?.discipline !== 'internal'}
         defaultTriggers={triggerDefaults}
         followCurrentLabel={t('app.loadout.conditionFollowCurrentBtn')}
         initialTriggers={editingCustomRules ?? editingBaseline}

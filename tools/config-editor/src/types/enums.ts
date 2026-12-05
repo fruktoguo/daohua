@@ -175,6 +175,7 @@ export const TRIGGER_CONDITIONS: EnumOption[] = [
   { value: 'current-mana-percentage', label: '当前灵力百分比 (CurrentMana%)', en: 'CurrentMana%' },
   { value: 'missing-mana-percentage', label: '已损灵力百分比 (MissingMana%)', en: 'MissingMana%' },
   { value: 'buff-stacks', label: 'Buff 层数 (BuffStacks)', en: 'BuffStacks' },
+  { value: 'casting-ability', label: '施放技能', en: 'Casting' },
   { value: 'stun-status', label: '眩晕状态 (Stun)', en: 'Stun' },
   { value: 'blind-status', label: '致盲状态 (Blind)', en: 'Blind' },
   { value: 'silence-status', label: '沉默状态 (Silence)', en: 'Silence' },
@@ -190,7 +191,8 @@ export const TRIGGER_COMPARATORS: EnumOption[] = [
   { value: 'greater-than', label: '大于 (>)', en: '>' },
   { value: 'less-than', label: '小于 (<)', en: '<' },
   { value: 'is-active', label: '是 (IsActive)', en: 'IsActive' },
-  { value: 'is-inactive', label: '否 (IsInactive)', en: 'IsInactive' }
+  { value: 'is-inactive', label: '否 (IsInactive)', en: 'IsInactive' },
+  { value: 'is-inactive-hold-basic', label: '未施放（停普攻）', en: 'HoldBasic' }
 ];
 
 /** 集合对象依赖：仅可用群体聚合条件（alive-count/dead-count）。 */
@@ -198,7 +200,7 @@ export const TRIGGER_SET_DEPENDENCIES = new Set(['ally', 'enemy']);
 /** 集合对象可选条件词表。 */
 export const TRIGGER_SET_CONDITIONS = new Set(['alive-count', 'dead-count']);
 /** Boolean 条件词表：仅可配 is-active/is-inactive 比对。 */
-export const TRIGGER_BOOL_CONDITIONS = new Set(['stun-status', 'blind-status', 'silence-status']);
+export const TRIGGER_BOOL_CONDITIONS = new Set(['stun-status', 'blind-status', 'silence-status', 'casting-ability']);
 
 // 13b. 功法类别 (discipline)：internal=内功心法（0 号槽位），spell=神通术法（缺省）
 /** 功法类别词表：internal 内功心法占 0 号内功槽位，spell 神通术法为缺省类别。 */

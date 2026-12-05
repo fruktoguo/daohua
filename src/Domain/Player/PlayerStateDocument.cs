@@ -790,7 +790,7 @@ public sealed partial class PlayerAggregate
         Loadout.EquippedItemIds.AddRange(restored.Loadout.EquippedItemIds);
         Loadout.LearnedAbilities.Clear();
         Loadout.LearnedAbilities.AddRange(restored.Loadout.LearnedAbilities);
-        Loadout.Restore(restored.Loadout.Export());
+        Loadout.Restore(restored.Loadout.Export(), clearMissingCollections: true);
         RestoreDuel(restored.ExportDuel());
         Settings.Locale = restored.Settings.Locale;
         Settings.NotificationsEnabled = restored.Settings.NotificationsEnabled;
@@ -1090,7 +1090,7 @@ public sealed partial class PlayerAggregate
             case PlayerSectionKind.Loadout:
             {
                 var data = (LoadoutCheckpoint)checkpoint;
-                Loadout.Restore(data.State);
+                Loadout.Restore(data.State, clearMissingCollections: true);
                 Loadout.EquippedInstances.Clear();
                 Loadout.EquippedInstances.AddRange(data.EquippedInstances);
                 Loadout.EquippedItemIds.Clear();

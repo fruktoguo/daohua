@@ -1,4 +1,5 @@
 import type { BuffEffectEntry } from './buffChannels'
+import { CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR } from './triggerCasting'
 
 /**
  * 玩家行动类型：修炼 (cultivation)、探索 (exploration)、炼丹技艺 (alchemy)、战斗 (combat)、装备强化 (enhancement)
@@ -242,6 +243,7 @@ export const COMBAT_TRIGGER_CONDITIONS = [
   'current-mana-percentage',
   'missing-mana-percentage',
   'buff-stacks',
+  CASTING_ABILITY_CONDITION,
   'stun-status',
   'blind-status',
   'silence-status',
@@ -281,6 +283,7 @@ export const COMBAT_TRIGGER_COMPARATORS = [
   'greater-than-equal',
   'is-active',
   'is-inactive',
+  HOLD_BASIC_COMPARATOR,
   'less-than',
   'greater-than',
   /** 浮点相等：按服务端 EqualTolerance 容差判定，不与精确 == 等价 */
@@ -762,6 +765,26 @@ export interface BattleReportTechniqueExp {
  */
 export type BattleReportCombatantKind = 'self' | 'ally' | 'monster'
 
+/** 单个伤害来源累计：键为来源定义 ID（ability./item./equipment./trait.）或 `$` 固定键（$basic 普攻 / $reflect 反伤） */
+export interface BattleReportDamageSource {
+  /** 来源键 */
+  sourceKey: string
+  /** 物理伤害 */
+  physical: number
+  /** 术法伤害 */
+  spell: number
+  /** 真实伤害 */
+  trueDamage: number
+}
+
+/** 单个治疗来源累计（键为来源定义 ID 或 `$drain` 气血汲取固定键） */
+export interface BattleReportHealingSource {
+  /** 来源键 */
+  sourceKey: string
+  /** 治疗量 */
+  amount: number
+}
+
 /**
  * 行动内单个统计单位的战斗累计行：伤害输出/实收/减免按物理·术法分列，
  * 治疗分自动回复（healingRegen）与其他治疗输出（healingOther）。
@@ -794,6 +817,10 @@ export interface BattleReportCombatant {
   healingRegen: number
   /** 其他治疗输出量（技能治疗、气血汲取、药品瞬回） */
   healingOther: number
+  /** 输出侧伤害来源明细（additive 可缺省；无来源数据时缺省） */
+  damageSources?: BattleReportDamageSource[]
+  /** 治疗来源明细（additive 可缺省，仅非自动回复治疗） */
+  healingSources?: BattleReportHealingSource[]
 }
 
 /**
@@ -1531,6 +1558,10 @@ export interface Stats {
   combatEnemiesDefeated?: number
   /** 斗法中击败的玩家人数 */
   combatPlayersDefeated?: number
+  /** 生涯累计斗法胜场（服务端权威累加，不随归档战报截断） */
+  duelWins?: number
+  /** 生涯累计斗法负场（含弃战判负） */
+  duelLosses?: number
   /** 普通怪击杀数 */
   normalKills?: number
   /** 精英怪击杀数 */
@@ -1609,6 +1640,8 @@ export interface CombatTrigger {
   value: number
   /** 关联 Buff ID（condition 为 buff-stacks 或状态判定时使用） */
   buffId?: string | null
+  /** 读条条件观察的具体技能 ID。 */
+  abilityId?: string | null
 }
 
 /**

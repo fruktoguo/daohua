@@ -1,12 +1,35 @@
 // 技能与消耗品触发条件求值与默认条件推断（严格对应 Domain.Combat.SkillTriggerEvaluator / SkillSlot / ConsumableTriggerResolver）
 
 import { SHIELD_STATUS_ID } from '../../triggerStates.ts'
+import { CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR, canObserveCasting } from '../../triggerCasting.ts'
 import type { SkillSlotDefinition } from './catalog.ts'
 import type { CombatantState } from './combatModels.ts'
 import { CombatMonsterRank } from './rules.ts'
 import type { AbilityJson, ConsumableDefinition, TriggerConditionJson } from './types.ts'
 
 const EQUAL_TOLERANCE = 1e-6
+
+/** 读取真实待施放槽；不把瞬发术法或冷却误认作吟唱。 */
+export function readPendingCastingAbilityId(
+  skills: readonly SkillSlotDefinition[],
+  index: number,
+): string | null {
+  const ability = skills[index]?.ability
+  return ability && canObserveCasting(ability) && typeof ability.id === 'string' ? ability.id : null
+}
+
+/** 按入场实际技能槽收集停普攻声明，不受槽位冷却或其它条件影响。 */
+export function resolveBasicAttackHolds(skills: readonly SkillSlotDefinition[]): string[] {
+  const ids: string[] = []
+  for (const slot of skills) {
+    for (const rule of slot.triggers ?? []) {
+      if (rule.condition === CASTING_ABILITY_CONDITION
+        && (rule.dependency === 'target' || rule.dependency === 'target-enemy')
+        && rule.comparator === HOLD_BASIC_COMPARATOR && rule.abilityId) ids.push(rule.abilityId)
+    }
+  }
+  return ids
+}
 
 function isBoolSetCondition(condition: string | undefined): boolean {
   return (
@@ -203,9 +226,20 @@ function matchesSingleTrigger(
   allies: readonly CombatantState[],
   opponents: readonly CombatantState[],
   elapsedSeconds: number,
+  castingVisible: boolean,
 ): boolean {
   const dependency = typeof trigger.dependency === 'string' ? trigger.dependency : 'self'
   const condition = trigger.condition
+  if (condition === CASTING_ABILITY_CONDITION) {
+    const observed = dependency === 'self'
+      ? caster : dependency === 'target-enemy' || dependency === 'target' ? primaryTarget : null
+    if (!observed?.isAlive || typeof trigger.abilityId !== 'string' || !trigger.abilityId) return false
+    const active = castingVisible && trigger.abilityId === (observed.projectedCastingAbilityId
+      ?? readPendingCastingAbilityId(observed.skills, observed.pendingSkillIndex))
+    if (trigger.comparator === 'is-active') return active
+    if (trigger.comparator === 'is-inactive' || (trigger.comparator === HOLD_BASIC_COMPARATOR && dependency !== 'self')) return !active
+    return false
+  }
   let value: number
 
   if (dependency === 'battle') {
@@ -321,10 +355,11 @@ export function evaluateTriggers(
   allies: readonly CombatantState[],
   opponents: readonly CombatantState[],
   elapsedSeconds: number,
+  castingVisible = true,
 ): boolean {
   if (!triggers || triggers.length === 0) return true
   for (let i = 0; i < triggers.length; i++) {
-    if (!matchesSingleTrigger(triggers[i], caster, primaryTarget, allies, opponents, elapsedSeconds)) {
+    if (!matchesSingleTrigger(triggers[i], caster, primaryTarget, allies, opponents, elapsedSeconds, castingVisible)) {
       return false
     }
   }

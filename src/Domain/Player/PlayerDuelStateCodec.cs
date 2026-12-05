@@ -57,12 +57,7 @@ public static class PlayerDuelStateCodec
         report.ItemsLost.ToArray(), report.AbilityExp.ToArray(), report.TechniqueExp.ToArray(), report.LevelUps.ToArray(),
         report.Cycles, report.Encounters, report.NormalKills, report.EliteKills, report.BossKills,
         report.Deaths, report.DayIndex, report.Foundation, report.CombatExperience,
-        report.CombatStats.Entries.Count == 0 ? null : report.CombatStats.Entries.Select(unit =>
-            new CombatUnitStatDocument(unit.UnitKey, unit.Kind, unit.DisplayName,
-                unit.DamageDealtPhysical, unit.DamageDealtSpell,
-                unit.DamageTakenPhysical, unit.DamageTakenSpell,
-                unit.DamageMitigatedPhysical, unit.DamageMitigatedSpell,
-                unit.HealingRegen, unit.HealingOther, unit.DamageDealtTrue, unit.DamageTakenTrue)).ToArray(),
+        report.CombatStats.Entries.Count == 0 ? null : report.CombatStats.Entries.Select(CombatUnitStatsBook.ToDocument).ToArray(),
         report.DuelItemsGained.Count == 0 ? null : report.DuelItemsGained.ToArray(),
         report.DuelItemsLost.Count == 0 ? null : report.DuelItemsLost.ToArray(),
         report.DuelRecords.Count == 0 ? null : report.DuelRecords.ToArray());

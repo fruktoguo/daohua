@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Domain.Tests;
 
 /// <summary>
@@ -76,6 +78,13 @@ public sealed class CombatPartyWipeTests
         Assert.Equal(0, encounter.Enemies[1].PendingSkillIndex);
         Assert.Equal(90, encounter.Enemies[1].Manapoints);
 
+        var observesEnemy = JsonSerializer.SerializeToElement(new
+        {
+            dependency = "target-enemy", condition = "casting-ability", comparator = "is-active", abilityId = "ability.heavy-slash"
+        });
+        bool ObservesCasting() => SkillTriggerEvaluator.MatchesAll([observesEnemy], encounter.Player, encounter.Enemies[1],
+            encounter.PlayerAllies, encounter.Enemies, encounter.ElapsedSeconds);
+        Assert.True(ObservesCasting());
         var result = DeterministicCombatEngine.AdvanceTo(encounter, 0.5);
         // t=0.4 玩家阵亡：双方吟唱作废——退还预扣灵力、预排冷却清空、不产生施放事件。
         Assert.True(encounter.IsPlayerDowned);
@@ -86,6 +95,7 @@ public sealed class CombatPartyWipeTests
         Assert.Equal(-1, encounter.Enemies[1].PendingSkillIndex);
         Assert.Equal(100, encounter.Enemies[1].Manapoints);
         Assert.Equal(0, encounter.Enemies[1].SkillCooldownUntil![0]);
+        Assert.False(ObservesCasting());
         Assert.DoesNotContain(result.Events, entry => entry.AbilityId == "ability.heavy-slash");
     }
 

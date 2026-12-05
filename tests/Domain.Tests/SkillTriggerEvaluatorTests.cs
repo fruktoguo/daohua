@@ -36,6 +36,12 @@ public sealed class SkillTriggerEvaluatorTests
                 "buff":{"buffId":"buff.unreachable-heal","durationSeconds":3}
               },
               {
+                "id":"ability.trigger-test-ratio-heal", "name":"比例治疗", "category":"spell", "targetType":"self",
+                "healingRatio":0.8, "cooldownMilliseconds":1000,
+                "channelingAttackedBuffs":[{"buffId":"buff.channel-guard","name":"吟唱护体","durationSeconds":3}],
+                "buff":{"buffId":"buff.unreachable-ratio-heal","durationSeconds":3}
+              },
+              {
                 "id":"item.trigger-test-talisman", "name":"测试符",
                 "consumable":{"usableInActionTypes":["combat"],"strike":{
                   "manaCostRatio":0.1,"flatDamage":1,"onHitBuff":{"name":"符箓附加状态","durationSeconds":3}
@@ -53,8 +59,10 @@ public sealed class SkillTriggerEvaluatorTests
         Assert.Equal("技能附加状态", data.TriggerBuffs["ability-buff:ability.trigger-test"]);
         Assert.Equal("符箓附加状态", data.TriggerBuffs["ability-buff:item.trigger-test-talisman"]);
         Assert.Equal("测试丹·增益", data.TriggerBuffs["buff.trigger-test-pill"]);
+        Assert.Equal("吟唱护体", data.TriggerBuffs["buff.channel-guard"]);
         Assert.DoesNotContain("buff.overridden", data.TriggerBuffIds);
         Assert.DoesNotContain("buff.unreachable-heal", data.TriggerBuffIds);
+        Assert.DoesNotContain("buff.unreachable-ratio-heal", data.TriggerBuffIds);
 
         var embedded = GameDataCatalog.LoadEmbedded();
         Assert.Equal("玄元丹·固元", embedded.TriggerBuffs["buff.xuanyuan"]);
@@ -262,5 +270,30 @@ public sealed class SkillTriggerEvaluatorTests
         Assert.True(partyEncounter.PlayerAllies[2].IsSummon);
         Assert.False(partyEncounter.Enemies[0].IsPlayer);
         Assert.True(partyEncounter.Enemies[0].IsMonster);
+    }
+
+    [Fact]
+    public void ValidateAndCopyTrigger_RequiresExplicitFiniteValueAndWhitelistsFields()
+    {
+        var knownBuffs = new HashSet<string>(StringComparer.Ordinal) { "buff.zhixue" };
+        Assert.Throws<Domain.Common.DomainException>(() => SkillTriggerEvaluator.ValidateTrigger(
+            Json("""{"dependency":"self","condition":"current-hp-percentage","comparator":"less-than"}"""), knownBuffs));
+        Assert.Throws<Domain.Common.DomainException>(() => SkillTriggerEvaluator.ValidateTrigger(
+            Json("""{"dependency":"self","condition":"current-hp-percentage","comparator":"less-than","value":"50"}"""), knownBuffs));
+
+        var dirtyNumeric = Json("""{"dependency":"self","condition":"buff-stacks","comparator":"greater-than","value":2,"buffId":"buff.zhixue","abilityId":999,"extra":"drop"}""");
+        SkillTriggerEvaluator.ValidateTrigger(dirtyNumeric, knownBuffs);
+        var cleanNumeric = SkillTriggerEvaluator.CopyValidatedTrigger(dirtyNumeric);
+        Assert.Equal(2, cleanNumeric.GetProperty("value").GetDouble());
+        Assert.Equal("buff.zhixue", cleanNumeric.GetProperty("buffId").GetString());
+        Assert.False(cleanNumeric.TryGetProperty("abilityId", out _));
+        Assert.False(cleanNumeric.TryGetProperty("extra", out _));
+
+        var dirtyBool = Json("""{"dependency":"self","condition":"is-boss","comparator":"is-active","value":123,"buffId":456,"extra":true}""");
+        SkillTriggerEvaluator.ValidateTrigger(dirtyBool, knownBuffs);
+        var cleanBool = SkillTriggerEvaluator.CopyValidatedTrigger(dirtyBool);
+        Assert.Equal(0, cleanBool.GetProperty("value").GetDouble());
+        Assert.False(cleanBool.TryGetProperty("buffId", out _));
+        Assert.False(cleanBool.TryGetProperty("extra", out _));
     }
 }

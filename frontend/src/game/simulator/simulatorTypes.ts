@@ -62,7 +62,9 @@ export interface SimulatorRunRequestDto { formatVersion: number; nodeId: string;
 export interface SimulatorRootExpDto { stamina: number; meridians: number; attack: number; bone: number; agility: number; consciousness: number }
 export interface SimulatorReportItemDto { itemId: string; variant: string; quantity: number }
 export interface SimulatorCombatElementDamageDto { none: number; metal: number; wood: number; water: number; fire: number; earth: number }
-export interface SimulatorCombatUnitStatDto { unitKey: string; kind: number; displayName: string; damageDealtPhysical: number; damageDealtSpell: number; damageTakenPhysical: number; damageTakenSpell: number; damageMitigatedPhysical: number; damageMitigatedSpell: number; healingRegen: number; healingOther: number; damageDealtTrue: number; damageTakenTrue: number; damageDealtByElement: SimulatorCombatElementDamageDto; damageTakenByElement: SimulatorCombatElementDamageDto }
+export interface SimulatorCombatUnitStatDto { unitKey: string; kind: number; displayName: string; damageDealtPhysical: number; damageDealtSpell: number; damageTakenPhysical: number; damageTakenSpell: number; damageMitigatedPhysical: number; damageMitigatedSpell: number; healingRegen: number; healingOther: number; damageDealtTrue: number; damageTakenTrue: number; damageDealtByElement: SimulatorCombatElementDamageDto; damageTakenByElement: SimulatorCombatElementDamageDto; damageSources?: SimulatorDamageSourceDto[]; healingSources?: SimulatorHealingSourceDto[] }
+export interface SimulatorDamageSourceDto { sourceKey: string; physical: number; spell: number; trueDamage: number }
+export interface SimulatorHealingSourceDto { sourceKey: string; amount: number }
 export interface SimulatorExpeditionEnemyDto { enemyId: string; hitpoints: number; manapoints: number }
 export interface SimulatorEventDto { atUnixSeconds: number; code: string; message: string; actionId?: string; itemDeltas?: Record<string, number> }
 export interface SimulatorMemberResultDto {

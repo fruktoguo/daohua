@@ -9,11 +9,13 @@ const [
   { resolveQueueActionName, resolveWorldLocationName, localizeActionDisplayText },
   { resolveLocalizedEntityName },
   { localizeTriggerBuffs, localizeWorldState },
+  { resolveTriggerBuffName },
   { getT, LOCALES, useI18nStore },
 ] = await Promise.all([
   import('./ids.ts'),
   import('./entityNames.ts'),
   import('./catalogLocalization.ts'),
+  import('./format.ts'),
   import('../i18n/index.ts'),
 ])
 
@@ -37,6 +39,8 @@ test('运行态中文快照在英文态复用现有实体译名，语言切换�
     assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'buff.ranhun', '燃烧'), 'Burning')
     assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'buff.xuyi', '蓄意'), 'Haymaker')
     assert.equal(resolveLocalizedEntityName(getT(), 'buff', 'buff.cantian-jueyi', '参天决意'), 'Sky-Reaching Resolve')
+    assert.notEqual(resolveLocalizedEntityName(getT(), 'buff', 'ability-buff:item.zhixue-powder'), 'Unknown Status')
+    assert.equal(resolveTriggerBuffName('buff.unregistered-test'), 'Unknown Status')
     assert.equal(resolveLocalizedEntityName(getT(), 'mechanic', 'break', '破招'), 'Break')
     assert.equal(resolveLocalizedEntityName(getT(), 'mechanic', 'parry', '化解'), 'Parry')
     assert.equal(resolveLocalizedEntityName(getT(), 'mechanic', 'crit', '暴击'), 'Crit')
@@ -74,6 +78,7 @@ test('运行态中文快照在英文态复用现有实体译名，语言切换�
     assert.equal(resolveWorldLocationName(world), '云溪村')
     assert.equal(resolveLocalizedEntityName(getT(), 'enemy', 'enemy.wood-spirit', '木灵'), '木灵')
     assert.equal(localizeWorldState(rawWorldState, getT()).monsters[0].name, '木灵')
+    assert.equal(resolveTriggerBuffName('buff.unregistered-test'), '未知状态')
   } finally {
     globalThis.fetch = originalFetch
     await useI18nStore.getState().setLocale('zh-CN')

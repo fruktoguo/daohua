@@ -86,6 +86,32 @@ public sealed class PlayerParticipationQueueTests
         Assert.Equal(before, JsonSerializer.Serialize(player.ExportState()));
     }
 
+    [Fact]
+    public void CaptureParticipantSnapshot_WithOver32HistoricalConsumableTriggers_FiltersToEquippedSlots()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var player = CreatePlayer(catalog);
+        var equippedPill = "item.zhixue-powder";
+        player.Settings.AutoUseSlots.Add(new AutoUseSlotState(
+            AutoUseBar.Combat, 0, equippedPill, 1, true, 0, 0, AutoUseSlotState.SlotGroupGeneral));
+        var trigger = JsonDocument.Parse(
+            """{"dependency":"self","condition":"current-hp-percentage","comparator":"less-than","value":50}""")
+            .RootElement.Clone();
+        player.Loadout.ConsumableTriggers[equippedPill] = [trigger];
+        for (var i = 0; i < 40; i++)
+            player.Loadout.ConsumableTriggers[$"item.history-{i:00}"] = [trigger];
+
+        var onlineSnapshot = player.CaptureActionParticipantSnapshot(catalog);
+        Assert.True(onlineSnapshot.IsValid);
+        Assert.Single(onlineSnapshot.ConsumableTriggers!);
+        Assert.True(onlineSnapshot.ConsumableTriggers!.ContainsKey(equippedPill));
+
+        var offlineSnapshot = ActionParticipantSnapshot.FromState(player.ExportState(), catalog);
+        Assert.True(offlineSnapshot.IsValid);
+        Assert.Single(offlineSnapshot.ConsumableTriggers!);
+        Assert.True(offlineSnapshot.ConsumableTriggers!.ContainsKey(equippedPill));
+    }
+
     private static ActionParticipationSpec CreateParticipationSpec(PlayerAggregate player, GameDataCatalog catalog)
         => new("session.capacity", "encounter.qi-beast", "node.test", 97, 0, From.ToUnixTimeSeconds(),
             [player.CaptureActionParticipantSnapshot(catalog)])

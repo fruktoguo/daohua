@@ -110,4 +110,14 @@ describe('loadoutPresets', () => {
       false,
     )
   })
+
+  it('配装只改观察的技能也算未保存，不能直接应用旧条件', () => {
+    const id = 'ability.heavy-slash'
+    const rule = { dependency: 'target-enemy', condition: 'casting-ability', comparator: 'is-inactive-hold-basic',
+      value: 0, abilityId: 'ability.tiangang-duanyue' }
+    const before = { equipment: [], abilitySlots: [null, id], traitIds: [], autoUseSlots: [], abilityTriggers: { [id]: [rule] } }
+    const after = { ...before, abilityTriggers: { [id]: [{ ...rule, abilityId: 'ability.gangqi-huti' }] } }
+    assert.equal(arePresetConfigsEqual(before, after), false)
+    assert.equal(areTriggerListsEqual(before.abilityTriggers[id], after.abilityTriggers[id]), false)
+  })
 })

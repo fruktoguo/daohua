@@ -4582,6 +4582,89 @@
   font-style: normal;
 }
 
+/* 可展开单位行：整行点击切换来源明细，hover 提色与焦点轮廓保持键盘可达 */
+.combat-stats-row--expandable {
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.combat-stats-row--expandable:hover {
+  background: rgba(148, 103, 189, 0.08);
+}
+
+.combat-stats-row--expandable:focus-visible {
+  outline: 1px solid var(--gold-bright);
+  outline-offset: 1px;
+}
+
+.combat-stats-expand-arrow {
+  font-style: normal;
+  font-size: 9px;
+  color: var(--text-dim);
+  margin-left: 4px;
+  display: inline-block;
+  transition: transform 0.12s ease;
+}
+
+.combat-stats-expand-arrow.is-open {
+  transform: rotate(90deg);
+}
+
+/* 来源明细展开区：缩进对齐单位名列，行间距紧凑 */
+.combat-stats-sources {
+  display: grid;
+  gap: 3px;
+  margin: 2px 0 6px;
+  padding: 4px 6px 4px 24px;
+  border-left: 2px solid rgba(148, 103, 189, 0.25);
+  font-variant-numeric: tabular-nums;
+}
+
+.combat-stats-source-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 1.2fr) minmax(0, 3fr) min-content min-content;
+  column-gap: 8px;
+  align-items: center;
+}
+
+.combat-stats-source-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+}
+
+.combat-stats-source-bar {
+  height: 7px;
+}
+
+.combat-stats-source-value {
+  color: var(--gold-bright);
+  font-size: 10px;
+  text-align: right;
+}
+
+.combat-stats-source-pct {
+  color: var(--text-dim);
+  font-size: 9px;
+  min-width: 34px;
+  text-align: right;
+}
+
+.combat-stats-source-fixed {
+  color: var(--text-secondary, var(--text-dim));
+}
+
+.combat-stats-seg--remainder {
+  background: rgba(148, 137, 160, 0.4);
+}
+
+.combat-stats-source-row--remainder .combat-stats-source-name {
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
 /* 图例：与条形分段同色的小色块 + 文本 */
 .combat-stats-legend {
   display: flex;

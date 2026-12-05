@@ -162,10 +162,12 @@ public sealed class LoadoutPresetTests
             new([new("weapon", "equipment.missing", 0), new("armor", "equipment.coat", 0)], [], [], [])));
 
         var skipped = LoadoutPresetCommand.Apply(JsonSerializer.SerializeToElement(new { id = presetId }), player, wallet, catalog);
+        var versionAfterFirstApply = player.StateVersion;
 
         Assert.Equal(new[] { "equipment.missing" }, skipped);
         // 缺失的主手保留原穿戴，未在预设中的副手被卸下，合法衣服成功换上。
         Assert.Equal(new[] { "equipment.blade", "equipment.coat" }, player.Loadout.Equipment.Select(e => e.ItemId).Order());
+        Assert.True(versionAfterFirstApply > 1);
 
         var missingError = Assert.Throws<DomainException>(() =>
             LoadoutPresetCommand.Apply(JsonSerializer.SerializeToElement(new { id = Guid.NewGuid() }), player, wallet, catalog));
@@ -218,21 +220,33 @@ public sealed class LoadoutPresetTests
             });
         player.ConfigureAutoUse(AutoUseBar.Combat, 0, "item.pill-heal", 1, true, AutoUseSlotState.SlotGroupPotion, 1, ConsumableUniqueEffect.None, catalog);
 
-        // 1. 导入当前装配创建配装：不得拷贝玩家当前释放条件，默认保持「不修改（跟随当前）」。
+        // 1. Capture 与导入当前装配保存预设：完整保留当前已配置的自定义战斗触发条件。
+        var captured = PlayerLoadoutPresets.Capture(player, catalog, wallet.Get);
+        Assert.NotNull(captured.AbilityTriggers);
+        Assert.NotNull(captured.ConsumableTriggers);
+        Assert.Equal(60, captured.AbilityTriggers!["ability.spell-a"][0].GetProperty("value").GetDouble());
+        Assert.Equal(60, captured.ConsumableTriggers!["item.pill-heal"][0].GetProperty("value").GetDouble());
+
         var presetId = Guid.NewGuid();
         LoadoutPresetCommand.Save(JsonSerializer.SerializeToElement(new { createId = presetId, name = "跟随当前", importCurrent = true }), player, wallet, catalog);
         var created = player.Loadout.Presets.Single(p => p.Id == presetId);
-        Assert.Null(created.Config.AbilityTriggers);
-        Assert.Null(created.Config.ConsumableTriggers);
+        Assert.NotNull(created.Config.AbilityTriggers);
+        Assert.NotNull(created.Config.ConsumableTriggers);
+        Assert.Equal(60, created.Config.AbilityTriggers!["ability.spell-a"][0].GetProperty("value").GetDouble());
+        Assert.Equal(60, created.Config.ConsumableTriggers!["item.pill-heal"][0].GetProperty("value").GetDouble());
 
-        // 2. 玩家后续修改自己的条件后，再应用该配装：所有「不修改」条目应保留玩家最新条件，不被改回。
+        // 2. 应用显式留空条件映射的预设时：「不修改」条目保留玩家最新条件，不被改回。
+        var followCurrentConfig = created.Config with { AbilityTriggers = null, ConsumableTriggers = null };
+        LoadoutPresetCommand.Save(JsonSerializer.SerializeToElement(new { id = presetId, name = "跟随当前", config = followCurrentConfig }, Protocol.ProtocolJson.Options), player, wallet, catalog);
         player.Loadout.AbilityTriggers["ability.spell-a"] = [ruleLater];
         player.Loadout.AbilityTriggers["ability.spell-b"] = [ruleLater];
         player.Loadout.ConsumableTriggers["item.pill-heal"] = [ruleLater];
+        var versionBeforeNoTriggerApply = player.StateVersion;
         LoadoutPresetCommand.Apply(JsonSerializer.SerializeToElement(new { id = presetId }), player, wallet, catalog);
         Assert.Equal(35, player.Loadout.AbilityTriggers["ability.spell-a"][0].GetProperty("value").GetDouble());
         Assert.Equal(35, player.Loadout.AbilityTriggers["ability.spell-b"][0].GetProperty("value").GetDouble());
         Assert.Equal(35, player.Loadout.ConsumableTriggers["item.pill-heal"][0].GetProperty("value").GetDouble());
+        Assert.Equal(versionBeforeNoTriggerApply + 1, player.StateVersion);
 
         // 3. 在配装里单独修改 spell-a 为自定义条件、pill-heal 为显式无条件，spell-b 保持不修改。
         var customizedConfig = created.Config with
@@ -241,7 +255,9 @@ public sealed class LoadoutPresetTests
             ConsumableTriggers = new Dictionary<string, JsonElement[]> { ["item.pill-heal"] = [] },
         };
         LoadoutPresetCommand.Save(JsonSerializer.SerializeToElement(new { id = presetId, name = "部分覆盖", config = customizedConfig }, Protocol.ProtocolJson.Options), player, wallet, catalog);
+        var versionBeforeApply = player.StateVersion;
         LoadoutPresetCommand.Apply(JsonSerializer.SerializeToElement(new { id = presetId }), player, wallet, catalog);
+        Assert.Equal(versionBeforeApply + 1, player.StateVersion);
 
         Assert.Equal("current-mana-percentage", player.Loadout.AbilityTriggers["ability.spell-a"][0].GetProperty("condition").GetString());
         Assert.Equal(40, player.Loadout.AbilityTriggers["ability.spell-a"][0].GetProperty("value").GetDouble());
@@ -249,6 +265,66 @@ public sealed class LoadoutPresetTests
         Assert.Equal(35, player.Loadout.AbilityTriggers["ability.spell-b"][0].GetProperty("value").GetDouble());
         // pill-heal 显式设为无条件，被覆盖为空数组。
         Assert.Empty(player.Loadout.ConsumableTriggers["item.pill-heal"]);
+    }
+
+    /// <summary>消耗品换槽与配装预设切换均须继承同名/同互斥组未到期冷却，且符箓转入主动术法槽时冷却同步写回 TalismanCooldowns。</summary>
+    [Fact]
+    public void AutoUseSlotMove_And_PresetApply_PreserveActiveCooldowns()
+    {
+        var (player, catalog, wallet) = CreateWithTriggers();
+        var talismanDef = new ItemDefinition(
+            new ItemId("item.talisman-bolt"),
+            "雷击符",
+            "测试符箓",
+            IsTradable: true,
+            SellPrice: 0,
+            Consumable: new ConsumableDefinition(
+                new HashSet<string>(StringComparer.Ordinal) { AutoUseBar.Combat },
+                IsContinuous: false,
+                CooldownSeconds: 30,
+                Durable: false),
+            Category: ItemDefinition.CategoryConsumable,
+            SubCategory: TechniqueCatalog.Talisman);
+        var items = new Dictionary<ItemId, ItemDefinition>(catalog.Items)
+        {
+            [talismanDef.Id] = talismanDef,
+        };
+        var fullCatalog = new GameDataCatalog("test", "test", catalog.Actions, items: items, abilities: catalog.Abilities);
+        wallet.Credit(new(talismanDef.Id), 5, "测试");
+
+        // 1. 战斗药品 0 号槽装入疗伤丹并挂上冷却，随后换到 1 号槽：冷却不得被清零。
+        player.ConfigureAutoUse(AutoUseBar.Combat, 0, "item.pill-heal", 1, true, "potion", gameData: fullCatalog);
+        var combatIdx0 = player.Settings.AutoUseSlots.FindIndex(s => s.ActionType == AutoUseBar.Combat && s.SlotIndex == 0);
+        player.Settings.AutoUseSlots[combatIdx0] = player.Settings.AutoUseSlots[combatIdx0] with { CooldownUntilUnixSeconds = 1800 };
+        player.ConfigureAutoUse(AutoUseBar.Combat, 1, "item.pill-heal", 1, true, "potion", gameData: fullCatalog);
+        var combatIdx1 = player.Settings.AutoUseSlots.FindIndex(s => s.ActionType == AutoUseBar.Combat && s.SlotIndex == 1);
+        Assert.Null(player.Settings.AutoUseSlots[combatIdx0].ItemId);
+        Assert.Equal(1800, player.Settings.AutoUseSlots[combatIdx1].CooldownUntilUnixSeconds);
+
+        // 2. 配装预设把疗伤丹切回 0 号槽，且把原通用栏带冷却的雷击符装入主动术法 1 号槽：两边冷却均完整保留。
+        player.Progression.RealmLevel = 30;
+        player.Progression.UnlockedTraits[Domain.Combat.CombatTraitRules.FufatianmingTraitId] =
+            new(Domain.Combat.CombatTraitRules.FufatianmingTraitId, 1, 0);
+        player.Progression.SetTraits([Domain.Combat.CombatTraitRules.FufatianmingTraitId]);
+        player.ConfigureAutoUse(AutoUseBar.Combat, 0, "item.talisman-bolt", 1, true, "general", gameData: fullCatalog);
+        var combatGeneralIdx0 = player.Settings.AutoUseSlots.FindIndex(s => s.ActionType == AutoUseBar.Combat && s.Group == "general" && s.SlotIndex == 0);
+        player.Settings.AutoUseSlots[combatGeneralIdx0] = player.Settings.AutoUseSlots[combatGeneralIdx0] with { CooldownUntilUnixSeconds = 2400 };
+
+        var presetConfig = new PlayerLoadoutPresetConfig(
+            [],
+            [null, "item.talisman-bolt"],
+            [Domain.Combat.CombatTraitRules.FufatianmingTraitId],
+            [new(AutoUseBar.Combat, 0, "potion", "item.pill-heal", 1, true)]);
+        var presetId = Guid.NewGuid();
+        LoadoutPresetCommand.Save(JsonSerializer.SerializeToElement(new { createId = presetId, name = "符丹预设", config = presetConfig }, Protocol.ProtocolJson.Options), player, wallet, fullCatalog);
+        LoadoutPresetCommand.Apply(JsonSerializer.SerializeToElement(new { id = presetId }), player, wallet, fullCatalog);
+
+        var appliedPotion0 = player.Settings.AutoUseSlots.Single(s => s.ActionType == AutoUseBar.Combat && s.Group == "potion" && s.SlotIndex == 0);
+        var appliedGeneral0 = player.Settings.AutoUseSlots.Single(s => s.ActionType == AutoUseBar.Combat && s.Group == "general" && s.SlotIndex == 0);
+        Assert.Equal("item.pill-heal", appliedPotion0.ItemId);
+        Assert.Equal(1800, appliedPotion0.CooldownUntilUnixSeconds);
+        Assert.Null(appliedGeneral0.ItemId);
+        Assert.Equal(2400, player.Combat.TalismanCooldowns["item.talisman-bolt"]);
     }
 
     private static JsonElement Trigger(string dependency, string condition, string comparator, double value)

@@ -896,6 +896,7 @@ public sealed class ParticipationAdapterIntegrationTests
             aggregate.Loadout.EquippedItemIds.Add(new ItemId("equipment.xuantie-sword"));
             aggregate.Loadout.Equipment.Add(new Domain.Player.PlayerEquipmentSlot("equipment.xuantie-sword", 0));
             aggregate.ConfigureAutoUse("combat", 0, "item.zhixue-powder", 1, true);
+            aggregate.Progression.UnlockedTraits["trait.tianshengmanli"] = new("trait.tianshengmanli", 1, 0);
             aggregate.Progression.SetTraits(["trait.tianshengmanli"]);
             aggregate.Touch(Domain.Player.PlayerSectionKind.Loadout);
             aggregate.Touch(Domain.Player.PlayerSectionKind.Progression);

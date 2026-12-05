@@ -214,13 +214,27 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
     if (mode === 'none') return t('combat.simulator.triggerNone')
     const list = resolveActiveTriggers(kind, key)
     return list.length > 0
-      ? list.map(trigger => describeCombatTrigger(trigger, triggerBuffs.find(buff => buff.buffId === trigger.buffId)?.name)).join(' · ')
+      ? list.map(trigger => describeCombatTrigger(trigger, trigger.condition === 'casting-ability' && trigger.abilityId
+        ? abilityName(trigger.abilityId)
+        : triggerBuffs.find(buff => buff.buffId === trigger.buffId)?.name)).join(' · ')
       : t('combat.simulator.triggerDefault')
-  }, [abilityTriggers, consumableTriggers, resolveActiveTriggers, t, triggerBuffs, triggerMode])
+  }, [abilityName, abilityTriggers, consumableTriggers, resolveActiveTriggers, t, triggerBuffs, triggerMode])
 
   const saveTrigger = (target: NonNullable<TriggerTarget>, triggers: CombatTrigger[] | null) => {
+    if (triggers == null) {
+      resetTriggerDefault(target)
+      return
+    }
     const dict = target.kind === 'ability' ? { ...abilityTriggers } : { ...consumableTriggers }
-    dict[target.key] = triggers ?? []
+    dict[target.key] = triggers
+    if (target.kind === 'ability') patch({ abilityTriggers: dict })
+    else patch({ consumableTriggers: dict })
+    setTriggerTarget(null)
+  }
+
+  const resetTriggerDefault = (target: NonNullable<TriggerTarget>) => {
+    const dict = target.kind === 'ability' ? { ...abilityTriggers } : { ...consumableTriggers }
+    delete dict[target.key]
     if (target.kind === 'ability') patch({ abilityTriggers: dict })
     else patch({ consumableTriggers: dict })
     setTriggerTarget(null)
@@ -1393,11 +1407,14 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
 
       {triggerTarget && (
         <CombatTriggerEditor
+          allowBasicAttackHold={triggerTarget.kind === 'ability'
+            && abilities.find(ability => ability.abilityId === triggerTarget.key)?.discipline !== 'internal'}
           open
           title={triggerTarget.kind === 'ability' ? abilityName(triggerTarget.key) : itemName(triggerTarget.key)}
           initialTriggers={((triggerTarget.kind === 'ability' ? abilityTriggers : consumableTriggers)[triggerTarget.key] as CombatTrigger[] | undefined) ?? resolveDefaultTriggers(triggerTarget.kind, triggerTarget.key)}
           defaultTriggers={resolveDefaultTriggers(triggerTarget.kind, triggerTarget.key)}
           onClose={() => setTriggerTarget(null)}
+          onUseDefaults={() => resetTriggerDefault(triggerTarget)}
           onSave={triggers => saveTrigger(triggerTarget, triggers)}
         />
       )}

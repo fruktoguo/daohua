@@ -770,7 +770,8 @@ public sealed class ActionParticipationSessionEngine
             var allies = _battle?.PlayerAllies ?? (IReadOnlyList<CombatantState>)[evalCaster];
             var enemies = _battle?.Enemies ?? (IReadOnlyList<CombatantState>)[];
             Domain.Common.RuntimeInstrumentation.Count("consumable.trigger_evals");
-            if (!SkillTriggerEvaluator.MatchesAll(triggerList, evalCaster, target, allies, enemies, _battle?.ElapsedSeconds ?? 0)) return false;
+            if (!SkillTriggerEvaluator.MatchesAll(triggerList, evalCaster, target, allies, enemies, _battle?.ElapsedSeconds ?? 0,
+                    castingVisible: _battle is { Outcome: CombatOutcome.Running })) return false;
         }
         if (consumable.CooldownSeconds <= 0)
             throw new DomainException(DomainErrorCode.InvalidArgument, "自动即时消耗品必须配置正冷却。");
@@ -844,7 +845,7 @@ public sealed class ActionParticipationSessionEngine
                             book.Register($"monster:{monsterId}",
                                 _catalog.CombatMonsters.TryGetValue(monsterId, out var monster) ? monster.Name : monsterId);
                             book.RecordHit(attackerKey, $"monster:{monsterId}", s.DamageKind,
-                                dmg, Math.Max(0, rawPower - dmg));
+                                dmg, Math.Max(0, rawPower - dmg), item.Id.Value);
                         }
                     }
                 }
@@ -911,7 +912,7 @@ public sealed class ActionParticipationSessionEngine
         }
         if (healed > 0 && Canonical.Duel.ReportFor(Action.Id) is { } healReport)
             healReport.CombatStats.RecordHealing(memberIndex == 0 ? "player" : $"ally:{memberIndex}",
-                _spec.Members[memberIndex].DisplayName, autoRegen: false, healed);
+                _spec.Members[memberIndex].DisplayName, autoRegen: false, healed, item.Id.Value);
         if (hasBuffs)
             foreach (var buff in buffs.EnumerateArray())
             {
@@ -1611,9 +1612,7 @@ public sealed class ActionParticipationSessionEngine
         }).ToArray();
 
     private static CombatUnitStatDocument[] StatsDocuments(CombatUnitStatsBook book)
-        => book.Entries.Select(row => new CombatUnitStatDocument(row.UnitKey, row.Kind, row.DisplayName,
-            row.DamageDealtPhysical, row.DamageDealtSpell, row.DamageTakenPhysical, row.DamageTakenSpell,
-            row.DamageMitigatedPhysical, row.DamageMitigatedSpell, row.HealingRegen, row.HealingOther, row.DamageDealtTrue, row.DamageTakenTrue)).ToArray();
+        => book.Entries.Select(CombatUnitStatsBook.ToDocument).ToArray();
 
     private static DateTimeOffset FromUnix(double seconds)
         => DateTimeOffset.FromUnixTimeMilliseconds(checked((long)Math.Round(seconds * 1000d)));

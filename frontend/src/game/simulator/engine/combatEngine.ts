@@ -7,6 +7,7 @@ import {
   CombatEncounterState,
   CombatOutcome,
   CombatSide,
+  CombatStatSources,
   CombatantState,
   CombatUnitStatsBook,
   normalizeBuffStacks,
@@ -54,7 +55,7 @@ import {
   xueqihuadunConversionRatio,
   type CombatantStats,
 } from './rules.ts'
-import { evaluateTriggers } from './triggerEvaluator.ts'
+import { evaluateTriggers, readPendingCastingAbilityId, resolveBasicAttackHolds } from './triggerEvaluator.ts'
 import {
   CombatFactTracker,
   EMPTY_WAKE_MASK,
@@ -903,7 +904,7 @@ export function settleWaveEndShields(
       if (healed <= 1e-9) continue
       unit.hitpoints += healed
       unit.syncDerivedStacks()
-      encounter.statsBook?.recordHealingUnit(unit, false, healed)
+      encounter.statsBook?.recordHealingUnit(unit, false, healed, TraitIds.Xueqihuadun)
       events?.push({
         atSeconds: encounter.elapsedSeconds,
         attackerId: unit.id,
@@ -972,6 +973,7 @@ function emitTraitOnHit(
       settled.damage,
       primary ? 0 : Math.max(0, buff.stacks - settled.damage),
       burstElement,
+      TraitIds.Xuyi,
     )
     derivedEvents.push({
       atSeconds: context.atSeconds,
@@ -1036,6 +1038,7 @@ function tickRanhun(
       settled.damage,
       Math.max(0, power - settled.damage),
       CombatElement.Fire,
+      TraitIds.Ranhun,
     )
     events.push({
       atSeconds: at,
@@ -1096,7 +1099,7 @@ function triggerHpDrain(context: CombatHitContext, points: number, derivedEvents
   if (rawHeal <= 0) return
   const wave = getActiveWave(context.encounter)
   if (wave) {
-    wave.recordHeal(context.attacker, context.attacker, rawHeal)
+    wave.recordHeal(context.attacker, context.attacker, rawHeal, CombatStatSources.HpDrain)
     derivedEvents.push({
       atSeconds: context.atSeconds,
       attackerId: context.attacker.id,
@@ -1118,7 +1121,7 @@ function triggerHpDrain(context: CombatHitContext, points: number, derivedEvents
   const healing = Math.min(context.attacker.stats.maxHitpoints - context.attacker.hitpoints, rawHeal)
   if (healing <= 0) return
   context.attacker.hitpoints += healing
-  context.encounter.statsBook?.recordHealingUnit(context.attacker, false, healing)
+  context.encounter.statsBook?.recordHealingUnit(context.attacker, false, healing, CombatStatSources.HpDrain)
   derivedEvents.push({
     atSeconds: context.atSeconds,
     attackerId: context.attacker.id,
@@ -1182,6 +1185,7 @@ function triggerDamageReflect(
     reflected,
     Math.max(0, rawDamage - reflected),
     CombatElement.None,
+    CombatStatSources.Reflect,
   )
   derivedEvents.push({
     atSeconds: context.atSeconds,
@@ -1269,6 +1273,7 @@ function triggerFormationReactiveStrike(
             settled.damage,
             Math.max(0, unmitigatedTianlei - settled.damage),
             strikeElement,
+            'item.tianlei-formation-disk',
           )
           derivedEvents.push({
             atSeconds: context.atSeconds,
@@ -1333,7 +1338,7 @@ function triggerFormationReactiveStrike(
             heal = Math.min(ally.stats.maxHitpoints - ally.hitpoints, rawHeal)
             if (heal > 0) {
               ally.hitpoints += heal
-              encounter.statsBook?.recordHealingUnit(ally, false, heal)
+              encounter.statsBook?.recordHealingUnit(ally, false, heal, 'item.xuesha-formation-disk')
             }
           }
           if (wave) wave.addThreatDelta(ally, settled.damage)
@@ -1348,6 +1353,7 @@ function triggerFormationReactiveStrike(
             settled.damage,
             Math.max(0, unmitigatedXuesha - settled.damage),
             strikeElement,
+            'item.xuesha-formation-disk',
           )
           derivedEvents.push({
             atSeconds: context.atSeconds,
@@ -1414,6 +1420,7 @@ function triggerFormationReactiveStrike(
             dealtDamage,
             Math.max(0, rawDamage - dealtDamage),
             strikeElement,
+            'item.zhenyue-formation-disk',
           )
           derivedEvents.push({
             atSeconds: context.atSeconds,
@@ -1513,6 +1520,7 @@ function executePeriodicFormationsForUnit(
           dealtDamage,
           Math.max(0, rawDamage - dealtDamage),
           strikeElement,
+          'item.gengjin-formation-disk',
         )
         events.push({
           atSeconds: at,
@@ -1578,6 +1586,7 @@ function executePeriodicFormationsForUnit(
           dealtDamage,
           Math.max(0, rawDamage - dealtDamage),
           strikeElement,
+          'item.fentian-formation-disk',
         )
         events.push({
           atSeconds: at,
@@ -1690,6 +1699,7 @@ function emitEquipmentOnHit(
     settled.damage,
     Math.max(0, power - settled.damage),
     strikeElement,
+    EquipmentIds.ChanghuPendant,
   )
   derivedEvents.push({
     atSeconds: context.atSeconds,
@@ -1949,6 +1959,7 @@ function resolveAttack(
     context.damage,
     context.hit ? Math.max(0, context.rawDamage - context.damage) : 0,
     context.attackStats.element,
+    abilityId ?? CombatStatSources.BasicAttack,
   )
   attacker.attackCount += 1
   if (wave) wave.addThreatDelta(attacker, context.damage)
@@ -2087,7 +2098,7 @@ function castSkill(
       }
       const healed = Math.min(ally.stats.maxHitpoints - ally.hitpoints, Math.max(0, output))
       ally.hitpoints += healed
-      if (healed > 0) encounter.statsBook?.recordHealingUnit(caster, false, healed)
+      if (healed > 0) encounter.statsBook?.recordHealingUnit(caster, false, healed, id)
       events.push({
         atSeconds: encounter.elapsedSeconds,
         attackerId: caster.id,
@@ -2396,6 +2407,7 @@ function triggerCantianJueyi(
       settled.damage,
       Math.max(0, power - settled.damage),
       strikeElement,
+      EquipmentIds.GoldenApeCloak,
     )
     events.push({
       atSeconds: at,
@@ -2455,6 +2467,7 @@ function resolvePending(
   target: CombatantState | null,
   side: bigint,
   events: CombatEvent[],
+  waveCasting?: ReadonlyMap<CombatantState, number>,
 ): void {
   const pending = unit.pendingSkillIndex
   unit.pendingSkillIndex = -1
@@ -2479,6 +2492,17 @@ function resolvePending(
     return
   }
   if (target !== null && !containsTrait(unit.stats.traits, TraitIds.Cangfeng)) {
+    if (unit.skills.length > 0) {
+      const holds = unit.basicAttackHoldAbilityIds ??= resolveBasicAttackHolds(unit.skills)
+      if (holds.length > 0) {
+        const casting = readPendingCastingAbilityId(target.skills, waveCasting?.get(target) ?? target.pendingSkillIndex)
+        if (casting && holds.includes(casting)) {
+          // 取消伤害和受击，但照常消耗抽样序号，下一拍重新选敌。
+          unit.attackCount += 1
+          return
+        }
+      }
+    }
     const dealtBasicDamage = resolveAttack(
       encounter,
       unit,
@@ -2886,6 +2910,7 @@ function executeSingleXingyun(
       settled.damage,
       Math.max(0, power - settled.damage),
       strikeElement,
+      EquipmentIds.StarfallCrown,
     )
     events.push({
       atSeconds: at,
@@ -3271,6 +3296,10 @@ function advanceCombatBoundary(
       acted = true
     } else if (dueUnits.length > 1) {
       const wave = new SimultaneousCombatWave(events.length)
+      let waveCasting: Map<CombatantState, number> | undefined
+      for (const unit of dueUnits) {
+        if (unit.pendingSkillIndex >= 0) (waveCasting ??= new Map()).set(unit, unit.pendingSkillIndex)
+      }
       encounter.activeWave = wave
       encounter.deferAliveCountNotifications = true
       try {
@@ -3287,7 +3316,7 @@ function advanceCombatBoundary(
             u.attackCount,
             SYMMETRIC_RESOLVE_TARGET_CHANNEL,
           )
-          resolvePending(encounter, u, allies, opponents, target, side, events)
+          resolvePending(encounter, u, allies, opponents, target, side, events, waveCasting)
         }
       } finally {
         encounter.activeWave = null

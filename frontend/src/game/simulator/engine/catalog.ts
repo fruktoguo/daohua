@@ -1,5 +1,7 @@
 import { roundAwayFromZero, roundToEven } from './math.ts';
 import { SHIELD_STATUS_ID } from '../../triggerStates.ts';
+import { canObserveCasting, CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR } from '../../triggerCasting.ts';
+import { validateTrigger } from './validator.ts';
 import { abilityBuffSpecs, usesSupportBranch } from './buffSpecs.ts';
 import {
   AutoUseBar,
@@ -540,6 +542,7 @@ export interface GameDataCatalog {
   monsters: Map<string, CombatMonsterDefinition>;
   worldNodes: Map<string, WorldNodeDefinition>;
   triggerBuffIds: Set<string>;
+  triggerCastingAbilityIds: Set<string>;
 }
 
 function num(obj: Record<string, unknown> | undefined | null, key: string, fallback = 0): number {
@@ -1190,6 +1193,24 @@ export function buildGameDataCatalog(raw: CatalogJsonShape): GameDataCatalog {
   }
 
   const triggerBuffIds = deriveTriggerBuffIds(rawItems, abilities, raw.actionYieldBuffs);
+  const triggerCastingAbilityIds = new Set<string>();
+  for (const [id, ability] of abilities) {
+    if (canObserveCasting(ability)) triggerCastingAbilityIds.add(id);
+  }
+  // 离线配表也可独立载入；统一检查新词表，保证编辑器导入与引擎不会认可无效读条目标。
+  const checkCastingRules = (triggers: readonly TriggerConditionJson[] | null | undefined, allowBasicAttackHold = false) => {
+    for (const rule of triggers ?? []) {
+      if (rule?.condition === CASTING_ABILITY_CONDITION || rule?.comparator === HOLD_BASIC_COMPARATOR)
+        validateTrigger(rule, triggerBuffIds, triggerCastingAbilityIds, allowBasicAttackHold);
+    }
+  };
+  for (const item of items.values()) checkCastingRules(item.consumable?.triggers);
+  for (const ability of abilities.values()) {
+    if (Array.isArray(ability.defaultTriggers)) checkCastingRules(ability.defaultTriggers, ability.discipline !== 'internal');
+  }
+  for (const monster of combatMonsters.values()) {
+    for (const skill of monster.skills) checkCastingRules(skill.triggers, true);
+  }
   const actions = new Map<string, CombatActionDefinition>(combatActions.map((a) => [a.id, a]));
   for (const dungeon of dungeons.values()) {
     if (actions.has(dungeon.id)) continue;
@@ -1227,5 +1248,6 @@ export function buildGameDataCatalog(raw: CatalogJsonShape): GameDataCatalog {
     monsters: combatMonsters,
     worldNodes,
     triggerBuffIds,
+    triggerCastingAbilityIds,
   };
 }

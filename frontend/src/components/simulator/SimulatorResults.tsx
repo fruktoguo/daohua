@@ -16,6 +16,7 @@ import {
 } from '../../game/ids'
 import { isExternalLocaleActive, localeColon, localeParens, resolveAssetName, resolveLocalizedEntityName } from '../../game/entityNames'
 import { formatNumber } from '../../game/format'
+import { SourceReferenceView } from '../CombatStatsPanel'
 import { getDungeonDifficultyMeta } from '../../game/dungeonRules'
 import { FloatingInfoCard, FloatingPopover } from '../FloatingPopover'
 import { ItemIcon, ItemReference, ItemTile, ItemTooltipTarget } from '../ItemDisplay'
@@ -598,6 +599,30 @@ export const SimulatorResults = memo(function SimulatorResults({
                 </div>
               )
             })}
+          </div>
+        )}
+        {mode === 'dealt' && (unit.damageSources?.length ?? 0) > 0 && (
+          <div className="sim-elem-popover-sources">
+            <div className="sim-elem-popover-sources-title">{t('combat.simulator.sourceBreakdownTitle')}</div>
+            {[...(unit.damageSources ?? [])]
+              .map(src => ({ src, sum: src.physical + src.spell + src.trueDamage }))
+              .filter(entry => entry.sum > 0)
+              .sort((a, b) => b.sum - a.sum)
+              .map(({ src, sum }) => {
+                const pct = total > 0 ? (sum / total) * 100 : 0
+                return (
+                  <div key={src.sourceKey} className="sim-elem-row">
+                    <span className="sim-elem-name sim-source-name"><SourceReferenceView sourceKey={src.sourceKey} /></span>
+                    <div className="sim-elem-bar-bg">
+                      <div className="sim-elem-bar-fill is-source" style={{ width: `${Math.min(100, pct)}%` }} />
+                    </div>
+                    <span className="sim-elem-pct">{pct.toFixed(1)}%</span>
+                    <span className="sim-elem-rate">
+                      <UnitNumber value={perSec(sum)} maxDecimals={1} suffix={t('combat.simulator.perSecond')} disableTooltip />
+                    </span>
+                  </div>
+                )
+              })}
           </div>
         )}
         <div className="sim-elem-popover-foot">

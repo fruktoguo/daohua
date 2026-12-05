@@ -45,7 +45,8 @@ public static class LoadoutPresetCommand
             config = PlayerLoadoutPresets.Empty;
         else
             config = PlayerLoadoutPresets.ValidateForSave(player,
-                request.Config ?? PlayerLoadoutPresets.Capture(player, data, wallet.Get), data, wallet.Get);
+                request.Config ?? PlayerLoadoutPresets.FilterTriggersToEquipped(PlayerLoadoutPresets.Capture(player, data, wallet.Get)),
+                data, wallet.Get);
         var preset = new PlayerLoadoutPreset(request.Id ?? request.CreateId ?? Guid.NewGuid(), name, config);
         if (index >= 0) presets[index] = preset;
         else presets.Add(preset);
@@ -62,8 +63,10 @@ public static class LoadoutPresetCommand
         var preset = player.Loadout.Presets.FirstOrDefault(item => item.Id == request.Id)
             ?? throw new DomainException(DomainErrorCode.NotFound, "该配装不存在。");
         var resolved = PlayerLoadoutPresets.Resolve(player, preset.Config, data, wallet.Get);
-        PlayerLoadoutPresets.Apply(player, resolved);
+        PlayerLoadoutPresets.Apply(player, resolved, data);
         Domain.Combat.PlayerAttributeResolver.Apply(player, data);
+        if (player.DirtySections.Count > 0)
+            player.Touch(player.DirtySections.ToArray());
         return PlayerLoadoutPresets.ResolveSkippedDisplayNames(resolved.Skipped, data);
     }
 

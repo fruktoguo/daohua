@@ -618,7 +618,7 @@ public static class DuelScriptEngine
                                                 damage, itemId, targetDowned: wasOpponentAlive && !foe.IsAlive);
                                             CombatTraitReactions.ApplyRanhun(strike.Caster, foe, strike.Element, settled.Actual, encounter.ElapsedSeconds, encounter);
                                             statsBook.RecordHit(strike.Caster, foe, strike.DamageKind,
-                                                damage, Math.Max(0, strike.RawPower - damage));
+                                                damage, Math.Max(0, strike.RawPower - damage), itemId);
                                         }
                                         else
                                         {
@@ -696,7 +696,7 @@ public static class DuelScriptEngine
                             var healed = potion.Caster.Hitpoints - hpBefore;
                             var mpRestored = potion.Caster.Manapoints - mpBefore;
                             if (healed > 0)
-                                statsBook.RecordHealing(potion.Caster, autoRegen: false, healed);
+                                statsBook.RecordHealing(potion.Caster, autoRegen: false, healed, itemId);
                             encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, potion.Caster, DuelRecordActionKind.Item, itemId);
                             try
                             {
@@ -1105,10 +1105,6 @@ public static class DuelScriptEngine
         return merged;
     }
 
-    private static CombatUnitStatDocument ToDocument(CombatUnitStatEntry unit) => new(
-        unit.UnitKey, unit.Kind, unit.DisplayName,
-        unit.DamageDealtPhysical, unit.DamageDealtSpell,
-        unit.DamageTakenPhysical, unit.DamageTakenSpell,
-        unit.DamageMitigatedPhysical, unit.DamageMitigatedSpell,
-        unit.HealingRegen, unit.HealingOther, unit.DamageDealtTrue, unit.DamageTakenTrue);
+    private static CombatUnitStatDocument ToDocument(CombatUnitStatEntry unit)
+        => CombatUnitStatsBook.ToDocument(unit);
 }

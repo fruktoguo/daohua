@@ -182,6 +182,9 @@ export class CombatantState {
   threatBonusPoints = 0
   bonusAbsorptionPoints = 0
   pendingSkillIndex = -1
+  /** 仅即时消耗品求值替身携带；战斗单位以待施放槽为准。 */
+  projectedCastingAbilityId: string | null = null
+  basicAttackHoldAbilityIds: string[] | null = null
   skillCooldownUntil: number[] | null = null
   skillWakeMasks: SlotWakeMask[] | null = null
   skillWakePending: SlotWakeMask[] | null = null
@@ -820,6 +823,48 @@ export interface CombatUnitStatEntry {
   healingOther: number
   damageDealtByElement: CombatElementDamageBreakdown
   damageTakenByElement: CombatElementDamageBreakdown
+  /** 输出侧伤害来源明细：键为来源定义 ID 或 `$` 固定键 */
+  damageSources: Record<string, CombatDamageSourceTally>
+  /** 治疗来源明细（仅非自动回复治疗） */
+  healingSources: Record<string, number>
+}
+
+/** 按伤害类别累计一次来源输出（免分配展开：三段分支直写，缺省行取或建）。 */
+function addDamageSource(
+  entry: CombatUnitStatEntry,
+  sourceKey: string,
+  kind: CombatDamageKind,
+  damage: number,
+): void {
+  if (damage <= 0 || sourceKey.length === 0) return
+  let tally = entry.damageSources[sourceKey]
+  if (!tally) {
+    tally = { physical: 0, spell: 0, trueDamage: 0 }
+    entry.damageSources[sourceKey] = tally
+  }
+  if (kind === CombatDamageKind.True) tally.trueDamage += damage
+  else if (kind === CombatDamageKind.Spell) tally.spell += damage
+  else tally.physical += damage
+}
+
+/** 累计一次来源治疗输出。 */
+function addHealingSource(entry: CombatUnitStatEntry, sourceKey: string, amount: number): void {
+  if (amount <= 0 || sourceKey.length === 0) return
+  entry.healingSources[sourceKey] = (entry.healingSources[sourceKey] ?? 0) + amount
+}
+
+/** 战斗统计来源键固定值：无定义 ID 的内建机制以 `$` 前缀保留；其余来源直用配表定义 ID（严格对应 Domain.Combat.CombatStatSources）。 */
+export const CombatStatSources = {
+  BasicAttack: '$basic',
+  Reflect: '$reflect',
+  HpDrain: '$drain',
+} as const
+
+/** 单个伤害来源的累计输出：按物理·术法·真实三段分列。 */
+export interface CombatDamageSourceTally {
+  physical: number
+  spell: number
+  trueDamage: number
 }
 
 function statKindOf(unitKey: string): CombatStatUnitKind {
@@ -863,6 +908,16 @@ export class CombatUnitStatsBook {
     e.healingOther += doc.healingOther
     mergeElementDamage(e.damageDealtByElement, doc.damageDealtByElement)
     mergeElementDamage(e.damageTakenByElement, doc.damageTakenByElement)
+    if (doc.damageSources) {
+      for (const [key, src] of Object.entries(doc.damageSources)) {
+        if (src.physical > 0) addDamageSource(e, key, CombatDamageKind.Physical, src.physical)
+        if (src.spell > 0) addDamageSource(e, key, CombatDamageKind.Spell, src.spell)
+        if (src.trueDamage > 0) addDamageSource(e, key, CombatDamageKind.True, src.trueDamage)
+      }
+    }
+    if (doc.healingSources) {
+      for (const [key, amount] of Object.entries(doc.healingSources)) addHealingSource(e, key, amount)
+    }
     this.dirty = true
   }
 
@@ -891,6 +946,8 @@ export class CombatUnitStatsBook {
       healingOther: 0,
       damageDealtByElement: createEmptyElementDamage(),
       damageTakenByElement: createEmptyElementDamage(),
+      damageSources: {},
+      healingSources: {},
     }
     this._byKey.set(unitKey, e)
     this._entries.push(e)
@@ -914,6 +971,7 @@ export class CombatUnitStatsBook {
     damage: number,
     mitigated: number,
     element: CombatElement = CombatElement.None,
+    damageSource: string = CombatStatSources.BasicAttack,
   ): void {
     this.recordHitKey(
       CombatUnitStatsBook.keyOf(attacker),
@@ -922,6 +980,7 @@ export class CombatUnitStatsBook {
       damage,
       mitigated,
       element,
+      damageSource,
     )
   }
 
@@ -932,6 +991,7 @@ export class CombatUnitStatsBook {
     damage: number,
     mitigated: number,
     element: CombatElement = CombatElement.None,
+    damageSource: string = CombatStatSources.BasicAttack,
   ): void {
     if (damage <= 0 && mitigated <= 0) return
     const attacker = this.entry(attackerKey)
@@ -953,11 +1013,12 @@ export class CombatUnitStatsBook {
       attacker.damageDealtByElement[elKey] += damage
       target.damageTakenByElement[elKey] += damage
     }
+    addDamageSource(attacker, damageSource, kind, damage)
     this.dirty = true
   }
 
-  recordHealingUnit(unit: CombatantState, autoRegen: boolean, amount: number): void {
-    this.recordHealingKey(CombatUnitStatsBook.keyOf(unit), '', autoRegen, amount)
+  recordHealingUnit(unit: CombatantState, autoRegen: boolean, amount: number, healingSource?: string): void {
+    this.recordHealingKey(CombatUnitStatsBook.keyOf(unit), '', autoRegen, amount, healingSource)
   }
 
   recordHealingKey(
@@ -965,11 +1026,16 @@ export class CombatUnitStatsBook {
     displayName: string,
     autoRegen: boolean,
     amount: number,
+    healingSource?: string,
   ): void {
     if (amount <= 0) return
     const e = displayName.length > 0 ? this.register(unitKey, displayName) : this.entry(unitKey)
-    if (autoRegen) e.healingRegen += amount
-    else e.healingOther += amount
+    if (autoRegen) {
+      e.healingRegen += amount
+    } else {
+      e.healingOther += amount
+      if (healingSource) addHealingSource(e, healingSource, amount)
+    }
     this.dirty = true
   }
 }

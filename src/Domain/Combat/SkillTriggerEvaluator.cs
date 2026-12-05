@@ -17,6 +17,10 @@ public static class SkillTriggerEvaluator
     /// <summary>在状态选择器中观察实时护盾余额的保留标识，不会授予 Buff。</summary>
     internal const string ShieldStatusId = "status.shield";
 
+    /// <summary>观察指定主动技能的真实吟唱。</summary>
+    internal const string CastingAbilityCondition = "casting-ability";
+    private const string HoldBasicComparator = "is-inactive-hold-basic";
+
     /// <summary>数值等值比较容差：气血/灵力百分比由除法的浮点结果参与比较，
     /// 精确 `==` 在连续量上永不成立，故 equal 一律按本容差判定。前端模拟器必须同值对齐。</summary>
     public const double EqualTolerance = 1e-6;
@@ -27,12 +31,14 @@ public static class SkillTriggerEvaluator
     /// <param name="primaryTarget">当前集火目标（target-enemy 依赖的解析对象，可空）。</param>
     /// <param name="allies">施放方全体友军。</param>
     /// <param name="opponents">敌方全体单位。</param>
+    /// <param name="elapsedSeconds">当前战斗时钟秒数。</param>
+    /// <param name="castingVisible">是否仍处于进行中的战斗；终局不暴露残留施放槽。</param>
     public static bool MatchesAll(IReadOnlyList<JsonElement> triggers, CombatantState caster,
         CombatantState? primaryTarget, IReadOnlyList<CombatantState> allies, IReadOnlyList<CombatantState> opponents,
-        double elapsedSeconds = 0)
+        double elapsedSeconds = 0, bool castingVisible = true)
     {
         foreach (var trigger in triggers)
-            if (!Matches(trigger, caster, primaryTarget, allies, opponents, elapsedSeconds)) return false;
+            if (!Matches(trigger, caster, primaryTarget, allies, opponents, elapsedSeconds, castingVisible)) return false;
         return true;
     }
 
@@ -123,7 +129,7 @@ public static class SkillTriggerEvaluator
         foreach (var spec in selfBuffElements) ValidateAbilityBuff(spec);
         foreach (var spec in channelingBuffElements) ValidateAbilityBuff(spec);
         if (ability.TryGetProperty("defaultTriggers", out var triggers) && triggers.ValueKind == JsonValueKind.Array)
-            foreach (var trigger in triggers.EnumerateArray()) ValidateTrigger(trigger);
+            foreach (var trigger in triggers.EnumerateArray()) ValidateTrigger(trigger, allowBasicAttackHold: true);
     }
 
     private static List<JsonElement> CollectAbilityBuffElements(JsonElement ability, string singleKey, string arrayKey)
@@ -218,6 +224,32 @@ public static class SkillTriggerEvaluator
     /// <summary>战场数值条件词表。</summary>
     private static bool IsBattleCondition(string? condition) => condition is "elapsed-seconds";
 
+    internal static bool CanObserveCasting(JsonElement ability) =>
+        JsonRead.Text(ability, "discipline") != "internal" && JsonRead.Number(ability, "castMilliseconds") > 0;
+
+    /// <summary>从真实施放槽读正时长技能；冷却、瞬发动作和普通攻击都不是可观察的吟唱。</summary>
+    internal static string? ReadPendingCastingAbilityId(IReadOnlyList<SkillSlot> skills, int pendingIndex)
+    {
+        if ((uint)pendingIndex >= (uint)skills.Count) return null;
+        var ability = skills[pendingIndex].Ability;
+        return CanObserveCasting(ability) ? JsonRead.Text(ability, "id") : null;
+    }
+
+    /// <summary>编译装配主动技能公开声明的停普攻条件，不受槽位可用性影响。</summary>
+    internal static string[] ResolveBasicAttackHolds(IReadOnlyList<SkillSlot> skills)
+    {
+        List<string>? ids = null;
+        foreach (var slot in skills)
+            if (slot.Triggers is { } triggers)
+                foreach (var rule in triggers)
+                    if (JsonRead.Text(rule, "condition") == CastingAbilityCondition
+                        && JsonRead.Text(rule, "dependency") is ("target" or "target-enemy")
+                        && JsonRead.Text(rule, "comparator") == HoldBasicComparator
+                        && JsonRead.Text(rule, "abilityId") is { Length: > 0 } id)
+                        (ids ??= []).Add(id);
+        return ids?.ToArray() ?? [];
+    }
+
     /// <summary>
     /// 校验单条触发条件配表：对象-类型-比对三元组必须按作用域矩阵自洽。
     /// 单体对象仅可用单体数值或身份条件；集合对象仅可用群体大盘/极值/数量或存在性条件；
@@ -225,13 +257,29 @@ public static class SkillTriggerEvaluator
     /// </summary>
     /// <param name="trigger">触发条件 JSON；非法时抛出 InvalidArgument。</param>
     /// <param name="knownBuffIds">可选 Buff 词表：非 null 时 buff-stacks 的 buffId 必须命中。</param>
-    public static void ValidateTrigger(JsonElement trigger, IReadOnlySet<string>? knownBuffIds = null)
+    /// <param name="knownCastingAbilityIds">目录完成装载后校验被观察技能。</param>
+    /// <param name="allowBasicAttackHold">仅主动技能装配及默认规则可声明停普攻。</param>
+    public static void ValidateTrigger(JsonElement trigger, IReadOnlySet<string>? knownBuffIds = null,
+        IReadOnlySet<string>? knownCastingAbilityIds = null, bool allowBasicAttackHold = false)
     {
         var dependency = JsonRead.Text(trigger, "dependency");
         if (!IsUnitDependency(dependency) && !IsSetDependency(dependency) && !IsBattleDependency(dependency))
             throw new DomainException(DomainErrorCode.InvalidArgument, "触发条件对象无效。");
 
         var condition = JsonRead.Text(trigger, "condition");
+        var comparator = JsonRead.Text(trigger, "comparator");
+        if (condition == CastingAbilityCondition)
+        {
+            if (dependency is not ("self" or "target-enemy" or "target"))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "施放条件只可观察自身或目标。");
+            if (comparator is not ("is-active" or "is-inactive")
+                && !(comparator == HoldBasicComparator && allowBasicAttackHold && dependency != "self"))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "仅主动技能的目标施放条件可配置停普攻。");
+            var abilityId = JsonRead.Text(trigger, "abilityId");
+            if (string.IsNullOrWhiteSpace(abilityId) || (knownCastingAbilityIds is not null && !knownCastingAbilityIds.Contains(abilityId)))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "施放条件必须选择有读条的主动技能。");
+            return;
+        }
         bool conditionValid;
         bool isBool;
 
@@ -254,14 +302,17 @@ public static class SkillTriggerEvaluator
         if (!conditionValid)
             throw new DomainException(DomainErrorCode.InvalidArgument, "触发条件类型对所选对象不可用。");
 
-        var comparator = JsonRead.Text(trigger, "comparator");
         var comparatorValid = isBool
             ? comparator is "is-active" or "is-inactive"
             : comparator is "greater-than-equal" or "less-than-equal" or "greater-than" or "less-than" or "equal";
         if (!comparatorValid)
             throw new DomainException(DomainErrorCode.InvalidArgument, "触发条件比对方式与类型不匹配。");
 
-        if (!isBool && JsonRead.Number(trigger, "value") < 0)
+        if (!isBool && (!trigger.TryGetProperty("value", out var rawVal)
+                || rawVal.ValueKind != JsonValueKind.Number
+                || !rawVal.TryGetDouble(out var numVal)
+                || !double.IsFinite(numVal)
+                || numVal < 0))
             throw new DomainException(DomainErrorCode.InvalidArgument, "触发条件阈值无效。");
 
         if (condition != "buff-stacks") return;
@@ -276,23 +327,86 @@ public static class SkillTriggerEvaluator
     /// 空表合法（显式无条件语义）。</summary>
     /// <param name="triggers">触发条件 JSON 数组。</param>
     /// <param name="knownBuffIds">可选 Buff 词表，语义同 <see cref="ValidateTrigger"/>。</param>
-    public static void ValidateTriggerList(JsonElement triggers, IReadOnlySet<string>? knownBuffIds = null)
+    /// <param name="knownCastingAbilityIds">可选吟唱技能目录。</param>
+    /// <param name="allowBasicAttackHold">是否为可声明停普攻的主动技能。</param>
+    public static void ValidateTriggerList(JsonElement triggers, IReadOnlySet<string>? knownBuffIds = null,
+        IReadOnlySet<string>? knownCastingAbilityIds = null, bool allowBasicAttackHold = false)
     {
         if (triggers.ValueKind != JsonValueKind.Array)
             throw new DomainException(DomainErrorCode.InvalidArgument, "触发条件必须是数组。");
         if (triggers.GetArrayLength() > MaxTriggersPerList)
             throw new DomainException(DomainErrorCode.InvalidArgument,
                 $"触发条件最多 {MaxTriggersPerList} 条。");
-        foreach (var trigger in triggers.EnumerateArray()) ValidateTrigger(trigger, knownBuffIds);
+        foreach (var trigger in triggers.EnumerateArray())
+            ValidateTrigger(trigger, knownBuffIds, knownCastingAbilityIds, allowBasicAttackHold);
+    }
+
+    /// <summary>按字段白名单重序列化已校验规则，只保存实际使用的字段，消除任意冗余 JSON 属性注入与导入配装类型异常。</summary>
+    public static JsonElement CopyValidatedTrigger(JsonElement trigger)
+    {
+        var dependency = JsonRead.Text(trigger, "dependency");
+        var condition = JsonRead.Text(trigger, "condition");
+        var comparator = JsonRead.Text(trigger, "comparator");
+        if (condition == CastingAbilityCondition)
+        {
+            return JsonSerializer.SerializeToElement(new
+            {
+                dependency,
+                condition = CastingAbilityCondition,
+                comparator,
+                value = 0,
+                abilityId = JsonRead.Text(trigger, "abilityId")
+            });
+        }
+        var value = comparator is "is-active" or "is-inactive"
+            ? 0d
+            : (trigger.TryGetProperty("value", out var rawVal) && rawVal.ValueKind == JsonValueKind.Number
+                && rawVal.TryGetDouble(out var numVal) && double.IsFinite(numVal) && numVal >= 0 ? numVal : 0d);
+        return condition == "buff-stacks"
+            ? JsonSerializer.SerializeToElement(new
+            {
+                dependency,
+                condition,
+                comparator,
+                value,
+                buffId = JsonRead.Text(trigger, "buffId")
+            })
+            : JsonSerializer.SerializeToElement(new
+            {
+                dependency,
+                condition,
+                comparator,
+                value
+            });
     }
 
     private static bool Matches(JsonElement trigger, CombatantState caster,
         CombatantState? primaryTarget, IReadOnlyList<CombatantState> allies, IReadOnlyList<CombatantState> opponents,
-        double elapsedSeconds)
+        double elapsedSeconds, bool castingVisible)
     {
         if (trigger.ValueKind != JsonValueKind.Object) return false;
         var dependency = JsonRead.Text(trigger, "dependency") ?? "self";
         var condition = JsonRead.Text(trigger, "condition");
+        if (condition == CastingAbilityCondition)
+        {
+            var observed = dependency switch
+            {
+                "self" => caster,
+                "target-enemy" or "target" => primaryTarget,
+                _ => null
+            };
+            if (observed is not { IsAlive: true } || JsonRead.Text(trigger, "abilityId") is not { Length: > 0 } abilityId)
+                return false;
+            var active = castingVisible && abilityId == (observed.ProjectedCastingAbilityId
+                ?? ReadPendingCastingAbilityId(observed.Skills, observed.PendingSkillIndex));
+            return JsonRead.Text(trigger, "comparator") switch
+            {
+                "is-active" => active,
+                "is-inactive" => !active,
+                HoldBasicComparator when dependency != "self" => !active,
+                _ => false
+            };
+        }
         double value;
 
         if (IsBattleDependency(dependency))

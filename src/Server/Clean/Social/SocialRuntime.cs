@@ -2094,7 +2094,7 @@ public sealed class SocialRuntime
             loadout = PlayerLoadoutPresets.Resolve(aggregate, preset, _gameData, Balance);
             foreach (var equipped in loadout.Config.Equipment)
                 Balance(EnhancementRules.KeyFor(new ItemId(equipped.ItemId), (int)equipped.EnhancementLevel));
-            PlayerLoadoutPresets.Apply(aggregate, loadout);
+            PlayerLoadoutPresets.Apply(aggregate, loadout, _gameData);
             PlayerAttributeResolver.Apply(aggregate, _gameData);
         }
         return (aggregate.CaptureActionParticipantSnapshot(_gameData),
@@ -2141,7 +2141,7 @@ public sealed class SocialRuntime
                 {
                     if (item.Sequence != 1)
                         throw new InvalidOperationException("组队开场配装只能随首批收件箱投影。");
-                    PlayerLoadoutPresets.Apply(aggregate, loadout);
+                    PlayerLoadoutPresets.Apply(aggregate, loadout, _gameData);
                     PlayerAttributeResolver.Apply(aggregate, _gameData);
                 }
                 if (aggregate.Actions.Count == 0 || aggregate.Actions[0].Participation?.SessionId != item.SessionId)

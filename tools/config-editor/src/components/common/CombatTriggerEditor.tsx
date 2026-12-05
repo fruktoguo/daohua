@@ -1,16 +1,17 @@
 // ==============================================================================
 // 文件名称: CombatTriggerEditor.tsx
-// 主要职责: 技能默认触发条件五元组编辑器（dependency/condition/comparator/value/buffId）
-// 说明: 字段与 CombatSkillEngine.ValidateTrigger / DuelTriggerEvaluator 消费集一致
+// 主要职责: 技能与消耗品默认触发条件编辑器，词表与 SkillTriggerEvaluator 对齐。
 // ==============================================================================
 
 import type { CombatTrigger } from '../../types/config';
+import { useConfigContext } from '../../context/ConfigContext';
 import { TRIGGER_DEPENDENCIES, TRIGGER_CONDITIONS, TRIGGER_COMPARATORS,
   TRIGGER_SET_DEPENDENCIES, TRIGGER_SET_CONDITIONS, TRIGGER_BOOL_CONDITIONS } from '../../types/enums';
 import { EnumSelect } from './EnumSelect';
 import { NumberInput } from './NumberInput';
 
 interface CombatTriggerEditorProps {
+  allowBasicAttackHold?: boolean;
   label: string;
   description?: string;
   triggers?: CombatTrigger[] | null;
@@ -18,8 +19,9 @@ interface CombatTriggerEditorProps {
   className?: string;
 }
 
-/** 触发条件五元组编辑器：dependency/condition/comparator 三级下拉按「对象-类型-比对」矩阵联动约束（集合对象只配群体聚合条件、Boolean 条件只配是否比对），保证组合始终落在引擎 ValidateTrigger 合法集内。 */
+/** 配表触发条件编辑器，按所选对象和条目类别显示可用的比较及引用。 */
 export function CombatTriggerEditor({
+  allowBasicAttackHold = false,
   label,
   description,
   triggers = [],
@@ -27,6 +29,13 @@ export function CombatTriggerEditor({
   className = ''
 }: CombatTriggerEditorProps) {
   const currentTriggers = triggers || [];
+  const { configs } = useConfigContext();
+  const castingOptions = (configs?.['abilities.json'] ?? [])
+    .filter(ability => ability.discipline !== 'internal' && Number.isFinite(ability.castMilliseconds) && (ability.castMilliseconds ?? 0) > 0)
+    .map(ability => ({ value: ability.id, label: ability.name, en: ability.id }));
+  const canReadCasting = (dependency: string) => dependency === 'self' || dependency === 'target-enemy' || dependency === 'target';
+  const canHold = (dependency: string) => allowBasicAttackHold && canReadCasting(dependency) && dependency !== 'self';
+  const isBooleanComparator = (value: string) => value.startsWith('is-');
 
   const handleAdd = () => {
     const next: CombatTrigger[] = [
@@ -87,10 +96,20 @@ export function CombatTriggerEditor({
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <EnumSelect
                 label="依赖目标 (Dependency)"
-                value={trig.dependency}
+                value={trig.dependency === 'target' ? 'target-enemy' : trig.dependency}
                 options={TRIGGER_DEPENDENCIES}
                 onChange={v => {
                   const dependency = v || 'self';
+                  if (trig.condition === 'casting-ability') {
+                    if (canReadCasting(dependency)) {
+                      handleUpdate(idx, { dependency, comparator: trig.comparator === 'is-inactive-hold-basic'
+                        && !canHold(dependency) ? 'is-inactive' : trig.comparator });
+                    } else {
+                      handleUpdate(idx, { dependency, condition: TRIGGER_SET_DEPENDENCIES.has(dependency) ? 'alive-count' : 'current-hp',
+                        comparator: 'greater-than-equal', value: 1, abilityId: undefined });
+                    }
+                    return;
+                  }
                   // 对象-类型矩阵联动：切到集合对象时条件重置为存活数量，切回单体时还原当前气血。
                   const isSet = TRIGGER_SET_DEPENDENCIES.has(dependency);
                   const condition = isSet
@@ -106,15 +125,17 @@ export function CombatTriggerEditor({
                 value={trig.condition}
                 options={TRIGGER_SET_DEPENDENCIES.has(trig.dependency)
                   ? TRIGGER_CONDITIONS.filter(option => TRIGGER_SET_CONDITIONS.has(option.value))
-                  : TRIGGER_CONDITIONS.filter(option => !TRIGGER_SET_CONDITIONS.has(option.value))}
+                  : TRIGGER_CONDITIONS.filter(option => !TRIGGER_SET_CONDITIONS.has(option.value)
+                    && (option.value !== 'casting-ability' || (canReadCasting(trig.dependency) && castingOptions.length > 0)))}
                 onChange={v => {
                   const condition = v || 'current-hp';
                   // 类型-比对矩阵联动：Boolean 条件仅是否比对，数值条件仅大小等于比对。
                   const isBool = TRIGGER_BOOL_CONDITIONS.has(condition);
                   const comparator = isBool
                     ? (trig.comparator === 'is-active' || trig.comparator === 'is-inactive' ? trig.comparator : 'is-active')
-                    : (trig.comparator === 'is-active' || trig.comparator === 'is-inactive' ? 'greater-than-equal' : trig.comparator);
-                  handleUpdate(idx, { condition, comparator });
+                    : (isBooleanComparator(trig.comparator) ? 'greater-than-equal' : trig.comparator);
+                  handleUpdate(idx, { condition, comparator, abilityId: condition === 'casting-ability' ? castingOptions[0]?.value : undefined,
+                    value: condition === 'casting-ability' ? 0 : trig.value });
                 }}
                 allowClear={false}
               />
@@ -123,8 +144,9 @@ export function CombatTriggerEditor({
                 label="比较方式 (Comparator)"
                 value={trig.comparator}
                 options={TRIGGER_BOOL_CONDITIONS.has(trig.condition)
-                  ? TRIGGER_COMPARATORS.filter(option => option.value === 'is-active' || option.value === 'is-inactive')
-                  : TRIGGER_COMPARATORS.filter(option => option.value !== 'is-active' && option.value !== 'is-inactive')}
+                  ? TRIGGER_COMPARATORS.filter(option => isBooleanComparator(option.value)
+                    && (option.value !== 'is-inactive-hold-basic' || (trig.condition === 'casting-ability' && canHold(trig.dependency))))
+                  : TRIGGER_COMPARATORS.filter(option => !isBooleanComparator(option.value))}
                 onChange={v => {
                   const comparator = v || 'greater-than-equal';
                   handleUpdate(idx, { comparator });
@@ -132,13 +154,19 @@ export function CombatTriggerEditor({
                 allowClear={false}
               />
 
-              <NumberInput
+              {trig.condition === 'casting-ability' ? <EnumSelect
+                label="具体技能"
+                value={trig.abilityId}
+                options={castingOptions}
+                onChange={abilityId => handleUpdate(idx, { abilityId })}
+                allowClear={false}
+              /> : <NumberInput
                 label="阈值 (Value)"
                 value={trig.value}
                 onChange={v => handleUpdate(idx, { value: v ?? 0 })}
                 step={1}
                 min={0}
-              />
+              />}
             </div>
 
             {trig.condition === 'buff-stacks' && (

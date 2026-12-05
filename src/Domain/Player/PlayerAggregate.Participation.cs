@@ -262,6 +262,9 @@ public sealed partial class PlayerAggregate
             Progression.TiliValue,
             Progression.TiliUpdatedAtUnixSeconds,
             LastSimulatedAt.ToUnixTimeMilliseconds() / 1000d);
+        var consumableSlots = CaptureConsumableSlots(Settings.AutoUseSlots, gameData,
+            CombatTraitRules.CanEquipTalismanInAbilitySlot(Progression.TraitIds) ? Loadout.AbilitySlots : null,
+            Combat.TalismanCooldowns);
         return new ActionParticipantSnapshot(
             PlayerId.Value.ToString("D"),
             DisplayName,
@@ -278,14 +281,12 @@ public sealed partial class PlayerAggregate
             CaptureSustainedBuffs(Settings.AutoUseSlots, gameData),
             Loadout.Equipment.ToArray(),
             Resources.RegenCarrySeconds,
-            CaptureConsumableSlots(Settings.AutoUseSlots, gameData,
-                CombatTraitRules.CanEquipTalismanInAbilitySlot(Progression.TraitIds) ? Loadout.AbilitySlots : null,
-                Combat.TalismanCooldowns),
+            consumableSlots,
             Avatar: Settings.Avatar,
             InternalArt: CaptureInternalArt(Loadout, gameData),
             RespawnPolicy: Settings.RespawnPolicy,
             RespawnTargetPlayerId: Settings.RespawnTargetPlayerId?.ToString("D"),
-            ConsumableTriggers: CloneTriggerMap(Loadout.ConsumableTriggers),
+            ConsumableTriggers: CloneConsumableTriggersForSlots(Loadout.ConsumableTriggers, consumableSlots),
             InitialTiliValue: resolvedTiliValue,
             InitialTiliUpdatedAtUnixSeconds: resolvedTiliUpdatedAt);
     }
@@ -299,6 +300,24 @@ public sealed partial class PlayerAggregate
             var copy = new JsonElement[triggers.Length];
             for (var i = 0; i < copy.Length; i++) copy[i] = triggers[i].Clone();
             cloned[key] = copy;
+        }
+        return cloned;
+    }
+
+    internal static Dictionary<string, JsonElement[]>? CloneConsumableTriggersForSlots(
+        IReadOnlyDictionary<string, JsonElement[]>? source,
+        IReadOnlyList<ActionConsumableSlot>? slots)
+    {
+        if (source is null || source.Count == 0 || slots is null || slots.Count == 0) return null;
+        Dictionary<string, JsonElement[]>? cloned = null;
+        for (var i = 0; i < slots.Count; i++)
+        {
+            var itemId = slots[i].ItemId;
+            if (string.IsNullOrWhiteSpace(itemId) || !source.TryGetValue(itemId, out var triggers)) continue;
+            if (cloned is not null && cloned.ContainsKey(itemId)) continue;
+            var copy = new JsonElement[triggers.Length];
+            for (var j = 0; j < copy.Length; j++) copy[j] = triggers[j].Clone();
+            (cloned ??= new Dictionary<string, JsonElement[]>(StringComparer.Ordinal))[itemId] = copy;
         }
         return cloned;
     }
@@ -436,6 +455,9 @@ public sealed partial record ActionParticipantSnapshot
             state.Progression.TiliValue,
             state.Progression.TiliUpdatedAtUnixSeconds,
             state.LastSimulatedAt.ToUnixTimeMilliseconds() / 1000d);
+        var consumableSlots = PlayerAggregate.CaptureConsumableSlots(state.Settings.AutoUseSlots ?? [], catalog,
+            CombatTraitRules.CanEquipTalismanInAbilitySlot(state.Progression.TraitIds) ? loadout.AbilitySlots : null,
+            state.Combat.TalismanCooldowns);
         return new ActionParticipantSnapshot(
             state.PlayerId.Value.ToString("D"),
             state.DisplayName,
@@ -452,14 +474,12 @@ public sealed partial record ActionParticipantSnapshot
             PlayerAggregate.CaptureSustainedBuffs(state.Settings.AutoUseSlots ?? [], catalog),
             loadout.Equipment,
             state.Combat.RegenCarrySeconds,
-            PlayerAggregate.CaptureConsumableSlots(state.Settings.AutoUseSlots ?? [], catalog,
-                CombatTraitRules.CanEquipTalismanInAbilitySlot(state.Progression.TraitIds) ? loadout.AbilitySlots : null,
-                state.Combat.TalismanCooldowns),
+            consumableSlots,
             Avatar: state.Settings.Avatar,
             InternalArt: PlayerAggregate.CaptureInternalArt(loadout, catalog),
             RespawnPolicy: state.Settings.RespawnPolicy,
             RespawnTargetPlayerId: state.Settings.RespawnTargetPlayerId?.ToString("D"),
-            ConsumableTriggers: loadout.ConsumableTriggers,
+            ConsumableTriggers: PlayerAggregate.CloneConsumableTriggersForSlots(loadout.ConsumableTriggers, consumableSlots),
             InitialTiliValue: resolvedTiliValue,
             InitialTiliUpdatedAtUnixSeconds: resolvedTiliUpdatedAt);
     }

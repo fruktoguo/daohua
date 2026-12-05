@@ -451,6 +451,7 @@ export interface TriggerConditionJson {
   comparator?: string;
   value?: number;
   buffId?: string | null;
+  abilityId?: string | null;
 }
 
 export type AbilityBuffJson = Record<string, unknown>;

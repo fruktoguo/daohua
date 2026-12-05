@@ -338,6 +338,7 @@ public static class ProtocolSnapshotMapper
             state.Progression.CompletedActions, state.Progression.SimulationCarrySeconds,
             state.Progression.NormalKills, state.Progression.EliteKills, state.Progression.BossKills,
             state.Progression.TotalDefeats, state.Progression.CultivationSeconds, ageSeconds = Math.Floor(state.Progression.AgeSeconds),
+            duelWins = state.Progression.DuelWins, duelLosses = state.Progression.DuelLosses,
             traitIds = state.Progression.TraitIds ?? (IReadOnlyList<string>)[],
             unlockedTraits = state.Progression.UnlockedTraits ?? (IReadOnlyList<Domain.Combat.TraitProgressState>)[],
             defeatedMonsterIds = state.Progression.DefeatedMonsterIds ?? (IReadOnlyList<string>)[],

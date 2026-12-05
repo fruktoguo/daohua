@@ -1,4 +1,5 @@
 import type { GameDataCatalog } from './catalog.ts';
+import { CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR } from '../../triggerCasting.ts';
 import { EMPTY_GUID, tryParseGuid } from './math.ts';
 import {
   ALL_TRAITS,
@@ -90,7 +91,9 @@ export function normalizeMemberId(profile: SimulatorProfileDto, memberIndex: num
 
 export function validateTrigger(
   trigger: TriggerConditionJson | unknown,
-  knownBuffIds: Set<string> | null = null,
+  knownBuffIds: ReadonlySet<string> | null = null,
+  knownCastingAbilityIds: ReadonlySet<string> | null = null,
+  allowBasicAttackHold = false,
 ): void {
   if (!trigger || typeof trigger !== 'object') {
     throw new SimulatorValidationError('触发条件对象无效。');
@@ -104,6 +107,19 @@ export function validateTrigger(
     throw new SimulatorValidationError('触发条件对象无效。');
   }
   const condition = typeof t.condition === 'string' ? t.condition : null;
+  if (condition === CASTING_ABILITY_CONDITION) {
+    if (dependency !== 'self' && dependency !== 'target-enemy' && dependency !== 'target') {
+      throw new SimulatorValidationError('施放条件只可观察自身或目标。');
+    }
+    if (t.comparator !== 'is-active' && t.comparator !== 'is-inactive'
+      && !(t.comparator === HOLD_BASIC_COMPARATOR && allowBasicAttackHold && dependency !== 'self')) {
+      throw new SimulatorValidationError('仅主动技能的目标施放条件可配置停普攻。');
+    }
+    if (typeof t.abilityId !== 'string' || !t.abilityId.trim() || (knownCastingAbilityIds && !knownCastingAbilityIds.has(t.abilityId))) {
+      throw new SimulatorValidationError('施放条件必须选择有读条的主动技能。');
+    }
+    return;
+  }
   let conditionValid = false;
   let isBool = false;
   if (dependency === 'battle') {
@@ -142,7 +158,9 @@ export function validateTrigger(
 
 export function validateTriggerList(
   triggers: unknown,
-  knownBuffIds: Set<string> | null = null,
+  knownBuffIds: ReadonlySet<string> | null = null,
+  knownCastingAbilityIds: ReadonlySet<string> | null = null,
+  allowBasicAttackHold = false,
 ): void {
   if (!Array.isArray(triggers)) {
     throw new SimulatorValidationError('触发条件必须是数组。');
@@ -151,7 +169,7 @@ export function validateTriggerList(
     throw new SimulatorValidationError(`触发条件最多 ${MAX_TRIGGERS_PER_LIST} 条。`);
   }
   for (const trigger of triggers) {
-    validateTrigger(trigger, knownBuffIds);
+    validateTrigger(trigger, knownBuffIds, knownCastingAbilityIds, allowBasicAttackHold);
   }
 }
 
@@ -311,7 +329,7 @@ export function validateAbility(ability: AbilityJson): void {
   for (const spec of selfBuffElements) validateAbilityBuff(spec);
   if (channelingBuff) validateAbilityBuff(channelingBuff);
   if (Array.isArray(ability.defaultTriggers)) {
-    for (const trigger of ability.defaultTriggers) validateTrigger(trigger);
+    for (const trigger of ability.defaultTriggers) validateTrigger(trigger, null, null, true);
   }
 }
 
@@ -569,10 +587,11 @@ export function validateMember(
   // Triggers
   if (profile.abilityTriggers) {
     for (const [k, v] of Object.entries(profile.abilityTriggers)) {
-      if (!k || k.trim().length === 0 || !gameData.abilities.has(k)) {
+      const ability = gameData.abilities.get(k);
+      if (!ability) {
         throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员功法触发条件键无效。`);
       }
-      validateTriggerList(v, gameData.triggerBuffIds);
+      validateTriggerList(v, gameData.triggerBuffIds, gameData.triggerCastingAbilityIds, ability.discipline !== 'internal');
     }
   }
   if (profile.consumableTriggers) {
@@ -581,7 +600,7 @@ export function validateMember(
       if (!item || item.category !== ItemCategories.Consumable) {
         throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员消耗品触发条件键无效。`);
       }
-      validateTriggerList(v, gameData.triggerBuffIds);
+      validateTriggerList(v, gameData.triggerBuffIds, gameData.triggerCastingAbilityIds);
     }
   }
 

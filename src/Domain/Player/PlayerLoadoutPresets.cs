@@ -73,8 +73,40 @@ public static class PlayerLoadoutPresets
                 slotsList.Add(new PlayerLoadoutPresetAutoUse(slot.ActionType, slot.SlotIndex, slot.Group, slot.ItemId, slot.Quantity, slot.Enabled));
         }
         var slots = slotsList.ToArray();
-        // 导入当前装配时条件默认保持「不修改（跟随当前）」，避免把玩家当前条件固死进配装。
-        return new PlayerLoadoutPresetConfig(equipment, abilities, player.Progression.TraitIds.ToArray(), slots);
+        return new PlayerLoadoutPresetConfig(
+            equipment,
+            abilities,
+            player.Progression.TraitIds.ToArray(),
+            slots,
+            PlayerAggregate.CloneTriggerMap(player.Loadout.AbilityTriggers),
+            PlayerAggregate.CloneTriggerMap(player.Loadout.ConsumableTriggers));
+    }
+
+    /// <summary>裁剪配装中不属于当前已装配功法或消耗品的触发条件键（供导入当前装配保存前规整使用）。</summary>
+    public static PlayerLoadoutPresetConfig FilterTriggersToEquipped(PlayerLoadoutPresetConfig config)
+    {
+        var abilityIds = config.AbilitySlots.Where(IsAbility).Select(id => id!).ToHashSet(StringComparer.Ordinal);
+        var itemIds = ConsumableIds(config.AbilitySlots, config.AutoUseSlots).ToHashSet(StringComparer.Ordinal);
+        return config with
+        {
+            AbilityTriggers = FilterTriggerKeys(config.AbilityTriggers, abilityIds),
+            ConsumableTriggers = FilterTriggerKeys(config.ConsumableTriggers, itemIds)
+        };
+    }
+
+    private static Dictionary<string, JsonElement[]>? FilterTriggerKeys(
+        IReadOnlyDictionary<string, JsonElement[]>? source,
+        HashSet<string> allowedIds)
+    {
+        if (source is null || source.Count == 0 || allowedIds.Count == 0) return null;
+        Dictionary<string, JsonElement[]>? filtered = null;
+        foreach (var (id, rules) in source)
+        {
+            if (!allowedIds.Contains(id)) continue;
+            filtered ??= new Dictionary<string, JsonElement[]>(StringComparer.Ordinal);
+            filtered[id] = rules;
+        }
+        return filtered;
     }
 
     public static PlayerLoadoutPresetConfig ValidateForSave(IPlayerResourceContext player, PlayerLoadoutPresetConfig config,
@@ -92,8 +124,8 @@ public static class PlayerLoadoutPresets
         var itemIds = ConsumableIds(config.AbilitySlots, config.AutoUseSlots).ToHashSet(StringComparer.Ordinal);
         var normalized = config with
         {
-            AbilityTriggers = NormalizeTriggers(config.AbilityTriggers, abilityIds, data),
-            ConsumableTriggers = NormalizeTriggers(config.ConsumableTriggers, itemIds, data)
+            AbilityTriggers = NormalizeTriggers(config.AbilityTriggers, abilityIds, data, forAbility: true),
+            ConsumableTriggers = NormalizeTriggers(config.ConsumableTriggers, itemIds, data, forAbility: false)
         };
         var resolved = Resolve(player, normalized, data, balance);
         if (resolved.Skipped.Count != 0) throw Invalid("配装中含有不可选或互斥的条目：" + FormatSkippedDisplayNames(resolved.Skipped, data));
@@ -216,7 +248,7 @@ public static class PlayerLoadoutPresets
     }
 
     /// <summary>装配应用以配置为输入，按当前可变状态合并等级、时钟与未管理条件。</summary>
-    public static void Apply(IPlayerResourceContext player, PlayerLoadoutPresetApplication resolved)
+    public static void Apply(IPlayerResourceContext player, PlayerLoadoutPresetApplication resolved, GameDataCatalog? data = null)
     {
         PreserveUnidentifiedWaves(player);
         var config = resolved.Config;
@@ -246,7 +278,35 @@ public static class PlayerLoadoutPresets
         changed |= ApplyTriggers(player.Loadout.AbilityTriggers, config.AbilityTriggers, config.AbilitySlots.Where(IsAbility).Select(id => id!));
         changed |= ApplyTriggers(player.Loadout.ConsumableTriggers, config.ConsumableTriggers, ConsumableIds(config.AbilitySlots, config.AutoUseSlots));
         if (changed) player.MarkDirty(PlayerSectionKind.Loadout);
-        var autoUse = MergeAutoUse(player.Settings.AutoUseSlots, config.AutoUseSlots);
+
+        HashSet<string>? abilityTalismans = null;
+        for (var i = 1; i < config.AbilitySlots.Count; i++)
+        {
+            var slotId = config.AbilitySlots[i];
+            if (slotId is null || !slotId.StartsWith("item.", StringComparison.Ordinal)) continue;
+            abilityTalismans ??= new HashSet<string>(StringComparer.Ordinal);
+            abilityTalismans.Add(slotId);
+            var maxClearedCooldown = 0d;
+            for (var s = 0; s < player.Settings.AutoUseSlots.Count; s++)
+            {
+                var autoSlot = player.Settings.AutoUseSlots[s];
+                if (string.Equals(autoSlot.ItemId, slotId, StringComparison.Ordinal)
+                    && autoSlot.CooldownUntilUnixSeconds > maxClearedCooldown)
+                {
+                    maxClearedCooldown = autoSlot.CooldownUntilUnixSeconds;
+                }
+            }
+            if (maxClearedCooldown > player.Combat.TalismanCooldowns.GetValueOrDefault(slotId))
+            {
+                player.Combat.TalismanCooldowns[slotId] = maxClearedCooldown;
+                player.MarkDirty(PlayerSectionKind.Combat);
+            }
+        }
+
+        var selectedAutoUse = abilityTalismans is null
+            ? config.AutoUseSlots
+            : config.AutoUseSlots.Where(s => !abilityTalismans.Contains(s.ItemId)).ToArray();
+        var autoUse = MergeAutoUse(player.Settings.AutoUseSlots, selectedAutoUse, data, player.Combat.TalismanCooldowns);
         if (!player.Settings.AutoUseSlots.SequenceEqual(autoUse))
         {
             player.Settings.AutoUseSlots.Clear();
@@ -275,16 +335,51 @@ public static class PlayerLoadoutPresets
             return new CombatWaveAbility(slot, map.TryGetValue(id, out var triggers) ? triggers : null);
         }).ToArray();
 
-    public static IReadOnlyList<AutoUseSlotState> MergeAutoUse(IReadOnlyList<AutoUseSlotState> current, IReadOnlyList<PlayerLoadoutPresetAutoUse> selected)
+    public static IReadOnlyList<AutoUseSlotState> MergeAutoUse(
+        IReadOnlyList<AutoUseSlotState> current,
+        IReadOnlyList<PlayerLoadoutPresetAutoUse> selected,
+        GameDataCatalog? data = null,
+        IReadOnlyDictionary<string, double>? talismanCooldowns = null)
     {
         var previous = current.ToDictionary(slot => (slot.ActionType, slot.Group, slot.SlotIndex));
         var result = new List<AutoUseSlotState>(Math.Max(previous.Count, selected.Count));
         foreach (var slot in selected)
         {
             previous.Remove((slot.ActionType, slot.Group, slot.SlotIndex), out var old);
+            var cooldown = old?.CooldownUntilUnixSeconds ?? 0d;
+            if (talismanCooldowns is not null && talismanCooldowns.TryGetValue(slot.ItemId, out var talismanCd) && talismanCd > cooldown)
+                cooldown = talismanCd;
+            if (old?.ItemId != slot.ItemId)
+            {
+                var slotUniqueEffect = data is not null
+                    && data.Items.TryGetValue(new ItemId(slot.ItemId), out var slotItem)
+                    && slotItem.Consumable is not null
+                    ? slotItem.Consumable.UniqueEffect
+                    : ConsumableUniqueEffect.None;
+                for (var i = 0; i < current.Count; i++)
+                {
+                    var prev = current[i];
+                    if (!string.Equals(prev.ActionType, slot.ActionType, StringComparison.Ordinal)
+                        || string.IsNullOrWhiteSpace(prev.ItemId)
+                        || prev.CooldownUntilUnixSeconds <= cooldown)
+                        continue;
+                    if (string.Equals(prev.ItemId, slot.ItemId, StringComparison.Ordinal))
+                    {
+                        cooldown = prev.CooldownUntilUnixSeconds;
+                        continue;
+                    }
+                    if (slotUniqueEffect != ConsumableUniqueEffect.None
+                        && data is not null
+                        && data.Items.TryGetValue(new ItemId(prev.ItemId), out var prevItem)
+                        && prevItem.Consumable?.UniqueEffect == slotUniqueEffect)
+                    {
+                        cooldown = prev.CooldownUntilUnixSeconds;
+                    }
+                }
+            }
             result.Add(new(slot.ActionType, slot.SlotIndex, slot.ItemId, slot.Quantity, slot.Enabled,
                 slot.Enabled && old?.ItemId == slot.ItemId ? old.RemainingDurationSeconds : 0,
-                old?.CooldownUntilUnixSeconds ?? 0, slot.Group));
+                cooldown, slot.Group));
         }
         result.AddRange(previous.Values.Select(slot => slot with { ItemId = null, Enabled = false, RemainingDurationSeconds = 0 }));
         return result.OrderBy(slot => slot.ActionType, StringComparer.Ordinal).ThenBy(slot => slot.Group, StringComparer.Ordinal).ThenBy(slot => slot.SlotIndex).ToArray();
@@ -324,13 +419,18 @@ public static class PlayerLoadoutPresets
         foreach (var id in applied.Distinct(StringComparer.Ordinal))
         {
             if (!requestedIds.Contains(id)) continue;
-            if (selected.TryGetValue(id, out var triggers) && triggers.All(rule => JsonRead.Text(rule, "condition") != "buff-stacks"
-                || data.TriggerBuffIds.Contains(JsonRead.Text(rule, "buffId") ?? string.Empty))) result.Add(id, triggers);
+            if (selected.TryGetValue(id, out var triggers) && triggers.All(rule => JsonRead.Text(rule, "condition") switch
+                {
+                    "buff-stacks" => data.TriggerBuffIds.Contains(JsonRead.Text(rule, "buffId") ?? string.Empty),
+                    SkillTriggerEvaluator.CastingAbilityCondition => data.TriggerCastingAbilityIds.Contains(JsonRead.Text(rule, "abilityId") ?? string.Empty),
+                    _ => true
+                })) result.Add(id, triggers);
         }
         return result.Count == 0 ? null : result;
     }
 
-    private static Dictionary<string, JsonElement[]>? NormalizeTriggers(IReadOnlyDictionary<string, JsonElement[]>? source, HashSet<string> ids, GameDataCatalog data)
+    private static Dictionary<string, JsonElement[]>? NormalizeTriggers(IReadOnlyDictionary<string, JsonElement[]>? source,
+        HashSet<string> ids, GameDataCatalog data, bool forAbility)
     {
         if (source is null || source.Count == 0) return null;
         if (source.Count > ids.Count) throw Invalid("释放条件只能配置给本套已装配条目。");
@@ -339,13 +439,20 @@ public static class PlayerLoadoutPresets
         {
             if (!ids.Contains(id) || rules is null || rules.Length > SkillTriggerEvaluator.MaxTriggersPerList)
                 throw Invalid("配装释放条件无效。");
+            var allowBasicAttackHold = forAbility && data.Abilities.TryGetValue(id, out var ability)
+                && JsonRead.Text(ability, "discipline") != "internal";
             var items = new JsonElement[rules.Length];
             for (var i = 0; i < rules.Length; i++)
             {
                 var rule = rules[i];
                 if (rule.ValueKind != JsonValueKind.Object) throw Invalid("配装释放条件无效。");
-                SkillTriggerEvaluator.ValidateTrigger(rule, data.TriggerBuffIds);
+                SkillTriggerEvaluator.ValidateTrigger(rule, data.TriggerBuffIds, data.TriggerCastingAbilityIds, allowBasicAttackHold);
                 var condition = JsonRead.Text(rule, "condition")!;
+                if (condition == SkillTriggerEvaluator.CastingAbilityCondition)
+                {
+                    items[i] = SkillTriggerEvaluator.CopyValidatedTrigger(rule);
+                    continue;
+                }
                 var comparator = JsonRead.Text(rule, "comparator")!;
                 var clean = new Dictionary<string, object> { ["dependency"] = JsonRead.Text(rule, "dependency")!,
                     ["condition"] = condition, ["comparator"] = comparator };

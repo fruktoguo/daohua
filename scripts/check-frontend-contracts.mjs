@@ -382,10 +382,12 @@ try {
     abilityExperiences: {}, techniqueExperiences: {},
     abilityTriggers: {
       'ability.test': [{ dependency: 'self', condition: 'current-hp', comparator: 'equal', value: 100 }],
+      'ability.observe': [{ dependency: 'target-enemy', condition: 'casting-ability', comparator: 'is-inactive-hold-basic', abilityId: 'ability.tiangang-duanyue' }],
     },
     consumableTriggers: {
       'item.zhixue-powder': [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 35 }],
       'item.shunqi-pill': [],
+      'item.casting-pill': [{ dependency: 'self', condition: 'casting-ability', comparator: 'is-active', abilityId: 'ability.tiangang-duanyue' }],
     },
     presets: [{
       id: '00000000-0000-0000-0000-000000000001',
@@ -395,7 +397,7 @@ try {
         abilitySlots: [null, 'ability.test'],
         traitIds: ['trait.test'],
         autoUseSlots: [{ actionType: 'combat', group: 'potion', slotIndex: 0, itemId: 'item.zhixue-powder', quantity: 1, enabled: true }],
-        abilityTriggers: { 'ability.test': [] },
+        abilityTriggers: { 'ability.test': [], 'ability.observe': [{ dependency: 'target-enemy', condition: 'casting-ability', comparator: 'is-inactive-hold-basic', abilityId: 'ability.tiangang-duanyue', value: 0 }] },
       },
     }],
   }
@@ -407,6 +409,13 @@ try {
   const triggerDelta = { playerId: current.playerId, stateVersion: 4, lastSimulatedAt: '2026-09-14T00:00:07Z', changedSections: [triggerSection] }
   const triggerPatch = await decodePlayerSnapshotDeltaDto(triggerDelta, current, Buffer.from(JSON.stringify(triggerDelta)))
   assert.equal(triggerPatch.combat.abilityTriggers['ability.test'][0].comparator, 'equal', 'equal 比较必须可解码')
+  const observe = triggerPatch.combat.abilityTriggers['ability.observe'][0]
+  assert.equal(observe.comparator, 'is-inactive-hold-basic')
+  assert.equal(observe.abilityId, 'ability.tiangang-duanyue')
+  assert.equal(observe.value, 0, '布尔读条条件不要求数值阈值')
+  assert.equal(triggerPatch.combat.presets[0].config.abilityTriggers['ability.observe'][0].abilityId, observe.abilityId)
+  assert.equal(triggerPatch.combat.consumableTriggers['item.casting-pill'][0].dependency, 'self')
+  assert.equal(triggerPatch.combat.consumableTriggers['item.casting-pill'][0].abilityId, observe.abilityId)
   assert.deepEqual(triggerPatch.combat.presets[0].config.abilityTriggers['ability.test'], [], '配装无条件覆盖不得影响身上条件')
   assert.equal(triggerPatch.combat.presets[0].config.equipment[0].enhancementLevel, 2, '配装保留精确强化变体')
   assert.equal(triggerPatch.combat.presets[0].config.autoUseSlots[0].group, 'potion', '配装保留消耗品栏域')
@@ -431,7 +440,8 @@ try {
   const allDepsTriggers = COMBAT_TRIGGER_DEPENDENCIES.map(dep => ({
     dependency: dep, condition: 'current-hp', comparator: 'greater-than-equal', value: 10,
   }))
-  const allCondsTriggers = COMBAT_TRIGGER_CONDITIONS.map(cond => ({
+  const allCondsTriggers = COMBAT_TRIGGER_CONDITIONS.map(cond => cond === 'casting-ability'
+    ? { dependency: 'self', condition: cond, comparator: 'is-active', abilityId: 'ability.tiangang-duanyue' } : ({
     dependency: 'self', condition: cond, comparator: cond.startsWith('is-') || cond.startsWith('has-') ? 'is-active' : 'greater-than-equal', value: 1, buffId: 'buff.zhixue',
   }))
   const allCompsTriggers = COMBAT_TRIGGER_COMPARATORS.map(comp => ({

@@ -314,7 +314,7 @@ static void ValidateReferences(string directory)
 
     // 技能 Buff 与消耗品 Buff 修饰键同样是授权词汇表；ratio 后缀旧键已废除。
     string[] abilitySingleBuffProps = ["buff", "onHitBuff", "selfBuff", "channelingAttackedBuff"];
-    string[] abilityArrayBuffProps = ["buffs", "onHitBuffs", "selfBuffs"];
+    string[] abilityArrayBuffProps = ["buffs", "onHitBuffs", "selfBuffs", "channelingAttackedBuffs"];
     foreach (var file in JsonFiles(directory, "abilities"))
     {
         using var doc = JsonDocument.Parse(File.ReadAllBytes(file));

@@ -409,7 +409,7 @@ public sealed class CombatantState
     public double Shield { get; internal set; }
     /// <summary>下一次普攻、技能结算或「藏锋」待机复查的预定战斗时间（秒）。</summary>
     public double NextAttackAtSeconds { get; internal set; }
-    /// <summary>累计出手攻击次数</summary>
+    /// <summary>累计出手抽样序号；因目标读条被取消的普攻也占用一个序号，不结算攻击。</summary>
     public double AttackCount { get; internal set; }
     /// <summary>基础威胁实际值：开战重置为 <see cref="BaseThreat"/>，伤害/嘲讽等增减直接改动该值（不预乘增幅）。</summary>
     public double Threat { get; internal set; }
@@ -419,6 +419,10 @@ public sealed class CombatantState
     public double BonusAbsorptionPoints { get; internal set; }
     /// <summary>正在吟唱的技能槽下标；-1 表示下一次出手为普通攻击。吟唱占用整条动作时间线。</summary>
     public int PendingSkillIndex { get; internal set; } = -1;
+    /// <summary>仅即时消耗品求值替身携带的吟唱投影；战斗单位直接读取实际施放槽。</summary>
+    internal string? ProjectedCastingAbilityId { get; set; }
+    /// <summary>本场主动技能槽声明的停普攻对象技能，按需编译一次。</summary>
+    internal string[]? BasicAttackHoldAbilityIds;
     /// <summary>逐槽技能冷却就绪时刻（所有带技能单位共用）；冷却自吟唱完成时刻起算。</summary>
     public double[]? SkillCooldownUntil { get; internal set; }
     /// <summary>逐槽触发条件订阅掩码（惰性构建；技能槽位/条件为开战定格输入，生命周期内不变）。</summary>

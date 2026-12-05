@@ -82,7 +82,7 @@ public sealed partial class EcsPlayerRuntimeAdapter : IPartyOpeningPlayerBoundar
                         {
                             if (item.Sequence != 1)
                                 throw new InvalidOperationException("组队开场配装只能随首批收件箱应用。");
-                            PlayerLoadoutPresets.Apply(aggregate, loadout);
+                            PlayerLoadoutPresets.Apply(aggregate, loadout, gameData);
                             Domain.Combat.PlayerAttributeResolver.Apply(aggregate, gameData);
                         }
                         if (aggregate.Actions.Count == 0 || aggregate.Actions[0].Participation?.SessionId != item.SessionId)

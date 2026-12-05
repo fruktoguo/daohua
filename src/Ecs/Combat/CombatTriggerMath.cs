@@ -30,7 +30,7 @@ public static class CombatTriggerMath
         if (healing <= 0) return;
         context.Attacker.Hitpoints += healing;
         // 气血汲取按攻击方归属计入「其他治疗」输出。
-        context.Encounter.StatsBook?.RecordHealing(context.Attacker, autoRegen: false, healing);
+        context.Encounter.StatsBook?.RecordHealing(context.Attacker, autoRegen: false, healing, CombatStatSources.HpDrain);
         context.Encounter.ActionRecorder?.RecordHeal(context.Attacker, context.Attacker, DuelRecordEffectKind.HpDrain, healing);
         context.Emit(new CombatEvent(context.AtSeconds, context.Attacker.Id, context.Attacker.Id,
             0, true, context.AttackStats.DamageKind, context.Attacker.Hitpoints)
@@ -79,7 +79,7 @@ public static class CombatTriggerMath
             context.Target.Threat += reflected;
         // 原受击方计物理输出，原攻击方计物理承伤与减免。
         context.Encounter.StatsBook?.RecordHit(context.Target, context.Attacker,
-            CombatDamageKind.Physical, reflected, Math.Max(0, rawDamage - reflected));
+            CombatDamageKind.Physical, reflected, Math.Max(0, rawDamage - reflected), CombatStatSources.Reflect);
         context.Encounter.ActionRecorder?.RecordDamage(context.Target, context.Attacker, DuelRecordEffectKind.Reflect,
             CombatDamageKind.Physical, CombatElement.None, DuelRecordHitMark.Hit, reflected,
             targetDowned: !CombatDamageSettlement.IsTargetAlive(context.Encounter, context.Attacker));
@@ -159,7 +159,7 @@ public static class CombatTriggerMath
                         if (wave is not null) wave.AddThreatDelta(ally, settled.Damage);
                         else ally.Threat += settled.Damage;
                         encounter.StatsBook?.RecordHit(ally, context.Target, CombatDamageKind.Spell,
-                            settled.Damage, Math.Max(0, unmitigatedTianlei - settled.Damage));
+                            settled.Damage, Math.Max(0, unmitigatedTianlei - settled.Damage), "item.tianlei-formation-disk");
                         encounter.ActionRecorder?.RecordDamage(ally, context.Target, DuelRecordEffectKind.FormationStrike,
                             CombatDamageKind.Spell, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
                             "item.tianlei-formation-disk", targetDowned: wasTargetAlive && !CombatDamageSettlement.IsTargetAlive(encounter, context.Target));
@@ -219,7 +219,7 @@ public static class CombatTriggerMath
                             if (heal > 0)
                             {
                                 ally.Hitpoints += heal;
-                                encounter.StatsBook?.RecordHealing(ally, autoRegen: false, heal);
+                                encounter.StatsBook?.RecordHealing(ally, autoRegen: false, heal, "item.xuesha-formation-disk");
                             }
                         }
 
@@ -227,7 +227,7 @@ public static class CombatTriggerMath
                         else ally.Threat += settled.Damage;
                         var unmitigatedXuesha = rawDamage * PercentValue.Multiplier(strikeStats.TotalDamageBonusPoints, PercentCurveMode.Linear);
                         encounter.StatsBook?.RecordHit(ally, context.Target, CombatDamageKind.Physical,
-                            settled.Damage, Math.Max(0, unmitigatedXuesha - settled.Damage));
+                            settled.Damage, Math.Max(0, unmitigatedXuesha - settled.Damage), "item.xuesha-formation-disk");
                         encounter.ActionRecorder?.RecordDamage(ally, context.Target, DuelRecordEffectKind.FormationStrike,
                             CombatDamageKind.Physical, strikeElement, DuelRecordHitMark.Hit, settled.Damage,
                             "item.xuesha-formation-disk", targetDowned: wasTargetAlive && !CombatDamageSettlement.IsTargetAlive(encounter, context.Target));
@@ -283,7 +283,7 @@ public static class CombatTriggerMath
                         CombatTraitReactions.ApplyRanhun(defender, attacker, strikeElement, settled.Actual, context.AtSeconds, encounter);
                         if (wave is not null) wave.AddThreatDelta(defender, dealtDamage);
                         else defender.Threat += dealtDamage;
-                        encounter.StatsBook?.RecordHit(defender, attacker, CombatDamageKind.Physical, dealtDamage, Math.Max(0, rawDamage - dealtDamage));
+                        encounter.StatsBook?.RecordHit(defender, attacker, CombatDamageKind.Physical, dealtDamage, Math.Max(0, rawDamage - dealtDamage), "item.zhenyue-formation-disk");
                         encounter.ActionRecorder?.RecordDamage(defender, attacker, DuelRecordEffectKind.FormationStrike,
                             CombatDamageKind.Physical, strikeElement, DuelRecordHitMark.Hit, dealtDamage,
                             "item.zhenyue-formation-disk", targetDowned: wasAttackerAlive && !CombatDamageSettlement.IsTargetAlive(encounter, attacker));
@@ -400,7 +400,7 @@ public static class CombatTriggerMath
                         CombatTraitReactions.ApplyRanhun(caster, target, strikeElement, settled.Actual, at, encounter);
                         if (wave is not null) wave.AddThreatDelta(caster, dealtDamage);
                         else caster.Threat += dealtDamage;
-                        encounter.StatsBook?.RecordHit(caster, target, CombatDamageKind.Physical, dealtDamage, Math.Max(0, rawDamage - dealtDamage));
+                        encounter.StatsBook?.RecordHit(caster, target, CombatDamageKind.Physical, dealtDamage, Math.Max(0, rawDamage - dealtDamage), "item.gengjin-formation-disk");
                         recorder?.RecordDamage(caster, target, DuelRecordEffectKind.FormationStrike,
                             CombatDamageKind.Physical, strikeElement, DuelRecordHitMark.Hit, dealtDamage,
                             "item.gengjin-formation-disk", targetDowned: wasAlive && !CombatDamageSettlement.IsTargetAlive(encounter, target));
@@ -462,7 +462,7 @@ public static class CombatTriggerMath
                         CombatTraitReactions.ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);
                         if (wave is not null) wave.AddThreatDelta(caster, dealtDamage);
                         else caster.Threat += dealtDamage;
-                        encounter.StatsBook?.RecordHit(caster, foe, CombatDamageKind.Spell, dealtDamage, Math.Max(0, rawDamage - dealtDamage));
+                        encounter.StatsBook?.RecordHit(caster, foe, CombatDamageKind.Spell, dealtDamage, Math.Max(0, rawDamage - dealtDamage), "item.fentian-formation-disk");
                         recorder?.RecordDamage(caster, foe, DuelRecordEffectKind.FormationStrike,
                             CombatDamageKind.Spell, strikeElement, DuelRecordHitMark.Hit, dealtDamage,
                             "item.fentian-formation-disk", targetDowned: wasAlive && !CombatDamageSettlement.IsTargetAlive(encounter, foe));

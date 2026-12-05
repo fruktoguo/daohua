@@ -31,7 +31,7 @@ function cloneTriggerMap(
   return result
 }
 
-const BOOL_COMPARATORS = new Set(['is-active', 'is-inactive'])
+const BOOL_COMPARATORS = new Set(['is-active', 'is-inactive', 'is-inactive-hold-basic'])
 
 function normalizeTriggerDependency(dependency: CombatTrigger['dependency']): string {
   if (dependency === 'target') return 'target-enemy'
@@ -60,6 +60,7 @@ export function areTriggerListsEqual(
       if (lv !== rv) return false
     }
     if ((l.buffId ?? null) !== (r.buffId ?? null)) return false
+    if ((l.abilityId ?? null) !== (r.abilityId ?? null)) return false
   }
   return true
 }
@@ -159,6 +160,7 @@ function canonicalTriggerEntries(map: Record<string, CombatTrigger[]> | undefine
         comparator: rule.comparator,
         value: rule.value,
         ...(rule.buffId !== undefined ? { buffId: rule.buffId } : {}),
+        ...(rule.abilityId !== undefined ? { abilityId: rule.abilityId } : {}),
       })),
     ])
 }

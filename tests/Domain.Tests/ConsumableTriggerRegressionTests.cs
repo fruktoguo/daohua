@@ -5,6 +5,7 @@ using Domain.GameData;
 using Domain.Player;
 using Domain.Simulation;
 using DaoHua.Ecs;
+using DaoHua.Ecs.Systems;
 using Xunit;
 
 namespace Domain.Tests;
@@ -33,7 +34,7 @@ public sealed class ConsumableTriggerRegressionTests
 
     private static (GameDataCatalog Catalog, ItemId StrikeId, ItemId PillId) BuildCatalog(
         CombatMonsterRank enemyRank,
-        double enemyHitpoints = 100_000)
+        double enemyHitpoints = 100_000, JsonElement? castingAbility = null)
     {
         var strike = new ItemId("item.test-leiji");
         var pill = new ItemId("item.test-zhixue");
@@ -72,16 +73,50 @@ public sealed class ConsumableTriggerRegressionTests
         var monsters = new Dictionary<string, CombatMonsterDefinition>
         {
             ["enemy.primary"] = new("enemy.primary", "主敌", 1, 1, enemyRank,
-                CombatantStats.Create(enemyHitpoints, 0, 0, 2), [], [])
+                CombatantStats.Create(enemyHitpoints, 0, 0, 2), [],
+                castingAbility is { } spell ? [new(spell, Triggers: [])] : [])
         };
         var spawns = new List<CombatSpawnDefinition> { new("enemy.primary", 1, 1) };
         var encounter = new CombatEncounterDefinition("encounter.test", "测试遭遇", 1, 1, 1, 1, 1, 180,
             spawns, [], [], 0);
         var catalog = new GameDataCatalog("test-1", "test-fingerprint", actions,
-            items: items, rawItems: rawItems,
+            items: items, rawItems: rawItems, abilities: castingAbility is { } ability
+                ? new Dictionary<string, JsonElement> { [ability.GetProperty("id").GetString()!] = ability } : null,
             combatMonsters: monsters,
             combatEncounters: new Dictionary<string, CombatEncounterDefinition> { [encounter.Id] = encounter });
         return (catalog, strike, pill);
+    }
+
+    [Fact]
+    public void InstantPill_ReadsSelfAndTargetCastingAtActualEncounterEntry()
+    {
+        const string castId = "ability.test-channel";
+        var spell = Json("""{"id":"ability.test-channel","category":"physical","targetType":"self","shieldMaxHpRatio":0.1,"castMilliseconds":8000}""");
+        var (catalog, _, pill) = BuildCatalog(CombatMonsterRank.Boss, castingAbility: spell);
+        var player = CreatePlayer("读条丹药");
+        player.ReplaceCombatSlots([new(null, 1), new(castId, 1)], [],
+            new Dictionary<string, JsonElement[]> { [castId] = [] });
+        var wallet = CreateWallet(player, (new AssetKey(pill), 2));
+        player.Loadout.ConsumableTriggers[pill.Value] = new[] { "self", "target-enemy" }
+            .Select(dependency => JsonSerializer.SerializeToElement(new
+            {
+                dependency, condition = "casting-ability", comparator = "is-active", abilityId = castId
+            })).ToArray();
+        player.ConfigureAutoUse("combat", 0, pill.Value, 1, true, AutoUseSlotState.SlotGroupPotion);
+        player.Enqueue(new ActionIntent(new ActionId("combat.test"), -1), Baseline, catalog.Actions);
+
+        var result = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(2), catalog, wallet);
+        result.AssetDeltas.ToList().ForEach(wallet.Apply);
+
+        Assert.Contains(result.Events, e => e.Code == "auto-use.activated");
+        Assert.Equal(1, wallet.Get(new AssetKey(pill)));
+        Assert.Equal(0, player.Actions[0].Expedition!.PlayerState!.PendingSkillIndex);
+        Assert.Equal(castId, player.Actions[0].Expedition!.Enemies![0].PendingAbilityId);
+
+        // 波中换装后仅用文档快照求值，自己的槽下标仍按本波原来的定格装配解释。
+        player.ReplaceCombatSlots([new(null, 1)], []);
+        var caster = ActionExecutionRules.BuildConsumableEvalUnits(player, catalog, out var target, out var allies, out var enemies);
+        Assert.True(SkillTriggerEvaluator.MatchesAll(player.Loadout.ConsumableTriggers[pill.Value], caster, target, allies, enemies));
     }
 
     [Theory]

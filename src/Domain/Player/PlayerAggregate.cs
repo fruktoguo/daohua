@@ -266,7 +266,9 @@ public sealed class PlayerProgression
         {
             if (string.IsNullOrWhiteSpace(id) || id.Length > 128)
                 throw new DomainException(DomainErrorCode.InvalidArgument, "特质 ID 无效。");
-            if (UnlockedTraits.Count > 0 && !UnlockedTraits.ContainsKey(id))
+            if (!Domain.Combat.CombatTraitRules.AllTraits.ContainsKey(id))
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"未知特质 {id}。");
+            if (!UnlockedTraits.ContainsKey(id))
                 throw new DomainException(DomainErrorCode.InvalidArgument, $"特质 {id} 尚未觉醒解锁。");
         }
         var totalCost = Domain.Combat.CombatTraitRules.TotalCost(list);
@@ -644,7 +646,15 @@ public sealed class PlayerSettingsState
                 || item.Consumable is null
                 || item.Consumable.UniqueEffect == ConsumableUniqueEffect.None)
                 continue;
-            if (winners[(slot.ActionType, item.Consumable.UniqueEffect)].ListIndex == i) continue;
+            var winnerIndex = winners[(slot.ActionType, item.Consumable.UniqueEffect)].ListIndex;
+            if (winnerIndex == i) continue;
+            if (slot.CooldownUntilUnixSeconds > AutoUseSlots[winnerIndex].CooldownUntilUnixSeconds)
+            {
+                AutoUseSlots[winnerIndex] = AutoUseSlots[winnerIndex] with
+                {
+                    CooldownUntilUnixSeconds = slot.CooldownUntilUnixSeconds
+                };
+            }
             AutoUseSlots[i] = slot with
             {
                 ItemId = null,
@@ -1626,6 +1636,8 @@ public sealed partial class PlayerAggregate
             {
                 var duplicateSlotIndex = duplicates[duplicateIndex];
                 var duplicate = Settings.AutoUseSlots[duplicateSlotIndex];
+                if (duplicate.CooldownUntilUnixSeconds > cooldown)
+                    cooldown = duplicate.CooldownUntilUnixSeconds;
                 Settings.AutoUseSlots[duplicateSlotIndex] = duplicate with
                 {
                     ItemId = null,
@@ -1645,6 +1657,8 @@ public sealed partial class PlayerAggregate
                     if (!gameData.Items.TryGetValue(new ItemId(other.ItemId), out var otherItem)
                         || otherItem.Consumable?.UniqueEffect != effectiveUniqueEffect)
                         continue;
+                    if (other.CooldownUntilUnixSeconds > cooldown)
+                        cooldown = other.CooldownUntilUnixSeconds;
                     Settings.AutoUseSlots[sIdx] = other with
                     {
                         ItemId = null,
@@ -1653,6 +1667,14 @@ public sealed partial class PlayerAggregate
                     };
                     clearedDuplicate = true;
                 }
+            }
+            if (cooldown > Settings.AutoUseSlots[index].CooldownUntilUnixSeconds)
+            {
+                Settings.AutoUseSlots[index] = Settings.AutoUseSlots[index] with
+                {
+                    CooldownUntilUnixSeconds = cooldown
+                };
+                unchanged = false;
             }
             // 全栏同名符箓互斥：自动使用槽装入某符箓时，若主动术法槽中也装有同名符箓，自动将其卸下。
             for (var aIdx = 1; aIdx < Loadout.AbilitySlots.Count; aIdx++)

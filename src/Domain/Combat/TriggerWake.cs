@@ -24,6 +24,8 @@ public enum UnitChannel : byte
     Threat = 16,
     /// <summary>静态面板引用更替（RefreshStats 等换入新 CombatantStats）。</summary>
     Stats = 32,
+    /// <summary>实际待施放槽变化：开始、换招、完成或中断。</summary>
+    Casting = 64,
 }
 
 /// <summary>
@@ -203,6 +205,7 @@ public static class TriggerWakePlanner
             "current-mana" or "missing-mana" => UnitChannel.Mana | UnitChannel.Stats,
             "current-mana-percentage" or "missing-mana-percentage" => UnitChannel.Mana | UnitChannel.Stats,
             "buff-stacks" => isShieldStatus ? UnitChannel.Hp : UnitChannel.Buff,
+            SkillTriggerEvaluator.CastingAbilityCondition => UnitChannel.Casting | UnitChannel.Alive,
             "is-player" or "is-elite" or "is-boss" or "is-summon"
                 or "stun-status" or "blind-status" or "silence-status" => UnitChannel.None,
             _ => (UnitChannel)0xFF,
@@ -226,7 +229,8 @@ public static class TriggerWakePlanner
             _ => SlotWakeMask.Full,
         };
         // buff-stacks 的外部层数视图（宿主注入委托）不可 diff：以外部事实位兜底唤醒。
-        if (isShieldStatus) return mask with { RequiresLiveSkillCheck = true };
+        if (isShieldStatus || condition == SkillTriggerEvaluator.CastingAbilityCondition)
+            return mask with { RequiresLiveSkillCheck = true };
         if (condition == "buff-stacks")
             mask = mask.Union(new SlotWakeMask { Facts = BattleFact.External });
         return mask;
@@ -254,6 +258,7 @@ public sealed class CombatFactTracker
         public double Mana;
         public double Shield;
         public bool Alive;
+        public int PendingSkillIndex;
         public int BuffCount;
         public int PermanentBuffCount;
         public double BuffStackSum;
@@ -276,8 +281,9 @@ public sealed class CombatFactTracker
         state.WakeTracking = true;
         InvalidateVerdicts(state.PlayerAllies);
         InvalidateVerdicts(state.Enemies);
-        _allies = CaptureAll(state.PlayerAllies);
-        _enemies = CaptureAll(state.Enemies);
+        var castingVisible = state.Outcome == CombatOutcome.Running;
+        _allies = CaptureAll(state.PlayerAllies, castingVisible);
+        _enemies = CaptureAll(state.Enemies, castingVisible);
         _allyDelta = new UnitChannel[_allies.Length];
         _enemyDelta = new UnitChannel[_enemies.Length];
     }
@@ -312,8 +318,9 @@ public sealed class CombatFactTracker
             Array.Resize(ref _enemies, state.Enemies.Count);
             Array.Resize(ref _enemyDelta, state.Enemies.Count);
         }
-        var allyUnion = DiffList(state.PlayerAllies, _allies, _allyDelta);
-        var enemyUnion = DiffList(state.Enemies, _enemies, _enemyDelta);
+        var castingVisible = state.Outcome == CombatOutcome.Running;
+        var allyUnion = DiffList(state.PlayerAllies, _allies, _allyDelta, castingVisible);
+        var enemyUnion = DiffList(state.Enemies, _enemies, _enemyDelta, castingVisible);
         return new CombatFactDelta
         {
             Allies = _allyDelta, Enemies = _enemyDelta,
@@ -322,13 +329,13 @@ public sealed class CombatFactTracker
     }
 
     private static UnitChannel DiffList(IReadOnlyList<CombatantState> units,
-        UnitSnapshot[] snapshots, UnitChannel[] delta)
+        UnitSnapshot[] snapshots, UnitChannel[] delta, bool castingVisible)
     {
         var union = UnitChannel.None;
         for (var i = 0; i < units.Count; i++)
         {
             var unit = units[i];
-            var snap = Capture(unit);
+            var snap = Capture(unit, castingVisible);
             var ch = UnitChannel.None;
             var prev = snapshots[i];
             // 引用不同（新单位/新实例）视为全通道翻转，杜绝对象复用误判。
@@ -336,6 +343,7 @@ public sealed class CombatFactTracker
             if (prev.Hp != snap.Hp || prev.Shield != snap.Shield) ch |= UnitChannel.Hp;
             if (prev.Mana != snap.Mana) ch |= UnitChannel.Mana;
             if (prev.Alive != snap.Alive) ch |= UnitChannel.Alive | UnitChannel.Hp;
+            if (prev.PendingSkillIndex != snap.PendingSkillIndex) ch |= UnitChannel.Casting;
             if (prev.Threat != snap.Threat) ch |= UnitChannel.Threat;
             if (prev.BuffCount != snap.BuffCount || prev.PermanentBuffCount != snap.PermanentBuffCount
                 || prev.BuffStackSum != snap.BuffStackSum || prev.BuffExpirySum != snap.BuffExpirySum) ch |= UnitChannel.Buff;
@@ -348,14 +356,14 @@ public sealed class CombatFactTracker
         return union;
     }
 
-    private static UnitSnapshot[] CaptureAll(IReadOnlyList<CombatantState> units)
+    private static UnitSnapshot[] CaptureAll(IReadOnlyList<CombatantState> units, bool castingVisible)
     {
         var arr = new UnitSnapshot[units.Count];
-        for (var i = 0; i < units.Count; i++) arr[i] = Capture(units[i]);
+        for (var i = 0; i < units.Count; i++) arr[i] = Capture(units[i], castingVisible);
         return arr;
     }
 
-    private static UnitSnapshot Capture(CombatantState unit)
+    private static UnitSnapshot Capture(CombatantState unit, bool castingVisible)
     {
         double stackSum = 0, expirySum = 0;
         var permanentCount = 0;
@@ -377,6 +385,7 @@ public sealed class CombatFactTracker
             Mana = unit.Manapoints,
             Shield = unit.Shield,
             Alive = unit.IsAlive,
+            PendingSkillIndex = castingVisible ? unit.PendingSkillIndex : -1,
             BuffCount = buffs.Count,
             PermanentBuffCount = permanentCount,
             BuffStackSum = stackSum,

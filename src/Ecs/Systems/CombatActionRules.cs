@@ -944,14 +944,9 @@ internal static class CombatActionRules
         else
         {
             // 玩家方技能槽与怪物同构：装配功法折叠为通用技能槽进入同一条动作时间线。
-            var frozenSkills = expedition.PlayerWaveAbilities;
             var playerTemplate = new CombatantTemplate(
                 PlayerAttributeResolver.ResolveForCombat(player, gameData, selfSnapshot.Traits).ToCombatant(player.Progression.CombatExperience),
-                frozenSkills is null
-                    ? SkillSlot.FromAbilitySlots(player.Loadout.AbilitySlots, gameData.Abilities, player.Loadout.AbilityTriggers)
-                    : SkillSlot.FromAbilitySlots(frozenSkills.Select(skill => skill.Slot).ToArray(), gameData.Abilities,
-                        frozenSkills.Where(skill => skill.Triggers is not null)
-                            .ToDictionary(skill => skill.Slot.AbilityId!, skill => skill.Triggers!, StringComparer.Ordinal)));
+                ResolveSoloWaveSkills(player, gameData, expedition.PlayerWaveAbilities));
             battleState = CombatEncounterState.Restore(
                 encounter.Id,
                 expedition.Seed,
@@ -974,6 +969,14 @@ internal static class CombatActionRules
         AttachCombatStats(player, action, battleState, action.Participation?.Spec, gameData);
         return battleState;
     }
+
+    /// <summary>恢复和冷消耗品求值用同一份入波技能顺序，跳过内功、空槽和符箓。</summary>
+    internal static List<SkillSlot> ResolveSoloWaveSkills(IPlayerResourceContext player, GameDataCatalog data, CombatWaveAbility[]? frozen)
+        => frozen is null
+            ? SkillSlot.FromAbilitySlots(player.Loadout.AbilitySlots, data.Abilities, player.Loadout.AbilityTriggers)
+            : SkillSlot.FromAbilitySlots(frozen.Select(skill => skill.Slot).ToArray(), data.Abilities,
+                frozen.Where(skill => skill.Triggers is not null)
+                    .ToDictionary(skill => skill.Slot.AbilityId!, skill => skill.Triggers!, StringComparer.Ordinal));
 
     /// <summary>
     /// 把行动实例账本的战斗单位统计簿挂接到遭遇战：预注册本机/盟友单位与本波怪物类型桶
@@ -2534,7 +2537,8 @@ internal static class CombatActionRules
                         && (triggerTarget is null || battleEnemies[i].EffectiveThreat > triggerTarget.EffectiveThreat))
                         triggerTarget = battleEnemies[i];
                 if (!Domain.Combat.SkillTriggerEvaluator.MatchesAll(triggerList, battle.Player,
-                        triggerTarget, battle.PlayerAllies, battleEnemies, battle.ElapsedSeconds)) continue;
+                        triggerTarget, battle.PlayerAllies, battleEnemies, battle.ElapsedSeconds,
+                        castingVisible: battle.Outcome == CombatOutcome.Running)) continue;
             }
             var itemId = item.Id;
             var available = (assetBalances?.Get(new AssetKey(itemId)) ?? 0d)

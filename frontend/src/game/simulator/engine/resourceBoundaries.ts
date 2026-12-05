@@ -65,7 +65,7 @@ import {
   type SimActionState,
   type SimCombatExpeditionState,
 } from './simulationState.ts'
-import { evaluateTriggers, resolveConsumableTriggers } from './triggerEvaluator.ts'
+import { buildSkillSlotsFromAbilitySlots, evaluateTriggers, readPendingCastingAbilityId, resolveConsumableTriggers } from './triggerEvaluator.ts'
 import {
   BattleFact,
   EMPTY_WAKE_MASK,
@@ -602,6 +602,7 @@ function buildConsumableEvalUnits(
   player: SimPlayerRuntime,
   catalog: GameDataCatalog,
   nowUnix?: number,
+  liveBattle?: CombatEncounterState | null,
 ): {
   caster: CombatantState
   target: CombatantState | null
@@ -611,6 +612,8 @@ function buildConsumableEvalUnits(
   const head = player.actions[0]
   const combatPlayerState =
     head?.expedition?.phase === CombatExpeditionPhase.Combat ? head.expedition.playerState : null
+  const castingVisible = head?.expedition?.phase === CombatExpeditionPhase.Combat
+    && head.expedition.outcome === CombatOutcome.Running
   const casterStats = combatPlayerState
     ? player.resolveAttributesForCombat(
         catalog,
@@ -623,6 +626,11 @@ function buildConsumableEvalUnits(
   caster.manapoints = player.state.manapoints
   caster.shield = combatPlayerState?.shield ?? 0
   caster.bonusAbsorptionPoints = combatPlayerState?.bonusAbsorptionPoints ?? 0
+  if (castingVisible && combatPlayerState && combatPlayerState.pendingSkillIndex >= 0) {
+    const skills = liveBattle?.player.skills
+      ?? buildSkillSlotsFromAbilitySlots(player.state.abilitySlots, catalog.abilities, player.state.abilityTriggers)
+    caster.projectedCastingAbilityId = readPendingCastingAbilityId(skills, combatPlayerState.pendingSkillIndex)
+  }
   const activeBuffs = player.state.buffs
   caster.externalBuffStacks = (buffId) =>
     sumUnmergedActiveBuffStacks(caster.buffs, activeBuffs, buffId, nowUnix)
@@ -661,6 +669,8 @@ function buildConsumableEvalUnits(
       unit.threat = enemy.state.threat
       unit.threatBonusPoints = enemy.state.threatBonusPoints
       unit.bonusAbsorptionPoints = enemy.state.bonusAbsorptionPoints
+      if (castingVisible && enemy.state.pendingSkillIndex >= 0 && enemy.pendingAction
+        && catalog.triggerCastingAbilityIds.has(enemy.pendingAction)) unit.projectedCastingAbilityId = enemy.pendingAction
       unit.definitionId = enemy.enemyId
       unit.rank = monster.rank
       if (enemy.state.buffs && enemy.state.buffs.length > 0) {
@@ -875,7 +885,7 @@ export function activateInstantConsumables(
     if (evalCaster !== null) return
     if (liveBattle) syncLiveBattleToEvalDocs(player, liveBattle)
     else live?.flush()
-    const ctx = buildConsumableEvalUnits(player, catalog, now)
+    const ctx = buildConsumableEvalUnits(player, catalog, now, liveBattle)
     evalCaster = ctx.caster
     evalTarget = ctx.target
     evalAllies = ctx.allies
@@ -1113,6 +1123,7 @@ export function activateInstantConsumables(
                 dmg,
                 Math.max(0, rawPower - dmg),
                 strikeElement,
+                item.id,
               )
             }
           }
@@ -1181,6 +1192,7 @@ export function activateInstantConsumables(
           player.displayName,
           false,
           healed,
+          item.id,
         )
       }
     }

@@ -490,7 +490,7 @@ internal static partial class ActionExecutionRules
                 {
                     if (liveBattle is { } evalBattle) SyncLiveBattleToEvalDocs(player, evalBattle);
                     else live?.Flush();
-                    evalCaster = BuildConsumableEvalUnits(player, catalog, out evalTarget, out evalAllies, out evalEnemies, now);
+                    evalCaster = BuildConsumableEvalUnits(player, catalog, out evalTarget, out evalAllies, out evalEnemies, now, liveBattle);
                 }
                 var elapsedSec = player.Actions[0].Expedition?.BattleElapsedSeconds ?? 0;
                 RuntimeInstrumentation.Count("consumable.trigger_evals");
@@ -524,7 +524,7 @@ internal static partial class ActionExecutionRules
             {
                 if (liveBattle is { } evalBattle) SyncLiveBattleToEvalDocs(player, evalBattle);
                 else live?.Flush();
-                evalCaster = BuildConsumableEvalUnits(player, catalog, out evalTarget, out evalAllies, out evalEnemies, now);
+                evalCaster = BuildConsumableEvalUnits(player, catalog, out evalTarget, out evalAllies, out evalEnemies, now, liveBattle);
             }
             var cooldown = evalCaster is not null
                 ? DeterministicCombatEngine.ResolveConsumableCooldownSeconds(item, definition, evalCaster.Stats.Traits, evalCaster.Stats.TraitLevels)
@@ -613,7 +613,7 @@ internal static partial class ActionExecutionRules
                                     catalog.CombatMonsters.TryGetValue(strikeMonsterId, out var strikeMonster)
                                         ? strikeMonster.Name : strikeMonsterId);
                                 strikeBook.RecordHit("player", $"monster:{strikeMonsterId}", strike.DamageKind,
-                                    dmg, Math.Max(0, rawPower - dmg));
+                                    dmg, Math.Max(0, rawPower - dmg), item.Id.Value);
                                 ActionReportBook.FlushCombatStats(player, player.Actions[0].Id);
                             }
                         }
@@ -665,7 +665,7 @@ internal static partial class ActionExecutionRules
                 if (player.Duel.ReportFor(headAction.Id) is { } healReport)
                 {
                     healReport.CombatStats.RecordHealing("player", player.DisplayName, autoRegen: false,
-                        healed);
+                        healed, item.Id.Value);
                     ActionReportBook.FlushCombatStats(player, headAction.Id);
                 }
             }
@@ -773,11 +773,12 @@ internal static partial class ActionExecutionRules
     /// </summary>
     internal static CombatantState BuildConsumableEvalUnits(IPlayerResourceContext player, GameDataCatalog catalog,
         out CombatantState? target, out List<CombatantState> allies, out List<CombatantState> enemies,
-        double? nowUnix = null)
+        double? nowUnix = null, CombatEncounterState? liveBattle = null)
     {
         // 战斗进行中沿用入战定格特质（与 RestoreCombatBattle / RefreshStats 同口径），防止战中换特质导致雷击符转火与燃魂口径错位。
         var expedition = player.Actions[0].Expedition;
         var activeCombatPlayer = expedition is { Phase: CombatExpeditionPhase.Combat } ? expedition.PlayerState : null;
+        var castingVisible = expedition is { Phase: CombatExpeditionPhase.Combat, Outcome: CombatOutcome.Running };
         var casterAttributes = activeCombatPlayer is not null
             ? PlayerAttributeResolver.ResolveForCombat(player, catalog, activeCombatPlayer.Traits)
             : player.ResolveAttributes(catalog);
@@ -789,6 +790,12 @@ internal static partial class ActionExecutionRules
             BonusAbsorptionPoints = activeCombatPlayer?.BonusAbsorptionPoints ?? 0
         };
         var activeBuffs = player.Buffs.Active;
+        if (castingVisible && activeCombatPlayer is { PendingSkillIndex: >= 0 } snapshot)
+        {
+            var skills = liveBattle?.Player.Skills
+                ?? CombatActionRules.ResolveSoloWaveSkills(player, catalog, expedition!.PlayerWaveAbilities);
+            caster.ProjectedCastingAbilityId = SkillTriggerEvaluator.ReadPendingCastingAbilityId(skills, snapshot.PendingSkillIndex);
+        }
         caster.ExternalBuffStacks = buffId => SumUnmergedActiveBuffStacks(caster, activeBuffs, buffId, nowUnix);
         if (player.Actions[0].Expedition?.PlayerState?.Buffs is { } battleBuffs) caster.ReplaceBuffs(battleBuffs);
         allies = [caster];
@@ -827,6 +834,8 @@ internal static partial class ActionExecutionRules
                     Threat = enemy.State.Threat,
                     ThreatBonusPoints = enemy.State.ThreatBonusPoints,
                     BonusAbsorptionPoints = enemy.State.BonusAbsorptionPoints,
+                    ProjectedCastingAbilityId = castingVisible && enemy.State.PendingSkillIndex >= 0
+                        && enemy.PendingAbilityId is { } id && catalog.TriggerCastingAbilityIds.Contains(id) ? id : null,
                     // 求值单位同样携带怪物定义 ID 与阶层：打击记账按 monster:{defId} 归并，is-boss/is-elite/has-boss/has-elite 依赖 Rank。
                     DefinitionId = enemy.EnemyId,
                     Rank = monster.Rank

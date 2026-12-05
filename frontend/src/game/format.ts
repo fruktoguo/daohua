@@ -1,6 +1,14 @@
 import type { CombatAbilityDefinition, CombatTrigger } from './types'
 import { getT, useI18nStore } from '../i18n'
-import { resolveLocalizedEntityName } from './entityNames.ts'
+import {
+  isExternalLocaleActive,
+  localeComma,
+  localeListSep,
+  localeParens,
+  localePeriod,
+  localeSemicolon,
+  resolveLocalizedEntityName,
+} from './entityNames.ts'
 import {
   CHINESE_SECTION_UNITS,
   formatChineseSplitNumber,
@@ -120,6 +128,14 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
   const t = getT()
   const normalizedLevel = Math.max(1, level)
   const levelOffset = normalizedLevel - 1
+  const localizedTitle = ability.abilityId
+    ? resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)
+    : ability.name
+  const rawDescKey = ability.abilityId ? `game.ability.${ability.abilityId}.description` : ''
+  const translatedFlavor = rawDescKey ? t(rawDescKey) : ''
+  const localizedFlavor = isExternalLocaleActive() && translatedFlavor && translatedFlavor !== rawDescKey
+    ? translatedFlavor
+    : ability.description
   if (ability.discipline === 'internal') {
     const lines = [
       t('game.abilityDesc.level', { n: normalizedLevel }),
@@ -217,15 +233,15 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
     } else {
       const parts = [...explicitDims]
       if (!allExplicit) parts.push(t('game.abilityDesc.internalExpRest', { mult: formatMult(eff) }))
-      dimClause = parts.join('、')
+      dimClause = parts.join(localeListSep())
     }
-    const mechanismSentence = `${t('game.abilityDesc.internalExpInfuse', { dims: dimClause })}；${t('game.abilityDesc.internalExpPerLevel', { pct: +((effPerLevel * 100).toFixed(1)) })}。`
-    const internalDescription = ability.description
-      ? `${ability.description}\n${mechanismSentence}`
+    const mechanismSentence = `${t('game.abilityDesc.internalExpInfuse', { dims: dimClause })}${localeSemicolon()}${t('game.abilityDesc.internalExpPerLevel', { pct: +((effPerLevel * 100).toFixed(1)) })}${localePeriod()}`
+    const internalDescription = localizedFlavor
+      ? `${localizedFlavor}\n${mechanismSentence}`
       : mechanismSentence
 
     return {
-      title: ability.name,
+      title: localizedTitle,
       badge: t('app.abilitiesPanel.slotInternalBadge'),
       description: internalDescription,
       lines,
@@ -362,16 +378,16 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
       const tokens = specs.map((spec, index) => {
         const composition = stackComposition(spec)
         const label = buffLabel(spec, index, specs.length)
-        return composition ? `${label}（${composition}）` : label
+        return composition ? `${label}${localeParens(composition)}` : label
       })
       body = t(templateKeys.multi, {
         target: targetLabel,
-        buffs: tokens.join('、'),
+        buffs: tokens.join(localeListSep()),
       })
     }
     const maxDuration = Math.max(0, ...specs.map(spec => spec.durationSeconds ?? 0))
     return maxDuration > 0
-      ? `${body}，${t('game.abilityDesc.buffDuration', { n: formatNumber(maxDuration) })}`
+      ? `${body}${localeComma()}${t('game.abilityDesc.buffDuration', { n: formatNumber(maxDuration) })}`
       : body
   }
 
@@ -411,7 +427,7 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
         target,
         composition: buildRanhunComp(),
         buff: `[[${t('combat.trigger.buff.ranhun')}]]`,
-      })}，${t('game.abilityDesc.buffDuration', { n: '5' })}`
+      })}${localeComma()}${t('game.abilityDesc.buffDuration', { n: '5' })}`
     )
     ranhunHandledAsPrimary = true
   } else if (threatGain > 0 || threatPoints > 0) {
@@ -420,11 +436,11 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
       : ''
     if (threatPoints > 0) {
       const ratio = t('game.abilityDesc.threatRatioClause', { n: abilityRatioPercent(threatPoints / 100) })
-      clause = clause ? `${clause}，${ratio}` : ratio
+      clause = clause ? `${clause}${localeComma()}${ratio}` : ratio
     }
     if (buffSpecs.length > 0) {
       const apply = buffApplicationClause()
-      clause = clause ? `${clause}，${apply}` : apply
+      clause = clause ? `${clause}${localeComma()}${apply}` : apply
     }
     clauses.push(clause || t('game.abilityDesc.effectThreat'))
   } else if (buffSpecs.length > 0) {
@@ -470,7 +486,7 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
       composition: buildRanhunComp(),
       buff: `[[${t('combat.trigger.buff.ranhun')}]]`,
     })
-    clauses.push(`${ranhunApply}，${t('game.abilityDesc.buffDuration', { n: '5' })}`)
+    clauses.push(`${ranhunApply}${localeComma()}${t('game.abilityDesc.buffDuration', { n: '5' })}`)
   }
   if (onHitSpecs.length > 0) {
     clauses.push(formatBuffSpecsClause(onHitSpecs, t('game.abilityDesc.hitTargetRef'), {
@@ -495,15 +511,15 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
         buff: buffLabel(condSpec, 0, 1),
       })
       clauses.push(condDuration > 0
-        ? `${baseCond}，${t('game.abilityDesc.buffDuration', { n: formatNumber(condDuration) })}`
+        ? `${baseCond}${localeComma()}${t('game.abilityDesc.buffDuration', { n: formatNumber(condDuration) })}`
         : baseCond)
     }
   }
   if (ability.resetCooldownOnYixingKill) {
     clauses.push(t('game.abilityDesc.resetCooldownOnYixingKillClause'))
   }
-  const effectSentence = `${clauses.join('；')}。`
-  const description = ability.description ? `${ability.description}\n${effectSentence}` : effectSentence
+  const effectSentence = `${clauses.join(localeSemicolon())}${localePeriod()}`
+  const description = localizedFlavor ? `${localizedFlavor}\n${effectSentence}` : effectSentence
 
   // 主卡片只保留四项基础战斗消耗与冷却行；涉及 Buff 的详细数值加成与机制统一由独立 Buff 副窗展示。
   const costLine = (ability.hpCostMaxHpRatio ?? 0) > 0 && (ability.manaCost ?? 0) <= 0
@@ -519,7 +535,7 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
     costLine,
   ]
   return {
-    title: ability.name,
+    title: localizedTitle,
     badge: formatAbilityCategory(ability.category, ability.element),
     description,
     lines,
@@ -557,7 +573,7 @@ export function describeMorphAbility(
   const mainClause = hitCount > 1
     ? t('game.abilityDesc.effectMultiHit', { target: morphTarget, count: hitCount, expr: damageExpr, damageKind })
     : t('game.abilityDesc.effectDamage', { target: morphTarget, expr: damageExpr, damageKind })
-  const description = `${mainClause}；${t('game.abilityDesc.yixingMorphSkillConsumeClause')}。`
+  const description = `${mainClause}${localeSemicolon()}${t('game.abilityDesc.yixingMorphSkillConsumeClause')}${localePeriod()}`
   const lines = [
     t('game.abilityDesc.level', { n: normalizedLevel }),
     (ability.cooldownMilliseconds ?? 0) > 0
@@ -682,34 +698,45 @@ export function formatProgressText(
  */
 export function resolveTriggerBuffName(buffId: string | null | undefined): string {
   const t = getT()
-  if (!buffId) return t('combat.trigger.unspecifiedBuff') || '指定状态'
+  if (!buffId) return t('combat.trigger.unspecifiedBuff')
   if (buffId.startsWith('ability-buff:')) {
-    const abilityKey = `game.ability.${buffId.slice(13)}.name`
-    const abilityName = t(abilityKey)
-    if (abilityName && abilityName !== abilityKey) return abilityName
+    const raw = buffId.slice(13)
+    const targetKey = raw.startsWith('item.') ? `game.item.${raw}.label` : `game.ability.${raw}.name`
+    const resolved = t(targetKey)
+    if (resolved && resolved !== targetKey) return resolved
   }
   const stripped = buffId.startsWith('buff.') ? buffId.slice(5) : buffId
   const direct = t(`combat.trigger.buff.${stripped}`)
   if (direct && !direct.startsWith('combat.trigger.buff.')) return direct
   const full = t(`combat.trigger.buff.${buffId}`)
   if (full && !full.startsWith('combat.trigger.buff.')) return full
-  return buffId
+  return t('common.unknownName.buff')
 }
 
 /**
  * 战斗触发条件转展示文案（如「当自身生命百分比不高于 50% 时」、「当目标凝神茶状态层数大于 0 时」）
  * @param trigger 触发条件对象
- * @param buffName 当前目录的显示名；没有目录时才查词典
+ * @param referenceName 关联状态或技能的目录显示名；没有目录时才查词典
  */
-export function describeCombatTrigger(trigger: CombatTrigger, buffName?: string): string {
+export function describeCombatTrigger(trigger: CombatTrigger, referenceName?: string): string {
   const t = getT()
   const dependency = t(`game.trigger.dependency.${trigger.dependency}`)
+  if (trigger.condition === 'casting-ability') {
+    const ability = referenceName ?? (trigger.abilityId
+      ? resolveLocalizedEntityName(t, 'ability', trigger.abilityId)
+      : t('combat.trigger.unspecifiedAbility'))
+    if (trigger.comparator === 'is-inactive-hold-basic') return t('game.trigger.template.castingHoldBasic', { dependency, ability })
+    return t('game.trigger.template.casting', {
+      dependency, ability,
+      comparator: trigger.comparator === 'is-active' ? t('combat.trigger.castingActive') : t('combat.trigger.castingInactive'),
+    })
+  }
   const condition = t(`game.trigger.condition.${trigger.condition}`)
   const comparator = t(`game.trigger.comparator.${trigger.comparator}`)
 
   // 状态层数（Buff Stacks）条件：显式注入具体状态名称与层数判断
   if (trigger.condition === 'buff-stacks') {
-    const buff = buffName ?? resolveTriggerBuffName(trigger.buffId)
+    const buff = referenceName ?? resolveTriggerBuffName(trigger.buffId)
     return t('game.trigger.template.buffStack', {
       dependency,
       buff,

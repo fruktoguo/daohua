@@ -247,7 +247,8 @@ test('不可读版本进入更新终态；更高标签但可读地板仍正常�
   next.head.minReaderSchemaVersion = SNAPSHOT_SCHEMA_VERSION
   await socket.deliver(Wire.Snapshot, next)
   assert.equal(useGameStore.getState().connection, 'online')
-  await socket.deliver(Wire.SnapshotDelta, delta(6, { changedSections: [section('world', {}, SNAPSHOT_SCHEMA_VERSION + 1)] }))
+  const unreadable = { ...section('world', {}, SNAPSHOT_SCHEMA_VERSION + 1), minReaderSchemaVersion: SNAPSHOT_SCHEMA_VERSION + 1 }
+  await socket.deliver(Wire.SnapshotDelta, delta(6, { changedSections: [unreadable] }))
   assert.equal(socket.readyState, WebSocket.CLOSED)
   assert.equal(useGameStore.getState().disconnectReason, 'common.net.snapshotUpdateRequired')
   gameClient.connect()
@@ -255,7 +256,15 @@ test('不可读版本进入更新终态；更高标签但可读地板仍正常�
   assert.equal(env.pendingRetries(), 0)
   socket = env.login('b')
   await socket.hello()
-  await socket.deliver(Wire.Snapshot, snapshot(account('b').playerId))
+  const first = snapshot(account('b').playerId, 5, SNAPSHOT_SCHEMA_VERSION + 1)
+  first.head.minReaderSchemaVersion = SNAPSHOT_SCHEMA_VERSION + 1
+  await socket.deliver(Wire.Snapshot, first)
+  assert.equal(socket.readyState, WebSocket.CLOSED)
+  assert.equal(useGameStore.getState().disconnectReason, 'common.net.snapshotUpdateRequired')
+  assert.equal(env.pendingRetries(), 0)
+  socket = env.login('c')
+  await socket.hello()
+  await socket.deliver(Wire.Snapshot, snapshot(account('c').playerId))
   assert.equal(useGameStore.getState().connection, 'online')
 })
 

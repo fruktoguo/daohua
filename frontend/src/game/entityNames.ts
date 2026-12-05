@@ -17,6 +17,26 @@ export function localeParens(text: string | number): string {
   return isExternalLocaleActive() ? ` (${text})` : `（${text}）`
 }
 
+/** 根据当前已加载语言返回并列顿号（中文 `、` / 外语 `, `） */
+export function localeListSep(): string {
+  return isExternalLocaleActive() ? ', ' : '、'
+}
+
+/** 根据当前已加载语言返回句内逗号（中文 `，` / 外语 `, `） */
+export function localeComma(): string {
+  return isExternalLocaleActive() ? ', ' : '，'
+}
+
+/** 根据当前已加载语言返回分句分号（中文 `；` / 外语 `; `） */
+export function localeSemicolon(): string {
+  return isExternalLocaleActive() ? '; ' : '；'
+}
+
+/** 根据当前已加载语言返回句末句号（中文 `。` / 外语 `.`） */
+export function localePeriod(): string {
+  return isExternalLocaleActive() ? '.' : '。'
+}
+
 // 不把玩家可读的英文名或带点号的名称误判为键；只识别已知词典命名空间。
 const TRANSLATION_KEY = /^(?:app|combat|common|game|insight|market|shop|social)(?:\.[\w-]+){2,}$/
 
@@ -78,7 +98,10 @@ function entityI18nNameKey(kind: EntityNameKind | 'encounter' | 'dungeon', id: s
       return id.startsWith('map.') ? `game.map.${id}.name` : `game.node.${id}.name`
     case 'buff': {
       const baseId = stripPerCasterBuffSuffix(id)
-      if (baseId.startsWith('ability-buff:')) return `game.ability.${baseId.slice(13)}.name`
+      if (baseId.startsWith('ability-buff:')) {
+        const raw = baseId.slice(13)
+        return raw.startsWith('item.') ? `game.item.${raw}.label` : `game.ability.${raw}.name`
+      }
       return `combat.trigger.buff.${baseId.startsWith('buff.') ? baseId.slice(5) : baseId}`
     }
     case 'trait':

@@ -1085,6 +1085,8 @@ public sealed class CombatMechanicTraitTests
         var at = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
         var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "测试修士", at, catalog.Fingerprint);
         player.Progression.RealmLevel = 30;
+        player.Progression.UnlockedTraits[CombatTraitRules.HuoshenTraitId] = new(CombatTraitRules.HuoshenTraitId, 1, 0);
+        player.Progression.UnlockedTraits[CombatTraitRules.RanhunTraitId] = new(CombatTraitRules.RanhunTraitId, 1, 0);
         player.Progression.SetTraits([CombatTraitRules.HuoshenTraitId, CombatTraitRules.RanhunTraitId]);
         var resolvedMaxMp = PlayerAttributeResolver.Resolve(player, catalog).MaxManapoints;
         player.Resources.MaxManapoints = resolvedMaxMp;

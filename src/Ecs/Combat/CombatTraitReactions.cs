@@ -45,7 +45,7 @@ internal static class CombatTraitReactions
             var settled = CombatDamageSettlement.Apply(context.Encounter, attacker, target, damage, accumulateXuyi: false);
             if (wave is not null) wave.AddThreatDelta(attacker, settled.Damage);
             else attacker.Threat += settled.Damage;
-            context.Encounter.StatsBook?.RecordHit(attacker, target, primary ? CombatDamageKind.True : CombatDamageKind.Physical, settled.Damage, primary ? 0 : Math.Max(0, buff.Stacks - settled.Damage));
+            context.Encounter.StatsBook?.RecordHit(attacker, target, primary ? CombatDamageKind.True : CombatDamageKind.Physical, settled.Damage, primary ? 0 : Math.Max(0, buff.Stacks - settled.Damage), CombatTraitRules.XuyiTraitId);
             context.Encounter.ActionRecorder?.RecordDamage(attacker, target, DuelRecordEffectKind.TraitBurst,
                 primary ? CombatDamageKind.True : CombatDamageKind.Physical,
                 strikeElement, DuelRecordHitMark.Hit, settled.Damage, CombatTraitRules.XuyiTraitId,
@@ -172,7 +172,7 @@ internal static class CombatTraitReactions
                 if (healed <= 1e-9) continue;
                 unit.Hitpoints += healed;
                 unit.SyncDerivedStacks();
-                enc.StatsBook?.RecordHealing(unit, autoRegen: false, healed);
+                enc.StatsBook?.RecordHealing(unit, autoRegen: false, healed, CombatTraitRules.XueqihuadunTraitId);
                 if (enc.ActionRecorder is { } recorder)
                 {
                     recorder.BeginAction(enc.ElapsedSeconds, unit, DuelRecordActionKind.Trait, CombatTraitRules.XueqihuadunTraitId);
@@ -213,7 +213,7 @@ internal static class CombatTraitReactions
             var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target);
             var settled = CombatDamageSettlement.Apply(encounter, source, target, damage);
             source.Threat += settled.Damage;
-            encounter.StatsBook?.RecordHit(source, target, CombatDamageKind.Spell, settled.Damage, Math.Max(0, power - settled.Damage));
+            encounter.StatsBook?.RecordHit(source, target, CombatDamageKind.Spell, settled.Damage, Math.Max(0, power - settled.Damage), CombatTraitRules.RanhunTraitId);
             if (encounter.ActionRecorder is { } recorder)
             {
                 recorder.BeginAction(at, source, DuelRecordActionKind.Trait, CombatTraitRules.RanhunTraitId);

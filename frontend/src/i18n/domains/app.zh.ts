@@ -1446,6 +1446,12 @@ export const appZh = {
       resetCacheBtn: '清除缓存并重启',
       copyErrorBtn: '复制错误信息',
       copiedNotice: '已复制故障信息到剪贴板',
+      reportHeader: '【道化太初 异常报告】',
+      reportTime: '时间: {time}',
+      reportError: '错误: {name}: {message}',
+      reportStackLabel: '堆栈:',
+      reportComponentStackLabel: '组件调用栈:',
+      reportNone: '无',
     },
     // 新手引导（总纲 §22）：七环里程碑气泡卡文案
     tutorial: {

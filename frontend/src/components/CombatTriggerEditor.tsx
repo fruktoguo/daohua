@@ -1,9 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FloatingPopover } from './FloatingPopover'
+import { ItemIcon } from './ItemDisplay'
 import { Modal } from './Modal'
 import { describeCombatTrigger, formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { SHIELD_STATUS_ID } from '../game/triggerStates'
+import { CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR, canObserveCasting } from '../game/triggerCasting'
 import { DEFAULT_TRIGGER_SPEC, type CombatTrigger, type CombatTriggerDependency, type CombatTriggerCondition, type CombatTriggerComparator } from '../game/types'
 import { useT } from '../i18n'
 
@@ -14,6 +16,7 @@ const BOOL_CONDITIONS: readonly CombatTriggerCondition[] = [
   'is-player', 'is-elite', 'is-boss', 'is-summon',
   'has-player', 'has-elite', 'has-boss', 'has-summon',
   'stun-status', 'blind-status', 'silence-status',
+  CASTING_ABILITY_CONDITION,
 ]
 
 /**
@@ -24,6 +27,7 @@ interface TriggerSelectOption {
   label: string
   subtitle?: string
   disabled?: boolean
+  abilityId?: string
 }
 
 /**
@@ -40,6 +44,7 @@ function TriggerSelectField({
   onSelect,
   className = '',
   searchLabel,
+  placeholder,
 }: {
   label: string
   value: string
@@ -47,6 +52,7 @@ function TriggerSelectField({
   onSelect: (value: string) => void
   className?: string
   searchLabel?: string
+  placeholder?: string
 }): React.JSX.Element {
   const t = useT()
   const [open, setOpen] = useState(false)
@@ -54,6 +60,7 @@ function TriggerSelectField({
   const buttonRef = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const selected = options.find(option => option.id === value)
+  const displayLabel = selected?.label ?? (value || placeholder)
   const keyword = query.trim().toLowerCase()
   const visibleOptions = keyword
     ? options.filter(option => option.label.toLowerCase().includes(keyword) || option.id.toLowerCase().includes(keyword))
@@ -62,6 +69,19 @@ function TriggerSelectField({
     setOpen(false)
     buttonRef.current?.focus({ preventScroll: true })
   }
+  useEffect(() => {
+    if (!open || !searchLabel) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.isComposing) {
+        e.preventDefault()
+        e.stopPropagation()
+        setOpen(false)
+        buttonRef.current?.focus({ preventScroll: true })
+      }
+    }
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => document.removeEventListener('keydown', onKeyDown, true)
+  }, [open, searchLabel])
   const handleSearchEscape = (event: React.KeyboardEvent) => {
     if (event.key !== 'Escape') return
     event.stopPropagation()
@@ -137,7 +157,10 @@ function TriggerSelectField({
                     closeToAnchor()
                   }}
                 >
-                  <span className="combat-trigger-item-label">{option.label}</span>
+                  <span className="combat-trigger-item-main">
+                    {option.abilityId && <ItemIcon itemId={option.abilityId} />}
+                    <span className="combat-trigger-item-label">{option.label}</span>
+                  </span>
                   {option.subtitle && (
                     <span className="combat-trigger-item-sub">{option.subtitle}</span>
                   )}
@@ -158,8 +181,9 @@ function TriggerSelectField({
         >
           <span className="combat-trigger-field-label">{label}</span>
           <span className="combat-trigger-field-main">
-            <span className="combat-trigger-field-text" title={selected?.label ?? value}>
-              {selected?.label ?? value}
+            {selected?.abilityId && <ItemIcon itemId={selected.abilityId} />}
+            <span className="combat-trigger-field-text" title={displayLabel}>
+              {displayLabel}
             </span>
             <span className={`combat-trigger-field-arrow${open ? ' is-open' : ''}`} aria-hidden="true">
               ▾
@@ -225,6 +249,8 @@ function TriggerValueField({
  * 战斗技能触发条件编辑器 Props
  */
 interface CombatTriggerEditorProps {
+  /** 仅主动功法能在目标读条时暂停普攻。 */
+  allowBasicAttackHold?: boolean
   /** 弹窗展开状态 */
   open: boolean
   /** 弹窗标题（通常为正在编辑的技能或物品名称） */
@@ -268,6 +294,7 @@ function cloneTriggers(triggers: CombatTrigger[] | undefined): CombatTrigger[] {
  * 6. 极致空间利用率：单条规则规整为 44px 高度单行，彻底消除 200px 巨型正方形与断层割裂。
  */
 export function CombatTriggerEditor({
+  allowBasicAttackHold = false,
   open,
   title,
   initialTriggers,
@@ -287,12 +314,16 @@ export function CombatTriggerEditor({
   // 条数上限与 Buff 词表均由服务端下发（领域层单源），前端不硬编码。
   const triggerSpec = useGameStore(state => state.triggerSpec ?? DEFAULT_TRIGGER_SPEC)
   const triggerBuffs = useGameStore(state => state.triggerBuffs)
+  const abilities = useGameStore(state => state.abilities)
   const maxTriggers = triggerSpec.maxTriggersPerList
   const buffOptions = useMemo(() => triggerBuffs.map(buff => ({
     id: buff.buffId,
     label: buff.name,
     subtitle: buff.buffId === SHIELD_STATUS_ID ? t('combat.trigger.shieldPresence') : undefined,
   })), [t, triggerBuffs])
+  const castingOptions = useMemo(() => abilities.filter(canObserveCasting).map(ability => ({
+    id: ability.abilityId, abilityId: ability.abilityId, label: ability.name,
+  })), [abilities])
 
   const initialTriggersRef = useRef(initialTriggers)
   initialTriggersRef.current = initialTriggers
@@ -310,6 +341,12 @@ export function CombatTriggerEditor({
 
       // 对象切换时收敛条件类型
       if (patch.dependency !== undefined && patch.dependency !== trigger.dependency) {
+        if (trigger.condition === CASTING_ABILITY_CONDITION
+          && (patch.dependency === 'self' || patch.dependency === 'target-enemy')) {
+          if (patch.dependency === 'self' && next.comparator === HOLD_BASIC_COMPARATOR) next.comparator = 'is-inactive'
+          return next
+        }
+        next.abilityId = undefined
         if (patch.dependency === 'battle') {
           next.condition = 'elapsed-seconds'
           next.comparator = 'greater-than-equal'
@@ -331,9 +368,10 @@ export function CombatTriggerEditor({
 
       // 条件切换时收敛比较方式与阈值
       if (patch.condition !== undefined && patch.condition !== trigger.condition) {
+        next.abilityId = undefined
         if (BOOL_CONDITIONS.includes(patch.condition)) {
           next.comparator = 'is-active'
-          next.value = 1
+          next.value = patch.condition === CASTING_ABILITY_CONDITION ? 0 : 1
           next.buffId = null
         } else if (patch.condition === 'buff-stacks') {
           next.comparator = 'equal'
@@ -359,9 +397,13 @@ export function CombatTriggerEditor({
 
   // 格式化当前条件的自然语言总结文本
   const ruleDescriptions = useMemo(() => triggers.map(trigger => describeCombatTrigger(
-    trigger, buffOptions.find(buff => buff.id === trigger.buffId)?.label,
-  )), [buffOptions, triggers])
+    trigger, trigger.condition === CASTING_ABILITY_CONDITION
+      ? castingOptions.find(ability => ability.id === trigger.abilityId)?.label
+      : buffOptions.find(buff => buff.id === trigger.buffId)?.label,
+  )), [buffOptions, castingOptions, triggers])
   const summary = ruleDescriptions.join(t('combat.trigger.summarySeparator'))
+  const castingSelectionMissing = triggers.some(rule => rule.condition === CASTING_ABILITY_CONDITION
+    && !castingOptions.some(option => option.id === rule.abilityId))
 
   return (
     <Modal open={open} labelledBy={titleId} onClose={onClose} size="large" className="combat-trigger-modal">
@@ -394,6 +436,7 @@ export function CombatTriggerEditor({
           {triggers.map((trigger, index) => {
             const percentage = trigger.condition.includes('percentage')
             const isBuff = trigger.condition === 'buff-stacks'
+            const isCasting = trigger.condition === CASTING_ABILITY_CONDITION
             const isBool = BOOL_CONDITIONS.includes(trigger.condition)
             const isTime = trigger.condition === 'elapsed-seconds'
             const isCount = trigger.condition.endsWith('-count')
@@ -436,6 +479,9 @@ export function CombatTriggerEditor({
                 { id: 'current-mana', label: t('game.trigger.condition.current-mana') },
                 { id: 'missing-mana', label: t('game.trigger.condition.missing-mana') },
                 { id: 'buff-stacks', label: t('game.trigger.condition.buff-stacks'), subtitle: t('combat.trigger.subtitle.buffStacks') },
+                ...(depValue === 'self' || depValue === 'target-enemy'
+                  ? [{ id: CASTING_ABILITY_CONDITION, label: t('game.trigger.condition.casting-ability') }]
+                  : []),
                 { id: 'is-summon', label: t('game.trigger.condition.is-summon'), subtitle: t('combat.trigger.subtitle.isSummon') },
                 { id: 'is-elite', label: t('game.trigger.condition.is-elite'), subtitle: t('combat.trigger.subtitle.isElite') },
                 { id: 'is-boss', label: t('game.trigger.condition.is-boss'), subtitle: t('combat.trigger.subtitle.isBoss') },
@@ -445,7 +491,16 @@ export function CombatTriggerEditor({
 
             // 比较器候选列表（布尔型 vs 数值型）
             let comparatorOptions: readonly TriggerSelectOption[]
-            if (trigger.condition.startsWith('is-')) {
+            if (isCasting) {
+              comparatorOptions = [
+                { id: 'is-active', label: t('combat.trigger.castingActive') },
+                { id: 'is-inactive', label: t('combat.trigger.castingInactive') },
+                ...(allowBasicAttackHold && depValue === 'target-enemy'
+                  ? [{ id: HOLD_BASIC_COMPARATOR, label: t('combat.trigger.castingHoldBasic'),
+                      subtitle: t('combat.trigger.castingHoldHint') }]
+                  : []),
+              ]
+            } else if (trigger.condition.startsWith('is-')) {
               comparatorOptions = [
                 { id: 'is-active', label: t('combat.trigger.boolYes') },
                 { id: 'is-inactive', label: t('combat.trigger.boolNo') },
@@ -524,6 +579,17 @@ export function CombatTriggerEditor({
                     />
                   )}
 
+                  {isCasting && (
+                    <TriggerSelectField
+                      label={t('combat.trigger.abilityLabel')}
+                      onSelect={abilityId => updateTrigger(index, { abilityId })}
+                      options={castingOptions}
+                      placeholder={t('combat.trigger.unspecifiedAbility')}
+                      searchLabel={t('combat.trigger.searchAbility')}
+                      value={trigger.abilityId ?? ''}
+                    />
+                  )}
+
                   <TriggerSelectField
                     className="combat-trigger-field--comp"
                     label={t('combat.trigger.comparatorLabel')}
@@ -596,6 +662,7 @@ export function CombatTriggerEditor({
           <span>{t('combat.trigger.andHint', { count: formatNumber(triggers.length), max: formatNumber(maxTriggers) })}</span>
           <button
             className="primary"
+            disabled={castingSelectionMissing}
             onClick={() => {
               onSave(triggers.map(trigger => ({
                 ...trigger,

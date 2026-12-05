@@ -566,6 +566,7 @@ export function AbilitiesEditor() {
 
           {/* 默认触发条件 */}
           <CombatTriggerEditor
+            allowBasicAttackHold={currentAbility.discipline !== 'internal'}
             label="神通默认触发条件 (DefaultTriggers)"
             description="装配槽未覆写时使用；全部条件满足才自动施放"
             triggers={currentAbility.defaultTriggers}

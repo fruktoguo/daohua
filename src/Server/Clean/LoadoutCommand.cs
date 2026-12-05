@@ -127,7 +127,10 @@ public static class LoadoutCommand
             {
                 if (!player.Loadout.LearnedAbilities.Contains(new AbilityId(entry.Name)))
                     throw new DomainException(DomainErrorCode.InvalidArgument, "功法未习得，无法配置触发条件。");
-                abilityTriggers[entry.Name] = ReadTriggers(entry.Value, catalog);
+                var active = catalog.Abilities.TryGetValue(entry.Name, out var ability)
+                    && !(ability.TryGetProperty("discipline", out var discipline)
+                        && discipline.ValueKind == JsonValueKind.String && discipline.ValueEquals("internal"));
+                abilityTriggers[entry.Name] = ReadTriggers(entry.Value, catalog, active);
             }
         }
         // 消耗品触发条件按物品 ID 挂接（与功法同构）：只有配表中存在且为 consumable 的物品可配置，
@@ -137,11 +140,15 @@ public static class LoadoutCommand
         {
             if (rawConsumableTriggers.ValueKind != JsonValueKind.Object)
                 throw new DomainException(DomainErrorCode.InvalidArgument, "消耗品触发条件载荷无效。");
+            const int maxConsumableTriggerEntries = 64;
             consumableTriggers = new Dictionary<string, JsonElement[]>(StringComparer.Ordinal);
             foreach (var entry in rawConsumableTriggers.EnumerateObject())
             {
+                if (!consumableTriggers.ContainsKey(entry.Name) && consumableTriggers.Count >= maxConsumableTriggerEntries)
+                    throw new DomainException(DomainErrorCode.InvalidArgument, $"消耗品触发条件最多配置 {maxConsumableTriggerEntries} 项。");
                 if (!catalog.Items.TryGetValue(new ItemId(entry.Name), out var item)
-                    || item.Category != ItemDefinition.CategoryConsumable)
+                    || item.Category != ItemDefinition.CategoryConsumable
+                    || item.Consumable is not { Durable: false })
                     throw new DomainException(DomainErrorCode.InvalidArgument, "物品不是可配置条件的消耗品。");
                 consumableTriggers[entry.Name] = ReadTriggers(entry.Value, catalog);
             }
@@ -150,10 +157,10 @@ public static class LoadoutCommand
     }
 
     /// <summary>触发条件解析：字段词表与条数上限校验复用领域层统一实现（SkillTriggerEvaluator）。
-    /// Buff 词表取当前配表派生集合，引用不存在的 Buff 在命令期即拒绝。</summary>
-    private static JsonElement[] ReadTriggers(JsonElement rules, GameDataCatalog catalog)
+    /// 状态和读条技能必须在当前目录中；停普攻仅允许由主动技能声明。</summary>
+    private static JsonElement[] ReadTriggers(JsonElement rules, GameDataCatalog catalog, bool allowBasicAttackHold = false)
     {
-        SkillTriggerEvaluator.ValidateTriggerList(rules, catalog.TriggerBuffIds);
-        return rules.EnumerateArray().Select(rule => rule.Clone()).ToArray();
+        SkillTriggerEvaluator.ValidateTriggerList(rules, catalog.TriggerBuffIds, catalog.TriggerCastingAbilityIds, allowBasicAttackHold);
+        return rules.EnumerateArray().Select(SkillTriggerEvaluator.CopyValidatedTrigger).ToArray();
     }
 }

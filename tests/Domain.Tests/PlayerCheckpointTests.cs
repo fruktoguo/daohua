@@ -109,4 +109,34 @@ public sealed class PlayerCheckpointTests
         Assert.True(player.DirtySectionMarks[PlayerSectionKind.Combat] > markCeiling);
         Assert.True(player.DirtySections.Contains(PlayerSectionKind.Combat));
     }
+
+    /// <summary>操作前功法/技艺经验为空集合时，回滚检查点必须清空本次新增条目；ReplaceCombatSlots 省略触发器参数时保留既有触发条件。</summary>
+    [Fact]
+    public void LoadoutCheckpointClearsNewlyAddedExperiences_AndReplaceCombatSlotsPreservesTriggersWhenOmitted()
+    {
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "配装回滚", Baseline, "catalog-a");
+        var baseline = CaptureBaseline(player);
+
+        player.LearnAbility(new AbilityId("ability.heavy-slash"));
+        player.GrantAbilityExperience(new AbilityId("ability.heavy-slash"), 500);
+        player.GrantTechniqueExperience(Domain.GameData.TechniqueCatalog.Alchemy, 120, null);
+        Assert.NotEmpty(player.Loadout.AbilityExperiences);
+        Assert.NotEmpty(player.Loadout.TechniqueExperiences);
+
+        RestoreBaseline(player, baseline.Sections, baseline.Head, baseline.Dirty, baseline.Marks);
+        Assert.Empty(player.Loadout.AbilityExperiences);
+        Assert.Empty(player.Loadout.TechniqueExperiences);
+        Assert.Equal(baseline.Json, JsonSerializer.Serialize(player.ExportState()));
+
+        using var triggerDoc = JsonDocument.Parse("""[{"condition":"self_hp_below","comparator":"lt","value":50}]""");
+        var rules = triggerDoc.RootElement.EnumerateArray().Select(e => e.Clone()).ToArray();
+        player.LearnAbility(new AbilityId("ability.heavy-slash"));
+        player.ReplaceCombatSlots([new("ability.heavy-slash", 1)], [],
+            abilityTriggers: new Dictionary<string, JsonElement[]> { ["ability.heavy-slash"] = rules },
+            consumableTriggers: new Dictionary<string, JsonElement[]> { ["item.qi-gathering-pill"] = rules });
+        player.ReplaceCombatSlots([new("ability.heavy-slash", 1)], [new("equipment.qingfeng-sword", 0)]);
+
+        Assert.True(player.Loadout.AbilityTriggers.ContainsKey("ability.heavy-slash"));
+        Assert.True(player.Loadout.ConsumableTriggers.ContainsKey("item.qi-gathering-pill"));
+    }
 }

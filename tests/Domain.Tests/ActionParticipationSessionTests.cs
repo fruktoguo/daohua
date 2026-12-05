@@ -94,7 +94,8 @@ public sealed class ActionParticipationSessionTests
             Assert.Equal(expected[i].AssetDeltas, actual[i].AssetDeltas);
             Assert.Equal(expected[i].Stats, actual[i].Stats);
             Assert.Equal(expected[i].Events, actual[i].Events);
-            Assert.Equal(expected[i].CombatStats, actual[i].CombatStats);
+            Assert.Equal(JsonSerializer.Serialize(expected[i].CombatStats, PersistenceJson.Options),
+                JsonSerializer.Serialize(actual[i].CombatStats, PersistenceJson.Options));
             var selfView = actual[i].Expedition!;
             var otherView = actual[(i + 1) % spec.Members.Count].Expedition!;
             var mirrored = otherView.Allies!.Single(ally => ally.MemberIndex == i);
@@ -181,7 +182,8 @@ public sealed class ActionParticipationSessionTests
             JsonSerializer.Serialize(actual.Expedition, PersistenceJson.Options));
         Assert.Equal(JsonSerializer.Serialize(expected.Skills, PersistenceJson.Options),
             JsonSerializer.Serialize(actual.Skills, PersistenceJson.Options));
-        Assert.Equal(expected.CombatStats, actual.CombatStats);
+        Assert.Equal(JsonSerializer.Serialize(expected.CombatStats, PersistenceJson.Options),
+            JsonSerializer.Serialize(actual.CombatStats, PersistenceJson.Options));
         Assert.Equal(expected.MemberRegenCarrySeconds, actual.MemberRegenCarrySeconds);
     }
 

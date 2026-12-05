@@ -271,7 +271,8 @@ public sealed partial class PlayerLoadoutState
 
     /// <summary>从持久化文档恢复装配状态；结构与数值不满足不变量时抛出 InvalidArgument。</summary>
     /// <param name="document">装配快照文档。</param>
-    internal void Restore(PlayerLoadoutDocument document)
+    /// <param name="clearMissingCollections">回滚完整快照时为 true：文档中为 null 的经验/配装集合同步清空。</param>
+    internal void Restore(PlayerLoadoutDocument document, bool clearMissingCollections = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         var core = document.CoreAttributes;
@@ -303,6 +304,10 @@ public sealed partial class PlayerLoadoutState
             foreach (var pair in document.AbilityExperiences)
                 AbilityExperiences[new AbilityId(pair.Key)] = pair.Value;
         }
+        else if (clearMissingCollections)
+        {
+            AbilityExperiences.Clear();
+        }
         // 装配槽位等级与已参悟等级严格对齐（防止客户端同步滞后或旧快照不同步）。
         for (var i = 0; i < AbilitySlots.Count; i++)
         {
@@ -322,6 +327,10 @@ public sealed partial class PlayerLoadoutState
             foreach (var pair in document.TechniqueExperiences)
                 TechniqueExperiences[pair.Key] = pair.Value;
         }
+        else if (clearMissingCollections)
+        {
+            TechniqueExperiences.Clear();
+        }
         // 触发条件是全量配置项而非累计值：无论文档是否显式携带都覆盖（缺省即清空）。
         AbilityTriggers.Clear();
         if (document.AbilityTriggers is not null)
@@ -340,6 +349,10 @@ public sealed partial class PlayerLoadoutState
         {
             Presets.Clear();
             Presets.AddRange(document.Presets);
+        }
+        else if (clearMissingCollections)
+        {
+            Presets.Clear();
         }
     }
 
@@ -480,15 +493,49 @@ public sealed partial class PlayerAggregate
     /// <summary>装配不授予功法或属性成长，只修改已授权的槽位配置与功法触发条件。</summary>
     /// <param name="abilities">权威功法槽位列表（至多 4 槽）。</param>
     /// <param name="equipment">权威装备槽位列表。</param>
-    /// <param name="abilityTriggers">功法触发条件全量 map（键为已习得功法 ID）；null 表示清空全部自定义条件。</param>
-    /// <param name="consumableTriggers">消耗品触发条件全量 map（键为配表消耗品 ID）；null 表示清空全部自定义条件、回退配表默认。</param>
+    /// <param name="abilityTriggers">功法触发条件全量 map（键为已习得功法 ID）；null 表示保持既有自定义条件不变。</param>
+    /// <param name="consumableTriggers">消耗品触发条件全量 map（键为配表消耗品 ID）；null 表示保持既有自定义条件不变。</param>
     public void ReplaceCombatSlots(IReadOnlyList<PlayerAbilitySlot> abilities, IReadOnlyList<PlayerEquipmentSlot> equipment,
         IReadOnlyDictionary<string, JsonElement[]>? abilityTriggers = null,
         IReadOnlyDictionary<string, JsonElement[]>? consumableTriggers = null)
     {
+        if (abilities is null || equipment is null
+            || abilities.Any(slot => slot is null || !double.IsFinite(slot.Level) || slot.Level < 1)
+            || equipment.Any(item => item is null || string.IsNullOrWhiteSpace(item.ItemId)
+                || !double.IsFinite(item.EnhancementLevel) || item.EnhancementLevel < 0)
+            || (abilityTriggers?.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null
+                || pair.Value.Any(trigger => trigger.ValueKind != JsonValueKind.Object)) ?? false)
+            || (consumableTriggers?.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null
+                || pair.Value.Any(trigger => trigger.ValueKind != JsonValueKind.Object)) ?? false))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "装配快照无效。");
         PlayerLoadoutPresets.PreserveUnidentifiedWaves(this);
-        Loadout.Restore(new(Loadout.CoreAttributes, abilities, equipment,
-            AbilityTriggers: abilityTriggers, ConsumableTriggers: consumableTriggers));
+        Loadout.AbilitySlots.Clear();
+        Loadout.AbilitySlots.AddRange(abilities);
+        for (var i = 0; i < Loadout.AbilitySlots.Count; i++)
+        {
+            var slot = Loadout.AbilitySlots[i];
+            if (slot.AbilityId is { } abilityIdText
+                && Loadout.AbilityExperiences.TryGetValue(new AbilityId(abilityIdText), out var exp) && exp > 0)
+            {
+                var learnedLevel = AbilityExpCurve.LevelFor(exp);
+                if (slot.Level != learnedLevel)
+                    Loadout.AbilitySlots[i] = new PlayerAbilitySlot(slot.AbilityId, learnedLevel);
+            }
+        }
+        Loadout.Equipment.Clear();
+        Loadout.Equipment.AddRange(equipment);
+        if (abilityTriggers is not null)
+        {
+            Loadout.AbilityTriggers.Clear();
+            foreach (var pair in abilityTriggers)
+                Loadout.AbilityTriggers[pair.Key] = pair.Value.Select(trigger => trigger.Clone()).ToArray();
+        }
+        if (consumableTriggers is not null)
+        {
+            Loadout.ConsumableTriggers.Clear();
+            foreach (var pair in consumableTriggers)
+                Loadout.ConsumableTriggers[pair.Key] = pair.Value.Select(trigger => trigger.Clone()).ToArray();
+        }
         Loadout.EquippedItemIds.Clear();
         Loadout.EquippedItemIds.AddRange(equipment.Select(item => new ItemId(item.ItemId)));
         // 主动术法槽装入符箓时，自动清空普通自动使用栏中的同名符箓槽位（全栏同名互斥）。

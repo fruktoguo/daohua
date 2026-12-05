@@ -447,6 +447,8 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
       {/* 触发条件编辑器（功法或符箓维度） */}
       {!locked && editingTrigger !== null && (
         <CombatTriggerEditor
+          allowBasicAttackHold={editingTrigger.kind === 'ability'
+            && abilities.find(entry => entry.abilityId === editingTrigger.id)?.discipline !== 'internal'}
           defaultTriggers={editingTrigger.kind === 'item'
             ? (findItemInCatalog(items, editingTrigger.id)?.triggers ?? [])
             : (abilities.find(entry => entry.abilityId === editingTrigger.id)?.defaultTriggers ?? [])}

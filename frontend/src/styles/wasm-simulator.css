@@ -1782,3 +1782,28 @@
     gap: 4px;
   }
 }
+
+/* 伤害来源明细区块（元素细分悬浮卡内）：与元素行共享行网格，来源名按实体引用胶囊渲染 */
+.sim-elem-popover-sources {
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 103, 189, 0.2);
+  display: grid;
+  gap: 3px;
+}
+
+.sim-elem-popover-sources-title {
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.sim-elem-row .sim-source-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sim-elem-bar-fill.is-source {
+  background: var(--gold);
+  opacity: 0.75;
+}

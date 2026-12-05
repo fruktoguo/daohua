@@ -110,6 +110,11 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     {
         var startEventIndex = events?.Count ?? 0;
         var wave = new SimultaneousCombatWave(startEventIndex);
+        // 结算者进入 ResolvePending 即清槽；停普攻统一读取波初待施放槽，不受遍历顺序影响。
+        Dictionary<CombatantState, int>? waveCasting = null;
+        foreach (var unit in dueUnits)
+            if (unit.PendingSkillIndex >= 0)
+                (waveCasting ??= new()).Add(unit, unit.PendingSkillIndex);
         encounter.ActiveWave = wave;
         encounter.DeferAliveCountNotifications = true;
         try
@@ -122,7 +127,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 var opponents = encounter.OpponentsOf(unit);
                 var side = SymmetricUnitSide(encounter.Seed, unit.Side, unit.SideIndex);
                 var target = SelectTarget(opponents, encounter.Seed, side, unit.AttackCount, SymmetricResolveTargetChannel);
-                ResolvePending(encounter, unit, allies, opponents, target, side, ref events);
+                ResolvePending(encounter, unit, allies, opponents, target, side, ref events, waveCasting);
             }
         }
         finally
@@ -154,11 +159,12 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
 
     /// <summary>
     /// 结算出手边界上已决定的动作：吟唱中的技能在此刻结算（目标在结算时按威胁重新抽取），
-    /// 否则结算普通攻击。技能走 side+SkillSideOffset 的独立随机流，与普攻流完全隔离。
+    /// 否则按实际目标的读条决定停手或结算普通攻击。技能走独立随机流，与普攻流隔离。
     /// </summary>
     internal static void ResolvePending(CombatEncounterState encounter, CombatantState unit,
         IReadOnlyList<CombatantState> allies, IReadOnlyList<CombatantState> opponents,
-        CombatantState? target, ulong side, ref List<CombatEvent>? events)
+        CombatantState? target, ulong side, ref List<CombatEvent>? events,
+        IReadOnlyDictionary<CombatantState, int>? waveCasting = null)
     {
         var pending = unit.PendingSkillIndex;
         unit.PendingSkillIndex = -1;
@@ -185,6 +191,16 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         }
         if (target is not null && !CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.CangfengTraitId))
         {
+            if (unit.Skills.Count > 0
+                && (unit.BasicAttackHoldAbilityIds ??= SkillTriggerEvaluator.ResolveBasicAttackHolds(unit.Skills)) is { Length: > 0 } holds
+                && SkillTriggerEvaluator.ReadPendingCastingAbilityId(target.Skills,
+                    waveCasting?.GetValueOrDefault(target, target.PendingSkillIndex) ?? target.PendingSkillIndex) is { } casting
+                && Array.IndexOf(holds, casting) >= 0)
+            {
+                // 这拍无攻击或受击结算，但消耗抽样序号；下一拍不能卡在同一个受保护目标。
+                unit.AttackCount += 1;
+                return;
+            }
             var dealtBasicDamage = false;
             encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, unit, DuelRecordActionKind.BasicAttack);
             try
@@ -356,11 +372,12 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         var pending = target.PendingSkillIndex;
         if (pending < 0 || pending >= target.Skills.Count) return;
         var slot = target.Skills[pending];
-        if (!slot.Ability.TryGetProperty("channelingAttackedBuff", out var buffSpec)
-            || buffSpec.ValueKind != JsonValueKind.Object) return;
+        var buffSpecs = CombatBuffSpec.ReadAbilityGroup(slot.Ability, "channelingAttackedBuff", "channelingAttackedBuffs");
+        if (buffSpecs.Count == 0) return;
         var abilityId = AbilityText(slot.Ability, "id") ?? string.Empty;
         var levelGrowth = CombatGrowthCurve.AbilityLevelGrowth(slot.Level);
-        GrantBuff(buffSpec, target, target, at, levelGrowth, abilityId, encounter);
+        foreach (var buffSpec in buffSpecs)
+            GrantBuff(buffSpec, target, target, at, levelGrowth, abilityId, encounter);
     }
 
     /// <summary>
@@ -410,7 +427,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 {
                     ev ??= new List<CombatEvent>();
                     var evIndex = ev.Count;
-                    wave.RecordHeal(encounter, caster, ally, DuelRecordEffectKind.Heal, Math.Max(0, output), combatEventIndex: evIndex);
+                    wave.RecordHeal(encounter, caster, ally, DuelRecordEffectKind.Heal, Math.Max(0, output), id, combatEventIndex: evIndex);
                     ev.Add(new CombatEvent(encounter.ElapsedSeconds, caster.Id, ally.Id, 0, true,
                         spell ? CombatDamageKind.Spell : CombatDamageKind.Physical, ally.Hitpoints)
                     {
@@ -427,7 +444,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 // 治疗按施放方归属计入「其他治疗」输出。
                 if (healed > 0)
                 {
-                    encounter.StatsBook?.RecordHealing(caster, autoRegen: false, healed);
+                    encounter.StatsBook?.RecordHealing(caster, autoRegen: false, healed, id);
                     encounter.ActionRecorder?.RecordHeal(caster, ally, DuelRecordEffectKind.Heal, healed);
                 }
                 ev ??= new List<CombatEvent>();
@@ -674,7 +691,8 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         dealtDirectDamage = context.Hit && context.Damage > 0;
         // 行动级战斗统计：攻方按伤害类别计输出、守方计实收与减免（减免 = 原始威力 − 实收，未命中不落账）。
         encounter.StatsBook?.RecordHit(attacker, target, context.AttackStats.DamageKind,
-            context.Damage, context.Hit ? Math.Max(0, context.RawDamage - context.Damage) : 0);
+            context.Damage, context.Hit ? Math.Max(0, context.RawDamage - context.Damage) : 0,
+            abilityId ?? CombatStatSources.BasicAttack);
         if (encounter.ActionRecorder is { } recorder)
         {
             var flags = context.Hit ? DuelRecordHitMark.Hit : DuelRecordHitMark.Dodge;

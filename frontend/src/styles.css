@@ -4893,6 +4893,14 @@ input[type="checkbox"] {
   text-overflow: ellipsis;
 }
 
+.combat-trigger-item-main {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .combat-trigger-item-sub {
   font-size: 9px;
   color: var(--text-dim);

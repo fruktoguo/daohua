@@ -1,5 +1,37 @@
 namespace Domain.Combat;
 
+/// <summary>
+/// 战斗统计来源键固定值：无定义 ID 的内建机制以 `$` 前缀保留（永不与配表定义 ID 冲突）；
+/// 其余来源一律直用配表定义 ID（`ability.*` 技能、`item.*` 符箓药品阵盘、`equipment.*` 装备被动、
+/// `trait.*` 特质、`buff.*` 持续效果），前端按 `.` 前缀路由到对应配表解析展示名与图标。
+/// </summary>
+public static class CombatStatSources
+{
+    /// <summary>普通攻击（无技能 ID 的打击）。</summary>
+    public const string BasicAttack = "$basic";
+    /// <summary>伤害反弹（受击方按点数效果弹回的衍生伤害）。</summary>
+    public const string Reflect = "$reflect";
+    /// <summary>气血汲取治疗（无定义 ID 的通用吸血触发器效果）。</summary>
+    public const string HpDrain = "$drain";
+}
+
+/// <summary>单个伤害来源的累计输出：按物理·术法·真实三段分列。</summary>
+public sealed class CombatDamageSourceTally
+{
+    /// <summary>该来源造成物理伤害。</summary>
+    public double Physical { get; internal set; }
+    /// <summary>该来源造成术法伤害。</summary>
+    public double Spell { get; internal set; }
+    /// <summary>该来源造成真实伤害。</summary>
+    public double TrueDamage { get; internal set; }
+}
+
+/// <summary>单个伤害来源累计的可持久化文档形态。</summary>
+public sealed record CombatDamageSourceDocument(string SourceKey, double Physical, double Spell, double TrueDamage);
+
+/// <summary>单个治疗来源累计的可持久化文档形态。</summary>
+public sealed record CombatHealingSourceDocument(string SourceKey, double Amount);
+
 /// <summary>战斗统计单位类别：本机玩家 / 参与会话盟友 / 怪物类型桶。</summary>
 public enum CombatStatUnitKind : byte
 {
@@ -50,6 +82,36 @@ public sealed class CombatUnitStatEntry
     public double HealingRegen { get; internal set; }
     /// <summary>其他治疗输出量（技能治疗、气血汲取、药品瞬回；按施放方归属）。</summary>
     public double HealingOther { get; internal set; }
+
+    private readonly Dictionary<string, CombatDamageSourceTally> _damageSources = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, double> _healingSources = new(StringComparer.Ordinal);
+
+    /// <summary>输出侧伤害来源明细：键为来源定义 ID 或 `$` 固定键，值为物理/术法/真实三段累计。</summary>
+    public IReadOnlyDictionary<string, CombatDamageSourceTally> DamageSources => _damageSources;
+    /// <summary>治疗来源明细（仅非自动回复治疗；键为来源定义 ID 或 `$` 固定键）。</summary>
+    public IReadOnlyDictionary<string, double> HealingSources => _healingSources;
+
+    /// <summary>按伤害类别累计一次来源输出；伤害 ≤0 不落账。</summary>
+    internal void AddDamageSource(string sourceKey, CombatDamageKind kind, double damage)
+    {
+        if (damage <= 0 || sourceKey.Length == 0) return;
+        if (!_damageSources.TryGetValue(sourceKey, out var tally))
+        {
+            tally = new CombatDamageSourceTally();
+            _damageSources.Add(sourceKey, tally);
+        }
+        if (kind == CombatDamageKind.True) tally.TrueDamage += damage;
+        else if (kind == CombatDamageKind.Spell) tally.Spell += damage;
+        else tally.Physical += damage;
+    }
+
+    /// <summary>累计一次来源治疗输出；量 ≤0 不落账。</summary>
+    internal void AddHealingSource(string sourceKey, double amount)
+    {
+        if (amount <= 0 || sourceKey.Length == 0) return;
+        _healingSources.TryGetValue(sourceKey, out var existing);
+        _healingSources[sourceKey] = existing + amount;
+    }
 }
 
 /// <summary>单个统计单位累计行的可持久化文档形态；随行动账本报表落库并下发。</summary>
@@ -66,7 +128,11 @@ public sealed record CombatUnitStatDocument(
     double HealingRegen,
     double HealingOther,
     double DamageDealtTrue = 0,
-    double DamageTakenTrue = 0);
+    double DamageTakenTrue = 0,
+    /// <summary>输出侧伤害来源明细（additive 可缺省；空或无来源细分的旧行缺省为 null）。</summary>
+    IReadOnlyList<CombatDamageSourceDocument>? DamageSources = null,
+    /// <summary>治疗来源明细（additive 可缺省，仅非自动回复治疗）。</summary>
+    IReadOnlyList<CombatHealingSourceDocument>? HealingSources = null);
 
 /// <summary>
 /// 行动级战斗单位统计簿：挂在行动实例账本（PlayerBattleReport.CombatStats）上随 duel 分段持久化，
@@ -118,14 +184,16 @@ public sealed class CombatUnitStatsBook
         return entry;
     }
 
-    /// <summary>按命中结算记账一次攻防：攻方计伤害输出、守方计实收与减免（减免口径 RawDamage−Damage）。</summary>
+    /// <summary>按命中结算记账一次攻防：攻方计伤害输出、守方计实收与减免（减免口径 RawDamage−Damage）；
+    /// damageSource 为输出侧来源键（技能/装备/符阵/特质/消耗品定义 ID 或 `$` 固定键），
+    /// 缺省按 <see cref="CombatStatSources.BasicAttack"/> 普攻归集。</summary>
     public void RecordHit(CombatantState attacker, CombatantState target, CombatDamageKind kind,
-        double damage, double mitigated)
-        => RecordHit(KeyOf(attacker), KeyOf(target), kind, damage, mitigated);
+        double damage, double mitigated, string? damageSource = null)
+        => RecordHit(KeyOf(attacker), KeyOf(target), kind, damage, mitigated, damageSource);
 
     /// <summary>按单位键记账一次攻防；伤害与减免均 ≤0 时（未命中）不产生落账。</summary>
     public void RecordHit(string attackerKey, string targetKey, CombatDamageKind kind,
-        double damage, double mitigated)
+        double damage, double mitigated, string? damageSource = null)
     {
         if (damage <= 0 && mitigated <= 0) return;
         var attacker = Entry(attackerKey);
@@ -147,20 +215,26 @@ public sealed class CombatUnitStatsBook
             target.DamageTakenPhysical += damage;
             target.DamageMitigatedPhysical += mitigated;
         }
+        attacker.AddDamageSource(string.IsNullOrEmpty(damageSource) ? CombatStatSources.BasicAttack : damageSource, kind, damage);
         Dirty = true;
     }
 
-    /// <summary>记账一次治疗：autoRegen=true 记自动回复，否则记其他治疗输出。</summary>
-    public void RecordHealing(CombatantState unit, bool autoRegen, double amount)
-        => RecordHealing(KeyOf(unit), "", autoRegen, amount);
+    /// <summary>记账一次治疗：autoRegen=true 记自动回复，否则记其他治疗输出；
+    /// healingSource 为治疗来源键（技能/药品/阵盘/特质定义 ID 或 `$` 固定键），仅非自动回复时归集。</summary>
+    public void RecordHealing(CombatantState unit, bool autoRegen, double amount, string? healingSource = null)
+        => RecordHealing(KeyOf(unit), "", autoRegen, amount, healingSource);
 
     /// <summary>按单位键记账一次治疗；displayName 仅在该行尚无名字时回填。</summary>
-    public void RecordHealing(string unitKey, string displayName, bool autoRegen, double amount)
+    public void RecordHealing(string unitKey, string displayName, bool autoRegen, double amount, string? healingSource = null)
     {
         if (amount <= 0) return;
         var entry = displayName.Length > 0 ? Register(unitKey, displayName) : Entry(unitKey);
         if (autoRegen) entry.HealingRegen += amount;
-        else entry.HealingOther += amount;
+        else
+        {
+            entry.HealingOther += amount;
+            if (!string.IsNullOrEmpty(healingSource)) entry.AddHealingSource(healingSource, amount);
+        }
         Dirty = true;
     }
 
@@ -178,6 +252,16 @@ public sealed class CombatUnitStatsBook
         entry.DamageMitigatedSpell += stats.DamageMitigatedSpell;
         entry.HealingRegen += stats.HealingRegen;
         entry.HealingOther += stats.HealingOther;
+        if (stats.DamageSources is { } damageSources)
+            foreach (var source in damageSources)
+            {
+                if (source.Physical > 0) entry.AddDamageSource(source.SourceKey, CombatDamageKind.Physical, source.Physical);
+                if (source.Spell > 0) entry.AddDamageSource(source.SourceKey, CombatDamageKind.Spell, source.Spell);
+                if (source.TrueDamage > 0) entry.AddDamageSource(source.SourceKey, CombatDamageKind.True, source.TrueDamage);
+            }
+        if (stats.HealingSources is { } healingSources)
+            foreach (var source in healingSources)
+                entry.AddHealingSource(source.SourceKey, source.Amount);
     }
 
     /// <summary>清空全部行（行动归档即弃与账本 rollover 用）。</summary>
@@ -203,7 +287,29 @@ public sealed class CombatUnitStatsBook
         entry.DamageMitigatedSpell = document.DamageMitigatedSpell;
         entry.HealingRegen = document.HealingRegen;
         entry.HealingOther = document.HealingOther;
+        if (document.DamageSources is { } damageSources)
+            foreach (var source in damageSources)
+            {
+                if (source.Physical > 0) entry.AddDamageSource(source.SourceKey, CombatDamageKind.Physical, source.Physical);
+                if (source.Spell > 0) entry.AddDamageSource(source.SourceKey, CombatDamageKind.Spell, source.Spell);
+                if (source.TrueDamage > 0) entry.AddDamageSource(source.SourceKey, CombatDamageKind.True, source.TrueDamage);
+            }
+        if (document.HealingSources is { } healingSources)
+            foreach (var source in healingSources)
+                entry.AddHealingSource(source.SourceKey, source.Amount);
     }
+
+    /// <summary>单行累计的共享文档投影：持久化导出、组队会话结算与斗法 viewer 统计三处构造收拢同一实现。</summary>
+    public static CombatUnitStatDocument ToDocument(CombatUnitStatEntry unit)
+        => new(unit.UnitKey, unit.Kind, unit.DisplayName,
+            unit.DamageDealtPhysical, unit.DamageDealtSpell,
+            unit.DamageTakenPhysical, unit.DamageTakenSpell,
+            unit.DamageMitigatedPhysical, unit.DamageMitigatedSpell,
+            unit.HealingRegen, unit.HealingOther, unit.DamageDealtTrue, unit.DamageTakenTrue,
+            unit.DamageSources.Count == 0 ? null : unit.DamageSources.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair =>
+                new CombatDamageSourceDocument(pair.Key, pair.Value.Physical, pair.Value.Spell, pair.Value.TrueDamage)).ToArray(),
+            unit.HealingSources.Count == 0 ? null : unit.HealingSources.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair =>
+                new CombatHealingSourceDocument(pair.Key, pair.Value)).ToArray());
 
     private static CombatStatUnitKind KindOf(string unitKey)
         => unitKey == "player" ? CombatStatUnitKind.Self

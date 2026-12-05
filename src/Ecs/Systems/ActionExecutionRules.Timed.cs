@@ -186,7 +186,7 @@ internal static partial class ActionExecutionRules
     {
         if (candidate is not null)
         {
-            PlayerLoadoutPresets.Apply(player, candidate);
+            PlayerLoadoutPresets.Apply(player, candidate, gameData);
             ApplyResourceAttributes(player, gameData!);
             PlayerLoadoutPresets.ObserveHandoff(player, action.Id);
             if (candidate.Skipped.Count != 0)

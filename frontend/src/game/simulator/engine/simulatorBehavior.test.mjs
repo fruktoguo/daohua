@@ -71,7 +71,7 @@ test('玩家双抗分来源缩放：境界和六维只翻固定值，装备目�
   assert.equal(currentCatalog.baseAttributes.at(30).mr, 56)
   assert.ok(Math.abs(stats.armor - ((136 + 20) * 1.10 + 24) * 1.52) < 1e-9)
   assert.ok(Math.abs(stats.magicResistance - ((112 + 40) * 1.20 + 8) * 1.12) < 1e-9)
-  assert.equal(stats.physicalDamageReductionPoints, 2)
+  assert.equal(stats.damageAbsorptionPoints, 2)
 })
 
 test('装备固定回血随穿戴者中境界升档，装备目录保留基础值', async () => {

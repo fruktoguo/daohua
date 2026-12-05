@@ -616,22 +616,23 @@ public sealed class GameDataCatalog
         }
         TriggerBuffs = DeriveTriggerBuffs(RawItems, Abilities, Actions);
         TriggerBuffIds = new HashSet<string>(TriggerBuffs.Keys, StringComparer.Ordinal);
+        TriggerCastingAbilityIds = Abilities.Where(pair => SkillTriggerEvaluator.CanObserveCasting(pair.Value))
+            .Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal);
         ValidateTriggerVocabulary();
     }
 
     /// <summary>
-    /// 词表一致性门禁：结构校验在各自解析点完成，Buff 词表依赖全部配表派生结果，
-    /// 故统一在构造末尾复查——引用配表中不存在 Buff 的 buff-stacks 条件层数恒为 0，
-    /// 属静默死配置，加载期即拒绝而不是留给运行时表现为「技能永不触发」。
+    /// 词表一致性门禁：结构校验在各自解析点完成，等全部状态与技能目录装载后统一检查引用。
     /// </summary>
     private void ValidateTriggerVocabulary()
     {
-        void Check(IReadOnlyList<JsonElement>? triggers, string owner)
+        void Check(IReadOnlyList<JsonElement>? triggers, string owner, bool allowBasicAttackHold = false)
         {
             if (triggers is not { Count: > 0 }) return;
             try
             {
-                foreach (var trigger in triggers) SkillTriggerEvaluator.ValidateTrigger(trigger, TriggerBuffIds);
+                foreach (var trigger in triggers)
+                    SkillTriggerEvaluator.ValidateTrigger(trigger, TriggerBuffIds, TriggerCastingAbilityIds, allowBasicAttackHold);
             }
             catch (DomainException error)
             {
@@ -641,10 +642,11 @@ public sealed class GameDataCatalog
         foreach (var item in Items.Values) Check(item.Consumable?.Triggers, $"物品 {item.Id}");
         foreach (var (abilityId, ability) in Abilities)
             if (ability.TryGetProperty("defaultTriggers", out var defaults) && defaults.ValueKind == JsonValueKind.Array)
-                Check(defaults.EnumerateArray().Select(trigger => trigger.Clone()).ToArray(), $"功法 {abilityId}");
+                Check(defaults.EnumerateArray().Select(trigger => trigger.Clone()).ToArray(), $"功法 {abilityId}",
+                    JsonRead.Text(ability, "discipline") != "internal");
         foreach (var (enemyId, monster) in CombatMonsters)
             foreach (var skill in monster.Skills)
-                Check(skill.Triggers, $"怪物 {enemyId}");
+                Check(skill.Triggers, $"怪物 {enemyId}", allowBasicAttackHold: true);
     }
 
     /// <summary>配表版本标签</summary>
@@ -699,6 +701,8 @@ public sealed class GameDataCatalog
 
     /// <summary>触发条件可引用 Buff 标识集合（<see cref="TriggerBuffs"/> 的键集）。</summary>
     public IReadOnlySet<string> TriggerBuffIds { get; }
+    /// <summary>读条条件可引用的主动技能标识（含怪物所用技能），从正施放时间配表派生。</summary>
+    public IReadOnlySet<string> TriggerCastingAbilityIds { get; }
 
     /// <summary>派生触发条件 Buff 词表；同名 Buff 以先出现的显示名为准。</summary>
     private static Dictionary<string, string> DeriveTriggerBuffs(
@@ -738,11 +742,12 @@ public sealed class GameDataCatalog
         {
             if (JsonRead.Text(ability, "discipline") == "internal") continue;
             var abilityName = JsonRead.Text(ability, "name");
-            if (ability.TryGetProperty("channelingAttackedBuff", out var channeling) && channeling.ValueKind == JsonValueKind.Object)
+            foreach (var channeling in CombatBuffSpec.ReadAbilityGroup(ability, "channelingAttackedBuff", "channelingAttackedBuffs"))
                 AddGranted(channeling, abilityId, abilityName);
             // 吟唱受击在施放前结算；确定走治疗分支的技能完成时则不会再授予各组 Buff。
             if (JsonRead.Text(ability, "effectType") == "heal"
-                || JsonRead.Number(ability, "flatHealing") > 0 && JsonRead.Number(ability, "healingRatio") >= 0) continue;
+                || JsonRead.Number(ability, "flatHealing") > 0
+                || JsonRead.Number(ability, "healingRatio") > 0) continue;
             var onHit = CombatBuffSpec.ReadAbilityGroup(ability, "onHitBuff", "onHitBuffs");
             var hasOffensivePayload = onHit.Count > 0
                 || JsonRead.Number(ability, "damageRatio") + JsonRead.Number(ability, "flatDamage")
@@ -1476,7 +1481,8 @@ public sealed class GameDataCatalog
             if (skill.TryGetProperty("triggers", out var slotTriggers) && slotTriggers.ValueKind == JsonValueKind.Array)
             {
                 var parsed = slotTriggers.EnumerateArray().Select(trigger => trigger.Clone()).ToArray();
-                foreach (var trigger in parsed) Domain.Combat.SkillTriggerEvaluator.ValidateTrigger(trigger);
+                foreach (var trigger in parsed)
+                    SkillTriggerEvaluator.ValidateTrigger(trigger, allowBasicAttackHold: true);
                 triggers = parsed;
             }
             else if (skill.TryGetProperty("triggerHpRatio", out var ratioElement) && ratioElement.TryGetDouble(out var ratio))

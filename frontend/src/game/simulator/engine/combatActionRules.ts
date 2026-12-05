@@ -561,6 +561,7 @@ function rechargeCombatSustainedSlots(
           battle.playerAllies,
           battle.enemies,
           battle.elapsedSeconds,
+          battle.outcome === CombatOutcome.Running,
         )
       ) {
         continue

@@ -126,4 +126,29 @@ public sealed class CombatTraitTests
         Assert.Equal(110, inBattle.Effects.ThreatOnTakenPoints, 8);
         Assert.Equal(0, current.Effects.ThreatOnTakenPoints);
     }
+
+    [Fact]
+    public void SetTraits_RejectsUnawakenedTraitsWhenUnlockedEmpty_AndRejectsUnknownTraitIds()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "未觉醒修士",
+            new DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.Zero), catalog.Fingerprint);
+        player.Progression.RealmLevel = 30;
+
+        Assert.Empty(player.Progression.UnlockedTraits);
+
+        var unawakenedEx = Assert.Throws<DomainException>(() =>
+            player.Progression.SetTraits(["trait.tianshengmanli"]));
+        Assert.Equal(DomainErrorCode.InvalidArgument, unawakenedEx.Code);
+        Assert.Contains("尚未觉醒解锁", unawakenedEx.Message);
+
+        var unknownEx = Assert.Throws<DomainException>(() =>
+            player.Progression.SetTraits(["trait.nonexistent-id"]));
+        Assert.Equal(DomainErrorCode.InvalidArgument, unknownEx.Code);
+        Assert.Contains("未知特质", unknownEx.Message);
+
+        player.Progression.AwakenTrait("trait.tianshengmanli");
+        player.Progression.SetTraits(["trait.tianshengmanli"]);
+        Assert.Equal(["trait.tianshengmanli"], player.Progression.TraitIds);
+    }
 }

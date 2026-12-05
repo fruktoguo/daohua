@@ -6,7 +6,8 @@ import { useGameStore } from '../game/gameStore'
 import { useT } from '../i18n'
 import { fetchPlayerDuelRecords } from '../network/apiClient'
 import type { BattleReportCombatant, DuelBattleRecordDto } from '../game/types'
-import { RichContentSegmentView } from './EntityReference'
+import { AbilityReference, BuffReference, RichContentSegmentView, TraitReference } from './EntityReference'
+import { ItemReference } from './ItemDisplay'
 import { UnitNumber } from './UnitNumber'
 
 /**
@@ -14,10 +15,27 @@ import { UnitNumber } from './UnitNumber'
  *
  * 由战斗详情页头部「战斗统计」按钮打开的独立弹窗：
  * 1. 「数据统计」页签：展示当前行动账本的单位级战斗表现（duel.currentReport.combatants）；
- *    「我方/敌方」阵营页签 × 「输出/承伤/减免/治疗」指标页签。
+ *    「我方/敌方」阵营页签 × 「输出/承伤/减免/治疗」指标页签；
+ *    输出与治疗页签的单位行可点击展开，查看按技能/装备/阵盘/特质/符箓等来源拆分的构成明细。
  * 2. 「斗法记录」页签：按需从 `/api/v1/players/{id}/duel-records` 拉取当前行动内最近 20 场
  *    PVP 斗法的紧凑行动记录（单场上限 1000 次行动），并由前端结合本地配表动态拼装为带图元引用的行动流。
  */
+
+/** 伤害/治疗来源的行内引用：按来源键前缀路由到对应实体引用组件（图标 + 图鉴悬浮卡），`$` 固定键走 i18n 纯文本。 */
+export const SourceReferenceView = memo(function SourceReferenceView({ sourceKey }: { sourceKey: string }): React.JSX.Element {
+  const t = useT()
+  if (sourceKey.startsWith('ability.')) return <AbilityReference abilityId={sourceKey} />
+  if (sourceKey.startsWith('item.') || sourceKey.startsWith('equipment.')) return <ItemReference itemId={sourceKey} />
+  if (sourceKey.startsWith('trait.')) return <TraitReference traitId={sourceKey} />
+  if (sourceKey.startsWith('buff.') || sourceKey.startsWith('formation.') || sourceKey.startsWith('ability-buff:')) {
+    return <BuffReference buffId={sourceKey} />
+  }
+  const fixedLabel = sourceKey === '$basic' ? t('combat.stats.sourceBasic')
+    : sourceKey === '$reflect' ? t('combat.stats.sourceReflect')
+    : sourceKey === '$drain' ? t('combat.stats.sourceDrain')
+    : t('combat.stats.sourceOther')
+  return <span className="combat-stats-source-fixed">{fixedLabel}</span>
+})
 
 type PanelTabKey = 'stats' | 'records'
 type MetricKey = 'dealt' | 'taken' | 'mitigated' | 'healing'
@@ -75,6 +93,17 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
   const [selectedDuelId, setSelectedDuelId] = useState<string>('')
   const [recordsLoading, setRecordsLoading] = useState(false)
   const [recordsError, setRecordsError] = useState(false)
+  const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set())
+
+  // 输出/治疗页签的单位行来源明细展开切换；键为单位键，重复点击收起。
+  const toggleExpand = useCallback((unitKey: string) => {
+    setExpandedKeys(prev => {
+      const next = new Set(prev)
+      if (next.has(unitKey)) next.delete(unitKey)
+      else next.add(unitKey)
+      return next
+    })
+  }, [])
 
   const currentReportId = current?.reportId ?? ''
   const duelRecordCount = current?.duelRecordCount ?? 0
@@ -206,34 +235,124 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
             <p className="battle-report-empty">{t('combat.stats.empty')}</p>
           ) : (
             <div className="combat-stats-body">
-              {rows.map((row, index) => (
-                <div className="combat-stats-row" key={row.unit.unitKey}>
-                  <span className="combat-stats-rank">{index + 1}</span>
-                  <span className="combat-stats-name">
-                    {row.unit.kind === 'monster'
-                      ? resolveLocalizedEntityName(
-                          t,
-                          'enemy',
-                          row.unit.unitKey.startsWith('monster:') ? row.unit.unitKey.slice(8) : row.unit.unitKey,
-                          row.unit.displayName,
-                        )
-                      : (row.unit.displayName || row.unit.unitKey)}
-                    {row.unit.kind === 'ally' && <em className="combat-stats-tag">{t('combat.report.combatantAllyTag')}</em>}
-                    {row.unit.kind === 'monster' && <em className="combat-stats-tag">{t('combat.report.combatantMonsterTag')}</em>}
-                  </span>
-                  <span className="combat-stats-bar">
-                    {row.first > 0 && <i className={`combat-stats-seg ${firstSeg}`} style={{ width: `${(row.first / maxTotal) * 100}%` }} />}
-                    {row.second > 0 && <i className={`combat-stats-seg ${secondSeg}`} style={{ width: `${(row.second / maxTotal) * 100}%` }} />}
-                    {row.third > 0 && <i className="combat-stats-seg combat-stats-seg--true" style={{ width: `${(row.third / maxTotal) * 100}%` }} />}
-                  </span>
-                  <span className="combat-stats-value"><UnitNumber disableTooltip value={row.first + row.second + row.third} /></span>
-                  <span className="combat-stats-split">
-                    <em>{firstLabel} <UnitNumber disableTooltip value={row.first} /></em>
-                    <em>{secondLabel} <UnitNumber disableTooltip value={row.second} /></em>
-                    {row.third > 0 && <em>{t('combat.encounter.damageCategory.true')} <UnitNumber disableTooltip value={row.third} /></em>}
-                  </span>
-                </div>
-              ))}
+              {rows.map((row, index) => {
+                // 输出/治疗页签的单位行可展开来源明细；来源合计与单位总量的差额补一行「其他」保持对齐（升级前旧账无来源）。
+                const isDealtMetric = metric === 'dealt'
+                const isHealingMetric = metric === 'healing'
+                const damageSources = isDealtMetric ? (row.unit.damageSources ?? []) : []
+                const healingSources = isHealingMetric ? (row.unit.healingSources ?? []) : []
+                const expandable = damageSources.length + healingSources.length > 0
+                const expanded = expandable && expandedKeys.has(row.unit.unitKey)
+                const unitTotal = row.first + row.second + row.third
+                const dealtSourceRows = isDealtMetric && expanded
+                  ? damageSources
+                      .map(src => ({ src, total: src.physical + src.spell + src.trueDamage }))
+                      .filter(entry => entry.total > 0)
+                      .sort((a, b) => b.total - a.total)
+                  : []
+                const dealtSourceSum = dealtSourceRows.reduce((acc, entry) => acc + entry.total, 0)
+                const dealtRemainder = isDealtMetric && expanded ? Math.max(0, unitTotal - dealtSourceSum) : 0
+                // 治疗来源仅覆盖非自动回复部分，占比与差额均以「其他治疗」口径为基准。
+                const healingBasis = row.unit.healingOther
+                const healingSourceRows = isHealingMetric && expanded
+                  ? [...healingSources].filter(src => src.amount > 0).sort((a, b) => b.amount - a.amount)
+                  : []
+                const healingSourceSum = healingSourceRows.reduce((acc, src) => acc + src.amount, 0)
+                const healingRemainder = isHealingMetric && expanded ? Math.max(0, healingBasis - healingSourceSum) : 0
+                return (
+                  <div className="combat-stats-row-wrap" key={row.unit.unitKey}>
+                    <div
+                      aria-expanded={expandable ? expanded : undefined}
+                      className={`combat-stats-row${expandable ? ' combat-stats-row--expandable' : ''}`}
+                      onClick={expandable ? () => toggleExpand(row.unit.unitKey) : undefined}
+                      onKeyDown={expandable ? (event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          toggleExpand(row.unit.unitKey)
+                        }
+                      } : undefined}
+                      role={expandable ? 'button' : undefined}
+                      tabIndex={expandable ? 0 : undefined}
+                    >
+                      <span className="combat-stats-rank">{index + 1}</span>
+                      <span className="combat-stats-name">
+                        {row.unit.kind === 'monster'
+                          ? resolveLocalizedEntityName(
+                              t,
+                              'enemy',
+                              row.unit.unitKey.startsWith('monster:') ? row.unit.unitKey.slice(8) : row.unit.unitKey,
+                              row.unit.displayName,
+                            )
+                          : (row.unit.displayName || row.unit.unitKey)}
+                        {row.unit.kind === 'ally' && <em className="combat-stats-tag">{t('combat.report.combatantAllyTag')}</em>}
+                        {row.unit.kind === 'monster' && <em className="combat-stats-tag">{t('combat.report.combatantMonsterTag')}</em>}
+                        {expandable && <em aria-hidden="true" className={`combat-stats-expand-arrow${expanded ? ' is-open' : ''}`}>{'\u25b8'}</em>}
+                      </span>
+                      <span className="combat-stats-bar">
+                        {row.first > 0 && <i className={`combat-stats-seg ${firstSeg}`} style={{ width: `${(row.first / maxTotal) * 100}%` }} />}
+                        {row.second > 0 && <i className={`combat-stats-seg ${secondSeg}`} style={{ width: `${(row.second / maxTotal) * 100}%` }} />}
+                        {row.third > 0 && <i className="combat-stats-seg combat-stats-seg--true" style={{ width: `${(row.third / maxTotal) * 100}%` }} />}
+                      </span>
+                      <span className="combat-stats-value"><UnitNumber disableTooltip value={unitTotal} /></span>
+                      <span className="combat-stats-split">
+                        <em>{firstLabel} <UnitNumber disableTooltip value={row.first} /></em>
+                        <em>{secondLabel} <UnitNumber disableTooltip value={row.second} /></em>
+                        {row.third > 0 && <em>{t('combat.encounter.damageCategory.true')} <UnitNumber disableTooltip value={row.third} /></em>}
+                      </span>
+                    </div>
+                    {expanded && isDealtMetric && (
+                      <div className="combat-stats-sources">
+                        {dealtSourceRows.map(({ src, total }) => (
+                          <div className="combat-stats-source-row" key={src.sourceKey}>
+                            <span className="combat-stats-source-name"><SourceReferenceView sourceKey={src.sourceKey} /></span>
+                            <span className="combat-stats-bar combat-stats-source-bar">
+                              {src.physical > 0 && unitTotal > 0 && <i className="combat-stats-seg combat-stats-seg--physical" style={{ width: `${(src.physical / unitTotal) * 100}%` }} />}
+                              {src.spell > 0 && unitTotal > 0 && <i className="combat-stats-seg combat-stats-seg--spell" style={{ width: `${(src.spell / unitTotal) * 100}%` }} />}
+                              {src.trueDamage > 0 && unitTotal > 0 && <i className="combat-stats-seg combat-stats-seg--true" style={{ width: `${(src.trueDamage / unitTotal) * 100}%` }} />}
+                            </span>
+                            <span className="combat-stats-source-value"><UnitNumber disableTooltip value={total} /></span>
+                            <span className="combat-stats-source-pct">{unitTotal > 0 ? `${((total / unitTotal) * 100).toFixed(1)}%` : '-'}</span>
+                          </div>
+                        ))}
+                        {dealtRemainder > 0.5 && (
+                          <div className="combat-stats-source-row combat-stats-source-row--remainder" key="$remainder">
+                            <span className="combat-stats-source-name">{t('combat.stats.sourceOther')}</span>
+                            <span className="combat-stats-bar combat-stats-source-bar">
+                              {unitTotal > 0 && <i className="combat-stats-seg combat-stats-seg--remainder" style={{ width: `${(dealtRemainder / unitTotal) * 100}%` }} />}
+                            </span>
+                            <span className="combat-stats-source-value"><UnitNumber disableTooltip value={dealtRemainder} /></span>
+                            <span className="combat-stats-source-pct">{unitTotal > 0 ? `${((dealtRemainder / unitTotal) * 100).toFixed(1)}%` : '-'}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {expanded && isHealingMetric && healingBasis > 0 && (
+                      <div className="combat-stats-sources">
+                        {healingSourceRows.map(src => (
+                          <div className="combat-stats-source-row" key={src.sourceKey}>
+                            <span className="combat-stats-source-name"><SourceReferenceView sourceKey={src.sourceKey} /></span>
+                            <span className="combat-stats-bar combat-stats-source-bar">
+                              <i className="combat-stats-seg combat-stats-seg--other" style={{ width: `${(src.amount / healingBasis) * 100}%` }} />
+                            </span>
+                            <span className="combat-stats-source-value"><UnitNumber disableTooltip value={src.amount} /></span>
+                            <span className="combat-stats-source-pct">{`${((src.amount / healingBasis) * 100).toFixed(1)}%`}</span>
+                          </div>
+                        ))}
+                        {healingRemainder > 0.5 && (
+                          <div className="combat-stats-source-row combat-stats-source-row--remainder" key="$remainder">
+                            <span className="combat-stats-source-name">{t('combat.stats.sourceOther')}</span>
+                            <span className="combat-stats-bar combat-stats-source-bar">
+                              <i className="combat-stats-seg combat-stats-seg--remainder" style={{ width: `${(healingRemainder / healingBasis) * 100}%` }} />
+                            </span>
+                            <span className="combat-stats-source-value"><UnitNumber disableTooltip value={healingRemainder} /></span>
+                            <span className="combat-stats-source-pct">{`${((healingRemainder / healingBasis) * 100).toFixed(1)}%`}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
               <div className="combat-stats-legend" aria-hidden="true">
                 <span><i className={`combat-stats-seg ${firstSeg}`} />{firstLabel}</span>
                 <span><i className={`combat-stats-seg ${secondSeg}`} />{secondLabel}</span>

@@ -442,6 +442,12 @@ app.errorBoundary.copyErrorBtn,复制错误信息,Copy Error Details
 app.errorBoundary.detailsLabel,查看错误详情（错误堆栈）,View Error Details (Stack Trace)
 app.errorBoundary.reRenderBtn,尝试重新渲染,Retry Render
 app.errorBoundary.reloadBtn,刷新页面,Reload Page
+app.errorBoundary.reportComponentStackLabel,组件调用栈:,Component Stack:
+app.errorBoundary.reportError,错误: {name}: {message},Error: {name}: {message}
+app.errorBoundary.reportHeader,【道化太初 异常报告】,[DaoHua Exception Report]
+app.errorBoundary.reportNone,无,None
+app.errorBoundary.reportStackLabel,堆栈:,Stack:
+app.errorBoundary.reportTime,时间: {time},Time: {time}
 app.errorBoundary.resetCacheBtn,清除缓存并重启,Clear Cache & Restart
 app.errorBoundary.subtitle,界面遇到未处理的异常，已被拦截并停止渲染，您的角色数据不受影响。,An unhandled UI exception occurred and rendering was halted. Your character data remains safe.
 app.errorBoundary.title,界面发生错误,UI Error Occurred
@@ -783,7 +789,7 @@ app.leaderboard.valuationSub,境界、装备、功法与特质综合道行（悬
 app.leaderboard.warmingDesc,服务端刚完成启机预热，预计 {seconds} 秒后自动重新拉取首份榜单快照。,The server just finished warming up. The first ranking snapshot will be fetched automatically in ~{seconds}s.
 app.leaderboard.warmingTitle,天榜正在整点凝练中,Distilling Heavenly Rankings
 app.leaderboard.zongmenMembers,{count} 名弟子,{count} disciples
-app.loadout.applyConfirmDescription,将用此配装覆盖当前穿戴的装备、功法、特质与自动消耗品配置；配装中留空的槽位会被卸下，切换持续丹药会清零原余时。未在配装内单独修改的释放条件将保持当前设置不变。,"This will overwrite your current equipment, abilities, traits, and auto-use consumables with this loadout. Empty slots will be unequipped, and switching continuous pills resets remaining duration."
+app.loadout.applyConfirmDescription,将用此配装覆盖当前穿戴的装备、功法、特质与自动消耗品配置；配装中留空的槽位会被卸下，切换持续丹药会清零原余时。未在配装内单独修改的释放条件将保持当前设置不变。,"This will overwrite your current equipment, abilities, traits, and auto-use consumables with this loadout. Empty slots will be unequipped, and switching continuous pills resets remaining duration. Trigger rules not individually customized in this loadout will remain unchanged."
 app.loadout.applyConfirmTitle,使用配装「{name}」,"Apply Loadout ""{name}"""
 app.loadout.applyThis,使用此配装,Apply Loadout
 app.loadout.back,返回配装,Back to Loadouts
@@ -807,7 +813,7 @@ app.loadout.empty,尚无配装,No loadouts yet
 app.loadout.emptySlot,空,Empty
 app.loadout.importCurrent,导入当前配装,Import Current Loadout
 app.loadout.importCurrentOnCreate,导入当前装配,Import Current Loadout
-app.loadout.importedNotice,已导入当前装配到草稿（释放条件保持不修改），点击「保存配装」生效。,Imported current loadout into draft. Click Save Loadout to persist.
+app.loadout.importedNotice,已导入当前装配到草稿（释放条件保持不修改），点击「保存配装」生效。,Imported current loadout into draft (trigger rules kept unchanged). Click Save Loadout to persist.
 app.loadout.name,配装名称,Loadout Name
 app.loadout.none,不使用,Do not use
 app.loadout.save,保存配装,Save Loadout
@@ -2170,6 +2176,7 @@ combat.simulator.slotEnabled,启用,Enabled
 combat.simulator.slotQty,数量,Qty
 combat.simulator.slotRemaining,剩余持续 ,Remaining 
 combat.simulator.sortHint,点击排序 / 切换正倒序,Click to sort / toggle order
+combat.simulator.sourceBreakdownTitle,伤害来源,Damage Sources
 combat.simulator.spellShort,法,Spell
 combat.simulator.spellSlotLabel,神通 {n},Spell {n}
 combat.simulator.staleResults,配置已变更，以下为上次输入的结果。,Configuration changed; showing results from the previous run.
@@ -2287,6 +2294,10 @@ combat.stats.mitigated,减免,Mitigated
 combat.stats.sideAlly,我方,Allies
 combat.stats.sideAria,敌我切换,Switch side
 combat.stats.sideEnemy,敌方,Enemies
+combat.stats.sourceBasic,普通攻击,Basic Attack
+combat.stats.sourceDrain,气血汲取,HP Drain
+combat.stats.sourceOther,其他,Other
+combat.stats.sourceReflect,伤害反弹,Damage Reflect
 combat.stats.tabAria,统计视图切换,Switch stats view
 combat.stats.tabDuelRecords,斗法记录,Duel Records
 combat.stats.tabStats,数据统计,Statistics
@@ -2302,6 +2313,7 @@ combat.travel.stopTravel,终止赶路,Stop Traveling
 combat.travel.tag,赶路,Travel
 combat.travel.totalDistance,规划路程：,Planned distance: 
 combat.travel.travelledDistance,已行路程：,Distance traveled: 
+combat.trigger.abilityLabel,具体技能,Skill
 combat.trigger.addCondition,+ 添加条件,+ Add Condition
 combat.trigger.andHint,{count}/{max} · 全部条件同时满足才触发（且）,{count}/{max} · Triggers only when all conditions are met (AND)
 combat.trigger.boolHave,有,Present
@@ -2393,6 +2405,10 @@ combat.trigger.buff.yusuzebuda,欲速则不达,Haste Makes Waste
 combat.trigger.buff.zhixue,止血散,Hemostatic Powder
 combat.trigger.buffLabel,具体状态,Target Status
 combat.trigger.buffStackUnit,层,stacks
+combat.trigger.castingActive,正在施放,is casting
+combat.trigger.castingHoldBasic,未施放（停普攻）,Not Casting (Hold Basic Attacks)
+combat.trigger.castingHoldHint,读条时暂停对目标的普攻,Skip basic attacks on this target while it casts
+combat.trigger.castingInactive,未在施放,is not casting
 combat.trigger.clearAll,清空全部,Clear All
 combat.trigger.comparatorLabel,比较方式,Comparator
 combat.trigger.conditionLabel,判断属性,Property
@@ -2404,6 +2420,7 @@ combat.trigger.removeAria,删除条件 {n},Remove condition {n}
 combat.trigger.resetDefault,重置为默认,Reset to Default
 combat.trigger.ruleOverview,规则总览,Rule Overview
 combat.trigger.save,保存条件,Save Conditions
+combat.trigger.searchAbility,搜索技能,Search skills
 combat.trigger.searchBuff,搜索状态,Search statuses
 combat.trigger.secondUnit,秒,s
 combat.trigger.selectBuff,选择状态,Select Status
@@ -2439,6 +2456,7 @@ combat.trigger.summarySeparator,；,;
 combat.trigger.threshold,阈值,Threshold
 combat.trigger.thresholdPercent,阈值（%）,Threshold (%)
 combat.trigger.unitUnit,个,units
+combat.trigger.unspecifiedAbility,选择技能,Select a skill
 combat.trigger.unspecifiedBuff,指定状态,Specified Status
 common.cancel,取消,Cancel
 common.close,关闭,Close
@@ -4767,11 +4785,13 @@ game.trigger.comparator.greater-than,大于,is greater than
 game.trigger.comparator.greater-than-equal,大于等于,is at least
 game.trigger.comparator.is-active,已生效,is active
 game.trigger.comparator.is-inactive,未生效,is inactive
+game.trigger.comparator.is-inactive-hold-basic,未施放（停普攻）,Not Casting (Hold Basic Attacks)
 game.trigger.comparator.less-than,小于,is less than
 game.trigger.comparator.less-than-equal,小于等于,is at most
 game.trigger.condition.alive-count,存活数量,Alive Count
 game.trigger.condition.blind-status,致盲,Blind
 game.trigger.condition.buff-stacks,状态层数,Buff Stacks
+game.trigger.condition.casting-ability,施放技能,Casting Skill
 game.trigger.condition.current-hp,当前生命,Current HP
 game.trigger.condition.current-hp-percentage,生命百分比,HP %
 game.trigger.condition.current-mana,当前灵力,Current MP
@@ -4812,6 +4832,8 @@ game.trigger.dependency.target-enemy,目标,Target
 game.trigger.editor.empty,暂无条件。点击下方「添加条件」开始配置。,"No conditions yet. Click ""Add Condition"" below to configure."
 game.trigger.editor.hint,最多 {max} 条条件，全部同时满足（且）才会触发。,Up to {max} conditions; all must be met (AND) to trigger.
 game.trigger.template.buffStack,当 {dependency} 的 {buff} 状态层数 {comparator} {value}{unit} 时,When {dependency}'s {buff} stacks {comparator} {value}{unit}
+game.trigger.template.casting,当 {dependency} {comparator}「{ability}」时,When {dependency} {comparator} {ability}
+game.trigger.template.castingHoldBasic,当 {dependency} 未在施放「{ability}」时（读条时停普攻）,When {dependency} is not casting {ability} (hold basic attacks during the cast)
 game.trigger.template.roleHas,当 {dependency} 有 {role} 时,When {dependency} has {role}
 game.trigger.template.roleHasNot,当 {dependency} 无 {role} 时,When {dependency} has no {role}
 game.trigger.template.roleIs,当 {dependency} 是 {role} 时,When {dependency} is {role}

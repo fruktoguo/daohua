@@ -639,6 +639,10 @@ export class SimBattleReport {
       damageTakenTrue: unit.damageTakenTrue,
       damageDealtByElement: { ...unit.damageDealtByElement },
       damageTakenByElement: { ...unit.damageTakenByElement },
+      damageSources: Object.entries(unit.damageSources).map(([sourceKey, src]) => ({
+        sourceKey, physical: src.physical, spell: src.spell, trueDamage: src.trueDamage,
+      })),
+      healingSources: Object.entries(unit.healingSources).map(([sourceKey, amount]) => ({ sourceKey, amount })),
     }))
   }
 }

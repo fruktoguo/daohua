@@ -151,7 +151,8 @@ public sealed class PlayerAttributeMultiplierTests
         Assert.Equal(baseAttrs.CriticalDamagePoints + 30.0, resolved.CriticalDamagePoints, precision: 6);
         Assert.Equal(baseAttrs.DropBonusPoints + 5.0, resolved.DropBonusPoints, precision: 6);
         Assert.Equal(baseAttrs.Effects.DamageReflectPoints + 11.0, resolved.Effects.DamageReflectPoints, precision: 6);
-        Assert.Equal(baseAttrs.DamageAbsorptionPoints + 8.0, resolved.DamageAbsorptionPoints, precision: 6);
+        // 撼地金刚铠、九幽煞骨冠、陨星踏虚胫分别提供 2、10、2 点通用减伤。
+        Assert.Equal(baseAttrs.DamageAbsorptionPoints + 14.0, resolved.DamageAbsorptionPoints, precision: 6);
         Assert.Equal(baseAttrs.ActionSpeedPoints + 10.0, resolved.ActionSpeedPoints, precision: 6);
         // 行动速度仅影响战斗内动作/吟唱读条，不得渗入寻怪速度通道
         Assert.Equal(baseAttrs.SearchSpeedPoints, resolved.SearchSpeedPoints, precision: 6);
@@ -231,7 +232,7 @@ public sealed class PlayerAttributeMultiplierTests
         // 鱼鳞甲的固定值在六维乘区之后加入，只吃既有装备防御倍率。
         Assert.Equal(((136 + 20) * 1.10 + 24) * 1.52, equipped.Armor, precision: 9);
         Assert.Equal(((112 + 40) * 1.20 + 8) * 1.12, equipped.MagicResistance, precision: 9);
-        Assert.Equal(2, equipped.PhysicalDamageReductionPoints);
+        Assert.Equal(2, equipped.DamageAbsorptionPoints);
     }
 
     [Theory]
@@ -307,7 +308,7 @@ public sealed class PlayerAttributeMultiplierTests
         Assert.Equal(32.0, armorFlat.GetProperty("maxHitpoints").GetDouble(), precision: 9);
         Assert.Equal(24.0, armorFlat.GetProperty("physicalArmor").GetDouble(), precision: 9);
         Assert.Equal(8.0, armorFlat.GetProperty("spellResistance").GetDouble(), precision: 9);
-        Assert.Equal(2.0, armorFlat.GetProperty("physicalDamageReductionPoints").GetDouble(), precision: 9);
+        Assert.Equal(2.0, armorFlat.GetProperty("damageAbsorptionPoints").GetDouble(), precision: 9);
         Assert.Equal(200.0, armorFlat.GetProperty("threatBonusPoints").GetDouble(), precision: 9);
 
         var blade = catalog.RawEquipments["equipment.zhansha-blade"];

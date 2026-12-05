@@ -1117,6 +1117,7 @@ export class ActionParticipationSessionEngine {
           allies,
           enemies,
           this._battle?.elapsedSeconds ?? 0,
+          this._battle?.outcome === CombatOutcome.Running,
         )
       ) {
         return false
@@ -1213,6 +1214,7 @@ export class ActionParticipationSessionEngine {
                 dmg,
                 Math.max(0, rawPower - dmg),
                 strikeElement,
+                itemId,
               )
             }
           }
@@ -1294,6 +1296,7 @@ export class ActionParticipationSessionEngine {
         this._spec.members[memberIndex].displayName,
         false,
         healed,
+        itemId,
       )
     }
     if (rawBuffs) {

@@ -857,6 +857,8 @@ function mapStats(value: unknown): Stats {
     bossKills,
     combatEnemiesDefeated: normalKills + eliteKills + bossKills,
     combatLosses: numberValue(row.totalDefeats),
+    duelWins: typeof row.duelWins === 'number' && Number.isFinite(row.duelWins) ? Math.max(0, Math.floor(row.duelWins)) : undefined,
+    duelLosses: typeof row.duelLosses === 'number' && Number.isFinite(row.duelLosses) ? Math.max(0, Math.floor(row.duelLosses)) : undefined,
     cultivationSeconds: numberValue(row.cultivationSeconds),
     ageSeconds: numberValue(row.ageSeconds),
     lifespanYears: numberValue(row.lifespanYears),
@@ -992,10 +994,16 @@ function mapTriggers(value: unknown): CombatTrigger[] {
   if (!Array.isArray(value)) throw new Error('战斗触发条件必须是数组。')
   return value.map(item => {
     const row = requiredObject(item, 'trigger')
+    const condition = enumValue(row.condition, COMBAT_TRIGGER_CONDITIONS, 'trigger.condition')
+    const dependency = enumValue(row.dependency, COMBAT_TRIGGER_DEPENDENCIES, 'trigger.dependency')
+    const comparator = enumValue(row.comparator, COMBAT_TRIGGER_COMPARATORS, 'trigger.comparator')
+    if (condition === 'casting-ability') {
+      const abilityId = optionalString(row.abilityId, 'trigger.abilityId')
+      if (!abilityId) throw new Error('读条条件缺少技能。')
+      return { dependency, condition, comparator, value: 0, abilityId }
+    }
     return {
-      dependency: enumValue(row.dependency, COMBAT_TRIGGER_DEPENDENCIES, 'trigger.dependency'),
-      condition: enumValue(row.condition, COMBAT_TRIGGER_CONDITIONS, 'trigger.condition'),
-      comparator: enumValue(row.comparator, COMBAT_TRIGGER_COMPARATORS, 'trigger.comparator'),
+      dependency, condition, comparator,
       value: finiteValue(row.value, 'trigger.value'),
       buffId: optionalString(row.buffId, 'trigger.buffId'),
     }
@@ -1381,6 +1389,27 @@ function mapBattleReport(value: unknown, name: string): BattleReport {
         damageMitigatedSpell: numberValue(entry.damageMitigatedSpell),
         healingRegen: numberValue(entry.healingRegen),
         healingOther: numberValue(entry.healingOther),
+        // 输出侧伤害/治疗来源明细（additive 可缺省）：未知或畸形条目按边界策略丢弃。
+        damageSources: arrayValue(entry.damageSources).flatMap((src) => {
+          const row = object(src)
+          const sourceKey = stringValue(row.sourceKey)
+          if (!sourceKey) return []
+          return [{
+            sourceKey,
+            physical: numberValue(row.physical),
+            spell: numberValue(row.spell),
+            trueDamage: numberValue(row.trueDamage),
+          }]
+        }),
+        healingSources: arrayValue(entry.healingSources).flatMap((src) => {
+          const row = object(src)
+          const sourceKey = stringValue(row.sourceKey)
+          if (!sourceKey) return []
+          return [{
+            sourceKey,
+            amount: numberValue(row.amount),
+          }]
+        }),
       }]
     }),
   }
