@@ -155,12 +155,12 @@ function canonicalTriggerEntries(map: Record<string, CombatTrigger[]> | undefine
     .map(([id, rules]) => [
       id,
       rules.map(rule => ({
-        dependency: rule.dependency,
+        dependency: normalizeTriggerDependency(rule.dependency) as CombatTrigger['dependency'],
         condition: rule.condition,
         comparator: rule.comparator,
-        value: rule.value,
-        ...(rule.buffId !== undefined ? { buffId: rule.buffId } : {}),
-        ...(rule.abilityId !== undefined ? { abilityId: rule.abilityId } : {}),
+        value: BOOL_COMPARATORS.has(rule.comparator) ? 0 : (Number.isFinite(rule.value) ? rule.value : 0),
+        buffId: rule.buffId ?? null,
+        abilityId: rule.abilityId ?? null,
       })),
     ])
 }

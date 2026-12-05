@@ -1,6 +1,6 @@
 import type { LogSegment } from '../logging/gameLogService'
 import { getT } from '../i18n/index.ts'
-import { isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from './entityNames.ts'
+import { isExternalLocaleActive, resolveAssetName, resolveEntityName, resolveLocalizedEntityName, stripPerCasterBuffSuffix } from './entityNames.ts'
 import { formatUnitNumber } from './unitNumberFormat.ts'
 import type {
   CombatAbilityDefinition,
@@ -54,8 +54,33 @@ function formatRecordNumber(value: number, showDecimals = true): string {
   return formatUnitNumber(value, { showDecimals })
 }
 
-function resolveUnitName(record: DuelBattleRecordDto, index: number): string {
-  return record.u[index]?.n || `#${index + 1}`
+/** 解析斗法参战单位名称：过滤裸内部键（monster:/enemy./sideA:/sideB:/player:）并走多语言兜底。 */
+export function resolveDuelUnitName(rawName: string | null | undefined, t: DuelRecordTranslator = getT()): string {
+  const raw = rawName?.trim() ?? ''
+  if (!raw) return t('common.unknownName.character')
+  if (raw.startsWith('monster:') || raw.startsWith('enemy.')) {
+    const clean = raw.startsWith('monster:') ? raw.slice(8) : raw
+    const colonIdx = clean.indexOf(':')
+    const baseEnemyId = colonIdx > 0 ? clean.slice(0, colonIdx) : clean
+    return resolveLocalizedEntityName(t, 'enemy', baseEnemyId)
+  }
+  if (raw.startsWith('enemy:')) {
+    return t('common.unknownName.enemy')
+  }
+  if (
+    raw === 'player'
+    || raw.startsWith('player:')
+    || raw.startsWith('sideA:')
+    || raw.startsWith('sideB:')
+    || raw.startsWith('ally:')
+  ) {
+    return t('common.unknownName.character')
+  }
+  return resolveEntityName(t, 'character', '', raw)
+}
+
+function resolveUnitName(record: DuelBattleRecordDto, index: number, t: DuelRecordTranslator): string {
+  return resolveDuelUnitName(record.u[index]?.n, t)
 }
 
 function resolveDefId(record: DuelBattleRecordDto, defIndex: number | null | undefined): string | null {
@@ -89,6 +114,7 @@ function buildEntitySegment(
   overrideLabel?: string | null,
 ): LogSegment {
   const t = getT()
+  const baseDefId = stripPerCasterBuffSuffix(defId)
   const ability = catalog.abilities.find(a => a.abilityId === defId)
   if (ability) {
     const localizedOverride = overrideLabel
@@ -126,13 +152,26 @@ function buildEntitySegment(
       label: safeOverride || resolveLocalizedEntityName(t, 'trait', defId, trait?.name),
     }
   }
-  const buff = catalog.buffs?.find(b => b.buffId === defId)
-  if (buff || defId.startsWith('buff.') || defId.startsWith('formation.')) {
+  const buff = catalog.buffs?.find(b => b.buffId === baseDefId || b.buffId === defId)
+  if (
+    buff
+    || baseDefId === 'status.shield'
+    || baseDefId.startsWith('buff.')
+    || baseDefId.startsWith('formation.')
+    || baseDefId.startsWith('ability-buff:')
+  ) {
+    let fallbackLabel: string | undefined
+    if (baseDefId.startsWith('ability-buff:')) {
+      const raw = baseDefId.slice(13)
+      fallbackLabel = raw.startsWith('item.')
+        ? resolveAssetName(t, raw, catalog.items.find(i => i.itemId === raw)?.name)
+        : resolveLocalizedEntityName(t, 'ability', raw, catalog.abilities.find(a => a.abilityId === raw)?.name)
+    }
     return {
       type: 'reference',
       kind: 'buff',
-      id: defId,
-      label: safeOverride || resolveLocalizedEntityName(t, 'buff', defId, buff?.name),
+      id: baseDefId,
+      label: safeOverride || resolveLocalizedEntityName(t, 'buff', baseDefId, buff?.name, fallbackLabel),
     }
   }
   return {
@@ -165,8 +204,8 @@ function appendEffectClause(
   catalog: DuelRecordCatalog,
   t: DuelRecordTranslator,
 ): void {
-  const targetName = resolveUnitName(record, effect.tg)
-  const sourceName = resolveUnitName(record, effect.s)
+  const targetName = resolveUnitName(record, effect.tg, t)
+  const sourceName = resolveUnitName(record, effect.s, t)
   const flags = effect.fl ?? 0
   const val = formatRecordNumber(effect.v ?? 0)
   const defId = resolveDefId(record, effect.df)
@@ -279,7 +318,7 @@ export function formatDuelBattleRecord(
   t: DuelRecordTranslator,
 ): FormattedDuelAction[] {
   return record.acts.map((act, index) => {
-    const actorName = resolveUnitName(record, act.a)
+    const actorName = resolveUnitName(record, act.a, t)
     const defId = resolveDefId(record, act.d)
     const overrideName = resolveDefId(record, act.o)
     const segments: LogSegment[] = []
@@ -325,7 +364,7 @@ export function formatDuelBattleRecord(
             }
           }
           if (sameCount > 1) {
-            const targetNames = sameGroupTargets.map(idx => resolveUnitName(record, idx)).join(t('combat.stats.duelRecordListSep'))
+            const targetNames = sameGroupTargets.map(idx => resolveUnitName(record, idx, t)).join(t('combat.stats.duelRecordListSep'))
             const dmgType = resolveDamageTypeLabel(current.dk, current.el, t)
             segments.push({
               type: 'text',

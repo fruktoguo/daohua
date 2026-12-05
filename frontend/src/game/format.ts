@@ -8,6 +8,7 @@ import {
   localePeriod,
   localeSemicolon,
   resolveLocalizedEntityName,
+  stripPerCasterBuffSuffix,
 } from './entityNames.ts'
 import {
   CHINESE_SECTION_UNITS,
@@ -699,16 +700,17 @@ export function formatProgressText(
 export function resolveTriggerBuffName(buffId: string | null | undefined): string {
   const t = getT()
   if (!buffId) return t('combat.trigger.unspecifiedBuff')
-  if (buffId.startsWith('ability-buff:')) {
-    const raw = buffId.slice(13)
+  const cleanId = stripPerCasterBuffSuffix(buffId)
+  if (cleanId.startsWith('ability-buff:')) {
+    const raw = cleanId.slice(13)
     const targetKey = raw.startsWith('item.') ? `game.item.${raw}.label` : `game.ability.${raw}.name`
     const resolved = t(targetKey)
     if (resolved && resolved !== targetKey) return resolved
   }
-  const stripped = buffId.startsWith('buff.') ? buffId.slice(5) : buffId
+  const stripped = cleanId.startsWith('buff.') ? cleanId.slice(5) : cleanId
   const direct = t(`combat.trigger.buff.${stripped}`)
   if (direct && !direct.startsWith('combat.trigger.buff.')) return direct
-  const full = t(`combat.trigger.buff.${buffId}`)
+  const full = t(`combat.trigger.buff.${cleanId}`)
   if (full && !full.startsWith('combat.trigger.buff.')) return full
   return t('common.unknownName.buff')
 }

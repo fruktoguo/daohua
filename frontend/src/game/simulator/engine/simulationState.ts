@@ -623,27 +623,40 @@ export class SimBattleReport {
   }
 
   toCombatStatDtos(): SimulatorCombatUnitStatDto[] {
-    return this.combatStats.entries.map((unit) => ({
-      unitKey: unit.unitKey,
-      kind: unit.kind,
-      displayName: unit.displayName,
-      damageDealtPhysical: unit.damageDealtPhysical,
-      damageDealtSpell: unit.damageDealtSpell,
-      damageTakenPhysical: unit.damageTakenPhysical,
-      damageTakenSpell: unit.damageTakenSpell,
-      damageMitigatedPhysical: unit.damageMitigatedPhysical,
-      damageMitigatedSpell: unit.damageMitigatedSpell,
-      healingRegen: unit.healingRegen,
-      healingOther: unit.healingOther,
-      damageDealtTrue: unit.damageDealtTrue,
-      damageTakenTrue: unit.damageTakenTrue,
-      damageDealtByElement: { ...unit.damageDealtByElement },
-      damageTakenByElement: { ...unit.damageTakenByElement },
-      damageSources: Object.entries(unit.damageSources).map(([sourceKey, src]) => ({
-        sourceKey, physical: src.physical, spell: src.spell, trueDamage: src.trueDamage,
-      })),
-      healingSources: Object.entries(unit.healingSources).map(([sourceKey, amount]) => ({ sourceKey, amount })),
-    }))
+    return this.combatStats.entries.map((unit) => {
+      const damageKeys = Object.keys(unit.damageSources).sort(compareOrdinal)
+      const healingKeys = Object.keys(unit.healingSources).sort(compareOrdinal)
+      return {
+        unitKey: unit.unitKey,
+        kind: unit.kind,
+        displayName: unit.displayName,
+        damageDealtPhysical: unit.damageDealtPhysical,
+        damageDealtSpell: unit.damageDealtSpell,
+        damageTakenPhysical: unit.damageTakenPhysical,
+        damageTakenSpell: unit.damageTakenSpell,
+        damageMitigatedPhysical: unit.damageMitigatedPhysical,
+        damageMitigatedSpell: unit.damageMitigatedSpell,
+        healingRegen: unit.healingRegen,
+        healingOther: unit.healingOther,
+        damageDealtTrue: unit.damageDealtTrue,
+        damageTakenTrue: unit.damageTakenTrue,
+        damageDealtByElement: { ...unit.damageDealtByElement },
+        damageTakenByElement: { ...unit.damageTakenByElement },
+        damageSources: damageKeys.length === 0 ? undefined : damageKeys.map((sourceKey) => {
+          const src = unit.damageSources[sourceKey]
+          return {
+            sourceKey,
+            physical: src.physical,
+            spell: src.spell,
+            trueDamage: src.trueDamage,
+          }
+        }),
+        healingSources: healingKeys.length === 0 ? undefined : healingKeys.map((sourceKey) => ({
+          sourceKey,
+          amount: unit.healingSources[sourceKey],
+        })),
+      }
+    })
   }
 }
 

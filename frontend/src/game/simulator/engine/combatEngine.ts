@@ -1883,11 +1883,13 @@ export function notifyUnitAttacked(
   const pending = target.pendingSkillIndex
   if (pending < 0 || pending >= target.skills.length) return
   const slot = target.skills[pending]
-  const buffSpec = slot.ability.channelingAttackedBuff
-  if (!buffSpec || typeof buffSpec !== 'object') return
+  const buffSpecs = abilityBuffSpecs(slot.ability, 'channelingAttackedBuff', 'channelingAttackedBuffs')
+  if (buffSpecs.length === 0) return
   const abilityId = abilityText(slot.ability, 'id') ?? ''
   const levelGrowth = 1 + 0.02 * (Math.max(1, slot.level) - 1)
-  grantAbilityBuff(buffSpec as AbilityBuffJson, target, target, at, levelGrowth, abilityId, encounter)
+  for (const buffSpec of buffSpecs) {
+    grantAbilityBuff(buffSpec, target, target, at, levelGrowth, abilityId, encounter)
+  }
 }
 
 function consumeJianyiAfterDirectDamage(

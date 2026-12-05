@@ -244,6 +244,18 @@ export interface SimulatorCombatElementDamageDto {
   earth: number;
 }
 
+export interface SimulatorDamageSourceDto {
+  sourceKey: string;
+  physical: number;
+  spell: number;
+  trueDamage: number;
+}
+
+export interface SimulatorHealingSourceDto {
+  sourceKey: string;
+  amount: number;
+}
+
 export interface SimulatorCombatUnitStatDto {
   unitKey: string;
   kind: number;
@@ -260,6 +272,8 @@ export interface SimulatorCombatUnitStatDto {
   damageTakenTrue: number;
   damageDealtByElement: SimulatorCombatElementDamageDto;
   damageTakenByElement: SimulatorCombatElementDamageDto;
+  damageSources?: SimulatorDamageSourceDto[];
+  healingSources?: SimulatorHealingSourceDto[];
 }
 
 export interface SimulatorExpeditionEnemyDto {
@@ -492,6 +506,8 @@ export interface AbilityJson {
   onHitBuffs?: Record<string, unknown>[];
   selfBuff?: Record<string, unknown>;
   selfBuffs?: Record<string, unknown>[];
+  channelingAttackedBuff?: Record<string, unknown>;
+  channelingAttackedBuffs?: Record<string, unknown>[];
   [key: string]: unknown;
 }
 

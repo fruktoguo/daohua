@@ -838,6 +838,129 @@ public sealed class DuelSimulationTests
         Assert.Equal(withoutBonus, withBonus, 9);
     }
 
+    /// <summary>多方斗法挂载时队友统计独立分流至 ally:{i} 不污染 player 行，且 DetachDuel 回滚不遗留幽灵统计。</summary>
+    [Fact]
+    public void TeamDuelAttachAndDetach_PreservesAllyUnitSplitAndRollsBackCleanly()
+    {
+        var catalog = CreateCatalog();
+        var duelId = Guid.NewGuid();
+        var duelIdText = duelId.ToString("N");
+        var (seeker, _) = PreparePendingSeeker(catalog, "甲队副");
+        var headActionId = seeker.Actions[0].Id;
+        var headReport = seeker.Duel.GetOrCreateReport(headActionId, "combat.test", "讨伐测试", NowUnix());
+        headReport.CombatStats.Register("player", seeker.DisplayName);
+        headReport.CombatStats.RecordHit("player", "monster:enemy.test", CombatDamageKind.Physical, 50, 10, "ability.pre");
+        headReport.CombatStats.ClearDirty();
+
+        var baseStats = CombatantStats.Create(1_000, 120, 10, 1.0, accuracy: 100);
+        var a0 = new DuelCombatant(PlayerId.New(), "甲队首", 100, baseStats, [], [], []);
+        var a1 = seeker.BuildDuelMirror(catalog) with { Stats = baseStats };
+        var b0 = new DuelCombatant(PlayerId.New(), "乙队首", 100, baseStats, [], [], []);
+        var b1 = new DuelCombatant(PlayerId.New(), "乙队副", 100, baseStats, [], [], []);
+        var script = DuelScriptEngine.Resolve([a0, a1], [b0, b1], seed: 99, catalog.Duel);
+        var playback = DuelPlaybackState.ForTeamViewer(script, duelIdText, [a0, a1], [b0, b1], viewerIsInitiator: true, selfUnitIndex: 1) with
+        {
+            ViewerStats =
+            [
+                new CombatUnitStatDocument(
+                    "ally:0", CombatStatUnitKind.Ally, "甲队首",
+                    DamageDealtPhysical: 300, DamageDealtSpell: 80, DamageTakenPhysical: 40, DamageTakenSpell: 0,
+                    DamageMitigatedPhysical: 5, DamageMitigatedSpell: 0, HealingRegen: 0, HealingOther: 25,
+                    DamageSources: [new CombatDamageSourceDocument("ability.ally-slash", 300, 80, 0)],
+                    HealingSources: [new CombatHealingSourceDocument("item.ally-pill", 25)]),
+                new CombatUnitStatDocument(
+                    "player", CombatStatUnitKind.Self, "",
+                    DamageDealtPhysical: 120, DamageDealtSpell: 0, DamageTakenPhysical: 30, DamageTakenSpell: 0,
+                    DamageMitigatedPhysical: 0, DamageMitigatedSpell: 0, HealingRegen: 0, HealingOther: 15,
+                    DamageSources: [new CombatDamageSourceDocument("ability.self-strike", 120, 0, 0)],
+                    HealingSources: [new CombatHealingSourceDocument("item.self-pill", 15)])
+            ]
+        };
+
+        Assert.True(seeker.TryReserveDuel(duelId, NowUnix()));
+        seeker.AttachDuel(playback);
+
+        var selfEntry = headReport.CombatStats.Entries.Single(e => e.UnitKey == "player");
+        var allyEntry = headReport.CombatStats.Entries.Single(e => e.UnitKey == "ally:0");
+        Assert.Equal(170, selfEntry.DamageDealtPhysical, 6);
+        Assert.Equal(0, selfEntry.DamageDealtSpell, 6);
+        Assert.Equal(15, selfEntry.HealingOther, 6);
+        Assert.True(selfEntry.DamageSources.ContainsKey("ability.self-strike"));
+        Assert.False(selfEntry.DamageSources.ContainsKey("ability.ally-slash"));
+        Assert.Equal("甲队首", allyEntry.DisplayName);
+        Assert.Equal(CombatStatUnitKind.Ally, allyEntry.Kind);
+        Assert.Equal(300, allyEntry.DamageDealtPhysical, 6);
+        Assert.Equal(80, allyEntry.DamageDealtSpell, 6);
+        Assert.Equal(25, allyEntry.HealingOther, 6);
+        Assert.Equal(300, allyEntry.DamageSources["ability.ally-slash"].Physical, 6);
+        Assert.Equal(25, allyEntry.HealingSources["item.ally-pill"], 6);
+
+        seeker.DetachDuel(duelId);
+        Assert.DoesNotContain(headReport.CombatStats.Entries, e => e.UnitKey == "ally:0");
+        var restoredSelf = headReport.CombatStats.Entries.Single(e => e.UnitKey == "player");
+        Assert.Equal(50, restoredSelf.DamageDealtPhysical, 9);
+        Assert.Equal(0, restoredSelf.HealingOther, 9);
+        Assert.False(restoredSelf.DamageSources.ContainsKey("ability.self-strike"));
+        Assert.Empty(restoredSelf.HealingSources);
+    }
+
+    /// <summary>CombatUnitStatDocument 的伤害/治疗来源明细不变量在存档恢复、斗法回放与组队结算三处边界统一拦截非法数据。</summary>
+    [Fact]
+    public void CombatUnitStatDocument_SourceInvariants_EnforcedAcrossAllBoundaries()
+    {
+        var catalog = CreateCatalog();
+        var (player, _) = PreparePendingSeeker(catalog, "校验修");
+        var validUnit = new CombatUnitStatDocument(
+            "player", CombatStatUnitKind.Self, "校验修",
+            10, 0, 0, 0, 0, 0, 0, 5,
+            DamageSources: [new CombatDamageSourceDocument("ability.slash", 10, 0, 0)],
+            HealingSources: [new CombatHealingSourceDocument("trait.xueqihuadun", 5)]);
+        Assert.True(CombatUnitStatDocument.IsValid(validUnit));
+
+        CombatUnitStatDocument[] invalidCases =
+        [
+            validUnit with { DamageSources = [new CombatDamageSourceDocument("", 10, 0, 0)] },
+            validUnit with { DamageSources = [new CombatDamageSourceDocument(new string('a', 129), 10, 0, 0)] },
+            validUnit with { DamageSources = [new CombatDamageSourceDocument("ability.slash", -1, 0, 0)] },
+            validUnit with { DamageSources = [new CombatDamageSourceDocument("ability.slash", double.NaN, 0, 0)] },
+            validUnit with { DamageSources = Enumerable.Range(0, 257).Select(i => new CombatDamageSourceDocument($"s.{i}", 1, 0, 0)).ToArray() },
+            validUnit with { HealingSources = [new CombatHealingSourceDocument("", 5)] },
+            validUnit with { HealingSources = [new CombatHealingSourceDocument("trait.x", double.PositiveInfinity)] },
+            validUnit with { HealingSources = [new CombatHealingSourceDocument("trait.x", -0.1)] },
+            validUnit with { HealingSources = Enumerable.Range(0, 257).Select(i => new CombatHealingSourceDocument($"h.{i}", 1)).ToArray() }
+        ];
+
+        var mirrorA = player.BuildDuelMirror(catalog);
+        var mirrorB = player.BuildDuelMirror(catalog) with { PlayerId = PlayerId.New(), DisplayName = "对手" };
+        var script = DuelScriptEngine.Resolve(mirrorA, mirrorB, 1, catalog.Duel);
+        var basePlayback = DuelPlaybackState.ForViewer(script, Guid.NewGuid().ToString("N"), mirrorA, mirrorB, true);
+        Assert.True(basePlayback.IsValid);
+
+        player.Duel.GetOrCreateReport(player.Actions[0].Id, "combat.test", "讨伐", NowUnix());
+        var baseState = player.ExportState();
+        foreach (var bad in invalidCases)
+        {
+            Assert.False(CombatUnitStatDocument.IsValid(bad));
+            Assert.False((basePlayback with { ViewerStats = [bad] }).IsValid);
+
+            var badDuel = baseState.Duel with
+            {
+                CurrentReport = baseState.Duel.CurrentReport! with
+                {
+                    Combatants = [bad]
+                }
+            };
+            Assert.Throws<DomainException>(() => PlayerAggregate.Restore(baseState with { Duel = badDuel }));
+
+            var badSettlement = new ActionParticipationMemberSettlement(
+                "sess-1", 1, player.PlayerId, Baseline, Baseline.AddSeconds(1),
+                100, 100, 0, PlayerCombatSkillState.Empty, PlayerCombatBuffState.Empty,
+                new CombatExpeditionState("encounter.test", CombatExpeditionPhase.Search, 0, 1, 1L, 0, 100, 100, 0, 0, 0, CombatOutcome.Running),
+                1, 0, [], [], [], [bad]);
+            Assert.Throws<DomainException>(() => player.ApplyActionParticipationSettlement(badSettlement, catalog));
+        }
+    }
+
     private static double NowUnix() => Baseline.ToUnixTimeMilliseconds() / 1000d;
 
     private static (PlayerAggregate Player, Guid PlayerId) PreparePendingSeeker(GameDataCatalog catalog, string name)

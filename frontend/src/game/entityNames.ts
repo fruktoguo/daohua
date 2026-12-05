@@ -71,7 +71,11 @@ export type EntityNameKind = keyof typeof UNKNOWN_NAME_KEYS
 /** 根据实体类别与 ID 推导对应的标准 i18n 名称词条键 */
 /** 剥离 perCaster 叠层策略在运行态追加的 `:<casterId>` 实例后缀（保留 `ability-buff:<abilityId>` 前缀） */
 export function stripPerCasterBuffSuffix(id: string): string {
-  if (!id || id.startsWith('ability-buff:')) return id
+  if (!id) return id
+  if (id.startsWith('ability-buff:')) {
+    const secondColon = id.indexOf(':', 13)
+    return secondColon > 13 ? id.slice(0, secondColon) : id
+  }
   const colonIndex = id.indexOf(':')
   return colonIndex > 0 ? id.slice(0, colonIndex) : id
 }

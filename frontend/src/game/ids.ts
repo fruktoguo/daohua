@@ -2122,7 +2122,7 @@ const DEFAULT_EQUIPMENT_DEFINITIONS: Record<string, Partial<CombatEquipmentDefin
     tier: 1,
     level: 1,
     baseStatRatios: { physicalArmor: 0.08, spellResistance: 0.02 },
-    flatStats: { maxHitpoints: 6, physicalArmor: 4, spellResistance: 2, physicalDamageReductionPoints: 2, threatBonusPoints: 10 },
+    flatStats: { maxHitpoints: 6, physicalArmor: 4, spellResistance: 2, damageAbsorptionPoints: 2, threatBonusPoints: 100 },
   },
   'equipment.baina-armor': {
     equipmentId: 'equipment.baina-armor',
@@ -2131,7 +2131,7 @@ const DEFAULT_EQUIPMENT_DEFINITIONS: Record<string, Partial<CombatEquipmentDefin
     tier: 1,
     level: 1,
     baseStatRatios: { physicalArmor: 0.16, spellResistance: 0.04 },
-    flatStats: { maxHitpoints: 10, physicalArmor: 8, spellResistance: 2, physicalDamageReductionPoints: 2, threatBonusPoints: 15 },
+    flatStats: { maxHitpoints: 10, physicalArmor: 8, spellResistance: 2, damageAbsorptionPoints: 2, threatBonusPoints: 150 },
   },
   'equipment.zhakou-pants': {
     equipmentId: 'equipment.zhakou-pants',
@@ -2140,7 +2140,7 @@ const DEFAULT_EQUIPMENT_DEFINITIONS: Record<string, Partial<CombatEquipmentDefin
     tier: 1,
     level: 1,
     baseStatRatios: { physicalArmor: 0.08, spellResistance: 0.02 },
-    flatStats: { physicalArmor: 5, spellResistance: 1, maxHitpoints: 6, physicalDamageReductionPoints: 2, threatBonusPoints: 10 },
+    flatStats: { physicalArmor: 5, spellResistance: 1, maxHitpoints: 6, damageAbsorptionPoints: 2, threatBonusPoints: 100 },
   },
   'equipment.jinfeng-scarf': {
     equipmentId: 'equipment.jinfeng-scarf',
@@ -2230,7 +2230,7 @@ const DEFAULT_EQUIPMENT_DEFINITIONS: Record<string, Partial<CombatEquipmentDefin
     tier: 1,
     level: 1,
     baseStatRatios: { physicalArmor: 0.06, spellResistance: 0.06 },
-    flatStats: { maxHitpoints: 10, physicalDamageReductionPoints: 4 },
+    flatStats: { maxHitpoints: 10, damageAbsorptionPoints: 4 },
   },
   'equipment.ganlu-flask': {
     equipmentId: 'equipment.ganlu-flask',
@@ -2301,7 +2301,7 @@ const DEFAULT_EQUIPMENT_DEFINITIONS: Record<string, Partial<CombatEquipmentDefin
     tier: 2,
     level: 18,
     baseStatRatios: { physicalArmor: 0.1, spellResistance: 0.1 },
-    flatStats: { maxHitpoints: 17, physicalDamageReductionPoints: 6 },
+    flatStats: { maxHitpoints: 17, damageAbsorptionPoints: 6 },
   },
   'equipment.huichun-bell': {
     equipmentId: 'equipment.huichun-bell',
@@ -2318,7 +2318,7 @@ const DEFAULT_EQUIPMENT_DEFINITIONS: Record<string, Partial<CombatEquipmentDefin
     tier: 2,
     level: 18,
     baseStatRatios: { physicalArmor: 0.14, spellResistance: 0.04 },
-    flatStats: { maxHitpoints: 9, physicalArmor: 6, spellResistance: 4, physicalDamageReductionPoints: 2, threatBonusPoints: 15 },
+    flatStats: { maxHitpoints: 9, physicalArmor: 6, spellResistance: 4, damageAbsorptionPoints: 2, threatBonusPoints: 150 },
   },
   'equipment.yulin-armor': {
     equipmentId: 'equipment.yulin-armor',
@@ -2327,7 +2327,7 @@ const DEFAULT_EQUIPMENT_DEFINITIONS: Record<string, Partial<CombatEquipmentDefin
     tier: 2,
     level: 18,
     baseStatRatios: { physicalArmor: 0.26, spellResistance: 0.06 },
-    flatStats: { maxHitpoints: 16, physicalArmor: 12, spellResistance: 4, physicalDamageReductionPoints: 2, threatBonusPoints: 20 },
+    flatStats: { maxHitpoints: 16, physicalArmor: 12, spellResistance: 4, damageAbsorptionPoints: 2, threatBonusPoints: 200 },
   },
   'equipment.tazhen-greaves': {
     equipmentId: 'equipment.tazhen-greaves',
@@ -2336,7 +2336,7 @@ const DEFAULT_EQUIPMENT_DEFINITIONS: Record<string, Partial<CombatEquipmentDefin
     tier: 2,
     level: 18,
     baseStatRatios: { physicalArmor: 0.14, spellResistance: 0.04 },
-    flatStats: { physicalArmor: 7, spellResistance: 3, maxHitpoints: 9, physicalDamageReductionPoints: 2, threatBonusPoints: 15 },
+    flatStats: { physicalArmor: 7, spellResistance: 3, maxHitpoints: 9, damageAbsorptionPoints: 2, threatBonusPoints: 150 },
   },
   'equipment.zhanfeng-scarf': {
     equipmentId: 'equipment.zhanfeng-scarf',

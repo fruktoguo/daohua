@@ -112,6 +112,37 @@ public sealed class CombatUnitStatEntry
         _healingSources.TryGetValue(sourceKey, out var existing);
         _healingSources[sourceKey] = existing + amount;
     }
+
+    internal void SubtractDamageSource(string sourceKey, double physical, double spell, double trueDamage)
+    {
+        if (sourceKey.Length == 0 || !_damageSources.TryGetValue(sourceKey, out var tally)) return;
+        tally.Physical = SubtractClamped(tally.Physical, physical);
+        tally.Spell = SubtractClamped(tally.Spell, spell);
+        tally.TrueDamage = SubtractClamped(tally.TrueDamage, trueDamage);
+        if (tally.Physical <= 0 && tally.Spell <= 0 && tally.TrueDamage <= 0)
+            _damageSources.Remove(sourceKey);
+    }
+
+    internal void SubtractHealingSource(string sourceKey, double amount)
+    {
+        if (sourceKey.Length == 0 || !_healingSources.TryGetValue(sourceKey, out var existing)) return;
+        var next = SubtractClamped(existing, amount);
+        if (next <= 0) _healingSources.Remove(sourceKey);
+        else _healingSources[sourceKey] = next;
+    }
+
+    internal bool IsAllZero =>
+        DamageDealtPhysical <= 0 && DamageDealtSpell <= 0 && DamageDealtTrue <= 0
+        && DamageTakenTrue <= 0 && DamageTakenPhysical <= 0 && DamageTakenSpell <= 0
+        && DamageMitigatedPhysical <= 0 && DamageMitigatedSpell <= 0
+        && HealingRegen <= 0 && HealingOther <= 0
+        && _damageSources.Count == 0 && _healingSources.Count == 0;
+
+    internal static double SubtractClamped(double current, double delta)
+    {
+        var next = current - delta;
+        return next <= 1e-9 ? 0 : next;
+    }
 }
 
 /// <summary>单个统计单位累计行的可持久化文档形态；随行动账本报表落库并下发。</summary>
@@ -132,7 +163,73 @@ public sealed record CombatUnitStatDocument(
     /// <summary>输出侧伤害来源明细（additive 可缺省；空或无来源细分的旧行缺省为 null）。</summary>
     IReadOnlyList<CombatDamageSourceDocument>? DamageSources = null,
     /// <summary>治疗来源明细（additive 可缺省，仅非自动回复治疗）。</summary>
-    IReadOnlyList<CombatHealingSourceDocument>? HealingSources = null);
+    IReadOnlyList<CombatHealingSourceDocument>? HealingSources = null)
+{
+    /// <summary>单单位来源明细条目上限（防止异常载荷撑大持久化分段）。</summary>
+    public const int MaxSourcesPerUnit = 256;
+
+    /// <summary>校验单个统计单位文档及其伤害/治疗来源明细不变量。</summary>
+    public static bool IsValid(CombatUnitStatDocument? unit)
+    {
+        if (unit is null
+            || string.IsNullOrWhiteSpace(unit.UnitKey) || unit.UnitKey.Length > 128
+            || !Enum.IsDefined(unit.Kind)
+            || (unit.DisplayName?.Length ?? 0) > 128
+            || !IsNonNegativeFinite(unit.DamageDealtPhysical)
+            || !IsNonNegativeFinite(unit.DamageDealtSpell)
+            || !IsNonNegativeFinite(unit.DamageTakenPhysical)
+            || !IsNonNegativeFinite(unit.DamageTakenSpell)
+            || !IsNonNegativeFinite(unit.DamageMitigatedPhysical)
+            || !IsNonNegativeFinite(unit.DamageMitigatedSpell)
+            || !IsNonNegativeFinite(unit.HealingRegen)
+            || !IsNonNegativeFinite(unit.HealingOther)
+            || !IsNonNegativeFinite(unit.DamageDealtTrue)
+            || !IsNonNegativeFinite(unit.DamageTakenTrue))
+            return false;
+
+        if (unit.DamageSources is { } damageSources)
+        {
+            if (damageSources.Count > MaxSourcesPerUnit) return false;
+            for (var i = 0; i < damageSources.Count; i++)
+            {
+                var source = damageSources[i];
+                if (source is null
+                    || string.IsNullOrWhiteSpace(source.SourceKey) || source.SourceKey.Length > 128
+                    || !IsNonNegativeFinite(source.Physical)
+                    || !IsNonNegativeFinite(source.Spell)
+                    || !IsNonNegativeFinite(source.TrueDamage))
+                    return false;
+            }
+        }
+
+        if (unit.HealingSources is { } healingSources)
+        {
+            if (healingSources.Count > MaxSourcesPerUnit) return false;
+            for (var i = 0; i < healingSources.Count; i++)
+            {
+                var source = healingSources[i];
+                if (source is null
+                    || string.IsNullOrWhiteSpace(source.SourceKey) || source.SourceKey.Length > 128
+                    || !IsNonNegativeFinite(source.Amount))
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>校验统计单位文档列表不变量（null 视为空缺省合法；非空时校验行数上限与逐行合法性）。</summary>
+    public static bool IsValidList(IReadOnlyList<CombatUnitStatDocument>? units, int maxCount = 64)
+    {
+        if (units is null) return true;
+        if (units.Count > maxCount) return false;
+        for (var i = 0; i < units.Count; i++)
+            if (!IsValid(units[i])) return false;
+        return true;
+    }
+
+    private static bool IsNonNegativeFinite(double value) => double.IsFinite(value) && value >= 0;
+}
 
 /// <summary>
 /// 行动级战斗单位统计簿：挂在行动实例账本（PlayerBattleReport.CombatStats）上随 duel 分段持久化，
@@ -238,10 +335,17 @@ public sealed class CombatUnitStatsBook
         Dirty = true;
     }
 
-    /// <summary>斗法本方结算并入：把本方单位统计折算到本机 player 行（对方队伍数据不入账）。</summary>
+    /// <summary>斗法本方结算并入：按单位键分流并入本机 player 或盟友 ally:{i} 行（对方队伍数据不入账）。</summary>
     public void MergeSelf(string displayName, CombatUnitStatDocument stats)
+        => MergeUnit(displayName, stats);
+
+    /// <summary>按单位键分流并入统计行：player 使用本机道号，其余单位（如多方斗法队友 ally:{i}）独立保留原键与展示名。</summary>
+    public void MergeUnit(string selfDisplayName, CombatUnitStatDocument stats)
     {
-        var entry = Register("player", displayName);
+        var isSelf = string.IsNullOrEmpty(stats.UnitKey) || stats.UnitKey == "player";
+        var entry = isSelf
+            ? Register("player", selfDisplayName, CombatStatUnitKind.Self)
+            : Register(stats.UnitKey, stats.DisplayName, stats.Kind);
         entry.DamageDealtPhysical += stats.DamageDealtPhysical;
         entry.DamageDealtSpell += stats.DamageDealtSpell;
         entry.DamageDealtTrue += stats.DamageDealtTrue;
@@ -262,6 +366,36 @@ public sealed class CombatUnitStatsBook
         if (stats.HealingSources is { } healingSources)
             foreach (var source in healingSources)
                 entry.AddHealingSource(source.SourceKey, source.Amount);
+        Dirty = true;
+    }
+
+    /// <summary>回滚一次 <see cref="MergeUnit"/> 写入（供撮合中断但经持久化恢复后的兜底冲正）。</summary>
+    public void UnmergeUnit(CombatUnitStatDocument stats)
+    {
+        var key = string.IsNullOrEmpty(stats.UnitKey) ? "player" : stats.UnitKey;
+        if (!_byKey.TryGetValue(key, out var entry)) return;
+        entry.DamageDealtPhysical = CombatUnitStatEntry.SubtractClamped(entry.DamageDealtPhysical, stats.DamageDealtPhysical);
+        entry.DamageDealtSpell = CombatUnitStatEntry.SubtractClamped(entry.DamageDealtSpell, stats.DamageDealtSpell);
+        entry.DamageDealtTrue = CombatUnitStatEntry.SubtractClamped(entry.DamageDealtTrue, stats.DamageDealtTrue);
+        entry.DamageTakenTrue = CombatUnitStatEntry.SubtractClamped(entry.DamageTakenTrue, stats.DamageTakenTrue);
+        entry.DamageTakenPhysical = CombatUnitStatEntry.SubtractClamped(entry.DamageTakenPhysical, stats.DamageTakenPhysical);
+        entry.DamageTakenSpell = CombatUnitStatEntry.SubtractClamped(entry.DamageTakenSpell, stats.DamageTakenSpell);
+        entry.DamageMitigatedPhysical = CombatUnitStatEntry.SubtractClamped(entry.DamageMitigatedPhysical, stats.DamageMitigatedPhysical);
+        entry.DamageMitigatedSpell = CombatUnitStatEntry.SubtractClamped(entry.DamageMitigatedSpell, stats.DamageMitigatedSpell);
+        entry.HealingRegen = CombatUnitStatEntry.SubtractClamped(entry.HealingRegen, stats.HealingRegen);
+        entry.HealingOther = CombatUnitStatEntry.SubtractClamped(entry.HealingOther, stats.HealingOther);
+        if (stats.DamageSources is { } damageSources)
+            foreach (var source in damageSources)
+                entry.SubtractDamageSource(source.SourceKey, source.Physical, source.Spell, source.TrueDamage);
+        if (stats.HealingSources is { } healingSources)
+            foreach (var source in healingSources)
+                entry.SubtractHealingSource(source.SourceKey, source.Amount);
+        if (entry.IsAllZero)
+        {
+            _byKey.Remove(key);
+            _entries.Remove(entry);
+        }
+        Dirty = true;
     }
 
     /// <summary>清空全部行（行动归档即弃与账本 rollover 用）。</summary>
@@ -276,7 +410,7 @@ public sealed class CombatUnitStatsBook
     /// <summary>从持久化文档恢复一行（账本恢复路径专用，覆盖式写值）。</summary>
     internal void Import(CombatUnitStatDocument document)
     {
-        var entry = Register(document.UnitKey, document.DisplayName);
+        var entry = Register(document.UnitKey, document.DisplayName, document.Kind);
         entry.DamageDealtPhysical = document.DamageDealtPhysical;
         entry.DamageDealtSpell = document.DamageDealtSpell;
         entry.DamageDealtTrue = document.DamageDealtTrue;

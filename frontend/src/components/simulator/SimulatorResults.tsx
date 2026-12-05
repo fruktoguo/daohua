@@ -14,7 +14,7 @@ type SimulatorNodeEnvironmentDto = SimulatorEnvironmentDto['nodes'][number]
 import {
   findCombatantInCatalog, resolveCatalogItemMetadata,
 } from '../../game/ids'
-import { isExternalLocaleActive, localeColon, localeParens, resolveAssetName, resolveLocalizedEntityName } from '../../game/entityNames'
+import { isExternalLocaleActive, localeColon, localeParens, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from '../../game/entityNames'
 import { formatNumber } from '../../game/format'
 import { SourceReferenceView } from '../CombatStatsPanel'
 import { getDungeonDifficultyMeta } from '../../game/dungeonRules'
@@ -351,7 +351,7 @@ export const SimulatorResults = memo(function SimulatorResults({
   const unitDisplayName = useCallback((u: SimulatorCombatUnitStatDto) =>
     u.unitKey.startsWith('monster:') || u.unitKey.startsWith('enemy.')
       ? enemyName(u.unitKey, u.displayName)
-      : (u.displayName || enemyName(u.unitKey)), [enemyName])
+      : resolveEntityName(t, 'character', u.unitKey, u.displayName), [enemyName, t])
 
   const abilityName = useCallback((id: string | null) =>
     id
@@ -559,7 +559,7 @@ export const SimulatorResults = memo(function SimulatorResults({
     unit: SimulatorCombatUnitStatDto,
     mode: 'dealt' | 'taken',
   ) => {
-    const unitLabel = unit.displayName || enemyName(unit.unitKey)
+    const unitLabel = unitDisplayName(unit)
     const breakdown = mode === 'dealt' ? unit.damageDealtByElement : unit.damageTakenByElement
     const phys = mode === 'dealt' ? unit.damageDealtPhysical : unit.damageTakenPhysical
     const spell = mode === 'dealt' ? unit.damageDealtSpell : unit.damageTakenSpell

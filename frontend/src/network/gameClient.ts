@@ -357,6 +357,7 @@ export class GameClient {
       this.socket = null
       this.clearFirstSnapshotTimer()
       this.stopHeartbeat()
+      this.stopMarketStatsSync()
       this.clearPendingRequests()
       this.awaitingReconnectRequests.clear()
       useSocialStore.getState().reset()

@@ -292,3 +292,22 @@
 - **唯一推荐方案**：
   - 从 `PlayerCardAutoUseSlotDto`（`Contracts.cs` 与 `protocol.ts`）移除 `Quantity` 与 `OfflineReserveQuantity`，删除 `SocialRuntime.cs:567-577` 的余额与离线储备查库聚合逻辑，并同步清理 `social.zh.ts`、`template.csv`、`en-US.csv` 中 `social.card.{availableQuantity,offlineReserveQuantity,offlineReserveHint}` 3 条未引用词条。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 16. `[GA-PEND-016]` 全仓装备 `physicalDamageReductionPoints` 批量改为 `damageAbsorptionPoints` 后，「奇门星罗袍」词条叠加失衡且总纲第 04 篇设计真源未同步
+
+- **首次检出轮次**：2026-12-06 第 15 轮
+- **类别**：装备数值平衡 / 配表与总纲设计真源一致性裁定
+- **精确位置**：
+  - `config/game-data/equipment/armors.json:833-854`（`equipment.qimen-robe`「奇门星罗袍」）
+  - `docs/design/总纲/04-装备标准化预算与锻造升阶体系.md:7, 27, 64-65`（重甲物理防御套与精铁盾等仍记载为物理伤害减免 `physicalDamageReductionPoints`）
+- **现象与量化影响**：
+  - 提交 `9d7a51a2` 将全仓装备配表中的 `physicalDamageReductionPoints` 统一批量替换为全伤吸收 `damageAbsorptionPoints` 后：
+    1. `config/game-data/equipment/armors.json` 中的 `equipment.qimen-robe`「奇门星罗袍」（原本为双修均衡阵师袍，设计为物理减免 `2` + 法术减免 `2` 对称各减 2%）因原 `physicalDamageReductionPoints: 2` 被直接替换为全伤吸收 `damageAbsorptionPoints: 2` 且保留了原有的 `spellDamageReductionPoints: 2`，导致实际结算变成**物理减免 2% + 法术有效减免约 4%（2 点全伤吸收 + 2 点术法减免）**，偏离同阶防具对称预算；
+    2. `docs/design/总纲/04-装备标准化预算与锻造升阶体系.md`（§4.1、§4.3、§4.5）仍记载物理防御/生存套每件附带 `+2% 物理伤害减免（physicalDamageReductionPoints: 2）` 及精铁盾/赤铜盾为「物减」，与当前线上配表全伤吸收口径不一致。
+- **需二次确认原因**：
+  - 修改 `config/game-data/equipment/armors.json` 会改变线上玩家穿戴「奇门星罗袍」的实际法术减伤数值并更新 `GameDataCatalog` 指纹，且需确认重甲/盾牌全伤吸收改动是否为正式定稿以同步修订总纲真源。
+- **唯一推荐方案**：
+  - 移除 `config/game-data/equipment/armors.json` 中 `equipment.qimen-robe` 多余的 `"spellDamageReductionPoints": 2`（仅保留 `"damageAbsorptionPoints": 2` 实现物法对称各吸收 2%，并同步刷新模拟器黄金目录 `simulatorCatalog.json`），同时将 `docs/design/总纲/04-装备标准化预算与锻造升阶体系.md` 中的装备 `physicalDamageReductionPoints` /「物减」统一更新为全伤吸收 `damageAbsorptionPoints`。
+- **用户裁定批注**：`[待决定]`

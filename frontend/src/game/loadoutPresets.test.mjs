@@ -119,5 +119,23 @@ describe('loadoutPresets', () => {
     const after = { ...before, abilityTriggers: { [id]: [{ ...rule, abilityId: 'ability.gangqi-huti' }] } }
     assert.equal(arePresetConfigsEqual(before, after), false)
     assert.equal(areTriggerListsEqual(before.abilityTriggers[id], after.abilityTriggers[id]), false)
+
+    // 依赖别名、布尔比较器阈值与缺省 null/undefined 在 canonicalConfig 中同样视为等价
+    const aliasBefore = {
+      equipment: [],
+      abilitySlots: [null, id],
+      traitIds: [],
+      autoUseSlots: [],
+      abilityTriggers: {
+        [id]: [{ dependency: 'target', condition: 'is-boss', comparator: 'is-active', value: 1 }],
+      },
+    }
+    const aliasAfter = {
+      ...aliasBefore,
+      abilityTriggers: {
+        [id]: [{ dependency: 'target-enemy', condition: 'is-boss', comparator: 'is-active', value: 0, buffId: null, abilityId: null }],
+      },
+    }
+    assert.equal(arePresetConfigsEqual(aliasBefore, aliasAfter), true)
   })
 })

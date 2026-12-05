@@ -35,7 +35,7 @@ const { outputFiles: [bundle] } = await build({
 const compiled = { exports: {} }
 new Function('require', 'module', 'exports', bundle.text)(createRequire(import.meta.url), compiled, compiled.exports)
 const {
-  useAccountStore, useGameStore, useSocialStore, useMailStore, useCheckinStore, useAvatarStore,
+  useAccountStore, useGameStore, shallowEqualTriggerMap, useSocialStore, useMailStore, useCheckinStore, useAvatarStore,
   fetchGameCatalog, getCatalogFingerprint, gameClient, WireMessageType: Wire, createRequestId, encodeJsonEnvelope, decodeEnvelope,
   setSessionAccount, getSessionAccount, getSessionGeneration, SNAPSHOT_SCHEMA_VERSION, decodePlayerSnapshotDto,
 } = compiled.exports
@@ -630,4 +630,57 @@ test('检测到服务端非 Snapshot 序号跳号断层时主动关闭连接触�
     changedSections: {},
   })
   assert.equal(socket.readyState, 3)
+})
+
+test('shallowEqualTriggerMap 与快照合并：仅修改 casting-ability 的 abilityId 时不被误判相等吞没', async () => {
+  const baseRule = {
+    dependency: 'target-enemy',
+    condition: 'casting-ability',
+    comparator: 'is-active',
+    value: 0,
+    buffId: null,
+    abilityId: 'ability.tiangang-duanyue',
+  }
+  const nextRule = {
+    ...baseRule,
+    abilityId: 'ability.gangqi-huti',
+  }
+  assert.equal(
+    shallowEqualTriggerMap(
+      { 'ability.slash': [baseRule] },
+      { 'ability.slash': [{ ...baseRule }] },
+    ),
+    true,
+  )
+  assert.equal(
+    shallowEqualTriggerMap(
+      { 'ability.slash': [baseRule] },
+      { 'ability.slash': [nextRule] },
+    ),
+    false,
+  )
+
+  const pid = account('a').playerId
+  const initialSnap = await decodePlayerSnapshotDto(snapshot(pid, 10))
+  initialSnap.combat = {
+    ...initialSnap.combat,
+    abilityTriggers: { 'ability.slash': [baseRule] },
+  }
+  useGameStore.getState().applySnapshot(initialSnap)
+  assert.equal(
+    useGameStore.getState().combat?.abilityTriggers?.['ability.slash']?.[0]?.abilityId,
+    'ability.tiangang-duanyue',
+  )
+
+  useGameStore.getState().applyPatch({
+    stateVersion: 11,
+    combat: {
+      ...initialSnap.combat,
+      abilityTriggers: { 'ability.slash': [nextRule] },
+    },
+  })
+  assert.equal(
+    useGameStore.getState().combat?.abilityTriggers?.['ability.slash']?.[0]?.abilityId,
+    'ability.gangqi-huti',
+  )
 })

@@ -8,7 +8,7 @@ import { COMBAT_ABILITY_SLOT_COUNT, useGameStore } from '../game/gameStore'
 import { AUTO_USE_BARS, AUTO_USE_BAR_SLOT_COUNT, autoUseBarLabel, getOccupiedEquipmentCounts, learnedAbilityLevel, parseEnhancementVariant, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { arePresetConfigsEqual, areTriggerListsEqual, captureCurrentLoadoutPresetConfig, configForSave } from '../game/loadoutPresets'
 import { selectPartyLoadoutLocked, useSocialStore } from '../game/socialStore'
-import type { AutoUseBarType, CombatTrigger, EquipmentSlot, LoadoutPreset, LoadoutPresetAutoUse, LoadoutPresetConfig, QueueEntry } from '../game/types'
+import type { AutoUseBarType, CombatTrigger, EquipmentSlot, InventoryItem, LoadoutPreset, LoadoutPresetAutoUse, LoadoutPresetConfig, QueueEntry } from '../game/types'
 import { useT } from '../i18n'
 import { gameClient } from '../network/gameClient'
 import { createRequestId } from '../network/protocol'
@@ -29,6 +29,7 @@ import { TraitSelectionList } from './TraitSelectionList'
 const EMPTY_PRESETS: readonly LoadoutPreset[] = []
 const EMPTY_TRAITS: readonly string[] = []
 const EMPTY_QUEUE_ENTRIES: readonly QueueEntry[] = []
+const EMPTY_INVENTORY: readonly InventoryItem[] = []
 const GEAR_LABELS = {
   weapon: 'slotWeapon', 'off-hand': 'slotOffHand', head: 'slotHead', armor: 'slotArmor', legs: 'slotLegs',
   trinket: 'slotTrinket', ring: 'slotTrinket', neck: 'slotTrinket', talisman: 'slotTrinket',
@@ -171,7 +172,6 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
   const equipment = useGameStore(state => state.equipment)
   const items = useGameStore(state => state.items)
   const abilities = useGameStore(state => state.abilities)
-  const inventory = useGameStore(state => state.inventory)
   const unlockedTraits = useGameStore(state => state.stats.unlockedTraits)
   const realm = useGameStore(state => state.stats.realmLevel)
   const locked = useSocialStore(selectPartyLoadoutLocked)
@@ -182,6 +182,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
       ...current, config: typeof change === 'function' ? change(current.config ?? preset.config) : change,
     }))
   const [target, setTarget] = useState<Target | null>(null)
+  const inventory = useGameStore(state => (target !== null ? state.inventory : EMPTY_INVENTORY))
   const entries = useGameStore(state => target?.kind === 'equipment' ? state.queue.entries : EMPTY_QUEUE_ENTRIES)
   const [editingTrigger, setEditingTrigger] = useState<string | null>(null)
   const [bar, setBar] = useState<AutoUseBarType>('combat')
@@ -198,14 +199,6 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
     inventory.forEach(row => map.set(row.itemId, (map.get(row.itemId) ?? 0) + row.amount))
     return map
   }, [inventory])
-  const variantAmountByKey = useMemo(() => {
-    const map = new Map<string, number>()
-    inventory.forEach(row => {
-      const key = `${row.itemId}#${parseEnhancementVariant(row.variant)}`
-      map.set(key, (map.get(key) ?? 0) + row.amount)
-    })
-    return map
-  }, [inventory])
   const hasUnsavedChanges = useMemo(
     () => name.trim() !== preset.name || (editor.config !== null && !arePresetConfigsEqual(editor.config, preset.config)),
     [name, preset.name, editor.config, preset.config],
@@ -214,6 +207,11 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
     if (busy) return
     closePicker()
     const liveState = useGameStore.getState()
+    const liveVariantAmountByKey = new Map<string, number>()
+    liveState.inventory.forEach(row => {
+      const key = `${row.itemId}#${parseEnhancementVariant(row.variant)}`
+      liveVariantAmountByKey.set(key, (liveVariantAmountByKey.get(key) ?? 0) + row.amount)
+    })
     const lockedCounts = getOccupiedEquipmentCounts(undefined, liveState.queue.entries)
     const captured = captureCurrentLoadoutPresetConfig({
       combat: liveState.combat,
@@ -223,7 +221,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
       abilitySlotCount: COMBAT_ABILITY_SLOT_COUNT,
       availableEquipmentQuantity: (itemId, enhancementLevel) => {
         const key = `${itemId}#${enhancementLevel}`
-        return (variantAmountByKey.get(key) ?? 0) - (lockedCounts.get(key) ?? 0)
+        return (liveVariantAmountByKey.get(key) ?? 0) - (lockedCounts.get(key) ?? 0)
       },
     })
     setDraft(captured)

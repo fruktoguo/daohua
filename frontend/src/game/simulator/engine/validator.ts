@@ -142,8 +142,7 @@ export function validateTrigger(
   if (!comparatorValid) {
     throw new SimulatorValidationError('触发条件比对方式与类型不匹配。');
   }
-  const val = typeof t.value === 'number' ? t.value : 0;
-  if (!isBool && (!Number.isFinite(val) || val < 0)) {
+  if (!isBool && (typeof t.value !== 'number' || !Number.isFinite(t.value) || t.value < 0)) {
     throw new SimulatorValidationError('触发条件阈值无效。');
   }
   if (condition !== 'buff-stacks') return;
@@ -288,10 +287,11 @@ export function validateAbility(ability: AbilityJson): void {
     typeof ability.shieldMaxHpRatio === 'number' ? ability.shieldMaxHpRatio : 0;
   const hpCostRatio =
     typeof ability.hpCostMaxHpRatio === 'number' ? ability.hpCostMaxHpRatio : 0;
-  const channelingBuff =
-    ability.channelingAttackedBuff && typeof ability.channelingAttackedBuff === 'object'
-      ? (ability.channelingAttackedBuff as Record<string, unknown>)
-      : null;
+  const channelingBuffElements = collectAbilityBuffElements(
+    ability,
+    'channelingAttackedBuff',
+    'channelingAttackedBuffs',
+  );
   const hasEffect =
     ratio + flat + maxHpDamageRatio + shieldDamageRatio > 0 ||
     healing ||
@@ -327,7 +327,7 @@ export function validateAbility(ability: AbilityJson): void {
   for (const spec of buffElements) validateAbilityBuff(spec);
   for (const spec of onHitBuffElements) validateAbilityBuff(spec);
   for (const spec of selfBuffElements) validateAbilityBuff(spec);
-  if (channelingBuff) validateAbilityBuff(channelingBuff);
+  for (const spec of channelingBuffElements) validateAbilityBuff(spec);
   if (Array.isArray(ability.defaultTriggers)) {
     for (const trigger of ability.defaultTriggers) validateTrigger(trigger, null, null, true);
   }
@@ -595,9 +595,13 @@ export function validateMember(
     }
   }
   if (profile.consumableTriggers) {
-    for (const [k, v] of Object.entries(profile.consumableTriggers)) {
+    const entries = Object.entries(profile.consumableTriggers);
+    if (entries.length > 64) {
+      throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员消耗品触发条件最多配置 64 项。`);
+    }
+    for (const [k, v] of entries) {
       const item = gameData.items.get(k);
-      if (!item || item.category !== ItemCategories.Consumable) {
+      if (!item || item.category !== ItemCategories.Consumable || !item.consumable || item.consumable.durable) {
         throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员消耗品触发条件键无效。`);
       }
       validateTriggerList(v, gameData.triggerBuffIds, gameData.triggerCastingAbilityIds);

@@ -3,7 +3,7 @@ import { Modal } from '../Modal'
 import { Icon } from '../Icon'
 import { FloatingInfoCard, FloatingPopover } from '../FloatingPopover'
 import { localeParens, resolveLocalizedEntityName } from '../../game/entityNames'
-import { useT } from '../../i18n'
+import { hasTranslation, useT } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
 import { useSocialStore } from '../../game/socialStore'
 import {
@@ -299,10 +299,12 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     return source.map(d => {
       const meta = nodeMetaMap.get(d.nodeId)
       const storeDef = storeDungeonById.get(d.id)
+      const descKey = `game.dungeon.${d.id}.description`
+      const localizedDesc = hasTranslation(descKey) ? t(descKey) : undefined
       return {
         ...d,
         name: resolveLocalizedEntityName(t, 'dungeon', d.id, storeDef?.name, d.name),
-        description: storeDef?.description ?? d.description,
+        description: (localizedDesc && localizedDesc !== descKey ? localizedDesc : undefined) ?? storeDef?.description ?? d.description,
         nodeName: resolveLocalizedEntityName(t, 'location', d.nodeId, meta?.name),
         mapId: meta?.mapId ?? '',
         mapName: meta?.mapName ?? '',

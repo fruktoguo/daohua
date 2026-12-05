@@ -981,13 +981,20 @@ internal static partial class ActionExecutionRules
         if (allDead && snap.PlayerState is { } ps)
         {
             var healMult = PercentValue.Multiplier(attacker.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear);
-            var healed = ps.Shield > 0 && CombatTraitRules.ContainsTrait(attacker.Stats.Traits, CombatTraitRules.XueqihuadunTraitId)
-                ? Math.Min(player.Resources.MaxHitpoints, ps.Hitpoints + ps.Shield * healMult)
+            var capped = ps.Shield > 0 && CombatTraitRules.ContainsTrait(attacker.Stats.Traits, CombatTraitRules.XueqihuadunTraitId)
+                ? Math.Min(attacker.Stats.MaxHitpoints, ps.Hitpoints + ps.Shield * healMult)
                 : ps.Hitpoints;
-            if (healed > player.Resources.Hitpoints)
-                player.Resources.Hitpoints = healed;
-            nextPlayerHitpoints = healed;
-            nextPlayerState = ps with { Hitpoints = healed, Shield = 0 };
+            var shieldHeal = Math.Max(0, capped - ps.Hitpoints);
+            if (shieldHeal > 0 && player.Duel.ReportFor(action.Id) is { } rpt)
+            {
+                rpt.CombatStats.RecordHealing("player", player.DisplayName, false, shieldHeal, CombatTraitRules.XueqihuadunTraitId);
+                ActionReportBook.FlushCombatStats(player, action.Id);
+            }
+            var clamped = Math.Clamp(capped, 0, player.Resources.MaxHitpoints);
+            if (clamped > player.Resources.Hitpoints)
+                player.Resources.Hitpoints = clamped;
+            nextPlayerHitpoints = capped;
+            nextPlayerState = ps with { Hitpoints = capped, Shield = 0 };
         }
         action.Expedition = snap with
         {

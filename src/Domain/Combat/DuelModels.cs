@@ -236,14 +236,7 @@ public sealed record DuelPlaybackState(
         && double.IsFinite(OpponentManapoints) && OpponentManapoints >= 0
         && OpponentManapoints <= OpponentStats.MaxManapoints
         && double.IsFinite(EventCursor) && EventCursor >= 0 && EventCursor <= Events.Count
-        && (ViewerStats is null || (ViewerStats.Count <= 8 && ViewerStats.All(unit => unit is not null
-            && !string.IsNullOrWhiteSpace(unit.UnitKey) && unit.UnitKey.Length <= 128
-            && Enum.IsDefined(unit.Kind) && (unit.DisplayName?.Length ?? 0) <= 128
-            && new[] { unit.DamageDealtPhysical, unit.DamageDealtSpell,
-                unit.DamageTakenPhysical, unit.DamageTakenSpell,
-                unit.DamageMitigatedPhysical, unit.DamageMitigatedSpell,
-                unit.HealingRegen, unit.HealingOther, unit.DamageDealtTrue, unit.DamageTakenTrue }
-                .All(value => double.IsFinite(value) && value >= 0))))
+        && CombatUnitStatDocument.IsValidList(ViewerStats, maxCount: 8)
         && (OpponentSkills is null || (OpponentSkills.Count <= 16 && OpponentSkills.All(slot => slot is not null
             && (slot.AbilityId?.Length ?? 0) <= 128
             && double.IsFinite(slot.Level) && slot.Level >= 1)))

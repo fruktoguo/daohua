@@ -34,7 +34,9 @@ public sealed partial class PlayerAggregate
             || !double.IsFinite(settlement.RegenCarrySeconds) || settlement.RegenCarrySeconds < 0
             || settlement.RegenCarrySeconds >= 5
             || !double.IsFinite(settlement.CompletedRepeats) || settlement.CompletedRepeats < 0
-            || settlement.Expedition is not { IsValid: true } || settlement.CombatStats is null)
+            || settlement.Expedition is not { IsValid: true }
+            || settlement.CombatStats is null
+            || !CombatUnitStatDocument.IsValidList(settlement.CombatStats, maxCount: 64))
             throw new DomainException(DomainErrorCode.InvalidArgument, "会话成员结算无效。");
         if (_actions.Count == 0 || _actions[0].Participation is not { } binding
             || !string.Equals(binding.SessionId, settlement.SessionId, StringComparison.Ordinal))

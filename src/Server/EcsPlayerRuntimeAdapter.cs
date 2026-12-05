@@ -2592,7 +2592,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 var script = DuelScriptEngine.Resolve(initiatorMirror, defenderMirror, seed, gameData.Duel, gameData);
                 var duelIdText = duelId.ToString("N");
                 var initiatorAttached = AttachDuelOwned(seekerId, duelId,
-                    DuelPlaybackState.ForViewer(script, duelIdText, initiatorMirror, defenderMirror, viewerIsInitiator: true));
+                    DuelPlaybackState.ForViewer(script, duelIdText, initiatorMirror, defenderMirror, viewerIsInitiator: true),
+                    mergeViewerStats: false);
                 if (!initiatorAttached)
                 {
                     ecs.MutatePlayer(seekerId, aggregate => aggregate.ReleaseDuelReservation(duelId));
@@ -2601,13 +2602,16 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     continue;
                 }
                 var defenderAttached = AttachDuelOwned(picked.PlayerId, duelId,
-                    DuelPlaybackState.ForViewer(script, duelIdText, initiatorMirror, defenderMirror, viewerIsInitiator: false));
+                    DuelPlaybackState.ForViewer(script, duelIdText, initiatorMirror, defenderMirror, viewerIsInitiator: false),
+                    mergeViewerStats: false);
                 if (!defenderAttached)
                 {
                     ecs.MutatePlayer(picked.PlayerId, aggregate => aggregate.ReleaseDuelReservation(duelId));
                     ecs.MutatePlayer(seekerId, aggregate => aggregate.DetachDuel(duelId));
                     continue;
                 }
+                ecs.MutatePlayer(seekerId, aggregate => aggregate.CommitDuelViewerStats(duelId));
+                ecs.MutatePlayer(picked.PlayerId, aggregate => aggregate.CommitDuelViewerStats(duelId));
                 // 双方均挂载成功后同步退出候选池，防止同轮后续寻求者再次抽中已开战的发起方或应战方。
                 candidates.RemoveAll(candidate => candidate.PlayerId == seekerId || candidate.PlayerId == picked.PlayerId);
                 if (_activeDuels.Count > 4096) _activeDuels.Clear();
@@ -2636,13 +2640,13 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     }
 
     /// <summary>挂载斗法回放并推进版本（撮合挂载必须产生快照推送，同时拆毁被中断的 PVE 遭遇实体）；领域校验失败返回 false 供回滚。</summary>
-    private bool AttachDuelOwned(Guid playerId, Guid duelId, DuelPlaybackState playback)
+    private bool AttachDuelOwned(Guid playerId, Guid duelId, DuelPlaybackState playback, bool mergeViewerStats = true)
     {
         try
         {
             ecs.MutatePlayer(playerId, aggregate =>
             {
-                aggregate.AttachDuel(playback);
+                aggregate.AttachDuel(playback, mergeViewerStats);
                 aggregate.Touch(PlayerSectionKind.ActionQueue);
             }, destroyEncounters: true);
             return true;

@@ -46,7 +46,7 @@ const AttributeBuffTooltipCard = memo(function AttributeBuffTooltipCard({
   const remainingSeconds = useGameStore(state =>
     permanent ? 0 : Math.max(0, Math.ceil(buff.expiresAtUnixSeconds - state.serverTimeUnixSeconds)),
   )
-  const bonusItems = useMemo(() => extractBuffBonusItems(buff), [buff])
+  const bonusItems = useMemo(() => extractBuffBonusItems(buff), [buff, t])
   return (
     <FloatingInfoCard
       badge={t('combat.arena.buffStacks', { n: formatNumber(buff.stacks, { showDecimals: false }) })}

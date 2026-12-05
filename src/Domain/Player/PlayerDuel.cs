@@ -302,6 +302,8 @@ public sealed class PlayerDuelState
     private string? _activeDuelId;
     private PlayerBattleReport _offlineReport = new() { ReportId = "offline" };
     private PlayerBattleReport _dailyReport = new() { ReportId = "daily" };
+    internal (string DuelId, Guid ActionId, CombatUnitStatDocument[] Snapshot)? PendingStatsRollback { get; set; }
+    internal string? MergedViewerStatsDuelId { get; set; }
 
     /// <summary>斗法遭遇计数；大于 0 时下次进入战斗尝试撮合。</summary>
     public double EncounterCharges
@@ -563,7 +565,7 @@ public sealed partial class PlayerAggregate
     /// 挂载斗法回放：发起方从 DuelPending、应战方从活跃非倒地的 Combat/Search/DuelPending 相位进入斗法。
     /// 双方气血灵力重置为满，显式清除所有 PVE 战斗残留字段（倒地复活截止点/单位快照/盟友）并校验不变量。
     /// </summary>
-    public void AttachDuel(DuelPlaybackState playback)
+    public void AttachDuel(DuelPlaybackState playback, bool mergeViewerStats = true)
     {
         ArgumentNullException.ThrowIfNull(playback);
         if (!playback.IsValid || !CanEnterDuelFromCurrentExpedition()
@@ -600,16 +602,48 @@ public sealed partial class PlayerAggregate
             throw new DomainException(DomainErrorCode.InvariantViolation, "斗法挂载时远征状态无效。");
         _actions[0].Expedition = updated;
         _actions[0].ProgressSeconds = 0;
-        // 斗法本方战斗统计并入队首行动账本（对方队伍数据不入账）；剧本结算在撮合时已锁定。
-        if (playback.ViewerStats is { Count: > 0 } viewerStats
-            && Duel.ReportFor(_actions[0].Id) is { } headReport)
+        if (mergeViewerStats)
         {
-            foreach (var unit in viewerStats) headReport.CombatStats.MergeSelf(DisplayName, unit);
-            headReport.MarkExportDirty();
+            MergeDuelViewerStatsCore(_actions[0].Id, playback);
+        }
+        else
+        {
+            Duel.PendingStatsRollback = null;
+            Duel.MergedViewerStatsDuelId = string.Empty;
         }
         MarkDirty(PlayerSectionKind.ActionQueue);
         MarkDirty(PlayerSectionKind.Combat);
-        if (playback.ViewerStats is { Count: > 0 }) MarkDirty(PlayerSectionKind.Duel);
+    }
+
+    /// <summary>双方均成功挂载斗法回放后，正式将本方单位统计并入队首行动账本（防止单侧挂载失败留下幽灵统计）。</summary>
+    public void CommitDuelViewerStats(Guid duelId)
+    {
+        var duelIdText = duelId.ToString("N");
+        if (Duel.ActiveDuelId != duelIdText || Duel.MergedViewerStatsDuelId == duelIdText) return;
+        if (_actions.Count == 0 || _actions[0].Expedition is not { Phase: CombatExpeditionPhase.Duel, Duel: { } playback }
+            || playback.DuelId != duelIdText)
+            return;
+        MergeDuelViewerStatsCore(_actions[0].Id, playback);
+    }
+
+    private void MergeDuelViewerStatsCore(Guid actionId, DuelPlaybackState playback)
+    {
+        if (playback.ViewerStats is { Count: > 0 } viewerStats
+            && Duel.ReportFor(actionId) is { } headReport)
+        {
+            var snapshot = headReport.CombatStats.Entries.Select(CombatUnitStatsBook.ToDocument).ToArray();
+            Duel.PendingStatsRollback = (playback.DuelId, actionId, snapshot);
+            Duel.MergedViewerStatsDuelId = playback.DuelId;
+            foreach (var unit in viewerStats) headReport.CombatStats.MergeUnit(DisplayName, unit);
+            headReport.CombatStats.ClearDirty();
+            headReport.MarkExportDirty();
+            MarkDirty(PlayerSectionKind.Duel);
+        }
+        else
+        {
+            Duel.PendingStatsRollback = null;
+            Duel.MergedViewerStatsDuelId = playback.DuelId;
+        }
     }
 
     /// <summary>
@@ -618,16 +652,37 @@ public sealed partial class PlayerAggregate
     /// </summary>
     public void DetachDuel(Guid duelId)
     {
-        if (Duel.ActiveDuelId != duelId.ToString("N")) return;
+        var duelIdText = duelId.ToString("N");
+        if (Duel.ActiveDuelId != duelIdText) return;
         Duel.ActiveDuelId = null;
         Duel.EncounterCharges += 1;
         if (_actions.Count > 0 && _actions[0].Expedition is { Phase: CombatExpeditionPhase.Duel, Duel: { } playback } expedition
-            && playback.DuelId == duelId.ToString("N"))
+            && playback.DuelId == duelIdText)
         {
+            var actionId = _actions[0].Id;
+            if (Duel.MergedViewerStatsDuelId != string.Empty
+                && playback.ViewerStats is { Count: > 0 } viewerStats
+                && Duel.ReportFor(actionId) is { } headReport)
+            {
+                if (Duel.PendingStatsRollback is { } rollback
+                    && rollback.DuelId == duelIdText && rollback.ActionId == actionId)
+                {
+                    headReport.CombatStats.Clear();
+                    foreach (var row in rollback.Snapshot) headReport.CombatStats.Import(row);
+                }
+                else
+                {
+                    foreach (var unit in viewerStats) headReport.CombatStats.UnmergeUnit(unit);
+                }
+                headReport.CombatStats.ClearDirty();
+                headReport.MarkExportDirty();
+            }
             var elapsed = Math.Max(expedition.PhaseElapsedSeconds, 1e-9);
             _actions[0].Expedition = BuildDuelFallbackSearch(expedition, elapsed);
             _actions[0].ProgressSeconds = elapsed;
         }
+        Duel.PendingStatsRollback = null;
+        Duel.MergedViewerStatsDuelId = null;
         MarkDirty(PlayerSectionKind.Duel);
         MarkDirty(PlayerSectionKind.ActionQueue);
     }

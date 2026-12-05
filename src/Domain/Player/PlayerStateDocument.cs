@@ -865,16 +865,7 @@ public sealed partial class PlayerAggregate
             && report.DayIndex >= -1
             && double.IsFinite(report.DuelWins) && report.DuelWins >= 0
             && double.IsFinite(report.DuelLosses) && report.DuelLosses >= 0
-            && (report.Combatants is null || report.Combatants.Count <= 64
-                && report.Combatants.All(unit => unit is not null
-                    && !string.IsNullOrWhiteSpace(unit.UnitKey) && unit.UnitKey.Length <= 128
-                    && Enum.IsDefined(unit.Kind)
-                    && (unit.DisplayName?.Length ?? 0) <= 128
-                    && new[] { unit.DamageDealtPhysical, unit.DamageDealtSpell,
-                        unit.DamageTakenPhysical, unit.DamageTakenSpell,
-                        unit.DamageMitigatedPhysical, unit.DamageMitigatedSpell,
-                        unit.HealingRegen, unit.HealingOther, unit.DamageDealtTrue, unit.DamageTakenTrue }
-                        .All(value => double.IsFinite(value) && value >= 0)))
+            && CombatUnitStatDocument.IsValidList(report.Combatants, maxCount: 64)
             && (report.DuelItemsGained is null || (report.DuelItemsGained.Count <= 512
                 && report.DuelItemsGained.All(item => item is not null && !string.IsNullOrWhiteSpace(item.ItemId)
                     && item.ItemId.Length <= 128 && double.IsFinite(item.Quantity) && item.Quantity > 0)))

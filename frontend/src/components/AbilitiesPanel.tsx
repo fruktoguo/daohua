@@ -35,7 +35,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
 
   const [activePicker, setActivePicker] = useState<{ index: number; anchor: HTMLElement } | null>(null)
   const hasEquippedTalisman = Boolean(combat?.abilitySlots?.some(slot => slot.abilityId?.startsWith('item.')))
-  const needInventory = (activePicker !== null && Boolean(traitIds?.includes('trait.fufaji'))) || hasEquippedTalisman
+  const needInventory = (activePicker !== null && Boolean(traitIds?.includes('trait.fufatianming'))) || hasEquippedTalisman
   const inventory = useGameStore(state => (needInventory ? state.inventory : EMPTY_INVENTORY))
   // 触发条件按功法 ID 或符箓物品 ID 编辑（跟随实体而非槽位）。
   const [editingTrigger, setEditingTrigger] = useState<TriggerEditTarget | null>(null)

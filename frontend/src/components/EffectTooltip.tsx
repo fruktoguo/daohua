@@ -187,7 +187,7 @@ export function extractSingleBuffSpecBonusItems(
 function renderAbilityLineNode(line: string): React.JSX.Element {
   const lower = line.toLowerCase()
   let glyphName: string | null = null
-  if (line.includes('冷却') || lower.includes('cooldown')) glyphName = 'cooldown-reduction'
+  if (line.includes('冷却') || lower.includes('cooldown') || /\bcd\b/.test(lower)) glyphName = 'cooldown-reduction'
   else if (line.includes('吟唱') || line.includes('施法') || lower.includes('cast')) glyphName = 'action-speed'
   else if (line.includes('气血') || lower.includes('hp')) glyphName = 'hp'
   else if (line.includes('消耗') || line.includes('灵力') || lower.includes('mp') || lower.includes('mana')) glyphName = 'mp'

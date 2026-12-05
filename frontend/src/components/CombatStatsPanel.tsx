@@ -1,11 +1,11 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import { TRAIT_DEFINITIONS } from '../game/combatConstants'
-import { formatDuelBattleRecord } from '../game/duelRecordFormatter'
-import { resolveLocalizedEntityName } from '../game/entityNames'
+import { formatDuelBattleRecord, resolveDuelUnitName } from '../game/duelRecordFormatter'
+import { resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
+import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { useT } from '../i18n'
 import { fetchPlayerDuelRecords } from '../network/apiClient'
-import type { BattleReportCombatant, DuelBattleRecordDto } from '../game/types'
+import type { BattleReportCombatant, BattleReportDamageSource, BattleReportHealingSource, DuelBattleRecordDto } from '../game/types'
 import { AbilityReference, BuffReference, RichContentSegmentView, TraitReference } from './EntityReference'
 import { ItemReference } from './ItemDisplay'
 import { UnitNumber } from './UnitNumber'
@@ -53,6 +53,15 @@ const SIDE_TABS: ReadonlyArray<{ id: SideKey; labelKey: string }> = [
   { id: 'enemy', labelKey: 'combat.stats.sideEnemy' },
 ]
 
+const EMPTY_COMBATANTS: readonly BattleReportCombatant[] = []
+
+interface ExpandedSourcesCache {
+  dealtSourceRows: Array<{ src: BattleReportDamageSource; total: number }>
+  dealtRemainder: number
+  healingSourceRows: BattleReportHealingSource[]
+  healingRemainder: number
+}
+
 /** 指标 → 单位的双段数值抽取：前三项为物理/术法，治疗为自动回复/其他。 */
 function metricPair(unit: BattleReportCombatant, metric: MetricKey): [number, number] {
   switch (metric) {
@@ -77,17 +86,22 @@ function formatOutcomeLabel(record: DuelBattleRecordDto, t: ReturnType<typeof us
 
 export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Element {
   const t = useT()
+  const [panelTab, setPanelTab] = useState<PanelTabKey>('stats')
+  const [side, setSide] = useState<SideKey>('ally')
+  const [metric, setMetric] = useState<MetricKey>('dealt')
+
   const playerId = useGameStore(state => state.playerId)
-  const current = useGameStore(state => state.duel.currentReport)
+  const currentReportId = useGameStore(state => state.duel.currentReport?.reportId ?? '')
+  const duelRecordCount = useGameStore(state => state.duel.currentReport?.duelRecordCount ?? 0)
+  const rawCombatants = useGameStore(state =>
+    panelTab === 'stats' ? (state.duel.currentReport?.combatants ?? EMPTY_COMBATANTS) : EMPTY_COMBATANTS,
+  )
   const headPhase = useGameStore(state => state.queue.entries[0]?.expedition?.phase)
   const abilities = useGameStore(state => state.abilities)
   const items = useGameStore(state => state.items)
   const equipment = useGameStore(state => state.equipment)
   const buffs = useGameStore(state => state.triggerBuffs)
-
-  const [panelTab, setPanelTab] = useState<PanelTabKey>('stats')
-  const [side, setSide] = useState<SideKey>('ally')
-  const [metric, setMetric] = useState<MetricKey>('dealt')
+  const traitCatalog = useTraitCatalogValue(panelTab === 'records')
 
   const [duelRecords, setDuelRecords] = useState<DuelBattleRecordDto[]>([])
   const [selectedDuelId, setSelectedDuelId] = useState<string>('')
@@ -105,8 +119,6 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
     })
   }, [])
 
-  const currentReportId = current?.reportId ?? ''
-  const duelRecordCount = current?.duelRecordCount ?? 0
   const isLiveDuel = headPhase === 'duel'
   const badgeCount = Math.max(duelRecordCount, duelRecords.length)
 
@@ -145,25 +157,72 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
     return duelRecords.find(r => r.id === selectedDuelId) ?? duelRecords[0]
   }, [duelRecords, selectedDuelId])
 
+  const traitsMap = useMemo(
+    () => (traitCatalog ? Object.fromEntries(traitCatalog.traits.map(tr => [tr.id, tr])) : undefined),
+    [traitCatalog],
+  )
+
   const formattedActions = useMemo(() => {
     if (!selectedRecord) return []
-    return formatDuelBattleRecord(selectedRecord, { abilities, items, equipment, buffs, traits: TRAIT_DEFINITIONS }, t)
-  }, [selectedRecord, abilities, items, equipment, buffs, t])
+    return formatDuelBattleRecord(selectedRecord, { abilities, items, equipment, buffs, traits: traitsMap }, t)
+  }, [selectedRecord, abilities, items, equipment, buffs, traitsMap, t])
 
   // 只渲染确有结算的单位行（全零注册行不占位）；敌我分侧，不混排。
-  const combatants = (current?.combatants ?? []).filter(unit =>
-    unit.damageDealtPhysical > 0 || unit.damageDealtSpell > 0
-    || unit.damageDealtTrue > 0 || unit.damageTakenTrue > 0
-    || unit.damageTakenPhysical > 0 || unit.damageTakenSpell > 0
-    || unit.damageMitigatedPhysical > 0 || unit.damageMitigatedSpell > 0
-    || unit.healingRegen > 0 || unit.healingOther > 0)
+  const { rows, maxTotal } = useMemo(() => {
+    const combatants = rawCombatants.filter(unit =>
+      unit.damageDealtPhysical > 0 || unit.damageDealtSpell > 0
+      || unit.damageDealtTrue > 0 || unit.damageTakenTrue > 0
+      || unit.damageTakenPhysical > 0 || unit.damageTakenSpell > 0
+      || unit.damageMitigatedPhysical > 0 || unit.damageMitigatedSpell > 0
+      || unit.healingRegen > 0 || unit.healingOther > 0)
+    const sideUnits = combatants.filter(unit => side === 'enemy' ? unit.kind === 'monster' : unit.kind !== 'monster')
+    const sorted = sideUnits
+      .map(unit => ({
+        unit,
+        first: metricPair(unit, metric)[0],
+        second: metricPair(unit, metric)[1],
+        third: metric === 'dealt' ? unit.damageDealtTrue : metric === 'taken' ? unit.damageTakenTrue : 0,
+      }))
+      .filter(row => row.first + row.second + row.third > 0)
+      .sort((left, right) => (right.first + right.second + right.third) - (left.first + left.second + left.third))
+    const max = sorted.reduce((acc, row) => Math.max(acc, row.first + row.second + row.third), 0)
+    return { rows: sorted, maxTotal: max }
+  }, [rawCombatants, side, metric])
 
-  const sideUnits = combatants.filter(unit => side === 'enemy' ? unit.kind === 'monster' : unit.kind !== 'monster')
-  const rows = sideUnits
-    .map(unit => ({ unit, first: metricPair(unit, metric)[0], second: metricPair(unit, metric)[1], third: metric === 'dealt' ? unit.damageDealtTrue : metric === 'taken' ? unit.damageTakenTrue : 0 }))
-    .filter(row => row.first + row.second + row.third > 0)
-    .sort((left, right) => (right.first + right.second + right.third) - (left.first + left.second + left.third))
-  const maxTotal = rows.reduce((acc, row) => Math.max(acc, row.first + row.second + row.third), 0)
+  const expandedSourcesByKey = useMemo(() => {
+    const map = new Map<string, ExpandedSourcesCache>()
+    if ((metric !== 'dealt' && metric !== 'healing') || expandedKeys.size === 0) return map
+    for (const row of rows) {
+      if (!expandedKeys.has(row.unit.unitKey)) continue
+      const unitTotal = row.first + row.second + row.third
+      if (metric === 'dealt') {
+        const dealtSourceRows = (row.unit.damageSources ?? [])
+          .map(src => ({ src, total: src.physical + src.spell + src.trueDamage }))
+          .filter(entry => entry.total > 0)
+          .sort((a, b) => b.total - a.total)
+        const dealtSourceSum = dealtSourceRows.reduce((acc, entry) => acc + entry.total, 0)
+        map.set(row.unit.unitKey, {
+          dealtSourceRows,
+          dealtRemainder: Math.max(0, unitTotal - dealtSourceSum),
+          healingSourceRows: [],
+          healingRemainder: 0,
+        })
+      } else {
+        const healingBasis = row.unit.healingOther
+        const healingSourceRows = [...(row.unit.healingSources ?? [])]
+          .filter(src => src.amount > 0)
+          .sort((a, b) => b.amount - a.amount)
+        const healingSourceSum = healingSourceRows.reduce((acc, src) => acc + src.amount, 0)
+        map.set(row.unit.unitKey, {
+          dealtSourceRows: [],
+          dealtRemainder: 0,
+          healingSourceRows,
+          healingRemainder: Math.max(0, healingBasis - healingSourceSum),
+        })
+      }
+    }
+    return map
+  }, [rows, metric, expandedKeys])
 
   // 伤害指标先抽取物理/术法，输出与承伤另加真实伤害；治疗改为自动回复/其他。
   const isHealing = metric === 'healing'
@@ -244,21 +303,13 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
                 const expandable = damageSources.length + healingSources.length > 0
                 const expanded = expandable && expandedKeys.has(row.unit.unitKey)
                 const unitTotal = row.first + row.second + row.third
-                const dealtSourceRows = isDealtMetric && expanded
-                  ? damageSources
-                      .map(src => ({ src, total: src.physical + src.spell + src.trueDamage }))
-                      .filter(entry => entry.total > 0)
-                      .sort((a, b) => b.total - a.total)
-                  : []
-                const dealtSourceSum = dealtSourceRows.reduce((acc, entry) => acc + entry.total, 0)
-                const dealtRemainder = isDealtMetric && expanded ? Math.max(0, unitTotal - dealtSourceSum) : 0
+                const cachedSources = expanded ? expandedSourcesByKey.get(row.unit.unitKey) : undefined
+                const dealtSourceRows = cachedSources?.dealtSourceRows ?? []
+                const dealtRemainder = cachedSources?.dealtRemainder ?? 0
                 // 治疗来源仅覆盖非自动回复部分，占比与差额均以「其他治疗」口径为基准。
                 const healingBasis = row.unit.healingOther
-                const healingSourceRows = isHealingMetric && expanded
-                  ? [...healingSources].filter(src => src.amount > 0).sort((a, b) => b.amount - a.amount)
-                  : []
-                const healingSourceSum = healingSourceRows.reduce((acc, src) => acc + src.amount, 0)
-                const healingRemainder = isHealingMetric && expanded ? Math.max(0, healingBasis - healingSourceSum) : 0
+                const healingSourceRows = cachedSources?.healingSourceRows ?? []
+                const healingRemainder = cachedSources?.healingRemainder ?? 0
                 return (
                   <div className="combat-stats-row-wrap" key={row.unit.unitKey}>
                     <div
@@ -283,7 +334,7 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
                               row.unit.unitKey.startsWith('monster:') ? row.unit.unitKey.slice(8) : row.unit.unitKey,
                               row.unit.displayName,
                             )
-                          : (row.unit.displayName || row.unit.unitKey)}
+                          : resolveEntityName(t, 'character', row.unit.unitKey, row.unit.displayName)}
                         {row.unit.kind === 'ally' && <em className="combat-stats-tag">{t('combat.report.combatantAllyTag')}</em>}
                         {row.unit.kind === 'monster' && <em className="combat-stats-tag">{t('combat.report.combatantMonsterTag')}</em>}
                         {expandable && <em aria-hidden="true" className={`combat-stats-expand-arrow${expanded ? ' is-open' : ''}`}>{'\u25b8'}</em>}
@@ -372,7 +423,8 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
                 value={selectedRecord?.id ?? ''}
               >
                 {duelRecords.map((rec, idx) => {
-                  const opponentName = rec.u[1]?.n ?? rec.u[0]?.n ?? '-'
+                  const opponentUnit = rec.u.find(u => !u.ally) ?? rec.u[1] ?? rec.u[0]
+                  const opponentName = opponentUnit ? resolveDuelUnitName(opponentUnit.n, t) : '-'
                   const outcomeLabel = formatOutcomeLabel(rec, t)
                   const countLabel = t('combat.stats.duelRecordActionCount', { count: rec.acts.length })
                   return (

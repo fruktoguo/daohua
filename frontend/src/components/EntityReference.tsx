@@ -144,7 +144,8 @@ export const AbilityInfoCard = memo(function AbilityInfoCard({
   footer,
   className,
 }: AbilityInfoCardProps): React.JSX.Element {
-  const tooltip = useMemo(() => describeAbility(ability, level), [ability, level])
+  const t = useT()
+  const tooltip = useMemo(() => describeAbility(ability, level), [ability, level, t])
 
   return (
     <FloatingInfoCard
@@ -186,7 +187,7 @@ export const AbilityInfoCard = memo(function AbilityInfoCard({
           )
         }) ?? []),
       ]}
-      title={ability.name}
+      title={tooltip.title}
     />
   )
 })

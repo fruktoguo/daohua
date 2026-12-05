@@ -391,7 +391,7 @@ function shallowEqualStringArray(left: readonly string[] | undefined, right: rea
 
 type TriggerMapValue = NonNullable<NonNullable<PlayerSnapshot['combat']>['abilityTriggers']>
 
-function shallowEqualTriggerMap(left: TriggerMapValue | undefined, right: TriggerMapValue): boolean {
+export function shallowEqualTriggerMap(left: TriggerMapValue | undefined, right: TriggerMapValue): boolean {
   if (left === right) return true
   if (!left) return false
   const leftKeys = Object.keys(left)
@@ -407,7 +407,8 @@ function shallowEqualTriggerMap(left: TriggerMapValue | undefined, right: Trigge
         || a[i].condition !== b[i].condition
         || a[i].comparator !== b[i].comparator
         || a[i].value !== b[i].value
-        || a[i].buffId !== b[i].buffId
+        || (a[i].buffId ?? null) !== (b[i].buffId ?? null)
+        || (a[i].abilityId ?? null) !== (b[i].abilityId ?? null)
       ) return false
     }
   }

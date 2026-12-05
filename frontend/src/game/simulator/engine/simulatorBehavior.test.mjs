@@ -2209,3 +2209,62 @@ test('行动速度仅影响战斗内读条，不渗入寻怪速度；水灵根�
   )
   assert.ok(Math.abs(searchWithWater.phaseDurationSeconds - encounter.respawnSeconds / 1.2) < 1e-9)
 })
+
+test('模拟器 v77/v78 对齐：channelingAttackedBuffs 复数数组、纯比例治疗跳过 Buff 派生、触发器严格校验与来源字典序导出', async () => {
+  const { validateTrigger, validateAbility } = await import('./validator.ts')
+  const { SimBattleReport } = await import('./simulationState.ts')
+
+  // 1. 数值比较符缺失 value 或非数字时必须抛错
+  assert.throws(() => validateTrigger({
+    dependency: 'self',
+    condition: 'hp-percent',
+    comparator: 'less-than-equal',
+  }))
+
+  // 2. 耐久消耗品（如阵盘）不可配置 consumableTriggers，且总数上限 64
+  const durableItem = [...catalog.items.values()].find(it => it.category === 'consumable' && it.consumable?.durable)
+  if (durableItem) {
+    const profile = createDefaultProfile(catalog)
+    profile.consumableTriggers = { [durableItem.id]: [] }
+    assert.throws(() => validateMember(profile, 0, catalog))
+  }
+
+  // 3. channelingAttackedBuffs 复数数组与纯比例治疗跳过后续 Buff 派生
+  const customRaw = structuredClone(catalogJson)
+  customRaw.abilities['ability.test-ratio-heal'] = {
+    id: 'ability.test-ratio-heal',
+    name: '比例灵疗',
+    discipline: 'spell',
+    category: 'spell',
+    element: 'wood',
+    targetType: 'self',
+    healingRatio: 0.5,
+    cooldownMilliseconds: 5000,
+    buff: { buffId: 'buff.should-not-derive', name: '误派生', durationSeconds: 5 },
+    channelingAttackedBuffs: [
+      { buffId: 'buff.chan-a', name: '吟唱甲', durationSeconds: 4 },
+      { buffId: 'buff.chan-b', name: '吟唱乙', durationSeconds: 4 },
+    ],
+  }
+  validateAbility(customRaw.abilities['ability.test-ratio-heal'])
+  const customCatalog = buildGameDataCatalog(customRaw)
+  assert.equal(customCatalog.triggerBuffIds.has('buff.chan-a'), true)
+  assert.equal(customCatalog.triggerBuffIds.has('buff.chan-b'), true)
+  assert.equal(customCatalog.triggerBuffIds.has('buff.should-not-derive'), false)
+
+  // 4. combatStats 导出：空表为 undefined，非空按 compareOrdinal 严格字典序排列
+  const acc = new SimBattleReport('inst-1', 'combat.test', '讨伐')
+  acc.combatStats.register('player', '道友')
+  acc.combatStats.recordHitKey('player', 'monster:enemy.a', CombatDamageKind.Spell, 30, 0, CombatElement.Fire, 'item.z-talisman')
+  acc.combatStats.recordHitKey('player', 'monster:enemy.a', CombatDamageKind.Physical, 10, 0, CombatElement.None, '$basic')
+  acc.combatStats.recordHitKey('player', 'monster:enemy.a', CombatDamageKind.Spell, 20, 0, CombatElement.Wood, 'ability.a-bolt')
+  acc.combatStats.recordHealingKey('player', '道友', false, 15, 'trait.xueqihuadun')
+  acc.combatStats.recordHealingKey('player', '道友', false, 8, '$drain')
+  const dtos = acc.toCombatStatDtos()
+  const selfDto = dtos.find(d => d.unitKey === 'player')
+  const foeDto = dtos.find(d => d.unitKey === 'monster:enemy.a')
+  assert.deepEqual(selfDto.damageSources.map(s => s.sourceKey), ['$basic', 'ability.a-bolt', 'item.z-talisman'])
+  assert.deepEqual(selfDto.healingSources.map(s => s.sourceKey), ['$drain', 'trait.xueqihuadun'])
+  assert.equal(foeDto.damageSources, undefined)
+  assert.equal(foeDto.healingSources, undefined)
+})

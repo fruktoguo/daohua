@@ -1085,8 +1085,10 @@ function deriveTriggerBuffIds(
   }
   for (const [abilityId, ability] of abilities.entries()) {
     if (ability.discipline === 'internal') continue;
-    addGranted(abilityId, ability.channelingAttackedBuff);
-    if (ability.effectType === 'heal' || num(ability, 'flatHealing', 0) > 0 && num(ability, 'healingRatio', 0) >= 0) continue;
+    for (const channeling of abilityBuffSpecs(ability, 'channelingAttackedBuff', 'channelingAttackedBuffs')) {
+      addGranted(abilityId, channeling);
+    }
+    if (ability.effectType === 'heal' || num(ability, 'flatHealing', 0) > 0 || num(ability, 'healingRatio', 0) > 0) continue;
     const onHit = abilityBuffSpecs(ability, 'onHitBuff', 'onHitBuffs');
     const hasOffensivePayload = onHit.length > 0
       || num(ability, 'damageRatio', 0) + num(ability, 'flatDamage', 0)

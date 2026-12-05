@@ -334,36 +334,48 @@ export function CombatTriggerEditor({
 
   const defaultBuffId = triggerBuffs[0]?.buffId ?? null
 
+  const normalizeDep = (dep: CombatTrigger['dependency']): CombatTrigger['dependency'] => (
+    dep === 'target' ? 'target-enemy'
+      : dep === 'ally' ? 'allies'
+      : dep === 'enemy' ? 'enemies'
+      : dep
+  )
+
   const updateTrigger = (index: number, patch: Partial<CombatTrigger>) => {
     setTriggers(current => current.map((trigger, triggerIndex) => {
       if (triggerIndex !== index) return trigger
       const next = { ...trigger, ...patch }
 
       // 对象切换时收敛条件类型
-      if (patch.dependency !== undefined && patch.dependency !== trigger.dependency) {
-        if (trigger.condition === CASTING_ABILITY_CONDITION
-          && (patch.dependency === 'self' || patch.dependency === 'target-enemy')) {
-          if (patch.dependency === 'self' && next.comparator === HOLD_BASIC_COMPARATOR) next.comparator = 'is-inactive'
+      if (patch.dependency !== undefined) {
+        const prevDep = normalizeDep(trigger.dependency)
+        const nextDep = normalizeDep(patch.dependency)
+        next.dependency = nextDep
+        if (nextDep !== prevDep) {
+          if (trigger.condition === CASTING_ABILITY_CONDITION
+            && (nextDep === 'self' || nextDep === 'target-enemy')) {
+            if (nextDep === 'self' && next.comparator === HOLD_BASIC_COMPARATOR) next.comparator = 'is-inactive'
+            return next
+          }
+          next.abilityId = undefined
+          if (nextDep === 'battle') {
+            next.condition = 'elapsed-seconds'
+            next.comparator = 'greater-than-equal'
+            next.value = 10
+            next.buffId = null
+          } else if (SET_DEPENDENCIES.includes(nextDep)) {
+            next.condition = 'lowest-hp-percentage'
+            next.comparator = 'less-than-equal'
+            next.value = 75
+            next.buffId = null
+          } else {
+            next.condition = 'current-hp-percentage'
+            next.comparator = 'less-than-equal'
+            next.value = 50
+            next.buffId = null
+          }
           return next
         }
-        next.abilityId = undefined
-        if (patch.dependency === 'battle') {
-          next.condition = 'elapsed-seconds'
-          next.comparator = 'greater-than-equal'
-          next.value = 10
-          next.buffId = null
-        } else if (SET_DEPENDENCIES.includes(patch.dependency)) {
-          next.condition = 'lowest-hp-percentage'
-          next.comparator = 'less-than-equal'
-          next.value = 75
-          next.buffId = null
-        } else {
-          next.condition = 'current-hp-percentage'
-          next.comparator = 'less-than-equal'
-          next.value = 50
-          next.buffId = null
-        }
-        return next
       }
 
       // 条件切换时收敛比较方式与阈值
@@ -443,10 +455,7 @@ export function CombatTriggerEditor({
             const unit = percentage ? '%' : isBuff ? t('combat.trigger.buffStackUnit') : isTime ? t('combat.trigger.secondUnit') : isCount ? t('combat.trigger.unitUnit') : t('combat.trigger.pointUnit')
 
             // 规范化当前 dependency，保证选中回显匹配
-            const depValue = trigger.dependency === 'target' ? 'target-enemy'
-              : trigger.dependency === 'ally' ? 'allies'
-              : trigger.dependency === 'enemy' ? 'enemies'
-              : trigger.dependency
+            const depValue = normalizeDep(trigger.dependency)
 
             // 二级条件候选列表（根据一级对象智能联动）
             let conditionOptions: readonly TriggerSelectOption[]
@@ -454,7 +463,7 @@ export function CombatTriggerEditor({
               conditionOptions = [
                 { id: 'elapsed-seconds', label: t('game.trigger.condition.elapsed-seconds'), subtitle: t('combat.trigger.subtitle.elapsedSeconds') },
               ]
-            } else if (SET_DEPENDENCIES.includes(trigger.dependency)) {
+            } else if (SET_DEPENDENCIES.includes(depValue)) {
               conditionOptions = [
                 { id: 'lowest-hp-percentage', label: t('game.trigger.condition.lowest-hp-percentage'), subtitle: t('combat.trigger.subtitle.lowestHpPercentage') },
                 { id: 'highest-hp-percentage', label: t('game.trigger.condition.highest-hp-percentage'), subtitle: t('combat.trigger.subtitle.highestHpPercentage') },
