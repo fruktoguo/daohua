@@ -85,7 +85,7 @@ function toSkillDescriptor(ability: CombatAbilityDefinition | null | undefined):
  * - 单位 DOM 锚点精确解析（单人/组队 3v3 九宫格/斗法镜像/竖屏重排/散尸瞬间）；
  * - `feedback.castRing` 吟唱光环生命周期（脉动、淡出与异常兜底回收）；
  * - 四种常驻阵盘（聚灵/迷踪/天雷/血煞）跟随单位与波次存亡，以及反击触发联动；
- * - 21 主动功法 22 态（含移形化态「斩玉→踏云」与同帧 AoE 批聚拢）、10 内功心法入战护体、特质反应、符箓与 6 种战斗丹药；
+ * - 主动功法（含移形化态「斩玉→踏云」与多目标批聚拢）、心法入战护体、特质反应与战斗消耗品；
  * - 战内复活（`feedback.revive`）与退场散尸（`feedback.defeat`）。
  */
 export class CombatVfxRuntime {

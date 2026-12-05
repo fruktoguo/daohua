@@ -676,17 +676,57 @@ test('vfxRouting：吸血自疗镜像不污染 targetIds 且零伤群辅/特质/
   assert.equal(resolveRegisteredVfxId('ability.xuanyuan-yiqi-gong', false, hasFn), 'ability.xuanyuan-yiqi-gong')
 })
 
-test('全量 55 项共享 VFX：完整注册覆盖与横竖屏无头渲染门禁', () => {
+test('浣溪沙：群疗批次保留施法者在内的全部真实目标', () => {
+  const scheduled = ['ally:1', 'player', 'ally:2'].map((targetId, index) => ({
+    key: `heal-${index}`,
+    delay: 0,
+    comboIndex: 0,
+    event: { at: 3.2, attackerId: 'player', targetId, abilityId: 'ability.huanxisha', damage: 0, hit: true },
+  }))
+
+  const batches = groupCombatEventBatches(scheduled, 0)
+
+  assert.equal(batches.length, 1)
+  assert.deepEqual(batches[0].targetIds, ['ally:1', 'player', 'ally:2'])
+  assert.equal(resolveZeroDamageSupportExpansion(batches[0], 'allAllies', 0), null)
+})
+
+test('全量共享 VFX：覆盖正式功法配表与画廊入口，并在横竖屏绘制', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url))
-  const vfxDir = path.resolve(__dirname, '../../../docs/design/战斗演武画廊/vfx')
+  const root = path.resolve(__dirname, '../../..')
+  const galleryDir = path.join(root, 'docs/design/战斗演武画廊')
+  const vfxDir = path.join(galleryDir, 'vfx')
+  const abilitiesDir = path.join(root, 'config/game-data/abilities')
+  const abilities = fs.readdirSync(abilitiesDir).filter(f => f.endsWith('.json')).flatMap(file =>
+    JSON.parse(fs.readFileSync(path.join(abilitiesDir, file), 'utf8')),
+  )
   const moduleFiles = [
     ...fs.readdirSync(path.join(vfxDir, 'abilities')).filter(f => f.endsWith('.js')).sort().map(f => `abilities/${f}`),
     ...fs.readdirSync(path.join(vfxDir, 'consumables')).filter(f => f.endsWith('.js')).sort().map(f => `consumables/${f}`),
   ]
+  const galleryHtml = fs.readFileSync(path.join(galleryDir, 'index.html'), 'utf8')
+  const galleryModules = Array.from(
+    galleryHtml.matchAll(/<script src="\.\/vfx\/((?:abilities|consumables)\/[^"]+\.js)"/g),
+    match => match[1],
+  )
+  assert.deepEqual(galleryModules.slice().sort(), moduleFiles, '正式前端与画廊必须载入同一组特效脚本')
 
-  const { VFX, allyEl, enemyEl, topEnemyEl, bottomAllyEl, stepTimers, stepRaf } = createHeadlessVfxSandbox(moduleFiles)
+  const { VFX, sandbox, allyEl, enemyEl, topEnemyEl, bottomAllyEl, stepTimers, stepRaf } =
+    createHeadlessVfxSandbox(['catalog.js', ...galleryModules])
+  const galleryAbilities = new Map(Array.from(sandbox.DaohuaCatalog.ABILITIES, row => [row.id, row]))
+  assert.deepEqual(
+    abilities.filter(ability => !VFX.has(ability.id)).map(ability => ability.id),
+    [],
+    '正式配表的功法不能回退到通用特效或缺少入战演出',
+  )
+  assert.deepEqual(
+    abilities.filter(ability => galleryAbilities.get(ability.id)?.active !== (ability.discipline !== 'internal'))
+      .map(ability => ability.id),
+    [],
+    '正式配表的功法应在画廊进入正确分类并可点播',
+  )
 
-  const ALL_55_VFX_IDS = [
+  const vfxIds = [
     // 8 通用反馈
     'feedback.attack',
     'feedback.impact',
@@ -696,41 +736,9 @@ test('全量 55 项共享 VFX：完整注册覆盖与横竖屏无头渲染门禁
     'feedback.revive',
     'feedback.regen',
     'feedback.burst',
-    // 9 外功 + 1 踏云变招 = 10
-    'ability.heavy-slash',
-    'ability.chain-strike',
-    'ability.taunt',
-    'ability.heavy-clouds',
-    'ability.star-piercer',
-    'ability.sui-gang',
-    'ability.zhanyu',
+    // 配表功法 + 踏云变招
+    ...abilities.map(ability => ability.id),
     'ability.zhanyu.tayun',
-    'ability.shunshan',
-    'ability.pojun',
-    // 12 内功法术
-    'ability.palm-lightning',
-    'ability.blazing-blast',
-    'ability.qingping-melody',
-    'ability.lightning-attraction',
-    'ability.pozhen-melody',
-    'ability.ganlu',
-    'ability.tide',
-    'ability.yueqian',
-    'ability.huoyan-fengbao',
-    'ability.tianlei-po',
-    'ability.zhuoxin',
-    'ability.shangui-yao',
-    // 10 内功心法
-    'ability.tuna-gong',
-    'ability.manniu-jin',
-    'ability.tiebu-shan',
-    'ability.feiyan-gong',
-    'ability.qingxin-jue',
-    'ability.fenxue-gong',
-    'ability.xiaozhoutian-gong',
-    'ability.cunshen-jue',
-    'ability.lianjing-huaqi-jue',
-    'ability.xuanyuan-yiqi-gong',
     // 2 特质反应
     'trait.xuyi',
     'trait.ranhun',
@@ -750,11 +758,12 @@ test('全量 55 项共享 VFX：完整注册覆盖与横竖屏无头渲染门禁
     'item.xuesha-formation-disk.proc',
   ]
 
-  assert.equal(VFX.listRegistered().length, 55, 'Canvas V2 应准确注册全部 55 项 VFX')
-  for (const id of ALL_55_VFX_IDS) {
+  assert.deepEqual(Array.from(VFX.listRegistered()).sort(), vfxIds.slice().sort())
+  for (const id of vfxIds) {
     assert.equal(VFX.has(id), true, `Canvas V2 缺失注册 ID: ${id}`)
   }
 
+  const abilitiesById = new Map(abilities.map(ability => [ability.id, ability]))
   const setups = [
     {
       label: '横屏',
@@ -773,14 +782,12 @@ test('全量 55 项共享 VFX：完整注册覆盖与横竖屏无头渲染门禁
   ]
 
   for (const setup of setups) {
-    for (const id of ALL_55_VFX_IDS) {
+    for (const id of vfxIds) {
       VFX.clear()
+      const ability = abilitiesById.get(id)
       const isFriendlyTarget =
-        id === 'ability.ganlu' ||
-        id === 'ability.shangui-yao' ||
-        id === 'ability.yueqian' ||
-        id === 'ability.pozhen-melody' ||
-        id === 'ability.sui-gang' ||
+        ability?.discipline === 'internal' ||
+        ['self', 'allAllies', 'lowestHitpointsAlly'].includes(ability?.targetType) ||
         id === 'feedback.castRing' ||
         id === 'feedback.revive' ||
         id === 'feedback.regen' ||

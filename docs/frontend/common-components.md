@@ -457,9 +457,9 @@
 
 - **适用场景**：
   - 历练遭遇战/组队讨伐/斗法回放中功法出手（含 0ms 瞬发技与「斩玉→踏云」移形变招）、内功心法入战护体、战斗特质反应（`trait.xuyi` 蓄意爆发 / `trait.ranhun` 燃烧灼烧）、消耗品（雷击符/战斗丹药/常驻阵盘及反击 `.proc`）、普攻暴击、吟唱前摇、复活与尸体消散的双层 High-DPI Canvas 2D 流体粒子演出；统一走 `src/vfx/` 模块，禁止在 `CombatArena` 或其他业务组件内硬编码技能特效。
-  - **单一真源**：引擎内核（`core.js` v2.3.0）与全部特效脚本真源在 `docs/design/战斗演武画廊/vfx/`（`feedback.js`、`abilities/*.js`、`consumables/*.js`，共 **55** 个注册 ID：8 反馈 + 21 主动功法 22 态 + 10 内功心法 + 2 特质反应 + 13 消耗品/反击）；前端经 Vite 副作用导入与 `import.meta.glob(eager)` 直接执行并在 `mount(..., { mode: 'production' })` 挂载——改画廊脚本即同步改正式页面演出。
+  - **单一真源**：引擎内核（`core.js` v2.3.0）和特效脚本位于 `docs/design/战斗演武画廊/vfx/`（`feedback.js`、`abilities/*.js`、`consumables/*.js`）；覆盖正式配表全部 30 门主动技（含「踏云」共 31 态）和 16 门心法。前端经 Vite `import.meta.glob(eager)` 直接载入，在 `mount(..., { mode: 'production' })` 挂载；改画廊脚本即同步改正式页面演出。
   - **双层叠加架构**：底层地面画布 `.vfx-ground-overlay`（`z-index: 1`，位于 `.combat-arena-field` 下方）承接脚下法阵/阵盘/地裂/波纹；高层天幕画布 `.vfx-stage-overlay`（`z-index: 8`，位于角色上方、顶栏操作区 `.combat-arena-top-actions` 与弹窗下方）承接刀光/雷霆/流光飞弹/爆发粒子。
-  - **模块化注册**：`vfx/abilities/*.js` 与 `vfx/consumables/*.js` 向 `window.DaohuaVFXModules` 推入注册函数 `VFX.register('id', handler)`；前端 glob 自动发现——新增技能只需在画廊目录新增文件并在画廊 `index.html` 加一行 script 标签，正式前端零改动。
+  - **模块化注册**：`vfx/abilities/*.js` 与 `vfx/consumables/*.js` 向 `window.DaohuaVFXModules` 推入 `VFX.register('id', handler)`；新增功法时同步登记画廊 `vfx/catalog.js`，新脚本加入画廊 `index.html`，正式前端由 glob 自动发现。`frontend/src/vfx/vfxRouting.test.mjs` 以正式功法配表查漏并检查横竖屏渲染。
   - **演出上下文 `VfxPlayContext`**：`{side, casterEl, targetEl, targetEls, allyEls, enemyEls, ability, castMs, morphed, formationHandle, after}` 由桥接层在出手时刻结合 `data-actor-key` 解析（兼容 `.arena-actor-card` `--arena-scale` 与竖屏纵列坐标系），技能模块只做纯粒子演出，不写结算。
   - **触发源**：玩家/盟友/敌方吟唱 `castingAbilityId`/`pendingAbilityId`（即播 `feedback.castRing`）；开战/进入斗法首帧为 0 号位装配心法的单位触发一次内功心法周天护体演出（`playInternalArtIntro`）；`recentCombatEvents` / `duel.events` 事件流驱动全部主动技（同拍多目标聚合、吸血自疗排重、`allAllies`/`lowestHitpointsAlly` 零伤辅疗目标展开）、变招踏云、特质事件（`trait.xuyi`/`trait.ranhun`）、天雷/血煞阵盘反击 `.proc` 及普攻/暴击/闪避；消耗品冷却跃迁与战内 Buff 同步驱动 6 种丹药、雷击符与 4 种常驻阵盘启停；全部按 signature 防重，未知 `abilityId` 回退 `feedback.burst`。
   - **结算边界**：伤害跳字/血条碎条/权威受击震颤/出手动作由服务端快照驱动的既有组件（`ArenaResource`/`ArenaActor`）承担；生产模式下引擎自动屏蔽演示性 `floatText`/`defeat`/`revive` 状态类突变，绝不篡改真实战斗状态。

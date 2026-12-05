@@ -226,8 +226,8 @@ interface MutableCombatEventBatch {
  * 将 `collectScheduledCombatEvents` 输出的事件流聚合为 VFX 播放批次：
  * - 同一出手方、同一战斗时刻（ms 精度）且同一技能 ID 打向多个不同目标时（如火焰风暴、甘露、跃迁、踏云），
  *   合并为单个群攻/群辅批次，确保 Canvas AoE 特效完整覆盖 `targetEls` 而不重复叠加全屏爆炸；
- * - 若同一技能组内已存在非自身目标或伤害事件，则同组的自我回血/吸血（`targetId === attackerId` 且 `damage === 0`）
- *   仅并入事件与去重键消耗，不污染 `targetIds`，避免吸血词条让技能特效误打向施法者自身；
+ * - 仅同组确实造成伤害时，自身零伤事件才是吸血回响，不能挤进 `targetIds`；
+ *   无伤害的群疗保留施法者在内的全部实际目标；
  * - 普攻或同一目标同一时刻的多段连击保持拆批，以保留错峰打击节奏。
  */
 export function groupCombatEventBatches(
@@ -236,16 +236,13 @@ export function groupCombatEventBatches(
 ): CombatEventBatch[] {
   const batches: MutableCombatEventBatch[] = []
   const byGroupKey = new Map<string, MutableCombatEventBatch[]>()
-  const groupHasPrimaryTarget = new Set<string>()
+  const damagingGroups = new Set<string>()
 
   for (const item of scheduled) {
     const ev = item.event
-    if (!ev.abilityId) continue
+    if (!ev.abilityId || ev.damage <= 0) continue
     const canonicalAttacker = normalizeActorCanonicalKey(ev.attackerId, selfIndex)
-    const canonicalTarget = normalizeActorCanonicalKey(ev.targetId, selfIndex)
-    if (canonicalTarget !== canonicalAttacker || ev.damage > 0) {
-      groupHasPrimaryTarget.add(`${Math.round(ev.at * 1000)}|${canonicalAttacker}|${ev.abilityId}`)
-    }
+    damagingGroups.add(`${Math.round(ev.at * 1000)}|${canonicalAttacker}|${ev.abilityId}`)
   }
 
   for (const item of scheduled) {
@@ -257,7 +254,7 @@ export function groupCombatEventBatches(
     const groupKey = abilityId ? `${atBucket}|${canonicalAttacker}|${abilityId}` : ''
     const isSelfHealEcho = Boolean(
       abilityId &&
-      groupHasPrimaryTarget.has(groupKey) &&
+      damagingGroups.has(groupKey) &&
       canonicalTarget === canonicalAttacker &&
       ev.damage === 0,
     )

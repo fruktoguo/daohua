@@ -413,7 +413,7 @@
         })
       );
       addLog(caster.name + ' 施展【' + skill.name + '】，为 ' + (primaryTarget ? primaryTarget.name : '友方') + ' 回复 ' + healAmt + ' 生命。', 'heal');
-    } else if (skill.effectType === 'buff') {
+    } else if (skill.effectType === 'buff' || skill.effectType === 'shield') {
       if (skill.id === 'ability.yueqian') {
         targets.forEach(function (t) {
           grantBuff(t, 'buff.yixing', '移形', 5000, { kind: 'yixing' });
@@ -452,7 +452,9 @@
           ' 施展【' +
           skill.name +
           '】，加持 ' +
-          (skill.id === 'ability.sui-gang'
+          (skill.effectType === 'shield'
+            ? '护盾'
+            : skill.id === 'ability.sui-gang'
             ? '碎罡/煞力/罡锋 三重真意'
             : skill.id === 'ability.shangui-yao'
               ? '甘露（全队）'
@@ -521,6 +523,7 @@
           element: skill.element,
           damage: totalDmg,
           perTargetDamage: Math.round(totalDmg / Math.max(1, hitTargets.length)),
+          previewHits: skill.hitCount,
           crit: critAny,
           morphed: useTayun,
           kill: anyKilled || !!opts.forceKill,
@@ -589,8 +592,8 @@
 
     cancelActiveCast();
 
-    var rawCast = skill.castTimeMs || 500;
-    var durMs = opts.instant ? 0 : Math.max(110, Math.round(rawCast * (sandbox.fastCast ? 0.18 : 1)));
+    var rawCast = skill.castTimeMs;
+    var durMs = opts.instant || rawCast === 0 ? 0 : Math.max(110, Math.round(rawCast * (sandbox.fastCast ? 0.18 : 1)));
     var VFX = global.DaohuaVFX;
     var casterEl = getEl(caster.id);
 

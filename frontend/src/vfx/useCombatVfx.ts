@@ -94,11 +94,11 @@ function resolveLowestHpAllyId(
  * 正式战斗页 Canvas V2 特效联动 Hook。
  *
  * 将 `useGameStore` 战斗/远征/斗法状态与 `gameLogService` 原始增量日志桥接到
- * `CombatVfxRuntime`，覆盖全部 55 个共享注册特效：
+ * `CombatVfxRuntime`，驱动演武画廊共享特效：
  * 1. `feedback.castRing`：本机 / 队友 / 敌方 / 斗法镜像的吟唱地面法阵同步；
  * 2. 4 种常驻阵盘（聚灵 / 迷踪 / 天雷 / 血煞）跟随战内存活状态自动启停 + 2 种反击触发态联动；
- * 3. 21 主动功法 22 态（含同帧 AoE 批聚拢、吸血自疗排重、群辅全队展开与「斩玉 → 踏云」移形化态）及普攻 / 暴击 / 破拆招反馈；
- * 4. 10 门内功心法入战/斗法首帧周天护体演出 + `trait.xuyi`/`trait.ranhun` 特质反应特效；
+ * 3. 主动功法（含多目标批聚拢、吸血自疗排重、群辅全队展开与「斩玉 → 踏云」移形化态）及普攻 / 暴击 / 破拆招反馈；
+ * 4. 内功心法入战/斗法首帧周天护体演出 + `trait.xuyi`/`trait.ranhun` 特质反应特效；
  * 5. `item.leiji-talisman` + 6 种战斗丹药的双通道去重激活、战内倒地复活（`feedback.revive`）与搜寻散尸退场（`feedback.defeat`）。
  */
 export interface UseCombatVfxOptions {

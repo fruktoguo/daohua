@@ -554,59 +554,18 @@
       'feedback.revive',
       'feedback.regen',
       'feedback.burst',
-      // 9 外功 + 踏云 = 10
-      'ability.heavy-slash',
-      'ability.chain-strike',
-      'ability.taunt',
-      'ability.heavy-clouds',
-      'ability.star-piercer',
-      'ability.sui-gang',
-      'ability.zhanyu',
-      'ability.zhanyu.tayun',
-      'ability.shunshan',
-      'ability.pojun',
-      // 12 法术
-      'ability.palm-lightning',
-      'ability.blazing-blast',
-      'ability.qingping-melody',
-      'ability.lightning-attraction',
-      'ability.pozhen-melody',
-      'ability.ganlu',
-      'ability.tide',
-      'ability.yueqian',
-      'ability.huoyan-fengbao',
-      'ability.tianlei-po',
-      'ability.zhuoxin',
-      'ability.shangui-yao',
-      // 10 内功心法
-      'ability.tuna-gong',
-      'ability.manniu-jin',
-      'ability.tiebu-shan',
-      'ability.feiyan-gong',
-      'ability.qingxin-jue',
-      'ability.fenxue-gong',
-      'ability.xiaozhoutian-gong',
-      'ability.cunshen-jue',
-      'ability.lianjing-huaqi-jue',
-      'ability.xuanyuan-yiqi-gong',
       // 2 特质反应
       'trait.xuyi',
       'trait.ranhun',
-      // 6 丹药 + 1 符 + 4 阵盘 + 2 反击 = 13
-      'item.zhixue-powder',
-      'item.shunqi-pill',
-      'item.shengji-balm',
-      'item.ningqi-powder',
-      'item.huangya-pill',
-      'item.heqi-pill',
-      'item.leiji-talisman',
-      'item.juling-formation-disk',
-      'item.mizong-formation-disk',
-      'item.tianlei-formation-disk',
-      'item.xuesha-formation-disk',
-      'item.tianlei-formation-disk.proc',
-      'item.xuesha-formation-disk.proc',
     ];
+    Catalog.ABILITIES.forEach(function (a) {
+      REQUIRED_IDS.push(a.id);
+      if (a.yixingMorphEffectId) REQUIRED_IDS.push(a.yixingMorphEffectId);
+    });
+    Catalog.CONSUMABLES.forEach(function (c) {
+      REQUIRED_IDS.push(c.id);
+      if (c.procEffectId) REQUIRED_IDS.push(c.procEffectId);
+    });
 
     var missing = REQUIRED_IDS.filter(function (id) {
       return !VFX || !VFX.has(id);
