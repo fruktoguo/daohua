@@ -232,6 +232,13 @@ export const HeavenGateModal = memo(function HeavenGateModal({
     }, 1200)
   }, [])
 
+  useEffect(() => () => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current)
+      toastTimerRef.current = null
+    }
+  }, [])
+
   /** 客户端坐标换算为阵盘 SVG 坐标系。 */
   const toBoardPoint = useCallback((clientX: number, clientY: number) => {
     const rect = svgRef.current?.getBoundingClientRect()

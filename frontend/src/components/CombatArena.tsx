@@ -2469,6 +2469,10 @@ export const CombatArena = memo(function CombatArena({
   // 队列进度的采样基准：必须与非战斗进度条（useSmoothProgressRef）完全一致，
   // 否则角色行动条与右侧行动卡片会因「非队列补丁」（入灵气、掉落等）产生 0~1 秒的显示差。
   const lastQueueSyncPerformanceTime = useGameStore(hidden ? () => 0 : state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime)
+  // 战斗时钟（battleElapsedSeconds）对应的服务端模拟采样锚点：所有战斗行动条、倒地复活读条与
+  // 战内 Buff 的绝对截止时间必须基于该锚点换算，绝不能叠加随本地流逝前进的 estimateServerNowUnixMilliseconds()，
+  // 否则等待复活等长静默窗口内任意重算/切页/查看单位都会把截止点向后推导致读条反复重置。
+  const queueServerTimeMs = useGameStore(hidden ? () => 0 : state => state.queueServerTimeUnixMilliseconds)
   // 详情弹窗静态快照：点击单位时获取一次，不随战斗持续推进或单位死亡改变。
   const [inspectedSnapshot, setInspectedSnapshot] = useState<InspectedCharacterSnapshot | null>(null)
   // 点击拉取战内实时属性时的在途请求控制与序号防竞态（切换目标或关闭弹窗即中止旧请求）
@@ -2661,13 +2665,12 @@ export const CombatArena = memo(function CombatArena({
     const combatBuffs = expedition?.playerBuffs
     if (!combatBuffs || combatBuffs.length === 0) return buffs
     const battleElapsed = expedition?.battleElapsedSeconds ?? 0
-    const serverNow = estimateServerNowUnixMilliseconds()
     const combatIds = new Set(combatBuffs.map(entry => entry.buffId))
     return [
-      ...combatBuffs.map(entry => combatBuffToBuff(entry, battleElapsed, serverNow)),
+      ...combatBuffs.map(entry => combatBuffToBuff(entry, battleElapsed, queueServerTimeMs)),
       ...buffs.filter(buff => !combatIds.has(buff.buffId)),
     ]
-  }, [buffs, expedition?.playerBuffs, expedition?.battleElapsedSeconds])
+  }, [buffs, expedition?.playerBuffs, expedition?.battleElapsedSeconds, queueServerTimeMs])
   const phase = expedition?.phase ?? (isTravel ? 'travel' : isLifeAction ? 'life-action' : 'idle')
   const isDuelPhase = phase === 'duel'
 
@@ -2677,7 +2680,7 @@ export const CombatArena = memo(function CombatArena({
   // 敌区自然落到空阵型。
   const enemyEntries = useMemo<EnemyDisplayState[]>(() => {
     const battleElapsed = expedition?.battleElapsedSeconds ?? 0
-    const serverNow = estimateServerNowUnixMilliseconds()
+    const anchorServerMs = queueServerTimeMs
     if (expedition?.phase === 'duel') {
       const opponentUnits = expedition.duel?.opponentUnits
       if (opponentUnits && opponentUnits.length > 1) {
@@ -2699,7 +2702,7 @@ export const CombatArena = memo(function CombatArena({
             maxMp,
             threat: null,
             action: hp > 0
-              ? duelActionState(expedition.duel, battleElapsed, !expedition.duel?.isInitiator, 2000, serverNow, abilities, idx)
+              ? duelActionState(expedition.duel, battleElapsed, !expedition.duel?.isInitiator, 2000, anchorServerMs, abilities, idx)
               : null,
             visual: null,
             attributes: unit.attributes ?? null,
@@ -2725,7 +2728,7 @@ export const CombatArena = memo(function CombatArena({
         mp,
         maxMp,
         threat: null,
-        action: duelActionState(expedition.duel, battleElapsed, !expedition.duel?.isInitiator, 2000, serverNow, abilities, 0),
+        action: duelActionState(expedition.duel, battleElapsed, !expedition.duel?.isInitiator, 2000, anchorServerMs, abilities, 0),
         visual: null,
         attributes: opponentAttributes,
       }]
@@ -2749,20 +2752,20 @@ export const CombatArena = memo(function CombatArena({
         maxMp: Math.max(1, entry.maxManapoints ?? entry.attributes?.maxManapoints ?? entry.manapoints),
         threat: entry.threat,
         action: entry.hitpoints > 0 && expedition?.phase === 'combat' && !allAlliesDowned
-          ? enemyActionState(entry, battleElapsed, serverNow, abilities)
+          ? enemyActionState(entry, battleElapsed, anchorServerMs, abilities)
           : null,
         visual: entry.visual ?? null,
         attributes: entry.attributes ?? null,
-        buffs: entry.buffs?.map(buff => combatBuffToBuff(buff, battleElapsed, serverNow)),
+        buffs: entry.buffs?.map(buff => combatBuffToBuff(buff, battleElapsed, anchorServerMs)),
       }
     })
-  }, [abilities, expedition?.enemies, expedition?.waveNumber, expedition?.phase, expedition?.duel, expedition?.battleElapsedSeconds, t])
+  }, [abilities, expedition?.enemies, expedition?.waveNumber, expedition?.phase, expedition?.duel, expedition?.battleElapsedSeconds, expedition?.playerHitpoints, expedition?.allies, queueServerTimeMs, t])
 
   // 组队讨伐 / 多人斗法己方阵列（§21.13 / §7.10.4）：
   // 斗法相位若 selfUnits 超过 1 人，按成员序铺己方阵型；其余相位走 expedition.allies。
   const allyEntries = useMemo<AllyDisplayState[]>(() => {
     const battleElapsed = expedition?.battleElapsedSeconds ?? 0
-    const serverNow = estimateServerNowUnixMilliseconds()
+    const anchorServerMs = queueServerTimeMs
     if (expedition?.phase === 'duel' && expedition.duel?.selfUnits && expedition.duel.selfUnits.length > 1) {
       const selfIdx = expedition.duel.selfUnitIndex ?? 0
       return expedition.duel.selfUnits.slice(0, ALLY_DEPTH_SLOTS.length).map((unit, idx) => ({
@@ -2780,7 +2783,7 @@ export const CombatArena = memo(function CombatArena({
         isSelf: idx === selfIdx,
         threat: 0,
         action: unit.hitpoints > 0
-          ? duelActionState(expedition.duel, battleElapsed, expedition.duel?.isInitiator ?? true, 2000, serverNow, abilities, idx)
+          ? duelActionState(expedition.duel, battleElapsed, expedition.duel?.isInitiator ?? true, 2000, anchorServerMs, abilities, idx)
           : null,
         attributes: unit.attributes ?? null,
         skills: unit.skills ?? null,
@@ -2815,13 +2818,13 @@ export const CombatArena = memo(function CombatArena({
         maxMp: Math.max(1, ally.maxManapoints ?? ally.manapoints),
         isSelf: ally.memberIndex === selfIndex,
         threat: ally.threat,
-        action: allyActionState(ally, battleElapsed, serverNow, abilities, respawnMs, respawnName, respawnWaitName, expedition?.phase),
+        action: allyActionState(ally, battleElapsed, anchorServerMs, abilities, respawnMs, respawnName, respawnWaitName, expedition?.phase),
         attributes: ally.attributes ?? null,
         skills: ally.skills ?? null,
         equipment: ally.equipment ?? null,
-        buffs: ally.buffs?.map(buff => combatBuffToBuff(buff, battleElapsed, serverNow)),
+        buffs: ally.buffs?.map(buff => combatBuffToBuff(buff, battleElapsed, anchorServerMs)),
       }))
-  }, [expedition?.allies, expedition?.duel, expedition?.selfIndex, expedition?.battleElapsedSeconds, expedition?.phase, expedition?.encounterId, expedition?.playerRespawnDurationSeconds, encounters, abilities, t])
+  }, [expedition?.allies, expedition?.duel, expedition?.selfIndex, expedition?.battleElapsedSeconds, expedition?.phase, expedition?.encounterId, expedition?.playerRespawnDurationSeconds, encounters, abilities, queueServerTimeMs, t])
 
   // 尸体缓存生命周期：combat 相位逐帧刷新缓存；combat→search（服务端语义=波次清空，
   // 团灭走 respawn、斗法走 duel-pending/duel 均不经过此迁移）时固化为尸体阵容
@@ -2931,7 +2934,7 @@ export const CombatArena = memo(function CombatArena({
     if (isCombat) {
       if (queuePaused) return null
       const battleElapsed = expedition?.battleElapsedSeconds ?? 0
-      const serverNow = estimateServerNowUnixMilliseconds()
+      const anchorServerMs = queueServerTimeMs
       const attackInterval = combatAttributes?.attackIntervalMilliseconds ?? 0
       // 吟唱中的功法优先于普攻条展示；总时长取服务端 castTotalMilliseconds（含施法乘区），剩余由 combat 分段下发。
       const castingId = combatResources?.castingAbilityId
@@ -2944,7 +2947,7 @@ export const CombatArena = memo(function CombatArena({
           name: resolveLocalizedEntityName(t, 'ability', castingId, ability?.name),
           durationMilliseconds: duration,
           elapsedMilliseconds: Math.max(0, Math.min(duration, duration - remaining)),
-          completesAtUnixMilliseconds: serverNow + remaining,
+          completesAtUnixMilliseconds: anchorServerMs + remaining,
         }
       }
       if (expedition?.phase === 'combat') {
@@ -2968,14 +2971,14 @@ export const CombatArena = memo(function CombatArena({
             name: t('combat.arena.phaseDeath'),
             durationMilliseconds: duration,
             elapsedMilliseconds: Math.max(0, Math.min(duration, duration - remaining)),
-            completesAtUnixMilliseconds: serverNow + remaining,
+            completesAtUnixMilliseconds: anchorServerMs + remaining,
           }
         }
         if (expedition.playerPendingActionKind === 'idle') return null
-        return attackActionState(expedition.playerNextAttackAtSeconds ?? 0, battleElapsed, attackInterval, serverNow)
+        return attackActionState(expedition.playerNextAttackAtSeconds ?? 0, battleElapsed, attackInterval, anchorServerMs)
       }
       if (expedition?.phase === 'duel') {
-        return duelActionState(expedition.duel, battleElapsed, expedition.duel?.isInitiator ?? true, attackInterval, serverNow, abilities, expedition.duel?.selfUnitIndex ?? 0)
+        return duelActionState(expedition.duel, battleElapsed, expedition.duel?.isInitiator ?? true, attackInterval, anchorServerMs, abilities, expedition.duel?.selfUnitIndex ?? 0)
       }
       return null
     }
@@ -2996,7 +2999,7 @@ export const CombatArena = memo(function CombatArena({
       }
     }
     return null
-  }, [current, expedition, isCombat, isLifeAction, isTravel, queuePaused, lastQueueSyncPerformanceTime, combatAttributes, combatResources, abilities, world, maps, t])
+  }, [current, expedition, isCombat, isLifeAction, isTravel, queuePaused, lastQueueSyncPerformanceTime, queueServerTimeMs, combatAttributes, combatResources, abilities, world, maps, t])
 
   /**
    * 战斗交锋相位下，点击参战单位时向服务端 `/combat-stats` 拉取一次点击时刻的战内实时折叠数值；

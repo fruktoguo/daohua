@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { Modal } from './Modal'
 import { requestChangePassword } from '../network/account'
 import { useT } from '../i18n'
@@ -29,6 +29,14 @@ export const ChangePasswordModal = memo(function ChangePasswordModal({ open, onC
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [succeeded, setSucceeded] = useState(false)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   // 每次打开时重置表单，避免残留上次输入的密码明文与旧错误态。
   useEffect(() => {
@@ -43,6 +51,7 @@ export const ChangePasswordModal = memo(function ChangePasswordModal({ open, onC
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (submitting) return
     if (newPassword.length < PASSWORD_MIN || newPassword.length > PASSWORD_MAX) {
       setError(t('app.login.errorPasswordLength'))
       return
@@ -58,6 +67,7 @@ export const ChangePasswordModal = memo(function ChangePasswordModal({ open, onC
     setSubmitting(true)
     setError(null)
     const result = await requestChangePassword(currentPassword, newPassword)
+    if (!mountedRef.current) return
     setSubmitting(false)
     if (!result.success) {
       setError(result.message || t('app.password.errorFailed'))
@@ -70,7 +80,7 @@ export const ChangePasswordModal = memo(function ChangePasswordModal({ open, onC
     <Modal
       className="modal-form-shell"
       labelledBy="change-password-title"
-      onClose={onClose}
+      onClose={submitting ? () => {} : onClose}
       open={open}
       size="small"
     >

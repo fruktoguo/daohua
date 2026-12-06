@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { Modal } from './Modal'
 import { gameClient } from '../network/gameClient'
 import { useGameStore } from '../game/gameStore'
@@ -25,6 +25,12 @@ export const RenameModal = memo(function RenameModal({ open, onClose }: RenameMo
   const currentName = useGameStore(state => state.name)
   const [draft, setDraft] = useState(currentName)
   const [validationError, setValidationError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    setDraft(currentName)
+    setValidationError(null)
+  }, [open, currentName])
 
   const validate = (value: string): string | null => {
     const trimmed = value.trim()

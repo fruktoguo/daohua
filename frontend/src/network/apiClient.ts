@@ -86,7 +86,7 @@ export async function fetchGameCatalog(signal?: AbortSignal): Promise<{
   if (!fingerprint) {
     batch = await load('reload')
     fingerprint = getAlignedFingerprint(batch)
-    if (!fingerprint) throw new Error('游戏配表版本不一致，请稍后重试。')
+    if (!fingerprint) throw new Error(getT()('common.net.catalogVersionMismatch'))
   }
   signal?.throwIfAborted()
   const [actions, maps, encounters, dungeons, items, equipment, baseAttributes, abilities, buildings, buffs, triggerSpec]
@@ -593,7 +593,7 @@ async function fetchLeaderboardWithEtag<T>(
     if (!response.ok) {
       const retryRaw = response.headers.get('Retry-After')
       const retrySeconds = retryRaw ? Number.parseInt(retryRaw, 10) : undefined
-      let message = `请求失败 (${response.status})`
+      let message = getT()('common.net.requestFailedStatus', { status: response.status })
       let code: string | undefined
       try {
         const payload = await response.clone().json() as { detail?: string; message?: string; title?: string }

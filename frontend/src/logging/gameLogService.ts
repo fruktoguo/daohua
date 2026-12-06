@@ -273,6 +273,21 @@ class GameLogService {
     this.notify(true, true)
   }
 
+  /** 清空活跃玩家日志桶（登出或断开会话时调用） */
+  reset(): void {
+    if (this.snapshot.playerId === null && this.collapsedEntries.length === 0) return
+    this.collapsedEntries = []
+    this.seenSequenceRanges = []
+    this.seenSequenceFloor = 0
+    this.currentStreamId = undefined
+    this.snapshot = { playerId: null, latest: [], revision: this.snapshot.revision + 1, receivedCount: 0 }
+    this.channelSnapshots = {
+      system: { playerId: null, latest: [], revision: this.channelSnapshots.system.revision + 1, receivedCount: 0 },
+      combat: { playerId: null, latest: [], revision: this.channelSnapshots.combat.revision + 1, receivedCount: 0 },
+    }
+    this.notify(true, true)
+  }
+
   /** 摄入快照携带的全量日志（events 缺省视为空） */
   ingestSnapshot(playerId: string, events: readonly LogEvent[] | undefined): void {
     this.ingest(playerId, this.selectNewEvents(playerId, events ?? []).map(event => eventToStored(playerId, event)))
@@ -299,8 +314,8 @@ class GameLogService {
 
   /** Count 覆盖末序号之前的连续实际事件；累计回放只领取尚未摄入的区间。 */
   private selectNewEvents(playerId: string, events: readonly LogEvent[]): LogEvent[] {
-    if (events.length === 0) return []
     if (this.snapshot.playerId !== playerId) this.activate(playerId)
+    if (events.length === 0) return []
     const additions: LogEvent[] = []
     for (const event of events) {
       if (event.streamId !== this.currentStreamId) {

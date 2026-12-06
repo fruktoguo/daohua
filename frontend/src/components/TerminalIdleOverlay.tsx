@@ -43,7 +43,7 @@ import {
   type TerminalJobStatus,
 } from '../game/terminalIdleTelemetry'
 import type { ActionDefinition, QueueEntry, WorldMapDefinition, WorldState } from '../game/types'
-import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
+import { isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { getT, useT } from '../i18n'
 import { gameLogService, type GameLogEntry, type LogChannel } from '../logging/gameLogService'
 import { gameClient } from '../network/gameClient'
@@ -108,14 +108,18 @@ function formatEntryDisplayName(
   }
 
   const t = getT()
-  const rawName = (entry.actionName && entry.actionName !== entry.actionId)
-    ? entry.actionName
+  const externalLocale = isExternalLocaleActive()
+  const localizedActionName = entry.executionKind === 'travel' && entry.travelDestinationNodeId && externalLocale
+    ? `${resolveLocalizedEntityName(t, 'action', entry.actionId, (findActionInCatalog(actions, entry.actionId) ?? resolveActionDefinition(entry.actionId))?.name)} -> ${resolveLocalizedEntityName(t, 'location', entry.travelDestinationNodeId, entry.travelDestinationNodeId)}`
     : resolveLocalizedEntityName(
         t,
         'action',
         entry.actionId,
-        (findActionInCatalog(actions, entry.actionId) ?? resolveActionDefinition(entry.actionId))?.name,
+        (findActionInCatalog(actions, entry.actionId) ?? resolveActionDefinition(entry.actionId))?.name ?? entry.actionName,
       )
+  const rawName = !externalLocale && entry.actionName && entry.actionName !== entry.actionId
+    ? entry.actionName
+    : localizedActionName
   let display = world ? localizeActionDisplayText(rawName, world, maps) : rawName
   if (entry.targetItemId) {
     const targetName = resolveAssetName(
@@ -1035,7 +1039,11 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
                       : foe.rank === 'elite'
                         ? 'term-tone-gold'
                         : 'term-tone-info'
-                    const foeName = isEn ? humanizeEntityId(foe.enemyId, foe.enemyId) : foe.name
+                    const foeName = isEn
+                      ? humanizeEntityId(foe.enemyId, foe.enemyId)
+                      : isExternalLocaleActive()
+                        ? resolveLocalizedEntityName(t, 'enemy', foe.enemyId, foe.name)
+                        : foe.name
                     return (
                       <div key={`${foe.enemyId}-${idx}`} className="term-unit-row">
                         <span className={`term-unit-name ${rankClass}`}>

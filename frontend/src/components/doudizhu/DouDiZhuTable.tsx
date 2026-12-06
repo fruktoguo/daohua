@@ -182,12 +182,15 @@ export const DouDiZhuTable = memo(function DouDiZhuTable({ game, mySeat, canRema
     return () => window.clearTimeout(timer)
   }, [notice])
   useLayoutEffect(() => {
-    const area = handAreaRef.current!
+    const area = handAreaRef.current, arenaEl = arenaRef.current
+    if (!area || !arenaEl) return undefined
     const measure = (): void => {
-      const next = measureHand(area.clientWidth, arenaRef.current!.clientHeight, portrait)
+      const liveArena = arenaRef.current
+      if (!liveArena) return
+      const next = measureHand(area.clientWidth, liveArena.clientHeight, portrait)
       setLayout(current => current.total === next.total && current.width === next.width && current.portrait === next.portrait ? current : next)
     }
-    measure(); const observer = new ResizeObserver(measure); observer.observe(area); observer.observe(arenaRef.current!)
+    measure(); const observer = new ResizeObserver(measure); observer.observe(area); observer.observe(arenaEl)
     return () => observer.disconnect()
   }, [portrait])
   useLayoutEffect(() => {
@@ -198,7 +201,12 @@ export const DouDiZhuTable = memo(function DouDiZhuTable({ game, mySeat, canRema
       if (!hand.includes(card)) { animation.cancel(); reflowAnimations.current.delete(card) }
     })
     hand.forEach((card, index) => {
-      const node = cardNodes.current.get(card)!, next = handPosition(index, reserved, layout), before = beforePositions.current.get(card)
+      const node = cardNodes.current.get(card)
+      const next = handPosition(index, reserved, layout), before = beforePositions.current.get(card)
+      if (!node) {
+        positions.set(card, next)
+        return
+      }
       const running = reflowAnimations.current.get(card), translate = running ? getComputedStyle(node).translate : 'none'
       const offset = translate === 'none' ? [0, 0] : translate.split(' ').map(Number.parseFloat)
       running?.cancel(); reflowAnimations.current.delete(card)
@@ -215,26 +223,35 @@ export const DouDiZhuTable = memo(function DouDiZhuTable({ game, mySeat, canRema
     beforePositions.current = positions; previousGeometry.current = geometry
   }, [handKey, reserved, layout, game.gameId, game.dealNumber])
   useEffect(() => {
-    const animator = new DouDiZhuMotion(arenaRef.current!, effectRef.current!, () => { setNow(Date.now()); sound('deal') })
+    const arenaEl = arenaRef.current, effectEl = effectRef.current
+    if (!arenaEl || !effectEl) return undefined
+    const animator = new DouDiZhuMotion(arenaEl, effectEl, () => { setNow(Date.now()); sound('deal') })
     motion.current = animator
     const started = game.dealStartedAtUnixMilliseconds - clockOffset
-    if (Date.now() - started < 8250) {
-      animator.shuffle(stackRef.current!, started)
+    if (Date.now() - started < 8250 && stackRef.current) {
+      animator.shuffle(stackRef.current, started)
       for (let i = 0; i < 51; i++) {
         const seat = i % 3, slot = Math.floor(i / 3)
         const card = seat === mySeat ? game.dealHand[slot] : undefined
-        const face = card === undefined ? null : { card, svg: flightFacesRef.current!.querySelector<SVGSVGElement>(`[data-flight-card="${card}"]`)! }
+        const faceSvg = card === undefined ? null : flightFacesRef.current?.querySelector<SVGSVGElement>(`[data-flight-card="${card}"]`) ?? null
+        const face = card === undefined || !faceSvg ? null : { card, svg: faceSvg }
         animator.schedule(started + 2790 + i * 68, elapsed => {
-          const source = stackRef.current!.getBoundingClientRect()
-          const destination = seat === mySeat ? handSlot(slot) : arenaRef.current!.querySelector<HTMLElement>(`[data-seat="${seat}"] .ddz-mini-back`)!.getBoundingClientRect()
+          const stackNode = stackRef.current, arenaNode = arenaRef.current
+          if (!stackNode || !arenaNode) return
+          const source = stackNode.getBoundingClientRect()
+          const peerBack = seat === mySeat ? null : arenaNode.querySelector<HTMLElement>(`[data-seat="${seat}"] .ddz-mini-back`)
+          if (seat !== mySeat && !peerBack) return
+          const destination = seat === mySeat ? handSlot(slot) : peerBack!.getBoundingClientRect()
           animator.fly(seat, face, source, destination, seat === mySeat ? 570 : 480, elapsed)
-          const cards = [...stackRef.current!.children] as HTMLElement[]
+          const cards = [...stackNode.children] as HTMLElement[]
           cards.forEach((el, index) => { el.style.visibility = index < Math.max(3, Math.ceil((54 - i) / 54 * cards.length)) ? 'visible' : 'hidden' })
         })
       }
       for (let i = 0; i < 3; i++) animator.schedule(started + 6770 + i * 145, elapsed => {
-        const destination = arenaRef.current!.querySelectorAll<HTMLElement>('.ddz-bottom-slot')[i].getBoundingClientRect()
-        animator.fly(-1, null, stackRef.current!.getBoundingClientRect(), destination, 430, elapsed)
+        const stackNode = stackRef.current, slotNode = arenaRef.current?.querySelectorAll<HTMLElement>('.ddz-bottom-slot')[i]
+        if (!stackNode || !slotNode) return
+        const destination = slotNode.getBoundingClientRect()
+        animator.fly(-1, null, stackNode.getBoundingClientRect(), destination, 430, elapsed)
       })
     }
     return () => { animator.dispose(); motion.current = null }
@@ -246,11 +263,16 @@ export const DouDiZhuTable = memo(function DouDiZhuTable({ game, mySeat, canRema
     const at = serverAt - clockOffset
     if (Date.now() - at >= 2400) return
     for (let i = 0; i < 3; i++) animator.schedule(at + 600 + i * 190, elapsed => {
-      const source = arenaRef.current!.querySelectorAll<HTMLElement>('.ddz-bottom-slot')[i]
-      const seat = game.landlordSeat!
-      const destination = seat === mySeat ? handSlot(17 + i) : arenaRef.current!.querySelector<HTMLElement>(`[data-seat="${seat}"] .ddz-mini-back`)!.getBoundingClientRect()
+      const arenaNode = arenaRef.current
+      const source = arenaNode?.querySelectorAll<HTMLElement>('.ddz-bottom-slot')[i]
+      const seat = game.landlordSeat
+      if (!arenaNode || !source || seat == null) return
+      const peerBack = seat === mySeat ? null : arenaNode.querySelector<HTMLElement>(`[data-seat="${seat}"] .ddz-mini-back`)
+      if (seat !== mySeat && !peerBack) return
+      const destination = seat === mySeat ? handSlot(17 + i) : peerBack!.getBoundingClientRect()
       const card = seat === mySeat ? game.bottomCards[i] : undefined
-      const face = card === undefined ? null : { card, svg: source.querySelector<SVGSVGElement>('.ddz-card-face')! }
+      const faceSvg = card === undefined ? null : source.querySelector<SVGSVGElement>('.ddz-card-face')
+      const face = card === undefined || !faceSvg ? null : { card, svg: faceSvg }
       animator.fly(seat, face, source.getBoundingClientRect(), destination, seat === mySeat ? 570 : 480, elapsed, true)
     })
   }, [game.gameId, game.landlordConfirmedAtUnixMilliseconds])
@@ -324,7 +346,9 @@ export const DouDiZhuTable = memo(function DouDiZhuTable({ game, mySeat, canRema
   function hit(x: number, y: number): number {
     // 以实际可见卡片命中，同时覆盖多排、选中抬起和理牌过程中的位置。
     for (let i = hand.length - 1; i >= 0; i--) {
-      const r = cardNodes.current.get(hand[i])!.getBoundingClientRect()
+      const node = cardNodes.current.get(hand[i])
+      if (!node) continue
+      const r = node.getBoundingClientRect()
       if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return i
     }
     return -1

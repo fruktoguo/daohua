@@ -74,6 +74,8 @@ interface GameStore {
   serverTimeUnixSeconds: number
   /** 服务端权威时间（Unix 毫秒） */
   serverTimeUnixMilliseconds: number
+  /** 当前行动队列与战斗时钟采样对应的服务端模拟时刻（Unix 毫秒，供战斗行动条/复活倒计时锚定） */
+  queueServerTimeUnixMilliseconds: number
   /** 上次收到服务端同步包时的客户端 performance.now() 时间戳（用于平滑进度插值） */
   lastSyncPerformanceTime: number
   /** 上次收到行动队列专属同步包时的客户端 performance.now() 时间戳（避免非队列 patch 干扰进度） */
@@ -638,6 +640,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   version: initial.version,
   serverTimeUnixSeconds: initial.serverTimeUnixSeconds,
   serverTimeUnixMilliseconds: initial.serverTimeUnixMilliseconds ?? initial.serverTimeUnixSeconds * 1000,
+  queueServerTimeUnixMilliseconds: initial.queueServerTimeUnixMilliseconds ?? initial.serverTimeUnixMilliseconds ?? initial.serverTimeUnixSeconds * 1000,
   lastSyncPerformanceTime: performance.now(),
   lastQueueSyncPerformanceTime: performance.now(),
   presenceMode: initial.presenceMode,
@@ -778,6 +781,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
     const now = performance.now()
+    const nextServerTimeMs = snapshot.serverTimeUnixMilliseconds ?? snapshot.serverTimeUnixSeconds * 1000
+    const nextQueueServerTimeMs = snapshot.queueServerTimeUnixMilliseconds ?? nextServerTimeMs
+    const queueLagMs = Math.max(0, nextServerTimeMs - nextQueueServerTimeMs)
     const rawWorld = snapshot.world ?? initial.world!
     rawCatalogCache.world = rawWorld
     set({
@@ -791,9 +797,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       visual: snapshot.visual ?? stateVisualFallback(snapshot.name),
       version: snapshot.version,
       serverTimeUnixSeconds: snapshot.serverTimeUnixSeconds,
-      serverTimeUnixMilliseconds: snapshot.serverTimeUnixMilliseconds ?? snapshot.serverTimeUnixSeconds * 1000,
+      serverTimeUnixMilliseconds: nextServerTimeMs,
+      queueServerTimeUnixMilliseconds: nextQueueServerTimeMs,
       lastSyncPerformanceTime: now,
-      lastQueueSyncPerformanceTime: now,
+      lastQueueSyncPerformanceTime: now - queueLagMs,
       presenceMode: snapshot.presenceMode,
       isPendingBreakthrough: snapshot.isPendingBreakthrough ?? false,
       queue: normalizeQueue(snapshot.queue),
@@ -842,11 +849,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const hasQueueUpdate = patch.queueEntriesUpdated ?? Boolean(patch.queue)
     const now = performance.now()
     const queue = patch.queue ? normalizeQueue(patch.queue, state.queue) : state.queue
-    // 服务端时钟锚点仅在时刻真实前进时重置：同秒内的重复推送若也前移锚点，
-    // 会让「快照时刻 + 本地流逝」的插值时钟倒跳（最多 1 秒），并让订阅锚点的面板
-    // （战报/统计/行动弹窗）随每条增量整体重渲、击穿子组件 memo。
-    const nextServerTimeMs = patch.serverTimeUnixMilliseconds ?? patch.serverTimeUnixSeconds * 1000
-    const serverClockAdvanced = nextServerTimeMs !== state.serverTimeUnixMilliseconds
+    // 服务端时钟锚点仅在时刻严格前进时重置：同模拟时刻（如 UnitInspect 触发的按需属性交付）
+    // 或滞后于重连全量快照墙钟的增量不得倒拨估算墙钟，也不得把队列同步锚点覆写为当前 performance.now()，
+    // 否则倒地复活读条与行动进度会在等待期间反复回弹重置。
+    const patchServerTimeMs = patch.serverTimeUnixMilliseconds ?? patch.serverTimeUnixSeconds * 1000
+    const serverClockAdvanced = patchServerTimeMs > state.serverTimeUnixMilliseconds
+    const nextServerTimeMs = serverClockAdvanced ? patchServerTimeMs : state.serverTimeUnixMilliseconds
+    const nextServerTimeSec = serverClockAdvanced ? patch.serverTimeUnixSeconds : state.serverTimeUnixSeconds
+    const nextLastSyncPerf = serverClockAdvanced ? now : state.lastSyncPerformanceTime
+    const patchQueueServerTimeMs = patch.queueServerTimeUnixMilliseconds ?? patchServerTimeMs
+    const queueClockAdvanced = hasQueueUpdate && patchQueueServerTimeMs > state.queueServerTimeUnixMilliseconds
+    const nextQueueServerTimeMs = hasQueueUpdate && queueClockAdvanced
+      ? patchQueueServerTimeMs
+      : state.queueServerTimeUnixMilliseconds
+    const nextLastQueueSyncPerf = hasQueueUpdate && queueClockAdvanced
+      ? nextLastSyncPerf - Math.max(0, nextServerTimeMs - nextQueueServerTimeMs)
+      : state.lastQueueSyncPerformanceTime
     let nextWorld = state.world
     if (patch.world && patch.world !== state.world) {
       rawCatalogCache.world = patch.world
@@ -861,10 +879,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       renameCooldownSeconds: patch.renameCooldownSeconds ?? state.renameCooldownSeconds,
       visual: patch.visual ?? state.visual,
       version: patch.version,
-      serverTimeUnixSeconds: patch.serverTimeUnixSeconds,
+      serverTimeUnixSeconds: nextServerTimeSec,
       serverTimeUnixMilliseconds: nextServerTimeMs,
-      lastSyncPerformanceTime: serverClockAdvanced ? now : state.lastSyncPerformanceTime,
-      lastQueueSyncPerformanceTime: hasQueueUpdate ? now : state.lastQueueSyncPerformanceTime,
+      queueServerTimeUnixMilliseconds: nextQueueServerTimeMs,
+      lastSyncPerformanceTime: nextLastSyncPerf,
+      lastQueueSyncPerformanceTime: nextLastQueueSyncPerf,
       presenceMode: patch.presenceMode ?? state.presenceMode,
       isPendingBreakthrough: patch.isPendingBreakthrough ?? state.isPendingBreakthrough,
       queue,
@@ -898,6 +917,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       version: state.version,
       serverTimeUnixSeconds: state.serverTimeUnixSeconds,
       serverTimeUnixMilliseconds: state.serverTimeUnixMilliseconds,
+      queueServerTimeUnixMilliseconds: state.queueServerTimeUnixMilliseconds,
       presenceMode: state.presenceMode,
       isPendingBreakthrough: state.isPendingBreakthrough,
       queue: state.queue,
@@ -927,6 +947,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     renameCooldownSeconds: 0,
     visual: initial.visual,
     version: 0,
+    serverTimeUnixSeconds: initial.serverTimeUnixSeconds,
+    serverTimeUnixMilliseconds: initial.serverTimeUnixMilliseconds ?? initial.serverTimeUnixSeconds * 1000,
+    queueServerTimeUnixMilliseconds: initial.queueServerTimeUnixMilliseconds ?? initial.serverTimeUnixMilliseconds ?? initial.serverTimeUnixSeconds * 1000,
+    lastSyncPerformanceTime: performance.now(),
+    lastQueueSyncPerformanceTime: performance.now(),
     hasReceivedSnapshot: false,
     connection: 'offline',
     latencyMs: null,

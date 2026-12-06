@@ -1494,34 +1494,48 @@ async function copyText(text: string): Promise<boolean> {
 const InviteView = memo(function InviteView(): React.JSX.Element | null {
   const t = useT()
   const locale = useI18nStore(state => state.locale)
+  const selfPlayerId = useGameStore(state => state.playerId)
   const [overview, setOverview] = useState<InvitationOverviewDto | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [copiedKey, setCopiedKey] = useState<'code' | 'link' | null>(null)
   const copyTimerRef = useRef<number | null>(null)
+  const mountedRef = useRef(true)
 
   useEffect(() => {
-    let cancelled = false
-    requestJson<InvitationOverviewDto>('/api/v1/invitation')
+    mountedRef.current = true
+    const controller = new AbortController()
+    setLoadFailed(false)
+    requestJson<InvitationOverviewDto>('/api/v1/invitation', { signal: controller.signal })
       .then(dto => {
-        if (cancelled) return
+        if (!mountedRef.current || controller.signal.aborted) return
         setOverview(dto)
         setLoadFailed(false)
       })
-      .catch(() => { if (!cancelled) setLoadFailed(true) })
+      .catch(() => {
+        if (!mountedRef.current || controller.signal.aborted) return
+        setLoadFailed(true)
+      })
     return () => {
-      cancelled = true
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+      mountedRef.current = false
+      controller.abort()
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+        copyTimerRef.current = null
+      }
     }
-  }, [])
+  }, [selfPlayerId])
 
   const inviteLink = overview ? `${window.location.origin}${window.location.pathname}?invite=${encodeURIComponent(overview.inviteCode)}` : ''
 
   const handleCopy = (key: 'code' | 'link', text: string) => {
     copyText(text).then(ok => {
-      if (!ok) return
+      if (!ok || !mountedRef.current) return
       setCopiedKey(key)
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
-      copyTimerRef.current = window.setTimeout(() => setCopiedKey(null), 1600)
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null
+        if (mountedRef.current) setCopiedKey(null)
+      }, 1600)
     })
   }
 

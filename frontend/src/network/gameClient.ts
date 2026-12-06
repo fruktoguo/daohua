@@ -358,6 +358,7 @@ export class GameClient {
       this.clearFirstSnapshotTimer()
       this.stopHeartbeat()
       this.stopMarketStatsSync()
+      useGameStore.getState().setConnection('offline')
       this.clearPendingRequests()
       this.awaitingReconnectRequests.clear()
       useSocialStore.getState().reset()
@@ -375,6 +376,7 @@ export class GameClient {
     this.playerId = accountInfo.playerId
     this.account = accountInfo.account
     this.sequenceId = accountInfo.sequenceId ?? 0
+    gameLogService.activate(this.playerId)
     chatService.activate(this.playerId)
     useChatDraftStore.getState().activate(this.playerId)
     useLogUnreadStore.getState().resetAll()
@@ -404,8 +406,10 @@ export class GameClient {
     this.clearReconnectTimer()
     this.stopHeartbeat()
     this.stopMarketStatsSync()
+    useGameStore.getState().setConnection('offline')
     this.clearPendingRequests()
     this.awaitingReconnectRequests.clear()
+    gameLogService.reset()
     chatService.reset()
     useChatDraftStore.getState().activate(null)
     useLogUnreadStore.getState().resetAll()
@@ -413,7 +417,6 @@ export class GameClient {
     const socket = this.socket
     this.socket = null
     if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) socket.close(1000, '客户端断开')
-    useGameStore.getState().setConnection('offline')
   }
 
   /** 触发快照重建：断开当前连接（走统一重连路径换取全量 Snapshot），未连接时直接重开 */
@@ -613,7 +616,7 @@ export class GameClient {
       return
     }
     store.applySnapshot(snapshot)
-    applySnapshotAvatar(snapshot)
+    applySnapshotAvatar(snapshot, true)
     if (!this.hasConnectionBaseline) this.baselineSince = Date.now()
     this.hasConnectionBaseline = true
     this.clearFirstSnapshotTimer()
@@ -625,7 +628,7 @@ export class GameClient {
     const store = useGameStore.getState()
     if (patch.version < store.version || (patch.version === store.version && !allowSameVersion)) return
     store.applyPatch(patch, { allowSameVersion })
-    applySnapshotAvatar(patch)
+    applySnapshotAvatar(patch, false)
   }
 
   private failSnapshot(error: unknown, socket: WebSocket): void {
@@ -1206,10 +1209,15 @@ export class GameClient {
 }
 
 /** 只有通过连接与版本检查的权威快照才可更新头像缓存。 */
-function applySnapshotAvatar(snapshot: { avatarId?: string; unlockedAvatars?: string[] }): void {
+function applySnapshotAvatar(snapshot: { avatarId?: string; unlockedAvatars?: string[] }, isFullSnapshot = false): void {
   const avatars = useAvatarStore.getState()
-  if (snapshot.unlockedAvatars) avatars.setUnlockedAvatars(snapshot.unlockedAvatars)
-  if (snapshot.avatarId) avatars.setAvatarId(normalizePlayerAvatarId(snapshot.avatarId))
+  if (isFullSnapshot) {
+    avatars.setUnlockedAvatars(snapshot.unlockedAvatars ?? [])
+    avatars.setAvatarId(normalizePlayerAvatarId(snapshot.avatarId ?? 'default'))
+  } else {
+    if (snapshot.unlockedAvatars) avatars.setUnlockedAvatars(snapshot.unlockedAvatars)
+    if (snapshot.avatarId !== undefined) avatars.setAvatarId(normalizePlayerAvatarId(snapshot.avatarId))
+  }
 }
 
 /** 全局游戏网络客户端单例（UI 与账号 Store 统一经它收发指令与状态） */

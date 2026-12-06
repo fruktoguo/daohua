@@ -1,5 +1,5 @@
 import '../styles/guide.css'
-import React, { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   createGuidePost,
   deleteGuidePost,
@@ -10,6 +10,7 @@ import {
   unlockGuidePost,
   updateGuidePost,
 } from '../network/apiClient'
+import { getSessionGeneration } from '../network/sessionState'
 import type {
   GuidePermissionsDto,
   GuidePostDetailDto,
@@ -173,6 +174,15 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
+  const [detailRefreshTick, setDetailRefreshTick] = useState(0)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null)
   const [detail, setDetail] = useState<GuidePostDetailDto | null>(null)
@@ -217,7 +227,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       })
 
     return () => controller.abort()
-  }, [sort, mineOnly, refreshTick, t])
+  }, [sort, mineOnly, refreshTick, selfPlayerId, t])
 
   // 拉取选中攻略详情
   useEffect(() => {
@@ -254,7 +264,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       })
 
     return () => controller.abort()
-  }, [selectedPostId, t])
+  }, [selectedPostId, detailRefreshTick, selfPlayerId, t])
 
   // 响应外部（如传音攻略胶囊）直达指定攻略详情
   useEffect(() => {
@@ -286,15 +296,18 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     payload: GuidePostUpsertPayload,
     options?: { shareAfterSave?: boolean },
   ) => {
+    const sessionGen = getSessionGeneration()
     setEditorSubmitting(true)
     try {
       let savedPost: GuidePostDetailDto
       if (editingPost) {
         savedPost = await updateGuidePost(editingPost.postId, payload)
+        if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
         setDetail(savedPost)
         useGameStore.getState().setNotice(t('social.guide.noticeUpdated'))
       } else {
         savedPost = await createGuidePost(payload)
+        if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
         clearGuideLocalDraft(selfPlayerId)
         setSelectedPostId(savedPost.postId)
         setDetail(savedPost)
@@ -305,18 +318,24 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       setRefreshTick(n => n + 1)
       if (options?.shareAfterSave) {
         // 等编辑 Modal 卸载完成并收尾其焦点还原后，再聚焦传音输入框写入草稿，避免焦点被抢回
-        window.requestAnimationFrame(() => handleShareGuide(savedPost))
+        window.requestAnimationFrame(() => {
+          if (mountedRef.current && sessionGen === getSessionGeneration()) {
+            handleShareGuide(savedPost)
+          }
+        })
       }
     } finally {
-      setEditorSubmitting(false)
+      if (mountedRef.current) setEditorSubmitting(false)
     }
   }, [editingPost, handleShareGuide, selfPlayerId, t])
 
   const handleToggleLike = useCallback(async () => {
     if (!detail || liking) return
+    const sessionGen = getSessionGeneration()
     setLiking(true)
     try {
       const res = await setGuidePostLike(detail.postId, !detail.likedByMe)
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setDetail(prev => (prev && prev.postId === res.postId
         ? { ...prev, likedByMe: res.liked, likeCount: res.likeCount, hotScore: res.hotScore }
         : prev))
@@ -324,17 +343,20 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         ? { ...p, likedByMe: res.liked, likeCount: res.likeCount, hotScore: res.hotScore }
         : p)))
     } catch (err) {
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       useGameStore.getState().setNotice(err instanceof Error ? err.message : t('social.guide.actionFailed'))
     } finally {
-      setLiking(false)
+      if (mountedRef.current) setLiking(false)
     }
   }, [detail, liking, t])
 
   const handleConfirmUnlock = useCallback(async () => {
     if (!detail || unlocking) return
+    const sessionGen = getSessionGeneration()
     setUnlocking(true)
     try {
       const unlocked = await unlockGuidePost(detail.postId, detail.unlockPrice)
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setUnlockConfirmOpen(false)
       setDetail(unlocked)
       setItems(prev => prev.map(p => (p.postId === unlocked.postId
@@ -348,12 +370,13 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         : p)))
       useGameStore.getState().setNotice(t('social.guide.noticeUnlocked'))
     } catch (err) {
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setUnlockConfirmOpen(false)
       useGameStore.getState().setNotice(err instanceof Error ? err.message : t('social.guide.actionFailed'))
       // 若价格变动则重拉详情刷新展示价格
-      setSelectedPostId(id => (id ? `${id}` : null))
+      setDetailRefreshTick(n => n + 1)
     } finally {
-      setUnlocking(false)
+      if (mountedRef.current) setUnlocking(false)
     }
   }, [detail, t, unlocking])
 
@@ -372,9 +395,11 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   const handleConfirmTip = useCallback(async () => {
     if (!detail || pendingTipAmount === null || tipping) return
+    const sessionGen = getSessionGeneration()
     setTipping(true)
     try {
       const res = await tipGuidePost(detail.postId, pendingTipAmount)
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setPendingTipAmount(null)
       setDetail(prev => (prev && prev.postId === res.postId
         ? {
@@ -395,28 +420,32 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         : p)))
       useGameStore.getState().setNotice(t('social.guide.noticeTipped', { amount: res.paidStones }))
     } catch (err) {
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setPendingTipAmount(null)
       useGameStore.getState().setNotice(err instanceof Error ? err.message : t('social.guide.actionFailed'))
     } finally {
-      setTipping(false)
+      if (mountedRef.current) setTipping(false)
     }
   }, [detail, pendingTipAmount, t, tipping])
 
   const handleConfirmDelete = useCallback(async () => {
     if (!detail || deleting) return
+    const sessionGen = getSessionGeneration()
     setDeleting(true)
     try {
       await deleteGuidePost(detail.postId)
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setDeleteConfirmOpen(false)
       setSelectedPostId(null)
       setDetail(null)
       setRefreshTick(n => n + 1)
       useGameStore.getState().setNotice(t('social.guide.noticeDeleted'))
     } catch (err) {
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setDeleteConfirmOpen(false)
       useGameStore.getState().setNotice(err instanceof Error ? err.message : t('social.guide.actionFailed'))
     } finally {
-      setDeleting(false)
+      if (mountedRef.current) setDeleting(false)
     }
   }, [deleting, detail, t])
 

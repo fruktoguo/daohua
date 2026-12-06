@@ -116,7 +116,7 @@ const SPECIAL_ENTITY_ENGLISH_NAMES: Readonly<Record<string, string>> = {
 }
 
 /** 需剥离的实体语义 ID 命名空间前缀 */
-const ENTITY_ID_PREFIX_RE = /^(?:currency|item\.tome|item\.fragment|item|equipment\.tool|equipment|explore|cultivate|alchemy|forging|talisman|formation|enhancement|combat|encounter|monster|enemy|node|ability|buff|trait|building)[.-]/i
+const ENTITY_ID_PREFIX_RE = /^(?:currency|item\.tome|item\.fragment|item|equipment\.tool|equipment|explore|cultivation|cultivate|alchemy|forging|forge|craft|talisman|formation|enhancement|enhance|secret_art|combat|encounter|dungeon|monster|enemy|node|zongmen|world|ability|buff|trait|building)[.-]/i
 
 export function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0

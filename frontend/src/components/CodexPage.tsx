@@ -193,18 +193,40 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
   const maps = useGameStore(state => state.maps)
   const items = useGameStore(state => state.items)
   const equipment = useGameStore(state => state.equipment)
-  const inventory = useGameStore(state => state.inventory)
   const learnedAbilityIds = useGameStore(state => state.combat?.learnedAbilityIds ?? EMPTY_LEARNED_ABILITY_IDS)
-  const techniqueExperiences = useGameStore(state => state.combat?.techniqueExperiences)
+  // 仅订阅基础物品「是否持有（amount > 0）」与「各生活技艺等级」的稳定标量签名，
+  // 消除后台掉落堆叠数量增加、或技艺涨经验但未升级时的整页图鉴重算重绘。
+  const ownedBaseItemSignature = useGameStore(state => {
+    const ownedIds: string[] = []
+    for (const entry of state.inventory) {
+      if (!entry.variant && entry.amount > 0) ownedIds.push(entry.itemId)
+    }
+    ownedIds.sort()
+    return ownedIds.join('|')
+  })
+  const techniqueLevelSignature = useGameStore(state => {
+    const exp = state.combat?.techniqueExperiences
+    return TECHNIQUE_IDS.map(id => `${id}:${calculateTechniqueProgress(exp?.[id] ?? 0).level}`).join('|')
+  })
 
   // 玩家当前各生活技艺等级（材料与配方的技艺解锁判定共用）
   const techniqueLevels = useMemo(() => {
     const map: Record<string, number> = {}
-    for (const id of TECHNIQUE_IDS) {
-      map[id] = calculateTechniqueProgress(techniqueExperiences?.[id] ?? 0).level
+    for (const pair of techniqueLevelSignature.split('|')) {
+      const idx = pair.indexOf(':')
+      if (idx > 0) map[pair.slice(0, idx)] = Number(pair.slice(idx + 1)) || 0
     }
     return map
-  }, [techniqueExperiences])
+  }, [techniqueLevelSignature])
+
+  const ownedBaseItemMap = useMemo<Record<string, number>>(() => {
+    if (!ownedBaseItemSignature) return {}
+    const map: Record<string, number> = {}
+    for (const id of ownedBaseItemSignature.split('|')) {
+      map[id] = 1
+    }
+    return map
+  }, [ownedBaseItemSignature])
 
   /** 收录度角标文本：与顶部大分类进度胶囊同一口径 */
   const countLabel = useCallback(
@@ -216,8 +238,8 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
   const allMaterials = useMemo(() => items.filter(it => it.category === 'material'), [items])
 
   const isItemUnlocked = useCallback(
-    (item: ItemDefinition): boolean => isMaterialUnlocked(item, realmLevel, inventory, techniqueLevels),
-    [realmLevel, inventory, techniqueLevels]
+    (item: ItemDefinition): boolean => isMaterialUnlocked(item, realmLevel, ownedBaseItemMap, techniqueLevels),
+    [realmLevel, ownedBaseItemMap, techniqueLevels]
   )
 
   const materialTally = useMemo(() => tallyCodexBuckets(

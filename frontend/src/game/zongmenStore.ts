@@ -46,7 +46,7 @@ export const useZongmenStore = create<ZongmenStateDto & {
   },
 }))
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('daohua:zongmen-result', () => {
     const state = useZongmenStore.getState()
     if (state.pending) useZongmenStore.setState({ pending: false })

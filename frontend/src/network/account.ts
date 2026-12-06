@@ -3,6 +3,10 @@ import { collectAccountSignals } from './accountSignals'
 import { useGameStore } from '../game/gameStore'
 import { useMailStore } from '../game/mailStore'
 import { useCheckinStore } from '../game/checkinStore'
+import { useMarketStore } from '../game/marketStore'
+import { useSimulatorStore } from '../game/simulator/simulatorStore'
+import { useZongmenStore } from '../game/zongmenStore'
+import { gameLogService } from '../logging/gameLogService'
 import { useUiStore } from '../uiStore'
 import { getT } from '../i18n'
 import { ApiResponseError, requestJson } from './apiClient'
@@ -229,11 +233,24 @@ function serializeAuth<T>(operation: () => Promise<T>): Promise<T> {
 function activateSession(info: StoredAccountInfo | null): void {
   setSessionAccount(info)
   gameClient.dispose()
-  useUiStore.getState().setMailOpen(false)
-  useUiStore.getState().setCheckinModalOpen(false)
-  useUiStore.getState().setLoadoutEditorDraft(null)
+  if (info) gameLogService.activate(info.playerId)
+  else gameLogService.reset()
+  const ui = useUiStore.getState()
+  ui.setMailOpen(false)
+  ui.setCheckinModalOpen(false)
+  ui.setLoadoutEditorDraft(null)
+  ui.closeAwakenResult()
+  ui.setSimulatorOpen(false)
+  ui.setIdleModeOpen(false)
+  ui.setHelpPromptOpen(false)
   useMailStore.getState().reset()
   useCheckinStore.getState().reset()
+  useZongmenStore.getState().reset()
+  useSimulatorStore.getState().resetSession()
+  const market = useMarketStore.getState()
+  market.setSelectedItemId(null)
+  market.setActiveTab('browse')
+  market.resetFilters()
   useGameStore.getState().resetGameStore()
   // 不等 App 刷新才切换收藏归属，同角色重登也断开旧任务。
   chatStickerService.setActivePlayer(info?.playerId ?? null)

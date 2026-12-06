@@ -317,4 +317,29 @@ test('parseLogTemplate：正确解析特质、建筑、状态、行动、地点�
   ])
 })
 
+test('gameLogService：切换账号遇到空日志快照或调用 reset 时立即清空上一账号残留日志', () => {
+  const prevPlayer = 'test-prev-account'
+  const nextPlayer = 'test-next-empty-account'
+  gameLogService.activate(prevPlayer)
+  gameLogService.ingestBatch(prevPlayer, [
+    { sequence: 1, count: 1, timestampUnixMilliseconds: 1000, template: '上一账号战斗记录', channel: 'combat' },
+  ])
+  assert.equal(gameLogService.getSnapshot().latest.length, 1)
+
+  gameLogService.ingestSnapshot(nextPlayer, [])
+  assert.equal(gameLogService.getSnapshot().playerId, nextPlayer)
+  assert.equal(gameLogService.getSnapshot().latest.length, 0)
+  assert.equal(gameLogService.getChannelSnapshot('combat').latest.length, 0)
+
+  gameLogService.ingestBatch(nextPlayer, [
+    { sequence: 1, count: 1, timestampUnixMilliseconds: 2000, template: '当前账号系统记录', channel: 'system' },
+  ])
+  assert.equal(gameLogService.getSnapshot().latest.length, 1)
+
+  gameLogService.reset()
+  assert.equal(gameLogService.getSnapshot().playerId, null)
+  assert.equal(gameLogService.getSnapshot().latest.length, 0)
+  assert.equal(gameLogService.getChannelSnapshot('system').latest.length, 0)
+})
+
 
