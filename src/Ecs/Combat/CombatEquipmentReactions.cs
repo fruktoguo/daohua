@@ -80,6 +80,15 @@ internal static class CombatEquipmentReactions
         if (addedStacks <= 0 || !target.IsAlive
             || (target.Stats.EquipmentPassives & EquipmentPassives.Jianjue) == 0)
             return;
+        if (encounter?.TriggerSink is { } sink)
+            sink.JianjueDamageTaken(encounter, target, addedStacks);
+        else
+            ApplyJianjueStacks(encounter, target, addedStacks);
+    }
+
+    /// <summary>共享叠层规则；实体路径由受击侧 Tag 消费，无实体规则参考仍使用同一实现。</summary>
+    internal static void ApplyJianjueStacks(CombatEncounterState? encounter, CombatantState target, int addedStacks)
+    {
         var existing = target.Buffs.FirstOrDefault(buff => buff.BuffId == CombatEquipmentRules.JianjueBuffId);
         var cur = existing?.Stacks ?? 0;
         var next = Math.Min(CombatEquipmentRules.JianjueMaxStacks, cur + addedStacks);
@@ -272,39 +281,6 @@ internal static class CombatEquipmentReactions
         }
     }
 
-    /// <summary>
-    /// 主动术法神通施放完成反应：苍梧天枢杖【玄枢衍法】为施法者叠加 1 层「天枢」（上限 10 层，持续至本波结束，每层 +5% 技能增幅）。
-    /// 在本次术法伤害/治疗结算完毕后触发，确保从下一发术法起生效。
-    /// </summary>
-    internal static void ApplyXuanshuYanfa(CombatEncounterState encounter, CombatantState caster)
-    {
-        if (!CombatDamageSettlement.IsTargetAlive(encounter, caster) || (caster.Stats.EquipmentPassives & EquipmentPassives.XuanshuYanfa) == 0)
-            return;
-        if (encounter.ActiveWave is SimultaneousCombatWave wave)
-        {
-            wave.DeferBuffOp(() =>
-            {
-                if (!caster.IsAlive) return;
-                var cur = caster.BuffStacks(CombatEquipmentRules.TianshuBuffId);
-                var next = Math.Min(CombatEquipmentRules.XuanshuMaxStacks, cur + 1);
-                if (next <= cur) return;
-                caster.SetBuff(new CombatBuffState(CombatEquipmentRules.TianshuBuffId,
-                    CombatTraitRules.BattleLifetimeSeconds, next, "天枢", ResetOnWave: true,
-                    Effects: [new(BuffEffectChannel.SkillBonusPoints, CombatEquipmentRules.XuanshuPerStackSkillBonusPoints)]));
-                encounter.ActionRecorder?.RecordBuff(caster, caster, CombatEquipmentRules.TianshuBuffId, next,
-                    DuelRecordActionKind.Trait, encounter.ElapsedSeconds, CombatEquipmentRules.CangwuTianshuStaffId);
-            });
-            return;
-        }
-        var currentStacks = caster.BuffStacks(CombatEquipmentRules.TianshuBuffId);
-        var nextStacks = Math.Min(CombatEquipmentRules.XuanshuMaxStacks, currentStacks + 1);
-        if (nextStacks <= currentStacks) return;
-        caster.SetBuff(new CombatBuffState(CombatEquipmentRules.TianshuBuffId,
-            CombatTraitRules.BattleLifetimeSeconds, nextStacks, "天枢", ResetOnWave: true,
-            Effects: [new(BuffEffectChannel.SkillBonusPoints, CombatEquipmentRules.XuanshuPerStackSkillBonusPoints)]));
-        encounter.ActionRecorder?.RecordBuff(caster, caster, CombatEquipmentRules.TianshuBuffId, nextStacks,
-            DuelRecordActionKind.Trait, encounter.ElapsedSeconds, CombatEquipmentRules.CangwuTianshuStaffId);
-    }
 }
 
 /// <summary>内联装备被动命中反应（恶雷），紧随特质反应之后、汲取与反伤之前。</summary>

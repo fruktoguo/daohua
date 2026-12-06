@@ -1,4 +1,5 @@
 using DaoHua.Ecs;
+using DaoHua.Ecs.Combat;
 using DaoHua.Ecs.Components;
 using DaoHua.Ecs.Systems;
 using Domain.Combat;
@@ -81,7 +82,7 @@ public sealed class T3BuffChannelsTests
     [Theory]
     [InlineData(200, 100)]
     [InlineData(800, 0)]
-    public void FuyueBuff_ReflectsCurrentResistancesThroughPhysicalMitigation_InInlineAndEcs(double attack, double shield)
+    public async Task FuyueBuff_ReflectsCurrentResistancesThroughPhysicalMitigation_InInlineAndEcs(double attack, double shield)
     {
         CombatEncounterState CreateEncounter()
         {
@@ -120,19 +121,26 @@ public sealed class T3BuffChannelsTests
         var encInline = CreateEncounter();
         var encEcs = CreateEncounter();
 
-        // ECS 实体路径：静态装备反伤为 0，依赖常驻 ThornsComponent + EffectiveStats.Effects.DamageReflectPoints
+        // 实体路径用真实遭遇宿主与同步 Tag；静态装备反伤为 0，仍必须读到负岳的战内点数。
         using var fibers = new YuoFiberManager();
-        var world = fibers.CreateFiber("fuyue-ecs", setWorldAsDefault: false).World;
-        foreach (var unit in encEcs.PlayerAllies.Concat(encEcs.Enemies))
+        var fiber = fibers.CreateFiber("fuyue-ecs", setWorldAsDefault: false);
+        var advance = fiber.CallAsync((owner, _) =>
         {
-            var entity = new YuoEntity(world);
-            entity.AddComponent<CombatantComponent>().State = unit;
-            CombatTriggerSurface.Attach(entity, unit);
-        }
-        encEcs.TriggerSink = new EcsCombatTriggerSink(world);
+            var host = new YuoEntity(owner.World).AddComponent<CombatEncounterComponent>();
+            host.State = encEcs;
+            foreach (var unit in encEcs.PlayerAllies.Concat(encEcs.Enemies))
+            {
+                var entity = new YuoEntity(owner.World);
+                entity.AddComponent<CombatantComponent>().State = unit;
+                CombatTriggerSurface.Attach(entity, unit);
+            }
+            encEcs.TriggerSink = new EcsCombatTriggerSink(host);
+            return ValueTask.FromResult(CombatEventAdvanceSystem.AdvanceTo(encEcs, 1.5, EcsCombatPhaseDispatcher.Instance, host));
+        });
+        await fiber.DrainMailboxAsync();
 
         var resInline = CombatEventAdvanceSystem.AdvanceTo(encInline, 1.5);
-        var resEcs = CombatEventAdvanceSystem.AdvanceTo(encEcs, 1.5);
+        var resEcs = await advance;
 
         Assert.Equal(resInline.Events, resEcs.Events);
         // 主伤害分别由护盾完全承受与致死；二者返伤都为 ((80×1.25+300)×25%) × 100/(100+400) × 50% = 10。

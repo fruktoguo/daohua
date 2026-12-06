@@ -4,6 +4,8 @@ using Domain.Combat;
 using Domain.Common;
 using Domain.GameData;
 using Domain.Player;
+using DaoHua.Ecs.Systems;
+using YuoCore.Runtime;
 
 namespace DaoHua.Ecs;
 
@@ -13,9 +15,9 @@ namespace DaoHua.Ecs;
 /// 一次性确定性推演至终结；内部按规范化双方身份归序并采用同刻同时生效与无偏随机标签，
 /// 严格保证 <c>Resolve(A, B, seed)</c> 与 <c>Resolve(B, A, seed)</c> 逐帧镜像等价且零先手偏向。
 /// </summary>
-public static class DuelScriptEngine
+public static partial class DuelScriptEngine
 {
-    private sealed class DuelSlotRuntime
+    internal sealed class DuelSlotRuntime
     {
         public required ItemDefinition Item { get; init; }
         public required ConsumableDefinition Consumable { get; init; }
@@ -25,7 +27,7 @@ public static class DuelScriptEngine
         public double SustainedExpiresAtSeconds { get; set; }
     }
 
-    private sealed class DuelConsumableRuntime
+    internal sealed class DuelConsumableRuntime
     {
         public List<DuelSlotRuntime> SustainedSlots { get; } = [];
         public List<DuelSlotRuntime> InstantSlots { get; } = [];
@@ -67,8 +69,8 @@ public static class DuelScriptEngine
         bool HasBuffs,
         JsonElement BuffsEl);
 
-    /// <summary>推演一场 1v1 斗法（薄委托至多方对称主实现，initiator 与 defender 地位完全平等）。</summary>
-    public static DuelScript Resolve(
+    /// <summary>测试便捷入口：隔离 Fiber 中推演一场 1v1 斗法。</summary>
+    internal static DuelScript Resolve(
         DuelCombatant initiator,
         DuelCombatant defender,
         long seed,
@@ -81,16 +83,33 @@ public static class DuelScriptEngine
     }
 
     /// <summary>
-    /// 推演一场双阵营 1~5 vs 1~5 对称斗法：
+    /// 测试便捷入口：隔离 Fiber 中推演一场双阵营 1~5 vs 1~5 对称斗法：
     /// 双方全体参战单位均标记为 <see cref="CombatantKind.Player"/>，同刻出手/消耗品/周期效果同时生效，
     /// 返回的 <see cref="DuelScript.Outcome"/> 与事件坐标均翻译回传入的 initiator/defender 视角。
     /// </summary>
-    public static DuelScript Resolve(
+    internal static DuelScript Resolve(
         IReadOnlyList<DuelCombatant> initiatorSide,
         IReadOnlyList<DuelCombatant> defenderSide,
         long seed,
         DuelSettings settings,
         GameDataCatalog? gameData = null)
+    {
+        using var fibers = new YuoFiberManager();
+        var fiber = fibers.CreateFiber("duel-test");
+        var result = fiber.CallAsync((_, _) => ValueTask.FromResult(
+            ResolveOwned(fiber, initiatorSide, defenderSide, seed, settings, gameData)));
+        fiber.DrainMailboxAsync().AsTask().GetAwaiter().GetResult();
+        return result.AsTask().GetAwaiter().GetResult();
+    }
+
+    /// <summary>已选对阵的正式推演。本场创建、所有 Tag 和销毁都在传入 Fiber 的同一回调内。</summary>
+    internal static DuelScript ResolveOwned(
+        YuoFiber fiber,
+        IReadOnlyList<DuelCombatant> initiatorSide,
+        IReadOnlyList<DuelCombatant> defenderSide,
+        long seed,
+        DuelSettings settings,
+        GameDataCatalog? gameData)
     {
         ArgumentNullException.ThrowIfNull(initiatorSide);
         ArgumentNullException.ThrowIfNull(defenderSide);
@@ -108,9 +127,12 @@ public static class DuelScriptEngine
         var initiatorCombatSide = swapped ? CombatSide.SideB : CombatSide.SideA;
         var defenderCombatSide = CombatEncounterState.Opposite(initiatorCombatSide);
 
-        var encounter = CombatEncounterState.CreateSymmetric("duel", seed,
+        var encounter = CombatEncounterState.CreateSymmetricRoster("duel", seed,
             BuildTemplates(sideACombatants),
             BuildTemplates(sideBCombatants));
+        using var entities = new DuelTagBattle(fiber, encounter);
+        var battle = entities.Battle;
+        CombatInitialTraitDispatch.Initialize(battle.Entity, encounter);
 
         var statsBook = new CombatUnitStatsBook();
         encounter.StatsBook = statsBook;
@@ -133,9 +155,6 @@ public static class DuelScriptEngine
         var sideBRuntimes = BuildSideConsumables(sideBCombatants, gameData, out var hasSideBConsumables);
         var hasConsumables = hasSideAConsumables || hasSideBConsumables;
 
-        InjectSideActiveSustainedBuffs(encounter, encounter.SideA, sideARuntimes, 0, recorder);
-        InjectSideActiveSustainedBuffs(encounter, encounter.SideB, sideBRuntimes, 0, recorder);
-
         var events = new List<DuelScriptEvent>();
         var trackedSideAHp = InitHp(sideACombatants);
         var trackedSideBHp = InitHp(sideBCombatants);
@@ -144,56 +163,48 @@ public static class DuelScriptEngine
         var trackedSideAShield = new double[sideACombatants.Count];
         var trackedSideBShield = new double[sideBCombatants.Count];
 
-        // 开打前先对空持续槽双侧同步补能并注入阵盘 Buff（阵法类全队生效），再基于同一开局快照并行决策首次出手。
+        // 开局持续槽先提交；入场反应和首次双侧决策再读取更新后的属性与资源。
         if (hasConsumables)
         {
-            EvaluateSymmetricConsumables(encounter, initiatorCombatSide, sideARuntimes, sideBRuntimes,
-                evaluateSustained: true, evaluateInstant: false,
+            battle.Consumables = new ConsumableWork(encounter, initiatorCombatSide, sideARuntimes, sideBRuntimes,
                 statsBook, events, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+            battle.Dispatch<IDuelEnter>();
+            EvaluateSymmetricConsumables(battle, evaluateInstant: false);
         }
 
-        Systems.CombatActSystem.DecideInitialActions(encounter);
+        battle.Dispatch<IDuelStartTraits>();
+        foreach (var unit in encounter.SideA)
+            if (unit.IsAlive && unit.PendingSkillIndex < 0) battle.Due.Add(unit);
+        foreach (var unit in encounter.SideB)
+            if (unit.IsAlive && unit.PendingSkillIndex < 0) battle.Due.Add(unit);
+        if (battle.Due.Count > 0) battle.Dispatch<IDuelNextDecision>();
+        battle.Due.Clear();
         EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
             trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
 
         // 开打首帧双侧同步收敛即时消耗品（同刻双雷击符互秒判平，被打残后同刻下一波收敛吃止血散）。
-        if (hasConsumables)
-        {
-            EvaluateSymmetricConsumables(encounter, initiatorCombatSide, sideARuntimes, sideBRuntimes,
-                evaluateSustained: true, evaluateInstant: true,
-                statsBook, events, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
-        }
-
         if (!hasConsumables)
         {
-            var result = Systems.CombatEventAdvanceSystem.AdvanceTo(encounter, settings.MaxDuelSeconds);
-            AppendCombatEvents(encounter, initiatorCombatSide, result.Events, events,
-                trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
-            EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
-                trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+            CombatEventAdvanceSystem.AdvanceDuelTo(battle, settings.MaxDuelSeconds);
+            AppendStepEvents();
         }
         else
         {
-            UpdateDuelOutcome(encounter);
+            EvaluateSymmetricConsumables(battle, evaluateInstant: true);
+            battle.Dispatch<IDuelCheckOpeningOutcome>();
             var stepCount = 0;
             while (encounter.Outcome == CombatOutcome.Running
                 && encounter.ElapsedSeconds < settings.MaxDuelSeconds - 1e-12)
             {
-                if (++stepCount > Systems.CombatEventAdvanceSystem.MaxEventsPerAdvance)
+                if (++stepCount > CombatEventAdvanceSystem.MaxEventsPerAdvance)
                     throw new DomainException(DomainErrorCode.InvariantViolation, "斗法剧本推进超过最大事件数。");
                 var stepTarget = Math.Min(settings.MaxDuelSeconds,
                     NextConsumableWake(encounter.ElapsedSeconds, sideARuntimes, sideBRuntimes, sideACombatants, sideBCombatants));
-                var step = Systems.CombatEventAdvanceSystem.AdvanceOneBoundary(encounter, stepTarget);
-                AppendCombatEvents(encounter, initiatorCombatSide, step.Events, events,
-                    trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
-                EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
-                    trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+                CombatEventAdvanceSystem.AdvanceOneDuelBoundary(battle, stepTarget);
+                AppendStepEvents();
                 if (encounter.Outcome != CombatOutcome.Running) break;
-                ExpireSideSustainedSlots(sideARuntimes, encounter.ElapsedSeconds);
-                ExpireSideSustainedSlots(sideBRuntimes, encounter.ElapsedSeconds);
-                EvaluateSymmetricConsumables(encounter, initiatorCombatSide, sideARuntimes, sideBRuntimes,
-                    evaluateSustained: true, evaluateInstant: true,
-                    statsBook, events, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+                battle.Dispatch<IDuelExpireSustained>();
+                EvaluateSymmetricConsumables(battle, evaluateInstant: true);
             }
         }
 
@@ -223,6 +234,15 @@ public static class DuelScriptEngine
             DefenderMemberStats: defenderMemberStats,
             InitiatorMemberRecords: initiatorMemberRecords,
             DefenderMemberRecords: defenderMemberRecords);
+
+        void AppendStepEvents()
+        {
+            if (battle.Phase.Events is { Count: > 0 } stepEvents)
+                AppendCombatEvents(encounter, initiatorCombatSide, stepEvents, events,
+                    trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+            EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
+                trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+        }
     }
 
     private static string CanonicalSideKey(IReadOnlyList<DuelCombatant> side)
@@ -369,7 +389,7 @@ public static class DuelScriptEngine
                 recorder?.BeginAction(elapsed, caster, actionKind, slot.Item.Id.Value);
                 try
                 {
-                    InjectSustainedSlotBuffs(caster, isFormation ? allies : null, slot, slot.SustainedExpiresAtSeconds, recorder);
+                    InjectSustainedSlotBuffs(encounter, caster, isFormation ? allies : null, slot, slot.SustainedExpiresAtSeconds, recorder);
                 }
                 finally
                 {
@@ -380,8 +400,8 @@ public static class DuelScriptEngine
     }
 
     /// <summary>注入持续消耗品 Buff：光环阵盘（teamWide != false）对全队在场存活单位生效（总纲 §7.9.5），个人奇阵盘与丹药仅作用于使用者单体。</summary>
-    private static void InjectSustainedSlotBuffs(CombatantState caster, IReadOnlyList<CombatantState>? teamTargets,
-        DuelSlotRuntime slot, double expiresAtSeconds, ICombatActionRecorder? recorder = null)
+    private static void InjectSustainedSlotBuffs(CombatEncounterState encounter, CombatantState caster,
+        IReadOnlyList<CombatantState>? teamTargets, DuelSlotRuntime slot, double expiresAtSeconds, ICombatActionRecorder? recorder = null)
     {
         if (!slot.RawConsumable.TryGetProperty("buffs", out var buffs) || buffs.ValueKind != JsonValueKind.Array)
             return;
@@ -397,29 +417,16 @@ public static class DuelScriptEngine
                 {
                     var target = teamTargets[t];
                     if (!target.IsAlive) continue;
-                    var existingExpiry = FindBuffExpiry(target, buffId);
-                    var mergedExpiry = CombatTraitRules.MergeBuffExpiry(existingExpiry, expiresAtSeconds);
-                    target.SetBuff(new CombatBuffState(buffId, mergedExpiry, 1, name, ResetOnWave: true, Effects: effects));
+                    CombatBuffTags.Refresh(encounter, target, new CombatBuffState(buffId, expiresAtSeconds, 1, name, ResetOnWave: true, Effects: effects));
                     recorder?.RecordBuff(caster, target, buffId, 1);
                 }
             }
             else
             {
-                var existingExpiry = FindBuffExpiry(caster, buffId);
-                var mergedExpiry = CombatTraitRules.MergeBuffExpiry(existingExpiry, expiresAtSeconds);
-                caster.SetBuff(new CombatBuffState(buffId, mergedExpiry, 1, name, ResetOnWave: true, Effects: effects));
+                CombatBuffTags.Refresh(encounter, caster, new CombatBuffState(buffId, expiresAtSeconds, 1, name, ResetOnWave: true, Effects: effects));
                 recorder?.RecordBuff(caster, caster, buffId, 1);
             }
         }
-    }
-
-    private static double? FindBuffExpiry(CombatantState unit, string buffId)
-    {
-        for (var i = 0; i < unit.Buffs.Count; i++)
-        {
-            if (unit.Buffs[i].BuffId == buffId) return unit.Buffs[i].ExpiresAtSeconds;
-        }
-        return null;
     }
 
     private static void ExpireSideSustainedSlots(DuelConsumableRuntime?[] runtimes, double elapsed)
@@ -464,439 +471,6 @@ public static class DuelScriptEngine
                 var relExpiry = external[i].ExpiresAtUnixSeconds - snapshotAtUnix;
                 if (relExpiry > elapsed + 1e-9 && relExpiry < next)
                     next = relExpiry;
-            }
-        }
-    }
-
-    /// <summary>
-    /// 双侧完全对称的同刻消耗品波次收敛循环（总纲 §7.10.2）：
-    /// 每波基于波初快照同时扫描双侧全部存活成员的持续槽与首个就绪即时槽，
-    /// 所有打击按波初面板统一求值并同时落账（同刻双雷击符互秒判平），仍存活单位随后统一落账丹药治疗与增益，
-    /// 并循环进入下一波收敛（如被雷击符打残后同刻触发止血散），直至整波双方均无可触发项或战局终结。
-    /// </summary>
-    private static void EvaluateSymmetricConsumables(
-        CombatEncounterState encounter,
-        CombatSide initiatorCombatSide,
-        DuelConsumableRuntime?[] sideARuntimes,
-        DuelConsumableRuntime?[] sideBRuntimes,
-        bool evaluateSustained,
-        bool evaluateInstant,
-        CombatUnitStatsBook statsBook,
-        List<DuelScriptEvent> events,
-        double[] trackedSideAHp,
-        double[] trackedSideBHp,
-        double[] trackedSideAMp,
-        double[] trackedSideBMp,
-        double[] trackedSideAShield,
-        double[] trackedSideBShield)
-    {
-        var flipTieOrder = (encounter.Seed & 1L) != 0;
-        var firstSide = flipTieOrder ? CombatSide.SideB : CombatSide.SideA;
-        var secondSide = CombatEncounterState.Opposite(firstSide);
-
-        for (var wave = 0; wave < 256; wave++)
-        {
-            if (encounter.Outcome != CombatOutcome.Running) break;
-
-            List<PlannedSustained>? plannedSustained = null;
-            List<PlannedStrike>? plannedStrikes = null;
-            List<PlannedPotion>? plannedPotions = null;
-
-            // 1. 持续槽双侧同步快照扫描。
-            if (evaluateSustained)
-            {
-                PlanSideSustained(firstSide);
-                PlanSideSustained(secondSide);
-                if (plannedSustained is { Count: > 0 })
-                {
-                    for (var p = 0; p < plannedSustained.Count; p++)
-                    {
-                        var plan = plannedSustained[p];
-                        var itemId = plan.Slot.Item.Id.Value;
-                        if (plan.Runtime.Balances.GetValueOrDefault(itemId) < 1d) continue;
-                        plan.Runtime.Balances[itemId] = plan.Runtime.Balances.GetValueOrDefault(itemId) - 1d;
-                        plan.Slot.SustainedExpiresAtSeconds = encounter.ElapsedSeconds + plan.Slot.Consumable.DurationSeconds;
-                        var isFormation = string.Equals(plan.Slot.Item.SubCategory, AutoUseBar.Formation, StringComparison.Ordinal);
-                        var sustainedKind = isFormation ? DuelRecordActionKind.Formation : DuelRecordActionKind.Item;
-                        encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, plan.Caster, sustainedKind, itemId);
-                        try
-                        {
-                            InjectSustainedSlotBuffs(plan.Caster, isFormation ? encounter.AlliesOf(plan.Caster) : null,
-                                plan.Slot, plan.Slot.SustainedExpiresAtSeconds, encounter.ActionRecorder);
-                        }
-                        finally
-                        {
-                            encounter.ActionRecorder?.EndAction();
-                        }
-                        var isInitiator = plan.Caster.Side == initiatorCombatSide;
-                        events.Add(new DuelScriptEvent(
-                            encounter.ElapsedSeconds,
-                            isInitiator,
-                            isInitiator,
-                            0,
-                            true,
-                            false,
-                            plan.Caster.Hitpoints,
-                            itemId,
-                            0,
-                            plan.Caster.Manapoints,
-                            plan.Caster.Manapoints,
-                            AbilityNameOverride: DuelScriptEvent.SustainedActivateMarker,
-                            AttackerUnitIndex: plan.Caster.SideIndex,
-                            TargetUnitIndex: plan.Caster.SideIndex,
-                            AttackerShieldAfter: plan.Caster.Shield,
-                            TargetShieldAfter: plan.Caster.Shield));
-                    }
-                }
-            }
-
-            // 2. 即时槽双侧同步快照扫描（每名存活成员本波至多选取其首个满足条件的即时消耗品）。
-            if (evaluateInstant)
-            {
-                PlanSideInstant(firstSide);
-                PlanSideInstant(secondSide);
-            }
-
-            var anySustained = plannedSustained is { Count: > 0 };
-            var anyStrikes = plannedStrikes is { Count: > 0 };
-            var anyPotions = plannedPotions is { Count: > 0 };
-            if (!anySustained && !anyStrikes && !anyPotions) break;
-
-            // 3. 同步落账全部即时打击（基于波初已算好的伤害与元素，双侧同时生效、暂缓存活人数特质刷新）。
-            if (anyStrikes || anyPotions)
-            {
-                encounter.DeferAliveCountNotifications = true;
-                try
-                {
-                    if (plannedStrikes is { Count: > 0 })
-                    {
-                        for (var s = 0; s < plannedStrikes.Count; s++)
-                        {
-                            var strike = plannedStrikes[s];
-                            var itemId = strike.Slot.Item.Id.Value;
-                            strike.Caster.Manapoints = Math.Max(0, strike.Caster.Manapoints - strike.ManaCost);
-                            var hpBeforeCost = strike.Caster.Hitpoints;
-                            strike.Caster.Hitpoints = Math.Max(0, strike.Caster.Hitpoints - strike.HitpointCost);
-                            var hpSpent = hpBeforeCost - strike.Caster.Hitpoints;
-                            if (hpSpent > 0)
-                            {
-                                strike.Caster.SyncDerivedStacks();
-                                if (!strike.Caster.IsAlive)
-                                {
-                                    strike.Caster.Shield = 0;
-                                    encounter.NotifyAliveCountsChanged();
-                                }
-                            }
-                            encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, strike.Caster, DuelRecordActionKind.Item, itemId);
-                            try
-                            {
-                                if (strike.ManaCost > 0)
-                                    encounter.ActionRecorder?.RecordUpkeep(strike.Caster, strike.ManaCost, itemId);
-                                if (hpSpent > 0)
-                                    encounter.ActionRecorder?.RecordDamage(strike.Caster, strike.Caster, DuelRecordEffectKind.Damage,
-                                        CombatDamageKind.True, CombatElement.None, DuelRecordHitMark.Hit,
-                                        hpSpent, itemId, targetDowned: !strike.Caster.IsAlive);
-                                for (var tIdx = 0; tIdx < strike.Targets.Count; tIdx++)
-                                {
-                                    var foe = strike.Targets[tIdx];
-                                    var wasOpponentAlive = foe.IsAlive;
-                                    var hit = true;
-                                    var damage = 0d;
-                                    var isCrit = false;
-                                    if (strike.HasDirectDamage)
-                                    {
-                                        var precomputed = strike.TargetDamages[tIdx];
-                                        hit = precomputed.Hit;
-                                        if (hit)
-                                        {
-                                            isCrit = precomputed.Critical;
-                                            var settled = CombatDamageSettlement.Apply(encounter, strike.Caster, foe, precomputed.Damage);
-                                            damage = settled.Damage;
-                                            var hitFlags = DuelRecordHitMark.Hit | (isCrit ? DuelRecordHitMark.Crit : DuelRecordHitMark.None);
-                                            encounter.ActionRecorder?.RecordDamage(strike.Caster, foe, DuelRecordEffectKind.Damage,
-                                                strike.DamageKind, strike.Element, hitFlags,
-                                                damage, itemId, targetDowned: wasOpponentAlive && !foe.IsAlive);
-                                            CombatTraitReactions.ApplyRanhun(strike.Caster, foe, strike.Element, settled.Actual, encounter.ElapsedSeconds, encounter);
-                                            statsBook.RecordHit(strike.Caster, foe, strike.DamageKind,
-                                                damage, Math.Max(0, strike.RawPower - damage), itemId);
-                                        }
-                                        else
-                                        {
-                                            encounter.ActionRecorder?.RecordDamage(strike.Caster, foe, DuelRecordEffectKind.Damage,
-                                                strike.DamageKind, strike.Element, DuelRecordHitMark.Dodge,
-                                                0, itemId, targetDowned: false);
-                                        }
-                                    }
-                                    if (hit)
-                                    {
-                                        if (strike.RanhunStacks > 0 && foe.IsAlive)
-                                            CombatTraitReactions.AddRanhunStacks(strike.Caster, foe, strike.RanhunStacks, encounter.ElapsedSeconds, encounter);
-                                        if (strike.OnHitBuff is { ValueKind: JsonValueKind.Object } onHitSpec && foe.IsAlive)
-                                            Systems.CombatActSystem.GrantBuff(onHitSpec, strike.Caster, foe, encounter.ElapsedSeconds, 1.0, itemId, encounter, includeCasterSkillBonus: false);
-                                    }
-                                    Systems.CombatActSystem.NotifyUnitAttacked(encounter, strike.Caster, foe, encounter.ElapsedSeconds);
-                                    if (hpSpent <= 0)
-                                        SyncTrackedUnit(strike.Caster, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
-                                    else
-                                    {
-                                        var casterMpArr = strike.Caster.Side == CombatSide.SideA ? trackedSideAMp : trackedSideBMp;
-                                        var casterShieldArr = strike.Caster.Side == CombatSide.SideA ? trackedSideAShield : trackedSideBShield;
-                                        casterMpArr[strike.Caster.SideIndex] = strike.Caster.Manapoints;
-                                        casterShieldArr[strike.Caster.SideIndex] = strike.Caster.Shield;
-                                    }
-                                    SyncTrackedUnit(foe, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
-                                    events.Add(new DuelScriptEvent(
-                                        encounter.ElapsedSeconds,
-                                        strike.Caster.Side == initiatorCombatSide,
-                                        foe.Side == initiatorCombatSide,
-                                        damage,
-                                        hit,
-                                        isCrit,
-                                        foe.Hitpoints,
-                                        itemId,
-                                        0,
-                                        strike.Caster.Manapoints,
-                                        foe.Manapoints,
-                                        AttackerUnitIndex: strike.Caster.SideIndex,
-                                        TargetUnitIndex: foe.SideIndex,
-                                        AttackerShieldAfter: strike.Caster.Shield,
-                                        TargetShieldAfter: foe.Shield));
-                                }
-                            }
-                            finally
-                            {
-                                encounter.ActionRecorder?.EndAction();
-                            }
-                            if (hpSpent > 0)
-                                EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
-                                    trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
-                            strike.Runtime.Balances[itemId] = strike.Runtime.Balances.GetValueOrDefault(itemId) - 1d;
-                            strike.Slot.AvailableAtSeconds = encounter.ElapsedSeconds + strike.CooldownSeconds;
-                            strike.Runtime.StrikeUseCount += 1;
-                        }
-                    }
-
-                    // 4. 同步落账丹药/增益（仅对本波打击后仍存活的施放者生效，防止同刻暴毙者空耗丹药）。
-                    if (plannedPotions is { Count: > 0 })
-                    {
-                        for (var p = 0; p < plannedPotions.Count; p++)
-                        {
-                            var potion = plannedPotions[p];
-                            if (!potion.Caster.IsAlive) continue;
-                            if (potion.ManaCost > 0 && potion.Caster.Manapoints < potion.ManaCost - 1e-9) continue;
-                            var itemId = potion.Slot.Item.Id.Value;
-                            var hpBefore = potion.Caster.Hitpoints;
-                            if (potion.ManaCost > 0)
-                                potion.Caster.Manapoints = Math.Max(0, potion.Caster.Manapoints - potion.ManaCost);
-                            var mpBefore = potion.Caster.Manapoints;
-                            potion.Caster.Hitpoints = Math.Min(potion.Caster.Stats.MaxHitpoints, potion.Caster.Hitpoints + potion.HpRestore);
-                            potion.Caster.Manapoints = Math.Min(potion.Caster.Stats.MaxManapoints, potion.Caster.Manapoints + potion.MpRestore);
-                            if (potion.ShieldGain > 0) potion.Caster.Shield += potion.ShieldGain;
-                            potion.Caster.SyncDerivedStacks();
-                            var healed = potion.Caster.Hitpoints - hpBefore;
-                            var mpRestored = potion.Caster.Manapoints - mpBefore;
-                            if (healed > 0)
-                                statsBook.RecordHealing(potion.Caster, autoRegen: false, healed, itemId);
-                            encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, potion.Caster, DuelRecordActionKind.Item, itemId);
-                            try
-                            {
-                                if (potion.ManaCost > 0) encounter.ActionRecorder?.RecordUpkeep(potion.Caster, potion.ManaCost, itemId);
-                                if (healed > 0) encounter.ActionRecorder?.RecordHeal(potion.Caster, potion.Caster, DuelRecordEffectKind.Heal, healed, itemId);
-                                if (mpRestored > 0) encounter.ActionRecorder?.RecordMana(potion.Caster, potion.Caster, DuelRecordEffectKind.ManaRestore, mpRestored, itemId);
-                                if (potion.HasBuffs)
-                                {
-                                    foreach (var buff in potion.BuffsEl.EnumerateArray())
-                                    {
-                                        var buffId = buff.GetProperty("buffId").GetString()!;
-                                        var duration = JsonRead.Number(buff, "durationSeconds");
-                                        if (duration <= 0) continue;
-                                        var effects = BuffEffectParser.Parse(buff, 1.0);
-                                        var existingExpiry = FindBuffExpiry(potion.Caster, buffId);
-                                        var mergedExp = CombatTraitRules.MergeBuffExpiry(existingExpiry, encounter.ElapsedSeconds + duration);
-                                        potion.Caster.SetBuff(new CombatBuffState(buffId, mergedExp, 1,
-                                            JsonRead.Text(buff, "name") ?? buffId, ResetOnWave: true, Effects: effects));
-                                        encounter.ActionRecorder?.RecordBuff(potion.Caster, potion.Caster, buffId, 1);
-                                    }
-                                }
-                            }
-                            finally
-                            {
-                                encounter.ActionRecorder?.EndAction();
-                            }
-                            potion.Runtime.Balances[itemId] = potion.Runtime.Balances.GetValueOrDefault(itemId) - 1d;
-                            potion.Slot.AvailableAtSeconds = encounter.ElapsedSeconds + potion.CooldownSeconds;
-                            SyncTrackedUnit(potion.Caster, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
-                            var isInitiator = potion.Caster.Side == initiatorCombatSide;
-                            events.Add(new DuelScriptEvent(
-                                encounter.ElapsedSeconds,
-                                isInitiator,
-                                isInitiator,
-                                0,
-                                true,
-                                false,
-                                potion.Caster.Hitpoints,
-                                itemId,
-                                healed,
-                                potion.Caster.Manapoints,
-                                potion.Caster.Manapoints,
-                                AttackerUnitIndex: potion.Caster.SideIndex,
-                                TargetUnitIndex: potion.Caster.SideIndex,
-                                AttackerShieldAfter: potion.Caster.Shield,
-                                TargetShieldAfter: potion.Caster.Shield));
-                        }
-                    }
-                }
-                finally
-                {
-                    encounter.FlushAliveCountNotifications();
-                }
-
-                UpdateDuelOutcome(encounter);
-                if (encounter.Outcome != CombatOutcome.Running)
-                {
-                    List<CombatEvent>? endEvents = null;
-                    CombatTraitReactions.SettleWaveEndShields(encounter, ref endEvents);
-                    if (endEvents is { Count: > 0 })
-                        AppendCombatEvents(encounter, initiatorCombatSide, endEvents, events,
-                            trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
-                    break;
-                }
-            }
-
-            void PlanSideSustained(CombatSide side)
-            {
-                var units = encounter.UnitsOf(side);
-                var runtimes = side == CombatSide.SideA ? sideARuntimes : sideBRuntimes;
-                var opponents = encounter.UnitsOf(CombatEncounterState.Opposite(side));
-                for (var u = 0; u < units.Count; u++)
-                {
-                    var caster = units[u];
-                    var runtime = runtimes[u];
-                    if (!caster.IsAlive || runtime is null) continue;
-                    var primaryOpponent = PickConsumableTarget(encounter, caster, opponents, runtime.StrikeUseCount);
-                    for (var i = 0; i < runtime.SustainedSlots.Count; i++)
-                    {
-                        var slot = runtime.SustainedSlots[i];
-                        if (slot.SustainedExpiresAtSeconds > encounter.ElapsedSeconds + 1e-9) continue;
-                        var itemId = slot.Item.Id.Value;
-                        if (runtime.Balances.GetValueOrDefault(itemId) < 1d) continue;
-                        var triggers = ConsumableTriggerResolver.Resolve(itemId, slot.Consumable, runtime.Triggers);
-                        if (triggers.Count > 0 && !SkillTriggerEvaluator.MatchesAll(triggers, caster,
-                                primaryOpponent, units, opponents, encounter.ElapsedSeconds))
-                            continue;
-                        (plannedSustained ??= []).Add(new PlannedSustained(caster, runtime, slot));
-                    }
-                }
-            }
-
-            void PlanSideInstant(CombatSide side)
-            {
-                var units = encounter.UnitsOf(side);
-                var runtimes = side == CombatSide.SideA ? sideARuntimes : sideBRuntimes;
-                var opponents = encounter.UnitsOf(CombatEncounterState.Opposite(side));
-                for (var u = 0; u < units.Count; u++)
-                {
-                    var caster = units[u];
-                    var runtime = runtimes[u];
-                    if (!caster.IsAlive || runtime is null) continue;
-                    var opponent = PickConsumableTarget(encounter, caster, opponents, runtime.StrikeUseCount);
-                    for (var i = 0; i < runtime.InstantSlots.Count; i++)
-                    {
-                        var slot = runtime.InstantSlots[i];
-                        if (slot.AvailableAtSeconds > encounter.ElapsedSeconds + 1e-9) continue;
-                        var itemId = slot.Item.Id.Value;
-                        if (runtime.Balances.GetValueOrDefault(itemId) < 1d) continue;
-                        var triggers = ConsumableTriggerResolver.Resolve(itemId, slot.Consumable, runtime.Triggers);
-                        if (triggers.Count > 0 && !SkillTriggerEvaluator.MatchesAll(triggers, caster,
-                                opponent, units, opponents, encounter.ElapsedSeconds))
-                            continue;
-
-                        var effectiveCooldown = DeterministicCombatEngine.ResolveConsumableCooldownSeconds(
-                            slot.Item, slot.Consumable, caster.Stats.Traits, caster.Stats.TraitLevels);
-
-                        if (slot.Consumable.Strike is { } strike)
-                        {
-                            var manaCost = DeterministicCombatEngine.ResolveConsumableManaCost(
-                                slot.Item, strike.ManaCostRatio, caster.Stats);
-                            if (caster.Manapoints < manaCost - 1e-9) continue;
-                            var hpCost = DeterministicCombatEngine.ResolveConsumableHitpointCost(
-                                strike.HitpointCostRatio, caster.Hitpoints);
-                            if (caster.Hitpoints < hpCost - 1e-9) continue;
-                            var isAoE = string.Equals(strike.TargetType, "allEnemies", StringComparison.Ordinal);
-                            List<CombatantState> targets;
-                            if (isAoE)
-                            {
-                                targets = new List<CombatantState>(opponents.Count);
-                                for (var o = 0; o < opponents.Count; o++)
-                                    if (opponents[o].IsAlive) targets.Add(opponents[o]);
-                                if (targets.Count == 0) continue;
-                            }
-                            else
-                            {
-                                if (opponent is null || !opponent.IsAlive) continue;
-                                targets = [opponent];
-                            }
-                            var hasDirectDamage = strike.ManaDamageRatio > 0 || strike.HitpointDamageRatio > 0
-                                || strike.SpellAttackRatio > 0 || strike.PhysicalAttackRatio > 0 || strike.FlatDamage > 0;
-                            var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(slot.Item, strike, caster.Stats);
-                            var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, strike.Element);
-                            var effectiveCaster = caster.EffectiveStats;
-                            var rawPower = hasDirectDamage
-                                ? DeterministicCombatEngine.ResolveConsumableStrikePower(slot.Item, strike, effectiveCaster)
-                                : 0;
-                            var strikeStats = effectiveCaster with
-                            {
-                                AttackPower = rawPower,
-                                DamageKind = strike.DamageKind,
-                                Element = strikeElement,
-                                TotalDamageBonusPoints = caster.Stats.TotalDamageBonusPoints
-                                    + caster.BuffTotal(BuffEffectChannel.DamageBonusPoints)
-                            };
-                            var targetDamages = new (bool Hit, double Damage, bool Critical)[targets.Count];
-                            if (hasDirectDamage)
-                            {
-                                var sideTag = Systems.CombatActSystem.SymmetricUnitSide(encounter.Seed, caster.Side, caster.SideIndex);
-                                var rollBase = caster.AttackCount + runtime.StrikeUseCount;
-                                for (var t = 0; t < targets.Count; t++)
-                                {
-                                    var isHit = DeterministicCombatEngine.RollTalismanHit(
-                                        encounter.Seed, sideTag, rollBase + t, caster, targets[t]);
-                                    if (!isHit)
-                                    {
-                                        targetDamages[t] = (false, 0, false);
-                                        continue;
-                                    }
-                                    var isCrit = DeterministicCombatEngine.RollTalismanCrit(
-                                        encounter.Seed, sideTag, rollBase + t, caster, targets[t]);
-                                    var isTalisman = string.Equals(slot.Item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal);
-                                    var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, targets[t], isCrit, isTalisman);
-                                    targetDamages[t] = (true, dmg, isCrit);
-                                }
-                            }
-                            (plannedStrikes ??= []).Add(new PlannedStrike(
-                                caster, targets, runtime, slot, manaCost, hpCost, effectiveCooldown,
-                                strike.DamageKind, strikeElement, hasDirectDamage, rawPower,
-                                targetDamages, ranhunStacks, strike.OnHitBuff));
-                            break;
-                        }
-
-                        var selfManaCost = DeterministicCombatEngine.ResolveConsumableManaCost(
-                            slot.Item, slot.Consumable.ManaCostRatio, caster.Stats);
-                        if (selfManaCost > 0 && caster.Manapoints < selfManaCost - 1e-9) continue;
-                        var flatHpRestore = JsonRead.Number(slot.RawConsumable, "hitpointRestore");
-                        var hpRegenRatio = JsonRead.Number(slot.RawConsumable, "hitpointRestoreRegenRatio");
-                        var mpRestore = JsonRead.Number(slot.RawConsumable, "manapointRestore");
-                        var shieldMaxHpRatio = JsonRead.Number(slot.RawConsumable, "shieldMaxHpRatio");
-                        var hasBuffs = slot.RawConsumable.TryGetProperty("buffs", out var buffsEl)
-                            && buffsEl.ValueKind == JsonValueKind.Array;
-                        if (!hasBuffs && flatHpRestore == 0 && hpRegenRatio == 0 && mpRestore == 0 && shieldMaxHpRatio == 0) continue;
-                        var hpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(
-                            flatHpRestore, hpRegenRatio, caster);
-                        var shieldGain = shieldMaxHpRatio > 0 ? caster.Stats.MaxHitpoints * shieldMaxHpRatio : 0;
-                        (plannedPotions ??= []).Add(new PlannedPotion(caster, runtime, slot, selfManaCost, effectiveCooldown, hpRestore, mpRestore, shieldGain, hasBuffs, buffsEl));
-                        break;
-                    }
-                }
             }
         }
     }

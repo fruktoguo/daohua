@@ -19,7 +19,7 @@ internal static partial class ActionExecutionRules
         ActionDefinition definition, GameDataCatalog gameData, DateTimeOffset at, ActionMutationBatch mutations)
         => PrepareTravelActionCore(player, action, definition, gameData, at, ref mutations.EventTail) is not null;
 
-    /// <summary>按原资源窗口预算推进移动，跨路段坐标与到达结算使用原浮点顺序。</summary>
+    /// <summary>无世界旅行门面：行进及到达结算与正式 Tag 共用原语。</summary>
     public static double AdvanceTravelBoundary(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog gameData, DateTimeOffset from, DateTimeOffset target,
         double remainingSeconds, ActionMutationBatch mutations, AssetWallet? wallet = null)
@@ -89,9 +89,7 @@ internal static partial class ActionExecutionRules
         return travel;
     }
 
-    /// <summary>
-    /// 纯确定性推进移动行动。逐边段平滑累积行进进度与坐标插值，并在抵达终点时完成结算出队与触发到达事件。
-    /// </summary>
+    /// <summary>无世界调用的移动推进与到达编排；正式玩家路径从独立的推进及到达 Tag 消费。</summary>
     internal static void AdvanceTravelAction(
         IPlayerResourceContext player,
         IPlayerActionState action,
@@ -107,29 +105,30 @@ internal static partial class ActionExecutionRules
         AssetWallet? wallet = null,
         IReadOnlyDictionary<AssetKey, double>? deltas = null)
     {
-        var worldGraph = gameData?.WorldGraph;
-        var travel = PrepareTravelActionCore(player, action, definition, gameData,
-            from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds), ref events);
-        if (travel is null) return;
+        var at = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds);
+        var travel = PrepareTravelActionCore(player, action, definition, gameData, at, ref events);
+        if (travel is not null && AdvanceTravelProgress(player, action, travel, gameData, at, wallet, deltas,
+                ref remainingSeconds, ref idleSkillChanged, ref events))
+            FinishTravel(player, action, definition, travel,
+                from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds),
+                ref events, ref completedActions, ref completedRepeats, gameData, gameData?.WorldGraph);
+    }
 
-        if (travel.TotalDurationSeconds <= 0 || travel.Segments.Count == 0)
-        {
-            FinishTravel(player, action, definition, travel, from, target, ref remainingSeconds,
-                ref events, ref completedActions, ref completedRepeats, gameData, worldGraph);
-            return;
-        }
+    /// <summary>逐边段更新进度和坐标；返回是否到达，调用方必须在同一边界结算。</summary>
+    internal static bool AdvanceTravelProgress(IPlayerResourceContext player, IPlayerActionState action,
+        TravelActionState travel, GameDataCatalog? gameData, DateTimeOffset at,
+        AssetWallet? wallet, IReadOnlyDictionary<AssetKey, double>? deltas,
+        ref double remainingSeconds, ref bool idleSkillChanged, ref SimulationEventTail? events)
+    {
+        if (travel.TotalDurationSeconds <= 0 || travel.Segments.Count == 0) return true;
 
         var travelRemaining = Math.Max(0, travel.TotalDurationSeconds - travel.ProgressSeconds);
         var step = Math.Min(remainingSeconds, travelRemaining);
-        if (step <= 0)
-        {
-            FinishTravel(player, action, definition, travel, from, target, ref remainingSeconds,
-                ref events, ref completedActions, ref completedRepeats, gameData, worldGraph);
-            return;
-        }
+        if (step <= 0) return true;
 
-        var handoffAt = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds);
-        CommitLoadoutHandoff(player, action, ResolveLoadoutHandoff(player, action, gameData, wallet, deltas), gameData, handoffAt, ref events);
+        // 有实际行进才交接；解析按本窗口工作钱包与尚未入账的增量取真实持有量。
+        CommitLoadoutHandoff(player, action, ResolveLoadoutHandoff(player, action, gameData, wallet, deltas),
+            gameData, at, ref events);
         remainingSeconds -= step;
         if (AdvanceIdleSkillResources(player, step)) idleSkillChanged = true;
 
@@ -172,7 +171,7 @@ internal static partial class ActionExecutionRules
             player.World.EdgeId = currentSeg.EdgeId;
             player.World.EdgeProgress = Math.Clamp(edgeProg, 0, 1);
 
-            if (worldGraph is not null && worldGraph.TryGetEdge(currentSeg.EdgeId, out var edgeObj))
+            if (gameData?.WorldGraph is { } worldGraph && worldGraph.TryGetEdge(currentSeg.EdgeId, out var edgeObj))
             {
                 if (worldGraph.TryGetNode(edgeObj.FromNodeId, out var fromNode)
                     && worldGraph.TryGetNode(edgeObj.ToNodeId, out var toNode))
@@ -184,12 +183,9 @@ internal static partial class ActionExecutionRules
 
             player.MarkDirty(PlayerSectionKind.World);
             player.MarkDirty(PlayerSectionKind.ActionQueue);
+            return false;
         }
-        else
-        {
-            FinishTravel(player, action, definition, travel, from, target, ref remainingSeconds,
-                ref events, ref completedActions, ref completedRepeats, gameData, worldGraph);
-        }
+        return true;
     }
 
     internal static void FinishTravel(
@@ -197,9 +193,7 @@ internal static partial class ActionExecutionRules
         IPlayerActionState action,
         ActionDefinition definition,
         TravelActionState travel,
-        DateTimeOffset from,
-        DateTimeOffset target,
-        ref double remainingSeconds,
+        DateTimeOffset at,
         ref SimulationEventTail? events,
         ref double completedActions,
         ref double completedRepeats,
@@ -219,7 +213,7 @@ internal static partial class ActionExecutionRules
         }
 
         player.MarkDirty(PlayerSectionKind.World);
-        var arrivalUnix = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds).ToUnixTimeMilliseconds() / 1000d;
+        var arrivalUnix = at.ToUnixTimeMilliseconds() / 1000d;
         // 抵达终点计一次完成轮次，随后实例出队归档账本。
         player.RecordStats(action.Id, arrivalUnix, new PlayerStatsDelta { Cycles = 1 });
         // 赶路六维经验按实际行进总秒数一次性取整入账（总纲 §20.1.4）：定额不吃收益倍率。
@@ -239,13 +233,12 @@ internal static partial class ActionExecutionRules
         player.Progression.CompletedActions += 1;
         player.MarkDirty(PlayerSectionKind.Progression);
 
-        var arrivalTime = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds);
         events ??= new SimulationEventTail();
         events.Add(new SimulationEvent(
-            arrivalTime,
+            at,
             "world.arrived",
             $"已抵达地点：{nodeName}。",
             definition.Id));
-        TutorialRules.OnTravelArrived(player, arrivalTime, ref events);
+        TutorialRules.OnTravelArrived(player, at, ref events);
     }
 }

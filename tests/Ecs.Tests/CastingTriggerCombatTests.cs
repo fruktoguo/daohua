@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DaoHua.Ecs;
+using DaoHua.Ecs.Combat;
 using DaoHua.Ecs.Systems;
 using Domain.Combat;
 using Domain.GameData;
@@ -75,20 +76,31 @@ public sealed class CastingTriggerCombatTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SymmetricWave_HoldUsesWaveStartCastingEvenIfTheCasterGoesFirst(bool casterFirst)
+    [InlineData(16L)]
+    [InlineData(17L)]
+    public async Task SymmetricWave_HoldUsesWaveStartCastingEvenIfTheCasterGoesFirst(long seed)
     {
-        var battle = CombatEncounterState.CreateSymmetric("wave-hold", 17, [new(Stats, [Offense(hold: true)])],
+        var battle = CombatEncounterState.CreateSymmetric("wave-hold", seed, [new(Stats, [Offense(hold: true)])],
             [new(Stats, [new(Catalog.Abilities[Tiangang], Triggers: [])])]);
         CombatActSystem.DecideInitialActions(battle);
         var attacker = battle.SideA[0];
         var caster = battle.SideB[0];
         attacker.PendingSkillIndex = -1;
-        battle.ElapsedSeconds = attacker.NextAttackAtSeconds = caster.NextAttackAtSeconds;
-        List<CombatEvent>? events = null;
-        CombatActSystem.ResolveSymmetricWave(battle, casterFirst ? [caster, attacker] : [attacker, caster], ref events);
-        Assert.Contains(events!, e => e.AttackerId == caster.Id && e.AbilityId == Tiangang);
-        Assert.DoesNotContain(events!, e => e.AttackerId == attacker.Id && e.TargetId == caster.Id);
+        var at = attacker.NextAttackAtSeconds = caster.NextAttackAtSeconds;
+
+        using var owner = new EcsWorldShard(Catalog, setWorldAsDefault: false);
+        var call = owner.Fiber.CallAsync((fiber, _) =>
+        {
+            using var mounted = new DuelTagBattle(fiber, battle);
+            CombatEventAdvanceSystem.AdvanceDuelTo(mounted.Battle, at);
+            var events = Assert.IsType<List<CombatEvent>>(mounted.Battle.Phase.Events);
+            // 种子奇偶互换先出手侧；出手清除的吟唱槽不能让同刻另一侧多打一刀。
+            Assert.Contains(events, e => e.AttackerId == caster.Id && e.AbilityId == Tiangang);
+            Assert.DoesNotContain(events, e => e.AttackerId == attacker.Id && e.TargetId == caster.Id);
+            Assert.Equal(1, attacker.AttackCount);
+            return ValueTask.FromResult(true);
+        });
+        await owner.Fiber.DrainMailboxAsync();
+        Assert.True(await call);
     }
 }

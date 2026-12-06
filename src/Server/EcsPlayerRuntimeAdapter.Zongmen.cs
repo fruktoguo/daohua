@@ -23,13 +23,13 @@ public sealed partial class EcsPlayerRuntimeAdapter
         var node = gameData.WorldGraph.GetNode(own.AnchorNodeId);
         var position = ZongmenRules.ResidenceCoordinates(node.X, node.Y);
         (Guid DuelId, Guid PeerId)? forfeit = null;
-        ecs.MutatePlayer(playerId, aggregate =>
+        await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
         {
             var staleTravel = aggregate.Actions.FirstOrDefault(action => action.Intent.ActionId.Value == "world.travel");
             if (staleTravel is not null) aggregate.RemoveAction(staleTravel.Id);
-            forfeit = aggregate.ApplyDuelForfeit(now, gameData.Duel);
+            forfeit = tryForfeit(now);
             aggregate.TravelTo(nodeId, position.X, position.Y);
-        }, destroyEncounters: true);
+        }, destroyEncounters: true).ConfigureAwait(false);
         return forfeit;
     }
 

@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Domain.Combat;
 
 /// <summary>
@@ -119,13 +121,33 @@ public sealed record PendingCombatTrigger(
     List<CombatEvent> Events,
     int MainEventIndex);
 
-/// <summary>
-/// 战斗触发器派发口：命中结算等固定点之后由引擎调用，按入队顺序消费 PendingTriggers。
-/// ECS 宿主实现为 RunSystem&lt;tag&gt;(unitEntity) 实体派发；无实体路径实现为内联数学，
-/// 两条路径共用同一 CombatTriggerMath，结算结果逐位一致。
-/// </summary>
+/// <summary>一次敌对攻击行为对正在吟唱的存活目标触发的增益；不以命中或实伤为条件。</summary>
+public readonly record struct CombatChannelingAttacked(
+    CombatEncounterState Encounter, CombatantState Attacker, CombatantState Target,
+    JsonElement BuffSpec, double AtSeconds, double LevelGrowth, string AbilityId);
+
+/// <summary>燃魂生效：层数已经按来源及资格折算，保留原施加时刻和伤害归属。</summary>
+public readonly record struct CombatRanhunApplication(
+    CombatEncounterState Encounter, CombatantState Attacker, CombatantState Target, double Stacks, double AtSeconds);
+
+/// <summary>固定战斗事件的同步消费口；事件各有自己的强类型负载。</summary>
 public interface ICombatTriggerSink
 {
     /// <summary>按入队顺序清空并结算 <see cref="CombatEncounterState.PendingTriggers"/>。</summary>
     void Drain(CombatEncounterState encounter);
+
+    /// <summary>一次已提交的存活人数变化；只在存在定格监听时生产。</summary>
+    void AliveCountsChanged(CombatEncounterState encounter);
+
+    /// <summary>完成一次对合格目标的攻击行为；消费原吟唱增益。</summary>
+    void ChannelingAttacked(in CombatChannelingAttacked reaction);
+
+    /// <summary>存活的坚决持有者经实际受伤结算；同刻波末传入该单位的合计命中数。</summary>
+    void JianjueDamageTaken(CombatEncounterState encounter, CombatantState target, int hits);
+
+    /// <summary>受击者按实际扣血获得蓄意；同刻波末传入已按逐击取整累积的层数。</summary>
+    void XuyiDamageTaken(CombatEncounterState encounter, CombatantState target, double stacks);
+
+    /// <summary>向指定承受者实际施加燃魂，不重复执行攻击或命中。</summary>
+    void RanhunApplied(in CombatRanhunApplication application);
 }

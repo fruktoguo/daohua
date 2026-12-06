@@ -533,7 +533,7 @@ public static partial class SimulationEngine
                     lastDefinition = catalog.Get(blockedActionId);
                     lastActionId = blockedActionId;
                 }
-                if (Systems.ActionExecutionRules.AdvanceBlockedAction(player, action, lastDefinition,
+                if (Systems.ActionAdmissionSystem.RecheckBlocked(player, action, lastDefinition,
                         gameData, assetBalances,
                         from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds),
                         deltas, ref events))
@@ -762,51 +762,16 @@ public static partial class SimulationEngine
         var battleFrom = battleState.ElapsedSeconds;
         // 事件驱动：入场/窗口起点同刻复查一次，此后每个自然边界结算落地后携存活战态复查，
         // 级联扫描直到整轮无激活；无钱包时无用品可扣，直接走基线推进。
-        // （ref 参数先入本地副本供回调捕获；liveState 直传存活遭遇，判定读实时战态。）
         CombatAdvanceResult combatResult;
         if (consumableSchedule == ConsumableScheduleMode.EventDriven && assetBalances is not null)
         {
             var callWall = target.AddSecondsExact(-remainingSeconds);
-            var hookEvents = events ??= new SimulationEventTail();
-            var hookDeltas = deltas ??= new Dictionary<AssetKey, double>();
-            // 参与会话面板开打即冻结（与上方复用分支同口径）：战斗边界消耗品写入 Buff
-            // 不得触发面板刷新，否则共享战斗各成员推演不逐位一致。
-            var panelFrozen = action.Participation?.Spec is not null;
-            void EvaluateConsumablesAt(DateTimeOffset wallAt, CombatEncounterState liveState,
-                CombatFactDelta? wakeDelta = null)
-            {
-                for (var pass = 0; pass < 256; pass++)
-                {
-                    // 与 AdvanceToCore 约定一致：本层只记差量不入账，钱包由外层窗口统一应用；
-                    // 已挂账支出经 hookDeltas 传入余额口径，级联跨趟复查不会透支重复扣件。
-                    // 订阅索引：首趟按边界事实增量唤醒，后续趟（自身激活翻转的事实不在增量内）全量复查。
-                    var spent = Systems.ActionExecutionRules.ActivateInstantConsumables(
-                        player, gameData, assetBalances, wallAt, hookEvents, live, liveState, hookDeltas,
-                        pass == 0 ? wakeDelta : null);
-                    if (spent.Count == 0) break;
-                    foreach (var delta in spent)
-                        hookDeltas[delta.Asset] = hookDeltas.GetValueOrDefault(delta.Asset) + delta.QuantityDelta;
-                }
-            }
-            // 入场与窗口起点同刻复查：「敌方出现即打符」「血线已越界」等条件在首个出手边界前即成立。
-            EvaluateConsumablesAt(callWall, battleState);
-            var hook = new CombatBoundaryHookDispatcher((context, delta, acted) =>
-            {
-                var wallAt = callWall.AddSecondsExact(context.Encounter.ElapsedSeconds - battleFrom);
-                EvaluateConsumablesAt(wallAt, context.Encounter, delta);
-                // 出手/复活边界与管线逐可见步的重检同粒度：仅该边界按属性修订号换入最新
-                // 结算面板并同刻复查（对应管线步起点「刷新→复查」序列）；Buff/回复 tick 等
-                // 不可见边界不提前应用修订，与 oracle 管线步内冻结口径逐位一致。
-                if (!acted || panelFrozen || live?.Current is not { } entry
-                    || (gameData.BaseAttributes is not null && entry.AttributeRevision == player.AttributeInputRevision))
-                    return;
-                context.Encounter.Player.RefreshStats(PlayerAttributeResolver.ResolveForCombat(player, gameData,
-                    context.Encounter.Player.TraitState).ToCombatant(player.Progression.CombatExperience));
-                entry.AttributeRevision = player.AttributeInputRevision;
-                EvaluateConsumablesAt(wallAt, context.Encounter);
-            }, battleState);
-            combatResult = Systems.CombatEventAdvanceSystem.AdvanceTo(battleState,
-                battleFrom + remainingSeconds, hook);
+            // 参与会话仍读取开打时的定格面板；参考批次只记录用品差量，不直接写钱包。
+            var reference = new ReferenceCombatConsumableWindow(player, gameData, assetBalances, live,
+                action.Participation?.Spec is not null, events ??= new(), deltas ??= new());
+            reference.Evaluate(callWall, battleState);
+            var wake = new CombatBoundaryWakeWindow(battleState, reference, callWall);
+            combatResult = Systems.CombatEventAdvanceSystem.AdvanceWindow(battleState, battleFrom + remainingSeconds, wake);
         }
         else
         {

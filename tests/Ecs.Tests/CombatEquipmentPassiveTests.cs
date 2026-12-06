@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DaoHua.Ecs;
+using DaoHua.Ecs.Combat;
 using DaoHua.Ecs.Components;
 using DaoHua.Ecs.Systems;
 using Domain.Combat;
@@ -71,7 +72,7 @@ public sealed class CombatEquipmentPassiveTests
     }
 
     [Fact]
-    public void Elei_TriggersWoodSpellStrikeOnCriticalHit_RespectsFixedCooldownAndEcsParity()
+    public async Task Elei_TriggersWoodSpellStrikeOnCriticalHit_RespectsFixedCooldownAndEcsParity()
     {
         CombatEncounterState CreateEncounter()
         {
@@ -92,19 +93,9 @@ public sealed class CombatEquipmentPassiveTests
 
         var inline = CreateEncounter();
         var ecs = CreateEncounter();
-        using var fibers = new YuoFiberManager();
-        var world = fibers.CreateFiber("elei-ecs", setWorldAsDefault: false).World;
-        foreach (var unit in ecs.PlayerAllies.Concat(ecs.Enemies))
-        {
-            var entity = new YuoEntity(world);
-            entity.AddComponent<CombatantComponent>().State = unit;
-            CombatTriggerSurface.Attach(entity, unit);
-        }
-        ecs.TriggerSink = new EcsCombatTriggerSink(world);
-
         // 推进至 6.5 秒：1s 暴击触发第 1 次恶雷；2s~5s 冷却未就绪不触发；6s 暴击触发第 2 次恶雷。
         var inlineRes = CombatEventAdvanceSystem.AdvanceTo(inline, 6.5);
-        var ecsRes = CombatEventAdvanceSystem.AdvanceTo(ecs, 6.5);
+        var ecsRes = await InWorld(ecs, host => Advance(host, 6.5));
 
         Assert.Equal(inlineRes.Events, ecsRes.Events);
         var eleiEvents = inlineRes.Events.Where(e => e.AbilityId == CombatEquipmentRules.ChanghuPendantId).ToArray();
@@ -117,20 +108,26 @@ public sealed class CombatEquipmentPassiveTests
         Assert.Equal(CombatDamageKind.Spell, eleiEvents[0].DamageKind);
 
         // 快照往返保留恶雷冷却时刻（6.0s 触发后，10.5s 内仍处于 5s CD 内，不得提前触发）
+        var snapshot = CombatEncounterState.Snapshot(ecs.Player);
+        Assert.Equal(6.0, snapshot.LastEleiTriggerAtSeconds);
         var restored = CombatEncounterState.Restore(
-            inline.EncounterId,
-            inline.Seed,
-            new CombatantTemplate(inline.Player.Stats),
-            CombatEncounterState.Snapshot(inline.Player),
-            [new CombatantTemplate(inline.Enemies[0].Stats)],
-            [CombatEncounterState.Snapshot(inline.Enemies[0])],
-            inline.ElapsedSeconds,
-            inline.Outcome,
-            inline.Sequence);
-        var afterRestore = CombatEventAdvanceSystem.AdvanceTo(restored, 10.5);
-        Assert.DoesNotContain(afterRestore.Events, e => e.AbilityId == CombatEquipmentRules.ChanghuPendantId);
-        var afterCd = CombatEventAdvanceSystem.AdvanceTo(restored, 11.5);
-        Assert.Single(afterCd.Events, e => e.AbilityId == CombatEquipmentRules.ChanghuPendantId);
+            ecs.EncounterId,
+            ecs.Seed,
+            new CombatantTemplate(ecs.Player.Stats),
+            snapshot,
+            [new CombatantTemplate(ecs.Enemies[0].Stats)],
+            [CombatEncounterState.Snapshot(ecs.Enemies[0])],
+            ecs.ElapsedSeconds,
+            ecs.Outcome,
+            ecs.Sequence);
+        await InWorld(restored, host =>
+        {
+            var afterRestore = Advance(host, 10.5);
+            Assert.DoesNotContain(afterRestore.Events, e => e.AbilityId == CombatEquipmentRules.ChanghuPendantId);
+            var afterCd = Advance(host, 11.5);
+            Assert.Single(afterCd.Events, e => e.AbilityId == CombatEquipmentRules.ChanghuPendantId);
+            return afterCd;
+        });
 
         // 未暴击时绝不触发恶雷
         var noCrit = CombatEventAdvanceSystem.Start(
@@ -142,7 +139,7 @@ public sealed class CombatEquipmentPassiveTests
     }
 
     [Fact]
-    public void Jianjue_StacksUpToThirtyAndTriggersCantianJueyiOnBasicAttackAndSkillCompletion()
+    public async Task Jianjue_StacksUpToThirtyAndTriggersCantianJueyiOnBasicAttackAndSkillCompletion()
     {
         var selfHealSkill = JsonDocument.Parse(
             """{"id":"ability.test-self-heal","category":"spell","effectType":"heal","flatHealing":10,"castMilliseconds":1000,"cooldownMilliseconds":5000,"targetType":"self"}""")
@@ -163,41 +160,45 @@ public sealed class CombatEquipmentPassiveTests
             selfIndex: 0,
             [new CombatantTemplate(fastEnemy), new CombatantTemplate(passiveEnemy)]);
 
-        // 1.0s 时：敌方已攻击 10 次，玩家完成首次技能吟唱时还未满 30 层，不触发参天决意
-        var phase1 = CombatEventAdvanceSystem.AdvanceTo(encounter, 1.0);
-        Assert.Equal(10, encounter.Player.BuffStacks(CombatEquipmentRules.JianjueBuffId));
-        Assert.Equal(110.0, encounter.Player.EffectiveStats.Defense, 6);
-        Assert.Equal(220.0, encounter.Player.EffectiveStats.MagicResistance, 6);
-        Assert.Equal(0, encounter.Player.BuffStacks(CombatEquipmentRules.CantianJueyiBuffId));
-        Assert.DoesNotContain(phase1.Events, e => e.AbilityId == CombatEquipmentRules.CantianJueyiBuffId);
-
-        // 5.5s 时：3.0s 敌方第 30 次命中叠满坚决 30 层（双抗 ×1.30 -> 130 / 260），获得参天决意；
-        // 且玩家在 5.0s 普攻完成时对全部 2 名敌方触发土属性物理震击（威力 = 130*0.2 + 260*0.2 = 78）。
-        var phase2 = CombatEventAdvanceSystem.AdvanceTo(encounter, 5.5);
-        Assert.Equal(30, encounter.Player.BuffStacks(CombatEquipmentRules.JianjueBuffId));
-        Assert.Equal(1, encounter.Player.BuffStacks(CombatEquipmentRules.CantianJueyiBuffId));
-        Assert.Equal(130.0, encounter.Player.EffectiveStats.Defense, 6);
-        Assert.Equal(260.0, encounter.Player.EffectiveStats.MagicResistance, 6);
-
-        var basicCantian = phase2.Events.Where(e => e.AbilityId == CombatEquipmentRules.CantianJueyiBuffId).ToArray();
-        Assert.Equal(2, basicCantian.Length);
-        var expectedCantianDmg = CombatResistanceTestMath.Damage(78, 0);
-        Assert.All(basicCantian, ev =>
+        await InWorld(encounter, host =>
         {
-            Assert.Equal(CombatDamageKind.Physical, ev.DamageKind);
-            Assert.Equal(expectedCantianDmg, ev.Damage, 6);
-        });
+            // 1.0s 时：敌方已攻击 10 次，玩家完成首次技能吟唱时还未满 30 层，不触发参天决意
+            var phase1 = Advance(host, 1.0);
+            Assert.Equal(10, encounter.Player.BuffStacks(CombatEquipmentRules.JianjueBuffId));
+            Assert.Equal(110.0, encounter.Player.EffectiveStats.Defense, 6);
+            Assert.Equal(220.0, encounter.Player.EffectiveStats.MagicResistance, 6);
+            Assert.Equal(0, encounter.Player.BuffStacks(CombatEquipmentRules.CantianJueyiBuffId));
+            Assert.DoesNotContain(phase1.Events, e => e.AbilityId == CombatEquipmentRules.CantianJueyiBuffId);
 
-        // 推进至下一次技能吟唱完成（6.0s 冷却就绪起手 -> 7.0s 吟唱完成），验证主动技能完成同样触发参天决意！
-        var phase3 = CombatEventAdvanceSystem.AdvanceTo(encounter, 7.2);
-        var skillMomentEvents = phase3.Events
-            .Where(e => e.AbilityId == CombatEquipmentRules.CantianJueyiBuffId && Math.Abs(e.AtSeconds - 7.0) < 1e-6)
-            .ToArray();
-        Assert.Equal(2, skillMomentEvents.Length);
+            // 5.5s 时：3.0s 敌方第 30 次命中叠满坚决 30 层（双抗 ×1.30 -> 130 / 260），获得参天决意；
+            // 且玩家在 5.0s 普攻完成时对全部 2 名敌方触发土属性物理震击（威力 = 130*0.2 + 260*0.2 = 78）。
+            var phase2 = Advance(host, 5.5);
+            Assert.Equal(30, encounter.Player.BuffStacks(CombatEquipmentRules.JianjueBuffId));
+            Assert.Equal(1, encounter.Player.BuffStacks(CombatEquipmentRules.CantianJueyiBuffId));
+            Assert.Equal(130.0, encounter.Player.EffectiveStats.Defense, 6);
+            Assert.Equal(260.0, encounter.Player.EffectiveStats.MagicResistance, 6);
+
+            var basicCantian = phase2.Events.Where(e => e.AbilityId == CombatEquipmentRules.CantianJueyiBuffId).ToArray();
+            Assert.Equal(2, basicCantian.Length);
+            var expectedCantianDmg = CombatResistanceTestMath.Damage(78, 0);
+            Assert.All(basicCantian, ev =>
+            {
+                Assert.Equal(CombatDamageKind.Physical, ev.DamageKind);
+                Assert.Equal(expectedCantianDmg, ev.Damage, 6);
+            });
+
+            // 推进至下一次技能吟唱完成（6.0s 冷却就绪起手 -> 7.0s 吟唱完成），验证主动技能完成同样触发参天决意！
+            var phase3 = Advance(host, 7.2);
+            var skillMomentEvents = phase3.Events
+                .Where(e => e.AbilityId == CombatEquipmentRules.CantianJueyiBuffId && Math.Abs(e.AtSeconds - 7.0) < 1e-6)
+                .ToArray();
+            Assert.Equal(2, skillMomentEvents.Length);
+            return phase3;
+        });
     }
 
     [Fact]
-    public void Xingyun_StrikesAllAliveEnemiesExactlyAtTenSecondsAndAppliesBurnStacks()
+    public async Task Xingyun_StrikesAllAliveEnemiesExactlyAtTenSecondsAndAppliesBurnStacks()
     {
         // 攻速间隔设为 100s 且零回复：证明即使无任何其他 1s/5s 事件，ScanBuffUnit 也会在 10.0s 唤醒星陨边界。
         var playerStats = Stats(hp: 10_000, attack: 100, interval: 100) with
@@ -211,32 +212,44 @@ public sealed class CombatEquipmentPassiveTests
             new CombatantTemplate(playerStats),
             [new CombatantTemplate(enemyStats), new CombatantTemplate(enemyStats)]);
 
-        var before10 = CombatEventAdvanceSystem.AdvanceTo(encounter, 9.9);
-        Assert.Empty(before10.Events);
-        Assert.False(encounter.Player.StarfallTriggered);
-
-        var at10 = CombatEventAdvanceSystem.AdvanceTo(encounter, 10.0);
-        Assert.True(encounter.Player.StarfallTriggered);
-        var starfallHits = at10.Events.Where(e => e.AbilityId == CombatEquipmentRules.StarfallCrownId).ToArray();
-        Assert.Equal(2, starfallHits.Length);
-
-        // 威力 = 200% * 100 + 100% * 50 = 250；灼烧层数 = floor(20% * 100 + 10% * 50) = 25 层
-        var expectedDmg = CombatResistanceTestMath.Damage(250, 0);
-        Assert.All(starfallHits, ev =>
+        await InWorld(encounter, host =>
         {
-            Assert.Equal(10.0, ev.AtSeconds, 6);
-            Assert.Equal(CombatDamageKind.Physical, ev.DamageKind);
-            Assert.Equal(expectedDmg, ev.Damage, 6);
-        });
-        Assert.All(encounter.Enemies, foe => Assert.Equal(25, foe.BuffStacks(CombatTraitRules.RanhunBuffId)));
+            var before10 = Advance(host, 9.9);
+            Assert.Empty(before10.Events);
+            Assert.False(encounter.Player.StarfallTriggered);
 
-        // 继续推进到 25s：星陨单波只触发 1 次
-        var after10 = CombatEventAdvanceSystem.AdvanceTo(encounter, 25.0);
+            var at10 = Advance(host, 10.0);
+            Assert.True(encounter.Player.StarfallTriggered);
+            var starfallHits = at10.Events.Where(e => e.AbilityId == CombatEquipmentRules.StarfallCrownId).ToArray();
+            Assert.Equal(2, starfallHits.Length);
+
+            // 威力 = 200% * 100 + 100% * 50 = 250；灼烧层数 = floor(20% * 100 + 10% * 50) = 25 层
+            var expectedDmg = CombatResistanceTestMath.Damage(250, 0);
+            Assert.All(starfallHits, ev =>
+            {
+                Assert.Equal(10.0, ev.AtSeconds, 6);
+                Assert.Equal(CombatDamageKind.Physical, ev.DamageKind);
+                Assert.Equal(expectedDmg, ev.Damage, 6);
+            });
+            Assert.All(encounter.Enemies, foe => Assert.Equal(25, foe.BuffStacks(CombatTraitRules.RanhunBuffId)));
+            return at10;
+        });
+
+        // 按 v52 单位快照重挂，不能重放零秒入场，也不能重触发本波星陨。
+        var playerSnapshot = CombatEncounterState.Snapshot(encounter.Player);
+        Assert.True(playerSnapshot.StarfallTriggered);
+        var restored = CombatEncounterState.Restore(encounter.EncounterId, encounter.Seed,
+            new CombatantTemplate(playerStats), playerSnapshot,
+            encounter.Enemies.Select(foe => new CombatantTemplate(foe.Stats)).ToArray(),
+            encounter.Enemies.Select(CombatEncounterState.Snapshot).ToArray(),
+            encounter.ElapsedSeconds, encounter.Outcome, encounter.Sequence);
+        Assert.True(restored.Player.StarfallTriggered);
+        var after10 = await InWorld(restored, host => Advance(host, 25));
         Assert.DoesNotContain(after10.Events, e => e.AbilityId == CombatEquipmentRules.StarfallCrownId);
     }
 
     [Fact]
-    public void QingmingJianyi_GrantsTwoJianyiStacksAtBattleStartAndConsumesOnFirstDirectHit()
+    public async Task QingmingJianyi_GrantsTwoJianyiStacksAtBattleStartAndConsumesOnFirstDirectHit()
     {
         var playerStats = Stats(hp: 10_000, attack: 100, interval: 1.0) with
         {
@@ -244,16 +257,20 @@ public sealed class CombatEquipmentPassiveTests
             EquipmentPassives = EquipmentPassives.QingmingJianyi
         };
         var enemyStats = Stats(hp: 50_000, attack: 0, interval: 100);
-        var encounter = CombatEventAdvanceSystem.Start("qingming-start", 9, playerStats, enemyStats);
-
-        // 开战第 0 秒即获得 2 层剑意（+60% 物攻 -> 160，+60% 暴击 -> 32，+60 暴伤点 -> 110）
-        Assert.Equal(2, encounter.Player.BuffStacks(CombatTraitRules.JianyiBuffId));
-        Assert.Equal(160.0, encounter.Player.EffectiveStats.AttackPower, 6);
-        Assert.Equal(32.0, encounter.Player.EffectiveStats.Critical, 6);
-        Assert.Equal(110.0, encounter.Player.EffectiveStats.CriticalDamagePoints, 6);
-
-        // 1.0s 首次普攻造成直接伤害后，剑意散去
-        var step = CombatEventAdvanceSystem.AdvanceTo(encounter, 1.0);
+        var encounter = CombatEncounterState.Create("qingming-start", 9,
+            new CombatantTemplate(playerStats), [new CombatantTemplate(enemyStats)]);
+        var step = await InWorld(encounter, host =>
+        {
+            Assert.Equal(0, encounter.Player.BuffStacks(CombatTraitRules.JianyiBuffId));
+            CombatEventAdvanceSystem.StartPve(host);
+            // 开战第 0 秒即获得 2 层剑意（+60% 物攻／暴击和 +60 暴伤点）。
+            Assert.Equal(2, encounter.Player.BuffStacks(CombatTraitRules.JianyiBuffId));
+            Assert.Equal(160.0, encounter.Player.EffectiveStats.AttackPower, 6);
+            Assert.Equal(32.0, encounter.Player.EffectiveStats.Critical, 6);
+            Assert.Equal(110.0, encounter.Player.EffectiveStats.CriticalDamagePoints, 6);
+            // 1.0s 首次普攻造成直接伤害后，剑意散去。
+            return Advance(host, 1.0);
+        });
         Assert.Single(step.Events);
         Assert.True(step.Events[0].Damage > 100.0);
         Assert.Equal(0, encounter.Player.BuffStacks(CombatTraitRules.JianyiBuffId));
@@ -261,7 +278,7 @@ public sealed class CombatEquipmentPassiveTests
     }
 
     [Fact]
-    public void XuanshuYanfa_StacksTianshuOnActiveSpellCastUpToTenAndAmplifiesSkillDamage()
+    public async Task XuanshuYanfa_StacksTianshuOnActiveSpellCastUpToTenAndAmplifiesSkillDamage()
     {
         var spellBolt = JsonDocument.Parse(
             """{"id":"ability.test-xuanshu-bolt","category":"spell","effectType":"damage","damageRatio":1.0,"castMilliseconds":1000,"cooldownMilliseconds":0,"targetType":"targetEnemy","element":"water"}""")
@@ -279,36 +296,69 @@ public sealed class CombatEquipmentPassiveTests
         var dummyStats = Stats(hp: 100_000, attack: 0, interval: 100);
 
         // 1. 主动武学与普攻不触发【玄枢衍法】叠层
-        var martialEnc = CombatEventAdvanceSystem.Start(
+        var martialEnc = CombatEncounterState.Create(
             "xuanshu-martial", 15,
             new CombatantTemplate(casterStats, [new SkillSlot(martialSlash, 1, [])]),
             [new CombatantTemplate(dummyStats)]);
-        CombatEventAdvanceSystem.AdvanceTo(martialEnc, 1.0);
+        await InWorld(martialEnc, host =>
+        {
+            CombatEventAdvanceSystem.StartPve(host);
+            return Advance(host, 1.0);
+        });
         Assert.Equal(0, martialEnc.Player.BuffStacks(CombatEquipmentRules.TianshuBuffId));
 
         // 2. 主动术法神通：第 1 发按 0 层威力 100 结算，完成后叠 1 层天枢（+5% 技能增幅）
-        var spellEnc = CombatEventAdvanceSystem.Start(
+        var spellEnc = CombatEncounterState.Create(
             "xuanshu-spell", 13,
             new CombatantTemplate(casterStats, [new SkillSlot(spellBolt, 1, [])]),
             [new CombatantTemplate(dummyStats)]);
-        var cast1 = CombatEventAdvanceSystem.AdvanceTo(spellEnc, 1.0);
-        var hit1 = Assert.Single(cast1.Events, e => e.AbilityId == "ability.test-xuanshu-bolt");
-        Assert.Equal(CombatResistanceTestMath.Damage(100, 0), hit1.Damage, 6);
-        Assert.Equal(1, spellEnc.Player.BuffStacks(CombatEquipmentRules.TianshuBuffId));
-        Assert.Equal(5.0, spellEnc.Player.EffectiveStats.SkillBonusPoints, 6);
-        Assert.Equal(5.0, CombatantState.ResolveDisplayStats(spellEnc.Player.Stats, spellEnc.Player.Buffs).SkillBonusPoints, 6);
+        await InWorld(spellEnc, host =>
+        {
+            CombatEventAdvanceSystem.StartPve(host);
+            var cast1 = Advance(host, 1.0);
+            var hit1 = Assert.Single(cast1.Events, e => e.AbilityId == "ability.test-xuanshu-bolt");
+            Assert.Equal(CombatResistanceTestMath.Damage(100, 0), hit1.Damage, 6);
+            Assert.Equal(1, spellEnc.Player.BuffStacks(CombatEquipmentRules.TianshuBuffId));
+            Assert.Equal(5.0, spellEnc.Player.EffectiveStats.SkillBonusPoints, 6);
+            Assert.Equal(5.0, CombatantState.ResolveDisplayStats(spellEnc.Player.Stats, spellEnc.Player.Buffs).SkillBonusPoints, 6);
 
-        // 第 2 发吃 1 层天枢（威力 105），完成后叠至 2 层
-        var cast2 = CombatEventAdvanceSystem.AdvanceTo(spellEnc, 2.0);
-        var hit2 = Assert.Single(cast2.Events, e => e.AbilityId == "ability.test-xuanshu-bolt");
-        Assert.Equal(CombatResistanceTestMath.Damage(105, 0), hit2.Damage, 6);
-        Assert.Equal(2, spellEnc.Player.BuffStacks(CombatEquipmentRules.TianshuBuffId));
+            // 第 2 发吃 1 层天枢（威力 105），完成后叠至 2 层
+            var cast2 = Advance(host, 2.0);
+            var hit2 = Assert.Single(cast2.Events, e => e.AbilityId == "ability.test-xuanshu-bolt");
+            Assert.Equal(CombatResistanceTestMath.Damage(105, 0), hit2.Damage, 6);
+            Assert.Equal(2, spellEnc.Player.BuffStacks(CombatEquipmentRules.TianshuBuffId));
 
-        // 推进至第 12 发：层数严格封顶 10 层（+50% 技能增幅 -> 威力 150）
-        var castTail = CombatEventAdvanceSystem.AdvanceTo(spellEnc, 12.0);
-        Assert.Equal(10, spellEnc.Player.BuffStacks(CombatEquipmentRules.TianshuBuffId));
-        Assert.Equal(50.0, spellEnc.Player.EffectiveStats.SkillBonusPoints, 6);
-        var lastHit = castTail.Events.Last(e => e.AbilityId == "ability.test-xuanshu-bolt");
-        Assert.Equal(CombatResistanceTestMath.Damage(150, 0), lastHit.Damage, 6);
+            // 推进至第 12 发：层数严格封顶 10 层（+50% 技能增幅 -> 威力 150）
+            var castTail = Advance(host, 12.0);
+            Assert.Equal(10, spellEnc.Player.BuffStacks(CombatEquipmentRules.TianshuBuffId));
+            Assert.Equal(50.0, spellEnc.Player.EffectiveStats.SkillBonusPoints, 6);
+            var lastHit = castTail.Events.Last(e => e.AbilityId == "ability.test-xuanshu-bolt");
+            Assert.Equal(CombatResistanceTestMath.Damage(150, 0), lastHit.Damage, 6);
+            return true;
+        });
+    }
+
+    private static CombatAdvanceResult Advance(CombatEncounterComponent host, double at)
+        => CombatEventAdvanceSystem.AdvanceTo(host.State, at, EcsCombatPhaseDispatcher.Instance, host);
+
+    private static async Task<T> InWorld<T>(CombatEncounterState state, Func<CombatEncounterComponent, T> work)
+    {
+        using var fibers = new YuoFiberManager();
+        var fiber = fibers.CreateFiber("remembrance-passives", setWorldAsDefault: false);
+        var call = fiber.CallAsync((owner, _) =>
+        {
+            var host = new YuoEntity(owner.World).AddComponent<CombatEncounterComponent>();
+            host.State = state;
+            foreach (var unit in state.PlayerAllies.Concat(state.Enemies))
+            {
+                var entity = new YuoEntity(owner.World);
+                entity.AddComponent<CombatantComponent>().State = unit;
+                CombatTriggerSurface.Attach(entity, unit);
+            }
+            state.TriggerSink = new EcsCombatTriggerSink(host);
+            return ValueTask.FromResult(work(host));
+        });
+        await fiber.DrainMailboxAsync();
+        return await call;
     }
 }

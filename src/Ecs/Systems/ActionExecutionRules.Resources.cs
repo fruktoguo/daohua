@@ -17,11 +17,12 @@ internal static partial class ActionExecutionRules
 {
     /// <summary>清理到期增益并激活即时用品，选择回复、Buff、用品冷却与请求末端的最近窗口。</summary>
     public static ResourceBoundaryPlan PrepareResourceBoundary(IPlayerResourceContext player,
-        GameDataCatalog gameData, AssetWallet wallet, DateTimeOffset computeTarget, ActionMutationBatch request)
+        GameDataCatalog gameData, AssetWallet wallet, DateTimeOffset computeTarget, ActionMutationBatch request,
+        EcsActionExecutionComponent? execution = null)
     {
         request.EventTail ??= new();
         var boundary = PrepareResourceBoundaryCore(player, gameData, wallet, computeTarget,
-            request.EventTail, null, out var instantDeltas);
+            request.EventTail, null, out var instantDeltas, execution: execution);
         foreach (var delta in instantDeltas)
         {
             wallet.Apply(delta);
@@ -33,7 +34,7 @@ internal static partial class ActionExecutionRules
     internal static ResourceBoundaryPlan PrepareResourceBoundaryCore(IPlayerResourceContext player,
         GameDataCatalog gameData, AssetWallet wallet, DateTimeOffset computeTarget,
         SimulationEventTail events, LiveCombatBattle? live, out List<AssetDelta> instantDeltas,
-        ConsumableScheduleMode consumableSchedule = ConsumableScheduleMode.EventDriven)
+        ConsumableScheduleMode consumableSchedule = ConsumableScheduleMode.EventDriven, EcsActionExecutionComponent? execution = null)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.resource.prepare");
         var now = player.LastSimulatedAt;
@@ -55,12 +56,12 @@ internal static partial class ActionExecutionRules
         }
         // durable 持续消耗品随槽位/钱包状态注入或清除无限期 ActiveBuff：
         // 必须在属性解析前同步，保证回复后段乘区进入本步面板与战内单位。
-        changed |= SyncDurableConsumableBuffs(player, gameData, wallet);
+        if (HasDurableConsumableWork(player, gameData))
+            changed |= execution is null ? SyncDurableConsumableBuffs(player, gameData, wallet)
+                : execution.DurableBuffWork.Dispatch(execution, default);
         ApplyResourceAttributes(player, gameData);
-        // 事件驱动：战外相位（搜寻/赶路/等待）不判定即时消耗品——战斗边界的收尾回调承担全部
-        // 战内判定，资源窗口只保留冷却/持续到期的唤醒语义；PeriodicTick 维持现状战外判定。
-        // 事件驱动：即时消耗品全部由战斗入口与自然边界收尾回调判定（带存活战态实时读写），
-        // 资源窗口只保留冷却/持续到期唤醒语义；PeriodicTick 维持现状战外判定。
+        // 事件驱动：即时消耗品只在入场及战斗自然边界的用品相位判定；资源窗口只保留
+        // 冷却/持续到期唤醒。PeriodicTick 参考口径继续在战外判定。
         instantDeltas = consumableSchedule == ConsumableScheduleMode.EventDriven
             ? []
             : ActivateInstantConsumables(player, gameData, wallet, now, events, live);
@@ -416,7 +417,7 @@ internal static partial class ActionExecutionRules
                 { anyAbilityTalisman = true; break; }
         }
         if (!anyEnabled && !anyAbilityTalisman) return [];
-        // 存活战斗态直取：战斗边界收尾回调经 liveState 传入正在推进的遭遇，绕开 TryReuse
+        // 存活战斗态直取：战斗用品相位经 liveState 传入正在推进的遭遇，绕开 TryReuse
         // 的文档时钟守卫——窗口中段行动文档快照天然滞后于内存态，守卫失配只是「尚未回写」
         // 而非真错位；守卫仍保留给跨步复用场景，live 未持会话时退回文档快照路径。
         CombatEncounterState? liveBattle = liveState;
@@ -559,8 +560,7 @@ internal static partial class ActionExecutionRules
                 {
                     if (evalTarget is null || evalEnemies!.IndexOf(evalTarget) < 0) continue;
                 }
-                player.Resources.Manapoints = Math.Max(0, player.Resources.Manapoints - manaCost);
-                player.Resources.Hitpoints = Math.Max(0, player.Resources.Hitpoints - hpCost);
+                CombatItemTags.PayTalisman(liveBattle, null, player, hpCost, manaCost);
                 SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle);
                 var hasDirectDamage = strike.ManaDamageRatio > 0 || strike.HitpointDamageRatio > 0 || strike.SpellAttackRatio > 0
                     || strike.PhysicalAttackRatio > 0 || strike.FlatDamage > 0;
@@ -651,11 +651,8 @@ internal static partial class ActionExecutionRules
                 if (player.Resources.Manapoints < selfManaCost - 1e-9) continue;
                 player.Resources.Manapoints = Math.Max(0, player.Resources.Manapoints - selfManaCost);
             }
-            var hitpointsBeforePotion = player.Resources.Hitpoints;
             var totalHpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(hp, hpRegenRatio, evalCaster);
-            player.Resources.Hitpoints = Math.Min(player.Resources.MaxHitpoints, player.Resources.Hitpoints + totalHpRestore);
-            player.Resources.Manapoints = Math.Min(player.Resources.MaxManapoints, player.Resources.Manapoints + mp);
-            var healed = player.Resources.Hitpoints - hitpointsBeforePotion;
+            var (healed, _) = CombatItemTags.RestoreMedicine(liveBattle, null, player, totalHpRestore, mp);
             if (healed > 0)
             {
                 var headAction = player.Actions[0];
@@ -676,7 +673,7 @@ internal static partial class ActionExecutionRules
             if (shieldGain > 0)
             {
                 if (liveBattle is { Outcome: CombatOutcome.Running } shieldBattle && shieldBattle.Player.IsAlive)
-                    shieldBattle.Player.Shield += shieldGain;
+                    CombatItemTags.GrantShield(shieldBattle, shieldBattle.Player, shieldGain);
                 if (player.Actions[0] is QueuedAction shieldAction
                     && shieldAction.Expedition is { Phase: CombatExpeditionPhase.Combat, Outcome: CombatOutcome.Running, PlayerState: { } shieldPlayerState } shieldExpedition)
                 {
@@ -723,11 +720,7 @@ internal static partial class ActionExecutionRules
                             foreach (var battleBuff in battleBuffs)
                             {
                                 var proposedExp = buffBattle.ElapsedSeconds + (battleBuff.ExpiresAtSeconds - battleExpedition.BattleElapsedSeconds);
-                                var existingBattleBuff = liveUnit.Buffs.FirstOrDefault(b => b.BuffId == battleBuff.BuffId);
-                                liveUnit.SetBuff(battleBuff with
-                                {
-                                    ExpiresAtSeconds = CombatTraitRules.MergeBuffExpiry(existingBattleBuff?.ExpiresAtSeconds, proposedExp)
-                                });
+                                CombatBuffTags.Refresh(buffBattle, liveUnit, battleBuff with { ExpiresAtSeconds = proposedExp });
                             }
                         }
                         if (battleExpedition.PlayerState is { } playerState)
@@ -950,13 +943,10 @@ internal static partial class ActionExecutionRules
         if (liveBattle is { } live && targetIndex < live.Enemies.Count)
         {
             var unit = live.Enemies[targetIndex];
-            var settled = CombatDamageSettlement.Apply(live, live.Player, unit, damage);
-            CombatTraitReactions.ApplyRanhun(live.Player, unit, element, settled.Actual, live.ElapsedSeconds);
-            if (!live.Enemies.Any(static e => e.IsAlive))
+            var settled = CombatItemTags.LandTalisman(live, live.Player, unit, damage);
+            CombatTraitReactions.ApplyRanhun(live.Player, unit, element, settled.Actual, live.ElapsedSeconds, live);
+            if (CombatOutcomeSystem.ResolveConsumableClear(live))
             {
-                live.Outcome = CombatOutcome.PlayerWon;
-                List<CombatEvent>? dummyEvents = null;
-                CombatTraitReactions.SettleWaveEndShields(live, ref dummyEvents);
                 player.Resources.Hitpoints = Math.Clamp(live.Player.Hitpoints, 0, player.Resources.MaxHitpoints);
                 SyncLiveBattleToEvalDocs(player, live);
             }
@@ -1045,23 +1035,26 @@ internal static partial class ActionExecutionRules
     private static bool IsDurableManagedBuff(ActiveBuff buff)
         => !double.IsFinite(buff.ExpiresAtUnixSeconds) || buff.ExpiresAtUnixSeconds >= double.MaxValue;
 
-    internal static bool SyncDurableConsumableBuffs(IPlayerResourceContext player, GameDataCatalog gameData,
-        AssetWallet wallet)
+    private static bool HasDurableConsumableWork(IPlayerResourceContext player, GameDataCatalog gameData)
     {
-        var slots = player.Settings.AutoUseSlots;
         var activeBuffs = player.Buffs.Active;
-        // 无 durable 槽位且无 durable 注入残留时整段跳过：避免每资源边界分配期望清单。
-        var managed = false;
         for (var i = 0; i < activeBuffs.Count; i++)
-            if (IsDurableManagedBuff(activeBuffs[i])) { managed = true; break; }
-        for (var i = 0; !managed && i < slots.Count; i++)
+            if (IsDurableManagedBuff(activeBuffs[i])) return true;
+        var slots = player.Settings.AutoUseSlots;
+        for (var i = 0; i < slots.Count; i++)
         {
             var text = slots[i].ItemId;
             if (text is not null && new ItemId(text) is { IsValid: true } probe
                 && gameData.Items.TryGetValue(probe, out var probeItem)
-                && probeItem.Consumable is { Durable: true }) managed = true;
+                && probeItem.Consumable is { Durable: true }) return true;
         }
-        if (!managed) return false;
+        return false;
+    }
+
+    internal static bool SyncDurableConsumableBuffs(IPlayerResourceContext player, GameDataCatalog gameData, AssetWallet wallet)
+    {
+        var slots = player.Settings.AutoUseSlots;
+        var activeBuffs = player.Buffs.Active;
         var changed = false;
         var actionBarId = player.Actions.Count > 0
             ? Domain.GameData.AutoUseBar.For(gameData.Actions.Get(player.Actions[0].Intent.ActionId))

@@ -40,6 +40,19 @@ public sealed partial class CombatEventAdvanceSystem
         return encounter;
     }
 
+    /// <summary>已附着的新 PvE 遭遇先结算零秒特质，再执行首次起手；恢复的遭遇只能从自然边界推进。</summary>
+    public static void StartPve(CombatEncounterComponent host)
+    {
+        var state = host.State;
+        if (state.IsSymmetric || state.BattleStartReactionsApplied || state.ElapsedSeconds > 1e-12
+            || state.TriggerSink is not EcsCombatTriggerSink)
+            throw new InvalidOperationException("PvE 入场要求已挂接且尚未开打的新遭遇。");
+        var context = new CombatPhaseContext { Encounter = state };
+        var dispatcher = EcsCombatPhaseDispatcher.Instance;
+        dispatcher.Dispatch<ICombatPveBattleStartPhase>(host, context);
+        dispatcher.Dispatch<ICombatPveInitialActionPhase>(host, context);
+    }
+
     /// <summary>
     /// 查询下一确定性战斗边界。返回值不会早于当前战斗时钟，也不会晚于 targetSeconds。
     /// ECS 宿主可用它把一帧拆成离散边界；现行 OOP 调用仍应使用 <see cref="AdvanceTo"/>。
@@ -93,12 +106,13 @@ public sealed partial class CombatEventAdvanceSystem
     {
         ArgumentNullException.ThrowIfNull(encounter);
         ValidateTarget(encounter, targetSeconds);
+        dispatcher = ResolvePhaseDispatcher(encounter, dispatcher, host);
         var from = encounter.ElapsedSeconds;
         if (encounter.Outcome != CombatOutcome.Running || from >= targetSeconds)
             return EmptyResult(encounter, from, targetSeconds);
 
         var context = new CombatPhaseContext { Encounter = encounter };
-        AdvanceBoundary(encounter, targetSeconds, dispatcher ?? InlineCombatPhaseDispatcher.Instance, host, context);
+        AdvanceBoundary(encounter, targetSeconds, dispatcher, host, context);
         return new CombatAdvanceResult(encounter.EncounterId, from, encounter.ElapsedSeconds, encounter.Outcome,
             (IReadOnlyList<CombatEvent>?)context.Events ?? [], encounter.Sequence, context.PlayerDeaths, context.PlayerRespawns,
             context.AllyDeaths, context.AllyRespawns);
@@ -112,14 +126,18 @@ public sealed partial class CombatEventAdvanceSystem
     /// <returns>本段推进的战斗帧：事件明细、终局裁决与序列号。</returns>
     public static CombatAdvanceResult AdvanceTo(CombatEncounterState encounter, double targetSeconds,
         ICombatPhaseDispatcher? dispatcher = null, CombatEncounterComponent? host = null)
+        => AdvanceWindow(encounter, targetSeconds, null, dispatcher, host);
+
+    internal static CombatAdvanceResult AdvanceWindow(CombatEncounterState encounter, double targetSeconds,
+        CombatBoundaryWakeWindow? wake, ICombatPhaseDispatcher? dispatcher = null, CombatEncounterComponent? host = null)
     {
         ArgumentNullException.ThrowIfNull(encounter);
         ValidateTarget(encounter, targetSeconds);
         var from = encounter.ElapsedSeconds;
-        dispatcher ??= InlineCombatPhaseDispatcher.Instance;
-        var context = new CombatPhaseContext { Encounter = encounter };
+        dispatcher = ResolvePhaseDispatcher(encounter, dispatcher, host);
+        var context = new CombatPhaseContext { Encounter = encounter, BoundaryWake = wake };
         if (encounter.Outcome == CombatOutcome.Running)
-            dispatcher.Dispatch<ICombatOutcomePhase>(host, context);
+            DispatchOutcomeAndWake(dispatcher, host, context);
         var eventCount = 0;
         while (encounter.Outcome == CombatOutcome.Running && encounter.ElapsedSeconds < targetSeconds - 1e-12)
         {
@@ -130,6 +148,22 @@ public sealed partial class CombatEventAdvanceSystem
         return new CombatAdvanceResult(encounter.EncounterId, from, targetSeconds, encounter.Outcome,
             (IReadOnlyList<CombatEvent>?)context.Events ?? [], encounter.Sequence, context.PlayerDeaths, context.PlayerRespawns,
             context.AllyDeaths, context.AllyRespawns);
+    }
+
+    private static ICombatPhaseDispatcher ResolvePhaseDispatcher(CombatEncounterState encounter,
+        ICombatPhaseDispatcher? dispatcher, CombatEncounterComponent? host)
+    {
+        if (host is null)
+        {
+            if (encounter.TriggerSink is EcsCombatTriggerSink)
+                throw new InvalidOperationException("已挂接战斗缺少战斗相位宿主。");
+            return dispatcher ?? InlineCombatPhaseDispatcher.Instance;
+        }
+        if (!ReferenceEquals(host.State, encounter) || encounter.TriggerSink is not EcsCombatTriggerSink)
+            throw new InvalidOperationException("战斗相位宿主与当前遭遇或触发链不一致。");
+        if (!encounter.IsSymmetric && !encounter.BattleStartReactionsApplied)
+            throw new InvalidOperationException("已挂接的 PvE 遭遇尚未完成入场。");
+        return dispatcher ?? EcsCombatPhaseDispatcher.Instance;
     }
 
     private static void ValidateTarget(CombatEncounterState encounter, double targetSeconds)
@@ -180,6 +214,7 @@ public sealed partial class CombatEventAdvanceSystem
             context.AllyIndex = i;
             context.Ally = ally;
             dispatcher.Dispatch<ICombatAllyRespawnPhase>(host, context);
+            context.BoundaryActed = true;
         }
         context.AllyIndex = -1;
         context.Ally = null;
@@ -214,6 +249,8 @@ public sealed partial class CombatEventAdvanceSystem
                     context.AllyIndex = i;
                     context.Ally = ally;
                     dispatcher.Dispatch<ICombatAllyActPhase>(host, context);
+                    context.BoundaryActed = true;
+                    dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
                 }
             }
             context.AllyIndex = -1;
@@ -226,6 +263,8 @@ public sealed partial class CombatEventAdvanceSystem
                     context.EnemyIndex = i;
                     context.Enemy = enemy;
                     dispatcher.Dispatch<ICombatEnemyActPhase>(host, context);
+                    context.BoundaryActed = true;
+                    dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
                 }
             }
             context.EnemyIndex = -1;
@@ -246,8 +285,15 @@ public sealed partial class CombatEventAdvanceSystem
         }
 
         encounter.Sequence += 1;
-        dispatcher.Dispatch<ICombatOutcomePhase>(host, context);
+        DispatchOutcomeAndWake(dispatcher, host, context);
         return true;
+    }
+
+    private static void DispatchOutcomeAndWake(ICombatPhaseDispatcher dispatcher, CombatEncounterComponent? host,
+        CombatPhaseContext context)
+    {
+        dispatcher.Dispatch<ICombatOutcomePhase>(host, context);
+        if (context.BoundaryWake is not null) dispatcher.Dispatch<ICombatBoundaryWakePhase>(host, context);
     }
 
     private static double GetNaturalBoundarySeconds(CombatEncounterState encounter, out double effectAt)

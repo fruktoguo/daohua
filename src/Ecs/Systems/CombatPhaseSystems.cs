@@ -11,212 +11,29 @@ internal static class CombatPhaseSystems
 {
     public static void DispatchInline<TTag>(CombatPhaseContext context) where TTag : ISystemTag
     {
-        if (typeof(TTag) == typeof(ICombatBuffTickPhase)) { CombatBuffTickSystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatBoundaryWakePhase)) { context.BoundaryWake!.Wake(null, context); return; }
+        if (typeof(TTag) == typeof(ICombatBuffTickPhase)) { CombatBuffTickSystem.AdvanceBoundary(null, context, InlineCombatPhaseDispatcher.Instance); return; }
+        if (typeof(TTag) == typeof(ICombatBuffThreatTickPhase)) { CombatBuffThreatTickSystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatBuffHealTickPhase)) { CombatBuffHealTickSystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatBuffRecoveryPhase)) { CombatBuffRecoverySystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatTianleiUpkeepPhase)) { CombatTianleiUpkeepSystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatXueshaUpkeepPhase)) { CombatXueshaUpkeepSystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatGengjinTickPhase)) { CombatGengjinTickSystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatFentianTickPhase)) { CombatFentianTickSystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatZhenyueShieldTickPhase)) { CombatZhenyueShieldTickSystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatXueqihuadunTickPhase)) { CombatXueqihuadunTickSystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatBurnTickPhase)) { CombatBurnTickSystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatYangjianshuTickPhase)) { CombatYangjianshuTickSystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatBuffDecayPhase)) { CombatBuffDecaySystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatXingyunTickPhase)) { CombatXingyunTickSystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatBuffExpiryPhase)) { CombatBuffExpirySystem.Apply(context); return; }
         if (typeof(TTag) == typeof(ICombatAllyRespawnPhase)) { CombatAllyRespawnSystem.Apply(context); return; }
         if (typeof(TTag) == typeof(ICombatAllyActPhase)) { CombatAllyActSystem.Apply(context); return; }
         if (typeof(TTag) == typeof(ICombatEnemyActPhase)) { CombatEnemyActSystem.Apply(context); return; }
+        if (typeof(TTag) == typeof(ICombatPveNextActionPhase)) { CombatPveNextActionSystem.Apply(context); return; }
         if (typeof(TTag) == typeof(ICombatAllyDownedPhase)) { CombatAllyDownedSystem.Apply(context); return; }
         if (typeof(TTag) == typeof(ICombatOutcomePhase)) { CombatOutcomeSystem.Apply(context); return; }
         throw new InvalidOperationException($"未登记的战斗相位 tag：{typeof(TTag).Name}。");
-    }
-}
-
-/// <summary>
-/// 战内效果相位（order 100）：剔除到期 Buff 并按 5 秒网格对存活单位结算周期回复。
-/// 实体路径经 RunSystem 派发、内联路径直接调用，两者共用 Apply 实现。
-/// </summary>
-[SystemOrder(100)]
-public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, ICombatBuffTickPhase
-{
-    /// <summary>相位入口：从遭遇组件读取相位上下文并执行本相位结算。</summary>
-    public override void Run(CombatEncounterComponent encounter)
-        => Apply(encounter.PhaseContext!);
-
-    /// <summary>战内回复沿既有 5 秒网格落账。</summary>
-    internal const double TickSeconds = 5;
-
-    /// <summary>每秒威胁成长沿 1 秒网格落账（嘲讽类周期性仇恨累积）。</summary>
-    internal const double ThreatTickSeconds = 1;
-
-    /// <summary>战内效果相位结算：先按各自网格结算周期效果（5s 面板回复 / 1s 每秒回血与威胁），再剔除到期 Buff。</summary>
-    internal static void Apply(CombatPhaseContext context)
-    {
-        var encounter = context.Encounter;
-        var at = context.EffectAt;
-        // 顺序不可颠倒：到期时刻本身属于 Buff 生效区间（授予写入 ElapsedSeconds + duration）。
-        // 若先剔除再结算，到期时刻恰好落在 5 秒网格上时该跳会被整段吞掉，10.0s「每秒每层 1 血」退化为 1 跳。
-        var regenTick = Math.Abs(at / TickSeconds - Math.Round(at / TickSeconds)) <= 1e-9;
-        var secondTick = Math.Abs(at / ThreatTickSeconds - Math.Round(at / ThreatTickSeconds)) <= 1e-9;
-        var deferAlive = encounter.IsSymmetric;
-        if (deferAlive) encounter.DeferAliveCountNotifications = true;
-        try
-        {
-            if (regenTick || secondTick)
-            {
-                var statsBook = encounter.StatsBook;
-                var recorder = encounter.ActionRecorder;
-                // 结算顺序与原 Prepend(player) 一致：先全体盟友（成员序）后敌人；显式循环避免 Concat 迭代器分配。
-                for (var i = 0; i < encounter.PlayerAllies.Count; i++)
-                {
-                    var unit = encounter.PlayerAllies[i];
-                    var alive = unit.IsAlive;
-                    Tick(unit, statsBook, recorder, at, regenTick, secondTick);
-                    if (regenTick) CombatTraitReactions.ApplyXueqihuadun(encounter, unit, at);
-                    if (alive != unit.IsAlive) encounter.NotifyAliveCountsChanged();
-                    if (secondTick)
-                    {
-                        CombatTraitReactions.Tick(encounter, unit, at, ref context.Events);
-                        if (at > 1e-9) unit.DecayBuffStacksPerSecond();
-                    }
-                }
-                for (var i = 0; i < encounter.Enemies.Count; i++)
-                {
-                    var unit = encounter.Enemies[i];
-                    var alive = unit.IsAlive;
-                    Tick(unit, statsBook, recorder, at, regenTick, secondTick);
-                    if (regenTick) CombatTraitReactions.ApplyXueqihuadun(encounter, unit, at);
-                    if (alive != unit.IsAlive) encounter.NotifyAliveCountsChanged();
-                    if (secondTick)
-                    {
-                        CombatTraitReactions.Tick(encounter, unit, at, ref context.Events);
-                        if (at > 1e-9) unit.DecayBuffStacksPerSecond();
-                    }
-                }
-                if (regenTick && at > 1e-9)
-                    CombatTriggerMath.TickPeriodicFormations(encounter, at, ref context.Events);
-            }
-            if (at >= CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9)
-                CombatEquipmentReactions.TickXingyun(encounter, at, ref context.Events);
-            // 结算完毕后统一剔除到期 Buff：到期时刻所在边界已按完整效果结算，之后不再参与任何相位。
-            for (var i = 0; i < encounter.PlayerAllies.Count; i++)
-            {
-                var ally = encounter.PlayerAllies[i];
-                if (ally.Buffs.Count > 0) ally.RemoveBuffsWhere(buff => buff.ExpiresAtSeconds <= at + 1e-9);
-            }
-            for (var i = 0; i < encounter.Enemies.Count; i++)
-            {
-                var enemy = encounter.Enemies[i];
-                if (enemy.Buffs.Count > 0) enemy.RemoveBuffsWhere(buff => buff.ExpiresAtSeconds <= at + 1e-9);
-            }
-        }
-        finally
-        {
-            if (deferAlive) encounter.FlushAliveCountNotifications();
-        }
-
-        static void Tick(CombatantState unit, CombatUnitStatsBook? statsBook, ICombatActionRecorder? recorder,
-            double at, bool regenTick, bool secondTick)
-        {
-            var buffs = unit.Buffs;
-            var totalHealed = 0d;
-            var totalMpRestored = 0d;
-            var tianleiUpkeep = 0d;
-            var xueshaUpkeep = 0d;
-            // 每秒威胁成长：单位最大气血 × Σ(点数×层数)/100 直接累进基础威胁（与 threatGain 同通道）；
-            // 与灵力回复同口径——倒地单位照常累积，复活后仇恨不回退。负值配置按减仇恨递减、0 托底。
-            // 周期效果保持逐 Buff 列表序累加（面板值参与同一累加链，聚合缓存先求和会改变浮点结合序）。
-            if (secondTick)
-            {
-                var threatPoints = 0d;
-                var hpPerSecond = 0d;
-                for (var i = 0; i < buffs.Count; i++)
-                    Accumulate(buffs[i], BuffEffectChannel.ThreatPerSecondMaxHpPoints, ref threatPoints,
-                        BuffEffectChannel.HpRegenPerSecond, ref hpPerSecond);
-                if (threatPoints != 0)
-                    unit.Threat = Math.Max(0, unit.Threat + unit.Stats.MaxHitpoints * threatPoints / 100);
-                // 每秒回血独立于面板 5 秒自动回复通道：技能「每层每秒 N 血」沿 1 秒边界落账，
-                // 不改写单位面板 hpRegen，避免 Buff 到期后面板值残留或被后续授予覆盖。
-                if (hpPerSecond != 0 && unit.IsAlive)
-                {
-                    var hpBefore = unit.Hitpoints;
-                    unit.Hitpoints = Math.Clamp(unit.Hitpoints + hpPerSecond, 0, unit.Stats.MaxHitpoints);
-                    if (unit.Hitpoints > hpBefore)
-                    {
-                        var healed = unit.Hitpoints - hpBefore;
-                        totalHealed += healed;
-                        statsBook?.RecordHealing(unit, autoRegen: true, healed);
-                    }
-                    unit.SyncDerivedStacks();
-                }
-            }
-            if (regenTick)
-            {
-                // 面板回复与战内 Buff 回复同口径：均为每 5 秒结算点一次；
-                // 收口公式（总纲 §20.3）：(固定回复合计) × (1 + Σ后段比率)。
-                double hp = unit.Stats.HpRegen, mp = unit.Stats.MpRegen;
-                double hpPost = 0, mpPost = 0;
-                for (var i = 0; i < buffs.Count; i++)
-                {
-                    Accumulate(buffs[i], BuffEffectChannel.HpRegen, ref hp, BuffEffectChannel.HpRegenPostRatio, ref hpPost);
-                    Accumulate(buffs[i], BuffEffectChannel.MpRegen, ref mp, BuffEffectChannel.MpRegenPostRatio, ref mpPost);
-                }
-                hp *= 1 + hpPost;
-                mp *= 1 + mpPost;
-                // 阵亡单位气血锁 0 不结算回血，灵力回复照常入账（死亡灵力运转规约战内同构）。
-                if (unit.IsAlive && hp != 0)
-                {
-                    var hitpointsBefore = unit.Hitpoints;
-                    unit.Hitpoints = Math.Clamp(unit.Hitpoints + hp, 0, unit.Stats.MaxHitpoints);
-                    // 周期回复计「自动回复」；负向回复（减益跳血）不归属任何单位，不入账。
-                    if (unit.Hitpoints > hitpointsBefore)
-                    {
-                        var healed = unit.Hitpoints - hitpointsBefore;
-                        totalHealed += healed;
-                        statsBook?.RecordHealing(unit, autoRegen: true, healed);
-                    }
-                    unit.SyncDerivedStacks();
-                }
-                if (mp != 0)
-                {
-                    var mpBefore = unit.Manapoints;
-                    unit.Manapoints = Math.Clamp(unit.Manapoints + mp, 0, unit.Stats.MaxManapoints);
-                    if (unit.Manapoints > mpBefore)
-                        totalMpRestored += unit.Manapoints - mpBefore;
-                }
-                // 阵盘维持消耗：天雷阵每5秒扣除 1% 最大法力，血煞阵每5秒扣除 1% 最大气血（保底1点防猝死）。
-                if (unit.IsAlive && unit.BuffStacks("formation.tianlei") > 0)
-                {
-                    var mpBefore = unit.Manapoints;
-                    unit.Manapoints = Math.Max(0, unit.Manapoints - unit.Stats.MaxManapoints * 0.01);
-                    tianleiUpkeep = mpBefore - unit.Manapoints;
-                }
-                if (unit.IsAlive && unit.BuffStacks("formation.xuesha") > 0)
-                {
-                    var hpBefore = unit.Hitpoints;
-                    unit.Hitpoints = Math.Max(1, unit.Hitpoints - unit.Stats.MaxHitpoints * 0.01);
-                    xueshaUpkeep = hpBefore - unit.Hitpoints;
-                    if (xueshaUpkeep > 0) unit.SyncDerivedStacks();
-                }
-            }
-            if (recorder is not null && (totalHealed > 1e-9 || totalMpRestored > 1e-9 || tianleiUpkeep > 1e-9 || xueshaUpkeep > 1e-9))
-            {
-                recorder.BeginAction(at, unit, DuelRecordActionKind.Periodic);
-                try
-                {
-                    if (totalHealed > 1e-9) recorder.RecordHeal(unit, unit, DuelRecordEffectKind.Heal, totalHealed);
-                    if (totalMpRestored > 1e-9) recorder.RecordMana(unit, unit, DuelRecordEffectKind.ManaRestore, totalMpRestored);
-                    if (tianleiUpkeep > 1e-9) recorder.RecordUpkeep(unit, tianleiUpkeep, "item.tianlei-formation-disk");
-                    if (xueshaUpkeep > 1e-9) recorder.RecordUpkeep(unit, xueshaUpkeep, "item.xuesha-formation-disk");
-                }
-                finally
-                {
-                    recorder.EndAction();
-                }
-            }
-        }
-
-        /// <summary>把单个 Buff 上指定通道的层数放大值累进目标（按 Buff 实例列表序，与逐字段累加同序）。</summary>
-        static void Accumulate(CombatBuffState buff, BuffEffectChannel channel, ref double first,
-            BuffEffectChannel secondChannel, ref double second)
-        {
-            if (buff.Effects is null) return;
-            for (var j = 0; j < buff.Effects.Count; j++)
-            {
-                var effect = buff.Effects[j];
-                if (effect.Channel == channel) first += effect.Value * buff.Stacks;
-                else if (effect.Channel == secondChannel) second += effect.Value * buff.Stacks;
-            }
-        }
     }
 }
 
@@ -226,7 +43,11 @@ public sealed class CombatAllyRespawnSystem : YuoSystem<CombatEncounterComponent
 {
     /// <summary>相位入口：从遭遇组件读取相位上下文并执行本相位结算。</summary>
     public override void Run(CombatEncounterComponent encounter)
-        => Apply(encounter.PhaseContext!);
+    {
+        var context = encounter.PhaseContext!;
+        Apply(context);
+        context.PhaseConsumed = true;
+    }
 
     /// <summary>友方复活相位：倒地倒计时到期的盟友恢复满气血、清空复活计时，未定动作的全体单位补决策。</summary>
     internal static void Apply(CombatPhaseContext context)
@@ -246,16 +67,20 @@ public sealed class CombatAllyRespawnSystem : YuoSystem<CombatEncounterComponent
     }
 }
 
-/// <summary>友方出手相位（order 120）：单个盟友结算待完成动作（普攻/吟唱完成的技能）后决策下一动作。</summary>
+/// <summary>友方出手相位（order 120）：单个盟友完成普攻或吟唱动作，以及每击即时反应。</summary>
 [SystemOrder(120)]
 public sealed class CombatAllyActSystem : CombatActSystem, ICombatAllyActPhase
 {
     /// <summary>相位入口：从遭遇组件读取相位上下文并执行本相位结算。</summary>
     public override void Run(CombatEncounterComponent encounter)
-        => Apply(encounter.PhaseContext!);
+    {
+        var context = encounter.PhaseContext!;
+        Apply(context);
+        context.PhaseConsumed = true;
+    }
 
     /// <summary>
-    /// 友方出手相位：先结算当前盟友待完成动作（普攻或吟唱完成的技能），再决策下一动作。
+    /// 友方出手相位：单个盟友结算待完成动作（普攻或吟唱完成的技能）。
     /// 随机侧位按成员下标固定分配（成员 0 沿用单人位 0，其余成员高位偏移），
     /// 与所在分片/在线状态无关，保证各成员重放同一剧本。
     /// </summary>
@@ -267,25 +92,25 @@ public sealed class CombatAllyActSystem : CombatActSystem, ICombatAllyActPhase
         var allies = encounter.PlayerAllies;
         ResolvePending(encounter, ally, allies, encounter.Enemies,
             SelectEnemyTarget(encounter, side, ally.AttackCount, 3), side, ref context.Events);
-        DecideNextAction(encounter, ally, allies, encounter.Enemies,
-            SelectEnemyTarget(encounter, side, ally.AttackCount, 3));
     }
 }
 
 /// <summary>
-/// 敌方出手相位（order 130）：与玩家同构，先结算待完成动作再决策下一动作。
-/// 目标在玩家方友军上按有效威胁轮盘抽取（通道 18/19），多盟友下威胁权重自动生效。
+/// 敌方出手相位（order 130）：完成一个敌人的当前动作及每击即时反应。
+/// 出手目标在玩家方友军上按有效威胁轮盘抽取（通道 18）。
 /// </summary>
 [SystemOrder(130)]
 public sealed class CombatEnemyActSystem : CombatActSystem, ICombatEnemyActPhase
 {
     /// <summary>相位入口：从遭遇组件读取相位上下文并执行本相位结算。</summary>
     public override void Run(CombatEncounterComponent encounter)
-        => Apply(encounter.PhaseContext!);
+    {
+        var context = encounter.PhaseContext!;
+        Apply(context);
+        context.PhaseConsumed = true;
+    }
 
-    /// <summary>敌方出手相位：与玩家同构，先结算待完成动作再决策下一动作。
-    /// 目标在玩家方友军上按有效威胁轮盘抽取（通道 18/19）；单盟友提前返回不掷点，
-    /// 与固定锁定玩家逐位等价，多盟友（召唤物/组队）下威胁权重自动生效。</summary>
+    /// <summary>敌方出手相位：单个敌人结算待完成动作，出手目标按有效威胁轮盘抽取（通道 18）。</summary>
     internal static void Apply(CombatPhaseContext context)
     {
         var encounter = context.Encounter;
@@ -294,8 +119,6 @@ public sealed class CombatEnemyActSystem : CombatActSystem, ICombatEnemyActPhase
         var target = SelectTarget(encounter.PlayerAllies, encounter.Seed, side, enemy.AttackCount, 18);
         ResolvePending(encounter, enemy, encounter.Enemies, encounter.PlayerAllies, target,
             side, ref context.Events);
-        DecideNextAction(encounter, enemy, encounter.Enemies, encounter.PlayerAllies,
-            SelectTarget(encounter.PlayerAllies, encounter.Seed, side, enemy.AttackCount, 19));
     }
 }
 
@@ -308,7 +131,11 @@ public sealed class CombatAllyDownedSystem : YuoSystem<CombatEncounterComponent>
 {
     /// <summary>相位入口：从遭遇组件读取相位上下文并执行本相位结算。</summary>
     public override void Run(CombatEncounterComponent encounter)
-        => Apply(encounter.PhaseContext!);
+    {
+        var context = encounter.PhaseContext!;
+        Apply(context);
+        context.PhaseConsumed = true;
+    }
 
     /// <summary>
     /// 友方倒地相位：倒地盟友进入复活倒计时，自身吟唱作废退还；
@@ -366,7 +193,23 @@ public sealed class CombatOutcomeSystem : YuoSystem<CombatEncounterComponent>, I
 {
     /// <summary>相位入口：从遭遇组件读取相位上下文并执行本相位结算。</summary>
     public override void Run(CombatEncounterComponent encounter)
-        => Apply(encounter.PhaseContext!);
+    {
+        var context = encounter.PhaseContext!;
+        Apply(context);
+        context.PhaseConsumed = true;
+    }
+
+    /// <summary>即时符箓清场同步裁决；不是自然边界，不回调用品复查，也不追加收盾战斗帧。</summary>
+    internal static bool ResolveConsumableClear(CombatEncounterState encounter)
+    {
+        if (AnyAlive(encounter.Enemies)) return false;
+        var context = new CombatPhaseContext { Encounter = encounter, OutcomeReason = CombatOutcomeReason.TalismanClear };
+        if (encounter.TriggerSink is EcsCombatTriggerSink ecs)
+            ecs.DispatchOutcome(context);
+        else
+            InlineCombatPhaseDispatcher.Instance.Dispatch<ICombatOutcomePhase>(null, context);
+        return true;
+    }
 
     /// <summary>
     /// 按双方存活状态裁决战局；原地复活待触发期间全灭不算终局（保持 Running，任一盟友起身后统一裁定）。
@@ -374,16 +217,19 @@ public sealed class CombatOutcomeSystem : YuoSystem<CombatEncounterComponent>, I
     internal static void Apply(CombatPhaseContext context)
     {
         var encounter = context.Encounter;
-        encounter.Outcome = (AnyAlive(encounter.PlayerAllies), AnyAlive(encounter.Enemies)) switch
-        {
-            // 原地复活待触发期间全灭不是终局（秘境全员团灭即败模式除外）：敌方残存或被持续伤害跳死全灭都保持 Running，起身后统一裁定。
-            (false, _) when !encounter.WipeEndsBattle && double.IsFinite(encounter.NextAllyRespawnAtSeconds) => CombatOutcome.Running,
-            (true, true) => CombatOutcome.Running,
-            (true, false) => CombatOutcome.PlayerWon,
-            (false, true) => CombatOutcome.EnemyWon,
-            _ => CombatOutcome.Draw
-        };
+        // 同一自然边界的用品复查可能在 EnemyWon 后清场；A 在这个命中点仍判胜。
+        encounter.Outcome = context.OutcomeReason == CombatOutcomeReason.TalismanClear
+            ? CombatOutcome.PlayerWon
+            : (AnyAlive(encounter.PlayerAllies), AnyAlive(encounter.Enemies)) switch
+            {
+                // 原地复活待触发期间全灭不是终局（秘境全员团灭即败模式除外）：敌方残存或被持续伤害跳死全灭都保持 Running，起身后统一裁定。
+                (false, _) when !encounter.WipeEndsBattle && double.IsFinite(encounter.NextAllyRespawnAtSeconds) => CombatOutcome.Running,
+                (true, true) => CombatOutcome.Running,
+                (true, false) => CombatOutcome.PlayerWon,
+                (false, true) => CombatOutcome.EnemyWon,
+                _ => CombatOutcome.Draw
+            };
         if (encounter.Outcome != CombatOutcome.Running)
-            CombatTraitReactions.SettleWaveEndShields(encounter, ref context.Events);
+            CombatMomentTags.EndShields(encounter, ref context.Events);
     }
 }

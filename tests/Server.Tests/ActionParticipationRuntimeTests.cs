@@ -1,4 +1,7 @@
 using DaoHua.Ecs;
+using DaoHua.Ecs.Combat;
+using DaoHua.Ecs.Systems;
+using DaoHua.Ecs.Components;
 using Domain.Combat;
 using Domain.Common;
 using Domain.GameData;
@@ -9,6 +12,8 @@ using Server.Clean;
 using Server.Clean.Social;
 using System.Text.Json;
 using Xunit;
+using YuoCore.Ecs;
+using YuoCore.Runtime;
 
 namespace Server.Tests;
 
@@ -21,7 +26,7 @@ public sealed class ActionParticipationRuntimeTests
     [Fact]
     public async Task OfflineSessionResumesOnceForConcurrentMembersAndSurvivesHostRestart()
     {
-        var fixture = new Fixture();
+        using var fixture = new Fixture();
         await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
         var initial = (await fixture.Store.LoadAsync(fixture.Spec.SessionId))!;
         Assert.Equal(1, initial.Version);
@@ -65,7 +70,7 @@ public sealed class ActionParticipationRuntimeTests
     [Fact]
     public async Task CommitFailureDiscardsTransientEngineAndLostResponseConfirmsPersistedState()
     {
-        var fixture = new Fixture(withConsumables: true);
+        using var fixture = new Fixture(withConsumables: true);
         await fixture.Presence.RegisterAsync(fixture.Members[0], "甲", fixture.Spec.NodeId);
         await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
         var initial = await fixture.Store.LoadAsync(fixture.Spec.SessionId);
@@ -107,7 +112,7 @@ public sealed class ActionParticipationRuntimeTests
     [Fact]
     public async Task UnconfirmedCommitFencesSessionWithoutReplayingOnNextTick()
     {
-        var fixture = new Fixture(withConsumables: true);
+        using var fixture = new Fixture(withConsumables: true);
         await fixture.Presence.RegisterAsync(fixture.Members[0], "甲", fixture.Spec.NodeId);
         await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
         var initial = await fixture.Store.LoadAsync(fixture.Spec.SessionId);
@@ -131,7 +136,7 @@ public sealed class ActionParticipationRuntimeTests
     [Fact]
     public async Task MissingActiveScanCannotClearUnknownCommitFenceButAuthoritativeEndCan()
     {
-        var fixture = new Fixture();
+        using var fixture = new Fixture();
         await fixture.Presence.RegisterAsync(fixture.Members[0], "甲", fixture.Spec.NodeId);
         await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
         fixture.Store.UnknownBeforeCommit = true;
@@ -157,7 +162,7 @@ public sealed class ActionParticipationRuntimeTests
     [Fact]
     public async Task EndPersistsFinalSettlementOnceForEveryFrozenMember()
     {
-        var fixture = new Fixture();
+        using var fixture = new Fixture();
         await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
         var endedAt = StartedAt.AddSeconds(60);
         // 正常仲裁先提交取消准备，再调用带真实时刻的显式散场；该路径不得截回旧检查点。
@@ -188,7 +193,7 @@ public sealed class ActionParticipationRuntimeTests
     [Fact]
     public async Task ReconnectingMemberStopsAtOfflineExpiryBeforeRequestedTarget()
     {
-        var fixture = new Fixture();
+        using var fixture = new Fixture();
         await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
         fixture.Store.OfflineExpiry = StartedAt.AddSeconds(30);
         await using var connection = await fixture.Runtime.PrepareConnectionAsync(fixture.Members[0], StartedAt.AddSeconds(60));
@@ -204,7 +209,7 @@ public sealed class ActionParticipationRuntimeTests
     [Fact]
     public async Task RestartAfterPersistedUnreadyEndsAtCheckpointWithoutNewRewards()
     {
-        var fixture = new Fixture();
+        using var fixture = new Fixture();
         await fixture.Presence.RegisterAsync(fixture.Members[0], "甲", fixture.Spec.NodeId);
         await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
         var checkpointAt = StartedAt.AddSeconds(60);
@@ -244,11 +249,61 @@ public sealed class ActionParticipationRuntimeTests
         Assert.Equal(ended, await fixture.Store.LoadAsync(fixture.Spec.SessionId));
     }
 
+    [Fact]
+    public async Task InvalidatedOfflineSessionRequiresFinishTagBeforeZeroDurationRefund()
+    {
+        using var fixture = new Fixture(withConsumables: true);
+        await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
+        var leader = fixture.Members[0];
+        var before = (await fixture.Store.LoadAsync(fixture.Spec.SessionId))!;
+        var inboxBefore = await fixture.Store.LoadPendingAsync(leader);
+        var commitAttempts = fixture.Store.CommitAttempts;
+        Assert.Equal(0, fixture.Store.Balance(leader, Fixture.ConsumableId).Quantity);
+        Assert.Equal(4, Assert.Single(await fixture.Runtime.LoadOfflineReservesAsync(leader)).Quantity);
+        fixture.Store.InvalidationReason = "member-unready";
+        Assert.Equal(0, fixture.Ecs.PlayerCount);
+        var finish = Assert.Single(fixture.Ecs.World.GetAllSystem.OfType<ParticipationFinishSystem>());
+        var fiber = fixture.Ecs.Fiber;
+        await fiber.PostAsync(_ => { finish.Enabled = false; });
+
+        var recovered = fixture.NewRuntime();
+        var later = before.LastSimulatedAt.AddHours(1);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var lease = await recovered.PrepareConnectionAsync(leader, later);
+        });
+        Assert.Contains(nameof(IFinishParticipationSession), error.Message);
+        Assert.Equal(before, await fixture.Store.LoadAsync(fixture.Spec.SessionId));
+        Assert.Equal(inboxBefore, await fixture.Store.LoadPendingAsync(leader));
+        Assert.Equal(0, fixture.Store.Balance(leader, Fixture.ConsumableId).Quantity);
+        Assert.Equal(commitAttempts, fixture.Store.CommitAttempts);
+
+        await fiber.PostAsync(_ => { finish.Enabled = true; });
+        await using var connection = await recovered.PrepareConnectionAsync(leader, later);
+        var ended = (await fixture.Store.LoadAsync(fixture.Spec.SessionId))!;
+        Assert.Equal(before.Version + 1, ended.Version);
+        Assert.Equal(before.LastSimulatedAt, ended.LastSimulatedAt);
+        Assert.Equal(before.LastSimulatedAt, ended.EndedAt);
+        Assert.Equal("member-unready", ended.EndReason);
+        Assert.Equal(4, fixture.Store.Balance(leader, Fixture.ConsumableId).Quantity);
+        Assert.Empty(await recovered.LoadOfflineReservesAsync(leader));
+        foreach (var member in fixture.Members)
+        {
+            var inbox = await fixture.Store.LoadPendingAsync(member);
+            Assert.Equal(new long[] { 1, 2 }, inbox.Select(row => row.Sequence));
+            var final = JsonSerializer.Deserialize<ActionParticipationMemberSettlement>(inbox[^1].PayloadJson, PersistenceJson.Options)!;
+            Assert.Equal(before.LastSimulatedAt, final.From);
+            Assert.Equal(before.LastSimulatedAt, final.To);
+            Assert.Empty(final.Stats);
+            Assert.Empty(final.Events);
+        }
+    }
+
     /// <summary>旧配表检查点按最后确定时刻收尾；三名倒地成员起身，不重演战斗或产生收益。</summary>
     [Fact]
     public async Task IncompatibleCheckpointEndsAtCommittedTimeAndHydratesWithoutMatchingCatalog()
     {
-        var fixture = new Fixture();
+        using var fixture = new Fixture();
         var engine = ActionParticipationSessionEngine.Create(fixture.Spec, fixture.Catalog);
         engine.SwitchToOffline();
         var initial = engine.Export();
@@ -355,7 +410,7 @@ public sealed class ActionParticipationRuntimeTests
     [Fact]
     public async Task OneOnlineMemberSchedulesNearCombatBoundaryAndAllOfflineClearsIt()
     {
-        var fixture = new Fixture();
+        using var fixture = new Fixture();
         await fixture.Presence.RegisterAsync(fixture.Members[1], "乙", fixture.Spec.NodeId);
         await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
         var initial = (await fixture.Store.LoadAsync(fixture.Spec.SessionId))!;
@@ -395,7 +450,7 @@ public sealed class ActionParticipationRuntimeTests
     [Fact]
     public async Task OfflineOpeningAndConnectionRefundPublishAssetsAndInboxOnlyOnce()
     {
-        var fixture = new Fixture(withConsumables: true);
+        using var fixture = new Fixture(withConsumables: true);
         var changed = new List<Guid>();
         fixture.Runtime.WalletChanged += changed.Add;
         var partyId = Guid.NewGuid();
@@ -439,7 +494,7 @@ public sealed class ActionParticipationRuntimeTests
     [InlineData(true)]
     public async Task WalletReadSetAndCheckpointCasRejectWithoutPartialPublication(bool missingBalanceChanges)
     {
-        var fixture = new Fixture(withConsumables: true);
+        using var fixture = new Fixture(withConsumables: true);
         await fixture.Presence.RegisterAsync(fixture.Members[0], "甲", fixture.Spec.NodeId);
         await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
         var before = (await fixture.Store.LoadAsync(fixture.Spec.SessionId))!;
@@ -506,7 +561,7 @@ public sealed class ActionParticipationRuntimeTests
     [InlineData(false)]
     public async Task StaleBackgroundPresenceScanCannotReverseCompletedModeSwitch(bool initiallyOnline)
     {
-        var fixture = new Fixture(withConsumables: true);
+        using var fixture = new Fixture(withConsumables: true);
         var member = fixture.Members[0];
         if (initiallyOnline) await fixture.Presence.RegisterAsync(member, "甲", fixture.Spec.NodeId);
         await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
@@ -533,7 +588,7 @@ public sealed class ActionParticipationRuntimeTests
     [Fact]
     public async Task OnlineSubBoundaryTicksSkipHalfwayCommitsUntilBoundaryArrives()
     {
-        var fixture = new Fixture();
+        using var fixture = new Fixture();
         await fixture.Presence.RegisterAsync(fixture.Members[0], "甲", fixture.Spec.NodeId);
         await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
         var initial = (await fixture.Store.LoadAsync(fixture.Spec.SessionId))!;
@@ -570,7 +625,7 @@ public sealed class ActionParticipationRuntimeTests
     [Fact]
     public async Task OfflineActiveSessionsDebounceOnlineScansAndWakeImmediatelyWhenMemberConnects()
     {
-        var fixture = new Fixture();
+        using var fixture = new Fixture();
         await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
         await fixture.Runtime.AdvanceOnlineAsync(StartedAt);
         var scansAfterInitial = fixture.Store.ListActiveCount;
@@ -595,7 +650,228 @@ public sealed class ActionParticipationRuntimeTests
         Assert.NotNull(fixture.Runtime.NextAdvanceBoundaryUtc);
     }
 
-    private sealed class Fixture
+    [Fact]
+    public async Task RestoredBattleUsesOwnedTagAndRefusesIncompleteSettlement()
+    {
+        using var fixture = new Fixture();
+        var leader = fixture.Members[0];
+        await fixture.Presence.RegisterAsync(leader, "甲", fixture.Spec.NodeId);
+        await fixture.Runtime.CreateAsync(Guid.NewGuid(), fixture.Spec);
+        var initial = (await fixture.Store.LoadAsync(fixture.Spec.SessionId))!;
+        var initialDoc = JsonSerializer.Deserialize<ActionParticipationSessionDocument>(initial.StateJson, PersistenceJson.Options)!;
+        var enteredAt = StartedAt.AddSeconds(initialDoc.Expedition!.PhaseDurationSeconds).AddMilliseconds(100);
+        await fixture.Runtime.AdvanceForMemberAsync(leader, enteredAt);
+        var before = (await fixture.Store.LoadAsync(fixture.Spec.SessionId))!;
+        var document = JsonSerializer.Deserialize<ActionParticipationSessionDocument>(before.StateJson, PersistenceJson.Options)!;
+        Assert.Equal(CombatExpeditionPhase.Combat, document.Expedition!.Phase);
+        var inboxBefore = await fixture.Store.LoadPendingAsync(leader);
+        var world = fixture.Ecs.World;
+        var settlement = Assert.Single(world.GetAllSystem.OfType<ParticipationSettlementSystem>());
+        var probe = Assert.Single(world.GetAllSystem.OfType<ParticipationSettlementProbe>());
+        var newHost = fixture.NewRuntime();
+        var target = enteredAt.AddSeconds(3);
+        settlement.Enabled = false;
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => newHost.AdvanceForMemberAsync(leader, target).AsTask());
+        Assert.Contains(nameof(ISettleParticipationBattle), error.Message);
+        Assert.Equal(before, await fixture.Store.LoadAsync(fixture.Spec.SessionId));
+        Assert.Equal(inboxBefore, await fixture.Store.LoadPendingAsync(leader));
+        Assert.Empty(world.GetAllComponents<ParticipationSessionComponent>());
+
+        settlement.Enabled = true;
+        probe.Fibers.Clear();
+        await newHost.AdvanceForMemberAsync(leader, target);
+        Assert.NotEmpty(probe.Fibers);
+        Assert.All(probe.Fibers, fiber => Assert.Same(fixture.Ecs.Fiber, fiber));
+        Assert.Empty(world.GetAllComponents<ParticipationSessionComponent>());
+        Assert.Equal(0, fixture.Ecs.PlayerCount);
+        var after = (await fixture.Store.LoadAsync(fixture.Spec.SessionId))!;
+        Assert.Equal(before.Version + 1, after.Version);
+        var expected = ActionParticipationSessionEngine.Restore(document, fixture.Catalog);
+        expected.AdvanceTo(target);
+        Assert.Equal(JsonSerializer.Serialize(expected.Export(), PersistenceJson.Options), after.StateJson);
+    }
+
+    [Fact]
+    public async Task FirstPartyTalismanKillAtEntryRequiresOutcomeTagBeforeCas()
+    {
+        using var fixture = new Fixture(withConsumables: true);
+        var leader = fixture.Members[0];
+        var original = fixture.Spec.Members[0];
+        var caster = original with
+        {
+            InitialManapoints = 10_000,
+            Stats = original.Stats with
+            {
+                Accuracy = 1_000_000, SpellAttack = 5_000, MaxManapoints = 10_000,
+                Traits = [CombatTraitRules.XueqihuadunTraitId]
+            },
+        };
+        var spec = fixture.Spec with { Members = [caster, .. fixture.Spec.Members.Skip(1)] };
+        await fixture.Presence.RegisterAsync(leader, "甲", spec.NodeId);
+        await fixture.Runtime.CreateAsync(Guid.NewGuid(), spec);
+        var initial = (await fixture.Store.LoadAsync(spec.SessionId))!;
+        var document = JsonSerializer.Deserialize<ActionParticipationSessionDocument>(initial.StateJson, PersistenceJson.Options)!;
+        Assert.Equal(CombatExpeditionPhase.InitialSearch, document.Expedition!.Phase);
+        var enteredAt = StartedAt.AddSeconds(document.Expedition.PhaseDurationSeconds);
+        var inboxBefore = await fixture.Store.LoadPendingAsync(leader);
+        var balance = fixture.Store.Balance(leader, Fixture.ConsumableId);
+        var attempts = fixture.Store.CommitAttempts;
+        var transactions = fixture.Store.EconomyTransactionCount;
+        var outcome = Assert.Single(fixture.Ecs.World.GetAllSystem.OfType<CombatOutcomeSystem>());
+        var probe = Assert.Single(fixture.Ecs.World.GetAllSystem.OfType<ParticipationOutcomeProbe>());
+        await fixture.Ecs.Fiber.PostAsync(_ => { outcome.Enabled = false; });
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fixture.Runtime.AdvanceForMemberAsync(leader, enteredAt).AsTask());
+        Assert.Equal($"战斗相位 {nameof(ICombatOutcomePhase)} 未被消费。", error.Message);
+        Assert.Equal(attempts, fixture.Store.CommitAttempts);
+        Assert.Equal(transactions, fixture.Store.EconomyTransactionCount);
+        Assert.Equal(initial, await fixture.Store.LoadAsync(spec.SessionId));
+        Assert.Equal(balance, fixture.Store.Balance(leader, Fixture.ConsumableId));
+        Assert.Equal(inboxBefore, await fixture.Store.LoadPendingAsync(leader));
+
+        var frames = new List<ParticipationOutcomeProbe.Frame>();
+        await fixture.Ecs.Fiber.PostAsync(_ => { outcome.Enabled = true; probe.Frames = frames; });
+        await fixture.Runtime.AdvanceForMemberAsync(leader, enteredAt);
+        var inbox = await fixture.Store.LoadPendingAsync(leader);
+        var committed = (await fixture.Store.LoadAsync(spec.SessionId))!;
+        Assert.Equal(initial.Version + 1, committed.Version);
+        Assert.Equal(enteredAt, committed.LastSimulatedAt);
+        Assert.Equal(balance.Quantity - 1, fixture.Store.Balance(leader, Fixture.ConsumableId).Quantity);
+        // 先在实际裁决相位验旧波，再验 A 同刻结完后保存的是下一波搜寻检查点。
+        var terminal = Assert.Single(frames);
+        Assert.Equal(CombatOutcome.PlayerWon, terminal.Outcome);
+        Assert.Equal(0, terminal.ElapsedSeconds);
+        Assert.Equal(0, Assert.Single(terminal.EnemyHitpoints));
+        Assert.Equal(0, terminal.PlayerShield);
+        Assert.Equal(caster.InitialHitpoints, terminal.PlayerHitpoints, 8);
+        var result = JsonSerializer.Deserialize<ActionParticipationSessionDocument>(committed.StateJson, PersistenceJson.Options)!;
+        Assert.Equal(1, result.CompletedRepeats);
+        Assert.Equal(CombatExpeditionPhase.Search, result.Expedition!.Phase);
+        Assert.Null(result.Expedition.PlayerState);
+        Assert.Null(result.Expedition.Enemies);
+        Assert.Equal(caster.InitialHitpoints, result.Expedition.PlayerHitpoints, 8);
+        var reference = ActionParticipationSessionEngine.Restore(document, fixture.Catalog);
+        reference.SetWorkingWallet([new(new PlayerId(leader), new(new ItemId(Fixture.ConsumableId)), balance.Quantity, balance.Version)]);
+        var expected = reference.AdvanceTo(enteredAt);
+        Assert.Equal(JsonSerializer.Serialize(reference.Export(), PersistenceJson.Options), committed.StateJson);
+        var expectedInbox = expected[0] with { Expedition = null, CombatStats = null };
+        Assert.Equal(JsonSerializer.Serialize(expectedInbox, PersistenceJson.Options), inbox.Last().PayloadJson);
+    }
+
+    [Fact]
+    public async Task RestoredPartyWithRealThornsRejectsMissingConsumerBeforeAnySave()
+    {
+        const string armor = "equipment.handi-armor";
+        using var fixture = new Fixture();
+        var leader = fixture.Members[0];
+        var equipped = fixture.Spec.Members.Select(member =>
+        {
+            var aggregate = PlayerAggregate.Create(new PlayerId(Guid.Parse(member.PlayerId)), AccountId.New(),
+                member.DisplayName, StartedAt, fixture.Catalog.Fingerprint);
+            aggregate.Progression.RealmLevel = 30;
+            aggregate.Progression.AwakenTrait(CombatTraitRules.ThreatOnTakenTraitId);
+            aggregate.Progression.SetTraits([CombatTraitRules.ThreatOnTakenTraitId]);
+            aggregate.ReplaceCombatSlots([], [new(armor, 0)]);
+            PlayerAttributeResolver.Apply(aggregate, fixture.Catalog);
+            aggregate.Resources.Hitpoints = aggregate.Resources.MaxHitpoints;
+            var snapshot = aggregate.CaptureActionParticipantSnapshot(fixture.Catalog);
+            return snapshot with { Stats = snapshot.Stats with { AttackIntervalSeconds = 100 } };
+        }).ToArray();
+        Assert.All(equipped, member =>
+        {
+            Assert.Equal(armor, Assert.Single(member.Equipment!).ItemId);
+            Assert.True(member.Stats.Effects.DamageReflectPoints > 0);
+            Assert.True(member.Stats.Effects.ThreatOnTakenPoints > 0);
+        });
+        var spec = fixture.Spec with { Members = equipped };
+        await fixture.Presence.RegisterAsync(leader, "甲", spec.NodeId);
+        await fixture.Runtime.CreateAsync(Guid.NewGuid(), spec);
+        var initial = (await fixture.Store.LoadAsync(spec.SessionId))!;
+        var initialDoc = JsonSerializer.Deserialize<ActionParticipationSessionDocument>(initial.StateJson, PersistenceJson.Options)!;
+        var enteredAt = StartedAt.AddSeconds(initialDoc.Expedition!.PhaseDurationSeconds).AddMilliseconds(100);
+        await fixture.Runtime.AdvanceForMemberAsync(leader, enteredAt);
+        var before = (await fixture.Store.LoadAsync(spec.SessionId))!;
+        Assert.Equal(initial.Version + 1, before.Version);
+        var document = JsonSerializer.Deserialize<ActionParticipationSessionDocument>(before.StateJson, PersistenceJson.Options)!;
+        Assert.Equal(CombatExpeditionPhase.Combat, document.Expedition!.Phase);
+        var inboxBefore = await fixture.Store.LoadPendingAsync(leader);
+        var attempts = fixture.Store.CommitAttempts;
+        var transactions = fixture.Store.EconomyTransactionCount;
+        var world = fixture.Ecs.World;
+        var thorns = Assert.Single(world.GetAllSystem.OfType<ThornsSystem>());
+        Assert.True(Assert.Single(world.GetAllSystem.OfType<ThreatOnTakenSystem>()).Enabled);
+        Assert.True(Assert.Single(world.GetAllSystem.OfType<FormationReactiveStrikeSystem>()).Enabled);
+        var observer = Assert.Single(world.GetAllSystem.OfType<ParticipationHitReceiptObserver>());
+        observer.Observe = true;
+        var host = fixture.NewRuntime();
+        var target = enteredAt.AddSeconds(4);
+        thorns.Enabled = false;
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => host.AdvanceForMemberAsync(leader, target).AsTask());
+        Assert.Contains(nameof(ThornsSystem), error.Message);
+        Assert.True(observer.DefenderEntries > 0); // 额外订阅者也成功返回，不能替代缺席的业务回执。
+        Assert.Equal(attempts, fixture.Store.CommitAttempts);
+        Assert.Equal(transactions, fixture.Store.EconomyTransactionCount);
+        Assert.Equal(before, await fixture.Store.LoadAsync(spec.SessionId));
+        Assert.Equal(inboxBefore, await fixture.Store.LoadPendingAsync(leader));
+
+        thorns.Enabled = true;
+        await host.AdvanceForMemberAsync(leader, target);
+        var after = (await fixture.Store.LoadAsync(spec.SessionId))!;
+        Assert.Equal(before.Version + 1, after.Version);
+        var baseline = ActionParticipationSessionEngine.Restore(document, fixture.Catalog);
+        baseline.AdvanceTo(target);
+        var expected = baseline.Export();
+        Assert.Equal(JsonSerializer.Serialize(expected, PersistenceJson.Options), after.StateJson);
+        var battle = expected.Expedition!;
+        // 三名队员的第一次动作在 100 秒，窗口内向敌方造成的记账伤害只能来自真反伤。
+        var reflected = battle.RecentEvents!.Where(e => e.TargetId.StartsWith("enemy:", StringComparison.Ordinal)
+            && !e.AttackerId.StartsWith("enemy:", StringComparison.Ordinal) && e.Damage > 0).ToArray();
+        Assert.NotEmpty(reflected);
+        static double Threat(CombatExpeditionState state) => state.PlayerState!.Threat + state.Allies!.Sum(ally => ally.State.Threat);
+        Assert.True(Threat(battle) - Threat(document.Expedition) > reflected.Sum(e => e.Damage));
+    }
+
+    /// <summary>记录同刻结算前的正式相位结果，不在已落盘的新波检查点寻找旧波单元。</summary>
+    [SystemOrder(1000)]
+    public sealed class ParticipationOutcomeProbe : YuoSystem<CombatEncounterComponent>, ICombatOutcomePhase
+    {
+        internal sealed record Frame(CombatOutcome Outcome, double ElapsedSeconds, double[] EnemyHitpoints,
+            double PlayerShield, double PlayerHitpoints);
+
+        internal List<Frame>? Frames { get; set; }
+
+        public override void Run(CombatEncounterComponent host)
+        {
+            if (Frames is not { } frames) return;
+            var state = host.State;
+            frames.Add(new(state.Outcome, state.ElapsedSeconds, state.Enemies.Select(enemy => enemy.Hitpoints).ToArray(),
+                state.Player.Shield, state.Player.Hitpoints));
+        }
+    }
+
+    [SystemOrder(1000)]
+    public sealed class ParticipationHitReceiptObserver : YuoSystem<CombatantComponent>, IOnHitTrigger
+    {
+        public bool Observe { get; set; }
+        public int DefenderEntries { get; private set; }
+
+        public override void Run(CombatantComponent unit)
+        {
+            if (!Observe || unit.Entity.GetComponent<CombatTriggerInboxComponent>()?.Trigger is not { } trigger) return;
+            if (ReferenceEquals(trigger.Context.Target, unit.State) && unit.State.Stats.Effects.DamageReflectPoints > 0)
+                DefenderEntries++;
+        }
+    }
+
+    /// <summary>观察实际的结算订阅者所在 Fiber，不干预会话状态。</summary>
+    public sealed class ParticipationSettlementProbe : YuoSystem<ParticipationSessionComponent>, ISettleParticipationBattle
+    {
+        public List<YuoFiber?> Fibers { get; } = [];
+        public override void Run(ParticipationSessionComponent session) => Fibers.Add(YuoFiber.Current);
+    }
+
+    private sealed class Fixture : IDisposable
     {
         public const string ConsumableId = "item.leiji-talisman";
         public readonly GameDataCatalog Catalog = GameDataCatalog.LoadEmbedded();
@@ -604,6 +880,7 @@ public sealed class ActionParticipationRuntimeTests
         public readonly Guid[] Members = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
         public readonly ActionParticipationSpec Spec;
         public readonly ActionParticipationRuntime Runtime;
+        public readonly EcsGameRuntime Ecs;
 
         public Fixture(bool withConsumables = false)
         {
@@ -617,11 +894,14 @@ public sealed class ActionParticipationRuntimeTests
                         ? [new(ConsumableId, "combat", AutoUseSlotState.SlotGroupGeneral, 0)] : null)).ToArray())
             { ActionId = new ActionId("combat.hunt-qi-beast") };
             if (withConsumables) Store.SeedBalance(Members[0], ConsumableId, "", 4);
+            Ecs = new EcsGameRuntime(Catalog, StartedAt);
             Runtime = NewRuntime();
         }
 
         public ActionParticipationRuntime NewRuntime() => new(Catalog, Store, Presence,
-            TestSimulationClock.Fixed(StartedAt, throwOnAdvance: true), NullLogger<ActionParticipationRuntime>.Instance);
+            TestSimulationClock.Fixed(StartedAt, throwOnAdvance: true), Ecs, NullLogger<ActionParticipationRuntime>.Instance);
+
+        public void Dispose() => Ecs.Dispose();
     }
 
     /// <summary>在同一锁内核对检查点 CAS 与钱包读集，原子发布余额、流水和收件箱；故障只影响单次提交。</summary>

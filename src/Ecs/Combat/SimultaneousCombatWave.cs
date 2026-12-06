@@ -37,7 +37,7 @@ internal sealed class SimultaneousCombatWave
     private readonly HashSet<CombatantState> _shieldConsumed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CombatantState, double> _threatDeltas = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CombatantState, double> _threatBonusDeltas = new(ReferenceEqualityComparer.Instance);
-    private readonly List<Action> _buffOps = [];
+    private readonly List<CombatBuffWrite> _buffWrites = [];
     private readonly Dictionary<CombatantState, double> _pendingRanhunStacks = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<CombatantState> _xuyiConsumed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<CombatantState> _downedRecorded = new(ReferenceEqualityComparer.Instance);
@@ -152,7 +152,7 @@ internal sealed class SimultaneousCombatWave
     }
 
     /// <summary>延迟一项 Buff 变更操作至波末统一应用（防止同刻先结算侧的麻痹/移形/燃魂改变同刻后结算侧判定）。</summary>
-    public void DeferBuffOp(Action op) => _buffOps.Add(op);
+    internal void QueueBuffWrite(in CombatBuffWrite write) => _buffWrites.Add(write);
 
     /// <summary>累加同刻波次内目标的燃烧预览层数，返回叠加后的累计总层数供战报记录与技能 Buff 口径保持一致。</summary>
     public double AddPreviewRanhunStacks(CombatantState target, double addedStacks)
@@ -224,9 +224,7 @@ internal sealed class SimultaneousCombatWave
         foreach (var (unit, gain) in xuyiGains)
         {
             if (!unit.IsAlive || gain <= 0) continue;
-            var existing = unit.Buffs.FirstOrDefault(buff => buff.BuffId == CombatTraitRules.XuyiBuffId);
-            unit.SetBuff(new CombatBuffState(CombatTraitRules.XuyiBuffId, CombatTraitRules.BattleLifetimeSeconds,
-                (existing?.Stacks ?? 0) + gain, "蓄意", ResetOnWave: true));
+            CombatTraitReactions.AddXuyiStacks(encounter, unit, gain);
         }
         foreach (var (unit, hits) in jianjueHits)
         {
@@ -290,8 +288,14 @@ internal sealed class SimultaneousCombatWave
             unit.Threat = Math.Max(0, unit.Threat + delta);
         foreach (var (unit, delta) in _threatBonusDeltas)
             unit.ThreatBonusPoints += delta;
-        for (var i = 0; i < _buffOps.Count; i++)
-            _buffOps[i]();
+        for (var i = 0; i < _buffWrites.Count; i++)
+        {
+            var write = _buffWrites[i];
+            // 授予只落给结算后仍存活的目标；旧的清除/消耗并无此限制，必须仍按入队顺序执行。
+            if (!write.Target.IsAlive && write.Kind is CombatBuffWriteKind.AbilityGrant or CombatBuffWriteKind.Burn or CombatBuffWriteKind.Yixing)
+                continue;
+            CombatBuffTags.Commit(encounter, in write);
+        }
 
         var aliveChanged = false;
         for (var i = 0; i < encounter.SideA.Count; i++)

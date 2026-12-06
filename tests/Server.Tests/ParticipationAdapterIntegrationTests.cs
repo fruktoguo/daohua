@@ -1081,8 +1081,8 @@ public sealed class ParticipationAdapterIntegrationTests
             Sections = new(source, NullLogger<PostgresSectionRepository>.Instance);
             Store = new(source);
             Social = new(source);
-            Runtime = new(Catalog, Store, Presence, Clock, NullLogger<ActionParticipationRuntime>.Instance);
             Ecs = new(Catalog, startedAt, shardCount: 2);
+            Runtime = new(Catalog, Store, Presence, Clock, Ecs, NullLogger<ActionParticipationRuntime>.Instance);
             Adapter = new(Ecs, Sections, new PostgresAssetRepository(source),
                 new PostgresEconomyRepository(source, NullLogger<PostgresEconomyRepository>.Instance), Catalog,
                 NullLogger<EcsPlayerRuntimeAdapter>.Instance, simulationClock: Clock,

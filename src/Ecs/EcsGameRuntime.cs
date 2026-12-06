@@ -31,7 +31,6 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
         DuelAdvanceOptions? duelAdvance = null)
     {
         if (shardCount is < 1 or > 64) throw new ArgumentOutOfRangeException(nameof(shardCount), "ECS shard 数量必须在 1..64。");
-        InlineCombatTriggerRegistry.EnsureInitialized();
         GameData = gameData ?? GameDataCatalog.BuiltIn;
         StartAt = startAt ?? DateTimeOffset.UnixEpoch;
         // 业务运行时不允许 YuoCore 把 System 异常隔离成成功请求；所有分片及并行运行时共用进程级
@@ -80,6 +79,11 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
 
     /// <summary>按节点 ID 解析长期存在的地图节点实体（单分片入口；多分片各 shard 持有自己的节点实体集）。</summary>
     public long? GetMapNodeEntityId(string nodeId) => _shards[0].GetMapNodeEntityId(nodeId);
+
+    /// <summary>把已选双方的冻结镜像投到发起方分片；回放数据返回前已释放临时 ECS 实体。</summary>
+    internal ValueTask<DuelScript> ResolveSelectedDuelAsync(Guid initiatorId,
+        IReadOnlyList<DuelCombatant> initiatorSide, IReadOnlyList<DuelCombatant> defenderSide, long seed)
+        => GetShard(initiatorId).ResolveSelectedDuelAsync(initiatorId, initiatorSide, defenderSide, seed);
 
     /// <summary>按玩家路由取其所在分片的 World；未加载玩家抛异常。</summary>
     public YuoWorld GetWorld(Guid playerId) => GetShard(playerId).World;
@@ -190,6 +194,43 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     public ValueTask RunPlayerOnceAsync(Guid playerId, DateTimeOffset target, CancellationToken cancellationToken = default)
         => GetShard(playerId).RunPlayerOnceAsync(playerId, target, cancellationToken);
 
+    /// <summary>正式组队开场，选择会话首成员所属分片；不要求该成员在线或已装载。</summary>
+    public ValueTask<(ActionParticipationSessionEngine Engine, IReadOnlyList<ActionParticipationMemberSettlement> Settlements)>
+        CreateParticipationAsync(ActionParticipationSpec spec, IReadOnlyList<AssetBalance> wallet,
+            CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return ParticipationShard(spec).RunParticipationOwnedAsync(
+            world => ActionParticipationSessionEngine.StartIn(world, spec, GameData, wallet), cancellationToken);
+    }
+
+    /// <summary>正式检查点续算：在首成员所属分片恢复、对账并推进，宿主仍负责资产与存储提交。</summary>
+    public ValueTask<(ActionParticipationSessionEngine Engine, IReadOnlyList<ActionParticipationMemberSettlement> Settlements)>
+        AdvanceParticipationAsync(ActionParticipationSessionDocument document, IReadOnlyList<AssetBalance> wallet,
+            DateTimeOffset target, bool ending, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return ParticipationShard(document.Spec).RunParticipationOwnedAsync(
+            world => ActionParticipationSessionEngine.RestoreAndAdvanceIn(world, document, GameData, wallet, target, ending),
+            cancellationToken);
+    }
+
+    private EcsWorldShard ParticipationShard(ActionParticipationSpec spec)
+    {
+        if (spec.Members is not { Count: > 0 } || !Guid.TryParse(spec.Members[0].PlayerId, out var owner))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "队伍会话规格无效。");
+        return _shards[ShardIndex(owner)];
+    }
+
+    /// <summary>继续推进已还原的内存会话；不再次对账已生效的检查点 Buff。</summary>
+    public ValueTask<IReadOnlyList<ActionParticipationMemberSettlement>> AdvanceParticipationAsync(
+        ActionParticipationSessionEngine engine, DateTimeOffset target, bool ending, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _shards[ShardIndex(engine.OwnerId)].RunParticipationOwnedAsync(
+            world => engine.AdvanceIn(world, target, ending), cancellationToken);
+    }
+
     /// <summary>导出玩家当前资产余额字典快照（只读，含本轮尚未提交宿主内存钱包的模拟增量）。</summary>
     public Dictionary<AssetKey, double> GetAssetBalances(Guid playerId)
         => GetShard(playerId).GetAssetBalances(playerId);
@@ -251,6 +292,11 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     public IReadOnlySet<PlayerSectionKind> MutatePlayer(Guid playerId, Action<PlayerAggregate> mutate,
         bool destroyEncounters = false)
         => GetShard(playerId).MutatePlayer(playerId, mutate, destroyEncounters);
+
+    /// <summary>在同一玩家 Fiber 内同步消费弃战，并沿用命令脏段回写；不在此访问对手。</summary>
+    internal ValueTask<IReadOnlySet<PlayerSectionKind>> MutatePlayerWithDuelForfeitAsync(Guid playerId,
+        Action<PlayerAggregate, TryForfeitDuel> mutate, bool destroyEncounters)
+        => GetShard(playerId).MutatePlayerWithDuelForfeitAsync(playerId, mutate, destroyEncounters);
 
     /// <summary>属性输入修订号：命令/推进后与原值不一致即等价 OOP 的 WireAttributesChanged。</summary>
     public long AttributeRevision(Guid playerId)

@@ -336,25 +336,30 @@ public static class CombatTraitRules
     /// <summary>特质 → 开战 Buff 授予：遭遇创建时对每个单位按其面板 Traits 生效（隐身时长支持等级成长）。</summary>
     public static void ApplyBattleStartTraits(CombatantState unit, IReadOnlyDictionary<string, int>? traitLevels = null)
     {
-        traitLevels ??= unit.Stats.TraitLevels;
-        if (ContainsTrait(unit.Stats.Traits, FirstSightTraitId))
-            unit.AddBuff(new CombatBuffState("buff.chujian", 2, Name: "初见", ResetOnWave: true,
-                Effects: [new(BuffEffectChannel.EvasionPostRatio, 6 * LevelScale(unit, FirstSightTraitId))]));
-        if (ContainsTrait(unit.Stats.Traits, HasteTraitId))
-            unit.AddBuff(new CombatBuffState("buff.yusuzebuda", BattleLifetimeSeconds, Name: "欲速则不达", ResetOnWave: true,
-                Effects: [new(BuffEffectChannel.ActionSpeedPoints, 100 * LevelScale(unit, HasteTraitId)),
-                    new(BuffEffectChannel.DamageBonusPoints, -100), new(BuffEffectChannel.HealingBonusPoints, -100)]));
-        if (ContainsTrait(unit.Stats.Traits, UnseenTraitId))
-        {
-            var level = traitLevels is not null && traitLevels.TryGetValue(UnseenTraitId, out var lv) ? Math.Max(1, lv) : 1;
-            var duration = UnseenBuffDurationSeconds * (1.0 + 0.05 * (level - 1));
-            var existing = unit.Buffs.FirstOrDefault(b => b.BuffId == UnseenBuffId);
-            unit.SetBuff(new CombatBuffState(UnseenBuffId, MergeBuffExpiry(existing?.ExpiresAtSeconds, duration),
-                Name: "隐身", ResetOnWave: true,
-                Effects: [new BuffEffect(BuffEffectChannel.ThreatPoints, -100)]));
-        }
+        if (ContainsTrait(unit.Stats.Traits, FirstSightTraitId)) GrantFirstSight(unit);
+        if (ContainsTrait(unit.Stats.Traits, HasteTraitId)) GrantHaste(unit);
+        if (ContainsTrait(unit.Stats.Traits, UnseenTraitId)) GrantUnseen(unit, traitLevels);
     }
 
+    internal static void GrantFirstSight(CombatantState unit)
+        => unit.AddBuff(new CombatBuffState("buff.chujian", 2, Name: "初见", ResetOnWave: true,
+            Effects: [new(BuffEffectChannel.EvasionPostRatio, 6 * LevelScale(unit, FirstSightTraitId))]));
+
+    internal static void GrantHaste(CombatantState unit)
+        => unit.AddBuff(new CombatBuffState("buff.yusuzebuda", BattleLifetimeSeconds, Name: "欲速则不达", ResetOnWave: true,
+            Effects: [new(BuffEffectChannel.ActionSpeedPoints, 100 * LevelScale(unit, HasteTraitId)),
+                new(BuffEffectChannel.DamageBonusPoints, -100), new(BuffEffectChannel.HealingBonusPoints, -100)]));
+
+    internal static void GrantUnseen(CombatantState unit, IReadOnlyDictionary<string, int>? traitLevels = null)
+    {
+        traitLevels ??= unit.Stats.TraitLevels;
+        var level = traitLevels is not null && traitLevels.TryGetValue(UnseenTraitId, out var lv) ? Math.Max(1, lv) : 1;
+        var duration = UnseenBuffDurationSeconds * (1.0 + 0.05 * (level - 1));
+        var existing = unit.Buffs.FirstOrDefault(b => b.BuffId == UnseenBuffId);
+        unit.SetBuff(new CombatBuffState(UnseenBuffId, MergeBuffExpiry(existing?.ExpiresAtSeconds, duration),
+            Name: "隐身", ResetOnWave: true,
+            Effects: [new BuffEffect(BuffEffectChannel.ThreatPoints, -100)]));
+    }
 
     /// <summary>特质正向数值的统一等级成长。</summary>
     public static double LevelScale(CombatantState unit, string traitId)

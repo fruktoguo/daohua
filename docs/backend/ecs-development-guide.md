@@ -125,13 +125,13 @@ ResolveAttack 落账
 （UpdateOutcome 永远在触发器结算之后 → OnHitHeal 可救活自己）
 ```
 
-- **双路径同数学**：`CombatTriggerMath` 是唯一实现；`InlineCombatTriggerSink`（斗法/纯领域测试）与 `EcsCombatTriggerSink`（实体派发）参数同源——实体路径读 `Stats.Effects` 与 reactive 标记组件挂摘一致，内联直读 `Stats.Effects`。
-- **Reactive buff 组件是能力标记**：`OnHitLeech`/`ManaLeech`/`Thorns` 不带参数，挂摘由 `CombatTriggerSurface.Attach/Sync` 按 `Stats.Effects` 管理（遭遇挂接 + `RefreshStats` 后同步）；参数永无双写。
+- **正式执行只走实体派发**：正式斗法、共享会话、个人与补算进入对应 World。`InlineCombatTriggerSink` 仅为无 World 的规则参考；两者共用公式与实际效果实现，生产副作用不得回退到旧回调。触发器的主事件补写和衍生事件顺序共用 `CombatHitEventSettlement`。
+- **命中能力使用值标记**：无状态的 `OnHitLeech`、`ManaLeech`、`Thorns` 等由 `CombatTriggerSurface.Attach/Sync` 装配，命中消费者使用 `YuoHybridSystem` 按单位加能力匹配。汲取随静态面板挂摘；战中 Buff 能临时赋予反伤，`Thorns` 伴随遭遇常驻并读取命中当刻的有效双抗。拥有者和战态仍是引用；标记不带参数，不入存档。
 - **条件特质按需监听**：进入战斗时定格特质 ID/等级并挂接 `CombatTraitListeners`；战中修改不改变本场特质与监听，下一场入战才生效。存活人数变化只触发已挂检查器，无监听者直接旁路。单人战斗普通面板刷新与快照恢复必须使用本场 `CombatTraitState` 参与属性解析，不能重新消费玩家当前特质；恢复从持久化定格重建绑定。新增条件特质按入战激活 ID 注册，不往死亡/复活入口追加全员 ID 检查。
-- **新增触发器 checklist**：`CombatTriggerKind` 枚举 → `PendingCombatTrigger` 生产点（引擎结算点）→ `IOnXxxTrigger` tag + tag 映射（`TagTypeOf`）→ reactive 组件 + `YuoSystem<CombatantComponent, Marker>, IOnXxxTrigger` + `SystemOrder`（对齐内联手工序）→ `CombatTriggerMath` 数学 + `InlineCombatTriggerSink.Dispatch` 同序分支 → `CombatTriggerSurface.Sync` 挂摘条件 → parity/金色测试双路径验证。
+- **新增触发器检查**：优先复用同规则的消费者与固定时点；只有不同副作用或相位新增强类型 Tag。命中时用 `PendingCombatTrigger`、能力标记和 `SystemOrder` 固定顺序；新能力同步登记消费位与回执。其余效果由对应相位或写入信箱派发，保持同刻缓冲中的实际提交顺序。测试应验证启用真实效果，以及缺指定消费者时立即失败。
 - **RNG 与顺序**：触发器随机数走 `context.NextRoll()`（通道 64+，与核心结算 0~15 隔离）；消费顺序 = 入队顺序 + `SystemOrder`，无字典序。
-- **负载传递**：`CombatTriggerInboxComponent.Trigger` 是派发期间唯一通道，派发后清 null；触发器不得改变边界时刻表（只可改数值与队列内容）。
-- **`CombatEvent` 字段语义**：主事件/施放事件携带 `AttackerManapointsAfter`/`TargetManapointsAfter`——`Settle` 在触发器结算完成后回填双方灵力真值（治疗施放事件由结算点直接写入）；衍生事件（反伤/气血汲取）该两字段为 null，按序并入主事件之后，衍生伤害不回流再触发。`Healing` 仅治疗施放事件与气血汲取衍生事件非零；衍生事件 `AbilityId` 继承触发技能（气血汲取）或为空（反伤）——这一不对称为现状口径，如需统一另行裁决。
+- **负载传递**：`CombatTriggerInboxComponent.Trigger` 是命中派发的唯一通道，`finally` 恢复外层负载与消费位。触发器不得直接改变边界时刻表（只可改数值与队列内容）。
+- **`CombatEvent` 字段语义**：主事件在触发器结算完成后补写灵力，独立治疗事件由结算点写入。反伤与气血汲取事件按原顺序跟在主事件之后，反伤记录结算时的灵力与护盾，不回流触发；气血汲取携带治疗和原技能标识。字段完全沿用迁移前口径。
 
 ## 5.6 结算统计（同步 tag）
 
@@ -152,7 +152,7 @@ ResolveAttack 落账
 
 ## 5.7 战斗相位规则本体
 
-`CombatEventAdvanceSystem.AdvanceTo` 负责自然边界选择、固定相位顺序和批量循环。Buff 到期/回复、复活、玩家出手、敌方出手、倒地打断与终局裁决由六个相位 System 的共享实现持有；实体派发和无世界测试门面调用同一份 ECS 实现。`DeterministicCombatEngine.AdvanceTo` 只做转发，不得重新实现调度。
+`CombatEventAdvanceSystem` 保持自然边界与批量窗口。通用相位安排周期效果、出手、复活与终局；实际副作用由周期、技能、用品、写入及反应等专用 System 消费。斗法的同刻波内先决策后落账，期间的 Buff 写入使用值型负载按原序在波末消费。`DeterministicCombatEngine.AdvanceTo` 仅为无世界参考门面，不能重新实现调度。参见[正式 System Tag 决策](../decisions/production-system-tag-port.md)。
 
 玩家与怪物出手 System 共用 `CombatActSystem` 的技能起手、施放、普攻入账及命中反应规则。目标选择、随机抽样和纯伤害公式可由 System 调用引擎算法；不能把整个相位再交给引擎修改状态。
 
