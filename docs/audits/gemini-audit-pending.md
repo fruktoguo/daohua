@@ -311,3 +311,80 @@
 - **唯一推荐方案**：
   - 移除 `config/game-data/equipment/armors.json` 中 `equipment.qimen-robe` 多余的 `"spellDamageReductionPoints": 2`（仅保留 `"damageAbsorptionPoints": 2` 实现物法对称各吸收 2%，并同步刷新模拟器黄金目录 `simulatorCatalog.json`），同时将 `docs/design/总纲/04-装备标准化预算与锻造升阶体系.md` 中的装备 `physicalDamageReductionPoints` /「物减」统一更新为全伤吸收 `damageAbsorptionPoints`。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 17. `[GA-PEND-017]` 宗门驻地（`node.zongmen.*`）内建筑首建与升级立项权限边界裁定
+
+- **首次检出轮次**：2026-12-06 第 16 轮
+- **类别**：宗门玩法权限边界 / 社交治理规则裁定
+- **精确位置**：
+  - `src/Server/EcsPlayerRuntimeAdapter.cs`（`building.build` 与 `building.upgrade` 分支）
+  - `src/Domain/World/ZongmenRules.cs:49`（`ZongmenRules.CanManage(int role)`）
+- **现象与量化影响**：
+  - 当前只要玩家进入本宗驻地（`node.zongmen.<guid>`），任何职位成员（含刚入宗的杂役 `role = 6`）均可发起宗门驻地内建筑的首次建造（`building.build`）与升级立项（`building.upgrade`，包括宗门大殿升级立项），无需满足管理层权限 `ZongmenRules.CanManage(role)`（宗主/副宗主/太上长老/长老，`role <= 3`）；一旦立项占住 `TargetLevel > 0`，同建筑在完工前处于工程占用态。
+- **需二次确认原因**：
+  - 收紧驻地立项权限会改变普通弟子（内门/外门/杂役）在宗门驻地的共建交互体验（且需同步调整现有 `ZongmenIntegrationTests` 中普通成员发起建造的用例断言），属于宗门治理玩法设计取舍。
+- **候选根治方案**：
+  - **方案 A（推荐，立项归管理层、捐献归全员）**：在宗门驻地节点发起 `building.build` / `building.upgrade` 时校验当前成员职位满足 `ZongmenRules.CanManage(role)`，而材料捐献 `building.contribute` 保持全宗成员开放共建。
+  - **方案 B**：保持当前驻地全员皆可自由立项与升级的开放共建规则不变。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 18. `[GA-PEND-018]` 斗地主（`DouDiZhuGame.cs`）地主破产奇数平分产生 `.5` 小数灵石及全员持续不叫无限重发锁定托管金规则取舍
+
+- **首次检出轮次**：2026-12-06 第 16 轮
+- **类别**：休闲对弈结算数值 / 托管金生命周期规则裁定
+- **精确位置**：
+  - `src/Domain/Social/DouDiZhuGame.cs`（破产赔付分摊与全员 `pass` 重发牌逻辑）
+  - `src/Server/Clean/Social/SocialRuntime.cs`（斗地主托管金冻结与结算落账）
+- **现象与量化影响**：
+  - 存在两处规则边界：
+    1. 当地主输牌触发破产保护且剩余可赔付灵石为奇数时，两名农民对半平分会向 `economy.player_asset_balances` 写入 `.5` 小数灵石（与坊市、商店等全整数灵石口径不一致）；
+    2. 当三名玩家（或托管）连续多轮全员不叫地主（`pass`）时，牌局会无限重新洗牌发牌（`dealNumber++`）而不设最大流局上限，期间三方入场托管金持续处于冻结态。
+- **需二次确认原因**：
+  - 涉及奇数余数归属（向下取整退还地主 1 灵石 vs 按出牌先后/座位给首农 +1）以及连续全员不叫是「满 3 轮流局原额退还托管金解散」还是「第 3 轮强制首家当选 1 倍地主」的经典棋牌玩法拍板。
+- **候选根治方案**：
+  - **方案 A（推荐）**：奇数破产赔付对每名农民 `Math.Floor(cap / 2.0)` 取整（地主实际扣减 `2 * farmerGain`，杜绝 `.5` 小数灵石）；连续 3 轮全员不叫时流局散场并全额退还三方托管金（或强制首家 1 倍坐庄）。
+  - **方案 B**：保持现有对半浮点结算与无限重发机制不变。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 19. `[GA-PEND-019]` 雾梦泽「采摘 雾灵草」等 5 处地图节点 `availableActionIds` 双向挂载缺口及暂无配方的五图稀有材/丹香配表规划
+
+- **首次检出轮次**：2026-12-06 第 16 轮
+- **类别**：世界地图行动挂载 / 五图材料与丹香内容规划裁定
+- **精确位置**：
+  - `config/game-data/actions/gathering.json`、`config/game-data/world/*.json`（雾梦泽「采摘 雾灵草」等 5 处行动声明了 `availableNodeIds`，但对应地图节点的 `availableActionIds` 未反向列入）
+  - `config/game-data/items/materials.json`（五图稀有材料 `玄玉兽核`、`紫霄雷晶`、`太古玄心` 及消耗品/辅材 `寻灵香`、`地火引` 当前暂无任何制造配方或使用出口）
+- **现象与量化影响**：
+  - 5 个采集/探索行动在各自 `availableNodeIds` 指向了目标地图节点，但因对应地图节点的 `availableActionIds` 未同步挂载，前端地点行动面板与双向门禁视角下形成单边悬空；同时五图产出的 `玄玉兽核`、`紫霄雷晶`、`太古玄心` 与 `寻灵香`、`地火引` 玩家获取后暂无下游炼器/炼丹配方承接。
+- **需二次确认原因**：
+  - 需确认这 5 处节点行动是立即补挂进对应地图 `availableActionIds` 开放采集（并在 `DataTool` 启用双向挂载强校验），还是属于尚未开放的后续版本预埋内容；下游配方同样涉及高阶装备/丹药数值设计。
+- **候选根治方案**：
+  - **方案 A**：确认开放节点清单后补齐地图 `availableActionIds` 双向挂载并在 `DataTool` 开启双向一致性校验；未开放预埋材料明确标记规划批次或补齐对应筑基/金丹配方。
+  - **方案 B**：维持预埋现状留待后续章节版本统一实装。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 20. `[GA-PEND-020]` 玩家无月卡离线后由 Ops 后台直发月卡的 `48h~72h` 尾段补算路径取舍
+
+- **首次检出轮次**：2026-12-06 第 17 轮
+- **类别**：冷挂机派发契约（`compute.v2`） / 离线补算架构与总纲真源口径裁定
+- **精确位置**：
+  - `src/Server/Clean/ColdCatchUpWorker.cs`（`TryEnqueueAsync` 月卡到期时间核对与 `48h~72h` 尾段延迟策略）
+  - `src/Server/Clean/PostgresComputeJobRepository.cs`（`ScanColdPlayersAsync` 投影列筛选）
+  - `src/ComputeNode` / `src/Server/Clean/ComputeDispatchContract.cs`（`ComputeAdvanceJobRequest` 契约）
+  - `docs/design/总纲/33-月卡系统规约.md`
+- **现象与量化影响**：
+  - 当玩家在**未持有有效月卡**的状态下离线（持久化 `settings.monthlyCardExpiresAtUnixSeconds = 0`），随后由运维人员通过 Ops 后台直发月卡时，`game.player_monthly_cards` 与 `game.player_projection.monthly_card_expires_at` 已立即更新，但冻结在库内的 `settings` 分段载荷不便在无运行时所有权租约下跨层改写。
+  - 第 17 轮（`GA-FIX-20261206-09`）已消除 `ColdCatchUpWorker` 在 `48h` 后每 15s 空转重扫的死循环：前 `48h` 由冷挂机节点正常按基础上限批算推进，越过 `48h` 后仅剩的 `48h~72h` 尾段按 `(player_id, offline_since)` 暂停冷派发，待玩家重连时由主服 `LoadOwnedAsync` 先合并 `monthlyCards.LoadAsync` 再一次补足至 `72h`。唯一差异是该极端场景下 `48h~72h` 尾段不会在离线期间提前刷入排行榜/投影，而是在上线瞬间结算。
+- **需二次确认原因**：
+  - 若要求离线期间也由 `ComputeNode` 提前批算该 Ops 直发月卡的 `48h~72h` 尾段，需要升级主服与计算节点之间的 `compute.v2 -> compute.v3` 派发契约（新增投影侧权威月卡到期覆盖字段并在 `ComputeResultCommitter` 重演校验侧同步对齐）；需裁定是否值得为此低频运维场景升级跨进程计算协议。
+- **候选根治方案**：
+  - **方案 A（推荐，零协议改动 + 微调文档说明）**：保持 `ComputeNode` 现行 `compute.v2` 字节级纯存档重演契约不变，离线后 Ops 直发月卡的前 `48h` 走冷批算、`48h~72h` 尾段在玩家重连时由主服 `LoadOwnedAsync` 无损一次补足，并在《总纲》第 33 篇补充一行说明该运维直发边界。
+  - **方案 B（扩展 `compute.v3` 派发契约）**：在 `ComputeAdvanceJobRequest` 中新增可选 `ProjectedMonthlyCardExpiresAtUnixMilliseconds` 字段，`ComputeNode` 与 `ComputeResultCommitter` 重演器统一取 `max(settings, projected)` 作为离线挂机上限，使 `48h~72h` 尾段也在离线期间由冷节点批算落盘。
+- **用户裁定批注**：`[待决定]`
