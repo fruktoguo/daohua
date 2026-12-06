@@ -34,6 +34,7 @@ const MarketRows = memo(function MarketRows({ levels, side, onQuickTrade, ownOrd
       </div>
       {levels.map((level, index) => {
         const ownOrder = ownOrdersByPrice?.get(level.price)
+        const isOfferAccepting = ownOrder?.npcOffer?.status === 'accepting'
         return (
           <div className={`market-level market-level--${side}${ownOrder ? ' market-level--own' : ''}`} key={level.price} role="row">
             <strong role="cell"><UnitNumber tooltipLabel={t('market.unitPrice')} value={level.price} tone={side === 'bid' ? 'jade' : 'crimson'} /></strong>
@@ -43,8 +44,9 @@ const MarketRows = memo(function MarketRows({ levels, side, onQuickTrade, ownOrd
                 <button
                   aria-label={t('market.book.cancelOwnOrderAria', { price: formatNumber(level.price) })}
                   className="market-level-trade-btn market-level-cancel-btn"
+                  disabled={isOfferAccepting}
                   onClick={() => onCancelOrder?.(ownOrder.orderId)}
-                  title={t('market.cancelOrder')}
+                  title={isOfferAccepting ? t('market.npcOffer.cancelBlockedTitle') : t('market.cancelOrder')}
                   type="button"
                 >
                   {t('common.cancel')}

@@ -3,7 +3,7 @@ import { calculateRealmInfo, ENHANCE_MAX_LEVEL, getTraitLevelScale } from '../ga
 import { describeAbility, formatAbilityCategory, formatInteger, formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { isExternalLocaleActive, localeParens, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
-import { calculateEquipmentSellPrice, findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemMetadata, resolveDefaultEquipmentDefinition, resolveDefaultItemDefinition, resolveEquipmentBaseSellPrice, resolveItemCategoryLabel, resolveItemGrade, resolveItemMetadata, resolveItemSubCategory, resolveProtectionUnitPrice, type ItemMetadata, type ItemRarity } from '../game/ids'
+import { calculateEquipmentSellPrice, computeManualFallbackSellPrice, findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemMetadata, resolveDefaultEquipmentDefinition, resolveDefaultItemDefinition, resolveEquipmentBaseSellPrice, resolveItemCategoryLabel, resolveItemGrade, resolveItemMetadata, resolveItemSubCategory, resolveProtectionUnitPrice, type ItemMetadata, type ItemRarity } from '../game/ids'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import { getT, useT } from '../i18n'
 import { BUFF_CHANNELS, formatBuffChannelValue, isBuffEffectChannel, specToBuffEffects, type BuffEffectEntry } from '../game/buffChannels'
@@ -1822,7 +1822,7 @@ function resolveMarketStatsAsideCard(
     ? itemDef.sellPrice
     : eqBasePrice > 0
       ? calculateEquipmentSellPrice(eqBasePrice, protectionPrice, enhancementLevel)
-      : null
+      : (computeManualFallbackSellPrice(itemId) || null)
   const spiritUnit = t('market.spiritUnit')
 
   const askPrice = stats?.bestAskPrice ?? null

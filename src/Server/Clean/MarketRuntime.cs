@@ -364,10 +364,17 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
     /// </summary>
     /// <param name="request">挂单请求（订单标识、品种、方向、价格、数量与幂等键）。</param>
     /// <param name="cancellationToken">取消标记。</param>
-    public ValueTask<PlacementResult> PlaceAsync(PlaceOrderRequest request, CancellationToken cancellationToken = default) =>
-        WithTransientRetryAsync(token => PlaceCoreAsync(request, token), cancellationToken);
+    /// <param name="allowedCounterpartyOwnerId">可选定向成交对手方玩家 ID（供云游散修托底精确锁定目标新手挂单，防止盘口其他玩家截胡）。</param>
+    public ValueTask<PlacementResult> PlaceAsync(
+        PlaceOrderRequest request,
+        CancellationToken cancellationToken = default,
+        PlayerId? allowedCounterpartyOwnerId = null) =>
+        WithTransientRetryAsync(token => PlaceCoreAsync(request, allowedCounterpartyOwnerId, token), cancellationToken);
 
-    private async ValueTask<PlacementResult> PlaceCoreAsync(PlaceOrderRequest request, CancellationToken cancellationToken)
+    private async ValueTask<PlacementResult> PlaceCoreAsync(
+        PlaceOrderRequest request,
+        PlayerId? allowedCounterpartyOwnerId,
+        CancellationToken cancellationToken)
     {
         if (string.Equals(request.Instrument.ItemId.Value, "currency.spirit-stone", StringComparison.Ordinal))
             throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
@@ -441,9 +448,12 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
             try
             {
                 PlacementResult result;
+                var crossFilter = allowedCounterpartyOwnerId is { } allowedOwner
+                    ? new Func<PlayerId, PlayerId, bool>((_, makerOwner) => makerOwner != allowedOwner)
+                    : null;
                 lock (_booksGate)
                 {
-                    result = book.Place(request, journal);
+                    result = book.Place(request, journal, crossFilter);
                     bookMutated = true;
                 }
                 // 撮合后才知道全部 maker/taker；一旦改动内存盘口，后续共享提交与恢复脱离请求取消令牌，改由分片生命周期令牌约束。

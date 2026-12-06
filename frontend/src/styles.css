@@ -7413,7 +7413,7 @@ input[type="checkbox"] {
   gap: 4px;
 }
 
-.market-own-actions button {
+.market-own-actions > button:not(.market-npc-trigger) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -7435,7 +7435,7 @@ input[type="checkbox"] {
   color: var(--gold-bright);
 }
 
-.market-cancel-btn:hover {
+.market-cancel-btn:hover:not(:disabled) {
   border-color: var(--danger, #ff6b6b);
   color: var(--danger, #ff6b6b);
 }
@@ -9598,7 +9598,9 @@ input[type="checkbox"] {
   }
 
   .market-own-order {
-    grid-template-columns: 40px minmax(74px, 1fr) minmax(78px, auto) minmax(56px, auto);
+    grid-template-columns: 36px minmax(60px, 1fr) minmax(68px, auto) auto;
+    gap: 5px;
+    padding: 4px 6px;
   }
 
   .market-own-order > span:nth-child(4) {

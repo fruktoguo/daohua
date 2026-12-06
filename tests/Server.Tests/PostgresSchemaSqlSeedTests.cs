@@ -1,3 +1,4 @@
+using System.IO;
 using Server.Clean;
 using Xunit;
 
@@ -15,5 +16,17 @@ public sealed class PostgresSchemaSqlSeedTests
     public void Sql_SeedsCurrentSchemaVersion_ForFreshDatabaseBootstrap()
     {
         Assert.Contains($"({PostgresSchema.Version}, now())", PostgresSchema.Sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Docs_And_MigrationsReadme_StaySyncedWithCurrentPostgresSchemaVersion()
+    {
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        var migrationsReadme = File.ReadAllText(Path.Combine(repoRoot, "migrations", "README.md"));
+        var deploymentDoc = File.ReadAllText(Path.Combine(repoRoot, "docs", "ops", "deployment.md"));
+
+        Assert.Contains($"当前源码目标为库 v{PostgresSchema.Version} /", migrationsReadme, StringComparison.Ordinal);
+        Assert.Contains($"_to_v{PostgresSchema.Version}.sql", migrationsReadme, StringComparison.Ordinal);
+        Assert.Contains($"数据库 v{PostgresSchema.Version}", deploymentDoc, StringComparison.Ordinal);
     }
 }

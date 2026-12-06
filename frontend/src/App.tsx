@@ -30,6 +30,7 @@ import { RealmBadge } from './components/RealmBadge'
 import { NearbyPanel, type NearbyTab } from './components/NearbyPanel'
 import { QuantitySelector } from './components/QuantitySelector'
 import { MAX_ACTION_REPEATS } from './network/protocol'
+import { getSessionGeneration } from './network/sessionState'
 import { WorldMapPanel } from './components/WorldMapPanel'
 import { LoginPage } from './components/LoginPage'
 import { ConnectingPage, ConnectionErrorPage } from './components/ConnectingPage'
@@ -3539,6 +3540,7 @@ export default function App(): React.JSX.Element {
       return undefined
     }
     const playerId = currentAccount.playerId
+    const generation = getSessionGeneration()
     let disposed = false
     let controller: AbortController | null = null
     const poll = () => {
@@ -3547,7 +3549,9 @@ export default function App(): React.JSX.Element {
       controller = new AbortController()
       void fetchMarketNpcOfferSummary(playerId, controller.signal)
         .then(summary => {
-          if (!disposed) useMarketStore.getState().setNpcOfferBadgeCount(summary.pendingCount + summary.acceptingCount)
+          if (!disposed && !controller?.signal.aborted && generation === getSessionGeneration()) {
+            useMarketStore.getState().setNpcOfferBadgeCount(summary.pendingCount + summary.acceptingCount)
+          }
         })
         .catch(() => {})
     }

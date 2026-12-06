@@ -8,6 +8,7 @@ import { useMarketStore, type MarketTab } from '../game/marketStore'
 import { fetchMarketBook, fetchMarketNpcOfferSummary, fetchMarketOrders, fetchMarketVariants } from '../network/apiClient'
 import { countActiveNpcOffers } from '../game/marketNpcOffer'
 import { gameClient } from '../network/gameClient'
+import { getSessionGeneration } from '../network/sessionState'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
 import { MarketBookPanel } from './market/MarketBookPanel'
 import { MarketBrowseGrid } from './market/MarketBrowseGrid'
@@ -201,13 +202,22 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
   const needPolling = selectedItemId !== null || needOrders
 
   useEffect(() => {
-    if (!playerId) return undefined
+    if (!playerId || needOrders || document.visibilityState !== 'visible') return undefined
+    let disposed = false
+    const generation = getSessionGeneration()
     const controller = new AbortController()
     void fetchMarketNpcOfferSummary(playerId, controller.signal)
-      .then(summary => setNpcOfferBadgeCount(summary.pendingCount + summary.acceptingCount))
+      .then(summary => {
+        if (!disposed && !controller.signal.aborted && generation === getSessionGeneration()) {
+          setNpcOfferBadgeCount(summary.pendingCount + summary.acceptingCount)
+        }
+      })
       .catch(() => {})
-    return () => controller.abort()
-  }, [playerId, setNpcOfferBadgeCount])
+    return () => {
+      disposed = true
+      controller.abort()
+    }
+  }, [needOrders, playerId, setNpcOfferBadgeCount])
 
   useEffect(() => {
     if (!needPolling) {
@@ -235,6 +245,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
         return
       }
       inFlight = true
+      const generation = getSessionGeneration()
       controller = new AbortController()
       const now = Date.now()
       const shouldRefreshOrders = needOrders && (
@@ -258,7 +269,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
             ? fetchMarketOrders(playerId, controller.signal)
             : Promise.resolve<MarketOrder[] | null>(null),
         ] as const)
-        if (disposed) return
+        if (disposed || generation !== getSessionGeneration()) return
 
         let hasFailure = false
         if (bookResult.status === 'fulfilled') {

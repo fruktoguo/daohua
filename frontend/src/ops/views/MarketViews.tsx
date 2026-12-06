@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { opsGet, opsPost } from '../opsClient'
 import type {
@@ -435,21 +435,30 @@ export function OpsMarketBailoutView({ intervalMs }: { intervalMs: number }): Re
     intervalMs,
   )
   const [scanning, setScanning] = useState(false)
+  const [confirmScanOpen, setConfirmScanOpen] = useState(false)
   const [scanResult, setScanResult] = useState<OpsMarketBailoutScanSummary | null>(null)
   const [scanError, setScanError] = useState<string | null>(null)
+  const mountedRef = useRef(true)
+
+  useEffect(() => () => {
+    mountedRef.current = false
+  }, [])
 
   const triggerScan = async (): Promise<void> => {
     if (scanning) return
+    setConfirmScanOpen(false)
     setScanning(true)
     setScanError(null)
     try {
       const summary = await opsPost<OpsMarketBailoutScanSummary>('/actions/market-bailout-scan', {})
+      if (!mountedRef.current) return
       setScanResult(summary)
       reload()
     } catch (err) {
+      if (!mountedRef.current) return
       setScanError(err instanceof Error ? err.message : String(err))
     } finally {
-      setScanning(false)
+      if (mountedRef.current) setScanning(false)
     }
   }
 
@@ -459,12 +468,12 @@ export function OpsMarketBailoutView({ intervalMs }: { intervalMs: number }): Re
         <>
           <OpsCard title="云游散修动态托底态势">
             <div className="ops-toolbar">
-              <button type="button" disabled={scanning} onClick={() => void triggerScan()}>
+              <button type="button" disabled={scanning} onClick={() => setConfirmScanOpen(true)}>
                 {scanning ? '巡检中…' : '立即触发一轮巡检'}
               </button>
               {data.lastScanAt && <span className="ops-note">最近巡检：{formatTime(data.lastScanAt)}</span>}
             </div>
-            {scanError && <p className="ops-error">{scanError}</p>}
+            {scanError && <p className="ops-error-text">失败：{scanError}</p>}
             {scanResult && (
               <p className="ops-note">
                 巡检完成（{formatTime(scanResult.scannedAt)}）：扫描 {formatNumber(scanResult.scannedOrders)} 单，自动吃单 {formatNumber(scanResult.autoFilledOrders)} 笔，发起传音议价 {formatNumber(scanResult.createdOffers)} 条，完成交割 {formatNumber(scanResult.settledOffers)} 笔。
@@ -502,6 +511,16 @@ export function OpsMarketBailoutView({ intervalMs }: { intervalMs: number }): Re
               ]}
             />
           </OpsCard>
+
+          <ConfirmDialog
+            open={confirmScanOpen}
+            title="立即触发云游散修巡检"
+            description="该操作将立即扫描全盘冷清新手挂单，执行达标自动吃单、生成传音议价并结清到点议价单，是否确认执行？"
+            confirmLabel="确认巡检"
+            cancelLabel="取消"
+            onConfirm={() => void triggerScan()}
+            onClose={() => setConfirmScanOpen(false)}
+          />
         </>
       )}
     </OpsAsyncView>

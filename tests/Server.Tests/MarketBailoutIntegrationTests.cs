@@ -181,6 +181,13 @@ public sealed class MarketBailoutIntegrationTests
             Assert.Equal(1, usage.FillCount);
 
             // 验证第二路径：另一名凡俗新手按合理价求购 5 个，满陈化后由云游散修直接自动吃单，并扣减虚拟中转仓。
+            // 同时让主流筑基玩家挂出更高价同品种买单，验证云游散修定向吃单绝不误吃主流大号挂单、亦不错扣新手限额。
+            var veteranSnipeOrderId = OrderId.New();
+            await marketRuntime.PlaceAsync(new PlaceOrderRequest(
+                veteranSnipeOrderId, new PlayerId(mainstreamIds[0]), instrument, MarketSide.Buy,
+                Math.Min(testItem.SellPrice * 50.0, buyerQuoteAnchorPrice(testItem.SellPrice)), 5,
+                clock.UtcNow, new IdempotencyKey($"test-veteran-snipe:{veteranSnipeOrderId.Value:D}")));
+
             var noviceBuyerId = Guid.NewGuid();
             await SeedPlayerAsync(source, noviceBuyerId, level: 8, isBot: false, activeAt: clock.UtcNow, testItem.Id.Value, 0, coins: 20_000);
             var buyerQuote = MarketBailoutRules.CalculateQuote(testItem.Id.Value, noviceBuyerId, dayKey, null, catalog, fastSettings)!;
@@ -196,6 +203,9 @@ public sealed class MarketBailoutIntegrationTests
             var buyerBalances = await assetRepo.LoadBalancesAsync(noviceBuyerId);
             var boughtQty = buyerBalances.First(b => b.AssetId == testItem.Id.Value).Quantity;
             Assert.Equal(5d, boughtQty);
+            var veteranOrderAfter = await marketRuntime.GetOrderAsync(veteranSnipeOrderId.Value, new PlayerId(mainstreamIds[0]));
+            Assert.NotNull(veteranOrderAfter);
+            Assert.Equal(5d, veteranOrderAfter.RemainingQuantity);
             // 中转仓从 20 消耗 5 变为 15，实现跨玩家库存平滑！
             Assert.Equal(15d, await bailoutRepo.LoadVirtualPoolQuantityAsync(testItem.Id.Value, string.Empty));
         }
@@ -204,6 +214,8 @@ public sealed class MarketBailoutIntegrationTests
             await CleanupBailoutStateAsync(source);
             await marketRuntime.StopAsync(default);
         }
+
+        static double buyerQuoteAnchorPrice(double sellPrice) => sellPrice * 4.0;
     }
 
     private static GameDataCatalog CloneCatalogWithBailout(GameDataCatalog src, MarketBailoutSettings bailout) =>

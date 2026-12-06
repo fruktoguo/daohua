@@ -1,6 +1,6 @@
 # daohua 生产构建与部署
 
-本文描述当前源码的部署契约，不代表生产已升级。全新库由权威 `PostgresSchema.Sql` 直建 **数据库 v81**；当前源码基线为 **库 v81 / 玩家载荷 v57（快照最低读者 v56）**。`0081_v80_to_v81.sql` 为 `economy.redeem_batches` 新增 `allow_multiple_per_player` 列与检查约束以支持单次卡密同批多兑，不触碰玩家载荷；`0080_v79_to_v80.sql` 上线月卡系统（「太初月令」），新增 `game.player_monthly_cards` 旁路状态表与 `game.player_projection.monthly_card_expires_at` 列，并将三处玩家八分段标签推进至 v57（可缺省字段，不重写存档载荷或校验和，快照最低读者保持 v56）；`0079_v78_to_v79.sql` 新增角色名片访问例外动态配置表，不触碰玩家载荷；`0078_v77_to_v78.sql` 为读条条件和停普攻推进三处玩家载荷标签，不重写存档载荷或校验和。服务端、计算节点与前端应同步更新，旧客户端先刷新到新版。运行时不执行迁移；删除迁移目录不影响空库初始化。
+本文描述当前源码的部署契约，不代表生产已升级。全新库由权威 `PostgresSchema.Sql` 直建 **数据库 v82**；当前源码基线为 **库 v82 / 玩家载荷 v57（快照最低读者 v56）**。`0082_v81_to_v82.sql` 上线坊市云游散修动态新手托底与传音议价系统，新增 `market.npc_offers`、`market.npc_bailout_daily_usage`、`market.npc_virtual_pool` 三张旁路表及最小角色权限，不触碰玩家载荷；`0081_v80_to_v81.sql` 为 `economy.redeem_batches` 新增 `allow_multiple_per_player` 列与检查约束以支持单次卡密同批多兑，不触碰玩家载荷；`0080_v79_to_v80.sql` 上线月卡系统（「太初月令」），新增 `game.player_monthly_cards` 旁路状态表与 `game.player_projection.monthly_card_expires_at` 列，并将三处玩家八分段标签推进至 v57（可缺省字段，不重写存档载荷或校验和，快照最低读者保持 v56）；`0079_v78_to_v79.sql` 新增角色名片访问例外动态配置表，不触碰玩家载荷；`0078_v77_to_v78.sql` 为读条条件和停普攻推进三处玩家载荷标签，不重写存档载荷或校验和。服务端、计算节点与前端应同步更新，旧客户端先刷新到新版。运行时不执行迁移；删除迁移目录不影响空库初始化。
 
 ## 拓扑与边界
 
@@ -166,7 +166,7 @@ sudo /opt/daohua/pitr-restore.sh \
 
 脚本默认只准备恢复目录并暂停在目标时间；需要临时实例时追加 `--start`（`127.0.0.1:15432`），完成核对后手工 `docker rm -f daohua-pitr-restore`。任何生产恢复都必须单独获得明确许可，恢复前先制作当前状态备份、停止应用并验证目标归档。
 
-线上传输与日志遵循严格 5 类白名单 + 统一 **30 天**滚动留存：历史遗留分区由 `market-ledger-archive.sh` 每日自动扫描清理超过 30 天的 `*_archive_*` 分区；实时热表统一交由 `PostgresRetentionWorker`（每 **5 分钟**执行多批排空）清理：即刻清理非白名单 `economy.transactions` 与超过 2 小时的 `economy.transient_idempotency`，并按 **30 天**滚动清理白名单流水、`game.duel_logs`、`market.trades`、无活跃引用且已完结 `market.orders`、终态 `economy.reservations`、`economy.shop_daily_purchases`、`identity.audit_events`、`identity.account_risk_events`、`market.settlement_claims`，已结束冷挂机任务 `platform.compute_jobs` 保留 **2 天**。过期命令回执由 `CommandReceiptCleanupWorker` 独立清理。两类 worker 绝不删除当前余额、未完结订单或未投递 outbox。Docker `json-file` 日志与宿主机 systemd journal（`200M` 上限）均受配额约束，单人日常模拟与战斗 Tick 不直接写库。
+线上传输与日志遵循严格 5 类白名单 + 统一 **30 天**滚动留存：历史遗留分区由 `market-ledger-archive.sh` 每日自动扫描清理超过 30 天的 `*_archive_*` 分区；实时热表统一交由 `PostgresRetentionWorker`（每 **5 分钟**执行多批排空）清理：即刻清理非白名单 `economy.transactions` 与超过 2 小时的 `economy.transient_idempotency`，并按 **30 天**滚动清理白名单流水、`game.duel_logs`、`market.trades`、无活跃引用且已完结 `market.orders`、终态 `economy.reservations`、`economy.shop_daily_purchases`、`identity.audit_events`、`identity.account_risk_events`、`market.settlement_claims`、`market.npc_bailout_daily_usage`，终态 `market.npc_offers` 保留 **7 天**，已结束冷挂机任务 `platform.compute_jobs` 保留 **2 天**。过期命令回执由 `CommandReceiptCleanupWorker` 独立清理。两类 worker 绝不删除当前余额、未完结订单或未投递 outbox。Docker `json-file` 日志与宿主机 systemd journal（`200M` 上限）均受配额约束，单人日常模拟与战斗 Tick 不直接写库。
 
 ## 健康与安全边界
 

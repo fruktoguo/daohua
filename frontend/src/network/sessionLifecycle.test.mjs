@@ -14,7 +14,7 @@ const modules = {
   sessionState: ['setSessionAccount', 'getSessionAccount', 'getSessionGeneration'],
   snapshot: ['SNAPSHOT_SCHEMA_VERSION', 'decodePlayerSnapshotDto'],
 }
-const stores = ['game', 'social', 'mail', 'checkin', 'avatar'].map(name => `export * from '../game/${name}Store'`)
+const stores = ['game', 'social', 'mail', 'checkin', 'avatar', 'market'].map(name => `export * from '../game/${name}Store'`)
 const { outputFiles: [bundle] } = await build({
   stdin: {
     resolveDir: fileURLToPath(new URL('.', import.meta.url)),
@@ -35,7 +35,7 @@ const { outputFiles: [bundle] } = await build({
 const compiled = { exports: {} }
 new Function('require', 'module', 'exports', bundle.text)(createRequire(import.meta.url), compiled, compiled.exports)
 const {
-  useAccountStore, useGameStore, shallowEqualTriggerMap, useSocialStore, useMailStore, useCheckinStore, useAvatarStore,
+  useAccountStore, useGameStore, shallowEqualTriggerMap, useSocialStore, useMailStore, useCheckinStore, useAvatarStore, useMarketStore,
   fetchGameCatalog, getCatalogFingerprint, gameClient, WireMessageType: Wire, createRequestId, encodeJsonEnvelope, decodeEnvelope,
   setSessionAccount, getSessionAccount, getSessionGeneration, SNAPSHOT_SCHEMA_VERSION, decodePlayerSnapshotDto,
 } = compiled.exports
@@ -119,6 +119,7 @@ function setup(t, fetch = async input => assert.fail(`未预期 HTTP 请求：${
     useGameStore.getState().resetGameStore()
     useMailStore.getState().reset()
     useCheckinStore.getState().reset()
+    useMarketStore.getState().setNpcOfferBadgeCount(0)
   }
   reset()
   t.after(() => { reset(); setSessionAccount(null); Object.assign(globalThis, previous) })
@@ -683,4 +684,24 @@ test('shallowEqualTriggerMap 与快照合并：仅修改 casting-ability 的 abi
     useGameStore.getState().combat?.abilityTriggers?.['ability.slash']?.[0]?.abilityId,
     'ability.gangqi-huti',
   )
+})
+
+test('切号与登出立即清零坊市云游散修传音议价红点计数，防止跨账号残留', async t => {
+  setup(t, async (input, init) => {
+    const path = new URL(input).pathname
+    if (path === '/api/v1/auth/session') return json(authDto('a'))
+    if (path === '/api/v1/auth/login') return json(authDto(JSON.parse(init.body).account))
+    if (path === '/api/v1/auth/logout') return new Response(null, { status: 204 })
+    if (path === '/api/v1/chat/stickers/sync') return json({ stickers: [], tombstones: [] })
+    assert.fail(`未预期请求 ${path}`)
+  })
+  const store = useAccountStore.getState
+  assert.equal(await store().restoreSession(), true)
+  useMarketStore.getState().setNpcOfferBadgeCount(4)
+  assert.equal(useMarketStore.getState().npcOfferBadgeCount, 4)
+  assert.equal((await store().loginWithAuth('b', 'test-password')).success, true)
+  assert.equal(useMarketStore.getState().npcOfferBadgeCount, 0)
+  useMarketStore.getState().setNpcOfferBadgeCount(2)
+  assert.equal(await store().logout(), true)
+  assert.equal(useMarketStore.getState().npcOfferBadgeCount, 0)
 })

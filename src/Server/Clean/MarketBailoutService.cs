@@ -74,7 +74,7 @@ public sealed class MarketBailoutService(
     private CancellationTokenSource? _lifetime;
     private Task? _loopTask;
     private volatile int _lastMainstreamMajorRealm;
-    private DateTimeOffset? _lastScanAt;
+    private long _lastScanAtUnixMs;
     private bool _identityEnsured;
 
     /// <summary>当前生效的配表调参。</summary>
@@ -132,8 +132,16 @@ public sealed class MarketBailoutService(
     /// <summary>检查订单当前是否处于 5 秒交割中（用于防止交割瞬间并发撤单）。</summary>
     public async ValueTask<bool> IsOrderAcceptingAsync(Guid orderId, CancellationToken cancellationToken = default)
     {
+        if (!Settings.Enabled) return false;
         var offer = await repository.LoadOfferAsync(orderId, cancellationToken).ConfigureAwait(false);
-        return offer is not null && string.Equals(offer.Status, "accepting", StringComparison.Ordinal);
+        if (offer is null || !string.Equals(offer.Status, "accepting", StringComparison.Ordinal))
+            return false;
+        if (offer.SettleAt is { } settleAt
+            && clock.UtcNow >= settleAt.AddSeconds(Math.Max(30, Settings.SettleDelaySeconds * 6)))
+        {
+            return false;
+        }
+        return true;
     }
 
     /// <summary>玩家撤单后联动失效其待确认议价单。</summary>
@@ -195,6 +203,7 @@ public sealed class MarketBailoutService(
             var extraCoinsNeeded = Math.Max(0, (offer.QuotedPrice - order.Price) * allowedQty);
             if (extraCoinsNeeded > 0)
             {
+                await FlushOnlinePlayerWalletIfLoadedAsync(playerId, cancellationToken).ConfigureAwait(false);
                 var balances = await assetBalances.LoadBalancesAsync(playerId, cancellationToken).ConfigureAwait(false);
                 var spiritStones = balances
                     .FirstOrDefault(row => string.Equals(row.AssetId, CoinsAsset, StringComparison.Ordinal) && string.IsNullOrEmpty(row.Variant))
@@ -260,7 +269,9 @@ public sealed class MarketBailoutService(
                 return new MarketNpcOfferSettleResponseDto(false, 0, offer.QuotedPrice, "云游散修仍在点验交割中。", ToDto(offer, now));
             }
 
-            return await ExecuteAcceptingSettlementLockedAsync(offer, now, cancellationToken).ConfigureAwait(false);
+            // 进入多事务交割阶段后脱离客户端请求取消令牌，防止断连绕过每日限额记账或中断余量回挂。
+            var execToken = _lifetime?.Token ?? CancellationToken.None;
+            return await ExecuteAcceptingSettlementLockedAsync(offer, now, execToken).ConfigureAwait(false);
         }
         finally
         {
@@ -341,7 +352,7 @@ public sealed class MarketBailoutService(
                 now.AddDays(-7), Math.Max(Settings.MainstreamRankIndex, 20), cancellationToken).ConfigureAwait(false);
             var mainstreamMajorRealm = MarketBailoutRules.ResolveMainstreamMajorRealm(activeLevels, Settings);
             _lastMainstreamMajorRealm = mainstreamMajorRealm;
-            _lastScanAt = now;
+            Interlocked.Exchange(ref _lastScanAtUnixMs, now.ToUnixTimeMilliseconds());
 
             var noviceMaxMajorRealm = mainstreamMajorRealm - Settings.MinMajorRealmGap;
             if (noviceMaxMajorRealm < 0)
@@ -496,6 +507,8 @@ public sealed class MarketBailoutService(
         _lastMainstreamMajorRealm = mainstream;
         var noviceMax = mainstream - Settings.MinMajorRealmGap;
         var snap = await repository.LoadOpsSnapshotAsync(dayKey, now, cancellationToken).ConfigureAwait(false);
+        var lastScanMs = Interlocked.Read(ref _lastScanAtUnixMs);
+        DateTimeOffset? lastScanAt = lastScanMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(lastScanMs) : null;
 
         return new MarketBailoutOpsStatus(
             Settings.Enabled,
@@ -513,7 +526,7 @@ public sealed class MarketBailoutService(
             snap.DistinctPlayerCount,
             snap.PendingOfferCount,
             snap.AcceptingOfferCount,
-            _lastScanAt,
+            lastScanAt,
             snap.TopPoolItems);
     }
 
@@ -554,6 +567,7 @@ public sealed class MarketBailoutService(
         CancellationToken cancellationToken)
     {
         await EnsureWandererIdentityOnceAsync(cancellationToken).ConfigureAwait(false);
+        await ClearWandererStaleOrderBestEffortAsync(playerOrder.Instrument, cancellationToken).ConfigureAwait(false);
         var counterSide = playerOrder.Side == MarketSide.Buy ? MarketSide.Sell : MarketSide.Buy;
         var counterOrderId = Guid.NewGuid();
         var funding = counterSide == MarketSide.Buy
@@ -578,16 +592,21 @@ public sealed class MarketBailoutService(
                 playerOrder.Price,
                 fillQty,
                 now,
-                new IdempotencyKey($"market.bailout.fill:{counterOrderId:D}")), cancellationToken).ConfigureAwait(false);
+                new IdempotencyKey($"market.bailout.fill:{counterOrderId:D}")),
+                cancellationToken,
+                allowedCounterpartyOwnerId: playerOrder.OwnerId).ConfigureAwait(false);
         }
         finally
         {
-            await CancelWandererResidualOrderBestEffortAsync(counterOrderId, playerOrder.Instrument, cancellationToken).ConfigureAwait(false);
+            await CancelWandererResidualOrderBestEffortAsync(counterOrderId, playerOrder.Instrument, CancellationToken.None).ConfigureAwait(false);
         }
 
-        // 只统计与目标新手或真实撮合实际成交的数量并记账。
-        var actualFilledQty = placement.Fills.Sum(fill => fill.Quantity);
-        var actualNotional = placement.Fills.Sum(fill => fill.Price * fill.Quantity);
+        // 严格仅统计与目标新手成交的份额，并脱离可取消令牌完成限额与中转仓记账。
+        var targetFills = placement.Fills
+            .Where(fill => fill.BuyerId == playerOrder.OwnerId || fill.SellerId == playerOrder.OwnerId)
+            .ToArray();
+        var actualFilledQty = targetFills.Sum(fill => fill.Quantity);
+        var actualNotional = targetFills.Sum(fill => fill.Price * fill.Quantity);
         if (actualFilledQty > 0)
         {
             var isEquip = gameData.RawEquipments.ContainsKey(playerOrder.Instrument.ItemId.Value);
@@ -598,11 +617,11 @@ public sealed class MarketBailoutService(
                 actualNotional,
                 isEquip ? (int)Math.Round(actualFilledQty) : 0,
                 now,
-                cancellationToken).ConfigureAwait(false);
+                CancellationToken.None).ConfigureAwait(false);
 
             var poolDelta = playerOrder.Side == MarketSide.Sell ? actualFilledQty : -actualFilledQty;
             await repository.AdjustVirtualPoolAsync(
-                playerOrder.Instrument.ItemId.Value, string.Empty, poolDelta, Settings.VirtualPoolMaxPerItem, now, cancellationToken).ConfigureAwait(false);
+                playerOrder.Instrument.ItemId.Value, string.Empty, poolDelta, Settings.VirtualPoolMaxPerItem, now, CancellationToken.None).ConfigureAwait(false);
         }
 
         return actualFilledQty;
@@ -651,6 +670,7 @@ public sealed class MarketBailoutService(
             var extraCoinsNeeded = Math.Max(0, (offer.QuotedPrice - order.Price) * fillQty);
             if (extraCoinsNeeded > 0)
             {
+                await FlushOnlinePlayerWalletIfLoadedAsync(playerId, cancellationToken).ConfigureAwait(false);
                 var balances = await assetBalances.LoadBalancesAsync(playerId, cancellationToken).ConfigureAwait(false);
                 var spiritStones = balances
                     .FirstOrDefault(row => string.Equals(row.AssetId, CoinsAsset, StringComparison.Ordinal) && string.IsNullOrEmpty(row.Variant))
@@ -666,6 +686,10 @@ public sealed class MarketBailoutService(
         var originalRemaining = order.RemainingQuantity;
         var originalPrice = order.Price;
         var remainder = Math.Floor(originalRemaining - fillQty);
+        await ClearWandererStaleOrderBestEffortAsync(instrument, cancellationToken).ConfigureAwait(false);
+
+        // 一旦开始撤销玩家原单，后续成交、补偿重挂与限额记账必须完整跑完，禁止被外部取消中断。
+        var commitToken = CancellationToken.None;
 
         // 1. 撤掉玩家原价挂单（解冻资金或物品）。
         var playerAdapter = services.GetService<IMarketPlayerOrderGateway>();
@@ -673,13 +697,13 @@ public sealed class MarketBailoutService(
         {
             await playerAdapter.CancelMarketOrderAsync(
                 order.OrderId, order.OwnerId, instrument,
-                $"market-cancel:{order.OwnerId.Value:D}:{order.OrderId.Value:D}", cancellationToken, allowAcceptingBailout: true).ConfigureAwait(false);
+                $"market-cancel:{order.OwnerId.Value:D}:{order.OrderId.Value:D}", commitToken, allowAcceptingBailout: true).ConfigureAwait(false);
         }
         else
         {
             await marketRuntime.CancelAsync(
                 order.OrderId, order.OwnerId, instrument,
-                $"market-cancel:{order.OwnerId.Value:D}:{order.OrderId.Value:D}", cancellationToken).ConfigureAwait(false);
+                $"market-cancel:{order.OwnerId.Value:D}:{order.OrderId.Value:D}", commitToken).ConfigureAwait(false);
         }
 
         // 2. 先让云游散修按议价挂出精确数量对手单，再让玩家吃单成交（有更优真实玩家盘口时真实玩家优先）。
@@ -694,7 +718,7 @@ public sealed class MarketBailoutService(
             $"market.bailout.settle-grant:{wandererOrderId:D}",
             "market.bailout",
             MarketBailoutIdentity.PlayerId,
-            [funding]), cancellationToken).ConfigureAwait(false);
+            [funding]), commitToken).ConfigureAwait(false);
 
         PlacementResult? playerPlacement = null;
         var playerOrderId = Guid.NewGuid();
@@ -708,7 +732,9 @@ public sealed class MarketBailoutService(
                 offer.QuotedPrice,
                 fillQty,
                 now,
-                new IdempotencyKey($"market.bailout.maker:{wandererOrderId:D}")), cancellationToken).ConfigureAwait(false);
+                new IdempotencyKey($"market.bailout.maker:{wandererOrderId:D}")),
+                commitToken,
+                allowedCounterpartyOwnerId: order.OwnerId).ConfigureAwait(false);
 
             var takerReq = new PlaceOrderRequest(
                 new OrderId(playerOrderId),
@@ -721,21 +747,21 @@ public sealed class MarketBailoutService(
                 new IdempotencyKey($"market.bailout.taker:{offer.OrderId:D}:{playerOrderId:D}"));
 
             playerPlacement = playerAdapter is not null
-                ? await playerAdapter.PlaceMarketOrderAsync(takerReq, cancellationToken).ConfigureAwait(false)
-                : await marketRuntime.PlaceAsync(takerReq, cancellationToken).ConfigureAwait(false);
+                ? await playerAdapter.PlaceMarketOrderAsync(takerReq, commitToken).ConfigureAwait(false)
+                : await marketRuntime.PlaceAsync(takerReq, commitToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is EconomyInsufficientBalanceException or DomainException)
         {
             // 若玩家在 5 秒窗口内花光了资金/物品导致成交失败，立刻原价恢复原单并失效议价。
             logger.LogWarning(ex, "云游散修交割期玩家余额不足，正在原价恢复原单 orderId={OrderId}", offer.OrderId);
-            await CancelWandererResidualOrderBestEffortAsync(wandererOrderId, instrument, cancellationToken).ConfigureAwait(false);
-            await RelistRemainderBestEffortAsync(playerAdapter, order.OwnerId, instrument, side, originalPrice, originalRemaining, now, cancellationToken).ConfigureAwait(false);
-            await repository.MarkOfferStatusAsync(offer.OrderId, "invalidated", now, cancellationToken).ConfigureAwait(false);
+            await CancelWandererResidualOrderBestEffortAsync(wandererOrderId, instrument, commitToken).ConfigureAwait(false);
+            await RelistRemainderBestEffortAsync(playerAdapter, order.OwnerId, instrument, side, originalPrice, originalRemaining, now, commitToken).ConfigureAwait(false);
+            await repository.MarkOfferStatusAsync(offer.OrderId, "invalidated", now, commitToken).ConfigureAwait(false);
             return new MarketNpcOfferSettleResponseDto(false, 0, offer.QuotedPrice, "余额变动导致交割失败，已为你恢复原挂单。");
         }
         finally
         {
-            await CancelWandererResidualOrderBestEffortAsync(wandererOrderId, instrument, cancellationToken).ConfigureAwait(false);
+            await CancelWandererResidualOrderBestEffortAsync(wandererOrderId, instrument, commitToken).ConfigureAwait(false);
         }
 
         // 若因极端竞争导致玩家议价单仍有未吃尽残量，先撤掉避免误留新价单，再把未成交部分并入原价余量挂回。
@@ -751,13 +777,13 @@ public sealed class MarketBailoutService(
                 {
                     await playerAdapter.CancelMarketOrderAsync(
                         playerPlacement.IncomingOrder.OrderId, order.OwnerId, instrument,
-                        $"market-cancel:{order.OwnerId.Value:D}:{playerPlacement.IncomingOrder.OrderId.Value:D}", cancellationToken).ConfigureAwait(false);
+                        $"market-cancel:{order.OwnerId.Value:D}:{playerPlacement.IncomingOrder.OrderId.Value:D}", commitToken, allowAcceptingBailout: true).ConfigureAwait(false);
                 }
                 else
                 {
                     await marketRuntime.CancelAsync(
                         playerPlacement.IncomingOrder.OrderId, order.OwnerId, instrument,
-                        $"market-cancel:{order.OwnerId.Value:D}:{playerPlacement.IncomingOrder.OrderId.Value:D}", cancellationToken).ConfigureAwait(false);
+                        $"market-cancel:{order.OwnerId.Value:D}:{playerPlacement.IncomingOrder.OrderId.Value:D}", commitToken).ConfigureAwait(false);
                 }
             }
             catch (Exception ex)
@@ -769,23 +795,34 @@ public sealed class MarketBailoutService(
         // 3. 将未吃尽的原单余量自动按原价挂回。
         if (remainder >= 1)
         {
-            await RelistRemainderBestEffortAsync(playerAdapter, order.OwnerId, instrument, side, originalPrice, remainder, now, cancellationToken).ConfigureAwait(false);
+            await RelistRemainderBestEffortAsync(playerAdapter, order.OwnerId, instrument, side, originalPrice, remainder, now, commitToken).ConfigureAwait(false);
         }
 
-        // 4. 记账限额、更新虚拟中转仓并标记议价单已成交。
-        if (actualFilled > 0)
+        if (actualFilled <= 0)
+        {
+            await repository.MarkOfferStatusAsync(offer.OrderId, "invalidated", now, commitToken).ConfigureAwait(false);
+            return new MarketNpcOfferSettleResponseDto(false, 0, offer.QuotedPrice, "盘口变动导致未能完成交割，已为你恢复原挂单。");
+        }
+
+        // 4. 记账限额、更新虚拟中转仓并标记议价单已成交（严格仅将与云游散修成交的份额计入托底限额与中转仓）。
+        var wandererFills = playerPlacement.Fills
+            .Where(fill => MarketBailoutIdentity.IsWanderer(fill.BuyerId.Value) || MarketBailoutIdentity.IsWanderer(fill.SellerId.Value))
+            .ToArray();
+        var wandererFilled = wandererFills.Sum(fill => fill.Quantity);
+        var wandererNotional = wandererFills.Sum(fill => fill.Price * fill.Quantity);
+        if (wandererFilled > 0)
         {
             var isEquip = gameData.RawEquipments.ContainsKey(offer.AssetId);
             await repository.RecordDailyUsageAsync(
-                dayKey, playerId, side, actualNotional,
-                isEquip ? (int)Math.Round(actualFilled) : 0, now, cancellationToken).ConfigureAwait(false);
+                dayKey, playerId, side, wandererNotional,
+                isEquip ? (int)Math.Round(wandererFilled) : 0, now, commitToken).ConfigureAwait(false);
 
-            var poolDelta = side == MarketSide.Sell ? actualFilled : -actualFilled;
+            var poolDelta = side == MarketSide.Sell ? wandererFilled : -wandererFilled;
             await repository.AdjustVirtualPoolAsync(
-                offer.AssetId, offer.Variant, poolDelta, Settings.VirtualPoolMaxPerItem, now, cancellationToken).ConfigureAwait(false);
+                offer.AssetId, offer.Variant, poolDelta, Settings.VirtualPoolMaxPerItem, now, commitToken).ConfigureAwait(false);
         }
 
-        await repository.MarkOfferStatusAsync(offer.OrderId, "settled", now, cancellationToken).ConfigureAwait(false);
+        await repository.MarkOfferSettledAsync(offer.OrderId, actualFilled, avgExecPrice, now, commitToken).ConfigureAwait(false);
         var itemName = ResolveAssetDisplayName(offer.AssetId);
         var actionWord = side == MarketSide.Buy ? "购入" : "售出";
         return new MarketNpcOfferSettleResponseDto(
@@ -816,6 +853,37 @@ public sealed class MarketBailoutService(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "撤销云游散修残留对手单失败 orderId={OrderId}", orderId);
+        }
+    }
+
+    private async ValueTask ClearWandererStaleOrderBestEffortAsync(
+        MarketInstrument instrument,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var wandererId = new PlayerId(MarketBailoutIdentity.PlayerId);
+            if (marketRuntime.GetActiveOrder(wandererId, instrument) is { } stale)
+            {
+                await marketRuntime.CancelAsync(
+                    stale.OrderId,
+                    wandererId,
+                    instrument,
+                    $"market-cancel:{MarketBailoutIdentity.PlayerId:D}:{stale.OrderId.Value:D}",
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "清理云游散修历史残留挂单失败 item={ItemId}", instrument.ItemId.Value);
+        }
+    }
+
+    private async ValueTask FlushOnlinePlayerWalletIfLoadedAsync(Guid playerId, CancellationToken cancellationToken)
+    {
+        if (services.GetService<IPlayerRuntime>() is { } playerRuntime && playerRuntime.TryGetLoaded(playerId) is not null)
+        {
+            await playerRuntime.FlushAsync(playerId, force: true, cancellationToken).ConfigureAwait(false);
         }
     }
 

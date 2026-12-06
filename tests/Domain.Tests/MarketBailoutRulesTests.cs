@@ -91,14 +91,41 @@ public sealed class MarketBailoutRulesTests
         var starterEquipId = Catalog.RawEquipments.Keys.First(id =>
             CraftingRecipeRules.ResolveItemLevel(id, Catalog) < 18
             && SecretArtRules.ResolveRecycleUnitPrice(Catalog, id, 0) > 0
-            && MarketBailoutSettings.ReadInt(Catalog.RawEquipments[id], "rarity", 1) < 4
+            && MarketBailoutSettings.ReadInt(Catalog.RawEquipments[id], "quality", 1) < 4
+            && !Catalog.RawEquipments[id].TryGetProperty("enhanceProtectionItems", out _)
             && MarketBailoutSettings.ReadInt(Catalog.RawEquipments[id], "tier", 1) < 4);
         Assert.True(MarketBailoutRules.IsEligibleInstrument(starterEquipId, string.Empty, 10, 2, Catalog, settings));
         Assert.False(MarketBailoutRules.IsEligibleInstrument(starterEquipId, "+1", 10, 2, Catalog, settings));
 
+        // 4b. 首领与追忆秘境稀有特装（如伥虎镇魂佩、融灵妖丹佩）即使处于 Lv.12 凡俗段也严格拒绝托底供货/收购。
+        Assert.False(MarketBailoutRules.IsEligibleInstrument("equipment.changhu-pendant", string.Empty, 15, 2, Catalog, settings));
+        Assert.False(MarketBailoutRules.IsEligibleInstrument("equipment.rongling-pendant", string.Empty, 15, 2, Catalog, settings));
+
         // 5. 高阶装备（Lv.30 筑基装）对凡俗新手严格拒绝，杜绝 1 级小号替大号倒卖。
         var highEquipId = Catalog.RawEquipments.Keys.First(id => CraftingRecipeRules.ResolveItemLevel(id, Catalog) >= 30);
         Assert.False(MarketBailoutRules.IsEligibleInstrument(highEquipId, string.Empty, 10, 3, Catalog, settings));
+    }
+
+    [Fact]
+    public void MaterialQuoteNeverExceedsFiftyTimesVendorHardCapAndSettingsRejectUnknownOrMistypedKeys()
+    {
+        var settings = Catalog.MarketBailout;
+        var playerA = Guid.Parse("22222222-2222-4222-8222-222222222222");
+        var day = new DateOnly(2026, 12, 7);
+        var commonMaterial = Catalog.Items.Values.First(item =>
+            item.IsTradable && item.SellPrice >= 5 && item.Tier == 1
+            && string.Equals(item.Category, "material", StringComparison.OrdinalIgnoreCase));
+
+        var extremeRefQuote = MarketBailoutRules.CalculateQuote(
+            commonMaterial.Id.Value, playerA, day, commonMaterial.SellPrice * 49.0, Catalog, settings);
+        Assert.NotNull(extremeRefQuote);
+        Assert.True(extremeRefQuote.SellMinPrice <= commonMaterial.SellPrice * 50.0);
+
+        using var unknownKeyDoc = System.Text.Json.JsonDocument.Parse("""{"bailout":{"enable":false}}""");
+        Assert.Throws<Domain.Common.DomainException>(() => MarketBailoutSettings.Parse(unknownKeyDoc.RootElement));
+
+        using var wrongTypeDoc = System.Text.Json.JsonDocument.Parse("""{"bailout":{"enabled":"false"}}""");
+        Assert.Throws<Domain.Common.DomainException>(() => MarketBailoutSettings.Parse(wrongTypeDoc.RootElement));
     }
 
     [Fact]

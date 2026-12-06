@@ -1138,7 +1138,9 @@ if (processRole == ServerProcessRole.Api)
         }
         catch (DomainException exception)
         {
-            var status = exception.Code == DomainErrorCode.NotFound ? 404 : exception.Code == DomainErrorCode.Conflict ? 409 : 400;
+            var status = exception.Code == DomainErrorCode.NotFound ? 404
+                : exception.Code is DomainErrorCode.Conflict or DomainErrorCode.OwnerOrderExists or DomainErrorCode.Duplicate ? 409
+                : 400;
             return Results.Json(Problem(status, exception.Code.ToString().ToUpperInvariant(), exception.Message), statusCode: status);
         }
         catch (InvalidOperationException exception) { return Results.Conflict(Problem(409, "MARKET_NOT_READY", exception.Message)); }
@@ -1152,7 +1154,9 @@ if (processRole == ServerProcessRole.Api)
         }
         catch (DomainException exception)
         {
-            var status = exception.Code == DomainErrorCode.NotFound ? 404 : exception.Code == DomainErrorCode.Conflict ? 409 : 400;
+            var status = exception.Code == DomainErrorCode.NotFound ? 404
+                : exception.Code is DomainErrorCode.Conflict or DomainErrorCode.OwnerOrderExists or DomainErrorCode.Duplicate ? 409
+                : 400;
             return Results.Json(Problem(status, exception.Code.ToString().ToUpperInvariant(), exception.Message), statusCode: status);
         }
         catch (InvalidOperationException exception) { return Results.Conflict(Problem(409, "MARKET_NOT_READY", exception.Message)); }
@@ -1167,7 +1171,9 @@ if (processRole == ServerProcessRole.Api)
         }
         catch (DomainException exception)
         {
-            var status = exception.Code == DomainErrorCode.NotFound ? 404 : exception.Code == DomainErrorCode.Conflict ? 409 : 400;
+            var status = exception.Code == DomainErrorCode.NotFound ? 404
+                : exception.Code is DomainErrorCode.Conflict or DomainErrorCode.OwnerOrderExists or DomainErrorCode.Duplicate ? 409
+                : 400;
             return Results.Json(Problem(status, exception.Code.ToString().ToUpperInvariant(), exception.Message), statusCode: status);
         }
     }).RequireAuthorization().RequireRateLimiting("command");

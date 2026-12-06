@@ -3,16 +3,43 @@ import { formatNumber } from '../../game/format'
 import { resolveAssetLabel } from '../../game/ids'
 import { buildOrderChatMarkup } from '../../game/chatMarkup'
 import { shareToChat } from '../../game/chatShare'
-import { computeNpcOfferSettleProgress, computeNpcOfferTradePreview } from '../../game/marketNpcOffer'
-import { ItemIcon } from '../ItemDisplay'
+import {
+  computeNpcOfferSettleProgress,
+  computeNpcOfferTradePreview,
+  countActiveNpcOffers,
+  reconcileLocalNpcOffers,
+  resolveEffectiveNpcOffers,
+} from '../../game/marketNpcOffer'
+import { useDocumentVisible } from '../../game/combatVfxStore'
+import { isExternalLocaleActive } from '../../game/entityNames'
+import { useMarketStore } from '../../game/marketStore'
+import { ItemIcon, ItemReference } from '../ItemDisplay'
 import { Icon } from '../Icon'
 import { UnitNumber } from '../UnitNumber'
 import { getT, useI18nStore, useT } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
 import type { MarketNpcOffer, MarketOrder } from '../../game/types'
-import { acceptMarketNpcOffer, declineMarketNpcOffer, settleMarketNpcOffer } from '../../network/apiClient'
+import { ApiResponseError, acceptMarketNpcOffer, declineMarketNpcOffer, settleMarketNpcOffer } from '../../network/apiClient'
 import { gameClient } from '../../network/gameClient'
+import { getSessionGeneration } from '../../network/sessionState'
 import { useMountedTimeout } from '../../hooks/useMountedTimeout'
+
+function resolveNpcOfferErrorReason(error: unknown): string {
+  const tr = getT()
+  const raw = error instanceof Error ? error.message : String(error)
+  if (!isExternalLocaleActive() && raw) return raw
+  const code = error instanceof ApiResponseError ? error.code : undefined
+  if (code === 'NOTFOUND') return tr('market.npcOffer.errorNotFound')
+  if (code === 'MARKET_NOT_READY') return tr('market.npcOffer.errorMarketNotReady')
+  if (code === 'INVALIDARGUMENT') {
+    const match = raw.match(/(\d+)/)
+    return match ? tr('market.npcOffer.errorInsufficientSpirit', { amount: match[1] }) : tr('market.npcOffer.errorUnavailable')
+  }
+  if (code === 'CONFLICT' || code === 'OWNERORDEREXISTS' || code === 'DUPLICATE') {
+    return tr('market.npcOffer.errorConflict')
+  }
+  return raw
+}
 
 /** 个人订单管理面板 Props */
 interface MarketOwnOrdersProps {
@@ -24,64 +51,108 @@ interface MarketOwnOrdersProps {
 
 /** 5 秒持续进度交割条组件：以 50ms 节拍平滑填充并在到点时幂等触发结算 */
 const MarketNpcOfferProgressBar = memo(function MarketNpcOfferProgressBar({
+  order,
   offer,
+  onOfferUpdated,
   onSettled,
 }: {
+  order: MarketOrder
   offer: MarketNpcOffer
+  onOfferUpdated: (orderId: string, nextOffer: MarketNpcOffer | null) => void
   onSettled: () => void
 }): React.JSX.Element {
   const t = useT()
+  const documentVisible = useDocumentVisible()
   const setNotice = useGameStore(state => state.setNotice)
   const [nowMs, setNowMs] = useState(() => Date.now())
+  const [retryTick, setRetryTick] = useState(0)
   const settleDispatchedRef = useRef(false)
   const settledRef = useRef(false)
 
   useEffect(() => {
     settleDispatchedRef.current = false
     settledRef.current = false
+    setRetryTick(0)
+    setNowMs(Date.now())
   }, [offer.orderId, offer.settleAt])
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setNowMs(Date.now())
-    }, 50)
-    return () => window.clearInterval(id)
-  }, [])
 
   const progress = computeNpcOfferSettleProgress(offer, nowMs)
 
   useEffect(() => {
-    if (!progress.readyToSettle || settleDispatchedRef.current || settledRef.current) return
+    if (progress.readyToSettle) return undefined
+    if (!documentVisible) {
+      const wakeDelayMs = Math.max(20, Math.ceil(progress.remainingSeconds * 1000) + 20)
+      const timerId = window.setTimeout(() => setNowMs(Date.now()), wakeDelayMs)
+      return () => window.clearTimeout(timerId)
+    }
+    setNowMs(Date.now())
+    const id = window.setInterval(() => {
+      setNowMs(Date.now())
+    }, 50)
+    return () => window.clearInterval(id)
+  }, [documentVisible, progress.readyToSettle, progress.remainingSeconds])
+
+  useEffect(() => {
+    if (!progress.readyToSettle || settleDispatchedRef.current || settledRef.current) return undefined
     settleDispatchedRef.current = true
+    const generation = getSessionGeneration()
     let disposed = false
+    let retryTimer: number | null = null
     void settleMarketNpcOffer(offer.orderId)
       .then(result => {
-        if (disposed) return
+        if (disposed || generation !== getSessionGeneration()) return
         if (result.settled) {
           settledRef.current = true
-          if (result.message) setNotice(result.message)
+          onOfferUpdated(offer.orderId, null)
+          const tr = getT()
+          const state = useGameStore.getState()
+          const baseItemName = resolveAssetLabel(order.itemId, state.items, state.equipment)
+          const itemLabel = order.enhancementLevel > 0 ? `${baseItemName} +${order.enhancementLevel}` : baseItemName
+          setNotice(tr(
+            order.side === 'buy' ? 'market.npcOffer.settledBuyNotice' : 'market.npcOffer.settledSellNotice',
+            {
+              item: itemLabel,
+              quantity: formatNumber(Math.round(result.filledQuantity)),
+              price: formatNumber(Math.round(result.executionPrice)),
+            },
+          ))
           onSettled()
-        } else {
+        } else if (result.offer) {
           // 服务端尚未到达绝对时刻（极微小时钟偏移），短暂重试一次。
-          window.setTimeout(() => {
-            if (!disposed) settleDispatchedRef.current = false
+          onOfferUpdated(offer.orderId, result.offer)
+          retryTimer = window.setTimeout(() => {
+            if (!disposed && generation === getSessionGeneration()) {
+              settleDispatchedRef.current = false
+              setRetryTick(tick => tick + 1)
+            }
           }, 250)
+        } else {
+          // 服务端已将该议价置为 invalidated（余额不足补差 / 额度已满 / 原单已变动）：释放本地锁定并提示原因。
+          settledRef.current = true
+          onOfferUpdated(offer.orderId, null)
+          setNotice(!isExternalLocaleActive() && result.message ? result.message : getT()('market.npcOffer.settleInvalidatedNotice'))
+          onSettled()
         }
       })
       .catch(() => {
-        if (!disposed) {
+        if (!disposed && generation === getSessionGeneration()) {
           // 后台 1s 循环也会自动结算，交回刷新同步最新状态。
+          onOfferUpdated(offer.orderId, null)
           onSettled()
         }
       })
-    return () => { disposed = true }
-  }, [offer.orderId, onSettled, progress.readyToSettle, setNotice])
+    return () => {
+      disposed = true
+      if (retryTimer !== null) window.clearTimeout(retryTimer)
+    }
+  }, [offer.orderId, onOfferUpdated, onSettled, order.enhancementLevel, order.itemId, order.side, progress.readyToSettle, retryTick, setNotice])
 
   const percent = Math.round(progress.ratio * 100)
+  const npcDisplayName = t('market.npcOffer.npcName')
   return (
     <div className="market-npc-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
       <div className="market-npc-progress-head">
-        <span>{t('market.npcOffer.settlingLabel', { npc: offer.npcName })}</span>
+        <span>{t('market.npcOffer.settlingLabel', { npc: npcDisplayName })}</span>
         <span>
           {progress.readyToSettle
             ? t('market.npcOffer.settlingFinalizing')
@@ -112,53 +183,78 @@ const MarketNpcOfferCard = memo(function MarketNpcOfferCard({
   const [submitting, setSubmitting] = useState<'accept' | 'decline' | null>(null)
   const preview = useMemo(() => computeNpcOfferTradePreview(order, offer), [order, offer])
   const isAccepting = offer.status === 'accepting'
+  const mountedRef = useRef(true)
+
+  useEffect(() => () => {
+    mountedRef.current = false
+  }, [])
 
   const handleAccept = useCallback(async () => {
     if (submitting !== null) return
+    const generation = getSessionGeneration()
     setSubmitting('accept')
     try {
       const updated = await acceptMarketNpcOffer(order.orderId)
+      if (!mountedRef.current || generation !== getSessionGeneration()) return
       onOfferUpdated(order.orderId, updated)
       setNotice(getT()('market.npcOffer.acceptStartedNotice'))
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
+      if (!mountedRef.current || generation !== getSessionGeneration()) return
+      const reason = resolveNpcOfferErrorReason(error)
       setNotice(getT()('market.npcOffer.failedNotice', { reason }))
       onChanged()
     } finally {
-      setSubmitting(null)
+      if (mountedRef.current) setSubmitting(null)
     }
   }, [onChanged, onOfferUpdated, order.orderId, setNotice, submitting])
 
   const handleDecline = useCallback(async () => {
     if (submitting !== null) return
+    const generation = getSessionGeneration()
     setSubmitting('decline')
     try {
       await declineMarketNpcOffer(order.orderId)
+      if (!mountedRef.current || generation !== getSessionGeneration()) return
       onOfferUpdated(order.orderId, null)
       setNotice(getT()('market.npcOffer.declinedNotice'))
       onChanged()
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
+      if (!mountedRef.current || generation !== getSessionGeneration()) return
+      const reason = resolveNpcOfferErrorReason(error)
       setNotice(getT()('market.npcOffer.failedNotice', { reason }))
       onChanged()
     } finally {
-      setSubmitting(null)
+      if (mountedRef.current) setSubmitting(null)
     }
   }, [onChanged, onOfferUpdated, order.orderId, setNotice, submitting])
+
+  const msgKey = order.side === 'buy'
+    ? (offer.maxQuantity < order.remainingQuantity ? 'market.npcOffer.msgBuyPartial' : 'market.npcOffer.msgBuyFull')
+    : (offer.maxQuantity < order.remainingQuantity ? 'market.npcOffer.msgSellPartial' : 'market.npcOffer.msgSellFull')
+  const [msgBeforeItem, msgAfterItem = ''] = t(msgKey, {
+    item: '\u0000',
+    origPrice: formatNumber(order.price),
+    quotedPrice: formatNumber(offer.quotedPrice),
+    qty: formatNumber(offer.maxQuantity),
+  }).split('\u0000')
 
   return (
     <div className={`market-npc-panel${isAccepting ? ' is-accepting' : ''}`}>
       <div className="market-npc-header">
         <span className="market-npc-identity">
           <span className="market-npc-dot" aria-hidden="true" />
-          <span>{offer.npcName}</span>
+          <span>{t('market.npcOffer.npcName')}</span>
         </span>
         <span className="market-npc-status-pill">
           {isAccepting ? t('market.npcOffer.statusAccepting') : t('market.npcOffer.statusPending')}
         </span>
       </div>
 
-      <p className="market-npc-message">{offer.message}</p>
+      <p className="market-npc-message">
+        {msgBeforeItem}
+        <ItemReference enhancementLevel={order.enhancementLevel} itemId={order.itemId} />
+        {msgAfterItem}
+      </p>
 
       <div className="market-npc-metrics">
         <span className="market-npc-chip">
@@ -197,7 +293,7 @@ const MarketNpcOfferCard = memo(function MarketNpcOfferCard({
       </div>
 
       {isAccepting ? (
-        <MarketNpcOfferProgressBar offer={offer} onSettled={onChanged} />
+        <MarketNpcOfferProgressBar offer={offer} onOfferUpdated={onOfferUpdated} onSettled={onChanged} order={order} />
       ) : (
         <div className="market-npc-actions">
           <button
@@ -238,35 +334,27 @@ export const MarketOwnOrders = memo(function MarketOwnOrders({
   const t = useT()
   const locale = useI18nStore(state => state.locale)
   const mountedTimeout = useMountedTimeout()
-  const catalog = useGameStore(state => state.items)
-  const equipmentCatalog = useGameStore(state => state.equipment)
   const setNotice = useGameStore(state => state.setNotice)
   const [expandedOffers, setExpandedOffers] = useState<Record<string, boolean>>({})
   const [localOffers, setLocalOffers] = useState<Record<string, MarketNpcOffer | null>>({})
 
   // 当服务端轮询下发最新议价快照时同步清理过期本地覆盖，避免显示陈旧状态。
   useEffect(() => {
-    setLocalOffers(prev => {
-      if (Object.keys(prev).length === 0) return prev
-      const next: Record<string, MarketNpcOffer | null> = {}
-      for (const order of orders) {
-        if (!(order.orderId in prev)) continue
-        const local = prev[order.orderId]
-        const remote = order.npcOffer ?? null
-        if (local && local.status === 'accepting' && (!remote || remote.status === 'pending')) {
-          next[order.orderId] = local
-        }
-      }
-      return next
-    })
+    setLocalOffers(prev => reconcileLocalNpcOffers(prev, orders))
   }, [orders])
 
   const handleOfferUpdated = useCallback((orderId: string, nextOffer: MarketNpcOffer | null) => {
-    setLocalOffers(prev => ({ ...prev, [orderId]: nextOffer }))
+    setLocalOffers(prev => {
+      const merged = { ...prev, [orderId]: nextOffer }
+      useMarketStore.getState().setNpcOfferBadgeCount(
+        countActiveNpcOffers(resolveEffectiveNpcOffers(orders, merged)),
+      )
+      return merged
+    })
     if (nextOffer) {
-      setExpandedOffers(prev => ({ ...prev, [orderId]: true }))
+      setExpandedOffers(prev => (prev[orderId] ? prev : { ...prev, [orderId]: true }))
     }
-  }, [])
+  }, [orders])
 
   const toggleOfferExpanded = useCallback((orderId: string) => {
     setExpandedOffers(prev => ({ ...prev, [orderId]: !prev[orderId] }))
@@ -301,9 +389,6 @@ export const MarketOwnOrders = memo(function MarketOwnOrders({
         {orders.length === 0
           ? <div className="market-own-empty">{t('market.noActiveOrders')}</div>
           : orders.map(order => {
-              // 强化变体订单展示 "名称 +N"；装备名走装备目录（物品目录查不到 equipment.*）。
-              const baseName = resolveAssetLabel(order.itemId, catalog, equipmentCatalog)
-              const displayName = order.enhancementLevel > 0 ? `${baseName} +${order.enhancementLevel}` : baseName
               const isPartial = order.status === 'partially-filled'
               const effectiveOffer = order.orderId in localOffers ? localOffers[order.orderId] : (order.npcOffer ?? null)
               const isOfferAccepting = effectiveOffer?.status === 'accepting'
@@ -319,7 +404,7 @@ export const MarketOwnOrders = memo(function MarketOwnOrders({
                 <div className={`market-own-order-wrap${effectiveOffer ? ' has-npc-offer' : ''}`} key={order.orderId}>
                   <div className="market-own-order">
                     <span className={`market-own-side market-own-side--${order.side}`}>{order.side === 'buy' ? t('market.side.buy') : t('market.side.sell')}</span>
-                    <strong><ItemIcon itemId={order.itemId} />{displayName}</strong>
+                    <strong><ItemReference enhancementLevel={order.enhancementLevel} itemId={order.itemId} /></strong>
                     <span className="market-own-price-qty">
                       <span className="market-own-price-main"><UnitNumber value={order.price} /> × <UnitNumber value={order.remainingQuantity} /></span>
                       {isPartial && (

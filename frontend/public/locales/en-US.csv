@@ -5991,14 +5991,27 @@ market.npcOffer.badgeLabel,传音议价,Haggle
 market.npcOffer.cancelBlockedTitle,云游散修正在交割此单，暂不可撤销,Cannot cancel while the Wandering Cultivator is settling this order
 market.npcOffer.declineAction,婉拒,Decline
 market.npcOffer.declinedNotice,已婉拒云游散修传音，原挂单继续在坊市等待道友。,Offer declined. Your order remains active on the market.
+market.npcOffer.errorConflict,该条传音议价状态已变更、原单已变动或今日额度已满。,"This offer has expired, the order changed, or today's limit was reached."
+market.npcOffer.errorInsufficientSpirit,灵石不足，需额外补足 {amount} 灵石差价。,"Insufficient Spirit Stones: need {amount} more to cover the difference."
+market.npcOffer.errorMarketNotReady,市场尚未就绪，请稍候再试。,"Market is not ready yet. Please try again shortly."
+market.npcOffer.errorNotFound,未找到对应的云游散修传音议价。,Wandering Cultivator offer not found.
+market.npcOffer.errorUnavailable,云游散修托底当前未开启。,Wandering Cultivator trading is currently unavailable.
 market.npcOffer.extraCoinsLabel,补差,Top-up
 market.npcOffer.failedNotice,处理传音议价失败：{reason},Failed to handle offer: {reason}
+market.npcOffer.msgBuyFull,道友，这{item}出价 {origPrice} 灵石实在偏低，最低需 {quotedPrice} 灵石我才肯让给你，若肯加价我这就备货交割。,"Fellow Daoist, {origPrice} Spirit Stones for {item} is too low. Make it {quotedPrice} Spirit Stones and I will hand it over right away."
+market.npcOffer.msgBuyPartial,道友，这{item}出价 {origPrice} 灵石实在偏低，最低需 {quotedPrice} 灵石我才肯割爱，手头余货不多，最多出你 {qty} 件。,"Fellow Daoist, {origPrice} Spirit Stones for {item} is too low. My floor is {quotedPrice} Spirit Stones, and I can spare at most {qty}."
+market.npcOffer.msgSellFull,道友，这{item}标价 {origPrice} 灵石坊市实在走不动，最高给你 {quotedPrice} 灵石，若肯让价我这就点验灵石收下。,"Fellow Daoist, {item} at {origPrice} Spirit Stones won't move here. I can offer {quotedPrice} Spirit Stones—lower the price and I'll take the lot."
+market.npcOffer.msgSellPartial,道友，这批{item}标价 {origPrice} 灵石坊市实在走不动，最高给你 {quotedPrice} 灵石；我囊中有限，先收你 {qty} 件可好？,"Fellow Daoist, {item} at {origPrice} Spirit Stones won't move here. Best I can offer is {quotedPrice} Spirit Stones for up to {qty}—deal?"
 market.npcOffer.netProceedsLabel,预计净得,Est. Net
+market.npcOffer.npcName,云游散修,Wandering Cultivator
 market.npcOffer.originalPriceLabel,原价,Listed
 market.npcOffer.quantityLabel,可成,Qty
 market.npcOffer.quotedPriceLabel,实价,Offer
 market.npcOffer.redDotTooltip,有云游散修发来传音议价,A Wandering Cultivator sent a trade offer
 market.npcOffer.remainderHint,余 {count} 件继续原价挂单,{count} remaining stays listed
+market.npcOffer.settleInvalidatedNotice,议价交割未能完成（原单变动、额度已满或补差灵石不足），原挂单已保留。,"Settlement could not be completed (order changed, daily limit reached, or insufficient Spirit Stones). Your original order remains active."
+market.npcOffer.settledBuyNotice,云游散修已与你完成交割：购入 {item} ×{quantity}（单价 {price} 灵石）。,"Trade settled with Wandering Cultivator: bought {item} ×{quantity} ({price} Spirit Stones each)."
+market.npcOffer.settledSellNotice,云游散修已与你完成交割：售出 {item} ×{quantity}（单价 {price} 灵石）。,"Trade settled with Wandering Cultivator: sold {item} ×{quantity} ({price} Spirit Stones each)."
 market.npcOffer.settlingBadgeLabel,交割中,Settling
 market.npcOffer.settlingFinalizing,交割落账中…,Finalizing...
 market.npcOffer.settlingLabel,{npc}正在点验交割…,{npc} is settling the trade...

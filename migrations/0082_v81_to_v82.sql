@@ -65,13 +65,24 @@ CREATE TABLE IF NOT EXISTS market.npc_virtual_pool (
 );
 
 DO $$
+DECLARE
+    market_owner name := (
+        SELECT pg_catalog.pg_get_userbyid(nspowner)
+        FROM pg_catalog.pg_namespace
+        WHERE nspname = 'market'
+    );
 BEGIN
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'daohua_bootstrap') THEN
+    IF market_owner IS NOT NULL AND market_owner <> current_user THEN
+        EXECUTE pg_catalog.format('ALTER TABLE market.npc_offers OWNER TO %I', market_owner);
+        EXECUTE pg_catalog.format('ALTER TABLE market.npc_bailout_daily_usage OWNER TO %I', market_owner);
+        EXECUTE pg_catalog.format('ALTER TABLE market.npc_virtual_pool OWNER TO %I', market_owner);
+    ELSIF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'daohua_bootstrap') THEN
         ALTER TABLE market.npc_offers OWNER TO daohua_bootstrap;
         ALTER TABLE market.npc_bailout_daily_usage OWNER TO daohua_bootstrap;
         ALTER TABLE market.npc_virtual_pool OWNER TO daohua_bootstrap;
     END IF;
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'daohua_api') THEN
+
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'daohua_api') THEN
         GRANT SELECT, INSERT, UPDATE, DELETE ON
             market.npc_offers,
             market.npc_bailout_daily_usage,

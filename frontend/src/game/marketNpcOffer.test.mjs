@@ -68,3 +68,43 @@ test('marketNpcOffer: 准确核算买单补差、卖单 2% 税后预计净得与
     2,
   )
 })
+
+test('marketNpcOffer: 本地乐观 accepting 状态在服务端返回 null（交割完或失效）时立即释放防死锁', async () => {
+  const { countActiveNpcOffers, reconcileLocalNpcOffers, resolveEffectiveNpcOffers } = await import('./marketNpcOffer.ts')
+
+  const localAccepting = {
+    orderId: 'order-1',
+    status: 'accepting',
+    npcName: '云游散修',
+    side: 'sell',
+    quotedPrice: 120,
+    maxQuantity: 10,
+    message: '',
+    createdAt: '2026-12-06T12:00:00.000Z',
+    expiresAt: '2026-12-07T12:00:00.000Z',
+    acceptedAt: '2026-12-06T12:00:01.000Z',
+    settleAt: '2026-12-06T12:00:06.000Z',
+    serverNow: '2026-12-06T12:00:01.000Z',
+    receivedAtMs: 1000,
+  }
+  const prev = { 'order-1': localAccepting }
+
+  // 1) 在途旧轮询仍返回 pending：保留本地 accepting 覆盖
+  const kept = reconcileLocalNpcOffers(prev, [
+    { orderId: 'order-1', npcOffer: { ...localAccepting, status: 'pending' } },
+  ])
+  assert.equal(kept['order-1']?.status, 'accepting')
+
+  // 2) 服务端判定失效或交割完成返回 npcOffer = null：必须清空本地覆盖，释放撤单按钮与进度条
+  const cleared = reconcileLocalNpcOffers(prev, [
+    { orderId: 'order-1', npcOffer: null },
+  ])
+  assert.deepEqual(cleared, {})
+
+  // 3) 玩家点击婉拒将本地覆盖置为 null 时，即时红点计数立即归零
+  const effectiveAfterDecline = resolveEffectiveNpcOffers(
+    [{ orderId: 'order-1', npcOffer: { ...localAccepting, status: 'pending' } }],
+    { 'order-1': null },
+  )
+  assert.equal(countActiveNpcOffers(effectiveAfterDecline), 0)
+})

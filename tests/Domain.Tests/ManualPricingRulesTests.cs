@@ -16,10 +16,14 @@ public sealed class ManualPricingRulesTests
     [Theory]
     [InlineData(1, 1, 100, 2000)]
     [InlineData(2, 1, 110, 2200)]
+    [InlineData(4, 1, 120, 2400)]
     [InlineData(8, 1, 140, 2800)]
+    [InlineData(22, 1, 210, 4200)]
     [InlineData(14, 2, 250, 5000)]
     [InlineData(18, 2, 280, 5600)]
+    [InlineData(27, 2, 350, 7000)]
     [InlineData(28, 2, 350, 7000)]
+    [InlineData(63, 2, 620, 12400)]
     [InlineData(30, 3, 550, 11000)]
     [InlineData(35, 3, 610, 12200)]
     [InlineData(42, 3, 690, 13800)]
@@ -36,14 +40,35 @@ public sealed class ManualPricingRulesTests
     }
 
     [Fact]
+    public void ExtremeLevelAndTierInputsClampSafelyWithoutOverflowingToZero()
+    {
+        Assert.Equal(100, ManualPricingRules.ComputeFragmentSellPrice(0, 0));
+        Assert.True(ManualPricingRules.ComputeFragmentSellPrice(1, int.MaxValue) > 0);
+    }
+
+    [Fact]
     public void AllManualFragmentsAndTomesInCatalogStrictlyMatchFormula()
     {
+        foreach (var abilityId in Catalog.Abilities.Keys)
+        {
+            var slug = abilityId["ability.".Length..];
+            Assert.True(Catalog.Items.TryGetValue(new Domain.Common.ItemId("item.tome." + slug), out var tome), $"缺少秘籍 item.tome.{slug}");
+            Assert.True(Catalog.Items.TryGetValue(new Domain.Common.ItemId("item.fragment." + slug), out var frag), $"缺少残卷 item.fragment.{slug}");
+            var tomeLevel = CraftingRecipeRules.ResolveItemLevel(tome.Id.Value, Catalog);
+            var fragLevel = CraftingRecipeRules.ResolveItemLevel(frag.Id.Value, Catalog);
+            Assert.Equal(tomeLevel, fragLevel);
+            Assert.Equal(tome.Tier, frag.Tier);
+            Assert.Equal(frag.SellPrice * 20.0, tome.SellPrice);
+        }
+
         var manuals = Catalog.Items.Values
-            .Where(item => item.Id.Value.StartsWith("item.fragment.", StringComparison.Ordinal)
+            .Where(item => string.Equals(item.Category, "manual", StringComparison.OrdinalIgnoreCase)
+                || item.Id.Value.StartsWith("item.fragment.", StringComparison.Ordinal)
                 || item.Id.Value.StartsWith("item.tome.", StringComparison.Ordinal))
             .ToArray();
 
         Assert.NotEmpty(manuals);
+        Assert.Equal(Catalog.Abilities.Count * 2, manuals.Length);
 
         foreach (var item in manuals)
         {

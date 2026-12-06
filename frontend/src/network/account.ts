@@ -256,6 +256,7 @@ function activateSession(info: StoredAccountInfo | null): void {
   const market = useMarketStore.getState()
   market.setSelectedItemId(null)
   market.setActiveTab('browse')
+  market.setNpcOfferBadgeCount(0)
   market.resetFilters()
   useGameStore.getState().resetGameStore()
   // 不等 App 刷新才切换收藏归属，同角色重登也断开旧任务。

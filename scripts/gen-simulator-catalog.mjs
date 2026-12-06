@@ -123,7 +123,7 @@ export function buildSimulatorCatalogPayload() {
         duel = parsed
         continue
       }
-      if (parsed.id === 'market.reference-price') continue
+      if (parsed.id === 'market.reference-price' || parsed.id === 'market.settings') continue
     }
     const entries = Array.isArray(parsed) ? parsed : [parsed]
     for (const entry of entries) {

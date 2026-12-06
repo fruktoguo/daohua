@@ -82,15 +82,29 @@ public sealed class MarketBailoutRepository(NpgsqlDataSource dataSource)
         await using (var player = new NpgsqlCommand("""
             INSERT INTO identity.players
                 (player_id, account_id, display_name, display_name_normalized, created_at, last_seen_at, status)
-            VALUES ($1, $2, $3, $3, now(), now(), 1)
+            VALUES ($1, $2, $3, $4, now(), now(), 1)
             ON CONFLICT (player_id) DO UPDATE
                 SET display_name = EXCLUDED.display_name,
                     display_name_normalized = EXCLUDED.display_name_normalized
             """, connection, transaction))
         {
+            var normalizedName = MarketBailoutIdentity.DisplayName;
+            await using (var checkConflict = new NpgsqlCommand("""
+                SELECT 1 FROM identity.players
+                WHERE display_name_normalized = $1 AND player_id <> $2
+                LIMIT 1
+                """, connection, transaction))
+            {
+                checkConflict.Parameters.Add(new NpgsqlParameter { Value = normalizedName });
+                checkConflict.Parameters.Add(new NpgsqlParameter { Value = MarketBailoutIdentity.PlayerId });
+                if (await checkConflict.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not null)
+                    normalizedName = $"{MarketBailoutIdentity.DisplayName}#npc";
+            }
+
             player.Parameters.Add(new NpgsqlParameter { Value = MarketBailoutIdentity.PlayerId });
             player.Parameters.Add(new NpgsqlParameter { Value = MarketBailoutIdentity.AccountId });
             player.Parameters.Add(new NpgsqlParameter { Value = MarketBailoutIdentity.DisplayName });
+            player.Parameters.Add(new NpgsqlParameter { Value = normalizedName });
             await player.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -112,6 +126,8 @@ public sealed class MarketBailoutRepository(NpgsqlDataSource dataSource)
             JOIN identity.players p ON p.player_id = proj.player_id
             JOIN identity.accounts a ON a.account_id = p.account_id
             WHERE a.is_bot = false
+              AND a.status = 1
+              AND p.status = 1
               AND p.player_id <> $1
               AND p.player_id <> $2
               AND proj.last_active_at >= $3
@@ -141,7 +157,7 @@ public sealed class MarketBailoutRepository(NpgsqlDataSource dataSource)
         await using var cmd = new NpgsqlCommand("""
             SELECT p.player_id,
                    GREATEST(1, FLOOR(COALESCE(proj.realm_rank, 1))::integer) AS realm_level,
-                   a.is_bot
+                   (a.is_bot OR a.status <> 1 OR p.status <> 1) AS is_excluded
             FROM identity.players p
             JOIN identity.accounts a ON a.account_id = p.account_id
             LEFT JOIN game.player_projection proj ON proj.player_id = p.player_id
@@ -320,6 +336,14 @@ public sealed class MarketBailoutRepository(NpgsqlDataSource dataSource)
               AND player_id = $2
               AND status = 'pending'
               AND expires_at > $3
+              AND EXISTS (
+                  SELECT 1
+                  FROM market.orders mo
+                  WHERE mo.order_id = $1
+                    AND mo.owner_player_id = $2
+                    AND mo.status IN ('active', 'partially_filled')
+                    AND mo.quantity - mo.filled_quantity >= 1
+              )
             RETURNING order_id, player_id, side, asset_id, variant, original_price, quoted_price, max_quantity,
                       status, message, created_at, expires_at, accepted_at, settle_at, updated_at
             """, connection);
@@ -369,7 +393,31 @@ public sealed class MarketBailoutRepository(NpgsqlDataSource dataSource)
         await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>在玩家撤单时把未进入交割中的议价单失效。</summary>
+    /// <summary>标记议价交割完成，并回写真实成交数量与成交单价（保证幂等重放返回准确交割值）。</summary>
+    public async ValueTask MarkOfferSettledAsync(
+        Guid orderId,
+        double filledQuantity,
+        double executionPrice,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var cmd = new NpgsqlCommand("""
+            UPDATE market.npc_offers
+            SET status = 'settled',
+                max_quantity = $2,
+                quoted_price = $3,
+                updated_at = $4
+            WHERE order_id = $1
+            """, connection);
+        cmd.Parameters.Add(new NpgsqlParameter { Value = orderId });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Double, Value = filledQuantity });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Double, Value = executionPrice });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = now });
+        await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>在玩家撤单已确认完成后把未终结的议价单失效。</summary>
     public async ValueTask InvalidatePendingOfferForOrderAsync(
         Guid orderId,
         DateTimeOffset now,
@@ -379,7 +427,7 @@ public sealed class MarketBailoutRepository(NpgsqlDataSource dataSource)
         await using var cmd = new NpgsqlCommand("""
             UPDATE market.npc_offers
             SET status = 'invalidated', updated_at = $2
-            WHERE order_id = $1 AND status = 'pending'
+            WHERE order_id = $1 AND status IN ('pending', 'accepting')
             """, connection);
         cmd.Parameters.Add(new NpgsqlParameter { Value = orderId });
         cmd.Parameters.Add(new NpgsqlParameter { Value = now });

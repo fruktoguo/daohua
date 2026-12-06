@@ -22,31 +22,35 @@
 .market-own-order-wrap {
   display: flex;
   flex-direction: column;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--gold-faint);
+  border-bottom: 0;
 }
 
 .market-own-order-wrap:last-child {
-  border-bottom: none;
+  border-bottom: 1px solid var(--gold-faint);
 }
 
 .market-own-order-wrap > .market-own-order {
-  border-bottom: none;
+  border: 0;
 }
 
 .market-own-order-wrap.has-npc-offer {
   background: linear-gradient(90deg, rgba(212, 168, 86, 0.06) 0%, rgba(212, 168, 86, 0.015) 60%, transparent 100%);
 }
 
-.market-npc-trigger {
+.market-own-actions .market-npc-trigger {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  width: auto;
+  height: auto;
   padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid rgba(225, 168, 76, 0.48);
   background: rgba(225, 168, 76, 0.14);
   color: #f4d28b;
+  font-family: inherit;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
@@ -55,12 +59,12 @@
   transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
 }
 
-.market-npc-trigger:hover {
+.market-own-actions .market-npc-trigger:hover {
   background: rgba(225, 168, 76, 0.24);
   border-color: rgba(244, 210, 139, 0.72);
 }
 
-.market-npc-trigger.is-accepting {
+.market-own-actions .market-npc-trigger.is-accepting {
   border-color: rgba(88, 200, 162, 0.55);
   background: rgba(88, 200, 162, 0.16);
   color: #8be6c4;
@@ -268,21 +272,17 @@
 }
 
 /* 浅色主题适配 */
-:root[data-theme="light"] .market-own-order-wrap {
-  border-bottom-color: rgba(24, 34, 48, 0.08);
-}
-
 :root[data-theme="light"] .market-own-order-wrap.has-npc-offer {
   background: linear-gradient(90deg, rgba(196, 138, 36, 0.08) 0%, rgba(196, 138, 36, 0.02) 60%, transparent 100%);
 }
 
-:root[data-theme="light"] .market-npc-trigger {
+:root[data-theme="light"] .market-own-actions .market-npc-trigger {
   color: #8a5608;
   background: rgba(217, 155, 48, 0.15);
   border-color: rgba(188, 128, 28, 0.45);
 }
 
-:root[data-theme="light"] .market-npc-trigger.is-accepting {
+:root[data-theme="light"] .market-own-actions .market-npc-trigger.is-accepting {
   color: #0f766e;
   background: rgba(20, 184, 166, 0.14);
   border-color: rgba(15, 118, 110, 0.42);
@@ -296,6 +296,18 @@
 
 :root[data-theme="light"] .market-npc-identity {
   color: #8a5608;
+}
+
+:root[data-theme="light"] .market-npc-status-pill {
+  background: rgba(220, 38, 38, 0.1);
+  border-color: rgba(185, 28, 28, 0.32);
+  color: #b91c1c;
+}
+
+:root[data-theme="light"] .market-npc-panel.is-accepting .market-npc-status-pill {
+  background: rgba(20, 184, 166, 0.14);
+  border-color: rgba(15, 118, 110, 0.36);
+  color: #0f766e;
 }
 
 :root[data-theme="light"] .market-npc-message {
@@ -333,6 +345,12 @@
 }
 
 @media (max-width: 720px) {
+  .market-own-actions .market-npc-trigger {
+    padding: 2px 7px;
+    font-size: 11px;
+    gap: 4px;
+  }
+
   .market-npc-panel {
     margin: 0 8px 8px;
     padding: 8px 10px;

@@ -354,6 +354,8 @@ static void ValidateReferences(string directory)
         }
     }
 
+    var manualTomes = new Dictionary<string, (int Level, int Tier, double SellPrice, string File)>(StringComparer.Ordinal);
+    var manualFragments = new Dictionary<string, (int Level, int Tier, double SellPrice, string File)>(StringComparer.Ordinal);
     foreach (var file in JsonFiles(directory, "items"))
     {
         using var doc = JsonDocument.Parse(File.ReadAllBytes(file));
@@ -362,15 +364,25 @@ static void ValidateReferences(string directory)
             var itemId = Text(item, "id");
             if (itemId.StartsWith("item.tome.", StringComparison.Ordinal))
             {
-                var mappedAbilityId = "ability." + itemId["item.tome.".Length..];
+                var slug = itemId["item.tome.".Length..];
+                var mappedAbilityId = "ability." + slug;
                 Require(abilities.Contains(mappedAbilityId),
                     $"{Rel(directory, file)} 秘籍物品 {itemId} 缺少对应的技能定义 {mappedAbilityId}。");
+                var mLevel = Property(item, "level").TryGetInt32(out var lv) && lv >= 1 ? lv : 1;
+                var mTier = Property(item, "tier").TryGetInt32(out var tr) && tr >= 1 ? tr : 1;
+                var mPrice = Number(item, "sellPrice", 0);
+                manualTomes[slug] = (mLevel, mTier, mPrice, Rel(directory, file));
             }
             else if (itemId.StartsWith("item.fragment.", StringComparison.Ordinal))
             {
-                var mappedAbilityId = "ability." + itemId["item.fragment.".Length..];
+                var slug = itemId["item.fragment.".Length..];
+                var mappedAbilityId = "ability." + slug;
                 Require(abilities.Contains(mappedAbilityId),
                     $"{Rel(directory, file)} 残卷物品 {itemId} 缺少对应的技能定义 {mappedAbilityId}。");
+                var mLevel = Property(item, "level").TryGetInt32(out var lv) && lv >= 1 ? lv : 1;
+                var mTier = Property(item, "tier").TryGetInt32(out var tr) && tr >= 1 ? tr : 1;
+                var mPrice = Number(item, "sellPrice", 0);
+                manualFragments[slug] = (mLevel, mTier, mPrice, Rel(directory, file));
             }
             var kind = Text(item, "kind");
             if (!string.Equals(kind, "currency", StringComparison.Ordinal))
@@ -611,6 +623,122 @@ static void ValidateReferences(string directory)
                     $"{Rel(directory, file)} 追忆副本 {id} 通关掉落 {itemId} 的 minDifficulty={minDiff} 超出 [0,10]。");
             }
         }
+    }
+
+    // 秘籍覆盖面守恒律与通用回收价公式校验（总纲 §5.2）。
+    foreach (var abilityId in abilities)
+    {
+        if (!abilityId.StartsWith("ability.", StringComparison.Ordinal)) continue;
+        var slug = abilityId["ability.".Length..];
+        Require(manualTomes.TryGetValue(slug, out var tome), $"技能 {abilityId} 缺少配套完整秘籍 item.tome.{slug}。");
+        Require(manualFragments.TryGetValue(slug, out var frag), $"技能 {abilityId} 缺少配套功法残卷 item.fragment.{slug}。");
+        Require(tome.Level == frag.Level && tome.Tier == frag.Tier,
+            $"功法 {slug} 的秘籍 (Lv.{tome.Level}, T{tome.Tier}) 与残卷 (Lv.{frag.Level}, T{frag.Tier}) 等级或品阶不一致。");
+        var expectedFragPrice = ComputeManualFragmentPrice(frag.Level, frag.Tier);
+        var expectedTomePrice = expectedFragPrice * 20.0;
+        Require(frag.SellPrice == expectedFragPrice,
+            $"{frag.File} 残卷 item.fragment.{slug} (Lv.{frag.Level}, T{frag.Tier}) sellPrice={frag.SellPrice} 与通用公式 {expectedFragPrice} 不一致。");
+        Require(tome.SellPrice == expectedTomePrice,
+            $"{tome.File} 秘籍 item.tome.{slug} (Lv.{tome.Level}, T{tome.Tier}) sellPrice={tome.SellPrice} 与通用公式 {expectedTomePrice} 不一致。");
+    }
+
+    ValidateMarketSettings(directory);
+}
+
+static double ComputeManualFragmentPrice(int level, int tier)
+{
+    var clampedLevel = Math.Clamp(level, 1, 1000);
+    var clampedTier = Math.Clamp(tier, 1, 30);
+    var pow = 1m;
+    for (var i = 0; i < clampedTier - 1; i++) pow *= 1.5m;
+    var raw = (100m + 5m * (clampedLevel - 1)) * pow;
+    var step = raw < 100m ? 5m : raw < 1000m ? 10m : raw < 10000m ? 50m : 100m;
+    return (double)(decimal.Round(raw / step, 0, MidpointRounding.AwayFromZero) * step);
+}
+
+static void ValidateMarketSettings(string directory)
+{
+    var marketPath = Path.Combine(directory, "market.json");
+    if (!File.Exists(marketPath)) return;
+    var rel = Rel(directory, marketPath);
+    using var doc = JsonDocument.Parse(File.ReadAllBytes(marketPath));
+    var root = doc.RootElement;
+    Require(root.ValueKind == JsonValueKind.Object, $"{rel} 根节点必须为 JSON 对象。");
+    var allowedRootKeys = new HashSet<string>(StringComparer.Ordinal) { "id", "referencePrice", "bailout" };
+    foreach (var key in ObjectKeys(root))
+        Require(allowedRootKeys.Contains(key), $"{rel} 存在未知顶层键：{key}。");
+    Require(Text(root, "id") == "market.settings", $"{rel} 顶层 id 必须为 market.settings。");
+
+    var refBlock = Property(root, "referencePrice");
+    if (refBlock.ValueKind != JsonValueKind.Undefined)
+    {
+        Require(refBlock.ValueKind == JsonValueKind.Object, $"{rel} referencePrice 必须为对象。");
+        var allowedRefKeys = new HashSet<string>(StringComparer.Ordinal) { "tradeBaseWeight", "globalMultiplier", "maxSingleTradeWeight", "targetCapacities" };
+        foreach (var key in ObjectKeys(refBlock))
+            Require(allowedRefKeys.Contains(key), $"{rel} referencePrice.{key} 不在授权键白名单内。");
+        Require(Number(refBlock, "tradeBaseWeight", 15) >= 0, $"{rel} referencePrice.tradeBaseWeight 必须 >= 0。");
+        Require(Number(refBlock, "globalMultiplier", 1) > 0, $"{rel} referencePrice.globalMultiplier 必须 > 0。");
+        var maxW = Number(refBlock, "maxSingleTradeWeight", 0.5);
+        Require(maxW > 0 && maxW <= 1.0, $"{rel} referencePrice.maxSingleTradeWeight 必须在 (0, 1] 内。");
+        var caps = Property(refBlock, "targetCapacities");
+        if (caps.ValueKind != JsonValueKind.Undefined)
+        {
+            Require(caps.ValueKind == JsonValueKind.Object, $"{rel} referencePrice.targetCapacities 必须为对象。");
+            var allowedCapKeys = new HashSet<string>(StringComparer.Ordinal) { "enhancedEquipment", "equipment", "consumable", "manual", "material", "default" };
+            foreach (var key in ObjectKeys(caps))
+            {
+                Require(allowedCapKeys.Contains(key), $"{rel} targetCapacities.{key} 不在授权键白名单内。");
+                Require(Number(caps, key, 0) > 0, $"{rel} targetCapacities.{key} 必须 > 0。");
+            }
+        }
+    }
+
+    var bailout = Property(root, "bailout");
+    if (bailout.ValueKind != JsonValueKind.Undefined)
+    {
+        Require(bailout.ValueKind == JsonValueKind.Object, $"{rel} bailout 必须为对象。");
+        var boolKeys = new HashSet<string>(StringComparer.Ordinal) { "enabled" };
+        var intKeys = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "minMajorRealmGap", "mainstreamRankIndex", "minPlayerLevel",
+            "buyWaitMinutesMin", "buyWaitMinutesMax", "sellWaitMinutesMin", "sellWaitMinutesMax",
+            "relistFastWaitSeconds", "offerTtlHours", "settleDelaySeconds",
+            "coldnessWindowHours", "coldnessMaxTradesEquipment", "coldnessMaxTradesOther",
+            "playerDailyBuyEquipmentLimit", "scanIntervalSeconds"
+        };
+        var numKeys = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "maxBuyPriceRatio", "maxCraftBuyPriceRatio", "maxCraftRawCostMultiplier",
+            "minSellPriceRatio", "minCraftRawCostMultiplier",
+            "referencePriceBuyDiscount", "referencePriceSellPremium", "priceJitterRatio",
+            "maxFillQtyEquipment", "maxFillQtyMaterial", "maxFillQtyConsumable",
+            "maxFillNotionalPerOrder", "playerDailySellNotionalLimit", "playerDailyBuyNotionalLimit",
+            "globalDailyNetOutflowLimit", "virtualPoolMaxPerItem"
+        };
+        foreach (var prop in bailout.EnumerateObject())
+        {
+            if (boolKeys.Contains(prop.Name))
+                Require(prop.Value.ValueKind is JsonValueKind.True or JsonValueKind.False, $"{rel} bailout.{prop.Name} 必须为布尔值。");
+            else if (intKeys.Contains(prop.Name))
+                Require(prop.Value.ValueKind == JsonValueKind.Number && prop.Value.TryGetInt32(out _), $"{rel} bailout.{prop.Name} 必须为整数。");
+            else if (numKeys.Contains(prop.Name))
+                Require(prop.Value.ValueKind == JsonValueKind.Number && prop.Value.TryGetDouble(out var d) && double.IsFinite(d), $"{rel} bailout.{prop.Name} 必须为有限数值。");
+            else
+                Require(false, $"{rel} bailout.{prop.Name} 不在授权键白名单内。");
+        }
+        var gap = (int)Number(bailout, "minMajorRealmGap", 2);
+        Require(gap is >= 1 and <= 10, $"{rel} bailout.minMajorRealmGap 必须在 1..10 内。");
+        var buyMin = (int)Number(bailout, "buyWaitMinutesMin", 30);
+        var buyMax = (int)Number(bailout, "buyWaitMinutesMax", 60);
+        var sellMin = (int)Number(bailout, "sellWaitMinutesMin", 60);
+        var sellMax = (int)Number(bailout, "sellWaitMinutesMax", 150);
+        Require(buyMin >= 0 && buyMax >= buyMin && sellMin >= 0 && sellMax >= sellMin, $"{rel} bailout 等待分钟区间无效。");
+        var maxBuyRatio = Number(bailout, "maxBuyPriceRatio", 1.45);
+        var minSellRatio = Number(bailout, "minSellPriceRatio", 2.00);
+        Require(maxBuyRatio > 1.0 && maxBuyRatio < 2.8 && minSellRatio > maxBuyRatio, $"{rel} bailout 买卖剪刀差参数无效。");
+        var settleSec = (int)Number(bailout, "settleDelaySeconds", 5);
+        Require(settleSec is >= 1 and <= 60, $"{rel} bailout.settleDelaySeconds 必须在 1..60 内。");
+        Require((int)Number(bailout, "scanIntervalSeconds", 60) >= 5, $"{rel} bailout.scanIntervalSeconds 必须 >= 5。");
     }
 }
 

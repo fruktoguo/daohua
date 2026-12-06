@@ -3182,6 +3182,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             RefCountedGateMap<Guid>.Releaser gateLease;
             using (RuntimeInstrumentation.Measure("queue.actor_wait"))
                 gateLease = await _playerGates.AcquireAsync(playerId, cancellationToken).ConfigureAwait(false);
+            var wasLoaded = _loaded.ContainsKey(playerId);
             try
             {
                 var before = await LoadOwnedAsync(playerId, notifications, cancellationToken).ConfigureAwait(false);
@@ -3230,6 +3231,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             }
             finally
             {
+                await UnloadTransientOfflineMarketPlayerIfNeededAsync(playerId, wasLoaded, ownershipLost).ConfigureAwait(false);
                 gateLease.Dispose();
             }
         }
@@ -3264,6 +3266,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             RefCountedGateMap<Guid>.Releaser gateLease;
             using (RuntimeInstrumentation.Measure("queue.actor_wait"))
                 gateLease = await _playerGates.AcquireAsync(playerId, cancellationToken).ConfigureAwait(false);
+            var wasLoaded = _loaded.ContainsKey(playerId);
             try
             {
                 var before = await LoadOwnedAsync(playerId, notifications, cancellationToken).ConfigureAwait(false);
@@ -3307,6 +3310,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             }
             finally
             {
+                await UnloadTransientOfflineMarketPlayerIfNeededAsync(playerId, wasLoaded, ownershipLost).ConfigureAwait(false);
                 gateLease.Dispose();
             }
         }
@@ -3314,6 +3318,25 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         {
             if (ownershipLost) await EvictOwnershipLostAsync(playerId).ConfigureAwait(false);
             await EmitNotificationsAsync(notifications).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// 释放因后台交割或纯 HTTP 坊市操作临时强拉进内存的纯离线玩家实体与运行时租约，防止离线实体常驻泄漏。
+    /// </summary>
+    private async ValueTask UnloadTransientOfflineMarketPlayerIfNeededAsync(Guid playerId, bool wasLoaded, bool ownershipLost)
+    {
+        if (wasLoaded || ownershipLost) return;
+        if (!_loaded.TryGetValue(playerId, out var current) || current.State.Presence == PresenceState.Online)
+            return;
+        try
+        {
+            var canFlush = !_fencedCommits.ContainsKey(playerId);
+            await RemoveLoadedOwnedAsync(playerId, flush: canFlush, offlineSince: null, _shutdownCts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "卸载临时装载的离线坊市玩家实体失败 playerId={PlayerId}", playerId);
         }
     }
 

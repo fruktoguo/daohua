@@ -556,7 +556,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 6800,
+    "sellPrice": 7000,
     "subCategory": "manualTome",
     "level": 27
   },
@@ -567,7 +567,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 340,
+    "sellPrice": 350,
     "subCategory": "manualFragment",
     "level": 27
   },
@@ -666,7 +666,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 6800,
+    "sellPrice": 7000,
     "subCategory": "manualTome",
     "level": 27
   },
@@ -677,7 +677,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 340,
+    "sellPrice": 350,
     "subCategory": "manualFragment",
     "level": 27
   },

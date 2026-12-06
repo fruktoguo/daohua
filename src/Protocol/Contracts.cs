@@ -653,15 +653,6 @@ public sealed record MarketOrderRequestDto(
     double Price,
     double Quantity);
 
-/// <summary>坊市订单详情传输 DTO</summary>
-/// <param name="OrderId">订单唯一标识</param>
-/// <param name="OwnerId">挂单者玩家标识</param>
-/// <param name="AssetId">资产配置 ID</param>
-/// <param name="Variant">资产变体，可选</param>
-/// <param name="Side">买卖方向</param>
-/// <param name="Price">挂单单价</param>
-/// <param name="OriginalQuantity">原始挂单数量</param>
-/// <param name="RemainingQuantity">剩余未成交数量</param>
 /// <summary>云游散修对单笔挂单的传音议价载荷 DTO</summary>
 /// <param name="OrderId">关联挂单 ID</param>
 /// <param name="Status">议价状态（pending=待回应 / accepting=5秒交割中）</param>
@@ -707,6 +698,15 @@ public sealed record MarketNpcOfferSettleResponseDto(
     string Message,
     MarketNpcOfferDto? Offer = null);
 
+/// <summary>坊市订单详情传输 DTO</summary>
+/// <param name="OrderId">订单唯一标识</param>
+/// <param name="OwnerId">挂单者玩家标识</param>
+/// <param name="AssetId">资产配置 ID</param>
+/// <param name="Variant">资产变体，可选</param>
+/// <param name="Side">买卖方向</param>
+/// <param name="Price">挂单单价</param>
+/// <param name="OriginalQuantity">原始挂单数量</param>
+/// <param name="RemainingQuantity">剩余未成交数量</param>
 /// <param name="Status">订单状态（active/partially_filled/filled/cancelled/expired）</param>
 /// <param name="Sequence">订单序列号</param>
 /// <param name="CreatedAt">创建时间</param>

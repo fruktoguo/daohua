@@ -69,45 +69,69 @@ public sealed record MarketBailoutSettings(
     /// <summary>配表缺省时的默认配置。</summary>
     public static MarketBailoutSettings Default { get; } = new();
 
+    /// <summary>market.json -> bailout 节允许出现的全部配置键白名单。</summary>
+    public static readonly IReadOnlySet<string> AllowedKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "enabled", "minMajorRealmGap", "mainstreamRankIndex", "minPlayerLevel",
+        "buyWaitMinutesMin", "buyWaitMinutesMax", "sellWaitMinutesMin", "sellWaitMinutesMax",
+        "relistFastWaitSeconds", "offerTtlHours", "settleDelaySeconds",
+        "maxBuyPriceRatio", "maxCraftBuyPriceRatio", "maxCraftRawCostMultiplier",
+        "minSellPriceRatio", "minCraftRawCostMultiplier",
+        "referencePriceBuyDiscount", "referencePriceSellPremium", "priceJitterRatio",
+        "coldnessWindowHours", "coldnessMaxTradesEquipment", "coldnessMaxTradesOther",
+        "maxFillQtyEquipment", "maxFillQtyMaterial", "maxFillQtyConsumable",
+        "maxFillNotionalPerOrder", "playerDailySellNotionalLimit", "playerDailyBuyNotionalLimit",
+        "playerDailyBuyEquipmentLimit", "globalDailyNetOutflowLimit", "virtualPoolMaxPerItem",
+        "scanIntervalSeconds"
+    };
+
     /// <summary>从 market.json 根节点解析 bailout 节；缺失时返回默认配置。</summary>
     public static MarketBailoutSettings Parse(JsonElement root)
     {
-        if (!root.TryGetProperty("bailout", out var block) || block.ValueKind != JsonValueKind.Object)
+        if (!root.TryGetProperty("bailout", out var block) || block.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
             return Default;
+        if (block.ValueKind != JsonValueKind.Object)
+            throw new DomainException(DomainErrorCode.InvalidArgument, "坊市云游散修托底配置（market.json -> bailout）必须为 JSON 对象。");
+
+        foreach (var prop in block.EnumerateObject())
+        {
+            if (!AllowedKeys.Contains(prop.Name))
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"坊市云游散修托底配置存在未知属性：{prop.Name}。");
+        }
 
         var settings = new MarketBailoutSettings(
-            Enabled: ReadBool(block, "enabled", true),
-            MinMajorRealmGap: ReadInt(block, "minMajorRealmGap", 2),
-            MainstreamRankIndex: ReadInt(block, "mainstreamRankIndex", 10),
-            MinPlayerLevel: ReadInt(block, "minPlayerLevel", 3),
-            BuyWaitMinutesMin: ReadInt(block, "buyWaitMinutesMin", 30),
-            BuyWaitMinutesMax: ReadInt(block, "buyWaitMinutesMax", 60),
-            SellWaitMinutesMin: ReadInt(block, "sellWaitMinutesMin", 60),
-            SellWaitMinutesMax: ReadInt(block, "sellWaitMinutesMax", 150),
-            RelistFastWaitSeconds: ReadInt(block, "relistFastWaitSeconds", 20),
-            OfferTtlHours: ReadInt(block, "offerTtlHours", 24),
-            SettleDelaySeconds: ReadInt(block, "settleDelaySeconds", 5),
-            MaxBuyPriceRatio: JsonRead.Number(block, "maxBuyPriceRatio", 1.45),
-            MaxCraftBuyPriceRatio: JsonRead.Number(block, "maxCraftBuyPriceRatio", 1.40),
-            MaxCraftRawCostMultiplier: JsonRead.Number(block, "maxCraftRawCostMultiplier", 2.10),
-            MinSellPriceRatio: JsonRead.Number(block, "minSellPriceRatio", 2.00),
-            MinCraftRawCostMultiplier: JsonRead.Number(block, "minCraftRawCostMultiplier", 2.30),
-            ReferencePriceBuyDiscount: JsonRead.Number(block, "referencePriceBuyDiscount", 0.90),
-            ReferencePriceSellPremium: JsonRead.Number(block, "referencePriceSellPremium", 1.10),
-            PriceJitterRatio: JsonRead.Number(block, "priceJitterRatio", 0.06),
-            ColdnessWindowHours: ReadInt(block, "coldnessWindowHours", 24),
-            ColdnessMaxTradesEquipment: ReadInt(block, "coldnessMaxTradesEquipment", 2),
-            ColdnessMaxTradesOther: ReadInt(block, "coldnessMaxTradesOther", 5),
-            MaxFillQtyEquipment: JsonRead.Number(block, "maxFillQtyEquipment", 1),
-            MaxFillQtyMaterial: JsonRead.Number(block, "maxFillQtyMaterial", 120),
-            MaxFillQtyConsumable: JsonRead.Number(block, "maxFillQtyConsumable", 30),
-            MaxFillNotionalPerOrder: JsonRead.Number(block, "maxFillNotionalPerOrder", 3000),
-            PlayerDailySellNotionalLimit: JsonRead.Number(block, "playerDailySellNotionalLimit", 8000),
-            PlayerDailyBuyNotionalLimit: JsonRead.Number(block, "playerDailyBuyNotionalLimit", 12000),
-            PlayerDailyBuyEquipmentLimit: ReadInt(block, "playerDailyBuyEquipmentLimit", 3),
-            GlobalDailyNetOutflowLimit: JsonRead.Number(block, "globalDailyNetOutflowLimit", 200000),
-            VirtualPoolMaxPerItem: JsonRead.Number(block, "virtualPoolMaxPerItem", 500),
-            ScanIntervalSeconds: ReadInt(block, "scanIntervalSeconds", 60));
+            Enabled: ReadStrictBool(block, "enabled", true),
+            MinMajorRealmGap: ReadStrictInt(block, "minMajorRealmGap", 2),
+            MainstreamRankIndex: ReadStrictInt(block, "mainstreamRankIndex", 10),
+            MinPlayerLevel: ReadStrictInt(block, "minPlayerLevel", 3),
+            BuyWaitMinutesMin: ReadStrictInt(block, "buyWaitMinutesMin", 30),
+            BuyWaitMinutesMax: ReadStrictInt(block, "buyWaitMinutesMax", 60),
+            SellWaitMinutesMin: ReadStrictInt(block, "sellWaitMinutesMin", 60),
+            SellWaitMinutesMax: ReadStrictInt(block, "sellWaitMinutesMax", 150),
+            RelistFastWaitSeconds: ReadStrictInt(block, "relistFastWaitSeconds", 20),
+            OfferTtlHours: ReadStrictInt(block, "offerTtlHours", 24),
+            SettleDelaySeconds: ReadStrictInt(block, "settleDelaySeconds", 5),
+            MaxBuyPriceRatio: ReadStrictNumber(block, "maxBuyPriceRatio", 1.45),
+            MaxCraftBuyPriceRatio: ReadStrictNumber(block, "maxCraftBuyPriceRatio", 1.40),
+            MaxCraftRawCostMultiplier: ReadStrictNumber(block, "maxCraftRawCostMultiplier", 2.10),
+            MinSellPriceRatio: ReadStrictNumber(block, "minSellPriceRatio", 2.00),
+            MinCraftRawCostMultiplier: ReadStrictNumber(block, "minCraftRawCostMultiplier", 2.30),
+            ReferencePriceBuyDiscount: ReadStrictNumber(block, "referencePriceBuyDiscount", 0.90),
+            ReferencePriceSellPremium: ReadStrictNumber(block, "referencePriceSellPremium", 1.10),
+            PriceJitterRatio: ReadStrictNumber(block, "priceJitterRatio", 0.06),
+            ColdnessWindowHours: ReadStrictInt(block, "coldnessWindowHours", 24),
+            ColdnessMaxTradesEquipment: ReadStrictInt(block, "coldnessMaxTradesEquipment", 2),
+            ColdnessMaxTradesOther: ReadStrictInt(block, "coldnessMaxTradesOther", 5),
+            MaxFillQtyEquipment: ReadStrictNumber(block, "maxFillQtyEquipment", 1),
+            MaxFillQtyMaterial: ReadStrictNumber(block, "maxFillQtyMaterial", 120),
+            MaxFillQtyConsumable: ReadStrictNumber(block, "maxFillQtyConsumable", 30),
+            MaxFillNotionalPerOrder: ReadStrictNumber(block, "maxFillNotionalPerOrder", 3000),
+            PlayerDailySellNotionalLimit: ReadStrictNumber(block, "playerDailySellNotionalLimit", 8000),
+            PlayerDailyBuyNotionalLimit: ReadStrictNumber(block, "playerDailyBuyNotionalLimit", 12000),
+            PlayerDailyBuyEquipmentLimit: ReadStrictInt(block, "playerDailyBuyEquipmentLimit", 3),
+            GlobalDailyNetOutflowLimit: ReadStrictNumber(block, "globalDailyNetOutflowLimit", 200000),
+            VirtualPoolMaxPerItem: ReadStrictNumber(block, "virtualPoolMaxPerItem", 500),
+            ScanIntervalSeconds: ReadStrictInt(block, "scanIntervalSeconds", 60));
 
         if (settings.MinMajorRealmGap < 1 || settings.MinMajorRealmGap > 10
             || settings.MainstreamRankIndex < 1
@@ -149,10 +173,32 @@ public sealed record MarketBailoutSettings(
             ? value
             : fallback;
 
-    internal static bool ReadBool(JsonElement element, string propertyName, bool fallback) =>
-        element.TryGetProperty(propertyName, out var prop) && prop.ValueKind is JsonValueKind.True or JsonValueKind.False
-            ? prop.GetBoolean()
-            : fallback;
+    private static int ReadStrictInt(JsonElement element, string propertyName, int fallback)
+    {
+        if (!element.TryGetProperty(propertyName, out var prop) || prop.ValueKind == JsonValueKind.Undefined)
+            return fallback;
+        if (prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out var value))
+            return value;
+        throw new DomainException(DomainErrorCode.InvalidArgument, $"坊市云游散修托底配置 {propertyName} 必须为 32 位整数。");
+    }
+
+    private static bool ReadStrictBool(JsonElement element, string propertyName, bool fallback)
+    {
+        if (!element.TryGetProperty(propertyName, out var prop) || prop.ValueKind == JsonValueKind.Undefined)
+            return fallback;
+        if (prop.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            return prop.GetBoolean();
+        throw new DomainException(DomainErrorCode.InvalidArgument, $"坊市云游散修托底配置 {propertyName} 必须为布尔值。");
+    }
+
+    private static double ReadStrictNumber(JsonElement element, string propertyName, double fallback)
+    {
+        if (!element.TryGetProperty(propertyName, out var prop) || prop.ValueKind == JsonValueKind.Undefined)
+            return fallback;
+        if (prop.ValueKind == JsonValueKind.Number && prop.TryGetDouble(out var value) && double.IsFinite(value))
+            return value;
+        throw new DomainException(DomainErrorCode.InvalidArgument, $"坊市云游散修托底配置 {propertyName} 必须为有限数值。");
+    }
 }
 
 /// <summary>
@@ -263,13 +309,18 @@ public static class MarketBailoutRules
         }
         else
         {
-            // 装备品质校验：仅允许凡品/黄品/玄品基础过渡装，排除地品及以上稀有/追忆/天品特装（tier >= 4 或 rarity >= 4）。
+            // 装备品质与来源校验：仅允许凡品/黄品/玄品基础过渡装，排除地品及以上（quality/tier >= 4）、
+            // 带专属护符/特殊词条机制的首领/追忆特装，以及配方投入含稀有材料（tier >= 2）的稀有装备。
             if (gameData.RawEquipments.TryGetValue(assetId, out var rawEq))
             {
                 var eqTier = MarketBailoutSettings.ReadInt(rawEq, "tier", 1);
-                var eqRarity = MarketBailoutSettings.ReadInt(rawEq, "rarity", 1);
-                if (eqRarity >= 4 || eqTier >= 4) return false;
+                var eqQuality = MarketBailoutSettings.ReadInt(rawEq, "quality", MarketBailoutSettings.ReadInt(rawEq, "rarity", 1));
+                if (eqQuality >= 4 || eqTier >= 4) return false;
+                if (HasNonEmptyMarker(rawEq, "enhanceProtectionItems") || HasNonEmptyMarker(rawEq, "specialMechanics"))
+                    return false;
             }
+            if (HasRareRecipeInput(gameData, assetId, 0))
+                return false;
         }
 
         var vendorPrice = SecretArtRules.ResolveRecycleUnitPrice(gameData, assetId, 0);
@@ -347,9 +398,23 @@ public static class MarketBailoutRules
             sellCandidate = Math.Max(sellCandidate, refPriceSell * settings.ReferencePriceSellPremium);
         }
 
+        // 材料品类必须严格遵守 MarketRuntime 的 50 × SellPrice 挂单单价硬上限，防止传音报价在交割时触发超上限异常。
+        double? materialHardCap = null;
+        if (gameData.Items.TryGetValue(new ItemId(assetId), out var itemConfig)
+            && string.Equals(itemConfig.Category, "material", StringComparison.OrdinalIgnoreCase))
+        {
+            var basePrice = itemConfig.SellPrice > 0 ? itemConfig.SellPrice : 1.0;
+            materialHardCap = Math.Floor(basePrice * 50.0);
+            if (buyMaxPrice >= materialHardCap.Value)
+                buyMaxPrice = Math.Max(vendorPrice, Math.Floor(materialHardCap.Value / 1.25));
+            sellCandidate = Math.Min(sellCandidate, materialHardCap.Value);
+        }
+
         var scissorFloor = Math.Ceiling(buyMaxPrice * 1.20);
         var sellMinPrice = Math.Max(Math.Ceiling(sellCandidate), scissorFloor);
         if (sellMinPrice <= buyMaxPrice) sellMinPrice = buyMaxPrice + Math.Max(1.0, Math.Ceiling(buyMaxPrice * 0.20));
+        if (materialHardCap is { } cap && sellMinPrice > cap)
+            return null;
 
         return new MarketBailoutQuote(vendorPrice, rawMaterialCost, buyMaxPrice, sellMinPrice);
     }
@@ -520,6 +585,52 @@ public static class MarketBailoutRules
             totalCost += unitCost * perOutput;
         }
         return totalCost > 0 ? totalCost : null;
+    }
+
+    private static bool HasNonEmptyMarker(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var prop)) return false;
+        return prop.ValueKind switch
+        {
+            JsonValueKind.Array => prop.GetArrayLength() > 0,
+            JsonValueKind.Object => prop.EnumerateObject().Any(),
+            _ => false
+        };
+    }
+
+    private static bool HasRareRecipeInput(GameDataCatalog gameData, string equipmentId, int depth)
+    {
+        if (depth > MaxRecipeDepth) return false;
+        var recipe = gameData.Actions.All.FirstOrDefault(action =>
+            action.Kind == ActionKind.Alchemy
+            && action.Inputs.Count > 0
+            && action.Yields.Any(yield =>
+                yield.Kind == ActionYieldKind.Item
+                && yield.Item is { } product
+                && string.Equals(product.Value, equipmentId, StringComparison.Ordinal)));
+        if (recipe is null) return false;
+
+        foreach (var (inputId, _) in recipe.Inputs)
+        {
+            if (string.Equals(inputId.Value, equipmentId, StringComparison.Ordinal))
+                continue;
+            if (inputId.Value.StartsWith("equipment.", StringComparison.Ordinal))
+            {
+                if (gameData.RawEquipments.TryGetValue(inputId.Value, out var nestedEq))
+                {
+                    var eqQuality = MarketBailoutSettings.ReadInt(nestedEq, "quality", MarketBailoutSettings.ReadInt(nestedEq, "rarity", 1));
+                    if (eqQuality >= 4 || HasNonEmptyMarker(nestedEq, "enhanceProtectionItems") || HasNonEmptyMarker(nestedEq, "specialMechanics"))
+                        return true;
+                }
+                if (HasRareRecipeInput(gameData, inputId.Value, depth + 1))
+                    return true;
+            }
+            else if (gameData.Items.TryGetValue(inputId, out var mat) && mat.Tier >= 2)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static double DeterministicUnitDouble(string seedText)

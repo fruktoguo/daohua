@@ -23,12 +23,11 @@ public static class ManualPricingRules
     /// <summary>计算指定等级与品阶的功法残卷标准回收价（灵石）。</summary>
     public static double ComputeFragmentSellPrice(int level, int tier)
     {
-        var clampedLevel = Math.Max(1, level);
-        var clampedTier = Math.Max(1, tier);
-        var raw = FragmentBaseSellPrice
-            * (1.0 + LevelLinearSlope * (clampedLevel - 1))
-            * Math.Pow(TierExponentialBase, clampedTier - 1);
-        return RoundNice(raw);
+        var clampedLevel = Math.Clamp(level, 1, 1000);
+        var clampedTier = Math.Clamp(tier, 1, 30);
+        // 100 × (1 + 0.05 × (L - 1)) === 100 + 5 × (L - 1)，使用十进制精确幂消除 IEEE-754 0.05 二进制中点下漂。
+        var raw = (100m + 5m * (clampedLevel - 1)) * PowOnePointFive(clampedTier - 1);
+        return (double)RoundNiceDecimal(raw);
     }
 
     /// <summary>计算指定等级与品阶的完整功法秘籍标准回收价（灵石，严格为残卷的 20 倍）。</summary>
@@ -37,15 +36,30 @@ public static class ManualPricingRules
 
     /// <summary>
     /// 美化取整：&lt; 100 按 5 的倍数、100~999 按 10 的倍数、1,000~9,999 按 50 的倍数、&gt;= 10,000 按 100 的倍数。
-    /// 使用远离零四舍五入，确保 C# 与前端/脚本计算逐位一致。
+    /// 使用十进制远离零四舍五入，确保 C# 与前端/脚本计算逐位一致。
     /// </summary>
     public static double RoundNice(double value)
     {
         if (!double.IsFinite(value) || value <= 0) return 0;
-        var step = value < 100.0 ? 5.0
-            : value < 1000.0 ? 10.0
-            : value < 10000.0 ? 50.0
-            : 100.0;
-        return Math.Round(value / step, MidpointRounding.AwayFromZero) * step;
+        if (value >= (double)(decimal.MaxValue / 100m))
+            return Math.Round(value / 100.0, MidpointRounding.AwayFromZero) * 100.0;
+        return (double)RoundNiceDecimal((decimal)value);
+    }
+
+    private static decimal RoundNiceDecimal(decimal value)
+    {
+        if (value <= 0m) return 0m;
+        var step = value < 100m ? 5m
+            : value < 1000m ? 10m
+            : value < 10000m ? 50m
+            : 100m;
+        return decimal.Round(value / step, 0, MidpointRounding.AwayFromZero) * step;
+    }
+
+    private static decimal PowOnePointFive(int exponent)
+    {
+        var result = 1m;
+        for (var i = 0; i < exponent; i++) result *= 1.5m;
+        return result;
     }
 }

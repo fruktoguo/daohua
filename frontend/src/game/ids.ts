@@ -1214,6 +1214,11 @@ export function getItemReferencePrice(
     return defaultDef.sellPrice
   }
 
+  const manualFallback = computeManualFallbackSellPrice(itemId)
+  if (manualFallback > 0) {
+    return manualFallback
+  }
+
   return 0
 }
 
@@ -1252,6 +1257,11 @@ export function resolveInventoryItemUnitPrice(
   const defaultDef = resolveDefaultItemDefinition(itemId)
   if (defaultDef?.sellPrice && defaultDef.sellPrice > 0) {
     return defaultDef.sellPrice
+  }
+
+  const manualFallback = computeManualFallbackSellPrice(itemId)
+  if (manualFallback > 0) {
+    return manualFallback
   }
 
   return 0
@@ -2418,6 +2428,34 @@ const DEFAULT_EQUIPMENT_DEFINITIONS: Record<string, Partial<CombatEquipmentDefin
     baseStatRatios: { spellAttack: 0.16 },
     flatStats: { criticalChance: 7, manapointRegen: 3.5 },
   },
+}
+
+const RARITY_TO_MANUAL_TIER: Readonly<Record<ItemRarity, number>> = {
+  mundane: 1,
+  yellow: 2,
+  mystic: 3,
+  earth: 4,
+  heaven: 5,
+  spirit: 6,
+  saint: 7,
+  emperor: 8,
+}
+
+/**
+ * 按通用功法回收价公式（Domain.Market.ManualPricingRules）推导静态兜底售价：
+ * 仅当服务端完整物品目录尚未就绪时作为零硬编码公式回退，与 C# 十进制远离零取整逐位一致。
+ */
+export function computeManualFallbackSellPrice(itemId: string): number {
+  const isTome = itemId.startsWith('item.tome.')
+  const isFragment = !isTome && itemId.startsWith('item.fragment.')
+  if (!isTome && !isFragment) return 0
+  const meta = ITEM_META_CORES[itemId]
+  const clampedLevel = Math.min(1000, Math.max(1, Math.floor(meta?.level ?? 1)))
+  const clampedTier = Math.min(30, Math.max(1, meta ? (RARITY_TO_MANUAL_TIER[meta.rarity] ?? 1) : 1))
+  const raw = (100 + 5 * (clampedLevel - 1)) * (1.5 ** (clampedTier - 1))
+  const step = raw < 100 ? 5 : raw < 1000 ? 10 : raw < 10000 ? 50 : 100
+  const fragPrice = Math.floor(raw / step + 0.5) * step
+  return isTome ? fragPrice * 20 : fragPrice
 }
 
 /**

@@ -997,7 +997,11 @@ export class GameClient {
           } else if (authoritative) {
             throw new Error('命令回执快照形态无效。')
           }
-          if (result.message) useGameStore.getState().setNotice(result.message)
+          if (result.code === 'OFFER_SETTLING') {
+            useGameStore.getState().setNotice(getT()('market.npcOffer.cancelBlockedTitle'))
+          } else if (result.message) {
+            useGameStore.getState().setNotice(result.message)
+          }
           // 迟到的明确回执仍结清原请求；不能依赖已超时的弹窗回调。
           if (result.code !== 'AWAKENING_SETTLEMENT_UNKNOWN' && finishPendingAwakening(sourcePlayerId, result.requestId)
             && result.code === 'AWAKENING_CATALOG_CHANGED') void refreshTraitCatalog()

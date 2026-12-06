@@ -111,3 +111,40 @@ export function countActiveNpcOffers(orders: readonly Pick<MarketOrder, 'npcOffe
   }
   return count
 }
+
+/**
+ * 对账本地乐观议价覆盖与服务端轮询快照：
+ * 仅当本地刚切入 accepting 而服务端在途旧快照仍停留在 pending 时保留本地 accepting；
+ * 一旦服务端返回 null（已交割完成或已判定失效）或已同步为 accepting，立即释放本地覆盖，防止进度条与撤单锁死。
+ */
+export function reconcileLocalNpcOffers(
+  prev: Readonly<Record<string, MarketNpcOffer | null>>,
+  orders: readonly Pick<MarketOrder, 'orderId' | 'npcOffer'>[],
+): Record<string, MarketNpcOffer | null> {
+  const prevKeys = Object.keys(prev)
+  if (prevKeys.length === 0) return prev as Record<string, MarketNpcOffer | null>
+  const next: Record<string, MarketNpcOffer | null> = {}
+  for (const order of orders) {
+    if (!(order.orderId in prev)) continue
+    const local = prev[order.orderId]
+    const remote = order.npcOffer ?? null
+    if (local !== null && local.status === 'accepting' && remote !== null && remote.status === 'pending') {
+      next[order.orderId] = local
+    }
+  }
+  const nextKeys = Object.keys(next)
+  if (nextKeys.length === prevKeys.length && nextKeys.every(key => next[key] === prev[key])) {
+    return prev as Record<string, MarketNpcOffer | null>
+  }
+  return next
+}
+
+/** 合并本地乐观议价覆盖后的订单议价视图（用于即时刷新全局导航红点计数）。 */
+export function resolveEffectiveNpcOffers(
+  orders: readonly Pick<MarketOrder, 'orderId' | 'npcOffer'>[],
+  localOffers: Readonly<Record<string, MarketNpcOffer | null>>,
+): Array<{ npcOffer: MarketNpcOffer | null }> {
+  return orders.map(order => ({
+    npcOffer: order.orderId in localOffers ? localOffers[order.orderId] : (order.npcOffer ?? null),
+  }))
+}
