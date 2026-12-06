@@ -10,6 +10,18 @@ import { getT } from '../i18n'
 import { linggenTechniqueSpeedRatio } from './linggenCalculations'
 import { hasActiveSustainedEffect } from './sustainedConsumables'
 
+/**
+ * 解析修炼行动的灵石注灵消耗系数（总纲 §6.4.3）：
+ * 与服务端 PlayerAggregate.ResolveCultivationSpiritStoneScale 完全同源，按等阶翻倍 2^(Tier-1)
+ * （T1 凡俗 1×、T2 练气 2×、T3 筑基 4×、T4 金丹 8×……）。
+ */
+export function resolveCultivationSpiritStoneScale(level?: number | null): number {
+  const lv = typeof level === 'number' && Number.isFinite(level) ? Math.floor(level) : 1
+  if (lv < 18) return 1
+  const tier = lv >= 127 ? 12 : Math.min(11, 2 + Math.floor((lv - 18) / 12))
+  return 1 << (tier - 1)
+}
+
 /** 非物品、非增益的资源类收益类别（修为/灵力/气血） */
 export type ResourceYieldKind = 'mana' | 'hitpoints' | 'experience'
 
@@ -416,8 +428,8 @@ export function calculateActionYieldPreview({
     cultivationDetail = { isPendingBreakthrough }
   }
   // 修炼灵石注灵加速（总纲 §6.4.3）：仅放大修为与灵力基础值，重算后续乘区；六维经验定额不受影响
-  // 二级修炼（Lv.18 炼精化气）灵石消耗翻倍（2 / 20 / 200）
-  const stoneScale = (action.level ?? 1) >= 18 ? 2 : 1
+  // 按等阶翻倍 2^(Tier-1)：T1=1×、T2=2×、T3=4×、T4=8×……
+  const stoneScale = resolveCultivationSpiritStoneScale(action.level)
   const spiritStoneCost = ((action.id === 'cultivation.draw-qi' || action.type === 'cultivation') && parameters?.spiritStone)
     ? parameters.spiritStone
     : 0

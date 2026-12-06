@@ -332,6 +332,16 @@ test('resolveActionRarity: 技艺、历练行动与品阶等级严格对齐，18
   assert.equal(resolveActionLevel(lianjing, items, equipment, encounters), 18)
   assert.equal(resolveActionRarity(lianjing, items, equipment, encounters), 'yellow')
 
+  const zhenyuan = actions.find(a => a.id === 'cultivation.zhenyuan-huaye')
+  assert.ok(zhenyuan)
+  assert.equal(resolveActionLevel(zhenyuan, items, equipment, encounters), 30)
+  assert.equal(resolveActionRarity(zhenyuan, items, equipment, encounters), 'mystic')
+
+  const jiuzhuan = actions.find(a => a.id === 'cultivation.jiuzhuan-ningdan')
+  assert.ok(jiuzhuan)
+  assert.equal(resolveActionLevel(jiuzhuan, items, equipment, encounters), 42)
+  assert.equal(resolveActionRarity(jiuzhuan, items, equipment, encounters), 'earth')
+
   // 5. 炼器打造：T2装备打造一律对应黄阶（yellow）
   const pogang = actions.find(a => a.id === 'forge.pogang-sword')
   assert.ok(pogang)

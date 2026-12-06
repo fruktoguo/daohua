@@ -1486,6 +1486,22 @@ public sealed partial class PlayerAggregate
     }
 
     /// <summary>
+    /// 直接授予角色底蕴（如储物袋直接服用筑基丹）：仅增加 <see cref="PlayerProgressionState.Foundation"/>，
+    /// 不增加本层修为或生平累计修为，不触发底蕴加速转化，完成后标记 Progression 分段脏。
+    /// </summary>
+    /// <param name="amount">本次授予的正数底蕴量。</param>
+    public void GrantFoundation(double amount)
+    {
+        if (!double.IsFinite(amount) || amount <= 0d)
+            throw new DomainException(DomainErrorCode.InvalidArgument, "底蕴授予数值无效。");
+        var nextFoundation = Progression.Foundation + amount;
+        if (!double.IsFinite(nextFoundation))
+            throw new DomainException(DomainErrorCode.InvariantViolation, "底蕴授予结果溢出。");
+        Progression.Foundation = nextFoundation;
+        Touch(PlayerSectionKind.Progression);
+    }
+
+    /// <summary>
     /// 检测当前行动队列中的修炼类型行动，若当前境界已解锁更高阶的修炼行动，则平滑升级至最高可用等级。
     /// </summary>
     public bool TryUpgradeCultivationActions(ActionCatalog catalog)
@@ -1539,10 +1555,16 @@ public sealed partial class PlayerAggregate
     }
 
     /// <summary>
-    /// 解析修炼行动的灵石注灵消耗系数（一级凡俗 1x，二级炼气 2x）。
+    /// 解析修炼行动的灵石注灵消耗系数（按等阶翻倍 2^(Tier-1)：T1 凡俗 1×、T2 练气 2×、T3 筑基 4×、T4 金丹 8×……）。
+    /// 等阶边界与总纲 §3.1.2 / BaseAttributeCatalog.TierAt 一致（Lv.1/18/30/42/…/126/127）。
     /// </summary>
     public static int ResolveCultivationSpiritStoneScale(ActionDefinition? definition)
-        => (definition?.Level is { } lvl && lvl >= 18) ? 2 : 1;
+    {
+        var level = definition?.Level ?? 1;
+        if (level < 18) return 1;
+        var tier = level >= 127 ? 12 : Math.Min(11, 2 + (level - 18) / 12);
+        return 1 << (tier - 1);
+    }
 
     /// <summary>
     /// 传送到或移动至指定世界地图节点及坐标。

@@ -22,10 +22,11 @@ public sealed class CultivationProgressionTests
         Assert.Equal("炼精化气", action.Name);
         Assert.Equal(10, action.DurationSeconds);
 
-        // 验证 18 级基准产出由 percentage 自动派生为 18 级对应数值
-        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.Experience && y.Amount >= 100);
-        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.Mana && y.Amount >= 100);
-        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.RootExp && y.Amount >= 50);
+        // 验证 18 级取整产出：修为 130、灵力 100、经脉/根骨各 65
+        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.Experience && y.Amount == 130);
+        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.Mana && y.Amount == 100);
+        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.RootExp && y.Aspect == CoreAspectKind.Meridians && y.Amount == 65);
+        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.RootExp && y.Aspect == CoreAspectKind.Bone && y.Amount == 65);
     }
 
     [Fact]
@@ -44,6 +45,44 @@ public sealed class CultivationProgressionTests
         Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.Experience && y.Amount == 30);
         Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.Mana && y.Amount == 40);
         Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.RootExp && y.Amount == 15);
+    }
+
+    [Fact]
+    public void ZhenyuanHuayeDefinitionExistsInCatalog()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        Assert.True(catalog.Actions.Contains(new ActionId("cultivation.zhenyuan-huaye")));
+
+        var action = catalog.Actions.Get(new ActionId("cultivation.zhenyuan-huaye"));
+        Assert.Equal(ActionKind.Cultivation, action.Kind);
+        Assert.Equal(30, action.Level);
+        Assert.Equal("真元化液", action.Name);
+        Assert.Equal(10, action.DurationSeconds);
+
+        // 验证 30 级取整产出：修为 600、灵力 500、经脉/根骨各 300
+        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.Experience && y.Amount == 600);
+        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.Mana && y.Amount == 500);
+        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.RootExp && y.Aspect == CoreAspectKind.Meridians && y.Amount == 300);
+        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.RootExp && y.Aspect == CoreAspectKind.Bone && y.Amount == 300);
+    }
+
+    [Fact]
+    public void JiuzhuanNingdanDefinitionExistsInCatalog()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        Assert.True(catalog.Actions.Contains(new ActionId("cultivation.jiuzhuan-ningdan")));
+
+        var action = catalog.Actions.Get(new ActionId("cultivation.jiuzhuan-ningdan"));
+        Assert.Equal(ActionKind.Cultivation, action.Kind);
+        Assert.Equal(42, action.Level);
+        Assert.Equal("九转凝丹", action.Name);
+        Assert.Equal(10, action.DurationSeconds);
+
+        // 验证 42 级取整产出：修为 2000、灵力 1500、经脉/根骨各 1000
+        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.Experience && y.Amount == 2000);
+        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.Mana && y.Amount == 1500);
+        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.RootExp && y.Aspect == CoreAspectKind.Meridians && y.Amount == 1000);
+        Assert.Contains(action.Yields, y => y.Kind == ActionYieldKind.RootExp && y.Aspect == CoreAspectKind.Bone && y.Amount == 1000);
     }
 
     [Fact]
@@ -71,9 +110,25 @@ public sealed class CultivationProgressionTests
         Assert.NotNull(lv18);
         Assert.Equal("cultivation.lianjing-huaqi", lv18.Id.Value);
 
+        var lv29 = PlayerAggregate.ResolveHighestAvailableCultivation(catalog.Actions, 29);
+        Assert.NotNull(lv29);
+        Assert.Equal("cultivation.lianjing-huaqi", lv29.Id.Value);
+
         var lv30 = PlayerAggregate.ResolveHighestAvailableCultivation(catalog.Actions, 30);
         Assert.NotNull(lv30);
-        Assert.Equal("cultivation.lianjing-huaqi", lv30.Id.Value);
+        Assert.Equal("cultivation.zhenyuan-huaye", lv30.Id.Value);
+
+        var lv41 = PlayerAggregate.ResolveHighestAvailableCultivation(catalog.Actions, 41);
+        Assert.NotNull(lv41);
+        Assert.Equal("cultivation.zhenyuan-huaye", lv41.Id.Value);
+
+        var lv42 = PlayerAggregate.ResolveHighestAvailableCultivation(catalog.Actions, 42);
+        Assert.NotNull(lv42);
+        Assert.Equal("cultivation.jiuzhuan-ningdan", lv42.Id.Value);
+
+        var lv54 = PlayerAggregate.ResolveHighestAvailableCultivation(catalog.Actions, 54);
+        Assert.NotNull(lv54);
+        Assert.Equal("cultivation.jiuzhuan-ningdan", lv54.Id.Value);
     }
 
     [Fact]
@@ -125,16 +180,54 @@ public sealed class CultivationProgressionTests
     }
 
     [Fact]
-    public void SpiritStoneScale_Tier1VersusTier2()
+    public void SpiritStoneScale_ScalesByTierPowerOfTwo()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         var drawQi = catalog.Actions.Get(new ActionId("cultivation.draw-qi"));
         var ningqi = catalog.Actions.Get(new ActionId("cultivation.ningqi-guiyuan"));
         var lianjing = catalog.Actions.Get(new ActionId("cultivation.lianjing-huaqi"));
+        var zhenyuan = catalog.Actions.Get(new ActionId("cultivation.zhenyuan-huaye"));
+        var jiuzhuan = catalog.Actions.Get(new ActionId("cultivation.jiuzhuan-ningdan"));
 
         Assert.Equal(1, PlayerAggregate.ResolveCultivationSpiritStoneScale(drawQi));
         Assert.Equal(1, PlayerAggregate.ResolveCultivationSpiritStoneScale(ningqi));
         Assert.Equal(2, PlayerAggregate.ResolveCultivationSpiritStoneScale(lianjing));
+        Assert.Equal(4, PlayerAggregate.ResolveCultivationSpiritStoneScale(zhenyuan));
+        Assert.Equal(8, PlayerAggregate.ResolveCultivationSpiritStoneScale(jiuzhuan));
+
+        // 验证与 BaseAttributeCatalog.TierAt 全 12 等阶锚点一致
+        Assert.Equal(16, PlayerAggregate.ResolveCultivationSpiritStoneScale(drawQi with { Level = 54 }));
+        Assert.Equal(1024, PlayerAggregate.ResolveCultivationSpiritStoneScale(drawQi with { Level = 126 }));
+        Assert.Equal(2048, PlayerAggregate.ResolveCultivationSpiritStoneScale(drawQi with { Level = 127 }));
+    }
+
+    [Fact]
+    public void CultivationSpiritStoneTier3AndTier4Execution()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var stone = new ItemId(EnhancementRules.SpiritStoneItemId);
+
+        // Lv.30 真元化液：T3 系数 4×，中档 40 灵石享受 2.0×（600 × 2 = 1200）
+        var p30 = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "筑基修士", Baseline, catalog.Fingerprint);
+        p30.Progression.RealmLevel = 30;
+        var w30 = new AssetWallet(p30.PlayerId);
+        w30.Apply(new AssetDelta(p30.PlayerId, new AssetKey(stone), 1000, "test"));
+        p30.Enqueue(new ActionIntent(new ActionId("cultivation.zhenyuan-huaye"), 1, Parameters: new Dictionary<string, double> { ["spiritStone"] = 40 }), Baseline, catalog.Actions);
+        var r30 = SimulationEngine.AdvanceTo(p30, Baseline.AddSeconds(10.2), catalog, w30);
+        r30.AssetDeltas.ToList().ForEach(w30.Apply);
+        Assert.Equal(960, w30.Get(new AssetKey(stone)));
+        Assert.Equal(1200, p30.Progression.Experience);
+
+        // Lv.42 九转凝丹：T4 系数 8×，中档 80 灵石享受 2.0×（2000 × 2 = 4000）
+        var p42 = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "金丹修士", Baseline, catalog.Fingerprint);
+        p42.Progression.RealmLevel = 42;
+        var w42 = new AssetWallet(p42.PlayerId);
+        w42.Apply(new AssetDelta(p42.PlayerId, new AssetKey(stone), 1000, "test"));
+        p42.Enqueue(new ActionIntent(new ActionId("cultivation.jiuzhuan-ningdan"), 1, Parameters: new Dictionary<string, double> { ["spiritStone"] = 80 }), Baseline, catalog.Actions);
+        var r42 = SimulationEngine.AdvanceTo(p42, Baseline.AddSeconds(10.2), catalog, w42);
+        r42.AssetDeltas.ToList().ForEach(w42.Apply);
+        Assert.Equal(920, w42.Get(new AssetKey(stone)));
+        Assert.Equal(4000, p42.Progression.Experience);
     }
 
     [Fact]
@@ -161,7 +254,7 @@ public sealed class CultivationProgressionTests
         // 验证扣减了 20 灵石（剩余 980）
         Assert.Equal(980, wallet.Get(new AssetKey(stone)));
 
-        // 验证产出：18 级基准 133 * 2.0 = 266 修为
-        Assert.Equal(266, player.Progression.Experience);
+        // 验证产出：18 级取整基准 130 * 2.0 = 260 修为
+        Assert.Equal(260, player.Progression.Experience);
     }
 }

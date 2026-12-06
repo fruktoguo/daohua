@@ -22,26 +22,42 @@ const ACTION_DEFINITION_CORES: readonly ActionDefinitionCore[] = [
   // 修炼
   {
     id: 'cultivation.draw-qi', type: 'cultivation', durationSeconds: 10, yields: [
-      { kind: 'experience', per: 'repeat', amount: 10, percentage: 100 },
+      { kind: 'experience', per: 'repeat', amount: 10 },
       { kind: 'mana', per: 'repeat', amount: 10 },
-      { kind: 'rootexp', per: 'repeat', amount: 5, percentage: 50, aspect: 'meridians' },
-      { kind: 'rootexp', per: 'repeat', amount: 5, percentage: 50, aspect: 'bone' },
+      { kind: 'rootexp', per: 'repeat', amount: 5, aspect: 'meridians' },
+      { kind: 'rootexp', per: 'repeat', amount: 5, aspect: 'bone' },
     ],
   },
   {
     id: 'cultivation.ningqi-guiyuan', type: 'cultivation', level: 9, durationSeconds: 10, yields: [
-      { kind: 'experience', per: 'repeat', amount: 30, percentage: 100 },
+      { kind: 'experience', per: 'repeat', amount: 30 },
       { kind: 'mana', per: 'repeat', amount: 40 },
-      { kind: 'rootexp', per: 'repeat', amount: 15, percentage: 50, aspect: 'meridians' },
-      { kind: 'rootexp', per: 'repeat', amount: 15, percentage: 50, aspect: 'bone' },
+      { kind: 'rootexp', per: 'repeat', amount: 15, aspect: 'meridians' },
+      { kind: 'rootexp', per: 'repeat', amount: 15, aspect: 'bone' },
     ],
   },
   {
     id: 'cultivation.lianjing-huaqi', type: 'cultivation', level: 18, durationSeconds: 10, yields: [
-      { kind: 'experience', per: 'repeat', amount: 133, percentage: 100 },
+      { kind: 'experience', per: 'repeat', amount: 130 },
       { kind: 'mana', per: 'repeat', amount: 100 },
-      { kind: 'rootexp', per: 'repeat', amount: 67, percentage: 50, aspect: 'meridians' },
-      { kind: 'rootexp', per: 'repeat', amount: 67, percentage: 50, aspect: 'bone' },
+      { kind: 'rootexp', per: 'repeat', amount: 65, aspect: 'meridians' },
+      { kind: 'rootexp', per: 'repeat', amount: 65, aspect: 'bone' },
+    ],
+  },
+  {
+    id: 'cultivation.zhenyuan-huaye', type: 'cultivation', level: 30, durationSeconds: 10, yields: [
+      { kind: 'experience', per: 'repeat', amount: 600 },
+      { kind: 'mana', per: 'repeat', amount: 500 },
+      { kind: 'rootexp', per: 'repeat', amount: 300, aspect: 'meridians' },
+      { kind: 'rootexp', per: 'repeat', amount: 300, aspect: 'bone' },
+    ],
+  },
+  {
+    id: 'cultivation.jiuzhuan-ningdan', type: 'cultivation', level: 42, durationSeconds: 10, yields: [
+      { kind: 'experience', per: 'repeat', amount: 2000 },
+      { kind: 'mana', per: 'repeat', amount: 1500 },
+      { kind: 'rootexp', per: 'repeat', amount: 1000, aspect: 'meridians' },
+      { kind: 'rootexp', per: 'repeat', amount: 1000, aspect: 'bone' },
     ],
   },
 
@@ -1975,7 +1991,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
   'item.zhuji-pill': {
     itemId: 'item.zhuji-pill',
     name: '筑基丹',
-    description: '丹蕴厚土，道基自坚。\n凝练根基时消耗 1 枚，本次凝练修为消耗降低 80%。',
+    description: '丹蕴厚土，道基自坚。\n直接使用每枚获得 500 万底蕴；凝练根基时消耗 1 枚，本次凝练修为消耗降低 80%。',
     kind: 'consumable',
     category: 'consumable',
     subCategory: 'pill',

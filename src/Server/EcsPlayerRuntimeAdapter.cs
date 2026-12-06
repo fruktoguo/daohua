@@ -1114,6 +1114,55 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             MonthlyCardStateChanged?.Invoke(playerId);
                             break;
                         }
+                        if (string.Equals(useItemId, GenjiRules.ZhujiPillItemId, StringComparison.Ordinal))
+                        {
+                            var pillKey = new ItemId(GenjiRules.ZhujiPillItemId);
+                            var ownedPills = wallet.Get(new AssetKey(pillKey));
+                            if (ownedPills + 1e-9 < useQuantity)
+                                return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "筑基丹数量不足。", before);
+
+                            var foundationGain = useQuantity * GenjiRules.ZhujiPillFoundationGrant;
+                            if (!double.IsFinite(foundationGain) || foundationGain <= 0d)
+                                return new PlayerCommandResult(false, "INVALID_PAYLOAD", "筑基丹使用数量无效。", before);
+
+                            touched = ecs.MutatePlayer(playerId, aggregate => aggregate.GrantFoundation(foundationGain));
+                            var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
+                            var useReceipt = CreateReceipt(playerId, requestId, command, payloadHash, mutated.StateVersion);
+                            try
+                            {
+                                await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
+                                    new EconomyTransactionRequest(
+                                        requestId, $"item-use:{playerId:D}:{requestId:D}", command, playerId,
+                                        [new Server.Clean.AssetDelta(playerId, GenjiRules.ZhujiPillItemId, string.Empty, -useQuantity)],
+                                        DateTimeOffset.UtcNow,
+                                        JsonSerializer.SerializeToUtf8Bytes(new { itemId = GenjiRules.ZhujiPillItemId, quantity = useQuantity, foundationGain }),
+                                        PersistLedger: false),
+                                    useReceipt, cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (EconomyInsufficientBalanceException)
+                            {
+                                _walletReloadRequired[playerId] = 0;
+                                return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "筑基丹数量不足。", before);
+                            }
+                            receiptAlreadyCommitted = true;
+
+                            var gainText = foundationGain >= 100_000_000d
+                                ? $"{foundationGain / 100_000_000d:0.##} 亿"
+                                : $"{foundationGain / 10_000d:0.##} 万";
+                            customNotice = useQuantity == 1
+                                ? $"服用筑基丹成功，获得 {gainText} 底蕴。"
+                                : $"服用 {useQuantity} 枚筑基丹成功，获得 {gainText} 底蕴。";
+                            customData = new
+                            {
+                                zhujiPill = new
+                                {
+                                    itemId = GenjiRules.ZhujiPillItemId,
+                                    quantity = useQuantity,
+                                    foundationGain
+                                }
+                            };
+                            break;
+                        }
                         return new PlayerCommandResult(false, "UNSUPPORTED_ITEM", "该物品不可直接使用。", before);
                     }
                     case "progression.breakthrough":

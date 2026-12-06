@@ -73,6 +73,9 @@ public static class GenjiRules
     /// <summary>使用筑基丹后的本次凝练修为成本倍率（降低 80%，即按 20% 结算）。</summary>
     public const double ZhujiPillCostMultiplier = 0.20;
 
+    /// <summary>直接服用 1 枚筑基丹获得的固定底蕴点数（500 万底蕴，不直接增加本层修为）。</summary>
+    public const double ZhujiPillFoundationGrant = 5_000_000d;
+
     /// <summary>是否已到达可接触根基系统的境界（Lv.30 及以上）。</summary>
     public static bool IsGenjiRealm(int realmLevel) => realmLevel >= GenjiRealmLevel;
 

@@ -120,6 +120,29 @@ public sealed class GenjiRulesTests
     }
 
     [Fact]
+    public void GrantFoundationAddsFoundationOnlyWithoutMutatingExperience()
+    {
+        Assert.Equal(5_000_000d, GenjiRules.ZhujiPillFoundationGrant);
+
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "底蕴试炼", DateTimeOffset.UtcNow, Catalog.Fingerprint);
+        player.Progression.Experience = 1234d;
+        player.Progression.Foundation = 500d;
+        player.Progression.LifetimeExperience = 5678d;
+        var versionBefore = player.StateVersion;
+
+        player.GrantFoundation(GenjiRules.ZhujiPillFoundationGrant * 2);
+
+        Assert.Equal(500d + 10_000_000d, player.Progression.Foundation, 6);
+        Assert.Equal(1234d, player.Progression.Experience, 6);
+        Assert.Equal(5678d, player.Progression.LifetimeExperience, 6);
+        Assert.Equal(versionBefore + 1, player.StateVersion);
+
+        Assert.Throws<DomainException>(() => player.GrantFoundation(0d));
+        Assert.Throws<DomainException>(() => player.GrantFoundation(-100d));
+        Assert.Throws<DomainException>(() => player.GrantFoundation(double.NaN));
+    }
+
+    [Fact]
     public void CondenseAndBreakthrough_EnforcesUnlockFullExpSpendAnd99AttributeGate()
     {
         var realm = Catalog.RealmProgression!;

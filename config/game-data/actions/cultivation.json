@@ -9,7 +9,7 @@
       {
         "kind": "experience",
         "per": "repeat",
-        "percentage": 100
+        "amount": 10
       },
       {
         "kind": "mana",
@@ -19,13 +19,13 @@
       {
         "kind": "rootexp",
         "per": "repeat",
-        "percentage": 50,
+        "amount": 5,
         "aspect": "meridians"
       },
       {
         "kind": "rootexp",
         "per": "repeat",
-        "percentage": 50,
+        "amount": 5,
         "aspect": "bone"
       }
     ]
@@ -41,7 +41,7 @@
       {
         "kind": "experience",
         "per": "repeat",
-        "percentage": 100
+        "amount": 30
       },
       {
         "kind": "mana",
@@ -51,13 +51,13 @@
       {
         "kind": "rootexp",
         "per": "repeat",
-        "percentage": 50,
+        "amount": 15,
         "aspect": "meridians"
       },
       {
         "kind": "rootexp",
         "per": "repeat",
-        "percentage": 50,
+        "amount": 15,
         "aspect": "bone"
       }
     ]
@@ -73,7 +73,7 @@
       {
         "kind": "experience",
         "per": "repeat",
-        "percentage": 100
+        "amount": 130
       },
       {
         "kind": "mana",
@@ -83,13 +83,77 @@
       {
         "kind": "rootexp",
         "per": "repeat",
-        "percentage": 50,
+        "amount": 65,
         "aspect": "meridians"
       },
       {
         "kind": "rootexp",
         "per": "repeat",
-        "percentage": 50,
+        "amount": 65,
+        "aspect": "bone"
+      }
+    ]
+  },
+  {
+    "id": "cultivation.zhenyuan-huaye",
+    "name": "真元化液",
+    "description": "真元充盈气海，化气为液，润泽经脉以筑大道根基。",
+    "type": "cultivation",
+    "level": 30,
+    "durationSeconds": 10,
+    "yields": [
+      {
+        "kind": "experience",
+        "per": "repeat",
+        "amount": 600
+      },
+      {
+        "kind": "mana",
+        "per": "repeat",
+        "amount": 500
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "amount": 300,
+        "aspect": "meridians"
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "amount": 300,
+        "aspect": "bone"
+      }
+    ]
+  },
+  {
+    "id": "cultivation.jiuzhuan-ningdan",
+    "name": "九转凝丹",
+    "description": "灵液归聚丹田，九转周天吐纳温养丹胎，渐成混元金丹气象。",
+    "type": "cultivation",
+    "level": 42,
+    "durationSeconds": 10,
+    "yields": [
+      {
+        "kind": "experience",
+        "per": "repeat",
+        "amount": 2000
+      },
+      {
+        "kind": "mana",
+        "per": "repeat",
+        "amount": 1500
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "amount": 1000,
+        "aspect": "meridians"
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "amount": 1000,
         "aspect": "bone"
       }
     ]

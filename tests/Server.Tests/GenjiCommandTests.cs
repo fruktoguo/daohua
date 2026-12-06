@@ -157,6 +157,71 @@ public sealed class GenjiCommandTests
         Assert.Equal(cap30, rejected.Snapshot.State.Progression.Experience, 6);
     }
 
+    [Fact]
+    public async Task UseZhujiPillGrantsFoundationOnlyDebitsPillsAndReplaysIdempotently()
+    {
+        var playerId = Guid.NewGuid();
+        var economy = new RecordingEconomy();
+        await using var runtime = EcsRuntimeFactory.Create(
+            new FakeRepository(playerId, aggregate =>
+            {
+                aggregate.Progression.RealmLevel = 1;
+                aggregate.Progression.Experience = 120d;
+                aggregate.Progression.Foundation = 250_000d;
+                aggregate.Progression.LifetimeExperience = 120d;
+            }),
+            new PillAssets(playerId, 3),
+            economy,
+            Catalog,
+            TestSimulationClock.Fixed(Epoch),
+            Epoch);
+        await runtime.LoadAsync(playerId);
+
+        var requestId = Guid.NewGuid();
+        var payload = JsonSerializer.SerializeToElement(new { itemId = GenjiRules.ZhujiPillItemId, quantity = 3 });
+        var result = await runtime.ExecuteAsync(playerId, "item.use", payload, 0, requestId);
+
+        Assert.True(result.Success, $"{result.Code}: {result.Message}");
+        Assert.Equal(250_000d + GenjiRules.ZhujiPillFoundationGrant * 3, result.Snapshot.State.Progression.Foundation, 6);
+        Assert.Equal(120d, result.Snapshot.State.Progression.Experience, 6);
+        Assert.Equal(120d, result.Snapshot.State.Progression.LifetimeExperience, 6);
+        Assert.Equal(1, economy.CommitCount);
+        Assert.False(economy.LastRequest!.PersistLedger);
+        var delta = Assert.Single(economy.LastRequest.Deltas);
+        Assert.Equal(GenjiRules.ZhujiPillItemId, delta.AssetId);
+        Assert.Equal(-3d, delta.Delta);
+
+        var replay = await runtime.ExecuteAsync(playerId, "item.use", payload, 0, requestId);
+        Assert.True(replay.Success);
+        Assert.Equal(result.Snapshot.State.Progression.Foundation, replay.Snapshot.State.Progression.Foundation, 6);
+        Assert.Equal(1, economy.CommitCount);
+    }
+
+    [Fact]
+    public async Task UseZhujiPillWithInsufficientBalanceIsRejectedBeforeMutation()
+    {
+        var playerId = Guid.NewGuid();
+        var economy = new RecordingEconomy();
+        await using var runtime = EcsRuntimeFactory.Create(
+            new FakeRepository(playerId, aggregate =>
+            {
+                aggregate.Progression.Foundation = 1_000d;
+            }),
+            new PillAssets(playerId, 1),
+            economy,
+            Catalog,
+            TestSimulationClock.Fixed(Epoch),
+            Epoch);
+        await runtime.LoadAsync(playerId);
+
+        var payload = JsonSerializer.SerializeToElement(new { itemId = GenjiRules.ZhujiPillItemId, quantity = 2 });
+        var rejected = await runtime.ExecuteAsync(playerId, "item.use", payload, 0, Guid.NewGuid());
+        Assert.False(rejected.Success);
+        Assert.Equal("INSUFFICIENT_RESOURCE", rejected.Code);
+        Assert.Equal(1_000d, rejected.Snapshot.State.Progression.Foundation, 6);
+        Assert.Equal(0, economy.CommitCount);
+    }
+
     private sealed class FakeRepository : IPlayerStateRepository
     {
         private readonly PlayerStateBundle _bundle;
