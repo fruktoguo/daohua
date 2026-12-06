@@ -1124,6 +1124,74 @@ function deriveTriggerBuffIds(
   return buffs;
 }
 
+/**
+ * 技能动态灵力消耗美化取整（总纲 §7.7.2，与服务端 GameDataCatalog.RoundManaCost 逐位同构）：
+ * 0 以下归 0；(0, 5) 四舍五入取整；[5, 1000) 取 5 的倍数；1000 及以上严格保留 2 位有效数字、后面全 0。
+ */
+export function roundManaCost(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  if (value < 5) return Math.round(value);
+  if (value < 1000) return Math.round(value / 5) * 5;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(value)) - 1);
+  return Math.round(value / magnitude) * magnitude;
+}
+
+function resolveAbilityReferenceLevel(
+  abilityId: string,
+  ability: AbilityJson,
+  rawItems: Map<string, Record<string, unknown>>,
+  baseAttributes: BaseAttributeCatalog,
+): number {
+  const prefix = 'ability.';
+  if (abilityId.startsWith(prefix)) {
+    const tome = rawItems.get('item.tome.' + abilityId.slice(prefix.length));
+    if (tome) {
+      const tomeLevel = num(tome, 'level', 0);
+      if (tomeLevel > 0) return tomeLevel;
+    }
+  }
+  const ownLevel = typeof ability.level === 'number' && Number.isFinite(ability.level) ? ability.level : 0;
+  if (ownLevel > 0) return ownLevel;
+  const tier = typeof ability.tier === 'number' && Number.isFinite(ability.tier) ? Math.floor(ability.tier) : 1;
+  if (tier >= 1 && tier <= baseAttributes.anchors.length) {
+    return baseAttributes.anchors[tier - 1].level;
+  }
+  return 1;
+}
+
+function normalizeAbilities(
+  rawAbilities: Record<string, AbilityJson>,
+  expectedAttributes: BaseAttributeCatalog,
+  baseAttributes: BaseAttributeCatalog,
+  rawItems: Map<string, Record<string, unknown>>,
+): Map<string, AbilityJson> {
+  const result = new Map<string, AbilityJson>();
+  for (const [abilityId, raw] of Object.entries(rawAbilities)) {
+    if (!raw || typeof raw !== 'object') {
+      result.set(abilityId, raw);
+      continue;
+    }
+    if (raw.discipline === 'internal' || raw.manaCostFactor === undefined) {
+      result.set(abilityId, raw);
+      continue;
+    }
+    const factor = raw.manaCostFactor;
+    if (typeof factor !== 'number' || !Number.isFinite(factor) || factor < 0) {
+      throw new Error(`功法 ${abilityId} 的 manaCostFactor 必须为非负有限数。`);
+    }
+    const manaCost =
+      factor === 0
+        ? 0
+        : roundManaCost(
+            expectedAttributes.at(resolveAbilityReferenceLevel(abilityId, raw, rawItems, baseAttributes)).mp *
+              0.02 *
+              factor,
+          );
+    result.set(abilityId, { ...raw, manaCost });
+  }
+  return result;
+}
+
 export function buildGameDataCatalog(raw: CatalogJsonShape): GameDataCatalog {
   const baseAttributes = BaseAttributeCatalog.parse(raw.expectedConfig.baseAttributeAnchors);
   const rawBaseAttributes = BaseAttributeCatalog.parseRaw(raw.expectedConfig.baseAttributeAnchors);
@@ -1137,8 +1205,8 @@ export function buildGameDataCatalog(raw: CatalogJsonShape): GameDataCatalog {
     raw.expectedConfig.realmProgression.lifespanYearsByTier,
   );
 
-  const abilities = new Map<string, AbilityJson>(Object.entries(raw.abilities));
   const rawItems = new Map<string, Record<string, unknown>>(Object.entries(raw.rawItems));
+  const abilities = normalizeAbilities(raw.abilities, expectedAttributes, baseAttributes, rawItems);
   const items = new Map<string, ItemDefinition>();
   for (const [id, entry] of rawItems.entries()) {
     items.set(id, parseItem(entry, id));

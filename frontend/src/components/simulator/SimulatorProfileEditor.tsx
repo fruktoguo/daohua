@@ -521,7 +521,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                 </select>
               </label>
               {member.respawnPolicy === 2 && (
-                <label className="sim-stat-field">
+                <label className="sim-stat-field sim-stat-field--wide">
                   <span className="sim-stat-name">{t('combat.simulator.respawnTarget')}</span>
                   <select className="sim-select" disabled={disabled} value={member.respawnTargetPlayerId ?? ''}
                     onChange={e => patch({ respawnTargetPlayerId: e.target.value === '' ? null : e.target.value })}>
@@ -675,19 +675,21 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                         mode="insight"
                         isEquipped
                       />
-                      <label className="wasm-sim-inline-level">
-                        <span>{t('combat.simulator.traitLevelLabel')}</span>
-                        <input type="number" className="sim-input wasm-sim-level-input"
-                          min={1} max={MAX_TRAIT_LEVEL} disabled={disabled} value={level}
-                          onChange={e => {
-                            const v = integerOr(e.target.value, -1)
-                            if (v >= 1 && v <= MAX_TRAIT_LEVEL) updateTraitLevel(def.id, v)
-                          }} />
-                      </label>
-                      <button type="button" className="sim-equip-remove-btn" disabled={disabled}
-                        onClick={() => toggleTrait(def.id)} aria-label={t('combat.simulator.remove')}>
-                        ×
-                      </button>
+                      <div className="wasm-sim-trait-actions">
+                        <label className="wasm-sim-inline-level">
+                          <span>{t('combat.simulator.traitLevelLabel')}</span>
+                          <input type="number" className="sim-input wasm-sim-level-input"
+                            min={1} max={MAX_TRAIT_LEVEL} disabled={disabled} value={level}
+                            onChange={e => {
+                              const v = integerOr(e.target.value, -1)
+                              if (v >= 1 && v <= MAX_TRAIT_LEVEL) updateTraitLevel(def.id, v)
+                            }} />
+                        </label>
+                        <button type="button" className="sim-equip-remove-btn" disabled={disabled}
+                          onClick={() => toggleTrait(def.id)} aria-label={t('combat.simulator.remove')}>
+                          ×
+                        </button>
+                      </div>
                     </div>
                   )
                 })}

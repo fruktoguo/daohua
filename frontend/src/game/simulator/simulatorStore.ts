@@ -11,6 +11,9 @@ import type {
 /** 模拟器顶层页签（配置 / 结果） */
 export type SimulatorTopTab = 'config' | 'results'
 
+/** 手机端配置分页（阵容 / 推演） */
+export type SimulatorMobileConfigPane = 'party' | 'run'
+
 /** 成员配置二级页签（基础与特质 / 详细属性 / 装备 / 功法 / 消耗品） */
 export type SimulatorProfileSubTab =
   | 'profile'
@@ -45,6 +48,7 @@ function resolveUpdater<T>(next: Updater<T>, prev: T): T {
 export interface SimulatorSessionState {
   initialized: boolean
   activeTab: SimulatorTopTab
+  mobileConfigPane: SimulatorMobileConfigPane
   profileSubTab: SimulatorProfileSubTab
   selectedMemberIndex: number
   members: SimulatorProfileDto[]
@@ -67,6 +71,7 @@ export interface SimulatorSessionState {
 
   setInitialized: (initialized: boolean) => void
   setActiveTab: (activeTab: Updater<SimulatorTopTab>) => void
+  setMobileConfigPane: (pane: Updater<SimulatorMobileConfigPane>) => void
   setProfileSubTab: (subTab: Updater<SimulatorProfileSubTab>) => void
   setSelectedMemberIndex: (index: Updater<number>) => void
   setMembers: (members: Updater<SimulatorProfileDto[]>) => void
@@ -98,6 +103,7 @@ export interface SimulatorSessionState {
 export const useSimulatorStore = create<SimulatorSessionState>((set) => ({
   initialized: false,
   activeTab: 'config',
+  mobileConfigPane: 'party',
   profileSubTab: 'profile',
   selectedMemberIndex: 0,
   members: [],
@@ -120,6 +126,7 @@ export const useSimulatorStore = create<SimulatorSessionState>((set) => ({
 
   setInitialized: (initialized) => set({ initialized }),
   setActiveTab: (next) => set((s) => ({ activeTab: resolveUpdater(next, s.activeTab) })),
+  setMobileConfigPane: (next) => set((s) => ({ mobileConfigPane: resolveUpdater(next, s.mobileConfigPane) })),
   setProfileSubTab: (next) => set((s) => ({ profileSubTab: resolveUpdater(next, s.profileSubTab) })),
   setSelectedMemberIndex: (next) => set((s) => ({ selectedMemberIndex: resolveUpdater(next, s.selectedMemberIndex) })),
   setMembers: (next) => set((s) => ({ members: resolveUpdater(next, s.members) })),
@@ -143,6 +150,7 @@ export const useSimulatorStore = create<SimulatorSessionState>((set) => ({
     set({
       initialized: false,
       activeTab: 'config',
+      mobileConfigPane: 'party',
       profileSubTab: 'profile',
       selectedMemberIndex: 0,
       members: [],

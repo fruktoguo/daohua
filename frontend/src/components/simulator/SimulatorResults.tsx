@@ -779,7 +779,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                 {t('combat.simulator.seedTitle')}: {runSeed}
               </span>
             </div>
-            <div className="sim-data-table-wrap">
+            <div className="sim-data-table-wrap sim-compare-table-desktop">
               {isDungeonBatch ? (
                 <table className="sim-data-table sim-data-table--dense">
                   <thead>
@@ -960,6 +960,158 @@ export const SimulatorResults = memo(function SimulatorResults({
                   </tbody>
                 </table>
               )}
+            </div>
+
+            {/* 手机端对比卡片列表（≤ 640px 取代超宽横滚表） */}
+            <div className="sim-mobile-compare-list">
+              <div className="sim-mobile-sort-bar">
+                <label className="sim-mobile-sort-field">
+                  <span className="sim-mobile-sort-label">{t('combat.simulator.mobileSortBy')}</span>
+                  <select
+                    className="sim-select sim-select--compact"
+                    value={sortKey}
+                    onChange={e => {
+                      const nextKey = e.target.value as SortKey
+                      setSortKey(nextKey)
+                      if (nextKey !== 'default') {
+                        setSortDir(nextKey === 'deaths' || nextKey === 'avgRunTime' ? 'asc' : 'desc')
+                      }
+                    }}
+                  >
+                    <option value="default">{t('combat.simulator.mobileSortDefault')}</option>
+                    {isDungeonBatch ? (
+                      <>
+                        <option value="valuePerEnergy">{t('combat.simulator.compare.valuePerEnergy')}</option>
+                        <option value="expPerEnergy">{t('combat.simulator.compare.expPerEnergy')}</option>
+                        <option value="value">{t('combat.simulator.compare.valuePerHour')}</option>
+                        <option value="clearRate">{t('combat.simulator.compare.clearRate')}</option>
+                        <option value="avgRunTime">{t('combat.simulator.compare.avgRunTime')}</option>
+                        <option value="deaths">{t('combat.simulator.compare.wipesAndDeaths')}</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="value">{t('combat.simulator.compare.valuePerHour')}</option>
+                        <option value="exp">{t('combat.simulator.result.expPerHour')}</option>
+                        <option value="sixDim">{t('combat.simulator.compare.sixDimPerHour')}</option>
+                        <option value="repeats">{t('combat.simulator.result.repeatsPerHour')}</option>
+                        <option value="deaths">{t('combat.simulator.result.deaths')}</option>
+                      </>
+                    )}
+                  </select>
+                </label>
+                {sortKey !== 'default' && (
+                  <button
+                    type="button"
+                    className="sim-batch-btn sim-mobile-sort-dir-btn"
+                    onClick={() => setSortDir(prev => prev === 'desc' ? 'asc' : 'desc')}
+                  >
+                    {sortDir === 'desc' ? '▼' : '▲'}
+                  </button>
+                )}
+              </div>
+
+              <div className="sim-mobile-compare-cards">
+                {sortedRows.map(({ index, result, summary }) => {
+                  const isRev = champions?.bestRev.index === index && rows.length > 1
+                  const isExp = champions?.bestExp.index === index && rows.length > 1
+                  const diffMeta = isDungeonBatch ? getDungeonDifficultyMeta(result.difficulty) : null
+                  return (
+                    <button
+                      key={index}
+                      type="button"
+                      className="sim-mobile-compare-card"
+                      onClick={() => {
+                        setSelectedIndex(index)
+                        setGroupView('details')
+                      }}
+                    >
+                      <div className="sim-mobile-compare-head">
+                        <div className="sim-mobile-compare-title-row">
+                          <strong className="sim-mobile-compare-name">{targetTitle(result)}</strong>
+                          {isRev && <span className="sim-tag-champ champ-tag-rev">{t('combat.simulator.champTagRev')}</span>}
+                          {isExp && <span className="sim-tag-champ champ-tag-exp">{t('combat.simulator.champTagExp')}</span>}
+                        </div>
+                        <div className="sim-mobile-compare-head-right">
+                          <span className={`sim-difficulty-tag${diffMeta ? ` sim-dungeon-diff-tag is-tone-${diffMeta.styleTone}` : ''}`}>
+                            {resultDiffLabel(result)}
+                          </span>
+                          {isDungeonBatch && summary.energyCostPerRun > 0 && (
+                            <span className="sim-dungeon-cost-inline">
+                              {t('combat.simulator.dungeonCostBadge', { cost: summary.energyCostPerRun })}
+                            </span>
+                          )}
+                          <span className="sim-mobile-compare-arrow" aria-hidden="true">›</span>
+                        </div>
+                      </div>
+
+                      {isDungeonBatch ? (
+                        <div className="sim-mobile-compare-metrics">
+                          <div className="sim-mobile-metric">
+                            <span className="sim-mobile-metric-label">{t('combat.simulator.compare.valuePerEnergy')}</span>
+                            <span className="sim-mobile-metric-val text-gold">
+                              <UnitNumber value={summary.valuePerEnergy} maxDecimals={2} disableTooltip />
+                            </span>
+                          </div>
+                          <div className="sim-mobile-metric">
+                            <span className="sim-mobile-metric-label">{t('combat.simulator.compare.expPerEnergy')}</span>
+                            <span className="sim-mobile-metric-val text-cyan">
+                              <UnitNumber value={summary.expPerEnergy} maxDecimals={1} disableTooltip />
+                            </span>
+                          </div>
+                          <div className="sim-mobile-metric">
+                            <span className="sim-mobile-metric-label">{t('combat.simulator.compare.clearRate')}</span>
+                            <span className={`sim-mobile-metric-val ${summary.failedRuns > 0 ? (summary.clearedRuns > 0 ? 'text-gold' : 'text-crimson') : 'text-emerald'}`}>
+                              {Math.round(summary.clearRate * 100)}%
+                              <small className="sim-cell-sub-inline">({summary.clearedRuns}/{summary.completedRuns})</small>
+                            </span>
+                          </div>
+                          <div className="sim-mobile-metric">
+                            <span className="sim-mobile-metric-label">{t('combat.simulator.compare.avgRunTime')}</span>
+                            <span className="sim-mobile-metric-val">
+                              {summary.avgRunSeconds.toFixed(1)}s
+                              <small className={`sim-cell-sub-inline ${summary.failedRuns > 0 || summary.deaths > 0 ? 'text-crimson' : ''}`}>
+                                {t('combat.simulator.dungeonWipesInline', { wipes: summary.failedRuns, deaths: summary.deaths })}
+                              </small>
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="sim-mobile-compare-metrics">
+                          <div className="sim-mobile-metric">
+                            <span className="sim-mobile-metric-label">{t('combat.simulator.compare.valuePerHour')}</span>
+                            <span className="sim-mobile-metric-val text-gold">
+                              <UnitNumber value={summary.valuePerHour} maxDecimals={1} disableTooltip />
+                            </span>
+                          </div>
+                          <div className="sim-mobile-metric">
+                            <span className="sim-mobile-metric-label">{t('combat.simulator.result.expPerHour')}</span>
+                            <span className="sim-mobile-metric-val text-cyan">
+                              <UnitNumber value={summary.expPerHour} maxDecimals={1} disableTooltip />
+                            </span>
+                          </div>
+                          <div className="sim-mobile-metric">
+                            <span className="sim-mobile-metric-label">{t('combat.simulator.compare.sixDimPerHour')}</span>
+                            <span className="sim-mobile-metric-val text-emerald">
+                              <UnitNumber value={summary.sixDimPerHour} maxDecimals={1} disableTooltip />
+                            </span>
+                          </div>
+                          <div className="sim-mobile-metric">
+                            <span className="sim-mobile-metric-label">
+                              {t('combat.simulator.result.repeatsPerHour')} / {t('combat.simulator.result.deaths')}
+                            </span>
+                            <span className="sim-mobile-metric-val">
+                              <UnitNumber value={summary.repeatsPerHour} maxDecimals={1} disableTooltip />
+                              <small className={`sim-cell-sub-inline ${summary.deaths > 0 ? 'text-crimson' : 'text-emerald'}`}>
+                                · <UnitNumber value={summary.deaths} showDecimals={false} disableTooltip />
+                              </small>
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           </div>
         </div>

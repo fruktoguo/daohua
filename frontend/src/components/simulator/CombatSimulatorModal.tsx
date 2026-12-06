@@ -1,7 +1,13 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Modal } from '../Modal'
 import { Icon } from '../Icon'
-import { FloatingInfoCard, FloatingPopover } from '../FloatingPopover'
+import {
+  FloatingInfoCard,
+  FloatingMenuDivider,
+  FloatingMenuGroup,
+  FloatingMenuItem,
+  FloatingPopover,
+} from '../FloatingPopover'
 import { localeParens, resolveLocalizedEntityName } from '../../game/entityNames'
 import { hasTranslation, useT } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
@@ -163,6 +169,8 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   const setNotice = useGameStore(state => state.setNotice)
   const party = useSocialStore(state => state.party)
   const [allyTarget, setAllyTarget] = useState('')
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
+  const importFileInputRef = useRef<HTMLInputElement | null>(null)
   const bridgeRef = useRef<SimulatorBridge | null>(null)
   const cancelBatchRef = useRef<(() => void) | null>(null)
   const openGenRef = useRef(0)
@@ -185,6 +193,8 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   const setSimMode = useSimulatorStore(s => s.setSimMode)
   const activeTab = useSimulatorStore(s => s.activeTab)
   const setActiveTab = useSimulatorStore(s => s.setActiveTab)
+  const mobileConfigPane = useSimulatorStore(s => s.mobileConfigPane)
+  const setMobileConfigPane = useSimulatorStore(s => s.setMobileConfigPane)
   const profileSubTab = useSimulatorStore(s => s.profileSubTab)
   const setProfileSubTab = useSimulatorStore(s => s.setProfileSubTab)
   const selectedMemberIndex = useSimulatorStore(s => s.selectedMemberIndex)
@@ -909,6 +919,35 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       && !members.some(existing => existing.sourcePlayerId === m.playerId)),
   [members, party?.members, playerId])
 
+  const mobileRunSummary = useMemo(() => {
+    if (simMode === 'dungeon') {
+      return t('combat.simulator.mobileSummaryDungeon', {
+        dungeons: selectedDungeonIds.length,
+        diffs: dungeonDifficulties.length,
+        runs: dungeonRepeatCount,
+      })
+    }
+    const compactDuration = durationSeconds >= 3600 && durationSeconds % 3600 === 0
+      ? `${durationSeconds / 3600}h`
+      : durationSeconds >= 60 && durationSeconds % 60 === 0
+        ? `${durationSeconds / 60}m`
+        : `${durationSeconds}s`
+    return t('combat.simulator.mobileSummaryCombat', {
+      nodes: selectedNodeIds.length,
+      diffs: difficulties.length,
+      duration: compactDuration,
+    })
+  }, [
+    difficulties.length,
+    dungeonDifficulties.length,
+    dungeonRepeatCount,
+    durationSeconds,
+    selectedDungeonIds.length,
+    selectedNodeIds.length,
+    simMode,
+    t,
+  ])
+
   const removeMember = useCallback((idx: number) => {
     setMembers(prev => {
       const next = prev.filter((_, i) => i !== idx)
@@ -924,6 +963,25 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         <div className="sim-modal-title-wrap">
           <span className="sim-title-icon"><Icon name="combat" size={20} /></span>
           <h2 id="wasm-sim-title" className="sim-title-text">{t('combat.simulator.modalTitle')}</h2>
+          <FloatingPopover
+            trigger="click"
+            placement="bottom-start"
+            size="small"
+            content={() => (
+              <FloatingInfoCard
+                title={t('combat.simulator.modalTitle')}
+                lines={[t('combat.simulator.note'), t('combat.simulator.cachedSessionNote')]}
+              />
+            )}
+          >
+            <button
+              type="button"
+              className="sim-mobile-note-btn"
+              aria-label={t('combat.simulator.mobileNoteAria')}
+            >
+              ⓘ
+            </button>
+          </FloatingPopover>
         </div>
 
         <div className="sim-main-tabs" role="tablist">
@@ -931,10 +989,34 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
             type="button"
             role="tab"
             aria-selected={activeTab === 'config'}
-            className={`sim-main-tab ${activeTab === 'config' ? 'is-active' : ''}`}
+            className={`sim-main-tab sim-main-tab--desktop ${activeTab === 'config' ? 'is-active' : ''}`}
             onClick={() => setActiveTab('config')}
           >
             {t('combat.simulator.tabConfig')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'config' && mobileConfigPane === 'party'}
+            className={`sim-main-tab sim-main-tab--mobile ${activeTab === 'config' && mobileConfigPane === 'party' ? 'is-active' : ''}`}
+            onClick={() => {
+              setActiveTab('config')
+              setMobileConfigPane('party')
+            }}
+          >
+            {t('combat.simulator.mobileTabParty')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'config' && mobileConfigPane === 'run'}
+            className={`sim-main-tab sim-main-tab--mobile ${activeTab === 'config' && mobileConfigPane === 'run' ? 'is-active' : ''}`}
+            onClick={() => {
+              setActiveTab('config')
+              setMobileConfigPane('run')
+            }}
+          >
+            {t('combat.simulator.mobileTabRun')}
           </button>
           <button
             type="button"
@@ -949,9 +1031,22 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         </div>
       </div>
 
+      <input
+        ref={importFileInputRef}
+        type="file"
+        accept="application/json"
+        hidden
+        disabled={running}
+        onChange={e => {
+          const f = e.target.files?.[0]
+          if (f) void importConfig(f)
+          e.target.value = ''
+        }}
+      />
+
       <div className="sim-modal-body">
         {activeTab === 'config' ? (
-          <div className="sim-config-layout">
+          <div className="sim-config-layout" data-mobile-pane={mobileConfigPane}>
             {/* 左栏：阵容与属性编辑 */}
             <section className="sim-left-column">
               <div className="sim-party-editor">
@@ -1047,11 +1142,95 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                     <button type="button" className="sim-btn sim-btn--secondary" disabled={running || members.length === 0} onClick={exportConfig}>
                       {t('combat.simulator.exportJson')}
                     </button>
-                    <label className="sim-btn sim-btn--secondary wasm-sim-import-label">
+                    <button
+                      type="button"
+                      className="sim-btn sim-btn--secondary"
+                      disabled={running}
+                      onClick={() => importFileInputRef.current?.click()}
+                    >
                       {t('combat.simulator.importJson')}
-                      <input type="file" accept="application/json" hidden disabled={running}
-                        onChange={e => { const f = e.target.files?.[0]; if (f) void importConfig(f); e.target.value = '' }} />
-                    </label>
+                    </button>
+                  </div>
+                  <div className="sim-mobile-more-wrap">
+                    <FloatingPopover
+                      open={mobileMoreOpen}
+                      onOpenChange={setMobileMoreOpen}
+                      trigger="click"
+                      placement="bottom-end"
+                      interactive
+                      size="auto"
+                      content={({ close }) => (
+                        <div className="sim-mobile-more-menu">
+                          {allyCandidates.length > 0 && (
+                            <>
+                              <FloatingMenuGroup title={t('combat.simulator.importTeammate')}>
+                                {allyCandidates.map(m => (
+                                  <FloatingMenuItem
+                                    key={m.playerId}
+                                    label={m.displayName}
+                                    disabled={running || members.length >= MAX_MEMBERS}
+                                    onClick={() => {
+                                      close()
+                                      importAlly(m.playerId).catch(err => {
+                                        if (err?.name !== 'AbortError') setError(String(err?.message ?? err))
+                                      })
+                                    }}
+                                  />
+                                ))}
+                              </FloatingMenuGroup>
+                              <FloatingMenuDivider />
+                            </>
+                          )}
+                          <FloatingMenuItem
+                            label={t('combat.simulator.refreshEnv')}
+                            disabled={running}
+                            onClick={() => {
+                              close()
+                              refreshEnvironment().catch(err => {
+                                if (err?.name !== 'AbortError') setError(String(err?.message ?? err))
+                              })
+                            }}
+                          />
+                          <FloatingMenuItem
+                            label={t('combat.simulator.resetAllConfig')}
+                            disabled={running}
+                            onClick={() => {
+                              close()
+                              setError(null)
+                              setLoadError(null)
+                              dungeonInitRef.current = false
+                              resetSession()
+                            }}
+                          />
+                          <FloatingMenuDivider />
+                          <FloatingMenuItem
+                            label={t('combat.simulator.exportJson')}
+                            disabled={running || members.length === 0}
+                            onClick={() => {
+                              close()
+                              exportConfig()
+                            }}
+                          />
+                          <FloatingMenuItem
+                            label={t('combat.simulator.importJson')}
+                            disabled={running}
+                            onClick={() => {
+                              close()
+                              importFileInputRef.current?.click()
+                            }}
+                          />
+                        </div>
+                      )}
+                    >
+                      <button
+                        type="button"
+                        className="sim-btn sim-btn--secondary sim-mobile-more-btn"
+                        disabled={running}
+                        aria-expanded={mobileMoreOpen}
+                      >
+                        {t('combat.simulator.mobileMoreActions')} ⋯
+                      </button>
+                    </FloatingPopover>
                   </div>
                 </div>
 
@@ -1659,6 +1838,46 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
           </div>
         )}
       </div>
+
+      {activeTab === 'config' && (
+        <div className="sim-mobile-sticky-bar">
+          {!running ? (
+            <>
+              <button
+                type="button"
+                className="sim-mobile-sticky-summary"
+                onClick={() => setMobileConfigPane(mobileConfigPane === 'party' ? 'run' : 'party')}
+              >
+                <span className="sim-mobile-sticky-summary-main">{mobileRunSummary}</span>
+                {disabledReason && (
+                  <span className="sim-mobile-sticky-summary-hint">{disabledReason}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                className="sim-run-button sim-mobile-sticky-run"
+                disabled={Boolean(disabledReason)}
+                onClick={runAll}
+              >
+                {t('combat.simulator.startSimulation')}
+              </button>
+            </>
+          ) : (
+            <div className="wasm-sim-running-bar sim-mobile-sticky-running" role="status" aria-live="polite">
+              <span className="wasm-sim-spinner" aria-hidden="true" />
+              <span className="wasm-sim-progress">
+                {progress || t('combat.simulator.initializingKernel')}
+              </span>
+              <span className="wasm-sim-elapsed">
+                {t('combat.simulator.runningElapsed', { s: (elapsedMs / 1000).toFixed(1) })}
+              </span>
+              <button type="button" className="sim-btn sim-btn--secondary" onClick={cancelRun}>
+                {t('common.cancel')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </Modal>
   )
 })

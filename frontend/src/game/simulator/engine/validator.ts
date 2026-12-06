@@ -298,6 +298,7 @@ export function validateAbility(ability: AbilityJson): void {
     (!supportive && (ranhunBase > 0 || ranhunRatio > 0 || onHitBuffElements.length > 0)) ||
     (supportive && (threatGain > 0 || threatPoints > 0 || shieldMaxHpRatio > 0 || buffElements.length > 0));
   const manaCost = typeof ability.manaCost === 'number' ? ability.manaCost : 0;
+  const manaCostFactor = typeof ability.manaCostFactor === 'number' ? ability.manaCostFactor : 0;
   if (
     ratio < 0 ||
     flat < 0 ||
@@ -312,7 +313,9 @@ export function validateAbility(ability: AbilityJson): void {
     cast < 0 ||
     cooldown < 0 ||
     cast + cooldown <= 0 ||
-    manaCost < 0
+    manaCost < 0 ||
+    !Number.isFinite(manaCostFactor) ||
+    manaCostFactor < 0
   ) {
     throw new SimulatorValidationError('技能未配置可执行效果或有效施放周期。');
   }

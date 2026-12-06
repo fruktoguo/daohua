@@ -20,7 +20,7 @@
         "buffId": null
       }
     ],
-    "manaCost": 10,
+    "manaCostFactor": 4,
     "rootAttribute": "agility",
     "discipline": "spell"
   },
@@ -46,7 +46,7 @@
         "buffId": null
       }
     ],
-    "manaCost": 10,
+    "manaCostFactor": 1,
     "rootAttribute": "agility",
     "discipline": "spell"
   },
@@ -79,7 +79,7 @@
         "buffId": "buff.taunt"
       }
     ],
-    "manaCost": 20,
+    "manaCostFactor": 3.5,
     "rootAttribute": "stamina",
     "discipline": "spell"
   },
@@ -105,7 +105,7 @@
         "buffId": null
       }
     ],
-    "manaCost": 40,
+    "manaCostFactor": 1,
     "rootAttribute": "agility",
     "discipline": "spell"
   },
@@ -131,7 +131,7 @@
         "buffId": null
       }
     ],
-    "manaCost": 30,
+    "manaCostFactor": 2.5,
     "rootAttribute": "agility",
     "discipline": "spell"
   },
@@ -184,7 +184,7 @@
         "buffId": "buff.sui-gang"
       }
     ],
-    "manaCost": 0,
+    "manaCostFactor": 0,
     "rootAttribute": "stamina",
     "discipline": "spell"
   },
@@ -211,7 +211,7 @@
         "buffId": null
       }
     ],
-    "manaCost": 10,
+    "manaCostFactor": 0.5,
     "rootAttribute": "agility",
     "discipline": "spell"
   },
@@ -248,7 +248,7 @@
         "buffId": null
       }
     ],
-    "manaCost": 20,
+    "manaCostFactor": 1.5,
     "rootAttribute": "agility",
     "discipline": "spell"
   },
@@ -297,7 +297,7 @@
         "buffId": null
       }
     ],
-    "manaCost": 35,
+    "manaCostFactor": 1.5,
     "rootAttribute": "stamina",
     "discipline": "spell"
   },
@@ -315,7 +315,7 @@
     "damageRatio": 0,
     "shieldMaxHpRatio": 0.2,
     "defaultTriggers": [],
-    "manaCost": 50,
+    "manaCostFactor": 4.5,
     "rootAttribute": "stamina",
     "discipline": "spell"
   },
@@ -330,9 +330,9 @@
     "cooldownMilliseconds": 18000,
     "castMilliseconds": 1500,
     "targetType": "allEnemies",
-    "damageRatio": 1.0,
+    "damageRatio": 1,
     "maxHpDamageRatio": 0.1,
-    "shieldDamageRatio": 1.0,
+    "shieldDamageRatio": 1,
     "consumeAllShield": true,
     "flatDamage": 50,
     "hpCostMaxHpRatio": 0.05,
@@ -345,7 +345,7 @@
         "buffId": null
       }
     ],
-    "manaCost": 0,
+    "manaCostFactor": 0,
     "rootAttribute": "stamina",
     "discipline": "spell"
   },
@@ -360,7 +360,7 @@
     "cooldownMilliseconds": 30000,
     "castMilliseconds": 5000,
     "targetType": "allEnemies",
-    "damageRatio": 2.0,
+    "damageRatio": 2,
     "flatDamage": 200,
     "channelingAttackedBuff": {
       "buffId": "buff.tiangang",
@@ -383,7 +383,7 @@
         "buffId": null
       }
     ],
-    "manaCost": 100,
+    "manaCostFactor": 5,
     "rootAttribute": "stamina",
     "discipline": "spell"
   },
@@ -419,7 +419,7 @@
         "buffId": "buff.jinghong"
       }
     ],
-    "manaCost": 25,
+    "manaCostFactor": 1,
     "rootAttribute": "agility",
     "discipline": "spell"
   },
@@ -455,7 +455,7 @@
         "buffId": "buff.fuyue"
       }
     ],
-    "manaCost": 30,
+    "manaCostFactor": 1.5,
     "rootAttribute": "stamina",
     "discipline": "spell"
   }

@@ -323,15 +323,33 @@ static void ValidateReferences(string directory)
         using var doc = JsonDocument.Parse(File.ReadAllBytes(file));
         foreach (var ability in Elements(doc.RootElement))
         {
+            var abilityId = Text(ability, "id");
+            var discipline = Text(ability, "discipline");
+            var manaCostProp = Property(ability, "manaCost");
+            var manaCostFactorProp = Property(ability, "manaCostFactor");
+            if (string.Equals(discipline, "internal", StringComparison.Ordinal))
+            {
+                Require(manaCostProp.ValueKind == JsonValueKind.Undefined && manaCostFactorProp.ValueKind == JsonValueKind.Undefined,
+                    $"{Rel(directory, file)} 内功心法 {abilityId} 不得配置 manaCost 或 manaCostFactor。");
+            }
+            else
+            {
+                Require(manaCostProp.ValueKind == JsonValueKind.Undefined,
+                    $"{Rel(directory, file)} 主动技能 {abilityId} 禁止使用固定 manaCost，必须改用消耗系数 manaCostFactor。");
+                Require(manaCostFactorProp.ValueKind == JsonValueKind.Number
+                        && double.IsFinite(manaCostFactorProp.GetDouble())
+                        && manaCostFactorProp.GetDouble() >= 0,
+                    $"{Rel(directory, file)} 主动技能 {abilityId} 必须配置非负有限的 manaCostFactor。");
+            }
             foreach (var propName in abilitySingleBuffProps)
                 foreach (var key in ObjectKeys(Property(ability, propName)))
                     Require(abilityBuffKeys.Contains(key),
-                        $"{Rel(directory, file)} 技能 {Text(ability, "id")} 的 {propName}.{key} 不在授权词汇表内。");
+                        $"{Rel(directory, file)} 技能 {abilityId} 的 {propName}.{key} 不在授权词汇表内。");
             foreach (var propName in abilityArrayBuffProps)
                 foreach (var entry in Elements(Property(ability, propName)))
                     foreach (var key in ObjectKeys(entry))
                         Require(abilityBuffKeys.Contains(key),
-                            $"{Rel(directory, file)} 技能 {Text(ability, "id")} 的 {propName}[].{key} 不在授权词汇表内。");
+                            $"{Rel(directory, file)} 技能 {abilityId} 的 {propName}[].{key} 不在授权词汇表内。");
         }
     }
 

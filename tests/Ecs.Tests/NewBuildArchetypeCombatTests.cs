@@ -176,7 +176,7 @@ public sealed class NewBuildArchetypeCombatTests
         }
         """);
 
-        var caster = Stats(hp: 10_000, attack: 100, interval: 100) with { MaxManapoints = 500 };
+        var caster = Stats(hp: 10_000, attack: 100, interval: 100) with { MaxManapoints = 2_000 };
         var attacker = Stats(hp: 50_000, attack: 10, interval: 2.0);
         var battle = CombatEventAdvanceSystem.Start(
             "tiangang-test",

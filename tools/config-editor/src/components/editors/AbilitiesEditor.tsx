@@ -78,7 +78,7 @@ export function AbilitiesEditor() {
       rootAttribute: 'meridians',
       cooldownMilliseconds: 5000,
       castMilliseconds: 1000,
-      manaCost: 10,
+      manaCostFactor: 1.0,
       targetType: 'targetEnemy',
       damageRatio: 1.0,
       flatDamage: 0,
@@ -387,13 +387,13 @@ export function AbilitiesEditor() {
               />
 
               <NumberInput
-                label="灵力消耗 (ManaCost)"
-                description="起手预扣，不足则跳过"
-                value={currentAbility.manaCost}
-                onChange={v => handleUpdate({ manaCost: v })}
-                step={1}
+                label="灵力消耗系数 (ManaCostFactor)"
+                description="1.0 = 同级期望灵力 2%，启动时动态计算并美化取整"
+                value={currentAbility.manaCostFactor}
+                onChange={v => handleUpdate({ manaCostFactor: v })}
+                step={0.5}
                 min={0}
-                unit="MP"
+                unit="×"
               />
             </div>
           </div>

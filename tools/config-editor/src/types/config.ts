@@ -130,7 +130,7 @@ export interface AbilityConfig {
   tier?: number;
   cooldownMilliseconds?: number;
   castMilliseconds?: number;
-  manaCost?: number;
+  manaCostFactor?: number;
   effectType?: string; // heal | buff；缺省为伤害技能
   targetType?: string; // targetEnemy | allEnemies | self | allAllies | lowestHitpointsAlly
   maxTargets?: number; // targetType=allEnemies 时的目标上限

@@ -12,7 +12,7 @@ public sealed class CastingTriggerCombatTests
     private const string Tiangang = "ability.tiangang-duanyue";
     private const string Shield = "ability.gangqi-huti";
     private static readonly GameDataCatalog Catalog = GameDataCatalog.LoadEmbedded();
-    private static readonly CombatantStats Stats = CombatantStats.Create(100_000, 20, 50, 1) with { MaxManapoints = 500 };
+    private static readonly CombatantStats Stats = CombatantStats.Create(100_000, 20, 50, 1) with { MaxManapoints = 2_000 };
     private static readonly CombatMonsterDefinition Boss = Catalog.CombatMonsters["enemy.zhenxu-guardian"];
 
     private static JsonElement Read(string comparator) => JsonSerializer.SerializeToElement(new

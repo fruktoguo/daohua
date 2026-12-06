@@ -115,7 +115,8 @@ public static class SkillTriggerEvaluator
             || shieldMaxHpRatio < 0 || hpCostMaxHpRatio < 0 || hpCostMaxHpRatio >= 1
             || maxHpDamageRatio < 0 || shieldDamageRatio < 0 || consumeBuffExtra < 0
             || !hasEffect || cast < 0 || cooldown < 0 || cast + cooldown <= 0
-            || JsonRead.Number(ability, "manaCost") < 0)
+            || JsonRead.Number(ability, "manaCost") < 0
+            || JsonRead.Number(ability, "manaCostFactor") < 0)
             throw new DomainException(DomainErrorCode.InvalidArgument, "技能未配置可执行效果或有效施放周期。");
         if (JsonRead.Text(ability, "category") is not ("physical" or "spell")
             || !Enum.TryParse<CombatElement>(JsonRead.Text(ability, "element") ?? "none", true, out _))

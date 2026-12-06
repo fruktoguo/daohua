@@ -111,7 +111,14 @@ description: >-
 
 $$B_{\text{skill}} = B_T \times K$$
 
-### 4.2 预算修正
+### 4.2 灵力消耗系数模型与预算修正
+
+主动技能配表统一配置无量纲消耗系数 `manaCostFactor`（禁止再填静态 `manaCost`），启动装载期按对应秘籍等级的**期望玩家参考灵力值**（`ExpectedAttributes`，基础灵力不参与任何设计）动态计算并美化取整：
+
+$$\text{raw} = \text{ExpectedMp}(\text{level}) \times 2\% \times \text{manaCostFactor}, \qquad \text{manaCost} = \text{RoundManaCost}(\text{raw})$$
+
+- **分档参考（不设上限）**：特殊代价 `0` / 超短 CD 衔接 `0.5` / 常规技能 `1.0` / 复合强效 `1.5` / 治疗基础与 3s 强群攻 `2.0` / 斩杀大招与 3s 强功能 `2.5` / 全队群疗 `3.0~3.5` / 5s 超级大招 `4.0~5.0+`；Lv.18 前早期技能保持反推系数以稳定新手体验。
+- **美化取整 `RoundManaCost(v)`**：`0 → 0`；`0 < v < 5 → round(v)`；`5 ≤ v < 1000 → 5 的倍数`；`v ≥ 1000 → 保留 2 位有效数字，后面全 0`。
 
 | 条件 | 修正 |
 | :--- | :--- |

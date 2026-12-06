@@ -15,11 +15,11 @@
         "dependency": "target-enemy",
         "condition": "current-hp",
         "comparator": "greater-than",
-        "value": 1.0,
+        "value": 1,
         "buffId": null
       }
     ],
-    "manaCost": 4.0,
+    "manaCostFactor": 1.5,
     "rootAttribute": "meridians",
     "discipline": "spell"
   },
@@ -34,18 +34,18 @@
     "cooldownMilliseconds": 24000,
     "castMilliseconds": 3000,
     "targetType": "allEnemies",
-    "damageRatio": 1.0,
+    "damageRatio": 1,
     "flatDamage": 40,
     "defaultTriggers": [
       {
         "dependency": "target-enemy",
         "condition": "current-hp",
         "comparator": "greater-than",
-        "value": 1.0,
+        "value": 1,
         "buffId": null
       }
     ],
-    "manaCost": 10.0,
+    "manaCostFactor": 3,
     "rootAttribute": "meridians",
     "discipline": "spell"
   },
@@ -61,7 +61,7 @@
     "castMilliseconds": 500,
     "effectType": "heal",
     "targetType": "lowestHitpointsAlly",
-    "damageRatio": 0.0,
+    "damageRatio": 0,
     "healingRatio": 0.6,
     "flatHealing": 20,
     "defaultTriggers": [
@@ -69,11 +69,11 @@
         "dependency": "allies",
         "condition": "lowest-hp-percentage",
         "comparator": "less-than",
-        "value": 75.0,
+        "value": 75,
         "buffId": null
       }
     ],
-    "manaCost": 10.0,
+    "manaCostFactor": 2,
     "rootAttribute": "meridians",
     "discipline": "spell"
   },
@@ -94,11 +94,11 @@
         "dependency": "target-enemy",
         "condition": "current-hp",
         "comparator": "greater-than",
-        "value": 1.0,
+        "value": 1,
         "buffId": null
       }
     ],
-    "manaCost": 20.0,
+    "manaCostFactor": 1,
     "rootAttribute": "meridians",
     "discipline": "spell"
   },
@@ -113,11 +113,11 @@
     "cooldownMilliseconds": 60000,
     "castMilliseconds": 5000,
     "targetType": "allAllies",
-    "damageRatio": 0.0,
+    "damageRatio": 0,
     "buff": {
       "buffId": "buff.pozhen",
       "name": "破阵子",
-      "durationSeconds": 10.0,
+      "durationSeconds": 10,
       "damageBonusPoints": 40
     },
     "defaultTriggers": [
@@ -125,11 +125,11 @@
         "dependency": "self",
         "condition": "buff-stacks",
         "comparator": "equal",
-        "value": 0.0,
+        "value": 0,
         "buffId": "buff.pozhen"
       }
     ],
-    "manaCost": 50.0,
+    "manaCostFactor": 4,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -144,12 +144,12 @@
     "cooldownMilliseconds": 20000,
     "castMilliseconds": 1500,
     "targetType": "lowestHitpointsAlly",
-    "damageRatio": 0.0,
+    "damageRatio": 0,
     "buff": {
       "buffId": "buff.ganlu",
       "name": "甘露",
-      "durationSeconds": 10.0,
-      "hpRegenPerSecond": 1.0,
+      "durationSeconds": 10,
+      "hpRegenPerSecond": 1,
       "stackPolicy": "maxKeep",
       "spellAttackStackPercent": 0.08
     },
@@ -158,11 +158,11 @@
         "dependency": "allies",
         "condition": "lowest-hp-percentage",
         "comparator": "less-than",
-        "value": 75.0,
+        "value": 75,
         "buffId": null
       }
     ],
-    "manaCost": 20.0,
+    "manaCostFactor": 8,
     "rootAttribute": "meridians",
     "discipline": "spell"
   },
@@ -183,11 +183,11 @@
         "dependency": "target-enemy",
         "condition": "current-hp",
         "comparator": "greater-than",
-        "value": 1.0,
+        "value": 1,
         "buffId": null
       }
     ],
-    "manaCost": 10.0,
+    "manaCostFactor": 0.8,
     "rootAttribute": "meridians",
     "discipline": "spell"
   },
@@ -202,26 +202,26 @@
     "cooldownMilliseconds": 24000,
     "castMilliseconds": 3000,
     "targetType": "allAllies",
-    "damageRatio": 0.0,
+    "damageRatio": 0,
     "buffs": [
       {
         "buffId": "buff.yixing",
         "name": "移形",
-        "durationSeconds": 5.0,
+        "durationSeconds": 5,
         "baseStacks": 3,
         "maxStacks": 99,
         "resetOnWave": true,
         "noLevelGrowth": true,
-        "evasionPostRatio": 1.0
+        "evasionPostRatio": 1
       },
       {
         "buffId": "buff.xingjin-sulv",
         "name": "行进速率",
-        "durationSeconds": 5.0,
+        "durationSeconds": 5,
         "baseStacks": 20,
         "maxStacks": 99,
         "resetOnWave": true,
-        "actionSpeedPoints": 1.0
+        "actionSpeedPoints": 1
       }
     ],
     "defaultTriggers": [
@@ -229,11 +229,11 @@
         "dependency": "self",
         "condition": "buff-stacks",
         "comparator": "equal",
-        "value": 0.0,
+        "value": 0,
         "buffId": "buff.yixing"
       }
     ],
-    "manaCost": 50.0,
+    "manaCostFactor": 2.5,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -248,7 +248,7 @@
     "cooldownMilliseconds": 18000,
     "castMilliseconds": 3000,
     "targetType": "allEnemies",
-    "damageRatio": 1.0,
+    "damageRatio": 1,
     "flatDamage": 50,
     "ranhunBaseStacks": 5,
     "ranhunSpellAttackRatio": 0.2,
@@ -257,11 +257,11 @@
         "dependency": "target-enemy",
         "condition": "current-hp",
         "comparator": "greater-than",
-        "value": 1.0,
+        "value": 1,
         "buffId": null
       }
     ],
-    "manaCost": 30.0,
+    "manaCostFactor": 2,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -282,24 +282,24 @@
     "onHitBuff": {
       "buffId": "buff.mabi",
       "name": "麻痹",
-      "durationSeconds": 5.0,
+      "durationSeconds": 5,
       "maxStacks": 99,
       "resetOnWave": true,
       "noLevelGrowth": true,
       "evasionPostRatio": -0.2,
       "parryPostRatio": -0.2,
-      "actionSpeedPoints": -10.0
+      "actionSpeedPoints": -10
     },
     "defaultTriggers": [
       {
         "dependency": "target-enemy",
         "condition": "current-hp",
         "comparator": "greater-than",
-        "value": 1.0,
+        "value": 1,
         "buffId": null
       }
     ],
-    "manaCost": 20.0,
+    "manaCostFactor": 1,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -314,8 +314,8 @@
     "cooldownMilliseconds": 20000,
     "castMilliseconds": 2000,
     "targetType": "targetEnemy",
-    "damageRatio": 0.0,
-    "flatDamage": 0.0,
+    "damageRatio": 0,
+    "flatDamage": 0,
     "ranhunBaseStacks": 10,
     "ranhunSpellAttackRatio": 0.5,
     "defaultTriggers": [
@@ -323,11 +323,11 @@
         "dependency": "target-enemy",
         "condition": "current-hp",
         "comparator": "greater-than",
-        "value": 1.0,
+        "value": 1,
         "buffId": null
       }
     ],
-    "manaCost": 20.0,
+    "manaCostFactor": 1,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -342,12 +342,12 @@
     "cooldownMilliseconds": 35000,
     "castMilliseconds": 3000,
     "targetType": "allAllies",
-    "damageRatio": 0.0,
+    "damageRatio": 0,
     "buff": {
       "buffId": "buff.ganlu",
       "name": "甘露",
-      "durationSeconds": 10.0,
-      "hpRegenPerSecond": 1.0,
+      "durationSeconds": 10,
+      "hpRegenPerSecond": 1,
       "baseStacks": 5,
       "spellAttackStackPercent": 0.12,
       "stackPolicy": "maxKeep"
@@ -357,11 +357,11 @@
         "dependency": "allies",
         "condition": "lowest-hp-percentage",
         "comparator": "less-than",
-        "value": 80.0,
+        "value": 80,
         "buffId": null
       }
     ],
-    "manaCost": 40.0,
+    "manaCostFactor": 3.5,
     "rootAttribute": "meridians",
     "discipline": "spell"
   },
@@ -381,22 +381,22 @@
     "onHitBuff": {
       "buffId": "buff.shanqing",
       "name": "山倾",
-      "durationSeconds": 8.0,
+      "durationSeconds": 8,
       "stackPolicy": "maxKeep",
       "resetOnWave": true,
       "noLevelGrowth": true,
-      "resistancePoints": -40.0
+      "resistancePoints": -40
     },
     "defaultTriggers": [
       {
         "dependency": "target-enemy",
         "condition": "current-hp",
         "comparator": "greater-than",
-        "value": 1.0,
+        "value": 1,
         "buffId": null
       }
     ],
-    "manaCost": 45.0,
+    "manaCostFactor": 2.5,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -412,7 +412,7 @@
     "castMilliseconds": 2000,
     "effectType": "heal",
     "targetType": "allAllies",
-    "damageRatio": 0.0,
+    "damageRatio": 0,
     "healingRatio": 0.7,
     "flatHealing": 60,
     "defaultTriggers": [
@@ -420,11 +420,11 @@
         "dependency": "allies",
         "condition": "lowest-hp-percentage",
         "comparator": "less-than",
-        "value": 75.0,
+        "value": 75,
         "buffId": null
       }
     ],
-    "manaCost": 45.0,
+    "manaCostFactor": 3,
     "rootAttribute": "meridians",
     "discipline": "spell"
   },
@@ -439,27 +439,27 @@
     "cooldownMilliseconds": 24000,
     "castMilliseconds": 0,
     "targetType": "self",
-    "damageRatio": 0.0,
+    "damageRatio": 0,
     "buff": {
       "buffId": "buff.guixu",
       "name": "归虚",
-      "durationSeconds": 3.0,
+      "durationSeconds": 3,
       "baseStacks": 100,
       "stackPolicy": "maxKeep",
       "resetOnWave": true,
-      "damageAbsorptionPoints": 1.0,
-      "talismanFormationDamageReductionPoints": 1.0
+      "damageAbsorptionPoints": 1,
+      "talismanFormationDamageReductionPoints": 1
     },
     "defaultTriggers": [
       {
         "dependency": "self",
         "condition": "buff-stacks",
         "comparator": "equal",
-        "value": 0.0,
+        "value": 0,
         "buffId": "buff.guixu"
       }
     ],
-    "manaCost": 25.0,
+    "manaCostFactor": 1.5,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   },
@@ -480,24 +480,24 @@
     "onHitBuff": {
       "buffId": "buff.mabi",
       "name": "麻痹",
-      "durationSeconds": 5.0,
+      "durationSeconds": 5,
       "maxStacks": 99,
       "resetOnWave": true,
       "noLevelGrowth": true,
       "evasionPostRatio": -0.2,
       "parryPostRatio": -0.2,
-      "actionSpeedPoints": -10.0
+      "actionSpeedPoints": -10
     },
     "defaultTriggers": [
       {
         "dependency": "target-enemy",
         "condition": "current-hp",
         "comparator": "greater-than",
-        "value": 1.0,
+        "value": 1,
         "buffId": null
       }
     ],
-    "manaCost": 35.0,
+    "manaCostFactor": 1,
     "rootAttribute": "consciousness",
     "discipline": "spell"
   }

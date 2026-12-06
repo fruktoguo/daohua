@@ -164,6 +164,13 @@
   min-width: 0;
 }
 
+.wasm-sim-trait-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .wasm-sim-inline-level {
   display: inline-flex;
   align-items: center;
@@ -741,60 +748,18 @@
   color: #7a4b10;
 }
 
-/* 窄屏单列响应式 */
-@media (max-width: 960px) {
-  .sim-modal .sim-modal-body {
-    overflow-y: auto;
-  }
-
-  .sim-modal .sim-config-layout {
-    grid-template-columns: 1fr;
-    height: auto;
-  }
-
-  .sim-modal .sim-left-column,
-  .sim-modal .sim-right-column {
-    height: auto;
-    overflow-y: visible;
-  }
+/* 移动端专属控件在桌面端默认隐藏（仅 ≤ 960px / ≤ 640px 启用） */
+.sim-main-tab--mobile,
+.sim-mobile-note-btn,
+.sim-mobile-more-wrap,
+.sim-mobile-sticky-bar,
+.sim-mobile-compare-list {
+  display: none;
 }
 
-@media (max-width: 640px) {
-  .sim-modal .sim-modal-header {
-    padding: 10px 44px 10px 12px;
-    flex-wrap: wrap;
-  }
-
-  .sim-modal .sim-modal-body {
-    padding: 12px;
-  }
-
-  .sim-equipment-stage-wrap {
-    padding: 12px 8px;
-    gap: 8px;
-  }
-
-  .sim-equipment-enhance-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .sim-ability-level-row,
-  .sim-consumable-strip-row,
-  .wasm-sim-trait-row {
-    flex-wrap: wrap;
-  }
-
-  .sim-condition-pill-btn {
-    max-width: 100%;
-  }
-
-  .wasm-sim-running-bar {
-    flex-wrap: wrap;
-  }
-
-  .wasm-sim-running-bar .wasm-sim-progress {
-    flex-basis: calc(100% - 26px);
-  }
+/* 战斗日志区域单列全宽修正（当前 DOM 无左侧场次栏） */
+.sim-modal .sim-logs-container {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* 右侧面板高信息密度与单行操控排版 */
@@ -1806,4 +1771,786 @@
 .sim-elem-bar-fill.is-source {
   background: var(--gold);
   opacity: 0.75;
+}
+
+/* --------------------------------------------------------------------------
+ * 手机端（≤ 960px / ≤ 640px）专属布局与触控重设计
+ * - 解除桌面双栏 flex:1 + grid 锁高，杜绝上下层叠溢出
+ * - 顶栏切换为「阵容 / 推演 / 结果」三段分页 + 底部吸底运行栏
+ * - 顶部低频操作收进「更多」浮层，免责说明收进标题 ⓘ 浮层
+ * - 地点网格 2 列大热区、表单 2 列整齐排布、结果对比转为卡片列表
+ * -------------------------------------------------------------------------- */
+@media (max-width: 960px) {
+  .sim-modal.modal-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .sim-modal .modal-close {
+    top: 8px;
+    right: 8px;
+    width: 32px;
+    height: 32px;
+  }
+
+  .sim-modal .sim-modal-header {
+    padding: 10px 46px 10px 12px;
+    gap: 8px;
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+
+  .sim-modal-title-wrap {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .sim-title-text {
+    font-size: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sim-mobile-note-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    border: 1px solid var(--gold-faint);
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0;
+    flex-shrink: 0;
+  }
+
+  .sim-mobile-note-btn:hover {
+    border-color: var(--gold);
+    color: var(--gold-bright);
+  }
+
+  .sim-main-tab--desktop {
+    display: none;
+  }
+
+  .sim-main-tab--mobile {
+    display: inline-flex;
+  }
+
+  .sim-main-tabs {
+    padding: 2px;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .sim-main-tab {
+    padding: 5px 10px;
+    font-size: 12px;
+    justify-content: center;
+    white-space: nowrap;
+    gap: 4px;
+  }
+
+  /* 唯一纵向滚动容器，彻底消除内部嵌套滚框与 Grid 锁高重叠 */
+  .sim-modal .sim-modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 12px 12px 16px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .sim-modal .sim-config-layout {
+    display: block;
+    flex: 0 0 auto;
+    height: auto;
+    min-height: auto;
+  }
+
+  .sim-modal .sim-left-column,
+  .sim-modal .sim-right-column,
+  .sim-modal .sim-results-layout {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: auto;
+    overflow-y: visible;
+    padding-right: 0;
+  }
+
+  .sim-modal .sim-config-layout[data-mobile-pane="party"] .sim-right-column {
+    display: none;
+  }
+
+  .sim-modal .sim-config-layout[data-mobile-pane="run"] .sim-left-column {
+    display: none;
+  }
+
+  /* 手机端由底部吸底栏承载「开始模拟」，隐藏右栏重复的底部按钮区 */
+  .sim-modal .sim-right-column .sim-action-area {
+    display: none;
+  }
+
+  /* 阵容页顶部减负 */
+  .sim-modal .wasm-sim-note {
+    display: none;
+  }
+
+  .sim-party-editor {
+    gap: 10px;
+  }
+
+  .sim-party-tabs {
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .sim-party-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sim-party-tab-btn,
+  .sim-party-tab-add {
+    min-height: 34px;
+    padding: 6px 12px;
+  }
+
+  .sim-modal .sim-editor-toolbar {
+    padding: 6px 8px;
+    gap: 8px;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+  }
+
+  .sim-modal .sim-editor-toolbar > .sim-btn--primary {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 34px;
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sim-modal .sim-teammate-import-select,
+  .sim-modal .wasm-sim-toolbar-right {
+    display: none;
+  }
+
+  .sim-mobile-more-wrap {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+
+  .sim-mobile-more-btn {
+    min-height: 34px;
+    padding: 5px 12px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .sim-mobile-more-menu {
+    min-width: 176px;
+    padding: 4px 0;
+  }
+
+  /* 成员二级页签：单行平滑横滑，避免折成两排 */
+  .sim-modal .sim-sub-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 6px;
+    margin-bottom: 0;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .sim-modal .sim-sub-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sim-modal .sim-sub-tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 6px 12px;
+    font-size: 12px;
+    min-height: 32px;
+  }
+
+  /* 基础信息、六维与特质：清晰 2 列与触控输入尺寸 */
+  .sim-modal .sim-stats-grid-container {
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .sim-modal .sim-stats-category-block {
+    padding: 10px;
+    margin-bottom: 0;
+  }
+
+  .sim-modal .sim-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
+  }
+
+  .sim-modal .sim-stat-field--wide {
+    grid-column: 1 / -1;
+  }
+
+  .sim-modal .sim-stat-field .sim-input,
+  .sim-modal .sim-stat-field .sim-select {
+    min-height: 36px;
+    padding: 6px 8px;
+    font-size: 14px;
+  }
+
+  .sim-modal .wasm-sim-trait-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .sim-modal .wasm-sim-trait-actions {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .sim-modal .wasm-sim-level-input {
+    width: 60px !important;
+    min-height: 32px;
+    font-size: 13px !important;
+  }
+
+  /* 装备舞台、强化列表、功法槽、消耗品槽 */
+  .sim-equipment-stage-wrap {
+    max-width: 100%;
+    padding: 10px 6px;
+    gap: 6px;
+  }
+
+  .sim-equipment-enhance-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .sim-equipment-enhance-card {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .sim-stepper-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 15px;
+  }
+
+  .sim-enhance-input,
+  .sim-skill-level-input {
+    min-height: 28px;
+    font-size: 13px;
+  }
+
+  .sim-combat-slot-tray {
+    overflow-x: auto;
+    justify-content: flex-start;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .sim-combat-slot-tray .combat-slot-section--abilities,
+  .sim-combat-slot-tray .combat-slot-row--consumables {
+    margin: 0 auto;
+  }
+
+  .sim-ability-level-row,
+  .sim-consumable-strip-row {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 8px;
+  }
+
+  .sim-ability-level-row .sim-slot-inline-pick,
+  .sim-consumable-strip-row .sim-slot-inline-pick {
+    min-height: 34px;
+    font-size: 13px;
+  }
+
+  .sim-condition-pill-btn {
+    max-width: 100%;
+    min-height: 28px;
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+
+  /* 推演页：模式切换、2 列地点卡片、分层难度/时长/种子 */
+  .sim-modal .sim-config-panel {
+    gap: 10px;
+  }
+
+  .sim-modal .sim-config-section--targets,
+  .sim-modal .sim-config-section--inline {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .sim-mode-switcher-section .sim-inline-section-row {
+    justify-content: space-between;
+  }
+
+  .sim-mode-switcher {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .sim-mode-pill {
+    padding: 6px 10px;
+    font-size: 13px;
+    text-align: center;
+  }
+
+  .sim-inline-header-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .sim-inline-toolbar-controls {
+    display: flex;
+    width: 100%;
+    gap: 6px;
+  }
+
+  .sim-inline-toolbar-controls .sim-select--compact {
+    flex: 1 1 auto;
+    min-height: 34px;
+    font-size: 13px;
+  }
+
+  .sim-batch-btn {
+    min-height: 32px;
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+
+  .sim-node-multiselect-container--dense {
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    border: none;
+    background: transparent;
+  }
+
+  .sim-node-cards-grid--dense {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .sim-dungeon-cards-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .sim-node-card--dense {
+    padding: 8px 10px;
+    gap: 4px;
+    min-height: 48px;
+    justify-content: center;
+  }
+
+  .sim-node-card--dense .sim-node-name {
+    font-size: 13px;
+    line-height: 1.3;
+  }
+
+  .sim-node-checkbox {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+
+  .sim-inline-section-row {
+    gap: 8px;
+  }
+
+  .sim-inline-label {
+    min-width: auto;
+    font-size: 12px;
+  }
+
+  .sim-inline-actions {
+    margin-left: auto;
+  }
+
+  .sim-difficulty-inline-pills {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+    flex-basis: 100%;
+  }
+
+  .sim-difficulty-pill {
+    justify-content: center;
+    min-height: 34px;
+    padding: 5px 8px;
+  }
+
+  .sim-difficulty-pill .sim-difficulty-card-label {
+    font-size: 12px;
+  }
+
+  .sim-dungeon-diff-row {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .sim-duration-inline-presets {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+    flex-basis: 100%;
+  }
+
+  .sim-preset-btn--compact {
+    min-height: 34px;
+    font-size: 13px;
+    text-align: center;
+  }
+
+  .sim-inline-duration-custom {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .sim-inline-duration-custom .sim-input--compact {
+    width: 96px;
+    min-height: 34px;
+    font-size: 13px;
+  }
+
+  .sim-inline-seed-group {
+    width: 100%;
+    flex-basis: 100%;
+  }
+
+  .sim-inline-seed-group .wasm-sim-seed-input {
+    min-height: 34px;
+    font-size: 13px;
+  }
+
+  /* 手机端底部吸底操作栏 */
+  .sim-mobile-sticky-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: var(--panel);
+    border-top: 1px solid var(--gold-faint);
+    box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.24);
+    z-index: 10;
+  }
+
+  :root[data-theme="light"] .sim-mobile-sticky-bar {
+    border-top-color: rgba(125, 82, 26, 0.2);
+    box-shadow: 0 -4px 12px rgba(71, 49, 18, 0.08);
+  }
+
+  .sim-mobile-sticky-summary {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+    min-height: 40px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--gold-faint);
+    background: var(--bg);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  :root[data-theme="light"] .sim-mobile-sticky-summary {
+    background: var(--bg-raised);
+    border-color: rgba(125, 82, 26, 0.2);
+  }
+
+  .sim-mobile-sticky-summary-main {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--gold-bright);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .sim-mobile-sticky-summary-hint {
+    font-size: 11px;
+    color: var(--danger-bright, #e06060);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  :root[data-theme="light"] .sim-mobile-sticky-summary-hint {
+    color: var(--danger, #b91c1c);
+  }
+
+  .sim-mobile-sticky-run {
+    width: auto;
+    min-width: 104px;
+    min-height: 40px;
+    padding: 8px 16px;
+    flex-shrink: 0;
+    font-size: 14px;
+  }
+
+  .sim-mobile-sticky-running {
+    width: 100%;
+    padding: 6px 8px;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .sim-mobile-sticky-running .wasm-sim-progress {
+    flex-basis: calc(100% - 26px);
+  }
+}
+
+@media (max-width: 640px) {
+  /* 结果对比页：隐藏超宽表格，改用可排序手机卡片列表 */
+  .sim-compare-table-desktop {
+    display: none;
+  }
+
+  .sim-mobile-compare-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .sim-mobile-sort-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .sim-mobile-sort-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .sim-mobile-sort-label {
+    font-size: 12px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .sim-mobile-sort-field .sim-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 32px;
+    font-size: 12px;
+  }
+
+  .sim-mobile-sort-dir-btn {
+    min-width: 34px;
+    min-height: 32px;
+    padding: 4px 8px;
+    flex-shrink: 0;
+  }
+
+  .sim-mobile-compare-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .sim-mobile-compare-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    padding: 10px;
+    border-radius: 6px;
+    border: 1px solid var(--gold-faint);
+    background: var(--bg-raised);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+  }
+
+  .sim-mobile-compare-card:active {
+    border-color: var(--gold);
+  }
+
+  :root[data-theme="light"] .sim-mobile-compare-card {
+    background: #ffffff;
+    border-color: rgba(125, 82, 26, 0.2);
+  }
+
+  .sim-mobile-compare-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px dashed var(--gold-faint);
+  }
+
+  .sim-mobile-compare-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .sim-mobile-compare-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-bright);
+  }
+
+  .sim-mobile-compare-head-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .sim-mobile-compare-arrow {
+    font-size: 16px;
+    line-height: 1;
+    color: var(--text-dim);
+    margin-left: 2px;
+  }
+
+  .sim-mobile-compare-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px;
+  }
+
+  .sim-mobile-metric {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .sim-mobile-metric-label {
+    font-size: 11px;
+    color: var(--text-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sim-mobile-metric-val {
+    font-size: 13px;
+    font-weight: 600;
+    font-family: var(--font-number);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-bright);
+    white-space: nowrap;
+  }
+
+  /* 结果详情页手机端规整 */
+  .sim-details-topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .sim-details-picker-group {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .sim-result-select {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .sim-result-select-trigger {
+    width: 100%;
+    max-width: 100%;
+    justify-content: space-between;
+    min-height: 34px;
+  }
+
+  .sim-nav-pills--compact {
+    margin-left: 0;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .sim-nav-pills--compact .sim-nav-pill {
+    padding: 6px 4px;
+    font-size: 12px;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .sim-kpi-grid--dense,
+  .sim-items-cards-grid--dense {
+    grid-template-columns: 1fr;
+  }
+
+  .sim-dmg-cell {
+    min-width: 130px;
+  }
+
+  .sim-logs-content {
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  .wasm-sim-stale-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 360px) {
+  .sim-node-cards-grid--dense {
+    grid-template-columns: 1fr;
+  }
+
+  .sim-difficulty-inline-pills,
+  .sim-duration-inline-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sim-main-tab {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
 }

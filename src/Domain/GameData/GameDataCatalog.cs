@@ -554,7 +554,7 @@ public sealed class GameDataCatalog
         RawItems = rawItems?.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal)
             ?? new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         RawEquipments = NormalizeEquipments(rawEquipments);
-        Abilities = abilities ?? new Dictionary<string, JsonElement>();
+        Abilities = NormalizeAbilities(abilities, expectedAttributes, baseAttributes, RawItems);
         // 功法配表在装载期整体过统一校验：配表笔误（无效触发词表/缺施放周期）加载即拒绝。
         foreach (var (abilityId, ability) in Abilities)
             try
@@ -1703,6 +1703,101 @@ public sealed class GameDataCatalog
             if (obj.TryGetPropertyValue(key, out var valNode) && valNode is JsonValue val && val.TryGetValue<double>(out var num))
                 obj[key] = JsonValue.Create(num * 2.0);
         }
+    }
+
+    /// <summary>
+    /// 技能动态灵力消耗美化取整（总纲 §7.7.2）：
+    /// 0 以下归 0；(0, 5) 四舍五入取整；[5, 1000) 取 5 的倍数（尾数恒为 0 或 5）；
+    /// 1000 及以上严格保留 2 位有效数字、后面全 0。正数半值统一远离零进位，与前端 JS Math.round 同口径。
+    /// </summary>
+    public static double RoundManaCost(double value)
+    {
+        if (!double.IsFinite(value) || value <= 0) return 0;
+        if (value < 5) return Math.Round(value, MidpointRounding.AwayFromZero);
+        if (value < 1000) return Math.Round(value / 5.0, MidpointRounding.AwayFromZero) * 5.0;
+        var magnitude = Math.Pow(10, Math.Floor(Math.Log10(value)) - 1);
+        return Math.Round(value / magnitude, MidpointRounding.AwayFromZero) * magnitude;
+    }
+
+    /// <summary>
+    /// 在目录装载期按消耗系数（<c>manaCostFactor</c>）动态推导主动技能的最终灵力消耗 <c>manaCost</c>（总纲 §7.7.2）：
+    /// 唯一基准口径为对应等级的期望玩家参考灵力（<paramref name="expectedAttributes"/>），不消费基础灵力；
+    /// 推导结果写入归一化后的技能 JSON 视图，使后端战斗引擎、怪物技能与静态目录导出共用同一动态结果。
+    /// </summary>
+    private static Dictionary<string, JsonElement> NormalizeAbilities(
+        IReadOnlyDictionary<string, JsonElement>? abilities,
+        BaseAttributeCatalog? expectedAttributes,
+        BaseAttributeCatalog? baseAttributes,
+        IReadOnlyDictionary<string, JsonElement> rawItems)
+    {
+        var result = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        if (abilities is null) return result;
+        foreach (var (abilityId, raw) in abilities)
+        {
+            if (raw.ValueKind != JsonValueKind.Object)
+            {
+                result[abilityId] = raw.Clone();
+                continue;
+            }
+            var discipline = JsonRead.Text(raw, "discipline") ?? "spell";
+            if (string.Equals(discipline, "internal", StringComparison.Ordinal)
+                || !raw.TryGetProperty("manaCostFactor", out var factorProp))
+            {
+                result[abilityId] = raw.Clone();
+                continue;
+            }
+            if (factorProp.ValueKind != JsonValueKind.Number
+                || !factorProp.TryGetDouble(out var factor)
+                || !double.IsFinite(factor)
+                || factor < 0)
+            {
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"功法 {abilityId} 的 manaCostFactor 必须为非负有限数。");
+            }
+
+            double resolvedManaCost;
+            if (factor == 0)
+            {
+                resolvedManaCost = 0;
+            }
+            else
+            {
+                if (expectedAttributes is null)
+                    throw new DomainException(DomainErrorCode.InvalidArgument, $"功法 {abilityId} 使用 manaCostFactor，但缺少期望属性基准（expectedAttributes）。");
+                var level = ResolveAbilityReferenceLevel(abilityId, raw, rawItems, baseAttributes);
+                resolvedManaCost = RoundManaCost(expectedAttributes.At(level).Mp * 0.02 * factor);
+            }
+
+            var node = JsonNode.Parse(raw.GetRawText())?.AsObject()
+                ?? throw new DomainException(DomainErrorCode.InvalidArgument, $"功法 {abilityId} JSON 结构无效。");
+            node["manaCost"] = JsonValue.Create(resolvedManaCost);
+            result[abilityId] = JsonSerializer.SerializeToElement(node);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 解析主动技能对应的参考等级：优先读取同名秘籍（<c>item.tome.&lt;slug&gt;</c>）的 <c>level</c>，
+    /// 缺省依次回退技能自身 <c>level</c> 与等阶锚点起始等级。
+    /// </summary>
+    private static double ResolveAbilityReferenceLevel(
+        string abilityId,
+        JsonElement ability,
+        IReadOnlyDictionary<string, JsonElement> rawItems,
+        BaseAttributeCatalog? baseAttributes)
+    {
+        const string prefix = "ability.";
+        if (abilityId.StartsWith(prefix, StringComparison.Ordinal)
+            && rawItems.TryGetValue("item.tome." + abilityId[prefix.Length..], out var tome))
+        {
+            var tomeLevel = JsonRead.Number(tome, "level");
+            if (tomeLevel > 0) return tomeLevel;
+        }
+        var ownLevel = JsonRead.Number(ability, "level");
+        if (ownLevel > 0) return ownLevel;
+        var tier = (int)JsonRead.Number(ability, "tier", 1);
+        if (baseAttributes is not null && tier >= 1 && tier <= baseAttributes.Anchors.Count)
+            return baseAttributes.Anchors[tier - 1].Level;
+        return 1;
     }
 
     /// <summary>

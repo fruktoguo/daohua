@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildGameDataCatalog } from './catalog.ts'
+import { buildGameDataCatalog, roundManaCost } from './catalog.ts'
 import { CombatEncounterState, CombatantState, CombatUnitStatsBook } from './combatModels.ts'
 import {
   advanceCombatTo,
@@ -1588,7 +1588,7 @@ test('新流派机制模拟：护盾卖血与迸裂、天罡断岳独立受击�
     flatDamage: 1,
     hitCount: 5,
   }
-  const tgCaster = createCombatantStats(10_000, 100, 0, 100, 1_000_000, 0, CombatDamageKind.Physical, { maxManapoints: 500 })
+  const tgCaster = createCombatantStats(10_000, 100, 0, 100, 1_000_000, 0, CombatDamageKind.Physical, { maxManapoints: 2_000 })
   const multiAttacker = createCombatantStats(50_000, 10, 0, 2.0, 1_000_000, 0, CombatDamageKind.Physical)
   const tgEnc = CombatEncounterState.create(
     'ts-tiangang',
@@ -2267,4 +2267,55 @@ test('模拟器 v77/v78 对齐：channelingAttackedBuffs 复数数组、纯比�
   assert.deepEqual(selfDto.healingSources.map(s => s.sourceKey), ['$drain', 'trait.xueqihuadun'])
   assert.equal(foeDto.damageSources, undefined)
   assert.equal(foeDto.healingSources, undefined)
+})
+
+test('技能灵力消耗系数化：前后端动态推导与美化取整逐位一致（TASK-20261206-03）', () => {
+  assert.equal(roundManaCost(0), 0)
+  assert.equal(roundManaCost(3.78), 4)
+  assert.equal(roundManaCost(8.8), 10)
+  assert.equal(roundManaCost(184.1), 185)
+  assert.equal(roundManaCost(556.4), 555)
+  assert.equal(roundManaCost(1191.1), 1200)
+  assert.equal(roundManaCost(47875.9), 48000)
+  assert.equal(roundManaCost(211033.5), 210000)
+
+  const liveCatalogJson = JSON.parse(
+    fs.readFileSync(path.resolve(__dirname, '../data/simulatorCatalog.json'), 'utf8'),
+  )
+  const liveCatalog = buildGameDataCatalog(liveCatalogJson)
+  const expectedCosts = {
+    'ability.palm-lightning': 4,
+    'ability.heavy-slash': 10,
+    'ability.ganlu': 20,
+    'ability.blazing-blast': 10,
+    'ability.taunt': 20,
+    'ability.chain-strike': 10,
+    'ability.gangqi-huti': 50,
+    'ability.tide': 10,
+    'ability.sui-gang': 0,
+    'ability.lightning-attraction': 20,
+    'ability.benglie': 0,
+    'ability.qingping-melody': 50,
+    'ability.pozhen-melody': 100,
+    'ability.heavy-clouds': 40,
+    'ability.star-piercer': 185,
+    'ability.zhuoxin': 85,
+    'ability.huoyan-fengbao': 205,
+    'ability.pojun': 150,
+    'ability.tianlei-po': 110,
+    'ability.yueqian': 280,
+    'ability.shangui-yao': 390,
+    'ability.tiangang-duanyue': 555,
+    'ability.zhanyu': 70,
+    'ability.shunshan': 215,
+    'ability.zhuiyue': 540,
+    'ability.jinghong': 235,
+    'ability.huanxisha': 765,
+    'ability.fuyue': 445,
+    'ability.guixu': 475,
+    'ability.jingzhe': 315,
+  }
+  for (const [id, cost] of Object.entries(expectedCosts)) {
+    assert.equal(liveCatalog.abilities.get(id)?.manaCost, cost, `${id} 动态灵力消耗应为 ${cost}`)
+  }
 })

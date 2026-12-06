@@ -485,6 +485,9 @@ export interface AbilityJson {
   castMilliseconds?: number;
   cooldownMilliseconds?: number;
   manaCost?: number;
+  manaCostFactor?: number;
+  tier?: number;
+  level?: number;
   yixingMorphName?: string;
   yixingMorphTargetType?: string;
   ranhunBaseStacks?: number;
