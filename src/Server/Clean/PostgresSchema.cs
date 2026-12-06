@@ -109,8 +109,9 @@ public static class PostgresSchema
     /// v79：新增角色名片完全隐藏查看例外动态配置表 social.player_card_access_accounts；存档载荷标签保持 v56 不变。
     /// v80：新增月卡系统（「太初月令」）——game.player_monthly_cards 旁路状态表、game.player_projection 增 monthly_card_expires_at 列；
     /// settings 分段载荷新增可缺省解码字段 monthlyCardExpiresAtUnixSeconds，存档标签推进至 v57（读者地板保持 v56）。
+    /// v81：单次兑换码同批多兑（卡密模式）——economy.redeem_batches 新增 allow_multiple_per_player（仅限 single_use 开启）；存档载荷标签保持 v57 不变。
     /// </summary>
-    public const int Version = 80;
+    public const int Version = 81;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """
@@ -466,7 +467,7 @@ public static class PostgresSchema
     CREATE INDEX IF NOT EXISTS ix_transient_idempotency_created_at
         ON economy.transient_idempotency(created_at);
 
-    -- 兑换码批次主表（支持 universal 通用口令码与 single_use 批次单次码）。
+    -- 兑换码批次主表（支持 universal 通用口令码与 single_use 批次单次码；allow_multiple_per_player 仅限 single_use 卡密批次开启）。
     CREATE TABLE IF NOT EXISTS economy.redeem_batches (
         batch_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         title varchar(120) NOT NULL,
@@ -474,9 +475,11 @@ public static class PostgresSchema
         rewards jsonb NOT NULL,
         max_claims integer NULL CHECK (max_claims IS NULL OR max_claims > 0),
         claimed_count integer NOT NULL DEFAULT 0 CHECK (claimed_count >= 0),
+        allow_multiple_per_player boolean NOT NULL DEFAULT false,
         created_at timestamptz NOT NULL,
         expires_at timestamptz NULL,
-        disabled_at timestamptz NULL
+        disabled_at timestamptz NULL,
+        CONSTRAINT ck_redeem_batches_multi_single_use CHECK (NOT allow_multiple_per_player OR mode = 'single_use')
     ) WITH (fillfactor = 90);
     CREATE INDEX IF NOT EXISTS ix_redeem_batches_created_at
         ON economy.redeem_batches(created_at DESC, batch_id DESC);
@@ -1138,7 +1141,7 @@ public static class PostgresSchema
     VALUES (19, now()), (20, now()), (21, now()), (22, now()), (23, now()), (24, now()),
         (25, now()), (26, now()), (27, now()), (28, now()), (29, now()), (30, now()), (31, now()), (32, now()), (33, now()), (34, now()), (35, now()), (36, now()), (37, now()), (38, now()),
         (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now()), (74, now()), (75, now()), (76, now()),
-        (77, now()), (78, now()), (79, now()), (80, now())
+        (77, now()), (78, now()), (79, now()), (80, now()), (81, now())
     ON CONFLICT (version) DO NOTHING;
     """;
 }

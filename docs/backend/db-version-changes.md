@@ -915,3 +915,31 @@
   - 同步属主与 `daohua_api`/`daohua_worker` 权限；
   - 推进 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 的 `schema_version` `56 -> 57`，写入 `platform.schema_version = 80`。
 - 【离线脚本 / 人工步骤】：无。
+
+---
+
+## v80 -> v81
+
+- **变更日期**：2026-12-06 17:43:00
+- **关联任务**：`TASK-20261206-06`（单次兑换码同批多兑与卡密模式支持）
+- **数据库版本**：`PostgresSchema.Version` 80 -> 81
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 保持 `57` 不变；`MinReadableSchemaVersion` 保持 `56`
+- **迁移脚本状态**：已完成 `migrations/0081_v80_to_v81.sql`（支持目标版本幂等重试）
+- **存量处理结论**：纯表列默认值扩展，无需处理存量数据与存档标签
+
+### 1. 变了什么
+- 【库结构/权限】
+  - `economy.redeem_batches` 新增 `allow_multiple_per_player boolean NOT NULL DEFAULT false` 列；
+  - 新增表级约束 `ck_redeem_batches_multi_single_use CHECK (NOT allow_multiple_per_player OR mode = 'single_use')`，物理禁止通用口令码开启同玩家多兑；
+  - 不新增表或序列，`daohua_api` 既有对 `economy.redeem_batches` 的权限自动覆盖。
+- 【存档载荷】无变更（玩家八分段载荷与标签保持 `v57`）。
+- 【配表/持久化语义】单次码批次开启 `allow_multiple_per_player = true` 时，核销跳过 `economy.player_redeem_claims` 检查与写入，由 `economy.redeem_codes` 主键行锁永久防双花，经济流水幂等键按码区分（`ops.redeem:{playerId}:{batchId}:{code}`）。
+
+### 2. 是否需要处理存量数据
+- **无需处理存量数据**：存量兑换码批次 `allow_multiple_per_player` 自动取默认值 `false`，完全维持「同批次每玩家限兑 1 次」原有行为。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0081_v80_to_v81.sql` 要点】：
+  - 幂等向 `economy.redeem_batches` 追加 `allow_multiple_per_player` 列与 `ck_redeem_batches_multi_single_use` 检查约束；
+  - 写入 `platform.schema_version = 81`。
+- 【离线脚本 / 人工步骤】：无。

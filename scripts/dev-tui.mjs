@@ -933,7 +933,7 @@ const commands = {
           items.map((b) => [
             b.batchId,
             b.title,
-            b.mode === "universal" ? `通用:${b.universalCode}` : "单次码池",
+            b.mode === "universal" ? `通用:${b.universalCode}` : b.allowMultiplePerPlayer ? "单次码(卡密多兑)" : "单次码池",
             `${b.claimedCount}/${b.maxClaims ?? "∞"}`,
             b.expiresAt ? formatIso(b.expiresAt) : "永不",
             b.isActive ? "生效中" : b.disabledAt ? "已停用" : "已结束",
@@ -986,12 +986,13 @@ const commands = {
     },
   },
   "redeem-batch": {
-    usage: "redeem-batch <数量> <标题> <itemId:数量[:+强化],...> [前缀|-] [天数|0]",
-    desc: "批量生成单次码（写）",
+    usage: "redeem-batch <数量> <标题> <itemId:数量[:+强化],...> [前缀|-] [天数|0] [multi]",
+    desc: "批量生成单次码（写；末尾加 multi 允许单玩家多兑）",
     confirm: async (a) => {
       if (!a[0] || !a[1] || !a[2]) throw new ApiError(0, null, commands["redeem-batch"].usage);
       parseRedeemRewardsSpec(a[2]);
-      return `批量生成 ${a[0]} 枚单次码（标题：${a[1]}，奖励：${a[2]}）`;
+      const allowMulti = ["multi", "true", "1"].includes((a[5] ?? "").toLowerCase());
+      return `批量生成 ${a[0]} 枚单次码（标题：${a[1]}，奖励：${a[2]}${allowMulti ? "，允许单玩家多兑" : ""}）`;
     },
     run: async (a) => {
       const count = Number(a[0]);
@@ -999,6 +1000,7 @@ const commands = {
       const prefix = a[3] && a[3] !== "-" ? a[3] : null;
       const expireDaysNum = Number(a[4] ?? "30");
       const neverExpire = expireDaysNum === 0;
+      const allowMultiplePerPlayer = ["multi", "true", "1"].includes((a[5] ?? "").toLowerCase());
       const d = await apiPost("/actions/redeem-create-single-use", {
         count,
         prefix,
@@ -1006,6 +1008,7 @@ const commands = {
         rewards,
         expireDays: neverExpire ? null : expireDaysNum,
         neverExpire,
+        allowMultiplePerPlayer,
       });
       const preview = (d.codes ?? []).slice(0, 20);
       const lines = [`已创建单次码批次 #${d.batch.batchId}「${d.batch.title}」，共 ${d.codes.length} 枚：`];

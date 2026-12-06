@@ -73,11 +73,13 @@ public sealed class PostgresRedeemRepository(
                 preBatch.BatchCommands.Add(botCmd);
 
                 var codeCmd = new NpgsqlBatchCommand("""
-                    SELECT b.batch_id, b.mode, b.rewards::text, b.max_claims, b.claimed_count, b.expires_at, b.disabled_at, c.redeemed_by,
-                           EXISTS(
-                               SELECT 1 FROM economy.player_redeem_claims prc
-                               WHERE prc.player_id = $1 AND prc.batch_id = c.batch_id
-                           ) AS already_claimed
+                    SELECT b.batch_id, b.mode, b.rewards::text, b.max_claims, b.claimed_count, b.expires_at, b.disabled_at, b.allow_multiple_per_player, c.redeemed_by,
+                           CASE WHEN b.allow_multiple_per_player THEN false
+                                ELSE EXISTS(
+                                    SELECT 1 FROM economy.player_redeem_claims prc
+                                    WHERE prc.player_id = $1 AND prc.batch_id = c.batch_id
+                                )
+                           END AS already_claimed
                     FROM economy.redeem_codes c
                     JOIN economy.redeem_batches b ON b.batch_id = c.batch_id
                     WHERE c.code_normalized = $2
@@ -107,8 +109,9 @@ public sealed class PostgresRedeemRepository(
                 claimedCount = reader.GetInt32(4);
                 expiresAt = reader.IsDBNull(5) ? null : reader.GetFieldValue<DateTimeOffset>(5);
                 disabledAt = reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6);
-                redeemedBy = reader.IsDBNull(7) ? null : reader.GetGuid(7);
-                alreadyClaimed = reader.GetBoolean(8);
+                // 下标 7 为 b.allow_multiple_per_player（已在 SQL 中短路 already_claimed）。
+                redeemedBy = reader.IsDBNull(8) ? null : reader.GetGuid(8);
+                alreadyClaimed = reader.GetBoolean(9);
             }
 
             if (disabledAt is not null)
@@ -171,25 +174,31 @@ public sealed class PostgresRedeemRepository(
                 await using var connection = await dataSource.OpenConnectionAsync(token).ConfigureAwait(false);
                 await using var tx = await connection.BeginTransactionAsync(IsolationLevel.Serializable, token).ConfigureAwait(false);
 
-                // 1. 先按码定位 batch_id，再在加锁前确认是否 UNKNOWN 重放或个人已领取，最后按固定锁序加锁，消除热点排队。
+                // 1. 先按码定位 batch_id 与多兑策略，再在加锁前确认是否 UNKNOWN 重放或个人已领取，最后按固定锁序加锁，消除热点排队。
                 long batchId;
+                bool allowMultiplePerPlayer;
                 await using (var findBatchCmd = new NpgsqlCommand("""
-                    SELECT batch_id
-                    FROM economy.redeem_codes
-                    WHERE code_normalized = $1
+                    SELECT c.batch_id, b.allow_multiple_per_player
+                    FROM economy.redeem_codes c
+                    JOIN economy.redeem_batches b ON b.batch_id = c.batch_id
+                    WHERE c.code_normalized = $1
                     """, connection, tx))
                 {
                     findBatchCmd.Parameters.Add(new NpgsqlParameter { Value = normalizedCode });
-                    var scalar = await findBatchCmd.ExecuteScalarAsync(token).ConfigureAwait(false);
-                    if (scalar is not long foundId)
+                    await using var findReader = await findBatchCmd.ExecuteReaderAsync(token).ConfigureAwait(false);
+                    if (!await findReader.ReadAsync(token).ConfigureAwait(false))
                         throw new RedeemOperationException(RedeemOperationFailure.NotFound, "兑换码不存在，请核对后重试。");
-                    batchId = foundId;
+                    batchId = findReader.GetInt64(0);
+                    allowMultiplePerPlayer = findReader.GetBoolean(1);
                 }
 
-                // 若前一次 COMMIT 网络结果未知，核对当前防重记录以安全重放确认。
+                // 若前一次 COMMIT 网络结果未知，核对当前核销事实以安全重放确认：
+                // 多兑卡密批次不写 player_redeem_claims，以 redeem_codes.redeemed_by 为权威依据。
                 if (unknown is not null)
                 {
-                    var alreadyCommittedForCode = await IsCodeClaimedByPlayerAsync(connection, tx, playerId, batchId, normalizedCode, token).ConfigureAwait(false);
+                    var alreadyCommittedForCode = allowMultiplePerPlayer
+                        ? await IsSingleUseCodeRedeemedByPlayerAsync(connection, tx, normalizedCode, playerId, token).ConfigureAwait(false)
+                        : await IsCodeClaimedByPlayerAsync(connection, tx, playerId, batchId, normalizedCode, token).ConfigureAwait(false);
                     if (alreadyCommittedForCode)
                     {
                         await using var replayBatchCmd = new NpgsqlCommand("""
@@ -210,7 +219,8 @@ public sealed class PostgresRedeemRepository(
                     }
                 }
 
-                if (await HasPlayerClaimedBatchAsync(connection, tx, playerId, batchId, token).ConfigureAwait(false))
+                if (!allowMultiplePerPlayer
+                    && await HasPlayerClaimedBatchAsync(connection, tx, playerId, batchId, token).ConfigureAwait(false))
                     throw new RedeemOperationException(RedeemOperationFailure.AlreadyClaimedBatch, "你已领取过该礼包，不可重复兑换。");
 
                 string title;
@@ -224,7 +234,7 @@ public sealed class PostgresRedeemRepository(
                 // 批次行改 FOR KEY SHARE：claimed_count 上限由下方守卫 UPDATE 权威裁决，
                 // 读路径不再互斥排队，削减同码并发核销的行锁占用时长与 40001 冲突放大。
                 await using (var lockBatchCmd = new NpgsqlCommand("""
-                    SELECT title, mode, rewards::text, max_claims, claimed_count, expires_at, disabled_at
+                    SELECT title, mode, rewards::text, max_claims, claimed_count, expires_at, disabled_at, allow_multiple_per_player
                     FROM economy.redeem_batches
                     WHERE batch_id = $1
                     FOR KEY SHARE
@@ -242,6 +252,7 @@ public sealed class PostgresRedeemRepository(
                     claimedCount = reader.GetInt32(4);
                     expiresAt = reader.IsDBNull(5) ? null : reader.GetFieldValue<DateTimeOffset>(5);
                     disabledAt = reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6);
+                    allowMultiplePerPlayer = reader.GetBoolean(7);
                 }
 
                 // 通用口令码全服共享同一码行且 redeemed_by 恒 NULL 永不回写，跳过码行排他锁消除热点；
@@ -263,7 +274,10 @@ public sealed class PostgresRedeemRepository(
                 }
 
                 var rewards = DeserializeRewards(rewardsJson);
-                var idempotencyKey = $"ops.redeem:{playerId:D}:{batchId}";
+                // 允许同批多兑的卡密批次按码构造幂等键，保证同一玩家连续核销多枚卡密各自独立记账。
+                var idempotencyKey = allowMultiplePerPlayer
+                    ? $"ops.redeem:{playerId:D}:{batchId}:{normalizedCode}"
+                    : $"ops.redeem:{playerId:D}:{batchId}";
 
                 if (disabledAt is not null)
                     throw new RedeemOperationException(RedeemOperationFailure.Disabled, "该兑换码已停用。");
@@ -307,11 +321,12 @@ public sealed class PostgresRedeemRepository(
                         throw new RedeemOperationException(RedeemOperationFailure.Exhausted, "该兑换码名额已领完或已失效。");
                 }
 
-                await using (var insertClaimCmd = new NpgsqlCommand("""
-                    INSERT INTO economy.player_redeem_claims (player_id, batch_id, code_normalized, claimed_at)
-                    VALUES ($1, $2, $3, $4)
-                    """, connection, tx))
+                if (!allowMultiplePerPlayer)
                 {
+                    await using var insertClaimCmd = new NpgsqlCommand("""
+                        INSERT INTO economy.player_redeem_claims (player_id, batch_id, code_normalized, claimed_at)
+                        VALUES ($1, $2, $3, $4)
+                        """, connection, tx);
                     insertClaimCmd.Parameters.Add(new NpgsqlParameter { Value = playerId });
                     insertClaimCmd.Parameters.Add(new NpgsqlParameter { Value = batchId });
                     insertClaimCmd.Parameters.Add(new NpgsqlParameter { Value = normalizedCode });
@@ -444,6 +459,7 @@ public sealed class PostgresRedeemRepository(
         IReadOnlyList<RedeemRewardDto> rewards,
         DateTimeOffset now,
         DateTimeOffset? expiresAt,
+        bool allowMultiplePerPlayer = false,
         CancellationToken ct = default)
     {
         now = now.ToUniversalTime();
@@ -454,8 +470,8 @@ public sealed class PostgresRedeemRepository(
 
         long batchId;
         await using (var batchCmd = new NpgsqlCommand("""
-            INSERT INTO economy.redeem_batches (title, mode, rewards, max_claims, claimed_count, created_at, expires_at, disabled_at)
-            VALUES ($1, $2, $3::jsonb, $4, 0, $5, $6, NULL)
+            INSERT INTO economy.redeem_batches (title, mode, rewards, max_claims, claimed_count, allow_multiple_per_player, created_at, expires_at, disabled_at)
+            VALUES ($1, $2, $3::jsonb, $4, 0, $5, $6, $7, NULL)
             RETURNING batch_id
             """, connection, tx))
         {
@@ -463,6 +479,7 @@ public sealed class PostgresRedeemRepository(
             batchCmd.Parameters.Add(new NpgsqlParameter { Value = RedeemCodeRules.ModeSingleUse });
             batchCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Jsonb, Value = rewardsJson });
             batchCmd.Parameters.Add(new NpgsqlParameter { Value = count });
+            batchCmd.Parameters.Add(new NpgsqlParameter { Value = allowMultiplePerPlayer });
             batchCmd.Parameters.Add(new NpgsqlParameter { Value = now });
             batchCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = (object?)expiresAt ?? DBNull.Value });
             batchId = (long)(await batchCmd.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
@@ -516,7 +533,8 @@ public sealed class PostgresRedeemRepository(
             CreatedAt: now,
             ExpiresAt: expiresAt,
             DisabledAt: null,
-            IsActive: expiresAt is null || expiresAt > now);
+            IsActive: expiresAt is null || expiresAt > now,
+            AllowMultiplePerPlayer: allowMultiplePerPlayer);
         return new OpsCreateRedeemBatchResponse(dto, insertedCodes);
     }
 
@@ -537,7 +555,8 @@ public sealed class PostgresRedeemRepository(
                    b.claimed_count,
                    b.created_at,
                    b.expires_at,
-                   b.disabled_at
+                   b.disabled_at,
+                   b.allow_multiple_per_player
             FROM economy.redeem_batches b
             ORDER BY b.created_at DESC, b.batch_id DESC
             LIMIT $1
@@ -558,6 +577,7 @@ public sealed class PostgresRedeemRepository(
             var createdAt = reader.GetFieldValue<DateTimeOffset>(7);
             var expiresAt = reader.IsDBNull(8) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(8);
             var disabledAt = reader.IsDBNull(9) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(9);
+            var allowMultiplePerPlayer = reader.GetBoolean(10);
             var isActive = disabledAt is null
                 && (expiresAt is null || expiresAt > now)
                 && (maxClaims is null || claimedCount < maxClaims.Value);
@@ -573,7 +593,8 @@ public sealed class PostgresRedeemRepository(
                 createdAt,
                 expiresAt,
                 disabledAt,
-                isActive));
+                isActive,
+                allowMultiplePerPlayer));
         }
 
         return items;
@@ -708,6 +729,24 @@ public sealed class PostgresRedeemRepository(
         cmd.Parameters.Add(new NpgsqlParameter { Value = playerId });
         cmd.Parameters.Add(new NpgsqlParameter { Value = batchId });
         cmd.Parameters.Add(new NpgsqlParameter { Value = normalizedCode });
+        return await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null;
+    }
+
+    private static async ValueTask<bool> IsSingleUseCodeRedeemedByPlayerAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction tx,
+        string normalizedCode,
+        Guid playerId,
+        CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            SELECT 1
+            FROM economy.redeem_codes
+            WHERE code_normalized = $1 AND redeemed_by = $2
+            LIMIT 1
+            """, connection, tx);
+        cmd.Parameters.Add(new NpgsqlParameter { Value = normalizedCode });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = playerId });
         return await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null;
     }
 

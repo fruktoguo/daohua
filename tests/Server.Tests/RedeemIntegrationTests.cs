@@ -147,6 +147,86 @@ public sealed class RedeemIntegrationTests
     }
 
     [Fact]
+    public async Task SingleUseBatch_AllowMultiplePerPlayer_SupportsMultiCardRedemption_AndStillPreventsSameCodeReuse()
+    {
+        await using var fixture = await RedeemFixture.CreateAsync();
+        var buyer = await fixture.CreatePlayerAsync("囤卡散修", isBot: false);
+        var others = new Guid[5];
+        for (var i = 0; i < others.Length; i++)
+            others[i] = await fixture.CreatePlayerAsync($"并发道友{i + 1}", isBot: false);
+
+        fixture.Clock.SetNow(new DateTimeOffset(2026, 12, 6, 18, 0, 0, TimeSpan.FromHours(8)));
+        var created = await fixture.Runtime.CreateSingleUseAsync(new OpsCreateSingleUseRedeemRequest(
+            Count: 3,
+            Prefix: "MC-",
+            Title: "太初月令兑换码",
+            Rewards: [new RedeemRewardDto(MonthlyCardRules.CardItemId, 1)],
+            ExpireDays: null,
+            NeverExpire: true,
+            AllowMultiplePerPlayer: true));
+
+        Assert.True(created.Batch.AllowMultiplePerPlayer);
+        Assert.Equal(3, created.Codes.Count);
+        Assert.All(created.Codes, code => Assert.StartsWith("MC-", code, StringComparison.Ordinal));
+
+        var batches = await fixture.Runtime.ListOpsBatchesAsync();
+        Assert.Contains(batches, b => b.BatchId == created.Batch.BatchId && b.AllowMultiplePerPlayer);
+
+        var code1 = created.Codes[0];
+        var code2 = created.Codes[1];
+        var code3 = created.Codes[2];
+
+        // 同一玩家连续兑换同批次两枚不同月卡卡密：均成功入账，各自独立记 ops.redeem 流水且不写 player_redeem_claims。
+        await fixture.Runtime.RedeemAsync(buyer, code1);
+        await fixture.Runtime.RedeemAsync(buyer, code2);
+        Assert.Equal(2d, await fixture.GetAssetBalanceAsync(buyer, MonthlyCardRules.CardItemId, ""));
+        Assert.Equal(2L, await fixture.CountAsync(
+            "SELECT count(*) FROM economy.transactions WHERE actor_id = $1 AND transaction_type = 'ops.redeem'",
+            buyer));
+        Assert.Equal(0L, await fixture.CountAsync(
+            "SELECT count(*) FROM economy.player_redeem_claims WHERE batch_id = $1",
+            created.Batch.BatchId));
+
+        // 已核销卡密不可被本人或他人二次使用。
+        var selfReuse = await Assert.ThrowsAsync<RedeemOperationException>(() =>
+            fixture.Runtime.RedeemAsync(buyer, code1).AsTask());
+        Assert.Equal(RedeemOperationFailure.CodeAlreadyUsed, selfReuse.Failure);
+
+        var otherReuse = await Assert.ThrowsAsync<RedeemOperationException>(() =>
+            fixture.Runtime.RedeemAsync(others[0], code1).AsTask());
+        Assert.Equal(RedeemOperationFailure.CodeAlreadyUsed, otherReuse.Failure);
+
+        // 含已兑玩家在内的 6 人并发抢兑第 3 枚卡密：严格仅 1 人成功。
+        var raceContenders = others.Prepend(buyer).ToArray();
+        var raceOutcomes = await Task.WhenAll(raceContenders.Select(async pid =>
+        {
+            try
+            {
+                await fixture.Runtime.RedeemAsync(pid, code3);
+                return (PlayerId: pid, Succeeded: true, Failure: (RedeemOperationFailure?)null);
+            }
+            catch (RedeemOperationException ex)
+            {
+                return (PlayerId: pid, Succeeded: false, Failure: ex.Failure);
+            }
+        }));
+        Assert.Single(raceOutcomes, o => o.Succeeded);
+        Assert.All(raceOutcomes.Where(o => !o.Succeeded), o => Assert.Equal(RedeemOperationFailure.CodeAlreadyUsed, o.Failure));
+
+        var afterBatches = await fixture.Runtime.ListOpsBatchesAsync();
+        var batchRow = Assert.Single(afterBatches, b => b.BatchId == created.Batch.BatchId);
+        Assert.Equal(3, batchRow.ClaimedCount);
+        Assert.False(batchRow.IsActive);
+
+        // 数据库层 CHECK 约束物理禁止 universal 通用口令码开启同玩家多兑。
+        var pgEx = await Assert.ThrowsAsync<PostgresException>(() => fixture.Sql("""
+            INSERT INTO economy.redeem_batches (title, mode, rewards, max_claims, claimed_count, allow_multiple_per_player, created_at)
+            VALUES ('非法通用多兑', 'universal', '[]'::jsonb, NULL, 0, true, now())
+            """));
+        Assert.Equal("23514", pgEx.SqlState);
+    }
+
+    [Fact]
     public async Task Endpoints_EnforceAuthRateLimitBotDisableExpiry_AndOpsManagement()
     {
         await using var fixture = await RedeemFixture.CreateAsync();

@@ -40,7 +40,8 @@ public sealed record OpsCreateSingleUseRedeemRequest(
     string Title,
     IReadOnlyList<RedeemRewardDto>? Rewards,
     int? ExpireDays,
-    bool NeverExpire = false);
+    bool NeverExpire = false,
+    bool AllowMultiplePerPlayer = false);
 
 /// <summary>运营后台停用或恢复兑换码批次请求。</summary>
 public sealed record OpsSetRedeemBatchDisabledRequest(
@@ -59,7 +60,8 @@ public sealed record OpsRedeemBatchDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset? ExpiresAt,
     DateTimeOffset? DisabledAt,
-    bool IsActive);
+    bool IsActive,
+    bool AllowMultiplePerPlayer = false);
 
 /// <summary>运营后台查看/导出的单条兑换码明细。</summary>
 public sealed record OpsRedeemCodeItemDto(

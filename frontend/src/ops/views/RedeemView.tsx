@@ -28,6 +28,7 @@ interface OpsRedeemBatchItem {
   expiresAt: string | null
   disabledAt: string | null
   isActive: boolean
+  allowMultiplePerPlayer?: boolean
 }
 
 interface OpsRedeemCodeRow {
@@ -77,6 +78,7 @@ export function OpsRedeemView(): React.JSX.Element {
   const [maxClaims, setMaxClaims] = useState('')
   const [singleUseCount, setSingleUseCount] = useState('50')
   const [prefix, setPrefix] = useState('')
+  const [allowMultiplePerPlayer, setAllowMultiplePerPlayer] = useState(false)
   const [expireDays, setExpireDays] = useState('30')
   const [neverExpire, setNeverExpire] = useState(false)
   const [rewards, setRewards] = useState<RewardDraft[]>([
@@ -253,7 +255,7 @@ export function OpsRedeemView(): React.JSX.Element {
 
     setPending({
       title: '确认批量生成单次兑换码',
-      description: `即将生成 ${count} 枚一码一用兑换码（礼包名：${trimmedTitle}${cleanPrefix ? `，前缀：${cleanPrefix}` : ''}，同批次每人限兑 1 次，有效期：${neverExpire ? '永不过期' : `${Math.floor(parsedExpireDays!)} 天`}，奖励：${formatRewardsSummary(parsedRewards)}）。`,
+      description: `即将生成 ${count} 枚一码一用兑换码（礼包名：${trimmedTitle}${cleanPrefix ? `，前缀：${cleanPrefix}` : ''}，${allowMultiplePerPlayer ? '允许同一玩家兑换多张（卡密模式）' : '同批次每人限兑 1 次'}，有效期：${neverExpire ? '永不过期' : `${Math.floor(parsedExpireDays!)} 天`}，奖励：${formatRewardsSummary(parsedRewards)}）。`,
       danger: false,
       run: async () => {
         const created = await opsPost<OpsCreateBatchResult>('/actions/redeem-create-single-use', {
@@ -263,6 +265,7 @@ export function OpsRedeemView(): React.JSX.Element {
           rewards: parsedRewards,
           expireDays: parsedExpireDays !== null ? Math.floor(parsedExpireDays) : null,
           neverExpire,
+          allowMultiplePerPlayer,
         })
         setLatestCreated(created)
         setNotice(`已成功生成 ${created.codes.length} 枚单次兑换码（批次 #${created.batch.batchId}）。`)
@@ -275,7 +278,7 @@ export function OpsRedeemView(): React.JSX.Element {
     <>
       <OpsCard title="创建兑换码工坊（通用口令码 / 批次单次码）">
         <p className="ops-note">
-          玩家在「设置 → 账号 → 礼包兑换」输入口令后直接入账背包并实时刷新；同批次每名玩家永久限领 1 次，机器人账号禁止兑换。
+          玩家在「设置 → 账号 → 礼包兑换」输入口令后直接入账背包并实时刷新；默认同批次每名玩家永久限领 1 次（单次码可按需开启卡密多兑），机器人账号禁止兑换。
         </p>
 
         <div className="ops-toolbar">
@@ -338,6 +341,14 @@ export function OpsRedeemView(): React.JSX.Element {
                   onChange={e => setPrefix(e.target.value)}
                 />
               </label>
+              <label title="适用于月卡等售卖/发卡卡密，允许同一玩家兑换该批次内的多枚不同单次码（每码仍严格限用 1 次）">
+                <input
+                  type="checkbox"
+                  checked={allowMultiplePerPlayer}
+                  onChange={e => setAllowMultiplePerPlayer(e.target.checked)}
+                />
+                允许单玩家多兑（卡密）
+              </label>
             </>
           )}
           <label>
@@ -376,6 +387,13 @@ export function OpsRedeemView(): React.JSX.Element {
             onClick={() => setRewards(prev => [...prev, { itemId: 'currency.spirit-stone', quantity: '1000', enhancementLevel: '0' }])}
           >
             + 灵石
+          </button>
+          <button
+            type="button"
+            disabled={busy || rewards.length >= 12}
+            onClick={() => setRewards(prev => [...prev, { itemId: 'item.monthly-card', quantity: '1', enhancementLevel: '0' }])}
+          >
+            + 太初月令
           </button>
           <button
             type="button"
@@ -517,6 +535,8 @@ export function OpsRedeemView(): React.JSX.Element {
                       <td>
                         {item.mode === 'universal' ? (
                           <span>通用：<code>{item.universalCode}</code></span>
+                        ) : item.allowMultiplePerPlayer ? (
+                          <span>单次码池 <OpsPill tone="warn">卡密多兑</OpsPill></span>
                         ) : (
                           <span>单次码池</span>
                         )}

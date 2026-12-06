@@ -84,7 +84,15 @@ public sealed class RedeemRuntime(
             request.ExpireDays,
             request.NeverExpire);
 
-        return repository.CreateSingleUseBatchAsync(request.Count, normalizedPrefix, title, rewards, now, expiresAt, ct);
+        return repository.CreateSingleUseBatchAsync(
+            request.Count,
+            normalizedPrefix,
+            title,
+            rewards,
+            now,
+            expiresAt,
+            request.AllowMultiplePerPlayer,
+            ct);
     }
 
     /// <summary>运营后台查询兑换码批次列表。</summary>
