@@ -1,4 +1,5 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { isExternalLocaleActive } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { findEquipmentInCatalog, findItemInCatalog, resolveCatalogItemMetadata } from '../game/ids'
@@ -44,6 +45,52 @@ function formatExpiryLabel(iso: string | null, t: TFunction): string {
   }
   const days = Math.floor(hours / 24)
   return t('app.mail.expiresInDays', { days })
+}
+
+const DEFAULT_MAIL_SENDER_ZH = '\u9053\u5316\u53f8'
+
+function localizeMailSender(senderName: string, t: TFunction): string {
+  if (!isExternalLocaleActive()) return senderName
+  return senderName === DEFAULT_MAIL_SENDER_ZH ? t('app.mail.defaultSender') : senderName
+}
+
+function localizeMailTitle(mailKey: string, title: string, t: TFunction): string {
+  if (!isExternalLocaleActive() || !mailKey.startsWith('mc:')) return title
+  const daysMatch = title.match(/(\d+)/)
+  return daysMatch
+    ? t('app.mail.monthlyCardTitleMerged', { days: daysMatch[1] })
+    : t('app.mail.monthlyCardTitleSingle')
+}
+
+function localizeMailBody(mailKey: string, body: string, t: TFunction): string {
+  if (!isExternalLocaleActive() || !mailKey.startsWith('mc:') || !body) return body
+  const lines = body.split(/\r?\n/)
+  if (lines.length < 3) return body
+  const periodRaw = lines[0] ?? ''
+  const rewardLine = lines[1] ?? ''
+  const expiryRaw = lines[lines.length - 1] ?? ''
+
+  const dates = periodRaw.match(/\d{4}-\d{2}-\d{2}/g)
+  let localizedPeriod = periodRaw
+  if (dates && dates.length >= 2) {
+    const secondDateIdx = periodRaw.indexOf(dates[1], periodRaw.indexOf(dates[0]) + 10)
+    const afterSecondDate = periodRaw.slice(secondDateIdx + 10)
+    const daysMatch = afterSecondDate.match(/(\d+)/)
+    localizedPeriod = t('app.mail.monthlyCardBodyPeriodMerged', {
+      firstDate: dates[0],
+      lastDate: dates[1],
+      days: daysMatch ? daysMatch[1] : '2',
+    })
+  } else if (dates && dates.length === 1) {
+    localizedPeriod = t('app.mail.monthlyCardBodyPeriodSingle', { date: dates[0] })
+  }
+
+  const expiryTimeMatch = expiryRaw.match(/\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/)
+  const localizedExpiry = expiryTimeMatch
+    ? t('app.mail.monthlyCardBodyExpiryActive', { expiresAt: expiryTimeMatch[0] })
+    : t('app.mail.monthlyCardBodyExpiryEnded')
+
+  return `${localizedPeriod}\n${rewardLine}\n\n${localizedExpiry}`
 }
 
 /** 邮件附件紧凑横向卡：左侧复用 ItemTile + ItemTooltipTarget 展示品质与悬浮详情，右侧单行命名与数量。 */
@@ -113,6 +160,8 @@ const MailListRow = memo(function MailListRow({
   const previewAttachments = mail.attachments.slice(0, 2)
   const extraAttachmentCount = mail.attachments.length - previewAttachments.length
   const unclaimed = mail.hasAttachments && !mail.isClaimed
+  const displayTitle = localizeMailTitle(mail.mailKey, mail.title, t)
+  const displaySender = localizeMailSender(mail.senderName, t)
 
   return (
     <button
@@ -126,13 +175,13 @@ const MailListRow = memo(function MailListRow({
         <span className={`mail-kind-pill mail-kind-pill--${mail.kind}`}>
           {mail.kind === 'broadcast' ? t('app.mail.kindBroadcast') : t('app.mail.kindPersonal')}
         </span>
-        <span className="mail-list-title" title={mail.title}>{mail.title}</span>
+        <span className="mail-list-title" title={displayTitle}>{displayTitle}</span>
         <time className="mail-list-time" dateTime={mail.createdAt}>
           {formatMailTimestamp(mail.createdAt)}
         </time>
       </div>
       <div className="mail-list-card-bottom">
-        <span className="mail-list-sender">{mail.senderName}</span>
+        <span className="mail-list-sender">{displaySender}</span>
         <div className="mail-list-card-status">
           {unclaimed ? (
             <span className="mail-status-pill mail-status-pill--claimable">{t('app.mail.claimableBadge')}</span>
@@ -427,13 +476,13 @@ export const MailModal = memo(function MailModal({ open, onClose }: MailModalPro
 
                       <header className="mail-detail-head">
                         <div className="mail-detail-title-row">
-                          <h3 className="mail-detail-title">{activeMail.title}</h3>
+                          <h3 className="mail-detail-title">{localizeMailTitle(activeMail.mailKey, activeMail.title, t)}</h3>
                           <div className="mail-detail-badges">
                             {detailBadges}
                           </div>
                         </div>
                         <div className="mail-detail-meta">
-                          <span>{t('app.mail.senderLabel', { sender: activeMail.senderName })}</span>
+                          <span>{t('app.mail.senderLabel', { sender: localizeMailSender(activeMail.senderName, t) })}</span>
                           <time dateTime={activeMail.createdAt}>
                             {t('app.mail.sentAtLabel', { time: formatMailTimestamp(activeMail.createdAt) })}
                           </time>
@@ -448,7 +497,7 @@ export const MailModal = memo(function MailModal({ open, onClose }: MailModalPro
                             <div className="mail-body-text">
                               <RichTemplateText
                                 onNavigate={onClose}
-                                template={selectedDetail.body || ''}
+                                template={localizeMailBody(selectedDetail.mailKey, selectedDetail.body || '', t)}
                               />
                             </div>
                           ) : (

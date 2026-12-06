@@ -175,7 +175,7 @@ public static class ComputeBatchBudget
     public static long EstimateSimulatedMilliseconds(ComputeAdvanceJobRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var maxMs = (long)Domain.Player.PlayerLifecycleRules.OfflineIdleLimit.TotalMilliseconds;
+        var maxMs = (long)Domain.Player.PlayerLifecycleRules.MaxOfflineIdleLimit.TotalMilliseconds;
         return Math.Clamp(request.TargetUnixMilliseconds - request.FromUnixMilliseconds, 0L, maxMs);
     }
 

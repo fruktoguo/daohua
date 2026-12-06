@@ -37,8 +37,10 @@ export const commonZh = {
       technique: '技艺',
     },
     net: {
+      catalogVersionMismatch: '游戏配表版本不一致，请稍后重试。',
       queueOffline: '连接尚未建立，操作将在重连后可用。',
       invalidCommand: '操作格式无效。',
+      requestFailedStatus: '请求失败 ({status})',
       requestTimeout: '操作响应超时，请检查传讯连接后重试。',
       sessionExpired: '登录会话已失效，请重新登录。',
       requestAwaitingReconnect: '连接已断开，已提交的操作正在等待天道确认。',

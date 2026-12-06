@@ -98,6 +98,38 @@
   font-weight: 600;
 }
 
+.checkin-monthly-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.checkin-monthly-pill.is-active {
+  color: var(--gold-bright, var(--gold));
+  border: 1px solid color-mix(in srgb, var(--gold) 52%, transparent);
+  background: color-mix(in srgb, var(--gold) 15%, transparent);
+  font-weight: 600;
+}
+
+.checkin-monthly-pill.is-inactive {
+  color: var(--text-dim);
+  border: 1px solid var(--gold-faint);
+  background: color-mix(in srgb, var(--bg-raised) 76%, transparent);
+}
+
+.checkin-monthly-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
 /* ====== 加载 / 错误态 ====== */
 
 .checkin-loading-box,

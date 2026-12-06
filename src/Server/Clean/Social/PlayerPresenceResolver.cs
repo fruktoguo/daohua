@@ -16,12 +16,17 @@ public readonly record struct PlayerPresenceResolution(
 /// </summary>
 public static class PlayerPresenceResolver
 {
-    public static PlayerPresenceResolution Resolve(bool online, DateTimeOffset? offlineSince, DateTimeOffset now)
+    public static PlayerPresenceResolution Resolve(
+        bool online,
+        DateTimeOffset? offlineSince,
+        DateTimeOffset now,
+        DateTimeOffset? monthlyCardExpiresAt = null)
     {
         if (online) return new(PlayerPresenceStates.Online, null, null, null);
         if (offlineSince is not { } anchor) return new(PlayerPresenceStates.Offline, null, null, null);
 
-        var deadline = anchor.Add(PlayerLifecycleRules.OfflineIdleLimit);
+        var limit = PlayerLifecycleRules.ResolveOfflineIdleLimit(anchor, anchor, monthlyCardExpiresAt);
+        var deadline = anchor.Add(limit);
         var sinceMs = anchor.ToUnixTimeMilliseconds();
         var deadlineMs = deadline.ToUnixTimeMilliseconds();
         if (now < deadline)

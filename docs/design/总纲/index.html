@@ -4681,6 +4681,7 @@ DaoHua ECS 玩家级推进在每次 Fiber Tick 前设置当前玩家实体及其
 - **统计单位**：本机成员 `player`、参与会话盟友 `ally:{成员下标}`、怪物按定义 ID 折叠为 `monster:{defId}`（同类型合并计一个单位）。斗法对方玩家队伍不入账——撮合推演只把本方一行并入账本。
 - **口径**：伤害输出、实收伤害按物理/术法/真实伤害分列，真实伤害不并入物理、术法或减免列；减免伤害仍按物理/术法分列，减免 = 命中时原始威力（减免链前 `RawDamage`）− 实际落账伤害，未命中不落账；治疗分自动回复（战内 5 秒 tick + 行动期间战外自然回复）与其他治疗（技能治疗、气血汲取、药品瞬回）。蓄意爆发与燃魂周期伤害在共享特质结算点分别按对应大类记账。
 - **记账点**：`CombatActSystem.ResolveAttack`（普攻/技能命中）、`CastSkill` 治疗分支、`CombatBuffTickSystem` 周期回复、`CombatTriggerMath` 汲取/反伤、消耗品路径（药品瞬回、雷击符术法打击）、资源时钟自然回复。
+- **来源维度**：输出伤害与其他治疗在单位行内另按来源键细分累计（`damageSources` / `healingSources`），承伤与减免不按来源细分。来源键直接采用配表定义 ID——技能 `ability.*`（普攻无技能 ID 归固定键 `$basic`）、消耗品/符箓/阵盘 `item.*`、装备被动 `equipment.*`、特质 `trait.*`；通用机制来源用 `$` 固定键（`$reflect` 反伤、`$drain` 气血汲取），未知来源兜底 `$other`。波次延迟治疗收口按 `defId` 直取，缺省推导 `$drain`。每个伤害来源按物理/术法/真实三段分列，治疗来源记总量；同一单位行内同键合并（怪物行因定义折叠天然合并同类怪的全部来源）。前端统计面板与模拟器试炼面板行内/悬浮展开呈现来源占比与明细。
 - **生命周期**：开战入场/快照恢复/手动钉死三处挂接 `StatsBook`；每步战斗推进在 `CompleteCombatAdvanceCore` 收口 `FlushCombatStats` 标脏；行动出队归档时 `CombatStats.Clear()` 即弃，不进入归档战报。
 - **斗法**：`DuelScriptEngine.Resolve` 推演时挂接私有统计簿，剧本携带 `InitiatorStats`/`DefenderStats` 各仅本方一行；`DuelPlaybackState.ViewerStats` 随回放载荷持久化，`AttachDuel` 并入队首账本 `player` 行。
 - **前端**：`StatsPanel` 当前行动账本新增「战斗单位」表格小节（`ReportCombatantsSection`），归档/离线/每日账本无此数据不渲染。
@@ -6141,16 +6142,17 @@ React 组件 `TutorialOverlay`（`frontend/src/tutorial/`）按 `tutorialStep` �
 ```json
 {
   "dayIndex": 20455,
+  "monthlyCardActive": true,
   "offers": [
-    { "offerId": "shop.awakening-stone.daily-100", "itemId": "item.awakening-stone", "unitPrice": 100, "dailyLimit": 1, "purchasedToday": 1 },
-    { "offerId": "shop.awakening-stone.daily-300", "itemId": "item.awakening-stone", "unitPrice": 300, "dailyLimit": 1, "purchasedToday": 0 },
-    { "offerId": "shop.awakening-stone.daily-500", "itemId": "item.awakening-stone", "unitPrice": 500, "dailyLimit": 2, "purchasedToday": 1 },
-    { "offerId": "shop.awakening-stone.open", "itemId": "item.awakening-stone", "unitPrice": 1000, "dailyLimit": null, "purchasedToday": 3 }
+    { "offerId": "shop.awakening-stone.daily-100", "itemId": "item.awakening-stone", "unitPrice": 100, "dailyLimit": 2, "purchasedToday": 1, "baseDailyLimit": 1 },
+    { "offerId": "shop.awakening-stone.daily-300", "itemId": "item.awakening-stone", "unitPrice": 300, "dailyLimit": 2, "purchasedToday": 0, "baseDailyLimit": 1 },
+    { "offerId": "shop.awakening-stone.daily-500", "itemId": "item.awakening-stone", "unitPrice": 500, "dailyLimit": 3, "purchasedToday": 1, "baseDailyLimit": 2 },
+    { "offerId": "shop.awakening-stone.open", "itemId": "item.awakening-stone", "unitPrice": 1000, "dailyLimit": null, "purchasedToday": 3, "baseDailyLimit": null }
   ]
 }
 ```
 
-`purchasedToday` 为该玩家当日已占用配额；不限购商品按实际成交件数返回，仅作展示参考。
+`purchasedToday` 为该玩家当日已占用配额；不限购商品按实际成交件数返回，仅作展示参考。当玩家处于月卡（[33-月卡系统规约.md](33-月卡系统规约.md)）生效期时，`monthlyCardActive = true`，所有带 `dailyLimit` 的商品当日实际有效限购 `dailyLimit = baseDailyLimit + 1`；`shop.buy` 同步按该有效限购执行原子裁决。
 
 ### 24.5.2 购买命令
 
@@ -6495,6 +6497,16 @@ HTTP 拉取式（整点数据无推送诉求，WebSocket 不引入新消息）�
 4. **留存清理**：
    - `PostgresRetentionWorker` 定期清理已终结（`status IN ('completed', 'cancelled')`）且 `updated_at` 超过 `30 天` 的历史计划记录，活跃与暂停中的计划永不被自动清理。
 
+---
+
+## 7. 月卡每日功德零存储合并轨
+
+为支持月卡（[33-月卡系统规约.md](33-月卡系统规约.md)）每日自动发放 `100` 流通功德（`item.gongde`）且避免为全服月卡用户每日批量写库制造存储膨胀：
+
+1. **零写 `social.player_mails`**：不生成个人邮件实体行、不持久化重复标题/正文/附件 JSON；仅在 `game.player_monthly_cards` 单行内保存计日锚点与未领天数。
+2. **虚拟模板合并呈现（`mc:{claimSeq}`）**：当玩家存在待领天数 $N \ge 1$（含跨多日离线自然累积）时，邮件摘要 `GetSummaryAsync` 与列表 `ListMailsAsync` 按需动态拼装唯一 1 封合并邮件，附件为 `item.gongde × (N × 100)`；阅读时仅更新单行 `daily_mail_is_read = true` 并结转当前未领天数。
+3. **原子领取与推进序号**：单封领取或一键领取时，在 `Serializable` 事务内对 `game.player_monthly_cards` 加行锁重算待领天数、清零未领计数并递增 `daily_mail_claim_seq`（下次再产新邮件使用新键），同事务入账流通功德并写入 `mail.claim` 流水。未领附件前同样禁止删除（409）。
+
 <!-- FILE:28-每日签到系统规约.md -->
 # 第二十八篇 每日签到系统规约
 
@@ -6581,9 +6593,9 @@ HTTP 拉取式（整点数据无推送诉求，WebSocket 不引入新消息）�
 ## 28.3 协议与接口契约
 
 1. **WebSocket 握手摘要**：
-   - `WireMessageType.CheckinSummary = 30`（仅服务端下行）：在 `Hello` 握手时并行加载轻量 `CheckinSummaryDto(CanClaimToday, TodayDate, DayIndex, StreakDays, TotalDays, LastRewardMerit, IsBot)` 并推送，用于客户端刚进游时立即点亮红点及触发当日首次自动弹窗判定。
+   - `WireMessageType.CheckinSummary = 30`（仅服务端下行）：在 `Hello` 握手时并行加载轻量 `CheckinSummaryDto(CanClaimToday, TodayDate, DayIndex, StreakDays, TotalDays, LastRewardMerit, IsBot, MonthlyCardExpiresAtUnixSeconds, MonthlyCardFreeAvatarAvailable)` 并推送，用于客户端刚进游时立即点亮红点、触发当日首次自动弹窗判定，并同步月卡剩余时长与首开免费皮肤可用状态。
 2. **HTTP REST API**（均需 Cookie 鉴权会话，严格从 `ClaimsPrincipal` 解析 `player_id`）：
-   - `GET /api/v1/checkin`：查询完整签到状态 `CheckinStatusDto`（含今日日期、`DayIndex`、是否可签、连续/累计天数、今日获得与今日气运、本周天数/总功德/7 日位图/本周气运、本月天数/总功德、上次获得与下次零点重置时间戳）。
+   - `GET /api/v1/checkin`：查询完整签到状态 `CheckinStatusDto`（含今日日期、`DayIndex`、是否可签、连续/累计天数、今日获得与今日气运、本周天数/总功德/7 日位图/本周气运、本月天数/总功德、上次获得与下次零点重置时间戳，以及 `MonthlyCardExpiresAtUnixSeconds` / `MonthlyCardFreeAvatarAvailable`）。
    - `POST /api/v1/checkin/claim`（启用 `"command"` 限流）：执行原子领取并返回 `CheckinClaimResponseDto(Claimed, RewardMerit, RewardItemId, Status)`；若当日已签返回 `Claimed = false` 与最新状态（幂等安全，不报错弹窗崩坏）。
 
 ---
@@ -6594,7 +6606,8 @@ HTTP 拉取式（整点数据无推送诉求，WebSocket 不引入新消息）�
    - 桌面端侧边栏「其他」分组（`SIDEBAR_OTHER_TABS`）与竖屏底部「更多」分组（`MOBILE_NAV_GROUP_DEFS.more`）新增 `'checkin'`，与 `'help'` 同构：点击拉起独立居中 `CheckinModal`，不替换底层当前主界面页签。
    - 当 `canClaimToday === true` 时，在桌面端「其他」/「签到」与竖屏「更多」/「签到」展示红点徽记提示。
 2. **高信息密度独立弹窗（`CheckinModal`）**：
-   - 复用公共 `Modal`、`ItemTile` / `ItemTooltipTarget`、`Icon`，完整支持暗墨玄石与浅色宣纸双主题及桌面/矮横屏/竖屏响应式布局。
+   - 复用公共 `Modal`、`ItemTile` / `ItemTooltipTarget`、`FloatingPopover` / `FloatingInfoCard`、`Icon`，完整支持暗墨玄石与浅色宣纸双主题及桌面/矮横屏/竖屏响应式布局。
+   - 顶部标题栏展示紧凑月卡剩余时长徽记（未开通显示「未开通」），Hover / Focus 时浮层展示月卡 4 项具体权益及首开免费形象机会状态。
    - 界面保持克制清晰、不向玩家暴露概率区间与均值公式数值，聚焦展示：今日签到获得功德与当前持有功德、今日气运与本周气运（道劫签文）、连续与累计签到天数、本周签到（天数 + 总功德 + 周一~周日 7 日进度条）、本月签到（天数 + 总功德）以及跨日刷新倒计时。
 3. **自动弹出规则**：
    - **每日首次在线**：完成建连与首帧快照同步、且新手引导已完成（`tutorialStep >= TUTORIAL_DONE` 且未处于觉醒结果/帮助提示/更新公告弹窗遮挡态）时，若 `canClaimToday === true` 且当日尚未在本地关闭过自动弹出，则自动打开 `CheckinModal`。
@@ -7201,6 +7214,62 @@ $$\text{Total}(d) = S(d) \times E(d) = \frac{\text{Cost}(d)}{30} \times (1 + 0.1
 
 ---
 *设计总纲结束。*
+
+<!-- FILE:33-月卡系统规约.md -->
+# 第三十三篇 月卡系统规约（太初月令）
+
+> **文档状态**：随 `TASK-20261206-02` 落地。本文档为《道化太初》月卡系统（「太初月令」）的唯一权威设计真源。  
+> **上位依据**：[01-核心哲学与顶层定位.md](01-核心哲学与顶层定位.md)、[24-系统商店与每日限购.md](24-系统商店与每日限购.md)、[27-邮件系统与双轨存储规约.md](27-邮件系统与双轨存储规约.md)、[28-每日签到系统规约.md](28-每日签到系统规约.md)  
+> **持久化台账**：[db-version-changes.md](../../backend/db-version-changes.md)（`v79 -> v80`）
+
+---
+
+## 33.1 定位与四大权益
+
+月卡（「太初月令」）为玩家提供 **30 天**（每张/每次 `30 × 24h` 顺延累加）的常驻特权周期，生效期间同时激活以下四项权益：
+
+1. **系统商店低价限购次数 +1**：
+   - 月卡生效期间（`expires_at > now`），系统商店内所有配置了 `dailyLimit` 的每日限购商品，当日限购上限统一 `+1`（例如 `100` 功德觉醒石 `1 → 2`、`300` 功德 `1 → 2`、`500` 功德 `2 → 3`；无 `dailyLimit` 的原价档保持不限购）。
+   - 若玩家当日先购满原上限后再激活月卡，上限即时 `+1`，可立即补购新增配额。
+2. **每日自动发放 100 流通功德（传书邮件合并 + 零存储模板）**：
+   - 奖励物品固定为**流通功德（`item.gongde`）**，每日 `100` 点，按 **UTC+8 自然日**计日。
+   - 遵循容量与零膨胀原则：**禁止向 `social.player_mails` 写入行，禁止持久化重复标题、正文或附件 JSON**。服务端仅在 `game.player_monthly_cards` 单行内维护计日锚点与未领天数，玩家打开传书或点击一键领取时由固定模板动态合成为一封虚拟邮件（键 `mc:{claimSeq}`），累计 $N$ 日即一次性发放 $N \times 100$ 流通功德。
+   - **精确 30 日守恒**：每次开通/续期 `D` 天（默认 30 天）严格对应 `D` 个自然日的 `100` 功德份额：
+     - 若当前不在有效发奖日窗口（首开或已断档且今日未涵盖），`grantEndDayIndex = today + D - 1`，激活瞬间即计入今日 `1` 天（当日立即可领 `100` 功德）；
+     - 若当前仍在有效发奖日窗口（`grantEndDayIndex >= today`），续期顺延 `grantEndDayIndex += D`，不重复计入今日，保证每 `30` 天恰好产出 `30 × 100 = 3,000` 流通功德。
+3. **离线挂机时长上限提升至 72 小时**：
+   - 无月卡玩家离线挂机收益与存在感上限保持 `48` 小时（`PlayerLifecycleRules.OfflineIdleLimit`）。
+   - 若离线锚点时刻 `anchor = offlineSince ?? fallbackAnchor` 处于月卡有效期内（`monthlyCardExpiresAt > anchor`），离线收益封顶与存在感「挂机中 / 已彻底离线」边界统一提升至 **`72` 小时**（`PlayerLifecycleRules.MonthlyCardOfflineIdleLimit`）。
+   - 覆盖全链路：单人 ECS 离线模拟（`EcsActionPipeline` / `SimulationEngine`）、冷挂机扫描与批算调度（`PostgresComputeJobRepository` / `ColdCatchUpWorker` / `ComputeDispatchContract` / `ComputeNode`）、组队讨伐离线超时与看门狗（`PostgresParticipationSessionStore` / `ActionParticipationSessionEngine`）以及宗门/在线存在感统计（`PlayerPresenceResolver` / `CountOfflinePlayersAsync`）。
+4. **首次获得月卡赠送 1 次免费解锁形象机会**：
+   - 角色历史**首次**激活月卡时，授予 `1` 次免费解锁任意付费本命形象（原价 `5,000` 功德）的机会（`free_avatar_unlock_available = true`）。
+   - **永久保留至使用**：该机会一旦获得即永久保留，即使月卡到期未用也不会被收回；当玩家使用 `player.unlock_avatar` 解锁未拥有付费形象时优先消耗该机会（扣减 `0` 功德并记入审计流水），消耗后置为 `false`。后续再次续期或重开月卡**不再重复赠送**。
+
+---
+
+## 33.2 获取与激活途径
+
+1. **可交易道具 `item.monthly-card`（「太初月令」）**：
+   - 在 `config/game-data/items/materials.json` 中定义为 `isTradable: true`、`category: "special"`、`sellPrice: 0`（防止误回收），可在坊市自由挂单与撮合流转，亦可通过兑换码、邮件等渠道发放。
+   - 玩家在背包点击使用（`command = "item.use"`，`itemId = "item.monthly-card"`，`quantity = 1..12`），在 `Serializable` 事务内原子扣减道具、延长 `quantity × 30` 天有效期、更新 `game.player_monthly_cards` 与 `settings` 分段、更新 `game.player_projection.monthly_card_expires_at`，并写入 `transaction_type = "monthly_card.activate"`（归入 30 天白名单留存）。
+2. **Ops 运维后台直发 / 续期**：
+   - 运营后台提供 `GET /ops/api/monthly-card` 与 `POST /ops/api/actions/monthly-card-grant`（受 `X-Ops-Token` 与 `Ops.Audit` 审计保护），支持按玩家 UUID 或道号直接发放/续期指定天数（`1..3650`），机器人账号一律拒绝。
+   - 直发后即时热同步在线玩家 ECS 内存态并推送最新 `MailSummary` 与 `CheckinSummary`；若玩家处于离线状态，其 `game.player_projection.monthly_card_expires_at` 已更新，冷挂机与上线重连补算均自动按 72 小时边界生效。
+
+---
+
+## 33.3 持久化与前端交互
+
+1. **数据库设计（Schema `v79 -> v80`，玩家存档 `v56 -> v57`）**：
+   - 新增旁路状态表 `game.player_monthly_cards`（每名开通过的角色至多 1 行，未开卡玩家 0 行）。
+   - `game.player_projection` 新增 `monthly_card_expires_at timestamptz NULL`，供冷挂机扫描 SQL、组队离线截止 SQL 与存在感统计零解码直接判定 48h/72h。
+   - `PlayerSettingsStateDocument` 新增可缺省解码字段 `MonthlyCardExpiresAtUnixSeconds`（`double`，默认 `0`），使独立进程 `ComputeNode` 与 `SimulationEngine` 在冻结存档内即可完成确定性 72h 补算；`SectionCodec.MinReadableSchemaVersion` 保持 `56` 不抬。
+2. **前端入口与交互**：
+   - **签到弹窗（`CheckinModal`）**：顶部标题栏展示紧凑月卡剩余时长胶囊（生效中显示剩余 `X天Y时` / `Y时Z分`，未开通显示「未开通」）；鼠标悬停或键盘聚焦时，经公共 `FloatingPopover` + `FloatingInfoCard` 展示全部 4 项权益与首开免费皮肤待使用状态。
+   - **设置页（`SettingsPage`）**：存在未使用的免费解锁皮肤机会时，未解锁形象角标显示金色「免费」替代「5000」，点击确认弹窗显示 0 功德免费解锁，无需持有 5,000 功德即可直接解锁。
+   - **背包（`InventoryItemCell`）**：识别 `item.monthly-card` 为可使用物品，弹出数量选择与延长天数预览确认框。
+   - **系统商店（`ShopPage`）**：以服务端返回的 `dailyLimit`（已包含月卡 `+1`）与 `monthlyCardActive` 为准展示限购进度与快捷购买档位（`[1, 2, 3]`）。
+   - **在线跨零点**：客户端 UTC+8 跨日定时器触发时，若月卡生效中则同步静默刷新邮件列表/摘要，确保传书红点即时亮起。
 </script>
 
  <!-- ==========================================================================

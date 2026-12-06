@@ -20,12 +20,12 @@ namespace Domain.Persistence;
 /// </summary>
 public static class SectionCodec
 {
-    /// <summary>当前分段编解码模式版本（v56：新增读条条件词表；旧读者不能解析新条件，故地板同步推进至 v56）。
+    /// <summary>当前分段编解码模式版本（v57：settings 分段新增可缺省解码字段 monthlyCardExpiresAtUnixSeconds；读者地板保持 v56）。
     /// 历次版本变动与存量处理台账见 docs/backend/db-version-changes.md。
     /// 升级约定：每次 bump 时同步递增 PostgresSchema.Version，在 docs/backend/db-version-changes.md
     /// 登记字段变动、缺省语义、最低可读版本及存量处理，并随版本编写 migrations/ 单步脚本。
     /// 本地开发由 reset-outdated-players.sh 优先执行已有迁移；缺失时须交互确认重置。运行时只解码当前版本。</summary>
-    public const int CurrentSchemaVersion = 56;
+    public const int CurrentSchemaVersion = 57;
     /// <summary>
     /// 仍可解码当前快照载荷的最老客户端 schema 版本——快照协议随 DTO 下发的「读者地板」。
     /// 客户端按 <c>minReaderSchemaVersion &lt;= 自身版本</c> 判定可读性，替代旧的全等门禁：
@@ -217,7 +217,7 @@ public static class SectionCodec
                 DomainSectionKind.Combat => state.Combat,
                 DomainSectionKind.Buffs => state.Buffs,
                 DomainSectionKind.Loadout => new LoadoutDocument(state.EquippedInstances, state.EquippedItemIds ?? [], state.LearnedAbilities, state.Loadout),
-                DomainSectionKind.Settings => new SettingsDocument(state.Settings.Locale, state.Settings.NotificationsEnabled, state.Settings.LoopEnabled, state.Settings.AutoTravelEnabled, state.Settings.AutoUseSlots ?? [], state.Settings.RenameCooldownUntilUnixSeconds, state.Settings.QueuePaused, state.Settings.TutorialStep, state.Settings.TutorialRewardsStep, state.Presence, state.OfflineSinceAt, state.Settings.Avatar, state.Settings.UnlockedAvatars?.ToArray() ?? [PlayerSettingsState.DefaultFemaleAvatar, PlayerSettingsState.DefaultMaleAvatar], state.Settings.RespawnPolicy, state.Settings.RespawnTargetPlayerId, state.Settings.PublicLoadoutVisible, state.Settings.LoadoutInspectPrice, state.Settings.AppliedPresetActionId),
+                DomainSectionKind.Settings => new SettingsDocument(state.Settings.Locale, state.Settings.NotificationsEnabled, state.Settings.LoopEnabled, state.Settings.AutoTravelEnabled, state.Settings.AutoUseSlots ?? [], state.Settings.RenameCooldownUntilUnixSeconds, state.Settings.QueuePaused, state.Settings.TutorialStep, state.Settings.TutorialRewardsStep, state.Presence, state.OfflineSinceAt, state.Settings.Avatar, state.Settings.UnlockedAvatars?.ToArray() ?? [PlayerSettingsState.DefaultFemaleAvatar, PlayerSettingsState.DefaultMaleAvatar], state.Settings.RespawnPolicy, state.Settings.RespawnTargetPlayerId, state.Settings.PublicLoadoutVisible, state.Settings.LoadoutInspectPrice, state.Settings.AppliedPresetActionId, state.Settings.MonthlyCardExpiresAtUnixSeconds),
                 DomainSectionKind.ActionQueue => state.Actions,
                 DomainSectionKind.Duel => state.Duel,
                 _ => throw new InvalidDataException($"未知玩家 section: {section}")
@@ -245,7 +245,7 @@ public static class SectionCodec
             (PlayerSectionKinds.Combat, state.Combat),
             (PlayerSectionKinds.Buffs, state.Buffs),
             (PlayerSectionKinds.Loadout, new LoadoutDocument(state.EquippedInstances, state.EquippedItemIds ?? [], state.LearnedAbilities, state.Loadout)),
-            (PlayerSectionKinds.Settings, new SettingsDocument(state.Settings.Locale, state.Settings.NotificationsEnabled, state.Settings.LoopEnabled, state.Settings.AutoTravelEnabled, state.Settings.AutoUseSlots ?? [], state.Settings.RenameCooldownUntilUnixSeconds, state.Settings.QueuePaused, state.Settings.TutorialStep, state.Settings.TutorialRewardsStep, state.Presence, state.OfflineSinceAt, state.Settings.Avatar, state.Settings.UnlockedAvatars?.ToArray() ?? [PlayerSettingsState.DefaultFemaleAvatar, PlayerSettingsState.DefaultMaleAvatar], state.Settings.RespawnPolicy, state.Settings.RespawnTargetPlayerId, state.Settings.PublicLoadoutVisible, state.Settings.LoadoutInspectPrice, state.Settings.AppliedPresetActionId)),
+            (PlayerSectionKinds.Settings, new SettingsDocument(state.Settings.Locale, state.Settings.NotificationsEnabled, state.Settings.LoopEnabled, state.Settings.AutoTravelEnabled, state.Settings.AutoUseSlots ?? [], state.Settings.RenameCooldownUntilUnixSeconds, state.Settings.QueuePaused, state.Settings.TutorialStep, state.Settings.TutorialRewardsStep, state.Presence, state.OfflineSinceAt, state.Settings.Avatar, state.Settings.UnlockedAvatars?.ToArray() ?? [PlayerSettingsState.DefaultFemaleAvatar, PlayerSettingsState.DefaultMaleAvatar], state.Settings.RespawnPolicy, state.Settings.RespawnTargetPlayerId, state.Settings.PublicLoadoutVisible, state.Settings.LoadoutInspectPrice, state.Settings.AppliedPresetActionId, state.Settings.MonthlyCardExpiresAtUnixSeconds)),
             (PlayerSectionKinds.ActionQueue, state.Actions),
             (PlayerSectionKinds.Duel, state.Duel)
         };
@@ -318,7 +318,11 @@ public static class SectionCodec
                 settings.RespawnPolicy,
                 settings.RespawnTargetPlayerId,
                 settings.PublicLoadoutVisible,
-                PlayerSettingsState.NormalizeLoadoutInspectPrice(settings.LoadoutInspectPrice, settings.PublicLoadoutVisible), settings.AppliedPresetActionId),
+                PlayerSettingsState.NormalizeLoadoutInspectPrice(settings.LoadoutInspectPrice, settings.PublicLoadoutVisible),
+                settings.AppliedPresetActionId,
+                double.IsFinite(settings.MonthlyCardExpiresAtUnixSeconds) && settings.MonthlyCardExpiresAtUnixSeconds > 0d
+                    ? settings.MonthlyCardExpiresAtUnixSeconds
+                    : 0d),
             actions,
             loadout.State,
             duel,
@@ -467,5 +471,7 @@ public static class SectionCodec
         bool PublicLoadoutVisible = true,
         /// <summary>非公开配装时的付费查阅价格；缺省解码为 0（完全隐藏）。</summary>
         double LoadoutInspectPrice = 0d,
-        Guid? AppliedPresetActionId = null);
+        Guid? AppliedPresetActionId = null,
+        /// <summary>月卡到期时刻（Unix 秒）；v56 及更早载荷缺省解码为 0。</summary>
+        double MonthlyCardExpiresAtUnixSeconds = 0d);
 }

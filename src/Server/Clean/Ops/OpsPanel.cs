@@ -657,6 +657,8 @@ public static class OpsPanel
         group.MapOpsPlayerCardAccessActions();
         // 兑换码运营操作：通用口令/批量单次码创建、码池导出与批次停用恢复（端点实现在 OpsRedeemActions）。
         group.MapOpsRedeemActions();
+        // 月卡运营操作：查询与直发续期（端点实现在 OpsMonthlyCardActions）。
+        group.MapOpsMonthlyCardActions();
         group.MapFallback("/api/{**path}", () => Results.NotFound(new { code = "NOT_FOUND", message = "运维接口不存在。" }));
     }
 

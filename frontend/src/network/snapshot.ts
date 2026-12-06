@@ -1557,7 +1557,15 @@ export async function decodePlayerSnapshotDto(
     throw new Error('玩家快照 buffs/action_queue section 载荷无效。')
   }
   const name = dto.displayName
-  const serverTime = seconds(dto.lastSimulatedAt)
+  const simulatedTime = seconds(dto.lastSimulatedAt)
+  // 宽限期内重连/刷新命中服务端内存缓存时，lastSimulatedAt 仍停在上一模拟边界（如阵亡时刻），
+  // head.updatedAt 才是本次投影时的真实服务端墙钟：两者分离才能让进度条/复活倒计时延续真实剩余时长。
+  const headUpdatedAt = typeof dto.head?.updatedAt === 'string' && dto.head.updatedAt
+    ? Date.parse(dto.head.updatedAt) / 1000
+    : Number.NaN
+  const serverTime = Number.isFinite(headUpdatedAt) && headUpdatedAt > simulatedTime
+    ? headUpdatedAt
+    : simulatedTime
   const stats = mapStats(progression)
   // 入天门后本层瓶颈含灵根乘区（总纲 §7.7.5.1）：满修判定必须用服务端权威 expToNextLinggen 口径，
   // 否则修炼收益在裸瓶颈处就显示「可突破」，点下去服务端会以「修为未满」拒绝。
@@ -1573,7 +1581,8 @@ export async function decodePlayerSnapshotDto(
     version: stateVersion,
     serverTimeUnixSeconds: serverTime,
     serverTimeUnixMilliseconds: serverTime * 1000,
-    createdAtUnixSeconds: serverTime,
+    queueServerTimeUnixMilliseconds: simulatedTime * 1000,
+    createdAtUnixSeconds: simulatedTime,
     presenceMode: mapPresence(settingsEnvelope.presence),
     queue: mapQueue(sections.get('action_queue'), settings),
     inventory: mapAssets(dto.assets),

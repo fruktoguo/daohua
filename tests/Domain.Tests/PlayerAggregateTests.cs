@@ -533,6 +533,37 @@ public sealed class PlayerAggregateTests
     }
 
     /// <summary>
+    /// 存档编解码：settings 分段的月卡到期时间戳（MonthlyCardExpiresAtUnixSeconds）全量与脏分段编码均无损持久化，旧载荷缺失该键时默认回退为 0。
+    /// </summary>
+    [Fact]
+    public void SectionCodec_MonthlyCardExpiresAt_RoundTripsAndDefaultsToZero()
+    {
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "月令测试", Baseline, "catalog-a");
+        var expectedExpiresAt = new DateTimeOffset(2027, 1, 15, 8, 30, 0, TimeSpan.Zero);
+        player.SetMonthlyCardExpiresAt(expectedExpiresAt);
+
+        var state = player.ExportState();
+        var fullWrites = SectionCodec.EncodeAggregateFull(state, Baseline);
+        var dirtyWrite = Assert.Single(SectionCodec.EncodeAggregate(state, [PlayerSectionKind.Settings], Baseline));
+        var fullSettingsWrite = Assert.Single(fullWrites, w => w.SectionKind == PlayerSectionKinds.Settings);
+        Assert.Equal(fullSettingsWrite.Checksum, dirtyWrite.Checksum);
+
+        var sections = fullWrites.ToDictionary(
+            w => w.SectionKind,
+            w => new StoredSection(w.PlayerId, w.SectionKind, w.StateVersion, w.SchemaVersion, w.Codec, w.Payload.ToArray(), w.RawBytes, w.Checksum, w.UpdatedAt),
+            StringComparer.Ordinal);
+        var bundle = new PlayerStateBundle(
+            new PlayerIdentity(state.PlayerId.Value, state.AccountId.Value, state.DisplayName, state.CreatedAt),
+            new PlayerStateHead(state.PlayerId.Value, state.StateVersion, SectionCodec.CurrentSchemaVersion, state.LastSimulatedAt, state.GameDataFingerprint, SectionCodec.ComputeHeadChecksum(sections.Values), Baseline),
+            sections,
+            []);
+
+        var decoded = SectionCodec.DecodeAggregate(bundle);
+        Assert.Equal(expectedExpiresAt.ToUnixTimeSeconds(), decoded.Settings.MonthlyCardExpiresAtUnixSeconds);
+        Assert.Equal(expectedExpiresAt, PlayerAggregate.Restore(decoded).MonthlyCardExpiresAt);
+    }
+
+    /// <summary>
     /// 底蕴浮点数精度下溢保护：
     /// 1. 负微小浮点数赋给 Foundation 自动钳制为 0；
     /// 2. CreditExperience 在完全消耗底蕴时，残余底蕴精确归零而不产生负数浮点误差；

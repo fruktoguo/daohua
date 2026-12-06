@@ -13,13 +13,22 @@ public sealed record ShopOfferDefinition(
     string ItemId,
     double UnitPrice,
     int? DailyLimit = null,
-    int SortOrder = 0)
+    int SortOrder = 0,
+    int? MonthlyCardDailyLimitBonus = null)
 {
     /// <summary>商品标识统一前缀。</summary>
     public const string IdPrefix = "shop.";
 
     /// <summary>是否受每日限购约束。</summary>
     public bool IsDailyLimited => DailyLimit is > 0;
+
+    /// <summary>结合月卡状态计算当日有效限购件数；不限购商品返回 null。</summary>
+    public int? EffectiveDailyLimit(bool hasActiveMonthlyCard)
+    {
+        if (DailyLimit is not { } baseLimit) return null;
+        if (!hasActiveMonthlyCard) return baseLimit;
+        return baseLimit + (MonthlyCardDailyLimitBonus ?? MonthlyCardRules.ShopDailyLimitBonus);
+    }
 }
 
 /// <summary>
@@ -56,6 +65,8 @@ public sealed class ShopCatalog
                 throw new DomainException(DomainErrorCode.InvalidArgument, $"商店商品 {offer.Id} 的单价必须为正整数。");
             if (offer.DailyLimit is <= 0)
                 throw new DomainException(DomainErrorCode.InvalidArgument, $"商店商品 {offer.Id} 的每日限购必须为正整数。");
+            if (offer.MonthlyCardDailyLimitBonus is < 0)
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"商店商品 {offer.Id} 的月卡限购加成不能为负。");
             if (!_byId.TryAdd(offer.Id, offer))
                 throw new DomainException(DomainErrorCode.Duplicate, $"商店商品 ID 重复：{offer.Id}。");
         }
@@ -120,10 +131,11 @@ public static class ShopPurchaseRules
     /// <summary>限购商品当日剩余可购件数；不限购商品返回 <see cref="int.MaxValue"/>。</summary>
     /// <param name="offer">商品定义。</param>
     /// <param name="purchasedToday">当日已购件数。</param>
-    public static int RemainingToday(ShopOfferDefinition offer, int purchasedToday)
+    /// <param name="hasActiveMonthlyCard">当前是否处于月卡生效期。</param>
+    public static int RemainingToday(ShopOfferDefinition offer, int purchasedToday, bool hasActiveMonthlyCard = false)
     {
         ArgumentNullException.ThrowIfNull(offer);
-        if (offer.DailyLimit is not { } limit) return int.MaxValue;
+        if (offer.EffectiveDailyLimit(hasActiveMonthlyCard) is not { } limit) return int.MaxValue;
         return Math.Max(0, limit - Math.Max(0, purchasedToday));
     }
 }

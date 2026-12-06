@@ -941,7 +941,14 @@ public sealed class GameDataCatalog
         }
         var sortOrder = entry.TryGetProperty("sortOrder", out var sortProperty) && sortProperty.TryGetInt32(out var parsedSort)
             ? parsedSort : 0;
-        return new ShopOfferDefinition(id, itemId, unitPrice, dailyLimit, sortOrder);
+        int? monthlyCardBonus = null;
+        if (entry.TryGetProperty("monthlyCardDailyLimitBonus", out var bonusProperty) && bonusProperty.ValueKind != JsonValueKind.Null)
+        {
+            if (bonusProperty.ValueKind != JsonValueKind.Number || !bonusProperty.TryGetInt32(out var parsedBonus) || parsedBonus < 0)
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"商店商品 {id} 的月卡限购加成必须为非负整数。");
+            monthlyCardBonus = parsedBonus;
+        }
+        return new ShopOfferDefinition(id, itemId, unitPrice, dailyLimit, sortOrder, monthlyCardBonus);
     }
 
     /// <summary>商店目录归一：未配置时返回空目录；已配置时校验引用的物品是否存在。</summary>

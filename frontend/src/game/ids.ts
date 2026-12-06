@@ -399,7 +399,7 @@ export function resolveInventoryGroup(
 ): InventoryGroupKey {
   if (itemId.startsWith('equipment.') || findEquipmentInCatalog(equipment, itemId) !== undefined) return 'equipment'
   if (itemId.startsWith('item.tome.') || itemId.startsWith('item.fragment.')) return 'manual'
-  if (itemId.startsWith('currency.') || itemId === 'item.awakening-stone' || itemId.startsWith('item.storage-bag')) return 'important'
+  if (itemId.startsWith('currency.') || itemId === 'item.awakening-stone' || itemId === 'item.monthly-card' || itemId.startsWith('item.storage-bag')) return 'important'
   const definition = findItemInCatalog(items, itemId)
   if (!definition) return 'material'
   if (definition.category === 'manual') return 'manual'
@@ -1448,6 +1448,7 @@ const ITEM_META_CORES: Record<string, ItemMetaCore> = {
   'item.gongde-bound': { glyph: '德', tone: 'gold', rarity: 'heaven', level: 1, subCategory: 'currency', rarityLabelOverride: 'currency' },
   'item.awakening-stone': { glyph: '醒', tone: 'gold', rarity: 'heaven', level: 54, subCategory: 'special' },
   'item.storage-bag.broken': { glyph: '囊', tone: 'gold', rarity: 'mundane', level: 1, subCategory: 'special' },
+  'item.monthly-card': { glyph: '令', tone: 'gold', rarity: 'heaven', level: 1, subCategory: 'special' },
   'item.tome.heavy-slash': { glyph: '谱', tone: 'gray', rarity: 'mundane', level: 2, subCategory: 'manualTome' },
   'item.fragment.heavy-slash': { glyph: '卷', tone: 'gray', rarity: 'mundane', level: 2, subCategory: 'manualFragment' },
   'item.tome.chain-strike': { glyph: '谱', tone: 'gray', rarity: 'mundane', level: 8, subCategory: 'manualTome' },

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Protocol;
 
 namespace Server.Clean.Checkin;
@@ -10,7 +11,8 @@ namespace Server.Clean.Checkin;
 public sealed class CheckinRuntime(
     PostgresCheckinRepository repository,
     IPlayerRuntime? playerRuntime = null,
-    IPlayerSimulationClock? clock = null)
+    IPlayerSimulationClock? clock = null,
+    SessionRegistry? sessions = null)
 {
     private DateTimeOffset Now => clock?.UtcNow ?? DateTimeOffset.UtcNow;
 
@@ -20,6 +22,15 @@ public sealed class CheckinRuntime(
         bool? knownIsBot = null,
         CancellationToken ct = default)
         => repository.GetSummaryAsync(playerId, Now, knownIsBot, ct);
+
+    /// <summary>向在线非机器人玩家单推最新签到摘要（含月卡状态）。</summary>
+    public async ValueTask PushSummaryAsync(Guid playerId, CancellationToken ct = default)
+    {
+        if (sessions is null || !sessions.TryGet(playerId, out var session) || session.IsBot) return;
+        var summary = await GetSummaryAsync(playerId, knownIsBot: false, ct).ConfigureAwait(false);
+        var bytes = (ReadOnlyMemory<byte>)JsonSerializer.SerializeToUtf8Bytes(summary, ProtocolJson.Options);
+        session.TrySendDroppableEnvelope(WireMessageType.CheckinSummary, Guid.NewGuid(), bytes);
+    }
 
     /// <summary>查询完整每日签到状态。</summary>
     public ValueTask<CheckinStatusDto> GetStatusAsync(Guid playerId, CancellationToken ct = default)

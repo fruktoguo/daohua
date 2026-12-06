@@ -120,6 +120,8 @@ public interface IPlayerRuntime : IAsyncDisposable
     ValueTask<IReadOnlyList<PlayerRuntimeSnapshot>> GetLoadedSnapshotsAsync(CancellationToken cancellationToken = default);
     /// <summary>外部入账（如邮件领奖）提交后重读在线玩家钱包并立刻向 WebSocket 订阅者推送资产差量，不推进领域存档版本号。</summary>
     ValueTask ReloadWalletAndNotifyAsync(Guid playerId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    /// <summary>同步月卡到期时刻到已加载的在线玩家 ECS 内存态（供 Ops 直发后热更新 72h 离线上限并推快照）。</summary>
+    ValueTask SyncMonthlyCardExpiryAsync(Guid playerId, DateTimeOffset expiresAt, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
     /// <summary>
     /// 在玩家单写者门闸内核实指定特质觉醒请求是否已落账：
     /// 已落账或已有回执返回 true；门闸排空且无未决围栏时确认未落账返回 false；围栏恢复失败抛异常。

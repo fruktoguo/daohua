@@ -372,12 +372,13 @@ public static partial class SimulationEngine
         var changed = false;
         // 进行中战斗的跨步复用会话：仅本次调用内有效，结束时统一 Flush 回写完整快照。
         var live = new LiveCombatBattle();
-        // 离线收益封顶（§14.2）：边界 = min(请求起点 + 48h 保险丝, 离线锚点 + 48h)；
-        // 无锚点时只受保险丝约束。超出部分只推进模拟时钟与过期清理，不再产出行动收益。
-        var fuse = from.Add(PlayerLifecycleRules.OfflineIdleLimit);
+        // 离线收益封顶（§14.2 / 总纲 §33）：无月卡 48h，月卡有效期内离线 72h；
+        // 边界 = min(请求起点 + limit 保险丝, 离线锚点 + limit)；无锚点时只受保险丝约束。
+        var offlineLimit = PlayerLifecycleRules.ResolveOfflineIdleLimit(player.OfflineSinceAt, from, player.MonthlyCardExpiresAt);
+        var fuse = from.Add(offlineLimit);
         var capAt = player.OfflineSinceAt is { } anchor
-            && anchor.Add(PlayerLifecycleRules.OfflineIdleLimit) < fuse
-                ? anchor.Add(PlayerLifecycleRules.OfflineIdleLimit) : fuse;
+            && anchor.Add(offlineLimit) < fuse
+                ? anchor.Add(offlineLimit) : fuse;
         var computeTarget = target > capAt ? capAt : target;
         try
         {

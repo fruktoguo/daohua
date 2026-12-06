@@ -108,13 +108,15 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         // 仅在线玩家可参与周期斗法撮合；离线补算路径（Presence != Online）必须禁用，防止吞噬后续补算时间窗口。
         component.DuelAdvance = player.Presence == PresenceState.Online ? duelAdvance : null;
         component.From = component.Cursor = from;
-        // 离线收益封顶（§14.2）：边界 = min(请求起点 + 48h 保险丝, 离线锚点 + 48h)。
+        // 离线收益封顶（§14.2 / 总纲 §33）：无月卡 48h，月卡有效期内离线 72h；
+        // 边界 = min(请求起点 + limit 保险丝, 离线锚点 + limit)。
         // 保险丝既限收益也防单请求事件量与转换预算失控（MaxTransitionsPerAdvance）；
         // 无锚点时只受保险丝约束，锚点存在时封顶以真实断线时刻起算。
-        var fuse = from.Add(PlayerLifecycleRules.OfflineIdleLimit);
+        var offlineLimit = PlayerLifecycleRules.ResolveOfflineIdleLimit(player.OfflineSinceAt, from, player.MonthlyCardExpiresAt);
+        var fuse = from.Add(offlineLimit);
         component.IncomeCapBoundary = player.OfflineSinceAt is { } anchor
-            && anchor.Add(PlayerLifecycleRules.OfflineIdleLimit) < fuse
-                ? anchor.Add(PlayerLifecycleRules.OfflineIdleLimit) : fuse;
+            && anchor.Add(offlineLimit) < fuse
+                ? anchor.Add(offlineLimit) : fuse;
         component.ComputeTarget = target < component.IncomeCapBoundary ? target : component.IncomeCapBoundary;
         // 起点已越过收益边界：本请求不产生收益窗口，但仍执行到时钟推进（时间只前进不后退）。
         if (component.ComputeTarget < from) component.ComputeTarget = from;

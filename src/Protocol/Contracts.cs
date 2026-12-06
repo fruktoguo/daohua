@@ -614,12 +614,13 @@ public sealed record AwakenedTraitResultDto(string TraitId, int Level, int Exp, 
 /// <param name="UnitPrice">单价（灵石）。</param>
 /// <param name="DailyLimit">每日限购件数；null 表示不限购。</param>
 /// <param name="PurchasedToday">当日已购件数（不限购商品按实际成交件数展示）。</param>
-public sealed record ShopOfferDto(string OfferId, string ItemId, double UnitPrice, int? DailyLimit, int PurchasedToday);
+public sealed record ShopOfferDto(string OfferId, string ItemId, double UnitPrice, int? DailyLimit, int PurchasedToday, int? BaseDailyLimit = null);
 
 /// <summary>系统商店货架状态：当日自然日序号与全部商品的限购进度。</summary>
 /// <param name="DayIndex">UTC+8 自然日序号。</param>
 /// <param name="Offers">商品与限购进度。</param>
-public sealed record ShopStateDto(long DayIndex, IReadOnlyList<ShopOfferDto> Offers);
+/// <param name="MonthlyCardActive">当前玩家是否处于月卡生效期。</param>
+public sealed record ShopStateDto(long DayIndex, IReadOnlyList<ShopOfferDto> Offers, bool MonthlyCardActive = false);
 
 /// <summary>资产持有余额传输 DTO</summary>
 /// <param name="AssetId">资产配置 ID</param>
@@ -1631,7 +1632,9 @@ public sealed record CheckinSummaryDto(
     int StreakDays,
     int TotalDays,
     int? LastRewardMerit,
-    bool IsBot = false);
+    bool IsBot = false,
+    long? MonthlyCardExpiresAtUnixSeconds = null,
+    bool MonthlyCardFreeAvatarAvailable = false);
 
 /// <summary>每日签到完整状态响应（GET /api/v1/checkin）。</summary>
 public sealed record CheckinStatusDto(
@@ -1652,7 +1655,9 @@ public sealed record CheckinStatusDto(
     int MonthMerit,
     DateTimeOffset? LastClaimedAt,
     string RewardItemId,
-    long NextResetUnixSeconds);
+    long NextResetUnixSeconds,
+    long? MonthlyCardExpiresAtUnixSeconds = null,
+    bool MonthlyCardFreeAvatarAvailable = false);
 
 /// <summary>每日签到领取响应（POST /api/v1/checkin/claim）。</summary>
 public sealed record CheckinClaimResponseDto(

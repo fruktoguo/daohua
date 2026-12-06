@@ -3,10 +3,12 @@ using System.Data;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Domain.Economy;
 using Domain.GameData;
 using Npgsql;
 using NpgsqlTypes;
 using Protocol;
+using Server.Clean.MonthlyCard;
 
 namespace Server.Clean.Social;
 
@@ -113,6 +115,14 @@ public sealed class PostgresMailRepository(
             unreadCount += reader.GetInt32(0);
             claimableCount += reader.GetInt32(1);
         }
+        await reader.DisposeAsync().ConfigureAwait(false);
+
+        var cardState = await PostgresMonthlyCardRepository.LoadInConnectionAsync(connection, null, playerId, forUpdate: false, ct).ConfigureAwait(false);
+        if (MonthlyCardRules.ProjectPendingMail(cardState, now) is { } pendingCardMail)
+        {
+            if (!pendingCardMail.IsRead) unreadCount++;
+            claimableCount++;
+        }
 
         return new MailSummaryDto(unreadCount, claimableCount, false);
     }
@@ -198,6 +208,25 @@ public sealed class PostgresMailRepository(
             }
         }
 
+        var cardState = await PostgresMonthlyCardRepository.LoadInConnectionAsync(connection, null, playerId, forUpdate: false, ct).ConfigureAwait(false);
+        if (MonthlyCardRules.ProjectPendingMail(cardState, now) is { } pendingCardMail)
+        {
+            if (!pendingCardMail.IsRead) unreadCount++;
+            claimableCount++;
+            items.Add(new MailListItemDto(
+                MailKeyCodec.FormatMonthlyCard(pendingCardMail.ClaimSeq),
+                "personal",
+                MonthlyCardMailTemplate.FormatTitle(pendingCardMail),
+                MailRules.DefaultSenderName,
+                pendingCardMail.CreatedAt,
+                null,
+                HasAttachments: true,
+                IsRead: pendingCardMail.IsRead,
+                IsClaimed: false,
+                OnlyExistingPlayers: false,
+                MonthlyCardMailTemplate.BuildAttachments(pendingCardMail)));
+        }
+
         items.Sort(static (a, b) =>
         {
             var timeCmp = b.CreatedAt.CompareTo(a.CreatedAt);
@@ -214,13 +243,53 @@ public sealed class PostgresMailRepository(
         DateTimeOffset now,
         CancellationToken ct = default)
     {
-        if (!MailKeyCodec.TryParse(mailKey, out var kind, out var broadcastId, out var personalMailId))
+        if (!MailKeyCodec.TryParse(mailKey, out var kind, out var broadcastId, out var personalMailId, out var monthlyCardClaimSeq))
             throw new MailOperationException(MailOperationFailure.InvalidArgument, "邮件标识格式无效。");
 
         var flags = await GetPlayerAccountFlagsAsync(playerId, ct).ConfigureAwait(false)
             ?? throw new MailOperationException(MailOperationFailure.NotFound, "角色不存在。");
         if (flags.IsBot)
             throw new MailOperationException(MailOperationFailure.BotRestricted, "系统或机器人账号不支持读取邮件。");
+
+        if (kind == MailTrackKind.MonthlyCard)
+        {
+            await using var mcConn = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var mcTx = await mcConn.BeginTransactionAsync(ct).ConfigureAwait(false);
+            var currentCard = await PostgresMonthlyCardRepository.LoadInConnectionAsync(mcConn, mcTx, playerId, forUpdate: true, ct).ConfigureAwait(false);
+            var pending = MonthlyCardRules.ProjectPendingMail(currentCard, now);
+            if (currentCard is null || pending is null || pending.ClaimSeq != monthlyCardClaimSeq)
+                throw new MailOperationException(MailOperationFailure.NotFound, "该传书不存在或已领取。");
+
+            if (!pending.IsRead || pending.LastDayIndex > currentCard.DailyMailLastAccruedDayIndex || pending.UnclaimedDays != currentCard.DailyMailUnclaimedDays)
+            {
+                var updatedCard = currentCard with
+                {
+                    DailyMailLastAccruedDayIndex = pending.LastDayIndex,
+                    DailyMailUnclaimedDays = pending.UnclaimedDays,
+                    DailyMailFirstUnclaimedDayIndex = pending.FirstDayIndex,
+                    DailyMailLastAccruedAt = pending.CreatedAt,
+                    DailyMailIsRead = true
+                };
+                await PostgresMonthlyCardRepository.UpsertSnapshotInTransactionAsync(mcConn, mcTx, playerId, updatedCard, now, ct).ConfigureAwait(false);
+            }
+            await mcTx.CommitAsync(ct).ConfigureAwait(false);
+
+            var mcDetail = new MailDetailDto(
+                MailKeyCodec.FormatMonthlyCard(pending.ClaimSeq),
+                "personal",
+                MonthlyCardMailTemplate.FormatTitle(pending),
+                MonthlyCardMailTemplate.FormatBody(pending, currentCard.ExpiresAt, now),
+                MailRules.DefaultSenderName,
+                pending.CreatedAt,
+                null,
+                HasAttachments: true,
+                IsRead: true,
+                IsClaimed: false,
+                OnlyExistingPlayers: false,
+                MonthlyCardMailTemplate.BuildAttachments(pending));
+            var mcSummary = await GetSummaryAsync(playerId, activeBroadcasts, now, flags.IsBot, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+            return new MailDetailResponseDto(mcDetail, mcSummary);
+        }
 
         if (kind == MailTrackKind.Broadcast)
         {
@@ -319,7 +388,7 @@ public sealed class PostgresMailRepository(
         DateTimeOffset now,
         CancellationToken ct = default)
     {
-        if (!MailKeyCodec.TryParse(mailKey, out var kind, out var broadcastId, out var personalMailId))
+        if (!MailKeyCodec.TryParse(mailKey, out var kind, out var broadcastId, out var personalMailId, out var monthlyCardClaimSeq))
             throw new MailOperationException(MailOperationFailure.InvalidArgument, "邮件标识格式无效。");
 
         var flags = await GetPlayerAccountFlagsAsync(playerId, ct).ConfigureAwait(false)
@@ -328,7 +397,19 @@ public sealed class PostgresMailRepository(
             throw new MailOperationException(MailOperationFailure.BotRestricted, "系统或机器人账号禁止领取邮件附件。");
 
         IReadOnlyList<MailAttachmentDto> previewAttachments;
-        if (kind == MailTrackKind.Broadcast)
+        if (kind == MailTrackKind.MonthlyCard)
+        {
+            await using var preConn = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
+            var cardState = await PostgresMonthlyCardRepository.LoadInConnectionAsync(preConn, null, playerId, forUpdate: false, ct).ConfigureAwait(false);
+            var pending = MonthlyCardRules.ProjectPendingMail(cardState, now);
+            if (pending is null || pending.ClaimSeq != monthlyCardClaimSeq)
+            {
+                var emptySummary = await GetSummaryAsync(playerId, activeBroadcasts, now, flags.IsBot, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+                return new MailClaimResponseDto([], [], emptySummary);
+            }
+            previewAttachments = MonthlyCardMailTemplate.BuildAttachments(pending);
+        }
+        else if (kind == MailTrackKind.Broadcast)
         {
             var broadcast = activeBroadcasts.FirstOrDefault(item => item.BroadcastId == broadcastId);
             if (broadcast is null || !broadcast.IsEligibleFor(flags.AccountCreatedAt, now))
@@ -382,6 +463,7 @@ public sealed class PostgresMailRepository(
                 expectedKind: kind,
                 targetBroadcastId: broadcastId,
                 targetPersonalId: personalMailId,
+                targetMonthlyCardSeq: monthlyCardClaimSeq,
                 candidateAttachments: previewAttachments,
                 accountCreatedAt: flags.AccountCreatedAt,
                 now: now,
@@ -431,6 +513,11 @@ public sealed class PostgresMailRepository(
             {
                 previewAttachments.AddRange(DeserializeAttachments(reader.GetString(0)));
             }
+            await reader.DisposeAsync().ConfigureAwait(false);
+
+            var cardState = await PostgresMonthlyCardRepository.LoadInConnectionAsync(preConn, null, playerId, forUpdate: false, ct).ConfigureAwait(false);
+            if (MonthlyCardRules.ProjectPendingMail(cardState, now) is { } pendingCardMail)
+                previewAttachments.AddRange(MonthlyCardMailTemplate.BuildAttachments(pendingCardMail));
         }
 
         if (previewAttachments.Count == 0)
@@ -474,11 +561,22 @@ public sealed class PostgresMailRepository(
         DateTimeOffset now,
         CancellationToken ct = default)
     {
-        if (!MailKeyCodec.TryParse(mailKey, out var kind, out var broadcastId, out var personalMailId))
+        if (!MailKeyCodec.TryParse(mailKey, out var kind, out var broadcastId, out var personalMailId, out var monthlyCardClaimSeq))
             throw new MailOperationException(MailOperationFailure.InvalidArgument, "邮件标识格式无效。");
 
         var flags = await GetPlayerAccountFlagsAsync(playerId, ct).ConfigureAwait(false)
             ?? throw new MailOperationException(MailOperationFailure.NotFound, "角色不存在。");
+
+        if (kind == MailTrackKind.MonthlyCard)
+        {
+            await using var mcConn = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
+            var cardState = await PostgresMonthlyCardRepository.LoadInConnectionAsync(mcConn, null, playerId, forUpdate: false, ct).ConfigureAwait(false);
+            var pending = MonthlyCardRules.ProjectPendingMail(cardState, now);
+            if (pending is not null && pending.ClaimSeq == monthlyCardClaimSeq)
+                throw new MailOperationException(MailOperationFailure.HasUnclaimedAttachments, "邮件尚有未领取的附件，请先领取后再删除。");
+            var mcSummary = await GetSummaryAsync(playerId, activeBroadcasts, now, flags.IsBot, flags.AccountCreatedAt, ct).ConfigureAwait(false);
+            return new MailDeleteResponseDto([MailKeyCodec.FormatMonthlyCard(monthlyCardClaimSeq)], 0, mcSummary);
+        }
 
         await using var connection = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -616,6 +714,13 @@ public sealed class PostgresMailRepository(
             await SaveCompactedStateAsync(connection, tx, playerId, readIds, claimedIds, deletedIds, activeIds, now, ct).ConfigureAwait(false);
         }
 
+        if (!flags.IsBot)
+        {
+            var cardState = await PostgresMonthlyCardRepository.LoadInConnectionAsync(connection, tx, playerId, forUpdate: false, ct).ConfigureAwait(false);
+            if (MonthlyCardRules.ProjectPendingMail(cardState, now) is { IsRead: true })
+                skippedUnclaimed++;
+        }
+
         await tx.CommitAsync(ct).ConfigureAwait(false);
         var summary = await GetSummaryAsync(playerId, activeBroadcasts, now, flags.IsBot, flags.AccountCreatedAt, ct).ConfigureAwait(false);
         return new MailDeleteResponseDto(deletedKeys, skippedUnclaimed, summary);
@@ -724,7 +829,7 @@ public sealed class PostgresMailRepository(
             await insertCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
-        // 单人 100 封上限防溢出：优先删最旧「已读且无未领附件」，其次已读带附件，最后未读
+        // 单人 100 封上限防溢出：已过期(0) -> 已读且无未领附件(1) -> 未读且无未领附件(2) -> 含未领有效附件(3)
         await using (var trimCmd = new NpgsqlCommand("""
             WITH overflow AS (
                 SELECT count(*)::integer - $2 AS excess
@@ -737,9 +842,10 @@ public sealed class PostgresMailRepository(
                 WHERE m.player_id = $1 AND overflow.excess > 0
                 ORDER BY
                     CASE
-                        WHEN m.is_read AND (NOT m.has_attachments OR m.is_claimed) THEN 0
-                        WHEN m.is_read THEN 1
-                        ELSE 2
+                        WHEN m.expires_at IS NOT NULL AND m.expires_at <= $3 THEN 0
+                        WHEN m.is_read AND (NOT m.has_attachments OR m.is_claimed) THEN 1
+                        WHEN NOT m.has_attachments OR m.is_claimed THEN 2
+                        ELSE 3
                     END ASC,
                     m.created_at ASC,
                     m.mail_id ASC
@@ -752,6 +858,7 @@ public sealed class PostgresMailRepository(
         {
             trimCmd.Parameters.Add(new NpgsqlParameter { Value = playerId });
             trimCmd.Parameters.Add(new NpgsqlParameter { Value = MailRules.MaxPlayerMails });
+            trimCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.TimestampTz, Value = createdAt });
             await trimCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
     }
@@ -1297,6 +1404,7 @@ public sealed class PostgresMailRepository(
         MailTrackKind expectedKind,
         long targetBroadcastId,
         Guid targetPersonalId,
+        int targetMonthlyCardSeq,
         IReadOnlyList<MailAttachmentDto> candidateAttachments,
         DateTimeOffset accountCreatedAt,
         DateTimeOffset now,
@@ -1329,7 +1437,28 @@ public sealed class PostgresMailRepository(
                 }
 
                 IReadOnlyList<MailAttachmentDto> actualAttachments;
-                if (expectedKind == MailTrackKind.Personal)
+                if (expectedKind == MailTrackKind.MonthlyCard)
+                {
+                    var cardState = await PostgresMonthlyCardRepository.LoadInConnectionAsync(connection, transaction, playerId, forUpdate: true, token).ConfigureAwait(false);
+                    var pending = MonthlyCardRules.ProjectPendingMail(cardState, now);
+                    if (cardState is null || pending is null || pending.ClaimSeq != targetMonthlyCardSeq)
+                    {
+                        await transaction.RollbackAsync(token).ConfigureAwait(false);
+                        return ([], []);
+                    }
+                    actualAttachments = MonthlyCardMailTemplate.BuildAttachments(pending);
+                    var clearedCard = cardState with
+                    {
+                        DailyMailLastAccruedDayIndex = pending.LastDayIndex,
+                        DailyMailUnclaimedDays = 0,
+                        DailyMailFirstUnclaimedDayIndex = null,
+                        DailyMailLastAccruedAt = pending.CreatedAt,
+                        DailyMailIsRead = true,
+                        DailyMailClaimSeq = cardState.DailyMailClaimSeq + 1
+                    };
+                    await PostgresMonthlyCardRepository.UpsertSnapshotInTransactionAsync(connection, transaction, playerId, clearedCard, now, token).ConfigureAwait(false);
+                }
+                else if (expectedKind == MailTrackKind.Personal)
                 {
                     await using var lockCmd = new NpgsqlCommand("""
                         SELECT attachments::text, has_attachments, is_claimed
@@ -1513,14 +1642,40 @@ public sealed class PostgresMailRepository(
                     }
                 }
 
-                if (candidateBroadcasts.Count == 0 && candidatePersonals.Count == 0)
+                MonthlyCardStateSnapshot? candidateCard = null;
+                MonthlyCardPendingMail? candidateCardPending = null;
+                var rawCard = await PostgresMonthlyCardRepository.LoadInConnectionAsync(connection, transaction, playerId, forUpdate: true, token).ConfigureAwait(false);
+                if (MonthlyCardRules.ProjectPendingMail(rawCard, now) is { } projectedCard
+                    && coveredAssets.Contains(MonthlyCardRules.DailyRewardItemId))
+                {
+                    candidateCard = rawCard;
+                    candidateCardPending = projectedCard;
+                }
+
+                if (candidateBroadcasts.Count == 0 && candidatePersonals.Count == 0 && candidateCardPending is null)
                 {
                     await transaction.RollbackAsync(token).ConfigureAwait(false);
                     return ([], []);
                 }
 
-                var claimedKeys = new List<string>(candidateBroadcasts.Count + candidatePersonals.Count);
+                var claimedKeys = new List<string>(candidateBroadcasts.Count + candidatePersonals.Count + (candidateCardPending is not null ? 1 : 0));
                 var rawAttachments = new List<MailAttachmentDto>();
+
+                if (candidateCard is not null && candidateCardPending is not null)
+                {
+                    claimedKeys.Add(MailKeyCodec.FormatMonthlyCard(candidateCardPending.ClaimSeq));
+                    rawAttachments.AddRange(MonthlyCardMailTemplate.BuildAttachments(candidateCardPending));
+                    var clearedCard = candidateCard with
+                    {
+                        DailyMailLastAccruedDayIndex = candidateCardPending.LastDayIndex,
+                        DailyMailUnclaimedDays = 0,
+                        DailyMailFirstUnclaimedDayIndex = null,
+                        DailyMailLastAccruedAt = candidateCardPending.CreatedAt,
+                        DailyMailIsRead = true,
+                        DailyMailClaimSeq = candidateCard.DailyMailClaimSeq + 1
+                    };
+                    await PostgresMonthlyCardRepository.UpsertSnapshotInTransactionAsync(connection, transaction, playerId, clearedCard, now, token).ConfigureAwait(false);
+                }
 
                 if (candidateBroadcasts.Count > 0)
                 {

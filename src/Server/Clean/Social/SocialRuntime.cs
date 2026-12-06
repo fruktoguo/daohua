@@ -274,13 +274,14 @@ public sealed class SocialRuntime
         if (party is not null)
             foreach (var member in party.Members) presenceSubjectIds.Add(member.PlayerId);
         var offlineSinceMap = await _repository.GetPlayerOfflineSinceMapAsync(presenceSubjectIds, cancellationToken);
+        var monthlyCardExpiryMap = await _repository.GetPlayerMonthlyCardExpiryMapAsync(presenceSubjectIds, cancellationToken);
 
         var result = new SocialStateDto(
             requestId,
             [.. snapshot.Friends.Select(friend =>
             {
                 var online = _presence.IsOnline(friend.FriendId);
-                var presence = ResolvePresence(friend.FriendId, online, offlineSinceMap, serverNow);
+                var presence = ResolvePresence(friend.FriendId, online, offlineSinceMap, monthlyCardExpiryMap, serverNow);
                 return new FriendDto(
                     friend.FriendId.ToString("D"), friend.DisplayName, online,
                     presence.Status, presence.OfflineSinceUnixMilliseconds, presence.OfflineIdleDeadlineUnixMilliseconds);
@@ -301,7 +302,7 @@ public sealed class SocialRuntime
                     [.. party.Members.Select(member =>
                     {
                         var online = _presence.IsOnline(member.PlayerId);
-                        var presence = ResolvePresence(member.PlayerId, online, offlineSinceMap, serverNow);
+                        var presence = ResolvePresence(member.PlayerId, online, offlineSinceMap, monthlyCardExpiryMap, serverNow);
                         return new PartyMemberDto(
                             member.PlayerId.ToString("D"), member.DisplayName,
                             online,
@@ -371,15 +372,18 @@ public sealed class SocialRuntime
         Guid playerId,
         bool online,
         IReadOnlyDictionary<Guid, DateTimeOffset?> offlineSinceMap,
+        IReadOnlyDictionary<Guid, DateTimeOffset?> monthlyCardExpiryMap,
         DateTimeOffset now)
     {
         DateTimeOffset? offlineSince = null;
+        DateTimeOffset? monthlyCardExpiresAt = null;
         if (!online)
         {
             if (_presence.TryGetOfflineSince(playerId, out var memoryAnchor)) offlineSince = memoryAnchor;
             else if (offlineSinceMap.TryGetValue(playerId, out var persistedAnchor)) offlineSince = persistedAnchor;
+            monthlyCardExpiryMap.TryGetValue(playerId, out monthlyCardExpiresAt);
         }
-        return PlayerPresenceResolver.Resolve(online, offlineSince, now);
+        return PlayerPresenceResolver.Resolve(online, offlineSince, now, monthlyCardExpiresAt);
     }
 
     private async ValueTask<IReadOnlyList<NearbyPlayerDto>> BuildNearbyPlayersAsync(Guid playerId, CancellationToken cancellationToken)
@@ -422,6 +426,7 @@ public sealed class SocialRuntime
             subjectIds.Add(seeker.PlayerId);
         var valuations = await _valuation.ComputeDisplayAsync(subjectIds, cancellationToken);
         var offlineSinceMap = await _repository.GetPlayerOfflineSinceMapAsync(subjectIds, cancellationToken);
+        var monthlyCardExpiryMap = await _repository.GetPlayerMonthlyCardExpiryMapAsync(subjectIds, cancellationToken);
         var serverNow = _clock.UtcNow;
 
         var entries = new List<PartyLobbyEntryDto>(parties.Count);
@@ -435,7 +440,7 @@ public sealed class SocialRuntime
                 var value = valuations.TryGetValue(member.PlayerId, out var found) ? found : default;
                 if (value.Total < minMemberValuation) minMemberValuation = value.Total;
                 var online = _presence.IsOnline(member.PlayerId);
-                var presence = ResolvePresence(member.PlayerId, online, offlineSinceMap, serverNow);
+                var presence = ResolvePresence(member.PlayerId, online, offlineSinceMap, monthlyCardExpiryMap, serverNow);
                 memberDtos.Add(new PartyLobbyMemberDto(
                     member.PlayerId.ToString("D"), member.DisplayName,
                     online, value.Total, value.ToDto(),
@@ -462,7 +467,7 @@ public sealed class SocialRuntime
             var value = valuations.TryGetValue(seeker.PlayerId, out var found) ? found : default;
             if (value.Total < minValuation) continue;
             var online = _presence.IsOnline(seeker.PlayerId);
-            var presence = ResolvePresence(seeker.PlayerId, online, offlineSinceMap, serverNow);
+            var presence = ResolvePresence(seeker.PlayerId, online, offlineSinceMap, monthlyCardExpiryMap, serverNow);
             seekerDtos.Add(new PartyLobbySeekerDto(
                 seeker.PlayerId.ToString("D"), seeker.DisplayName,
                 online, value.Total,
@@ -594,7 +599,22 @@ public sealed class SocialRuntime
                 _gameData.RealmProgression),
             StringComparer.Ordinal);
         var cardOnline = _presence.IsOnline(targetId);
-        var cardPresence = PlayerPresenceResolver.Resolve(cardOnline, state.OfflineSinceAt, _clock.UtcNow);
+        var effectiveCardExpiry = PlayerAggregate.Restore(state).MonthlyCardExpiresAt;
+        if (!cardOnline)
+        {
+            var expiryMap = await _repository.GetPlayerMonthlyCardExpiryMapAsync([targetId], cancellationToken);
+            if (expiryMap.TryGetValue(targetId, out var projectedExpiry)
+                && projectedExpiry is { } projExp
+                && (effectiveCardExpiry is null || projExp > effectiveCardExpiry.Value))
+            {
+                effectiveCardExpiry = projExp;
+            }
+        }
+        var cardPresence = PlayerPresenceResolver.Resolve(
+            cardOnline,
+            state.OfflineSinceAt,
+            _clock.UtcNow,
+            effectiveCardExpiry);
         return new PlayerCardDto(
             request.RequestId,
             targetId.ToString("D"),

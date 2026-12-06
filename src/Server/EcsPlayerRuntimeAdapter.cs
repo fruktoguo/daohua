@@ -46,7 +46,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     Server.Clean.Social.PostgresZongmenRepository? zongmen = null,
     ServerOptions? serverOptions = null,
     IPlayerLifecycleAuditStore? lifecycleAudit = null,
-    IDuelLogRepository? duelLogs = null) : IPlayerRuntime
+    IDuelLogRepository? duelLogs = null,
+    Server.Clean.MonthlyCard.PostgresMonthlyCardRepository? monthlyCards = null) : IPlayerRuntime
 {
     private readonly ConcurrentDictionary<Guid, PlayerRuntimeSnapshot> _loaded = new();
     // 钱包以存储余额为权威：ECS 库存组件由它同步重建，市场等外部入账经失效标记触发重读。
@@ -217,6 +218,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     public event Func<PlayerRuntimeSnapshot, ValueTask>? SnapshotUpdated;
     /// <inheritdoc />
     public event Func<Guid, IReadOnlyList<LogEventDto>, ValueTask>? LogBatchEmitted;
+    /// <summary>月卡激活/续期或免费皮肤资格消耗后触发（供宿主向在线玩家推送最新邮件与签到摘要）。</summary>
+    public event Action<Guid>? MonthlyCardStateChanged;
     /// <inheritdoc />
     public DateTimeOffset? NextAdvanceBoundaryUtc
     {
@@ -365,7 +368,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             // 若离线前驻留在宗门驻地，先按资格撤销时刻结算并退驻回锚点，防止离线继续享用旧驻地建筑。
             if (ZongmenRules.TryResidenceId(before.State.World.NodeId, out _))
             {
-                await ReconcileZongmenResidenceAsync(playerId, target, cancellationToken).ConfigureAwait(false);
+                await ReconcileZongmenResidenceAsync(playerId, target, notifications, cancellationToken).ConfigureAwait(false);
                 before = ToSnapshot(ecs.ExportSnapshot(playerId));
                 if (!ZongmenRules.TryResidenceId(before.State.World.NodeId, out _))
                 {
@@ -374,6 +377,16 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 }
             }
             TrackDirty(playerId);
+            if (monthlyCards is not null && await monthlyCards.LoadAsync(playerId, cancellationToken).ConfigureAwait(false) is { } loadedCard)
+            {
+                var currentExpiry = PlayerAggregate.Restore(before.State).MonthlyCardExpiresAt;
+                if (currentExpiry is null || loadedCard.ExpiresAt > currentExpiry.Value)
+                {
+                    ecs.MutatePlayer(playerId, aggregate => aggregate.SetMonthlyCardExpiresAt(loadedCard.ExpiresAt));
+                    TrackDirty(playerId);
+                    before = ToSnapshot(ecs.ExportSnapshot(playerId));
+                }
+            }
             // 守卫必须用对账后的实体时刻：收件箱消费或宗门退驻结算可能已推进 LastSimulatedAt。
             // 离线补算沿用持久化快照中的 World.NodeBuildings 最近已知投影（与冷挂机补算同口径），
             // 补算完成后再按当前所在节点（含离线旅行抵达的新节点）刷新 target 时刻最新建筑投影并随本次提交一并落盘。
@@ -462,6 +475,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             gateLease = await _playerGates.AcquireAsync(playerId, cancellationToken).ConfigureAwait(false);
         (Guid DuelId, Guid PeerId)? pendingPeerForfeit = null;
         PlayerCommandResult commandResult;
+        long? preReconcileVersionForFallback = null;
+        IReadOnlyDictionary<PlayerSectionKind, long>? preReconcileMarksForFallback = null;
         try
         {
             var before = await LoadOwnedAsync(playerId, notifications, cancellationToken).ConfigureAwait(false);
@@ -479,10 +494,13 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             // StateVersion——那属于本命令管线之后的合法推进与在途推送；只有期望版本落在
             // 滑窗外的（声称未发布版本或落后整个窗口）才判定客户端真正过期。
             var entryStateVersion = before.StateVersion;
+            var preReconcileVersion = before.StateVersion;
             // 操作前分段脏流水号快照：置于前置对账之前，确保宗门驻地退回等前置变更也纳入增量触及集合。
             var dirtyMarksBefore = ecs.GetDirtyMarks(playerId);
+            preReconcileVersionForFallback = preReconcileVersion;
+            preReconcileMarksForFallback = dirtyMarksBefore;
             if (ZongmenRules.TryResidenceId(before.State.World.NodeId, out _))
-                await ReconcileZongmenResidenceAsync(playerId, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
+                await ReconcileZongmenResidenceAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
             await ReconcileParticipationOwnedAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
             before = ToSnapshot(ecs.ExportSnapshot(playerId));
             if (payload.ValueKind == JsonValueKind.Object
@@ -1012,14 +1030,88 @@ public sealed partial class EcsPlayerRuntimeAdapter(
 
                             var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
                             var useReceipt = CreateReceipt(playerId, requestId, command, payloadHash, mutated.StateVersion);
-                            await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
-                                new EconomyTransactionRequest(
-                                    requestId, $"item-use:{playerId:D}:{requestId:D}", command, playerId,
-                                    deltas, DateTimeOffset.UtcNow,
-                                    JsonSerializer.SerializeToUtf8Bytes(new { itemId = bagKey.Value, quantity = useQuantity }),
-                                    PersistLedger: false),
-                                useReceipt, cancellationToken).ConfigureAwait(false);
+                            try
+                            {
+                                await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
+                                    new EconomyTransactionRequest(
+                                        requestId, $"item-use:{playerId:D}:{requestId:D}", command, playerId,
+                                        deltas, DateTimeOffset.UtcNow,
+                                        JsonSerializer.SerializeToUtf8Bytes(new { itemId = bagKey.Value, quantity = useQuantity }),
+                                        PersistLedger: false),
+                                    useReceipt, cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (EconomyInsufficientBalanceException)
+                            {
+                                _walletReloadRequired[playerId] = 0;
+                                return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "储物袋数量不足。", before);
+                            }
                             receiptAlreadyCommitted = true;
+                            break;
+                        }
+                        if (string.Equals(useItemId, MonthlyCardRules.CardItemId, StringComparison.Ordinal))
+                        {
+                            if (useQuantity < 1 || useQuantity > MonthlyCardRules.MaxUseQuantityPerRequest)
+                                return new PlayerCommandResult(false, "INVALID_PAYLOAD", $"单次最多使用 {MonthlyCardRules.MaxUseQuantityPerRequest} 张太初月令。", before);
+                            var cardKey = new ItemId(MonthlyCardRules.CardItemId);
+                            var ownedCards = wallet.Get(new AssetKey(cardKey));
+                            if (ownedCards + 1e-9 < useQuantity)
+                                return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "太初月令数量不足。", before);
+
+                            var activateNow = DateTimeOffset.UtcNow;
+                            var addDays = checked(useQuantity * MonthlyCardRules.DurationDaysPerCard);
+                            var existingCard = monthlyCards is not null
+                                ? await monthlyCards.LoadAsync(playerId, cancellationToken).ConfigureAwait(false)
+                                : null;
+                            var expectedCard = MonthlyCardRules.ApplyActivation(existingCard, activateNow, addDays);
+                            var isFirstActivation = existingCard is null && expectedCard.FreeAvatarUnlockAvailable;
+
+                            touched = ecs.MutatePlayer(playerId, aggregate => aggregate.SetMonthlyCardExpiresAt(expectedCard.ExpiresAt));
+                            var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
+                            var useReceipt = CreateReceipt(playerId, requestId, command, payloadHash, mutated.StateVersion);
+                            try
+                            {
+                                await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
+                                    new EconomyTransactionRequest(
+                                        requestId, $"monthly-card-use:{playerId:D}:{requestId:D}", "monthly_card.activate", playerId,
+                                        [new Server.Clean.AssetDelta(playerId, MonthlyCardRules.CardItemId, string.Empty, -useQuantity)],
+                                        activateNow,
+                                        JsonSerializer.SerializeToUtf8Bytes(new { itemId = MonthlyCardRules.CardItemId, quantity = useQuantity, addDays }),
+                                        PersistLedger: true,
+                                        MonthlyCardActivation: new MonthlyCardActivationClaim(playerId, addDays)),
+                                    useReceipt, cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (EconomyInsufficientBalanceException)
+                            {
+                                _walletReloadRequired[playerId] = 0;
+                                return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "太初月令数量不足。", before);
+                            }
+                            receiptAlreadyCommitted = true;
+
+                            Domain.Economy.MonthlyCardStateSnapshot? committedCard = null;
+                            if (monthlyCards is not null)
+                            {
+                                committedCard = await monthlyCards.LoadAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
+                                if (committedCard is not null && committedCard.ExpiresAt != expectedCard.ExpiresAt)
+                                {
+                                    ecs.MutatePlayer(playerId, aggregate => aggregate.SetMonthlyCardExpiresAt(committedCard.ExpiresAt));
+                                    TrackDirty(playerId);
+                                }
+                            }
+                            var effectiveCard = committedCard ?? expectedCard;
+
+                            customNotice = isFirstActivation
+                                ? $"已开启太初月令（+{addDays} 天），首日 100 流通功德已通过传书送达，并获赠 1 次免费解锁形象机会！"
+                                : $"太初月令已续期 +{addDays} 天，有效期内每日将自动发放 100 流通功德。";
+                            customData = new
+                            {
+                                monthlyCard = new
+                                {
+                                    addDays,
+                                    expiresAtUnixSeconds = effectiveCard.ExpiresAt.ToUnixTimeSeconds(),
+                                    grantedFreeAvatar = isFirstActivation
+                                }
+                            };
+                            MonthlyCardStateChanged?.Invoke(playerId);
                             break;
                         }
                         return new PlayerCommandResult(false, "UNSUPPORTED_ITEM", "该物品不可直接使用。", before);
@@ -1279,7 +1371,10 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         await SyncWalletAfterCommitAsync(playerId, committed, _shutdownCts.Token);
                         if (command == "zongmen.create" && nodeBuildings is not null && await zongmen.FindForPlayerAsync(playerId, _shutdownCts.Token) is { } created)
                             await nodeBuildings.RefreshBuildingAsync(created.NodeId, ZongmenRules.HallBuildingId, _shutdownCts.Token);
-                        await ReconcileZongmenResidenceAsync(playerId, _simulationClock.UtcNow, _shutdownCts.Token);
+                        var zongmenReconcileNow = _simulationClock.UtcNow;
+                        await ReconcileZongmenResidenceAsync(playerId, zongmenReconcileNow, notifications, _shutdownCts.Token);
+                        if (nodeBuildings is not null)
+                            await RefreshNodeBuildingsAsync(playerId, ToSnapshot(ecs.ExportSnapshot(playerId)).State.World, zongmenReconcileNow, _shutdownCts.Token);
                         customNotice = "宗门操作成功。";
                         break;
                     }
@@ -1369,21 +1464,34 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     }
                     case "building.build":
                     {
-                        if (nodeBuildings is null)
-                            return new PlayerCommandResult(false, "BUILDING_UNAVAILABLE", "建筑服务未装配。", before);
                         var buildingId = payload.TryGetProperty("buildingId", out var buildingElement) && buildingElement.ValueKind == JsonValueKind.String
                             ? buildingElement.GetString() : null;
                         if (string.IsNullOrWhiteSpace(buildingId) || !gameData.Buildings.TryGetValue(buildingId, out var buildingDefinition))
                             return new PlayerCommandResult(false, "BUILDING_NOT_FOUND", "建筑定义不存在。", before);
                         if (before.State.World.EdgeId is not null)
                             return new PlayerCommandResult(false, "WRONG_LOCATION", "旅途中无法建造建筑。", before);
-                        if (!ZongmenRules.TryResidenceId(before.State.World.NodeId, out _)
-                            && buildingDefinition.AvailableNodeIds is { Count: > 0 } && !buildingDefinition.AvailableNodeIds.Contains(before.State.World.NodeId))
-                            return new PlayerCommandResult(false, "WRONG_LOCATION", "此地无法建造该建筑。", before);
+                        if (!ZongmenRules.TryResidenceId(before.State.World.NodeId, out _))
+                        {
+                            if (buildingDefinition.AvailableNodeIds is { Count: > 0 }
+                                && !buildingDefinition.AvailableNodeIds.Contains(before.State.World.NodeId))
+                                return new PlayerCommandResult(false, "WRONG_LOCATION", "此地无法建造该建筑。", before);
+                            if (TryFindMapNodeElement(gameData, before.State.World.NodeId, out var mapNodeElement))
+                            {
+                                var buildableIds = NodeBuildingRules.ResolveBuildableIds(mapNodeElement, gameData.Buildings);
+                                if (buildableIds is null || !buildableIds.Contains(buildingId))
+                                    return new PlayerCommandResult(false, "WRONG_LOCATION", "此地无法建造该建筑。", before);
+                            }
+                            else if (gameData.Maps.Count > 0)
+                            {
+                                return new PlayerCommandResult(false, "WRONG_LOCATION", "此地无法建造该建筑。", before);
+                            }
+                        }
                         if (before.State.Progression.RealmLevel < buildingDefinition.RequiredRealmLevel)
                             return new PlayerCommandResult(false, "BUILDING_LOCKED", "境界不足，尚未解锁该建筑。", before);
                         if (buildingId == ZongmenRules.HallBuildingId && !ZongmenRules.TryResidenceId(before.State.World.NodeId, out _))
                             return new PlayerCommandResult(false, "WRONG_LOCATION", "宗门大殿只能建于宗门驻地。", before);
+                        if (nodeBuildings is null)
+                            return new PlayerCommandResult(false, "BUILDING_UNAVAILABLE", "建筑服务未装配。", before);
                         var buildNow = DateTimeOffset.UtcNow;
                         var buildResult = await nodeBuildings.StartConstructionAsync(before.State.World.NodeId, buildingDefinition, buildNow, cancellationToken).ConfigureAwait(false);
                         if (!buildResult.Success)
@@ -1507,9 +1615,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         if (side == MarketSide.Sell && gameData.RawEquipments.ContainsKey(assetId)
                             && CheckEquipmentAvailableForConsumption(before, wallet, assetId, variantLevel, variant, quantity, "挂单出售") is { } marketBlocked)
                             return marketBlocked;
-                        // 绑定物品（isTradable=false，如功德·绑定）不得进入坊市挂单。
-                        if (gameData.Items.TryGetValue(new ItemId(assetId), out var instrumentItem) && !instrumentItem.IsTradable)
-                            return new PlayerCommandResult(false, "ITEM_NOT_TRADABLE", "绑定物品无法交易。", before);
+                        // 本位币、货币大类与绑定物品（isTradable=false）一律不得进入坊市挂单。
+                        if (string.Equals(assetId, "currency.spirit-stone", StringComparison.Ordinal)
+                            || (gameData.Items.TryGetValue(new ItemId(assetId), out var instrumentItem)
+                                && (!instrumentItem.IsTradable || string.Equals(instrumentItem.Category, "currency", StringComparison.Ordinal))))
+                            return new PlayerCommandResult(false, "ITEM_NOT_TRADABLE", "该物品不可交易。", before);
                         await marketRuntime.PlaceAsync(new PlaceOrderRequest(new OrderId(orderId), new PlayerId(playerId),
                             new MarketInstrument(new ItemId(assetId), variant), side, price, quantity,
                             DateTimeOffset.UtcNow, new IdempotencyKey($"market:{playerId:D}:{orderId:D}")), cancellationToken).ConfigureAwait(false);
@@ -1647,8 +1757,12 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "INVALID_PAYLOAD", "商品或数量无效。", before);
                         if (!gameData.ShopOffers.TryGet(shopOfferId, out var offer))
                             return new PlayerCommandResult(false, "SHOP_OFFER_NOT_FOUND", "商品不存在或已下架。", before);
+                        var shopNow = DateTimeOffset.UtcNow;
+                        var hasMonthlyCard = monthlyCards is not null
+                            && await monthlyCards.IsActiveAsync(playerId, shopNow, cancellationToken).ConfigureAwait(false);
+                        var effectiveDailyLimit = offer.EffectiveDailyLimit(hasMonthlyCard);
                         // 限购商品一次买多件必然超配额：提前拒绝，避免走到事务内才靠守卫回滚。
-                        if (offer.DailyLimit is { } dailyLimit && buyQuantity > dailyLimit)
+                        if (effectiveDailyLimit is { } dailyLimit && buyQuantity > dailyLimit)
                             return new PlayerCommandResult(false, "SHOP_LIMIT_REACHED", "该商品今日限购已达上限。", before);
                         var totalPrice = offer.UnitPrice * buyQuantity;
                         if (!double.IsFinite(totalPrice) || totalPrice <= 0)
@@ -1673,8 +1787,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         if (deductNormal > 0)
                             shopDeltas.Add(new(playerId, normalMeritItemId, string.Empty, -deductNormal));
                         shopDeltas.Add(new(playerId, offer.ItemId, string.Empty, buyQuantity));
-                        var shopNow = DateTimeOffset.UtcNow;
-                        var shopClaim = offer.DailyLimit is { } claimLimit
+                        var shopClaim = effectiveDailyLimit is { } claimLimit
                             ? new ShopPurchaseClaim(playerId, offer.Id, ShopDailyWindow.DayIndexOf(shopNow), buyQuantity, claimLimit)
                             : null;
                         EconomyTransactionResult shopResult;
@@ -1783,12 +1896,63 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 throw new DomainException(DomainErrorCode.InvalidArgument, "形象标识无效。");
                             avatar = avatarElement.GetString();
                         }
+                        var expectFree = false;
+                        if (payload.TryGetProperty("expectFree", out var expectFreeElement) && expectFreeElement.ValueKind != JsonValueKind.Null)
+                        {
+                            if (expectFreeElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                                throw new DomainException(DomainErrorCode.InvalidArgument, "免费解锁预期标记无效。");
+                            expectFree = expectFreeElement.GetBoolean();
+                        }
                         var normalized = PlayerAggregate.NormalizeAvatar(avatar);
                         if (before.State.Settings.IsAvatarUnlocked(normalized))
                         {
                             touched = ecs.MutatePlayer(playerId, aggregate => aggregate.SetAvatar(normalized));
                             if (presence is not null)
                                 await presence.UpdateAvatarAsync(playerId, normalized, cancellationToken).ConfigureAwait(false);
+                            break;
+                        }
+
+                        var hasFreeUnlock = monthlyCards is not null
+                            && await monthlyCards.HasFreeAvatarUnlockAsync(playerId, cancellationToken).ConfigureAwait(false);
+                        if (expectFree && !hasFreeUnlock)
+                            throw new DomainException(DomainErrorCode.Conflict, "免费解锁形象机会已使用，请刷新后重试。");
+                        if (hasFreeUnlock)
+                        {
+                            touched = ecs.MutatePlayer(playerId, aggregate =>
+                            {
+                                aggregate.UnlockAvatar(normalized);
+                                aggregate.SetAvatar(normalized);
+                            });
+
+                            var freeMutated = ToSnapshot(ecs.ExportSnapshot(playerId));
+                            var freeReceipt = CreateReceipt(playerId, requestId, command, payloadHash, freeMutated.StateVersion);
+                            try
+                            {
+                                await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
+                                    new EconomyTransactionRequest(
+                                        requestId,
+                                        $"avatar-unlock:{playerId:D}:{requestId:D}",
+                                        command,
+                                        playerId,
+                                        [],
+                                        DateTimeOffset.UtcNow,
+                                        JsonSerializer.SerializeToUtf8Bytes(new { avatar = normalized, cost = 0d, freeMonthlyCardUnlock = true }),
+                                        Receipts: [freeReceipt],
+                                        MonthlyCardFreeAvatar: new MonthlyCardFreeAvatarClaim(playerId)),
+                                    freeReceipt,
+                                    cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (MonthlyCardFreeAvatarUnavailableException)
+                            {
+                                RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
+                                return new PlayerCommandResult(false, "FREE_AVATAR_UNAVAILABLE", "免费解锁形象机会已使用，请刷新后重试。", before);
+                            }
+                            receiptAlreadyCommitted = true;
+                            customNotice = "已使用月卡首开免费机会，本命形象已解锁并更新。";
+                            MonthlyCardStateChanged?.Invoke(playerId);
+
+                            if (presence is not null)
+                                await presence.UpdateAvatarAsync(playerId, normalized, _shutdownCts.Token).ConfigureAwait(false);
                             break;
                         }
 
@@ -1822,18 +1986,26 @@ public sealed partial class EcsPlayerRuntimeAdapter(
 
                         var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
                         var unlockReceipt = CreateReceipt(playerId, requestId, command, payloadHash, mutated.StateVersion);
-                        await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
-                            new EconomyTransactionRequest(
-                                requestId,
-                                $"avatar-unlock:{playerId:D}:{requestId:D}",
-                                command,
-                                playerId,
-                                deltas,
-                                DateTimeOffset.UtcNow,
-                                JsonSerializer.SerializeToUtf8Bytes(new { avatar = normalized, cost = unlockCost, deductBound, deductNormal }),
-                                Receipts: [unlockReceipt]),
-                            unlockReceipt,
-                            cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
+                                new EconomyTransactionRequest(
+                                    requestId,
+                                    $"avatar-unlock:{playerId:D}:{requestId:D}",
+                                    command,
+                                    playerId,
+                                    deltas,
+                                    DateTimeOffset.UtcNow,
+                                    JsonSerializer.SerializeToUtf8Bytes(new { avatar = normalized, cost = unlockCost, deductBound, deductNormal }),
+                                    Receipts: [unlockReceipt]),
+                                unlockReceipt,
+                                cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (EconomyInsufficientBalanceException)
+                        {
+                            _walletReloadRequired[playerId] = 0;
+                            return new PlayerCommandResult(false, "INSUFFICIENT_MERIT", "功德不足，解锁形象需消耗 5000 功德。", before);
+                        }
                         receiptAlreadyCommitted = true;
 
                         if (presence is not null)
@@ -1978,7 +2150,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     : outcome.Logs is null ? tutorialSkipLogs
                     : [.. outcome.Logs, .. tutorialSkipLogs];
                 notifications.Add(new RuntimeNotification(playerId, mergedLogs,
-                    after.StateVersion != before.StateVersion ? after : null));
+                    after.StateVersion != preReconcileVersion ? after : null));
                 // 邀请里程碑入账日志：排在突破战报之后；在线邀请者附钱包失效 + 日志推送，离线者下次装载读余额。
                 if (invitationGrants is { Count: > 0 })
                     foreach (var grant in invitationGrants)
@@ -2023,7 +2195,28 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 return new PlayerCommandResult(false, "INVALID_PAYLOAD", exception.Message, before);
             }
         }
-        finally { gateLease.Dispose(); }
+        finally
+        {
+            // 若前置退驻已推进版本但后续命令因校验失败/冲突早退，锁内补齐退驻快照通知并登记已发布版本滑窗。
+            if (preReconcileVersionForFallback is { } preVer
+                && preReconcileMarksForFallback is { } preMarks
+                && _loaded.TryGetValue(playerId, out var latestLoaded)
+                && latestLoaded.StateVersion != preVer
+                && !notifications.Any(n => n.PlayerId == playerId && n.Snapshot?.StateVersion == latestLoaded.StateVersion))
+            {
+                var revisionNow = ecs.AttributeRevision(playerId);
+                var revisionBefore = _attributeRevisions.GetValueOrDefault(playerId, revisionNow);
+                _attributeRevisions[playerId] = revisionNow;
+                var fallbackSnapshot = latestLoaded with
+                {
+                    TouchedSections = TouchedSectionsSince(preMarks, ecs.GetDirtyMarks(playerId)),
+                    WireAttributesChanged = revisionNow != revisionBefore
+                };
+                _loaded[playerId] = fallbackSnapshot;
+                notifications.Add(new RuntimeNotification(playerId, null, fallbackSnapshot));
+            }
+            gateLease.Dispose();
+        }
         if (pendingPeerForfeit is { } peerForfeit)
             await RouteDuelForfeitAsync(peerForfeit, notifications, _shutdownCts.Token).ConfigureAwait(false);
         return commandResult;
@@ -2200,6 +2393,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             var buildingsChanged = new HashSet<Guid>();
             var failedBeforeSim = new HashSet<Guid>();
             var marksBefore = ids.ToDictionary(id => id, ecs.GetDirtyMarks);
+            var preReconcileVersions = ids.ToDictionary(id => id, id => _loaded[id].StateVersion);
             foreach (var playerId in ids)
             {
                 try
@@ -2208,7 +2402,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         walletsSynced.Add(playerId);
                     // 目标取样早于等待 gate；新命令已推进到更晚时刻时不能用过期时间更新建筑投影。
                     if (target > _loaded[playerId].LastSimulatedAt
-                        && await RefreshNodeBuildingsAsync(playerId, _loaded[playerId].State.World, target, cancellationToken).ConfigureAwait(false))
+                        && await RefreshNodeBuildingsAsync(playerId, _loaded[playerId].State.World, target, cancellationToken, notifications).ConfigureAwait(false))
                         buildingsChanged.Add(playerId);
                     TrackDirty(playerId);
                 }
@@ -2310,7 +2504,10 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         continue;
                     }
                     var after = ToSnapshot(ecs.ExportSnapshot(playerId));
-                    if (after.StateVersion == before[playerId].StateVersion && after.LastSimulatedAt == before[playerId].LastSimulatedAt)
+                    var reconciledVersionAdvanced = after.StateVersion != preReconcileVersions[playerId];
+                    if (!reconciledVersionAdvanced
+                        && after.StateVersion == before[playerId].StateVersion
+                        && after.LastSimulatedAt == before[playerId].LastSimulatedAt)
                     {
                         ecs.DrainSimulationResult(playerId);
                         if (target - _lastCheckpointSimAt.GetValueOrDefault(playerId, before[playerId].LastSimulatedAt) >= _onlineCheckpointInterval
@@ -2325,8 +2522,10 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     }
                     // 在线模拟推进不再每 Tick 写 PostgreSQL：结果与脏段暂存内存并同步内存钱包/WS 推流，
                     // 仅当 10 分钟安全检查点到期或 PVP 斗法结束时才原子合批落库。
-                    var outcome = await BufferOnlineSimulationOwned(
-                        playerId, before[playerId], after, dirtyBefore[playerId], target, uncommitted, cancellationToken).ConfigureAwait(false);
+                    var outcome = after.StateVersion == before[playerId].StateVersion && after.LastSimulatedAt == before[playerId].LastSimulatedAt
+                        ? new CommitOutcome(null, null)
+                        : await BufferOnlineSimulationOwned(
+                            playerId, before[playerId], after, dirtyBefore[playerId], target, uncommitted, cancellationToken).ConfigureAwait(false);
                     // 检查点刷盘、钱包同步或时钟补推可能推进状态版本/资产版本号：变更后重导出终态。
                     if (outcome.Flushed || ecs.GetStateVersion(playerId) != after.StateVersion)
                         after = ToSnapshot(ecs.ExportSnapshot(playerId));
@@ -2347,7 +2546,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     // 否则余额差量或 phase="duel" 挂载无法当拍抵达客户端。
                     var snapshotChanged = outcome.Simulation is { Changed: true }
                         || walletsSynced.Contains(playerId)
-                        || after.StateVersion != before[playerId].StateVersion;
+                        || after.StateVersion != preReconcileVersions[playerId];
                     if (outcome.Logs is { Count: > 0 } || snapshotChanged)
                         notifications.Add(new RuntimeNotification(playerId, outcome.Logs, snapshotChanged ? after : null));
                 }
@@ -2855,6 +3054,176 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     }
 
     /// <inheritdoc />
+    public async ValueTask SyncMonthlyCardExpiryAsync(Guid playerId, DateTimeOffset expiresAt, CancellationToken cancellationToken = default)
+    {
+        if (!_loaded.ContainsKey(playerId)) return;
+        var notifications = new List<RuntimeNotification>();
+        RefCountedGateMap<Guid>.Releaser gateLease;
+        using (RuntimeInstrumentation.Measure("queue.actor_wait"))
+            gateLease = await _playerGates.AcquireAsync(playerId, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!_loaded.ContainsKey(playerId)) return;
+            var before = ToSnapshot(ecs.ExportSnapshot(playerId));
+            var touched = ecs.MutatePlayer(playerId, aggregate => aggregate.SetMonthlyCardExpiresAt(expiresAt));
+            if (touched.Count == 0) return;
+            TrackDirty(playerId);
+            var after = ToSnapshot(ecs.ExportSnapshot(playerId)) with { TouchedSections = touched, WireAttributesChanged = false };
+            _loaded[playerId] = after;
+            if (after.StateVersion != before.StateVersion)
+                notifications.Add(new RuntimeNotification(playerId, null, after));
+        }
+        finally
+        {
+            gateLease.Dispose();
+            await EmitNotificationsAsync(notifications).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// HTTP REST 坊市挂单单写者入口：与 WebSocket <c>market.place</c> 共用玩家门闸、在线缓冲前置刷盘、
+    /// 禁售/穿戴强化锁定校验及成交/冻结后的在线钱包热同步，并返回完整 <see cref="PlacementResult"/>。
+    /// </summary>
+    public async ValueTask<PlacementResult> PlaceMarketOrderAsync(
+        PlaceOrderRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (marketRuntime is null)
+            throw new InvalidOperationException("市场运行时未装配。");
+        var playerId = request.OwnerId.Value;
+        var notifications = new List<RuntimeNotification>();
+        var ownershipLost = false;
+        try
+        {
+            RefCountedGateMap<Guid>.Releaser gateLease;
+            using (RuntimeInstrumentation.Measure("queue.actor_wait"))
+                gateLease = await _playerGates.AcquireAsync(playerId, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var before = await LoadOwnedAsync(playerId, notifications, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await RenewOwnershipLeaseIfDueAsync(playerId, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is PlayerOwnershipLostException or InvalidDataException)
+                {
+                    ownershipLost = true;
+                    throw new InvalidOperationException("玩家当前由其他服务实例持有，请稍后重试。", ex);
+                }
+                var preReconcileVersion = before.StateVersion;
+                var dirtyMarksBefore = ecs.GetDirtyMarks(playerId);
+                if (ZongmenRules.TryResidenceId(before.State.World.NodeId, out _))
+                    await ReconcileZongmenResidenceAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
+                await ReconcileParticipationOwnedAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
+                before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, ToSnapshot(ecs.ExportSnapshot(playerId)), cancellationToken).ConfigureAwait(false);
+                if (HasPendingSimulationDeltas(playerId))
+                {
+                    await FlushOwnedAsync(playerId, force: true, cancellationToken).ConfigureAwait(false);
+                    before = ToSnapshot(ecs.ExportSnapshot(playerId));
+                }
+                var wallet = WalletOf(playerId);
+                var assetId = request.Instrument.ItemId.Value;
+                if (string.Equals(assetId, "currency.spirit-stone", StringComparison.Ordinal)
+                    || (gameData.Items.TryGetValue(request.Instrument.ItemId, out var instrumentItem)
+                        && (!instrumentItem.IsTradable || string.Equals(instrumentItem.Category, "currency", StringComparison.Ordinal))))
+                    throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
+                var variantLevel = EnhancementRules.ParseLevel(request.Instrument.Variant) ?? 0;
+                if (request.Side == MarketSide.Sell && gameData.RawEquipments.ContainsKey(assetId)
+                    && CheckEquipmentAvailableForConsumption(before, wallet, assetId, variantLevel, request.Instrument.Variant, request.Quantity, "挂单出售") is { } blocked)
+                    throw new DomainException(DomainErrorCode.InvalidArgument, blocked.Message);
+
+                var placement = await marketRuntime.PlaceAsync(request, cancellationToken).ConfigureAwait(false);
+                var walletChanged = await ReloadWalletAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
+                var after = ToSnapshot(ecs.ExportSnapshot(playerId)) with
+                {
+                    TouchedSections = TouchedSectionsSince(dirtyMarksBefore, ecs.GetDirtyMarks(playerId)),
+                    WireAttributesChanged = false
+                };
+                _loaded[playerId] = after;
+                if (walletChanged || after.StateVersion != preReconcileVersion)
+                    notifications.Add(new RuntimeNotification(playerId, null, after));
+                return placement;
+            }
+            finally
+            {
+                gateLease.Dispose();
+            }
+        }
+        finally
+        {
+            if (ownershipLost) await EvictOwnershipLostAsync(playerId).ConfigureAwait(false);
+            await EmitNotificationsAsync(notifications).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// HTTP REST 坊市撤单单写者入口：与 WebSocket <c>market.cancel</c> 共用玩家门闸、在线缓冲前置刷盘及退款后的在线钱包同步。
+    /// </summary>
+    public async ValueTask<CancellationResult> CancelMarketOrderAsync(
+        OrderId orderId,
+        PlayerId ownerId,
+        MarketInstrument fallbackInstrument,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (marketRuntime is null)
+            throw new InvalidOperationException("市场运行时未装配。");
+        var playerId = ownerId.Value;
+        var notifications = new List<RuntimeNotification>();
+        var ownershipLost = false;
+        try
+        {
+            RefCountedGateMap<Guid>.Releaser gateLease;
+            using (RuntimeInstrumentation.Measure("queue.actor_wait"))
+                gateLease = await _playerGates.AcquireAsync(playerId, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var before = await LoadOwnedAsync(playerId, notifications, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await RenewOwnershipLeaseIfDueAsync(playerId, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is PlayerOwnershipLostException or InvalidDataException)
+                {
+                    ownershipLost = true;
+                    throw new InvalidOperationException("玩家当前由其他服务实例持有，请稍后重试。", ex);
+                }
+                var preReconcileVersion = before.StateVersion;
+                var dirtyMarksBefore = ecs.GetDirtyMarks(playerId);
+                if (ZongmenRules.TryResidenceId(before.State.World.NodeId, out _))
+                    await ReconcileZongmenResidenceAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
+                await ReconcileParticipationOwnedAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
+                _ = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, ToSnapshot(ecs.ExportSnapshot(playerId)), cancellationToken).ConfigureAwait(false);
+                if (HasPendingSimulationDeltas(playerId))
+                    await FlushOwnedAsync(playerId, force: true, cancellationToken).ConfigureAwait(false);
+
+                var existing = await marketRuntime.GetOrderAsync(orderId.Value, ownerId, cancellationToken).ConfigureAwait(false);
+                var effectiveInstrument = existing?.Instrument ?? fallbackInstrument;
+                var cancellation = await marketRuntime.CancelAsync(orderId, ownerId, effectiveInstrument, idempotencyKey, cancellationToken).ConfigureAwait(false);
+                var walletChanged = await ReloadWalletAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
+                var after = ToSnapshot(ecs.ExportSnapshot(playerId)) with
+                {
+                    TouchedSections = TouchedSectionsSince(dirtyMarksBefore, ecs.GetDirtyMarks(playerId)),
+                    WireAttributesChanged = false
+                };
+                _loaded[playerId] = after;
+                if (walletChanged || after.StateVersion != preReconcileVersion)
+                    notifications.Add(new RuntimeNotification(playerId, null, after));
+                return cancellation;
+            }
+            finally
+            {
+                gateLease.Dispose();
+            }
+        }
+        finally
+        {
+            if (ownershipLost) await EvictOwnershipLostAsync(playerId).ConfigureAwait(false);
+            await EmitNotificationsAsync(notifications).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
     public async ValueTask<bool> IsTraitAwakeningConfirmedAsync(Guid playerId, Guid requestId, CancellationToken cancellationToken = default)
     {
         var notifications = new List<RuntimeNotification>();
@@ -3226,12 +3595,39 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         _ => string.Empty,
     };
 
+    private static bool TryFindMapNodeElement(GameDataCatalog catalog, string nodeId, out JsonElement nodeElement)
+    {
+        if (catalog.Maps is not null)
+        {
+            for (var i = 0; i < catalog.Maps.Count; i++)
+            {
+                var map = catalog.Maps[i];
+                if (map.ValueKind != JsonValueKind.Object
+                    || !map.TryGetProperty("nodes", out var nodes)
+                    || nodes.ValueKind != JsonValueKind.Array)
+                    continue;
+                foreach (var node in nodes.EnumerateArray())
+                {
+                    if (node.ValueKind == JsonValueKind.Object
+                        && node.TryGetProperty("id", out var idProp)
+                        && string.Equals(idProp.GetString(), nodeId, StringComparison.Ordinal))
+                    {
+                        nodeElement = node;
+                        return true;
+                    }
+                }
+            }
+        }
+        nodeElement = default;
+        return false;
+    }
+
     private async ValueTask<bool> RefreshNodeBuildingsAsync(Guid playerId, PlayerWorldStateDocument world,
-        DateTimeOffset now, CancellationToken cancellationToken)
+        DateTimeOffset now, CancellationToken cancellationToken, List<RuntimeNotification>? notifications = null)
     {
         if (ZongmenRules.TryResidenceId(world.NodeId, out _))
         {
-            await ReconcileZongmenResidenceAsync(playerId, now, cancellationToken);
+            await ReconcileZongmenResidenceAsync(playerId, now, notifications, cancellationToken);
             world = ToSnapshot(ecs.ExportSnapshot(playerId)).State.World;
         }
         if (nodeBuildings is null) return false;

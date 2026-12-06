@@ -471,8 +471,8 @@ public sealed class ActionParticipationSessionEngine
             throw new DomainException(DomainErrorCode.InvalidArgument, "会话目标时间倒退或已经结束。");
         // 回复周期与自动使用周期独立持久化；外部请求拆分不得额外制造消耗品判定。
         var from = _advancedAt;
-        var cappedTarget = target > from.Add(PlayerLifecycleRules.OfflineIdleLimit)
-            ? from.Add(PlayerLifecycleRules.OfflineIdleLimit) : target;
+        var cappedTarget = target > from.Add(PlayerLifecycleRules.MaxOfflineIdleLimit)
+            ? from.Add(PlayerLifecycleRules.MaxOfflineIdleLimit) : target;
         var cursor = from;
         while (cursor < cappedTarget)
         {

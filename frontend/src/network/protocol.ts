@@ -1200,6 +1200,8 @@ export interface CheckinSummaryDto {
   totalDays: number
   lastRewardMerit: number | null
   isBot?: boolean
+  monthlyCardExpiresAtUnixSeconds?: number | null
+  monthlyCardFreeAvatarAvailable?: boolean
 }
 
 /** 每日签到完整状态响应（GET /api/v1/checkin） */
@@ -1222,6 +1224,8 @@ export interface CheckinStatusDto {
   lastClaimedAt: string | null
   rewardItemId: string
   nextResetUnixSeconds: number
+  monthlyCardExpiresAtUnixSeconds?: number | null
+  monthlyCardFreeAvatarAvailable?: boolean
 }
 
 /** 每日签到领取响应（POST /api/v1/checkin/claim） */

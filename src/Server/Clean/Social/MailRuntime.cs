@@ -521,6 +521,14 @@ public sealed class MailRuntime(
         }
     }
 
+    /// <summary>向在线非机器人玩家单推最新邮件红点摘要。</summary>
+    public async ValueTask PushSummaryAsync(Guid playerId, CancellationToken ct = default)
+    {
+        if (sessions is null || !sessions.TryGet(playerId, out var session) || session.IsBot) return;
+        var summary = await GetSummaryAsync(playerId, knownIsBot: false, session.AccountCreatedAt, ct).ConfigureAwait(false);
+        PushSummaryToSession(playerId, summary);
+    }
+
     private void PushSummaryToSession(Guid playerId, MailSummaryDto summary)
     {
         if (sessions is null || !sessions.TryGet(playerId, out var session) || session.IsBot) return;

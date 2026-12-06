@@ -97,6 +97,10 @@ export function OpsActionsView(): React.JSX.Element {
   const [schedules, setSchedules] = useState<OpsScheduledMailItem[]>([])
   const [loadingSchedules, setLoadingSchedules] = useState(false)
   const [scheduleError, setScheduleError] = useState<string | null>(null)
+  const [mcPlayerId, setMcPlayerId] = useState('')
+  const [mcDisplayName, setMcDisplayName] = useState('')
+  const [mcDays, setMcDays] = useState('30')
+  const [mcInfo, setMcInfo] = useState<string | null>(null)
 
   const loadBroadcasts = useCallback(async (signal?: AbortSignal) => {
     setLoadingBroadcasts(true)
@@ -702,6 +706,93 @@ export function OpsActionsView(): React.JSX.Element {
             </table>
           </div>
         )}
+      </OpsCard>
+
+      <OpsCard title="太初月令（月卡查询 / 直发续期）">
+        <div className="ops-toolbar">
+          <label>
+            玩家 UUID
+            <input
+              onChange={e => setMcPlayerId(e.target.value)}
+              placeholder="可选，与道号二选一"
+              type="text"
+              value={mcPlayerId}
+            />
+          </label>
+          <label>
+            道号
+            <input
+              onChange={e => setMcDisplayName(e.target.value)}
+              placeholder="可选，精确道号"
+              type="text"
+              value={mcDisplayName}
+            />
+          </label>
+          <label>
+            发放天数
+            <input
+              min={1}
+              max={3650}
+              onChange={e => setMcDays(e.target.value)}
+              type="number"
+              value={mcDays}
+            />
+          </label>
+        </div>
+        <div className="ops-action-row" style={{ marginTop: 8 }}>
+          <button
+            className="ops-btn"
+            disabled={busy || (!mcPlayerId.trim() && !mcDisplayName.trim())}
+            onClick={async () => {
+              setBusy(true)
+              setError(null)
+              setMcInfo(null)
+              try {
+                const params = new URLSearchParams()
+                if (mcPlayerId.trim()) params.set('playerId', mcPlayerId.trim())
+                if (mcDisplayName.trim()) params.set('displayName', mcDisplayName.trim())
+                const info = await opsGet<Record<string, unknown>>(`/monthly-card?${params.toString()}`)
+                setMcInfo(JSON.stringify(info, null, 2))
+              } catch (cause) {
+                setError(cause instanceof Error ? cause.message : String(cause))
+              } finally {
+                setBusy(false)
+              }
+            }}
+            type="button"
+          >
+            查询月卡状态
+          </button>
+          <button
+            className="ops-btn ops-btn--primary"
+            disabled={busy || (!mcPlayerId.trim() && !mcDisplayName.trim())}
+            onClick={() => {
+              const days = Number.parseInt(mcDays, 10)
+              if (!Number.isFinite(days) || days < 1 || days > 3650) {
+                setError('发放天数须在 1 至 3650 之间。')
+                return
+              }
+              setPending({
+                title: '确认直发/续期月卡',
+                description: `向目标玩家（${mcDisplayName.trim() || mcPlayerId.trim()}）发放 ${days} 天太初月令？若首次开通将赠送 1 次免费解锁形象机会。`,
+                danger: false,
+                run: async () => {
+                  const res = await opsPost<Record<string, unknown>>('/actions/monthly-card-grant', {
+                    targetPlayerId: mcPlayerId.trim() || null,
+                    targetDisplayName: mcDisplayName.trim() || null,
+                    days,
+                  })
+                  setMcInfo(JSON.stringify(res, null, 2))
+                  return res
+                },
+              })
+            }}
+            type="button"
+          >
+            直发 / 续期月卡
+          </button>
+        </div>
+        {mcInfo && <pre className="ops-result" style={{ marginTop: 8 }}>{mcInfo}</pre>}
       </OpsCard>
 
       <OpsCard title="最近一次操作结果">

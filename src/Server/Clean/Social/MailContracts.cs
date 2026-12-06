@@ -1,3 +1,4 @@
+using Domain.Economy;
 using Domain.GameData;
 using Protocol;
 
@@ -38,21 +39,28 @@ public static class MailRules
 public enum MailTrackKind
 {
     Broadcast = 1,
-    Personal = 2
+    Personal = 2,
+    MonthlyCard = 3
 }
 
-/// <summary>统一邮件键编解码：`b:{broadcastId}`（全服群发）与 `p:{mailId}`（个人定向）。</summary>
+/// <summary>统一邮件键编解码：`b:{broadcastId}`（全服群发）、`p:{mailId}`（个人定向）与 `mc:{claimSeq}`（月卡每日功德虚拟合并轨）。</summary>
 public static class MailKeyCodec
 {
     public static string FormatBroadcast(long broadcastId) => $"b:{broadcastId}";
 
     public static string FormatPersonal(Guid mailId) => $"p:{mailId:D}";
 
+    public static string FormatMonthlyCard(int claimSeq) => $"mc:{claimSeq}";
+
     public static bool TryParse(string? mailKey, out MailTrackKind kind, out long broadcastId, out Guid personalMailId)
+        => TryParse(mailKey, out kind, out broadcastId, out personalMailId, out _);
+
+    public static bool TryParse(string? mailKey, out MailTrackKind kind, out long broadcastId, out Guid personalMailId, out int monthlyCardClaimSeq)
     {
         kind = default;
         broadcastId = 0;
         personalMailId = Guid.Empty;
+        monthlyCardClaimSeq = 0;
         if (string.IsNullOrWhiteSpace(mailKey)) return false;
 
         var trimmed = mailKey.Trim();
@@ -77,8 +85,44 @@ public static class MailKeyCodec
             return false;
         }
 
+        if (trimmed.StartsWith("mc:", StringComparison.Ordinal))
+        {
+            if (int.TryParse(trimmed.AsSpan(3), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out monthlyCardClaimSeq)
+                && monthlyCardClaimSeq >= 0)
+            {
+                kind = MailTrackKind.MonthlyCard;
+                return true;
+            }
+            return false;
+        }
+
         return false;
     }
+}
+
+/// <summary>月卡每日功德固定模板渲染器（零数据库正文存储，仅按计日状态动态拼装）。</summary>
+public static class MonthlyCardMailTemplate
+{
+    public static string FormatTitle(MonthlyCardPendingMail pending)
+        => pending.UnclaimedDays <= 1
+            ? "太初月令 · 每日功德供奉"
+            : $"太初月令 · 每日功德供奉（累计 {pending.UnclaimedDays} 日）";
+
+    public static string FormatBody(MonthlyCardPendingMail pending, DateTimeOffset expiresAt, DateTimeOffset now)
+    {
+        var firstDate = MonthlyCardRules.FormatChinaDate(pending.FirstDayIndex);
+        var lastDate = MonthlyCardRules.FormatChinaDate(pending.LastDayIndex);
+        var periodLine = pending.UnclaimedDays <= 1
+            ? $"奉太初灵契，今日（{lastDate}）月令功德供奉已至："
+            : $"奉太初灵契，自 {firstDate} 至 {lastDate} 共计 {pending.UnclaimedDays} 日月令功德供奉已自动合并：";
+        var expiryLine = expiresAt > now
+            ? $"当前太初月令有效期至：{expiresAt.ToOffset(TimeSpan.FromHours(8)):yyyy-MM-dd HH:mm}（UTC+8）。"
+            : "当前太初月令已到期，本次为有效期内尚未领取的结余供奉，续期后将继续每日发放。";
+        return $"{periodLine}\n{{{{item:{MonthlyCardRules.DailyRewardItemId}}}}} ×{pending.TotalMerit}\n\n{expiryLine}";
+    }
+
+    public static IReadOnlyList<MailAttachmentDto> BuildAttachments(MonthlyCardPendingMail pending)
+        => [new MailAttachmentDto(MonthlyCardRules.DailyRewardItemId, pending.TotalMerit)];
 }
 
 /// <summary>全局只读不可变全服群发公告缓存记录（全服所有玩家共享同一引用）。</summary>

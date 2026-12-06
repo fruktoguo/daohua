@@ -696,7 +696,7 @@ public sealed class LeaderboardRuntime
             {
                 try
                 {
-                    var (_, _, avatar) = PostgresSectionRepository.ReadSettingsProjection(stored);
+                    var (_, _, avatar, _) = PostgresSectionRepository.ReadSettingsProjection(stored);
                     if (string.IsNullOrWhiteSpace(avatar) || avatar == PlayerSettingsState.DefaultFemaleAvatar) continue;
                     await using var up = new NpgsqlCommand("""
                         UPDATE game.player_projection

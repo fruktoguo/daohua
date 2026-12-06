@@ -45,13 +45,22 @@ import { UnitNumber } from './components/UnitNumber'
 import { StatGlyph } from './components/StatGlyph'
 import { Icon, type IconName } from './components/Icon'
 import { calculateRealmInfo, calculateRealmProgress, calculateTechniqueExperience, calculateTechniqueProgress, getTraitLevelScale, serverExpToNextCap, TECHNIQUE_IDS, TECHNIQUE_SPEED_RATIO_PER_LEVEL } from './game/combatConstants'
-import { resolveAssetName, resolveLocalizedEntityName } from './game/entityNames'
+import { localeParens, resolveAssetName, resolveLocalizedEntityName } from './game/entityNames'
 import { ACTION_TAB_META, assignAbilityToSlot, autoUseBarFor, autoUseBarLabel, findAbilityInCatalog, findActionInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, isActionUnlocked, learnedAbilityLevel, localizeActionDisplayText, resolveActionDefinition, resolveActionLevel, resolveActionRarity, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, resolveQueueActionName, resolveQueueEntryEnhancementLevel, resolveWorldLocationName } from './game/ids'
 import { getDifficultyBracket } from './game/combatDifficulty'
 import { computeDungeonEnergy, getDungeonDifficultyMeta } from './game/dungeonRules'
 import { useGameStore, useGameStoreWhenVisible } from './game/gameStore'
 import { useDocumentVisible } from './game/combatVfxStore'
-import { computeMsUntilNextChinaMidnight, getChinaDayIndex, hasCheckinRedDot, readDismissedCheckinDay, useCheckinStore } from './game/checkinStore'
+import {
+  computeMsUntilNextChinaMidnight,
+  getChinaDayIndex,
+  getNextChinaResetUnixSeconds,
+  hasCheckinRedDot,
+  readDismissedCheckinDay,
+  SECONDS_PER_DAY,
+  useCheckinStore,
+} from './game/checkinStore'
+import { useMailStore } from './game/mailStore'
 import { selectPartyLoadoutLocked, useSocialStore } from './game/socialStore'
 import { sendLoadoutReplace } from './game/loadoutCommands'
 import { resolveItemIconUrl } from './game/itemIcons'
@@ -429,14 +438,14 @@ const CombatActionProgress = memo(function CombatActionProgress({ entry }: { ent
           <i><b style={{ transform: `scaleX(${playerValue / playerMax})` }} /></i>
           <strong>
             <span>{t('app.queue.combatVitalSelf')}</span>
-            <span><UnitNumber value={playerValue} /> / <UnitNumber value={playerMax} />（{Math.round(playerValue / playerMax * 100)}%）</span>
+            <span><UnitNumber value={playerValue} /> / <UnitNumber value={playerMax} />{localeParens(`${Math.round(playerValue / playerMax * 100)}%`)}</span>
           </strong>
         </div>
         <div className="queue-combat-vital queue-combat-vital--enemy">
           <i><b style={{ transform: `scaleX(${enemyValue / enemyMax})` }} /></i>
           <strong>
             <span>{t('app.queue.combatVitalEnemy')}</span>
-            <span><UnitNumber value={enemyValue} /> / <UnitNumber value={enemyMax} />（{Math.round(enemyValue / enemyMax * 100)}%）</span>
+            <span><UnitNumber value={enemyValue} /> / <UnitNumber value={enemyMax} />{localeParens(`${Math.round(enemyValue / enemyMax * 100)}%`)}</span>
           </strong>
         </div>
       </div>
@@ -2298,7 +2307,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
                   {t('app.action.durationPerRound', { seconds: formatNumber(Math.max(0.1, yieldPreview.actualDurationSeconds), { maxDecimals: 1 }) })}
                   {yieldPreview.actualDurationSeconds < yieldPreview.baseDurationSeconds - 0.05 && (
                     <span className="action-detail-base-duration">
-                      （{t('app.action.baseDuration', { seconds: formatNumber(yieldPreview.baseDurationSeconds, { maxDecimals: 1 }) })}）
+                      {localeParens(t('app.action.baseDuration', { seconds: formatNumber(yieldPreview.baseDurationSeconds, { maxDecimals: 1 }) }))}
                     </span>
                   )}
                 </span>
@@ -3447,10 +3456,19 @@ export default function App(): React.JSX.Element {
     let timerId: number | undefined
     const scheduleNextMidnight = (): void => {
       const estimatedNow = resolveEstimatedNowSec()
+      const refreshOnDayRollover = (nowSec: number): void => {
+        void useCheckinStore.getState().refreshStatus({ silent: true })
+        const mcExpiry = useCheckinStore.getState().status?.monthlyCardExpiresAtUnixSeconds
+          ?? useCheckinStore.getState().summary?.monthlyCardExpiresAtUnixSeconds
+          ?? null
+        if (mcExpiry !== null && mcExpiry > getNextChinaResetUnixSeconds(nowSec) - SECONDS_PER_DAY) {
+          void useMailStore.getState().refreshList({ silent: true })
+        }
+      }
       const currentDay = getChinaDayIndex(estimatedNow)
       if (lastChinaDayIndexRef.current !== null && currentDay > lastChinaDayIndexRef.current) {
         lastChinaDayIndexRef.current = currentDay
-        void useCheckinStore.getState().refreshStatus({ silent: true })
+        refreshOnDayRollover(estimatedNow)
       }
       const delayMs = computeMsUntilNextChinaMidnight(estimatedNow)
       timerId = window.setTimeout(() => {
@@ -3458,7 +3476,7 @@ export default function App(): React.JSX.Element {
         const firedDay = getChinaDayIndex(nowAtFire)
         if (lastChinaDayIndexRef.current === null || firedDay > lastChinaDayIndexRef.current) {
           lastChinaDayIndexRef.current = firedDay
-          void useCheckinStore.getState().refreshStatus({ silent: true })
+          refreshOnDayRollover(nowAtFire)
         }
         scheduleNextMidnight()
       }, delayMs)
@@ -3466,10 +3484,17 @@ export default function App(): React.JSX.Element {
     scheduleNextMidnight()
     const onVisibilityChange = (): void => {
       if (document.visibilityState !== 'visible') return
-      const nowDay = getChinaDayIndex(resolveEstimatedNowSec())
+      const nowSec = resolveEstimatedNowSec()
+      const nowDay = getChinaDayIndex(nowSec)
       if (lastChinaDayIndexRef.current !== null && nowDay > lastChinaDayIndexRef.current) {
         lastChinaDayIndexRef.current = nowDay
         void useCheckinStore.getState().refreshStatus({ silent: true })
+        const mcExpiry = useCheckinStore.getState().status?.monthlyCardExpiresAtUnixSeconds
+          ?? useCheckinStore.getState().summary?.monthlyCardExpiresAtUnixSeconds
+          ?? null
+        if (mcExpiry !== null && mcExpiry > getNextChinaResetUnixSeconds(nowSec) - SECONDS_PER_DAY) {
+          void useMailStore.getState().refreshList({ silent: true })
+        }
       }
     }
     document.addEventListener('visibilitychange', onVisibilityChange)

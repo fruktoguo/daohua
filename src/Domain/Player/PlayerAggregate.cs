@@ -582,6 +582,14 @@ public sealed class PlayerSettingsState
     /// 0 表示完全隐藏（不允许付费查阅），正整数（1..100,000）表示启用付费查阅。
     /// </summary>
     public double LoadoutInspectPrice { get; set; }
+    /// <summary>月卡到期时刻（Unix 秒）；0 表示未开通或尚未同步。</summary>
+    public double MonthlyCardExpiresAtUnixSeconds { get; set; }
+
+    /// <summary>获取月卡到期时刻（无有效正数记录返回 null）。</summary>
+    public DateTimeOffset? MonthlyCardExpiresAt =>
+        double.IsFinite(MonthlyCardExpiresAtUnixSeconds) && MonthlyCardExpiresAtUnixSeconds > 0d
+            ? DateTimeOffset.FromUnixTimeMilliseconds((long)Math.Round(MonthlyCardExpiresAtUnixSeconds * 1000d))
+            : null;
 
     /// <summary>将外部输入的查阅价格归一化为合法非负整数（越界或非有限值回落 0）。</summary>
     public static double NormalizeLoadoutInspectPrice(double rawPrice, bool publicLoadoutVisible)
@@ -1148,6 +1156,19 @@ public sealed partial class PlayerAggregate
             return true;
         }
         return false;
+    }
+
+    /// <summary>月卡到期时刻（由设置分段同步）。</summary>
+    public DateTimeOffset? MonthlyCardExpiresAt => Settings.MonthlyCardExpiresAt;
+
+    /// <summary>更新月卡到期时刻并标记偏好设置分段为脏。</summary>
+    public void SetMonthlyCardExpiresAt(DateTimeOffset? expiresAt)
+    {
+        var unixSeconds = expiresAt is { } exp ? exp.ToUniversalTime().ToUnixTimeMilliseconds() / 1000d : 0d;
+        if (!double.IsFinite(unixSeconds) || unixSeconds < 0d) unixSeconds = 0d;
+        if (Settings.MonthlyCardExpiresAtUnixSeconds.Equals(unixSeconds)) return;
+        Settings.MonthlyCardExpiresAtUnixSeconds = unixSeconds;
+        Touch(PlayerSectionKind.Settings);
     }
 
     /// <summary>规整化本命形象外观标识。</summary>

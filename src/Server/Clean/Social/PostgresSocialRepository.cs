@@ -312,6 +312,26 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
         return result;
     }
 
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyDictionary<Guid, DateTimeOffset?>> GetPlayerMonthlyCardExpiryMapAsync(IReadOnlyCollection<Guid> playerIds, CancellationToken cancellationToken = default)
+    {
+        if (playerIds.Count == 0) return new Dictionary<Guid, DateTimeOffset?>();
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("""
+            SELECT player_id, monthly_card_expires_at
+            FROM game.player_projection
+            WHERE player_id = ANY($1)
+            """, connection);
+        command.Parameters.Add(new NpgsqlParameter { Value = playerIds.ToArray() });
+        var result = new Dictionary<Guid, DateTimeOffset?>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            result[reader.GetGuid(0)] = reader.IsDBNull(1) ? null : reader.GetFieldValue<DateTimeOffset>(1);
+        }
+        return result;
+    }
+
     /// <summary>判断双方是否已是好友。</summary>
     public async ValueTask<bool> AreFriendsAsync(Guid left, Guid right, CancellationToken cancellationToken = default)
     {
@@ -1433,7 +1453,11 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
             DELETE FROM social.party_members m
             USING game.player_projection p
             WHERE m.player_id = p.player_id
-              AND p.offline_since < $1
+              AND p.offline_since < CASE
+                    WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since
+                        THEN $1 - interval '24 hours'
+                    ELSE $1
+                  END
               AND p.presence <> 'online'
             RETURNING m.player_id, m.party_id
             """, connection);
@@ -1461,7 +1485,11 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
             ? """
               SELECT
                   count(*) FILTER (WHERE NOT (p.player_id = ANY($2))),
-                  count(*) FILTER (WHERE j.offline_since IS NOT NULL AND j.offline_since >= $1 AND NOT (p.player_id = ANY($2)))
+                  count(*) FILTER (WHERE j.offline_since IS NOT NULL AND j.offline_since >= CASE
+                        WHEN j.monthly_card_expires_at IS NOT NULL AND j.monthly_card_expires_at > j.offline_since
+                            THEN $1 - interval '24 hours'
+                        ELSE $1
+                      END AND NOT (p.player_id = ANY($2)))
               FROM identity.players p
               LEFT JOIN game.player_projection j ON j.player_id = p.player_id AND j.presence <> 'suspended'
               WHERE p.status = 1
@@ -1469,7 +1497,11 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
             : """
               SELECT
                   count(*),
-                  count(*) FILTER (WHERE j.offline_since IS NOT NULL AND j.offline_since >= $1)
+                  count(*) FILTER (WHERE j.offline_since IS NOT NULL AND j.offline_since >= CASE
+                        WHEN j.monthly_card_expires_at IS NOT NULL AND j.monthly_card_expires_at > j.offline_since
+                            THEN $1 - interval '24 hours'
+                        ELSE $1
+                      END)
               FROM identity.players p
               LEFT JOIN game.player_projection j ON j.player_id = p.player_id AND j.presence <> 'suspended'
               WHERE p.status = 1

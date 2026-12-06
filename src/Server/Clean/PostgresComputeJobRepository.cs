@@ -35,7 +35,7 @@ public sealed record ComputeJobClaim(
 /// <param name="PlayerId">玩家唯一标识。</param>
 /// <param name="OfflineSince">投影中的离线锚点；收益封顶边界取该值 + OfflineIdleLimit。</param>
 /// <param name="LastSimulatedAt">提交头中的已结算模拟时刻；批算欠债的判定口径。</param>
-public sealed record ColdPlayerCandidate(Guid PlayerId, DateTimeOffset OfflineSince, DateTimeOffset LastSimulatedAt);
+public sealed record ColdPlayerCandidate(Guid PlayerId, DateTimeOffset OfflineSince, DateTimeOffset LastSimulatedAt, DateTimeOffset? MonthlyCardExpiresAt = null);
 
 /// <summary>
 /// compute_jobs.output_payload 的持久化口径：完结任务的摘要证据。
@@ -567,14 +567,23 @@ public sealed class PostgresComputeJobRepository(NpgsqlDataSource dataSource)
     public async ValueTask<IReadOnlyList<ColdPlayerCandidate>> ScanColdPlayersAsync(
         TimeSpan batchInterval,
         int maxRows,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<KeyValuePair<Guid, DateTimeOffset>>? deferredOfflineAnchors = null)
     {
         if (maxRows <= 0) return [];
         var now = DateTimeOffset.UtcNow;
         var result = new List<ColdPlayerCandidate>(maxRows);
+        var hasDeferred = deferredOfflineAnchors is { Count: > 0 };
+        var deferredExcludeSql = hasDeferred
+            ? """
+              AND NOT EXISTS (
+                  SELECT 1 FROM unnest($4::uuid[], $5::timestamptz[]) AS def(pid, off_since)
+                  WHERE def.pid = p.player_id AND def.off_since = p.offline_since)
+              """
+            : string.Empty;
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var command = new NpgsqlCommand("""
-            SELECT p.player_id, p.offline_since, h.last_simulated_at
+        await using var command = new NpgsqlCommand($"""
+            SELECT p.player_id, p.offline_since, h.last_simulated_at, p.monthly_card_expires_at
             FROM game.player_projection p
             JOIN game.player_state_heads h ON h.player_id = p.player_id
             WHERE p.presence = 'offline'
@@ -583,9 +592,9 @@ public sealed class PostgresComputeJobRepository(NpgsqlDataSource dataSource)
               AND COALESCE(p.current_node_id, '') NOT LIKE 'node.zongmen.%'
               AND date_trunc('milliseconds', h.last_simulated_at) < LEAST(
                     date_trunc('milliseconds', $1),
-                    date_trunc('milliseconds', p.offline_since + $2))
-              AND (h.last_simulated_at <= $1 - $3
-                    OR date_trunc('milliseconds', p.offline_since + $2) <= $1)
+                    date_trunc('milliseconds', p.offline_since + CASE WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since THEN interval '72 hours' ELSE interval '48 hours' END))
+              AND (h.last_simulated_at <= $1 - $2
+                    OR date_trunc('milliseconds', p.offline_since + CASE WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since THEN interval '72 hours' ELSE interval '48 hours' END) <= $1)
               AND NOT EXISTS (
                   SELECT 1 FROM game.player_runtime_leases l
                   WHERE l.player_id = p.player_id AND l.lease_until > $1)
@@ -596,13 +605,13 @@ public sealed class PostgresComputeJobRepository(NpgsqlDataSource dataSource)
                   SELECT 1 FROM platform.compute_jobs s
                   WHERE s.player_id = p.player_id
                     AND s.status = 'succeeded'
-                    AND date_trunc('milliseconds', s.target_time) >= date_trunc('milliseconds', LEAST($1, p.offline_since + $2))
-                    AND p.offline_since + $2 <= $1)
+                    AND date_trunc('milliseconds', s.target_time) >= date_trunc('milliseconds', LEAST($1, p.offline_since + CASE WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since THEN interval '72 hours' ELSE interval '48 hours' END))
+                    AND p.offline_since + CASE WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since THEN interval '72 hours' ELSE interval '48 hours' END <= $1)
               AND NOT EXISTS (
                   SELECT 1 FROM platform.compute_jobs d
                   WHERE d.player_id = p.player_id
                     AND d.status = 'dead'
-                    AND (d.updated_at > $1 - $3
+                    AND (d.updated_at > $1 - $2
                          OR (d.dead_count >= 5 AND d.updated_at > $1 - interval '24 hours')))
               AND NOT EXISTS (
                   SELECT 1 FROM social.party_sessions s
@@ -611,20 +620,35 @@ public sealed class PostgresComputeJobRepository(NpgsqlDataSource dataSource)
               AND NOT EXISTS (
                   SELECT 1 FROM social.party_session_inbox i
                   WHERE i.player_id = p.player_id AND i.consumed_at IS NULL)
+            {deferredExcludeSql}
             ORDER BY h.last_simulated_at
-            LIMIT $4
+            LIMIT $3
             """, connection);
         command.Parameters.Add(new NpgsqlParameter { Value = now });
-        command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Interval, Value = Domain.Player.PlayerLifecycleRules.OfflineIdleLimit });
         command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Interval, Value = batchInterval });
         command.Parameters.Add(new NpgsqlParameter { Value = maxRows });
+        if (hasDeferred)
+        {
+            var pairs = deferredOfflineAnchors!.ToArray();
+            command.Parameters.Add(new NpgsqlParameter
+            {
+                NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Uuid,
+                Value = pairs.Select(p => p.Key).ToArray()
+            });
+            command.Parameters.Add(new NpgsqlParameter
+            {
+                NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.TimestampTz,
+                Value = pairs.Select(p => p.Value).ToArray()
+            });
+        }
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
             result.Add(new ColdPlayerCandidate(
                 reader.GetGuid(0),
                 reader.GetFieldValue<DateTimeOffset>(1),
-                reader.GetFieldValue<DateTimeOffset>(2)));
+                reader.GetFieldValue<DateTimeOffset>(2),
+                reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3)));
         }
         return result;
     }

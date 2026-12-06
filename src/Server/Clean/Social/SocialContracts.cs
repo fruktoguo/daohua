@@ -416,6 +416,10 @@ public interface ISocialRepository
     /// <summary>批量读取玩家真实断线锚点（game.player_projection.offline_since）；无投影行的玩家缺席，锚点未知为 null。</summary>
     ValueTask<IReadOnlyDictionary<Guid, DateTimeOffset?>> GetPlayerOfflineSinceMapAsync(IReadOnlyCollection<Guid> playerIds, CancellationToken cancellationToken = default);
 
+    /// <summary>批量读取玩家月卡到期时刻（game.player_projection.monthly_card_expires_at）。</summary>
+    ValueTask<IReadOnlyDictionary<Guid, DateTimeOffset?>> GetPlayerMonthlyCardExpiryMapAsync(IReadOnlyCollection<Guid> playerIds, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset?>>(new Dictionary<Guid, DateTimeOffset?>());
+
     /// <summary>
     /// 48h 离线逐出（总纲 §21.13）：删除离线锚点 offline_since 早于 cutoff 且非在线标记的成员行，
     /// 返回被逐出的成员列表供逐队仲裁（移交队长/空队解散/散场）。

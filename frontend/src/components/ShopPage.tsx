@@ -219,7 +219,7 @@ const ShopBuyModal = memo(function ShopBuyModal({
                 max={buyableQuantity}
                 maxShortcut
                 onChange={setQuantity}
-                presets={(limited ? [1, 2] : [1, 5, 10]).filter(p => p <= buyableQuantity)}
+                presets={(limited ? [1, 2, 3] : [1, 5, 10]).filter(p => p <= buyableQuantity)}
                 value={effectiveQuantity}
               />
             </div>
@@ -364,7 +364,10 @@ export function ShopPage(): React.JSX.Element {
     <section className="panel shop-page">
       <header className="panel-header shop-header">
         <h2>{t('shop.title')}</h2>
-        <span className="shop-subtitle">{t('shop.subtitle')}</span>
+        <span className="shop-subtitle">
+          {t('shop.subtitle')}
+          {state?.monthlyCardActive ? ` · ${t('shop.monthlyCardBonusActive')}` : ''}
+        </span>
         <div className="shop-header-actions">
           {error ? (
             <span className="shop-header-status is-error" role="status" title={error}>{t('shop.loadFailed')}</span>

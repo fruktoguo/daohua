@@ -404,6 +404,7 @@ export const gameZh = {
       'item.gongde-bound': { label: '功德·绑定', description: '邀友同道所得之功德，系于己身，不可易手。' },
       'item.awakening-stone': { label: '觉醒石', description: '天地通玄，宿慧初开。\n蕴含先天气运的玄奥灵石。使用后可随机觉醒一项先天特质；若已拥有，则为该特质注入领悟经验，促其突破升阶。' },
       'item.storage-bag.broken': { label: '破损的储物袋', description: '岁月磨蚀的低阶储物袋，袋口符印残缺，内有乾坤封存。\n使用后可尝试破除残余封禁，获取封存于其中的灵石、功德与珍稀机缘。' },
+      'item.monthly-card': { label: '太初月令', description: '蕴含太初灵契的玄金月令，可于坊市自由流转。\n使用后开通或续期 30 天月卡特权：系统商店所有低价限购次数 +1、每日通过传书自动发放 100 流通功德、离线挂机上限提升至 72 小时；角色首次获得月卡额外获赠 1 次免费解锁形象机会（永久保留至使用）。' },
       'item.tome.heavy-slash': { label: '《重斩秘籍》', description: '重剑无锋，大巧不工。\n古朴厚重的蓝皮线装册页，字迹苍劲凌厉，隐有破空刀意。' },
       'item.fragment.heavy-slash': { label: '《重斩·残卷》', description: '重剑无锋，大巧不工。\n古朴厚重的蓝皮线装册页，字迹苍劲凌厉，隐有破空刀意。' },
       'item.tome.chain-strike': { label: '《连环秘籍》', description: '剑势连绵，环环相扣。\n记录连绵发力法门的武道典籍，图谱招式如水银泻地。' },

@@ -2471,6 +2471,8 @@ export interface PlayerSnapshot {
   serverTimeUnixSeconds: number
   /** 服务端权威时间（Unix 毫秒） */
   serverTimeUnixMilliseconds?: number | null
+  /** 行动队列/战斗时钟采样对应的服务端模拟时刻（Unix 毫秒）；未提供时回退 serverTimeUnixMilliseconds */
+  queueServerTimeUnixMilliseconds?: number | null
   /** 在线/离线挂机模式 */
   presenceMode: PresenceMode
   /** 行动队列状态 */
@@ -2524,6 +2526,7 @@ export interface PlayerPatch {
   version: number
   serverTimeUnixSeconds: number
   serverTimeUnixMilliseconds?: number | null
+  queueServerTimeUnixMilliseconds?: number | null
   presenceMode?: PresenceMode
   queue?: QueueState
   queueEntriesUpdated?: boolean
@@ -2667,6 +2670,8 @@ export interface ShopOffer {
   dailyLimit: number | null
   /** 当日已购件数（不限购商品为参考值） */
   purchasedToday: number
+  /** 基础每日限购件数（未含月卡加成） */
+  baseDailyLimit?: number | null
 }
 
 /** 系统商店货架状态：当日 UTC+8 自然日序号与全部商品的限购进度 */
@@ -2675,4 +2680,6 @@ export interface ShopState {
   dayIndex: number
   /** 商品列表（服务端已按排序权重升序） */
   offers: ShopOffer[]
+  /** 当前玩家是否处于月卡生效期 */
+  monthlyCardActive?: boolean
 }

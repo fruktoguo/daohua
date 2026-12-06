@@ -1713,6 +1713,7 @@ public sealed class PostgresSectionRepository(
         string? presence = null;
         string? avatar = null;
         DateTimeOffset? offlineSince = null;
+        DateTimeOffset? monthlyCardExpiresAt = null;
         var hasSettings = false;
         foreach (var item in applied)
         {
@@ -1726,7 +1727,7 @@ public sealed class PostgresSectionRepository(
                     break;
                 case PlayerSectionKinds.Settings:
                     hasSettings = true;
-                    (presence, offlineSince, avatar) = ReadSettingsProjection(item);
+                    (presence, offlineSince, avatar, monthlyCardExpiresAt) = ReadSettingsProjection(item);
                     break;
             }
         }
@@ -1734,9 +1735,9 @@ public sealed class PostgresSectionRepository(
         await using var command = new NpgsqlCommand("""
             INSERT INTO game.player_projection
                 (player_id, realm_rank, experience, lifetime_experience, duel_wins, duel_losses, avatar,
-                 current_node_id, presence, offline_since, last_active_at, projection_version, updated_at)
+                 current_node_id, presence, offline_since, monthly_card_expires_at, last_active_at, projection_version, updated_at)
             VALUES ($1, COALESCE($2, 0), COALESCE($3, 0), COALESCE($4, 0), COALESCE($5, 0), COALESCE($6, 0), COALESCE($9, 'player'),
-                    $7, COALESCE($8, 'offline'), CASE WHEN $12 THEN $13 ELSE NULL END, $10, 1, $10)
+                    $7, COALESCE($8, 'offline'), CASE WHEN $12 THEN $13 ELSE NULL END, $14, $10, 1, $10)
             ON CONFLICT (player_id) DO UPDATE SET
                 realm_rank = COALESCE($2, game.player_projection.realm_rank),
                 experience = COALESCE($3, game.player_projection.experience),
@@ -1747,6 +1748,11 @@ public sealed class PostgresSectionRepository(
                 current_node_id = COALESCE($7, game.player_projection.current_node_id),
                 presence = COALESCE($8, game.player_projection.presence),
                 offline_since = CASE WHEN $12 THEN $13 ELSE game.player_projection.offline_since END,
+                monthly_card_expires_at = CASE
+                    WHEN $14 IS NOT NULL AND (game.player_projection.monthly_card_expires_at IS NULL OR $14 > game.player_projection.monthly_card_expires_at)
+                        THEN $14
+                    ELSE game.player_projection.monthly_card_expires_at
+                END,
                 last_active_at = CASE WHEN $11 THEN $10 ELSE game.player_projection.last_active_at END,
                 projection_version = game.player_projection.projection_version + 1,
                 updated_at = $10
@@ -1767,6 +1773,11 @@ public sealed class PostgresSectionRepository(
         command.Parameters.Add(new NpgsqlParameter
         {
             Value = (object?)offlineSince ?? DBNull.Value,
+            NpgsqlDbType = NpgsqlDbType.TimestampTz
+        });
+        command.Parameters.Add(new NpgsqlParameter
+        {
+            Value = (object?)monthlyCardExpiresAt ?? DBNull.Value,
             NpgsqlDbType = NpgsqlDbType.TimestampTz
         });
         await command.ExecuteNonQueryAsync(cancellationToken);
@@ -1802,7 +1813,7 @@ public sealed class PostgresSectionRepository(
             TryReadFiniteDouble(root, "duelLosses"));
     }
 
-    internal static (string? Presence, DateTimeOffset? OfflineSince, string? Avatar) ReadSettingsProjection(StoredSection item)
+    internal static (string? Presence, DateTimeOffset? OfflineSince, string? Avatar, DateTimeOffset? MonthlyCardExpiresAt) ReadSettingsProjection(StoredSection item)
     {
         using var document = JsonDocument.Parse(SectionCodec.DecodeRaw(item.Codec, item.Payload));
         var root = document.RootElement;
@@ -1835,7 +1846,17 @@ public sealed class PostgresSectionRepository(
                 avatar = raw.Length <= 64 ? raw : raw[..64];
         }
 
-        return (presence, offlineSince, avatar);
+        DateTimeOffset? monthlyCardExpiresAt = null;
+        if (root.TryGetProperty("monthlyCardExpiresAtUnixSeconds", out var mcProp)
+            && mcProp.ValueKind == JsonValueKind.Number
+            && mcProp.TryGetDouble(out var mcUnixSeconds)
+            && double.IsFinite(mcUnixSeconds)
+            && mcUnixSeconds > 0d)
+        {
+            monthlyCardExpiresAt = DateTimeOffset.FromUnixTimeMilliseconds((long)Math.Round(mcUnixSeconds * 1000d));
+        }
+
+        return (presence, offlineSince, avatar, monthlyCardExpiresAt);
     }
 
     private static double? TryReadFiniteDouble(JsonElement root, string property)

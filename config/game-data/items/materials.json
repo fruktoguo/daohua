@@ -814,7 +814,8 @@
     "description": "晶棱含光，灵韵内藏。\n蕴含纯净天地灵气的六角晶石，光华内敛。",
     "kind": "currency",
     "category": "currency",
-    "sellPrice": 1
+    "sellPrice": 1,
+    "isTradable": false
   },
   {
     "id": "item.gongde",
@@ -919,6 +920,18 @@
     "category": "special",
     "tier": 1,
     "sellPrice": 50,
+    "subCategory": "special",
+    "level": 1
+  },
+  {
+    "id": "item.monthly-card",
+    "name": "太初月令",
+    "description": "蕴含太初灵契的玄金月令，可于坊市自由流转。\n使用后开通或续期 30 天月卡特权：系统商店所有低价限购次数 +1、每日通过传书自动发放 100 流通功德、离线挂机上限提升至 72 小时；角色首次获得月卡额外获赠 1 次免费解锁形象机会（永久保留至使用）。",
+    "kind": "material",
+    "category": "special",
+    "tier": 5,
+    "sellPrice": 0,
+    "isTradable": true,
     "subCategory": "special",
     "level": 1
   },

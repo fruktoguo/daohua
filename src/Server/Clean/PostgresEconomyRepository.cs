@@ -321,6 +321,12 @@ public sealed class PostgresEconomyRepository(
         // 商店配额先于余额行认领：超限直接抛错回滚，不会出现「扣了灵石才知限购已满」。
         if (request.ShopPurchase is { } shopClaim)
             await ClaimShopQuotaAsync(connection, transaction, shopClaim, occurredAt, cancellationToken);
+        if (request.MonthlyCardFreeAvatar is { } freeAvatarClaim)
+            await MonthlyCard.PostgresMonthlyCardRepository.ConsumeFreeAvatarUnlockInTransactionAsync(
+                connection, transaction, freeAvatarClaim.PlayerId, occurredAt, cancellationToken);
+        if (request.MonthlyCardActivation is { } cardClaim)
+            await MonthlyCard.PostgresMonthlyCardRepository.ApplyActivationInTransactionAsync(
+                connection, transaction, cardClaim.PlayerId, cardClaim.AddDays, occurredAt, cancellationToken);
 
         // 固定排序后逐行单语句 upsert：行锁按序获取，避免两个跨玩家交易以不同顺序锁余额而死锁。
         // 每行一次往返完成「存在则累加、不存在则插入」，RETURNING 顺路带回提交后余额与版本，
@@ -501,7 +507,10 @@ public sealed class PostgresEconomyRepository(
         if (request.ActorId == Guid.Empty) throw new ArgumentException("ActorId 不能为空。", nameof(request));
         if (request.Deltas is null || request.Deltas.Count > 512
             || (request.Deltas.Count == 0 && (request.Sections is null || request.Sections.Count == 0)
-                && (request.Receipts is null || request.Receipts.Count == 0) && request.ParticipationReceipt is null))
+                && (request.Receipts is null || request.Receipts.Count == 0)
+                && request.ParticipationReceipt is null
+                && request.MonthlyCardActivation is null
+                && request.MonthlyCardFreeAvatar is null))
             throw new ArgumentException("资产事务必须至少包含一笔资产变更、分段写回或结算回执。", nameof(request));
         if (request.ParticipationReceipt is { } receipt
             && (string.IsNullOrWhiteSpace(receipt.SessionId) || receipt.SessionId.Length > 64
@@ -516,6 +525,13 @@ public sealed class PostgresEconomyRepository(
                 || shopPurchase.DailyLimit < shopPurchase.Quantity
                 || request.Deltas.Any(delta => delta.PlayerId != shopPurchase.PlayerId)))
             throw new ArgumentException("商店限购认领只能由本人发起，且必须与本人资产变更同事务。", nameof(request));
+        if (request.MonthlyCardActivation is { } cardActivation
+            && (cardActivation.PlayerId != request.ActorId
+                || cardActivation.AddDays < 1 || cardActivation.AddDays > Domain.Economy.MonthlyCardRules.MaxGrantDaysPerOpsRequest))
+            throw new ArgumentException("月卡激活声明只能由本人发起且天数必须合法。", nameof(request));
+        if (request.MonthlyCardFreeAvatar is { } freeAvatar
+            && freeAvatar.PlayerId != request.ActorId)
+            throw new ArgumentException("月卡免费解锁形象只能由本人发起。", nameof(request));
         if (request.ResultPayload.Length > 64 * 1024)
             throw new ArgumentException("资产事务结果载荷超过大小上限。", nameof(request));
         foreach (var delta in request.Deltas)
@@ -546,6 +562,11 @@ public sealed class PostgresEconomyRepository(
             canonical.Append("shop|").Append(shopPurchase.PlayerId.ToString("D")).Append('|')
                 .Append(shopPurchase.OfferId).Append('|').Append(shopPurchase.DayIndex).Append('|')
                 .Append(shopPurchase.Quantity).Append('|').Append(shopPurchase.DailyLimit).Append('\n');
+        if (request.MonthlyCardActivation is { } cardActivation)
+            canonical.Append("mc_activate|").Append(cardActivation.PlayerId.ToString("D")).Append('|')
+                .Append(cardActivation.AddDays).Append('\n');
+        if (request.MonthlyCardFreeAvatar is { } freeAvatar)
+            canonical.Append("mc_free_avatar|").Append(freeAvatar.PlayerId.ToString("D")).Append('\n');
         foreach (var delta in deltas
                      .OrderBy(value => value.PlayerId)
                      .ThenBy(value => value.AssetId, StringComparer.Ordinal)

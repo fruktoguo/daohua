@@ -1,6 +1,6 @@
 import '../styles/guide.css'
 import { copyTextToClipboard } from '../utils/clipboard'
-import { memo, useCallback, useEffect, useState, type FormEvent } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Icon } from './Icon'
 import { ItemIcon, ItemTile, ItemTooltipTarget } from './ItemDisplay'
@@ -11,9 +11,11 @@ import { useGameStore } from '../game/gameStore'
 import { findEquipmentInCatalog, findItemInCatalog, resolveCatalogItemMetadata } from '../game/ids'
 import { redeemGiftCode } from '../network/apiClient'
 import { gameClient } from '../network/gameClient'
+import { getSessionGeneration } from '../network/sessionState'
 import type { RedeemCodeResponseDto, RedeemRewardDto } from '../network/protocol'
 import { LOCALES, resolveLocaleDisplayName, useI18nStore, useT } from '../i18n'
 import { AVATAR_OPTIONS, getPlayerAvatarSrc, normalizePlayerAvatarId, useAvatarStore, type AvatarOption } from '../game/avatarStore'
+import { useCheckinStore } from '../game/checkinStore'
 import { useThemeStore } from '../game/themeStore'
 import { useUiStore } from '../uiStore'
 import { TUTORIAL_DONE } from '../tutorial/steps'
@@ -185,8 +187,28 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
   const [redeeming, setRedeeming] = useState(false)
   const [redeemError, setRedeemError] = useState<string | null>(null)
   const [redeemResult, setRedeemResult] = useState<RedeemCodeResponseDto | null>(null)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const tutorialStep = useGameStore(state => state.tutorialStep)
+  const playerId = useGameStore(state => state.playerId)
+
+  useEffect(() => {
+    setRenameModalOpen(false)
+    setPasswordModalOpen(false)
+    setLogoutConfirmOpen(false)
+    setRestartConfirmOpen(false)
+    setSkipConfirmOpen(false)
+    setPendingUnlockAvatar(null)
+    setRedeemError(null)
+    setRedeemResult(null)
+  }, [playerId])
 
   const name = useGameStore(state => state.name)
   const account = useGameStore(state => state.account)
@@ -217,6 +239,7 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
   const isUnlocked = useAvatarStore(state => state.isUnlocked)
   const boundMerit = useGameStore(state => state.inventory.find(item => item.itemId === 'item.gongde-bound')?.amount ?? 0)
   const normalMerit = useGameStore(state => state.inventory.find(item => item.itemId === 'item.gongde')?.amount ?? 0)
+  const hasFreeAvatarUnlock = useCheckinStore(state => Boolean(state.status?.monthlyCardFreeAvatarAvailable ?? state.summary?.monthlyCardFreeAvatarAvailable))
   const [pendingUnlockAvatar, setPendingUnlockAvatar] = useState<AvatarOption | null>(null)
 
   const totalMerit = boundMerit + normalMerit
@@ -271,14 +294,17 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
       setRedeemError(t('app.settings.redeemEmptyError'))
       return
     }
+    const sessionGen = getSessionGeneration()
     setRedeeming(true)
     setRedeemError(null)
     try {
       const response = await redeemGiftCode(trimmed)
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setRedeemInput('')
       setRedeemResult(response)
       useGameStore.getState().setNotice(t('app.settings.redeemSuccessNotice', { title: response.title }))
     } catch (error) {
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       const code = typeof error === 'object' && error !== null && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
         ? (error as { code: string }).code
         : undefined
@@ -300,7 +326,7 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
           : (error instanceof Error && error.message ? error.message : t('app.settings.redeemFailedFallback')),
       )
     } finally {
-      setRedeeming(false)
+      if (mountedRef.current) setRedeeming(false)
     }
   }, [redeemInput, redeeming, t])
 
@@ -688,9 +714,14 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
                       <img decoding="async" className="avatar-tile-icon" alt="" draggable={false} src={opt.src} />
                       <span className="avatar-tile-name">{t(opt.nameKey)}</span>
                       {!unlocked && (
-                        <span className="avatar-tile-lock-badge" title={t('app.settings.unlockAvatarCostBadge', { cost: 5000 })}>
+                        <span
+                          className={`avatar-tile-lock-badge${hasFreeAvatarUnlock ? ' is-free' : ''}`}
+                          title={hasFreeAvatarUnlock ? t('app.settings.unlockAvatarFreeBadge') : t('app.settings.unlockAvatarCostBadge', { cost: 5000 })}
+                        >
                           <Icon name="lock" size={10} />
-                          <span className="avatar-tile-lock-cost">5000</span>
+                          <span className="avatar-tile-lock-cost">
+                            {hasFreeAvatarUnlock ? t('app.settings.unlockAvatarFreeBadge') : '5000'}
+                          </span>
                         </span>
                       )}
                     </button>
@@ -854,7 +885,11 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
         open={pendingUnlockAvatar !== null}
         title={t('app.settings.unlockAvatarTitle')}
         description={
-          totalMerit >= 5000
+          hasFreeAvatarUnlock
+            ? t('app.settings.unlockAvatarFreeDesc', {
+                name: pendingUnlockAvatar ? t(pendingUnlockAvatar.nameKey) : '',
+              })
+            : totalMerit >= 5000
             ? t('app.settings.unlockAvatarConfirmDesc', {
                 name: pendingUnlockAvatar ? t(pendingUnlockAvatar.nameKey) : '',
                 bound: Math.min(boundMerit, 5000),
@@ -865,11 +900,20 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
                 current: totalMerit,
               })
         }
-        confirmLabel={totalMerit >= 5000 ? t('app.settings.unlockAvatarConfirmBtn') : undefined}
-        cancelLabel={totalMerit >= 5000 ? t('common.cancel') : t('common.close')}
+        confirmLabel={
+          hasFreeAvatarUnlock
+            ? t('app.settings.unlockAvatarFreeBtn')
+            : totalMerit >= 5000
+              ? t('app.settings.unlockAvatarConfirmBtn')
+              : undefined
+        }
+        cancelLabel={hasFreeAvatarUnlock || totalMerit >= 5000 ? t('common.cancel') : t('common.close')}
         onConfirm={() => {
-          if (pendingUnlockAvatar && totalMerit >= 5000) {
-            gameClient.sendCommand('player.unlock_avatar', { avatar: pendingUnlockAvatar.id })
+          if (pendingUnlockAvatar && (hasFreeAvatarUnlock || totalMerit >= 5000)) {
+            gameClient.sendCommand('player.unlock_avatar', {
+              avatar: pendingUnlockAvatar.id,
+              ...(hasFreeAvatarUnlock ? { expectFree: true } : {}),
+            })
             setPendingUnlockAvatar(null)
           }
         }}

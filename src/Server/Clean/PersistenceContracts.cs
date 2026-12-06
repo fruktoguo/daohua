@@ -182,6 +182,22 @@ public sealed record AssetBalanceRecord(
 /// <param name="DailyLimit">当日累计上限。</param>
 public sealed record ShopPurchaseClaim(Guid PlayerId, string OfferId, long DayIndex, int Quantity, int DailyLimit);
 
+/// <summary>随资产事务原子激活/续期月卡的声明。</summary>
+/// <param name="PlayerId">激活者。</param>
+/// <param name="AddDays">延长的有效天数。</param>
+public sealed record MonthlyCardActivationClaim(Guid PlayerId, int AddDays);
+
+/// <summary>随资产事务原子消耗「首次月卡免费解锁形象」机会的声明。</summary>
+/// <param name="PlayerId">解锁者。</param>
+public sealed record MonthlyCardFreeAvatarClaim(Guid PlayerId);
+
+/// <summary>首次月卡免费解锁形象机会已消耗或不可用。</summary>
+public sealed class MonthlyCardFreeAvatarUnavailableException(Guid playerId)
+    : InvalidOperationException($"玩家 {playerId:D} 无可用的月卡免费解锁形象机会。")
+{
+    public Guid PlayerId { get; } = playerId;
+}
+
 /// <summary>一次资产事务的完整提交请求。</summary>
 /// <param name="TransactionId">事务唯一标识，同时作为流水行主键。</param>
 /// <param name="IdempotencyKey">幂等键；同键重复提交返回已存结果而不重复入账。</param>
@@ -195,6 +211,8 @@ public sealed record ShopPurchaseClaim(Guid PlayerId, string OfferId, long DayIn
 /// <param name="ParticipationReceipt">随成员资产和分段一并确认的组队会话结算收件箱。</param>
 /// <param name="ShopPurchase">随事务原子认领的系统商店每日限购配额（可空）。</param>
 /// <param name="PersistLedger">是否向不可变金融账本（economy.transactions 与 transaction_lines）持久化流水。高频推演/掉落等内部状态演进置为 false，仅更新余额与分段，从根上杜绝无意义流水撑爆磁盘。</param>
+/// <param name="MonthlyCardActivation">随事务原子激活/续期的月卡声明（可空）。</param>
+/// <param name="MonthlyCardFreeAvatar">随事务原子消耗首次月卡免费皮肤机会的声明（可空）。</param>
 public sealed record EconomyTransactionRequest(
     Guid TransactionId,
     string IdempotencyKey,
@@ -207,7 +225,9 @@ public sealed record EconomyTransactionRequest(
     IReadOnlyList<CommandReceipt>? Receipts = null,
     Social.ParticipationInboxReceipt? ParticipationReceipt = null,
     ShopPurchaseClaim? ShopPurchase = null,
-    bool PersistLedger = true)
+    bool PersistLedger = true,
+    MonthlyCardActivationClaim? MonthlyCardActivation = null,
+    MonthlyCardFreeAvatarClaim? MonthlyCardFreeAvatar = null)
 {
     /// <summary>玩家运行时要求调用方仍持有 ActorId 租约；仅用于写入守卫，不参与业务幂等指纹。</summary>
     public Guid? RequiredRuntimeOwner { get; init; }

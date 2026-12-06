@@ -185,6 +185,21 @@ app.checkin.metricTodayGainLabel,今日获得,Earned Today
 app.checkin.metricTotalSub,累计 {days} 天,Total {days} d
 app.checkin.metricWeekFortuneLabel,本周气运,Weekly Fortune
 app.checkin.monthTitle,本月签到,This Month
+app.checkin.monthlyCardBadgeActive,月卡 剩 {remaining},Pass · {remaining} left
+app.checkin.monthlyCardBadgeInactive,月卡 未开通,Pass Inactive
+app.checkin.monthlyCardCardTitle,太初月令（月卡权益）,Primordial Moon Token (Monthly Pass)
+app.checkin.monthlyCardExpiresAt,到期：{date},Expires: {date}
+app.checkin.monthlyCardLessThanMinute,不足1分,<1m
+app.checkin.monthlyCardPerkAvatarAvailable,首开赠礼：1 次免费解锁本命形象机会（待使用，永久保留）,First-Activation Bonus: 1 Free Daoist Portrait Unlock (Ready — never expires)
+app.checkin.monthlyCardPerkAvatarInactive,角色首次获得月卡赠 1 次 0 功德解锁本命形象机会（每角色限 1 次）,First activation grants 1 Free Daoist Portrait Unlock for 0 Merit (once per character)
+app.checkin.monthlyCardPerkMail,每日 00:00（UTC+8）传书自动发放 100 流通功德（多日自动合并）,100 Unbound Merit delivered daily at 00:00 (UTC+8) via missive (auto-merged across days)
+app.checkin.monthlyCardPerkOffline,离线挂机收益与存在感时长上限提升至 72 小时,Offline idle rewards & active presence cap extended to 72 hours
+app.checkin.monthlyCardPerkShop,系统商店全部每日低价限购次数 +1,+1 daily purchase limit on all discounted Shop offers
+app.checkin.monthlyCardRemainingDaysHours,{days}天{hours}时,{days}d {hours}h
+app.checkin.monthlyCardRemainingHoursMinutes,{hours}时{minutes}分,{hours}h {minutes}m
+app.checkin.monthlyCardRemainingMinutes,{minutes}分,{minutes}m
+app.checkin.monthlyCardStatusActive,生效中 · 剩 {remaining},Active · {remaining} left
+app.checkin.monthlyCardStatusInactive,未开通,Inactive
 app.checkin.nextResetLabel,距明日零点刷新,Resets at Midnight
 app.checkin.periodSummary,{days} 天 · +{merit} 功德,{days} d · +{merit} Merit
 app.checkin.receiptAmount,+{amount} 功德·绑定,+{amount} Bound Merit
@@ -715,6 +730,7 @@ app.inventoryPanel.confirmDiscard,确认丢弃,Confirm Discard
 app.inventoryPanel.confirmOpen,确认开启,Confirm Open
 app.inventoryPanel.confirmRecycle,确认出售,Confirm Sell
 app.inventoryPanel.confirmUse,确认参悟,Confirm Study
+app.inventoryPanel.confirmUseMonthlyCard,确认使用,Confirm Use
 app.inventoryPanel.discard,丢弃,Discard
 app.inventoryPanel.discardDescription,丢弃后物品将永久销毁，无法找回。,Discarded items are permanently destroyed and cannot be recovered.
 app.inventoryPanel.discardTitle,丢弃 {name},Discard {name}
@@ -741,6 +757,10 @@ app.inventoryPanel.useAwakenTitle,觉醒 {name},Awaken {name}
 app.inventoryPanel.useEquip,装备,Equip
 app.inventoryPanel.useFragmentDescription,每本 +500 功法经验（须已习得对应功法）。,+500 Ability EXP per tome (requires the corresponding Ability learned).
 app.inventoryPanel.useLearn,参悟,Study
+app.inventoryPanel.useMonthlyCard,使用,Use
+app.inventoryPanel.useMonthlyCardDescription,每张太初月令可开通或续期 30 天月卡特权（本次共 +{days} 天），激活后每日通过传书自动发放 100 流通功德、商店低价限购 +1、离线挂机上限升至 72 小时。,"Each Primordial Moon Token activates or extends Monthly Pass perks by 30 days (+{days} days total): 100 Unbound Merit daily via missive, +1 daily limit on discounted Shop offers, and a 72-hour offline idle cap."
+app.inventoryPanel.useMonthlyCardQuantityAria,使用数量,Use quantity
+app.inventoryPanel.useMonthlyCardTitle,使用 {name},Use {name}
 app.inventoryPanel.useOpen,开启,Open
 app.inventoryPanel.useQuantityAria,研读数量,Study quantity
 app.inventoryPanel.useStorageBagDescription,开启储物袋破除残余封禁，获取封存于其中的灵石、功德与珍稀机缘。,"Break the residual seal on the Storage Bag to claim Spirit Stones, Merit, and rare treasures inside."
@@ -880,6 +900,7 @@ app.mail.claimableBadge,可领附件,Claimable
 app.mail.claimedBadge,已领取,Claimed
 app.mail.claiming,领取中…,Claiming…
 app.mail.countBadge,{total} 封,{total}
+app.mail.defaultSender,道化司,Bureau of Dao
 app.mail.deleteBlockedUnclaimed,含未领附件，请先领取后再删除,Contains unclaimed attachments—claim them before deleting
 app.mail.deleteBtn,删除邮件,Delete Mail
 app.mail.deleteFailed,删除邮件失败，请稍后重试。,Failed to delete mail. Please try again later.
@@ -908,6 +929,12 @@ app.mail.kindPersonal,私信,Personal
 app.mail.loadFailed,读取邮件列表失败，请稍后重试。,Failed to load inbox. Please try again later.
 app.mail.loading,正在收取飞书…,Receiving flying missives…
 app.mail.loadingDetail,正在展卷阅信…,Unrolling jade slip…
+app.mail.monthlyCardBodyExpiryActive,当前太初月令有效期至：{expiresAt}（UTC+8）。,Current Primordial Moon Token valid until: {expiresAt} (UTC+8).
+app.mail.monthlyCardBodyExpiryEnded,当前太初月令已到期，本次为有效期内尚未领取的结余供奉，续期后将继续每日发放。,Your Primordial Moon Token has expired. This is your unclaimed tribute balance from its active period; renew to resume daily deliveries.
+app.mail.monthlyCardBodyPeriodMerged,奉太初灵契，自 {firstDate} 至 {lastDate} 共计 {days} 日月令功德供奉已自动合并：,"By the Primordial Pact, {days} days of Moon Token Merit tributes from {firstDate} to {lastDate} have been merged:"
+app.mail.monthlyCardBodyPeriodSingle,奉太初灵契，今日（{date}）月令功德供奉已至：,"By the Primordial Pact, today's ({date}) Moon Token Merit tribute has arrived:"
+app.mail.monthlyCardTitleMerged,太初月令 · 每日功德供奉（累计 {days} 日）,Primordial Moon Token · Daily Merit Tribute ({days} Days Merged)
+app.mail.monthlyCardTitleSingle,太初月令 · 每日功德供奉,Primordial Moon Token · Daily Merit Tribute
 app.mail.neverExpires,永不过期,Never expires
 app.mail.refresh,刷新,Refresh
 app.mail.refreshing,刷新中…,Refreshing...
@@ -1214,6 +1241,9 @@ app.settings.unlockAvatarConfirmDesc,"解锁「{name}」需要消耗 5,000 功�
 本次扣除：绑定功德 ×{bound}，流通功德 ×{normal}（优先扣除绑定功德）。是否确认解锁？","Unlocking ""{name}"" costs 5,000 Merit.
 Deduction: Bound Merit x{bound}, Unbound Merit x{normal} (Bound Merit is used first). Confirm unlock?"
 app.settings.unlockAvatarCostBadge,消耗 {cost} 功德解锁,Unlock for {cost} Merit
+app.settings.unlockAvatarFreeBadge,免费,Free
+app.settings.unlockAvatarFreeBtn,确认免费解锁,Unlock for Free
+app.settings.unlockAvatarFreeDesc,解锁「{name}」可使用「月卡首开免费解锁形象」特权（消耗 0 功德），是否确认立即解锁并切换？,"Use your Monthly Pass First-Activation perk to unlock ""{name}"" for 0 Merit and switch to it immediately?"
 app.settings.unlockAvatarInsufficientDesc,"解锁「{name}」需要消耗 5,000 功德。
 当前拥有功德不足（仅持有 {current} 功德），无法解锁。可通过新手引导或邀友同道获取。","Unlocking ""{name}"" requires 5,000 Merit.
 Insufficient Merit (current: {current}). Earn Merit through the beginner tutorial or by inviting fellow Daoists."
@@ -2466,6 +2496,7 @@ common.description,说明,Description
 common.emptyData,暂无数据,No data
 common.localeName,简体中文,English
 common.maxLevelReached,已达最高等级,Max Level Reached
+common.net.catalogVersionMismatch,游戏配表版本不一致，请稍后重试。,Game catalog version mismatch. Please try again shortly.
 common.net.dedicatedClientRequired,当前天道界域要求使用专属版面，暂无法接入。,This Heavenly Dao realm requires the dedicated client and cannot be accessed here.
 common.net.deviceCheckFailed,设备校验信息缺失，请刷新页面后重试。,Device verification failed. Please refresh and try again.
 common.net.deviceQuotaExceeded,当前设备同时在线的账号数量已达上限。,Maximum concurrent accounts reached for this device.
@@ -2476,6 +2507,7 @@ common.net.parseUnstable,传讯数据持续异常，已重置连接以恢复同�
 common.net.queueOffline,连接尚未建立，操作将在重连后可用。,Not connected yet. Actions will be available once reconnected.
 common.net.reconnectCircuitBroken,多次重连均未成功，已暂停自动重连，请检查网络后重试。,Multiple reconnection attempts failed. Auto-reconnect paused; check your network and retry.
 common.net.requestAwaitingReconnect,连接已断开，已提交的操作正在等待天道确认。,Connection lost. Submitted actions await Heavenly Dao confirmation.
+common.net.requestFailedStatus,请求失败 ({status}),Request failed ({status})
 common.net.requestTimeout,操作响应超时，请检查传讯连接后重试。,Action timed out. Check your connection and try again.
 common.net.serverUnavailable,服务器当前暂不可用或正在重启恢复，请稍候重试。,Server unavailable or restarting. Please try again shortly.
 common.net.serverUnavailableNotice,服务端正在重启或恢复中，正在尝试重连…,"Server restarting or recovering, reconnecting…"
@@ -4164,6 +4196,10 @@ game.item.item.mizong-formation-disk.description,"幻烟缥缈影难寻。
 全队闪避增加 10 点，闪避效果提高 30%，持续 300 秒。","Illusory mist drifts, and no shadow can be found.
 For 300 seconds, the party gains 10 Evasion and 30% increased evasion effectiveness."
 game.item.item.mizong-formation-disk.label,迷踪阵盘,Mist-Trace Formation Disk
+game.item.item.monthly-card.description,"蕴含太初灵契的玄金月令，可于坊市自由流转。
+使用后开通或续期 30 天月卡特权：系统商店所有低价限购次数 +1、每日通过传书自动发放 100 流通功德、离线挂机上限提升至 72 小时；角色首次获得月卡额外获赠 1 次免费解锁形象机会（永久保留至使用）。","A mystic gold token inscribed with the Primordial Pact, freely tradable on the Market.
+Use to activate or extend Monthly Pass perks for 30 days: +1 daily purchase limit on all discounted Shop offers, 100 Unbound Merit delivered daily via missive, and a 72-hour offline idle cap. First activation on a character also grants 1 permanent Free Daoist Portrait Unlock."
+game.item.item.monthly-card.label,太初月令,Primordial Moon Token
 game.item.item.morning-dew.description,"破晓凝珠润草尖。
 破晓清晨凝结于山涧草木叶尖的无根甘露，清澈明净，不染尘埃。","Dawn condenses pearls upon the blades of grass.
 Rootless sweet dew gathered from mountain herbs at daybreak—crystal clear and untouched by mortal dust."
@@ -6022,6 +6058,7 @@ shop.loadFailed,商店数据暂时不可用,Shop data temporarily unavailable
 shop.meritBalance,持有功德,Merit Balance
 shop.meritDetails,绑定功德 {bound}，流通功德 {normal},"Bound Merit {bound}, Unbound Merit {normal}"
 shop.meritUnit,功德,Merit
+shop.monthlyCardBonusActive,太初月令生效 · 限购 +1,Moon Token Active · Limit +1
 shop.owned,持有 {amount},Owned {amount}
 shop.payable,应付,Total
 shop.quantity,数量,Quantity

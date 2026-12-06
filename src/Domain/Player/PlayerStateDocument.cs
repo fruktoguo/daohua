@@ -136,7 +136,9 @@ public sealed record PlayerSettingsStateDocument(
     bool PublicLoadoutVisible = true,
     /// <summary>非公开配装时的付费查阅价格（0 表示完全隐藏，正整数表示支付灵石查阅至当日零点）</summary>
     double LoadoutInspectPrice = 0d,
-    Guid? AppliedPresetActionId = null)
+    Guid? AppliedPresetActionId = null,
+    /// <summary>月卡到期时刻（Unix 秒；缺省解码为 0）</summary>
+    double MonthlyCardExpiresAtUnixSeconds = 0d)
 {
     /// <summary>检查形象是否已解锁（女剑修与男剑修恒为已解锁）。</summary>
     public bool IsAvatarUnlocked(string? avatar)
@@ -165,7 +167,8 @@ public sealed record PlayerSettingsStateDocument(
             && Nullable.Equals(RespawnTargetPlayerId, other.RespawnTargetPlayerId)
             && PublicLoadoutVisible == other.PublicLoadoutVisible
             && LoadoutInspectPrice.Equals(other.LoadoutInspectPrice)
-            && AppliedPresetActionId == other.AppliedPresetActionId;
+            && AppliedPresetActionId == other.AppliedPresetActionId
+            && MonthlyCardExpiresAtUnixSeconds.Equals(other.MonthlyCardExpiresAtUnixSeconds);
     }
 
     public override int GetHashCode()
@@ -185,6 +188,7 @@ public sealed record PlayerSettingsStateDocument(
         hash.Add(PublicLoadoutVisible);
         hash.Add(LoadoutInspectPrice);
         hash.Add(AppliedPresetActionId);
+        hash.Add(MonthlyCardExpiresAtUnixSeconds);
         return hash.ToHashCode();
     }
 }
@@ -376,6 +380,7 @@ public sealed partial class PlayerAggregate
             && _cachedSettingsDoc.PublicLoadoutVisible == Settings.PublicLoadoutVisible
             && _cachedSettingsDoc.LoadoutInspectPrice.Equals(Settings.LoadoutInspectPrice)
             && _cachedSettingsDoc.AppliedPresetActionId == Settings.AppliedPresetActionId
+            && _cachedSettingsDoc.MonthlyCardExpiresAtUnixSeconds.Equals(Settings.MonthlyCardExpiresAtUnixSeconds)
             && _cachedSettingsDoc.UnlockedAvatars != null
             && AvatarsMatch(_cachedSettingsDoc.UnlockedAvatars, Settings.UnlockedAvatars)
             && ReferenceEquals(_cachedSettingsDoc.AutoUseSlots, slots))
@@ -398,7 +403,8 @@ public sealed partial class PlayerAggregate
             Settings.RespawnTargetPlayerId,
             Settings.PublicLoadoutVisible,
             Settings.LoadoutInspectPrice,
-            Settings.AppliedPresetActionId);
+            Settings.AppliedPresetActionId,
+            Settings.MonthlyCardExpiresAtUnixSeconds);
     }
 
     private static bool AvatarsMatch(IReadOnlyList<string> cached, HashSet<string> current)
@@ -630,6 +636,8 @@ public sealed partial class PlayerAggregate
         aggregate.Settings.RespawnTargetPlayerId = state.Settings.RespawnTargetPlayerId;
         aggregate.Settings.PublicLoadoutVisible = state.Settings.PublicLoadoutVisible;
         aggregate.Settings.LoadoutInspectPrice = PlayerSettingsState.NormalizeLoadoutInspectPrice(state.Settings.LoadoutInspectPrice, state.Settings.PublicLoadoutVisible);
+        aggregate.Settings.MonthlyCardExpiresAtUnixSeconds = double.IsFinite(state.Settings.MonthlyCardExpiresAtUnixSeconds) && state.Settings.MonthlyCardExpiresAtUnixSeconds > 0d
+            ? state.Settings.MonthlyCardExpiresAtUnixSeconds : 0d;
         aggregate.Settings.UnlockedAvatars.Clear();
         aggregate.Settings.UnlockedAvatars.Add(PlayerSettingsState.DefaultFemaleAvatar);
         aggregate.Settings.UnlockedAvatars.Add(PlayerSettingsState.DefaultMaleAvatar);
@@ -806,6 +814,7 @@ public sealed partial class PlayerAggregate
         Settings.RespawnTargetPlayerId = restored.Settings.RespawnTargetPlayerId;
         Settings.PublicLoadoutVisible = restored.Settings.PublicLoadoutVisible;
         Settings.LoadoutInspectPrice = restored.Settings.LoadoutInspectPrice;
+        Settings.MonthlyCardExpiresAtUnixSeconds = restored.Settings.MonthlyCardExpiresAtUnixSeconds;
         Settings.UnlockedAvatars.Clear();
         foreach (var avatar in restored.Settings.UnlockedAvatars)
             Settings.UnlockedAvatars.Add(avatar);
@@ -1023,7 +1032,8 @@ public sealed partial class PlayerAggregate
                 Settings.AutoTravelEnabled, Settings.AutoUseSlots.ToArray(), Settings.RenameCooldownUntilUnixSeconds,
                 Settings.QueuePaused, Settings.TutorialStep, Settings.TutorialRewardsStep, Settings.Avatar,
                 Settings.UnlockedAvatars.ToArray(), Settings.RespawnPolicy, Settings.RespawnTargetPlayerId,
-                Settings.PublicLoadoutVisible, Settings.LoadoutInspectPrice, Settings.AppliedPresetActionId)),
+                Settings.PublicLoadoutVisible, Settings.LoadoutInspectPrice, Settings.AppliedPresetActionId,
+                Settings.MonthlyCardExpiresAtUnixSeconds)),
         PlayerSectionKind.ActionQueue => new ActionQueueCheckpoint(ExportActions()),
         PlayerSectionKind.Duel => new DuelCheckpoint(
             ExportDuel(), Duel.StructureVersion, Duel.StagedItems.Version, Duel.Reports.Version, Duel.ActionReports.Version),
@@ -1112,6 +1122,8 @@ public sealed partial class PlayerAggregate
                 Settings.RespawnTargetPlayerId = data.State.RespawnTargetPlayerId;
                 Settings.PublicLoadoutVisible = data.State.PublicLoadoutVisible;
                 Settings.LoadoutInspectPrice = PlayerSettingsState.NormalizeLoadoutInspectPrice(data.State.LoadoutInspectPrice, data.State.PublicLoadoutVisible);
+                Settings.MonthlyCardExpiresAtUnixSeconds = double.IsFinite(data.State.MonthlyCardExpiresAtUnixSeconds) && data.State.MonthlyCardExpiresAtUnixSeconds > 0d
+                    ? data.State.MonthlyCardExpiresAtUnixSeconds : 0d;
                 Settings.UnlockedAvatars.Clear();
                 Settings.UnlockedAvatars.Add(PlayerSettingsState.DefaultFemaleAvatar);
                 Settings.UnlockedAvatars.Add(PlayerSettingsState.DefaultMaleAvatar);

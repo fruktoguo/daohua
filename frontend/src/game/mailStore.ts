@@ -10,6 +10,7 @@ import {
   fetchMailList,
 } from '../network/apiClient'
 import type { MailAttachmentDto, MailDetailDto, MailListItemDto, MailSummaryDto } from '../network/protocol'
+import { isExternalLocaleActive } from './entityNames'
 import { formatNumber } from './format'
 import { useGameStore } from './gameStore'
 import { findEquipmentInCatalog, findItemInCatalog, resolveCatalogItemMetadata } from './ids'
@@ -93,7 +94,7 @@ function resolveAttachmentLabel(attachment: MailAttachmentDto): string {
 function formatClaimedSummaryNotice(granted: readonly MailAttachmentDto[]): string {
   const t = getT()
   if (granted.length === 0) return t('app.mail.claimEmptyNotice')
-  const preview = granted.slice(0, 3).map(resolveAttachmentLabel).join('、')
+  const preview = granted.slice(0, 3).map(resolveAttachmentLabel).join(isExternalLocaleActive() ? ', ' : '、')
   return granted.length > 3
     ? t('app.mail.claimSuccessMoreNotice', { items: preview, total: granted.length })
     : t('app.mail.claimSuccessNotice', { items: preview })

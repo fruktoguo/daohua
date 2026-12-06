@@ -107,8 +107,10 @@ public static class PostgresSchema
     /// v77：战斗统计来源细分（duel 分段 CombatUnitStatDocument 新增可选 damageSources/healingSources，可缺省解码；存档标签推进至 v55，无 DDL 变更）。
     /// v78：读指定技能与停普攻条件（存档与快照读者推进至 v56，无 DDL 变更）。
     /// v79：新增角色名片完全隐藏查看例外动态配置表 social.player_card_access_accounts；存档载荷标签保持 v56 不变。
+    /// v80：新增月卡系统（「太初月令」）——game.player_monthly_cards 旁路状态表、game.player_projection 增 monthly_card_expires_at 列；
+    /// settings 分段载荷新增可缺省解码字段 monthlyCardExpiresAtUnixSeconds，存档标签推进至 v57（读者地板保持 v56）。
     /// </summary>
-    public const int Version = 79;
+    public const int Version = 80;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """
@@ -284,6 +286,7 @@ public static class PostgresSchema
         current_node_id varchar(128) NULL,
         presence varchar(32) NOT NULL DEFAULT 'offline',
         offline_since timestamptz NULL,
+        monthly_card_expires_at timestamptz NULL,
         last_active_at timestamptz NOT NULL,
         projection_version bigint NOT NULL DEFAULT 1,
         updated_at timestamptz NOT NULL
@@ -361,6 +364,22 @@ public static class PostgresSchema
         month_days integer NOT NULL DEFAULT 0 CHECK (month_days >= 0),
         month_merit integer NOT NULL DEFAULT 0 CHECK (month_merit >= 0),
         last_claimed_at timestamptz NOT NULL,
+        updated_at timestamptz NOT NULL
+    );
+
+    -- 月卡（「太初月令」）旁路状态表：每名开通过的角色至多 1 行，记录到期时刻、首开免费皮肤资格与每日功德合并邮件计日锚点（零玩家正文存储）。
+    CREATE TABLE IF NOT EXISTS game.player_monthly_cards (
+        player_id uuid PRIMARY KEY REFERENCES identity.players(player_id) ON DELETE CASCADE,
+        expires_at timestamptz NOT NULL,
+        first_activated_at timestamptz NOT NULL,
+        free_avatar_unlock_available boolean NOT NULL DEFAULT false,
+        daily_mail_grant_end_day_index bigint NOT NULL,
+        daily_mail_last_accrued_day_index bigint NOT NULL,
+        daily_mail_unclaimed_days integer NOT NULL DEFAULT 0 CHECK (daily_mail_unclaimed_days >= 0),
+        daily_mail_first_unclaimed_day_index bigint NULL,
+        daily_mail_last_accrued_at timestamptz NOT NULL,
+        daily_mail_is_read boolean NOT NULL DEFAULT false,
+        daily_mail_claim_seq integer NOT NULL DEFAULT 0 CHECK (daily_mail_claim_seq >= 0),
         updated_at timestamptz NOT NULL
     );
 
@@ -1119,7 +1138,7 @@ public static class PostgresSchema
     VALUES (19, now()), (20, now()), (21, now()), (22, now()), (23, now()), (24, now()),
         (25, now()), (26, now()), (27, now()), (28, now()), (29, now()), (30, now()), (31, now()), (32, now()), (33, now()), (34, now()), (35, now()), (36, now()), (37, now()), (38, now()),
         (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now()), (74, now()), (75, now()), (76, now()),
-        (77, now()), (78, now()), (79, now())
+        (77, now()), (78, now()), (79, now()), (80, now())
     ON CONFLICT (version) DO NOTHING;
     """;
 }

@@ -143,16 +143,20 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
         IReadOnlyCollection<Guid> onlinePlayerIds, CancellationToken cancellationToken = default)
     {
         await using var command = dataSource.CreateCommand("""
-            SELECT min(p.offline_since + $2)
+            SELECT min(p.offline_since + CASE
+                WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since
+                    THEN GREATEST($3, interval '72 hours')
+                ELSE $3
+            END)
             FROM social.party_sessions s
             CROSS JOIN LATERAL jsonb_array_elements(s.spec -> 'members') member
             JOIN game.player_projection p ON p.player_id = (member ->> 'playerId')::uuid
-            WHERE s.session_id = $1 AND NOT (p.player_id = ANY($3))
+            WHERE s.session_id = $1 AND NOT (p.player_id = ANY($2))
               AND p.offline_since IS NOT NULL
             """);
         command.Parameters.AddWithValue(sessionId);
-        command.Parameters.AddWithValue(NpgsqlDbType.Interval, offlineLimit);
         command.Parameters.AddWithValue(NpgsqlDbType.Array | NpgsqlDbType.Uuid, onlinePlayerIds.ToArray());
+        command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Interval, Value = offlineLimit });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         await reader.ReadAsync(cancellationToken);
         return reader.IsDBNull(0) ? null : reader.GetFieldValue<DateTimeOffset>(0);

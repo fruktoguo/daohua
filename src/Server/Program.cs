@@ -213,6 +213,8 @@ if (processRole == ServerProcessRole.Api)
     builder.Services.AddSingleton<Server.Clean.Social.SocialRuntime>();
     builder.Services.AddSingleton<Server.Clean.Social.PostgresMailRepository>();
     builder.Services.AddSingleton<Server.Clean.Social.MailRuntime>();
+    builder.Services.AddSingleton<Server.Clean.MonthlyCard.PostgresMonthlyCardRepository>();
+    builder.Services.AddSingleton<Server.Clean.MonthlyCard.MonthlyCardRuntime>();
     builder.Services.AddSingleton<Server.Clean.Checkin.PostgresCheckinRepository>();
     builder.Services.AddSingleton<Server.Clean.Checkin.CheckinRuntime>();
     builder.Services.AddSingleton<Server.Clean.Redeem.PostgresRedeemRepository>();
@@ -327,6 +329,23 @@ if (processRole == ServerProcessRole.Api)
         app.Services.GetRequiredService<Server.Clean.Social.SocialRuntime>().HandleSessionNaturallyEndedAsync;
     app.Services.GetRequiredService<Server.Clean.Social.SocialRuntime>().WalletChanged +=
         playerRuntimeAdapter.NotifyMarketWalletCredited;
+    var mailRuntime = app.Services.GetRequiredService<Server.Clean.Social.MailRuntime>();
+    var checkinRuntime = app.Services.GetRequiredService<Server.Clean.Checkin.CheckinRuntime>();
+    playerRuntimeAdapter.MonthlyCardStateChanged += changedPlayerId =>
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await mailRuntime.PushSummaryAsync(changedPlayerId, CancellationToken.None).ConfigureAwait(false);
+                await checkinRuntime.PushSummaryAsync(changedPlayerId, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+                // 在线推流失败不影响已提交的月卡事务；玩家重连或打开弹窗时自动对齐。
+            }
+        });
+    };
     // 断线宽限到期卸载的玩家若仍在有人在线的会话名册中，重新常驻（总纲18 §14.6）；
     // 在装配处订阅避免 SocialRuntime 构造依赖环。
     var disconnectGrace = app.Services.GetRequiredService<Server.Clean.DisconnectGraceRegistry>();
@@ -924,16 +943,24 @@ if (processRole == ServerProcessRole.Api)
     }).RequireRateLimiting("command");
     // 系统商店货架：官价直售与当日限购进度；价格与限购由服务端配表裁决，客户端只读展示。
     players.MapGet("/{playerId:guid}/shop", async (Guid playerId, ClaimsPrincipal user, GameDataCatalog gameData,
-        ShopPurchaseRepository shopPurchases, IPlayerSimulationClock clock, CancellationToken ct) =>
+        ShopPurchaseRepository shopPurchases, Server.Clean.MonthlyCard.PostgresMonthlyCardRepository monthlyCards,
+        IPlayerSimulationClock clock, CancellationToken ct) =>
     {
         if (!IsPlayer(user, playerId)) return Results.Forbid();
-        var dayIndex = ShopDailyWindow.DayIndexOf(clock.UtcNow);
+        var now = clock.UtcNow;
+        var dayIndex = ShopDailyWindow.DayIndexOf(now);
         var purchased = await shopPurchases.LoadDailyAsync(playerId, dayIndex, ct);
+        var hasMonthlyCard = await monthlyCards.IsActiveAsync(playerId, now, ct);
         var offers = gameData.ShopOffers.All
-            .Select(offer => new ShopOfferDto(offer.Id, offer.ItemId, offer.UnitPrice, offer.DailyLimit,
-                purchased.GetValueOrDefault(offer.Id)))
+            .Select(offer => new ShopOfferDto(
+                offer.Id,
+                offer.ItemId,
+                offer.UnitPrice,
+                offer.EffectiveDailyLimit(hasMonthlyCard),
+                purchased.GetValueOrDefault(offer.Id),
+                offer.DailyLimit))
             .ToArray();
-        return Results.Ok(new ShopStateDto(dayIndex, offers));
+        return Results.Ok(new ShopStateDto(dayIndex, offers, hasMonthlyCard));
     }).RequireRateLimiting("command");
     players.MapGet("/{playerId:guid}/market/orders", (Guid playerId, ClaimsPrincipal user, MarketRuntime marketRuntime) =>
     {
@@ -1013,7 +1040,7 @@ if (processRole == ServerProcessRole.Api)
         if (user.Identity?.IsAuthenticated != true) return Results.Unauthorized();
         return Results.Ok(marketRuntime.GetMetrics());
     }).RequireAuthorization().RequireRateLimiting("command");
-    market.MapPost("/orders", async (MarketOrderRequestDto request, ClaimsPrincipal user, MarketRuntime marketRuntime, Domain.GameData.GameDataCatalog gameData, CancellationToken ct) =>
+    market.MapPost("/orders", async (MarketOrderRequestDto request, ClaimsPrincipal user, EcsPlayerRuntimeAdapter playerAdapter, Domain.GameData.GameDataCatalog gameData, CancellationToken ct) =>
     {
         if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)
             || !Guid.TryParse(request.OrderId, out var orderId) || orderId == Guid.Empty)
@@ -1025,10 +1052,17 @@ if (processRole == ServerProcessRole.Api)
         if (!double.IsFinite(request.Price) || request.Price <= 0 || request.Price != Math.Floor(request.Price)
             || !double.IsFinite(request.Quantity) || request.Quantity <= 0 || request.Quantity != Math.Floor(request.Quantity))
             return Results.BadRequest(Problem(400, "INVALID_ORDER", "订单价格与数量必须为正整数。"));
+        var totalNotional = request.Price * request.Quantity;
+        if (request.Price > OrderBook.MaxOrderNotional || !double.IsFinite(totalNotional) || totalNotional <= 0 || totalNotional > OrderBook.MaxOrderNotional)
+            return Results.BadRequest(Problem(400, "INVALID_ORDER", "订单单价或总金额超出安全上限。"));
         // 品种与变体必须在配表口径内：幻影品种/异形变体会在撮合器催生永不回收的幽灵盘口簿（与 WS market.place 同防线）。
         if (string.IsNullOrWhiteSpace(request.AssetId)
             || (!gameData.Items.ContainsKey(new ItemId(request.AssetId)) && !gameData.RawEquipments.ContainsKey(request.AssetId)))
             return Results.BadRequest(Problem(400, "INVALID_INSTRUMENT", "订单品种不存在。"));
+        if (string.Equals(request.AssetId, "currency.spirit-stone", StringComparison.Ordinal)
+            || (gameData.Items.TryGetValue(new ItemId(request.AssetId), out var itemDef)
+                && (!itemDef.IsTradable || string.Equals(itemDef.Category, "currency", StringComparison.Ordinal))))
+            return Results.BadRequest(Problem(400, "ITEM_NOT_TRADABLE", "该物品不可交易。"));
         if (EnhancementRules.ParseLevel(request.Variant ?? string.Empty) is not { } variantLevel
             || variantLevel > EnhancementRules.MaxLevel
             || (variantLevel > 0 && !gameData.RawEquipments.ContainsKey(request.AssetId)))
@@ -1040,7 +1074,7 @@ if (processRole == ServerProcessRole.Api)
             return Results.BadRequest(Problem(400, "PRICE_BELOW_VENDOR_FLOOR", $"挂单单价不得低于系统回收底价（最低 {minPrice} 灵石）。"));
         try
         {
-            var result = await marketRuntime.PlaceAsync(new PlaceOrderRequest(
+            var result = await playerAdapter.PlaceMarketOrderAsync(new PlaceOrderRequest(
                 new OrderId(orderId),
                 new PlayerId(playerId),
                 instrument,
@@ -1056,7 +1090,7 @@ if (processRole == ServerProcessRole.Api)
         catch (MarketLeaseLostException exception) { return Results.Conflict(Problem(409, "MARKET_LEASE_LOST", exception.Message)); }
         catch (InvalidOperationException exception) { return Results.Conflict(Problem(409, "MARKET_NOT_READY", exception.Message)); }
     }).RequireAuthorization().RequireRateLimiting("command");
-    market.MapDelete("/orders/{orderId:guid}", async (Guid orderId, string assetId, string? variant, ClaimsPrincipal user, MarketRuntime marketRuntime, CancellationToken ct) =>
+    market.MapDelete("/orders/{orderId:guid}", async (Guid orderId, string assetId, string? variant, ClaimsPrincipal user, EcsPlayerRuntimeAdapter playerAdapter, CancellationToken ct) =>
     {
         if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
         // 撤单归一化变体到规范 "+N" 键形，防止异形变体在盘口键空间制造幽灵簿；
@@ -1069,7 +1103,8 @@ if (processRole == ServerProcessRole.Api)
             EnhancementRules.KeyFor(new ItemId(assetId), variantLevel).Variant);
         try
         {
-            var result = await marketRuntime.CancelAsync(new OrderId(orderId), new PlayerId(playerId), instrument, $"market-cancel:{playerId:D}:{orderId:D}", ct);
+            var result = await playerAdapter.CancelMarketOrderAsync(
+                new OrderId(orderId), new PlayerId(playerId), instrument, $"market-cancel:{playerId:D}:{orderId:D}", ct);
             return Results.Ok(MarketDtoMapper.ToCancellation(result));
         }
         catch (DomainException exception) { return Results.BadRequest(Problem(400, exception.Code.ToString().ToUpperInvariant(), exception.Message)); }

@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react'
 import {
   CHECKIN_REWARD_ITEM_ID,
   formatCountdownClock,
+  formatMonthlyCardRemaining,
   getChinaDayOfWeekIndexMonday,
   getNextChinaResetUnixSeconds,
   normalizeCheckinFortuneTier,
@@ -11,7 +12,8 @@ import {
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { findItemInCatalog, resolveCatalogItemMetadata } from '../game/ids'
-import { useT } from '../i18n'
+import { useI18nStore, useT } from '../i18n'
+import { FloatingInfoCard, FloatingPopover } from './FloatingPopover'
 import { Icon } from './Icon'
 import { ItemIcon, ItemTile, ItemTooltipTarget } from './ItemDisplay'
 import { Modal } from './Modal'
@@ -51,7 +53,7 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
   const normalMeritOwned = useGameStore(state =>
     open ? (state.inventory.find(entry => entry.itemId === NORMAL_MERIT_ITEM_ID)?.amount ?? 0) : 0,
   )
-  const serverTimeUnixSeconds = useGameStore(state => (open ? state.serverTimeUnixSeconds : 0))
+  const locale = useI18nStore(state => state.locale)
 
   // 打开弹窗时拉取最新权威签到状态；若恰好跨日则同步校正。
   useEffect(() => {
@@ -64,7 +66,8 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
   useEffect(() => {
     if (!open) return undefined
     const baseClientMs = Date.now()
-    const baseServerSec = serverTimeUnixSeconds > 0 ? serverTimeUnixSeconds : Math.floor(baseClientMs / 1000)
+    const snapshotServerSec = useGameStore.getState().serverTimeUnixSeconds
+    const baseServerSec = snapshotServerSec > 0 ? snapshotServerSec : Math.floor(baseClientMs / 1000)
     const syncNow = (): void => {
       const elapsedSec = (Date.now() - baseClientMs) / 1000
       setNowSeconds(Math.floor(baseServerSec + elapsedSec))
@@ -72,7 +75,7 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
     syncNow()
     const timer = window.setInterval(syncNow, 1000)
     return () => window.clearInterval(timer)
-  }, [open, serverTimeUnixSeconds])
+  }, [open])
 
   const rewardDef = useMemo(
     () => findItemInCatalog(itemsCatalog, CHECKIN_REWARD_ITEM_ID) ?? null,
@@ -112,6 +115,23 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
   const nextResetUnix = status?.nextResetUnixSeconds ?? getNextChinaResetUnixSeconds(nowSeconds)
   const countdownText = formatCountdownClock(nextResetUnix - nowSeconds)
 
+  const monthlyCardExpiresAtUnix = status?.monthlyCardExpiresAtUnixSeconds ?? summary?.monthlyCardExpiresAtUnixSeconds ?? null
+  const monthlyCardFreeAvatarAvailable = status?.monthlyCardFreeAvatarAvailable ?? summary?.monthlyCardFreeAvatarAvailable ?? false
+  const monthlyCardRemainingSeconds = monthlyCardExpiresAtUnix !== null ? monthlyCardExpiresAtUnix - nowSeconds : 0
+  const monthlyCardActive = monthlyCardRemainingSeconds > 0
+  const monthlyCardRemainingText = monthlyCardActive ? formatMonthlyCardRemaining(monthlyCardRemainingSeconds, t) : null
+  const monthlyCardExpiryDateText = monthlyCardActive && monthlyCardExpiresAtUnix !== null
+    ? new Date(monthlyCardExpiresAtUnix * 1000).toLocaleString(locale, {
+        timeZone: 'Asia/Shanghai',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      })
+    : null
+
   return (
     <Modal
       className="checkin-modal"
@@ -128,6 +148,42 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
             </span>
             <h2 className="checkin-title" id={titleId}>{t('app.checkin.title')}</h2>
             <span className="checkin-date-pill">{t('app.checkin.dateBadge', { date: todayDate })}</span>
+            <FloatingPopover
+              content={(
+                <FloatingInfoCard
+                  badge={monthlyCardActive && monthlyCardRemainingText
+                    ? t('app.checkin.monthlyCardStatusActive', { remaining: monthlyCardRemainingText })
+                    : t('app.checkin.monthlyCardStatusInactive')}
+                  lines={[
+                    ...(monthlyCardExpiryDateText
+                      ? [t('app.checkin.monthlyCardExpiresAt', { date: monthlyCardExpiryDateText })]
+                      : []),
+                    `· ${t('app.checkin.monthlyCardPerkShop')}`,
+                    `· ${t('app.checkin.monthlyCardPerkMail')}`,
+                    `· ${t('app.checkin.monthlyCardPerkOffline')}`,
+                    `· ${t(monthlyCardFreeAvatarAvailable ? 'app.checkin.monthlyCardPerkAvatarAvailable' : 'app.checkin.monthlyCardPerkAvatarInactive')}`,
+                  ]}
+                  title={t('app.checkin.monthlyCardCardTitle')}
+                  badgeTone={monthlyCardActive ? 'gold' : 'muted'}
+                />
+              )}
+              displayContents
+              openDelay={60}
+              placement="bottom"
+              size="medium"
+            >
+              <button
+                className={`checkin-monthly-pill ${monthlyCardActive ? 'is-active' : 'is-inactive'}`}
+                type="button"
+              >
+                <ItemIcon className="checkin-monthly-icon" itemId="item.monthly-card" />
+                <span>
+                  {monthlyCardActive && monthlyCardRemainingText
+                    ? t('app.checkin.monthlyCardBadgeActive', { remaining: monthlyCardRemainingText })
+                    : t('app.checkin.monthlyCardBadgeInactive')}
+                </span>
+              </button>
+            </FloatingPopover>
           </div>
           <span className={`checkin-status-pill ${canClaimToday ? 'is-claimable' : 'is-claimed'}`}>
             {canClaimToday ? t('app.checkin.statusClaimable') : t('app.checkin.statusClaimed')}

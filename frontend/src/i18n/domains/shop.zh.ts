@@ -30,5 +30,6 @@ export const shopZh = {
     owned: '持有 {amount}',
     confirmModalTitle: '购买物品',
     confirmBuy: '确认购买',
+    monthlyCardBonusActive: '太初月令生效 · 限购 +1',
   },
 }

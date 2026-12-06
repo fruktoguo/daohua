@@ -28,7 +28,8 @@ public sealed class CheckinOperationException(CheckinOperationFailure failure, s
 /// </summary>
 public sealed class PostgresCheckinRepository(
     NpgsqlDataSource dataSource,
-    IParticipationAssetBoundary? participationAssets = null)
+    IParticipationAssetBoundary? participationAssets = null,
+    MonthlyCard.PostgresMonthlyCardRepository? monthlyCards = null)
 {
     private const int SerializableRetryAttempts = 6;
     private static readonly TimeSpan[] SerializableRetryBackoff =
@@ -73,6 +74,9 @@ public sealed class PostgresCheckinRepository(
         await using var connection = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
         var record = await LoadRecordAsync(connection, null, playerId, forUpdate: false, ct).ConfigureAwait(false);
         var status = ProjectStatus(record, now);
+        var (mcExpiresAtUnix, mcFreeAvatar) = monthlyCards is not null
+            ? await monthlyCards.LoadSummaryFieldsAsync(playerId, now, ct).ConfigureAwait(false)
+            : ((long?)null, false);
         return new CheckinSummaryDto(
             status.CanClaimToday,
             status.TodayDate,
@@ -80,7 +84,9 @@ public sealed class PostgresCheckinRepository(
             status.StreakDays,
             status.TotalDays,
             status.LastRewardMerit,
-            IsBot: false);
+            IsBot: false,
+            MonthlyCardExpiresAtUnixSeconds: mcExpiresAtUnix,
+            MonthlyCardFreeAvatarAvailable: mcFreeAvatar);
     }
 
     /// <summary>读取完整每日签到状态（GET /api/v1/checkin）。</summary>
@@ -98,7 +104,19 @@ public sealed class PostgresCheckinRepository(
 
         await using var connection = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
         var record = await LoadRecordAsync(connection, null, playerId, forUpdate: false, ct).ConfigureAwait(false);
-        return ProjectStatus(record, now);
+        return await WithMonthlyCardAsync(ProjectStatus(record, now), playerId, now, ct).ConfigureAwait(false);
+    }
+
+    private async ValueTask<CheckinStatusDto> WithMonthlyCardAsync(
+        CheckinStatusDto status, Guid playerId, DateTimeOffset now, CancellationToken ct)
+    {
+        if (monthlyCards is null) return status;
+        var (mcExpiresAtUnix, mcFreeAvatar) = await monthlyCards.LoadSummaryFieldsAsync(playerId, now, ct).ConfigureAwait(false);
+        return status with
+        {
+            MonthlyCardExpiresAtUnixSeconds = mcExpiresAtUnix,
+            MonthlyCardFreeAvatarAvailable = mcFreeAvatar
+        };
     }
 
     /// <summary>
@@ -163,7 +181,7 @@ public sealed class PostgresCheckinRepository(
                 if (current is not null && current.LastClaimDayIndex >= todayDayIndex)
                 {
                     await transaction.RollbackAsync(token).ConfigureAwait(false);
-                    var status = ProjectStatus(current, now);
+                    var status = await WithMonthlyCardAsync(ProjectStatus(current, now), playerId, now, token).ConfigureAwait(false);
                     // 若前一次 COMMIT 结果未知重放，且当日记录已推进，则向调用方确认该次已成功入账。
                     var confirmedReplay = unknown is not null && current.LastClaimDayIndex == todayDayIndex;
                     return new CheckinClaimResponseDto(
@@ -242,7 +260,7 @@ public sealed class PostgresCheckinRepository(
                 {
                     await transaction.RollbackAsync(token).ConfigureAwait(false);
                     var fresh = await LoadRecordAsync(connection, null, playerId, forUpdate: false, token).ConfigureAwait(false);
-                    var status = ProjectStatus(fresh, now);
+                    var status = await WithMonthlyCardAsync(ProjectStatus(fresh, now), playerId, now, token).ConfigureAwait(false);
                     return new CheckinClaimResponseDto(
                         Claimed: unknown is not null,
                         RewardMerit: unknown is not null ? (fresh?.LastRewardMerit ?? rewardMerit) : 0,
@@ -270,7 +288,7 @@ public sealed class PostgresCheckinRepository(
                     Claimed: true,
                     RewardMerit: rewardMerit,
                     RewardItemId: DailyCheckinRules.RewardItemId,
-                    Status: ProjectStatus(updated, now));
+                    Status: await WithMonthlyCardAsync(ProjectStatus(updated, now), playerId, now, token).ConfigureAwait(false));
             }
             catch (PostgresException ex) when (ex.SqlState is "40001" or "40P01" && attempt < SerializableRetryAttempts && unknown is null && !ct.IsCancellationRequested)
             {

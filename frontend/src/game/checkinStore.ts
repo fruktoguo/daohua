@@ -56,6 +56,21 @@ export function formatCountdownClock(remainingSeconds: number): string {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 
+/** 格式化月卡剩余时长（如「29天23时」「5时12分」「不足1分钟」） */
+export function formatMonthlyCardRemaining(
+  remainingSeconds: number,
+  t: (key: string, params?: Record<string, string | number>) => string = getT(),
+): string {
+  const clamped = Math.max(0, Math.floor(remainingSeconds))
+  if (clamped < 60) return t('app.checkin.monthlyCardLessThanMinute')
+  const days = Math.floor(clamped / 86_400)
+  const hours = Math.floor((clamped % 86_400) / 3_600)
+  const minutes = Math.floor((clamped % 3_600) / 60)
+  if (days > 0) return t('app.checkin.monthlyCardRemainingDaysHours', { days, hours })
+  if (hours > 0) return t('app.checkin.monthlyCardRemainingHoursMinutes', { hours, minutes })
+  return t('app.checkin.monthlyCardRemainingMinutes', { minutes })
+}
+
 /** 道劫签运档位键集合 */
 export type CheckinFortuneTier =
   | 'very_bad'
@@ -149,6 +164,8 @@ function summaryFromStatus(status: CheckinStatusDto): CheckinSummaryDto {
     totalDays: status.totalDays,
     lastRewardMerit: status.lastRewardMerit,
     isBot: false,
+    monthlyCardExpiresAtUnixSeconds: status.monthlyCardExpiresAtUnixSeconds ?? null,
+    monthlyCardFreeAvatarAvailable: Boolean(status.monthlyCardFreeAvatarAvailable),
   }
 }
 
@@ -198,7 +215,17 @@ export const useCheckinStore = create<CheckinStore>((set, get) => ({
     const rolledDay = prevStatus !== null && prevStatus.dayIndex !== summary.dayIndex
     set({
       summary,
-      ...(rolledDay ? { status: null, lastClaimResult: null } : {}),
+      ...(rolledDay
+        ? { status: null, lastClaimResult: null }
+        : prevStatus !== null
+          ? {
+              status: {
+                ...prevStatus,
+                monthlyCardExpiresAtUnixSeconds: summary.monthlyCardExpiresAtUnixSeconds ?? null,
+                monthlyCardFreeAvatarAvailable: Boolean(summary.monthlyCardFreeAvatarAvailable),
+              },
+            }
+          : {}),
     })
   },
 

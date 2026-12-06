@@ -179,7 +179,7 @@ public sealed class PostgresRetentionRepository(
                 FROM economy.transactions t
                 WHERE t.created_at <= $1
                   AND NOT (
-                      t.transaction_type IN ('market', 'shop.buy', 'player.unlock_avatar', 'mail.claim', 'participation.assets', 'building.contribute', 'doudizhu.escrow', 'doudizhu.settlement', 'guide.reward', 'privacy.inspect', 'system-grant')
+                      t.transaction_type IN ('market', 'shop.buy', 'player.unlock_avatar', 'monthly_card.activate', 'mail.claim', 'participation.assets', 'building.contribute', 'doudizhu.escrow', 'doudizhu.settlement', 'guide.reward', 'privacy.inspect', 'system-grant')
                       OR t.transaction_type LIKE 'market.%'
                       OR t.transaction_type LIKE 'invitation.%'
                       OR t.transaction_type LIKE 'zongmen.%'
@@ -197,7 +197,7 @@ public sealed class PostgresRetentionRepository(
                 FROM economy.transactions t
                 WHERE t.created_at < $1
                   AND (
-                      t.transaction_type IN ('market', 'shop.buy', 'player.unlock_avatar', 'mail.claim', 'participation.assets', 'building.contribute', 'doudizhu.escrow', 'doudizhu.settlement', 'guide.reward', 'privacy.inspect', 'system-grant')
+                      t.transaction_type IN ('market', 'shop.buy', 'player.unlock_avatar', 'monthly_card.activate', 'mail.claim', 'participation.assets', 'building.contribute', 'doudizhu.escrow', 'doudizhu.settlement', 'guide.reward', 'privacy.inspect', 'system-grant')
                       OR t.transaction_type LIKE 'market.%'
                       OR t.transaction_type LIKE 'invitation.%'
                       OR t.transaction_type LIKE 'zongmen.%'

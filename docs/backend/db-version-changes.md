@@ -886,3 +886,32 @@
 
 ### 3. 如果要处理，怎么处理
 - 正常执行自动链迁移脚本 `migrations/0079_v78_to_v79.sql` 即可无损完成升级。
+
+---
+
+## v79 -> v80
+
+- **变更日期**：2026-12-06 11:42:00
+- **关联任务**：`TASK-20261206-02`（月卡系统「太初月令」全栈实现）
+- **数据库版本**：`PostgresSchema.Version` 79 -> 80
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 56 -> 57；`MinReadableSchemaVersion` 保持 `56`
+- **迁移脚本状态**：已完成 `migrations/0080_v79_to_v80.sql`（支持目标版本幂等重试）
+- **存量处理结论**：幂等建表、加列并推进三处存档标签 `56 -> 57`（不改写 JSON 或校验和）
+
+### 1. 变了什么
+- 【库结构/权限】
+  - 新增 `game.player_monthly_cards` 旁路状态表（存储月卡到期时刻、首开时间、首开免费形象资格及每日功德零存储合并邮件计日锚点）；
+  - `game.player_projection` 新增 `monthly_card_expires_at timestamptz NULL` 列；
+  - 向 `daohua_api` 与 `daohua_worker` 授予 `game.player_monthly_cards` 的 `SELECT, INSERT, UPDATE, DELETE` 权限，表属主归入 `daohua_bootstrap`。
+- 【存档载荷】`settings` 分段（`PlayerSettingsStateDocument`）新增可缺省解码字段 `monthlyCardExpiresAtUnixSeconds`（默认 `0`），推进 `SectionCodec.CurrentSchemaVersion` 至 `57`；读者地板 `MinReadableSchemaVersion` 保持 `56`。
+- 【配表/持久化语义】`config/game-data/items/materials.json` 新增可交易道具 `item.monthly-card`（「太初月令」）；老存档无引用，无破坏性影响。
+
+### 2. 是否需要处理存量数据
+- **只需推进版本号与存档标签**：`monthlyCardExpiresAtUnixSeconds` 可缺省解码为 `0`（无月卡），`game.player_monthly_cards` 初始为空表、`monthly_card_expires_at` 缺省为 `NULL`，无需重写存量玩家分段 JSON 或校验和。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0080_v79_to_v80.sql` 要点】：
+  - 幂等创建 `game.player_monthly_cards` 与 `game.player_projection.monthly_card_expires_at`；
+  - 同步属主与 `daohua_api`/`daohua_worker` 权限；
+  - 推进 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 的 `schema_version` `56 -> 57`，写入 `platform.schema_version = 80`。
+- 【离线脚本 / 人工步骤】：无。

@@ -107,7 +107,7 @@ import {
 
 const MAX_CONSUMABLE_CASCADE_PASSES = 256
 const MAX_TRANSITIONS_PER_ADVANCE = 100_000
-const OFFLINE_IDLE_LIMIT_SECONDS = 48 * 3600
+const OFFLINE_IDLE_LIMIT_SECONDS = 72 * 3600
 
 export interface ActionParticipationTimedStats {
   atUnixSeconds: number

@@ -29,6 +29,12 @@ public sealed class ColdCatchUpWorker(
     private readonly LogThrottle _playerErrorLog = new(TimeSpan.FromMinutes(5));
     /// <summary>损坏存档玩家短期冷却窗（避免同一名毒存档每 15s 重复触发全段读取与解码异常）。</summary>
     private readonly ExpiringRetryCache<Guid, bool> _badPlayerCooldowns = new(4096, TimeSpan.FromMinutes(10));
+    /// <summary>
+    /// 离线后获 Ops 直发月卡且已补算完前 48h 基础上限的玩家锚点缓存：
+    /// 冻结 settings 分段尚未记录月卡，剩余 48h~72h 尾段交由玩家重连时主服 LoadOwnedAsync 补足，
+    /// 在数据库扫描前按 (player_id, offline_since) 过滤，防止每 15s 空转占满扫描窗口；玩家重连再离线后锚点变化自动解除。
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTimeOffset> _deferredMonthlyCardTailAnchors = new();
     /// <summary>持有咨询锁的专用连接：锁是会话级状态，必须让这条连接活到进程退出才自动释放。</summary>
     private NpgsqlConnection? _lockConnection;
     /// <summary>本实例当前是否为生产 leader；仅用于持锁状态切换时打一条日志。</summary>
@@ -55,11 +61,25 @@ public sealed class ColdCatchUpWorker(
                 try
                 {
                     _badPlayerCooldowns.PruneExpired(DateTimeOffset.UtcNow);
+                    if (_deferredMonthlyCardTailAnchors.Count > 8192)
+                    {
+                        var pruneCutoff = DateTimeOffset.UtcNow.AddDays(-4);
+                        foreach (var (pid, anchor) in _deferredMonthlyCardTailAnchors)
+                        {
+                            if (anchor < pruneCutoff)
+                                _deferredMonthlyCardTailAnchors.TryRemove(pid, out _);
+                        }
+                    }
                     if (await TryHoldProducerLockAsync(stoppingToken))
                     {
+                        var deferredSnapshot = _deferredMonthlyCardTailAnchors.Count > 0
+                            ? _deferredMonthlyCardTailAnchors.ToArray()
+                            : null;
                         var candidates = await jobs.ScanColdPlayersAsync(
                             options.OfflineBatchInterval,
-                            options.ColdCatchUpBatchSize, stoppingToken);
+                            options.ColdCatchUpBatchSize,
+                            stoppingToken,
+                            deferredSnapshot);
                         var enqueued = 0;
                         // 有界并行入队：仓储无共享状态（每次调用自开连接）、日志节流器为 CAS 实现，
                         // 并行仅放大数据库往返并发度，语义与串行逐个入队一致。
@@ -157,10 +177,38 @@ public sealed class ColdCatchUpWorker(
             var from = bundle.Head.LastSimulatedAt;
             // 批目标锚点取扫描候选的投影 offline_since（总纲18 §14.1 离线时长判定列），
             // 不做逐玩家全量解码：执行器内部仍按存档内锚点封顶，目标取投影锚点不影响收益正确性。
+            // 若玩家离线期间被 Ops 直发月卡（投影 monthly_card_expires_at 已更新而冻结 settings 分段仍为 0），
+            // 前 48h 允许正常按基础上限（48h）冷补算；当已满 48h 仅剩未入 settings 的 48h~72h 尾段时，
+            // 登记 (playerId, offlineSince) 在后续扫描中排除，交由玩家重连时主服 LoadOwnedAsync 一次补足。
+            var effectiveCardExp = candidate.MonthlyCardExpiresAt;
+            var hasUnsyncedOpsMonthlyCard = false;
+            if (candidate.MonthlyCardExpiresAt is { } projectedCardExp
+                && projectedCardExp > candidate.OfflineSince
+                && bundle.Sections.TryGetValue(PlayerSectionKinds.Settings, out var settingsSection))
+            {
+                var settingsDoc = SectionCodec.Decode<PlayerSettingsStateDocument>(settingsSection);
+                var sectionCardExp = double.IsFinite(settingsDoc.MonthlyCardExpiresAtUnixSeconds)
+                    && settingsDoc.MonthlyCardExpiresAtUnixSeconds > 0d
+                        ? DateTimeOffset.FromUnixTimeMilliseconds((long)Math.Round(settingsDoc.MonthlyCardExpiresAtUnixSeconds * 1000d))
+                        : (DateTimeOffset?)null;
+                if (sectionCardExp is null || sectionCardExp <= candidate.OfflineSince)
+                {
+                    effectiveCardExp = sectionCardExp;
+                    hasUnsyncedOpsMonthlyCard = true;
+                }
+            }
             // 轻量复核：扫描 SQL 已预筛，但叠加 durable 队列后的有效头可能更新；
             // 距上次结算不足批算间隔（且未到封顶边界）则本轮跳过。
-            if (ComputeBatchTarget(from, candidate.OfflineSince, now, options.OfflineBatchInterval) is not { } target)
+            if (ComputeBatchTarget(from, candidate.OfflineSince, now, options.OfflineBatchInterval, effectiveCardExp) is not { } target)
+            {
+                if (hasUnsyncedOpsMonthlyCard
+                    && FloorToMilliseconds(from) >= FloorToMilliseconds(candidate.OfflineSince.Add(PlayerLifecycleRules.OfflineIdleLimit)))
+                {
+                    _deferredMonthlyCardTailAnchors[candidate.PlayerId] = candidate.OfflineSince;
+                }
                 return false;
+            }
+            _deferredMonthlyCardTailAnchors.TryRemove(candidate.PlayerId, out _);
 
             var sections = bundle.Sections.Values
                 .OrderBy(section => section.SectionKind, StringComparer.Ordinal)
@@ -218,9 +266,11 @@ public sealed class ColdCatchUpWorker(
     /// 长期占住 ORDER BY last_simulated_at 扫描窗口饿死真实候选。
     /// </summary>
     internal static DateTimeOffset? ComputeBatchTarget(
-        DateTimeOffset from, DateTimeOffset anchor, DateTimeOffset now, TimeSpan batchInterval)
+        DateTimeOffset from, DateTimeOffset anchor, DateTimeOffset now, TimeSpan batchInterval,
+        DateTimeOffset? monthlyCardExpiresAt = null)
     {
-        var boundary = FloorToMilliseconds(anchor.Add(PlayerLifecycleRules.OfflineIdleLimit));
+        var limit = PlayerLifecycleRules.ResolveOfflineIdleLimit(anchor, anchor, monthlyCardExpiresAt);
+        var boundary = FloorToMilliseconds(anchor.Add(limit));
         var fromMs = FloorToMilliseconds(from);
         if (fromMs >= boundary) return null;
         var target = FloorToMilliseconds(now) < boundary ? FloorToMilliseconds(now) : boundary;
