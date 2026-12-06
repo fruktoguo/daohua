@@ -338,7 +338,8 @@ static void ValidateReferences(string directory)
                     $"{Rel(directory, file)} 主动技能 {abilityId} 禁止使用固定 manaCost，必须改用消耗系数 manaCostFactor。");
                 Require(manaCostFactorProp.ValueKind == JsonValueKind.Number
                         && double.IsFinite(manaCostFactorProp.GetDouble())
-                        && manaCostFactorProp.GetDouble() >= 0,
+                        && manaCostFactorProp.GetDouble() >= 0
+                        && manaCostFactorProp.GetDouble() <= 1_000_000,
                     $"{Rel(directory, file)} 主动技能 {abilityId} 必须配置非负有限的 manaCostFactor。");
             }
             foreach (var propName in abilitySingleBuffProps)

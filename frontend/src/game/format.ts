@@ -450,8 +450,12 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
     clauses.push(t('game.abilityDesc.effectBuff', { target }))
   }
   // 机制附加子句：引导受击叠层、消耗层数增伤、连击中止条件与击杀连锁与主句连成同一段，不另起配置行。
-  if (ability.channelingAttackedBuff) {
-    const chanBuff = ability.channelingAttackedBuff
+  const channelingBuffs = ability.channelingAttackedBuffs && ability.channelingAttackedBuffs.length > 0
+    ? ability.channelingAttackedBuffs
+    : ability.channelingAttackedBuff
+      ? [ability.channelingAttackedBuff]
+      : []
+  for (const chanBuff of channelingBuffs) {
     const chanLabel = buffLabel(chanBuff, 0, 1)
     clauses.push(t('game.abilityDesc.channelingAttackedBuffClause', {
       buff: chanLabel,
@@ -459,8 +463,9 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
     }))
   }
   if ((ability.consumeBuffExtraDamagePerStack ?? 0) > 0 && ability.consumeBuffId) {
-    const cName = ability.channelingAttackedBuff?.buffId === ability.consumeBuffId && ability.channelingAttackedBuff.name
-      ? resolveLocalizedEntityName(t, 'buff', ability.consumeBuffId, ability.channelingAttackedBuff.name)
+    const matchedChanBuff = channelingBuffs.find(spec => spec.buffId === ability.consumeBuffId)
+    const cName = matchedChanBuff?.name
+      ? resolveLocalizedEntityName(t, 'buff', ability.consumeBuffId, matchedChanBuff.name)
       : resolveTriggerBuffName(ability.consumeBuffId)
     clauses.push(t('game.abilityDesc.consumeBuffExtraDamageClause', {
       buff: `[[${cName}]]`,
@@ -640,6 +645,26 @@ export function formatNumber(
   options?: FormatUnitOptions
 ): string {
   return formatUnitNumber(value, options)
+}
+
+/**
+ * 功法装配槽与待选网格右下角消耗角标格式化：
+ * - 内功心法无施放消耗，不显示角标（返回 null）；
+ * - 零灵力消耗且带最大气血比例消耗（如「迸裂」）显示气血百分比；
+ * - 其余主动技能走紧凑大数换算格式化灵力消耗。
+ */
+export function formatAbilityCornerCost(
+  ability: CombatAbilityDefinition,
+  t: (key: string, params?: Record<string, string | number>) => string,
+): string | null {
+  if (ability.discipline === 'internal') return null
+  const mana = Math.round(ability.manaCost ?? 0)
+  if (mana <= 0 && (ability.hpCostMaxHpRatio ?? 0) > 0) {
+    return t('app.combatPanel.hpCostCorner', {
+      pct: formatNumber((ability.hpCostMaxHpRatio ?? 0) * 100, { maxDecimals: 1 }),
+    })
+  }
+  return t('app.combatPanel.manaCost', { mana: formatNumber(mana, { showDecimals: false }) })
 }
 
 /**

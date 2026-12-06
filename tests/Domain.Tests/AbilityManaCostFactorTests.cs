@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Domain.Combat;
+using Domain.Common;
 using Domain.GameData;
 using Xunit;
 
@@ -142,5 +144,57 @@ public sealed class AbilityManaCostFactorTests
             "fp-bad",
             ActionCatalog.Default,
             abilities: new Dictionary<string, JsonElement> { ["ability.bad"] = abilityDoc.RootElement.Clone() }));
+    }
+
+    [Theory]
+    [InlineData(1e308)]
+    [InlineData(9.99e306)]
+    public void OverflowingManaCostFactor_IsRejectedInsteadOfZeroing(double factor)
+    {
+        var expectedAttrs = new BaseAttributeCatalog([
+            new BaseAttributeAnchor(1, 100, 1000, 10, 10, 10, 10, 1, 1, 1, 1, 1, 1, 0, 0),
+        ]);
+        using var abilityDoc = JsonDocument.Parse($$"""
+            {
+              "id": "ability.overflow",
+              "name": "溢出测试",
+              "category": "spell",
+              "element": "none",
+              "discipline": "spell",
+              "cooldownMilliseconds": 5000,
+              "castMilliseconds": 1000,
+              "damageRatio": 1.0,
+              "manaCostFactor": {{factor.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}}
+            }
+            """);
+        Assert.Throws<DomainException>(() => new GameDataCatalog(
+            "test",
+            "fp-overflow",
+            ActionCatalog.Default,
+            expectedAttributes: expectedAttrs,
+            abilities: new Dictionary<string, JsonElement> { ["ability.overflow"] = abilityDoc.RootElement.Clone() }));
+    }
+
+    [Fact]
+    public void InternalAbility_WithManaCostOrFactor_IsRejectedByValidateAbility()
+    {
+        using var doc = JsonDocument.Parse("""
+            {
+              "id": "ability.bad-internal",
+              "name": "非法心法",
+              "discipline": "internal",
+              "manaCostFactor": 1.0
+            }
+            """);
+        Assert.Throws<DomainException>(() => SkillTriggerEvaluator.ValidateAbility(doc.RootElement));
+    }
+
+    [Fact]
+    public void JsonRead_NonNumericToken_FallsBackInsteadOfThrowing()
+    {
+        using var doc = JsonDocument.Parse("""{"numStr":"123","numNull":null,"intObj":{}}""");
+        Assert.Equal(7.5, JsonRead.Number(doc.RootElement, "numStr", 7.5));
+        Assert.Equal(0, JsonRead.Number(doc.RootElement, "numNull", 0));
+        Assert.Equal(42, JsonRead.Integer(doc.RootElement, "intObj", 42));
     }
 }

@@ -486,6 +486,9 @@ export interface FloatingPopoverHandle {
  * 4. 非侵入式点击穿透：支持 interactive=false (pointer-events: none) 零阻碍背景点击，以及点击外部静默被动关闭；
  * 5. 多气泡组合排布：支持主卡片 + 附属气泡群 (asideCards) 以及数量副气泡 (createQuantityAsideCard) 联动展示。
  */
+const DISMISS_HOVER_POPOVERS_EVENT = 'daohua:dismiss-hover-popovers'
+let lastInteractivePopoverOpenedAt = 0
+
 export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingPopoverProps>(
   function FloatingPopover(
     {
@@ -571,6 +574,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
 
     const handleOpen = useCallback(() => {
       if (disabled) return
+      if (trigger === 'hover' && Date.now() - lastInteractivePopoverOpenedAt < 250) return
       if (closeTimerRef.current) {
         window.clearTimeout(closeTimerRef.current)
         closeTimerRef.current = null
@@ -579,10 +583,11 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
         setOpen(true)
       } else {
         openTimerRef.current = window.setTimeout(() => {
+          if (trigger === 'hover' && Date.now() - lastInteractivePopoverOpenedAt < 250) return
           setOpen(true)
         }, openDelay)
       }
-    }, [disabled, openDelay, setOpen])
+    }, [disabled, openDelay, setOpen, trigger])
 
     const handleClose = useCallback(() => {
       if (openTimerRef.current) {
@@ -763,6 +768,12 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
     // 采用非侵入式被动关闭，绝对不拦截用户对其他按钮的点击
     useEffect(() => {
       if (!isOpen) return undefined
+      if (trigger !== 'hover') {
+        lastInteractivePopoverOpenedAt = Date.now()
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent(DISMISS_HOVER_POPOVERS_EVENT))
+        }
+      }
 
       const handlePointerDownOutside = (event: PointerEvent | MouseEvent) => {
         const target = event.target as Node | null
@@ -786,15 +797,24 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
           setOpen(false)
         }
       }
+      const handleDismissHover = () => {
+        if (trigger === 'hover') setOpen(false)
+      }
 
       document.addEventListener('pointerdown', handlePointerDownOutside, true)
       document.addEventListener('keydown', handleKeyDown, true)
+      if (trigger === 'hover' && typeof window !== 'undefined') {
+        window.addEventListener(DISMISS_HOVER_POPOVERS_EVENT, handleDismissHover)
+      }
 
       return () => {
         document.removeEventListener('pointerdown', handlePointerDownOutside, true)
         document.removeEventListener('keydown', handleKeyDown, true)
+        if (trigger === 'hover' && typeof window !== 'undefined') {
+          window.removeEventListener(DISMISS_HOVER_POPOVERS_EVENT, handleDismissHover)
+        }
       }
-    }, [anchorEl, closeOnEsc, isOpen, setOpen])
+    }, [anchorEl, closeOnEsc, isOpen, setOpen, trigger])
 
     // 清理定时器
     useEffect(() => {
@@ -967,6 +987,22 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       ? children({ isOpen, toggle: handleToggle })
       : children
 
+    const handleTriggerKeyDown = (e: React.KeyboardEvent) => {
+      if (disabled || trigger !== 'click' || triggerAs === 'button') return
+      if (e.key !== 'Enter' && e.key !== ' ') return
+      const target = e.target as HTMLElement | null
+      if (
+        target
+        && target !== e.currentTarget
+        && target.closest('button, a, input, select, textarea, [role="menuitem"]')
+      ) {
+        return
+      }
+      e.preventDefault()
+      if (stopClickPropagation) e.stopPropagation()
+      handleToggle()
+    }
+
     const triggerProps = {
       'aria-label': triggerLabel,
       'aria-controls': isOpen ? id : undefined,
@@ -977,6 +1013,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       'data-floating-placement': fitAnchorSide ? pos.actualPlacement : undefined,
       onClick: handleTriggerClick,
       onContextMenu: handleTriggerContextMenu,
+      onKeyDown: handleTriggerKeyDown,
       onMouseEnter: handleTriggerMouseEnter,
       onMouseLeave: handleTriggerMouseLeave,
       onPointerCancel: handleTriggerPointerCancel,

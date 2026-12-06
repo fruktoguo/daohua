@@ -1764,7 +1764,12 @@ public sealed class GameDataCatalog
                 if (expectedAttributes is null)
                     throw new DomainException(DomainErrorCode.InvalidArgument, $"功法 {abilityId} 使用 manaCostFactor，但缺少期望属性基准（expectedAttributes）。");
                 var level = ResolveAbilityReferenceLevel(abilityId, raw, rawItems, baseAttributes);
-                resolvedManaCost = RoundManaCost(expectedAttributes.At(level).Mp * 0.02 * factor);
+                var rawManaCost = expectedAttributes.At(level).Mp * 0.02 * factor;
+                if (!double.IsFinite(rawManaCost))
+                    throw new DomainException(DomainErrorCode.InvalidArgument, $"功法 {abilityId} 的 manaCostFactor 超出有效计算范围。");
+                resolvedManaCost = RoundManaCost(rawManaCost);
+                if (!double.IsFinite(resolvedManaCost))
+                    throw new DomainException(DomainErrorCode.InvalidArgument, $"功法 {abilityId} 的灵力消耗取整结果溢出。");
             }
 
             var node = JsonNode.Parse(raw.GetRawText())?.AsObject()

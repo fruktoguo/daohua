@@ -205,7 +205,7 @@ export function OpsRedeemView(): React.JSX.Element {
 
     if (mode === 'universal') {
       const code = universalCode.trim().toUpperCase()
-      if (code.length < 4 || code.length > 32) {
+      if (code.length < 4 || code.length > 32 || !/^[A-Z0-9_-]+$/.test(code)) {
         setError('通用口令长度须为 4~32 位字母、数字、连字符或下划线。')
         return
       }
@@ -248,8 +248,8 @@ export function OpsRedeemView(): React.JSX.Element {
       return
     }
     const cleanPrefix = prefix.trim().toUpperCase()
-    if (cleanPrefix.length > 8) {
-      setError('可选前缀不能超过 8 个字符。')
+    if (cleanPrefix.length > 8 || (cleanPrefix.length > 0 && !/^[A-Z0-9]+$/.test(cleanPrefix))) {
+      setError('可选前缀须为不超过 8 位的字母或数字。')
       return
     }
 

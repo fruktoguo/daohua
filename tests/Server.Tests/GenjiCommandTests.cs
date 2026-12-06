@@ -222,6 +222,71 @@ public sealed class GenjiCommandTests
         Assert.Equal(0, economy.CommitCount);
     }
 
+    [Fact]
+    public async Task NonObjectPayloadReturnsInvalidPayloadInsteadOfThrowing()
+    {
+        var playerId = Guid.NewGuid();
+        await using var runtime = EcsRuntimeFactory.Create(
+            new FakeRepository(playerId, static _ => { }),
+            new EmptyAssets(),
+            new NoopEconomy(),
+            Catalog,
+            TestSimulationClock.Fixed(Epoch),
+            Epoch);
+        await runtime.LoadAsync(playerId);
+
+        using var arrayPayload = JsonDocument.Parse("[1, 2, 3]");
+        var rejected = await runtime.ExecuteAsync(playerId, "item.use", arrayPayload.RootElement, 0, Guid.NewGuid());
+        Assert.False(rejected.Success);
+        Assert.Equal("INVALID_PAYLOAD", rejected.Code);
+    }
+
+    [Fact]
+    public async Task ReloadWalletAndNotifyDuringPendingSimulationDeltasEmitsExternalCredit()
+    {
+        var playerId = Guid.NewGuid();
+        var clock = TestSimulationClock.Fixed(Epoch);
+        var ledger = new SharedWalletLedger(playerId, initialSpiritStones: 50);
+        await using var runtime = EcsRuntimeFactory.Create(
+            new FakeRepository(playerId, static _ => { }),
+            ledger,
+            ledger,
+            Catalog,
+            clock,
+            Epoch);
+        await runtime.LoadAsync(playerId);
+
+        var enqReq = Guid.NewGuid();
+        using var enqDoc = JsonDocument.Parse($$"""{"requestId":"{{enqReq:D}}","actionId":"explore.gather-ningxue-grass","repeatCount":10}""");
+        var enq = await runtime.ExecuteAsync(playerId, "action.enqueue", enqDoc.RootElement, 0, enqReq);
+        Assert.True(enq.Success, enq.Message);
+
+        clock.Advance(TimeSpan.FromSeconds(15));
+        await runtime.AdvanceAllAsync(clock.UtcNow);
+
+        var snapshots = new List<PlayerRuntimeSnapshot>();
+        runtime.SnapshotUpdated += snap =>
+        {
+            snapshots.Add(snap);
+            return ValueTask.CompletedTask;
+        };
+
+        // 外部渠道（如兑换码/签到/传书）向同资产键直接入账 +200 灵石与 +2 凝血草
+        ledger.CreditExternal("currency.spirit-stone", 200);
+        ledger.CreditExternal("item.ningxue-grass", 2);
+        await runtime.ReloadWalletAndNotifyAsync(playerId);
+
+        var pushed = Assert.Single(snapshots, s => s.PlayerId == playerId);
+        var grassQty = pushed.Assets
+            .Where(a => a.AssetId == "item.ningxue-grass")
+            .Sum(a => a.Quantity);
+        var stoneQty = pushed.Assets
+            .Where(a => a.AssetId == "currency.spirit-stone")
+            .Sum(a => a.Quantity);
+        Assert.True(grassQty > 2, $"期望包含缓冲采集产出 + 外部入账，实际 {grassQty}");
+        Assert.Equal(250d, stoneQty, 6);
+    }
+
     private sealed class FakeRepository : IPlayerStateRepository
     {
         private readonly PlayerStateBundle _bundle;
@@ -290,6 +355,51 @@ public sealed class GenjiCommandTests
             CommitCount++;
             return ValueTask.FromResult(new EconomyTransactionResult(request.TransactionId, request.IdempotencyKey,
                 true, false, Epoch, request.ResultPayload));
+        }
+    }
+
+    private sealed class SharedWalletLedger : IAssetBalanceRepository, IEconomyTransactionStore
+    {
+        private readonly Guid _playerId;
+        private sealed record Entry(double Qty, long Version);
+        private readonly Dictionary<string, Entry> _balances = new(StringComparer.Ordinal);
+
+        public SharedWalletLedger(Guid playerId, double initialSpiritStones)
+        {
+            _playerId = playerId;
+            if (initialSpiritStones > 0)
+                _balances["currency.spirit-stone"] = new Entry(initialSpiritStones, 1);
+        }
+
+        public void CreditExternal(string assetId, double delta)
+        {
+            var cur = _balances.GetValueOrDefault(assetId) ?? new Entry(0d, 0L);
+            _balances[assetId] = new Entry(cur.Qty + delta, cur.Version + 1);
+        }
+
+        public ValueTask<IReadOnlyList<AssetBalanceRecord>> LoadBalancesAsync(Guid playerId,
+            CancellationToken cancellationToken = default)
+        {
+            var rows = _balances
+                .Where(kv => kv.Value.Qty > 0)
+                .Select(kv => new AssetBalanceRecord(_playerId, kv.Key, string.Empty, kv.Value.Qty, kv.Value.Version))
+                .ToArray();
+            return ValueTask.FromResult<IReadOnlyList<AssetBalanceRecord>>(rows);
+        }
+
+        public ValueTask<EconomyTransactionResult> CommitAsync(EconomyTransactionRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            var updated = new List<AssetBalanceRecord>();
+            foreach (var d in request.Deltas)
+            {
+                var cur = _balances.GetValueOrDefault(d.AssetId) ?? new Entry(0d, 0L);
+                var next = new Entry(cur.Qty + d.Delta, cur.Version + 1);
+                _balances[d.AssetId] = next;
+                updated.Add(new AssetBalanceRecord(_playerId, d.AssetId, d.Variant, next.Qty, next.Version));
+            }
+            return ValueTask.FromResult(new EconomyTransactionResult(
+                request.TransactionId, request.IdempotencyKey, true, false, Epoch, request.ResultPayload, updated));
         }
     }
 }

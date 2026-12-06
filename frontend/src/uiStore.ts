@@ -360,12 +360,17 @@ export const useUiStore = create<UiStore>(set => ({
   itemCodexTarget: null,
   itemCodexHistory: [],
   openItemCodex: (itemId, options) => set(state => {
+    const nextLevel = options?.enhancementLevel && options.enhancementLevel > 0 ? options.enhancementLevel : 0
     const next: ItemCodexTarget = {
       itemId,
-      enhancementLevel: options?.enhancementLevel && options.enhancementLevel > 0 ? options.enhancementLevel : 0,
+      enhancementLevel: nextLevel,
       tab: options?.tab,
     }
-    if (options?.pushHistory && state.itemCodexTarget && state.itemCodexTarget.itemId !== itemId) {
+    if (options?.pushHistory && state.itemCodexTarget) {
+      const cur = state.itemCodexTarget
+      if (cur.itemId === itemId && (cur.enhancementLevel ?? 0) === nextLevel) {
+        return options.tab && options.tab !== cur.tab ? { itemCodexTarget: { ...cur, tab: options.tab } } : {}
+      }
       const nextHistory = [...state.itemCodexHistory.slice(-19), state.itemCodexTarget]
       return { itemCodexTarget: next, itemCodexHistory: nextHistory }
     }

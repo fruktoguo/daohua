@@ -433,9 +433,15 @@ export function calculateActionYieldPreview({
   const spiritStoneCost = ((action.id === 'cultivation.draw-qi' || action.type === 'cultivation') && parameters?.spiritStone)
     ? parameters.spiritStone
     : 0
-  const spiritStoneMultiplier = spiritStoneCost >= 100 * stoneScale
+  const highTierCost = 100 * stoneScale
+  const midTierCost = 10 * stoneScale
+  const lowTierCost = 1 * stoneScale
+  const snappedStoneCost = spiritStoneCost >= highTierCost
+    ? highTierCost
+    : (spiritStoneCost >= midTierCost ? midTierCost : (spiritStoneCost >= lowTierCost ? lowTierCost : 0))
+  const spiritStoneMultiplier = snappedStoneCost === highTierCost
     ? 4.0
-    : (spiritStoneCost >= 10 * stoneScale ? 2.0 : (spiritStoneCost >= 1 * stoneScale ? 1.2 : 1.0))
+    : (snappedStoneCost === midTierCost ? 2.0 : (snappedStoneCost === lowTierCost ? 1.2 : 1.0))
   if (spiritStoneMultiplier > 1.0) {
     const stonePercent = Math.round((spiritStoneMultiplier - 1.0) * 100)
     bonuses.push({
@@ -443,7 +449,7 @@ export function calculateActionYieldPreview({
       tag: `+${stonePercent}%`,
       type: 'spiritStone',
       multiplier: spiritStoneMultiplier,
-      description: t('app.action.bonusSpiritStoneDesc', { cost: spiritStoneCost, percent: `+${stonePercent}%` }),
+      description: t('app.action.bonusSpiritStoneDesc', { cost: snappedStoneCost, percent: `+${stonePercent}%` }),
     })
   }
 

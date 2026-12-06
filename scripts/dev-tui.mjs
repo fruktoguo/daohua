@@ -967,6 +967,12 @@ const commands = {
     confirm: async (a) => {
       if (!a[0] || !a[1] || !a[2]) throw new ApiError(0, null, commands["redeem-create"].usage);
       parseRedeemRewardsSpec(a[2]);
+      const maxClaimsNum = Number(a[3] ?? "0");
+      const expireDaysNum = Number(a[4] ?? "30");
+      if (!Number.isInteger(maxClaimsNum) || maxClaimsNum < 0)
+        throw new ApiError(0, null, "限量次数须为非负整数（0 表示不限）");
+      if (!Number.isFinite(expireDaysNum) || expireDaysNum < 0)
+        throw new ApiError(0, null, "有效天数须为非负数（0 表示永不过期）");
       return `创建通用口令码「${a[0].toUpperCase()}」（标题：${a[1]}，奖励：${a[2]}）`;
     },
     run: async (a) => {
@@ -979,7 +985,7 @@ const commands = {
         title: a[1],
         rewards,
         maxClaims: maxClaimsNum > 0 ? maxClaimsNum : null,
-        expireDays: neverExpire ? null : expireDaysNum,
+        expireDays: neverExpire ? null : Math.floor(expireDaysNum),
         neverExpire,
       });
       return [`已创建通用口令码 #${d.batch.batchId}「${d.batch.universalCode}」（标题：${d.batch.title}）`];
@@ -990,23 +996,33 @@ const commands = {
     desc: "批量生成单次码（写；末尾加 multi 允许单玩家多兑）",
     confirm: async (a) => {
       if (!a[0] || !a[1] || !a[2]) throw new ApiError(0, null, commands["redeem-batch"].usage);
+      const count = Number(a[0]);
+      if (!Number.isInteger(count) || count < 1 || count > 5000)
+        throw new ApiError(0, null, "单批生成数量须为 1~5000 的正整数");
       parseRedeemRewardsSpec(a[2]);
-      const allowMulti = ["multi", "true", "1"].includes((a[5] ?? "").toLowerCase());
+      const a4Lower = (a[4] ?? "").toLowerCase();
+      const omittedDaysForMulti = a[5] === undefined && ["multi", "true"].includes(a4Lower);
+      const expireDaysNum = Number(omittedDaysForMulti ? "30" : (a[4] ?? "30"));
+      if (!Number.isFinite(expireDaysNum) || expireDaysNum < 0)
+        throw new ApiError(0, null, "有效天数须为非负数（0 表示永不过期）");
+      const allowMulti = omittedDaysForMulti || ["multi", "true", "1"].includes((a[5] ?? "").toLowerCase());
       return `批量生成 ${a[0]} 枚单次码（标题：${a[1]}，奖励：${a[2]}${allowMulti ? "，允许单玩家多兑" : ""}）`;
     },
     run: async (a) => {
       const count = Number(a[0]);
       const rewards = parseRedeemRewardsSpec(a[2]);
       const prefix = a[3] && a[3] !== "-" ? a[3] : null;
-      const expireDaysNum = Number(a[4] ?? "30");
+      const a4Lower = (a[4] ?? "").toLowerCase();
+      const omittedDaysForMulti = a[5] === undefined && ["multi", "true"].includes(a4Lower);
+      const expireDaysNum = Number(omittedDaysForMulti ? "30" : (a[4] ?? "30"));
       const neverExpire = expireDaysNum === 0;
-      const allowMultiplePerPlayer = ["multi", "true", "1"].includes((a[5] ?? "").toLowerCase());
+      const allowMultiplePerPlayer = omittedDaysForMulti || ["multi", "true", "1"].includes((a[5] ?? "").toLowerCase());
       const d = await apiPost("/actions/redeem-create-single-use", {
         count,
         prefix,
         title: a[1],
         rewards,
-        expireDays: neverExpire ? null : expireDaysNum,
+        expireDays: neverExpire ? null : Math.floor(expireDaysNum),
         neverExpire,
         allowMultiplePerPlayer,
       });

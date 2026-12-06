@@ -388,3 +388,42 @@
   - **方案 A（推荐，零协议改动 + 微调文档说明）**：保持 `ComputeNode` 现行 `compute.v2` 字节级纯存档重演契约不变，离线后 Ops 直发月卡的前 `48h` 走冷批算、`48h~72h` 尾段在玩家重连时由主服 `LoadOwnedAsync` 无损一次补足，并在《总纲》第 33 篇补充一行说明该运维直发边界。
   - **方案 B（扩展 `compute.v3` 派发契约）**：在 `ComputeAdvanceJobRequest` 中新增可选 `ProjectedMonthlyCardExpiresAtUnixMilliseconds` 字段，`ComputeNode` 与 `ComputeResultCommitter` 重演器统一取 `max(settings, projected)` 作为离线挂机上限，使 `48h~72h` 尾段也在离线期间由冷节点批算落盘。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 21. `[GA-PEND-021]` 破境自动升档修炼打坐行动（`TryUpgradeCultivationActions`）时灵石注灵参数 `spiritStone` 是否随新等阶倍率同步缩放
+
+- **首次检出轮次**：2026-12-06 第 18 轮
+- **类别**：修炼打坐数值结算 / 挂机自动扣费体验裁定
+- **精确位置**：
+  - `src/Domain/Player/PlayerAggregate.cs:1507-1567`（`TryUpgradeCultivationActions` 与 `ResolveCultivationSpiritStoneScale`）
+  - `src/Ecs/Systems/ActionExecutionRules.Timed.cs:450-473`（修炼每轮灵石注灵档位判定与扣减）
+  - `config/game-data/actions/cultivation.json`（`cultivation.draw-qi` Lv.1 `scale=1`/`2` → `cultivation.foundation-condense` Lv.18 `scale=4` → `cultivation.core-condense` Lv.28 `scale=4`）
+- **现象与量化影响**：
+  - `TASK-20261206-05` 实装筑基期「筑基凝元」（Lv.18，`stoneScale = 4`，注灵三档为 `4 / 40 / 400`）与半步金丹「凝丹归元」后，当玩家在凡俗/练气期开启「引气入体」灵石注灵（例如开启二档 `spiritStone = 20` 获 `+100%`，或开启一档 `spiritStone = 1 ~ 2` 获 `+20%`）并在挂机中破境进入筑基时，`TryUpgradeCultivationActions` 仅将队列条目的 `ActionId` 替换为 `cultivation.foundation-condense`，原样保留了旧 `Intent.Parameters["spiritStone"]` 绝对数值：
+    1. 原一档参数（`1` 或 `2`）因 `< 4` 在升档后注灵直接静默失效（变 `+0%`）；
+    2. 原二档参数（`10` 或 `20`）因 `< 40` 在升档后悄然掉回一档（每轮扣 `4` 灵石仅 `+20%`）；原三档（`100` 或 `200`）掉回二档。
+- **需二次确认原因**：
+  - 若自动按 `newScale / oldScale` 放大 `spiritStone` 参数，可在破境后无缝维持玩家原本选定的注灵加速倍率，但也会在玩家离线未手动确认的情况下将每轮灵石消耗翻倍（如 `200 -> 400`）；涉及挂机经济安全与便利性的产品交互取舍。
+- **唯一推荐方案**：
+  - 在 `PlayerAggregate.TryUpgradeCultivationActions` 跨等阶替换修炼行动时，若 `oldScale != newScale` 且存在正数 `spiritStone` 参数，按 `Math.Round(oldSpiritStone * ((double)newScale / oldScale))` 等比升级参数以保持玩家所选注灵档位不变（当背包灵石不足新档位时，`ActionExecutionRules.Timed.cs:467` 既有保护会自动无损回退为基础无注灵产出，不会卡停修炼）。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 22. `[GA-PEND-022]` 组队战斗模拟器档案接口（`SimulatorEndpoints`）向队友及导出 JSON 暴露完整非战斗钱包资产的隐私收敛与退役 C# 推演 DTO 清理
+
+- **首次检出轮次**：2026-12-06 第 18 轮
+- **类别**：接口数据最小化与隐私边界 / 退役协议代码清零裁定
+- **精确位置**：
+  - `src/Server/SimulatorEndpoints.cs:47-52`（`GET /api/v1/players/{playerId}/simulator-profile` 资产投影）
+  - `src/Protocol/CombatSimulatorContracts.cs:165-278`（早期已退役 C# WASM 模拟器遗留的 11 个零引用推演请求/结果 record）
+  - `docs/design/总纲/07-战斗数值与内视规约.md:915`
+- **现象与量化影响**：
+  1. `SimulatorEndpoints` 当前将 `economy.player_asset_balances` 中所有存在于 `gameData.Items` 的条目原样装入 `SimulatorProfileDto.Assets` 返回。同队任意成员拉取队友预演档案或导出分享 JSON 时，均可看到目标玩家精确的 `currency.spirit-stone`（灵石）、`item.gongde` / `item.gongde-bound`（付费/绑定功德）、`item.monthly-card`（太初月令）及全量秘籍材料库存；而前端模拟器引擎实际仅读取 `Category == Consumable && UsableInBars.Contains(AutoUseBar.Combat)` 的战斗消耗品。
+  2. `src/Protocol/CombatSimulatorContracts.cs:165-278` 中的 `SimulatorRunRequestDto`、`SimulatorRunResultDto` 等 11 个类型在全仓 C# 侧引用数为 `0`（推演已完全由前端 TS Worker 独立承载），且字段已落后于 `frontend/src/game/simulator/engine/types.ts`（缺失 `DungeonId`、`DungeonSummary`、五行分项与来源明细）。
+- **需二次确认原因**：
+  - 过滤 `SimulatorEndpoints` 返回资产会缩小对外 HTTP 响应载荷语义并需同步微调《总纲》§7.14（“普通钱包资产” → “战斗可用消耗品库存”）；删除 `Protocol` 公共类型属于跨层协议清理。
+- **唯一推荐方案**：
+  - 在 `SimulatorEndpoints.cs` 将导出 `assets` 过滤为 `item.Category == ItemCategory.Consumable && item.Consumable?.UsableInBars.Contains(AutoUseBar.Combat) == true`（同步更新《总纲》§7.14 文字），并按 `AGENTS.md` 兼容清零规则删除 `CombatSimulatorContracts.cs:165-278` 全部 11 个零引用退役 DTO。
+- **用户裁定批注**：`[待决定]`

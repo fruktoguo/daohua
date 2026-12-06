@@ -314,7 +314,22 @@ export function AbilitiesEditor() {
                 description="internal=内功心法(0号槽) / 缺省按术法"
                 value={currentAbility.discipline}
                 options={ABILITY_DISCIPLINES}
-                onChange={v => handleUpdate({ discipline: v })}
+                onChange={v => {
+                  if (v === 'internal') {
+                    handleUpdate({
+                      discipline: 'internal',
+                      manaCostFactor: undefined,
+                      castMilliseconds: undefined,
+                      cooldownMilliseconds: undefined,
+                      defaultTriggers: undefined,
+                    });
+                  } else {
+                    handleUpdate({
+                      discipline: v,
+                      manaCostFactor: currentAbility.manaCostFactor ?? 1.0,
+                    });
+                  }
+                }}
                 clearLabel="— 缺省(术法) —"
               />
 
@@ -363,40 +378,42 @@ export function AbilitiesEditor() {
           </div>
 
           {/* 施法、冷却与灵力消耗卡片 */}
-          <div className="p-5 bg-zinc-900/40 border border-zinc-800/80 rounded-2xl flex flex-col gap-4">
-            <h3 className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">施法节奏与灵力消耗</h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <NumberInput
-                label="施法吟唱 (CastMilliseconds)"
-                description="受施放方行动速度乘区缩减"
-                value={currentAbility.castMilliseconds}
-                onChange={v => handleUpdate({ castMilliseconds: v })}
-                step={100}
-                min={0}
-                unit="ms"
-              />
+          {currentAbility.discipline !== 'internal' && (
+            <div className="p-5 bg-zinc-900/40 border border-zinc-800/80 rounded-2xl flex flex-col gap-4">
+              <h3 className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">施法节奏与灵力消耗</h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <NumberInput
+                  label="施法吟唱 (CastMilliseconds)"
+                  description="受施放方行动速度乘区缩减"
+                  value={currentAbility.castMilliseconds}
+                  onChange={v => handleUpdate({ castMilliseconds: v })}
+                  step={100}
+                  min={0}
+                  unit="ms"
+                />
 
-              <NumberInput
-                label="冷却时间 (CooldownMilliseconds)"
-                description="受施放方冷却乘区缩减"
-                value={currentAbility.cooldownMilliseconds}
-                onChange={v => handleUpdate({ cooldownMilliseconds: v })}
-                step={500}
-                min={0}
-                unit="ms"
-              />
+                <NumberInput
+                  label="冷却时间 (CooldownMilliseconds)"
+                  description="受施放方冷却乘区缩减"
+                  value={currentAbility.cooldownMilliseconds}
+                  onChange={v => handleUpdate({ cooldownMilliseconds: v })}
+                  step={500}
+                  min={0}
+                  unit="ms"
+                />
 
-              <NumberInput
-                label="灵力消耗系数 (ManaCostFactor)"
-                description="1.0 = 同级期望灵力 2%，启动时动态计算并美化取整"
-                value={currentAbility.manaCostFactor}
-                onChange={v => handleUpdate({ manaCostFactor: v })}
-                step={0.5}
-                min={0}
-                unit="×"
-              />
+                <NumberInput
+                  label="灵力消耗系数 (ManaCostFactor)"
+                  description="1.0 = 同级期望灵力 2%，启动时动态计算并美化取整"
+                  value={currentAbility.manaCostFactor}
+                  onChange={v => handleUpdate({ manaCostFactor: v })}
+                  step={0.5}
+                  min={0}
+                  unit="×"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           {/* 直接伤害与治疗卡片 */}
           <div className="p-5 bg-zinc-900/40 border border-zinc-800/80 rounded-2xl flex flex-col gap-4">

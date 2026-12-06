@@ -899,6 +899,7 @@ export const appZh = {
       slotInternal: '内功',
       slotSpell: '术法 {n}',
       manaCost: '{mana} 灵',
+      hpCostCorner: '{pct}% 血',
       editTriggersAria: '编辑{name}的触发条件，共 {count} 条',
       editTriggersTitle: '编辑触发条件',
       triggerConditionBtn: '条件{count}',

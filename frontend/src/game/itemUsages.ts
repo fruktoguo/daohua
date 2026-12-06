@@ -238,6 +238,9 @@ function rebuildUsageIndexIfNeeded(
   for (const building of safeBuildings) {
     if (!Array.isArray(building.materials) || building.materials.length === 0) continue
     const buildingName = resolveLocalizedEntityName(currentT, 'building', building.buildingId, building.name)
+    const effectKey = `game.building.${building.buildingId}.effect`
+    const translatedEffect = currentT(effectKey)
+    const localizedEffect = translatedEffect !== effectKey ? translatedEffect : (building.effect ?? '')
     for (const mat of building.materials) {
       if (!mat.itemId || mat.quantity <= 0) continue
       const list = nextBuildingMap.get(mat.itemId) ?? []
@@ -246,7 +249,7 @@ function rebuildUsageIndexIfNeeded(
         buildingName,
         group: building.group,
         requiredRealmLevel: building.requiredRealmLevel ?? 1,
-        effect: building.effect ?? '',
+        effect: localizedEffect,
         quantity: mat.quantity,
       })
       nextBuildingMap.set(mat.itemId, list)
@@ -331,6 +334,8 @@ export function resolveItemUsages(itemId: string): ItemUsagesResult {
   const isStorageBag = itemId.startsWith('item.storage-bag.')
   const isMonthlyCard = itemId === 'item.monthly-card'
   const isZhujiPill = itemId === 'item.zhuji-pill'
+  const isReverseFatePill = itemId === 'item.reverse-fate-pill'
+  const isZongmenLingpai = itemId === 'item.zongmen-lingpai'
   const isTome = itemId.startsWith('item.tome.')
   const isFragment = itemId.startsWith('item.fragment.')
 
@@ -389,6 +394,18 @@ export function resolveItemUsages(itemId: string): ItemUsagesResult {
         desc: t('game.itemUsages.zhujiPillGenjiDesc'),
       }
     )
+  } else if (isReverseFatePill) {
+    generals.push({
+      tag: t('game.itemUsages.tagPill'),
+      title: t('game.itemUsages.reverseFatePillTitle'),
+      desc: t('game.itemUsages.reverseFatePillDesc'),
+    })
+  } else if (isZongmenLingpai) {
+    generals.push({
+      tag: t('game.itemUsages.tagSocial'),
+      title: t('game.itemUsages.zongmenLingpaiTitle'),
+      desc: t('game.itemUsages.zongmenLingpaiDesc'),
+    })
   } else if (isTome) {
     generals.push({
       tag: t('game.itemUsages.tagManual'),
@@ -432,8 +449,10 @@ export function resolveItemUsages(itemId: string): ItemUsagesResult {
     } else if (
       (itemDef.cultivationMultiplier ?? 1) > 1
       || (itemDef.gatheringMultiplier ?? 1) > 1
+      || (itemDef.alchemyMultiplier ?? 1) > 1
       || (itemDef.techniqueSpeedRatio ?? 0) > 0
       || (itemDef.enhancementSuccessBonus ?? 0) > 0
+      || (itemDef.usableBars?.length ?? 0) > 0
     ) {
       generals.push({
         tag: t('game.itemUsages.tagConsumable'),

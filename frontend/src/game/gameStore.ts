@@ -471,6 +471,31 @@ function normalizeCombat(
     && prevCombat.presets.length === combat.presets.length
     && JSON.stringify(prevCombat.presets) === JSON.stringify(combat.presets)
   ) ? prevCombat.presets : combat.presets
+  if (
+    prevCombat
+    && prevCombat.staminaLevel === combat.staminaLevel
+    && prevCombat.meridiansLevel === combat.meridiansLevel
+    && prevCombat.attackLevel === combat.attackLevel
+    && prevCombat.boneLevel === combat.boneLevel
+    && prevCombat.agilityLevel === combat.agilityLevel
+    && prevCombat.consciousnessLevel === combat.consciousnessLevel
+    && prevCombat.staminaExp === combat.staminaExp
+    && prevCombat.meridiansExp === combat.meridiansExp
+    && prevCombat.attackExp === combat.attackExp
+    && prevCombat.boneExp === combat.boneExp
+    && prevCombat.agilityExp === combat.agilityExp
+    && prevCombat.consciousnessExp === combat.consciousnessExp
+    && equipment === prevCombat.equipment
+    && normalizedAbilitySlots === prevCombat.abilitySlots
+    && learnedAbilityIds === prevCombat.learnedAbilityIds
+    && abilityExperiences === prevCombat.abilityExperiences
+    && techniqueExperiences === prevCombat.techniqueExperiences
+    && abilityTriggers === prevCombat.abilityTriggers
+    && consumableTriggers === prevCombat.consumableTriggers
+    && presets === prevCombat.presets
+  ) {
+    return prevCombat
+  }
   return {
     ...combat,
     equipment,

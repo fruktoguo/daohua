@@ -2043,7 +2043,7 @@ const DEFAULT_ITEM_DEFINITIONS: Record<string, Partial<ItemDefinition>> = {
     subCategory: 'enhancementSupply',
     tier: 1,
     level: 1,
-    sellPrice: 150,
+    sellPrice: 44,
     isTradable: true,
     usableBars: ['enhancement'],
     durationSeconds: 300,

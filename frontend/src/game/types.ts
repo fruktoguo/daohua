@@ -1781,6 +1781,8 @@ export interface CombatAbilityDefinition {
   selfBuffs?: AbilityBuffSpec[] | null
   /** 吟唱引导期间每次被独立攻击行为选中时获得的战内 Buff（天罡断岳授予天罡） */
   channelingAttackedBuff?: AbilityBuffSpec | null
+  /** 吟唱引导期间每次被独立攻击行为选中时获得的战内 Buff 列表 */
+  channelingAttackedBuffs?: AbilityBuffSpec[] | null
   /** 施放结算完成后消耗的目标 Buff ID（天罡断岳消耗 buff.tiangang） */
   consumeBuffId?: string | null
   /** 消耗目标 Buff 每层提供的独立终伤加成比例（天罡断岳为 0.2） */

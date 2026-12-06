@@ -1047,8 +1047,8 @@ export function resolveProfiles(
   validateEnvironment(request.environment, catalog);
 
   const worldNode = catalog.worldNodes.get(request.nodeId);
-  if (!worldNode || worldNode.encounterIds.length === 0) {
-    throw new SimulatorValidationError('目标节点不存在或没有讨伐遭遇池。');
+  if (!worldNode) {
+    throw new SimulatorValidationError('目标节点不存在。');
   }
   const envNode = request.environment.nodes.find((n) => compareOrdinal(n.nodeId, request.nodeId) === 0);
   if (!envNode) {

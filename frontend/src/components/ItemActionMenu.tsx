@@ -5,6 +5,7 @@ import { resolveAssetName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
 import { findEquipmentInCatalog, findItemInCatalog } from '../game/ids'
 import { useMarketStore } from '../game/marketStore'
+import { useSocialStore } from '../game/socialStore'
 import type { CombatEquipmentDefinition, ItemDefinition } from '../game/types'
 import { getT } from '../i18n'
 import { useUiStore } from '../uiStore'
@@ -94,7 +95,11 @@ export function ItemActionMenuPopover({
     }
 
     const handleTrade = () => {
-      useUiStore.getState().setActiveTab('market')
+      const ui = useUiStore.getState()
+      ui.closeItemCodex()
+      ui.setSimulatorOpen(false)
+      useSocialStore.getState().closePlayerCard()
+      ui.setActiveTab('market')
       const market = useMarketStore.getState()
       market.setActiveTab('browse')
       market.setSelectedItemId(itemId)
@@ -108,7 +113,7 @@ export function ItemActionMenuPopover({
       <FloatingMenuGroup title={title}>
         {leadingItems}
         <FloatingMenuItem
-          label={t('itemMenu.codex')}
+          label={t('common.itemMenu.codex')}
           onClick={handleOpenCodex}
           tone="gold"
         />

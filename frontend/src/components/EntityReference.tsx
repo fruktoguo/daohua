@@ -552,7 +552,9 @@ function resolveBuffCard(
     const selfSpecs = ability.selfBuffs && ability.selfBuffs.length > 0
       ? ability.selfBuffs
       : ability.selfBuff ? [ability.selfBuff] : []
-    const channelingSpecs = ability.channelingAttackedBuff ? [ability.channelingAttackedBuff] : []
+    const channelingSpecs = ability.channelingAttackedBuffs && ability.channelingAttackedBuffs.length > 0
+      ? ability.channelingAttackedBuffs
+      : ability.channelingAttackedBuff ? [ability.channelingAttackedBuff] : []
     const seenBuffIds = new Set<string>()
     const specs = [...primarySpecs, ...onHitSpecs, ...selfSpecs, ...channelingSpecs].filter((spec, index) => {
       const key = spec.buffId || `__idx_${index}`

@@ -22,7 +22,7 @@ internal static class JsonRead
     public static double Number(JsonElement value, string key, double fallback = 0)
     {
         var number = value.ValueKind == JsonValueKind.Object && value.TryGetProperty(key, out var property)
-            && property.TryGetDouble(out var parsed) ? parsed : fallback;
+            && property.ValueKind == JsonValueKind.Number && property.TryGetDouble(out var parsed) ? parsed : fallback;
         if (!double.IsFinite(number))
             throw new DomainException(DomainErrorCode.InvalidArgument, $"字段 {key} 必须为有限数值。");
         return number;
@@ -31,7 +31,7 @@ internal static class JsonRead
     /// <summary>读取整数字段；缺失或不可解析回退默认值。</summary>
     public static int Integer(JsonElement value, string key, int fallback = 0)
         => value.ValueKind == JsonValueKind.Object && value.TryGetProperty(key, out var property)
-            && property.TryGetInt32(out var parsed) ? parsed : fallback;
+            && property.ValueKind == JsonValueKind.Number && property.TryGetInt32(out var parsed) ? parsed : fallback;
 
     /// <summary>读取布尔字段；缺失或类型不符回退默认值。</summary>
     public static bool Boolean(JsonElement value, string key, bool fallback = false)

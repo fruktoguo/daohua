@@ -359,14 +359,18 @@ public sealed class PostgresRedeemRepository(
 
                 return new RedeemCodeResponseDto(batchId, title, normalizedCode, rewards);
             }
-            catch (PostgresException ex) when (ex.SqlState is "40001" or "40P01" && attempt < SerializableRetryAttempts && unknown is null && !ct.IsCancellationRequested)
+            catch (PostgresException ex) when (ex.SqlState is "40001" or "40P01" && attempt < SerializableRetryAttempts && !ct.IsCancellationRequested)
             {
                 var jitter = TimeSpan.FromMilliseconds(Random.Shared.Next(0, 25));
                 await Task.Delay(SerializableRetryBackoff[attempt - 1] + jitter, ct).ConfigureAwait(false);
             }
-            catch (PostgresException ex) when (ex.SqlState == "23505" && unknown is null)
+            catch (PostgresException ex) when (ex.SqlState == "23505")
             {
                 throw new RedeemOperationException(RedeemOperationFailure.AlreadyClaimedBatch, "你已领取过该礼包，不可重复兑换。");
+            }
+            catch (RedeemOperationException)
+            {
+                throw;
             }
             catch (EconomyCommitOutcomeUnknownException ex) when (unknown is null)
             {

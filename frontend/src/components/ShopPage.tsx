@@ -59,7 +59,7 @@ const ShopItemSlot = memo(function ShopItemSlot({
         <FloatingMenuItem
           disabled={soldOut}
           hint={soldOut ? t('shop.soldOut') : `${formatNumber(offer.unitPrice)} ${t('shop.meritUnit')}`}
-          label={t('itemMenu.buy')}
+          label={t('common.itemMenu.buy')}
           onClick={() => onSelect(offer)}
           tone="jade"
         />

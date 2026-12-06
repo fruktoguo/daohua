@@ -238,15 +238,51 @@ export function validateAbility(ability: AbilityJson): void {
     throw new SimulatorValidationError('功法类别（discipline）必须为 internal 或 spell。');
   }
   if (discipline === 'internal') {
+    if (ability.manaCost !== undefined || ability.manaCostFactor !== undefined) {
+      throw new SimulatorValidationError('内功心法不得配置 manaCost 或 manaCostFactor。');
+    }
     if (
       ability.rootExpEfficiencyPerLevel !== undefined &&
       (typeof ability.rootExpEfficiencyPerLevel !== 'number' ||
+        !Number.isFinite(ability.rootExpEfficiencyPerLevel) ||
         ability.rootExpEfficiencyPerLevel < 0)
     ) {
       throw new SimulatorValidationError('内功参悟效率必须为非负数。');
     }
+    if (ability.rootExpMultipliers !== undefined) {
+      if (!ability.rootExpMultipliers || typeof ability.rootExpMultipliers !== 'object' || Array.isArray(ability.rootExpMultipliers)) {
+        throw new SimulatorValidationError('内功六维乘率必须为对象。');
+      }
+      const validRoots = new Set(['stamina', 'meridians', 'attack', 'bone', 'agility', 'consciousness']);
+      for (const [k, v] of Object.entries(ability.rootExpMultipliers)) {
+        if (!validRoots.has(k.toLowerCase())) {
+          throw new SimulatorValidationError(`内功六维乘率维度无效: ${k}`);
+        }
+        if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) {
+          throw new SimulatorValidationError(`内功维度 ${k} 乘率必须为非负数。`);
+        }
+      }
+    }
     if (ability.cultivationExpBonusPoints !== undefined && !Number.isFinite(ability.cultivationExpBonusPoints)) {
       throw new SimulatorValidationError('内功修为增减点必须为有限数值。');
+    }
+    if (
+      ability.passiveEfficiencyPerLevel !== undefined &&
+      (typeof ability.passiveEfficiencyPerLevel !== 'number' ||
+        !Number.isFinite(ability.passiveEfficiencyPerLevel) ||
+        ability.passiveEfficiencyPerLevel < 0)
+    ) {
+      throw new SimulatorValidationError('内功被动面板成长效率必须为非负有限数。');
+    }
+    if (ability.passive !== undefined) {
+      if (!ability.passive || typeof ability.passive !== 'object' || Array.isArray(ability.passive)) {
+        throw new SimulatorValidationError('内功被动面板加成必须为对象。');
+      }
+      for (const [, v] of Object.entries(ability.passive)) {
+        if (v !== undefined && (typeof v !== 'number' || !Number.isFinite(v))) {
+          throw new SimulatorValidationError('内功被动面板加成数值必须为有限数。');
+        }
+      }
     }
     return;
   }
@@ -292,32 +328,61 @@ export function validateAbility(ability: AbilityJson): void {
     'channelingAttackedBuff',
     'channelingAttackedBuffs',
   );
+  const consumeExtraDamage =
+    typeof ability.consumeBuffExtraDamagePerStack === 'number'
+      ? ability.consumeBuffExtraDamagePerStack
+      : 0;
   const hasEffect =
-    ratio + flat + maxHpDamageRatio + shieldDamageRatio > 0 ||
+    ratio + flat > 0 ||
     healing ||
-    (!supportive && (ranhunBase > 0 || ranhunRatio > 0 || onHitBuffElements.length > 0)) ||
+    (!supportive && (maxHpDamageRatio > 0 || shieldDamageRatio > 0 || ranhunBase > 0 || ranhunRatio > 0 || onHitBuffElements.length > 0)) ||
     (supportive && (threatGain > 0 || threatPoints > 0 || shieldMaxHpRatio > 0 || buffElements.length > 0));
+  const invalidManaCost =
+    ability.manaCost !== undefined &&
+    (typeof ability.manaCost !== 'number' || !Number.isFinite(ability.manaCost) || ability.manaCost < 0);
+  const invalidManaCostFactor =
+    ability.manaCostFactor !== undefined &&
+    (typeof ability.manaCostFactor !== 'number' || !Number.isFinite(ability.manaCostFactor) || ability.manaCostFactor < 0);
   const manaCost = typeof ability.manaCost === 'number' ? ability.manaCost : 0;
   const manaCostFactor = typeof ability.manaCostFactor === 'number' ? ability.manaCostFactor : 0;
   if (
+    !Number.isFinite(ratio) ||
     ratio < 0 ||
+    !Number.isFinite(flat) ||
     flat < 0 ||
+    !Number.isFinite(maxHpDamageRatio) ||
     maxHpDamageRatio < 0 ||
+    !Number.isFinite(shieldDamageRatio) ||
     shieldDamageRatio < 0 ||
+    !Number.isFinite(shieldMaxHpRatio) ||
     shieldMaxHpRatio < 0 ||
+    !Number.isFinite(hpCostRatio) ||
     hpCostRatio < 0 ||
     hpCostRatio >= 1 ||
+    !Number.isFinite(ranhunBase) ||
     ranhunBase < 0 ||
+    !Number.isFinite(ranhunRatio) ||
     ranhunRatio < 0 ||
+    !Number.isFinite(consumeExtraDamage) ||
+    consumeExtraDamage < 0 ||
     !hasEffect ||
+    !Number.isFinite(cast) ||
     cast < 0 ||
+    !Number.isFinite(cooldown) ||
     cooldown < 0 ||
     cast + cooldown <= 0 ||
+    invalidManaCost ||
+    invalidManaCostFactor ||
     manaCost < 0 ||
     !Number.isFinite(manaCostFactor) ||
     manaCostFactor < 0
   ) {
     throw new SimulatorValidationError('技能未配置可执行效果或有效施放周期。');
+  }
+  const validHealTargets = new Set(['self', 'lowestHitpointsAlly', 'allAllies']);
+  const validOffensiveTargets = new Set(['self', 'lowestHitpointsAlly', 'allAllies', 'targetEnemy', 'allEnemies']);
+  if (target !== null && !(healing ? validHealTargets.has(target) : validOffensiveTargets.has(target))) {
+    throw new SimulatorValidationError('技能目标类型无效。');
   }
   if (ability.category !== 'physical' && ability.category !== 'spell') {
     throw new SimulatorValidationError('技能伤害类别或五行属性无效。');
@@ -456,6 +521,15 @@ export function validateMember(
   }
   if (profile.realmLevel < 1) {
     throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员境界无效。`);
+  }
+  if (
+    profile.genjiPoints !== undefined &&
+    (typeof profile.genjiPoints !== 'number' ||
+      !Number.isFinite(profile.genjiPoints) ||
+      profile.genjiPoints < 0 ||
+      Math.floor(profile.genjiPoints) !== profile.genjiPoints)
+  ) {
+    throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员根基点数无效。`);
   }
   if (
     !profile.coreAttributes ||

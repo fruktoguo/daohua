@@ -278,7 +278,11 @@ export function createAbilityBuffAsideCards(
     : ability.selfBuff
     ? [ability.selfBuff]
     : []
-  const channelingSpecs = ability.channelingAttackedBuff ? [ability.channelingAttackedBuff] : []
+  const channelingSpecs = ability.channelingAttackedBuffs && ability.channelingAttackedBuffs.length > 0
+    ? ability.channelingAttackedBuffs
+    : ability.channelingAttackedBuff
+      ? [ability.channelingAttackedBuff]
+      : []
   const mergedSpecs = [...primarySpecs, ...onHitSpecs, ...selfSpecs, ...channelingSpecs]
   const seenBuffIds = new Set<string>()
   const buffSpecs = mergedSpecs.filter((spec, index) => {

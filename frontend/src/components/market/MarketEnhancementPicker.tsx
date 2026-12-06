@@ -77,7 +77,7 @@ const MarketEnhancementRow = memo(function MarketEnhancementRow({
           itemId={instrument.itemId}
           leadingItems={
             <FloatingMenuItem
-              label={t('itemMenu.viewMarketBook')}
+              label={t('common.itemMenu.viewMarketBook')}
               onClick={() => onViewBook(level)}
               tone="jade"
             />

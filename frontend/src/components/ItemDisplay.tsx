@@ -2794,6 +2794,7 @@ export function ItemReference({
   label,
   valueContent,
   className = '',
+  disableActionMenu = false,
 }: {
   /** 物品唯一 ID */
   itemId: string
@@ -2807,6 +2808,8 @@ export function ItemReference({
   valueContent?: ReactNode
   /** 额外样式类名 */
   className?: string
+  /** 禁用点击弹出上下文交互菜单（用于聊天输入框预览微件等场景） */
+  disableActionMenu?: boolean
 }): React.JSX.Element {
   const t = useT()
   const metadata = resolveItemMetadata(itemId, t) ?? fallbackMetadata(itemId)
@@ -2825,6 +2828,7 @@ export function ItemReference({
         amount={amount}
         className={`item-reference-compound pill-tone--${tone}${isMaxEnhanced ? ' is-max-enhanced' : ''} ${className}`.trim()}
         definition={definition}
+        disableActionMenu={disableActionMenu}
         enhancementLevel={lvl}
         equipmentDefinition={equipmentDef}
         itemId={itemId}
@@ -2846,6 +2850,7 @@ export function ItemReference({
       amount={amount}
       className={`item-reference pill-tone--${tone}${isMaxEnhanced ? ' is-max-enhanced' : ''} ${className}`.trim()}
       definition={definition}
+      disableActionMenu={disableActionMenu}
       enhancementLevel={lvl}
       equipmentDefinition={equipmentDef}
       itemId={itemId}

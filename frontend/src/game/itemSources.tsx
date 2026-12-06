@@ -2,6 +2,7 @@ import React from 'react'
 import { getT, type TFunction } from '../i18n'
 import { resolveAssetName, resolveLocalizedEntityName } from './entityNames'
 import { useGameStore } from './gameStore'
+import { resolveActionLevel } from './ids'
 import type {
   ActionDefinition,
   CombatantDefinition,
@@ -156,6 +157,8 @@ const STATIC_PACK_RULES: readonly StaticPackRule[] = [
 let cachedEncountersRef: readonly CombatEncounterDefinition[] | null = null
 let cachedActionsRef: readonly ActionDefinition[] | null = null
 let cachedDungeonsRef: readonly DungeonDefinition[] | null = null
+let cachedItemsRef: readonly ItemDefinition[] | null = null
+let cachedEquipmentRef: readonly CombatEquipmentDefinition[] | null = null
 let cachedT: TFunction | null = null
 
 let monsterDropsIndex: Map<string, ItemMonsterSource[]> = new Map()
@@ -222,14 +225,20 @@ function extractAllMonsters(encounters: readonly CombatEncounterDefinition[]): A
 function rebuildIndexIfNeeded(
   encounters: readonly CombatEncounterDefinition[],
   actions: readonly ActionDefinition[],
-  dungeons: readonly DungeonDefinition[] = []
+  dungeons: readonly DungeonDefinition[] = [],
+  items: readonly ItemDefinition[] = [],
+  equipment: readonly CombatEquipmentDefinition[] = []
 ): void {
   const safeDungeons = Array.isArray(dungeons) ? dungeons : []
+  const safeItems = Array.isArray(items) ? items : []
+  const safeEquipment = Array.isArray(equipment) ? equipment : []
   const currentT = getT()
   if (
     encounters === cachedEncountersRef
     && actions === cachedActionsRef
     && safeDungeons === cachedDungeonsRef
+    && safeItems === cachedItemsRef
+    && safeEquipment === cachedEquipmentRef
     && currentT === cachedT
   ) {
     return
@@ -247,11 +256,10 @@ function rebuildIndexIfNeeded(
 
     for (const drop of monster.drops) {
       if (!drop.itemId) continue
-      const t = getT()
       const existing = nextMonsterMap.get(drop.itemId) ?? []
       existing.push({
         enemyId: monster.enemyId,
-        enemyName: resolveLocalizedEntityName(t, 'enemy', monster.enemyId, monster.name),
+        enemyName: resolveLocalizedEntityName(currentT, 'enemy', monster.enemyId, monster.name),
         rank: monster.rank,
         tier: monster.tier,
         level: monster.level,
@@ -304,10 +312,10 @@ function rebuildIndexIfNeeded(
 
       const entry: ItemActionSource = {
         actionId: action.id,
-        actionName: resolveLocalizedEntityName(getT(), 'action', action.id, action.name),
+        actionName: resolveLocalizedEntityName(currentT, 'action', action.id, action.name),
         category: isCrafting ? 'crafting' : 'gathering',
         technique: action.technique,
-        level: action.level,
+        level: action.level ?? resolveActionLevel(action, safeItems, safeEquipment, encounters),
         amount: y.amount,
         inputs: inputList && inputList.length > 0 ? inputList : undefined,
         durationSeconds: action.durationSeconds,
@@ -341,7 +349,7 @@ function rebuildIndexIfNeeded(
       const existing = nextDungeonMap.get(loot.itemId) ?? []
       existing.push({
         dungeonId: dungeon.dungeonId,
-        dungeonName: resolveLocalizedEntityName(getT(), 'dungeon', dungeon.dungeonId, dungeon.name),
+        dungeonName: resolveLocalizedEntityName(currentT, 'dungeon', dungeon.dungeonId, dungeon.name),
         kind: loot.kind,
         minQuantity: loot.minQuantity,
         maxQuantity: loot.maxQuantity,
@@ -359,6 +367,8 @@ function rebuildIndexIfNeeded(
   cachedEncountersRef = encounters
   cachedActionsRef = actions
   cachedDungeonsRef = safeDungeons
+  cachedItemsRef = safeItems
+  cachedEquipmentRef = safeEquipment
   cachedT = currentT
 }
 
@@ -378,7 +388,7 @@ export function resolveItemSources(
   options?: ResolveItemSourcesOptions
 ): ItemSourcesResult {
   const store = useGameStore.getState()
-  rebuildIndexIfNeeded(store.encounters, store.actions, store.dungeons ?? [])
+  rebuildIndexIfNeeded(store.encounters, store.actions, store.dungeons ?? [], store.items ?? [], store.equipment ?? [])
 
   const isSpiritStone =
     itemId === 'currency.spirit-stone' ||
@@ -388,6 +398,8 @@ export function resolveItemSources(
   const isGongde = itemId === 'item.gongde' || itemId === 'gongde'
   const isGongdeBound = itemId === 'item.gongde-bound'
   const isStorageBagItem = itemId.startsWith('item.storage-bag.')
+  const isAwakeningStone = itemId === 'item.awakening-stone'
+  const isMonthlyCard = itemId === 'item.monthly-card'
 
   const rawMonsters = monsterDropsIndex.get(itemId) ?? []
   const dungeons = dungeonLootIndex.get(itemId) ?? []
@@ -461,6 +473,18 @@ export function resolveItemSources(
       tag: t('game.itemSources.tagMonster'),
       title: t('game.itemSources.storageBagMonsterTitle'),
       desc: t('game.itemSources.storageBagMonsterDesc'),
+    })
+  } else if (isAwakeningStone) {
+    generals.push({
+      tag: t('game.itemSources.tagShop'),
+      title: t('game.itemSources.awakeningStoneShopTitle'),
+      desc: t('game.itemSources.awakeningStoneShopDesc'),
+    })
+  } else if (isMonthlyCard) {
+    generals.push({
+      tag: t('game.itemSources.tagRedeem'),
+      title: t('game.itemSources.monthlyCardRedeemTitle'),
+      desc: t('game.itemSources.monthlyCardRedeemDesc'),
     })
   }
 

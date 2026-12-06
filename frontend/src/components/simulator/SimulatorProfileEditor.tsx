@@ -13,7 +13,7 @@ import {
   getRootCumulativeExpForLevel,
   getRootPointsForExp,
 } from '../../game/combatConstants'
-import { describeAbility, describeCombatTrigger, formatNumber } from '../../game/format'
+import { describeAbility, describeCombatTrigger, formatAbilityCornerCost, formatNumber } from '../../game/format'
 import { localeParens, resolveAssetName, resolveLocalizedEntityName } from '../../game/entityNames'
 import { resolveCatalogItemMetadata, resolveItemCategoryLabel } from '../../game/ids'
 import { resolveItemIconUrl } from '../../game/itemIcons'
@@ -773,6 +773,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                             itemId={primary.itemId}
                             className="equipment-slot-anchor"
                             definition={itemDef}
+                            disableActionMenu
                             equipmentDefinition={eqDef}
                             enhancementLevel={primary.enhancementLevel}
                             metadata={displayMeta}
@@ -981,6 +982,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                         <ItemTooltipTarget
                           className="combat-ability-slot-shell"
                           definition={talismanDef}
+                          disableActionMenu
                           fitAnchorSide
                           itemId={talismanId}
                           metadata={displayMeta}
@@ -1032,7 +1034,7 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                     ? t('app.combatPanel.chooseInternal')
                     : t('app.combatPanel.chooseSpell')
                   const slotAriaLabel = ability
-                    ? t('app.combatPanel.currentAbilityAria', { name: ability.name })
+                    ? t('app.combatPanel.currentAbilityAria', { name: resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name) })
                     : isInternal
                       ? t('app.combatPanel.chooseInternalSlotAria')
                       : t('app.combatPanel.chooseSpellSlotAria', { slot: i })
@@ -1059,11 +1061,12 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
                         <span className="item-tile combat-ability-cell" data-rarity={isInternal ? 'emperor' : 'mystic'}>
                           <span className="item-type-ribbon" aria-hidden="true"><span>{ribbonLabel}</span></span>
                           {abilityIconUrl
-                            ? <img alt={ability.name} className="item-tile-icon" decoding="async" draggable={false} src={abilityIconUrl} />
-                            : <strong className="item-tile-name">{ability.name}</strong>}
-                          <span className="item-corner item-corner--bottom-right">
-                            {t('app.combatPanel.manaCost', { mana: Math.round(ability.manaCost ?? 0) })}
-                          </span>
+                            ? <img alt={resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)} className="item-tile-icon" decoding="async" draggable={false} src={abilityIconUrl} />
+                            : <strong className="item-tile-name">{resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)}</strong>}
+                          {(() => {
+                            const cornerCost = formatAbilityCornerCost(ability, t)
+                            return cornerCost !== null ? <span className="item-corner item-corner--bottom-right">{cornerCost}</span> : null
+                          })()}
                           <span aria-hidden="true" className="item-tile-glow" />
                         </span>
                       ) : (

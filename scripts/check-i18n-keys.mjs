@@ -510,6 +510,85 @@ const csvPath = join(FE, 'public/locales/template.csv')
   }
 }
 
+// 8b) 外语 CSV 完整性与 RFC4180 列数/占位符/字典序门禁（防止裸逗号截断、漏译或陈旧键漂移）
+const enCsvPath = join(FE, 'public/locales/en-US.csv')
+{
+  const raw = readFileSync(enCsvPath, 'utf8')
+  if (raw.charCodeAt(0) === 0xfeff) failures.push('en-US.csv 带 BOM，会导致首行表头解析偏移')
+  const rows = []
+  let field = ''
+  let record = []
+  let inQuotes = false
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]
+    if (inQuotes) {
+      if (ch === '"') {
+        if (raw[i + 1] === '"') { field += '"'; i++ } else inQuotes = false
+      } else field += ch
+    } else if (ch === '"') {
+      inQuotes = true
+    } else if (ch === ',') {
+      record.push(field); field = ''
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && raw[i + 1] === '\n') i++
+      if (record.length > 0 || field.length > 0) { record.push(field); rows.push(record) }
+      record = []; field = ''
+    } else field += ch
+  }
+  if (record.length > 0 || field.length > 0) { record.push(field); rows.push(record) }
+
+  const extractPlaceholders = text => {
+    const set = new Set()
+    for (const m of String(text ?? '').matchAll(/\{([a-zA-Z0-9_]+)\}/g)) set.add(m[1])
+    return [...set].sort().join(',')
+  }
+
+  const enKeys = new Map()
+  let prevKey = ''
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i]
+    if (row.length !== 3) {
+      failures.push(`en-US.csv 第 ${i + 1} 行列数为 ${row.length}（应为 3 列，疑似含未加双引号的英文逗号）：${row[0] ?? '<empty>'}`)
+      continue
+    }
+    const [key, zhSource, translation] = row
+    if (!key) {
+      failures.push(`en-US.csv 第 ${i + 1} 行存在空 key`)
+      continue
+    }
+    if (prevKey && prevKey > key) {
+      failures.push(`en-US.csv 字典序倒置：${prevKey} > ${key}`)
+    }
+    prevKey = key
+    if (enKeys.has(key)) failures.push(`en-US.csv 重复键 ${key}`)
+    enKeys.set(key, { zhSource, translation })
+  }
+  for (const key of enKeys.keys()) {
+    if (!dictKeys.has(key)) failures.push(`en-US.csv 含词典不存在的陈旧键 ${key}`)
+  }
+  for (const key of dictKeys) {
+    if (!enKeys.has(key)) {
+      failures.push(`词典键 ${key} 未同步翻译进 en-US.csv`)
+      continue
+    }
+    const dictValue = lookupLabel(key)
+    const entry = enKeys.get(key)
+    if (dictValue !== undefined && entry) {
+      if (dictValue.trim().length > 0 && (!entry.translation || !entry.translation.trim())) {
+        failures.push(`en-US.csv 键 ${key} 缺少英文译文`)
+      }
+      if (entry.zhSource !== dictValue) {
+        failures.push(`en-US.csv 的 ${key} zh_source 与词典不一致`)
+      }
+      const zhPh = extractPlaceholders(dictValue)
+      const enPh = extractPlaceholders(entry.translation)
+      if (zhPh !== enPh) {
+        failures.push(`en-US.csv 的 ${key} 占位符不匹配（zh: {${zhPh}} vs en: {${enPh}}）`)
+      }
+    }
+  }
+}
+
 // 9) 结论
 if (failures.length === 0) {
   console.log(

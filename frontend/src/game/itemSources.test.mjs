@@ -40,7 +40,7 @@ await build({
                 return curr;
               }
               export const hasTranslation = () => true;
-              export const getT = () => (key, params) => {
+              const stableT = (key, params) => {
                 const parts = key.split('.');
                 const template = getByPath(zhCN, parts);
                 if (typeof template !== 'string') return key;
@@ -49,6 +49,7 @@ await build({
                   return params[paramKey] !== undefined ? String(params[paramKey]) : '{' + paramKey + '}';
                 });
               };
+              export const getT = () => stableT;
               export const useT = getT;
             `,
             loader: 'js',
@@ -186,7 +187,6 @@ test('resolveItemSources: 制造配方与生活技艺产出正确归类反查', 
         name: '锻造 青锋剑',
         type: 'alchemy',
         technique: 'forging',
-        level: 1,
         durationSeconds: 15,
         yields: [
           { kind: 'item', id: 'equipment.qingfeng-sword', amount: 1, per: 'repeat' },
@@ -205,12 +205,16 @@ test('resolveItemSources: 制造配方与生活技艺产出正确归类反查', 
       },
     ],
     items: [],
+    equipment: [
+      { equipmentId: 'equipment.qingfeng-sword', name: '青锋剑', slot: 'weapon', level: 12, tier: 2 },
+    ],
   })
 
   const swordSources = resolveItemSources('equipment.qingfeng-sword')
   assert.equal(swordSources.crafting.length, 1)
   assert.equal(swordSources.crafting[0].actionId, 'forge.qingfeng-sword')
   assert.equal(swordSources.crafting[0].category, 'crafting')
+  assert.equal(swordSources.crafting[0].level, 12, '省略显式 action.level 的锻造配方应自动从产物等级推导需求等级')
   assert.equal(swordSources.gatherings.length, 0)
 
   const herbSources = resolveItemSources('item.ningxue-grass')
@@ -259,6 +263,11 @@ test('resolveItemSources: 通用货币（灵石、功德）特殊概括处理，
   assert.ok(awakeningResult.packs.length >= 1, '觉醒石应查出破损储物袋开启渠道')
   assert.equal(awakeningResult.packs[0].packItemId, 'item.storage-bag.broken')
   assert.equal(awakeningResult.packs[0].chanceText, '0.1%')
+  assert.ok(awakeningResult.generals.some(g => g.title.includes('商店')), '觉醒石应包含系统商店功德兑换来源')
+
+  // 5. 太初月令具备礼包/商店/坊市获取说明
+  const mcResult = resolveItemSources('item.monthly-card')
+  assert.ok(mcResult.generals.length >= 1, '太初月令应具备通用获取途径说明')
 
   // 4. 破损的储物袋概括为「所有妖兽均有掉落」，不逐只列举妖兽
   const bagResult = resolveItemSources('item.storage-bag.broken')

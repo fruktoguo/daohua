@@ -195,7 +195,7 @@ const MarketBrowseCardItem = memo(function MarketBrowseCardItem({
       itemId={item.itemId}
       leadingItems={
         <FloatingMenuItem
-          label={t('itemMenu.viewMarketBook')}
+          label={t('common.itemMenu.viewMarketBook')}
           onClick={handleSelect}
           tone="jade"
         />

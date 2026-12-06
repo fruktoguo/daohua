@@ -1,5 +1,5 @@
 import '../styles/item-codex-modal.css'
-import { memo, useId, useMemo } from 'react'
+import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef } from 'react'
 import { buildItemChatMarkup } from '../game/chatMarkup'
 import { shareToChat } from '../game/chatShare'
 import { getDungeonDifficultyMeta } from '../game/dungeonRules'
@@ -9,6 +9,7 @@ import { useGameStore } from '../game/gameStore'
 import {
   findEquipmentInCatalog,
   findItemInCatalog,
+  parseEnhancementVariant,
   resolveCatalogItemMetadata,
   resolveItemCategoryLabel,
   resolveItemSubCategory,
@@ -21,8 +22,9 @@ import {
 } from '../game/itemSources'
 import { resolveItemUsages, type ItemCraftingUsage } from '../game/itemUsages'
 import { useMarketStore } from '../game/marketStore'
+import { useSocialStore } from '../game/socialStore'
 import { useT, type TFunction } from '../i18n'
-import { useUiStore, type ItemCodexTab } from '../uiStore'
+import { useUiStore, type ItemCodexTab, type ItemCodexTarget } from '../uiStore'
 import { Icon } from './Icon'
 import { ItemIcon, ItemTile, ItemTooltipTarget, rarityToTone } from './ItemDisplay'
 import { Modal } from './Modal'
@@ -55,26 +57,45 @@ function resolveBuildingGroupLabel(group: string, t: TFunction): string {
  * 关联成品、原料、受护装备与储物袋均支持悬停预览并点击链式跳转。
  */
 export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element | null {
+  const target = useUiStore(state => state.itemCodexTarget)
+  if (!target) return null
+  return <ItemCodexModalBody target={target} />
+})
+
+const ItemCodexModalBody = memo(function ItemCodexModalBody({
+  target,
+}: {
+  target: ItemCodexTarget
+}): React.JSX.Element | null {
   const t = useT()
   const titleId = useId()
-  const target = useUiStore(state => state.itemCodexTarget)
+  const mainRef = useRef<HTMLElement>(null)
   const historyLength = useUiStore(state => state.itemCodexHistory.length)
   const openItemCodex = useUiStore(state => state.openItemCodex)
   const setItemCodexTab = useUiStore(state => state.setItemCodexTab)
   const goBackItemCodex = useUiStore(state => state.goBackItemCodex)
   const closeItemCodex = useUiStore(state => state.closeItemCodex)
 
-  // 订阅目录与背包，确保热更新或切换语言后即时刷新
+  const itemId = target.itemId
+  const enhancementLevel = target.enhancementLevel ?? 0
+
+  // 仅在弹窗打开时订阅目录与目标物品标量库存，彻底切断无关物品掉落对关闭态/打开态的整树重绘
   const items = useGameStore(state => state.items)
   const equipment = useGameStore(state => state.equipment)
   const actions = useGameStore(state => state.actions)
   const encounters = useGameStore(state => state.encounters)
   const dungeons = useGameStore(state => state.dungeons)
   const buildings = useGameStore(state => state.buildings)
-  const inventory = useGameStore(state => state.inventory)
-
-  const itemId = target?.itemId ?? ''
-  const enhancementLevel = target?.enhancementLevel ?? 0
+  const heldAmount = useGameStore(useCallback(state => {
+    if (!itemId) return 0
+    let total = 0
+    for (const entry of state.inventory) {
+      if (entry.itemId !== itemId) continue
+      if (enhancementLevel > 0 && parseEnhancementVariant(entry.variant) !== enhancementLevel) continue
+      total += entry.amount
+    }
+    return total
+  }, [itemId, enhancementLevel]))
 
   const itemDef = useMemo(
     () => (itemId ? findItemInCatalog(items, itemId) : undefined),
@@ -96,20 +117,11 @@ export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element 
     [itemId, itemDef, eqDef, t]
   )
 
-  const heldAmount = useMemo(() => {
-    if (!itemId) return 0
-    let total = 0
-    for (const entry of inventory) {
-      if (entry.itemId === itemId) total += entry.amount
-    }
-    return total
-  }, [inventory, itemId])
-
   const sources = useMemo(
     () => (itemId ? resolveItemSources(itemId, { unlimited: true }) : null),
     // 依赖目录引用与 t，确保目录就绪或语言切换时重新计算
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [itemId, encounters, actions, dungeons, items, t]
+    [itemId, encounters, actions, dungeons, items, equipment, t]
   )
 
   const usages = useMemo(
@@ -118,22 +130,26 @@ export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element 
     [itemId, actions, buildings, equipment, items, encounters, t]
   )
 
-  if (!target || !metadata || !sources || !usages) {
-    return null
-  }
-
   const sourcesCount =
-    sources.generals.length
-    + sources.monsters.length
-    + sources.dungeons.length
-    + sources.crafting.length
-    + sources.gatherings.length
-    + sources.packs.length
-  const usagesCount = usages.totalCount
+    (sources?.generals.length ?? 0)
+    + (sources?.monsters.length ?? 0)
+    + (sources?.dungeons.length ?? 0)
+    + (sources?.crafting.length ?? 0)
+    + (sources?.gatherings.length ?? 0)
+    + (sources?.packs.length ?? 0)
+  const usagesCount = usages?.totalCount ?? 0
 
   // 未显式指定页签时：有来源默认展示来源，无来源但有用途时自动切至用途
   const activeTab: ItemCodexTab = target.tab
     ?? (sourcesCount === 0 && usagesCount > 0 ? 'usages' : 'sources')
+
+  useLayoutEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = 0
+  }, [itemId, enhancementLevel, activeTab])
+
+  if (!metadata || !sources || !usages) {
+    return null
+  }
 
   const displayTitle = enhancementLevel > 0 ? `${metadata.label} +${enhancementLevel}` : metadata.label
   const subCategoryLabel = resolveItemCategoryLabel(
@@ -149,7 +165,10 @@ export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element 
 
   const handleGoMarket = () => {
     closeItemCodex()
-    useUiStore.getState().setActiveTab('market')
+    const ui = useUiStore.getState()
+    ui.setSimulatorOpen(false)
+    useSocialStore.getState().closePlayerCard()
+    ui.setActiveTab('market')
     const market = useMarketStore.getState()
     market.setActiveTab('browse')
     market.setSelectedItemId(itemId)
@@ -229,7 +248,7 @@ export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element 
                 onClick={goBackItemCodex}
                 type="button"
               >
-                {t('itemCodex.back')}
+                {t('common.itemCodex.back')}
               </button>
             )}
             {tradable && (
@@ -238,7 +257,7 @@ export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element 
                 onClick={handleGoMarket}
                 type="button"
               >
-                {t('itemCodex.goMarket')}
+                {t('common.itemCodex.goMarket')}
               </button>
             )}
             <button
@@ -247,21 +266,21 @@ export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element 
               type="button"
             >
               <Icon name="chat" size={13} />
-              {t('itemCodex.share')}
+              {t('common.itemCodex.share')}
             </button>
           </div>
         </header>
 
         {/* 主体：左侧切换「来源 / 用途」+ 右侧详情 */}
         <div className="item-codex-body">
-          <nav aria-label={t('itemCodex.navAria')} className="item-codex-sidebar">
+          <nav aria-label={t('common.itemCodex.navAria')} className="item-codex-sidebar">
             <button
               aria-pressed={activeTab === 'sources'}
               className={`item-codex-nav-btn${activeTab === 'sources' ? ' is-active' : ''}`}
               onClick={() => setItemCodexTab('sources')}
               type="button"
             >
-              <span>{t('itemCodex.tabSources')}</span>
+              <span>{t('common.itemCodex.tabSources')}</span>
               <span className="item-codex-nav-count">{sourcesCount}</span>
             </button>
             <button
@@ -270,15 +289,15 @@ export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element 
               onClick={() => setItemCodexTab('usages')}
               type="button"
             >
-              <span>{t('itemCodex.tabUsages')}</span>
+              <span>{t('common.itemCodex.tabUsages')}</span>
               <span className="item-codex-nav-count">{usagesCount}</span>
             </button>
           </nav>
 
-          <main className="item-codex-main">
+          <main className="item-codex-main" ref={mainRef}>
             {activeTab === 'sources' ? (
               sourcesCount === 0 ? (
-                <div className="item-codex-empty">{t('itemCodex.emptySources')}</div>
+                <div className="item-codex-empty">{t('common.itemCodex.emptySources')}</div>
               ) : (
                 <>
                   {/* 1. 通用获取途径 */}
@@ -411,7 +430,7 @@ export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element 
                               </div>
                               <div className="item-codex-row-right">
                                 <span className="item-codex-amount">
-                                  {t('itemCodex.yieldAmount', { amount: formatNumber(c.amount || 1, { showDecimals: false }) })}
+                                  {t('common.itemCodex.yieldAmount', { amount: formatNumber(c.amount || 1, { showDecimals: false }) })}
                                 </span>
                               </div>
                             </div>
@@ -517,7 +536,7 @@ export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element 
               )
             ) : (
               usagesCount === 0 ? (
-                <div className="item-codex-empty">{t('itemCodex.emptyUsages')}</div>
+                <div className="item-codex-empty">{t('common.itemCodex.emptyUsages')}</div>
               ) : (
                 <>
                   {/* 1. 通用/机制用途 */}
@@ -548,12 +567,12 @@ export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element 
                     <section className="item-codex-section" key={group.key}>
                       <div className="item-codex-section-head">
                         <span className={`item-codex-section-badge item-codex-section-badge--${group.badgeTone}`}>
-                          {t('itemCodex.craftingGroupTitle', {
+                          {t('common.itemCodex.craftingGroupTitle', {
                             technique: resolveTechniqueDisplayName(group.key === 'other' ? undefined : group.key, t),
                           })}
                         </span>
                         <span className="item-codex-section-count">
-                          {t('itemCodex.recipeCount', { count: group.entries.length })}
+                          {t('common.itemCodex.recipeCount', { count: group.entries.length })}
                         </span>
                       </div>
                       <div className="item-codex-grid">
@@ -586,7 +605,7 @@ export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element 
                               </div>
                               <div className="item-codex-row-right">
                                 <span className="item-codex-cost">
-                                  {t('itemCodex.consumeAmount', { amount: formatNumber(entry.inputAmount, { showDecimals: false }) })}
+                                  {t('common.itemCodex.consumeAmount', { amount: formatNumber(entry.inputAmount, { showDecimals: false }) })}
                                 </span>
                                 {entry.outputAmount > 1 && (
                                   <span className="item-codex-amount">
@@ -625,7 +644,7 @@ export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element 
                               </div>
                               <div className="item-codex-row-right">
                                 <span className="item-codex-cost">
-                                  {t('itemCodex.buildingBaseCost', { amount: formatNumber(b.quantity, { showDecimals: false }) })}
+                                  {t('common.itemCodex.buildingBaseCost', { amount: formatNumber(b.quantity, { showDecimals: false }) })}
                                 </span>
                               </div>
                             </div>
@@ -692,7 +711,7 @@ export const ItemCodexModal = memo(function ItemCodexModal(): React.JSX.Element 
                       </div>
                       <div className="item-codex-row item-codex-row--stacked">
                         <div className="item-codex-building-effect">
-                          {t('itemCodex.disassembleDesc')}
+                          {t('common.itemCodex.disassembleDesc')}
                         </div>
                         <div className="item-codex-chips">
                           {usages.disassembleMaterials.map(mat => {

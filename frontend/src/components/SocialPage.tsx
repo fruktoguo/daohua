@@ -19,7 +19,7 @@ import {
   getDungeonMode,
   type DungeonMode,
 } from '../game/dungeonRules'
-import { useI18nStore, useT } from '../i18n'
+import { useI18nStore, useT, type TFunction } from '../i18n'
 import { requestJson } from '../network/apiClient'
 import { gameClient } from '../network/gameClient'
 import { PartyActivityKind, type PartyActivityKind as PartyActivityKindType, type PartyMemberDto, type PartyProfileDto } from '../network/protocol'
@@ -75,9 +75,12 @@ function parseMinValuation(raw: string): number {
 }
 
 /** 节点显示名解析：nodeId 为空或未知时显示「不限」；nodeNames 为 nodeId →「区域 · 地点」标签。 */
-function nodeLabel(nodeId: string, nodeNames: ReadonlyMap<string, string>, anyLabel: string): string {
+function nodeLabel(nodeId: string, nodeNames: ReadonlyMap<string, string>, anyLabel: string, t: TFunction): string {
   if (!nodeId) return anyLabel
-  return nodeNames.get(nodeId) ?? nodeId
+  const known = nodeNames.get(nodeId)
+  if (known) return known
+  if (nodeId.startsWith('node.zongmen.')) return t('social.zongmen.residenceLabel')
+  return resolveLocalizedEntityName(t, 'location', nodeId)
 }
 
 /** 表单默认目标节点：当前所在节点；行进在边上（nodeId=null）时回落「不限」。 */
@@ -367,7 +370,7 @@ const MatchSection = memo(function MatchSection({ nodeNames }: { nodeNames: Read
       {seeking ? (
         <div className="party-seeking">
           <span className="badge">{t('social.match.seeking')}</span>
-          <span>{t(`social.activity.${seeking.activityKind}`)} · {nodeLabel(seeking.nodeId, nodeNames, t('social.field.anyNode'))}</span>
+          <span>{t(`social.activity.${seeking.activityKind}`)} · {nodeLabel(seeking.nodeId, nodeNames, t('social.field.anyNode'), t)}</span>
           {seeking.minValuation > 0 && <span>{t('social.minValuationValue', { value: formatValuation(seeking.minValuation) })}</span>}
           <button onClick={() => gameClient.sendSocialAction('party.match.clear')} type="button">{t('social.action.matchClear')}</button>
         </div>
@@ -462,7 +465,7 @@ const LobbySection = memo(function LobbySection({ nodeNames }: { nodeNames: Read
                     </>
                   )
                 })()}
-                <span className="party-lobby-node">{nodeLabel(entry.nodeId, nodeNames, t('social.field.anyNode'))}</span>
+                <span className="party-lobby-node">{nodeLabel(entry.nodeId, nodeNames, t('social.field.anyNode'), t)}</span>
                 <span className="party-lobby-count">
                   {entry.openSlots != null
                     ? t('social.memberCountOf', { count: entry.members.length, slots: entry.openSlots })
@@ -522,7 +525,7 @@ const LobbySection = memo(function LobbySection({ nodeNames }: { nodeNames: Read
                 presenceStatus={seeker.presenceStatus}
               />
               <span className="badge">{t(`social.activity.${seeker.activityKind}`)}</span>
-              <span className="party-lobby-node">{nodeLabel(seeker.nodeId, nodeNames, t('social.field.anyNode'))}</span>
+              <span className="party-lobby-node">{nodeLabel(seeker.nodeId, nodeNames, t('social.field.anyNode'), t)}</span>
             </div>
             <div className="party-lobby-entry-meta">
               <ValuationHoverTarget breakdown={seeker.valuationBreakdown} valuation={seeker.valuation}>
@@ -987,7 +990,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
           {isDungeonParty && activeDungeonDef && ` · ${activeDungeonDef.name}`}
           {isDungeonParty && dungeonDiffMeta && ` (${t('combat.dungeon.fullDifficultyLabel', { mode: t(`combat.dungeon.mode.${dungeonDiffMeta.mode}`), tier: t(`combat.dungeon.difficulty.${dungeonDiffMeta.key}`) })} · ${t('social.dungeon.costPerRun', { cost: dungeonEnergyCost })})`}
           {isDungeonParty && ` · ${(party.dungeonRepeatCount ?? -1) < 0 ? t('social.dungeon.metaRepeatInfinite') : t('social.dungeon.metaRepeatCount', { count: party.dungeonRepeatCount ?? 1 })}`}
-          {' · '}{nodeLabel(party.nodeId, nodeNames, t('social.field.anyNode'))}
+          {' · '}{nodeLabel(party.nodeId, nodeNames, t('social.field.anyNode'), t)}
           {' · '}{party.isPublic ? t('social.visibility.public') : t('social.visibility.private')}
           {party.minValuation > 0 && ` · ${t('social.minValuationValue', { value: formatValuation(party.minValuation) })}`}
           {' · '}{t('social.memberCountOf', { count: party.members.length, slots: openSlots })}

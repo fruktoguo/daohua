@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { assignAbilityToSlot, findItemInCatalog, learnedAbilityLevel, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { sendLoadoutReplace } from '../game/loadoutCommands'
-import { describeAbility, formatAbilityCategory, formatNumber } from '../game/format'
+import { describeAbility, formatAbilityCategory, formatAbilityCornerCost, formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import { useT } from '../i18n'
@@ -27,14 +27,19 @@ const EMPTY_INVENTORY: readonly InventoryItem[] = []
 
 export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked: boolean }): React.JSX.Element {
   const t = useT()
-  const combat = useGameStore(state => state.combat)
+  const hasCombat = useGameStore(state => Boolean(state.combat))
+  const abilitySlots = useGameStore(state => state.combat?.abilitySlots)
+  const rawLearnedAbilityIds = useGameStore(state => state.combat?.learnedAbilityIds)
+  const abilityExperiences = useGameStore(state => state.combat?.abilityExperiences)
+  const abilityTriggers = useGameStore(state => state.combat?.abilityTriggers)
+  const consumableTriggers = useGameStore(state => state.combat?.consumableTriggers)
   const abilities = useGameStore(state => state.abilities)
   const items = useGameStore(state => state.items)
   const traitIds = useGameStore(state => state.stats?.traitIds)
   const combatAutoUseSlots = useGameStore(state => state.queue.autoUseSlots.combat)
 
   const [activePicker, setActivePicker] = useState<{ index: number; anchor: HTMLElement } | null>(null)
-  const hasEquippedTalisman = Boolean(combat?.abilitySlots?.some(slot => slot.abilityId?.startsWith('item.')))
+  const hasEquippedTalisman = Boolean(abilitySlots?.some(slot => slot.abilityId?.startsWith('item.')))
   const needInventory = (activePicker !== null && Boolean(traitIds?.includes('trait.fufatianming'))) || hasEquippedTalisman
   const inventory = useGameStore(state => (needInventory ? state.inventory : EMPTY_INVENTORY))
   // 触发条件按功法 ID 或符箓物品 ID 编辑（跟随实体而非槽位）。
@@ -45,7 +50,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
     setEditingTrigger(null)
   }, [locked])
 
-  const learnedAbilityIds = useMemo(() => new Set(combat?.learnedAbilityIds ?? []), [combat?.learnedAbilityIds])
+  const learnedAbilityIds = useMemo(() => new Set(rawLearnedAbilityIds ?? []), [rawLearnedAbilityIds])
   // 获得已学功法定义列表，并按 discipline 分为内功心法与神通术法两组（缺省按术法归组）
   const learnedAbilities = useMemo(() => {
     return abilities.filter(ability => learnedAbilityIds.has(ability.abilityId))
@@ -65,8 +70,8 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
     return inventory.reduce((sum, entry) => entry.itemId === itemId && !entry.variant ? sum + entry.amount : sum, 0)
   }, [inventory])
   const abilityLevelFor = useCallback(
-    (abilityId: string) => learnedAbilityLevel(combat?.abilityExperiences, abilityId),
-    [combat?.abilityExperiences],
+    (abilityId: string) => learnedAbilityLevel(abilityExperiences, abilityId),
+    [abilityExperiences],
   )
   const pickerTalismanItems = useMemo(() => {
     if (!pickerOpen || !hasFufaTianming) return undefined
@@ -80,27 +85,27 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
     )
   }, [combatAutoUseSlots, hasFufaTianming, itemAmountFor, items, pickerOpen])
 
-  if (!combat) return <div className="abilities-panel-empty">{t('common.emptyData')}</div>
+  if (!hasCombat || !abilitySlots) return <div className="abilities-panel-empty">{t('common.emptyData')}</div>
 
   // 装配变更统一经 sendLoadoutReplace 发送：内部完成槽位类别互斥与等级归一化。
-  const update = (patch: Partial<typeof combat>) => sendLoadoutReplace(patch)
+  const update = (patch: Parameters<typeof sendLoadoutReplace>[0]) => sendLoadoutReplace(patch)
 
   // 重复装配按「移动」处理：assignAbilityToSlot 会把功法或符箓从原槽位移到新槽位。
-  const withAbility = (index: number, abilityId: string | null) => assignAbilityToSlot(combat.abilitySlots, index, abilityId)
+  const withAbility = (index: number, abilityId: string | null) => assignAbilityToSlot(abilitySlots, index, abilityId)
 
   const saveTriggers = (triggers: CombatTrigger[] | null) => {
     if (editingTrigger === null) return
     if (editingTrigger.kind === 'item') {
       update({
         consumableTriggers: {
-          ...(combat.consumableTriggers ?? {}),
+          ...(consumableTriggers ?? {}),
           [editingTrigger.id]: triggers ?? [],
         },
       })
     } else {
       update({
         abilityTriggers: {
-          ...(combat.abilityTriggers ?? {}),
+          ...(abilityTriggers ?? {}),
           [editingTrigger.id]: triggers ?? [],
         },
       })
@@ -109,13 +114,13 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
 
   // 检查某个功法当前装备在哪个槽位
   const getEquippedSlotIndex = (abilityId: string): number | null => {
-    const idx = combat.abilitySlots.findIndex(slot => slot.abilityId === abilityId)
+    const idx = abilitySlots.findIndex(slot => slot.abilityId === abilityId)
     return idx >= 0 ? idx : null
   }
 
   const activePickerSlotIndex = activePicker?.index ?? null
   const currentPickerValue = activePickerSlotIndex !== null
-    ? combat.abilitySlots[activePickerSlotIndex]?.abilityId ?? null
+    ? abilitySlots[activePickerSlotIndex]?.abilityId ?? null
     : null
   const currentPickerAbility = currentPickerValue !== null && !currentPickerValue.startsWith('item.')
     ? abilities.find(entry => entry.abilityId === currentPickerValue) ?? null
@@ -130,12 +135,12 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
       : t('app.abilitiesPanel.chooseSpellTitle', { slot: activePickerSlotIndex })
     : ''
 
-  const slotCount = combat.abilitySlots.length
+  const slotCount = abilitySlots.length
 
-  const internalSlot = combat.abilitySlots[0]
-  const spellSlots = combat.abilitySlots.slice(1)
+  const internalSlot = abilitySlots[0]
+  const spellSlots = abilitySlots.slice(1)
 
-  const renderSlot = (slot: typeof combat.abilitySlots[0], index: number) => {
+  const renderSlot = (slot: typeof abilitySlots[0], index: number) => {
     const isInternal = index === 0
     const isTalismanSlot = !isInternal && Boolean(slot.abilityId?.startsWith('item.'))
     const talismanItem = isTalismanSlot && slot.abilityId ? findItemInCatalog(items, slot.abilityId) : undefined
@@ -149,9 +154,9 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
     if (isTalismanSlot && slot.abilityId) {
       const talismanId = slot.abilityId
       const metadata = resolveCatalogItemMetadata(talismanId, { itemDefinition: talismanItem, glyph: '符', tone: 'gold', t })
-      const talismanName = talismanItem?.name ?? metadata.label
+      const talismanName = resolveAssetName(t, talismanId, talismanItem?.name, metadata.label)
       const amount = itemAmountFor(talismanId)
-      const itemTriggers = combat.consumableTriggers?.[talismanId] ?? talismanItem?.triggers ?? []
+      const itemTriggers = consumableTriggers?.[talismanId] ?? talismanItem?.triggers ?? []
       const triggerCount = itemTriggers.length
       const categoryLabel = resolveItemCategoryLabel(resolveItemSubCategory(talismanId, talismanItem), t)
       return (
@@ -244,11 +249,12 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
               <span>{ribbonLabel}</span>
             </span>
             {abilityIconUrl
-              ? <img alt={ability.name} className="item-tile-icon" decoding="async" draggable={false} src={abilityIconUrl} />
-              : <strong className="item-tile-name">{ability.name}</strong>}
-            <span className="item-corner item-corner--bottom-right">
-              {t('app.combatPanel.manaCost', { mana: Math.round(ability.manaCost ?? 0) })}
-            </span>
+              ? <img alt={resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)} className="item-tile-icon" decoding="async" draggable={false} src={abilityIconUrl} />
+              : <strong className="item-tile-name">{resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)}</strong>}
+            {(() => {
+              const cornerCost = formatAbilityCornerCost(ability, t)
+              return cornerCost !== null ? <span className="item-corner item-corner--bottom-right">{cornerCost}</span> : null
+            })()}
             <span aria-hidden="true" className="item-tile-glow" />
           </span>
         ) : (
@@ -260,8 +266,8 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
     // Lv 徽标与条件按钮都在悬浮卡触发域之外（ConditionedTile 统一收拢）：
     // 鼠标落在徽标/按钮上时不再弹出悬浮卡，点开条件编辑器也不会出现 tooltip 叠 modal。
     // 条件跟随功法：按 abilityId 读写 combat.abilityTriggers，卸下再装配条件保留。
-    const triggerCount = ability ? (combat.abilityTriggers?.[ability.abilityId]?.length ?? 0) : 0
-    const abilityExp = ability ? (combat.abilityExperiences?.[ability.abilityId] ?? 0) : 0
+    const triggerCount = ability ? (abilityTriggers?.[ability.abilityId]?.length ?? 0) : 0
+    const abilityExp = ability ? (abilityExperiences?.[ability.abilityId] ?? 0) : 0
     const slotAsideCards = ability ? resolveAbilityAsideCards(ability, abilityExp) : undefined
     return (
       <ConditionedTile
@@ -358,14 +364,15 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
                   const ribbonLabel = ability.element && ability.element !== 'none'
                     ? t(`combat.encounter.element.${ability.element}`)
                     : formatAbilityCategory(ability.category)
-                  const abilityExp = combat.abilityExperiences?.[ability.abilityId] ?? 0
+                  const abilityExp = abilityExperiences?.[ability.abilityId] ?? 0
                   const cellAsideCards = resolveAbilityAsideCards(ability, abilityExp)
-                  const triggerCount = combat.abilityTriggers?.[ability.abilityId]?.length ?? 0
+                  const triggerCount = abilityTriggers?.[ability.abilityId]?.length ?? 0
+                  const localizedAbilityName = resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)
                   return (
                     <ConditionedTile
                       asideCards={cellAsideCards}
                       condition={!locked ? {
-                        ariaLabel: t('app.combatPanel.editTriggersAria', { name: ability.name, count: triggerCount }),
+                        ariaLabel: t('app.combatPanel.editTriggersAria', { name: localizedAbilityName, count: triggerCount }),
                         hasTriggers: triggerCount > 0,
                         label: t('app.combatPanel.triggerConditionBtn', { count: triggerCount > 0 ? triggerCount : '' }),
                         onClick: () => setEditingTrigger({ kind: 'ability', id: ability.abilityId }),
@@ -390,8 +397,8 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
                           Lv. {learnedLevel}
                         </span>
                         {iconUrl
-                          ? <img alt={ability.name} className="item-tile-icon" decoding="async" draggable={false} src={iconUrl} />
-                          : <strong className="item-tile-name">{ability.name}</strong>}
+                          ? <img alt={localizedAbilityName} className="item-tile-icon" decoding="async" draggable={false} src={iconUrl} />
+                          : <strong className="item-tile-name">{localizedAbilityName}</strong>}
                         {equippedIndex !== null && (
                           <span className="item-corner item-corner--bottom-right abilities-equipped-corner">
                             {equippedIndex === 0
@@ -413,7 +420,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
       {/* 功法待选列表（贴靠目标槽位浮出，顶部旁边展示大号触发条件按钮） */}
       <AbilityGridPicker
         abilities={learnedAbilities}
-        abilityExperiences={pickerOpen ? combat.abilityExperiences : undefined}
+        abilityExperiences={pickerOpen ? abilityExperiences : undefined}
         allowEmpty
         anchor={activePicker?.anchor ?? null}
         itemAmountFor={itemAmountFor}
@@ -438,9 +445,9 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
         title={pickerTitle}
         triggerCount={
           currentPickerAbility
-            ? (combat.abilityTriggers?.[currentPickerAbility.abilityId]?.length ?? 0)
+            ? (abilityTriggers?.[currentPickerAbility.abilityId]?.length ?? 0)
             : currentPickerItem
-              ? ((combat.consumableTriggers?.[currentPickerItem.itemId] ?? currentPickerItem.triggers ?? []).length)
+              ? ((consumableTriggers?.[currentPickerItem.itemId] ?? currentPickerItem.triggers ?? []).length)
               : 0
         }
         value={currentPickerValue}
@@ -454,8 +461,8 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
             ? (findItemInCatalog(items, editingTrigger.id)?.triggers ?? [])
             : (abilities.find(entry => entry.abilityId === editingTrigger.id)?.defaultTriggers ?? [])}
           initialTriggers={editingTrigger.kind === 'item'
-            ? (combat.consumableTriggers?.[editingTrigger.id] ?? findItemInCatalog(items, editingTrigger.id)?.triggers ?? [])
-            : (combat.abilityTriggers?.[editingTrigger.id] ?? abilities.find(entry => entry.abilityId === editingTrigger.id)?.defaultTriggers ?? [])}
+            ? (consumableTriggers?.[editingTrigger.id] ?? findItemInCatalog(items, editingTrigger.id)?.triggers ?? [])
+            : (abilityTriggers?.[editingTrigger.id] ?? abilities.find(entry => entry.abilityId === editingTrigger.id)?.defaultTriggers ?? [])}
           onClose={() => setEditingTrigger(null)}
           onSave={saveTriggers}
           open

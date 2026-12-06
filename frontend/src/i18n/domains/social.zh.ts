@@ -10,6 +10,7 @@ export const socialZh = {
       "memberCount": "成员 {count} / {max}",
       "hallLevel": "大殿 {level} 级",
       "location": "驻地挂靠：{name}",
+      "residenceLabel": "宗门驻地",
       "enter": "进入驻地",
       "goAnchor": "前往挂靠地点",
       "chat": "宗门传音",

@@ -352,9 +352,16 @@ export function hasTranslation(key: string): boolean {
 }
 
 /** 非响应式翻译：用于事件回调、格式化辅助函数等非渲染路径；渲染期由 useT() 的订阅驱动刷新。 */
+let cachedGetTKey = ''
+let cachedGetTFn: TFunction | null = null
+
 export function getT(): TFunction {
-  const locale = useI18nStore.getState().locale
-  return (key, params) => translate(locale, key, params)
+  const { locale, loadedLocale } = useI18nStore.getState()
+  const cacheKey = `${locale}|${loadedLocale}`
+  if (cachedGetTFn && cachedGetTKey === cacheKey) return cachedGetTFn
+  cachedGetTKey = cacheKey
+  cachedGetTFn = (key, params) => translate(locale, key, params)
+  return cachedGetTFn
 }
 
 /** 响应式翻译：组件渲染路径统一使用；语言切换或 CSV 完成异步加载时触发订阅组件重渲染。 */

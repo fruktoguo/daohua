@@ -503,8 +503,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 await ReconcileZongmenResidenceAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
             await ReconcileParticipationOwnedAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
             before = ToSnapshot(ecs.ExportSnapshot(playerId));
-            if (payload.ValueKind == JsonValueKind.Object
-                && payload.TryGetProperty("requestId", out var requestElement)
+            if (payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+                payload = EmptyJsonObject;
+            else if (payload.ValueKind != JsonValueKind.Object)
+                return new PlayerCommandResult(false, "INVALID_PAYLOAD", "命令载荷必须为 JSON 对象。", before);
+            if (payload.TryGetProperty("requestId", out var requestElement)
                 && (requestElement.ValueKind != JsonValueKind.String
                     || !Guid.TryParse(requestElement.GetString(), out var payloadRequestId)
                     || payloadRequestId != requestId))
@@ -892,13 +895,21 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         });
                         var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
                         var learnReceipt = CreateReceipt(playerId, requestId, command, payloadHash, mutated.StateVersion);
-                        await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
-                            new EconomyTransactionRequest(
-                                requestId, $"ability-learn:{playerId:D}:{requestId:D}", command, playerId,
-                                [new Server.Clean.AssetDelta(playerId, itemId, string.Empty, -learnQuantity)], DateTimeOffset.UtcNow,
-                                JsonSerializer.SerializeToUtf8Bytes(new { abilityId = abilityId.Value, quantity = learnQuantity }),
-                                PersistLedger: false),
-                            learnReceipt, cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
+                                new EconomyTransactionRequest(
+                                    requestId, $"ability-learn:{playerId:D}:{requestId:D}", command, playerId,
+                                    [new Server.Clean.AssetDelta(playerId, itemId, string.Empty, -learnQuantity)], DateTimeOffset.UtcNow,
+                                    JsonSerializer.SerializeToUtf8Bytes(new { abilityId = abilityId.Value, quantity = learnQuantity }),
+                                    PersistLedger: false),
+                                learnReceipt, cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (EconomyInsufficientBalanceException)
+                        {
+                            _walletReloadRequired[playerId] = 0;
+                            return new PlayerCommandResult(false, "INSUFFICIENT_ITEM", "秘籍或残卷数量不足。", before);
+                        }
                         receiptAlreadyCommitted = true;
                         break;
                     }
@@ -954,6 +965,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         catch (EconomyInsufficientBalanceException)
                         {
+                            _walletReloadRequired[playerId] = 0;
                             return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "觉醒石数量不足。", before);
                         }
                         if (!committed.Applied)
@@ -1293,18 +1305,26 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 });
                                 if (!usePill) break;
                                 var rerollSnapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
-                                await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
-                                    new EconomyTransactionRequest(requestId, $"heaven-gate:{playerId:D}:{requestId:D}", command,
-                                        playerId,
-                                        [new Server.Clean.AssetDelta(playerId, HeavenGateRules.ReverseFatePillItemId, string.Empty, -1)],
-                                        DateTimeOffset.UtcNow,
-                                        JsonSerializer.SerializeToUtf8Bytes(new
-                                        {
-                                            action = gateAction, cost = rerollCost, rerollCount = nextRerollCount
-                                        }),
-                                        PersistLedger: false),
-                                    CreateReceipt(playerId, requestId, command, payloadHash, rerollSnapshot.StateVersion),
-                                    cancellationToken).ConfigureAwait(false);
+                                try
+                                {
+                                    await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
+                                        new EconomyTransactionRequest(requestId, $"heaven-gate:{playerId:D}:{requestId:D}", command,
+                                            playerId,
+                                            [new Server.Clean.AssetDelta(playerId, HeavenGateRules.ReverseFatePillItemId, string.Empty, -1)],
+                                            DateTimeOffset.UtcNow,
+                                            JsonSerializer.SerializeToUtf8Bytes(new
+                                            {
+                                                action = gateAction, cost = rerollCost, rerollCount = nextRerollCount
+                                            }),
+                                            PersistLedger: false),
+                                        CreateReceipt(playerId, requestId, command, payloadHash, rerollSnapshot.StateVersion),
+                                        cancellationToken).ConfigureAwait(false);
+                                }
+                                catch (EconomyInsufficientBalanceException)
+                                {
+                                    _walletReloadRequired[playerId] = 0;
+                                    return new PlayerCommandResult(false, "INSUFFICIENT_ITEM", "逆命丹数量不足。", before);
+                                }
                                 receiptAlreadyCommitted = true;
                                 break;
                             }
@@ -1397,6 +1417,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         catch (EconomyInsufficientBalanceException)
                         {
+                            _walletReloadRequired[playerId] = 0;
                             return new PlayerCommandResult(false, "INSUFFICIENT_ITEM", "筑基丹数量不足。", before);
                         }
                         receiptAlreadyCommitted = true;
@@ -1779,17 +1800,26 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         };
                         if (spiritCredit > 0)
                             disposeDeltas.Add(new(playerId, "currency.spirit-stone", string.Empty, spiritCredit));
-                        var disposeResult = await CommitWithConfirmationAsync(playerId, new EconomyTransactionRequest(
-                            requestId,
-                            $"{command}:{playerId:D}:{requestId:D}",
-                            command,
-                            playerId,
-                            disposeDeltas,
-                            disposeNow,
-                            JsonSerializer.SerializeToUtf8Bytes(new { itemId = disposeItemId, variant, quantity = disposeQuantity }),
-                            Receipts: [CreateReceipt(playerId, requestId, command, payloadHash, before.StateVersion)],
-                            PersistLedger: false),
-                            cancellationToken).ConfigureAwait(false);
+                        EconomyTransactionResult disposeResult;
+                        try
+                        {
+                            disposeResult = await CommitWithConfirmationAsync(playerId, new EconomyTransactionRequest(
+                                requestId,
+                                $"{command}:{playerId:D}:{requestId:D}",
+                                command,
+                                playerId,
+                                disposeDeltas,
+                                disposeNow,
+                                JsonSerializer.SerializeToUtf8Bytes(new { itemId = disposeItemId, variant, quantity = disposeQuantity }),
+                                Receipts: [CreateReceipt(playerId, requestId, command, payloadHash, before.StateVersion)],
+                                PersistLedger: false),
+                                cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (EconomyInsufficientBalanceException)
+                        {
+                            _walletReloadRequired[playerId] = 0;
+                            return new PlayerCommandResult(false, "INSUFFICIENT_ITEM", "物品数量不足。", before);
+                        }
                         if (!disposeResult.Applied)
                             return new PlayerCommandResult(false, "TRANSACTION_REJECTED", "物品处置事务未提交。", before);
                         await SyncWalletAfterCommitAsync(playerId, disposeResult, _shutdownCts.Token).ConfigureAwait(false);
@@ -1860,6 +1890,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         catch (EconomyInsufficientBalanceException)
                         {
+                            _walletReloadRequired[playerId] = 0;
                             return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "功德不足。", before);
                         }
                         if (!shopResult.Applied)
@@ -3112,7 +3143,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             gateLease = await _playerGates.AcquireAsync(playerId, cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!_loaded.ContainsKey(playerId)) return;
+            if (!_loaded.ContainsKey(playerId) || _fencedCommits.ContainsKey(playerId)) return;
             var before = ToSnapshot(ecs.ExportSnapshot(playerId));
             var touched = ecs.MutatePlayer(playerId, aggregate => aggregate.SetMonthlyCardExpiresAt(expiresAt));
             if (touched.Count == 0) return;
@@ -3423,7 +3454,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 _logger.LogError(exception, "玩家检查点已提交但钱包同步失败 player={PlayerId} transaction={TransactionId}", playerId, result.TransactionId);
                 throw;
             }
-            if (bumpedVersion && _loaded.TryGetValue(playerId, out var currentLoaded))
+            if (_loaded.TryGetValue(playerId, out var currentLoaded))
                 _loaded[playerId] = ToSnapshot(ecs.ExportSnapshot(playerId)) with
                 {
                     TouchedSections = currentLoaded.TouchedSections,
@@ -3983,16 +4014,21 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             ? ToSnapshot(ecs.ExportSnapshot(playerId))
             : before;
 
+    private static readonly JsonElement EmptyJsonObject = JsonDocument.Parse("{}").RootElement.Clone();
+
     /// <summary>从存储权威重读钱包并同步 ECS 库存组件；重读前先提交在线缓冲差量，防止未落盘收益被覆盖。</summary>
     private async ValueTask<bool> ReloadWalletAsync(Guid playerId, CancellationToken cancellationToken)
     {
+        var baseline = _wallets.TryGetValue(playerId, out var beforeFlush)
+            ? beforeFlush.ToDictionary(pair => pair.Key, pair => pair.Value.Quantity)
+            : null;
         if (HasPendingSimulationDeltas(playerId))
             await FlushOwnedAsync(playerId, force: true, cancellationToken).ConfigureAwait(false);
         _walletReloadRequired.TryRemove(playerId, out _);
         try
         {
             var rows = await assets.LoadBalancesAsync(playerId, cancellationToken).ConfigureAwait(false);
-            var changed = WalletChanged(playerId, rows);
+            var changed = WalletChangedAgainstBaseline(baseline, rows);
             _wallets[playerId] = rows.ToDictionary(row => new AssetKey(new ItemId(row.AssetId), row.Variant));
             SyncEcsWallet(playerId);
             return changed;
@@ -4005,13 +4041,15 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     }
 
     /// <summary>比较重读结果与缓存钱包：数量增减、条目新增/移除任一差异即视为变化（版本号不参与判定）。</summary>
-    private bool WalletChanged(Guid playerId, IReadOnlyList<AssetBalanceRecord> rows)
+    private static bool WalletChangedAgainstBaseline(
+        IReadOnlyDictionary<AssetKey, double>? baseline,
+        IReadOnlyList<AssetBalanceRecord> rows)
     {
-        if (!_wallets.TryGetValue(playerId, out var cached) || cached.Count != rows.Count) return true;
+        if (baseline is null || baseline.Count != rows.Count) return true;
         foreach (var row in rows)
         {
-            if (!cached.TryGetValue(new AssetKey(new ItemId(row.AssetId), row.Variant), out var existing)
-                || existing.Quantity != row.Quantity) return true;
+            if (!baseline.TryGetValue(new AssetKey(new ItemId(row.AssetId), row.Variant), out var existingQty)
+                || existingQty != row.Quantity) return true;
         }
         return false;
     }

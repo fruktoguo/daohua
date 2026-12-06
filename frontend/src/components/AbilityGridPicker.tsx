@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { describeAbility, formatAbilityCategory, formatNumber } from '../game/format'
+import { resolveLocalizedEntityName } from '../game/entityNames'
+import { describeAbility, formatAbilityCategory, formatAbilityCornerCost, formatNumber } from '../game/format'
 import { resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import { useT } from '../i18n'
@@ -115,16 +116,17 @@ export function AbilityGridPicker({
               Lv. {learnedLevel}
             </span>
             {iconUrl
-              ? <img alt={ability.name} className="item-tile-icon" decoding="async" draggable={false} src={iconUrl} />
-              : <strong className="item-tile-name">{ability.name}</strong>}
-            <span className="item-corner item-corner--bottom-right">
-              {t('app.combatPanel.manaCost', { mana: Math.round(ability.manaCost ?? 0) })}
-            </span>
+              ? <img alt={resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)} className="item-tile-icon" decoding="async" draggable={false} src={iconUrl} />
+              : <strong className="item-tile-name">{resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)}</strong>}
+            {(() => {
+              const cornerCost = formatAbilityCornerCost(ability, t)
+              return cornerCost !== null ? <span className="item-corner item-corner--bottom-right">{cornerCost}</span> : null
+            })()}
             <span aria-hidden="true" className="item-tile-glow" />
           </span>
         ),
-        ariaLabel: ability.name,
-        searchText: `${ability.name} ${ability.category} ${ability.element ?? ''} ${formatAbilityCategory(ability.category, ability.element)}`,
+        ariaLabel: resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name),
+        searchText: `${resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)} ${ability.name} ${ability.category} ${ability.element ?? ''} ${formatAbilityCategory(ability.category, ability.element)}`,
         wrapCell: cell => (
           <EffectTooltipTarget
             asideCards={asideCards}

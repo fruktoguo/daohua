@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { resolvePlayerActorId, useAvatarStore } from '../game/avatarStore'
 import { resolveAssetName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
@@ -10,6 +10,7 @@ import { shareToChat } from '../game/chatShare'
 import type { CombatEquipmentDefinition, EquipmentSlot, EquippedItem, InventoryItem, ItemDefinition } from '../game/types'
 import { CharacterAvatar } from './CharacterAvatar'
 import { ItemGridPicker, itemPickerEntryKey, type ItemPickerEntry } from './ItemGridPicker'
+import { FloatingMenuItem } from './FloatingPopover'
 import { ItemActionMenuPopover } from './ItemActionMenu'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
 import { RealmBadge } from './RealmBadge'
@@ -102,6 +103,7 @@ const EquipmentSlotCard = memo(function EquipmentSlotCard({
 }: EquipmentSlotCardProps): React.JSX.Element {
   const t = useT()
   const slotName = t(`app.equipmentPanel.${config.labelKey}`)
+  const buttonRef = useRef<HTMLButtonElement>(null)
 
   if (equippedItem && equipmentDef) {
     const metadata = resolveCatalogItemMetadata(equippedItem.itemId, {
@@ -112,9 +114,10 @@ const EquipmentSlotCard = memo(function EquipmentSlotCard({
       t,
     })
 
+    const localizedEquipName = resolveAssetName(t, equippedItem.itemId, definition?.name, equipmentDef.name)
     const displayName = equippedItem.enhancementLevel > 0
-      ? `${equipmentDef.name} +${equippedItem.enhancementLevel}`
-      : equipmentDef.name
+      ? `${localizedEquipName} +${equippedItem.enhancementLevel}`
+      : localizedEquipName
 
     const handleShareClick = (e: React.MouseEvent) => {
       e.stopPropagation()
@@ -128,6 +131,14 @@ const EquipmentSlotCard = memo(function EquipmentSlotCard({
         enhancementLevel={equippedItem.enhancementLevel}
         equipmentDefinition={equipmentDef}
         itemId={equippedItem.itemId}
+        leadingItems={
+          <FloatingMenuItem
+            disabled={disabled}
+            label={t('common.itemMenu.changeEquipment')}
+            onClick={() => buttonRef.current?.click()}
+            tone="jade"
+          />
+        }
         trigger="contextmenu"
       >
         <ItemTooltipTarget
@@ -143,6 +154,7 @@ const EquipmentSlotCard = memo(function EquipmentSlotCard({
             className={`equipment-slot-btn is-equipped${picking ? ' is-picking' : ''}`}
             disabled={disabled}
             onClick={onClick}
+            ref={buttonRef}
             type="button"
             aria-label={`${slotName}: ${displayName}`}
           >

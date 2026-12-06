@@ -37,7 +37,7 @@ await build({
                 return curr;
               }
               export const hasTranslation = () => true;
-              export const getT = () => (key, params) => {
+              const stableT = (key, params) => {
                 const parts = key.split('.');
                 const template = getByPath(zhCN, parts);
                 if (typeof template !== 'string') return key;
@@ -46,6 +46,7 @@ await build({
                   return params[paramKey] !== undefined ? String(params[paramKey]) : '{' + paramKey + '}';
                 });
               };
+              export const getT = () => stableT;
               export const useT = getT;
             `,
             loader: 'js',
@@ -235,6 +236,26 @@ test('resolveItemUsages: 通用货币与特殊道具具备清晰通用用途说�
   assert.equal(zhuji.generals.length, 2)
   assert.ok(zhuji.generals.some(g => g.title.includes('底蕴')), '筑基丹应包含直接服用获得底蕴说明')
   assert.ok(zhuji.generals.some(g => g.title.includes('根基')), '筑基丹应包含凝练根基降费说明')
+
+  const reverseFate = resolveItemUsages('item.reverse-fate-pill')
+  assert.equal(reverseFate.generals.length, 1)
+  assert.ok(reverseFate.generals[0].title.includes('逆天改命'))
+
+  const lingpai = resolveItemUsages('item.zongmen-lingpai')
+  assert.equal(lingpai.generals.length, 1)
+  assert.ok(lingpai.generals[0].title.includes('开宗立派'))
+
+  setMockState({
+    actions: [],
+    buildings: [],
+    equipment: [],
+    items: [
+      { itemId: 'item.alchemy-flame', name: '地火引', kind: 'consumable', category: 'consumable', alchemyMultiplier: 1.25 },
+    ],
+    encounters: [],
+  })
+  const flame = resolveItemUsages('item.alchemy-flame')
+  assert.equal(flame.generals.length, 1, '炼丹倍率消耗品（地火引）应识别出生活技艺增益用途')
 
   const unknown = resolveItemUsages('item.nonexistent-id')
   assert.equal(unknown.totalCount, 0)

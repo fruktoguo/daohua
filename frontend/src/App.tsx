@@ -21,6 +21,7 @@ import { resolveAbilityAsideCards } from './components/EffectTooltip'
 import { ValueText } from './components/ValueText'
 import { MOBILE_LAYOUT_QUERY } from './game/chatShare'
 import { GameLogPanel } from './components/GameLogPanel'
+import { ItemActionMenuPopover } from './components/ItemActionMenu'
 import { ActionDetailItem, ItemIcon, ItemTile, ItemTooltipTarget } from './components/ItemDisplay'
 import { ItemGridPicker, ItemUseSlot, type ItemPickerEntry } from './components/ItemGridPicker'
 import { Modal, hasOpenModalLayer } from './components/Modal'
@@ -41,7 +42,7 @@ import { TopbarMailButton } from './components/TopbarMailButton'
 import { TutorialOverlay } from './tutorial/TutorialOverlay'
 import { TUTORIAL_DONE } from './tutorial/steps'
 import { dismissChangelogNotice, readDismissedNoticeIds, resolveLatestNoticeEntry, shouldShowChangelogNotice } from './data/changelog'
-import { describeAbility, formatChineseSplitNumber, formatNumber, formatProgressText, formatRemainingSeconds } from './game/format'
+import { describeAbility, formatAbilityCornerCost, formatChineseSplitNumber, formatNumber, formatProgressText, formatRemainingSeconds } from './game/format'
 import { UnitNumber } from './components/UnitNumber'
 import { StatGlyph } from './components/StatGlyph'
 import { Icon, type IconName } from './components/Icon'
@@ -2017,14 +2018,23 @@ const ActionCard = memo(function ActionCard({ action, hidden = false, onOpen }: 
 
   if (isCrafting && primaryOutputId) {
     return (
-      <ItemTooltipTarget
-        className="action-card-tooltip-wrapper"
+      <ItemActionMenuPopover
         definition={itemDef}
+        displayContents
         equipmentDefinition={eqDef}
         itemId={primaryOutputId}
+        trigger="contextmenu"
       >
-        {cardButton}
-      </ItemTooltipTarget>
+        <ItemTooltipTarget
+          className="action-card-tooltip-wrapper"
+          definition={itemDef}
+          disableActionMenu
+          equipmentDefinition={eqDef}
+          itemId={primaryOutputId}
+        >
+          {cardButton}
+        </ItemTooltipTarget>
+      </ItemActionMenuPopover>
     )
   }
 
@@ -2743,45 +2753,53 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
                     className={`conditioned-tile combat-slot-card${pickerTarget?.index === index ? ' is-picking' : ''}`}
                     key={index}
                   >
-                    <ItemTooltipTarget
-                      amount={amount}
-                      className="combat-ability-slot-shell"
+                    <ItemActionMenuPopover
                       definition={talismanDef}
-                      fitAnchorSide={!locked}
+                      displayContents
                       itemId={talismanId}
-                      metadata={metadata}
-                      tabIndex={locked ? 0 : -1}
+                      trigger="contextmenu"
                     >
-                      <button
-                        aria-label={t('app.combatPanel.currentAbilityAria', { name: talismanName })}
-                        className="combat-ability-slot is-spell-slot"
-                        disabled={locked}
-                        onClick={event => {
-                          const anchor = event.currentTarget
-                          setPickerTarget(prev => prev?.index === index ? null : { kind: 'ability', index, anchor })
-                        }}
-                        type="button"
+                      <ItemTooltipTarget
+                        amount={amount}
+                        className="combat-ability-slot-shell"
+                        definition={talismanDef}
+                        disableActionMenu
+                        fitAnchorSide={!locked}
+                        itemId={talismanId}
+                        metadata={metadata}
+                        tabIndex={locked ? 0 : -1}
                       >
-                        <span className="abilities-slot-tag-badge">{slotTypeTag}</span>
-                        <span className={`item-use-slot-shell${amount <= 0 ? ' is-depleted' : ''}`} data-rarity={metadata.rarity}>
-                          <ItemTile
-                            amount={amount}
-                            category={categoryLabel}
-                            className="combat-ability-cell"
-                            itemId={talismanId}
-                            level={metadata.level}
-                            name={talismanName}
-                            rarity={metadata.rarity}
-                          />
-                          {remainingCdMs > 0 && (
-                            <AbilityCooldownOverlay
-                              remainingMilliseconds={remainingCdMs}
-                              totalMilliseconds={totalCdMs}
+                        <button
+                          aria-label={t('app.combatPanel.currentAbilityAria', { name: talismanName })}
+                          className="combat-ability-slot is-spell-slot"
+                          disabled={locked}
+                          onClick={event => {
+                            const anchor = event.currentTarget
+                            setPickerTarget(prev => prev?.index === index ? null : { kind: 'ability', index, anchor })
+                          }}
+                          type="button"
+                        >
+                          <span className="abilities-slot-tag-badge">{slotTypeTag}</span>
+                          <span className={`item-use-slot-shell${amount <= 0 ? ' is-depleted' : ''}`} data-rarity={metadata.rarity}>
+                            <ItemTile
+                              amount={amount}
+                              category={categoryLabel}
+                              className="combat-ability-cell"
+                              itemId={talismanId}
+                              level={metadata.level}
+                              name={talismanName}
+                              rarity={metadata.rarity}
                             />
-                          )}
-                        </span>
-                      </button>
-                    </ItemTooltipTarget>
+                            {remainingCdMs > 0 && (
+                              <AbilityCooldownOverlay
+                                remainingMilliseconds={remainingCdMs}
+                                totalMilliseconds={totalCdMs}
+                              />
+                            )}
+                          </span>
+                        </button>
+                      </ItemTooltipTarget>
+                    </ItemActionMenuPopover>
                     {!locked && (
                       <button
                         aria-label={t('app.combatPanel.editTriggersAria', { name: talismanName, count: triggerCount })}
@@ -2832,9 +2850,12 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
                     <span className="item-tile combat-ability-cell" data-rarity={isInternal ? 'emperor' : 'mystic'}>
                       <span className="item-type-ribbon" aria-hidden="true"><span>{ribbonLabel}</span></span>
                       {abilityIconUrl
-                        ? <img alt={ability.name} className="item-tile-icon" decoding="async" draggable={false} src={abilityIconUrl} />
-                        : <strong className="item-tile-name">{ability.name}</strong>}
-                      <span className="item-corner item-corner--bottom-right">{t('app.combatPanel.manaCost', { mana: Math.round(ability.manaCost ?? 0) })}</span>
+                        ? <img alt={resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)} className="item-tile-icon" decoding="async" draggable={false} src={abilityIconUrl} />
+                        : <strong className="item-tile-name">{resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)}</strong>}
+                      {(() => {
+                        const cornerCost = formatAbilityCornerCost(ability, t)
+                        return cornerCost !== null ? <span className="item-corner item-corner--bottom-right">{cornerCost}</span> : null
+                      })()}
                       {(abilityCooldowns[ability.abilityId] ?? 0) > 0 && (
                         <AbilityCooldownOverlay
                           remainingMilliseconds={abilityCooldowns[ability.abilityId]}

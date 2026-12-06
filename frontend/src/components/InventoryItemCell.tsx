@@ -116,13 +116,13 @@ function ItemQuantityDialog({
       if (isStorageBag || isMonthlyCard || isZhujiPill) {
         gameClient.sendCommand('item.use', { itemId: item.itemId, quantity: useQuantity })
       } else {
-        gameClient.sendCommand('ability.learn', { itemId: item.itemId, quantity })
+        gameClient.sendCommand('ability.learn', { itemId: item.itemId, quantity: useQuantity })
       }
     } else {
       gameClient.sendCommand(isDiscard ? 'item.discard' : 'item.sell', {
         itemId: item.itemId,
         variant: item.variant ?? '',
-        quantity,
+        quantity: useQuantity,
       })
     }
     onClose()
@@ -187,11 +187,11 @@ function ItemQuantityDialog({
           max={max}
           onChange={value => setQuantity(Math.max(1, Math.min(max, value)))}
           presets={presets}
-          value={isAwakeningStone ? useQuantity : quantity}
+          value={useQuantity}
         />}
         {mode === 'recycle' && (
           <p className="inventory-dialog-total">
-            {t('app.inventoryPanel.recycleTotal', { total: formatNumber(unitPrice * quantity) })}
+            {t('app.inventoryPanel.recycleTotal', { total: formatNumber(unitPrice * useQuantity) })}
           </p>
         )}
         <div className="confirm-dialog-actions">
@@ -330,7 +330,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
       {tradable && (
         <FloatingMenuItem label={t('app.inventoryPanel.trade')} onClick={trade} />
       )}
-      <FloatingMenuItem label={t('itemMenu.codex')} onClick={openCodex} tone="gold" />
+      <FloatingMenuItem label={t('common.itemMenu.codex')} onClick={openCodex} tone="gold" />
       {recyclable && (
         <FloatingMenuItem
           hint={t('app.inventoryPanel.recycleHint', { price: formatNumber(unitPrice) })}

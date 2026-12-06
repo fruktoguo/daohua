@@ -1,4 +1,4 @@
-﻿key,zh_source,translation
+key,zh_source,translation
 app.abilitiesPanel.chooseInternalTitle,选择心法内功,Select Internal Art
 app.abilitiesPanel.chooseSpellTitle,选择神通术法 · 槽位 {slot},Select Spell · Slot {slot}
 app.abilitiesPanel.equippedCount,{count} 槽位,{count} Slots
@@ -96,19 +96,19 @@ app.awaken.skipBtn,跳过,Skip
 app.awaken.subtitle,天地玄机初露，气运造化入体。,Heavenly mysteries unfold as fortune infuses your vessel.
 app.awaken.takeBtn,收下,Claim
 app.awaken.title,先天觉醒,Innate Awakening
-app.awakeningPool.all,"全池","All traits"
-app.awakeningPool.checkSettlement,"查询觉醒结果","Check awakening"
-app.awakeningPool.checkUnavailable,"暂时无法查询，请稍后再查。","Can't check the result right now. Try again later."
-app.awakeningPool.checking,"正在确认觉醒…","Checking your awakening…"
-app.awakeningPool.confirmed,"该次觉醒已完成。","That awakening is complete."
-app.awakeningPool.count,"可抽 {count} 项","{count} possible traits"
-app.awakeningPool.loading,"正在读取特质…","Loading traits…"
-app.awakeningPool.notConfirmed,"暂未查到结果，请核对储物袋和特质。","No result found yet. Check your inventory and traits."
-app.awakeningPool.pending,"觉醒结果待确认，查询不会再次扣石。","Result pending. Checking won't use more stones."
-app.awakeningPool.receiptInvalid,"觉醒查询回执无效。","The awakening result response was invalid."
-app.awakeningPool.reselect,"候选已变更，请重选。","The pool changed. Choose again."
-app.awakeningPool.retry,"重读特质","Reload traits"
-app.awakeningPool.title,"觉醒范围","Awakening pool"
+app.awakeningPool.all,全池,All traits
+app.awakeningPool.checkSettlement,查询觉醒结果,Check awakening
+app.awakeningPool.checkUnavailable,暂时无法查询，请稍后再查。,Can't check the result right now. Try again later.
+app.awakeningPool.checking,正在确认觉醒…,Checking your awakening…
+app.awakeningPool.confirmed,该次觉醒已完成。,That awakening is complete.
+app.awakeningPool.count,可抽 {count} 项,{count} possible traits
+app.awakeningPool.loading,正在读取特质…,Loading traits…
+app.awakeningPool.notConfirmed,暂未查到结果，请核对储物袋和特质。,No result found yet. Check your inventory and traits.
+app.awakeningPool.pending,觉醒结果待确认，查询不会再次扣石。,Result pending. Checking won't use more stones.
+app.awakeningPool.receiptInvalid,觉醒查询回执无效。,The awakening result response was invalid.
+app.awakeningPool.reselect,候选已变更，请重选。,The pool changed. Choose again.
+app.awakeningPool.retry,重读特质,Reload traits
+app.awakeningPool.title,觉醒范围,Awakening pool
 app.changelog.categories.balance,数值平衡,Balance
 app.changelog.categories.feature,新增功能,New Features
 app.changelog.categories.fix,问题修复,Bug Fixes
@@ -331,6 +331,7 @@ app.combatPanel.dungeonActions,追忆副本,Memory Dungeons
 app.combatPanel.editTriggersAria,编辑{name}的触发条件，共 {count} 条,Edit trigger conditions for {name} ({count} rules)
 app.combatPanel.editTriggersTitle,编辑触发条件,Edit Trigger Conditions
 app.combatPanel.generalGroup,通用物品,General Items
+app.combatPanel.hpCostCorner,{pct}% 血,{pct}% HP
 app.combatPanel.huntActions,讨伐,Crusade
 app.combatPanel.internalRibbon,内功,Internal
 app.combatPanel.loadoutAria,历练配置,Exploration Loadout
@@ -752,7 +753,7 @@ app.inventoryPanel.recycleTitle,出售 {name},Sell {name}
 app.inventoryPanel.recycleTotal,合计可得 {total} 灵石,Total: {total} Spirit Stones
 app.inventoryPanel.trade,交易,Trade
 app.inventoryPanel.useAwaken,觉醒,Awaken
-app.inventoryPanel.useAwakenDescription,"消耗觉醒石，觉醒或提升特质。","Use stones to awaken or improve traits."
+app.inventoryPanel.useAwakenDescription,消耗觉醒石，觉醒或提升特质。,Use stones to awaken or improve traits.
 app.inventoryPanel.useAwakenQuantityAria,觉醒数量,Awakening quantity
 app.inventoryPanel.useAwakenTitle,觉醒 {name},Awaken {name}
 app.inventoryPanel.useEquip,装备,Equip
@@ -768,11 +769,11 @@ app.inventoryPanel.useStorageBagDescription,开启储物袋破除残余封禁，
 app.inventoryPanel.useStorageBagQuantityAria,开启数量,Open quantity
 app.inventoryPanel.useStorageBagTitle,开启 {name},Open {name}
 app.inventoryPanel.useTitle,参悟 {name},Study {name}
+app.inventoryPanel.useTomeDescription,未习得时首本直接领悟功法，其余每本 +10000 功法经验；已习得则每本 +10000。,"First copy learns the Ability if unlearned (+10,000 Ability EXP per extra copy); if already learned, +10,000 Ability EXP each."
 app.inventoryPanel.useZhujiPill,服用,Consume
-app.inventoryPanel.useZhujiPillDescription,每枚筑基丹可直接服用获得 500 万底蕴（本次共 +{foundation} 底蕴）；亦可在凝练根基时消耗以降低 80% 修为消耗。,"Each Foundation Pill grants 5M Foundation when consumed directly (+{foundation} Foundation total); can also be spent during Root Base condensation to cut Cultivation cost by 80%."
+app.inventoryPanel.useZhujiPillDescription,每枚筑基丹可直接服用获得 500 万底蕴（本次共 +{foundation} 底蕴）；亦可在凝练根基时消耗以降低 80% 修为消耗。,Each Foundation Pill grants 5M Foundation when consumed directly (+{foundation} Foundation total); can also be spent during Root Base condensation to cut Cultivation cost by 80%.
 app.inventoryPanel.useZhujiPillQuantityAria,服用数量,Consume quantity
 app.inventoryPanel.useZhujiPillTitle,服用 {name},Consume {name}
-app.inventoryPanel.useTomeDescription,未习得时首本直接领悟功法，其余每本 +10000 功法经验；已习得则每本 +10000。,"First copy learns the Ability if unlearned (+10,000 Ability EXP per extra copy); if already learned, +10,000 Ability EXP each."
 app.inventoryPanel.variantDisposeHint,强化变体物品暂不支持处置,Enhanced variants cannot be disposed of yet
 app.leaderboard.categoryAria,榜单分类,Leaderboard categories
 app.leaderboard.computedAt,更新于 {time},Updated {time}
@@ -1301,57 +1302,57 @@ app.topbar.tiliRecoveryRate,每小时自然恢复 +10 点（每 6 分钟 +1 点�
 app.topbar.tiliTitle,追忆副本 · 体力,Memory Dungeon · Tili
 app.topbar.tiliValue,{current} / {max},{current} / {max}
 app.topbar.totalSpirit,总修为,Lifetime Cultivation
-app.traitTags.main.mishu,"秘术","Secret Arts"
-app.traitTags.main.physical,"物理","Physical"
-app.traitTags.main.qimen,"奇门","Esoteric Arts"
-app.traitTags.main.spell,"术法","Spell"
-app.traitTags.main.survival,"生存","Survival"
-app.traitTags.main.technique,"技艺","Craft"
-app.traitTags.mainLabel,"主标签","Main Tag"
-app.traitTags.secondary.accuracy,"命中","Accuracy"
-app.traitTags.secondary.action-speed,"行动速度","Action Speed"
-app.traitTags.secondary.armor,"护甲","Armor"
-app.traitTags.secondary.battle-start,"开战","Battle Start"
-app.traitTags.secondary.break,"破招","Break"
-app.traitTags.secondary.burn,"燃烧","Burn"
-app.traitTags.secondary.cooldown-speed,"冷却加速","Cooldown Speed"
-app.traitTags.secondary.cost,"有代价","Trade-off"
-app.traitTags.secondary.critical,"暴击","Critical Hit"
-app.traitTags.secondary.critical-avoidance,"免爆","Critical Avoidance"
-app.traitTags.secondary.critical-damage,"暴击伤害","Critical Damage"
-app.traitTags.secondary.damage-bonus,"增伤","Damage Bonus"
-app.traitTags.secondary.damage-over-time,"持续伤害","Damage over Time"
-app.traitTags.secondary.damage-reduction,"免伤","Damage Reduction"
-app.traitTags.secondary.duel,"单挑","One-on-one"
-app.traitTags.secondary.element-conversion,"元素转换","Element Conversion"
-app.traitTags.secondary.evasion,"闪避","Evasion"
-app.traitTags.secondary.fire,"火属性","Fire"
-app.traitTags.secondary.formation,"阵法","Formation"
-app.traitTags.secondary.hitpoints-regen,"气血自回","Health Regen"
-app.traitTags.secondary.invisibility,"隐身","Invisibility"
-app.traitTags.secondary.kill-limit,"击杀限制","Kill Restriction"
-app.traitTags.secondary.manapoints-regen,"灵力自回","Mana Regen"
-app.traitTags.secondary.max-hitpoints,"气血上限","Max Health"
-app.traitTags.secondary.max-manapoints,"灵力上限","Max Mana"
-app.traitTags.secondary.multiple-enemies,"多敌","Multiple Enemies"
-app.traitTags.secondary.no-basic-attack,"禁用普攻","No Basic Attacks"
-app.traitTags.secondary.parry,"化解","Parry"
-app.traitTags.secondary.physical-attack,"物理攻击","Physical Attack"
-app.traitTags.secondary.receiving-hit,"受击","On Being Hit"
-app.traitTags.secondary.resistance,"法抗","Spell Resistance"
-app.traitTags.secondary.shield,"护盾","Shield"
-app.traitTags.secondary.skill,"技能","Skill"
-app.traitTags.secondary.slot-change,"槽位改造","Slot Change"
-app.traitTags.secondary.spell-attack,"术法攻击","Spell Attack"
-app.traitTags.secondary.splash,"溅射","Splash"
-app.traitTags.secondary.stacking,"叠层","Stacking"
-app.traitTags.secondary.talisman,"符箓","Talisman"
-app.traitTags.secondary.threat,"威胁","Threat"
-app.traitTags.secondary.true-damage,"真实伤害","True Damage"
-app.traitTags.secondary.wave-end-healing,"波末治疗","Wave-end Healing"
-app.traitTags.secondary.xushi,"蓄势","Charge"
-app.traitTags.secondary.yixing,"移形","Shift"
-app.traitTags.secondaryLabel,"副标签","Secondary Tag"
+app.traitTags.main.mishu,秘术,Secret Arts
+app.traitTags.main.physical,物理,Physical
+app.traitTags.main.qimen,奇门,Esoteric Arts
+app.traitTags.main.spell,术法,Spell
+app.traitTags.main.survival,生存,Survival
+app.traitTags.main.technique,技艺,Craft
+app.traitTags.mainLabel,主标签,Main Tag
+app.traitTags.secondary.accuracy,命中,Accuracy
+app.traitTags.secondary.action-speed,行动速度,Action Speed
+app.traitTags.secondary.armor,护甲,Armor
+app.traitTags.secondary.battle-start,开战,Battle Start
+app.traitTags.secondary.break,破招,Break
+app.traitTags.secondary.burn,燃烧,Burn
+app.traitTags.secondary.cooldown-speed,冷却加速,Cooldown Speed
+app.traitTags.secondary.cost,有代价,Trade-off
+app.traitTags.secondary.critical,暴击,Critical Hit
+app.traitTags.secondary.critical-avoidance,免爆,Critical Avoidance
+app.traitTags.secondary.critical-damage,暴击伤害,Critical Damage
+app.traitTags.secondary.damage-bonus,增伤,Damage Bonus
+app.traitTags.secondary.damage-over-time,持续伤害,Damage over Time
+app.traitTags.secondary.damage-reduction,免伤,Damage Reduction
+app.traitTags.secondary.duel,单挑,One-on-one
+app.traitTags.secondary.element-conversion,元素转换,Element Conversion
+app.traitTags.secondary.evasion,闪避,Evasion
+app.traitTags.secondary.fire,火属性,Fire
+app.traitTags.secondary.formation,阵法,Formation
+app.traitTags.secondary.hitpoints-regen,气血自回,Health Regen
+app.traitTags.secondary.invisibility,隐身,Invisibility
+app.traitTags.secondary.kill-limit,击杀限制,Kill Restriction
+app.traitTags.secondary.manapoints-regen,灵力自回,Mana Regen
+app.traitTags.secondary.max-hitpoints,气血上限,Max Health
+app.traitTags.secondary.max-manapoints,灵力上限,Max Mana
+app.traitTags.secondary.multiple-enemies,多敌,Multiple Enemies
+app.traitTags.secondary.no-basic-attack,禁用普攻,No Basic Attacks
+app.traitTags.secondary.parry,化解,Parry
+app.traitTags.secondary.physical-attack,物理攻击,Physical Attack
+app.traitTags.secondary.receiving-hit,受击,On Being Hit
+app.traitTags.secondary.resistance,法抗,Spell Resistance
+app.traitTags.secondary.shield,护盾,Shield
+app.traitTags.secondary.skill,技能,Skill
+app.traitTags.secondary.slot-change,槽位改造,Slot Change
+app.traitTags.secondary.spell-attack,术法攻击,Spell Attack
+app.traitTags.secondary.splash,溅射,Splash
+app.traitTags.secondary.stacking,叠层,Stacking
+app.traitTags.secondary.talisman,符箓,Talisman
+app.traitTags.secondary.threat,威胁,Threat
+app.traitTags.secondary.true-damage,真实伤害,True Damage
+app.traitTags.secondary.wave-end-healing,波末治疗,Wave-end Healing
+app.traitTags.secondary.xushi,蓄势,Charge
+app.traitTags.secondary.yixing,移形,Shift
+app.traitTags.secondaryLabel,副标签,Secondary Tag
 app.tutorial.alchemy.enqueue.body,材料已备齐，点击「入队」开始炼丹。,"Materials are ready. Click ""Enqueue"" to begin refining."
 app.tutorial.alchemy.enqueue.title,入队炼丹,Queue Alchemy
 app.tutorial.alchemy.intro.body,"方才的收获之外，师门又赠你一批炼丹材料。
@@ -2100,6 +2101,14 @@ combat.simulator.maxMp,灵力上限,Max MP
 combat.simulator.maxWave,最高波次,Max Wave
 combat.simulator.members,参演成员,Participants
 combat.simulator.minMana,最低灵力,Min MP
+combat.simulator.mobileMoreActions,更多,More
+combat.simulator.mobileNoteAria,本地推演说明,Simulation Notes
+combat.simulator.mobileSortBy,排序,Sort
+combat.simulator.mobileSortDefault,默认顺序,Default Order
+combat.simulator.mobileSummaryCombat,野外 · {nodes}地×{diffs}难 · {duration},Field · {nodes} Loc × {diffs} Diff · {duration}
+combat.simulator.mobileSummaryDungeon,副本 · {dungeons}本×{diffs}难 · {runs}次,Dungeon · {dungeons} Dng × {diffs} Diff · {runs}x
+combat.simulator.mobileTabParty,阵容,Party
+combat.simulator.mobileTabRun,推演,Simulate
 combat.simulator.modalTitle,战斗模拟器,Combat Simulator
 combat.simulator.modeCombat,野外讨伐,Field Crusade
 combat.simulator.modeDungeon,追忆副本,Memory Dungeon
@@ -2499,6 +2508,24 @@ common.confirm,确认,Confirm
 common.currentProgress,当前进度：{current} / {max},Progress: {current} / {max}
 common.description,说明,Description
 common.emptyData,暂无数据,No data
+common.itemCodex.back,← 返回,← Back
+common.itemCodex.buildingBaseCost,1级需 ×{amount},Lv.1 Cost ×{amount}
+common.itemCodex.consumeAmount,耗 ×{amount},Uses ×{amount}
+common.itemCodex.craftingGroupTitle,{technique}制造,{technique} Crafting
+common.itemCodex.disassembleDesc,在「技艺 → 秘法 → 分解」中拆解该装备，按原锻造配方返还原生材料：,Disassemble this equipment under Arts -> Secret Arts -> Disassemble to recover crafting materials:
+common.itemCodex.emptySources,暂无探明的获取途径,No known sources discovered yet
+common.itemCodex.emptyUsages,暂无直接配方或系统消耗用途,No direct crafting or system usage found
+common.itemCodex.goMarket,去坊市,Market
+common.itemCodex.navAria,物品图鉴分类导航,Item Codex Sections
+common.itemCodex.recipeCount,{count} 项配方,{count} Recipes
+common.itemCodex.share,分享,Share
+common.itemCodex.tabSources,来源,Sources
+common.itemCodex.tabUsages,用途,Uses
+common.itemCodex.yieldAmount,产出 ×{amount},Yields ×{amount}
+common.itemMenu.buy,购买,Buy
+common.itemMenu.changeEquipment,更换装备,Change Equipment
+common.itemMenu.codex,图鉴,Codex
+common.itemMenu.viewMarketBook,查看盘口,View Market
 common.localeName,简体中文,English
 common.maxLevelReached,已达最高等级,Max Level Reached
 common.net.catalogVersionMismatch,游戏配表版本不一致，请稍后重试。,Game catalog version mismatch. Please try again shortly.
@@ -2847,7 +2874,7 @@ game.action.craft.refine-xuanyu-essence.description,,
 game.action.craft.refine-xuanyu-essence.name,玄玉精髓,Xuan-Jade Essence
 game.action.cultivation.draw-qi.description,吐纳周天，凝聚一缕灵气，增长修为与灵力。,"Circulate breath through the microcosm to gather a wisp of spirit Qi, increasing Cultivation and MP."
 game.action.cultivation.draw-qi.name,引气入体,Draw Qi Inward
-game.action.cultivation.jiuzhuan-ningdan.description,灵液归聚丹田，九转周天吐纳温养丹胎，渐成混元金丹气象。,"Gather spirit liquid into the Dantian and cycle nine revolutions of breath to nurture the core embryo toward a Golden Core."
+game.action.cultivation.jiuzhuan-ningdan.description,灵液归聚丹田，九转周天吐纳温养丹胎，渐成混元金丹气象。,Gather spirit liquid into the Dantian and cycle nine revolutions of breath to nurture the core embryo toward a Golden Core.
 game.action.cultivation.jiuzhuan-ningdan.name,九转凝丹,Nine-Turn Core Condensation
 game.action.cultivation.lianjing-huaqi.description,引天地之清气，炼肉身之精微，气沉丹田，化为精纯真元。,"Draw clear heaven-earth Qi to refine bodily essence, sinking it into the Dantian as pure True Yuan."
 game.action.cultivation.lianjing-huaqi.name,炼精化气,Refine Essence to Qi
@@ -4604,6 +4631,8 @@ An Earth-grade lightning crystal extracted from a Nine-Heavens Thunder Puppet, c
 game.item.item.zixiao-thunder-crystal.label,紫霄雷晶,Violet-Sky Thunder Crystal
 game.item.item.zongmen-lingpai.description,开宗立派或迁移宗门驻地时消耗。,Consumed when founding a Sect or relocating a Sect's seat.
 game.item.item.zongmen-lingpai.label,宗门令牌,Sect Token
+game.itemSources.awakeningStoneShopDesc,可在「坊市 → 商店」消耗功德官价兑换，或从坊市向其他道友购入。,"Redeem with Merit in Market -> Shop, or purchase from other Daoists on the Market."
+game.itemSources.awakeningStoneShopTitle,系统商店功德兑换,System Shop Merit Exchange
 game.itemSources.categoryCrafting,生活技艺,Life Arts
 game.itemSources.categoryDungeon,追忆副本通关,Memory Dungeon Clear
 game.itemSources.categoryGathering,天地采集,Gathering
@@ -4622,6 +4651,8 @@ game.itemSources.gongdeBoundTitle,邀友同道携手修仙,Fellowship & Co-Culti
 game.itemSources.gongdeFateDesc,参与修仙界特殊机缘事件、渡劫登仙与天门探索等天道造化所赐。,"Bestowed by Heavenly Dao fortunes, special realm encounters, Tribulation breakthroughs, and Heaven's Gate exploration."
 game.itemSources.gongdeFateTitle,天象异境与天道机缘,Celestial Encounters & Fate
 game.itemSources.mark,来源,Source
+game.itemSources.monthlyCardRedeemDesc,可在「坊市 → 商店」、礼包兑换码核销获取，或在坊市与其他道友流转购入。,"Obtain via Market -> Shop, gift code redemption, or player trading on the Market."
+game.itemSources.monthlyCardRedeemTitle,系统商店与礼包兑换,System Shop & Gift Code
 game.itemSources.moreMonsters,...等 {count} 只妖兽亦有掉落,...and {count} more monsters drop this
 game.itemSources.routesCount,{count} 种途径,Sources: {count}
 game.itemSources.spiritStoneActionDesc,完成宗门各类历练悬赏、地图驻留行动与采集产出入账。,"Earned from completing Sect bounties, regional node actions, and gathering yields."
@@ -4640,8 +4671,60 @@ game.itemSources.tagMarket,坊市,Market
 game.itemSources.tagMonster,妖兽,Monster
 game.itemSources.tagPack,开袋,Pouch
 game.itemSources.tagParty,同道,Party
+game.itemSources.tagRedeem,礼包,Redeem
+game.itemSources.tagShop,商店,Shop
 game.itemSources.title,获取途径,Sources
 game.itemSources.unitMonster,只妖兽,monsters
+game.itemUsages.awakeningStoneDesc,在储物袋使用可定向筛选主标签并觉醒或进阶角色特质，增强战斗与养成能力。,Use from Inventory to filter by main tags and awaken or upgrade character traits.
+game.itemUsages.awakeningStoneTitle,觉醒与升级特质,Awaken & Upgrade Traits
+game.itemUsages.categoryBuilding,建筑建造与升级,Building Construction & Upgrades
+game.itemUsages.categoryDisassemble,装备分解返材,Equipment Disassembly Returns
+game.itemUsages.categoryEnhanceProtection,装备强化保护,Enhancement Protection
+game.itemUsages.categoryGeneral,通用用途,General Uses
+game.itemUsages.combatConsumableDesc,可装配至战斗自动使用栏域，在满足血量、灵力或触发条件时自动施放生效。,Equip to Combat Auto-Use slots to trigger automatically on HP/MP or custom conditions.
+game.itemUsages.combatConsumableTitle,战斗自动消耗装配,Combat Auto-Use Slot
+game.itemUsages.fragmentConvertDesc,可在「技艺 → 秘法 → 转化」中推演转化闲置残卷，获取其他功法残卷。,Convert surplus fragments into other ability fragments under Arts -> Secret Arts -> Convert.
+game.itemUsages.fragmentConvertTitle,秘法残卷转化,Secret Art Conversion
+game.itemUsages.fragmentLearnDesc,在储物袋批量研读可积累对应功法的参悟修为与等级。,Study in bulk from Inventory to gain mastery experience for the corresponding ability.
+game.itemUsages.fragmentLearnTitle,参悟招式残卷,Study Ability Fragment
+game.itemUsages.gongdeShopDesc,可在「坊市 → 商店」兑换觉醒石、太初月令等稀缺灵物，或用于解锁角色形象。,"Redeem rare items like Awakening Stones or Monthly Pass in Shop, or unlock avatars."
+game.itemUsages.gongdeShopTitle,系统商店官价兑换,System Shop Exchange
+game.itemUsages.lifeConsumableDesc,可装配至对应修炼或生活技艺的自动使用栏域，持续提供效率或成功率加成。,Equip to Cultivation or Crafting Auto-Use slots for ongoing speed or success bonuses.
+game.itemUsages.lifeConsumableTitle,修炼与技艺增益装配,Cultivation & Crafting Auto-Use
+game.itemUsages.monthlyCardDesc,在储物袋使用激活 30 天月卡：每日领功德、离线挂机延长至 72 小时及首开形象解锁。,"Use from Inventory to activate 30 days of Monthly Pass perks: daily Merit, 72h offline idle, and first-time avatar unlock."
+game.itemUsages.monthlyCardTitle,激活太初月令权益,Activate Monthly Pass
+game.itemUsages.reverseFatePillDesc,在叩天门重洗灵根时勾选消耗 1 枚，可将本次逆天改命底蕴消耗由 25% 大幅降至 5%。,Check to consume 1 pill when rerolling Spiritual Roots at the Heaven Gate to reduce Foundation cost from 25% to 5%.
+game.itemUsages.reverseFatePillTitle,叩天门逆天改命减耗,Heaven Gate Reroll Discount
+game.itemUsages.selfProtectionDesc,无强化白板基础件可作为同名装备强化失败时的保护材料，避免强化等级回退。,Unenhanced copies can serve as protection material to prevent downgrade on failed enhancement.
+game.itemUsages.selfProtectionTitle,同类装备强化护件,Same-Item Enhancement Protection
+game.itemUsages.spiritStoneEnhanceDesc,在「技艺 → 秘法 → 强化」中消耗灵石逐级铭纹，提升装备攻防与特殊词条倍率。,Spent in Arts -> Secret Arts -> Enhance to upgrade equipment stats and scaling.
+game.itemUsages.spiritStoneEnhanceTitle,装备强化淬炼,Equipment Enhancement
+game.itemUsages.spiritStoneMarketDesc,全服坊市挂单买入装备、材料、丹药与功法秘籍的通用结算货币。,"Universal settlement currency for buying equipment, materials, pills, and manuals in Market."
+game.itemUsages.spiritStoneMarketTitle,坊市流通货币,Market Currency
+game.itemUsages.spiritStoneSocialDesc,可用于炼制宗门令牌、参与对弈牌局及同道攻略付费查阅与打赏。,"Used for forging Sect Tokens, playing card matches, and unlocking or tipping player guides."
+game.itemUsages.spiritStoneSocialTitle,宗门创建与同道对弈,Sect & Social Activities
+game.itemUsages.storageBagDesc,在储物袋批量开启，必得灵石并有概率额外获得功德与稀世觉醒石。,Open in bulk from Inventory for guaranteed Spirit Stones and a chance at Merit or Awakening Stones.
+game.itemUsages.storageBagTitle,开启获取随机物资,Open for Random Loot
+game.itemUsages.tagConsumable,装配,Equip
+game.itemUsages.tagEnhance,强化,Enhance
+game.itemUsages.tagGenji,根基,Root Base
+game.itemUsages.tagManual,参悟,Learn
+game.itemUsages.tagMarket,坊市,Market
+game.itemUsages.tagPack,开启,Open
+game.itemUsages.tagPill,服用,Consume
+game.itemUsages.tagPrivilege,权益,Perks
+game.itemUsages.tagSecretArt,秘法,Secret Art
+game.itemUsages.tagShop,商店,Shop
+game.itemUsages.tagSocial,宗门,Social
+game.itemUsages.tagTrait,特质,Trait
+game.itemUsages.tomeDesc,在储物袋使用即可直接领悟对应功法或大幅增进该功法参悟修为。,Use from Inventory to learn the corresponding ability or gain substantial mastery experience.
+game.itemUsages.tomeTitle,研习功法真本,Learn Ability Manual
+game.itemUsages.zhujiPillGenjiDesc,在内视凝练根基时勾选消耗，每凝练 1 点消耗 1 枚，本次凝练修为消耗降低 80%。,Check to consume during Root Base condensation (1 pill per point) to reduce that condensation's Cultivation cost by 80%.
+game.itemUsages.zhujiPillGenjiTitle,凝练根基大幅降费,Root Base Cost Reduction
+game.itemUsages.zhujiPillUseDesc,在储物袋直接批量服用，每枚立即获得 500 万点底蕴（不直接增加修为）。,Consume in bulk from Inventory to immediately gain 5M Foundation per pill (does not grant Cultivation directly).
+game.itemUsages.zhujiPillUseTitle,直接服用获得底蕴,Consume for Foundation
+game.itemUsages.zongmenLingpaiDesc,在「同道 → 宗门」中用于创建宗门，或将本宗驻地迁移至新的世界挂靠地点。,Used under Social -> Sect to found a new Sect or relocate your Sect Grounds to another world anchor.
+game.itemUsages.zongmenLingpaiTitle,开宗立派与驻地迁移,Sect Founding & Grounds Relocation
 game.map.map.cangwu-ruins.description,位于剑冢沉潭极北的上古宗门遗墟（修仙五图）。云雾散尽后现出巍峨玉阶、玄玉深矿与断霄古殿，筑基中后期乃至半步金丹修士方能深入探微。,"Ancient sect ruins far north of the Sword Tomb Abyss (Region 5). Beyond parting clouds stand towering jade steps, deep Xuan-Jade mines, and the Thunder Hall—a realm only mid-to-late Foundation and Half-Step Golden Core cultivators dare explore."
 game.map.map.cangwu-ruins.name,苍梧玄墟,Cangwu Xuan Ruins
 game.map.map.qingyun-mountains.description,青云宗庇护之下的入门修真福地。山脚炊烟、清溪灵草，山道茶肆坊市，山顶绝顶草庐俯瞰红尘茫茫云海。,"An introductory cultivation sanctuary sheltered by the Qingyun Sect. Cooking smoke curls at the foothills, spirit herbs line clear brooks, tea stalls and markets dot the mountain path, and a thatched hut at the summit overlooks a boundless sea of clouds."
@@ -6567,6 +6650,7 @@ social.zongmen.refresh,刷新,Refresh
 social.zongmen.reject,拒绝,Reject
 social.zongmen.residenceFacilityDesc,宗门驻地为本宗私密洞天，成员可在此修建公共建筑、潜修演武与营造工坊。,"The Sect Grounds are a private grotto-heaven where members can construct shared buildings, cultivate, spar, and run workshops."
 social.zongmen.residenceFacilityTitle,专属驻地设施,Exclusive Sect Grounds
+social.zongmen.residenceLabel,宗门驻地,Sect Grounds
 social.zongmen.role0,宗主,Sect Master
 social.zongmen.role1,副宗主,Vice Sect Master
 social.zongmen.role2,太上长老,Grand Elder
@@ -6587,67 +6671,3 @@ social.zongmen.tabMembers,同门,Members
 social.zongmen.tabOverview,概览,Overview
 social.zongmen.transfer,移交宗主,Transfer Leadership
 social.zongmen.transferConfirm,确认将宗主移交给「{name}」？你将成为副宗主。,"Transfer Sect Master to ""{name}""? You will become Vice Sect Master."
-
-game.itemUsages.awakeningStoneDesc,在储物袋使用可定向筛选主标签并觉醒或进阶角色特质，增强战斗与养成能力。,Use from Inventory to filter by main tags and awaken or upgrade character traits.
-game.itemUsages.awakeningStoneTitle,觉醒与升级特质,Awaken & Upgrade Traits
-game.itemUsages.categoryBuilding,建筑建造与升级,Building Construction & Upgrades
-game.itemUsages.categoryDisassemble,装备分解返材,Equipment Disassembly Returns
-game.itemUsages.categoryEnhanceProtection,装备强化保护,Enhancement Protection
-game.itemUsages.categoryGeneral,通用用途,General Uses
-game.itemUsages.combatConsumableDesc,可装配至战斗自动使用栏域，在满足血量、灵力或触发条件时自动施放生效。,Equip to Combat Auto-Use slots to trigger automatically on HP/MP or custom conditions.
-game.itemUsages.combatConsumableTitle,战斗自动消耗装配,Combat Auto-Use Slot
-game.itemUsages.fragmentConvertDesc,可在「技艺 → 秘法 → 转化」中推演转化闲置残卷，获取其他功法残卷。,Convert surplus fragments into other ability fragments under Arts -> Secret Arts -> Convert.
-game.itemUsages.fragmentConvertTitle,秘法残卷转化,Secret Art Conversion
-game.itemUsages.fragmentLearnDesc,在储物袋批量研读可积累对应功法的参悟修为与等级。,Study in bulk from Inventory to gain mastery experience for the corresponding ability.
-game.itemUsages.fragmentLearnTitle,参悟招式残卷,Study Ability Fragment
-game.itemUsages.gongdeShopDesc,可在「坊市 → 商店」兑换觉醒石、太初月令等稀缺灵物，或用于解锁角色形象。,Redeem rare items like Awakening Stones or Monthly Pass in Shop, or unlock avatars.
-game.itemUsages.gongdeShopTitle,系统商店官价兑换,System Shop Exchange
-game.itemUsages.lifeConsumableDesc,可装配至对应修炼或生活技艺的自动使用栏域，持续提供效率或成功率加成。,Equip to Cultivation or Crafting Auto-Use slots for ongoing speed or success bonuses.
-game.itemUsages.lifeConsumableTitle,修炼与技艺增益装配,Cultivation & Crafting Auto-Use
-game.itemUsages.monthlyCardDesc,在储物袋使用激活 30 天月卡：每日领功德、离线挂机延长至 72 小时及首开形象解锁。,Use from Inventory to activate 30 days of Monthly Pass perks: daily Merit, 72h offline idle, and first-time avatar unlock.
-game.itemUsages.monthlyCardTitle,激活太初月令权益,Activate Monthly Pass
-game.itemUsages.selfProtectionDesc,无强化白板基础件可作为同名装备强化失败时的保护材料，避免强化等级回退。,Unenhanced copies can serve as protection material to prevent downgrade on failed enhancement.
-game.itemUsages.selfProtectionTitle,同类装备强化护件,Same-Item Enhancement Protection
-game.itemUsages.spiritStoneEnhanceDesc,在「技艺 → 秘法 → 强化」中消耗灵石逐级铭纹，提升装备攻防与特殊词条倍率。,Spent in Arts -> Secret Arts -> Enhance to upgrade equipment stats and scaling.
-game.itemUsages.spiritStoneEnhanceTitle,装备强化淬炼,Equipment Enhancement
-game.itemUsages.spiritStoneMarketDesc,全服坊市挂单买入装备、材料、丹药与功法秘籍的通用结算货币。,Universal settlement currency for buying equipment, materials, pills, and manuals in Market.
-game.itemUsages.spiritStoneMarketTitle,坊市流通货币,Market Currency
-game.itemUsages.spiritStoneSocialDesc,可用于炼制宗门令牌、参与对弈牌局及同道攻略付费查阅与打赏。,Used for forging Sect Tokens, playing card matches, and unlocking or tipping player guides.
-game.itemUsages.spiritStoneSocialTitle,宗门创建与同道对弈,Sect & Social Activities
-game.itemUsages.storageBagDesc,在储物袋批量开启，必得灵石并有概率额外获得功德与稀世觉醒石。,Open in bulk from Inventory for guaranteed Spirit Stones and a chance at Merit or Awakening Stones.
-game.itemUsages.storageBagTitle,开启获取随机物资,Open for Random Loot
-game.itemUsages.tagConsumable,装配,Equip
-game.itemUsages.tagEnhance,强化,Enhance
-game.itemUsages.tagGenji,根基,Root Base
-game.itemUsages.tagManual,参悟,Learn
-game.itemUsages.tagMarket,坊市,Market
-game.itemUsages.tagPack,开启,Open
-game.itemUsages.tagPill,服用,Consume
-game.itemUsages.tagPrivilege,权益,Perks
-game.itemUsages.tagSecretArt,秘法,Secret Art
-game.itemUsages.tagShop,商店,Shop
-game.itemUsages.tagSocial,宗门,Social
-game.itemUsages.tagTrait,特质,Trait
-game.itemUsages.tomeDesc,在储物袋使用即可直接领悟对应功法或大幅增进该功法参悟修为。,Use from Inventory to learn the corresponding ability or gain substantial mastery experience.
-game.itemUsages.tomeTitle,研习功法真本,Learn Ability Manual
-game.itemUsages.zhujiPillGenjiDesc,在内视凝练根基时勾选消耗，每凝练 1 点消耗 1 枚，本次凝练修为消耗降低 80%。,"Check to consume during Root Base condensation (1 pill per point) to reduce that condensation's Cultivation cost by 80%."
-game.itemUsages.zhujiPillGenjiTitle,凝练根基大幅降费,Root Base Cost Reduction
-game.itemUsages.zhujiPillUseDesc,在储物袋直接批量服用，每枚立即获得 500 万点底蕴（不直接增加修为）。,"Consume in bulk from Inventory to immediately gain 5M Foundation per pill (does not grant Cultivation directly)."
-game.itemUsages.zhujiPillUseTitle,直接服用获得底蕴,Consume for Foundation
-itemCodex.back,← 返回,← Back
-itemCodex.buildingBaseCost,1级需 ×{amount},Lv.1 Cost ×{amount}
-itemCodex.consumeAmount,耗 ×{amount},Uses ×{amount}
-itemCodex.craftingGroupTitle,{technique}制造,{technique} Crafting
-itemCodex.disassembleDesc,在「技艺 → 秘法 → 分解」中拆解该装备，按原锻造配方返还原生材料：,Disassemble this equipment under Arts -> Secret Arts -> Disassemble to recover crafting materials:
-itemCodex.emptySources,暂无探明的获取途径,No known sources discovered yet
-itemCodex.emptyUsages,暂无直接配方或系统消耗用途,No direct crafting or system usage found
-itemCodex.goMarket,去坊市,Market
-itemCodex.navAria,物品图鉴分类导航,Item Codex Sections
-itemCodex.recipeCount,{count} 项配方,{count} Recipes
-itemCodex.share,分享,Share
-itemCodex.tabSources,来源,Sources
-itemCodex.tabUsages,用途,Uses
-itemCodex.yieldAmount,产出 ×{amount},Yields ×{amount}
-itemMenu.buy,购买,Buy
-itemMenu.codex,图鉴,Codex
-itemMenu.viewMarketBook,查看盘口,View Market

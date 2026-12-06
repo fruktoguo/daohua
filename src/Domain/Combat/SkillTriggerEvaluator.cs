@@ -54,8 +54,10 @@ public static class SkillTriggerEvaluator
         if (discipline == "internal")
         {
             // 内功心法为常驻心法基座（总纲 §5.3）：不参与施放管线，不配置施放/CD/蓝耗/触发器。
+            if (ability.TryGetProperty("manaCost", out _) || ability.TryGetProperty("manaCostFactor", out _))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "内功心法不得配置 manaCost 或 manaCostFactor。");
             if (ability.TryGetProperty("rootExpEfficiencyPerLevel", out var effProp)
-                && (!effProp.TryGetDouble(out var eff) || eff < 0))
+                && (effProp.ValueKind != JsonValueKind.Number || !effProp.TryGetDouble(out var eff) || !double.IsFinite(eff) || eff < 0))
                 throw new DomainException(DomainErrorCode.InvalidArgument, "内功参悟效率必须为非负数。");
             if (ability.TryGetProperty("rootExpMultipliers", out var multsProp))
             {

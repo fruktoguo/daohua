@@ -108,7 +108,7 @@ const ChatPartyReference = memo(function ChatPartyReference({
       const found = m.nodes.find((n) => n.nodeId === party.nodeId)
       if (found) return resolveLocalizedEntityName(t, 'location', party.nodeId, found.name)
     }
-    if (party.nodeId.startsWith('node.zongmen.')) return party.nodeId
+    if (party.nodeId.startsWith('node.zongmen.')) return t('social.zongmen.residenceLabel')
     return resolveLocalizedEntityName(t, 'location', party.nodeId)
   }, [maps, party.nodeId, t])
 
@@ -372,6 +372,7 @@ export const ChatMarkupTokenPreview = memo(function ChatMarkupTokenPreview({
   if (segment.type === 'item') {
     return (
       <ItemReference
+        disableActionMenu
         enhancementLevel={segment.enhancementLevel}
         itemId={segment.itemId}
       />
