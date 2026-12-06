@@ -680,11 +680,11 @@ public sealed class EnhancementContractTests
         var stoneReward = economy.LastRequest.Deltas.SingleOrDefault(d => d.AssetId == "currency.spirit-stone");
         var tomes = (int)(tomeReward?.Delta ?? 0);
         var stones = (int)(stoneReward?.Delta ?? 0);
-        Assert.Equal(0, stones % 20);
-        Assert.Equal(10, tomes + (stones / 20));
+        Assert.Equal(0, stones % 220);
+        Assert.Equal(10, tomes + (stones / 220));
     }
 
-    /// <summary>单次残卷转化只消耗一张残卷，发放 1 本整本秘籍或 sellPrice*2=20 灵石。</summary>
+    /// <summary>单次残卷转化只消耗一张残卷，发放 1 本整本秘籍或 sellPrice*2=220 灵石。</summary>
     [Fact]
     public async Task SecretArtConvert_ViaActionEnqueue_SingleRepeat_ProducesOneConfiguredOutcome()
     {
@@ -714,7 +714,7 @@ public sealed class EnhancementContractTests
         var tomeReward = economy.LastRequest.Deltas.SingleOrDefault(d => d.AssetId == "item.tome.heavy-slash");
         var stoneReward = economy.LastRequest.Deltas.SingleOrDefault(d => d.AssetId == "currency.spirit-stone");
         Assert.True(tomeReward is not null ^ stoneReward is not null);
-        Assert.Equal(tomeReward is null ? 20 : 1, tomeReward?.Delta ?? stoneReward!.Delta);
+        Assert.Equal(tomeReward is null ? 220 : 1, tomeReward?.Delta ?? stoneReward!.Delta);
     }
 
     /// <summary>item.sell 与 shop.buy 遭遇经济提交结局未知时必须立起写入围栏，核实幂等事实前阻断后续命令，核实后丢弃旧状态恢复。</summary>

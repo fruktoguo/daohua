@@ -5,7 +5,7 @@
     "description": "重剑无锋，大巧不工。\n古朴厚重的蓝皮线装册页，字迹苍劲凌厉，隐有破空刀意。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 100,
+    "sellPrice": 2200,
     "subCategory": "manualTome",
     "level": 2,
     "tier": 1
@@ -16,7 +16,7 @@
     "description": "重剑无锋，大巧不工。\n古朴厚重的蓝皮线装册页，字迹苍劲凌厉，隐有破空刀意。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 10,
+    "sellPrice": 110,
     "subCategory": "manualFragment",
     "level": 2,
     "tier": 1
@@ -27,7 +27,7 @@
     "description": "剑势连绵，环环相扣。\n记录连绵发力法门的武道典籍，图谱招式如水银泻地。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 100,
+    "sellPrice": 2800,
     "subCategory": "manualTome",
     "level": 8,
     "tier": 1
@@ -38,7 +38,7 @@
     "description": "剑势连绵，环环相扣。\n记录连绵发力法门的武道典籍，图谱招式如水银泻地。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 10,
+    "sellPrice": 140,
     "subCategory": "manualFragment",
     "level": 8,
     "tier": 1
@@ -49,7 +49,7 @@
     "description": "袖中掌起一声雷。\n以雷击木皮为封面的道门符诀典籍，字里行间隐有电芒跃动。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 100,
+    "sellPrice": 2200,
     "subCategory": "manualTome",
     "level": 2,
     "tier": 1
@@ -60,7 +60,7 @@
     "description": "袖中掌起一声雷。\n以雷击木皮为封面的道门符诀典籍，字里行间隐有电芒跃动。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 10,
+    "sellPrice": 110,
     "subCategory": "manualFragment",
     "level": 2,
     "tier": 1
@@ -71,7 +71,7 @@
     "description": "天降甘露，润物无声。\n以清水写就的道门符诀典籍，纸页间隐有露珠滚动不落。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 100,
+    "sellPrice": 2200,
     "subCategory": "manualTome",
     "level": 2,
     "tier": 1
@@ -82,7 +82,7 @@
     "description": "天降甘露，润物无声。\n以清水写就的道门符诀典籍，纸页间隐有露珠滚动不落。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 10,
+    "sellPrice": 110,
     "subCategory": "manualFragment",
     "level": 2,
     "tier": 1
@@ -93,7 +93,7 @@
     "description": "轰炎一怒焚千里。\n绘有炽烈火纹的朱红古卷，卷轴触手灼热。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 100,
+    "sellPrice": 2200,
     "subCategory": "manualTome",
     "level": 3,
     "tier": 1
@@ -104,7 +104,7 @@
     "description": "轰炎一怒焚千里。\n绘有炽烈火纹的朱红古卷，卷轴触手灼热。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 10,
+    "sellPrice": 110,
     "subCategory": "manualFragment",
     "level": 3,
     "tier": 1
@@ -115,7 +115,7 @@
     "description": "一声断喝，万敌回首。\n记载引敌锁神之术的杂家古册，言语乖张奇诡。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 100,
+    "sellPrice": 2400,
     "subCategory": "manualTome",
     "level": 5,
     "tier": 1
@@ -126,7 +126,7 @@
     "description": "一声断喝，万敌回首。\n记载引敌锁神之术的杂家古册，言语乖张奇诡。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 10,
+    "sellPrice": 120,
     "subCategory": "manualFragment",
     "level": 5,
     "tier": 1
@@ -138,7 +138,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 5800,
     "subCategory": "manualTome",
     "level": 20
   },
@@ -149,7 +149,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 290,
     "subCategory": "manualFragment",
     "level": 20
   },
@@ -160,7 +160,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 5600,
     "subCategory": "manualTome",
     "level": 18
   },
@@ -171,7 +171,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 280,
     "subCategory": "manualFragment",
     "level": 18
   },
@@ -182,7 +182,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 5200,
     "subCategory": "manualTome",
     "level": 16
   },
@@ -193,7 +193,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 260,
     "subCategory": "manualFragment",
     "level": 16
   },
@@ -204,7 +204,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 5600,
     "subCategory": "manualTome",
     "level": 18
   },
@@ -215,7 +215,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 280,
     "subCategory": "manualFragment",
     "level": 18
   },
@@ -226,7 +226,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 6400,
     "subCategory": "manualTome",
     "level": 24
   },
@@ -237,7 +237,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 320,
     "subCategory": "manualFragment",
     "level": 24
   },
@@ -247,7 +247,7 @@
     "description": "一呼一吸，气行周身。\n记录道家入门呼吸吐纳法门的旧绢册页，可调和经脉、固本培元。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 100,
+    "sellPrice": 2200,
     "subCategory": "manualTome",
     "level": 2,
     "tier": 1
@@ -258,7 +258,7 @@
     "description": "一呼一吸，气行周身。\n记录道家入门呼吸吐纳法门的旧绢册页，可调和经脉、固本培元。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 10,
+    "sellPrice": 110,
     "subCategory": "manualFragment",
     "level": 2,
     "tier": 1
@@ -269,7 +269,7 @@
     "description": "力蛮如牛，不尚机巧。\n粗粝兽皮缝制的刚猛力修图谱，专修纯粹肉身蛮力。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 100,
+    "sellPrice": 2800,
     "subCategory": "manualTome",
     "level": 8,
     "tier": 1
@@ -280,7 +280,7 @@
     "description": "力蛮如牛，不尚机巧。\n粗粝兽皮缝制的刚猛力修图谱，专修纯粹肉身蛮力。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 10,
+    "sellPrice": 140,
     "subCategory": "manualFragment",
     "level": 8,
     "tier": 1
@@ -291,7 +291,7 @@
     "description": "筋骨如铁，刀枪不入。\n铁线编织的硬气功册页，记录淬炼体魄与骨骼的横练之法。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 100,
+    "sellPrice": 2400,
     "subCategory": "manualTome",
     "level": 5,
     "tier": 1
@@ -302,7 +302,7 @@
     "description": "筋骨如铁，刀枪不入。\n铁线编织的硬气功册页，记录淬炼体魄与骨骼的横练之法。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 10,
+    "sellPrice": 120,
     "subCategory": "manualFragment",
     "level": 5,
     "tier": 1
@@ -313,7 +313,7 @@
     "description": "身轻如燕，踏雪无痕。\n羽绢抄录的轻身行气图，研读可御气轻身、踏草如飞。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 100,
+    "sellPrice": 2200,
     "subCategory": "manualTome",
     "level": 2,
     "tier": 1
@@ -324,7 +324,7 @@
     "description": "身轻如燕，踏雪无痕。\n羽绢抄录的轻身行气图，研读可御气轻身、踏草如飞。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 10,
+    "sellPrice": 110,
     "subCategory": "manualFragment",
     "level": 2,
     "tier": 1
@@ -335,7 +335,7 @@
     "description": "清心寡欲，灵台空明。\n素白锦缎绣制的道家静坐口诀，澄净心神杂念，专蓄术法灵光。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 100,
+    "sellPrice": 2200,
     "subCategory": "manualTome",
     "level": 3,
     "tier": 1
@@ -346,7 +346,7 @@
     "description": "清心寡欲，灵台空明。\n素白锦缎绣制的道家静坐口诀，澄净心神杂念，专蓄术法灵光。",
     "kind": "consumable",
     "category": "manual",
-    "sellPrice": 10,
+    "sellPrice": 110,
     "subCategory": "manualFragment",
     "level": 3,
     "tier": 1
@@ -358,7 +358,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 5000,
     "subCategory": "manualTome",
     "level": 14
   },
@@ -369,7 +369,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 250,
     "subCategory": "manualFragment",
     "level": 14
   },
@@ -380,7 +380,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 5800,
     "subCategory": "manualTome",
     "level": 20
   },
@@ -391,7 +391,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 290,
     "subCategory": "manualFragment",
     "level": 20
   },
@@ -402,7 +402,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 5200,
     "subCategory": "manualTome",
     "level": 16
   },
@@ -413,7 +413,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 260,
     "subCategory": "manualFragment",
     "level": 16
   },
@@ -424,7 +424,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 5600,
     "subCategory": "manualTome",
     "level": 18
   },
@@ -435,7 +435,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 280,
     "subCategory": "manualFragment",
     "level": 18
   },
@@ -446,7 +446,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 500,
+    "sellPrice": 5600,
     "subCategory": "manualTome",
     "level": 18
   },
@@ -457,7 +457,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 50,
+    "sellPrice": 280,
     "subCategory": "manualFragment",
     "level": 18
   },
@@ -468,7 +468,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 1,
-    "sellPrice": 100,
+    "sellPrice": 3000,
     "subCategory": "manualTome",
     "level": 11
   },
@@ -479,7 +479,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 1,
-    "sellPrice": 10,
+    "sellPrice": 150,
     "subCategory": "manualFragment",
     "level": 11
   },
@@ -490,7 +490,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 1,
-    "sellPrice": 100,
+    "sellPrice": 3600,
     "subCategory": "manualTome",
     "level": 16
   },
@@ -501,7 +501,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 1,
-    "sellPrice": 10,
+    "sellPrice": 180,
     "subCategory": "manualFragment",
     "level": 16
   },
@@ -512,7 +512,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 100,
+    "sellPrice": 11000,
     "subCategory": "manualTome",
     "level": 30
   },
@@ -523,7 +523,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 10,
+    "sellPrice": 550,
     "subCategory": "manualFragment",
     "level": 30
   },
@@ -534,7 +534,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 7000,
     "subCategory": "manualTome",
     "level": 28
   },
@@ -545,7 +545,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 350,
     "subCategory": "manualFragment",
     "level": 28
   },
@@ -556,7 +556,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 6800,
     "subCategory": "manualTome",
     "level": 27
   },
@@ -567,7 +567,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 340,
     "subCategory": "manualFragment",
     "level": 27
   },
@@ -578,7 +578,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 7000,
     "subCategory": "manualTome",
     "level": 28
   },
@@ -589,7 +589,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 350,
     "subCategory": "manualFragment",
     "level": 28
   },
@@ -600,7 +600,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 6600,
     "subCategory": "manualTome",
     "level": 25
   },
@@ -611,7 +611,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 330,
     "subCategory": "manualFragment",
     "level": 25
   },
@@ -622,7 +622,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 250,
+    "sellPrice": 11000,
     "subCategory": "manualTome",
     "level": 30
   },
@@ -633,7 +633,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 25,
+    "sellPrice": 550,
     "subCategory": "manualFragment",
     "level": 30
   },
@@ -644,7 +644,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 7000,
     "subCategory": "manualTome",
     "level": 28
   },
@@ -655,7 +655,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 350,
     "subCategory": "manualFragment",
     "level": 28
   },
@@ -666,7 +666,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 6800,
     "subCategory": "manualTome",
     "level": 27
   },
@@ -677,7 +677,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 340,
     "subCategory": "manualFragment",
     "level": 27
   },
@@ -688,7 +688,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 1,
-    "sellPrice": 100,
+    "sellPrice": 3000,
     "subCategory": "manualTome",
     "level": 10
   },
@@ -699,7 +699,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 1,
-    "sellPrice": 10,
+    "sellPrice": 150,
     "subCategory": "manualFragment",
     "level": 10
   },
@@ -710,7 +710,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 5600,
     "subCategory": "manualTome",
     "level": 18
   },
@@ -721,7 +721,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 280,
     "subCategory": "manualFragment",
     "level": 18
   },
@@ -732,7 +732,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 250,
+    "sellPrice": 7000,
     "subCategory": "manualTome",
     "level": 28
   },
@@ -743,7 +743,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 2,
-    "sellPrice": 25,
+    "sellPrice": 350,
     "subCategory": "manualFragment",
     "level": 28
   },
@@ -754,7 +754,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 600,
+    "sellPrice": 12200,
     "subCategory": "manualTome",
     "level": 35
   },
@@ -765,7 +765,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 60,
+    "sellPrice": 610,
     "subCategory": "manualFragment",
     "level": 35
   },
@@ -776,7 +776,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 600,
+    "sellPrice": 12800,
     "subCategory": "manualTome",
     "level": 38
   },
@@ -787,7 +787,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 60,
+    "sellPrice": 640,
     "subCategory": "manualFragment",
     "level": 38
   },
@@ -798,7 +798,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 600,
+    "sellPrice": 12000,
     "subCategory": "manualTome",
     "level": 34
   },
@@ -809,7 +809,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 60,
+    "sellPrice": 600,
     "subCategory": "manualFragment",
     "level": 34
   },
@@ -820,7 +820,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 600,
+    "sellPrice": 12400,
     "subCategory": "manualTome",
     "level": 36
   },
@@ -831,7 +831,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 60,
+    "sellPrice": 620,
     "subCategory": "manualFragment",
     "level": 36
   },
@@ -842,7 +842,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 600,
+    "sellPrice": 13000,
     "subCategory": "manualTome",
     "level": 39
   },
@@ -853,7 +853,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 60,
+    "sellPrice": 650,
     "subCategory": "manualFragment",
     "level": 39
   },
@@ -864,7 +864,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 600,
+    "sellPrice": 13000,
     "subCategory": "manualTome",
     "level": 39
   },
@@ -875,7 +875,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 60,
+    "sellPrice": 650,
     "subCategory": "manualFragment",
     "level": 39
   },
@@ -886,7 +886,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 600,
+    "sellPrice": 13800,
     "subCategory": "manualTome",
     "level": 42
   },
@@ -897,7 +897,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 60,
+    "sellPrice": 690,
     "subCategory": "manualFragment",
     "level": 42
   },
@@ -908,7 +908,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 600,
+    "sellPrice": 12400,
     "subCategory": "manualTome",
     "level": 36
   },
@@ -919,7 +919,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 60,
+    "sellPrice": 620,
     "subCategory": "manualFragment",
     "level": 36
   },
@@ -930,7 +930,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 600,
+    "sellPrice": 12000,
     "subCategory": "manualTome",
     "level": 34
   },
@@ -941,7 +941,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 60,
+    "sellPrice": 600,
     "subCategory": "manualFragment",
     "level": 34
   },
@@ -952,7 +952,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 600,
+    "sellPrice": 12800,
     "subCategory": "manualTome",
     "level": 38
   },
@@ -963,7 +963,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 60,
+    "sellPrice": 640,
     "subCategory": "manualFragment",
     "level": 38
   },
@@ -974,7 +974,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 600,
+    "sellPrice": 13000,
     "subCategory": "manualTome",
     "level": 39
   },
@@ -985,7 +985,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 60,
+    "sellPrice": 650,
     "subCategory": "manualFragment",
     "level": 39
   },
@@ -996,7 +996,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 600,
+    "sellPrice": 12200,
     "subCategory": "manualTome",
     "level": 35
   },
@@ -1007,7 +1007,7 @@
     "kind": "consumable",
     "category": "manual",
     "tier": 3,
-    "sellPrice": 60,
+    "sellPrice": 610,
     "subCategory": "manualFragment",
     "level": 35
   }

@@ -29,7 +29,7 @@ public sealed class PartyValuationServiceTests
         var catalog = GameDataCatalog.LoadEmbedded();
         var valuation = new PartyValuationService(null!, null!, null, catalog);
 
-        // ability.palm-lightning: 10,000 经验 => 20 本残卷，配表回收价 10 灵石 => 200 灵石
+        // ability.palm-lightning: 10,000 经验 => 20 本残卷，Lv.2 T1 通用回收价 110 灵石 => 2,200 灵石
         var loadout = new PlayerLoadoutDocument(
             new PlayerCoreAttributes(),
             [],
@@ -43,10 +43,10 @@ public sealed class PartyValuationServiceTests
             .GetMethod("Compute", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         var result = (ValuationResult)computeMethod.Invoke(valuation, [loadout])!;
 
-        Assert.Equal(200, result.Abilities);
+        Assert.Equal(2200, result.Abilities);
         Assert.Equal(0, result.Equipment);
         Assert.Equal(0, result.Tools);
-        Assert.Equal(200, result.Total);
+        Assert.Equal(2200, result.Total);
     }
 
     [Fact]

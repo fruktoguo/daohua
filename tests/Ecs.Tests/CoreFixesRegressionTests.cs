@@ -398,7 +398,7 @@ public sealed class CoreFixesRegressionTests
             Assert.Equal(resA.AssetDeltas.Select(d => (d.Asset, d.QuantityDelta)), resB.AssetDeltas.Select(d => (d.Asset, d.QuantityDelta)));
             Assert.Equal(evA.Message, evB.Message);
             Assert.Contains("{{item:item.fragment.heavy-slash|《重斩·残卷》}}", evA.Message);
-            Assert.Contains("{{item:currency.spirit-stone|灵石|20}}", evA.Message);
+            Assert.Contains("{{item:currency.spirit-stone|灵石|220}}", evA.Message);
 
             var tomePlayer = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "推演顿悟", SeedTime, catalog.Fingerprint);
             PlayerAttributeResolver.Apply(tomePlayer, catalog);

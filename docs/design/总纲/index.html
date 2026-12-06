@@ -1827,6 +1827,12 @@ $$T(N) = T_0 \times \left( 1 + 0.30 \times (N - 1) \right)$$
 2. **技能书残卷 (`item.fragment.<ability_id>`)**（掉率 2.0%）：
    - **使用前置条件**：必须先学会对应技能，未领悟前无法研读；
    - **使用收益**：为对应技能增加 **500 点技能经验**。
+2.5 **残卷与秘籍通用回收价公式（仅与等级 `level`、品阶 `tier` 挂钩）**：
+   - 基于全库同怪材料掉率期望（Lv.1~2 普通小怪常规材料单杀 EV ≈ `10` 灵石、残卷掉率 `2%`、副产物占比 `20%` → 通用基数 $V_0 = 100$ 灵石）统一推导：
+     $$\text{残卷回收价}(L, T) = \text{RoundNice}\Big( 100 \times \big(1 + 0.05 \times (L - 1)\big) \times 1.5^{T - 1} \Big)$$
+     $$\text{完整秘籍回收价}(L, T) = 20 \times \text{残卷回收价}(L, T)$$
+   - `RoundNice(v)` 美化取整：`< 100` 按 5 的倍数、`100 ~ 999` 按 10 的倍数、`1,000 ~ 9,999` 按 50 的倍数、`≥ 10,000` 按 100 的倍数；
+   - 完整秘籍严格等于残卷的 **20 倍**，与「20 倍经验（`10,000 : 500`）」「20 倍常规掉率（`0.1% : 2.0%`）」「5% 转化期望（20 张出 1 本）」三线合一；实现真源 `Domain.Market.ManualPricingRules`，并由领域单测强制守恒全量 `manuals.json`。
 3. **秘籍覆盖面守恒律（硬约束）**：**每一门 `abilities/*.json` 中定义的功法都必须同时存在 `item.tome.<id>` 与 `item.fragment.<id>` 两条物品定义**，不得存在无秘籍可学的功法，也不得存在无对应功法的秘籍。服务端 `ability.learn` 靠 `item.tome.` / `item.fragment.` 前缀反推 `ability.<x>`（`EcsPlayerRuntimeAdapter`），缺任一侧都会让掉落变成死物品或功法永远无法习得。新增功法时必须同批补齐秘籍、残卷、`frontend/src/game/ids.ts` 静态元数据与 `game.zh.ts` 词条（`check-i18n-keys.mjs` 会对缺失硬失败）。
    - **当前覆盖**：34 门功法 × 2 = 68 件；`碎罡`（`ability.sui-gang`）由二图关底首领 **撼地金背猿**（`enemy.golden-ape-boss`）掉落补齐；`罡气护体`（`ability.gangqi-huti`）由二图精英 **铁甲岩獠** 掉落；`迸裂`（`ability.benglie`）由三图精英 **残刃尸煞** 掉落；四图【雾梦泽】闭环全量补充功法掉落——**毒火游泽蛙** / **赤鳞棘蜥** 掉落【灼心】（赤鳞棘蜥与精英 **寒潭玄鳄** 同步掉落【天罡断岳】）、精英 **寒潭玄鳄** 掉落【破军】与【火焰风暴】、精英 **九首鬼车** 掉落【天雷破】【山鬼谣】与【跃迁】、关底妖王 **雾隐剑魄** 掉落【瞬闪】与【斩玉】（Boss 不带也不掉跃迁，小怪不带斩玉）。
 4. **批量研读**：秘籍与残卷属手动即时消耗品，支持一次选择多本（`ability.learn` 携带 `quantity`）。
@@ -5469,7 +5475,7 @@ ComputeNode -> Ecs + Domain（ECS 执行环境，无宿主/存储）
 
 - 仅支持配表中类型为功法残卷的 `item.fragment.<abilityId>`，且须存在同 ID 后缀的完整功法秘籍。共享行动准入在开轮、结算时均校验目标；无效目标不消耗物品、不发放奖励或经验。合法轮次消耗一张。
 - 确定性概率判定种子固定采用 `InvariantCulture` 拼接与整数毫秒时间锚点，确保跨区域/冷挂机计算节点补算逐位一致。
-- **5% 概率**产出对应的 `item.tome.<abilityId>` 完整秘籍；**95% 概率**按该残卷自身系统回收单价动态返还灵石：**`残卷自身 sellPrice × 2`**（即 `SecretArtRules.ResolveRecycleUnitPrice(gameData, fragmentItemId, 0) * 2.0`，例如 T1 `sellPrice = 10` 返 20 灵石、T2 `sellPrice = 25` 返 50 灵石），不再使用固定 `100` 灵石保底，彻底闭合系统套利缺口。
+- **5% 概率**产出对应的 `item.tome.<abilityId>` 完整秘籍；**95% 概率**按该残卷自身系统回收单价动态返还灵石：**`残卷自身 sellPrice × 2`**（即 `SecretArtRules.ResolveRecycleUnitPrice(gameData, fragmentItemId, 0) * 2.0`，例如 Lv.2 T1 `sellPrice = 110` 返 220 灵石、Lv.18 T2 `sellPrice = 280` 返 560 灵石），不再使用固定 `100` 灵石保底，彻底闭合系统套利缺口。
 - 一张残卷对应一次独立概率判定，不提供 0 秒批量转化。
 
 <!-- FILE:21-同道与组队系统.md -->

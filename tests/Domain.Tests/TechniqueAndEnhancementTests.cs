@@ -46,9 +46,9 @@ public sealed class TechniqueAndEnhancementTests
 
         Assert.True(SecretArtRules.FragmentProducesTome(0));
         Assert.False(SecretArtRules.FragmentProducesTome(SecretArtRules.FragmentTomeChance));
-        // 残卷推演失败按残卷自身 sellPrice × 2 返还灵石保底。
+        // 残卷推演失败按残卷自身 sellPrice × 2 返还灵石保底（Lv.2 T1 残卷 110 × 2 = 220）。
         var expectedReward = SecretArtRules.ResolveRecycleUnitPrice(catalog, "item.fragment.heavy-slash", 0) * 2.0;
-        Assert.Equal(20d, expectedReward);
+        Assert.Equal(220d, expectedReward);
         Assert.Equal(expectedReward, SecretArtRules.ResolveFragmentFailureReward(catalog, "item.fragment.heavy-slash"));
         Assert.Equal(0d, SecretArtRules.ResolveFragmentFailureReward(catalog, "item.nonexistent-fragment"));
         Assert.Equal(string.Empty, EnhancementRules.VariantForLevel(0));

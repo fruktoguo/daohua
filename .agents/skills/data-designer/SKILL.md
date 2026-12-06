@@ -221,6 +221,9 @@ Buff 提供的百分比增幅同样遵循 1 点预算 = 1% 增幅的规则。持
 - **功法秘籍与残卷 (`category: manual` / `item.tome.*` / `item.fragment.*`)**：
   - 底层由 `SimulationEngine.UseItem` 独立处理技能领悟与经验结算。
   - 其 `consumable` 块**仅需声明 `usableInActionTypes`**，严禁填写 `hitpointRestore`、`cooldownSeconds`、`buffs` 等冗余丹药占位字段。
+  - **回收价（`sellPrice`）硬公式**（仅与 `level`、`tier` 挂钩，禁止拍脑袋填数，代码真源 `Domain.Market.ManualPricingRules`）：
+    - 残卷：`RoundNice(100 × (1 + 0.05 × (level − 1)) × 1.5^(tier − 1))`（`<100` 按 5、`100~999` 按 10、`1000~9999` 按 50、`≥10000` 按 100 取整）；
+    - 完整秘籍：`20 × 残卷回收价`（与 20 倍经验 `10000:500`、20 倍常规掉率 `0.1%:2%`、5% 转化期望三线合一）。
 - **丹药与增益消耗品 (`category: pill` 等)**：
   - 仅需显式配置非默认的生效属性（如生效的 `durationSeconds`、`cultivationMultiplier`、`buffs` 或 `cooldownSeconds`）。
   - 未配置的属性在领域层由 `DataBudgetResolver` 自动赋予精准默认值，禁止在 JSON 中全量平铺默认字段。
