@@ -111,6 +111,8 @@ export interface MarketUiState {
   gradeFilter: number
   /** 标的卡片右下角显示模式：自身拥有 (owned) | 坊市在售 (onSale) | 坊市求购 (bid) | 参考价格 (price) */
   amountDisplayMode: MarketAmountDisplayMode
+  /** 当前待处理或交割中的云游散修传音议价数量（用于坊市侧栏/底栏与「我的订单」Tab 红点） */
+  npcOfferBadgeCount: number
 
 
   /** 设置一级主分类并重置子分类与滚动位置 */
@@ -145,6 +147,8 @@ export interface MarketUiState {
   setAmountDisplayMode: (mode: MarketAmountDisplayMode) => void
   /** 顺次切换标的卡片右下角显示模式（owned -> onSale -> bid -> price -> owned） */
   toggleAmountDisplayMode: () => void
+  /** 更新坊市云游散修议价红点计数 */
+  setNpcOfferBadgeCount: (count: number) => void
   /** 重置全部过滤项至默认状态 */
   resetFilters: () => void
 }
@@ -172,6 +176,7 @@ export const useMarketStore = create<MarketUiState>((set) => ({
   materialRarity: 'any',
   gradeFilter: 0,
   amountDisplayMode: 'onSale',
+  npcOfferBadgeCount: 0,
 
 
   setPrimaryTab: (primaryTab) => set({ primaryTab, subCategory: 'all', scrollTop: 0 }),
@@ -199,6 +204,7 @@ export const useMarketStore = create<MarketUiState>((set) => ({
             ? 'price'
             : 'owned',
   })),
+  setNpcOfferBadgeCount: (npcOfferBadgeCount) => set({ npcOfferBadgeCount: Math.max(0, Math.floor(npcOfferBadgeCount)) }),
   resetFilters: () => set({
     primaryTab: 'all',
     subCategory: 'all',

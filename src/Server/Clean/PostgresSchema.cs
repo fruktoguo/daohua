@@ -110,8 +110,9 @@ public static class PostgresSchema
     /// v80：新增月卡系统（「太初月令」）——game.player_monthly_cards 旁路状态表、game.player_projection 增 monthly_card_expires_at 列；
     /// settings 分段载荷新增可缺省解码字段 monthlyCardExpiresAtUnixSeconds，存档标签推进至 v57（读者地板保持 v56）。
     /// v81：单次兑换码同批多兑（卡密模式）——economy.redeem_batches 新增 allow_multiple_per_player（仅限 single_use 开启）；存档载荷标签保持 v57 不变。
+    /// v82：坊市云游散修托底与传音议价——新增 market.npc_offers、market.npc_bailout_daily_usage、market.npc_virtual_pool 三张旁路表及索引；存档载荷标签保持 v57 不变。
     /// </summary>
-    public const int Version = 81;
+    public const int Version = 82;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """
@@ -590,6 +591,55 @@ public static class PostgresSchema
     );
     CREATE INDEX IF NOT EXISTS ix_settlement_claims_player_time ON market.settlement_claims(player_id, claimed_at DESC);
     CREATE INDEX IF NOT EXISTS ix_settlement_claims_claimed ON market.settlement_claims(claimed_at);
+
+    CREATE TABLE IF NOT EXISTS market.npc_offers (
+        order_id uuid PRIMARY KEY REFERENCES market.orders(order_id) ON DELETE CASCADE,
+        player_id uuid NOT NULL REFERENCES identity.players(player_id),
+        side varchar(8) NOT NULL CHECK (side IN ('buy', 'sell')),
+        asset_id varchar(128) NOT NULL,
+        variant varchar(128) NOT NULL DEFAULT '',
+        original_price double precision NOT NULL CHECK (original_price > 0 AND original_price = original_price AND original_price < 'Infinity'::double precision),
+        quoted_price double precision NOT NULL CHECK (quoted_price > 0 AND quoted_price = quoted_price AND quoted_price < 'Infinity'::double precision),
+        max_quantity double precision NOT NULL CHECK (max_quantity > 0 AND max_quantity = max_quantity AND max_quantity < 'Infinity'::double precision),
+        status varchar(24) NOT NULL CHECK (status IN ('pending', 'accepting', 'settled', 'declined', 'expired', 'invalidated')),
+        message text NOT NULL,
+        created_at timestamptz NOT NULL,
+        expires_at timestamptz NOT NULL CHECK (expires_at > created_at),
+        accepted_at timestamptz NULL,
+        settle_at timestamptz NULL,
+        updated_at timestamptz NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ix_market_npc_offers_player_active
+        ON market.npc_offers(player_id, status, expires_at)
+        WHERE status IN ('pending', 'accepting');
+    CREATE INDEX IF NOT EXISTS ix_market_npc_offers_accepting
+        ON market.npc_offers(settle_at)
+        WHERE status = 'accepting';
+    CREATE INDEX IF NOT EXISTS ix_market_npc_offers_player_asset
+        ON market.npc_offers(player_id, asset_id, side, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS ix_market_npc_offers_terminal
+        ON market.npc_offers(updated_at)
+        WHERE status IN ('settled', 'declined', 'expired', 'invalidated');
+
+    CREATE TABLE IF NOT EXISTS market.npc_bailout_daily_usage (
+        day_key date NOT NULL,
+        player_id uuid NOT NULL,
+        buy_notional double precision NOT NULL DEFAULT 0 CHECK (buy_notional >= 0 AND buy_notional = buy_notional AND buy_notional < 'Infinity'::double precision),
+        sell_notional double precision NOT NULL DEFAULT 0 CHECK (sell_notional >= 0 AND sell_notional = sell_notional AND sell_notional < 'Infinity'::double precision),
+        buy_equipment_count integer NOT NULL DEFAULT 0 CHECK (buy_equipment_count >= 0),
+        fill_count integer NOT NULL DEFAULT 0 CHECK (fill_count >= 0),
+        updated_at timestamptz NOT NULL,
+        PRIMARY KEY (day_key, player_id)
+    );
+    CREATE INDEX IF NOT EXISTS ix_market_npc_bailout_usage_day ON market.npc_bailout_daily_usage(day_key);
+
+    CREATE TABLE IF NOT EXISTS market.npc_virtual_pool (
+        asset_id varchar(128) NOT NULL,
+        variant varchar(128) NOT NULL DEFAULT '',
+        quantity double precision NOT NULL DEFAULT 0 CHECK (quantity >= 0 AND quantity = quantity AND quantity < 'Infinity'::double precision),
+        updated_at timestamptz NOT NULL,
+        PRIMARY KEY (asset_id, variant)
+    );
 
     CREATE TABLE IF NOT EXISTS platform.section_flush_queue (
         queue_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1141,7 +1191,7 @@ public static class PostgresSchema
     VALUES (19, now()), (20, now()), (21, now()), (22, now()), (23, now()), (24, now()),
         (25, now()), (26, now()), (27, now()), (28, now()), (29, now()), (30, now()), (31, now()), (32, now()), (33, now()), (34, now()), (35, now()), (36, now()), (37, now()), (38, now()),
         (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now()), (74, now()), (75, now()), (76, now()),
-        (77, now()), (78, now()), (79, now()), (80, now()), (81, now())
+        (77, now()), (78, now()), (79, now()), (80, now()), (81, now()), (82, now())
     ON CONFLICT (version) DO NOTHING;
     """;
 }

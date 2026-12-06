@@ -45,6 +45,8 @@ public sealed class PostgresRetentionRepository(
         ExpiredGuideDailyQuotas,
         DeletedGuidePosts,
         FinishedDouDiZhuGames,
+        TerminalNpcOffers,
+        ExpiredNpcBailoutUsage,
         Count
     }
 
@@ -342,6 +344,27 @@ public sealed class PostgresRetentionRepository(
                 ORDER BY updated_at
                 LIMIT $2
                 """, "DELETE FROM social.doudizhu_games g USING ({0}) doomed WHERE g.game_id = doomed.game_id"),
+
+            // 12. 坊市云游散修终态传音议价单（保留 7 天）与超期每日限额汇总行（保留 30 天）。
+            new(CleanupStepKind.TerminalNpcOffers, deadBefore, normalBatch, """
+                SELECT order_id
+                FROM market.npc_offers
+                WHERE status IN ('settled', 'declined', 'expired', 'invalidated') AND updated_at < $1
+                ORDER BY updated_at
+                LIMIT $2
+                """, "DELETE FROM market.npc_offers o USING ({0}) doomed WHERE o.order_id = doomed.order_id"),
+
+            new(CleanupStepKind.ExpiredNpcBailoutUsage, DateOnly.FromDateTime(ledgerBefore.UtcDateTime), normalBatch, """
+                SELECT day_key, player_id
+                FROM market.npc_bailout_daily_usage
+                WHERE day_key < $1
+                ORDER BY day_key
+                LIMIT $2
+                """, """
+                DELETE FROM market.npc_bailout_daily_usage u
+                USING ({0}) doomed
+                WHERE u.day_key = doomed.day_key AND u.player_id = doomed.player_id
+                """),
         ];
 
         var totals = new int[(int)CleanupStepKind.Count];
@@ -433,7 +456,9 @@ public sealed class PostgresRetentionRepository(
             totals[(int)CleanupStepKind.ExpiredLoadoutInspectGrants]
                 + totals[(int)CleanupStepKind.ExpiredGuideDailyQuotas]
                 + totals[(int)CleanupStepKind.DeletedGuidePosts]
-                + totals[(int)CleanupStepKind.FinishedDouDiZhuGames]);
+                + totals[(int)CleanupStepKind.FinishedDouDiZhuGames]
+                + totals[(int)CleanupStepKind.TerminalNpcOffers]
+                + totals[(int)CleanupStepKind.ExpiredNpcBailoutUsage]);
 
         if (result.Total > 0)
             logger.LogInformation(

@@ -662,10 +662,56 @@ public sealed record MarketOrderRequestDto(
 /// <param name="Price">挂单单价</param>
 /// <param name="OriginalQuantity">原始挂单数量</param>
 /// <param name="RemainingQuantity">剩余未成交数量</param>
+/// <summary>云游散修对单笔挂单的传音议价载荷 DTO</summary>
+/// <param name="OrderId">关联挂单 ID</param>
+/// <param name="Status">议价状态（pending=待回应 / accepting=5秒交割中）</param>
+/// <param name="NpcName">云游散修统一署名</param>
+/// <param name="Side">原挂单方向（buy/sell）</param>
+/// <param name="QuotedPrice">云游散修给出的真实可成交单价（灵石）</param>
+/// <param name="MaxQuantity">云游散修本次最多可交易的数量</param>
+/// <param name="Message">修仙传音议价文案</param>
+/// <param name="CreatedAt">传音生成时间</param>
+/// <param name="ExpiresAt">议价有效期截止时间</param>
+/// <param name="AcceptedAt">玩家同意议价并开启 5 秒交割的时刻；pending 时为 null</param>
+/// <param name="SettleAt">预计完成 5 秒交割的时刻；pending 时为 null</param>
+/// <param name="ServerNow">服务端当前权威时刻（供前端校准 5 秒平滑进度条）</param>
+public sealed record MarketNpcOfferDto(
+    string OrderId,
+    string Status,
+    string NpcName,
+    string Side,
+    double QuotedPrice,
+    double MaxQuantity,
+    string Message,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ExpiresAt,
+    DateTimeOffset? AcceptedAt,
+    DateTimeOffset? SettleAt,
+    DateTimeOffset ServerNow);
+
+/// <summary>玩家待处理云游散修传音议价红点摘要 DTO</summary>
+/// <param name="PendingCount">待玩家确认的议价数量</param>
+/// <param name="AcceptingCount">正在 5 秒交割中的议价数量</param>
+public sealed record MarketNpcOfferSummaryDto(int PendingCount, int AcceptingCount);
+
+/// <summary>接受云游散修传音议价后的结算反馈 DTO</summary>
+/// <param name="Settled">是否已完成交割（false 表示尚未到达 settleAt，仍在交割中）</param>
+/// <param name="FilledQuantity">实际成交数量</param>
+/// <param name="ExecutionPrice">实际成交单价</param>
+/// <param name="Message">提示文案</param>
+/// <param name="Offer">交割中时返回当前议价进度快照；已交割完为 null</param>
+public sealed record MarketNpcOfferSettleResponseDto(
+    bool Settled,
+    double FilledQuantity,
+    double ExecutionPrice,
+    string Message,
+    MarketNpcOfferDto? Offer = null);
+
 /// <param name="Status">订单状态（active/partially_filled/filled/cancelled/expired）</param>
 /// <param name="Sequence">订单序列号</param>
 /// <param name="CreatedAt">创建时间</param>
 /// <param name="ExpiresAt">到期时间；无期限订单为 null</param>
+/// <param name="NpcOffer">云游散修对该订单发起的传音议价（无议价时为 null）</param>
 public sealed record MarketOrderDto(
     string OrderId,
     string OwnerId,
@@ -678,7 +724,8 @@ public sealed record MarketOrderDto(
     string Status,
     long Sequence,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? ExpiresAt);
+    DateTimeOffset? ExpiresAt,
+    MarketNpcOfferDto? NpcOffer = null);
 
 /// <summary>坊市撮合成交明细 DTO</summary>
 /// <param name="TradeId">成交唯一标识</param>

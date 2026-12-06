@@ -1,0 +1,340 @@
+/**
+ * 坊市云游散修传音议价卡片、红点角标与 5 秒持续进度交割条样式（独立样式表，兼顾暗色/浅色与横竖屏）。
+ */
+
+.market-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  margin-left: 6px;
+  border-radius: 999px;
+  background: #e14d43;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 8px rgba(225, 77, 67, 0.55);
+}
+
+.market-own-order-wrap {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.market-own-order-wrap:last-child {
+  border-bottom: none;
+}
+
+.market-own-order-wrap > .market-own-order {
+  border-bottom: none;
+}
+
+.market-own-order-wrap.has-npc-offer {
+  background: linear-gradient(90deg, rgba(212, 168, 86, 0.06) 0%, rgba(212, 168, 86, 0.015) 60%, transparent 100%);
+}
+
+.market-npc-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(225, 168, 76, 0.48);
+  background: rgba(225, 168, 76, 0.14);
+  color: #f4d28b;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.market-npc-trigger:hover {
+  background: rgba(225, 168, 76, 0.24);
+  border-color: rgba(244, 210, 139, 0.72);
+}
+
+.market-npc-trigger.is-accepting {
+  border-color: rgba(88, 200, 162, 0.55);
+  background: rgba(88, 200, 162, 0.16);
+  color: #8be6c4;
+}
+
+.market-npc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+  animation: marketNpcPulse 1.8s infinite;
+  flex-shrink: 0;
+}
+
+.market-npc-trigger.is-accepting .market-npc-dot {
+  background: #34d399;
+  box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7);
+}
+
+@keyframes marketNpcPulse {
+  0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65); }
+  70% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+}
+
+.market-npc-panel {
+  margin: 0 12px 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(225, 168, 76, 0.34);
+  background: linear-gradient(135deg, rgba(28, 24, 18, 0.88), rgba(20, 22, 27, 0.92));
+  box-shadow: inset 0 1px 0 rgba(255, 229, 170, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.market-npc-panel.is-accepting {
+  border-color: rgba(88, 200, 162, 0.42);
+}
+
+.market-npc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.market-npc-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f3d595;
+}
+
+.market-npc-status-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.38);
+  color: #fca5a5;
+}
+
+.market-npc-panel.is-accepting .market-npc-status-pill {
+  background: rgba(52, 211, 153, 0.16);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #6ee7b7;
+}
+
+.market-npc-message {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: rgba(242, 236, 223, 0.92);
+}
+
+.market-npc-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.market-npc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  color: rgba(226, 222, 212, 0.88);
+}
+
+.market-npc-chip--highlight {
+  border-color: rgba(225, 168, 76, 0.4);
+  background: rgba(225, 168, 76, 0.11);
+  color: #f7de9f;
+}
+
+.market-npc-chip-label {
+  opacity: 0.75;
+  font-size: 11px;
+}
+
+.market-npc-chip-note {
+  font-size: 11.5px;
+  color: rgba(190, 198, 210, 0.8);
+}
+
+.market-npc-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.market-npc-accept-btn {
+  padding: 5px 14px;
+  border-radius: 7px;
+  border: 1px solid rgba(235, 185, 92, 0.65);
+  background: linear-gradient(180deg, rgba(215, 160, 62, 0.92), rgba(168, 118, 36, 0.92));
+  color: #16120b;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 140ms ease, opacity 140ms ease;
+}
+
+.market-npc-accept-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.market-npc-accept-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.market-npc-decline-btn {
+  padding: 5px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(226, 224, 218, 0.82);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.market-npc-decline-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.market-npc-decline-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.market-npc-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.market-npc-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #8be6c4;
+}
+
+.market-npc-progress-track {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+.market-npc-progress-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2fb888, #5eead4, #f5d280);
+  transition: width 60ms linear;
+}
+
+.market-npc-progress-fill::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 14px;
+  height: 100%;
+  background: radial-gradient(circle at right center, rgba(255, 255, 255, 0.85), transparent 72%);
+}
+
+/* 浅色主题适配 */
+:root[data-theme="light"] .market-own-order-wrap {
+  border-bottom-color: rgba(24, 34, 48, 0.08);
+}
+
+:root[data-theme="light"] .market-own-order-wrap.has-npc-offer {
+  background: linear-gradient(90deg, rgba(196, 138, 36, 0.08) 0%, rgba(196, 138, 36, 0.02) 60%, transparent 100%);
+}
+
+:root[data-theme="light"] .market-npc-trigger {
+  color: #8a5608;
+  background: rgba(217, 155, 48, 0.15);
+  border-color: rgba(188, 128, 28, 0.45);
+}
+
+:root[data-theme="light"] .market-npc-trigger.is-accepting {
+  color: #0f766e;
+  background: rgba(20, 184, 166, 0.14);
+  border-color: rgba(15, 118, 110, 0.42);
+}
+
+:root[data-theme="light"] .market-npc-panel {
+  background: linear-gradient(135deg, #fffaf0, #f7f4ec);
+  border-color: rgba(188, 128, 28, 0.35);
+  box-shadow: 0 2px 8px rgba(45, 34, 14, 0.06);
+}
+
+:root[data-theme="light"] .market-npc-identity {
+  color: #8a5608;
+}
+
+:root[data-theme="light"] .market-npc-message {
+  color: #2f2a22;
+}
+
+:root[data-theme="light"] .market-npc-chip {
+  background: rgba(28, 32, 40, 0.04);
+  border-color: rgba(28, 32, 40, 0.1);
+  color: #36332c;
+}
+
+:root[data-theme="light"] .market-npc-chip--highlight {
+  background: rgba(217, 155, 48, 0.13);
+  border-color: rgba(188, 128, 28, 0.38);
+  color: #7c4d07;
+}
+
+:root[data-theme="light"] .market-npc-chip-note {
+  color: #615b4f;
+}
+
+:root[data-theme="light"] .market-npc-decline-btn {
+  background: rgba(28, 32, 40, 0.05);
+  border-color: rgba(28, 32, 40, 0.16);
+  color: #4b463d;
+}
+
+:root[data-theme="light"] .market-npc-progress-head {
+  color: #0f766e;
+}
+
+:root[data-theme="light"] .market-npc-progress-track {
+  background: rgba(15, 23, 42, 0.1);
+}
+
+@media (max-width: 720px) {
+  .market-npc-panel {
+    margin: 0 8px 8px;
+    padding: 8px 10px;
+  }
+}

@@ -5,7 +5,8 @@ import { getT, useT } from '../i18n'
 import { useGameStore } from '../game/gameStore'
 import type { MarketBook, MarketOrder, MarketVariantSummary } from '../game/types'
 import { useMarketStore, type MarketTab } from '../game/marketStore'
-import { fetchMarketBook, fetchMarketOrders, fetchMarketVariants } from '../network/apiClient'
+import { fetchMarketBook, fetchMarketNpcOfferSummary, fetchMarketOrders, fetchMarketVariants } from '../network/apiClient'
+import { countActiveNpcOffers } from '../game/marketNpcOffer'
 import { gameClient } from '../network/gameClient'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
 import { MarketBookPanel } from './market/MarketBookPanel'
@@ -164,6 +165,8 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
   const setActiveTab = useMarketStore(state => state.setActiveTab)
   const selectedItemId = useMarketStore(state => state.selectedItemId)
   const setSelectedItemId = useMarketStore(state => state.setSelectedItemId)
+  const npcOfferBadgeCount = useMarketStore(state => state.npcOfferBadgeCount)
+  const setNpcOfferBadgeCount = useMarketStore(state => state.setNpcOfferBadgeCount)
   // 挂单弹窗请求：盘口/等级行按钮除方向外还锁定对手档价格（买一卖出/卖一买入）与强化等级。
   const [orderModal, setOrderModal] = useState<{ side: 'sell' | 'buy'; price?: number; level: number } | null>(null)
   const [book, setBook] = useState<MarketBook | null>(null)
@@ -196,6 +199,15 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
   const inPickerView = isEquipment && detailLevel === null
   const needOrders = activeTab === 'orders' || selectedItemId !== null || orderModal !== null
   const needPolling = selectedItemId !== null || needOrders
+
+  useEffect(() => {
+    if (!playerId) return undefined
+    const controller = new AbortController()
+    void fetchMarketNpcOfferSummary(playerId, controller.signal)
+      .then(summary => setNpcOfferBadgeCount(summary.pendingCount + summary.acceptingCount))
+      .catch(() => {})
+    return () => controller.abort()
+  }, [playerId, setNpcOfferBadgeCount])
 
   useEffect(() => {
     if (!needPolling) {
@@ -264,6 +276,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
         if (ordersResult.status === 'fulfilled' && ordersResult.value !== null) {
           const nextOrders = ordersResult.value
           setOrders(prev => (prev.length === 0 && nextOrders.length === 0 ? prev : nextOrders))
+          setNpcOfferBadgeCount(countActiveNpcOffers(nextOrders))
           lastOrdersAt = now
         } else if (ordersResult.status === 'rejected' && !isAbortError(ordersResult.reason)) {
           hasFailure = true
@@ -311,7 +324,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       if (timer !== null) window.clearTimeout(timer)
     }
-  }, [selectedItemId, playerId, detailLevel, isEquipment, inPickerView, effectiveLevel, needOrders, needPolling])
+  }, [selectedItemId, playerId, detailLevel, isEquipment, inPickerView, effectiveLevel, needOrders, needPolling, setNpcOfferBadgeCount])
 
   const refresh = useCallback(() => refreshRef.current?.(), [])
   const closeOrderModal = useCallback(() => setOrderModal(null), [])
@@ -364,7 +377,14 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
               onClick={() => setActiveTab(tab.id)}
               role="tab"
               type="button"
-            >{t(`market.tab.${tab.id}`)}</button>
+            >
+              {t(`market.tab.${tab.id}`)}
+              {tab.id === 'orders' && npcOfferBadgeCount > 0 && (
+                <span aria-label={t('market.npcOffer.redDotTooltip')} className="market-tab-badge">
+                  {npcOfferBadgeCount > 99 ? '99+' : npcOfferBadgeCount}
+                </span>
+              )}
+            </button>
           ))}
         </nav>
         <div className="market-header-actions">

@@ -538,6 +538,7 @@ public sealed class GameDataCatalog
         IReadOnlyDictionary<string, BuildingDefinition>? buildings = null,
         ShopCatalog? shopOffers = null,
         MarketReferencePriceSettings? marketReferencePrice = null,
+        MarketBailoutSettings? marketBailout = null,
         IReadOnlyDictionary<string, JsonElement>? rawDungeons = null,
         IReadOnlyDictionary<string, DungeonDefinition>? dungeons = null)
     {
@@ -567,6 +568,7 @@ public sealed class GameDataCatalog
             }
         Duel = duel ?? DuelSettings.Default;
         MarketReferencePrice = marketReferencePrice ?? MarketReferencePriceSettings.Default;
+        MarketBailout = marketBailout ?? MarketBailoutSettings.Default;
         // 怪物同构建模底座 = 期望玩家面板（expectedAttributes / tiers[].finalExpected），禁止回退裸锚点；
         // 期望目录与基础锚点同为 1/18/30/…/127 等阶边界，TierAt 口径一致可复用。
         CombatMonsters = combatMonsters ?? ParseMonsterDefinitions(Monsters, expectedAttributes, baseAttributes, Abilities, realmProgression);
@@ -689,6 +691,8 @@ public sealed class GameDataCatalog
     public ShopCatalog ShopOffers { get; }
     /// <summary>坊市市场参考价量次复合平滑模型调参（market.json）。</summary>
     public MarketReferencePriceSettings MarketReferencePrice { get; }
+    /// <summary>坊市云游散修新手托底与传音议价调参（market.json -> bailout）。</summary>
+    public MarketBailoutSettings MarketBailout { get; }
     /// <summary>秘境副本原始 JSON 定义，键为 dungeon ID。</summary>
     public IReadOnlyDictionary<string, JsonElement> RawDungeons { get; }
     /// <summary>已解析的秘境副本定义，键为 dungeon ID。</summary>
@@ -808,6 +812,7 @@ public sealed class GameDataCatalog
         var shopOffers = new List<ShopOfferDefinition>();
         DuelSettings? duel = null;
         MarketReferencePriceSettings? marketReferencePrice = null;
+        MarketBailoutSettings? marketBailout = null;
         BaseAttributeCatalog? baseAttributes = null;
         BaseAttributeCatalog? expectedAttributes = null;
         RealmProgressionCatalog? realmProgression = null;
@@ -876,6 +881,7 @@ public sealed class GameDataCatalog
                 else if (id.StartsWith("market.", StringComparison.Ordinal))
                 {
                     marketReferencePrice = MarketReferencePriceSettings.Parse(entry);
+                    marketBailout = MarketBailoutSettings.Parse(entry);
                 }
                 else if (id.StartsWith("building.", StringComparison.Ordinal))
                 {
@@ -900,7 +906,7 @@ public sealed class GameDataCatalog
             }
         }
         var fingerprint = Convert.ToHexString(digest.GetHashAndReset()).ToLowerInvariant()[..16];
-        return new GameDataCatalog(contentVersion, fingerprint, actions.Count == 0 ? ActionCatalog.Default : new ActionCatalog(actions), items, maps, encounters, monsters, rawItems, rawEquipments, baseAttributes: baseAttributes, expectedAttributes: expectedAttributes, abilities: abilities, duel: duel, realmProgression: realmProgression, buildings: buildings, shopOffers: new ShopCatalog(shopOffers), marketReferencePrice: marketReferencePrice, rawDungeons: rawDungeons);
+        return new GameDataCatalog(contentVersion, fingerprint, actions.Count == 0 ? ActionCatalog.Default : new ActionCatalog(actions), items, maps, encounters, monsters, rawItems, rawEquipments, baseAttributes: baseAttributes, expectedAttributes: expectedAttributes, abilities: abilities, duel: duel, realmProgression: realmProgression, buildings: buildings, shopOffers: new ShopCatalog(shopOffers), marketReferencePrice: marketReferencePrice, marketBailout: marketBailout, rawDungeons: rawDungeons);
     }
     private static readonly ConcurrentDictionary<Assembly, GameDataCatalog> EmbeddedCache = new();
 

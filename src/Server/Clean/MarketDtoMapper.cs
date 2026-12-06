@@ -9,10 +9,11 @@ namespace Server.Clean;
 public static class MarketDtoMapper
 {
     /// <summary>
-    /// 把一笔领域订单投影为协议订单 DTO。
+    /// 把一笔领域订单投影为协议订单 DTO（可选附带云游散修传音议价）。
     /// </summary>
     /// <param name="order">市场订单。</param>
-    public static MarketOrderDto ToOrder(MarketOrder order) => new(
+    /// <param name="npcOffer">关联的云游散修议价单；无则为 null。</param>
+    public static MarketOrderDto ToOrder(MarketOrder order, MarketNpcOfferDto? npcOffer = null) => new(
         order.OrderId.Value.ToString("D"),
         order.OwnerId.Value.ToString("D"),
         order.Instrument.ItemId.Value,
@@ -32,7 +33,11 @@ public static class MarketDtoMapper
         },
         order.Sequence,
         order.CreatedAt,
-        order.ExpiresAt);
+        order.ExpiresAt,
+        npcOffer);
+
+    /// <summary>保持单参委托签名兼容（供 Linq Select 直接引用）。</summary>
+    public static MarketOrderDto ToOrder(MarketOrder order) => ToOrder(order, null);
 
     /// <summary>
     /// 把挂单结果中的新订单投影为协议 DTO。

@@ -63,6 +63,7 @@ import {
   useCheckinStore,
 } from './game/checkinStore'
 import { useMailStore } from './game/mailStore'
+import { useMarketStore } from './game/marketStore'
 import { selectPartyLoadoutLocked, useSocialStore } from './game/socialStore'
 import { sendLoadoutReplace } from './game/loadoutCommands'
 import { resolveItemIconUrl } from './game/itemIcons'
@@ -79,7 +80,7 @@ import type { ActionDefinition, AutoUseBarType, CombatEquipmentDefinition, Comba
 import { gameClient, GAME_DATA_MISMATCH_EVENT } from './network/gameClient'
 import { installAntiMultiOpen, disposeAntiMultiOpen, useAntiMultiOpenStore, MultiTabBlockedPage } from './private'
 import { useAccountStore } from './network/account'
-import { fetchGameCatalog } from './network/apiClient'
+import { fetchGameCatalog, fetchMarketNpcOfferSummary } from './network/apiClient'
 import { useUiStore, type TabId, type CraftingMode, type AlchemySubTab, type ForgingSubTab, type EnhancementSubTab, type SocialSubTab } from './uiStore'
 import { MOBILE_NAV_GROUPS, TAB_ICON, mobileNavGroupById, mobileNavGroupIdOf } from './mobileNav'
 import { useLogUnreadStore } from './logging/logUnreadStore'
@@ -1154,6 +1155,7 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
   const checkinSummary = useCheckinStore(state => state.summary)
   const checkinStatus = useCheckinStore(state => state.status)
   const checkinCanClaim = hasCheckinRedDot(checkinSummary, checkinStatus)
+  const marketNpcOfferCount = useMarketStore(state => state.npcOfferBadgeCount)
 
   // 技艺子菜单等级与经验进度：技艺经验随 combat 快照下发，等级按「修为曲线前 30 级线性削减」的技艺曲线导出（0 级起步）；
   // 满级（expToNext=0）时进度条恒显满格，悬浮气泡经验行改显「已臻化境」。
@@ -1197,6 +1199,7 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
         <SidebarTabGroup
           activeTab={activeTab}
           expanded={marketNavExpanded}
+          groupRedDot={marketNpcOfferCount > 0}
           icon="market"
           label={t('app.nav.marketGroup')}
           onActivateGroup={() => {
@@ -1205,6 +1208,7 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
           }}
           onSelectTab={setActiveTab}
           onToggleExpanded={() => setMarketNavExpanded(expanded => !expanded)}
+          tabRedDot={tab => tab === 'market' && marketNpcOfferCount > 0}
           tabs={SIDEBAR_MARKET_TABS}
         />
         <button
@@ -3277,6 +3281,7 @@ const BottomNav = memo(function BottomNav(): React.JSX.Element {
   const partyInvitation = useSocialStore(state => state.partyInvitation)
   const checkinSummary = useCheckinStore(state => state.summary)
   const checkinStatus = useCheckinStore(state => state.status)
+  const marketNpcOfferCount = useMarketStore(state => state.npcOfferBadgeCount)
   const logUnread = useMemo(() => {
     let total = 0
     for (const group of LOG_GROUPS_FOR_BADGE) total += unreadCounts[group] ?? 0
@@ -3285,12 +3290,13 @@ const BottomNav = memo(function BottomNav(): React.JSX.Element {
   const inviteBadge = partyInvitation ? 1 : 0
   const checkinBadge = hasCheckinRedDot(checkinSummary, checkinStatus) ? 1 : 0
   const moreBadge = logUnread + inviteBadge + checkinBadge
-  /** 子行各自角标：日志只报未读条数，同道只报待处理邀请数，签到提示未签 */
+  /** 子行各自角标：日志只报未读条数，同道只报待处理邀请数，签到提示未签，坊市提示云游散修传音议价 */
   const subBadge = (tab: TabId): number => (
     tab === 'log' ? logUnread
       : tab === 'social' ? inviteBadge
         : tab === 'checkin' ? checkinBadge
-          : 0
+          : tab === 'market' ? marketNpcOfferCount
+            : 0
   )
 
   // 子行高度随内容（技艺条比纯文字子行高，同道在「更多」子行之上叠加通用二级行）变化，用实测高度反写 CSS 变量驱动底部占位。
@@ -3345,7 +3351,7 @@ const BottomNav = memo(function BottomNav(): React.JSX.Element {
       <div className="bottom-nav-row">
         {MOBILE_NAV_GROUPS.map(group => {
           const isActive = group.id === activeGroupId
-          const badge = group.id === 'more' ? moreBadge : 0
+          const badge = group.id === 'more' ? moreBadge : group.id === 'market' ? marketNpcOfferCount : 0
           return (
             <button
               aria-current={isActive ? 'page' : undefined}
@@ -3523,6 +3529,37 @@ export default function App(): React.JSX.Element {
     return () => {
       if (timerId !== undefined) window.clearTimeout(timerId)
       document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [catalogReady, hasReceivedSnapshot, connection, tabBlocked, currentAccount])
+
+  // 在线可见态低频同步云游散修传音议价红点（单行聚合查询，30s 间隔，页面切后台自动休眠）。
+  useEffect(() => {
+    if (!catalogReady || !hasReceivedSnapshot || connection !== 'online' || tabBlocked || !currentAccount?.playerId) {
+      useMarketStore.getState().setNpcOfferBadgeCount(0)
+      return undefined
+    }
+    const playerId = currentAccount.playerId
+    let disposed = false
+    let controller: AbortController | null = null
+    const poll = () => {
+      if (disposed || document.visibilityState !== 'visible') return
+      controller?.abort()
+      controller = new AbortController()
+      void fetchMarketNpcOfferSummary(playerId, controller.signal)
+        .then(summary => {
+          if (!disposed) useMarketStore.getState().setNpcOfferBadgeCount(summary.pendingCount + summary.acceptingCount)
+        })
+        .catch(() => {})
+    }
+    poll()
+    const timer = window.setInterval(poll, 30_000)
+    const onVis = () => { if (document.visibilityState === 'visible') poll() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      disposed = true
+      controller?.abort()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVis)
     }
   }, [catalogReady, hasReceivedSnapshot, connection, tabBlocked, currentAccount])
 

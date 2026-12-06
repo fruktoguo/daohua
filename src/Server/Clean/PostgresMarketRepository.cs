@@ -520,12 +520,19 @@ public sealed class PostgresMarketRepository(
         CancellationToken cancellationToken)
     {
         if (fills.Count == 0) return;
-        var totalQuantity = fills.Sum(fill => fill.Quantity);
+        // 剔除云游散修托底成交：保持坊市参考价与日/周真实活跃成交量零污染。
+        var realFills = fills
+            .Where(fill => !MarketBailoutIdentity.IsWanderer(fill.BuyerId)
+                && !MarketBailoutIdentity.IsWanderer(fill.SellerId))
+            .ToArray();
+        if (realFills.Length == 0) return;
+
+        var totalQuantity = realFills.Sum(fill => fill.Quantity);
         if (!double.IsFinite(totalQuantity) || totalQuantity <= 0) return;
 
         await BumpItemStatsVolumeAsync(connection, transaction, assetId, variant, totalQuantity, dayKey, weekKey, cancellationToken);
 
-        foreach (var fill in fills)
+        foreach (var fill in realFills)
         {
             if (!double.IsFinite(fill.Price) || fill.Price <= 0) continue;
             var weight = ReferencePriceRules.CalculateTradeWeight(assetId, variant, fill.Quantity, gameData);

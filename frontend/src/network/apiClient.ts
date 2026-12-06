@@ -1,5 +1,5 @@
 import { registerBaseAttributeAnchors, type BaseAttributeAnchor } from '../game/combatConstants'
-import type { ActionDefinition, BuildingDefinition, CombatAbilityDefinition, CombatAttributes, CombatBuffEntry, CombatEncounterDefinition, CombatEquipmentDefinition, DungeonDefinition, ExpeditionPhase, ItemDefinition, MapNodeBuilding, MarketBook, MarketItemStats, MarketOrder, MarketVariantSummary, PlayerDuelRecordsResponseDto, ShopState, TriggerBuffOption, TriggerSpec, WorldMapDefinition } from '../game/types'
+import type { ActionDefinition, BuildingDefinition, CombatAbilityDefinition, CombatAttributes, CombatBuffEntry, CombatEncounterDefinition, CombatEquipmentDefinition, DungeonDefinition, ExpeditionPhase, ItemDefinition, MapNodeBuilding, MarketBook, MarketItemStats, MarketNpcOffer, MarketNpcOfferSettleResult, MarketNpcOfferSummary, MarketOrder, MarketVariantSummary, PlayerDuelRecordsResponseDto, ShopState, TriggerBuffOption, TriggerSpec, WorldMapDefinition } from '../game/types'
 import { mapCombatAttributes, mapCombatBuffs } from './snapshot'
 import type { SimulatorEnvironmentDto, SimulatorProfileDto } from '../game/simulator/simulatorTypes'
 import {
@@ -395,6 +395,48 @@ export async function fetchMarketStats(signal?: AbortSignal): Promise<Record<str
 /** wire 下发的挂单状态枚举（snake_case，经 mapMarketOrderStatus 归一化为前端 kebab-case） */
 type MarketOrderStatusWire = 'active' | 'partially_filled' | 'filled' | 'cancelled' | 'expired'
 
+interface MarketNpcOfferDto {
+  orderId: string
+  status: 'pending' | 'accepting'
+  npcName: string
+  side: 'buy' | 'sell'
+  quotedPrice: number
+  maxQuantity: number
+  message: string
+  createdAt: string
+  expiresAt: string
+  acceptedAt: string | null
+  settleAt: string | null
+  serverNow: string
+}
+
+interface MarketNpcOfferSettleDto {
+  settled: boolean
+  filledQuantity: number
+  executionPrice: number
+  message: string
+  offer?: MarketNpcOfferDto | null
+}
+
+function mapMarketNpcOffer(dto: MarketNpcOfferDto | null | undefined, receivedAtMs: number): MarketNpcOffer | null {
+  if (!dto) return null
+  return {
+    orderId: dto.orderId,
+    status: dto.status,
+    npcName: dto.npcName,
+    side: dto.side,
+    quotedPrice: dto.quotedPrice,
+    maxQuantity: dto.maxQuantity,
+    message: dto.message,
+    createdAt: dto.createdAt,
+    expiresAt: dto.expiresAt,
+    acceptedAt: dto.acceptedAt,
+    settleAt: dto.settleAt,
+    serverNow: dto.serverNow,
+    receivedAtMs,
+  }
+}
+
 interface MarketOrderDto {
   orderId: string
   ownerId: string
@@ -408,6 +450,7 @@ interface MarketOrderDto {
   sequence: number
   createdAt: string
   expiresAt: string | null
+  npcOffer?: MarketNpcOfferDto | null
 }
 
 function mapMarketOrderStatus(status: MarketOrderStatusWire): MarketOrder['status'] {
@@ -435,9 +478,10 @@ export async function fetchShopState(playerId: string, signal?: AbortSignal): Pr
   }
 }
 
-/** 拉取指定玩家的全部挂单（wire 状态/字段名归一化为前端 MarketOrder 形态） */
+/** 拉取指定玩家的全部挂单（wire 状态/字段名归一化为前端 MarketOrder 形态，附带云游散修传音议价） */
 export async function fetchMarketOrders(playerId: string, signal?: AbortSignal): Promise<MarketOrder[]> {
   const rows = await requestJson<MarketOrderDto[]>(`/api/v1/players/${encodeURIComponent(playerId)}/market/orders`, { signal })
+  const receivedAtMs = Date.now()
   return rows.map(row => ({
     orderId: row.orderId,
     itemId: row.assetId,
@@ -451,7 +495,43 @@ export async function fetchMarketOrders(playerId: string, signal?: AbortSignal):
     sequence: row.sequence,
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
+    npcOffer: mapMarketNpcOffer(row.npcOffer, receivedAtMs),
   }))
+}
+
+/** 拉取玩家坊市云游散修传音议价红点摘要 */
+export async function fetchMarketNpcOfferSummary(playerId: string, signal?: AbortSignal): Promise<MarketNpcOfferSummary> {
+  return requestJson<MarketNpcOfferSummary>(`/api/v1/players/${encodeURIComponent(playerId)}/market/npc-offers/summary`, { signal })
+}
+
+/** 同意云游散修传音议价，开启 5 秒持续进度交割 */
+export async function acceptMarketNpcOffer(orderId: string): Promise<MarketNpcOffer> {
+  const dto = await requestJson<MarketNpcOfferDto>(`/api/v1/market/npc-offers/${encodeURIComponent(orderId)}/accept`, {
+    method: 'POST',
+  })
+  return mapMarketNpcOffer(dto, Date.now())!
+}
+
+/** 到达 5 秒交割时刻后幂等触发云游散修最终交割 */
+export async function settleMarketNpcOffer(orderId: string): Promise<MarketNpcOfferSettleResult> {
+  const dto = await requestJson<MarketNpcOfferSettleDto>(`/api/v1/market/npc-offers/${encodeURIComponent(orderId)}/settle`, {
+    method: 'POST',
+  })
+  const receivedAtMs = Date.now()
+  return {
+    settled: dto.settled,
+    filledQuantity: dto.filledQuantity,
+    executionPrice: dto.executionPrice,
+    message: dto.message,
+    offer: mapMarketNpcOffer(dto.offer, receivedAtMs),
+  }
+}
+
+/** 婉拒云游散修传音议价，关闭红点并继续等待真实玩家 */
+export async function declineMarketNpcOffer(orderId: string): Promise<void> {
+  await requestJson<{ declined: boolean }>(`/api/v1/market/npc-offers/${encodeURIComponent(orderId)}/decline`, {
+    method: 'POST',
+  })
 }
 
 export function fetchSimulatorProfile(playerId: string, targetPlayerId?: string, signal?: AbortSignal): Promise<SimulatorProfileDto> {

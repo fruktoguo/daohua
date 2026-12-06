@@ -166,6 +166,48 @@ export interface OpsMarketMetricsView {
   metrics: MarketMetrics
 }
 
+/** 云游散修虚拟中转仓水位行。 */
+export interface OpsMarketBailoutPoolRow {
+  assetId: string
+  variant: string
+  quantity: number
+  updatedAt: string
+}
+
+/** 云游散修托底运行监控快照（GET /ops/api/market/bailout）。 */
+export interface OpsMarketBailoutStatus {
+  enabled: boolean
+  minMajorRealmGap: number
+  mainstreamMajorRealm: number
+  mainstreamMajorRealmName: string
+  noviceMaxMajorRealm: number
+  noviceMaxMajorRealmName: string
+  dayKey: string
+  globalBuyNotional: number
+  globalSellNotional: number
+  globalNetOutflow: number
+  globalDailyNetOutflowLimit: number
+  globalFillCount: number
+  distinctNovicePlayers: number
+  pendingOffers: number
+  acceptingOffers: number
+  lastScanAt: string | null
+  virtualPoolTop: OpsMarketBailoutPoolRow[]
+}
+
+/** 手动触发云游散修巡检结果（POST /ops/api/actions/market-bailout-scan）。 */
+export interface OpsMarketBailoutScanSummary {
+  enabled: boolean
+  mainstreamMajorRealm: number
+  mainstreamMajorRealmName: string
+  noviceMaxMajorRealm: number
+  scannedOrders: number
+  autoFilledOrders: number
+  createdOffers: number
+  settledOffers: number
+  scannedAt: string
+}
+
 /** 挂单条目（与 MarketOrderDto 对齐）。 */
 export interface OpsOrder {
   orderId: string

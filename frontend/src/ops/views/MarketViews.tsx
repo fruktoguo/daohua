@@ -4,6 +4,8 @@ import { opsGet, opsPost } from '../opsClient'
 import type {
   OpsBook,
   OpsCatalog,
+  OpsMarketBailoutScanSummary,
+  OpsMarketBailoutStatus,
   OpsMarketMetricsView,
   OpsOrder,
   OpsSystemCancelResponse,
@@ -422,5 +424,86 @@ export function OpsSystemOrderView({ intervalMs }: { intervalMs: number }): Reac
         onClose={() => setPending(null)}
       />
     </>
+  )
+}
+
+/** 云游散修动态新手托底监控视图：主流大境界锚点、当日灵石收支、活跃议价数与中转仓水位。 */
+export function OpsMarketBailoutView({ intervalMs }: { intervalMs: number }): React.JSX.Element {
+  const { data, error, loading, reload } = useOpsData<OpsMarketBailoutStatus>(
+    signal => opsGet('/market/bailout', signal),
+    [],
+    intervalMs,
+  )
+  const [scanning, setScanning] = useState(false)
+  const [scanResult, setScanResult] = useState<OpsMarketBailoutScanSummary | null>(null)
+  const [scanError, setScanError] = useState<string | null>(null)
+
+  const triggerScan = async (): Promise<void> => {
+    if (scanning) return
+    setScanning(true)
+    setScanError(null)
+    try {
+      const summary = await opsPost<OpsMarketBailoutScanSummary>('/actions/market-bailout-scan', {})
+      setScanResult(summary)
+      reload()
+    } catch (err) {
+      setScanError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setScanning(false)
+    }
+  }
+
+  return (
+    <OpsAsyncView loading={loading} error={error} hasData={data !== null} onRetry={reload}>
+      {data && (
+        <>
+          <OpsCard title="云游散修动态托底态势">
+            <div className="ops-toolbar">
+              <button type="button" disabled={scanning} onClick={() => void triggerScan()}>
+                {scanning ? '巡检中…' : '立即触发一轮巡检'}
+              </button>
+              {data.lastScanAt && <span className="ops-note">最近巡检：{formatTime(data.lastScanAt)}</span>}
+            </div>
+            {scanError && <p className="ops-error">{scanError}</p>}
+            {scanResult && (
+              <p className="ops-note">
+                巡检完成（{formatTime(scanResult.scannedAt)}）：扫描 {formatNumber(scanResult.scannedOrders)} 单，自动吃单 {formatNumber(scanResult.autoFilledOrders)} 笔，发起传音议价 {formatNumber(scanResult.createdOffers)} 条，完成交割 {formatNumber(scanResult.settledOffers)} 笔。
+              </p>
+            )}
+            <OpsStatGrid>
+              <OpsStat label="托底开关" value={data.enabled ? '已开启' : '已关闭'} tone={data.enabled ? 'jade' : 'warn'} />
+              <OpsStat label="全服主流大境界" value={data.mainstreamMajorRealmName} />
+              <OpsStat label="大境界差值门槛" value={`落后 ≥ ${data.minMajorRealmGap} 档`} />
+              <OpsStat label="当前受扶助范围" value={data.noviceMaxMajorRealmName} tone={data.noviceMaxMajorRealm >= 0 ? 'jade' : 'muted'} />
+              <OpsStat label="统计日期 (UTC)" value={data.dayKey} />
+              <OpsStat label="当日收购支出 (吃卖单)" value={`${formatNumber(data.globalSellNotional)} 灵石`} />
+              <OpsStat label="当日供货回笼 (吃买单)" value={`${formatNumber(data.globalBuyNotional)} 灵石`} />
+              <OpsStat
+                label="当日净灵石流出 / 上限"
+                value={`${formatNumber(data.globalNetOutflow)} / ${formatNumber(data.globalDailyNetOutflowLimit)}`}
+                tone={data.globalNetOutflow >= data.globalDailyNetOutflowLimit * 0.85 ? 'warn' : 'jade'}
+              />
+              <OpsStat label="当日托底成交笔数" value={formatNumber(data.globalFillCount)} />
+              <OpsStat label="当日惠及新手人数" value={formatNumber(data.distinctNovicePlayers)} />
+              <OpsStat label="待回应传音议价" value={formatNumber(data.pendingOffers)} />
+              <OpsStat label="5秒交割中议价" value={formatNumber(data.acceptingOffers)} />
+            </OpsStatGrid>
+          </OpsCard>
+
+          <OpsCard title={`虚拟中转仓 Top 品种（${formatNumber(data.virtualPoolTop.length)}）`}>
+            <OpsTable
+              rows={data.virtualPoolTop}
+              rowKey={row => `${row.assetId}|${row.variant}`}
+              empty="中转仓当前为空。"
+              columns={[
+                { header: '品种 ID', cell: row => `${row.assetId}${row.variant ? ` / ${row.variant}` : ''}` },
+                { header: '在仓数量', numeric: true, cell: row => formatNumber(row.quantity) },
+                { header: '最近变动', cell: row => formatTime(row.updatedAt) },
+              ]}
+            />
+          </OpsCard>
+        </>
+      )}
+    </OpsAsyncView>
   )
 }

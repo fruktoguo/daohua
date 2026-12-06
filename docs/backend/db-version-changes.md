@@ -943,3 +943,34 @@
   - 幂等向 `economy.redeem_batches` 追加 `allow_multiple_per_player` 列与 `ck_redeem_batches_multi_single_use` 检查约束；
   - 写入 `platform.schema_version = 81`。
 - 【离线脚本 / 人工步骤】：无。
+
+---
+
+## v81 -> v82
+
+- **变更日期**：2026-12-06 21:52:00
+- **关联任务**：`TASK-20261206-08`（坊市云游散修托底与传音议价系统）
+- **数据库版本**：`PostgresSchema.Version` 81 -> 82
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 保持 `57` 不变；`MinReadableSchemaVersion` 保持 `56`
+- **迁移脚本状态**：已完成 `migrations/0082_v81_to_v82.sql`（支持目标版本幂等重试）
+- **存量处理结论**：纯新增旁路表，无需处理存量数据与存档标签
+
+### 1. 变了什么
+- 【库结构/权限】
+  - 新增 `market.npc_offers`（每笔活跃订单至多 1 条云游散修传音议价单，承载 `pending -> accepting(5s) -> settled/declined/expired/invalidated` 状态流转与 4 个部分/复合索引）；
+  - 新增 `market.npc_bailout_daily_usage`（按 UTC 自然日记录单人与全服每日托底限额与成交次数）；
+  - 新增 `market.npc_virtual_pool`（云游散修虚拟中转仓库存池，按 `(asset_id, variant)` 建行）；
+  - 向 `daohua_api` 授予三张新表 `SELECT, INSERT, UPDATE, DELETE` 最小权限，表属主收敛至 `daohua_bootstrap`；
+  - `PostgresRetentionWorker` 纳入 7 天前终态 `market.npc_offers` 与 30 天前 `market.npc_bailout_daily_usage` 自动清理。
+- 【存档载荷】无变更（玩家八分段载荷与标签保持 `v57`）。
+- 【配表/持久化语义】`config/game-data/market.json` 的 `market.settings` 新增 `bailout` 调参节（可热配可开关）；云游散修使用保留身份 UUID（`f0000000-0000-4000-8000-000000000011` / `...0012`，`is_bot = true`），涉及该身份的成交不计入 `market.item_stats` 参考价与真实成交量。
+
+### 2. 是否需要处理存量数据
+- **无需处理存量数据**：三张新表初始为空表，不影响存量玩家订单、余额或存档加载。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0082_v81_to_v82.sql` 要点】：
+  - 幂等创建 `market.npc_offers`、`market.npc_bailout_daily_usage`、`market.npc_virtual_pool` 与全部索引；
+  - 同步 `daohua_bootstrap` 属主与 `daohua_api` DML 授权；
+  - 写入 `platform.schema_version = 82`。
+- 【离线脚本 / 人工步骤】：无。

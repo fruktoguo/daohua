@@ -47,7 +47,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     ServerOptions? serverOptions = null,
     IPlayerLifecycleAuditStore? lifecycleAudit = null,
     IDuelLogRepository? duelLogs = null,
-    Server.Clean.MonthlyCard.PostgresMonthlyCardRepository? monthlyCards = null) : IPlayerRuntime
+    Server.Clean.MonthlyCard.PostgresMonthlyCardRepository? monthlyCards = null) : IPlayerRuntime, IMarketPlayerOrderGateway
 {
     private readonly ConcurrentDictionary<Guid, PlayerRuntimeSnapshot> _loaded = new();
     // 钱包以存储余额为权威：ECS 库存组件由它同步重建，市场等外部入账经失效标记触发重读。
@@ -1703,11 +1703,15 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
                         if (!TryReadGuid(payload, "orderId", out var orderId))
                             return new PlayerCommandResult(false, "INVALID_ORDER", "订单标识无效。", before);
+                        if (MarketBailout is not null && await MarketBailout.IsOrderAcceptingAsync(orderId, cancellationToken).ConfigureAwait(false))
+                            return new PlayerCommandResult(false, "OFFER_SETTLING", "云游散修正在交割此单，请稍候完成。", before);
                         var order = await marketRuntime.GetOrderAsync(orderId, new PlayerId(playerId), cancellationToken).ConfigureAwait(false);
                         if (order is null)
                             return new PlayerCommandResult(false, "ORDER_NOT_FOUND", "订单不存在。", before);
                         await marketRuntime.CancelAsync(new OrderId(orderId), new PlayerId(playerId), order.Instrument,
                             $"market-cancel:{playerId:D}:{orderId:D}", cancellationToken).ConfigureAwait(false);
+                        if (MarketBailout is not null)
+                            await MarketBailout.NotifyOrderCancelledAsync(orderId, cancellationToken).ConfigureAwait(false);
                         await ReloadWalletAsync(playerId, cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -3236,6 +3240,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         }
     }
 
+    /// <summary>可选挂载的云游散修托底引擎：用于撤单时联动失效议价与拦截 5 秒交割中并发撤单。</summary>
+    internal MarketBailoutService? MarketBailout { get; set; }
+
     /// <summary>
     /// HTTP REST 坊市撤单单写者入口：与 WebSocket <c>market.cancel</c> 共用玩家门闸、在线缓冲前置刷盘及退款后的在线钱包同步。
     /// </summary>
@@ -3244,7 +3251,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         PlayerId ownerId,
         MarketInstrument fallbackInstrument,
         string idempotencyKey,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool allowAcceptingBailout = false)
     {
         if (marketRuntime is null)
             throw new InvalidOperationException("市场运行时未装配。");
@@ -3277,9 +3285,15 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 if (HasPendingSimulationDeltas(playerId))
                     await FlushOwnedAsync(playerId, force: true, cancellationToken).ConfigureAwait(false);
 
+                if (!allowAcceptingBailout && MarketBailout is not null
+                    && await MarketBailout.IsOrderAcceptingAsync(orderId.Value, cancellationToken).ConfigureAwait(false))
+                    throw new DomainException(DomainErrorCode.Conflict, "云游散修正在交割此单，请稍候完成。");
+
                 var existing = await marketRuntime.GetOrderAsync(orderId.Value, ownerId, cancellationToken).ConfigureAwait(false);
                 var effectiveInstrument = existing?.Instrument ?? fallbackInstrument;
                 var cancellation = await marketRuntime.CancelAsync(orderId, ownerId, effectiveInstrument, idempotencyKey, cancellationToken).ConfigureAwait(false);
+                if (!allowAcceptingBailout && MarketBailout is not null)
+                    await MarketBailout.NotifyOrderCancelledAsync(orderId.Value, cancellationToken).ConfigureAwait(false);
                 var walletChanged = await ReloadWalletAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
                 var after = ToSnapshot(ecs.ExportSnapshot(playerId)) with
                 {

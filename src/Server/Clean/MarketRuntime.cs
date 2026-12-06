@@ -222,6 +222,24 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
     }
 
     /// <summary>
+    /// 返回当前分片内存盘口中的全部活动订单快照（仅供后台巡检与运维只读使用）。
+    /// </summary>
+    public IReadOnlyList<MarketOrder> GetAllActiveOrders()
+    {
+        if (!_ready) return [];
+        lock (_booksGate)
+        {
+            var result = new List<MarketOrder>();
+            foreach (var book in _books.Values)
+            {
+                foreach (var order in book.ActiveOrders)
+                    result.Add(order);
+            }
+            return result;
+        }
+    }
+
+    /// <summary>
     /// 返回玩家在内存盘口中的活动订单，按挂入顺序倒序截断。
     /// Sequence 是单个订单簿内的局部序号，不能作为跨品种排序主键：
     /// 不同簿的同序号订单并列时只能依靠字典枚举序，重启或新增标的簿后顺序会漂移。
@@ -478,6 +496,10 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
                     _tradedGrossAmount += fills.Sum(fill => fill.Quantity * fill.Price);
                     foreach (var fill in result.Fills)
                     {
+                        // 云游散修托底成交不推动市场参考价，杜绝系统自我锚定价格漂移。
+                        if (MarketBailoutIdentity.IsWanderer(fill.BuyerId.Value)
+                            || MarketBailoutIdentity.IsWanderer(fill.SellerId.Value))
+                            continue;
                         if (double.IsFinite(fill.Price) && fill.Price > 0)
                         {
                             var weight = ReferencePriceRules.CalculateTradeWeight(

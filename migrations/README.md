@@ -117,5 +117,6 @@ scripts/migrate-local-db.sh --dry-run  # 只打印将要执行的迁移
 | `0079_v78_to_v79.sql` | 新增角色名片「完全隐藏」查看例外动态配置表 `social.player_card_access_accounts` 及 `daohua_api` 最小 DML 权限；存档标签保持 `56`，schema_version 写入 79 |
 | `0080_v79_to_v80.sql` | 月卡系统（「太初月令」）：新增 `game.player_monthly_cards` 旁路状态表与角色最小权限、`game.player_projection` 增 `monthly_card_expires_at` 列、推进三处玩家存档标签 `56 -> 57`，schema_version 写入 80 |
 | `0081_v80_to_v81.sql` | 单次兑换码同批多兑（卡密模式）：`economy.redeem_batches` 新增 `allow_multiple_per_player boolean NOT NULL DEFAULT false` 与 `ck_redeem_batches_multi_single_use` 约束（仅限 `single_use` 开启）；存档标签保持 `57`，schema_version 写入 81 |
+| `0082_v81_to_v82.sql` | 坊市云游散修托底与传音议价：新增 `market.npc_offers`、`market.npc_bailout_daily_usage`、`market.npc_virtual_pool` 三张表、索引及 `daohua_api` 最小 DML 权限；存档标签保持 `57`，schema_version 写入 82 |
 
 > 说明：节点公共建筑表 `game.node_buildings` 属于 v3 权威 DDL 的一部分，由 `PostgresSchema.Sql` 的 `CREATE TABLE IF NOT EXISTS` 在启用 schema bootstrap 的进程启动时自动补齐，因此不单独提供迁移脚本。仅在既有 v3 库且**全部**进程都关闭 schema bootstrap 时，才需要人工执行等价 `CREATE TABLE IF NOT EXISTS`（结构见 `src/Server/Clean/PostgresSchema.cs`）。

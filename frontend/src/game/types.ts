@@ -2606,6 +2606,62 @@ export interface MarketVariantSummary {
 /**
  * 玩家个人市场挂单信息
  */
+/** 云游散修传音议价状态：待玩家回应 (pending) | 5 秒交割倒计时中 (accepting) */
+export type MarketNpcOfferStatus = 'pending' | 'accepting'
+
+/** 云游散修附着于新手挂单的传音议价载荷 */
+export interface MarketNpcOffer {
+  /** 关联挂单 ID */
+  orderId: string
+  /** 议价状态 */
+  status: MarketNpcOfferStatus
+  /** 统一署名（云游散修） */
+  npcName: string
+  /** 原订单方向 */
+  side: MarketSide
+  /** 云游散修给出的真实成交单价（灵石） */
+  quotedPrice: number
+  /** 云游散修本次最多可交易数量 */
+  maxQuantity: number
+  /** 修仙传音议价文案 */
+  message: string
+  /** 议价创建时间 ISO */
+  createdAt: string
+  /** 议价过期时间 ISO */
+  expiresAt: string
+  /** 玩家同意议价并进入 5 秒交割的时刻 ISO；pending 时为 null */
+  acceptedAt: string | null
+  /** 预计完成交割的时刻 ISO；pending 时为 null */
+  settleAt: string | null
+  /** 服务端权威时间 ISO（与本地接收时间戳配对消除时钟偏差） */
+  serverNow: string
+  /** 本地收到该 DTO 时的 Date.now() 毫秒时间戳，用于精确驱动 5 秒平滑进度条 */
+  receivedAtMs: number
+}
+
+/** 玩家待处理云游散修议价红点摘要 */
+export interface MarketNpcOfferSummary {
+  /** 待玩家回应的议价数 */
+  pendingCount: number
+  /** 正在 5 秒交割中的议价数 */
+  acceptingCount: number
+}
+
+/** 接受云游散修议价到点交割返回结果 */
+export interface MarketNpcOfferSettleResult {
+  /** 是否已完成交割 */
+  settled: boolean
+  /** 实际成交数量 */
+  filledQuantity: number
+  /** 实际成交单价 */
+  executionPrice: number
+  /** 结算反馈文案 */
+  message: string
+  /** 若尚未到点则返回当前交割进度快照 */
+  offer: MarketNpcOffer | null
+}
+
+/** 玩家在坊市的一笔活跃挂单 */
 export interface MarketOrder {
   /** 订单唯一 ID */
   orderId: string
@@ -2631,6 +2687,8 @@ export interface MarketOrder {
   createdAt: string
   /** 过期时间 ISO 字符串；无期限订单为 null */
   expiresAt: string | null
+  /** 附着在该挂单上的云游散修传音议价；无议价时为 null */
+  npcOffer?: MarketNpcOffer | null
 }
 
 /**

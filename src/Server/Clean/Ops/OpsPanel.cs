@@ -360,6 +360,25 @@ public static class OpsPanel
         group.MapGet("/api/market/trades", async (int? limit, OpsStorageInsights insights, CancellationToken cancellationToken) =>
             Results.Ok(await insights.GetRecentTradesAsync(limit ?? 50, cancellationToken)));
 
+        group.MapGet("/api/market/bailout", async (HttpContext context, CancellationToken cancellationToken) =>
+        {
+            var bailout = context.RequestServices.GetService<MarketBailoutService>();
+            if (bailout is null)
+                return Results.Json(new { code = "BAILOUT_UNAVAILABLE", message = "云游散修托底服务未装配。" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+            return Results.Ok(await bailout.GetOpsStatusAsync(cancellationToken));
+        });
+
+        group.MapPost("/api/actions/market-bailout-scan", async (HttpContext context, OpsOptions opts, CancellationToken cancellationToken) =>
+        {
+            if (RejectWriteRequest(context, opts) is { } rejected) return rejected;
+            var bailout = context.RequestServices.GetService<MarketBailoutService>();
+            if (bailout is null)
+                return Results.Json(new { code = "BAILOUT_UNAVAILABLE", message = "云游散修托底服务未装配。" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+            var summary = await bailout.RunScanOnceAsync(cancellationToken);
+            Audit(context.RequestServices.GetRequiredService<ILoggerFactory>(), context, "market-bailout-scan", null);
+            return Results.Ok(summary);
+        });
+
         // 冷挂机派发链运维视图：节点组（名称/容量/在飞/拨入时长/运行时指纹）、
         // 链路计数快照（吞吐/失败分类/拒绝原因/批次样本分布）与 compute_jobs 队列积压。
         // 全部经 GetService 可空取用：非 Api 角色或最小测试宿主未装配派发链时返回 enabled=false。

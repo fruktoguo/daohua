@@ -176,6 +176,8 @@ if (processRole == ServerProcessRole.Api)
     builder.Services.AddSingleton<IMarketTransactionStore>(sp => sp.GetRequiredService<PostgresMarketRepository>());
     builder.Services.AddSingleton<MarketRuntime>();
     builder.Services.AddSingleton<MarketStatsCache>();
+    builder.Services.AddSingleton<MarketBailoutRepository>();
+    builder.Services.AddSingleton<MarketBailoutService>();
     builder.Services.AddSingleton<IPlayerSimulationClock>(_ => PlayerSimulationClock.FromEnvironment());
     builder.Services.AddSingleton<EcsGameRuntime>(sp =>
     {
@@ -193,6 +195,7 @@ if (processRole == ServerProcessRole.Api)
     builder.Services.AddSingleton<Server.Clean.Social.IParticipationAssetBoundary>(sp => sp.GetRequiredService<ActionParticipationRuntime>());
     builder.Services.AddSingleton<EcsPlayerRuntimeAdapter>();
     builder.Services.AddSingleton<IPlayerRuntime>(sp => sp.GetRequiredService<EcsPlayerRuntimeAdapter>());
+    builder.Services.AddSingleton<IMarketPlayerOrderGateway>(sp => sp.GetRequiredService<EcsPlayerRuntimeAdapter>());
     // 节点建筑注册表与 TapTap 授权链只服务在线 API：PersistenceWorker 不解析它们，免建空转单例。
     builder.Services.AddSingleton<NodeBuildingRegistry>();
     builder.Services.Configure<DaoHua.Server.Clean.TapTap.TapTapOptions>(
@@ -297,6 +300,10 @@ if (processRole == ServerProcessRole.Api)
     // 同一宽限注册表单例兼任 hosted service：停机时立即收尾全部在途宽限条目。
     builder.Services.AddHostedService(sp => sp.GetRequiredService<Server.Clean.DisconnectGraceRegistry>());
     builder.Services.AddHostedService(sp => sp.GetRequiredService<MarketRuntime>());
+    if (benchmark?.IsReplay != true)
+    {
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<MarketBailoutService>());
+    }
 }
 
 var app = builder.Build();
@@ -323,6 +330,7 @@ if (processRole == ServerProcessRole.Api)
     var marketRuntime = app.Services.GetRequiredService<MarketRuntime>();
     var playerRuntimeAdapter = app.Services.GetRequiredService<EcsPlayerRuntimeAdapter>();
     marketRuntime.WalletCredited += playerRuntimeAdapter.NotifyMarketWalletCredited;
+    playerRuntimeAdapter.MarketBailout = app.Services.GetRequiredService<MarketBailoutService>();
     app.Services.GetRequiredService<Server.Clean.Social.IActionParticipationRuntime>().WalletChanged +=
         playerRuntimeAdapter.NotifyMarketWalletCredited;
     app.Services.GetRequiredService<Server.Clean.Social.IActionParticipationRuntime>().SessionNaturallyEnded +=
@@ -962,17 +970,26 @@ if (processRole == ServerProcessRole.Api)
             .ToArray();
         return Results.Ok(new ShopStateDto(dayIndex, offers, hasMonthlyCard));
     }).RequireRateLimiting("command");
-    players.MapGet("/{playerId:guid}/market/orders", (Guid playerId, ClaimsPrincipal user, MarketRuntime marketRuntime) =>
+    players.MapGet("/{playerId:guid}/market/orders", async (Guid playerId, ClaimsPrincipal user, MarketRuntime marketRuntime, MarketBailoutService bailoutService, CancellationToken ct) =>
     {
         if (!IsPlayer(user, playerId)) return Results.Forbid();
         try
         {
-            return Results.Ok(marketRuntime.GetOrders(new PlayerId(playerId), 100).Select(MarketDtoMapper.ToOrder));
+            var orders = marketRuntime.GetOrders(new PlayerId(playerId), 100);
+            var offers = await bailoutService.GetActiveOfferDtosByPlayerAsync(playerId, ct);
+            return Results.Ok(orders.Select(order => MarketDtoMapper.ToOrder(
+                order,
+                offers.TryGetValue(order.OrderId.Value, out var offer) ? offer : null)));
         }
         catch (InvalidOperationException exception)
         {
             return Results.Json(Problem(503, "MARKET_NOT_READY", exception.Message), statusCode: 503);
         }
+    }).RequireRateLimiting("command");
+    players.MapGet("/{playerId:guid}/market/npc-offers/summary", async (Guid playerId, ClaimsPrincipal user, MarketBailoutService bailoutService, CancellationToken ct) =>
+    {
+        if (!IsPlayer(user, playerId)) return Results.Forbid();
+        return Results.Ok(await bailoutService.GetOfferSummaryAsync(playerId, ct));
     }).RequireRateLimiting("command");
 
     var market = app.MapGroup("/api/v1/market");
@@ -1111,6 +1128,48 @@ if (processRole == ServerProcessRole.Api)
         catch (EconomyInsufficientBalanceException) { return Results.Conflict(Problem(409, "BALANCE_UPDATE_FAILED", "资产退款未能完成。")); }
         catch (MarketLeaseLostException exception) { return Results.Conflict(Problem(409, "MARKET_LEASE_LOST", exception.Message)); }
         catch (InvalidOperationException exception) { return Results.Conflict(Problem(409, "MARKET_NOT_READY", exception.Message)); }
+    }).RequireAuthorization().RequireRateLimiting("command");
+    market.MapPost("/npc-offers/{orderId:guid}/accept", async (Guid orderId, ClaimsPrincipal user, MarketBailoutService bailoutService, CancellationToken ct) =>
+    {
+        if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
+        try
+        {
+            return Results.Ok(await bailoutService.AcceptOfferAsync(playerId, orderId, ct));
+        }
+        catch (DomainException exception)
+        {
+            var status = exception.Code == DomainErrorCode.NotFound ? 404 : exception.Code == DomainErrorCode.Conflict ? 409 : 400;
+            return Results.Json(Problem(status, exception.Code.ToString().ToUpperInvariant(), exception.Message), statusCode: status);
+        }
+        catch (InvalidOperationException exception) { return Results.Conflict(Problem(409, "MARKET_NOT_READY", exception.Message)); }
+    }).RequireAuthorization().RequireRateLimiting("command");
+    market.MapPost("/npc-offers/{orderId:guid}/settle", async (Guid orderId, ClaimsPrincipal user, MarketBailoutService bailoutService, CancellationToken ct) =>
+    {
+        if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
+        try
+        {
+            return Results.Ok(await bailoutService.SettleOfferAsync(playerId, orderId, ct));
+        }
+        catch (DomainException exception)
+        {
+            var status = exception.Code == DomainErrorCode.NotFound ? 404 : exception.Code == DomainErrorCode.Conflict ? 409 : 400;
+            return Results.Json(Problem(status, exception.Code.ToString().ToUpperInvariant(), exception.Message), statusCode: status);
+        }
+        catch (InvalidOperationException exception) { return Results.Conflict(Problem(409, "MARKET_NOT_READY", exception.Message)); }
+    }).RequireAuthorization().RequireRateLimiting("command");
+    market.MapPost("/npc-offers/{orderId:guid}/decline", async (Guid orderId, ClaimsPrincipal user, MarketBailoutService bailoutService, CancellationToken ct) =>
+    {
+        if (!Guid.TryParse(user.FindFirstValue("player_id"), out var playerId)) return Results.Unauthorized();
+        try
+        {
+            await bailoutService.DeclineOfferAsync(playerId, orderId, ct);
+            return Results.Ok(new { declined = true });
+        }
+        catch (DomainException exception)
+        {
+            var status = exception.Code == DomainErrorCode.NotFound ? 404 : exception.Code == DomainErrorCode.Conflict ? 409 : 400;
+            return Results.Json(Problem(status, exception.Code.ToString().ToUpperInvariant(), exception.Message), statusCode: status);
+        }
     }).RequireAuthorization().RequireRateLimiting("command");
 
     app.MapGet("/api/v1/metrics", (ClaimsPrincipal user, IPlayerRuntime playerRuntime, SessionRegistry sessions, MarketRuntime marketRuntime) =>
