@@ -293,9 +293,15 @@ public sealed class PostgresMarketRepository(
         long fenceToken,
         CancellationToken cancellationToken = default)
     {
+        if (string.Equals(order.AssetId, "currency.spirit-stone", StringComparison.Ordinal))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
         ValidateOrder(order);
         if (gameData is not null)
         {
+            if (gameData.Items.TryGetValue(new Domain.Common.ItemId(order.AssetId), out var tradableCheck)
+                && (!tradableCheck.IsTradable || string.Equals(tradableCheck.Category, "currency", StringComparison.Ordinal)))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
+
             var minPrice = ReferencePriceRules.CalculateMinimumOrderPrice(order.AssetId, order.Variant, gameData);
             if (order.Price < minPrice)
                 throw new ArgumentException($"挂单单价不得低于系统回收底价（最低 {minPrice} 灵石）。", nameof(order));
@@ -317,8 +323,8 @@ public sealed class PostgresMarketRepository(
             throw new ArgumentException("单次成交数量超过上限。", nameof(fills));
         var now = order.CreatedAt ?? DateTimeOffset.UtcNow;
         var total = order.Price * order.Quantity;
-        if (double.IsNaN(total) || double.IsInfinity(total) || total <= 0)
-            throw new ArgumentException("订单总额无效。", nameof(order));
+        if (order.Price > OrderBook.MaxOrderNotional || double.IsNaN(total) || double.IsInfinity(total) || total <= 0 || total > OrderBook.MaxOrderNotional)
+            throw new DomainException(DomainErrorCode.InvalidArgument, "订单单价或总金额超出安全上限。");
 
         var partitionGate = PartitionGateFor(order.PartitionId);
         var stripes = PlayerCommitGates.StripesFor(PlacementPlayerIds(order, fills));
@@ -1292,7 +1298,7 @@ public sealed class PostgresMarketRepository(
             JOIN identity.account_risk_signals sb ON sb.account_id = pb.account_id
             JOIN identity.account_risk_signals ss ON ss.account_id = ps.account_id
             WHERE pb.player_id = $1
-              AND sb.signal_kind IN ('person', 'device', 'fingerprint')
+              AND sb.signal_kind IN ('person', 'device_id', 'user_agent')
               AND ss.signal_kind = sb.signal_kind
               AND ss.signal_hash = sb.signal_hash
             LIMIT 1

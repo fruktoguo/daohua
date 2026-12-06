@@ -351,8 +351,19 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
 
     private async ValueTask<PlacementResult> PlaceCoreAsync(PlaceOrderRequest request, CancellationToken cancellationToken)
     {
+        if (string.Equals(request.Instrument.ItemId.Value, "currency.spirit-stone", StringComparison.Ordinal))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
+        var totalNotional = request.Price * request.Quantity;
+        if (!double.IsFinite(request.Price) || request.Price <= 0 || request.Price > OrderBook.MaxOrderNotional
+            || !double.IsFinite(request.Quantity) || request.Quantity <= 0
+            || !double.IsFinite(totalNotional) || totalNotional <= 0 || totalNotional > OrderBook.MaxOrderNotional)
+            throw new DomainException(DomainErrorCode.InvalidArgument, "订单单价或总金额超出安全上限。");
         if (_gameData is not null)
         {
+            if (_gameData.Items.TryGetValue(request.Instrument.ItemId, out var tradableCheck)
+                && (!tradableCheck.IsTradable || string.Equals(tradableCheck.Category, "currency", StringComparison.Ordinal)))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
+
             var minPrice = ReferencePriceRules.CalculateMinimumOrderPrice(
                 request.Instrument.ItemId.Value, request.Instrument.Variant, _gameData);
             if (request.Price < minPrice)
@@ -476,7 +487,7 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
                                 _gameData);
                             _referencePrices.AddOrUpdate(
                                 request.Instrument,
-                                fill.Price,
+                                _ => ReferencePriceRules.CalculateNextReferencePrice(null, fill.Price, weight),
                                 (_, old) => ReferencePriceRules.CalculateNextReferencePrice(old, fill.Price, weight));
                         }
                     }

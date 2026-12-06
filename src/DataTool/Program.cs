@@ -283,6 +283,9 @@ static void ValidateReferences(string directory)
             var eqLevelProp = Property(equipment, "level");
             Require(eqLevelProp.ValueKind == JsonValueKind.Number && eqLevelProp.TryGetInt32(out var eqLevel) && eqLevel >= 1,
                 $"{Rel(directory, file)} 装备 {eqId} 必须声明正整数 level（>= 1）。");
+            foreach (var protItemId in StringArray(equipment, "enhanceProtectionItems"))
+                Require(items.Contains(protItemId) || equipments.Contains(protItemId),
+                    $"{Rel(directory, file)} 装备 {eqId} 的 enhanceProtectionItems 引用了不存在的物品或装备 {protItemId}。");
             foreach (var key in ObjectKeys(Property(equipment, "flatStats")).Where(name => name.EndsWith("Points", StringComparison.Ordinal)))
                 Require(percentPointKeys.Contains(key),
                     $"{Rel(directory, file)} 装备 {eqId} 的 flatStats.{key} 不在授权词汇表内。");
@@ -337,6 +340,19 @@ static void ValidateReferences(string directory)
         using var doc = JsonDocument.Parse(File.ReadAllBytes(file));
         foreach (var item in Elements(doc.RootElement))
         {
+            var itemId = Text(item, "id");
+            if (itemId.StartsWith("item.tome.", StringComparison.Ordinal))
+            {
+                var mappedAbilityId = "ability." + itemId["item.tome.".Length..];
+                Require(abilities.Contains(mappedAbilityId),
+                    $"{Rel(directory, file)} 秘籍物品 {itemId} 缺少对应的技能定义 {mappedAbilityId}。");
+            }
+            else if (itemId.StartsWith("item.fragment.", StringComparison.Ordinal))
+            {
+                var mappedAbilityId = "ability." + itemId["item.fragment.".Length..];
+                Require(abilities.Contains(mappedAbilityId),
+                    $"{Rel(directory, file)} 残卷物品 {itemId} 缺少对应的技能定义 {mappedAbilityId}。");
+            }
             var kind = Text(item, "kind");
             if (!string.Equals(kind, "currency", StringComparison.Ordinal))
             {
@@ -438,6 +454,18 @@ static void ValidateReferences(string directory)
             var encounterId = Text(action, "combatEncounterId");
             if (encounterId.Length > 0)
                 Require(encounters.Contains(encounterId), $"{Rel(directory, file)} 行动 {id} 引用了不存在的遭遇 {encounterId}。");
+            foreach (var inputItemId in ObjectKeys(Property(action, "inputs")))
+                Require(items.Contains(inputItemId) || equipments.Contains(inputItemId),
+                    $"{Rel(directory, file)} 行动 {id} 的 inputs 引用了不存在的物品或装备 {inputItemId}。");
+            foreach (var yieldEntry in Elements(Property(action, "yields")))
+            {
+                if (string.Equals(Text(yieldEntry, "kind"), "item", StringComparison.Ordinal))
+                {
+                    var yieldItemId = Text(yieldEntry, "id");
+                    Require(items.Contains(yieldItemId) || equipments.Contains(yieldItemId),
+                        $"{Rel(directory, file)} 行动 {id} 的 yields[kind=item] 引用了不存在的物品或装备 {yieldItemId}。");
+                }
+            }
             var availableNodes = StringArray(action, "availableNodeIds").ToHashSet(StringComparer.Ordinal);
             var excludedNodes = StringArray(action, "excludedNodeIds").ToHashSet(StringComparer.Ordinal);
             foreach (var nodeId in availableNodes)

@@ -63,26 +63,27 @@ public sealed class PostgresPlayerCardAccessRepository(NpgsqlDataSource dataSour
         var trimmed = target.Trim();
         if (trimmed.Length == 0) return null;
 
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand { Connection = connection };
         string sql;
-        object parameter;
         if (Guid.TryParse(trimmed, out var guid))
         {
             sql = "a.account_id = $1 OR p.player_id = $1";
-            parameter = guid;
+            command.Parameters.Add(new NpgsqlParameter { Value = guid });
         }
-        else if (long.TryParse(trimmed.TrimStart('#'), out var sequence) && sequence > 0)
+        else if (trimmed.StartsWith('#') && long.TryParse(trimmed.AsSpan(1), out var seq) && seq > 0)
         {
             sql = "p.player_seq = $1";
-            parameter = sequence;
+            command.Parameters.Add(new NpgsqlParameter { Value = seq });
         }
         else
         {
-            sql = "a.login_normalized = lower($1) OR p.display_name_normalized = lower($1)";
-            parameter = trimmed;
+            sql = "a.login_normalized = $1 OR p.display_name_normalized = $2";
+            command.Parameters.Add(new NpgsqlParameter { Value = trimmed.ToLowerInvariant() });
+            command.Parameters.Add(new NpgsqlParameter { Value = PostgresAccountRepository.NormalizeNameForLookup(trimmed) });
         }
 
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand($"""
+        command.CommandText = $"""
             SELECT a.account_id,
                    p.player_id,
                    a.login_normalized,
@@ -96,8 +97,7 @@ public sealed class PostgresPlayerCardAccessRepository(NpgsqlDataSource dataSour
             WHERE a.status = 1 AND p.status = 1 AND ({sql})
             ORDER BY p.player_seq
             LIMIT 1
-            """, connection);
-        command.Parameters.Add(new NpgsqlParameter { Value = parameter });
+            """;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? ReadRow(reader) : null;
     }

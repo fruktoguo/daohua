@@ -241,4 +241,24 @@ public sealed class MarketTests
         var renewed = bookA.Place(new PlaceOrderRequest(OrderId.New(), seller, instrument, MarketSide.Sell, 8, 1, now.AddDays(30), new IdempotencyKey("s-renew")));
         Assert.Equal(8, renewed.IncomingOrder.Price);
     }
+
+    /// <summary>单价与挂单总金额受 IEEE-754 安全整数上限（10^15）约束，防止超大额失真。</summary>
+    [Fact]
+    public void PlaceEnforcesMaxSafeNotionalCap()
+    {
+        var instrument = new MarketInstrument(new ItemId("item.ningxue-grass"));
+        var book = new OrderBook(instrument);
+        var now = new DateTimeOffset(2026, 12, 6, 0, 0, 0, TimeSpan.Zero);
+
+        var priceTooHigh = Assert.Throws<DomainException>(() =>
+            book.Place(new PlaceOrderRequest(OrderId.New(), PlayerId.New(), instrument, MarketSide.Sell, OrderBook.MaxOrderNotional + 1, 1, now, new IdempotencyKey("over-price"))));
+        Assert.Equal(DomainErrorCode.InvalidArgument, priceTooHigh.Code);
+
+        var totalTooHigh = Assert.Throws<DomainException>(() =>
+            book.Place(new PlaceOrderRequest(OrderId.New(), PlayerId.New(), instrument, MarketSide.Buy, 500_000_000_000_000d, 3, now, new IdempotencyKey("over-total"))));
+        Assert.Equal(DomainErrorCode.InvalidArgument, totalTooHigh.Code);
+
+        var exactCap = book.Place(new PlaceOrderRequest(OrderId.New(), PlayerId.New(), instrument, MarketSide.Sell, OrderBook.MaxOrderNotional, 1, now, new IdempotencyKey("exact-cap")));
+        Assert.Equal(OrderBook.MaxOrderNotional, exactCap.IncomingOrder.Price);
+    }
 }

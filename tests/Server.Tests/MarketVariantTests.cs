@@ -194,6 +194,92 @@ public sealed class MarketVariantTests
         Assert.Equal("ITEM_ENHANCE_LOCKED", sellLockedSword.Code);
     }
 
+    /// <summary>本位币灵石（currency.spirit-stone）及货币大类/不可交易物品在 WS 与 HTTP 单写者门闸均被拦截。</summary>
+    [Fact]
+    public async Task MarketPlace_RejectsSpiritStoneAndCurrencyItemsAcrossWsAndHttpEntry()
+    {
+        var playerId = Guid.NewGuid();
+        var assets = new VariantAssets(playerId,
+            ("currency.spirit-stone", string.Empty, 10_000d),
+            ("item.gongde", string.Empty, 500d),
+            ("item.gongde-bound", string.Empty, 500d));
+        var catalog = LoadCatalogFiles("items/materials.json");
+        await using var runtime = Create(catalog, playerId, assets);
+        await runtime.LoadAsync(playerId);
+
+        Assert.True(catalog.Items.TryGetValue(new Domain.Common.ItemId("currency.spirit-stone"), out var stoneDef));
+        Assert.False(stoneDef.IsTradable);
+
+        foreach (var itemId in new[] { "currency.spirit-stone", "item.gongde", "item.gongde-bound" })
+        {
+            var wsResult = await runtime.ExecuteAsync(playerId, "market.place",
+                PlacePayload(itemId, "sell", null, price: 10d), 0, Guid.NewGuid());
+            Assert.False(wsResult.Success);
+            Assert.Equal("ITEM_NOT_TRADABLE", wsResult.Code);
+
+            var httpEx = await Assert.ThrowsAsync<Domain.Common.DomainException>(async () =>
+                await runtime.PlaceMarketOrderAsync(new Domain.Market.PlaceOrderRequest(
+                    Domain.Common.OrderId.New(),
+                    new Domain.Common.PlayerId(playerId),
+                    new Domain.Market.MarketInstrument(new Domain.Common.ItemId(itemId)),
+                    Domain.Market.MarketSide.Sell,
+                    10d,
+                    1d,
+                    DateTimeOffset.UtcNow,
+                    new Domain.Common.IdempotencyKey($"test:{Guid.NewGuid():N}"))));
+            Assert.Equal(Domain.Common.DomainErrorCode.InvalidArgument, httpEx.Code);
+        }
+    }
+
+    /// <summary>公共地图节点发起 building.build 时必须通过 NodeBuildingRules.ResolveBuildableIds 校验。</summary>
+    [Fact]
+    public async Task BuildingBuild_OnPublicNode_EnforcesResolveBuildableIds()
+    {
+        var playerId = Guid.NewGuid();
+        var mapAndBuildingJson = System.Text.Encoding.UTF8.GetBytes("""
+            [
+              {
+                "id": "map.test",
+                "name": "测试域",
+                "nodes": [
+                  { "id": "node.yunxi-village", "name": "云溪村", "x": 10, "y": 10, "buildableList": ["building.allowed-hut"] }
+                ],
+                "edges": []
+              },
+              {
+                "id": "building.allowed-hut",
+                "name": "许可草庐",
+                "group": "production",
+                "durationSeconds": 60,
+                "materials": [{"itemId": "item.ningxue-grass", "quantity": 1}]
+              },
+              {
+                "id": "building.forbidden-tower",
+                "name": "禁建剑塔",
+                "group": "combat",
+                "durationSeconds": 60,
+                "materials": [{"itemId": "item.ningxue-grass", "quantity": 1}]
+              }
+            ]
+            """);
+        var catalog = GameDataCatalog.Parse([mapAndBuildingJson]);
+        await using var runtime = EcsRuntimeFactory.Create(new FakeRepository(playerId), new EmptyAssets(), new NoopEconomy(), catalog);
+        await runtime.LoadAsync(playerId);
+
+        var rejected = await runtime.ExecuteAsync(playerId, "building.build",
+            JsonSerializer.SerializeToElement(new { buildingId = "building.forbidden-tower" }, ProtocolJson.Options),
+            0, Guid.NewGuid());
+        Assert.False(rejected.Success);
+        Assert.Equal("WRONG_LOCATION", rejected.Code);
+
+        // 位于节点可建清单内的建筑通过静态可建集校验，才推进至建筑宿主层（无存储装配时返回 BUILDING_UNAVAILABLE）。
+        var allowed = await runtime.ExecuteAsync(playerId, "building.build",
+            JsonSerializer.SerializeToElement(new { buildingId = "building.allowed-hut" }, ProtocolJson.Options),
+            0, Guid.NewGuid());
+        Assert.False(allowed.Success);
+        Assert.Equal("BUILDING_UNAVAILABLE", allowed.Code);
+    }
+
     /// <summary>装配带未启动市场运行时的适配器：未就绪状态由 PlaceAsync 的 EnsureReady 暴露，不触库。</summary>
     private static EcsPlayerRuntimeAdapter Create(GameDataCatalog catalog, Guid playerId, IAssetBalanceRepository? assets = null)
     {

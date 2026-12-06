@@ -14,6 +14,9 @@ namespace Domain.Market;
 /// </summary>
 public sealed class OrderBook
 {
+    /// <summary>单笔挂单单价与挂单总金额的 IEEE-754 安全整数上限（10^15 &lt; 2^53）。</summary>
+    public const double MaxOrderNotional = 1_000_000_000_000_000d;
+
     private readonly Dictionary<OrderId, MarketOrder> _orders = [];
     /// <summary>卖档索引：价格升序、同价 Sequence 升序，买单从队首起吃。</summary>
     private readonly SortedDictionary<(double Price, long Sequence), OrderId> _askIndex = new();
@@ -121,6 +124,9 @@ public sealed class OrderBook
         var normalizedPrice = Math.Round(request.Price, 4, MidpointRounding.AwayFromZero);
         if (normalizedPrice <= 0 || Math.Abs(request.Price - normalizedPrice) > 1e-9)
             throw new DomainException(DomainErrorCode.InvalidArgument, "订单价格精度超出最小刻度。");
+        var totalNotional = normalizedPrice * request.Quantity;
+        if (normalizedPrice > MaxOrderNotional || !double.IsFinite(totalNotional) || totalNotional <= 0 || totalNotional > MaxOrderNotional)
+            throw new DomainException(DomainErrorCode.InvalidArgument, "订单单价或总金额超出安全上限。");
         if (!Enum.IsDefined(request.Side))
             throw new DomainException(DomainErrorCode.InvalidArgument, "订单方向无效。");
         if (request.Instrument != Instrument)

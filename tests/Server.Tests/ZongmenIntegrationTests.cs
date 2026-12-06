@@ -364,12 +364,20 @@ public sealed class ZongmenIntegrationTests
                 """, playerId, presenceText, (object?)offlineSince ?? DBNull.Value, lastActiveAt, now);
     }
 
-    private sealed class Fixture(NpgsqlDataSource source) : IAsyncDisposable
+    private sealed class Fixture : IAsyncDisposable
     {
-        public NpgsqlDataSource Source { get; } = source;
-        public GameDataCatalog Catalog { get; } = GameDataCatalog.LoadEmbedded();
-        public PostgresZongmenRepository Repository => new(Source, Catalog);
+        public NpgsqlDataSource Source { get; }
+        public GameDataCatalog Catalog { get; }
+        public PostgresZongmenRepository Repository { get; }
         public Guid[] Players { get; private set; } = [];
+
+        private Fixture(NpgsqlDataSource source)
+        {
+            Source = source;
+            Catalog = GameDataCatalog.LoadEmbedded();
+            Repository = new PostgresZongmenRepository(Source, Catalog);
+        }
+
         public static async Task<Fixture> CreateAsync(int count)
         {
             var fixture = new Fixture(PostgresTestSchema.GetSharedDataSource(PostgresTestSchema.RequireConnectionString("宗门集成测试")));

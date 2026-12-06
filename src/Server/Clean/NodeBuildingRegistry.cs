@@ -127,34 +127,55 @@ public sealed class PostgresNodeBuildingRepository(NpgsqlDataSource dataSource)
         IReadOnlyDictionary<string, double> requested, NodeBuildingContributionTransaction context,
         CancellationToken cancellationToken)
     {
-        EconomyCommitOutcomeUnknownException? unknown = null;
-        for (var attempt = 0; ; attempt++)
+        var stripes = PlayerCommitGates.StripesFor([context.PlayerId]);
+        await PlayerCommitGates.AcquireAllAsync(stripes, cancellationToken).ConfigureAwait(false);
+        try
         {
-            try
+            EconomyCommitOutcomeUnknownException? unknown = null;
+            for (var attempt = 0; ; attempt++)
             {
-                using var confirmation = unknown is null ? null : new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                return await ContributeCoreAsync(nodeId, buildingId, definition, requested, context,
-                    confirmation?.Token ?? cancellationToken, confirmOnly: unknown is not null);
+                try
+                {
+                    using var confirmation = unknown is null ? null : new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    return await ContributeOnceAsync(nodeId, buildingId, definition, requested, context,
+                        confirmation?.Token ?? cancellationToken, confirmOnly: unknown is not null).ConfigureAwait(false);
+                }
+                catch (PostgresException exception) when (exception.SqlState is "40001" or "40P01"
+                    && attempt < 5 && unknown is null && !cancellationToken.IsCancellationRequested)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(25 * (attempt + 1)), cancellationToken).ConfigureAwait(false);
+                }
+                catch (EconomyCommitOutcomeUnknownException exception) when (unknown is null)
+                {
+                    // COMMIT 不确定时只查历史 applied，不能重新裁决当前建筑或扣材料。
+                    unknown = exception;
+                }
+                catch (Exception exception) when (unknown is not null)
+                {
+                    unknown.Data["ConfirmationError"] = exception;
+                    throw unknown;
+                }
             }
-            catch (PostgresException exception) when (exception.SqlState is "40001" or "40P01"
-                && attempt < 5 && unknown is null && !cancellationToken.IsCancellationRequested)
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(25 * (attempt + 1)), cancellationToken);
-            }
-            catch (EconomyCommitOutcomeUnknownException exception) when (unknown is null)
-            {
-                // COMMIT 不确定时只查历史 applied，不能重新裁决当前建筑或扣材料。
-                unknown = exception;
-            }
-            catch (Exception exception) when (unknown is not null)
-            {
-                unknown.Data["ConfirmationError"] = exception;
-                throw unknown;
-            }
-            catch (EconomyInsufficientBalanceException)
-            {
-                return new NodeBuildingWriteOutcome(NodeBuildingWriteStatus.DebitDenied);
-            }
+        }
+        finally
+        {
+            PlayerCommitGates.ReleaseAll(stripes);
+        }
+    }
+
+    internal async ValueTask<NodeBuildingWriteOutcome> ContributeOnceAsync(
+        string nodeId, string buildingId, BuildingDefinition definition,
+        IReadOnlyDictionary<string, double> requested, NodeBuildingContributionTransaction context,
+        CancellationToken cancellationToken, bool confirmOnly)
+    {
+        try
+        {
+            return await ContributeCoreAsync(nodeId, buildingId, definition, requested, context, cancellationToken, confirmOnly)
+                .ConfigureAwait(false);
+        }
+        catch (EconomyInsufficientBalanceException)
+        {
+            return new NodeBuildingWriteOutcome(NodeBuildingWriteStatus.DebitDenied);
         }
     }
 
@@ -433,7 +454,8 @@ public sealed class NodeBuildingRegistry(
     PostgresNodeBuildingRepository repository,
     GameDataCatalog gameData,
     ILogger<NodeBuildingRegistry> logger,
-    PostgresNodeActivityRepository? activity = null)
+    PostgresNodeActivityRepository? activity = null,
+    Social.IParticipationAssetBoundary? participationAssets = null)
 {
     /// <summary>「节点无建筑」的空快照：版本恒 0。</summary>
     private static readonly NodeBuildingSnapshot EmptySnapshot = new(0, []);
@@ -701,23 +723,70 @@ public sealed class NodeBuildingRegistry(
         await EnsureLoadedAsync(cancellationToken);
         if (!gameData.Buildings.TryGetValue(buildingId, out var definition))
             return NodeBuildingMutationResult.Fail("BUILDING_NOT_FOUND", "此地没有该建筑。");
-        await _gate.WaitAsync(cancellationToken);
+        var assetKeys = requested
+            .Where(static pair => double.IsFinite(pair.Value) && Math.Floor(pair.Value) > 0)
+            .Select(pair => new Social.ParticipationAssetKey(context.PlayerId, pair.Key, string.Empty))
+            .OrderBy(static key => key.AssetId, StringComparer.Ordinal)
+            .ToArray();
+        using var participationScope = participationAssets is not null && assetKeys.Length > 0
+            ? await participationAssets.AcquireAsync(assetKeys, cancellationToken).ConfigureAwait(false)
+            : null;
+        var stripes = PlayerCommitGates.StripesFor([context.PlayerId]);
+        await PlayerCommitGates.AcquireAllAsync(stripes, cancellationToken).ConfigureAwait(false);
         try
         {
-            // 进入写锁后使用 CancellationToken.None 完成共享建筑捐献提交，避免请求半途取消造成建筑与钱包视图错位；
-            // 由上层按幂等键确认提交终态。
-            var outcome = await repository.ContributeAsync(nodeId, buildingId, definition, requested, context, CancellationToken.None);
-            if (outcome.State is { } live) AdoptState(nodeId, live);
-            return outcome.Status switch
+            EconomyCommitOutcomeUnknownException? unknown = null;
+            for (var attempt = 0; ; attempt++)
             {
-                NodeBuildingWriteStatus.Applied => new NodeBuildingMutationResult(true, AppliedMaterials: outcome.AppliedMaterials, Economy: outcome.Economy),
-                NodeBuildingWriteStatus.Idle => NodeBuildingMutationResult.Fail("BUILDING_IDLE", "该建筑当前没有进行中的工程。"),
-                NodeBuildingWriteStatus.NothingToContribute => NodeBuildingMutationResult.Fail("NOTHING_TO_CONTRIBUTE", "没有可提交的材料数量。"),
-                NodeBuildingWriteStatus.DebitDenied => NodeBuildingMutationResult.Fail("INSUFFICIENT_MATERIALS", "背包材料不足。"),
-                _ => NodeBuildingMutationResult.Fail("BUILDING_NOT_FOUND", "此地没有该建筑。")
-            };
+                try
+                {
+                    using var confirmation = unknown is null ? null : new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    NodeBuildingWriteOutcome outcome;
+                    await _gate.WaitAsync(unknown is null ? cancellationToken : CancellationToken.None).ConfigureAwait(false);
+                    try
+                    {
+                        // 单轮提交进入写锁后使用不可取消（或确认轮 10s 超时）完成共享建筑捐献提交；
+                        // SSI 冲突重试的 Task.Delay 严格置于全局单例 _gate 锁外。
+                        outcome = await repository.ContributeOnceAsync(
+                            nodeId, buildingId, definition, requested, context,
+                            confirmation?.Token ?? CancellationToken.None,
+                            confirmOnly: unknown is not null).ConfigureAwait(false);
+                        if (outcome.State is { } live) AdoptState(nodeId, live);
+                    }
+                    finally
+                    {
+                        _gate.Release();
+                    }
+
+                    return outcome.Status switch
+                    {
+                        NodeBuildingWriteStatus.Applied => new NodeBuildingMutationResult(true, AppliedMaterials: outcome.AppliedMaterials, Economy: outcome.Economy),
+                        NodeBuildingWriteStatus.Idle => NodeBuildingMutationResult.Fail("BUILDING_IDLE", "该建筑当前没有进行中的工程。"),
+                        NodeBuildingWriteStatus.NothingToContribute => NodeBuildingMutationResult.Fail("NOTHING_TO_CONTRIBUTE", "没有可提交的材料数量。"),
+                        NodeBuildingWriteStatus.DebitDenied => NodeBuildingMutationResult.Fail("INSUFFICIENT_MATERIALS", "背包材料不足。"),
+                        _ => NodeBuildingMutationResult.Fail("BUILDING_NOT_FOUND", "此地没有该建筑。")
+                    };
+                }
+                catch (PostgresException exception) when (exception.SqlState is "40001" or "40P01"
+                    && attempt < 5 && unknown is null && !cancellationToken.IsCancellationRequested)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(25 * (attempt + 1)), cancellationToken).ConfigureAwait(false);
+                }
+                catch (EconomyCommitOutcomeUnknownException exception) when (unknown is null)
+                {
+                    unknown = exception;
+                }
+                catch (Exception exception) when (unknown is not null)
+                {
+                    unknown.Data["ConfirmationError"] = exception;
+                    throw unknown;
+                }
+            }
         }
-        finally { _gate.Release(); }
+        finally
+        {
+            PlayerCommitGates.ReleaseAll(stripes);
+        }
     }
 
     /// <summary>快照内是否存在已到期完工的工程（材料与时间双进度满格）；纯只读推算，不进锁。</summary>

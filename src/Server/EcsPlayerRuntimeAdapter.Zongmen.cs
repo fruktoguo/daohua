@@ -44,6 +44,8 @@ public sealed partial class EcsPlayerRuntimeAdapter
             ?? throw new InvalidOperationException("驻地缺少宗门权威行。");
         if (now > before.LastSimulatedAt) await ecs.RunPlayerOnceAsync(playerId, now, ct);
         RelocateFromResidence(playerId, residence.AnchorNodeId);
+        if (nodeBuildings is not null)
+            await RefreshNodeBuildingsAsync(playerId, ToSnapshot(ecs.ExportSnapshot(playerId)).State.World, now, ct);
     }
 
     private void RelocateFromResidence(Guid playerId, string anchorNodeId)
@@ -53,8 +55,9 @@ public sealed partial class EcsPlayerRuntimeAdapter
         TrackDirty(playerId);
     }
 
-    /// <summary>离宗、踢出和解散先结算到资格撤销时刻，再退出驻地，防止离线继续享用旧建筑。</summary>
-    private async ValueTask ReconcileZongmenResidenceAsync(Guid playerId, DateTimeOffset target, CancellationToken ct)
+    /// <summary>离宗、踢出和解散先结算到资格撤销时刻，再退出驻地并刷新锚点建筑投影，防止离线继续享用旧建筑或遗留旧投影。</summary>
+    private async ValueTask ReconcileZongmenResidenceAsync(
+        Guid playerId, DateTimeOffset target, List<RuntimeNotification>? notifications, CancellationToken ct)
     {
         if (zongmen is null) return;
         var before = ToSnapshot(ecs.ExportSnapshot(playerId));
@@ -67,8 +70,13 @@ public sealed partial class EcsPlayerRuntimeAdapter
             var dirty = ecs.GetDirtySections(playerId);
             if (until > before.LastSimulatedAt) await ecs.RunPlayerOnceAsync(playerId, until, ct);
             RelocateFromResidence(playerId, departure?.AnchorNodeId ?? residence.AnchorNodeId);
-            await CommitSimulationAsync(playerId, before, ToSnapshot(ecs.ExportSnapshot(playerId)), null, dirty, ct);
-            _loaded[playerId] = ToSnapshot(ecs.ExportSnapshot(playerId));
+            if (nodeBuildings is not null)
+                await RefreshNodeBuildingsAsync(playerId, ToSnapshot(ecs.ExportSnapshot(playerId)).State.World, until, ct);
+            var outcome = await CommitSimulationAsync(playerId, before, ToSnapshot(ecs.ExportSnapshot(playerId)), null, dirty, ct);
+            var updated = ToSnapshot(ecs.ExportSnapshot(playerId));
+            _loaded[playerId] = updated;
+            if (outcome.Logs is { Count: > 0 })
+                notifications?.Add(new RuntimeNotification(playerId, outcome.Logs));
         }
         else
         {

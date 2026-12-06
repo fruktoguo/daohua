@@ -59,6 +59,14 @@ public sealed class ZongmenRulesTests
         Assert.Equal("青", ZongmenRules.NormalizePrefix(" 青 "));
     }
 
+    /// <summary>东域高坐标地图节点驻地偏移不得被钳位到 95，防止跨图坐标碰撞。</summary>
+    [Fact]
+    public void ResidenceCoordinatesPreserveHighMapOffsetsWithoutClamping()
+    {
+        Assert.Equal((26d, 71d), ZongmenRules.ResidenceCoordinates(20, 65));
+        Assert.Equal((186d, 126d), ZongmenRules.ResidenceCoordinates(180, 120));
+    }
+
     /// <summary>共享宗门读协议保持属性名及成员职位，防止前端解码单边偏移。</summary>
     [Fact]
     public void StateContractRoundTripsWithCamelCaseAndRoles()

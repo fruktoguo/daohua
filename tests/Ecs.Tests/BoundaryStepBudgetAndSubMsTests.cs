@@ -138,4 +138,26 @@ public sealed class BoundaryStepBudgetAndSubMsTests
             Assert.Null(runtimePaused.NextAdvanceBoundaryUtc);
         }
     }
+
+    /// <summary>非整数耗时计时行动的下次可见边界必须按连续精确剩余秒数对齐，避免整秒向上取整多等。</summary>
+    [Fact]
+    public void FractionalTimedAction_InNextVisibleBoundaryUtc_UsesExactRemainingSeconds()
+    {
+        var actions = new ActionCatalog([
+            new(new("test.gather-fractional"), "采草", ActionKind.Exploration, 2.1, new Dictionary<ItemId, double>(),
+                [new(ActionYieldKind.Experience, ActionYieldPeriod.PerRepeat, 5)])
+        ]);
+        var catalog = new GameDataCatalog("test", "test", actions);
+        var player = CreatePlayer(catalog, SeedTime);
+        player.Progression.SimulationCarrySeconds = 0.75;
+        var queued = player.Enqueue(new(new("test.gather-fractional"), -1), SeedTime, actions);
+        queued.Status = ActionQueueStatus.Running;
+        queued.ProgressSeconds = 0.4;
+
+        using var runtime = new EcsGameRuntime(catalog, SeedTime);
+        var id = runtime.CreatePlayer(player.ExportState());
+        var boundary = runtime.NextAdvanceBoundary(id);
+        Assert.NotNull(boundary);
+        Assert.Equal(SeedTime.AddSeconds(1.7), boundary!.Value);
+    }
 }

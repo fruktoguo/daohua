@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Data;
+using System.Diagnostics;
 using System.Text.Json;
 using Domain.Player;
 using Domain.World;
@@ -24,6 +26,40 @@ public sealed record ZongmenResidenceAccess(string AnchorNodeId, bool Disbanded,
 /// <summary>宗门持久化与命令事务；组织变更、令牌扣除和幂等回执同生同灭。</summary>
 public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameDataCatalog catalog)
 {
+    private static readonly long ResidenceAccessTtlTicks = (long)(5.0 * Stopwatch.Frequency);
+    private readonly ConcurrentDictionary<(Guid PlayerId, Guid ZongmenId), CachedResidenceAccess> _residenceAccessCache = new();
+
+    private readonly record struct CachedResidenceAccess(
+        ZongmenResidenceAccess Access,
+        DateTimeOffset QueriedAfter,
+        long ExpiresAtTimestamp);
+
+    /// <summary>主动失效指定宗门或成员的驻地准入短缓存；无参调用时清空全表。</summary>
+    public void InvalidateResidenceAccess(Guid? zongmenId = null, params ReadOnlySpan<Guid> playerIds)
+    {
+        if (zongmenId is null && playerIds.Length == 0)
+        {
+            _residenceAccessCache.Clear();
+            return;
+        }
+        foreach (var key in _residenceAccessCache.Keys)
+        {
+            if (zongmenId.HasValue && key.ZongmenId == zongmenId.Value)
+            {
+                _residenceAccessCache.TryRemove(key, out _);
+                continue;
+            }
+            for (var i = 0; i < playerIds.Length; i++)
+            {
+                if (key.PlayerId == playerIds[i])
+                {
+                    _residenceAccessCache.TryRemove(key, out _);
+                    break;
+                }
+            }
+        }
+    }
+
     public async ValueTask<ZongmenRecord?> FindAsync(Guid id, CancellationToken ct = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
@@ -39,6 +75,15 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
 
     public async ValueTask<ZongmenResidenceAccess> ResidenceAccessAsync(Guid playerId, Guid id, DateTimeOffset after, CancellationToken ct)
     {
+        var cacheKey = (playerId, id);
+        var nowTs = Stopwatch.GetTimestamp();
+        if (_residenceAccessCache.TryGetValue(cacheKey, out var cached))
+        {
+            if (nowTs < cached.ExpiresAtTimestamp && after >= cached.QueriedAfter)
+                return cached.Access;
+            _residenceAccessCache.TryRemove(cacheKey, out _);
+        }
+
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var command = Command(connection, null, """
             SELECT z.anchor_node_id,z.disbanded_at IS NOT NULL,
@@ -52,7 +97,22 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) throw new InvalidOperationException("驻地缺少宗门权威行。");
         var departure = reader.IsDBNull(3) ? null : new ZongmenDeparture(reader.GetFieldValue<DateTimeOffset>(3), reader.GetString(4));
-        return new(reader.GetString(0), reader.GetBoolean(1), reader.GetBoolean(2), departure);
+        var access = new ZongmenResidenceAccess(reader.GetString(0), reader.GetBoolean(1), reader.GetBoolean(2), departure);
+        if (access is { IsMember: true, Disbanded: false, Departure: null })
+        {
+            if (_residenceAccessCache.Count > 8192)
+            {
+                foreach (var (k, v) in _residenceAccessCache)
+                    if (nowTs >= v.ExpiresAtTimestamp)
+                        _residenceAccessCache.TryRemove(k, out _);
+            }
+            _residenceAccessCache[cacheKey] = new CachedResidenceAccess(access, after, nowTs + ResidenceAccessTtlTicks);
+        }
+        else
+        {
+            _residenceAccessCache.TryRemove(cacheKey, out _);
+        }
+        return access;
     }
 
     /// <summary>自身驻地与组织名录分开投影，他宗门的节点、挂靠点和私密成员不进入名录。</summary>
@@ -72,7 +132,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         {
             var members = new List<ZongmenMemberDto>();
             await using (var command = Command(connection, readTransaction, """
-                SELECT m.player_id,p.display_name,m.role,j.offline_since
+                SELECT m.player_id,p.display_name,m.role,j.offline_since,j.monthly_card_expires_at
                 FROM social.zongmen_members m
                 JOIN identity.players p ON p.player_id=m.player_id
                 LEFT JOIN game.player_projection j ON j.player_id=m.player_id
@@ -84,7 +144,8 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                     var memberId = reader.GetGuid(0);
                     var isOnline = presence.IsOnline(memberId);
                     var offlineSince = reader.IsDBNull(3) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(3);
-                    var (presenceStatus, offlineDurationSeconds) = ResolveMemberPresence(isOnline, offlineSince, currentTime);
+                    var cardExpiresAt = reader.IsDBNull(4) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(4);
+                    var (presenceStatus, offlineDurationSeconds) = ResolveMemberPresence(isOnline, offlineSince, currentTime, cardExpiresAt);
                     members.Add(new(
                         memberId.ToString("D"),
                         reader.GetString(1),
@@ -129,9 +190,10 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
     internal static (string PresenceStatus, long? OfflineDurationSeconds) ResolveMemberPresence(
         bool online,
         DateTimeOffset? offlineSince,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        DateTimeOffset? monthlyCardExpiresAt = null)
     {
-        var resolution = PlayerPresenceResolver.Resolve(online, offlineSince, now);
+        var resolution = PlayerPresenceResolver.Resolve(online, offlineSince, now, monthlyCardExpiresAt);
         return (resolution.Status, resolution.OfflineDurationSeconds);
     }
 
@@ -182,6 +244,8 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         var stripes = PlayerCommitGates.StripesFor([playerId]);
         await PlayerCommitGates.AcquireAllAsync(stripes, ct);
         EconomyCommitOutcomeUnknownException? unknown = null;
+        Guid? touchedZongmenId = null;
+        Guid touchedTargetId = playerId;
         try
         {
             for (var attempt = 0; ; attempt++)
@@ -194,12 +258,19 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                     await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, token);
                     var previous = await PostgresEconomyRepository.TryLoadCommittedAsync(connection, transaction,
                         request.IdempotencyKey, token, lockRow: unknown is null);
-                    if (previous is not null) return PostgresEconomyRepository.ValidateReplay(request, previous);
+                    if (previous is not null)
+                    {
+                        var replay = PostgresEconomyRepository.ValidateReplay(request, previous);
+                        InvalidateResidenceAccess(touchedZongmenId, [playerId, touchedTargetId]);
+                        return replay;
+                    }
                     if (unknown is not null) throw new InvalidOperationException("未找到宗门事务已提交的幂等事实。");
                     await PostgresEconomyRepository.CheckRuntimeOwnerAsync(connection, transaction, playerId, requiredRuntimeOwner, token);
-                    await MutateAsync(connection, transaction, playerId, requestId, action, payload, currentNodeId, travelling, now, token);
+                    (touchedZongmenId, touchedTargetId) = await MutateAsync(
+                        connection, transaction, playerId, requestId, action, payload, currentNodeId, travelling, now, token);
                     var result = await PostgresEconomyRepository.CommitCoreAsync(connection, transaction, request, token);
                     await PostgresEconomyRepository.CommitTransactionAsync(transaction, request.TransactionId, token);
+                    InvalidateResidenceAccess(touchedZongmenId, [playerId, touchedTargetId]);
                     return result;
                 }
                 catch (PostgresException error) when (error.SqlState is "40001" or "40P01" && attempt < 5 && unknown is null)
@@ -213,10 +284,15 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                 { unknown.Data["ConfirmationError"] = error; throw unknown; }
             }
         }
-        finally { PlayerCommitGates.ReleaseAll(stripes); }
+        finally
+        {
+            if (unknown is not null)
+                InvalidateResidenceAccess(touchedZongmenId, [playerId, touchedTargetId]);
+            PlayerCommitGates.ReleaseAll(stripes);
+        }
     }
 
-    private async ValueTask MutateAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid playerId,
+    private async ValueTask<(Guid? ZongmenId, Guid TargetId)> MutateAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid playerId,
         Guid requestId, string action, JsonElement payload, string currentNodeId, bool travelling, DateTimeOffset now, CancellationToken ct)
     {
         var target = Guid.TryParse(Text(payload, "targetPlayerId"), out var parsedTarget) ? parsedTarget : playerId;
@@ -249,7 +325,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                 INSERT INTO game.node_buildings(node_id,building_id,level,target_level,started_at_unix_seconds,contributed_materials,updated_at)
                 VALUES($1,$2,1,0,0,'{}'::jsonb,$3)
                 """, ct, ZongmenRules.ResidenceNodeId(id), ZongmenRules.HallBuildingId, now);
-            return;
+            return (id, target);
         }
         var selectedId = Guid.TryParse(Text(payload, "zongmenId"), out var selected) ? selected : own as Guid?;
         Require(selectedId.HasValue, "请先选择宗门。");
@@ -266,26 +342,26 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                 INSERT INTO social.zongmen_requests(zongmen_id,player_id,kind,created_at) VALUES($1,$2,'application',$3)
                 ON CONFLICT(zongmen_id,player_id) DO UPDATE SET kind='application',created_at=EXCLUDED.created_at
                 """, ct, zongmen.Id, playerId, now);
-            return;
+            return (zongmen.Id, target);
         }
         if (action == "zongmen.accept")
         {
             Require(own is null, "你已加入宗门。");
             Require(await ScalarAsync(connection, transaction, "SELECT 1 FROM social.zongmen_requests WHERE zongmen_id=$1 AND player_id=$2 AND kind='invitation'", ct, zongmen.Id, playerId) is not null, "邀请已失效。");
             await JoinAsync(connection, transaction, zongmen, playerId, now, ct);
-            return;
+            return (zongmen.Id, target);
         }
         if (action == "zongmen.decline")
         {
             await RunAsync(connection, transaction, "DELETE FROM social.zongmen_requests WHERE zongmen_id=$1 AND player_id=$2", ct, zongmen.Id, playerId);
-            return;
+            return (zongmen.Id, target);
         }
         Require(role < 7, "你不是该宗门成员。");
         if (action == "zongmen.leave")
         {
             Require(role != 0, "宗主须先移交或解散宗门。");
             await RemoveMemberAsync(connection, transaction, zongmen, playerId, now, ct);
-            return;
+            return (zongmen.Id, target);
         }
         if (action is "zongmen.move" or "zongmen.disband")
         {
@@ -306,7 +382,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                 await RunAsync(connection, transaction, "DELETE FROM social.zongmen_members WHERE zongmen_id=$1", ct, zongmen.Id);
                 await RunAsync(connection, transaction, "UPDATE social.zongmen SET disbanded_at=$2 WHERE zongmen_id=$1", ct, zongmen.Id, now);
             }
-            return;
+            return (zongmen.Id, target);
         }
         Require(ZongmenRules.CanManage(role), "当前职位没有此管理权限。");
         if (action == "zongmen.invite")
@@ -318,14 +394,14 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                 INSERT INTO social.zongmen_requests(zongmen_id,player_id,kind,created_at) VALUES($1,$2,'invitation',$3)
                 ON CONFLICT(zongmen_id,player_id) DO UPDATE SET kind='invitation',created_at=EXCLUDED.created_at
                 """, ct, zongmen.Id, target, now);
-            return;
+            return (zongmen.Id, target);
         }
         if (action is "zongmen.approve" or "zongmen.reject")
         {
             Require(await ScalarAsync(connection, transaction, "SELECT 1 FROM social.zongmen_requests WHERE zongmen_id=$1 AND player_id=$2 AND kind='application'", ct, zongmen.Id, target) is not null, "申请已失效。");
             if (action == "zongmen.approve") await JoinAsync(connection, transaction, zongmen, target, now, ct);
             else await RunAsync(connection, transaction, "DELETE FROM social.zongmen_requests WHERE zongmen_id=$1 AND player_id=$2", ct, zongmen.Id, target);
-            return;
+            return (zongmen.Id, target);
         }
         var targetRaw = await ScalarAsync(connection, transaction, "SELECT role FROM social.zongmen_members WHERE player_id=$1 AND zongmen_id=$2", ct, target, zongmen.Id);
         Require(targetRaw is int, "目标不是本宗成员。");
@@ -346,6 +422,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
             await RunAsync(connection, transaction, "UPDATE social.zongmen SET leader_id=$2 WHERE zongmen_id=$1", ct, zongmen.Id, target);
         }
         else throw new DomainException(DomainErrorCode.InvalidArgument, "宗门操作无效。");
+        return (zongmen.Id, target);
     }
 
     private static async ValueTask JoinAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, ZongmenRecord row, Guid playerId, DateTimeOffset now, CancellationToken ct)

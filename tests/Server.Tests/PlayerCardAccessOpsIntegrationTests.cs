@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using Server.Clean;
 using Server.Clean.Ops;
 using Server.Clean.Social;
 using Xunit;
@@ -28,7 +30,7 @@ public sealed class PlayerCardAccessOpsIntegrationTests
         var accountId = Guid.NewGuid();
         var playerId = Guid.NewGuid();
         var login = $"pca-{Guid.NewGuid():N}"[..24];
-        var displayName = $"巡查{Guid.NewGuid():N}"[..12];
+        var displayName = $"巡查AbC{Guid.NewGuid():N}"[..12];
         var now = DateTimeOffset.UtcNow;
         await ExecuteAsync(source, """
             INSERT INTO identity.accounts(account_id, login_normalized, password_hash, password_salt, password_iterations, status, created_at, updated_at)
@@ -36,8 +38,22 @@ public sealed class PlayerCardAccessOpsIntegrationTests
             """, accountId, login, now, new byte[] { 0 }, new byte[] { 0 });
         await ExecuteAsync(source, """
             INSERT INTO identity.players(player_id, account_id, display_name, display_name_normalized, created_at, last_seen_at, status)
-            VALUES ($1, $2, $3, lower($3), $4, $4, 1)
-            """, playerId, accountId, displayName, now);
+            VALUES ($1, $2, $3, $4, $5, $5, 1)
+            """, playerId, accountId, displayName, PostgresAccountRepository.NormalizeNameForLookup(displayName), now);
+
+        var playerSeq = await ScalarAsync<long>(source, "SELECT player_seq FROM identity.players WHERE player_id = $1", playerId);
+        var numericAccountId = Guid.NewGuid();
+        var numericPlayerId = Guid.NewGuid();
+        var numericLogin = playerSeq.ToString(CultureInfo.InvariantCulture);
+        var numericDisplayName = $"数号{Guid.NewGuid():N}"[..10];
+        await ExecuteAsync(source, """
+            INSERT INTO identity.accounts(account_id, login_normalized, password_hash, password_salt, password_iterations, status, created_at, updated_at)
+            VALUES ($1, $2, $4, $5, 100000, 1, $3, $3)
+            """, numericAccountId, numericLogin, now, new byte[] { 0 }, new byte[] { 0 });
+        await ExecuteAsync(source, """
+            INSERT INTO identity.players(player_id, account_id, display_name, display_name_normalized, created_at, last_seen_at, status)
+            VALUES ($1, $2, $3, $4, $5, $5, 1)
+            """, numericPlayerId, numericAccountId, numericDisplayName, PostgresAccountRepository.NormalizeNameForLookup(numericDisplayName), now);
 
         var repository = new PostgresPlayerCardAccessRepository(source);
         var builder = WebApplication.CreateBuilder();
@@ -78,7 +94,6 @@ public sealed class PlayerCardAccessOpsIntegrationTests
                 Assert.Equal(displayName, createdJson.RootElement.GetProperty("item").GetProperty("displayName").GetString());
             }
 
-            var playerSeq = await ScalarAsync<long>(source, "SELECT player_seq FROM identity.players WHERE player_id = $1", playerId);
             var updatedResponse = await client.PostAsJsonAsync("/ops/api/actions/player-card-access-upsert", new
             {
                 target = $"#{playerSeq}",
@@ -88,8 +103,17 @@ public sealed class PlayerCardAccessOpsIntegrationTests
             using (var updatedJson = JsonDocument.Parse(await updatedResponse.Content.ReadAsStringAsync()))
             {
                 Assert.False(updatedJson.RootElement.GetProperty("created").GetBoolean());
+                Assert.Equal(accountId.ToString("D"), updatedJson.RootElement.GetProperty("item").GetProperty("accountId").GetString());
                 Assert.Equal("更新备注", updatedJson.RootElement.GetProperty("item").GetProperty("note").GetString());
             }
+
+            // 不带 # 的纯数字目标必须按登录名/道号匹配，不得误解析为 player_seq 串号劫持其他账号。
+            var numericResolved = await repository.ResolveAccountAsync(numericLogin);
+            Assert.NotNull(numericResolved);
+            Assert.Equal(numericAccountId, numericResolved!.AccountId);
+            var seqResolved = await repository.ResolveAccountAsync($"#{playerSeq}");
+            Assert.NotNull(seqResolved);
+            Assert.Equal(accountId, seqResolved!.AccountId);
 
             var listResponse = await client.GetAsync("/ops/api/player-card-access");
             Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);

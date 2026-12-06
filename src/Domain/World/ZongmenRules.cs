@@ -35,7 +35,7 @@ public static class ZongmenRules
 
     /// <summary>个人地图与角色位置采用同一驻地偏移，避免驻地标记覆盖公共入口。</summary>
     public static (double X, double Y) ResidenceCoordinates(double anchorX, double anchorY)
-        => (Math.Min(95, anchorX + 6), Math.Min(95, anchorY + 6));
+        => (anchorX + 6, anchorY + 6);
 
     public static string ResidenceNodeId(Guid id) => ResidencePrefix + id.ToString("N");
     public static bool TryResidenceId(string? nodeId, out Guid id)

@@ -131,8 +131,7 @@ public static class SimulationSchedule
                     var duration = TimedActionDurationRules.Calculate(player, action, definition, gameData, assets: null);
                     if (duration > 0)
                     {
-                        var neededWhole = Math.Ceiling(Math.Max(0, duration - action.ProgressSeconds) - 1e-9);
-                        Consider(Math.Max(0, neededWhole - player.Progression.SimulationCarrySeconds));
+                        Consider(Math.Max(0, duration - action.ProgressSeconds));
                     }
                     else
                     {
