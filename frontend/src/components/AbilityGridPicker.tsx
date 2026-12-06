@@ -166,6 +166,7 @@ export function AbilityGridPicker({
               amount={amount}
               className="item-grid-picker-tooltip"
               definition={item}
+              disableActionMenu
               itemId={item.itemId}
               metadata={metadata}
               tabIndex={-1}

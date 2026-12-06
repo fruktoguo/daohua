@@ -4,6 +4,8 @@ import { parseEnhancementVariant, type ItemMetadata } from '../../game/ids'
 import { useT } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
 import type { MarketVariantSummary } from '../../game/types'
+import { FloatingMenuItem } from '../FloatingPopover'
+import { ItemActionMenuPopover } from '../ItemActionMenu'
 import { ItemTile, ItemTooltipTarget } from '../ItemDisplay'
 import { UnitNumber } from '../UnitNumber'
 import type { MarketInstrument } from './MarketOrderForm'
@@ -66,36 +68,53 @@ const MarketEnhancementRow = memo(function MarketEnhancementRow({
   return (
     <div className="market-enhance-row" role="row">
       <span className="market-enhance-item" role="cell">
-        <ItemTooltipTarget
-          amount={held}
-          className="market-enhance-tooltip"
+        <ItemActionMenuPopover
           definition={instrument.definition}
+          displayContents
           enhancementLevel={level}
           equipmentDefinition={instrument.equipmentDefinition}
+          hideTrade
           itemId={instrument.itemId}
-          metadata={metadata}
-        >
-          <span className="market-enhance-item-cell">
-            <ItemTile
-              category={metadata.category}
-              className="market-enhance-tile"
-              enhancementLevel={level}
-              itemId={instrument.itemId}
-              level={metadata.level}
-              name={displayName}
-              rarity={metadata.rarity}
+          leadingItems={
+            <FloatingMenuItem
+              label={t('itemMenu.viewMarketBook')}
+              onClick={() => onViewBook(level)}
+              tone="jade"
             />
-            <span className="market-enhance-item-info">
-              <span className="market-enhance-item-name">
-                {displayName}
-                {level === 0 && <em className="market-enhance-tag">{t('market.enhance.noEnhancement')}</em>}
+          }
+        >
+          <ItemTooltipTarget
+            amount={held}
+            className="market-enhance-tooltip"
+            definition={instrument.definition}
+            disableActionMenu
+            enhancementLevel={level}
+            equipmentDefinition={instrument.equipmentDefinition}
+            itemId={instrument.itemId}
+            metadata={metadata}
+          >
+            <span className="market-enhance-item-cell">
+              <ItemTile
+                category={metadata.category}
+                className="market-enhance-tile"
+                enhancementLevel={level}
+                itemId={instrument.itemId}
+                level={metadata.level}
+                name={displayName}
+                rarity={metadata.rarity}
+              />
+              <span className="market-enhance-item-info">
+                <span className="market-enhance-item-name">
+                  {displayName}
+                  {level === 0 && <em className="market-enhance-tag">{t('market.enhance.noEnhancement')}</em>}
+                </span>
+                {held > 0 && (
+                  <span className="market-enhance-held">{t('market.enhance.held', { count: formatNumber(held) })}</span>
+                )}
               </span>
-              {held > 0 && (
-                <span className="market-enhance-held">{t('market.enhance.held', { count: formatNumber(held) })}</span>
-              )}
             </span>
-          </span>
-        </ItemTooltipTarget>
+          </ItemTooltipTarget>
+        </ItemActionMenuPopover>
       </span>
       <span className="market-enhance-price" role="cell">
         {bestAsk !== null

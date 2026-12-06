@@ -327,7 +327,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
       ? <EffectTooltipTarget asideCards={resolveAbilityAsideCards(ability, abilityExperiences?.[id], 'qi', levelFor(id))}
           content={describeAbility(ability, levelFor(id))} tabIndex={-1}>{button}</EffectTooltipTarget>
       : (id && metadata
-        ? <ItemTooltipTarget definition={item} enhancementLevel={enhancement}
+        ? <ItemTooltipTarget definition={item} disableActionMenu enhancementLevel={enhancement}
             equipmentDefinition={equip} itemId={id} metadata={metadata}>{button}</ItemTooltipTarget>
         : button)
     if (!conditionId) return <span className="loadout-preset-slot-cell" key={key}>{wrappedSlot}</span>

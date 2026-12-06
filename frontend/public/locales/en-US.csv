@@ -731,6 +731,7 @@ app.inventoryPanel.confirmOpen,确认开启,Confirm Open
 app.inventoryPanel.confirmRecycle,确认出售,Confirm Sell
 app.inventoryPanel.confirmUse,确认参悟,Confirm Study
 app.inventoryPanel.confirmUseMonthlyCard,确认使用,Confirm Use
+app.inventoryPanel.confirmUseZhujiPill,确认服用,Confirm Consume
 app.inventoryPanel.discard,丢弃,Discard
 app.inventoryPanel.discardDescription,丢弃后物品将永久销毁，无法找回。,Discarded items are permanently destroyed and cannot be recovered.
 app.inventoryPanel.discardTitle,丢弃 {name},Discard {name}
@@ -767,6 +768,10 @@ app.inventoryPanel.useStorageBagDescription,开启储物袋破除残余封禁，
 app.inventoryPanel.useStorageBagQuantityAria,开启数量,Open quantity
 app.inventoryPanel.useStorageBagTitle,开启 {name},Open {name}
 app.inventoryPanel.useTitle,参悟 {name},Study {name}
+app.inventoryPanel.useZhujiPill,服用,Consume
+app.inventoryPanel.useZhujiPillDescription,每枚筑基丹可直接服用获得 500 万底蕴（本次共 +{foundation} 底蕴）；亦可在凝练根基时消耗以降低 80% 修为消耗。,"Each Foundation Pill grants 5M Foundation when consumed directly (+{foundation} Foundation total); can also be spent during Root Base condensation to cut Cultivation cost by 80%."
+app.inventoryPanel.useZhujiPillQuantityAria,服用数量,Consume quantity
+app.inventoryPanel.useZhujiPillTitle,服用 {name},Consume {name}
 app.inventoryPanel.useTomeDescription,未习得时首本直接领悟功法，其余每本 +10000 功法经验；已习得则每本 +10000。,"First copy learns the Ability if unlearned (+10,000 Ability EXP per extra copy); if already learned, +10,000 Ability EXP each."
 app.inventoryPanel.variantDisposeHint,强化变体物品暂不支持处置,Enhanced variants cannot be disposed of yet
 app.leaderboard.categoryAria,榜单分类,Leaderboard categories
@@ -2842,10 +2847,14 @@ game.action.craft.refine-xuanyu-essence.description,,
 game.action.craft.refine-xuanyu-essence.name,玄玉精髓,Xuan-Jade Essence
 game.action.cultivation.draw-qi.description,吐纳周天，凝聚一缕灵气，增长修为与灵力。,"Circulate breath through the microcosm to gather a wisp of spirit Qi, increasing Cultivation and MP."
 game.action.cultivation.draw-qi.name,引气入体,Draw Qi Inward
+game.action.cultivation.jiuzhuan-ningdan.description,灵液归聚丹田，九转周天吐纳温养丹胎，渐成混元金丹气象。,"Gather spirit liquid into the Dantian and cycle nine revolutions of breath to nurture the core embryo toward a Golden Core."
+game.action.cultivation.jiuzhuan-ningdan.name,九转凝丹,Nine-Turn Core Condensation
 game.action.cultivation.lianjing-huaqi.description,引天地之清气，炼肉身之精微，气沉丹田，化为精纯真元。,"Draw clear heaven-earth Qi to refine bodily essence, sinking it into the Dantian as pure True Yuan."
 game.action.cultivation.lianjing-huaqi.name,炼精化气,Refine Essence to Qi
 game.action.cultivation.ningqi-guiyuan.description,引气既入，凝于丹田元宫，周天自运，气血渐纯。,"Condense drawn Qi into the Dantian palace; as the orbit turns on its own, vitality grows ever purer."
 game.action.cultivation.ningqi-guiyuan.name,凝气归元,Condense Qi to Origin
+game.action.cultivation.zhenyuan-huaye.description,真元充盈气海，化气为液，润泽经脉以筑大道根基。,"Fill the Qi Sea with True Yuan and liquefy gas into spirit fluid, nourishing meridians to forge the Dao foundation."
+game.action.cultivation.zhenyuan-huaye.name,真元化液,Liquefy True Yuan
 game.action.dungeon.cangwu-tianshu-ruin.description,封存于苍梧玄墟天枢灵台的太古宗门星阵旧忆，石傀灵隼与雷傀镇山兽列阵十重，镇墟玄傀静立星枢尽头静候问道之人。,"An ancient sect astral-array memory sealed atop Tianshu Terrace in Cangwu Ruins, guarded by ten waves of stone golems, crimson falcons, thunder puppets, and the Zhenxu Guardian."
 game.action.dungeon.cangwu-tianshu-ruin.name,追忆·苍梧天枢,Memory · Cangwu Tianshu
 game.action.dungeon.qingyun-secret-gorge.description,云巅草庐绝崖云海之下留存的上古灵涧残影，十重妖雾缭绕，关底百载伥虎携魔猿镇守灵晶古脉。,"A lingering memory of an ancient spirit gorge beneath Cloud Peak, shrouded in ten waves of demonic mist and guarded by the Century Chang Tiger."
@@ -4586,8 +4595,8 @@ game.item.item.zhixue-powder.description,"草木凝朱粉，敷之血自宁。
 Grants «Staunching Powder: Rejuvenation» for 30 seconds: restores 36 HP every 5 seconds and increases damage reduction by 4.8%."
 game.item.item.zhixue-powder.label,止血散,Hemostatic Powder
 game.item.item.zhuji-pill.description,"丹蕴厚土，道基自坚。
-凝练根基时消耗 1 枚，本次凝练修为消耗降低 80%。","The pill bears the weight of earth, firming the dao foundation.
-When condensing Root Base, consume 1 pill to reduce this condensation's Cultivation cost by 80%."
+直接使用每枚获得 500 万底蕴；凝练根基时消耗 1 枚，本次凝练修为消耗降低 80%。","The pill bears the weight of earth, firming the dao foundation.
+Use directly for 5M Foundation per pill, or consume 1 when condensing Root Base to reduce this condensation's Cultivation cost by 80%."
 game.item.item.zhuji-pill.label,筑基丹,Foundation Pill
 game.item.item.zixiao-thunder-crystal.description,"九霄劫雷凝紫晶，电光流转震神魂。
 九霄雷傀核心处析出的地品雷系晶核，电弧隐现，威能狂暴。","Nine-Heavens tribulation thunder solidifies into violet crystal.
@@ -6578,3 +6587,67 @@ social.zongmen.tabMembers,同门,Members
 social.zongmen.tabOverview,概览,Overview
 social.zongmen.transfer,移交宗主,Transfer Leadership
 social.zongmen.transferConfirm,确认将宗主移交给「{name}」？你将成为副宗主。,"Transfer Sect Master to ""{name}""? You will become Vice Sect Master."
+
+game.itemUsages.awakeningStoneDesc,在储物袋使用可定向筛选主标签并觉醒或进阶角色特质，增强战斗与养成能力。,Use from Inventory to filter by main tags and awaken or upgrade character traits.
+game.itemUsages.awakeningStoneTitle,觉醒与升级特质,Awaken & Upgrade Traits
+game.itemUsages.categoryBuilding,建筑建造与升级,Building Construction & Upgrades
+game.itemUsages.categoryDisassemble,装备分解返材,Equipment Disassembly Returns
+game.itemUsages.categoryEnhanceProtection,装备强化保护,Enhancement Protection
+game.itemUsages.categoryGeneral,通用用途,General Uses
+game.itemUsages.combatConsumableDesc,可装配至战斗自动使用栏域，在满足血量、灵力或触发条件时自动施放生效。,Equip to Combat Auto-Use slots to trigger automatically on HP/MP or custom conditions.
+game.itemUsages.combatConsumableTitle,战斗自动消耗装配,Combat Auto-Use Slot
+game.itemUsages.fragmentConvertDesc,可在「技艺 → 秘法 → 转化」中推演转化闲置残卷，获取其他功法残卷。,Convert surplus fragments into other ability fragments under Arts -> Secret Arts -> Convert.
+game.itemUsages.fragmentConvertTitle,秘法残卷转化,Secret Art Conversion
+game.itemUsages.fragmentLearnDesc,在储物袋批量研读可积累对应功法的参悟修为与等级。,Study in bulk from Inventory to gain mastery experience for the corresponding ability.
+game.itemUsages.fragmentLearnTitle,参悟招式残卷,Study Ability Fragment
+game.itemUsages.gongdeShopDesc,可在「坊市 → 商店」兑换觉醒石、太初月令等稀缺灵物，或用于解锁角色形象。,Redeem rare items like Awakening Stones or Monthly Pass in Shop, or unlock avatars.
+game.itemUsages.gongdeShopTitle,系统商店官价兑换,System Shop Exchange
+game.itemUsages.lifeConsumableDesc,可装配至对应修炼或生活技艺的自动使用栏域，持续提供效率或成功率加成。,Equip to Cultivation or Crafting Auto-Use slots for ongoing speed or success bonuses.
+game.itemUsages.lifeConsumableTitle,修炼与技艺增益装配,Cultivation & Crafting Auto-Use
+game.itemUsages.monthlyCardDesc,在储物袋使用激活 30 天月卡：每日领功德、离线挂机延长至 72 小时及首开形象解锁。,Use from Inventory to activate 30 days of Monthly Pass perks: daily Merit, 72h offline idle, and first-time avatar unlock.
+game.itemUsages.monthlyCardTitle,激活太初月令权益,Activate Monthly Pass
+game.itemUsages.selfProtectionDesc,无强化白板基础件可作为同名装备强化失败时的保护材料，避免强化等级回退。,Unenhanced copies can serve as protection material to prevent downgrade on failed enhancement.
+game.itemUsages.selfProtectionTitle,同类装备强化护件,Same-Item Enhancement Protection
+game.itemUsages.spiritStoneEnhanceDesc,在「技艺 → 秘法 → 强化」中消耗灵石逐级铭纹，提升装备攻防与特殊词条倍率。,Spent in Arts -> Secret Arts -> Enhance to upgrade equipment stats and scaling.
+game.itemUsages.spiritStoneEnhanceTitle,装备强化淬炼,Equipment Enhancement
+game.itemUsages.spiritStoneMarketDesc,全服坊市挂单买入装备、材料、丹药与功法秘籍的通用结算货币。,Universal settlement currency for buying equipment, materials, pills, and manuals in Market.
+game.itemUsages.spiritStoneMarketTitle,坊市流通货币,Market Currency
+game.itemUsages.spiritStoneSocialDesc,可用于炼制宗门令牌、参与对弈牌局及同道攻略付费查阅与打赏。,Used for forging Sect Tokens, playing card matches, and unlocking or tipping player guides.
+game.itemUsages.spiritStoneSocialTitle,宗门创建与同道对弈,Sect & Social Activities
+game.itemUsages.storageBagDesc,在储物袋批量开启，必得灵石并有概率额外获得功德与稀世觉醒石。,Open in bulk from Inventory for guaranteed Spirit Stones and a chance at Merit or Awakening Stones.
+game.itemUsages.storageBagTitle,开启获取随机物资,Open for Random Loot
+game.itemUsages.tagConsumable,装配,Equip
+game.itemUsages.tagEnhance,强化,Enhance
+game.itemUsages.tagGenji,根基,Root Base
+game.itemUsages.tagManual,参悟,Learn
+game.itemUsages.tagMarket,坊市,Market
+game.itemUsages.tagPack,开启,Open
+game.itemUsages.tagPill,服用,Consume
+game.itemUsages.tagPrivilege,权益,Perks
+game.itemUsages.tagSecretArt,秘法,Secret Art
+game.itemUsages.tagShop,商店,Shop
+game.itemUsages.tagSocial,宗门,Social
+game.itemUsages.tagTrait,特质,Trait
+game.itemUsages.tomeDesc,在储物袋使用即可直接领悟对应功法或大幅增进该功法参悟修为。,Use from Inventory to learn the corresponding ability or gain substantial mastery experience.
+game.itemUsages.tomeTitle,研习功法真本,Learn Ability Manual
+game.itemUsages.zhujiPillGenjiDesc,在内视凝练根基时勾选消耗，每凝练 1 点消耗 1 枚，本次凝练修为消耗降低 80%。,"Check to consume during Root Base condensation (1 pill per point) to reduce that condensation's Cultivation cost by 80%."
+game.itemUsages.zhujiPillGenjiTitle,凝练根基大幅降费,Root Base Cost Reduction
+game.itemUsages.zhujiPillUseDesc,在储物袋直接批量服用，每枚立即获得 500 万点底蕴（不直接增加修为）。,"Consume in bulk from Inventory to immediately gain 5M Foundation per pill (does not grant Cultivation directly)."
+game.itemUsages.zhujiPillUseTitle,直接服用获得底蕴,Consume for Foundation
+itemCodex.back,← 返回,← Back
+itemCodex.buildingBaseCost,1级需 ×{amount},Lv.1 Cost ×{amount}
+itemCodex.consumeAmount,耗 ×{amount},Uses ×{amount}
+itemCodex.craftingGroupTitle,{technique}制造,{technique} Crafting
+itemCodex.disassembleDesc,在「技艺 → 秘法 → 分解」中拆解该装备，按原锻造配方返还原生材料：,Disassemble this equipment under Arts -> Secret Arts -> Disassemble to recover crafting materials:
+itemCodex.emptySources,暂无探明的获取途径,No known sources discovered yet
+itemCodex.emptyUsages,暂无直接配方或系统消耗用途,No direct crafting or system usage found
+itemCodex.goMarket,去坊市,Market
+itemCodex.navAria,物品图鉴分类导航,Item Codex Sections
+itemCodex.recipeCount,{count} 项配方,{count} Recipes
+itemCodex.share,分享,Share
+itemCodex.tabSources,来源,Sources
+itemCodex.tabUsages,用途,Uses
+itemCodex.yieldAmount,产出 ×{amount},Yields ×{amount}
+itemMenu.buy,购买,Buy
+itemMenu.codex,图鉴,Codex
+itemMenu.viewMarketBook,查看盘口,View Market

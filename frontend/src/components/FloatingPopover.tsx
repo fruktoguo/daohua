@@ -621,15 +621,20 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
     const getEffectiveAnchorElement = useCallback((): HTMLElement | null => {
       if (anchorEl) return anchorEl
       if (!anchorRef.current) return null
-      const el: HTMLElement = anchorRef.current
-      if (displayContents && el.firstElementChild) {
-        return el.firstElementChild as HTMLElement
+      let current: HTMLElement = anchorRef.current
+      // 穿透一层或多层 display: contents 包裹容器，确保锚点定位取到真实渲染盒
+      let depth = 0
+      while (depth < 4 && current.firstElementChild instanceof HTMLElement) {
+        const rect = current.getBoundingClientRect()
+        const isContents = current.classList.contains('daohua-floating-trigger--contents')
+        if ((displayContents && depth === 0) || isContents || rect.width === 0 || rect.height === 0) {
+          current = current.firstElementChild
+          depth += 1
+          continue
+        }
+        break
       }
-      const rect = el.getBoundingClientRect()
-      if ((rect.width === 0 || rect.height === 0) && el.firstElementChild) {
-        return el.firstElementChild as HTMLElement
-      }
-      return el
+      return current
     }, [anchorEl, displayContents])
 
     // 精确重新计算并更新位置

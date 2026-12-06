@@ -10,6 +10,7 @@ import { shareToChat } from '../game/chatShare'
 import type { CombatEquipmentDefinition, EquipmentSlot, EquippedItem, InventoryItem, ItemDefinition } from '../game/types'
 import { CharacterAvatar } from './CharacterAvatar'
 import { ItemGridPicker, itemPickerEntryKey, type ItemPickerEntry } from './ItemGridPicker'
+import { ItemActionMenuPopover } from './ItemActionMenu'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
 import { RealmBadge } from './RealmBadge'
 import { calculateRealmInfo, serverExpToNextCap } from '../game/combatConstants'
@@ -115,53 +116,57 @@ const EquipmentSlotCard = memo(function EquipmentSlotCard({
       ? `${equipmentDef.name} +${equippedItem.enhancementLevel}`
       : equipmentDef.name
 
-    const handleContextMenu = (e: React.MouseEvent) => {
-      e.preventDefault()
-      shareToChat(buildItemChatMarkup(equippedItem.itemId, equippedItem.enhancementLevel))
-    }
-
     const handleShareClick = (e: React.MouseEvent) => {
       e.stopPropagation()
       shareToChat(buildItemChatMarkup(equippedItem.itemId, equippedItem.enhancementLevel))
     }
 
     return (
-      <ItemTooltipTarget
-        className="equipment-slot-anchor"
+      <ItemActionMenuPopover
         definition={definition}
-        equipmentDefinition={equipmentDef}
+        displayContents
         enhancementLevel={equippedItem.enhancementLevel}
+        equipmentDefinition={equipmentDef}
         itemId={equippedItem.itemId}
-        metadata={metadata}
+        trigger="contextmenu"
       >
-        <button
-          className={`equipment-slot-btn is-equipped${picking ? ' is-picking' : ''}`}
-          disabled={disabled}
-          onClick={onClick}
-          onContextMenu={handleContextMenu}
-          type="button"
-          aria-label={`${slotName}: ${displayName}`}
+        <ItemTooltipTarget
+          className="equipment-slot-anchor"
+          definition={definition}
+          disableActionMenu
+          equipmentDefinition={equipmentDef}
+          enhancementLevel={equippedItem.enhancementLevel}
+          itemId={equippedItem.itemId}
+          metadata={metadata}
         >
-          <ItemTile
-            category={resolveItemCategoryLabel(equipmentDef.slot, t)}
-            className="inventory-cell"
-            enhancementLevel={equippedItem.enhancementLevel}
-            itemId={equippedItem.itemId}
-            level={metadata.level}
-            name={displayName}
-            rarity={metadata.rarity}
-          />
-        </button>
-        <button
-          aria-label={t('combat.chat.shareItem')}
-          className="equipment-slot-share-btn"
-          onClick={handleShareClick}
-          title={t('combat.chat.shareItem')}
-          type="button"
-        >
-          <Icon name="chat" size={12} />
-        </button>
-      </ItemTooltipTarget>
+          <button
+            className={`equipment-slot-btn is-equipped${picking ? ' is-picking' : ''}`}
+            disabled={disabled}
+            onClick={onClick}
+            type="button"
+            aria-label={`${slotName}: ${displayName}`}
+          >
+            <ItemTile
+              category={resolveItemCategoryLabel(equipmentDef.slot, t)}
+              className="inventory-cell"
+              enhancementLevel={equippedItem.enhancementLevel}
+              itemId={equippedItem.itemId}
+              level={metadata.level}
+              name={displayName}
+              rarity={metadata.rarity}
+            />
+          </button>
+          <button
+            aria-label={t('combat.chat.shareItem')}
+            className="equipment-slot-share-btn"
+            onClick={handleShareClick}
+            title={t('combat.chat.shareItem')}
+            type="button"
+          >
+            <Icon name="chat" size={12} />
+          </button>
+        </ItemTooltipTarget>
+      </ItemActionMenuPopover>
     )
   }
 

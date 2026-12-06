@@ -15,6 +15,8 @@ import {
   type MarketPrimaryCategory,
   type MaterialRarityFilter,
 } from '../../game/marketStore'
+import { FloatingMenuItem } from '../FloatingPopover'
+import { ItemActionMenuPopover } from '../ItemActionMenu'
 import { ItemTile, ItemTooltipTarget } from '../ItemDisplay'
 import { OptionToggle, type OptionToggleOption } from '../OptionToggle'
 import {
@@ -172,7 +174,12 @@ const MarketBrowseCardItem = memo(function MarketBrowseCardItem({
   const t = useT()
   const metadata = useMemo(() => resolveMarketInstrumentMetadata(item, t), [item, t])
 
-  const handleClick = useCallback(() => {
+  const handleSelect = useCallback(() => {
+    onSelect(item.itemId)
+  }, [item.itemId, onSelect])
+
+  const handleContextMenu = useCallback((event: React.MouseEvent) => {
+    event.preventDefault()
     onSelect(item.itemId)
   }, [item.itemId, onSelect])
 
@@ -180,46 +187,62 @@ const MarketBrowseCardItem = memo(function MarketBrowseCardItem({
   const hasPrice = referencePrice !== null && referencePrice > 0
   const formattedPrice = hasPrice ? formatNumber(referencePrice) : '-'
   return (
-    <ItemTooltipTarget
-      amount={ownedAmount}
-      className="market-browse-tooltip"
+    <ItemActionMenuPopover
       definition={item.definition}
+      displayContents
       equipmentDefinition={item.equipmentDefinition}
+      hideTrade
       itemId={item.itemId}
-      metadata={metadata}
-      openDelay={openDelay}
-      tabIndex={-1}
-    >
-      <button
-        aria-label={
-          mode === 'onSale'
-            ? t('market.browse.itemOnSale', { name: item.name, count: formatNumber(displayAmount) })
-            : mode === 'bid'
-              ? t('market.browse.itemBid', { name: item.name, count: formatNumber(displayAmount) })
-              : mode === 'price'
-                ? (hasPrice
-                    ? t('market.browse.itemPrice', { name: item.name, price: formattedPrice })
-                    : t('market.browse.itemNoPrice', { name: item.name }))
-                : t('market.browse.itemOwned', { name: item.name, count: formatNumber(displayAmount) })
-        }
-        className={`market-browse-card${selected ? ' is-selected' : ''}`}
-        onClick={handleClick}
-        role="option"
-        type="button"
-      >
-        <ItemTile
-          amount={mode === 'price' ? undefined : displayAmount}
-          bottomRightLabel={mode === 'price' ? formattedPrice : undefined}
-          category={resolveItemCategoryLabel(
-            resolveItemSubCategory(item.itemId, item.definition, item.equipmentDefinition, item.subCategory || item.category), t)}
-          className={`inventory-cell${mode === 'onSale' ? ' is-onsale-mode' : mode === 'bid' ? ' is-bid-mode' : mode === 'price' ? ' is-price-mode' : ''}`}
-          itemId={item.itemId}
-          level={metadata.level}
-          name={item.name}
-          rarity={metadata.rarity}
+      leadingItems={
+        <FloatingMenuItem
+          label={t('itemMenu.viewMarketBook')}
+          onClick={handleSelect}
+          tone="jade"
         />
-      </button>
-    </ItemTooltipTarget>
+      }
+      onContextMenu={handleContextMenu}
+    >
+      <ItemTooltipTarget
+        amount={ownedAmount}
+        className="market-browse-tooltip"
+        definition={item.definition}
+        disableActionMenu
+        equipmentDefinition={item.equipmentDefinition}
+        itemId={item.itemId}
+        metadata={metadata}
+        openDelay={openDelay}
+        tabIndex={-1}
+      >
+        <button
+          aria-label={
+            mode === 'onSale'
+              ? t('market.browse.itemOnSale', { name: item.name, count: formatNumber(displayAmount) })
+              : mode === 'bid'
+                ? t('market.browse.itemBid', { name: item.name, count: formatNumber(displayAmount) })
+                : mode === 'price'
+                  ? (hasPrice
+                      ? t('market.browse.itemPrice', { name: item.name, price: formattedPrice })
+                      : t('market.browse.itemNoPrice', { name: item.name }))
+                  : t('market.browse.itemOwned', { name: item.name, count: formatNumber(displayAmount) })
+          }
+          className={`market-browse-card${selected ? ' is-selected' : ''}`}
+          role="option"
+          type="button"
+        >
+          <ItemTile
+            amount={mode === 'price' ? undefined : displayAmount}
+            bottomRightLabel={mode === 'price' ? formattedPrice : undefined}
+            category={resolveItemCategoryLabel(
+              resolveItemSubCategory(item.itemId, item.definition, item.equipmentDefinition, item.subCategory || item.category), t)}
+            className={`inventory-cell${mode === 'onSale' ? ' is-onsale-mode' : mode === 'bid' ? ' is-bid-mode' : mode === 'price' ? ' is-price-mode' : ''}`}
+            itemId={item.itemId}
+            level={metadata.level}
+            name={item.name}
+            rarity={metadata.rarity}
+          />
+        </button>
+      </ItemTooltipTarget>
+    </ItemActionMenuPopover>
   )
 })
 

@@ -37,6 +37,16 @@ export type HelpJumpTarget =
 /** 图鉴顶级分类：材料 vs 制造 vs 建筑 vs 技能 vs 怪物 vs 特质 */
 export type CodexCategory = 'material' | 'crafting' | 'building' | 'ability' | 'monster' | 'trait'
 
+/** 独立物品图鉴详情面板左侧页签：来源（获取途径） vs 用途（动态反推去向） */
+export type ItemCodexTab = 'sources' | 'usages'
+
+/** 独立物品图鉴弹窗当前查看目标 */
+export interface ItemCodexTarget {
+  itemId: string
+  enhancementLevel?: number
+  tab?: ItemCodexTab
+}
+
 /** 同道页子选项卡：队伍、对弈、宗门、攻略与邀请。 */
 export type SocialSubTab = 'party' | 'doudizhu' | 'zongmen' | 'guide' | 'invite'
 
@@ -158,6 +168,18 @@ interface UiStore {
   codexFilters: Readonly<Record<CodexCategory, CodexFilterState>>
   /** 合并更新指定图鉴分类的筛选状态 */
   setCodexFilters: (category: CodexCategory, patch: Partial<CodexFilterState>) => void
+  /** 独立物品图鉴详情弹窗当前查看目标（非 null 时唤起顶层弹窗） */
+  itemCodexTarget: ItemCodexTarget | null
+  /** 独立物品图鉴弹窗链式跳转历史栈（支持返回上一个查看的物品） */
+  itemCodexHistory: readonly ItemCodexTarget[]
+  /** 打开独立物品图鉴详情弹窗（pushHistory=true 时保留当前查看项至历史栈） */
+  openItemCodex: (itemId: string, options?: { enhancementLevel?: number; tab?: ItemCodexTab; pushHistory?: boolean }) => void
+  /** 切换独立物品图鉴弹窗左侧页签 */
+  setItemCodexTab: (tab: ItemCodexTab) => void
+  /** 退回上一个查看的物品图鉴条目 */
+  goBackItemCodex: () => void
+  /** 关闭独立物品图鉴详情弹窗并清空历史栈 */
+  closeItemCodex: () => void
   /** 觉醒石抽卡结果列表（非 null 时唤起抽取弹窗） */
   awakenResults: AwakenedTraitResult[] | null
   /** 打开觉醒结果弹窗 */
@@ -335,6 +357,32 @@ export const useUiStore = create<UiStore>(set => ({
   setCodexFilters: (category, patch) => set(state => ({
     codexFilters: { ...state.codexFilters, [category]: { ...state.codexFilters[category], ...patch } },
   })),
+  itemCodexTarget: null,
+  itemCodexHistory: [],
+  openItemCodex: (itemId, options) => set(state => {
+    const next: ItemCodexTarget = {
+      itemId,
+      enhancementLevel: options?.enhancementLevel && options.enhancementLevel > 0 ? options.enhancementLevel : 0,
+      tab: options?.tab,
+    }
+    if (options?.pushHistory && state.itemCodexTarget && state.itemCodexTarget.itemId !== itemId) {
+      const nextHistory = [...state.itemCodexHistory.slice(-19), state.itemCodexTarget]
+      return { itemCodexTarget: next, itemCodexHistory: nextHistory }
+    }
+    return { itemCodexTarget: next, itemCodexHistory: [] }
+  }),
+  setItemCodexTab: tab => set(state => (
+    state.itemCodexTarget ? { itemCodexTarget: { ...state.itemCodexTarget, tab } } : {}
+  )),
+  goBackItemCodex: () => set(state => {
+    if (state.itemCodexHistory.length === 0) return {}
+    const prev = state.itemCodexHistory[state.itemCodexHistory.length - 1]
+    return {
+      itemCodexTarget: prev,
+      itemCodexHistory: state.itemCodexHistory.slice(0, -1),
+    }
+  }),
+  closeItemCodex: () => set({ itemCodexTarget: null, itemCodexHistory: [] }),
   awakenResults: null,
   openAwakenResult: awakenResults => set({ awakenResults }),
   closeAwakenResult: () => set({ awakenResults: null }),

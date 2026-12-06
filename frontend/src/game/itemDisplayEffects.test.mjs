@@ -28,6 +28,7 @@ await build({
         b.onResolve({ filter: /^\.\.\/network\/apiClient$/ }, args => ({ path: args.path, namespace: 'mock-api' }))
         b.onResolve({ filter: /itemIcons/ }, args => ({ path: args.path, namespace: 'mock-icons' }))
         b.onResolve({ filter: /^\.\/FloatingPopover$/ }, args => ({ path: args.path, namespace: 'mock-popover' }))
+        b.onResolve({ filter: /^\.\/ItemActionMenu$/ }, args => ({ path: args.path, namespace: 'mock-action-menu' }))
         b.onResolve({ filter: /^\.\/PillLabel$/ }, args => ({ path: args.path, namespace: 'mock-pill' }))
         b.onResolve({ filter: /^\.\/StatGlyph$/ }, args => ({ path: args.path, namespace: 'mock-glyph' }))
 
@@ -86,6 +87,13 @@ await build({
         b.onLoad({ filter: /.*/, namespace: 'mock-icons' }, () => ({
           contents: `
             export const resolveItemIconUrl = () => undefined;
+          `,
+          loader: 'js',
+        }))
+
+        b.onLoad({ filter: /.*/, namespace: 'mock-action-menu' }, () => ({
+          contents: `
+            export const ItemActionMenuPopover = ({ children }) => children;
           `,
           loader: 'js',
         }))

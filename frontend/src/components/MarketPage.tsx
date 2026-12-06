@@ -85,6 +85,7 @@ function MarketDetailNavbar({
           definition={instrument.definition}
           enhancementLevel={enhancementLevel}
           equipmentDefinition={instrument.equipmentDefinition}
+          hideMarketAction
           itemId={instrument.itemId}
           metadata={metadata}
         >

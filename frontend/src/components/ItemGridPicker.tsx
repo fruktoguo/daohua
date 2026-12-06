@@ -148,6 +148,7 @@ export function ItemGridPicker({
           amount={ignoreQuantity ? undefined : item.amount}
           className="item-grid-picker-tooltip"
           definition={item.definition}
+          disableActionMenu
           enhancementLevel={item.enhancementLevel}
           equipmentDefinition={item.equipmentDefinition}
           itemId={item.itemId}
@@ -357,6 +358,7 @@ export function ItemUseSlot({
       amount={ignoreQuantity ? undefined : item.amount}
       className="item-use-slot-tooltip"
       definition={item.definition}
+      disableActionMenu
       enhancementLevel={item.enhancementLevel}
       equipmentDefinition={item.equipmentDefinition}
       fitAnchorSide={Boolean(onCondition)}

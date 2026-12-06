@@ -62,6 +62,7 @@ function ItemQuantityDialog({
   const isAwakeningStone = isUse && item.itemId === 'item.awakening-stone'
   const isStorageBag = item.itemId.startsWith('item.storage-bag')
   const isMonthlyCard = isUse && item.itemId === 'item.monthly-card'
+  const isZhujiPill = isUse && item.itemId === 'item.zhuji-pill'
   const { catalog, status: catalogStatus } = useTraitCatalog(false)
   const playerId = useGameStore(state => state.playerId)
   const pendingRequestId = usePendingAwakening(isAwakeningStone ? playerId : null)
@@ -112,7 +113,7 @@ function ItemQuantityDialog({
       return
     }
     if (isUse) {
-      if (isStorageBag || isMonthlyCard) {
+      if (isStorageBag || isMonthlyCard || isZhujiPill) {
         gameClient.sendCommand('item.use', { itemId: item.itemId, quantity: useQuantity })
       } else {
         gameClient.sendCommand('ability.learn', { itemId: item.itemId, quantity })
@@ -136,9 +137,11 @@ function ItemQuantityDialog({
               ? t('app.inventoryPanel.useStorageBagTitle', { name: item.name })
               : isMonthlyCard
                 ? t('app.inventoryPanel.useMonthlyCardTitle', { name: item.name })
-                : isAwakeningStone
-                  ? t('app.inventoryPanel.useAwakenTitle', { name: item.name })
-                  : t('app.inventoryPanel.useTitle', { name: item.name })
+                : isZhujiPill
+                  ? t('app.inventoryPanel.useZhujiPillTitle', { name: item.name })
+                  : isAwakeningStone
+                    ? t('app.inventoryPanel.useAwakenTitle', { name: item.name })
+                    : t('app.inventoryPanel.useTitle', { name: item.name })
              : t(isDiscard ? 'app.inventoryPanel.discardTitle' : 'app.inventoryPanel.recycleTitle', { name: item.name })}
          </h2>
          <p aria-live={pendingRequestId ? 'polite' : undefined}>
@@ -149,9 +152,11 @@ function ItemQuantityDialog({
               ? t('app.inventoryPanel.useStorageBagDescription')
               : isMonthlyCard
                 ? t('app.inventoryPanel.useMonthlyCardDescription', { days: useQuantity * 30 })
-                : isAwakeningStone
-                  ? t('app.inventoryPanel.useAwakenDescription')
-                  : t(isTome ? 'app.inventoryPanel.useTomeDescription' : 'app.inventoryPanel.useFragmentDescription')
+                : isZhujiPill
+                  ? t('app.inventoryPanel.useZhujiPillDescription', { foundation: formatNumber(useQuantity * 5_000_000) })
+                  : isAwakeningStone
+                    ? t('app.inventoryPanel.useAwakenDescription')
+                    : t(isTome ? 'app.inventoryPanel.useTomeDescription' : 'app.inventoryPanel.useFragmentDescription')
              : isDiscard
                ? t('app.inventoryPanel.discardDescription')
                : t('app.inventoryPanel.recycleDescription', { price: formatNumber(unitPrice) })}
@@ -178,7 +183,7 @@ function ItemQuantityDialog({
           </div>
         )}
         {!pendingRequestId && <QuantitySelector
-          ariaLabel={t(isUse ? (isStorageBag ? 'app.inventoryPanel.useStorageBagQuantityAria' : isMonthlyCard ? 'app.inventoryPanel.useMonthlyCardQuantityAria' : isAwakeningStone ? 'app.inventoryPanel.useAwakenQuantityAria' : 'app.inventoryPanel.useQuantityAria') : 'app.inventoryPanel.quantityAria')}
+          ariaLabel={t(isUse ? (isStorageBag ? 'app.inventoryPanel.useStorageBagQuantityAria' : isMonthlyCard ? 'app.inventoryPanel.useMonthlyCardQuantityAria' : isZhujiPill ? 'app.inventoryPanel.useZhujiPillQuantityAria' : isAwakeningStone ? 'app.inventoryPanel.useAwakenQuantityAria' : 'app.inventoryPanel.useQuantityAria') : 'app.inventoryPanel.quantityAria')}
           max={max}
           onChange={value => setQuantity(Math.max(1, Math.min(max, value)))}
           presets={presets}
@@ -200,7 +205,7 @@ function ItemQuantityDialog({
             onClick={confirm}
             type="button"
           >
-            {t(isUse ? (isStorageBag ? 'app.inventoryPanel.confirmOpen' : isMonthlyCard ? 'app.inventoryPanel.confirmUseMonthlyCard' : isAwakeningStone ? 'app.inventoryPanel.confirmAwaken' : 'app.inventoryPanel.confirmUse') : isDiscard ? 'app.inventoryPanel.confirmDiscard' : 'app.inventoryPanel.confirmRecycle')}
+            {t(isUse ? (isStorageBag ? 'app.inventoryPanel.confirmOpen' : isMonthlyCard ? 'app.inventoryPanel.confirmUseMonthlyCard' : isZhujiPill ? 'app.inventoryPanel.confirmUseZhujiPill' : isAwakeningStone ? 'app.inventoryPanel.confirmAwaken' : 'app.inventoryPanel.confirmUse') : isDiscard ? 'app.inventoryPanel.confirmDiscard' : 'app.inventoryPanel.confirmRecycle')}
           </button>}
         </div>
       </div>
@@ -253,16 +258,17 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   const isAwakeningStone = item.itemId === 'item.awakening-stone'
   const isStorageBag = item.itemId.startsWith('item.storage-bag')
   const isMonthlyCard = item.itemId === 'item.monthly-card'
+  const isZhujiPill = item.itemId === 'item.zhuji-pill'
   const isManual = item.itemId.startsWith('item.tome.') || item.itemId.startsWith('item.fragment.')
-  const usable = !occupied && (isManual || isAwakeningStone || isStorageBag || isMonthlyCard || equipmentDef !== undefined)
+  const usable = !occupied && (isManual || isAwakeningStone || isStorageBag || isMonthlyCard || isZhujiPill || equipmentDef !== undefined)
   const tradable = equipmentDef !== undefined || definition?.isTradable === true
   const recyclable = !occupied
     && unitPrice > 0
     && !item.itemId.startsWith('currency.')
 
-  /** 使用：秘籍/残卷进批量研读弹窗（ability.learn 携带 quantity）；装备立即穿戴（loadout.replace 剔除冲突槽位后推入） */
+  /** 使用：秘籍/残卷进批量研读弹窗（ability.learn 携带 quantity）；储物袋/月卡/筑基丹进批量使用弹窗（item.use）；装备立即穿戴（loadout.replace 剔除冲突槽位后推入） */
   const use = () => {
-    if (isManual || isAwakeningStone || isStorageBag || isMonthlyCard) {
+    if (isManual || isAwakeningStone || isStorageBag || isMonthlyCard || isZhujiPill) {
       setDialog('use')
       return
     }
@@ -297,6 +303,10 @@ export const InventoryItemCell = memo(function InventoryItemCell({
     market.setSelectedItemId(item.itemId)
   }
 
+  const openCodex = () => {
+    useUiStore.getState().openItemCodex(item.itemId, { enhancementLevel })
+  }
+
   const share = () => {
     const markup = buildItemChatMarkup(item.itemId, enhancementLevel)
     shareToChat(markup)
@@ -312,7 +322,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
         <FloatingMenuItem
           disabled={equipLocked}
           hint={equipLocked ? t('app.partyLoadout.locked') : undefined}
-          label={equipmentDef ? t('app.inventoryPanel.useEquip') : isStorageBag ? t('app.inventoryPanel.useOpen') : isMonthlyCard ? t('app.inventoryPanel.useMonthlyCard') : item.itemId === 'item.awakening-stone' ? t('app.inventoryPanel.useAwaken') : t('app.inventoryPanel.useLearn')}
+          label={equipmentDef ? t('app.inventoryPanel.useEquip') : isStorageBag ? t('app.inventoryPanel.useOpen') : isMonthlyCard ? t('app.inventoryPanel.useMonthlyCard') : isZhujiPill ? t('app.inventoryPanel.useZhujiPill') : item.itemId === 'item.awakening-stone' ? t('app.inventoryPanel.useAwaken') : t('app.inventoryPanel.useLearn')}
           onClick={use}
           tone="jade"
         />
@@ -320,6 +330,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
       {tradable && (
         <FloatingMenuItem label={t('app.inventoryPanel.trade')} onClick={trade} />
       )}
+      <FloatingMenuItem label={t('itemMenu.codex')} onClick={openCodex} tone="gold" />
       {recyclable && (
         <FloatingMenuItem
           hint={t('app.inventoryPanel.recycleHint', { price: formatNumber(unitPrice) })}

@@ -2,6 +2,7 @@ import { useZongmenStore } from './game/zongmenStore'
 import { hasActionParticipation } from './game/types'
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PlayerCardModal } from './components/PlayerCardModal'
+import { ItemCodexModal } from './components/ItemCodexModal'
 import { AwakenResultModal } from './components/AwakenResultModal'
 import { HelpPromptModal } from './components/HelpPromptModal'
 import { ConfirmDialog } from './components/ConfirmDialog'
@@ -65,7 +66,7 @@ import { selectPartyLoadoutLocked, useSocialStore } from './game/socialStore'
 import { sendLoadoutReplace } from './game/loadoutCommands'
 import { resolveItemIconUrl } from './game/itemIcons'
 import { chatStickerService } from './game/chatStickerService'
-import { calculateActionYieldPreview, isActionAvailableAtNode, ROOT_ASPECT_LABEL_KEYS } from './game/actionCalculations'
+import { calculateActionYieldPreview, isActionAvailableAtNode, resolveCultivationSpiritStoneScale, ROOT_ASPECT_LABEL_KEYS } from './game/actionCalculations'
 import {
   calculateQueueActionEstimate,
   formatQueueRepeatsText,
@@ -2060,7 +2061,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
   // 其余行动（探索/修炼/战斗/赶路）维持无限循环口径不变。
   const isManufacture = action.type === 'alchemy' || action.type === 'enhancement'
   const isDrawQi = action.id === 'cultivation.draw-qi' || action.type === 'cultivation'
-  const stoneScale = (action.level ?? 1) >= 18 ? 2 : 1
+  const stoneScale = resolveCultivationSpiritStoneScale(action.level)
   const [repeats, setRepeats] = useState(isManufacture ? 1 : -1)
   const loadout = useActionLoadout()
   const [spiritStoneTier, setSpiritStoneTier] = useState<number>(0)
@@ -3736,6 +3737,7 @@ export default function App(): React.JSX.Element {
         {mobileLayout && <BottomNav />}
         <TutorialOverlay />
         <PlayerCardModal />
+        <ItemCodexModal />
         <AwakenResultModal />
         {changelogNoticeOpen && (
           <Suspense fallback={null}>

@@ -54,6 +54,7 @@ const ChatOrderReference = memo(function ChatOrderReference({
     <ItemTooltipTarget
       className="chat-order-link-anchor"
       definition={definition}
+      disableActionMenu
       enhancementLevel={order.enhancementLevel}
       equipmentDefinition={equipmentDef}
       itemId={order.itemId}

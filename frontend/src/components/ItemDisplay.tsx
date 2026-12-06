@@ -18,6 +18,7 @@ import { StatGlyph, resolveStatGlyph } from './StatGlyph'
 import { createAbilityBuffAsideCards, createInternalAbilityBonusAsideCard, createInternalRootExpAsideCard } from './EffectTooltip'
 import { resolveItemSourcesAsideCard } from '../game/itemSources'
 import { formatStorageBagLootChance, formatStorageBagLootQuantity, getStorageBagLoot } from '../game/storageBagLoot'
+import { ItemActionMenuPopover } from './ItemActionMenu'
 
 /** 物品悬浮提示气泡触发器 Props */
 export interface ItemTooltipTargetProps {
@@ -47,6 +48,10 @@ export interface ItemTooltipTargetProps {
   openDelay?: number
   /** 锚点另一侧有独立操作时，让悬浮卡优先缩进自身落位一侧 */
   fitAnchorSide?: boolean
+  /** 禁用内置默认左键上下文菜单（当外层已有自定义菜单或左键强操作槽位时传 true） */
+  disableActionMenu?: boolean
+  /** 在默认上下文菜单中隐藏「去坊市交易」（例如已在坊市标的详情页中） */
+  hideMarketAction?: boolean
 }
 
 /** 物品网格方块 Props */
@@ -373,6 +378,8 @@ export function ItemTooltipTarget({
   extraAsideCards,
   openDelay = 60,
   fitAnchorSide,
+  disableActionMenu = false,
+  hideMarketAction = false,
 }: ItemTooltipTargetProps): React.JSX.Element {
   const renderContent = useCallback(
     () => (
@@ -401,7 +408,7 @@ export function ItemTooltipTarget({
     [itemId, metadataOverride, itemDefOverride, eqDefOverride, enhancementLevel, extraAsideCards]
   )
 
-  return (
+  const tooltipNode = (
     <FloatingPopover
       asideCards={renderAsideCards}
       closeDelay={120}
@@ -419,6 +426,23 @@ export function ItemTooltipTarget({
     >
       {children}
     </FloatingPopover>
+  )
+
+  if (disableActionMenu) {
+    return tooltipNode
+  }
+
+  return (
+    <ItemActionMenuPopover
+      definition={itemDefOverride}
+      displayContents
+      enhancementLevel={enhancementLevel}
+      equipmentDefinition={eqDefOverride}
+      hideTrade={hideMarketAction}
+      itemId={itemId}
+    >
+      {tooltipNode}
+    </ItemActionMenuPopover>
   )
 }
 
@@ -2679,6 +2703,7 @@ export function ItemCard({ item, definition, equipmentDefinition }: { item: Inve
       amount={item.amount}
       className="inventory-item-anchor"
       definition={definition}
+      disableActionMenu
       enhancementLevel={enhancementLevel}
       equipmentDefinition={equipmentDefinition}
       itemId={item.itemId}

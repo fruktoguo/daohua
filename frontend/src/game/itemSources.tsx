@@ -56,6 +56,10 @@ export interface ItemActionSource {
   technique?: string | null
   level?: number
   amount: number
+  /** 单次执行消耗原料清单（供独立图鉴展示制造配方明细与链式跳转） */
+  inputs?: ReadonlyArray<{ itemId: string; amount: number }>
+  /** 单次执行基础耗时（秒） */
+  durationSeconds?: number
 }
 
 /**
@@ -292,6 +296,12 @@ function rebuildIndexIfNeeded(
         action.id.startsWith('talisman.') ||
         action.id.startsWith('formation.')
 
+      const inputList = action.inputs
+        ? Object.entries(action.inputs)
+            .filter(([, amt]) => typeof amt === 'number' && amt > 0)
+            .map(([id, amt]) => ({ itemId: id, amount: amt }))
+        : undefined
+
       const entry: ItemActionSource = {
         actionId: action.id,
         actionName: resolveLocalizedEntityName(getT(), 'action', action.id, action.name),
@@ -299,6 +309,8 @@ function rebuildIndexIfNeeded(
         technique: action.technique,
         level: action.level,
         amount: y.amount,
+        inputs: inputList && inputList.length > 0 ? inputList : undefined,
+        durationSeconds: action.durationSeconds,
       }
 
       if (isCrafting) {
@@ -351,9 +363,20 @@ function rebuildIndexIfNeeded(
 }
 
 /**
+ * 物品来源反查选项
+ */
+export interface ResolveItemSourcesOptions {
+  /** 是否关闭妖兽数量截断保护（独立图鉴弹窗展示全量来源时传 true；悬浮副卡默认 false） */
+  unlimited?: boolean
+}
+
+/**
  * 动态反查指定物品的完整获取途径
  */
-export function resolveItemSources(itemId: string): ItemSourcesResult {
+export function resolveItemSources(
+  itemId: string,
+  options?: ResolveItemSourcesOptions
+): ItemSourcesResult {
   const store = useGameStore.getState()
   rebuildIndexIfNeeded(store.encounters, store.actions, store.dungeons ?? [])
 
@@ -441,9 +464,13 @@ export function resolveItemSources(itemId: string): ItemSourcesResult {
     })
   }
 
-  // 常规物品怪物截断保护：最多展示前 5 只核心怪
+  // 常规物品怪物截断保护：悬浮副卡最多展示前 5 只核心怪，独立图鉴面板可传 unlimited 展示全量
   const totalMonstersCount = rawMonsters.length
-  const monsters = isSpiritStone || isStorageBagItem ? [] : rawMonsters.slice(0, 5)
+  const monsters = isSpiritStone || isStorageBagItem
+    ? []
+    : options?.unlimited
+      ? [...rawMonsters]
+      : rawMonsters.slice(0, 5)
 
   return {
     itemId,
@@ -460,7 +487,7 @@ export function resolveItemSources(itemId: string): ItemSourcesResult {
 /**
  * 格式化概率显示
  */
-function formatDropChance(chance: number): string {
+export function formatDropChance(chance: number): string {
   if (chance >= 1.0) return '100%'
   const percent = chance * 100
   if (percent >= 1.0) {
@@ -475,7 +502,7 @@ function formatDropChance(chance: number): string {
 /**
  * 格式化数量区间
  */
-function formatQuantityRange(min: number, max: number): string {
+export function formatQuantityRange(min: number, max: number): string {
   if (min === max) {
     return `× ${min}`
   }
@@ -485,7 +512,7 @@ function formatQuantityRange(min: number, max: number): string {
 /**
  * 解析生活技艺显示名称，支持单复数键归一并保持强类型契约
  */
-function resolveTechniqueDisplayName(
+export function resolveTechniqueDisplayName(
   technique: string | null | undefined,
   t: TFunction
 ): string {

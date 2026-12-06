@@ -6,6 +6,8 @@ import type { ItemDefinition, ShopOffer, ShopState } from '../game/types'
 import { useT } from '../i18n'
 import { fetchShopState } from '../network/apiClient'
 import { gameClient } from '../network/gameClient'
+import { FloatingMenuItem } from './FloatingPopover'
+import { ItemActionMenuPopover } from './ItemActionMenu'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
 import { Modal } from './Modal'
 import { QuantitySelector } from './QuantitySelector'
@@ -49,49 +51,58 @@ const ShopItemSlot = memo(function ShopItemSlot({
   const soldOut = limited && remaining <= 0
 
   return (
-    <div
-      aria-label={`${name} ${formatNumber(offer.unitPrice)} ${t('shop.meritUnit')}`}
-      className={`shop-item-slot${soldOut ? ' is-sold-out' : ''}`}
-      onClick={() => onSelect(offer)}
-      onKeyDown={e => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onSelect(offer)
-        }
-      }}
-      role="button"
-      tabIndex={0}
+    <ItemActionMenuPopover
+      definition={definition}
+      displayContents
+      itemId={offer.itemId}
+      leadingItems={
+        <FloatingMenuItem
+          disabled={soldOut}
+          hint={soldOut ? t('shop.soldOut') : `${formatNumber(offer.unitPrice)} ${t('shop.meritUnit')}`}
+          label={t('itemMenu.buy')}
+          onClick={() => onSelect(offer)}
+          tone="jade"
+        />
+      }
     >
-      <div className="shop-slot-visual">
-        <ItemTooltipTarget
-          className="shop-item-target"
-          definition={definition}
-          itemId={offer.itemId}
-          metadata={metadata}
-        >
-          <div className="shop-item-tile-wrap">
-            <ItemTile
-              category={metadata.category}
-              className="inventory-cell"
-              itemId={offer.itemId}
-              level={metadata.level}
-              name={name}
-              rarity={metadata.rarity}
-            />
-            {limited && (
-              <span className={`shop-slot-badge${soldOut ? ' is-sold-out' : ''}`}>
-                {soldOut ? t('shop.soldOut') : t('shop.dailyLimitTag', { limit: offer.dailyLimit ?? 0 })}
-              </span>
-            )}
-          </div>
-        </ItemTooltipTarget>
-      </div>
+      <div
+        aria-label={`${name} ${formatNumber(offer.unitPrice)} ${t('shop.meritUnit')}`}
+        className={`shop-item-slot${soldOut ? ' is-sold-out' : ''}`}
+        role="button"
+        tabIndex={0}
+      >
+        <div className="shop-slot-visual">
+          <ItemTooltipTarget
+            className="shop-item-target"
+            definition={definition}
+            disableActionMenu
+            itemId={offer.itemId}
+            metadata={metadata}
+          >
+            <div className="shop-item-tile-wrap">
+              <ItemTile
+                category={metadata.category}
+                className="inventory-cell"
+                itemId={offer.itemId}
+                level={metadata.level}
+                name={name}
+                rarity={metadata.rarity}
+              />
+              {limited && (
+                <span className={`shop-slot-badge${soldOut ? ' is-sold-out' : ''}`}>
+                  {soldOut ? t('shop.soldOut') : t('shop.dailyLimitTag', { limit: offer.dailyLimit ?? 0 })}
+                </span>
+              )}
+            </div>
+          </ItemTooltipTarget>
+        </div>
 
-      <div className="shop-slot-price">
-        <span className="shop-price-glyph" aria-hidden="true">功</span>
-        <span className="shop-price-val">{formatNumber(offer.unitPrice)}</span>
+        <div className="shop-slot-price">
+          <span className="shop-price-glyph" aria-hidden="true">功</span>
+          <span className="shop-price-val">{formatNumber(offer.unitPrice)}</span>
+        </div>
       </div>
-    </div>
+    </ItemActionMenuPopover>
   )
 })
 

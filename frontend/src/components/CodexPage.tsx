@@ -59,6 +59,7 @@ import { AbilityInfoCard, BuildingInfoCard } from './EntityReference'
 import { CharacterAvatar } from './CharacterAvatar'
 import { FloatingInfoCard, FloatingPopover, type FloatingAsideCard, type FloatingTone } from './FloatingPopover'
 import { Icon } from './Icon'
+import { ItemActionMenuPopover } from './ItemActionMenu'
 import { MonsterTooltipTarget } from './MonsterDisplay'
 import { createAbilityBuffAsideCards, createInternalAbilityBonusAsideCard, createInternalRootExpAsideCard } from './EffectTooltip'
 import {
@@ -928,27 +929,33 @@ const CodexMaterialEntry = memo(function CodexMaterialEntry({
   )
 
   return (
-    <FloatingPopover asideCards={renderAsideCards} content={hoverContent} interactive={false} placement="top" size="medium">
-      <div
-        className={`codex-entry-wrapper codex-tile-anchor${
-          isUnlocked ? '' : ' codex-entry-wrapper--locked'
-        }`}
-      >
-        <ItemTile
-          category={metadata.category}
-          className="inventory-cell"
-          itemId={item.itemId}
-          level={metadata.level}
-          name={metadata.label}
-          rarity={metadata.rarity}
-        />
-        {!isUnlocked && (
-          <span className="codex-lock-badge" title={t('app.codex.locked')}>
-            <Icon name="lock" size={11} />
-          </span>
-        )}
-      </div>
-    </FloatingPopover>
+    <ItemActionMenuPopover
+      definition={item}
+      displayContents
+      itemId={item.itemId}
+    >
+      <FloatingPopover asideCards={renderAsideCards} content={hoverContent} interactive={false} placement="top" size="medium">
+        <div
+          className={`codex-entry-wrapper codex-tile-anchor${
+            isUnlocked ? '' : ' codex-entry-wrapper--locked'
+          }`}
+        >
+          <ItemTile
+            category={metadata.category}
+            className="inventory-cell"
+            itemId={item.itemId}
+            level={metadata.level}
+            name={metadata.label}
+            rarity={metadata.rarity}
+          />
+          {!isUnlocked && (
+            <span className="codex-lock-badge" title={t('app.codex.locked')}>
+              <Icon name="lock" size={11} />
+            </span>
+          )}
+        </div>
+      </FloatingPopover>
+    </ItemActionMenuPopover>
   )
 })
 
@@ -1075,27 +1082,34 @@ const CodexCraftingEntry = memo(function CodexCraftingEntry({
   )
 
   return (
-    <FloatingPopover asideCards={renderAsideCards} content={hoverContent} interactive={false} placement="top" size="medium">
-      <div
-        className={`codex-entry-wrapper codex-tile-anchor${
-          isUnlocked ? '' : ' codex-entry-wrapper--locked'
-        }`}
-      >
-        <ItemTile
-          category={metadata.category}
-          className="inventory-cell"
-          itemId={outputItemId}
-          level={metadata.level}
-          name={metadata.label}
-          rarity={metadata.rarity}
-        />
-        {!isUnlocked && (
-          <span className="codex-lock-badge" title={t('app.codex.locked')}>
-            <Icon name="lock" size={11} />
-          </span>
-        )}
-      </div>
-    </FloatingPopover>
+    <ItemActionMenuPopover
+      definition={outputItemDef}
+      displayContents
+      equipmentDefinition={outputEqDef}
+      itemId={outputItemId}
+    >
+      <FloatingPopover asideCards={renderAsideCards} content={hoverContent} interactive={false} placement="top" size="medium">
+        <div
+          className={`codex-entry-wrapper codex-tile-anchor${
+            isUnlocked ? '' : ' codex-entry-wrapper--locked'
+          }`}
+        >
+          <ItemTile
+            category={metadata.category}
+            className="inventory-cell"
+            itemId={outputItemId}
+            level={metadata.level}
+            name={metadata.label}
+            rarity={metadata.rarity}
+          />
+          {!isUnlocked && (
+            <span className="codex-lock-badge" title={t('app.codex.locked')}>
+              <Icon name="lock" size={11} />
+            </span>
+          )}
+        </div>
+      </FloatingPopover>
+    </ItemActionMenuPopover>
   )
 })
 

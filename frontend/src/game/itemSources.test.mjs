@@ -171,6 +171,10 @@ test('resolveItemSources: 怪物超过 5 只时自动截断并保留总数统计
   const result = resolveItemSources('item.beast-hide')
   assert.equal(result.totalMonstersCount, 8, '总数应为8只')
   assert.equal(result.monsters.length, 5, '展示列表应截断为前5只')
+
+  const fullResult = resolveItemSources('item.beast-hide', { unlimited: true })
+  assert.equal(fullResult.totalMonstersCount, 8, '无截断模式总数保持8只')
+  assert.equal(fullResult.monsters.length, 8, '无截断模式应完整返回全部8只怪物')
 })
 
 test('resolveItemSources: 制造配方与生活技艺产出正确归类反查', () => {
