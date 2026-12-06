@@ -486,3 +486,27 @@ export interface OpsSystemCancelResponse {
   failed: number
   results: OpsSystemCancelItemResult[]
 }
+
+/** 角色名片访问例外账号条目。 */
+export interface OpsPlayerCardAccessItem {
+  accountId: string
+  playerId: string
+  loginName: string
+  displayName: string
+  playerSeq: number
+  note: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** 角色名片访问例外列表响应。 */
+export interface OpsPlayerCardAccessList {
+  items: OpsPlayerCardAccessItem[]
+}
+
+/** 角色名片访问例外写入响应。 */
+export interface OpsPlayerCardAccessUpsertResult {
+  action: string
+  created: boolean
+  item: OpsPlayerCardAccessItem
+}

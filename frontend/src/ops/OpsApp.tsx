@@ -15,6 +15,7 @@ import { OpsBookView, OpsMarketMetricsView, OpsOrdersView, OpsSystemOrderView, O
 import { OpsConfigView, OpsHealthView, OpsOverviewView } from './views/OverviewViews'
 import { OpsComputeView, OpsLogsView, OpsSchedulerView } from './views/RuntimeViews'
 import { OpsAccountAbuseView } from './views/AccountAbuseView'
+import { OpsPlayerCardAccessView } from './views/PlayerCardAccessView'
 import { OpsRedeemView } from './views/RedeemView'
 import './ops.css'
 
@@ -23,7 +24,7 @@ type OpsViewId =
   | 'overview' | 'health'
   | 'scheduler' | 'compute' | 'logs'
   | 'players' | 'sessions' | 'storage'
-  | 'accountAbuse'
+  | 'accountAbuse' | 'playerCardAccess'
   | 'book' | 'orders' | 'trades' | 'market' | 'systemOrders'
   | 'config' | 'actions' | 'redeem'
 
@@ -31,7 +32,7 @@ type OpsViewId =
 const NAV_GROUPS: Array<{ group: string; items: Array<{ id: OpsViewId; label: string }> }> = [
   { group: '总览', items: [{ id: 'overview', label: '概览' }, { id: 'health', label: '健康' }] },
   { group: '运行', items: [{ id: 'scheduler', label: '调度' }, { id: 'compute', label: '计算' }, { id: 'logs', label: '日志' }] },
-  { group: '数据', items: [{ id: 'players', label: '玩家' }, { id: 'sessions', label: '会话' }, { id: 'storage', label: '存储' }, { id: 'accountAbuse', label: '账号检测' }] },
+  { group: '数据', items: [{ id: 'players', label: '玩家' }, { id: 'sessions', label: '会话' }, { id: 'storage', label: '存储' }, { id: 'accountAbuse', label: '账号检测' }, { id: 'playerCardAccess', label: '名片访问' }] },
   {
     group: '交易',
     items: [
@@ -237,6 +238,7 @@ function OpsDashboard({ basePath, onLock }: { basePath: string; onLock: () => vo
           {view === 'sessions' && <OpsSessionsView intervalMs={intervalMs} />}
           {view === 'storage' && <OpsStorageView intervalMs={intervalMs} />}
           {view === 'accountAbuse' && <OpsAccountAbuseView intervalMs={intervalMs} />}
+          {view === 'playerCardAccess' && <OpsPlayerCardAccessView intervalMs={intervalMs} />}
           {view === 'book' && <OpsBookView />}
           {view === 'orders' && <OpsOrdersView />}
           {view === 'trades' && <OpsTradesView intervalMs={intervalMs} />}

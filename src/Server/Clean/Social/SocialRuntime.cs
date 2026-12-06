@@ -58,8 +58,8 @@ public sealed class SocialRuntime
     private readonly IAssetBalanceRepository? _assetBalances;
     /// <summary>节点公共建筑注册表：开打定格时读取目标节点封魔阵类怪物削弱比并冻结进会话规格。</summary>
     private readonly NodeBuildingRegistry? _nodeBuildings;
-    /// <summary>服务端宿主配置：角色名片隐私例外的账号集合只从此处读取，客户端请求不参与判定。</summary>
-    private readonly ServerOptions? _serverOptions;
+    /// <summary>角色名片隐私例外的数据库动态配置仓储；客户端请求不参与判定。</summary>
+    private readonly PostgresPlayerCardAccessRepository? _playerCardAccess;
     /// <summary>组队讨伐的每队伍裁决门：按需分配并在无引用时回收释放，避免历史解散队伍门闩长期滞留。</summary>
     private readonly RefCountedGateMap<Guid> _partyGates = new();
     /// <summary>实例级通知并发门：跨并发存在感触发共享 4 个实际通知槽位。</summary>
@@ -100,7 +100,7 @@ public sealed class SocialRuntime
     /// <param name="simulationClock">模拟时钟；缺省按环境装配（与玩家运行时同口径）。</param>
     /// <param name="sections">玩家持久化分段仓储（离线成员冻结面板数据源）；为 null 时未装载成员无法定格。</param>
     /// <param name="nodeBuildings">节点公共建筑注册表（目标节点怪物削弱比数据源）；为 null 时会话恒无削弱。</param>
-    /// <param name="serverOptions">服务端宿主配置（角色名片隐私例外账号集合）；为 null 时不启用任何例外。</param>
+    /// <param name="playerCardAccess">角色名片隐私例外动态配置仓储；为 null 时不启用任何例外。</param>
     public SocialRuntime(
         ISocialRepository repository,
         OnlinePresenceRegistry presence,
@@ -116,11 +116,11 @@ public sealed class SocialRuntime
         NodeBuildingRegistry? nodeBuildings = null,
         PostgresZongmenRepository? zongmen = null,
         PostgresGuideRepository? guides = null,
-        ServerOptions? serverOptions = null)
+        PostgresPlayerCardAccessRepository? playerCardAccess = null)
     {
         _zongmen = zongmen;
         _guides = guides;
-        _serverOptions = serverOptions;
+        _playerCardAccess = playerCardAccess;
         _repository = repository;
         _presence = presence;
         _valuation = valuation;
@@ -537,11 +537,12 @@ public sealed class SocialRuntime
                 effectiveInspectPrice = 0d;
             }
         }
-        // 完全隐藏例外只认服务端会话账号与启动配置；目标实际开放付费查阅时保持原付费边界。
+        // 完全隐藏例外只认服务端会话账号与数据库当前配置；目标实际开放付费查阅时保持原付费边界。
         var completelyHiddenAccess = !state.Settings.PublicLoadoutVisible
             && effectiveInspectPrice <= 0d
             && accountId != Guid.Empty
-            && _serverOptions?.CompletelyHiddenLoadoutAccessAccounts.Contains(accountId) == true;
+            && _playerCardAccess is not null
+            && await _playerCardAccess.HasAccessAsync(accountId, cancellationToken);
         var canViewLoadout = isSelf || isTeammate || state.Settings.PublicLoadoutVisible || completelyHiddenAccess;
         double? loadoutInspectPrice = null;
         double? loadoutUnlockedUntilUnixSeconds = null;

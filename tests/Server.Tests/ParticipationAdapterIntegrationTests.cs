@@ -1000,14 +1000,16 @@ public sealed class ParticipationAdapterIntegrationTests
         Assert.NotEmpty(restoredPublicCard.Equipment ?? []);
     }
 
-    /// <summary>完全隐藏访问配置：配置账号可直接查看完全隐藏配装，但目标开放付费查阅时仍保持原价格边界。</summary>
+    /// <summary>完全隐藏访问动态配置：配置账号可直接查看完全隐藏配装，调整即时生效；目标开放付费查阅时仍保持原价格边界。</summary>
     [Fact]
-    public async Task BuildPlayerCardAsync_ConfiguredAccountSeesCompleteHiddenLoadoutButNotPaidInspection()
+    public async Task BuildPlayerCardAsync_DynamicAccessAccountSeesCompleteHiddenLoadoutButNotPaidInspection()
     {
         await using var fixture = await Fixture.CreateAsync(startSession: false);
         var viewer = fixture.Players[0];
         var target = fixture.Players[1];
-        var social = await fixture.CreateSocialRuntimeAsync(completelyHiddenLoadoutAccessAccounts: [viewer]);
+        var access = new PostgresPlayerCardAccessRepository(fixture.Source);
+        Assert.NotNull(await access.UpsertAsync(viewer.ToString("D"), "集成测试"));
+        var social = await fixture.CreateSocialRuntimeAsync(playerCardAccess: access);
 
         await fixture.Adapter.MutateOwnedAsync(target, aggregate =>
         {
@@ -1031,6 +1033,22 @@ public sealed class ParticipationAdapterIntegrationTests
         Assert.NotEmpty(bypassCard.Equipment ?? []);
         Assert.Contains(bypassCard.AbilitySlots ?? [], slot => slot.AbilityId == "ability.palm-lightning");
         Assert.Null(bypassCard.LoadoutInspectPrice);
+
+        // 动态配置直读数据库：移除后无需重建运行时，下一次名片查询立即恢复隐藏；重新写入后立即恢复开放。
+        Assert.True(await access.RemoveAsync(viewer));
+        var removedAccessCard = await social.BuildPlayerCardAsync(
+            viewer,
+            new Protocol.PlayerCardRequestDto(Guid.NewGuid().ToString("D"), target.ToString("D")),
+            viewer);
+        Assert.True(removedAccessCard.LoadoutHidden);
+        Assert.Null(removedAccessCard.Equipment);
+        Assert.NotNull(await access.UpsertAsync(viewer.ToString("D"), "集成测试"));
+        var restoredAccessCard = await social.BuildPlayerCardAsync(
+            viewer,
+            new Protocol.PlayerCardRequestDto(Guid.NewGuid().ToString("D"), target.ToString("D")),
+            viewer);
+        Assert.False(restoredAccessCard.LoadoutHidden);
+        Assert.NotEmpty(restoredAccessCard.Equipment ?? []);
 
         var unrelatedAccountCard = await social.BuildPlayerCardAsync(
             viewer,
@@ -1167,18 +1185,12 @@ public sealed class ParticipationAdapterIntegrationTests
         /// <summary>装配真实社交运行时：完整仲裁链路（开打/散场/成员就绪位常驻）与生产同构。</summary>
         public async Task<SocialRuntime> CreateSocialRuntimeAsync(
             IActionParticipationRuntime? participation = null,
-            IReadOnlyList<Guid>? completelyHiddenLoadoutAccessAccounts = null)
+            PostgresPlayerCardAccessRepository? playerCardAccess = null)
         {
-            var config = new Dictionary<string, string?>
+            var options = ServerOptions.From(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Storage:ConnectionString"] = "Host=unused;Database=unused"
-            };
-            if (completelyHiddenLoadoutAccessAccounts is not null)
-            {
-                for (var index = 0; index < completelyHiddenLoadoutAccessAccounts.Count; index++)
-                    config[$"Social:CompletelyHiddenLoadoutAccessAccounts:{index}"] = completelyHiddenLoadoutAccessAccounts[index].ToString("D");
-            }
-            var options = ServerOptions.From(new ConfigurationBuilder().AddInMemoryCollection(config).Build());
+            }).Build());
             var market = new MarketRuntime(new PostgresMarketRepository(Source, options,
                 NullLogger<PostgresMarketRepository>.Instance), options, NullLogger<MarketRuntime>.Instance);
             return await Task.FromResult(new SocialRuntime(Social, Presence,
@@ -1186,7 +1198,7 @@ public sealed class ParticipationAdapterIntegrationTests
                 new ChatRuntime(new PostgresChatRepository(Source), Social, Presence),
                 Catalog, NullLogger<SocialRuntime>.Instance, Adapter, Clock,
                 participation ?? Runtime, Sections, new PostgresAssetRepository(Source),
-                serverOptions: options));
+                playerCardAccess: playerCardAccess));
         }
 
         public async Task<Protocol.SocialActionDto> ReadinessAsync(Guid playerId, string action, Guid? presetId = null)

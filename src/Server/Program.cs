@@ -219,6 +219,7 @@ if (processRole == ServerProcessRole.Api)
     builder.Services.AddSingleton<Server.Clean.Redeem.RedeemRuntime>();
     builder.Services.AddSingleton<Server.Clean.Leaderboards.LeaderboardRuntime>();
     builder.Services.AddSingleton<Server.Clean.Social.PostgresGuideRepository>();
+    builder.Services.AddSingleton<Server.Clean.Social.PostgresPlayerCardAccessRepository>();
     builder.Services.AddSingleton<Server.Clean.Social.GuideRuntime>();
     builder.Services.AddSingleton<Server.Clean.Social.IPlayerPresenceStatsService, Server.Clean.Social.PlayerPresenceStatsService>();
     builder.Services.AddSingleton<Server.Clean.Social.PostgresStickerRepository>();

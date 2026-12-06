@@ -470,3 +470,18 @@
   letter-spacing: 1px;
   color: var(--gold-bright);
 }
+
+/* ---------- 角色名片访问配置 ---------- */
+
+.ops-player-card-access-form label {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.ops-player-card-access-form input {
+  width: min(300px, 72vw);
+}
+
+.ops-player-card-access-form input[maxlength] {
+  width: min(240px, 64vw);
+}

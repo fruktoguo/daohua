@@ -106,8 +106,9 @@ public static class PostgresSchema
     /// v76：筑基期 30 级消耗品与符阵体系拓展（actionQueue 战斗快照新增 lastZhenyueTriggerAtSeconds，可缺省解码；存档标签推进至 v54，无 DDL 变更）。
     /// v77：战斗统计来源细分（duel 分段 CombatUnitStatDocument 新增可选 damageSources/healingSources，可缺省解码；存档标签推进至 v55，无 DDL 变更）。
     /// v78：读指定技能与停普攻条件（存档与快照读者推进至 v56，无 DDL 变更）。
+    /// v79：新增角色名片完全隐藏查看例外动态配置表 social.player_card_access_accounts；存档载荷标签保持 v56 不变。
     /// </summary>
-    public const int Version = 78;
+    public const int Version = 79;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """
@@ -1066,6 +1067,14 @@ public static class PostgresSchema
     CREATE INDEX IF NOT EXISTS ix_loadout_inspect_grants_expires
         ON social.loadout_inspect_grants(expires_at);
 
+    -- 角色名片「完全隐藏」查看例外动态配置：真实名单只存数据库，由 Ops 面板维护；每次名片查询即时读取。
+    CREATE TABLE IF NOT EXISTS social.player_card_access_accounts (
+        account_id uuid PRIMARY KEY REFERENCES identity.accounts(account_id) ON DELETE CASCADE,
+        note varchar(120) NOT NULL DEFAULT '',
+        created_at timestamptz NOT NULL,
+        updated_at timestamptz NOT NULL
+    );
+
     -- 高频状态覆盖表与瞬时防重队列调优 fillfactor 与 autovacuum，降低页面分裂与膨胀写放大。
     ALTER TABLE game.player_state_heads SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02);
     ALTER TABLE game.player_state_sections SET (fillfactor = 80, autovacuum_vacuum_scale_factor = 0.05, autovacuum_analyze_scale_factor = 0.02);
@@ -1110,7 +1119,7 @@ public static class PostgresSchema
     VALUES (19, now()), (20, now()), (21, now()), (22, now()), (23, now()), (24, now()),
         (25, now()), (26, now()), (27, now()), (28, now()), (29, now()), (30, now()), (31, now()), (32, now()), (33, now()), (34, now()), (35, now()), (36, now()), (37, now()), (38, now()),
         (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now()), (74, now()), (75, now()), (76, now()),
-        (77, now()), (78, now())
+        (77, now()), (78, now()), (79, now())
     ON CONFLICT (version) DO NOTHING;
     """;
 }

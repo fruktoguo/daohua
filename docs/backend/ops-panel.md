@@ -84,6 +84,7 @@
 | `GET /ops/api/mails/broadcasts` | 最近全服群发公告列表与生效/撤销/过期状态 | `MailRuntime.ListOpsBroadcastsAsync` |
 | `GET /ops/api/mails/schedules` | 定时与循环邮件计划列表（支持 `?status=active\|paused\|completed\|cancelled` 过滤） | `MailRuntime.ListScheduledMailsAsync` |
 | `GET /ops/api/mails/schedules/{scheduleId}` | 单条定时邮件计划完整详情（含正文、附件、锚点与执行轨迹） | `MailRuntime.GetScheduledMailAsync` |
+| `GET /ops/api/player-card-access` | 角色名片「完全隐藏」查看例外账号动态名单 | `PostgresPlayerCardAccessRepository.ListAsync` |
 
 ### 4.2 写操作
 
@@ -102,6 +103,8 @@
 | `POST /ops/api/actions/mail-schedule-create` | 创建定时/循环邮件计划（支持全服/个人、`once`/`daily`/`weekly`/`monthly`、时区、截止时间与次数上限） | `MailRuntime.CreateScheduledMailAsync` → `Ops.Audit` |
 | `POST /ops/api/actions/mail-schedule-update` | 局部修改定时邮件计划内容、时间、循环规则或启停状态（`enabled`） | `MailRuntime.UpdateScheduledMailAsync` → `Ops.Audit` |
 | `POST /ops/api/actions/mail-schedule-cancel` | 取消尚未终结的定时邮件计划（不影响已发历史邮件） | `MailRuntime.CancelScheduledMailAsync` → `Ops.Audit` |
+| `POST /ops/api/actions/player-card-access-upsert` | 按账号/玩家 UUID、角色序号、登录名或道号添加或更新名片访问例外备注 | `PostgresPlayerCardAccessRepository.UpsertAsync` → `Ops.Audit` |
+| `POST /ops/api/actions/player-card-access-remove` | 移除指定账号的名片访问例外 | `PostgresPlayerCardAccessRepository.RemoveAsync` → `Ops.Audit` |
 
 约束：
 

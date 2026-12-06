@@ -38,8 +38,6 @@ public sealed record ServerOptions(
     /// <summary>进程运行时的 WebSocket 允许额外来源；同源来源始终允许，空 Origin 仅供非浏览器认证客户端。</summary>
     public IReadOnlySet<string> WebSocketAllowedOrigins { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>角色名片「完全隐藏」状态下仍可查看完整配装的账号集合；付费查阅状态不适用该例外。</summary>
-    public IReadOnlySet<Guid> CompletelyHiddenLoadoutAccessAccounts { get; init; } = new HashSet<Guid>();
 
     /// <summary>进程运行角色（API、Worker 或全部）</summary>
     public ServerProcessRole ProcessRole { get; init; } = ServerProcessRole.Api;
@@ -233,14 +231,6 @@ public sealed record ServerOptions(
             .Select(raw => NormalizeWebSocketOrigin(raw) ?? throw new InvalidOperationException(
                 "Server:WebSocketAllowedOrigins 只接受完整的 HTTP(S) 来源（协议、主机和端口）。"))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var completelyHiddenLoadoutAccessAccounts = (configuration.GetSection("Social:CompletelyHiddenLoadoutAccessAccounts").Get<string[]>() ?? [])
-            .Select(raw =>
-            {
-                if (!Guid.TryParse(raw?.Trim(), out var accountId) || accountId == Guid.Empty)
-                    throw new InvalidOperationException("Social:CompletelyHiddenLoadoutAccessAccounts 只接受非空账号 GUID。");
-                return accountId;
-            })
-            .ToHashSet();
         return new ServerOptions(
             configuration["Service:Name"] ?? "daohua",
             connectionString,
@@ -286,8 +276,7 @@ public sealed record ServerOptions(
             ComputeLocalFallbackMaxCpuPercent = localFallbackMaxCpuPercent,
             OfflineGrace = TimeSpan.FromSeconds(offlineGraceSeconds),
             EcsShardCount = ecsShardCount,
-            WebSocketAllowedOrigins = websocketOrigins,
-            CompletelyHiddenLoadoutAccessAccounts = completelyHiddenLoadoutAccessAccounts
+            WebSocketAllowedOrigins = websocketOrigins
         };
     }
 
