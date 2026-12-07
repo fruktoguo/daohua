@@ -1,3 +1,5 @@
+using Domain.GameData;
+
 namespace Domain.Market;
 
 /// <summary>
@@ -109,5 +111,33 @@ public sealed record OrderBookSnapshot(
 /// <summary>坊市分布式分片元数据</summary>
 public sealed record MarketPartition(int PartitionId, int PartitionCount)
 {
+}
+
+/// <summary>
+/// 坊市挂单标的可交易性判定规则。
+/// </summary>
+public static class MarketInstrumentRules
+{
+    /// <summary>坊市结算本位币（灵石）ID，永久禁止作为买卖挂单标的。</summary>
+    public const string SettlementCurrencyItemId = "currency.spirit-stone";
+
+    /// <summary>
+    /// 判断指定资产在坊市中是否允许挂单交易：
+    /// 1. 结算本位币（<c>currency.spirit-stone</c>）永久禁止作为挂单标的；
+    /// 2. 物品目录下显式声明 <c>isTradable = false</c> 的绑定物品（如 <c>item.gongde-bound</c>）禁止挂单；
+    /// 3. 同属 <c>currency</c> 类别但可自由流通的物品（如流通功德 <c>item.gongde</c>）按目录 <c>IsTradable</c> 放行。
+    /// 注：标的是否存在于配表由调用方各自校验并给出 <c>INVALID_ORDER</c> / <c>INVALID_INSTRUMENT</c>。
+    /// </summary>
+    /// <param name="assetId">资产 ID。</param>
+    /// <param name="gameData">当前配表目录（可为空）。</param>
+    /// <returns>允许交易返回 <c>true</c>；本位币或不可交易物品返回 <c>false</c>。</returns>
+    public static bool IsTradable(string assetId, GameDataCatalog? gameData)
+    {
+        if (string.Equals(assetId, SettlementCurrencyItemId, StringComparison.Ordinal))
+            return false;
+        if (gameData is not null && gameData.Items.TryGetValue(new ItemId(assetId), out var itemDef))
+            return itemDef.IsTradable;
+        return true;
+    }
 }
 

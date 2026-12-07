@@ -1076,9 +1076,7 @@ if (processRole == ServerProcessRole.Api)
         if (string.IsNullOrWhiteSpace(request.AssetId)
             || (!gameData.Items.ContainsKey(new ItemId(request.AssetId)) && !gameData.RawEquipments.ContainsKey(request.AssetId)))
             return Results.BadRequest(Problem(400, "INVALID_INSTRUMENT", "订单品种不存在。"));
-        if (string.Equals(request.AssetId, "currency.spirit-stone", StringComparison.Ordinal)
-            || (gameData.Items.TryGetValue(new ItemId(request.AssetId), out var itemDef)
-                && (!itemDef.IsTradable || string.Equals(itemDef.Category, "currency", StringComparison.Ordinal))))
+        if (!MarketInstrumentRules.IsTradable(request.AssetId, gameData))
             return Results.BadRequest(Problem(400, "ITEM_NOT_TRADABLE", "该物品不可交易。"));
         if (EnhancementRules.ParseLevel(request.Variant ?? string.Empty) is not { } variantLevel
             || variantLevel > EnhancementRules.MaxLevel

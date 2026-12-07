@@ -194,9 +194,12 @@ public sealed class MarketVariantTests
         Assert.Equal("ITEM_ENHANCE_LOCKED", sellLockedSword.Code);
     }
 
-    /// <summary>本位币灵石（currency.spirit-stone）及货币大类/不可交易物品在 WS 与 HTTP 单写者门闸均被拦截。</summary>
+    /// <summary>
+    /// 本位币灵石（currency.spirit-stone）与绑定功德（item.gongde-bound）在 WS 与 HTTP 单写者门闸均被拦截为不可交易，
+    /// 而可流通功德（item.gongde）虽属 currency 类别但 IsTradable=true，允许正常在坊市挂单买卖。
+    /// </summary>
     [Fact]
-    public async Task MarketPlace_RejectsSpiritStoneAndCurrencyItemsAcrossWsAndHttpEntry()
+    public async Task MarketPlace_RejectsSpiritStoneAndBoundMerit_AllowsTradableMerit()
     {
         var playerId = Guid.NewGuid();
         var assets = new VariantAssets(playerId,
@@ -209,8 +212,16 @@ public sealed class MarketVariantTests
 
         Assert.True(catalog.Items.TryGetValue(new Domain.Common.ItemId("currency.spirit-stone"), out var stoneDef));
         Assert.False(stoneDef.IsTradable);
+        Assert.True(catalog.Items.TryGetValue(new Domain.Common.ItemId("item.gongde"), out var tradableMeritDef));
+        Assert.True(tradableMeritDef.IsTradable);
+        Assert.True(catalog.Items.TryGetValue(new Domain.Common.ItemId("item.gongde-bound"), out var boundMeritDef));
+        Assert.False(boundMeritDef.IsTradable);
 
-        foreach (var itemId in new[] { "currency.spirit-stone", "item.gongde", "item.gongde-bound" })
+        Assert.False(Domain.Market.MarketInstrumentRules.IsTradable("currency.spirit-stone", catalog));
+        Assert.False(Domain.Market.MarketInstrumentRules.IsTradable("item.gongde-bound", catalog));
+        Assert.True(Domain.Market.MarketInstrumentRules.IsTradable("item.gongde", catalog));
+
+        foreach (var itemId in new[] { "currency.spirit-stone", "item.gongde-bound" })
         {
             var wsResult = await runtime.ExecuteAsync(playerId, "market.place",
                 PlacePayload(itemId, "sell", null, price: 10d), 0, Guid.NewGuid());
@@ -228,6 +239,26 @@ public sealed class MarketVariantTests
                     DateTimeOffset.UtcNow,
                     new Domain.Common.IdempotencyKey($"test:{Guid.NewGuid():N}"))));
             Assert.Equal(Domain.Common.DomainErrorCode.InvalidArgument, httpEx.Code);
+        }
+
+        // 流通功德（item.gongde）：WS 与 HTTP 入口的买卖方向均越过不可交易防线，到达未就绪市场运行时的 EnsureReady。
+        foreach (var side in new[] { "sell", "buy" })
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await runtime.ExecuteAsync(playerId, "market.place",
+                    PlacePayload("item.gongde", side, null, price: 10d), 0, Guid.NewGuid()));
+
+            var marketSide = side == "sell" ? Domain.Market.MarketSide.Sell : Domain.Market.MarketSide.Buy;
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await runtime.PlaceMarketOrderAsync(new Domain.Market.PlaceOrderRequest(
+                    Domain.Common.OrderId.New(),
+                    new Domain.Common.PlayerId(playerId),
+                    new Domain.Market.MarketInstrument(new Domain.Common.ItemId("item.gongde")),
+                    marketSide,
+                    10d,
+                    1d,
+                    DateTimeOffset.UtcNow,
+                    new Domain.Common.IdempotencyKey($"test:{Guid.NewGuid():N}"))));
         }
     }
 

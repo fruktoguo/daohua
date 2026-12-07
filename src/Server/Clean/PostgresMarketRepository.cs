@@ -293,15 +293,11 @@ public sealed class PostgresMarketRepository(
         long fenceToken,
         CancellationToken cancellationToken = default)
     {
-        if (string.Equals(order.AssetId, "currency.spirit-stone", StringComparison.Ordinal))
+        if (!MarketInstrumentRules.IsTradable(order.AssetId, gameData))
             throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
         ValidateOrder(order);
         if (gameData is not null)
         {
-            if (gameData.Items.TryGetValue(new Domain.Common.ItemId(order.AssetId), out var tradableCheck)
-                && (!tradableCheck.IsTradable || string.Equals(tradableCheck.Category, "currency", StringComparison.Ordinal)))
-                throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
-
             var minPrice = ReferencePriceRules.CalculateMinimumOrderPrice(order.AssetId, order.Variant, gameData);
             if (order.Price < minPrice)
                 throw new ArgumentException($"挂单单价不得低于系统回收底价（最低 {minPrice} 灵石）。", nameof(order));

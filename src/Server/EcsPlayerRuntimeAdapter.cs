@@ -1685,10 +1685,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         if (side == MarketSide.Sell && gameData.RawEquipments.ContainsKey(assetId)
                             && CheckEquipmentAvailableForConsumption(before, wallet, assetId, variantLevel, variant, quantity, "挂单出售") is { } marketBlocked)
                             return marketBlocked;
-                        // 本位币、货币大类与绑定物品（isTradable=false）一律不得进入坊市挂单。
-                        if (string.Equals(assetId, "currency.spirit-stone", StringComparison.Ordinal)
-                            || (gameData.Items.TryGetValue(new ItemId(assetId), out var instrumentItem)
-                                && (!instrumentItem.IsTradable || string.Equals(instrumentItem.Category, "currency", StringComparison.Ordinal))))
+                        // 本位币与不可交易物品（isTradable=false）一律不得进入坊市挂单；可流通货币（如流通功德 item.gongde）按 IsTradable 放行。
+                        if (!MarketInstrumentRules.IsTradable(assetId, gameData))
                             return new PlayerCommandResult(false, "ITEM_NOT_TRADABLE", "该物品不可交易。", before);
                         await marketRuntime.PlaceAsync(new PlaceOrderRequest(new OrderId(orderId), new PlayerId(playerId),
                             new MarketInstrument(new ItemId(assetId), variant), side, price, quantity,
@@ -3208,9 +3206,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 }
                 var wallet = WalletOf(playerId);
                 var assetId = request.Instrument.ItemId.Value;
-                if (string.Equals(assetId, "currency.spirit-stone", StringComparison.Ordinal)
-                    || (gameData.Items.TryGetValue(request.Instrument.ItemId, out var instrumentItem)
-                        && (!instrumentItem.IsTradable || string.Equals(instrumentItem.Category, "currency", StringComparison.Ordinal))))
+                if (!MarketInstrumentRules.IsTradable(assetId, gameData))
                     throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
                 var variantLevel = EnhancementRules.ParseLevel(request.Instrument.Variant) ?? 0;
                 if (request.Side == MarketSide.Sell && gameData.RawEquipments.ContainsKey(assetId)
