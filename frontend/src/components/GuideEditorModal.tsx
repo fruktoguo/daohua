@@ -17,7 +17,7 @@ import { useGameStore } from '../game/gameStore'
 import { findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant } from '../game/ids'
 import type { CombatEquipmentDefinition, EquippedItem, InventoryItem, ItemDefinition } from '../game/types'
 import { resolveApiErrorMessage } from '../network/apiClient'
-import type { GuidePostDetailDto, GuidePostUpsertPayload } from '../network/protocol'
+import type { ForumBoard, GuidePostDetailDto, GuidePostUpsertPayload } from '../network/protocol'
 import { getSessionGeneration } from '../network/sessionState'
 import { useT } from '../i18n'
 import { ChatEmojiPicker } from './ChatEmojiPicker'
@@ -57,6 +57,17 @@ export const GUIDE_API_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
   FORUM_POST_LOCKED: 'social.forum.errorPostLocked',
   PRICE_CHANGED: 'social.guide.errorPriceChanged',
   IDEMPOTENCY_CONFLICT: 'social.guide.actionFailed',
+}
+
+/** 非攻略板块（提问 / Bug / 交易）使用版块中性的帖子错误文案，避免提示“该篇攻略不存在” */
+export const FORUM_POST_API_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
+  ...GUIDE_API_ERROR_CODE_MAP,
+  GUIDE_NOT_FOUND: 'social.forum.errorNotFound',
+  GUIDE_FORBIDDEN: 'social.forum.errorForbidden',
+}
+
+export function getForumApiErrorCodeMap(board?: ForumBoard | null): Readonly<Record<string, string>> {
+  return (board ?? 'guide') === 'guide' ? GUIDE_API_ERROR_CODE_MAP : FORUM_POST_API_ERROR_CODE_MAP
 }
 
 function draftStorageKey(playerId: string | null): string {

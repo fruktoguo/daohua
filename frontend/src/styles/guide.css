@@ -1747,3 +1747,14 @@
   gap: 8px;
   padding-top: 4px;
 }
+
+.forum-load-more-row {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0 4px;
+}
+
+.forum-load-more-btn {
+  min-width: 160px;
+  padding: 6px 16px;
+}

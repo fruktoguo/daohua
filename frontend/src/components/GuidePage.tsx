@@ -39,7 +39,7 @@ import { useT } from '../i18n'
 import { CharacterAvatar } from './CharacterAvatar'
 import { ConfirmDialog } from './ConfirmDialog'
 import { ForumPostEditorModal } from './ForumPostEditorModal'
-import { clearGuideLocalDraft, GUIDE_API_ERROR_CODE_MAP, GuideEditorModal } from './GuideEditorModal'
+import { clearGuideLocalDraft, getForumApiErrorCodeMap, GUIDE_API_ERROR_CODE_MAP, GuideEditorModal } from './GuideEditorModal'
 import { GuideRichContent } from './GuideRichContent'
 import { Icon } from './Icon'
 import { ItemIcon } from './ItemDisplay'
@@ -52,6 +52,7 @@ const MERIT_TIP_PRESETS: readonly number[] = [10, 50, 100, 500]
 const ACCEPT_TIP_PRESETS: readonly number[] = [0, 10, 50, 100]
 const MAX_MERIT_TIP = 10_000
 const MAX_COMMENT_RUNES = 300
+const FORUM_LIST_PAGE_SIZE = 50
 const FORUM_BOARDS: readonly ForumBoard[] = ['guide', 'question', 'bug', 'trade']
 
 function formatShortTime(iso: string): string {
@@ -247,12 +248,16 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const [tradeSideFilter, setTradeSideFilter] = useState<'all' | 'buy' | 'sell'>('all')
   const [mineOnly, setMineOnly] = useState(false)
   const [items, setItems] = useState<GuidePostSummaryDto[]>([])
+  const [totalCount, setTotalCount] = useState(0)
   const [permissions, setPermissions] = useState<GuidePermissionsDto | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
   const [detailRefreshTick, setDetailRefreshTick] = useState(0)
   const mountedRef = useRef(true)
+  const listQuerySeqRef = useRef(0)
+  const prevSelfPlayerIdRef = useRef(selfPlayerId)
 
   useEffect(() => {
     mountedRef.current = true
@@ -311,17 +316,48 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     setMineOnly(false)
   }, [])
 
+  // 账号/角色切换时清空全部子弹窗与选中瞬态，防止旧账号编辑/确认弹层跨会话残留
+  useEffect(() => {
+    if (prevSelfPlayerIdRef.current === selfPlayerId) return
+    prevSelfPlayerIdRef.current = selfPlayerId
+    setGuideEditorOpen(false)
+    setSimpleEditorOpen(false)
+    setEditingPost(null)
+    setUnlockConfirmOpen(false)
+    setDeleteConfirmOpen(false)
+    setPendingTipAmount(null)
+    setAcceptTarget(null)
+    setAcceptTipInput('0')
+    setMeritTipTarget(null)
+    setMeritTipInput('10')
+    setSelectedPostId(null)
+    setDetail(null)
+    setCommentInput('')
+  }, [selfPlayerId])
+
   // 拉取当前板块帖子列表
   useEffect(() => {
     const controller = new AbortController()
+    const querySeq = ++listQuerySeqRef.current
+    const sessionGen = getSessionGeneration()
     setLoading(true)
+    setLoadingMore(false)
     setLoadError(null)
 
     const effectiveSort = board === 'guide' ? sort : 'latest'
-    fetchGuideList(effectiveSort, mineOnly, 50, 0, controller.signal, board, statusFilter, tradeSideFilter)
+    const fallbackKey = board === 'guide' ? 'social.guide.loadFailed' : 'social.forum.loadFailed'
+    fetchGuideList(effectiveSort, mineOnly, FORUM_LIST_PAGE_SIZE, 0, controller.signal, board, statusFilter, tradeSideFilter)
       .then(res => {
-        if (controller.signal.aborted) return
+        if (
+          controller.signal.aborted
+          || !mountedRef.current
+          || querySeq !== listQuerySeqRef.current
+          || sessionGen !== getSessionGeneration()
+        ) {
+          return
+        }
         setItems(res.items)
+        setTotalCount(res.totalCount)
         setPermissions(res.permissions)
         if (typeof res.permissions.unreadQuestionCount === 'number') {
           useForumStore.getState().setUnreadQuestionCount(res.permissions.unreadQuestionCount)
@@ -329,13 +365,63 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         setLoading(false)
       })
       .catch(err => {
-        if (controller.signal.aborted) return
-        setLoadError(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.loadFailed', t))
+        if (
+          controller.signal.aborted
+          || !mountedRef.current
+          || querySeq !== listQuerySeqRef.current
+          || sessionGen !== getSessionGeneration()
+        ) {
+          return
+        }
+        setLoadError(resolveApiErrorMessage(err, getForumApiErrorCodeMap(board), fallbackKey, t))
         setLoading(false)
       })
 
     return () => controller.abort()
   }, [board, sort, statusFilter, tradeSideFilter, mineOnly, refreshTick, selfPlayerId, t])
+
+  const handleLoadMore = useCallback(async () => {
+    if (loading || loadingMore || items.length >= totalCount) return
+    const querySeq = listQuerySeqRef.current
+    const sessionGen = getSessionGeneration()
+    const effectiveSort = board === 'guide' ? sort : 'latest'
+    const fallbackKey = board === 'guide' ? 'social.guide.loadFailed' : 'social.forum.loadFailed'
+    setLoadingMore(true)
+    try {
+      const res = await fetchGuideList(
+        effectiveSort,
+        mineOnly,
+        FORUM_LIST_PAGE_SIZE,
+        items.length,
+        undefined,
+        board,
+        statusFilter,
+        tradeSideFilter,
+      )
+      if (!mountedRef.current || querySeq !== listQuerySeqRef.current || sessionGen !== getSessionGeneration()) {
+        return
+      }
+      setTotalCount(res.totalCount)
+      setPermissions(res.permissions)
+      if (typeof res.permissions.unreadQuestionCount === 'number') {
+        useForumStore.getState().setUnreadQuestionCount(res.permissions.unreadQuestionCount)
+      }
+      setItems(prev => {
+        const existingIds = new Set(prev.map(p => p.postId))
+        const appended = res.items.filter(p => !existingIds.has(p.postId))
+        return appended.length > 0 ? [...prev, ...appended] : prev
+      })
+    } catch (err) {
+      if (!mountedRef.current || querySeq !== listQuerySeqRef.current || sessionGen !== getSessionGeneration()) {
+        return
+      }
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(board), fallbackKey, t))
+    } finally {
+      if (mountedRef.current && querySeq === listQuerySeqRef.current) {
+        setLoadingMore(false)
+      }
+    }
+  }, [board, items.length, loading, loadingMore, mineOnly, sort, statusFilter, t, totalCount, tradeSideFilter])
 
   // 拉取选中帖子详情（含评论流；提问帖主打开时服务端自动清红点）
   useEffect(() => {
@@ -346,12 +432,15 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       return undefined
     }
     const controller = new AbortController()
+    const sessionGen = getSessionGeneration()
+    const targetId = selectedPostId
+    const fallbackKey = board === 'guide' ? 'social.guide.loadFailed' : 'social.forum.loadFailed'
     setDetailLoading(true)
     setDetailError(null)
 
-    fetchGuideDetail(selectedPostId, controller.signal)
+    fetchGuideDetail(targetId, controller.signal)
       .then(dto => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || !mountedRef.current || sessionGen !== getSessionGeneration()) return
         setDetail(dto)
         setDetailLoading(false)
         if (dto.forumSummary) {
@@ -373,13 +462,13 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
           : p)))
       })
       .catch(err => {
-        if (controller.signal.aborted) return
-        setDetailError(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.loadFailed', t))
+        if (controller.signal.aborted || !mountedRef.current || sessionGen !== getSessionGeneration()) return
+        setDetailError(resolveApiErrorMessage(err, getForumApiErrorCodeMap(board), fallbackKey, t))
         setDetailLoading(false)
       })
 
     return () => controller.abort()
-  }, [selectedPostId, detailRefreshTick, selfPlayerId, t])
+  }, [board, selectedPostId, detailRefreshTick, selfPlayerId, t])
 
   // 响应外部（如传音攻略胶囊）直达指定攻略详情
   useEffect(() => {
@@ -425,19 +514,26 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     try {
       let savedPost: GuidePostDetailDto
       if (editingPost) {
-        savedPost = await updateGuidePost(editingPost.postId, payload)
+        const targetPostId = editingPost.postId
+        savedPost = await updateGuidePost(targetPostId, payload)
         if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-        setDetail(savedPost)
-        useGameStore.getState().setNotice(t('social.guide.noticeUpdated'))
+        setDetail(prev => (prev?.postId === targetPostId ? savedPost : prev))
+        const targetBoard = savedPost.board ?? editingPost.board ?? 'guide'
+        useGameStore.getState().setNotice(
+          targetBoard === 'guide' ? t('social.guide.noticeUpdated') : t('social.forum.noticePostUpdated'),
+        )
       } else {
         savedPost = await createGuidePost(payload)
         if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-        if ((payload.board ?? 'guide') === 'guide') {
+        const targetBoard = savedPost.board ?? payload.board ?? 'guide'
+        if (targetBoard === 'guide') {
           clearGuideLocalDraft(selfPlayerId)
         }
         setSelectedPostId(savedPost.postId)
         setDetail(savedPost)
-        useGameStore.getState().setNotice(t('social.guide.noticePublished'))
+        useGameStore.getState().setNotice(
+          targetBoard === 'guide' ? t('social.guide.noticePublished') : t('social.forum.noticePostPublished'),
+        )
       }
       setGuideEditorOpen(false)
       setSimpleEditorOpen(false)
@@ -457,12 +553,14 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   const handleToggleLike = useCallback(async () => {
     if (!detail || liking) return
+    const targetPostId = detail.postId
+    const targetBoard = detail.board ?? 'guide'
     const sessionGen = getSessionGeneration()
     setLiking(true)
     try {
-      const res = await setGuidePostLike(detail.postId, !detail.likedByMe)
+      const res = await setGuidePostLike(targetPostId, !detail.likedByMe)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      setDetail(prev => (prev && prev.postId === res.postId
+      setDetail(prev => (prev?.postId === targetPostId
         ? { ...prev, likedByMe: res.liked, likeCount: res.likeCount, hotScore: res.hotScore }
         : prev))
       setItems(prev => prev.map(p => (p.postId === res.postId
@@ -470,7 +568,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         : p)))
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(targetBoard), 'social.guide.actionFailed', t))
     } finally {
       if (mountedRef.current) setLiking(false)
     }
@@ -478,13 +576,15 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   const handleConfirmUnlock = useCallback(async () => {
     if (!detail || unlocking) return
+    const targetPostId = detail.postId
+    const targetPrice = detail.unlockPrice
     const sessionGen = getSessionGeneration()
     setUnlocking(true)
     try {
-      const unlocked = await unlockGuidePost(detail.postId, detail.unlockPrice)
+      const unlocked = await unlockGuidePost(targetPostId, targetPrice)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setUnlockConfirmOpen(false)
-      setDetail(unlocked)
+      setDetail(prev => (prev?.postId === targetPostId ? unlocked : prev))
       setItems(prev => prev.map(p => (p.postId === unlocked.postId
         ? {
             ...p,
@@ -555,20 +655,26 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   const handleConfirmDelete = useCallback(async () => {
     if (!detail || deleting) return
+    const targetPostId = detail.postId
+    const targetBoard = detail.board ?? 'guide'
     const sessionGen = getSessionGeneration()
     setDeleting(true)
     try {
-      await deleteGuidePost(detail.postId)
+      await deleteGuidePost(targetPostId)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setDeleteConfirmOpen(false)
-      setSelectedPostId(null)
-      setDetail(null)
+      setSelectedPostId(prev => (prev === targetPostId ? null : prev))
+      setDetail(prev => (prev?.postId === targetPostId ? null : prev))
+      setItems(prev => prev.filter(p => p.postId !== targetPostId))
+      setTotalCount(prev => Math.max(0, prev - 1))
       setRefreshTick(n => n + 1)
-      useGameStore.getState().setNotice(t('social.guide.noticeDeleted'))
+      useGameStore.getState().setNotice(
+        targetBoard === 'guide' ? t('social.guide.noticeDeleted') : t('social.forum.noticePostDeleted'),
+      )
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setDeleteConfirmOpen(false)
-      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(targetBoard), 'social.guide.actionFailed', t))
     } finally {
       if (mountedRef.current) setDeleting(false)
     }
@@ -583,26 +689,28 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       useGameStore.getState().setNotice(t('social.forum.commentErrorLength', { max: MAX_COMMENT_RUNES }))
       return
     }
+    const targetPostId = detail.postId
+    const targetBoard = detail.board ?? 'guide'
     const sessionGen = getSessionGeneration()
     setCommentSubmitting(true)
     try {
-      const created = await createForumComment(detail.postId, trimmed)
+      const created = await createForumComment(targetPostId, trimmed)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setCommentInput('')
-      setDetail(prev => (prev && prev.postId === detail.postId
+      setDetail(prev => (prev?.postId === targetPostId
         ? {
             ...prev,
             commentCount: (prev.commentCount ?? 0) + 1,
             comments: [...(prev.comments ?? []), created],
           }
         : prev))
-      setItems(prev => prev.map(p => (p.postId === detail.postId
+      setItems(prev => prev.map(p => (p.postId === targetPostId
         ? { ...p, commentCount: (p.commentCount ?? 0) + 1 }
         : p)))
       useGameStore.getState().setNotice(t('social.forum.commentPostedNotice'))
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(targetBoard), 'social.guide.actionFailed', t))
     } finally {
       if (mountedRef.current) setCommentSubmitting(false)
     }
@@ -610,25 +718,27 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   const handleDeleteComment = useCallback(async (commentId: string) => {
     if (!detail || deletingCommentId) return
+    const targetPostId = detail.postId
+    const targetBoard = detail.board ?? 'guide'
     const sessionGen = getSessionGeneration()
     setDeletingCommentId(commentId)
     try {
-      await deleteForumComment(detail.postId, commentId)
+      await deleteForumComment(targetPostId, commentId)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      setDetail(prev => (prev && prev.postId === detail.postId
+      setDetail(prev => (prev?.postId === targetPostId
         ? {
             ...prev,
             commentCount: Math.max(0, (prev.commentCount ?? 1) - 1),
             comments: (prev.comments ?? []).filter(c => c.commentId !== commentId),
           }
         : prev))
-      setItems(prev => prev.map(p => (p.postId === detail.postId
+      setItems(prev => prev.map(p => (p.postId === targetPostId
         ? { ...p, commentCount: Math.max(0, (p.commentCount ?? 1) - 1) }
         : p)))
       useGameStore.getState().setNotice(t('social.forum.commentDeletedNotice'))
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(targetBoard), 'social.guide.actionFailed', t))
     } finally {
       if (mountedRef.current) setDeletingCommentId(null)
     }
@@ -645,14 +755,16 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       useGameStore.getState().setNotice(t('social.forum.insufficientTradableMerit'))
       return
     }
+    const targetPostId = detail.postId
+    const targetCommentId = acceptTarget.commentId
     const sessionGen = getSessionGeneration()
     setAccepting(true)
     try {
-      const res = await acceptQuestionComment(detail.postId, acceptTarget.commentId, parsedTip)
+      const res = await acceptQuestionComment(targetPostId, targetCommentId, parsedTip)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setAcceptTarget(null)
       setAcceptTipInput('0')
-      setDetail(res.detail)
+      setDetail(prev => (prev?.postId === targetPostId ? res.detail : prev))
       if (res.detail.forumSummary) {
         useForumStore.getState().applySummary(res.detail.forumSummary)
       }
@@ -666,7 +778,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       useGameStore.getState().setNotice(msg)
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap('question'), 'social.guide.actionFailed', t))
     } finally {
       if (mountedRef.current) setAccepting(false)
     }
@@ -683,14 +795,16 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       useGameStore.getState().setNotice(t('social.forum.insufficientTradableMerit'))
       return
     }
+    const targetPostId = detail.postId
+    const targetCommentId = meritTipTarget.commentId
     const sessionGen = getSessionGeneration()
     setTippingMerit(true)
     try {
-      const res = await tipForumCommentMerit(detail.postId, meritTipTarget.commentId, parsed)
+      const res = await tipForumCommentMerit(targetPostId, targetCommentId, parsed)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setMeritTipTarget(null)
       setMeritTipInput('10')
-      setDetail(prev => (prev && prev.postId === detail.postId
+      setDetail(prev => (prev?.postId === targetPostId
         ? {
             ...prev,
             totalMeritTipped: res.postTotalMeritTipped,
@@ -699,13 +813,16 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
               : c)),
           }
         : prev))
+      setItems(prev => prev.map(p => (p.postId === targetPostId
+        ? { ...p, totalMeritTipped: res.postTotalMeritTipped }
+        : p)))
       useGameStore.getState().setNotice(t('social.forum.noticeMeritTipped', {
         amount: formatNumber(res.paidMerit),
         net: formatNumber(res.recipientReceivedMerit),
       }))
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap('question'), 'social.guide.actionFailed', t))
     } finally {
       if (mountedRef.current) setTippingMerit(false)
     }
@@ -713,18 +830,20 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   const handleToggleTradeClosed = useCallback(async () => {
     if (!detail || togglingTrade) return
+    const targetPostId = detail.postId
     const nextClosed = (detail.status ?? 'open') !== 'closed'
     const sessionGen = getSessionGeneration()
     setTogglingTrade(true)
     try {
-      const updated = await setTradePostStatus(detail.postId, nextClosed)
+      const updated = await setTradePostStatus(targetPostId, nextClosed)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      setDetail(updated)
+      setDetail(prev => (prev?.postId === targetPostId ? updated : prev))
+      setItems(prev => prev.map(p => (p.postId === targetPostId ? { ...p, status: updated.status } : p)))
       setRefreshTick(n => n + 1)
       useGameStore.getState().setNotice(nextClosed ? t('social.forum.noticeTradeClosed') : t('social.forum.noticeTradeReopened'))
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap('trade'), 'social.guide.actionFailed', t))
     } finally {
       if (mountedRef.current) setTogglingTrade(false)
     }
@@ -963,7 +1082,11 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
           )}
 
           {loading ? (
-            <div className="party-card"><p className="party-card-desc">{t('social.guide.loading')}</p></div>
+            <div className="party-card">
+              <p className="party-card-desc">
+                {board === 'guide' ? t('social.guide.loading') : t('social.forum.loading')}
+              </p>
+            </div>
           ) : loadError ? (
             <div className="party-card">
               <p className="party-card-desc">{loadError}</p>
@@ -980,17 +1103,36 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
               </p>
             </div>
           ) : (
-            <div className="guide-list">
-              {items.map(item => (
-                <GuidePostCard
-                  isSelfAuthor={selfPlayerId !== null && item.authorId === selfPlayerId}
-                  item={item}
-                  key={item.postId}
-                  onInspectAuthor={requestPlayerCard}
-                  onOpenDetail={setSelectedPostId}
-                />
-              ))}
-            </div>
+            <>
+              <div className="guide-list">
+                {items.map(item => (
+                  <GuidePostCard
+                    isSelfAuthor={selfPlayerId !== null && item.authorId === selfPlayerId}
+                    item={item}
+                    key={item.postId}
+                    onInspectAuthor={requestPlayerCard}
+                    onOpenDetail={setSelectedPostId}
+                  />
+                ))}
+              </div>
+              {items.length < totalCount && (
+                <div className="forum-load-more-row">
+                  <button
+                    className="inline-modify-btn forum-load-more-btn"
+                    disabled={loadingMore}
+                    onClick={() => { void handleLoadMore() }}
+                    type="button"
+                  >
+                    {loadingMore
+                      ? t('social.forum.loadingMore')
+                      : t('social.forum.loadMoreBtn', {
+                          loaded: formatNumber(items.length),
+                          total: formatNumber(totalCount),
+                        })}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </>
       ) : (
@@ -1045,10 +1187,16 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
           </div>
 
           {detailLoading ? (
-            <div className="party-card"><p className="party-card-desc">{t('social.guide.loading')}</p></div>
+            <div className="party-card">
+              <p className="party-card-desc">
+                {board === 'guide' ? t('social.guide.loading') : t('social.forum.loading')}
+              </p>
+            </div>
           ) : detailError || !detail ? (
             <div className="party-card">
-              <p className="party-card-desc">{detailError ?? t('social.guide.loadFailed')}</p>
+              <p className="party-card-desc">
+                {detailError ?? (board === 'guide' ? t('social.guide.loadFailed') : t('social.forum.loadFailed'))}
+              </p>
             </div>
           ) : (
             <article className="guide-detail-card">
@@ -1293,10 +1441,17 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                           >
                             <div className="forum-comment-head">
                               <div
-                                className="guide-author-chip"
+                                className="guide-author-chip is-interactive"
                                 onClick={() => requestPlayerCard(comment.authorId)}
+                                onKeyDown={e => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault()
+                                    requestPlayerCard(comment.authorId)
+                                  }
+                                }}
                                 role="button"
                                 tabIndex={0}
+                                title={t('social.card.openCardHint')}
                               >
                                 <span className="guide-author-avatar-box">
                                   <CharacterAvatar
@@ -1594,11 +1749,11 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       <ConfirmDialog
         confirmLabel={t('social.guide.deleteBtn')}
         danger
-        description={t('social.guide.confirmDeleteDesc')}
+        description={detailBoard === 'guide' ? t('social.guide.confirmDeleteDesc') : t('social.forum.confirmDeleteDesc')}
         onClose={() => setDeleteConfirmOpen(false)}
         onConfirm={() => { void handleConfirmDelete() }}
         open={deleteConfirmOpen}
-        title={t('social.guide.confirmDeleteTitle')}
+        title={detailBoard === 'guide' ? t('social.guide.confirmDeleteTitle') : t('social.forum.confirmDeleteTitle')}
       />
     </div>
   )

@@ -14,6 +14,9 @@ namespace Server.Clean.Social;
 /// </summary>
 public sealed partial class PostgresGuideRepository
 {
+    public const int DefaultCommentListLimit = 500;
+    public const int MaxCommentListLimit = 1000;
+
     /// <summary>读取玩家在非攻略板块（提问/Bug/交易）当前北京时间自然日与自然周累计发帖次数。</summary>
     public async ValueTask<(int TodayCount, int WeekCount)> GetGeneralQuotaUsageAsync(
         Guid playerId,
@@ -239,10 +242,10 @@ public sealed partial class PostgresGuideRepository
         return row;
     }
 
-    /// <summary>加载指定帖子的全部有效评论（已采纳答案优先置顶，其次按发布时间升序）。</summary>
+    /// <summary>加载指定帖子的有效评论（优先保留已采纳答案与最新有效回复，按采纳置顶+发布时间升序展示，杜绝长楼层截断最新评论）。</summary>
     public async ValueTask<IReadOnlyList<ForumCommentRow>> ListCommentsAsync(
         Guid postId,
-        int limit = 200,
+        int limit = DefaultCommentListLimit,
         CancellationToken ct = default)
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -257,31 +260,36 @@ public sealed partial class PostgresGuideRepository
         CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("""
-            SELECT c.comment_id,
-                   c.post_id,
-                   c.author_id,
-                   p.display_name,
-                   COALESCE(NULLIF(proj.avatar, ''), 'player') AS avatar,
-                   GREATEST(1, FLOOR(COALESCE(proj.realm_rank, 1))::integer) AS realm_level,
-                   z.prefix,
-                   c.body,
-                   c.is_accepted,
-                   c.merit_tipped_total,
-                   c.created_at
-            FROM social.forum_comments c
-            JOIN identity.players p ON p.player_id = c.author_id
-            JOIN identity.accounts a ON a.account_id = p.account_id
-            LEFT JOIN game.player_projection proj ON proj.player_id = c.author_id
-            LEFT JOIN social.zongmen_members zm ON zm.player_id = c.author_id
-            LEFT JOIN social.zongmen z ON z.zongmen_id = zm.zongmen_id AND z.disbanded_at IS NULL
-            WHERE c.post_id = $1
-              AND c.deleted_at IS NULL
-              AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
-            ORDER BY c.is_accepted DESC, c.created_at ASC, c.comment_id ASC
-            LIMIT $2
+            WITH recent AS (
+                SELECT c.comment_id,
+                       c.post_id,
+                       c.author_id,
+                       p.display_name,
+                       COALESCE(NULLIF(proj.avatar, ''), 'player') AS avatar,
+                       GREATEST(1, FLOOR(COALESCE(proj.realm_rank, 1))::integer) AS realm_level,
+                       z.prefix,
+                       c.body,
+                       c.is_accepted,
+                       c.merit_tipped_total,
+                       c.created_at
+                FROM social.forum_comments c
+                JOIN identity.players p ON p.player_id = c.author_id
+                JOIN identity.accounts a ON a.account_id = p.account_id
+                LEFT JOIN game.player_projection proj ON proj.player_id = c.author_id
+                LEFT JOIN social.zongmen_members zm ON zm.player_id = c.author_id
+                LEFT JOIN social.zongmen z ON z.zongmen_id = zm.zongmen_id AND z.disbanded_at IS NULL
+                WHERE c.post_id = $1
+                  AND c.deleted_at IS NULL
+                  AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
+                ORDER BY c.is_accepted DESC, c.created_at DESC, c.comment_id DESC
+                LIMIT $2
+            )
+            SELECT comment_id, post_id, author_id, display_name, avatar, realm_level, prefix, body, is_accepted, merit_tipped_total, created_at
+            FROM recent
+            ORDER BY is_accepted DESC, created_at ASC, comment_id ASC
             """, conn, tx);
         cmd.Parameters.Add(new NpgsqlParameter { Value = postId });
-        cmd.Parameters.Add(new NpgsqlParameter { Value = Math.Clamp(limit, 1, 500) });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = Math.Clamp(limit, 1, MaxCommentListLimit) });
 
         var list = new List<ForumCommentRow>();
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -319,11 +327,15 @@ public sealed partial class PostgresGuideRepository
         string board;
         string status;
         bool isUnlocked;
+        DateTimeOffset? lastCommentAt;
+        DateTimeOffset? authorLastReadAt;
         await using (var lockPost = new NpgsqlCommand("""
             SELECT gp.author_id,
                    gp.board,
                    gp.status,
-                   (gp.unlock_price <= 0 OR gp.author_id = $2 OR u.viewer_id IS NOT NULL) AS is_unlocked
+                   (gp.unlock_price <= 0 OR gp.author_id = $2 OR u.viewer_id IS NOT NULL) AS is_unlocked,
+                   gp.last_comment_at,
+                   gp.author_last_read_comment_at
             FROM social.guide_posts gp
             LEFT JOIN social.guide_post_unlocks u ON u.post_id = gp.post_id AND u.viewer_id = $2
             WHERE gp.post_id = $1 AND gp.deleted_at IS NULL
@@ -342,6 +354,8 @@ public sealed partial class PostgresGuideRepository
             board = reader.GetString(1);
             status = reader.GetString(2);
             isUnlocked = reader.GetBoolean(3);
+            lastCommentAt = reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4).ToUniversalTime();
+            authorLastReadAt = reader.IsDBNull(5) ? null : reader.GetFieldValue<DateTimeOffset>(5).ToUniversalTime();
         }
 
         if (board == ForumBoards.Guide && !isUnlocked)
@@ -360,6 +374,15 @@ public sealed partial class PostgresGuideRepository
             throw new GuideOperationException(GuideOperationFailure.PostLocked, "该交易帖已关闭，不能继续评论。");
         }
 
+        // 保持评论创建时间相对既有评论与帖主已读水位严格单调递增（>= +1 微秒）：
+        // 无需在新他人回复到达时抹空 author_last_read_comment_at，保证该回复后续若被删除，
+        // 重算 last_other_comment_at 后可与既有已读水位精确比较并自动熄灭红点。
+        var effectiveCommentAt = nowUtc.ToUniversalTime();
+        if (lastCommentAt is { } prevCommentAt && effectiveCommentAt <= prevCommentAt)
+            effectiveCommentAt = prevCommentAt.AddTicks(10);
+        if (authorLastReadAt is { } prevReadAt && effectiveCommentAt <= prevReadAt)
+            effectiveCommentAt = prevReadAt.AddTicks(10);
+
         await using (var ins = new NpgsqlCommand("""
             INSERT INTO social.forum_comments (comment_id, post_id, author_id, body, is_accepted, merit_tipped_total, created_at)
             VALUES ($1, $2, $3, $4, false, 0, $5)
@@ -369,7 +392,7 @@ public sealed partial class PostgresGuideRepository
             ins.Parameters.Add(new NpgsqlParameter { Value = postId });
             ins.Parameters.Add(new NpgsqlParameter { Value = authorId });
             ins.Parameters.Add(new NpgsqlParameter { Value = body });
-            ins.Parameters.Add(new NpgsqlParameter { Value = nowUtc });
+            ins.Parameters.Add(new NpgsqlParameter { Value = effectiveCommentAt });
             await ins.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
@@ -384,7 +407,6 @@ public sealed partial class PostgresGuideRepository
                 last_comment_at = $2,
                 last_other_comment_at = CASE WHEN $3 THEN $2 ELSE last_other_comment_at END,
                 author_last_read_comment_at = CASE
-                    WHEN $3 THEN NULL
                     WHEN $4 THEN GREATEST(COALESCE(author_last_read_comment_at, $2), COALESCE(last_other_comment_at, $2), $2)
                     ELSE author_last_read_comment_at
                 END
@@ -392,7 +414,7 @@ public sealed partial class PostgresGuideRepository
             """, conn, tx))
         {
             updPost.Parameters.Add(new NpgsqlParameter { Value = postId });
-            updPost.Parameters.Add(new NpgsqlParameter { Value = nowUtc });
+            updPost.Parameters.Add(new NpgsqlParameter { Value = effectiveCommentAt });
             updPost.Parameters.Add(new NpgsqlParameter { Value = isOtherReplyToOpenQuestion });
             updPost.Parameters.Add(new NpgsqlParameter { Value = isAuthorReplyToQuestion });
             await updPost.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -503,9 +525,27 @@ public sealed partial class PostgresGuideRepository
 
         await using (var recalc = new NpgsqlCommand("""
             UPDATE social.guide_posts gp
-            SET comment_count = (SELECT count(*)::integer FROM social.forum_comments c WHERE c.post_id = gp.post_id AND c.deleted_at IS NULL),
-                last_comment_at = (SELECT max(c.created_at) FROM social.forum_comments c WHERE c.post_id = gp.post_id AND c.deleted_at IS NULL),
-                last_other_comment_at = (SELECT max(c.created_at) FROM social.forum_comments c WHERE c.post_id = gp.post_id AND c.deleted_at IS NULL AND c.author_id <> gp.author_id)
+            SET comment_count = (
+                    SELECT count(*)::integer
+                    FROM social.forum_comments c
+                    JOIN identity.players p ON p.player_id = c.author_id
+                    JOIN identity.accounts a ON a.account_id = p.account_id
+                    WHERE c.post_id = gp.post_id AND c.deleted_at IS NULL AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
+                ),
+                last_comment_at = (
+                    SELECT max(c.created_at)
+                    FROM social.forum_comments c
+                    JOIN identity.players p ON p.player_id = c.author_id
+                    JOIN identity.accounts a ON a.account_id = p.account_id
+                    WHERE c.post_id = gp.post_id AND c.deleted_at IS NULL AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
+                ),
+                last_other_comment_at = (
+                    SELECT max(c.created_at)
+                    FROM social.forum_comments c
+                    JOIN identity.players p ON p.player_id = c.author_id
+                    JOIN identity.accounts a ON a.account_id = p.account_id
+                    WHERE c.post_id = gp.post_id AND c.deleted_at IS NULL AND c.author_id <> gp.author_id AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
+                )
             WHERE gp.post_id = $1
             """, conn, tx))
         {
@@ -647,7 +687,7 @@ public sealed partial class PostgresGuideRepository
                     var rewardKey = $"forum.question.reward:{postId:N}";
                     var rewardTxId = DeterministicGuid(rewardKey);
                     primaryTxId = rewardTxId;
-                    await PostgresEconomyRepository.CommitCoreAsync(
+                    var rewardCommit = await PostgresEconomyRepository.CommitCoreAsync(
                         conn,
                         tx,
                         new EconomyTransactionRequest(
@@ -660,9 +700,11 @@ public sealed partial class PostgresGuideRepository
                             Encoding.UTF8.GetBytes($"{{\"postId\":\"{postId:D}\",\"askerId\":\"{askerId:D}\",\"responderId\":\"{responderId:D}\",\"merit\":{systemGranted}}}"),
                             PersistLedger: true),
                         token).ConfigureAwait(false);
+                    if (rewardCommit.AlreadyCommitted)
+                        systemGranted = 0d;
                 }
 
-                // 2. 可选附带流通功德打赏（严格仅扣除 item.gongde，严禁动用绑定功德）。
+                // 2. 可选附带流通功德打赏（严格仅扣除 item.gongde，严禁动用绑定功德；幂等重放时不重复虚增累计打赏额）。
                 double actualTipPaid = 0d;
                 double actualTipReceived = 0d;
                 if (tipMeritAmount > 0d)
@@ -671,7 +713,7 @@ public sealed partial class PostgresGuideRepository
                     var tipTxId = DeterministicGuid(tipKey);
                     primaryTxId = tipTxId;
                     var deltas = BuildAssetTransferDeltas(TradableMeritAssetId, askerId, responderId, tipMeritAmount, tipNetAmount);
-                    await PostgresEconomyRepository.CommitCoreAsync(
+                    var tipCommit = await PostgresEconomyRepository.CommitCoreAsync(
                         conn,
                         tx,
                         new EconomyTransactionRequest(
@@ -684,8 +726,11 @@ public sealed partial class PostgresGuideRepository
                             Encoding.UTF8.GetBytes($"{{\"kind\":\"accept_tip\",\"postId\":\"{postId:D}\",\"commentId\":\"{commentId:D}\",\"paid\":{tipMeritAmount},\"net\":{tipNetAmount}}}"),
                             PersistLedger: true),
                         token).ConfigureAwait(false);
-                    actualTipPaid = tipMeritAmount;
-                    actualTipReceived = tipNetAmount;
+                    if (!tipCommit.AlreadyCommitted)
+                    {
+                        actualTipPaid = tipMeritAmount;
+                        actualTipReceived = tipNetAmount;
+                    }
                 }
 
                 await using (var updComment = new NpgsqlCommand("""
@@ -725,7 +770,7 @@ public sealed partial class PostgresGuideRepository
 
                 var row = await LoadSinglePostCoreAsync(conn, tx, postId, askerId, token).ConfigureAwait(false)
                     ?? throw new GuideOperationException(GuideOperationFailure.NotFound, "提问帖不存在。");
-                var comments = await ListCommentsCoreAsync(conn, tx, postId, 200, token).ConfigureAwait(false);
+                var comments = await ListCommentsCoreAsync(conn, tx, postId, DefaultCommentListLimit, token).ConfigureAwait(false);
                 await CommitTransactionAsync(tx, primaryTxId, token).ConfigureAwait(false);
                 return (row, comments, responderId, systemGranted, pairCooldownHit, actualTipPaid, actualTipReceived);
             }, ct).ConfigureAwait(false);

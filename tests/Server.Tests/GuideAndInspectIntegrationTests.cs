@@ -59,6 +59,40 @@ public sealed class GuideAndInspectIntegrationTests
     }
 
     [Fact]
+    public void PureRules_SanitizeForumTextAndTeleportAnchorLabel_StripsNullBytesControlCharsAndLoneSurrogates()
+    {
+        // 1. 论坛文本清洗：剥离 \0、非法控制字符与孤立 UTF-16 代理项，保留 \n、\t 与合法四字节 Emoji
+        var dirtyText = "剑道\0心得\u0007\r\n\t第一式😀" + "\uD800" + "收剑" + "\uDC00";
+        var cleaned = GuideRuntime.SanitizeForumText(dirtyText);
+        Assert.DoesNotContain('\0', cleaned);
+        Assert.DoesNotContain('\u0007', cleaned);
+        Assert.Equal("剑道心得\n\t第一式😀收剑", cleaned);
+
+        var post = GuideRuntime.ValidatePostContent("青云\0剑诀\u0001", "导\0语", "正\0文\r\n第二行", 0d);
+        Assert.Equal("青云剑诀", post.Title);
+        Assert.Equal("导语", post.Summary);
+        Assert.Equal("正文\n第二行", post.Body);
+
+        var generalBug = GuideRuntime.ValidateGeneralPostContent(ForumBoards.Bug, "采\0集异常", "步骤一\0\r\n\t步骤二", null);
+        Assert.Equal("采集异常", generalBug.Title);
+        Assert.Equal("步骤一\n\t步骤二", generalBug.Body);
+
+        var comment = GuideRuntime.ValidateCommentBody("好帖\0支持\u001F！");
+        Assert.Equal("好帖支持！", comment);
+
+        // 2. 命石传送锚点备注清洗：剥离 \0、控制字符、换行制表符与孤立代理项，并在 Rune 边界安全截断
+        var dirtyLabel = "  青云\0山门\r\n\t秘境😀" + "\uD83D" + "  ";
+        var cleanLabel = PlayerAggregate.SanitizeTeleportAnchorLabel(dirtyLabel);
+        Assert.Equal("青云山门秘境😀", cleanLabel);
+        Assert.Null(PlayerAggregate.SanitizeTeleportAnchorLabel("\0\u0007  \r\n"));
+
+        var epoch = new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.Zero);
+        var player = PlayerAggregate.Create(Domain.Common.PlayerId.New(), Domain.Common.AccountId.New(), "洗字测试", epoch, "fp");
+        var anchor = player.SetTeleportAnchor(0, "node.yunxi-village", epoch, 1, "云溪\0客栈\u0003");
+        Assert.Equal("云溪客栈", anchor.Label);
+    }
+
+    [Fact]
     [Trait("Category", "PostgresIntegration")]
     public async Task GuideLifecycle_EnforcesTop50PersonalRank_DailyLimit_Paywall_Tipping_AndDualSorting()
     {
@@ -597,6 +631,57 @@ public sealed class GuideAndInspectIntegrationTests
         clock.AdvanceTo(new DateTimeOffset(2026, 12, 14, 2, 0, 0, TimeSpan.Zero));
         var nextWeekPost = await runtime.CreateAsync(askerA, new CreateGuidePostRequest("", null, "下周一额度刷新成功", 0d, ForumBoards.Question));
         Assert.Equal(ForumBoards.Question, nextWeekPost.Board);
+
+        // 5. 第22轮安全加固回归：
+        // (a) 非攻略板块（question / bug / trade）严禁灵石付费解锁或灵石打赏，防止绕过个人榜 Top 50 定向倒金
+        foreach (var nonGuidePostId in new[] { Guid.Parse(nextWeekPost.PostId), Guid.Parse(bug.PostId), Guid.Parse(trade.PostId) })
+        {
+            var unlockNonGuideEx = await Assert.ThrowsAsync<GuideOperationException>(async () =>
+                await runtime.UnlockAsync(responderB, nonGuidePostId, new UnlockGuidePostRequest($"illegal-unlock-{nonGuidePostId:N}", 0d)));
+            Assert.Equal(GuideOperationFailure.InvalidArgument, unlockNonGuideEx.Failure);
+
+            var tipNonGuideEx = await Assert.ThrowsAsync<GuideOperationException>(async () =>
+                await runtime.TipAsync(responderB, nonGuidePostId, new TipGuidePostRequest($"illegal-tip-{nonGuidePostId:N}", 10d)));
+            Assert.Equal(GuideOperationFailure.InvalidArgument, tipNonGuideEx.Failure);
+        }
+
+        // (b) 含 \0 空字节与控制字符的发帖/评论可安全落入 PostgreSQL UTF-8（不抛 22021），
+        //     且删评后未读红点与评论计数精确重算（不会因新回复抹空 author_last_read_comment_at 而永久卡亮）
+        var qRedDot = await runtime.CreateAsync(askerC, new CreateGuidePostRequest("红点\0测试", null, "删评后\0红点应当准确熄灭", 0d, ForumBoards.Question));
+        var qRedDotId = Guid.Parse(qRedDot.PostId);
+        var firstReply = await runtime.CreateCommentAsync(responderB, qRedDotId, new CreateForumCommentRequest("第一条\0回复"));
+        Assert.DoesNotContain('\0', firstReply.Body);
+        Assert.Equal(1, (await runtime.GetForumSummaryAsync(askerC)).UnreadQuestionCount);
+
+        // C 阅读详情将 author_last_read_comment_at 推进至 firstReply 之后，红点归 0
+        await runtime.GetDetailAsync(askerC, qRedDotId);
+        Assert.Equal(0, (await runtime.GetForumSummaryAsync(askerC)).UnreadQuestionCount);
+
+        // B 再发第二条新回复（即使在同毫秒时钟下也单调推进 +1µs）-> C 红点再次亮为 1
+        var secondReply = await runtime.CreateCommentAsync(responderB, qRedDotId, new CreateForumCommentRequest("第二条待撤回回复"));
+        Assert.Equal(1, (await runtime.GetForumSummaryAsync(askerC)).UnreadQuestionCount);
+
+        // B 自删第二条新回复 -> 因 author_last_read_comment_at 未被置空且 >= firstReply.CreatedAt，C 红点必须精准退回 0！
+        await runtime.DeleteCommentAsync(responderB, qRedDotId, Guid.Parse(secondReply.CommentId));
+        var afterDeleteDetail = await runtime.GetDetailAsync(responderB, qRedDotId);
+        Assert.Equal(1, afterDeleteDetail.CommentCount);
+        Assert.Equal(0, (await runtime.GetForumSummaryAsync(askerC)).UnreadQuestionCount);
+
+        // (c) 评论分页/上限保护：已采纳回复置顶保留 + 最新有效回复不被旧 ASC LIMIT 截断
+        var qMany = await runtime.CreateAsync(askerC, new CreateGuidePostRequest("", null, "大量评论置顶与最新保留测试", 0d, ForumBoards.Question));
+        var qManyId = Guid.Parse(qMany.PostId);
+        var earlyAccepted = await runtime.CreateCommentAsync(responderB, qManyId, new CreateForumCommentRequest("最早的标准答案"));
+        for (var i = 0; i < 6; i++)
+        {
+            clock.AdvanceTo(clock.UtcNow.AddSeconds(1));
+            await runtime.CreateCommentAsync(responderB, qManyId, new CreateForumCommentRequest($"后续补充 #{i + 1}"));
+        }
+        await runtime.AcceptQuestionCommentAsync(askerC, qManyId, new AcceptQuestionCommentRequest(earlyAccepted.CommentId, "accept-many-limit", 0d));
+        var limitedComments = await guideRepo.ListCommentsAsync(qManyId, limit: 3);
+        Assert.Equal(3, limitedComments.Count);
+        Assert.Equal(Guid.Parse(earlyAccepted.CommentId), limitedComments[0].CommentId);
+        Assert.Equal("后续补充 #5", limitedComments[1].Body);
+        Assert.Equal("后续补充 #6", limitedComments[2].Body);
     }
 
     private sealed class NullPlayerRuntime : IPlayerRuntime

@@ -196,7 +196,7 @@ public sealed class GuideRuntime(
             ?? throw new GuideOperationException(GuideOperationFailure.NotFound, "该帖子不存在或已删除。");
 
         IReadOnlyList<ForumCommentRow> commentRows = row.IsUnlockedByViewer
-            ? await repository.ListCommentsAsync(postId, 200, ct).ConfigureAwait(false)
+            ? await repository.ListCommentsAsync(postId, PostgresGuideRepository.DefaultCommentListLimit, ct).ConfigureAwait(false)
             : [];
 
         ForumSummaryDto? summary = null;
@@ -279,7 +279,7 @@ public sealed class GuideRuntime(
             row = await repository.UpdateForumPostAsync(postId, authorId, title, string.Empty, body, 0d, tradeSide, _clock.UtcNow, ct).ConfigureAwait(false);
         }
 
-        var comments = await repository.ListCommentsAsync(postId, 200, ct).ConfigureAwait(false);
+        var comments = await repository.ListCommentsAsync(postId, PostgresGuideRepository.DefaultCommentListLimit, ct).ConfigureAwait(false);
         return await MapDetailDtoAsync(row, comments, null, ct).ConfigureAwait(false);
     }
 
@@ -415,7 +415,7 @@ public sealed class GuideRuntime(
             throw new GuideOperationException(GuideOperationFailure.BotRestricted, "系统或机器人账号禁止操作交易帖。");
 
         var row = await repository.SetTradePostStatusAsync(postId, authorId, closed, _clock.UtcNow, ct).ConfigureAwait(false);
-        var comments = await repository.ListCommentsAsync(postId, 200, ct).ConfigureAwait(false);
+        var comments = await repository.ListCommentsAsync(postId, PostgresGuideRepository.DefaultCommentListLimit, ct).ConfigureAwait(false);
         return await MapDetailDtoAsync(row, comments, null, ct).ConfigureAwait(false);
     }
 
@@ -489,7 +489,7 @@ public sealed class GuideRuntime(
             await ReloadOnlineWalletsAsync(viewerId, authorId).ConfigureAwait(false);
         }
         var comments = row.IsUnlockedByViewer
-            ? await repository.ListCommentsAsync(postId, 200, ct).ConfigureAwait(false)
+            ? await repository.ListCommentsAsync(postId, PostgresGuideRepository.DefaultCommentListLimit, ct).ConfigureAwait(false)
             : [];
         return await MapDetailDtoAsync(row, comments, null, ct).ConfigureAwait(false);
     }
@@ -843,6 +843,41 @@ public sealed class GuideRuntime(
         return input;
     }
 
-    private static string NormalizeLineEndings(string? input)
-        => string.IsNullOrEmpty(input) ? string.Empty : input.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+    /// <summary>
+    /// 统一换行符并剥离 NUL（\0）等非法控制字符与孤立代理项，保留多行排版所需的 \n 与 \t，
+    /// 防止畸形输入在写入 PostgreSQL UTF-8 列时抛出 22021 编码异常。
+    /// </summary>
+    public static string SanitizeForumText(string? input)
+    {
+        if (string.IsNullOrEmpty(input)) return string.Empty;
+        var normalized = input.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var hasIllegal = false;
+        foreach (var ch in normalized)
+        {
+            if ((char.IsControl(ch) && ch is not ('\n' or '\t')) || char.IsSurrogate(ch))
+            {
+                hasIllegal = true;
+                break;
+            }
+        }
+        if (!hasIllegal) return normalized;
+
+        var sb = new System.Text.StringBuilder(normalized.Length);
+        for (var i = 0; i < normalized.Length; i++)
+        {
+            var ch = normalized[i];
+            if (char.IsHighSurrogate(ch) && i + 1 < normalized.Length && char.IsLowSurrogate(normalized[i + 1]))
+            {
+                sb.Append(ch);
+                sb.Append(normalized[++i]);
+                continue;
+            }
+            if (char.IsSurrogate(ch)) continue;
+            if (char.IsControl(ch) && ch is not ('\n' or '\t')) continue;
+            sb.Append(ch);
+        }
+        return sb.ToString();
+    }
+
+    private static string NormalizeLineEndings(string? input) => SanitizeForumText(input);
 }

@@ -670,7 +670,7 @@ public sealed partial class PostgresGuideRepository(
         await using (var preConn = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false))
         {
             await using var preCmd = new NpgsqlCommand("""
-                SELECT gp.author_id, gp.unlock_price, (u.viewer_id IS NOT NULL) AS already_unlocked
+                SELECT gp.author_id, gp.unlock_price, (u.viewer_id IS NOT NULL) AS already_unlocked, gp.board
                 FROM social.guide_posts gp
                 JOIN identity.players p ON p.player_id = gp.author_id
                 JOIN identity.accounts a ON a.account_id = p.account_id
@@ -686,6 +686,9 @@ public sealed partial class PostgresGuideRepository(
             authorId = reader.GetGuid(0);
             currentPrice = reader.GetDouble(1);
             var alreadyUnlocked = reader.GetBoolean(2);
+            var board = reader.GetString(3);
+            if (board != ForumBoards.Guide)
+                throw new GuideOperationException(GuideOperationFailure.InvalidArgument, "仅攻略板块帖子支持付费解锁。");
             if (authorId == viewerId || currentPrice <= 0d || alreadyUnlocked)
             {
                 await reader.CloseAsync().ConfigureAwait(false);
@@ -713,7 +716,7 @@ public sealed partial class PostgresGuideRepository(
                 await using (var lockPost = new NpgsqlCommand("""
                     SELECT unlock_price
                     FROM social.guide_posts
-                    WHERE post_id = $1 AND author_id = $2 AND deleted_at IS NULL
+                    WHERE post_id = $1 AND author_id = $2 AND board = 'guide' AND deleted_at IS NULL
                     FOR UPDATE
                     """, conn, tx))
                 {
@@ -836,7 +839,8 @@ public sealed partial class PostgresGuideRepository(
         {
             await using var preCmd = new NpgsqlCommand("""
                 SELECT gp.author_id,
-                       (gp.unlock_price <= 0 OR gp.author_id = $2 OR u.viewer_id IS NOT NULL) AS is_unlocked
+                       (gp.unlock_price <= 0 OR gp.author_id = $2 OR u.viewer_id IS NOT NULL) AS is_unlocked,
+                       gp.board
                 FROM social.guide_posts gp
                 JOIN identity.players p ON p.player_id = gp.author_id
                 JOIN identity.accounts a ON a.account_id = p.account_id
@@ -851,6 +855,9 @@ public sealed partial class PostgresGuideRepository(
                 throw new GuideOperationException(GuideOperationFailure.NotFound, "该攻略不存在或已删除。");
             authorId = reader.GetGuid(0);
             var isUnlocked = reader.GetBoolean(1);
+            var board = reader.GetString(2);
+            if (board != ForumBoards.Guide)
+                throw new GuideOperationException(GuideOperationFailure.InvalidArgument, "仅攻略板块帖子支持灵石打赏。");
             if (authorId == tipperId)
                 throw new GuideOperationException(GuideOperationFailure.Forbidden, "不能打赏自己发布的攻略。");
             if (!isUnlocked)
@@ -873,7 +880,7 @@ public sealed partial class PostgresGuideRepository(
             return await ExecuteSerializableAsync(async (conn, tx, token) =>
             {
                 await using (var lockPost = new NpgsqlCommand("""
-                    SELECT 1 FROM social.guide_posts WHERE post_id = $1 AND author_id = $2 AND deleted_at IS NULL FOR UPDATE
+                    SELECT 1 FROM social.guide_posts WHERE post_id = $1 AND author_id = $2 AND board = 'guide' AND deleted_at IS NULL FOR UPDATE
                     """, conn, tx))
                 {
                     lockPost.Parameters.Add(new NpgsqlParameter { Value = postId });
