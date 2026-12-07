@@ -1,6 +1,6 @@
 import React from 'react'
 import { getT, type TFunction } from '../i18n'
-import { resolveAssetName, resolveLocalizedEntityName } from './entityNames'
+import { localeListSep, resolveAssetName, resolveLocalizedEntityName } from './entityNames'
 import { useGameStore } from './gameStore'
 import { resolveActionLevel } from './ids'
 import type {
@@ -10,10 +10,31 @@ import type {
   CombatEquipmentDefinition,
   DungeonDefinition,
   ItemDefinition,
+  WorldMapDefinition,
 } from './types'
 import { getDungeonDifficultyMeta } from './dungeonRules'
 import type { FloatingAsideCard } from '../components/FloatingPopover'
 import { ItemIcon } from '../components/ItemIcon'
+
+/**
+ * 物品来源所在大世界地点摘要
+ */
+export interface ItemSourceLocation {
+  nodeId: string
+  nodeName: string
+  mapId: string
+  mapName: string
+}
+
+interface InternalSourceLocation extends ItemSourceLocation {
+  hidden?: boolean
+  requiredConsciousness?: number
+}
+
+const EMPTY_MAPS: readonly WorldMapDefinition[] = []
+const EMPTY_DUNGEONS: readonly DungeonDefinition[] = []
+const EMPTY_ITEMS: readonly ItemDefinition[] = []
+const EMPTY_EQUIPMENT: readonly CombatEquipmentDefinition[] = []
 
 /**
  * 物品来源大类
@@ -31,6 +52,8 @@ export interface ItemDungeonSource {
   maxQuantity: number
   dropChance: number
   minDifficulty: number
+  /** 该追忆副本所在的地图节点列表（经当前神识感知过滤） */
+  locations?: ItemSourceLocation[]
 }
 
 /**
@@ -46,6 +69,8 @@ export interface ItemMonsterSource {
   dropChance: number
   minQuantity: number
   maxQuantity: number
+  /** 该妖兽出没的地图节点列表（经当前神识感知过滤） */
+  locations?: ItemSourceLocation[]
 }
 
 /**
@@ -62,6 +87,8 @@ export interface ItemActionSource {
   inputs?: ReadonlyArray<{ itemId: string; amount: number }>
   /** 单次执行基础耗时（秒） */
   durationSeconds?: number
+  /** 该行动可执行的地图节点列表（经当前神识感知过滤） */
+  locations?: ItemSourceLocation[]
 }
 
 /**
@@ -160,38 +187,60 @@ let cachedActionsRef: readonly ActionDefinition[] | null = null
 let cachedDungeonsRef: readonly DungeonDefinition[] | null = null
 let cachedItemsRef: readonly ItemDefinition[] | null = null
 let cachedEquipmentRef: readonly CombatEquipmentDefinition[] | null = null
+let cachedMapsRef: readonly WorldMapDefinition[] | null = null
 let cachedT: TFunction | null = null
 
 let monsterDropsIndex: Map<string, ItemMonsterSource[]> = new Map()
 let dungeonLootIndex: Map<string, ItemDungeonSource[]> = new Map()
 let craftingYieldsIndex: Map<string, ItemActionSource[]> = new Map()
 let gatheringYieldsIndex: Map<string, ItemActionSource[]> = new Map()
+let actionLocationsIndex: Map<string, InternalSourceLocation[]> = new Map()
+let monsterLocationsIndex: Map<string, InternalSourceLocation[]> = new Map()
+let dungeonLocationsIndex: Map<string, InternalSourceLocation[]> = new Map()
 
 /**
- * 从 encounters 和 maps 中抽取所有唯一怪兽定义
+ * 从 encounters 和 maps 中抽取所有唯一怪兽定义，并顺带建立 encounterId -> enemyIds 索引
  */
-function extractAllMonsters(encounters: readonly CombatEncounterDefinition[]): Array<{
-  monster: CombatantDefinition
-  encounterName: string
-}> {
+function extractAllMonsters(
+  encounters: readonly CombatEncounterDefinition[],
+  maps: readonly WorldMapDefinition[] = EMPTY_MAPS,
+): {
+  monsters: Array<{ monster: CombatantDefinition; encounterName: string }>
+  encounterEnemyIds: Map<string, string[]>
+} {
   const result: Array<{ monster: CombatantDefinition; encounterName: string }> = []
   const seenIds = new Set<string>()
+  const encounterEnemyIds = new Map<string, string[]>()
+
+  const pushEnemyForEncounter = (encId: string, enemyId: string) => {
+    const list = encounterEnemyIds.get(encId) ?? []
+    if (!list.includes(enemyId)) {
+      list.push(enemyId)
+      encounterEnemyIds.set(encId, list)
+    }
+  }
 
   for (const encounter of encounters) {
     const encName = encounter.name || encounter.encounterId
 
     // 1. 主敌
-    if (encounter.enemy && !seenIds.has(encounter.enemy.enemyId)) {
-      seenIds.add(encounter.enemy.enemyId)
-      result.push({ monster: encounter.enemy, encounterName: encName })
+    if (encounter.enemy) {
+      pushEnemyForEncounter(encounter.encounterId, encounter.enemy.enemyId)
+      if (!seenIds.has(encounter.enemy.enemyId)) {
+        seenIds.add(encounter.enemy.enemyId)
+        result.push({ monster: encounter.enemy, encounterName: encName })
+      }
     }
 
     // 2. 随机刷怪候选池
     if (Array.isArray(encounter.randomSpawns)) {
       for (const spawn of encounter.randomSpawns) {
-        if (spawn.enemy && !seenIds.has(spawn.enemy.enemyId)) {
-          seenIds.add(spawn.enemy.enemyId)
-          result.push({ monster: spawn.enemy, encounterName: encName })
+        if (spawn.enemy) {
+          pushEnemyForEncounter(encounter.encounterId, spawn.enemy.enemyId)
+          if (!seenIds.has(spawn.enemy.enemyId)) {
+            seenIds.add(spawn.enemy.enemyId)
+            result.push({ monster: spawn.enemy, encounterName: encName })
+          }
         }
       }
     }
@@ -199,9 +248,12 @@ function extractAllMonsters(encounters: readonly CombatEncounterDefinition[]): A
     // 3. 精英波次
     if (Array.isArray(encounter.eliteEnemies)) {
       for (const elite of encounter.eliteEnemies) {
-        if (elite && !seenIds.has(elite.enemyId)) {
-          seenIds.add(elite.enemyId)
-          result.push({ monster: elite, encounterName: encName })
+        if (elite) {
+          pushEnemyForEncounter(encounter.encounterId, elite.enemyId)
+          if (!seenIds.has(elite.enemyId)) {
+            seenIds.add(elite.enemyId)
+            result.push({ monster: elite, encounterName: encName })
+          }
         }
       }
     }
@@ -209,30 +261,50 @@ function extractAllMonsters(encounters: readonly CombatEncounterDefinition[]): A
     // 4. Boss 波次
     if (Array.isArray(encounter.bossEnemies)) {
       for (const boss of encounter.bossEnemies) {
-        if (boss && !seenIds.has(boss.enemyId)) {
-          seenIds.add(boss.enemyId)
-          result.push({ monster: boss, encounterName: encName })
+        if (boss) {
+          pushEnemyForEncounter(encounter.encounterId, boss.enemyId)
+          if (!seenIds.has(boss.enemyId)) {
+            seenIds.add(boss.enemyId)
+            result.push({ monster: boss, encounterName: encName })
+          }
         }
       }
     }
   }
 
-  return result
+  // 兜底补充只配置在地图节点内、未在 encounters 顶层出现的妖兽
+  for (const mapDef of maps) {
+    for (const node of mapDef.nodes ?? []) {
+      const nodeLabel = node.name || node.nodeId
+      for (const list of [node.monsters, node.eliteEnemies, node.bossEnemies]) {
+        for (const enemy of list ?? []) {
+          if (enemy?.enemyId && !seenIds.has(enemy.enemyId)) {
+            seenIds.add(enemy.enemyId)
+            result.push({ monster: enemy, encounterName: nodeLabel })
+          }
+        }
+      }
+    }
+  }
+
+  return { monsters: result, encounterEnemyIds }
 }
 
 /**
- * 重建怪物掉落与行动配方倒排索引
+ * 重建怪物掉落、行动配方与大世界地点倒排索引
  */
 function rebuildIndexIfNeeded(
   encounters: readonly CombatEncounterDefinition[],
   actions: readonly ActionDefinition[],
-  dungeons: readonly DungeonDefinition[] = [],
-  items: readonly ItemDefinition[] = [],
-  equipment: readonly CombatEquipmentDefinition[] = []
+  dungeons: readonly DungeonDefinition[] = EMPTY_DUNGEONS,
+  items: readonly ItemDefinition[] = EMPTY_ITEMS,
+  equipment: readonly CombatEquipmentDefinition[] = EMPTY_EQUIPMENT,
+  maps: readonly WorldMapDefinition[] = EMPTY_MAPS,
 ): void {
-  const safeDungeons = Array.isArray(dungeons) ? dungeons : []
-  const safeItems = Array.isArray(items) ? items : []
-  const safeEquipment = Array.isArray(equipment) ? equipment : []
+  const safeDungeons = Array.isArray(dungeons) ? dungeons : EMPTY_DUNGEONS
+  const safeItems = Array.isArray(items) ? items : EMPTY_ITEMS
+  const safeEquipment = Array.isArray(equipment) ? equipment : EMPTY_EQUIPMENT
+  const safeMaps = Array.isArray(maps) ? maps : EMPTY_MAPS
   const currentT = getT()
   if (
     encounters === cachedEncountersRef
@@ -240,6 +312,7 @@ function rebuildIndexIfNeeded(
     && safeDungeons === cachedDungeonsRef
     && safeItems === cachedItemsRef
     && safeEquipment === cachedEquipmentRef
+    && safeMaps === cachedMapsRef
     && currentT === cachedT
   ) {
     return
@@ -249,9 +322,25 @@ function rebuildIndexIfNeeded(
   const nextDungeonMap = new Map<string, ItemDungeonSource[]>()
   const nextCraftingMap = new Map<string, ItemActionSource[]>()
   const nextGatheringMap = new Map<string, ItemActionSource[]>()
+  const nextActionLocations = new Map<string, InternalSourceLocation[]>()
+  const nextMonsterLocations = new Map<string, InternalSourceLocation[]>()
+  const nextDungeonLocations = new Map<string, InternalSourceLocation[]>()
 
-  // 1. 扫描怪物掉落
-  const monsterList = extractAllMonsters(encounters)
+  const appendUniqueLocation = (
+    map: Map<string, InternalSourceLocation[]>,
+    key: string,
+    loc: InternalSourceLocation,
+  ) => {
+    if (!key) return
+    const list = map.get(key) ?? []
+    if (!list.some(item => item.nodeId === loc.nodeId)) {
+      list.push(loc)
+      map.set(key, list)
+    }
+  }
+
+  // 1. 扫描怪物掉落与遇敌映射
+  const { monsters: monsterList, encounterEnemyIds } = extractAllMonsters(encounters, safeMaps)
   for (const { monster, encounterName } of monsterList) {
     if (!Array.isArray(monster.drops)) continue
 
@@ -361,15 +450,52 @@ function rebuildIndexIfNeeded(
     }
   }
 
+  // 4. 扫描大世界地图节点，建立行动 / 妖兽 / 追忆副本 -> 节点地点索引
+  for (const mapDef of safeMaps) {
+    const mapName = resolveLocalizedEntityName(currentT, 'location', mapDef.mapId, mapDef.name)
+    for (const node of mapDef.nodes ?? []) {
+      const nodeName = resolveLocalizedEntityName(currentT, 'location', node.nodeId, node.name)
+      const loc: InternalSourceLocation = {
+        nodeId: node.nodeId,
+        nodeName,
+        mapId: mapDef.mapId,
+        mapName,
+        hidden: node.hidden,
+        requiredConsciousness: node.requirements?.consciousness,
+      }
+
+      for (const actionId of node.availableActionIds ?? []) {
+        appendUniqueLocation(nextActionLocations, actionId, loc)
+      }
+      for (const dungeonId of node.dungeonIds ?? []) {
+        appendUniqueLocation(nextDungeonLocations, dungeonId, loc)
+      }
+      for (const list of [node.monsters, node.eliteEnemies, node.bossEnemies]) {
+        for (const m of list ?? []) {
+          if (m?.enemyId) appendUniqueLocation(nextMonsterLocations, m.enemyId, loc)
+        }
+      }
+      for (const encId of node.encounterIds ?? []) {
+        for (const enemyId of encounterEnemyIds.get(encId) ?? []) {
+          appendUniqueLocation(nextMonsterLocations, enemyId, loc)
+        }
+      }
+    }
+  }
+
   monsterDropsIndex = nextMonsterMap
   dungeonLootIndex = nextDungeonMap
   craftingYieldsIndex = nextCraftingMap
   gatheringYieldsIndex = nextGatheringMap
+  actionLocationsIndex = nextActionLocations
+  monsterLocationsIndex = nextMonsterLocations
+  dungeonLocationsIndex = nextDungeonLocations
   cachedEncountersRef = encounters
   cachedActionsRef = actions
   cachedDungeonsRef = safeDungeons
   cachedItemsRef = safeItems
   cachedEquipmentRef = safeEquipment
+  cachedMapsRef = safeMaps
   cachedT = currentT
 }
 
@@ -389,7 +515,35 @@ export function resolveItemSources(
   options?: ResolveItemSourcesOptions
 ): ItemSourcesResult {
   const store = useGameStore.getState()
-  rebuildIndexIfNeeded(store.encounters, store.actions, store.dungeons ?? [], store.items ?? [], store.equipment ?? [])
+  rebuildIndexIfNeeded(
+    store.encounters,
+    store.actions,
+    store.dungeons ?? EMPTY_DUNGEONS,
+    store.items ?? EMPTY_ITEMS,
+    store.equipment ?? EMPTY_EQUIPMENT,
+    store.maps ?? EMPTY_MAPS,
+  )
+
+  const consciousness = store.combat?.consciousnessLevel ?? 0
+  const currentWorldNodeId = store.world?.nodeId ?? null
+  const filterVisibleLocations = (list?: readonly InternalSourceLocation[]): ItemSourceLocation[] | undefined => {
+    if (!list || list.length === 0) return undefined
+    const visible: ItemSourceLocation[] = []
+    for (const loc of list) {
+      if (loc.hidden && loc.requiredConsciousness !== undefined) {
+        if (consciousness <= Number(loc.requiredConsciousness) && currentWorldNodeId !== loc.nodeId) {
+          continue
+        }
+      }
+      visible.push({
+        nodeId: loc.nodeId,
+        nodeName: loc.nodeName,
+        mapId: loc.mapId,
+        mapName: loc.mapName,
+      })
+    }
+    return visible.length > 0 ? visible : undefined
+  }
 
   const isSpiritStone =
     itemId === 'currency.spirit-stone' ||
@@ -403,9 +557,18 @@ export function resolveItemSources(
   const isMonthlyCard = itemId === 'item.monthly-card'
 
   const rawMonsters = monsterDropsIndex.get(itemId) ?? []
-  const dungeons = dungeonLootIndex.get(itemId) ?? []
+  const rawDungeons = dungeonLootIndex.get(itemId) ?? []
   const crafting = craftingYieldsIndex.get(itemId) ?? []
-  const gatherings = gatheringYieldsIndex.get(itemId) ?? []
+  const rawGatherings = gatheringYieldsIndex.get(itemId) ?? []
+
+  const dungeons = rawDungeons.map(d => {
+    const locations = filterVisibleLocations(dungeonLocationsIndex.get(d.dungeonId))
+    return locations ? { ...d, locations } : d
+  })
+  const gatherings = rawGatherings.map(g => {
+    const locations = filterVisibleLocations(actionLocationsIndex.get(g.actionId))
+    return locations ? { ...g, locations } : g
+  })
 
   // 礼包/储物袋开包反查
   const packs: ItemPackSource[] = []
@@ -491,11 +654,15 @@ export function resolveItemSources(
 
   // 常规物品怪物截断保护：悬浮副卡最多展示前 5 只核心怪，独立图鉴面板可传 unlimited 展示全量
   const totalMonstersCount = rawMonsters.length
-  const monsters = isSpiritStone || isStorageBagItem
+  const slicedMonsters = isSpiritStone || isStorageBagItem
     ? []
     : options?.unlimited
-      ? [...rawMonsters]
+      ? rawMonsters
       : rawMonsters.slice(0, 5)
+  const monsters = slicedMonsters.map(m => {
+    const locations = filterVisibleLocations(monsterLocationsIndex.get(m.enemyId))
+    return locations ? { ...m, locations } : m
+  })
 
   return {
     itemId,
@@ -566,6 +733,15 @@ export function resolveTechniqueDisplayName(
 }
 
 /**
+ * 生成紧凑地点摘要文本（用于悬浮副卡只读提示，最多列举前 2 处）
+ */
+function formatLocationsSummary(locations: readonly ItemSourceLocation[], t: TFunction): string {
+  const shown = locations.slice(0, 2).map(loc => loc.nodeName).join(localeListSep())
+  if (locations.length <= 2) return shown
+  return `${shown} ${t('game.itemSources.moreLocations', { count: locations.length })}`
+}
+
+/**
  * 渲染独立来源副气泡内容 (Aside Card Content)
  */
 function ItemSourcesAsideContent({
@@ -618,24 +794,35 @@ function ItemSourcesAsideContent({
                   : m.rank === 'elite'
                   ? 'is-elite'
                   : 'is-normal'
+              const hasLocations = Boolean(m.locations && m.locations.length > 0)
               return (
-                <div className="daohua-source-aside-row" key={`${m.enemyId}-${idx}`}>
-                  <div className="daohua-source-aside-row-left">
-                    <span className={`daohua-source-aside-name ${rankClass}`}>
-                      {m.enemyName}
-                    </span>
-                    {m.level !== undefined && (
-                      <span className="daohua-source-aside-level">Lv.{m.level}</span>
-                    )}
+                <div
+                  className={`daohua-source-aside-row${hasLocations ? ' daohua-source-aside-row--with-loc' : ''}`}
+                  key={`${m.enemyId}-${idx}`}
+                >
+                  <div className="daohua-source-aside-row-main">
+                    <div className="daohua-source-aside-row-left">
+                      <span className={`daohua-source-aside-name ${rankClass}`}>
+                        {m.enemyName}
+                      </span>
+                      {m.level !== undefined && (
+                        <span className="daohua-source-aside-level">Lv.{m.level}</span>
+                      )}
+                    </div>
+                    <div className="daohua-source-aside-row-right">
+                      <span className="daohua-source-aside-rate">
+                        {formatDropChance(m.dropChance)}
+                      </span>
+                      <span className="daohua-source-aside-amount">
+                        {formatQuantityRange(m.minQuantity, m.maxQuantity)}
+                      </span>
+                    </div>
                   </div>
-                  <div className="daohua-source-aside-row-right">
-                    <span className="daohua-source-aside-rate">
-                      {formatDropChance(m.dropChance)}
-                    </span>
-                    <span className="daohua-source-aside-amount">
-                      {formatQuantityRange(m.minQuantity, m.maxQuantity)}
-                    </span>
-                  </div>
+                  {hasLocations && m.locations && (
+                    <div className="daohua-source-aside-loc-row">
+                      {formatLocationsSummary(m.locations, t)}
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -729,18 +916,31 @@ function ItemSourcesAsideContent({
             </span>
           </div>
           <div className="daohua-source-aside-item-list">
-            {sources.gatherings.map((g, idx) => (
-              <div className="daohua-source-aside-row" key={`${g.actionId}-${idx}`}>
-                <div className="daohua-source-aside-row-left">
-                  <span className="daohua-source-aside-name">{g.actionName}</span>
+            {sources.gatherings.map((g, idx) => {
+              const hasLocations = Boolean(g.locations && g.locations.length > 0)
+              return (
+                <div
+                  className={`daohua-source-aside-row${hasLocations ? ' daohua-source-aside-row--with-loc' : ''}`}
+                  key={`${g.actionId}-${idx}`}
+                >
+                  <div className="daohua-source-aside-row-main">
+                    <div className="daohua-source-aside-row-left">
+                      <span className="daohua-source-aside-name">{g.actionName}</span>
+                    </div>
+                    <div className="daohua-source-aside-row-right">
+                      <span className="daohua-source-aside-amount">
+                        × {g.amount || 1}
+                      </span>
+                    </div>
+                  </div>
+                  {hasLocations && g.locations && (
+                    <div className="daohua-source-aside-loc-row">
+                      {formatLocationsSummary(g.locations, t)}
+                    </div>
+                  )}
                 </div>
-                <div className="daohua-source-aside-row-right">
-                  <span className="daohua-source-aside-amount">
-                    × {g.amount || 1}
-                  </span>
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       )}

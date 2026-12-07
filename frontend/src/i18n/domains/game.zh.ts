@@ -940,6 +940,7 @@ export const gameZh = {
       chanceCrit1: '1% 暴击',
       unitMonster: '只妖兽',
       moreMonsters: '...等 {count} 只妖兽亦有掉落',
+      moreLocations: '等 {count} 处',
       spiritStoneMonsterTitle: '妖兽讨伐普遍掉落',
       spiritStoneMonsterDesc: '全境出没的大多数妖兽击杀皆有掉落，等阶与境界越高产出越丰厚。',
       spiritStoneBagTitle: '破损储物袋开启',

@@ -9,6 +9,7 @@ import {
   lookupNodeIconFromMap,
   reprojectViewportOnResize,
   resolveAnchorBounds,
+  resolveViewportSyncAction,
   resolveVisibleMapIds,
   toWorldPixel,
   WORLD_UNIT_X,
@@ -366,4 +367,77 @@ test('buildNodeIconLookup & lookupNodeIconFromMap：格式优先级与宗门回�
   assert.equal(lookupNodeIconFromMap(iconMap, 'node.zongmen.9988'), '/assets/sect.webp')
   assert.equal(lookupNodeIconFromMap(iconMap, 'node.zongmen.special'), '/assets/sect-special.png')
   assert.equal(lookupNodeIconFromMap(iconMap, 'node.missing'), null)
+})
+
+test('resolveViewportSyncAction：漫游或选点导致可见区域变化时仅刷新基准，绝不重置玩家视口跳回原点', () => {
+  // 1. 首次进入（fittedKey === null）应执行初始适配
+  assert.equal(
+    resolveViewportSyncAction({
+      hasPendingFocusNode: false,
+      fittedKey: null,
+      visibleKey: 'map_a',
+      stageWidth: 1000,
+      stageHeight: 700,
+      prevStageWidth: 0,
+      prevStageHeight: 0,
+    }),
+    'initial-fit',
+  )
+
+  // 2. 玩家已漫游后，选中关口展开对侧或点选普通节点收起对侧导致 visibleKey 变化：
+  // 只允许 refresh-fit-scale-only，不能再次 initial-fit 把焦点拽回原地
+  assert.equal(
+    resolveViewportSyncAction({
+      hasPendingFocusNode: false,
+      fittedKey: 'map_a|map_b',
+      visibleKey: 'map_a',
+      stageWidth: 1000,
+      stageHeight: 700,
+      prevStageWidth: 1000,
+      prevStageHeight: 700,
+    }),
+    'refresh-fit-scale-only',
+  )
+
+  // 3. 外部跳转（图鉴/聊天）请求聚焦指定节点，无论是否已初始化均优先聚焦目标节点
+  assert.equal(
+    resolveViewportSyncAction({
+      hasPendingFocusNode: true,
+      fittedKey: 'map_a',
+      visibleKey: 'map_a',
+      stageWidth: 1000,
+      stageHeight: 700,
+      prevStageWidth: 1000,
+      prevStageHeight: 700,
+    }),
+    'focus-pending-node',
+  )
+
+  // 4. 舞台尺寸为 0（尚未布局）时等待
+  assert.equal(
+    resolveViewportSyncAction({
+      hasPendingFocusNode: true,
+      fittedKey: null,
+      visibleKey: 'map_a',
+      stageWidth: 0,
+      stageHeight: 0,
+      prevStageWidth: 0,
+      prevStageHeight: 0,
+    }),
+    'none',
+  )
+
+  // 5. 同区域下窗口尺寸变更应保持焦点做等比重投影
+  assert.equal(
+    resolveViewportSyncAction({
+      hasPendingFocusNode: false,
+      fittedKey: 'map_a',
+      visibleKey: 'map_a',
+      stageWidth: 1200,
+      stageHeight: 800,
+      prevStageWidth: 1000,
+      prevStageHeight: 700,
+    }),
+    'resize-reproject',
+  )
 })

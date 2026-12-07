@@ -2531,6 +2531,7 @@ common.itemCodex.disassembleDesc,在「技艺 → 秘法 → 分解」中拆解�
 common.itemCodex.emptySources,暂无探明的获取途径,No known sources discovered yet
 common.itemCodex.emptyUsages,暂无直接配方或系统消耗用途,No direct crafting or system usage found
 common.itemCodex.goMarket,去坊市,Market
+common.itemCodex.jumpToLocationTitle,前往大地图查看「{location}」,View "{location}" on World Map
 common.itemCodex.navAria,物品图鉴分类导航,Item Codex Sections
 common.itemCodex.recipeCount,{count} 项配方,{count} Recipes
 common.itemCodex.share,分享,Share
@@ -4668,6 +4669,7 @@ game.itemSources.gongdeFateTitle,天象异境与天道机缘,Celestial Encounter
 game.itemSources.mark,来源,Source
 game.itemSources.monthlyCardRedeemDesc,可在「坊市 → 商店」、礼包兑换码核销获取，或在坊市与其他道友流转购入。,"Obtain via Market -> Shop, gift code redemption, or player trading on the Market."
 game.itemSources.monthlyCardRedeemTitle,系统商店与礼包兑换,System Shop & Gift Code
+game.itemSources.moreLocations,等 {count} 处,and {count} locations
 game.itemSources.moreMonsters,...等 {count} 只妖兽亦有掉落,...and {count} more monsters drop this
 game.itemSources.routesCount,{count} 种途径,Sources: {count}
 game.itemSources.spiritStoneActionDesc,完成宗门各类历练悬赏、地图驻留行动与采集产出入账。,"Earned from completing Sect bounties, regional node actions, and gathering yields."

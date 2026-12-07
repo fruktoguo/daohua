@@ -25,6 +25,7 @@ import {
   MIN_RELATIVE_ZOOM,
   reprojectViewportOnResize,
   resolveAnchorBounds,
+  resolveViewportSyncAction,
   resolveVisibleMapIds,
   toWorldPixel,
   type WorldCanvasSize,
@@ -564,18 +565,6 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   const closeTravelModal = () => { loadout.reset(); setTravelModalOpen(false) }
   // 中断赶路的二次确认目标（行进中条目 entryId）；目标离场（抵达/被移除）时自动失效收起弹窗
   const [pendingStopTravelId, setPendingStopTravelId] = useState<string | null>(null)
-  const mapFocusNodeId = useUiStore(state => state.mapFocusNodeId)
-  useEffect(() => {
-    if (hidden) {
-      setTravelModalOpen(false)
-      setPendingStopTravelId(null)
-      return
-    }
-    if (mapFocusNodeId) {
-      setSelectedNodeId(mapFocusNodeId)
-      useUiStore.getState().setMapFocusNodeId(null)
-    }
-  }, [hidden, mapFocusNodeId])
 
   // 全局世界索引：nodeId→所属区域、全节点与全边合并视图。
   // 大世界共用单一坐标系，区域（maps 条目）仅作显示分组；寻路与插值一律对合并图求值。
@@ -604,6 +593,27 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
     }
     return true
   }, [consciousness, world.nodeId])
+
+  // 外部（图鉴、聊天地点、攻略等）请求居中聚焦的目标节点
+  const pendingFocusNodeIdRef = useRef<string | null>(null)
+  const [focusRequestSeq, setFocusRequestSeq] = useState(0)
+  const mapFocusNodeId = useUiStore(state => state.mapFocusNodeId)
+  useEffect(() => {
+    if (hidden) {
+      setTravelModalOpen(false)
+      setPendingStopTravelId(null)
+      return
+    }
+    if (mapFocusNodeId && worldIndex.nodes.length > 0) {
+      const targetExists = worldIndex.nodes.some(n => n.nodeId === mapFocusNodeId && isNodeRevealed(n))
+      if (targetExists) {
+        setSelectedNodeId(mapFocusNodeId)
+        pendingFocusNodeIdRef.current = mapFocusNodeId
+        setFocusRequestSeq(seq => seq + 1)
+      }
+      useUiStore.getState().setMapFocusNodeId(null)
+    }
+  }, [hidden, mapFocusNodeId, worldIndex.nodes, isNodeRevealed])
 
   const revealedNodeIdSet = useMemo(
     () => new Set(worldIndex.nodes.filter(isNodeRevealed).map(n => n.nodeId)),
@@ -814,8 +824,8 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
     return () => stage.removeEventListener('wheel', onWheel)
   }, [cancelPanAnim, clampScale, scheduleViewportCommit, writeViewport])
 
-  // 居中聚焦到玩家当前所在位置（在节点驻留时居中地点，在移动时居中路径当前动态坐标）
-  const centerOnPlayer = useCallback((targetScale?: number) => {
+  // 居中聚焦到指定世界坐标（供居中玩家与外部地点跳转共用）
+  const centerOnWorldPoint = useCallback((x: number, y: number, targetScale?: number) => {
     cancelPanAnim()
     const stage = stageRef.current
     if (!stage) return
@@ -824,17 +834,22 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
     if (!stageW || !stageH) return
 
     const z = targetScale !== undefined ? clampScale(targetScale) : zoomRef.current
-    const playerPx = toWorldPixel(playerPosRef.current.x, playerPosRef.current.y)
+    const pointPx = toWorldPixel(x, y)
 
     writeViewport(
       {
-        x: stageW / 2 - playerPx.x * z,
-        y: stageH / 2 - playerPx.y * z,
+        x: stageW / 2 - pointPx.x * z,
+        y: stageH / 2 - pointPx.y * z,
       },
       z,
     )
     commitViewport()
   }, [cancelPanAnim, clampScale, commitViewport, writeViewport])
+
+  // 居中聚焦到玩家当前所在位置（在节点驻留时居中地点，在移动时居中路径当前动态坐标）
+  const centerOnPlayer = useCallback((targetScale?: number) => {
+    centerOnWorldPoint(playerPosRef.current.x, playerPosRef.current.y, targetScale)
+  }, [centerOnWorldPoint, playerPosRef])
 
   // 视口自动适配锚框：驻留节点 → 所在区域全部节点 ∪ 相邻节点（跨域关口含对侧节点）；
   // 行进在边上 → 就近端点所在区域 ∪ 两端点邻居；兜底 world.mapId 区域。
@@ -862,25 +877,30 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   const getFitFocusPointRef = useRef(getFitFocusPoint)
   getFitFocusPointRef.current = getFitFocusPoint
 
-  const fitToAnchorRegion = useCallback(() => {
+  const fitToAnchorRegion = useCallback((): boolean => {
     cancelPanAnim()
     const stage = stageRef.current
-    if (!stage || worldIndex.nodes.length === 0) return
+    if (!stage || worldIndex.nodes.length === 0) return false
     const stageW = stage.clientWidth
     const stageH = stage.clientHeight
-    if (!stageW || !stageH) return
+    if (!stageW || !stageH) return false
 
     const bounds = getAnchorBoundsRef.current()
-    if (!bounds) return
+    if (!bounds) return false
 
     const fit = computeAnchorFitViewport(bounds, stageW, stageH, getFitFocusPointRef.current())
     fitScaleRef.current = fit.fitScale
     stageSizeRef.current = { width: stageW, height: stageH }
     writeViewport({ x: fit.viewport.panX, y: fit.viewport.panY }, fit.viewport.scale)
     commitViewport()
+    return true
   }, [worldIndex.nodes.length, cancelPanAnim, writeViewport, commitViewport])
 
-  // 区域可见集合变化时自动适配视口；容器尺寸或 DPI 缩放变化时保持焦点与相对缩放等比重投影。
+  // 视口生命周期协同：
+  // 1. 外部跳转（图鉴/聊天/攻略）居中聚焦目标节点；
+  // 2. 首次显示时自适应锚框并聚焦玩家；
+  // 3. 漫游/点选节点/赶路途中可见区域集合变化时，仅同步 fitScale 基准，绝不重置玩家当前视口，消除焦点跳回原地；
+  // 4. 容器尺寸或 DPI 缩放变化时保持焦点与相对缩放等比重投影。
   const fittedKeyRef = useRef<string | null>(null)
   useEffect(() => {
     if (hidden) return
@@ -890,16 +910,71 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
     const syncViewport = () => {
       const stageW = stage.clientWidth
       const stageH = stage.clientHeight
-      if (stageW <= 0 || stageH <= 0) return
+      if (worldIndex.nodes.length === 0) return
 
-      if (fittedKeyRef.current !== visibleKey) {
-        fitToAnchorRegion()
+      const pendingId = pendingFocusNodeIdRef.current
+      const prevSize = stageSizeRef.current
+      const action = resolveViewportSyncAction({
+        hasPendingFocusNode: Boolean(pendingId),
+        fittedKey: fittedKeyRef.current,
+        visibleKey,
+        stageWidth: stageW,
+        stageHeight: stageH,
+        prevStageWidth: prevSize.width,
+        prevStageHeight: prevSize.height,
+      })
+
+      if (action === 'none') return
+
+      if (action === 'focus-pending-node' && pendingId) {
+        const focusNode = worldIndex.nodes.find(n => n.nodeId === pendingId)
+        pendingFocusNodeIdRef.current = null
+        if (focusNode) {
+          cancelPanAnim()
+          const focusBounds = resolveAnchorBounds({
+            world,
+            selectedNodeId: pendingId,
+            maps,
+            worldIndex,
+            gatewayNodeIds,
+            edgeNearFromSide,
+          })
+          const comfortFit = focusBounds
+            ? computeAnchorFitViewport(focusBounds, stageW, stageH, { x: focusNode.x, y: focusNode.y })
+            : null
+          if (comfortFit) {
+            fitScaleRef.current = comfortFit.fitScale
+          }
+          stageSizeRef.current = { width: stageW, height: stageH }
+          const wasInitialized = fittedKeyRef.current !== null
+          fittedKeyRef.current = visibleKey
+          const targetZoom = wasInitialized
+            ? clampScale(Math.max(zoomRef.current, comfortFit?.viewport.scale ?? zoomRef.current))
+            : (comfortFit?.viewport.scale ?? zoomRef.current)
+          centerOnWorldPoint(focusNode.x, focusNode.y, targetZoom)
+          return
+        }
+      }
+
+      if (action === 'initial-fit') {
+        if (fitToAnchorRegion()) {
+          fittedKeyRef.current = visibleKey
+        }
+        return
+      }
+
+      if (action === 'refresh-fit-scale-only') {
+        const bounds = getAnchorBoundsRef.current()
+        if (bounds) {
+          const nextFit = computeAnchorFitViewport(bounds, stageW, stageH)
+          fitScaleRef.current = nextFit.fitScale
+        }
+        stageSizeRef.current = { width: stageW, height: stageH }
         fittedKeyRef.current = visibleKey
         return
       }
 
-      const prevSize = stageSizeRef.current
-      if (prevSize.width > 0 && prevSize.height > 0 && (stageW !== prevSize.width || stageH !== prevSize.height)) {
+      if (action === 'resize-reproject') {
         cancelPanAnim()
         const bounds = getAnchorBoundsRef.current()
         if (!bounds) {
@@ -938,7 +1013,22 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
       cancelAnimationFrame(rafId)
       resizeObserver.disconnect()
     }
-  }, [hidden, visibleKey, fitToAnchorRegion, cancelPanAnim, writeViewport, scheduleViewportCommit])
+  }, [
+    hidden,
+    visibleKey,
+    focusRequestSeq,
+    world,
+    maps,
+    worldIndex,
+    gatewayNodeIds,
+    edgeNearFromSide,
+    fitToAnchorRegion,
+    centerOnWorldPoint,
+    clampScale,
+    cancelPanAnim,
+    writeViewport,
+    scheduleViewportCommit,
+  ])
 
   // 新手引导点击目标地点时的运镜动画：
   // 打开地图后先让当前地点居中（停留约 360ms 锚定位置），再平滑平移至目标地点居中，
@@ -1106,9 +1196,8 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
 
     const nodeEl = target.closest<HTMLElement>('.world-map-node')
     const targetNodeId = nodeEl?.getAttribute('data-node-id') ?? null
-    if (targetNodeId) {
-      setSelectedNodeId(targetNodeId)
-    }
+    // 仅记录按下时的命中节点，不在 pointerdown 阶段提前改变 selectedNodeId，
+    // 避免起手拖拽恰好落在节点上时立即触发区域切换与重渲染。
 
     dragStartRef.current = {
       clientX: e.clientX,
@@ -1372,7 +1461,7 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
             >－</button>
             <button
               className="world-map-tool-btn icon-only"
-              onClick={fitToAnchorRegion}
+              onClick={() => { fitToAnchorRegion() }}
               title={t('combat.map.resetView')}
               type="button"
             >↺</button>

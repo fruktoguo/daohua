@@ -311,3 +311,97 @@ test('resolveItemSourcesAsideCard: 无产出物品返回 null，有产出物品�
   assert.equal(card.id, 'aside-item-sources-item.real-material')
   assert.ok(card.content !== undefined)
 })
+
+test('resolveItemSources: 关联大世界采集、妖兽与追忆副本地点，并过滤未感知隐藏节点', () => {
+  setMockState({
+    encounters: [
+      {
+        encounterId: 'enc.mist-wolf',
+        name: '迷雾林',
+        enemy: {
+          enemyId: 'monster.mist-wolf',
+          name: '雾煞狼',
+          tier: 2,
+          level: 15,
+          drops: [{ itemId: 'item.mist-herb', dropChance: 0.35, minQuantity: 1, maxQuantity: 2 }],
+        },
+        randomSpawns: [],
+        eliteEnemies: [],
+        bossEnemies: [],
+      },
+    ],
+    actions: [
+      {
+        id: 'explore.pick-mist-herb',
+        name: '采摘 雾灵草',
+        type: 'exploration',
+        technique: 'gathering',
+        level: 10,
+        durationSeconds: 10,
+        yields: [{ kind: 'item', id: 'item.mist-herb', amount: 1, per: 'repeat' }],
+      },
+    ],
+    dungeons: [
+      {
+        dungeonId: 'dungeon.mist-ruin',
+        name: '追忆·雾墟',
+        clearLootTable: [
+          { itemId: 'item.mist-herb', kind: 'guaranteed', minQuantity: 2, maxQuantity: 4, dropChance: 1, minDifficulty: 0 },
+        ],
+      },
+    ],
+    maps: [
+      {
+        mapId: 'map.qingzhou',
+        name: '青州',
+        nodes: [
+          {
+            nodeId: 'node.mist-forest',
+            name: '迷雾森林',
+            availableActionIds: ['explore.pick-mist-herb'],
+            encounterIds: ['enc.mist-wolf'],
+            dungeonIds: ['dungeon.mist-ruin'],
+          },
+          {
+            nodeId: 'node.secret-valley',
+            name: '隐秘灵谷',
+            hidden: true,
+            requirements: { consciousness: 50 },
+            availableActionIds: ['explore.pick-mist-herb'],
+          },
+        ],
+      },
+    ],
+    combat: { consciousnessLevel: 20 },
+    world: { nodeId: 'node.mist-forest' },
+    items: [],
+  })
+
+  // 神识不足 50 且未驻留隐秘灵谷：仅返回迷雾森林
+  const lowSense = resolveItemSources('item.mist-herb')
+  assert.equal(lowSense.gatherings.length, 1)
+  assert.deepEqual(
+    lowSense.gatherings[0].locations?.map(l => l.nodeId),
+    ['node.mist-forest'],
+    '未感知隐藏节点不应出现在来源地点中',
+  )
+  assert.deepEqual(
+    lowSense.monsters[0].locations?.map(l => l.nodeId),
+    ['node.mist-forest'],
+    '妖兽掉落应通过 encounterIds 关联出没地点',
+  )
+  assert.deepEqual(
+    lowSense.dungeons[0].locations?.map(l => l.nodeId),
+    ['node.mist-forest'],
+    '追忆副本应通过 dungeonIds 关联所在地点',
+  )
+
+  // 神识 > 50：隐藏节点自动显现
+  setMockState({ combat: { consciousnessLevel: 51 } })
+  const highSense = resolveItemSources('item.mist-herb')
+  assert.deepEqual(
+    highSense.gatherings[0].locations?.map(l => l.nodeId),
+    ['node.mist-forest', 'node.secret-valley'],
+    '神识满足感知条件后应展示全部采集地点',
+  )
+})

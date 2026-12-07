@@ -1927,6 +1927,10 @@
   color: var(--jade);
 }
 
+:root[data-theme="light"] .daohua-source-aside-loc-row {
+  color: var(--jade);
+}
+
 :root[data-theme="light"] .daohua-source-aside-tag {
   color: var(--gold-bright);
   background: rgba(125, 82, 26, 0.13);

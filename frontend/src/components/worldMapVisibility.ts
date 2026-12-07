@@ -193,6 +193,52 @@ export interface MapViewport {
   scale: number
 }
 
+/**
+ * 视口同步策略动作：
+ * - 'focus-pending-node'：响应外部跳转（图鉴/聊天/攻略），将镜头居中聚焦到指定节点
+ * - 'initial-fit'：首次可见初始化，计算锚框并适配聚焦玩家当前位置
+ * - 'refresh-fit-scale-only'：漫游/选点/行进导致可见区域变化时，仅同步 fitScale 基准而不重置用户视口，防止焦点跳回原地
+ * - 'resize-reproject'：舞台尺寸或 DPI 变化时，维持当前焦点和相对缩放等比重投影
+ * - 'none'：无需变更视口
+ */
+export type ViewportSyncAction =
+  | 'focus-pending-node'
+  | 'initial-fit'
+  | 'refresh-fit-scale-only'
+  | 'resize-reproject'
+  | 'none'
+
+/**
+ * 判定大地图视口同步时机应执行的策略动作（纯函数，便于测试覆盖防止焦点跳回回归）。
+ */
+export function resolveViewportSyncAction(params: {
+  hasPendingFocusNode: boolean
+  fittedKey: string | null
+  visibleKey: string
+  stageWidth: number
+  stageHeight: number
+  prevStageWidth: number
+  prevStageHeight: number
+}): ViewportSyncAction {
+  const {
+    hasPendingFocusNode,
+    fittedKey,
+    visibleKey,
+    stageWidth,
+    stageHeight,
+    prevStageWidth,
+    prevStageHeight,
+  } = params
+  if (stageWidth <= 0 || stageHeight <= 0) return 'none'
+  if (hasPendingFocusNode) return 'focus-pending-node'
+  if (fittedKey === null) return 'initial-fit'
+  if (fittedKey !== visibleKey) return 'refresh-fit-scale-only'
+  if (prevStageWidth > 0 && prevStageHeight > 0 && (stageWidth !== prevStageWidth || stageHeight !== prevStageHeight)) {
+    return 'resize-reproject'
+  }
+  return 'none'
+}
+
 export interface FitViewportResult {
   viewport: MapViewport
   fitScale: number

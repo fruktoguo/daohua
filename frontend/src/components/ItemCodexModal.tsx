@@ -19,6 +19,7 @@ import {
   formatQuantityRange,
   resolveItemSources,
   resolveTechniqueDisplayName,
+  type ItemSourceLocation,
 } from '../game/itemSources'
 import { resolveItemUsages, type ItemCraftingUsage } from '../game/itemUsages'
 import { useMarketStore } from '../game/marketStore'
@@ -86,6 +87,9 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
   const encounters = useGameStore(state => state.encounters)
   const dungeons = useGameStore(state => state.dungeons)
   const buildings = useGameStore(state => state.buildings)
+  const maps = useGameStore(state => state.maps)
+  const consciousnessLevel = useGameStore(state => state.combat?.consciousnessLevel ?? 0)
+  const worldNodeId = useGameStore(state => state.world?.nodeId ?? null)
   const heldAmount = useGameStore(useCallback(state => {
     if (!itemId) return 0
     let total = 0
@@ -119,9 +123,9 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
 
   const sources = useMemo(
     () => (itemId ? resolveItemSources(itemId, { unlimited: true }) : null),
-    // 依赖目录引用与 t，确保目录就绪或语言切换时重新计算
+    // 依赖目录、神识感知与当前驻留地点，确保目录更新或隐藏节点解锁时同步刷新
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [itemId, encounters, actions, dungeons, items, equipment, t]
+    [itemId, encounters, actions, dungeons, items, equipment, maps, consciousnessLevel, worldNodeId, t]
   )
 
   const usages = useMemo(
@@ -161,6 +165,33 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
 
   const handleJumpItem = (nextItemId: string) => {
     openItemCodex(nextItemId, { pushHistory: true })
+  }
+
+  const handleJumpLocation = (nodeId: string) => {
+    useUiStore.getState().navigateToMapNode(nodeId)
+  }
+
+  const renderLocationChips = (locations?: readonly ItemSourceLocation[]) => {
+    if (!locations || locations.length === 0) return null
+    return (
+      <div className="item-codex-chips">
+        {locations.map(loc => (
+          <button
+            className="item-codex-chip-btn item-codex-chip-btn--location"
+            key={loc.nodeId}
+            onClick={() => handleJumpLocation(loc.nodeId)}
+            title={t('common.itemCodex.jumpToLocationTitle', { location: `${loc.mapName} · ${loc.nodeName}` })}
+            type="button"
+          >
+            <Icon name="pin" size={11} />
+            <span>{loc.nodeName}</span>
+            {loc.mapName && loc.mapName !== loc.nodeName && (
+              <span className="item-codex-loc-region">{loc.mapName}</span>
+            )}
+          </button>
+        ))}
+      </div>
+    )
   }
 
   const handleGoMarket = () => {
@@ -343,24 +374,31 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                               : m.rank === 'elite'
                               ? 'is-elite'
                               : ''
+                          const hasLocations = Boolean(m.locations && m.locations.length > 0)
                           return (
-                            <div className="item-codex-row" key={`${m.enemyId}-${idx}`}>
-                              <div className="item-codex-row-left">
-                                <span className={`item-codex-monster-name ${rankClass}`}>
-                                  {m.enemyName}
-                                </span>
-                                {m.level !== undefined && (
-                                  <span className="item-codex-level">Lv.{m.level}</span>
-                                )}
+                            <div
+                              className={`item-codex-row${hasLocations ? ' item-codex-row--stacked' : ''}`}
+                              key={`${m.enemyId}-${idx}`}
+                            >
+                              <div className="item-codex-row-top" style={hasLocations ? undefined : { width: '100%' }}>
+                                <div className="item-codex-row-left">
+                                  <span className={`item-codex-monster-name ${rankClass}`}>
+                                    {m.enemyName}
+                                  </span>
+                                  {m.level !== undefined && (
+                                    <span className="item-codex-level">Lv.{m.level}</span>
+                                  )}
+                                </div>
+                                <div className="item-codex-row-right">
+                                  <span className="item-codex-rate">
+                                    {formatDropChance(m.dropChance)}
+                                  </span>
+                                  <span className="item-codex-amount">
+                                    {formatQuantityRange(m.minQuantity, m.maxQuantity)}
+                                  </span>
+                                </div>
                               </div>
-                              <div className="item-codex-row-right">
-                                <span className="item-codex-rate">
-                                  {formatDropChance(m.dropChance)}
-                                </span>
-                                <span className="item-codex-amount">
-                                  {formatQuantityRange(m.minQuantity, m.maxQuantity)}
-                                </span>
-                              </div>
+                              {renderLocationChips(m.locations)}
                             </div>
                           )
                         })}
@@ -389,17 +427,24 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                                 difficulty: diffLabel,
                                 rate: formatDropChance(d.dropChance),
                               })
+                          const hasLocations = Boolean(d.locations && d.locations.length > 0)
                           return (
-                            <div className="item-codex-row" key={`${d.dungeonId}-${idx}`}>
-                              <div className="item-codex-row-left">
-                                <span className="item-codex-monster-name is-boss">{d.dungeonName}</span>
+                            <div
+                              className={`item-codex-row${hasLocations ? ' item-codex-row--stacked' : ''}`}
+                              key={`${d.dungeonId}-${idx}`}
+                            >
+                              <div className="item-codex-row-top" style={hasLocations ? undefined : { width: '100%' }}>
+                                <div className="item-codex-row-left">
+                                  <span className="item-codex-monster-name is-boss">{d.dungeonName}</span>
+                                </div>
+                                <div className="item-codex-row-right">
+                                  <span className="item-codex-rate">{rateText}</span>
+                                  <span className="item-codex-amount">
+                                    {formatQuantityRange(d.minQuantity, d.maxQuantity)}
+                                  </span>
+                                </div>
                               </div>
-                              <div className="item-codex-row-right">
-                                <span className="item-codex-rate">{rateText}</span>
-                                <span className="item-codex-amount">
-                                  {formatQuantityRange(d.minQuantity, d.maxQuantity)}
-                                </span>
-                              </div>
+                              {renderLocationChips(d.locations)}
                             </div>
                           )
                         })}
@@ -479,21 +524,30 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                         <span className="item-codex-section-count">{sources.gatherings.length}</span>
                       </div>
                       <div className="item-codex-grid">
-                        {sources.gatherings.map((g, idx) => (
-                          <div className="item-codex-row" key={`${g.actionId}-${idx}`}>
-                            <div className="item-codex-row-left">
-                              <span className="item-codex-entity-name" style={{ fontWeight: 600 }}>
-                                {g.actionName}
-                              </span>
-                              {g.level !== undefined && (
-                                <span className="item-codex-level">Lv.{g.level}</span>
-                              )}
+                        {sources.gatherings.map((g, idx) => {
+                          const hasLocations = Boolean(g.locations && g.locations.length > 0)
+                          return (
+                            <div
+                              className={`item-codex-row${hasLocations ? ' item-codex-row--stacked' : ''}`}
+                              key={`${g.actionId}-${idx}`}
+                            >
+                              <div className="item-codex-row-top" style={hasLocations ? undefined : { width: '100%' }}>
+                                <div className="item-codex-row-left">
+                                  <span className="item-codex-entity-name" style={{ fontWeight: 600 }}>
+                                    {g.actionName}
+                                  </span>
+                                  {g.level !== undefined && (
+                                    <span className="item-codex-level">Lv.{g.level}</span>
+                                  )}
+                                </div>
+                                <div className="item-codex-row-right">
+                                  <span className="item-codex-amount">× {formatNumber(g.amount || 1, { showDecimals: false })}</span>
+                                </div>
+                              </div>
+                              {renderLocationChips(g.locations)}
                             </div>
-                            <div className="item-codex-row-right">
-                              <span className="item-codex-amount">× {formatNumber(g.amount || 1, { showDecimals: false })}</span>
-                            </div>
-                          </div>
-                        ))}
+                          )
+                        })}
                       </div>
                     </section>
                   )}

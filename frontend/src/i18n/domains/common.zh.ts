@@ -81,6 +81,7 @@ export const commonZh = {
       craftingGroupTitle: '{technique}制造',
       recipeCount: '{count} 项配方',
       disassembleDesc: '在「技艺 → 秘法 → 分解」中拆解该装备，按原锻造配方返还原生材料：',
+      jumpToLocationTitle: '前往大地图查看「{location}」',
     },
   },
 }

@@ -431,6 +431,23 @@
   border-color: var(--gold, #c9b46d);
 }
 
+.item-codex-chip-btn--location {
+  border-color: rgba(114, 169, 140, 0.34);
+  background: rgba(114, 169, 140, 0.12);
+  color: #a9dfc0;
+}
+
+.item-codex-chip-btn--location:hover {
+  background: rgba(114, 169, 140, 0.24);
+  border-color: var(--jade, #72a98c);
+  color: #d7f5e4;
+}
+
+.item-codex-loc-region {
+  opacity: 0.72;
+  font-size: 0.9em;
+}
+
 .item-codex-general-card {
   display: flex;
   flex-direction: column;
@@ -521,6 +538,18 @@
 
 :root[data-theme="light"] .item-codex-monster-name.is-elite {
   color: #69408c;
+}
+
+:root[data-theme="light"] .item-codex-chip-btn--location {
+  border-color: rgba(34, 104, 72, 0.32);
+  background: rgba(34, 104, 72, 0.09);
+  color: var(--jade, #226848);
+}
+
+:root[data-theme="light"] .item-codex-chip-btn--location:hover {
+  background: rgba(34, 104, 72, 0.18);
+  border-color: var(--jade, #226848);
+  color: #164932;
 }
 
 /* 移动端竖屏响应式：左侧竖栏切换为顶部横向标签栏 */
