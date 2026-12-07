@@ -266,4 +266,171 @@ public sealed class BoundaryStepBudgetAndSubMsTests
             stepFinal.Actions[0].Expedition?.PhaseElapsedSeconds ?? 0,
             precision: 9);
     }
+
+    /// <summary>
+    /// 真实 Unix 秒 1796638769（double ULP ≈ 2.38e-7s）下，Buff 与消耗品冷却唤醒边界必须一步对齐整毫秒且不产生双步分裂。
+    /// </summary>
+    [Fact]
+    public async Task RealUnix1796638769_BuffAndCooldownBoundaries_CrossIntegerMsInSingleStep()
+    {
+        var actions = new ActionCatalog([
+            new(new("test.cultivate-real-unix"), "静修", ActionKind.Cultivation, 10, new Dictionary<ItemId, double>(),
+                [new(ActionYieldKind.Experience, ActionYieldPeriod.PerRepeat, 10)])
+        ]);
+        var catalog = new GameDataCatalog("test", "test", actions);
+        var realStart = DateTimeOffset.FromUnixTimeSeconds(1_796_638_769).AddTicks(3_700);
+        var nowUnix = realStart.ToUnixTimeMilliseconds() / 1000d;
+
+        var player = CreatePlayer(catalog, realStart);
+        // 设定非整毫秒小数偏移（1.234567s -> 首个 >= targetUnix 的整毫秒为 +1235ms）
+        var targetExpiryUnix = nowUnix + 1.234567d;
+        player.Buffs.Active.Add(new ActiveBuff("buff.real-unix-ulp", targetExpiryUnix, 1, "整毫秒跨越测试", "item.test"));
+        var queued = player.Enqueue(new(new("test.cultivate-real-unix"), -1), realStart, actions);
+        queued.Status = ActionQueueStatus.Running;
+
+        using var runtime = new EcsGameRuntime(catalog, realStart);
+        var id = runtime.CreatePlayer(player.ExportState());
+        var boundary = runtime.NextAdvanceBoundary(id);
+        Assert.NotNull(boundary);
+        Assert.Equal(0L, boundary!.Value.Ticks % TimeSpan.TicksPerMillisecond);
+        Assert.True(boundary.Value.ToUnixTimeMilliseconds() / 1000d >= targetExpiryUnix);
+        Assert.True(boundary.Value.AddMilliseconds(-1).ToUnixTimeMilliseconds() / 1000d < targetExpiryUnix);
+
+        // 单次推进至该唤醒边界后，Buff 必须当场过期清除，无需二次 1-tick 补步
+        await runtime.RunPlayerOnceAsync(id, boundary.Value);
+        var snapshot = runtime.ExportSnapshot(id);
+        Assert.Empty(snapshot.State.Buffs);
+    }
+
+    /// <summary>
+    /// 真实 Unix 秒 1796638769 下组队「符法·疾」Lv.7 非线性小数冷却必须按整毫秒刻度唤醒，不发生上万次 1-tick 空转。
+    /// </summary>
+    [Fact]
+    public void PartySession_FufajiFractionalCooldown_AtRealUnix1796638769_DoesNotMicroSpin()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var realStart = DateTimeOffset.FromUnixTimeSeconds(1_796_638_769);
+        var huntAction = catalog.Actions.All.First(a => a.ExecutionKind == ActionExecutionKind.CombatEncounter);
+
+        ActionParticipantSnapshot MakeMage(string name)
+        {
+            var p = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), name, realStart, catalog.Fingerprint);
+            p.Progression.RealmLevel = 50;
+            p.Progression.UnlockedTraits[Domain.Combat.CombatTraitRules.FufatianmingTraitId] = new(Domain.Combat.CombatTraitRules.FufatianmingTraitId, 1, 0);
+            p.Progression.UnlockedTraits[Domain.Combat.CombatTraitRules.FufajiTraitId] = new(Domain.Combat.CombatTraitRules.FufajiTraitId, 7, 0);
+            p.Progression.SetTraits([
+                Domain.Combat.CombatTraitRules.FufatianmingTraitId,
+                Domain.Combat.CombatTraitRules.FufajiTraitId
+            ]);
+            p.Loadout.AbilitySlots.Clear();
+            p.Loadout.AbilitySlots.Add(new(null, 1));
+            p.Loadout.AbilitySlots.Add(new("item.jian-talisman", 1));
+            p.Settings.AutoUseSlots.Clear();
+            p.Settings.AutoUseSlots.Add(new(AutoUseBar.Combat, 0, "item.shenxing-talisman", 30, true, Group: AutoUseSlotState.SlotGroupGeneral));
+            Domain.Combat.PlayerAttributeResolver.Apply(p, catalog);
+            p.Resources.Hitpoints = p.Resources.MaxHitpoints;
+            p.Resources.Manapoints = p.Resources.MaxManapoints;
+            return p.CaptureActionParticipantSnapshot(catalog);
+        }
+
+        var leader = MakeMage("疾符队长");
+        var mate = MakeMage("疾符队员");
+        var spec = new ActionParticipationSpec(
+            "session.fufaji-real-unix",
+            huntAction.CombatEncounterId!,
+            "node.yunxi-village",
+            20261207L,
+            0,
+            realStart.ToUnixTimeSeconds(),
+            [leader, mate])
+        {
+            ActionId = huntAction.Id
+        };
+
+        var engine = ActionParticipationSessionEngine.Create(spec, catalog);
+        var jianAsset = new Domain.Economy.AssetKey(new ItemId("item.jian-talisman"));
+        var shenxingAsset = new Domain.Economy.AssetKey(new ItemId("item.shenxing-talisman"));
+        engine.SetWorkingWallet([
+            new(leader.PlayerId, jianAsset, 30, 0),
+            new(leader.PlayerId, shenxingAsset, 30, 0),
+            new(mate.PlayerId, jianAsset, 30, 0),
+            new(mate.PlayerId, shenxingAsset, 30, 0)
+        ]);
+
+        engine.AdvanceTo(realStart.AddSeconds(120));
+        var deltas = engine.TakeAssetDeltas();
+        Assert.Contains(deltas, d => d.Asset.ItemId.Value == "item.jian-talisman" && d.QuantityDelta <= -2);
+        // 若存在亚毫秒小数尾差空转，单次冷却跨度就会产生高达 10,000 次空评；整毫秒对齐后 120s 全程评估次数极低。
+        Assert.True(engine.ConsumableEvaluationCount < 150,
+            $"符法·疾组队 120s 消耗品评估次数异常偏高（实际 {engine.ConsumableEvaluationCount}），疑似出现亚毫秒空转");
+    }
+
+    /// <summary>
+    /// 队首行动设置了异地 AnchorNodeId 且玩家当前不在旅途中（含 Timed 待启动与 Combat 寻怪阶段中途改锚点/传送后），
+    /// 调度器 NextAdvanceBoundary 必须返回当前时刻立即唤醒，并在推进时自动插入 world.travel 赶路行动。
+    /// </summary>
+    [Fact]
+    public async Task PendingAnchorRelocation_TriggersImmediateScheduleWakeupAndAutoTravel_ForTimedAndSearchPhase()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        const string startNode = "node.yunxi-village";
+        const string targetNode = "node.cloud-gate";
+
+        // 场景 A：计时行动（ProgressSeconds == 0）指向异地 AnchorNodeId
+        var gatherAction = catalog.Actions.All.First(a =>
+            a.ExecutionKind == ActionExecutionKind.Timed
+            && (a.AllowedNodeIds is null || a.AllowedNodeIds.Count == 0 || a.AllowedNodeIds.Contains(targetNode))
+            && (a.ExcludedNodeIds is null || !a.ExcludedNodeIds.Contains(targetNode)));
+        var startNodeObj = catalog.WorldGraph.GetNode(startNode);
+
+        var timedPlayer = CreatePlayer(catalog, SeedTime);
+        timedPlayer.TravelTo(startNodeObj.Id, startNodeObj.X, startNodeObj.Y);
+        var timedQueued = timedPlayer.Enqueue(new(gatherAction.Id, -1, AnchorNodeId: targetNode), SeedTime, catalog.Actions);
+        timedQueued.Status = ActionQueueStatus.Running;
+
+        using (var runtimeTimed = new EcsGameRuntime(catalog, SeedTime))
+        {
+            var idTimed = runtimeTimed.CreatePlayer(timedPlayer.ExportState());
+            Assert.Equal(SeedTime, runtimeTimed.NextAdvanceBoundary(idTimed));
+            await runtimeTimed.RunPlayerOnceAsync(idTimed, SeedTime.AddMilliseconds(10));
+            var afterTimed = runtimeTimed.ExportSnapshot(idTimed).State;
+            Assert.Equal("world.travel", afterTimed.Actions[0].Intent.ActionId.Value);
+            Assert.Equal(targetNode, afterTimed.Actions[0].Intent.TargetNodeId);
+        }
+
+        // 场景 B：讨伐行动已处于 Search 阶段（如玩家中途改队列地点或命石传送至他处），当前非旅途且 NodeId != AnchorNodeId
+        var huntAction = catalog.Actions.All.First(a =>
+            a.ExecutionKind == ActionExecutionKind.CombatEncounter
+            && (a.AllowedNodeIds is null || a.AllowedNodeIds.Count == 0 || a.AllowedNodeIds.Contains(targetNode)));
+        var encounter = catalog.CombatEncounters[huntAction.CombatEncounterId!];
+
+        var combatPlayer = CreatePlayer(catalog, SeedTime);
+        combatPlayer.TravelTo(startNodeObj.Id, startNodeObj.X, startNodeObj.Y);
+        var combatQueued = combatPlayer.Enqueue(new(huntAction.Id, -1, AnchorNodeId: targetNode), SeedTime, catalog.Actions);
+        combatQueued.Status = ActionQueueStatus.Running;
+        combatQueued.Expedition = new Domain.Combat.CombatExpeditionState(
+            encounter.Id,
+            Domain.Combat.CombatExpeditionPhase.Search,
+            1.0,
+            encounter.SearchSeconds,
+            20261207L,
+            0,
+            100,
+            50,
+            0,
+            0,
+            0,
+            Domain.Combat.CombatOutcome.Running);
+
+        using (var runtimeCombat = new EcsGameRuntime(catalog, SeedTime))
+        {
+            var idCombat = runtimeCombat.CreatePlayer(combatPlayer.ExportState());
+            // 若漏判待迁地，原本会睡到 SearchSeconds - 1.0 秒后；修复后必须立即返回 SeedTime（0s 唤醒）
+            Assert.Equal(SeedTime, runtimeCombat.NextAdvanceBoundary(idCombat));
+            await runtimeCombat.RunPlayerOnceAsync(idCombat, SeedTime.AddMilliseconds(10));
+            var afterCombat = runtimeCombat.ExportSnapshot(idCombat).State;
+            Assert.Equal("world.travel", afterCombat.Actions[0].Intent.ActionId.Value);
+            Assert.Equal(targetNode, afterCombat.Actions[0].Intent.TargetNodeId);
+        }
+    }
 }

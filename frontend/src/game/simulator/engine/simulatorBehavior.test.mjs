@@ -31,7 +31,21 @@ import {
   abilityLevelForExp,
   createCombatantStats,
 } from './rules.ts'
-import { pendingActionDurationOf, syncConsumableResourcesToBattle } from './resourceBoundaries.ts'
+import {
+  pendingActionDurationOf,
+  secondsUntilUnixBoundary,
+  syncConsumableResourcesToBattle,
+} from './resourceBoundaries.ts'
+import { advanceSimulationTo } from './simulationEngine.ts'
+import {
+  TICKS_PER_MILLISECOND,
+  TICKS_PER_SECOND,
+  addSecondsExactTicks,
+  ticksFromUnixSeconds,
+  ticksToUnixSeconds,
+} from './math.ts'
+import { ActionQueueStatus, createSimPlayerRuntime } from './simulationState.ts'
+import { createCombatSearchState } from './combatActionRules.ts'
 import { validateMember } from './validator.ts'
 import { useSimulatorStore } from '../simulatorStore.ts'
 
@@ -735,7 +749,7 @@ test('火神特质：全伤害转火（不改物理/术法/真伤类别）、等
   const { CombatUnitStatsBook } = await import('./combatModels.ts')
 
   assert.equal(rules.TraitIds.Huoshen, 'trait.huoshen')
-  assert.equal(rules.ALL_TRAITS.size, 47)
+  assert.equal(rules.ALL_TRAITS.size, 63)
   const huoshenDef = rules.ALL_TRAITS.get('trait.huoshen')
   assert.ok(huoshenDef && huoshenDef.quality === 5 && huoshenDef.cost === 12)
 
@@ -1441,13 +1455,20 @@ test('符箓与阵法技艺每级独立 +1% 伤害增幅在 TS 模拟器与服�
   const x0 = runDiskBattle('formation.xuesha', 0, 0)
   const xForm50 = runDiskBattle('formation.xuesha', 50, 0)
   const xTalisman50 = runDiskBattle('formation.xuesha', 0, 50)
-  const xHit0 = x0.res.events.find(e => e.abilityId === 'item.xuesha-formation-disk')
-  const xHit50 = xForm50.res.events.find(e => e.abilityId === 'item.xuesha-formation-disk')
-  const xHitTalisman = xTalisman50.res.events.find(e => e.abilityId === 'item.xuesha-formation-disk')
-  assert.ok(xHit0 && xHit50 && xHitTalisman)
+  const xHit0 = x0.res.events.find(e => e.abilityId === 'item.xuesha-formation-disk' && e.damage > 0)
+  const xHeal0 = x0.res.events.find(e => e.abilityId === 'item.xuesha-formation-disk' && e.healing > 0)
+  const xHit50 = xForm50.res.events.find(e => e.abilityId === 'item.xuesha-formation-disk' && e.damage > 0)
+  const xHeal50 = xForm50.res.events.find(e => e.abilityId === 'item.xuesha-formation-disk' && e.healing > 0)
+  const xHitTalisman = xTalisman50.res.events.find(e => e.abilityId === 'item.xuesha-formation-disk' && e.damage > 0)
+  assert.ok(xHit0 && xHeal0 && xHit50 && xHeal50 && xHitTalisman)
   assert.ok(Math.abs(xHit0.damage - categoryResistanceDamage(1000, 100)) < 1e-6)
   assert.ok(Math.abs(xHit50.damage - categoryResistanceDamage(1500, 100)) < 1e-6)
-  assert.ok(Math.abs(xHit50.healing - xHit50.damage) < 1e-6)
+  assert.equal(xHit0.healing, 0)
+  assert.equal(xHit50.healing, 0)
+  assert.equal(xHeal0.targetId, 'player')
+  assert.equal(xHeal50.targetId, 'player')
+  assert.ok(Math.abs(xHeal0.healing - xHit0.damage) < 1e-6)
+  assert.ok(Math.abs(xHeal50.healing - xHit50.damage) < 1e-6)
   assert.ok(Math.abs(xHit0.damage - xHitTalisman.damage) < 1e-9)
 })
 
@@ -2409,4 +2430,242 @@ test('战内消耗品改写气血后同步重算碎罡·罡锋派生层数（热
   syncConsumableResourcesToBattle(mockPlayer, coldAction, null)
   assert.equal(coldAction.expedition.playerState.buffs[0].stacks, 80)
   assert.equal(syncDerivedBuffStacks([gangFeng], 1000, 1000)[0].stacks, 0)
+})
+
+test('第22轮回归：真实 Unix 秒 1796638769 整毫秒跨越、亚 tick 持续消耗品不跳窗与组队符法·疾唤醒对齐', async () => {
+  const { buildSimulatorCatalogPayload } = await import('../../../../../scripts/gen-simulator-catalog.mjs')
+  const liveCatalog = buildGameDataCatalog(buildSimulatorCatalogPayload())
+  const realUnix = 1_796_638_769
+  const baseTicks = ticksFromUnixSeconds(realUnix)
+
+  // 1. secondsUntilUnixBoundary：在 ~1.79e9 真实 Unix 秒（double ULP ≈ 2.38e-7s）及亚毫秒偏移下，
+  //    单步 addSecondsExactTicks 必须一步跨越至首个 ticksToUnixSeconds >= targetUnix 的整毫秒刻度。
+  const probeOffsets = [0.001, 0.003, 0.017, 0.125, 0.501, 1.001, 12.345, 35.294117647058826, 46.15384615384615]
+  for (const subTickJitter of [0n, 3_700n, 9_999n]) {
+    const nowTicks = baseTicks + subTickJitter
+    const nowUnix = ticksToUnixSeconds(nowTicks)
+    for (const offset of probeOffsets) {
+      const targetUnix = realUnix + offset
+      const step = secondsUntilUnixBoundary(nowTicks, nowUnix, targetUnix)
+      assert.ok(step > 0, `offset=${offset} 步长必须严格为正`)
+      const landedTicks = addSecondsExactTicks(nowTicks, step)
+      assert.ok(landedTicks > nowTicks)
+      assert.ok(
+        ticksToUnixSeconds(landedTicks) >= targetUnix,
+        `单步推进后 Unix 秒 ${ticksToUnixSeconds(landedTicks)} 必须 >= ${targetUnix}`,
+      )
+      assert.ok(
+        ticksToUnixSeconds(landedTicks - TICKS_PER_MILLISECOND) < targetUnix,
+        '前一整毫秒必须严格小于 targetUnix（绝不多跨整毫秒，也无 ULP 双步分裂）',
+      )
+    }
+  }
+
+  // 2. 单人活跃战斗亚半 tick（4e-8s = 0.4 tick）持续阵盘尾差：
+  //    严禁误跳穿至 computeTargetTicks（20s），必须在首 tick（+100ns）耗尽归零并立即续充下一块阵盘。
+  const nodes = listCombatNodeIds(liveCatalog)
+  const nodeId = nodes[0]
+  const nodeDef = liveCatalog.worldNodes.get(nodeId)
+  const combatActionId = nodeDef.availableActionIds.find(id => {
+    const def = liveCatalog.actions.get(id)
+    return def && def.combatEncounterId
+  })
+  const actionDef = liveCatalog.actions.get(combatActionId)
+  const encounter = liveCatalog.encounters.get(actionDef.combatEncounterId)
+
+  const soloPlayer = createSimPlayerRuntime({
+    playerId: '00000000-0000-4000-8000-000000000099',
+    displayName: '亚Tick阵修',
+    lastSimulatedAtTicks: baseTicks,
+    stateVersion: 1,
+    realmLevel: 30,
+    experience: 0,
+    lifetimeExperience: 0,
+    combatExperience: 0,
+    simulationCarrySeconds: 0,
+    hitpoints: 8000,
+    maxHitpoints: 8000,
+    manapoints: 3000,
+    maxManapoints: 3000,
+    attackPower: 300,
+    defense: 100,
+    regenCarrySeconds: 0,
+    worldNodeId: nodeId,
+    queuePaused: false,
+    autoUseSlots: [
+      {
+        actionType: 'combat',
+        slotIndex: 0,
+        itemId: 'item.pojun-formation-disk',
+        quantity: 2,
+        enabled: true,
+        remainingDurationSeconds: 0,
+        cooldownUntilUnixSeconds: 0,
+        group: 'general',
+      },
+    ],
+    consumableTriggers: {},
+    talismanCooldowns: {},
+    buffs: [],
+    learnedAbilities: [],
+    abilitySlots: [
+      { abilityId: null, level: 1 },
+      { abilityId: null, level: 1 },
+      { abilityId: null, level: 1 },
+      { abilityId: null, level: 1 },
+      { abilityId: null, level: 1 },
+    ],
+    traitIds: [],
+    unlockedTraits: [],
+    spiritualRoots: { metal: 0, wood: 0, water: 0, fire: 0, earth: 0 },
+    coreAttributes: { stamina: 0, meridians: 0, attack: 0, bone: 0, agility: 0, consciousness: 0 },
+    equippedItems: {},
+    equippedTools: {},
+    techniques: {},
+    environmentEffects: {
+      combatHitpointRegen: 0,
+      combatManapointRegen: 0,
+      combatDamageReductionRatio: 0,
+      monsterWeakenRatio: 0,
+    },
+    wallet: new Map([['item.pojun-formation-disk\0', 3]]),
+  })
+  const soloAction = {
+    id: 'sim:solo:subtick-disk',
+    actionId: actionDef.id,
+    difficulty: 0,
+    pvpEnabled: false,
+    remainingRepeats: -1,
+    completedRepeats: 0,
+    progressSeconds: 0,
+    status: ActionQueueStatus.Running,
+    expedition: null,
+    participation: null,
+  }
+  soloPlayer.actions.push(soloAction)
+  soloPlayer.ensureActionReport(soloAction.id, actionDef.id, actionDef.name)
+  soloAction.expedition = createCombatSearchState(
+    soloPlayer,
+    encounter,
+    CombatExpeditionPhase.InitialSearch,
+    liveCatalog,
+    0,
+    20261207n,
+  )
+
+  // 先推进跨过寻怪进入活跃战斗（首块阵盘已激活），再将剩余持续时长压到 4e-8s（0.4 tick）。
+  const enterCombatTicks = addSecondsExactTicks(baseTicks, encounter.searchSeconds + 0.1)
+  const warmupRes = advanceSimulationTo(
+    soloPlayer,
+    enterCombatTicks,
+    liveCatalog,
+    new Map([['item.pojun-formation-disk\0', 3]]),
+  )
+  assert.equal(soloAction.expedition.phase, CombatExpeditionPhase.Combat)
+  const remainAfterWarmup =
+    3 + (warmupRes.assetDeltas.find(d => d.itemId === 'item.pojun-formation-disk')?.quantityDelta ?? 0)
+  assert.equal(remainAfterWarmup, 2, '进入战斗时应先消耗第 1 块阵盘')
+
+  soloPlayer.state.autoUseSlots[0] = {
+    ...soloPlayer.state.autoUseSlots[0],
+    remainingDurationSeconds: 4e-8,
+  }
+  if (soloAction.expedition.playerState?.buffs) {
+    soloAction.expedition.playerState.buffs = soloAction.expedition.playerState.buffs.map(b =>
+      b.buffId === 'formation.pojun' ? { ...b, expiresAtSeconds: 4e-8 } : b,
+    )
+  }
+
+  const subTickRes = advanceSimulationTo(
+    soloPlayer,
+    enterCombatTicks + 20n * TICKS_PER_SECOND,
+    liveCatalog,
+    new Map([['item.pojun-formation-disk\0', remainAfterWarmup]]),
+  )
+  const depletedEvt = subTickRes.events.find(e => e.code === 'auto-use.depleted')
+  assert.ok(depletedEvt, '亚半 tick 剩余时长必须在窗口首 tick 触发耗尽归零事件，不得跳穿 20s 窗口')
+  assert.equal(
+    depletedEvt.atTicks,
+    enterCombatTicks + 1n,
+    '4e-8s 剩余时长应精确在 enterCombatTicks + 1 tick 处归零耗尽',
+  )
+  const diskDelta = subTickRes.assetDeltas.find(d => d.itemId === 'item.pojun-formation-disk')?.quantityDelta ?? 0
+  assert.ok(diskDelta <= -1, '首 tick 耗尽后应立即续充消耗下一块阵盘，不得断档')
+
+  // 3. 组队「符法·疾」Lv.7 非线性小数冷却 + 真实 Unix 秒 1796638769：验证无空转超限且正常多次触发符箓
+  const makeFufajiMember = name => {
+    const p = createDefaultProfile(liveCatalog)
+    p.displayName = name
+    p.realmLevel = 28
+    p.maxHitpoints = 12_000
+    p.hitpoints = 12_000
+    p.maxManapoints = 12_000
+    p.manapoints = 12_000
+    p.traitIds = ['trait.fufatianming', 'trait.fufaji']
+    p.unlockedTraits = [
+      { id: 'trait.fufatianming', level: 1, exp: 0 },
+      { id: 'trait.fufaji', level: 7, exp: 0 },
+    ]
+    p.abilitySlots = [
+      { abilityId: null, level: 1 },
+      { abilityId: 'item.jian-talisman', level: 1 },
+      { abilityId: null, level: 1 },
+      { abilityId: null, level: 1 },
+      { abilityId: null, level: 1 },
+    ]
+    p.combatAutoUseSlots = [
+      {
+        actionType: 'combat',
+        slotIndex: 0,
+        itemId: 'item.shenxing-talisman',
+        quantity: 30,
+        enabled: true,
+        remainingDurationSeconds: 0,
+        cooldownUntilUnixSeconds: 0,
+        group: 'general',
+      },
+    ]
+    p.assets = [
+      { itemId: 'item.jian-talisman', variant: '', quantity: 30 },
+      { itemId: 'item.shenxing-talisman', variant: '', quantity: 30 },
+    ]
+    return p
+  }
+  const partyRes = runSimulation(
+    {
+      formatVersion: 1,
+      nodeId,
+      difficulty: 0,
+      durationSeconds: 120,
+      seed: '20261207',
+      members: [makeFufajiMember('疾符甲'), makeFufajiMember('疾符乙')],
+      environment: {
+        formatVersion: 1,
+        gameDataFingerprint: liveCatalog.fingerprint,
+        capturedAtUnixSeconds: realUnix,
+        nodes: [
+          {
+            nodeId,
+            buildings: [],
+            effects: {
+              combatHitpointRegen: 0,
+              combatManapointRegen: 300,
+              combatDamageReductionRatio: 0,
+              monsterWeakenRatio: 0,
+            },
+            usages: [],
+          },
+        ],
+      },
+    },
+    liveCatalog,
+  )
+  assert.ok(
+    partyRes.members[0].itemsLost.some(x => x.itemId === 'item.jian-talisman' && x.quantity >= 2),
+    '真实 Unix 秒 1796638769 下组队符法·疾小数冷却应平滑整毫秒唤醒并多次触发血剑符',
+  )
+  assert.ok(
+    partyRes.members[1].itemsLost.some(x => x.itemId === 'item.shenxing-talisman' && x.quantity >= 1),
+    '组队自动消耗品槽神行符应在真实 Unix 秒下正常触发',
+  )
 })

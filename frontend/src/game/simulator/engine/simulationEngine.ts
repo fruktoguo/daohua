@@ -94,12 +94,10 @@ export function advanceSimulationTo(
     }
     const step = plan.stepSeconds
     const stepTargetTicks = addSecondsExactTicks(nowTicks, step)
+    const minNextTicks = nowTicks + 1n
+    const effectiveStepTicks = stepTargetTicks <= nowTicks ? minNextTicks : stepTargetTicks
     const coreTarget =
-      stepTargetTicks > computeTargetTicks
-        ? computeTargetTicks
-        : stepTargetTicks <= nowTicks
-          ? computeTargetTicks
-          : stepTargetTicks
+      effectiveStepTicks > computeTargetTicks ? computeTargetTicks : effectiveStepTicks
     const result = advanceToCore(
       player,
       coreTarget,
@@ -118,7 +116,9 @@ export function advanceSimulationTo(
     actions += result.completedActions
     repeats += result.completedRepeats
     if (result.changed) changed = true
-    const regenStep = result.stoppedEarly ? result.actualElapsedSeconds : step
+    const regenStep = result.stoppedEarly
+      ? result.actualElapsedSeconds
+      : ticksDiffSeconds(nowTicks, coreTarget)
     if (completeResourceRegeneration(player, catalog, regenStep)) changed = true
     if (stopWhenQueueEmpty && player.actions.length === 0) break
   }

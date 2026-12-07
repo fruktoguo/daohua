@@ -40,6 +40,7 @@ import {
   type CombatantTemplate,
 } from './combatModels.ts'
 import {
+  TICKS_PER_MILLISECOND,
   addSecondsExactTicks,
   compareOrdinal,
   roundAwayFromZero,
@@ -47,7 +48,11 @@ import {
   ticksFromUnixSeconds,
   ticksToUnixSeconds,
 } from './math.ts'
-import { captureCombatState, completeResourceRegeneration } from './resourceBoundaries.ts'
+import {
+  MAX_UNIX_BOUNDARY_SECONDS,
+  captureCombatState,
+  completeResourceRegeneration,
+} from './resourceBoundaries.ts'
 import {
   AutoUseBar,
   BuffEffectChannel,
@@ -700,11 +705,16 @@ export class ActionParticipationSessionEngine {
       for (let i = 0; i < this._members.length; i++) {
         untilRegen = Math.min(untilRegen, 5 - this._members[i].state.regenCarrySeconds)
       }
-      untilRegen = Math.min(untilRegen, this.consumableWakeUnix(cursorUnix) - cursorUnix)
 
       const remainingTargetTicks = cappedTargetTicks - cursorTicks
       const stepTicksCandidate = BigInt(roundAwayFromZero(untilRegen * 10_000_000))
-      const clampedStep = stepTicksCandidate < 1n ? 1n : stepTicksCandidate
+      const regenTicks = stepTicksCandidate < 1n ? 1n : stepTicksCandidate
+      const wakeTicks = this.ticksUntilUnixBoundary(
+        cursorTicks,
+        cursorUnix,
+        this.consumableWakeUnix(cursorUnix),
+      )
+      const clampedStep = wakeTicks !== null && wakeTicks < regenTicks ? wakeTicks : regenTicks
       const ticks = clampedStep < remainingTargetTicks ? clampedStep : remainingTargetTicks
       const windowEndTicks = cursorTicks + ticks
       let remaining = ticksDiffSeconds(cursorTicks, windowEndTicks)
@@ -1367,6 +1377,25 @@ export class ActionParticipationSessionEngine {
       }
     }
     return wake
+  }
+
+  /**
+   * 将消耗品唤醒墙钟秒数换算为推进至首个 `ticksToUnixSeconds(candidate) >= targetUnix`（且 `candidate > cursorTicks`）
+   * 的整毫秒刻度所需 ticks；无待唤醒时返回 `null`。
+   */
+  private ticksUntilUnixBoundary(
+    cursorTicks: bigint,
+    cursorUnix: number,
+    targetUnix: number,
+  ): bigint | null {
+    if (!Number.isFinite(targetUnix) || targetUnix >= MAX_UNIX_BOUNDARY_SECONDS) return null
+    if (targetUnix <= cursorUnix) return 1n
+    let candidateTicks = addSecondsExactTicks(cursorTicks, targetUnix - cursorUnix)
+    while (candidateTicks <= cursorTicks || ticksToUnixSeconds(candidateTicks) < targetUnix) {
+      const nextMs = candidateTicks / TICKS_PER_MILLISECOND + 1n
+      candidateTicks = nextMs * TICKS_PER_MILLISECOND
+    }
+    return candidateTicks - cursorTicks
   }
 
   private pendingConsumableWake(now: number): boolean {

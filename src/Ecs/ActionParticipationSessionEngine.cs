@@ -62,7 +62,10 @@ public sealed class ActionParticipationSessionEngine
         {
             if (_endsAt is not null) return null;
             var now = ToUnix(_advancedAt);
-            var wake = ConsumableWakeUnix(now) - now;
+            var wakeTicks = TicksUntilUnixBoundary(_advancedAt, now, ConsumableWakeUnix(now));
+            var wake = wakeTicks == long.MaxValue
+                ? double.PositiveInfinity
+                : (double)wakeTicks / TimeSpan.TicksPerSecond;
             if (_battle is not null)
             {
                 var next = CombatEventAdvanceSystem.NextBoundarySeconds(_battle, double.MaxValue);
@@ -521,12 +524,14 @@ public sealed class ActionParticipationSessionEngine
         var cursor = from;
         while (cursor < cappedTarget)
         {
+            var cursorUnix = ToUnix(cursor);
             var untilRegen = 5d;
             foreach (var member in _members) untilRegen = Math.Min(untilRegen, 5 - member.Resources.RegenCarrySeconds);
-            untilRegen = Math.Min(untilRegen, ConsumableWakeUnix(ToUnix(cursor)) - ToUnix(cursor));
-            // DateTimeOffset 只有 100ns 精度；向最近 tick 贴齐，不能截断后残留一个永远到不了的回复边界。
-            var ticks = Math.Min((cappedTarget - cursor).Ticks,
-                Math.Max(1L, checked((long)Math.Round(untilRegen * TimeSpan.TicksPerSecond))));
+            // DateTimeOffset 只有 100ns 精度；回复步长按 AwayFromZero 向最近 tick 贴齐，
+            // 消耗品唤醒边界推进至首个 ToUnix(candidate) >= wakeUnix 的整毫秒刻度，消除非线性冷却尾差引发的微步空转。
+            var regenTicks = Math.Max(1L, checked((long)Math.Round(untilRegen * TimeSpan.TicksPerSecond, MidpointRounding.AwayFromZero)));
+            var wakeTicks = TicksUntilUnixBoundary(cursor, cursorUnix, ConsumableWakeUnix(cursorUnix));
+            var ticks = Math.Min((cappedTarget - cursor).Ticks, Math.Min(regenTicks, wakeTicks));
             var windowEnd = cursor.AddTicks(ticks);
             var remaining = (windowEnd - cursor).TotalSeconds;
             var transitions = 0;
@@ -1007,6 +1012,20 @@ public sealed class ActionParticipationSessionEngine
                 if (row.SustainedExpiresAtUnixSeconds > now) wake = Math.Min(wake, row.SustainedExpiresAtUnixSeconds);
             }
         return wake;
+    }
+
+    /// <summary>
+    /// 将消耗品唤醒墙钟秒数换算为推进至首个 <c>ToUnix(candidate) &gt;= targetUnix</c>（且 <c>candidate &gt; cursor</c>）
+    /// 的整毫秒刻度所需 ticks；无待唤醒时返回 <see cref="long.MaxValue"/>。
+    /// </summary>
+    private static long TicksUntilUnixBoundary(DateTimeOffset cursor, double cursorUnix, double targetUnix)
+    {
+        if (Systems.ActionExecutionRules.IsInfiniteOrBeyondMaxUnixBoundary(targetUnix)) return long.MaxValue;
+        if (targetUnix <= cursorUnix) return 1L;
+        var candidate = cursor.AddSecondsExact(targetUnix - cursorUnix);
+        while (candidate <= cursor || ToUnix(candidate) < targetUnix)
+            candidate = DateTimeOffset.FromUnixTimeMilliseconds(candidate.ToUnixTimeMilliseconds() + 1);
+        return (candidate - cursor).Ticks;
     }
 
     /// <summary>检查是否有槽位时钟已越过当前时刻（冷却/持续到期），需要在窗口边界复查。</summary>

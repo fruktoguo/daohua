@@ -55,6 +55,12 @@ public static class SimulationSchedule
         if (action is not null && action.Participation is null
             && action.Status != ActionQueueStatus.Blocked && !player.Settings.QueuePaused)
         {
+            var definition = gameData.Actions.Get(action.Intent.ActionId);
+            // 队首设置了异地 AnchorNodeId 且处于可立即触发自动赶路（如讨伐刚回落搜寻相位、计时行动开轮前改锚点）
+            // 或当前位置不满足行动地点门禁时，立即唤醒准入，避免休眠跳过整段搜寻/读条时长。
+            if (ActionAdmissionSystem.NeedsImmediateLocationAdmission(player, action, definition, gameData))
+                Consider(0);
+
             if (action.Expedition is { } expedition)
             {
                 switch (expedition.Phase)
@@ -138,7 +144,6 @@ public static class SimulationSchedule
             }
             else
             {
-                var definition = gameData.Actions.Get(action.Intent.ActionId);
                 if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon or ActionExecutionKind.Travel)
                 {
                     // 刚入队尚未初始化 Expedition/Travel 子状态时立即唤醒完成首帧建档。

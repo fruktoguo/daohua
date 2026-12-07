@@ -899,4 +899,34 @@ public sealed class CombatConsumableTests
         var dahuanEvent = Assert.Single(script.Events, e => e.AbilityId == dahuanItem.Id.Value);
         Assert.Equal(345d, dahuanEvent.Healing, 6);
     }
+
+    /// <summary>
+    /// 血煞阵盘反击与吸血分帧落日志：对敌伤害与对己回复分别绑定正确目标，
+    /// 战报必须写「为你回复 ... 点气血」，不得错误写为给敌方回血。
+    /// </summary>
+    [Fact]
+    public void XueshaFormation_CombatLogAttributesHealingToCasterInsteadOfEnemy()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var combatAction = catalog.Actions.All.First(a => a.ExecutionKind == ActionExecutionKind.CombatEncounter);
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "甲", Baseline, catalog.ContentVersion);
+        player.Buffs.Active.Add(new ActiveBuff(
+            "formation.xuesha", Baseline.AddSeconds(300).ToUnixTimeSeconds(), 1, "血煞阵", SourceItemId: "item.xuesha-formation-disk"));
+        player.Resources.Hitpoints = 40;
+        player.Enqueue(new ActionIntent(combatAction.Id, -1), Baseline, catalog.Actions);
+
+        var wallet = CreateWallet(player);
+        var result = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(120), catalog, wallet);
+        var xueshaLogs = result.Events
+            .Where(e => e.Code == "combat.skill" && e.Message.Contains("item.xuesha-formation-disk", StringComparison.Ordinal))
+            .Select(e => e.Message)
+            .ToList();
+
+        Assert.NotEmpty(xueshaLogs);
+        var healedLog = xueshaLogs.FirstOrDefault(m => m.Contains("点气血", StringComparison.Ordinal));
+        Assert.NotNull(healedLog);
+        Assert.Contains("对{{enemy:", healedLog);
+        Assert.Contains("为你回复", healedLog);
+        Assert.DoesNotContain("为{{enemy:", healedLog);
+    }
 }

@@ -691,7 +691,9 @@ function drainCombatSustainedSlots(
     if (!match) continue
     const { slot, item } = match
     if (slot.remainingDurationSeconds <= 0) continue
-    const remaining = Math.max(0, slot.remainingDurationSeconds - consumedBattleSeconds)
+    let remaining = slot.remainingDurationSeconds - consumedBattleSeconds
+    // 亚 tick（<= 1e-7s = 100ns）尾差无法被 tick 时钟推进，直接归零触发耗尽与续用，避免断档不续充。
+    if (remaining <= 1e-7) remaining = 0
     player.state.autoUseSlots[index] = {
       ...slot,
       remainingDurationSeconds: remaining,

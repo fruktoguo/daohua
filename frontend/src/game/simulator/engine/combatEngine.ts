@@ -1355,6 +1355,7 @@ function triggerFormationReactiveStrike(
             strikeElement,
             'item.xuesha-formation-disk',
           )
+          // 伤害与自疗分帧发出（与后端 CombatTriggerMath 同口径）：避免战报把自疗归到敌方名下。
           derivedEvents.push({
             atSeconds: context.atSeconds,
             attackerId: ally.id,
@@ -1367,12 +1368,32 @@ function triggerFormationReactiveStrike(
             break: false,
             parried: false,
             abilityId: 'item.xuesha-formation-disk',
-            healing: heal,
+            healing: 0,
             attackerManapointsAfter: ally.manapoints,
             targetManapointsAfter: context.target.manapoints,
             attackerShieldAfter: ally.shield,
             targetShieldAfter: context.target.shield,
           })
+          if (heal > 0) {
+            derivedEvents.push({
+              atSeconds: context.atSeconds,
+              attackerId: ally.id,
+              targetId: ally.id,
+              damage: 0,
+              hit: true,
+              damageKind: CombatDamageKind.Physical,
+              targetHitpointsAfter: ally.hitpoints,
+              critical: false,
+              break: false,
+              parried: false,
+              abilityId: 'item.xuesha-formation-disk',
+              healing: heal,
+              attackerManapointsAfter: ally.manapoints,
+              targetManapointsAfter: ally.manapoints,
+              attackerShieldAfter: ally.shield,
+              targetShieldAfter: ally.shield,
+            })
+          }
         }
       }
     }

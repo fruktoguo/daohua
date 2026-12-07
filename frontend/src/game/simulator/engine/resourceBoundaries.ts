@@ -29,7 +29,13 @@ import {
   syncDerivedBuffStacks,
   type CombatBuffState,
 } from './combatModels.ts'
-import { TICKS_PER_SECOND, ticksToUnixSeconds } from './math.ts'
+import {
+  TICKS_PER_MILLISECOND,
+  TICKS_PER_SECOND,
+  addSecondsExactTicks,
+  ticksDiffSeconds,
+  ticksToUnixSeconds,
+} from './math.ts'
 import {
   AutoUseBar,
   BuffEffectChannel,
@@ -361,7 +367,7 @@ export function prepareResourceBoundaryCore(
     ? Number.POSITIVE_INFINITY
     : 5 - player.state.regenCarrySeconds
   if (Number.isFinite(nextBuffExpiry)) {
-    naturalStep = Math.min(naturalStep, nextBuffExpiry - nowUnix)
+    naturalStep = Math.min(naturalStep, secondsUntilUnixBoundary(nowTicks, nowUnix, nextBuffExpiry))
   }
   const totalSec = Number(computeTargetTicks - nowTicks) / Number(TICKS_PER_SECOND)
   let step = Math.min(totalSec, naturalStep)
@@ -377,8 +383,12 @@ export function prepareResourceBoundaryCore(
   for (let i = 0; i < slots.length; i++) {
     const slot = slots[i]
     if (!slot.enabled) continue
-    const untilCooldown = slot.cooldownUntilUnixSeconds - nowUnix
-    if (untilCooldown > 1e-9) {
+    if (slot.cooldownUntilUnixSeconds > nowUnix) {
+      const untilCooldown = secondsUntilUnixBoundary(
+        nowTicks,
+        nowUnix,
+        slot.cooldownUntilUnixSeconds,
+      )
       naturalStep = Math.min(naturalStep, untilCooldown)
       step = Math.min(step, untilCooldown)
     }
@@ -387,8 +397,10 @@ export function prepareResourceBoundaryCore(
       slot.remainingDurationSeconds > 1e-9 &&
       tryGetCombatSustainedSlot(player, catalog, i) !== null
     ) {
-      naturalStep = Math.min(naturalStep, slot.remainingDurationSeconds)
-      step = Math.min(step, slot.remainingDurationSeconds)
+      // 至少推进到能改变 100ns tick 刻度的最小正步长（1e-7s），避免亚 tick 尾差舍入成 0 步。
+      const untilDeplete = Math.max(slot.remainingDurationSeconds, 1e-7)
+      naturalStep = Math.min(naturalStep, untilDeplete)
+      step = Math.min(step, untilDeplete)
     }
   }
   if (canEquipTalismanInAbilitySlot(player.state.traitIds)) {
@@ -397,20 +409,30 @@ export function prepareResourceBoundaryCore(
       const talismanId = abilitySlots[i].abilityId
       if (!talismanId) continue
       const talismanCdUntil = player.state.talismanCooldowns[talismanId] ?? 0
-      const untilTalismanCd = talismanCdUntil - nowUnix
-      if (untilTalismanCd > 1e-9) {
+      if (talismanCdUntil > nowUnix) {
+        const untilTalismanCd = secondsUntilUnixBoundary(nowTicks, nowUnix, talismanCdUntil)
         naturalStep = Math.min(naturalStep, untilTalismanCd)
         step = Math.min(step, untilTalismanCd)
       }
     }
   }
   const participation = player.actions[0]?.participation
-  if (participation && Number.isFinite(participation.endsAtUnixSeconds)) {
-    const untilSessionEnd = participation.endsAtUnixSeconds - nowUnix
-    if (untilSessionEnd > 1e-9) {
-      naturalStep = Math.min(naturalStep, untilSessionEnd)
-      step = Math.min(step, untilSessionEnd)
-    }
+  if (
+    participation &&
+    Number.isFinite(participation.endsAtUnixSeconds) &&
+    participation.endsAtUnixSeconds > nowUnix
+  ) {
+    const untilSessionEnd = secondsUntilUnixBoundary(
+      nowTicks,
+      nowUnix,
+      participation.endsAtUnixSeconds,
+    )
+    naturalStep = Math.min(naturalStep, untilSessionEnd)
+    step = Math.min(step, untilSessionEnd)
+  }
+  // computeTarget 严格在 now 之后但 step 因亚 tick 残差舍入回 nowTicks 时，至少推进 1 tick。
+  if (totalSec > 0 && addSecondsExactTicks(nowTicks, step) <= nowTicks) {
+    step = Math.min(totalSec, 1e-7)
   }
   return {
     plan: {
@@ -420,6 +442,30 @@ export function prepareResourceBoundaryCore(
     },
     instantDeltas,
   }
+}
+
+/** 永驻/不可到达边界阈值（对齐 `DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() / 1000d - 1`）。 */
+export const MAX_UNIX_BOUNDARY_SECONDS = 253_402_300_799.999 - 1
+
+/**
+ * 计算从 `nowTicks` 到目标 Unix 秒边界需要推进的最小正秒数（严格对应 `ActionExecutionRules.SecondsUntilUnixBoundary`）。
+ * 下游过期、冷却与散场均按 `ticksToUnixSeconds`（整毫秒截断）比较；
+ * 若 `addSecondsExactTicks` 后毫秒截断值仍小于 `targetUnix`（如真实 Unix 秒 ~1.79e9 下的 IEEE-754 ULP 负偏或亚毫秒起点），
+ * 推进至首个 `ticksToUnixSeconds(candidateTicks) >= targetUnix` 的整毫秒刻度，消除双步分裂与亚毫秒空转。
+ */
+export function secondsUntilUnixBoundary(
+  nowTicks: bigint,
+  nowUnix: number,
+  targetUnix: number,
+): number {
+  if (!Number.isFinite(targetUnix) || targetUnix <= nowUnix) return 0
+  if (targetUnix >= MAX_UNIX_BOUNDARY_SECONDS) return Number.POSITIVE_INFINITY
+  let candidateTicks = addSecondsExactTicks(nowTicks, targetUnix - nowUnix)
+  while (candidateTicks <= nowTicks || ticksToUnixSeconds(candidateTicks) < targetUnix) {
+    const nextMs = candidateTicks / TICKS_PER_MILLISECOND + 1n
+    candidateTicks = nextMs * TICKS_PER_MILLISECOND
+  }
+  return ticksDiffSeconds(nowTicks, candidateTicks)
 }
 
 /** 对应 `ActionExecutionRules.AdvanceIdleSkillResources`。 */

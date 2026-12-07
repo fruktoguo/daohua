@@ -266,7 +266,8 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                     Expedition = action.Expedition,
                     Travel = action.Travel,
                     Participation = action.Participation,
-                    EnhancementCurrentLevel = action.EnhancementCurrentLevel
+                    EnhancementCurrentLevel = action.EnhancementCurrentLevel,
+                    LockedTechniqueTraits = CombatTraitRules.CloneLockedTechniqueTraits(action.LockedTechniqueTraits)
                 });
             }
             entity.AddComponent<PlayerActionQueueMutationComponent>().Sink
@@ -1396,7 +1397,8 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 Expedition = action.Expedition,
                 Travel = action.Travel,
                 Participation = action.Participation,
-                EnhancementCurrentLevel = action.EnhancementCurrentLevel
+                EnhancementCurrentLevel = action.EnhancementCurrentLevel,
+                LockedTechniqueTraits = CombatTraitRules.CloneLockedTechniqueTraits(action.LockedTechniqueTraits)
             });
         }
         var inventory = entity.GetOrAddComponent<PlayerInventoryComponent>();
@@ -1423,7 +1425,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         for (var i = 0; i < actions.Length; i++)
         {
             var a = queue.Actions[i];
-            actions[i] = new QueuedActionState(a.Id, a.Intent, a.EnqueuedAt, a.Status, a.ProgressSeconds, a.RemainingRepeats, a.CompletedRepeats, a.Expedition, a.Travel, a.Participation, a.EnhancementCurrentLevel);
+            actions[i] = new QueuedActionState(a.Id, a.Intent, a.EnqueuedAt, a.Status, a.ProgressSeconds, a.RemainingRepeats, a.CompletedRepeats, a.Expedition, a.Travel, a.Participation, a.EnhancementCurrentLevel, CombatTraitRules.CloneLockedTechniqueTraits(a.LockedTechniqueTraits));
         }
         var state = new PlayerAggregateState(new PlayerId(identity.PlayerId), new AccountId(Guid.Parse(identity.AccountId)), identity.DisplayName, identity.CreatedAt, queue.LastAdvancedAt, identity.Presence, identity.OfflineSinceAt, identity.StateVersion, identity.GameDataFingerprint,
             new PlayerProgressionState(progression.RealmLevel, progression.Experience, progression.CompletedActions, progression.Progression.SimulationCarrySeconds, progression.Progression.NormalKills, progression.Progression.EliteKills, progression.Progression.BossKills, progression.Progression.TotalDefeats, progression.Progression.CultivationSeconds, progression.AgeSeconds, progression.Progression.Foundation, progression.Progression.CombatExperience, progression.Progression.LifetimeExperience, progression.Progression.TraitIds.Count > 0 ? progression.Progression.TraitIds.ToArray() : null, progression.Progression.DefeatedMonsterIds.Count > 0 ? progression.Progression.DefeatedMonsterIds.ToArray() : null, progression.Progression.UnlockedTraits.Count > 0 ? progression.Progression.UnlockedTraits.Values.ToArray() : null, progression.Progression.HeavenGate.RolledValues, progression.Progression.HeavenGate.ConfirmedValues, progression.Progression.HeavenGate.Entered, progression.Progression.HeavenGate.RerollCount, progression.Progression.StagedEnhancements.Count > 0 ? progression.Progression.StagedEnhancements.Values.Select(r => r.Clone()).ToArray() : null, progression.Progression.DuelWins, progression.Progression.DuelLosses, progression.Progression.Genji.Points, progression.Progression.Genji.Unlocked, progression.Progression.TiliValue, progression.Progression.TiliUpdatedAtUnixSeconds),

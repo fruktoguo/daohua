@@ -135,21 +135,30 @@ public sealed class CombatFormationDiskTests
 
         CombatTriggerMath.FormationReactiveStrike(context);
 
-        // 验证：
+        // 验证：伤害与自疗分帧发出（伤害打敌方、自疗归施放者，与气血汲取同口径）
         Assert.NotNull(context.DerivedEvents);
-        Assert.Single(context.DerivedEvents);
-        var derived = context.DerivedEvents[0];
-        Assert.Equal("item.xuesha-formation-disk", derived.AbilityId);
-        Assert.Equal(CombatDamageKind.Physical, derived.DamageKind);
+        Assert.Equal(2, context.DerivedEvents.Count);
+        var strike = context.DerivedEvents[0];
+        var healFrame = context.DerivedEvents[1];
+        Assert.Equal("item.xuesha-formation-disk", strike.AbilityId);
+        Assert.Equal(CombatDamageKind.Physical, strike.DamageKind);
+        Assert.Equal(player.Id, strike.AttackerId);
+        Assert.Equal(enemy.Id, strike.TargetId);
+        Assert.Equal(0, strike.Healing, 5);
 
         // 伤害：使用者 10% * 800 = 80 点物理伤害（无五行），经 0 物防重击阻尼减伤收口
         var expectedDamage = CombatResistanceTestMath.Damage(80, 0);
-        Assert.Equal(expectedDamage, derived.Damage, 5);
+        Assert.Equal(expectedDamage, strike.Damage, 5);
         Assert.Equal(1000 - expectedDamage, enemy.Hitpoints, 5);
 
-        // 100% 吸血治疗：使用者气血从 400 + expectedDamage
+        // 100% 吸血治疗：使用者气血从 400 + expectedDamage，且治疗帧 TargetId 指向使用者自身
         Assert.Equal(400 + expectedDamage, player.Hitpoints, 5);
-        Assert.Equal(expectedDamage, derived.Healing, 5);
+        Assert.Equal("item.xuesha-formation-disk", healFrame.AbilityId);
+        Assert.Equal(player.Id, healFrame.AttackerId);
+        Assert.Equal(player.Id, healFrame.TargetId);
+        Assert.Equal(0, healFrame.Damage, 5);
+        Assert.Equal(expectedDamage, healFrame.Healing, 5);
+        Assert.Equal(player.Hitpoints, healFrame.TargetHitpointsAfter, 5);
     }
 
     [Theory]
@@ -162,7 +171,9 @@ public sealed class CombatFormationDiskTests
         var continuous = CombatEncounterState.Create("formation-restore", 42, player, [enemy]);
         continuous.Player.Hitpoints = 400;
         continuous.Player.AddBuff(new CombatBuffState(buffId, 300, 1));
-        Assert.Equal(abilityId, Assert.Single(Strike(continuous, 0, 2).DerivedEvents!).AbilityId);
+        var initialEvents = Strike(continuous, 0, 2).DerivedEvents!;
+        Assert.NotEmpty(initialEvents);
+        Assert.All(initialEvents, ev => Assert.Equal(abilityId, ev.AbilityId));
 
         static CombatantSnapshot RoundTrip(CombatantState unit)
             => System.Text.Json.JsonSerializer.Deserialize<CombatantSnapshot>(
@@ -178,8 +189,9 @@ public sealed class CombatFormationDiskTests
         Assert.Null(restoredHit.DerivedEvents);
         Assert.Equal(ongoingHit.NextRoll(), restoredHit.NextRoll());
 
-        var expected = Assert.Single(Strike(continuous, 1, 6).DerivedEvents!);
-        Assert.Equal(expected, Assert.Single(Strike(resumed, 1, 6).DerivedEvents!));
+        var expected = Strike(continuous, 1, 6).DerivedEvents!;
+        Assert.NotEmpty(expected);
+        Assert.Equal(expected, Strike(resumed, 1, 6).DerivedEvents!);
         Assert.Equal(continuous.Player.Hitpoints, resumed.Player.Hitpoints);
         Assert.Equal(continuous.Player.Manapoints, resumed.Player.Manapoints);
         Assert.Equal(continuous.Enemies[0].Hitpoints, resumed.Enemies[0].Hitpoints);

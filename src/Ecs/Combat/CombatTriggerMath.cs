@@ -251,16 +251,30 @@ public static class CombatTriggerMath
                     "item.xuesha-formation-disk", targetDowned: wasTargetAlive && !CombatDamageSettlement.IsTargetAlive(encounter, context.Target));
                 if (wave is null && heal > 0)
                     encounter.ActionRecorder?.RecordHeal(ally, ally, DuelRecordEffectKind.HpDrain, heal, "item.xuesha-formation-disk");
+                // 伤害与自疗分帧发出（与气血汲取同口径）：避免战报合行时将回血套用到受击目标名，
+                // 并让波次延迟治疗与斗法回放都能直接锚定施放者自身血量。
                 context.Emit(new CombatEvent(context.AtSeconds, ally.Id, context.Target.Id,
                     settled.Damage, true, CombatDamageKind.Physical, context.Target.Hitpoints)
                 {
                     AbilityId = "item.xuesha-formation-disk",
-                    Healing = heal,
                     AttackerManapointsAfter = ally.Manapoints,
                     TargetManapointsAfter = context.Target.Manapoints,
                     AttackerShieldAfter = ally.Shield,
                     TargetShieldAfter = context.Target.Shield
                 });
+                if (heal > 0)
+                {
+                    context.Emit(new CombatEvent(context.AtSeconds, ally.Id, ally.Id,
+                        0, true, CombatDamageKind.Physical, ally.Hitpoints)
+                    {
+                        AbilityId = "item.xuesha-formation-disk",
+                        Healing = heal,
+                        AttackerManapointsAfter = ally.Manapoints,
+                        TargetManapointsAfter = ally.Manapoints,
+                        AttackerShieldAfter = ally.Shield,
+                        TargetShieldAfter = ally.Shield
+                    });
+                }
             }
         }
     }
