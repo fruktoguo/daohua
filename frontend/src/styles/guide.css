@@ -1317,3 +1317,433 @@
     padding: 12px;
   }
 }
+
+/* =========================================================================
+   道友多板块论坛扩展样式（板块切换 / 红点 / 状态徽标 / 评论区 / 功德弹窗）
+   ========================================================================= */
+
+.forum-board-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-card, rgba(255, 255, 255, 0.025));
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+}
+
+.forum-board-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted, #9aa4b2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.forum-board-tab:hover {
+  color: var(--text-primary, #eef2f6);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.forum-board-tab.active {
+  color: var(--gold-bright, #f0c75e);
+  background: rgba(212, 175, 55, 0.14);
+  border-color: rgba(212, 175, 55, 0.42);
+}
+
+.forum-board-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  background: #e5484d;
+}
+
+.forum-quota-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--text-muted, #9aa4b2);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  white-space: nowrap;
+}
+
+.guide-card.is-unread {
+  border-color: rgba(229, 72, 77, 0.48);
+}
+
+.forum-card-unread-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #e5484d;
+  vertical-align: middle;
+}
+
+.forum-status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.forum-status-tag.is-open {
+  color: #60a5fa;
+  background: rgba(96, 165, 250, 0.13);
+  border: 1px solid rgba(96, 165, 250, 0.34);
+}
+
+.forum-status-tag.is-resolved {
+  color: #52c997;
+  background: rgba(82, 201, 151, 0.14);
+  border: 1px solid rgba(82, 201, 151, 0.36);
+}
+
+.forum-status-tag.is-bug-open {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.36);
+}
+
+.forum-status-tag.is-buy {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+}
+
+.forum-status-tag.is-sell {
+  color: #fb923c;
+  background: rgba(251, 146, 60, 0.14);
+  border: 1px solid rgba(251, 146, 60, 0.34);
+}
+
+.forum-status-tag.is-closed {
+  color: var(--text-muted, #9aa4b2);
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.forum-status-tag.is-unread {
+  color: #fff;
+  background: #e5484d;
+  border: 1px solid #e5484d;
+}
+
+.forum-card-solved-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #52c997;
+}
+
+.forum-merit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: #6bc9a8;
+  background: rgba(107, 201, 168, 0.12);
+  border: 1px solid rgba(107, 201, 168, 0.28);
+}
+
+.forum-merit-chip.is-tradable {
+  color: var(--gold-bright, #f0c75e);
+  background: rgba(240, 199, 94, 0.12);
+  border-color: rgba(240, 199, 94, 0.32);
+}
+
+.forum-detail-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.forum-resolution-box {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(82, 201, 151, 0.1);
+  border: 1px solid rgba(82, 201, 151, 0.32);
+  font-size: 13px;
+}
+
+.forum-resolution-box strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #52c997;
+}
+
+.forum-resolution-box p {
+  margin: 0;
+  color: var(--text-primary, #eef2f6);
+  white-space: pre-wrap;
+}
+
+/* ---------------- 评论区 ---------------- */
+.forum-comments-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+}
+
+.forum-comments-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary, #eef2f6);
+}
+
+.forum-comments-empty,
+.forum-comment-locked-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--text-muted, #9aa4b2);
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed var(--border-subtle, rgba(255, 255, 255, 0.08));
+}
+
+.forum-comment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.forum-comment-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+}
+
+.forum-comment-item.is-accepted {
+  background: rgba(82, 201, 151, 0.07);
+  border-color: rgba(82, 201, 151, 0.45);
+}
+
+.forum-comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.forum-comment-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.forum-comment-body {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-primary, #e6edf3);
+  word-break: break-word;
+}
+
+.forum-comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.forum-comment-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 4px 10px;
+}
+
+.forum-comment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.forum-comment-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
+  background: var(--surface-input, rgba(0, 0, 0, 0.22));
+  color: var(--text-primary, #eef2f6);
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.forum-comment-form-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ---------------- 轻量发帖弹窗 & 功德打赏弹窗 ---------------- */
+.forum-simple-editor,
+.forum-merit-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.forum-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.forum-editor-field,
+.forum-merit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.forum-editor-label-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.forum-editor-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary, #eef2f6);
+}
+
+.forum-char-counter {
+  font-size: 11.5px;
+  color: var(--text-muted, #9aa4b2);
+}
+
+.forum-char-counter.is-over {
+  color: #f47067;
+  font-weight: 600;
+}
+
+.forum-simple-editor input[type='text'],
+.forum-simple-editor textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
+  background: var(--surface-input, rgba(0, 0, 0, 0.22));
+  color: var(--text-primary, #eef2f6);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.forum-editor-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.forum-item-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
+}
+
+.forum-item-picker-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.forum-item-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-primary, #eef2f6);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.forum-item-chip-btn:hover {
+  border-color: rgba(212, 175, 55, 0.45);
+}
+
+.forum-editor-hint,
+.forum-merit-desc,
+.forum-merit-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted, #9aa4b2);
+}
+
+.forum-merit-note {
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: rgba(82, 201, 151, 0.08);
+  border: 1px solid rgba(82, 201, 151, 0.25);
+  color: #6bc9a8;
+}
+
+.forum-editor-error {
+  margin: 0;
+  font-size: 12px;
+  color: #f47067;
+}
+
+.forum-editor-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}

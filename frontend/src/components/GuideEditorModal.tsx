@@ -51,7 +51,10 @@ export const GUIDE_API_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
   GUIDE_BOT_RESTRICTED: 'social.guide.errorBotRestricted',
   GUIDE_NOT_RANKED: 'social.guide.errorNotRanked',
   GUIDE_DAILY_QUOTA_EXCEEDED: 'social.guide.errorDailyQuota',
+  FORUM_WEEKLY_QUOTA_EXCEEDED: 'social.forum.errorWeeklyQuota',
   INSUFFICIENT_SPIRIT_STONES: 'social.guide.insufficientStones',
+  INSUFFICIENT_TRADABLE_MERIT: 'social.forum.insufficientTradableMerit',
+  FORUM_POST_LOCKED: 'social.forum.errorPostLocked',
   PRICE_CHANGED: 'social.guide.errorPriceChanged',
   IDEMPOTENCY_CONFLICT: 'social.guide.actionFailed',
 }

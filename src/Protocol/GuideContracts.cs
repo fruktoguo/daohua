@@ -3,14 +3,20 @@ namespace Protocol;
 /// <summary>道友论坛板块常量。</summary>
 public static class ForumBoards
 {
+    /// <summary>攻略心得板块。</summary>
     public const string Guide = "guide";
+    /// <summary>道友提问板块。</summary>
     public const string Question = "question";
+    /// <summary>缺陷反馈板块。</summary>
     public const string Bug = "bug";
+    /// <summary>坊市求购与出售板块。</summary>
     public const string Trade = "trade";
 
+    /// <summary>判断给定字符串是否为受支持的道友论坛板块标识。</summary>
     public static bool IsValid(string? board)
         => board is Guide or Question or Bug or Trade;
 
+    /// <summary>将输入板块名裁剪并小写归一化；无法识别时默认回落为攻略板块（<see cref="Guide"/>）。</summary>
     public static string Normalize(string? board)
         => (board ?? string.Empty).Trim().ToLowerInvariant() switch
         {
@@ -24,15 +30,20 @@ public static class ForumBoards
 /// <summary>道友论坛帖子状态常量。</summary>
 public static class ForumPostStatuses
 {
+    /// <summary>开放中（可正常讨论与回复）。</summary>
     public const string Open = "open";
+    /// <summary>已解决/已结帖（提问或缺陷已获答复）。</summary>
     public const string Resolved = "resolved";
+    /// <summary>已关闭（交易完结或由发帖人/管理员关闭）。</summary>
     public const string Closed = "closed";
 }
 
 /// <summary>道友论坛交易板块方向常量。</summary>
 public static class ForumTradeSides
 {
+    /// <summary>求购方向。</summary>
     public const string Buy = "buy";
+    /// <summary>出售方向。</summary>
     public const string Sell = "sell";
 }
 

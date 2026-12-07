@@ -1,18 +1,25 @@
 import '../styles/guide.css'
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  acceptQuestionComment,
+  createForumComment,
   createGuidePost,
+  deleteForumComment,
   deleteGuidePost,
   fetchGuideDetail,
   fetchGuideList,
   resolveApiErrorMessage,
   setGuidePostLike,
+  setTradePostStatus,
+  tipForumCommentMerit,
   tipGuidePost,
   unlockGuidePost,
   updateGuidePost,
 } from '../network/apiClient'
 import { getSessionGeneration } from '../network/sessionState'
 import type {
+  ForumBoard,
+  ForumCommentDto,
   GuidePermissionsDto,
   GuidePostDetailDto,
   GuidePostSummaryDto,
@@ -23,21 +30,29 @@ import { buildGuideChatMarkup } from '../game/chatMarkup'
 import { shareToChat } from '../game/chatShare'
 import { calculateRealmInfo } from '../game/combatConstants'
 import { formatNumber } from '../game/format'
-import { GUIDE_MAX_PRICE_STONES } from '../game/guideMarkup'
+import { useForumStore } from '../game/forumStore'
+import { countUnicodeRunes, GUIDE_MAX_PRICE_STONES } from '../game/guideMarkup'
 import { useGameStore } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
 import { useUiStore } from '../uiStore'
 import { useT } from '../i18n'
 import { CharacterAvatar } from './CharacterAvatar'
 import { ConfirmDialog } from './ConfirmDialog'
+import { ForumPostEditorModal } from './ForumPostEditorModal'
 import { clearGuideLocalDraft, GUIDE_API_ERROR_CODE_MAP, GuideEditorModal } from './GuideEditorModal'
 import { GuideRichContent } from './GuideRichContent'
 import { Icon } from './Icon'
 import { ItemIcon } from './ItemDisplay'
 import { LeaderboardRankBadge } from './LeaderboardGlyph'
+import { Modal } from './Modal'
 import { RealmBadge } from './RealmBadge'
 
 const TIP_PRESETS: readonly number[] = [10, 50, 100, 520, 1000]
+const MERIT_TIP_PRESETS: readonly number[] = [10, 50, 100, 500]
+const ACCEPT_TIP_PRESETS: readonly number[] = [0, 10, 50, 100]
+const MAX_MERIT_TIP = 10_000
+const MAX_COMMENT_RUNES = 300
+const FORUM_BOARDS: readonly ForumBoard[] = ['guide', 'question', 'bug', 'trade']
 
 function formatShortTime(iso: string): string {
   const date = new Date(iso)
@@ -46,7 +61,7 @@ function formatShortTime(iso: string): string {
   return `${date.getMonth() + 1}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-/** 单张攻略列表卡片（memo 隔离，高频状态更新不丢列表滚动条） */
+/** 单张论坛帖子列表卡片（memo 隔离，高频状态更新不丢列表滚动条） */
 const GuidePostCard = memo(function GuidePostCard({
   item,
   isSelfAuthor,
@@ -60,11 +75,14 @@ const GuidePostCard = memo(function GuidePostCard({
 }): React.JSX.Element {
   const t = useT()
   const realmInfo = useMemo(() => calculateRealmInfo(0, item.authorRealmLevel), [item.authorRealmLevel, t])
-  const isPaid = item.unlockPrice > 0
+  const board: ForumBoard = item.board ?? 'guide'
+  const status = item.status ?? 'open'
+  const isPaid = board === 'guide' && item.unlockPrice > 0
+  const commentCount = item.commentCount ?? 0
 
   return (
     <article
-      className={`guide-card${isPaid && !item.isUnlocked ? ' is-locked' : ''}`}
+      className={`guide-card${isPaid && !item.isUnlocked ? ' is-locked' : ''}${item.hasUnreadReplies ? ' is-unread' : ''}`}
       onClick={() => onOpenDetail(item.postId)}
       onKeyDown={e => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -76,21 +94,49 @@ const GuidePostCard = memo(function GuidePostCard({
       tabIndex={0}
     >
       <div className="guide-card-top">
-        <h4 className="guide-card-title">{item.title}</h4>
+        <h4 className="guide-card-title">
+          {item.hasUnreadReplies && <span className="forum-card-unread-dot" aria-hidden="true" />}
+          {item.title}
+        </h4>
         <div className="guide-card-badges">
-          {!isPaid ? (
-            <span className="guide-price-tag is-free">{t('social.guide.badgeFree')}</span>
-          ) : item.isUnlocked || isSelfAuthor ? (
-            <span className="guide-price-tag is-unlocked">
-              <ItemIcon itemId="currency.spirit-stone" />
-              <span>{formatNumber(item.unlockPrice)} · {t('social.guide.badgeUnlocked')}</span>
+          {item.hasUnreadReplies && (
+            <span className="forum-status-tag is-unread">{t('social.forum.badgeUnreadReply')}</span>
+          )}
+          {board === 'guide' && (
+            !isPaid ? (
+              <span className="guide-price-tag is-free">{t('social.guide.badgeFree')}</span>
+            ) : item.isUnlocked || isSelfAuthor ? (
+              <span className="guide-price-tag is-unlocked">
+                <ItemIcon itemId="currency.spirit-stone" />
+                <span>{formatNumber(item.unlockPrice)} · {t('social.guide.badgeUnlocked')}</span>
+              </span>
+            ) : (
+              <span className="guide-price-tag is-locked">
+                <Icon name="lock" size={11} />
+                <ItemIcon itemId="currency.spirit-stone" />
+                <span>{formatNumber(item.unlockPrice)}</span>
+              </span>
+            )
+          )}
+          {board === 'question' && (
+            <span className={`forum-status-tag ${status === 'resolved' ? 'is-resolved' : 'is-open'}`}>
+              {status === 'resolved' ? t('social.forum.badgeResolved') : t('social.forum.badgeOpen')}
             </span>
-          ) : (
-            <span className="guide-price-tag is-locked">
-              <Icon name="lock" size={11} />
-              <ItemIcon itemId="currency.spirit-stone" />
-              <span>{formatNumber(item.unlockPrice)}</span>
+          )}
+          {board === 'bug' && (
+            <span className={`forum-status-tag ${status === 'resolved' ? 'is-resolved' : 'is-bug-open'}`}>
+              {status === 'resolved' ? t('social.forum.badgeResolved') : t('social.forum.badgeBugOpen')}
             </span>
+          )}
+          {board === 'trade' && (
+            <>
+              <span className={`forum-status-tag ${item.tradeSide === 'sell' ? 'is-sell' : 'is-buy'}`}>
+                {item.tradeSide === 'sell' ? t('social.forum.tradeSell') : t('social.forum.tradeBuy')}
+              </span>
+              <span className={`forum-status-tag ${status === 'closed' ? 'is-closed' : 'is-open'}`}>
+                {status === 'closed' ? t('social.forum.badgeTradeClosed') : t('social.forum.badgeTradeOpen')}
+              </span>
+            </>
           )}
         </div>
       </div>
@@ -100,6 +146,24 @@ const GuidePostCard = memo(function GuidePostCard({
       ) : isPaid && !item.isUnlocked ? (
         <p className="guide-card-excerpt is-locked-hint">{t('social.guide.lockedNoSummaryHint')}</p>
       ) : null}
+
+      {board === 'question' && status === 'resolved' && item.acceptedResponderName && (
+        <div className="forum-card-solved-line">
+          <span>{t('social.forum.acceptedByHint', { name: item.acceptedResponderName })}</span>
+          {(item.systemMeritGranted ?? 0) > 0 && (
+            <span className="forum-merit-chip">
+              <ItemIcon itemId="item.gongde-bound" />
+              <span>{t('social.forum.systemMeritGrantedBadge', { amount: formatNumber(item.systemMeritGranted ?? 0) })}</span>
+            </span>
+          )}
+          {(item.totalMeritTipped ?? 0) > 0 && (
+            <span className="forum-merit-chip is-tradable">
+              <ItemIcon itemId="item.gongde" />
+              <span>{t('social.forum.meritTippedBadge', { amount: formatNumber(item.totalMeritTipped ?? 0) })}</span>
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="guide-card-bottom">
         <div
@@ -138,16 +202,23 @@ const GuidePostCard = memo(function GuidePostCard({
         </div>
 
         <div className="guide-card-stats">
-          <span title={t('social.guide.statViews')}>
-            {t('social.guide.viewsShort', { count: formatNumber(item.viewCount) })}
+          <span title={t('social.forum.statComments')}>
+            {t('social.forum.commentsShort', { count: formatNumber(commentCount) })}
           </span>
+          {board === 'guide' && (
+            <span title={t('social.guide.statViews')}>
+              {t('social.guide.viewsShort', { count: formatNumber(item.viewCount) })}
+            </span>
+          )}
           <span className={item.likedByMe ? 'is-liked' : ''} title={t('social.guide.statLikes')}>
             ♥ {formatNumber(item.likeCount)}
           </span>
-          <span className="guide-stat-reward" title={t('social.guide.statRewards')}>
-            <ItemIcon itemId="currency.spirit-stone" />
-            <span>{formatNumber(item.totalRewardStones)}</span>
-          </span>
+          {board === 'guide' && (
+            <span className="guide-stat-reward" title={t('social.guide.statRewards')}>
+              <ItemIcon itemId="currency.spirit-stone" />
+              <span>{formatNumber(item.totalRewardStones)}</span>
+            </span>
+          )}
           <span className="guide-card-time">{formatShortTime(item.createdAt)}</span>
         </div>
       </div>
@@ -156,9 +227,10 @@ const GuidePostCard = memo(function GuidePostCard({
 })
 
 /**
- * 道友 · 攻略板块主页面 (GuidePage)
+ * 同道 · 论坛主页面 (GuidePage)
  *
- * 承载热度/打赏双排序列表、排行榜上榜发帖准入、详情阅读、付费解锁、自由打赏及独立编辑器唤起。
+ * 承载四大板块（攻略 / 提问 / Bug / 交易）、分板块准入与共享限额、通用评论流、
+ * 提问采纳结帖（系统发 10 绑定功德 + 同两人每日限 1 次 + 流通功德手动打赏）与未读红点即时同步。
  */
 export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const t = useT()
@@ -167,8 +239,12 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const setActiveTab = useUiStore(state => state.setActiveTab)
   const guideFocusPostId = useUiStore(state => state.guideFocusPostId)
   const setGuideFocusPostId = useUiStore(state => state.setGuideFocusPostId)
+  const unreadQuestionCount = useForumStore(state => state.unreadQuestionCount)
 
+  const [board, setBoard] = useState<ForumBoard>('guide')
   const [sort, setSort] = useState<'hot' | 'reward'>('hot')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'resolved' | 'closed'>('all')
+  const [tradeSideFilter, setTradeSideFilter] = useState<'all' | 'buy' | 'sell'>('all')
   const [mineOnly, setMineOnly] = useState(false)
   const [items, setItems] = useState<GuidePostSummaryDto[]>([])
   const [permissions, setPermissions] = useState<GuidePermissionsDto | null>(null)
@@ -190,7 +266,8 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
 
-  const [editorOpen, setEditorOpen] = useState(false)
+  const [guideEditorOpen, setGuideEditorOpen] = useState(false)
+  const [simpleEditorOpen, setSimpleEditorOpen] = useState(false)
   const [editingPost, setEditingPost] = useState<GuidePostDetailDto | null>(null)
   const [editorSubmitting, setEditorSubmitting] = useState(false)
 
@@ -199,26 +276,56 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [liking, setLiking] = useState(false)
+  const [togglingTrade, setTogglingTrade] = useState(false)
 
   const [tipInput, setTipInput] = useState('50')
   const [pendingTipAmount, setPendingTipAmount] = useState<number | null>(null)
   const [tipping, setTipping] = useState(false)
 
+  // 评论区状态
+  const [commentInput, setCommentInput] = useState('')
+  const [commentSubmitting, setCommentSubmitting] = useState(false)
+  const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null)
+
+  // 提问采纳 & 流通功德打赏弹窗状态
+  const [acceptTarget, setAcceptTarget] = useState<ForumCommentDto | null>(null)
+  const [acceptTipInput, setAcceptTipInput] = useState('0')
+  const [accepting, setAccepting] = useState(false)
+  const [meritTipTarget, setMeritTipTarget] = useState<ForumCommentDto | null>(null)
+  const [meritTipInput, setMeritTipInput] = useState('10')
+  const [tippingMerit, setTippingMerit] = useState(false)
+
   const mySpiritStones = useGameStore(state =>
     Math.floor(state.inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0),
   )
+  const myTradableMerit = useGameStore(state =>
+    Math.floor(state.inventory.find(entry => entry.itemId === 'item.gongde' && !entry.variant)?.amount ?? 0),
+  )
 
-  // 拉取攻略列表
+  const handleSelectBoard = useCallback((nextBoard: ForumBoard) => {
+    setBoard(nextBoard)
+    setSelectedPostId(null)
+    setDetail(null)
+    setStatusFilter('all')
+    setTradeSideFilter('all')
+    setMineOnly(false)
+  }, [])
+
+  // 拉取当前板块帖子列表
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
     setLoadError(null)
 
-    fetchGuideList(sort, mineOnly, 50, 0, controller.signal)
+    const effectiveSort = board === 'guide' ? sort : 'latest'
+    fetchGuideList(effectiveSort, mineOnly, 50, 0, controller.signal, board, statusFilter, tradeSideFilter)
       .then(res => {
         if (controller.signal.aborted) return
         setItems(res.items)
         setPermissions(res.permissions)
+        if (typeof res.permissions.unreadQuestionCount === 'number') {
+          useForumStore.getState().setUnreadQuestionCount(res.permissions.unreadQuestionCount)
+        }
         setLoading(false)
       })
       .catch(err => {
@@ -228,13 +335,14 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       })
 
     return () => controller.abort()
-  }, [sort, mineOnly, refreshTick, selfPlayerId, t])
+  }, [board, sort, statusFilter, tradeSideFilter, mineOnly, refreshTick, selfPlayerId, t])
 
-  // 拉取选中攻略详情
+  // 拉取选中帖子详情（含评论流；提问帖主打开时服务端自动清红点）
   useEffect(() => {
     if (!selectedPostId) {
       setDetail(null)
       setDetailError(null)
+      setCommentInput('')
       return undefined
     }
     const controller = new AbortController()
@@ -246,6 +354,9 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         if (controller.signal.aborted) return
         setDetail(dto)
         setDetailLoading(false)
+        if (dto.forumSummary) {
+          useForumStore.getState().applySummary(dto.forumSummary)
+        }
         setItems(prev => prev.map(p => (p.postId === dto.postId
           ? {
               ...p,
@@ -255,6 +366,9 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
               totalRewardStones: dto.totalRewardStones,
               isUnlocked: dto.isUnlocked,
               likedByMe: dto.likedByMe,
+              commentCount: dto.commentCount ?? p.commentCount,
+              status: dto.status ?? p.status,
+              hasUnreadReplies: false,
             }
           : p)))
       })
@@ -270,6 +384,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   // 响应外部（如传音攻略胶囊）直达指定攻略详情
   useEffect(() => {
     if (!guideFocusPostId) return
+    setBoard('guide')
     setSelectedPostId(guideFocusPostId)
     setGuideFocusPostId(null)
   }, [guideFocusPostId, setGuideFocusPostId])
@@ -284,13 +399,21 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   const handleOpenCreate = useCallback(() => {
     setEditingPost(null)
-    setEditorOpen(true)
-  }, [])
+    if (board === 'guide') {
+      setGuideEditorOpen(true)
+    } else {
+      setSimpleEditorOpen(true)
+    }
+  }, [board])
 
   const handleOpenEdit = useCallback(() => {
     if (!detail) return
     setEditingPost(detail)
-    setEditorOpen(true)
+    if ((detail.board ?? 'guide') === 'guide') {
+      setGuideEditorOpen(true)
+    } else {
+      setSimpleEditorOpen(true)
+    }
   }, [detail])
 
   const handleEditorSubmit = useCallback(async (
@@ -309,16 +432,18 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       } else {
         savedPost = await createGuidePost(payload)
         if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-        clearGuideLocalDraft(selfPlayerId)
+        if ((payload.board ?? 'guide') === 'guide') {
+          clearGuideLocalDraft(selfPlayerId)
+        }
         setSelectedPostId(savedPost.postId)
         setDetail(savedPost)
         useGameStore.getState().setNotice(t('social.guide.noticePublished'))
       }
-      setEditorOpen(false)
+      setGuideEditorOpen(false)
+      setSimpleEditorOpen(false)
       setEditingPost(null)
       setRefreshTick(n => n + 1)
       if (options?.shareAfterSave) {
-        // 等编辑 Modal 卸载完成并收尾其焦点还原后，再聚焦传音输入框写入草稿，避免焦点被抢回
         window.requestAnimationFrame(() => {
           if (mountedRef.current && sessionGen === getSessionGeneration()) {
             handleShareGuide(savedPost)
@@ -374,7 +499,6 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setUnlockConfirmOpen(false)
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
-      // 若价格变动则重拉详情刷新展示价格
       setDetailRefreshTick(n => n + 1)
     } finally {
       if (mountedRef.current) setUnlocking(false)
@@ -450,6 +574,162 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     }
   }, [deleting, detail, t])
 
+  const handleSubmitComment = useCallback(async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!detail || commentSubmitting) return
+    const trimmed = commentInput.trim()
+    const len = countUnicodeRunes(trimmed)
+    if (len < 1 || len > MAX_COMMENT_RUNES) {
+      useGameStore.getState().setNotice(t('social.forum.commentErrorLength', { max: MAX_COMMENT_RUNES }))
+      return
+    }
+    const sessionGen = getSessionGeneration()
+    setCommentSubmitting(true)
+    try {
+      const created = await createForumComment(detail.postId, trimmed)
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
+      setCommentInput('')
+      setDetail(prev => (prev && prev.postId === detail.postId
+        ? {
+            ...prev,
+            commentCount: (prev.commentCount ?? 0) + 1,
+            comments: [...(prev.comments ?? []), created],
+          }
+        : prev))
+      setItems(prev => prev.map(p => (p.postId === detail.postId
+        ? { ...p, commentCount: (p.commentCount ?? 0) + 1 }
+        : p)))
+      useGameStore.getState().setNotice(t('social.forum.commentPostedNotice'))
+    } catch (err) {
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
+    } finally {
+      if (mountedRef.current) setCommentSubmitting(false)
+    }
+  }, [commentInput, commentSubmitting, detail, t])
+
+  const handleDeleteComment = useCallback(async (commentId: string) => {
+    if (!detail || deletingCommentId) return
+    const sessionGen = getSessionGeneration()
+    setDeletingCommentId(commentId)
+    try {
+      await deleteForumComment(detail.postId, commentId)
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
+      setDetail(prev => (prev && prev.postId === detail.postId
+        ? {
+            ...prev,
+            commentCount: Math.max(0, (prev.commentCount ?? 1) - 1),
+            comments: (prev.comments ?? []).filter(c => c.commentId !== commentId),
+          }
+        : prev))
+      setItems(prev => prev.map(p => (p.postId === detail.postId
+        ? { ...p, commentCount: Math.max(0, (p.commentCount ?? 1) - 1) }
+        : p)))
+      useGameStore.getState().setNotice(t('social.forum.commentDeletedNotice'))
+    } catch (err) {
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
+    } finally {
+      if (mountedRef.current) setDeletingCommentId(null)
+    }
+  }, [deletingCommentId, detail, t])
+
+  const handleConfirmAccept = useCallback(async () => {
+    if (!detail || !acceptTarget || accepting) return
+    const parsedTip = acceptTipInput.trim() === '' ? 0 : Number(acceptTipInput)
+    if (!Number.isFinite(parsedTip) || !Number.isInteger(parsedTip) || parsedTip < 0 || parsedTip > MAX_MERIT_TIP) {
+      useGameStore.getState().setNotice(t('social.forum.errorMeritRange', { max: MAX_MERIT_TIP }))
+      return
+    }
+    if (parsedTip > 0 && myTradableMerit < parsedTip) {
+      useGameStore.getState().setNotice(t('social.forum.insufficientTradableMerit'))
+      return
+    }
+    const sessionGen = getSessionGeneration()
+    setAccepting(true)
+    try {
+      const res = await acceptQuestionComment(detail.postId, acceptTarget.commentId, parsedTip)
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
+      setAcceptTarget(null)
+      setAcceptTipInput('0')
+      setDetail(res.detail)
+      if (res.detail.forumSummary) {
+        useForumStore.getState().applySummary(res.detail.forumSummary)
+      }
+      setRefreshTick(n => n + 1)
+      let msg = res.pairCooldownHit
+        ? t('social.forum.noticeAcceptedCooldown')
+        : t('social.forum.noticeAcceptedWithReward', { merit: formatNumber(res.systemMeritGranted) })
+      if (res.tipPaidMerit > 0) {
+        msg += t('social.forum.noticeAcceptedWithTip', { tip: formatNumber(res.tipPaidMerit) })
+      }
+      useGameStore.getState().setNotice(msg)
+    } catch (err) {
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
+    } finally {
+      if (mountedRef.current) setAccepting(false)
+    }
+  }, [acceptTarget, acceptTipInput, accepting, detail, myTradableMerit, t])
+
+  const handleConfirmTipMerit = useCallback(async () => {
+    if (!detail || !meritTipTarget || tippingMerit) return
+    const parsed = Number(meritTipInput)
+    if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 1 || parsed > MAX_MERIT_TIP) {
+      useGameStore.getState().setNotice(t('social.forum.errorMeritRange', { max: MAX_MERIT_TIP }))
+      return
+    }
+    if (myTradableMerit < parsed) {
+      useGameStore.getState().setNotice(t('social.forum.insufficientTradableMerit'))
+      return
+    }
+    const sessionGen = getSessionGeneration()
+    setTippingMerit(true)
+    try {
+      const res = await tipForumCommentMerit(detail.postId, meritTipTarget.commentId, parsed)
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
+      setMeritTipTarget(null)
+      setMeritTipInput('10')
+      setDetail(prev => (prev && prev.postId === detail.postId
+        ? {
+            ...prev,
+            totalMeritTipped: res.postTotalMeritTipped,
+            comments: (prev.comments ?? []).map(c => (c.commentId === res.commentId
+              ? { ...c, meritTippedTotal: res.commentMeritTippedTotal }
+              : c)),
+          }
+        : prev))
+      useGameStore.getState().setNotice(t('social.forum.noticeMeritTipped', {
+        amount: formatNumber(res.paidMerit),
+        net: formatNumber(res.recipientReceivedMerit),
+      }))
+    } catch (err) {
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
+    } finally {
+      if (mountedRef.current) setTippingMerit(false)
+    }
+  }, [detail, meritTipInput, meritTipTarget, myTradableMerit, t, tippingMerit])
+
+  const handleToggleTradeClosed = useCallback(async () => {
+    if (!detail || togglingTrade) return
+    const nextClosed = (detail.status ?? 'open') !== 'closed'
+    const sessionGen = getSessionGeneration()
+    setTogglingTrade(true)
+    try {
+      const updated = await setTradePostStatus(detail.postId, nextClosed)
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
+      setDetail(updated)
+      setRefreshTick(n => n + 1)
+      useGameStore.getState().setNotice(nextClosed ? t('social.forum.noticeTradeClosed') : t('social.forum.noticeTradeReopened'))
+    } catch (err) {
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
+    } finally {
+      if (mountedRef.current) setTogglingTrade(false)
+    }
+  }, [detail, t, togglingTrade])
+
   const detailRealmInfo = useMemo(
     () => (detail ? calculateRealmInfo(0, detail.authorRealmLevel) : null),
     [detail, t],
@@ -457,34 +737,149 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   const myTopBadge = permissions?.rankedBoards?.[0] ?? null
   const isDetailMine = detail !== null && selfPlayerId !== null && detail.authorId === selfPlayerId
+  const detailBoard: ForumBoard = detail?.board ?? 'guide'
+  const detailStatus = detail?.status ?? 'open'
+  const canEditDetail = isDetailMine && !(detailBoard === 'question' && detailStatus === 'resolved')
+  const canCommentOnDetail = detail !== null
+    && !detail.locked
+    && !(detailBoard === 'question' && detailStatus !== 'open')
+    && !(detailBoard === 'trade' && detailStatus === 'closed')
+
+  const generalDailyLimit = permissions?.generalDailyLimit ?? 10
+  const generalTodayCount = permissions?.generalTodayPublishedCount ?? 0
+  const generalWeeklyLimit = permissions?.generalWeeklyLimit ?? 30
+  const generalWeekCount = permissions?.generalWeekPublishedCount ?? 0
+  const canCreateGeneral = permissions?.canCreateGeneral ?? false
+
+  const commentRuneCount = useMemo(() => countUnicodeRunes(commentInput.trim()), [commentInput])
 
   return (
     <div className="guide-page">
+      {/* 顶部四板块导航条：攻略 / 提问（红点）/ Bug / 交易 */}
+      <div aria-label={t('social.forum.boardsAria')} className="forum-board-bar" role="tablist">
+        {FORUM_BOARDS.map(b => (
+          <button
+            aria-selected={board === b}
+            className={`forum-board-tab${board === b ? ' active' : ''}`}
+            key={b}
+            onClick={() => handleSelectBoard(b)}
+            role="tab"
+            type="button"
+          >
+            <span>{t(`social.forum.board.${b}`)}</span>
+            {b === 'question' && unreadQuestionCount > 0 && (
+              <span className="forum-board-badge" title={t('social.forum.unreadTooltip')}>
+                {unreadQuestionCount > 99 ? '99+' : unreadQuestionCount}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
       {/* 列表视图 */}
       {selectedPostId === null ? (
         <>
           <div className="guide-toolbar-card">
             <div className="guide-toolbar-left">
-              <div aria-label={t('social.guide.sortAria')} className="insight-sub-tabs" role="tablist">
-                <button
-                  aria-selected={sort === 'hot'}
-                  className={`insight-sub-tab-btn${sort === 'hot' ? ' active' : ''}`}
-                  onClick={() => setSort('hot')}
-                  role="tab"
-                  type="button"
-                >
-                  {t('social.guide.sortHot')}
-                </button>
-                <button
-                  aria-selected={sort === 'reward'}
-                  className={`insight-sub-tab-btn${sort === 'reward' ? ' active' : ''}`}
-                  onClick={() => setSort('reward')}
-                  role="tab"
-                  type="button"
-                >
-                  {t('social.guide.sortReward')}
-                </button>
-              </div>
+              {board === 'guide' && (
+                <div aria-label={t('social.guide.sortAria')} className="insight-sub-tabs" role="tablist">
+                  <button
+                    aria-selected={sort === 'hot'}
+                    className={`insight-sub-tab-btn${sort === 'hot' ? ' active' : ''}`}
+                    onClick={() => setSort('hot')}
+                    role="tab"
+                    type="button"
+                  >
+                    {t('social.guide.sortHot')}
+                  </button>
+                  <button
+                    aria-selected={sort === 'reward'}
+                    className={`insight-sub-tab-btn${sort === 'reward' ? ' active' : ''}`}
+                    onClick={() => setSort('reward')}
+                    role="tab"
+                    type="button"
+                  >
+                    {t('social.guide.sortReward')}
+                  </button>
+                </div>
+              )}
+
+              {(board === 'question' || board === 'bug') && (
+                <div className="insight-sub-tabs">
+                  <button
+                    className={`insight-sub-tab-btn${statusFilter === 'all' ? ' active' : ''}`}
+                    onClick={() => setStatusFilter('all')}
+                    type="button"
+                  >
+                    {t('social.forum.filterStatusAll')}
+                  </button>
+                  <button
+                    className={`insight-sub-tab-btn${statusFilter === 'open' ? ' active' : ''}`}
+                    onClick={() => setStatusFilter('open')}
+                    type="button"
+                  >
+                    {board === 'bug' ? t('social.forum.badgeBugOpen') : t('social.forum.filterOpen')}
+                  </button>
+                  <button
+                    className={`insight-sub-tab-btn${statusFilter === 'resolved' ? ' active' : ''}`}
+                    onClick={() => setStatusFilter('resolved')}
+                    type="button"
+                  >
+                    {t('social.forum.filterResolved')}
+                  </button>
+                </div>
+              )}
+
+              {board === 'trade' && (
+                <>
+                  <div className="insight-sub-tabs">
+                    <button
+                      className={`insight-sub-tab-btn${tradeSideFilter === 'all' ? ' active' : ''}`}
+                      onClick={() => setTradeSideFilter('all')}
+                      type="button"
+                    >
+                      {t('social.forum.filterTradeAll')}
+                    </button>
+                    <button
+                      className={`insight-sub-tab-btn${tradeSideFilter === 'buy' ? ' active' : ''}`}
+                      onClick={() => setTradeSideFilter('buy')}
+                      type="button"
+                    >
+                      {t('social.forum.tradeBuy')}
+                    </button>
+                    <button
+                      className={`insight-sub-tab-btn${tradeSideFilter === 'sell' ? ' active' : ''}`}
+                      onClick={() => setTradeSideFilter('sell')}
+                      type="button"
+                    >
+                      {t('social.forum.tradeSell')}
+                    </button>
+                  </div>
+                  <div className="insight-sub-tabs">
+                    <button
+                      className={`insight-sub-tab-btn${statusFilter === 'all' ? ' active' : ''}`}
+                      onClick={() => setStatusFilter('all')}
+                      type="button"
+                    >
+                      {t('social.forum.filterStatusAll')}
+                    </button>
+                    <button
+                      className={`insight-sub-tab-btn${statusFilter === 'open' ? ' active' : ''}`}
+                      onClick={() => setStatusFilter('open')}
+                      type="button"
+                    >
+                      {t('social.forum.filterTradeOpen')}
+                    </button>
+                    <button
+                      className={`insight-sub-tab-btn${statusFilter === 'closed' ? ' active' : ''}`}
+                      onClick={() => setStatusFilter('closed')}
+                      type="button"
+                    >
+                      {t('social.forum.filterTradeClosed')}
+                    </button>
+                  </div>
+                </>
+              )}
 
               <div className="insight-sub-tabs">
                 <button
@@ -492,7 +887,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                   onClick={() => setMineOnly(false)}
                   type="button"
                 >
-                  {t('social.guide.filterAll')}
+                  {t('social.forum.filterTradeAll')}
                 </button>
                 <button
                   className={`insight-sub-tab-btn${mineOnly ? ' active' : ''}`}
@@ -505,8 +900,18 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
             </div>
 
             <div className="guide-toolbar-right">
-              {myTopBadge && (
+              {board === 'guide' && myTopBadge && (
                 <LeaderboardRankBadge badge={myTopBadge} variant="guide" />
+              )}
+              {board !== 'guide' && permissions && !permissions.isBot && (
+                <span className="forum-quota-chip">
+                  {t('social.forum.quotaChip', {
+                    today: generalTodayCount,
+                    dailyLimit: generalDailyLimit,
+                    week: generalWeekCount,
+                    weeklyLimit: generalWeeklyLimit,
+                  })}
+                </span>
               )}
               <button
                 className="inline-modify-btn"
@@ -515,33 +920,46 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
               >
                 {t('social.zongmen.refresh')}
               </button>
-              {permissions?.canCreate ? (
+              {board === 'guide' ? (
+                permissions?.canCreate ? (
+                  <button className="primary-btn guide-write-btn" onClick={handleOpenCreate} type="button">
+                    {t('social.guide.writeBtn')}
+                  </button>
+                ) : permissions?.isRanked ? (
+                  <button className="inline-modify-btn" disabled type="button">
+                    {t('social.guide.dailyUsedBtn', {
+                      used: permissions.todayPublishedCount,
+                      limit: permissions.dailyLimit,
+                    })}
+                  </button>
+                ) : (
+                  <button
+                    className="inline-modify-btn guide-go-leaderboard-btn"
+                    onClick={() => setActiveTab('leaderboard')}
+                    title={t('social.guide.rankRuleHint')}
+                    type="button"
+                  >
+                    <Icon name="leaderboard" size={13} />
+                    <span>{t('social.guide.needRankBtn')}</span>
+                  </button>
+                )
+              ) : canCreateGeneral ? (
                 <button className="primary-btn guide-write-btn" onClick={handleOpenCreate} type="button">
-                  {t('social.guide.writeBtn')}
-                </button>
-              ) : permissions?.isRanked ? (
-                <button className="inline-modify-btn" disabled type="button">
-                  {t('social.guide.dailyUsedBtn', {
-                    used: permissions.todayPublishedCount,
-                    limit: permissions.dailyLimit,
-                  })}
+                  {t(`social.forum.writeBtn.${board}`)}
                 </button>
               ) : (
-                <button
-                  className="inline-modify-btn guide-go-leaderboard-btn"
-                  onClick={() => setActiveTab('leaderboard')}
-                  title={t('social.guide.rankRuleHint')}
-                  type="button"
-                >
-                  <Icon name="leaderboard" size={13} />
-                  <span>{t('social.guide.needRankBtn')}</span>
+                <button className="inline-modify-btn" disabled type="button">
+                  {t('social.forum.quotaExhaustedBtn')}
                 </button>
               )}
             </div>
           </div>
 
-          {permissions && !permissions.isRanked && (
+          {board === 'guide' && permissions && !permissions.isRanked && (
             <p className="guide-permission-banner">{t('social.guide.rankRuleHint')}</p>
+          )}
+          {board === 'trade' && (
+            <p className="guide-permission-banner">{t('social.forum.tradeRuleHint')}</p>
           )}
 
           {loading ? (
@@ -556,7 +974,9 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
           ) : items.length === 0 ? (
             <div className="party-card guide-empty-card">
               <p className="party-card-desc">
-                {mineOnly ? t('social.guide.emptyMine') : t('social.guide.emptyAll')}
+                {mineOnly
+                  ? (board === 'guide' ? t('social.guide.emptyMine') : t('social.forum.emptyMine'))
+                  : (board === 'guide' ? t('social.guide.emptyAll') : t(`social.forum.empty.${board}`))}
               </p>
             </div>
           ) : (
@@ -574,7 +994,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
           )}
         </>
       ) : (
-        /* 攻略详情视图 */
+        /* 帖子详情视图 */
         <div className="guide-detail-shell">
           <div className="guide-detail-topbar">
             <button
@@ -586,7 +1006,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
             </button>
 
             <div className="guide-detail-topbar-actions">
-              {detail && (
+              {detail && detailBoard === 'guide' && (
                 <button
                   className="guide-share-btn"
                   onClick={() => handleShareGuide(detail)}
@@ -598,11 +1018,24 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                 </button>
               )}
 
+              {isDetailMine && detail && detailBoard === 'trade' && (
+                <button
+                  className="inline-modify-btn"
+                  disabled={togglingTrade}
+                  onClick={() => { void handleToggleTradeClosed() }}
+                  type="button"
+                >
+                  {detailStatus === 'closed' ? t('social.forum.reopenTradeBtn') : t('social.forum.closeTradeBtn')}
+                </button>
+              )}
+
               {isDetailMine && detail && (
                 <div className="guide-owner-actions">
-                  <button className="inline-modify-btn" onClick={handleOpenEdit} type="button">
-                    {t('social.guide.editBtn')}
-                  </button>
+                  {canEditDetail && (
+                    <button className="inline-modify-btn" onClick={handleOpenEdit} type="button">
+                      {t('social.guide.editBtn')}
+                    </button>
+                  )}
                   <button className="danger inline-modify-btn" onClick={() => setDeleteConfirmOpen(true)} type="button">
                     {t('social.guide.deleteBtn')}
                   </button>
@@ -620,7 +1053,31 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
           ) : (
             <article className="guide-detail-card">
               <header className="guide-detail-header">
-                <h2 className="guide-detail-title">{detail.title}</h2>
+                <div className="forum-detail-title-row">
+                  <h2 className="guide-detail-title">{detail.title}</h2>
+                  <div className="guide-card-badges">
+                    {detailBoard === 'question' && (
+                      <span className={`forum-status-tag ${detailStatus === 'resolved' ? 'is-resolved' : 'is-open'}`}>
+                        {detailStatus === 'resolved' ? t('social.forum.badgeResolved') : t('social.forum.badgeOpen')}
+                      </span>
+                    )}
+                    {detailBoard === 'bug' && (
+                      <span className={`forum-status-tag ${detailStatus === 'resolved' ? 'is-resolved' : 'is-bug-open'}`}>
+                        {detailStatus === 'resolved' ? t('social.forum.badgeResolved') : t('social.forum.badgeBugOpen')}
+                      </span>
+                    )}
+                    {detailBoard === 'trade' && (
+                      <>
+                        <span className={`forum-status-tag ${detail.tradeSide === 'sell' ? 'is-sell' : 'is-buy'}`}>
+                          {detail.tradeSide === 'sell' ? t('social.forum.tradeSell') : t('social.forum.tradeBuy')}
+                        </span>
+                        <span className={`forum-status-tag ${detailStatus === 'closed' ? 'is-closed' : 'is-open'}`}>
+                          {detailStatus === 'closed' ? t('social.forum.badgeTradeClosed') : t('social.forum.badgeTradeOpen')}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
                 <div className="guide-detail-author-bar">
                   <div
                     className="guide-author-chip is-interactive"
@@ -660,6 +1117,17 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                   {detailRealmInfo && <RealmBadge realmInfo={detailRealmInfo} />}
                 </div>
               </header>
+
+              {detailBoard === 'trade' && (
+                <p className="guide-permission-banner">{t('social.forum.tradeDisclaimer')}</p>
+              )}
+
+              {detailBoard === 'bug' && detailStatus === 'resolved' && detail.resolutionNote && (
+                <div className="forum-resolution-box">
+                  <strong>{t('social.forum.bugResolutionTitle')}</strong>
+                  <p>{detail.resolutionNote}</p>
+                </div>
+              )}
 
               {detail.summary && (
                 <p className="guide-detail-summary">{detail.summary}</p>
@@ -702,7 +1170,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                 </div>
               )}
 
-              {/* 底部点赞与打赏栏 */}
+              {/* 底部点赞与攻略灵石打赏栏 */}
               <footer className="guide-detail-footer">
                 <div className="guide-engagement-bar">
                   <button
@@ -718,18 +1186,40 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                   </button>
 
                   <div className="guide-reward-summary">
-                    <span>{t('social.guide.viewsShort', { count: formatNumber(detail.viewCount) })}</span>
-                    <span>·</span>
-                    <span>{t('social.guide.tippersCount', { count: formatNumber(detail.tipperCount) })}</span>
-                    <span>·</span>
-                    <span className="guide-stone-inline tone-gold">
-                      <ItemIcon itemId="currency.spirit-stone" />
-                      <strong>{formatNumber(detail.totalRewardStones)}</strong>
-                    </span>
+                    <span>{t('social.forum.commentsShort', { count: formatNumber(detail.commentCount ?? 0) })}</span>
+                    {detailBoard === 'guide' && (
+                      <>
+                        <span>·</span>
+                        <span>{t('social.guide.viewsShort', { count: formatNumber(detail.viewCount) })}</span>
+                        <span>·</span>
+                        <span>{t('social.guide.tippersCount', { count: formatNumber(detail.tipperCount) })}</span>
+                        <span>·</span>
+                        <span className="guide-stone-inline tone-gold">
+                          <ItemIcon itemId="currency.spirit-stone" />
+                          <strong>{formatNumber(detail.totalRewardStones)}</strong>
+                        </span>
+                      </>
+                    )}
+                    {detailBoard === 'question' && detailStatus === 'resolved' && (
+                      <>
+                        {(detail.systemMeritGranted ?? 0) > 0 && (
+                          <span className="forum-merit-chip">
+                            <ItemIcon itemId="item.gongde-bound" />
+                            <span>{t('social.forum.systemMeritGrantedBadge', { amount: formatNumber(detail.systemMeritGranted ?? 0) })}</span>
+                          </span>
+                        )}
+                        {(detail.totalMeritTipped ?? 0) > 0 && (
+                          <span className="forum-merit-chip is-tradable">
+                            <ItemIcon itemId="item.gongde" />
+                            <span>{t('social.forum.meritTippedBadge', { amount: formatNumber(detail.totalMeritTipped ?? 0) })}</span>
+                          </span>
+                        )}
+                      </>
+                    )}
                   </div>
                 </div>
 
-                {!isDetailMine && !detail.locked && (
+                {detailBoard === 'guide' && !isDetailMine && !detail.locked && (
                   <div className="guide-tip-box">
                     <div className="guide-tip-header">
                       <strong>{t('social.guide.tipBoxTitle')}</strong>
@@ -775,24 +1265,304 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                   </div>
                 )}
               </footer>
+
+              {/* 通用评论区（付费未解锁攻略隐藏） */}
+              {!detail.locked && (
+                <section className="forum-comments-section">
+                  <h3 className="forum-comments-title">
+                    {t('social.forum.commentsTitle', { count: formatNumber(detail.comments?.length ?? 0) })}
+                  </h3>
+
+                  {(!detail.comments || detail.comments.length === 0) ? (
+                    <p className="forum-comments-empty">{t('social.forum.commentsEmpty')}</p>
+                  ) : (
+                    <div className="forum-comment-list">
+                      {detail.comments.map(comment => {
+                        const isCommentMine = selfPlayerId !== null && comment.authorId === selfPlayerId
+                        const canAcceptThis = detailBoard === 'question'
+                          && detailStatus === 'open'
+                          && isDetailMine
+                          && !isCommentMine
+                        const canTipMeritThis = detailBoard === 'question'
+                          && isDetailMine
+                          && !isCommentMine
+                        return (
+                          <div
+                            className={`forum-comment-item${comment.isAccepted ? ' is-accepted' : ''}`}
+                            key={comment.commentId}
+                          >
+                            <div className="forum-comment-head">
+                              <div
+                                className="guide-author-chip"
+                                onClick={() => requestPlayerCard(comment.authorId)}
+                                role="button"
+                                tabIndex={0}
+                              >
+                                <span className="guide-author-avatar-box">
+                                  <CharacterAvatar
+                                    actorId={resolvePlayerActorId(comment.authorAvatar)}
+                                    className="guide-author-avatar"
+                                    name={comment.authorName}
+                                    role="player"
+                                  />
+                                </span>
+                                <span className="guide-author-name">
+                                  {comment.authorZongmenPrefix && (
+                                    <em className="guide-zongmen-prefix">[{comment.authorZongmenPrefix}]</em>
+                                  )}
+                                  {comment.authorName}
+                                </span>
+                                {comment.authorTopRank && (
+                                  <LeaderboardRankBadge badge={comment.authorTopRank} variant="guide" />
+                                )}
+                              </div>
+
+                              <div className="forum-comment-meta">
+                                {comment.isAccepted && (
+                                  <span className="forum-status-tag is-resolved">
+                                    ✓ {t('social.forum.badgeAcceptedAnswer')}
+                                  </span>
+                                )}
+                                {comment.meritTippedTotal > 0 && (
+                                  <span className="forum-merit-chip is-tradable">
+                                    <ItemIcon itemId="item.gongde" />
+                                    <span>{t('social.forum.meritTippedBadge', { amount: formatNumber(comment.meritTippedTotal) })}</span>
+                                  </span>
+                                )}
+                                <span className="guide-card-time">{formatShortTime(comment.createdAt)}</span>
+                              </div>
+                            </div>
+
+                            <div className="forum-comment-body">
+                              <GuideRichContent body={comment.body} />
+                            </div>
+
+                            {(canAcceptThis || canTipMeritThis || (isCommentMine && !comment.isAccepted)) && (
+                              <div className="forum-comment-actions">
+                                {canAcceptThis && (
+                                  <button
+                                    className="primary-btn forum-comment-btn"
+                                    onClick={() => {
+                                      setAcceptTarget(comment)
+                                      setAcceptTipInput('0')
+                                    }}
+                                    type="button"
+                                  >
+                                    ✓ {t('social.forum.acceptAnswerBtn')}
+                                  </button>
+                                )}
+                                {canTipMeritThis && (
+                                  <button
+                                    className="inline-modify-btn forum-comment-btn"
+                                    onClick={() => {
+                                      setMeritTipTarget(comment)
+                                      setMeritTipInput('10')
+                                    }}
+                                    type="button"
+                                  >
+                                    <ItemIcon itemId="item.gongde" />
+                                    <span>{t('social.forum.tipMeritBtn')}</span>
+                                  </button>
+                                )}
+                                {isCommentMine && !comment.isAccepted && (
+                                  <button
+                                    className="danger inline-modify-btn forum-comment-btn"
+                                    disabled={deletingCommentId === comment.commentId}
+                                    onClick={() => { void handleDeleteComment(comment.commentId) }}
+                                    type="button"
+                                  >
+                                    {t('social.forum.commentDeleteBtn')}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {canCommentOnDetail ? (
+                    <form className="forum-comment-form" onSubmit={e => { void handleSubmitComment(e) }}>
+                      <textarea
+                        onChange={e => setCommentInput(e.target.value)}
+                        placeholder={t('social.forum.commentPlaceholder')}
+                        rows={3}
+                        value={commentInput}
+                      />
+                      <div className="forum-comment-form-bar">
+                        <span className={`forum-char-counter${commentRuneCount > MAX_COMMENT_RUNES ? ' is-over' : ''}`}>
+                          {commentRuneCount} / {MAX_COMMENT_RUNES}
+                        </span>
+                        <button
+                          className="primary-btn"
+                          disabled={commentSubmitting || commentRuneCount < 1 || commentRuneCount > MAX_COMMENT_RUNES}
+                          type="submit"
+                        >
+                          {commentSubmitting ? t('social.forum.commentSubmitting') : t('social.forum.commentSubmitBtn')}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <p className="forum-comment-locked-hint">
+                      {detailBoard === 'question'
+                        ? t('social.forum.commentLockedQuestion')
+                        : t('social.forum.commentLockedTrade')}
+                    </p>
+                  )}
+                </section>
+              )}
             </article>
           )}
         </div>
       )}
 
-      {/* 独立攻略编辑器 */}
+      {/* 攻略完整编辑器 */}
       <GuideEditorModal
         editingPost={editingPost}
         onClose={() => {
           if (!editorSubmitting) {
-            setEditorOpen(false)
+            setGuideEditorOpen(false)
             setEditingPost(null)
           }
         }}
         onSubmit={handleEditorSubmit}
-        open={editorOpen}
+        open={guideEditorOpen}
         submitting={editorSubmitting}
       />
+
+      {/* 提问 / Bug / 交易轻量编辑器 */}
+      {board !== 'guide' && (
+        <ForumPostEditorModal
+          board={board}
+          editingPost={editingPost}
+          onClose={() => {
+            if (!editorSubmitting) {
+              setSimpleEditorOpen(false)
+              setEditingPost(null)
+            }
+          }}
+          onSubmit={payload => handleEditorSubmit(payload)}
+          open={simpleEditorOpen}
+          submitting={editorSubmitting}
+        />
+      )}
+
+      {/* 提问采纳并结帖弹窗（系统发 10 绑定功德 + 可选流通功德打赏） */}
+      <Modal
+        labelledBy="forum-accept-modal-title"
+        onClose={() => { if (!accepting) setAcceptTarget(null) }}
+        open={acceptTarget !== null}
+        size="small"
+      >
+        <div className="modal-header">
+          <h3 className="modal-title" id="forum-accept-modal-title">{t('social.forum.acceptModalTitle')}</h3>
+        </div>
+        <div className="forum-merit-modal">
+          <p className="forum-merit-desc">
+            {t('social.forum.acceptModalDesc', { name: acceptTarget?.authorName ?? '' })}
+          </p>
+          <p className="forum-merit-note">{t('social.forum.acceptSystemRewardHint')}</p>
+          <div className="forum-merit-field">
+            <div className="forum-editor-label-bar">
+              <span className="forum-editor-label">{t('social.forum.acceptOptionalTipLabel')}</span>
+              <span className="guide-wallet-hint">
+                {t('social.forum.myTradableMeritLabel', { count: formatNumber(myTradableMerit) })}
+              </span>
+            </div>
+            <div className="guide-price-presets">
+              {ACCEPT_TIP_PRESETS.map(preset => (
+                <button
+                  className={Number(acceptTipInput) === preset ? 'active' : ''}
+                  key={preset}
+                  onClick={() => setAcceptTipInput(String(preset))}
+                  type="button"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <div className="guide-tip-input-group">
+              <ItemIcon itemId="item.gongde" />
+              <input
+                max={MAX_MERIT_TIP}
+                min={0}
+                onChange={e => setAcceptTipInput(e.target.value)}
+                step={1}
+                type="number"
+                value={acceptTipInput}
+              />
+            </div>
+            <p className="forum-editor-hint">{t('social.forum.meritTradableOnlyHint')}</p>
+          </div>
+          <div className="forum-editor-footer">
+            <button className="inline-modify-btn" disabled={accepting} onClick={() => setAcceptTarget(null)} type="button">
+              {t('common.cancel')}
+            </button>
+            <button className="primary-btn" disabled={accepting} onClick={() => { void handleConfirmAccept() }} type="button">
+              {t('social.forum.acceptConfirmBtn')}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* 提问回答单独打赏流通功德弹窗 */}
+      <Modal
+        labelledBy="forum-tip-merit-modal-title"
+        onClose={() => { if (!tippingMerit) setMeritTipTarget(null) }}
+        open={meritTipTarget !== null}
+        size="small"
+      >
+        <div className="modal-header">
+          <h3 className="modal-title" id="forum-tip-merit-modal-title">{t('social.forum.tipMeritModalTitle')}</h3>
+        </div>
+        <div className="forum-merit-modal">
+          <p className="forum-merit-desc">
+            {t('social.forum.tipMeritModalDesc', {
+              name: meritTipTarget?.authorName ?? '',
+              max: formatNumber(MAX_MERIT_TIP),
+            })}
+          </p>
+          <div className="forum-merit-field">
+            <div className="forum-editor-label-bar">
+              <span className="guide-wallet-hint">
+                {t('social.forum.myTradableMeritLabel', { count: formatNumber(myTradableMerit) })}
+              </span>
+            </div>
+            <div className="guide-price-presets">
+              {MERIT_TIP_PRESETS.map(preset => (
+                <button
+                  className={Number(meritTipInput) === preset ? 'active' : ''}
+                  key={preset}
+                  onClick={() => setMeritTipInput(String(preset))}
+                  type="button"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <div className="guide-tip-input-group">
+              <ItemIcon itemId="item.gongde" />
+              <input
+                max={MAX_MERIT_TIP}
+                min={1}
+                onChange={e => setMeritTipInput(e.target.value)}
+                step={1}
+                type="number"
+                value={meritTipInput}
+              />
+            </div>
+          </div>
+          <div className="forum-editor-footer">
+            <button className="inline-modify-btn" disabled={tippingMerit} onClick={() => setMeritTipTarget(null)} type="button">
+              {t('common.cancel')}
+            </button>
+            <button className="primary-btn" disabled={tippingMerit} onClick={() => { void handleConfirmTipMerit() }} type="button">
+              {t('social.forum.tipMeritConfirmBtn')}
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {/* 付费解锁二次确认 */}
       <ConfirmDialog
@@ -807,7 +1577,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         title={t('social.guide.confirmUnlockTitle')}
       />
 
-      {/* 打赏二次确认 */}
+      {/* 攻略灵石打赏二次确认 */}
       <ConfirmDialog
         confirmLabel={t('social.guide.sendTipBtn')}
         description={t('social.guide.confirmTipDesc', {

@@ -485,20 +485,6 @@ public sealed partial class PostgresGuideRepository(
 
         var row = await LoadSinglePostCoreAsync(conn, tx, postId, authorId, ct).ConfigureAwait(false)
             ?? throw new GuideOperationException(GuideOperationFailure.NotFound, "攻略创建后读取失败。");
-        if (row.Board == ForumBoards.Question && row.AuthorId == viewerId && row.HasUnreadReplies)
-        {
-            await using var readMarkCmd = new NpgsqlCommand("""
-                UPDATE social.guide_posts
-                SET author_last_read_comment_at = GREATEST(COALESCE(author_last_read_comment_at, $2), COALESCE(last_other_comment_at, $2), $2)
-                WHERE post_id = $1 AND author_id = $3 AND deleted_at IS NULL
-                """, conn, tx);
-            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
-            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = nowUtc });
-            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
-            await readMarkCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            row = row with { HasUnreadReplies = false };
-        }
-
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return row;
     }
@@ -555,20 +541,6 @@ public sealed partial class PostgresGuideRepository(
 
         var row = await LoadSinglePostCoreAsync(conn, tx, postId, authorId, ct).ConfigureAwait(false)
             ?? throw new GuideOperationException(GuideOperationFailure.NotFound, "攻略不存在。");
-        if (row.Board == ForumBoards.Question && row.AuthorId == viewerId && row.HasUnreadReplies)
-        {
-            await using var readMarkCmd = new NpgsqlCommand("""
-                UPDATE social.guide_posts
-                SET author_last_read_comment_at = GREATEST(COALESCE(author_last_read_comment_at, $2), COALESCE(last_other_comment_at, $2), $2)
-                WHERE post_id = $1 AND author_id = $3 AND deleted_at IS NULL
-                """, conn, tx);
-            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
-            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = nowUtc });
-            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
-            await readMarkCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            row = row with { HasUnreadReplies = false };
-        }
-
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return row;
     }

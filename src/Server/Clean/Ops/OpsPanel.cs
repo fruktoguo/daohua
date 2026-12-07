@@ -678,6 +678,7 @@ public static class OpsPanel
         group.MapOpsRedeemActions();
         // 月卡运营操作：查询与直发续期（端点实现在 OpsMonthlyCardActions）。
         group.MapOpsMonthlyCardActions();
+        group.MapOpsForumActions();
         group.MapFallback("/api/{**path}", () => Results.NotFound(new { code = "NOT_FOUND", message = "运维接口不存在。" }));
     }
 

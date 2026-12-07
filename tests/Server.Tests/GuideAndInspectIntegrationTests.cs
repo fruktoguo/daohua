@@ -385,16 +385,218 @@ public sealed class GuideAndInspectIntegrationTests
     }
 
     private static async Task<double> ReadSpiritStonesAsync(NpgsqlDataSource source, Guid playerId)
+        => await ReadAssetBalanceAsync(source, playerId, PostgresGuideRepository.SpiritStoneAssetId);
+
+    private static async Task<double> ReadAssetBalanceAsync(NpgsqlDataSource source, Guid playerId, string assetId)
     {
         await using var conn = await source.OpenConnectionAsync();
         await using var cmd = new NpgsqlCommand("""
             SELECT COALESCE((
                 SELECT quantity FROM economy.player_asset_balances
-                WHERE player_id = $1 AND asset_id = 'currency.spirit-stone' AND variant = ''
+                WHERE player_id = $1 AND asset_id = $2 AND variant = ''
             ), 0)
             """, conn);
         cmd.Parameters.AddWithValue(playerId);
+        cmd.Parameters.AddWithValue(assetId);
         return Convert.ToDouble(await cmd.ExecuteScalarAsync() ?? 0d);
+    }
+
+    private static async Task SeedAssetBalanceAsync(NpgsqlDataSource source, Guid playerId, string assetId, double amount, DateTimeOffset now)
+    {
+        await using var conn = await source.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand("""
+            INSERT INTO economy.player_asset_balances(player_id, asset_id, variant, quantity, version, updated_at)
+            VALUES ($1, $2, '', $3, 1, $4)
+            ON CONFLICT (player_id, asset_id, variant) DO UPDATE
+                SET quantity = EXCLUDED.quantity,
+                    version = economy.player_asset_balances.version + 1,
+                    updated_at = EXCLUDED.updated_at
+            """, conn);
+        cmd.Parameters.AddWithValue(playerId);
+        cmd.Parameters.AddWithValue(assetId);
+        cmd.Parameters.AddWithValue(amount);
+        cmd.Parameters.AddWithValue(now);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    [Fact]
+    public void ForumPureRules_ValidateQuestion200Runes_AndCstMondayWeekStart()
+    {
+        // 提问单次最多 200 字（Unicode Rune），201 字拒绝。
+        var q200 = new string('问', 200);
+        var (title, body, side) = GuideRuntime.ValidateGeneralPostContent(ForumBoards.Question, "", q200, null);
+        Assert.Equal(200, GuideRuntime.CountUnicodeRunes(body));
+        Assert.Null(side);
+        Assert.True(GuideRuntime.CountUnicodeRunes(title) <= GuideRuntime.MaxQuestionTitleRunes + 1);
+
+        var overEx = Assert.Throws<GuideOperationException>(() =>
+            GuideRuntime.ValidateGeneralPostContent(ForumBoards.Question, "", q200 + "超", null));
+        Assert.Equal(GuideOperationFailure.InvalidArgument, overEx.Failure);
+
+        // 交易帖必须选择 buy 或 sell。
+        var badTradeEx = Assert.Throws<GuideOperationException>(() =>
+            GuideRuntime.ValidateGeneralPostContent(ForumBoards.Trade, "收购玄铁", "价格私聊", "invalid"));
+        Assert.Equal(GuideOperationFailure.InvalidArgument, badTradeEx.Failure);
+
+        // 北京时间 2026-12-06（周日）23:30+08:00 -> 周一为 2026-11-30；跨过零点到 2026-12-07（周一）00:05+08:00 -> 周一为 2026-12-07。
+        var sundayNightUtc = new DateTimeOffset(2026, 12, 6, 15, 30, 0, TimeSpan.Zero);
+        var mondayMorningUtc = new DateTimeOffset(2026, 12, 6, 16, 5, 0, TimeSpan.Zero);
+        Assert.Equal(new DateOnly(2026, 11, 30), PostgresGuideRepository.ResolveCstWeekStart(sundayNightUtc));
+        Assert.Equal(new DateOnly(2026, 12, 7), PostgresGuideRepository.ResolveCstWeekStart(mondayMorningUtc));
+    }
+
+    [Fact]
+    [Trait("Category", "PostgresIntegration")]
+    public async Task ForumLifecycle_EnforcesSharedQuota_QuestionAcceptCooldown_TradableMeritOnly_RedDot_BugAndTradeApis()
+    {
+        var source = PostgresTestSchema.GetSharedDataSource(PostgresTestSchema.RequireConnectionString("道友论坛全链路测试"));
+        await PostgresTestSchema.EnsureAsync(source);
+
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var sections = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        // 北京时间 2026-12-07（周一）10:00:00+08:00 (UTC 02:00)
+        var clock = new MutableSimulationClock(new DateTimeOffset(2026, 12, 7, 2, 0, 0, TimeSpan.Zero));
+
+        var askerA = Guid.NewGuid();
+        var responderB = Guid.NewGuid();
+        var askerC = Guid.NewGuid();
+
+        await SeedPlayersAsync(
+            source,
+            clock.UtcNow,
+            sections,
+            catalog.Fingerprint,
+            (askerA, "问道甲", 12, 500d, true, 0d),
+            (responderB, "解惑乙", 35, 500d, true, 0d),
+            (askerC, "问道丙", 15, 500d, true, 0d));
+
+        // 仅给 askerA 发放绑定功德 500，流通功德为 0，验证手动打赏严禁使用绑定功德。
+        await SeedAssetBalanceAsync(source, askerA, PostgresGuideRepository.BoundMeritAssetId, 500d, clock.UtcNow);
+
+        var leaderboards = new LeaderboardRuntime(source, sections, new NullPlayerRuntime(), null, catalog, NullLogger<LeaderboardRuntime>.Instance);
+        var guideRepo = new PostgresGuideRepository(source);
+        var runtime = new GuideRuntime(guideRepo, leaderboards, catalog, new NullPlayerRuntime(), sections, clock);
+
+        // 1. 提问发帖、未读红点点亮与查看熄灭、采纳结帖系统发 10 绑定功德 + A-B 每日冷却 + C-B 不受限 + 结帖禁评
+        var q1 = await runtime.CreateAsync(askerA, new CreateGuidePostRequest("", null, "练气十层如何快速突破筑基？", 0d, ForumBoards.Question));
+        Assert.Equal(ForumBoards.Question, q1.Board);
+        Assert.Equal(ForumPostStatuses.Open, q1.Status);
+        Assert.Equal(0, (await runtime.GetForumSummaryAsync(askerA)).UnreadQuestionCount);
+
+        // 帖主自评不亮红点
+        await runtime.CreateCommentAsync(askerA, Guid.Parse(q1.PostId), new CreateForumCommentRequest("补充：当前灵根为木火双灵根"));
+        Assert.Equal(0, (await runtime.GetForumSummaryAsync(askerA)).UnreadQuestionCount);
+
+        // B 回复 -> A 红点立即亮起（1）
+        var bReply1 = await runtime.CreateCommentAsync(responderB, Guid.Parse(q1.PostId), new CreateForumCommentRequest("先把内功与根基补齐，再去苍梧采集凝练。"));
+        Assert.Equal(1, (await runtime.GetForumSummaryAsync(askerA)).UnreadQuestionCount);
+        var qListBeforeRead = await runtime.ListAsync(askerA, null, mineOnly: true, board: ForumBoards.Question);
+        Assert.True(qListBeforeRead.Items.Single(i => i.PostId == q1.PostId).HasUnreadReplies);
+
+        // A 点开详情 -> 红点熄灭
+        var q1DetailRead = await runtime.GetDetailAsync(askerA, Guid.Parse(q1.PostId));
+        Assert.Equal(0, q1DetailRead.ForumSummary?.UnreadQuestionCount);
+        Assert.Equal(0, (await runtime.GetForumSummaryAsync(askerA)).UnreadQuestionCount);
+
+        // 尝试仅用绑定功德打赏流通功德 -> 拒绝且绑定功德不被扣
+        var noTradableEx = await Assert.ThrowsAsync<GuideOperationException>(async () =>
+            await runtime.TipCommentMeritAsync(askerA, Guid.Parse(q1.PostId), Guid.Parse(bReply1.CommentId), new TipForumCommentMeritRequest("merit-tip-fail-1", 10d)));
+        Assert.Equal(GuideOperationFailure.InsufficientMerit, noTradableEx.Failure);
+        Assert.Equal(500d, await ReadAssetBalanceAsync(source, askerA, PostgresGuideRepository.BoundMeritAssetId));
+
+        // 注入 100 流通功德给 A，采纳 B 回答并附带打赏 100 流通功德（10% 扣税实得 90）
+        await SeedAssetBalanceAsync(source, askerA, PostgresGuideRepository.TradableMeritAssetId, 100d, clock.UtcNow);
+        var accept1 = await runtime.AcceptQuestionCommentAsync(
+            askerA,
+            Guid.Parse(q1.PostId),
+            new AcceptQuestionCommentRequest(bReply1.CommentId, "accept-tip-1", 100d));
+        Assert.Equal(ForumPostStatuses.Resolved, accept1.Detail.Status);
+        Assert.Equal(10d, accept1.SystemMeritGranted);
+        Assert.False(accept1.PairCooldownHit);
+        Assert.Equal(100d, accept1.TipPaidMerit);
+        Assert.Equal(90d, accept1.TipReceivedMerit);
+        Assert.Equal(10d, await ReadAssetBalanceAsync(source, responderB, PostgresGuideRepository.BoundMeritAssetId));
+        Assert.Equal(90d, await ReadAssetBalanceAsync(source, responderB, PostgresGuideRepository.TradableMeritAssetId));
+        Assert.Equal(0d, await ReadAssetBalanceAsync(source, askerA, PostgresGuideRepository.TradableMeritAssetId));
+        Assert.Equal(500d, await ReadAssetBalanceAsync(source, askerA, PostgresGuideRepository.BoundMeritAssetId));
+
+        // 结帖后禁止再评论
+        var lockedCommentEx = await Assert.ThrowsAsync<GuideOperationException>(async () =>
+            await runtime.CreateCommentAsync(responderB, Guid.Parse(q1.PostId), new CreateForumCommentRequest("结帖后追评应被拒")));
+        Assert.Equal(GuideOperationFailure.PostLocked, lockedCommentEx.Failure);
+
+        // 同日 A 再问、B 再答、A 再采纳 -> 触发 A-B 每日冷却，照常结帖但不重复发系统 10 绑定功德
+        var q2 = await runtime.CreateAsync(askerA, new CreateGuidePostRequest("", null, "当日第二个提问", 0d, ForumBoards.Question));
+        var bReply2 = await runtime.CreateCommentAsync(responderB, Guid.Parse(q2.PostId), new CreateForumCommentRequest("同日二次回答"));
+        var accept2 = await runtime.AcceptQuestionCommentAsync(
+            askerA,
+            Guid.Parse(q2.PostId),
+            new AcceptQuestionCommentRequest(bReply2.CommentId, "accept-2", 0d));
+        Assert.True(accept2.PairCooldownHit);
+        Assert.Equal(0d, accept2.SystemMeritGranted);
+        Assert.Equal(10d, await ReadAssetBalanceAsync(source, responderB, PostgresGuideRepository.BoundMeritAssetId));
+
+        // 同日 C 提问、B 回答、C 采纳 -> C-B 不受 A-B 冷却影响，B 再得 10 绑定功德（累计 20）
+        var q3 = await runtime.CreateAsync(askerC, new CreateGuidePostRequest("", null, "丙道友的提问", 0d, ForumBoards.Question));
+        var bReply3 = await runtime.CreateCommentAsync(responderB, Guid.Parse(q3.PostId), new CreateForumCommentRequest("给丙道友的解答"));
+        var accept3 = await runtime.AcceptQuestionCommentAsync(
+            askerC,
+            Guid.Parse(q3.PostId),
+            new AcceptQuestionCommentRequest(bReply3.CommentId, "accept-3", 0d));
+        Assert.False(accept3.PairCooldownHit);
+        Assert.Equal(10d, accept3.SystemMeritGranted);
+        Assert.Equal(20d, await ReadAssetBalanceAsync(source, responderB, PostgresGuideRepository.BoundMeritAssetId));
+
+        // 2. Bug 板块公开只读 API 与 Ops 内部解决/重开 API
+        var bug = await runtime.CreateAsync(askerA, new CreateGuidePostRequest("灵脉采集卡顿", null, "复现步骤：进入青霜矿脉后点击采集。", 0d, ForumBoards.Bug));
+        await runtime.CreateCommentAsync(responderB, Guid.Parse(bug.PostId), new CreateForumCommentRequest("我也遇到过同样问题"));
+
+        var publicOpenBefore = await runtime.ListPublicOpenBugsAsync();
+        var bugItem = Assert.Single(publicOpenBefore.Items, i => i.PostId == bug.PostId);
+        Assert.Single(bugItem.Comments);
+
+        var resolvedBug = await runtime.OpsSetBugStatusAsync(Guid.Parse(bug.PostId), resolved: true, "已于 v1.0.9 修复采集定时器");
+        Assert.Equal(ForumPostStatuses.Resolved, resolvedBug.Status);
+        Assert.Equal("已于 v1.0.9 修复采集定时器", resolvedBug.ResolutionNote);
+
+        var publicOpenAfter = await runtime.ListPublicOpenBugsAsync();
+        Assert.DoesNotContain(publicOpenAfter.Items, i => i.PostId == bug.PostId);
+        var opsResolved = await runtime.OpsListBugsAsync(ForumPostStatuses.Resolved);
+        Assert.Contains(opsResolved.Items, i => i.PostId == bug.PostId && i.ResolutionNote == "已于 v1.0.9 修复采集定时器");
+
+        // 3. 交易板块求购/出售与关闭禁评
+        var trade = await runtime.CreateAsync(askerA, new CreateGuidePostRequest("求购 30 级玄铁", null, "2000 灵石每块，有意评论报价。", 0d, ForumBoards.Trade, ForumTradeSides.Buy));
+        Assert.Equal(ForumTradeSides.Buy, trade.TradeSide);
+        await runtime.CreateCommentAsync(responderB, Guid.Parse(trade.PostId), new CreateForumCommentRequest("我有 50 块，坊市挂 2100 行吗？"));
+        var closedTrade = await runtime.SetTradePostStatusAsync(askerA, Guid.Parse(trade.PostId), closed: true);
+        Assert.Equal(ForumPostStatuses.Closed, closedTrade.Status);
+        var closedTradeCommentEx = await Assert.ThrowsAsync<GuideOperationException>(async () =>
+            await runtime.CreateCommentAsync(responderB, Guid.Parse(trade.PostId), new CreateForumCommentRequest("关闭后议价应被拒")));
+        Assert.Equal(GuideOperationFailure.PostLocked, closedTradeCommentEx.Failure);
+
+        // 4. 提问/Bug/交易共享日 10 / 周 30 限额验证（askerA 今日已发 q1, q2, bug, trade 共 4 篇）
+        for (var i = 0; i < 6; i++)
+            await runtime.CreateAsync(askerA, new CreateGuidePostRequest("", null, $"第 {i + 5} 条测试帖", 0d, ForumBoards.Question));
+        var dailyCapEx = await Assert.ThrowsAsync<GuideOperationException>(async () =>
+            await runtime.CreateAsync(askerA, new CreateGuidePostRequest("第 11 条超日限", null, "应当触发每日 10 篇上限", 0d, ForumBoards.Bug)));
+        Assert.Equal(GuideOperationFailure.DailyQuotaExceeded, dailyCapEx.Failure);
+
+        // 推进到周二发 10 篇 + 周三发 10 篇 -> 周累计满 30 篇；推进到周四第 31 篇应命中周限额 30
+        clock.AdvanceTo(clock.UtcNow.AddDays(1));
+        for (var i = 0; i < 10; i++)
+            await runtime.CreateAsync(askerA, new CreateGuidePostRequest("", null, $"周二第 {i + 1} 条", 0d, ForumBoards.Question));
+        clock.AdvanceTo(clock.UtcNow.AddDays(1));
+        for (var i = 0; i < 10; i++)
+            await runtime.CreateAsync(askerA, new CreateGuidePostRequest("", null, $"周三第 {i + 1} 条", 0d, ForumBoards.Question));
+        clock.AdvanceTo(clock.UtcNow.AddDays(1));
+        var weeklyCapEx = await Assert.ThrowsAsync<GuideOperationException>(async () =>
+            await runtime.CreateAsync(askerA, new CreateGuidePostRequest("", null, "周四第 31 条应超周限", 0d, ForumBoards.Question)));
+        Assert.Equal(GuideOperationFailure.WeeklyQuotaExceeded, weeklyCapEx.Failure);
+
+        // 推进到下周一（2026-12-14）-> 周额度归零，恢复发帖
+        clock.AdvanceTo(new DateTimeOffset(2026, 12, 14, 2, 0, 0, TimeSpan.Zero));
+        var nextWeekPost = await runtime.CreateAsync(askerA, new CreateGuidePostRequest("", null, "下周一额度刷新成功", 0d, ForumBoards.Question));
+        Assert.Equal(ForumBoards.Question, nextWeekPost.Board);
     }
 
     private sealed class NullPlayerRuntime : IPlayerRuntime
