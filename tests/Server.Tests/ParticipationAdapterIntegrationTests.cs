@@ -1,4 +1,7 @@
+using System.Net.WebSockets;
+using System.Security.Claims;
 using System.Text.Json;
+using System.Threading.Channels;
 using DaoHua.Ecs;
 using Domain.Combat;
 using Domain.Common;
@@ -6,10 +9,17 @@ using Domain.GameData;
 using Domain.Persistence;
 using Domain.Player;
 using Domain.Simulation;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using Protocol;
 using Server.Clean;
+using Server.Clean.AccountAbuse;
+using Server.Clean.Admission;
 using Server.Clean.Social;
 using Xunit;
 
@@ -1070,6 +1080,158 @@ public sealed class ParticipationAdapterIntegrationTests
         Assert.Null(paidCard.AbilitySlots);
     }
 
+    /// <summary>真实社交库阻塞时也能回心跳、收玩法命令；解锁后仍补齐首份社交视图。</summary>
+    [Fact]
+    public async Task WebSocketAcceptsBusinessWhileInitialSocialReadIsBlocked()
+    {
+        await using var fixture = await Fixture.CreateAsync(startSession: false);
+        var player = fixture.Players[0];
+        var social = await fixture.CreateSocialRuntimeAsync();
+        var options = ServerOptions.From(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Storage:ConnectionString"] = "Host=unused;Database=unused",
+            ["OfflineIdle:GraceSeconds"] = "0"
+        }).Build());
+        var sessions = new SessionRegistry();
+        var chat = new ChatRuntime(new PostgresChatRepository(fixture.Source), fixture.Social, fixture.Presence);
+        await using var services = new ServiceCollection().AddLogging()
+            .AddSingleton(options).AddSingleton(fixture.Catalog).AddSingleton(sessions)
+            .AddSingleton<IHelloAdmissionHook>(new OpenHelloAdmissionHook(sessions))
+            .AddSingleton<IPlayerRuntime>(fixture.Adapter).AddSingleton<IPlayerSimulationClock>(fixture.Clock)
+            .AddSingleton(fixture.Presence).AddSingleton(chat).AddSingleton(social)
+            .AddSingleton<IPlayerPresenceStatsService>(new PlayerPresenceStatsService(fixture.Presence, fixture.Social, fixture.Clock))
+            .AddSingleton(new DisconnectGraceRegistry(fixture.Presence, fixture.Adapter, fixture.Clock, options, NullLogger<DisconnectGraceRegistry>.Instance))
+            .AddSingleton(new PostgresAccountRiskRepository(fixture.Source, new AccountRiskPolicyRegistry(), new AccountRiskHasher("ws-login-tests")))
+            .AddSingleton(new AccountRiskRequestContext(new EphemeralDataProtectionProvider()))
+            .BuildServiceProvider();
+        using var socket = new HandshakeTestSocket();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
+        var context = new DefaultHttpContext
+        {
+            RequestServices = services,
+            RequestAborted = token,
+            User = new(new ClaimsIdentity([new(ClaimTypes.NameIdentifier, player.ToString("D")), new("player_id", player.ToString("D"))], "test"))
+        };
+        context.Request.Headers.UserAgent = "DaoHua.TestClient/1.0";
+        context.Features.Set<IHttpWebSocketFeature>(socket);
+        await using var connection = await fixture.Source.OpenConnectionAsync(token);
+        await using var blocked = await connection.BeginTransactionAsync(token);
+        await using (var hold = new NpgsqlCommand("LOCK TABLE social.friendships IN ACCESS EXCLUSIVE MODE", connection, blocked))
+            await hold.ExecuteNonQueryAsync(token);
+        var endpoint = WebSocketEndpoint.HandleAsync(context);
+        try
+        {
+            socket.Send(WireMessageType.Hello, Guid.NewGuid(), 1, new HelloRequest("test", DeviceId: Guid.NewGuid().ToString("D")));
+            await socket.ReadUntilAsync(WireMessageType.HelloAck, token);
+            await socket.ReadUntilAsync(WireMessageType.Snapshot, token);
+            var ping = Guid.NewGuid();
+            socket.Send(WireMessageType.Ping, ping, 2, new { });
+            Assert.Equal(ping, (await socket.ReadUntilAsync(WireMessageType.Pong, token)).RequestId);
+            var command = Guid.NewGuid();
+            socket.Send(WireMessageType.Command, command, 3,
+                new CommandEnvelopeDto(command.ToString("D"), "queue.configure", JsonSerializer.SerializeToElement(new { loopEnabled = true }), 0));
+            var result = await socket.ReadUntilAsync(WireMessageType.CommandResult, token);
+            Assert.Equal(command, result.RequestId);
+            Assert.True(WireEnvelopeCodec.TryDeserializeJson<CommandResultDto>(result, out var resultDto) && resultDto?.Succeeded == true);
+
+            await blocked.RollbackAsync(token);
+            var initial = await socket.ReadUntilAsync(WireMessageType.SocialState, token);
+            Assert.True(WireEnvelopeCodec.TryDeserializeJson<SocialStateDto>(initial, out var view));
+            Assert.Equal(3, view!.Party!.Members.Count);
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            await endpoint.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    /// <summary>邻居和异地队友的纯存在感刷新，在好友关系读不可用时仍能投影。</summary>
+    [Fact]
+    public async Task PresenceProjectionKeepsPartyAndDoesNotReadLockedFriendships()
+    {
+        await using var fixture = await Fixture.CreateAsync(startSession: false);
+        var player = fixture.Players[0];
+        var distant = fixture.Players[1];
+        var departing = fixture.Players[2];
+        await fixture.Presence.UpdateNodeAsync(distant, "node.herb-valley");
+        var social = await fixture.CreateSocialRuntimeAsync();
+        var baseline = await social.BuildViewAsync(player, null, CancellationToken.None);
+        Assert.Contains(baseline.State.NearbyPlayers, nearby => nearby.PlayerId == departing.ToString("D"));
+        var completed = new TaskCompletionSource<SocialStateDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fullReloads = 0;
+        social.StateChanged += _ => { Interlocked.Increment(ref fullReloads); return ValueTask.CompletedTask; };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var token = timeout.Token;
+        social.PresenceViewChanged += async change =>
+        {
+            if (await social.ProjectPresenceAsync(player, baseline, change, token) is { } projection
+                && projection.State.NearbyPlayers.All(peer => peer.PlayerId != departing.ToString("D"))
+                && projection.State.Party!.Members.Any(member => member.PlayerId == distant.ToString("D") && !member.Online))
+                completed.TrySetResult(projection.State);
+        };
+        await using var connection = await fixture.Source.OpenConnectionAsync(token);
+        await using var blocked = await connection.BeginTransactionAsync(token);
+        await using (var hold = new NpgsqlCommand("LOCK TABLE social.friendships IN ACCESS EXCLUSIVE MODE", connection, blocked))
+            await hold.ExecuteNonQueryAsync(token);
+
+        await fixture.Presence.UnregisterAsync(departing, fixture.Clock.UtcNow, token);
+        var offlineAt = fixture.Clock.UtcNow;
+        await fixture.Presence.UnregisterAsync(distant, offlineAt, token);
+        var update = await completed.Task.WaitAsync(token);
+        Assert.Equal(0, Volatile.Read(ref fullReloads));
+        Assert.Equal(baseline.State.Party!.PartyId, update.Party!.PartyId);
+        var member = Assert.Single(update.Party.Members, member => member.PlayerId == distant.ToString("D"));
+        Assert.Equal(PlayerPresenceStates.Idle, member.PresenceStatus);
+        Assert.Equal(offlineAt.ToUnixTimeMilliseconds(), member.OfflineSinceUnixMilliseconds);
+    }
+
+    private sealed class HandshakeTestSocket : WebSocket, IHttpWebSocketFeature
+    {
+        private readonly Channel<byte[]> _inbound = Channel.CreateUnbounded<byte[]>();
+        private readonly Channel<byte[]> _outbound = Channel.CreateUnbounded<byte[]>();
+        private WebSocketState _state = WebSocketState.Open;
+        public bool IsWebSocketRequest => true;
+        public Task<WebSocket> AcceptAsync(WebSocketAcceptContext context) => Task.FromResult<WebSocket>(this);
+        public override WebSocketCloseStatus? CloseStatus => null;
+        public override string? CloseStatusDescription => null;
+        public override WebSocketState State => _state;
+        public override string? SubProtocol => null;
+        public override void Abort() => _state = WebSocketState.Aborted;
+        public override void Dispose() => _state = WebSocketState.Closed;
+        public override Task CloseAsync(WebSocketCloseStatus status, string? description, CancellationToken token) =>
+            CloseOutputAsync(status, description, token);
+        public override Task CloseOutputAsync(WebSocketCloseStatus status, string? description, CancellationToken token)
+        {
+            _state = WebSocketState.CloseSent;
+            _outbound.Writer.TryComplete(new IOException($"服务端提前关闭：{(int)status} {description}"));
+            return Task.CompletedTask;
+        }
+        public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
+        {
+            var frame = await _inbound.Reader.ReadAsync(cancellationToken);
+            frame.CopyTo(buffer.AsSpan());
+            return new(frame.Length, WebSocketMessageType.Binary, true);
+        }
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType type, bool end, CancellationToken token)
+        {
+            _outbound.Writer.TryWrite(buffer.ToArray());
+            return Task.CompletedTask;
+        }
+        internal void Send<T>(WireMessageType type, Guid id, long sequence, T value) =>
+            Assert.True(_inbound.Writer.TryWrite(WireEnvelopeCodec.EncodeJson(type, id, sequence, value)));
+        internal async Task<WireEnvelope> ReadUntilAsync(WireMessageType type, CancellationToken token)
+        {
+            while (true)
+            {
+                var frame = WireEnvelopeCodec.Decode(await _outbound.Reader.ReadAsync(token));
+                Assert.NotEqual(WireMessageType.Error, frame.MessageType);
+                if (frame.MessageType == type) return frame;
+            }
+        }
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private Fixture(NpgsqlDataSource source, DateTimeOffset startedAt, Guid[] players, bool owned)
@@ -1081,8 +1243,8 @@ public sealed class ParticipationAdapterIntegrationTests
             Sections = new(source, NullLogger<PostgresSectionRepository>.Instance);
             Store = new(source);
             Social = new(source);
-            Runtime = new(Catalog, Store, Presence, Clock, NullLogger<ActionParticipationRuntime>.Instance);
             Ecs = new(Catalog, startedAt, shardCount: 2);
+            Runtime = new(Catalog, Store, Presence, Clock, Ecs, NullLogger<ActionParticipationRuntime>.Instance);
             Adapter = new(Ecs, Sections, new PostgresAssetRepository(source),
                 new PostgresEconomyRepository(source, NullLogger<PostgresEconomyRepository>.Instance), Catalog,
                 NullLogger<EcsPlayerRuntimeAdapter>.Instance, simulationClock: Clock,

@@ -668,20 +668,22 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         var now = _simulationClock.UtcNow;
                         if (before.State.Actions.Count > 0 && now > before.State.LastSimulatedAt)
                             await ecs.RunPlayerOnceAsync(playerId, now, cancellationToken).ConfigureAwait(false);
-                        touched = ecs.MutatePlayer(playerId, aggregate =>
+                        if (request.Priority)
                         {
-                            var frozenIntent = intent with { LoadoutPreset = PlayerLoadoutPresets.Find(aggregate.Loadout, request.PresetId) };
-                            if (request.Priority)
+                            touched = await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
                             {
+                                var frozenIntent = intent with { LoadoutPreset = PlayerLoadoutPresets.Find(aggregate.Loadout, request.PresetId) };
                                 if (aggregate.Actions.Count > 0)
-                                    forfeit = aggregate.ApplyDuelForfeit(now, gameData.Duel);
+                                    forfeit = tryForfeit(now);
                                 aggregate.EnqueuePriority(frozenIntent, now, gameData.Actions);
-                            }
-                            else
-                            {
-                                aggregate.Enqueue(frozenIntent, now, gameData.Actions);
-                            }
-                        }, destroyEncounters: request.Priority);
+                            }, destroyEncounters: true).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            touched = ecs.MutatePlayer(playerId, aggregate =>
+                                aggregate.Enqueue(intent with { LoadoutPreset = PlayerLoadoutPresets.Find(aggregate.Loadout, request.PresetId) },
+                                    now, gameData.Actions));
+                        }
                         break;
                     }
                     case "action.remove":
@@ -697,12 +699,12 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         // 沿袭历史 OOP 运行时的次序基线：移除队首先把已流逝模拟结算掉，再进行弃战判定与移除。
                         if (wasHead && _simulationClock.UtcNow > before.State.LastSimulatedAt)
                             await ecs.RunPlayerOnceAsync(playerId, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
-                        touched = ecs.MutatePlayer(playerId, aggregate =>
+                        touched = await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
                         {
                             if (aggregate.Actions.Count > 0 && aggregate.Actions[0].Id == actionId)
-                                forfeit = aggregate.ApplyDuelForfeit(_simulationClock.UtcNow, gameData.Duel);
+                                forfeit = tryForfeit(_simulationClock.UtcNow);
                             aggregate.RemoveAction(actionId);
-                        }, destroyEncounters: wasHead);
+                        }, destroyEncounters: wasHead).ConfigureAwait(false);
                         break;
                     }
                     case "queue.configure":
@@ -764,14 +766,14 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             && (before.State.Actions[0].Id == actionInstanceId
                                 || (direction < 0 && before.State.Actions.Count > 1 && before.State.Actions[1].Id == actionInstanceId));
                         var moved = false;
-                        touched = ecs.MutatePlayer(playerId, aggregate =>
+                        touched = await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
                         {
                             if (affectsSlotZero && aggregate.Actions.Count > 0
                                 && (aggregate.Actions[0].Id == actionInstanceId
                                     || (direction < 0 && aggregate.Actions.Count > 1 && aggregate.Actions[1].Id == actionInstanceId)))
-                                forfeit = aggregate.ApplyDuelForfeit(_simulationClock.UtcNow, gameData.Duel);
+                                forfeit = tryForfeit(_simulationClock.UtcNow);
                             moved = aggregate.MoveAction(actionInstanceId, direction);
-                        }, destroyEncounters: affectsSlotZero);
+                        }, destroyEncounters: affectsSlotZero).ConfigureAwait(false);
                         if (!moved)
                         {
                             forfeit = null;
@@ -791,11 +793,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         // 与 action.remove 同序：先把已流逝模拟结算掉，再对队首斗法做弃战判定并整队清空。
                         if (_simulationClock.UtcNow > before.State.LastSimulatedAt)
                             await ecs.RunPlayerOnceAsync(playerId, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
-                        touched = ecs.MutatePlayer(playerId, aggregate =>
+                        touched = await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
                         {
-                            forfeit = aggregate.ApplyDuelForfeit(_simulationClock.UtcNow, gameData.Duel);
+                            forfeit = tryForfeit(_simulationClock.UtcNow);
                             aggregate.ClearActions();
-                        }, destroyEncounters: true);
+                        }, destroyEncounters: true).ConfigureAwait(false);
                         break;
                     }
                     case "queue.auto_use.configure":
@@ -1495,7 +1497,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             await ecs.RunPlayerOnceAsync(playerId, travelNow, cancellationToken).ConfigureAwait(false);
                         var alreadyAtTargetNode = string.Equals(currentAfterExit.State.World.NodeId, targetNodeId, StringComparison.Ordinal)
                             && string.IsNullOrWhiteSpace(currentAfterExit.State.World.EdgeId);
-                        touched = ecs.MutatePlayer(playerId, aggregate =>
+                        touched = await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
                         {
                             static void RemoveStaleTravel(PlayerAggregate aggregate)
                             {
@@ -1524,12 +1526,12 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             }
                             var travelState = new TravelActionState(targetNodeId, plan.TotalTravelSeconds,
                                 plan.EdgeIds, plan.Segments);
-                            forfeit = aggregate.ApplyDuelForfeit(travelNow, gameData.Duel);
+                            forfeit = tryForfeit(travelNow);
                             var enqueuedAt = aggregate.LastSimulatedAt > travelNow ? aggregate.LastSimulatedAt : travelNow;
                             aggregate.EnqueuePriority(new ActionIntent(new ActionId("world.travel"), 1, targetNodeId,
                                     LoadoutPreset: PlayerLoadoutPresets.Find(aggregate.Loadout, travelPreset)),
                                 enqueuedAt, gameData.Actions, travelState);
-                        }, destroyEncounters: !alreadyAtTargetNode);
+                        }, destroyEncounters: !alreadyAtTargetNode).ConfigureAwait(false);
                         break;
                     }
                     case "building.build":
@@ -2161,7 +2163,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         if (restartNow > before.State.LastSimulatedAt)
                             await ecs.RunPlayerOnceAsync(playerId, restartNow, cancellationToken).ConfigureAwait(false);
-                        touched = ecs.MutatePlayer(playerId, aggregate =>
+                        touched = await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
                         {
                             aggregate.RestartTutorial();
                             if (string.Equals(aggregate.World.NodeId, homeNodeId, StringComparison.Ordinal)
@@ -2185,11 +2187,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             }
                             var travelState = new TravelActionState(homeNodeId, plan.TotalTravelSeconds,
                                 plan.EdgeIds, plan.Segments);
-                            forfeit = aggregate.ApplyDuelForfeit(restartNow, gameData.Duel);
+                            forfeit = tryForfeit(restartNow);
                             var enqueuedAt = aggregate.LastSimulatedAt > restartNow ? aggregate.LastSimulatedAt : restartNow;
                             aggregate.EnqueuePriority(new ActionIntent(new ActionId("world.travel"), 1, homeNodeId),
                                 enqueuedAt, gameData.Actions, travelState);
-                        }, destroyEncounters: true);
+                        }, destroyEncounters: true).ConfigureAwait(false);
                         break;
                     }
                     default:
@@ -2870,7 +2872,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     continue;
                 }
                 var seed = BitConverter.ToInt64(SHA256.HashData(duelId.ToByteArray()));
-                var script = DuelScriptEngine.Resolve(initiatorMirror, defenderMirror, seed, gameData.Duel, gameData);
+                // 双侧已预约，和原推演一样完成该原子内存步骤后再附着回放；不在此引入新的可取消点。
+                var script = await ecs.ResolveSelectedDuelAsync(seekerId, [initiatorMirror], [defenderMirror], seed).ConfigureAwait(false);
                 var duelIdText = duelId.ToString("N");
                 var initiatorAttached = AttachDuelOwned(seekerId, duelId,
                     DuelPlaybackState.ForViewer(script, duelIdText, initiatorMirror, defenderMirror, viewerIsInitiator: true),

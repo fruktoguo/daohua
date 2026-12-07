@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DaoHua.Ecs;
 using DaoHua.Ecs.Components;
+using DaoHua.Ecs.Systems;
 using Domain.Combat;
 using Domain.Common;
 using Domain.GameData;
@@ -8,6 +9,9 @@ using Domain.Player;
 using Domain.Simulation;
 using Domain.World;
 using Xunit;
+using YuoCore.Ecs;
+using YuoCore.Ecs.Helpers;
+using YuoCore.Runtime;
 
 namespace Ecs.Tests;
 
@@ -320,6 +324,160 @@ public sealed class EcsActionQueueMutationTests
             }
             AssertWorkReleased(runtime, id);
         }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AdmissionSubscriberIsRequiredForStartAndBlockedRecovery(bool bulk, bool blocked)
+    {
+        var definition = new ActionDefinition(new("test.admission"), "采集", ActionKind.Exploration, 4,
+            new Dictionary<ItemId, double>(), [new(ActionYieldKind.Experience, ActionYieldPeriod.PerRepeat, 3)]);
+        var catalog = new GameDataCatalog("test", "test", new ActionCatalog([definition]));
+        var player = CreatePlayer(catalog);
+        var action = player.Enqueue(new(definition.Id, -1), From, catalog.Actions);
+        action.Status = blocked ? ActionQueueStatus.Blocked : ActionQueueStatus.Pending;
+        var seed = player.ExportState();
+        using var runtime = new EcsGameRuntime(catalog, From);
+        var id = runtime.CreatePlayer(seed);
+        var before = JsonSerializer.Serialize(runtime.ExportSnapshot(id).State);
+        var system = Assert.Single(runtime.GetWorld(id).GetAllSystem.OfType<ActionAdmissionSystem>());
+        var target = From.AddSeconds(1);
+        Task Advance() => (bulk ? runtime.RunPlayerOnceAsync(id, target) : runtime.RunOnceAsync(target)).AsTask();
+
+        // 关掉真实世界中的订阅者：两条生产推进入口必须失败并恢复原状，不能偷偷调用无世界门面。
+        system.Enabled = false;
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(Advance);
+        Assert.Equal("队首准入 Tag 未被消费。", error.Message);
+        Assert.Equal(before, JsonSerializer.Serialize(runtime.ExportSnapshot(id).State));
+        Assert.Empty(runtime.DrainSimulationEvents(id));
+        AssertWorkReleased(runtime, id);
+
+        system.Enabled = true;
+        await Advance();
+        var state = runtime.ExportSnapshot(id).State;
+        var running = Assert.Single(state.Actions);
+        Assert.Equal(action.Id, running.Id);
+        Assert.Equal(ActionQueueStatus.Running, running.Status);
+        Assert.Equal(-1, running.RemainingRepeats);
+        Assert.Equal(1, running.ProgressSeconds);
+        Assert.Equal(action.Id.ToString("N"), state.Duel.CurrentReport?.ReportId);
+        AssertWorkReleased(runtime, id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StillBlockedHeadRequiresItsOwnAdmissionDispatch(bool bulk)
+    {
+        var definition = new ActionDefinition(new("test.missing-material"), "制造", ActionKind.Alchemy, 4,
+            new Dictionary<ItemId, double> { [new("item.missing")] = 1 }, []);
+        var catalog = new GameDataCatalog("test", "test", new ActionCatalog([definition]));
+        var player = CreatePlayer(catalog);
+        player.Enqueue(new(definition.Id, -1), From, catalog.Actions).Status = ActionQueueStatus.Blocked;
+        using var runtime = new EcsGameRuntime(catalog, From);
+        var id = runtime.CreatePlayer(player.ExportState());
+        var system = Assert.Single(runtime.GetWorld(id).GetAllSystem.OfType<ActionAdmissionSystem>());
+        var target = From.AddSeconds(1);
+        Task Advance() => (bulk ? runtime.RunPlayerOnceAsync(id, target) : runtime.RunOnceAsync(target)).AsTask();
+
+        // 材料始终不足：如果只有受阻复核绕过 Tag，队首会直接停泊，不会再碰到后续的 Running 准入。
+        system.Enabled = false;
+        Assert.Equal("队首准入 Tag 未被消费。", (await Assert.ThrowsAsync<InvalidOperationException>(Advance)).Message);
+        system.Enabled = true;
+        await Advance();
+        var state = runtime.ExportSnapshot(id).State;
+        Assert.Equal(target, state.LastSimulatedAt);
+        Assert.Equal(ActionQueueStatus.Blocked, Assert.Single(state.Actions).Status);
+        Assert.Null(state.Duel.CurrentReport);
+        Assert.Empty(runtime.DrainSimulationEvents(id));
+    }
+
+    [Fact]
+    public async Task BulkAdmissionConsumesEarlierMessageInOwningFiberWithoutExtraWorldFrame()
+    {
+        var definition = new ActionDefinition(new("test.admission"), "采集", ActionKind.Exploration, 4,
+            new Dictionary<ItemId, double>(), [new(ActionYieldKind.Experience, ActionYieldPeriod.PerRepeat, 3)]);
+        var catalog = new GameDataCatalog("test", "test", new ActionCatalog([definition]));
+        var player = CreatePlayer(catalog);
+        player.Enqueue(new(definition.Id, -1), From, catalog.Actions);
+        using var runtime = new EcsGameRuntime(catalog, From);
+        var id = runtime.CreatePlayer(player.ExportState());
+        var world = runtime.GetWorld(id);
+        var timer = new FrameCounter();
+        world.Time = timer;
+        var system = Assert.Single(world.GetAllSystem.OfType<ActionAdmissionSystem>());
+        var owningFiber = runtime.GetFiber(id);
+        var owned = false;
+        await owningFiber.PostAsync(fiber =>
+        {
+            owned = ReferenceEquals(YuoFiber.Current, fiber) && ReferenceEquals(world, fiber.World);
+            system.Enabled = false;
+        });
+        var target = From.AddSeconds(1);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.RunPlayerOnceAsync(id, target).AsTask());
+        Assert.Equal("队首准入 Tag 未被消费。", error.Message);
+        Assert.True(owned);
+        Assert.Null(YuoFiber.Current);
+        Assert.Equal(0, timer.Count);
+
+        system.Enabled = true;
+        var entityId = runtime.ExportSnapshot(id).EntityId;
+        AdmissionProbeComponent? probe = null;
+        await owningFiber.PostAsync(fiber => { probe = fiber.World.GetEntity(entityId)!.AddComponent<AdmissionProbeComponent>(); });
+        await runtime.RunPlayerOnceAsync(id, target);
+        var captured = Assert.IsType<AdmissionProbeComponent>(probe);
+        // 在真正的 Tag 消费链采集，而不是仅凭前置邮箱消息推断准入也在 Fiber 内。
+        Assert.Same(owningFiber, Assert.Single(captured.AdmissionFibers));
+        Assert.Equal(1, timer.Count); // 仅原有提交帧；若悄悄改走普通推进，会额外运行准备和推进帧。
+        Assert.Equal(1, Assert.Single(runtime.ExportSnapshot(id).State.Actions).ProgressSeconds);
+    }
+
+    // 仅测试程序集且仅显式挂载探针的玩家可见；生产的玩法系统不接观测回调。
+    public sealed class AdmissionProbeComponent : YuoComponent
+    {
+        public List<YuoFiber?> AdmissionFibers { get; } = [];
+    }
+
+    public sealed class AdmissionProbeSystem : YuoSystem<EcsActionExecutionComponent, AdmissionProbeComponent>, IAdmitQueuedAction
+    {
+        public override void Run(EcsActionExecutionComponent execution, AdmissionProbeComponent probe)
+            => probe.AdmissionFibers.Add(YuoFiber.Current);
+    }
+
+    private sealed class FrameCounter : TimeInfo
+    {
+        public int Count { get; private set; }
+        public override void Update() => Count++;
+    }
+
+    [Fact]
+    public async Task BulkAdmissionRespectsEarlierFiberMessageAndCancellationLeavesNoWork()
+    {
+        var definition = new ActionDefinition(new("test.admission"), "制造", ActionKind.Alchemy, 4,
+            new Dictionary<ItemId, double>(), [new(ActionYieldKind.Experience, ActionYieldPeriod.PerRepeat, 3)]);
+        var catalog = new GameDataCatalog("test", "test", new ActionCatalog([definition]));
+        var player = CreatePlayer(catalog);
+        player.Enqueue(new(definition.Id, -1), From, catalog.Actions);
+        using var runtime = new EcsGameRuntime(catalog, From);
+        var id = runtime.CreatePlayer(player.ExportState());
+        var before = JsonSerializer.Serialize(runtime.ExportSnapshot(id).State);
+        using var canceled = new CancellationTokenSource();
+        // 取消排在批量工作之前；若批量绕过 Fiber，先完成的结算会把取消留到提交帧才发现。
+        var system = Assert.Single(runtime.GetWorld(id).GetAllSystem.OfType<ActionAdmissionSystem>());
+        await runtime.GetFiber(id).PostAsync(_ => { system.Enabled = false; canceled.Cancel(); });
+        var target = From.AddSeconds(1);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runtime.RunPlayerOnceAsync(id, target, canceled.Token).AsTask());
+        Assert.Equal(0, runtime.GetFiber(id).PendingMessageCount);
+        Assert.Equal(before, JsonSerializer.Serialize(runtime.ExportSnapshot(id).State));
+        Assert.Empty(runtime.DrainSimulationEvents(id));
+        AssertWorkReleased(runtime, id);
+
+        system.Enabled = true;
+        await runtime.RunPlayerOnceAsync(id, target);
+        Assert.Equal(1, Assert.Single(runtime.ExportSnapshot(id).State.Actions).ProgressSeconds);
     }
 
     [Fact]

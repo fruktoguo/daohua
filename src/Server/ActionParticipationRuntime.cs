@@ -14,6 +14,7 @@ public sealed class ActionParticipationRuntime(
     IParticipationSessionStore store,
     OnlinePresenceRegistry presence,
     IPlayerSimulationClock clock,
+    EcsGameRuntime ecs,
     ILogger<ActionParticipationRuntime> logger) : IActionParticipationRuntime, IParticipationAssetBoundary
 {
     private readonly TimeSpan _offlineLimit = Domain.Player.PlayerLifecycleRules.OfflineIdleLimit;
@@ -81,8 +82,7 @@ public sealed class ActionParticipationRuntime(
         for (var attempt = 0; ; attempt++)
         {
             var balances = await store.LoadConsumableBalancesForItemsAsync(ConsumableKeys(spec), cancellationToken);
-            var engine = ActionParticipationSessionEngine.Create(spec, gameData, ToWorkingWallet(balances));
-            var settlements = engine.AdvanceTo(AtUnixSeconds(spec.StartedAtUnixSeconds));
+            var (engine, settlements) = await ecs.CreateParticipationAsync(spec, ToWorkingWallet(balances), cancellationToken);
             if (opening is not null)
             {
                 var byPlayer = opening.Members.ToDictionary(member => member.PlayerId);
@@ -622,9 +622,10 @@ public sealed class ActionParticipationRuntime(
             else
             {
                 balances = await store.LoadConsumableBalancesForItemsAsync(ConsumableKeys(document.Spec), cancellationToken);
-                var engine = ActionParticipationSessionEngine.Restore(document, gameData);
-                engine.SetWorkingWallet(ToWorkingWallet(balances));
-                settlements = endReason is null ? engine.AdvanceTo(target) : engine.EndAt(target);
+                var advanced = await ecs.AdvanceParticipationAsync(document, ToWorkingWallet(balances),
+                    target, endReason is not null, cancellationToken);
+                var engine = advanced.Engine;
+                settlements = advanced.Settlements;
                 if (endReason is null && engine.IsEnded)
                 {
                     endReason = engine.NaturalEndReason ?? "session-ended";

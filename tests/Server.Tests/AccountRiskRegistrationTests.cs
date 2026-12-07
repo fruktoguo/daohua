@@ -59,11 +59,15 @@ public sealed class AccountRiskRegistrationTests
     {
         await using var fixture = await OpenRepositoryAsync();
         var signals = new AccountRiskSignals(DeviceId: Guid.NewGuid().ToString("N"));
+        // 两路独立数据源不共享进程内等待门，确实覆盖数据库锁等待后的快照。
+        var connectionString = PostgresTestSchema.RequireConnectionString("注册跨连接风控集成测试");
+        await using var otherSource = NpgsqlDataSource.Create(connectionString);
+        var otherRepository = CreateRepository(otherSource, connectionString, fixture.Registry, fixture.Hasher);
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var registrations = Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
+        var registrations = new[] { fixture.Repository, otherRepository }.Select(repository => Task.Run(async () =>
         {
             await start.Task;
-            return await fixture.Repository.RegisterAsync(UniqueAccount(), "risk-pass-1", null, null, signals);
+            return await repository.RegisterAsync(UniqueAccount(), "risk-pass-1", null, null, signals);
         })).ToArray();
 
         start.SetResult();
@@ -188,18 +192,17 @@ public sealed class AccountRiskRegistrationTests
         var connectionString = PostgresTestSchema.RequireConnectionString("注册风控集成测试");
         var source = PostgresTestSchema.GetSharedDataSource(connectionString);
         await PostgresTestSchema.EnsureAsync(source);
-        var options = new ServerOptions(
-            "test", connectionString, 128,
-            TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(30),
-            64, TimeSpan.FromSeconds(1), TimeSpan.FromDays(30),
-            64 * 1024, 128, 1, 0, EnableSchemaBootstrap: false);
         var registry = new AccountRiskPolicyRegistry();
         var hasher = new AccountRiskHasher("account-risk-registration-tests");
-        var repository = new PostgresAccountRepository(
-            source, options, NullLogger<PostgresAccountRepository>.Instance, new PostgresOutboxRepository(source), registry, hasher,
-            PostgresTestSchema.TestPbkdf2Iterations);
-        return new RiskFixture(source, repository, registry, hasher);
+        return new RiskFixture(source, CreateRepository(source, connectionString, registry, hasher), registry, hasher);
     }
+
+    private static PostgresAccountRepository CreateRepository(NpgsqlDataSource source, string connectionString,
+        AccountRiskPolicyRegistry registry, AccountRiskHasher hasher) => new(
+            source, new ServerOptions("test", connectionString, 128, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(30),
+                64, TimeSpan.FromSeconds(1), TimeSpan.FromDays(30), 64 * 1024, 128, 1, 0, EnableSchemaBootstrap: false),
+            NullLogger<PostgresAccountRepository>.Instance, new PostgresOutboxRepository(source), registry, hasher,
+            PostgresTestSchema.TestPbkdf2Iterations);
 
     private sealed record RiskFixture(
         NpgsqlDataSource Source,

@@ -13,34 +13,62 @@ internal sealed class CombatTraitListeners(CombatEncounterState encounter)
         = Checkers.ToDictionary(checker => checker.BuffId, StringComparer.Ordinal);
 
     private List<Listener>? _aliveCountListeners;
+    private List<(CombatantState Unit, CombatAliveCountTraitChecker[] Checkers)>? _unboundBuffOwners;
+
+    /// <summary>没有定格监听者时，战中不派发人数变化事件且不统计两侧存活数。</summary>
+    internal bool HasAliveCountListeners => _aliveCountListeners is { Count: > 0 };
+
+    /// <summary>入场与恢复还需要清除携带载荷里无资格的条件 Buff，即使没有定格监听者。</summary>
+    internal bool HasReconciliation => HasAliveCountListeners || _unboundBuffOwners is not null;
 
     /// <summary>当前实际挂接的存活人数检查器数量；未装备者不占监听槽位。</summary>
     internal int AliveCountListenerCount => _aliveCountListeners?.Sum(listener => listener.Checkers.Length) ?? 0;
 
-    /// <summary>真实入场或快照应用后重建绑定，并清理载荷中已失去装配资格的条件 Buff。</summary>
-    internal void Rebuild()
+    /// <summary>从最终入场或快照载荷重建定格绑定。可见 Buff 改动由人数消费者执行。</summary>
+    internal void RebuildBindings()
     {
         _aliveCountListeners?.Clear();
+        _unboundBuffOwners = null;
         for (var i = 0; i < encounter.PlayerAllies.Count; i++) BindInitial(encounter.PlayerAllies[i], i);
         for (var i = 0; i < encounter.Enemies.Count; i++) BindInitial(encounter.Enemies[i], encounter.PlayerAllies.Count + i);
-        AliveCountsChanged();
     }
 
-    /// <summary>存活人数变化后立即通知已挂检查器；无人监听时不统计人数、不访问单位特质或 Buff。</summary>
+    /// <summary>先清理本次对账发现的无资格 Buff，再统计一次人数并刷新已挂检查器。</summary>
     internal void AliveCountsChanged()
     {
+        RemoveUnboundBuffs();
         if (_aliveCountListeners is not { Count: > 0 }) return;
         var (allies, enemies) = CountAlive();
         foreach (var listener in _aliveCountListeners) Refresh(listener, allies, enemies);
     }
 
+    internal IReadOnlyList<Listener>? Bindings => _aliveCountListeners;
+
+    internal void RemoveUnboundBuffs()
+    {
+        if (_unboundBuffOwners is { } owners)
+        {
+            foreach (var (unit, checkers) in owners)
+                unit.RemoveBuffsWhere(buff => IsUnbound(buff, checkers));
+            _unboundBuffOwners = null;
+        }
+    }
+
     private void BindInitial(CombatantState unit, int order)
     {
         var checkers = Resolve(unit.TraitState.Ids);
-        // 恢复时只对真实携带的 Buff 做来源资格对账，不能将过期绑定或旧加成带入新战斗。
-        unit.RemoveBuffsWhere(buff => ByBuffId.TryGetValue(buff.BuffId, out var checker) && !checkers.Contains(checker));
+        // 无资格条目只登记实际携带者；正常战中变化不扫描 Buff 或重建绑定。
+        for (var i = 0; i < unit.Buffs.Count; i++)
+        {
+            if (!IsUnbound(unit.Buffs[i], checkers)) continue;
+            (_unboundBuffOwners ??= []).Add((unit, checkers));
+            break;
+        }
         if (checkers.Length > 0) (_aliveCountListeners ??= []).Add(new Listener(unit, order, checkers));
     }
+
+    private static bool IsUnbound(CombatBuffState buff, CombatAliveCountTraitChecker[] checkers)
+        => ByBuffId.TryGetValue(buff.BuffId, out var checker) && !checkers.Contains(checker);
 
     private static CombatAliveCountTraitChecker[] Resolve(IReadOnlyList<string>? traits)
     {
@@ -58,7 +86,7 @@ internal sealed class CombatTraitListeners(CombatEncounterState encounter)
         return active.ToArray();
     }
 
-    private (double Allies, double Enemies) CountAlive()
+    internal (double Allies, double Enemies) CountAlive()
         => (encounter.PlayerAllies.Count(static unit => unit.IsAlive), encounter.Enemies.Count(static unit => unit.IsAlive));
 
     private void Refresh(Listener listener, double allies, double enemies)
@@ -68,7 +96,7 @@ internal sealed class CombatTraitListeners(CombatEncounterState encounter)
             checker.Refresh(encounter, listener.Unit, isSideA ? allies : enemies, isSideA ? enemies : allies);
     }
 
-    private readonly record struct Listener(CombatantState Unit, int Order, CombatAliveCountTraitChecker[] Checkers);
+    internal readonly record struct Listener(CombatantState Unit, int Order, CombatAliveCountTraitChecker[] Checkers);
 
     private sealed class OutnumberedChecker() : CombatAliveCountTraitChecker(
         CombatTraitRules.OutnumberedTraitId, "buff.woyaodashige", "我要打十个", 10, 100)

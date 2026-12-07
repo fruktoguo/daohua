@@ -1,0 +1,243 @@
+using DaoHua.Ecs;
+using DaoHua.Ecs.Combat;
+using DaoHua.Ecs.Components;
+using DaoHua.Ecs.Systems;
+using Domain.Combat;
+using Domain.Common;
+using Domain.GameData;
+using Domain.Player;
+using Xunit;
+using YuoCore.Ecs;
+using YuoCore.Runtime;
+
+namespace Ecs.Tests;
+
+/// <summary>显式遭遇的同步所有权和开场发布边界，不把测试入口扩成推进路径。</summary>
+[Collection("ECS telemetry")]
+public sealed class ExplicitEncounterLifecycleTests
+{
+    private const string Encounter = "encounter.qi-beast";
+    private static readonly DateTimeOffset At = new(2026, 11, 20, 0, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task ExplicitCreateDoesNotConsumeAnotherPlayersMessageOnTheSameShard()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        using var runtime = new EcsGameRuntime(catalog, At);
+        var player = CreatePlayer(runtime, catalog);
+        var peer = CreatePlayer(runtime, catalog);
+        var fiber = runtime.GetFiber(player);
+        Assert.Same(fiber, runtime.GetFiber(peer));
+        var peerEntity = runtime.ExportSnapshot(peer).EntityId;
+        var consumed = false;
+        await fiber.PostAsync(owner => { consumed = owner.World.GetEntity(peerEntity) is not null; });
+        Assert.Equal(1, fiber.PendingMessageCount);
+
+        var id = runtime.CreateEncounter(player, Encounter, seed: 11);
+
+        Assert.False(consumed);
+        Assert.Equal(1, fiber.PendingMessageCount);
+        Assert.NotNull(fiber.World.GetEntity(id)?.GetComponent<CombatEncounterComponent>());
+        await fiber.DrainMailboxAsync();
+        Assert.True(consumed);
+        Assert.Equal(0, fiber.PendingMessageCount);
+    }
+
+    [Fact]
+    public async Task CancellingCombatHeadReleasesPostActionWorkFromThePersistentPlayer()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        using var runtime = new EcsGameRuntime(catalog, At);
+        var id = CreatePlayer(runtime, catalog);
+        var fiber = runtime.GetFiber(id);
+        var player = fiber.World.GetEntity(runtime.ExportSnapshot(id).EntityId)!;
+        var hostId = runtime.CreateEncounter(id, Encounter, seed: 15);
+        var encounter = fiber.World.GetEntity(hostId)!.GetComponent<CombatEncounterComponent>()!.State;
+        await fiber.PostAsync(_ =>
+        {
+            encounter.Player.SetBuff(new(CombatEquipmentRules.CantianJueyiBuffId, CombatTraitRules.BattleLifetimeSeconds,
+                1, "参天决意", ResetOnWave: true));
+            List<CombatEvent>? events = null;
+            CombatPostActionTags.CantianJueyiCompleted(encounter, encounter.Player, encounter.Enemies, ref events);
+        });
+        await fiber.DrainMailboxAsync();
+        Assert.Null(Assert.IsType<CombatPostActionInboxComponent>(player.GetComponent<CombatPostActionInboxComponent>()).CantianJueyi);
+
+        Assert.True(runtime.RemoveAction(id, Assert.Single(runtime.ExportSnapshot(id).State.Actions).Id));
+        Assert.Same(player, fiber.World.GetEntity(player.ID));
+        Assert.Null(player.GetComponent<CombatPostActionInboxComponent>());
+        Assert.Null(fiber.World.GetEntity(hostId));
+    }
+
+    [Fact]
+    public async Task ExplicitCreateSucceedsSynchronouslyFromItsOwnFiber()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        using var runtime = new EcsGameRuntime(catalog, At);
+        var player = CreatePlayer(runtime, catalog);
+        var fiber = runtime.GetFiber(player);
+        long created = 0;
+        Exception? failure = null;
+        await fiber.PostAsync(owner =>
+        {
+            failure = Record.Exception(() =>
+            {
+                Assert.Same(owner, YuoFiber.Current);
+                created = runtime.CreateEncounter(player, Encounter, seed: 12);
+                Assert.Same(owner, YuoFiber.Current);
+            });
+        });
+        await fiber.DrainMailboxAsync();
+
+        Assert.Null(failure);
+        Assert.NotNull(fiber.World.GetEntity(created)?.GetComponent<CombatEncounterComponent>());
+        Assert.Equal(0, fiber.PendingMessageCount);
+    }
+
+    [Theory]
+    [InlineData(typeof(CombatPveBattleStartSystem), nameof(ICombatPveBattleStartPhase))]
+    [InlineData(typeof(CombatPveInitialActionSystem), nameof(ICombatPveInitialActionPhase))]
+    public void FailedExplicitReplacementKeepsPublishedEncounterAndTriggerSurface(Type consumer, string tag)
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        using var runtime = new EcsGameRuntime(catalog, At);
+        var playerId = CreatePlayer(runtime, catalog);
+        var world = runtime.GetWorld(playerId);
+        var player = world.GetEntity(runtime.ExportSnapshot(playerId).EntityId)!;
+        var oldId = runtime.CreateEncounter(playerId, Encounter, seed: 11);
+        var oldEntity = world.GetEntity(oldId)!;
+        var oldHost = oldEntity.GetComponent<CombatEncounterComponent>()!;
+        var oldState = oldHost.State;
+        var oldEnemies = oldHost.EnemyEntityIds.ToArray();
+        var combat = player.GetComponent<PlayerCombatComponent>()!;
+        var oldUnit = Assert.IsType<CombatantComponent>(player.GetComponent<CombatantComponent>());
+        var oldSkill = Assert.IsType<SkillStateComponent>(player.GetComponent<SkillStateComponent>());
+        var oldBuffs = Assert.IsType<BuffComponent>(player.GetComponent<BuffComponent>());
+        var oldInbox = Assert.IsType<CombatTriggerInboxComponent>(player.GetComponent<CombatTriggerInboxComponent>());
+        var traitSystem = Assert.Single(world.GetAllSystem.OfType<TraitReactionSystem>());
+        Assert.True(player.HasStructComponent<TraitReactionComponent>());
+        Assert.Contains(player, traitSystem.Entities);
+        var oldQueue = player.GetComponent<PlayerActionQueueComponent>()!.Actions[0];
+        var oldExpedition = oldQueue.Expedition;
+        Assert.Equal(oldId, combat.EncounterEntityId);
+        Assert.NotNull(oldExpedition);
+        var originalEntities = world.Entities.Keys.Order().ToArray();
+        var system = Assert.Single(world.GetAllSystem, item => item.GetType() == consumer);
+        var probe = Assert.Single(world.GetAllSystem.OfType<ExplicitOpeningProbeSystem>());
+        probe.WatchSeed = 13;
+
+        system.Enabled = false;
+        var error = Assert.Throws<InvalidOperationException>(() => runtime.CreateEncounter(playerId, Encounter, seed: 13));
+        Assert.Equal($"战斗相位 {tag} 未被消费。", error.Message);
+        Assert.Same(oldEntity, world.GetEntity(oldId));
+        Assert.Equal(oldId, combat.EncounterEntityId);
+        Assert.Same(oldState, combat.Encounter);
+        Assert.Same(oldUnit, player.GetComponent<CombatantComponent>());
+        Assert.Same(oldState.Player, oldUnit.State);
+        Assert.Same(oldSkill, player.GetComponent<SkillStateComponent>());
+        Assert.Same(oldBuffs, player.GetComponent<BuffComponent>());
+        Assert.Same(oldInbox, player.GetComponent<CombatTriggerInboxComponent>());
+        Assert.Null(oldInbox.Trigger);
+        Assert.True(player.HasStructComponent<TraitReactionComponent>());
+        Assert.Contains(player, traitSystem.Entities);
+        Assert.Same(oldExpedition, oldQueue.Expedition);
+        Assert.Equal(originalEntities, world.Entities.Keys.Order());
+
+        system.Enabled = true;
+        probe.Seen.Clear();
+        var freshId = runtime.CreateEncounter(playerId, Encounter, seed: 13);
+        var fresh = world.GetEntity(freshId)!.GetComponent<CombatEncounterComponent>()!;
+        Assert.Equal(new[] { typeof(ICombatPveBattleStartPhase), typeof(ICombatPveInitialActionPhase) },
+            probe.Seen.Select(sample => sample.Tag));
+        Assert.All(probe.Seen, sample =>
+        {
+            Assert.Equal(oldId, sample.PublishedEncounter);
+            Assert.Same(oldState.Player, sample.PublishedUnit);
+            Assert.Same(fresh.State.Player, sample.CandidateUnit);
+            Assert.True(sample.HasCandidateInbox);
+        });
+        Assert.Null(world.GetEntity(oldId));
+        Assert.All(oldEnemies, oldEnemy => Assert.Null(world.GetEntity(oldEnemy)));
+        Assert.Equal(freshId, combat.EncounterEntityId);
+        Assert.Same(fresh.State, combat.Encounter);
+        Assert.Same(fresh.State.Player, player.GetComponent<CombatantComponent>()!.State);
+        Assert.Equal(player.ID, fresh.State.Player.EntityId);
+        Assert.NotNull(player.GetComponent<CombatTriggerInboxComponent>());
+        Assert.True(player.HasStructComponent<TraitReactionComponent>());
+        Assert.Contains(player, traitSystem.Entities);
+        Assert.Equal(13, oldQueue.Expedition!.Seed);
+        Assert.Equal(originalEntities.Length - oldEnemies.Length + fresh.EnemyEntityIds.Count, world.Entities.Count);
+    }
+
+    [Fact]
+    public void CancelingCombatHeadRemovesTriggerMarkersFromTheLivePlayer()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        using var runtime = new EcsGameRuntime(catalog, At);
+        var playerId = CreatePlayer(runtime, catalog, withElei: true);
+        var world = runtime.GetWorld(playerId);
+        var before = runtime.ExportSnapshot(playerId);
+        var player = world.GetEntity(before.EntityId)!;
+        var encounterId = runtime.CreateEncounter(playerId, Encounter, seed: 11);
+        var formation = Assert.Single(world.GetAllSystem.OfType<FormationReactiveStrikeSystem>());
+        Assert.True(player.HasStructComponent<FormationReactiveStrikeComponent>());
+        Assert.True(player.TryGetStructComponent<FormationReactiveStrikeComponent>(out _));
+        Assert.Contains(player, formation.Entities);
+        Assert.True(player.TryGetStructComponent<TraitReactionComponent>(out _));
+        var gear = Assert.Single(world.GetAllSystem.OfType<EquipmentReactionSystem>());
+        Assert.True(player.TryGetStructComponent<EquipmentReactionComponent>(out _));
+        Assert.Contains(player, gear.Entities);
+
+        // 与正式 action.remove 取消队首相同：移出遭遇，但不销毁常驻玩家实体。
+        runtime.MutatePlayer(playerId, state => state.RemoveAction(before.State.Actions[0].Id), destroyEncounters: true);
+
+        Assert.Null(world.GetEntity(encounterId));
+        Assert.Same(player, world.GetEntity(runtime.ExportSnapshot(playerId).EntityId));
+        Assert.False(player.IsDisposed);
+        Assert.False(player.HasStructComponent<FormationReactiveStrikeComponent>());
+        Assert.False(player.TryGetStructComponent<FormationReactiveStrikeComponent>(out _));
+        Assert.DoesNotContain(player, formation.Entities);
+        Assert.False(player.HasStructComponent<TraitReactionComponent>());
+        Assert.False(player.TryGetStructComponent<TraitReactionComponent>(out _));
+        Assert.False(player.TryGetStructComponent<EquipmentReactionComponent>(out _));
+        Assert.DoesNotContain(player, gear.Entities);
+    }
+
+    private static Guid CreatePlayer(EcsGameRuntime runtime, GameDataCatalog catalog, bool withElei = false)
+    {
+        var aggregate = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "显式入战回归", At, catalog.Fingerprint);
+        aggregate.Progression.RealmLevel = 30;
+        aggregate.Progression.UnlockedTraits[CombatTraitRules.RanhunTraitId] = new(CombatTraitRules.RanhunTraitId, 1, 0);
+        aggregate.Progression.SetTraits([CombatTraitRules.RanhunTraitId]);
+        if (withElei)
+        {
+            const string pendant = CombatEquipmentRules.ChanghuPendantId;
+            aggregate.Loadout.EquippedItemIds.Add(new ItemId(pendant));
+            aggregate.Loadout.Equipment.Add(new PlayerEquipmentSlot(pendant, 10));
+        }
+        aggregate.TravelTo("node.shuyu-brook");
+        aggregate.Enqueue(new(new("combat.hunt-qi-beast"), 1), At, catalog.Actions);
+        return runtime.CreatePlayer(aggregate);
+    }
+
+    public sealed record OpeningSample(Type Tag, long PublishedEncounter, CombatantState? PublishedUnit,
+        CombatantState? CandidateUnit, bool HasCandidateInbox);
+
+    [SystemOrder(200)]
+    public sealed class ExplicitOpeningProbeSystem : YuoSystem<CombatEncounterComponent>, ICombatPveBattleStartPhase, ICombatPveInitialActionPhase
+    {
+        public long? WatchSeed { get; set; }
+        public List<OpeningSample> Seen { get; } = [];
+
+        public override void Run(CombatEncounterComponent host)
+        {
+            if (host.Seed != WatchSeed) return;
+            var world = host.Entity.World;
+            var player = world.GetEntity(host.PlayerEntityId)!;
+            var unit = world.GetEntity(host.State.Player.EntityId);
+            Seen.Add(new(RunType, player.GetComponent<PlayerCombatComponent>()!.EncounterEntityId,
+                player.GetComponent<CombatantComponent>()?.State, unit?.GetComponent<CombatantComponent>()?.State,
+                unit?.GetComponent<CombatTriggerInboxComponent>() is not null));
+        }
+    }
+}

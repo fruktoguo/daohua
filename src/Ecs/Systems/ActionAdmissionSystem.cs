@@ -1,0 +1,240 @@
+using Domain.Common;
+using Domain.Economy;
+using Domain.GameData;
+using Domain.Market;
+using Domain.Player;
+using Domain.Simulation;
+using Domain.World;
+using YuoCore.Ecs;
+using static DaoHua.Ecs.Systems.ActionExecutionRules;
+using SimulationEventTail = DaoHua.Ecs.SimulationEngine.SimulationEventTail;
+
+namespace DaoHua.Ecs.Systems;
+
+/// <summary>在玩家的自然边界同步复核队首准入，不参加 Update 扫描。</summary>
+public interface IAdmitQueuedAction : ISystemTag;
+
+/// <summary>队首准入规则本体：核地点和工作钱包，处理受阻恢复、自动赶路和开轮建账。</summary>
+public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponent>, IAdmitQueuedAction
+{
+    /// <summary>在本次同步派发期间借用队首与配表，不跨自然边界持有状态。</summary>
+    internal static bool Dispatch(EcsActionExecutionComponent execution, QueuedAction action, ActionDefinition definition)
+    {
+        if (execution.AdmissionRequest is not null)
+            throw new InvalidOperationException("队首准入正在派发。");
+
+        execution.AdmissionRequest = (action, definition);
+        try
+        {
+            YuoWorld.RunSystem<IAdmitQueuedAction>(execution.Entity);
+            return execution.AdmissionResult ?? throw new InvalidOperationException("队首准入 Tag 未被消费。");
+        }
+        finally
+        {
+            execution.AdmissionRequest = null;
+            execution.AdmissionResult = null;
+        }
+    }
+
+    /// <summary>处理一次待开轮准入或受阻复核；原队首轮转仍经队列变更 Tag。</summary>
+    public override void Run(EcsActionExecutionComponent execution)
+    {
+        var (action, definition) = execution.AdmissionRequest
+            ?? throw new InvalidOperationException("队首准入缺少当前派发请求。");
+        var mutations = execution.Core;
+        execution.AdmissionResult = action.Status == ActionQueueStatus.Blocked
+            ? RecheckBlocked(execution.Player, action, definition, execution.Catalog, execution.WorkingWallet,
+                execution.Cursor, mutations.Deltas, ref mutations.EventTail)
+            : TryStart(execution.Player, action, definition, execution.Catalog, execution.WorkingWallet,
+                execution.Cursor, mutations.Deltas, ref mutations.EventTail);
+    }
+
+    /// <summary>受阻队首先复核准入（含濒死复苏归一气血）；仍受阻才执行一次出队或轮转。
+    /// true 表示本轮已处理（恢复/移除/轮转），false 表示条件未满足保持停泊。</summary>
+    internal static bool RecheckBlocked(IPlayerResourceContext player, IPlayerActionState action,
+        ActionDefinition definition, GameDataCatalog? gameData, AssetWallet? assets,
+        DateTimeOffset at, Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events)
+    {
+        // 濒死复苏：阵亡不回血口径下 hp=0 的受阻战斗行动永远等不到回血，按脱战复苏 1 HP
+        // 归一后复核准入；复苏或条件补足即恢复 Running，由正常分派接管，不再永久停泊。
+        if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon && player.Resources.Hitpoints <= 0)
+        {
+            player.Resources.Hitpoints = 1;
+            player.MarkDirty(PlayerSectionKind.Combat);
+        }
+        if (TryStart(player, action, definition, gameData, assets, at, deltas, ref events, commitHandoff: false))
+            return true;
+        if (player.Actions.Count <= 1) return false;
+        if (!player.Settings.LoopEnabled)
+        {
+            player.RemoveAction(action.Id, incrementVersion: false, endedAtUnixSeconds: at.ToUnixTimeMilliseconds() / 1000d);
+            return true;
+        }
+        player.RotateActionToTail(action.Id);
+        return true;
+    }
+    /// <summary>按窗口工作钱包与尚未提交的材料增量检查地点和库存，再建账并激活队首。</summary>
+    internal static bool TryStart(IPlayerResourceContext player, IPlayerActionState action,
+        ActionDefinition definition, GameDataCatalog? gameData, AssetWallet? assets,
+        DateTimeOffset at, Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events,
+        bool commitHandoff = true)
+    {
+        using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.action.start");
+        var availableHere = (definition.AllowedNodeIds is null || definition.AllowedNodeIds.Count == 0
+            || (player.World.EdgeId is null && definition.AllowedNodeIds.Contains(player.World.NodeId)))
+            && (definition.ExcludedNodeIds is not { Count: > 0 } excludedNodes
+                || player.World.EdgeId is not null
+                || !excludedNodes.Contains(player.World.NodeId));
+        var hasInputs = HasAvailableRecipeInputs(player, definition, gameData, assets, deltas, out var inputsBlockedReason);
+        // 底蕴成本（逆命丹等特殊配方）：与材料同为准入前置，不足时按「底蕴不足」阻断而非扣成负数。
+        var foundationCost = ResolveActionFoundationCost(player, definition, gameData);
+        var hasFoundation = foundationCost <= 0 || player.Progression.Foundation + 1e-9 >= foundationCost;
+        // 特殊底蕴配方（逆命丹等）：严禁低境界角色偷跑执行，角色境界必须实打实达到配方所需等级。
+        var levelUnlocked = definition.FoundationCostRatio <= 0
+            || gameData is null
+            || player.Progression.RealmLevel >= CraftingRecipeRules.ResolveRequiredRealmLevel(definition, gameData);
+        // 讨伐行动不走「地点不符」口径：地点校验失败按条件不足阻断；其余行动维持原文案。
+        // 境界门槛优先于材料与底蕴报文案：未达境界时先阻断境界。
+        var blockedReason = availableHere
+            ? !levelUnlocked ? "尚未达到该行动所需境界等级，行动受阻。"
+                : !hasInputs ? inputsBlockedReason
+                : "底蕴不足，行动受阻。"
+            : definition.ExecutionKind == ActionExecutionKind.CombatEncounter
+                ? "条件不足，行动受阻。"
+                : "当前位置不允许执行该行动。";
+        var candidate = availableHere && hasInputs && hasFoundation && levelUnlocked
+            && definition.ExecutionKind != ActionExecutionKind.Travel
+            && (definition.ExecutionKind != ActionExecutionKind.Dungeon || action.Expedition?.DungeonEnergyCharged == true)
+            ? ResolveLoadoutHandoff(player, action, gameData, assets, deltas)
+            : null;
+        PlayerLoadoutState? candidateLoadout = null;
+        IReadOnlyList<AutoUseSlotState>? candidateAutoUse = null;
+        if (candidate is not null)
+        {
+            candidateLoadout = new PlayerLoadoutState();
+            candidateLoadout.Equipment.AddRange(candidate.Config.Equipment.Select(item => new PlayerEquipmentSlot(item.ItemId, item.EnhancementLevel)));
+            if (definition.ExecutionKind == ActionExecutionKind.Timed)
+                candidateAutoUse = PlayerLoadoutPresets.MergeAutoUse(player.Settings.AutoUseSlots, candidate.Config.AutoUseSlots);
+        }
+        if (availableHere && hasInputs && definition.Kind == ActionKind.Enhancement)
+        {
+            if (definition.Id.Value == EnhancementRules.ActionId)
+            {
+                // 强化准入：目标装备/等级上限/意图目标/材料/护符一次结算；已达标则整行动提前完成出队。
+                var holdings = EnhancementRulesEffectiveBalances(assets, deltas);
+                var techniqueLevel = TechniqueCatalog.LevelFor(
+                    player.Loadout.TechniqueExperiences.TryGetValue(TechniqueCatalog.Enhancement, out var storedExp) ? storedExp : 0,
+                    gameData?.RealmProgression);
+                var enhancementBonus = EnhancementRules.EffectiveEnhancementSuccessBonus(candidateAutoUse ?? player.Settings.AutoUseSlots, gameData);
+                var prep = EnhancementRules.Resolve(candidateLoadout ?? player.Loadout, action.Intent, holdings, gameData, techniqueLevel,
+                        out var check, out var reason, action.EnhancementCurrentLevel, enhancementBonus,
+                        player.Actions, action.Id);
+                if (prep is null)
+                {
+                    if (check == EnhancementRules.Check.TargetReached)
+                    {
+                        player.EnsureActionReport(action.Id, definition.Id, definition.Name, at);
+                        events ??= new();
+                        events.Add(new SimulationEvent(at, "action.completed", definition.Name, definition.Id));
+                        player.RemoveAction(action.Id, incrementVersion: false,
+                            endedAtUnixSeconds: at.ToUnixTimeMilliseconds() / 1000d);
+                        return false;
+                    }
+                    availableHere = true;
+                    hasInputs = false;
+                    blockedReason = reason;
+                }
+                else
+                {
+                    action.EnhancementCurrentLevel = prep.CurrentLevel;
+                }
+            }
+            else if (SecretArtRules.IsSecretArtAction(definition.Id.Value))
+            {
+                if (!CheckSecretArtInputs(player, action, definition, gameData, assets, deltas, out _, out var reason, candidateLoadout))
+                {
+                    availableHere = true;
+                    hasInputs = false;
+                    blockedReason = reason;
+                }
+            }
+        }
+        if (!availableHere || !hasInputs || !hasFoundation || !levelUnlocked)
+        {
+            // 地点不符且自动移动开启：插队赶路至入队锚点替代 Blocked；任一前置不满足回落原语义。
+            // 讨伐行动除外——讨伐跟随玩家移动，当前地点不可执行时直接条件不足阻断，不赶回锚点。
+            if (!availableHere && definition.ExecutionKind != ActionExecutionKind.CombatEncounter
+                && TryEnqueueAutoTravel(player, action, definition, gameData, at, ref events))
+                return false;
+            // 已是停泊状态的行动每轮复核准入：仍不满足时静默维持，不重复刷阻塞事件。
+            if (action.Status != ActionQueueStatus.Blocked)
+            {
+                action.Status = ActionQueueStatus.Blocked;
+                events ??= new();
+                events.Add(new SimulationEvent(at, "action.blocked", blockedReason, definition.Id));
+            }
+            return false;
+        }
+        // 讨伐跟随驻留地点：准入通过但远征遭遇不属于此地时，就地按新地点重锚续跑。
+        if (definition.ExecutionKind == ActionExecutionKind.CombatEncounter && gameData is not null)
+            CombatActionRules.ReanchorExpeditionIfMoved(player, action, definition, gameData);
+        if (commitHandoff && definition.ExecutionKind != ActionExecutionKind.Travel
+            && (definition.ExecutionKind != ActionExecutionKind.Dungeon || action.Expedition?.DungeonEnergyCharged == true)
+            && (definition.ExecutionKind != ActionExecutionKind.Timed
+                || candidate is null && player.Settings.AppliedPresetActionId is null
+                || TimedActionDurationRules.Calculate(player, action, definition, gameData, assets, deltas,
+                    candidateLoadout?.Equipment, candidateAutoUse) > 0))
+            CommitLoadoutHandoff(player, action, candidate, gameData, at, ref events);
+        player.EnsureActionReport(action.Id, definition.Id, definition.Name, at);
+        action.Status = ActionQueueStatus.Running;
+        return true;
+    }
+
+    /// <summary>
+    /// 自动移动准入修正：开轮地点校验失败时，按入队锚点节点插队一条 world.travel 至队首，
+    /// 抵达锚点后原行动按挂起恢复语义续跑。仅在 AutoTravelEnabled 开启、锚点仍在允许节点集、
+    /// 世界图可达时生效；否则返回 false 由调用方走原 Blocked 跳过路径。
+    /// </summary>
+    private static bool TryEnqueueAutoTravel(IPlayerActionContext player, IPlayerActionState action,
+        ActionDefinition definition, GameDataCatalog? gameData, DateTimeOffset at,
+        ref SimulationEventTail? events)
+    {
+        var anchor = action.Intent.AnchorNodeId;
+        var travelId = new ActionId("world.travel");
+        // 锚点准入口径与开轮门禁同构：白名单须在列；黑名单须不含锚点（未配约束时全图可执行）。
+        var anchorUnavailable = definition.AllowedNodeIds is { Count: > 0 } allowedNodes
+            ? anchor is null || !allowedNodes.Contains(anchor)
+            : definition.ExcludedNodeIds is { } excludedNodes && anchor is not null && excludedNodes.Contains(anchor);
+        if (!player.Settings.AutoTravelEnabled
+            || gameData?.WorldGraph is not { } worldGraph
+            || string.IsNullOrWhiteSpace(anchor)
+            || anchorUnavailable
+            || !worldGraph.TryGetNode(anchor, out var anchorNode)
+            || !gameData.Actions.Contains(travelId))
+            return false;
+        TravelPlan plan;
+        try
+        {
+            var travelSpeed = WorldTravelRules.SpeedMultiplier(player.Progression.RealmLevel);
+            plan = worldGraph.PlanFromPosition(player.World.EdgeId, player.World.EdgeProgress,
+                player.World.NodeId, anchor, travelSpeed);
+        }
+        catch (DomainException)
+        {
+            return false;
+        }
+        // 模拟内新实例须在节点与主服重演一致；用独立用途前缀，不消费随机流。
+        var idInput = FormattableString.Invariant($"auto-travel:{action.Id:D}:{at.UtcTicks}:{anchor}");
+        var idHash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(idInput));
+        var instanceId = new Guid(idHash.AsSpan(0, 16));
+        // 与 world.travel 命令共用插队通道；模拟内不额外推版本，仅标脏 ActionQueue。
+        player.EnqueuePriority(new ActionIntent(travelId, 1, anchor), at,
+            gameData.Actions,
+            new TravelActionState(anchor, plan.TotalTravelSeconds, plan.EdgeIds, plan.Segments),
+            incrementVersion: false, actionInstanceId: instanceId);
+        events ??= new();
+        events.Add(new SimulationEvent(at, "action.auto-travel",
+            $"当前位置无法执行，自动前往 {anchorNode.Name}。", definition.Id));
+        return true;
+    }
+}

@@ -75,7 +75,7 @@ internal static partial class ActionExecutionRules
             }
             e.WindowStart = e.Cursor;
             FlushCombatState(e);
-            var plan = PrepareResourceBoundary(e.Player, e.Catalog, e.WorkingWallet, e.ComputeTarget, e.Request);
+            var plan = PrepareResourceBoundary(e.Player, e.Catalog, e.WorkingWallet, e.ComputeTarget, e.Request, e);
             e.WindowStepSeconds = plan.StepSeconds;
             e.WindowEnd = e.WindowStart.AddSecondsExact(plan.StepSeconds);
             e.WindowElapsedSeconds = (e.WindowEnd - e.WindowStart).TotalSeconds;
@@ -135,8 +135,7 @@ internal static partial class ActionExecutionRules
                     return;
                 }
                 blockedActions.Add(action.Id);
-                if (!AdvanceBlockedAction(e.Player, action, definition, e.Catalog,
-                        e.WorkingWallet, e.Cursor, e.Core))
+                if (!ActionAdmissionSystem.Dispatch(e, action, definition))
                 {
                     e.Waiting = true;
                     return;
@@ -145,11 +144,11 @@ internal static partial class ActionExecutionRules
                 continue;
             }
             CountTransition(e);
-            // 讨伐迁地判定须在准入前取值：TryStartAction 准入重锚后远征已被重建或清空。
+            // 讨伐迁地判定须在准入前取值：准入 Tag 重锚后远征已被重建或清空。
             var staleExpedition = definition.ExecutionKind == ActionExecutionKind.CombatEncounter
                 && action.Expedition is { } expedition
                 && !CombatActionRules.ExpeditionServedHere(e.Player, definition, expedition, e.Catalog);
-            if (!TryStartAction(e.Player, action, definition, e.Catalog, e.WorkingWallet, e.Cursor, e.Core)) continue;
+            if (!ActionAdmissionSystem.Dispatch(e, action, definition)) continue;
             if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon)
             {
                 e.PreparedAction = action;
@@ -175,8 +174,10 @@ internal static partial class ActionExecutionRules
                     if (e.Battle is null)
                     {
                         var encounter = CombatActionRules.ResolveEncounter(e.Catalog, action.Expedition.EncounterId);
-                        var restored = CombatActionRules.RestoreCombatBattle(e.Player, action, encounter, e.Catalog);
+                        var restored = CombatActionRules.RestoreCombatBattle(e.Player, action, encounter, e.Catalog,
+                            deferTraitReconciliation: true);
                         e.Battle = AttachCombat(e, restored, e.Cursor.AddSecondsExact(-restored.ElapsedSeconds));
+                        restored.ReconcileAttachedTraitListeners();
                     }
                     if (action.Participation?.Spec is { } sessionSpec)
                     {
@@ -207,14 +208,15 @@ internal static partial class ActionExecutionRules
                 }
                 return;
             }
+            var round = new ActionRoundPhase(action, definition);
             if (definition.ExecutionKind == ActionExecutionKind.Travel)
             {
-                if (!PrepareTravelAction(e.Player, action, definition, e.Catalog, e.Cursor, e.Core)) continue;
+                if (!e.TravelPreparationWork.Dispatch(e, round)) continue;
                 e.PreparedAction = action;
                 e.Definition = definition;
                 return;
             }
-            e.Multiplier = PrepareTimedAction(e.Player, action, definition, e.Catalog, e.WorkingWallet, e.Cursor, e.Core);
+            e.Multiplier = e.TimedPreparationWork.Dispatch(e, round);
             var duration = TimedActionDuration(e.Player, action, definition, e.Catalog, e.WorkingWallet, e.Core.Deltas);
             if (duration <= 0)
             {
@@ -243,7 +245,7 @@ internal static partial class ActionExecutionRules
         e.RemainingSeconds -= step;
         if (step > 0 && AdvanceIdleSkillResources(e.Player, step)) e.Core.IdleSkillChanged = true;
         e.Cursor = e.WindowStart.AddSecondsExact(e.WindowElapsedSeconds - e.RemainingSeconds);
-        AdvanceTimedAction(e.Player, action, definition, e.Multiplier, e.Catalog, step, e.Cursor);
+        e.TimedProgressWork.Dispatch(e, new(new(action, definition), step));
         e.RoundDue = action.ProgressSeconds + 1e-9 >= e.Duration;
     }
 
@@ -251,7 +253,7 @@ internal static partial class ActionExecutionRules
     public static void CompleteYield(EcsActionExecutionComponent e)
     {
         if (!e.RoundDue || e.PreparedAction is not { } action || e.Definition is not { } definition) return;
-        CompleteTimedAction(e.Player, action, definition, e.Multiplier, e.Catalog, e.WorkingWallet, e.Cursor, e.Core);
+        e.TimedCompletionWork.Dispatch(e, new(action, definition));
         e.RoundDue = false;
         e.PreparedAction = null;
         e.Definition = null;
@@ -262,9 +264,7 @@ internal static partial class ActionExecutionRules
     {
         if (e.PreparedAction is not { } action || e.Definition is not { ExecutionKind: ActionExecutionKind.Travel } definition
             || e.FrameTarget < NextBoundaryAt(e)) return;
-        e.RemainingSeconds = AdvanceTravelBoundary(e.Player, action, definition, e.Catalog,
-            e.WindowStart, e.WindowEnd, e.RemainingSeconds, e.Core, e.WorkingWallet);
-        e.Cursor = e.WindowStart.AddSecondsExact(e.WindowElapsedSeconds - e.RemainingSeconds);
+        e.TravelProgressWork.Dispatch(e, new(action, definition));
         e.PreparedAction = null;
         e.Definition = null;
     }

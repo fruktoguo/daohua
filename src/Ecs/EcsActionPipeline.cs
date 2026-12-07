@@ -49,6 +49,23 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     internal bool Changed;
     internal bool Committed;
 
+    // —— 同步队首准入：只在 Tag 派发期间承载当前尝试和消费结果 ——
+    internal (QueuedAction Action, ActionDefinition Definition)? AdmissionRequest;
+    internal bool? AdmissionResult;
+
+    // —— 行动阶段同步工作槽：仅派发期间借用负载，不进入快照 ——
+    internal ActionPhaseInbox<IPrepareTimedAction, ActionRoundPhase, double> TimedPreparationWork;
+    internal ActionPhaseInbox<IAdvanceTimedAction, TimedProgressPhase, bool> TimedProgressWork;
+    internal ActionPhaseInbox<IApplyTimedActionYield, TimedYieldPhase, bool> TimedYieldWork;
+    internal ActionPhaseInbox<ICompleteTimedActionRound, ActionRoundPhase, bool> TimedCompletionWork;
+    internal ActionPhaseInbox<IPrepareTravelAction, ActionRoundPhase, bool> TravelPreparationWork;
+    internal ActionPhaseInbox<IAdvanceTravelAction, ActionRoundPhase, bool> TravelProgressWork;
+    internal ActionPhaseInbox<IArriveTravelAction, TravelArrivalPhase, bool> TravelArrivalWork;
+    internal ActionPhaseInbox<IConsumeDuelPlaybackItem, DuelPlaybackItemUse, bool> DuelPlaybackItemWork;
+    internal ActionPhaseInbox<IFinishDuelPlayback, DuelPlaybackEnd, bool> DuelPlaybackEndWork;
+    internal ActionPhaseInbox<IApplyCombatSustainedItems, CombatSustainedItemInput, CombatSustainedItemChanges> CombatSustainedItemWork;
+    internal ActionPhaseInbox<IReconcilePlayerDurableBuffs, bool, bool> DurableBuffWork;
+
     // —— 本轮准备态 ——
     internal QueuedAction? PreparedAction;
     internal ActionDefinition? Definition;
@@ -265,10 +282,10 @@ public static class EcsActionSession
             || e.Definition is not { ExecutionKind: ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon } definition
             || e.Battle is not null || e.FrameTarget < NextBoundaryAt(e)) return;
         var step = CombatActionRules.AdvanceCombatPreparation(e.Player, action, definition, e.Catalog,
-            e.WorkingWallet, e.WindowStart, e.WindowEnd, e.RemainingSeconds, e.Core, e.DuelAdvance);
+            e.WorkingWallet, e.WindowStart, e.WindowEnd, e.RemainingSeconds, e.Core, e.DuelAdvance,
+            execution: e);
         e.RemainingSeconds = step.RemainingSeconds;
         e.Cursor = e.WindowStart.AddSecondsExact(e.WindowElapsedSeconds - e.RemainingSeconds);
-        if (step.Battle is { } battle) AttachCombat(e, battle, e.Cursor);
         e.PreparedAction = null;
         e.Definition = null;
     }
@@ -290,34 +307,11 @@ public static class EcsActionSession
         var state = encounter.State;
         if (state.Outcome == CombatOutcome.Running && state.ElapsedSeconds < e.BattleTarget - 1e-12)
         {
-            // 即时消耗品判定委托：同刻级联复查直到无激活。扣件口径与 PrepareResourceBoundary
-            // 一致——即时扣工作钱包（级联余额可见）并直接记 Request 请求批；不能写 e.Core：
-            // 窗口批差量在 CompleteResourceBoundary 会再次应用到工作钱包，造成双重扣件。
-            void EvaluateConsumablesAt(DateTimeOffset wallAt, CombatEncounterState liveState,
-                CombatFactDelta? wakeDelta = null)
-            {
-                for (var pass = 0; pass < 256; pass++)
-                {
-                    // 订阅索引：首趟按边界事实增量唤醒，后续趟全量复查（自身激活翻转不在增量内）。
-                    var spent = ActionExecutionRules.ActivateInstantConsumables(e.Player, e.Catalog,
-                        e.WorkingWallet, wallAt, e.Core.EventTail ??= new(), liveState: liveState,
-                        wakeDelta: pass == 0 ? wakeDelta : null);
-                    if (spent.Count == 0) break;
-                    foreach (var delta in spent)
-                    {
-                        e.WorkingWallet.Apply(delta);
-                        e.Request.AddAsset(delta);
-                    }
-                    e.Changed = true;
-                    e.Versions.MarkRequestChanged(true);
-                }
-            }
-            // 入场与窗口起点同刻复查：「敌方出现即打符」「血线已越界」等条件在首个出手边界前即成立。
-            EvaluateConsumablesAt(CombatBoundaryAt(e, e.BattleFrom), state);
-            var hook = new CombatBoundaryHookDispatcher((context, delta, _) =>
-                EvaluateConsumablesAt(CombatBoundaryAt(e, context.Encounter.ElapsedSeconds), context.Encounter, delta),
-                state, DaoHua.Ecs.Combat.EcsCombatPhaseDispatcher.Instance);
-            var result = CombatEventAdvanceSystem.AdvanceTo(state, e.BattleTarget, hook, encounter);
+            var consumption = new CombatPhaseContext { Encounter = state };
+            // 窗口起点先判一次，再以该状态为事实快照；自然边界由专用 Tag 唤醒用品。
+            CombatPveConsumableSystem.Wake(encounter, consumption, e, CombatBoundaryAt(e, e.BattleFrom), null);
+            var wake = new CombatBoundaryWakeWindow(state, e);
+            var result = CombatEventAdvanceSystem.AdvanceWindow(state, e.BattleTarget, wake, host: encounter);
             encounter.LastEvents.AddRange(result.Events);
             e.BattleEvents.AddRange(result.Events);
             if (result.PlayerDeathTimestamps is { } deaths) e.BattleDeaths.AddRange(deaths);
@@ -337,9 +331,9 @@ public static class EcsActionSession
         var result = new CombatAdvanceResult(state.EncounterId, e.BattleFrom, e.BattleTarget,
             state.Outcome, e.BattleEvents, state.Sequence, e.BattleDeaths, e.BattleRespawns,
             e.BattleAllyDeaths, e.BattleAllyRespawns);
-        e.RemainingSeconds = CombatActionRules.CompleteCombatAdvance(e.Player, action, definition,
-            CombatActionRules.ResolveEncounter(e.Catalog, state.EncounterId), e.Catalog, state, result,
-            e.WindowStart, e.WindowEnd, e.RemainingSeconds, e.Core, e.WorkingWallet);
+        e.RemainingSeconds = CombatPveSettlementSystem.Complete(encounter, new(
+            e.Player, action, definition, e.Catalog, state, result, e.WindowStart, e.WindowEnd,
+            e.RemainingSeconds, e.Core, e.WorkingWallet, e));
         e.Cursor = e.WindowStart.AddSecondsExact(e.WindowElapsedSeconds - e.RemainingSeconds);
         var combat = e.Entity.GetComponent<PlayerCombatComponent>()!;
         combat.LastOutcome = state.Outcome;
@@ -379,7 +373,7 @@ public static class EcsActionSession
         return result;
     }
 
-    private static DateTimeOffset CombatBoundaryAt(EcsActionExecutionComponent e, double battleSeconds)
+    internal static DateTimeOffset CombatBoundaryAt(EcsActionExecutionComponent e, double battleSeconds)
         => e.WindowStart.AddSecondsExact(e.WindowElapsedSeconds - e.RemainingSeconds + Math.Max(0, battleSeconds - e.BattleFrom));
 
     internal static CombatEncounterComponent AttachCombat(EcsActionExecutionComponent e, CombatEncounterState state, DateTimeOffset startedAt)

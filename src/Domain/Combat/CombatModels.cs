@@ -987,9 +987,41 @@ public sealed class CombatEncounterState
     /// <summary>同刻同时生效波次期间暂缓存活人数特质刷新，波末统一收口，防止先结算侧中途改写同刻后结算侧的单挑王/我要打十个层数。</summary>
     internal bool DeferAliveCountNotifications { get; set; }
     private bool _pendingAliveCountNotification;
+    private bool _initialRosterTraitsApplied;
 
-    /// <summary>真实入场或快照应用后重建条件特质监听并初始化效果。</summary>
-    internal void InitializeTraitListeners() => TraitListeners.Rebuild();
+    /// <summary>新阵容的原始特质种子：先甲侧再乙侧，先于携带 Buff、持续品和录制器装配。</summary>
+    internal void InitializeNewRosterTraits()
+    {
+        RequireUnseededRoster();
+        for (var i = 0; i < PlayerAllies.Count; i++) CombatTraitRules.ApplyBattleStartTraits(PlayerAllies[i]);
+        for (var i = 0; i < Enemies.Count; i++) CombatTraitRules.ApplyBattleStartTraits(Enemies[i]);
+        InitializeTraitListeners();
+        MarkRosterTraitsApplied();
+    }
+
+    internal void RequireUnseededRoster()
+    {
+        if (_initialRosterTraitsApplied)
+            throw new InvalidOperationException("已经初始化或恢复的遭遇不能重授原始特质。");
+    }
+
+    internal void MarkRosterTraitsApplied() => _initialRosterTraitsApplied = true;
+
+    /// <summary>纯快照解码和无世界门面的同步人数规则，不消费运行时 Tag。</summary>
+    internal void InitializeTraitListeners()
+    {
+        TraitListeners.RebuildBindings();
+        TraitListeners.AliveCountsChanged();
+    }
+
+    /// <summary>正式最终入场或首次挂接恢复：由遭遇人数消费者改动可见 Buff。</summary>
+    internal void ReconcileAttachedTraitListeners()
+    {
+        TraitListeners.RebuildBindings();
+        if (!TraitListeners.HasReconciliation) return;
+        var sink = TriggerSink ?? throw new InvalidOperationException("已挂接战斗缺少存活人数反应派发器。");
+        sink.AliveCountsChanged(this);
+    }
 
     /// <summary>存活状态变化后的同步事件入口，只通知当前挂接的条件特质检查器。</summary>
     internal void NotifyAliveCountsChanged()
@@ -999,7 +1031,7 @@ public sealed class CombatEncounterState
             _pendingAliveCountNotification = true;
             return;
         }
-        TraitListeners.AliveCountsChanged();
+        DispatchAliveCountNotification();
     }
 
     /// <summary>解除同刻暂缓并一次性刷新挂起的存活人数特质检查器。</summary>
@@ -1008,6 +1040,19 @@ public sealed class CombatEncounterState
         DeferAliveCountNotifications = false;
         if (!_pendingAliveCountNotification) return;
         _pendingAliveCountNotification = false;
+        DispatchAliveCountNotification();
+    }
+
+    private void DispatchAliveCountNotification()
+    {
+        if (!TraitListeners.HasAliveCountListeners) return;
+        if (TriggerSink is { } sink)
+        {
+            sink.AliveCountsChanged(this);
+            return;
+        }
+        if (Player.EntityId != -1)
+            throw new InvalidOperationException("已挂接战斗缺少存活人数反应派发器。");
         TraitListeners.AliveCountsChanged();
     }
     /// <summary>同波全体敌方单位（含已阵亡者，按下标稳定排序）。</summary>
@@ -1182,6 +1227,16 @@ public sealed class CombatEncounterState
         IReadOnlyList<CombatantTemplate> allies, int selfIndex,
         IReadOnlyList<CombatantTemplate> enemies, double playerRespawnSeconds = 0, bool wipeEndsBattle = false)
     {
+        var encounter = CreateAlliedRoster(encounterId, seed, allies, selfIndex, enemies, playerRespawnSeconds, wipeEndsBattle);
+        encounter.InitializeNewRosterTraits();
+        return encounter;
+    }
+
+    /// <summary>只装配 PvE 阵容；正式新场用 Tag 初始化，恢复则直接应用完整快照。</summary>
+    internal static CombatEncounterState CreateAlliedRoster(string encounterId, long seed,
+        IReadOnlyList<CombatantTemplate> allies, int selfIndex,
+        IReadOnlyList<CombatantTemplate> enemies, double playerRespawnSeconds = 0, bool wipeEndsBattle = false)
+    {
         if (string.IsNullOrWhiteSpace(encounterId) || encounterId.Length > 128)
             throw new DomainException(DomainErrorCode.InvalidArgument, "遭遇标识无效。");
         if (allies is null || allies.Count == 0 || allies.Any(template => template?.Stats is null))
@@ -1216,16 +1271,7 @@ public sealed class CombatEncounterState
                 Rank = enemies[i].Rank
             };
         }
-        // 特质开战授予（如看不到我→隐身 buff）：仅首次开战路径生效；
-        // 快照恢复由 Buffs 还原不重复授予，复活起身亦不视为开战。
-        // 授予顺序为盟友序→敌方序：单人退化为 玩家→敌人，与既有序列逐位一致。
-        for (var i = 0; i < allyStates.Length; i++)
-            CombatTraitRules.ApplyBattleStartTraits(allyStates[i]);
-        for (var i = 0; i < enemyStates.Length; i++)
-            CombatTraitRules.ApplyBattleStartTraits(enemyStates[i]);
-        var encounter = new CombatEncounterState(encounterId, seed, allyStates, selfIndex, enemyStates, playerRespawnSeconds, wipeEndsBattle);
-        encounter.InitializeTraitListeners();
-        return encounter;
+        return new CombatEncounterState(encounterId, seed, allyStates, selfIndex, enemyStates, playerRespawnSeconds, wipeEndsBattle);
     }
 
     /// <summary>
@@ -1234,6 +1280,16 @@ public sealed class CombatEncounterState
     /// 默认身份均为 <see cref="CombatantKind.Player"/>，且启用同刻同时生效与对称随机通道。
     /// </summary>
     public static CombatEncounterState CreateSymmetric(string encounterId, long seed,
+        IReadOnlyList<CombatantTemplate> sideA,
+        IReadOnlyList<CombatantTemplate> sideB)
+    {
+        var encounter = CreateSymmetricRoster(encounterId, seed, sideA, sideB);
+        encounter.InitializeNewRosterTraits();
+        return encounter;
+    }
+
+    /// <summary>只装配对称阵容；正式斗法在所属遭遇根初始化原始特质。</summary>
+    internal static CombatEncounterState CreateSymmetricRoster(string encounterId, long seed,
         IReadOnlyList<CombatantTemplate> sideA,
         IReadOnlyList<CombatantTemplate> sideB)
     {
@@ -1263,14 +1319,8 @@ public sealed class CombatEncounterState
 
         var sideAStates = BuildSide(sideA, CombatSide.SideA, "sideA");
         var sideBStates = BuildSide(sideB, CombatSide.SideB, "sideB");
-        for (var i = 0; i < sideAStates.Length; i++)
-            CombatTraitRules.ApplyBattleStartTraits(sideAStates[i]);
-        for (var i = 0; i < sideBStates.Length; i++)
-            CombatTraitRules.ApplyBattleStartTraits(sideBStates[i]);
-        var encounter = new CombatEncounterState(encounterId, seed, sideAStates, 0, sideBStates,
+        return new CombatEncounterState(encounterId, seed, sideAStates, 0, sideBStates,
             playerRespawnSeconds: 0, wipeEndsBattle: true, isSymmetric: true);
-        encounter.InitializeTraitListeners();
-        return encounter;
     }
 
     /// <summary>从持久化快照恢复一场多敌遭遇战。</summary>
@@ -1287,6 +1337,15 @@ public sealed class CombatEncounterState
         double playerRespawnSeconds = 0,
         double playerRespawnAtSeconds = double.PositiveInfinity,
         bool wipeEndsBattle = false)
+        => Restore(encounterId, seed, player, playerSnapshot, enemies, enemySnapshots, elapsedSeconds, outcome,
+            sequence, playerRespawnSeconds, playerRespawnAtSeconds, wipeEndsBattle, deferTraitReconciliation: false);
+
+    // 正式队首装配可将人数对账留给同一请求中的遭遇 Tag；公开的纯恢复仍返回已对账状态。
+    internal static CombatEncounterState Restore(
+        string encounterId, long seed, CombatantTemplate player, CombatantSnapshot playerSnapshot,
+        IReadOnlyList<CombatantTemplate> enemies, IReadOnlyList<CombatantSnapshot> enemySnapshots,
+        double elapsedSeconds, CombatOutcome outcome, double sequence, double playerRespawnSeconds,
+        double playerRespawnAtSeconds, bool wipeEndsBattle, bool deferTraitReconciliation)
     {
         if (!double.IsFinite(playerRespawnAtSeconds) && playerRespawnAtSeconds != double.PositiveInfinity)
             throw new DomainException(DomainErrorCode.InvalidArgument, "持久化复活截止点无效。");
@@ -1295,7 +1354,7 @@ public sealed class CombatEncounterState
             RespawnAtSeconds = double.IsFinite(playerRespawnAtSeconds) ? playerRespawnAtSeconds : null
         };
         return RestoreAllied(encounterId, seed, [player], [snapshot], 0, enemies, enemySnapshots,
-            elapsedSeconds, outcome, sequence, playerRespawnSeconds, wipeEndsBattle);
+            elapsedSeconds, outcome, sequence, playerRespawnSeconds, wipeEndsBattle, deferTraitReconciliation);
     }
 
     /// <summary>
@@ -1315,9 +1374,17 @@ public sealed class CombatEncounterState
         double sequence = 0,
         double playerRespawnSeconds = 0,
         bool wipeEndsBattle = false)
+        => RestoreAllied(encounterId, seed, allies, allySnapshots, selfIndex, enemies, enemySnapshots,
+            elapsedSeconds, outcome, sequence, playerRespawnSeconds, wipeEndsBattle, deferTraitReconciliation: false);
+
+    internal static CombatEncounterState RestoreAllied(
+        string encounterId, long seed, IReadOnlyList<CombatantTemplate> allies, IReadOnlyList<CombatantSnapshot> allySnapshots,
+        int selfIndex, IReadOnlyList<CombatantTemplate> enemies, IReadOnlyList<CombatantSnapshot> enemySnapshots,
+        double elapsedSeconds, CombatOutcome outcome, double sequence, double playerRespawnSeconds,
+        bool wipeEndsBattle, bool deferTraitReconciliation)
     {
-        // 恢复路径跳过开局决策：全部出手状态由快照逐字段回填，避免重复预扣灵力。
-        var encounter = CreateAllied(encounterId, seed, allies, selfIndex, enemies, playerRespawnSeconds, wipeEndsBattle);
+        // 恢复只装配阵容：Buff 与动作完整取自快照，不重授原始特质或重复预扣灵力。
+        var encounter = CreateAlliedRoster(encounterId, seed, allies, selfIndex, enemies, playerRespawnSeconds, wipeEndsBattle);
         if (allySnapshots is null || allySnapshots.Count != allies.Count
             || enemySnapshots is null || enemySnapshots.Count != enemies.Count
             || !double.IsFinite(elapsedSeconds) || elapsedSeconds < 0
@@ -1342,7 +1409,8 @@ public sealed class CombatEncounterState
                 && (encounter.PlayerAllies[i].IsAlive || respawnAt < elapsedSeconds || playerRespawnSeconds <= 0))
                 throw new DomainException(DomainErrorCode.InvalidArgument, "持久化复活截止点与生命状态不一致。");
         }
-        encounter.InitializeTraitListeners();
+        if (!deferTraitReconciliation) encounter.InitializeTraitListeners();
+        encounter._initialRosterTraitsApplied = true;
         var alliesAlive = !encounter.IsAllAlliesDowned;
         var respawnPending = false;
         for (var i = 0; i < allies.Count; i++)

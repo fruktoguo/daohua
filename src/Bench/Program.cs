@@ -530,7 +530,7 @@ public sealed record BenchVariant(string Name, int Port, string Database, string
 {
     public static BenchVariant Parse(string name) => name.ToLowerInvariant() switch
     {
-        "ecs" => new("ecs", 5130, "daohua_bench_ecs", "artifacts/runtime/ecs", "vendor/YuoCore", "7b36f8002850dbf06e482682ba27d32cf4a0abe6"),
+        "ecs" => new("ecs", 5130, "daohua_bench_ecs", "artifacts/runtime/ecs", "vendor/YuoCore", "cf8edcaa14962b9c349ce5cd1dfcef75743db3ae"),
         _ => throw new ArgumentException($"未知 variant：{name}（仅支持 ecs）")
     };
 }

@@ -50,6 +50,13 @@ public sealed class WebSocketSession(
     private int _consecutiveDrops;
     private long _firstDropUtcTicks;
 
+    [Flags]
+    internal enum InitialViewKind { None = 0, WorldHistory = 1, NearbyHistory = 2, Mail = 4, Checkin = 8 }
+    private InitialViewKind _newerViewsQueued;
+    /// <summary>同一会话的社交读与发布按顺序执行；不占玩家写锁，不阻塞心跳或普通玩法指令。</summary>
+    internal SemaphoreSlim SocialViewGate { get; } = new(1, 1);
+    internal Social.SocialRuntime.SocialView? LastSocialView { get; private set; }
+
     /// <summary>会话绑定的修仙者角色 ID</summary>
     public Guid PlayerId { get; } = playerId;
     /// <summary>会话绑定的账号 ID：登出/改密吊销会话后按账号定位需踢线的在线连接。</summary>
@@ -180,9 +187,57 @@ public sealed class WebSocketSession(
     public bool TrySendDroppableEnvelope(WireMessageType messageType, Guid requestId, ReadOnlyMemory<byte> payload)
     {
         lock (OutboundSync)
-            return CanQueueDroppable() && TryWriteDroppable(WireEnvelopeCodec.Encode(
-                WireEnvelope.Create(messageType, requestId, NextOutboundSequence(), payload)));
+        {
+            if (!CanQueueDroppable() || !TryWriteDroppable(WireEnvelopeCodec.Encode(
+                WireEnvelope.Create(messageType, requestId, NextOutboundSequence(), payload)))) return false;
+            _newerViewsQueued |= messageType switch
+            {
+                WireMessageType.MailSummary => InitialViewKind.Mail,
+                WireMessageType.CheckinSummary => InitialViewKind.Checkin,
+                _ => InitialViewKind.None
+            };
+            return true;
+        }
     }
+
+    internal bool TryPublishSocialView(Social.SocialRuntime.SocialView view)
+    {
+        lock (OutboundSync)
+        {
+            if (!TrySendJsonDroppable(WireMessageType.SocialState, Guid.NewGuid(), view.State)) return false;
+            LastSocialView = view;
+            return true;
+        }
+    }
+
+    internal ValueTask SendSocialViewAsync(Guid requestId, Social.SocialRuntime.SocialView view, CancellationToken token) =>
+        SendReliableAsync((requestId, view), static (target, data) =>
+        {
+            var frame = WireEnvelopeCodec.EncodeJson(WireMessageType.SocialState, data.requestId, target.NextOutboundSequence(), data.view.State);
+            if (target.TrySend(frame)) target.LastSocialView = data.view;
+        }, token);
+
+    private static InitialViewKind HistoryKind(string channel) => channel switch
+    {
+        ChatChannels.World => InitialViewKind.WorldHistory,
+        ChatChannels.Nearby => InitialViewKind.NearbyHistory,
+        _ => InitialViewKind.None
+    };
+
+    internal ValueTask SendChatHistoryAsync(Guid requestId, ChatHistoryDto payload, CancellationToken token) =>
+        SendReliableAsync((requestId, payload), static (target, data) =>
+        {
+            var frame = WireEnvelopeCodec.EncodeJson(WireMessageType.ChatHistory, data.requestId, target.NextOutboundSequence(), data.payload);
+            if (target.TrySend(frame)) target._newerViewsQueued |= HistoryKind(data.payload.Channel);
+        }, token);
+
+    internal ValueTask SendInitialViewAsync<T>(InitialViewKind kind, WireMessageType type, T payload,
+        CancellationToken token, Func<bool>? stillCurrent = null) =>
+        SendReliableAsync((kind, type, payload, stillCurrent), static (target, data) =>
+        {
+            if ((target._newerViewsQueued & data.kind) != 0 || data.stillCurrent?.Invoke() == false) return;
+            target.TrySend(WireEnvelopeCodec.EncodeJson(data.type, Guid.NewGuid(), target.NextOutboundSequence(), data.payload));
+        }, token);
 
     /// <summary>
     /// 尝试非阻塞投递一帧可丢弃的实时推送：满队列丢弃时累计慢消费者证据，
@@ -418,6 +473,9 @@ public sealed class SessionRegistry
 /// </summary>
 public static class WebSocketEndpoint
 {
+    // 首屏补送不是登录授权条件，最多四个读取并行，不占用全部 API 池连接。
+    private static readonly SemaphoreSlim InitialViewReadGate = new(4, 4);
+
     internal static bool IsAllowedPlayerWebSocketOrigin(HttpContext context, ServerOptions options)
     {
         // 非浏览器工具可省略 Origin，但仍须先通过会话认证。
@@ -533,22 +591,38 @@ public static class WebSocketEndpoint
                 : QueueJsonAsync(session, WireMessageType.LogBatch, Guid.NewGuid(), new LogBatchDto(events), token);
         async ValueTask OnSocialStateChanged(Guid eventPlayerId)
         {
-            if (eventPlayerId != session.PlayerId || token.IsCancellationRequested) return;
+            if (eventPlayerId != session.PlayerId || token.IsCancellationRequested || session.HandshakeSnapshotPending) return;
+            await session.SocialViewGate.WaitAsync(token);
             try
             {
-                var state = await social.BuildStateAsync(session.PlayerId, null, token);
-                await QueueJsonAsync(session, WireMessageType.SocialState, Guid.NewGuid(), state, token);
+                session.TryPublishSocialView(await social.BuildViewAsync(session.PlayerId, null, token));
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            finally { session.SocialViewGate.Release(); }
         }
+        async ValueTask OnPresenceViewChanged(Social.SocialRuntime.PresenceRefresh change)
+        {
+            if (token.IsCancellationRequested || session.HandshakeSnapshotPending) return;
+            await session.SocialViewGate.WaitAsync(token);
+            try
+            {
+                if (session.LastSocialView is { } baseline
+                    && await social.ProjectPresenceAsync(session.PlayerId, baseline, change, token) is { } projection)
+                    session.TryPublishSocialView(projection);
+            }
+            finally { session.SocialViewGate.Release(); }
+        }
+        Task? initialViews = null;
+        void StartInitialViews() => initialViews = SendInitialViewsAsync(session, social, chat, presence,
+            context.RequestServices.GetService<Social.MailRuntime>(), context.RequestServices.GetService<Checkin.CheckinRuntime>(), logger, token);
         runtime.SnapshotUpdated += OnSnapshotUpdated;
         runtime.LogBatchEmitted += OnLogBatchEmitted;
         social.StateChanged += OnSocialStateChanged;
+        social.PresenceViewChanged += OnPresenceViewChanged;
         try
         {
             var sendTask = SendLoopAsync(socket, session, ResyncDroppedDelta, token, logger);
             var receiveTask = ReceiveLoopAsync(socket, session, runtime, gameData, admission, options, token, logger, chat, social, presence, sessions,
-                accountRisk, riskContext, context, accountId, isBot, grace, presenceStats, wsSessionToken);
+                accountRisk, riskContext, context, accountId, isBot, grace, presenceStats, wsSessionToken, StartInitialViews);
             await Task.WhenAny(sendTask, receiveTask);
             // 服务端主动终止路径（被顶替/准入拒绝）：先冲刷通知帧再发关闭帧。
             // 顺序硬约束：取消令牌会中止阻塞中的 ReceiveAsync 并把 socket 置为 Aborted，
@@ -587,6 +661,9 @@ public static class WebSocketEndpoint
             runtime.SnapshotUpdated -= OnSnapshotUpdated;
             runtime.LogBatchEmitted -= OnLogBatchEmitted;
             social.StateChanged -= OnSocialStateChanged;
+            social.PresenceViewChanged -= OnPresenceViewChanged;
+            linked.Cancel();
+            if (initialViews is not null) await initialViews;
             // 仅已成功通过准入的会话才释放登记位；准入拒绝前即终止的连接不误调 Release 截断错误帧。
             var owned = session.Admitted && admission.Release(session);
             // 断线宽限（总纲18 §14.3）：在线位与实体常驻宽限期，到期才注销存在感并按断线时刻落盘卸载；
@@ -707,7 +784,8 @@ public static class WebSocketEndpoint
         bool isBot,
         DisconnectGraceRegistry grace,
         Social.IPlayerPresenceStatsService presenceStats,
-        string? wsSessionToken)
+        string? wsSessionToken,
+        Action startInitialViews)
     {
         using var messageReader = new PlayerWebSocketMessageReader(options.MaxWebSocketMessageBytes);
         long lastInboundSequence = 0;
@@ -843,36 +921,23 @@ public static class WebSocketEndpoint
                                     new HelloResponse(data.serverVersion, ProtocolConstants.CurrentVersion, data.Fingerprint, sequence,
                                         data.tabGuardConfig, data.initialStats)));
                             }, cancellationToken);
-                        await using (var connectionInventory = await social.PrepareConnectionAsync(session.PlayerId, cancellationToken))
+                        PlayerRuntimeSnapshot initial;
+                        await using (await social.PrepareConnectionAsync(session.PlayerId, cancellationToken))
                         {
-                        var initial = await runtime.AttachConnectionAsync(session.PlayerId, cancellationToken);
-                        session.RuntimeAttached = true;
-                        session.PriorDisconnectAt = null;
-                        displayName = initial.DisplayName;
-                        // 握手数据获取并行化：快照编码（CPU）、社交/聊天/存在感（独立 IO 与内存计算）互不依赖，
-                        // 总耗时取最大而非求和；下行发送顺序保持 HelloAck → Snapshot → LogBatch → SocialState → ChatHistory 不变。
+                            initial = await runtime.AttachConnectionAsync(session.PlayerId, cancellationToken);
+                            session.RuntimeAttached = true;
+                            session.PriorDisconnectAt = null;
+                            displayName = initial.DisplayName;
+                            await presence.RegisterAsync(session.PlayerId, displayName,
+                                initial.State.World.EdgeId is null ? initial.State.World.NodeId : null,
+                                initial.State.Progression.RealmLevel, 0, initial.State.Settings.Avatar, isBot, cancellationToken);
+                        }
+
+                        // 握手帧先提交权威初态，再处理任何指令。
                         var handshakeInspect = session.PendingInspectedUnit;
                         var inspectAttributesProjected = false;
-                        var snapshotTask = Task.Run(
-                            () => ProtocolSnapshotMapper.ToSnapshot(initial, gameData.Fingerprint, gameData, handshakeInspect, () => inspectAttributesProjected = true),
-                            cancellationToken);
-                        var socialTask = social.BuildStateAsync(session.PlayerId, null, cancellationToken);
-                        var worldChatTask = chat.LoadHistoryAsync(session.PlayerId, new ChatHistoryRequestDto(ChatChannels.World), cancellationToken);
-                        var nearbyChatTask = chat.LoadHistoryAsync(session.PlayerId, new ChatHistoryRequestDto(ChatChannels.Nearby), cancellationToken);
-                        var mail = context.RequestServices.GetService<Social.MailRuntime>();
-                        var mailSummaryTask = mail is null
-                            ? ValueTask.FromResult(new MailSummaryDto(0, 0, false))
-                            : mail.GetSummaryAsync(session.PlayerId, isBot, session.AccountCreatedAt, cancellationToken);
-                        var checkin = context.RequestServices.GetService<Checkin.CheckinRuntime>();
-                        var checkinSummaryTask = checkin is null
-                            ? ValueTask.FromResult(new CheckinSummaryDto(false, string.Empty, 0, 0, 0, null, IsBot: isBot))
-                            : checkin.GetSummaryAsync(session.PlayerId, isBot, cancellationToken);
-                        // 在线存在感登记：世界/附近广播与好友在线状态都依赖它；登记是独立副作用，与上方读取并行。
-                        // 迁地途中（EdgeId 非空）按「不在节点」登记，与 UpdateNodeAsync 口径一致。
-                        var presenceTask = presence.RegisterAsync(session.PlayerId, displayName,
-                            initial.State.World.EdgeId is null ? initial.State.World.NodeId : null,
-                            initial.State.Progression.RealmLevel, 0, initial.State.Settings.Avatar, isBot, cancellationToken);
-                        var initialSnapshot = await snapshotTask;
+                        var initialSnapshot = ProtocolSnapshotMapper.ToSnapshot(initial, gameData.Fingerprint, gameData,
+                            handshakeInspect, () => inspectAttributesProjected = true);
                         await session.SendReliableAsync((initialSnapshot, inspectAttributesProjected, handshakeInspect),
                             static (target, data) =>
                             {
@@ -880,25 +945,12 @@ public static class WebSocketEndpoint
                                 if (data.inspectAttributesProjected) target.MarkInspectedAttributesDelivered(data.handshakeInspect);
                                 target.CommitFullSnapshot(data.initialSnapshot);
                             }, cancellationToken);
-                        // 重连回放：把环形缓冲内的最近战报一次性补发给本会话。
                         var recentLogs = runtime.GetRecentLogEvents(session.PlayerId);
                         if (recentLogs.Count > 0)
                             await QueueJsonAsync(session, WireMessageType.LogBatch, Guid.NewGuid(), new LogBatchDto(recentLogs), cancellationToken);
-                        await presenceTask;
-                        await QueueJsonAsync(session, WireMessageType.SocialState, Guid.NewGuid(), await socialTask, cancellationToken);
-                        // 握手时只回放世界与附近两个「无参数」频道；好友私聊与队伍频道由客户端按需请求。
-                        if (await worldChatTask is { } worldHistory)
-                            await QueueJsonAsync(session, WireMessageType.ChatHistory, Guid.NewGuid(), worldHistory, cancellationToken);
-                        if (await nearbyChatTask is { } nearbyHistory)
-                            await QueueJsonAsync(session, WireMessageType.ChatHistory, Guid.NewGuid(), nearbyHistory, cancellationToken);
-                        var mailSummary = await mailSummaryTask;
-                        if (mail is not null)
-                            await QueueJsonAsync(session, WireMessageType.MailSummary, Guid.NewGuid(), mailSummary, cancellationToken);
-                        var checkinSummary = await checkinSummaryTask;
-                        if (checkin is not null)
-                            await QueueJsonAsync(session, WireMessageType.CheckinSummary, Guid.NewGuid(), checkinSummary, cancellationToken);
+                        // 只有权威装载与首份快照决定何时开始收指令；其余视图由同一会话的后台任务补齐。
                         handshaken = true;
-                        }
+                        startInitialViews();
                         break;
                     case WireMessageType.Ping:
                         if (!handshaken)
@@ -1088,7 +1140,7 @@ public static class WebSocketEndpoint
                             await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId, new ErrorDto("CHAT_CHANNEL_UNAVAILABLE", "该传音频道当前不可用。", envelope.RequestId.ToString("D")), cancellationToken);
                             continue;
                         }
-                        await QueueJsonAsync(session, WireMessageType.ChatHistory, envelope.RequestId, historyPayload, cancellationToken);
+                        await session.SendChatHistoryAsync(envelope.RequestId, historyPayload, cancellationToken);
                         break;
                     case WireMessageType.SocialAction:
                         if (!handshaken)
@@ -1113,8 +1165,13 @@ public static class WebSocketEndpoint
                             BroadcastChat(sessions, chatShare);
                         // 社交操作的成功应答必达：它是发起方唯一的操作确认（StateChanged 广播排除发起方，
                         // 且广播形态在可丢弃清单内），丢失会让客户端永久看不到本次操作结果。
-                        await session.SendJsonAsync(WireMessageType.SocialState, envelope.RequestId,
-                            await social.BuildStateAsync(session.PlayerId, envelope.RequestId.ToString("D"), cancellationToken), cancellationToken);
+                        await session.SocialViewGate.WaitAsync(cancellationToken);
+                        try
+                        {
+                            await session.SendSocialViewAsync(envelope.RequestId,
+                                await social.BuildViewAsync(session.PlayerId, envelope.RequestId.ToString("D"), cancellationToken), cancellationToken);
+                        }
+                        finally { session.SocialViewGate.Release(); }
                         break;
                     case WireMessageType.PartyLobbyRequest:
                         if (!handshaken)
@@ -1207,6 +1264,61 @@ public static class WebSocketEndpoint
             handshakeDeadline.Cancel();
             await deadlineTask;
         }
+    }
+
+    private static async Task SendInitialViewsAsync(WebSocketSession session, Social.SocialRuntime social, Social.ChatRuntime chat,
+        Social.OnlinePresenceRegistry presence, Social.MailRuntime? mail, Checkin.CheckinRuntime? checkin, ILogger logger, CancellationToken token)
+    {
+        await Task.Yield(); // 即使首个数据源同步命中，接收循环也不承担首屏补送工作。
+        try
+        {
+            await session.SocialViewGate.WaitAsync(token);
+            try
+            {
+                if (session.LastSocialView is null)
+                    await ReadAndSend(WireMessageType.SocialState, ct => social.BuildViewAsync(session.PlayerId, null, ct),
+                        view => session.SendSocialViewAsync(Guid.NewGuid(), view, token));
+            }
+            finally { session.SocialViewGate.Release(); }
+
+            await ReadAndSend(WireMessageType.ChatHistory,
+                ct => chat.LoadHistoryAsync(session.PlayerId, new ChatHistoryRequestDto(ChatChannels.World), ct),
+                view => view is null ? ValueTask.CompletedTask
+                    : session.SendInitialViewAsync(WebSocketSession.InitialViewKind.WorldHistory, WireMessageType.ChatHistory, view, token));
+            await ReadAndSend(WireMessageType.ChatHistory,
+                ct => chat.LoadHistoryAsync(session.PlayerId, new ChatHistoryRequestDto(ChatChannels.Nearby), ct),
+                view => view is null ? ValueTask.CompletedTask
+                    : session.SendInitialViewAsync(WebSocketSession.InitialViewKind.NearbyHistory, WireMessageType.ChatHistory, view, token,
+                        () => presence.GetNodeId(session.PlayerId) == view.ScopeKey));
+            if (mail is not null)
+                await ReadAndSend(WireMessageType.MailSummary,
+                    ct => mail.GetSummaryAsync(session.PlayerId, session.IsBot, session.AccountCreatedAt, ct),
+                    view => session.SendInitialViewAsync(WebSocketSession.InitialViewKind.Mail, WireMessageType.MailSummary, view, token));
+            if (checkin is not null)
+                await ReadAndSend(WireMessageType.CheckinSummary,
+                    ct => checkin.GetSummaryAsync(session.PlayerId, session.IsBot, ct),
+                    view => session.SendInitialViewAsync(WebSocketSession.InitialViewKind.Checkin, WireMessageType.CheckinSummary, view, token));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+
+        ValueTask ReadAndSend<T>(WireMessageType type, Func<CancellationToken, ValueTask<T>> read, Func<T, ValueTask> send) =>
+            ReadAndSendInitialViewAsync(InitialViewReadGate, read, send, type, logger, token);
+    }
+
+    /// <summary>限制补充读取，不占用读取席位等待慢连接；单项展示错误不切断已认证连接。</summary>
+    internal static async ValueTask ReadAndSendInitialViewAsync<T>(SemaphoreSlim readGate, Func<CancellationToken, ValueTask<T>> read,
+        Func<T, ValueTask> send, WireMessageType type, ILogger logger, CancellationToken token)
+    {
+        try
+        {
+            T view;
+            await readGate.WaitAsync(token);
+            try { view = await read(token); }
+            finally { readGate.Release(); }
+            await send(view);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception ex) { logger.LogWarning(ex, "连接的初始展示数据读取或投递失败 type={MessageType}。", type); }
     }
 
     /// <summary>普通发言成功：其他会话照常广播；发言者仅收到与原请求关联的可靠回显。</summary>
@@ -1346,7 +1458,7 @@ public static class WebSocketEndpoint
         // 队列已满时丢弃该帧并累计慢消费者证据，客户端可通过下一次命令响应、频道历史回放或重连
         // 重新获取完整快照、最近日志与社交状态。传音广播不经过此处；ChatMessage 在此仅用于发言者的可靠回显。
         // 取号-编码-入队由会话方法在 OutboundSync 内整体完成：通道物理序恒等于序号递增序。
-        if (messageType is WireMessageType.SnapshotDelta or WireMessageType.LogBatch or WireMessageType.SocialState)
+        if (messageType is WireMessageType.SnapshotDelta or WireMessageType.LogBatch)
         {
             session.TrySendJsonDroppable(messageType, requestId, payload);
             return ValueTask.CompletedTask;

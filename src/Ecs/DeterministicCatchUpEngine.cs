@@ -20,7 +20,6 @@ public sealed class DeterministicCatchUpEngine(GameDataCatalog gameData) : IDisp
 
     private static EcsWorldShard CreateRuntime(GameDataCatalog catalog)
     {
-        InlineCombatTriggerRegistry.EnsureInitialized();
         EcsWorldShard.EnterCloseSystemTry();
         try
         {

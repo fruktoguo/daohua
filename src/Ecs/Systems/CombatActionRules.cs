@@ -8,6 +8,7 @@ using Domain.Market;
 using Domain.Player;
 using Domain.Simulation;
 using Domain.World;
+using YuoCore.Ecs;
 using static DaoHua.Ecs.SimulationEngine;
 
 namespace DaoHua.Ecs.Systems;
@@ -168,11 +169,12 @@ internal static class CombatActionRules
     public static CombatEntryPreparationStep AdvanceCombatPreparation(IPlayerResourceContext player,
         IPlayerActionState action, ActionDefinition definition, GameDataCatalog gameData, AssetWallet? wallet,
         DateTimeOffset from, DateTimeOffset target, double remainingSeconds, ActionMutationBatch mutations,
-        DuelAdvanceOptions? duel = null)
+        DuelAdvanceOptions? duel = null, EcsActionExecutionComponent? execution = null, ParticipationSessionTags? participation = null)
     {
         var idleSkillChanged = false;
         var battle = AdvanceCombatPreparationCore(player, action, definition, gameData, wallet, duel,
-            from, target, ref remainingSeconds, ref mutations.Deltas, ref mutations.EventTail, ref idleSkillChanged);
+            from, target, ref remainingSeconds, ref mutations.Deltas, ref mutations.EventTail, ref idleSkillChanged,
+            execution, participation);
         if (idleSkillChanged) mutations.IdleSkillChanged = true;
         return new(battle, remainingSeconds);
     }
@@ -180,7 +182,8 @@ internal static class CombatActionRules
     internal static CombatEncounterState? AdvanceCombatPreparationCore(IPlayerResourceContext player,
         IPlayerActionState action, ActionDefinition definition, GameDataCatalog gameData, AssetWallet? assetBalances,
         DuelAdvanceOptions? duel, DateTimeOffset from, DateTimeOffset target, ref double remainingSeconds,
-        ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events, ref bool idleSkillChanged)
+        ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events, ref bool idleSkillChanged,
+        EcsActionExecutionComponent? execution = null, ParticipationSessionTags? participation = null)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.combat.prepare");
         CombatEncounterDefinition encounter;
@@ -206,7 +209,7 @@ internal static class CombatActionRules
         {
             var beforeDuel = remainingSeconds;
             AdvanceDuelPlayback(player, action, definition, encounter, gameData, assetBalances, from, target,
-                ref remainingSeconds, ref deltas, ref events);
+                ref remainingSeconds, ref deltas, ref events, execution);
             var duelStep = beforeDuel - remainingSeconds;
             if (duelStep > 0 && ActionExecutionRules.AdvanceIdleSkillResources(player, duelStep))
                 idleSkillChanged = true;
@@ -332,7 +335,7 @@ internal static class CombatActionRules
 
             var entryAt = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds);
             var preparation = PrepareCombatEntry(player, action, definition, encounter, updated,
-                gameData, assetBalances, entryAt, deltas);
+                gameData, assetBalances, entryAt, execution, participation, priorDeltas: deltas);
             foreach (var (asset, quantity) in preparation.AssetDeltas)
                 AddDelta(deltas ??= new Dictionary<AssetKey, double>(), asset, quantity);
             foreach (var simulationEvent in preparation.Events)
@@ -347,11 +350,12 @@ internal static class CombatActionRules
     public static double CompleteCombatAdvance(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, CombatEncounterDefinition encounter, GameDataCatalog gameData,
         CombatEncounterState battle, CombatAdvanceResult result, DateTimeOffset from, DateTimeOffset target,
-        double remainingSeconds, ActionMutationBatch mutations, AssetWallet? assetBalances = null)
+        double remainingSeconds, ActionMutationBatch mutations, AssetWallet? assetBalances = null,
+        EcsActionExecutionComponent? execution = null)
     {
         CompleteCombatAdvanceCore(player, action, definition, encounter, gameData, battle, result,
             from, target, ref remainingSeconds, ref mutations.Deltas, ref mutations.EventTail,
-            ref mutations.ActionCount, ref mutations.RepeatCount, assetBalances, ref mutations.StagedItems);
+            ref mutations.ActionCount, ref mutations.RepeatCount, assetBalances, ref mutations.StagedItems, execution);
         return remainingSeconds;
     }
 
@@ -372,7 +376,7 @@ internal static class CombatActionRules
         CombatEncounterState battleState, CombatAdvanceResult combatResult, DateTimeOffset from, DateTimeOffset target,
         ref double remainingSeconds, ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events,
         ref double completedActions, ref double completedRepeats, AssetWallet? assetBalances,
-        ref List<DuelStagedItem>? stagedItems)
+        ref List<DuelStagedItem>? stagedItems, EcsActionExecutionComponent? execution = null)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.combat.yield");
         var expedition = action.Expedition!;
@@ -388,13 +392,8 @@ internal static class CombatActionRules
         if (spec is null)
         {
             var sustainedAt = from.AddSecondsExact(actionElapsedBeforeCombat + consumed);
-            DrainCombatSustainedSlots(player, gameData, consumed, sustainedAt, definition.Id, ref events);
-            // 战内续补：冷却到点即重新补能并注入 Buff，覆盖原地复活续打等不再经过入场的路径。
-            // 补能判定与入场共用同一套槽位规则（剩余为 0、冷却走完、触发条件、库存扣件）。
-            var sustainedAtUnix = sustainedAt.ToUnixTimeMilliseconds() / 1000d;
-            if (RechargeCombatSustainedSlots(player, gameData, assetBalances, sustainedAtUnix,
-                    action.Id, battleState, ref deltas, ref events))
-                InjectSustainedCombatBuffs(player, gameData, battleState);
+            CombatSustainedItemSystem.Apply(execution, player, gameData, assetBalances, battleState,
+                action.Id, definition.Id, sustainedAt, ref deltas, ref events, consumed);
         }
         // 玩家技能与普攻共用同一条动作时间线：战后把通用槽位状态折算回跨战持久化形态。
         player.Combat.Skills = PlayerCombatSkillState.FromCombatant(battleState.Player, battleState.ElapsedSeconds);
@@ -869,9 +868,9 @@ internal static class CombatActionRules
         return -1;
     }
 
-    /// <summary>仅在载入已有远征时恢复战斗单位；运行中的实体持续借用同一状态。</summary>
+    /// <summary>只为真正挂接的队首恢复延后人数对账；纯查询和无世界恢复仍同步返回完整战态。</summary>
     public static CombatEncounterState RestoreCombatBattle(IPlayerResourceContext player, IPlayerActionState action,
-        CombatEncounterDefinition encounter, GameDataCatalog gameData)
+        CombatEncounterDefinition encounter, GameDataCatalog gameData, bool deferTraitReconciliation = false)
     {
         var expedition = action.Expedition!;
         var waveEnemies = expedition.Enemies!;
@@ -934,7 +933,8 @@ internal static class CombatActionRules
                 expedition.Outcome,
                 SumAllyAttackCounts(allySnapshots) + SumEnemyAttackCounts(waveEnemies),
                 respawnSeconds,
-                wipeEndsBattle);
+                wipeEndsBattle,
+                deferTraitReconciliation);
             for (var i = 0; i < spec.Members.Count; i++)
             {
                 var memberBuffs = spec.Members[i].ExternalBuffs;
@@ -959,7 +959,8 @@ internal static class CombatActionRules
                 expedition.PlayerAttackCount + SumEnemyAttackCounts(waveEnemies),
                 respawnSeconds,
                 expedition.PlayerRespawnAtSeconds ?? double.PositiveInfinity,
-                wipeEndsBattle);
+                wipeEndsBattle,
+                deferTraitReconciliation);
             // 玩家战外持久 Buff 注入触发求值视图（镜像语义与开战入口一致）。
             battleState.Player.ExternalBuffStacks = buffId
                 => ActionExecutionRules.SumUnmergedActiveBuffStacks(battleState.Player, player.Buffs.Active, buffId);
@@ -1092,8 +1093,11 @@ internal static class CombatActionRules
         GameDataCatalog gameData,
         AssetWallet? assetBalances,
         DateTimeOffset entryAt,
+        EcsActionExecutionComponent? execution = null,
+        ParticipationSessionTags? participation = null,
         IReadOnlyDictionary<AssetKey, double>? priorDeltas = null)
     {
+        var entryOwner = participation?.Entity ?? execution?.Entity;
         ArgumentNullException.ThrowIfNull(player);
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(definition);
@@ -1180,8 +1184,9 @@ internal static class CombatActionRules
             var allyTemplates = new CombatantTemplate[spec.Members.Count];
             for (var i = 0; i < spec.Members.Count; i++)
                 allyTemplates[i] = new CombatantTemplate(spec.Members[i].Stats, spec.Members[i].Skills);
-            battle = CombatEncounterState.CreateAllied(encounter.Id, completedSearch.Seed,
+            battle = CombatEncounterState.CreateAlliedRoster(encounter.Id, completedSearch.Seed,
                 allyTemplates, selfIndex, enemyTemplates, respawnSeconds, wipeEndsBattle);
+            SeedOriginalTraits(battle);
             var carried = completedSearch.Allies;
             for (var i = 0; i < spec.Members.Count; i++)
             {
@@ -1198,7 +1203,7 @@ internal static class CombatActionRules
                     unit.Hitpoints = Math.Clamp(player.Resources.Hitpoints, 0, member.Stats.MaxHitpoints);
                     unit.Manapoints = Math.Clamp(player.Resources.Manapoints, 0, member.Stats.MaxManapoints);
                     player.Combat.Skills.ApplyTo(unit);
-                    player.Combat.Buffs.ApplyTo(unit, battle.ElapsedSeconds);
+                    CombatBuffTags.ImportCarry(battle, unit, player.Combat.Buffs, entryOwner);
                 }
                 else
                 {
@@ -1206,7 +1211,7 @@ internal static class CombatActionRules
                     unit.Hitpoints = Math.Clamp(carry?.State.Hitpoints ?? member.InitialHitpoints, 0, member.Stats.MaxHitpoints);
                     unit.Manapoints = Math.Clamp(carry?.State.Manapoints ?? member.InitialManapoints, 0, member.Stats.MaxManapoints);
                     (carry?.CombatSkills ?? member.CombatSkills)?.ApplyTo(unit);
-                    (carry?.CombatBuffs ?? member.CombatBuffs)?.ApplyTo(unit, battle.ElapsedSeconds);
+                    CombatBuffTags.ImportCarry(battle, unit, carry?.CombatBuffs ?? member.CombatBuffs, entryOwner);
                 }
                 // 会话只创建一份战斗，入场倒地者的复活时钟必须覆盖全部成员。
                 if (!unit.IsAlive && respawnSeconds > 0)
@@ -1243,9 +1248,9 @@ internal static class CombatActionRules
                         if (frozen.TeamWide) continue;
                         var sustainedRemaining = frozen.RemainingSeconds - sessionElapsed;
                         if (sustainedRemaining <= 0) continue;
-                        unit.SetBuff(new CombatBuffState(frozen.BuffId, battle.ElapsedSeconds + sustainedRemaining,
+                        CombatBuffTags.Set(battle, unit, new CombatBuffState(frozen.BuffId, battle.ElapsedSeconds + sustainedRemaining,
                             frozen.Stacks, frozen.Name, ResetOnWave: true,
-                            Effects: frozen.Effects, StatRatios: frozen.StatRatios));
+                            Effects: frozen.Effects, StatRatios: frozen.StatRatios), entryOwner);
                     }
                 }
             }
@@ -1265,9 +1270,9 @@ internal static class CombatActionRules
                         for (var unitIndex = 0; unitIndex < battle.PlayerAllies.Count; unitIndex++)
                         {
                             var target = battle.PlayerAllies[unitIndex];
-                            target.SetBuff(new CombatBuffState(frozen.BuffId, battle.ElapsedSeconds + sustainedRemaining,
+                            CombatBuffTags.Set(battle, target, new CombatBuffState(frozen.BuffId, battle.ElapsedSeconds + sustainedRemaining,
                                 frozen.Stacks, frozen.Name, ResetOnWave: true,
-                                Effects: frozen.Effects, StatRatios: frozen.StatRatios));
+                                Effects: frozen.Effects, StatRatios: frozen.StatRatios), entryOwner);
                         }
                     }
                 }
@@ -1275,14 +1280,13 @@ internal static class CombatActionRules
         }
         else
         {
-            battle = CombatEncounterState.Create(
+            battle = CombatEncounterState.CreateAlliedRoster(
                 encounter.Id,
                 completedSearch.Seed,
-                new CombatantTemplate(player.ResolveAttributes(gameData).ToCombatant(player.Progression.CombatExperience),
-                    SkillSlot.FromAbilitySlots(player.Loadout.AbilitySlots, gameData.Abilities, player.Loadout.AbilityTriggers)),
-                enemyTemplates,
-                respawnSeconds,
-                wipeEndsBattle);
+                [new CombatantTemplate(player.ResolveAttributes(gameData).ToCombatant(player.Progression.CombatExperience),
+                    SkillSlot.FromAbilitySlots(player.Loadout.AbilitySlots, gameData.Abilities, player.Loadout.AbilityTriggers))],
+                0, enemyTemplates, respawnSeconds, wipeEndsBattle);
+            SeedOriginalTraits(battle);
             battle.Player.Hitpoints = Math.Clamp(player.Resources.Hitpoints, 0, player.Resources.MaxHitpoints);
             battle.Player.Manapoints = Math.Clamp(player.Resources.Manapoints, 0, player.Resources.MaxManapoints);
             var entryUnix = entryAt.ToUnixTimeMilliseconds() / 1000d;
@@ -1290,8 +1294,8 @@ internal static class CombatActionRules
                 => ActionExecutionRules.SumUnmergedActiveBuffStacks(battle.Player, player.Buffs.Active, buffId,
                     entryUnix + battle.ElapsedSeconds);
             player.Combat.Skills.ApplyTo(battle.Player);
-            player.Combat.Buffs.ApplyTo(battle.Player, battle.ElapsedSeconds);
-            InjectCombatOnlyActiveBuffs(player, battle.Player, entryUnix, battle.ElapsedSeconds);
+            CombatBuffTags.ImportCarry(battle, battle.Player, player.Combat.Buffs, entryOwner);
+            InjectCombatOnlyActiveBuffs(player, battle, entryUnix, entryOwner);
         }
         for (var i = 0; i < wave.Count; i++) battle.Enemies[i].DefinitionId = wave[i].Id;
         AttachCombatStats(player, action, battle, spec, gameData);
@@ -1338,12 +1342,17 @@ internal static class CombatActionRules
         if (spec is null)
         {
             // 持续消耗品补能/注入只对本机钱包生效；参与会话消费开打定格画面，不走实时槽位。
-            RechargeCombatSustainedSlots(player, gameData, assetBalances, atUnix, action.Id, battle,
-                ref deltas, ref events);
-            InjectSustainedCombatBuffs(player, gameData, battle);
+            CombatSustainedItemSystem.Apply(execution, player, gameData, assetBalances, battle,
+                action.Id, definition.Id, entryAt, ref deltas, ref events);
         }
-        battle.InitializeTraitListeners();
-        CombatActSystem.DecideInitialActions(battle);
+        // 此时携带 Buff、实际资源和持续槽都已落地；正式遭遇在零秒反应前消费最后一次人数对账。
+        if (participation is not null) participation.BeginBattle(battle, entryAt);
+        else if (execution is not null) CombatInitialTraitDispatch.StartPve(EcsActionSession.AttachCombat(execution, battle, entryAt));
+        else
+        {
+            battle.InitializeTraitListeners();
+            CombatActSystem.DecideInitialActions(battle);
+        }
         var combatState = CaptureCombatState(battle, completedSearch with
         {
             Phase = CombatExpeditionPhase.Combat,
@@ -1366,6 +1375,12 @@ internal static class CombatActionRules
             definition.Id);
         return new CombatEntryPreparation(battle, combatState,
             deltas ?? new Dictionary<AssetKey, double>(), events?.View ?? [], false);
+
+        void SeedOriginalTraits(CombatEncounterState state)
+        {
+            if (entryOwner is not null) CombatInitialTraitDispatch.Initialize(entryOwner, state);
+            else state.InitializeNewRosterTraits();
+        }
     }
 
 
@@ -1384,7 +1399,8 @@ internal static class CombatActionRules
         DateTimeOffset target,
         ref double remainingSeconds,
         ref Dictionary<AssetKey, double>? deltas,
-        ref SimulationEventTail? events)
+        ref SimulationEventTail? events,
+        EcsActionExecutionComponent? execution)
     {
         var expedition = action.Expedition!;
         var playback = expedition.Duel ?? throw new DomainException(DomainErrorCode.InvariantViolation, "斗法回放载荷缺失。");
@@ -1565,9 +1581,14 @@ internal static class CombatActionRules
                     && sustainedItem.Consumable is { IsContinuous: true, DurationSeconds: > 0, Durable: false } sustainedConsumable)
                 {
                     var eventAt = WallAt(duelEvent.AtSeconds);
-                    ApplyViewerDuelSustainedActivation(player, action.Id, gameData, assetBalances,
-                        sustainedItem, sustainedConsumable, eventAt, eventAt.ToUnixTimeMilliseconds() / 1000d,
-                        ref deltas, ref events);
+                    var use = new DuelPlaybackItemUse(action.Id, sustainedItem, sustainedConsumable,
+                        eventAt.ToUnixTimeMilliseconds() / 1000d, endUnix);
+                    if (ConsumeDuelPlaybackItem(execution, player, gameData, assetBalances, use, ref deltas))
+                    {
+                        (events ??= new()).Add(new SimulationEvent(eventAt, "auto-use.activated",
+                            $"自动使用 {sustainedItem.Name}，可生效 {sustainedConsumable.DurationSeconds:0.######} 秒。",
+                            null, new Dictionary<ItemId, double> { [sustainedItem.Id] = -1d }));
+                    }
                 }
                 continue;
             }
@@ -1602,9 +1623,11 @@ internal static class CombatActionRules
                 var eventAt = WallAt(duelEvent.AtSeconds);
                 if (IsSelfActor(duelEvent))
                 {
-                    ApplyViewerDuelInstantConsumable(player, action.Id, gameData, assetBalances,
-                        totalStrikeDamage, anyStrikeHit, anyStrikeCrit, instantItem, instantConsumable, eventAt,
-                        eventAt.ToUnixTimeMilliseconds() / 1000d, endUnix, ref deltas, ref events);
+                    var use = new DuelPlaybackItemUse(action.Id, instantItem, instantConsumable,
+                        eventAt.ToUnixTimeMilliseconds() / 1000d, endUnix);
+                    if (ConsumeDuelPlaybackItem(execution, player, gameData, assetBalances, use, ref deltas))
+                        RecordDuelInstantItem(ref events, instantItem, instantConsumable, eventAt,
+                            totalStrikeDamage, anyStrikeHit, anyStrikeCrit);
                 }
                 else if (instantConsumable.Strike is not null)
                 {
@@ -1678,13 +1701,32 @@ internal static class CombatActionRules
         player.MarkDirty(PlayerSectionKind.ActionQueue);
         if (!playback.Resolved && playbackTo + 1e-9 < playback.DurationSeconds) return;
 
-        // 回放结束（或已裁决标记）：结算斗法归属，并保留终局尾帧供客户端继续播完击杀表现。
-        var nowUnix = endUnix;
-        var duelSettings = gameData.Duel;
-        player.Duel.ActiveDuelId = null;
+        // 在最终帧回写后先保存战报切片，再交给玩家实体上的系统结算；通知仍在回放流程发出。
         if (!playback.Forfeited || playback.ViewerOutcome == CombatOutcome.PlayerWon)
-            ActionReportBook.RecordDuelBattle(player, action.Id, playback, nowUnix, playback.Forfeited ? playbackTo : null);
-        IReadOnlyList<CombatEvent>? recentTail = tailCombatEvents is { Count: > 0 } ? tailCombatEvents : null;
+            ActionReportBook.RecordDuelBattle(player, action.Id, playback, endUnix, playback.Forfeited ? playbackTo : null);
+        var finish = new DuelPlaybackEnd(action, encounter, expedition.Seed, playback, endUnix,
+            tailCombatEvents is { Count: > 0 } ? tailCombatEvents : null);
+        if (execution is null) ApplyDuelPlaybackEnd(player, gameData, finish, ref deltas);
+        else execution.DuelPlaybackEndWork.Dispatch(execution, finish);
+
+        var (code, message) = playback.ViewerOutcome switch
+        {
+            CombatOutcome.PlayerWon => ("duel.won", playback.Forfeited
+                ? $"斗法获胜：{playback.OpponentName} 弃战离去，其暂存物品尽数落袋。"
+                : $"斗法获胜：击败 {playback.OpponentName}，缴获其暂存物品。"),
+            CombatOutcome.EnemyWon => ("duel.lost", playback.Forfeited
+                ? $"斗法弃战：你已结束斗法行动，暂存物品被 {playback.OpponentName} 取走。"
+                : $"斗法落败：{playback.OpponentName} 取走了你的暂存物品，一小时内不再进入斗法。"),
+            _ => ("duel.draw", $"斗法平局：与 {playback.OpponentName} 战成平手。")
+        };
+        AddCombatEvent(ref events, from, target, remainingSeconds, code, message, definition.Id);
+    }
+
+    internal static void ApplyDuelPlaybackEnd(IPlayerResourceContext player, GameDataCatalog gameData,
+        DuelPlaybackEnd finish, ref Dictionary<AssetKey, double>? deltas)
+    {
+        var (action, encounter, seed, playback, nowUnix, recentTail) = finish;
+        player.Duel.ActiveDuelId = null;
         switch (playback.ViewerOutcome)
         {
             case CombatOutcome.PlayerWon:
@@ -1700,72 +1742,63 @@ internal static class CombatActionRules
                 });
                 player.Progression.DuelWins += 1;
                 player.MarkDirty(PlayerSectionKind.Progression);
-                AddCombatEvent(ref events, from, target, remainingSeconds, "duel.won",
-                    playback.Forfeited
-                        ? $"斗法获胜：{playback.OpponentName} 弃战离去，其暂存物品尽数落袋。"
-                        : $"斗法获胜：击败 {playback.OpponentName}，缴获其暂存物品。", definition.Id);
-                action.Expedition = CreateSearchState(player, action, encounter, CombatExpeditionPhase.Search,
-                    gameData, DeterministicSequence.NextSeed(expedition.Seed), waveNumber: 1) with
-                { RecentEvents = recentTail };
                 break;
             case CombatOutcome.EnemyWon:
-                // 弃战路径（ApplyDuelForfeit）已即时记账暂存移除、冷却与败绩，回放落点不再重复结算。
+                // 主动弃战已即时记账；已裁决回放落点不再重复移除或计败。
                 if (!playback.Forfeited)
                 {
                     ActionReportBook.RemoveStagedCombatItems(player, playback.SelfStagedSnapshot, nowUnix);
-                    player.Duel.CooldownUntilUnixSeconds = nowUnix + duelSettings.DefeatCooldownSeconds;
+                    player.Duel.CooldownUntilUnixSeconds = nowUnix + gameData.Duel.DefeatCooldownSeconds;
                     player.RecordStats(action.Id, nowUnix,
                         new PlayerStatsDelta { DuelLosses = 1, Deaths = 1 });
                     player.Progression.TotalDefeats += 1;
                     player.Progression.DuelLosses += 1;
                     player.MarkDirty(PlayerSectionKind.Progression);
                 }
-                AddCombatEvent(ref events, from, target, remainingSeconds, "duel.lost",
-                    playback.Forfeited
-                        ? $"斗法弃战：你已结束斗法行动，暂存物品被 {playback.OpponentName} 取走。"
-                        : $"斗法落败：{playback.OpponentName} 取走了你的暂存物品，一小时内不再进入斗法。", definition.Id);
-                // 先同步归零角色气血再构建复活搜寻态，避免 Respawning 期 PlayerHitpoints 虚高。
-                player.Resources.Hitpoints = 0;
-                action.Expedition = CreateSearchState(player, action, encounter, CombatExpeditionPhase.Search,
-                    gameData, DeterministicSequence.NextSeed(expedition.Seed), waveNumber: 1) with
-                {
-                    Phase = CombatExpeditionPhase.Respawning,
-                    PhaseDurationSeconds = encounter.PlayerRespawnSeconds,
-                    RecentEvents = recentTail
-                };
-                player.Resources.Hitpoints = 0;
-                break;
-            default:
-                AddCombatEvent(ref events, from, target, remainingSeconds, "duel.draw",
-                    $"斗法平局：与 {playback.OpponentName} 战成平手。", definition.Id);
-                action.Expedition = CreateSearchState(player, action, encounter, CombatExpeditionPhase.Search,
-                    gameData, DeterministicSequence.NextSeed(expedition.Seed), waveNumber: 1) with
-                { RecentEvents = recentTail };
                 break;
         }
+        var defeated = playback.ViewerOutcome == CombatOutcome.EnemyWon;
+        // 先同步归零角色气血再构建复活搜寻态，避免 Respawning 期 PlayerHitpoints 虚高。
+        if (defeated) player.Resources.Hitpoints = 0;
+        var search = CreateSearchState(player, action, encounter, CombatExpeditionPhase.Search,
+            gameData, DeterministicSequence.NextSeed(seed), waveNumber: 1) with { RecentEvents = recentTail };
+        action.Expedition = defeated ? search with
+        {
+            Phase = CombatExpeditionPhase.Respawning,
+            PhaseDurationSeconds = encounter.PlayerRespawnSeconds
+        } : search;
+        if (defeated) player.Resources.Hitpoints = 0;
         player.MarkDirty(PlayerSectionKind.Duel);
         player.MarkDirty(PlayerSectionKind.Progression);
         action.ProgressSeconds = 0;
     }
 
-    /// <summary>斗法回放命中持续阵盘启用帧时实扣背包 1 份，并点亮对应战斗自动使用槽位剩余时长。</summary>
-    private static void ApplyViewerDuelSustainedActivation(
-        IPlayerResourceContext player,
-        Guid actionId,
-        GameDataCatalog gameData,
-        AssetWallet? assetBalances,
-        ItemDefinition item,
-        ConsumableDefinition consumable,
-        DateTimeOffset eventAt,
-        double eventUnix,
-        ref Dictionary<AssetKey, double>? deltas,
-        ref SimulationEventTail? events)
+    private static bool ConsumeDuelPlaybackItem(EcsActionExecutionComponent? execution, IPlayerResourceContext player,
+        GameDataCatalog gameData, AssetWallet? wallet, DuelPlaybackItemUse use, ref Dictionary<AssetKey, double>? deltas)
+        => execution is null
+            ? TryApplyDuelPlaybackItem(player, gameData, wallet, use, ref deltas)
+            : execution.DuelPlaybackItemWork.Dispatch(execution, use);
+
+    internal static bool TryApplyDuelPlaybackItem(IPlayerResourceContext player, GameDataCatalog gameData,
+        AssetWallet? wallet, DuelPlaybackItemUse use, ref Dictionary<AssetKey, double>? deltas)
     {
-        var available = (assetBalances?.Get(new AssetKey(item.Id)) ?? 0d)
-            + (deltas?.GetValueOrDefault(new AssetKey(item.Id)) ?? 0d);
-        if (available < 1d) return;
+        var (actionId, item, consumable, eventUnix, endUnix) = use;
+        var key = new AssetKey(item.Id);
+        var available = (wallet?.Get(key) ?? 0d) + (deltas?.GetValueOrDefault(key) ?? 0d);
+        if (available < 1d) return false;
         AddDelta(deltas ??= new Dictionary<AssetKey, double>(), item.Id, -1d);
         player.RecordStats(actionId, eventUnix, new PlayerStatsDelta { LostItem = item.Id, LostQuantity = 1 });
+        if (consumable.IsContinuous)
+            ApplyDuelSustainedSlot(player, gameData, item, consumable);
+        else
+            ApplyDuelInstantItemState(player, gameData, item, consumable, eventUnix, endUnix);
+        return true;
+    }
+
+    /// <summary>点亮持续用品对应的战斗自动使用槽位，保留原空闲槽优先级。</summary>
+    private static void ApplyDuelSustainedSlot(IPlayerResourceContext player, GameDataCatalog gameData,
+        ItemDefinition item, ConsumableDefinition consumable)
+    {
         var matchIndex = -1;
         for (var s = 0; s < player.Settings.AutoUseSlots.Count; s++)
         {
@@ -1782,34 +1815,12 @@ internal static class CombatActionRules
             };
             player.MarkDirty(PlayerSectionKind.Settings);
         }
-        events ??= new SimulationEventTail();
-        events.Add(new SimulationEvent(eventAt, "auto-use.activated",
-            $"自动使用 {item.Name}，可生效 {consumable.DurationSeconds:0.######} 秒。",
-            null, new Dictionary<ItemId, double> { [item.Id] = -1d }));
     }
 
-    /// <summary>斗法回放命中本方一次性消耗品帧时实扣背包 1 份、写入冷却、并承接超出回放终点的剩余 Buff 时长。</summary>
-    private static void ApplyViewerDuelInstantConsumable(
-        IPlayerResourceContext player,
-        Guid actionId,
-        GameDataCatalog gameData,
-        AssetWallet? assetBalances,
-        double totalStrikeDamage,
-        bool anyStrikeHit,
-        bool anyStrikeCrit,
-        ItemDefinition item,
-        ConsumableDefinition consumable,
-        DateTimeOffset eventAt,
-        double eventUnix,
-        double endUnix,
-        ref Dictionary<AssetKey, double>? deltas,
-        ref SimulationEventTail? events)
+    /// <summary>写入一次性用品冷却与超出回放窗口的 Buff，保持原槽位与合并规则。</summary>
+    private static void ApplyDuelInstantItemState(IPlayerResourceContext player, GameDataCatalog gameData,
+        ItemDefinition item, ConsumableDefinition consumable, double eventUnix, double endUnix)
     {
-        var available = (assetBalances?.Get(new AssetKey(item.Id)) ?? 0d)
-            + (deltas?.GetValueOrDefault(new AssetKey(item.Id)) ?? 0d);
-        if (available < 1d) return;
-        AddDelta(deltas ??= new Dictionary<AssetKey, double>(), item.Id, -1d);
-        player.RecordStats(actionId, eventUnix, new PlayerStatsDelta { LostItem = item.Id, LostQuantity = 1 });
         Dictionary<string, int>? traitLevels = null;
         if (player.Progression.UnlockedTraits.Count > 0)
         {
@@ -1877,6 +1888,11 @@ internal static class CombatActionRules
                 player.MarkDirty(PlayerSectionKind.Buffs);
             }
         }
+    }
+
+    private static void RecordDuelInstantItem(ref SimulationEventTail? events, ItemDefinition item,
+        ConsumableDefinition consumable, DateTimeOffset eventAt, double totalStrikeDamage, bool anyStrikeHit, bool anyStrikeCrit)
+    {
         events ??= new SimulationEventTail();
         var hasDirectStrikeDamage = consumable.Strike is { } st
             && (st.ManaDamageRatio > 0 || st.HitpointDamageRatio > 0 || st.SpellAttackRatio > 0
@@ -2515,7 +2531,7 @@ internal static class CombatActionRules
 
     /// <summary>遭遇入场时为空的通用栏持续消耗品槽补能：消耗 1 件物品充入整段时长，条件不满足则跳过。</summary>
     /// <summary>冷却走完的空槽位按入场同款规则补能；返回是否有槽位实际被补能（调用方据此决定是否重新注入 Buff）。</summary>
-    private static bool RechargeCombatSustainedSlots(IPlayerResourceContext player, GameDataCatalog gameData,
+    internal static bool RechargeCombatSustainedSlots(IPlayerResourceContext player, GameDataCatalog gameData,
         AssetWallet? assetBalances, double atUnix, Guid actionInstanceId, CombatEncounterState battle,
         ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events)
     {
@@ -2561,11 +2577,8 @@ internal static class CombatActionRules
     /// 将战外持久 Buff 中仅在战内生效（OutOfCombatPanel == None，如神行符行动速度、隐身符威胁修正）的通道注入当前波次单位，
     /// 按波次入场墙钟折算剩余秒数并以 ResetOnWave 标记（波间不沉淀进跨波战内携带态，避免与下波重注入双重计入）。
     /// </summary>
-    private static void InjectCombatOnlyActiveBuffs(
-        IPlayerResourceContext player,
-        CombatantState unit,
-        double entryUnix,
-        double battleElapsedSeconds)
+    private static void InjectCombatOnlyActiveBuffs(IPlayerResourceContext player, CombatEncounterState battle,
+        double entryUnix, YuoEntity? entryOwner)
     {
         var activeList = player.Buffs.Active;
         for (var i = 0; i < activeList.Count; i++)
@@ -2582,26 +2595,17 @@ internal static class CombatActionRules
             }
             if (combatOnly is null) continue;
             var proposedExpiresAt = double.IsFinite(remaining)
-                ? battleElapsedSeconds + remaining
+                ? battle.ElapsedSeconds + remaining
                 : double.PositiveInfinity;
-            var mergedExpiresAt = proposedExpiresAt;
-            for (var b = 0; b < unit.Buffs.Count; b++)
-            {
-                if (unit.Buffs[b].BuffId == active.BuffId)
-                {
-                    mergedExpiresAt = CombatTraitRules.MergeBuffExpiry(unit.Buffs[b].ExpiresAtSeconds, proposedExpiresAt);
-                    break;
-                }
-            }
-            unit.SetBuff(new CombatBuffState(active.BuffId, mergedExpiresAt, active.Stacks, active.Name,
-                ResetOnWave: true, Effects: combatOnly));
+            CombatBuffTags.Refresh(battle, battle.Player, new CombatBuffState(active.BuffId, proposedExpiresAt,
+                active.Stacks, active.Name, ResetOnWave: true, Effects: combatOnly), entryOwner);
         }
     }
 
     /// <summary>将持续消耗品的生效 Buff 注入本次遭遇：时长对齐槽位剩余时长，耗尽即自然过期。
     /// 阵法类（subCategory=formation）Buff 全队生效，注入己方全部在场单位；其余仅加使用者。</summary>
-    private static void InjectSustainedCombatBuffs(IPlayerResourceContext player, GameDataCatalog gameData,
-        CombatEncounterState battle)
+    internal static void InjectSustainedCombatBuffs(IPlayerResourceContext player, GameDataCatalog gameData,
+        CombatEncounterState battle, YuoEntity? entryOwner)
     {
         for (var index = 0; index < player.Settings.AutoUseSlots.Count; index++)
         {
@@ -2625,17 +2629,17 @@ internal static class CombatActionRules
                     var expiresAt = battle.ElapsedSeconds + slot.RemainingDurationSeconds;
                     var existing = unit.Buffs.FirstOrDefault(current => current.BuffId == buffId);
                     if (existing is not null && existing.ExpiresAtSeconds >= expiresAt) continue;
-                    unit.SetBuff(new CombatBuffState(buffId,
+                    CombatBuffTags.Set(battle, unit, new CombatBuffState(buffId,
                         expiresAt, 1,
                         JsonRead.Text(buff, "name") ?? buffId, ResetOnWave: true,
-                        Effects: effects));
+                        Effects: effects), entryOwner);
                 }
             }
         }
     }
 
     /// <summary>战斗存活时钟扣减：仅对本场实际推进的战斗秒数生效。</summary>
-    private static void DrainCombatSustainedSlots(IPlayerResourceContext player, GameDataCatalog gameData,
+    internal static void DrainCombatSustainedSlots(IPlayerResourceContext player, GameDataCatalog gameData,
         double consumedBattleSeconds, DateTimeOffset at, ActionId actionId, ref SimulationEventTail? events)
     {
         if (consumedBattleSeconds <= 0) return;

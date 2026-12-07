@@ -356,6 +356,7 @@ public sealed class MarketPersistenceTests
         public required ActionParticipationSpec Spec { get; init; }
         public required TestSimulationClock Clock { get; init; }
         public required ActionParticipationRuntime Participation { get; init; }
+        public required EcsGameRuntime Ecs { get; init; }
         public required PostgresParticipationSessionStore Sessions { get; init; }
         public required PostgresEconomyRepository Economy { get; init; }
         public required PostgresMarketRepository Repository { get; init; }
@@ -413,7 +414,8 @@ public sealed class MarketPersistenceTests
             if (online) await presence.RegisterAsync(player.Value, "成员0", spec.NodeId);
             var clock = new TestSimulationClock(startedAt);
             var sessions = new PostgresParticipationSessionStore(source);
-            var participation = new ActionParticipationRuntime(catalog, sessions, presence, clock, NullLogger<ActionParticipationRuntime>.Instance);
+            var ecs = new EcsGameRuntime(catalog, startedAt);
+            var participation = new ActionParticipationRuntime(catalog, sessions, presence, clock, ecs, NullLogger<ActionParticipationRuntime>.Instance);
             await participation.CreateAsync(partyId, spec);
             var repository = new PostgresMarketRepository(source, options, NullLogger<PostgresMarketRepository>.Instance);
             var market = new MarketRuntime(repository, options, NullLogger<MarketRuntime>.Instance, participation);
@@ -421,7 +423,7 @@ public sealed class MarketPersistenceTests
             return new ConsumableMarketFixture
             {
                 Source = source, Options = options, Player = player, Other = other, PartyId = partyId, Spec = spec, Clock = clock,
-                Participation = participation, Sessions = sessions, Repository = repository, Market = market,
+                Participation = participation, Ecs = ecs, Sessions = sessions, Repository = repository, Market = market,
                 Economy = new PostgresEconomyRepository(source, NullLogger<PostgresEconomyRepository>.Instance, participation),
                 SearchSeconds = ActionParticipationSessionEngine.Create(spec, catalog).Export().Expedition!.PhaseDurationSeconds
             };
@@ -431,6 +433,7 @@ public sealed class MarketPersistenceTests
         {
             await Market.StopAsync(default);
             await Market.DisposeAsync();
+            await Ecs.DisposeAsync();
             await Sql(Source, "DELETE FROM social.party_session_inbox WHERE session_id=$1", Spec.SessionId);
             await Sql(Source, "DELETE FROM social.party_sessions WHERE session_id=$1", Spec.SessionId);
             await Sql(Source, "DELETE FROM social.parties WHERE party_id=$1", PartyId);

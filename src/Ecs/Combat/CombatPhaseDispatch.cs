@@ -18,8 +18,25 @@ public interface ICombatAllyActPhase : ISystemTag;
 public interface ICombatEnemyActPhase : ISystemTag;
 /// <summary>友方倒地相位：单个盟友阵亡瞬间打断吟唱并记录死亡时刻；全灭时顺带作废全场吟唱。</summary>
 public interface ICombatAllyDownedPhase : ISystemTag;
-/// <summary>边界收尾相位：序列推进与终局裁决。</summary>
+/// <summary>自然边界或符箓清场的终局裁决。</summary>
 public interface ICombatOutcomePhase : ISystemTag;
+/// <summary>新 PvE 遭遇的入场特质反应：已完成挂接和入场状态装配，尚未决策首次动作。</summary>
+public interface ICombatPveBattleStartPhase : ISystemTag;
+/// <summary>新 PvE 遭遇入场特质结算后的首次动作决策。</summary>
+public interface ICombatPveInitialActionPhase : ISystemTag;
+/// <summary>PvE 单位出手及每击反应完成后，基于更新的战态决策下一动作。</summary>
+public interface ICombatPveNextActionPhase : ISystemTag;
+/// <summary>普通 PvE 窗口起点或自然边界落地后的即时消耗品级联。</summary>
+public interface ICombatPveConsumablePhase : ISystemTag;
+/// <summary>PvE 战斗资源窗口或终局的权威行动结算。</summary>
+public interface ICombatPveSettlementPhase : ISystemTag;
+
+/// <summary>区分自然战局与同刻符箓清场，后者沿用 A 的强制胜利口径。</summary>
+internal enum CombatOutcomeReason : byte
+{
+    Natural,
+    TalismanClear,
+}
 
 /// <summary>
 /// 相位工作上下文：每次 AdvanceTo 创建一份并在各自然边界间复用，
@@ -49,16 +66,26 @@ public sealed class CombatPhaseContext
     public List<(int MemberIndex, double AtSeconds)>? AllyDeaths;
     /// <summary>非本机成员复活时刻列表（MemberIndex, 战斗时钟秒）；无复活保持 null。</summary>
     public List<(int MemberIndex, double AtSeconds)>? AllyRespawns;
+
+    /// <summary>业务消费者完成相位后回执；嵌套派发保存外层回执。</summary>
+    internal bool PhaseConsumed;
+    internal Systems.CombatBuffTickWork BuffTick;
+    internal CombatBoundaryWakeWindow? BoundaryWake;
+    internal bool BoundaryActed;
+    internal CombatOutcomeReason OutcomeReason;
+    internal Systems.CombatPveConsumableWork? PveConsumables;
+    internal Systems.CombatPveSettlementWork? PveSettlement;
+    internal double PveSettlementRemainingSeconds;
 }
 
 /// <summary>
 /// 战斗相位派发器：决定相位走 RunSystem&lt;tag&gt; 实体派发还是直接调用。
-/// 实体宿主路径由 <see cref="EcsCombatPhaseDispatcher"/> 承载；测试/斗法镜像等
+/// 实体宿主路径由 <see cref="EcsCombatPhaseDispatcher"/> 承载；
 /// 无世界上下文的路径由 <see cref="InlineCombatPhaseDispatcher"/> 承载——两条路调用同一实现。
 /// </summary>
 public interface ICombatPhaseDispatcher
 {
-    /// <summary>把当前相位派发给订阅的相位 System；host 非空时经实体派发，否则内联。</summary>
+    /// <summary>按派发器类型同步消费当前相位；实体派发要求提供与战态绑定的宿主。</summary>
     void Dispatch<TTag>(CombatEncounterComponent? host, CombatPhaseContext context) where TTag : ISystemTag;
 }
 
@@ -68,18 +95,26 @@ public sealed class EcsCombatPhaseDispatcher : ICombatPhaseDispatcher
     /// <summary>进程级共享实例（无状态）。</summary>
     public static readonly EcsCombatPhaseDispatcher Instance = new();
 
-    /// <summary>把相位上下文挂到遭遇组件后经 RunSystem<tag> 派发，派发完摘除上下文。</summary>
+    /// <summary>在遭遇实体所属 World 同步派发；对应业务 System 必须完成相位并回执。</summary>
     public void Dispatch<TTag>(CombatEncounterComponent? host, CombatPhaseContext context) where TTag : ISystemTag
     {
         ArgumentNullException.ThrowIfNull(host);
+        if (!ReferenceEquals(host.State, context.Encounter))
+            throw new InvalidOperationException("战斗相位宿主与当前遭遇不一致。");
+        var previous = host.PhaseContext;
+        var previousConsumed = context.PhaseConsumed;
+        context.PhaseConsumed = false;
         host.PhaseContext = context;
         try
         {
             YuoWorld.RunSystem<TTag>(host.Entity);
+            if (!context.PhaseConsumed)
+                throw new InvalidOperationException($"战斗相位 {typeof(TTag).Name} 未被消费。");
         }
         finally
         {
-            host.PhaseContext = null;
+            host.PhaseContext = previous;
+            context.PhaseConsumed = previousConsumed;
         }
     }
 }
@@ -92,5 +127,9 @@ public sealed class InlineCombatPhaseDispatcher : ICombatPhaseDispatcher
 
     /// <summary>无实体路径：直接同步调用相位 System 的共享实现。</summary>
     public void Dispatch<TTag>(CombatEncounterComponent? host, CombatPhaseContext context) where TTag : ISystemTag
-        => Systems.CombatPhaseSystems.DispatchInline<TTag>(context);
+    {
+        if (host is not null || context.Encounter.TriggerSink is EcsCombatTriggerSink)
+            throw new InvalidOperationException("已挂接战斗不能内联消费战斗相位。");
+        Systems.CombatPhaseSystems.DispatchInline<TTag>(context);
+    }
 }

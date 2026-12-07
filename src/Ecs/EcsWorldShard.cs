@@ -28,7 +28,6 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     private readonly YuoFiber _fiber;
     private readonly bool _ownsCloseSystemTry;
     private readonly DuelAdvanceOptions? _duelAdvance;
-    private EcsCombatTriggerSink? _triggerSink;
     private bool _disposed;
 
     private static readonly object CloseSystemTryGate = new();
@@ -340,7 +339,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     public long CreateMonster(string monsterDefinitionId, long? parentNodeEntityId = null)
         => ExecuteOwned(() => CreateMonsterCore(monsterDefinitionId, parentNodeEntityId));
 
-    /// <summary>创建真实战斗实体：玩家 Combatant、怪物 Combatant 和长期 Encounter 实体均归属同一 World。</summary>
+    /// <summary>同步创建显式遭遇；只持有分片所有权，不消费同分片其它请求的邮箱。</summary>
     public long CreateEncounter(Guid playerId, string encounterId, long seed)
         => ExecuteOwned(() => CreateEncounterCore(playerId, encounterId, seed));
 
@@ -518,25 +517,38 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     /// </summary>
     public IReadOnlySet<PlayerSectionKind> MutatePlayer(Guid playerId, Action<PlayerAggregate> mutate,
         bool destroyEncounters = false)
-        => ExecuteOwned(() =>
+        => ExecuteOwned(() => MutatePlayerCore(GetPlayer(playerId), mutate, destroyEncounters));
+
+    /// <summary>弃战与后续队列变更共用一份命令视图，并在该玩家 Fiber 内完成。</summary>
+    internal ValueTask<IReadOnlySet<PlayerSectionKind>> MutatePlayerWithDuelForfeitAsync(Guid playerId,
+        Action<PlayerAggregate, TryForfeitDuel> mutate, bool destroyEncounters)
+        // 和原同步命令一样，推进完成后不因调用方断线而中断内存变更。
+        => RunOwnedMailboxAsync(() =>
         {
             var entity = GetPlayer(playerId);
-            var identity = entity.GetComponent<PlayerIdentityComponent>()!;
-            var queue = entity.GetComponent<PlayerActionQueueComponent>()!;
-            var aggregate = WrapViewAggregate(entity, identity, queue);
-            mutate(aggregate);
-            // 聚合标量头字段回写组件：改名/在线态/离线锚点/指纹/版本号/推进游标由命令方法就地修改。
-            identity.DisplayName = aggregate.DisplayName;
-            identity.Presence = aggregate.Presence;
-            identity.OfflineSinceAt = aggregate.OfflineSinceAt;
-            identity.StateVersion = aggregate.StateVersion;
-            identity.GameDataFingerprint = aggregate.GameDataFingerprint;
-            queue.LastAdvancedAt = aggregate.LastSimulatedAt;
-            if (destroyEncounters) DestroyPlayerEncounters(entity.ID);
-            SyncNodeMembership(entity);
-            foreach (var section in aggregate.DirtySections) identity.MarkDirty(section);
-            return new HashSet<PlayerSectionKind>(aggregate.DirtySectionMarks.Keys);
-        });
+            var inbox = entity.GetComponent<PlayerActionQueueMutationComponent>()!;
+            return MutatePlayerCore(entity, player => mutate(player,
+                at => PlayerDuelForfeitSystem.TryDispatch(inbox, player, at, GameData.Duel)), destroyEncounters);
+        }, CancellationToken.None);
+
+    private IReadOnlySet<PlayerSectionKind> MutatePlayerCore(YuoEntity entity, Action<PlayerAggregate> mutate, bool destroyEncounters)
+    {
+        var identity = entity.GetComponent<PlayerIdentityComponent>()!;
+        var queue = entity.GetComponent<PlayerActionQueueComponent>()!;
+        var aggregate = WrapViewAggregate(entity, identity, queue);
+        mutate(aggregate);
+        // 聚合标量头字段回写组件：改名/在线态/离线锚点/指纹/版本号/推进游标由命令方法就地修改。
+        identity.DisplayName = aggregate.DisplayName;
+        identity.Presence = aggregate.Presence;
+        identity.OfflineSinceAt = aggregate.OfflineSinceAt;
+        identity.StateVersion = aggregate.StateVersion;
+        identity.GameDataFingerprint = aggregate.GameDataFingerprint;
+        queue.LastAdvancedAt = aggregate.LastSimulatedAt;
+        if (destroyEncounters) DestroyPlayerEncounters(entity.ID);
+        SyncNodeMembership(entity);
+        foreach (var section in aggregate.DirtySections) identity.MarkDirty(section);
+        return new HashSet<PlayerSectionKind>(aggregate.DirtySectionMarks.Keys);
+    }
 
     /// <summary>
     /// 视图聚合装配：分段 POCO 与行动队列直接引用组件持有实例；
@@ -597,25 +609,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                      .ToArray())
         {
             _encounters.TryRemove(encounterId, out _);
-            if (World.GetEntity(encounterId) is not { } encounterEntity) continue;
-            var encounterComponent = encounterEntity.GetComponent<CombatEncounterComponent>();
-            var enemyIds = encounterComponent?.EnemyEntityIds ?? [];
-            foreach (var enemyId in enemyIds)
-                if (World.GetEntity(enemyId) is { } enemyEntity)
-                {
-                    YuoWorld.DestroyEntityForce(enemyEntity);
-                    RuntimeInstrumentation.Count("lifecycle.entity_destroyed.monster");
-                }
-            // 组队盟友实体随遭遇一并销毁（纯战斗容器，非真实玩家实体）。
-            var allyIds = encounterComponent?.AllyEntityIds ?? [];
-            foreach (var allyId in allyIds)
-                if (World.GetEntity(allyId) is { } allyEntity)
-                {
-                    YuoWorld.DestroyEntityForce(allyEntity);
-                    RuntimeInstrumentation.Count("lifecycle.entity_destroyed.ally");
-                }
-            YuoWorld.DestroyEntityForce(encounterEntity);
-            RuntimeInstrumentation.Count("lifecycle.entity_destroyed.encounter");
+            DestroyEncounterEntities(encounterId);
         }
         if (World.GetEntity(playerEntityId) is { } player)
         {
@@ -625,19 +619,47 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 combat.EncounterEntityId = 0;
             }
             // 战内能力面只随遭遇存活；新遭遇重新装配，不能继续暴露已结束单位的状态视图。
-            player.RemoveComponent<OnHitLeechComponent>();
-            player.RemoveComponent<ManaLeechComponent>();
-            player.RemoveComponent<ThornsComponent>();
-            player.RemoveComponent<ThreatOnTakenComponent>();
-            player.RemoveComponent<FormationReactiveStrikeComponent>();
-            player.RemoveComponent<TraitReactionComponent>();
-            player.RemoveComponent<EquipmentReactionComponent>();
+            player.RemoveStructComponent<OnHitLeechComponent>();
+            player.RemoveStructComponent<ManaLeechComponent>();
+            player.RemoveStructComponent<ThornsComponent>();
+            player.RemoveStructComponent<ThreatOnTakenComponent>();
+            player.RemoveStructComponent<FormationReactiveStrikeComponent>();
+            player.RemoveStructComponent<TraitReactionComponent>();
+            player.RemoveStructComponent<EquipmentReactionComponent>();
             player.RemoveComponent<CombatTriggerInboxComponent>();
+            player.RemoveComponent<CombatPostActionInboxComponent>();
             player.RemoveComponent<SkillStateComponent>();
             player.RemoveComponent<BuffComponent>();
             player.RemoveComponent<CombatantComponent>();
         }
     }
+
+    /// <summary>只清理指定遭遇及其所属战斗实体，不碰真实玩家的战斗引用和触发面。</summary>
+    private void DestroyEncounterEntities(long encounterId)
+    {
+        if (World.GetEntity(encounterId) is not { } encounterEntity) return;
+        var encounterComponent = encounterEntity.GetComponent<CombatEncounterComponent>();
+        var enemyIds = encounterComponent?.EnemyEntityIds ?? [];
+        foreach (var enemyId in enemyIds)
+            if (World.GetEntity(enemyId) is { } enemyEntity)
+            {
+                YuoWorld.DestroyEntityForce(enemyEntity);
+                RuntimeInstrumentation.Count("lifecycle.entity_destroyed.monster");
+            }
+        // 组队盟友实体随遭遇一并销毁（纯战斗容器，非真实玩家实体）。
+        var allyIds = encounterComponent?.AllyEntityIds ?? [];
+        foreach (var allyId in allyIds)
+            if (World.GetEntity(allyId) is { } allyEntity)
+            {
+                YuoWorld.DestroyEntityForce(allyEntity);
+                RuntimeInstrumentation.Count("lifecycle.entity_destroyed.ally");
+            }
+        YuoWorld.DestroyEntityForce(encounterEntity);
+        RuntimeInstrumentation.Count("lifecycle.entity_destroyed.encounter");
+    }
+
+    internal ValueTask<T> RunParticipationOwnedAsync<T>(Func<YuoWorld, T> advance, CancellationToken cancellationToken)
+        => RunOwnedMailboxAsync(() => advance(World), cancellationToken);
 
     private async Task RunOnceCoreAsync(DateTimeOffset target, Guid? playerId, CancellationToken cancellationToken)
     {
@@ -673,15 +695,15 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             }
             var cursor = executions.Count > 0 ? executions.Values.Min(EcsActionSession.Current) : target;
             var steps = 0;
-            // 离线采集/制造的自然边界固定由资源回复窗口切分（默认 5 秒）。
-            // 这些玩家没有战斗实体时，直接执行同一批管线原语可消除数百万次
-            // Fiber/World/System 往返；一旦队列切换到战斗或旅行，立即回到完整 ECS 路径。
+            // 离线采集/制造仍合并资源窗口，在所属 Fiber 的一条消息内派发各次准入；
+            // 只消费邮箱，不增加 World 帧。队首切到战斗或旅行后仍回到原有普通推进。
             var bulkCompleted = false;
             if (playerId is not null && executions.Count == 1 && executions.Values.All(EcsActionSession.CanBulkAdvance))
             {
                 using var bulkMeasurement = RuntimeInstrumentation.Measure("ecs.bulk_advance", scenario);
                 var execution = executions.Values.Single();
-                bulkCompleted = EcsActionSession.AdvanceBulkTimedUntilUnsupported(execution, cancellationToken);
+                bulkCompleted = await CallOwnedMailboxAsync(() =>
+                    EcsActionSession.AdvanceBulkTimedUntilUnsupported(execution, cancellationToken)).ConfigureAwait(false);
                 cursor = EcsActionSession.Current(execution);
                 steps = execution.BulkStepCount;
             }
@@ -851,13 +873,12 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             {
                 foreach (var execution in executions.Values) execution.Detach();
                 if (!_fiber.IsDisposed)
-                    using (RuntimeInstrumentation.Measure("ecs.mailbox.post"))
-                    await _fiber.PostAsync((_, _) =>
+                    await CallOwnedMailboxAsync(() =>
                     {
                         _clock.ActivePlayerId = null;
                         _clock.PreparationOnly = false;
-                        return ValueTask.CompletedTask;
-                    }, CancellationToken.None).ConfigureAwait(false);
+                        return true;
+                    }).ConfigureAwait(false);
             }
             finally
             {
@@ -865,6 +886,53 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 _ownerGate.Release();
             }
         }
+    }
+
+    /// <summary>双侧已预约后的单次同 Fiber 推演；不等待对手分片，不额外推进世界帧。</summary>
+    internal ValueTask<DuelScript> ResolveSelectedDuelAsync(Guid initiatorId,
+        IReadOnlyList<DuelCombatant> initiatorSide, IReadOnlyList<DuelCombatant> defenderSide, long seed)
+        => RunOwnedMailboxAsync(() =>
+        {
+            _ = GetPlayer(initiatorId);
+            return DuelScriptEngine.ResolveOwned(_fiber, initiatorSide, defenderSide, seed, GameData.Duel, GameData);
+        }, CancellationToken.None);
+
+    /// <summary>从分片外投递同步工作；不允许持有其他 Fiber 再等待本分片。</summary>
+    private async ValueTask<T> RunOwnedMailboxAsync<T>(Func<T> execute, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (YuoFiber.Current is not null)
+            throw new InvalidOperationException("分片邮箱必须从 Fiber 外投递，不能持有 Fiber 并等待。");
+        using (RuntimeInstrumentation.Measure("queue.owner_wait"))
+            await _ownerGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using var ownerHold = RuntimeInstrumentation.Measure("ecs.owner_hold");
+            return await CallOwnedMailboxAsync(() =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return execute();
+            }).ConfigureAwait(false);
+        }
+        finally { _ownerGate.Release(); }
+    }
+
+    /// <summary>在持有分片所有权期间消费自己的邮箱请求，不推进世界帧。</summary>
+    private async ValueTask<T> CallOwnedMailboxAsync<T>(Func<T> action)
+    {
+        var consumed = false;
+        ValueTask<T> result;
+        using (RuntimeInstrumentation.Measure("ecs.mailbox.post"))
+            result = _fiber.CallAsync((_, _) =>
+            {
+                consumed = true;
+                return ValueTask.FromResult(action());
+            });
+        // 不能用调用方的取消令牌中止消费：动作自行感知取消，仍须在释放所有权前消费本条消息。
+        // 单次 drain 有消息上限，以回调被消费而非异步 Task 返回的调度时机为准。
+        while (!consumed && !result.IsCompleted)
+            await _fiber.DrainMailboxAsync().ConfigureAwait(false);
+        return await result.ConfigureAwait(false);
     }
 
     private static SimulationResult MergeSimulationResults(SimulationResult prev, SimulationResult next)
@@ -1055,7 +1123,6 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         using var lifecycleMeasurement = RuntimeInstrumentation.Measure("lifecycle.entity_create.encounter");
         var player = GetPlayer(playerId);
         if (!GameData.CombatEncounters.TryGetValue(encounterId, out var definition)) throw new DomainException(DomainErrorCode.NotFound, $"遭遇 {encounterId} 不存在。");
-        var playerCombat = player.GetOrAddComponent<PlayerCombatComponent>();
         // 与 OOP 远征入口共用属性解析和技能槽映射；不能用 Combat 分段里的旧面板或空技能覆盖装备结果。
         var playerState = ExportSnapshotCore(playerId).State;
         // 战外 Buff 以 CombatEncounterState.Buffs 注入并由战斗边界计时；属性面板解析不能
@@ -1073,7 +1140,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         var weaken = player.GetComponent<PlayerWorldComponent>()?.World.EffectiveNodeBuildingEffects.MonsterWeakenRatio ?? 0;
         var enemyTemplates = enemyDefinitions.Select(m =>
             new CombatantTemplate(NodeBuildingRules.WeakenMonsterStats(m.Stats, weaken), m.Skills, m.Id, m.Rank)).ToArray();
-        var state = CombatEncounterState.Create(encounterId, seed, new CombatantTemplate(playerStats, playerSkills), enemyTemplates, definition.PlayerRespawnSeconds);
+        var state = CombatInitialTraitDispatch.CreateSingle(player, encounterId, seed, new CombatantTemplate(playerStats, playerSkills), enemyTemplates, definition.PlayerRespawnSeconds);
         var battleStartUnix = player.GetComponent<PlayerActionQueueComponent>()?.LastAdvancedAt.ToUnixTimeSeconds() ?? StartAt.ToUnixTimeSeconds();
         foreach (var active in player.GetComponent<PlayerBuffComponent>()?.Active ?? [])
         {
@@ -1083,40 +1150,10 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 ? Math.Max(0, active.ExpiresAtUnixSeconds - battleStartUnix)
                 : double.MaxValue;
             // 必须在首次出手决策前注入战外 ActiveBuff，确保首拍吟唱/技能条件与攻速增益即时生效。
-            state.Player.AddBuff(new CombatBuffState(active.BuffId, expiresAt, active.Stacks, active.Name,
-                ResetOnWave: true, Effects: active.Effects, StatRatios: active.StatRatios));
+            CombatBuffTags.Append(state, state.Player, new CombatBuffState(active.BuffId, expiresAt, active.Stacks, active.Name,
+                ResetOnWave: true, Effects: active.Effects, StatRatios: active.StatRatios), player);
         }
-        Systems.CombatActSystem.DecideInitialActions(state);
-        var encounterEntity = new YuoEntity(World); encounterEntity.EntityName = $"encounter:{encounterId}:{seed}";
-        RuntimeInstrumentation.Count("lifecycle.entity_created.encounter");
-        var encounter = encounterEntity.AddComponent<CombatEncounterComponent>(); encounter.EncounterId = encounterId; encounter.PlayerEntityId = player.ID; encounter.State = state; encounter.Seed = seed;
-        state.TriggerSink = _triggerSink ??= new EcsCombatTriggerSink(World);
-        // 搜寻完成边界已写入 World 时钟，但队列提交系统尚未运行；必须以本帧
-        // 的 ECS 时钟作为战斗绝对起点，不能读取仍停在上一边界的 LastAdvancedAt。
-        encounter.StartedAt = _clock.Current;
-        var enemyIds = new List<long>();
-        for (var i = 0; i < enemyDefinitions.Length; i++)
-        {
-            state.Enemies[i].DefinitionId = enemyDefinitions[i].Id;
-            var enemy = new YuoEntity(World); enemy.EntityName = $"monster:{enemyDefinitions[i].Id}:{seed}:{i}";
-            RuntimeInstrumentation.Count("lifecycle.entity_created.monster");
-            enemy.AddComponent<MonsterIdentityComponent>().MonsterDefinitionId = enemyDefinitions[i].Id;
-            enemy.GetComponent<MonsterIdentityComponent>()!.DisplayName = enemyDefinitions[i].Name;
-            var combatant = enemy.AddComponent<CombatantComponent>(); combatant.State = state.Enemies[i];
-            enemy.AddComponent<SkillStateComponent>(); enemy.AddComponent<BuffComponent>(); enemy.AddComponent<DropProfileComponent>().Drops = enemyDefinitions[i].DropTable;
-            CombatTriggerSurface.Attach(enemy, state.Enemies[i]);
-            enemyIds.Add(enemy.ID);
-        }
-        encounter.EnemyEntityIds = enemyIds;
-        var playerCombatant = player.GetOrAddComponent<CombatantComponent>(); playerCombatant.State = state.Player; playerCombatant.IsPlayer = true;
-        player.GetOrAddComponent<SkillStateComponent>();
-        player.GetOrAddComponent<BuffComponent>();
-        CombatTriggerSurface.Attach(player, state.Player);
-        playerCombat.Encounter = state; playerCombat.EncounterSeed = seed;
-        playerCombat.EncounterEntityId = encounterEntity.ID;
-        encounter.AttributeRevision = PlayerAttributeResolver.InputRevision(player.GetComponent<PlayerProgressionComponent>()!.Progression,
-            player.GetComponent<PlayerWorldComponent>()!.World, player.GetComponent<PlayerBuffComponent>()!.Buffs,
-            player.GetComponent<PlayerLoadoutComponent>()!.Loadout);
+        var id = StartExplicitEncounter(player, state, _clock.Current);
         var queue = player.GetComponent<PlayerActionQueueComponent>();
         if (queue is { Actions.Count: > 0 })
         {
@@ -1165,11 +1202,37 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                                 ? pinMonster.Name : pinDefId);
             }
         }
-        _encounters[encounterEntity.ID] = player.ID;
-        return encounterEntity.ID;
+        return id;
     }
 
-    /// <summary>把共享领域入场原语生成的战斗单位状态挂载到真实 ECS 实体。</summary>
+    /// <summary>开场用临时玩家战斗单位保留真实触发面；两相位成功前不替换正在发布的遭遇。</summary>
+    private long StartExplicitEncounter(YuoEntity player, CombatEncounterState state, DateTimeOffset startedAt)
+    {
+        var candidate = new YuoEntity(World);
+        CombatEncounterComponent encounter;
+        try
+        {
+            encounter = BuildEncounterEntities(candidate, player.ID, state, startedAt);
+            var stagedUnit = new YuoEntity(World);
+            try
+            {
+                AttachPlayerCombatant(stagedUnit, state.Player);
+                Systems.CombatEventAdvanceSystem.StartPve(encounter);
+            }
+            finally { YuoWorld.DestroyEntityForce(stagedUnit); }
+        }
+        catch
+        {
+            DestroyEncounterEntities(candidate.ID);
+            throw;
+        }
+
+        if (player.GetComponent<PlayerCombatComponent>() is { EncounterEntityId: not 0 })
+            DestroyPlayerEncounters(player.ID);
+        return PublishEncounter(player, encounter);
+    }
+
+    /// <summary>只挂接战斗实体与命中信箱；新遭遇由调用方开打，快照恢复不得重放。</summary>
     private long CreateEncounterFromStateCore(Guid playerId, CombatEncounterState state, DateTimeOffset startedAt)
     {
         using var lifecycleMeasurement = RuntimeInstrumentation.Measure("lifecycle.entity_create.encounter");
@@ -1177,24 +1240,31 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         // 挂载新遭遇前防御性销毁遗留遭遇实体，防止队列置换等边界残留幽灵怪物实体。
         if (player.GetComponent<PlayerCombatComponent>() is { EncounterEntityId: not 0 })
             DestroyPlayerEncounters(player.ID);
-        var encounterEntity = new YuoEntity(World);
+        return PublishEncounter(player, BuildEncounterEntities(new YuoEntity(World), player.ID, state, startedAt));
+    }
+
+    private CombatEncounterComponent BuildEncounterEntities(YuoEntity encounterEntity, long playerEntityId,
+        CombatEncounterState state, DateTimeOffset startedAt)
+    {
         RuntimeInstrumentation.Count("lifecycle.entity_created.encounter");
         encounterEntity.EntityName = $"encounter:{state.EncounterId}:{state.Seed}";
         var encounter = encounterEntity.AddComponent<CombatEncounterComponent>();
         encounter.EncounterId = state.EncounterId;
-        encounter.PlayerEntityId = player.ID;
+        encounter.PlayerEntityId = playerEntityId;
         encounter.State = state;
         encounter.Seed = state.Seed;
-        state.TriggerSink = _triggerSink ??= new EcsCombatTriggerSink(World);
         // 搜寻完成边界已写入 World 时钟，但队列提交系统尚未运行；必须以本帧
         // 的 ECS 时钟作为战斗绝对起点，不能读取仍停在上一边界的 LastAdvancedAt。
         encounter.StartedAt = startedAt;
         var enemyIds = new List<long>(state.Enemies.Count);
+        // 先登记候选子实体，显式装配中途失败也能只回收本次创建的单位。
+        encounter.EnemyEntityIds = enemyIds;
         foreach (var enemyState in state.Enemies)
         {
             var enemy = new YuoEntity(World);
             RuntimeInstrumentation.Count("lifecycle.entity_created.monster");
             enemy.EntityName = $"monster:{enemyState.DefinitionId ?? enemyState.Id}:{state.Seed}:{enemyIds.Count}";
+            enemyIds.Add(enemy.ID);
             var identity = enemy.AddComponent<MonsterIdentityComponent>();
             identity.MonsterDefinitionId = enemyState.DefinitionId ?? enemyState.Id;
             identity.DisplayName = GameData.CombatMonsters.TryGetValue(identity.MonsterDefinitionId, out var definition)
@@ -1205,12 +1275,11 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             enemy.AddComponent<BuffComponent>();
             enemy.AddComponent<DropProfileComponent>().Drops = definition?.DropTable ?? [];
             CombatTriggerSurface.Attach(enemy, enemyState);
-            enemyIds.Add(enemy.ID);
         }
-        encounter.EnemyEntityIds = enemyIds;
         // 参与会话的非本机盟友挂接为纯战斗实体：触发器派发需要实体句柄（EntityId=-1 会不变量失败），
         // 盟友实体不属于任何真实玩家，只是本机模拟里的友方单位容器。
         var allyIds = new List<long>(Math.Max(0, state.PlayerAllies.Count - 1));
+        encounter.AllyEntityIds = allyIds;
         for (var i = 0; i < state.PlayerAllies.Count; i++)
         {
             if (i == state.SelfIndex) continue;
@@ -1218,30 +1287,42 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             var ally = new YuoEntity(World);
             RuntimeInstrumentation.Count("lifecycle.entity_created.ally");
             ally.EntityName = $"ally:{i}:{state.Seed}";
+            allyIds.Add(ally.ID);
             var allyCombatant = ally.AddComponent<CombatantComponent>();
             allyCombatant.State = allyState;
             allyCombatant.IsPlayer = false;
             ally.AddComponent<SkillStateComponent>();
             ally.AddComponent<BuffComponent>();
             CombatTriggerSurface.Attach(ally, allyState);
-            allyIds.Add(ally.ID);
         }
-        encounter.AllyEntityIds = allyIds;
+        state.TriggerSink = new EcsCombatTriggerSink(encounter);
+        return encounter;
+    }
+
+    private static void AttachPlayerCombatant(YuoEntity player, CombatantState state)
+    {
         var playerCombatant = player.GetOrAddComponent<CombatantComponent>();
-        playerCombatant.State = state.Player;
+        playerCombatant.State = state;
         playerCombatant.IsPlayer = true;
         player.GetOrAddComponent<SkillStateComponent>();
         player.GetOrAddComponent<BuffComponent>();
-        CombatTriggerSurface.Attach(player, state.Player);
+        CombatTriggerSurface.Attach(player, state);
+    }
+
+    private long PublishEncounter(YuoEntity player, CombatEncounterComponent encounter)
+    {
+        var state = encounter.State;
+        var encounterId = encounter.Entity.ID;
+        AttachPlayerCombatant(player, state.Player);
         var playerCombat = player.GetOrAddComponent<PlayerCombatComponent>();
         playerCombat.Encounter = state;
         playerCombat.EncounterSeed = state.Seed;
-        playerCombat.EncounterEntityId = encounterEntity.ID;
+        playerCombat.EncounterEntityId = encounterId;
         encounter.AttributeRevision = PlayerAttributeResolver.InputRevision(player.GetComponent<PlayerProgressionComponent>()!.Progression,
             player.GetComponent<PlayerWorldComponent>()!.World, player.GetComponent<PlayerBuffComponent>()!.Buffs,
             player.GetComponent<PlayerLoadoutComponent>()!.Loadout);
-        _encounters[encounterEntity.ID] = player.ID;
-        return encounterEntity.ID;
+        _encounters[encounterId] = player.ID;
+        return encounterId;
     }
 
     private static void ApplyAggregateState(YuoEntity entity, PlayerAggregateState state, AssetWallet wallet)

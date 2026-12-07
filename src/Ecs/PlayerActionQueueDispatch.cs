@@ -1,4 +1,6 @@
 using DaoHua.Ecs.Components;
+using Domain.Combat;
+using Domain.Common;
 using Domain.Player;
 using Domain.Simulation;
 using YuoCore.Ecs;
@@ -8,6 +10,12 @@ namespace DaoHua.Ecs;
 /// <summary>队列事件同步派发，不进入 Update 扫描；普通命令与批量推进共用。</summary>
 public interface IPlayerActionQueueMutation : ISystemTag;
 
+/// <summary>玩家主动终止仍在进行的斗法，先于摘除或挪动队首。</summary>
+public interface IPlayerDuelForfeit : ISystemTag;
+
+internal delegate (Guid DuelId, Guid PeerId)? TryForfeitDuel(DateTimeOffset at);
+internal readonly record struct PlayerDuelForfeitRequest(PlayerAggregate Player, DateTimeOffset At, DuelSettings Settings);
+
 /// <summary>复用队列操作工作区，只在同步派发期间借用调用方状态。</summary>
 public sealed class PlayerActionQueueMutationComponent : YuoComponent
 {
@@ -15,6 +23,42 @@ public sealed class PlayerActionQueueMutationComponent : YuoComponent
     public PlayerActionQueueMutationContext Work { get; } = new();
     /// <summary>实体级队列派发器；分片创建玩家时装配，命令门面与行动上下文共用。</summary>
     public IPlayerActionQueueMutationSink Sink { get; internal set; } = null!;
+    internal PlayerDuelForfeitRequest? ForfeitRequest;
+    internal (Guid DuelId, Guid PeerId)? ForfeitReceipt;
+}
+
+/// <summary>原即时弃战结算在玩家实体上同步执行；完成回执仅供命令提交后通知对手。</summary>
+[SystemOrder(100)]
+public sealed class PlayerDuelForfeitSystem : YuoSystem<PlayerActionQueueMutationComponent>, IPlayerDuelForfeit
+{
+    internal static (Guid DuelId, Guid PeerId)? TryDispatch(PlayerActionQueueMutationComponent inbox,
+        PlayerAggregate player, DateTimeOffset at, DuelSettings settings)
+    {
+        // 不为已结算、未撮合或无关队列操作派发。旧领域方法仍是结算规则的唯一真源。
+        if (player.Actions.Count == 0 || player.Actions[0].Expedition?.Duel is not { Resolved: false } duel
+            || player.Duel.ActiveDuelId != duel.DuelId || !Guid.TryParse(duel.DuelId, out _))
+            return null;
+
+        inbox.ForfeitRequest = new(player, at, settings);
+        try
+        {
+            YuoWorld.RunSystem<IPlayerDuelForfeit>(inbox.Entity);
+            return inbox.ForfeitReceipt ?? throw new DomainException(DomainErrorCode.InvariantViolation,
+                $"主动弃战 Tag {nameof(IPlayerDuelForfeit)} 未被消费。");
+        }
+        finally
+        {
+            inbox.ForfeitRequest = null;
+            inbox.ForfeitReceipt = null;
+        }
+    }
+
+    public override void Run(PlayerActionQueueMutationComponent inbox)
+    {
+        var request = inbox.ForfeitRequest ?? throw new DomainException(DomainErrorCode.InvariantViolation, "主动弃战缺少派发请求。");
+        inbox.ForfeitReceipt = request.Player.ApplyDuelForfeit(request.At, request.Settings)
+            ?? throw new DomainException(DomainErrorCode.InvariantViolation, "主动弃战结算未返回回执。");
+    }
 }
 
 /// <summary>实体级队列入口；负载消费完成后立即解除状态引用。</summary>

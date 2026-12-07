@@ -78,20 +78,22 @@ public sealed class EcsPlayerActionContext(YuoEntity entity) : IPlayerResourceCo
     /// <summary>宿主完成增量/刷盘交接后清空待持久化集合。</summary>
     public void ClearDirtySections() => Identity.DirtySections.Clear();
 
-    /// <summary>资源边界同步裁决 Buff 到期；返回后信箱不保留本次时刻与结果。</summary>
+    /// <summary>资源边界同步裁决 Buff 到期；必须收到消费回执，并在返回时恢复外层信箱。</summary>
     public bool ExpireBuffs(double atUnixSeconds)
     {
-        _buffExpiryInbox.AtUnixSeconds = atUnixSeconds;
-        _buffExpiryInbox.Changed = false;
+        var inbox = _buffExpiryInbox;
+        var previous = (inbox.AtUnixSeconds, inbox.Changed, inbox.Completed);
+        (inbox.AtUnixSeconds, inbox.Changed, inbox.Completed) = (atUnixSeconds, false, false);
         try
         {
-            YuoWorld.RunSystem<IExpirePlayerBuffs>(_buffExpiryInbox.Entity);
-            return _buffExpiryInbox.Changed;
+            YuoWorld.RunSystem<IExpirePlayerBuffs>(inbox.Entity);
+            if (!inbox.Completed)
+                throw new InvalidOperationException("玩家 Buff 到期 Tag 未被消费。");
+            return inbox.Changed;
         }
         finally
         {
-            _buffExpiryInbox.AtUnixSeconds = 0;
-            _buffExpiryInbox.Changed = false;
+            (inbox.AtUnixSeconds, inbox.Changed, inbox.Completed) = previous;
         }
     }
 

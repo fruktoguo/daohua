@@ -72,19 +72,20 @@ public static partial class SimulationEngine
     public static bool AdvanceBlockedAction(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, ActionMutationBatch mutations)
-        => DaoHua.Ecs.Systems.ActionExecutionRules.AdvanceBlockedAction(player, action, definition,
-            gameData, assets, at, mutations);
+        => DaoHua.Ecs.Systems.ActionAdmissionSystem.RecheckBlocked(player, action, definition,
+            gameData, assets, at, mutations.Deltas, ref mutations.EventTail);
 
     /// <summary>按窗口工作钱包与尚未提交的材料增量检查地点和库存，再建账并激活队首。</summary>
     public static bool TryStartAction(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, ActionMutationBatch mutations)
-        => DaoHua.Ecs.Systems.ActionExecutionRules.TryStartAction(player, action, definition, gameData, assets, at, mutations);
+        => DaoHua.Ecs.Systems.ActionAdmissionSystem.TryStart(player, action, definition,
+            gameData, assets, at, mutations.Deltas, ref mutations.EventTail);
 
     private static bool TryStartActionCore(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events)
-        => DaoHua.Ecs.Systems.ActionExecutionRules.TryStartActionCore(player, action, definition, gameData, assets, at, deltas, ref events);
+        => DaoHua.Ecs.Systems.ActionAdmissionSystem.TryStart(player, action, definition, gameData, assets, at, deltas, ref events);
 
 
     /// <summary>计时行动的建筑与技艺加速修正本轮时长；持续用品按本轮实际经过时长扣减。</summary>

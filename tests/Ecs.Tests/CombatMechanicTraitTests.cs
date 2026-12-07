@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DaoHua.Ecs;
+using DaoHua.Ecs.Combat;
 using DaoHua.Ecs.Components;
 using DaoHua.Ecs.Systems;
 using Domain.Combat;
@@ -341,7 +342,7 @@ public sealed class CombatMechanicTraitTests
     }
 
     [Fact]
-    public void DirectFireHit_UsesActualLossAndDiscoversTheEntityReaction()
+    public async Task DirectFireHit_UsesActualLossAndDiscoversTheEntityReaction()
     {
         CombatEncounterState Create()
         {
@@ -353,22 +354,98 @@ public sealed class CombatMechanicTraitTests
         }
         var inline = Create();
         var ecs = Create();
-        using var fibers = new YuoFiberManager();
-        var world = fibers.CreateFiber("trait-parity", setWorldAsDefault: false).World;
-        foreach (var unit in ecs.PlayerAllies.Concat(ecs.Enemies))
-        {
-            var entity = new YuoEntity(world);
-            entity.AddComponent<CombatantComponent>().State = unit;
-            CombatTriggerSurface.Attach(entity, unit);
-        }
-        ecs.TriggerSink = new EcsCombatTriggerSink(world);
         var expected = CombatEventAdvanceSystem.AdvanceTo(inline, 3);
-        var actual = CombatEventAdvanceSystem.AdvanceTo(ecs, 3);
+        var actual = await AdvanceHosted(ecs, 3);
         Assert.Contains(expected.Events, e => e.AbilityId == "trait.xuyi");
         Assert.Contains(expected.Events, e => e.AbilityId == "trait.ranhun");
         Assert.Equal(expected.Events, actual.Events);
         Assert.Equal(JsonSerializer.Serialize(inline.Enemies.Select(CombatEncounterState.Snapshot)), JsonSerializer.Serialize(ecs.Enemies.Select(CombatEncounterState.Snapshot)));
         Assert.Contains(typeof(InlineTraitReactionHandler), InlineCombatTriggerRegistry.OnHitHandlerTypes);
+    }
+
+    [Fact]
+    public async Task EnemyNextActionUsesDecisionRollAfterItsCurrentHit()
+    {
+        var damaged = new CombatantStats(400, 20, 0, 1, Accuracy: 1000) { MaxManapoints = 100 };
+        var full = new CombatantStats(40_000, 10, 0, 1, Accuracy: 1000) { MaxManapoints = 100 };
+        var enemy = new CombatantStats(10_000, 80, 0, 1, Accuracy: 1000)
+            { MaxManapoints = 100, Effects = new(MpDrainPoints: 100) };
+        var gate = TriggerJson("target-enemy", "current-hp-percentage", "less-than-equal", 75);
+        var slash = Domain.GameData.GameDataCatalog.LoadEmbedded().Abilities["ability.heavy-slash"];
+        var battle = CombatEncounterState.CreateAllied("enemy-decision", 4, [new(damaged), new(full)], 0,
+            [new(enemy, [new SkillSlot(slash, Triggers: [gate])])]);
+        battle.Player.Hitpoints = 200;
+        battle.Player.Threat = 100;
+        battle.PlayerAllies[1].Threat = 100;
+        var foe = Assert.Single(battle.Enemies);
+        foe.Manapoints = 0;
+        CombatActSystem.DecideInitialActions(battle);
+        Assert.Equal(-1, foe.PendingSkillIndex);
+
+        var result = await AdvanceHosted(battle, 1);
+        var strike = Assert.Single(result.Events, entry => entry.AttackerId == foe.Id);
+        Assert.Equal(battle.Player.Id, strike.TargetId);
+        // 基线种子 4 的下次决策命中低血目标；错误复用当前出手随机通道时会选满血盟友。
+        Assert.Equal(0, foe.PendingSkillIndex);
+        Assert.Equal(2, foe.NextAttackAtSeconds, 8);
+        Assert.Equal(Assert.IsType<double>(strike.AttackerManapointsAfter) - 10, foe.Manapoints, 8);
+    }
+
+    [Fact]
+    public async Task OpponentsFormationUsesUnconditionalTargetMarkerAndActualTag()
+    {
+        const string formation = "formation.tianlei";
+        const string item = "item.tianlei-formation-disk";
+        var attacker = Stats(hp: 1000, attack: 50, interval: 1) with
+            { Accuracy = 1000, SpellAttack = 80, MaxManapoints = 200 };
+        var defender = Stats(hp: 100_000, interval: 100);
+        CombatEncounterState Start()
+        {
+            var encounter = CombatEventAdvanceSystem.Start("formation-tag", 17, attacker, defender);
+            encounter.Player.SetBuff(new CombatBuffState(formation, 300, 1));
+            return encounter;
+        }
+
+        var enabled = Start();
+        Assert.Equal(0, enabled.Enemies[0].BuffStacks(formation));
+        var result = await AdvanceHosted(enabled, 30);
+        Assert.Contains(result.Events, frame => frame.AbilityId == item && frame.AttackerId == enabled.Player.Id
+            && frame.TargetId == enabled.Enemies[0].Id && frame.Damage > 0);
+
+        // 与正式分片使用同一异常直抛租约，避免外围相位把原始缺失消费者包装成未回执。
+        EcsWorldShard.EnterCloseSystemTry();
+        try
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => AdvanceHosted(Start(), 30, world =>
+                Assert.Single(world.GetAllSystem.OfType<FormationReactiveStrikeSystem>()).Enabled = false));
+            Assert.Contains(nameof(FormationReactiveStrikeSystem), error.Message);
+        }
+        finally { EcsWorldShard.ExitCloseSystemTry(); }
+    }
+
+    private static async Task<CombatAdvanceResult> AdvanceHosted(CombatEncounterState state, double target,
+        Action<YuoWorld>? configure = null)
+    {
+        using var fibers = new YuoFiberManager();
+        var fiber = fibers.CreateFiber("trait-parity", setWorldAsDefault: false);
+        var work = fiber.CallAsync((owner, _) =>
+        {
+            var world = owner.World;
+            foreach (var unit in state.PlayerAllies.Concat(state.Enemies))
+            {
+                var entity = new YuoEntity(world);
+                entity.AddComponent<CombatantComponent>().State = unit;
+                CombatTriggerSurface.Attach(entity, unit);
+            }
+            var host = new YuoEntity(world).AddComponent<CombatEncounterComponent>();
+            host.State = state;
+            state.TriggerSink = new EcsCombatTriggerSink(host);
+            configure?.Invoke(world);
+            return ValueTask.FromResult(CombatEventAdvanceSystem.AdvanceTo(state, target,
+                EcsCombatPhaseDispatcher.Instance, host));
+        });
+        await fiber.DrainMailboxAsync();
+        return await work;
     }
 
     private static JsonElement TriggerJson(string dependency, string condition, string comparator, double value, string? buffId = null) =>
@@ -626,7 +703,7 @@ public sealed class CombatMechanicTraitTests
     }
 
     [Fact]
-    public void HuoyanFengbao_AppliesRanhunStacksInSharedPoolAndMatchesEcsWorld()
+    public async Task HuoyanFengbao_AppliesRanhunStacksInSharedPoolAndMatchesEcsWorld()
     {
         var catalog = Domain.GameData.GameDataCatalog.LoadEmbedded();
         var huoyan = catalog.Abilities["ability.huoyan-fengbao"];
@@ -683,18 +760,8 @@ public sealed class CombatMechanicTraitTests
 
         var inline = CreateParityEncounter();
         var ecs = CreateParityEncounter();
-        using var fibers = new YuoFiberManager();
-        var world = fibers.CreateFiber("yixing-parity", setWorldAsDefault: false).World;
-        foreach (var unit in ecs.PlayerAllies.Concat(ecs.Enemies))
-        {
-            var entity = new YuoEntity(world);
-            entity.AddComponent<CombatantComponent>().State = unit;
-            CombatTriggerSurface.Attach(entity, unit);
-        }
-        ecs.TriggerSink = new EcsCombatTriggerSink(world);
-
         var expected = CombatEventAdvanceSystem.AdvanceTo(inline, 12.0);
-        var actual = CombatEventAdvanceSystem.AdvanceTo(ecs, 12.0);
+        var actual = await AdvanceHosted(ecs, 12.0);
         Assert.Equal(expected.Events, actual.Events);
         Assert.Contains(expected.Events, e => e.AbilityId == "ability.zhanyu" && e.AbilityNameOverride == "踏云");
         Assert.Contains(expected.Events, e => e.AbilityId == "ability.huoyan-fengbao");

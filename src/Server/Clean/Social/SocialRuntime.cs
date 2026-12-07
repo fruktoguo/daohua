@@ -81,6 +81,25 @@ public sealed class SocialRuntime
     private volatile int[] _douDiZhuQueueCountSnapshot = new int[DouDiZhuRules.MaxTier];
     private readonly object _pendingNotifyLock = new();
     private readonly Dictionary<Guid, PendingNotification> _pendingNotifications = [];
+    private readonly CancellationToken _applicationStopping;
+    private readonly object _presenceRefreshLock = new();
+    private HashSet<Guid> _changedNeighborhoods = [];
+    private HashSet<Guid> _changedOnlinePlayers = [];
+    private bool _presenceRefreshScheduled;
+
+    internal sealed record SocialView(SocialStateDto State,
+        IReadOnlyDictionary<Guid, DateTimeOffset?> OfflineSince, IReadOnlyDictionary<Guid, DateTimeOffset?> MonthlyCardExpiry);
+
+    /// <summary>同一批存在感变化的附近列表按节点共享，不按收件人逐个查库。</summary>
+    internal sealed class PresenceRefresh(SocialRuntime runtime, HashSet<Guid> neighborhoods, HashSet<Guid> onlinePlayers)
+    {
+        private readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<NearbyPlayerDto>>>> _nearby = new(StringComparer.Ordinal);
+        internal bool UpdatesNearby(Guid playerId) => neighborhoods.Contains(playerId);
+        internal bool UpdatesOnline(Guid playerId) => onlinePlayers.Contains(playerId);
+        internal Task<IReadOnlyList<NearbyPlayerDto>> NearbyAtAsync(string node, CancellationToken token) =>
+            _nearby.GetOrAdd(node, key => new(() => runtime.BuildNearbyPlayersAsync(key, runtime._applicationStopping,
+                includePrefixes: true).AsTask())).Value.WaitAsync(token);
+    }
 
     private sealed class PendingNotification(Delegate[] subscribers)
     {
@@ -116,8 +135,10 @@ public sealed class SocialRuntime
         NodeBuildingRegistry? nodeBuildings = null,
         PostgresZongmenRepository? zongmen = null,
         PostgresGuideRepository? guides = null,
-        PostgresPlayerCardAccessRepository? playerCardAccess = null)
+        PostgresPlayerCardAccessRepository? playerCardAccess = null,
+        IHostApplicationLifetime? lifetime = null)
     {
+        _applicationStopping = lifetime?.ApplicationStopping ?? CancellationToken.None;
         _zongmen = zongmen;
         _guides = guides;
         _playerCardAccess = playerCardAccess;
@@ -142,6 +163,9 @@ public sealed class SocialRuntime
     /// <summary>某玩家社交状态发生变化；订阅者按玩家过滤后下发。</summary>
     public event Func<Guid, ValueTask>? StateChanged;
 
+    /// <summary>存在感通知只刷新最新已交付视图，不重读好友、队伍、邀请等持久关系。</summary>
+    internal event Func<PresenceRefresh, ValueTask>? PresenceViewChanged;
+
     /// <summary>斗地主终局原子结算后通知在线玩家运行时失效钱包缓存。</summary>
     public event Action<Guid>? WalletChanged;
 
@@ -164,7 +188,10 @@ public sealed class SocialRuntime
     /// <param name="requestId">回执关联的社交指令请求 ID；主动推送传 null。</param>
     /// <param name="cancellationToken">取消标记。</param>
     /// <returns>社交状态载荷。</returns>
-    public async ValueTask<SocialStateDto> BuildStateAsync(Guid playerId, string? requestId, CancellationToken cancellationToken = default)
+    public async ValueTask<SocialStateDto> BuildStateAsync(Guid playerId, string? requestId, CancellationToken cancellationToken = default) =>
+        (await BuildViewAsync(playerId, requestId, cancellationToken)).State;
+
+    internal async ValueTask<SocialView> BuildViewAsync(Guid playerId, string? requestId, CancellationToken cancellationToken)
     {
         // 持久化视图打包成单连接一次往返（NpgsqlBatch），替换原先 6 次串行查询；
         // 本方法无副作用且只依赖 playerId，可由握手/扇出等多调用方安全并行调用。
@@ -280,10 +307,9 @@ public sealed class SocialRuntime
             requestId,
             [.. snapshot.Friends.Select(friend =>
             {
-                var online = _presence.IsOnline(friend.FriendId);
-                var presence = ResolvePresence(friend.FriendId, online, offlineSinceMap, monthlyCardExpiryMap, serverNow);
+                var presence = ResolveViewPresence(friend.FriendId, offlineSinceMap, monthlyCardExpiryMap, serverNow);
                 return new FriendDto(
-                    friend.FriendId.ToString("D"), friend.DisplayName, online,
+                    friend.FriendId.ToString("D"), friend.DisplayName, presence.Status == PlayerPresenceStates.Online,
                     presence.Status, presence.OfflineSinceUnixMilliseconds, presence.OfflineIdleDeadlineUnixMilliseconds);
             })],
             [.. snapshot.IncomingRequests.Select(ToRequestDto)],
@@ -301,11 +327,10 @@ public sealed class SocialRuntime
                     party.Profile.PvpEnabled,
                     [.. party.Members.Select(member =>
                     {
-                        var online = _presence.IsOnline(member.PlayerId);
-                        var presence = ResolvePresence(member.PlayerId, online, offlineSinceMap, monthlyCardExpiryMap, serverNow);
+                        var presence = ResolveViewPresence(member.PlayerId, offlineSinceMap, monthlyCardExpiryMap, serverNow);
                         return new PartyMemberDto(
                             member.PlayerId.ToString("D"), member.DisplayName,
-                            online,
+                            presence.Status == PlayerPresenceStates.Online,
                             valuations.TryGetValue(member.PlayerId, out var value) ? value.Total : 0,
                             member.Ready,
                             levelMap.GetValueOrDefault(member.PlayerId, 1),
@@ -332,7 +357,7 @@ public sealed class SocialRuntime
             invitation is null
                 ? null
                 : new PartyInvitationDto(invitation.PartyId.ToString("D"), invitation.InviterId.ToString("D"), invitation.InviterName, invitation.PartyName),
-            await BuildNearbyPlayersAsync(playerId, cancellationToken),
+            await BuildNearbyPlayersAsync(_presence.GetNodeId(playerId), cancellationToken),
             snapshot.Seeker is null
                 ? null
                 : new PartySeekerDto(
@@ -346,13 +371,13 @@ public sealed class SocialRuntime
             doudizhuGameDto,
             matchingTier,
             queueCounts);
-        if (_zongmen is null) return result;
+        if (_zongmen is null) return new(result, offlineSinceMap, monthlyCardExpiryMap);
         var prefixes = await _zongmen.PrefixesAsync(result.Friends.Select(friend => Guid.Parse(friend.PlayerId))
             .Concat(result.NearbyPlayers.Select(member => Guid.Parse(member.PlayerId)))
             .Concat(result.Party?.Members.Select(member => Guid.Parse(member.PlayerId)) ?? [])
             .Concat(snapshot.DouDiZhuGame?.PlayerIds ?? []), cancellationToken);
         string Name(string id, string name) => ZongmenRules.DisplayName(name, prefixes.GetValueOrDefault(Guid.Parse(id)));
-        return result with
+        return new(result with
         {
             Friends = result.Friends.Select(friend => friend with { DisplayName = Name(friend.PlayerId, friend.DisplayName) }).ToArray(),
             NearbyPlayers = result.NearbyPlayers.Select(member => member with { DisplayName = Name(member.PlayerId, member.DisplayName) }).ToArray(),
@@ -364,7 +389,67 @@ public sealed class SocialRuntime
             {
                 Seats = result.DouDiZhuGame.Seats?.Select(seat => seat with { DisplayName = Name(seat.PlayerId, seat.DisplayName) }).ToArray()
             }
-        };
+        }, offlineSinceMap, monthlyCardExpiryMap);
+    }
+
+    /// <summary>只修改存在感、附近列表和形象；好友、队伍和牌局业务字段保持已交付内容。</summary>
+    internal async ValueTask<SocialView?> ProjectPresenceAsync(Guid playerId, SocialView baseline,
+        PresenceRefresh change, CancellationToken token)
+    {
+        var state = baseline.State;
+        var updateNearby = change.UpdatesNearby(playerId);
+        if (!updateNearby && !state.Friends.Any(friend => change.UpdatesOnline(Guid.Parse(friend.PlayerId)))
+            && state.Party?.Members.Any(member => change.UpdatesOnline(Guid.Parse(member.PlayerId))) != true) return null;
+        var nearby = state.NearbyPlayers;
+        if (updateNearby)
+        {
+            var node = _presence.GetNodeId(playerId);
+            nearby = node is null ? [] : await change.NearbyAtAsync(node, token);
+            if (_presence.GetNodeId(playerId) != node) return null; // 下一批移动通知按新节点读。
+        }
+        var now = _clock.UtcNow;
+        return baseline with { State = state with
+        {
+            RequestId = null,
+            NearbyPlayers = nearby,
+            Friends = [.. state.Friends.Select(friend =>
+            {
+                var id = Guid.Parse(friend.PlayerId);
+                var presence = ResolveViewPresence(id, baseline.OfflineSince, baseline.MonthlyCardExpiry, now);
+                return friend with
+                {
+                    Online = presence.Status == PlayerPresenceStates.Online, PresenceStatus = presence.Status,
+                    OfflineSinceUnixMilliseconds = presence.OfflineSinceUnixMilliseconds,
+                    OfflineIdleDeadlineUnixMilliseconds = presence.OfflineIdleDeadlineUnixMilliseconds
+                };
+            })],
+            Party = state.Party is not { } party ? null : party with
+            {
+                Members = [.. party.Members.Select(member =>
+                {
+                    var id = Guid.Parse(member.PlayerId);
+                    var presence = ResolveViewPresence(id, baseline.OfflineSince, baseline.MonthlyCardExpiry, now);
+                    return member with
+                    {
+                        Avatar = _presence.GetAvatar(id),
+                        Online = presence.Status == PlayerPresenceStates.Online, PresenceStatus = presence.Status,
+                        OfflineSinceUnixMilliseconds = presence.OfflineSinceUnixMilliseconds,
+                        OfflineIdleDeadlineUnixMilliseconds = presence.OfflineIdleDeadlineUnixMilliseconds
+                    };
+                })]
+            }
+        } };
+    }
+
+    private PlayerPresenceResolution ResolveViewPresence(Guid playerId,
+        IReadOnlyDictionary<Guid, DateTimeOffset?> offlineSince, IReadOnlyDictionary<Guid, DateTimeOffset?> monthlyCardExpiry,
+        DateTimeOffset now)
+    {
+        var current = _presence.ReadPresence(playerId);
+        var expiry = current.MonthlyCardExpiry is { } seconds
+            ? (seconds > 0 ? DateTimeOffset.FromUnixTimeMilliseconds((long)Math.Round(seconds * 1000d)) : (DateTimeOffset?)null)
+            : monthlyCardExpiry.GetValueOrDefault(playerId);
+        return PlayerPresenceResolver.Resolve(current.Online, current.OfflineSince ?? offlineSince.GetValueOrDefault(playerId), now, expiry);
     }
 
     /// <summary>按「实时在线位 → 本进程断线锚点 → 投影离线锚点」顺序解析三态存在感。</summary>
@@ -379,24 +464,33 @@ public sealed class SocialRuntime
         DateTimeOffset? monthlyCardExpiresAt = null;
         if (!online)
         {
-            if (_presence.TryGetOfflineSince(playerId, out var memoryAnchor)) offlineSince = memoryAnchor;
+            if (_presence.ReadPresence(playerId).OfflineSince is { } memoryAnchor) offlineSince = memoryAnchor;
             else if (offlineSinceMap.TryGetValue(playerId, out var persistedAnchor)) offlineSince = persistedAnchor;
             monthlyCardExpiryMap.TryGetValue(playerId, out monthlyCardExpiresAt);
         }
         return PlayerPresenceResolver.Resolve(online, offlineSince, now, monthlyCardExpiresAt);
     }
 
-    private async ValueTask<IReadOnlyList<NearbyPlayerDto>> BuildNearbyPlayersAsync(Guid playerId, CancellationToken cancellationToken)
+    private async ValueTask<IReadOnlyList<NearbyPlayerDto>> BuildNearbyPlayersAsync(string? nodeId,
+        CancellationToken cancellationToken, bool includePrefixes = false)
     {
-        var nearby = _presence.SnapshotAtNode(_presence.GetNodeId(playerId));
+        var nearby = _presence.SnapshotAtNode(nodeId);
         if (nearby.Count == 0) return nearby;
-        var nearbyGuids = nearby.Select(p => Guid.Parse(p.PlayerId)).ToArray();
-        var nearbyValuations = await _valuation.ComputeDisplayAsync(nearbyGuids, cancellationToken);
-        return [.. nearby.Select(p =>
+        var ids = nearby.Select(p => Guid.Parse(p.PlayerId)).ToArray();
+        var valuations = await _valuation.ComputeDisplayAsync(ids, cancellationToken);
+        var prefixes = includePrefixes && _zongmen is not null ? await _zongmen.PrefixesAsync(ids, cancellationToken) : null;
+        var result = new NearbyPlayerDto[nearby.Count];
+        for (var i = 0; i < result.Length; i++)
         {
-            var res = nearbyValuations.GetValueOrDefault(Guid.Parse(p.PlayerId));
-            return p with { Valuation = res.Total, ValuationBreakdown = res.ToDto() };
-        })];
+            var value = valuations.GetValueOrDefault(ids[i]);
+            var entry = nearby[i];
+            result[i] = entry with
+            {
+                DisplayName = ZongmenRules.DisplayName(entry.DisplayName, prefixes?.GetValueOrDefault(ids[i])),
+                Valuation = value.Total, ValuationBreakdown = value.ToDto()
+            };
+        }
+        return result;
     }
 
 
@@ -1466,6 +1560,7 @@ public sealed class SocialRuntime
 
     private async ValueTask OnOnlineChangedAsync(Guid playerId)
     {
+        QueuePresenceRefresh([], playerId);
         if (!_presence.IsOnline(playerId) && _douDiZhuMatchingTierByPlayer.ContainsKey(playerId))
         {
             try
@@ -1491,17 +1586,63 @@ public sealed class SocialRuntime
         }
     }
 
-    private async ValueTask OnPresenceChangedAsync(IReadOnlyList<Guid> affected)
+    private ValueTask OnPresenceChangedAsync(IReadOnlyList<Guid> affected)
+    {
+        QueuePresenceRefresh(affected);
+        return ValueTask.CompletedTask;
+    }
+
+    private void QueuePresenceRefresh(IReadOnlyList<Guid> nearby, Guid? onlinePlayer = null)
+    {
+        if (PresenceViewChanged is null || _applicationStopping.IsCancellationRequested) return;
+        lock (_presenceRefreshLock)
+        {
+            _changedNeighborhoods.UnionWith(nearby);
+            if (onlinePlayer is { } playerId) _changedOnlinePlayers.Add(playerId);
+            if (_presenceRefreshScheduled) return;
+            _presenceRefreshScheduled = true;
+        }
+        _ = DispatchPresenceRefreshAsync();
+    }
+
+    private async Task DispatchPresenceRefreshAsync()
     {
         try
         {
-            await NotifyAsync(affected);
+            while (true)
+            {
+                // 同一地点集中进出时只刷新一次展示，不让登记/移动等待邻居的推送。
+                await Task.Delay(TimeSpan.FromMilliseconds(500), _applicationStopping);
+                PresenceRefresh change;
+                lock (_presenceRefreshLock)
+                {
+                    change = new(this, _changedNeighborhoods, _changedOnlinePlayers);
+                    _changedNeighborhoods = [];
+                    _changedOnlinePlayers = [];
+                }
+                var subscribers = PresenceViewChanged?.GetInvocationList();
+                if (subscribers is not null)
+                {
+                    await Parallel.ForEachAsync(subscribers,
+                        new ParallelOptions { MaxDegreeOfParallelism = MaxNotifyParallelism, CancellationToken = _applicationStopping },
+                        async (candidate, token) =>
+                        {
+                            await _notifyGate.WaitAsync(token);
+                            try { await ((Func<PresenceRefresh, ValueTask>)candidate)(change); }
+                            catch (OperationCanceledException) { }
+                            catch (Exception ex) { _logger.LogWarning(ex, "存在感视图投递失败。"); }
+                            finally { _notifyGate.Release(); }
+                        });
+                }
+                lock (_presenceRefreshLock)
+                {
+                    if (_changedNeighborhoods.Count != 0 || _changedOnlinePlayers.Count != 0) continue;
+                    _presenceRefreshScheduled = false;
+                    return;
+                }
+            }
         }
-        catch (Exception exception)
-        {
-            // 存在感推送失败不能影响上线/下线主流程：仅记录，由下一次状态变更或重连补偿。
-            _logger.LogError(exception, "在线存在感变化推送社交状态失败。");
-        }
+        catch (OperationCanceledException) when (_applicationStopping.IsCancellationRequested) { }
     }
 
     /// <summary>

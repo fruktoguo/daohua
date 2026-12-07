@@ -1,7 +1,11 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DaoHua.Ecs;
+using DaoHua.Ecs.Combat;
+using DaoHua.Ecs.Components;
+using DaoHua.Ecs.Systems;
 using Domain.Combat;
 using Domain.Common;
 using Domain.GameData;
@@ -12,6 +16,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Protocol;
 using Server.Clean;
 using Xunit;
+using YuoCore.Ecs;
+using YuoCore.Runtime;
 using StoredHead = Domain.Persistence.PlayerStateHead;
 
 namespace Server.Tests;
@@ -235,12 +241,12 @@ public sealed class PersistenceGovernanceRuntimeTests
         var economy = new RecordingEconomy(sections, assets);
         var duelLogs = new RecordingDuelLogRepository();
 
-        var playerA = Guid.NewGuid();
-        var playerB = Guid.NewGuid();
+        var playerA = Guid.Parse("53000000-0000-4000-8000-00000000000a");
+        var playerB = Guid.Parse("53000000-0000-4000-8000-00000000000b");
         sections.Seed(CreateDuelistBundle(playerA, "青云剑修", catalog.Fingerprint, "item.ningxue-grass", 3, equipSkill: true));
         sections.Seed(CreateDuelistBundle(playerB, "云溪散修", catalog.Fingerprint, "item.peach-wood", 2, equipSkill: false));
 
-        using var ecs = new EcsGameRuntime(catalog, Epoch, duelAdvance: new DuelAdvanceOptions(MatchingEnabled: true));
+        using var ecs = new EcsGameRuntime(catalog, Epoch, shardCount: 2, duelAdvance: new DuelAdvanceOptions(MatchingEnabled: true));
         await using var adapter = new EcsPlayerRuntimeAdapter(
             ecs, sections, assets, economy, catalog,
             NullLogger<EcsPlayerRuntimeAdapter>.Instance, clock,
@@ -251,6 +257,14 @@ public sealed class PersistenceGovernanceRuntimeTests
         await adapter.AttachConnectionAsync(playerB);
         await adapter.FlushAsync(playerA, force: true);
         await adapter.FlushAsync(playerB, force: true);
+
+        var fiberA = ecs.GetFiber(playerA);
+        var fiberB = ecs.GetFiber(playerB);
+        Assert.NotSame(fiberA, fiberB);
+        var checkpoints = new List<(YuoFiber? Fiber, long HostId, long Seed)>();
+        var probeA = Assert.Single(fiberA.World.GetAllSystem.OfType<MatchedDuelFiberProbe>());
+        var probeB = Assert.Single(fiberB.World.GetAllSystem.OfType<MatchedDuelFiberProbe>());
+        probeA.Checkpoints = probeB.Checkpoints = checkpoints;
 
         // 入队同节点 PvP 讨伐
         await EnqueueCombatAsync(adapter, playerA);
@@ -273,6 +287,16 @@ public sealed class PersistenceGovernanceRuntimeTests
 
         Assert.False(string.IsNullOrEmpty(matchedDuelId));
         var normalEntry = Assert.Single(duelLogs.Entries, e => e.DuelId == matchedDuelId);
+        probeA.Checkpoints = probeB.Checkpoints = null;
+        var matchedFiber = normalEntry.InitiatorPlayerId == playerA ? fiberA : fiberB;
+        var matchedSeed = BitConverter.ToInt64(SHA256.HashData(Guid.ParseExact(matchedDuelId!, "N").ToByteArray()));
+        Assert.NotEmpty(checkpoints);
+        Assert.All(checkpoints, entry =>
+        {
+            Assert.Same(matchedFiber, entry.Fiber);
+            Assert.Equal(matchedSeed, entry.Seed);
+            Assert.Null(matchedFiber.World.GetEntity(entry.HostId));
+        });
         Assert.False(normalEntry.Forfeited);
         Assert.Equal("node.yunxi-village", normalEntry.NodeId);
         Assert.Equal(playerA, normalEntry.WinnerPlayerId);
@@ -348,6 +372,196 @@ public sealed class PersistenceGovernanceRuntimeTests
         Assert.NotNull(dPersistedDuel);
         Assert.True(dPersistedDuel!.Forfeited);
         Assert.True(dPersistedDuel.Resolved);
+    }
+
+    [Fact]
+    public async Task PvpDuel_IndependentPlaybackCommitsOnlyOwnConsumablesWithCursor()
+    {
+        const string instant = "item.shunqi-pill";
+        const string sustained = "item.tianlei-formation-disk";
+        var catalog = LoadIsolatedCatalog();
+        var clock = new TestSimulationClock(Epoch);
+        var sections = new MultiPlayerSections();
+        var assets = new MultiPlayerAssets();
+        var economy = new RecordingEconomy(sections, assets);
+        var playerA = Guid.Parse("54000000-0000-4000-8000-00000000000a");
+        var playerB = Guid.Parse("54000000-0000-4000-8000-00000000000b");
+        var duelOnly = JsonSerializer.SerializeToElement(new
+        {
+            dependency = "target-enemy", condition = "is-player", comparator = "is-active", value = 1,
+        });
+        foreach (var (id, name, stock) in new[] { (playerA, "甲方", 3d), (playerB, "乙方", 5d) })
+        {
+            sections.Seed(CreateDuelistBundle(id, name, catalog.Fingerprint, "item.peach-wood", 1, equipSkill: false,
+                configure: player =>
+                {
+                    // 只在 PVP 激活，撮合前的搜索/怪物阶段不得替测试预扣库存。
+                    player.ConfigureAutoUse(AutoUseBar.Combat, 0, instant, 1, true, AutoUseSlotState.SlotGroupPotion);
+                    player.ConfigureAutoUse(AutoUseBar.Combat, 0, sustained, 1, true, AutoUseSlotState.SlotGroupGeneral);
+                    player.Loadout.ConsumableTriggers[instant] = [duelOnly];
+                    player.Loadout.ConsumableTriggers[sustained] = [duelOnly];
+                }));
+            assets.Seed(id, (instant, "", stock), (sustained, "", stock));
+        }
+
+        using var ecs = new EcsGameRuntime(catalog, Epoch, shardCount: 2, duelAdvance: new DuelAdvanceOptions(MatchingEnabled: true));
+        await using var adapter = new EcsPlayerRuntimeAdapter(ecs, sections, assets, economy, catalog,
+            NullLogger<EcsPlayerRuntimeAdapter>.Instance, clock, serverOptions: CreateOptions(600));
+        foreach (var id in new[] { playerA, playerB })
+        {
+            await adapter.AttachConnectionAsync(id);
+            await EnqueueCombatAsync(adapter, id);
+        }
+        await AdvanceToFirstDuelAsync(adapter, clock, playerA);
+        Assert.NotSame(ecs.GetFiber(playerA), ecs.GetFiber(playerB));
+
+        var first = ReadReplay(adapter.TryGetLoaded(playerA)!.State);
+        var second = ReadReplay(adapter.TryGetLoaded(playerB)!.State);
+        Assert.Equal(first.Duel!.DuelId, second.Duel!.DuelId);
+        Assert.NotEqual(first.Duel.ViewerIsInitiator, second.Duel.ViewerIsInitiator);
+        var opening = first.Duel.Events.TakeWhile(frame => frame.AtSeconds == 0).ToArray();
+        foreach (var initiator in new[] { false, true })
+        {
+            Assert.Single(opening, frame => frame.AttackerIsInitiator == initiator && frame.AbilityId == instant);
+            Assert.Single(opening, frame => frame.AttackerIsInitiator == initiator && frame.AbilityId == sustained
+                && frame.AbilityNameOverride == DuelScriptEvent.SustainedActivateMarker);
+        }
+        Assert.All(new[] { first, second }, expedition =>
+        {
+            Assert.Equal(0, expedition.BattleElapsedSeconds);
+            Assert.Equal(0, expedition.Duel!.EventCursor);
+            Assert.True(expedition.Duel.DurationSeconds > 0.5);
+            Assert.All(expedition.Duel.Events.Skip(opening.Length), frame => Assert.True(frame.AtSeconds > 0.5));
+        });
+        await adapter.FlushAsync(playerA, force: true);
+        await adapter.FlushAsync(playerB, force: true);
+        await AssertStock(playerA, 3);
+        await AssertStock(playerB, 5);
+
+        // 用正式 queue.configure 的单人暂停前置推进，不直接调用 ECS，也不把双方交给同一全量 tick。
+        clock.Advance(TimeSpan.FromMilliseconds(125));
+        await AdvanceAndCheckOwnCommit(playerA, 2);
+        Assert.Equal(0, ReadReplay(adapter.TryGetLoaded(playerB)!.State).Duel!.EventCursor);
+        Assert.Equal(0, (await ReadStoredReplay(playerB)).Duel!.EventCursor);
+        await AssertStock(playerB, 5);
+
+        clock.Advance(TimeSpan.FromMilliseconds(125));
+        await AdvanceAndCheckOwnCommit(playerB, 4);
+        await AssertStock(playerA, 2);
+        Assert.Equal(opening.Length, (await ReadStoredReplay(playerA)).Duel!.EventCursor);
+
+        // 上一窗口的游标已经落盘；两人各推进新的真实窗口，不应重放开场帧或再次生成资产事务。
+        var beforeMore = economy.Requests.Count;
+        await SetPaused(playerA, false);
+        await SetPaused(playerB, false);
+        clock.Advance(TimeSpan.FromMilliseconds(125));
+        foreach (var (id, stock, elapsedBefore) in new[] { (playerA, 2d, 0.125), (playerB, 4d, 0.25) })
+        {
+            var next = ReadReplay((await SetPaused(id, true)).State);
+            Assert.Equal(elapsedBefore + 0.125, next.BattleElapsedSeconds);
+            Assert.Equal(opening.Length, next.Duel!.EventCursor);
+            Assert.Equal(opening.Length, (await ReadStoredReplay(id)).Duel!.EventCursor);
+            await AssertStock(id, stock);
+        }
+        Assert.Equal(beforeMore, economy.Requests.Count);
+
+        async Task AdvanceAndCheckOwnCommit(Guid id, double expectedStock)
+        {
+            var requestCount = economy.Requests.Count;
+            var snapshot = await SetPaused(id, true);
+            var playback = ReadReplay(snapshot.State).Duel!;
+            Assert.Equal(opening.Length, playback.EventCursor);
+            var request = Assert.Single(economy.Requests.Skip(requestCount));
+            Assert.Equal(id, request.ActorId);
+            Assert.False(request.PersistLedger);
+            Assert.Equal(new[] { instant, sustained }.Order(), request.Deltas.Select(delta => delta.AssetId).Order());
+            Assert.All(request.Deltas, delta =>
+            {
+                Assert.Equal(id, delta.PlayerId);
+                Assert.Equal(-1d, delta.Delta);
+            });
+            var writes = Assert.IsAssignableFrom<IReadOnlyCollection<SectionWrite>>(request.Sections);
+            var queue = Assert.Single(writes, write => write.SectionKind == PlayerSectionKinds.ActionQueue);
+            var head = Assert.Single(writes, write => write.SectionKind == PlayerSectionKinds.Progression);
+            var stored = (await sections.LoadAsync(id))!;
+            Assert.Equal(id, queue.PlayerId);
+            Assert.Equal(stored.Sections[PlayerSectionKinds.ActionQueue].Checksum, queue.Checksum);
+            Assert.Equal(snapshot.LastSimulatedAt, head.LastSimulatedAt);
+            Assert.Equal(playback.EventCursor, ReadReplay(SectionCodec.DecodeAggregate(stored)).Duel!.EventCursor);
+            await AssertStock(id, expectedStock);
+        }
+
+        async Task AssertStock(Guid id, double expected)
+        {
+            var persisted = await assets.LoadBalancesAsync(id);
+            var live = adapter.TryGetLoaded(id)!.Assets;
+            foreach (var itemId in new[] { instant, sustained })
+            {
+                Assert.Equal(expected, Assert.Single(persisted, row => row.AssetId == itemId).Quantity);
+                Assert.Equal(expected, Assert.Single(live, row => row.AssetId == itemId).Quantity);
+            }
+        }
+
+        async Task<PlayerRuntimeSnapshot> SetPaused(Guid id, bool paused)
+        {
+            var result = await adapter.ExecuteAsync(id, "queue.configure", JsonSerializer.SerializeToElement(new { paused }), 0, Guid.NewGuid());
+            Assert.True(result.Success, result.Message);
+            return result.Snapshot;
+        }
+
+        async Task<CombatExpeditionState> ReadStoredReplay(Guid id)
+            => ReadReplay(SectionCodec.DecodeAggregate((await sections.LoadAsync(id))!));
+
+        static CombatExpeditionState ReadReplay(PlayerAggregateState state)
+        {
+            var expedition = Assert.IsType<CombatExpeditionState>(Assert.Single(state.Actions).Expedition);
+            Assert.Equal(CombatExpeditionPhase.Duel, expedition.Phase);
+            Assert.False(Assert.IsType<DuelPlaybackState>(expedition.Duel).Resolved);
+            return expedition;
+        }
+    }
+
+    [Fact]
+    public async Task PvpDuel_DisabledSharedOutcomeRejectsMatchBeforePublishingPlayback()
+    {
+        var catalog = LoadIsolatedCatalog();
+        var clock = new TestSimulationClock(Epoch);
+        var sections = new MultiPlayerSections();
+        var assets = new MultiPlayerAssets();
+        using var ecs = new EcsGameRuntime(catalog, Epoch, shardCount: 2, duelAdvance: new DuelAdvanceOptions(MatchingEnabled: true));
+        await using var adapter = new EcsPlayerRuntimeAdapter(ecs, sections, assets, new RecordingEconomy(sections, assets), catalog,
+            NullLogger<EcsPlayerRuntimeAdapter>.Instance, clock);
+        var players = new[] { Guid.Parse("55000000-0000-4000-8000-00000000000a"), Guid.Parse("55000000-0000-4000-8000-00000000000b") };
+        var checkpoints = new List<(YuoFiber? Fiber, long HostId, long Seed)>();
+        var subscriptions = new List<CombatOutcomeSystem>();
+        foreach (var id in players)
+        {
+            sections.Seed(CreateDuelistBundle(id, $"共享终局{id.ToString("N")[^1]}", catalog.Fingerprint,
+                "item.peach-wood", 1, equipSkill: false));
+            await adapter.AttachConnectionAsync(id);
+            await EnqueueCombatAsync(adapter, id);
+            var world = ecs.GetWorld(id);
+            var probe = Assert.Single(world.GetAllSystem.OfType<MatchedDuelFiberProbe>());
+            var actual = Assert.Single(world.GetAllSystem.OfType<CombatOutcomeSystem>());
+            Assert.True(actual.Enabled);
+            subscriptions.Add(actual);
+            probe.Checkpoints = checkpoints;
+            // 不干扰撮合前的 PvE；仅在实际斗法首个终局相位已消费后禁用正式订阅者。
+            probe.DisableAfterFirstDuelOutcome = actual;
+        }
+
+        var failure = await Record.ExceptionAsync(() => AdvanceToFirstDuelAsync(adapter, clock, players[0]));
+        var disabled = Assert.Single(subscriptions, system => !system.Enabled);
+        disabled.Enabled = true;
+        Assert.True(checkpoints.Count >= 2, "必须到达真实斗法的后续终局派发，不以 PvE 中断代替。");
+        Assert.Equal("战斗相位 ICombatOutcomePhase 未被消费。", Assert.IsType<InvalidOperationException>(failure).Message);
+        Assert.All(checkpoints, entry => Assert.Null(entry.Fiber!.World.GetEntity(entry.HostId)));
+        Assert.All(players, id =>
+        {
+            var snapshot = adapter.TryGetLoaded(id)!;
+            Assert.Null(snapshot.State.Duel.ActiveDuelId);
+            Assert.NotEqual(CombatExpeditionPhase.Duel, Assert.Single(snapshot.State.Actions).Expedition?.Phase);
+        });
     }
 
     /// <summary>
@@ -677,6 +891,16 @@ public sealed class PersistenceGovernanceRuntimeTests
         Assert.True(result.Success, result.Message);
     }
 
+    private static async Task AdvanceToFirstDuelAsync(EcsPlayerRuntimeAdapter adapter, TestSimulationClock clock, Guid playerId)
+    {
+        for (var i = 0; i < 40 && adapter.TryGetLoaded(playerId)!.State.Duel.ActiveDuelId is null; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await adapter.AdvanceAllAsync(clock.UtcNow);
+        }
+        Assert.NotNull(adapter.TryGetLoaded(playerId)!.State.Duel.ActiveDuelId);
+    }
+
     private static PlayerStateBundle CreateOfflineBundle(Guid playerId, string name, string fingerprint, bool skipTutorial)
     {
         var aggregate = PlayerAggregate.Create(new PlayerId(playerId), new AccountId(playerId), name, Epoch, fingerprint);
@@ -687,7 +911,7 @@ public sealed class PersistenceGovernanceRuntimeTests
 
     private static PlayerStateBundle CreateDuelistBundle(
         Guid playerId, string name, string fingerprint, string stagedItemId, double stagedQuantity,
-        bool equipSkill, DateTimeOffset? at = null)
+        bool equipSkill, DateTimeOffset? at = null, Action<PlayerAggregate>? configure = null)
     {
         var start = at ?? Epoch;
         var aggregate = PlayerAggregate.Create(new PlayerId(playerId), new AccountId(playerId), name, start, fingerprint);
@@ -702,6 +926,7 @@ public sealed class PersistenceGovernanceRuntimeTests
             else
                 aggregate.Loadout.AbilitySlots[0] = new PlayerAbilitySlot("ability.heavy-slash", 1);
         }
+        configure?.Invoke(aggregate);
         aggregate.SetPresence(PresenceState.Offline, start);
         return BundleFromState(aggregate.ExportState());
     }
@@ -735,6 +960,7 @@ public sealed class PersistenceGovernanceRuntimeTests
             "actions/gathering.json",
             "actions/world.json",
             "items/materials.json",
+            "items/pills.json",
             "shop/offers.json"
         ];
         var assembly = typeof(GameDataCatalog).Assembly;
@@ -1009,5 +1235,22 @@ public sealed class PersistenceGovernanceRuntimeTests
                 Entries.Add(entry);
             return ValueTask.CompletedTask;
         }
+    }
+}
+
+/// <summary>只在指定测试世界采集正式撮合后的终局相位；不从回放推断实体或 Fiber。</summary>
+[SystemOrder(1000)]
+public sealed class MatchedDuelFiberProbe : YuoSystem<CombatEncounterComponent>, ICombatOutcomePhase
+{
+    internal List<(YuoFiber? Fiber, long HostId, long Seed)>? Checkpoints { get; set; }
+    internal CombatOutcomeSystem? DisableAfterFirstDuelOutcome { get; set; }
+
+    public override void Run(CombatEncounterComponent host)
+    {
+        if (!host.State.IsSymmetric) return;
+        Checkpoints?.Add((YuoFiber.Current, host.Entity.ID, host.State.Seed));
+        if (DisableAfterFirstDuelOutcome is not { } subscription) return;
+        subscription.Enabled = false;
+        DisableAfterFirstDuelOutcome = null;
     }
 }

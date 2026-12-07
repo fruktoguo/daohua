@@ -168,7 +168,11 @@ public sealed class DisconnectGraceRegistry : IHostedService
     /// <summary>到期收尾固定顺序：注销在线位 → 按断线时刻落盘卸载 → 触发订阅；逐段记录异常不中断后续步骤。</summary>
     private async Task RunTeardownAsync(Guid playerId, DateTimeOffset disconnectedAt)
     {
-        try { await _presence.UnregisterAsync(playerId, disconnectedAt).ConfigureAwait(false); }
+        try
+        {
+            var expiry = _runtime.TryGetLoaded(playerId)?.State.Settings.MonthlyCardExpiresAtUnixSeconds;
+            await _presence.UnregisterAsync(playerId, disconnectedAt, monthlyCardExpiry: expiry).ConfigureAwait(false);
+        }
         catch (Exception exception)
         {
             _logger.LogError(exception, "断线宽限收尾：在线存在感注销失败 playerId={PlayerId}", playerId);

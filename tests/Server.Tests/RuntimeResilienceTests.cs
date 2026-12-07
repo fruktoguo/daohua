@@ -332,8 +332,9 @@ public sealed class RuntimeResilienceTests
             ])
         { ActionId = new ActionId("combat.hunt-qi-beast") };
 
+        using var ecs = new EcsGameRuntime(catalog, Epoch);
         var seedRuntime = new ActionParticipationRuntime(
-            catalog, store, presence, clock, NullLogger<ActionParticipationRuntime>.Instance);
+            catalog, store, presence, clock, ecs, NullLogger<ActionParticipationRuntime>.Instance);
         await seedRuntime.CreateAsync(partyId, healthySpec);
 
         // 注入一条规格 JSON 损坏的活跃会话行
@@ -346,7 +347,7 @@ public sealed class RuntimeResilienceTests
             Epoch));
 
         var recoveredRuntime = new ActionParticipationRuntime(
-            catalog, store, presence, clock, NullLogger<ActionParticipationRuntime>.Instance);
+            catalog, store, presence, clock, ecs, NullLogger<ActionParticipationRuntime>.Instance);
         // EnsureRelationsRestoredAsync 在 SynchronizePresenceAsync 中运行，坏行不得阻塞健康成员映射恢复
         await recoveredRuntime.SynchronizePresenceAsync(healthyLeader, clock.UtcNow);
         Assert.True(recoveredRuntime.RequiresReconciliation(healthyLeader));

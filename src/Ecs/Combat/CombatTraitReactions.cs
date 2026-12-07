@@ -10,22 +10,20 @@ internal static class CombatTraitReactions
     internal static void OnHit(CombatHitContext context)
     {
         if (!context.Hit || !context.Attacker.IsAlive) return;
-        var wave = context.Encounter.ActiveWave as SimultaneousCombatWave;
         ApplyRanhun(context.Attacker, context.Target, context.AttackStats.Element, context.ActualDamage, context.AtSeconds, context.Encounter);
         var attacker = context.Attacker;
         if (!CombatTraitRules.ContainsTrait(attacker.Stats.Traits, CombatTraitRules.XuyiTraitId)) return;
         var buff = attacker.Buffs.FirstOrDefault(current => current.BuffId == CombatTraitRules.XuyiBuffId);
         if (buff is null || buff.Stacks <= attacker.Stats.MaxHitpoints) return;
-        if (wave is not null)
-        {
-            if (!wave.TryConsumeXuyi(attacker)) return;
-            wave.PreviewRemoveBuff(attacker, CombatTraitRules.XuyiBuffId);
-            wave.DeferBuffOp(() => attacker.RemoveBuffsWhere(current => current.BuffId == CombatTraitRules.XuyiBuffId));
-        }
-        else
-        {
-            attacker.RemoveBuffsWhere(current => current.BuffId == CombatTraitRules.XuyiBuffId);
-        }
+        if (context.Encounter.ActiveWave is SimultaneousCombatWave wave && !wave.TryConsumeXuyi(attacker)) return;
+        CombatMomentTags.ReleaseXuyi(context, buff.Stacks);
+    }
+
+    internal static void ApplyXuyiRelease(CombatHitContext context, double stacks)
+    {
+        var attacker = context.Attacker;
+        var wave = context.Encounter.ActiveWave as SimultaneousCombatWave;
+        CombatBuffTags.Remove(context.Encounter, attacker, CombatTraitRules.XuyiBuffId);
         var opponents = context.Encounter.OpponentsOf(attacker);
         // 主目标先结算，随后按阵容序溅射；消费先于落账，且爆发不重新积蓄意。
         if (CombatDamageSettlement.IsTargetAlive(context.Encounter, context.Target)) Burst(context.Target, true);
@@ -40,13 +38,13 @@ internal static class CombatTraitReactions
         {
             var wasAlive = CombatDamageSettlement.IsTargetAlive(context.Encounter, target);
             var strikeElement = primary ? CombatElement.None : CombatTraitRules.ResolveDamageElement(attacker.Stats.Traits, CombatElement.None);
-            var damage = primary ? buff.Stacks : DeterministicCombatEngine.ResolveStrikeDamage(
-                CombatDamageSettlement.StrikeStats(attacker, buff.Stacks, CombatDamageKind.Physical, strikeElement),
+            var damage = primary ? stacks : DeterministicCombatEngine.ResolveStrikeDamage(
+                CombatDamageSettlement.StrikeStats(attacker, stacks, CombatDamageKind.Physical, strikeElement),
                 target);
             var settled = CombatDamageSettlement.Apply(context.Encounter, attacker, target, damage, accumulateXuyi: false);
             if (wave is not null) wave.AddThreatDelta(attacker, settled.Damage);
             else attacker.Threat += settled.Damage;
-            context.Encounter.StatsBook?.RecordHit(attacker, target, primary ? CombatDamageKind.True : CombatDamageKind.Physical, settled.Damage, primary ? 0 : Math.Max(0, buff.Stacks - settled.Damage), CombatTraitRules.XuyiTraitId);
+            context.Encounter.StatsBook?.RecordHit(attacker, target, primary ? CombatDamageKind.True : CombatDamageKind.Physical, settled.Damage, primary ? 0 : Math.Max(0, stacks - settled.Damage), CombatTraitRules.XuyiTraitId);
             context.Encounter.ActionRecorder?.RecordDamage(attacker, target, DuelRecordEffectKind.TraitBurst,
                 primary ? CombatDamageKind.True : CombatDamageKind.Physical,
                 strikeElement, DuelRecordHitMark.Hit, settled.Damage, CombatTraitRules.XuyiTraitId,
@@ -63,33 +61,44 @@ internal static class CombatTraitReactions
         }
     }
 
-    /// <summary>向目标直接追加指定层数的燃烧状态，并按保高不降原则刷新到期时间与伤害归属。</summary>
+    /// <summary>落账后点名受击单位；非活动快照算式仍复用同一叠层。</summary>
+    internal static void AddXuyiStacks(CombatEncounterState? encounter, CombatantState target, double stacks)
+    {
+        if (encounter?.TriggerSink is { } sink)
+            sink.XuyiDamageTaken(encounter, target, stacks);
+        else if (target.EntityId == -1)
+            ApplyXuyiStacks(target, stacks);
+        else
+            throw new InvalidOperationException("已挂接战斗缺少蓄意受击派发器。");
+    }
+
+    internal static void ApplyXuyiStacks(CombatantState target, double stacks)
+    {
+        var existing = target.Buffs.FirstOrDefault(buff => buff.BuffId == CombatTraitRules.XuyiBuffId);
+        target.SetBuff(new CombatBuffState(CombatTraitRules.XuyiBuffId, CombatTraitRules.BattleLifetimeSeconds,
+            (existing?.Stacks ?? 0) + stacks, "蓄意", ResetOnWave: true));
+    }
+
+    /// <summary>向目标追加已归一的燃烧层数；附着后必须由真实受益效果的专用 Tag 消费。</summary>
     internal static void AddRanhunStacks(CombatantState attacker, CombatantState target, double stacks, double at,
         CombatEncounterState? encounter = null)
     {
         stacks = CombatBuffState.NormalizeStacks(stacks);
         if (stacks <= 0 || !CombatDamageSettlement.IsTargetAlive(encounter, target)) return;
-        if (encounter?.ActiveWave is SimultaneousCombatWave wave)
-        {
-            var previewTotal = wave.AddPreviewRanhunStacks(target, stacks);
-            wave.DeferBuffOp(() =>
-            {
-                if (!target.IsAlive) return;
-                var existing = target.Buffs.FirstOrDefault(buff => buff.BuffId == CombatTraitRules.RanhunBuffId);
-                var exp = CombatTraitRules.MergeBuffExpiry(existing?.ExpiresAtSeconds, at + 5);
-                target.SetBuff(new CombatBuffState(CombatTraitRules.RanhunBuffId, exp, stacks + (existing?.Stacks ?? 0),
-                    "燃烧", ResetOnWave: true, Effects: [new(BuffEffectChannel.FireSpellDamagePerSecond, 1)], SourceUnitId: attacker.Id));
-            });
-            encounter.ActionRecorder?.RecordBuff(attacker, target, CombatTraitRules.RanhunBuffId, previewTotal,
-                DuelRecordActionKind.Trait, at, CombatTraitRules.RanhunTraitId);
-            return;
-        }
-        var existingNow = target.Buffs.FirstOrDefault(buff => buff.BuffId == CombatTraitRules.RanhunBuffId);
-        var totalNow = stacks + (existingNow?.Stacks ?? 0);
-        var expiresAtNow = CombatTraitRules.MergeBuffExpiry(existingNow?.ExpiresAtSeconds, at + 5);
-        target.SetBuff(new CombatBuffState(CombatTraitRules.RanhunBuffId, expiresAtNow, totalNow,
-            "燃烧", ResetOnWave: true, Effects: [new(BuffEffectChannel.FireSpellDamagePerSecond, 1)], SourceUnitId: attacker.Id));
-        encounter?.ActionRecorder?.RecordBuff(attacker, target, CombatTraitRules.RanhunBuffId, totalNow,
+        if (encounter?.TriggerSink is { } sink)
+            sink.RanhunApplied(new(encounter, attacker, target, stacks, at));
+        else if (target.EntityId == -1)
+            ApplyRanhunStacks(attacker, target, stacks, at, encounter);
+        else
+            throw new InvalidOperationException("已挂接战斗缺少燃魂生效派发器。");
+    }
+
+    /// <summary>燃烧共享规则：保持同刻波次的预览和延迟写入，并按原期限记录归属。</summary>
+    internal static void ApplyRanhunStacks(CombatantState attacker, CombatantState target, double stacks, double at,
+        CombatEncounterState? encounter)
+    {
+        var stacksAfter = CombatBuffTags.Burn(encounter, attacker, target, at, stacks);
+        encounter?.ActionRecorder?.RecordBuff(attacker, target, CombatTraitRules.RanhunBuffId, stacksAfter,
             DuelRecordActionKind.Trait, at, CombatTraitRules.RanhunTraitId);
     }
 
@@ -108,16 +117,8 @@ internal static class CombatTraitReactions
     {
         if (encounter.BattleStartReactionsApplied || encounter.ElapsedSeconds > 1e-12) return;
         encounter.BattleStartReactionsApplied = true;
-        for (var i = 0; i < encounter.PlayerAllies.Count; i++)
-        {
-            ApplyXueqihuadun(encounter, encounter.PlayerAllies[i], 0);
-            CombatEquipmentReactions.ApplyBattleStart(encounter, encounter.PlayerAllies[i]);
-        }
-        for (var i = 0; i < encounter.Enemies.Count; i++)
-        {
-            ApplyXueqihuadun(encounter, encounter.Enemies[i], 0);
-            CombatEquipmentReactions.ApplyBattleStart(encounter, encounter.Enemies[i]);
-        }
+        for (var i = 0; i < encounter.PlayerAllies.Count; i++) CombatMomentTags.Opening(encounter, encounter.PlayerAllies[i]);
+        for (var i = 0; i < encounter.Enemies.Count; i++) CombatMomentTags.Opening(encounter, encounter.Enemies[i]);
     }
 
     /// <summary>血气化盾：将超出 20% 最大生命的气血作为绕过自身护盾的受击伤害扣除（触发蓄意与受击涨威胁），转化为战内永久护盾。</summary>
@@ -199,8 +200,8 @@ internal static class CombatTraitReactions
         }
     }
 
-    /// <summary>整秒自然边界结算火属性术法持续伤害与养剑术蓄意，不回流命中触发器。</summary>
-    internal static void Tick(CombatEncounterState encounter, CombatantState target, double at, ref List<CombatEvent>? events)
+    /// <summary>整秒自然边界结算第一条有效火属性术法持续伤害，不回流命中触发器。</summary>
+    internal static void TickBurn(CombatEncounterState encounter, CombatantState target, double at, ref List<CombatEvent>? events)
     {
         if (!target.IsAlive) return;
         foreach (var buff in target.Buffs)
@@ -240,6 +241,11 @@ internal static class CombatTraitReactions
             // 积蓄意可能修改目标 Buff 列表；燃魂当前仅一条，收尾后跳出循环避免枚举失效。
             break;
         }
+    }
+
+    /// <summary>看完本秒持续伤害的存活结果后，依照养剑术资格叠加剑意。</summary>
+    internal static void TickYangjianshu(CombatEncounterState encounter, CombatantState target, double at)
+    {
         if (at > 1e-9 && target.IsAlive
             && CombatTraitRules.ContainsTrait(target.Stats.Traits, CombatTraitRules.YangjianshuTraitId)
             && (target.LastDirectDamageAtSeconds < 0 || at - target.LastDirectDamageAtSeconds >= 1.0 - 1e-9))
