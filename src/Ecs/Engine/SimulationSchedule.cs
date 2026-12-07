@@ -43,7 +43,7 @@ public static class SimulationSchedule
             // durable 消耗品 Buff 用 double.MaxValue 占位：超过安全上限时视作永不过期，
             // 避免 AddSecondsExact * TicksPerSecond 溢出成 long.MinValue 打崩宿主推进循环。
             if (ActionExecutionRules.IsInfiniteOrBeyondMaxUnixBoundary(unixSeconds)) return;
-            if (unixSeconds > fromUnix) Consider(unixSeconds - fromUnix);
+            if (unixSeconds > fromUnix) Consider(ActionExecutionRules.SecondsUntilUnixBoundary(from, fromUnix, unixSeconds));
         }
 
         var action = player.Actions.Count > 0 ? player.Actions[0] : null;

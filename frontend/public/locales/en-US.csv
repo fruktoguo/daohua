@@ -26,12 +26,18 @@ app.action.bonusFoundationSource,境界圆满,Realm Peak
 app.action.bonusFoundationTag,底蕴转化,Foundation Conversion
 app.action.bonusLinggenSpeedDesc,五行灵根赋能使行动速度增加 {percent}%,Five-Element Spirit Root empowerment increases action speed by {percent}%
 app.action.bonusPillDesc,{name}持续生效中，提供 {percent}% 产出提升,"{name} active, granting {percent}% output boost"
+app.action.bonusSlowCraftDurationDesc,特质【慢工出细活】使最终制造耗时变为 3 倍（消耗底蕴的配方不受影响）,Trait [Slow and Steady] triples final crafting duration (recipes consuming Dao Foundation are unaffected)
+app.action.bonusSlowCraftDurationTag,×3 耗时,×3 Duration
+app.action.bonusSlowCraftOutputDesc,特质【慢工出细活】使每轮期望成品提升 {percent}%（整数必得、小数为额外产出 1 件的概率）,"Trait [Slow and Steady] increases expected output per round by {percent}% (integer guaranteed, fractional chance for +1)"
+app.action.bonusSlowCraftOutputTag,期望 +{percent}%,Expected +{percent}%
+app.action.bonusSlowCraftSource,慢工出细活,Slow and Steady
 app.action.bonusSpiritStoneDesc,每轮消耗 {cost} 灵石，修为与灵力基础产出提升 {percent},Consumes {cost} Spirit Stones per round; base Cultivation and MP output increased by {percent}
 app.action.bonusSpiritStoneInsufficientDesc,当前灵石不足每轮 {cost} 灵石，暂按 1× 标准修炼且不中断队列；补充后自动恢复注灵加成,Insufficient Spirit Stones ({cost}/round required). Running at standard 1× rate without interrupting the queue; infusion resumes automatically once restocked.
 app.action.bonusSpiritStoneInsufficientTag,灵石不足 · 1×,Low Spirit Stones · 1×
 app.action.bonusSpiritStoneSource,灵石注灵,Spirit Stone Infusion
 app.action.bonusTechniqueSpeedDesc,{name}技艺 Lv.{level} 使行动速度增加 {percent}%,{name} Art Lv.{level} increases action speed by {percent}%
 app.action.bonusToolSpeedDesc,{name} 使行动速度增加 {percent}%,{name} increases action speed by {percent}%
+app.action.bonusTraitSpeedDesc,特质【{name}】使行动速度增加 {percent}%,Trait [{name}] increases action speed by {percent}%
 app.action.bonusWorldDesc,当前地点灵气浓郁度提供 {percent} 修炼加成,Local Qi density grants {percent} Cultivation bonus
 app.action.bonusWorldSourceFallback,灵脉地势,Spirit Vein Terrain
 app.action.combatDrops,按战斗掉落表结算,Settled by combat drop table
@@ -59,6 +65,8 @@ app.action.none,无,None
 app.action.outputs,产出,Outputs
 app.action.pendingBreakthroughDesc,当前境界圆满待突破，修炼所得修为将 100% 自动转化为道基底蕴,Current realm is at its peak awaiting breakthrough; 100% of Cultivation gained converts into Dao Foundation
 app.action.pendingBreakthroughTag,圆满待突破,Peak · Breakthrough Ready
+app.action.pipelineNoInsightDesc,特质【流水线】使制造不再产出任何感悟（技艺经验、伴生底蕴、六维经验与修为归零）,"Trait [Assembly Line] suppresses all crafting insights (Art EXP, Foundation, Six-Dim EXP, and Cultivation reduced to 0)"
+app.action.pipelineNoInsightTag,流水线 · 无感悟,Assembly Line · No Insight
 app.action.repeats,次数,Repeats
 app.action.repeatsAria,行动次数,Action repeats
 app.action.spiritStoneBadge,{count}/轮,{count}/round
@@ -389,6 +397,9 @@ app.crafting.navTooltipLevel,{level} 级,Lv.{level}
 app.crafting.navTooltipMaxed,已达最高等级,Max Level Reached
 app.crafting.navTooltipSpeed,行动速度 +{value}%,Action Speed +{value}%
 app.crafting.talisman,符箓,Talisman
+app.enhancement.blessingDoubleHint,万机之神的赐福：成功时 {percent}% 概率直接提升 2 级（上限 +{max}）,Blessing of the Omnissiah: {percent}% chance on success to jump +2 levels (cap +{max})
+app.enhancement.blessingProtectHint,万机之神的赐福：保护失败时 10% 概率消耗 3 份保护材料不掉级（余量不足回退普通保护）,Blessing of the Omnissiah: 10% chance on protected failure to consume 3× protection materials without dropping a level (falls back if insufficient)
+app.enhancement.blessingSpiritCostNote,万机之神的赐福生效：单次强化灵石消耗翻倍,Blessing of the Omnissiah active: Spirit Stone cost per attempt doubled
 app.enhancement.costLabel,单次费用,Cost / Attempt
 app.enhancement.currentLevel,当前 +{level},Current +{level}
 app.enhancement.durationLabel,单次耗时,Time / Attempt
@@ -1365,12 +1376,14 @@ app.traitTags.main.technique,技艺,Craft
 app.traitTags.mainLabel,主标签,Main Tag
 app.traitTags.secondary.accuracy,命中,Accuracy
 app.traitTags.secondary.action-speed,行动速度,Action Speed
+app.traitTags.secondary.alchemy,炼丹,Alchemy
 app.traitTags.secondary.armor,护甲,Armor
 app.traitTags.secondary.battle-start,开战,Battle Start
 app.traitTags.secondary.break,破招,Break
 app.traitTags.secondary.burn,燃烧,Burn
 app.traitTags.secondary.cooldown-speed,冷却加速,Cooldown Speed
 app.traitTags.secondary.cost,有代价,Trade-off
+app.traitTags.secondary.crafting,制造,Crafting
 app.traitTags.secondary.critical,暴击,Critical Hit
 app.traitTags.secondary.critical-avoidance,免爆,Critical Avoidance
 app.traitTags.secondary.critical-damage,暴击伤害,Critical Damage
@@ -1379,15 +1392,20 @@ app.traitTags.secondary.damage-over-time,持续伤害,Damage over Time
 app.traitTags.secondary.damage-reduction,免伤,Damage Reduction
 app.traitTags.secondary.duel,单挑,One-on-one
 app.traitTags.secondary.element-conversion,元素转换,Element Conversion
+app.traitTags.secondary.enhancement,秘法,Secret Arts
 app.traitTags.secondary.evasion,闪避,Evasion
+app.traitTags.secondary.extra-output,额外产出,Extra Output
 app.traitTags.secondary.fire,火属性,Fire
+app.traitTags.secondary.forging,炼器,Forging
 app.traitTags.secondary.formation,阵法,Formation
+app.traitTags.secondary.gathering,采集,Gathering
 app.traitTags.secondary.hitpoints-regen,气血自回,Health Regen
 app.traitTags.secondary.invisibility,隐身,Invisibility
 app.traitTags.secondary.kill-limit,击杀限制,Kill Restriction
 app.traitTags.secondary.manapoints-regen,灵力自回,Mana Regen
 app.traitTags.secondary.max-hitpoints,气血上限,Max Health
 app.traitTags.secondary.max-manapoints,灵力上限,Max Mana
+app.traitTags.secondary.mining,挖掘,Mining
 app.traitTags.secondary.multiple-enemies,多敌,Multiple Enemies
 app.traitTags.secondary.no-basic-attack,禁用普攻,No Basic Attacks
 app.traitTags.secondary.parry,化解,Parry
@@ -1401,6 +1419,8 @@ app.traitTags.secondary.spell-attack,术法攻击,Spell Attack
 app.traitTags.secondary.splash,溅射,Splash
 app.traitTags.secondary.stacking,叠层,Stacking
 app.traitTags.secondary.talisman,符箓,Talisman
+app.traitTags.secondary.technique-exp,技艺经验,Art EXP
+app.traitTags.secondary.technique-speed,技艺速度,Art Speed
 app.traitTags.secondary.threat,威胁,Threat
 app.traitTags.secondary.true-damage,真实伤害,True Damage
 app.traitTags.secondary.wave-end-healing,波末治疗,Wave-end Healing
@@ -5670,6 +5690,7 @@ insight.traits.filterAria,按标签筛选已觉醒特质,Filter awakened traits 
 insight.traits.levelGrowHint,成长加成：额外提升 +{scale}% 效果,Growth Bonus: +{scale}% extra effect
 insight.traits.modalTitle,调整特质装配,Manage Equipped Traits
 insight.traits.modifyBtn,调整装配,Modify Loadout
+insight.traits.mutuallyExclusiveTip,特质「{name}」与「{conflict}」互斥，无法同时装配,Traits [{name}] and [{conflict}] are mutually exclusive and cannot be equipped together
 insight.traits.noMatchedTip,当前标签筛选条件下暂无匹配的已觉醒特质。,No awakened traits match the current tag filters.
 insight.traits.noneEquippedTip,尚未装配任何特质。点击下方已觉醒特质直接装配。,No Traits equipped. Click an awakened Trait below to equip it.
 insight.traits.noneUnlockedTip,尚未觉醒任何特质。使用「觉醒石」可随机觉醒先天特质。,No Traits awakened yet. Use an Awakening Stone to awaken innate Traits.

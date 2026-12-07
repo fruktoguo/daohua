@@ -2464,72 +2464,62 @@ test('第22轮回归：真实 Unix 秒 1796638769 整毫秒跨越、亚 tick 持
   // 2. 单人活跃战斗亚半 tick（4e-8s = 0.4 tick）持续阵盘尾差：
   //    严禁误跳穿至 computeTargetTicks（20s），必须在首 tick（+100ns）耗尽归零并立即续充下一块阵盘。
   const nodes = listCombatNodeIds(liveCatalog)
-  const nodeId = nodes[0]
+  const nodeId = nodes.includes('node.yunxi-village') ? 'node.yunxi-village' : nodes[0]
   const nodeDef = liveCatalog.worldNodes.get(nodeId)
-  const combatActionId = nodeDef.availableActionIds.find(id => {
-    const def = liveCatalog.actions.get(id)
-    return def && def.combatEncounterId
-  })
-  const actionDef = liveCatalog.actions.get(combatActionId)
-  const encounter = liveCatalog.encounters.get(actionDef.combatEncounterId)
+  const actionDef = Array.from(liveCatalog.actions.values()).find(
+    def =>
+      def.combatEncounterId &&
+      !liveCatalog.dungeons.has(def.combatEncounterId) &&
+      (!def.allowedNodeIds?.length || def.allowedNodeIds.includes(nodeId)) &&
+      (!def.excludedNodeIds?.length || !def.excludedNodeIds.includes(nodeId)),
+  )
+  assert.ok(actionDef && nodeDef && nodeDef.encounterIds.length > 0, `节点 ${nodeId} 应存在可用野外讨伐行动`)
+  const encounter = liveCatalog.encounters.get(nodeDef.encounterIds[0]) ?? liveCatalog.encounters.get(actionDef.combatEncounterId)
 
-  const soloPlayer = createSimPlayerRuntime({
-    playerId: '00000000-0000-4000-8000-000000000099',
-    displayName: '亚Tick阵修',
-    lastSimulatedAtTicks: baseTicks,
-    stateVersion: 1,
-    realmLevel: 30,
-    experience: 0,
-    lifetimeExperience: 0,
-    combatExperience: 0,
-    simulationCarrySeconds: 0,
-    hitpoints: 8000,
-    maxHitpoints: 8000,
-    manapoints: 3000,
-    maxManapoints: 3000,
-    attackPower: 300,
-    defense: 100,
-    regenCarrySeconds: 0,
-    worldNodeId: nodeId,
-    queuePaused: false,
-    autoUseSlots: [
-      {
-        actionType: 'combat',
-        slotIndex: 0,
-        itemId: 'item.pojun-formation-disk',
-        quantity: 2,
-        enabled: true,
-        remainingDurationSeconds: 0,
-        cooldownUntilUnixSeconds: 0,
-        group: 'general',
-      },
-    ],
-    consumableTriggers: {},
-    talismanCooldowns: {},
-    buffs: [],
-    learnedAbilities: [],
-    abilitySlots: [
-      { abilityId: null, level: 1 },
-      { abilityId: null, level: 1 },
-      { abilityId: null, level: 1 },
-      { abilityId: null, level: 1 },
-      { abilityId: null, level: 1 },
-    ],
-    traitIds: [],
-    unlockedTraits: [],
-    spiritualRoots: { metal: 0, wood: 0, water: 0, fire: 0, earth: 0 },
-    coreAttributes: { stamina: 0, meridians: 0, attack: 0, bone: 0, agility: 0, consciousness: 0 },
-    equippedItems: {},
-    equippedTools: {},
-    techniques: {},
-    environmentEffects: {
-      combatHitpointRegen: 0,
-      combatManapointRegen: 0,
-      combatDamageReductionRatio: 0,
-      monsterWeakenRatio: 0,
+  const { restoreToState } = await import('./attributeResolver.ts')
+  const soloProfile = createDefaultProfile(liveCatalog)
+  soloProfile.displayName = '亚Tick阵修'
+  soloProfile.realmLevel = 30
+  soloProfile.hitpoints = 8000
+  soloProfile.maxHitpoints = 8000
+  soloProfile.manapoints = 3000
+  soloProfile.maxManapoints = 3000
+  soloProfile.combatAutoUseSlots = [
+    {
+      actionType: 'combat',
+      slotIndex: 0,
+      itemId: 'item.pojun-formation-disk',
+      quantity: 2,
+      enabled: true,
+      remainingDurationSeconds: 0,
+      cooldownUntilUnixSeconds: 0,
+      group: 'general',
     },
-    wallet: new Map([['item.pojun-formation-disk\0', 3]]),
-  })
+  ]
+  const soloState = restoreToState(
+    soloProfile,
+    0,
+    nodeId,
+    {
+      nodeId,
+      buildings: [],
+      effects: {
+        combatHitpointRegen: 0,
+        combatManapointRegen: 0,
+        combatDamageReductionRatio: 0,
+        monsterWeakenRatio: 0,
+      },
+      usages: [],
+    },
+    liveCatalog,
+    realUnix,
+  )
+  soloState.lastSimulatedAtTicks = baseTicks
+  soloState.hitpoints = 8000
+  soloState.maxHitpoints = 8000
+  soloState.manapoints = 3000
+  soloState.maxManapoints = 3000
+  const soloPlayer = createSimPlayerRuntime(soloState)
   const soloAction = {
     id: 'sim:solo:subtick-disk',
     actionId: actionDef.id,
@@ -2554,7 +2544,7 @@ test('第22轮回归：真实 Unix 秒 1796638769 整毫秒跨越、亚 tick 持
   )
 
   // 先推进跨过寻怪进入活跃战斗（首块阵盘已激活），再将剩余持续时长压到 4e-8s（0.4 tick）。
-  const enterCombatTicks = addSecondsExactTicks(baseTicks, encounter.searchSeconds + 0.1)
+  const enterCombatTicks = addSecondsExactTicks(baseTicks, soloAction.expedition.phaseDurationSeconds + 0.1)
   const warmupRes = advanceSimulationTo(
     soloPlayer,
     enterCombatTicks,
@@ -2563,7 +2553,7 @@ test('第22轮回归：真实 Unix 秒 1796638769 整毫秒跨越、亚 tick 持
   )
   assert.equal(soloAction.expedition.phase, CombatExpeditionPhase.Combat)
   const remainAfterWarmup =
-    3 + (warmupRes.assetDeltas.find(d => d.itemId === 'item.pojun-formation-disk')?.quantityDelta ?? 0)
+    3 + (warmupRes.assetDeltas.find(d => d.itemId === 'item.pojun-formation-disk')?.quantity ?? 0)
   assert.equal(remainAfterWarmup, 2, '进入战斗时应先消耗第 1 块阵盘')
 
   soloPlayer.state.autoUseSlots[0] = {
@@ -2589,7 +2579,7 @@ test('第22轮回归：真实 Unix 秒 1796638769 整毫秒跨越、亚 tick 持
     enterCombatTicks + 1n,
     '4e-8s 剩余时长应精确在 enterCombatTicks + 1 tick 处归零耗尽',
   )
-  const diskDelta = subTickRes.assetDeltas.find(d => d.itemId === 'item.pojun-formation-disk')?.quantityDelta ?? 0
+  const diskDelta = subTickRes.assetDeltas.find(d => d.itemId === 'item.pojun-formation-disk')?.quantity ?? 0
   assert.ok(diskDelta <= -1, '首 tick 耗尽后应立即续充消耗下一块阵盘，不得断档')
 
   // 3. 组队「符法·疾」Lv.7 非线性小数冷却 + 真实 Unix 秒 1796638769：验证无空转超限且正常多次触发符箓

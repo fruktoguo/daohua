@@ -2379,7 +2379,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
                     title={t('app.action.bonusSlowCraftOutputDesc', { percent: slowCraftPercent })}
                   >
                     <span className="action-bonus-pill action-bonus-pill--total">
-                      <span className="action-bonus-pill-source">慢工出细活</span>
+                      <span className="action-bonus-pill-source">{t('app.action.bonusSlowCraftSource')}</span>
                       <strong className="action-bonus-pill-tag">
                         {t('app.action.bonusSlowCraftOutputTag', { percent: slowCraftPercent })}
                       </strong>

@@ -856,6 +856,7 @@ export const appZh = {
       bonusToolSpeedDesc: '{name} 使行动速度增加 {percent}%',
       bonusLinggenSpeedDesc: '五行灵根赋能使行动速度增加 {percent}%',
       bonusTraitSpeedDesc: '特质【{name}】使行动速度增加 {percent}%',
+      bonusSlowCraftSource: '慢工出细活',
       bonusSlowCraftDurationTag: '×3 耗时',
       bonusSlowCraftDurationDesc: '特质【慢工出细活】使最终制造耗时变为 3 倍（消耗底蕴的配方不受影响）',
       bonusSlowCraftOutputTag: '期望 +{percent}%',

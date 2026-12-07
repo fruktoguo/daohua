@@ -575,7 +575,7 @@ public sealed class HeavenGateCommandTests
         Assert.True(used.Success, $"{used.Code}: {used.Message}");
         Assert.NotNull(economy.LastRequest);
         var debit = Assert.Single(economy.LastRequest!.Deltas);
-        Assert.Equal(HeavenGateRules.SuilingPillItemId, debit.ItemId);
+        Assert.Equal(HeavenGateRules.SuilingPillItemId, debit.AssetId);
         Assert.Equal(-1d, debit.Delta);
         Assert.False(economy.LastRequest.PersistLedger);
 

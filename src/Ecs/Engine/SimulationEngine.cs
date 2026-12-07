@@ -430,6 +430,8 @@ public static partial class SimulationEngine
             repeats += result.CompletedRepeats;
             changed |= result.Changed;
             changed |= CompleteResourceRegeneration(player, gameData, step);
+            if (player.Buffs.Active.Count > 0)
+                changed |= ((IPlayerResourceContext)player).ExpireBuffs(now.AddSecondsExact(step).ToUnixTimeMilliseconds() / 1000d);
         }
         }
         finally

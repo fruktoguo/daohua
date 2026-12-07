@@ -468,7 +468,7 @@ export function calculateActionYieldPreview({
     }
     if (slowCraftActive) {
       bonuses.push({
-        sourceName: '慢工出细活',
+        sourceName: t('app.action.bonusSlowCraftSource'),
         tag: t('app.action.bonusSlowCraftDurationTag'),
         type: 'speed',
         description: t('app.action.bonusSlowCraftDurationDesc'),

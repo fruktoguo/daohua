@@ -159,7 +159,7 @@ internal static partial class ActionExecutionRules
     /// 若 AddSecondsExact 后毫秒截断值仍小于 targetUnix（double ULP 误差或亚毫秒起点），
     /// 推进至首个不小于 targetUnix 的整毫秒，防止 0-tick 死循环或亚毫秒微步空转。
     /// </summary>
-    private static double SecondsUntilUnixBoundary(DateTimeOffset now, double nowUnix, double targetUnix)
+    internal static double SecondsUntilUnixBoundary(DateTimeOffset now, double nowUnix, double targetUnix)
     {
         if (!double.IsFinite(targetUnix) || targetUnix <= nowUnix) return 0;
         if (targetUnix >= MaxUnixBoundarySeconds) return double.PositiveInfinity;
@@ -200,6 +200,9 @@ internal static partial class ActionExecutionRules
         request.ActionCount += core.ActionCount;
         request.RepeatCount += core.RepeatCount;
         changed |= CompleteResourceRegeneration(player, gameData, stepSeconds);
+        // 窗口终点清理恰好到期的战外 Buff，保证宿主在 NextVisibleBoundaryUtc 醒来单步推进至整毫秒边界后当场生效。
+        if (player.Buffs.Active.Count > 0)
+            changed |= player.ExpireBuffs(at.ToUnixTimeMilliseconds() / 1000d);
         return changed;
     }
 

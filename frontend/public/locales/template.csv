@@ -30,6 +30,7 @@ app.action.bonusSlowCraftDurationDesc,"特质【慢工出细活】使最终制�
 app.action.bonusSlowCraftDurationTag,"×3 耗时",""
 app.action.bonusSlowCraftOutputDesc,"特质【慢工出细活】使每轮期望成品提升 {percent}%（整数必得、小数为额外产出 1 件的概率）",""
 app.action.bonusSlowCraftOutputTag,"期望 +{percent}%",""
+app.action.bonusSlowCraftSource,"慢工出细活",""
 app.action.bonusSpiritStoneDesc,"每轮消耗 {cost} 灵石，修为与灵力基础产出提升 {percent}",""
 app.action.bonusSpiritStoneInsufficientDesc,"当前灵石不足每轮 {cost} 灵石，暂按 1× 标准修炼且不中断队列；补充后自动恢复注灵加成",""
 app.action.bonusSpiritStoneInsufficientTag,"灵石不足 · 1×",""
