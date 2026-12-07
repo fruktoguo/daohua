@@ -1,33 +1,44 @@
-# 正式运行时采用 C 的 System Tag 与内核布局
+# 正式运行时 ECS System Tag 与内核布局架构规约
 
-- 决定时间：2026-12-07 01:12（UTC+08）；任务：`TASK-20261207-01`。
-- 目标：正式代码改执行方式，不改现在怎么算。A 固定为合流前最新主仓 `8d5468cc249c2e4b57de1137343b65d9558074c5`，包含先行提交 `7dbd937f` 和随后独立交付的坊市修复；不是实验仓的 12 月 3 日 A。实验 C `f1843fd0e177cc597d61c139cae990d0be5f1932` 用于提供已验证的派发与布局，不是新玩法真源。
+本文沉淀《道化太初》正式运行时的唯一架构定型与约束：服务端在线推进、组队参与会话、PVP 斗法与 `ComputeNode` 冷挂机补算统一运行在 `YuoCore` 单内核 `YuoWorld` 之上，全面采用 **ECS + System Tag** 架构。
 
-## 决定
+## 1. 全局唯一执行架构
 
-1. **规则从现行 A 向前保留，派发从 C 迁入**。以实验 A `92ac864871f051b8b8ec4b9d835144e0206136d1` 为基底，只移植 C 的执行差额。冲突或同一规则在不同文件时，以 A 的消费时点、条件、随机游标、统计、钱包和生命周期为准；不把旧配置、协议或快照格式移回主仓。行动、个人战斗、共享会话、斗法和补算使用真实分片，不能通过新 Tag 回调旧生产事件总线。
-2. **同机制复用，独立时点或副作用用明确的 Tag/System**。新主动功法按既有起手、治疗、支援、伤害、Buff 写入等实际步骤派发。常驻数值和已有乘区仍由公式计算，不按道具 ID 创建系统。受击、持续消耗、护盾、Buff 生命周期等有离散副作用的规则放在真实消费者上；同一模拟边界的顺序不变。无实体的领域参考入口不作为生产备用分支。
-3. **只在适合的位置优化布局**。将 C 的无引用能力标记、支持引用加值类型的 Hybrid 系统、段内 Tag 的紧凑索引等接入真实热路径。恶雷的空能力标记同样不存状态、没有生命周期回调，复用其余六种命中能力的同一值列挂摘和混合派发。共享战斗状态、所有权与带身份的生命周期对象保留引用语义，不为了值类型复制它们。内核在现行 `7ea09399d80d43456fce52b476c684d71205742d` 的契约上吸收 C `2829a00a491c202b3fb7240eaaf5162d1fd7c349` 的适用实现；保留现行生命周期修复、Fiber 所有权及异常、观测编译开关；最终内核为 `cf8edcaa14962b9c349ce5cd1dfcef75743db3ae`，见[内核移植裁决](../../vendor/YuoCore/docs/decisions/prodtag-kernel-port.md)。沿用单 submodule 和普通项目引用。
-4. **只在本机提交代码**。不推送、不部署、不连接正式库、不重新获取玩家数据。新内核在其仓库独立提交，主仓迁移只做一次提交，锁定内核指针。发布前必须让授权远端可检出该内核提交。
+- **唯一运行时**：`src/Ecs` 与 `vendor/YuoCore` 构成全仓唯一的游戏执行内核，覆盖角色行动、资源推进、旅行、组队协同、PVE 遭遇战、PVP 斗法与离线冷补算。
+- **零旁路 / 零双轨**：不存在内联非-ECS 战斗路径、过程式备用分支或第二套运行时内核；后续全部玩法、战斗与行动改动必须在现行 ECS 组件与 System Tag 上落地。
+- **单内核直引**：`vendor/YuoCore` 作为唯一 submodule 经普通 `ProjectReference` 直接引用，严格保留其生命周期语义、`YuoFiber` 单写者模型与零成本观测编译开关（`YUOCORE_TRACE_OFF` / `DAOHUA_OBSERVE_OFF`）。
 
-## 依据与取舍
+## 2. 122 个独立 System 与统一 System Tag 调度
 
-- 正式规则以[总纲 18 §4](../design/总纲/18-服务端ECS化执行架构与触发器规约.md#4-战斗内核批量调度器--段内触发器)和 [ECS 规约 §5.5](../backend/ecs-development-guide.md#55-战斗触发器域runsystemtag-段内派发不进-update-序列)为架构依据；调用行为以当前 A 源码和独立实跑为准。最新技能灵力、读条来源统计、双抗反伤是三个必须保留的跨版本更新。
-- 2026-12-07 核对本机 Git `2.56.0.windows.4.niugit`，并对照 [Git merge-tree 参考](https://git-scm.com/docs/git-merge-tree)与[源码测试](https://github.com/git/git/blob/v2.54.0/t/t4300-merge-tree.sh)：显式基底可做真实三方预检而不触碰正式索引或工作树。预检显示 13 个内容冲突；运行时变更仍需按生产调用者阅读并验证，不能只消冲突标记。
-- 内核依据固定两个版本中的 `YuoWorld.RunSystem`、组件存储、Fiber 源码和 [YuoCore 内核规约](../../vendor/YuoCore/docs/yuocore-ecs-kernel-rules.md)。既不换回旧整库而丢失主线修复，也不引入第二个内核或在正式进程同时加载 A/C。
-- 不采用每个技能独写 System、总 Tag 包旧分发或全部组件改值类型：三者分别复制共享逻辑、不能迁移实际派发、会改变引用和生命周期语义。此任务不调整玩法强度，也不把旧版性能报告当新版收益。
+全仓 `src/Ecs` 共包含 **122 个独立具象 System**，按调度层严格分离为帧主骨架与段内精确派发两层：
 
-## 验收
+1. **13 个 `IUpdate` 帧主骨架 System**：
+   - 行动推进管线 10 个：`ActionClockSystem`、`ActionQueueSystem`、`GatheringActionSystem`、`CraftingActionSystem`、`ActionBoundarySystem`、`TravelActionSystem`、`TimedActionYieldSystem`、`CombatActionBoundarySystem`、`CombatActionYieldSystem`、`PlayerClockCommitSystem`；
+   - 战斗推进主骨架 3 个：`CombatEventAdvanceSystem`、`CombatTargetSystem`、`CombatEventSystem`。
+   - 仅这 13 个骨架 System 参与每拍 `IUpdate` 调度，且一律遵守活动实体过滤与自然边界跳转，不退化为固定帧轮询。
+2. **109 个细粒度业务 System（97 种强类型 `ISystemTag`）**：
+   - 全部在对应自然边界或命令安全点内通过 `YuoWorld.RunSystem<T>(entity)` 同步精确派发，不进入 `IUpdate` 序列；
+   - **`IOnHitTrigger`（7 个 `YuoHybridSystem`）**：配合无引用值标记组件处理热路径命中反应（气血汲取、灵力汲取、双抗反伤、受击威胁、阵盘反应打击、特质反应、装备反应）；
+   - **`IPlayerActionQueueMutation`（5 个 System）**：按固定顺序扇出队列变更（`Prepare` → `Recovery` → `ReportArchive` → `Apply` → `CombatRelease`）；
+   - **`IRecordPlayerStats`（3 个 System）**：按固定顺序扇出三账本统计（`ActionStatsSystem` → `OfflineStatsSystem` → `DailyStatsSystem`）；
+   - 其余 `ISystemTag` 家族分别承载战斗相位、周期 Buff、持续消耗品、阵盘/技能/反应写入、行动阶段、组队参与会话以及斗法同刻波次与回放等离散语义。
 
-1. A 先通过全量门禁、独立封存。A/C 源码采用同一配表（最终对照嵌入指纹 `3a840827aca05524`）、数据库 Schema `82` 与玩家分段 `57`；不改变对外协议和存档格式。
-2. 候选真实个人、组队、斗法与冷补算入口无旧生产事件回退；关闭实际消费者可以检出缺失。内核专项回归及主仓 `scripts/verify.sh --full`、正式宿主本机烟测通过；容量链路只在独立回环数据库上运行，不等同固定规格生产验收。
-3. 两个独立 A 进程先证明可复现，再用相同固定输入对比 A/C；覆盖个人、双人、五人、斗法和中途恢复，逐条核事件顺序、伤害治疗、状态、技能资源、实际物资变更及能取得的随机游标。对账以当前 A 为期望，不以迁移后的值更新期望。发现差异先定位修正，不放宽断言。
-4. 记录提交、内核、配表指纹、复跑命令和实际验证范围。有限样例不冒充全输入等价证明；有未解释差异或必要门禁失败时不提交正式迁移。
+## 3. 组件与内核布局约束
 
-## 2026-12-07 后续主线重验
+1. **按语义区分值标记与引用组件**：
+   - 无状态、无生命周期回调的命中能力标记（如 `OnHitLeechComponent`、`ManaLeechComponent`、`ThornsComponent`、`ThreatOnTakenComponent`、`FormationReactiveStrikeComponent`、`TraitReactionComponent`、`EquipmentReactionComponent`）采用值类型组件，通过 `YuoHybridSystem` 在值列上直接匹配；
+   - 共享战斗状态、玩家所有权聚合视图、容器与带身份生命周期的对象保持引用组件语义，禁止为了值类型复制状态或破坏生命周期一致性。
+2. **同机制复用，禁止按 ID 克隆 System**：
+   - 相同执行机制（如伤害、治疗、支援、Buff 写入、消耗品生效）复用同一消费者并按配表参数分流；
+   - 只有独立触发时点或独立离散副作用才新增强类型 `ISystemTag` 与专用 System；
+   - 严禁使用「一个总 Tag 包裹过程式分发壳」绕过真实 System Tag 派发。
+3. **纯算法保留在无副作用库中**：
+   - 常驻属性乘区公式、伤害数学、快照编解码与只读目录查询保留在无副作用纯函数层（`src/Domain` 及共享数学类），不强行包装为事件派发。
+4. **段内派发零反射纪律**：
+   - `YuoWorld.RunSystem<T>` 基于稠密 `tagId` 紧凑索引直接调用，热路径禁止反射扫描、`Dictionary<Type, ...>` 派发或每实体堆分配。
 
-正式合流前主线推进到 `cfef4020`，纳入同刻 Buff 预览、斗法目标已倒地的用品裁决、超时平局盾及用品前后派生血线。遵循上面的既有决定：玩法按新版 A，复用 Buff 有序值队列、用品和终局 Tag；仅战报预览用未公开的层数镜像，不调用旧回调，也不提前实际叠层。原隔离 A/C 归档不覆盖；当前合流的 A 与 C 重新独立制品、逐条验证，并另外验证它们共享的 WebSocket 修复。
+## 4. 规则与回归守门
 
-2026-12-07 13:03:41（UTC+08）：对照 A 为 `cfef4020` 加已验证登录修复 `6465d039`。C 带入原修复不改协议、持久化或配表。A/A、A/C 独立 Release 的 15 组固定回执与旧脱敏十模板的 5,000 场（10,000 个角色）逐字节相同；配表 `3a840827aca05524`，存档分段 57。C 的全量门禁与实际宿主烟测通过。
-
-本机原容量门禁：C 的首次 2,000 个任务全部回写，34.72 秒超过原 30 秒预算；用 SHA-256 相同的主服与计算节点复验通过，冷窗 28.11 秒、500 路登录握手 P99 2.998 秒。保留两次实测，不归因给业务改动，不更改预算。排查时以真实回环 TCP 复现测试工具误把单次 HTTP 请求超时当成取消；工具只在原就绪时限内继续探测，调用方取消仍立即退出，依据 [.NET 10 GetAsync 契约](https://learn.microsoft.com/en-us/dotnet/api/system.net.http.httpclient.getasync?view=net-10.0)与 [.NET 10.0.14 固定源码](https://github.com/dotnet/runtime/blob/v10.0.14/src/libraries/System.Net.Http/src/System/Net/Http/HttpClient.cs)（2026-12-07 核对）。实测证据与复跑 (`D:/Project/Vibe/DaoHua-YuoCore-Lab/out/mainline-login-tags-20261207/README.md`)。仍需主工作区无并行修改时，才更新本地 `main`；不推送或部署。
+- 架构与调用契约以 [ECS 业务开发规约](../backend/ecs-development-guide.md#55-战斗触发器域runsystemtag-段内派发不进-update-序列) 和 [总纲 18 §4](../design/总纲/18-服务端ECS化执行架构与触发器规约.md#4-战斗内核批量调度器--段内触发器) 为准。
+- **消费者缺失必失败**：已装配遭遇与玩家实体的业务 Tag 必须由对应 System 真实消费，关闭任一消费者时测试必须能够直接检出缺失，不允许静默回退。
+- **全路径等价与确定性**：在线实时推进、组队参与会话、PVP 斗法与 `ComputeNode` 冷补算共享同一套 ECS System 与随机流通道；任何规则或布局修改需通过 `scripts/verify.sh --full` 及确定性回归验证。

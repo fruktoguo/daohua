@@ -1,6 +1,6 @@
 # 道化太初
 
-这是《道化太初》的内部开发基线。当前版本按 clean-room 方式从零建立领域、协议、运行时、PostgreSQL schema、前端连接层和部署拓扑；旧存档、旧 API、旧 WebSocket 包、旧表和旧组件模型不属于本版本的运行约束，也没有历史兼容层。
+这是《道化太初》的内部开发基线。当前版本以 **YuoCore 单内核 ECS + System Tag** 为全局唯一运行时执行架构，配合纯领域库、固定二进制协议、PostgreSQL 共享分段持久化和同源前端构建；不存在历史兼容层，也不存在非-ECS 备用执行路径。
 
 ## 最终架构
 
@@ -8,17 +8,19 @@
 浏览器
   └─ 同源 HTTPS / DHW1 WebSocket
        └─ daohua API（ASP.NET Core 10）
-            ├─ 玩家单写者内存聚合
+            ├─ YuoCore 单内核 ECS 运行时（EcsGameRuntime / EcsWorldShard）
+            │    └─ 122 个独立 System（13 个 IUpdate 主骨架 + 97 种 ISystemTag 段内派发）
             ├─ WebSocket 状态投影
             ├─ 资产与市场 PostgreSQL 事务
             ├─ latest-only section 刷盘 Worker
-            └─ 可选 ComputeNode 客户端（冷挂机补算）
+            └─ 可选 ComputeNode 客户端（共用 ECS 执行环境的冷挂机补算）
                  └─ PostgreSQL 18（唯一 durable 真源）
 ```
 
 核心原则：
 
-- 玩家在线时由单写者持有完整领域聚合；数据库不是每个字段一次一行，而是共享表中的少量稳定 section。
+- **ECS + System Tag 是全局唯一执行架构**：所有角色行动、资源推进、旅行、组队协同、PVE 遭遇战、PVP 斗法与冷挂机补算统一运行在 `YuoCore` 单内核 `YuoWorld` 之上。顶层仅保留 13 个 `IUpdate` 帧主骨架 System（行动管线 10 个 + 战斗推进/目标/日志 3 个），其余 109 个细粒度业务 System 通过 97 种强类型 `ISystemTag` 在段内精确派发（其中 `IOnHitTrigger` 由 7 个 `YuoHybridSystem` + 无引用值标记组件处理命中反应、`IPlayerActionQueueMutation` 扇出 5 个队列变更 System、`IRecordPlayerStats` 扇出 3 个账本统计 System）。
+- 玩家在线时由所属 ECS 分片单写者持有权威组件状态，命令边界经 `MutatePlayer` 视图操作后原地回写；数据库不是每个字段一次一行，而是共享表中的少量稳定 section。
 - 玩家状态分为 `progression`、`world`、`combat`、`buffs`、`loadout`、`settings`、`action_queue`、`duel` 八个 section。每个玩家对应共享表中的八行最新值，不建立“每个玩家一张表”。`action_queue` 中的讨伐行动保存搜寻/战斗阶段和确定性战斗标量，`durationSeconds=0` 仅表示由战斗状态机推进，不会被普通计时器丢弃。
 - 单人高频模拟在内存推进；按 10 分钟检查点或关键生命周期边界，将余额、脏分段及推进时刻原子提交。`platform.section_flush_queue` 是追加式待写队列，不是逐 Tick 历史；未被更新有效状态覆盖的死信保留为恢复证据。
 - 资产余额、唯一物品、订单冻结、成交、退款和幂等事务由 PostgreSQL 关系模型负责，并在一个事务内提交。
@@ -29,20 +31,21 @@
 
 ## 目录边界
 
-- `src/Domain`：纯领域模型、确定性模拟、战斗、世界和市场订单簿；不依赖 ASP.NET Core、数据库或浏览器。
+- `src/Domain`：纯领域库——POCO 状态、配表、公式、编解码、市场订单簿与触发器契约；不依赖 ASP.NET Core、数据库、浏览器或 `YuoEntity` 运行时对象。
+- `src/Ecs`：全局唯一游戏执行层——组件、分片、行动管线与 122 个独立 System（13 个 `IUpdate` 主骨架 + 109 个经 97 种 `ISystemTag` 精确派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应），统一承载行动推进、组队会话、PVE/PVP 战斗与冷挂机补算。
 - `src/Protocol`：HTTP/WebSocket/ComputeNode 共用的纯数据协议；不暴露领域聚合、运行时所有权或数据库对象。
 - `src/Server`：ASP.NET Core 宿主、Cookie 会话、WebSocket、PostgreSQL 适配、市场写者和后台 Worker。
-- `src/ComputeNode`：无状态的高延迟冷挂机批处理节点；没有生产数据库权限。
+- `src/ComputeNode`：无状态的高延迟冷挂机批处理节点，复用 `DaoHua.Ecs` 同一套 ECS 执行环境推进确定性补算；没有生产数据库权限。
 - `src/LoadTests`：独立容量与跨边界负载工具，不作为生产依赖。
 - `src/DataTool`：游戏数据 JSON 校验与指纹工具。
 - `frontend`：唯一正式 React/Vite 前端。
-- `tests/Domain.Tests`、`tests/Server.Tests`：领域、协议、编解码和运行时回归门禁。
+- `tests/Domain.Tests`、`tests/Ecs.Tests`、`tests/Server.Tests`：领域、ECS 运行时、协议、编解码与服务端回归门禁。
 - `config/game-data`：版本化游戏数据；编译期内嵌为程序集资源，运行时经 `GameDataCatalog.LoadEmbedded` 加载并校验指纹。
 - `tools/`：本地开发辅助工具（`config-editor` 可视化配表编辑器、`combat-simulator.html`）。
 - `art/`：美术与图像资源源文件。
 - `deploy/`：生产部署资产（`compose.prod.yaml`、systemd 单元、备份/归档/回滚脚本、Caddy 站点配置）。
 - `data`：运行数据目录（如本地工具需要），不进 Git、不进镜像。
-- `vendor/YuoCore`：固定版本 submodule；生产运行时内核，由 `src/Ecs` 承载游戏实体、系统和模拟。
+- `vendor/YuoCore`：固定版本 submodule；《道化太初》唯一生产运行时内核，为 `src/Ecs` 提供实体、稠密组件存储、`YuoHybridSystem` 与 `RunSystem<T>` 段内派发。
 
 ## 本地运行
 
@@ -179,9 +182,14 @@ SMOKE_REQUIRE_STATIC=0 node scripts/smoke-production.mjs http://127.0.0.1:5128
 ```
 
 
-## 历史性能基线
+## 架构文档入口
 
-OOP、ECS-current、ECS-optimized 三版本对照是历史实验，不是当前生产运行模式。实验条件和报告见 [`TASK-20260924-09`](docs/tasks/archive/archive-2026-09.md)；现在的交付口径为单内核 ECS 与独立容量门禁。
+- 全仓文档总索引：[`docs/README.md`](docs/README.md)
+- ECS 业务开发唯一权威规约：[`docs/backend/ecs-development-guide.md`](docs/backend/ecs-development-guide.md)
+- 正式运行时 ECS System Tag 与内核布局规约：[`docs/decisions/production-system-tag-port.md`](docs/decisions/production-system-tag-port.md)
+- 服务端 ECS 执行架构与触发器规约：[`docs/design/总纲/18-服务端ECS化执行架构与触发器规约.md`](docs/design/总纲/18-服务端ECS化执行架构与触发器规约.md)
+- 持久化架构与 Redis 选型决策：[`docs/backend/commercial-persistence-architecture.md`](docs/backend/commercial-persistence-architecture.md)
+- 工程协作与发布规则：[`AGENTS.md`](AGENTS.md)
 
 ## Docker 与生产部署
 

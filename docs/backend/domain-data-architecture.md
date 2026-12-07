@@ -1,6 +1,6 @@
 # 道化太初 · 服务端领域数据架构规约（聚合单写者模型）
 
-本文档定义《道化太初》服务端的领域模型设计、数据类型规范与并发所有权架构。当前实现为 **ECS 分片 Fiber 运行时（`EcsGameRuntime`/`EcsWorldShard`/`YuoFiber`，内核 `vendor/YuoCore`）+ `EcsPlayerRuntimeAdapter` 玩家级单写者 + 命令边界 `PlayerAggregate` 聚合重建**模型：玩家状态常驻 ECS 组件，业务命令经 `EcsWorldShard.MutatePlayer` 将组件重建为聚合执行领域操作后整体回写。当前处于本地开发/内测阶段，数据模型、快照、Protocol 和部署拓扑采用一次性切换，不设计历史兼容层。
+本文档定义《道化太初》服务端的领域模型设计、数据类型规范与并发所有权架构。当前全局唯一运行时为 **YuoCore 单内核 ECS + System Tag 运行时（`EcsGameRuntime`/`EcsWorldShard`/`YuoFiber`，122 个独立 System、13 个 `IUpdate` 主骨架 + 97 种 `ISystemTag` 段内派发）+ `EcsPlayerRuntimeAdapter` 玩家级单写者 + 命令边界 `PlayerAggregate` 分段视图**模型：玩家状态常驻 ECS 组件，业务命令经 `EcsWorldShard.MutatePlayer` 包装为聚合视图执行领域操作后原地回写。当前处于本地开发/内测阶段，数据模型、快照、Protocol 和部署拓扑采用一次性切换，不设计历史兼容层。
 
 ---
 
@@ -13,7 +13,7 @@
 │ 1. 聚合非线程安全：PlayerAggregate 只在命令边界内独占重建与回写，跨边界不常驻 │
 │ 2. 并发粒度是玩家：每个在线玩家路由到唯一 ECS 分片 Fiber，玩家级 gate 兜底串行 │
 │ 3. 跨边界不持引用：命令以 (command, payload) 数据形式进入 MutatePlayer 通道执行 │
-│ 4. 逻辑由唯一引擎驱动：SimulationEngine.AdvanceTo（src/Ecs/Engine）是唯一确定性推进真源 │
+│ 4. 逻辑由唯一 ECS 管线驱动：src/Ecs 的 122 个 System + 97 种 Tag 是唯一确定性真源 │
 │ 5. 状态同步与持久化解耦：MarkDirty 标记分段，latest-only 队列异步落盘    │
 └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -55,16 +55,16 @@
     - `Loadout`（`PlayerLoadoutState`，含 `AutoUseSlotState`）：装备实例引用、已学功法与自动使用槽；
     - `Settings`（`PlayerSettingsState`）：低频偏好（循环开关 `LoopEnabled`、自动移动开关 `AutoTravelEnabled`、语言等）；
     - `ActionQueue`（`QueuedAction` 队列）：进行中与排队行动，`RemainingRepeats == -1` 为无限循环；
-    - `Duel`（`PlayerDuelState`）：斗法遭遇计数、冷却、暂存区与战报账本（记账口径见 `docs/design/行动统计系统.md`）。
+    - `Duel`（`PlayerDuelState`）：斗法遭遇计数、冷却、暂存区与战报账本（记账口径见 [总纲第十七篇 行动统计系统](../design/总纲/17-行动统计系统.md)）。
   - **脏标记驱动**：状态变更通过 `MarkDirty(PlayerSectionKind)` / `Touch` 记录脏分段；`DirtySections` 只读视图供宿主差量刷盘与增量协议投影使用。
   - **资产不进聚合**：灵石、可堆叠物品余额与唯一装备实例统一由 `AssetWallet`（运行时钱包视图）+ `economy.*` 关系表管理，聚合八分段不含 Inventory/Stats 切片。
   - **数值边界明确**：属性、收益、倍率和玩法时长遵循 `AGENTS.md` 的 `double` 规范；ID、版本、序列属于离散技术字段，使用强类型表示。
 
-### 3. 第三层：业务推进与结算引擎（`src/Ecs/Engine/`、`src/Ecs/Combat/`；Domain 保留 POCO/契约/`Market/`）
-- **职责**：驱动离散时间推进、战斗结算与市场撮合。行动/战斗调度引擎本体位于 `src/Ecs`（对 `IPlayerResourceContext`/`IPlayerActionContext` 接口执行，吃聚合或组件上下文等价）；Domain 保留全部 POCO、结算契约、公式与配表。
+### 3. 第三层：ECS 执行与纯算法引擎（`src/Ecs/`；`src/Domain/` 保留 POCO/公式/契约/`Market/`）
+- **职责**：驱动离散时间推进、战斗结算、反应触发与市场撮合。全部行动推进、战斗相位、队列变更、三账本统计与命中反应规则均由 `src/Ecs` 承载；Domain 只保留纯 POCO、无状态公式、结算契约、配表与市场订单簿。
 - **规范**：
-  - **单一真源铁律**：所有挂机时间、产物结算与战斗模拟严格以 `SimulationEngine.AdvanceTo`（`DaoHua.Ecs`）为唯一实现，确定性、由玩家所属 ECS 分片串行调用。
-  - `CombatSkillEngine` 负责技能施放/冷却/耗蓝结算，`EncounterWaveSelector` 按遭遇预算确定性抽选波次，`PlayerAttributeResolver` 解算面板属性。
+  - **ECS + System Tag 唯一真源铁律**：在线实时推进、组队会话、PVP 斗法与 `ComputeNode` 冷挂机补算统一运行在 `YuoCore` 单内核 `YuoWorld` 之上（122 个独立 System：13 个 `IUpdate` 主骨架 + 109 个经 97 种 `ISystemTag` 派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应），禁止新增过程式非-ECS 旁路。
+  - `CombatSkillEngine` 负责技能施放/冷却/耗蓝计算，`EncounterWaveSelector` 按遭遇预算确定性抽选波次，`PlayerAttributeResolver` 解算面板属性。
   - `OrderBook`/`MarketPartitioner` 提供纯函数撮合与分片路由；市场写者边界在宿主 `MarketRuntime`。
 
 ### 4. 第四层：持久化与协议投影（`src/Server/Clean/`）
@@ -181,7 +181,7 @@ src/Domain/
     └── AssetModels.cs       # AssetWallet / AssetBalance / AssetKey
 ```
 
-> `src/Domain/Constants/`、`src/Domain/Models/` 为历史遗留空目录，不属于现行拓扑。
+> Domain 层按领域子域组织，不再设置顶层 `Constants` 或 `Models` 杂烩目录。
 
 宿主侧（`src/Server/Clean/`）：`EcsPlayerRuntimeAdapter`（`src/Server`，`IPlayerRuntime` 实现）、`MarketRuntime`、`WebSocketRuntime`、`ProtocolSnapshotMapper`、`SectionCodec`、`Postgres*Repository`、`*Worker`/`*HostedService`。
 

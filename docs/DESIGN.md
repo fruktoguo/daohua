@@ -119,7 +119,7 @@
 - **怪物=基准×倾向**：普通 80% 属性/300% 生命、精英 120%/500%、领主 150%/2000%；玄甲巨兽、影蝠刺客等倾向模板在基准上量化派生，不做隐藏补正。
 - **普攻/吟唱统一动作时间线**：全单位共用出手时钟推导，技能吟唱占用时间线、普攻填充空档；吟唱打断退还预扣灵力且不进入冷却。
 - **对抗公式参数化**：暴击/免爆、破招/化解共用 `K=100` 的线性概率公式族，闪避/命中单独走根号慢尾曲线 `r³/(1+0.5r²√r+r³)`（`r=E/(2A+100)`）（点数对抗非固定百分比）；伤害链为大类抗性重击阻尼平方减伤 + 分类增减伤 + 免伤收口，百分比修饰统一走 Linear/NonLinear 双曲线点数（详见 `战斗设计.md` §7.1/§7.5）。
-- **反应钩子管线**：吸血/吸蓝/反伤等效果走统一 `ResolveAttack` 插桩点的三阶段钩子，特性可排序扩展。
+- **命中反应触发器域**：吸血、吸蓝、双抗反伤、受击威胁、阵盘反应、特质与装备反应在 `ResolveAttack` 结算点统一经 ECS `RunSystem<IOnHitTrigger>` 派发（7 个 `YuoHybridSystem` + 无引用值标记组件），无非-ECS 内联旁路。
 - **Buff 可变数值层数化**：凡通过 Buff 实现的数值增减随技能/特质/装备或施法者成长提升，提升量只能表现为层数/动态派生层数或本次授予持续时间；每层效果值是固定量子，严禁按外部等级系数放大。
 - **状态常驻进战斗**：血蓝跨战保留、死亡状态下灵力照回而生命锁 0；团灭按遭遇 `onPartyWipe` 分流——`respawn` 原地躺尸续打残局（怪物停手但回复/冷却照走、起身仅补满 HP、躺尸 DoT 全灭算胜、无兜底），`defeat` 终局判负由模式层善后。
 
@@ -237,14 +237,14 @@
 
 核心设计意图：
 
-- **聚合 + ECS 分片单写者**：`PlayerAggregate` 按 `PlayerSectionKind` 八分段（命令内经文档往返重建）；运行时为 YuoCore ECS——同一玩家按 `PlayerId` 哈希固定路由到 `EcsWorldShard`（`YuoWorld`+`YuoFiber`），命令与模拟推进在分片 Fiber 内串行，`EcsPlayerRuntimeAdapter` 玩家级 `SemaphoreSlim` 保证跨边界串行；跨边界不得直接持有聚合或 `YuoEntity` 引用。
-- **唯一真源推进**：挂机时间、产物结算、战斗模拟全部经 `SimulationEngine.AdvanceTo(state, now)`，杜绝第二套执行器。
+- **ECS + System Tag 全局唯一执行架构**：所有角色行动、资源推进、旅行、组队协同、PVE 遭遇战、PVP 斗法与冷挂机补算统一运行在 `YuoCore` 单内核 `YuoWorld` 上（122 个独立 System：13 个 `IUpdate` 帧主骨架 + 109 个经 97 种强类型 `ISystemTag` 精确派发的业务 System）。同一玩家按 `PlayerId` 哈希路由到唯一 `EcsWorldShard` 分片 Fiber 串行执行，`EcsPlayerRuntimeAdapter` 的玩家级 `SemaphoreSlim` 保证跨边界串行；命令边界经 `PlayerAggregate` 八分段视图操作组件状态，跨边界不得直接持有聚合或 `YuoEntity` 引用。
+- **零旁路唯一推进**：在线实时推进、组队会话与离线冷挂机补算共用同一套 ECS System 与 System Tag 管线，禁止新增过程式非-ECS 旁路或第二套执行器。
 - **latest-only 落盘**：高频变化只更新内存与 WebSocket，按合并后的 section 定时写回，不记逐 Tick 历史；写回失败必须保留可恢复证据。
 - **明确禁止的三种形态**：每玩家一物理表（禁）、一行巨型 Blob 全量重写（禁）、Redis 作关键数据真源（禁）；可重建投影永不当权威。
 - **ComputeNode 只做冷挂机补算**：高延迟节点执行确定性补算，不持玩家权威、不直连生产库。
 - **容量预算**：2c4g/40g 目标 5000+ 账号、100+ 持续收发、500+ 高峰、2000+ 离线补算。
 
-> 真源：[`backend/commercial-persistence-architecture.md`](backend/commercial-persistence-architecture.md)（持久化唯一权威）、[`backend/domain-data-architecture.md`](backend/domain-data-architecture.md)、[`backend/logic-development-guide.md`](backend/logic-development-guide.md)、总纲 [第十五篇 服务端领域数据架构](./design/总纲/15-服务端领域数据架构与聚合运行时规约.md) / [第十六篇 生产部署与容量目标](./design/总纲/16-生产部署安全边界与容量目标.md)。
+> 真源：[`backend/ecs-development-guide.md`](backend/ecs-development-guide.md)（ECS 业务开发唯一权威）、[`decisions/production-system-tag-port.md`](decisions/production-system-tag-port.md)（正式运行时 System Tag 与内核布局规约）、[`backend/commercial-persistence-architecture.md`](backend/commercial-persistence-architecture.md)（持久化唯一权威）、[`backend/domain-data-architecture.md`](backend/domain-data-architecture.md)、总纲 [第十八篇 服务端ECS化执行架构与触发器规约](./design/总纲/18-服务端ECS化执行架构与触发器规约.md) / [第十六篇 生产部署与容量目标](./design/总纲/16-生产部署安全边界与容量目标.md)。
 
 ---
 
@@ -294,6 +294,6 @@
 | 统计 | 行动实例/离线/每日三账本 | `design/行动统计系统.md` |
 | 社交 | 聊天与日志同源按作用域分组 | `design/传音频道与日志分组.md` |
 | 叙事 | 碎片化叙事，不设总答案 | `world/README.md` |
-| 服务端 | 聚合单写者热状态 + PG 唯一权威 | `backend/` 系列 |
+| 服务端 | ECS + System Tag 全局唯一运行时 + PG 唯一权威 | `backend/ecs-development-guide.md` + 总纲 18 + `backend/` |
 | 前端 | 服务端真值呈现层 + 暗墨玄石美学 | [`10-前端UI设计系统与修仙交互规范.md`](./design/总纲/13-前端UI设计系统与修仙交互规范.md) + `frontend/` |
 | 治理 | 兼容清零 + 禁止过度防御 + 信封强对齐 | `../AGENTS.md` |

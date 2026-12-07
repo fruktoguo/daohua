@@ -47,7 +47,9 @@ docs/
 | [domain-data-architecture.md](backend/domain-data-architecture.md) | 服务端领域数据架构规约：`PlayerAggregate` 聚合 + `PlayerSectionKind` 八分段、`MarkDirty` 脏标记、`SectionCodec` 编解码与强类型 ID。 |
 | [db-version-changes.md](backend/db-version-changes.md) | **数据库与存档版本变更台账（`vX -> vY`）**：日常开发涉及 DDL、存档载荷及破档配表变更时的强制登记簿与发版迁移指引。 |
 | [logic-development-guide.md](backend/logic-development-guide.md) | 服务端业务逻辑开发指南：ECS 运行时 + `PlayerAggregate` 文档往返的命令路由、`SimulationEngine` 推进与 `MarkDirty` 分段标记 SOP 与红线。 |
-| [ecs-development-guide.md](backend/ecs-development-guide.md) | **ECS 业务开发规约（权威）**：组件/系统/分片/管线模型、`MutatePlayer` 命令通道、`CanBulkAdvance` 资格、脏标记差集、持久化边界与新功能落地 checklist。 |
+| [ecs-development-guide.md](backend/ecs-development-guide.md) | **ECS 业务开发规约（权威）**：全局唯一 ECS + System Tag 执行架构（122 个独立 System、13 个 `IUpdate` 主骨架 + 97 种 `ISystemTag`、7 个 `YuoHybridSystem` 值标记命中反应）、`MutatePlayer` 通道、`CanBulkAdvance` 资格、脏标记差集与落地 checklist。 |
+| [production-system-tag-port.md](decisions/production-system-tag-port.md) | **正式运行时 ECS System Tag 与内核布局架构规约**：单内核 `YuoWorld`、122 个 System 调度分层、值标记与引用组件布局边界、零旁路与回归守门约束。 |
+| [ws-login-capacity.md](decisions/ws-login-capacity.md) | **登录收发与后台展示刷新分离**：WebSocket 登录关键路径、存在感投影、风控取池顺序与容量复验边界。 |
 | [game-data.md](backend/game-data.md) | `config/game-data` 配置架构：权威源、文档拓扑、版本与发布校验。 |
 | [performance-baseline.md](backend/performance-baseline.md) | 性能基线现行入口：当前支持的重测场景与参数口径；2026-08-06 历史样本已归档至 `archive/perf-baseline-20260806.md`。 |
 | [anti-multi-open.md](backend/anti-multi-open.md) | 防多开模块设计规约：标签页互斥 / 单账号互踢 / 设备指纹配额三道独立开关防线、准入裁决顺序、顶替会话安全拆除链与协议关闭码约定。 |
@@ -91,7 +93,7 @@ docs/
 | 文档 | 定位 |
 | --- | --- |
 | [analysis/](archive/analysis/) | 时点性项目分析快照：`project-analysis-20260828.md`、`project-analysis-20260910.md`、`project-analysis-20260915.md`，供追溯演进脉络。 |
-| [design/](archive/design/) | 废弃/被取代的设计稿：`initial-design.md`（v0.1 历史底稿，内容已由 总纲 吸收）、`ecs-architecture-and-evolution-plan.md`（ECS/Fiber 推演稿，已被聚合模型取代）、`early-game-skills-design.md`（废弃 stub，真源为 `config/game-data/abilities/`）、`milky-way-idle-mapping.md`（外部借称清理记录，已废除）、`battle-scene-demo.html`（早期战斗场景静态演示，已被 战斗演武画廊 演武沙盘取代）。 |
+| [design/](archive/design/) | 废弃/被取代的设计稿：`initial-design.md`（v0.1 历史底稿，内容已由 总纲 吸收）、`ecs-architecture-and-evolution-plan.md`（早期 ECS/Fiber 推演稿，已由 `backend/ecs-development-guide.md` 与总纲 18 取代）、`early-game-skills-design.md`（废弃 stub，真源为 `config/game-data/abilities/`）、`milky-way-idle-mapping.md`（外部借称清理记录，已废除）、`battle-scene-demo.html`（早期战斗场景静态演示，已被 战斗演武画廊 演武沙盘取代）。 |
 | [discussions/](archive/discussions/) | 已沉淀或废弃的临时设计草案：`任务队列系统与组件设计草案.md`、`全量物品重构与T1-T2设计草案.md`。 |
 | [audits/](archive/audits/) | 已结题的文档与实现一致性审计旧轮次：`doc-vs-implementation-20260914.md`、`doc-vs-implementation-20260914-recheck.md`、`doc-vs-implementation-20260915.md`、`doc-vs-implementation-20260916.md`，时点性证据仅供追溯。 |
 | [perf-baseline-20260806.md](archive/perf-baseline-20260806.md) | 首轮性能基线历史样本：已删除场景（online/idle-offline 等）与已删除端点的原始数据，仅供追溯。 |

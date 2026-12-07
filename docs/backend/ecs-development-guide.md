@@ -1,16 +1,18 @@
 # 道化太初 · ECS 业务开发规约
 
-本文档是**在现行 ECS 运行时上开发业务逻辑的唯一权威规约**。架构总览见 `docs/backend/logic-development-guide.md` 与 `docs/backend/domain-data-architecture.md`；本文只管"怎么在 ECS 上正确写业务"。
+本文档是**在《道化太初》全局唯一执行架构（ECS + System Tag）上开发业务逻辑的权威规约**。架构总览见 `docs/backend/logic-development-guide.md`、`docs/backend/domain-data-architecture.md` 与 [正式运行时 ECS System Tag 架构规约](../decisions/production-system-tag-port.md)；本文只管"怎么在 ECS 上正确写业务"。
+
+> **全局唯一实现硬规则**：`src/Ecs` 的 ECS + System Tag 架构（122 个独立 System：13 个 `IUpdate` 帧主骨架 + 109 个经 97 种 `ISystemTag` 段内精确派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应）是《道化太初》全部玩法、行动、组队、PVE/PVP 战斗与冷挂机补算的唯一实现。后续全部玩法、战斗与行动改动必须直接落在现行 ECS 组件与 System Tag 上，**禁止新增过程式非-ECS 旁路、内联战斗备用路径或回写历史过程式逻辑**。
 
 ## 0. 分层定位速查
 
 | 层 | 位置 | 职责 | 禁止 |
 | --- | --- | --- | --- |
 | 领域原语 | `src/Domain` | POCO 状态、配表、公式、编解码、聚合、持久化 DTO、触发器契约（`PendingCombatTrigger`/`ICombatTriggerSink` 接口） | ASP.NET/DB/宿主/`YuoEntity` 等运行时对象 |
-| ECS 执行 | `src/Ecs` | 组件、系统、分片、行动管线、规则本体；`Systems/ActionExecutionRules.*` 持有行动规则，`Systems/CombatActionRules`/`CombatEventAdvanceSystem` 持有战斗规则；`Engine/SimulationEngine` 与 `Combat/DeterministicCombatEngine` 仅为无世界测试/兼容门面 | DB/网络/宿主引用 |
+| ECS 执行 | `src/Ecs` | 全局唯一执行层：组件、分片、行动管线与 122 个独立 System（13 个 `IUpdate` 主骨架 + 109 个经 97 种 `ISystemTag` 派发的业务 System，含 7 个 `YuoHybridSystem` 命中反应）；行动与战斗规则本体全部驻留于此 | DB/网络/宿主引用、非-ECS 过程式旁路 |
 | 宿主适配 | `src/Server`（`EcsPlayerRuntimeAdapter`、`Program`）| 命令路由、会话、持久化边界 | 直接持有 `PlayerAggregate`/`YuoEntity` |
 | 共享边界 | `src/Server.Clean`（编译 `src/Server/Clean/**`）| 仓储、DTO 映射、Worker | 领域规则 |
-| 内核 | `vendor/YuoCore`（`ecs-optimized` 分支 submodule）| ECS/Fiber 框架原语 | 本仓任务默认不改 |
+| 内核 | `vendor/YuoCore`（唯一生产运行时内核 submodule）| ECS/Fiber/HybridSystem/Tag 框架原语 | 本仓任务默认不改 |
 | 计算节点 | `src/ComputeNode` | 冷挂机补算：Decode→`EcsWorldShard`→`RunPlayerOnceAsync`→Encode | 生产数据库/宿主引用 |
 
 依赖方向：`Server → src/Ecs + Server.Clean + Domain + Protocol + YuoCore`；`src/Ecs → Domain + YuoCore`；`Domain → YuoCore(Abstractions/Ecs)`。禁止反向与循环。
@@ -115,23 +117,24 @@ public sealed class MySystem : YuoSystem<MyComponent>, IUpdate
 
 ## 5.5 战斗触发器域（`RunSystem<tag>` 段内派发，不进 Update 序列）
 
-战斗命中等结算点产出的反应效果走**触发器派发**，不走每拍扫描：
+战斗命中等结算点产出的反应效果统一走**ECS 实体触发器派发**，不走每拍扫描，也不存在非-ECS 内联备用路径：
 
 ```text
 ResolveAttack 落账
   → encounter.PendingTriggers 入队（攻击方/受击方各一条）
-  → sink.Drain：ECS 路径 RunSystem<IOnHitTrigger>(unitEntity)；无实体路径内联数学
+  → EcsCombatTriggerSink.Drain：RunSystem<IOnHitTrigger>(unitEntity)
+  → 7 个 YuoHybridSystem 按 SystemOrder 同步消费
   → 主事件灵力回填 + 衍生事件按序并入
 （UpdateOutcome 永远在触发器结算之后 → OnHitHeal 可救活自己）
 ```
 
-- **正式执行只走实体派发**：正式斗法、共享会话、个人与补算进入对应 World。`InlineCombatTriggerSink` 仅为无 World 的规则参考；两者共用公式与实际效果实现，生产副作用不得回退到旧回调。触发器的主事件补写和衍生事件顺序共用 `CombatHitEventSettlement`。
-- **命中能力使用值标记**：无状态的 `OnHitLeech`、`ManaLeech`、`Thorns` 等由 `CombatTriggerSurface.Attach/Sync` 装配，命中消费者使用 `YuoHybridSystem` 按单位加能力匹配。汲取随静态面板挂摘；战中 Buff 能临时赋予反伤，`Thorns` 伴随遭遇常驻并读取命中当刻的有效双抗。拥有者和战态仍是引用；标记不带参数，不入存档。
-- **条件特质按需监听**：进入战斗时定格特质 ID/等级并挂接 `CombatTraitListeners`；战中修改不改变本场特质与监听，下一场入战才生效。存活人数变化只触发已挂检查器，无监听者直接旁路。单人战斗普通面板刷新与快照恢复必须使用本场 `CombatTraitState` 参与属性解析，不能重新消费玩家当前特质；恢复从持久化定格重建绑定。新增条件特质按入战激活 ID 注册，不往死亡/复活入口追加全员 ID 检查。
-- **新增触发器检查**：优先复用同规则的消费者与固定时点；只有不同副作用或相位新增强类型 Tag。命中时用 `PendingCombatTrigger`、能力标记和 `SystemOrder` 固定顺序；新能力同步登记消费位与回执。其余效果由对应相位或写入信箱派发，保持同刻缓冲中的实际提交顺序。测试应验证启用真实效果，以及缺指定消费者时立即失败。
+- **唯一实体派发口径**：个人战斗、组队会话、PVP 斗法与冷挂机补算统一在所属 `YuoWorld` 内经 `EcsCombatTriggerSink` 与 `RunSystem<IOnHitTrigger>` 派发；主事件补写与衍生事件顺序由 `CombatHitEventSettlement` 统一维护，禁止任何非-ECS 旁路或过程式回调。
+- **7 个 `YuoHybridSystem` + 无引用值标记**：无状态命中能力标记（`OnHitLeechComponent`、`ManaLeechComponent`、`ThornsComponent`、`ThreatOnTakenComponent`、`FormationReactiveStrikeComponent`、`TraitReactionComponent`、`EquipmentReactionComponent`）由 `CombatTriggerSurface.Attach/Sync` 按需挂摘，7 个对应 `YuoHybridSystem` 在值列上按单位与能力交集匹配。汲取随静态面板挂摘；战中 Buff 可临时赋予反伤，`ThornsComponent` 伴随遭遇常驻并读取命中当刻的有效双抗。拥有者与战态保持引用组件语义；值标记不带参数、不入存档。
+- **条件特质按需监听**：入战时定格特质 ID/等级并挂接 `CombatTraitListeners`；战中修改不改变本场特质与监听，下一场入战才生效。存活人数变化只触发已挂检查器，无监听者直接旁路。单人战斗面板刷新与快照恢复统一使用本场 `CombatTraitState` 参与属性解析，恢复时从持久化定格重建绑定；新增条件特质按入战激活 ID 注册，不往死亡/复活入口追加全员 ID 检查。
+- **新增触发器检查**：优先复用同规则的消费者与固定时点；仅在需要不同副作用或独立相位时新增强类型 `ISystemTag`。命中效果使用 `PendingCombatTrigger`、无引用值标记组件与 `SystemOrder` 固定顺序，并同步登记消费位与回执；其余效果由对应相位或写入信箱派发。测试须验证启用真实效果，以及缺指定消费者时立即失败。
 - **RNG 与顺序**：触发器随机数走 `context.NextRoll()`（通道 64+，与核心结算 0~15 隔离）；消费顺序 = 入队顺序 + `SystemOrder`，无字典序。
 - **负载传递**：`CombatTriggerInboxComponent.Trigger` 是命中派发的唯一通道，`finally` 恢复外层负载与消费位。触发器不得直接改变边界时刻表（只可改数值与队列内容）。
-- **`CombatEvent` 字段语义**：主事件在触发器结算完成后补写灵力，独立治疗事件由结算点写入。反伤与气血汲取事件按原顺序跟在主事件之后，反伤记录结算时的灵力与护盾，不回流触发；气血汲取携带治疗和原技能标识。字段完全沿用迁移前口径。
+- **`CombatEvent` 字段语义**：主事件在触发器结算完成后补写灵力，独立治疗事件由结算点写入。反伤与气血汲取事件按序跟在主事件之后，反伤记录结算时的灵力与护盾且不回流触发；气血汲取携带治疗量与原技能标识。
 
 ## 5.6 结算统计（同步 tag）
 
@@ -146,21 +149,20 @@ ResolveAttack 落账
 ```
 
 - 行动账本只有在已建账时写入；离线账本仅 `Presence == Offline` 写入；每日账本先按 UTC+8 自然日切桶，再写入。
-- 三账本按同一源集合顺序累加，最后标记 `Duel` 脏段。命令视图、普通推进和批量推进均走同一同步 sink。
-- 独立 POCO 聚合使用 `ActionReportBook` 的内联记账入口；字段增量算法只有 `PlayerStatsDelta.ApplyTo` 一份。新统计字段必须同步补齐增量与账本序列化契约。
-- 信箱是运行时工作状态，不进入存档；不得保留奖励集合或命令上下文至下次 tick。
+- 三账本由 `IRecordPlayerStats` 扇出的 3 个 System 按同一源集合顺序累加（字段增量算法唯一收口于 `PlayerStatsDelta.ApplyTo`），最后标记 `Duel` 脏段。命令视图、普通推进与批量推进全部走同一同步 sink。
+- 新统计字段必须同步补齐 `PlayerStatsDelta` 增量与账本序列化契约；信箱是运行时工作状态，不进入存档，也不得跨 tick 保留奖励集合或命令上下文。
 
 ## 5.7 战斗相位规则本体
 
-`CombatEventAdvanceSystem` 保持自然边界与批量窗口。通用相位安排周期效果、出手、复活与终局；实际副作用由周期、技能、用品、写入及反应等专用 System 消费。斗法的同刻波内先决策后落账，期间的 Buff 写入使用值型负载按原序在波末消费。`DeterministicCombatEngine.AdvanceTo` 仅为无世界参考门面，不能重新实现调度。参见[正式 System Tag 决策](../decisions/production-system-tag-port.md)。
+`CombatEventAdvanceSystem` 保持自然边界与批量窗口。通用相位编排周期效果、出手、复活与终局，具体副作用通过强类型 `ISystemTag` 在段内同步派发给周期、技能、用品、写入及反应等专用 System。斗法的同刻波内先决策后落账，期间的 Buff 写入使用值型负载按原序在波末消费；禁止在 ECS 之外另写独立战斗调度循环。参见 [正式运行时 ECS System Tag 架构规约](../decisions/production-system-tag-port.md)。
 
-玩家与怪物出手 System 共用 `CombatActSystem` 的技能起手、施放、普攻入账及命中反应规则。目标选择、随机抽样和纯伤害公式可由 System 调用引擎算法；不能把整个相位再交给引擎修改状态。
+玩家与怪物出手 System 共用 `CombatActSystem` 的技能起手、施放、普攻入账及命中反应规则。目标选择、随机抽样和纯伤害公式作为无副作用算法由 System 调用，不由外部过程式方法直接改写战态。
 
-同刻顺序继续由边界调度器明确决定：Buff → 复活 → 玩家 → 按索引逐敌 → 倒地 → 终局。一次命中必须立即处理反应，再决定后续单位是否能出手。`PhaseContext` 只在同步派发期间挂在遭遇组件上，返回或异常时均清空；不得改成逐相位外层 tick。
+同刻顺序由边界调度器明确决定：Buff → 复活 → 玩家 → 按索引逐敌 → 倒地 → 终局。一次命中必须立即处理反应，再决定后续单位是否能出手。`PhaseContext` 只在同步派发期间挂在遭遇组件上，返回或异常时均清空；不得改成逐相位外层 tick。
 
 ## 5.8 队列变更（同步 tag）
 
-`PlayerActionQueueMutation` 表达入队、优先插队、取消、调序、轮转和轮完成。命令视图与行动上下文均提交同一负载，不得直接增删 `Actions` 或另写次数裁决。
+`PlayerActionQueueMutation` 统一表达入队、优先插队、取消、调序、轮转和轮完成。命令视图与行动上下文均提交同一负载，不得直接增删 `Actions` 或另写次数裁决。
 
 ```text
 PlayerActionQueueMutationComponent.Work.Begin
@@ -169,11 +171,11 @@ PlayerActionQueueMutationComponent.Work.Begin
   → finally Work.End
 ```
 
-- `PlayerActionQueueRules` 持有唯一的参数校验/归一化、结构变更和轮完成裁决；阶段 System 分别承担最低气血恢复、账本归档、队首激活与版本/脏段提交、命令遭遇释放。
+- `PlayerActionQueueRules` 持有唯一的参数校验/归一化、结构变更和轮完成裁决；`IPlayerActionQueueMutation` 扇出的 5 个阶段 System 分别承担预处理、最低气血恢复、账本归档、队首激活与版本/脏段提交、命令遭遇释放。
 - 普通入队先保持 `Pending`，由行动准备激活；优先插队归一为一次，复制参数、归档同类旧实例并立即成为队首。`EnqueueAction` 复用同一规则，不能另留宽松校验。
 - `RecordCompletedRound` 只递减正数重复；`FinishActionRound` 只有剩余次数为 0 才离队或循环。无限重复不得因轮完成出队，有限循环继续使用原实例和账本。
 - 命令切换队首立即释放旧遭遇；正在推进的战斗会话继续在既有 Yield 清理点释放，不能提前销毁尚需消费结果的状态。
-- 独立聚合内联执行同一阶段和规则；工作区按需建立并复用，返回后清空借用状态，不进入协议或存档。
+- 工作区按需建立并复用，返回后清空借用状态，不进入协议或存档。
 
 ## 6. 持久化与快照边界
 
@@ -193,8 +195,8 @@ PlayerActionQueueMutationComponent.Work.Begin
 | 新命令 | 协议 DTO → `ExecuteAsync` case（`MutatePlayer`）→ 幂等/脏段差集 → 前端契约 → `Ecs.Tests`+`Server.Tests` |
 | 新行动类型 | `config/game-data` 配表 + `ActionKind`/`ExecutionKind` → 管线边界接入 → bulk 资格评估 → parity/金色测试 |
 | 新玩家持久化状态 | `PlayerSectionKind` 归属 → 组件字段 → 聚合映射双向 → `MarkDirty` 点 → 快照编码 → roundtrip 测试 |
-| 新系统 | 组件归属 → `YuoSystem<T>` + `SystemOrder` + `ShouldUpdate` → 埋点 → `Ecs.Tests` 系统级用例 |
-| 新战斗触发器 | `CombatTriggerKind` + 引擎入队点 → tag + `TagTypeOf` → reactive 组件 + System + `CombatTriggerMath` + 内联分支 → `CombatTriggerSurface.Sync` → 双路径 parity |
+| 新系统 | 组件归属 → `YuoSystem<T>`（优先走 `ISystemTag` 段内派发，非主骨架不进 `IUpdate`）+ `SystemOrder` → 埋点 → `Ecs.Tests` 系统级用例 |
+| 新战斗触发器 | `CombatTriggerKind` + 引擎入队点 → `ISystemTag` + `TagTypeOf` → 无引用值标记组件 + `YuoHybridSystem` + `CombatTriggerMath` → `CombatTriggerSurface.Sync` → `Ecs.Tests` 确定性与缺消费者失败回归 |
 | 新实体类别 | 组件组合 + `CreateXxx`/`RemoveXxx` 分片 API + 生命周期测试 |
 | 性能改动 | 先测 baseline（`bench-verify.sh`/`bench-matrix.sh`），结论必须附数据；热路径改动跑 `Ecs.Tests` 全量 |
 
@@ -211,5 +213,8 @@ PlayerActionQueueMutationComponent.Work.Begin
 - 消费只通过 `ApplyActionParticipationSettlement`，同序号不重奖；资产、玩家分段与收件箱回执原子提交。保留事件时刻、原账本统计入口与个人装配/设置。
 - 会话独立于队长/队伍生命周期；服务重启从检查点恢复，成员加载必须先消费结束结算再推进后续个人行动。
 - 战斗消耗品槽位只冻结配置与时钟，不冻结库存。会话引擎以显式工作钱包同步判定，Online 实耗由宿主随检查点提交，Offline 仅减检查点储备；药品、符箓、阵法统一处理。实时资产变更先推进在线会话，离线交易不逐笔唤醒批算。开场只判定一次，恢复/零时长同步不得重复判定；模式切换保留战斗、冷却和持续效果时钟，成员 inbox 不重复扣已由会话提交的物品。
-- 消耗品判定调度为事件驱动（`ConsumableScheduleMode.EventDriven`，生产唯一口径）：战斗入场同刻 + 每个战斗自然边界收尾相位落地后经 `CombatBoundaryWakeWindow` 与 `ICombatBoundaryWakePhase`（`CombatBoundaryWakeSystem`）同刻级联复查，槽位冷却/持续到期入窗口唤醒边界；战外相位不判定。判定与扣血/回蓝/雷击符伤害直接读写存活 `CombatEncounterState`，不读窗口起点文档快照；`PeriodicTick`（5 秒网格 + 战外判定）仅保留为 `src/Bench sim` 对照组与历史语义测试显式钉选。单人 OOP/ECS 管线和组队会话三路径共用同一边界集合；`SimulationEngine`/`ActionParticipationSessionEngine` 默认值即 EventDriven。
-- **统一触发器底座**（TASK-20261112-15）：技能槽与消耗品槽共用「条件→依赖事实→订阅唤醒→求值」一条实现——`TriggerWakePlanner` 把每条（对象, 条件）词表折算成 `SlotWakeMask` 订阅位（词表外一律全量兜底，杜绝漏注册即永不唤醒）；`CombatBoundaryWakeWindow` 内嵌 `CombatFactTracker` 逐边界 diff 存活战态产出 `CombatFactDelta`，首趟判定只唤醒订阅位命中的槽位，级联后续趟全量复查（自身激活翻转不在增量内）。消耗品每槽另带 `External` 兜底位（共享钱包脏标记/战外面板刷新）与雷击符灵力门槛通道；技能槽判定缓存在 `CombatantState.SkillWakePending/SkillTriggerVerdicts` 上逐槽累积，仅 `encounter.WakeTracking` 为真时复用（无追踪路径恒走全量重评），目标按出手计数重掷故 `SkillVerdictTargets` 引用不一致即重评。冷却/持续到期走 `PendingConsumableWake` 精确唤醒边界（全量判定）；战斗时钟条件订阅 `Elapsed` 位等价旧语义。新增条件类型必须先在 `SkillTriggerEvaluator` 注册词表，再在 `TriggerWakePlanner.ResolveSingle` 补依赖映射，否则兜底全量退化不报错——词表全量覆盖由 `TriggerWakeTests` 钉住。
+- **事件驱动消耗品调度**：消耗品判定采用事件驱动（`ConsumableScheduleMode.EventDriven`，唯一生产口径），在战斗入场同刻及每个自然边界收尾相位落地后，经 `CombatBoundaryWakeWindow` 与 `ICombatBoundaryWakePhase`（`CombatBoundaryWakeSystem`）同刻级联复查，槽位冷却/持续到期入窗口唤醒边界；战外相位不判定。
+  - 判定与扣血/回蓝/雷击符伤害直接读写存活 `CombatEncounterState`，不读窗口起点文档快照；单人 ECS 管线、斗法与组队会话共用同一边界集合。
+- **统一触发器唤醒底座**（TASK-20261112-15）：技能槽与消耗品槽共用「条件 → 依赖事实 → 订阅唤醒 → 求值」一条实现——`TriggerWakePlanner` 将每条（对象, 条件）词表折算为 `SlotWakeMask` 订阅位（词表外一律全量兜底，防止漏注册导致永不唤醒）。
+  - `CombatBoundaryWakeWindow` 内嵌 `CombatFactTracker` 逐边界 diff 存活战态产出 `CombatFactDelta`，首趟只唤醒订阅位命中的槽位，级联后续趟全量复查；消耗品每槽另带 `External` 兜底位与雷击符灵力门槛通道。
+  - 技能槽判定缓存在 `CombatantState.SkillWakePending/SkillTriggerVerdicts` 上逐槽累积，仅 `encounter.WakeTracking` 为真时复用；目标按出手计数重掷，故 `SkillVerdictTargets` 引用不一致即重评。冷却/持续到期走 `PendingConsumableWake` 精确唤醒边界；战斗时钟条件订阅 `Elapsed` 位。新增条件须先注册 `SkillTriggerEvaluator` 词表并补齐 `TriggerWakePlanner.ResolveSingle` 映射（由 `TriggerWakeTests` 守门）。

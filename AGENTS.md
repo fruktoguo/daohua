@@ -14,7 +14,7 @@
 
 ## 2. 项目权威边界
 
-- `src/Domain`：纯领域库——POCO 状态、配表、公式、编解码、市场模型与触发器契约（`PendingCombatTrigger`/`ICombatTriggerSink` 接口）；行动/战斗调度引擎已迁入 `src/Ecs`，Domain 不得依赖 ASP.NET Core、Docker、数据库、浏览器实现或 `YuoEntity`/`YuoComponent` 运行时对象。
+- `src/Domain`：纯领域库——POCO 状态、配表、公式、编解码、市场模型与触发器契约（`PendingCombatTrigger`/`ICombatTriggerSink` 接口）；不承载行动或战斗调度引擎，不得依赖 ASP.NET Core、Docker、数据库、浏览器实现或 `YuoEntity`/`YuoComponent` 运行时对象。
 - `src/Protocol`：服务端、浏览器和压测共享的纯数据协议；不得暴露领域聚合、运行时所有权对象或存储实现对象。
 - `src/Server`：ASP.NET Core 宿主、WebSocket、运行时装配和持久化适配。
 - `src/ComputeNode`：可选高延迟冷挂机计算节点；只执行确定性补算，不持有玩家权威状态，不直接访问生产数据库。
@@ -22,14 +22,14 @@
 - `src/DataTool`：游戏数据 JSON 校验与指纹工具；独立命令行项目，无项目引用。
 - `frontend`：唯一正式 React/Vite 前端。
 - `../DaoHua-Private`（兄弟私有仓库，非 submodule）：反多开等不适合开源的扩展模块实现——`server/` 经 `Server.Clean.csproj` 条件 `Compile Include` 注入 `DaoHua.Server.Clean` 程序集，`frontend/antiMulti` 经 junction 挂载 `frontend/src/private-impl/`（.gitignore）后由 vite alias 切换，`tests/` 为私有回归门禁。主仓库对其零 Git 引用；存在即完整版构建、缺失即开源版，真源 `docs/backend/private-modules.md`。
-- `src/Ecs`：游戏 ECS 层——组件、系统、分片、行动管线与门面（`EcsGameRuntime`/`EcsWorldShard`/`EcsActionPipeline`），`Engine/` 承载 `SimulationEngine` 行动/资源/旅行/战斗边界调度，`Combat/` 承载 `DeterministicCombatEngine`/`DuelScriptEngine` 与触发器域（`RunSystem<tag>` 段内派发），生产运行时的游戏状态与调度实现。
+- `src/Ecs`：全局唯一游戏执行层——基于 `YuoCore` 单内核 `YuoWorld` 的组件、分片、行动管线（`EcsGameRuntime`/`EcsWorldShard`/`EcsActionPipeline`）与 122 个独立 System（13 个 `IUpdate` 帧主骨架 + 109 个经 97 种强类型 `ISystemTag` 段内精确派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应、5 个 `IPlayerActionQueueMutation` 队列变更 System 与 3 个 `IRecordPlayerStats` 账本统计 System）；统一承担角色行动、资源推进、旅行、组队协同、PVE 遭遇战、PVP 斗法与冷挂机补算，无任何内联非-ECS 旁路。
 - `tests/Ecs.Tests`：ECS 运行时与适配器边界回归门禁（`EcsGameRuntime`/`EcsWorldShard`/`EcsPlayerRuntimeAdapter`）。
 - `tests/Domain.Tests`：领域和协议回归门禁。
 - `tests/Server.Tests`：服务端装配、持久化与跨边界协议回归门禁。
 - `tools/`：本地开发辅助工具（`config-editor` 独立 Vite 应用），不进入生产镜像。
 - `art/`：美术与图像设计源文件、分层稿件与高分辨率母模资产库；被 `.dockerignore` 全局忽略，不进入生产镜像与构建上下文。所有 AI 原图、源 PNG、分层稿必须归档于此；生产前端 `frontend/public/` 与 `frontend/src/assets/` 只接收经过优化提取的单一最优运行时格式（全部角色形象统一 **128px WebP q80**，道具图标统一 **48px WebP q90**；矢量与高分辨率母模归档 `art/avatars/`、`art/items/`），严禁未压缩的原始 PNG 源码直入前端制造生产死重。
 - `deploy/`：生产部署资产（`compose.prod.yaml`、systemd 单元、备份/归档/回滚脚本、Caddy 站点配置、PG 角色 SQL）。
-- `vendor/YuoCore`：固定版本的 Git submodule（上游的 `ecs-optimized` 分支），生产运行时内核。除非任务明确涉及 YuoCore，不得在本仓库任务中修改 submodule 内容。**在 submodule 内工作时，必须遵循其仓库内 `AGENTS.md` → `docs/ai-development-guide.md` → `docs/yuocore-ecs-kernel-rules.md` 的规范链**（ECS 内核的稠密索引纪律、生命周期语义红线、观测零成本与消融归因门禁以该链为准）；submodule 内的提交在其自身分支完成且不推送，本仓库只更新 submodule 指针与 `scripts/bench-service.sh` 的 `CORE_SHA` 钉。
+- `vendor/YuoCore`：固定版本的 Git submodule，项目唯一生产运行时内核。除非任务明确涉及 YuoCore，不得在本仓库任务中修改 submodule 内容。**在 submodule 内工作时，必须遵循其仓库内 `AGENTS.md` → `docs/ai-development-guide.md` → `docs/yuocore-ecs-kernel-rules.md` 的规范链**（ECS 内核的稠密索引纪律、生命周期语义红线、观测零成本与消融归因门禁以该链为准）；submodule 内的提交在其自身分支完成且不推送，本仓库只更新 submodule 指针与 `scripts/bench-service.sh` 的 `CORE_SHA` 钉。
 - `data`：运行数据，不进入镜像，不提交 Git，不随代码发布覆盖。
 
 依赖方向必须保持（以各 `.csproj` 实际 `ProjectReference` 为准）：
@@ -38,7 +38,7 @@
 Server -> src/Ecs + Server.Clean + Domain + Protocol + YuoCore(Abstractions/Ecs/Runtime) + Npgsql
 src/Ecs -> Domain + YuoCore(Abstractions/Ecs/Runtime)（游戏 ECS 组件/系统/分片/管线）
 Domain -> YuoCore(Abstractions/Ecs)（纯领域原语引用，不持有宿主所有权对象）
-Domain.Tests -> Domain + Protocol + src/Ecs（行动/战斗引擎已迁入 Ecs 层，领域语义测试经其公共入口回归）
+Domain.Tests -> Domain + Protocol + src/Ecs（领域语义测试经 `src/Ecs` 公共入口回归）
 Server.Tests -> Server + Domain + Protocol + ComputeNode
 Ecs.Tests -> Server + src/Ecs + Server.Clean + Domain + Protocol
 LoadTests -> Protocol + Npgsql
@@ -46,7 +46,7 @@ ComputeNode -> Domain + DaoHua.Ecs（共享 ECS 执行环境推进确定性补�
 DataTool -> 无项目引用（独立可执行进程/工具）
 ```
 
-单内核直引：全仓只存在 `vendor/YuoCore` 一个内核根，所有 `ProjectReference` 为普通引用，不得重新引入 `YuoCoreRoot`/`EcsBuildVariant`/`AdditionalProperties` 等变体属性。同名程序集双变体机制已随基线 submodule 退役。
+单内核直引：全仓仅存在 `vendor/YuoCore` 一个运行时内核根，所有 `ProjectReference` 为普通直接引用，禁止引入多内核变体或条件切换属性。
 
 Domain 不依赖 Protocol；禁止让 Domain 反向依赖 Server、前端或部署层。跨层需求优先放入现有适配边界，不新增循环依赖。
 
@@ -81,7 +81,7 @@ Domain 不依赖 Protocol；禁止让 Domain 反向依赖 Server、前端或部�
 每次修改前必须：
 
 0. **文档先行**：`docs/design/总纲/` 为设计真源。若实现与设计文档存在偏差，必须先修订文档对齐设计意图，再修改实际逻辑；禁止让代码与文档长期分叉。新设计同样先落文档再落地实现。
-   - 正式 System Tag 迁移、优化内核与逐条对账以[正式运行时决策](docs/decisions/production-system-tag-port.md)为准。
+   - 正式运行时 ECS System Tag 调度与内核布局约束以[正式运行时 ECS System Tag 架构规约](docs/decisions/production-system-tag-port.md)为准。
    - WebSocket 登录关键路径、存在感投影、风控取池顺序与容量复验以 [登录收发与后台展示刷新分离](docs/decisions/ws-login-capacity.md) 为准。
    - 对弈小游戏离线试玩的范围、对照真源与逐份验收以 [TASK-20261128-03 对弈小游戏离线试玩](docs/tasks/TASK-20261128-03-对弈小游戏离线试玩.md) 为准；原型阶段不接入正式游戏。
    - 角色配装预设、行动开场切换和组队就绪边界以 [总纲 §2.4.5 角色配装预设与行动开场](docs/design/总纲/02-角色核心与常驻实体设计.md#245-角色配装预设与行动开场) 为准。
@@ -214,8 +214,9 @@ docker compose -f deploy/compose.prod.yaml down
 - **行动队列与无限循环不变量**：行动队列中 `RemainingRepeats == -1`（或负值代表无限重复）在任何 `SimulationEngine.AdvanceTo` 模拟推进与单轮结算完成后，**绝对不得自动出队**；只有正数次数递减至 0、玩家显式取消或资源前置条件断绝时方可移出队列。协议与前端选择器必须完整支持 `-1` 无限循环语义。
 - **协议快照映射与配表透传**：`ProtocolSnapshotMapper` 转换快照与增量 DTO 时必须显式透传当前激活的 `GameDataCatalog`，以保证动作指纹与动态实体上下文完整一致，禁止脱离配表单独伪造协议载荷。
 - 不得为性能优化改变战斗结果、掉落、市场撮合、队列完成边界或快照语义。
-- 玩家并发所有权模型为「`PlayerAggregate` 聚合（命令内文档往返重建）+ YuoCore ECS（`EcsGameRuntime`/`EcsWorldShard`/`YuoFiber`）+ 玩家级 `SemaphoreSlim` 单写者」：生产宿主 `src/Server` 使用 `vendor/YuoCore`，同一玩家的命令与模拟推进在其哈希路由的 ECS 分片 Fiber 内串行执行，`EcsPlayerRuntimeAdapter` 的玩家级 gate 保证跨边界串行；跨边界访问不得直接持有聚合或 `YuoEntity` 引用。
-- **ECS 业务开发唯一权威规约见 `docs/backend/ecs-development-guide.md`**：新增命令/行动/组件/系统/持久化字段必须先对照其中的通道与不变量清单（`MutatePlayer` 通道、脏标记差集、`CanBulkAdvance` 资格、`ShouldUpdate` 闸门、文档往返修订续写）。
+- 玩家并发所有权模型为「YuoCore 单内核 ECS（`EcsGameRuntime`/`EcsWorldShard`/`YuoFiber`）+ 玩家级 `SemaphoreSlim` 单写者 + 命令边界 `PlayerAggregate` 视图」：所有玩家命令与模拟推进在其哈希路由的 ECS 分片 Fiber 内串行执行，`EcsPlayerRuntimeAdapter` 的玩家级 gate 保证跨边界串行；跨边界访问不得直接持有聚合或 `YuoEntity` 引用。
+- **ECS + System Tag 全局唯一实现（硬规则）**：`src/Ecs` 的 ECS + System Tag 架构（122 个独立 System：13 个 `IUpdate` 帧主骨架 + 109 个经 97 种 `ISystemTag` 精确派发的业务 System，含 7 个 `YuoHybridSystem` 值标记命中反应、5 个队列变更 System 与 3 个账本统计 System）是《道化太初》全部玩法、行动、资源、旅行、组队、PVE/PVP 战斗与冷挂机补算的**唯一实现**。后续全部玩法、战斗与行动改动必须直接落在现行 ECS 组件与 System Tag 上，**严禁新增过程式非-ECS 旁路、内联战斗备用路径或回写历史过程式逻辑**。
+- **ECS 业务开发唯一权威规约见 `docs/backend/ecs-development-guide.md`**：新增命令/行动/组件/系统/持久化字段必须先对照其中的通道与不变量清单（`MutatePlayer` 通道、脏标记差集、`CanBulkAdvance` 资格、`ShouldUpdate` 闸门、组件视图与单调修订号）。
 - **特殊效果统一工作流**：新增、修改、修复或评审装备被动、技能附加效果、Buff/Debuff、怪物特性及其他玩法特殊效果时，必须使用仓库级 [special-effects Skill](.agents/skills/special-effects/SKILL.md)，对齐触发时序、轻量处理器接入、共享结算、状态生命周期与确定性验证；涉及效果数值时配合 `data-designer`。纯视觉特效不属于此 Skill。
 - 玩家快照写回失败必须保留可恢复证据；不得为了降噪降低持久化错误等级。
 - 健康端点不得泄露 token、连接串、玩家数据或内部异常。
