@@ -336,11 +336,11 @@ export const SimulatorResults = memo(function SimulatorResults({
     const map = new Map<string, string>()
     for (const m of maps ?? []) {
       for (const n of m.nodes ?? []) {
-        map.set(n.nodeId, m.name ?? m.mapId)
+        map.set(n.nodeId, resolveLocalizedEntityName(t, 'location', m.mapId, m.name))
       }
     }
     return map
-  }, [maps])
+  }, [maps, t])
 
   const enemyName = useCallback((id: string, fallbackName?: string | null) => {
     const cleanId = id.startsWith('monster:') ? id.slice(8) : id

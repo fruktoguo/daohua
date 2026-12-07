@@ -244,4 +244,130 @@ public sealed class DuelRecordSimulationTests
         Assert.True(stormGrants[0] >= 1);
         Assert.Equal(stormGrants[0] + 25, stormGrants[1]);
     }
+
+    /// <summary>
+    /// 2v1 同刻符箓集火：首名队友击杀唯一对手后，次名队友跳过死尸（不空耗符箓/冷却、不写虚假高减伤）；
+    /// 1v1 同刻雷击符对轰：双侧同时出手互杀仍严格判平。
+    /// </summary>
+    [Fact]
+    public void DuelScriptEngine_MultiPlayerFocusFireTalisman_SkipsDeadTargetAndPreservesMutualKill()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var attackerStats = CombatantStats.Create(10_000, 100, 0, 5.0) with
+        {
+            SpellAttack = 5_000,
+            MaxManapoints = 2_000,
+            Accuracy = 1_000_000
+        };
+        var fragileStats = CombatantStats.Create(500, 10, 0, 5.0) with
+        {
+            SpellAttack = 5_000,
+            MaxManapoints = 2_000,
+            Accuracy = 1_000_000,
+            Evasion = 0
+        };
+
+        DuelCombatant MakeTalismanFighter(string name, CombatantStats s, bool withTalisman = true) => new(
+            PlayerId.New(), name, 100, s, [], [], [],
+            ConsumableSlots: withTalisman
+                ? [new DuelConsumableSlotSnapshot(0, AutoUseSlotState.SlotGroupGeneral, "item.leiji-talisman", 0, 0)]
+                : null,
+            ItemBalances: withTalisman
+                ? new Dictionary<string, double> { ["item.leiji-talisman"] = 2 }
+                : null);
+
+        // 1. 2v1 集火：甲一首张雷击符即击毙脆皮对手，甲二不得鞭尸或白扣符箓
+        var focusScript = DuelScriptEngine.Resolve(
+            [MakeTalismanFighter("甲一", attackerStats), MakeTalismanFighter("甲二", attackerStats)],
+            [MakeTalismanFighter("单靶", fragileStats, withTalisman: false)],
+            seed: 23L, DuelSettings.Default, catalog);
+
+        Assert.Equal(CombatOutcome.PlayerWon, focusScript.Outcome);
+        Assert.Single(focusScript.Events, e => e.AbilityId == "item.leiji-talisman");
+        var secondMemberSelf = focusScript.InitiatorMemberStats![1]
+            .FirstOrDefault(u => u.Kind == CombatStatUnitKind.Self);
+        Assert.Equal(0d, (secondMemberSelf?.DamageDealtPhysical ?? 0d) + (secondMemberSelf?.DamageDealtSpell ?? 0d) + (secondMemberSelf?.DamageDealtTrue ?? 0d), 9);
+        Assert.Equal(0d, secondMemberSelf?.DamageMitigatedSpell ?? 0d, 9);
+        Assert.DoesNotContain(focusScript.DefenderStats ?? [], u => u.DisplayName == "甲二");
+
+        // 2. 1v1 同刻互杀：双方脆皮在 t=0 同时打出雷击符互秒，结局仍为平局
+        var mutualScript = DuelScriptEngine.Resolve(
+            MakeTalismanFighter("互杀甲", fragileStats),
+            MakeTalismanFighter("互杀乙", fragileStats),
+            seed: 29L, DuelSettings.Default, catalog);
+
+        Assert.Equal(CombatOutcome.Draw, mutualScript.Outcome);
+        Assert.Equal(2, mutualScript.Events.Count(e => e.AbilityId == "item.leiji-talisman"));
+    }
+
+    /// <summary>
+    /// 同刻波次（SimultaneousCombatWave）内 Buff 增删预览层数折算：
+    /// 1) 惊蛰三连击命中同一目标时，战报麻痹层数依次记录 1 -> 2 -> 3；
+    /// 2) 持有 1 层移形施放破军（先耗 1 层再授 1 层）时，战报移形层数记录为 1 而非 2。
+    /// </summary>
+    [Fact]
+    public void DuelScriptEngine_SimultaneousWave_FoldsMultiHitMabiAndPojunYixingPreviewStacks()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var jingzhe = catalog.Abilities["ability.jingzhe"];
+        var shunshan = catalog.Abilities["ability.shunshan"];
+        var pojun = catalog.Abilities["ability.pojun"];
+
+        // 1. 惊蛰 3 段同刻命中：对手配置同吟唱时长技能以触发同刻波次
+        var jingzheCastSec = jingzhe.GetProperty("castMilliseconds").GetDouble() / 1000.0;
+        var dummySyncSkill = JsonDocument.Parse($$"""
+            {"id":"ability.test-sync","category":"physical","damageRatio":0.1,"castMilliseconds":{{jingzhe.GetProperty("castMilliseconds").GetInt32()}},"cooldownMilliseconds":60000,"targetType":"enemy"}
+            """).RootElement.Clone();
+        var mageStats = CombatantStats.Create(50_000, 50, 0, 10.0) with
+        {
+            SpellAttack = 200,
+            MaxManapoints = 2_000,
+            Accuracy = 1_000_000
+        };
+        var dummyStats = CombatantStats.Create(50_000, 10, 0, 10.0) with { Accuracy = 1_000_000 };
+        var jingzheScript = DuelScriptEngine.Resolve(
+            new DuelCombatant(PlayerId.New(), "雷修", 100, mageStats, [new SkillSlot(jingzhe, 1, Triggers: [])], [], []),
+            new DuelCombatant(PlayerId.New(), "木桩", 100, dummyStats, [new SkillSlot(dummySyncSkill, 1, Triggers: [])], [], []),
+            seed: 31L, new DuelSettings(MaxDuelSeconds: jingzheCastSec + 0.5), catalog);
+
+        var jingzheRecord = jingzheScript.InitiatorRecord!;
+        var mabiDefIdx = jingzheRecord.Defs!.ToList().IndexOf("buff.mabi");
+        Assert.True(mabiDefIdx >= 0);
+        var mabiStacks = jingzheRecord.Actions!
+            .Single(a => a.Actor == 0 && a.Kind == DuelRecordActionKind.Skill)
+            .Effects!
+            .Where(e => e.Kind == DuelRecordEffectKind.BuffGrant && e.DefIndex == mabiDefIdx)
+            .Select(e => e.Value)
+            .ToArray();
+        Assert.Equal([1d, 2d, 3d], mabiStacks);
+
+        // 2. 瞬闪获 1 层移形后，下一拍与对手同刻施放破军（消耗 1 层移形后再获 1 层移形 -> 预览层数应为 1）
+        var shunshanMs = shunshan.GetProperty("castMilliseconds").GetInt32();
+        var pojunMs = pojun.GetProperty("castMilliseconds").GetInt32();
+        var opponentSync = JsonDocument.Parse($$"""
+            {"id":"ability.test-opp-sync","category":"physical","damageRatio":0.1,"castMilliseconds":{{shunshanMs + pojunMs}},"cooldownMilliseconds":60000,"targetType":"enemy"}
+            """).RootElement.Clone();
+        var warriorStats = CombatantStats.Create(50_000, 100, 0, 20.0) with
+        {
+            MaxManapoints = 2_000,
+            Accuracy = 1_000_000
+        };
+        var pojunScript = DuelScriptEngine.Resolve(
+            new DuelCombatant(PlayerId.New(), "破军修", 100, warriorStats,
+                [new SkillSlot(shunshan, 1, Triggers: []), new SkillSlot(pojun, 1, Triggers: [])], [], []),
+            new DuelCombatant(PlayerId.New(), "同刻桩", 100, dummyStats with { AttackIntervalSeconds = 20.0 },
+                [new SkillSlot(opponentSync, 1, Triggers: [])], [], []),
+            seed: 37L, new DuelSettings(MaxDuelSeconds: (shunshanMs + pojunMs) / 1000.0 + 0.5), catalog);
+
+        var pojunRecord = pojunScript.InitiatorRecord!;
+        var pojunDefIdx = pojunRecord.Defs!.ToList().IndexOf("ability.pojun");
+        var yixingDefIdx = pojunRecord.Defs!.ToList().IndexOf(CombatTraitRules.YixingBuffId);
+        Assert.True(pojunDefIdx >= 0);
+        Assert.True(yixingDefIdx >= 0);
+        var pojunYixingGrant = pojunRecord.Actions!
+            .Single(a => a.Actor == 0 && a.Kind == DuelRecordActionKind.Skill && a.DefIndex == pojunDefIdx)
+            .Effects!
+            .Single(e => e.Kind == DuelRecordEffectKind.BuffGrant && e.DefIndex == yixingDefIdx);
+        Assert.Equal(1d, pojunYixingGrant.Value);
+    }
 }

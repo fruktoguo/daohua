@@ -498,14 +498,14 @@ public sealed record AssemblyProvenance(
         var sourceSha = Directory.Exists(coreDirectory) ? GitSha(Path.GetDirectoryName(coreDirectory)!) : "missing";
         if (!string.Equals(sourceSha, variant.ExpectedYuoCoreSha, StringComparison.Ordinal)) errors.Add($"YuoCore 源码 SHA 不符：{sourceSha}");
         var assemblies = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (var name in new[] { "YuoCore.Abstractions", "YuoCore.Ecs", "YuoCore.Runtime", "Domain", "Server", "Protocol" })
+        foreach (var name in new[] { "YuoCore.Abstractions", "YuoCore.Ecs", "YuoCore.Runtime", "Domain", "DaoHua.Ecs", "DaoHua.Server.Clean", "Server", "Protocol" })
         {
             var path = Path.Combine(artifact, name + ".dll");
             if (!File.Exists(path)) continue;
             var assembly = System.Reflection.Assembly.LoadFile(path);
             assemblies[name] = $"mvid={assembly.ManifestModule.ModuleVersionId:D};sha256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant()}";
         }
-        foreach (var required in new[] { "Server", "Domain", "YuoCore.Ecs" })
+        foreach (var required in new[] { "Server", "Domain", "DaoHua.Ecs", "DaoHua.Server.Clean", "YuoCore.Ecs" })
             if (!assemblies.ContainsKey(required)) errors.Add($"发布目录缺少 {required}.dll");
         return new(variant.Name, sourceSha, assemblies, errors.Count == 0, errors);
     }

@@ -22,6 +22,7 @@ import {
 import { useI18nStore, useT, type TFunction } from '../i18n'
 import { requestJson } from '../network/apiClient'
 import { gameClient } from '../network/gameClient'
+import { getSessionGeneration } from '../network/sessionState'
 import { PartyActivityKind, type PartyActivityKind as PartyActivityKindType, type PartyMemberDto, type PartyProfileDto } from '../network/protocol'
 import { useUiStore } from '../uiStore'
 import { resolvePlayerActorId } from '../game/avatarStore'
@@ -1320,9 +1321,10 @@ export const DouDiZhuPage = memo(function DouDiZhuPage(): React.JSX.Element {
     const pullQueues = (): void => {
       if (inFlight || document.visibilityState !== 'visible') return
       inFlight = true
+      const sessionGen = getSessionGeneration()
       requestJson<DouDiZhuQueuesResponseDto>('/api/v1/doudizhu/queues')
         .then(dto => {
-          if (!cancelled) applyQueues(dto)
+          if (!cancelled && getSessionGeneration() === sessionGen) applyQueues(dto)
         })
         .catch(() => { /* 忽略瞬时网络抖动，由下次轮询或 WS 状态帧恢复 */ })
         .finally(() => { inFlight = false })

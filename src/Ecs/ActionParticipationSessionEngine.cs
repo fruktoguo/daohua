@@ -797,6 +797,11 @@ public sealed class ActionParticipationSessionEngine
             }
             caster.Manapoints = Math.Max(0, caster.Manapoints - manaCost);
             caster.Hitpoints = Math.Max(0, caster.Hitpoints - hpCost);
+            if (hpCost > 0)
+            {
+                caster.SyncDerivedStacks();
+                effectiveCasterStats = caster.EffectiveStats;
+            }
             var hasDirectDamage = s.ManaDamageRatio > 0 || s.HitpointDamageRatio > 0 || s.SpellAttackRatio > 0
                 || s.PhysicalAttackRatio > 0 || s.FlatDamage > 0;
             var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(item, s, caster.Stats);
@@ -895,6 +900,7 @@ public sealed class ActionParticipationSessionEngine
             caster.Hitpoints = Math.Min(caster.Stats.MaxHitpoints, caster.Hitpoints + totalHpRestore);
             caster.Manapoints = Math.Min(caster.Stats.MaxManapoints, caster.Manapoints + mp);
             healed = caster.Hitpoints - before;
+            if (healed > 0) caster.SyncDerivedStacks();
             if (shieldMaxHpRatio > 0 && caster.IsAlive && _battle is { Outcome: CombatOutcome.Running })
             {
                 shieldGain = caster.Stats.MaxHitpoints * shieldMaxHpRatio;
@@ -1137,8 +1143,13 @@ public sealed class ActionParticipationSessionEngine
                 PlayerHitpoints = member.Resources.Hitpoints,
                 PlayerManapoints = member.Resources.Manapoints,
                 PlayerState = expedition.PlayerState is { } snapshot
-                    ? snapshot with { Hitpoints = member.Resources.Hitpoints,
-                        Manapoints = member.Resources.Manapoints }
+                    ? snapshot with
+                    {
+                        Hitpoints = member.Resources.Hitpoints,
+                        Manapoints = member.Resources.Manapoints,
+                        Buffs = Systems.ActionExecutionRules.SyncDerivedBuffStacks(
+                            snapshot.Buffs, member.Resources.MaxHitpoints, member.Resources.Hitpoints)
+                    }
                     : expedition.PlayerState
             };
             return;
@@ -1148,8 +1159,16 @@ public sealed class ActionParticipationSessionEngine
             if (allies[i].MemberIndex == memberIndex)
             {
                 var updated = allies.ToArray();
-                updated[i] = allies[i] with { State = allies[i].State with
-                    { Hitpoints = member.Resources.Hitpoints, Manapoints = member.Resources.Manapoints } };
+                updated[i] = allies[i] with
+                {
+                    State = allies[i].State with
+                    {
+                        Hitpoints = member.Resources.Hitpoints,
+                        Manapoints = member.Resources.Manapoints,
+                        Buffs = Systems.ActionExecutionRules.SyncDerivedBuffStacks(
+                            allies[i].State.Buffs, member.Resources.MaxHitpoints, member.Resources.Hitpoints)
+                    }
+                };
                 Action.Expedition = expedition with { Allies = updated };
                 return;
             }

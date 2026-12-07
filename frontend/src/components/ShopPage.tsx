@@ -6,6 +6,7 @@ import type { ItemDefinition, ShopOffer, ShopState } from '../game/types'
 import { useT } from '../i18n'
 import { fetchShopState } from '../network/apiClient'
 import { gameClient } from '../network/gameClient'
+import { getSessionGeneration } from '../network/sessionState'
 import { FloatingMenuItem } from './FloatingPopover'
 import { ItemActionMenuPopover } from './ItemActionMenu'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
@@ -313,20 +314,21 @@ export function ShopPage(): React.JSX.Element {
 
   const load = useCallback(async () => {
     if (!playerId) return
+    const sessionGen = getSessionGeneration()
     controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller
     setLoading(true)
     try {
       const next = await fetchShopState(playerId, controller.signal)
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || getSessionGeneration() !== sessionGen) return
       setState(next)
       setError(null)
     } catch (loadError) {
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || getSessionGeneration() !== sessionGen) return
       setError(loadError instanceof Error ? loadError.message : String(loadError))
     } finally {
-      if (!controller.signal.aborted) setLoading(false)
+      if (!controller.signal.aborted && getSessionGeneration() === sessionGen) setLoading(false)
     }
   }, [playerId])
 

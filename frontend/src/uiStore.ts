@@ -257,6 +257,18 @@ const INITIAL_NAV_MEMORY = Object.fromEntries(
   MOBILE_NAV_GROUP_ORDER.map(id => [id, MOBILE_NAV_GROUP_DEFS[id].tabs[0] as TabId]),
 ) as Record<MobileNavGroupId, TabId>
 
+/** 跨页签跳转时统一收起的全局顶层浮层状态 */
+const CLOSED_NAVIGATION_OVERLAYS = {
+  mailOpen: false,
+  helpModalOpen: false,
+  helpPromptOpen: false,
+  checkinModalOpen: false,
+  itemCodexTarget: null,
+  itemCodexHistory: [] as ItemCodexTarget[],
+  simulatorOpen: false,
+  awakenResults: null,
+}
+
 /**
  * UI 视图全局 Zustand 状态管理
  */
@@ -275,23 +287,19 @@ export const useUiStore = create<UiStore>(set => ({
     // 'alchemy' 不是独立页面：作为直达技艺-炼丹的别名，同时展开二级导航并复位子选项卡
     if (activeTab === 'alchemy') {
       set(state => ({
+        ...CLOSED_NAVIGATION_OVERLAYS,
         activeTab: 'crafting',
         craftingMode: 'alchemy',
         craftingNavExpanded: true,
         alchemySubTab: 'extraction',
-        mailOpen: false,
-        helpModalOpen: false,
-        checkinModalOpen: false,
         mobileNavMemory: { ...state.mobileNavMemory, [mobileNavGroupIdOf('crafting')]: 'crafting' },
       }))
       return
     }
-    // 任何页签跳转（含代码直跳、引导驱动）都记录该分组的落点，切回分组时直达上次所见，并收起顶栏传书、帮助与签到弹窗
+    // 任何页签跳转（含代码直跳、引导驱动）都记录该分组的落点，切回分组时直达上次所见，并收起顶栏全局遮罩弹窗
     set(state => ({
+      ...CLOSED_NAVIGATION_OVERLAYS,
       activeTab,
-      mailOpen: false,
-      helpModalOpen: false,
-      checkinModalOpen: false,
       mobileNavMemory: { ...state.mobileNavMemory, [mobileNavGroupIdOf(activeTab)]: activeTab },
     }))
   },
@@ -398,12 +406,10 @@ export const useUiStore = create<UiStore>(set => ({
   navigateToMapNode: (nodeId: string) => {
     const targetTab: TabId = 'map'
     set(state => ({
+      ...CLOSED_NAVIGATION_OVERLAYS,
       activeTab: targetTab,
       mapSubTab: 'map',
       mapFocusNodeId: nodeId,
-      mailOpen: false,
-      helpModalOpen: false,
-      checkinModalOpen: false,
       mobileNavMemory: { ...state.mobileNavMemory, [mobileNavGroupIdOf(targetTab)]: targetTab },
     }))
   },
@@ -412,13 +418,11 @@ export const useUiStore = create<UiStore>(set => ({
   navigateToGuidePost: (postId: string) => {
     const targetTab: TabId = 'social'
     set(state => ({
+      ...CLOSED_NAVIGATION_OVERLAYS,
       activeTab: targetTab,
       socialNavExpanded: true,
       socialSubTab: 'guide',
       guideFocusPostId: postId,
-      mailOpen: false,
-      helpModalOpen: false,
-      checkinModalOpen: false,
       mobileNavMemory: { ...state.mobileNavMemory, [mobileNavGroupIdOf(targetTab)]: targetTab },
     }))
   },
@@ -430,7 +434,11 @@ export const useUiStore = create<UiStore>(set => ({
       return state.mailOpen ? { mailOpen: false } : {}
     }
     const target = state.mobileNavMemory[group] ?? MOBILE_NAV_GROUP_DEFS[group].tabs[0]
-    return { activeTab: target, mailOpen: false, mobileNavMemory: { ...state.mobileNavMemory, [group]: target } }
+    return {
+      ...CLOSED_NAVIGATION_OVERLAYS,
+      activeTab: target,
+      mobileNavMemory: { ...state.mobileNavMemory, [group]: target },
+    }
   }),
   simulatorOpen: false,
   setSimulatorOpen: simulatorOpen => set({ simulatorOpen }),
@@ -468,6 +476,7 @@ export const useUiStore = create<UiStore>(set => ({
     const baseMemory = { ...state.mobileNavMemory, [mobileNavGroupIdOf(target.tab)]: target.tab }
     if (target.tab === 'crafting') {
       return {
+        ...CLOSED_NAVIGATION_OVERLAYS,
         activeTab: 'crafting',
         craftingMode: target.craftingMode,
         craftingNavExpanded: true,
@@ -476,36 +485,31 @@ export const useUiStore = create<UiStore>(set => ({
         ...(target.craftingMode === 'enhancement'
           ? { enhancementSubTab: (target.enhancementSubTab ?? 'enhance') as EnhancementSubTab }
           : {}),
-        mailOpen: false,
-        helpModalOpen: false,
         mobileNavMemory: baseMemory,
       }
     }
     if (target.tab === 'map') {
       return {
+        ...CLOSED_NAVIGATION_OVERLAYS,
         activeTab: 'map',
         mapSubTab: target.mapSubTab ?? 'map',
-        mailOpen: false,
-        helpModalOpen: false,
         mobileNavMemory: baseMemory,
       }
     }
     if (target.tab === 'social') {
       return {
+        ...CLOSED_NAVIGATION_OVERLAYS,
         activeTab: 'social',
         socialNavExpanded: true,
         socialSubTab: target.socialSubTab ?? 'party',
-        mailOpen: false,
-        helpModalOpen: false,
         mobileNavMemory: baseMemory,
       }
     }
     return {
+      ...CLOSED_NAVIGATION_OVERLAYS,
       activeTab: target.tab,
       ...(target.tab === 'shop' || target.tab === 'market' ? { marketNavExpanded: true } : {}),
       ...(target.tab === 'codex' ? { otherNavExpanded: true } : {}),
-      mailOpen: false,
-      helpModalOpen: false,
       mobileNavMemory: baseMemory,
     }
   }),

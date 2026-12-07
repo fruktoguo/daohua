@@ -219,6 +219,12 @@ export const socialZh = {
       errorSummaryLength: '导语最多 {max} 字',
       errorBodyLength: '正文须为 1 至 {max} 字',
       errorPriceRange: '阅读门槛须为 1 至 {max} 的整数灵石',
+      errorNotFound: '该篇攻略不存在或已被删除',
+      errorForbidden: '无权执行此攻略操作',
+      errorBotRestricted: '当前账号受限，暂无法执行此操作',
+      errorNotRanked: '需位列任意个人排行榜前 50 名方可发布攻略',
+      errorDailyQuota: '今日发布攻略次数已达上限',
+      errorPriceChanged: '作者刚调整了阅读门槛，已为你刷新最新价格',
     },
     invite: {
       title: '道友相邀',
@@ -517,6 +523,9 @@ export const socialZh = {
       confirmInspectBtn: '确认支付',
       unlockSuccessNotice: '已解锁配装查看权限（维持至今日 0 点）',
       unlockedTodayBanner: '已付费解锁 · 今日 0 点前有效',
+      errorInsufficientStones: '灵石不足，无法解锁配装查看权限',
+      errorPriceChanged: '对方刚调整了配装查阅费用，已为你刷新名片',
+      errorBotRestricted: '当前账号受限，暂无法解锁查看配装',
     },
     // 同图共战（组队讨伐）：成员准备状态、开启槽位与活跃会话（§21.13）
     ready: {

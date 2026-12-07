@@ -19,6 +19,7 @@ internal static class CombatTraitReactions
         if (wave is not null)
         {
             if (!wave.TryConsumeXuyi(attacker)) return;
+            wave.PreviewRemoveBuff(attacker, CombatTraitRules.XuyiBuffId);
             wave.DeferBuffOp(() => attacker.RemoveBuffsWhere(current => current.BuffId == CombatTraitRules.XuyiBuffId));
         }
         else

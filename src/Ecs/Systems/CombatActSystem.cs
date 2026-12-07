@@ -356,7 +356,10 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         caster.LastDirectDamageAtSeconds = encounter.ElapsedSeconds;
         if (caster.BuffStacks(CombatTraitRules.JianyiBuffId) <= 0) return;
         if (encounter.ActiveWave is SimultaneousCombatWave wave)
+        {
+            wave.PreviewRemoveBuff(caster, CombatTraitRules.JianyiBuffId);
             wave.DeferBuffOp(() => caster.RemoveBuffsWhere(b => b.BuffId == CombatTraitRules.JianyiBuffId));
+        }
         else
             caster.RemoveBuffsWhere(b => b.BuffId == CombatTraitRules.JianyiBuffId);
     }
@@ -625,7 +628,11 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         }
         if (!string.IsNullOrEmpty(consumeBuffId) && consumedBuffStacks > 0)
         {
-            if (wave is not null) wave.DeferBuffOp(() => caster.RemoveBuffsWhere(b => b.BuffId == consumeBuffId));
+            if (wave is not null)
+            {
+                wave.PreviewRemoveBuff(caster, consumeBuffId);
+                wave.DeferBuffOp(() => caster.RemoveBuffsWhere(b => b.BuffId == consumeBuffId));
+            }
             else caster.RemoveBuffsWhere(b => b.BuffId == consumeBuffId);
         }
         if (dealtAnyDirectDamage)
@@ -633,7 +640,11 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         // 移形按伤害/进攻型技能施放次数固定消耗 1 层（不论命中几次或几个目标）。
         if (hasYixing)
         {
-            if (wave is not null) wave.DeferBuffOp(() => caster.ConsumeOneBuffStack(CombatTraitRules.YixingBuffId));
+            if (wave is not null)
+            {
+                wave.PreviewConsumeOneBuffStack(caster, CombatTraitRules.YixingBuffId);
+                wave.DeferBuffOp(() => caster.ConsumeOneBuffStack(CombatTraitRules.YixingBuffId));
+            }
             else caster.ConsumeOneBuffStack(CombatTraitRules.YixingBuffId);
         }
         // 先导移形击杀刷新：起手已持有「移形」且本次进攻击杀至少一名目标时，立即清零当前技能冷却。
@@ -727,8 +738,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 target.LastShanshenbuTriggerAtSeconds = at;
                 if (wave is not null)
                 {
-                    var previewExisting = target.Buffs.FirstOrDefault(b => b.BuffId == CombatTraitRules.YixingBuffId);
-                    var previewStacks = Math.Min(99, (previewExisting?.Stacks ?? 0) + 1);
+                    var previewStacks = wave.PreviewGrantBuffStacks(target, CombatTraitRules.YixingBuffId, 1, 99, null);
                     encounter.ActionRecorder?.RecordBuff(target, target, CombatTraitRules.YixingBuffId, previewStacks,
                         DuelRecordActionKind.Trait, at, CombatTraitRules.ShanshenbuTraitId);
                     wave.DeferBuffOp(() =>
@@ -795,13 +805,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         var stackCap = Math.Max(1, CombatBuffState.NormalizeStacks(AbilityNumber(buff, "maxStacks")));
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
-            var previewExisting = target.Buffs.FirstOrDefault(current => current.BuffId == buffId);
-            var previewStacks = previewExisting is null ? initialStacks
-                : policy switch
-                {
-                    "maxKeep" => Math.Max(previewExisting.Stacks, initialStacks),
-                    _ => Math.Min(stackCap, previewExisting.Stacks + initialStacks)
-                };
+            var previewStacks = wave.PreviewGrantBuffStacks(target, buffId, initialStacks, stackCap, policy);
             if (previewStacks > 0)
                 encounter.ActionRecorder?.RecordBuff(caster, target, baseBuffId, previewStacks);
             wave.DeferBuffOp(() =>

@@ -562,6 +562,12 @@ internal static partial class ActionExecutionRules
                 player.Resources.Manapoints = Math.Max(0, player.Resources.Manapoints - manaCost);
                 player.Resources.Hitpoints = Math.Max(0, player.Resources.Hitpoints - hpCost);
                 SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle);
+                if (hpCost > 0)
+                {
+                    evalCaster.Hitpoints = player.Resources.Hitpoints;
+                    evalCaster.Manapoints = player.Resources.Manapoints;
+                    evalCaster.SyncDerivedStacks();
+                }
                 var hasDirectDamage = strike.ManaDamageRatio > 0 || strike.HitpointDamageRatio > 0 || strike.SpellAttackRatio > 0
                     || strike.PhysicalAttackRatio > 0 || strike.FlatDamage > 0;
                 var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(item, strike, evalCaster.Stats);
@@ -919,6 +925,7 @@ internal static partial class ActionExecutionRules
             var caster = live.Player;
             caster.Hitpoints = Math.Clamp(player.Resources.Hitpoints, 0, caster.Stats.MaxHitpoints);
             caster.Manapoints = Math.Clamp(player.Resources.Manapoints, 0, caster.Stats.MaxManapoints);
+            caster.SyncDerivedStacks();
             return;
         }
         if (action.Expedition is not { Phase: CombatExpeditionPhase.Combat } snap) return;
@@ -934,10 +941,35 @@ internal static partial class ActionExecutionRules
                 ? snapshot with
                 {
                     Hitpoints = clampedHitpoints,
-                    Manapoints = clampedManapoints
+                    Manapoints = clampedManapoints,
+                    Buffs = SyncDerivedBuffStacks(snapshot.Buffs, player.Resources.MaxHitpoints, clampedHitpoints)
                 }
                 : snap.PlayerState
         };
+    }
+
+    internal static IReadOnlyList<CombatBuffState>? SyncDerivedBuffStacks(
+        IReadOnlyList<CombatBuffState>? buffs,
+        double maxHitpoints,
+        double hitpoints)
+    {
+        if (buffs is not { Count: > 0 }) return buffs;
+        var missing = Math.Max(0, maxHitpoints - hitpoints);
+        CombatBuffState[]? updated = null;
+        for (var i = 0; i < buffs.Count; i++)
+        {
+            var buff = buffs[i];
+            if (buff.MissingHitpointsPerStack <= 0) continue;
+            var stacks = Math.Floor(missing / buff.MissingHitpointsPerStack + 1e-9);
+            if (buff.Stacks == stacks) continue;
+            if (updated is null)
+            {
+                updated = new CombatBuffState[buffs.Count];
+                for (var j = 0; j < buffs.Count; j++) updated[j] = buffs[j];
+            }
+            updated[i] = buff with { Stacks = stacks };
+        }
+        return updated ?? buffs;
     }
 
     /// <summary>

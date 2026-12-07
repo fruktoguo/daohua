@@ -197,7 +197,19 @@ public static class DuelScriptEngine
             }
         }
 
-        var rawOutcome = encounter.Outcome == CombatOutcome.Running ? CombatOutcome.Draw : encounter.Outcome;
+        if (encounter.Outcome == CombatOutcome.Running)
+        {
+            encounter.Outcome = CombatOutcome.Draw;
+            List<CombatEvent>? timeoutEndEvents = null;
+            CombatTraitReactions.SettleWaveEndShields(encounter, ref timeoutEndEvents);
+            if (timeoutEndEvents is { Count: > 0 })
+                AppendCombatEvents(encounter, initiatorCombatSide, timeoutEndEvents, events,
+                    trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+            EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
+                trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+        }
+
+        var rawOutcome = encounter.Outcome;
         var initiatorOutcome = swapped ? FlipOutcome(rawOutcome) : rawOutcome;
         var defenderOutcome = FlipOutcome(initiatorOutcome);
         var duration = Math.Max(encounter.ElapsedSeconds, 1e-9);
@@ -573,6 +585,7 @@ public static class DuelScriptEngine
                         for (var s = 0; s < plannedStrikes.Count; s++)
                         {
                             var strike = plannedStrikes[s];
+                            if (!HasAnyAliveTarget(strike.Targets)) continue;
                             var itemId = strike.Slot.Item.Id.Value;
                             strike.Caster.Manapoints = Math.Max(0, strike.Caster.Manapoints - strike.ManaCost);
                             var hpBeforeCost = strike.Caster.Hitpoints;
@@ -599,6 +612,7 @@ public static class DuelScriptEngine
                                 for (var tIdx = 0; tIdx < strike.Targets.Count; tIdx++)
                                 {
                                     var foe = strike.Targets[tIdx];
+                                    if (!foe.IsAlive) continue;
                                     var wasOpponentAlive = foe.IsAlive;
                                     var hit = true;
                                     var damage = 0d;
@@ -759,6 +773,8 @@ public static class DuelScriptEngine
                     if (endEvents is { Count: > 0 })
                         AppendCombatEvents(encounter, initiatorCombatSide, endEvents, events,
                             trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+                    EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
+                        trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
                     break;
                 }
             }
@@ -899,6 +915,13 @@ public static class DuelScriptEngine
                 }
             }
         }
+    }
+
+    private static bool HasAnyAliveTarget(IReadOnlyList<CombatantState> targets)
+    {
+        for (var i = 0; i < targets.Count; i++)
+            if (targets[i].IsAlive) return true;
+        return false;
     }
 
     private static CombatantState? PickConsumableTarget(CombatEncounterState encounter, CombatantState caster,

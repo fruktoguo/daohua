@@ -15,8 +15,9 @@ import { useGameStore } from '../game/gameStore'
 import { findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { useSocialStore } from '../game/socialStore'
 import { useT } from '../i18n'
-import { unlockPlayerCardLoadout } from '../network/apiClient'
+import { resolveApiErrorMessage, unlockPlayerCardLoadout } from '../network/apiClient'
 import type { PlayerCardAutoUseSlotDto, PlayerCardDto } from '../network/protocol'
+import { getSessionGeneration } from '../network/sessionState'
 import { resolvePlayerActorId } from '../game/avatarStore'
 import { CharacterAvatar } from './CharacterAvatar'
 import { ItemIcon, ItemTile, ItemTooltipTarget } from './ItemDisplay'
@@ -28,6 +29,16 @@ import { RealmBadge } from './RealmBadge'
 import { CombatAttributePanel } from './CombatAttributePanel'
 import { TraitBarItem } from './TraitBarItem'
 import { ValuationHoverTarget } from './ValuationDisplay'
+
+/** 角色名片付费解锁配装错误码映射（与服务端 GuideEndpoints.MapFailure 对齐） */
+const PLAYER_CARD_UNLOCK_CODE_MAP: Readonly<Record<string, string>> = {
+  INSUFFICIENT_SPIRIT_STONES: 'social.card.errorInsufficientStones',
+  PRICE_CHANGED: 'social.card.errorPriceChanged',
+  GUIDE_BOT_RESTRICTED: 'social.card.errorBotRestricted',
+  GUIDE_NOT_FOUND: 'social.card.errorNotFound',
+  GUIDE_FORBIDDEN: 'social.card.errorForbidden',
+  IDEMPOTENCY_CONFLICT: 'social.card.errorGeneric',
+}
 
 /** 战斗消耗品每组栏位数（与服务端 AutoUseBar.DefaultSlotCount 一致：药品 3 + 通用 3） */
 const CONSUMABLE_GROUP_SLOTS = 3
@@ -241,22 +252,27 @@ const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCard
   const handleConfirmUnlockLoadout = useCallback(async () => {
     if (unlockingLoadout || inspectPrice <= 0) return
     const targetId = card.playerId
+    const sessionGen = getSessionGeneration()
     setUnlockingLoadout(true)
     try {
       await unlockPlayerCardLoadout(targetId, inspectPrice)
+      if (getSessionGeneration() !== sessionGen) return
       if (useSocialStore.getState().playerCard?.playerId === targetId) {
         setUnlockConfirmOpen(false)
         useGameStore.getState().setNotice(t('social.card.unlockSuccessNotice'))
         requestPlayerCard(targetId)
       }
     } catch (err) {
+      if (getSessionGeneration() !== sessionGen) return
       if (useSocialStore.getState().playerCard?.playerId === targetId) {
         setUnlockConfirmOpen(false)
-        useGameStore.getState().setNotice(err instanceof Error ? err.message : t('social.card.errorGeneric'))
+        useGameStore.getState().setNotice(resolveApiErrorMessage(err, PLAYER_CARD_UNLOCK_CODE_MAP, 'social.card.errorGeneric', t))
         requestPlayerCard(targetId)
       }
     } finally {
-      setUnlockingLoadout(false)
+      if (getSessionGeneration() === sessionGen) {
+        setUnlockingLoadout(false)
+      }
     }
   }, [card.playerId, inspectPrice, requestPlayerCard, t, unlockingLoadout])
 

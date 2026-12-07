@@ -1,6 +1,6 @@
 import { getT, hasTranslation, type TFunction } from '../i18n'
 import { calculateAbilityLevelAndProgress, ENHANCE_ACTION_ID, ENHANCE_MAX_LEVEL } from './combatConstants'
-import { isExternalLocaleActive, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from './entityNames'
+import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from './entityNames'
 import type { ActionDefinition, ActionType, AutoUseBarType, CombatAbilitySlot, CombatantDefinition, CombatEncounterDefinition, CombatEquipmentDefinition, EquippedItem, InventoryItem, ItemDefinition, MarketItemStats, QueueEntry, WorldMapDefinition, WorldState } from './types'
 
 /**
@@ -524,11 +524,24 @@ export function findCombatantInCatalog(
   return undefined
 }
 
+/** 服务端世界快照在赶路无驻留节点时的默认中文占位文案 */
+export const DEFAULT_TRAVEL_LOCATION_ZH = '旅途中'
+
 /** 驻留地点按实体 ID 取当前语言名称；旅途中保留服务端状态文案。 */
 export function resolveWorldLocationName(world: Pick<WorldState, 'nodeId' | 'locationName'>): string {
-  return world.nodeId === null
-    ? world.locationName
-    : resolveLocalizedEntityName(getT(), 'location', world.nodeId, world.locationName)
+  const t = getT()
+  if (world.nodeId === null) {
+    if (!world.locationName || world.locationName === DEFAULT_TRAVEL_LOCATION_ZH) {
+      return isExternalLocaleActive() ? t('combat.travel.badgeMoving') : (world.locationName || t('combat.travel.badgeMoving'))
+    }
+    return world.locationName
+  }
+  if (world.nodeId.startsWith('node.zongmen.')) {
+    if (isExternalLocaleActive() || !world.locationName || world.locationName === world.nodeId || world.locationName === DEFAULT_ZONGMEN_RESIDENCE_ZH) {
+      return t('social.zongmen.residenceLabel')
+    }
+  }
+  return resolveLocalizedEntityName(t, 'location', world.nodeId, world.locationName)
 }
 
 /** 队列名称在渲染期复用实体译名，避免后续快照把已翻译的目录名称覆盖为服务端原文。 */

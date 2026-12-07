@@ -1109,6 +1109,12 @@ export const combatZh = {
       mobileSummaryDungeon: '副本 · {dungeons}本×{diffs}难 · {runs}次',
       mobileSortBy: '排序',
       mobileSortDefault: '默认顺序',
+      'bridgeError.cancelled': '战斗预演已取消。',
+      'bridgeError.workerUnsupported': '当前浏览器不支持 Web Worker，无法运行战斗预演内核。',
+      'bridgeError.loadTimeout': '战斗预演内核加载超时。',
+      'bridgeError.workerError': '战斗预演内核发生错误。',
+      'bridgeError.messageDecode': '战斗预演内核消息解码失败。',
+      'bridgeError.unknownError': '战斗预演内核返回未知错误。',
     },
   },
 }

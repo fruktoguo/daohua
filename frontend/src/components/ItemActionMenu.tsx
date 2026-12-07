@@ -98,6 +98,7 @@ export function ItemActionMenuPopover({
       const ui = useUiStore.getState()
       ui.closeItemCodex()
       ui.setSimulatorOpen(false)
+      ui.closeAwakenResult()
       useSocialStore.getState().closePlayerCard()
       ui.setActiveTab('market')
       const market = useMarketStore.getState()

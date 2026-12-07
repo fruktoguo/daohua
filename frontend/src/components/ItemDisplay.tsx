@@ -19,6 +19,9 @@ import { createAbilityBuffAsideCards, createInternalAbilityBonusAsideCard, creat
 import { resolveItemSourcesAsideCard } from '../game/itemSources'
 import { formatStorageBagLootChance, formatStorageBagLootQuantity, getStorageBagLoot } from '../game/storageBagLoot'
 import { ItemActionMenuPopover } from './ItemActionMenu'
+import { ItemIcon } from './ItemIcon'
+
+export { ItemIcon }
 
 /** 物品悬浮提示气泡触发器 Props */
 export interface ItemTooltipTargetProps {
@@ -2763,24 +2766,6 @@ export function ItemDropReference({
 /**
  * 物品小图标 (ItemIcon)
  *
- * 物品 ID 配有图标资源时渲染一枚内联小图标；没有图标时**不渲染任何节点**（由调用方回退文本）。
- * 用于行内文本、列表行等不适合放整块瓦片的位置。
- */
-export function ItemIcon({
-  itemId,
-  className = 'item-reference-icon',
-}: {
-  /** 物品唯一 ID */
-  itemId: string
-  /** 外部样式类名（默认与行内物品引用共用一套尺寸） */
-  className?: string
-}): React.JSX.Element | null {
-  const url = resolveItemIconUrl(itemId)
-  if (!url) return null
-  return <img decoding="async" alt="" aria-hidden="true" className={className} draggable={false} src={url} />
-}
-
-/**
  * 文本行内物品引用胶囊组件 (ItemReference)
  *
  * 用于日志、任务描述、制造需求等行内文本中引用特定物品，

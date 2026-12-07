@@ -8,8 +8,7 @@ import { useSimulatorStore } from '../game/simulator/simulatorStore'
 import { useZongmenStore } from '../game/zongmenStore'
 import { gameLogService } from '../logging/gameLogService'
 import { useUiStore } from '../uiStore'
-import { getT } from '../i18n'
-import { ApiResponseError, requestJson } from './apiClient'
+import { requestJson, resolveApiErrorMessage } from './apiClient'
 import { gameClient } from './gameClient'
 import { getSessionGeneration, setSessionAccount, updateSessionDisplayName } from './sessionState'
 import { chatStickerService } from '../game/chatStickerService'
@@ -107,9 +106,62 @@ function authSuccess(dto: ServerAuthDto): AuthResponseDto {
   }
 }
 
-/** 认证失败归一化；TypeError 为 fetch 层网络故障（无可展示文案），其余异常透传 message */
-function authFailure(error: unknown): AuthResponseDto {
-  return { success: false, message: error instanceof TypeError ? undefined : error instanceof Error ? error.message : undefined }
+const REGISTER_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
+  INVALID_ACCOUNT: 'app.login.errorAccountFormat',
+  INVALID_PASSWORD: 'app.login.errorPasswordLength',
+  INVALID_DISPLAY_NAME: 'app.login.errorNameLength',
+  INVALID_INVITATION_CODE: 'app.login.errorInvalidInvitationCode',
+  INVITE_CODE_CONFLICT: 'app.login.errorRegisterFailed',
+  DUPLICATE_ACCOUNT_OR_NAME: 'app.login.errorDuplicateAccountOrName',
+  REGISTRATION_FAILED: 'app.login.errorRegisterFailed',
+  INVALID_RISK_SIGNALS: 'app.login.errorRiskCheckFailed',
+  RISK_SIGNAL_REQUIRED: 'app.login.errorRiskCheckFailed',
+  HEADLESS_BROWSER_BLOCKED: 'app.login.errorRiskCheckFailed',
+  DEVICE_ALREADY_REGISTERED: 'app.login.errorRiskCheckFailed',
+  PERSON_ACCOUNT_LIMIT: 'app.login.errorRiskCheckFailed',
+  RISK_SCORE_TOO_HIGH: 'app.login.errorRiskCheckFailed',
+}
+
+const LOGIN_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
+  INVALID_CREDENTIALS: 'app.login.errorLoginFailed',
+  INVALID_RISK_SIGNALS: 'app.login.errorRiskCheckFailed',
+  RISK_SIGNAL_REQUIRED: 'app.login.errorRiskCheckFailed',
+  HEADLESS_BROWSER_BLOCKED: 'app.login.errorRiskCheckFailed',
+  DEVICE_ALREADY_REGISTERED: 'app.login.errorRiskCheckFailed',
+  PERSON_ACCOUNT_LIMIT: 'app.login.errorRiskCheckFailed',
+  RISK_SCORE_TOO_HIGH: 'app.login.errorRiskCheckFailed',
+}
+
+const CHANGE_PASSWORD_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
+  INVALID_CREDENTIALS: 'app.password.errorWrongCurrent',
+  INVALID_PASSWORD: 'app.login.errorPasswordLength',
+  UNAUTHENTICATED: 'app.password.errorFailed',
+  CHANGE_PASSWORD_FAILED: 'app.password.errorFailed',
+}
+
+const TAPTAP_LOGIN_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
+  TAPTAP_INVALID_CREDENTIALS: 'app.login.tapTapAuthFailed',
+  TAPTAP_UNAUTHORIZED: 'app.login.tapTapAuthFailed',
+  TAPTAP_OPENID_MISMATCH: 'app.login.tapTapAuthFailed',
+  INVALID_OPENID: 'app.login.tapTapAuthFailed',
+  TAPTAP_DUPLICATE: 'app.login.tapTapAuthFailed',
+  LOGIN_FAILED: 'app.login.tapTapAuthFailed',
+  INVALID_RISK_SIGNALS: 'app.login.errorRiskCheckFailed',
+  RISK_SIGNAL_REQUIRED: 'app.login.errorRiskCheckFailed',
+  HEADLESS_BROWSER_BLOCKED: 'app.login.errorRiskCheckFailed',
+  DEVICE_ALREADY_REGISTERED: 'app.login.errorRiskCheckFailed',
+  PERSON_ACCOUNT_LIMIT: 'app.login.errorRiskCheckFailed',
+  RISK_SCORE_TOO_HIGH: 'app.login.errorRiskCheckFailed',
+}
+
+/** 认证失败归一化；TypeError 为 fetch 层网络故障（无可展示文案），其余异常按结构化错误码做多语言解析 */
+function authFailure(
+  error: unknown,
+  codeKeyMap: Readonly<Record<string, string>>,
+  fallbackKey: string,
+): AuthResponseDto {
+  if (error instanceof TypeError) return { success: false, message: undefined }
+  return { success: false, message: resolveApiErrorMessage(error, codeKeyMap, fallbackKey) }
 }
 
 /** 注册账号并建立会话（HttpOnly Cookie 由服务端下发）；UI 层按返回 message 展示错误 */
@@ -122,7 +174,7 @@ async function requestRegister(account: string, password: string, displayName?: 
     })
     return authSuccess(dto)
   } catch (error) {
-    return authFailure(error)
+    return authFailure(error, REGISTER_ERROR_CODE_MAP, 'app.login.errorRegisterFailed')
   }
 }
 
@@ -136,10 +188,7 @@ async function requestLogin(account: string, password: string): Promise<AuthResp
     })
     return authSuccess(dto)
   } catch (error) {
-    if (error instanceof ApiResponseError && error.code === 'INVALID_CREDENTIALS') {
-      return { success: false, message: getT()('app.login.errorLoginFailed') }
-    }
-    return authFailure(error)
+    return authFailure(error, LOGIN_ERROR_CODE_MAP, 'app.login.errorLoginFailed')
   }
 }
 
@@ -155,7 +204,7 @@ export async function requestChangePassword(currentPassword: string, newPassword
       })
       return { success: true }
     } catch (error) {
-      return authFailure(error)
+      return authFailure(error, CHANGE_PASSWORD_ERROR_CODE_MAP, 'app.password.errorFailed')
     }
   })
 }
@@ -277,7 +326,11 @@ function applyAuthResponse(response: AuthResponseDto): AuthResponseDto {
   return response
 }
 
-function authenticate(request: () => Promise<AuthResponseDto>): Promise<AuthResponseDto> {
+function authenticate(
+  request: () => Promise<AuthResponseDto>,
+  codeKeyMap: Readonly<Record<string, string>> = LOGIN_ERROR_CODE_MAP,
+  fallbackKey = 'app.login.errorLoginFailed',
+): Promise<AuthResponseDto> {
   return serializeAuth(async () => {
     if (useAccountStore.getState().currentAccount) {
       activateSession(null)
@@ -287,7 +340,7 @@ function authenticate(request: () => Promise<AuthResponseDto>): Promise<AuthResp
     try {
       return applyAuthResponse(await request())
     } catch (error) {
-      return authFailure(error)
+      return authFailure(error, codeKeyMap, fallbackKey)
     }
   })
 }
@@ -301,11 +354,15 @@ export const useAccountStore = create<AccountStore>((set, get) => ({
 
   loginWithAuth: (account, password) => authenticate(() => requestLogin(account, password)),
   registerWithAuth: (account, password, displayName, invitationCode) =>
-    authenticate(() => requestRegister(account, password, displayName, invitationCode)),
-  loginWithNativeTapTap: data => authenticate(() => requestJson<AuthResponseDto>('/api/v1/auth/taptap/native-login', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  })),
+    authenticate(() => requestRegister(account, password, displayName, invitationCode), REGISTER_ERROR_CODE_MAP, 'app.login.errorRegisterFailed'),
+  loginWithNativeTapTap: data => authenticate(
+    () => requestJson<AuthResponseDto>('/api/v1/auth/taptap/native-login', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+    TAPTAP_LOGIN_ERROR_CODE_MAP,
+    'app.login.tapTapAuthFailed',
+  ),
 
   restoreSession: () => serializeAuth(async () => {
     if (get().sessionChecked) return get().currentAccount !== null

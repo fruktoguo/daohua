@@ -9,7 +9,7 @@ import { ChangePasswordModal } from './ChangePasswordModal'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { findEquipmentInCatalog, findItemInCatalog, resolveCatalogItemMetadata } from '../game/ids'
-import { redeemGiftCode } from '../network/apiClient'
+import { redeemGiftCode, resolveApiErrorMessage } from '../network/apiClient'
 import { gameClient } from '../network/gameClient'
 import { getSessionGeneration } from '../network/sessionState'
 import type { RedeemCodeResponseDto, RedeemRewardDto } from '../network/protocol'
@@ -305,9 +305,6 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
       useGameStore.getState().setNotice(t('app.settings.redeemSuccessNotice', { title: response.title }))
     } catch (error) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      const code = typeof error === 'object' && error !== null && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
-        ? (error as { code: string }).code
-        : undefined
       const codeKeyMap: Record<string, string> = {
         REDEEM_INVALID_CODE: 'app.settings.redeemErrorInvalidCode',
         REDEEM_INVALID_ARGUMENT: 'app.settings.redeemErrorInvalidCode',
@@ -318,13 +315,10 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
         REDEEM_CODE_USED: 'app.settings.redeemErrorCodeUsed',
         REDEEM_ALREADY_CLAIMED: 'app.settings.redeemErrorAlreadyClaimed',
         REDEEM_BOT_RESTRICTED: 'app.settings.redeemErrorBotRestricted',
+        REDEEM_CODE_CONFLICT: 'app.settings.redeemErrorConflict',
+        REDEEM_UNAVAILABLE: 'app.settings.redeemFailedFallback',
       }
-      const mappedKey = code ? codeKeyMap[code] : undefined
-      setRedeemError(
-        mappedKey
-          ? t(mappedKey)
-          : (error instanceof Error && error.message ? error.message : t('app.settings.redeemFailedFallback')),
-      )
+      setRedeemError(resolveApiErrorMessage(error, codeKeyMap, 'app.settings.redeemFailedFallback', t))
     } finally {
       if (mountedRef.current) setRedeeming(false)
     }

@@ -566,7 +566,12 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   const [pendingStopTravelId, setPendingStopTravelId] = useState<string | null>(null)
   const mapFocusNodeId = useUiStore(state => state.mapFocusNodeId)
   useEffect(() => {
-    if (!hidden && mapFocusNodeId) {
+    if (hidden) {
+      setTravelModalOpen(false)
+      setPendingStopTravelId(null)
+      return
+    }
+    if (mapFocusNodeId) {
       setSelectedNodeId(mapFocusNodeId)
       useUiStore.getState().setMapFocusNodeId(null)
     }

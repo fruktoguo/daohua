@@ -167,6 +167,7 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
     closeItemCodex()
     const ui = useUiStore.getState()
     ui.setSimulatorOpen(false)
+    ui.closeAwakenResult()
     useSocialStore.getState().closePlayerCard()
     ui.setActiveTab('market')
     const market = useMarketStore.getState()

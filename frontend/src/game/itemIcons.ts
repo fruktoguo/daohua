@@ -14,17 +14,21 @@
  *
  * 因此新增图标只需要丢一个文件，无需在任何地方维护清单。
  */
-const pngModules = import.meta.glob('../assets/items/*.png', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>
+const pngModules = typeof import.meta.env?.MODE === 'string'
+  ? (import.meta.glob('../assets/items/*.png', {
+      eager: true,
+      query: '?url',
+      import: 'default',
+    }) as Record<string, string>)
+  : {}
 
-const webpModules = import.meta.glob('../assets/items/*.webp', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>
+const webpModules = typeof import.meta.env?.MODE === 'string'
+  ? (import.meta.glob('../assets/items/*.webp', {
+      eager: true,
+      query: '?url',
+      import: 'default',
+    }) as Record<string, string>)
+  : {}
 
 const ICONS_BY_ITEM_ID = new Map<string, string>()
 

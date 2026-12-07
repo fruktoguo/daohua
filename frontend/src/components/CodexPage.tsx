@@ -1224,7 +1224,7 @@ const CodexAbilityEntry = memo(function CodexAbilityEntry({
       list.push(createInternalRootExpAsideCard())
     }
     return list.length > 0 ? list : undefined
-  }, [ability])
+  }, [ability, t])
 
   return (
     <FloatingPopover

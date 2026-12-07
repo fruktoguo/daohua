@@ -256,12 +256,12 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       ))
       .map(node => ({
         id: node.nodeId,
-        name: node.name ?? node.nodeId,
+        name: resolveLocalizedEntityName(t, 'location', node.nodeId, node.name),
         mapId: map.mapId,
-        mapName: map.name ?? map.mapId,
+        mapName: resolveLocalizedEntityName(t, 'location', map.mapId, map.name),
         entry: nodeEnvMap.get(node.nodeId)!,
       })))
-  }, [environment, maps, nodeEnvMap, validCombatNodeSet])
+  }, [environment, maps, nodeEnvMap, t, validCombatNodeSet])
 
   const regionOptions = useMemo(() => {
     const seen = new Map<string, { mapId: string; mapName: string; count: number }>()
@@ -282,14 +282,14 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     for (const m of maps ?? []) {
       for (const n of m.nodes ?? []) {
         map.set(n.nodeId, {
-          name: n.name ?? n.nodeId,
+          name: resolveLocalizedEntityName(t, 'location', n.nodeId, n.name),
           mapId: m.mapId,
-          mapName: m.name ?? m.mapId,
+          mapName: resolveLocalizedEntityName(t, 'location', m.mapId, m.name),
         })
       }
     }
     return map
-  }, [maps])
+  }, [maps, t])
 
   const dungeonEntries = useMemo(() => {
     const storeDungeonById = new Map((storeDungeons ?? []).map(d => [d.dungeonId, d]))
@@ -317,7 +317,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         description: (localizedDesc && localizedDesc !== descKey ? localizedDesc : undefined) ?? storeDef?.description ?? d.description,
         nodeName: resolveLocalizedEntityName(t, 'location', d.nodeId, meta?.name),
         mapId: meta?.mapId ?? '',
-        mapName: meta?.mapName ?? '',
+        mapName: meta ? resolveLocalizedEntityName(t, 'location', meta.mapId, meta.mapName) : '',
         entry: nodeEnvMap.get(d.nodeId) ?? null,
       }
     })

@@ -1,5 +1,6 @@
 import { hasTranslation, type TFunction } from '../i18n/index.ts'
-import { resolveLocalizedEntityName } from './entityNames.ts'
+import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, resolveLocalizedEntityName } from './entityNames.ts'
+import { DEFAULT_TRAVEL_LOCATION_ZH } from './ids.ts'
 import type {
   ActionDefinition,
   BuildingDefinition,
@@ -179,9 +180,15 @@ export function localizeTriggerBuffs(buffs: readonly TriggerBuffOption[], t: TFu
 
 /** 本地化实时世界位置快照（含地点名、周边 NPC、建筑、公共工程与栖息妖兽；全字段未变时保留原引用） */
 export function localizeWorldState(world: WorldState, t: TFunction): WorldState {
-  const locationName = world.nodeId
-    ? tr(t, `game.node.${world.nodeId}.name`, world.locationName)
-    : world.locationName
+  const locationName = world.nodeId === null
+    ? (!world.locationName || (isExternalLocaleActive() && world.locationName === DEFAULT_TRAVEL_LOCATION_ZH)
+        ? t('combat.travel.badgeMoving')
+        : world.locationName)
+    : world.nodeId.startsWith('node.zongmen.')
+      ? (isExternalLocaleActive() || !world.locationName || world.locationName === world.nodeId || world.locationName === DEFAULT_ZONGMEN_RESIDENCE_ZH
+          ? tr(t, 'social.zongmen.residenceLabel', world.locationName)
+          : world.locationName)
+      : tr(t, `game.node.${world.nodeId}.name`, world.locationName)
   const npcs = mapIfChanged(world.npcs, npc => localizeNearbyEntity(npc, 'npc', t)) ?? world.npcs
   const buildings = mapIfChanged(world.buildings, b => localizeNearbyEntity(b, 'building', t)) ?? world.buildings
   const nodeBuildings = mapIfChanged(world.nodeBuildings, b => localizeNodeBuilding(b, t))

@@ -7,7 +7,7 @@ import { displayTraitDefinition } from '../game/traitCatalog'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { describeAbility, formatNumber, resolveTriggerBuffName } from '../game/format'
 import { useGameStore } from '../game/gameStore'
-import { isExternalLocaleActive, resolveEntityName, resolveLocalizedEntityName, stripPerCasterBuffSuffix } from '../game/entityNames'
+import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, resolveEntityName, resolveLocalizedEntityName, stripPerCasterBuffSuffix } from '../game/entityNames'
 import {
   findAbilityInCatalog,
   findActionInCatalog,
@@ -879,7 +879,10 @@ export const LocationReference = memo(function LocationReference({
   const t = useT()
   const maps = useGameStore(state => state.maps)
   const found = useMemo(() => findMapNode(maps, locationId), [maps, locationId])
-  const displayLabel = resolveLocalizedEntityName(t, 'location', locationId, label, found?.node.name)
+  const candidateLabel = isExternalLocaleActive() && label === DEFAULT_ZONGMEN_RESIDENCE_ZH
+    ? t('social.zongmen.residenceLabel')
+    : label
+  const displayLabel = resolveLocalizedEntityName(t, 'location', locationId, candidateLabel, found?.node.name)
 
   const handleLocate = useCallback(() => {
     if (!found) return

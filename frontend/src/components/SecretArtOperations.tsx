@@ -13,6 +13,7 @@ import {
   liquefySuccessRate,
   TECHNIQUE_SPEED_RATIO_PER_LEVEL,
 } from '../game/combatConstants'
+import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStoreWhenVisible } from '../game/gameStore'
 import {
@@ -119,7 +120,7 @@ export function collectSecretArtCandidates(
       if (!inv.itemId.startsWith('item.fragment.') || inv.variant) continue
     }
 
-    const baseName = itemDef?.name ?? eqDef?.name ?? inv.name
+    const baseName = resolveAssetName(t, inv.itemId, itemDef?.name, eqDef?.name, inv.name)
     const displayName = level > 0 ? `${baseName} +${level}` : baseName
 
     candidates.push({

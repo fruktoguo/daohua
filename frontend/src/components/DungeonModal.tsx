@@ -60,6 +60,13 @@ function formatLootChance(chance: number): string {
  * 波次下拉框 + 右侧出战妖兽瓦片（Hover 直接查看叠加现世动态等级与难度阶位后的具体属性）、
  * 通关独占战利品与挑战次数配置。
  */
+/** 读取当前估算的服务端秒级时间戳（不建立高频响应式订阅） */
+function readDungeonServerNowSeconds(): number {
+  const s = useGameStore.getState()
+  const estimatedMs = s.serverTimeUnixMilliseconds + Math.max(0, performance.now() - s.lastSyncPerformanceTime)
+  return Math.floor(estimatedMs / 1000)
+}
+
 export const DungeonModal = memo(function DungeonModal({
   dungeon,
   open,
@@ -77,9 +84,7 @@ export const DungeonModal = memo(function DungeonModal({
   const tiliValue = useGameStore(state => (open ? state.stats.tiliValue : undefined))
   const tiliUpdatedAt = useGameStore(state => (open ? state.stats.tiliUpdatedAtUnixSeconds : undefined))
   const tiliFallback = useGameStore(state => (open ? state.stats.tiliCurrent : undefined))
-  const serverTimeMs = useGameStore(state => (open ? state.serverTimeUnixMilliseconds : 0))
-  const lastSyncPerf = useGameStore(state => (open ? state.lastSyncPerformanceTime : 0))
-  const party = useSocialStore(state => state.party)
+  const isPartyLeader = useSocialStore(state => open && state.party !== null && state.party.leaderId === playerId)
   const setActiveTab = useUiStore(state => state.setActiveTab)
   const setSocialSubTab = useUiStore(state => state.setSocialSubTab)
 
@@ -87,9 +92,7 @@ export const DungeonModal = memo(function DungeonModal({
   const [selectedWaveNumber, setSelectedWaveNumber] = useState<number>(1)
   const [repeats, setRepeats] = useState<number>(1)
   const loadout = useActionLoadout()
-  const [nowSec, setNowSec] = useState<number>(() =>
-    Math.floor((serverTimeMs + Math.max(0, performance.now() - lastSyncPerf)) / 1000),
-  )
+  const [nowSec, setNowSec] = useState<number>(readDungeonServerNowSeconds)
 
   useEffect(() => {
     setSelectedWaveNumber(1)
@@ -98,13 +101,21 @@ export const DungeonModal = memo(function DungeonModal({
   useEffect(() => {
     if (!open) return undefined
     const refresh = () => {
-      const s = useGameStore.getState()
-      const estimatedMs = s.serverTimeUnixMilliseconds + Math.max(0, performance.now() - s.lastSyncPerformanceTime)
-      setNowSec(Math.floor(estimatedMs / 1000))
+      if (document.visibilityState === 'hidden') return
+      setNowSec(readDungeonServerNowSeconds())
     }
-    refresh()
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setNowSec(readDungeonServerNowSeconds())
+      }
+    }
+    setNowSec(readDungeonServerNowSeconds())
     const timer = window.setInterval(refresh, 1000)
-    return () => window.clearInterval(timer)
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
   }, [open])
 
   const energy = useMemo(
@@ -153,7 +164,6 @@ export const DungeonModal = memo(function DungeonModal({
   const recommendedVal = dungeon.recommendedValuation[difficulty] ?? dungeon.recommendedValuation[0] ?? 0
   const atDungeonNode = currentNodeId === dungeon.nodeId
   const hasEnoughTili = energy.current >= energyCost
-  const isPartyLeader = party !== null && party.leaderId === playerId
   const minMonsterLevel = resolveDungeonMinMonsterLevel(dungeon)
   const realityTargetLevel = resolveDungeonTargetBaseLevel(minMonsterLevel, maxPartyRealmLevel, difficulty)
 

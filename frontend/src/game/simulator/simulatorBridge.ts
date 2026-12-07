@@ -1,3 +1,5 @@
+import { getT } from '../../i18n/index.ts'
+
 export interface SimulatorBridge {
   warm(): Promise<void>
   catalogFingerprint(): Promise<string>
@@ -58,7 +60,7 @@ interface PendingCall {
 }
 
 function createSimulatorCancelError(): Error {
-  const error = new Error('战斗预演已取消。')
+  const error = new Error(getT()('combat.simulator.bridgeError.cancelled'))
   error.name = 'AbortError'
   return error
 }
@@ -101,7 +103,7 @@ export function createSimulatorBridge(
     readyPromise = new Promise<Worker>((resolve, reject) => {
       startupReject = reject
       if (typeof Worker === 'undefined') {
-        return reject(new Error('当前浏览器不支持 Web Worker，无法运行战斗预演内核。'))
+        return reject(new Error(getT()('combat.simulator.bridgeError.workerUnsupported')))
       }
       let instance: Worker
       try {
@@ -115,13 +117,13 @@ export function createSimulatorBridge(
       startingWorker = instance
       const ownsInstance = () => startingWorker === instance || readyWorker === instance
       const fail = (error: Error) => teardown(error, ticket)
-      readyTimer = setTimeout(() => fail(new Error('战斗预演内核加载超时。')), 20_000)
+      readyTimer = setTimeout(() => fail(new Error(getT()('combat.simulator.bridgeError.loadTimeout'))), 20_000)
       instance.addEventListener('error', (event) => {
         if (!ownsInstance()) return
-        teardown(new Error(event.message || '战斗预演内核发生错误。'), ticket)
+        teardown(new Error(event.message || getT()('combat.simulator.bridgeError.workerError')), ticket)
       })
       instance.addEventListener('messageerror', () => {
-        if (ownsInstance()) teardown(new Error('战斗预演内核消息解码失败。'), ticket)
+        if (ownsInstance()) teardown(new Error(getT()('combat.simulator.bridgeError.messageDecode')), ticket)
       })
       instance.addEventListener('message', (event) => {
         if (!ownsInstance()) return
@@ -137,7 +139,7 @@ export function createSimulatorBridge(
         if (!call) return
         pending.delete(data.id)
         if (data.ok) call.resolve(data.result ?? '')
-        else call.reject(new Error(data.error || '战斗预演内核返回未知错误。'))
+        else call.reject(new Error(data.error || getT()('combat.simulator.bridgeError.unknownError')))
       })
     }).catch((error: unknown) => {
       teardown(error instanceof Error ? error : new Error(String(error)), ticket)

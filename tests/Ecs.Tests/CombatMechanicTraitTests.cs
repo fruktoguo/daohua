@@ -1194,4 +1194,91 @@ public sealed class CombatMechanicTraitTests
             Assert.True(ev.Damage > 0);
         });
     }
+
+    [Fact]
+    public void DuelScriptEngine_TimeoutDraw_SettlesWaveEndShieldsForXueqihuadun()
+    {
+        var catalog = Domain.GameData.GameDataCatalog.LoadEmbedded();
+        var gangqi = catalog.Abilities["ability.gangqi-huti"];
+
+        // 发起方携带血气化盾 + 罡气护体，应战方先打掉部分气血，直至超时判平后收尾将剩余护盾转为治疗。
+        var initiatorStats = Stats(hp: 10_000, attack: 10, interval: 100) with
+        {
+            MaxManapoints = 500,
+            Traits = [CombatTraitRules.XueqihuadunTraitId]
+        };
+        var defenderStats = Stats(hp: 10_000, attack: 800, interval: 1.0) with
+        {
+            Accuracy = 1_000_000
+        };
+        var initiator = new DuelCombatant(
+            PlayerId.New(), "盾修", 100, initiatorStats,
+            [new SkillSlot(gangqi, 1, Triggers: [])], [], []);
+        var defender = new DuelCombatant(
+            PlayerId.New(), "对手", 100, defenderStats, [], [], []);
+
+        var script = DuelScriptEngine.Resolve(initiator, defender, seed: 17L, new DuelSettings(MaxDuelSeconds: 2.5), catalog);
+
+        Assert.Equal(CombatOutcome.Draw, script.Outcome);
+        var settleEv = Assert.Single(script.Events, e => e.AbilityId == CombatTraitRules.XueqihuadunTraitId);
+        Assert.True(settleEv.Healing > 0);
+        Assert.Equal(0d, settleEv.TargetShieldAfter, 9);
+        var selfStat = Assert.Single(script.InitiatorStats!, s => s.Kind == CombatStatUnitKind.Self);
+        Assert.Contains(selfStat.HealingSources ?? [], s => s.SourceKey == CombatTraitRules.XueqihuadunTraitId && s.Amount > 0);
+        var traitDefIdx = script.InitiatorRecord!.Defs!.ToList().IndexOf(CombatTraitRules.XueqihuadunTraitId);
+        Assert.True(traitDefIdx >= 0);
+        Assert.Contains(script.InitiatorRecord.Actions!, a =>
+            a.Kind == DuelRecordActionKind.Trait && a.DefIndex == traitDefIdx
+            && a.Effects is not null && a.Effects.Any(ef => ef.Kind == DuelRecordEffectKind.Heal && ef.Value > 0));
+    }
+
+    [Fact]
+    public void PveConsumables_SyncDerivedGangFengStacksAcrossHotAndColdBattle()
+    {
+        var catalog = Domain.GameData.GameDataCatalog.LoadEmbedded();
+        var at = new DateTimeOffset(2026, 12, 7, 0, 0, 0, TimeSpan.Zero);
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "碎罡测", at, catalog.Fingerprint);
+        player.Resources.MaxHitpoints = 1_000;
+        player.Resources.Hitpoints = 1_000;
+        player.Resources.MaxManapoints = 500;
+        player.Resources.Manapoints = 500;
+
+        var gangFeng = new CombatBuffState(
+            "buff.gang-feng",
+            ExpiresAtSeconds: 30,
+            Stacks: 0,
+            Name: "罡锋",
+            ResetOnWave: true,
+            MissingHitpointsPerStack: 5,
+            Effects: [new BuffEffect(BuffEffectChannel.Accuracy, 1), new BuffEffect(BuffEffectChannel.Critical, 1)]);
+
+        // 1. 热战斗态：血剑符扣血至 800（已损 200 -> 40 层），随后丹药回血至 950（已损 50 -> 10 层）
+        var casterStats = CombatantStats.Create(1_000, 100, 0, 2.0) with { MaxManapoints = 500 };
+        var liveBattle = CombatEventAdvanceSystem.Start("suigang-live", 7,
+            new CombatantTemplate(casterStats),
+            [new CombatantTemplate(CombatantStats.Create(10_000, 10, 0, 2.0))]);
+        liveBattle.Player.SetBuff(gangFeng);
+        var action = player.EnqueuePriority(new ActionIntent(new ActionId("combat.hunt-qi-beast"), -1), at, catalog.Actions);
+
+        player.Resources.Hitpoints = 800;
+        DaoHua.Ecs.Systems.ActionExecutionRules.SyncConsumableResourcesToBattle(player, action, liveBattle);
+        Assert.Equal(40d, Assert.Single(liveBattle.Player.Buffs, b => b.BuffId == "buff.gang-feng").Stacks);
+
+        player.Resources.Hitpoints = 950;
+        DaoHua.Ecs.Systems.ActionExecutionRules.SyncConsumableResourcesToBattle(player, action, liveBattle);
+        Assert.Equal(10d, Assert.Single(liveBattle.Player.Buffs, b => b.BuffId == "buff.gang-feng").Stacks);
+
+        // 2. 冷快照态（liveBattle == null）：Expedition.PlayerState.Buffs 同步重算罡锋层数
+        var monsterId = catalog.CombatMonsters.Keys.First();
+        action.Expedition = new CombatExpeditionState(
+            "encounter.wild-boar", CombatExpeditionPhase.Combat, 1, 10, 7L, 0, 950, 500, 0, 0, 0, CombatOutcome.Running,
+            1,
+            [new ExpeditionEnemyState(monsterId, new CombatantSnapshot(1_000, 0, 2.0, 0, 0))])
+        {
+            PlayerState = new CombatantSnapshot(950, 500, 2.0, 0, 0, Buffs: [gangFeng with { Stacks = 10 }])
+        };
+        player.Resources.Hitpoints = 600;
+        DaoHua.Ecs.Systems.ActionExecutionRules.SyncConsumableResourcesToBattle(player, action, liveBattle: null);
+        Assert.Equal(80d, Assert.Single(action.Expedition!.PlayerState!.Buffs!, b => b.BuffId == "buff.gang-feng").Stacks);
+    }
 }

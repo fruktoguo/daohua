@@ -5,6 +5,7 @@ import {
   deleteGuidePost,
   fetchGuideDetail,
   fetchGuideList,
+  resolveApiErrorMessage,
   setGuidePostLike,
   tipGuidePost,
   unlockGuidePost,
@@ -29,7 +30,7 @@ import { useUiStore } from '../uiStore'
 import { useT } from '../i18n'
 import { CharacterAvatar } from './CharacterAvatar'
 import { ConfirmDialog } from './ConfirmDialog'
-import { clearGuideLocalDraft, GuideEditorModal } from './GuideEditorModal'
+import { clearGuideLocalDraft, GUIDE_API_ERROR_CODE_MAP, GuideEditorModal } from './GuideEditorModal'
 import { GuideRichContent } from './GuideRichContent'
 import { Icon } from './Icon'
 import { ItemIcon } from './ItemDisplay'
@@ -58,7 +59,7 @@ const GuidePostCard = memo(function GuidePostCard({
   onInspectAuthor: (authorId: string) => void
 }): React.JSX.Element {
   const t = useT()
-  const realmInfo = useMemo(() => calculateRealmInfo(0, item.authorRealmLevel), [item.authorRealmLevel])
+  const realmInfo = useMemo(() => calculateRealmInfo(0, item.authorRealmLevel), [item.authorRealmLevel, t])
   const isPaid = item.unlockPrice > 0
 
   return (
@@ -222,7 +223,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       })
       .catch(err => {
         if (controller.signal.aborted) return
-        setLoadError(err instanceof Error ? err.message : t('social.guide.loadFailed'))
+        setLoadError(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.loadFailed', t))
         setLoading(false)
       })
 
@@ -259,7 +260,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       })
       .catch(err => {
         if (controller.signal.aborted) return
-        setDetailError(err instanceof Error ? err.message : t('social.guide.loadFailed'))
+        setDetailError(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.loadFailed', t))
         setDetailLoading(false)
       })
 
@@ -344,7 +345,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         : p)))
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      useGameStore.getState().setNotice(err instanceof Error ? err.message : t('social.guide.actionFailed'))
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
     } finally {
       if (mountedRef.current) setLiking(false)
     }
@@ -372,7 +373,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setUnlockConfirmOpen(false)
-      useGameStore.getState().setNotice(err instanceof Error ? err.message : t('social.guide.actionFailed'))
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
       // 若价格变动则重拉详情刷新展示价格
       setDetailRefreshTick(n => n + 1)
     } finally {
@@ -422,7 +423,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setPendingTipAmount(null)
-      useGameStore.getState().setNotice(err instanceof Error ? err.message : t('social.guide.actionFailed'))
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
     } finally {
       if (mountedRef.current) setTipping(false)
     }
@@ -443,7 +444,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     } catch (err) {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setDeleteConfirmOpen(false)
-      useGameStore.getState().setNotice(err instanceof Error ? err.message : t('social.guide.actionFailed'))
+      useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
     } finally {
       if (mountedRef.current) setDeleting(false)
     }
@@ -451,7 +452,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   const detailRealmInfo = useMemo(
     () => (detail ? calculateRealmInfo(0, detail.authorRealmLevel) : null),
-    [detail],
+    [detail, t],
   )
 
   const myTopBadge = permissions?.rankedBoards?.[0] ?? null
