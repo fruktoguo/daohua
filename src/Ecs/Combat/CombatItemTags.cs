@@ -12,7 +12,7 @@ internal interface ICombatGrantItemShield : ISystemTag;
 internal readonly record struct CombatTalismanHit(CombatEncounterState Encounter, CombatantState Attacker,
     CombatantState Target, double Power);
 internal readonly record struct CombatMedicineRestore(CombatantState? Unit, IPlayerResourceContext? Pool,
-    double Hitpoints, double Manapoints);
+    double Hitpoints, double Manapoints, bool SyncDerivedOnHealing);
 internal readonly record struct CombatTalismanPayment(CombatantState? Unit, IPlayerResourceContext? Pool,
     double Hitpoints, double Manapoints, CombatEncounterState? DuelCostEncounter);
 internal readonly record struct CombatItemShield(CombatantState Unit, double Amount);
@@ -48,9 +48,9 @@ internal static class CombatItemTags
     }
 
     internal static (double Healed, double Mana) RestoreMedicine(CombatEncounterState? encounter,
-        CombatantState? unit, IPlayerResourceContext? pool, double hp, double mp)
+        CombatantState? unit, IPlayerResourceContext? pool, double hp, double mp, bool syncDerivedOnHealing = true)
     {
-        var medicine = new CombatMedicineRestore(unit, pool, hp, mp);
+        var medicine = new CombatMedicineRestore(unit, pool, hp, mp, syncDerivedOnHealing);
         if (FindInbox(encounter) is not { } inbox) return ApplyMedicine(in medicine);
         var previous = (inbox.Medicine, inbox.MedicineResult, inbox.Consumed);
         inbox.Medicine = medicine;
@@ -73,7 +73,9 @@ internal static class CombatItemTags
             var mpBefore = unit.Manapoints;
             unit.Hitpoints = Math.Min(unit.Stats.MaxHitpoints, unit.Hitpoints + medicine.Hitpoints);
             unit.Manapoints = Math.Min(unit.Stats.MaxManapoints, unit.Manapoints + medicine.Manapoints);
-            return (unit.Hitpoints - hpBefore, unit.Manapoints - mpBefore);
+            var healed = unit.Hitpoints - hpBefore;
+            if (medicine.SyncDerivedOnHealing && healed > 0) unit.SyncDerivedStacks();
+            return (healed, unit.Manapoints - mpBefore);
         }
         var resources = medicine.Pool!.Resources;
         var hp = resources.Hitpoints;
@@ -118,10 +120,11 @@ internal static class CombatItemTags
             var hpBefore = unit.Hitpoints;
             unit.Hitpoints = Math.Max(0, unit.Hitpoints - payment.Hitpoints);
             var spent = hpBefore - unit.Hitpoints;
-            // 斗法即时自损在伤害事件前写入血线和倒地；玩家/队伍仍使用各自已有的资源提交边界。
+            // 组队施符在读本次攻击面板前刷新血线层数；斗法仍按实际自损、先于伤害事件同步。
+            if (payment.DuelCostEncounter is null ? payment.Hitpoints > 0 : spent > 0)
+                unit.SyncDerivedStacks();
             if (spent > 0 && payment.DuelCostEncounter is { } duel)
             {
-                unit.SyncDerivedStacks();
                 if (!unit.IsAlive)
                 {
                     unit.Shield = 0;

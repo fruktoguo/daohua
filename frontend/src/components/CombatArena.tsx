@@ -15,6 +15,7 @@ import type { ResourceYieldKind } from '../game/actionCalculations'
 import type { ActionDefinition, Buff, CharacterVisual, CombatAbilityDefinition, CombatAbilitySlot, CombatActionState, CombatAttributes, CombatBuffEntry, CombatRecentEvent, EquippedItem, ExpeditionAlly, ExpeditionDuel, ExpeditionEnemy, ExpeditionProgress, MonsterDropDefinition, QueueEntry, WorldMapDefinition, WorldState } from '../game/types'
 import { gameClient } from '../network/gameClient'
 import { fetchLiveCombatStats, type CombatStatsSide } from '../network/apiClient'
+import { getSessionGeneration } from '../network/sessionState'
 import { getT, hasTranslation, useT } from '../i18n'
 import { Modal } from './Modal'
 import { useSmoothProgressRef } from '../game/useSmoothProgress'
@@ -3016,11 +3017,19 @@ export const CombatArena = memo(function CombatArena({
     const reqSeq = ++inspectRequestSeqRef.current
     if (!playerId || playerId === 'local-player') return
 
+    const sessionGen = getSessionGeneration()
     const controller = new AbortController()
     inspectFetchAbortRef.current = controller
     void fetchLiveCombatStats(playerId, { side, index }, controller.signal)
       .then(result => {
-        if (controller.signal.aborted || inspectRequestSeqRef.current !== reqSeq || !result.inCombat) return
+        if (
+          controller.signal.aborted
+          || getSessionGeneration() !== sessionGen
+          || inspectRequestSeqRef.current !== reqSeq
+          || !result.inCombat
+        ) {
+          return
+        }
         const mappedLiveBuffs = (result.buffs ?? []).map(entry =>
           combatBuffToBuff(entry, result.battleElapsedSeconds, result.serverTimeUnixMilliseconds))
         const nextBuffs = mergeExternalBuffs
@@ -3202,6 +3211,17 @@ export const CombatArena = memo(function CombatArena({
     setInspectedSnapshot(null)
     gameClient.sendUnitInspect(null)
   }, [])
+
+  // 切离战斗详情页（常驻隐藏）时自动收起已弹出的 Portal 遮罩弹窗，防止跨页残留
+  useEffect(() => {
+    if (!hidden) return
+    setStatsOpen(false)
+    setPendingStopEntryId(null)
+    setPendingQuitSession(null)
+    if (inspectedSnapshot !== null) {
+      handleCloseInspect()
+    }
+  }, [hidden, inspectedSnapshot, handleCloseInspect])
 
   // 待终止目标仅在仍为队首时有效；自然完成或被队列他处移除后，确认弹窗自动收起
   const stopTarget = current && current.entryId === pendingStopEntryId ? current : null

@@ -16,7 +16,9 @@ import { uploadChatImage } from '../game/chatImageUploadService'
 import { useGameStore } from '../game/gameStore'
 import { findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant } from '../game/ids'
 import type { CombatEquipmentDefinition, EquippedItem, InventoryItem, ItemDefinition } from '../game/types'
+import { resolveApiErrorMessage } from '../network/apiClient'
 import type { GuidePostDetailDto, GuidePostUpsertPayload } from '../network/protocol'
+import { getSessionGeneration } from '../network/sessionState'
 import { useT } from '../i18n'
 import { ChatEmojiPicker } from './ChatEmojiPicker'
 import { FloatingPopover } from './FloatingPopover'
@@ -42,6 +44,17 @@ interface GuideLocalDraft {
 }
 
 const PRICE_PRESETS: readonly number[] = [10, 50, 100, 500, 1000]
+
+export const GUIDE_API_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
+  GUIDE_NOT_FOUND: 'social.guide.errorNotFound',
+  GUIDE_FORBIDDEN: 'social.guide.errorForbidden',
+  GUIDE_BOT_RESTRICTED: 'social.guide.errorBotRestricted',
+  GUIDE_NOT_RANKED: 'social.guide.errorNotRanked',
+  GUIDE_DAILY_QUOTA_EXCEEDED: 'social.guide.errorDailyQuota',
+  INSUFFICIENT_SPIRIT_STONES: 'social.guide.insufficientStones',
+  PRICE_CHANGED: 'social.guide.errorPriceChanged',
+  IDEMPOTENCY_CONFLICT: 'social.guide.actionFailed',
+}
 
 function draftStorageKey(playerId: string | null): string {
   return `daohua:guide-draft:${playerId || 'anon'}`
@@ -130,9 +143,14 @@ export const GuideEditorModal = memo(function GuideEditorModal({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const historyRef = useRef<{ stack: string[]; index: number }>({ stack: [''], index: 0 })
+  const bodyRef = useRef(body)
+  bodyRef.current = body
+  const editorSessionRef = useRef(0)
 
   // 打开弹窗时初始化编辑态或恢复本地草稿
   useEffect(() => {
+    editorSessionRef.current += 1
+    setUploadingImage(false)
     if (!open) return
     setFormError(null)
     setMobilePane('write')
@@ -140,6 +158,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
       const initBody = editingPost.body ?? ''
       setTitle(editingPost.title)
       setSummary(editingPost.summary ?? '')
+      bodyRef.current = initBody
       setBody(initBody)
       const isPaid = editingPost.unlockPrice > 0
       setPaidMode(isPaid)
@@ -150,12 +169,13 @@ export const GuideEditorModal = memo(function GuideEditorModal({
       const initBody = saved?.body ?? ''
       setTitle(saved?.title ?? '')
       setSummary(saved?.summary ?? '')
+      bodyRef.current = initBody
       setBody(initBody)
       setPaidMode(saved?.paidMode ?? false)
       setPriceInput(saved?.priceInput ?? '50')
       historyRef.current = { stack: [initBody], index: 0 }
     }
-  }, [open, editingPost, playerId])
+  }, [open, editingPost?.postId, editingPost, playerId])
 
   // 新建攻略时自动防抖保存草稿
   useEffect(() => {
@@ -167,6 +187,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
   }, [open, editingPost, playerId, title, summary, body, paidMode, priceInput])
 
   const pushBodyHistory = useCallback((nextBody: string) => {
+    bodyRef.current = nextBody
     setBody(nextBody)
     const hist = historyRef.current
     if (hist.stack[hist.index] === nextBody) return
@@ -180,6 +201,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
     const hist = historyRef.current
     if (hist.index <= 0) return
     hist.index -= 1
+    bodyRef.current = hist.stack[hist.index]
     setBody(hist.stack[hist.index])
   }, [])
 
@@ -187,6 +209,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
     const hist = historyRef.current
     if (hist.index >= hist.stack.length - 1) return
     hist.index += 1
+    bodyRef.current = hist.stack[hist.index]
     setBody(hist.stack[hist.index])
   }, [])
 
@@ -196,10 +219,11 @@ export const GuideEditorModal = memo(function GuideEditorModal({
     placeholder?: string
     blockNewline?: boolean
   }) => {
+    const currentBody = bodyRef.current
     const el = textareaRef.current
-    const start = el ? el.selectionStart : body.length
-    const end = el ? el.selectionEnd : body.length
-    const applied = applyEditorInsertion(body, start, end, options)
+    const start = el ? Math.min(el.selectionStart, currentBody.length) : currentBody.length
+    const end = el ? Math.min(el.selectionEnd, currentBody.length) : currentBody.length
+    const applied = applyEditorInsertion(currentBody, start, end, options)
     pushBodyHistory(applied.value)
     setMobilePane('write')
     window.requestAnimationFrame(() => {
@@ -208,20 +232,32 @@ export const GuideEditorModal = memo(function GuideEditorModal({
       target.focus()
       target.setSelectionRange(applied.nextStart, applied.nextEnd)
     })
-  }, [body, pushBodyHistory])
+  }, [pushBodyHistory])
 
   const handleUploadFile = useCallback(async (file: File) => {
     if (uploadingImage) return
+    const sessionTicket = editorSessionRef.current
+    const sessionGen = getSessionGeneration()
+    const isStale = () => editorSessionRef.current !== sessionTicket || getSessionGeneration() !== sessionGen
     setUploadingImage(true)
     setFormError(null)
     try {
       const uploaded = await uploadChatImage(file)
+      if (isStale()) return
       insertAtCursor({ prefix: `![${file.name.replace(/\.[^.]+$/, '')}](${uploaded.url})`, blockNewline: true })
       setImageOpen(false)
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : t('social.guide.uploadFailed'))
+      if (isStale()) return
+      if (err instanceof Error && err.name === 'AbortError') return
+      if (err instanceof Error && err.message === 'IMAGE_TOO_LARGE') {
+        setFormError(t('combat.chat.uploadImageTooLarge'))
+      } else {
+        setFormError(t('social.guide.uploadFailed'))
+      }
     } finally {
-      setUploadingImage(false)
+      if (!isStale()) {
+        setUploadingImage(false)
+      }
     }
   }, [insertAtCursor, t, uploadingImage])
 
@@ -321,6 +357,8 @@ export const GuideEditorModal = memo(function GuideEditorModal({
   }
 
   const submitEditorPayload = async (shareAfterSave: boolean): Promise<void> => {
+    const sessionTicket = editorSessionRef.current
+    const sessionGen = getSessionGeneration()
     setFormError(null)
 
     if (titleCount < 1 || titleCount > GUIDE_MAX_TITLE_RUNES) {
@@ -357,7 +395,8 @@ export const GuideEditorModal = memo(function GuideEditorModal({
         shareAfterSave ? { shareAfterSave: true } : undefined,
       )
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : t('social.guide.submitFailed'))
+      if (editorSessionRef.current !== sessionTicket || getSessionGeneration() !== sessionGen) return
+      setFormError(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.submitFailed', t))
     }
   }
 
@@ -752,7 +791,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
               <h2 className="guide-detail-title">{title.trim() || t('social.guide.untitledPreview')}</h2>
               {summary.trim() && <p className="guide-detail-summary">{summary.trim()}</p>}
               {body.trim() ? (
-                <GuideRichContent body={body} />
+                <GuideRichContent body={body} disableNavigation />
               ) : (
                 <p className="guide-preview-empty">{t('social.guide.previewEmptyHint')}</p>
               )}
@@ -789,7 +828,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
             </button>
             <button
               className="guide-share-btn"
-              disabled={submitting || titleCount < 1 || bodyCount < 1 || bodyCount > GUIDE_MAX_BODY_RUNES}
+              disabled={submitting || titleCount < 1 || titleCount > GUIDE_MAX_TITLE_RUNES || summaryCount > GUIDE_MAX_SUMMARY_RUNES || bodyCount < 1 || bodyCount > GUIDE_MAX_BODY_RUNES}
               onClick={() => { void submitEditorPayload(true) }}
               type="button"
             >
@@ -800,7 +839,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
             </button>
             <button
               className="primary-btn guide-publish-btn"
-              disabled={submitting || titleCount < 1 || bodyCount < 1 || bodyCount > GUIDE_MAX_BODY_RUNES}
+              disabled={submitting || titleCount < 1 || titleCount > GUIDE_MAX_TITLE_RUNES || summaryCount > GUIDE_MAX_SUMMARY_RUNES || bodyCount < 1 || bodyCount > GUIDE_MAX_BODY_RUNES}
               type="submit"
             >
               {submitting

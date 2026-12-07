@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react'
 import { ENHANCE_MAX_LEVEL } from '../game/combatConstants'
-import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
+import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { formatNumber, formatValuation } from '../game/format'
 import { parseChatMarkup, type ChatMarkupSegment, type ChatTokenSegment } from '../game/chatMarkup'
 import { findEquipmentInCatalog, findItemInCatalog } from '../game/ids'
@@ -219,22 +219,26 @@ const ChatLocationReference = memo(function ChatLocationReference({
   const nodeInfo = useMemo(() => {
     for (const m of maps) {
       const found = m.nodes.find((n) => n.nodeId === location.nodeId)
-      if (found) return { node: found, mapName: m.name }
+      if (found) return { node: found, mapId: m.mapId, mapName: m.name }
     }
     return null
   }, [maps, location.nodeId])
 
-  const displayName = resolveLocalizedEntityName(t, 'location', location.nodeId, location.name, nodeInfo?.node.name)
+  const candidateName = isExternalLocaleActive() && location.name === DEFAULT_ZONGMEN_RESIDENCE_ZH
+    ? t('social.zongmen.residenceLabel')
+    : location.name
+  const displayName = resolveLocalizedEntityName(t, 'location', location.nodeId, candidateName, nodeInfo?.node.name)
+  const localizedMapName = nodeInfo ? resolveLocalizedEntityName(t, 'location', nodeInfo.mapId, nodeInfo.mapName) : null
 
   const handleClick = (e: React.MouseEvent | React.KeyboardEvent): void => {
-    if (!interactive) return
+    if (!interactive || !nodeInfo) return
     e.stopPropagation()
     useUiStore.getState().navigateToMapNode(location.nodeId)
     useGameStore.getState().setNotice(t('combat.chat.locationLocated', { name: displayName }))
   }
 
   const handleKeyDown = (e: React.KeyboardEvent): void => {
-    if (!interactive) return
+    if (!interactive || !nodeInfo) return
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
       handleClick(e)
@@ -247,10 +251,10 @@ const ChatLocationReference = memo(function ChatLocationReference({
         <strong className="text-jade"><Icon name="pin" size={12} /> {displayName}</strong>
       </div>
       <div className="chat-link-popover-body">
-        {nodeInfo?.mapName && (
+        {localizedMapName && (
           <p>
             <span className="text-muted">{t('social.field.region')}: </span>
-            <span>{nodeInfo.mapName}</span>
+            <span>{localizedMapName}</span>
           </p>
         )}
         {nodeInfo?.node.description && (

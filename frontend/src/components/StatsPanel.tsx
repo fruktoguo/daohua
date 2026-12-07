@@ -20,16 +20,21 @@ export type StatsViewMode = 'brief' | 'detailed'
  * 2. 队伍协同：队伍有其他队友时，顶栏支持在「本人」与「队友」间自由切换查看各自行动收益；
  * 3. 斗法暂存区：查看本人时只要 duel.stagedItems 非空即持续展示（不受队首是否仍勾选斗法限制）。
  */
+/** 读取当前估算的服务端时间（秒），剥离对高频浮点同步时钟的响应式订阅 */
+function readStatsServerNowSeconds(): number {
+  const s = useGameStore.getState()
+  return s.serverTimeUnixSeconds + Math.max(0, performance.now() - s.lastSyncPerformanceTime) / 1000
+}
+
 export const StatsPanel = memo(function StatsPanel(): React.JSX.Element {
   const t = useT()
   const myPlayerId = useGameStore(state => state.playerId)
   const myName = useGameStore(state => state.name)
-  const duel = useGameStore(state => state.duel)
+  const selfCurrentReport = useGameStore(state => state.duel.currentReport)
+  const hasStagedItems = useGameStore(state => state.duel.stagedItems.length > 0)
   const world = useGameStore(state => state.world)
   const maps = useGameStore(state => state.maps)
   const actions = useGameStore(state => state.actions)
-  const serverTime = useGameStore(state => state.serverTimeUnixSeconds)
-  const lastSyncPerformanceTime = useGameStore(state => state.lastSyncPerformanceTime)
 
   // 队伍信息与队友收益查询
   const party = useSocialStore(state => state.party)
@@ -69,28 +74,42 @@ export const StatsPanel = memo(function StatsPanel(): React.JSX.Element {
 
   // 当前展示的账本
   const teammateEntry = !isSelf && selectedMemberId ? teammateReports[selectedMemberId] : null
-  const current = isSelf ? duel.currentReport : (teammateEntry?.report ?? null)
+  const current = isSelf ? selfCurrentReport : (teammateEntry?.report ?? null)
   const isLoadingTeammate = !isSelf && Boolean(teammateEntry?.loading && !teammateEntry.report)
 
   // 只要查看本人且存在待入袋暂存物品即持续展示，即使已关闭斗法或切去其他行动也不隐藏
-  const showStaged = isSelf && duel.stagedItems.length > 0
+  const showStaged = isSelf && hasStagedItems
 
   const duelGained = (isSelf ? current?.duelItemsGained : null) ?? []
   const duelLost = (isSelf ? current?.duelItemsLost : null) ?? []
   const showDuelResults = isSelf && (duelGained.length > 0 || duelLost.length > 0)
   const hasDuelSection = showStaged || showDuelResults
 
-  // 「进行中」时长需要每秒刷新：仅当前账本存在时启用 tick
+  // 「进行中」时长需要每秒刷新：仅当前账本存在时启用 tick，并在页面隐藏时暂停刷新
   const needsTick = Boolean(current)
-  const [, setTick] = useState(0)
+  const [nowSeconds, setNowSeconds] = useState<number>(readStatsServerNowSeconds)
   useEffect(() => {
     if (!needsTick) return undefined
-    const timer = window.setInterval(() => setTick(value => value + 1), 1000)
-    return () => window.clearInterval(timer)
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return
+      setNowSeconds(readStatsServerNowSeconds())
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setNowSeconds(readStatsServerNowSeconds())
+      }
+    }
+    setNowSeconds(readStatsServerNowSeconds())
+    const timer = window.setInterval(refresh, 1000)
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
   }, [needsTick])
 
   // 以「快照服务端时刻 + 距上次同步的本地流逝」估算当前服务端时间
-  const estimatedServerNow = serverTime + Math.max(0, performance.now() - lastSyncPerformanceTime) / 1000
+  const estimatedServerNow = Math.max(nowSeconds, readStatsServerNowSeconds())
 
   const isEmpty = !isLoadingTeammate && !current && (!isSelf || !hasDuelSection)
 

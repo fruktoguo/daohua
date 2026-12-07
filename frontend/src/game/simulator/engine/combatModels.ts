@@ -527,6 +527,26 @@ export class CombatantState {
   }
 }
 
+export function syncDerivedBuffStacks(
+  buffs: readonly CombatBuffState[] | null | undefined,
+  maxHitpoints: number,
+  hitpoints: number,
+): CombatBuffState[] | null {
+  if (!buffs) return null
+  if (buffs.length === 0) return buffs as CombatBuffState[]
+  const missing = Math.max(0, maxHitpoints - hitpoints)
+  let updated: CombatBuffState[] | null = null
+  for (let i = 0; i < buffs.length; i++) {
+    const buff = buffs[i]
+    if (buff.missingHitpointsPerStack <= 0) continue
+    const stacks = Math.floor(missing / buff.missingHitpointsPerStack + 1e-9)
+    if (buff.stacks === stacks) continue
+    if (!updated) updated = buffs.slice()
+    updated[i] = { ...buff, stacks }
+  }
+  return updated ?? (buffs as CombatBuffState[])
+}
+
 export function sumBuffEffect(
   buffs: readonly CombatBuffState[] | null | undefined,
   channel: BuffEffectChannel,

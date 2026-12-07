@@ -3,6 +3,7 @@ import {
   fetchLeaderboardBoard,
   fetchLeaderboardIndex,
   LeaderboardApiError,
+  resolveApiErrorMessage,
 } from '../network/apiClient'
 import type {
   LeaderboardEntryDto,
@@ -43,6 +44,10 @@ const CATEGORY_TABS: readonly CategoryTabSpec[] = [
   { id: 'zongmen', labelKey: 'app.leaderboard.tabZongmen' },
   { id: 'duel', labelKey: 'app.leaderboard.tabDuel' },
 ] as const
+
+const LEADERBOARD_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
+  LEADERBOARD_NOT_FOUND: 'app.leaderboard.errorNotFound',
+}
 
 /**
  * 全服排行榜页面（支持 12 个整点快照榜单、我的名次置顶条、点击角色打开同道名片及 503 预热等待态）。
@@ -88,11 +93,7 @@ export const LeaderboardPage = memo(function LeaderboardPage(): React.JSX.Elemen
           return
         }
         setWarmingUp(false)
-        setErrorMessage(
-          error instanceof Error && error.message
-            ? error.message
-            : t('app.leaderboard.loadFailed'),
-        )
+        setErrorMessage(resolveApiErrorMessage(error, LEADERBOARD_ERROR_CODE_MAP, 'app.leaderboard.loadFailed', t))
         setLoading(false)
       })
 

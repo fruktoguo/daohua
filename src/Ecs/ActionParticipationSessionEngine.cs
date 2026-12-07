@@ -853,6 +853,7 @@ public sealed class ActionParticipationSessionEngine
                 return false;
             }
             CombatItemTags.PayTalisman(_battle, caster, null, hpCost, manaCost);
+            if (hpCost > 0) effectiveCasterStats = caster.EffectiveStats;
             var hasDirectDamage = s.ManaDamageRatio > 0 || s.HitpointDamageRatio > 0 || s.SpellAttackRatio > 0
                 || s.PhysicalAttackRatio > 0 || s.FlatDamage > 0;
             var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(item, s, caster.Stats);
@@ -1181,8 +1182,13 @@ public sealed class ActionParticipationSessionEngine
                 PlayerHitpoints = member.Resources.Hitpoints,
                 PlayerManapoints = member.Resources.Manapoints,
                 PlayerState = expedition.PlayerState is { } snapshot
-                    ? snapshot with { Hitpoints = member.Resources.Hitpoints,
-                        Manapoints = member.Resources.Manapoints }
+                    ? snapshot with
+                    {
+                        Hitpoints = member.Resources.Hitpoints,
+                        Manapoints = member.Resources.Manapoints,
+                        Buffs = Systems.ActionExecutionRules.SyncDerivedBuffStacks(
+                            snapshot.Buffs, member.Resources.MaxHitpoints, member.Resources.Hitpoints)
+                    }
                     : expedition.PlayerState
             };
             return;
@@ -1192,8 +1198,16 @@ public sealed class ActionParticipationSessionEngine
             if (allies[i].MemberIndex == memberIndex)
             {
                 var updated = allies.ToArray();
-                updated[i] = allies[i] with { State = allies[i].State with
-                    { Hitpoints = member.Resources.Hitpoints, Manapoints = member.Resources.Manapoints } };
+                updated[i] = allies[i] with
+                {
+                    State = allies[i].State with
+                    {
+                        Hitpoints = member.Resources.Hitpoints,
+                        Manapoints = member.Resources.Manapoints,
+                        Buffs = Systems.ActionExecutionRules.SyncDerivedBuffStacks(
+                            allies[i].State.Buffs, member.Resources.MaxHitpoints, member.Resources.Hitpoints)
+                    }
+                };
                 Action.Expedition = expedition with { Allies = updated };
                 return;
             }

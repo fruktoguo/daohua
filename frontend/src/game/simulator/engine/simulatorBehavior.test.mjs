@@ -5,7 +5,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildGameDataCatalog, roundManaCost } from './catalog.ts'
-import { CombatEncounterState, CombatantState, CombatUnitStatsBook } from './combatModels.ts'
+import {
+  CombatEncounterState,
+  CombatOutcome,
+  CombatantState,
+  CombatUnitStatsBook,
+  syncDerivedBuffStacks,
+} from './combatModels.ts'
+import { CombatExpeditionPhase } from './simulationState.ts'
 import {
   advanceCombatTo,
   decideInitialActions,
@@ -24,7 +31,7 @@ import {
   abilityLevelForExp,
   createCombatantStats,
 } from './rules.ts'
-import { pendingActionDurationOf } from './resourceBoundaries.ts'
+import { pendingActionDurationOf, syncConsumableResourcesToBattle } from './resourceBoundaries.ts'
 import { validateMember } from './validator.ts'
 import { useSimulatorStore } from '../simulatorStore.ts'
 
@@ -2318,4 +2325,65 @@ test('技能灵力消耗系数化：前后端动态推导与美化取整逐位�
   for (const [id, cost] of Object.entries(expectedCosts)) {
     assert.equal(liveCatalog.abilities.get(id)?.manaCost, cost, `${id} 动态灵力消耗应为 ${cost}`)
   }
+})
+
+test('战内消耗品改写气血后同步重算碎罡·罡锋派生层数（热战斗态与冷快照态一致）', () => {
+  const playerStats = createCombatantStats(1000, 100, 0, 2.0)
+  const enemyStats = createCombatantStats(5000, 10, 0, 2.0)
+  const liveBattle = CombatEncounterState.create(
+    'sim-suigang-consumable',
+    13n,
+    { stats: playerStats, skills: [] },
+    [{ stats: enemyStats, skills: [] }],
+  )
+  const gangFeng = {
+    buffId: 'buff.gang-feng',
+    expiresAtSeconds: 20,
+    stacks: 0,
+    name: '罡锋',
+    resetOnWave: true,
+    missingHitpointsPerStack: 5,
+    effects: [
+      { channel: BuffEffectChannel.Accuracy, value: 1 },
+      { channel: BuffEffectChannel.Critical, value: 1 },
+    ],
+    statRatios: null,
+    sourceUnitId: 'player',
+  }
+  liveBattle.player.setBuff(gangFeng)
+
+  const mockPlayer = {
+    state: {
+      hitpoints: 750,
+      maxHitpoints: 1000,
+      manapoints: 100,
+      maxManapoints: 100,
+    },
+  }
+  const mockAction = { expedition: null }
+
+  syncConsumableResourcesToBattle(mockPlayer, mockAction, liveBattle)
+  assert.equal(liveBattle.player.buffStacks('buff.gang-feng'), 50)
+
+  mockPlayer.state.hitpoints = 900
+  syncConsumableResourcesToBattle(mockPlayer, mockAction, liveBattle)
+  assert.equal(liveBattle.player.buffStacks('buff.gang-feng'), 20)
+
+  const coldAction = {
+    expedition: {
+      phase: CombatExpeditionPhase.Combat,
+      outcome: CombatOutcome.Running,
+      playerHitpoints: 900,
+      playerManapoints: 100,
+      playerState: {
+        hitpoints: 900,
+        manapoints: 100,
+        buffs: [{ ...gangFeng, stacks: 20 }],
+      },
+    },
+  }
+  mockPlayer.state.hitpoints = 600
+  syncConsumableResourcesToBattle(mockPlayer, coldAction, null)
+  assert.equal(coldAction.expedition.playerState.buffs[0].stacks, 80)
+  assert.equal(syncDerivedBuffStacks([gangFeng], 1000, 1000)[0].stacks, 0)
 })

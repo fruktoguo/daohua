@@ -1,7 +1,7 @@
 import { getSessionGeneration } from '../network/sessionState'
 import { create } from 'zustand'
 import { getT } from '../i18n'
-import { claimDailyCheckin, fetchCheckinStatus } from '../network/apiClient'
+import { claimDailyCheckin, fetchCheckinStatus, resolveApiErrorMessage } from '../network/apiClient'
 import type { CheckinClaimResponseDto, CheckinStatusDto, CheckinSummaryDto } from '../network/protocol'
 import { useGameStore } from './gameStore'
 
@@ -13,6 +13,10 @@ export const SECONDS_PER_DAY = 86_400
 export const CHECKIN_REWARD_ITEM_ID = 'item.gongde-bound'
 
 const DISMISSED_STORAGE_PREFIX = 'daohua.checkin.dismissed.'
+
+const CHECKIN_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
+  CHECKIN_BOT_RESTRICTED: 'app.checkin.errorBotRestricted',
+}
 
 /** 由 Unix 秒戳换算 UTC+8 自然日序号 */
 export function getChinaDayIndex(unixSeconds: number): number {
@@ -250,7 +254,7 @@ export const useCheckinStore = create<CheckinStore>((set, get) => ({
         return status
       } catch (err) {
         if (generation !== getSessionGeneration()) return null
-        const message = err instanceof Error ? err.message : getT()('app.checkin.loadFailed')
+        const message = resolveApiErrorMessage(err, CHECKIN_ERROR_CODE_MAP, 'app.checkin.loadFailed')
         set({ loading: false, error: message })
         return null
       }
@@ -282,7 +286,7 @@ export const useCheckinStore = create<CheckinStore>((set, get) => ({
       return result
     } catch (err) {
       if (generation !== getSessionGeneration()) return null
-      const message = err instanceof Error ? err.message : getT()('app.checkin.claimFailed')
+      const message = resolveApiErrorMessage(err, CHECKIN_ERROR_CODE_MAP, 'app.checkin.claimFailed')
       set({ claiming: false, error: message })
       useGameStore.getState().setNotice(message)
       return null

@@ -13,6 +13,7 @@ import type {
 } from './types'
 import { getDungeonDifficultyMeta } from './dungeonRules'
 import type { FloatingAsideCard } from '../components/FloatingPopover'
+import { ItemIcon } from '../components/ItemIcon'
 
 /**
  * 物品来源大类
@@ -756,6 +757,7 @@ function ItemSourcesAsideContent({
             {sources.packs.map((p, idx) => (
               <div className="daohua-source-aside-row" key={`${p.packItemId}-${idx}`}>
                 <div className="daohua-source-aside-row-left">
+                  <ItemIcon itemId={p.packItemId} name={p.packName} size={18} />
                   <span className="daohua-source-aside-name">{p.packName}</span>
                 </div>
                 <div className="daohua-source-aside-row-right">

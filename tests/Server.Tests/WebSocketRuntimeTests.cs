@@ -143,6 +143,27 @@ public sealed class WebSocketRuntimeTests
         Assert.Equal(new long[] { 1, 2, 3 }, envelopes.Select(e => e.Sequence));
     }
 
+    [Fact]
+    public async Task SocialBaselineAndInitialReplacementAdvanceOnlyAfterEnqueue()
+    {
+        var session = new WebSocketSession(Guid.NewGuid(), 1);
+        var baseline = new SocialRuntime.SocialView(new(null, [], [], [], null, null, []),
+            new Dictionary<Guid, DateTimeOffset?>(), new Dictionary<Guid, DateTimeOffset?>());
+        await session.SendSocialViewAsync(Guid.NewGuid(), baseline, CancellationToken.None);
+        Assert.False(session.TryPublishSocialView(baseline with { State = baseline.State with { Friends = [new("peer", "道友", true)] } }));
+        Assert.Same(baseline, session.LastSocialView);
+        Assert.True(session.Outbound.TryRead(out _));
+
+        var explicitHistory = new ChatHistoryDto(ChatChannels.World, "", null, []);
+        var request = Guid.NewGuid();
+        await session.SendChatHistoryAsync(request, explicitHistory, CancellationToken.None);
+        Assert.True(session.Outbound.TryRead(out var history));
+        Assert.Equal(request, WireEnvelopeCodec.Decode(history).RequestId);
+        await session.SendInitialViewAsync(WebSocketSession.InitialViewKind.WorldHistory, WireMessageType.ChatHistory,
+            explicitHistory, CancellationToken.None);
+        Assert.False(session.Outbound.TryRead(out _));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

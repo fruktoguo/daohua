@@ -21,9 +21,10 @@ import {
   type TipGuidePostResponseDto,
   type UnlockPlayerLoadoutResponseDto,
 } from './protocol'
-import { getT } from '../i18n'
+import { isExternalLocaleActive } from '../game/entityNames'
+import { getT, type TFunction } from '../i18n'
 import { getApiUrl, getHttpBase } from './apiUrl'
-import { getSessionGeneration } from './sessionState'
+import { getSessionAccount, getSessionGeneration } from './sessionState'
 
 export { getApiUrl, getHttpBase }
 
@@ -149,10 +150,51 @@ async function parseError(response: Response): Promise<ApiResponseError> {
     code = typeof body.code === 'string' ? body.code : typeof body.title === 'string' ? body.title : undefined
   } catch {
     // 非 JSON 错误只保留状态码或明确网关提示，避免把服务端 HTML 泄漏到 UI。
-    if (response.status === 503) detail = getT()('common.net.serverUpdating')
-    else if (response.status === 502 || response.status === 504) detail = getT()('common.net.serverUnavailable')
+    if (response.status === 503) {
+      detail = getT()('common.net.serverUpdating')
+      code = 'SERVER_UPDATING'
+    } else if (response.status === 502 || response.status === 504) {
+      detail = getT()('common.net.serverUnavailable')
+      code = 'SERVER_UNAVAILABLE'
+    }
   }
   return new ApiResponseError(detail, code)
+}
+
+const BUILTIN_API_ERROR_CODE_KEYS: Readonly<Record<string, string>> = {
+  REQUEST_TIMEOUT: 'common.net.requestTimeout',
+  SERVER_UPDATING: 'common.net.serverUpdating',
+  SERVER_UNAVAILABLE: 'common.net.serverUnavailable',
+}
+
+/**
+ * 解析 REST API 异常为用户可读的本地化错误提示：
+ * 1. 优先匹配 ApiResponseError / LeaderboardApiError 的结构化 code；
+ * 2. 中文模式下允许回退服务端可读非空 message；
+ * 3. 外语模式下未命中映射时统一回退 t(fallbackKey)，阻断服务端中文错误文案穿透。
+ */
+export function resolveApiErrorMessage(
+  error: unknown,
+  codeKeyMap: Readonly<Record<string, string>> | undefined,
+  fallbackKey: string,
+  t: TFunction = getT(),
+): string {
+  const code = typeof error === 'object' && error !== null && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+    ? (error as { code: string }).code
+    : undefined
+  const builtinKey = code ? BUILTIN_API_ERROR_CODE_KEYS[code] : undefined
+  if (builtinKey) return t(builtinKey)
+  const mappedKey = code && codeKeyMap ? codeKeyMap[code] : undefined
+  if (mappedKey) {
+    if (!isExternalLocaleActive() && error instanceof Error && error.message.includes('错误码：SEC-')) {
+      return error.message
+    }
+    return t(mappedKey)
+  }
+  if (!isExternalLocaleActive() && error instanceof Error && error.message && !/^HTTP \d+$/.test(error.message)) {
+    return error.message
+  }
+  return t(fallbackKey)
 }
 
 /**
@@ -195,7 +237,7 @@ async function requestJsonDetailed<T>(path: string, init: RequestInit = {}): Pro
     if (response.status === 204) return { data: undefined as T, fingerprint }
     return { data: await response.json() as T, fingerprint }
   } catch (error) {
-    if (timedOut) throw new Error(getT()('common.net.requestTimeout'))
+    if (timedOut) throw new ApiResponseError(getT()('common.net.requestTimeout'), 'REQUEST_TIMEOUT')
     throw error
   } finally {
     window.clearTimeout(timeoutId)
@@ -638,6 +680,7 @@ async function fetchLeaderboardWithEtag<T>(
   viewerId: string,
   signal?: AbortSignal,
 ): Promise<T> {
+  const requestGen = getSessionGeneration()
   if (viewerId !== leaderboardCacheViewerKey) {
     leaderboardCacheViewerKey = viewerId
     leaderboardEtagCache.clear()
@@ -693,12 +736,18 @@ async function fetchLeaderboardWithEtag<T>(
 
     const data = await response.json() as T
     const etag = response.headers.get('ETag')
-    if (etag) {
+    const sessionPlayerId = getSessionAccount()?.playerId ?? ''
+    if (
+      etag
+      && getSessionGeneration() === requestGen
+      && leaderboardCacheViewerKey === viewerId
+      && sessionPlayerId === viewerId
+    ) {
       leaderboardEtagCache.set(path, { etag, data })
     }
     return data
   } catch (error) {
-    if (timedOut) throw new Error(getT()('common.net.requestTimeout'))
+    if (timedOut) throw new ApiResponseError(getT()('common.net.requestTimeout'), 'REQUEST_TIMEOUT')
     throw error
   } finally {
     window.clearTimeout(timeoutId)

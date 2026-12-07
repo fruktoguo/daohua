@@ -7261,7 +7261,7 @@ input[type="checkbox"] {
   border-color: rgba(221, 161, 132, 0.35);
 }
 
-.market-level-trade-btn:hover {
+.market-level-trade-btn:not(:disabled):hover {
   color: var(--gold-bright);
   border-color: var(--gold-dim);
 }
@@ -7271,7 +7271,7 @@ input[type="checkbox"] {
   border-color: rgba(224, 108, 117, 0.4);
 }
 
-.market-level-cancel-btn:hover {
+.market-level-cancel-btn:not(:disabled):hover {
   color: #ff858d;
   border-color: rgba(224, 108, 117, 0.85);
   background: rgba(224, 108, 117, 0.12);

@@ -7,7 +7,7 @@ import { useGameStore } from '../game/gameStore'
 import { findAbilityInCatalog, findCombatantInCatalog } from '../game/ids'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import type { CombatantDefinition, CombatEncounterDefinition, MonsterDropDefinition, NearbyMonsterDefinition, WorldMapDefinition } from '../game/types'
-import { useT, type TFunction } from '../i18n'
+import { getT, useT, type TFunction } from '../i18n'
 import { ConditionedTile } from './ConditionedTile'
 import { resolveAbilityAsideCards } from './EffectTooltip'
 import { FloatingInfoCard, FloatingPopover, type FloatingPlacement, type FloatingTone } from './FloatingPopover'
@@ -175,7 +175,7 @@ export function resolveMonsterDetails(
   }
 
   if (staticDef) {
-    name = staticDef.name || name || enemyId
+    name = resolveLocalizedEntityName(getT(), 'enemy', enemyId, staticDef.name, name)
     level = staticDef.level ?? level
     tier = staticDef.tier ?? tier
     rawRank = staticDef.rank ?? rawRank
@@ -212,7 +212,7 @@ export function resolveMonsterDetails(
   const nearby = typeof monster === 'object' && !('enemyId' in monster) ? monster : null
   return {
     enemyId,
-    name: name || enemyId,
+    name: resolveLocalizedEntityName(getT(), 'enemy', enemyId, name),
     level,
     tier,
     rawRank,

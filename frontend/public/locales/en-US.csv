@@ -161,6 +161,7 @@ app.checkin.claimSuccessNotice,每日签到成功，获赠绑定功德 +{amount}
 app.checkin.claimedButton,今日已签到,Checked In Today
 app.checkin.claimingButton,引气落印中…,Inscribing Seal…
 app.checkin.dateBadge,UTC+8 · {date},UTC+8 · {date}
+app.checkin.errorBotRestricted,当前账号受限，暂无法领取签到奖励,This account is restricted from claiming check-in rewards
 app.checkin.fortune.bad,下签 · 时运不济,Ill Omen · Crossroads Ahead
 app.checkin.fortune.good,上签 · 福缘渐起,Fair Omen · Rising Fortune
 app.checkin.fortune.great,上上签 · 福星高照,Great Omen · Auspicious Star
@@ -781,6 +782,7 @@ app.leaderboard.duelLossesOnly,{losses} 负,{losses}L
 app.leaderboard.duelRecord,{wins} 胜 {losses} 负 · 胜率 {rate}%,{wins}W {losses}L · {rate}% WR
 app.leaderboard.duelWinsScore,{wins} 胜,{wins} Wins
 app.leaderboard.emptyList,本榜当前尚无入榜修士或宗门，请等待整点凝练后再来观榜。,No cultivators or Sects have qualified for this board yet. Check back after the hourly snapshot.
+app.leaderboard.errorNotFound,指定的排行榜不存在。,The requested leaderboard does not exist.
 app.leaderboard.errorTitle,榜单加载失败,Failed to Load Rankings
 app.leaderboard.expSuffix,经验,EXP
 app.leaderboard.loadFailed,拉取排行榜快照失败，请稍后重试。,Failed to fetch leaderboard snapshot. Please try again later.
@@ -848,8 +850,10 @@ app.loadout.use,使用配装,Use Loadout
 app.login.accountPrefix,账号: {account},Account: {account}
 app.login.errorAccountFormat,账号仅支持英文、数字与下划线,"Account may only contain letters, numbers, and underscores"
 app.login.errorAccountLength,账号长度须在 3 至 32 个字符之间,Account must be 3–32 characters long
+app.login.errorDuplicateAccountOrName,账号或修士道号已被占用，请更换后重试,Account or Dao Name is already taken. Please try another.
 app.login.errorEmptyAccount,请输入登录账号,Please enter your account
 app.login.errorEmptyPassword,请输入登录密码,Please enter your password
+app.login.errorInvalidInvitationCode,邀请码无效，请核对后重试,Invalid invitation code. Please check and try again.
 app.login.errorLoginFailed,登录失败，请检查账号和密码,Login failed. Please check your account and password.
 app.login.errorNameFormat,修士道号仅支持中文、字母、数字与下划线,"Dao Name may only contain Chinese characters, letters, numbers, and underscores"
 app.login.errorNameLength,修士道号长度须在 1 至 64 个字符之间,Dao Name must be 1–64 characters long
@@ -857,6 +861,7 @@ app.login.errorNetworkFailed,连接服务器失败，请检查网络连接,Unabl
 app.login.errorPasswordLength,密码长度须在 6 至 24 个字符之间,Password must be 6–24 characters long
 app.login.errorPasswordMismatch,两次输入的密码不一致，请核对后重新输入,Passwords do not match. Please verify and try again.
 app.login.errorRegisterFailed,注册失败，请更换账号或道号,Registration failed. Try another account or Dao Name.
+app.login.errorRiskCheckFailed,当前环境未能通过安全校验，请在官方交流群联系管理员协助处理,Security verification failed for this environment. Please contact an administrator for assistance.
 app.login.gameTitle,道化太初,DaoHua: Primordial
 app.login.loginAccountLabel,登录账号,Account
 app.login.loginAccountPlaceholder,请输入您的登录账号,Enter your account
@@ -923,6 +928,8 @@ app.mail.deleting,删除中…,Deleting…
 app.mail.detailFailed,读取邮件正文失败，请稍后重试。,Failed to load mail content. Please try again later.
 app.mail.emptyAll,玉简匣空空如也，暂未收到任何传书。,Your jade slip case is empty—no missives received yet.
 app.mail.emptyFiltered,当前筛选条件下暂无对应传书。,No missives match the current filter.
+app.mail.errorBotRestricted,当前账号受限，暂无法执行此传书操作。,This account is restricted from performing mail actions.
+app.mail.errorNotFound,该传书不存在或已被清理。,This missive does not exist or has been removed.
 app.mail.expired,已过期,Expired
 app.mail.expiresInDays,剩余 {days} 天到期,Expires in {days}d
 app.mail.expiresInHours,剩余 {hours} 小时到期,Expires in {hours}h
@@ -1005,6 +1012,7 @@ app.password.currentLabel,当前密码,Current Password
 app.password.errorFailed,密码修改失败，请稍后重试。,Failed to change password. Please try again later.
 app.password.errorMismatch,两次输入的新密码不一致,New passwords do not match
 app.password.errorSame,新密码不能与当前密码相同,New password cannot be the same as current password
+app.password.errorWrongCurrent,当前密码不正确，请核对后重试。,Current password is incorrect. Please check and try again.
 app.password.hint,修改成功后，其他设备上的登录会话将自动退出。,"Once changed, active sessions on other devices will be signed out."
 app.password.newLabel,新密码,New Password
 app.password.newPlaceholder,6~24位字符,6-24 characters
@@ -1197,6 +1205,7 @@ app.settings.redeemEmptyError,请输入兑换码,Please enter a redemption code
 app.settings.redeemErrorAlreadyClaimed,你已领取过同批次礼包，无法重复兑换。,You have already claimed a gift from this batch.
 app.settings.redeemErrorBotRestricted,当前账号受限，暂无法兑换礼包。,This account is restricted from redeeming gift codes.
 app.settings.redeemErrorCodeUsed,该兑换码已被使用。,This gift code has already been used.
+app.settings.redeemErrorConflict,兑换人数过多，请稍后重试。,High redemption traffic. Please try again shortly.
 app.settings.redeemErrorDisabled,该兑换码当前已停用。,This gift code is currently disabled.
 app.settings.redeemErrorExhausted,该兑换码已被领完。,This gift code has been fully claimed.
 app.settings.redeemErrorExpired,该兑换码已过期。,This gift code has expired.
@@ -1961,6 +1970,12 @@ combat.simulator.attributesResolvingHint,正在解析详细战斗属性…,Resol
 combat.simulator.autoEcology,自动生态,Auto Ecology
 combat.simulator.avgMana,平均灵力,Avg MP
 combat.simulator.basicInfoSection,基础信息,Basic Info
+combat.simulator.bridgeError.cancelled,战斗预演已取消。,Combat simulation cancelled.
+combat.simulator.bridgeError.loadTimeout,战斗预演内核加载超时。,Combat simulation kernel timed out while loading.
+combat.simulator.bridgeError.messageDecode,战斗预演内核消息解码失败。,Failed to decode message from the combat simulation kernel.
+combat.simulator.bridgeError.unknownError,战斗预演内核返回未知错误。,The combat simulation kernel returned an unknown error.
+combat.simulator.bridgeError.workerError,战斗预演内核发生错误。,An error occurred in the combat simulation kernel.
+combat.simulator.bridgeError.workerUnsupported,当前浏览器不支持 Web Worker，无法运行战斗预演内核。,Web Worker is not supported in this browser; unable to run the simulation kernel.
 combat.simulator.cachedSessionNote,当前配置与推演结果将在页面刷新前自动保留,Current setup and simulation results are preserved until page refresh
 combat.simulator.casting,吟唱中 ,Casting 
 combat.simulator.champDungeonClearTitle,通关最稳,Most Reliable Clear
@@ -6234,9 +6249,12 @@ social.card.confirmInspectDesc,确认支付 {price} 灵石查看「{name}」的�
 social.card.confirmInspectTitle,付费查看道友配装,Unlock Fellow Loadout
 social.card.consumables,战斗物品,Combat Items
 social.card.cultivation,修为,Cultivation
+social.card.errorBotRestricted,当前账号受限，暂无法解锁查看配装,This account is restricted from unlocking loadout inspection
 social.card.errorForbidden,无权查看该角色的信息,No permission to view this character's info.
 social.card.errorGeneric,角色信息读取失败,Failed to load character info.
+social.card.errorInsufficientStones,灵石不足，无法解锁配装查看权限,Insufficient Spirit Stones to unlock loadout inspection
 social.card.errorNotFound,该角色不存在,Character not found.
+social.card.errorPriceChanged,对方刚调整了配装查阅费用，已为你刷新名片,The cultivator updated the inspection fee; profile card refreshed
 social.card.generalGroup,通用消耗品,General Consumables
 social.card.inspectCostLabel,查阅费用：,Inspect Cost:
 social.card.loading,正在读取角色信息…,Loading character info...
@@ -6452,6 +6470,12 @@ social.guide.editModalTitle,编辑攻略,Edit Guide
 social.guide.emptyAll,暂无道友发布攻略,No guides published yet
 social.guide.emptyMine,你尚未发布过攻略,You have not published any guides yet
 social.guide.errorBodyLength,正文须为 1 至 {max} 字,Body must be 1 to {max} characters
+social.guide.errorBotRestricted,当前账号受限，暂无法执行此操作,This account is restricted from performing this action
+social.guide.errorDailyQuota,今日发布攻略次数已达上限,Daily guide publishing limit reached
+social.guide.errorForbidden,无权执行此攻略操作,No permission to perform this guide action
+social.guide.errorNotFound,该篇攻略不存在或已被删除,This guide does not exist or has been deleted
+social.guide.errorNotRanked,需位列任意个人排行榜前 50 名方可发布攻略,Must rank in the Top 50 of any personal leaderboard to publish a guide
+social.guide.errorPriceChanged,作者刚调整了阅读门槛，已为你刷新最新价格,The author updated the unlock price; refreshed to the latest price
 social.guide.errorPriceRange,阅读门槛须为 1 至 {max} 的整数灵石,Unlock price must be an integer between 1 and {max} Spirit Stones
 social.guide.errorSummaryLength,导语最多 {max} 字,Summary cannot exceed {max} characters
 social.guide.errorTipRange,打赏数额须为 1 至 {max} 的整数灵石,Tip amount must be an integer between 1 and {max} Spirit Stones

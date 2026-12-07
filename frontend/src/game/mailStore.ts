@@ -8,6 +8,7 @@ import {
   deleteReadMails,
   fetchMailDetail,
   fetchMailList,
+  resolveApiErrorMessage,
 } from '../network/apiClient'
 import type { MailAttachmentDto, MailDetailDto, MailListItemDto, MailSummaryDto } from '../network/protocol'
 import { isExternalLocaleActive } from './entityNames'
@@ -100,8 +101,14 @@ function formatClaimedSummaryNotice(granted: readonly MailAttachmentDto[]): stri
     : t('app.mail.claimSuccessNotice', { items: preview })
 }
 
-function extractErrorMessage(cause: unknown, fallback: string): string {
-  return cause instanceof Error && cause.message ? cause.message : fallback
+const MAIL_ERROR_CODE_MAP: Readonly<Record<string, string>> = {
+  MAIL_HAS_UNCLAIMED_ATTACHMENTS: 'app.mail.deleteBlockedUnclaimed',
+  MAIL_NOT_FOUND: 'app.mail.errorNotFound',
+  MAIL_BOT_RESTRICTED: 'app.mail.errorBotRestricted',
+}
+
+function extractErrorMessage(cause: unknown, fallbackKey: string): string {
+  return resolveApiErrorMessage(cause, MAIL_ERROR_CODE_MAP, fallbackKey)
 }
 
 /**
@@ -186,7 +193,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
     } catch (cause) {
       if (generation !== getSessionGeneration()) return
       if (seq !== listRequestSeq) return
-      const message = extractErrorMessage(cause, getT()('app.mail.loadFailed'))
+      const message = extractErrorMessage(cause, 'app.mail.loadFailed')
       set({ loadingList: false, error: message })
     }
   },
@@ -253,7 +260,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
     } catch (cause) {
       if (generation !== getSessionGeneration()) return
       if (seq !== detailRequestSeq) return
-      const message = extractErrorMessage(cause, getT()('app.mail.detailFailed'))
+      const message = extractErrorMessage(cause, 'app.mail.detailFailed')
       set({ loadingDetailKey: null, error: message })
       useGameStore.getState().setNotice(message)
     }
@@ -289,7 +296,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       useGameStore.getState().setNotice(formatClaimedSummaryNotice(response.grantedAttachments))
     } catch (cause) {
       if (generation !== getSessionGeneration()) return
-      const message = extractErrorMessage(cause, getT()('app.mail.claimFailed'))
+      const message = extractErrorMessage(cause, 'app.mail.claimFailed')
       set({ actionBusyKey: null, error: message })
       useGameStore.getState().setNotice(message)
     }
@@ -324,7 +331,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       useGameStore.getState().setNotice(formatClaimedSummaryNotice(response.grantedAttachments))
     } catch (cause) {
       if (generation !== getSessionGeneration()) return
-      const message = extractErrorMessage(cause, getT()('app.mail.claimFailed'))
+      const message = extractErrorMessage(cause, 'app.mail.claimFailed')
       set({ actionBusyKey: null, error: message })
       useGameStore.getState().setNotice(message)
     }
@@ -361,7 +368,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       useGameStore.getState().setNotice(getT()('app.mail.deleteSuccessNotice'))
     } catch (cause) {
       if (generation !== getSessionGeneration()) return
-      const message = extractErrorMessage(cause, getT()('app.mail.deleteFailed'))
+      const message = extractErrorMessage(cause, 'app.mail.deleteFailed')
       set({ actionBusyKey: null, error: message })
       useGameStore.getState().setNotice(message)
     }
@@ -401,7 +408,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       }
     } catch (cause) {
       if (generation !== getSessionGeneration()) return
-      const message = extractErrorMessage(cause, getT()('app.mail.deleteFailed'))
+      const message = extractErrorMessage(cause, 'app.mail.deleteFailed')
       set({ actionBusyKey: null, error: message })
       useGameStore.getState().setNotice(message)
     }

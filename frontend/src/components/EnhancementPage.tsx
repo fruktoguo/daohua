@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getItemAmount, ROOT_ASPECT_LABEL_KEYS } from '../game/actionCalculations'
 import {
   ENHANCE_ACTION_ID,
@@ -502,12 +502,28 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
                 </div>
                 {successBonusSummary.items.length > 0 && (
                   <span className="enhancement-duration-note">
-                    {t('app.enhancement.successBonusNote', {
-                      percent: formatNumber(successBonusSummary.totalBonus * 100, { maxDecimals: 1 }),
-                      sources: successBonusSummary.items
-                        .map(item => `${item.name} +${formatNumber(item.bonus * 100, { maxDecimals: 1 })}%`)
-                        .join(' / '),
-                    })}
+                    {(() => {
+                      const [prefix, suffix = ''] = t('app.enhancement.successBonusNote', {
+                        percent: formatNumber(successBonusSummary.totalBonus * 100, { maxDecimals: 1 }),
+                        sources: '\0',
+                      }).split('\0')
+                      return (
+                        <>
+                          {prefix}
+                          {successBonusSummary.items.map((item, idx) => (
+                            <Fragment key={`${item.itemId}-${idx}`}>
+                              {idx > 0 ? ' / ' : null}
+                              <ItemReference
+                                itemId={item.itemId}
+                                label={resolveAssetName(t, item.itemId, item.name)}
+                              />
+                              {` +${formatNumber(item.bonus * 100, { maxDecimals: 1 })}%`}
+                            </Fragment>
+                          ))}
+                          {suffix}
+                        </>
+                      )
+                    })()}
                   </span>
                 )}
                 <span>{t('app.enhancement.outcomeSuccess', { level: nextLevel })}</span>

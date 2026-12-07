@@ -1,6 +1,6 @@
 import React, { memo, useMemo, useState } from 'react'
 import { parseGuideBlocks, type GuideInlineNode, type GuideLinggenElement } from '../game/guideMarkup'
-import { resolveLocalizedEntityName } from '../game/entityNames'
+import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
 import { useUiStore } from '../uiStore'
 import { useT } from '../i18n'
@@ -59,9 +59,11 @@ const GuideInlineImage = memo(function GuideInlineImage({
 const GuideLocationReference = memo(function GuideLocationReference({
   nodeId,
   name,
+  disableNavigation = false,
 }: {
   nodeId: string
   name?: string
+  disableNavigation?: boolean
 }): React.JSX.Element {
   const t = useT()
   const maps = useGameStore(state => state.maps)
@@ -73,10 +75,14 @@ const GuideLocationReference = memo(function GuideLocationReference({
     return null
   }, [maps, nodeId])
 
-  const displayName = resolveLocalizedEntityName(t, 'location', nodeId, name, nodeInfo?.node.name)
+  const candidateName = isExternalLocaleActive() && name === DEFAULT_ZONGMEN_RESIDENCE_ZH
+    ? t('social.zongmen.residenceLabel')
+    : name
+  const displayName = resolveLocalizedEntityName(t, 'location', nodeId, candidateName, nodeInfo?.node.name)
   const localizedMapName = nodeInfo ? resolveLocalizedEntityName(t, 'location', nodeInfo.mapId, nodeInfo.mapName) : null
 
   const handleLocate = (): void => {
+    if (disableNavigation || !nodeInfo) return
     useUiStore.getState().navigateToMapNode(nodeId)
     useGameStore.getState().setNotice(t('combat.chat.locationLocated', { name: displayName }))
   }
@@ -200,13 +206,14 @@ const GuideTipReference = memo(function GuideTipReference({
 function renderInlineList(
   nodes: readonly GuideInlineNode[],
   onZoom: (src: string, alt: string) => void,
+  disableNavigation = false,
 ): React.ReactNode {
   return nodes.map((node, index) => {
     switch (node.type) {
       case 'text':
         return <React.Fragment key={index}>{node.text}</React.Fragment>
       case 'bold':
-        return <strong className="guide-rich-bold" key={index}>{renderInlineList(node.children, onZoom)}</strong>
+        return <strong className="guide-rich-bold" key={index}>{renderInlineList(node.children, onZoom, disableNavigation)}</strong>
       case 'code':
         return <code className="guide-rich-inline-code" key={index}>{node.code}</code>
       case 'qqEmoji':
@@ -222,7 +229,7 @@ function renderInlineList(
           />
         )
       case 'location':
-        return <GuideLocationReference key={`${index}-${node.nodeId}`} name={node.name} nodeId={node.nodeId} />
+        return <GuideLocationReference disableNavigation={disableNavigation} key={`${index}-${node.nodeId}`} name={node.name} nodeId={node.nodeId} />
       case 'linggen':
         return <GuideLinggenReference element={node.element} key={`${index}-${node.element}`} label={node.label} />
       case 'tip':
@@ -240,9 +247,11 @@ function renderInlineList(
 export const GuideRichContent = memo(function GuideRichContent({
   body,
   className = '',
+  disableNavigation = false,
 }: {
   body: string
   className?: string
+  disableNavigation?: boolean
 }): React.JSX.Element {
   const blocks = useMemo(() => parseGuideBlocks(body), [body])
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null)
@@ -257,12 +266,12 @@ export const GuideRichContent = memo(function GuideRichContent({
         switch (block.type) {
           case 'heading':
             if (block.level === 1) {
-              return <h2 className="guide-rich-h1" key={index}>{renderInlineList(block.inlines, handleZoom)}</h2>
+              return <h2 className="guide-rich-h1" key={index}>{renderInlineList(block.inlines, handleZoom, disableNavigation)}</h2>
             }
             if (block.level === 2) {
-              return <h3 className="guide-rich-h2" key={index}>{renderInlineList(block.inlines, handleZoom)}</h3>
+              return <h3 className="guide-rich-h2" key={index}>{renderInlineList(block.inlines, handleZoom, disableNavigation)}</h3>
             }
-            return <h4 className="guide-rich-h3" key={index}>{renderInlineList(block.inlines, handleZoom)}</h4>
+            return <h4 className="guide-rich-h3" key={index}>{renderInlineList(block.inlines, handleZoom, disableNavigation)}</h4>
 
           case 'hr':
             return <hr className="guide-rich-hr" key={index} />
@@ -278,7 +287,7 @@ export const GuideRichContent = memo(function GuideRichContent({
             return (
               <blockquote className="guide-rich-quote" key={index}>
                 {block.lines.map((lineNodes, lineIdx) => (
-                  <p key={lineIdx}>{renderInlineList(lineNodes, handleZoom)}</p>
+                  <p key={lineIdx}>{renderInlineList(lineNodes, handleZoom, disableNavigation)}</p>
                 ))}
               </blockquote>
             )
@@ -287,7 +296,7 @@ export const GuideRichContent = memo(function GuideRichContent({
             return (
               <ul className="guide-rich-ul" key={index}>
                 {block.items.map((itemNodes, itemIdx) => (
-                  <li key={itemIdx}>{renderInlineList(itemNodes, handleZoom)}</li>
+                  <li key={itemIdx}>{renderInlineList(itemNodes, handleZoom, disableNavigation)}</li>
                 ))}
               </ul>
             )
@@ -296,7 +305,7 @@ export const GuideRichContent = memo(function GuideRichContent({
             return (
               <ol className="guide-rich-ol" key={index}>
                 {block.items.map((itemNodes, itemIdx) => (
-                  <li key={itemIdx}>{renderInlineList(itemNodes, handleZoom)}</li>
+                  <li key={itemIdx}>{renderInlineList(itemNodes, handleZoom, disableNavigation)}</li>
                 ))}
               </ol>
             )
@@ -307,7 +316,7 @@ export const GuideRichContent = memo(function GuideRichContent({
                 {block.lines.map((lineNodes, lineIdx) => (
                   <React.Fragment key={lineIdx}>
                     {lineIdx > 0 && <br />}
-                    {renderInlineList(lineNodes, handleZoom)}
+                    {renderInlineList(lineNodes, handleZoom, disableNavigation)}
                   </React.Fragment>
                 ))}
               </p>

@@ -1,5 +1,11 @@
 import * as i18n from '../i18n/index.ts'
 import type { TFunction } from '../i18n/index.ts'
+import * as zhLocale from '../i18n/locales/zh-CN.ts'
+
+const zhDict = Reflect.get(zhLocale, 'zhCN') as (typeof zhLocale)['zhCN'] | undefined
+
+/** 服务端宗门驻地默认中文名（与 social.zongmen.residenceLabel 同源，供外语态识别映射） */
+export const DEFAULT_ZONGMEN_RESIDENCE_ZH = zhDict?.social.zongmen.residenceLabel ?? ''
 
 export function isExternalLocaleActive(): boolean {
   const store = (i18n as { useI18nStore?: { getState?: () => { loadedLocale?: string } } }).useI18nStore
@@ -140,6 +146,9 @@ export function resolveLocalizedEntityName(
   const key = entityI18nNameKey(kind, id)
   const hasTranslationFn = (i18n as { hasTranslation?: (k: string) => boolean }).hasTranslation
   let i18nCandidate = key && (!hasTranslationFn || hasTranslationFn(key)) ? t(key) : undefined
+  if (!i18nCandidate && kind === 'location' && id.startsWith('node.zongmen.')) {
+    i18nCandidate = t('social.zongmen.residenceLabel')
+  }
   if (!i18nCandidate && kind === 'buff' && id && !id.startsWith('ability-buff:')) {
     const baseId = stripPerCasterBuffSuffix(id)
     const altKey = `combat.trigger.buff.${baseId}`
@@ -147,7 +156,10 @@ export function resolveLocalizedEntityName(
   }
   const fallbackKind: EntityNameKind = kind === 'encounter' || kind === 'dungeon' ? 'location' : kind
   if (isExternalLocaleActive()) {
-    return resolveEntityName(t, fallbackKind, id, i18nCandidate, ...candidates)
+    const normalizedCandidates = kind === 'location'
+      ? candidates.map(c => (c?.trim() === DEFAULT_ZONGMEN_RESIDENCE_ZH ? t('social.zongmen.residenceLabel') : c))
+      : candidates
+    return resolveEntityName(t, fallbackKind, id, i18nCandidate, ...normalizedCandidates)
   }
   return resolveEntityName(t, fallbackKind, id, ...candidates, i18nCandidate)
 }

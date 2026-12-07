@@ -81,6 +81,7 @@
   - `frontend/src/game/simulator/engine/rules.ts:508-555`（模拟器独立硬编码特质名称与属性表）
 - **现象与影响**：
   - `combatConstants.ts` 中的 `TRAIT_METADATA_MAP` 与 `simulator/engine/rules.ts` 各自维护了一份特质 ID、中文名、`quality`、`cost` 与数值映射；且 `combatConstants.ts:1298-1315` 在计算特质成长描述时使用中文 `.replace('10 点', ...)` 硬编码字符串替换，在英文界面下会产生中英混杂或替换失效。
+  - 此外，`frontend/src/game/simulator/engine/validator.ts` 中的 `SimulatorValidationError` 领域规则校验消息目前仍保留硬编码中文文案（供同构校验断言比对），若需完整外语化需与模拟器校验错误码方案一并统筹。
 - **需二次确认原因**：
   - 收拢特质元数据真源并改为参数化 i18n 模板（`{value}` 占位符）会触及模拟器同构校验测试（`parityResolve.test.mjs` / `traitDescriptions.test.mjs`）。
 - **候选根治方案**：
@@ -465,4 +466,40 @@
   - 需确认第 04 篇 §4.6.3 的 `20:1 / 3:1 / 1:1` 预算规则是仅约束「锻造/突破稀有材料（不含按第 05 篇 §5.2 独立定价的功法秘籍/残卷副产物）」，还是按新功法回收价重写该节全部期望数值。
 - **唯一推荐方案**：
   - 在 `04-装备标准化预算与锻造升阶体系.md` §4.6.3 段首明确注明「本节 `Common EV : Rare EV` 配比针对常规材料与首领/精英专属稀有材料；功法秘籍与残卷作为通用副产物统一执行第五篇 §5.2 回收价公式，单列核算」，并同步刷新文中示例说明与 `index.html`。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 25. `[GA-PEND-025]` `en-US` 语言模式下 `<UnitNumber>` 大数缩写体系（西方千进位 `K / M / B / T` vs 东方万进位 `万 / 亿`）统一裁定
+
+- **首次检出轮次**：2026-12-07 第 20 轮
+- **类别**：前端多语言数字排版 / 产品体验决策
+- **精确位置**：
+  - `frontend/src/game/unitNumberFormat.ts`
+  - `frontend/src/components/UnitNumber.tsx`
+  - `frontend/src/game/unitNumberFormat.test.mjs`
+- **现象与量化影响**：
+  - 当前大数缩写工具按修仙题材万进位阶梯（`10^4` 万、`10^8` 亿、`10^12` 兆）切分数量级；在 `en-US` 语言模式下若直接映射词条或保留 `10^4` 步长，与英语玩家习惯的千进位（`10^3 K`、`10^6 M`、`10^9 B`、`10^12 T`）存在心算错位，而切换进位基数又会影响紧凑格子宽度与 `unitNumberFormat.test.mjs` 既有断言。
+- **需二次确认原因**：
+  - 涉及英文版全局数值阅读习惯与修仙风味取舍，且改动进位阶梯需同步修订大数格式化契约测试。
+- **唯一推荐方案**：
+  - 按当前语言环境分流进位阶梯：`zh-CN` 保持 `万 / 亿 / 兆`（`10^4` 步进），`en-US` 采用标准千进位 `K / M / B / T`（`10^3` 步进，保留相同有效数字位数），并在 `unitNumberFormat.test.mjs` 补充双语对照单测。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 26. `[GA-PEND-026]` `src/Domain/Domain.csproj` 清理未使用的 `YuoCore` 项目引用与 `src/Ecs/Ecs.csproj` 开启 `TreatWarningsAsErrors` 编译门禁
+
+- **首次检出轮次**：2026-12-07 第 20 轮
+- **类别**：后端工程边界与编译门禁配置
+- **精确位置**：
+  - `src/Domain/Domain.csproj`
+  - `src/Ecs/Ecs.csproj`
+  - `AGENTS.md:37-47`（依赖方向图）
+- **现象与量化影响**：
+  - 行动与战斗调度迁入 `src/Ecs` 后，`src/Domain` 源码已零引用 `YuoCore.Abstractions` 与 `YuoCore.Ecs` 命名空间，但 `Domain.csproj` 仍保留这两项 `ProjectReference`（使纯领域库在编译期仍可误触 ECS 内核类型）；同时 `src/Ecs/Ecs.csproj` 尚未像 `Domain.csproj` / `Server.csproj` 一样显式开启 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`。
+- **需二次确认原因**：
+  - 移除 `Domain.csproj` 的内核引用需同步调整 `AGENTS.md` §2 权威依赖方向说明，属于跨项目工程契约变更。
+- **唯一推荐方案**：
+  - 从 `src/Domain/Domain.csproj` 移除未使用的 `YuoCore.Abstractions` 与 `YuoCore.Ecs` 引用以物理锁死纯领域边界，在 `src/Ecs/Ecs.csproj` 增补 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`，并同步更新 `AGENTS.md` §2 依赖图。
 - **用户裁定批注**：`[待决定]`

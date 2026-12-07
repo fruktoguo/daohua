@@ -70,6 +70,9 @@ test('运行态中文快照在英文态复用现有实体译名，语言切换�
       'Crusade: Yunxi Village',
     )
     assert.equal(resolveWorldLocationName({ nodeId: null, locationName: '途中状态' }), '途中状态')
+    assert.equal(resolveWorldLocationName({ nodeId: null, locationName: '旅途中' }), 'Traveling')
+    assert.equal(resolveWorldLocationName({ nodeId: 'node.zongmen.00000000-0000-0000-0000-000000000001', locationName: '宗门驻地' }), 'Sect Grounds')
+    assert.equal(resolveLocalizedEntityName(getT(), 'location', 'node.zongmen.00000000-0000-0000-0000-000000000001'), 'Sect Grounds')
     assert.equal(resolveQueueActionName({ actionId: 'action.retired', actionName: 'action.retired' }), 'Unknown Action')
     assert.equal(entry.actionName, '采摘 凝气草')
     assert.equal(world.locationName, '云溪村')

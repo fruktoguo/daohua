@@ -32,6 +32,7 @@ import {
   CombatantState,
   CombatEncounterState,
   sumBuffEffect,
+  syncDerivedBuffStacks,
   type AllyMark,
   type CombatAdvanceResult,
   type CombatantSnapshot,
@@ -1127,7 +1128,7 @@ export class ActionParticipationSessionEngine {
       throw new Error('自动即时消耗品必须配置正冷却。')
     }
     const itemDef = this._catalog.items.get(itemId)!
-    const effectiveCasterStats = caster ? caster.effectiveStats : this._spec.members[memberIndex].stats
+    let effectiveCasterStats = caster ? caster.effectiveStats : this._spec.members[memberIndex].stats
     const baseCasterStats = caster ? caster.stats : this._spec.members[memberIndex].stats
     const cooldown = resolveConsumableCooldownSeconds(
       itemDef,
@@ -1150,6 +1151,10 @@ export class ActionParticipationSessionEngine {
       }
       caster.manapoints = Math.max(0, caster.manapoints - manaCost)
       caster.hitpoints = Math.max(0, caster.hitpoints - hpCost)
+      if (hpCost > 0) {
+        caster.syncDerivedStacks()
+        effectiveCasterStats = caster.effectiveStats
+      }
       const hasDirectDamage =
         strike.manaDamageRatio > 0 ||
         strike.hitpointDamageRatio > 0 ||
@@ -1278,6 +1283,7 @@ export class ActionParticipationSessionEngine {
       caster.hitpoints = Math.min(caster.stats.maxHitpoints, caster.hitpoints + totalHpRestore)
       caster.manapoints = Math.min(caster.stats.maxManapoints, caster.manapoints + mp)
       healed = caster.hitpoints - before
+      if (healed > 0) caster.syncDerivedStacks()
       if (shieldMaxHpRatio > 0 && caster.isAlive && this._battle?.outcome === CombatOutcome.Running) {
         shieldGain = caster.stats.maxHitpoints * shieldMaxHpRatio
         caster.shield += shieldGain
@@ -1604,6 +1610,11 @@ export class ActionParticipationSessionEngine {
               ...expedition.playerState,
               hitpoints: member.state.hitpoints,
               manapoints: member.state.manapoints,
+              buffs: syncDerivedBuffStacks(
+                expedition.playerState.buffs,
+                member.state.maxHitpoints,
+                member.state.hitpoints,
+              ),
             }
           : null,
       }
@@ -1618,6 +1629,11 @@ export class ActionParticipationSessionEngine {
               ...ally.state,
               hitpoints: member.state.hitpoints,
               manapoints: member.state.manapoints,
+              buffs: syncDerivedBuffStacks(
+                ally.state.buffs,
+                member.state.maxHitpoints,
+                member.state.hitpoints,
+              ),
             },
           }
         : ally,

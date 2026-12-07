@@ -225,8 +225,9 @@ if (existsSync(boardPath)) {
     const id = row.match(/^\| (TASK-\d{8}-\d{2})/)?.[1]
     if (id) ids.set(id, (ids.get(id) ?? 0) + 1)
     for (const m of row.matchAll(/\]\((tasks\/[^)]+)\)/g)) {
-      linkedDetails.add(m[1].replace(/^tasks\//, ''))
-      if (!existsSync(join(DOCS, m[1]))) boardIssues.deadDetailLinks.push(m[1])
+      const rel = m[1].split('#')[0].trim()
+      linkedDetails.add(rel.replace(/^tasks\//, ''))
+      if (!existsSync(join(DOCS, rel))) boardIssues.deadDetailLinks.push(m[1])
     }
   }
   boardIssues.duplicateIds = [...ids.entries()].filter(([, n]) => n > 1).map(([id, n]) => ({ id, count: n }))

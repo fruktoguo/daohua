@@ -28,6 +28,17 @@ internal sealed class SimultaneousCombatWave
         int CombatEventIndex,
         object? RecorderActionHandle);
 
+    private readonly record struct UnitBuffKey(CombatantState Unit, string BuffId);
+
+    private sealed class UnitBuffKeyComparer : IEqualityComparer<UnitBuffKey>
+    {
+        public static readonly UnitBuffKeyComparer Instance = new();
+        public bool Equals(UnitBuffKey x, UnitBuffKey y)
+            => ReferenceEquals(x.Unit, y.Unit) && string.Equals(x.BuffId, y.BuffId, StringComparison.Ordinal);
+        public int GetHashCode(UnitBuffKey obj)
+            => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Unit), StringComparer.Ordinal.GetHashCode(obj.BuffId));
+    }
+
     private readonly Dictionary<CombatantState, double> _localVirtualHp = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CombatantState, double> _localVirtualShield = new(ReferenceEqualityComparer.Instance);
     private readonly List<PendingDamageEntry> _damages = [];
@@ -38,7 +49,7 @@ internal sealed class SimultaneousCombatWave
     private readonly Dictionary<CombatantState, double> _threatDeltas = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CombatantState, double> _threatBonusDeltas = new(ReferenceEqualityComparer.Instance);
     private readonly List<CombatBuffWrite> _buffWrites = [];
-    private readonly Dictionary<CombatantState, double> _pendingRanhunStacks = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<UnitBuffKey, (bool Present, double Stacks)> _previewBuffStacks = new(UnitBuffKeyComparer.Instance);
     private readonly HashSet<CombatantState> _xuyiConsumed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<CombatantState> _downedRecorded = new(ReferenceEqualityComparer.Instance);
     private readonly int _eventsStartIndex;
@@ -154,14 +165,51 @@ internal sealed class SimultaneousCombatWave
     /// <summary>延迟一项 Buff 变更操作至波末统一应用（防止同刻先结算侧的麻痹/移形/燃魂改变同刻后结算侧判定）。</summary>
     internal void QueueBuffWrite(in CombatBuffWrite write) => _buffWrites.Add(write);
 
+    private (bool Present, double Stacks) ReadPreviewBuff(CombatantState unit, string buffId)
+    {
+        var key = new UnitBuffKey(unit, buffId);
+        if (_previewBuffStacks.TryGetValue(key, out var cached)) return cached;
+        var existing = unit.Buffs.FirstOrDefault(buff => buff.BuffId == buffId);
+        var initial = existing is not null ? (true, existing.Stacks) : (false, 0d);
+        _previewBuffStacks[key] = initial;
+        return initial;
+    }
+
+    /// <summary>同步同刻波次内的 Buff 移除预览态，使后续战报层数与波末顺序提交结果严格一致。</summary>
+    public void PreviewRemoveBuff(CombatantState unit, string buffId)
+        => _previewBuffStacks[new UnitBuffKey(unit, buffId)] = (false, 0d);
+
+    /// <summary>同步同刻波次内单层消耗（如「移形」）的预览层数。</summary>
+    public void PreviewConsumeOneBuffStack(CombatantState unit, string buffId)
+    {
+        var (present, stacks) = ReadPreviewBuff(unit, buffId);
+        if (!present) return;
+        _previewBuffStacks[new UnitBuffKey(unit, buffId)] = stacks <= 1 + 1e-12
+            ? (false, 0d)
+            : (true, stacks - 1);
+    }
+
+    /// <summary>按同刻波次内已排队的增删序列折算本次授予后的预览层数，供斗法战报记录。</summary>
+    public double PreviewGrantBuffStacks(
+        CombatantState target,
+        string buffId,
+        double initialStacks,
+        double stackCap,
+        bool keepMax)
+    {
+        var (present, existingStacks) = ReadPreviewBuff(target, buffId);
+        var next = !present ? initialStacks : keepMax
+            ? Math.Max(existingStacks, initialStacks) : Math.Min(stackCap, existingStacks + initialStacks);
+        _previewBuffStacks[new UnitBuffKey(target, buffId)] = (true, next);
+        return next;
+    }
+
     /// <summary>累加同刻波次内目标的燃烧预览层数，返回叠加后的累计总层数供战报记录与技能 Buff 口径保持一致。</summary>
     public double AddPreviewRanhunStacks(CombatantState target, double addedStacks)
     {
-        var baseStacks = _pendingRanhunStacks.TryGetValue(target, out var pending)
-            ? pending
-            : target.Buffs.FirstOrDefault(buff => buff.BuffId == CombatTraitRules.RanhunBuffId)?.Stacks ?? 0;
-        var next = baseStacks + addedStacks;
-        _pendingRanhunStacks[target] = next;
+        var (_, existingStacks) = ReadPreviewBuff(target, CombatTraitRules.RanhunBuffId);
+        var next = existingStacks + addedStacks;
+        _previewBuffStacks[new UnitBuffKey(target, CombatTraitRules.RanhunBuffId)] = (true, next);
         return next;
     }
 

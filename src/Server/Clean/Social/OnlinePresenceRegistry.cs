@@ -15,7 +15,7 @@ public sealed class OnlinePresenceRegistry
     private readonly object _gate = new();
     private readonly Dictionary<Guid, Entry> _entries = [];
     /// <summary>本进程已确认的真实断线锚点：用于断线宽限收尾事件早于投影落库时仍能正确投影挂机态；重启后由投影表兜底。</summary>
-    private readonly Dictionary<Guid, DateTimeOffset> _offlineSinceByPlayer = [];
+    private readonly Dictionary<Guid, (DateTimeOffset Since, double? MonthlyCardExpiry)> _offlineSinceByPlayer = [];
     /// <summary>节点 → 在线玩家集合的倒排索引；与 <see cref="_entries"/> 同锁维护，只索引非空节点。</summary>
     private readonly Dictionary<string, HashSet<Guid>> _nodeIndex = [];
 
@@ -90,6 +90,8 @@ public sealed class OnlinePresenceRegistry
                 RemoveFromNodeIndex(previous.NodeId, playerId);
                 AddToNodeIndex(nodeId, playerId);
                 affected = CollectAffected(previous.NodeId, nodeId);
+                // 迁地离开旧节点后，本人也需要清掉旧的附近列表。
+                if (nodeId is null) affected.Add(playerId);
             }
         }
         return PublishAsync(affected, playerId);
@@ -117,13 +119,15 @@ public sealed class OnlinePresenceRegistry
     /// <param name="playerId">玩家 ID。</param>
     /// <param name="offlineSince">真实断线锚点；仅连接生命周期已确认时传入。</param>
     /// <param name="cancellationToken">取消标记。</param>
-    public ValueTask UnregisterAsync(Guid playerId, DateTimeOffset? offlineSince = null, CancellationToken cancellationToken = default)
+    /// <param name="monthlyCardExpiry">断线收尾时已装载角色的月令到期秒；null 表示未能读取角色。</param>
+    public ValueTask UnregisterAsync(Guid playerId, DateTimeOffset? offlineSince = null, CancellationToken cancellationToken = default,
+        double? monthlyCardExpiry = null)
     {
         List<Guid> affected;
         lock (_gate)
         {
             if (!_entries.Remove(playerId, out var previous)) return ValueTask.CompletedTask;
-            if (offlineSince is { } anchor) _offlineSinceByPlayer[playerId] = anchor;
+            if (offlineSince is { } anchor) _offlineSinceByPlayer[playerId] = (anchor, monthlyCardExpiry);
             if (previous.IsBot)
             {
                 affected = [];
@@ -146,10 +150,16 @@ public sealed class OnlinePresenceRegistry
         lock (_gate) return _entries.ContainsKey(playerId);
     }
 
-    /// <summary>读取本进程已确认的真实断线锚点；未知或无记录返回 false。</summary>
-    public bool TryGetOfflineSince(Guid playerId, out DateTimeOffset offlineSince)
+    /// <summary>一次读取在线位和最近的断线锚点，避免一次投影混用两次连接的状态。</summary>
+    internal (bool Online, DateTimeOffset? OfflineSince, double? MonthlyCardExpiry) ReadPresence(Guid playerId)
     {
-        lock (_gate) return _offlineSinceByPlayer.TryGetValue(playerId, out offlineSince);
+        lock (_gate)
+        {
+            if (_entries.ContainsKey(playerId)) return (true, null, null);
+            return _offlineSinceByPlayer.TryGetValue(playerId, out var last)
+                ? (false, last.Since, last.MonthlyCardExpiry)
+                : (false, null, null);
+        }
     }
 
     /// <summary>读取在线玩家 ID 快照（世界频道广播收件人）。</summary>

@@ -25,6 +25,7 @@ import {
   CombatOutcome,
   CombatantState,
   scaleMonsterStats,
+  syncDerivedBuffStacks,
   type CombatBuffState,
 } from './combatModels.ts'
 import { TICKS_PER_SECOND, ticksToUnixSeconds } from './math.ts'
@@ -582,6 +583,7 @@ export function syncConsumableResourcesToBattle(
     const caster = liveBattle.player
     caster.hitpoints = Math.max(0, Math.min(player.state.hitpoints, caster.stats.maxHitpoints))
     caster.manapoints = Math.max(0, Math.min(player.state.manapoints, caster.stats.maxManapoints))
+    caster.syncDerivedStacks()
     return
   }
   const snap = action.expedition
@@ -593,7 +595,12 @@ export function syncConsumableResourcesToBattle(
     playerHitpoints: clampedHp,
     playerManapoints: clampedMp,
     playerState: snap.playerState
-      ? { ...snap.playerState, hitpoints: clampedHp, manapoints: clampedMp }
+      ? {
+          ...snap.playerState,
+          hitpoints: clampedHp,
+          manapoints: clampedMp,
+          buffs: syncDerivedBuffStacks(snap.playerState.buffs, player.state.maxHitpoints, clampedHp),
+        }
       : null,
   }
 }
@@ -1046,6 +1053,11 @@ export function activateInstantConsumables(
       player.state.manapoints = Math.max(0, player.state.manapoints - manaCost)
       player.state.hitpoints = Math.max(0, player.state.hitpoints - hpCost)
       syncConsumableResourcesToBattle(player, head, liveBattle)
+      if (hpCost > 0 && evalCaster) {
+        evalCaster.hitpoints = player.state.hitpoints
+        evalCaster.manapoints = player.state.manapoints
+        evalCaster.syncDerivedStacks()
+      }
 
       const hasDirectDamage =
         strike.manaDamageRatio > 0 ||

@@ -1531,6 +1531,9 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
 
   const [selectedAction, setSelectedAction] = useState<ActionDefinition | null>(null)
   const closeModal = useCallback(() => setSelectedAction(null), [])
+  useEffect(() => {
+    if (hidden) setSelectedAction(null)
+  }, [hidden])
 
   // 装备 ID -> 装备部位映射表
   const equipmentSlotMap = useMemo<Record<string, EquipmentSlot>>(() => {
@@ -1767,6 +1770,12 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
   const combatAbilitySlots = useGameStoreWhenVisible(hidden, state => isCombat ? state.combat?.abilitySlots : undefined)
   const [picker, setPicker] = useState<{ index: number; anchor: HTMLElement } | null>(null)
   const [editingTriggerItemId, setEditingTriggerItemId] = useState<string | null>(null)
+  useEffect(() => {
+    if (hidden) {
+      setPicker(null)
+      setEditingTriggerItemId(null)
+    }
+  }, [hidden])
   const pickerOpen = picker !== null
   const pickerInventory = useGameStoreWhenVisible(
     hidden || !pickerOpen,
@@ -2046,11 +2055,18 @@ const ActionCard = memo(function ActionCard({ action, hidden = false, onOpen }: 
   return cardButton
 })
 
+/** 读取当前估算的服务端时间（秒），剥离对高频浮点同步时钟的响应式订阅 */
+function readActionModalServerNowSeconds(): number {
+  const s = useGameStore.getState()
+  return s.serverTimeUnixSeconds + Math.max(0, performance.now() - s.lastSyncPerformanceTime) / 1000
+}
+
 /**
  * 行动执行配置模态弹窗（设置循环轮次、查看消耗产出并加入行动队列）
  */
 const ActionModal = memo(function ActionModal({ action, onClose }: { action: ActionDefinition; onClose: () => void }): React.JSX.Element {
   const t = useT()
+  const startsImmediately = action.executionKind === 'combat-encounter'
   const inventory = useGameStore(state => state.inventory)
   const items = useGameStore(state => state.items)
   const autoUseSlots = useGameStore(state => state.queue.autoUseSlots)
@@ -2067,11 +2083,11 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
   )
   const encounters = useGameStore(state => state.encounters)
   const realmLevel = useGameStore(state => state.stats.realmLevel) ?? 1
-  const duel = useGameStore(state => state.duel)
-  const nodeDuelCombatTeamCount = useGameStore(state => state.nodeDuelCombatTeamCount)
-  const nodeDuelCombatTeamsByBracket = useGameStore(state => state.nodeDuelCombatTeamsByBracket)
-  const serverTime = useGameStore(state => state.serverTimeUnixSeconds)
-  const lastSyncPerformanceTime = useGameStore(state => state.lastSyncPerformanceTime)
+  const hasDuel = useGameStore(state => state.duel !== null)
+  const duelEncounterCharges = useGameStore(state => (startsImmediately && state.duel ? state.duel.encounterCharges : 0))
+  const duelCooldownUntil = useGameStore(state => (startsImmediately && state.duel ? state.duel.cooldownUntilUnixSeconds : 0))
+  const nodeDuelCombatTeamCount = useGameStore(state => (startsImmediately ? state.nodeDuelCombatTeamCount : null))
+  const nodeDuelCombatTeamsByBracket = useGameStore(state => (startsImmediately ? state.nodeDuelCombatTeamsByBracket : null))
   // 制造类行动（炼丹/炼器/精炼/强化）默认单轮：材料逐轮消耗结算，无限默认会烧穿背包；
   // 其余行动（探索/修炼/战斗/赶路）维持无限循环口径不变。
   const isManufacture = action.type === 'alchemy' || action.type === 'enhancement'
@@ -2086,7 +2102,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
   const displayedDuelTeams = nodeDuelCombatTeamsByBracket
     ? (nodeDuelCombatTeamsByBracket[currentBracket] ?? 0)
     : nodeDuelCombatTeamCount
-  const [, setClockTick] = useState(0)
+  const [nowSeconds, setNowSeconds] = useState<number>(readActionModalServerNowSeconds)
 
   const actionLevel = useMemo(
     () => resolveActionLevel(action, items, equipmentCatalog, encounters),
@@ -2139,7 +2155,6 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
     return list
   }, [action.inputs, isDrawQi, spiritStoneTier])
   const titleId = `action-modal-title-${action.id}`
-  const startsImmediately = action.executionKind === 'combat-encounter'
   useEffect(() => {
     if (startsImmediately) {
       gameClient.pingNow()
@@ -2161,14 +2176,31 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
     ? calculateTechniqueExperience(actionLevel, action.durationSeconds || 10, action)
     : 0
   const hasInsights = expYields.length > 0 || yieldPreview.rootExpYields.length > 0 || techniqueExp > 0
-  // 斗法冷却倒计时：以「服务端时刻 + 本地流逝」估算服务端当前时刻，仅冷却生效期间每秒重渲染。
-  const estimatedServerNow = serverTime + Math.max(0, performance.now() - lastSyncPerformanceTime) / 1000
-  const duelCooldownRemaining = Math.max(0, duel.cooldownUntilUnixSeconds - estimatedServerNow)
+  // 斗法冷却倒计时：以「服务端时刻 + 本地流逝」估算服务端当前时刻，仅冷却生效期间每秒重渲染，后台隐藏时跳过。
+  const estimatedServerNow = duelCooldownUntil > 0
+    ? Math.max(nowSeconds, readActionModalServerNowSeconds())
+    : nowSeconds
+  const duelCooldownRemaining = hasDuel ? Math.max(0, duelCooldownUntil - estimatedServerNow) : 0
+  const hasActiveDuelCooldown = startsImmediately && duelCooldownRemaining > 0
   useEffect(() => {
-    if (!startsImmediately || duelCooldownRemaining <= 0) return undefined
-    const timer = window.setInterval(() => setClockTick(value => value + 1), 1000)
-    return () => window.clearInterval(timer)
-  }, [startsImmediately, duelCooldownRemaining > 0])
+    if (!hasActiveDuelCooldown) return undefined
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return
+      setNowSeconds(readActionModalServerNowSeconds())
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setNowSeconds(readActionModalServerNowSeconds())
+      }
+    }
+    setNowSeconds(readActionModalServerNowSeconds())
+    const timer = window.setInterval(refresh, 1000)
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [hasActiveDuelCooldown, duelCooldownUntil])
   return (
     <Modal className="action-modal" labelledBy={titleId} onClose={onClose} open size="medium">
       <header className="action-modal-header">
@@ -2438,7 +2470,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
             </label>
           </div>
           <div className="duel-option-status">
-            <span>{t('app.action.duel.charges', { n: duel.encounterCharges })}</span>
+            <span>{t('app.action.duel.charges', { n: duelEncounterCharges })}</span>
             {duelCooldownRemaining > 0 && (
               <span className="duel-cooldown">{t('app.action.duel.cooldown', { time: formatRemainingSeconds(duelCooldownRemaining) })}</span>
             )}
@@ -2648,10 +2680,10 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
   ) ?? EMPTY_ABILITY_COOLDOWNS
   const locked = useSocialStore(selectPartyLoadoutLocked)
   useEffect(() => {
-    if (!locked) return
+    if (!locked && !hidden) return
     setPickerTarget(null)
     setEditingTrigger(null)
-  }, [locked])
+  }, [locked, hidden])
   // hooks 必须在早退之前调用：combat 在 undefined 与对象间切换时保持 hook 数量稳定。
   const learnedAbilityIds = useMemo(() => new Set(combat?.learnedAbilityIds ?? []), [combat?.learnedAbilityIds])
   const learnedAbilities = useMemo(() => {
@@ -3042,6 +3074,9 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
   }, [realmLevel, techniqueExperiences, t, visibleActions, itemCatalog, equipmentCatalog, encounters])
 
   const closeModal = useCallback(() => setSelectedAction(null), [])
+  useEffect(() => {
+    if (hidden) setSelectedAction(null)
+  }, [hidden])
   const selectedDungeon = useMemo(
     () => (selectedAction?.executionKind === 'dungeon'
       ? dungeons.find(d => d.dungeonId === selectedAction.id) ?? null
@@ -3146,9 +3181,13 @@ const CombatDetailsPage = memo(function CombatDetailsPage({ hidden }: { hidden: 
   const expanded = !hidden && portraitExpanded
   const compactCombatRateBar = useMediaQuery('(max-width: 640px)')
 
-  // 切离详情页时退出竖屏全屏，避免再次切回时意外直接遮盖顶栏与底栏。
+  // 切离详情页时退出竖屏全屏并收起页面内挂载的 Portal 弹窗，避免遮挡目标页签。
   useEffect(() => {
-    if (hidden) setPortraitExpanded(false)
+    if (hidden) {
+      setPortraitExpanded(false)
+      setSelectedAction(null)
+      setReportOpen(false)
+    }
   }, [hidden])
 
   // 竖屏专注全屏下支持 Esc 快捷恢复（仅在当前确处竖屏且无顶层模态窗时接管）。

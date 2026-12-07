@@ -47,7 +47,7 @@ internal static class CombatBuffTags
             Number: cap, KeepMax: keepMax);
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
-            var preview = CalculateGrantStacks(in write, Find(target, buff.BuffId));
+            var preview = wave.PreviewGrantBuffStacks(target, buff.BuffId, buff.Stacks, cap, keepMax);
             wave.QueueBuffWrite(in write);
             return preview;
         }
@@ -92,7 +92,7 @@ internal static class CombatBuffTags
         var write = new CombatBuffWrite(CombatBuffWriteKind.Yixing, target, At: at);
         if (encounter.ActiveWave is SimultaneousCombatWave wave)
         {
-            var preview = NextYixingStacks(Find(target, CombatTraitRules.YixingBuffId));
+            var preview = wave.PreviewGrantBuffStacks(target, CombatTraitRules.YixingBuffId, 1, 99, keepMax: false);
             wave.QueueBuffWrite(in write);
             return preview;
         }
@@ -109,7 +109,13 @@ internal static class CombatBuffTags
 
     private static void ApplyOrQueue(CombatEncounterState encounter, in CombatBuffWrite write)
     {
-        if (encounter.ActiveWave is SimultaneousCombatWave wave) wave.QueueBuffWrite(in write);
+        if (encounter.ActiveWave is SimultaneousCombatWave wave)
+        {
+            // 只给战报预览更新层数，同刻游戏判定仍看波初面板；真实写入沿用有序 Tag 队列。
+            if (write.Kind == CombatBuffWriteKind.Remove) wave.PreviewRemoveBuff(write.Target, write.BuffId!);
+            if (write.Kind == CombatBuffWriteKind.ConsumeStack) wave.PreviewConsumeOneBuffStack(write.Target, write.BuffId!);
+            wave.QueueBuffWrite(in write);
+        }
         else Commit(encounter, in write);
     }
 

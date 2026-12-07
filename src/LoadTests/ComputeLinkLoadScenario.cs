@@ -418,7 +418,13 @@ internal static class ComputeLinkLoadScenario
                 using var response = await http.GetAsync(url, cancellationToken);
                 if (response.IsSuccessStatusCode) return;
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            catch (HttpRequestException exception)
+            {
+                last = exception;
+            }
+            // 单次请求超时也会抛取消异常；调用方取消才结束整轮探测。
+            catch (OperationCanceledException exception) when (
+                exception.InnerException is TimeoutException && !cancellationToken.IsCancellationRequested)
             {
                 last = exception;
             }

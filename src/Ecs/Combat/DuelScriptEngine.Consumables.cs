@@ -133,6 +133,7 @@ public static partial class DuelScriptEngine
                     for (var s = 0; s < plannedStrikes.Count; s++)
                     {
                         var strike = plannedStrikes[s];
+                        if (!HasAnyAliveTarget(strike.Targets)) continue;
                         var itemId = strike.Slot.Item.Id.Value;
                         var hpSpent = CombatItemTags.PayTalisman(encounter, strike.Caster, null,
                             strike.HitpointCost, strike.ManaCost, resolveDuelHealthCost: true);
@@ -148,7 +149,7 @@ public static partial class DuelScriptEngine
                             for (var tIdx = 0; tIdx < strike.Targets.Count; tIdx++)
                             {
                                 var foe = strike.Targets[tIdx];
-                                var wasOpponentAlive = foe.IsAlive;
+                                if (!foe.IsAlive) continue;
                                 var hit = true;
                                 var damage = 0d;
                                 var isCrit = false;
@@ -164,7 +165,7 @@ public static partial class DuelScriptEngine
                                         var hitFlags = DuelRecordHitMark.Hit | (isCrit ? DuelRecordHitMark.Crit : DuelRecordHitMark.None);
                                         encounter.ActionRecorder?.RecordDamage(strike.Caster, foe, DuelRecordEffectKind.Damage,
                                             strike.DamageKind, strike.Element, hitFlags,
-                                            damage, itemId, targetDowned: wasOpponentAlive && !foe.IsAlive);
+                                            damage, itemId, targetDowned: !foe.IsAlive);
                                         CombatTraitReactions.ApplyRanhun(strike.Caster, foe, strike.Element, settled.Actual, encounter.ElapsedSeconds, encounter);
                                         statsBook.RecordHit(strike.Caster, foe, strike.DamageKind,
                                             damage, Math.Max(0, strike.RawPower - damage), itemId);
@@ -237,7 +238,7 @@ public static partial class DuelScriptEngine
                         if (potion.ManaCost > 0)
                             CombatItemTags.PayTalisman(encounter, potion.Caster, null, 0, potion.ManaCost);
                         var (healed, mpRestored) = CombatItemTags.RestoreMedicine(encounter, potion.Caster, null,
-                            potion.HpRestore, potion.MpRestore);
+                            potion.HpRestore, potion.MpRestore, syncDerivedOnHealing: false);
                         if (potion.ShieldGain > 0)
                             CombatItemTags.GrantShield(encounter, potion.Caster, potion.ShieldGain);
                         potion.Caster.SyncDerivedStacks();
@@ -306,7 +307,16 @@ public static partial class DuelScriptEngine
                 if (endEvents is { Count: > 0 })
                     AppendCombatEvents(encounter, initiatorCombatSide, endEvents, events,
                         trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+                EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
+                    trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
             }
+        }
+
+        private static bool HasAnyAliveTarget(IReadOnlyList<CombatantState> targets)
+        {
+            for (var i = 0; i < targets.Count; i++)
+                if (targets[i].IsAlive) return true;
+            return false;
         }
 
         internal void CheckOutcome() => UpdateDuelOutcome(encounter);

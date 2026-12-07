@@ -203,6 +203,8 @@ public sealed class PostgresAccountRepository(
             var ownInviteCode = GenerateInviteCode();
             long playerSeq;
             Guid? inviterId = null;
+            using var signalLease = await PostgresAccountRiskRepository.AcquireSignalLeaseAsync(
+                dataSource, riskHashes, riskPolicy, registration: true, cancellationToken);
             await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
             await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
             try
@@ -350,35 +352,44 @@ public sealed class PostgresAccountRepository(
         if (!AccountPattern.IsMatch(normalizedAccount) || string.IsNullOrEmpty(password))
             return FailureLogin("INVALID_CREDENTIALS", "账号或密码错误。");
 
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var command = new NpgsqlCommand("""
+        Guid accountId, playerId;
+        byte[] hash, salt;
+        int iterations;
+        short status;
+        string name;
+        long playerSeq;
+        await using (var credentialsConnection = await dataSource.OpenConnectionAsync(cancellationToken))
+        await using (var command = new NpgsqlCommand("""
             SELECT a.account_id, a.password_hash, a.password_salt, a.password_iterations,
                    p.player_id, a.status, p.display_name, p.player_seq
             FROM identity.accounts a
             JOIN identity.players p ON p.account_id = a.account_id
             WHERE a.login_normalized = $1
             LIMIT 1
-            """, connection);
-        command.Parameters.Add(new NpgsqlParameter { Value = normalizedAccount });
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken)) return FailureLogin("INVALID_CREDENTIALS", "账号或密码错误。");
-
-        var accountId = reader.GetGuid(0);
-        var hash = reader.GetFieldValue<byte[]>(1);
-        var salt = reader.GetFieldValue<byte[]>(2);
-        var iterations = reader.GetInt32(3);
-        var playerId = reader.GetGuid(4);
-        var status = reader.GetInt16(5);
-        var name = reader.GetString(6);
-        var playerSeq = reader.GetInt64(7);
+            """, credentialsConnection))
+        {
+            command.Parameters.Add(new NpgsqlParameter { Value = normalizedAccount });
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken)) return FailureLogin("INVALID_CREDENTIALS", "账号或密码错误。");
+            accountId = reader.GetGuid(0);
+            hash = reader.GetFieldValue<byte[]>(1);
+            salt = reader.GetFieldValue<byte[]>(2);
+            iterations = reader.GetInt32(3);
+            playerId = reader.GetGuid(4);
+            status = reader.GetInt16(5);
+            name = reader.GetString(6);
+            playerSeq = reader.GetInt64(7);
+        }
         var candidate = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA512, hash.Length);
         if (status != 1 || !CryptographicOperations.FixedTimeEquals(candidate, hash))
             return FailureLogin("INVALID_CREDENTIALS", "账号或密码错误。");
 
-        await reader.DisposeAsync();
         var riskPolicy = policySnapshot ?? riskPolicyRegistry.Current;
         var riskHashes = riskHasher.Hash(riskSignals, riskPolicy);
+        using var signalLease = await PostgresAccountRiskRepository.AcquireSignalLeaseAsync(
+            dataSource, riskHashes, riskPolicy, registration: false, cancellationToken);
         var now = DateTimeOffset.UtcNow;
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
         var decision = await PostgresAccountRiskRepository.EvaluateAsync(
             connection, transaction, accountId, riskHashes, riskPolicy, cancellationToken, registration: false);
@@ -653,6 +664,9 @@ public sealed class PostgresAccountRepository(
         var now = DateTimeOffset.UtcNow;
         var riskPolicy = policySnapshot ?? riskPolicyRegistry.Current;
         var riskHashes = riskHasher.Hash(riskSignals, riskPolicy);
+        // TapTap 根据是否已有账号走登录或注册；两条路径共用该租约，冲突回查不重复加锁。
+        using var signalLease = await PostgresAccountRiskRepository.AcquireSignalLeaseAsync(
+            dataSource, riskHashes, riskPolicy, registration: false, cancellationToken);
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
 
         // 1. 优先根据 taptap_openid 查询已有账号

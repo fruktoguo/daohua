@@ -208,7 +208,19 @@ public static partial class DuelScriptEngine
             }
         }
 
-        var rawOutcome = encounter.Outcome == CombatOutcome.Running ? CombatOutcome.Draw : encounter.Outcome;
+        if (encounter.Outcome == CombatOutcome.Running)
+        {
+            encounter.Outcome = CombatOutcome.Draw;
+            List<CombatEvent>? timeoutEndEvents = null;
+            CombatMomentTags.EndShields(encounter, ref timeoutEndEvents);
+            if (timeoutEndEvents is { Count: > 0 })
+                AppendCombatEvents(encounter, initiatorCombatSide, timeoutEndEvents, events,
+                    trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+            EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
+                trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+        }
+
+        var rawOutcome = encounter.Outcome;
         var initiatorOutcome = swapped ? FlipOutcome(rawOutcome) : rawOutcome;
         var defenderOutcome = FlipOutcome(initiatorOutcome);
         var duration = Math.Max(encounter.ElapsedSeconds, 1e-9);
