@@ -853,6 +853,7 @@ const TiliBadge = memo(function TiliBadge({
   active?: boolean
 }): React.JSX.Element {
   const t = useT()
+  const documentVisible = useDocumentVisible()
   const tiliValue = useGameStore(state => state.stats.tiliValue)
   const tiliUpdatedAt = useGameStore(state => state.stats.tiliUpdatedAtUnixSeconds)
   const tiliFallback = useGameStore(state => state.stats.tiliCurrent)
@@ -870,21 +871,30 @@ const TiliBadge = memo(function TiliBadge({
   const isLow = energy.current < 30
 
   useEffect(() => {
-    if (!active) return undefined
+    if (!active || !documentVisible) return undefined
+    let timer: number | undefined
     const syncNow = () => {
       const s = useGameStore.getState()
       const estimatedMs = s.serverTimeUnixMilliseconds + Math.max(0, performance.now() - s.lastSyncPerformanceTime)
-      setNowSec(Math.floor(estimatedMs / 1000))
+      const nextNowSec = Math.floor(estimatedMs / 1000)
+      setNowSec(nextNowSec)
+      if (computeDungeonEnergy(tiliValue, tiliUpdatedAt, nextNowSec, tiliFallback).current >= energy.max) {
+        if (timer !== undefined) {
+          window.clearInterval(timer)
+          timer = undefined
+        }
+        return true
+      }
+      return false
     }
-    syncNow()
-    const s = useGameStore.getState()
-    const currentNowSec = Math.floor((s.serverTimeUnixMilliseconds + Math.max(0, performance.now() - s.lastSyncPerformanceTime)) / 1000)
-    if (computeDungeonEnergy(tiliValue, tiliUpdatedAt, currentNowSec, tiliFallback).current >= energy.max) {
+    if (syncNow()) {
       return undefined
     }
-    const timer = window.setInterval(syncNow, 1000)
-    return () => window.clearInterval(timer)
-  }, [active, tiliValue, tiliUpdatedAt, tiliFallback, energy.max])
+    timer = window.setInterval(syncNow, 1000)
+    return () => {
+      if (timer !== undefined) window.clearInterval(timer)
+    }
+  }, [active, documentVisible, tiliValue, tiliUpdatedAt, tiliFallback, energy.max])
 
   const tooltip = (
     <div className="topbar-tili-tooltip">
@@ -1957,6 +1967,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
                     totalMilliseconds={selectedItem.definition.cooldownSeconds * 1000}
                   />
                 ) : null}
+                hidden={hidden}
                 item={selectedItem}
                 queuePaused={queuePaused}
                 onCondition={isCombat && selectedItem ? () => setEditingTriggerItemId(selectedItem.itemId) : undefined}
@@ -2759,14 +2770,44 @@ const EMPTY_INVENTORY_LIST: readonly InventoryItem[] = []
  * 战斗装配面板（配置功法技能槽与释放条件触发器；战斗消耗品槽统一走
  * queue.autoUseSlots 通道，由 AutoUseSlotGroup 渲染，loadout 不再重复携带）
  */
+function buildCombatAbilityLevelsKey(abilityExperiences: Record<string, number> | undefined): string {
+  if (!abilityExperiences) return ''
+  const keys = Object.keys(abilityExperiences)
+  if (keys.length === 0) return ''
+  keys.sort()
+  let out = ''
+  for (let i = 0; i < keys.length; i++) {
+    const id = keys[i]
+    out += (i > 0 ? '|' : '') + id + ':' + learnedAbilityLevel(abilityExperiences, id)
+  }
+  return out
+}
+
+function parseCombatAbilityLevelsKey(levelsKey: string): Map<string, number> {
+  const map = new Map<string, number>()
+  if (!levelsKey) return map
+  for (const part of levelsKey.split('|')) {
+    if (!part) continue
+    const sep = part.lastIndexOf(':')
+    if (sep > 0) map.set(part.slice(0, sep), Number(part.slice(sep + 1)) || 1)
+  }
+  return map
+}
+
 const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: { hidden?: boolean } = {}): React.JSX.Element | null {
   const t = useT()
   const [editingTrigger, setEditingTrigger] = useState<{ kind: 'ability' | 'item'; id: string } | null>(null)
   const [pickerTarget, setPickerTarget] = useState<CombatPickerTarget | null>(null)
-  const combat = useGameStoreWhenVisible(hidden, state => state.combat)
+  const [hoveredAbilityId, setHoveredAbilityId] = useState<string | null>(null)
+  const hasCombat = useGameStoreWhenVisible(hidden, state => Boolean(state.combat))
+  const abilitySlots = useGameStoreWhenVisible(hidden, state => state.combat?.abilitySlots)
+  const rawLearnedAbilityIds = useGameStoreWhenVisible(hidden, state => state.combat?.learnedAbilityIds)
+  const abilityTriggers = useGameStoreWhenVisible(hidden, state => state.combat?.abilityTriggers)
+  const consumableTriggers = useGameStoreWhenVisible(hidden, state => state.combat?.consumableTriggers)
+  const abilityLevelsKey = useGameStoreWhenVisible(hidden, state => buildCombatAbilityLevelsKey(state.combat?.abilityExperiences))
   const abilities = useGameStoreWhenVisible(hidden, state => state.abilities)
   const itemCatalog = useGameStoreWhenVisible(hidden, state => state.items)
-  const hasEquippedTalisman = Boolean(combat?.abilitySlots?.some(slot => slot.abilityId?.startsWith('item.')))
+  const hasEquippedTalisman = Boolean(abilitySlots?.some(slot => slot.abilityId?.startsWith('item.')))
   const inventory = useGameStoreWhenVisible(
     hidden || (!pickerTarget && !hasEquippedTalisman),
     state => state.inventory,
@@ -2794,18 +2835,28 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
     if (!locked && !hidden) return
     setPickerTarget(null)
     setEditingTrigger(null)
+    setHoveredAbilityId(null)
   }, [locked, hidden])
   // hooks 必须在早退之前调用：combat 在 undefined 与对象间切换时保持 hook 数量稳定。
-  const learnedAbilityIds = useMemo(() => new Set(combat?.learnedAbilityIds ?? []), [combat?.learnedAbilityIds])
+  const learnedAbilityIds = useMemo(() => new Set(rawLearnedAbilityIds ?? []), [rawLearnedAbilityIds])
   const learnedAbilities = useMemo(() => {
     return abilities.filter(ability => learnedAbilityIds.has(ability.abilityId))
   }, [abilities, learnedAbilityIds])
   const hasFufaTianming = useMemo(() => Boolean(traitIds?.includes('trait.fufatianming')), [traitIds])
   const pickerOpen = !locked && pickerTarget !== null
+  const pickerAbilityExperiences = useGameStoreWhenVisible(
+    hidden || !pickerOpen,
+    state => (pickerOpen ? state.combat?.abilityExperiences : undefined),
+  )
+  const hoveredAbilityExp = useGameStoreWhenVisible(
+    hidden || hoveredAbilityId === null,
+    state => (hoveredAbilityId ? (state.combat?.abilityExperiences?.[hoveredAbilityId] ?? 0) : 0),
+  )
+  const abilityLevelsMap = useMemo(() => parseCombatAbilityLevelsKey(abilityLevelsKey), [abilityLevelsKey])
   const itemAmountFor = useCallback((id: string) => itemAmount(inventory, id), [inventory])
   const abilityLevelFor = useCallback(
-    (abilityId: string) => learnedAbilityLevel(combat?.abilityExperiences, abilityId),
-    [combat?.abilityExperiences],
+    (abilityId: string) => abilityLevelsMap.get(abilityId) ?? 1,
+    [abilityLevelsMap],
   )
   const pickerTalismanItems = useMemo(() => {
     if (!pickerOpen || !hasFufaTianming) return undefined
@@ -2818,26 +2869,26 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
       && itemAmount(inventory, item.itemId) > 0,
     )
   }, [combatAutoUseSlots, hasFufaTianming, inventory, itemCatalog, pickerOpen])
-  if (!combat) return null
+  if (!hasCombat || !abilitySlots) return null
 
   // 装配变更统一经 sendLoadoutReplace 发送：内部完成槽位类别互斥与等级归一化。
-  const update = (patch: Partial<typeof combat>) => sendLoadoutReplace(patch)
+  const update = (patch: Parameters<typeof sendLoadoutReplace>[0]) => sendLoadoutReplace(patch)
   // 重复装配按「移动」处理：assignAbilityToSlot 会把功法或符箓从原槽位移到新槽位。
-  const withAbility = (index: number, abilityId: string | null) => assignAbilityToSlot(combat.abilitySlots, index, abilityId)
+  const withAbility = (index: number, abilityId: string | null) => assignAbilityToSlot(abilitySlots, index, abilityId)
   // 触发条件跟随功法或符箓：分别读写 combat.abilityTriggers / combat.consumableTriggers。
   const saveTriggers = (triggers: CombatTrigger[] | null) => {
     if (editingTrigger === null) return
     if (editingTrigger.kind === 'item') {
       update({
         consumableTriggers: {
-          ...(combat.consumableTriggers ?? {}),
+          ...(consumableTriggers ?? {}),
           [editingTrigger.id]: triggers ?? [],
         },
       })
     } else {
       update({
         abilityTriggers: {
-          ...(combat.abilityTriggers ?? {}),
+          ...(abilityTriggers ?? {}),
           [editingTrigger.id]: triggers ?? [],
         },
       })
@@ -2846,7 +2897,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
 
   const pickerValue = pickerTarget === null
     ? null
-    : combat.abilitySlots[pickerTarget.index]?.abilityId ?? null
+    : abilitySlots[pickerTarget.index]?.abilityId ?? null
   const currentPickerAbility = pickerValue !== null && !pickerValue.startsWith('item.')
     ? findAbilityInCatalog(abilities, pickerValue)
     : null
@@ -2878,7 +2929,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
         <section className="slot-group combat-slot-section combat-slot-section--abilities" aria-label={t('app.combatPanel.abilitiesAria')}>
           <span className="slot-group-label">{t('app.combatPanel.abilitiesGroup')}</span>
           <div className="combat-slot-grid combat-slot-grid--abilities">
-            {combat.abilitySlots.map((slot, index) => {
+            {abilitySlots.map((slot, index) => {
               const isInternal = index === 0
               const isTalismanSlot = !isInternal && Boolean(slot.abilityId?.startsWith('item.'))
               const slotTypeTag = isInternal
@@ -2891,7 +2942,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
                 const metadata = resolveCatalogItemMetadata(talismanId, { itemDefinition: talismanDef, glyph: '符', tone: 'gold', t })
                 const talismanName = talismanDef?.name ?? metadata.label
                 const amount = itemAmount(inventory, talismanId)
-                const itemTriggers = combat.consumableTriggers?.[talismanId] ?? talismanDef?.triggers ?? []
+                const itemTriggers = consumableTriggers?.[talismanId] ?? talismanDef?.triggers ?? []
                 const triggerCount = itemTriggers.length
                 const categoryLabel = resolveItemCategoryLabel(resolveItemSubCategory(talismanId, talismanDef), t)
                 const remainingCdMs = talismanCooldowns[talismanId] ?? 0
@@ -3017,9 +3068,16 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
                   )}
                 </button>
               )
-              const triggerCount = ability ? (combat.abilityTriggers?.[ability.abilityId]?.length ?? 0) : 0
-              const abilityExp = ability ? (combat.abilityExperiences?.[ability.abilityId] ?? 0) : 0
-              const slotAsideCards = ability ? resolveAbilityAsideCards(ability, abilityExp) : undefined
+              const triggerCount = ability ? (abilityTriggers?.[ability.abilityId]?.length ?? 0) : 0
+              const slotLevel = ability ? abilityLevelFor(ability.abilityId) : 1
+              const slotAsideCards = ability
+                ? () => {
+                    const exp = hoveredAbilityId === ability.abilityId
+                      ? hoveredAbilityExp
+                      : (useGameStore.getState().combat?.abilityExperiences?.[ability.abilityId] ?? 0)
+                    return resolveAbilityAsideCards(ability, exp, 'qi', slotLevel)
+                  }
+                : undefined
               return (
                 <ConditionedTile
                   as="div"
@@ -3032,15 +3090,18 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
                     onClick: () => setEditingTrigger({ kind: 'ability', id: ability.abilityId }),
                     title: t('app.combatPanel.editTriggersTitle'),
                   } : null}
-                  content={ability ? describeAbility(ability, abilityLevelFor(ability.abilityId)) : null}
+                  content={ability ? describeAbility(ability, slotLevel) : null}
                   extras={ability && (
                     /* 装配等级恒等于已参悟等级（调低无收益），展示为静态徽标而非输入框 */
                     <span className="combat-ability-level-control">
                       <span aria-hidden="true">Lv.</span>
-                      <span className="combat-ability-level-value">{abilityLevelFor(ability.abilityId)}</span>
+                      <span className="combat-ability-level-value">{slotLevel}</span>
                     </span>
                   )}
                   key={index}
+                  onTooltipOpenChange={ability
+                    ? (open => setHoveredAbilityId(prev => (open ? ability.abilityId : (prev === ability.abilityId ? null : prev))))
+                    : undefined}
                   triggerClassName="combat-ability-slot-shell"
                   triggerTabIndex={locked && ability ? 0 : -1}
                 >
@@ -3054,7 +3115,7 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
 
       <AbilityGridPicker
         abilities={learnedAbilities}
-        abilityExperiences={pickerOpen ? combat.abilityExperiences : undefined}
+        abilityExperiences={pickerOpen ? pickerAbilityExperiences : undefined}
         allowEmpty
         anchor={pickerTarget?.anchor ?? null}
         itemAmountFor={itemAmountFor}
@@ -3074,9 +3135,9 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
         title={pickerTitle}
         triggerCount={
           currentPickerAbility
-            ? (combat.abilityTriggers?.[currentPickerAbility.abilityId]?.length ?? 0)
+            ? (abilityTriggers?.[currentPickerAbility.abilityId]?.length ?? 0)
             : currentPickerItem
-              ? ((combat.consumableTriggers?.[currentPickerItem.itemId] ?? currentPickerItem.triggers ?? []).length)
+              ? ((consumableTriggers?.[currentPickerItem.itemId] ?? currentPickerItem.triggers ?? []).length)
               : 0
         }
         value={pickerValue}
@@ -3089,8 +3150,8 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
             ? (findItemInCatalog(itemCatalog, editingTrigger.id)?.triggers ?? [])
             : (findAbilityInCatalog(abilities, editingTrigger.id)?.defaultTriggers ?? [])}
           initialTriggers={editingTrigger.kind === 'item'
-            ? (combat.consumableTriggers?.[editingTrigger.id] ?? findItemInCatalog(itemCatalog, editingTrigger.id)?.triggers ?? [])
-            : (combat.abilityTriggers?.[editingTrigger.id] ?? findAbilityInCatalog(abilities, editingTrigger.id)?.defaultTriggers ?? [])}
+            ? (consumableTriggers?.[editingTrigger.id] ?? findItemInCatalog(itemCatalog, editingTrigger.id)?.triggers ?? [])
+            : (abilityTriggers?.[editingTrigger.id] ?? findAbilityInCatalog(abilities, editingTrigger.id)?.defaultTriggers ?? [])}
           onClose={() => setEditingTrigger(null)}
           onSave={saveTriggers}
           open

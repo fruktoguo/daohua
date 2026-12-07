@@ -535,4 +535,126 @@ public sealed class SymmetricDuelSymmetryTests
         Assert.Equal("ability.heal-test", events[2].AbilityId);
         Assert.Equal(0d, events[2].Healing, 6);
     }
+
+    /// <summary>
+    /// 血剑符（5% 当前血代价）同刻三步对称结算与损血派生「罡锋」面板同构：
+    /// 1) 双方同刻互掷血剑符且携带「欲速则不达」（打至 1 HP）时，阶段 2a 先于任何敌方 LandTalisman 扣除波初 5% 当前血，绝不因先手落伤至 1 HP 后扣波初血量而反常自杀；
+    /// 2) 自损血后立即刷新 SyncDerivedStacks（「罡锋」），使本次血剑符 rawPower 与 PVE 先扣血后求值 100% 同构；
+    /// 3) 奇偶种子与交换甲乙顺序逐帧严格镜像对称。
+    /// </summary>
+    [Theory]
+    [InlineData(202L)]
+    [InlineData(203L)]
+    public void DuelScriptEngine_SimultaneousJianTalisman_PaysWaveStartHpBeforeLandingAndSyncsGangfengSymmetrically(long seed)
+    {
+        var isPlayer = Json("""{"dependency":"target-enemy","condition":"is-player","comparator":"is-active","value":1}""");
+        var stats = CombatantStats.Create(1_000, 3_000, 0, 5.0) with
+        {
+            MaxManapoints = 1_000,
+            Accuracy = 1_000_000,
+            Evasion = 0,
+            Critical = 0,
+            Traits = [CombatTraitRules.HasteTraitId],
+        };
+
+        DuelCombatant Make(string id, string name) => new(
+            new PlayerId(Guid.Parse(id)), name, 100, stats, [], [], [],
+            ConsumableSlots: [new DuelConsumableSlotSnapshot(0, AutoUseSlotState.SlotGroupGeneral, "item.jian-talisman", 0, 0)],
+            ItemBalances: new Dictionary<string, double> { ["item.jian-talisman"] = 1 },
+            ConsumableTriggers: new Dictionary<string, JsonElement[]> { ["item.jian-talisman"] = [isPlayer] });
+
+        var a = Make("10000000-0000-4000-8000-000000000901", "血剑甲");
+        var b = Make("20000000-0000-4000-8000-000000000902", "血剑乙");
+
+        var scriptAB = DuelScriptEngine.Resolve(a, b, seed, DuelSettings.Default, Catalog);
+        var scriptBA = DuelScriptEngine.Resolve(b, a, seed, DuelSettings.Default, Catalog);
+
+        Assert.Equal(Mirror(scriptAB.Outcome), scriptBA.Outcome);
+        var t0Strikes = scriptAB.Events.Where(e => e.AtSeconds == 0 && e.AbilityId == "item.jian-talisman").ToList();
+        Assert.Equal(2, t0Strikes.Count);
+        // 双方在 t=0 均存活于 1 HP（欲速则不达留一），无人因敌方先落伤再扣 50 HP 自损而暴毙
+        Assert.All(t0Strikes, ev => Assert.Equal(1d, ev.TargetHitpointsAfter, 6));
+        Assert.Equal(t0Strikes[0].Damage, t0Strikes[1].Damage, 9);
+
+        // 对照无「碎罡·罡锋」基线：t=3.0s 满血吟唱完成「碎罡」（0 层罡锋、基础暴击 0），t=4.0s 首掷血剑符自损 5% 气血（500,000 HP）后立即派生 100,000 层罡锋（暴击率 >99.9%），当发血剑符即享暴击加成
+        var suigang = Catalog.Abilities["ability.sui-gang"];
+        var tankBase = CombatantStats.Create(10_000_000, 500, 0, 20.0) with
+        {
+            MaxManapoints = 10_000,
+            Accuracy = 1_000_000,
+            Evasion = 0,
+            Critical = 0,
+            Traits = [CombatTraitRules.FufapozhenTraitId],
+        };
+        DuelCombatant MakeTank(string id, CombatantStats s, IReadOnlyList<SkillSlot> skills) => new(
+            new PlayerId(Guid.Parse(id)), "试剑", 100, s, skills, [], [],
+            ConsumableSlots: [new DuelConsumableSlotSnapshot(0, AutoUseSlotState.SlotGroupGeneral, "item.jian-talisman", 4.0, 0)],
+            ItemBalances: new Dictionary<string, double> { ["item.jian-talisman"] = 1 },
+            ConsumableTriggers: new Dictionary<string, JsonElement[]> { ["item.jian-talisman"] = [isPlayer] });
+        var withoutGangfeng = DuelScriptEngine.Resolve(
+            MakeTank("10000000-0000-4000-8000-000000000911", tankBase, []),
+            MakeTank("20000000-0000-4000-8000-000000000912", tankBase, []),
+            seed, DuelSettings.Default, Catalog);
+        var withGangfeng = DuelScriptEngine.Resolve(
+            MakeTank("10000000-0000-4000-8000-000000000911", tankBase, [new SkillSlot(suigang, 1)]),
+            MakeTank("20000000-0000-4000-8000-000000000912", tankBase, [new SkillSlot(suigang, 1)]),
+            seed, DuelSettings.Default, Catalog);
+        var plainStrike = withoutGangfeng.Events.First(e => e.AbilityId == "item.jian-talisman");
+        var gangfengStrike = withGangfeng.Events.First(e => e.AbilityId == "item.jian-talisman");
+        Assert.False(plainStrike.Critical);
+        Assert.True(gangfengStrike.Critical);
+        var dmgPlain = plainStrike.Damage;
+        var dmgGangfeng = gangfengStrike.Damage;
+        Assert.True(dmgGangfeng > dmgPlain, $"自损 5% 气血后罡锋应在当发血剑符立即生效：with={dmgGangfeng} vs plain={dmgPlain}");
+    }
+
+    /// <summary>
+    /// 「天罡断岳」同刻波次预清槽对称性与单步普攻受袭录制时间戳回归：
+    /// 1) 同刻完成吟唱的单位在遍历前统一清空 PendingSkillIndex，奇偶种子下均不会残留白嫖的 1 层 buff.tiangang；
+    /// 2) 非同刻普攻命中正在吟唱「天罡断岳」的目标时，buff.tiangang 归入该次普攻动作帧（时间戳 &gt; 0，绝不倒退回 0s）。
+    /// </summary>
+    [Fact]
+    public void CombatActSystem_TiangangDuanyue_SimultaneousWaveZeroResidual_AndBasicAttackRecordTimestampNonZero()
+    {
+        var tiangang = Catalog.Abilities["ability.tiangang-duanyue"];
+        var stats = CombatantStats.Create(5_000, 120, 20, 2.0) with
+        {
+            MaxManapoints = 1_000,
+            Accuracy = 1_000_000,
+            Evasion = 0,
+            Critical = 0,
+        };
+
+        foreach (var seed in new[] { 302L, 303L })
+        {
+            // 甲在 t=5.0s 普攻到点，乙在 t=5.0s 恰好完成 5.0s 吟唱的「天罡断岳」：同刻进入 ResolveSymmetricWave
+            var enc = CombatEncounterState.CreateSymmetric(
+                $"tiangang-wave-{seed}",
+                seed,
+                [new CombatantTemplate(stats with { AttackIntervalSeconds = 5.0 })],
+                [new CombatantTemplate(stats, [new SkillSlot(tiangang, 1)])]);
+            DeterministicCombatEngine.DecideInitialActions(enc);
+            Assert.Equal(-1, enc.SideA[0].PendingSkillIndex);
+            Assert.Equal(0, enc.SideB[0].PendingSkillIndex);
+            Assert.Equal(enc.SideA[0].NextAttackAtSeconds, enc.SideB[0].NextAttackAtSeconds, 9);
+
+            DaoHua.Ecs.Systems.CombatEventAdvanceSystem.AdvanceTo(enc, enc.SideB[0].NextAttackAtSeconds);
+            Assert.Equal(0d, enc.SideB[0].BuffStacks("buff.tiangang"), 9);
+        }
+
+        // 非同刻：甲 1.0s 普攻命中仍在吟唱（2.0s 完成）的乙，斗法录制器中不得出现 At == 0 的倒退帧
+        var duelA = new DuelCombatant(
+            new PlayerId(Guid.Parse("10000000-0000-4000-8000-000000000921")), "快剑甲", 100,
+            stats with { AttackIntervalSeconds = 1.0 }, [], [], []);
+        var duelB = new DuelCombatant(
+            new PlayerId(Guid.Parse("20000000-0000-4000-8000-000000000922")), "断岳乙", 100,
+            stats with { AttackIntervalSeconds = 2.5 }, [new SkillSlot(tiangang, 1)], [], []);
+        var duelScript = DuelScriptEngine.Resolve(duelA, duelB, seed: 77L, DuelSettings.Default, Catalog);
+        var actions = duelScript.InitiatorRecord!.Actions!;
+        for (var i = 1; i < actions.Count; i++)
+        {
+            Assert.True(actions[i].AtSeconds >= actions[i - 1].AtSeconds - 1e-6,
+                $"斗法录制动作时间戳严禁倒退：index={i}, prev={actions[i - 1].AtSeconds}, curr={actions[i].AtSeconds}");
+        }
+    }
 }

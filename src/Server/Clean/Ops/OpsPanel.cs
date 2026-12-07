@@ -517,11 +517,11 @@ public static class OpsPanel
         group.MapPost("/api/actions/kick", (HttpContext context, OpsKickRequest request, OpsOptions opts, SessionRegistry sessions, ILoggerFactory loggerFactory) =>
         {
             if (RejectWriteRequest(context, opts) is { } rejected) return rejected;
-            if (!sessions.TryGet(request.PlayerId, out var session))
+            var closedCount = sessions.CloseByPlayer(request.PlayerId, KickCloseCode, "ops kick");
+            if (closedCount == 0)
                 return Results.Json(new { code = "SESSION_NOT_FOUND", message = "该玩家当前没有在线会话。" }, statusCode: StatusCodes.Status404NotFound);
-            session.RequestClose(KickCloseCode, "ops kick");
             Audit(loggerFactory, context, "kick", request.PlayerId);
-            return Results.Ok(new { action = "kick", playerId = request.PlayerId, closeCode = KickCloseCode });
+            return Results.Ok(new { action = "kick", playerId = request.PlayerId, closeCode = KickCloseCode, closedSessions = closedCount });
         });
 
         var heavyOpGate = new int[3]; // 0: flush-all, 1: grant-foundation-all, 2: leaderboard.rebuild

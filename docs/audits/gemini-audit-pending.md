@@ -632,3 +632,21 @@
 - **唯一推荐方案**：
   - 前后端同步在 `IsPlayerInCombat` 与 `selectIsPlayerInCombat` 中放行「无活跃 `ActiveDuelId`、无任何队列项持有非空 `Expedition` 且无活跃组队 `Participation`，同时（`QueuePaused == true` 或 `head.Status == Blocked`）」的非交战停泊场景，使玩家在讨伐/秘境因异地受阻或暂停待命时可直接用命石传送就位，而一旦已建档 `Expedition`（寻怪/交战/复活中）仍严格拦截。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 34. `[GA-PEND-034]` `PostgresAccountRepository.RegisterAsync` 创号初始道号格式校验是否严格收紧对齐领域层 `PlayerAggregate.DisplayNamePattern`（`^[\p{L}\p{N}_·]{2,12}$`）
+
+- **首次检出轮次**：2026-12-08 第 24 轮
+- **类别**：账号注册输入契约 / 富文本伪造防护与压测夹具兼容性裁定
+- **精确位置**：
+  - `src/Server/Clean/PostgresAccountRepository.cs:178-192`（`RegisterAsync` 当前仅校验去控后 `normalizedName.Length is >= 1 and <= 64`）
+  - `src/Domain/Player/PlayerAggregate.cs`（`EnsureCanRename` / `DisplayNamePattern` 强制 `^[\p{L}\p{N}_·]{2,12}$`）
+- **现象与量化影响**：
+  - 本轮 `GA-FIX-20261208-06` 已在 `RegisterAsync` 拦截 `\0`、控制字符与孤立 UTF-16 代理项，阻断了 PostgreSQL `22021` 编码报错；但 `RegisterAsync` 仍维持历史 `1..64` 字符宽口径，未执行领域层改名规则 `PlayerAggregate.DisplayNamePattern`（`^[\p{L}\p{N}_·]{2,12}$`）。
+  - 因此新注册角色（或未填 `displayName` 回退超 12 位 `account` 名时）可创建长达 64 字或包含花括号/标点（如 `{{item:item.spirit-stone}}` 伪造富文本实体胶囊标记、空白夹杂等）的初始道号，与游戏内改名口径不一致。
+- **需二次确认原因**：
+  - `src/LoadTests` 与 `tests/Server.Tests` 部分既有集成/压测夹具在调用 `RegisterAsync` 时未显式传 `displayName`（默认回退形如 `acc_<guid>` 的 13~32 位账号名）或使用了带连字符 `-` 的测试角色名；若直接在 `RegisterAsync` 强拦 `> 12` 字符或连字符，会改变注册 REST 接口契约并需同步调整测试/压测夹具创号前缀。
+- **唯一推荐方案**：
+  - 在 `PostgresAccountRepository.RegisterAsync` 中分两路对齐领域规则：① 当调用方**显式传入非空 `displayName`** 时，严格按 `PlayerAggregate.DisplayNamePattern`（`^[\p{L}\p{N}_·]{2,12}$`）校验，不合法返回 `400 INVALID_DISPLAY_NAME`（彻底阻断超长名与 `{{...}}` 富文本标记注入）；② 当 `displayName` 为空回退账号名且 `normalizedAccount.Length > 12` 时，自动生成形如 `道友_{shortHash}` 的合规 2~12 字初始道号（或同步将 `LoadTests`/`Server.Tests` 显式长测试名收敛至 12 字以内后全量统一执行 `DisplayNamePattern`）。
+- **用户裁定批注**：`[待决定]`

@@ -555,11 +555,13 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   const items = useGameStoreWhenVisible(hidden, state => state.items)
   const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
   const buildingCatalog = useGameStoreWhenVisible(hidden, state => state.buildings)
-  const queue = useGameStoreWhenVisible(hidden, state => state.queue.entries)
   const consciousness = useGameStoreWhenVisible(hidden, state => state.combat?.consciousnessLevel ?? 0)
   const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats?.realmLevel ?? 1)
   const travelSpeed = useMemo(() => calculateWorldTravelSpeed(realmLevel), [realmLevel])
-  const activeTravel = queue.find(entry => entry.executionKind === 'travel')
+  const activeTravel = useGameStoreWhenVisible(
+    hidden,
+    state => state.queue.entries.find(entry => entry.executionKind === 'travel'),
+  )
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(world.nodeId)
   const [travelModalOpen, setTravelModalOpen] = useState<boolean>(false)
   const loadout = useActionLoadout()

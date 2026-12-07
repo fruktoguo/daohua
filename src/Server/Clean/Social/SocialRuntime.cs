@@ -823,10 +823,8 @@ public sealed class SocialRuntime
                     return new SocialOutcome(SocialFailure.AlreadyInParty);
                 if (!TryBuildProfile(action.Party, PartyProfileRecord.Default, full: true, out var profile))
                     return new SocialOutcome(SocialFailure.InvalidPartyProfile);
-                // 自建队伍任队长；匹配登记与旧邀请随入队一并清除（创建路径无成员冲突）。
-                await _repository.TryClearPartySeekerAsync(playerId, cancellationToken);
-                await _repository.TryClearPartyInvitationAsync(playerId, cancellationToken);
-                var partyId = await _repository.CreatePartyAsync(playerId, profile, now, cancellationToken);
+                // 自建队伍任队长；匹配登记与旧邀请在 CreatePartyAsync 同事务内原子清理并做 ON CONFLICT 幂等保护。
+                _ = await _repository.CreatePartyAsync(playerId, profile, now, cancellationToken);
                 await NotifyAsync([playerId], playerId);
                 return SocialOutcome.Ok;
             }
@@ -835,6 +833,8 @@ public sealed class SocialRuntime
                 var targetId = ResolveTargetId(action);
                 if (targetId is null) return new SocialOutcome(SocialFailure.TargetNotFound);
                 if (targetId == playerId) return new SocialOutcome(SocialFailure.SelfTarget);
+                if (!await _repository.IsActiveHumanPlayerAsync(targetId.Value, cancellationToken))
+                    return new SocialOutcome(SocialFailure.TargetNotFound);
                 // 未组队时以默认档案自建队伍并任队长：好友列表的「邀请入队」不经大厅表单也可直达。
                 var partyId = await _repository.GetPartyIdAsync(playerId, cancellationToken)
                     ?? await _repository.CreatePartyAsync(playerId, PartyProfileRecord.Default, now, cancellationToken);
@@ -1054,29 +1054,15 @@ public sealed class SocialRuntime
             }
             case SocialActions.PartyLeave:
             {
-                var partyId = await _repository.GetPartyIdAsync(playerId, cancellationToken);
-                if (partyId is null) return new SocialOutcome(SocialFailure.NotInParty);
-                var party = await _repository.GetPartyAsync(partyId.Value, cancellationToken);
-                if (!await _repository.TryRemovePartyMemberAsync(playerId, cancellationToken))
+                var removal = await _repository.LeaveOrRemovePartyMemberAtomicAsync(playerId, cancellationToken);
+                if (!removal.Removed)
                     return new SocialOutcome(SocialFailure.NotInParty);
-                var affected = new List<Guid> { playerId };
-                if (party is not null)
-                {
-                    affected.AddRange(party.Members.Select(member => member.PlayerId));
-                    // 队长离开时把队长位交给剩余成员中最早加入者（members 已按加入时间排序）。
-                    if (party.LeaderId == playerId)
-                    {
-                        var next = party.Members.FirstOrDefault(member => member.PlayerId != playerId);
-                        if (next is not null)
-                            await _repository.TryTransferPartyLeaderAsync(partyId.Value, next.PlayerId, cancellationToken);
-                    }
-                }
-                await _repository.DeletePartyIfEmptyAsync(partyId.Value, cancellationToken);
+                var affected = new List<Guid>(1 + removal.RemainingMemberIds.Count) { playerId };
+                affected.AddRange(removal.RemainingMemberIds);
                 // 归属变化重置复活策略：离队者本人回到缺省，其余曾指名他的成员同样重置。
-                if (party is not null)
-                    await ResetRespawnPoliciesAsync(party.Members.Select(member => member.PlayerId), playerId, cancellationToken);
+                await ResetRespawnPoliciesAsync(affected, playerId, cancellationToken);
                 // 离队使活跃会话的冻结名册失效：先仲裁散场，再广播新旧成员。
-                await ArbitratePartySessionAsync(partyId.Value, "member-left", cancellationToken);
+                await ArbitratePartySessionAsync(removal.PartyId, "member-left", cancellationToken);
                 await NotifyAsync(affected, playerId);
                 return SocialOutcome.Ok;
             }
@@ -1666,7 +1652,7 @@ public sealed class SocialRuntime
         var name = baseline.Name;
         if (patch?.Name is { } rawName)
         {
-            name = rawName.Trim();
+            name = Utf8TextSanitizer.SanitizeSingleLine(rawName);
             if (name.Length > MaxPartyNameLength) return false;
         }
         else if (full) name = string.Empty;
@@ -2403,22 +2389,14 @@ public sealed class SocialRuntime
             {
                 using var gateLease = await _partyGates.AcquireAsync(partyId, cancellationToken);
                 var party = await _repository.GetPartyAsync(partyId, cancellationToken);
-                if (party is null) continue;
-                // 被逐出者是队长时移交最早剩余成员（与离队路径同规则）。
-                if (group.Any(item => item.PlayerId == party.LeaderId))
-                {
-                    var next = party.Members.FirstOrDefault(member => group.All(item => item.PlayerId != member.PlayerId));
-                    if (next is not null)
-                        await _repository.TryTransferPartyLeaderAsync(partyId, next.PlayerId, cancellationToken);
-                }
-                await _repository.DeletePartyIfEmptyAsync(partyId, cancellationToken);
+                var remainingIds = party?.Members.Select(member => member.PlayerId).ToArray() ?? [];
                 // 归属变化重置复活策略：逐人处理（被逐者本人回到缺省，其余曾指名他们的成员同样重置）。
                 foreach (var evictedMember in group)
                     await ResetRespawnPoliciesAsync(
-                        [.. party.Members.Select(member => member.PlayerId), evictedMember.PlayerId],
+                        [.. remainingIds, evictedMember.PlayerId],
                         evictedMember.PlayerId, cancellationToken);
-                await ArbitratePartySessionOwnedAsync(partyId, "member-offline-timeout", forceDissolve: false, cancellationToken);
-                await NotifyAsync([.. party.Members.Select(member => member.PlayerId), .. group.Select(item => item.PlayerId)]);
+                await ArbitratePartySessionOwnedAsync(partyId, "member-offline-timeout", forceDissolve: party is null, cancellationToken);
+                await NotifyAsync([.. remainingIds, .. group.Select(item => item.PlayerId)]);
                 _logger.LogInformation("48h 离线逐出完成：队伍 {PartyId} 移除 {Count} 人。", partyId, group.Count());
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

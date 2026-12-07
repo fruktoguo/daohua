@@ -137,7 +137,7 @@
   border-radius: 8px;
   background:
     linear-gradient(160deg, rgba(201, 180, 109, 0.06), transparent 50%),
-    linear-gradient(180deg, rgba(31, 29, 24, 0.94), rgba(22, 21, 18, 0.98));
+    var(--bg-raised);
   cursor: pointer;
   transition: border-color 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
   user-select: none;
@@ -266,7 +266,7 @@
   padding: 14px;
   border: 1px solid var(--gold-faint);
   border-radius: 8px;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--surface-card);
 }
 
 .shop-modal-item-showcase .item-tile {
@@ -309,9 +309,9 @@
   flex-direction: column;
   gap: 10px;
   padding: 12px;
-  border: 1px solid rgba(201, 180, 109, 0.15);
+  border: 1px solid var(--border-subtle);
   border-radius: 6px;
-  background: rgba(20, 19, 16, 0.6);
+  background: var(--surface-alt);
 }
 
 .shop-modal-row {
@@ -365,7 +365,7 @@
 .shop-modal-confirm-btn:hover:not(:disabled) {
   border-color: var(--gold-bright);
   background: linear-gradient(180deg, rgba(232, 214, 154, 0.32), rgba(201, 180, 109, 0.15));
-  color: #fff;
+  color: var(--text-bright);
   box-shadow: 0 0 10px rgba(201, 180, 109, 0.25);
 }
 

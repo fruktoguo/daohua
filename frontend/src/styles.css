@@ -10,16 +10,22 @@
   --bg: #151412;
   --bg-raised: #1d1c19;
   --panel: #1b1a17;
+  --surface-rgb: 27, 26, 23;
+  --gold-rgb: 201, 180, 109;
   --gold: #c9b46d;
   --gold-bright: #e8d69a;
   --gold-dim: #6e6038;
   --gold-faint: rgba(201, 180, 109, 0.16);
+  --gold-light: var(--gold-bright);
+  --gold-primary: var(--gold);
+  --accent-gold: var(--gold);
   --text: #e9e3d2;
   --text-bright: #ffffff;
   --text-dim: rgba(233, 227, 210, 0.56);
   --text-primary: var(--text);
   --text-main: var(--text);
   --text-muted: var(--text-dim);
+  --text-secondary: var(--text-dim);
   --text-normal: var(--text-bright);
   --text-sub: var(--text-dim);
   --muted: var(--text-dim);
@@ -28,8 +34,13 @@
   --surface-alt: rgba(255, 255, 255, 0.03);
   --surface-soft: rgba(255, 255, 255, 0.04);
   --surface-input: rgba(0, 0, 0, 0.24);
+  --surface-translucent: rgba(0, 0, 0, 0.18);
+  --bg-card: var(--surface-card);
+  --bg-panel: var(--bg-raised);
+  --panel-raised: var(--surface-soft);
   --border: rgba(201, 180, 109, 0.22);
   --border-subtle: rgba(201, 180, 109, 0.16);
+  --border-dim: var(--border-subtle);
   --border-color: var(--border);
   --border-gold: rgba(201, 180, 109, 0.36);
   --gold-deep: #9c8444;
@@ -37,10 +48,16 @@
   --scrollbar-thumb: rgba(201, 180, 109, 0.3);
   --scrollbar-thumb-hover: rgba(201, 180, 109, 0.5);
   --jade: #72a98c;
+  --jade-bright: #7fe0b0;
   --qi: #75a9ad;
   --purple: #c084fc;
+  --amber: #d6a45b;
+  --rose: #f87171;
+  --silver: #94a3b8;
+  --on-accent: #0d1217;
   --danger: #c8523f;
   --danger-bright: #ff6b6b;
+  --radius-sm: 4px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --sidebar-width: 250px;
   --font-weight-regular: 400;
@@ -74,8 +91,11 @@
 
   /* 常用字体族别名 */
   --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, SimSun, serif;
+  --font-display: var(--font-serif);
+  --font-ui: system-ui, -apple-system, sans-serif;
   --font-number: "JetBrains Mono", Consolas, monospace;
   --font-numeric: "JetBrains Mono", Consolas, monospace;
+  --font-mono: var(--font-number);
   --font-kaiti: "Kaiti SC", STKaiti, KaiTi, serif;
 }
 
@@ -3615,7 +3635,7 @@ input[type="checkbox"] {
   border-radius: 3px;
   border: 1px solid var(--gold-dim);
   background: rgba(10, 14, 18, 0.78);
-  color: #0d1217;
+  color: transparent;
   font-size: 10px;
   font-weight: bold;
   z-index: 2;
@@ -3624,6 +3644,7 @@ input[type="checkbox"] {
 .chat-picker-sticker-check.is-checked {
   border-color: var(--gold-bright);
   background: var(--gold-bright);
+  color: var(--on-accent);
 }
 
 .chat-picker-sticker-badge {

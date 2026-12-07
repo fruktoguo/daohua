@@ -85,7 +85,7 @@ public sealed class ChatRuntime
     /// <returns>处理结局。</returns>
     public async ValueTask<ChatSendOutcome> SendAsync(Guid senderId, string senderName, ChatSendDto request, int senderRealmLevel = 1, CancellationToken cancellationToken = default)
     {
-        var body = request.Body?.Trim() ?? string.Empty;
+        var body = Domain.Common.Utf8TextSanitizer.SanitizeMultiline(request.Body).Trim();
         if (body.Length == 0 || body.Length > MaxBodyLength) return new ChatSendOutcome(ChatSendStatus.InvalidBody);
         var quoteId = ParseId(request.QuoteMessageId);
         if (request.QuoteMessageId is not null && quoteId is null) return new ChatSendOutcome(ChatSendStatus.QuoteUnavailable);

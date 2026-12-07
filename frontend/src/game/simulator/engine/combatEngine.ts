@@ -1099,7 +1099,7 @@ function triggerHpDrain(context: CombatHitContext, points: number, derivedEvents
   if (rawHeal <= 0) return
   const wave = getActiveWave(context.encounter)
   if (wave) {
-    wave.recordHeal(context.attacker, context.attacker, rawHeal, CombatStatSources.HpDrain)
+    wave.recordHeal(context.attacker, context.attacker, rawHeal, CombatStatSources.HpDrain, -1, 'hpDrain')
     derivedEvents.push({
       atSeconds: context.atSeconds,
       attackerId: context.attacker.id,
@@ -1333,7 +1333,7 @@ function triggerFormationReactiveStrike(
           let heal: number
           if (wave) {
             heal = rawHeal
-            wave.recordHeal(ally, ally, rawHeal, 'item.xuesha-formation-disk')
+            wave.recordHeal(ally, ally, rawHeal, 'item.xuesha-formation-disk', -1, 'hpDrain')
           } else {
             heal = Math.min(ally.stats.maxHitpoints - ally.hitpoints, rawHeal)
             if (heal > 0) {
@@ -1835,39 +1835,43 @@ export function grantAbilityBuff(
   includeCasterSkillBonus = true,
 ): void {
   const wave = getActiveWave(encounter)
+  if (!wave && !target.isAlive) return
+  // 与后端 CombatActSystem.GrantBuff 严格对齐：在调用当刻（Phase 1 波初快照）立即求值成长乘区、层数与效果快照，
+  // 同刻波次仅经 wave.deferBuffOp 延迟最终层数合并写回与跨单位唤醒，确保同刻顺序无关。
+  const baseBuffId = abilityText(buff, 'buffId') ?? `ability-buff:${abilityId}`
+  const policy = abilityText(buff, 'stackPolicy') ?? 'capped'
+  const buffId = policy === 'perCaster' ? `${baseBuffId}:${caster.id}` : baseBuffId
+  const missingPerStack = abilityNumber(buff, 'missingHitpointsPerStack')
+  const spellStackPercent = abilityNumber(buff, 'spellAttackStackPercent')
+  const resistancePerStack = abilityNumber(buff, 'resistancePerStack')
+  const hasFixedBaseStacks = Object.prototype.hasOwnProperty.call(buff, 'baseStacks')
+  const hasStackDerivation = missingPerStack > 0 || spellStackPercent > 0 || resistancePerStack > 0 || hasFixedBaseStacks
+  const noLevelGrowth = abilityFlag(buff, 'noLevelGrowth')
+  const effectiveLevelGrowth = noLevelGrowth ? 1.0 : levelGrowth
+
+  const skillMult = includeCasterSkillBonus && !noLevelGrowth
+    ? percentMultiplier(caster.effectiveStats.skillBonusPoints, PercentCurveMode.Linear)
+    : 1.0
+  const growth = effectiveLevelGrowth * skillMult
+  const effectGrowth = hasStackDerivation ? 1.0 : effectiveLevelGrowth
+  const initialStacks = initialBuffStacks(buff, caster, target, growth)
+  const proposedExpiry = grantedAtSeconds + Math.max(0, abilityNumber(buff, 'durationSeconds'))
+
+  const grant: CombatBuffState = {
+    buffId,
+    expiresAtSeconds: proposedExpiry,
+    stacks: initialStacks,
+    name: abilityText(buff, 'name') ?? baseBuffId,
+    resetOnWave: buff.resetOnWave === true,
+    missingHitpointsPerStack: missingPerStack > 0 ? missingPerStack / growth : 0,
+    effects: parseBuffEffects(buff, effectGrowth),
+    statRatios: null,
+    sourceUnitId: caster.id,
+  }
+  const stackCap = Math.max(1, normalizeBuffStacks(abilityNumber(buff, 'maxStacks')))
+
   const apply = () => {
     if (!target.isAlive) return
-    const baseBuffId = abilityText(buff, 'buffId') ?? `ability-buff:${abilityId}`
-    const policy = abilityText(buff, 'stackPolicy') ?? 'capped'
-    const buffId = policy === 'perCaster' ? `${baseBuffId}:${caster.id}` : baseBuffId
-    const missingPerStack = abilityNumber(buff, 'missingHitpointsPerStack')
-    const spellStackPercent = abilityNumber(buff, 'spellAttackStackPercent')
-    const resistancePerStack = abilityNumber(buff, 'resistancePerStack')
-    const hasFixedBaseStacks = Object.prototype.hasOwnProperty.call(buff, 'baseStacks')
-    const hasStackDerivation = missingPerStack > 0 || spellStackPercent > 0 || resistancePerStack > 0 || hasFixedBaseStacks
-    const noLevelGrowth = abilityFlag(buff, 'noLevelGrowth')
-    const effectiveLevelGrowth = noLevelGrowth ? 1.0 : levelGrowth
-
-    const skillMult = includeCasterSkillBonus && !noLevelGrowth
-      ? percentMultiplier(caster.effectiveStats.skillBonusPoints, PercentCurveMode.Linear)
-      : 1.0
-    const growth = effectiveLevelGrowth * skillMult
-    const effectGrowth = hasStackDerivation ? 1.0 : effectiveLevelGrowth
-    const initialStacks = initialBuffStacks(buff, caster, target, growth)
-    const proposedExpiry = grantedAtSeconds + Math.max(0, abilityNumber(buff, 'durationSeconds'))
-
-    const grant: CombatBuffState = {
-      buffId,
-      expiresAtSeconds: proposedExpiry,
-      stacks: initialStacks,
-      name: abilityText(buff, 'name') ?? baseBuffId,
-      resetOnWave: buff.resetOnWave === true,
-      missingHitpointsPerStack: missingPerStack > 0 ? missingPerStack / growth : 0,
-      effects: parseBuffEffects(buff, effectGrowth),
-      statRatios: null,
-      sourceUnitId: caster.id,
-    }
-    const stackCap = Math.max(1, normalizeBuffStacks(abilityNumber(buff, 'maxStacks')))
     const existing = target.buffs.find((b) => b.buffId === buffId)
     let nextStacks = initialStacks
     if (existing) {
@@ -2491,8 +2495,9 @@ function resolvePending(
   side: bigint,
   events: CombatEvent[],
   waveCasting?: ReadonlyMap<CombatantState, number>,
+  preclearedPendingSkillIndex?: number,
 ): void {
-  const pending = unit.pendingSkillIndex
+  const pending = preclearedPendingSkillIndex ?? unit.pendingSkillIndex
   unit.pendingSkillIndex = -1
   if (pending >= 0 && pending < unit.skills.length) {
     const slot = unit.skills[pending]
@@ -3319,9 +3324,14 @@ function advanceCombatBoundary(
       acted = true
     } else if (dueUnits.length > 1) {
       const wave = new SimultaneousCombatWave(events.length)
+      const pendingSkills = new Array<number>(dueUnits.length)
       let waveCasting: Map<CombatantState, number> | undefined
-      for (const unit of dueUnits) {
-        if (unit.pendingSkillIndex >= 0) (waveCasting ??= new Map()).set(unit, unit.pendingSkillIndex)
+      for (let i = 0; i < dueUnits.length; i++) {
+        const unit = dueUnits[i]
+        const pending = unit.pendingSkillIndex
+        pendingSkills[i] = pending
+        if (pending >= 0) (waveCasting ??= new Map()).set(unit, pending)
+        unit.pendingSkillIndex = -1
       }
       encounter.activeWave = wave
       encounter.deferAliveCountNotifications = true
@@ -3339,7 +3349,7 @@ function advanceCombatBoundary(
             u.attackCount,
             SYMMETRIC_RESOLVE_TARGET_CHANNEL,
           )
-          resolvePending(encounter, u, allies, opponents, target, side, events, waveCasting)
+          resolvePending(encounter, u, allies, opponents, target, side, events, waveCasting, pendingSkills[i])
         }
       } finally {
         encounter.activeWave = null

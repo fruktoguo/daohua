@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { collectAccountSignals } from './accountSignals'
+import { useAvatarStore } from '../game/avatarStore'
 import { useGameStore } from '../game/gameStore'
 import { useMailStore } from '../game/mailStore'
 import { useCheckinStore } from '../game/checkinStore'
@@ -304,6 +305,7 @@ function activateSession(info: StoredAccountInfo | null): void {
   useForumStore.getState().reset()
   useZongmenStore.getState().reset()
   useSimulatorStore.getState().resetSession()
+  useAvatarStore.getState().reset(true)
   const market = useMarketStore.getState()
   market.setSelectedItemId(null)
   market.setActiveTab('browse')
@@ -435,5 +437,6 @@ export function resetAllLocalData(): void {
     } catch { /* 非关键显示缓存 */ }
   }
   activateSession(null)
+  useAvatarStore.getState().reset(true)
   useAccountStore.setState({ currentAccount: null, savedAccounts: [], sessionChecked: true, logoutState: 'idle' })
 }

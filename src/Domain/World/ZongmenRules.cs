@@ -23,6 +23,8 @@ public static class ZongmenRules
     /// <summary>名称按统一规范化口径裁决唯一性，避免宽窄字符和首尾空白绕过重名约束。</summary>
     public static string NormalizeName(string name)
     {
+        if (name is null || Utf8TextSanitizer.ContainsControlOrLoneSurrogate(name))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "宗门名称须为2至16字。");
         var normalized = name.Trim().Normalize(NormalizationForm.FormKC);
         var count = new StringInfo(normalized).LengthInTextElements;
         if (count is < 2 or > 16 || normalized.Any(char.IsControl))
@@ -33,6 +35,8 @@ public static class ZongmenRules
     /// <summary>所属前缀必须为单个汉字，不承担宗门全名的唯一标识职责。</summary>
     public static string NormalizePrefix(string prefix)
     {
+        if (prefix is null || Utf8TextSanitizer.ContainsControlOrLoneSurrogate(prefix))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "宗门前缀须为一个汉字。");
         var value = prefix.Trim().Normalize(NormalizationForm.FormKC);
         if (!Regex.IsMatch(value, @"\A[\p{IsCJKUnifiedIdeographs}]\z", RegexOptions.CultureInvariant))
             throw new DomainException(DomainErrorCode.InvalidArgument, "宗门前缀须为一个汉字。");

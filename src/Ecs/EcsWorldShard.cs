@@ -700,6 +700,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         var clockBefore = _clock.Current;
         var backups = new Dictionary<Guid, (PlayerAggregateState State, AssetBalance[] Assets, PlayerSectionKind[] Dirty, KeyValuePair<PlayerSectionKind, long>[] DirtyMarks, SimulationResult? PendingResult, SimulationEvent[]? PendingEvents)>();
         var executions = new Dictionary<Guid, EcsActionExecutionComponent>();
+        var aborted = false;
         try
         {
             var scenario = "batch";
@@ -791,6 +792,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             using (RuntimeInstrumentation.Measure("ecs.mailbox.post", scenario))
             await _fiber.PostAsync((_, _) =>
             {
+                if (aborted) return ValueTask.CompletedTask;
                 using var callbackMeasurement = RuntimeInstrumentation.MeasureCurrent("ecs.mailbox.callback");
                 _clock.Current = _clock.Target = target;
                 _clock.SkipWorldUpdate = executions.Count > 0;
@@ -798,6 +800,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 foreach (var (id, execution) in executions)
                 {
                     var result = EcsActionSession.Commit(execution);
+                    if (result is null) continue;
                     // 若调用方在单次命令内分段推进却尚未提取上一笔结果，则合并差量与事件，严禁覆盖丢失。
                     _simulationResults[id] = _simulationResults.TryGetValue(id, out var existing)
                         ? MergeSimulationResults(existing, result)
@@ -827,6 +830,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 using (RuntimeInstrumentation.Measure("ecs.mailbox.post", scenario))
                 await _fiber.PostAsync((_, _) =>
                 {
+                    if (aborted) return ValueTask.CompletedTask;
                     using var callbackMeasurement = RuntimeInstrumentation.MeasureCurrent("ecs.mailbox.callback");
                     _clock.Target = _clock.Current = at;
                     _clock.RequestTarget = target;
@@ -852,7 +856,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         }
         catch (Exception primaryException)
         {
-            foreach (var execution in executions.Values) execution.Detach();
+            aborted = true;
             List<Exception>? rollbackFailures = null;
             if (!_fiber.IsDisposed)
             {
@@ -889,10 +893,13 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                         }
                     }
                     _clock.Current = _clock.Target = clockBefore;
+                    _clock.SkipWorldUpdate = false;
+                    _clock.SkipWorldUpdateEntities = 0;
                     return ValueTask.CompletedTask;
                 }, CancellationToken.None).ConfigureAwait(false);
                 await _fiber.DrainMailboxAsync(CancellationToken.None).ConfigureAwait(false);
             }
+            foreach (var execution in executions.Values) execution.Detach();
             if (rollbackFailures is { Count: > 0 })
                 throw new AggregateException("模拟回滚恢复失败，玩家内存快照可能已损坏。",
                     new[] { primaryException }.Concat(rollbackFailures));
@@ -908,6 +915,8 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                     {
                         _clock.ActivePlayerId = null;
                         _clock.PreparationOnly = false;
+                        _clock.SkipWorldUpdate = false;
+                        _clock.SkipWorldUpdateEntities = 0;
                         return true;
                     }).ConfigureAwait(false);
             }
@@ -1429,7 +1438,10 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         }
         var state = new PlayerAggregateState(new PlayerId(identity.PlayerId), new AccountId(Guid.Parse(identity.AccountId)), identity.DisplayName, identity.CreatedAt, queue.LastAdvancedAt, identity.Presence, identity.OfflineSinceAt, identity.StateVersion, identity.GameDataFingerprint,
             new PlayerProgressionState(progression.RealmLevel, progression.Experience, progression.CompletedActions, progression.Progression.SimulationCarrySeconds, progression.Progression.NormalKills, progression.Progression.EliteKills, progression.Progression.BossKills, progression.Progression.TotalDefeats, progression.Progression.CultivationSeconds, progression.AgeSeconds, progression.Progression.Foundation, progression.Progression.CombatExperience, progression.Progression.LifetimeExperience, progression.Progression.TraitIds.Count > 0 ? progression.Progression.TraitIds.ToArray() : null, progression.Progression.DefeatedMonsterIds.Count > 0 ? progression.Progression.DefeatedMonsterIds.ToArray() : null, progression.Progression.UnlockedTraits.Count > 0 ? progression.Progression.UnlockedTraits.Values.ToArray() : null, progression.Progression.HeavenGate.RolledValues, progression.Progression.HeavenGate.ConfirmedValues, progression.Progression.HeavenGate.Entered, progression.Progression.HeavenGate.RerollCount, progression.Progression.StagedEnhancements.Count > 0 ? progression.Progression.StagedEnhancements.Values.Select(r => r.Clone()).ToArray() : null, progression.Progression.DuelWins, progression.Progression.DuelLosses, progression.Progression.Genji.Points, progression.Progression.Genji.Unlocked, progression.Progression.TiliValue, progression.Progression.TiliUpdatedAtUnixSeconds),
-            new PlayerWorldStateDocument(world.NodeId, world.X, world.Y, world.ExplorationSeed, world.World.EdgeId, world.World.EdgeProgress, world.World.NodeBuildings, world.World.NodeBuildingEffects, world.World.NodeBuildingNodeId, world.World.NodeBuildingUsages,
+            new PlayerWorldStateDocument(world.NodeId, world.X, world.Y, world.ExplorationSeed, world.World.EdgeId, world.World.EdgeProgress,
+                world.World.NodeBuildings.Count > 0 ? world.World.NodeBuildings.ToArray() : [],
+                world.World.NodeBuildingEffects, world.World.NodeBuildingNodeId,
+                world.World.NodeBuildingUsages.Count > 0 ? world.World.NodeBuildingUsages.ToArray() : [],
                 world.World.TeleportAnchors.Count > 0 ? world.World.TeleportAnchors.ToArray() : null,
                 world.World.MingshiTeleportCooldownUntilUnixSeconds),
             new PlayerCombatStateDocument(resources.Hitpoints, resources.MaxHitpoints, resources.Manapoints, resources.MaxManapoints, combat.AttackPower, combat.Defense, resources.Resources.RegenCarrySeconds) { Skills = combat.Combat.Skills, Buffs = combat.Combat.Buffs, TalismanCooldowns = combat.Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(combat.Combat.TalismanCooldowns, StringComparer.Ordinal) : null },

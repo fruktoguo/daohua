@@ -848,36 +848,7 @@ public sealed class GuideRuntime(
     /// 防止畸形输入在写入 PostgreSQL UTF-8 列时抛出 22021 编码异常。
     /// </summary>
     public static string SanitizeForumText(string? input)
-    {
-        if (string.IsNullOrEmpty(input)) return string.Empty;
-        var normalized = input.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-        var hasIllegal = false;
-        foreach (var ch in normalized)
-        {
-            if ((char.IsControl(ch) && ch is not ('\n' or '\t')) || char.IsSurrogate(ch))
-            {
-                hasIllegal = true;
-                break;
-            }
-        }
-        if (!hasIllegal) return normalized;
-
-        var sb = new System.Text.StringBuilder(normalized.Length);
-        for (var i = 0; i < normalized.Length; i++)
-        {
-            var ch = normalized[i];
-            if (char.IsHighSurrogate(ch) && i + 1 < normalized.Length && char.IsLowSurrogate(normalized[i + 1]))
-            {
-                sb.Append(ch);
-                sb.Append(normalized[++i]);
-                continue;
-            }
-            if (char.IsSurrogate(ch)) continue;
-            if (char.IsControl(ch) && ch is not ('\n' or '\t')) continue;
-            sb.Append(ch);
-        }
-        return sb.ToString();
-    }
+        => Domain.Common.Utf8TextSanitizer.SanitizeMultiline(input);
 
     private static string NormalizeLineEndings(string? input) => SanitizeForumText(input);
 }

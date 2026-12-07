@@ -97,6 +97,25 @@ public sealed class OnlinePresenceRegistry
         return PublishAsync(affected, playerId);
     }
 
+    /// <summary>更新玩家道号并通知同节点修士刷新社交状态；未在线为空操作。</summary>
+    /// <param name="playerId">玩家 ID。</param>
+    /// <param name="displayName">新的道号。</param>
+    /// <param name="cancellationToken">取消标记。</param>
+    public ValueTask UpdateDisplayNameAsync(Guid playerId, string displayName, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(displayName)) return ValueTask.CompletedTask;
+        var normalized = displayName.Trim();
+        List<Guid> affected;
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(playerId, out var previous)) return ValueTask.CompletedTask;
+            if (previous.DisplayName == normalized) return ValueTask.CompletedTask;
+            _entries[playerId] = previous with { DisplayName = normalized };
+            affected = previous.IsBot ? [] : CollectAffected(previous.NodeId, previous.NodeId);
+        }
+        return PublishAsync(affected);
+    }
+
     /// <summary>更新玩家形象并通知同节点修士刷新社交状态；未在线为空操作。</summary>
     /// <param name="playerId">玩家 ID。</param>
     /// <param name="avatar">新的形象标识。</param>

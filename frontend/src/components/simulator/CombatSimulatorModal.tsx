@@ -18,7 +18,7 @@ import {
   runSimulatorBatch,
   type SimulatorBridge,
 } from '../../game/simulator/simulatorBridge'
-import { fetchSimulatorEnvironment, fetchSimulatorProfile } from '../../network/apiClient'
+import { fetchSimulatorEnvironment, fetchSimulatorProfile, resolveApiErrorMessage } from '../../network/apiClient'
 import type {
   SimulatorDungeonCatalogEntryDto,
   SimulatorEnvironmentDto, SimulatorMode, SimulatorProfileDto,
@@ -33,6 +33,13 @@ import { SimulatorResults } from './SimulatorResults'
 import type { CombatAttributes } from '../../game/types'
 
 interface Props { open: boolean; onClose: () => void }
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof Error && err.name === 'AbortError') ||
+    (typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError')
+  )
+}
 
 const DURATION_PRESETS = [600, 1800, 3600, 7200, 21600, 86400]
 const DUNGEON_REPEAT_PRESETS = [1, 5, 10, 28, 56]
@@ -362,6 +369,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       }
       return exists ? prev.map(m => m.sourcePlayerId === profile.sourcePlayerId ? profile : m) : [profile, ...prev]
     })
+    setLoadError(null)
     setConfigDirty(v => v + 1)
   }, [playerId, nextImport, importOk, t])
 
@@ -377,6 +385,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       }
       return exists ? prev.map(m => m.sourcePlayerId === profile.sourcePlayerId ? profile : m) : [...prev, profile]
     })
+    setLoadError(null)
     setConfigDirty(v => v + 1)
   }, [playerId, nextImport, importOk, t])
 
@@ -385,6 +394,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     const env = await fetchSimulatorEnvironment(playerId, signal)
     if (!importOk('env', gen, seq)) return
     setEnvironment(env)
+    setLoadError(null)
     setConfigDirty(v => v + 1)
   }, [playerId, nextImport, importOk])
 
@@ -422,7 +432,8 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         if (alive(gen)) setInitialized(true)
       })
       .catch(err => {
-        if (alive(gen)) setLoadError(err instanceof Error ? err.message : String(err))
+        if (isAbortError(err)) return
+        if (alive(gen)) setLoadError(resolveApiErrorMessage(err, undefined, 'combat.simulator.importTeammateOffline', t))
       })
   }, [open, initialized])
 
@@ -1100,7 +1111,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                 {/* 导入与配置操作栏 */}
                 <div className="sim-editor-toolbar">
                   <button type="button" className="sim-btn sim-btn--primary" disabled={running}
-                    onClick={() => importSelf().catch(err => { if (err?.name !== 'AbortError') setError(String(err?.message ?? err)) })}>
+                    onClick={() => importSelf().catch(err => { if (!isAbortError(err)) setError(resolveApiErrorMessage(err, undefined, 'combat.simulator.importTeammateOffline', t)) })}>
                     {t('combat.simulator.importSelf')}{localeParens(name)}
                   </button>
                   {allyCandidates.length > 0 && (
@@ -1118,7 +1129,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                       <button type="button" className="sim-btn sim-btn--secondary"
                         disabled={running || members.length >= MAX_MEMBERS || !allyTarget}
                         onClick={() => {
-                          importAlly(allyTarget).catch(err => { if (err?.name !== 'AbortError') setError(String(err?.message ?? err)) })
+                          importAlly(allyTarget).catch(err => { if (!isAbortError(err)) setError(resolveApiErrorMessage(err, undefined, 'combat.simulator.importTeammateOffline', t)) })
                           setAllyTarget('')
                         }}>
                         {t('combat.simulator.importAlly')}
@@ -1127,7 +1138,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                   )}
                   <div className="wasm-sim-toolbar-right">
                     <button type="button" className="sim-btn sim-btn--secondary" disabled={running}
-                      onClick={() => refreshEnvironment().catch(err => { if (err?.name !== 'AbortError') setError(String(err?.message ?? err)) })}>
+                      onClick={() => refreshEnvironment().catch(err => { if (!isAbortError(err)) setError(resolveApiErrorMessage(err, undefined, 'combat.simulator.importTeammateOffline', t)) })}>
                       {t('combat.simulator.refreshEnv')}
                     </button>
                     <button type="button" className="sim-btn sim-btn--secondary" disabled={running}
@@ -1172,7 +1183,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                                     onClick={() => {
                                       close()
                                       importAlly(m.playerId).catch(err => {
-                                        if (err?.name !== 'AbortError') setError(String(err?.message ?? err))
+                                        if (!isAbortError(err)) setError(resolveApiErrorMessage(err, undefined, 'combat.simulator.importTeammateOffline', t))
                                       })
                                     }}
                                   />
@@ -1187,7 +1198,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                             onClick={() => {
                               close()
                               refreshEnvironment().catch(err => {
-                                if (err?.name !== 'AbortError') setError(String(err?.message ?? err))
+                                if (!isAbortError(err)) setError(resolveApiErrorMessage(err, undefined, 'combat.simulator.importTeammateOffline', t))
                               })
                             }}
                           />

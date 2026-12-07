@@ -284,6 +284,8 @@ public sealed class CombatSimulatorEndpointAuthTests
     {
         public readonly Dictionary<Guid, Guid> Parties = new();
         public readonly Dictionary<Guid, PartyRecord> PartyRecords = new();
+        public ValueTask<bool> IsActiveHumanPlayerAsync(Guid playerId, CancellationToken ct = default)
+            => ValueTask.FromResult(true);
         public ValueTask<Guid?> GetPartyIdAsync(Guid playerId, CancellationToken ct = default)
             => new(Parties.GetValueOrDefault(playerId));
         public ValueTask<PartyRecord?> GetPartyAsync(Guid partyId, CancellationToken ct = default)
@@ -335,6 +337,9 @@ public sealed class CombatSimulatorEndpointAuthTests
         public ValueTask<bool> TryKickPartyMemberAsync(Guid partyId, Guid playerId, CancellationToken ct = default)
             => throw new NotSupportedException();
         public ValueTask<bool> TryRemovePartyMemberAsync(Guid playerId, CancellationToken ct = default)
+            => throw new NotSupportedException();
+        public ValueTask<PartyMemberRemovalResult> LeaveOrRemovePartyMemberAtomicAsync(
+            Guid playerId, CancellationToken ct = default, DateTimeOffset? offlineCutoff = null)
             => throw new NotSupportedException();
         public ValueTask DeletePartyIfEmptyAsync(Guid partyId, CancellationToken ct = default)
             => throw new NotSupportedException();

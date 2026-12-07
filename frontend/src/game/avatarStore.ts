@@ -303,6 +303,8 @@ interface AvatarStore {
   isUnlocked: (avatarId?: PlayerAvatarId | string | null) => boolean
   /** 读取当前形象资源地址 */
   getAvatarSrc: () => string
+  /** 切号/登出/重置缓存时恢复默认形象与初始解锁清单 */
+  reset: (clearStorage?: boolean) => void
 }
 
 /** 形象选择的本地持久化键，命名与账号/语言等既有存储键风格一致。 */
@@ -358,6 +360,16 @@ export const useAvatarStore = create<AvatarStore>((set, get) => ({
     return get().unlockedAvatars.includes(norm)
   },
   getAvatarSrc: () => getPlayerAvatarSrc(get().avatarId),
+  reset: (clearStorage = false) => {
+    set({ avatarId: 'default', unlockedAvatars: DEFAULT_UNLOCKED_AVATARS })
+    if (clearStorage) {
+      try {
+        window.localStorage.removeItem(AVATAR_STORAGE_KEY)
+      } catch {
+        // ignore
+      }
+    }
+  },
 }))
 
 /**

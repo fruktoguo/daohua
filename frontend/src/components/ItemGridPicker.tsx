@@ -1,7 +1,8 @@
 import { type MouseEvent, type ReactNode, useLayoutEffect, useMemo, useRef } from 'react'
 import { formatNumber } from '../game/format'
 import { resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, type ItemMetadata } from '../game/ids'
-import { useGameStore } from '../game/gameStore'
+import { useDocumentVisible } from '../game/combatVfxStore'
+import { useGameStoreWhenVisible } from '../game/gameStore'
 import { useT, type TFunction } from '../i18n'
 import type { ActionDefinition, AutoUseBarType, CombatEquipmentDefinition, ItemDefinition, QueueEntry } from '../game/types'
 import { resolveSustainedDurationClock } from '../game/sustainedConsumables'
@@ -187,6 +188,7 @@ function SustainedDurationOverlay({
   action,
   activeEntry,
   bar,
+  hidden = false,
   itemDefinition,
   queuePaused,
   remainingDurationSeconds,
@@ -195,6 +197,7 @@ function SustainedDurationOverlay({
   action: ActionDefinition | null
   activeEntry?: QueueEntry | null
   bar: AutoUseBarType
+  hidden?: boolean
   itemDefinition?: ItemDefinition
   queuePaused: boolean
   remainingDurationSeconds: number
@@ -202,11 +205,17 @@ function SustainedDurationOverlay({
 }): React.JSX.Element {
   const overlayRef = useRef<HTMLSpanElement>(null)
   const textRef = useRef<HTMLSpanElement>(null)
-  const lastQueueSyncPerformanceTime = useGameStore(state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime)
+  const docVisible = useDocumentVisible()
+  const inactive = hidden || !docVisible
+  const lastQueueSyncPerformanceTime = useGameStoreWhenVisible(
+    inactive,
+    state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime,
+  )
 
   useLayoutEffect(() => {
     const overlay = overlayRef.current
     if (!overlay) return
+    if (inactive) return undefined
     const total = Math.max(1, totalDurationSeconds)
     const now = performance.now()
     const elapsedSinceSync = Math.max(0, (now - lastQueueSyncPerformanceTime) / 1000)
@@ -252,7 +261,13 @@ function SustainedDurationOverlay({
         const elapsed = progressAtStart + (performance.now() - now) / 1000
         const progress = clock.mode === 'action' ? Math.min(actionDuration, elapsed) : elapsed
         renderText(progress)
-        if (clock.mode === 'action' && progress >= actionDuration && interval !== undefined) window.clearInterval(interval)
+        if (
+          ((clock.mode === 'action' && progress >= actionDuration) || progress >= remainingDurationSeconds)
+          && interval !== undefined
+        ) {
+          window.clearInterval(interval)
+          interval = undefined
+        }
       }, 250)
     } else {
       renderText(progressAtStart)
@@ -270,6 +285,7 @@ function SustainedDurationOverlay({
     activeEntry?.status,
     action,
     bar,
+    inactive,
     lastQueueSyncPerformanceTime,
     itemDefinition,
     queuePaused,
@@ -304,6 +320,7 @@ export function ItemUseSlot({
   bar = 'enhancement',
   cooldownOverlay,
   conditionCount = 0,
+  hidden = false,
   ignoreQuantity = false,
   item,
   queuePaused = false,
@@ -318,6 +335,8 @@ export function ItemUseSlot({
   action?: ActionDefinition | null
   /** 自动使用槽所属物品栏域 */
   bar?: AutoUseBarType
+  /** 所属父页面是否处于保活隐藏态（隐藏态下跳过挂载持续倒计时遮罩） */
+  hidden?: boolean
   /** 队列暂停时持续消耗品时钟冻结 */
   queuePaused?: boolean
   /** 冷却动画或倒计时蒙层节点 */
@@ -388,11 +407,12 @@ export function ItemUseSlot({
             rarity={metadata.rarity}
           />
         </button>
-        {isContinuousActive && !cooldownOverlay && (
+        {!hidden && isContinuousActive && !cooldownOverlay && (
           <SustainedDurationOverlay
             action={action}
             activeEntry={activeEntry}
             bar={bar}
+            hidden={hidden}
             itemDefinition={item.definition}
             queuePaused={queuePaused}
             remainingDurationSeconds={remainingDurationSeconds}

@@ -524,16 +524,30 @@ public sealed class MailRuntime(
     /// <summary>向在线非机器人玩家单推最新邮件红点摘要。</summary>
     public async ValueTask PushSummaryAsync(Guid playerId, CancellationToken ct = default)
     {
-        if (sessions is null || !sessions.TryGet(playerId, out var session) || session.IsBot) return;
-        var summary = await GetSummaryAsync(playerId, knownIsBot: false, session.AccountCreatedAt, ct).ConfigureAwait(false);
-        PushSummaryToSession(playerId, summary);
+        if (sessions is null) return;
+        var playerSessions = sessions.SnapshotSessions(playerId);
+        var primary = playerSessions.FirstOrDefault(s => !s.IsBot);
+        if (primary is null) return;
+        var summary = await GetSummaryAsync(playerId, knownIsBot: false, primary.AccountCreatedAt, ct).ConfigureAwait(false);
+        PushSummaryToSessions(playerSessions, summary);
     }
 
-    private void PushSummaryToSession(Guid playerId, MailSummaryDto summary)
+    internal void PushSummaryToSession(Guid playerId, MailSummaryDto summary)
     {
-        if (sessions is null || !sessions.TryGet(playerId, out var session) || session.IsBot) return;
+        if (sessions is null) return;
+        PushSummaryToSessions(sessions.SnapshotSessions(playerId), summary);
+    }
+
+    private static void PushSummaryToSessions(IReadOnlyList<WebSocketSession> playerSessions, MailSummaryDto summary)
+    {
+        if (playerSessions.Count == 0) return;
         var bytes = (ReadOnlyMemory<byte>)JsonSerializer.SerializeToUtf8Bytes(summary, ProtocolJson.Options);
-        session.TrySendDroppableEnvelope(WireMessageType.MailSummary, Guid.NewGuid(), bytes);
+        foreach (var session in playerSessions)
+        {
+            if (session.IsBot) continue;
+            try { session.TrySendDroppableEnvelope(WireMessageType.MailSummary, Guid.NewGuid(), bytes); }
+            catch { /* 单会话通道异常或已关闭，忽略以防阻断其余共存标签页 */ }
+        }
     }
 
     private static (Guid? TargetPlayerId, string? TargetDisplayName) ParsePersonalTargetArguments(
@@ -569,7 +583,7 @@ public sealed class MailRuntime(
         return (title, body, sender, attachments, normalizedExpireDays);
     }
 
-    private (string Title, string Body, string SenderName, IReadOnlyList<MailAttachmentDto> Attachments, DateTimeOffset? ExpiresAt) ValidateContent(
+    internal (string Title, string Body, string SenderName, IReadOnlyList<MailAttachmentDto> Attachments, DateTimeOffset? ExpiresAt) ValidateContent(
         string? rawTitle,
         string? rawBody,
         string? rawSender,
@@ -579,15 +593,16 @@ public sealed class MailRuntime(
         out DateTimeOffset now)
     {
         now = DateTimeOffset.UtcNow;
-        var title = (rawTitle ?? string.Empty).Trim();
+        var title = Domain.Common.Utf8TextSanitizer.SanitizeSingleLine(rawTitle);
         if (title.Length == 0 || title.Length > MailRules.MaxTitleLength)
             throw new MailOperationException(MailOperationFailure.InvalidArgument, $"邮件标题长度必须在 1~{MailRules.MaxTitleLength} 字之间。");
 
-        var body = (rawBody ?? string.Empty).Trim();
+        var body = Domain.Common.Utf8TextSanitizer.SanitizeMultiline(rawBody).Trim();
         if (body.Length == 0 || body.Length > MailRules.MaxBodyLength)
             throw new MailOperationException(MailOperationFailure.InvalidArgument, $"邮件正文长度必须在 1~{MailRules.MaxBodyLength} 字之间。");
 
-        var sender = string.IsNullOrWhiteSpace(rawSender) ? MailRules.DefaultSenderName : rawSender.Trim();
+        var sanitizedSender = Domain.Common.Utf8TextSanitizer.SanitizeSingleLine(rawSender);
+        var sender = sanitizedSender.Length == 0 ? MailRules.DefaultSenderName : sanitizedSender;
         if (sender.Length > MailRules.MaxSenderLength)
             throw new MailOperationException(MailOperationFailure.InvalidArgument, $"发件署名长度不能超过 {MailRules.MaxSenderLength} 字。");
 
@@ -616,10 +631,14 @@ public sealed class MailRuntime(
                     || gameData.RawEquipments.ContainsKey(itemId);
                 if (!knownAsset)
                     throw new MailOperationException(MailOperationFailure.InvalidArgument, $"附件物品不存在于当前配表：{itemId}");
-                if (!double.IsFinite(entry.Quantity) || entry.Quantity <= 0 || entry.Quantity > 1_000_000_000d)
-                    throw new MailOperationException(MailOperationFailure.InvalidArgument, $"附件 {itemId} 数量必须是大于 0 的有限数值。");
+                if (!double.IsFinite(entry.Quantity) || entry.Quantity <= 0 || entry.Quantity > 1_000_000_000d
+                    || entry.Quantity != Math.Truncate(entry.Quantity))
+                    throw new MailOperationException(MailOperationFailure.InvalidArgument, $"附件 {itemId} 数量必须是 1~1000000000 的正整数。");
 
-                merged[itemId] = merged.GetValueOrDefault(itemId) + entry.Quantity;
+                var nextTotal = merged.GetValueOrDefault(itemId) + entry.Quantity;
+                if (!double.IsFinite(nextTotal) || nextTotal > 1_000_000_000d)
+                    throw new MailOperationException(MailOperationFailure.InvalidArgument, $"附件 {itemId} 累计数量不能超过 1000000000。");
+                merged[itemId] = nextTotal;
                 if (merged.Count > MailRules.MaxAttachmentsPerMail)
                     throw new MailOperationException(MailOperationFailure.InvalidArgument, $"单封邮件最多附带 {MailRules.MaxAttachmentsPerMail} 种附件。");
             }

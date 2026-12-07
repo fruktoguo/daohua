@@ -176,16 +176,21 @@ public sealed class PostgresAccountRepository(
     {
         var normalizedAccount = NormalizeAccount(account);
         var normalizedName = NormalizeDisplayName(displayName, normalizedAccount);
-        if (!AccountPattern.IsMatch(normalizedAccount))
+        if (Domain.Common.Utf8TextSanitizer.ContainsControlOrLoneSurrogate(account)
+            || !AccountPattern.IsMatch(normalizedAccount))
             return FailureRegistration("INVALID_ACCOUNT", "账号须为 3-32 位字母、数字或下划线。");
-        if (string.IsNullOrEmpty(password) || password.Length is < MinPasswordLength or > MaxPasswordLength)
+        if (string.IsNullOrEmpty(password) || password.Length is < MinPasswordLength or > MaxPasswordLength
+            || Domain.Common.Utf8TextSanitizer.ContainsControlOrLoneSurrogate(password))
             return FailureRegistration("INVALID_PASSWORD", $"密码长度须在 {MinPasswordLength}-{MaxPasswordLength} 个字符之间。");
-        if (normalizedName.Length is < 1 or > 64)
+        if (normalizedName.Length is < 1 or > 64
+            || Domain.Common.Utf8TextSanitizer.ContainsControlOrLoneSurrogate(normalizedName))
             return FailureRegistration("INVALID_DISPLAY_NAME", "角色名长度无效。");
         // 邀请码统一大写裁剪；空白视为未填写。不在词表/长度内的输入必然查无此行，统一走 INVALID_INVITATION_CODE。
         var normalizedInvitation = string.IsNullOrWhiteSpace(invitationCode)
             ? null
             : invitationCode.Trim().ToUpperInvariant();
+        if (normalizedInvitation is not null && Domain.Common.Utf8TextSanitizer.ContainsControlOrLoneSurrogate(normalizedInvitation))
+            return FailureRegistration("INVALID_INVITATION_CODE", "邀请码无效。");
 
         var accountId = Guid.NewGuid();
         var playerId = Guid.NewGuid();
@@ -356,12 +361,13 @@ public sealed class PostgresAccountRepository(
         byte[] hash, salt;
         int iterations;
         short status;
+        short playerStatus;
         string name;
         long playerSeq;
         await using (var credentialsConnection = await dataSource.OpenConnectionAsync(cancellationToken))
         await using (var command = new NpgsqlCommand("""
             SELECT a.account_id, a.password_hash, a.password_salt, a.password_iterations,
-                   p.player_id, a.status, p.display_name, p.player_seq
+                   p.player_id, a.status, p.display_name, p.player_seq, p.status
             FROM identity.accounts a
             JOIN identity.players p ON p.account_id = a.account_id
             WHERE a.login_normalized = $1
@@ -379,9 +385,10 @@ public sealed class PostgresAccountRepository(
             status = reader.GetInt16(5);
             name = reader.GetString(6);
             playerSeq = reader.GetInt64(7);
+            playerStatus = reader.GetInt16(8);
         }
         var candidate = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA512, hash.Length);
-        if (status != 1 || !CryptographicOperations.FixedTimeEquals(candidate, hash))
+        if (status != 1 || playerStatus != 1 || !CryptographicOperations.FixedTimeEquals(candidate, hash))
             return FailureLogin("INVALID_CREDENTIALS", "账号或密码错误。");
 
         var riskPolicy = policySnapshot ?? riskPolicyRegistry.Current;
@@ -662,6 +669,8 @@ public sealed class PostgresAccountRepository(
             return FailureLogin("INVALID_OPENID", "TapTap OpenID 不能为空。");
 
         var cleanOpenId = openId.Trim();
+        if (Domain.Common.Utf8TextSanitizer.ContainsControlOrLoneSurrogate(cleanOpenId))
+            return FailureLogin("INVALID_OPENID", "TapTap OpenID 格式无效。");
         var now = DateTimeOffset.UtcNow;
         var riskPolicy = policySnapshot ?? riskPolicyRegistry.Current;
         var riskHashes = riskHasher.Hash(riskSignals, riskPolicy);
@@ -684,8 +693,9 @@ public sealed class PostgresAccountRepository(
         var hash = Rfc2898DeriveBytes.Pbkdf2(autoPassword, salt, Pbkdf2Iterations, HashAlgorithmName.SHA512, 64);
 
         // 名字清洗：TapTap 昵称若合法且在 2~16 字内，尝试使用；否则回退道号
-        var targetName = !string.IsNullOrWhiteSpace(tapName) && tapName.Trim().Length is >= 2 and <= 16
-            ? tapName.Trim()
+        var sanitizedTapName = Domain.Common.Utf8TextSanitizer.SanitizeSingleLine(tapName);
+        var targetName = sanitizedTapName.Length is >= 2 and <= 16
+            ? sanitizedTapName
             : $"道友_{Random.Shared.Next(1000, 9999)}";
 
         await using var createTx = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);

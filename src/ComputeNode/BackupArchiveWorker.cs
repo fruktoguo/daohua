@@ -19,7 +19,7 @@ public sealed class BackupArchiveState
     public DateTimeOffset? LastSyncCompletedAt { get; internal set; }
     /// <summary>最近一轮同步中通过 SHA-256 校验的归档文件总数。</summary>
     public int VerifiedCount { get; internal set; }
-    /// <summary>累计同步失败次数。</summary>
+    /// <summary>连续同步失败次数。</summary>
     public int FailedCount { get; internal set; }
     /// <summary>最近一次同步失败的错误摘要；最近一轮成功时清空为 null。</summary>
     public string? LastError { get; internal set; }
@@ -160,7 +160,7 @@ public sealed class BackupArchiveWorker : BackgroundService
         catch (Exception ex)
         {
             _state.VerifiedCount = verified;
-            _state.FailedCount = 1;
+            _state.FailedCount = Math.Min(int.MaxValue - 1, _state.FailedCount) + 1;
             // /healthz 不返回请求 URI、本地路径或未过滤的内部异常。
             _state.LastError = ex is HttpRequestException { StatusCode: { } status }
                 ? $"源备份请求失败: HTTP {(int)status}" : "备份目录、下载、校验或新鲜度检查失败";

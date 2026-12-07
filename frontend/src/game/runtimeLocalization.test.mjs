@@ -279,23 +279,46 @@ test('第22轮前端静态契约：MingshiModal/ForumPostEditorModal 订阅降�
   assert.ok(editorSrc.includes('AbortError'), 'ForumPostEditorModal 上传必须忽略 AbortError')
   assert.ok(editorSrc.includes('IMAGE_TOO_LARGE'), 'ForumPostEditorModal 上传必须本地化 IMAGE_TOO_LARGE')
 
-  // 扫描全仓所有 CSS 文件中的无 fallback var(--foo)，除 4 个行内 JSX 动态样式变量外必须全部有定义
+  // 扫描全仓所有 CSS 文件中的无 fallback var(--foo) 与带 fallback var(--foo, ...)：
+  // 除局部 JSX 行内/WAAPI 动态样式变量白名单外，全部自定义属性必须在全站 CSS 中有定义，阻断暗色兜底值在浅色主题下隐形穿透
   const walkCss = dir =>
     fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
       e.isDirectory() ? walkCss(path.join(dir, e.name)) : e.name.endsWith('.css') ? [path.join(dir, e.name)] : [],
     )
   const cssFiles = walkCss(path.join(root, 'frontend/src'))
-  const definedVars = new Set(['--count', '--hand-zone', '--i', '--realm-accent'])
-  const noFallbackRefs = []
+  const definedVars = new Set([
+    '--arena-scale',
+    '--condition-enter-y',
+    '--cooldown-ratio',
+    '--corpse-fade-ms',
+    '--count',
+    '--dg-accent',
+    '--dg-bg',
+    '--from-x',
+    '--from-y',
+    '--hand-zone',
+    '--i',
+    '--item-accent',
+    '--item-glow',
+    '--item-slot-size',
+    '--item-surface',
+    '--item-tile-size',
+    '--mobile-nav-offset',
+    '--particle-color',
+    '--realm-accent',
+    '--ring-phase',
+    '--taiji-spin',
+  ])
+  const allVarRefs = []
   for (const file of cssFiles) {
     const clean = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     for (const m of clean.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)) definedVars.add(m[1])
-    for (const m of clean.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)\s*\)/g)) {
-      noFallbackRefs.push({ token: m[1], file: path.relative(root, file) })
+    for (const m of clean.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)\s*(?:,|\))/g)) {
+      allVarRefs.push({ token: m[1], file: path.relative(root, file) })
     }
   }
-  const missing = noFallbackRefs.filter(r => !definedVars.has(r.token))
-  assert.deepEqual(missing, [], `发现未定义的无 fallback CSS 自定义属性: ${JSON.stringify(missing)}`)
+  const missing = allVarRefs.filter(r => !definedVars.has(r.token))
+  assert.deepEqual(missing, [], `发现未定义的 CSS 自定义属性（含带 fallback 引用）: ${JSON.stringify(missing)}`)
 
   // 第 23 轮静态契约：GuidePage 门控订阅、InsightPage 退天门子页签自愈、CodexPage 常驻特质总收集度与浅色主题对比度
   const guideSrc = fs.readFileSync(path.join(root, 'frontend/src/components/GuidePage.tsx'), 'utf8')
@@ -321,4 +344,50 @@ test('第22轮前端静态契约：MingshiModal/ForumPostEditorModal 订阅降�
   const themeSrc = fs.readFileSync(path.join(root, 'frontend/src/styles/theme.css'), 'utf8')
   assert.ok(themeSrc.includes('--text-muted: var(--text-dim)'), '浅色主题必须定义 --text-muted 高对比度映射')
   assert.ok(themeSrc.includes(':root[data-theme="light"] .guide-price-tag.is-free'), '浅色主题必须覆盖 .guide-price-tag 对比度')
+
+  // 第 24 轮静态与行为契约：保活定时器自停、大面板订阅降噪、切号道貌/兑换码隔离、模拟器错误本地化与隐身/阵盘副卡
+  const appSrc = fs.readFileSync(path.join(root, 'frontend/src/App.tsx'), 'utf8')
+  assert.ok(appSrc.includes('if (!active || !documentVisible) return undefined'), 'TiliBadge 必须结合页面可见性暂停定时器')
+  assert.ok(appSrc.includes('window.clearInterval(timer)'), 'TiliBadge 满体力后必须在 syncNow 内自停定时器')
+  assert.ok(appSrc.includes('hidden={hidden}'), 'AutoUseSlotGroup 必须向 ItemUseSlot 透传 hidden')
+  assert.ok(appSrc.includes('buildCombatAbilityLevelsKey'), 'CombatLoadoutPanel 必须订阅稳定等级签名串而非整块 state.combat')
+  assert.ok(!/useGameStoreWhenVisible\(\s*hidden\s*,\s*state\s*=>\s*state\.combat\s*\)/.test(appSrc), 'CombatLoadoutPanel 严禁整块订阅 state.combat')
+
+  const pickerSrc = fs.readFileSync(path.join(root, 'frontend/src/components/ItemGridPicker.tsx'), 'utf8')
+  assert.ok(pickerSrc.includes('!hidden && isContinuousActive && !cooldownOverlay'), 'ItemUseSlot 在 hidden 保活态下必须跳过挂载 SustainedDurationOverlay')
+  assert.ok(pickerSrc.includes('progress >= remainingDurationSeconds'), 'SustainedDurationOverlay 必须在战斗阵盘倒计时归零后清除 250ms 定时器')
+
+  const worldMapSrc = fs.readFileSync(path.join(root, 'frontend/src/components/WorldMapPanel.tsx'), 'utf8')
+  assert.ok(!/useGameStoreWhenVisible\(\s*hidden\s*,\s*state\s*=>\s*state\.queue\.entries\s*\)/.test(worldMapSrc), 'WorldMapPanel 严禁直接订阅高频重建的 state.queue.entries 数组')
+  assert.ok(worldMapSrc.includes("state.queue.entries.find(entry => entry.executionKind === 'travel')"), 'WorldMapPanel 必须精确收敛订阅 travel 行动条目')
+
+  const abilitiesSrc = fs.readFileSync(path.join(root, 'frontend/src/components/AbilitiesPanel.tsx'), 'utf8')
+  assert.ok(abilitiesSrc.includes('buildAbilityLevelsKey'), 'AbilitiesPanel 主网格必须改订稳定等级签名串')
+  assert.ok(abilitiesSrc.includes('hoveredAbilityId'), 'AbilitiesPanel 悬浮副卡实时熟练度必须按 hoveredAbilityId 单键订阅')
+  assert.ok(!/useGameStore\(\s*state\s*=>\s*state\.combat\?\.abilityExperiences\s*\)/.test(abilitiesSrc), 'AbilitiesPanel 严禁顶层无条件直订 abilityExperiences')
+
+  const avatarStoreSrc = fs.readFileSync(path.join(root, 'frontend/src/game/avatarStore.ts'), 'utf8')
+  const accountSrc = fs.readFileSync(path.join(root, 'frontend/src/network/account.ts'), 'utf8')
+  const settingsSrc = fs.readFileSync(path.join(root, 'frontend/src/components/SettingsPage.tsx'), 'utf8')
+  assert.ok(avatarStoreSrc.includes('reset: (clearStorage = false)'), 'useAvatarStore 必须提供 reset(clearStorage) 方法')
+  assert.ok(accountSrc.includes('useAvatarStore.getState().reset(true)'), 'activateSession 与 resetAllLocalData 必须重置 useAvatarStore')
+  assert.ok(settingsSrc.includes("setRedeemInput('')") && settingsSrc.includes('sessionGen === getSessionGeneration()'), 'SettingsPage 切号必须清空兑换码并在 finally 守卫 sessionGen')
+
+  const zongmenCss = fs.readFileSync(path.join(root, 'frontend/src/styles/zongmen.css'), 'utf8')
+  for (const deadToken of ['--text-color', '--color-gold', '--color-jade', '--color-danger', '--bg-surface-sunken']) {
+    assert.ok(!zongmenCss.includes(deadToken), `zongmen.css 不得残留未定义暗色兜底令牌 ${deadToken}`)
+  }
+  assert.ok(themeSrc.includes(':root[data-theme="light"] .shop-item-slot'), '浅色主题必须覆盖仙坊商品格背景对比度')
+  assert.ok(themeSrc.includes(':root[data-theme="light"] .chat-picker-sticker-check.is-checked'), '浅色主题必须覆盖表情包已勾选框对比度')
+
+  const simModalSrc = fs.readFileSync(path.join(root, 'frontend/src/components/simulator/CombatSimulatorModal.tsx'), 'utf8')
+  const resolveErrCount = (simModalSrc.match(/resolveApiErrorMessage\(err,\s*undefined,\s*'combat\.simulator\.importTeammateOffline',\s*t\)/g) ?? []).length
+  assert.equal(resolveErrCount, 6, `CombatSimulatorModal 全部 6 处 REST catch 必须接入 resolveApiErrorMessage，实际=${resolveErrCount}`)
+  assert.ok(simModalSrc.includes('if (isAbortError(err)) return'), 'CombatSimulatorModal 首开 Promise.all 必须过滤 AbortError')
+
+  const itemDisplaySrc = fs.readFileSync(path.join(root, 'frontend/src/components/ItemDisplay.tsx'), 'utf8')
+  const entityRefSrc = fs.readFileSync(path.join(root, 'frontend/src/components/EntityReference.tsx'), 'utf8')
+  assert.ok(itemDisplaySrc.includes("effect.channel !== 'threatPoints'"), 'ItemDisplay 判定 isDebuff 必须豁免负向仇恨增益（隐身）')
+  assert.ok(itemDisplaySrc.includes('definition.durationSeconds'), 'ItemDisplay 消耗品状态副卡必须回退物品级持续时间（阵盘 300s）')
+  assert.ok(entityRefSrc.includes('item.durationSeconds'), 'EntityReference 阵盘状态预览必须回退 item.durationSeconds（300s）')
 })

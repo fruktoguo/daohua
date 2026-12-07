@@ -16,16 +16,33 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
     /// <summary>按道号归一化精确查找玩家。</summary>
     public async ValueTask<Guid?> FindPlayerByNameAsync(string displayName, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(displayName)) return null;
+        var sanitized = Utf8TextSanitizer.SanitizeSingleLine(displayName);
+        if (sanitized.Length == 0) return null;
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
-            SELECT player_id
-            FROM identity.players
-            WHERE display_name_normalized = $1 AND status = 1
+            SELECT p.player_id
+            FROM identity.players p
+            JOIN identity.accounts a ON a.account_id = p.account_id
+            WHERE p.display_name_normalized = $1 AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
             """, connection);
-        command.Parameters.Add(new NpgsqlParameter { Value = PostgresAccountRepository.NormalizeNameForLookup(displayName) });
+        command.Parameters.Add(new NpgsqlParameter { Value = PostgresAccountRepository.NormalizeNameForLookup(sanitized) });
         var value = await command.ExecuteScalarAsync(cancellationToken);
         return value is Guid playerId ? playerId : null;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> IsActiveHumanPlayerAsync(Guid playerId, CancellationToken cancellationToken = default)
+    {
+        if (playerId == Guid.Empty) return false;
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("""
+            SELECT 1
+            FROM identity.players p
+            JOIN identity.accounts a ON a.account_id = p.account_id
+            WHERE p.player_id = $1 AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
+            """, connection);
+        command.Parameters.Add(new NpgsqlParameter { Value = playerId });
+        return await command.ExecuteScalarAsync(cancellationToken) is not null;
     }
 
     /// <summary>读取玩家道号。</summary>
@@ -478,6 +495,7 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
     public async ValueTask<Guid> CreatePartyAsync(Guid leaderId, PartyProfileRecord profile, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         var partyId = Guid.NewGuid();
+        var safeName = Utf8TextSanitizer.SanitizeSingleLine(profile.Name);
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using (var party = new NpgsqlCommand("""
@@ -487,7 +505,7 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
         {
             party.Parameters.Add(new NpgsqlParameter { Value = partyId });
             party.Parameters.Add(new NpgsqlParameter { Value = leaderId });
-            party.Parameters.Add(new NpgsqlParameter { Value = profile.Name });
+            party.Parameters.Add(new NpgsqlParameter { Value = safeName });
             party.Parameters.Add(new NpgsqlParameter { Value = profile.ActivityKind });
             party.Parameters.Add(new NpgsqlParameter { Value = profile.NodeId });
             party.Parameters.Add(new NpgsqlParameter { Value = profile.MinValuation });
@@ -500,13 +518,33 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
             party.Parameters.Add(new NpgsqlParameter { Value = now });
             await party.ExecuteNonQueryAsync(cancellationToken);
         }
+        int insertedMember;
         await using (var member = new NpgsqlCommand(
-            "INSERT INTO social.party_members(player_id, party_id, joined_at) VALUES ($1, $2, $3)", connection, transaction))
+            "INSERT INTO social.party_members(player_id, party_id, joined_at) VALUES ($1, $2, $3) ON CONFLICT (player_id) DO NOTHING", connection, transaction))
         {
             member.Parameters.Add(new NpgsqlParameter { Value = leaderId });
             member.Parameters.Add(new NpgsqlParameter { Value = partyId });
             member.Parameters.Add(new NpgsqlParameter { Value = now });
-            await member.ExecuteNonQueryAsync(cancellationToken);
+            insertedMember = await member.ExecuteNonQueryAsync(cancellationToken);
+        }
+        if (insertedMember == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            if (await GetPartyIdAsync(leaderId, cancellationToken) is { } existingPartyId)
+                return existingPartyId;
+            throw new InvalidOperationException($"并发建队冲突且未查到既有队伍：playerId={leaderId:D}");
+        }
+        await using (var clearSeeker = new NpgsqlCommand(
+            "DELETE FROM social.party_seekers WHERE player_id = $1", connection, transaction))
+        {
+            clearSeeker.Parameters.Add(new NpgsqlParameter { Value = leaderId });
+            await clearSeeker.ExecuteNonQueryAsync(cancellationToken);
+        }
+        await using (var clearInvitation = new NpgsqlCommand(
+            "DELETE FROM social.party_invitations WHERE invitee_id = $1", connection, transaction))
+        {
+            clearInvitation.Parameters.Add(new NpgsqlParameter { Value = leaderId });
+            await clearInvitation.ExecuteNonQueryAsync(cancellationToken);
         }
         await transaction.CommitAsync(cancellationToken);
         return partyId;
@@ -515,6 +553,7 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
     /// <summary>整体覆盖队伍档案；队伍不存在返回 false。</summary>
     public async ValueTask<bool> TryUpdatePartyProfileAsync(Guid partyId, PartyProfileRecord profile, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
+        var safeName = Utf8TextSanitizer.SanitizeSingleLine(profile.Name);
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
             UPDATE social.parties
@@ -523,7 +562,7 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
             WHERE party_id = $1
             """, connection);
         command.Parameters.Add(new NpgsqlParameter { Value = partyId });
-        command.Parameters.Add(new NpgsqlParameter { Value = profile.Name });
+        command.Parameters.Add(new NpgsqlParameter { Value = safeName });
         command.Parameters.Add(new NpgsqlParameter { Value = profile.ActivityKind });
         command.Parameters.Add(new NpgsqlParameter { Value = profile.NodeId });
         command.Parameters.Add(new NpgsqlParameter { Value = profile.MinValuation });
@@ -1061,6 +1100,14 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
     /// <summary>移除玩家队伍成员行。</summary>
     public async ValueTask<bool> TryRemovePartyMemberAsync(Guid playerId, CancellationToken cancellationToken = default)
     {
+        var outcome = await LeaveOrRemovePartyMemberAtomicAsync(playerId, cancellationToken);
+        return outcome.Removed;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<PartyMemberRemovalResult> LeaveOrRemovePartyMemberAtomicAsync(
+        Guid playerId, CancellationToken cancellationToken = default, DateTimeOffset? offlineCutoff = null)
+    {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         Guid partyId;
@@ -1070,26 +1117,94 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
             if (await member.ExecuteScalarAsync(cancellationToken) is not Guid id)
             {
                 await transaction.RollbackAsync(cancellationToken);
-                return false;
+                return new PartyMemberRemovalResult(false, Guid.Empty, [], false, null);
             }
             partyId = id;
         }
-        await using (var gate = new NpgsqlCommand("SELECT party_id FROM social.parties WHERE party_id = $1 FOR UPDATE", connection, transaction))
+        Guid leaderId;
+        await using (var gate = new NpgsqlCommand("SELECT leader_id FROM social.parties WHERE party_id = $1 FOR UPDATE", connection, transaction))
         {
             gate.Parameters.AddWithValue(partyId);
-            if (await gate.ExecuteScalarAsync(cancellationToken) is null)
+            if (await gate.ExecuteScalarAsync(cancellationToken) is not Guid currentLeader)
             {
                 await transaction.RollbackAsync(cancellationToken);
-                return false;
+                return new PartyMemberRemovalResult(false, Guid.Empty, [], false, null);
             }
+            leaderId = currentLeader;
         }
-        await using var command = new NpgsqlCommand(
-            "DELETE FROM social.party_members WHERE player_id = $1 AND party_id = $2", connection, transaction);
-        command.Parameters.AddWithValue(playerId);
-        command.Parameters.AddWithValue(partyId);
-        var deleted = await command.ExecuteNonQueryAsync(cancellationToken) > 0;
+        int deleted;
+        if (offlineCutoff is { } cutoff)
+        {
+            await using var command = new NpgsqlCommand("""
+                DELETE FROM social.party_members m
+                USING game.player_projection p
+                WHERE m.player_id = $1
+                  AND m.party_id = $2
+                  AND p.player_id = m.player_id
+                  AND p.offline_since < CASE
+                        WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since
+                            THEN $3 - interval '24 hours'
+                        ELSE $3
+                      END
+                  AND p.presence <> 'online'
+                """, connection, transaction);
+            command.Parameters.AddWithValue(playerId);
+            command.Parameters.AddWithValue(partyId);
+            command.Parameters.AddWithValue(cutoff);
+            deleted = await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        else
+        {
+            await using var command = new NpgsqlCommand(
+                "DELETE FROM social.party_members WHERE player_id = $1 AND party_id = $2", connection, transaction);
+            command.Parameters.AddWithValue(playerId);
+            command.Parameters.AddWithValue(partyId);
+            deleted = await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        if (deleted == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new PartyMemberRemovalResult(false, partyId, [], false, null);
+        }
+
+        var remaining = new List<Guid>();
+        await using (var remCmd = new NpgsqlCommand("""
+            SELECT player_id
+            FROM social.party_members
+            WHERE party_id = $1
+            ORDER BY joined_at ASC, player_id ASC
+            FOR UPDATE
+            """, connection, transaction))
+        {
+            remCmd.Parameters.AddWithValue(partyId);
+            await using var reader = await remCmd.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+                remaining.Add(reader.GetGuid(0));
+        }
+
+        if (remaining.Count == 0)
+        {
+            await using var deleteParty = new NpgsqlCommand(
+                "DELETE FROM social.parties WHERE party_id = $1", connection, transaction);
+            deleteParty.Parameters.AddWithValue(partyId);
+            await deleteParty.ExecuteNonQueryAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new PartyMemberRemovalResult(true, partyId, [], true, null);
+        }
+
+        var nextLeaderId = leaderId;
+        if (!remaining.Contains(leaderId))
+        {
+            nextLeaderId = remaining[0];
+            await using var transfer = new NpgsqlCommand(
+                "UPDATE social.parties SET leader_id = $2, updated_at = now() WHERE party_id = $1", connection, transaction);
+            transfer.Parameters.AddWithValue(partyId);
+            transfer.Parameters.AddWithValue(nextLeaderId);
+            await transfer.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         await transaction.CommitAsync(cancellationToken);
-        return deleted;
+        return new PartyMemberRemovalResult(true, partyId, remaining, false, nextLeaderId);
     }
 
     /// <summary>列出公开队伍（含成员与道号）；目标类型/地图为空串表示不限；按创建时间倒序。</summary>
@@ -1098,12 +1213,13 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         var parties = new List<(PartyRecord Seed, List<PartyMemberRecord> Members)>();
         await using (var command = new NpgsqlCommand("""
-            SELECT party_id, leader_id, name, activity_kind, node_id, min_valuation, is_public, pvp_enabled, created_at, open_slots, difficulty, dungeon_id, dungeon_repeat_count
-            FROM social.parties
-            WHERE is_public
-              AND ($1 = '' OR $1 = 'any' OR activity_kind = 'any' OR activity_kind = $1)
-              AND ($2 = '' OR node_id = $2)
-            ORDER BY created_at DESC
+            SELECT p.party_id, p.leader_id, p.name, p.activity_kind, p.node_id, p.min_valuation, p.is_public, p.pvp_enabled, p.created_at, p.open_slots, p.difficulty, p.dungeon_id, p.dungeon_repeat_count
+            FROM social.parties p
+            WHERE p.is_public
+              AND ($1 = '' OR $1 = 'any' OR p.activity_kind = 'any' OR p.activity_kind = $1)
+              AND ($2 = '' OR p.node_id = $2)
+              AND EXISTS (SELECT 1 FROM social.party_members m WHERE m.party_id = p.party_id)
+            ORDER BY p.created_at DESC
             LIMIT $3
             """, connection))
         {
@@ -1448,24 +1564,35 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
     /// </summary>
     public async ValueTask<IReadOnlyList<PartyMemberEviction>> DeleteInactivePartyMembersAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default)
     {
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var command = new NpgsqlCommand("""
-            DELETE FROM social.party_members m
-            USING game.player_projection p
-            WHERE m.player_id = p.player_id
-              AND p.offline_since < CASE
+        var candidates = new List<PartyMemberEviction>();
+        await using (var connection = await dataSource.OpenConnectionAsync(cancellationToken))
+        await using (var command = new NpgsqlCommand("""
+            SELECT m.player_id, m.party_id
+            FROM social.party_members m
+            JOIN game.player_projection p ON m.player_id = p.player_id
+            WHERE p.offline_since < CASE
                     WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since
                         THEN $1 - interval '24 hours'
                     ELSE $1
                   END
               AND p.presence <> 'online'
-            RETURNING m.player_id, m.party_id
-            """, connection);
-        command.Parameters.Add(new NpgsqlParameter { Value = cutoff });
+            ORDER BY m.party_id, m.joined_at ASC, m.player_id ASC
+            """, connection))
+        {
+            command.Parameters.Add(new NpgsqlParameter { Value = cutoff });
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+                candidates.Add(new PartyMemberEviction(reader.GetGuid(0), reader.GetGuid(1)));
+        }
+        if (candidates.Count == 0) return [];
+
         var evicted = new List<PartyMemberEviction>();
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken))
-            evicted.Add(new PartyMemberEviction(reader.GetGuid(0), reader.GetGuid(1)));
+        foreach (var candidate in candidates)
+        {
+            var removal = await LeaveOrRemovePartyMemberAtomicAsync(candidate.PlayerId, cancellationToken, offlineCutoff: cutoff);
+            if (removal.Removed)
+                evicted.Add(new PartyMemberEviction(candidate.PlayerId, removal.PartyId));
+        }
         return evicted;
     }
 

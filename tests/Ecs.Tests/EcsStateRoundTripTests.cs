@@ -269,4 +269,61 @@ public sealed class EcsStateRoundTripTests
         Assert.Equal(first.State.Progression.TotalDefeats, second.State.Progression.TotalDefeats);
         Assert.Equal(first.State.Progression.CompletedActions, second.State.Progression.CompletedActions);
     }
+
+    /// <summary>ExportSnapshotCore 必须隔离克隆 NodeBuildings 与 NodeBuildingUsages，防止后续 MutatePlayer 就地修改污染历史快照。</summary>
+    [Fact]
+    public void ExportSnapshot_ClonesNodeBuildingsAndUsages_IsolatingSubsequentInPlaceMutations()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var playerId = Guid.Parse("10000000-0000-4000-8000-00000000ab01");
+        var accountId = Guid.Parse("20000000-0000-4000-8000-00000000ab01");
+        var player = PlayerAggregate.Create(new PlayerId(playerId), new AccountId(accountId), "快照隔离", SeedTime, catalog.Fingerprint);
+        player.World.NodeBuildings.Add(new Domain.World.NodeBuildingState("building.meditation-circle", 2, 0, 0, new Dictionary<string, double>()));
+        player.World.NodeBuildingUsages.Add(new Domain.World.NodeBuildingUsage("building.meditation-circle", 12, 100, 1.0));
+
+        using var runtime = new EcsGameRuntime(catalog, SeedTime);
+        runtime.CreatePlayer(player.ExportState());
+        var snapBefore = runtime.ExportSnapshot(playerId);
+        Assert.Single(snapBefore.State.World.NodeBuildings!);
+        Assert.Single(snapBefore.State.World.NodeBuildingUsages!);
+
+        runtime.MutatePlayer(playerId, agg =>
+        {
+            agg.World.NodeBuildings.Clear();
+            agg.World.NodeBuildingUsages.Clear();
+        });
+
+        var snapAfter = runtime.ExportSnapshot(playerId);
+        Assert.Empty(snapAfter.State.World.NodeBuildings!);
+        Assert.Empty(snapAfter.State.World.NodeBuildingUsages!);
+        Assert.Single(snapBefore.State.World.NodeBuildings!);
+        Assert.Single(snapBefore.State.World.NodeBuildingUsages!);
+    }
+
+    /// <summary>RunPlayerOnceAsync 取消回滚后不得遗留 SkipWorldUpdate 或抛 NullReferenceException，后续正常推进完全恢复。</summary>
+    [Fact]
+    public async Task RunPlayerOnceAsync_CancellationRollback_ResetsClockAndAllowsSubsequentAdvance()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var playerId = Guid.Parse("10000000-0000-4000-8000-00000000ab02");
+        var accountId = Guid.Parse("20000000-0000-4000-8000-00000000ab02");
+        using var runtime = new EcsGameRuntime(catalog, SeedTime);
+        runtime.CreatePlayer(CreateCombatRestoreState(catalog, playerId, accountId));
+        runtime.EnqueueAction(playerId, new ActionId("combat.hunt-qi-beast"), -1);
+
+        using (var cancelledCts = new CancellationTokenSource())
+        {
+            cancelledCts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => runtime.RunPlayerOnceAsync(playerId, SeedTime.AddSeconds(30), cancelledCts.Token).AsTask());
+        }
+
+        var clock = runtime.GetWorld(playerId).WorldMain.GetComponent<DaoHua.Ecs.Components.EcsClockComponent>()!;
+        Assert.False(clock.SkipWorldUpdate);
+        Assert.Equal(0, clock.SkipWorldUpdateEntities);
+
+        await runtime.RunPlayerOnceAsync(playerId, SeedTime.AddSeconds(15));
+        var after = runtime.ExportSnapshot(playerId);
+        Assert.Equal(SeedTime.AddSeconds(15), after.State.LastSimulatedAt);
+    }
 }

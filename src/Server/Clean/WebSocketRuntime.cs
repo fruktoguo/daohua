@@ -358,8 +358,20 @@ public sealed class SessionRegistry
     internal void UntrackSession(WebSocketSession session) => _trackedSessions.TryRemove(session, out _);
     /// <summary>在线会话玩家 ID 快照（本地运维面板只读视图）。</summary>
     public IReadOnlyList<Guid> SnapshotPlayerIds() => _sessions.Keys.ToArray();
-    /// <summary>当前全部在线会话引用快照（用于全服传书单帧旁路广播，避免按玩家二次字典查表）。</summary>
-    public IReadOnlyList<WebSocketSession> SnapshotSessions() => _sessions.Values.ToArray();
+    /// <summary>当前全部在线会话引用快照（含开放准入多标签共存连接，用于全服传书单帧旁路广播）。</summary>
+    public IReadOnlyList<WebSocketSession> SnapshotSessions() => EnumerateAllTrackedSessions().ToArray();
+    /// <summary>读取指定玩家当前全部在线连接（含开放准入多标签共存副连接）。</summary>
+    public IReadOnlyList<WebSocketSession> SnapshotSessions(Guid playerId)
+    {
+        if (playerId == Guid.Empty) return [];
+        List<WebSocketSession>? list = null;
+        foreach (var session in EnumerateAllTrackedSessions())
+        {
+            if (session.PlayerId != playerId) continue;
+            (list ??= []).Add(session);
+        }
+        return list ?? (IReadOnlyList<WebSocketSession>)[];
+    }
     /// <summary>按玩家 ID 取出当前在线会话；不在线时返回 false（传音广播收件人解析）。</summary>
     /// <param name="playerId">玩家唯一标识。</param>
     /// <param name="session">命中的在线会话。</param>
@@ -430,6 +442,23 @@ public sealed class SessionRegistry
 
     private IEnumerable<WebSocketSession> EnumerateAllTrackedSessions()
         => _sessions.Values.Concat(_trackedSessions.Keys).Distinct<WebSocketSession>(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// 按玩家 ID 关闭该角色名下全部在线会话（含多标签共存副连接），防止运维踢线被副连接自动顶补绕过。
+    /// 返回被请求关闭的会话数。
+    /// </summary>
+    public int CloseByPlayer(Guid playerId, int closeCode, string reason)
+    {
+        if (playerId == Guid.Empty) return 0;
+        var closed = 0;
+        foreach (var session in EnumerateAllTrackedSessions())
+        {
+            if (session.PlayerId != playerId) continue;
+            session.RequestClose(closeCode, reason);
+            closed++;
+        }
+        return closed;
+    }
 
     /// <summary>
     /// 按会话令牌哈希关闭匹配的在线会话（登出吊销踢线）：使命令通道与被吊销的 HTTP 会话同步失效。
@@ -1091,8 +1120,10 @@ public static class WebSocketEndpoint
                             await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId, new ErrorDto("INVALID_CHAT", "传音载荷无效。", envelope.RequestId.ToString("D")), cancellationToken);
                             continue;
                         }
-                        var senderRealmLevel = runtime.TryGetLoaded(session.PlayerId)?.State.Progression.RealmLevel ?? 1;
-                        var chatOutcome = await chat.SendAsync(session.PlayerId, displayName, chatSend, senderRealmLevel, cancellationToken);
+                        var loadedSender = runtime.TryGetLoaded(session.PlayerId);
+                        var senderRealmLevel = loadedSender?.State.Progression.RealmLevel ?? 1;
+                        var senderDisplayName = !string.IsNullOrEmpty(loadedSender?.DisplayName) ? loadedSender.DisplayName : displayName;
+                        var chatOutcome = await chat.SendAsync(session.PlayerId, senderDisplayName, chatSend, senderRealmLevel, cancellationToken);
                         if (chatOutcome.Status != Social.ChatSendStatus.Ok)
                         {
                             var (chatErrorCode, chatErrorMessage) = chatOutcome.Status switch

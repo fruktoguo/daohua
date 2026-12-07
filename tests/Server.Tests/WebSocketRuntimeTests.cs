@@ -270,4 +270,100 @@ public sealed class WebSocketRuntimeTests
         using var lobbyDoc = JsonDocument.Parse(lobbyJson);
         Assert.Equal(2, lobbyDoc.RootElement.GetProperty("openSlots").GetInt32());
     }
+
+    [Fact]
+    public void CoexistingSessions_CloseByPlayerClosesAllTabs_AndMailSummaryPushesToAllTabs()
+    {
+        var sessions = new SessionRegistry();
+        var admission = new Server.Clean.Admission.OpenHelloAdmissionHook(sessions);
+        var policy = new Server.Clean.AccountAbuse.AccountRiskPolicy(Enabled: false);
+        var playerId = Guid.NewGuid();
+        var tab1 = new WebSocketSession(playerId, 1);
+        var tab2 = new WebSocketSession(playerId, 1);
+
+        Assert.True(admission.Admit(tab1, "dev-1", null, policy).Accepted);
+        Assert.True(admission.Admit(tab2, "dev-2", null, policy).Accepted);
+
+        var trackedForPlayer = sessions.SnapshotSessions(playerId);
+        Assert.Equal(2, trackedForPlayer.Count);
+        Assert.Equal(2, sessions.SnapshotSessions().Count);
+
+        var mail = new MailRuntime(null!, Domain.GameData.GameDataCatalog.LoadEmbedded(), sessions);
+        mail.PushSummaryToSession(playerId, new MailSummaryDto(3, 1));
+        Assert.True(tab1.Outbound.TryRead(out var frame1));
+        Assert.True(tab2.Outbound.TryRead(out var frame2));
+        Assert.Equal(WireMessageType.MailSummary, WireEnvelopeCodec.Decode(frame1).MessageType);
+        Assert.Equal(WireMessageType.MailSummary, WireEnvelopeCodec.Decode(frame2).MessageType);
+
+        var closed = sessions.CloseByPlayer(playerId, 4001, "ops kick");
+        Assert.Equal(2, closed);
+        Assert.NotNull(tab1.CloseHint);
+        Assert.NotNull(tab2.CloseHint);
+    }
+
+    [Fact]
+    public void MailRuntime_ValidateContent_SanitizesTextAndRejectsFractionalOrMergedOverflowQuantities()
+    {
+        var catalog = Domain.GameData.GameDataCatalog.LoadEmbedded();
+        var mail = new MailRuntime(null!, catalog);
+        var validItemId = "item.jian-talisman";
+
+        var valid = mail.ValidateContent(
+            "宗门\0嘉奖\uD83D",
+            "正文第一行\r\n第二行\0\uDE00",
+            "天机\0阁",
+            [new MailAttachmentDto(validItemId, 100), new MailAttachmentDto(validItemId, 250)],
+            rawExpireDays: 7,
+            neverExpire: false,
+            out _);
+        Assert.Equal("宗门嘉奖", valid.Title);
+        Assert.Equal("正文第一行\n第二行", valid.Body);
+        Assert.Equal("天机阁", valid.SenderName);
+        Assert.Equal(350d, Assert.Single(valid.Attachments).Quantity);
+
+        // 小数附件数量必须拒绝
+        Assert.Throws<MailOperationException>(() =>
+            mail.ValidateContent("标题", "正文", null, [new MailAttachmentDto(validItemId, 1.5)], 7, false, out _));
+
+        // 同名物品分多行累加突破 1_000_000_000 上限必须拒绝
+        Assert.Throws<MailOperationException>(() =>
+            mail.ValidateContent("标题", "正文", null,
+                [new MailAttachmentDto(validItemId, 600_000_000), new MailAttachmentDto(validItemId, 500_000_000)],
+                7, false, out _));
+    }
+
+    [Fact]
+    public async Task BackupArchiveWorker_FailedCount_IncrementsConsecutivelyAndSaturatesWithoutOverflow()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"daohua-backup-test-{Guid.NewGuid():N}");
+        try
+        {
+            var state = new DaoHua.ComputeNode.BackupArchiveState { Enabled = true, LocalDirectory = tempDir };
+            var options = new DaoHua.ComputeNode.BackupArchiveOptions(tempDir, "https://backup.invalid", "tok");
+            using var http = new HttpClient(new AlwaysFailHttpHandler());
+            using var worker = new DaoHua.ComputeNode.BackupArchiveWorker(
+                options, state, Microsoft.Extensions.Logging.Abstractions.NullLogger<DaoHua.ComputeNode.BackupArchiveWorker>.Instance, http);
+
+            await Assert.ThrowsAsync<HttpRequestException>(() => worker.SyncOnceAsync(CancellationToken.None));
+            Assert.Equal(1, state.FailedCount);
+            await Assert.ThrowsAsync<HttpRequestException>(() => worker.SyncOnceAsync(CancellationToken.None));
+            Assert.Equal(2, state.FailedCount);
+
+            typeof(DaoHua.ComputeNode.BackupArchiveState)
+                .GetProperty(nameof(DaoHua.ComputeNode.BackupArchiveState.FailedCount))!
+                .SetValue(state, int.MaxValue);
+            await Assert.ThrowsAsync<HttpRequestException>(() => worker.SyncOnceAsync(CancellationToken.None));
+            Assert.Equal(int.MaxValue, state.FailedCount);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private sealed class AlwaysFailHttpHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromException<HttpResponseMessage>(new HttpRequestException("upstream 502", null, System.Net.HttpStatusCode.BadGateway));
+    }
 }

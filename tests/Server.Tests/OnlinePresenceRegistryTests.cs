@@ -64,4 +64,28 @@ public sealed class OnlinePresenceRegistryTests
         Assert.Equal([bot], onlineSignals);
         Assert.Empty(presenceBroadcasts);
     }
+
+    [Fact]
+    public async Task UpdateDisplayNameAsync_RefreshesNearbyProjectionAndNotifiesSameNodeNeighbors()
+    {
+        var presence = new OnlinePresenceRegistry();
+        var broadcasts = new List<IReadOnlyList<Guid>>();
+        presence.PresenceChanged += ids => { broadcasts.Add(ids); return ValueTask.CompletedTask; };
+
+        var playerA = Guid.NewGuid();
+        var playerB = Guid.NewGuid();
+        const string node = "node.yunxi-village";
+
+        await presence.RegisterAsync(playerA, "旧道号", node, realmLevel: 10);
+        await presence.RegisterAsync(playerB, "邻近道友", node, realmLevel: 10);
+        broadcasts.Clear();
+
+        await presence.UpdateDisplayNameAsync(playerA, "  太初新号  ");
+
+        var snapshot = presence.SnapshotAtNode(node);
+        Assert.Contains(snapshot, p => p.PlayerId == playerA.ToString("D") && p.DisplayName == "太初新号");
+        var notified = Assert.Single(broadcasts);
+        Assert.Contains(playerA, notified);
+        Assert.Contains(playerB, notified);
+    }
 }

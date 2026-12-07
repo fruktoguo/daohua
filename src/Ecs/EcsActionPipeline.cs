@@ -48,6 +48,7 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     internal bool Waiting;
     internal bool Changed;
     internal bool Committed;
+    internal bool Detached;
 
     // —— 同步队首准入：只在 Tag 派发期间承载当前尝试和消费结果 ——
     internal (QueuedAction Action, ActionDefinition Definition)? AdmissionRequest;
@@ -141,7 +142,7 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         component.WindowStart = component.WindowEnd = component.FrameTarget = from;
         component.WindowStepSeconds = component.RemainingSeconds = component.WindowElapsedSeconds = 0;
         component.Transitions = 0;
-        component.WindowOpen = component.Waiting = component.Changed = component.Committed = false;
+        component.WindowOpen = component.Waiting = component.Changed = component.Committed = component.Detached = false;
         component.PreparedAction = null;
         component.Definition = null;
         component.Duration = component.Multiplier = 0;
@@ -161,6 +162,7 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     /// <summary>请求完成后的工作态摘除：实体保留组件壳但字段复位，下一请求 Attach 复用。</summary>
     public void Detach()
     {
+        Detached = true;
         Queue = null!;
         Catalog = null!;
         Player = null!;
@@ -370,8 +372,9 @@ public static class EcsActionSession
         => DaoHua.Ecs.Systems.ActionExecutionRules.CompleteClock(e, preparationOnly);
 
     /// <summary>请求末只对外部钱包应用一次合并流水，再提交请求版本并解除组件工作区。</summary>
-    public static SimulationResult Commit(EcsActionExecutionComponent e)
+    public static SimulationResult? Commit(EcsActionExecutionComponent e)
     {
+        if (e.Detached || e.Player is null) return null;
         if (e.Committed || !IsComplete(e) || e.WindowOpen)
             throw new InvalidOperationException("行动请求尚未完整到达提交边界。");
         FlushCombatState(e);

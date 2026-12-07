@@ -142,13 +142,73 @@ public static partial class DuelScriptEngine
             {
                 if (plannedStrikes is { Count: > 0 })
                 {
-                    for (var s = 0; s < plannedStrikes.Count; s++)
+                    var strikeCount = plannedStrikes.Count;
+                    var activeStrikes = new bool[strikeCount];
+                    var hpSpents = new double[strikeCount];
+                    var rawPowers = new double[strikeCount];
+                    var allTargetDamages = new (bool Hit, double Damage, bool Critical)[strikeCount][];
+
+                    // 阶段 2a：在任何敌方 LandTalisman 落伤前，统一扣除全部候选施放者的波初百分比气血/灵力代价并同步损血派生层数（如「罡锋」）。
+                    for (var s = 0; s < strikeCount; s++)
                     {
                         var strike = plannedStrikes[s];
                         if (!HasAnyAliveTarget(strike.Targets)) continue;
-                        var itemId = strike.Slot.Item.Id.Value;
-                        var hpSpent = CombatItemTags.PayTalisman(encounter, strike.Caster, null,
+                        activeStrikes[s] = true;
+                        hpSpents[s] = CombatItemTags.PayTalisman(encounter, strike.Caster, null,
                             strike.HitpointCost, strike.ManaCost, resolveDuelHealthCost: true);
+                    }
+
+                    // 阶段 2b：基于自损血已生效、敌方打击尚未落伤的对称快照统一求值 rawPower 与各目标命中/暴击/伤害。
+                    for (var s = 0; s < strikeCount; s++)
+                    {
+                        if (!activeStrikes[s]) continue;
+                        var strike = plannedStrikes[s];
+                        var targetDamages = new (bool Hit, double Damage, bool Critical)[strike.Targets.Count];
+                        var rawPower = 0d;
+                        if (strike.HasDirectDamage)
+                        {
+                            var effectiveCaster = strike.Caster.EffectiveStats;
+                            rawPower = DeterministicCombatEngine.ResolveConsumableStrikePower(
+                                strike.Slot.Item, strike.Slot.Consumable.Strike!, effectiveCaster);
+                            var strikeStats = effectiveCaster with
+                            {
+                                AttackPower = rawPower,
+                                DamageKind = strike.DamageKind,
+                                Element = strike.Element,
+                                TotalDamageBonusPoints = strike.Caster.Stats.TotalDamageBonusPoints
+                                    + strike.Caster.BuffTotal(BuffEffectChannel.DamageBonusPoints)
+                            };
+                            var sideTag = Systems.CombatActSystem.SymmetricUnitSide(encounter.Seed, strike.Caster.Side, strike.Caster.SideIndex);
+                            var rollBase = strike.Caster.AttackCount + strike.Runtime.StrikeUseCount;
+                            var isTalisman = string.Equals(strike.Slot.Item.DisplaySubCategory, TechniqueCatalog.Talisman, StringComparison.Ordinal);
+                            for (var t = 0; t < strike.Targets.Count; t++)
+                            {
+                                var isHit = DeterministicCombatEngine.RollTalismanHit(
+                                    encounter.Seed, sideTag, rollBase + t, strike.Caster, strike.Targets[t]);
+                                if (!isHit)
+                                {
+                                    targetDamages[t] = (false, 0, false);
+                                    continue;
+                                }
+                                var isCrit = DeterministicCombatEngine.RollTalismanCrit(
+                                    encounter.Seed, sideTag, rollBase + t, strike.Caster, strike.Targets[t]);
+                                var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, strike.Targets[t], isCrit, isTalisman);
+                                targetDamages[t] = (true, dmg, isCrit);
+                            }
+                        }
+                        rawPowers[s] = rawPower;
+                        allTargetDamages[s] = targetDamages;
+                    }
+
+                    // 阶段 3：统一落账打击伤害与战报事件。
+                    for (var s = 0; s < strikeCount; s++)
+                    {
+                        if (!activeStrikes[s]) continue;
+                        var strike = plannedStrikes[s];
+                        var itemId = strike.Slot.Item.Id.Value;
+                        var hpSpent = hpSpents[s];
+                        var rawPower = rawPowers[s];
+                        var targetDamages = allTargetDamages[s];
                         encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, strike.Caster, DuelRecordActionKind.Item, itemId);
                         try
                         {
@@ -167,7 +227,7 @@ public static partial class DuelScriptEngine
                                 var isCrit = false;
                                 if (strike.HasDirectDamage)
                                 {
-                                    var precomputed = strike.TargetDamages[tIdx];
+                                    var precomputed = targetDamages[tIdx];
                                     hit = precomputed.Hit;
                                     if (hit)
                                     {
@@ -180,7 +240,7 @@ public static partial class DuelScriptEngine
                                             damage, itemId, targetDowned: !foe.IsAlive);
                                         CombatTraitReactions.ApplyRanhun(strike.Caster, foe, strike.Element, settled.Actual, encounter.ElapsedSeconds, encounter);
                                         statsBook.RecordHit(strike.Caster, foe, strike.DamageKind,
-                                            damage, Math.Max(0, strike.RawPower - damage), itemId);
+                                            damage, Math.Max(0, rawPower - damage), itemId);
                                     }
                                     else
                                     {
@@ -410,43 +470,10 @@ public static partial class DuelScriptEngine
                             || strike.SpellAttackRatio > 0 || strike.PhysicalAttackRatio > 0 || strike.FlatDamage > 0;
                         var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(slot.Item, strike, caster.Stats);
                         var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, strike.Element);
-                        var effectiveCaster = caster.EffectiveStats;
-                        var rawPower = hasDirectDamage
-                            ? DeterministicCombatEngine.ResolveConsumableStrikePower(slot.Item, strike, effectiveCaster)
-                            : 0;
-                        var strikeStats = effectiveCaster with
-                        {
-                            AttackPower = rawPower,
-                            DamageKind = strike.DamageKind,
-                            Element = strikeElement,
-                            TotalDamageBonusPoints = caster.Stats.TotalDamageBonusPoints
-                                + caster.BuffTotal(BuffEffectChannel.DamageBonusPoints)
-                        };
-                        var targetDamages = new (bool Hit, double Damage, bool Critical)[targets.Count];
-                        if (hasDirectDamage)
-                        {
-                            var sideTag = Systems.CombatActSystem.SymmetricUnitSide(encounter.Seed, caster.Side, caster.SideIndex);
-                            var rollBase = caster.AttackCount + runtime.StrikeUseCount;
-                            for (var t = 0; t < targets.Count; t++)
-                            {
-                                var isHit = DeterministicCombatEngine.RollTalismanHit(
-                                    encounter.Seed, sideTag, rollBase + t, caster, targets[t]);
-                                if (!isHit)
-                                {
-                                    targetDamages[t] = (false, 0, false);
-                                    continue;
-                                }
-                                var isCrit = DeterministicCombatEngine.RollTalismanCrit(
-                                    encounter.Seed, sideTag, rollBase + t, caster, targets[t]);
-                                var isTalisman = string.Equals(slot.Item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal);
-                                var dmg = DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, targets[t], isCrit, isTalisman);
-                                targetDamages[t] = (true, dmg, isCrit);
-                            }
-                        }
                         (plannedStrikes ??= []).Add(new PlannedStrike(
                             caster, targets, runtime, slot, manaCost, hpCost, effectiveCooldown,
-                            strike.DamageKind, strikeElement, hasDirectDamage, rawPower,
-                            targetDamages, ranhunStacks, strike.OnHitBuff));
+                            strike.DamageKind, strikeElement, hasDirectDamage,
+                            ranhunStacks, strike.OnHitBuff));
                         break;
                     }
 

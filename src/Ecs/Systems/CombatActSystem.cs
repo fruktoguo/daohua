@@ -130,11 +130,19 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     {
         var startEventIndex = events?.Count ?? 0;
         var wave = new SimultaneousCombatWave(startEventIndex);
-        // 结算者进入 ResolvePending 即清槽；停普攻统一读取波初待施放槽，不受遍历顺序影响。
+        // 同刻到期单位在进入遍历前统一提取并清空 PendingSkillIndex：
+        // 既令停普攻按 waveCasting 读到波初待施放槽，也防止同刻完成吟唱的「天罡断岳」因遍历顺序差异残留 1 层吟唱受袭增益。
+        var pendingSkills = new int[dueUnits.Count];
         Dictionary<CombatantState, int>? waveCasting = null;
-        foreach (var unit in dueUnits)
-            if (unit.PendingSkillIndex >= 0)
-                (waveCasting ??= new()).Add(unit, unit.PendingSkillIndex);
+        for (var i = 0; i < dueUnits.Count; i++)
+        {
+            var unit = dueUnits[i];
+            var pending = unit.PendingSkillIndex;
+            pendingSkills[i] = pending;
+            if (pending >= 0)
+                (waveCasting ??= new()).Add(unit, pending);
+            unit.PendingSkillIndex = -1;
+        }
         encounter.ActiveWave = wave;
         encounter.DeferAliveCountNotifications = true;
         try
@@ -147,7 +155,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 var opponents = encounter.OpponentsOf(unit);
                 var side = SymmetricUnitSide(encounter.Seed, unit.Side, unit.SideIndex);
                 var target = SelectTarget(opponents, encounter.Seed, side, unit.AttackCount, SymmetricResolveTargetChannel);
-                ResolvePending(encounter, unit, allies, opponents, target, side, ref events, waveCasting);
+                ResolvePending(encounter, unit, allies, opponents, target, side, ref events, waveCasting, pendingSkills[i]);
             }
         }
         finally
@@ -184,9 +192,10 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     internal static void ResolvePending(CombatEncounterState encounter, CombatantState unit,
         IReadOnlyList<CombatantState> allies, IReadOnlyList<CombatantState> opponents,
         CombatantState? target, ulong side, ref List<CombatEvent>? events,
-        IReadOnlyDictionary<CombatantState, int>? waveCasting = null)
+        IReadOnlyDictionary<CombatantState, int>? waveCasting = null,
+        int? preclearedPendingSkillIndex = null)
     {
-        var pending = unit.PendingSkillIndex;
+        var pending = preclearedPendingSkillIndex ?? unit.PendingSkillIndex;
         unit.PendingSkillIndex = -1;
         if (pending >= 0 && pending < unit.Skills.Count)
         {
@@ -226,12 +235,12 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             try
             {
                 ResolveAttack(encounter, unit, target, side, encounter.ElapsedSeconds, ref events, dealtDirectDamage: out dealtBasicDamage);
+                NotifyUnitAttacked(encounter, unit, target, encounter.ElapsedSeconds);
             }
             finally
             {
                 encounter.ActionRecorder?.EndAction();
             }
-            NotifyUnitAttacked(encounter, unit, target, encounter.ElapsedSeconds);
             if (dealtBasicDamage)
                 ConsumeJianyiAfterDirectDamage(encounter, unit);
             CombatPostActionTags.CantianJueyiCompleted(encounter, unit, opponents, ref events);
@@ -840,7 +849,9 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         var stackCap = Math.Max(1, CombatBuffState.NormalizeStacks(AbilityNumber(buff, "maxStacks")));
         var stacks = CombatBuffTags.GrantAbility(encounter, caster, target, grant, stackCap, policy == "maxKeep", baseBuffId);
         if (stacks > 0)
-            encounter?.ActionRecorder?.RecordBuff(caster, target, baseBuffId, stacks);
+            encounter?.ActionRecorder?.RecordBuff(caster, target, baseBuffId, stacks,
+                atSeconds: grantedAtSeconds,
+                fallbackDefId: string.IsNullOrEmpty(abilityId) ? null : abilityId);
     }
 
     /// <summary>

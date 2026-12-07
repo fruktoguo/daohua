@@ -206,6 +206,8 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
     setRestartConfirmOpen(false)
     setSkipConfirmOpen(false)
     setPendingUnlockAvatar(null)
+    setRedeemInput('')
+    setRedeeming(false)
     setRedeemError(null)
     setRedeemResult(null)
   }, [playerId])
@@ -358,7 +360,7 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
       }
       setRedeemError(resolveApiErrorMessage(error, codeKeyMap, 'app.settings.redeemFailedFallback', t))
     } finally {
-      if (mountedRef.current) setRedeeming(false)
+      if (mountedRef.current && sessionGen === getSessionGeneration()) setRedeeming(false)
     }
   }, [redeemInput, redeeming, t])
 

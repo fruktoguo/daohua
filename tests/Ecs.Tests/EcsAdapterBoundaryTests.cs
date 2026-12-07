@@ -1545,6 +1545,8 @@ public sealed class EcsAdapterBoundaryTests
     /// <summary>社交仓储桩：仅实现会话查询，其余通道本条链路不触达。</summary>
     private sealed class SessionSocialStub(PartySessionRecord session) : ISocialRepository
     {
+        public ValueTask<bool> IsActiveHumanPlayerAsync(Guid playerId,
+            CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
         public ValueTask<PartySessionRecord?> GetPartySessionAsync(string sessionId,
             CancellationToken cancellationToken = default)
             => ValueTask.FromResult(session.SessionId == sessionId ? session : null);
@@ -1610,6 +1612,9 @@ public sealed class EcsAdapterBoundaryTests
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public ValueTask<bool> TryRemovePartyMemberAsync(Guid playerId,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<PartyMemberRemovalResult> LeaveOrRemovePartyMemberAtomicAsync(
+            Guid playerId, CancellationToken cancellationToken = default, DateTimeOffset? offlineCutoff = null)
+            => throw new NotSupportedException();
         public ValueTask DeletePartyIfEmptyAsync(Guid partyId,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public ValueTask<IReadOnlyList<PartyRecord>> ListPublicPartiesAsync(string activityKind,

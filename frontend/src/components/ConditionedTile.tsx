@@ -20,6 +20,7 @@ export function ConditionedTile({
   triggerClassName = '',
   triggerTabIndex,
   asideCards,
+  onTooltipOpenChange,
 }: {
   /** 容器元素类型，默认 span（块级卡片容器传 'div'） */
   as?: 'span' | 'div'
@@ -50,6 +51,8 @@ export function ConditionedTile({
   triggerTabIndex?: number
   /** 附属气泡列表（如升级进度） */
   asideCards?: readonly FloatingAsideCard[] | (() => readonly FloatingAsideCard[])
+  /** 悬浮卡展开/收起状态变化回调（供按需订阅当前悬停项实时熟练度） */
+  onTooltipOpenChange?: (open: boolean) => void
 }): React.JSX.Element {
   const hasTriggers = condition?.hasTriggers ?? false
 
@@ -60,6 +63,7 @@ export function ConditionedTile({
         className={triggerClassName}
         content={content}
         fitAnchorSide={Boolean(condition)}
+        onOpenChange={onTooltipOpenChange}
         tabIndex={triggerTabIndex}
       >
         {children}

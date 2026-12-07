@@ -8,14 +8,14 @@
 .zongmen-member { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border-color); }
 .zongmen-member > span:first-child { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
 .zongmen-member-name { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.zongmen-member i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim, var(--text-muted, #8c8c8c)); flex-shrink: 0; }
-.zongmen-member i.is-online { background: var(--jade, var(--color-jade, #6ba58a)); }
+.zongmen-member i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); flex-shrink: 0; }
+.zongmen-member i.is-online { background: var(--jade); }
 .zongmen-member i.is-idle { background: var(--amber, #d6a45b); }
-.zongmen-member i.is-offline { background: var(--text-dim, var(--text-muted, #8c8c8c)); }
+.zongmen-member i.is-offline { background: var(--text-dim); }
 .zongmen-presence-tag { display: inline-block; padding: 1px 6px; font-size: 0.78em; line-height: 1.4; border-radius: 3px; border: 1px solid transparent; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .zongmen-presence-tag.is-idle { color: var(--amber, #d6a45b); border-color: color-mix(in srgb, var(--amber, #d6a45b) 40%, transparent); background: color-mix(in srgb, var(--amber, #d6a45b) 12%, transparent); }
-.zongmen-presence-tag.is-offline { color: var(--text-dim, var(--text-muted, #8c8c8c)); border-color: color-mix(in srgb, var(--text-dim, #8c8c8c) 32%, transparent); background: color-mix(in srgb, var(--text-dim, #8c8c8c) 10%, transparent); }
-.zongmen-error { color: var(--color-danger, #d97676); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.zongmen-presence-tag.is-offline { color: var(--text-dim); border-color: color-mix(in srgb, var(--text-dim) 32%, transparent); background: color-mix(in srgb, var(--text-dim) 10%, transparent); }
+.zongmen-error { color: var(--danger); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 /* 散修立宗顶部横幅 */
 .zongmen-create-banner { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .zongmen-create-info { display: flex; flex-direction: column; gap: 4px; }
@@ -23,44 +23,44 @@
 
 /* 宗门名录条目 */
 .zongmen-member-identity { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 4px; }
-.zongmen-member-title { font-weight: 600; color: var(--text-color, #e0e0e0); }
-.zongmen-member-loc { display: flex; align-items: center; gap: 6px; font-size: 0.85em; color: var(--text-muted, #8c8c8c); }
+.zongmen-member-title { font-weight: 600; color: var(--text-bright); }
+.zongmen-member-loc { display: flex; align-items: center; gap: 6px; font-size: 0.85em; color: var(--text-muted); }
 .zongmen-loc-name { overflow-wrap: anywhere; }
-.zongmen-tag-here { display: inline-block; padding: 1px 6px; font-size: 0.8em; font-weight: 500; border-radius: 3px; background: rgba(107, 165, 138, 0.2); color: var(--color-jade, #6ba58a); border: 1px solid rgba(107, 165, 138, 0.4); }
-.zongmen-member-cap { font-size: 0.9em; color: var(--text-muted, #8c8c8c); margin-right: 8px; }
-.zongmen-applied-btn { background: transparent !important; border: 1px solid var(--border-color, #444) !important; color: var(--color-jade, #6ba58a) !important; opacity: 0.85; }
+.zongmen-tag-here { display: inline-block; padding: 1px 6px; font-size: 0.8em; font-weight: 500; border-radius: 3px; background: color-mix(in srgb, var(--jade) 16%, transparent); color: var(--jade); border: 1px solid color-mix(in srgb, var(--jade) 42%, transparent); }
+.zongmen-member-cap { font-size: 0.9em; color: var(--text-muted); margin-right: 8px; }
+.zongmen-applied-btn { background: transparent !important; border: 1px solid var(--border-color) !important; color: var(--jade) !important; opacity: 0.85; }
 
 /* 独立立宗弹窗 */
 .zongmen-modal-body { display: flex; flex-direction: column; gap: 16px; }
-.zongmen-modal-costs { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--bg-surface-sunken, rgba(0, 0, 0, 0.2)); border: 1px solid var(--border-color, #333); border-radius: 4px; }
-.zongmen-cost-label { color: var(--text-muted, #8c8c8c); margin-right: 6px; }
-.zongmen-modal-body .is-warning { color: var(--color-danger, #d97676); }
+.zongmen-modal-costs { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--surface-card); border: 1px solid var(--border-color); border-radius: 4px; }
+.zongmen-cost-label { color: var(--text-muted); margin-right: 6px; }
+.zongmen-modal-body .is-warning { color: var(--danger); }
 .zongmen-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
 
 /* 在宗视图顶部通用 Tab 栏（靠左紧凑，不居中，不占冗余垂直空间） */
 .zongmen-header { display: flex; align-items: center; justify-content: flex-start; margin-bottom: 12px; padding: 0; }
 .zongmen-sub-tabs { display: flex; align-items: center; justify-content: flex-start !important; gap: 8px; flex: 0 0 auto; margin: 0; padding: 0; }
-.zongmen-sub-tabs button { min-width: 72px; padding: 6px 14px; border: 1px solid transparent; border-radius: 4px; color: var(--text-dim, #888); background: transparent; cursor: pointer; font-size: 0.95em; transition: all 0.15s ease; }
-.zongmen-sub-tabs button:hover { color: var(--text-color, #e0e0e0); background: rgba(255, 255, 255, 0.05); }
-.zongmen-sub-tabs button.active { border-color: var(--gold-dim, rgba(201, 180, 109, 0.4)) !important; color: var(--gold-bright, #f3e5ab) !important; background: rgba(201, 180, 109, 0.14) !important; }
+.zongmen-sub-tabs button { min-width: 72px; padding: 6px 14px; border: 1px solid transparent; border-radius: 4px; color: var(--text-dim); background: transparent; cursor: pointer; font-size: 0.95em; transition: all 0.15s ease; }
+.zongmen-sub-tabs button:hover { color: var(--text-bright); background: var(--surface-soft); }
+.zongmen-sub-tabs button.active { border-color: var(--gold-dim) !important; color: var(--gold-bright) !important; background: var(--gold-faint) !important; }
 
 .zongmen-overview-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.zongmen-badge-role { display: inline-block; padding: 2px 8px; font-size: 0.85em; font-weight: 500; border-radius: 4px; background: rgba(220, 180, 80, 0.15); color: var(--color-gold, #e5c158); border: 1px solid rgba(220, 180, 80, 0.35); }
-.zongmen-intro { font-size: 0.9em; color: var(--text-muted, #8c8c8c); margin: 6px 0 12px; line-height: 1.6; }
+.zongmen-badge-role { display: inline-block; padding: 2px 8px; font-size: 0.85em; font-weight: 500; border-radius: 4px; background: var(--gold-faint); color: var(--gold-bright); border: 1px solid var(--border-gold); }
+.zongmen-intro { font-size: 0.9em; color: var(--text-muted); margin: 6px 0 12px; line-height: 1.6; }
 
 .zongmen-stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 12px 0; }
-.zongmen-stat-box { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; background: var(--bg-surface-sunken, rgba(0, 0, 0, 0.15)); border: 1px solid var(--border-color, #333); border-radius: 4px; }
-.zongmen-stat-label { font-size: 0.8em; color: var(--text-muted, #8c8c8c); }
-.zongmen-stat-value { font-size: 1.05em; font-weight: 600; color: var(--text-color, #e0e0e0); }
+.zongmen-stat-box { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; background: var(--surface-card); border: 1px solid var(--border-color); border-radius: 4px; }
+.zongmen-stat-label { font-size: 0.8em; color: var(--text-muted); }
+.zongmen-stat-value { font-size: 1.05em; font-weight: 600; color: var(--text-bright); }
 
 .zongmen-quick-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 14px 0 8px; }
-.zongmen-manage-box { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border-color, #333); display: flex; flex-direction: column; gap: 8px; }
-.zongmen-manage-box-title { font-size: 0.85em; font-weight: 600; color: var(--text-muted, #8c8c8c); }
+.zongmen-manage-box { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border-color); display: flex; flex-direction: column; gap: 8px; }
+.zongmen-manage-box-title { font-size: 0.85em; font-weight: 600; color: var(--text-muted); }
 
 /* 建筑面板升级与驻地设施说明 */
-.zongmen-upgrade-section { padding: 10px 14px; background: var(--bg-surface-sunken, rgba(0, 0, 0, 0.15)); border: 1px solid var(--border-color, #333); border-radius: 4px; margin-top: 10px; }
-.zongmen-upgrade-section h5 { margin: 0 0 6px; font-size: 0.9em; color: var(--text-muted, #8c8c8c); }
-.zongmen-facility-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-color, #333); }
+.zongmen-upgrade-section { padding: 10px 14px; background: var(--surface-card); border: 1px solid var(--border-color); border-radius: 4px; margin-top: 10px; }
+.zongmen-upgrade-section h5 { margin: 0 0 6px; font-size: 0.9em; color: var(--text-muted); }
+.zongmen-facility-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-color); }
 .zongmen-facility-box h4 { margin: 0 0 6px; font-size: 0.95em; }
 
 @media (max-width: 600px) { .zongmen-form { grid-template-columns: minmax(0, 1fr); } }

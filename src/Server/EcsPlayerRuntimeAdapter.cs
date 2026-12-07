@@ -2270,6 +2270,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "NAME_TAKEN", "该道号已被占用。", before);
                         var newName = name ?? string.Empty;
                         touched = ecs.MutatePlayer(playerId, aggregate => aggregate.Rename(newName, renameNow));
+                        if (presence is not null)
+                            await presence.UpdateDisplayNameAsync(playerId, newName.Trim(), _shutdownCts.Token).ConfigureAwait(false);
                         break;
                     }
                     case "player.set_avatar":
@@ -2558,6 +2560,17 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 var receipt = receiptAlreadyCommitted ? null
                     : ShouldPersistReceipt(command) ? CreateReceipt(playerId, requestId, command, payloadHash, after.StateVersion) : null;
                 var outcome = await CommitSimulationAsync(playerId, before, after, receipt, dirtySectionsBefore, cancellationToken).ConfigureAwait(false);
+                if (invitationGrants is { Count: > 0 })
+                {
+                    try
+                    {
+                        await ReloadWalletAsync(playerId, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        _walletReloadRequired[playerId] = 0;
+                    }
+                }
                 after = ToSnapshot(ecs.ExportSnapshot(playerId));
                 var revisionNow = ecs.AttributeRevision(playerId);
                 var revisionBefore = _attributeRevisions.GetValueOrDefault(playerId, revisionNow);

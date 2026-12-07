@@ -2094,13 +2094,15 @@ export function resolveItemAsideCards(
       continue
     }
     // 配表 Buff 定义为平铺键规格：转换为通道载荷后走统一注册表解析。
-    const items = extractBuffBonusItems({ ...buff, effects: specToBuffEffects(buff as unknown as Record<string, number | undefined>, 1) })
+    const buffEffects = specToBuffEffects(buff as unknown as Record<string, number | undefined>, 1)
+    const items = extractBuffBonusItems({ ...buff, effects: buffEffects })
+    const isDebuff = buffEffects.some(effect => effect.value < 0 && effect.channel !== 'threatPoints')
     cards.push(
       createStandaloneBuffAsideCard({
         id: `aside-buff-${buff.name}`,
         name: buff.buffId ? resolveLocalizedEntityName(t, 'buff', buff.buffId, buff.name) : buff.name,
-        kind: items.some(item => String(item.value).startsWith('-')) ? 'debuff' : 'buff',
-        durationSeconds: buff.durationSeconds,
+        kind: isDebuff ? 'debuff' : 'buff',
+        durationSeconds: buff.durationSeconds && buff.durationSeconds > 0 ? buff.durationSeconds : definition.durationSeconds,
         tone: 'gold',
         items,
       })
@@ -2607,7 +2609,7 @@ export function createBuffAsideCard(
   const items = extractBuffBonusItems(buff)
 
   const isDebuff =
-    buff.effects.some(effect => effect.value < 0) ||
+    buff.effects.some(effect => effect.value < 0 && effect.channel !== 'threatPoints') ||
     Object.values(buff.statRatios ?? {}).some(value => value < 0)
 
   if (buff.stacks > 1) {

@@ -604,7 +604,7 @@ function resolveBuffCard(
         tone: 'gold',
         subtitle: t('app.changelog.ref.buffSourceItem', { name: localizedItemName }),
         cardLines: effectLines,
-        durationSeconds: buffDef.durationSeconds,
+        durationSeconds: buffDef.durationSeconds && buffDef.durationSeconds > 0 ? buffDef.durationSeconds : item.durationSeconds,
       }
     }
     return {
@@ -614,7 +614,7 @@ function resolveBuffCard(
       subtitle: t('app.changelog.ref.buffSourceItem', { name: localizedItemName }),
       content: matched.content,
       cardLines: matched.lines,
-      durationSeconds: buffDef.durationSeconds,
+      durationSeconds: buffDef.durationSeconds && buffDef.durationSeconds > 0 ? buffDef.durationSeconds : item.durationSeconds,
     }
   }
 

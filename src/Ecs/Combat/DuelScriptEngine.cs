@@ -54,8 +54,6 @@ public static partial class DuelScriptEngine
         CombatDamageKind DamageKind,
         CombatElement Element,
         bool HasDirectDamage,
-        double RawPower,
-        IReadOnlyList<(bool Hit, double Damage, bool Critical)> TargetDamages,
         double RanhunStacks,
         JsonElement? OnHitBuff);
 

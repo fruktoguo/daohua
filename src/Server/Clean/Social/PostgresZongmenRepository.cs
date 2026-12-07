@@ -167,6 +167,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                 record.AnchorNodeId, record.NodeId, record.HallLevel, record.Capacity, members, requests);
         }
         var directory = new List<ZongmenSummaryDto>();
+        var safeSearch = Utf8TextSanitizer.TruncateSafe(Utf8TextSanitizer.SanitizeSingleLine(search), 64);
         await using (var command = Command(connection, readTransaction, """
             SELECT z.zongmen_id,z.name,z.prefix,
                 (SELECT count(*) FROM social.zongmen_members m WHERE m.zongmen_id=z.zongmen_id),
@@ -175,7 +176,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
             FROM social.zongmen z JOIN game.node_buildings b
                 ON b.node_id='node.zongmen.' || replace(z.zongmen_id::text,'-','') AND b.building_id=$2
             WHERE z.disbanded_at IS NULL AND strpos(lower(z.name),lower($1)) > 0 ORDER BY z.name LIMIT 50
-            """, search.Trim()[..Math.Min(search.Trim().Length, 64)], ZongmenRules.HallBuildingId))
+            """, safeSearch, ZongmenRules.HallBuildingId))
         await using (var reader = await command.ExecuteReaderAsync(ct))
             while (await reader.ReadAsync(ct))
             {
@@ -306,9 +307,16 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         var target = Guid.TryParse(Text(payload, "targetPlayerId"), out var parsedTarget) ? parsedTarget : playerId;
         if (action == "zongmen.invite" && target == playerId && Text(payload, "targetName") is { Length: > 0 } targetName)
         {
+            var sanitizedTargetName = Utf8TextSanitizer.SanitizeSingleLine(targetName);
+            Require(sanitizedTargetName.Length > 0, "角色不存在。");
             var found = await ScalarAsync(connection, transaction,
-                "SELECT player_id FROM identity.players WHERE display_name_normalized=$1 AND status=1", ct,
-                PostgresAccountRepository.NormalizeNameForLookup(targetName));
+                """
+                SELECT p.player_id
+                FROM identity.players p
+                JOIN identity.accounts a ON a.account_id = p.account_id
+                WHERE p.display_name_normalized=$1 AND p.status=1 AND a.status=1 AND NOT a.is_bot
+                """, ct,
+                PostgresAccountRepository.NormalizeNameForLookup(sanitizedTargetName));
             Require(found is Guid, "角色不存在。");
             target = (Guid)found!;
         }
@@ -329,6 +337,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                 VALUES($1,$2,$3,$4,$5,$6,$7)
                 """, ct, id, name, name.ToUpperInvariant(), prefix, playerId, anchor, now);
             await RunAsync(connection, transaction, "INSERT INTO social.zongmen_members(player_id,zongmen_id,role,joined_at) VALUES($1,$2,0,$3)", ct, playerId, id, now);
+            await RunAsync(connection, transaction, "DELETE FROM social.zongmen_requests WHERE player_id=$1", ct, playerId);
             await RunAsync(connection, transaction, """
                 INSERT INTO game.node_buildings(node_id,building_id,level,target_level,started_at_unix_seconds,contributed_materials,updated_at)
                 VALUES($1,$2,1,0,0,'{}'::jsonb,$3)
@@ -396,7 +405,12 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         if (action == "zongmen.invite")
         {
             Require(target != playerId, "不能邀请自己。");
-            Require(await ScalarAsync(connection, transaction, "SELECT 1 FROM identity.players WHERE player_id=$1 AND status=1", ct, target) is not null, "角色不存在。");
+            Require(await ScalarAsync(connection, transaction, """
+                SELECT 1
+                FROM identity.players p
+                JOIN identity.accounts a ON a.account_id = p.account_id
+                WHERE p.player_id=$1 AND p.status=1 AND a.status=1 AND NOT a.is_bot
+                """, ct, target) is not null, "角色不存在。");
             Require(await ScalarAsync(connection, transaction, "SELECT 1 FROM social.zongmen_members WHERE player_id=$1", ct, target) is null, "对方已加入宗门。");
             await RunAsync(connection, transaction, """
                 INSERT INTO social.zongmen_requests(zongmen_id,player_id,kind,created_at) VALUES($1,$2,'invitation',$3)

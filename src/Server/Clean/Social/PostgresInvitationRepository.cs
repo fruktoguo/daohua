@@ -50,78 +50,152 @@ public sealed class PostgresInvitationRepository(NpgsqlDataSource dataSource) : 
         return new InvitationOverview(inviteCode, invitees, invitedByName);
     }
 
+    private const int MilestoneSerializableRetryAttempts = 4;
+    private static readonly TimeSpan[] MilestoneSerializableRetryBackoff =
+    [
+        TimeSpan.FromMilliseconds(20),
+        TimeSpan.FromMilliseconds(60),
+        TimeSpan.FromMilliseconds(140),
+    ];
+
     /// <inheritdoc />
     public async ValueTask<IReadOnlyList<InvitationMilestoneGrant>> GrantMilestonesAsync(
         Guid inviteeId, int realmLevel, CancellationToken cancellationToken = default)
     {
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(
-            System.Data.IsolationLevel.Serializable, cancellationToken);
-
-        Guid inviterId;
-        int highestRealmLevel;
-        bool qiRewarded;
-        bool foundationRewarded;
-        bool found;
-        await using (var command = new NpgsqlCommand("""
+        Guid probeInviterId;
+        int probeHighestRealm;
+        bool probeQiRewarded;
+        bool probeFoundationRewarded;
+        bool probeFound;
+        await using (var probeConn = await dataSource.OpenConnectionAsync(cancellationToken))
+        await using (var probeCmd = new NpgsqlCommand("""
             SELECT inviter_id, highest_realm_level, qi_rewarded, foundation_rewarded
             FROM social.player_invitations
             WHERE invitee_id = $1
-            FOR UPDATE
-            """, connection, transaction))
+            """, probeConn))
         {
-            command.Parameters.Add(new NpgsqlParameter { Value = inviteeId });
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            found = await reader.ReadAsync(cancellationToken);
-            inviterId = found ? reader.GetGuid(0) : Guid.Empty;
-            highestRealmLevel = found ? reader.GetInt32(1) : 0;
-            qiRewarded = found && reader.GetBoolean(2);
-            foundationRewarded = found && reader.GetBoolean(3);
+            probeCmd.Parameters.Add(new NpgsqlParameter { Value = inviteeId });
+            await using var reader = await probeCmd.ExecuteReaderAsync(cancellationToken);
+            probeFound = await reader.ReadAsync(cancellationToken);
+            probeInviterId = probeFound ? reader.GetGuid(0) : Guid.Empty;
+            probeHighestRealm = probeFound ? reader.GetInt32(1) : 0;
+            probeQiRewarded = probeFound && reader.GetBoolean(2);
+            probeFoundationRewarded = probeFound && reader.GetBoolean(3);
         }
-        // 无邀请关系：只读事务直接回滚返回（须在 reader 释放后再动事务）。
-        if (!found)
+        if (!probeFound)
+            return [];
+
+        var hasPendingMilestone =
+            (realmLevel >= InvitationRewards.QiRealmLevel && !probeQiRewarded) ||
+            (realmLevel >= InvitationRewards.FoundationRealmLevel && !probeFoundationRewarded);
+        if (!hasPendingMilestone)
         {
-            await transaction.RollbackAsync(cancellationToken);
+            if (realmLevel > probeHighestRealm)
+            {
+                await using var updateConn = await dataSource.OpenConnectionAsync(cancellationToken);
+                await using var updateOnly = new NpgsqlCommand("""
+                    UPDATE social.player_invitations
+                    SET highest_realm_level = GREATEST(highest_realm_level, $2),
+                        updated_at = $3
+                    WHERE invitee_id = $1 AND highest_realm_level < $2
+                    """, updateConn);
+                updateOnly.Parameters.Add(new NpgsqlParameter { Value = inviteeId });
+                updateOnly.Parameters.Add(new NpgsqlParameter { Value = realmLevel });
+                updateOnly.Parameters.Add(new NpgsqlParameter { Value = DateTimeOffset.UtcNow });
+                await updateOnly.ExecuteNonQueryAsync(cancellationToken);
+            }
             return [];
         }
 
-        var now = DateTimeOffset.UtcNow;
-        var granted = new List<InvitationMilestoneGrant>(2);
-        if (realmLevel >= InvitationRewards.QiRealmLevel && !qiRewarded)
+        var stripes = PlayerCommitGates.StripesFor([inviteeId, probeInviterId]);
+        await PlayerCommitGates.AcquireAllAsync(stripes, cancellationToken);
+        try
         {
-            await CommitMilestoneAsync(connection, transaction, inviteeId, inviterId,
-                InvitationRewards.MilestoneQi, InvitationRewards.QiMilestoneMerit, now, cancellationToken);
-            qiRewarded = true;
-            granted.Add(new InvitationMilestoneGrant(InvitationRewards.MilestoneQi, inviterId, InvitationRewards.QiMilestoneMerit));
-        }
-        if (realmLevel >= InvitationRewards.FoundationRealmLevel && !foundationRewarded)
-        {
-            await CommitMilestoneAsync(connection, transaction, inviteeId, inviterId,
-                InvitationRewards.MilestoneFoundation, InvitationRewards.FoundationMilestoneMerit, now, cancellationToken);
-            foundationRewarded = true;
-            granted.Add(new InvitationMilestoneGrant(InvitationRewards.MilestoneFoundation, inviterId, InvitationRewards.FoundationMilestoneMerit));
-        }
+            for (var attempt = 1; ; attempt++)
+            {
+                await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+                await using var transaction = await connection.BeginTransactionAsync(
+                    System.Data.IsolationLevel.Serializable, cancellationToken);
+                try
+                {
+                    Guid inviterId;
+                    int highestRealmLevel;
+                    bool qiRewarded;
+                    bool foundationRewarded;
+                    bool found;
+                    await using (var command = new NpgsqlCommand("""
+                        SELECT inviter_id, highest_realm_level, qi_rewarded, foundation_rewarded
+                        FROM social.player_invitations
+                        WHERE invitee_id = $1
+                        FOR UPDATE
+                        """, connection, transaction))
+                    {
+                        command.Parameters.Add(new NpgsqlParameter { Value = inviteeId });
+                        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+                        found = await reader.ReadAsync(cancellationToken);
+                        inviterId = found ? reader.GetGuid(0) : Guid.Empty;
+                        highestRealmLevel = found ? reader.GetInt32(1) : 0;
+                        qiRewarded = found && reader.GetBoolean(2);
+                        foundationRewarded = found && reader.GetBoolean(3);
+                    }
+                    if (!found)
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        return [];
+                    }
 
-        if (granted.Count > 0 || realmLevel > highestRealmLevel)
-        {
-            await using var update = new NpgsqlCommand("""
-                UPDATE social.player_invitations
-                SET highest_realm_level = GREATEST(highest_realm_level, $2),
-                    qi_rewarded = $3,
-                    foundation_rewarded = $4,
-                    updated_at = $5
-                WHERE invitee_id = $1
-                """, connection, transaction);
-            update.Parameters.Add(new NpgsqlParameter { Value = inviteeId });
-            update.Parameters.Add(new NpgsqlParameter { Value = realmLevel });
-            update.Parameters.Add(new NpgsqlParameter { Value = qiRewarded });
-            update.Parameters.Add(new NpgsqlParameter { Value = foundationRewarded });
-            update.Parameters.Add(new NpgsqlParameter { Value = now });
-            await update.ExecuteNonQueryAsync(cancellationToken);
-        }
+                    var now = DateTimeOffset.UtcNow;
+                    var granted = new List<InvitationMilestoneGrant>(2);
+                    if (realmLevel >= InvitationRewards.QiRealmLevel && !qiRewarded)
+                    {
+                        await CommitMilestoneAsync(connection, transaction, inviteeId, inviterId,
+                            InvitationRewards.MilestoneQi, InvitationRewards.QiMilestoneMerit, now, cancellationToken);
+                        qiRewarded = true;
+                        granted.Add(new InvitationMilestoneGrant(InvitationRewards.MilestoneQi, inviterId, InvitationRewards.QiMilestoneMerit));
+                    }
+                    if (realmLevel >= InvitationRewards.FoundationRealmLevel && !foundationRewarded)
+                    {
+                        await CommitMilestoneAsync(connection, transaction, inviteeId, inviterId,
+                            InvitationRewards.MilestoneFoundation, InvitationRewards.FoundationMilestoneMerit, now, cancellationToken);
+                        foundationRewarded = true;
+                        granted.Add(new InvitationMilestoneGrant(InvitationRewards.MilestoneFoundation, inviterId, InvitationRewards.FoundationMilestoneMerit));
+                    }
 
-        await transaction.CommitAsync(cancellationToken);
-        return granted;
+                    if (granted.Count > 0 || realmLevel > highestRealmLevel)
+                    {
+                        await using var update = new NpgsqlCommand("""
+                            UPDATE social.player_invitations
+                            SET highest_realm_level = GREATEST(highest_realm_level, $2),
+                                qi_rewarded = $3,
+                                foundation_rewarded = $4,
+                                updated_at = $5
+                            WHERE invitee_id = $1
+                            """, connection, transaction);
+                        update.Parameters.Add(new NpgsqlParameter { Value = inviteeId });
+                        update.Parameters.Add(new NpgsqlParameter { Value = realmLevel });
+                        update.Parameters.Add(new NpgsqlParameter { Value = qiRewarded });
+                        update.Parameters.Add(new NpgsqlParameter { Value = foundationRewarded });
+                        update.Parameters.Add(new NpgsqlParameter { Value = now });
+                        await update.ExecuteNonQueryAsync(cancellationToken);
+                    }
+
+                    await transaction.CommitAsync(cancellationToken);
+                    return granted;
+                }
+                catch (PostgresException ex) when (
+                    ex.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected
+                    && attempt < MilestoneSerializableRetryAttempts)
+                {
+                    try { await transaction.RollbackAsync(CancellationToken.None); } catch { /* ignore */ }
+                    var delay = MilestoneSerializableRetryBackoff[Math.Min(attempt - 1, MilestoneSerializableRetryBackoff.Length - 1)];
+                    await Task.Delay(delay, cancellationToken);
+                }
+            }
+        }
+        finally
+        {
+            PlayerCommitGates.ReleaseAll(stripes);
+        }
     }
 
     /// <summary>

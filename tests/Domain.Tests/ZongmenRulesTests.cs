@@ -95,4 +95,28 @@ public sealed class ZongmenRulesTests
         Assert.Equal("node.anchor", Assert.Single(restored.Directory).AnchorNodeId);
         Assert.Equal("application", Assert.Single(restored.Applications).Kind);
     }
+
+    /// <summary>UTF-8 文本净化器与宗门名称/前缀规范化：拦截 NUL、控制字符与孤立代理项，保留合法 Emoji 代理对与安全截断。</summary>
+    [Fact]
+    public void Utf8TextSanitizerAndZongmenRules_RejectOrStripNullControlAndLoneSurrogates()
+    {
+        const string validEmoji = "太初😀剑宗";
+        Assert.False(Utf8TextSanitizer.ContainsControlOrLoneSurrogate(validEmoji));
+        Assert.Equal(validEmoji, Utf8TextSanitizer.SanitizeSingleLine($"  {validEmoji}  "));
+
+        var withNullAndLone = "青\0云\uD83D宗\uDE00\u0007";
+        Assert.True(Utf8TextSanitizer.ContainsControlOrLoneSurrogate(withNullAndLone));
+        Assert.Equal("青云宗", Utf8TextSanitizer.SanitizeSingleLine(withNullAndLone));
+
+        var multiline = "第一行\r\n第二行\0\uD83D\t末";
+        Assert.Equal("第一行\n第二行\t末", Utf8TextSanitizer.SanitizeMultiline(multiline));
+
+        // "太初😀" 长度为 4（索引 2 为高代理项 \uD83D，索引 3 为低代理项 \uDE00）；在 maxChars=3 处截断必须回退到 2 避免劈裂代理对
+        Assert.Equal("太初", Utf8TextSanitizer.TruncateSafe(validEmoji, 3));
+        Assert.Equal("太初😀", Utf8TextSanitizer.TruncateSafe(validEmoji, 4));
+
+        Assert.Throws<DomainException>(() => ZongmenRules.NormalizeName("青\0云宗"));
+        Assert.Throws<DomainException>(() => ZongmenRules.NormalizeName("青云\uD83D宗"));
+        Assert.Throws<DomainException>(() => ZongmenRules.NormalizePrefix("青\uD83D"));
+    }
 }

@@ -2857,3 +2857,103 @@ test('第23轮回归：战外 Buff 窗口终点清理、互斥特质校验、Sim
   assert.equal(waveEvents[2].abilityId, 'ability.heal-test')
   assert.equal(waveEvents[2].healing, 0)
 })
+
+test('第24轮模拟器对称波次同构：满血 hpDrain 真实裁剪幽灵帧、grantAbilityBuff Phase1 快照顺序无关与同刻天罡断岳预清槽零残留', async () => {
+  const { grantAbilityBuff } = await import('./combatEngine.ts')
+  const { SimultaneousCombatWave } = await import('./simultaneousWave.ts')
+  const { useAvatarStore } = await import('../../avatarStore.ts')
+
+  // 1. 真实 advanceCombatTo 同刻波次：甲带吸血但乙被控制/0攻（甲始终满血），甲普攻触发 triggerHpDrain 的 0 治疗自指幽灵帧必须被裁剪
+  const leechFighter = createCombatantStats(1_000, 100, 0, 1.0, 1_000_000, 0, CombatDamageKind.Physical, {
+    effects: { hpDrainPoints: 25, mpDrainPoints: 0, damageReflectPoints: 0, healingBonusPoints: 0, threatOnTakenPoints: 0 },
+  })
+  const zeroAtkPeer = createCombatantStats(1_000, 0, 0, 1.0, 1_000_000, 0, CombatDamageKind.Physical)
+  const drainEnc = CombatEncounterState.createSymmetric(
+    'ts-wave-drain-prune',
+    2n,
+    [{ stats: leechFighter, skills: [] }],
+    [{ stats: zeroAtkPeer, skills: [] }],
+  )
+  decideInitialActions(drainEnc)
+  const drainStep = advanceCombatTo(drainEnc, 1.0)
+  const ghostSelfDrain = drainStep.events.filter(
+    (e) => e.attackerId === drainEnc.sideA[0].id && e.targetId === drainEnc.sideA[0].id && e.damage <= 0,
+  )
+  assert.equal(ghostSelfDrain.length, 0, '满血未损血单位在同刻波次内产生的 0 治疗 hpDrain 自指幽灵帧必须被真实裁剪')
+
+  // 2. grantAbilityBuff Phase 1 波初快照求值：即使同一波次内施法者临时技能增幅在波末提交前被驱散，growth 与层数仍严格基于调用当刻波初快照
+  const buffSpec = {
+    buffId: 'buff.sha-li',
+    name: '煞力',
+    durationSeconds: 20,
+    maxStacks: 99,
+    attackPower: 1,
+    resistancePerStack: 100,
+    resistanceStackRatio: 1.0,
+  }
+  for (const seed of [2n, 3n]) {
+    const enc = CombatEncounterState.createSymmetric(
+      `ts-phase1-buff-${seed}`,
+      seed,
+      [{ stats: createCombatantStats(1_000, 50, 100, 1.0), skills: [] }],
+      [{ stats: createCombatantStats(1_000, 50, 100, 1.0), skills: [] }],
+    )
+    enc.sideA[0].setBuff({
+      buffId: 'buff.temp-skill-bonus',
+      name: '临时神通增幅',
+      expiresAtSeconds: 10,
+      stacks: 1,
+      resetOnWave: false,
+      missingHitpointsPerStack: 0,
+      effects: [{ channel: BuffEffectChannel.SkillBonusPoints, value: 100 }],
+      statRatios: null,
+      sourceUnitId: null,
+    })
+    const wave = new SimultaneousCombatWave(0)
+    enc.activeWave = wave
+    grantAbilityBuff(buffSpec, enc.sideA[0], enc.sideA[0], 1.0, 1.0, 'ability.snap', enc)
+    // 模拟同波次后续动作在 wave.commit 执行 _buffOps 前驱散了施法者的临时技能增幅
+    enc.sideA[0].removeBuffsWhere((b) => b.buffId === 'buff.temp-skill-bonus')
+    enc.activeWave = null
+    wave.commit(enc, [])
+    assert.equal(enc.sideA[0].buffStacks('buff.sha-li'), 3, 'grantAbilityBuff 必须按 Phase 1 波初快照求值层数而非波末延迟态')
+  }
+
+  // 3. 同刻「天罡断岳」吟唱完成预清槽：奇偶种子下同刻普攻命中刚完成吟唱的目标均不得残留 buff.tiangang
+  const tiangangAbility = {
+    id: 'ability.tiangang-duanyue',
+    category: 'martial',
+    effectType: 'damage',
+    damageRatio: 1.5,
+    castMilliseconds: 2000,
+    cooldownMilliseconds: 8000,
+    targetType: 'targetEnemy',
+    channelingAttackedBuff: {
+      buffId: 'buff.tiangang',
+      name: '天罡',
+      durationSeconds: 10,
+      maxStacks: 10,
+      noLevelGrowth: true,
+    },
+  }
+  for (const seed of [302n, 303n]) {
+    const enc = CombatEncounterState.createSymmetric(
+      `ts-tiangang-sym-${seed}`,
+      seed,
+      [{ stats: createCombatantStats(5_000, 120, 20, 2.0, 1_000_000, 0), skills: [] }],
+      [{ stats: createCombatantStats(5_000, 120, 20, 2.0, 1_000_000, 0), skills: [{ ability: tiangangAbility, level: 1, triggers: [] }] }],
+    )
+    decideInitialActions(enc)
+    advanceCombatTo(enc, 2.0)
+    assert.equal(enc.sideB[0].buffStacks('buff.tiangang'), 0, `seed=${seed} 同刻吟唱完成不得因遍历顺序残留 buff.tiangang`)
+  }
+
+  // 4. useAvatarStore.reset 跨号清理已解锁付费道貌与选中态
+  useAvatarStore.getState().setUnlockedAvatars(['default', 'male', 'gothic-lolita'])
+  useAvatarStore.getState().setAvatarId('gothic-lolita')
+  assert.equal(useAvatarStore.getState().avatarId, 'gothic-lolita')
+  assert.equal(useAvatarStore.getState().isUnlocked('gothic-lolita'), true)
+  useAvatarStore.getState().reset(true)
+  assert.equal(useAvatarStore.getState().avatarId, 'default')
+  assert.equal(useAvatarStore.getState().isUnlocked('gothic-lolita'), false)
+})

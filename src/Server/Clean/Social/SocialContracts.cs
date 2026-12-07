@@ -271,6 +271,14 @@ public enum PartyJoinResult : byte
 public sealed record PlayerIdentityView(string DisplayName, long PlayerSeq);
 
 /// <summary>好友、队伍与队伍邀请的持久化边界。</summary>
+/// <summary>单事务退队/离线逐出原子提交结果：携带移除前锁定的队伍 ID、按加入序排列的剩余成员与新队长/删队标记。</summary>
+public sealed record PartyMemberRemovalResult(
+    bool Removed,
+    Guid PartyId,
+    IReadOnlyList<Guid> RemainingMemberIds,
+    bool PartyDeleted,
+    Guid? NewLeaderId);
+
 public interface ISocialRepository
 {
     /// <summary>按道号归一化精确查找玩家；不存在返回 null。</summary>
@@ -311,6 +319,9 @@ public interface ISocialRepository
 
     /// <summary>读取玩家当前队伍 ID；未组队返回 null。</summary>
     ValueTask<Guid?> GetPartyIdAsync(Guid playerId, CancellationToken cancellationToken = default);
+
+    /// <summary>校验指定角色是否为状态正常的真人账号（players.status = 1、accounts.status = 1 且 NOT is_bot）。</summary>
+    ValueTask<bool> IsActiveHumanPlayerAsync(Guid playerId, CancellationToken cancellationToken = default);
 
     /// <summary>读取队伍与其成员（含道号）；队伍不存在返回 null。</summary>
     ValueTask<PartyRecord?> GetPartyAsync(Guid partyId, CancellationToken cancellationToken = default);
@@ -356,6 +367,13 @@ public interface ISocialRepository
 
     /// <summary>移除玩家队伍成员行；玩家不在队伍返回 false。</summary>
     ValueTask<bool> TryRemovePartyMemberAsync(Guid playerId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 单事务原子退队/逐出成员：在 <c>social.parties FOR UPDATE</c> 行锁内删除成员行、
+    /// 按加入顺序锁定剩余成员，若空队则同事务删除 <c>social.parties</c>，若原队长已不在队则同事务移交队长给首位剩余成员。
+    /// </summary>
+    ValueTask<PartyMemberRemovalResult> LeaveOrRemovePartyMemberAtomicAsync(
+        Guid playerId, CancellationToken cancellationToken = default, DateTimeOffset? offlineCutoff = null);
 
     /// <summary>成员全部离开后删除空队伍记录。</summary>
     ValueTask DeletePartyIfEmptyAsync(Guid partyId, CancellationToken cancellationToken = default);
