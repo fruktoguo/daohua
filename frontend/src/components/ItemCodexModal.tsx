@@ -755,12 +755,12 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                     </section>
                   )}
 
-                  {/* 5. 装备分解返材 */}
+                  {/* 5. 装备/异材秘法分解产出 */}
                   {usages.disassembleMaterials.length > 0 && (
                     <section className="item-codex-section">
                       <div className="item-codex-section-head">
                         <span className="item-codex-section-badge item-codex-section-badge--purple">
-                          {t('game.itemUsages.categoryDisassemble')}
+                          {t(eqDef ? 'game.itemUsages.categoryDisassemble' : 'game.itemUsages.categoryMaterialDisassemble')}
                         </span>
                         <span className="item-codex-section-count">{usages.disassembleMaterials.length}</span>
                       </div>

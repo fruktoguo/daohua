@@ -86,7 +86,6 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             && (definition.ExcludedNodeIds is not { Count: > 0 } excludedNodes
                 || player.World.EdgeId is not null
                 || !excludedNodes.Contains(player.World.NodeId));
-        var hasInputs = HasAvailableRecipeInputs(player, definition, gameData, assets, deltas, out var inputsBlockedReason);
         // 底蕴成本（逆命丹等特殊配方）：与材料同为准入前置，不足时按「底蕴不足」阻断而非扣成负数。
         var foundationCost = ResolveActionFoundationCost(player, definition, gameData);
         var hasFoundation = foundationCost <= 0 || player.Progression.Foundation + 1e-9 >= foundationCost;
@@ -94,16 +93,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         var levelUnlocked = definition.FoundationCostRatio <= 0
             || gameData is null
             || player.Progression.RealmLevel >= CraftingRecipeRules.ResolveRequiredRealmLevel(definition, gameData);
-        // 讨伐行动不走「地点不符」口径：地点校验失败按条件不足阻断；其余行动维持原文案。
-        // 境界门槛优先于材料与底蕴报文案：未达境界时先阻断境界。
-        var blockedReason = availableHere
-            ? !levelUnlocked ? "尚未达到该行动所需境界等级，行动受阻。"
-                : !hasInputs ? inputsBlockedReason
-                : "底蕴不足，行动受阻。"
-            : definition.ExecutionKind == ActionExecutionKind.CombatEncounter
-                ? "条件不足，行动受阻。"
-                : "当前位置不允许执行该行动。";
-        var candidate = availableHere && hasInputs && hasFoundation && levelUnlocked
+        var candidate = hasFoundation && levelUnlocked
             && definition.ExecutionKind != ActionExecutionKind.Travel
             && (definition.ExecutionKind != ActionExecutionKind.Dungeon || action.Expedition?.DungeonEnergyCharged == true)
             ? ResolveLoadoutHandoff(player, action, gameData, assets, deltas)
@@ -121,6 +111,23 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 candidateTechniqueTraits = CombatTraitRules.CaptureTechniqueTraits(candidate.Config.TraitIds, player.Progression.UnlockedTraits);
             }
         }
+        var hasInputs = HasAvailableRecipeInputs(player, definition, gameData, assets, deltas, out var inputsBlockedReason, candidateLoadout);
+        if (!hasInputs)
+        {
+            candidate = null;
+            candidateLoadout = null;
+            candidateAutoUse = null;
+            candidateTechniqueTraits = null;
+        }
+        // 讨伐行动不走「地点不符」口径：地点校验失败按条件不足阻断；其余行动维持原文案。
+        // 境界门槛优先于材料与底蕴报文案：未达境界时先阻断境界。
+        var blockedReason = availableHere
+            ? !levelUnlocked ? "尚未达到该行动所需境界等级，行动受阻。"
+                : !hasInputs ? inputsBlockedReason
+                : "底蕴不足，行动受阻。"
+            : definition.ExecutionKind == ActionExecutionKind.CombatEncounter
+                ? "条件不足，行动受阻。"
+                : "当前位置不允许执行该行动。";
         if (availableHere && hasInputs && definition.Kind == ActionKind.Enhancement)
         {
             if (definition.Id.Value == EnhancementRules.ActionId)
@@ -178,6 +185,11 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             // 已是停泊状态的行动每轮复核准入：仍不满足时静默维持，不重复刷阻塞事件。
             if (action.Status != ActionQueueStatus.Blocked)
             {
+                if (definition.ExecutionKind == ActionExecutionKind.Timed)
+                {
+                    action.ProgressSeconds = 0;
+                    action.LockedTechniqueTraits = null;
+                }
                 action.Status = ActionQueueStatus.Blocked;
                 events ??= new();
                 events.Add(new SimulationEvent(at, "action.blocked", blockedReason, definition.Id));

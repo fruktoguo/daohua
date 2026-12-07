@@ -2659,3 +2659,201 @@ test('第22轮回归：真实 Unix 秒 1796638769 整毫秒跨越、亚 tick 持
     '组队自动消耗品槽神行符应在真实 Unix 秒下正常触发',
   )
 })
+
+test('第23轮回归：战外 Buff 窗口终点清理、互斥特质校验、SimultaneousCombatWave 延迟自疗防覆写与窗口终点吃药', async () => {
+  const { buildSimulatorCatalogPayload } = await import('../../../../../scripts/gen-simulator-catalog.mjs')
+  const liveCatalog = buildGameDataCatalog(buildSimulatorCatalogPayload())
+  const { findMutuallyExclusiveTraitPair } = await import('./rules.ts')
+  const { SimultaneousCombatWave } = await import('./simultaneousWave.ts')
+  const { restoreToState } = await import('./attributeResolver.ts')
+
+  // 1) 互斥特质检测与预演档案校验拦截（流水线 vs 慢工出细活）
+  assert.deepEqual(
+    findMutuallyExclusiveTraitPair(['trait.liushuixian', 'trait.manggongchuxihuo']),
+    ['trait.liushuixian', 'trait.manggongchuxihuo'],
+  )
+  assert.equal(findMutuallyExclusiveTraitPair(['trait.liushuixian', 'trait.wenguzhixin']), null)
+  const badProfile = createDefaultProfile(liveCatalog)
+  badProfile.traitIds = ['trait.liushuixian', 'trait.manggongchuxihuo']
+  badProfile.unlockedTraits = [
+    { id: 'trait.liushuixian', level: 1, exp: 0 },
+    { id: 'trait.manggongchuxihuo', level: 1, exp: 0 },
+  ]
+  assert.throws(
+    () => validateMember(badProfile, 0, liveCatalog),
+    /互斥/,
+    '同时携带流水线与慢工出细活的预演档案必须被 validator 拦截',
+  )
+
+  // 2) 战外 Buff 在单步模拟窗口终点整毫秒到期时当场清理（无需等下一拍）
+  const baseUnix = 1_796_638_800
+  const baseTicks = ticksFromUnixSeconds(baseUnix)
+  const buffProfile = createDefaultProfile(liveCatalog)
+  const nodes = listCombatNodeIds(liveCatalog)
+  const nodeId = nodes.includes('node.yunxi-village') ? 'node.yunxi-village' : nodes[0]
+  const buffState = restoreToState(
+    buffProfile,
+    0,
+    nodeId,
+    {
+      nodeId,
+      buildings: [],
+      effects: {
+        combatHitpointRegen: 0,
+        combatManapointRegen: 0,
+        combatDamageReductionRatio: 0,
+        monsterWeakenRatio: 0,
+      },
+      usages: [],
+    },
+    liveCatalog,
+    baseUnix,
+  )
+  buffState.lastSimulatedAtTicks = baseTicks
+  buffState.buffs = [
+    {
+      buffId: 'buff.test-window-end',
+      name: '终点测试增益',
+      sourceItemId: 'item.test',
+      stacks: 1,
+      expiresAtUnixSeconds: baseUnix + 2.5,
+      effects: [],
+      statRatios: null,
+    },
+  ]
+  const buffPlayer = createSimPlayerRuntime(buffState)
+  const buffStep = advanceSimulationTo(
+    buffPlayer,
+    addSecondsExactTicks(baseTicks, 2.5),
+    liveCatalog,
+    new Map(),
+  )
+  assert.equal(buffPlayer.state.buffs.length, 0, '单步推进至整毫秒到期边界后战外 Buff 必须当场清理')
+  assert.equal(buffStep.changed, true)
+
+  // 3) SimultaneousCombatWave.commit：同波次 50->30 截断生效 + 30->0 满血衍生 HpDrain 自指幽灵帧防串改与剔除
+  const baseStats = {
+    maxHitpoints: 100,
+    maxManapoints: 50,
+    attackPower: 20,
+    spellAttack: 10,
+    defense: 5,
+    magicResistance: 5,
+    attackSpeed: 1,
+    accuracy: 100,
+    evasion: 0,
+    critical: 0,
+    criticalResistance: 0,
+    criticalDamagePoints: 50,
+    breakPower: 0,
+    parry: 0,
+    hpRegen: 0,
+    mpRegen: 0,
+    totalDamageBonusPoints: 0,
+    damageReductionPoints: 0,
+    skillCooldownSpeedPoints: 0,
+    consumableCooldownSpeedPoints: 0,
+    effects: {
+      hpDrainPoints: 0,
+      manaDrainPoints: 0,
+      damageReflectPoints: 0,
+      healingBonusPoints: 0,
+      shieldStrengthPoints: 0,
+      threatBonusPoints: 0,
+      threatOnTakenPoints: 0,
+      aoeDamageReductionPoints: 0,
+      dotDamageBonusPoints: 0,
+      dotDamageReductionPoints: 0,
+      executeDamageBonusPoints: 0,
+    },
+    equipmentPassives: 0,
+    traits: [],
+    traitLevels: null,
+  }
+  const symEnc = CombatEncounterState.createSymmetric(
+    'wave.heal.ts',
+    20261208n,
+    [{ stats: baseStats }],
+    [{ stats: baseStats }],
+  )
+  const unitA = symEnc.sideA[0]
+  const unitB = symEnc.sideB[0]
+  unitA.hitpoints = 70
+  const waveEvents = [
+    {
+      atSeconds: 1.0,
+      attackerId: unitA.id,
+      targetId: unitB.id,
+      damage: 40,
+      hit: true,
+      damageKind: CombatDamageKind.Physical,
+      targetHitpointsAfter: unitB.hitpoints,
+      critical: false,
+      break: false,
+      parried: false,
+      abilityId: null,
+      healing: 0,
+      attackerManapointsAfter: null,
+      targetManapointsAfter: null,
+    },
+    {
+      atSeconds: 1.0,
+      attackerId: unitA.id,
+      targetId: unitA.id,
+      damage: 0,
+      hit: true,
+      damageKind: CombatDamageKind.Physical,
+      targetHitpointsAfter: unitA.hitpoints,
+      critical: false,
+      break: false,
+      parried: false,
+      abilityId: null,
+      healing: 50,
+      attackerManapointsAfter: null,
+      targetManapointsAfter: null,
+    },
+    {
+      atSeconds: 1.0,
+      attackerId: unitA.id,
+      targetId: unitA.id,
+      damage: 0,
+      hit: true,
+      damageKind: CombatDamageKind.Physical,
+      targetHitpointsAfter: unitA.hitpoints,
+      critical: false,
+      break: false,
+      parried: false,
+      abilityId: 'item.xuesha-formation-disk',
+      healing: 30,
+      attackerManapointsAfter: null,
+      targetManapointsAfter: null,
+    },
+    {
+      atSeconds: 1.0,
+      attackerId: unitA.id,
+      targetId: unitA.id,
+      damage: 0,
+      hit: true,
+      damageKind: CombatDamageKind.Spell,
+      targetHitpointsAfter: unitA.hitpoints,
+      critical: false,
+      break: false,
+      parried: false,
+      abilityId: 'ability.heal-test',
+      healing: 25,
+      attackerManapointsAfter: null,
+      targetManapointsAfter: null,
+    },
+  ]
+  const wave = new SimultaneousCombatWave(0)
+  wave.recordHeal(unitA, unitA, 50, '$drain', -1, 'hpDrain')
+  wave.recordHeal(unitA, unitA, 30, 'item.xuesha-formation-disk', -1, 'hpDrain')
+  wave.recordHeal(unitA, unitA, 25, 'ability.heal-test', 3, 'heal')
+  wave.commit(symEnc, waveEvents)
+
+  assert.equal(unitA.hitpoints, 100)
+  assert.equal(waveEvents.length, 3, '满血 0 治疗 HpDrain 自指幽灵帧应被剔除，主动技能帧保留')
+  assert.equal(waveEvents[1].healing, 30, '第一笔已截断生效的 30 治疗严禁被第二笔 30->0 覆写为 0')
+  assert.equal(waveEvents[2].abilityId, 'ability.heal-test')
+  assert.equal(waveEvents[2].healing, 0)
+})

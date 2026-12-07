@@ -172,7 +172,10 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
   const t = useT()
 
   const codexCategory = useUiStore(state => state.codexCategory)
-  const { catalog: traitCatalog, status: traitCatalogStatus } = useTraitCatalog(codexCategory === 'trait', true)
+  const { catalog: traitCatalog, status: traitCatalogStatus } = useTraitCatalog(
+    true,
+    codexCategory === 'trait' ? true : undefined,
+  )
   const setCodexCategory = useUiStore(state => state.setCodexCategory)
   const codexFilters = useUiStore(state => state.codexFilters)
   const setCodexFilters = useUiStore(state => state.setCodexFilters)

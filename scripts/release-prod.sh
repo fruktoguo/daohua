@@ -552,7 +552,7 @@ if [[ "$SKIP_ODIN" != "1" ]]; then
     NEW_ODIN_PID="$(ssh -n -o BatchMode=yes "$ODIN_HOST" "(pgrep -x DaoHua.ComputeNode 2>/dev/null || pgrep -x DaoHua.ComputeN 2>/dev/null || true) | head -n1" 2>/dev/null || true)"
     ODIN_STATUS="$(ssh -n -o BatchMode=yes "$ODIN_HOST" 'curl -s -m 2 http://127.0.0.1:8090/healthz' 2>/dev/null || printf '{"status":"offline"}')"
     if [[ -n "$NEW_ODIN_PID" && ( -z "$OLD_ODIN_PID" || "$NEW_ODIN_PID" != "$OLD_ODIN_PID" ) ]] \
-       && [[ "$ODIN_STATUS" == *'"status":"ok"'* && "$ODIN_STATUS" == *"\"version\":\"${RELEASE_TAG}\""* && "$ODIN_STATUS" == *'"upstreamConnected":true'* ]]; then
+       && [[ "$ODIN_STATUS" == *'"status":"ok"'* && "$ODIN_STATUS" == *"\"version\":\"${APP_BUILD_VERSION}\""* && "$ODIN_STATUS" == *'"upstreamConnected":true'* ]]; then
       ODIN_READY=1
       break
     fi
@@ -560,7 +560,7 @@ if [[ "$SKIP_ODIN" != "1" ]]; then
   done
   printf '  - odin PID=%s (旧 %s) 状态: %s\n' "${NEW_ODIN_PID:-无}" "${OLD_ODIN_PID:-无}" "$ODIN_STATUS"
   if [[ "$ODIN_READY" != "1" ]]; then
-    printf '错误: odin 未在 60 秒内完成重启并接入主服目标版本 %s！\n' "$RELEASE_TAG" >&2
+    printf '错误: odin 未在 60 秒内完成重启并接入主服目标版本 %s！\n' "$APP_BUILD_VERSION" >&2
     exit 1
   fi
   if [[ -n "$MAIN_FP" && "$ODIN_STATUS" != *"\"gameDataFingerprint\":\"${MAIN_FP}\""* ]]; then

@@ -300,11 +300,17 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const [meritTipInput, setMeritTipInput] = useState('10')
   const [tippingMerit, setTippingMerit] = useState(false)
 
+  const needSpiritStones = selectedPostId !== null && (detail?.board ?? board) === 'guide'
+  const needTradableMerit = acceptTarget !== null || meritTipTarget !== null
   const mySpiritStones = useGameStore(state =>
-    Math.floor(state.inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0),
+    needSpiritStones
+      ? Math.floor(state.inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0)
+      : 0,
   )
   const myTradableMerit = useGameStore(state =>
-    Math.floor(state.inventory.find(entry => entry.itemId === 'item.gongde' && !entry.variant)?.amount ?? 0),
+    needTradableMerit
+      ? Math.floor(state.inventory.find(entry => entry.itemId === 'item.gongde' && !entry.variant)?.amount ?? 0)
+      : 0,
   )
 
   const handleSelectBoard = useCallback((nextBoard: ForumBoard) => {
@@ -611,12 +617,15 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       useGameStore.getState().setNotice(t('social.guide.errorTipRange', { max: GUIDE_MAX_PRICE_STONES }))
       return
     }
-    if (mySpiritStones < parsed) {
+    const liveSpiritStones = Math.floor(
+      useGameStore.getState().inventory.find(entry => entry.itemId === 'currency.spirit-stone' && !entry.variant)?.amount ?? 0,
+    )
+    if (liveSpiritStones < parsed) {
       useGameStore.getState().setNotice(t('social.guide.insufficientStones'))
       return
     }
     setPendingTipAmount(parsed)
-  }, [mySpiritStones, t, tipInput])
+  }, [t, tipInput])
 
   const handleConfirmTip = useCallback(async () => {
     if (!detail || pendingTipAmount === null || tipping) return
@@ -751,7 +760,10 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       useGameStore.getState().setNotice(t('social.forum.errorMeritRange', { max: MAX_MERIT_TIP }))
       return
     }
-    if (parsedTip > 0 && myTradableMerit < parsedTip) {
+    const liveTradableMerit = Math.floor(
+      useGameStore.getState().inventory.find(entry => entry.itemId === 'item.gongde' && !entry.variant)?.amount ?? 0,
+    )
+    if (parsedTip > 0 && liveTradableMerit < parsedTip) {
       useGameStore.getState().setNotice(t('social.forum.insufficientTradableMerit'))
       return
     }
@@ -782,7 +794,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     } finally {
       if (mountedRef.current) setAccepting(false)
     }
-  }, [acceptTarget, acceptTipInput, accepting, detail, myTradableMerit, t])
+  }, [acceptTarget, acceptTipInput, accepting, detail, t])
 
   const handleConfirmTipMerit = useCallback(async () => {
     if (!detail || !meritTipTarget || tippingMerit) return
@@ -791,7 +803,10 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       useGameStore.getState().setNotice(t('social.forum.errorMeritRange', { max: MAX_MERIT_TIP }))
       return
     }
-    if (myTradableMerit < parsed) {
+    const liveTradableMerit = Math.floor(
+      useGameStore.getState().inventory.find(entry => entry.itemId === 'item.gongde' && !entry.variant)?.amount ?? 0,
+    )
+    if (liveTradableMerit < parsed) {
       useGameStore.getState().setNotice(t('social.forum.insufficientTradableMerit'))
       return
     }
@@ -826,7 +841,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     } finally {
       if (mountedRef.current) setTippingMerit(false)
     }
-  }, [detail, meritTipInput, meritTipTarget, myTradableMerit, t, tippingMerit])
+  }, [detail, meritTipInput, meritTipTarget, t, tippingMerit])
 
   const handleToggleTradeClosed = useCallback(async () => {
     if (!detail || togglingTrade) return

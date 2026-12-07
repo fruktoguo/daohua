@@ -973,6 +973,7 @@ export const gameZh = {
       categoryBuilding: '建筑建造与升级',
       categoryEnhanceProtection: '装备强化保护',
       categoryDisassemble: '装备分解返材',
+      categoryMaterialDisassemble: '异材秘法分解',
       tagMarket: '坊市',
       tagEnhance: '强化',
       tagSocial: '宗门',

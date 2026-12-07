@@ -164,6 +164,8 @@ const EMPTY_PICKER_INVENTORY: InventoryItem[] = []
 const EMPTY_QUEUE_ESTIMATE_EQUIPPED: readonly EquippedItem[] = []
 const EMPTY_QUEUE_ESTIMATE_ENTRIES: readonly QueueEntry[] = []
 const EMPTY_QUEUE_ESTIMATE_EQUIPMENT_DEFS: readonly CombatEquipmentDefinition[] = []
+const EMPTY_QUEUE_ESTIMATE_TRAIT_IDS: readonly string[] = []
+const EMPTY_QUEUE_ESTIMATE_UNLOCKED_TRAITS: readonly { id: string; level: number }[] = []
 
 /** 顶部当前行动栏的次数与实时总剩余耗时标签 */
 const CurrentActionRepeatsLabel = memo(function CurrentActionRepeatsLabel({
@@ -189,6 +191,8 @@ const CurrentActionRepeatsLabel = memo(function CurrentActionRepeatsLabel({
   const experience = useGameStore(state => (deps.needsFoundation ? (state.stats?.experience ?? 0) : 0))
   const realmLevel = useGameStore(state => (deps.needsFoundation ? state.stats?.realmLevel : undefined))
   const expToNextLinggen = useGameStore(state => (deps.needsFoundation ? state.stats?.expToNextLinggen : undefined))
+  const traitIds = useGameStore(state => (deps.needsEnhancementTraits ? (state.stats?.traitIds ?? EMPTY_QUEUE_ESTIMATE_TRAIT_IDS) : EMPTY_QUEUE_ESTIMATE_TRAIT_IDS))
+  const unlockedTraits = useGameStore(state => (deps.needsEnhancementTraits ? (state.stats?.unlockedTraits ?? EMPTY_QUEUE_ESTIMATE_UNLOCKED_TRAITS) : EMPTY_QUEUE_ESTIMATE_UNLOCKED_TRAITS))
   const lastQueueSyncPerformanceTime = useGameStore(state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime)
 
   const estimate = useMemo(() => calculateQueueActionEstimate({
@@ -198,10 +202,13 @@ const CurrentActionRepeatsLabel = memo(function CurrentActionRepeatsLabel({
     combatEquipment,
     queueEntries,
     equipmentCatalog,
-    stats: deps.needsFoundation ? { foundation, experience, realmLevel, expToNextLinggen } : undefined,
+    stats: (deps.needsFoundation || deps.needsEnhancementTraits)
+      ? { foundation, experience, realmLevel, expToNextLinggen, traitIds, unlockedTraits }
+      : undefined,
   }), [
     action,
     combatEquipment,
+    deps.needsEnhancementTraits,
     deps.needsFoundation,
     deps.needsInventory,
     entry,
@@ -212,6 +219,8 @@ const CurrentActionRepeatsLabel = memo(function CurrentActionRepeatsLabel({
     inventory,
     queueEntries,
     realmLevel,
+    traitIds,
+    unlockedTraits,
   ])
 
   const shouldTick = !departing &&

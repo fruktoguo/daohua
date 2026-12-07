@@ -30,7 +30,7 @@ import {
   traitSecondaryTagLabel,
 } from '../game/traitCatalog'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
-import { isExternalLocaleActive } from '../game/entityNames'
+import { isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
 import {
   GENJI_REALM_LEVEL,
   GENJI_REQUIRED_ATTR_LEVEL,
@@ -134,6 +134,13 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   useEffect(() => {
     if (!hasZhujiPill && useZhujiPill) setUseZhujiPill(false)
   }, [hasZhujiPill, useZhujiPill])
+
+  // 服用碎灵丹退回未入天门时，自动将根基子页签从「灵根」切回「六维」，防止停留在无入口孤儿子视图。
+  useEffect(() => {
+    if (stats.heavenGateEntered !== true && rootsSubTab === 'linggen') {
+      setRootsSubTab('sixDimensions')
+    }
+  }, [stats.heavenGateEntered, rootsSubTab])
 
   // 境界计算体系 (大境界 · 境界阶段 · 小境界)
   // 入天门后瓶颈 = 配表值 × 灵根乘区（总纲 §7.7.5.1），必须用服务端权威 expToNextLinggen；
@@ -405,8 +412,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     } else {
       const conflictId = findMutuallyExclusiveTrait(currentIds, id)
       if (conflictId) {
-        const currentName = displayTraitDefinition(traitCatalog, id)?.name ?? id
-        const conflictName = displayTraitDefinition(traitCatalog, conflictId)?.name ?? conflictId
+        const currentName = resolveLocalizedEntityName(t, 'trait', id, displayTraitDefinition(traitCatalog, id)?.name)
+        const conflictName = resolveLocalizedEntityName(t, 'trait', conflictId, displayTraitDefinition(traitCatalog, conflictId)?.name)
         useGameStore.getState().setNotice(t('insight.traits.mutuallyExclusiveTip', {
           name: currentName,
           conflict: conflictName,
@@ -792,7 +799,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                   </div>
                 ))}
               </div>
-            ) : rootsSubTab === 'linggen' ? (
+            ) : rootsSubTab === 'linggen' && stats.heavenGateEntered === true ? (
               <div className="insight-linggen-layout">
                 <div className="insight-roots-list">
                   {LINGGEN_ELEMENT_KEYS.map(key => {

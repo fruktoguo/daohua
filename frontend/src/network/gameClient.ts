@@ -6,6 +6,7 @@ import { useForumStore } from '../game/forumStore'
 import { useSocialStore } from '../game/socialStore'
 import { finishPendingAwakening } from '../game/traitAwakeningSettlement'
 import { isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
+import { formatNumber } from '../game/format'
 import { refreshTraitCatalog } from '../game/useTraitCatalog'
 import { getT } from '../i18n'
 import { useChatDraftStore } from '../logging/chatDraftStore'
@@ -122,12 +123,12 @@ export class GameClient {
   /** 最近一次登记的单位详情观察目标；重连握手完成后按原样重放，恢复按需属性投影。 */
   private lastInspectTarget: { side: 'enemy' | 'ally'; index: number } | null = null
   /** 待处理请求计时器；连接关闭后保留元数据，避免把可能已执行的命令静默判定为失败。 */
-  private readonly pendingRequests = new Map<string, { timer: number; onResult?: (ok: boolean, code?: string) => void }>()
+  private readonly pendingRequests = new Map<string, { timer: number; onResult?: (ok: boolean, code?: string) => void; command?: string }>()
   private readonly pendingChatSends = new Map<string, { finish: (ok: boolean) => void; timer: number }>()
   /** 手动测速与周期探活共用一份在途探测。 */
   private pendingPing: { requestId: string; sentAt: number; timer: number } | undefined
   private lastPingAt = -Infinity
-  private readonly awaitingReconnectRequests = new Set<string>()
+  private readonly awaitingReconnectRequests = new Map<string, string | undefined>()
   /** 当前连接是否已完成 HelloAck：区分「从未握上就断」与「正常会话中断」 */
   private helloAckReceived = false
   /** 连续握手未成次数：达到阈值后探测 HTTP 会话有效性，把「会话已过期」从无限静默重连中识别出来 */
@@ -465,7 +466,7 @@ export class GameClient {
         expectedStateVersion,
       }))
       if (command.startsWith('zongmen.')) this.zongmenRequests.add(requestId)
-      this.trackRequest(requestId, onResult, command === 'trait.awaken')
+      this.trackRequest(requestId, onResult, command === 'trait.awaken', command)
       return true
     } catch {
       useGameStore.getState().setNotice(getT()('common.net.queueOffline'))
@@ -805,15 +806,20 @@ export class GameClient {
   }
 
   /** UI 只在配对的权威回执到达时确认成功；失败、超时或断线仅结束等待。 */
-  private trackRequest(requestId: string, onResult?: (ok: boolean, code?: string) => void, isAwakening = false): void {
+  private trackRequest(
+    requestId: string,
+    onResult?: (ok: boolean, code?: string) => void,
+    isAwakening = false,
+    command?: string,
+  ): void {
     this.awaitingReconnectRequests.delete(requestId)
     const timer = window.setTimeout(() => {
       this.finishRequest(requestId, false)
-      this.awaitingReconnectRequests.add(requestId)
+      this.awaitingReconnectRequests.set(requestId, command)
       if (this.zongmenRequests.delete(requestId)) window.dispatchEvent(new Event('daohua:zongmen-result'))
       useGameStore.getState().setNotice(getT()(isAwakening ? 'app.awakeningPool.pending' : 'common.net.requestTimeout'))
     }, GameClient.REQUEST_TIMEOUT_MS)
-    this.pendingRequests.set(requestId, { timer, onResult })
+    this.pendingRequests.set(requestId, { timer, onResult, command })
   }
 
   /** 仅在连接完成握手且非当前在途请求时，服务端单写者门闸返回的 confirmed=false 才代表可安全解除待查锁死。 */
@@ -844,8 +850,9 @@ export class GameClient {
   private markPendingRequestsAwaitingReconnect(): void {
     for (const id of this.pendingChatSends.keys()) this.finishChatSend(id, false)
     for (const requestId of this.pendingRequests.keys()) {
+      const command = this.pendingRequests.get(requestId)?.command
       this.finishRequest(requestId, false)
-      this.awaitingReconnectRequests.add(requestId)
+      this.awaitingReconnectRequests.set(requestId, command)
     }
     if (this.zongmenRequests.size > 0) {
       this.zongmenRequests.clear()
@@ -976,6 +983,9 @@ export class GameClient {
             if (authoritative) throw new Error('命令回执与信封不匹配。')
             return
           }
+          const trackedCommand =
+            this.pendingRequests.get(result.requestId)?.command ??
+            this.awaitingReconnectRequests.get(result.requestId)
           this.awaitingReconnectRequests.delete(result.requestId)
           if (this.zongmenRequests.delete(result.requestId)) window.dispatchEvent(new Event('daohua:zongmen-result'))
           // 超 15s 晚到的回执仍要合入快照：pending 计时器只负责超时提示，资产差额仅由回执
@@ -1001,7 +1011,7 @@ export class GameClient {
           } else if (authoritative) {
             throw new Error('命令回执快照形态无效。')
           }
-          const commandNotice = resolveCommandResultNotice(result)
+          const commandNotice = resolveCommandResultNotice(result, trackedCommand)
           if (commandNotice) {
             useGameStore.getState().setNotice(commandNotice)
           }
@@ -1286,14 +1296,45 @@ const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   WRONG_LOCATION: 'common.net.cmdError.wrongLocation',
   SLOT_LOCKED: 'common.net.cmdError.slotLocked',
   INSUFFICIENT_RESOURCE: 'common.net.cmdError.insufficientResource',
+  INSUFFICIENT_ITEM: 'common.net.cmdError.insufficientItem',
+  INSUFFICIENT_MERIT: 'common.net.cmdError.insufficientMerit',
+  INSUFFICIENT_TILI: 'common.net.cmdError.insufficientTili',
+  INSUFFICIENT_FOUNDATION: 'common.net.cmdError.insufficientFoundation',
+  INSUFFICIENT_BALANCE: 'common.net.cmdError.insufficientResource',
+  INSUFFICIENTBALANCE: 'common.net.cmdError.insufficientResource',
   CONSCIOUSNESS_TOO_LOW: 'common.net.cmdError.consciousnessTooLow',
   NODE_ACTION_UNAVAILABLE: 'common.net.cmdError.nodeActionUnavailable',
   IN_PARTY_EXPEDITION: 'common.net.cmdError.inPartyExpedition',
   NODE_NOT_FOUND: 'common.net.cmdError.nodeNotFound',
   ACTION_NOT_FOUND: 'common.net.cmdError.actionNotFound',
+  ACTION_LOCKED: 'common.net.cmdError.actionLocked',
+  RECIPE_LOCKED: 'common.net.cmdError.recipeLocked',
+  REALM_TOO_LOW: 'common.net.cmdError.realmTooLow',
+  EXPERIENCE_NOT_FULL: 'common.net.cmdError.experienceNotFull',
+  HEAVEN_GATE_NOT_ROLLED: 'common.net.cmdError.heavenGateNotRolled',
+  HEAVEN_GATE_ALREADY_ROLLED: 'common.net.cmdError.heavenGateAlreadyRolled',
+  HEAVEN_GATE_NOT_ENTERED: 'common.net.cmdError.heavenGateNotEntered',
+  NO_PENDING_REROLL: 'common.net.cmdError.noPendingReroll',
+  INVALID_ALLOCATION: 'common.net.cmdError.invalidAllocation',
+  AWAKENING_CATALOG_CHANGED: 'common.net.cmdError.awakeningCatalogChanged',
+  AWAKENING_NOT_APPLIED: 'common.net.cmdError.awakeningNotApplied',
+  SHOP_OFFER_NOT_FOUND: 'common.net.cmdError.shopOfferNotFound',
+  SHOP_LIMIT_REACHED: 'common.net.cmdError.shopLimitReached',
+  ITEM_EQUIPPED: 'common.net.cmdError.itemEquipped',
+  ITEM_ENHANCE_LOCKED: 'common.net.cmdError.itemEnhanceLocked',
+  NAME_TAKEN: 'common.net.cmdError.nameTaken',
+  TRANSACTION_REJECTED: 'common.net.cmdError.transactionRejected',
+  INVALID_QUANTITY: 'common.net.cmdError.invalidQuantity',
   INVALID_ACTION_TYPE: 'common.net.invalidCommand',
   INVALID_TARGET: 'common.net.invalidCommand',
   INVALID_PAYLOAD: 'common.net.invalidCommand',
+  INVALID_ARGUMENT: 'common.net.invalidCommand',
+  INVALIDARGUMENT: 'common.net.invalidCommand',
+  INVALID_TRANSITION: 'common.net.cmdError.invalidTransition',
+  INVALIDTRANSITION: 'common.net.cmdError.invalidTransition',
+  NOT_FOUND: 'common.net.cmdError.notFound',
+  NOTFOUND: 'common.net.cmdError.notFound',
+  CONFLICT: 'common.net.cmdError.conflict',
   UNSUPPORTED_ITEM: 'common.net.invalidCommand',
   UNKNOWN_COMMAND: 'common.net.invalidCommand',
   REQUEST_ID_CONFLICT: 'common.net.invalidCommand',
@@ -1301,20 +1342,45 @@ const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   PLAYER_OWNERSHIP_LOST: 'common.net.serverUnavailable',
 }
 
+export const COMMAND_SUCCESS_I18N_KEYS: Readonly<Record<string, string>> = {
+  'ability.learn': 'common.net.cmdSuccess.abilityLearn',
+  'progression.breakthrough': 'common.net.cmdSuccess.breakthrough',
+  'progression.heaven_gate': 'common.net.cmdSuccess.heavenGate',
+  'progression.genji': 'common.net.cmdSuccess.genji',
+  'world.travel': 'common.net.cmdSuccess.worldTravel',
+  'building.build': 'common.net.cmdSuccess.buildingBuild',
+  'building.upgrade': 'common.net.cmdSuccess.buildingUpgrade',
+  'building.contribute': 'common.net.cmdSuccess.buildingContribute',
+  'market.claim': 'common.net.cmdSuccess.marketClaim',
+  'item.discard': 'common.net.cmdSuccess.itemDiscard',
+  'item.sell': 'common.net.cmdSuccess.itemSell',
+  'player.rename': 'common.net.cmdSuccess.playerRename',
+  'player.set_avatar': 'common.net.cmdSuccess.playerSetAvatar',
+  'player.set_privacy': 'common.net.cmdSuccess.playerSetPrivacy',
+  'player.unlock_avatar': 'common.net.cmdSuccess.playerUnlockAvatar',
+  'trait.set': 'common.net.cmdSuccess.traitSet',
+  'trait.awaken': 'common.net.cmdSuccess.traitAwakened',
+  'loadout.preset.apply': 'common.net.cmdSuccess.loadoutPresetApply',
+  'loadout.preset.delete': 'common.net.cmdSuccess.loadoutPresetDelete',
+  'shop.buy': 'common.net.cmdSuccess.shopBuy',
+}
+
 /**
  * 解析 WebSocket CommandResult 的顶栏提示文案：
- * - 对含 `data.mingshi`（刻印/传送）的成功回执统一走 `resolveLocalizedEntityName(t, 'location', ...)` 渲染双语提示；
- * - 外语激活时将命令失败码映射至本地化词条（并回退复用 `WS_ERROR_I18N_KEYS`），阻断服务端硬编码中文穿透至 `en-US`。
+ * - 对含结构化 `data`（命石刻印/传送、碎灵丹、筑基丹、太初月令、特质觉醒、储物袋开启）及无载荷成功命令统一映射双语词条；
+ * - 外语激活时将命令失败码映射至本地化词条（未知错误码安全回退 `common.net.invalidCommand`），阻断中文与全大写错误码泄露。
  */
 export function resolveCommandResultNotice(
   result: Pick<CommandResultDto, 'succeeded' | 'code' | 'message' | 'data'>,
+  command?: string,
 ): string | null {
   const t = getT()
   if (result.code === 'OFFER_SETTLING') {
     return t('market.npcOffer.cancelBlockedTitle')
   }
   if (result.succeeded && result.data && typeof result.data === 'object') {
-    const mingshi = (result.data as Record<string, unknown>).mingshi
+    const payload = result.data as Record<string, unknown>
+    const mingshi = payload.mingshi
     if (mingshi && typeof mingshi === 'object') {
       const row = mingshi as Record<string, unknown>
       const mode = row.mode
@@ -1327,11 +1393,58 @@ export function resolveCommandResultNotice(
           : t('app.mingshiModal.noticeTeleported', { location })
       }
     }
+    if (isExternalLocaleActive()) {
+      if (payload.suilingPill && typeof payload.suilingPill === 'object') {
+        return t('common.net.cmdSuccess.suilingPillUsed')
+      }
+      if (payload.zhujiPill && typeof payload.zhujiPill === 'object') {
+        const row = payload.zhujiPill as Record<string, unknown>
+        const qty = typeof row.quantity === 'number' && Number.isFinite(row.quantity)
+          ? Math.max(1, Math.trunc(row.quantity))
+          : 1
+        const gain = typeof row.foundationGain === 'number' && Number.isFinite(row.foundationGain)
+          ? row.foundationGain
+          : 0
+        return qty === 1
+          ? t('common.net.cmdSuccess.zhujiPillSingle', { foundation: formatNumber(gain) })
+          : t('common.net.cmdSuccess.zhujiPillBatch', { count: formatNumber(qty), foundation: formatNumber(gain) })
+      }
+      if (payload.monthlyCard && typeof payload.monthlyCard === 'object') {
+        const row = payload.monthlyCard as Record<string, unknown>
+        const days = typeof row.addDays === 'number' && Number.isFinite(row.addDays)
+          ? Math.max(1, Math.trunc(row.addDays))
+          : 30
+        return row.grantedFreeAvatar === true
+          ? t('common.net.cmdSuccess.monthlyCardActivated', { days: formatNumber(days) })
+          : t('common.net.cmdSuccess.monthlyCardRenewed', { days: formatNumber(days) })
+      }
+      if (Array.isArray(payload.awakenedTraits)) {
+        return t('common.net.cmdSuccess.traitAwakened')
+      }
+      if (payload.storageBagResult && typeof payload.storageBagResult === 'object') {
+        const row = payload.storageBagResult as Record<string, unknown>
+        const stones = typeof row.spiritStones === 'number' && Number.isFinite(row.spiritStones) ? row.spiritStones : 0
+        const gongde = typeof row.gongde === 'number' && Number.isFinite(row.gongde) ? row.gongde : 0
+        const awakening = typeof row.awakeningStones === 'number' && Number.isFinite(row.awakeningStones) ? row.awakeningStones : 0
+        let extras = ''
+        if (gongde > 0) extras += t('common.net.cmdSuccess.storageBagExtraGongde', { count: formatNumber(gongde) })
+        if (awakening > 0) extras += t('common.net.cmdSuccess.storageBagExtraAwakening', { count: formatNumber(awakening) })
+        return t('common.net.cmdSuccess.storageBagOpened', { stones: formatNumber(stones), extras })
+      }
+    }
+  }
+  if (result.succeeded && isExternalLocaleActive()) {
+    if (command && COMMAND_SUCCESS_I18N_KEYS[command]) {
+      return t(COMMAND_SUCCESS_I18N_KEYS[command])
+    }
+    if (result.message && /[\u4e00-\u9fff]/.test(result.message)) {
+      return null
+    }
   }
   if (!result.succeeded && isExternalLocaleActive()) {
     const mappedKey = COMMAND_ERROR_I18N_KEYS[result.code] ?? WS_ERROR_I18N_KEYS[result.code]
     if (mappedKey) return t(mappedKey)
-    return result.code || t('common.net.invalidCommand')
+    return t('common.net.invalidCommand')
   }
   return result.message || null
 }
@@ -1341,9 +1454,9 @@ function resolveWsErrorNotice(error: ErrorDto): string {
     if (error.code === 'OFFER_SETTLING') return getT()('market.npcOffer.cancelBlockedTitle')
     return error.message
   }
-  const mappedKey = WS_ERROR_I18N_KEYS[error.code]
+  const mappedKey = WS_ERROR_I18N_KEYS[error.code] ?? COMMAND_ERROR_I18N_KEYS[error.code]
   if (mappedKey) return getT()(mappedKey)
-  if (isExternalLocaleActive()) return error.code || getT()('common.net.invalidCommand')
+  if (isExternalLocaleActive()) return getT()('common.net.invalidCommand')
   return error.message || error.code
 }
 

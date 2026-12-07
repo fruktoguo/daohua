@@ -1059,6 +1059,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "INVALID_PAYLOAD", "物品或数量无效。", before);
                         if (string.Equals(useItemId, StorageBagOpenRules.AwakeningStoneItemId.Value, StringComparison.Ordinal))
                             return new PlayerCommandResult(false, TraitAwakeningCatalog.CatalogChanged, "觉醒方式已更新，请刷新后再试。", before);
+
+                        before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
+                        dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                        wallet = WalletOf(playerId);
+
                         if (string.Equals(useItemId, StorageBagDropRules.BrokenBagItemId.Value, StringComparison.Ordinal))
                         {
                             var bagKey = StorageBagDropRules.BrokenBagItemId;
@@ -1230,10 +1235,6 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         if (string.Equals(useItemId, HeavenGateRules.SuilingPillItemId, StringComparison.Ordinal))
                         {
-                            before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
-                            dirtySectionsBefore = ecs.GetDirtySections(playerId);
-                            wallet = WalletOf(playerId);
-
                             if (useQuantity != 1)
                                 return new PlayerCommandResult(false, "INVALID_PAYLOAD", "碎灵丹每次只能服用 1 枚。", before);
 
@@ -1293,9 +1294,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         if (string.Equals(useItemId, MingshiRules.ItemId, StringComparison.Ordinal))
                         {
-                            before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
-                            dirtySectionsBefore = ecs.GetDirtySections(playerId);
-                            wallet = WalletOf(playerId);
+                            if (useQuantity != 1)
+                                return new PlayerCommandResult(false, "INVALID_QUANTITY", "命石每次只能使用 1 块。", before);
 
                             var mingshiMode = payload.TryGetProperty("mode", out var modeElem) && modeElem.ValueKind == JsonValueKind.String
                                 ? modeElem.GetString()?.Trim().ToLowerInvariant() : null;
@@ -1619,6 +1619,18 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     return new PlayerCommandResult(false, "HEAVEN_GATE_NOT_ROLLED", "尚未开天门，无可逆天改命。", before);
                                 var usePill = payload.TryGetProperty("usePill", out var pillElement)
                                     && pillElement.ValueKind == JsonValueKind.True;
+                                if (usePill)
+                                {
+                                    before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
+                                    dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                                    wallet = WalletOf(playerId);
+                                    gateProgression = before.State.Progression;
+                                    gateExpCap = HeavenGateRules.ResolveExpCapWithLinggen(
+                                        gateProgression.RealmLevel,
+                                        gateProgression.HeavenGateConfirmed ?? LinggenValues.Empty,
+                                        gateProgression.HeavenGateEntered,
+                                        gameData.RealmProgression);
+                                }
                                 // 改命成本与逆命丹价值同源：两者都由 HeavenGateRules 的同一比例口径折算。
                                 var rerollCost = HeavenGateRules.ResolveRerollFoundationCost(gateExpCap, usePill);
                                 if (gateProgression.Foundation + 1e-9 < rerollCost)
@@ -1730,6 +1742,12 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             if (pillElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                                 return new PlayerCommandResult(false, "INVALID_PAYLOAD", "筑基丹使用标记无效。", before);
                             usePill = pillElement.ValueKind == JsonValueKind.True;
+                        }
+                        if (usePill)
+                        {
+                            before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
+                            dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                            wallet = WalletOf(playerId);
                         }
                         var pillKey = new AssetKey(new ItemId(GenjiRules.ZhujiPillItemId));
                         if (usePill && wallet.Get(pillKey) + 1e-9 < count)

@@ -335,6 +335,22 @@ public static class EcsActionSession
             e.Player, action, definition, e.Catalog, state, result, e.WindowStart, e.WindowEnd,
             e.RemainingSeconds, e.Core, e.WorkingWallet, e));
         e.Cursor = e.WindowStart.AddSecondsExact(e.WindowElapsedSeconds - e.RemainingSeconds);
+        // 预算终点在窗口战报落账后补判一次：当本资源窗口恰切在消耗品/术法槽符箓整毫秒出冷却边界且终点无自然边界时，
+        // 确保在线单步推进当拍触发吃药/打符，同时保证窗口内早先的战斗事件严格按时间序先于终点消耗品事件输出。
+        if (state.Outcome == CombatOutcome.Running)
+        {
+            var consumption = new CombatPhaseContext { Encounter = state };
+            CombatPveConsumableSystem.Wake(encounter, consumption, e, e.Cursor, null);
+            if (state.Outcome != CombatOutcome.Running)
+            {
+                var endResult = new CombatAdvanceResult(state.EncounterId, state.ElapsedSeconds, state.ElapsedSeconds,
+                    state.Outcome, [], state.Sequence);
+                e.RemainingSeconds = CombatPveSettlementSystem.Complete(encounter, new(
+                    e.Player, action, definition, e.Catalog, state, endResult, e.WindowStart, e.WindowEnd,
+                    e.RemainingSeconds, e.Core, e.WorkingWallet, e));
+                e.Cursor = e.WindowStart.AddSecondsExact(e.WindowElapsedSeconds - e.RemainingSeconds);
+            }
+        }
         var combat = e.Entity.GetComponent<PlayerCombatComponent>()!;
         combat.LastOutcome = state.Outcome;
         combat.LastEventCount = e.BattleEvents.Count;

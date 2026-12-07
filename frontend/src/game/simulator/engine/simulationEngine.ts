@@ -120,6 +120,12 @@ export function advanceSimulationTo(
       ? result.actualElapsedSeconds
       : ticksDiffSeconds(nowTicks, coreTarget)
     if (completeResourceRegeneration(player, catalog, regenStep)) changed = true
+    if (
+      player.state.buffs.length > 0 &&
+      player.expireBuffs(ticksToUnixSeconds(player.lastSimulatedAtTicks))
+    ) {
+      changed = true
+    }
     if (stopWhenQueueEmpty && player.actions.length === 0) break
   }
   live.flush()
@@ -350,6 +356,7 @@ function advanceCombatAction(
 
   const battleFrom = battleState.elapsedSeconds
   let combatResult
+  let evaluateWindowEndConsumables: (() => void) | null = null
   if (consumableSchedule === ConsumableScheduleMode.EventDriven && wallet !== null) {
     const callWallTicks = addSecondsExactTicks(targetTicks, -stateRef.remainingSeconds)
     const panelFrozen = action.participation?.spec != null
@@ -402,6 +409,42 @@ function advanceCombatAction(
       evaluateConsumablesAt(wallAtTicks, ctx, null)
     }, battleState)
     combatResult = advanceCombatTo(battleState, battleFrom + stateRef.remainingSeconds, hook)
+    evaluateWindowEndConsumables = () => {
+      if (battleState.outcome !== CombatOutcome.Running) return
+      evaluateConsumablesAt(
+        addSecondsExactTicks(callWallTicks, battleState.elapsedSeconds - battleFrom),
+        battleState,
+        null,
+      )
+      if (battleState.outcome !== CombatOutcome.Running) {
+        live?.release(action)
+        completeCombatAdvanceCore(
+          player,
+          action,
+          encounter,
+          catalog,
+          battleState,
+          {
+            encounterId: battleState.encounterId,
+            fromSeconds: battleState.elapsedSeconds,
+            toSeconds: battleState.elapsedSeconds,
+            outcome: battleState.outcome,
+            events: [],
+            sequence: battleState.sequence,
+            playerDeathTimestamps: null,
+            playerRespawnTimestamps: null,
+            allyDeathMarks: null,
+            allyRespawnMarks: null,
+          },
+          fromTicks,
+          targetTicks,
+          stateRef,
+          deltas,
+          events,
+          wallet,
+        )
+      }
+    }
   } else {
     combatResult = advanceCombatTo(battleState, battleFrom + stateRef.remainingSeconds)
   }
@@ -423,4 +466,5 @@ function advanceCombatAction(
     events,
     wallet,
   )
+  evaluateWindowEndConsumables?.()
 }

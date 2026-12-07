@@ -17,6 +17,17 @@ export interface EffectiveEnhancementConsumables {
   items: EnhancementConsumableBonusItem[]
 }
 
+export interface ConsumableSpeedBonusItem {
+  itemId: string
+  name: string
+  ratio: number
+}
+
+export interface EffectiveConsumableSpeedBonuses {
+  totalRatio: number
+  items: ConsumableSpeedBonusItem[]
+}
+
 function getUnvariantInventoryAmount(
   inventory: readonly InventoryItem[] | Readonly<Record<string, number>>,
   itemId: string,
@@ -104,6 +115,49 @@ export function resolveEffectiveEnhancementSuccessBonuses(
   }
 
   return { totalBonus, items: bonusItems }
+}
+
+/**
+ * 统计指定栏位当前可即时生效的持续消耗品通用百艺速度加成（含已充能残余与开轮可自动充能的库存）：
+ * 与服务端 TimedActionDurationRules.EffectiveConsumableSpeedRatio + PrepareSustainedAutoUse 同口径，
+ * 按 itemId 预约扣减库存，防止背包仅 1 份消耗品被多个空槽重复计入。
+ */
+export function resolveEffectiveConsumableSpeedBonuses(
+  slots: readonly AutoUseSlot[] | undefined,
+  items: readonly ItemDefinition[],
+  inventory: readonly InventoryItem[] | Readonly<Record<string, number>>,
+  bar: AutoUseBarType = 'enhancement',
+): EffectiveConsumableSpeedBonuses {
+  if (!slots || slots.length === 0) return { totalRatio: 0, items: [] }
+  const itemById = new Map(items.map(item => [item.itemId, item]))
+  const reservedByItem = new Map<string, number>()
+  const bonusItems: ConsumableSpeedBonusItem[] = []
+  let totalRatio = 0
+
+  for (const slot of slots) {
+    if (!slot.enabled || !slot.itemId) continue
+    if (slot.actionType && slot.actionType.toLowerCase() !== bar.toLowerCase()) continue
+    const item = itemById.get(slot.itemId)
+    const ratio = item?.techniqueSpeedRatio
+    if (!item || ratio === undefined || !Number.isFinite(ratio) || ratio <= 0) continue
+    if (!item.usableBars.includes(bar)) continue
+
+    const remaining = slot.remainingDurationSeconds ?? 0
+    if (remaining <= 0) {
+      const canActivate = item.isContinuous === true
+        && (item.durationSeconds ?? 0) > 0
+        && item.durable !== true
+      if (!canActivate) continue
+      const reserved = reservedByItem.get(item.itemId) ?? 0
+      if (getUnvariantInventoryAmount(inventory, item.itemId) - reserved + 1e-12 < 1) continue
+      reservedByItem.set(item.itemId, reserved + 1)
+    }
+
+    totalRatio += ratio
+    bonusItems.push({ itemId: item.itemId, name: item.name, ratio })
+  }
+
+  return { totalRatio, items: bonusItems }
 }
 
 /**

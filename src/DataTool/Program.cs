@@ -467,6 +467,11 @@ static void ValidateReferences(string directory)
             var disassembleOutputs = Property(item, "disassembleOutputs");
             if (disassembleOutputs.ValueKind != JsonValueKind.Undefined)
             {
+                var srcKind = Text(item, "kind");
+                var srcCategory = Text(item, "category");
+                Require(!string.Equals(srcKind, "currency", StringComparison.Ordinal)
+                        && !string.Equals(srcCategory, "currency", StringComparison.Ordinal),
+                    $"{Rel(directory, file)} 货币物品 {itemId} 禁止声明 disassembleOutputs。");
                 Require(disassembleOutputs.ValueKind == JsonValueKind.Object,
                     $"{Rel(directory, file)} 物品 {itemId} 的 disassembleOutputs 必须是对象。");
                 var outCount = 0;
@@ -478,8 +483,8 @@ static void ValidateReferences(string directory)
                         $"{Rel(directory, file)} 物品 {itemId} 的 disassembleOutputs 不得自引用。");
                     Require(prop.Value.ValueKind == JsonValueKind.Number
                             && prop.Value.TryGetDouble(out var outAmt)
-                            && double.IsFinite(outAmt) && outAmt > 0,
-                        $"{Rel(directory, file)} 物品 {itemId} 的 disassembleOutputs.{prop.Name} 必须为正有限数。");
+                            && double.IsFinite(outAmt) && outAmt >= 1 && outAmt == Math.Floor(outAmt),
+                        $"{Rel(directory, file)} 物品 {itemId} 的 disassembleOutputs.{prop.Name} 必须为正整数。");
                     outCount++;
                 }
                 Require(outCount > 0,
@@ -490,6 +495,7 @@ static void ValidateReferences(string directory)
 
     // 校验可分解材料防倒挂守恒：分解产物的系统回收总价不得超过来源材料自身 sellPrice，防止分解后化灵套利。
     var itemSellPrices = new Dictionary<string, double>(StringComparer.Ordinal);
+    var currencyItemIds = new HashSet<string>(StringComparer.Ordinal);
     var itemDisassembleSpecs = new List<(string ItemId, string File, double SellPrice, List<(string OutId, double Amount)> Outputs)>();
     foreach (var file in JsonFiles(directory, "items"))
     {
@@ -499,6 +505,9 @@ static void ValidateReferences(string directory)
             var id = Text(item, "id");
             var sp = Number(item, "sellPrice", 0);
             itemSellPrices[id] = sp;
+            if (string.Equals(Text(item, "kind"), "currency", StringComparison.Ordinal)
+                || string.Equals(Text(item, "category"), "currency", StringComparison.Ordinal))
+                currencyItemIds.Add(id);
             var dis = Property(item, "disassembleOutputs");
             if (dis.ValueKind == JsonValueKind.Object)
             {
@@ -511,9 +520,14 @@ static void ValidateReferences(string directory)
     }
     foreach (var (srcId, srcFile, srcPrice, outs) in itemDisassembleSpecs)
     {
-        if (srcPrice <= 0) continue;
+        foreach (var (outId, _) in outs)
+        {
+            Require(!currencyItemIds.Contains(outId),
+                $"{srcFile} 物品 {srcId} 的 disassembleOutputs 不得直接产出货币 {outId}。");
+        }
+        var effectiveSrcPrice = Math.Max(0, srcPrice);
         var totalOutputPrice = outs.Sum(o => itemSellPrices.GetValueOrDefault(o.OutId) * o.Amount);
-        Require(totalOutputPrice <= srcPrice + 1e-6,
+        Require(totalOutputPrice <= effectiveSrcPrice + 1e-6,
             $"{srcFile} 物品 {srcId}（sellPrice={srcPrice}）分解产物回收总价 {totalOutputPrice} 超过自身回收价，存在化灵倒挂套利。");
     }
 
@@ -594,6 +608,17 @@ static void ValidateReferences(string directory)
         }
     }
 
+    var allowedShopOfferKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "id",
+        "itemId",
+        "unitPrice",
+        "dailyLimit",
+        "monthlyCardDailyLimitBonus",
+        "sortOrder",
+        "currencyItemId",
+        "currencyId"
+    };
     foreach (var file in JsonFiles(directory, "shop"))
     {
         using var doc = JsonDocument.Parse(File.ReadAllBytes(file));
@@ -602,6 +627,11 @@ static void ValidateReferences(string directory)
             var id = Text(offer, "id");
             Require(id.StartsWith("shop.", StringComparison.Ordinal) && id.Length <= 64,
                 $"{Rel(directory, file)} 商店商品 ID 无效：{id}（必须以 shop. 开头且长度 ≤64）。");
+            foreach (var key in ObjectKeys(offer))
+            {
+                Require(allowedShopOfferKeys.Contains(key),
+                    $"{Rel(directory, file)} 商店商品 {id} 包含未授权字段 {key}。");
+            }
             var itemId = Text(offer, "itemId");
             Require(items.Contains(itemId),
                 $"{Rel(directory, file)} 商店商品 {id} 引用了不存在的物品 {itemId}。");
@@ -614,12 +644,32 @@ static void ValidateReferences(string directory)
             Require(unitPrice > 0 && double.IsFinite(unitPrice) && unitPrice == Math.Floor(unitPrice),
                 $"{Rel(directory, file)} 商店商品 {id} 的 unitPrice={unitPrice} 必须是正整数。");
             var dailyLimitProp = Property(offer, "dailyLimit");
+            var hasDailyLimit = false;
             if (dailyLimitProp.ValueKind is not JsonValueKind.Undefined and not JsonValueKind.Null)
             {
                 Require(dailyLimitProp.ValueKind == JsonValueKind.Number
                         && dailyLimitProp.TryGetInt32(out var dailyLimit)
                         && dailyLimit > 0,
                     $"{Rel(directory, file)} 商店商品 {id} 的 dailyLimit 必须是正整数。");
+                hasDailyLimit = true;
+            }
+            var monthlyBonusProp = Property(offer, "monthlyCardDailyLimitBonus");
+            if (monthlyBonusProp.ValueKind is not JsonValueKind.Undefined and not JsonValueKind.Null)
+            {
+                var monthlyBonus = 0;
+                Require(monthlyBonusProp.ValueKind == JsonValueKind.Number
+                        && monthlyBonusProp.TryGetInt32(out monthlyBonus)
+                        && monthlyBonus >= 0,
+                    $"{Rel(directory, file)} 商店商品 {id} 的 monthlyCardDailyLimitBonus 必须是非负整数。");
+                Require(monthlyBonus == 0 || hasDailyLimit,
+                    $"{Rel(directory, file)} 商店商品 {id} 未设置 dailyLimit 时不得配置正数 monthlyCardDailyLimitBonus。");
+            }
+            var sortOrderProp = Property(offer, "sortOrder");
+            if (sortOrderProp.ValueKind is not JsonValueKind.Undefined and not JsonValueKind.Null)
+            {
+                Require(sortOrderProp.ValueKind == JsonValueKind.Number
+                        && sortOrderProp.TryGetInt32(out _),
+                    $"{Rel(directory, file)} 商店商品 {id} 的 sortOrder 必须是整数。");
             }
         }
     }

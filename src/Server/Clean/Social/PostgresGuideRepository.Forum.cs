@@ -16,6 +16,7 @@ public sealed partial class PostgresGuideRepository
 {
     public const int DefaultCommentListLimit = 500;
     public const int MaxCommentListLimit = 1000;
+    public const int MaxPublicBugCommentsPerPost = 50;
 
     /// <summary>读取玩家在非攻略板块（提问/Bug/交易）当前北京时间自然日与自然周累计发帖次数。</summary>
     public async ValueTask<(int TodayCount, int WeekCount)> GetGeneralQuotaUsageAsync(
@@ -1073,16 +1074,27 @@ public sealed partial class PostgresGuideRepository
         {
             var postIds = rows.Select(r => r.PostId).ToArray();
             await using var commentCmd = new NpgsqlCommand("""
-                SELECT c.post_id, c.comment_id, p.display_name, c.body, c.created_at
-                FROM social.forum_comments c
-                JOIN identity.players p ON p.player_id = c.author_id
-                JOIN identity.accounts a ON a.account_id = p.account_id
-                WHERE c.post_id = ANY($1)
-                  AND c.deleted_at IS NULL
-                  AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
-                ORDER BY c.created_at ASC, c.comment_id ASC
+                WITH ranked AS (
+                    SELECT c.post_id,
+                           c.comment_id,
+                           p.display_name,
+                           c.body,
+                           c.created_at,
+                           ROW_NUMBER() OVER (PARTITION BY c.post_id ORDER BY c.created_at DESC, c.comment_id DESC) AS rn
+                    FROM social.forum_comments c
+                    JOIN identity.players p ON p.player_id = c.author_id
+                    JOIN identity.accounts a ON a.account_id = p.account_id
+                    WHERE c.post_id = ANY($1)
+                      AND c.deleted_at IS NULL
+                      AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
+                )
+                SELECT post_id, comment_id, display_name, body, created_at
+                FROM ranked
+                WHERE rn <= $2
+                ORDER BY post_id, created_at ASC, comment_id ASC
                 """, conn);
             commentCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Uuid, Value = postIds });
+            commentCmd.Parameters.Add(new NpgsqlParameter { Value = MaxPublicBugCommentsPerPost });
             await using var reader = await commentCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {

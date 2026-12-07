@@ -2,7 +2,7 @@
  * 行动产出、持续消耗品加成与动态加成解算器
  */
 
-import type { ActionDefinition, AutoUseBarType, AutoUseSlot, InventoryItem, ItemDefinition, NodeBuildingEffectSet, Stats } from './types'
+import type { ActionDefinition, AutoUseBarType, AutoUseSlot, CombatEquipmentDefinition, InventoryItem, ItemDefinition, NodeBuildingEffectSet, Stats } from './types'
 import {
   calculateRealmProgress,
   calculateTechniqueProgress,
@@ -16,8 +16,8 @@ import {
   TECHNIQUE_IDS,
   TECHNIQUE_SPEED_RATIO_PER_LEVEL,
 } from './combatConstants'
-import { resolveAssetName } from './entityNames'
-import { autoUseBarFor, findEquipmentInCatalog, resolveWorldLocationName } from './ids'
+import { resolveAssetName, resolveLocalizedEntityName } from './entityNames'
+import { autoUseBarFor, findEquipmentInCatalog, findItemInCatalog, resolveWorldLocationName } from './ids'
 import { getT } from '../i18n'
 import { linggenTechniqueSpeedRatio } from './linggenCalculations'
 import { hasActiveSustainedEffect } from './sustainedConsumables'
@@ -284,10 +284,13 @@ export function calculateActionYieldPreview({
   const bonuses: ActiveBonusDetail[] = []
 
   // 1. 持续消耗品 / 丹药加成（与服务端 TryGetSustainedConsumable 同口径：
-  //    槽位启用、物品存在、持续型且时长为正、行动归属栏域匹配且物品声明该栏域）
+  //    槽位启用、物品存在、持续型且时长为正、行动归属栏域匹配且物品声明该栏域；
+  //    对空余时长槽按 itemId 统一预约扣减库存，防止背包仅 1 份消耗品被多槽重复计入）
   let autoUseMultiplier = 1.0
   const actionBar = autoUseBarFor(action)
   const slotsForType = actionBar ? (autoUseSlots?.[actionBar] ?? []) : []
+  const reservedStock = new Map<string, number>()
+  const activeSustainedSlots: Array<{ slot: AutoUseSlot; itemDef: ItemDefinition }> = []
   for (const slot of slotsForType) {
     if (!slot || !slot.enabled || !slot.itemId) continue
     const itemDef = items.find(item => item.itemId === slot.itemId)
@@ -297,9 +300,15 @@ export function calculateActionYieldPreview({
 
     // 检查是否有持续时间或背包有货可自动补充
     const hasRemaining = (slot.remainingDurationSeconds ?? 0) > 0
-    const hasStock = getItemAmount(inventory, slot.itemId) >= 1
-    if (!hasRemaining && !hasStock) continue
+    if (!hasRemaining) {
+      const used = reservedStock.get(slot.itemId) ?? 0
+      if (getItemAmount(inventory, slot.itemId) - used + 1e-12 < 1) continue
+      reservedStock.set(slot.itemId, used + 1)
+    }
+    activeSustainedSlots.push({ slot, itemDef })
+  }
 
+  for (const { itemDef } of activeSustainedSlots) {
     let itemMult = 1.0
     if (actionType === 'cultivation' && itemDef.cultivationMultiplier && itemDef.cultivationMultiplier > 0) {
       itemMult = itemDef.cultivationMultiplier
@@ -311,13 +320,14 @@ export function calculateActionYieldPreview({
     if (itemMult !== 1.0) {
       autoUseMultiplier *= itemMult
       const percent = Math.round((itemMult - 1.0) * 100)
+      const localizedItemName = resolveAssetName(t, itemDef.itemId, itemDef.name)
       bonuses.push({
-        sourceName: itemDef.name,
+        sourceName: localizedItemName,
         tag: `${percent >= 0 ? '+' : ''}${percent}%`,
         type: 'pill',
         multiplier: itemMult,
         description: t('app.action.bonusPillDesc', {
-          name: itemDef.name,
+          name: localizedItemName,
           percent: `${percent >= 0 ? '+' : ''}${percent}`,
         }),
       })
@@ -425,25 +435,17 @@ export function calculateActionYieldPreview({
       }
     }
     // 持续消耗品通用百艺速度加成（与服务端 TimedActionDurationRules.EffectiveConsumableSpeedRatio 同口径）
-    for (const slot of slotsForType) {
-      if (!slot || !slot.enabled || !slot.itemId) continue
-      const itemDef = items.find(item => item.itemId === slot.itemId)
-      if (!itemDef) continue
-      const isApplicable = actionBar !== null && hasActiveSustainedEffect(itemDef, action, actionBar)
-      if (!isApplicable) continue
-      const hasRemaining = (slot.remainingDurationSeconds ?? 0) > 0
-      const hasStock = getItemAmount(inventory, slot.itemId) >= 1
-      if (!hasRemaining && !hasStock) continue
-
+    for (const { itemDef } of activeSustainedSlots) {
       if (itemDef.techniqueSpeedRatio && itemDef.techniqueSpeedRatio > 0) {
         techniqueSpeedRatio += itemDef.techniqueSpeedRatio
         const speedPercent = Math.round(itemDef.techniqueSpeedRatio * 100)
+        const localizedItemName = resolveAssetName(t, itemDef.itemId, itemDef.name)
         bonuses.push({
-          sourceName: itemDef.name,
+          sourceName: localizedItemName,
           tag: t('app.action.bonusBuildingSpeedTag', { percent: speedPercent }),
           type: 'speed',
           description: t('app.action.bonusToolSpeedDesc', {
-            name: itemDef.name,
+            name: localizedItemName,
             percent: speedPercent,
           }),
         })
@@ -455,12 +457,13 @@ export function calculateActionYieldPreview({
       techniqueSpeedRatio += traitSpeed.totalRatio
       for (const entry of traitSpeed.entries) {
         const speedPercent = +(entry.ratio * 100).toFixed(1)
+        const localizedTraitName = resolveLocalizedEntityName(t, 'trait', entry.traitId, entry.name)
         bonuses.push({
-          sourceName: entry.name,
+          sourceName: localizedTraitName,
           tag: t('app.action.bonusBuildingSpeedTag', { percent: speedPercent }),
           type: 'speed',
           description: t('app.action.bonusTraitSpeedDesc', {
-            name: entry.name,
+            name: localizedTraitName,
             percent: speedPercent,
           }),
         })
@@ -643,4 +646,90 @@ export function calculateActionYieldPreview({
     slowCraftExtraOutputRatio,
     techniqueExpBonusRatio,
   }
+}
+
+/**
+ * 计算目标装备或可分解材料的单次分解产出（同构于服务端 SecretArtRules.ComputeDisassemblyReturns）：
+ * 1) 存在锻造配方的装备：递归展开为基础原材料后按每种 70% 向下取整；
+ * 2) 声明 disassembleOutputs 的材料：按配表声明直接返回对应产物数量。
+ */
+export function computeDisassemblyReturns(
+  targetItemId: string,
+  actions: readonly ActionDefinition[],
+  items?: readonly ItemDefinition[],
+  equipment?: readonly CombatEquipmentDefinition[],
+): Array<{ itemId: string; amount: number }> {
+  const maxDepth = 4
+  const knownItemIds = items && items.length > 0 ? new Set(items.map(it => it.itemId)) : null
+  function collect(id: string, depth: number): Map<string, number> | null {
+    if (depth > maxDepth) return null
+    const recipe = actions.find(a =>
+      a.technique === 'forging' &&
+      a.yields?.some(y => y.kind === 'item' && y.id === id)
+    )
+    if (!recipe || !recipe.inputs) return null
+    let outputAmount = 0
+    for (const y of recipe.yields ?? []) {
+      if (y.kind === 'item' && y.id === id) {
+        outputAmount += y.amount ?? 1
+      }
+    }
+    if (outputAmount <= 0) return null
+
+    const map = new Map<string, number>()
+    for (const [inputId, inputAmount] of Object.entries(recipe.inputs)) {
+      const perOutput = inputAmount / outputAmount
+      if (inputId.startsWith('equipment.')) {
+        const nested = collect(inputId, depth + 1)
+        if (!nested) return null
+        for (const [matId, matAmt] of nested) {
+          map.set(matId, (map.get(matId) ?? 0) + matAmt * perOutput)
+        }
+      } else {
+        if (knownItemIds && !knownItemIds.has(inputId)) return null
+        map.set(inputId, (map.get(inputId) ?? 0) + perOutput)
+      }
+    }
+    return map
+  }
+
+  const isEquipmentTarget =
+    targetItemId.startsWith('equipment.') ||
+    (equipment ? Boolean(findEquipmentInCatalog(equipment, targetItemId)) : false)
+  const baseMats = collect(targetItemId, 0)
+  if (isEquipmentTarget) {
+    if (!baseMats) return []
+    const result: Array<{ itemId: string; amount: number }> = []
+    for (const [matId, amt] of baseMats) {
+      const floored = Math.floor(amt * 0.70)
+      if (floored > 0) {
+        result.push({ itemId: matId, amount: floored })
+      }
+    }
+    return result
+  }
+  if (baseMats) {
+    const result: Array<{ itemId: string; amount: number }> = []
+    for (const [matId, amt] of baseMats) {
+      const floored = Math.floor(amt * 0.70)
+      if (floored > 0) {
+        result.push({ itemId: matId, amount: floored })
+      }
+    }
+    return result
+  }
+
+  const itemDef = items ? findItemInCatalog(items, targetItemId) : undefined
+  if (itemDef?.disassembleOutputs) {
+    const result: Array<{ itemId: string; amount: number }> = []
+    for (const [outId, amt] of Object.entries(itemDef.disassembleOutputs)) {
+      if (knownItemIds && !knownItemIds.has(outId)) continue
+      if (typeof amt === 'number' && Number.isFinite(amt) && amt > 0) {
+        result.push({ itemId: outId, amount: amt })
+      }
+    }
+    return result
+  }
+
+  return []
 }

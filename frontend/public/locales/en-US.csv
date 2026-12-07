@@ -2610,19 +2610,72 @@ common.itemMenu.viewMarketBook,查看盘口,View Market
 common.localeName,简体中文,English
 common.maxLevelReached,已达最高等级,Max Level Reached
 common.net.catalogVersionMismatch,游戏配表版本不一致，请稍后重试。,Game catalog version mismatch. Please try again shortly.
+common.net.cmdError.actionLocked,该行动尚未解锁。,This action is not unlocked yet.
 common.net.cmdError.actionNotFound,目标行动不存在或已结束。,Target action does not exist or has already ended.
 common.net.cmdError.alreadyAtTarget,已身处目标地点，无需移动。,You are already at the target location.
+common.net.cmdError.awakeningCatalogChanged,特质目录已更新，请刷新后重试。,Trait catalog has been updated. Please refresh and try again.
+common.net.cmdError.awakeningNotApplied,觉醒未完成，未消耗觉醒石。,Awakening did not complete; no Awakening Stones were consumed.
+common.net.cmdError.conflict,当前状态不允许执行此操作。,Cannot perform this action in your current state.
 common.net.cmdError.consciousnessTooLow,神识不足，无法感知或前往该隐藏地点。,Insufficient Spiritual Sense to perceive or reach this hidden location.
 common.net.cmdError.cooldownActive,当前处于冷却中，请稍后再试。,Cooldown is active. Please try again later.
+common.net.cmdError.experienceNotFull,本层修为尚未圆满。,Current realm Cultivation is not full yet.
+common.net.cmdError.heavenGateAlreadyRolled,天门已开，灵根已现。,Heaven Gate is already open and Spirit Roots are revealed.
+common.net.cmdError.heavenGateNotEntered,尚未入天门，请先完成入天门。,You have not entered the Heaven Gate yet.
+common.net.cmdError.heavenGateNotRolled,尚未开天门，无法执行此操作。,Heaven Gate has not been opened yet.
 common.net.cmdError.inCombat,当前处于战斗中，无法执行该操作。,Cannot perform this action while in combat.
 common.net.cmdError.inPartyExpedition,组队讨伐进行中，无法执行此操作。,Cannot perform this action during a party expedition.
+common.net.cmdError.insufficientFoundation,道基底蕴不足。,Insufficient Dao Foundation.
+common.net.cmdError.insufficientItem,所需丹药或物品数量不足。,Insufficient required pills or items.
+common.net.cmdError.insufficientMerit,功德不足。,Insufficient Merit.
 common.net.cmdError.insufficientResource,所需物品或资源数量不足。,Insufficient items or resources.
+common.net.cmdError.insufficientTili,体力不足。,Insufficient Stamina.
+common.net.cmdError.invalidAllocation,灵根点数分配无效。,Invalid Spirit Root point allocation.
+common.net.cmdError.invalidQuantity,输入数量无效。,Invalid item quantity.
+common.net.cmdError.invalidTransition,当前状态无法执行此转换。,Invalid state transition for this action.
+common.net.cmdError.itemEnhanceLocked,该装备正处于强化队列锁定中。,This equipment is currently locked in the enhancement queue.
+common.net.cmdError.itemEquipped,该装备已穿戴，请先卸下后再操作。,This equipment is currently equipped. Unequip it first.
+common.net.cmdError.nameTaken,该道号已被占用。,This Daoist title is already taken.
+common.net.cmdError.noPendingReroll,当前没有待采纳的改命灵根。,No pending rerolled Spirit Roots to accept.
 common.net.cmdError.nodeActionUnavailable,该地点无法执行此行动。,This action is unavailable at the selected location.
 common.net.cmdError.nodeNotFound,目标地图地点不存在或已失效。,Target map location was not found.
+common.net.cmdError.notFound,目标不存在或已失效。,Target was not found or is no longer available.
+common.net.cmdError.realmTooLow,当前境界不足，无法执行此操作。,Current realm is too low for this action.
+common.net.cmdError.recipeLocked,该配方尚未解锁。,This recipe is not unlocked yet.
+common.net.cmdError.shopLimitReached,该商品今日限购已达上限。,Daily purchase limit reached for this item.
+common.net.cmdError.shopOfferNotFound,商品不存在或已下架。,Shop offer does not exist or is no longer available.
 common.net.cmdError.slotLocked,目标槽位尚未解锁。,This slot is not unlocked yet.
 common.net.cmdError.stateVersionConflict,角色状态已更新，请重试。,Character state was updated. Please try again.
 common.net.cmdError.teleportAnchorEmpty,该命石槽位尚未刻印传送点。,No teleport anchor is inscribed in this Fate Stone slot.
+common.net.cmdError.transactionRejected,交易未能提交，请稍后重试。,Transaction could not be committed. Please try again.
 common.net.cmdError.wrongLocation,当前所在位置无法执行此操作。,Cannot perform this action at your current location.
+common.net.cmdSuccess.abilityLearn,功法参悟完毕。,Technique comprehension complete.
+common.net.cmdSuccess.breakthrough,突破成功，境界晋升。,Breakthrough succeeded! Realm advanced.
+common.net.cmdSuccess.buildingBuild,建造已发起。,Construction started.
+common.net.cmdSuccess.buildingContribute,材料已提交。,Materials contributed.
+common.net.cmdSuccess.buildingUpgrade,升级已发起。,Upgrade started.
+common.net.cmdSuccess.genji,根基已凝练，道基愈固。,Foundation Root condensed; your Dao base grows firmer.
+common.net.cmdSuccess.heavenGate,天门已应，灵根既定。,Heaven Gate answered; Spirit Roots established.
+common.net.cmdSuccess.itemDiscard,物品已丢弃。,Item discarded.
+common.net.cmdSuccess.itemSell,物品已售出。,Item sold.
+common.net.cmdSuccess.loadoutPresetApply,已应用配装。,Loadout preset applied.
+common.net.cmdSuccess.loadoutPresetDelete,已删除配装。,Loadout preset deleted.
+common.net.cmdSuccess.marketClaim,结算领取已提交。,Market settlement claim submitted.
+common.net.cmdSuccess.monthlyCardActivated,已开启太初月令（+{days} 天），首日 100 流通功德已通过传书送达，并获赠 1 次免费解锁形象机会！,"Activated Primordial Monthly Pass (+{days}d)! Day-1 100 Tradable Merit sent via mail, plus 1 free avatar unlock granted!"
+common.net.cmdSuccess.monthlyCardRenewed,太初月令已续期 +{days} 天，有效期内每日将自动发放 100 流通功德。,Primordial Monthly Pass renewed (+{days}d). 100 Tradable Merit will be delivered daily while active.
+common.net.cmdSuccess.playerRename,道号已更新。,Daoist title updated.
+common.net.cmdSuccess.playerSetAvatar,本命形象已更新。,Avatar updated.
+common.net.cmdSuccess.playerSetPrivacy,隐私设置已更新。,Privacy settings updated.
+common.net.cmdSuccess.playerUnlockAvatar,本命形象已解锁并更新。,Avatar unlocked and applied.
+common.net.cmdSuccess.shopBuy,购买成功，货物已入储物袋。,Purchase successful! Items added to your Storage Bag.
+common.net.cmdSuccess.storageBagExtraAwakening,、{count} 觉醒石,", {count} Awakening Stones"
+common.net.cmdSuccess.storageBagExtraGongde,、{count} 功德,", {count} Merit"
+common.net.cmdSuccess.storageBagOpened,储物袋开启成功！获得 {stones} 灵石{extras}。,Storage Bag opened! Gained {stones} Spirit Stones{extras}.
+common.net.cmdSuccess.suilingPillUsed,碎灵丹已服用：灵根已碎、逆天改命次数已归零，请前往「内视」重新开天门。,Spirit-Shattering Pill consumed: Spirit Roots cleared and reroll count reset to 0. Visit Inner Sight to reopen the Heaven Gate.
+common.net.cmdSuccess.traitAwakened,觉醒请求已处理。,Trait awakening processed.
+common.net.cmdSuccess.traitSet,特质装配已保存。,Trait loadout saved.
+common.net.cmdSuccess.worldTravel,已启程赶路。,Set off on journey.
+common.net.cmdSuccess.zhujiPillBatch,服用 {count} 枚筑基丹成功，获得 {foundation} 底蕴。,Consumed {count} Foundation Establishment Pills and gained {foundation} Dao Foundation.
+common.net.cmdSuccess.zhujiPillSingle,服用筑基丹成功，获得 {foundation} 底蕴。,Consumed Foundation Establishment Pill and gained {foundation} Dao Foundation.
 common.net.dedicatedClientRequired,当前天道界域要求使用专属版面，暂无法接入。,This Heavenly Dao realm requires the dedicated client and cannot be accessed here.
 common.net.deviceCheckFailed,设备校验信息缺失，请刷新页面后重试。,Device verification failed. Please refresh and try again.
 common.net.deviceQuotaExceeded,当前设备同时在线的账号数量已达上限。,Maximum concurrent accounts reached for this device.
@@ -4790,6 +4843,7 @@ game.itemUsages.categoryBuilding,建筑建造与升级,Building Construction & U
 game.itemUsages.categoryDisassemble,装备分解返材,Equipment Disassembly Returns
 game.itemUsages.categoryEnhanceProtection,装备强化保护,Enhancement Protection
 game.itemUsages.categoryGeneral,通用用途,General Uses
+game.itemUsages.categoryMaterialDisassemble,异材秘法分解,Exotic Material Disassembly
 game.itemUsages.combatConsumableDesc,可装配至战斗自动使用栏域，在满足血量、灵力或触发条件时自动施放生效。,Equip to Combat Auto-Use slots to trigger automatically on HP/MP or custom conditions.
 game.itemUsages.combatConsumableTitle,战斗自动消耗装配,Combat Auto-Use Slot
 game.itemUsages.fragmentConvertDesc,可在「技艺 → 秘法 → 转化」中推演转化闲置残卷，获取其他功法残卷。,Convert surplus fragments into other ability fragments under Arts -> Secret Arts -> Convert.

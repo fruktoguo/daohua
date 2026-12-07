@@ -20,7 +20,7 @@ namespace Domain.Persistence;
 /// </summary>
 public static class SectionCodec
 {
-    /// <summary>当前分段编解码模式版本（v58：world 分段新增可缺省解码字段 teleportAnchors 与 mingshiTeleportCooldownUntilUnixSeconds；读者地板保持 v56）。
+    /// <summary>当前分段编解码模式版本（v59：actionQueue 分段新增可缺省解码字段 lockedTechniqueTraits；读者地板保持 v56）。
     /// 历次版本变动与存量处理台账见 docs/backend/db-version-changes.md。
     /// 升级约定：每次 bump 时同步递增 PostgresSchema.Version，在 docs/backend/db-version-changes.md
     /// 登记字段变动、缺省语义、最低可读版本及存量处理，并随版本编写 migrations/ 单步脚本。

@@ -277,6 +277,120 @@ public sealed class MingshiCommandTests
         Assert.Equal(1d, ledger.GetBalance(MingshiRules.ItemId), 6);
     }
 
+    [Fact]
+    public async Task DirtyWalletReloadsBeforeEarlyItemUseAndPillCommands_MingshiRejectsInvalidQuantity_AndOpsContractsHold()
+    {
+        var playerId = Guid.NewGuid();
+        var clock = TestSimulationClock.Fixed(Epoch);
+        var anchorNode = Catalog.WorldGraph.GetNode("node.yunxi-village");
+        var otherNode = Catalog.WorldGraph.GetNode("node.cloud-gate");
+        var ledger = new InMemoryAssetStore(playerId, (MingshiRules.ItemId, 2d));
+
+        await using var runtime = EcsRuntimeFactory.Create(
+            new FakeRepository(playerId, aggregate =>
+            {
+                aggregate.SkipTutorial();
+                aggregate.Progression.RealmLevel = 31;
+                aggregate.Progression.Foundation = 1_000_000_000d;
+                aggregate.Progression.Experience = 1_000_000_000d;
+                aggregate.Progression.HeavenGate.Apply(
+                    new LinggenValues(40, 40, 40, 40, 40),
+                    new LinggenValues(40, 40, 40, 40, 40),
+                    entered: true,
+                    rerollCount: 0);
+                aggregate.Progression.Genji.Apply(0, unlocked: true);
+                aggregate.SetTeleportAnchor(0, anchorNode.Id, Epoch);
+                aggregate.TravelTo(otherNode.Id, otherNode.X, otherNode.Y);
+            }),
+            ledger,
+            ledger,
+            Catalog,
+            clock,
+            Epoch);
+        await runtime.LoadAsync(playerId);
+
+        // 1) 命石 item.use 传入 quantity != 1 必须返回 INVALID_QUANTITY 且不扣命石
+        var badQtyReq = Guid.NewGuid();
+        var badQtyRes = await runtime.ExecuteAsync(playerId, "item.use",
+            JsonSerializer.SerializeToElement(new
+            {
+                requestId = badQtyReq.ToString("D"),
+                itemId = MingshiRules.ItemId,
+                quantity = 2,
+                mode = "teleport",
+                slotIndex = 0
+            }), 0, badQtyReq);
+        Assert.False(badQtyRes.Success);
+        Assert.Equal("INVALID_QUANTITY", badQtyRes.Code);
+        Assert.Equal(2d, ledger.GetBalance(MingshiRules.ItemId), 6);
+
+        // 2) 脏钱包下使用筑基丹（item.use 早期分支）：必须前置重读外部入账的筑基丹并成功增加底蕴
+        ledger.CreditExternal(GenjiRules.ZhujiPillItemId, 1d);
+        runtime.NotifyMarketWalletCredited(playerId);
+        var zhujiUseReq = Guid.NewGuid();
+        var zhujiUseRes = await runtime.ExecuteAsync(playerId, "item.use",
+            JsonSerializer.SerializeToElement(new
+            {
+                requestId = zhujiUseReq.ToString("D"),
+                itemId = GenjiRules.ZhujiPillItemId,
+                quantity = 1
+            }), 0, zhujiUseReq);
+        Assert.True(zhujiUseRes.Success, $"{zhujiUseRes.Code}: {zhujiUseRes.Message}");
+        Assert.Equal(0d, ledger.GetBalance(GenjiRules.ZhujiPillItemId), 6);
+
+        // 3) 脏钱包下逆天改命消耗逆命丹（progression.heaven_gate reroll + usePill=true）
+        ledger.CreditExternal(HeavenGateRules.ReverseFatePillItemId, 1d);
+        runtime.NotifyMarketWalletCredited(playerId);
+        var rerollReq = Guid.NewGuid();
+        var rerollRes = await runtime.ExecuteAsync(playerId, "progression.heaven_gate",
+            JsonSerializer.SerializeToElement(new
+            {
+                requestId = rerollReq.ToString("D"),
+                action = "reroll",
+                usePill = true
+            }), 0, rerollReq);
+        Assert.True(rerollRes.Success, $"{rerollRes.Code}: {rerollRes.Message}");
+        Assert.Equal(0d, ledger.GetBalance(HeavenGateRules.ReverseFatePillItemId), 6);
+
+        // 4) 脏钱包下凝练根基消耗筑基丹（progression.genji + usePill=true）
+        ledger.CreditExternal(GenjiRules.ZhujiPillItemId, 1d);
+        runtime.NotifyMarketWalletCredited(playerId);
+        var genjiReq = Guid.NewGuid();
+        var genjiRes = await runtime.ExecuteAsync(playerId, "progression.genji",
+            JsonSerializer.SerializeToElement(new
+            {
+                requestId = genjiReq.ToString("D"),
+                count = 1,
+                usePill = true
+            }), 0, genjiReq);
+        Assert.True(genjiRes.Success, $"{genjiRes.Code}: {genjiRes.Message}");
+        Assert.Equal(0d, ledger.GetBalance(GenjiRules.ZhujiPillItemId), 6);
+
+        // 5) 公开 Bug 单帖评论窗口上限、PersistenceWorker 角色隔离与发布脚本关键防线静态契约
+        Assert.Equal(50, Server.Clean.Social.PostgresGuideRepository.MaxPublicBugCommentsPerPost);
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Game.slnx"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        var root = dir!.FullName;
+
+        var forumRepoSrc = await File.ReadAllTextAsync(Path.Combine(root, "src/Server/Clean/Social/PostgresGuideRepository.Forum.cs"));
+        Assert.Contains("ROW_NUMBER() OVER (PARTITION BY c.post_id ORDER BY c.created_at DESC, c.comment_id DESC)", forumRepoSrc);
+
+        var programSrc = await File.ReadAllTextAsync(Path.Combine(root, "src/Server/Program.cs"));
+        var apiRoleIdx = programSrc.IndexOf("if (processRole == ServerProcessRole.Api)\n{\n    builder.Services.AddHostedService<CommandReceiptCleanupWorker>();", StringComparison.Ordinal);
+        if (apiRoleIdx < 0)
+            apiRoleIdx = programSrc.IndexOf("if (processRole == ServerProcessRole.Api)\r\n{\r\n    builder.Services.AddHostedService<CommandReceiptCleanupWorker>();", StringComparison.Ordinal);
+        Assert.True(apiRoleIdx > 0, "CommandReceiptCleanupWorker 与 PostgresRetentionWorker 必须隔离在 ServerProcessRole.Api 分支内");
+
+        var releaseProdSrc = await File.ReadAllTextAsync(Path.Combine(root, "scripts/release-prod.sh"));
+        Assert.Contains("\\\"version\\\":\\\"${APP_BUILD_VERSION}\\\"", releaseProdSrc);
+        Assert.DoesNotContain("\\\"version\\\":\\\"${RELEASE_TAG}\\\"", releaseProdSrc);
+
+        var deployHotSrc = await File.ReadAllTextAsync(Path.Combine(root, "scripts/deploy-web-hot.sh"));
+        Assert.Contains(".web-hot.new.", deployHotSrc);
+        Assert.DoesNotContain("/tmp/daohua-web-hot.new", deployHotSrc);
+    }
+
     private static ValueTask<PlayerCommandResult> ExecuteMingshiAsync(
         EcsPlayerRuntimeAdapter runtime,
         Guid playerId,

@@ -799,6 +799,8 @@ public sealed partial class PlayerAggregate
         World.NodeBuildingEffects = restored.World.NodeBuildingEffects;
         World.NodeBuildingNodeId = restored.World.NodeBuildingNodeId;
         World.NodeBuildingUsages = restored.World.NodeBuildingUsages.ToList();
+        World.TeleportAnchors = restored.World.TeleportAnchors.ToList();
+        World.MingshiTeleportCooldownUntilUnixSeconds = restored.World.MingshiTeleportCooldownUntilUnixSeconds;
         Resources.Hitpoints = restored.Resources.Hitpoints;
         Resources.MaxHitpoints = restored.Resources.MaxHitpoints;
         Resources.Manapoints = restored.Resources.Manapoints;

@@ -6,6 +6,7 @@ import {
   AutoUseBar,
   BUFF_CHANNEL_BY_KEY,
   CombatElement,
+  findMutuallyExclusiveTraitPair,
   isZongmenResidenceNodeId,
   ItemCategories,
   parseCombatElement,
@@ -649,6 +650,14 @@ export function validateMember(
       throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员特质不存在或重复。`);
     }
     seenTraits.add(id);
+  }
+  const exclusivePair = findMutuallyExclusiveTraitPair(profile.traitIds);
+  if (exclusivePair) {
+    const firstName = ALL_TRAITS.get(exclusivePair[0])?.name ?? exclusivePair[0];
+    const secondName = ALL_TRAITS.get(exclusivePair[1])?.name ?? exclusivePair[1];
+    throw new SimulatorValidationError(
+      `预演档案第 ${memberIndex + 1} 名成员特质「${firstName}」与「${secondName}」互斥，无法同时装配。`,
+    );
   }
   if (profile.unlockedTraits) {
     for (const tr of profile.unlockedTraits) {

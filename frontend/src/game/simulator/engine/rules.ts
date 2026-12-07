@@ -900,6 +900,31 @@ const TRAIT_LIST: TraitDefinition[] = [
 
 export const ALL_TRAITS = new Map<string, TraitDefinition>(TRAIT_LIST.map((t) => [t.id, t]))
 
+export const PIPELINE_TRAIT_ID = 'trait.liushuixian'
+export const SLOW_CRAFT_TRAIT_ID = 'trait.manggongchuxihuo'
+
+export function areMutuallyExclusiveTraits(firstId: string, secondId: string): boolean {
+  return (
+    (firstId === PIPELINE_TRAIT_ID && secondId === SLOW_CRAFT_TRAIT_ID) ||
+    (firstId === SLOW_CRAFT_TRAIT_ID && secondId === PIPELINE_TRAIT_ID)
+  )
+}
+
+export function findMutuallyExclusiveTraitPair(
+  traitIds: readonly string[] | null | undefined,
+): [string, string] | null {
+  if (!traitIds) return null
+  let hasPipeline = false
+  let hasSlowCraft = false
+  for (let i = 0; i < traitIds.length; i++) {
+    const id = traitIds[i]
+    if (id === PIPELINE_TRAIT_ID) hasPipeline = true
+    else if (id === SLOW_CRAFT_TRAIT_ID) hasSlowCraft = true
+    if (hasPipeline && hasSlowCraft) return [PIPELINE_TRAIT_ID, SLOW_CRAFT_TRAIT_ID]
+  }
+  return null
+}
+
 export function containsTrait(traits: readonly string[] | null | undefined, traitId: string): boolean {
   if (!traits) return false
   for (let i = 0; i < traits.length; i++) {

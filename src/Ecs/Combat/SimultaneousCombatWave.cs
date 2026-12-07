@@ -281,6 +281,18 @@ internal sealed class SimultaneousCombatWave
                 CombatEquipmentReactions.AddJianjueStacks(encounter, unit, hits);
         }
 
+        HashSet<int>? claimedHealEventIndices = null;
+        HashSet<int>? droppedGhostEventIndices = null;
+        if (events is not null)
+        {
+            for (var i = 0; i < _heals.Count; i++)
+            {
+                var explicitIdx = _heals[i].CombatEventIndex;
+                if (explicitIdx >= 0 && explicitIdx < events.Count)
+                    (claimedHealEventIndices ??= []).Add(explicitIdx);
+            }
+        }
+
         for (var i = 0; i < _heals.Count; i++)
         {
             var heal = _heals[i];
@@ -300,34 +312,63 @@ internal sealed class SimultaneousCombatWave
                         heal.RecordKind, actualHealed, heal.DefId);
                 }
             }
-            if (events is not null && heal.CombatEventIndex >= 0 && heal.CombatEventIndex < events.Count)
+            if (events is null) continue;
+            var matchedEventIndex = -1;
+            if (heal.CombatEventIndex >= 0 && heal.CombatEventIndex < events.Count)
             {
-                events[heal.CombatEventIndex] = events[heal.CombatEventIndex] with
-                {
-                    Healing = actualHealed,
-                    TargetHitpointsAfter = heal.Target.Hitpoints
-                };
+                matchedEventIndex = heal.CombatEventIndex;
             }
-            else if (events is not null && Math.Abs(actualHealed - heal.Amount) > 1e-9)
+            else
             {
                 for (var eIdx = _eventsStartIndex; eIdx < events.Count; eIdx++)
                 {
+                    if (claimedHealEventIndices is not null && claimedHealEventIndices.Contains(eIdx))
+                        continue;
                     var ev = events[eIdx];
                     if (ev.AttackerId == heal.Source.Id
                         && (ev.TargetId == heal.Target.Id || (heal.DefId is not null && ev.AbilityId == heal.DefId))
                         && Math.Abs(ev.Healing - heal.Amount) <= 1e-9)
                     {
-                        events[eIdx] = ev with
-                        {
-                            Healing = actualHealed,
-                            TargetHitpointsAfter = ev.TargetId == heal.Target.Id
-                                ? heal.Target.Hitpoints
-                                : ev.TargetHitpointsAfter
-                        };
+                        matchedEventIndex = eIdx;
+                        (claimedHealEventIndices ??= []).Add(eIdx);
                         break;
                     }
                 }
             }
+            if (matchedEventIndex >= 0)
+            {
+                var matchedEv = events[matchedEventIndex];
+                if (heal.RecordKind == DuelRecordEffectKind.HpDrain
+                    && actualHealed <= 1e-9
+                    && matchedEv.AttackerId == matchedEv.TargetId
+                    && matchedEv.Damage <= 0)
+                {
+                    (droppedGhostEventIndices ??= []).Add(matchedEventIndex);
+                }
+                else
+                {
+                    events[matchedEventIndex] = matchedEv with
+                    {
+                        Healing = actualHealed,
+                        TargetHitpointsAfter = matchedEv.TargetId == heal.Target.Id
+                            ? heal.Target.Hitpoints
+                            : matchedEv.TargetHitpointsAfter
+                    };
+                }
+            }
+        }
+
+        if (events is not null && droppedGhostEventIndices is { Count: > 0 })
+        {
+            var writeIdx = _eventsStartIndex;
+            for (var readIdx = _eventsStartIndex; readIdx < events.Count; readIdx++)
+            {
+                if (droppedGhostEventIndices.Contains(readIdx)) continue;
+                if (writeIdx != readIdx) events[writeIdx] = events[readIdx];
+                writeIdx++;
+            }
+            if (writeIdx < events.Count)
+                events.RemoveRange(writeIdx, events.Count - writeIdx);
         }
 
         // 3. 统一应用灵力、威胁、延迟 Buff 与派生层数。

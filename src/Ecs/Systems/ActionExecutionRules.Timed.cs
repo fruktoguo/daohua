@@ -334,6 +334,8 @@ internal static partial class ActionExecutionRules
         if (definition.Inputs.Count > 0
             && !HasAvailableRecipeInputs(player, definition, gameData, assets, deltas, out var inputBlockedReason))
         {
+            action.ProgressSeconds = 0;
+            action.LockedTechniqueTraits = null;
             action.Status = ActionQueueStatus.Blocked;
             events ??= new SimulationEventTail();
             events.Add(new SimulationEvent(target, "action.blocked", inputBlockedReason, definition.Id));
@@ -344,6 +346,8 @@ internal static partial class ActionExecutionRules
         var foundationCost = ResolveActionFoundationCost(player, definition, gameData);
         if (foundationCost > 0 && foundationCost > player.Progression.Foundation + 1e-9)
         {
+            action.ProgressSeconds = 0;
+            action.LockedTechniqueTraits = null;
             action.Status = ActionQueueStatus.Blocked;
             events ??= new SimulationEventTail();
             events.Add(new SimulationEvent(target, "action.blocked", "底蕴不足，行动受阻。", definition.Id));
@@ -790,6 +794,8 @@ internal static partial class ActionExecutionRules
                 player.RemoveAction(action.Id, incrementVersion: false, endedAtUnixSeconds: atUnix);
                 return;
             }
+            action.ProgressSeconds = 0;
+            action.LockedTechniqueTraits = null;
             action.Status = ActionQueueStatus.Blocked;
             events ??= new SimulationEventTail();
             events.Add(new SimulationEvent(target, "action.blocked", reason, definition.Id));
@@ -1014,14 +1020,16 @@ internal static partial class ActionExecutionRules
         GameDataCatalog? gameData,
         AssetWallet? assets,
         IReadOnlyDictionary<AssetKey, double>? deltas,
-        out string blockedReason)
+        out string blockedReason,
+        PlayerLoadoutState? loadoutOverride = null)
     {
         blockedReason = "材料不足，行动受阻。";
+        var effectiveLoadout = loadoutOverride ?? player.Loadout;
         foreach (var input in definition.Inputs)
         {
             var effectiveHeld = (assets?.Get(new AssetKey(input.Key)) ?? (gameData is null ? double.PositiveInfinity : 0))
                 + (deltas?.GetValueOrDefault(new AssetKey(input.Key)) ?? 0);
-            var occupied = EnhancementRules.CountOccupied(player.Loadout, player.Actions, input.Key.Value, 0);
+            var occupied = EnhancementRules.CountOccupied(effectiveLoadout, player.Actions, input.Key.Value, 0);
             if (effectiveHeld - occupied < input.Value)
             {
                 if (effectiveHeld >= input.Value && occupied > 0)
@@ -1092,6 +1100,8 @@ internal static partial class ActionExecutionRules
     {
         if (!CheckSecretArtInputs(player, action, definition, gameData, assets, deltas, out var resolved, out var reason))
         {
+            action.ProgressSeconds = 0;
+            action.LockedTechniqueTraits = null;
             action.Status = ActionQueueStatus.Blocked;
             events ??= new SimulationEventTail();
             events.Add(new SimulationEvent(target, "action.blocked", reason, definition.Id));
@@ -1116,7 +1126,9 @@ internal static partial class ActionExecutionRules
         deltas ??= new Dictionary<AssetKey, double>();
 
         var itemLosses = new Dictionary<ItemId, double>();
+        Dictionary<ItemId, double>? itemGains = null;
         var targetItemObjId = new ItemId(targetItemId);
+        var spiritStoneObjId = new ItemId(EnhancementRules.SpiritStoneItemId);
 
         AddDelta(deltas, targetKey, -1d);
         itemLosses[targetItemObjId] = 1d;
@@ -1140,7 +1152,9 @@ internal static partial class ActionExecutionRules
             {
                 var unitPrice = SecretArtRules.ResolveRecycleUnitPrice(gameData, targetItemId, initialLevel);
                 var spiritGain = unitPrice * SecretArtRules.LiquefactionMultiplier;
-                AddDelta(deltas, new AssetKey(new ItemId(EnhancementRules.SpiritStoneItemId)), spiritGain);
+                AddDelta(deltas, new AssetKey(spiritStoneObjId), spiritGain);
+                if (spiritGain > 0)
+                    (itemGains ??= [])[spiritStoneObjId] = itemGains.GetValueOrDefault(spiritStoneObjId) + spiritGain;
                 var spiritMarkup = FormatItemMarkup(EnhancementRules.SpiritStoneItemId, spiritName, spiritGain);
                 eventDesc = $"化灵成功：消耗 1 件 {targetDisplay}，获得 {spiritMarkup}。";
             }
@@ -1164,7 +1178,11 @@ internal static partial class ActionExecutionRules
                 if (returns is { Count: > 0 })
                 {
                     foreach (var (matId, matCount) in returns)
+                    {
                         AddDelta(deltas, new AssetKey(matId), matCount);
+                        if (matCount > 0)
+                            (itemGains ??= [])[matId] = itemGains.GetValueOrDefault(matId) + matCount;
+                    }
                     eventDesc = $"分解成功：分解 1 件 {targetDisplay}，返还 {FormatItemListMarkup(returns, gameData)}。";
                 }
                 else
@@ -1189,6 +1207,7 @@ internal static partial class ActionExecutionRules
             if (producesTome)
             {
                 AddDelta(deltas, new AssetKey(tomeId), 1d);
+                (itemGains ??= [])[tomeId] = itemGains.GetValueOrDefault(tomeId) + 1d;
                 var tomeMarkup = FormatItemMarkup(tomeId.Value, ResolveItemDisplayName(gameData, tomeId.Value), 1d);
                 eventDesc = $"残卷推演机缘顿悟！消耗 1 份 {targetMarkup}，获得完整功法秘籍 {tomeMarkup}。";
             }
@@ -1199,7 +1218,8 @@ internal static partial class ActionExecutionRules
                     : 0d;
                 if (reward > 0)
                 {
-                    AddDelta(deltas, new AssetKey(new ItemId(EnhancementRules.SpiritStoneItemId)), reward);
+                    AddDelta(deltas, new AssetKey(spiritStoneObjId), reward);
+                    (itemGains ??= [])[spiritStoneObjId] = itemGains.GetValueOrDefault(spiritStoneObjId) + reward;
                     var spiritMarkup = FormatItemMarkup(EnhancementRules.SpiritStoneItemId, spiritName, reward);
                     eventDesc = $"残卷推演未能参透，{targetMarkup} 化为 {spiritMarkup} 感悟。";
                 }
@@ -1223,6 +1243,7 @@ internal static partial class ActionExecutionRules
         player.RecordStats(action.Id, atUnix, new PlayerStatsDelta
         {
             Cycles = 1,
+            ItemGains = itemGains,
             ItemLosses = itemLosses
         });
         player.Progression.CompletedActions += 1;

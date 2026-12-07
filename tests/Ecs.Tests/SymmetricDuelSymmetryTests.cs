@@ -480,4 +480,59 @@ public sealed class SymmetricDuelSymmetryTests
         Assert.True(aWins >= 55 && bWins >= 55,
             $"200 局镜像对决应双侧均衡胜出，实际 A={aWins}, B={bWins}, Draw={draws}");
     }
+
+    /// <summary>
+    /// 同波次多笔延迟自疗与满血 0 治疗衍生帧回归：
+    /// 1) 同一单位同波次先截断生效 50->30、后溢出 30->0 时，第二笔严禁覆写第一笔已生效的 30，且第二笔 0 治疗自指汲取幽灵帧被剔除；
+    /// 2) 主动治疗技能（RecordKind == Heal，显式绑定 combatEventIndex）即使满血 0 治疗也保留技能事件帧。
+    /// </summary>
+    [Fact]
+    public void SimultaneousCombatWave_Commit_ClaimsDistinctHealEvents_AndPrunesZeroHpDrainSelfGhostFrames()
+    {
+        var stats = CombatantStats.Create(100, 20, 5, 1.0);
+        var encounter = CombatEncounterState.CreateSymmetric(
+            "wave.heal.regression",
+            20261208L,
+            [new CombatantTemplate(stats)],
+            [new CombatantTemplate(stats)]);
+        var unitA = encounter.SideA[0];
+        var unitB = encounter.SideB[0];
+        unitA.Hitpoints = 70; // 缺血 30
+
+        List<CombatEvent>? events =
+        [
+            // 先有一帧伤害事件
+            new(1.0, unitA.Id, unitB.Id, 40, true, CombatDamageKind.Physical, unitB.Hitpoints),
+            // 第一笔吸血衍生事件（rawHeal = 50，波末截断为 30）
+            new(1.0, unitA.Id, unitA.Id, 0, true, CombatDamageKind.Physical, unitA.Hitpoints) { Healing = 50 },
+            // 第二笔血煞自疗衍生事件（rawHeal = 30，恰等于第一笔截断后的 30！波末已满血实际治疗 0，应被剔除且绝不抹掉第一笔的 30）
+            new(1.0, unitA.Id, unitA.Id, 0, true, CombatDamageKind.Physical, unitA.Hitpoints)
+            {
+                AbilityId = "item.xuesha-formation-disk",
+                Healing = 30
+            },
+            // 第三笔主动治疗技能事件（显式 combatEventIndex = 3，满血 0 治疗但属于主动施法帧应保留）
+            new(1.0, unitA.Id, unitA.Id, 0, true, CombatDamageKind.Spell, unitA.Hitpoints)
+            {
+                AbilityId = "ability.heal-test",
+                Healing = 25
+            }
+        ];
+
+        var wave = new SimultaneousCombatWave(eventsStartIndex: 0);
+        wave.RecordHeal(encounter, unitA, unitA, DuelRecordEffectKind.HpDrain, 50);
+        wave.RecordHeal(encounter, unitA, unitA, DuelRecordEffectKind.HpDrain, 30, "item.xuesha-formation-disk");
+        wave.RecordHeal(encounter, unitA, unitA, DuelRecordEffectKind.Heal, 25, "ability.heal-test", combatEventIndex: 3);
+        wave.Commit(encounter, ref events);
+
+        Assert.Equal(100d, unitA.Hitpoints, 6);
+        Assert.NotNull(events);
+        // 第二笔 0 治疗 HpDrain 自指幽灵帧被剔除，总事件数由 4 变为 3
+        Assert.Equal(3, events!.Count);
+        Assert.Equal(40d, events[0].Damage, 6);
+        Assert.Equal(30d, events[1].Healing, 6);
+        Assert.Equal(100d, events[1].TargetHitpointsAfter, 6);
+        Assert.Equal("ability.heal-test", events[2].AbilityId);
+        Assert.Equal(0d, events[2].Healing, 6);
+    }
 }

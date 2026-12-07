@@ -180,7 +180,10 @@ public static class SimulationSchedule
 
         // 成员展示态不参与个人战斗调度；仅权威散场截止点需要唤醒个人队列收尾。
         if (action?.Participation is { } participation && double.IsFinite(participation.EndsAtUnixSeconds))
-            Consider(Math.Max(0, participation.EndsAtUnixSeconds - fromUnix));
+        {
+            if (participation.EndsAtUnixSeconds <= fromUnix) Consider(0);
+            else ConsiderUnix(participation.EndsAtUnixSeconds);
+        }
 
         // 战外暂存区物品到期自动结算为墙钟可见事件；孤儿预约冻结也保留调度，
         // 保证推进能抵达结算点触发自愈（SettleStagedItems 内清理），否则空队列玩家永不被唤醒。

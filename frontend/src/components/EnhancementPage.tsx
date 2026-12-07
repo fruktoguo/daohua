@@ -19,6 +19,7 @@ import {
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import {
+  resolveEffectiveConsumableSpeedBonuses,
   resolveEffectiveEnhancementSuccessBonuses,
   resolveEquippedEnhancementToolBonuses,
 } from '../game/sustainedConsumables'
@@ -296,6 +297,10 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     () => resolveEffectiveEnhancementSuccessBonuses(enhancementAutoUseSlots, items, inventory),
     [enhancementAutoUseSlots, items, inventory],
   )
+  const consumableSpeed = useMemo(
+    () => resolveEffectiveConsumableSpeedBonuses(enhancementAutoUseSlots, items, inventory, 'enhancement'),
+    [enhancementAutoUseSlots, items, inventory],
+  )
   const toolSuccessBonuses = useMemo(
     () => resolveEquippedEnhancementToolBonuses(combatEquipment, equipmentCatalog),
     [combatEquipment, equipmentCatalog],
@@ -310,9 +315,16 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     const buildingSpeed = buildingEnhancementSpeed
     const baseDuration = enhanceBaseDurationSeconds(nextLevel)
     const durationAfterBuilding = buildingSpeed > 0 ? baseDuration / (1 + buildingSpeed) : baseDuration
-    const actualDuration = durationAfterBuilding / (1 + TECHNIQUE_SPEED_RATIO_PER_LEVEL * techniqueLevel + toolSpeedRatio + linggenSpeedRatio + enhancementTraitSpeed.totalRatio)
+    const actualDuration = durationAfterBuilding / (
+      1 +
+      TECHNIQUE_SPEED_RATIO_PER_LEVEL * techniqueLevel +
+      toolSpeedRatio +
+      linggenSpeedRatio +
+      enhancementTraitSpeed.totalRatio +
+      consumableSpeed.totalRatio
+    )
     return { successRate, spiritCost, baseDuration, actualDuration }
-  }, [nextLevel, techniqueLevel, successBonusSummary.totalBonus, toolSpeedRatio, linggenSpeedRatio, buildingEnhancementSpeed, enhancementTraitSpeed.totalRatio, blessingPreview.spiritStoneMultiplier])
+  }, [nextLevel, techniqueLevel, successBonusSummary.totalBonus, toolSpeedRatio, linggenSpeedRatio, buildingEnhancementSpeed, enhancementTraitSpeed.totalRatio, consumableSpeed.totalRatio, blessingPreview.spiritStoneMultiplier])
 
   const enhancementStats = useEnhancementStats(playerId, selected?.itemId)
   const historyRows = useMemo(() => {

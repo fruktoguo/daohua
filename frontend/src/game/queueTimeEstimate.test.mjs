@@ -174,6 +174,7 @@ describe('queueTimeEstimate：紧凑时长格式化与行动剩余总时间推�
     assert.deepEqual(getQueueEstimateDependencies(gatheringInf, gatheringAction), {
       needsInventory: false,
       needsFoundation: false,
+      needsEnhancementTraits: false,
       isExcluded: false,
     })
     const estGatherInf = calculateQueueActionEstimate({ entry: gatheringInf, action: gatheringAction, inventory: [] })
@@ -288,6 +289,7 @@ describe('queueTimeEstimate：紧凑时长格式化与行动剩余总时间推�
     assert.deepEqual(getQueueEstimateDependencies(pillEntry, pillAction), {
       needsInventory: false,
       needsFoundation: true,
+      needsEnhancementTraits: false,
       isExcluded: false,
     })
     const estPill = calculateQueueActionEstimate({
@@ -418,5 +420,136 @@ describe('queueTimeEstimate：紧凑时长格式化与行动剩余总时间推�
     const estTravel = calculateQueueActionEstimate({ entry: travelEntry, inventory: [] })
     assert.equal(estTravel.hasEstimate, false)
     assert.equal(formatQueueRepeatsText(estTravel, 0, t), '1次')
+  })
+
+  it('第23轮回归：万机之神的赐福翻倍灵石估算、持续消耗品预约库存去重与秘法分解嵌套边界', async () => {
+    const { resolveEffectiveConsumableSpeedBonuses } = await import('./sustainedConsumables.ts')
+    const { calculateActionYieldPreview, computeDisassemblyReturns } = await import('./actionCalculations.ts')
+
+    // 1. 强化队列估算必须暴露 needsEnhancementTraits=true 并计入万机之神的赐福 2× 灵石倍率
+    const enhanceEntry = {
+      entryId: 'e-bless',
+      actionId: 'enhance.equipment',
+      type: 'enhancement',
+      executionKind: 'timed',
+      targetItemId: 'equipment.iron-sword',
+      enhancementCurrentLevel: 1, // +1 -> +2 基础单次 20 灵石，万机赐福下 40 灵石
+      progressSeconds: 0,
+      durationSeconds: 7,
+      remainingRepeats: -1,
+      status: 'running',
+    }
+    assert.deepEqual(getQueueEstimateDependencies(enhanceEntry), {
+      needsInventory: true,
+      needsFoundation: false,
+      needsEnhancementTraits: true,
+      isExcluded: false,
+    })
+    const inv80 = [{ itemId: 'currency.spirit-stone', amount: 80, name: '灵石', subCategory: 'currency' }]
+    const withoutBlessing = calculateQueueActionEstimate({
+      entry: enhanceEntry,
+      inventory: inv80,
+      stats: { traitIds: [], unlockedTraits: [] },
+    })
+    const withBlessing = calculateQueueActionEstimate({
+      entry: enhanceEntry,
+      inventory: inv80,
+      stats: {
+        traitIds: ['trait.wanjizhishendecifu'],
+        unlockedTraits: [{ id: 'trait.wanjizhishendecifu', level: 1 }],
+      },
+    })
+    assert.equal(withoutBlessing.effectiveCount, 4)
+    assert.equal(withBlessing.effectiveCount, 2, '装配万机之神的赐福后 80 灵石可支撑轮次应由 4 轮折半为 2 轮')
+    assert.equal(withBlessing.baseRemainingSeconds, 14)
+
+    // 2. 持续消耗品速度加成预约库存：背包仅 1 份定神香挂在 3 个空槽时只计 1 份（+20%），绝不虚报 3×
+    const incenseDef = {
+      itemId: 'item.dingshen-incense',
+      name: '定神香',
+      isContinuous: true,
+      durationSeconds: 300,
+      techniqueSpeedRatio: 0.2,
+      usableBars: ['enhancement', 'forging'],
+    }
+    const threeEmptySlots = [0, 1, 2].map(slotIndex => ({
+      actionType: 'enhancement',
+      slotIndex,
+      itemId: 'item.dingshen-incense',
+      quantity: 1,
+      enabled: true,
+      remainingDurationSeconds: 0,
+    }))
+    const speedBonuses = resolveEffectiveConsumableSpeedBonuses(
+      threeEmptySlots,
+      [incenseDef],
+      [{ itemId: 'item.dingshen-incense', amount: 1, name: '定神香' }],
+      'enhancement',
+    )
+    assert.equal(speedBonuses.items.length, 1)
+    assert.equal(speedBonuses.totalRatio, 0.2)
+
+    // actionCalculations 同样对 3 个空槽、背包 1 份消耗品只激活 1 槽
+    const craftPreview = calculateActionYieldPreview({
+      action: {
+        id: 'forging.test',
+        name: '测试锻造',
+        type: 'alchemy',
+        technique: 'forging',
+        durationSeconds: 12,
+        yields: [{ kind: 'item', id: 'item.out', amount: 1, period: 'per-repeat' }],
+      },
+      inventory: [{ itemId: 'item.dingshen-incense', amount: 1, name: '定神香' }],
+      items: [incenseDef],
+      autoUseSlots: {
+        forging: [0, 1, 2].map(slotIndex => ({
+          actionType: 'forging',
+          slotIndex,
+          itemId: 'item.dingshen-incense',
+          quantity: 1,
+          enabled: true,
+          remainingDurationSeconds: 0,
+        })),
+      },
+    })
+    assert.equal(Math.round(craftPreview.actualDurationSeconds * 100) / 100, 10, '12 / (1 + 0.2) = 10s，严禁被重复计成 12 / 1.6 = 7.5s')
+
+    // 3. computeDisassemblyReturns：同 ID 产出求和、嵌套子配方缺失返回空、无配方装备不穿透材料分解
+    const actions = [
+      {
+        id: 'forging.multi-yield',
+        technique: 'forging',
+        inputs: { 'item.ore': 20 },
+        yields: [
+          { kind: 'item', id: 'equipment.twin-blade', amount: 1 },
+          { kind: 'item', id: 'equipment.twin-blade', amount: 1 },
+        ],
+      },
+      {
+        id: 'forging.broken-nested',
+        technique: 'forging',
+        inputs: { 'equipment.missing-sub': 1, 'item.ore': 10 },
+        yields: [{ kind: 'item', id: 'equipment.top-blade', amount: 1 }],
+      },
+    ]
+    const items = [
+      { itemId: 'item.ore', name: '矿石' },
+      { itemId: 'equipment.unforged-relic', name: '遗宝', disassembleOutputs: { 'item.ore': 5 } },
+    ]
+    const eqCatalog = [{ equipmentId: 'equipment.unforged-relic', name: '遗宝' }]
+    assert.deepEqual(
+      computeDisassemblyReturns('equipment.twin-blade', actions, items, eqCatalog),
+      [{ itemId: 'item.ore', amount: 7 }], // (20 / 2) * 0.7 = 7
+    )
+    assert.deepEqual(
+      computeDisassemblyReturns('equipment.top-blade', actions, items, eqCatalog),
+      [],
+      '嵌套子装备配方缺失时必须整条返回空，不得只退部分辅料',
+    )
+    assert.deepEqual(
+      computeDisassemblyReturns('equipment.unforged-relic', actions, items, eqCatalog),
+      [],
+      '装备目录中无锻造配方的装备不得穿透到材料 disassembleOutputs',
+    )
   })
 })

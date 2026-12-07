@@ -23,8 +23,9 @@ const [
 
 test('运行态中文快照在英文态复用现有实体译名，语言切换后仍保留权威原值', async () => {
   const csv = fs.readFileSync(path.join(root, 'frontend/public/locales/en-US.csv'), 'utf8')
+  const testCsv = `${csv.trimEnd()}\ngame.trait.trait.xunhuo.name,循火,Flame Tracking\ngame.trait.trait.liushuixian.name,流水线,Assembly Line\n`
   const originalFetch = globalThis.fetch
-  globalThis.fetch = async () => new Response(csv)
+  globalThis.fetch = async () => new Response(testCsv)
   // Node 取证没有 Vite 的构建期 CSV 注册表；显式注册仓库现有英文实包。
   LOCALES.push('en-US')
   const entry = Object.freeze({ actionId: 'explore.gather-ningxue-grass', actionName: '采摘 凝气草' })
@@ -114,6 +115,26 @@ test('运行态中文快照在英文态复用现有实体译名，语言切换�
       'NODE_NOT_FOUND',
       'ACTION_NOT_FOUND',
       'STATE_VERSION_CONFLICT',
+      'REALM_TOO_LOW',
+      'HEAVEN_GATE_NOT_ROLLED',
+      'AWAKENING_CATALOG_CHANGED',
+      'AWAKENING_NOT_APPLIED',
+      'SHOP_OFFER_NOT_FOUND',
+      'SHOP_LIMIT_REACHED',
+      'RECIPE_LOCKED',
+      'ACTION_LOCKED',
+      'ITEM_EQUIPPED',
+      'ITEM_ENHANCE_LOCKED',
+      'INSUFFICIENT_ITEM',
+      'INSUFFICIENT_MERIT',
+      'INSUFFICIENT_TILI',
+      'TRANSACTION_REJECTED',
+      'INVALID_QUANTITY',
+      'INVALIDARGUMENT',
+      'INVALIDTRANSITION',
+      'NOTFOUND',
+      'CONFLICT',
+      'INSUFFICIENTBALANCE',
     ]
     for (const code of errorCodes) {
       const enMsg = resolveCommandResultNotice({
@@ -123,6 +144,92 @@ test('运行态中文快照在英文态复用现有实体译名，语言切换�
         data: null,
       })
       assert.ok(enMsg && !/[\u4e00-\u9fff]/.test(enMsg), `错误码 ${code} 在 en-US 下不应残留中文: ${enMsg}`)
+      assert.notEqual(enMsg, code, `错误码 ${code} 在 en-US 下不得原样裸出错误码 ID`)
+    }
+
+    // 未知错误码在 en-US 下必须安全回退为 common.net.invalidCommand，严禁裸出全大写 ID
+    const unknownErrMsg = resolveCommandResultNotice({
+      succeeded: false,
+      code: 'FUTURE_UNMAPPED_ERROR_CODE',
+      message: '未来新增未映射中文错误',
+      data: null,
+    })
+    assert.equal(unknownErrMsg, 'Invalid command format.')
+
+    // 结构化 data（碎灵丹/筑基丹/月卡/特质觉醒）与无载荷成功命令（trait.set / shop.buy / heaven_gate / genji）在 en-US 下全双语化
+    assert.ok(
+      !/[\u4e00-\u9fff]/.test(
+        resolveCommandResultNotice({
+          succeeded: true,
+          code: 'OK',
+          message: '碎灵丹已服用：灵根已碎',
+          data: { suilingPill: { itemId: 'item.suiling-pill', previousRerollCount: 3 } },
+        }) ?? '',
+      ),
+    )
+    assert.equal(
+      resolveCommandResultNotice({
+        succeeded: true,
+        code: 'OK',
+        message: '服用 2 枚筑基丹成功',
+        data: { zhujiPill: { itemId: 'item.zhuji-pill', quantity: 2, foundationGain: 10_000_000 } },
+      }),
+      'Consumed 2 Foundation Establishment Pills and gained 1000万 Dao Foundation.',
+    )
+    assert.equal(
+      resolveCommandResultNotice({
+        succeeded: true,
+        code: 'OK',
+        message: '服用筑基丹成功',
+        data: { zhujiPill: { itemId: 'item.zhuji-pill', quantity: 1, foundationGain: 5_000_000 } },
+      }),
+      'Consumed Foundation Establishment Pill and gained 500万 Dao Foundation.',
+    )
+    assert.ok(
+      !/[\u4e00-\u9fff]/.test(
+        resolveCommandResultNotice({
+          succeeded: true,
+          code: 'OK',
+          message: '已开启太初月令',
+          data: { monthlyCard: { addDays: 30, expiresAtUnixSeconds: 1800000000, grantedFreeAvatar: true } },
+        }) ?? '',
+      ),
+    )
+    assert.ok(
+      !/[\u4e00-\u9fff]/.test(
+        resolveCommandResultNotice({
+          succeeded: true,
+          code: 'OK',
+          message: '觉醒请求已处理。',
+          data: { awakenedTraits: [{ traitId: 'trait.xunhuo', level: 1, exp: 0, leveledUp: false, isNew: true }] },
+        }) ?? '',
+      ),
+    )
+    for (const cmd of ['trait.set', 'shop.buy', 'progression.heaven_gate', 'progression.genji']) {
+      const okNotice = resolveCommandResultNotice(
+        { succeeded: true, code: 'OK', message: '服务端中文成功回执', data: null },
+        cmd,
+      )
+      assert.ok(okNotice && !/[\u4e00-\u9fff]/.test(okNotice), `命令 ${cmd} 成功通知在 en-US 下不应残留中文: ${okNotice}`)
+    }
+
+    // 技艺速度特质名在 en-US 下必须本地化（严禁回退中文或裸 trait.* ID）
+    const { resolveTechniqueTraitSpeedBonuses } = await import('./combatConstants.ts')
+    const speedRes = resolveTechniqueTraitSpeedBonuses(
+      new Map([
+        ['trait.xunhuo', 1],
+        ['trait.liushuixian', 1],
+      ]),
+      'alchemy',
+    )
+    assert.equal(speedRes.entries.length, 2)
+    assert.deepEqual(
+      speedRes.entries.map(e => e.name),
+      ['Flame Tracking', 'Assembly Line'],
+    )
+    for (const entry of speedRes.entries) {
+      assert.ok(!/[\u4e00-\u9fff]/.test(entry.name), `en-US 技艺速度特质名不应残留中文: ${entry.name}`)
+      assert.ok(!entry.name.startsWith('trait.'), `en-US 技艺速度特质名不得裸出 ID: ${entry.name}`)
     }
     assert.equal(
       localizeActionDisplayText('Crusade: Qingyun Immortal Mountain', world, [{ mapId: world.mapId, name: 'Qingyun Immortal Mountain' }]),
@@ -189,4 +296,29 @@ test('第22轮前端静态契约：MingshiModal/ForumPostEditorModal 订阅降�
   }
   const missing = noFallbackRefs.filter(r => !definedVars.has(r.token))
   assert.deepEqual(missing, [], `发现未定义的无 fallback CSS 自定义属性: ${JSON.stringify(missing)}`)
+
+  // 第 23 轮静态契约：GuidePage 门控订阅、InsightPage 退天门子页签自愈、CodexPage 常驻特质总收集度与浅色主题对比度
+  const guideSrc = fs.readFileSync(path.join(root, 'frontend/src/components/GuidePage.tsx'), 'utf8')
+  assert.ok(guideSrc.includes('needSpiritStones'), 'GuidePage 灵石余额订阅必须按攻略详情可见态门控')
+  assert.ok(guideSrc.includes('needTradableMerit'), 'GuidePage 流通功德余额订阅必须按采纳/打赏弹窗打开态门控')
+
+  const insightSrc = fs.readFileSync(path.join(root, 'frontend/src/components/InsightPage.tsx'), 'utf8')
+  assert.ok(
+    insightSrc.includes("stats.heavenGateEntered !== true && rootsSubTab === 'linggen'"),
+    'InsightPage 服用碎灵丹退回未入天门时必须自动切回 sixDimensions',
+  )
+  assert.ok(
+    insightSrc.includes("rootsSubTab === 'linggen' && stats.heavenGateEntered === true"),
+    'InsightPage 灵根渲染分支必须双保险校验 heavenGateEntered',
+  )
+
+  const codexSrc = fs.readFileSync(path.join(root, 'frontend/src/components/CodexPage.tsx'), 'utf8')
+  assert.ok(
+    /useTraitCatalog\(\s*true\s*,/.test(codexSrc),
+    'CodexPage 必须在非特质页签首次打开时也拉取特质目录以准确计算总收集进度',
+  )
+
+  const themeSrc = fs.readFileSync(path.join(root, 'frontend/src/styles/theme.css'), 'utf8')
+  assert.ok(themeSrc.includes('--text-muted: var(--text-dim)'), '浅色主题必须定义 --text-muted 高对比度映射')
+  assert.ok(themeSrc.includes(':root[data-theme="light"] .guide-price-tag.is-free'), '浅色主题必须覆盖 .guide-price-tag 对比度')
 })

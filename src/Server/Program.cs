@@ -292,10 +292,10 @@ builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = TimeSpan.
 builder.Services.AddHostedService<PostgresSchemaHostedService>();
 builder.Services.AddHostedService<SectionFlushWorker>();
 builder.Services.AddHostedService<OutboxWorker>();
-builder.Services.AddHostedService<CommandReceiptCleanupWorker>();
-builder.Services.AddHostedService<PostgresRetentionWorker>();
 if (processRole == ServerProcessRole.Api)
 {
+    builder.Services.AddHostedService<CommandReceiptCleanupWorker>();
+    builder.Services.AddHostedService<PostgresRetentionWorker>();
     if (benchmark?.IsReplay != true)
     {
         builder.Services.AddHostedService<PlayerFlushHostedService>();

@@ -87,14 +87,24 @@ type ResourceBoundResult =
 export function getQueueEstimateDependencies(
   entry: QueueEntry,
   action?: ActionDefinition,
-): { needsInventory: boolean; needsFoundation: boolean; isExcluded: boolean } {
+): {
+  needsInventory: boolean
+  needsFoundation: boolean
+  needsEnhancementTraits: boolean
+  isExcluded: boolean
+} {
   if (
     entry.type === 'combat' ||
     entry.executionKind === 'combat-encounter' ||
     entry.executionKind === 'dungeon' ||
     entry.executionKind === 'travel'
   ) {
-    return { needsInventory: false, needsFoundation: false, isExcluded: true }
+    return {
+      needsInventory: false,
+      needsFoundation: false,
+      needsEnhancementTraits: false,
+      isExcluded: true,
+    }
   }
   const isEnhance = entry.actionId === ENHANCE_ACTION_ID
   const isSecretArt = SECRET_ART_ACTION_IDS.has(entry.actionId) && Boolean(entry.targetItemId)
@@ -111,6 +121,7 @@ export function getQueueEstimateDependencies(
   return {
     needsInventory: isEnhance || isSecretArt || hasInputs,
     needsFoundation,
+    needsEnhancementTraits: isEnhance,
     isExcluded: false,
   }
 }

@@ -440,4 +440,76 @@ public sealed class BoundaryStepBudgetAndSubMsTests
             Assert.Equal(targetNode, afterCombat.Actions[0].Intent.TargetNodeId);
         }
     }
+
+    [Fact]
+    public async Task SoloPveWindowEndCooldownBoundary_WakesInstantConsumablesOnExactMs_AndPartyEndAlignsToUnixBoundary()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+
+        // 1) 组队 Participation.EndsAtUnixSeconds 亚毫秒起点唤醒必须走整毫秒对齐（不得欠步或漏唤醒）
+        var subMsFrom = SeedTime.AddTicks(4_000); // +0.4ms
+        var endsAtUnix = SeedTime.AddSeconds(10).ToUnixTimeMilliseconds() / 1000d;
+        var huntDef = catalog.Actions.All.First(a => a.ExecutionKind == ActionExecutionKind.CombatEncounter);
+
+        var partyMember = CreatePlayer(catalog, subMsFrom);
+        var partyQueued = partyMember.Enqueue(new(huntDef.Id, -1), subMsFrom, catalog.Actions);
+        partyQueued.Participation = new ActionParticipationBinding("session.party-end-test", endsAtUnix, 1);
+
+        var nextWake = SimulationSchedule.NextVisibleBoundaryUtc(partyMember, catalog);
+        Assert.NotNull(nextWake);
+        Assert.Equal(subMsFrom.AddSeconds(10), nextWake!.Value);
+        Assert.Equal(SeedTime.AddSeconds(10).ToUnixTimeMilliseconds(), nextWake.Value.ToUnixTimeMilliseconds());
+
+        // IEEE-754 负向 ULP 边界（如 +333ms 差值尾数偏小）必须向上补齐至目标整毫秒，绝不欠步到 332ms
+        var ulpEndsAt = SeedTime.AddMilliseconds(333);
+        var ulpEndsUnix = ulpEndsAt.ToUnixTimeMilliseconds() / 1000d;
+        partyMember.LastSimulatedAt = SeedTime;
+        partyQueued.Participation = new ActionParticipationBinding("session.party-ulp-test", ulpEndsUnix, 1);
+        var ulpWake = SimulationSchedule.NextVisibleBoundaryUtc(partyMember, catalog);
+        Assert.Equal(ulpEndsAt, ulpWake);
+
+        // 已抵达或跨过 EndsAtUnixSeconds 时必须立即 0s 唤醒清理
+        partyMember.LastSimulatedAt = SeedTime.AddSeconds(10).AddTicks(4_000);
+        Assert.Equal(partyMember.LastSimulatedAt, SimulationSchedule.NextVisibleBoundaryUtc(partyMember, catalog));
+
+        // 2) 单人 PVE 战斗窗口终点恰逢整毫秒消耗品冷却到期（且终点无战斗自然边界）时，在线单步推进当拍立即吃药
+        const string pillId = "item.zhixue-powder";
+        var pillKey = new Domain.Economy.AssetKey(new ItemId(pillId));
+        var startNode = catalog.WorldGraph.GetNode("node.yunxi-village");
+        var soloHunt = catalog.Actions.All.First(a =>
+            a.ExecutionKind == ActionExecutionKind.CombatEncounter
+            && (a.AllowedNodeIds is null || a.AllowedNodeIds.Count == 0 || a.AllowedNodeIds.Contains(startNode.Id)));
+
+        var soloPlayer = CreatePlayer(catalog, SeedTime);
+        soloPlayer.Progression.RealmLevel = 20;
+        soloPlayer.TravelTo(startNode.Id, startNode.X, startNode.Y);
+        Domain.Combat.PlayerAttributeResolver.Apply(soloPlayer, catalog);
+        soloPlayer.Resources.Hitpoints = Math.Max(1, soloPlayer.Resources.MaxHitpoints * 0.25);
+        soloPlayer.Resources.Manapoints = soloPlayer.Resources.MaxManapoints;
+        soloPlayer.ConfigureAutoUse(AutoUseBar.Combat, 0, pillId, 5, true, AutoUseSlotState.SlotGroupPotion);
+        // 预设冷却在进入战斗后 +0.200s（整毫秒，且早于双方首次普攻自然边界）到期
+        var encounter = catalog.CombatEncounters[soloHunt.CombatEncounterId!];
+        var enterAt = SeedTime.AddSecondsExact(encounter.SearchSeconds);
+        var cdExpireAt = enterAt.AddMilliseconds(200);
+        var cdExpireUnix = cdExpireAt.ToUnixTimeMilliseconds() / 1000d;
+        soloPlayer.Settings.AutoUseSlots[0] = soloPlayer.Settings.AutoUseSlots[0] with
+        {
+            CooldownUntilUnixSeconds = cdExpireUnix
+        };
+        soloPlayer.Enqueue(new(soloHunt.Id, -1, PvpEnabled: false), SeedTime, catalog.Actions);
+
+        using var runtime = new EcsGameRuntime(catalog, SeedTime);
+        var pid = runtime.CreatePlayer(
+            soloPlayer.ExportState(),
+            [new Domain.Economy.AssetBalance(soloPlayer.PlayerId, pillKey, 5, 0)]);
+
+        // 先推进到入战时刻，再单步精确推进到冷却整毫秒到期点 cdExpireAt
+        await runtime.RunPlayerOnceAsync(pid, enterAt);
+        Assert.Equal(5d, runtime.GetAssetBalances(pid)[pillKey]);
+
+        await runtime.RunPlayerOnceAsync(pid, cdExpireAt);
+        // 修复前此处因窗口终点未补判 Wake，药水仍为 5 且漏唤醒至下一次普攻/5s 回复；修复后当拍即扣减生效！
+        Assert.Equal(4d, runtime.GetAssetBalances(pid)[pillKey]);
+        Assert.Contains(runtime.DrainSimulationEvents(pid), ev => ev.Code == "auto-use.activated" && ev.At == cdExpireAt);
+    }
 }

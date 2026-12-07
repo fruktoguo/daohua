@@ -70,9 +70,12 @@ interface PendingDamageEntry {
   bypassShield: boolean
 }
 
+export type WaveHealRecordKind = 'heal' | 'hpDrain'
+
 interface PendingHealEntry {
   source: CombatantState
   target: CombatantState
+  recordKind: WaveHealRecordKind
   amount: number
   defId: string | null
   combatEventIndex: number
@@ -181,9 +184,10 @@ export class SimultaneousCombatWave {
     amount: number,
     defId: string | null = null,
     combatEventIndex = -1,
+    recordKind: WaveHealRecordKind = 'heal',
   ): void {
     if (!Number.isFinite(amount) || amount <= 1e-9) return
-    this._heals.push({ source, target, amount, defId, combatEventIndex })
+    this._heals.push({ source, target, recordKind, amount, defId, combatEventIndex })
   }
 
   /** 登记灵力净变动。 */
@@ -299,6 +303,15 @@ export class SimultaneousCombatWave {
       }
     }
 
+    const claimedHealEventIndices = new Set<number>()
+    const droppedGhostEventIndices = new Set<number>()
+    for (let i = 0; i < this._heals.length; i++) {
+      const explicitIdx = this._heals[i].combatEventIndex
+      if (explicitIdx >= 0 && explicitIdx < events.length) {
+        claimedHealEventIndices.add(explicitIdx)
+      }
+    }
+
     for (let i = 0; i < this._heals.length; i++) {
       const heal = this._heals[i]
       let actualHealed = 0
@@ -312,25 +325,50 @@ export class SimultaneousCombatWave {
           encounter.statsBook?.recordHealingUnit(heal.source, false, actualHealed, heal.defId ?? undefined)
         }
       }
+      let matchedEventIndex = -1
       if (heal.combatEventIndex >= 0 && heal.combatEventIndex < events.length) {
-        events[heal.combatEventIndex].healing = actualHealed
-        events[heal.combatEventIndex].targetHitpointsAfter = heal.target.hitpoints
-      } else if (Math.abs(actualHealed - heal.amount) > 1e-9) {
+        matchedEventIndex = heal.combatEventIndex
+      } else {
         for (let eIdx = this._eventsStartIndex; eIdx < events.length; eIdx++) {
+          if (claimedHealEventIndices.has(eIdx)) continue
           const ev = events[eIdx]
           if (
             ev.attackerId === heal.source.id &&
             (ev.targetId === heal.target.id || (heal.defId !== null && ev.abilityId === heal.defId)) &&
             Math.abs(ev.healing - heal.amount) <= 1e-9
           ) {
-            ev.healing = actualHealed
-            if (ev.targetId === heal.target.id) {
-              ev.targetHitpointsAfter = heal.target.hitpoints
-            }
+            matchedEventIndex = eIdx
+            claimedHealEventIndices.add(eIdx)
             break
           }
         }
       }
+      if (matchedEventIndex >= 0) {
+        const matchedEv = events[matchedEventIndex]
+        if (
+          heal.recordKind === 'hpDrain' &&
+          actualHealed <= 1e-9 &&
+          matchedEv.attackerId === matchedEv.targetId &&
+          matchedEv.damage <= 0
+        ) {
+          droppedGhostEventIndices.add(matchedEventIndex)
+        } else {
+          matchedEv.healing = actualHealed
+          if (matchedEv.targetId === heal.target.id) {
+            matchedEv.targetHitpointsAfter = heal.target.hitpoints
+          }
+        }
+      }
+    }
+
+    if (droppedGhostEventIndices.size > 0) {
+      let writeIdx = this._eventsStartIndex
+      for (let readIdx = this._eventsStartIndex; readIdx < events.length; readIdx++) {
+        if (droppedGhostEventIndices.has(readIdx)) continue
+        if (writeIdx !== readIdx) events[writeIdx] = events[readIdx]
+        writeIdx++
+      }
+      events.length = writeIdx
     }
 
     // 3. 统一应用灵力、威胁、延迟 Buff 与派生层数

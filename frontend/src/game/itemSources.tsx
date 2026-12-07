@@ -921,12 +921,26 @@ function ItemSourcesAsideContent({
           <div className="daohua-source-aside-item-list">
             {sources.crafting.map((c, idx) => {
               const techLabel = resolveTechniqueDisplayName(c.technique, t)
+              const isDisassemble = c.actionId === DISASSEMBLE_ACTION_ID && Boolean(c.inputs?.length)
+              const srcInputId = isDisassemble ? c.inputs![0].itemId : null
+              const srcItemDef = srcInputId ? (cachedItemsRef ?? EMPTY_ITEMS).find(it => it.itemId === srcInputId) : undefined
+              const srcEqDef = srcInputId ? (cachedEquipmentRef ?? EMPTY_EQUIPMENT).find(eq => eq.equipmentId === srcInputId) : undefined
+              const srcItemName = srcInputId
+                ? resolveAssetName(t, srcInputId, srcItemDef?.name, srcEqDef?.name)
+                : null
               return (
-                <div className="daohua-source-aside-row" key={`${c.actionId}-${idx}`}>
+                <div className="daohua-source-aside-row" key={`${c.actionId}-${srcInputId ?? idx}`}>
                   <div className="daohua-source-aside-row-left">
-                    <span className="daohua-source-aside-name">{c.actionName}</span>
+                    {srcInputId && srcItemName ? (
+                      <>
+                        <ItemIcon itemId={srcInputId} name={srcItemName} size={18} />
+                        <span className="daohua-source-aside-name">{srcItemName}</span>
+                      </>
+                    ) : (
+                      <span className="daohua-source-aside-name">{c.actionName}</span>
+                    )}
                     <span className="daohua-source-aside-meta">
-                      {techLabel}
+                      {srcInputId ? c.actionName : techLabel}
                       {c.level ? ` Lv.${c.level}` : ''}
                     </span>
                   </div>

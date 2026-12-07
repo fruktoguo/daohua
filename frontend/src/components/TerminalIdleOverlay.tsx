@@ -286,6 +286,8 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
         experience: stats?.experience ?? 0,
         realmLevel: stats?.realmLevel,
         expToNextLinggen: stats?.expToNextLinggen,
+        traitIds: stats?.traitIds,
+        unlockedTraits: stats?.unlockedTraits,
       },
     })
   }, [
@@ -299,6 +301,8 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
     stats?.expToNextLinggen,
     stats?.experience,
     stats?.realmLevel,
+    stats?.traitIds,
+    stats?.unlockedTraits,
   ])
 
   const estimatedRemainingText = useMemo(() => {

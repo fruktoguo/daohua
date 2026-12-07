@@ -102,4 +102,50 @@ public sealed class MingshiTests
         Assert.Empty(restored.World.TeleportAnchors);
         Assert.Equal(0d, restored.World.MingshiTeleportCooldownUntilUnixSeconds);
     }
+
+    [Fact]
+    public void RestoreFrom_PreservesTeleportAnchorsAndCooldown_AndPartyMemberApplyDoesNotClampResources()
+    {
+        Assert.Equal(59, SectionCodec.CurrentSchemaVersion);
+
+        var source = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "源状态", Epoch, Catalog.Fingerprint);
+        source.SetTeleportAnchor(0, "node.yunxi-village", Epoch, unlockedSlots: 2, label: "云溪锚点");
+        source.SetTeleportAnchor(1, "node.cloud-gate", Epoch.AddSeconds(5), unlockedSlots: 2, label: "山门锚点");
+        source.World.MingshiTeleportCooldownUntilUnixSeconds = Epoch.AddSeconds(310).ToUnixTimeMilliseconds() / 1000d;
+
+        var target = PlayerAggregate.Create(source.PlayerId, source.AccountId, "回滚目标", Epoch, Catalog.Fingerprint);
+        target.RestoreFrom(source.ExportState());
+
+        Assert.Equal(2, target.World.TeleportAnchors.Count);
+        Assert.Equal("node.yunxi-village", target.World.TeleportAnchors[0].NodeId);
+        Assert.Equal("云溪锚点", target.World.TeleportAnchors[0].Label);
+        Assert.Equal("node.cloud-gate", target.World.TeleportAnchors[1].NodeId);
+        Assert.Equal(
+            source.World.MingshiTeleportCooldownUntilUnixSeconds,
+            target.World.MingshiTeleportCooldownUntilUnixSeconds,
+            6);
+
+        // 组队参与期间切换生活/无装备预设：PlayerAttributeResolver.Apply 仅刷新展示面板上限，严禁把权威会话血蓝夹低
+        var partyMember = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "组队成员", Epoch, Catalog.Fingerprint);
+        partyMember.Progression.RealmLevel = 25;
+        PlayerAttributeResolver.Apply(partyMember, Catalog);
+        var boostedHp = partyMember.Resources.MaxHitpoints + 5000d;
+        var boostedMp = partyMember.Resources.MaxManapoints + 2000d;
+        partyMember.Resources.MaxHitpoints = boostedHp;
+        partyMember.Resources.Hitpoints = boostedHp;
+        partyMember.Resources.MaxManapoints = boostedMp;
+        partyMember.Resources.Manapoints = boostedMp;
+
+        var huntAction = Catalog.Actions.All.First(a => a.ExecutionKind == ActionExecutionKind.CombatEncounter);
+        var queued = partyMember.Enqueue(new ActionIntent(huntAction.Id, -1), Epoch, Catalog.Actions);
+        queued.Participation = new ActionParticipationBinding(
+            "session.test-party",
+            double.PositiveInfinity,
+            1);
+
+        PlayerAttributeResolver.Apply(partyMember, Catalog);
+        Assert.True(partyMember.Resources.MaxHitpoints < boostedHp);
+        Assert.Equal(boostedHp, partyMember.Resources.Hitpoints, 6);
+        Assert.Equal(boostedMp, partyMember.Resources.Manapoints, 6);
+    }
 }

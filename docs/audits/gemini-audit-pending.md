@@ -557,3 +557,78 @@
 - **唯一推荐方案**：
   - 使用 `moss-art` 技能生成「命石」高分辨率透明底 PNG 母模归档至 `art/items/item.mingshi.png`，并按 `AGENTS.md` §2 规范导出 `48×48 WebP (q90)` 至 `frontend/src/assets/items/item.mingshi.webp`。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 30. `[GA-PEND-030]` `90f9a436` 新增道具 `item.suiling-pill`（「碎灵丹」）与 `item.yunling-stone`（「蕴灵石」）缺失专属 `.webp` 图标与 `art/items/` 母模资产
+
+- **首次检出轮次**：2026-12-08 第 23 轮
+- **类别**：前端美术资产完整性
+- **精确位置**：
+  - `config/game-data/items/pills.json:325`（`item.suiling-pill`「碎灵丹」）
+  - `config/game-data/items/materials.json:1241`（`item.yunling-stone`「蕴灵石」）
+  - `frontend/src/assets/items/`（缺失 `item.suiling-pill.webp` 与 `item.yunling-stone.webp`）
+  - `art/items/`（缺失 `item.suiling-pill.png` 与 `item.yunling-stone.png`）
+- **现象与量化影响**：
+  - `90f9a436` 新增的丹药 `item.suiling-pill`（「碎灵丹」）与异材分解核心材料 `item.yunling-stone`（「蕴灵石」）在 `frontend/src/assets/items/` 与 `art/items/` 下尚无专属 `48×48 WebP (q90)` 图标与高分辨率母模，储物袋、系统商店、秘法分解预览及物品图鉴渲染这两项物品时会回退为通用占位图标。
+- **需二次确认原因**：
+  - 生成正式美术资产需调用本地 ComfyUI `moss-art` 2D 水墨手绘厚涂管线，并由用户确认丹纹/灵石造型构图。
+- **唯一推荐方案**：
+  - 合并 `GA-PEND-028`（`item.monthly-card`）与 `GA-PEND-029`（`item.mingshi`），由本地 ComfyUI `moss-art` 2D 水墨厚涂道具管线一次性批量生成「碎灵丹」与「蕴灵石」高分辨率透明底 PNG 母模归档至 `art/items/`，确认后按 `AGENTS.md` §2 导出 `48×48 WebP (q90)` 至 `frontend/src/assets/items/`。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 31. `[GA-PEND-031]` 高境界（`Lv.19+` / `Lv.30+`）服用「碎灵丹」退回 `HeavenGate.Entered == false` 空窗期存在 `3.0× -> 1.0×` 灵根瓶颈乘区降费套利窗口
+
+- **首次检出轮次**：2026-12-08 第 23 轮
+- **类别**：核心养成数值防套利 / 跨系统业务规则裁定
+- **精确位置**：
+  - `src/Domain/Player/PlayerHeavenGate.cs:144-147`（`ResetBySuilingPill` 将 `Entered` 置回 `false` 并清空 `ConfirmedValues`）
+  - `src/Domain/Player/HeavenGateRules.cs:389`（`ResolveExpCapWithLinggen` 在 `!entered` 时退化为 `1.0×` 基础修为瓶颈）
+  - `src/Domain/Player/PlayerAggregate.cs:1474-1509`（`CondenseGenji` 按当前 `HeavenGate.Entered` 计算 `expCap` 与凝练修为消耗）
+  - `src/Ecs/Systems/ActionExecutionRules.Timed.cs:643-650`（`ResolveActionFoundationCost` 按当前 `HeavenGate.Entered` 计算逆命丹等底蕴配方成本）
+  - `src/Server/EcsPlayerRuntimeAdapter.cs:1718-1778`（`progression.genji` 命令入口）
+- **现象与量化影响**：
+  - 正常流程下角色须在 `Lv.18`（叩天门）完成入天门方可晋升 `Lv.19+` 及 `Lv.30+`（半步筑基），入天门后升级修为瓶颈与底蕴配方基数均乘上灵根破境乘区（最高约 `3.0×`）。
+  - 引入「碎灵丹」后，已达 `Lv.19+` / `Lv.30+` 的高境界角色服用碎灵丹会进入 `RealmLevel > HeavenGateRealmLevel && !HeavenGate.Entered` 的特殊空窗态；在此空窗期内暂不重入天门，直接执行 `progression.genji`（凝练根基）或炼制消耗 `FoundationCostRatio` 的高阶底蕴配方（如逆命丹），其单次修为/底蕴成本会从含灵根乘区（如 `2.5×~3.0×`）骤降至 `1.0×` 凡俗无灵根基数，待批量低价凝练/炼制完毕后再重入天门即可完成跨乘区套利。
+- **需二次确认原因**：
+  - 阻断该空窗期的具体玩法交互口径（直接禁入相关养成操作 vs 保留重置前灵根乘区下界）属于核心养成规则裁定。
+- **唯一推荐方案**：
+  - 对处于 `RealmLevel > HeavenGateRules.HeavenGateRealmLevel && !HeavenGate.Entered`（碎灵重塑空窗期）的角色，在 `PlayerAggregate.CondenseGenji`（`progression.genji`）及 `FoundationCostRatio > 0` 的底蕴消耗型行动准入/轮末复核中统一前置拦截，提示「灵根重塑未定，请先前往内视重入天门后再执行此操作」（双端同步提示），从机制上彻底闭合 `1.0×` 空窗降费窗口且无需新增存档字段。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 32. `[GA-PEND-032]` 论坛写路径 `CreateCommentAsync` 单帖最大有效评论楼层上限及已解决 Bug 帖（`status == 'resolved'`）是否关闭追评的业务裁定
+
+- **首次检出轮次**：2026-12-08 第 23 轮
+- **类别**：社交论坛防滥用阈值 / 业务状态机裁定
+- **精确位置**：
+  - `src/Server/Clean/Social/PostgresGuideRepository.Forum.cs:17-19`（`MaxCommentListLimit = 1000`）
+  - `src/Server/Clean/Social/PostgresGuideRepository.Forum.cs:335-377`（`CreateCommentAsync` 仅锁定检查了 `question` 非 `open` 与 `trade` 为 `closed`）
+- **现象与量化影响**：
+  - 读路径 `ListCommentsCoreAsync` 单帖最多返回 `1000` 条评论，但写路径 `CreateCommentAsync` 尚未对单帖未删除有效评论总数设硬上限，极端灌水下超过 `1000` 楼的评论落库后无法在常规详情页完整展示；
+  - 同时，提问帖（`status != 'open'`）与交易帖（`status == 'closed'`）在结帖/关闭后均已拦截继续评论，但运维已标记为 `resolved` 的 Bug 帖目前仍允许普通玩家继续无限追评顶帖。
+- **需二次确认原因**：
+  - 单帖最大楼层配额及已解决 Bug 帖是否允许玩家补充复现反馈属于社区运营规则，需你确认交互口径。
+- **唯一推荐方案**：
+  - 在 `CreateCommentAsync`（`FOR UPDATE OF gp` 锁内）增加单帖有效评论数硬上限 `gp.comment_count >= MaxCommentListLimit (1000)` 校验（超限返回 `409 COMMENT_LIMIT_REACHED`），并对 `board == ForumBoards.Bug && status == ForumPostStatuses.Resolved` 默认关闭追评（返回 `409 POST_LOCKED`，如需反馈复现引导另发新 Bug 帖关联原帖）。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 33. `[GA-PEND-033]` 队首讨伐/秘境行动处于已暂停（`QueuePaused`）或受阻（`Blocked`）且无活跃 `Expedition`/`Participation` 时，命石传送 `IN_COMBAT` 拦截口径裁定
+
+- **首次检出轮次**：2026-12-08 第 23 轮
+- **类别**：行动队列与命石传送交互规则裁定
+- **精确位置**：
+  - `src/Server/EcsPlayerRuntimeAdapter.cs:4875-4891`（`IsPlayerInCombat`）
+  - `frontend/src/game/gameStore.ts:1082-1101`（`selectIsPlayerInCombat`）
+- **现象与量化影响**：
+  - 当前前后端判定「战斗中禁止命石传送（`IN_COMBAT`）」时，只要队首行动类型为 `Combat` / `CombatEncounter` / `Dungeon` 即一律视为战斗中——即便玩家已主动点击「暂停队列」（`Settings.QueuePaused == true`）或该讨伐/秘境因地点/体力不符处于 `Blocked` 停泊态，且尚未生成任何活跃 `Expedition` 或组队 `Participation`（例如刚入队秘境因不在秘境节点受阻，恰想用命石传送过去时却被队首秘境自身拦住，需先移出或调序才能传送）。
+- **需二次确认原因**：
+  - 暂停队列或受阻停泊态下的队首战斗行动是否放行命石传送属于玩家操作体验与防脱战边界约定，需你拍板。
+- **唯一推荐方案**：
+  - 前后端同步在 `IsPlayerInCombat` 与 `selectIsPlayerInCombat` 中放行「无活跃 `ActiveDuelId`、无任何队列项持有非空 `Expedition` 且无活跃组队 `Participation`，同时（`QueuePaused == true` 或 `head.Status == Blocked`）」的非交战停泊场景，使玩家在讨伐/秘境因异地受阻或暂停待命时可直接用命石传送就位，而一旦已建档 `Expedition`（寻怪/交战/复活中）仍严格拦截。
+- **用户裁定批注**：`[待决定]`

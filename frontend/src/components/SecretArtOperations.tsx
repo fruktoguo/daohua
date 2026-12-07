@@ -1,6 +1,6 @@
 import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
 import { memo, useEffect, useMemo, useState } from 'react'
-import { ROOT_ASPECT_LABEL_KEYS } from '../game/actionCalculations'
+import { computeDisassemblyReturns, ROOT_ASPECT_LABEL_KEYS } from '../game/actionCalculations'
 import {
   calculateSecretArtYields,
   calculateTechniqueProgress,
@@ -12,11 +12,15 @@ import {
   LIQUEFY_ACTION_ID,
   liquefyDurationSeconds,
   liquefySuccessRate,
+  resolveEquippedTraitLevels,
+  resolveTechniqueExpBonusRatioByTraits,
+  resolveTechniqueTraitSpeedBonuses,
   TECHNIQUE_SPEED_RATIO_PER_LEVEL,
 } from '../game/combatConstants'
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStoreWhenVisible } from '../game/gameStore'
+import { resolveEffectiveConsumableSpeedBonuses } from '../game/sustainedConsumables'
 import {
   findEquipmentInCatalog,
   findItemInCatalog,
@@ -37,71 +41,7 @@ import { QuantitySelector } from './QuantitySelector'
 import { UnitNumber } from './UnitNumber'
 
 export type SecretArtOperation = 'liquefy' | 'disassemble' | 'convert'
-
-/**
- * 计算目标装备或可分解材料的单次分解产出（同构于服务端 SecretArtRules.ComputeDisassemblyReturns）：
- * 1) 存在锻造配方的装备：递归展开为基础原材料后按每种 70% 向下取整；
- * 2) 声明 disassembleOutputs 的材料：按配表声明直接返回对应产物数量。
- */
-export function computeDisassemblyReturns(
-  targetItemId: string,
-  actions: readonly ActionDefinition[],
-  items?: readonly ItemDefinition[],
-): Array<{ itemId: string; amount: number }> {
-  const maxDepth = 4
-  function collect(id: string, depth: number): Map<string, number> | null {
-    if (depth > maxDepth) return null
-    const recipe = actions.find(a =>
-      a.technique === 'forging' &&
-      a.yields?.some(y => y.kind === 'item' && y.id === id)
-    )
-    if (!recipe || !recipe.inputs) return null
-    const outputYield = recipe.yields?.find(y => y.kind === 'item' && y.id === id)
-    const outputAmount = outputYield?.amount ?? 1
-    if (outputAmount <= 0) return null
-
-    const map = new Map<string, number>()
-    for (const [inputId, inputAmount] of Object.entries(recipe.inputs)) {
-      const perOutput = inputAmount / outputAmount
-      if (inputId.startsWith('equipment.')) {
-        const nested = collect(inputId, depth + 1)
-        if (nested) {
-          for (const [matId, matAmt] of nested) {
-            map.set(matId, (map.get(matId) ?? 0) + matAmt * perOutput)
-          }
-        }
-      } else {
-        map.set(inputId, (map.get(inputId) ?? 0) + perOutput)
-      }
-    }
-    return map
-  }
-
-  const baseMats = collect(targetItemId, 0)
-  if (baseMats) {
-    const result: Array<{ itemId: string; amount: number }> = []
-    for (const [matId, amt] of baseMats) {
-      const floored = Math.floor(amt * 0.70)
-      if (floored > 0) {
-        result.push({ itemId: matId, amount: floored })
-      }
-    }
-    return result
-  }
-
-  const itemDef = items ? findItemInCatalog(items, targetItemId) : undefined
-  if (itemDef?.disassembleOutputs) {
-    const result: Array<{ itemId: string; amount: number }> = []
-    for (const [outId, amt] of Object.entries(itemDef.disassembleOutputs)) {
-      if (typeof amt === 'number' && Number.isFinite(amt) && amt > 0) {
-        result.push({ itemId: outId, amount: amt })
-      }
-    }
-    return result
-  }
-
-  return []
-}
+export { computeDisassemblyReturns }
 
 /**
  * 收集当前秘法操作（化灵 / 分解 / 转化）的待选物品，适配为通用 ItemPickerEntry
@@ -135,7 +75,7 @@ export function collectSecretArtCandidates(
       if (unitPrice <= 0) continue
     } else if (operation === 'disassemble') {
       if (!eqDef && inv.variant) continue
-      const returns = computeDisassemblyReturns(inv.itemId, actions, items)
+      const returns = computeDisassemblyReturns(inv.itemId, actions, items, equipment)
       if (returns.length === 0) continue
     } else {
       if (!inv.itemId.startsWith('item.fragment.') || inv.variant) continue
@@ -183,6 +123,9 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   const buildingSpeed = useGameStoreWhenVisible(hidden, state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
   const heavenGateEntered = useGameStoreWhenVisible(hidden, state => Boolean(state.stats?.heavenGateEntered))
   const heavenGateMetal = useGameStoreWhenVisible(hidden, state => state.stats?.heavenGateConfirmed?.metal ?? 0)
+  const enhancementAutoUseSlots = useGameStoreWhenVisible(hidden, state => state.queue?.autoUseSlots?.enhancement)
+  const equippedTraitIds = useGameStoreWhenVisible(hidden, state => state.stats?.traitIds)
+  const unlockedTraits = useGameStoreWhenVisible(hidden, state => state.stats?.unlockedTraits)
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [repeats, setRepeats] = useState<number>(1)
@@ -252,8 +195,32 @@ export const SecretArtOperations = memo(function SecretArtOperations({
     return 0.25 * (Math.max(0, Math.min(100, heavenGateMetal)) / 100)
   }, [heavenGateEntered, heavenGateMetal])
 
+  const equippedTraitLevels = useMemo(
+    () => resolveEquippedTraitLevels(equippedTraitIds, unlockedTraits),
+    [equippedTraitIds, unlockedTraits],
+  )
+  const enhancementTraitSpeed = useMemo(
+    () => resolveTechniqueTraitSpeedBonuses(equippedTraitLevels, 'enhancement'),
+    [equippedTraitLevels],
+  )
+  const enhancementExpBonusRatio = useMemo(
+    () => resolveTechniqueExpBonusRatioByTraits(equippedTraitLevels, 'enhancement'),
+    [equippedTraitLevels],
+  )
+  const consumableSpeed = useMemo(
+    () => resolveEffectiveConsumableSpeedBonuses(enhancementAutoUseSlots, items, inventory, 'enhancement'),
+    [enhancementAutoUseSlots, items, inventory],
+  )
+
   const durationAfterBuilding = buildingSpeed > 0 ? baseDuration / (1 + buildingSpeed) : baseDuration
-  const actualDuration = durationAfterBuilding / (1 + TECHNIQUE_SPEED_RATIO_PER_LEVEL * techniqueLevel + toolSpeedRatio + linggenSpeedRatio)
+  const actualDuration = durationAfterBuilding / (
+    1 +
+    TECHNIQUE_SPEED_RATIO_PER_LEVEL * techniqueLevel +
+    toolSpeedRatio +
+    linggenSpeedRatio +
+    enhancementTraitSpeed.totalRatio +
+    consumableSpeed.totalRatio
+  )
 
   // 产出收益实时解析
   const recycleUnitPrice = useMemo(() => {
@@ -264,8 +231,8 @@ export const SecretArtOperations = memo(function SecretArtOperations({
 
   const disassemblyReturns = useMemo(() => {
     if (!selected || operation !== 'disassemble') return []
-    return computeDisassemblyReturns(selected.itemId, actions, items)
-  }, [actions, items, operation, selected])
+    return computeDisassemblyReturns(selected.itemId, actions, items, equipment)
+  }, [actions, equipment, items, operation, selected])
 
   const tomeId = useMemo(() => {
     if (!selected || operation !== 'convert') return null
@@ -281,10 +248,17 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   const liquefyChance = operation === 'liquefy' ? liquefySuccessRate(itemLevel, techniqueLevel) : 1
   const disassembleChance = operation === 'disassemble' ? disassembleSuccessRate(itemLevel, techniqueLevel) : 1
 
-  const yields = useMemo(
-    () => calculateSecretArtYields(itemLevel, baseDuration),
-    [itemLevel, baseDuration],
-  )
+  const yields = useMemo(() => {
+    const base = calculateSecretArtYields(itemLevel, baseDuration)
+    const techExp = enhancementExpBonusRatio > 0
+      ? Math.max(1, Math.round(base.techniqueExp * (1 + enhancementExpBonusRatio)))
+      : base.techniqueExp
+    return {
+      consciousnessExp: base.consciousnessExp,
+      techniqueExp: techExp,
+      foundationGain: techExp,
+    }
+  }, [itemLevel, baseDuration, enhancementExpBonusRatio])
 
   const submitAction = (startImmediately: boolean) => {
     if (!selected) return

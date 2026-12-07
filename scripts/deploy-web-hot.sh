@@ -94,6 +94,14 @@ if [[ -z "$APP_VERSION" ]]; then
     APP_VERSION="${RELEASE_TAG}+${SHORT_REV}"
   fi
 fi
+[[ "$RELEASE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}$ ]] || {
+  printf '非法发布标签: %s\n' "$RELEASE_TAG" >&2
+  exit 2
+}
+[[ "$APP_VERSION" =~ ^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}$ ]] || {
+  printf '非法运行期版本串: %s\n' "$APP_VERSION" >&2
+  exit 2
+}
 
 # 2. 确认远端容器已具备 /app/host-static 只读挂载底座
 printf '==> 检查远端 %s 容器静态热更挂载底座...\n' "$REMOTE_HOST"
@@ -142,27 +150,35 @@ node -e '
 ' "$HOT_TMP/.daohua-web-revision" "$main_revision" "$yuo_revision" "$private_revision" "$RELEASE_TAG" "$APP_VERSION" "$DEPLOYED_AT"
 
 RELEASE_NAME="web-$(date -u +%Y%m%d%H%M%S)-${SHORT_REV}"
+REMOTE_DIR="/opt/daohua/static/web"
 
 # 5. 流式上传至远端并执行 POSIX 符号链接零停机原子切换
-printf '==> 上传静态产物并原子切换 %s:/opt/daohua/static/web -> %s ...\n' "$REMOTE_HOST" "$RELEASE_NAME"
-ssh -o BatchMode=yes "$REMOTE_HOST" 'rm -rf /tmp/daohua-web-hot.new && mkdir -p /tmp/daohua-web-hot.new'
-tar -czf - -C "$HOT_TMP" . | ssh -o BatchMode=yes "$REMOTE_HOST" 'tar -xzf - -C /tmp/daohua-web-hot.new'
-
-ssh -o BatchMode=yes "$REMOTE_HOST" "
+printf '==> 上传静态产物并原子切换 %s:%s -> %s ...\n' "$REMOTE_HOST" "$REMOTE_DIR" "$RELEASE_NAME"
+tar -czf - -C "$HOT_TMP" . | ssh -o BatchMode=yes "$REMOTE_HOST" "
   set -Eeuo pipefail
-  test -s /tmp/daohua-web-hot.new/index.html || { printf '远端 staging 缺少 index.html，放弃切换\n' >&2; exit 1; }
-  find /tmp/daohua-web-hot.new -type d -exec chmod 0755 {} +
-  find /tmp/daohua-web-hot.new -type f -exec chmod 0644 {} +
-  sudo install -d -m 0755 /opt/daohua/static/web.releases
-  sudo rm -rf '/opt/daohua/static/web.releases/$RELEASE_NAME'
-  sudo mv /tmp/daohua-web-hot.new '/opt/daohua/static/web.releases/$RELEASE_NAME'
-  if sudo test -d /opt/daohua/static/web && ! sudo test -L /opt/daohua/static/web; then
-    sudo rm -rf /opt/daohua/static/web
+  REMOTE_DIR='$REMOTE_DIR'
+  REMOTE_PARENT=\"\$(dirname \"\$REMOTE_DIR\")\"
+  STAGE_DIR=\"\${REMOTE_PARENT}/.web-hot.new.\$\$\"
+  trap 'sudo rm -rf -- \"\$STAGE_DIR\"' EXIT
+  sudo install -d -m 0755 \"\$REMOTE_PARENT\" \"\${REMOTE_PARENT}/web.releases\"
+  sudo rm -rf -- \"\$STAGE_DIR\"
+  sudo install -d -m 0755 \"\$STAGE_DIR\"
+  sudo tar -xzf - -C \"\$STAGE_DIR\"
+  sudo test -s \"\${STAGE_DIR}/index.html\" || { printf '远端 staging 缺少 index.html，放弃切换\n' >&2; exit 1; }
+  sudo find \"\$STAGE_DIR\" -type d -exec chmod 0755 {} +
+  sudo find \"\$STAGE_DIR\" -type f -exec chmod 0644 {} +
+  sudo rm -rf -- \"\${REMOTE_PARENT}/web.releases/$RELEASE_NAME\"
+  sudo mv -- \"\$STAGE_DIR\" \"\${REMOTE_PARENT}/web.releases/$RELEASE_NAME\"
+  if sudo test -d \"\$REMOTE_DIR\" && ! sudo test -L \"\$REMOTE_DIR\"; then
+    sudo rm -rf -- \"\$REMOTE_DIR\"
   fi
-  sudo ln -sfn 'web.releases/$RELEASE_NAME' /opt/daohua/static/web.tmp
-  sudo mv -Tf /opt/daohua/static/web.tmp /opt/daohua/static/web
-  cd /opt/daohua/static/web.releases
-  ls -1t | tail -n +4 | while IFS= read -r old; do sudo rm -rf -- \"\$old\"; done
+  sudo ln -sfn 'web.releases/$RELEASE_NAME' \"\${REMOTE_DIR}.tmp\"
+  sudo mv -Tf \"\${REMOTE_DIR}.tmp\" \"\$REMOTE_DIR\"
+  cd \"\${REMOTE_PARENT}/web.releases\"
+  ls -1t | tail -n +4 | while IFS= read -r old; do
+    [[ -n \"\$old\" ]] || continue
+    sudo rm -rf -- \"\$old\"
+  done
 "
 
 # 6. 公网实锤验证：首页返回新入口分块且新分块可访问、内部隐藏文件不可访问

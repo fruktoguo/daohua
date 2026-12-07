@@ -437,4 +437,131 @@ public sealed class TechniqueTraitsTests
         Assert.True(restored.Progression.Foundation > 0);
         Assert.Contains(r2.AssetDeltas, d => d.Asset == new AssetKey(yieldItem) && d.QuantityDelta >= 1);
     }
+
+    [Fact]
+    public void SecretArtItemGains_PresetInputOrder_AndBlockedRoundTraitUnlock_WorkWithoutDeadlock()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var spiritStoneKey = new AssetKey(new ItemId(EnhancementRules.SpiritStoneItemId));
+
+        // 1) 秘法三行动（化灵 / 分解 / 残卷推演）单轮结算必须把产出记入行动报告 ItemGains
+        var secretPlayer = CreateHighRealmPlayer("秘法账本修士", 45);
+        secretPlayer.Loadout.TechniqueExperiences[TechniqueCatalog.Enhancement] = 10_000_000;
+        var swordId = "equipment.qingfeng-sword";
+        var exoticMat = catalog.Items.Values.First(it => it.DisassembleOutputs is { Count: > 0 });
+        var fragmentItem = catalog.Items.Values.First(it => it.Id.Value.StartsWith("item.fragment.", StringComparison.Ordinal));
+        var secretWallet = CreateWallet(
+            secretPlayer,
+            (new AssetKey(new ItemId(swordId)), 5),
+            (new AssetKey(exoticMat.Id), 5),
+            (new AssetKey(fragmentItem.Id), 5));
+
+        var liquefyQueued = secretPlayer.Enqueue(
+            new ActionIntent(new ActionId(SecretArtRules.LiquefyActionId), 1, TargetItemId: swordId),
+            Baseline, catalog.Actions);
+        var cursor = Baseline.AddSeconds(30);
+        var liquefyRes = SimulationEngine.AdvanceTo(secretPlayer, cursor, catalog, secretWallet);
+        ApplyDeltas(secretWallet, liquefyRes.AssetDeltas);
+        var liquefyReport = secretPlayer.Duel.Reports.FirstOrDefault(r => r.ActionInstanceId == liquefyQueued.Id);
+        Assert.NotNull(liquefyReport);
+        Assert.Contains(liquefyReport!.Items, it => it.ItemId == EnhancementRules.SpiritStoneItemId && it.Quantity > 0);
+
+        var disQueued = secretPlayer.Enqueue(
+            new ActionIntent(new ActionId(SecretArtRules.DisassembleActionId), 1, TargetItemId: exoticMat.Id.Value),
+            cursor, catalog.Actions);
+        cursor = cursor.AddSeconds(30);
+        var disRes = SimulationEngine.AdvanceTo(secretPlayer, cursor, catalog, secretWallet);
+        ApplyDeltas(secretWallet, disRes.AssetDeltas);
+        var disReport = secretPlayer.Duel.Reports.FirstOrDefault(r => r.ActionInstanceId == disQueued.Id);
+        Assert.NotNull(disReport);
+        Assert.NotEmpty(disReport!.Items);
+
+        var convQueued = secretPlayer.Enqueue(
+            new ActionIntent(new ActionId(SecretArtRules.ConvertActionId), 1, TargetItemId: fragmentItem.Id.Value),
+            cursor, catalog.Actions);
+        cursor = cursor.AddSeconds(30);
+        var convRes = SimulationEngine.AdvanceTo(secretPlayer, cursor, catalog, secretWallet);
+        ApplyDeltas(secretWallet, convRes.AssetDeltas);
+        var convReport = secretPlayer.Duel.Reports.FirstOrDefault(r => r.ActionInstanceId == convQueued.Id);
+        Assert.NotNull(convReport);
+        Assert.NotEmpty(convReport!.Items);
+
+        // 2) 配装预设切换与配方材料占用校验顺序：
+        //    a. 当前穿戴材料装备，预设将其脱下 -> 准入应放行；
+        //    b. 当前未穿戴材料装备，预设将其穿上 -> 准入应在 0 进度立即阻断，绝不空跑整轮
+        var equipConsumeRecipe = catalog.Actions.All.First(a =>
+            a.ExecutionKind == ActionExecutionKind.Timed
+            && a.Inputs.Keys.Any(k => catalog.RawEquipments.ContainsKey(k.Value)));
+        var consumedEquipId = equipConsumeRecipe.Inputs.Keys.First(k => catalog.RawEquipments.ContainsKey(k.Value));
+        var consumedEquipSlot = catalog.RawEquipments[consumedEquipId.Value].GetProperty("slot").GetString()!;
+        var baseRecipeBalances = equipConsumeRecipe.Inputs
+            .Select(kv => (new AssetKey(kv.Key), kv.Value))
+            .ToArray();
+
+        // 2a: 身上穿着唯一 1 件材料装，但行动绑定预设清空装备 -> 准入通过并顺利完成 1 轮
+        var unequipPlayer = CreateHighRealmPlayer("预设脱装准入", 50);
+        unequipPlayer.ReplaceCombatSlots([], [new PlayerEquipmentSlot(consumedEquipId.Value, 0)]);
+        var unequipPreset = new PlayerLoadoutPreset(Guid.NewGuid(), "脱装炼制", new PlayerLoadoutPresetConfig([], [], [], []));
+        unequipPlayer.Loadout.Presets.Add(unequipPreset);
+        var unequipWallet = CreateWallet(unequipPlayer, baseRecipeBalances);
+        unequipPlayer.Enqueue(
+            new ActionIntent(equipConsumeRecipe.Id, 1, LoadoutPreset: PlayerLoadoutPresets.Find(unequipPlayer.Loadout, unequipPreset.Id)),
+            Baseline, catalog.Actions);
+        var unequipRes = SimulationEngine.AdvanceTo(
+            unequipPlayer, Baseline.AddSeconds(equipConsumeRecipe.DurationSeconds + 1), catalog, unequipWallet);
+        Assert.Equal(1d, unequipRes.CompletedRepeats);
+
+        // 2b: 身上未穿材料装，但行动绑定预设把唯一 1 件材料装穿到身上 -> 开轮 0s 立即 Blocked，不偷跑
+        var equipPlayer = CreateHighRealmPlayer("预设穿装阻断", 50);
+        var equipPreset = new PlayerLoadoutPreset(
+            Guid.NewGuid(),
+            "穿装冲突",
+            new PlayerLoadoutPresetConfig([new(consumedEquipSlot, consumedEquipId.Value, 0)], [], [], []));
+        equipPlayer.Loadout.Presets.Add(equipPreset);
+        var equipWallet = CreateWallet(equipPlayer, baseRecipeBalances);
+        equipPlayer.Enqueue(
+            new ActionIntent(equipConsumeRecipe.Id, 1, LoadoutPreset: PlayerLoadoutPresets.Find(equipPlayer.Loadout, equipPreset.Id)),
+            Baseline, catalog.Actions);
+        var equipRes = SimulationEngine.AdvanceTo(equipPlayer, Baseline.AddSeconds(1), catalog, equipWallet);
+        Assert.Equal(0d, equipRes.CompletedRepeats);
+        Assert.Equal(ActionQueueStatus.Blocked, equipPlayer.Actions[0].Status);
+        Assert.Equal(0d, equipPlayer.Actions[0].ProgressSeconds, 9);
+
+        // 3) 轮末复核失败转 Blocked 时必须清零 ProgressSeconds 与 LockedTechniqueTraits，卸下万机赐福后可立即按 1× 灵石恢复
+        var blessPlayer = CreateHighRealmPlayer("赐福解锁修士", 45);
+        UnlockAndSetLevel(blessPlayer, CombatTraitRules.MachineGodBlessingTraitId, 1);
+        blessPlayer.Progression.SetTraits([CombatTraitRules.MachineGodBlessingTraitId]);
+        var baseCostLv1 = EnhancementRules.SpiritStoneCostFor(1); // +0 -> +1 基础灵石费用
+        var blessWallet = CreateWallet(
+            blessPlayer,
+            (new AssetKey(new ItemId(swordId)), 1),
+            (spiritStoneKey, baseCostLv1 * 2));
+        blessPlayer.Enqueue(
+            new ActionIntent(
+                new ActionId(EnhancementRules.ActionId),
+                1,
+                TargetItemId: swordId,
+                Parameters: new Dictionary<string, double> { [EnhancementRules.TargetLevelParameter] = 1 }),
+            Baseline, catalog.Actions);
+
+        // 推进半轮使 LockedTechniqueTraits 锁定万机赐福（2× 灵石）
+        var enhanceDur = EnhancementRules.BaseDurationSeconds + 1;
+        SimulationEngine.AdvanceTo(blessPlayer, Baseline.AddSeconds(enhanceDur * 0.5), catalog, blessWallet);
+        Assert.NotNull(blessPlayer.Actions[0].LockedTechniqueTraits);
+
+        // 轮中花掉一半灵石（仅剩 1× 基础灵石），推进到轮末：因锁定 2× 灵石不足转入 Blocked，且必须清空锁定与进度
+        blessWallet.Apply(new AssetDelta(blessPlayer.PlayerId, spiritStoneKey, -baseCostLv1, "spend"));
+        var blockedAt = Baseline.AddSeconds(enhanceDur + 0.1);
+        var blockedRes = SimulationEngine.AdvanceTo(blessPlayer, blockedAt, catalog, blessWallet);
+        Assert.Equal(0d, blockedRes.CompletedRepeats);
+        Assert.Equal(ActionQueueStatus.Blocked, blessPlayer.Actions[0].Status);
+        Assert.Equal(0d, blessPlayer.Actions[0].ProgressSeconds, 9);
+        Assert.Null(blessPlayer.Actions[0].LockedTechniqueTraits);
+
+        // 玩家卸下万机赐福后无需补灵石，仅凭剩余 1× 灵石即可解除 Blocked 并完成强化！
+        blessPlayer.Progression.SetTraits([]);
+        var recoveredRes = SimulationEngine.AdvanceTo(
+            blessPlayer, blockedAt.AddSeconds(enhanceDur + 1), catalog, blessWallet);
+        Assert.Equal(1d, recoveredRes.CompletedRepeats);
+    }
 }

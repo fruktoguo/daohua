@@ -4,6 +4,7 @@
  */
 
 import { getT } from '../i18n'
+import { resolveLocalizedEntityName } from './entityNames'
 
 // =========================================================================
 // 1. 伤害与抗性减伤公式（权威实现在服务端，前端不重复实现）
@@ -1710,7 +1711,11 @@ export function resolveTechniqueTraitSpeedBonuses(
     if (baseRatio > 0) {
       const ratio = baseRatio * traitGrowthScale(level)
       totalRatio += ratio
-      entries.push({ traitId: id, name: TRAIT_DEFINITION_INPUTS[id]?.name ?? id, ratio })
+      entries.push({
+        traitId: id,
+        name: resolveLocalizedEntityName(getT(), 'trait', id, TRAIT_DEFINITION_INPUTS[id]?.name),
+        ratio,
+      })
     }
   }
   return { totalRatio, entries }

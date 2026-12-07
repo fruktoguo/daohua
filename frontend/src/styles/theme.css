@@ -31,6 +31,7 @@
   --text-dim: #584d3a;
   --text-primary: var(--text-bright);
   --text-main: var(--text);
+  --text-muted: var(--text-dim);
   --muted: var(--text-dim);
   --ink-grey: var(--text-dim);
   --surface-card: rgba(125, 82, 26, 0.05);
@@ -2175,6 +2176,45 @@
   color: #855a14;
   background: rgba(154, 109, 32, 0.11);
   border-color: rgba(154, 109, 32, 0.36);
+}
+
+:root[data-theme="light"] .guide-price-tag.is-free,
+:root[data-theme="light"] .guide-price-tag.is-unlocked {
+  color: #176043;
+  background: rgba(23, 96, 67, 0.12);
+  border-color: rgba(23, 96, 67, 0.34);
+}
+
+:root[data-theme="light"] .guide-price-tag.is-locked {
+  color: #61400e;
+  background: rgba(125, 82, 26, 0.11);
+  border-color: rgba(125, 82, 26, 0.36);
+}
+
+:root[data-theme="light"] .guide-card-stats .is-liked {
+  color: var(--seal);
+}
+
+:root[data-theme="light"] .guide-paywall-box {
+  background: linear-gradient(180deg, rgba(125, 82, 26, 0.08), rgba(125, 82, 26, 0.02));
+  border-color: rgba(125, 82, 26, 0.42);
+}
+
+:root[data-theme="light"] .guide-like-btn {
+  background: rgba(125, 82, 26, 0.06);
+  border-color: rgba(125, 82, 26, 0.24);
+  color: var(--text-bright);
+}
+
+:root[data-theme="light"] .guide-like-btn.is-liked {
+  color: var(--seal);
+  background: rgba(178, 51, 39, 0.11);
+  border-color: rgba(178, 51, 39, 0.42);
+}
+
+:root[data-theme="light"] .guide-tip-box {
+  background: rgba(125, 82, 26, 0.06);
+  border-color: rgba(125, 82, 26, 0.26);
 }
 
 :root[data-theme="light"] .guide-rank-pill.is-top1 {

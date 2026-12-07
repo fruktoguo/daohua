@@ -764,11 +764,13 @@ public static partial class SimulationEngine
         // 事件驱动：入场/窗口起点同刻复查一次，此后每个自然边界结算落地后携存活战态复查，
         // 级联扫描直到整轮无激活；无钱包时无用品可扣，直接走基线推进。
         CombatAdvanceResult combatResult;
+        ReferenceCombatConsumableWindow? reference = null;
+        DateTimeOffset callWall = default;
         if (consumableSchedule == ConsumableScheduleMode.EventDriven && assetBalances is not null)
         {
-            var callWall = target.AddSecondsExact(-remainingSeconds);
+            callWall = target.AddSecondsExact(-remainingSeconds);
             // 参与会话仍读取开打时的定格面板；参考批次只记录用品差量，不直接写钱包。
-            var reference = new ReferenceCombatConsumableWindow(player, gameData, assetBalances, live,
+            reference = new ReferenceCombatConsumableWindow(player, gameData, assetBalances, live,
                 action.Participation?.Spec is not null, events ??= new(), deltas ??= new());
             reference.Evaluate(callWall, battleState);
             var wake = new CombatBoundaryWakeWindow(battleState, reference, callWall);
@@ -782,6 +784,19 @@ public static partial class SimulationEngine
         CompleteCombatAdvanceCore(player, action, definition, encounter, gameData, battleState, combatResult,
             from, target, ref remainingSeconds, ref deltas, ref events, ref completedActions, ref completedRepeats,
             assetBalances);
+        if (reference is not null && battleState.Outcome == CombatOutcome.Running)
+        {
+            reference.Evaluate(callWall.AddSecondsExact(battleState.ElapsedSeconds - battleFrom), battleState);
+            if (battleState.Outcome != CombatOutcome.Running)
+            {
+                live?.Release(action);
+                CompleteCombatAdvanceCore(player, action, definition, encounter, gameData, battleState,
+                    new CombatAdvanceResult(battleState.EncounterId, battleState.ElapsedSeconds, battleState.ElapsedSeconds,
+                        battleState.Outcome, [], battleState.Sequence),
+                    from, target, ref remainingSeconds, ref deltas, ref events, ref completedActions, ref completedRepeats,
+                    assetBalances);
+            }
+        }
     }
 
     /// <summary>无世界调用复用 ECS 战斗状态导出。</summary>

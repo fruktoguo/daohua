@@ -601,6 +601,9 @@ public static class PlayerAttributeResolver
         r.MaxManapoints = attributes.MaxManapoints;
         c.AttackPower = attributes.PhysicalAttack;
         c.Defense = attributes.Armor;
+        // 会话投影是参与期间的血蓝权威；实时换装或切换预设只更新展示上限，不能钳制会话资源。
+        if (player.Actions.Count > 0 && player.Actions[0].Participation is not null
+            && !player.IsParticipationSessionContainer) return attributes;
         r.Hitpoints = Math.Min(r.Hitpoints, r.MaxHitpoints);
         r.Manapoints = Math.Min(r.Manapoints, r.MaxManapoints);
         return attributes;
