@@ -539,3 +539,21 @@
 - **唯一推荐方案**：
   - 使用 `moss-art` 技能生成「太初月令」高分辨率透明底 PNG 母模归档至 `art/items/item.monthly-card.png`，并按 `AGENTS.md` §2 规范导出 `48×48 WebP (q90)` 至 `frontend/src/assets/items/item.monthly-card.webp`。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 29. `[GA-PEND-029]` 传送道具 `item.mingshi`（「命石」）缺失专属 `.webp` 图标与 `art/items/` 母模资产，触发通用占位图回退
+
+- **首次检出轮次**：2026-12-07 第 22 轮
+- **类别**：前端美术资产完整性
+- **精确位置**：
+  - `config/game-data/items/materials.json:938-949`（`item.mingshi`「命石」）
+  - `frontend/src/assets/items/`（缺失 `item.mingshi.webp`）
+  - `art/items/`（缺失 `item.mingshi.png`）
+- **现象与量化影响**：
+  - `TASK-20261207-06` 新增的传送道具 `item.mingshi`（「命石」）在 `frontend/src/assets/items/` 与 `art/items/` 下尚无对应的专属图标与高分辨率母模，储物袋、命石传送点弹窗（`MingshiModal`）、坊市与图鉴渲染该物品时会回退为通用占位图标。
+- **需二次确认原因**：
+  - 生成正式美术资产需调用本地 ComfyUI `moss-art` 2D 水墨手绘厚涂道具管线，并由用户确认星纹灵玉/命石主体造型与构图。
+- **唯一推荐方案**：
+  - 使用 `moss-art` 技能生成「命石」高分辨率透明底 PNG 母模归档至 `art/items/item.mingshi.png`，并按 `AGENTS.md` §2 规范导出 `48×48 WebP (q90)` 至 `frontend/src/assets/items/item.mingshi.webp`。
+- **用户裁定批注**：`[待决定]`
