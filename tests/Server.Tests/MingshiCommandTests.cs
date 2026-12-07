@@ -181,6 +181,7 @@ public sealed class MingshiCommandTests
         await using var runtime = EcsRuntimeFactory.Create(
             new FakeRepository(playerId, aggregate =>
             {
+                aggregate.SkipTutorial();
                 aggregate.SetTeleportAnchor(0, anchorNode.Id, Epoch);
                 aggregate.TravelTo(gatherNode.Id, gatherNode.X, gatherNode.Y);
             }),
@@ -207,6 +208,8 @@ public sealed class MingshiCommandTests
             JsonSerializer.SerializeToElement(new { requestId = enqReq.ToString("D"), actionId = gatherAction.Id.Value, repeatCount = -1 }),
             0, enqReq);
         Assert.True(enqRes.Success, enqRes.Message);
+        var enqHead = Assert.Single(enqRes.Snapshot.State.Actions);
+        Assert.Equal(-1d, enqHead.RemainingRepeats);
 
         var simStepSeconds = Math.Max(6d, gatherAction.DurationSeconds + 1d);
         clock.Advance(TimeSpan.FromSeconds(simStepSeconds));
