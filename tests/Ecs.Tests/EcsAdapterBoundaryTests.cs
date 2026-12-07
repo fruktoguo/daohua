@@ -1112,6 +1112,76 @@ public sealed class EcsAdapterBoundaryTests
         Assert.Equal(beforeOverflow.LastSimulatedAt, ecs2.ExportSnapshot(fixture.PlayerId).State.LastSimulatedAt);
     }
 
+    /// <summary>
+    /// queue.set_anchor 命令端到端边界校验：
+    /// 合法可执行节点允许修改并幂等成功；不在行动允许集、隐藏节点神识不足、或赶路行动一律拒绝并保持原锚点不变。
+    /// </summary>
+    [Fact]
+    public async Task QueueSetAnchor_ValidatesEligibilityAndUpdatesAnchor()
+    {
+        var fixture = CreateFixtureCore(Epoch, "cultivation.draw-qi");
+        await using var adapter = fixture.Adapter;
+        var loaded = await adapter.LoadAsync(fixture.PlayerId);
+        var cultivationActionId = loaded.State.Actions[0].Id;
+
+        // 1. 合法切换全图可执行修炼行动的开始地点到另一可见节点
+        var targetNode = fixture.Catalog.WorldGraph.Nodes.First(n => !n.Hidden && n.Id != loaded.State.World.NodeId);
+        var ok = await adapter.ExecuteAsync(fixture.PlayerId, "queue.set_anchor",
+            JsonSerializer.SerializeToElement(new { actionInstanceId = cultivationActionId, anchorNodeId = targetNode.Id }),
+            0, Guid.NewGuid());
+        Assert.True(ok.Success, ok.Message);
+        Assert.Equal(targetNode.Id, ok.Snapshot.State.Actions[0].Intent.AnchorNodeId);
+        var versionAfterChange = ok.Snapshot.State.StateVersion;
+
+        // 2. 幂等设置同一地点：返回成功且不推进版本号
+        var same = await adapter.ExecuteAsync(fixture.PlayerId, "queue.set_anchor",
+            JsonSerializer.SerializeToElement(new { actionInstanceId = cultivationActionId, anchorNodeId = targetNode.Id }),
+            0, Guid.NewGuid());
+        Assert.True(same.Success, same.Message);
+        Assert.Equal(versionAfterChange, same.Snapshot.State.StateVersion);
+
+        // 3. 隐藏节点神识不足必须拒绝
+        var hiddenNode = fixture.Catalog.WorldGraph.Nodes.FirstOrDefault(n => n.Hidden && n.RequiredConsciousness > 0);
+        if (hiddenNode is not null)
+        {
+            var deniedHidden = await adapter.ExecuteAsync(fixture.PlayerId, "queue.set_anchor",
+                JsonSerializer.SerializeToElement(new { actionInstanceId = cultivationActionId, anchorNodeId = hiddenNode.Id }),
+                0, Guid.NewGuid());
+            Assert.False(deniedHidden.Success);
+            Assert.Equal("CONSCIOUSNESS_TOO_LOW", deniedHidden.Code);
+        }
+
+        // 4. 入队一个带白名单限制的采集行动，尝试改成白名单外节点必须返回 NODE_ACTION_UNAVAILABLE
+        var restrictedDef = fixture.Catalog.Actions.All.First(a => a.AllowedNodeIds is { Count: > 0 } && a.ExecutionKind == ActionExecutionKind.Timed);
+        var reqId = Guid.NewGuid();
+        var enqRestricted = await adapter.ExecuteAsync(fixture.PlayerId, "action.enqueue",
+            JsonSerializer.SerializeToElement(new ActionIntentRequest(reqId.ToString("D"), restrictedDef.Id.Value, 1), ProtocolJson.Options),
+            0, reqId);
+        Assert.True(enqRestricted.Success, enqRestricted.Message);
+        var restrictedInstanceId = enqRestricted.Snapshot.State.Actions.Last().Id;
+        var forbiddenNode = fixture.Catalog.WorldGraph.Nodes.First(n => !n.Hidden && !restrictedDef.AllowedNodeIds!.Contains(n.Id));
+        var deniedForbidden = await adapter.ExecuteAsync(fixture.PlayerId, "queue.set_anchor",
+            JsonSerializer.SerializeToElement(new { actionInstanceId = restrictedInstanceId, anchorNodeId = forbiddenNode.Id }),
+            0, Guid.NewGuid());
+        Assert.False(deniedForbidden.Success);
+        Assert.Equal("NODE_ACTION_UNAVAILABLE", deniedForbidden.Code);
+
+        // 5. 发起赶路行动后，禁止对 world.travel 修改开始地点
+        var travelRes = await adapter.ExecuteAsync(fixture.PlayerId, "world.travel",
+            JsonSerializer.SerializeToElement(new { targetNodeId = targetNode.Id }),
+            0, Guid.NewGuid());
+        Assert.True(travelRes.Success, travelRes.Message);
+        var travelAction = travelRes.Snapshot.State.Actions.FirstOrDefault(a => a.Intent.ActionId.Value == "world.travel");
+        if (travelAction is not null)
+        {
+            var deniedTravel = await adapter.ExecuteAsync(fixture.PlayerId, "queue.set_anchor",
+                JsonSerializer.SerializeToElement(new { actionInstanceId = travelAction.Id, anchorNodeId = loaded.State.World.NodeId }),
+                0, Guid.NewGuid());
+            Assert.False(deniedTravel.Success);
+            Assert.Equal("INVALID_ACTION_TYPE", deniedTravel.Code);
+        }
+    }
+
     private static async Task<PlayerRuntimeSnapshot> EnqueueGatheringAsync(Fixture fixture)
     {
         var requestId = Guid.Parse("10000000-0000-4000-8000-000000000025");

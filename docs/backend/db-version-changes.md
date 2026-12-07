@@ -1005,3 +1005,31 @@
   - 同步 `daohua_bootstrap` 属主与 `daohua_api` DML 授权；
   - 写入 `platform.schema_version = 83`。
 - 【离线脚本 / 人工步骤】：无。
+
+---
+
+## v83 -> v84
+
+- **变更日期**：2026-12-07 15:50:00
+- **关联任务**：`TASK-20261207-06`（新增命石道具与多槽位兼容传送点系统）
+- **数据库版本**：`PostgresSchema.Version` 83 -> 84
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 57 -> 58；`MinReadableSchemaVersion` 保持 `56`
+- **迁移脚本状态**：已完成 `migrations/0084_v83_to_v84.sql`（支持目标版本幂等重试）
+- **存量处理结论**：仅推进三处玩家存档载荷标签 `57 -> 58` 与库版本号，不改写载荷字节与校验和
+
+### 1. 变了什么
+- 【库结构/权限】无变更。
+- 【存档载荷】`world` 分段 `PlayerWorldStateDocument` 新增两个可缺省解码字段：
+  - `teleportAnchors`（`TeleportAnchorState[]?`，缺省 `null`，表示尚未刻印任何传送点槽位；按 `slotIndex` 兼容多槽位，当前默认开放 1 槽）；
+  - `mingshiTeleportCooldownUntilUnixSeconds`（`double`，缺省 `0`，命石传送独立冷却截止时刻）。
+- 【配表/持久化语义】新增物品 `item.mingshi`（命石）与 1 阶制符配方 `talisman.draw-mingshi`，不影响存量存档与已有资产加载。
+
+### 2. 是否需要处理存量数据
+- **仅推进存档标签**：新增字段全部可缺省解码，存量 `world` 分段原始 JSON 字节与 SHA-256 校验和完全合法，只需将三处 `schema_version` 标签从 `57` 推进至 `58`。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0084_v83_to_v84.sql` 要点】：
+  - 幂等校验 `platform.schema_version` 为 `83`（或重试时 `84`）；
+  - 将 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 中的 `schema_version = 57` 推进至 `58`；
+  - 写入 `platform.schema_version = 84`。
+- 【离线脚本 / 人工步骤】：无。

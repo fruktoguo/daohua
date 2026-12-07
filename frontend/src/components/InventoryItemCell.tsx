@@ -18,6 +18,7 @@ import type { CombatEquipmentDefinition, InventoryItem, ItemDefinition } from '.
 import { AwakeningSettlementButton } from './AwakeningSettlementButton'
 import { FloatingMenuDivider, FloatingMenuGroup, FloatingMenuItem, FloatingPopover } from './FloatingPopover'
 import { ItemCard } from './ItemDisplay'
+import { MingshiModal } from './MingshiModal'
 import { Modal } from './Modal'
 import { QuantitySelector } from './QuantitySelector'
 
@@ -254,20 +255,26 @@ export const InventoryItemCell = memo(function InventoryItemCell({
     amount: occupiedCount > 0 ? Math.max(0, item.amount - occupiedCount) : item.amount,
   }
   const [dialog, setDialog] = useState<ItemQuantityDialogMode | null>(null)
+  const [mingshiOpen, setMingshiOpen] = useState(false)
 
   const isAwakeningStone = item.itemId === 'item.awakening-stone'
   const isStorageBag = item.itemId.startsWith('item.storage-bag')
   const isMonthlyCard = item.itemId === 'item.monthly-card'
+  const isMingshi = item.itemId === 'item.mingshi'
   const isZhujiPill = item.itemId === 'item.zhuji-pill'
   const isManual = item.itemId.startsWith('item.tome.') || item.itemId.startsWith('item.fragment.')
-  const usable = !occupied && (isManual || isAwakeningStone || isStorageBag || isMonthlyCard || isZhujiPill || equipmentDef !== undefined)
+  const usable = !occupied && (isManual || isAwakeningStone || isStorageBag || isMonthlyCard || isMingshi || isZhujiPill || equipmentDef !== undefined)
   const tradable = equipmentDef !== undefined || definition?.isTradable === true
   const recyclable = !occupied
     && unitPrice > 0
     && !item.itemId.startsWith('currency.')
 
-  /** 使用：秘籍/残卷进批量研读弹窗（ability.learn 携带 quantity）；储物袋/月卡/筑基丹进批量使用弹窗（item.use）；装备立即穿戴（loadout.replace 剔除冲突槽位后推入） */
+  /** 使用：命石打开传送点刻印/传送弹窗；秘籍/残卷进批量研读弹窗（ability.learn 携带 quantity）；储物袋/月卡/筑基丹进批量使用弹窗（item.use）；装备立即穿戴（loadout.replace 剔除冲突槽位后推入） */
   const use = () => {
+    if (isMingshi) {
+      setMingshiOpen(true)
+      return
+    }
     if (isManual || isAwakeningStone || isStorageBag || isMonthlyCard || isZhujiPill) {
       setDialog('use')
       return
@@ -322,7 +329,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
         <FloatingMenuItem
           disabled={equipLocked}
           hint={equipLocked ? t('app.partyLoadout.locked') : undefined}
-          label={equipmentDef ? t('app.inventoryPanel.useEquip') : isStorageBag ? t('app.inventoryPanel.useOpen') : isMonthlyCard ? t('app.inventoryPanel.useMonthlyCard') : isZhujiPill ? t('app.inventoryPanel.useZhujiPill') : item.itemId === 'item.awakening-stone' ? t('app.inventoryPanel.useAwaken') : t('app.inventoryPanel.useLearn')}
+          label={equipmentDef ? t('app.inventoryPanel.useEquip') : isMingshi ? t('app.inventoryPanel.useMingshi') : isStorageBag ? t('app.inventoryPanel.useOpen') : isMonthlyCard ? t('app.inventoryPanel.useMonthlyCard') : isZhujiPill ? t('app.inventoryPanel.useZhujiPill') : item.itemId === 'item.awakening-stone' ? t('app.inventoryPanel.useAwaken') : t('app.inventoryPanel.useLearn')}
           onClick={use}
           tone="jade"
         />
@@ -374,6 +381,12 @@ export const InventoryItemCell = memo(function InventoryItemCell({
           mode={dialog}
           onClose={() => setDialog(null)}
           unitPrice={unitPrice}
+        />
+      )}
+      {mingshiOpen && (
+        <MingshiModal
+          item={bagItem}
+          onClose={() => setMingshiOpen(false)}
         />
       )}
     </>

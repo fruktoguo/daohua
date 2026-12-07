@@ -73,6 +73,16 @@ test('inventoryGroup: 觉醒石必须归入 important (重要) 分组', () => {
   assert.equal(groupFallback, 'important', '未加载配表时觉醒石应通过前置兜底归入 important 分组')
 })
 
+test('inventoryGroup: 命石配置为 special/可交易 且归入 important 分组', () => {
+  const mingshi = rawMaterials.find(it => it.id === 'item.mingshi')
+  assert.ok(mingshi, '命石必须存在于 materials.json')
+  assert.equal(mingshi.category, 'special')
+  assert.equal(mingshi.subCategory, 'special')
+  assert.equal(mingshi.isTradable, true)
+  assert.equal(resolveInventoryGroup('item.mingshi', [{ itemId: 'item.mingshi', kind: 'material', category: 'special' }], []), 'important')
+  assert.equal(resolveInventoryGroup('item.mingshi', [], []), 'important')
+})
+
 test('inventoryGroup: 各大类物品分组判定正确', () => {
   const items = [
     { itemId: 'currency.spirit-stone', kind: 'currency', category: 'currency' },

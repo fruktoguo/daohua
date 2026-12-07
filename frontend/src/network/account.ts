@@ -3,6 +3,7 @@ import { collectAccountSignals } from './accountSignals'
 import { useGameStore } from '../game/gameStore'
 import { useMailStore } from '../game/mailStore'
 import { useCheckinStore } from '../game/checkinStore'
+import { useForumStore } from '../game/forumStore'
 import { useMarketStore } from '../game/marketStore'
 import { useSimulatorStore } from '../game/simulator/simulatorStore'
 import { useZongmenStore } from '../game/zongmenStore'
@@ -300,6 +301,7 @@ function activateSession(info: StoredAccountInfo | null): void {
   ui.setGuideFocusPostId(null)
   useMailStore.getState().reset()
   useCheckinStore.getState().reset()
+  useForumStore.getState().reset()
   useZongmenStore.getState().reset()
   useSimulatorStore.getState().resetSession()
   const market = useMarketStore.getState()

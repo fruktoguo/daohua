@@ -1,3 +1,4 @@
+using Domain.Combat;
 using Domain.Common;
 using Domain.Economy;
 using Domain.GameData;

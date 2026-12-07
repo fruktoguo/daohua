@@ -237,6 +237,11 @@ test('resolveItemUsages: 通用货币与特殊道具具备清晰通用用途说�
   assert.ok(zhuji.generals.some(g => g.title.includes('底蕴')), '筑基丹应包含直接服用获得底蕴说明')
   assert.ok(zhuji.generals.some(g => g.title.includes('根基')), '筑基丹应包含凝练根基降费说明')
 
+  const mingshi = resolveItemUsages('item.mingshi')
+  assert.equal(mingshi.generals.length, 2)
+  assert.ok(mingshi.generals.some(g => g.title.includes('刻印')), '命石应包含刻印传送点用途说明')
+  assert.ok(mingshi.generals.some(g => g.title.includes('传送')), '命石应包含瞬息传送用途说明')
+
   const reverseFate = resolveItemUsages('item.reverse-fate-pill')
   assert.equal(reverseFate.generals.length, 1)
   assert.ok(reverseFate.generals[0].title.includes('逆天改命'))

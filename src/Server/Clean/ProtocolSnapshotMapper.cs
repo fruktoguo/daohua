@@ -1334,15 +1334,14 @@ public static class ProtocolSnapshotMapper
     private static object ToWorldSection(PlayerWorldStateDocument world, GameDataCatalog? gameData)
     {
         // 静态投影按配表实例缓存：不再逐次扫描整张地图；动态字段（位置/边进度/在建建筑）仍按当前状态投影。
-        var projection = gameData is null
+        var worldIndex = gameData is null
             ? null
-            : s_worldProjections.GetValue(gameData, static catalog => WorldStaticProjectionIndex.Build(catalog))
-                .ByNodeId.GetValueOrDefault(world.NodeId ?? string.Empty);
+            : s_worldProjections.GetValue(gameData, static catalog => WorldStaticProjectionIndex.Build(catalog));
+        var projection = worldIndex?.ByNodeId.GetValueOrDefault(world.NodeId ?? string.Empty);
 
         var residence = Domain.World.ZongmenRules.TryResidenceId(world.NodeId, out _);
-        var residenceMapId = residence && gameData is not null
-            ? s_worldProjections.GetValue(gameData, static catalog => WorldStaticProjectionIndex.Build(catalog))
-                .ByNodeId.Values.FirstOrDefault(node =>
+        var residenceMapId = residence && worldIndex is not null
+            ? worldIndex.ByNodeId.Values.FirstOrDefault(node =>
                     node.X is { } anchorX && node.Y is { } anchorY
                     && Domain.World.ZongmenRules.ResidenceCoordinates(anchorX, anchorY) == (world.X, world.Y))?.MapId : null;
         var edgeId = world.EdgeId;
@@ -1406,7 +1405,20 @@ public static class ProtocolSnapshotMapper
             bossInterval = projection is not null && projection.BossInterval > 0 ? projection.BossInterval : 20.0,
             monsters = projection?.Monsters ?? [],
             eliteEnemies = projection?.EliteEnemies ?? [],
-            bossEnemies = projection?.BossEnemies ?? []
+            bossEnemies = projection?.BossEnemies ?? [],
+            teleportAnchorSlots = Domain.World.MingshiRules.ResolveUnlockedSlots(),
+            teleportAnchors = (world.TeleportAnchors ?? [])
+                .OrderBy(static anchor => anchor.SlotIndex)
+                .Select(anchor => new
+                {
+                    slotIndex = anchor.SlotIndex,
+                    nodeId = anchor.NodeId,
+                    nodeName = worldIndex?.ByNodeId.GetValueOrDefault(anchor.NodeId)?.Name ?? anchor.NodeId,
+                    inscribedAtUnixSeconds = anchor.InscribedAtUnixSeconds,
+                    label = anchor.Label
+                })
+                .ToArray(),
+            mingshiCooldownUntilUnixSeconds = world.MingshiTeleportCooldownUntilUnixSeconds
         };
     }
 

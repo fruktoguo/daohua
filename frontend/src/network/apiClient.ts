@@ -4,8 +4,12 @@ import { mapCombatAttributes, mapCombatBuffs } from './snapshot'
 import type { SimulatorEnvironmentDto, SimulatorProfileDto } from '../game/simulator/simulatorTypes'
 import {
   createRequestId,
+  type AcceptQuestionCommentResponseDto,
   type CheckinClaimResponseDto,
   type CheckinStatusDto,
+  type ForumBoard,
+  type ForumCommentDto,
+  type ForumSummaryDto,
   type GuideListResponseDto,
   type GuidePostDetailDto,
   type GuidePostUpsertPayload,
@@ -18,6 +22,7 @@ import {
   type MailReadResponseDto,
   type RedeemCodeResponseDto,
   type SetGuideLikeResponseDto,
+  type TipForumCommentMeritResponseDto,
   type TipGuidePostResponseDto,
   type UnlockPlayerLoadoutResponseDto,
 } from './protocol'
@@ -838,16 +843,27 @@ export function redeemGiftCode(code: string): Promise<RedeemCodeResponseDto> {
   })
 }
 
-/** 拉取道友攻略列表（支持热度 hot / 打赏 reward 排序及本人发布筛选） */
+/** 拉取道友论坛未读提问红点摘要 */
+export function fetchForumSummary(signal?: AbortSignal): Promise<ForumSummaryDto> {
+  return requestJson<ForumSummaryDto>('/api/v1/guides/summary', { signal })
+}
+
+/** 拉取道友论坛指定板块列表（支持攻略/提问/Bug/交易及排序/状态/买卖筛选） */
 export function fetchGuideList(
-  sort: 'hot' | 'reward',
+  sort: 'hot' | 'reward' | 'latest',
   mineOnly = false,
   limit = 50,
   offset = 0,
   signal?: AbortSignal,
+  board: ForumBoard = 'guide',
+  status = 'all',
+  tradeSide = 'all',
 ): Promise<GuideListResponseDto> {
   const query = new URLSearchParams({
+    board,
     sort,
+    status,
+    tradeSide,
     mine: mineOnly ? 'true' : 'false',
     limit: String(limit),
     offset: String(offset),
@@ -904,6 +920,57 @@ export function tipGuidePost(postId: string, amount: number): Promise<TipGuidePo
   return requestJson<TipGuidePostResponseDto>(`/api/v1/guides/${encodeURIComponent(postId)}/tip`, {
     method: 'POST',
     body: JSON.stringify({ requestId: createRequestId(), amount }),
+  })
+}
+
+/** 在论坛帖子下发表评论（单条 1..300 字） */
+export function createForumComment(postId: string, body: string): Promise<ForumCommentDto> {
+  return requestJson<ForumCommentDto>(`/api/v1/guides/${encodeURIComponent(postId)}/comments`, {
+    method: 'POST',
+    body: JSON.stringify({ body }),
+  })
+}
+
+/** 删除本人未被采纳的论坛评论 */
+export function deleteForumComment(postId: string, commentId: string): Promise<{ deleted: boolean; postId: string; commentId: string }> {
+  return requestJson<{ deleted: boolean; postId: string; commentId: string }>(
+    `/api/v1/guides/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`,
+    { method: 'DELETE' },
+  )
+}
+
+/** 提问帖主采纳回答并结帖（系统发 10 绑定功德且同两人每日限 1 次 + 可选流通功德打赏） */
+export function acceptQuestionComment(
+  postId: string,
+  commentId: string,
+  tipMeritAmount = 0,
+): Promise<AcceptQuestionCommentResponseDto> {
+  return requestJson<AcceptQuestionCommentResponseDto>(`/api/v1/guides/${encodeURIComponent(postId)}/accept`, {
+    method: 'POST',
+    body: JSON.stringify({ commentId, requestId: createRequestId(), tipMeritAmount }),
+  })
+}
+
+/** 提问帖主向非本人回答单独打赏流通功德（严禁绑定功德，10% 系统手续费） */
+export function tipForumCommentMerit(
+  postId: string,
+  commentId: string,
+  amount: number,
+): Promise<TipForumCommentMeritResponseDto> {
+  return requestJson<TipForumCommentMeritResponseDto>(
+    `/api/v1/guides/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/tip-merit`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ requestId: createRequestId(), amount }),
+    },
+  )
+}
+
+/** 交易帖主手动切换关闭/开启状态 */
+export function setTradePostStatus(postId: string, closed: boolean): Promise<GuidePostDetailDto> {
+  return requestJson<GuidePostDetailDto>(`/api/v1/guides/${encodeURIComponent(postId)}/close`, {
+    method: 'POST',
+    body: JSON.stringify({ closed }),
   })
 }
 

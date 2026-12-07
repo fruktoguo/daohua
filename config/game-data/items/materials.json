@@ -936,6 +936,18 @@
     "level": 1
   },
   {
+    "id": "item.mingshi",
+    "name": "命石",
+    "description": "蕴含空间灵纹的定命奇石。\n可在大地图已驻留地点刻印传送点（不消耗命石），亦可借之瞬息传送至已刻印地点（每次消耗 1 块，冷却 300 秒，战斗中不可传送）。",
+    "kind": "material",
+    "category": "special",
+    "tier": 2,
+    "sellPrice": 120,
+    "isTradable": true,
+    "subCategory": "special",
+    "level": 1
+  },
+  {
     "id": "item.qingyun-secret-crystal",
     "name": "青云秘晶",
     "description": "追忆·青云古涧通关独占灵晶。\n自云海灵涧深脉凝结的澄澈青晶，灵韵醇厚，用于锻造「伥虎镇魂佩」或作为其强化保护材料。",

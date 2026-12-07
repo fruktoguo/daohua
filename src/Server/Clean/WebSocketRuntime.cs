@@ -51,7 +51,7 @@ public sealed class WebSocketSession(
     private long _firstDropUtcTicks;
 
     [Flags]
-    internal enum InitialViewKind { None = 0, WorldHistory = 1, NearbyHistory = 2, Mail = 4, Checkin = 8 }
+    internal enum InitialViewKind { None = 0, WorldHistory = 1, NearbyHistory = 2, Mail = 4, Checkin = 8, Forum = 16 }
     private InitialViewKind _newerViewsQueued;
     /// <summary>同一会话的社交读与发布按顺序执行；不占玩家写锁，不阻塞心跳或普通玩法指令。</summary>
     internal SemaphoreSlim SocialViewGate { get; } = new(1, 1);
@@ -194,6 +194,7 @@ public sealed class WebSocketSession(
             {
                 WireMessageType.MailSummary => InitialViewKind.Mail,
                 WireMessageType.CheckinSummary => InitialViewKind.Checkin,
+                WireMessageType.ForumSummary => InitialViewKind.Forum,
                 _ => InitialViewKind.None
             };
             return true;
@@ -613,7 +614,10 @@ public static class WebSocketEndpoint
         }
         Task? initialViews = null;
         void StartInitialViews() => initialViews = SendInitialViewsAsync(session, social, chat, presence,
-            context.RequestServices.GetService<Social.MailRuntime>(), context.RequestServices.GetService<Checkin.CheckinRuntime>(), logger, token);
+            context.RequestServices.GetService<Social.MailRuntime>(),
+            context.RequestServices.GetService<Checkin.CheckinRuntime>(),
+            context.RequestServices.GetService<Social.GuideRuntime>(),
+            logger, token);
         runtime.SnapshotUpdated += OnSnapshotUpdated;
         runtime.LogBatchEmitted += OnLogBatchEmitted;
         social.StateChanged += OnSocialStateChanged;
@@ -1267,7 +1271,7 @@ public static class WebSocketEndpoint
     }
 
     private static async Task SendInitialViewsAsync(WebSocketSession session, Social.SocialRuntime social, Social.ChatRuntime chat,
-        Social.OnlinePresenceRegistry presence, Social.MailRuntime? mail, Checkin.CheckinRuntime? checkin, ILogger logger, CancellationToken token)
+        Social.OnlinePresenceRegistry presence, Social.MailRuntime? mail, Checkin.CheckinRuntime? checkin, Social.GuideRuntime? forum, ILogger logger, CancellationToken token)
     {
         await Task.Yield(); // 即使首个数据源同步命中，接收循环也不承担首屏补送工作。
         try
@@ -1298,6 +1302,10 @@ public static class WebSocketEndpoint
                 await ReadAndSend(WireMessageType.CheckinSummary,
                     ct => checkin.GetSummaryAsync(session.PlayerId, session.IsBot, ct),
                     view => session.SendInitialViewAsync(WebSocketSession.InitialViewKind.Checkin, WireMessageType.CheckinSummary, view, token));
+            if (forum is not null)
+                await ReadAndSend(WireMessageType.ForumSummary,
+                    ct => forum.GetForumSummaryAsync(session.PlayerId, session.IsBot, ct),
+                    view => session.SendInitialViewAsync(WebSocketSession.InitialViewKind.Forum, WireMessageType.ForumSummary, view, token));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
 

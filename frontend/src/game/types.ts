@@ -412,6 +412,8 @@ export interface QueueEntry {
   combatEncounterId?: string | null
   /** 跨节点移动目标节点 ID */
   travelDestinationNodeId?: string | null
+  /** 行动开始地点锚点节点 ID（ActionIntent.AnchorNodeId 投影；自动移动开轮时作为目标地点） */
+  anchorNodeId?: string | null
   /** 移动全程总里程（服务端世界图边距权威值） */
   travelTotalDistance?: number | null
   /** 移动路段进度详情列表（每段携带边 ID 与里程） */
@@ -2407,6 +2409,22 @@ export interface NodeBuildingEffectSet {
 }
 
 /**
+ * 命石刻印的单个传送点槽位（面向多槽位扩展：按 slotIndex 定位，兼容未来自定义备注名）
+ */
+export interface TeleportAnchor {
+  /** 传送点槽位索引（0 起） */
+  slotIndex: number
+  /** 刻印的大地图静态节点 ID */
+  nodeId: string
+  /** 节点展示名（已按当前语言本地化） */
+  nodeName: string
+  /** 刻印时刻（Unix 秒） */
+  inscribedAtUnixSeconds: number
+  /** 可选自定义槽位备注名（预留） */
+  label?: string | null
+}
+
+/**
  * 玩家当前所在的世界位置与周边环境状态
  */
 export interface WorldState {
@@ -2456,6 +2474,12 @@ export interface WorldState {
   eliteEnemies?: NearbyMonsterDefinition[]
   /** 周边首领怪列表 */
   bossEnemies?: NearbyMonsterDefinition[]
+  /** 命石当前已开放的传送点槽位数量（默认 1，兼容多槽位扩展） */
+  teleportAnchorSlots?: number
+  /** 命石已刻印的传送点列表（按 slotIndex 升序） */
+  teleportAnchors?: TeleportAnchor[]
+  /** 命石瞬息传送独立冷却截止时刻（Unix 秒，0 表示未冷却） */
+  mingshiCooldownUntilUnixSeconds?: number
 }
 
 /**

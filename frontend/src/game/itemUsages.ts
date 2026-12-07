@@ -333,6 +333,7 @@ export function resolveItemUsages(itemId: string): ItemUsagesResult {
   const isAwakeningStone = itemId === 'item.awakening-stone'
   const isStorageBag = itemId.startsWith('item.storage-bag.')
   const isMonthlyCard = itemId === 'item.monthly-card'
+  const isMingshi = itemId === 'item.mingshi'
   const isZhujiPill = itemId === 'item.zhuji-pill'
   const isReverseFatePill = itemId === 'item.reverse-fate-pill'
   const isZongmenLingpai = itemId === 'item.zongmen-lingpai'
@@ -381,6 +382,19 @@ export function resolveItemUsages(itemId: string): ItemUsagesResult {
       title: t('game.itemUsages.monthlyCardTitle'),
       desc: t('game.itemUsages.monthlyCardDesc'),
     })
+  } else if (isMingshi) {
+    generals.push(
+      {
+        tag: t('game.itemUsages.tagTeleport'),
+        title: t('game.itemUsages.mingshiInscribeTitle'),
+        desc: t('game.itemUsages.mingshiInscribeDesc'),
+      },
+      {
+        tag: t('game.itemUsages.tagTeleport'),
+        title: t('game.itemUsages.mingshiTeleportTitle'),
+        desc: t('game.itemUsages.mingshiTeleportDesc'),
+      }
+    )
   } else if (isZhujiPill) {
     generals.push(
       {

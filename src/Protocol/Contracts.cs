@@ -437,12 +437,14 @@ public readonly record struct RawJsonPayload(ReadOnlyMemory<byte> Utf8Bytes);
 /// <summary><see cref="RawJsonPayload"/> 序列化透传转换器。</summary>
 public sealed class RawJsonPayloadConverter : JsonConverter<RawJsonPayload>
 {
+    /// <summary>将当前 JSON 值节点解析并重新序列化为规范化 UTF-8 字节片段。</summary>
     public override RawJsonPayload Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         using var doc = JsonDocument.ParseValue(ref reader);
         return new RawJsonPayload(JsonSerializer.SerializeToUtf8Bytes(doc.RootElement, options));
     }
 
+    /// <summary>将已规范化 UTF-8 字节直接写入 JSON 流（跳过二次校验以实现零解析透传）。</summary>
     public override void Write(Utf8JsonWriter writer, RawJsonPayload value, JsonSerializerOptions options)
         => writer.WriteRawValue(value.Utf8Bytes.Span, skipInputValidation: true);
 }
@@ -1534,12 +1536,18 @@ public sealed record PlayerCardDto(
 /// <summary>全服排行榜固定榜别标识与动态技艺榜前缀。</summary>
 public static class LeaderboardBoardIds
 {
+    /// <summary>境界修为榜标识。</summary>
     public const string Realm = "realm";
+    /// <summary>身家估值榜标识。</summary>
     public const string Valuation = "valuation";
+    /// <summary>灵石资产榜标识。</summary>
     public const string SpiritStone = "spirit-stone";
+    /// <summary>宗门综合实力榜标识。</summary>
     public const string Zongmen = "zongmen";
+    /// <summary>斗法战绩榜标识。</summary>
     public const string Duel = "duel";
 
+    /// <summary>构造指定生活技艺的分榜标识（<c>technique.&lt;techniqueId&gt;</c>）。</summary>
     public static string Technique(string techniqueId) => $"technique.{techniqueId}";
 }
 

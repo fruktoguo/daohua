@@ -83,7 +83,11 @@ public sealed record PlayerWorldStateDocument(
     Domain.World.BuildingEffectSet? NodeBuildingEffects = null,
     string? NodeBuildingNodeId = null,
     /// <summary>各节点建筑拥挤使用快照（与 NodeBuildings 同节拍投影；可缺省解码为 null）。</summary>
-    IReadOnlyList<Domain.World.NodeBuildingUsage>? NodeBuildingUsages = null)
+    IReadOnlyList<Domain.World.NodeBuildingUsage>? NodeBuildingUsages = null,
+    /// <summary>命石刻印的传送点槽位列表（支持多槽位扩展；可缺省解码为 null）。</summary>
+    IReadOnlyList<Domain.World.TeleportAnchorState>? TeleportAnchors = null,
+    /// <summary>命石瞬息传送独立冷却截止时刻（Unix 秒；可缺省解码为 0）。</summary>
+    double MingshiTeleportCooldownUntilUnixSeconds = 0)
 {
     /// <summary>当前位置生效的节点建筑效果；投影属于其他节点或缺失时返回空集（与聚合侧同名语义一致）。计算属性不参与持久化。</summary>
     [JsonIgnore]
@@ -148,6 +152,7 @@ public sealed record PlayerSettingsStateDocument(
             || (UnlockedAvatars is not null && UnlockedAvatars.Contains(normalized));
     }
 
+    /// <summary>按值语义比较两份设置文档（含自动用品槽与已解锁形象列表的顺序逐项比对）。</summary>
     public bool Equals(PlayerSettingsStateDocument? other)
     {
         if (other is null) return false;
@@ -171,6 +176,7 @@ public sealed record PlayerSettingsStateDocument(
             && MonthlyCardExpiresAtUnixSeconds.Equals(other.MonthlyCardExpiresAtUnixSeconds);
     }
 
+    /// <summary>基于设置文档标量字段计算哈希码，供记录相等性配套使用。</summary>
     public override int GetHashCode()
     {
         var hash = new HashCode();
@@ -257,7 +263,9 @@ public sealed partial class PlayerAggregate
                 Progression.Genji.Unlocked,
                 Progression.TiliValue,
                 Progression.TiliUpdatedAtUnixSeconds),
-            new PlayerWorldStateDocument(World.NodeId, World.X, World.Y, World.ExplorationSeed, World.EdgeId, World.EdgeProgress, World.NodeBuildings.ToArray(), World.NodeBuildingEffects, World.NodeBuildingNodeId, World.NodeBuildingUsages.ToArray()),
+            new PlayerWorldStateDocument(World.NodeId, World.X, World.Y, World.ExplorationSeed, World.EdgeId, World.EdgeProgress, World.NodeBuildings.ToArray(), World.NodeBuildingEffects, World.NodeBuildingNodeId, World.NodeBuildingUsages.ToArray(),
+                World.TeleportAnchors.Count > 0 ? World.TeleportAnchors.ToArray() : null,
+                World.MingshiTeleportCooldownUntilUnixSeconds),
             new PlayerCombatStateDocument(Resources.Hitpoints, Resources.MaxHitpoints, Resources.Manapoints, Resources.MaxManapoints, Combat.AttackPower, Combat.Defense, Resources.RegenCarrySeconds) { Skills = Combat.Skills, Buffs = Combat.Buffs, TalismanCooldowns = Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(Combat.TalismanCooldowns, StringComparer.Ordinal) : null },
             GetCachedBuffs(),
             GetCachedEquippedInstances(),
@@ -596,6 +604,17 @@ public sealed partial class PlayerAggregate
                 throw new DomainException(DomainErrorCode.InvalidArgument, "节点建筑使用记录无效。");
             aggregate.World.NodeBuildingUsages.Add(usage);
         }
+        var teleportSlots = new HashSet<int>();
+        foreach (var anchor in state.World.TeleportAnchors ?? [])
+        {
+            if (anchor is null || !anchor.IsValid || !teleportSlots.Add(anchor.SlotIndex))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "命石传送点记录无效。");
+            aggregate.World.TeleportAnchors.Add(anchor);
+        }
+        aggregate.World.TeleportAnchors.Sort(static (a, b) => a.SlotIndex.CompareTo(b.SlotIndex));
+        if (!double.IsFinite(state.World.MingshiTeleportCooldownUntilUnixSeconds) || state.World.MingshiTeleportCooldownUntilUnixSeconds < 0)
+            throw new DomainException(DomainErrorCode.InvalidArgument, "命石传送冷却时间无效。");
+        aggregate.World.MingshiTeleportCooldownUntilUnixSeconds = state.World.MingshiTeleportCooldownUntilUnixSeconds;
         aggregate.Resources.Hitpoints = state.Combat.Hitpoints;
         aggregate.Resources.MaxHitpoints = state.Combat.MaxHitpoints;
         aggregate.Resources.Manapoints = state.Combat.Manapoints;
@@ -1007,7 +1026,9 @@ public sealed partial class PlayerAggregate
             Progression.Genji.Version),
         PlayerSectionKind.World => new WorldCheckpoint(
             new PlayerWorldStateDocument(World.NodeId, World.X, World.Y, World.ExplorationSeed, World.EdgeId, World.EdgeProgress,
-                World.NodeBuildings.ToArray(), World.NodeBuildingEffects, World.NodeBuildingNodeId, World.NodeBuildingUsages.ToArray()),
+                World.NodeBuildings.ToArray(), World.NodeBuildingEffects, World.NodeBuildingNodeId, World.NodeBuildingUsages.ToArray(),
+                World.TeleportAnchors.Count > 0 ? World.TeleportAnchors.ToArray() : null,
+                World.MingshiTeleportCooldownUntilUnixSeconds),
             World.AttributeInputVersion),
         PlayerSectionKind.Combat => new CombatCheckpoint(
             new PlayerCombatStateDocument(Resources.Hitpoints, Resources.MaxHitpoints, Resources.Manapoints, Resources.MaxManapoints,

@@ -192,18 +192,17 @@ public sealed class CombatRelocationTests
     }
 
     /// <summary>
-    /// 不可讨伐节点的阻断语义：报「条件不足」而非地点不符；
-    /// 即便开启自动移动也不回入队锚点，原地受阻停泊。
+    /// 关闭自动移动时不可讨伐节点的阻断语义：报「条件不足」而非地点不符，原地受阻停泊。
     /// </summary>
     [Fact]
-    public void CombatAction_BlockedWithConditionShortage_AndSkipsAutoTravel_AtInvalidNode()
+    public void CombatAction_BlockedWithConditionShortage_WhenAutoTravelDisabled_AtInvalidNode()
     {
         var gameData = CreateWorld(out var actions);
         var player = CreatePlayer("驻足者");
         player.TravelTo("n1");
         player.Enqueue(new ActionIntent(new ActionId("combat.test"), -1), Baseline, actions);
         player.TravelTo("n3");
-        player.SetAutoTravelEnabled(true);
+        player.SetAutoTravelEnabled(false);
 
         var result = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(5), gameData);
 
@@ -212,6 +211,79 @@ public sealed class CombatRelocationTests
         Assert.Contains("条件不足", blocked.Message);
         Assert.Equal(ActionQueueStatus.Blocked, player.Actions[0].Status);
         Assert.Equal("n3", player.World.NodeId);
+    }
+
+    /// <summary>
+    /// 开启自动移动时，队列任务指定了合法可达的开始地点（AnchorNodeId）——
+    /// 即使当前节点本身也能执行（含讨伐行动与多地计时行动），开轮时优先插队赶路至指定地点；
+    /// 已在进行中的战斗/计时轮次不被中途打断，且修改 Blocked 队首地点会复位 Pending 立即解套。
+    /// </summary>
+    [Fact]
+    public void QueueAnchor_AutoTravelsToSpecifiedAnchor_ForCombatAndTimedActions()
+    {
+        var graph = new WorldGraph();
+        graph.AddNode(WorldNode.Create("n1", "桃林", 0, 0, ["encounter.e1"]));
+        graph.AddNode(WorldNode.Create("n2", "山门", 10, 0, ["encounter.e2"]));
+        graph.AddNode(WorldNode.Create("n3", "茶肆", 20, 0));
+        graph.AddUndirectedEdge(WorldEdge.Create("e12", "n1", "n2", 10, 4));
+        graph.AddUndirectedEdge(WorldEdge.Create("e23", "n2", "n3", 10, 4));
+        var actions = new ActionCatalog([
+            new ActionDefinition(new ActionId("world.travel"), "赶路", ActionKind.Exploration, 0,
+                new Dictionary<ItemId, double>(), [], ExecutionKind: ActionExecutionKind.Travel),
+            new ActionDefinition(new ActionId("combat.test"), "讨伐测试", ActionKind.Combat, 0,
+                new Dictionary<ItemId, double>(), [],
+                AllowedNodeIds: new HashSet<string> { "n1", "n2" },
+                ExecutionKind: ActionExecutionKind.CombatEncounter,
+                CombatEncounterId: "encounter.e1"),
+            new ActionDefinition(new ActionId("gather.herb"), "采草", ActionKind.Exploration, 5,
+                new Dictionary<ItemId, double>(), [],
+                AllowedNodeIds: new HashSet<string> { "n1", "n2" },
+                ExecutionKind: ActionExecutionKind.Timed)
+        ]);
+        var monster = new CombatMonsterDefinition("enemy.test", "测试妖兽", 1, 1, CombatMonsterRank.Minion,
+            CombatantStats.Create(10_000, 0, 0, 2), [], []);
+        var e1 = new CombatEncounterDefinition("encounter.e1", "桃林遭遇", 1, 1, 1, 1, 1, 180,
+            [new CombatSpawnDefinition("enemy.test", 1, 1)], [], [], 0);
+        var e2 = new CombatEncounterDefinition("encounter.e2", "山门遭遇", 1, 1, 1, 1, 1, 180,
+            [new CombatSpawnDefinition("enemy.test", 1, 1)], [], [], 0);
+        var gameData = new GameDataCatalog("anchor-travel", "anchor-travel", actions,
+            combatMonsters: new Dictionary<string, CombatMonsterDefinition> { [monster.Id] = monster },
+            combatEncounters: new Dictionary<string, CombatEncounterDefinition> { [e1.Id] = e1, [e2.Id] = e2 },
+            worldGraph: graph);
+
+        // 1. 讨伐任务在 n3 受阻（关闭自动移动），开启自动移动并修改开始地点为 n2 后立即复位 Pending 并赶路至 n2 开搜 e2
+        var player = CreatePlayer("定锚者");
+        player.TravelTo("n1");
+        var combatQueued = player.Enqueue(new ActionIntent(new ActionId("combat.test"), -1), Baseline, actions);
+        player.TravelTo("n3");
+        SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(1), gameData);
+        Assert.Equal(ActionQueueStatus.Blocked, player.Actions[0].Status);
+
+        player.SetAutoTravelEnabled(true);
+        Assert.True(player.SetActionAnchor(combatQueued.Id, "n2"));
+        Assert.Equal(ActionQueueStatus.Pending, player.Actions[0].Status);
+
+        var moved = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(6), gameData);
+        Assert.Contains(moved.Events, e => e.Code == "action.auto-travel");
+        Assert.Equal("n2", player.World.NodeId);
+        Assert.Equal("encounter.e2", player.Actions[0].Expedition!.EncounterId);
+
+        // 2. 已进入 Combat 交锋中把地点改回 n1：不得中途打断正在打的这一波
+        SimulationEngine.AdvanceTo(player, player.LastSimulatedAt.AddSeconds(3), gameData);
+        Assert.Equal(CombatExpeditionPhase.Combat, player.Actions[0].Expedition!.Phase);
+        Assert.True(player.SetActionAnchor(combatQueued.Id, "n1"));
+        SimulationEngine.AdvanceTo(player, player.LastSimulatedAt.AddSeconds(1), gameData);
+        Assert.Equal("n2", player.World.NodeId);
+        Assert.Equal(CombatExpeditionPhase.Combat, player.Actions[0].Expedition!.Phase);
+
+        // 3. 多地可执行计时行动：人在 n2（允许执行），但任务开始地点设为 n1 且开自动移动 → 尚未开跑时优先前往 n1 执行
+        player.ClearActions();
+        var gather = player.Enqueue(new ActionIntent(new ActionId("gather.herb"), 1, AnchorNodeId: "n1"),
+            player.LastSimulatedAt, actions);
+        Assert.Equal("n1", gather.Intent.AnchorNodeId);
+        var gatherResult = SimulationEngine.AdvanceTo(player, player.LastSimulatedAt.AddSeconds(10), gameData);
+        Assert.Contains(gatherResult.Events, e => e.Code == "action.auto-travel" && e.Message.Contains("桃林"));
+        Assert.Equal("n1", player.World.NodeId);
     }
 
     /// <summary>

@@ -54,6 +54,7 @@ import type {
   Stats,
   TraitProgress,
   TravelSegment,
+  TeleportAnchor,
   WorldState,
 } from '../game/types'
 import type { AssetBalanceDto, PlayerSectionDto, PlayerSnapshotDeltaDto, PlayerSnapshotDto } from './protocol'
@@ -732,6 +733,7 @@ function mapQueue(value: unknown, settingsValue?: JsonObject, base?: QueueState)
     const travelDestinationNodeId = typeof row.travelDestinationNodeId === 'string' && row.travelDestinationNodeId.length > 0
       ? row.travelDestinationNodeId
       : (stringValue(intent.targetNodeId) || null)
+    const anchorNodeId = optionalString(intent.anchorNodeId, `行动 ${actionId} 的 intent.anchorNodeId`) || null
     const travelTotalDistance = row.travelTotalDistance === null || row.travelTotalDistance === undefined
       ? null
       : finiteNumber(row.travelTotalDistance, `行动 ${actionId} 的 travelTotalDistance`)
@@ -789,6 +791,7 @@ function mapQueue(value: unknown, settingsValue?: JsonObject, base?: QueueState)
       executionKind,
       combatEncounterId,
       travelDestinationNodeId,
+      anchorNodeId,
       travelTotalDistance,
       travelSegments,
       expedition,
@@ -1225,6 +1228,26 @@ function mapWorldBuildingEffects(value: unknown): WorldState['buildingEffects'] 
   }
 }
 
+function mapTeleportAnchors(value: unknown): TeleportAnchor[] {
+  if (!Array.isArray(value)) return []
+  const result: TeleportAnchor[] = []
+  for (const item of value) {
+    const row = object(item)
+    const slotIndex = numberValue(row.slotIndex, -1)
+    const nodeId = stringValue(row.nodeId, '')
+    if (!Number.isInteger(slotIndex) || slotIndex < 0 || !nodeId) continue
+    result.push({
+      slotIndex,
+      nodeId,
+      nodeName: stringValue(row.nodeName, nodeId),
+      inscribedAtUnixSeconds: numberValue(row.inscribedAtUnixSeconds, 0),
+      label: typeof row.label === 'string' && row.label.length > 0 ? row.label : null,
+    })
+  }
+  result.sort((a, b) => a.slotIndex - b.slotIndex)
+  return result
+}
+
 function mapWorld(value: unknown): WorldState {
   const row = object(value)
   const edgeId = typeof row.edgeId === 'string' && row.edgeId.length > 0 ? row.edgeId : null
@@ -1258,6 +1281,9 @@ function mapWorld(value: unknown): WorldState {
     monsters: mapNearbyMonsters(row.monsters),
     eliteEnemies: mapNearbyMonsters(row.eliteEnemies),
     bossEnemies: mapNearbyMonsters(row.bossEnemies),
+    teleportAnchorSlots: Math.max(1, Math.floor(numberValue(row.teleportAnchorSlots, 1))),
+    teleportAnchors: mapTeleportAnchors(row.teleportAnchors),
+    mingshiCooldownUntilUnixSeconds: Math.max(0, numberValue(row.mingshiCooldownUntilUnixSeconds, 0)),
   }
 }
 

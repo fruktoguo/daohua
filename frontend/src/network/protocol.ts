@@ -80,6 +80,8 @@ export const WireMessageType = {
   CheckinSummary: 30,
   ChatLikeSet: 31,
   ChatLikeChanged: 32,
+  /** 服务端下发道友论坛未读提问回复红点摘要（仅下行） */
+  ForumSummary: 33,
 } as const
 /** WireMessageType 常量表对应的值联合类型（帧类型编号） */
 export type WireMessageType = (typeof WireMessageType)[keyof typeof WireMessageType]
@@ -1275,7 +1277,7 @@ function dotnetBytesToUuid(bytes: Uint8Array): string {
 }
 
 function isWireMessageType(value: number): value is WireMessageType {
-  return Number.isInteger(value) && value >= WireMessageType.Hello && value <= WireMessageType.ChatLikeChanged
+  return Number.isInteger(value) && value >= WireMessageType.Hello && value <= WireMessageType.ForumSummary
 }
 
 function isWireCodec(value: number): value is WireCodec {
@@ -1407,6 +1409,18 @@ export interface RedeemCodeResponseDto {
   rewards: RedeemRewardDto[]
 }
 
+/** 道友论坛板块标识。 */
+export type ForumBoard = 'guide' | 'question' | 'bug' | 'trade'
+/** 道友论坛帖子状态标识。 */
+export type ForumPostStatus = 'open' | 'resolved' | 'closed'
+/** 道友论坛交易板块方向标识。 */
+export type ForumTradeSide = 'buy' | 'sell'
+
+/** 道友论坛未读提问回复红点摘要（WS ForumSummary 推送与 HTTP 操作回执共享）。 */
+export interface ForumSummaryDto {
+  unreadQuestionCount: number
+}
+
 /** 攻略作者在个人排行榜（除宗门榜外）的上榜荣誉头衔投影。 */
 export interface GuideRankBadgeDto {
   boardId: string
@@ -1415,7 +1429,7 @@ export interface GuideRankBadgeDto {
   rank: number
 }
 
-/** 当前修士在道友攻略板块的发帖资格与每日额度摘要。 */
+/** 当前修士在道友论坛的发帖资格、分板块配额与未读提问摘要。 */
 export interface GuidePermissionsDto {
   canCreate: boolean
   isRanked: boolean
@@ -1423,9 +1437,31 @@ export interface GuidePermissionsDto {
   dailyLimit: number
   todayPublishedCount: number
   rankedBoards: GuideRankBadgeDto[]
+  canCreateGeneral?: boolean
+  generalDailyLimit?: number
+  generalTodayPublishedCount?: number
+  generalWeeklyLimit?: number
+  generalWeekPublishedCount?: number
+  unreadQuestionCount?: number
 }
 
-/** 道友攻略列表卡片摘要 DTO。 */
+/** 论坛评论条目 DTO。 */
+export interface ForumCommentDto {
+  commentId: string
+  postId: string
+  authorId: string
+  authorName: string
+  authorAvatar: string
+  authorRealmLevel: number
+  authorZongmenPrefix?: string | null
+  authorTopRank?: GuideRankBadgeDto | null
+  body: string
+  isAccepted: boolean
+  meritTippedTotal: number
+  createdAt: string
+}
+
+/** 道友论坛列表卡片摘要 DTO。 */
 export interface GuidePostSummaryDto {
   postId: string
   authorId: string
@@ -1446,18 +1482,31 @@ export interface GuidePostSummaryDto {
   hotScore: number
   createdAt: string
   updatedAt: string
+  board?: ForumBoard
+  status?: ForumPostStatus
+  tradeSide?: ForumTradeSide | null
+  commentCount?: number
+  hasUnreadReplies?: boolean
+  acceptedResponderName?: string | null
+  systemMeritGranted?: number
+  totalMeritTipped?: number
+  resolutionNote?: string
+  resolvedAt?: string | null
 }
 
-/** 道友攻略列表响应 DTO（GET /api/v1/guides）。 */
+/** 道友论坛列表响应 DTO（GET /api/v1/guides）。 */
 export interface GuideListResponseDto {
-  sort: 'hot' | 'reward'
+  sort: 'hot' | 'reward' | 'latest'
   mineOnly: boolean
   totalCount: number
   permissions: GuidePermissionsDto
   items: GuidePostSummaryDto[]
+  board?: ForumBoard
+  statusFilter?: string
+  tradeSideFilter?: string
 }
 
-/** 道友攻略完整详情 DTO（GET /api/v1/guides/{postId}）；locked=true 时 body 为 null。 */
+/** 道友论坛完整详情 DTO（GET /api/v1/guides/{postId}）；locked=true 时 body 为 null。 */
 export interface GuidePostDetailDto {
   postId: string
   authorId: string
@@ -1481,6 +1530,21 @@ export interface GuidePostDetailDto {
   hotScore: number
   createdAt: string
   updatedAt: string
+  board?: ForumBoard
+  status?: ForumPostStatus
+  tradeSide?: ForumTradeSide | null
+  commentCount?: number
+  hasUnreadReplies?: boolean
+  acceptedCommentId?: string | null
+  acceptedResponderId?: string | null
+  acceptedResponderName?: string | null
+  acceptedAt?: string | null
+  systemMeritGranted?: number
+  totalMeritTipped?: number
+  resolutionNote?: string
+  resolvedAt?: string | null
+  comments?: ForumCommentDto[] | null
+  forumSummary?: ForumSummaryDto | null
 }
 
 export interface GuidePostUpsertPayload {
@@ -1488,6 +1552,8 @@ export interface GuidePostUpsertPayload {
   summary: string
   body: string
   unlockPrice: number
+  board?: ForumBoard
+  tradeSide?: ForumTradeSide | null
 }
 
 export interface SetGuideLikeResponseDto {
@@ -1505,6 +1571,23 @@ export interface TipGuidePostResponseDto {
   tipperCount: number
   totalRewardStones: number
   hotScore: number
+}
+
+export interface AcceptQuestionCommentResponseDto {
+  detail: GuidePostDetailDto
+  systemMeritGranted: number
+  pairCooldownHit: boolean
+  tipPaidMerit: number
+  tipReceivedMerit: number
+}
+
+export interface TipForumCommentMeritResponseDto {
+  postId: string
+  commentId: string
+  paidMerit: number
+  recipientReceivedMerit: number
+  commentMeritTippedTotal: number
+  postTotalMeritTipped: number
 }
 
 export interface UnlockPlayerLoadoutResponseDto {

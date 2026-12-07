@@ -416,6 +416,12 @@ public sealed class PlayerWorldState
             NoteAttributeInputMutation();
         }
     }
+    /// <summary>
+    /// 命石刻印的传送点槽位集合（按 SlotIndex 升序维护，兼容多槽位扩展；当前默认开放 1 槽）。
+    /// </summary>
+    public List<Domain.World.TeleportAnchorState> TeleportAnchors { get; set; } = [];
+    /// <summary>命石瞬息传送独立冷却截止时刻（Unix 秒；0 表示未处于冷却）。</summary>
+    public double MingshiTeleportCooldownUntilUnixSeconds { get; set; }
     /// <summary>当前位置生效的节点建筑效果；投影属于其他节点或缺失时返回空集。</summary>
     public Domain.World.BuildingEffectSet EffectiveNodeBuildingEffects =>
         string.Equals(NodeBuildingNodeId, NodeId, StringComparison.Ordinal)
@@ -439,6 +445,8 @@ public sealed class PlayerWorldState
         _nodeBuildingEffects = state.NodeBuildingEffects ?? Domain.World.BuildingEffectSet.Empty;
         _nodeBuildingNodeId = state.NodeBuildingNodeId;
         NodeBuildingUsages = state.NodeBuildingUsages?.ToList() ?? [];
+        TeleportAnchors = state.TeleportAnchors?.ToList() ?? [];
+        MingshiTeleportCooldownUntilUnixSeconds = state.MingshiTeleportCooldownUntilUnixSeconds;
         AttributeInputVersion = attributeInputVersion;
     }
 }
@@ -1591,6 +1599,67 @@ public sealed partial class PlayerAggregate
         World.X = x;
         World.Y = y;
         Touch(PlayerSectionKind.World);
+    }
+
+    /// <summary>
+    /// 将指定大地图静态节点刻印到命石的指定传送点槽位（覆盖该槽位既有记录，按 SlotIndex 升序维护）。
+    /// 面向多槽位扩展：校验 <paramref name="slotIndex"/> 落在已开放槽位区间 <c>[0, unlockedSlots)</c> 内。
+    /// </summary>
+    public Domain.World.TeleportAnchorState SetTeleportAnchor(
+        int slotIndex,
+        string nodeId,
+        DateTimeOffset at,
+        int unlockedSlots = Domain.World.MingshiRules.DefaultUnlockedSlots,
+        string? label = null)
+    {
+        var effectiveSlots = Math.Clamp(unlockedSlots, 1, Domain.World.MingshiRules.MaxSupportedSlots);
+        if (slotIndex < 0 || slotIndex >= effectiveSlots)
+            throw new DomainException(DomainErrorCode.InvalidArgument, "命石传送点槽位未开放或无效。");
+        if (!Domain.World.MingshiRules.IsInscribableNodeId(nodeId))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "当前地点不可刻印为命石传送点。");
+        var normalizedNodeId = nodeId.Trim();
+        var normalizedLabel = string.IsNullOrWhiteSpace(label) ? null : label.Trim();
+        if (normalizedLabel is not null && normalizedLabel.Length > Domain.World.MingshiRules.MaxLabelLength)
+            throw new DomainException(DomainErrorCode.InvalidArgument, "传送点备注名过长。");
+        var anchor = new Domain.World.TeleportAnchorState(
+            slotIndex,
+            normalizedNodeId,
+            at.ToUnixTimeMilliseconds() / 1000d,
+            normalizedLabel);
+        var existingIndex = World.TeleportAnchors.FindIndex(item => item.SlotIndex == slotIndex);
+        if (existingIndex >= 0)
+            World.TeleportAnchors[existingIndex] = anchor;
+        else
+        {
+            World.TeleportAnchors.Add(anchor);
+            World.TeleportAnchors.Sort(static (a, b) => a.SlotIndex.CompareTo(b.SlotIndex));
+        }
+        Touch(PlayerSectionKind.World);
+        return anchor;
+    }
+
+    /// <summary>尝试按槽位索引查找已刻印的命石传送点。</summary>
+    public bool TryGetTeleportAnchor(int slotIndex, out Domain.World.TeleportAnchorState anchor)
+    {
+        for (var i = 0; i < World.TeleportAnchors.Count; i++)
+        {
+            if (World.TeleportAnchors[i].SlotIndex == slotIndex)
+            {
+                anchor = World.TeleportAnchors[i];
+                return true;
+            }
+        }
+        anchor = null!;
+        return false;
+    }
+
+    /// <summary>记录一次命石瞬息传送并进入独立传送冷却。</summary>
+    public double MarkMingshiTeleportUsed(DateTimeOffset at)
+    {
+        var cooldownUntil = at.ToUnixTimeMilliseconds() / 1000d + Domain.World.MingshiRules.TeleportCooldownSeconds;
+        World.MingshiTeleportCooldownUntilUnixSeconds = cooldownUntil;
+        Touch(PlayerSectionKind.World);
+        return cooldownUntil;
     }
 
     /// <summary>

@@ -760,6 +760,7 @@ app.inventoryPanel.useAwakenTitle,觉醒 {name},Awaken {name}
 app.inventoryPanel.useEquip,装备,Equip
 app.inventoryPanel.useFragmentDescription,每本 +500 功法经验（须已习得对应功法）。,+500 Ability EXP per tome (requires the corresponding Ability learned).
 app.inventoryPanel.useLearn,参悟,Study
+app.inventoryPanel.useMingshi,刻印/传送,Inscribe / Teleport
 app.inventoryPanel.useMonthlyCard,使用,Use
 app.inventoryPanel.useMonthlyCardDescription,每张太初月令可开通或续期 30 天月卡特权（本次共 +{days} 天），激活后每日通过传书自动发放 100 流通功德、商店低价限购 +1、离线挂机上限升至 72 小时。,"Each Primordial Moon Token activates or extends Monthly Pass perks by 30 days (+{days} days total): 100 Unbound Merit daily via missive, +1 daily limit on discounted Shop offers, and a 72-hour offline idle cap."
 app.inventoryPanel.useMonthlyCardQuantityAria,使用数量,Use quantity
@@ -963,6 +964,25 @@ app.mail.title,仙门传书,Immortal Missives
 app.mail.unreadBadge,未读,Unread
 app.messages.catalogLoadFailed,游戏目录加载失败。,Failed to load game catalog.
 app.messages.catalogLoadFailedDetail,游戏目录加载失败：{message},Failed to load game catalog: {message}
+app.mingshiModal.alreadyHere,已身处该地点,Already here
+app.mingshiModal.cannotInscribeOnEdge,旅途中无法刻印传送点,Cannot inscribe while traveling
+app.mingshiModal.cannotInscribeResidence,宗门驻地不可刻印为传送点,Cannot inscribe Sect Residence
+app.mingshiModal.cooldownLabel,冷却,Cooldown
+app.mingshiModal.cooldownShort,冷却中（{remaining}）,Cooldown ({remaining})
+app.mingshiModal.currentLocationLabel,当前位置,Location
+app.mingshiModal.description,将当前大地图驻留地点刻印至命石（不消耗）；传送将消耗 1 块命石并触发 300 秒冷却。战斗中不可传送，组队非战斗状态可自由传送。,Inscribe your current world map location onto a Fate Stone (free). Teleporting consumes 1 Fate Stone and triggers a 300s cooldown. Disabled during combat; allowed in non-combat parties.
+app.mingshiModal.emptySlotHint,请先刻印一个传送点,Inscribe a location first
+app.mingshiModal.inCombatBlocked,当前处于战斗状态，无法使用命石传送（需先结束或移除战斗行动）。,Cannot teleport with Fate Stone while in combat (finish or remove combat actions first).
+app.mingshiModal.inCombatShort,战斗中不可传送,Unavailable in combat
+app.mingshiModal.inscribeAction,设为当前点,Set Current
+app.mingshiModal.noStone,命石数量不足,Not enough Fate Stones
+app.mingshiModal.overwriteAction,覆盖为当前点,Overwrite
+app.mingshiModal.ownedLabel,持有,Owned
+app.mingshiModal.slotIndexedTitle,传送点 #{index},Teleport Anchor #{index}
+app.mingshiModal.slotSingleTitle,命石传送点,Teleport Anchor
+app.mingshiModal.teleportAction,传送（-1）,Teleport (-1)
+app.mingshiModal.title,{name},{name}
+app.mingshiModal.unassigned,尚未刻印地点,No location inscribed
 app.nav.alchemy,炼丹,Alchemy
 app.nav.alchemyHint,开炉炼丹，化草为丹,Fire the furnace and refine herbs into pills
 app.nav.changelog,更新日志,Changelog
@@ -1037,6 +1057,20 @@ app.queue.duelBadge,斗法,Duel
 app.queue.dungeonWaveBadge,第 {wave}/{total} 波,Wave {wave}/{total}
 app.queue.expeditionProgressAria,远征进度,Expedition progress
 app.queue.idle,队列空闲,Queue Idle
+app.queue.locationCurrentTag,当前,Current
+app.queue.locationEditAria,开始地点：{location}，点击修改,"Start location: {location}, click to edit"
+app.queue.locationNodeColumn,地图节点,Map Node
+app.queue.locationNodeColumnAria,地图节点列表,Map node list
+app.queue.locationPickerAria,选择行动开始地点,Select action start location
+app.queue.locationReadonlyParty,组队行动地点：{location}（由队伍会话控制）,Party action location: {location} (controlled by party session)
+app.queue.locationReadonlySingle,开始地点：{location}（该行动仅可在此地执行）,Start location: {location} (action only available here)
+app.queue.locationReadonlyTravel,赶路目的地：{location},Travel destination: {location}
+app.queue.locationRegionColumn,区域,Region
+app.queue.locationRegionColumnAria,区域列表,Region list
+app.queue.locationSearchClearAria,清空搜索,Clear search
+app.queue.locationSearchEmpty,没有可执行该行动的匹配地点,No matching locations for this action
+app.queue.locationSearchPlaceholder,搜索区域或地图节点…,Search region or map node...
+app.queue.locationUnset,未指定地点,Location unset
 app.queue.loop,循环,Loop
 app.queue.loopTip,开启后，队列中所有行动执行完毕会重新加入行动列表，持续循环执行。,"When enabled, completed actions are re-added to the queue in a continuous loop."
 app.queue.moveDownAria,下移行动,Move action down
@@ -2531,7 +2565,7 @@ common.itemCodex.disassembleDesc,在「技艺 → 秘法 → 分解」中拆解�
 common.itemCodex.emptySources,暂无探明的获取途径,No known sources discovered yet
 common.itemCodex.emptyUsages,暂无直接配方或系统消耗用途,No direct crafting or system usage found
 common.itemCodex.goMarket,去坊市,Market
-common.itemCodex.jumpToLocationTitle,前往大地图查看「{location}」,View "{location}" on World Map
+common.itemCodex.jumpToLocationTitle,前往大地图查看「{location}」,View {location} on World Map
 common.itemCodex.navAria,物品图鉴分类导航,Item Codex Sections
 common.itemCodex.recipeCount,{count} 项配方,{count} Recipes
 common.itemCodex.share,分享,Share
@@ -3228,6 +3262,8 @@ game.action.talisman.draw-jingtao.description,以青冥木晶与古旧残魄灵�
 game.action.talisman.draw-jingtao.name,惊涛符,Surging Tide Talisman
 game.action.talisman.draw-leiji.description,以桃木晶为引，朱砂走笔勾勒雷纹，绘成一击即发的木行雷击灵符。,"Guided by peachwood crystal, trace cinnabar thunder runes in a single stroke to craft a hair-trigger Wood-element lightning talisman."
 game.action.talisman.draw-leiji.name,雷击符,Lightning Strike Talisman
+game.action.talisman.draw-mingshi.description,以桃木晶刻画空间定脉灵纹，融破碎灵核锁气凝形，炼成可刻印传送点并瞬息传送的定命奇石。,Inscribe spatial anchor runes onto Peach Wood Crystal and bind them with Broken Spirit Cores to craft a Fate Stone.
+game.action.talisman.draw-mingshi.name,命石,Fate Stone
 game.action.talisman.draw-nuyan.description,采灵松晶与赤红火羽研磨成朱，走笔间星火流窜，绘成焚烧群敌的怒焰灵符。,Grind spirit-pine crystal and crimson fire-feather into vermilion ink to inscribe a Raging Flame Talisman that scorches enemy ranks.
 game.action.talisman.draw-nuyan.name,怒焰符,Raging Flame Talisman
 game.action.talisman.draw-pogang.description,取青冥木晶合炽烈火羽绘成裂罡符敕，祭出震散群敌双抗与护体减伤。,Drawn with Azure-Abyss Wood Crystal and Fire Feathers to shatter enemy resistances and damage reduction.
@@ -4244,6 +4280,10 @@ game.item.item.meteor-fragment.description,"星坠九霄，火痕犹烈。
 自九天星穹坠落的大地陨铁碎片，表面布满星火熔铸的焦痕。","Fallen from the nine heavens, its starfire scars still burn.
 A shard of celestial meteoric iron plunged from the firmament, its surface pitted with scorch marks forged by starfire."
 game.item.item.meteor-fragment.label,陨星破片,Meteorite Shard
+game.item.item.mingshi.description,"蕴含空间灵纹的定命奇石。
+可在大地图已驻留地点刻印传送点（不消耗命石），亦可借之瞬息传送至已刻印地点（每次消耗 1 块，冷却 300 秒，战斗中不可传送）。","A runic stone imbued with spatial tether.
+Inscribe your current settled world map node (no cost), or instantly teleport to an inscribed anchor (consumes 1, 300s cooldown, disabled in combat)."
+game.item.item.mingshi.label,命石,Fate Stone
 game.item.item.mizong-formation-disk.description,"幻烟缥缈影难寻。
 全队闪避增加 10 点，闪避效果提高 30%，持续 300 秒。","Illusory mist drifts, and no shadow can be found.
 For 300 seconds, the party gains 10 Evasion and 30% increased evasion effectiveness."
@@ -4708,6 +4748,10 @@ game.itemUsages.gongdeShopDesc,可在「坊市 → 商店」兑换觉醒石、�
 game.itemUsages.gongdeShopTitle,系统商店官价兑换,System Shop Exchange
 game.itemUsages.lifeConsumableDesc,可装配至对应修炼或生活技艺的自动使用栏域，持续提供效率或成功率加成。,Equip to Cultivation or Crafting Auto-Use slots for ongoing speed or success bonuses.
 game.itemUsages.lifeConsumableTitle,修炼与技艺增益装配,Cultivation & Crafting Auto-Use
+game.itemUsages.mingshiInscribeDesc,持有命石时可在大地图任意已驻留普通地点刻印传送点（不消耗命石，可随时覆盖）。,"While holding a Fate Stone, inscribe any settled normal world map node as a teleport anchor without consuming the stone."
+game.itemUsages.mingshiInscribeTitle,刻印大地图传送点,Inscribe World Anchor
+game.itemUsages.mingshiTeleportDesc,消耗 1 块命石瞬间传送至已刻印地点，触发 300 秒冷却；战斗中不可传送，非战斗组队不受限制。,"Consume 1 Fate Stone to teleport instantly to an inscribed location (300s cooldown; unavailable in combat, allowed in non-combat parties)."
+game.itemUsages.mingshiTeleportTitle,瞬息传送至刻印地点,Instant Teleport to Anchor
 game.itemUsages.monthlyCardDesc,在储物袋使用激活 30 天月卡：每日领功德、离线挂机延长至 72 小时及首开形象解锁。,"Use from Inventory to activate 30 days of Monthly Pass perks: daily Merit, 72h offline idle, and first-time avatar unlock."
 game.itemUsages.monthlyCardTitle,激活太初月令权益,Activate Monthly Pass
 game.itemUsages.reverseFatePillDesc,在叩天门重洗灵根时勾选消耗 1 枚，可将本次逆天改命底蕴消耗由 25% 大幅降至 5%。,Check to consume 1 pill when rerolling Spiritual Roots at the Heaven Gate to reduce Foundation cost from 25% to 5%.
@@ -4733,6 +4777,7 @@ game.itemUsages.tagPrivilege,权益,Perks
 game.itemUsages.tagSecretArt,秘法,Secret Art
 game.itemUsages.tagShop,商店,Shop
 game.itemUsages.tagSocial,宗门,Social
+game.itemUsages.tagTeleport,传送,Teleport
 game.itemUsages.tagTrait,特质,Trait
 game.itemUsages.tomeDesc,在储物袋使用即可直接领悟对应功法或大幅增进该功法参悟修为。,Use from Inventory to learn the corresponding ability or gain substantial mastery experience.
 game.itemUsages.tomeTitle,研习功法真本,Learn Ability Manual
@@ -6009,8 +6054,8 @@ market.npcOffer.cancelBlockedTitle,云游散修正在交割此单，暂不可撤
 market.npcOffer.declineAction,婉拒,Decline
 market.npcOffer.declinedNotice,已婉拒云游散修传音，原挂单继续在坊市等待道友。,Offer declined. Your order remains active on the market.
 market.npcOffer.errorConflict,该条传音议价状态已变更、原单已变动或今日额度已满。,"This offer has expired, the order changed, or today's limit was reached."
-market.npcOffer.errorInsufficientSpirit,灵石不足，需额外补足 {amount} 灵石差价。,"Insufficient Spirit Stones: need {amount} more to cover the difference."
-market.npcOffer.errorMarketNotReady,市场尚未就绪，请稍候再试。,"Market is not ready yet. Please try again shortly."
+market.npcOffer.errorInsufficientSpirit,灵石不足，需额外补足 {amount} 灵石差价。,Insufficient Spirit Stones: need {amount} more to cover the difference.
+market.npcOffer.errorMarketNotReady,市场尚未就绪，请稍候再试。,Market is not ready yet. Please try again shortly.
 market.npcOffer.errorNotFound,未找到对应的云游散修传音议价。,Wandering Cultivator offer not found.
 market.npcOffer.errorUnavailable,云游散修托底当前未开启。,Wandering Cultivator trading is currently unavailable.
 market.npcOffer.extraCoinsLabel,补差,Top-up
@@ -6027,8 +6072,8 @@ market.npcOffer.quotedPriceLabel,实价,Offer
 market.npcOffer.redDotTooltip,有云游散修发来传音议价,A Wandering Cultivator sent a trade offer
 market.npcOffer.remainderHint,余 {count} 件继续原价挂单,{count} remaining stays listed
 market.npcOffer.settleInvalidatedNotice,议价交割未能完成（原单变动、额度已满或补差灵石不足），原挂单已保留。,"Settlement could not be completed (order changed, daily limit reached, or insufficient Spirit Stones). Your original order remains active."
-market.npcOffer.settledBuyNotice,云游散修已与你完成交割：购入 {item} ×{quantity}（单价 {price} 灵石）。,"Trade settled with Wandering Cultivator: bought {item} ×{quantity} ({price} Spirit Stones each)."
-market.npcOffer.settledSellNotice,云游散修已与你完成交割：售出 {item} ×{quantity}（单价 {price} 灵石）。,"Trade settled with Wandering Cultivator: sold {item} ×{quantity} ({price} Spirit Stones each)."
+market.npcOffer.settledBuyNotice,云游散修已与你完成交割：购入 {item} ×{quantity}（单价 {price} 灵石）。,Trade settled with Wandering Cultivator: bought {item} ×{quantity} ({price} Spirit Stones each).
+market.npcOffer.settledSellNotice,云游散修已与你完成交割：售出 {item} ×{quantity}（单价 {price} 灵石）。,Trade settled with Wandering Cultivator: sold {item} ×{quantity} ({price} Spirit Stones each).
 market.npcOffer.settlingBadgeLabel,交割中,Settling
 market.npcOffer.settlingFinalizing,交割落账中…,Finalizing...
 market.npcOffer.settlingLabel,{npc}正在点验交割…,{npc} is settling the trade...
@@ -6445,6 +6490,99 @@ social.field.node,地点,Location
 social.field.openSlots,开启槽位,Open Slots
 social.field.openSlotsHint,共战开打需占满全部槽位；收窄槽位不得低于当前队员数,All slots must be filled to start co-op; cannot shrink below current members.
 social.field.region,区域,Region
+social.forum.acceptAnswerBtn,已解决（采纳）,Mark Resolved
+social.forum.acceptConfirmBtn,确认已解决,Confirm Resolved
+social.forum.acceptModalDesc,确认采纳道友「{name}」的回答并将本提问标记为已解决？结帖后将关闭评论区。,Accept {name}'s answer and mark this question resolved? Comments will be closed.
+social.forum.acceptModalTitle,采纳回答并结帖,Accept Answer & Resolve
+social.forum.acceptOptionalTipLabel,追加打赏流通功德（选填，0 表示不额外打赏）,Optional Extra Tip in Tradable Merit (0 for none)
+social.forum.acceptSystemRewardHint,系统默认向解决者发放 10 绑定功德（同一对提问者与回答者每日最多触发 1 次）。,The system grants 10 Bound Merit to the solver (up to once per day per asker-solver pair).
+social.forum.acceptedByHint,已采纳「{name}」的回答,Accepted {name}'s answer
+social.forum.badgeAcceptedAnswer,已采纳答案,Accepted Answer
+social.forum.badgeBugOpen,待处理,Open
+social.forum.badgeOpen,待解决,Open
+social.forum.badgeResolved,已解决,Resolved
+social.forum.badgeTradeClosed,已关闭,Closed
+social.forum.badgeTradeOpen,议价中,Open
+social.forum.badgeUnreadReply,新回复,New Reply
+social.forum.board.bug,Bug,Bugs
+social.forum.board.guide,攻略,Guides
+social.forum.board.question,提问,Q&A
+social.forum.board.trade,交易,Trade
+social.forum.boardsAria,论坛板块,Forum boards
+social.forum.bodyPlaceholder.bug,描述触发步骤、预期与实际现象，可点击下方按钮上传截图…,"Describe repro steps, expected vs actual behavior; upload screenshots below..."
+social.forum.bodyPlaceholder.question,简洁描述你的修仙疑问（最多 200 字），采纳道友回答后系统将自动赠送 10 绑定功德…,Briefly describe your question (max 200 chars). Accepting an answer awards 10 Bound Merit from the system...
+social.forum.bodyPlaceholder.trade,写明需求物品、期望价位与联系时间，谈妥后请前往坊市完成交易…,"Specify items, target price, and availability; finalize trades in the Market..."
+social.forum.bugResolutionTitle,官方处理说明,Resolution Note
+social.forum.closeTradeBtn,标记已成交/关闭,Mark Closed
+social.forum.commentDeleteBtn,删除,Delete
+social.forum.commentDeletedNotice,评论已删除,Comment deleted
+social.forum.commentErrorLength,评论须为 1 至 {max} 字,Comment must be 1 to {max} characters
+social.forum.commentLockedQuestion,该提问已结帖，不能继续评论。,This question is resolved; comments are closed.
+social.forum.commentLockedTrade,该交易帖已关闭，不能继续评论。,This trade post is closed; comments are disabled.
+social.forum.commentPlaceholder,输入你的回复（最多 300 字）…,Write a reply (max 300 chars)...
+social.forum.commentPostedNotice,评论已发表,Comment posted
+social.forum.commentSubmitBtn,发送评论,Post Comment
+social.forum.commentSubmitting,发送中…,Posting...
+social.forum.commentsEmpty,暂无评论，快来发表第一条回复吧,No comments yet. Be the first to reply.
+social.forum.commentsShort,评 {count},{count} replies
+social.forum.commentsTitle,评论交流（{count}）,Comments ({count})
+social.forum.createTitle.bug,提交 Bug 反馈,Report a Bug
+social.forum.createTitle.question,发布提问求助,Ask a Question
+social.forum.createTitle.trade,发布交易意向,Post Trade Offer
+social.forum.editTitle.bug,编辑 Bug 反馈,Edit Bug Report
+social.forum.editTitle.question,编辑提问,Edit Question
+social.forum.editTitle.trade,编辑交易帖,Edit Trade Post
+social.forum.empty.bug,暂无 Bug 反馈记录,No bug reports yet
+social.forum.empty.question,暂无求助提问，有疑问可以发帖向同道请教,No questions yet. Ask fellow cultivators for help.
+social.forum.empty.trade,暂无交易意向帖,No trade posts yet
+social.forum.emptyMine,你在此板块尚未发过帖,You haven't posted in this board yet
+social.forum.errorMeritRange,打赏数额须为 1 至 {max} 的整数流通功德,Tip must be an integer between 1 and {max} Tradable Merit
+social.forum.errorPostLocked,该帖子已结帖或关闭，无法执行此操作,This post is resolved or closed
+social.forum.errorWeeklyQuota,本周发帖次数已达上限（每周 30 篇，周一零点重置）,"Weekly posting limit reached (30/week, resets Monday 00:00)"
+social.forum.fieldBody.bug,Bug 详情与复现步骤（支持插图）,Bug Details & Repro Steps (images supported)
+social.forum.fieldBody.question,问题描述（最多 200 字）,Question Details (max 200 chars)
+social.forum.fieldBody.trade,交易说明（支持插入物品与截图）,Trade Details (items & images supported)
+social.forum.fieldTitle,标题,Title
+social.forum.filterOpen,待解决,Open
+social.forum.filterResolved,已解决,Resolved
+social.forum.filterStatusAll,全部状态,All Status
+social.forum.filterTradeAll,全部,All
+social.forum.filterTradeClosed,已关闭,Closed
+social.forum.filterTradeOpen,进行中,Active
+social.forum.insufficientTradableMerit,流通功德不足（绑定功德不可用于打赏）,Insufficient Tradable Merit (Bound Merit cannot be used)
+social.forum.meritTippedBadge,赏 {amount} 流通功德,Tipped {amount} Merit
+social.forum.meritTradableOnlyHint,仅可使用流通功德打赏，绑定功德不可用于打赏；打赏由系统收取 10% 手续费。,Only Tradable Merit can be tipped (Bound Merit cannot be used); a 10% system fee applies.
+social.forum.myTradableMeritLabel,持有流通功德 {count},Tradable Merit: {count}
+social.forum.noticeAcceptedCooldown,已结帖！（今日你与该道友已触发过系统奖励，本次不再重复发放）,Resolved! (Daily pair system reward already claimed today)
+social.forum.noticeAcceptedWithReward,已结帖！系统已向道友发放 {merit} 绑定功德,Resolved! System granted {merit} Bound Merit
+social.forum.noticeAcceptedWithTip,，并额外打赏 {tip} 流通功德,", plus {tip} Tradable Merit tip"
+social.forum.noticeMeritTipped,已打赏 {amount} 流通功德（对方实得 {net}）,Tipped {amount} Tradable Merit ({net} received)
+social.forum.noticeTradeClosed,交易帖已关闭，不再接受新评论,Trade post closed; comments disabled
+social.forum.noticeTradeReopened,交易帖已重新开启,Trade post reopened
+social.forum.publishBtn.bug,提交反馈,Submit Report
+social.forum.publishBtn.question,发布提问,Post Question
+social.forum.publishBtn.trade,发布交易,Publish Trade
+social.forum.questionRuleHint,提问求助最多 200 字；点「已解决」采纳他人回答后，系统将自动发放 10 绑定功德（同道友每日限领 1 次），也可追加打赏流通功德。结帖后不可继续评论。,Max 200 chars. Marking Resolved awards 10 Bound Merit to the solver (once per day per pair) and allows optional Tradable Merit tips. Comments close once resolved.
+social.forum.quotaChip,今日 {today}/{dailyLimit} · 本周 {week}/{weeklyLimit},Today {today}/{dailyLimit} · Week {week}/{weeklyLimit}
+social.forum.quotaExhaustedBtn,额度已满,Quota full
+social.forum.reopenTradeBtn,重新开启交易,Reopen Trade
+social.forum.statComments,评论数,Comments
+social.forum.systemMeritGrantedBadge,系统赠 {amount} 绑定功德,System +{amount} Bound Merit
+social.forum.tipMeritBtn,打赏功德,Tip Merit
+social.forum.tipMeritConfirmBtn,确认打赏,Confirm Tip
+social.forum.tipMeritModalDesc,向回答者「{name}」打赏流通功德（1 至 {max} 整数，系统收取 10% 手续费，绑定功德不可用）。,"Tip Tradable Merit to {name} (1 to {max} integer, 10% fee; Bound Merit cannot be used)."
+social.forum.tipMeritModalTitle,打赏流通功德,Tip Tradable Merit
+social.forum.titlePlaceholder.bug,简明描述遇到的异常现象,Briefly describe the issue
+social.forum.titlePlaceholder.trade,例如：高价收 30 级天品武器 / 出售一批灵材,e.g. Buying Lv.30 Heaven Weapon / Selling Materials
+social.forum.tradeBuy,求购,Buying
+social.forum.tradeDisclaimer,本帖仅作交易意向与议价沟通，请勿私下轻信担保，实际物品与灵石交割请统一通过「坊市」完成。,For negotiation only. Always settle item and Spirit Stone exchanges via the Market.
+social.forum.tradeRuleHint,交易板块仅用于求购/出售意向展示与评论议价，商定后实际成交请前往「坊市」完成。,Trade posts are for buy/sell listings and negotiation only. Complete actual trades in the Market.
+social.forum.tradeSell,出售,Selling
+social.forum.tradeSideLabel,交易意向,Trade Type
+social.forum.unreadTooltip,有提问收到新回复,New replies on your question
+social.forum.writeBtn.bug,反馈 Bug,Report Bug
+social.forum.writeBtn.question,发起提问,Ask Question
+social.forum.writeBtn.trade,发布交易,Post Trade
 social.guide.actionFailed,操作失败，请稍后重试,"Action failed, please try again"
 social.guide.backToList,返回列表,Back to List
 social.guide.badgeFree,公开,Free
@@ -6473,7 +6611,7 @@ social.guide.emptyAll,暂无道友发布攻略,No guides published yet
 social.guide.emptyMine,你尚未发布过攻略,You have not published any guides yet
 social.guide.errorBodyLength,正文须为 1 至 {max} 字,Body must be 1 to {max} characters
 social.guide.errorBotRestricted,当前账号受限，暂无法执行此操作,This account is restricted from performing this action
-social.guide.errorDailyQuota,今日发布攻略次数已达上限,Daily guide publishing limit reached
+social.guide.errorDailyQuota,今日发帖次数已达上限,Daily posting limit reached
 social.guide.errorForbidden,无权执行此攻略操作,No permission to perform this guide action
 social.guide.errorNotFound,该篇攻略不存在或已被删除,This guide does not exist or has been deleted
 social.guide.errorNotRanked,需位列任意个人排行榜前 50 名方可发布攻略,Must rank in the Top 50 of any personal leaderboard to publish a guide
@@ -6627,7 +6765,7 @@ social.session.badge,组队讨伐,Party Crusade
 social.session.badgeCount,组队讨伐 · {count} 人,Party Crusade · {count}
 social.session.cancelHint,组队讨伐由队伍统一调度，无法单独移除；如需终止，请在队伍页离队（将解散本次共战）,Party Crusades are managed by the party and cannot be cancelled individually; leave the party to end this co-op session.
 social.sub.doudizhu,对弈,Games
-social.sub.guide,攻略,Guides
+social.sub.guide,论坛,Forum
 social.sub.invite,邀请,Invite
 social.sub.party,队伍,Party
 social.sub.zongmen,宗门,Sect

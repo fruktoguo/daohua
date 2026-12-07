@@ -20,12 +20,12 @@ namespace Domain.Persistence;
 /// </summary>
 public static class SectionCodec
 {
-    /// <summary>当前分段编解码模式版本（v57：settings 分段新增可缺省解码字段 monthlyCardExpiresAtUnixSeconds；读者地板保持 v56）。
+    /// <summary>当前分段编解码模式版本（v58：world 分段新增可缺省解码字段 teleportAnchors 与 mingshiTeleportCooldownUntilUnixSeconds；读者地板保持 v56）。
     /// 历次版本变动与存量处理台账见 docs/backend/db-version-changes.md。
     /// 升级约定：每次 bump 时同步递增 PostgresSchema.Version，在 docs/backend/db-version-changes.md
     /// 登记字段变动、缺省语义、最低可读版本及存量处理，并随版本编写 migrations/ 单步脚本。
     /// 本地开发由 reset-outdated-players.sh 优先执行已有迁移；缺失时须交互确认重置。运行时只解码当前版本。</summary>
-    public const int CurrentSchemaVersion = 57;
+    public const int CurrentSchemaVersion = 58;
     /// <summary>
     /// 仍可解码当前快照载荷的最老客户端 schema 版本——快照协议随 DTO 下发的「读者地板」。
     /// 客户端按 <c>minReaderSchemaVersion &lt;= 自身版本</c> 判定可读性，替代旧的全等门禁：
@@ -193,7 +193,7 @@ public static class SectionCodec
 
     /// <summary>
     /// 将不可变聚合状态按显式脏分段集合编码；ECS 运行时的脏标记挂在身份组件上，
-    /// 由宿主推进结果显式传入，与聚合路径共用同一段编码面保证字节一致。
+    /// 由宿主推进结果显式传入，与直接从聚合提取脏集共用同一编码面保证字节一致。
     /// </summary>
     public static IReadOnlyList<SectionWrite> EncodeAggregate(PlayerAggregateState state,
         IReadOnlyCollection<DomainSectionKind> dirtySections, DateTimeOffset updatedAt)
@@ -232,8 +232,8 @@ public static class SectionCodec
     }
 
     /// <summary>
-    /// 从不可变状态完整编码全部玩家分段。ECS 运行时没有 OOP 聚合的 dirty 标记，
-    /// 因此持久化边界必须显式请求全量编码，而不是伪造一次领域命令来污染 dirty 集合。
+    /// 从不可变状态完整编码全部八个玩家分段。不可变快照本身不携带脏标记，
+    /// 因此持久化边界需要全量落盘时必须显式调用本方法，而不是伪造领域命令污染脏集。
     /// </summary>
     public static IReadOnlyList<SectionWrite> EncodeAggregateFull(PlayerAggregateState state, DateTimeOffset updatedAt)
     {

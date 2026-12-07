@@ -1489,7 +1489,7 @@ input[type="checkbox"] {
   position: absolute;
   top: calc(100% + 14px);
   right: 0;
-  width: 60%;
+  width: min(max(60%, 540px), 100%);
   z-index: 30;
   display: flex;
   max-height: min(340px, 60vh);
@@ -5625,6 +5625,182 @@ input[type="checkbox"] {
 
 .inventory-dialog-total {
   color: var(--gold) !important;
+}
+
+.mingshi-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mingshi-dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 28px;
+}
+
+.mingshi-dialog-icon {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.mingshi-dialog-heading {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mingshi-dialog-heading h2 {
+  padding-right: 0;
+}
+
+.mingshi-dialog-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mingshi-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt, rgba(255, 255, 255, 0.03));
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.mingshi-meta-pill.is-cooldown {
+  border-color: rgba(212, 168, 83, 0.45);
+  color: var(--gold);
+}
+
+.mingshi-meta-label {
+  color: var(--text-dim);
+}
+
+.mingshi-meta-value {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.mingshi-dialog-desc {
+  margin: 0 !important;
+  font-size: 13px;
+  line-height: 1.6 !important;
+}
+
+.mingshi-dialog-alert {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(224, 96, 96, 0.4);
+  background: rgba(224, 96, 96, 0.1);
+  color: var(--danger, #e06060);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.mingshi-slot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(46vh, 320px);
+  overflow-y: auto;
+}
+
+.mingshi-slot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt, rgba(255, 255, 255, 0.025));
+}
+
+.mingshi-slot-card.is-inscribed {
+  border-color: rgba(114, 186, 152, 0.45);
+}
+
+.mingshi-slot-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mingshi-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.mingshi-slot-badge {
+  color: var(--gold);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.mingshi-slot-region {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.mingshi-slot-node {
+  font-size: 15px;
+  color: var(--text);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.mingshi-slot-node.is-empty {
+  color: var(--text-dim);
+  font-weight: var(--font-weight-regular);
+  font-size: 13px;
+}
+
+.mingshi-slot-hint {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+.mingshi-slot-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mingshi-slot-btn {
+  min-height: 34px;
+  font-size: 13px;
+}
+
+.mingshi-slot-actions .confirm-primary {
+  border-color: var(--gold);
+  color: #0a0805;
+  background: var(--gold);
+}
+
+.mingshi-slot-actions .confirm-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mingshi-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.mingshi-dialog-footer button {
+  min-height: 34px;
+  min-width: 88px;
 }
 
 .action-modal-header {

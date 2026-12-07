@@ -242,5 +242,33 @@
         "aspect": "consciousness"
       }
     ]
+  },
+  {
+    "id": "talisman.draw-mingshi",
+    "name": "命石",
+    "description": "以桃木晶刻画空间定脉灵纹，融破碎灵核锁气凝形，炼成可刻印传送点并瞬息传送的定命奇石。",
+    "type": "alchemy",
+    "technique": "talisman",
+    "executionKind": "timed",
+    "level": 1,
+    "durationSeconds": 24,
+    "inputs": {
+      "item.peach-wood-crystal": 3,
+      "item.broken-spirit-core": 3
+    },
+    "yields": [
+      {
+        "kind": "item",
+        "per": "repeat",
+        "id": "item.mingshi",
+        "amount": 1
+      },
+      {
+        "kind": "rootexp",
+        "per": "repeat",
+        "percentage": 100,
+        "aspect": "consciousness"
+      }
+    ]
   }
 ]

@@ -2,6 +2,7 @@ import { normalizePlayerAvatarId, useAvatarStore } from '../game/avatarStore'
 import { useGameStore } from '../game/gameStore'
 import { useMailStore } from '../game/mailStore'
 import { useCheckinStore } from '../game/checkinStore'
+import { useForumStore } from '../game/forumStore'
 import { useSocialStore } from '../game/socialStore'
 import { finishPendingAwakening } from '../game/traitAwakeningSettlement'
 import { isExternalLocaleActive } from '../game/entityNames'
@@ -25,6 +26,7 @@ import {
   type ChatMessageDto,
   type ChatSendDto,
   type CheckinSummaryDto,
+  type ForumSummaryDto,
   type CommandResultDto,
   CommandResultSnapshotForm,
   type ErrorDto,
@@ -1129,6 +1131,13 @@ export class GameClient {
           const summary = decodeJsonPayload<CheckinSummaryDto>(envelope)
           if (!summary) throw new Error('每日签到摘要载荷无效。')
           useCheckinStore.getState().applySummary(summary)
+          appliedBusinessPayload = true
+          break
+        }
+        case WireMessageType.ForumSummary: {
+          const summary = decodeJsonPayload<ForumSummaryDto>(envelope)
+          if (!summary) throw new Error('论坛未读摘要载荷无效。')
+          useForumStore.getState().applySummary(summary)
           appliedBusinessPayload = true
           break
         }

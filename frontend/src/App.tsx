@@ -29,6 +29,7 @@ import type { PillTone } from './components/PillLabel'
 import { RealmBadge } from './components/RealmBadge'
 import { NearbyPanel, type NearbyTab } from './components/NearbyPanel'
 import { QuantitySelector } from './components/QuantitySelector'
+import { QueueLocationPicker } from './components/QueueLocationPicker'
 import { MAX_ACTION_REPEATS } from './network/protocol'
 import { getSessionGeneration } from './network/sessionState'
 import { WorldMapPanel } from './components/WorldMapPanel'
@@ -66,6 +67,7 @@ import {
 import { useMailStore } from './game/mailStore'
 import { useMarketStore } from './game/marketStore'
 import { selectPartyLoadoutLocked, useSocialStore } from './game/socialStore'
+import { useForumStore } from './game/forumStore'
 import { sendLoadoutReplace } from './game/loadoutCommands'
 import { resolveItemIconUrl } from './game/itemIcons'
 import { chatStickerService } from './game/chatStickerService'
@@ -569,6 +571,8 @@ const QueueCurrentStage = memo(function QueueCurrentStage({ entry, onStop }: { e
 })
 
 const FROZEN_QUEUE_CENTER_WORLD = useGameStore.getState().world
+const EMPTY_QUEUE_CENTER_ACTIONS: readonly ActionDefinition[] = []
+const EMPTY_QUEUE_CENTER_DUNGEONS: readonly { dungeonId: string; nodeId: string }[] = []
 
 /**
  * 顶部行动队列总控中心组件（展示当前行动、后续队列预览、循环开关与展开下拉抽屉）
@@ -580,6 +584,18 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
   const needsWorldContext = open || queue.entries.some(entry => entry.executionKind === 'travel' || entry.actionId === 'world.travel')
   const world = useGameStore(needsWorldContext ? state => state.world : () => FROZEN_QUEUE_CENTER_WORLD)
   const maps = useGameStore(state => state.maps)
+  // 仅展开队列抽屉时订阅行动/秘境目录与神识等级，收起态零额外重渲染开销
+  const actions = useGameStore(open ? state => state.actions : () => EMPTY_QUEUE_CENTER_ACTIONS)
+  const dungeons = useGameStore(open ? state => state.dungeons : () => EMPTY_QUEUE_CENTER_DUNGEONS)
+  const consciousnessLevel = useGameStore(open ? state => (state.combat?.consciousnessLevel ?? 0) : () => 0)
+  const actionById = useMemo(
+    () => new Map(actions.map(action => [action.id, action])),
+    [actions],
+  )
+  const dungeonNodeById = useMemo(
+    () => new Map(dungeons.map(dungeon => [dungeon.dungeonId, dungeon.nodeId])),
+    [dungeons],
+  )
   // 组队讨伐伪行动（§21.13）：徽标成员数取自队伍活跃会话，会话可能先于快照到达
   const partyMemberCount = useSocialStore(state => state.party?.activeSession?.memberIds.length ?? 0)
   const [pendingRemoval, setPendingRemoval] = useState<QueueEntry | null>(null)
@@ -682,6 +698,24 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
                   <Icon name={entry.type} />
                 </span>
                 <span className="queue-name">{resolveQueueEntryName(entry, undefined, world, maps)}</span>
+                <QueueLocationPicker
+                  action={actionById.get(entry.actionId) ?? null}
+                  consciousnessLevel={consciousnessLevel}
+                  entry={entry}
+                  fallbackDungeonNodeId={
+                    entry.expedition?.dungeonId
+                      ? (dungeonNodeById.get(entry.expedition.dungeonId) ?? null)
+                      : entry.actionId.startsWith('dungeon.')
+                        ? (dungeonNodeById.get(entry.actionId) ?? null)
+                        : null
+                  }
+                  maps={maps}
+                  onSelectNode={nodeId => gameClient.sendCommand('queue.set_anchor', {
+                    actionInstanceId: entry.entryId,
+                    anchorNodeId: nodeId,
+                  })}
+                  world={world}
+                />
                 {hasActionParticipation(entry) && (
                   <span className="badge badge-party">
                     {partyMemberCount > 0 ? t('social.session.badgeCount', { count: partyMemberCount }) : t('social.session.badge')}
@@ -1157,6 +1191,7 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
   const checkinStatus = useCheckinStore(state => state.status)
   const checkinCanClaim = hasCheckinRedDot(checkinSummary, checkinStatus)
   const marketNpcOfferCount = useMarketStore(state => state.npcOfferBadgeCount)
+  const forumUnreadCount = useForumStore(state => state.unreadQuestionCount)
 
   // 技艺子菜单等级与经验进度：技艺经验随 combat 快照下发，等级按「修为曲线前 30 级线性削减」的技艺曲线导出（0 级起步）；
   // 满级（expToNext=0）时进度条恒显满格，悬浮气泡经验行改显「已臻化境」。
@@ -1354,6 +1389,9 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
             }} type="button">
             <span className="nav-glyph" aria-hidden="true"><Icon name="social" /></span>
             <span className="nav-text"><span className="nav-label">{t('app.nav.social')}</span></span>
+            {forumUnreadCount > 0 && !socialNavExpanded && (
+              <span aria-label={t('social.forum.unreadTooltip')} className="nav-red-dot" title={t('social.forum.unreadTooltip')} />
+            )}
             <span className={`nav-chevron${socialNavExpanded ? ' is-expanded' : ''}`} aria-hidden="true">›</span>
           </button>
           {socialNavExpanded && <div className="nav-sub-menu">
@@ -1361,6 +1399,9 @@ const Sidebar = memo(function Sidebar(): React.JSX.Element {
               <button className={`nav-sub-item${activeTab === 'social' && socialSubTab === tab ? ' active' : ''}`}
                 key={tab} onClick={() => { setActiveTab('social'); setSocialSubTab(tab) }} type="button">
                 <span className="nav-label">{t(`social.sub.${tab}`)}</span>
+                {tab === 'guide' && forumUnreadCount > 0 && (
+                  <span aria-label={t('social.forum.unreadTooltip')} className="nav-red-dot" title={t('social.forum.unreadTooltip')} />
+                )}
               </button>)}
           </div>}
         </div>
@@ -1483,7 +1524,13 @@ const SOCIAL_NAV_TABS: ReadonlyArray<{ id: SocialSubTab; icon: IconName }> = [
  * 桌面端由侧边栏可折叠二级菜单承载；竖屏侧边栏整体隐藏，本栏作为底部导航在激活「同道」页签时
  * 浮现于「更多」子行之上的子行渲染，页面主体内不再重复出现。
  */
-const SocialSubTabs = memo(function SocialSubTabs({ inviteBadge }: { inviteBadge: number }): React.JSX.Element {
+const SocialSubTabs = memo(function SocialSubTabs({
+  inviteBadge,
+  forumUnreadBadge,
+}: {
+  inviteBadge: number
+  forumUnreadBadge: number
+}): React.JSX.Element {
   const t = useT()
   const socialSubTab = useUiStore(state => state.socialSubTab)
   const setSocialSubTab = useUiStore(state => state.setSocialSubTab)
@@ -1502,6 +1549,9 @@ const SocialSubTabs = memo(function SocialSubTabs({ inviteBadge }: { inviteBadge
           <span className="bottom-sub-tab-text">{t(`social.sub.${tab.id}`)}</span>
           {tab.id === 'party' && inviteBadge > 0 && socialSubTab !== 'party' && (
             <span className="bottom-sub-tab-badge">{inviteBadge > 99 ? '99+' : inviteBadge}</span>
+          )}
+          {tab.id === 'guide' && forumUnreadBadge > 0 && (
+            <span className="bottom-sub-tab-badge">{forumUnreadBadge > 99 ? '99+' : forumUnreadBadge}</span>
           )}
         </button>
       ))}
@@ -3322,18 +3372,20 @@ const BottomNav = memo(function BottomNav(): React.JSX.Element {
   const checkinSummary = useCheckinStore(state => state.summary)
   const checkinStatus = useCheckinStore(state => state.status)
   const marketNpcOfferCount = useMarketStore(state => state.npcOfferBadgeCount)
+  const forumUnreadCount = useForumStore(state => state.unreadQuestionCount)
   const logUnread = useMemo(() => {
     let total = 0
     for (const group of LOG_GROUPS_FOR_BADGE) total += unreadCounts[group] ?? 0
     return total
   }, [unreadCounts])
   const inviteBadge = partyInvitation ? 1 : 0
+  const socialBadge = inviteBadge + forumUnreadCount
   const checkinBadge = hasCheckinRedDot(checkinSummary, checkinStatus) ? 1 : 0
-  const moreBadge = logUnread + inviteBadge + checkinBadge
-  /** 子行各自角标：日志只报未读条数，同道只报待处理邀请数，签到提示未签，坊市提示云游散修传音议价 */
+  const moreBadge = logUnread + socialBadge + checkinBadge
+  /** 子行各自角标：日志只报未读条数，同道汇总邀请与论坛未读提问数，签到提示未签，坊市提示云游散修传音议价 */
   const subBadge = (tab: TabId): number => (
     tab === 'log' ? logUnread
-      : tab === 'social' ? inviteBadge
+      : tab === 'social' ? socialBadge
         : tab === 'checkin' ? checkinBadge
           : tab === 'market' ? marketNpcOfferCount
             : 0
@@ -3358,7 +3410,7 @@ const BottomNav = memo(function BottomNav(): React.JSX.Element {
     <nav aria-label={t('app.nav.mobileNavAria')} className="bottom-nav" ref={navRef}>
       {socialSubVisible && (
         <div className="bottom-sub-nav bottom-sub-nav--social">
-          <SocialSubTabs inviteBadge={inviteBadge} />
+          <SocialSubTabs forumUnreadBadge={forumUnreadCount} inviteBadge={inviteBadge} />
         </div>
       )}
       {subVisible && (
