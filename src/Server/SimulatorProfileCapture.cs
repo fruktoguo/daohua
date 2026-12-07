@@ -71,21 +71,26 @@ public static class SimulatorProfileCapture
             progression.GenjiPoints);
     }
 
+    /// <summary>将玩家跨战技能冷却与吟唱状态转换为战斗预演器 DTO。</summary>
     public static SimulatorCombatSkillsDto ToDto(PlayerCombatSkillState state)
         => new(state.Cooldowns.Select(cooldown => new SimulatorSkillCooldownDto(cooldown.AbilityId, cooldown.RemainingSeconds)).ToArray(),
             state.CastingAbilityId, state.CastRemainingSeconds, state.CastCount);
 
+    /// <summary>将跨波携带的战内 Buff 条目转换为战斗预演器 DTO。</summary>
     public static SimulatorCombatBuffCarryDto ToDto(CombatBuffCarry carry)
         => new(carry.BuffId, carry.RemainingSeconds, carry.Stacks, carry.Name, carry.MissingHitpointsPerStack,
             carry.Effects?.Select(ToDto).ToArray(), carry.StatRatios?.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
 
+    /// <summary>将玩家战外激活 Buff 条目转换为战斗预演器 DTO。</summary>
     public static SimulatorActiveBuffDto ToDto(ActiveBuff buff)
         => new(buff.BuffId, buff.ExpiresAtUnixSeconds, buff.Stacks, buff.Name, buff.SourceItemId,
             buff.Effects?.Select(ToDto).ToArray(), buff.StatRatios?.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
 
+    /// <summary>将单个 Buff 数值效果通道条目转换为战斗预演器 DTO。</summary>
     public static SimulatorBuffEffectDto ToDto(BuffEffect effect)
         => new((int)effect.Channel, effect.Value);
 
+    /// <summary>将自动用品槽状态转换为战斗预演器 DTO。</summary>
     public static SimulatorAutoUseSlotDto ToDto(AutoUseSlotState slot)
         => new(slot.ActionType, slot.SlotIndex, slot.ItemId, slot.Quantity, slot.Enabled,
             slot.RemainingDurationSeconds, slot.CooldownUntilUnixSeconds, slot.Group);
@@ -113,6 +118,7 @@ public static class SimulatorProfileCapture
         return list.ToArray();
     }
 
+    /// <summary>将节点建筑聚合效果集转换为战斗预演器环境 DTO。</summary>
     public static SimulatorBuildingEffectsDto ToDto(BuildingEffectSet effects)
         => new(effects.ExplorationSpeedRatio, effects.ExplorationOutputRatio, effects.AlchemySpeedRatio,
             effects.AlchemyOutputRatio, effects.CultivationOutputRatio, effects.CombatHitpointRegen,
@@ -120,10 +126,12 @@ public static class SimulatorProfileCapture
             effects.MiningSpeedRatio, effects.ForgingSpeedRatio, effects.TalismanSpeedRatio,
             effects.FormationSpeedRatio, effects.EnhancementSpeedRatio, effects.CombatManapointRegen);
 
+    /// <summary>将节点建筑当前建设状态转换为战斗预演器环境 DTO。</summary>
     public static SimulatorNodeBuildingDto ToDto(NodeBuildingState state)
         => new(state.BuildingId, state.Level, state.TargetLevel, state.StartedAtUnixSeconds,
             state.ContributedMaterials?.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
 
+    /// <summary>将节点建筑当前使用负载投影转换为战斗预演器环境 DTO。</summary>
     public static SimulatorNodeBuildingUsageDto ToDto(NodeBuildingUsage usage)
         => new(usage.BuildingId, usage.ActiveUsers, usage.Capacity, usage.Efficiency);
 }
@@ -134,6 +142,7 @@ public static class SimulatorProfileCapture
 /// </summary>
 public static class SimulatorJson
 {
+    /// <summary>模拟器契约专用的严格 JSON 序列化选项单例（强制全属性显式出现、大小写敏感、数字严格字面量）。</summary>
     public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = false,

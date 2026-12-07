@@ -38,7 +38,7 @@ public sealed class DuelActionRecorder : ICombatActionRecorder
     private int _scopeDepth;
     private bool _truncated;
 
-    /// <summary>以 1v1 发起方和应战方初始化参战单位表（向既有单测兼容）。</summary>
+    /// <summary>以 1v1 发起方和应战方初始化参战单位表（单人斗法便捷重载）。</summary>
     public DuelActionRecorder(DuelCombatant initiator, DuelCombatant defender)
     {
         ArgumentNullException.ThrowIfNull(initiator);
@@ -248,7 +248,7 @@ public sealed class DuelActionRecorder : ICombatActionRecorder
             EndAction();
     }
 
-    /// <summary>生成 1v1 观看方视角的紧凑斗法记录（兼容既有单测入口）。</summary>
+    /// <summary>生成 1v1 观看方视角的紧凑斗法记录（单人斗法便捷重载）。</summary>
     public DuelBattleRecordDocument BuildRecord(CombatOutcome outcome, double durationSeconds, bool viewerIsInitiator)
         => BuildRecord(outcome, durationSeconds, viewerIsInitiator ? CombatSide.SideA : CombatSide.SideB, viewerMemberIndex: 0);
 

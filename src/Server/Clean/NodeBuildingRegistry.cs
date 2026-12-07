@@ -39,6 +39,7 @@ public sealed record NodeBuildingContributionTransaction(
     IReadOnlyList<SectionWrite>? Sections = null,
     IReadOnlyList<CommandReceipt>? Receipts = null)
 {
+    /// <summary>可选运行时写者围栏 ID；非空时数据库事务内强制校验当前实例仍持有该玩家租约。</summary>
     public Guid? RequiredRuntimeOwner { get; init; }
 }
 

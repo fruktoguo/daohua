@@ -19,6 +19,10 @@ public sealed record PlayerLoadoutPresetConfig(
     IReadOnlyDictionary<string, JsonElement[]>? AbilityTriggers = null,
     IReadOnlyDictionary<string, JsonElement[]>? ConsumableTriggers = null);
 
+/// <summary>玩家命名保存的单套配装预设，包含唯一标识、展示名与完整装配选择。</summary>
+/// <param name="Id">配装预设唯一 ID。</param>
+/// <param name="Name">预设展示名（长度受 <see cref="PlayerLoadoutPresets.MaxNameLength"/> 限制）。</param>
+/// <param name="Config">预设的装备、术法、特质、自动用品及触发条件选择。</param>
 public sealed record PlayerLoadoutPreset(Guid Id, string Name, PlayerLoadoutPresetConfig Config);
 
 /// <summary>开场已解析的合法组合；可随参与者私有回执持久交付。</summary>
@@ -27,14 +31,18 @@ public sealed record PlayerLoadoutPresetApplication(PlayerLoadoutPresetConfig Co
 /// <summary>个人行动与组队冻结共享的最终组合校验和应用。</summary>
 public static class PlayerLoadoutPresets
 {
+    /// <summary>单角色最多可保存的配装预设数量上限。</summary>
     public const int MaxPresets = 24;
+    /// <summary>配装预设名称最大字符长度。</summary>
     public const int MaxNameLength = 32;
-    // 256 个个人行动最多新增 2 MiB 配装内容，保留原有队列检查点空间。
+    /// <summary>单套配装序列化 UTF-8 字节上限（8 KiB）；256 个个人行动最多新增 2 MiB，保留原有队列检查点空间。</summary>
     public const int MaxConfigBytes = 8 * 1024;
     private const int AbilitySlotCount = 16;
     private const int AutoUseSlotCount = 27;
+    /// <summary>空配装配置单例（所有槽位均为空集合）。</summary>
     public static readonly PlayerLoadoutPresetConfig Empty = new([], [], [], []);
 
+    /// <summary>按预设 ID 在玩家配装列表中查找配置；传入 null 返回 null，找不到时抛出参数无效异常。</summary>
     public static PlayerLoadoutPresetConfig? Find(PlayerLoadoutState loadout, Guid? id)
     {
         if (id is null) return null;
@@ -47,6 +55,11 @@ public static class PlayerLoadoutPresets
         throw Invalid("该配装不存在。");
     }
 
+    /// <summary>采集玩家当前穿戴的装备、功法、特质、自动用品与释放条件为一套配装配置；提供 <paramref name="balance"/> 时自动剔除无可用库存或强化锁定中的装备。</summary>
+    /// <param name="player">玩家资源与状态上下文。</param>
+    /// <param name="data">游戏配表目录。</param>
+    /// <param name="balance">可选资产余额查询委托；非空时过滤掉可用数量不足 1 的装备。</param>
+    /// <returns>与当前角色装配一致的配装配置快照。</returns>
     public static PlayerLoadoutPresetConfig Capture(IPlayerResourceContext player, GameDataCatalog data,
         Func<AssetKey, double>? balance = null)
     {
@@ -109,6 +122,12 @@ public static class PlayerLoadoutPresets
         return filtered;
     }
 
+    /// <summary>保存前严格校验并规整配装配置：要求所有槽位合法、无冲突/跳过条目且序列化体积不超过 <see cref="MaxConfigBytes"/>。</summary>
+    /// <param name="player">玩家状态上下文（用于校验库存、境界门槛、已学功法与已觉醒特质）。</param>
+    /// <param name="config">待保存的原始配装配置。</param>
+    /// <param name="data">游戏配表目录。</param>
+    /// <param name="balance">玩家实时资产余额查询委托。</param>
+    /// <returns>释放条件经规整后的合法配装配置。</returns>
     public static PlayerLoadoutPresetConfig ValidateForSave(IPlayerResourceContext player, PlayerLoadoutPresetConfig config,
         GameDataCatalog data, Func<AssetKey, double> balance)
     {
@@ -134,6 +153,12 @@ public static class PlayerLoadoutPresets
         return normalized;
     }
 
+    /// <summary>按玩家当前实时状态解析目标配装：合法条目保留，已失效、缺货或互斥条目记入跳过列表并局部回退为当前装配。</summary>
+    /// <param name="player">玩家状态上下文。</param>
+    /// <param name="config">目标配装配置。</param>
+    /// <param name="data">游戏配表目录。</param>
+    /// <param name="balance">玩家实时资产余额查询委托。</param>
+    /// <returns>可直接应用的解析结果及被跳过的条目清单。</returns>
     public static PlayerLoadoutPresetApplication Resolve(IPlayerResourceContext player, PlayerLoadoutPresetConfig config,
         GameDataCatalog data, Func<AssetKey, double> balance)
     {
@@ -231,6 +256,8 @@ public static class PlayerLoadoutPresets
             autoUse.Add(slot);
             return true;
         }
+        // 两阶段局部回退：先尽可能装载配装中的全部合法自动用品，再仅为解析失败的术法槽和用品槽补回玩家原装配，
+        // 避免先回退旧物品占掉目标槽位或触发独特效果冲突。
         foreach (var slot in config.AutoUseSlots.OrderBy(s => s.ActionType, StringComparer.Ordinal).ThenBy(s => s.Group, StringComparer.Ordinal).ThenBy(s => s.SlotIndex))
             if (!TryAddAuto(slot)) { skipped.Add(slot.ItemId); badSlots.Add((slot.ActionType, slot.Group, slot.SlotIndex)); }
         foreach (var index in badAbilitySlots)
@@ -279,6 +306,7 @@ public static class PlayerLoadoutPresets
         changed |= ApplyTriggers(player.Loadout.ConsumableTriggers, config.ConsumableTriggers, ConsumableIds(config.AbilitySlots, config.AutoUseSlots));
         if (changed) player.MarkDirty(PlayerSectionKind.Loadout);
 
+        // 符箓装入主动术法槽时，必须继承此前在自动用品槽中尚未结束的冷却，防止借换槽规避符箓 CD。
         HashSet<string>? abilityTalismans = null;
         for (var i = 1; i < config.AbilitySlots.Count; i++)
         {
@@ -327,6 +355,7 @@ public static class PlayerLoadoutPresets
             }
     }
 
+    /// <summary>采集当前功法槽及其有效释放条件，定格为单人战斗波内技能快照。</summary>
     public static CombatWaveAbility[] CaptureWaveAbilities(PlayerLoadoutState loadout)
         => loadout.AbilitySlots.Where(slot => slot.AbilityId is not null).Select(slot =>
         {
@@ -335,6 +364,12 @@ public static class PlayerLoadoutPresets
             return new CombatWaveAbility(slot, map.TryGetValue(id, out var triggers) ? triggers : null);
         }).ToArray();
 
+    /// <summary>将预设选中的自动用品槽与玩家当前槽位合并：同物品保留剩余持续时间，同物品或同独特效果继承最高冷却时间，未选中槽位清空物品但保留冷却防切装绕过 CD。</summary>
+    /// <param name="current">玩家当前的自动用品槽列表。</param>
+    /// <param name="selected">预设中选中的自动用品配置。</param>
+    /// <param name="data">可选游戏配表，用于判定同类独特效果共享冷却。</param>
+    /// <param name="talismanCooldowns">可选主动术法槽符箓冷却表，确保符箓从术法槽迁回自动用品槽时继承冷却。</param>
+    /// <returns>按栏位、分组与槽位下标排序的合并后槽位列表。</returns>
     public static IReadOnlyList<AutoUseSlotState> MergeAutoUse(
         IReadOnlyList<AutoUseSlotState> current,
         IReadOnlyList<PlayerLoadoutPresetAutoUse> selected,
@@ -349,6 +384,7 @@ public static class PlayerLoadoutPresets
             var cooldown = old?.CooldownUntilUnixSeconds ?? 0d;
             if (talismanCooldowns is not null && talismanCooldowns.TryGetValue(slot.ItemId, out var talismanCd) && talismanCd > cooldown)
                 cooldown = talismanCd;
+            // 若槽位更换了物品，仍需扫描同栏位全部旧槽：同物品或同独特效果的未到期冷却取最大者继承，防止切配装洗 CD。
             if (old?.ItemId != slot.ItemId)
             {
                 var slotUniqueEffect = data is not null
@@ -487,6 +523,7 @@ public static class PlayerLoadoutPresets
     private static IEnumerable<string> ConsumableIds(IEnumerable<string?> abilities, IEnumerable<PlayerLoadoutPresetAutoUse> autoUse)
         => abilities.Where(id => id?.StartsWith("item.", StringComparison.Ordinal) == true).Select(id => id!).Concat(autoUse.Select(slot => slot.ItemId));
 
+    /// <summary>将解析阶段记录的单个跳过条目键（装备/物品/功法/特质 ID 或中文原因）转换为面向玩家的展示名。</summary>
     public static string ResolveSkippedDisplayName(string entry, GameDataCatalog? data)
     {
         if (data is null || string.IsNullOrWhiteSpace(entry)) return entry;
@@ -505,6 +542,7 @@ public static class PlayerLoadoutPresets
         return entry;
     }
 
+    /// <summary>批量将跳过条目键列表解析为面向玩家的展示名数组。</summary>
     public static string[] ResolveSkippedDisplayNames(IReadOnlyList<string> skipped, GameDataCatalog? data)
     {
         if (skipped.Count == 0) return [];
@@ -513,6 +551,7 @@ public static class PlayerLoadoutPresets
         return names;
     }
 
+    /// <summary>将跳过条目列表解析并以顿号拼接为可读提示串；空列表返回空字符串。</summary>
     public static string FormatSkippedDisplayNames(IReadOnlyList<string> skipped, GameDataCatalog? data)
         => skipped.Count == 0 ? string.Empty : string.Join("、", ResolveSkippedDisplayNames(skipped, data));
 

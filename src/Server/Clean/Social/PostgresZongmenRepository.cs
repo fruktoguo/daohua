@@ -13,7 +13,9 @@ namespace Server.Clean.Social;
 public sealed record ZongmenRecord(Guid Id, string Name, string Prefix, Guid LeaderId, string AnchorNodeId,
     bool Disbanded, int HallLevel, double MemberCount)
 {
+    /// <summary>该宗门对应的动态驻地节点 ID（<c>node.zongmen.{id}</c>）。</summary>
     public string NodeId => ZongmenRules.ResidenceNodeId(Id);
+    /// <summary>按当前宗门大殿等级折算的最大成员人数上限。</summary>
     public double Capacity => ZongmenRules.MemberCapacity(HallLevel);
 }
 
@@ -60,12 +62,14 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         }
     }
 
+    /// <summary>按宗门 ID 查询宗门权威行（含已解散宗门）；不存在返回 null。</summary>
     public async ValueTask<ZongmenRecord?> FindAsync(Guid id, CancellationToken ct = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         return await ReadAsync(connection, null, id, false, ct);
     }
 
+    /// <summary>查询玩家当前所属宗门权威行；未加入宗门返回 null。</summary>
     public async ValueTask<ZongmenRecord?> FindForPlayerAsync(Guid playerId, CancellationToken ct = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
@@ -73,6 +77,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         return id is Guid value ? await ReadAsync(connection, null, value, false, ct) : null;
     }
 
+    /// <summary>查询玩家对指定宗门驻地的准入资格与 <paramref name="after"/> 之后的离宗截断记录（内置 5s 短缓存）。</summary>
     public async ValueTask<ZongmenResidenceAccess> ResidenceAccessAsync(Guid playerId, Guid id, DateTimeOffset after, CancellationToken ct)
     {
         var cacheKey = (playerId, id);
@@ -197,6 +202,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         return (resolution.Status, resolution.OfflineDurationSeconds);
     }
 
+    /// <summary>查询指定宗门当前全部在籍成员的玩家 ID 列表。</summary>
     public async ValueTask<IReadOnlyList<Guid>> MemberIdsAsync(Guid id, CancellationToken ct = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
@@ -207,6 +213,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         return result;
     }
 
+    /// <summary>批量查询一组玩家所属存续宗门的单字前缀（未入宗或宗门已解散者不出现在结果中）。</summary>
     public async ValueTask<IReadOnlyDictionary<Guid, string>> PrefixesAsync(IEnumerable<Guid> playerIds, CancellationToken ct)
     {
         var ids = playerIds.Distinct().ToArray();
@@ -222,6 +229,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         return result;
     }
 
+    /// <summary>查询单个玩家所属存续宗门的单字前缀；未入宗或宗门已解散时返回 null。</summary>
     public async ValueTask<string?> PrefixAsync(Guid playerId, CancellationToken ct = default)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);

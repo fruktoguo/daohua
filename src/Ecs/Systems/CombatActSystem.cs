@@ -10,8 +10,8 @@ using static DaoHua.Ecs.DeterministicCombatEngine;
 namespace DaoHua.Ecs.Systems;
 
 /// <summary>
-/// 玩家与怪物出手 System 共用的规则本体：技能起手、施放、普攻落账与命中反应。
-/// 两侧只选择各自的友敌集合和随机侧位；无世界路径也调用同一规则，不维护第二套结算。
+/// 玩家与怪物出手 System 共用的规则基类：承载技能起手决策、技能施放结算、普攻落账与命中触发器派发。
+/// 双方阵营只通过派发上下文选择各自的友敌集合与确定性随机侧位，全仓共享唯一 ECS 结算管线。
 /// </summary>
 public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
 {
@@ -45,6 +45,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         return (useB ? SymmetricSideBOffset : SymmetricSideAOffset) + (ulong)sideIndex;
     }
 
+    /// <summary>单名单位下一动作的只读决策方案（用于单体即时提交与对称双侧两阶段并行提交）。</summary>
     internal readonly record struct ActionDecisionPlan(
         CombatantState Unit,
         int SkillIndex,
@@ -53,10 +54,23 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         double NextAttackAtSeconds,
         double CooldownUntil);
 
-    /// <summary>开战即决策各单位的首次出手动作：可放技能直接进入吟唱，否则按普攻周期蓄势。
-    /// 已恢复吟唱中的单位（PendingSkillIndex ≥ 0）跳过决策，保留跨战延续的施放。
-    /// 对称模式下双侧单位基于同一冻结入场快照并行求值后统一提交预扣，消除视野先后偏差。</summary>
+    /// <summary>
+    /// 开战即决策各单位的首次出手动作：先结算第 0 秒入场特质，再为尚未处于吟唱中的存活单位安排首次动作。
+    /// 若遭遇尚未挂接外部 ECS 宿主，自动在隔离 ECS 宿主内完成入场反应与起手技能 Tag 派发。
+    /// </summary>
     internal static void DecideInitialActions(CombatEncounterState encounter)
+    {
+        if (encounter.TriggerSink is null)
+        {
+            if (encounter.HasAnyAttachedEntity)
+                throw new InvalidOperationException("已挂接战斗缺少开战初始化派发宿主。");
+            CombatEventAdvanceSystem.RunInIsolatedHost(encounter, _ => DecideInitialActionsCore(encounter));
+            return;
+        }
+        DecideInitialActionsCore(encounter);
+    }
+
+    private static void DecideInitialActionsCore(CombatEncounterState encounter)
     {
         CombatTraitReactions.ApplyBattleStartReactions(encounter);
         DecideInitialActionsAfterReactions(encounter);
@@ -327,6 +341,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         plan.Unit.NextAttackAtSeconds = plan.NextAttackAtSeconds;
     }
 
+    /// <summary>落账一次技能起手决策：预扣灵力与气血代价、写入待施放槽位、下一次出手时刻及技能冷却。</summary>
     internal static void ApplySkillStart(in ActionDecisionPlan plan)
     {
         var unit = plan.Unit;
@@ -386,20 +401,27 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         var levelGrowth = CombatGrowthCurve.AbilityLevelGrowth(slot.Level);
         if (encounter.TriggerSink is { } sink)
         {
-            foreach (var buffSpec in buffSpecs)
-            {
-                var reaction = new CombatChannelingAttacked(encounter, attacker, target, buffSpec, at, levelGrowth, abilityId);
-                sink.ChannelingAttacked(in reaction);
-            }
+            DispatchChannelingAttacked(sink, encounter, attacker, target, buffSpecs, at, levelGrowth, abilityId);
             return;
         }
-        if (target.EntityId != -1 || encounter.Player.EntityId != -1)
+        if (target.EntityId != -1 || encounter.HasAnyAttachedEntity)
             throw new InvalidOperationException("已挂接战斗缺少吟唱受袭派发器。");
-        foreach (var buffSpec in buffSpecs)
-            GrantBuff(buffSpec, target, target, at, levelGrowth, abilityId, encounter);
+        CombatEventAdvanceSystem.RunInIsolatedHost(encounter, _ =>
+            DispatchChannelingAttacked(encounter.TriggerSink!, encounter, attacker, target, buffSpecs, at, levelGrowth, abilityId));
     }
 
-    /// <summary>实体消费与无实体 fixture 共用 Buff 复用规则；对称波仍由 GrantBuff 延迟写回。</summary>
+    private static void DispatchChannelingAttacked(ICombatTriggerSink sink, CombatEncounterState encounter,
+        CombatantState attacker, CombatantState target, IReadOnlyList<JsonElement> buffSpecs,
+        double at, double levelGrowth, string abilityId)
+    {
+        foreach (var buffSpec in buffSpecs)
+        {
+            var reaction = new CombatChannelingAttacked(encounter, attacker, target, buffSpec, at, levelGrowth, abilityId);
+            sink.ChannelingAttacked(in reaction);
+        }
+    }
+
+    /// <summary>消费吟唱受袭反应并向目标授予对应增益；由 <see cref="CombatChannelingAttackedSystem"/> 调用，对称波次下经 <see cref="GrantBuff"/> 延后写回。</summary>
     internal static void ApplyChannelingAttacked(in CombatChannelingAttacked reaction)
         => GrantBuff(reaction.BuffSpec, reaction.Target, reaction.Target, reaction.AtSeconds,
             reaction.LevelGrowth, reaction.AbilityId, reaction.Encounter);
@@ -468,14 +490,14 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         }
     }
 
+    /// <summary>按技能目标范围结算治疗输出（支持自身、全体存活友方或当前血量比例最低的存活友方）。</summary>
     internal static void ApplySkillHeal(ref CombatSkillCast work)
     {
         var (encounter, caster, allies, targetType, spell, id, wave, healOutput) =
             (work.Encounter, work.Caster, work.Allies, work.TargetType, work.Spell, work.Id, work.Wave, work.HealOutput);
         ref var events = ref work.Events;
         // 治疗目标范围按 targetType 解析；治疗增益（healingBonusRatio）对一切施放单位通用。
-        // 免分配展开：self 单目标 / allAllies 顺序遍历存活友方 / 缺省取血量比例最低的存活友方
-        // （原 OrderBy+Take(1) 的稳定首元素语义，平局保留列表先见者）。
+        // 免分配展开：self 单目标 / allAllies 顺序遍历存活友方 / 缺省稳定选取血量比例最低的存活友方（平局保留先见者）。
         var output = healOutput * PercentValue.Multiplier(caster.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear);
         // 局部函数不能捕获外层 ref 参数：events 以 ref 形参传递，语义与原先一致。
         void ApplyHeal(CombatantState ally, ref List<CombatEvent>? ev)
@@ -530,6 +552,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         }
     }
 
+    /// <summary>结算零伤害支援技能（护盾赋予及面向自身、最低血友方或全队的战内增益 Buff）。</summary>
     internal static void ApplySkillSupport(ref CombatSkillCast work)
     {
         var (encounter, caster, allies, targetType, spell, id, wave, ability, levelGrowth, skillBonusMult) =
@@ -578,6 +601,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         });
     }
 
+    /// <summary>结算进攻型技能（含护盾消耗增威、移形切态、单体多段/击杀连锁/群体打击、附加燃烧与自增益）。</summary>
     internal static void ApplySkillStrike(ref CombatSkillCast work)
     {
         var (encounter, caster, allies, opponents, target, targetType, spell, id, wave, ability, levelGrowth, skillBonusMult) =
@@ -867,6 +891,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             : baseStacks;
     }
 
+    /// <summary>将攻击方与受击方命中触发器入队，并立即经当前遭遇的 ECS 触发器派发器同步消费。</summary>
     private static void EmitHitTriggers(CombatEncounterState encounter, CombatHitContext context,
         List<CombatEvent> events, int mainEventIndex)
     {
@@ -875,13 +900,8 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             context.Attacker.EntityId, context.Attacker, context, events, mainEventIndex));
         pending.Add(new PendingCombatTrigger(CombatTriggerKind.OnHit,
             context.Target.EntityId, context.Target, context, events, mainEventIndex));
-        if (encounter.TriggerSink is { } sink)
-        {
-            sink.Drain(encounter);
-            return;
-        }
-        if (context.Attacker.EntityId != -1 || context.Target.EntityId != -1)
-            throw new InvalidOperationException("已挂接战斗缺少命中派发器。");
-        InlineCombatTriggerSink.Instance.Drain(encounter);
+        var sink = encounter.TriggerSink
+            ?? throw new InvalidOperationException("战斗遭遇缺少 ECS 命中触发派发器。");
+        sink.Drain(encounter);
     }
 }

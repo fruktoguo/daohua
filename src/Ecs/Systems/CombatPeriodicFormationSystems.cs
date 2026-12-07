@@ -5,13 +5,17 @@ using YuoCore.Ecs;
 
 namespace DaoHua.Ecs.Systems;
 
+/// <summary>庚金阵 5 秒单体飞剑周期打击相位。</summary>
 internal interface ICombatGengjinTickPhase : ISystemTag;
+/// <summary>焚天阵 5 秒全体火焰周期打击相位。</summary>
 internal interface ICombatFentianTickPhase : ISystemTag;
+/// <summary>镇岳阵 5 秒周期自盾相位。</summary>
 internal interface ICombatZhenyueShieldTickPhase : ISystemTag;
 
-/// <summary>同刻按原种子侧序收集施放者；对称多施放保留同一波，不在途中裁决胜负。</summary>
+/// <summary>5 秒周期阵法调度器：按种子奇偶决定阵营先后序收集施放者；对称斗法多施放者并入同刻波次，不在途中裁决胜负。</summary>
 internal static class CombatPeriodicFormations
 {
+    /// <summary>在 5 秒网格点执行全场存活阵法持有者的周期打击与授盾。</summary>
     internal static void Advance(CombatEncounterComponent? host, CombatPhaseContext context, ICombatPhaseDispatcher dispatcher)
     {
         var encounter = context.Encounter;
@@ -160,7 +164,7 @@ internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatG
     }
 }
 
-/// <summary>焚天在原阵容次序内逐个给敌方结算，并为本次群攻记一条周期动作。</summary>
+/// <summary>焚天阵按敌方阵容顺序逐个结算火行法术群攻，并合并记录为单条周期动作。</summary>
 internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatFentianTickPhase
 {
     protected override void Consume(CombatPhaseContext context) => Apply(context);

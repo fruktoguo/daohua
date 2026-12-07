@@ -16,37 +16,37 @@ public static class DeterministicCombatEngine
     /// <summary>单次推进最多产出的战斗事件上限，防止攻速异常引发死循环</summary>
     public const int MaxEventsPerAdvance = Systems.CombatEventAdvanceSystem.MaxEventsPerAdvance;
 
-    /// <summary>无世界调用复用 ECS 遭遇创建与动作决策。</summary>
+    /// <summary>初始化 1v1 基础属性战斗遭遇并完成双方开场动作决策。</summary>
     public static CombatEncounterState Start(string encounterId, long seed, CombatantStats player, CombatantStats enemy,
         double playerRespawnSeconds = 0)
         => Systems.CombatEventAdvanceSystem.Start(encounterId, seed, player, enemy, playerRespawnSeconds);
 
-    /// <summary>无世界调用复用 ECS 遭遇创建与动作决策。</summary>
+    /// <summary>初始化单玩家对阵多敌方模板的战斗遭遇并完成开场动作决策。</summary>
     public static CombatEncounterState Start(string encounterId, long seed, CombatantStats player,
         IReadOnlyList<CombatantTemplate> enemies, double playerRespawnSeconds = 0)
         => Systems.CombatEventAdvanceSystem.Start(encounterId, seed, player, enemies, playerRespawnSeconds);
 
-    /// <summary>无世界调用复用 ECS 遭遇创建与动作决策。</summary>
+    /// <summary>初始化含技能模板的单玩家对阵多敌方战斗遭遇并完成开场动作决策。</summary>
     public static CombatEncounterState Start(string encounterId, long seed, CombatantTemplate player,
         IReadOnlyList<CombatantTemplate> enemies, double playerRespawnSeconds = 0)
         => Systems.CombatEventAdvanceSystem.Start(encounterId, seed, player, enemies, playerRespawnSeconds);
 
-    /// <summary>无世界调用复用 ECS 遭遇创建与动作决策（包含多友方盟友）。</summary>
+    /// <summary>初始化包含多友方盟友的组队战斗遭遇并完成全员开场动作决策。</summary>
     public static CombatEncounterState StartAllied(string encounterId, long seed,
         IReadOnlyList<CombatantTemplate> allies, int selfIndex,
         IReadOnlyList<CombatantTemplate> enemies, double playerRespawnSeconds = 0)
         => Systems.CombatEventAdvanceSystem.StartAllied(encounterId, seed, allies, selfIndex, enemies, playerRespawnSeconds);
 
-    /// <summary>无世界调用复用 ECS 自然边界查询。</summary>
+    /// <summary>查询遭遇在 targetSeconds 内的下一个自然战斗边界（秒）。</summary>
     public static double NextBoundarySeconds(CombatEncounterState encounter, double targetSeconds)
         => Systems.CombatEventAdvanceSystem.NextBoundarySeconds(encounter, targetSeconds);
 
-    /// <summary>无世界调用复用 ECS 单边界规则。</summary>
+    /// <summary>推进单个自然战斗边界并返回本边界产出的事件与结果。</summary>
     public static CombatAdvanceResult AdvanceOneBoundary(CombatEncounterState encounter, double targetSeconds,
         ICombatPhaseDispatcher? dispatcher = null, CombatEncounterComponent? host = null)
         => Systems.CombatEventAdvanceSystem.AdvanceOneBoundary(encounter, targetSeconds, dispatcher, host);
 
-    /// <summary>无世界调用复用 ECS 批量自然边界规则。</summary>
+    /// <summary>沿自然边界连续推进战斗直至到达 targetSeconds 或战斗结束。</summary>
     public static CombatAdvanceResult AdvanceTo(CombatEncounterState encounter, double targetSeconds,
         ICombatPhaseDispatcher? dispatcher = null, CombatEncounterComponent? host = null)
         => Systems.CombatEventAdvanceSystem.AdvanceTo(encounter, targetSeconds, dispatcher, host);
@@ -69,10 +69,9 @@ public static class DeterministicCombatEngine
     public static IReadOnlyList<CombatantState> SelectEnemyTargets(CombatEncounterState encounter, ulong side, int maxTargets, double attackerCount, ulong channel)
         => SelectTargets(encounter.Enemies, maxTargets, encounter.Seed, side, attackerCount, channel);
 
-    /// <summary>按有效威胁权重从任意存活目标列表抽取单个目标；全零威胁退化为等概率。</summary>
+    /// <summary>按有效威胁权重从任意存活目标列表抽取单个目标；全零威胁或忽略威胁时退化为等概率。</summary>
     /// <remarks>
-    /// 免分配版：不物化存活列表，直接在 opponents 上按出现顺序扫描。
-    /// 轮盘推进顺序、全零威胁均匀索引的候选序与原 Where().ToArray() 快照位级一致。
+    /// 免分配原地扫描：不物化存活列表，按 opponents 出现顺序执行轮盘抽样与均匀索引定位。
     /// </remarks>
     internal static CombatantState? SelectTarget(IReadOnlyList<CombatantState> opponents, long seed,
         ulong side, double count, ulong channel, bool ignoreThreat = false)
@@ -103,14 +102,13 @@ public static class DeterministicCombatEngine
             if (ticket < unit.EffectiveThreat) return unit;
             ticket -= unit.EffectiveThreat;
         }
-        // 兜底返回最后一个存活单位（原 alive[^1]）：浮点累减使 ticket 始终非负时可达。
+        // 兜底返回最后一个存活单位：浮点累减误差使 ticket 始终非负时可达。
         return last;
     }
 
     /// <summary>不可重复命中的多目标抽取：动态缩减概率池（Sequential Elimination）。</summary>
     /// <remarks>
-    /// 免分配版：候选池不物化，每轮在 opponents 上跳过已命中单位（引用比较，与 List.Remove 等价）。
-    /// 每轮 Roll 的 channel + result.Count 递增、轮盘顺序、全零威胁均匀索引与原版逐位一致。
+    /// 免分配原地扫描：每轮跳过已命中单位（引用比较），随机通道按 channel + result.Count 递增以隔离各次抽样流。
     /// </remarks>
     internal static IReadOnlyList<CombatantState> SelectTargets(IReadOnlyList<CombatantState> opponents, int maxTargets,
         long seed, ulong side, double count, ulong channel, bool ignoreThreatOnPrimary = false)
@@ -154,8 +152,7 @@ public static class DeterministicCombatEngine
         return result;
     }
 
-    /// <summary>血量比例最低的存活友方；与原 Where+OrderBy+Take(1) 一致：按出现顺序严格较小者胜出，
-    /// 平局保留先见者，NaN 参与比较走 double.CompareTo 语义（与原排序键比较器一致）。</summary>
+    /// <summary>返回血量比例最低的存活友方：按出现顺序严格较小者胜出，平局保留先见者，NaN 走 double.CompareTo 语义。</summary>
     internal static CombatantState? LowestHitpointsRatioAlly(IReadOnlyList<CombatantState> allies)
     {
         CombatantState? best = null;
@@ -170,7 +167,7 @@ public static class DeterministicCombatEngine
         return best;
     }
 
-    /// <summary>是否存在存活单位：与原 Any(IsAlive) 同序短路；CombatEncounterState.Restore 也复用。</summary>
+    /// <summary>判断单位列表中是否存在存活单位（无分配短路扫描）。</summary>
     internal static bool AnyAlive(IReadOnlyList<CombatantState> units)
     {
         for (var i = 0; i < units.Count; i++)
@@ -211,7 +208,7 @@ public static class DeterministicCombatEngine
 
     /// <summary>
     /// 第一层大类抗性重击阻尼平方减伤（总纲 §7.7.1，A1 k=4）：
-    /// 常规段 D≤0.25R 与原平方公式逐位一致，高额段 R_eff=2√(D×R)。
+    /// 常规段 D ≤ 0.25R 走基础平方减伤，高额段以 R_eff = 2√(D×R) 阻尼抑制极端数值穿透。
     /// </summary>
     internal static double ApplyCategoryResistance(double rawDamage, double resistance, double resistanceScale)
     {
@@ -562,18 +559,23 @@ public static class DeterministicCombatEngine
         return (accuracy * Math.Max(0.5, 1 - (s - 1) / 16), evasion * Math.Min(2, 1 + (s - 1) / 8));
     }
 
+    /// <summary>从技能 JSON 节点读取字符串字段；缺失或非字符串返回 null。</summary>
     internal static string? AbilityText(JsonElement value, string key)
         => value.TryGetProperty(key, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() : null;
 
+    /// <summary>从技能 JSON 节点读取数值字段；缺失或非数字返回 0。</summary>
     internal static double AbilityNumber(JsonElement value, string key)
         => value.TryGetProperty(key, out var property) && property.TryGetDouble(out var number) ? number : 0;
 
+    /// <summary>从技能 JSON 节点读取布尔真值标记；仅显式 true 返回 true。</summary>
     internal static bool AbilityFlag(JsonElement value, string key)
         => value.TryGetProperty(key, out var property) && property.ValueKind == JsonValueKind.True;
 
+    /// <summary>解析技能五行属性，缺省或非法文本回退为 <see cref="CombatElement.None"/>。</summary>
     internal static CombatElement AbilityElement(JsonElement ability)
         => Enum.TryParse<CombatElement>(AbilityText(ability, "element") ?? "none", true, out var element) ? element : CombatElement.None;
 
+    /// <summary>按确定性种子、阵营侧位、行动计数与通道号生成 [0, 1) 伪随机数。</summary>
     internal static double Roll(long seed, ulong side, double attackCount, ulong channel)
         => DeterministicRoll.Next(seed, side, attackCount, channel);
 

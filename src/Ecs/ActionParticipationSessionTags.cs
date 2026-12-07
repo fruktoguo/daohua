@@ -43,6 +43,7 @@ internal readonly record struct ParticipationSettlement(DateTimeOffset From, Dat
 /// <summary>消费一段组队准备，包括时间推进、秘境开场体力与装配共享战斗。</summary>
 public sealed class ParticipationPreparationSystem : YuoSystem<ParticipationSessionComponent>, IPrepareParticipationBattle
 {
+    /// <summary>推进本次准备窗口并把剩余未消耗时长写回会话组件。</summary>
     public override void Run(ParticipationSessionComponent session)
     {
         var step = session.Preparation!.Value;
@@ -50,9 +51,10 @@ public sealed class ParticipationPreparationSystem : YuoSystem<ParticipationSess
     }
 }
 
-/// <summary>在原事实唤醒点重检消耗品，工作钱包仍由本会话统一持有。</summary>
+/// <summary>在战斗事实增量落地后的唤醒点重检消耗品，工作钱包仍由本会话统一持有。</summary>
 public sealed class ParticipationConsumableSystem : YuoSystem<ParticipationSessionComponent>, IEvaluateParticipationConsumables
 {
+    /// <summary>按本次唤醒时刻与事实增量重检全队消耗品槽，并记录实际触发次数。</summary>
     public override void Run(ParticipationSessionComponent session)
     {
         var wake = session.Consumption!.Value;
@@ -63,6 +65,7 @@ public sealed class ParticipationConsumableSystem : YuoSystem<ParticipationSessi
 /// <summary>生成成员收益与检查点，成员镜像不重新推演战斗。</summary>
 public sealed class ParticipationSettlementSystem : YuoSystem<ParticipationSessionComponent>, ISettleParticipationBattle
 {
+    /// <summary>按成员顺序分发共享战斗结果、计算收益并写回剩余推进时长。</summary>
     public override void Run(ParticipationSessionComponent session)
         => session.SettlementRemaining = session.Tags.Engine.CompleteBattleAdvance(session.Settlement!.Value);
 }
@@ -70,6 +73,7 @@ public sealed class ParticipationSettlementSystem : YuoSystem<ParticipationSessi
 /// <summary>处理真实退款和倒地恢复后，才允许生成组队最终投影。</summary>
 public sealed class ParticipationFinishSystem : YuoSystem<ParticipationSessionComponent>, IFinishParticipationSession
 {
+    /// <summary>执行组队终局收尾并写入消费完成回执。</summary>
     public override void Run(ParticipationSessionComponent session)
     {
         session.Tags.Engine.FinishCore(session.EndingAt!.Value);
@@ -96,6 +100,9 @@ internal sealed class ParticipationSessionTags : IDisposable
 
     internal ActionParticipationSessionEngine Engine { get; }
 
+    /// <summary>
+    /// 将共享战斗状态绑定到工作实体并创建友方与敌方单位实体；同一战斗实例重复绑定时直接复用。
+    /// </summary>
     internal CombatEncounterComponent Bind(CombatEncounterState battle)
     {
         if (ReferenceEquals(_battle, battle)) return _combatHost!;
@@ -119,6 +126,7 @@ internal sealed class ParticipationSessionTags : IDisposable
         return host;
     }
 
+    /// <summary>为单个战斗单位创建临时 ECS 实体并挂载战斗触发器表面。</summary>
     private long AttachUnit(CombatantState unit, bool isAlly)
     {
         var entity = new YuoEntity(_world);
@@ -132,6 +140,7 @@ internal sealed class ParticipationSessionTags : IDisposable
 
     internal YuoEntity Entity => _host.Entity;
 
+    /// <summary>绑定共享战斗并同步派发开场初始特质。</summary>
     internal void BeginBattle(CombatEncounterState battle, DateTimeOffset entryAt)
     {
         var host = Bind(battle);
@@ -139,15 +148,19 @@ internal sealed class ParticipationSessionTags : IDisposable
         CombatInitialTraitDispatch.StartPve(host);
     }
 
+    /// <summary>同步派发组队准备相位并返回剩余未消耗时长（秒）。</summary>
     internal double Prepare(ParticipationPreparation request)
         => Dispatch<IPrepareParticipationBattle, ParticipationPreparation, double>(request, ref _host.Preparation, ref _host.PreparationRemaining);
 
+    /// <summary>同步派发消耗品复核相位并返回本轮触发次数。</summary>
     internal int Consume(ParticipationConsumption request)
         => Dispatch<IEvaluateParticipationConsumables, ParticipationConsumption, int>(request, ref _host.Consumption, ref _host.ConsumptionCount);
 
+    /// <summary>同步派发战斗结算相位并返回剩余推进时长（秒）。</summary>
     internal double Settle(ParticipationSettlement request)
         => Dispatch<ISettleParticipationBattle, ParticipationSettlement, double>(request, ref _host.Settlement, ref _host.SettlementRemaining);
 
+    /// <summary>同步派发组队终局收尾相位。</summary>
     internal void Finish(DateTimeOffset at)
         => Dispatch<IFinishParticipationSession, DateTimeOffset, bool>(at, ref _host.EndingAt, ref _host.EndConsumed);
 
@@ -167,6 +180,7 @@ internal sealed class ParticipationSessionTags : IDisposable
         }
     }
 
+    /// <summary>拆除共享战斗绑定的全部单位实体与触发器接收器，重置单位实体 ID 防止悬空引用。</summary>
     private void ReleaseBattle()
     {
         if (_battle is null) return;
@@ -174,6 +188,7 @@ internal sealed class ParticipationSessionTags : IDisposable
         for (var i = _units.Count - 1; i >= 0; i--)
         {
             var (entity, unit) = _units[i];
+            // 显式归位实体 ID，避免后续重绑或序列化读到已销毁实体的句柄。
             unit.EntityId = -1;
             entity.Dispose();
         }
@@ -183,6 +198,7 @@ internal sealed class ParticipationSessionTags : IDisposable
         _battle = null;
     }
 
+    /// <summary>释放共享战斗实体并销毁本次组队会话的临时工作实体。</summary>
     public void Dispose()
     {
         ReleaseBattle();

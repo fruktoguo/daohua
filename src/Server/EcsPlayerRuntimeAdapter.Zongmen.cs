@@ -4,6 +4,9 @@ using Server.Clean;
 
 namespace Server;
 
+/// <summary>
+/// 玩家运行时的宗门驻地扩展部分：负责成员进出动态宗门驻地、离宗/解散资格撤销时的时间截断对账与挂靠点建筑投影刷新。
+/// </summary>
 public sealed partial class EcsPlayerRuntimeAdapter
 {
     /// <summary>动态驻地不加入全局路网；入口只接受当前成员从挂靠点进入。</summary>

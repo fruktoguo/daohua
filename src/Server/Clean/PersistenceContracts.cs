@@ -195,6 +195,7 @@ public sealed record MonthlyCardFreeAvatarClaim(Guid PlayerId);
 public sealed class MonthlyCardFreeAvatarUnavailableException(Guid playerId)
     : InvalidOperationException($"玩家 {playerId:D} 无可用的月卡免费解锁形象机会。")
 {
+    /// <summary>无可用免费解锁形象机会的玩家 ID。</summary>
     public Guid PlayerId { get; } = playerId;
 }
 

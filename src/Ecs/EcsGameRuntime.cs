@@ -183,6 +183,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     public void EnqueueAction(Guid playerId, ActionId actionId, double repeatCount = 1, Guid? actionInstanceId = null)
         => GetShard(playerId).EnqueueAction(playerId, actionId, repeatCount, actionInstanceId);
 
+    /// <summary>按完整行动意图向玩家队列追加行动（支持自定义配方/强化等级等扩展参数）。</summary>
     public void EnqueueActionIntent(Guid playerId, ActionIntent intent, Guid? actionInstanceId = null)
         => GetShard(playerId).EnqueueActionIntent(playerId, intent, actionInstanceId);
 
@@ -288,7 +289,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     public bool RemoveAction(Guid playerId, Guid actionInstanceId)
         => GetShard(playerId).RemoveAction(playerId, actionInstanceId);
 
-    /// <summary>命令级玩家变更通道（与原聚合运行时命令语义对齐）；返回本次新增的脏标记差集。</summary>
+    /// <summary>命令级玩家变更通道：在所属分片 Fiber 内执行聚合命令并写回组件分段，返回本次新增的脏标记差集。</summary>
     public IReadOnlySet<PlayerSectionKind> MutatePlayer(Guid playerId, Action<PlayerAggregate> mutate,
         bool destroyEncounters = false)
         => GetShard(playerId).MutatePlayer(playerId, mutate, destroyEncounters);
@@ -298,14 +299,13 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
         Action<PlayerAggregate, TryForfeitDuel> mutate, bool destroyEncounters)
         => GetShard(playerId).MutatePlayerWithDuelForfeitAsync(playerId, mutate, destroyEncounters);
 
-    /// <summary>属性输入修订号：命令/推进后与原值不一致即等价 OOP 的 WireAttributesChanged。</summary>
+    /// <summary>属性输入修订号：面板四元组（成长、世界、Buff、配装）的版本和；命令或推进前后不一致即表明客户端派生属性需刷新。</summary>
     public long AttributeRevision(Guid playerId)
         => GetShard(playerId).AttributeRevision(playerId);
 
     private async ValueTask RunAllShardsAsync(DateTimeOffset target, CancellationToken cancellationToken)
     {
-        // 先保持分片顺序确定；分片间并发属于后续单独基准项，避免把调度变化混入
-        // 本阶段的结果一致性验证。
+        // 分片按固定顺序串行推进，保证多玩家批推进结果的确定性可复现。
         foreach (var shard in _shards)
             await shard.RunOnceAsync(target, cancellationToken).ConfigureAwait(false);
     }

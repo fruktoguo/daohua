@@ -8,12 +8,12 @@ namespace DaoHua.Ecs;
 
 public static partial class SimulationEngine
 {
-    /// <summary>无世界调用复用 ECS 战斗准备规则。</summary>
+    /// <summary>初始化战斗行动的初始远征阶段（首轮搜寻、战报建档与入场准备）。</summary>
     public static void InitializeCombatAction(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog gameData, DateTimeOffset at, ActionMutationBatch mutations)
         => Systems.CombatActionRules.InitializeCombatAction(player, action, definition, gameData, at, mutations);
 
-    /// <summary>无世界调用复用 ECS 战斗准备规则。</summary>
+    /// <summary>推进搜寻或复活准备阶段，并在到点时装配本波战斗状态。</summary>
     public static CombatEntryPreparationStep AdvanceCombatPreparation(IPlayerResourceContext player,
         IPlayerActionState action, ActionDefinition definition, GameDataCatalog gameData, AssetWallet? wallet,
         DateTimeOffset from, DateTimeOffset target, double remainingSeconds, ActionMutationBatch mutations)
@@ -27,7 +27,7 @@ public static partial class SimulationEngine
         => Systems.CombatActionRules.AdvanceCombatPreparationCore(player, action, definition, gameData,
             assetBalances, duel, from, target, ref remainingSeconds, ref deltas, ref events, ref idleSkillChanged);
 
-    /// <summary>无世界调用复用 ECS 战斗收益结算规则。</summary>
+    /// <summary>完成单段战斗推进后的状态回写、持续消耗品折算、掉落与统计结算。</summary>
     public static double CompleteCombatAdvance(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, CombatEncounterDefinition encounter, GameDataCatalog gameData,
         CombatEncounterState battle, CombatAdvanceResult result, DateTimeOffset from, DateTimeOffset target,
@@ -44,7 +44,7 @@ public static partial class SimulationEngine
             battleState, combatResult, from, target, ref remainingSeconds, ref deltas, ref events,
             ref completedActions, ref completedRepeats, assetBalances);
 
-    /// <summary>无世界调用复用 ECS 战斗恢复规则。</summary>
+    /// <summary>根据远征持久化文档重建运行中战斗状态及全员单位快照。</summary>
     public static CombatEncounterState RestoreCombatBattle(IPlayerResourceContext player, IPlayerActionState action,
         CombatEncounterDefinition encounter, GameDataCatalog gameData)
         => Systems.CombatActionRules.RestoreCombatBattle(player, action, encounter, gameData);

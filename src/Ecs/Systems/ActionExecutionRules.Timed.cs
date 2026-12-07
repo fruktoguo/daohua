@@ -19,6 +19,7 @@ internal static partial class ActionExecutionRules
     /// <summary>区间物品产出判定通道：与强化判定（0xE0A1）及战斗随机流完全隔离。</summary>
     private const ulong YieldAmountRollChannel = 0x11A7;
 
+    /// <summary>解析行动携带的配装预设切换候选；若行动未指定预设或已对该实例完成交接则返回 null。</summary>
     internal static PlayerLoadoutPresetApplication? ResolveLoadoutHandoff(IPlayerResourceContext player,
         IPlayerActionState action, GameDataCatalog? gameData, AssetWallet? assets, IReadOnlyDictionary<AssetKey, double>? deltas)
     {
@@ -28,6 +29,7 @@ internal static partial class ActionExecutionRules
             key => (assets?.Get(key) ?? 0d) + (deltas?.GetValueOrDefault(key) ?? 0d));
     }
 
+    /// <summary>提交配装预设交接、立即刷新属性上限，并在部分条目缺失时发出部分应用提示事件。</summary>
     internal static void CommitLoadoutHandoff(IPlayerResourceContext player, IPlayerActionState action,
         PlayerLoadoutPresetApplication? candidate, GameDataCatalog? gameData, DateTimeOffset at, ref SimulationEventTail? events)
     {
@@ -63,6 +65,7 @@ internal static partial class ActionExecutionRules
             action.ProgressSeconds <= SecondQuantizationEpsilon, gameData, assets, at,
             ref mutations.Deltas, ref mutations.EventTail);
 
+    /// <summary>执行计时行动轮前准备核心：补充持续消耗品并乘入修炼灵脉与节点建筑产出倍率。</summary>
     internal static double PrepareTimedActionCore(IPlayerActionContext player, IPlayerActionState action,
         ActionDefinition definition, bool isActionStart, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events)
@@ -88,6 +91,7 @@ internal static partial class ActionExecutionRules
         MarkTimedProgressDirty(player, definition, stepSeconds);
     }
 
+    /// <summary>累进计时行动进度秒数与整秒量化余数，修炼行动同步累进修炼总秒数，返回本次跨过的整秒数。</summary>
     internal static long AdvanceTimedProgress(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, double stepSeconds)
     {
@@ -98,6 +102,7 @@ internal static partial class ActionExecutionRules
         return wholeSeconds;
     }
 
+    /// <summary>按行动大类标记本步进度变更所触及的玩家持久化分段。</summary>
     internal static void MarkTimedProgressDirty(IPlayerResourceContext player, ActionDefinition definition,
         double stepSeconds)
     {
@@ -111,7 +116,7 @@ internal static partial class ActionExecutionRules
             });
     }
 
-    /// <summary>单轮完成结算：保留原物品、材料、用品、统计和队列修改的先后顺序。</summary>
+    /// <summary>单轮完成结算：按物品、材料、持续消耗品、统计与队列变更的固定顺序执行。</summary>
     public static void CompleteTimedAction(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, double multiplier, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, ActionMutationBatch mutations)
@@ -437,6 +442,7 @@ internal static partial class ActionExecutionRules
             target.ToUnixTimeMilliseconds() / 1000d);
     }
 
+    /// <summary>在行动开轮时为匹配栏域的空持续槽自动扣件充能，并累乘所有存续持续消耗品的产出倍率。</summary>
     internal static double PrepareSustainedAutoUse(
         IPlayerActionContext player,
         ActionDefinition definition,
@@ -493,6 +499,7 @@ internal static partial class ActionExecutionRules
         return multiplier;
     }
 
+    /// <summary>单轮完成后按本轮实际耗时扣减所有生效持续消耗品槽的剩余持续时长，归零时发出耗尽事件。</summary>
     internal static void CompleteSustainedAutoUse(
         IPlayerActionContext player,
         ActionDefinition definition,
@@ -546,6 +553,7 @@ internal static partial class ActionExecutionRules
             && HasActiveConsumableEffect(consumable, definition);
     }
 
+    /// <summary>判断持续消耗品是否对指定行动存在有效加成（产出倍率、技艺加速或装备强化成功率）。</summary>
     internal static bool HasActiveConsumableEffect(ConsumableDefinition consumable, ActionDefinition definition)
     {
         if (consumable.GetMultiplier(definition.Kind) > 1d) return true;
@@ -556,6 +564,7 @@ internal static partial class ActionExecutionRules
         return false;
     }
 
+    /// <summary>查询地图节点配置的修炼灵脉倍率，未配置时返回 1。</summary>
     internal static double CultivationMultiplier(GameDataCatalog catalog, string nodeId)
     {
         foreach (var map in catalog.Maps)
@@ -565,6 +574,7 @@ internal static partial class ActionExecutionRules
         return 1;
     }
 
+    /// <summary>将物品产出基础数量按倍率放大并向上取整（至少 1 件）；倍率为 1 时原样返回。</summary>
     internal static double ScaleOutput(double quantity, double multiplier)
     {
         if (multiplier == 1d) return quantity;
@@ -806,6 +816,7 @@ internal static partial class ActionExecutionRules
         player.FinishActionRound(action.Id, definition.ExecutionKind != ActionExecutionKind.Travel, atUnix);
     }
 
+    /// <summary>校验秘法行动（化灵/分解/残卷推演）的目标物品合法性、装备穿戴/强化锁定占用与库存余量。</summary>
     internal static bool CheckSecretArtInputs(
         IPlayerResourceContext player,
         IPlayerActionState action,
@@ -1007,6 +1018,7 @@ internal static partial class ActionExecutionRules
         return sb.ToString();
     }
 
+    /// <summary>秘法行动单轮结算：复核目标可用性并按化灵、分解或残卷推演规则扣除物品、发放产物与技艺/神识经验。</summary>
     private static void CompleteSecretArtRepeat(
         IPlayerResourceContext player,
         IPlayerActionState action,

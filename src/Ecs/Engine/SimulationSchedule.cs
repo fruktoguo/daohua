@@ -209,6 +209,10 @@ public static class SimulationSchedule
         return from.AddSecondsExact(boundedSeconds);
     }
 
+    /// <summary>
+    /// 在无存活内存战斗对象时，从远征快照兜底扫描双方战内 Buff 到期、5 秒回复/阵法、1 秒威压/养剑术以及星陨等周期性效果，
+    /// 将其下次触发时刻纳入可见边界估算，避免后台时钟跨过战内周期结算点。
+    /// </summary>
     private static void ConsiderFallbackCombatEffects(
         IPlayerResourceContext player,
         IPlayerActionState action,

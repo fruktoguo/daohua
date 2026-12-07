@@ -8,110 +8,110 @@ using YuoCore.Ecs;
 namespace DaoHua.Ecs;
 
 /// <summary>
-/// 命中触发 tag：伤害落账后由战斗边界在固定序列点派发。
-/// 攻击方实体上的汲取系与受击方实体上的反伤系各自消费；不进 Update 序列。
+/// 命中触发 Tag：伤害落账后由战斗边界在固定序列点同步派发给参战双方实体。
+/// 攻击方实体上的特质/装备/汲取系与受击方实体上的反伤/嘲讽/阵盘反击系各自按 <c>SystemOrder</c> 顺序消费；不进入帧循环 <c>IUpdate</c>。
 /// </summary>
 public interface IOnHitTrigger : ISystemTag;
 
-/// <summary>业务系统的专属 OnHit 回执位；不包含观察者或非命中工作。</summary>
+/// <summary>
+/// 命中反应业务系统的回执位掩码。
+/// 用于校验当前实体声明开启的全部命中消费者是否在单次 <see cref="IOnHitTrigger"/> 派发中全部完成回执，
+/// 不包含纯观测探针或非命中类系统。
+/// </summary>
 [Flags]
 internal enum CombatHitConsumers : byte
 {
+    /// <summary>无命中消费者。</summary>
     None = 0,
+    /// <summary>特质命中反应（燃魂施加与蓄意释放）。</summary>
     TraitReactionSystem = 1 << 0,
+    /// <summary>气血汲取系统。</summary>
     OnHitLeechSystem = 1 << 1,
+    /// <summary>灵力汲取系统。</summary>
     ManaLeechSystem = 1 << 2,
+    /// <summary>双抗反伤系统。</summary>
     ThornsSystem = 1 << 3,
+    /// <summary>受击涨威胁系统。</summary>
     ThreatOnTakenSystem = 1 << 4,
+    /// <summary>阵盘受击反击系统。</summary>
     FormationReactiveStrikeSystem = 1 << 5,
+    /// <summary>装备命中被动系统（如恶雷）。</summary>
     EquipmentReactionSystem = 1 << 6,
+    /// <summary>攻击方侧可能消费的全部命中反应集合。</summary>
     Attacker = TraitReactionSystem | EquipmentReactionSystem | OnHitLeechSystem | ManaLeechSystem,
+    /// <summary>受击方侧可能消费的全部命中反应集合。</summary>
     Target = ThornsSystem | ThreatOnTakenSystem | FormationReactiveStrikeSystem,
 }
 
-/// <summary>单位触发器的同步负载，派发完毕或异常时恢复外层值。</summary>
+/// <summary>
+/// 战斗单位的触发器同步信箱组件：承载单次同步 Tag 派发的瞬时负载与消费回执。
+/// 每次派发均采用「压栈旧值 → 写入新负载 → <c>RunSystem</c> → 校验回执 → <c>finally</c> 恢复旧值」模式，
+/// 以确保嵌套派发或系统抛错时不会残留脏负载。
+/// </summary>
 public sealed class CombatTriggerInboxComponent : YuoComponent
 {
-    /// <summary>当前待消费的触发器负载；非派发期间为 null。</summary>
+    /// <summary>当前待消费的命中触发器负载；非派发期间恒为 <see langword="null"/>。</summary>
     public PendingCombatTrigger? Trigger { get; set; }
+
+    /// <summary>当前单位实体在最近一次 <see cref="CombatTriggerSurface.Sync"/> 后声明开启的命中反应能力集合。</summary>
     internal CombatHitConsumers HitCapabilities;
+
+    /// <summary>本次命中派发已收到回执的命中反应集合。</summary>
     internal CombatHitConsumers HitCompleted;
+
+    /// <summary>吟唱受袭反应的同步负载；非派发期间为 <see langword="null"/>。</summary>
     internal CombatChannelingAttacked? ChannelingAttacked;
+
+    /// <summary>吟唱受袭反应消费回执标记。</summary>
     internal bool ChannelingAttackedConsumed;
+
+    /// <summary>「坚决」受击叠层反应的同步负载；非派发期间为 <see langword="null"/>。</summary>
     internal (CombatEncounterState Encounter, int Hits)? JianjueDamage;
+
+    /// <summary>「坚决」受击叠层消费回执标记。</summary>
     internal bool JianjueDamageConsumed;
+
+    /// <summary>「蓄意」受击待追加层数的同步负载。</summary>
     internal double XuyiGain;
+
+    /// <summary>「蓄意」受击叠层消费回执标记。</summary>
     internal bool XuyiDamageConsumed;
+
+    /// <summary>「燃魂」燃烧施加反应的同步负载；非派发期间为 <see langword="null"/>。</summary>
     internal CombatRanhunApplication? RanhunApplication;
+
+    /// <summary>「燃魂」燃烧施加消费回执标记。</summary>
     internal bool RanhunConsumed;
 }
 
-/// <summary>命中后按实伤比例回血（气血汲取）标记组件；点数实时读 Stats.Effects。</summary>
+/// <summary>气血汲取能力标记组件：命中后按实伤比例回血；具体点数实时读取 <see cref="CombatantStats.Effects"/>。</summary>
 public readonly struct OnHitLeechComponent : IYuoStructComponent;
 
-/// <summary>命中后按实伤从目标灵力池偷取灵力标记组件。</summary>
+/// <summary>灵力汲取能力标记组件：命中后按实伤从目标灵力池偷取灵力；具体点数实时读取 <see cref="CombatantStats.Effects"/>。</summary>
 public readonly struct ManaLeechComponent : IYuoStructComponent;
 
-/// <summary>受击后按自身有效双抗反弹物理伤害的标记组件。</summary>
+/// <summary>伤害反弹能力标记组件：受击后按自身有效双抗反弹物理伤害；因战内 Buff 可动态赋反伤，此标记在挂接期间常驻。</summary>
 public readonly struct ThornsComponent : IYuoStructComponent;
 
-/// <summary>受击时按攻击方面板原始伤害累积自身威胁标记组件（力微饭否类嘲讽）。</summary>
+/// <summary>受击涨威胁能力标记组件：受击时按攻击方面板原始威力累积自身威胁（如力微饭否类嘲讽）。</summary>
 public readonly struct ThreatOnTakenComponent : IYuoStructComponent;
 
-/// <summary>敌方单位受击后触发己方阵盘反击标记组件。</summary>
+/// <summary>阵盘受击反击能力标记组件：单位受击后驱动己方存活天雷阵、血煞阵及自身镇岳阵的反击判定。</summary>
 public readonly struct FormationReactiveStrikeComponent : IYuoStructComponent;
 
-/// <summary>蓄意与燃魂的命中反应能力标记。</summary>
+/// <summary>特质命中反应能力标记组件：标识单位装备了蓄意或燃魂等命中反应特质。</summary>
 public readonly struct TraitReactionComponent : IYuoStructComponent;
 
-/// <summary>追忆装备命中被动（恶雷）的能力标记。</summary>
+/// <summary>装备命中被动能力标记组件：标识单位装备了恶雷等命中反应装备被动。</summary>
 public readonly struct EquipmentReactionComponent : IYuoStructComponent;
 
 /// <summary>
-/// 内联触发器派发器：无实体宿主（纯领域推进、斗法剧本）使用的等价路径。
-/// 与实体派发共用 CombatTriggerMath，参数直读 Stats.Effects——
-/// 与 attach 时组件快照同源，结算结果逐位一致。
+/// 命中触发器结算收尾工具：在单条命中触发器的全部反应系统消费完毕后，
+/// 将最新灵力与护盾真值回填到主事件，并把反应产生的衍生事件按序追加到主事件之后。
 /// </summary>
-public sealed class InlineCombatTriggerSink : ICombatTriggerSink
-{
-    /// <summary>进程级共享实例（无战斗状态）。</summary>
-    public static InlineCombatTriggerSink Instance { get; } = new();
-
-    static InlineCombatTriggerSink() => InlineCombatTriggerRegistry.EnsureInitialized();
-
-    /// <summary>按入队顺序消费并清空遭遇的待派发触发器（无实体路径）。</summary>
-    public void Drain(CombatEncounterState encounter)
-    {
-        var pending = encounter.PendingTriggers;
-        if (pending.Count == 0) return;
-        for (var i = 0; i < pending.Count; i++) Dispatch(pending[i]);
-        pending.Clear();
-    }
-
-    public void AliveCountsChanged(CombatEncounterState encounter) => encounter.TraitListeners.AliveCountsChanged();
-
-    public void ChannelingAttacked(in CombatChannelingAttacked reaction) => CombatActSystem.ApplyChannelingAttacked(in reaction);
-
-    public void JianjueDamageTaken(CombatEncounterState encounter, CombatantState target, int hits)
-        => CombatEquipmentReactions.ApplyJianjueStacks(encounter, target, hits);
-
-    public void XuyiDamageTaken(CombatEncounterState encounter, CombatantState target, double stacks)
-        => CombatTraitReactions.ApplyXuyiStacks(target, stacks);
-
-    public void RanhunApplied(in CombatRanhunApplication application)
-        => CombatTraitReactions.ApplyRanhunStacks(application.Attacker, application.Target, application.Stacks,
-            application.AtSeconds, application.Encounter);
-
-    private static void Dispatch(PendingCombatTrigger trigger)
-    {
-        InlineCombatTriggerRegistry.Dispatch(trigger);
-        CombatHitEventSettlement.Append(trigger);
-    }
-}
-
-/// <summary>触发器结算收尾：回填主事件双方灵力真值，衍生事件按序并入主事件之后；这里不派发效果。</summary>
 internal static class CombatHitEventSettlement
 {
+    /// <summary>回填主事件资源快照并并入衍生事件列表；本方法只做事件归档，不触发任何业务效果。</summary>
     internal static void Append(PendingCombatTrigger trigger)
     {
         var context = trigger.Context;
@@ -131,13 +131,13 @@ internal static class CombatHitEventSettlement
 }
 
 /// <summary>
-/// 战斗单位触发器面装配：实体标识回填、信箱常驻与 reactive buff 标记组件挂摘。
-/// 标记组件是「该效果开启」的能力标记——参数永远实时读 <see cref="CombatantStats.Effects"/>，
-/// 快照/RefreshStats 后只需重评估挂摘，无参数双写漂移。
+/// 战斗单位触发器面装配工具：负责单位实体 ID 回填、触发器信箱挂载以及能力标记 Struct 组件的同步挂摘。
+/// 标记组件只表示「该反应订阅已激活」，具体数值参数永远实时读取 <see cref="CombatantStats.Effects"/>，
+/// 面板刷新后只需重新调用 <see cref="Sync"/>，避免参数双写漂移。
 /// </summary>
 public static class CombatTriggerSurface
 {
-    /// <summary>首次挂接：回填实体标识并常驻信箱组件，随后按 Effects 同步标记。</summary>
+    /// <summary>首次挂接战斗单位实体：回填 <see cref="CombatantState.EntityId"/>、确保信箱组件存在，并同步全部能力标记。</summary>
     public static void Attach(YuoEntity entity, CombatantState unit)
     {
         unit.EntityId = entity.ID;
@@ -145,17 +145,18 @@ public static class CombatTriggerSurface
         Sync(entity, unit);
     }
 
-    /// <summary>按单位当前面板 Effects 重评估 reactive buff 标记组件的挂摘。</summary>
+    /// <summary>按单位当前面板效果、特质与装备被动重新评估能力标记组件的挂摘，并更新信箱期望回执掩码。</summary>
     public static void Sync(YuoEntity entity, CombatantState unit)
     {
-        // 与能力标记同时提交，只在装配/刷新时计算；派发不再逐击检查能力组件。
+        // 能力掩码与 Struct 组件在同一处原子更新，派发阶段直接按掩码校验，无需逐击查询组件存在性。
         var inbox = entity.GetComponent<CombatTriggerInboxComponent>()!;
         inbox.HitCapabilities = SyncMarker<OnHitLeechComponent>(entity, unit.Stats.Effects.HpDrainPoints > 0,
                 CombatHitConsumers.OnHitLeechSystem)
             | SyncMarker<ManaLeechComponent>(entity, unit.Stats.Effects.MpDrainPoints > 0, CombatHitConsumers.ManaLeechSystem)
-            // 「负岳」等战内 Buff 动态授予反伤；订阅常驻，实际点数读取实时有效面板。
+            // 「负岳」等战内 Buff 可在战中动态授予反伤，故订阅常驻，实际点数由系统读取实时有效面板。
             | SyncMarker<ThornsComponent>(entity, true, CombatHitConsumers.ThornsSystem)
             | SyncMarker<ThreatOnTakenComponent>(entity, unit.Stats.Effects.ThreatOnTakenPoints > 0, CombatHitConsumers.ThreatOnTakenSystem)
+            // 己方阵盘可随时由友军激活或过期，故受击反击订阅常驻，由系统实时检查阵盘 Buff。
             | SyncMarker<FormationReactiveStrikeComponent>(entity, true, CombatHitConsumers.FormationReactiveStrikeSystem)
             | SyncMarker<TraitReactionComponent>(entity,
                 CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.XuyiTraitId)
@@ -178,8 +179,8 @@ public static class CombatTriggerSurface
 }
 
 /// <summary>
-/// 实体触发器派发器：PendingTriggers 逐条按宿主实体 RunSystem&lt;tag&gt; 同步派发，
-/// 消费点固定在命中结算之后、下一边界取数前——UpdateOutcome 永远在触发器之后运行。
+/// 唯一 ECS 战斗触发器派发器：将待派发的命中与反应事件经由所属 <see cref="YuoWorld"/> 以 <c>RunSystem&lt;Tag&gt;</c> 同步派发到对应实体。
+/// 消费点固定在伤害落账之后、下一自然边界取数之前，保证终局裁决永远晚于本击的全部反应系统。
 /// </summary>
 public sealed class EcsCombatTriggerSink : ICombatTriggerSink
 {
@@ -187,14 +188,16 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
     private readonly YuoWorld _world;
     private CombatAliveCountsInboxComponent? _aliveCountsInbox;
 
-    /// <summary>绑定当场遭遇。人数信箱在首个真实变化时安装，允许先挂斗法宿主再定格绑定。</summary>
+    /// <summary>
+    /// 绑定指定遭遇宿主实体。存活人数信箱在首次实际通知时按需挂载，允许宿主实体完成组件装配后再接收事件。
+    /// </summary>
     public EcsCombatTriggerSink(CombatEncounterComponent host)
     {
         _host = host;
         _world = host.Entity.World;
     }
 
-    /// <summary>按入队顺序消费并清空遭遇的待派发触发器（实体路径）。</summary>
+    /// <summary>按入队顺序同步消费并清空遭遇当前累积的全部待派发命中触发器。</summary>
     public void Drain(CombatEncounterState encounter)
     {
         var pending = encounter.PendingTriggers;
@@ -203,6 +206,7 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
         pending.Clear();
     }
 
+    /// <summary>在遭遇宿主实体上派发 <see cref="ICombatAliveCountsChanged"/>，驱动存活人数条件特质刷新。</summary>
     public void AliveCountsChanged(CombatEncounterState encounter)
     {
         RequireHost(encounter);
@@ -223,6 +227,7 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
         }
     }
 
+    /// <summary>在受袭目标单位实体上派发 <see cref="ICombatChannelingAttacked"/>，结算吟唱受袭增益（如天罡断岳）。</summary>
     public void ChannelingAttacked(in CombatChannelingAttacked reaction)
     {
         RequireHost(reaction.Encounter);
@@ -247,6 +252,7 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
         }
     }
 
+    /// <summary>在受击目标单位实体上派发 <see cref="ICombatJianjueDamageTaken"/>，结算「坚决」受击叠层与「参天决意」激活。</summary>
     public void JianjueDamageTaken(CombatEncounterState encounter, CombatantState target, int hits)
     {
         RequireHost(encounter);
@@ -270,6 +276,7 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
         }
     }
 
+    /// <summary>在受击目标单位实体上派发 <see cref="ICombatXuyiDamageTaken"/>，写入已裁决的「蓄意」受击层数。</summary>
     public void XuyiDamageTaken(CombatEncounterState encounter, CombatantState target, double stacks)
     {
         var (entity, inbox) = RequireReactionTarget(encounter, target);
@@ -289,6 +296,7 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
         }
     }
 
+    /// <summary>在承受单位实体上派发 <see cref="ICombatRanhunApplied"/>，完成燃烧层数叠加与刷新。</summary>
     public void RanhunApplied(in CombatRanhunApplication application)
     {
         var (entity, inbox) = RequireReactionTarget(application.Encounter, application.Target);
@@ -315,7 +323,10 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
             ?? throw new InvalidOperationException("战斗反应目标缺少触发器信箱。"));
     }
 
-    // 实体编号只在绑定时的所属 World 中解释；不能依赖默认 World 或调用方的环境状态。
+    /// <summary>
+    /// 解析并校验目标单位在本派发器所属 <see cref="YuoWorld"/> 中绑定的有效实体；
+    /// 实体编号只在绑定时的所属 World 中解释，不依赖全局默认 World。
+    /// </summary>
     internal YuoEntity RequireReactionEntity(CombatEncounterState encounter, CombatantState target)
     {
         RequireHost(encounter);
@@ -325,10 +336,11 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
         return entity;
     }
 
-    /// <summary>已挂战斗在实际伤害位置消费终局，不把补发推迟到下一自然边界。</summary>
+    /// <summary>在当前宿主实体上同步派发终局相位，使符箓清场在伤害落点即时完成胜负裁决。</summary>
     internal void DispatchOutcome(CombatPhaseContext context)
         => EcsCombatPhaseDispatcher.Instance.Dispatch<ICombatOutcomePhase>(_host, context);
 
+    /// <summary>校验当前宿主实体存活且仍指向同一遭遇状态实例。</summary>
     internal CombatEncounterComponent RequireHost(CombatEncounterState encounter)
     {
         if (!ReferenceEquals(_host.State, encounter) || _host.Entity.IsDisposed)
@@ -348,6 +360,7 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
         {
             if (!ReferenceEquals(entity.GetComponent<CombatantComponent>()?.State, trigger.Unit))
                 throw new InvalidOperationException("命中参加实体与当前战斗单位不一致。");
+            // 按当前实体在本次命中的攻守角色，从能力掩码中计算必须回执的消费者集合。
             if (ReferenceEquals(trigger.Unit, trigger.Context.Attacker)) expected |= inbox.HitCapabilities & CombatHitConsumers.Attacker;
             if (ReferenceEquals(trigger.Unit, trigger.Context.Target)) expected |= inbox.HitCapabilities & CombatHitConsumers.Target;
         }

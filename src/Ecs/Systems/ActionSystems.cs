@@ -6,8 +6,10 @@ using YuoCore.Ecs;
 
 namespace DaoHua.Ecs.Systems;
 
+/// <summary>行动 System 共享的世界时钟访问与活跃玩家守门工具。</summary>
 internal static class EcsSystemContext
 {
+    /// <summary>读取实体所属世界的全局时钟组件；未初始化时立即抛错。</summary>
     public static EcsClockComponent Clock(YuoEntity entity)
         => entity.World.WorldMain.GetComponent<EcsClockComponent>()
            ?? throw new InvalidOperationException("ECS world clock is not initialized.");

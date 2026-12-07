@@ -35,9 +35,9 @@ public sealed record SkillSlot(JsonElement Ability, double Level = 1, IReadOnlyL
 
     /// <summary>
     /// 根据技能特性自动推导出厂默认使用条件：
-    /// 1. 治疗技能：友方最低生命百分比 < 75%
+    /// 1. 治疗技能：友方最低生命百分比 &lt; 75%
     /// 2. Buff技能：自身/目标不存在该Buff (层数 == 0)
-    /// 3. 伤害/通用技能：目标当前生命 > 1
+    /// 3. 伤害/通用技能：目标当前生命 &gt; 1
     /// </summary>
     internal static JsonElement[] InferDefaultTriggers(JsonElement ability)
     {
@@ -119,6 +119,9 @@ public static class ConsumableTriggerResolver
     }
 }
 
+/// <summary>单条跨战技能冷却记录，供战斗边界与持久化快照折算使用。</summary>
+/// <param name="AbilityId">功法 ID。</param>
+/// <param name="RemainingSeconds">当前剩余冷却秒数（严格大于 0）。</param>
 public sealed record CombatSkillCooldown(string AbilityId, double RemainingSeconds);
 
 /// <summary>单人波内技能定格；快照只带标识和条件，不复制配表技能定义。</summary>

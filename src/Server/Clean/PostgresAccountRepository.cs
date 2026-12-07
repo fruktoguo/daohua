@@ -650,6 +650,7 @@ public sealed class PostgresAccountRepository(
     private static AccountRegistrationResult FailureRegistration(string code, string message) => new(false, null, null, null, null, code, message);
     private static AccountLoginResult FailureLogin(string code, string message) => new(false, null, null, null, null, code, message);
 
+    /// <summary>按 TapTap OpenID 登录已有账号或自动注册新角色，并统一执行风控信号租约检查与会话签发。</summary>
     public async ValueTask<AccountLoginResult> LoginOrRegisterTapTapAsync(
         string openId,
         string? tapName,
@@ -850,6 +851,7 @@ public sealed class PostgresAccountRepository(
         }
     }
 
+    /// <summary>为尚未绑定 TapTap 的账号原子写入 <paramref name="openId"/>；若账号已绑定或该 OpenID 已被他人占用则返回 false。</summary>
     public async ValueTask<bool> BindTapTapOpenIdAsync(Guid accountId, string openId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(openId)) return false;

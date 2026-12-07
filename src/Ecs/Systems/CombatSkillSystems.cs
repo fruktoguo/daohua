@@ -4,10 +4,15 @@ using YuoCore.Ecs;
 
 namespace DaoHua.Ecs.Systems;
 
+/// <summary>技能起手与资源预扣相位。</summary>
 internal interface ICombatSkillStart : ISystemTag;
+/// <summary>技能威胁增幅与固定威胁结算相位。</summary>
 internal interface ICombatSkillThreat : ISystemTag;
+/// <summary>技能治疗输出结算相位。</summary>
 internal interface ICombatSkillHeal : ISystemTag;
+/// <summary>技能自身与友方增益/护盾辅助相位。</summary>
 internal interface ICombatSkillSupport : ISystemTag;
+/// <summary>技能直接打击与命中附加效果相位。</summary>
 internal interface ICombatSkillStrike : ISystemTag;
 
 /// <summary>施放一刻的固定目标、随机侧位与配表求值；同刻的写入仍由波次控制。</summary>
@@ -43,6 +48,7 @@ internal struct CombatSkillCast(CombatEncounterState encounter, CombatantState c
     internal readonly SimultaneousCombatWave? Wave => Encounter.ActiveWave as SimultaneousCombatWave;
 }
 
+/// <summary>战斗技能同步派发信箱：只在单次起手或施放调用期间借用工作负载，不进入存档。</summary>
 internal sealed class CombatSkillInboxComponent : YuoComponent
 {
     internal CombatSkillCast Cast;
@@ -50,8 +56,10 @@ internal sealed class CombatSkillInboxComponent : YuoComponent
     internal bool Consumed;
 }
 
+/// <summary>战斗技能 Tag 派发门面：已挂接实体的遭遇经 ECS System 消费，纯内存遭遇直接回退至同一规则实现。</summary>
 internal static class CombatSkillTags
 {
+    /// <summary>派发技能起手规划（预扣资源与排定吟唱/出手时刻）。</summary>
     internal static void Start(CombatEncounterState encounter, in CombatActSystem.ActionDecisionPlan plan)
     {
         if (FindOwner(encounter) is not { } owner)
@@ -66,6 +74,7 @@ internal static class CombatSkillTags
         finally { (inbox.Start, inbox.Consumed) = previous; }
     }
 
+    /// <summary>按指定技能结算子相位 Tag（威胁/治疗/辅助/打击）派发施放工作区并回传新产生的事件列表引用。</summary>
     internal static void Cast<TTag>(ref CombatSkillCast work) where TTag : ISystemTag
     {
         if (FindOwner(work.Encounter) is not { } owner)
@@ -103,6 +112,7 @@ internal static class CombatSkillTags
     }
 }
 
+/// <summary>消费技能起手决策与资源预扣。</summary>
 [SystemOrder(100)]
 internal sealed class CombatSkillStartSystem : YuoSystem<CombatSkillInboxComponent>, ICombatSkillStart
 {
@@ -113,6 +123,7 @@ internal sealed class CombatSkillStartSystem : YuoSystem<CombatSkillInboxCompone
     }
 }
 
+/// <summary>消费技能威胁增值与嘲讽点数结算。</summary>
 [SystemOrder(100)]
 internal sealed class CombatSkillThreatSystem : YuoSystem<CombatSkillInboxComponent>, ICombatSkillThreat
 {
@@ -123,6 +134,7 @@ internal sealed class CombatSkillThreatSystem : YuoSystem<CombatSkillInboxCompon
     }
 }
 
+/// <summary>消费技能治疗目标选取与回血结算。</summary>
 [SystemOrder(100)]
 internal sealed class CombatSkillHealSystem : YuoSystem<CombatSkillInboxComponent>, ICombatSkillHeal
 {
@@ -133,6 +145,7 @@ internal sealed class CombatSkillHealSystem : YuoSystem<CombatSkillInboxComponen
     }
 }
 
+/// <summary>消费技能自身与友方增益、护盾等辅助效果。</summary>
 [SystemOrder(100)]
 internal sealed class CombatSkillSupportSystem : YuoSystem<CombatSkillInboxComponent>, ICombatSkillSupport
 {
@@ -143,6 +156,7 @@ internal sealed class CombatSkillSupportSystem : YuoSystem<CombatSkillInboxCompo
     }
 }
 
+/// <summary>消费技能伤害命中、暴击与附加减益打击结算。</summary>
 [SystemOrder(100)]
 internal sealed class CombatSkillStrikeSystem : YuoSystem<CombatSkillInboxComponent>, ICombatSkillStrike
 {

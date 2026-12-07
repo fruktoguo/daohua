@@ -6,7 +6,7 @@ namespace DaoHua.Ecs.Systems;
 
 public sealed partial class CombatEventAdvanceSystem
 {
-    /// <summary>无消耗品斗法与旧连续推进一样累计整段事件，再由剧本按原方式投影。</summary>
+    /// <summary>无消耗品斗法沿自然边界连续推进至目标时刻并累计整段事件，由剧本引擎统一投影。</summary>
     internal static void AdvanceDuelTo(DuelBattleComponent battle, double targetSeconds)
     {
         var encounter = battle.Encounter;
@@ -51,7 +51,7 @@ public sealed partial class CombatEventAdvanceSystem
             battle.DispatchCombatPhase<ICombatBuffTickPhase>();
         }
 
-        // 双侧同刻顺序保持原始 seed 奇偶与各侧成员序；到点资格在 Buff 相位以后统一读取。
+        // 双侧同刻顺序按 seed 奇偶无偏决定先收集侧，同侧保持成员序；到点资格在 Buff 相位以后统一读取。
         var flipTieOrder = (encounter.Seed & 1L) != 0;
         CollectDue(flipTieOrder ? encounter.SideB : encounter.SideA);
         CollectDue(flipTieOrder ? encounter.SideA : encounter.SideB);

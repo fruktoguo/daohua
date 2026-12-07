@@ -60,6 +60,7 @@ internal struct ActionPhaseInbox<TTag, TInput, TResult>
 [SystemOrder(100)]
 public sealed class TimedActionPreparationSystem : YuoSystem<EcsActionExecutionComponent>, IPrepareTimedAction
 {
+    /// <summary>执行计时行动轮前准备并把本次收益倍率写回工作槽。</summary>
     public override void Run(EcsActionExecutionComponent execution)
     {
         var (action, definition) = execution.TimedPreparationWork.Input;
@@ -69,10 +70,11 @@ public sealed class TimedActionPreparationSystem : YuoSystem<EcsActionExecutionC
     }
 }
 
-/// <summary>推进进位与进度，在原位置同步入账持续收益，然后标记进度所触及的分段。</summary>
+/// <summary>推进整秒进位与本轮进度，同步派发持续收益入账，再标记进度触及的分段。</summary>
 [SystemOrder(100)]
 public sealed class TimedActionProgressSystem : YuoSystem<EcsActionExecutionComponent>, IAdvanceTimedAction
 {
+    /// <summary>推进已裁剪的计时片段，若跨过整秒则同步派发持续收益，并标记相关脏分段。</summary>
     public override void Run(EcsActionExecutionComponent execution)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.action.advance");
@@ -85,10 +87,11 @@ public sealed class TimedActionProgressSystem : YuoSystem<EcsActionExecutionComp
     }
 }
 
-/// <summary>按原整秒序列入账持续收益，保留实际到账统计与资源截断。</summary>
+/// <summary>按整秒量化序列入账持续收益，保持实际到账统计与资源截断口径。</summary>
 [SystemOrder(100)]
 public sealed class TimedActionContinuousYieldSystem : YuoSystem<EcsActionExecutionComponent>, IApplyTimedActionYield
 {
+    /// <summary>按本次跨过的整秒数与倍率发放持续型收益。</summary>
     public override void Run(EcsActionExecutionComponent execution)
     {
         var (round, wholeSeconds) = execution.TimedYieldWork.Input;
@@ -98,10 +101,11 @@ public sealed class TimedActionContinuousYieldSystem : YuoSystem<EcsActionExecut
     }
 }
 
-/// <summary>在窗口工作钱包内完成一轮，沿用统计与队列 Tag 的原调用顺序。</summary>
+/// <summary>在窗口工作钱包内结算单轮完成，按固定顺序触发统计与队列变更 Tag。</summary>
 [SystemOrder(100)]
 public sealed class TimedActionRoundCompletionSystem : YuoSystem<EcsActionExecutionComponent>, ICompleteTimedActionRound
 {
+    /// <summary>执行单轮到期的奖励发放、材料扣除、统计记账与重复次数结算。</summary>
     public override void Run(EcsActionExecutionComponent execution)
     {
         var (action, definition) = execution.TimedCompletionWork.Input;
@@ -115,6 +119,7 @@ public sealed class TimedActionRoundCompletionSystem : YuoSystem<EcsActionExecut
 [SystemOrder(100)]
 public sealed class TravelActionPreparationSystem : YuoSystem<EcsActionExecutionComponent>, IPrepareTravelAction
 {
+    /// <summary>校验或补全当前旅行行动的路段规划，并把准备结果写回工作槽。</summary>
     public override void Run(EcsActionExecutionComponent execution)
     {
         var (action, definition) = execution.TravelPreparationWork.Input;
@@ -128,6 +133,7 @@ public sealed class TravelActionPreparationSystem : YuoSystem<EcsActionExecution
 [SystemOrder(100)]
 public sealed class TravelActionProgressSystem : YuoSystem<EcsActionExecutionComponent>, IAdvanceTravelAction
 {
+    /// <summary>推进本窗口允许的旅行路段并更新世界坐标，抵达终点时同刻派发到达结算。</summary>
     public override void Run(EcsActionExecutionComponent execution)
     {
         var round = execution.TravelProgressWork.Input;
@@ -138,7 +144,7 @@ public sealed class TravelActionProgressSystem : YuoSystem<EcsActionExecutionCom
         var arrived = AdvanceTravelProgress(execution.Player, round.Action, travel,
             execution.Catalog, execution.Cursor, execution.WorkingWallet, mutations.Deltas,
             ref remaining, ref idleSkillChanged, ref mutations.EventTail);
-        // 抵达消费者及后续订阅者须共享移动结束时标；预算仍取原窗口裁剪后的剩余量。
+        // 抵达消费者及后续订阅者须共享移动结束时标，推进预算取本窗口裁剪后的剩余时长。
         execution.RemainingSeconds = remaining;
         execution.Cursor = execution.WindowStart.AddSecondsExact(execution.WindowElapsedSeconds - remaining);
         if (arrived)
@@ -152,6 +158,7 @@ public sealed class TravelActionProgressSystem : YuoSystem<EcsActionExecutionCom
 [SystemOrder(100)]
 public sealed class TravelActionArrivalSystem : YuoSystem<EcsActionExecutionComponent>, IArriveTravelAction
 {
+    /// <summary>执行旅行抵达终点后的落位、六维经验发放、出队归档与引导推进。</summary>
     public override void Run(EcsActionExecutionComponent execution)
     {
         var (round, travel, at) = execution.TravelArrivalWork.Input;

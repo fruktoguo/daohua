@@ -113,7 +113,7 @@ public readonly struct PlayerStatsDelta
     }
 }
 
-/// <summary>运行时统计派发边界；无实体聚合直接记账，ECS 命令门面与推进上下文同步派发 tag。</summary>
+/// <summary>运行时统计派发边界：纯领域聚合或测试桩可直接记账，ECS 命令门面与推进上下文通过该边界同步派发至统计系统。</summary>
 public interface IPlayerStatsSink
 {
     /// <summary>把一批已结算增量写入玩家战报账本；时间参数只用于账本归日，不触发任何结算。</summary>

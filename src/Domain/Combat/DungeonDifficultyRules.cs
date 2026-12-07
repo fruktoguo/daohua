@@ -7,8 +7,11 @@ namespace Domain.Combat;
 /// </summary>
 public static class DungeonDifficultyRules
 {
+    /// <summary>追忆副本最低难度档位（0 = 虚境·普通）。</summary>
     public const int MinDifficulty = 0;
+    /// <summary>追忆副本最高难度档位（10 = 现世·帝阶）。</summary>
     public const int MaxDifficulty = 10;
+    /// <summary>追忆副本总难度档位数（虚境 3 档 + 现世 8 阶 = 11）。</summary>
     public const int TierCount = 11;
 
     /// <summary>现世模式的起始难度档位（d >= 3 为现世八阶）。</summary>

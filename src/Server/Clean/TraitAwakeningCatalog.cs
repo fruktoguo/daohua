@@ -8,11 +8,16 @@ namespace Server.Clean;
 /// <summary>由领域注册派生公开特质目录，觉醒请求用同一目录版本核对预览。</summary>
 public static class TraitAwakeningCatalog
 {
+    /// <summary>特质觉醒命令与经济事务类型标识。</summary>
     public const string Command = "trait.awaken";
+    /// <summary>客户端提交的特质目录版本与服务端不一致时的错误码。</summary>
     public const string CatalogChanged = "AWAKENING_CATALOG_CHANGED";
+    /// <summary>觉醒扣费提交结局未知时的错误码（需按原请求幂等查证）。</summary>
     public const string SettlementUnknown = "AWAKENING_SETTLEMENT_UNKNOWN";
+    /// <summary>觉醒提交结局未知时的默认提示文案。</summary>
     public const string SettlementUnknownMessage = "觉醒结果待确认，请查询原请求。";
 
+    /// <summary>基于当前领域特质注册表预构建的只读公开特质目录单例。</summary>
     public static TraitCatalogDto Value { get; } = Create();
 
     /// <summary>消费和只读查询共用同一个玩家级短期幂等键，不写不可变账本。</summary>

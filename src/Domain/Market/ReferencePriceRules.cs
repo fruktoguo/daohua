@@ -9,9 +9,9 @@ namespace Domain.Market;
 /// 核心模型：单笔冲击当量 ΔW = TradeBaseWeight + Q；单笔权重 α = min(MaxSingleTradeWeight, ΔW / (Capacity * GlobalMultiplier))。
 /// </summary>
 /// <param name="TradeBaseWeight">单笔成交基础底数 Q_base（默认 15）：控制交易频次与成交数量的相对权重；当 Q_base=15 时严格满足「3次各10个 = 1次60个」</param>
-/// <param name="GlobalMultiplier">全局容量调速倍率（默认 1.0）：>1.0 更保守慢速收敛，<1.0 更灵敏快速收敛</param>
+/// <param name="GlobalMultiplier">全局容量调速倍率（默认 1.0）：&gt;1.0 更保守慢速收敛，&lt;1.0 更灵敏快速收敛</param>
 /// <param name="MaxSingleTradeWeight">单笔交易最大权重保护 α_max（默认 0.5）：杜绝单笔极端大单瞬时击穿大盘均价</param>
-/// <param name="EnhancedEquipmentCapacity">强化装备（+N，N>0）目标收敛容量（默认 48，Q=1 时 ΔW=16，对应 3 次成交收敛）</param>
+/// <param name="EnhancedEquipmentCapacity">强化装备（+N，N&gt;0）目标收敛容量（默认 48，Q=1 时 ΔW=16，对应 3 次成交收敛）</param>
 /// <param name="EquipmentCapacity">基础白板装备（+0）目标收敛容量（默认 96，Q=1 时 ΔW=16，对应 6 次成交收敛）</param>
 /// <param name="ConsumableCapacity">丹药与消耗品目标收敛容量（默认 240，对应约 12~15 次交易收敛）</param>
 /// <param name="ManualCapacity">功法秘籍与残卷目标收敛容量（默认 240，对应约 15 次交易收敛）</param>
@@ -76,12 +76,17 @@ public sealed record MarketReferencePriceSettings(
 /// </summary>
 public static class ReferencePriceRules
 {
-    /// <summary>品类标识常量</summary>
+    /// <summary>品类标识：强化装备（+1 及以上）。</summary>
     public const string CategoryEnhancedEquipment = "enhancedEquipment";
+    /// <summary>品类标识：基础白板装备（+0）。</summary>
     public const string CategoryEquipment = "equipment";
+    /// <summary>品类标识：丹药与消耗品。</summary>
     public const string CategoryConsumable = "consumable";
+    /// <summary>品类标识：功法秘籍与残卷。</summary>
     public const string CategoryManual = "manual";
+    /// <summary>品类标识：基础与精炼材料。</summary>
     public const string CategoryMaterial = "material";
+    /// <summary>品类标识：未明确分类物品的兜底品类。</summary>
     public const string CategoryDefault = "default";
 
     /// <summary>

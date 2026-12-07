@@ -3,10 +3,9 @@ using Domain.Combat;
 namespace DaoHua.Ecs;
 
 /// <summary>
-/// 战斗触发器效果数学：内联分发与 RunSystem 实体分发两条路径共用同一实现，
-/// 保证无实体宿主（纯领域测试和参考推演）与实体宿主的结算逐位一致。
-/// 参数点数由调用方实时读取 Stats.Effects 传入——实体路径的标记组件只是
-/// 「该效果开启」的能力开关，不携带参数；挂摘由 CombatTriggerSurface.Sync 按 Effects 重评估。
+/// 战斗触发器效果数学：承接各战斗反应 System 的核心数值结算（吸血、吸蓝、反伤、受击涨威胁、阵盘反击）。
+/// 参数点数由调用方实时读取 Stats.Effects 传入——实体上的标记组件作为效果启用开关，
+/// 挂摘由 CombatTriggerSurface.Sync 按当前 Effects 重评估。
 /// </summary>
 public static class CombatTriggerMath
 {
@@ -135,6 +134,10 @@ public static class CombatTriggerMath
             CombatMomentTags.ZhenyueCounterstrike(context);
     }
 
+    /// <summary>
+    /// 结算天雷阵受击反击：1 秒内置冷却、消耗 1% 最大灵力并判定 20% 触发概率，
+    /// 以法攻与阵法增伤造成木行法术伤害并触发燃魂与威胁累积。
+    /// </summary>
     internal static void ApplyTianleiCounterstrike(CombatHitContext context, CombatantState ally)
     {
         var encounter = context.Encounter;
@@ -188,6 +191,10 @@ public static class CombatTriggerMath
         }
     }
 
+    /// <summary>
+    /// 结算血煞阵受击反击：1 秒内置冷却、判定 20% 触发概率，
+    /// 以施放者最大气血 10% 与阵法增伤造成物理伤害，并按实际扣血比例等额吸血。
+    /// </summary>
     internal static void ApplyXueshaCounterstrike(CombatHitContext context, CombatantState ally)
     {
         var encounter = context.Encounter;
@@ -258,6 +265,10 @@ public static class CombatTriggerMath
         }
     }
 
+    /// <summary>
+    /// 结算镇岳阵受击反击：受击方存活且非自伤时按 1 秒内置冷却必触发，
+    /// 以自身有效双抗（60% 护甲 + 40% 法抗）与阵法增伤反击原攻击方土行物理伤害。
+    /// </summary>
     internal static void ApplyZhenyueCounterstrike(CombatHitContext context)
     {
         var encounter = context.Encounter;

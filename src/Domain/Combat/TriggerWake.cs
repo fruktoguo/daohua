@@ -11,6 +11,7 @@ namespace Domain.Combat;
 [Flags]
 public enum UnitChannel : byte
 {
+    /// <summary>无通道翻转。</summary>
     None = 0,
     /// <summary>气血值变化（含受击、治疗、回复）。</summary>
     Hp = 1,
@@ -36,6 +37,7 @@ public enum UnitChannel : byte
 [Flags]
 public enum BattleFact : byte
 {
+    /// <summary>无通道翻转。</summary>
     None = 0,
     /// <summary>PlayerAllies 列表成员变化（波次注入/名单变更）。</summary>
     AllyList = 1,

@@ -1,36 +1,39 @@
+using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using DaoHua.Ecs.Combat;
 using DaoHua.Ecs.Components;
-using Domain.Common;
 using Domain.Combat;
+using Domain.Common;
+using YuoCore.Ecs;
+using YuoCore.Runtime;
 
 namespace DaoHua.Ecs.Systems;
 
 public sealed partial class CombatEventAdvanceSystem
 {
-    /// <summary>单次推进的最大自然边界数，限制异常配表导致的无限循环。</summary>
+    /// <summary>单次推进的最大自然边界数，用于兜底拦截异常配表导致的无限推进循环。</summary>
     public const int MaxEventsPerAdvance = 100_000;
 
-    /// <summary>开启一场玩家对单敌的遭遇战：纯创建后立即决策各单位首次出手。</summary>
+    /// <summary>开启一场玩家对单敌的遭遇战，并在隔离 ECS 宿主内结算入场反应与首次出手决策。</summary>
     public static CombatEncounterState Start(string encounterId, long seed, CombatantStats player, CombatantStats enemy,
         double playerRespawnSeconds = 0)
         => Start(encounterId, seed, new CombatantTemplate(player), [new CombatantTemplate(enemy)], playerRespawnSeconds);
 
-    /// <summary>开启一场多敌方单位的战斗遭遇。</summary>
+    /// <summary>开启一场玩家对多敌的遭遇战，并在隔离 ECS 宿主内结算入场反应与首次出手决策。</summary>
     public static CombatEncounterState Start(string encounterId, long seed, CombatantStats player, IReadOnlyList<CombatantTemplate> enemies,
         double playerRespawnSeconds = 0)
         => Start(encounterId, seed, new CombatantTemplate(player), enemies, playerRespawnSeconds);
 
-    /// <summary>开启一场玩家方携带技能模板的遭遇（斗法剧本双方镜像同构）。</summary>
+    /// <summary>开启一场携带技能模板的遭遇战：构造初始战态后在隔离 ECS 宿主内完成第 0 秒反应与首次起手决策。</summary>
     public static CombatEncounterState Start(string encounterId, long seed, CombatantTemplate player, IReadOnlyList<CombatantTemplate> enemies,
         double playerRespawnSeconds = 0)
     {
         var encounter = CombatEncounterState.Create(encounterId, seed, player, enemies, playerRespawnSeconds);
-        // 开战即决策各单位首次出手：可放技能直接进入吟唱，否则按普攻周期蓄势。
         CombatActSystem.DecideInitialActions(encounter);
         return encounter;
     }
 
-    /// <summary>开启一场包含多友方盟友携带技能模板的遭遇战。</summary>
+    /// <summary>开启一场包含多友方盟友携带技能模板的遭遇战，并在隔离 ECS 宿主内完成入场反应与首次起手决策。</summary>
     public static CombatEncounterState StartAllied(string encounterId, long seed,
         IReadOnlyList<CombatantTemplate> allies, int selfIndex,
         IReadOnlyList<CombatantTemplate> enemies, double playerRespawnSeconds = 0)
@@ -40,7 +43,7 @@ public sealed partial class CombatEventAdvanceSystem
         return encounter;
     }
 
-    /// <summary>已附着的新 PvE 遭遇先结算零秒特质，再执行首次起手；恢复的遭遇只能从自然边界推进。</summary>
+    /// <summary>已附着的新 PvE 遭遇入场流程：先经 ECS 相位结算第 0 秒入场特质，再决策双方首次出手动作。</summary>
     public static void StartPve(CombatEncounterComponent host)
     {
         var state = host.State;
@@ -54,8 +57,7 @@ public sealed partial class CombatEventAdvanceSystem
     }
 
     /// <summary>
-    /// 查询下一确定性战斗边界。返回值不会早于当前战斗时钟，也不会晚于 targetSeconds。
-    /// ECS 宿主可用它把一帧拆成离散边界；现行 OOP 调用仍应使用 <see cref="AdvanceTo"/>。
+    /// 查询下一确定性战斗自然边界时刻。返回值不早于当前战斗时钟，也不晚于 <paramref name="targetSeconds"/>。
     /// </summary>
     public static double NextBoundarySeconds(CombatEncounterState encounter, double targetSeconds)
     {
@@ -74,8 +76,7 @@ public sealed partial class CombatEventAdvanceSystem
     }
 
     /// <summary>
-    /// 下一出手/复活自然边界：存活盟友与存活敌人的出手时刻取最小；全灭倒地窗口内只等待
-    /// 最早的盟友复活截止点（敌方无可打目标不出手），与单人倒地口径逐位一致。
+    /// 下一出手或复活自然边界：存活盟友与存活敌人的出手时刻取最小；我方全灭倒地窗口内仅等待最早的盟友复活时刻。
     /// </summary>
     private static double NaturalNextAttackOrRespawn(CombatEncounterState encounter)
     {
@@ -97,20 +98,99 @@ public sealed partial class CombatEventAdvanceSystem
     }
 
     /// <summary>
-    /// 只推进一个确定性战斗边界：Buff 到期/回复、复活或一个时刻内双方按既有顺序的出手。
-    /// 不复制伤害公式，也不改变随机流；返回结果的事件列表只包含本边界产生的事件。
-    /// 当目标时间早于下一边界时只推进战斗时钟，不产生事件。
+    /// 只推进单个确定性战斗自然边界（Buff 周期/到期、复活或当前时刻内双方按序出手）。
+    /// 若调用方未提供外部 <paramref name="host"/>，自动在隔离 <see cref="YuoFiber"/> 的真实 ECS 世界内挂接实体并执行全量 System Tag，
+    /// 推进结束后自动恢复遭遇解绑状态。
     /// </summary>
     public static CombatAdvanceResult AdvanceOneBoundary(CombatEncounterState encounter, double targetSeconds,
         ICombatPhaseDispatcher? dispatcher = null, CombatEncounterComponent? host = null)
     {
         ArgumentNullException.ThrowIfNull(encounter);
         ValidateTarget(encounter, targetSeconds);
-        dispatcher = ResolvePhaseDispatcher(encounter, dispatcher, host);
         var from = encounter.ElapsedSeconds;
+        if (host is not null)
+        {
+            var resolved = ResolveHostedDispatcher(encounter, dispatcher, host);
+            if (encounter.Outcome != CombatOutcome.Running || from >= targetSeconds)
+                return EmptyResult(encounter, from, targetSeconds);
+            return AdvanceOneBoundaryCore(encounter, targetSeconds, from, resolved, host);
+        }
+
+        ValidateDetachedEncounter(encounter);
         if (encounter.Outcome != CombatOutcome.Running || from >= targetSeconds)
             return EmptyResult(encounter, from, targetSeconds);
 
+        var phaseDispatcher = dispatcher ?? EcsCombatPhaseDispatcher.Instance;
+        return RunInIsolatedHost(encounter,
+            isolatedHost => AdvanceOneBoundaryCore(encounter, targetSeconds, from, phaseDispatcher, isolatedHost));
+    }
+
+    /// <summary>
+    /// 将战斗状态按事件驱动推进至目标时刻：只跨越实际发生的自然边界，不产生等间隔空跳。
+    /// 无外部 <paramref name="host"/> 时自动经隔离 ECS 宿主执行全部相位与触发器 Tag。
+    /// </summary>
+    /// <param name="encounter">遭遇战状态（就地推进）。</param>
+    /// <param name="targetSeconds">目标战斗时钟秒数（不得早于当前已推进时间）。</param>
+    /// <param name="dispatcher">可选相位派发器；缺省使用 <see cref="EcsCombatPhaseDispatcher.Instance"/>。</param>
+    /// <param name="host">可选外部常驻遭遇宿主组件；传入 <see langword="null"/> 时自动启用隔离 ECS 宿主。</param>
+    /// <returns>本段推进的战斗结果：事件列表、终局裁决、序列号以及阵亡/复活时刻。</returns>
+    public static CombatAdvanceResult AdvanceTo(CombatEncounterState encounter, double targetSeconds,
+        ICombatPhaseDispatcher? dispatcher = null, CombatEncounterComponent? host = null)
+        => AdvanceWindow(encounter, targetSeconds, null, dispatcher, host);
+
+    /// <summary>
+    /// 按事件驱动推进一段战斗窗口，并在窗口起点及每个自然边界后驱动可选的边界唤醒窗口（消耗品级联与技能条件刷新）。
+    /// 无外部 <paramref name="host"/> 时自动在隔离 ECS 宿主内运行完整推进循环，退出时零残留还原状态。
+    /// </summary>
+    internal static CombatAdvanceResult AdvanceWindow(CombatEncounterState encounter, double targetSeconds,
+        CombatBoundaryWakeWindow? wake, ICombatPhaseDispatcher? dispatcher = null, CombatEncounterComponent? host = null)
+    {
+        ArgumentNullException.ThrowIfNull(encounter);
+        ValidateTarget(encounter, targetSeconds);
+        var from = encounter.ElapsedSeconds;
+        if (host is not null)
+        {
+            var resolved = ResolveHostedDispatcher(encounter, dispatcher, host);
+            return AdvanceWindowCore(encounter, targetSeconds, from, wake, resolved, host);
+        }
+
+        ValidateDetachedEncounter(encounter);
+        if (encounter.Outcome != CombatOutcome.Running)
+            return EmptyResult(encounter, from, targetSeconds);
+
+        var phaseDispatcher = dispatcher ?? EcsCombatPhaseDispatcher.Instance;
+        return RunInIsolatedHost(encounter,
+            isolatedHost => AdvanceWindowCore(encounter, targetSeconds, from, wake, phaseDispatcher, isolatedHost));
+    }
+
+    /// <summary>
+    /// 在池化隔离 <see cref="YuoFiber"/> 内临时挂接整场遭遇（宿主实体 + 双方全部单位实体 + <see cref="CombatTriggerSurface"/> + <see cref="EcsCombatTriggerSink"/>）
+    /// 并同步执行回调；无论正常返回或抛出异常，均在 <c>finally</c> 中解绑触发器、复位全部单位 <c>EntityId = -1</c> 并强制销毁临时实体。
+    /// </summary>
+    internal static TResult RunInIsolatedHost<TResult>(CombatEncounterState encounter, Func<CombatEncounterComponent, TResult> action)
+    {
+        ValidateDetachedEncounter(encounter);
+        return IsolatedCombatHostPool.RunEncounter(encounter, action);
+    }
+
+    /// <summary>在池化隔离 <see cref="YuoFiber"/> 内临时挂接整场遭遇并同步执行无返回值回调。</summary>
+    internal static void RunInIsolatedHost(CombatEncounterState encounter, Action<CombatEncounterComponent> action)
+    {
+        ValidateDetachedEncounter(encounter);
+        IsolatedCombatHostPool.RunEncounter(encounter, host =>
+        {
+            action(host);
+            return 0;
+        });
+    }
+
+    /// <summary>在池化隔离 <see cref="YuoFiber"/> 内借用单个临时实体执行无遭遇上下文的 ECS Tag（如战外丹药恢复或单点燃烧提交）。</summary>
+    internal static TResult RunOnIsolatedEntity<TResult>(Func<YuoEntity, TResult> action)
+        => IsolatedCombatHostPool.RunEntity(action);
+
+    private static CombatAdvanceResult AdvanceOneBoundaryCore(CombatEncounterState encounter, double targetSeconds, double from,
+        ICombatPhaseDispatcher dispatcher, CombatEncounterComponent host)
+    {
         var context = new CombatPhaseContext { Encounter = encounter };
         AdvanceBoundary(encounter, targetSeconds, dispatcher, host, context);
         return new CombatAdvanceResult(encounter.EncounterId, from, encounter.ElapsedSeconds, encounter.Outcome,
@@ -118,23 +198,9 @@ public sealed partial class CombatEventAdvanceSystem
             context.AllyDeaths, context.AllyRespawns);
     }
 
-    /// <summary>
-    /// 将战斗状态按事件驱动推进至目标时刻：只跨过双方出手时刻，不产生等间隔时间片。
-    /// </summary>
-    /// <param name="encounter">遭遇战状态（就地推进）。</param>
-    /// <param name="targetSeconds">目标战斗时钟秒数（不得早于当前已推进时间）。</param>
-    /// <returns>本段推进的战斗帧：事件明细、终局裁决与序列号。</returns>
-    public static CombatAdvanceResult AdvanceTo(CombatEncounterState encounter, double targetSeconds,
-        ICombatPhaseDispatcher? dispatcher = null, CombatEncounterComponent? host = null)
-        => AdvanceWindow(encounter, targetSeconds, null, dispatcher, host);
-
-    internal static CombatAdvanceResult AdvanceWindow(CombatEncounterState encounter, double targetSeconds,
-        CombatBoundaryWakeWindow? wake, ICombatPhaseDispatcher? dispatcher = null, CombatEncounterComponent? host = null)
+    private static CombatAdvanceResult AdvanceWindowCore(CombatEncounterState encounter, double targetSeconds, double from,
+        CombatBoundaryWakeWindow? wake, ICombatPhaseDispatcher dispatcher, CombatEncounterComponent host)
     {
-        ArgumentNullException.ThrowIfNull(encounter);
-        ValidateTarget(encounter, targetSeconds);
-        var from = encounter.ElapsedSeconds;
-        dispatcher = ResolvePhaseDispatcher(encounter, dispatcher, host);
         var context = new CombatPhaseContext { Encounter = encounter, BoundaryWake = wake };
         if (encounter.Outcome == CombatOutcome.Running)
             DispatchOutcomeAndWake(dispatcher, host, context);
@@ -150,20 +216,22 @@ public sealed partial class CombatEventAdvanceSystem
             context.AllyDeaths, context.AllyRespawns);
     }
 
-    private static ICombatPhaseDispatcher ResolvePhaseDispatcher(CombatEncounterState encounter,
-        ICombatPhaseDispatcher? dispatcher, CombatEncounterComponent? host)
+    private static ICombatPhaseDispatcher ResolveHostedDispatcher(CombatEncounterState encounter,
+        ICombatPhaseDispatcher? dispatcher, CombatEncounterComponent host)
     {
-        if (host is null)
-        {
-            if (encounter.TriggerSink is EcsCombatTriggerSink)
-                throw new InvalidOperationException("已挂接战斗缺少战斗相位宿主。");
-            return dispatcher ?? InlineCombatPhaseDispatcher.Instance;
-        }
         if (!ReferenceEquals(host.State, encounter) || encounter.TriggerSink is not EcsCombatTriggerSink)
             throw new InvalidOperationException("战斗相位宿主与当前遭遇或触发链不一致。");
         if (!encounter.IsSymmetric && !encounter.BattleStartReactionsApplied)
             throw new InvalidOperationException("已挂接的 PvE 遭遇尚未完成入场。");
         return dispatcher ?? EcsCombatPhaseDispatcher.Instance;
+    }
+
+    private static void ValidateDetachedEncounter(CombatEncounterState encounter)
+    {
+        if (encounter.TriggerSink is EcsCombatTriggerSink)
+            throw new InvalidOperationException("已挂接战斗缺少战斗相位宿主。");
+        if (encounter.HasAnyAttachedEntity)
+            throw new InvalidOperationException("已挂接战斗缺少战斗相位宿主与触发链。");
     }
 
     private static void ValidateTarget(CombatEncounterState encounter, double targetSeconds)
@@ -176,7 +244,7 @@ public sealed partial class CombatEventAdvanceSystem
         => new(encounter.EncounterId, from, to, encounter.Outcome, [], encounter.Sequence);
 
     private static bool AdvanceBoundary(CombatEncounterState encounter, double targetSeconds,
-        ICombatPhaseDispatcher dispatcher, CombatEncounterComponent? host, CombatPhaseContext context)
+        ICombatPhaseDispatcher dispatcher, CombatEncounterComponent host, CombatPhaseContext context)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.combat.event");
         var naturalBoundary = GetNaturalBoundarySeconds(encounter, out var effectAt);
@@ -186,8 +254,7 @@ public sealed partial class CombatEventAdvanceSystem
             return false;
         }
 
-        // 与原 AdvanceTo 完全一致：即使浮点差值小于容差，也必须写入边界原值，
-        // 否则 5 秒回复网格在 9.999999999999991 等表示下会重复命中同一边界。
+        // 即使浮点差值小于容差也必须写入边界原值，避免 5 秒回复网格在浮点尾差处重复命中同一边界。
         encounter.ElapsedSeconds = Math.Max(encounter.ElapsedSeconds, naturalBoundary);
 
         if (effectAt <= encounter.ElapsedSeconds + 1e-12)
@@ -196,9 +263,7 @@ public sealed partial class CombatEventAdvanceSystem
             dispatcher.Dispatch<ICombatBuffTickPhase>(host, context);
         }
 
-        // 倒地复活先结算：到点的盟友起身；单人路径等价于 IsPlayerDowned 分支的复活派发。
-        // 门禁未过（复活策略条件不成立）时把截止点推到下次判定时刻，绝不留在过去——
-        // 否则自然边界恒等于同一过期值，AdvanceTo 在一帧内空转到事件上限。
+        // 先结算到点的倒地盟友复活；策略门禁未通过时把复活截止点顺延到下次复检时刻，防止自然边界停留在过去造成空转。
         for (var i = 0; i < encounter.PlayerAllies.Count; i++)
         {
             var ally = encounter.PlayerAllies[i];
@@ -219,7 +284,7 @@ public sealed partial class CombatEventAdvanceSystem
         context.AllyIndex = -1;
         context.Ally = null;
 
-        // 对称模式（PVP 斗法）：双方阵营平等收集本刻所有到点存活单位，单名直接结算，≥2 名进入同刻同时生效波次。
+        // 对称模式（PVP 斗法）：双翼平等收集本刻全部到点存活单位，单名直接结算，多名进入同刻同时生效波次。
         if (encounter.IsSymmetric)
         {
             var dueUnits = new List<CombatantState>(encounter.SideA.Count + encounter.SideB.Count);
@@ -238,7 +303,7 @@ public sealed partial class CombatEventAdvanceSystem
             else if (dueUnits.Count > 1)
                 CombatActSystem.ResolveSymmetricWave(encounter, dueUnits, ref context.Events);
         }
-        // 全灭倒地窗口内全场冻结：存活盟友出手、敌方出手与倒地登记全部跳过（单人口径延续）。
+        // PvE 全灭倒地等待窗口内全场冻结：跳过友敌出手与倒地登记，只等待复活边界。
         else if (!encounter.IsAllAlliesDowned)
         {
             for (var i = 0; i < encounter.PlayerAllies.Count; i++)
@@ -270,7 +335,7 @@ public sealed partial class CombatEventAdvanceSystem
             context.EnemyIndex = -1;
             context.Enemy = null;
 
-            // 倒地登记：本边界阵亡且尚未记账的盟友逐个进入倒地相位（仅原地复活遭遇可达）。
+            // 倒地登记：本边界新阵亡且允许原地复活的盟友逐个进入倒地相位。
             for (var i = 0; i < encounter.PlayerAllies.Count; i++)
             {
                 var ally = encounter.PlayerAllies[i];
@@ -289,7 +354,7 @@ public sealed partial class CombatEventAdvanceSystem
         return true;
     }
 
-    private static void DispatchOutcomeAndWake(ICombatPhaseDispatcher dispatcher, CombatEncounterComponent? host,
+    private static void DispatchOutcomeAndWake(ICombatPhaseDispatcher dispatcher, CombatEncounterComponent host,
         CombatPhaseContext context)
     {
         dispatcher.Dispatch<ICombatOutcomePhase>(host, context);
@@ -307,13 +372,13 @@ public sealed partial class CombatEventAdvanceSystem
         return next;
     }
 
-    /// <summary>最近的战内效果边界：全体单位 Buff 的最早到期时刻；存在回复类通道时叠加 5 秒结算网格、存在每秒通道时叠加 1 秒结算网格。</summary>
+    /// <summary>计算最近的战内效果边界：全体单位 Buff 最早到期时刻，以及按需叠加的 5 秒回复网格与 1 秒周期网格。</summary>
     private static double NextBuffBoundary(CombatEncounterState encounter)
     {
         var next = double.PositiveInfinity;
         var regenPending = false;
         var threatTickPending = false;
-        // 扫描顺序与原 Prepend(player) 一致：先全体盟友（成员序）后敌人；min 求值无平局歧义。
+        // 按友方成员序、敌方下标顺序扫描全部单位；最小值求值无平局歧义。
         for (var i = 0; i < encounter.PlayerAllies.Count; i++)
             ScanBuffUnit(encounter.PlayerAllies[i], encounter.ElapsedSeconds, ref next, ref regenPending, ref threatTickPending);
         for (var i = 0; i < encounter.Enemies.Count; i++)
@@ -331,7 +396,6 @@ public sealed partial class CombatEventAdvanceSystem
         var buffs = unit.Buffs;
         if (buffs.Count > 0)
         {
-            // Buff 通道的网格存在性读聚合标志（值非零判定，与原逐字段口径一致）。
             if (unit.BuffRegenTickPending) regenPending = true;
             if (unit.BuffSecondTickPending) threatTickPending = true;
             for (var i = 0; i < buffs.Count; i++)
@@ -355,4 +419,173 @@ public sealed partial class CombatEventAdvanceSystem
             next = CombatEquipmentRules.XingyunTriggerAtSeconds;
     }
 
+    /// <summary>
+    /// 隔离 ECS 宿主复用池：为无外部持久化世界上下文的战斗推进提供真实 <see cref="YuoFiber"/> 与 <see cref="YuoWorld"/> 执行环境。
+    /// 借用期独占一个隔离 Fiber，支持多线程并发与同线程嵌套重入；每次调用结束强制销毁全部临时实体并校验世界纯净后才归还复用。
+    /// </summary>
+    private static class IsolatedCombatHostPool
+    {
+        private static readonly int MaxPooledFibers = Math.Max(4, Environment.ProcessorCount * 2);
+        private static readonly ConcurrentStack<IsolatedFiberLease> Pool = new();
+        private static int _pooledCount;
+
+        internal static TResult RunEncounter<TResult>(CombatEncounterState encounter, Func<CombatEncounterComponent, TResult> action)
+        {
+            return ExecuteOnIsolatedFiber(fiber =>
+            {
+                var world = fiber.World;
+                var hostEntity = new YuoEntity(world) { EntityName = "isolated:encounter" };
+                var actors = new List<YuoEntity>(encounter.PlayerAllies.Count + encounter.Enemies.Count);
+                try
+                {
+                    var phaseHost = hostEntity.AddComponent<CombatEncounterComponent>();
+                    phaseHost.State = encounter;
+                    phaseHost.EncounterId = encounter.EncounterId;
+                    phaseHost.Seed = encounter.Seed;
+                    AttachSide(world, actors, encounter.PlayerAllies);
+                    AttachSide(world, actors, encounter.Enemies);
+                    encounter.TriggerSink = new EcsCombatTriggerSink(phaseHost);
+                    return action(phaseHost);
+                }
+                finally
+                {
+                    encounter.TriggerSink = null;
+                    encounter.PendingTriggers.Clear();
+                    for (var i = 0; i < actors.Count; i++)
+                    {
+                        var actor = actors[i];
+                        if (actor.GetComponent<CombatantComponent>()?.State is { } unit) unit.EntityId = -1;
+                        if (actor.GetComponent<CombatTriggerInboxComponent>() is { } inbox) inbox.Trigger = null;
+                        YuoWorld.DestroyEntityForce(actor);
+                    }
+                    // 若挂接中途发生异常，兜底确保两翼所有单位的实体编号全部复位。
+                    ResetUnitEntityIds(encounter.PlayerAllies);
+                    ResetUnitEntityIds(encounter.Enemies);
+                    YuoWorld.DestroyEntityForce(hostEntity);
+                }
+            });
+        }
+
+        internal static TResult RunEntity<TResult>(Func<YuoEntity, TResult> action)
+        {
+            return ExecuteOnIsolatedFiber(fiber =>
+            {
+                var entity = new YuoEntity(fiber.World) { EntityName = "isolated:ephemeral" };
+                try
+                {
+                    return action(entity);
+                }
+                finally
+                {
+                    YuoWorld.DestroyEntityForce(entity);
+                }
+            });
+        }
+
+        private static void AttachSide(YuoWorld world, List<YuoEntity> actors, IReadOnlyList<CombatantState> units)
+        {
+            for (var i = 0; i < units.Count; i++)
+            {
+                var unit = units[i];
+                var actor = new YuoEntity(world) { EntityName = $"isolated:{unit.Id}" };
+                actors.Add(actor);
+                var combatant = actor.AddComponent<CombatantComponent>();
+                combatant.State = unit;
+                combatant.IsPlayer = unit.Kind == CombatantKind.Player;
+                CombatTriggerSurface.Attach(actor, unit);
+            }
+        }
+
+        private static void ResetUnitEntityIds(IReadOnlyList<CombatantState> units)
+        {
+            for (var i = 0; i < units.Count; i++)
+                units[i].EntityId = -1;
+        }
+
+        private static TResult ExecuteOnIsolatedFiber<TResult>(Func<YuoFiber, TResult> work)
+        {
+            // 进入进程级 System 异常直抛租约，确保无 EcsWorldShard 存活时业务 System 异常也不被内核静默吞并。
+            EcsWorldShard.EnterCloseSystemTry();
+            IsolatedFiberLease? lease = null;
+            var healthy = false;
+            try
+            {
+                lease = Rent();
+                var result = lease.RunSync(work);
+                healthy = lease.IsClean;
+                return result;
+            }
+            catch
+            {
+                healthy = lease is { IsClean: true };
+                throw;
+            }
+            finally
+            {
+                if (lease is not null) ReturnOrDispose(lease, healthy);
+                EcsWorldShard.ExitCloseSystemTry();
+            }
+        }
+
+        private static IsolatedFiberLease Rent()
+        {
+            if (Pool.TryPop(out var lease))
+            {
+                Interlocked.Decrement(ref _pooledCount);
+                return lease;
+            }
+            return new IsolatedFiberLease();
+        }
+
+        private static void ReturnOrDispose(IsolatedFiberLease lease, bool healthy)
+        {
+            if (healthy && Interlocked.Increment(ref _pooledCount) <= MaxPooledFibers)
+            {
+                Pool.Push(lease);
+                return;
+            }
+            if (healthy) Interlocked.Decrement(ref _pooledCount);
+            lease.Dispose();
+        }
+
+        /// <summary>单个隔离 <see cref="YuoFiber"/> 租约，拥有独立非默认 <see cref="YuoWorld"/>。</summary>
+        private sealed class IsolatedFiberLease : IDisposable
+        {
+            private readonly YuoFiberManager _manager = new();
+            private readonly YuoFiber _fiber;
+            private readonly int _baselineEntityCount;
+
+            internal IsolatedFiberLease()
+            {
+                _fiber = _manager.CreateFiber("combat-isolated", setWorldAsDefault: false);
+                _baselineEntityCount = _fiber.World.Entities.Count;
+            }
+
+            /// <summary>校验该隔离世界未残留任何临时业务实体且邮箱已清空，确保安全复用。</summary>
+            internal bool IsClean => !_fiber.IsDisposed
+                && _fiber.PendingMessageCount == 0
+                && _fiber.World.Entities.Count == _baselineEntityCount;
+
+            internal TResult RunSync<TResult>(Func<YuoFiber, TResult> action)
+            {
+                TResult? result = default;
+                ExceptionDispatchInfo? failure = null;
+                // 通过 PostAsync + DrainMailboxAsync 在隔离 Fiber 所有权下同步执行，无 TaskCompletionSource 分配并精确复原异常堆栈。
+                var post = _fiber.PostAsync(owner =>
+                {
+                    try { result = action(owner); }
+                    catch (Exception ex) { failure = ExceptionDispatchInfo.Capture(ex); }
+                });
+                if (!post.IsCompletedSuccessfully)
+                    post.AsTask().GetAwaiter().GetResult();
+                var drain = _fiber.DrainMailboxAsync();
+                if (!drain.IsCompletedSuccessfully)
+                    drain.AsTask().GetAwaiter().GetResult();
+                failure?.Throw();
+                return result!;
+            }
+
+            public void Dispose() => _manager.Dispose();
+        }
+    }
 }

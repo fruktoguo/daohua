@@ -57,6 +57,7 @@ public sealed class ActionParticipationRuntime(
     /// <inheritdoc />
     public event Func<Guid, string, string, IReadOnlyList<Guid>, ValueTask>? SessionNaturallyEnded;
 
+    /// <inheritdoc />
     public ValueTask CreateAsync(Guid partyId, ActionParticipationSpec spec, CancellationToken cancellationToken = default) =>
         CreateCoreAsync(partyId, spec, null, cancellationToken);
 

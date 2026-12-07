@@ -5,9 +5,13 @@ namespace Protocol.Simulator;
 /// <summary>战斗预演契约的版本常量；格式变化时单调递增，浏览器/服务端按此拒绝失配载荷。</summary>
 public static class SimulatorContractVersions
 {
+    /// <summary>角色战斗档案导出载荷（profile）版本号。</summary>
     public const int Profile = 1;
+    /// <summary>战斗预演环境配置（environment）版本号。</summary>
     public const int Environment = 1;
+    /// <summary>战斗预演执行请求（request）版本号。</summary>
     public const int Request = 1;
+    /// <summary>战斗预演输出结果（result）版本号。</summary>
     public const int Result = 1;
 }
 

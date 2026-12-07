@@ -54,6 +54,7 @@ internal sealed class SimultaneousCombatWave
     private readonly HashSet<CombatantState> _downedRecorded = new(ReferenceEqualityComparer.Instance);
     private readonly int _eventsStartIndex;
 
+    /// <summary>初始化同刻波次缓冲区，并记录波初事件列表起点下标以便波末回填尾帧资源。</summary>
     public SimultaneousCombatWave(int eventsStartIndex)
     {
         _eventsStartIndex = eventsStartIndex;
@@ -339,7 +340,7 @@ internal sealed class SimultaneousCombatWave
         for (var i = 0; i < _buffWrites.Count; i++)
         {
             var write = _buffWrites[i];
-            // 授予只落给结算后仍存活的目标；旧的清除/消耗并无此限制，必须仍按入队顺序执行。
+            // 授予类写操作只落给结算后仍存活的目标；对既有 Buff 的清除与层数消耗无存活限制，必须按入队顺序执行。
             if (!write.Target.IsAlive && write.Kind is CombatBuffWriteKind.AbilityGrant or CombatBuffWriteKind.Burn or CombatBuffWriteKind.Yixing)
                 continue;
             var actualStacks = CombatBuffTags.Commit(encounter, in write);

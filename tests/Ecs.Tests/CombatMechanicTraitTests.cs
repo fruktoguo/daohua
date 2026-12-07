@@ -13,7 +13,7 @@ using YuoCore.Runtime;
 
 namespace Ecs.Tests;
 
-/// <summary>机制特质的结算边界、双路径与恢复确定性回归。</summary>
+/// <summary>机制特质的结算边界、隔离与常驻 ECS 宿主一致性及恢复确定性回归。</summary>
 [Collection("ECS telemetry")]
 public sealed class CombatMechanicTraitTests
 {
@@ -352,15 +352,29 @@ public sealed class CombatMechanicTraitTests
             result.Player.SetBuff(new("buff.xuyi", double.MaxValue, 101, ResetOnWave: true));
             return result;
         }
-        var inline = Create();
+        var isolated = Create();
         var ecs = Create();
-        var expected = CombatEventAdvanceSystem.AdvanceTo(inline, 3);
+        var expected = CombatEventAdvanceSystem.AdvanceTo(isolated, 3);
         var actual = await AdvanceHosted(ecs, 3);
+        Assert.Null(isolated.TriggerSink);
+        Assert.False(isolated.HasAnyAttachedEntity);
         Assert.Contains(expected.Events, e => e.AbilityId == "trait.xuyi");
         Assert.Contains(expected.Events, e => e.AbilityId == "trait.ranhun");
         Assert.Equal(expected.Events, actual.Events);
-        Assert.Equal(JsonSerializer.Serialize(inline.Enemies.Select(CombatEncounterState.Snapshot)), JsonSerializer.Serialize(ecs.Enemies.Select(CombatEncounterState.Snapshot)));
-        Assert.Contains(typeof(InlineTraitReactionHandler), InlineCombatTriggerRegistry.OnHitHandlerTypes);
+        Assert.Equal(JsonSerializer.Serialize(isolated.Enemies.Select(CombatEncounterState.Snapshot)), JsonSerializer.Serialize(ecs.Enemies.Select(CombatEncounterState.Snapshot)));
+        // 校验真实 ECS 命中反应系统：禁用 TraitReactionSystem 后必报消费不全异常，且 CombatTriggerSurface 正确挂接 TraitReactionComponent。
+        EcsWorldShard.EnterCloseSystemTry();
+        try
+        {
+            var disabledError = await Assert.ThrowsAsync<InvalidOperationException>(() => AdvanceHosted(Create(), 3, world =>
+            {
+                var traitSystem = Assert.Single(world.GetAllSystem.OfType<TraitReactionSystem>());
+                Assert.NotEmpty(traitSystem.Entities);
+                traitSystem.Enabled = false;
+            }));
+            Assert.Contains(nameof(TraitReactionSystem), disabledError.Message);
+        }
+        finally { EcsWorldShard.ExitCloseSystemTry(); }
     }
 
     [Fact]
@@ -740,7 +754,7 @@ public sealed class CombatMechanicTraitTests
         Assert.Equal(2, dots.Length);
         Assert.All(dots, d => Assert.Equal(CombatResistanceTestMath.Damage(38, 0), d.Damage, 8));
 
-        // 2. Inline 与 YuoFiberManager ECS World 双路径在「跃迁 + 斩玉(踏云) + 火焰风暴 + 剑与心」复杂战斗下的逐帧一致性
+        // 2. 隔离 ECS 宿主与显式 YuoFiberManager ECS World 在「跃迁 + 斩玉(踏云) + 火焰风暴 + 剑与心」复杂战斗下的逐帧一致性
         CombatEncounterState CreateParityEncounter() => CombatEventAdvanceSystem.Start("yixing-ecs-parity", 19,
             new CombatantTemplate(
                 Stats(hp: 5000, attack: 120, interval: 100) with
@@ -758,15 +772,17 @@ public sealed class CombatMechanicTraitTests
                 ]),
             [new(Stats(hp: 20_000, interval: 2.0)), new(Stats(hp: 20_000, interval: 2.0))]);
 
-        var inline = CreateParityEncounter();
+        var isolated = CreateParityEncounter();
         var ecs = CreateParityEncounter();
-        var expected = CombatEventAdvanceSystem.AdvanceTo(inline, 12.0);
+        var expected = CombatEventAdvanceSystem.AdvanceTo(isolated, 12.0);
         var actual = await AdvanceHosted(ecs, 12.0);
+        Assert.Null(isolated.TriggerSink);
+        Assert.False(isolated.HasAnyAttachedEntity);
         Assert.Equal(expected.Events, actual.Events);
         Assert.Contains(expected.Events, e => e.AbilityId == "ability.zhanyu" && e.AbilityNameOverride == "踏云");
         Assert.Contains(expected.Events, e => e.AbilityId == "ability.huoyan-fengbao");
         Assert.Equal(
-            JsonSerializer.Serialize(inline.Enemies.Select(CombatEncounterState.Snapshot)),
+            JsonSerializer.Serialize(isolated.Enemies.Select(CombatEncounterState.Snapshot)),
             JsonSerializer.Serialize(ecs.Enemies.Select(CombatEncounterState.Snapshot)));
     }
 

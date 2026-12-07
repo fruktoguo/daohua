@@ -6,6 +6,7 @@ internal sealed class PlayerWebSocketMessageReader(int maxMessageBytes) : IDispo
     private const int InitialBufferBytes = 4 * 1024;
     private byte[]? _buffer;
 
+    /// <summary>从 WebSocket 读取一条完整二进制协议帧（自动拼接分片并在超过上限时抛异常）；收到关闭帧返回 null。</summary>
     public async ValueTask<ReadOnlyMemory<byte>?> ReadAsync(WebSocket socket, CancellationToken cancellationToken)
     {
         // 数组池可能给出更大的桶；逻辑上限仍是配置值。保留一个字节区分
@@ -37,6 +38,7 @@ internal sealed class PlayerWebSocketMessageReader(int maxMessageBytes) : IDispo
         }
     }
 
+    /// <summary>将借用的池化接收缓冲区归还至 <see cref="ArrayPool{T}.Shared"/>。</summary>
     public void Dispose()
     {
         if (_buffer is not { } buffer) return;

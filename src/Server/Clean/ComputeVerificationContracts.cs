@@ -32,6 +32,7 @@ public sealed record ComputeVerificationResult(
     long TargetStateVersion,
     DateTimeOffset LastSimulatedAt)
 {
+    /// <summary>构造拒绝写回的验证结果，附带具体拒绝原因。</summary>
     public static ComputeVerificationResult Rejected(string error) =>
         new(false, error, [], [], 0, 0, default);
 }

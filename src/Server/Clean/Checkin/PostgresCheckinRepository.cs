@@ -9,13 +9,16 @@ namespace Server.Clean.Checkin;
 /// <summary>每日签到异常分类。</summary>
 public enum CheckinOperationFailure
 {
+    /// <summary>玩家角色不存在或已被停用。</summary>
     InvalidPlayer = 0,
+    /// <summary>系统机器人账号不允许执行每日签到。</summary>
     BotRestricted = 1
 }
 
 /// <summary>每日签到业务异常（映射为明确的 HTTP 状态码）。</summary>
 public sealed class CheckinOperationException(CheckinOperationFailure failure, string message) : Exception(message)
 {
+    /// <summary>业务失败分类，供端点层映射对应的 HTTP 状态码与错误码。</summary>
     public CheckinOperationFailure Failure { get; } = failure;
 }
 
@@ -41,6 +44,20 @@ public sealed class PostgresCheckinRepository(
         TimeSpan.FromMilliseconds(400)
     ];
 
+    /// <summary>数据库 <c>game.player_daily_checkins</c> 单行映射记录，保存玩家签到连续/周/月滚动统计。</summary>
+    /// <param name="LastClaimDayIndex">最近一次签到的 UTC+8 自然日序号。</param>
+    /// <param name="LastClaimDate">最近一次签到的中国日期键（yyyy-MM-dd）。</param>
+    /// <param name="StreakDays">最近一次签到时的连续签到天数。</param>
+    /// <param name="TotalDays">历史累计签到天数。</param>
+    /// <param name="LastRewardMerit">最近一次签到获得的绑定功德数。</param>
+    /// <param name="WeekStartDayIndex">当前统计周期所属自然周周一的日序号。</param>
+    /// <param name="WeekDays">该周累计签到天数。</param>
+    /// <param name="WeekMerit">该周累计获得的绑定功德数。</param>
+    /// <param name="WeekDaysMask">该周签到日位掩码（bit0=周一 .. bit6=周日）。</param>
+    /// <param name="MonthKey">当前统计周期所属月份键（yyyyMM）。</param>
+    /// <param name="MonthDays">该月累计签到天数。</param>
+    /// <param name="MonthMerit">该月累计获得的绑定功德数。</param>
+    /// <param name="LastClaimedAt">最近一次签到的 UTC 时间戳。</param>
     internal sealed record CheckinRecord(
         long LastClaimDayIndex,
         string LastClaimDate,
@@ -307,6 +324,7 @@ public sealed class PostgresCheckinRepository(
         }
     }
 
+    /// <summary>将持久化签到记录按当前 UTC+8 墙钟投影为客户端展示状态，自动处理跨日断签与跨周/跨月统计清零。</summary>
     internal static CheckinStatusDto ProjectStatus(CheckinRecord? record, DateTimeOffset now)
     {
         var todayDayIndex = DailyCheckinRules.DayIndexOf(now);

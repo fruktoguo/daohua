@@ -51,29 +51,36 @@ public static partial class DuelScriptEngine
         private List<PlannedStrike>? plannedStrikes;
         private List<PlannedPotion>? plannedPotions;
 
+        /// <summary>本波计划中是否存在待提交的持续消耗品激活。</summary>
         internal bool HasSustained => plannedSustained is { Count: > 0 };
+        /// <summary>本波计划中是否存在待提交的即时消耗品（打击符箓或恢复丹药）。</summary>
         internal bool HasInstant => plannedStrikes is { Count: > 0 } || plannedPotions is { Count: > 0 };
 
+        /// <summary>开场注入双方已处于存续期的持续消耗品与阵盘 Buff。</summary>
         internal void InjectActiveSlots()
         {
             InjectSideActiveSustainedBuffs(encounter, encounter.SideA, sideARuntimes, 0, encounter.ActionRecorder);
             InjectSideActiveSustainedBuffs(encounter, encounter.SideB, sideBRuntimes, 0, encounter.ActionRecorder);
         }
 
+        /// <summary>按当前战斗时钟清理双方已到期的持续消耗品槽位计时。</summary>
         internal void ExpireSustained()
         {
             ExpireSideSustainedSlots(sideARuntimes, encounter.ElapsedSeconds);
             ExpireSideSustainedSlots(sideBRuntimes, encounter.ElapsedSeconds);
         }
 
+        // 以种子奇偶决定同刻扫描先手侧，消除固定阵营顺序偏向。
         private CombatSide FirstSide => (encounter.Seed & 1L) != 0 ? CombatSide.SideB : CombatSide.SideA;
 
+        /// <summary>基于当前统一战态冻结收集双方本拍可激活的持续消耗品计划。</summary>
         internal void PlanSustained()
         {
             PlanSideSustained(FirstSide);
             PlanSideSustained(CombatEncounterState.Opposite(FirstSide));
         }
 
+        /// <summary>扣减库存、刷新持续到期时刻并向对应单位或全队注入持续 Buff 与剧本事件。</summary>
         internal void CommitSustained()
         {
             for (var p = 0; p < plannedSustained!.Count; p++)
@@ -117,12 +124,17 @@ public static partial class DuelScriptEngine
             plannedSustained = null;
         }
 
+        /// <summary>基于当前统一战态冻结收集双方本拍可施放的即时打击与恢复丹药计划（每单位每波最多一槽）。</summary>
         internal void PlanInstant()
         {
             PlanSideInstant(FirstSide);
             PlanSideInstant(CombatEncounterState.Opposite(FirstSide));
         }
 
+        /// <summary>
+        /// 原子落账已冻结的即时消耗品计划：延迟存活人数通知，先统一下发全部打击伤害，
+        /// 再仅对仍存活施放者结算丹药与增益，最后刷新存活人数特质并检查胜负与终局护盾。
+        /// </summary>
         internal void CommitInstant()
         {
             encounter.DeferAliveCountNotifications = true;
@@ -319,6 +331,7 @@ public static partial class DuelScriptEngine
             return false;
         }
 
+        /// <summary>按双方存活状态刷新斗法胜负裁决。</summary>
         internal void CheckOutcome() => UpdateDuelOutcome(encounter);
 
         private void PlanSideSustained(CombatSide side)

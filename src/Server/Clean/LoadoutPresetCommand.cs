@@ -9,6 +9,7 @@ namespace Server.Clean;
 /// <summary>处理角色自己的命名配装：保存与编辑预设不修改实际穿戴，显式应用预设时原子覆盖当前装配。</summary>
 public static class LoadoutPresetCommand
 {
+    /// <summary>创建、改名或更新玩家命名配装预设：按 <c>createId</c> 保证创建幂等，仅编辑配置时重新按实时背包校验合法性。</summary>
     public static void Save(JsonElement payload, PlayerAggregate player, AssetWallet wallet, GameDataCatalog data)
     {
         var request = payload.Deserialize<SaveRequest>(ProtocolJson.Options)

@@ -2,17 +2,6 @@ using System.Collections.Concurrent;
 using System.Net;
 namespace DaoHua.ComputeNode;
 
-/// <summary>
-/// ComputeNode 客户端模式：主动向主服拨出 WebSocket 长连接（compute-link.v1.3），
-/// 注册即进入动态节点组，接收批次、执行确定性推进、回传结果。
-/// 上游支持多入口列表（按列表序优先）：当前上游断线/握手失败时按既有指数退避换下一个，
-/// 全部失败绕回头部继续退避，成功后持续使用该上游直到再次断线——多主服多入口下
-/// 单点故障/滚动升级可自动转移落点。
-/// 链路中断按指数退避自动重连（1s→30s 封顶 ±20% 抖动）；连续健康存活超过
-/// <see cref="HealthySessionThreshold"/> 的会话断开时退避立即复位，快断快连则保持翻倍。
-/// 配表指纹不一致时主服拒绝握手，节点保持退避重试直到被重部署为匹配版本。
-/// 节点在 NAT/防火墙后也可工作：只需要出方向 443/80 连通主服，无任何入站端口要求。
-/// </summary>
 /// <summary>节点上游拨入链路连接状态单例（供 /healthz 与 /readyz 观测）。</summary>
 public sealed class ComputeLinkState
 {
@@ -24,10 +13,23 @@ public sealed class ComputeLinkState
     /// <summary>当前已连入的上游描述串；未连接为 null。</summary>
     public string? ActiveUpstream => _activeUpstream;
 
+    /// <summary>标记已成功完成 welcome 握手并连入指定上游。</summary>
     internal void SetConnected(string upstream) => _activeUpstream = upstream;
+    /// <summary>标记上游链路已断开，清空当前活动上游描述。</summary>
     internal void SetDisconnected() => _activeUpstream = null;
 }
 
+/// <summary>
+/// ComputeNode 客户端模式后台服务：主动向主服拨出 WebSocket 长连接（compute-link.v1.3），
+/// 注册即进入动态节点组，接收批次、执行确定性推进、回传结果。
+/// 上游支持多入口列表（按列表序优先）：当前上游断线/握手失败时按既有指数退避换下一个，
+/// 全部失败绕回头部继续退避，成功后持续使用该上游直到再次断线——多主服多入口下
+/// 单点故障/滚动升级可自动转移落点。
+/// 链路中断按指数退避自动重连（1s→30s 封顶 ±20% 抖动）；连续健康存活超过
+/// <see cref="HealthySessionThreshold"/> 的会话断开时退避立即复位，快断快连则保持翻倍。
+/// 配表指纹不一致时主服拒绝握手，节点保持退避重试直到被重部署为匹配版本。
+/// 节点在 NAT/防火墙后也可工作：只需要出方向 443/80 连通主服，无任何入站端口要求。
+/// </summary>
 public sealed class UpstreamLinkWorker(
     IReadOnlyList<string> upstreamUrls,
     string token,

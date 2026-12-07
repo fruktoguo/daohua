@@ -20,6 +20,7 @@ public sealed class EcsComputeResultVerifier(GameDataCatalog gameData, double ve
         .Select(_ => new DeterministicCatchUpEngine(gameData))
         .ToArray();
 
+    /// <summary>校验远端算力节点提交的离线补算结果：执行身份/版本/时间戳边界检查，并按采样率或强制规则交由本地 ECS 引擎独立重演比对字节一致性。</summary>
     public async ValueTask<ComputeVerificationResult> VerifyAsync(
         ComputeAdvanceJobRequest request,
         ComputeAdvanceJobResult candidate,
@@ -261,6 +262,7 @@ public sealed class EcsComputeResultVerifier(GameDataCatalog gameData, double ve
         return expected;
     }
 
+    /// <summary>释放内部条带化的确定性补算重演引擎池。</summary>
     public void Dispose()
     {
         foreach (var engine in _engines)

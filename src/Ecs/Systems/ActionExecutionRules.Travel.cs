@@ -31,6 +31,7 @@ internal static partial class ActionExecutionRules
         return remainingSeconds;
     }
 
+    /// <summary>校验或补全旅行行动的路段规划；目标节点无效或图不可达时移出失效行动并返回 null。</summary>
     internal static TravelActionState? PrepareTravelActionCore(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog? gameData, DateTimeOffset at, ref SimulationEventTail? events)
     {
@@ -188,6 +189,7 @@ internal static partial class ActionExecutionRules
         return true;
     }
 
+    /// <summary>旅行抵达终点结算：落位目标节点、按总行进秒数发放定额六维经验、实例出队并触发新手引导驻留检查。</summary>
     internal static void FinishTravel(
         IPlayerResourceContext player,
         IPlayerActionState action,

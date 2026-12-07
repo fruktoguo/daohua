@@ -8,17 +8,27 @@ namespace Server.Clean.Social;
 /// </summary>
 public static class MailScheduleCalculator
 {
+    /// <summary>定时邮件类型：全服群发公告。</summary>
     public const string MailKindBroadcast = "broadcast";
+    /// <summary>定时邮件类型：个人定向邮件。</summary>
     public const string MailKindPersonal = "personal";
 
+    /// <summary>调度频率：仅执行一次。</summary>
     public const string RecurrenceOnce = "once";
+    /// <summary>调度频率：按目标时区每日执行。</summary>
     public const string RecurrenceDaily = "daily";
+    /// <summary>调度频率：按目标时区每周执行。</summary>
     public const string RecurrenceWeekly = "weekly";
+    /// <summary>调度频率：按目标时区每月同日（小月自动截断月末）执行。</summary>
     public const string RecurrenceMonthly = "monthly";
 
+    /// <summary>调度状态：运行中。</summary>
     public const string StatusActive = "active";
+    /// <summary>调度状态：已暂停。</summary>
     public const string StatusPaused = "paused";
+    /// <summary>调度状态：已执行完毕（单次或达到截止次数/时间）。</summary>
     public const string StatusCompleted = "completed";
+    /// <summary>调度状态：已人工取消。</summary>
     public const string StatusCancelled = "cancelled";
 
     /// <summary>校验并规范化邮件类型（broadcast / personal）。</summary>

@@ -208,7 +208,7 @@ public static class EcsActionSession
            $"actStatus={e.PreparedAction?.Status.ToString() ?? "-"}";
 
     /// <summary>
-    /// 优化 ECS 的离线批处理资格。只有不包含战斗实体的计时行动才允许合并自然资源窗口；
+    /// 离线批处理资格判定：只有不包含战斗实体的计时行动才允许合并自然资源窗口；
     /// 战斗、旅行和跨类型行动仍由完整 ECS System 顺序推进，避免改变随机数和边界语义。
     /// </summary>
     public static bool CanBulkAdvance(EcsActionExecutionComponent e)
@@ -238,7 +238,7 @@ public static class EcsActionSession
         {
             if (e.Battle is not null)
             {
-                // 战斗段与 OOP AdvanceTo 同粒度：tick 落在本窗口战斗预算的终点，
+                // 战斗段按整窗口预算一次性推进：tick 落在本窗口战斗预算的终点，
                 // 单次系统调用内消化全部出手边界；逐边界 tick 会把外层转换预算放大数倍，
                 // 长时离线补算的连续战斗会合法耗尽最大转换数。
                 return CombatBoundaryAt(e, e.BattleTarget);
@@ -291,8 +291,8 @@ public static class EcsActionSession
     }
 
     /// <summary>
-    /// 由真实战斗实体系统推进本窗口战斗段：与 OOP 一致一次性 AdvanceTo 到窗口战斗预算，
-    /// 内部逐自然边界消化随机原子事件；事件顺序、随机流与逐边界调用完全等价。
+    /// 由真实战斗实体系统一次性推进本窗口战斗段至预算终点，
+    /// 内部逐自然边界消化随机原子事件，确保事件顺序与随机流确定性一致。
     /// 事件驱动消耗品：入场/窗口起点同刻复查一次，此后每个自然边界收尾相位落地后
     /// 携存活战态复查至整轮无激活——「掉血越线当拍吃药」「敌方出现即打符」零延迟。
     /// </summary>
@@ -322,7 +322,7 @@ public static class EcsActionSession
         e.CombatStepDue = state.Outcome != CombatOutcome.Running || state.ElapsedSeconds >= e.BattleTarget - 1e-12;
     }
 
-    /// <summary>窗口或终局收尾才扣持续用品、折算技能、记录死亡与奖励，保留 OOP 的操作顺序。</summary>
+    /// <summary>窗口或终局收尾时统一扣除持续消耗品、折算技能冷却、记录死亡与奖励，保持固定的结算顺序。</summary>
     public static void CompleteCombatYield(EcsActionExecutionComponent e)
     {
         using var stageMeasurement = RuntimeInstrumentation.MeasureCurrent("ecs.stage.combat_yield");
@@ -373,15 +373,21 @@ public static class EcsActionSession
         return result;
     }
 
+    /// <summary>将战斗内相对秒数换算回本资源窗口对应的墙钟时刻。</summary>
     internal static DateTimeOffset CombatBoundaryAt(EcsActionExecutionComponent e, double battleSeconds)
         => e.WindowStart.AddSecondsExact(e.WindowElapsedSeconds - e.RemainingSeconds + Math.Max(0, battleSeconds - e.BattleFrom));
 
+    /// <summary>经世界时钟钩子为玩家挂接一场运行中战斗实体并返回其宿主组件。</summary>
     internal static CombatEncounterComponent AttachCombat(EcsActionExecutionComponent e, CombatEncounterState state, DateTimeOffset startedAt)
     {
         var clock = e.Entity.World.WorldMain.GetComponent<EcsClockComponent>()!;
         return clock.AttachCombatBattle!(e.Entity, state, startedAt);
     }
 
+    /// <summary>
+    /// 请求提交前把运行中战斗实体状态回刷到队首远征文档；
+    /// 先把远征标量血蓝（可能被窗口末回复或消耗品改写）同步回战斗单位并重算派生 Buff 层数，再导出完整快照。
+    /// </summary>
     internal static void FlushCombatState(EcsActionExecutionComponent e)
     {
         var combat = e.Entity.GetComponent<PlayerCombatComponent>()!;

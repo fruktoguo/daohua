@@ -90,9 +90,12 @@ public static class AsyncEventDispatch
 /// </summary>
 public sealed class RefCountedGateMap<TKey> where TKey : notnull
 {
+    /// <summary>单个键对应的信号量与活跃引用计数条目，引用归零时随字典项一并销毁。</summary>
     internal sealed class GateEntry
     {
+        /// <summary>该键独占访问用的单槽信号量。</summary>
         public readonly SemaphoreSlim Semaphore = new(1, 1);
+        /// <summary>当前正在等待或持有该键门闩的调用方总数（在 <see cref="_sync"/> 锁内维护）。</summary>
         public int RefCount;
     }
 

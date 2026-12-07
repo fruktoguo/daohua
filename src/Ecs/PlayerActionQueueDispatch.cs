@@ -27,14 +27,17 @@ public sealed class PlayerActionQueueMutationComponent : YuoComponent
     internal (Guid DuelId, Guid PeerId)? ForfeitReceipt;
 }
 
-/// <summary>原即时弃战结算在玩家实体上同步执行；完成回执仅供命令提交后通知对手。</summary>
+/// <summary>即时弃战结算在玩家实体上同步执行；完成回执仅供命令提交后通知对手。</summary>
 [SystemOrder(100)]
 public sealed class PlayerDuelForfeitSystem : YuoSystem<PlayerActionQueueMutationComponent>, IPlayerDuelForfeit
 {
+    /// <summary>
+    /// 当队首存在尚未结算且匹配活跃斗法 ID 的斗法远征时，同步派发弃战结算并返回对手通知回执；否则返回 null。
+    /// </summary>
     internal static (Guid DuelId, Guid PeerId)? TryDispatch(PlayerActionQueueMutationComponent inbox,
         PlayerAggregate player, DateTimeOffset at, DuelSettings settings)
     {
-        // 不为已结算、未撮合或无关队列操作派发。旧领域方法仍是结算规则的唯一真源。
+        // 不为已结算、未撮合或无关队列操作派发；领域层 ApplyDuelForfeit 是弃战结算规则的唯一真源。
         if (player.Actions.Count == 0 || player.Actions[0].Expedition?.Duel is not { Resolved: false } duel
             || player.Duel.ActiveDuelId != duel.DuelId || !Guid.TryParse(duel.DuelId, out _))
             return null;
@@ -53,6 +56,7 @@ public sealed class PlayerDuelForfeitSystem : YuoSystem<PlayerActionQueueMutatio
         }
     }
 
+    /// <summary>执行本次主动弃战请求并把结算回执写回信箱，供命令提交后通知对手。</summary>
     public override void Run(PlayerActionQueueMutationComponent inbox)
     {
         var request = inbox.ForfeitRequest ?? throw new DomainException(DomainErrorCode.InvariantViolation, "主动弃战缺少派发请求。");
@@ -89,7 +93,7 @@ public sealed class PlayerActionQueuePrepareSystem : YuoSystem<PlayerActionQueue
         => PlayerActionQueueRules.Prepare(mutation.Work);
 }
 
-/// <summary>取消死亡远征时先恢复最低气血，保持原取消结算顺序。</summary>
+/// <summary>取消死亡远征时先恢复最低气血，确保后续归档与队列更新看到已复苏状态。</summary>
 [SystemOrder(110)]
 public sealed class PlayerActionQueueRecoverySystem : YuoSystem<PlayerActionQueueMutationComponent, PlayerResourcesComponent>, IPlayerActionQueueMutation
 {

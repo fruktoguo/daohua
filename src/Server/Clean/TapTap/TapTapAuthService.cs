@@ -11,6 +11,7 @@ namespace DaoHua.Server.Clean.TapTap;
 /// <summary>TapTap OAuth 2.0 配置项。</summary>
 public sealed class TapTapOptions
 {
+    /// <summary>配置文件中 TapTap OAuth 配置节名称。</summary>
     public const string SectionName = "TapTap";
 
     /// <summary>开发者控制台申请的 Client ID (公钥)，须通过配置或环境变量注入。</summary>
@@ -47,6 +48,7 @@ public sealed class TapTapAuthService
     private readonly TapTapOptions _options;
     private readonly ILogger<TapTapAuthService> _logger;
 
+    /// <summary>初始化 TapTap OAuth 2.0 认证服务。</summary>
     public TapTapAuthService(
         HttpClient httpClient,
         IOptions<TapTapOptions> options,

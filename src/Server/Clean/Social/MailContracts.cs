@@ -38,23 +38,31 @@ public static class MailRules
 /// <summary>邮件键所属物理轨道。</summary>
 public enum MailTrackKind
 {
+    /// <summary>全服群发公告轨道（<c>b:{broadcastId}</c>）。</summary>
     Broadcast = 1,
+    /// <summary>个人定向邮件轨道（<c>p:{mailId}</c>）。</summary>
     Personal = 2,
+    /// <summary>月卡每日功德虚拟合并轨道（<c>mc:{claimSeq}</c>）。</summary>
     MonthlyCard = 3
 }
 
 /// <summary>统一邮件键编解码：`b:{broadcastId}`（全服群发）、`p:{mailId}`（个人定向）与 `mc:{claimSeq}`（月卡每日功德虚拟合并轨）。</summary>
 public static class MailKeyCodec
 {
+    /// <summary>将全服群发邮件 ID 格式化为统一邮件键（<c>b:{broadcastId}</c>）。</summary>
     public static string FormatBroadcast(long broadcastId) => $"b:{broadcastId}";
 
+    /// <summary>将个人定向邮件 GUID 格式化为统一邮件键（<c>p:{mailId}</c>）。</summary>
     public static string FormatPersonal(Guid mailId) => $"p:{mailId:D}";
 
+    /// <summary>将月卡领取序号格式化为虚拟合并邮件键（<c>mc:{claimSeq}</c>）。</summary>
     public static string FormatMonthlyCard(int claimSeq) => $"mc:{claimSeq}";
 
+    /// <summary>尝试解析统一邮件键的物理轨道与对应主键（忽略月卡序号输出）。</summary>
     public static bool TryParse(string? mailKey, out MailTrackKind kind, out long broadcastId, out Guid personalMailId)
         => TryParse(mailKey, out kind, out broadcastId, out personalMailId, out _);
 
+    /// <summary>尝试解析统一邮件键，识别全服群发、个人定向与月卡虚拟轨道并输出对应主键。</summary>
     public static bool TryParse(string? mailKey, out MailTrackKind kind, out long broadcastId, out Guid personalMailId, out int monthlyCardClaimSeq)
     {
         kind = default;
@@ -103,11 +111,13 @@ public static class MailKeyCodec
 /// <summary>月卡每日功德固定模板渲染器（零数据库正文存储，仅按计日状态动态拼装）。</summary>
 public static class MonthlyCardMailTemplate
 {
+    /// <summary>按累计未领天数拼装月卡功德邮件标题。</summary>
     public static string FormatTitle(MonthlyCardPendingMail pending)
         => pending.UnclaimedDays <= 1
             ? "太初月令 · 每日功德供奉"
             : $"太初月令 · 每日功德供奉（累计 {pending.UnclaimedDays} 日）";
 
+    /// <summary>按起止中国日期、总绑定功德数与月卡到期状态动态拼装邮件正文。</summary>
     public static string FormatBody(MonthlyCardPendingMail pending, DateTimeOffset expiresAt, DateTimeOffset now)
     {
         var firstDate = MonthlyCardRules.FormatChinaDate(pending.FirstDayIndex);
@@ -121,6 +131,7 @@ public static class MonthlyCardMailTemplate
         return $"{periodLine}\n{{{{item:{MonthlyCardRules.DailyRewardItemId}}}}} ×{pending.TotalMerit}\n\n{expiryLine}";
     }
 
+    /// <summary>构造月卡合并待领功德的邮件附件列表。</summary>
     public static IReadOnlyList<MailAttachmentDto> BuildAttachments(MonthlyCardPendingMail pending)
         => [new MailAttachmentDto(MonthlyCardRules.DailyRewardItemId, pending.TotalMerit)];
 }
@@ -137,9 +148,13 @@ public sealed record BroadcastMailRecord(
     DateTimeOffset? ExpiresAt,
     DateTimeOffset? RevokedAt)
 {
+    /// <summary>统一邮件键（<c>b:{BroadcastId}</c>）。</summary>
     public string MailKey => MailKeyCodec.FormatBroadcast(BroadcastId);
+    /// <summary>该全服群发邮件是否携带可领取附件。</summary>
     public bool HasAttachments => Attachments.Count > 0;
+    /// <summary>判定邮件在 <paramref name="now"/> 时刻是否已过期或被运营撤回。</summary>
     public bool IsExpired(DateTimeOffset now) => (ExpiresAt is { } exp && exp <= now) || RevokedAt is not null;
+    /// <summary>判定指定建号时刻的账号在 <paramref name="now"/> 时刻是否具备查看与领取该群发邮件的资格。</summary>
     public bool IsEligibleFor(DateTimeOffset accountCreatedAt, DateTimeOffset now)
         => !IsExpired(now) && (!OnlyExistingPlayers || accountCreatedAt <= CreatedAt);
 }
@@ -267,14 +282,19 @@ public sealed record ScheduledMailDispatchOutcome(
 /// <summary>邮件领域错误原因码。</summary>
 public enum MailOperationFailure
 {
+    /// <summary>请求参数或邮件键格式无效。</summary>
     InvalidArgument = 1,
+    /// <summary>目标邮件不存在、已过期或当前账号无权访问。</summary>
     NotFound = 2,
+    /// <summary>邮件尚有未领取附件，禁止直接删除。</summary>
     HasUnclaimedAttachments = 3,
+    /// <summary>系统机器人账号禁止领取邮件附件。</summary>
     BotRestricted = 4
 }
 
 /// <summary>邮件业务违例异常（映射到明确 HTTP 状态码，禁止静默吞掉）。</summary>
 public sealed class MailOperationException(MailOperationFailure failure, string message) : Exception(message)
 {
+    /// <summary>邮件业务失败分类，供端点层映射 HTTP 状态码与错误码。</summary>
     public MailOperationFailure Failure { get; } = failure;
 }

@@ -179,6 +179,10 @@ internal static class CombatActionRules
         return new(battle, remainingSeconds);
     }
 
+    /// <summary>
+    /// 推进战斗前的准备相位（初始化搜寻、斗法回放、斗法匹配等待、团灭复活或搜寻读条），
+    /// 并在搜寻完成且未转入斗法时调用入场原语返回本波战斗状态。
+    /// </summary>
     internal static CombatEncounterState? AdvanceCombatPreparationCore(IPlayerResourceContext player,
         IPlayerActionState action, ActionDefinition definition, GameDataCatalog gameData, AssetWallet? assetBalances,
         DuelAdvanceOptions? duel, DateTimeOffset from, DateTimeOffset target, ref double remainingSeconds,
@@ -359,6 +363,7 @@ internal static class CombatActionRules
         return remainingSeconds;
     }
 
+    /// <summary>不收集斗法暂存列表的便捷重载：委托给完整战斗结算核心。</summary>
     internal static void CompleteCombatAdvanceCore(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, CombatEncounterDefinition encounter, GameDataCatalog gameData,
         CombatEncounterState battleState, CombatAdvanceResult combatResult, DateTimeOffset from, DateTimeOffset target,
@@ -371,6 +376,10 @@ internal static class CombatActionRules
             assetBalances, ref stagedItems);
     }
 
+    /// <summary>
+    /// 结算一段已推进的 PvE 战斗结果：扣除持续消耗品、回写技能与战内 Buff 携带态、归并功法经验与战斗日志、
+    /// 处理团灭/胜利/秘境波次推进与掉落记账，并更新行动剩余窗口时长。
+    /// </summary>
     internal static void CompleteCombatAdvanceCore(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, CombatEncounterDefinition encounter, GameDataCatalog gameData,
         CombatEncounterState battleState, CombatAdvanceResult combatResult, DateTimeOffset from, DateTimeOffset target,
@@ -1081,8 +1090,8 @@ internal static class CombatActionRules
 
     /// <summary>
     /// 把已完成的搜寻阶段转换为真实战斗入场状态。
-    /// OOP 快进和 ECS CombatActionSystem 必须共用此原语，避免一侧只投影搜寻状态而跳过
-    /// 波次选择、技能装配、战外 Buff、持续消耗品、战斗账本和入场日志。
+    /// 所有战斗入场路径统一经此原语完成波次选择、秘境开局扣体、技能装配、战外 Buff、
+    /// 持续消耗品补能注入、战斗账本挂接与入场日志。
     /// </summary>
     public static CombatEntryPreparation PrepareCombatEntry(
         IPlayerResourceContext player,
@@ -1728,6 +1737,7 @@ internal static class CombatActionRules
         AddCombatEvent(ref events, from, target, remainingSeconds, code, message, definition.Id);
     }
 
+    /// <summary>结算斗法回放终局：清空活跃斗法标记、发放缴获或扣减暂存物品与败走冷却，并切回搜寻或复活相位。</summary>
     internal static void ApplyDuelPlaybackEnd(IPlayerResourceContext player, GameDataCatalog gameData,
         DuelPlaybackEnd finish, ref Dictionary<AssetKey, double>? deltas)
     {
@@ -1785,6 +1795,7 @@ internal static class CombatActionRules
             ? TryApplyDuelPlaybackItem(player, gameData, wallet, use, ref deltas)
             : execution.DuelPlaybackItemWork.Dispatch(execution, use);
 
+    /// <summary>消费斗法回放中本人的消耗品使用帧：校验余额后扣件记账，并同步点亮持续槽或写入即时冷却与战外 Buff。</summary>
     internal static bool TryApplyDuelPlaybackItem(IPlayerResourceContext player, GameDataCatalog gameData,
         AssetWallet? wallet, DuelPlaybackItemUse use, ref Dictionary<AssetKey, double>? deltas)
     {
@@ -1801,7 +1812,7 @@ internal static class CombatActionRules
         return true;
     }
 
-    /// <summary>点亮持续用品对应的战斗自动使用槽位，保留原空闲槽优先级。</summary>
+    /// <summary>点亮持续消耗品对应的战斗自动使用槽位：优先选剩余时长归零的空闲槽，否则覆写首个匹配槽。</summary>
     private static void ApplyDuelSustainedSlot(IPlayerResourceContext player, GameDataCatalog gameData,
         ItemDefinition item, ConsumableDefinition consumable)
     {
@@ -1823,7 +1834,7 @@ internal static class CombatActionRules
         }
     }
 
-    /// <summary>写入一次性用品冷却与超出回放窗口的 Buff，保持原槽位与合并规则。</summary>
+    /// <summary>写入一次性消耗品冷却，并把持续时间超出回放窗口的战外 Buff 按最长过期时刻合并写回。</summary>
     private static void ApplyDuelInstantItemState(IPlayerResourceContext player, GameDataCatalog gameData,
         ItemDefinition item, ConsumableDefinition consumable, double eventUnix, double endUnix)
     {
@@ -1966,6 +1977,7 @@ internal static class CombatActionRules
             action.CompletedRepeats, seed, waveNumber, action.Participation?.Spec, allies);
     }
 
+    /// <summary>把内存中的战斗遭遇状态导出为可持久化的远征文档快照（含玩家、盟友与敌人完整快照）。</summary>
     internal static CombatExpeditionState CaptureCombatState(CombatEncounterState battle, CombatExpeditionState template) => template with
     {
         BattleElapsedSeconds = battle.ElapsedSeconds,
@@ -2397,7 +2409,7 @@ internal static class CombatActionRules
             return;
         }
 
-        // 兼容仅配置单 rootAttribute 的旧心法
+        // 仅配置单一 rootAttribute 的心法按指定维度发放六维经验，缺省则六维全归属。
         var targets = new HashSet<CoreAspectKind>();
         if (TryParseCoreAspect(internalAbility.Value, out var attribute))
             targets.Add(attribute);
@@ -2487,8 +2499,7 @@ internal static class CombatActionRules
     }
 
     /// <summary>拼装施放子句：单子句沿用行内「，」；多子句以 \n 作分隔符逐条开行，
-    /// 前端 LogRow 按 \n 拆行并为续行渲染隐藏前缀占位，使所有「对/为」像素级对齐
-    /// （对齐语义同 daojie 的多目标合并战报，服务端不下发缩进字符）。</summary>
+    /// 前端 LogRow 按 \n 拆行并为续行渲染隐藏前缀占位，使所有「对/为」像素级对齐，服务端不下发缩进字符。</summary>
     private static void AppendCastClauses(StringBuilder builder, List<string> clauses)
     {
         if (clauses.Count == 0) return;
@@ -2517,8 +2528,7 @@ internal static class CombatActionRules
 
 
     /// <summary>战斗域通用栏持续消耗品槽判定：仅 general 组可挂持续消耗品。</summary>
-    /// <remarks>由调用方按索引扫描代替迭代器：战斗中逐帧调用路径不分配枚举器，
-    /// 且写回槽位只替换当前索引，实时读与原 ToArray 快照语义等价。</remarks>
+    /// <remarks>由调用方按索引顺序扫描并原地替换当前槽位，避免战斗热路径分配迭代器或快照数组。</remarks>
     internal static bool TryGetCombatSustainedSlot(IPlayerResourceContext player, GameDataCatalog gameData, int index,
         out AutoUseSlotState slot, out ItemDefinition item, out ConsumableDefinition consumable)
     {
@@ -2535,8 +2545,10 @@ internal static class CombatActionRules
         return true;
     }
 
-    /// <summary>遭遇入场时为空的通用栏持续消耗品槽补能：消耗 1 件物品充入整段时长，条件不满足则跳过。</summary>
-    /// <summary>冷却走完的空槽位按入场同款规则补能；返回是否有槽位实际被补能（调用方据此决定是否重新注入 Buff）。</summary>
+    /// <summary>
+    /// 为空的战斗通用栏持续消耗品槽自动补能：满足触发条件且有库存时消耗 1 件并充入整段时长；
+    /// 返回是否有槽位实际完成补能，供调用方决定是否向战内重新注入 Buff。
+    /// </summary>
     internal static bool RechargeCombatSustainedSlots(IPlayerResourceContext player, GameDataCatalog gameData,
         AssetWallet? assetBalances, double atUnix, Guid actionInstanceId, CombatEncounterState battle,
         ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events)
@@ -2663,7 +2675,7 @@ internal static class CombatActionRules
         }
     }
 
-    /// <summary>波次敌人攻击计数求和：保持原 LINQ Sum 的逐项累加顺序（double 累加顺序参与位级确定性）。</summary>
+    /// <summary>按数组下标顺序逐项累加波次敌人攻击计数，保证 double 累加结合顺序的位级确定性。</summary>
     private static double SumEnemyAttackCounts(IReadOnlyList<ExpeditionEnemyState> waveEnemies)
     {
         var total = 0d;

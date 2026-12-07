@@ -68,8 +68,8 @@ public sealed class PlayerSimulationClock : IPlayerSimulationClock
 }
 
 /// <summary>
-/// 玩家运行时宿主边界。HTTP、WebSocket 和运维只依赖这组消息型操作；
-/// 当前唯一实现是 ECS 世界适配器（历史 OOP 聚合单写者实现已移除）。
+/// 玩家运行时宿主边界。HTTP、WebSocket 和运维只依赖这组消息型操作，
+/// 由全局唯一的 ECS 世界适配器提供实现。
 /// </summary>
 public interface IPlayerRuntime : IAsyncDisposable
 {

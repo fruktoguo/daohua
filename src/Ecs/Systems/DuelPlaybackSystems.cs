@@ -20,6 +20,7 @@ internal readonly record struct DuelPlaybackEnd(IPlayerActionState Action, Comba
 [SystemOrder(100)]
 public sealed class DuelPlaybackItemConsumptionSystem : YuoSystem<EcsActionExecutionComponent>, IConsumeDuelPlaybackItem
 {
+    /// <summary>执行本次斗法回放物品帧的真实库存扣减与冷却写入，并返回是否扣件成功。</summary>
     public override void Run(EcsActionExecutionComponent execution)
     {
         var applied = CombatActionRules.TryApplyDuelPlaybackItem(execution.Player, execution.Catalog,
@@ -32,6 +33,7 @@ public sealed class DuelPlaybackItemConsumptionSystem : YuoSystem<EcsActionExecu
 [SystemOrder(100)]
 public sealed class DuelPlaybackEndSystem : YuoSystem<EcsActionExecutionComponent>, IFinishDuelPlayback
 {
+    /// <summary>结算斗法回放终局胜负、战利品暂存与阶段退出，并标记工作槽已完成。</summary>
     public override void Run(EcsActionExecutionComponent execution)
     {
         CombatActionRules.ApplyDuelPlaybackEnd(execution.Player, execution.Catalog,

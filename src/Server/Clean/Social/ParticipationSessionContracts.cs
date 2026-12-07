@@ -64,6 +64,7 @@ public sealed record ParticipationSessionOpening(PartyRecord Party, Guid OwnerIn
 /// <summary>在玩家命令及个人推进互斥的边界内固定成员，并把在线权威状态提交到耐久队列。</summary>
 public interface IPartyOpeningPlayerBoundary
 {
+    /// <summary>按有序门闩锁定全部组队开场成员、续租并刷盘在线权威状态，返回调用方持有至会话落盘的租约。</summary>
     ValueTask<PartyOpeningPlayerLease> AcquirePartyOpeningPlayersAsync(
         IReadOnlyCollection<Guid> playerIds, CancellationToken cancellationToken);
 }
@@ -71,6 +72,7 @@ public interface IPartyOpeningPlayerBoundary
 /// <summary>玩家门在会话持久提交并登记收件箱提示后释放，不能覆盖开场投递。</summary>
 public sealed record PartyOpeningPlayerLease(Guid OwnerInstanceId, IDisposable Gate) : IDisposable
 {
+    /// <summary>释放所持有的全部成员有序门闩。</summary>
     public void Dispose() => Gate.Dispose();
 }
 

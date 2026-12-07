@@ -30,6 +30,7 @@ public sealed record MarketBailoutDailyUsage(
     int BuyEquipmentCount,
     int FillCount)
 {
+    /// <summary>全零当日托底限额累计单例。</summary>
     public static MarketBailoutDailyUsage Empty { get; } = new(0, 0, 0, 0);
     /// <summary>全服净灵石流出（收购发出的灵石 - 供货收回的灵石，下限 0）。</summary>
     public double NetOutflow => Math.Max(0, SellNotional - BuyNotional);

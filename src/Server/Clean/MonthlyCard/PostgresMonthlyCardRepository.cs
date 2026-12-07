@@ -9,14 +9,18 @@ namespace Server.Clean.MonthlyCard;
 /// <summary>月卡操作失败分类。</summary>
 public enum MonthlyCardOperationFailure
 {
+    /// <summary>请求参数不合法（如发放天数越界）。</summary>
     InvalidArgument = 0,
+    /// <summary>目标玩家角色不存在或已停用。</summary>
     NotFound = 1,
+    /// <summary>系统机器人账号不允许激活或持有月卡。</summary>
     BotRestricted = 2
 }
 
 /// <summary>月卡业务异常（供 Ops/HTTP 边界映射明确状态码）。</summary>
 public sealed class MonthlyCardOperationException(MonthlyCardOperationFailure failure, string message) : Exception(message)
 {
+    /// <summary>业务失败分类，供上层映射 HTTP 状态码与错误码。</summary>
     public MonthlyCardOperationFailure Failure { get; } = failure;
 }
 

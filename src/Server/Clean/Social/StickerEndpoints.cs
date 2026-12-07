@@ -17,6 +17,7 @@ public static class StickerEndpoints
 
     private static readonly HttpClient RelayHttpClient = CreateSsrfSafeHttpClient();
 
+    /// <summary>向终结点路由表注册自定义表情包云同步与无状态图片中继接口（<c>/api/v1/chat/stickers*</c>）。</summary>
     public static void Map(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);

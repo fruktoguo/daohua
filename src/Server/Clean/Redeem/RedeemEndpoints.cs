@@ -10,6 +10,7 @@ namespace Server.Clean.Redeem;
 /// </summary>
 public static class RedeemEndpoints
 {
+    /// <summary>向终结点路由表注册玩家兑换码核销接口（<c>POST /api/v1/redeem</c>）。</summary>
     public static void Map(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);

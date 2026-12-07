@@ -1,14 +1,15 @@
+using DaoHua.Ecs.Systems;
 using Domain.Combat;
 
 namespace DaoHua.Ecs;
 
 /// <summary>
-/// 追忆副本专属核心装备机制被动反应（恶雷 / 坚决·参天决意 / 星陨 / 青冥剑意 / 玄枢衍法）。
-/// 实体路径与内联路径共用唯一结算规则，对称模式下自动接入同刻波次缓冲。
+/// 追忆副本核心装备机制被动反应结算规则（恶雷 / 坚决·参天决意 / 星陨 / 青冥剑意 / 玄枢衍法）。
+/// 所有反应均由对应的 ECS System Tag 驱动执行，并在对称同刻波次下自动接入波次缓冲以消除先后手偏差。
 /// </summary>
 internal static class CombatEquipmentReactions
 {
-    /// <summary>开战第 0 秒反应：雾隐青冥剑【青冥剑意】直接获得 2 层剑意（持续 10s，造成直伤后散去）。</summary>
+    /// <summary>开战第 0 秒反应：雾隐青冥剑【青冥剑意】直接授予 2 层剑意（持续 10s，造成直伤后散去）。</summary>
     internal static void ApplyBattleStart(CombatEncounterState encounter, CombatantState unit)
     {
         if (!unit.IsAlive || (unit.Stats.EquipmentPassives & EquipmentPassives.QingmingJianyi) == 0)
@@ -29,7 +30,7 @@ internal static class CombatEquipmentReactions
             DuelRecordActionKind.Trait, 0, CombatEquipmentRules.WuyinSpiritSwordId);
     }
 
-    /// <summary>直接命中暴击反应：伥虎镇魂佩【恶雷】对目标附加 100%AD+50%AP 木属性术法伤害（固定 5s 冷却）。</summary>
+    /// <summary>直接命中暴击反应：伥虎镇魂佩【恶雷】对目标附加 100% 物攻 + 50% 法攻的木属性术法伤害（固定 5s 冷却）。</summary>
     internal static void OnHit(CombatHitContext context)
     {
         var attacker = context.Attacker;
@@ -74,19 +75,33 @@ internal static class CombatEquipmentReactions
         });
     }
 
-    /// <summary>受击叠层：金背撼岳甲【坚决】每次受击 +1 层（上限 30 层），满 30 层同步授予【参天决意】。</summary>
+    /// <summary>
+    /// 受击叠层入口：金背撼岳甲【坚决】每次受击叠加层数（上限 30 层），满 30 层同步授予【参天决意】。
+    /// 在有效遭遇上下文中统一经 <see cref="EcsCombatTriggerSink.JianjueDamageTaken"/> 走实体 Tag 消费；
+    /// 仅无遭遇快照运算（<paramref name="encounter"/> 为 <see langword="null"/>）直接执行纯状态叠层。
+    /// </summary>
     internal static void AddJianjueStacks(CombatEncounterState? encounter, CombatantState target, int addedStacks)
     {
         if (addedStacks <= 0 || !target.IsAlive
             || (target.Stats.EquipmentPassives & EquipmentPassives.Jianjue) == 0)
             return;
-        if (encounter?.TriggerSink is { } sink)
+        if (encounter is null)
+        {
+            ApplyJianjueStacks(null, target, addedStacks);
+            return;
+        }
+        if (encounter.TriggerSink is { } sink)
+        {
             sink.JianjueDamageTaken(encounter, target, addedStacks);
-        else
-            ApplyJianjueStacks(encounter, target, addedStacks);
+            return;
+        }
+        if (target.EntityId != -1 || encounter.HasAnyAttachedEntity)
+            throw new InvalidOperationException("已挂接战斗缺少坚决受击派发器。");
+        CombatEventAdvanceSystem.RunInIsolatedHost(encounter,
+            _ => encounter.TriggerSink!.JianjueDamageTaken(encounter, target, addedStacks));
     }
 
-    /// <summary>共享叠层规则；实体路径由受击侧 Tag 消费，无实体规则参考仍使用同一实现。</summary>
+    /// <summary>执行【坚决】层数递增与满层【参天决意】授予；由 <see cref="JianjueDamageTakenSystem"/> 消费调用。</summary>
     internal static void ApplyJianjueStacks(CombatEncounterState? encounter, CombatantState target, int addedStacks)
     {
         var existing = target.Buffs.FirstOrDefault(buff => buff.BuffId == CombatEquipmentRules.JianjueBuffId);
@@ -115,7 +130,7 @@ internal static class CombatEquipmentReactions
         }
     }
 
-    /// <summary>行动完成震击：持有【参天决意】者在普攻出手或技能吟唱完成时对全体存活敌方造成 20%护甲+20%法抗 土属性物理伤害。</summary>
+    /// <summary>行动完成震击：持有【参天决意】者在普攻出手或技能吟唱完成时对全体存活敌方造成 20% 护甲 + 20% 法抗的土属性物理伤害。</summary>
     internal static void TriggerCantianJueyi(CombatEncounterState encounter, CombatantState caster,
         IReadOnlyList<CombatantState> opponents, ref List<CombatEvent>? events)
     {
@@ -172,12 +187,13 @@ internal static class CombatEquipmentReactions
         }
     }
 
-    /// <summary>10 秒自然边界结算：星陨镇灵冠【星陨】对全体存活敌方造成 200%AD+100%AP 火属性物理伤害并施加燃烧。</summary>
+    /// <summary>10 秒自然边界定时结算：星陨镇灵冠【星陨】对全体存活敌方造成 200% 物攻 + 100% 法攻的火属性物理伤害并施加燃烧。</summary>
     internal static void TickXingyun(CombatEncounterState encounter, double at, ref List<CombatEvent>? events)
     {
         if (at < CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9) return;
 
         List<CombatantState>? casters = null;
+        // 对称模式下按种子奇偶决定先收集侧，防止双方同刻星陨产生阵营先后偏向。
         var flipOrder = encounter.IsSymmetric && (encounter.Seed & 1L) != 0;
         var firstSide = flipOrder ? encounter.Enemies : encounter.PlayerAllies;
         var secondSide = flipOrder ? encounter.PlayerAllies : encounter.Enemies;
@@ -185,6 +201,7 @@ internal static class CombatEquipmentReactions
         CollectXingyunCasters(secondSide, ref casters);
         if (casters is null || casters.Count == 0) return;
 
+        // 对称模式存在多名星陨施放者时开启同刻波次，保证双方基于同一波初快照互打。
         if (encounter.IsSymmetric && casters.Count > 1 && encounter.ActiveWave is null)
         {
             var startEventIndex = events?.Count ?? 0;
@@ -217,6 +234,7 @@ internal static class CombatEquipmentReactions
             var unit = units[i];
             if (unit.StarfallTriggered || (unit.Stats.EquipmentPassives & EquipmentPassives.Xingyun) == 0)
                 continue;
+            // 到达 10 秒节点即标记已消耗触发机会，即便此刻阵亡也不在后续复活时补发。
             unit.StarfallTriggered = true;
             if (unit.IsAlive)
                 (casters ??= new List<CombatantState>(2)).Add(unit);
@@ -279,18 +297,5 @@ internal static class CombatEquipmentReactions
         {
             recorder?.EndAction();
         }
-    }
-
-}
-
-/// <summary>内联装备被动命中反应（恶雷），紧随特质反应之后、汲取与反伤之前。</summary>
-[CombatTriggerOrder(60)]
-public sealed class InlineEquipmentReactionHandler : CombatTriggerHandler, IInlineOnHitTrigger
-{
-    /// <summary>只消费攻击方的命中条目。</summary>
-    public void OnHit(PendingCombatTrigger trigger)
-    {
-        if (ReferenceEquals(trigger.Unit, trigger.Context.Attacker))
-            CombatEquipmentReactions.OnHit(trigger.Context);
     }
 }

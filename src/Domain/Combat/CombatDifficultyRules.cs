@@ -7,12 +7,18 @@ namespace Domain.Combat;
 /// </summary>
 public static class CombatDifficultyRules
 {
+    /// <summary>默认难度档位（0 阶，无额外缩放）。</summary>
     public const int DefaultDifficulty = 0;
+    /// <summary>合法讨伐难度下限（0）。</summary>
     public const int MinDifficulty = 0;
+    /// <summary>合法讨伐难度上限（T5 = 5）。</summary>
     public const int MaxDifficulty = 5;
 
+    /// <summary>斗法匹配区间：默认难度（0）。</summary>
     public const int BracketDefault = 0;
+    /// <summary>斗法匹配区间：T1~T3（1~3）。</summary>
     public const int BracketT1ToT3 = 1;
+    /// <summary>斗法匹配区间：T4~T5（4~5）。</summary>
     public const int BracketT4ToT5 = 2;
 
     /// <summary>规范化难度等级，钳位在 [0, 5] 之间。</summary>

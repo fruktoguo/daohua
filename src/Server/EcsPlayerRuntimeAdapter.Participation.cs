@@ -10,6 +10,10 @@ using Server.Clean.Social;
 
 namespace Server;
 
+/// <summary>
+/// 玩家运行时的组队行动参与扩展部分：实现开打前有序锁人刷盘（<see cref="IPartyOpeningPlayerBoundary"/>）
+/// 与玩家门内消费权威会话结算收件箱的对账流程。
+/// </summary>
 public sealed partial class EcsPlayerRuntimeAdapter : IPartyOpeningPlayerBoundary
 {
     /// <inheritdoc />
@@ -155,6 +159,7 @@ public sealed partial class EcsPlayerRuntimeAdapter : IPartyOpeningPlayerBoundar
         var state = ecs.ExportSnapshot(playerId).State;
         if (state.Actions.Count > 0 && state.Actions[0].Participation is { } binding)
         {
+            // 无待消费收件箱且非首载/非主动推进时，对活跃绑定做 5s 节流，避免高频心跳重复回查会话表。
             if (pending.Count == 0 && !initialLoad && !advanceSession
                 && binding.Spec is not null && !double.IsFinite(binding.EndsAtUnixSeconds))
             {

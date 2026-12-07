@@ -25,12 +25,19 @@ public enum BuffEffectTickGroup : byte
 /// <summary>战外（脱战）面板折算目标：ActiveBuff 通道在属性解析中的落点；None 表示战外不折算（战内专属通道）。</summary>
 public enum BuffOutOfCombatPanel : byte
 {
+    /// <summary>战内专属通道，不折算入战外属性面板。</summary>
     None = 0,
+    /// <summary>每 5 秒固定气血回复加成。</summary>
     HpRegenFlat = 1,
+    /// <summary>每 5 秒固定灵力回复加成。</summary>
     MpRegenFlat = 2,
+    /// <summary>气血回复后段乘区比率。</summary>
     HpRegenPost = 3,
+    /// <summary>灵力回复后段乘区比率。</summary>
     MpRegenPost = 4,
+    /// <summary>攻击速度点数（并入普攻读条攻速除数通道）。</summary>
     AttackSpeedPoints = 5,
+    /// <summary>免伤点数（并入面板免伤乘区）。</summary>
     DamageAbsorptionPoints = 6
 }
 

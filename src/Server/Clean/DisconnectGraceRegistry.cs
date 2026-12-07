@@ -17,6 +17,7 @@ public sealed class DisconnectGraceRegistry : IHostedService
     /// <summary>在途宽限条目：同一玩家至多一条，最新登记以原子替换为准。</summary>
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
 
+    /// <summary>初始化断线宽限注册表，关联在线存在感、玩家运行时、模拟时钟与配置项。</summary>
     public DisconnectGraceRegistry(OnlinePresenceRegistry presence, IPlayerRuntime runtime,
         IPlayerSimulationClock clock, ServerOptions options, ILogger<DisconnectGraceRegistry> logger)
     {

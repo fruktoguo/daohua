@@ -67,6 +67,7 @@ public sealed class OpenHelloAdmissionHook(SessionRegistry sessions) : IHelloAdm
     private readonly object _gate = new();
     private readonly Dictionary<Guid, List<WebSocketSession>> _coexisting = new();
 
+    /// <inheritdoc />
     public HelloAdmissionVerdict Admit(WebSocketSession session, string? deviceKey, string? moduleDeclaration, AccountAbuse.AccountRiskPolicy policy)
     {
         lock (_gate)
@@ -85,6 +86,7 @@ public sealed class OpenHelloAdmissionHook(SessionRegistry sessions) : IHelloAdm
         return HelloAdmissionVerdict.Accept();
     }
 
+    /// <inheritdoc />
     public bool Release(WebSocketSession session)
     {
         lock (_gate)
@@ -111,6 +113,7 @@ public sealed class OpenHelloAdmissionHook(SessionRegistry sessions) : IHelloAdm
         }
     }
 
+    /// <inheritdoc />
     public bool TabGuardEnabled(AccountAbuse.AccountRiskPolicy policy) => false;
 }
 

@@ -5,6 +5,7 @@ internal static class DouDiZhuMoveSelector
 {
     private sealed record Move(int[] Cards, DouDiZhuPattern Pattern);
 
+    /// <summary>为当前出手座位挑选托管出牌方案；跟牌无可压制组合时返回 null（过牌），首出必返回合法出牌数组。</summary>
     public static int[]? Choose(DouDiZhuGameState state)
     {
         var hand = state.Hands[state.CurrentSeat];

@@ -225,8 +225,8 @@ public static partial class SimulationEngine
     }
 
     /// <summary>
-    /// 一次推进请求的状态版本提交窗口。ECS 战斗系统可按领域自然边界记录 Core
-    /// 变更，最后一次性提交与 OOP 外层相同的版本增量。
+    /// 一次推进请求的状态版本提交窗口。行动与战斗系统按自然边界累计 Core
+    /// 变更次数，在请求收尾时统一提交总状态版本增量。
     /// </summary>
     public sealed class StateVersionCommitSession
     {
@@ -268,13 +268,12 @@ public static partial class SimulationEngine
         }
     }
 
-    /// <summary>创建一次与 OOP AdvanceTo 对齐的版本提交窗口。</summary>
+    /// <summary>创建一次请求级状态版本提交窗口，用于在推进收尾时统一递增版本号。</summary>
     public static StateVersionCommitSession BeginStateVersionCommitSession() => new();
 
     /// <summary>
-    /// 为 ECS 战斗行动解析本轮应进入的遭遇。该方法只读取玩家世界位置、行动定义和配表，
-    /// 不推进时间、不创建战斗实体，也不修改玩家聚合；ECS 可在自己的实体系统中使用同一
-    /// 节点生态选择与确定性种子语义，而不必调用完整的 OOP 快进引擎。
+    /// 为战斗行动解析本轮应进入的遭遇。该方法只读取玩家世界位置、行动定义和配表，
+    /// 不推进时间、不创建战斗实体，也不修改玩家状态，统一承载节点生态选择与确定性种子语义。
     /// </summary>
     public static CombatEncounterDefinition ResolveCombatEncounterForAction(
         IPlayerResourceContext player,
@@ -340,8 +339,8 @@ public static partial class SimulationEngine
             gameData, assetBalances, entryAt);
 
     /// <summary>
-    /// 确保行动统计账本已为当前实例建立。ECS 的战斗准备系统在创建首个搜寻阶段时调用，
-    /// 以保留 OOP 推进入口相同的 Duel.CurrentReport/ActiveReports 生命周期；方法只修改
+    /// 确保行动统计账本已为当前实例建立。战斗准备系统在创建首个搜寻阶段时调用，
+    /// 统一维护 Duel.CurrentReport 与 ActiveReports 的生命周期；方法只修改
     /// 实际玩家分段，不推进时间，也不生成战斗事件。
     /// </summary>
     public static void EnsureActionReportForAction(
@@ -807,6 +806,7 @@ public static partial class SimulationEngine
         => DaoHua.Ecs.Systems.ActionExecutionRules.AdvanceTravelAction(player, action, definition, gameData, from, target, ref remainingSeconds, ref events, ref completedActions, ref completedRepeats, ref idleSkillChanged, wallet, deltas);
 
 
+    /// <summary>将遭遇 ID 哈希与已完成轮次的 IEEE-754 位模式异或，推导单轮战斗或节点生态抽样的确定性种子。</summary>
     internal static long CreateSeed(string encounterId, double completedRepeats)
     {
         unchecked
@@ -847,7 +847,7 @@ public static partial class SimulationEngine
     internal static double SumActiveBuffStacks(VersionedList<ActiveBuff> actives, string? buffId)
         => DaoHua.Ecs.Systems.ActionExecutionRules.SumActiveBuffStacks(actives, buffId);
 
-    /// <summary>行动队列全阻塞判定：与原 Actions.All 同序短路。</summary>
+    /// <summary>行动队列全阻塞判定：仅当队列中全部行动均处于 Blocked 状态时返回 true。</summary>
     internal static bool AllActionsBlocked(IReadOnlyList<IPlayerActionState> actions)
     {
         for (var i = 0; i < actions.Count; i++)

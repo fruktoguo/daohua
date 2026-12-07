@@ -5,8 +5,10 @@ using YuoCore.Ecs;
 
 namespace DaoHua.Ecs.Systems;
 
+/// <summary>战斗 Update System 门禁：在准备期、提交跳过期或非当前聚焦玩家帧直接短路。</summary>
 internal static class CombatSystemGate
 {
+    /// <summary>判断该遭遇在当前世界时钟帧内是否应参与 Update 推进。</summary>
     public static bool IsActive(CombatEncounterComponent encounter)
     {
         var clock = EcsSystemContext.Clock(encounter.Entity);
@@ -18,7 +20,7 @@ internal static class CombatSystemGate
 }
 
 /// <summary>
-/// 每次 tick 推进本帧允许的全部战斗自然边界（整段 AdvanceTo，与 OOP 窗口粒度一致）。
+/// 每次 tick 按本窗口战斗预算整段推进允许的全部战斗自然边界。
 /// Encounter 持有时钟和随机序列，玩家与怪物 CombatantComponent.State 与其中的单位引用相同，
 /// 领域原语就地修改真实 ECS 单位。同刻技能、Buff、伤害和死亡是不可拆分的随机原子事件，
 /// 统一由此系统按边界顺序结算；逐边界拆 tick 不改变结果，只会放大外层转换预算。

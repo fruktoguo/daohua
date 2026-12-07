@@ -7,11 +7,17 @@ namespace Domain.World;
 /// <summary>宗门组织的纯规则；驻地使用普通节点身份，建筑仍由节点建筑规则结算。</summary>
 public static class ZongmenRules
 {
+    /// <summary>创建宗门消耗的宗门令牌物品 ID。</summary>
     public const string TokenItemId = "item.zongmen-lingpai";
+    /// <summary>决定成员容量上限的宗门大殿建筑 ID。</summary>
     public const string HallBuildingId = "building.zongmen-dadian";
+    /// <summary>宗门动态驻地节点 ID 前缀（后接无连字符 32 位宗门 GUID）。</summary>
     public const string ResidencePrefix = "node.zongmen.";
+    /// <summary>1 级宗门大殿时的初始成员人数上限。</summary>
     public const double InitialCapacity = 20;
+    /// <summary>宗门大殿每提升 1 级增加的成员容量。</summary>
     public const double CapacityPerLevel = 5;
+    /// <summary>宗门职阶中文名表（下标 0=宗主 至 6=杂役，数值越小权限越高）。</summary>
     public static readonly string[] RoleNames = ["宗主", "副宗主", "太上长老", "长老", "内门弟子", "外门弟子", "杂役"];
 
     /// <summary>名称按统一规范化口径裁决唯一性，避免宽窄字符和首尾空白绕过重名约束。</summary>
@@ -37,7 +43,9 @@ public static class ZongmenRules
     public static (double X, double Y) ResidenceCoordinates(double anchorX, double anchorY)
         => (anchorX + 6, anchorY + 6);
 
+    /// <summary>将宗门 ID 编码为对应的动态驻地节点 ID。</summary>
     public static string ResidenceNodeId(Guid id) => ResidencePrefix + id.ToString("N");
+    /// <summary>尝试从节点 ID 解析宗门驻地 GUID；非宗门驻地节点返回 false。</summary>
     public static bool TryResidenceId(string? nodeId, out Guid id)
     {
         id = default;
@@ -45,8 +53,12 @@ public static class ZongmenRules
             && Guid.TryParseExact(nodeId[ResidencePrefix.Length..], "N", out id);
     }
 
+    /// <summary>按宗门大殿等级计算当前可容纳的最大成员数（20 + 5 × (level - 1)）。</summary>
     public static double MemberCapacity(int hallLevel) => InitialCapacity + CapacityPerLevel * Math.Max(0, hallLevel - 1);
+    /// <summary>判定给定职阶是否具备宗门管理权限（0=宗主 至 3=长老）。</summary>
     public static bool CanManage(int role) => role is >= 0 and <= 3;
+    /// <summary>判定操作者职阶是否可管理目标成员（具备管理权限且职阶严格高于目标）。</summary>
     public static bool CanManageMember(int actorRole, int targetRole) => CanManage(actorRole) && actorRole < targetRole;
+    /// <summary>拼接带宗门单字前缀的角色展示名（无前缀时原样返回）。</summary>
     public static string DisplayName(string name, string? prefix) => string.IsNullOrEmpty(prefix) ? name : $"[{prefix}] {name}";
 }

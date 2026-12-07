@@ -1056,7 +1056,7 @@ public sealed class CombatEncounterState
         TraitListeners.AliveCountsChanged();
     }
 
-    /// <summary>整场遭遇是否存在任意已绑定 ECS 实体的参战单位（用于阻止局部解绑场景静默回退至无实体路径）。</summary>
+    /// <summary>整场遭遇是否存在任意已绑定 ECS 实体的参战单位（用于在派发器缺失时阻止局部解绑静默降级）。</summary>
     public bool HasAnyAttachedEntity
     {
         get
@@ -1688,6 +1688,7 @@ public sealed record CombatExpeditionState(
     [property: JsonIgnore]
     public IReadOnlyList<CombatEvent>? RecentEvents { get; init; }
 
+    /// <summary>按确定性持久化字段比较两个远征状态是否相等：忽略瞬时 <see cref="RecentEvents"/>，并对 <see cref="PlayerWaveAbilities"/> 执行深值比较。</summary>
     public bool Equals(CombatExpeditionState? other)
     {
         if (ReferenceEquals(this, other)) return true;
@@ -1720,6 +1721,7 @@ public sealed record CombatExpeditionState(
             && DungeonEnergyCharged == other.DungeonEnergyCharged;
     }
 
+    /// <summary>基于与 <see cref="Equals(CombatExpeditionState?)"/> 一致的确定性字段计算哈希码（排除瞬时 <see cref="RecentEvents"/>）。</summary>
     public override int GetHashCode()
     {
         var hash = new HashCode();

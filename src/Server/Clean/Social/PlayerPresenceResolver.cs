@@ -16,6 +16,7 @@ public readonly record struct PlayerPresenceResolution(
 /// </summary>
 public static class PlayerPresenceResolver
 {
+    /// <summary>结合实时在线态、断线锚点、当前时刻与月卡延长权益，裁决玩家当前三态存在感及离线挂机截止时间。</summary>
     public static PlayerPresenceResolution Resolve(
         bool online,
         DateTimeOffset? offlineSince,

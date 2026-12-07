@@ -365,6 +365,7 @@ public static class CombatTraitRules
     public static double LevelScale(CombatantState unit, string traitId)
         => 1 + 0.05 * (Math.Max(1, unit.Stats.TraitLevels?.GetValueOrDefault(traitId) ?? 1) - 1);
 
+    /// <summary>按 Ordinal 序判断特质 ID 列表中是否包含指定特质（空列表返回 false）。</summary>
     public static bool ContainsTrait(IReadOnlyList<string>? traits, string traitId)
     {
         if (traits is null) return false;

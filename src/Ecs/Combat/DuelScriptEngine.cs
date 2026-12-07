@@ -17,6 +17,7 @@ namespace DaoHua.Ecs;
 /// </summary>
 public static partial class DuelScriptEngine
 {
+    /// <summary>单名斗法参战者在剧本推演期的单个消耗品槽位运行态。</summary>
     internal sealed class DuelSlotRuntime
     {
         public required ItemDefinition Item { get; init; }
@@ -27,6 +28,7 @@ public static partial class DuelScriptEngine
         public double SustainedExpiresAtSeconds { get; set; }
     }
 
+    /// <summary>单名斗法参战者在剧本推演期的消耗品运行时工作台（槽位分流、独立库存与触发条件）。</summary>
     internal sealed class DuelConsumableRuntime
     {
         public List<DuelSlotRuntime> SustainedSlots { get; } = [];
@@ -265,6 +267,7 @@ public static partial class DuelScriptEngine
         }
     }
 
+    /// <summary>生成阵营成员的规范化排序键，确保 (A, B) 与 (B, A) 传入时内部映射为同一 (SideA, SideB)。</summary>
     private static string CanonicalSideKey(IReadOnlyList<DuelCombatant> side)
     {
         var sb = new StringBuilder(side.Count * 40);
@@ -461,6 +464,7 @@ public static partial class DuelScriptEngine
         }
     }
 
+    /// <summary>扫描双方消耗品冷却、持续到期与战外 Buff 到期时刻，返回下一个消耗品重检边界（秒）。</summary>
     private static double NextConsumableWake(double elapsed,
         DuelConsumableRuntime?[] sideARuntimes, DuelConsumableRuntime?[] sideBRuntimes,
         IReadOnlyList<DuelCombatant> sideACombatants, IReadOnlyList<DuelCombatant> sideBCombatants)
@@ -539,6 +543,7 @@ public static partial class DuelScriptEngine
         var other => other
     };
 
+    /// <summary>比对各单位当前血/蓝/盾与上次已发帧的差值，若变化则补发一条资源同步帧供前端血条平滑对齐。</summary>
     private static void EmitResourceSyncIfChanged(
         CombatEncounterState encounter,
         CombatSide initiatorCombatSide,
@@ -647,6 +652,7 @@ public static partial class DuelScriptEngine
         }
     }
 
+    /// <summary>把共享统计账本按阵营各成员视角分别重标（本人置为 player，其余队友置为 ally:{i}）。</summary>
     private static IReadOnlyList<CombatUnitStatDocument>[] ProjectSideMemberStats(
         CombatUnitStatsBook statsBook,
         IReadOnlyList<CombatantState> sideUnits,

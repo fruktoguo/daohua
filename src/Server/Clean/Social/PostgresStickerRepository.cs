@@ -7,7 +7,9 @@ namespace Server.Clean.Social;
 /// <summary>表情包业务异常类型。</summary>
 public enum StickerOperationFailure
 {
+    /// <summary>请求参数、表情包 ID 或图片地址格式无效。</summary>
     InvalidArgument = 0,
+    /// <summary>活跃收藏表情包数量超出单角色上限。</summary>
     LimitExceeded = 1
 }
 
@@ -17,7 +19,9 @@ public sealed class StickerOperationException(
     string message,
     StickerSyncStateResponse? currentState = null) : Exception(message)
 {
+    /// <summary>业务失败分类。</summary>
     public StickerOperationFailure Failure { get; } = failure;
+    /// <summary>超限冲突时附带的服务端权威表情包快照，供客户端纠偏同步。</summary>
     public StickerSyncStateResponse? CurrentState { get; } = currentState;
 }
 
@@ -77,10 +81,13 @@ public sealed record StickerDeleteRequest(
 /// </summary>
 public sealed partial class PostgresStickerRepository(NpgsqlDataSource dataSource)
 {
+    /// <summary>单角色允许收藏的活跃自定义表情包数量上限。</summary>
     public const int MaxStickersPerPlayer = 100;
     /// <summary>单角色软删除墓碑总量上限：超出按删除时刻升序物理淘汰最旧墓碑（响应侧本就只回最近 200 条）。</summary>
     public const int MaxTombstonesPerPlayer = 200;
+    /// <summary>表情包外链 URL 最大字符长度。</summary>
     public const int MaxUrlLength = 200;
+    /// <summary>表情包客户端唯一标识最大字符长度。</summary>
     public const int MaxStickerIdLength = 64;
 
     [GeneratedRegex("^[a-zA-Z0-9_-]{1,64}$", RegexOptions.CultureInvariant)]

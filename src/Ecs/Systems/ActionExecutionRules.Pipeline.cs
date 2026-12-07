@@ -125,7 +125,7 @@ internal static partial class ActionExecutionRules
                 return;
             }
             var definition = e.Catalog.Actions.Get(action.Intent.ActionId);
-            // 阻塞恢复复核与 OOP 管线同一原语：濒死复苏归一气血 + 准入重跑，
+            // 阻塞恢复复核走统一准入原语：濒死复苏归一气血后重跑准入，
             // 恢复转 Running 由后续分派接管；仍受阻才出队/轮转/停泊。
             if (action.Status == ActionQueueStatus.Blocked)
             {
@@ -311,6 +311,7 @@ internal static partial class ActionExecutionRules
         e.Definition = null;
     }
 
+    /// <summary>递增本资源窗口的状态转换计数；超过 <see cref="MaxTransitionsPerAdvance"/> 时立即中止以防死循环。</summary>
     internal static void CountTransition(EcsActionExecutionComponent e)
     {
         if (++e.Transitions > MaxTransitionsPerAdvance)

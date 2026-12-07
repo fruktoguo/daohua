@@ -301,7 +301,7 @@ public sealed record BuildingDefinition(
         }
     }
 
-    /// <summary>计算指定已建成等级（level >= 1）下的实际未折减效果；level <= 0 返回 Empty。</summary>
+    /// <summary>计算指定已建成等级（level &gt;= 1）下的实际未折减效果；level &lt;= 0 返回 Empty。</summary>
     public Domain.World.BuildingEffectSet EffectAtLevel(int level)
     {
         if (level <= 0) return Domain.World.BuildingEffectSet.Empty;

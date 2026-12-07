@@ -55,6 +55,9 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         }
     }
 
+    /// <summary>
+    /// 初始化单个 ECS 世界分片：创建独占 Fiber、装配世界时钟与战斗生命周期钩子，并预建配表全部地图节点实体。
+    /// </summary>
     public EcsWorldShard(GameDataCatalog? gameData = null, DateTimeOffset? startAt = null, string? fiberName = null, bool setWorldAsDefault = true, bool ownCloseSystemTry = true,
         DuelAdvanceOptions? duelAdvance = null)
     {
@@ -96,15 +99,23 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         }
     }
 
+    /// <summary>本分片使用的游戏配表目录。</summary>
     public GameDataCatalog GameData { get; }
+    /// <summary>世界时钟起点。</summary>
     public DateTimeOffset StartAt { get; }
+    /// <summary>本分片独占的 YuoWorld 实例。</summary>
     public YuoWorld World => _fiber.World;
+    /// <summary>驱动本分片单写者串行执行的 YuoFiber。</summary>
     public YuoFiber Fiber => _fiber;
+    /// <summary>本分片当前已装载的玩家实体数。</summary>
     public int PlayerCount => _players.Count;
+    /// <summary>本分片当前已创建的地图节点实体数。</summary>
     public int MapNodeCount => _nodes.Count;
 
-    /// 把宿主从公共节点注册表读取的不可变投影写入玩家世界分段。
-    /// 实际投影变化推进状态版本并标记 World；相同投影保持幂等。
+    /// <summary>
+    /// 把宿主从公共节点注册表读取的不可变投影写入玩家世界分段与对应节点实体镜像。
+    /// 实际投影变化时标脏 World；相同投影保持幂等返回 false。
+    /// </summary>
     public bool ApplyNodeBuildingProjection(Guid playerId, EcsNodeBuildingProjection projection, DateTimeOffset now)
         => ExecuteOwned(() =>
         {
@@ -156,12 +167,15 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     public SimulationResult? DrainSimulationResult(Guid playerId)
         => ExecuteOwned(() => _simulationResults.Remove(playerId, out var result) ? result : null);
 
+    /// <summary>读取该玩家当前待持久化的分段集合快照。</summary>
     public PlayerSectionKind[] GetDirtySections(Guid playerId)
         => ExecuteOwned(() => GetPlayer(playerId).GetComponent<PlayerIdentityComponent>()!.DirtySections.ToArray());
 
+    /// <summary>把指定分段标记为脏并递增值守流水号。</summary>
     public void MarkDirty(Guid playerId, PlayerSectionKind section)
         => ExecuteOwned(() => GetPlayer(playerId).GetComponent<PlayerIdentityComponent>()!.MarkDirty(section));
 
+    /// <summary>宿主完成刷盘后从待持久化集合中移除已确认分段。</summary>
     public void AcknowledgeDirtySections(Guid playerId, IEnumerable<PlayerSectionKind> sections)
         => ExecuteOwned(() => GetPlayer(playerId).GetComponent<PlayerIdentityComponent>()!.DirtySections.ExceptWith(sections));
 
@@ -324,18 +338,21 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         });
     }
 
+    /// <summary>从聚合对象导出状态并创建玩家实体。</summary>
     public Guid CreatePlayer(PlayerAggregate aggregate, IReadOnlyCollection<AssetBalance>? balances = null)
     {
         ArgumentNullException.ThrowIfNull(aggregate);
         return CreatePlayer(aggregate.ExportState(), balances);
     }
 
+    /// <summary>在分片所有权内幂等创建长期存在的地图节点实体并返回实体 ID。</summary>
     public long CreateMapNode(WorldNode node) => ExecuteOwned(() => CreateMapNodeCore(node));
 
     /// <summary>按节点 ID 解析长期存在的地图节点实体；配表未覆盖的节点返回 null。</summary>
     public long? GetMapNodeEntityId(string nodeId)
         => ExecuteOwned(() => _nodes.TryGetValue(nodeId, out var id) ? id : (long?)null);
 
+    /// <summary>在分片所有权内创建怪物实体，并可选挂载到指定父节点实体。</summary>
     public long CreateMonster(string monsterDefinitionId, long? parentNodeEntityId = null)
         => ExecuteOwned(() => CreateMonsterCore(monsterDefinitionId, parentNodeEntityId));
 
@@ -357,6 +374,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                     new ActionIntent(actionId, repeatCount), _clock.Current, GameData.Actions));
         });
 
+    /// <summary>按完整行动意图把行动追加到玩家队列末尾。</summary>
     public void EnqueueActionIntent(Guid playerId, ActionIntent intent, Guid? actionInstanceId = null)
         => ExecuteOwned(() =>
         {
@@ -370,6 +388,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                     intent, _clock.Current, GameData.Actions));
         });
 
+    /// <summary>把本分片全部已装载玩家推进到指定目标时刻。</summary>
     public ValueTask RunOnceAsync(DateTimeOffset target, CancellationToken cancellationToken = default)
         => new(RunOnceCoreAsync(target, null, cancellationToken));
 
@@ -377,9 +396,11 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     public ValueTask RunPlayerOnceAsync(Guid playerId, DateTimeOffset target, CancellationToken cancellationToken = default)
         => new(RunOnceCoreAsync(target, playerId, cancellationToken));
 
+    /// <summary>导出单个玩家的完整领域快照与资产余额。</summary>
     public EcsPlayerSnapshot ExportSnapshot(Guid playerId)
         => ExecuteOwned(() => ExportSnapshotCore(playerId));
 
+    /// <summary>按 PlayerId 升序导出本分片全部玩家的完整领域快照。</summary>
     public EcsPlayerSnapshot[] ExportSnapshots()
         => ExecuteOwned(() => _players.Keys.OrderBy(id => id).Select(ExportSnapshotCore).ToArray());
 
@@ -528,7 +549,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     /// <summary>弃战与后续队列变更共用一份命令视图，并在该玩家 Fiber 内完成。</summary>
     internal ValueTask<IReadOnlySet<PlayerSectionKind>> MutatePlayerWithDuelForfeitAsync(Guid playerId,
         Action<PlayerAggregate, TryForfeitDuel> mutate, bool destroyEncounters)
-        // 和原同步命令一样，推进完成后不因调用方断线而中断内存变更。
+        // 推进完成后不因调用方断线而中断内存变更，确保弃战回执与队列状态原子一致。
         => RunOwnedMailboxAsync(() =>
         {
             var entity = GetPlayer(playerId);
@@ -594,7 +615,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     public long GetStateVersion(Guid playerId)
         => ExecuteOwned(() => GetPlayer(playerId).GetComponent<PlayerIdentityComponent>()!.StateVersion);
 
-    /// <summary>属性输入修订号（与 OOP 锁内 WireAttributesChanged 判定的输入等价）：面板解析输入四元组的版本和。</summary>
+    /// <summary>属性输入修订号：面板解析输入四元组（成长、世界、Buff、配装）的版本和，用于检测派生属性是否需要刷新。</summary>
     public long AttributeRevision(Guid playerId)
         => ExecuteOwned(() =>
         {
@@ -704,8 +725,8 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             }
             var cursor = executions.Count > 0 ? executions.Values.Min(EcsActionSession.Current) : target;
             var steps = 0;
-            // 离线采集/制造仍合并资源窗口，在所属 Fiber 的一条消息内派发各次准入；
-            // 只消费邮箱，不增加 World 帧。队首切到战斗或旅行后仍回到原有普通推进。
+            // 离线采集/制造合并自然资源窗口，在所属 Fiber 的一条消息内派发各次准入，
+            // 只消费邮箱不增加 World 帧；队首切到战斗或旅行后退回完整 ECS 逐边界推进循环。
             var bulkCompleted = false;
             if (playerId is not null && executions.Count == 1 && executions.Values.All(EcsActionSession.CanBulkAdvance))
             {
@@ -1132,7 +1153,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         using var lifecycleMeasurement = RuntimeInstrumentation.Measure("lifecycle.entity_create.encounter");
         var player = GetPlayer(playerId);
         if (!GameData.CombatEncounters.TryGetValue(encounterId, out var definition)) throw new DomainException(DomainErrorCode.NotFound, $"遭遇 {encounterId} 不存在。");
-        // 与 OOP 远征入口共用属性解析和技能槽映射；不能用 Combat 分段里的旧面板或空技能覆盖装备结果。
+        // 与正常远征入口共用属性解析和技能槽映射，不能用 Combat 分段里的静态面板或空技能覆盖装备结果。
         var playerState = ExportSnapshotCore(playerId).State;
         // 战外 Buff 以 CombatEncounterState.Buffs 注入并由战斗边界计时；属性面板解析不能
         // 再把同一组 AttackSpeed/减伤点数折叠一次，否则会产生双倍增益与随机序列漂移。
@@ -1406,7 +1427,9 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         }
         var state = new PlayerAggregateState(new PlayerId(identity.PlayerId), new AccountId(Guid.Parse(identity.AccountId)), identity.DisplayName, identity.CreatedAt, queue.LastAdvancedAt, identity.Presence, identity.OfflineSinceAt, identity.StateVersion, identity.GameDataFingerprint,
             new PlayerProgressionState(progression.RealmLevel, progression.Experience, progression.CompletedActions, progression.Progression.SimulationCarrySeconds, progression.Progression.NormalKills, progression.Progression.EliteKills, progression.Progression.BossKills, progression.Progression.TotalDefeats, progression.Progression.CultivationSeconds, progression.AgeSeconds, progression.Progression.Foundation, progression.Progression.CombatExperience, progression.Progression.LifetimeExperience, progression.Progression.TraitIds.Count > 0 ? progression.Progression.TraitIds.ToArray() : null, progression.Progression.DefeatedMonsterIds.Count > 0 ? progression.Progression.DefeatedMonsterIds.ToArray() : null, progression.Progression.UnlockedTraits.Count > 0 ? progression.Progression.UnlockedTraits.Values.ToArray() : null, progression.Progression.HeavenGate.RolledValues, progression.Progression.HeavenGate.ConfirmedValues, progression.Progression.HeavenGate.Entered, progression.Progression.HeavenGate.RerollCount, progression.Progression.StagedEnhancements.Count > 0 ? progression.Progression.StagedEnhancements.Values.Select(r => r.Clone()).ToArray() : null, progression.Progression.DuelWins, progression.Progression.DuelLosses, progression.Progression.Genji.Points, progression.Progression.Genji.Unlocked, progression.Progression.TiliValue, progression.Progression.TiliUpdatedAtUnixSeconds),
-            new PlayerWorldStateDocument(world.NodeId, world.X, world.Y, world.ExplorationSeed, world.World.EdgeId, world.World.EdgeProgress, world.World.NodeBuildings, world.World.NodeBuildingEffects, world.World.NodeBuildingNodeId, world.World.NodeBuildingUsages),
+            new PlayerWorldStateDocument(world.NodeId, world.X, world.Y, world.ExplorationSeed, world.World.EdgeId, world.World.EdgeProgress, world.World.NodeBuildings, world.World.NodeBuildingEffects, world.World.NodeBuildingNodeId, world.World.NodeBuildingUsages,
+                world.World.TeleportAnchors.Count > 0 ? world.World.TeleportAnchors.ToArray() : null,
+                world.World.MingshiTeleportCooldownUntilUnixSeconds),
             new PlayerCombatStateDocument(resources.Hitpoints, resources.MaxHitpoints, resources.Manapoints, resources.MaxManapoints, combat.AttackPower, combat.Defense, resources.Resources.RegenCarrySeconds) { Skills = combat.Combat.Skills, Buffs = combat.Combat.Buffs, TalismanCooldowns = combat.Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(combat.Combat.TalismanCooldowns, StringComparer.Ordinal) : null },
             buffs.Active.ToArray(), loadout.Loadout.EquippedInstances.ToArray(), loadout.Loadout.LearnedAbilities.ToArray(), new PlayerSettingsStateDocument(settings.Settings.Locale, settings.Settings.NotificationsEnabled, settings.Settings.LoopEnabled, settings.Settings.AutoTravelEnabled, settings.Settings.AutoUseSlots.ToArray(), settings.Settings.RenameCooldownUntilUnixSeconds, settings.Settings.QueuePaused, settings.Settings.TutorialStep, settings.Settings.TutorialRewardsStep, settings.Settings.Avatar, settings.Settings.UnlockedAvatars.ToArray(), settings.Settings.RespawnPolicy, settings.Settings.RespawnTargetPlayerId, settings.Settings.PublicLoadoutVisible, settings.Settings.LoadoutInspectPrice, settings.Settings.AppliedPresetActionId, settings.Settings.MonthlyCardExpiresAtUnixSeconds), actions, loadout.Loadout.Export(), duel.Document,
             loadout.Loadout.EquippedItemIds.ToArray());
@@ -1416,6 +1439,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         return new EcsPlayerSnapshot(identity.PlayerId, entity.ID, state, inventory);
     }
 
+    /// <summary>销毁本分片 Fiber 与所有权门闩，并归还追踪桥接及异常开关租约。</summary>
     public void Dispose()
     {
         if (_disposed) return;
@@ -1428,6 +1452,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             if (_ownsCloseSystemTry) ExitCloseSystemTry();
         }
     }
+    /// <summary>异步释放入口；与 <see cref="Dispose"/> 等价。</summary>
     public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
 }
 
@@ -1454,7 +1479,9 @@ public sealed record EcsNodeBuildingProjection(
     string? NodeId,
     IReadOnlyList<NodeBuildingUsage> Usages);
 
+/// <summary>战斗单位属性辅助扩展。</summary>
 internal static class CombatantStatsExtensions
 {
+    /// <summary>返回替换了灵力上限的新属性副本。</summary>
     public static CombatantStats WithMana(this CombatantStats stats, double maxMana) => stats with { MaxManapoints = maxMana };
 }

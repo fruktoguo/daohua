@@ -14,6 +14,7 @@ namespace DaoHua.Ecs.Systems;
 [SystemOrder(100)]
 public sealed class CombatPveBattleStartSystem : YuoSystem<CombatEncounterComponent>, ICombatPveBattleStartPhase
 {
+    /// <summary>触发开场零秒特质反应并标记相位已消费。</summary>
     public override void Run(CombatEncounterComponent host)
     {
         var context = host.PhaseContext!;
@@ -26,6 +27,7 @@ public sealed class CombatPveBattleStartSystem : YuoSystem<CombatEncounterCompon
 [SystemOrder(100)]
 public sealed class CombatPveInitialActionSystem : CombatActSystem, ICombatPveInitialActionPhase
 {
+    /// <summary>在入场特质落账后为全场双方单位执行首次行动决策。</summary>
     public override void Run(CombatEncounterComponent host)
     {
         var context = host.PhaseContext!;
@@ -38,6 +40,7 @@ public sealed class CombatPveInitialActionSystem : CombatActSystem, ICombatPveIn
 [SystemOrder(100)]
 public sealed class CombatPveNextActionSystem : CombatActSystem, ICombatPveNextActionPhase
 {
+    /// <summary>为本边界刚完成出手的单个友方或敌方单位排定下一次技能或普攻。</summary>
     public override void Run(CombatEncounterComponent host)
     {
         var context = host.PhaseContext!;
@@ -72,6 +75,7 @@ internal readonly record struct CombatPveConsumableWork(
 [SystemOrder(100)]
 public sealed class CombatPveConsumableSystem : YuoSystem<CombatEncounterComponent>, ICombatPveConsumablePhase
 {
+    /// <summary>向 PvE 遭遇宿主同步派发一次即时消耗品级联唤醒。</summary>
     internal static void Wake(CombatEncounterComponent host, CombatPhaseContext context, EcsActionExecutionComponent execution,
         DateTimeOffset at, CombatFactDelta? delta)
     {
@@ -79,6 +83,7 @@ public sealed class CombatPveConsumableSystem : YuoSystem<CombatEncounterCompone
         EcsCombatPhaseDispatcher.Instance.Dispatch<ICombatPveConsumablePhase>(host, context);
     }
 
+    /// <summary>基于当前存活战态重复复查即时消耗品直至整轮无激活，并实时扣减工作钱包与累计请求资产增量。</summary>
     public override void Run(CombatEncounterComponent host)
     {
         var context = host.PhaseContext!;
@@ -115,6 +120,7 @@ internal readonly record struct CombatPveSettlementWork(
 [SystemOrder(100)]
 public sealed class CombatPveSettlementSystem : YuoSystem<CombatEncounterComponent>, ICombatPveSettlementPhase
 {
+    /// <summary>在遭遇宿主上同步派发 PvE 结算相位并返回本窗口结算后剩余的推进时长（秒）。</summary>
     internal static double Complete(CombatEncounterComponent host, CombatPveSettlementWork work)
     {
         var context = new CombatPhaseContext { Encounter = host.State, PveSettlement = work };
@@ -122,6 +128,7 @@ public sealed class CombatPveSettlementSystem : YuoSystem<CombatEncounterCompone
         return context.PveSettlementRemainingSeconds;
     }
 
+    /// <summary>执行本次 PvE 战斗窗口或终局结算并把剩余窗口时长写回上下文。</summary>
     public override void Run(CombatEncounterComponent host)
     {
         var context = host.PhaseContext!;

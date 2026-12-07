@@ -293,6 +293,7 @@ public sealed partial class PlayerAggregate
             InitialTiliUpdatedAtUnixSeconds: resolvedTiliUpdatedAt);
     }
 
+    /// <summary>深拷贝触发条件映射，隔离源字典与各 <see cref="JsonElement"/> 底层文档生命周期；空表返回 null。</summary>
     internal static Dictionary<string, JsonElement[]>? CloneTriggerMap(IReadOnlyDictionary<string, JsonElement[]> source)
     {
         if (source.Count == 0) return null;
@@ -306,6 +307,7 @@ public sealed partial class PlayerAggregate
         return cloned;
     }
 
+    /// <summary>仅深拷贝当前已采集消耗品槽实际引用到的触发条件条目，避免冻结快照携带未上场消耗品的冗余规则。</summary>
     internal static Dictionary<string, JsonElement[]>? CloneConsumableTriggersForSlots(
         IReadOnlyDictionary<string, JsonElement[]>? source,
         IReadOnlyList<ActionConsumableSlot>? slots)
@@ -440,6 +442,7 @@ public sealed partial class PlayerAggregate
     }
 }
 
+/// <summary>行动参与成员冻结快照的离线/持久化构筑入口，保证离线重建与在线采集输出完全同构。</summary>
 public sealed partial record ActionParticipantSnapshot
 {
     /// <summary>从持久化快照重建成员冻结面板（离线/未加载成员路径；与聚合采集同构输出）。</summary>

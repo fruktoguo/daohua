@@ -1219,8 +1219,8 @@ public sealed class PostgresMarketRepository(
 
     /// <summary>
     /// 单语句余额增减：存在则累加、不存在则按增量插入；结算结果越界（负余额/非有限）时
-    /// 两侧 WHERE 静默跳过，随后按当前余额抛出与旧实现一致的余额不足错误。
-    /// 与旧的 FOR UPDATE 锁读 + upsert 语义一致，但只有 1 次往返。
+    /// 两侧 WHERE 静默跳过，随后读取当前余额抛出 <see cref="EconomyInsufficientBalanceException"/>。
+    /// 相比先 FOR UPDATE 锁读再 upsert 仅需 1 次往返。
     /// </summary>
     private static async Task ChangeBalanceAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, AssetDelta delta, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -1252,7 +1252,7 @@ public sealed class PostgresMarketRepository(
         command.Parameters.Add(new NpgsqlParameter { Value = now });
         if (await command.ExecuteScalarAsync(cancellationToken) is double)
             return;
-        // 新行值域守卫或既有行余额不足拒绝了写入：读取当前余额构造与旧实现一致的错误证据（事务随即回滚）。
+        // 新行值域守卫或既有行余额不足拒绝了写入：读取当前余额作为异常取证字段并抛错（事务随即回滚）。
         double current;
         await using (var probe = new NpgsqlCommand("""
             SELECT quantity FROM economy.player_asset_balances
@@ -1350,6 +1350,7 @@ public sealed class PostgresMarketRepository(
 
 /// <summary>
 /// 坊市交易违规异常（自买自卖违背订单簿物理不变量）。
+/// </summary>
 public sealed class MarketProhibitedTradeException(string message) : ArgumentException(message);
 
 /// <summary>到期合批关单的目标订单（由内存盘口到期索引收集）。</summary>

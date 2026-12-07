@@ -113,6 +113,10 @@ public sealed class PostgresEconomyRepository(
         return result;
     }
 
+    /// <summary>
+    /// 按幂等键查询已提交的经济事务结果；持久化账本事务还会校验请求指纹是否一致（防同键异参），
+    /// 瞬时幂等事务仅检查幂等记录存在性。未命中返回 null（不能单独作为已回滚凭据）。
+    /// </summary>
     public async ValueTask<EconomyTransactionResult?> FindCommittedAsync(
         EconomyTransactionRequest request, CancellationToken cancellationToken = default)
     {
@@ -137,6 +141,10 @@ public sealed class PostgresEconomyRepository(
             : null;
     }
 
+    /// <summary>
+    /// 在事务内按「玩家身份 → 运行时租约」顺序加行锁校验写者所有权；
+    /// 身份停用或租约已易主/过期时抛出 <see cref="PlayerOwnershipLostException"/>，防止失权旧写者落盘。
+    /// </summary>
     internal static async ValueTask CheckRuntimeOwnerAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
         Guid playerId, Guid? ownerInstanceId, CancellationToken cancellationToken)
     {
@@ -161,6 +169,14 @@ public sealed class PostgresEconomyRepository(
             throw new PlayerOwnershipLostException(playerId);
     }
 
+    /// <summary>已提交持久化经济事务的投影记录，供幂等重放校验与结果复用。</summary>
+    /// <param name="TransactionId">首次提交的事务 ID。</param>
+    /// <param name="IdempotencyKey">唯一幂等键。</param>
+    /// <param name="RequestHash">规范化请求内容 SHA-256 指纹。</param>
+    /// <param name="TransactionType">业务事务类型标识。</param>
+    /// <param name="ActorId">事务发起玩家 ID。</param>
+    /// <param name="ResultPayload">事务落盘的结果载荷。</param>
+    /// <param name="CommittedAt">事务提交时刻。</param>
     internal sealed record CommittedEconomyRecord(
         Guid TransactionId,
         string IdempotencyKey,
@@ -170,6 +186,7 @@ public sealed class PostgresEconomyRepository(
         ReadOnlyMemory<byte> ResultPayload,
         DateTimeOffset CommittedAt);
 
+    /// <summary>按幂等键查询已落库的持久化经济事务；处于事务内且 <paramref name="lockRow"/> 为 true 时附加 FOR SHARE 锁。</summary>
     internal static async ValueTask<CommittedEconomyRecord?> TryLoadCommittedAsync(
         NpgsqlConnection connection, NpgsqlTransaction? transaction, string idempotencyKey,
         CancellationToken cancellationToken, bool lockRow = true)
@@ -188,6 +205,7 @@ public sealed class PostgresEconomyRepository(
             reader.GetFieldValue<byte[]>(5), reader.GetFieldValue<DateTimeOffset>(6));
     }
 
+    /// <summary>提交数据库事务；非 PostgreSQL 确定性错误（如提交后断连）统一包装为 <see cref="EconomyCommitOutcomeUnknownException"/> 供调用方按幂等键确认结局。</summary>
     internal static async ValueTask CommitTransactionAsync(
         NpgsqlTransaction transaction, Guid transactionId, CancellationToken cancellationToken)
     {
@@ -201,6 +219,7 @@ public sealed class PostgresEconomyRepository(
         }
     }
 
+    /// <summary>校验重放请求与已提交事务的发起人、类型和合并后增量指纹是否完全一致；不一致时抛出 <see cref="EconomyIdempotencyConflictException"/>。</summary>
     internal static EconomyTransactionResult ValidateReplay(
         EconomyTransactionRequest request, CommittedEconomyRecord existing)
     {
@@ -435,7 +454,7 @@ public sealed class PostgresEconomyRepository(
 
     /// <summary>
     /// 单语句余额增减：存在则累加、不存在则按增量插入。结算结果越界（负余额/非有限）时
-    /// 两侧 WHERE 令语句静默跳过——随后按当前余额抛出与旧实现一致的余额不足错误。
+    /// 两侧 WHERE 令语句静默跳过——随后读取当前余额抛出 <see cref="EconomyInsufficientBalanceException"/>。
     /// RETURNING 带回落库后的 quantity/version；锁序与逐行处理顺序由调用方固定排序保证。
     /// </summary>
     private static async Task<AssetBalanceRecord> ApplyBalanceDeltaAsync(
@@ -475,7 +494,7 @@ public sealed class PostgresEconomyRepository(
         if (await reader.ReadAsync(cancellationToken))
             return new AssetBalanceRecord(delta.PlayerId, delta.AssetId, delta.Variant, reader.GetDouble(0), reader.GetInt64(1));
         await reader.DisposeAsync();
-        // 新行值域守卫或既有行余额不足拒绝了写入：读取当前余额构造与旧实现一致的错误证据（事务随即回滚）。
+        // 新行值域守卫或既有行余额不足拒绝了写入：读取当前余额作为异常取证字段并抛错（事务随即回滚）。
         var available = await ReadBalanceAsync(connection, transaction, delta, cancellationToken);
         throw new EconomyInsufficientBalanceException(delta, available);
     }
@@ -647,6 +666,7 @@ internal static class PlayerCommitGates
         return ordered;
     }
 
+    /// <summary>按升序依次获取所有条带信号量；中途取消或异常时自动逆序释放已获取条带。</summary>
     public static async ValueTask AcquireAllAsync(int[] stripes, CancellationToken cancellationToken)
     {
         var acquiredCount = 0;
@@ -667,6 +687,7 @@ internal static class PlayerCommitGates
         }
     }
 
+    /// <summary>释放此前通过 <see cref="AcquireAllAsync"/> 获取的全部条带信号量。</summary>
     public static void ReleaseAll(int[] stripes)
     {
         foreach (var stripe in stripes)

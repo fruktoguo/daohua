@@ -112,7 +112,9 @@ public sealed class VersionedDictionary<TKey, TValue> : IDictionary<TKey, TValue
 {
     private readonly Dictionary<TKey, TValue> _inner;
 
+    /// <summary>使用默认键比较器初始化带版本号的可变字典。</summary>
     public VersionedDictionary() : this(null) { }
+    /// <summary>使用指定键比较器初始化带版本号的可变字典。</summary>
     public VersionedDictionary(IEqualityComparer<TKey>? comparer)
     {
         _inner = comparer is null ? new() : new(comparer);

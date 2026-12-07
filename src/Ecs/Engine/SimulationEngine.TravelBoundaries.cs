@@ -17,7 +17,7 @@ public static partial class SimulationEngine
         ActionDefinition definition, GameDataCatalog gameData, DateTimeOffset at, ActionMutationBatch mutations)
         => DaoHua.Ecs.Systems.ActionExecutionRules.PrepareTravelAction(player, action, definition, gameData, at, mutations);
 
-    /// <summary>按原资源窗口预算推进移动，跨路段坐标与到达结算使用原浮点顺序。</summary>
+    /// <summary>按资源窗口预算推进移动，保持跨路段坐标插值与到达结算的确定性浮点顺序。</summary>
     public static double AdvanceTravelBoundary(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog gameData, DateTimeOffset from, DateTimeOffset target,
         double remainingSeconds, ActionMutationBatch mutations)

@@ -7,15 +7,22 @@ namespace Domain.Player;
 /// <summary>秘法页即时物品操作的确定性规则。</summary>
 public static class SecretArtRules
 {
+    /// <summary>化灵秘法行动 ID。</summary>
     public const string LiquefyActionId = "secret_art.liquefy";
+    /// <summary>拆解秘法行动 ID。</summary>
     public const string DisassembleActionId = "secret_art.disassemble";
+    /// <summary>转化秘法行动 ID。</summary>
     public const string ConvertActionId = "secret_art.convert";
 
+    /// <summary>判断给定行动 ID 是否属于秘法页三大行动（化灵/拆解/转化）。</summary>
     public static bool IsSecretArtAction(string actionId) =>
         actionId is LiquefyActionId or DisassembleActionId or ConvertActionId;
 
+    /// <summary>化灵产出灵气倍率（基础灵石回收价 × 3）。</summary>
     public const double LiquefactionMultiplier = 3;
+    /// <summary>拆解材料返还比例（原配方消耗的 70%）。</summary>
     public const double DisassemblyReturnRatio = 0.70;
+    /// <summary>残卷合成完整功法秘籍的基础成功概率（5%）。</summary>
     public const double FragmentTomeChance = 0.05;
     /// <summary>化灵单轮基础耗时基数（秒）：实际 = 基数 + 每级耗时 × (物品等级 − 1)。</summary>
     public const double LiquefyBaseDurationSeconds = 5;

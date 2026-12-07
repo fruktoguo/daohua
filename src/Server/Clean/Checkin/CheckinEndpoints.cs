@@ -9,6 +9,7 @@ namespace Server.Clean.Checkin;
 /// </summary>
 public static class CheckinEndpoints
 {
+    /// <summary>向终结点路由表注册每日签到查询与领取接口（<c>/api/v1/checkin/*</c>）。</summary>
     public static void Map(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);

@@ -42,6 +42,7 @@ public sealed record PlayerReportLevelUp(string Kind, string TargetId, double Fr
 /// <summary>战报等级提升容器：同一目标的多次升级自动合并为起止跨度（首段起点 → 末段终点）。</summary>
 public sealed class PlayerReportLevelUpList : List<PlayerReportLevelUp>
 {
+    /// <summary>追加单条升级记录；若列表中已存在同类型同目标记录，则合并为更宽的起止等级跨度。</summary>
     public new void Add(PlayerReportLevelUp levelUp)
     {
         var index = FindIndex(entry => entry.Kind == levelUp.Kind && entry.TargetId == levelUp.TargetId);
@@ -60,6 +61,7 @@ public sealed class PlayerReportLevelUpList : List<PlayerReportLevelUp>
         }
     }
 
+    /// <summary>批量追加升级记录，每条均执行同目标跨度合并语义。</summary>
     public new void AddRange(IEnumerable<PlayerReportLevelUp> collection)
     {
         foreach (var item in collection) Add(item);

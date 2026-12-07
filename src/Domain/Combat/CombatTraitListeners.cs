@@ -42,8 +42,10 @@ internal sealed class CombatTraitListeners(CombatEncounterState encounter)
         foreach (var listener in _aliveCountListeners) Refresh(listener, allies, enemies);
     }
 
+    /// <summary>当前遭遇内已绑定的存活人数监听项只读视图；无监听者时为 null。</summary>
     internal IReadOnlyList<Listener>? Bindings => _aliveCountListeners;
 
+    /// <summary>移除入场或恢复阶段检出的无资格条件特质 Buff，并在清理后释放待清理清单。</summary>
     internal void RemoveUnboundBuffs()
     {
         if (_unboundBuffOwners is { } owners)
@@ -86,6 +88,7 @@ internal sealed class CombatTraitListeners(CombatEncounterState encounter)
         return active.ToArray();
     }
 
+    /// <summary>统计当前遭遇双方仍存活的参战单位数。</summary>
     internal (double Allies, double Enemies) CountAlive()
         => (encounter.PlayerAllies.Count(static unit => unit.IsAlive), encounter.Enemies.Count(static unit => unit.IsAlive));
 
@@ -96,6 +99,10 @@ internal sealed class CombatTraitListeners(CombatEncounterState encounter)
             checker.Refresh(encounter, listener.Unit, isSideA ? allies : enemies, isSideA ? enemies : allies);
     }
 
+    /// <summary>单个单位的存活人数条件特质监听绑定项。</summary>
+    /// <param name="Unit">被监听并接收条件 Buff 的战斗单位。</param>
+    /// <param name="Order">入场顺序号，保证刷新顺序确定。</param>
+    /// <param name="Checkers">该单位已激活的存活人数检查器列表（已按规则顺序排序）。</param>
     internal readonly record struct Listener(CombatantState Unit, int Order, CombatAliveCountTraitChecker[] Checkers);
 
     private sealed class OutnumberedChecker() : CombatAliveCountTraitChecker(
@@ -119,10 +126,14 @@ internal sealed class CombatTraitListeners(CombatEncounterState encounter)
 /// <summary>无状态的存活人数检查器；装配资格由监听表保证，规则只判断当前人数与单位存活状态。</summary>
 internal abstract class CombatAliveCountTraitChecker(string traitId, string buffId, string name, double points, int order)
 {
+    /// <summary>对应的特质标识。</summary>
     internal string TraitId { get; } = traitId;
+    /// <summary>条件满足时挂载到单位身上的 Buff 标识。</summary>
     internal string BuffId { get; } = buffId;
+    /// <summary>规则排序权重，确保多特质同单位时 Buff 列表与浮点累加顺序确定。</summary>
     internal int Order { get; } = order;
 
+    /// <summary>按当前敌我存活人数刷新单位的条件特质 Buff；层数归零或单位阵亡时移除，无变化时跳过避免重复记录。</summary>
     internal void Refresh(CombatEncounterState encounter, CombatantState unit, double own, double opponents)
     {
         var stacks = unit.IsAlive ? ResolveStacks(own, opponents) : 0;
@@ -140,7 +151,10 @@ internal abstract class CombatAliveCountTraitChecker(string traitId, string buff
             DuelRecordActionKind.Trait, encounter.ElapsedSeconds, TraitId);
     }
 
+    /// <summary>从目标单位移除本检查器管理的条件特质 Buff。</summary>
     internal void Remove(CombatantState unit) => unit.RemoveBuffsWhere(buff => buff.BuffId == BuffId);
+    /// <summary>根据己方与敌方当前存活人数计算 Buff 目标层数（返回 0 表示不触发）。</summary>
     protected abstract double ResolveStacks(double own, double opponents);
+    /// <summary>按特质等级折算后的单层效果点数构造 Buff 效果载荷。</summary>
     protected abstract BuffEffect[] Effects(double value);
 }

@@ -31,6 +31,10 @@ internal static partial class ActionExecutionRules
         return boundary;
     }
 
+    /// <summary>
+    /// 计算下一个资源自然边界：先清理到期战外 Buff、对账耐用品 Buff 并刷新面板属性，
+    /// 再在 5 秒自然回复、Buff 到期、自动使用冷却/持续到期、符箓冷却、暂存区入账与参与会话散场之间取最近窗口。
+    /// </summary>
     internal static ResourceBoundaryPlan PrepareResourceBoundaryCore(IPlayerResourceContext player,
         GameDataCatalog gameData, AssetWallet wallet, DateTimeOffset computeTarget,
         SimulationEventTail events, LiveCombatBattle? live, out List<AssetDelta> instantDeltas,
@@ -220,6 +224,7 @@ internal static partial class ActionExecutionRules
         return attributes;
     }
 
+    /// <summary>结算已到期的斗法战利品暂存区物品并返回本次出账条目。</summary>
     internal static DuelStagedItem[] SettleResourceItems(IPlayerResourceContext player,
         double nowUnixSeconds, double settleSeconds)
         => ActionReportBook.SettleStagedItems(player, nowUnixSeconds, settleSeconds);
@@ -228,6 +233,7 @@ internal static partial class ActionExecutionRules
     internal static bool PruneOrphanDuelReservation(IPlayerResourceContext player)
         => ActionReportBook.PruneOrphanDuelReservation(player);
 
+    /// <summary>在非交战相位按经过秒数同步扣减玩家及组队盟友镜像的脱战技能冷却与吟唱计时。</summary>
     internal static bool AdvanceIdleSkillResources(IPlayerResourceContext player, double stepSeconds)
     {
         var expedition = player.Actions.Count > 0 ? player.Actions[0].Expedition : null;
@@ -261,6 +267,7 @@ internal static partial class ActionExecutionRules
         return true;
     }
 
+    /// <summary>累进 5 秒回复游标并在满周期时结算玩家（及可选非战相位组队盟友）的气血/灵力自然回复。</summary>
     internal static bool CompleteResourceRegeneration(IPlayerResourceContext player, GameDataCatalog gameData,
         double stepSeconds, bool regenerateAllies = true)
     {
@@ -417,7 +424,11 @@ internal static partial class ActionExecutionRules
         return id?.StartsWith("item.", StringComparison.Ordinal) == true ? id : null;
     }
 
-    /// <param name="wakeDelta">边界事实增量（TASK-20261112-15 订阅索引）：非 null 时仅唤醒
+    /// <summary>
+    /// 扫描玩家已启用的即时消耗品槽与术法栏符箓位，在满足栏域、冷却、触发条件与库存前提下即时激活，
+    /// 同步扣减资源/施加伤害或恢复/写入冷却并返回本拍产生的资产增量列表。
+    /// </summary>
+    /// <param name="wakeDelta">边界事实增量（订阅索引）：非 null 时仅唤醒
     /// 订阅事实已翻转的槽位；null 为全量判定（入场复查/冷却到期唤醒/未追踪路径）。</param>
     internal static List<AssetDelta> ActivateInstantConsumables(IPlayerResourceContext player,
         GameDataCatalog catalog, AssetWallet wallet, DateTimeOffset at, SimulationEventTail events,
@@ -437,7 +448,7 @@ internal static partial class ActionExecutionRules
         for (var i = 0; i < slots.Count; i++)
             if (slots[i].Enabled) { anyEnabled = true; break; }
         var allowAbilityTalismans = ResolveAbilityTalismanWave(player, out var frozenAbilities);
-        // 新存档的定格表不含空槽；旧波未发生换装时仍可直接读取原术法位。
+        // 波次定格表不含空槽（下标自 0 起）；未定格时从装配术法位读取（跳过 0 号内功位，自下标 1 起）。
         var firstAbilitySlot = frozenAbilities is not null ? 0 : 1;
         var abilitySlotCount = frozenAbilities?.Length ?? player.Loadout.AbilitySlots.Count;
         var anyAbilityTalisman = false;
@@ -975,6 +986,7 @@ internal static partial class ActionExecutionRules
         };
     }
 
+    /// <summary>按最新气血上限与当前气血重算快照中依赖损血量（MissingHitpointsPerStack）的派生 Buff 层数。</summary>
     internal static IReadOnlyList<CombatBuffState>? SyncDerivedBuffStacks(
         IReadOnlyList<CombatBuffState>? buffs,
         double maxHitpoints,
@@ -1097,12 +1109,7 @@ internal static partial class ActionExecutionRules
         action.Expedition = snap with { Enemies = updated };
     }
 
-    /// <summary>
-    /// durable 持续消耗品（聚灵阵盘等）的战外同步：槽位启用、行动域匹配且钱包持有时
-    /// 把配表 buffs 注入 ActiveBuff（+∞ 过期随槽位驻留，随 5 秒回复边界生效）；
-    /// 条件失效时该物品注入的 Buff 立即清除。durable 不消耗物品、不耗竭时长。
-    /// </summary>
-    /// <summary>durable 注入 buff 的唯一标记：永不自然过期（注入写 MaxValue 时刻，Strict JSON 下 +∞ 不可落库）。</summary>
+    /// <summary>durable 注入 Buff 的唯一标记：永不自然过期（注入写 MaxValue 时刻，Strict JSON 下 +∞ 不可落库）。</summary>
     private static bool IsDurableManagedBuff(ActiveBuff buff)
         => !double.IsFinite(buff.ExpiresAtUnixSeconds) || buff.ExpiresAtUnixSeconds >= double.MaxValue;
 
@@ -1122,6 +1129,11 @@ internal static partial class ActionExecutionRules
         return false;
     }
 
+    /// <summary>
+    /// durable 持续消耗品（聚灵阵盘等）的战外同步：槽位启用、行动域匹配且钱包持有时
+    /// 把配表 buffs 注入 ActiveBuff（MaxValue 过期随槽位驻留，随 5 秒回复边界生效）；
+    /// 条件失效时该物品注入的 Buff 立即清除。durable 不消耗物品、不耗竭时长。
+    /// </summary>
     internal static bool SyncDurableConsumableBuffs(IPlayerResourceContext player, GameDataCatalog gameData, AssetWallet wallet)
     {
         var slots = player.Settings.AutoUseSlots;

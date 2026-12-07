@@ -161,6 +161,8 @@ public readonly record struct ValuationResult(
     double RealmAndGenji = 0,
     double Traits = 0)
 {
+    /// <summary>汇总并按道行口径舍入的总身家/道行估值。</summary>
     public double Total => ValuationMath.RoundDaohang(RealmAndGenji + Equipment + Abilities + Tools + Traits);
+    /// <summary>转换为协议层的身家细分 DTO。</summary>
     public ValuationBreakdownDto ToDto() => new(Equipment, Abilities, Tools, RealmAndGenji, Traits);
 }

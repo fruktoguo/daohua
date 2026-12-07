@@ -9,6 +9,7 @@ namespace Server.Clean.Social;
 /// </summary>
 public static class MailEndpoints
 {
+    /// <summary>向终结点路由表注册双轨邮件查询、已读、领奖与删除接口（<c>/api/v1/mails/*</c>）。</summary>
     public static void Map(IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);

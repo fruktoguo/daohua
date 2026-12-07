@@ -5,16 +5,27 @@ using YuoCore.Ecs;
 
 namespace DaoHua.Ecs.Systems;
 
+/// <summary>整秒威胁增长相位（如威压/嘲讽类周期威胁 Buff）。</summary>
 internal interface ICombatBuffThreatTickPhase : ISystemTag;
+/// <summary>整秒持续回血相位（独立于 5 秒自然回复网格）。</summary>
 internal interface ICombatBuffHealTickPhase : ISystemTag;
+/// <summary>5 秒气血与灵力自然回复相位。</summary>
 internal interface ICombatBuffRecoveryPhase : ISystemTag;
+/// <summary>天雷阵 5 秒灵力维持扣费相位。</summary>
 internal interface ICombatTianleiUpkeepPhase : ISystemTag;
+/// <summary>血煞阵 5 秒气血维持扣费相位。</summary>
 internal interface ICombatXueshaUpkeepPhase : ISystemTag;
+/// <summary>「血气化盾」特质 5 秒溢血转盾相位。</summary>
 internal interface ICombatXueqihuadunTickPhase : ISystemTag;
+/// <summary>燃魂/燃烧整秒持续伤害相位。</summary>
 internal interface ICombatBurnTickPhase : ISystemTag;
+/// <summary>「养剑术」特质整秒蓄势叠层相位。</summary>
 internal interface ICombatYangjianshuTickPhase : ISystemTag;
+/// <summary>战内 Buff 逐秒自然减层相位。</summary>
 internal interface ICombatBuffDecayPhase : ISystemTag;
+/// <summary>「星陨」装备定时触发相位。</summary>
 internal interface ICombatXingyunTickPhase : ISystemTag;
+/// <summary>战内 Buff 到期移除相位。</summary>
 internal interface ICombatBuffExpiryPhase : ISystemTag;
 
 /// <summary>借用当前成员与其周期动作的记录增量；不进入快照，也不跨单位保留。</summary>
@@ -37,6 +48,7 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
     internal const double TickSeconds = 5;
     internal const double ThreatTickSeconds = 1;
 
+    /// <summary>相位入口：驱动本自然边界上的全部周期效果与 Buff 到期裁决并标记相位已消费。</summary>
     public override void Run(CombatEncounterComponent encounter)
     {
         var context = encounter.PhaseContext!;
@@ -44,6 +56,10 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
         context.PhaseConsumed = true;
     }
 
+    /// <summary>
+    /// 按固定顺序结算当前时刻的 1 秒/5 秒周期反应、周期阵法、星陨触发与 Buff 到期移除；
+    /// 对称斗法期间延迟存活人数特质刷新，防止先手侧单边触发人数差增益。
+    /// </summary>
     internal static void AdvanceBoundary(CombatEncounterComponent? host, CombatPhaseContext context,
         ICombatPhaseDispatcher dispatcher)
     {
@@ -174,7 +190,7 @@ internal sealed class CombatBuffHealTickSystem : CombatBuffEffectSystem, ICombat
         => CombatBuffTickResources.RestoreHitpoints(context, context.BuffTick.HealPerSecond);
 }
 
-/// <summary>五秒回复：按原次序累加面板值和 Buff，最后应用后段乘区。</summary>
+/// <summary>五秒回复：按 Buff 列表顺序累加面板与增益通道，最后乘入后段回复比率。</summary>
 internal sealed class CombatBuffRecoverySystem : CombatBuffEffectSystem, ICombatBuffRecoveryPhase
 {
     protected override void Consume(CombatPhaseContext context) => Apply(context);
@@ -204,8 +220,10 @@ internal sealed class CombatBuffRecoverySystem : CombatBuffEffectSystem, ICombat
     }
 }
 
+/// <summary>战内周期效果共享的资源读写与通道累加工具。</summary>
 internal static class CombatBuffTickResources
 {
+    /// <summary>按列表序汇总单名单位的全部整秒威胁与整秒回血 Buff 通道。</summary>
     internal static void ReadSecondChannels(IReadOnlyList<CombatBuffState> buffs, ref CombatBuffTickWork tick)
     {
         for (var i = 0; i < buffs.Count; i++)
@@ -213,6 +231,7 @@ internal static class CombatBuffTickResources
                 BuffEffectChannel.HpRegenPerSecond, ref tick.HealPerSecond);
     }
 
+    /// <summary>向存活单位应用周期气血增减、登记自动回复统计并同步派生 Buff 层数。</summary>
     internal static void RestoreHitpoints(CombatPhaseContext context, double amount)
     {
         var unit = context.BuffTick.Unit;

@@ -5,23 +5,44 @@ using YuoCore.Ecs;
 
 namespace DaoHua.Ecs;
 
-/// <summary>新阵容的最早特质授予，与后置零秒反应分开；不用于快照恢复。</summary>
+/// <summary>新参战阵容的初始特质播种 Tag（初见、欲速则不达、看不到我及存活人数条件绑定）；不用于快照恢复。</summary>
 internal interface ICombatInitializeRosterTraits : ISystemTag;
+
+/// <summary>授予「初见」初始开场闪避增益的 ECS Tag。</summary>
 internal interface ICombatGrantFirstSight : ISystemTag;
+
+/// <summary>授予「欲速则不达」初始行动速度与留一增益的 ECS Tag。</summary>
 internal interface ICombatGrantHaste : ISystemTag;
+
+/// <summary>授予「看不到我」初始隐身威胁修正增益的 ECS Tag。</summary>
 internal interface ICombatGrantUnseen : ISystemTag;
 
+/// <summary>
+/// 阵容初始特质播种的同步信箱组件：承载待播种遭遇、当前单个单位引用与两层消费回执。
+/// </summary>
 internal sealed class CombatInitialTraitsInboxComponent : YuoComponent
 {
+    /// <summary>当前正在初始化阵容特质的遭遇战状态。</summary>
     internal CombatEncounterState? Encounter;
+
+    /// <summary>当前待授予单个初始特质 Buff 的战斗单位。</summary>
     internal CombatantState? Unit;
+
+    /// <summary>单个单位特质授予 Tag 的消费回执标记。</summary>
     internal bool UnitConsumed;
+
+    /// <summary>整场阵容特质初始化 Tag 的消费回执标记。</summary>
     internal bool Consumed;
 }
 
+/// <summary>
+/// 消费 <see cref="ICombatInitializeRosterTraits"/>：为新阵容全体成员播种固有开场特质 Buff，
+/// 重建并首刷存活人数条件特质绑定，最后封存阵容播种标记以防重复初始化。
+/// </summary>
 [SystemOrder(100)]
 internal sealed class CombatInitialTraitsSystem : YuoSystem<CombatInitialTraitsInboxComponent>, ICombatInitializeRosterTraits
 {
+    /// <summary>按友方、敌方顺序完成全体成员特质播种与存活人数绑定刷新。</summary>
     public override void Run(CombatInitialTraitsInboxComponent inbox)
     {
         var encounter = inbox.Encounter!;
@@ -60,9 +81,11 @@ internal sealed class CombatInitialTraitsSystem : YuoSystem<CombatInitialTraitsI
     }
 }
 
+/// <summary>消费 <see cref="ICombatGrantFirstSight"/>，向目标单位授予「初见」Buff。</summary>
 [SystemOrder(100)]
 internal sealed class CombatGrantFirstSightSystem : YuoSystem<CombatInitialTraitsInboxComponent>, ICombatGrantFirstSight
 {
+    /// <summary>写入初见 Buff 并回执完成。</summary>
     public override void Run(CombatInitialTraitsInboxComponent inbox)
     {
         CombatTraitRules.GrantFirstSight(inbox.Unit!);
@@ -70,9 +93,11 @@ internal sealed class CombatGrantFirstSightSystem : YuoSystem<CombatInitialTrait
     }
 }
 
+/// <summary>消费 <see cref="ICombatGrantHaste"/>，向目标单位授予「欲速则不达」Buff。</summary>
 [SystemOrder(100)]
 internal sealed class CombatGrantHasteSystem : YuoSystem<CombatInitialTraitsInboxComponent>, ICombatGrantHaste
 {
+    /// <summary>写入欲速则不达 Buff 并回执完成。</summary>
     public override void Run(CombatInitialTraitsInboxComponent inbox)
     {
         CombatTraitRules.GrantHaste(inbox.Unit!);
@@ -80,9 +105,11 @@ internal sealed class CombatGrantHasteSystem : YuoSystem<CombatInitialTraitsInbo
     }
 }
 
+/// <summary>消费 <see cref="ICombatGrantUnseen"/>，向目标单位授予「看不到我」Buff。</summary>
 [SystemOrder(100)]
 internal sealed class CombatGrantUnseenSystem : YuoSystem<CombatInitialTraitsInboxComponent>, ICombatGrantUnseen
 {
+    /// <summary>写入看不到我 Buff 并回执完成。</summary>
     public override void Run(CombatInitialTraitsInboxComponent inbox)
     {
         CombatTraitRules.GrantUnseen(inbox.Unit!);
@@ -90,9 +117,13 @@ internal sealed class CombatGrantUnseenSystem : YuoSystem<CombatInitialTraitsInb
     }
 }
 
+/// <summary>
+/// 战斗初始特质播种与新 PvE 入场启动的 ECS 调度工具。
+/// 在正式实体上同步完成阵容特质播种，避免遭遇发布前出现未播种或重复播种窗口。
+/// </summary>
 internal static class CombatInitialTraitDispatch
 {
-    /// <summary>在正式阵容所属实体同步授予；作用于同一份战态，不提前发布活动遭遇。</summary>
+    /// <summary>在拥有者实体上同步派发 <see cref="ICombatInitializeRosterTraits"/>；直接作用于传入战态，不提前发布活跃遭遇。</summary>
     internal static void Initialize(YuoEntity owner, CombatEncounterState encounter)
     {
         var inbox = owner.GetOrAddComponent<CombatInitialTraitsInboxComponent>();
@@ -112,14 +143,14 @@ internal static class CombatInitialTraitDispatch
         }
     }
 
-    /// <summary>真实队首或会话入场先对账最终阵容，再启动零秒反应与首次决策。</summary>
+    /// <summary>新 PvE 遭遇挂接完成后先对账特质监听绑定，再触发第 0 秒入场反应与首次出手决策。</summary>
     internal static void StartPve(CombatEncounterComponent host)
     {
         host.State.ReconcileAttachedTraitListeners();
         CombatEventAdvanceSystem.StartPve(host);
     }
 
-    /// <summary>显式单人遭遇的工厂接缝，只构造状态和初始化特质，不负责附着或发布。</summary>
+    /// <summary>单人遭遇构造与特质初始化便捷入口：在玩家实体所属世界中完成播种，但不负责挂接遭遇实体或发布。</summary>
     internal static CombatEncounterState CreateSingle(YuoEntity player, string id, long seed, CombatantTemplate unit,
         IReadOnlyList<CombatantTemplate> enemies, double respawnSeconds)
     {

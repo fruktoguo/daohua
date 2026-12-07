@@ -90,6 +90,7 @@ public sealed class SocialRuntime
     private HashSet<Guid> _changedOnlinePlayers = [];
     private bool _presenceRefreshScheduled;
 
+    /// <summary>单次构建的完整社交视图及其关联离线时刻、月卡到期时间辅助映射（供存在感增量刷新复用）。</summary>
     internal sealed record SocialView(SocialStateDto State,
         IReadOnlyDictionary<Guid, DateTimeOffset?> OfflineSince, IReadOnlyDictionary<Guid, DateTimeOffset?> MonthlyCardExpiry);
 
@@ -97,8 +98,11 @@ public sealed class SocialRuntime
     internal sealed class PresenceRefresh(SocialRuntime runtime, HashSet<Guid> neighborhoods, HashSet<Guid> onlinePlayers)
     {
         private readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<NearbyPlayerDto>>>> _nearby = new(StringComparer.Ordinal);
+        /// <summary>判断指定玩家所在节点的同城附近道友列表是否需要随本批次刷新。</summary>
         internal bool UpdatesNearby(Guid playerId) => neighborhoods.Contains(playerId);
+        /// <summary>判断指定玩家的好友/队伍在线态投影是否需要随本批次刷新。</summary>
         internal bool UpdatesOnline(Guid playerId) => onlinePlayers.Contains(playerId);
+        /// <summary>按节点共享延迟构建并返回指定地点的附近道友列表，避免同节点多收件人重复查库。</summary>
         internal Task<IReadOnlyList<NearbyPlayerDto>> NearbyAtAsync(string node, CancellationToken token) =>
             _nearby.GetOrAdd(node, key => new(() => runtime.BuildNearbyPlayersAsync(key, runtime._applicationStopping,
                 includePrefixes: true).AsTask())).Value.WaitAsync(token);
@@ -106,8 +110,11 @@ public sealed class SocialRuntime
 
     private sealed class PendingNotification(Delegate[] subscribers)
     {
+        /// <summary>本次合并推送需要通知的订阅者委托快照。</summary>
         public Delegate[] Subscribers = subscribers;
+        /// <summary>在推送执行期间是否又收到了新的变更通知，决定是否需要再补发一轮。</summary>
         public bool NeedsRefresh = true;
+        /// <summary>标记本轮合并推送完结的信号源，供等待者观测发送完成。</summary>
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -194,6 +201,7 @@ public sealed class SocialRuntime
     public async ValueTask<SocialStateDto> BuildStateAsync(Guid playerId, string? requestId, CancellationToken cancellationToken = default) =>
         (await BuildViewAsync(playerId, requestId, cancellationToken)).State;
 
+    /// <summary>构建玩家完整社交视图及离线/月卡辅助映射，供 WebSocket 握手与增量存在感刷新复用。</summary>
     internal async ValueTask<SocialView> BuildViewAsync(Guid playerId, string? requestId, CancellationToken cancellationToken)
     {
         // 持久化视图打包成单连接一次往返（NpgsqlBatch），替换原先 6 次串行查询；
@@ -2171,6 +2179,7 @@ public sealed class SocialRuntime
         return (sessionId, encounterId);
     }
 
+    /// <summary>
     /// 散场：权威会话推进到结束边界并投递末批，随后成员在自身所有权内消费并恢复个人行动。
     /// 三态语义（总纲18 §14.6）：未装载的离线成员同样强拉消费终局结算后卸载，
     /// 保证其持久化状态与个人冷算资格即时恢复，不能从旧状态开下一场。

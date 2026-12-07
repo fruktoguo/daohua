@@ -59,18 +59,25 @@ public static class RuntimeInstrumentation
         if (Events.Enabled) Events.Add(count, new KeyValuePair<string, object?>("name", name));
     }
 #else
+    /// <summary>观测已于编译期关闭，恒返回 false。</summary>
     public static bool Enabled => false;
 
+    /// <summary>编译期关闭观测时的零成本空计时入口。</summary>
     public static Measurement Measure(string stage, string scenario = "all") => default;
 
+    /// <summary>编译期关闭观测时的零成本空计时入口。</summary>
     public static Measurement MeasureCurrent(string stage) => default;
 
+    /// <summary>编译期关闭观测时的零成本空起点，恒返回 0。</summary>
     public static long BeginCurrent(string stage) => 0;
 
+    /// <summary>编译期关闭观测时的零成本空终点。</summary>
     public static void EndCurrent(string stage, long startedAt) { }
 
+    /// <summary>编译期关闭观测时的零成本空场景作用域。</summary>
     public static ScenarioScope BeginScenario(string scenario) => default;
 
+    /// <summary>编译期关闭观测时的零成本空计数器。</summary>
     public static void Count(string name, long count = 1) { }
 #endif
 

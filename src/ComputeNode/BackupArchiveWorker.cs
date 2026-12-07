@@ -9,12 +9,19 @@ namespace DaoHua.ComputeNode;
 /// </summary>
 public sealed class BackupArchiveState
 {
+    /// <summary>节点是否已启用内置备份归档功能。</summary>
     public bool Enabled { get; init; }
+    /// <summary>本地归档存储根目录路径；未启用时为 null。</summary>
     public string? LocalDirectory { get; init; }
+    /// <summary>最近一次同步开始时刻（UTC）。</summary>
     public DateTimeOffset? LastSyncStartedAt { get; internal set; }
+    /// <summary>最近一次同步成功完成时刻（UTC）。</summary>
     public DateTimeOffset? LastSyncCompletedAt { get; internal set; }
+    /// <summary>最近一轮同步中通过 SHA-256 校验的归档文件总数。</summary>
     public int VerifiedCount { get; internal set; }
+    /// <summary>累计同步失败次数。</summary>
     public int FailedCount { get; internal set; }
+    /// <summary>最近一次同步失败的错误摘要；最近一轮成功时清空为 null。</summary>
     public string? LastError { get; internal set; }
 }
 
@@ -46,6 +53,7 @@ public sealed class BackupArchiveWorker : BackgroundService
     private readonly ILogger<BackupArchiveWorker> _logger;
     private readonly HttpClient _httpClient;
 
+    /// <summary>初始化内置备份归档后台服务，可选注入自定义 <see cref="HttpClient"/>（默认 10 分钟超时）。</summary>
     public BackupArchiveWorker(
         BackupArchiveOptions options,
         BackupArchiveState state,
@@ -93,6 +101,7 @@ public sealed class BackupArchiveWorker : BackgroundService
         }
     }
 
+    /// <summary>执行单轮全类别（hourly/daily/weekly/base）备份清单拉取、SHA-256 校验落盘与本地超期清理。</summary>
     public async Task SyncOnceAsync(CancellationToken cancellationToken)
     {
         var now = DateTimeOffset.UtcNow;
@@ -244,6 +253,7 @@ public sealed class BackupArchiveWorker : BackgroundService
         }
     }
 
+    /// <summary>释放内部 <see cref="HttpClient"/> 并销毁后台服务资源。</summary>
     public override void Dispose()
     {
         _httpClient.Dispose();

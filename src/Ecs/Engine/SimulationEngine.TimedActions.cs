@@ -31,12 +31,12 @@ public sealed class ActionMutationBatch
     public double CompletedRepeats => RepeatCount;
 
 
-    /// <summary>窗口资产按原 Core 口径过滤后排序；请求汇总保持首次入账顺序。</summary>
+    /// <summary>窗口资产按 Core 口径过滤浮点残差后排序；请求汇总保持首次入账顺序。</summary>
     public IReadOnlyList<AssetDelta> ToAssetDeltas(PlayerId playerId, bool sortByItem = true)
     {
         if (Deltas is null || Deltas.Count == 0) return [];
-        // 两种过滤口径：排序路径（Commit 汇总）按原 Core 口径丢弃 ±1e-12 内的浮点残差；
-        // 请求汇总路径保留任何非零增量，保证账本与协议侧逐位一致。
+        // 两种过滤口径：排序路径（窗口/提交汇总）过滤 ±1e-12 内的浮点残差；
+        // 请求汇总路径保留全部非零增量，保证账本与协议侧逐位一致。
         var rows = Deltas.Where(pair => sortByItem ? Math.Abs(pair.Value) > 1e-12 : pair.Value != 0).ToList();
         if (sortByItem) rows.Sort(static (a, b) =>
         {
@@ -105,13 +105,13 @@ public static partial class SimulationEngine
         DateTimeOffset at, ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events)
         => DaoHua.Ecs.Systems.ActionExecutionRules.PrepareTimedActionCore(player, action, definition, isActionStart, gameData, assets, at, ref deltas, ref events);
 
-    /// <summary>推进已由时钟裁剪的本轮片段，按原整秒序列写入进度与连续收益。</summary>
+    /// <summary>推进已由时钟裁剪的本轮片段，按整秒量化序列写入进度与连续收益。</summary>
     public static void AdvanceTimedAction(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, double multiplier, GameDataCatalog? gameData,
         double stepSeconds, DateTimeOffset at)
         => DaoHua.Ecs.Systems.ActionExecutionRules.AdvanceTimedAction(player, action, definition, multiplier, gameData, stepSeconds, at);
 
-    /// <summary>单轮完成结算：保留原物品、材料、用品、统计和队列修改的先后顺序。</summary>
+    /// <summary>单轮完成结算：按物品、材料、消耗品、统计与队列变更的固定顺序执行。</summary>
     public static void CompleteTimedAction(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, double multiplier, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, ActionMutationBatch mutations)

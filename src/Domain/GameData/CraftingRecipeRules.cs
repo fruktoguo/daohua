@@ -67,7 +67,7 @@ public static class CraftingRecipeRules
     /// <summary>
     /// 判断行动/配方是否已解锁：
     /// 0. 讨伐行动（<see cref="ActionKind.Combat"/> / <see cref="ActionExecutionKind.CombatEncounter"/>）的等级仅作推荐强度参考，不设境界解锁门禁；
-    /// 1. 所需等级 requiredLevel <= 1 默认解锁；
+    /// 1. 所需等级 requiredLevel &lt;= 1 默认解锁；
     /// 2. 玩家角色境界达到 requiredLevel；
     /// 3. 若行动关联技艺（technique），且对应技艺等级达到 requiredLevel。
     /// 境界与技艺等级通常为「或」关系（满足任一即放行）；

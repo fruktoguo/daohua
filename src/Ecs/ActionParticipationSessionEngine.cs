@@ -487,12 +487,14 @@ public sealed class ActionParticipationSessionEngine
     public IReadOnlyList<ActionParticipationMemberSettlement> EndAt(DateTimeOffset at)
         => Advance(at, ending: true, tags: null);
 
+    /// <summary>在所属分片的 <see cref="YuoWorld"/> 内挂载临时会话实体并推进到目标时刻。</summary>
     internal IReadOnlyList<ActionParticipationMemberSettlement> AdvanceIn(YuoWorld world, DateTimeOffset target, bool ending)
     {
         using var tags = new ParticipationSessionTags(world, this);
         return Advance(target, ending, tags);
     }
 
+    /// <summary>在所属分片内从检查点恢复会话、注入工作钱包、对账战内特质监听并推进到目标时刻。</summary>
     internal static (ActionParticipationSessionEngine Engine, IReadOnlyList<ActionParticipationMemberSettlement> Settlements)
         RestoreAndAdvanceIn(YuoWorld world, ActionParticipationSessionDocument document, GameDataCatalog catalog,
             IReadOnlyList<AssetBalance> wallet, DateTimeOffset target, bool ending)
@@ -656,6 +658,7 @@ public sealed class ActionParticipationSessionEngine
         SynchronizeViews();
     }
 
+    /// <summary>推进搜寻/复活准备相位、裁决秘境第 1 波开场体力，并在入战边界装配共享战斗。</summary>
     internal double AdvancePreparationCore(DateTimeOffset from, DateTimeOffset target, double remaining,
         ParticipationSessionTags? tags)
     {
@@ -731,6 +734,7 @@ public sealed class ActionParticipationSessionEngine
     private int EvaluateConsumables(DateTimeOffset at, ParticipationSessionTags? tags, CombatFactDelta? wakeDelta = null)
         => tags is null ? EvaluateConsumablesCore(at, wakeDelta) : tags.Consume(new(at, wakeDelta));
 
+    /// <summary>逐槽执行组队消耗品判定核心逻辑（含订阅掩码门控与即时/持续分流），返回实际激活槽数。</summary>
     internal int EvaluateConsumablesCore(DateTimeOffset at, CombatFactDelta? wakeDelta)
     {
         ConsumableEvaluationCount++;
@@ -1325,7 +1329,7 @@ public sealed class ActionParticipationSessionEngine
         var before = CombatActionRules.CaptureCombatState(_battle, Action.Expedition!);
         var completedRepeatsBefore = Action.CompletedRepeats;
         // 事件驱动：每个自然边界结算落地后同刻复查消耗品（伤害/治疗/增益落地即时响应），
-        // 同刻用品由相位唤醒，不借 Host 委托；派发次序与随机流与基线完全一致。
+        // 同刻用品经相位系统唤醒，保持派发次序与确定性随机流一致。
         CombatAdvanceResult result;
         if (_scheduleMode == ConsumableScheduleMode.EventDriven)
         {
@@ -1346,6 +1350,9 @@ public sealed class ActionParticipationSessionEngine
         return tags is null ? CompleteBattleAdvance(settlement) : tags.Settle(settlement);
     }
 
+    /// <summary>
+    /// 完成本段共享战斗的成员结算：先按各非队长成员视角投影并落账，再结算队长并推进全员回复游标与秘境终局判定。
+    /// </summary>
     internal double CompleteBattleAdvance(ParticipationSettlement settlement)
     {
         var (from, target, remaining, before, completedRepeatsBefore, result, definition, encounter) = settlement;
@@ -1405,6 +1412,7 @@ public sealed class ActionParticipationSessionEngine
         return next;
     }
 
+    /// <summary>在秘境开局边界原子扣减全部非助战付费成员体力；任一不足则记录自然结束原因并返回 false。</summary>
     private bool TryChargeDungeonStartEnergy(string dungeonId, DateTimeOffset at)
     {
         var dungeon = _catalog.Dungeons[dungeonId];
@@ -1440,6 +1448,7 @@ public sealed class ActionParticipationSessionEngine
         return true;
     }
 
+    /// <summary>校验队内至少存在一名非助战付费成员且所有付费成员当前体力均满足本难度消耗。</summary>
     private bool HasSufficientEnergyForNextDungeonRun(string dungeonId, DateTimeOffset at, out List<string> insufficientMembers)
     {
         insufficientMembers = [];
@@ -1545,6 +1554,7 @@ public sealed class ActionParticipationSessionEngine
     private CombatExpeditionState ProjectExpedition(CombatExpeditionState canonical, int memberIndex)
         => ProjectExpedition(canonical, memberIndex, _spec.Members[0], Canonical.Combat.Skills, Canonical.Combat.Buffs);
 
+    /// <summary>把队长视角的共享远征状态重标为指定成员视角（将该成员置为 Self，队长移入 Allies 列表并重映射 Buff 来源）。</summary>
     private static CombatExpeditionState ProjectExpedition(CombatExpeditionState canonical, int memberIndex,
         ActionParticipantSnapshot canonicalSpec, PlayerCombatSkillState canonicalSkills, PlayerCombatBuffState canonicalBuffs)
     {
@@ -1609,6 +1619,7 @@ public sealed class ActionParticipationSessionEngine
         };
     }
 
+    /// <summary>按指定成员视角克隆只读战斗快照用于成员结算；该投影永不进入战斗推进，不消耗随机流。</summary>
     private CombatEncounterState ProjectBattle(CombatEncounterState canonical, int memberIndex)
     {
         var encounter = CombatEncounterState.RestoreAllied(canonical.EncounterId, canonical.Seed,
@@ -1646,6 +1657,7 @@ public sealed class ActionParticipationSessionEngine
         return snapshot with { Buffs = remapped };
     }
 
+    /// <summary>把共享战斗推进结果中的事件单位键与死亡/复活时间戳重标为指定成员的本人/队友视角。</summary>
     private static CombatAdvanceResult ProjectResult(CombatAdvanceResult canonical, int memberIndex)
     {
         var deaths = (canonical.AllyDeathMarks ?? []).ToList();

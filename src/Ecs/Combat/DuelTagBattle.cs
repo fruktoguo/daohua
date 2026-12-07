@@ -33,6 +33,7 @@ internal sealed class DuelBattleComponent : YuoComponent
         }
     }
 
+    /// <summary>通过标准战斗相位派发器向本场斗法根实体同步派发通用战斗相位 Tag。</summary>
     internal void DispatchCombatPhase<TTag>() where TTag : ISystemTag
         => EcsCombatPhaseDispatcher.Instance.Dispatch<TTag>(Entity.GetComponent<CombatEncounterComponent>()!, Phase);
 }
@@ -42,6 +43,7 @@ internal sealed class DuelActorComponent : YuoComponent
 {
     internal long BattleEntityId { get; set; }
 
+    /// <summary>解析该单位归属的斗法派发根组件；找不到时快速失败。</summary>
     internal DuelBattleComponent ResolveBattle()
         => Entity.World.GetEntity(BattleEntityId)?.GetComponent<DuelBattleComponent>()
             ?? throw new InvalidOperationException("斗法单位缺少所属派发根。");
@@ -54,6 +56,7 @@ internal sealed class DuelTagBattle : IDisposable
     private readonly YuoEntity _host;
     private readonly List<YuoEntity> _actors = [];
 
+    /// <summary>在当前 Fiber 的世界内创建斗法宿主与双阵营单位实体，并挂接战斗触发器表面。</summary>
     internal DuelTagBattle(YuoFiber fiber, CombatEncounterState encounter)
     {
         if (!ReferenceEquals(YuoFiber.Current, fiber))
@@ -97,6 +100,7 @@ internal sealed class DuelTagBattle : IDisposable
 
     internal DuelBattleComponent Battle { get; }
 
+    /// <summary>解绑触发器接收器、重置单位实体句柄并强制销毁全部临时斗法实体。</summary>
     public void Dispose()
     {
         _encounter.TriggerSink = null;
