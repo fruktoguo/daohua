@@ -2665,7 +2665,9 @@ internal static class CombatActionRules
         {
             if (!TryGetCombatSustainedSlot(player, gameData, index, out var slot, out var item, out var consumable)) continue;
             if (slot.RemainingDurationSeconds <= 0) continue;
-            var remaining = Math.Max(0d, slot.RemainingDurationSeconds - consumedBattleSeconds);
+            var remaining = slot.RemainingDurationSeconds - consumedBattleSeconds;
+            // 亚 tick（<= 1e-7s = 100ns）尾差无法被 DateTimeOffset 推进，直接归零触发耗尽与续用，避免 0-tick 死循环。
+            if (remaining <= 1e-7) remaining = 0d;
             var updated = slot with { RemainingDurationSeconds = remaining };
             player.Settings.AutoUseSlots[index] = updated;
             player.MarkDirty(PlayerSectionKind.Settings);

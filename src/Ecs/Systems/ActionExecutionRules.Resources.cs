@@ -98,8 +98,10 @@ internal static partial class ActionExecutionRules
             if (inSoloActiveCombat && slot.RemainingDurationSeconds > 1e-9
                 && CombatActionRules.TryGetCombatSustainedSlot(player, gameData, i, out _, out _, out _))
             {
-                naturalStep = Math.Min(naturalStep, slot.RemainingDurationSeconds);
-                step = Math.Min(step, slot.RemainingDurationSeconds);
+                // 至少推进到能改变 DateTimeOffset 刻度的最小正步长（1 tick = 1e-7s），避免亚 tick 尾差舍入成 0 步死循环。
+                var untilDeplete = Math.Max(slot.RemainingDurationSeconds, TimeSpan.FromTicks(1).TotalSeconds);
+                naturalStep = Math.Min(naturalStep, untilDeplete);
+                step = Math.Min(step, untilDeplete);
             }
         }
         if (player.Combat.TalismanCooldowns.Count > 0 && ResolveAbilityTalismanWave(player, out var frozenAbilities))
@@ -137,6 +139,10 @@ internal static partial class ActionExecutionRules
             naturalStep = Math.Min(naturalStep, untilSessionEnd);
             step = Math.Min(step, untilSessionEnd);
         }
+        // computeTarget 严格在 now 之后但 step 因亚 tick 残差舍入回 now 时，至少推进 1 tick，彻底杜绝零步长死循环。
+        var maxStep = (computeTarget - now).TotalSeconds;
+        if (maxStep > 0 && now.AddSecondsExact(step) <= now)
+            step = Math.Min(maxStep, TimeSpan.FromTicks(1).TotalSeconds);
         return new(step, naturalStep <= step + 1e-9, changed);
     }
 
