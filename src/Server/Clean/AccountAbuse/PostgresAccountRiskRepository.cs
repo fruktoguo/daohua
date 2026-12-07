@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Npgsql;
 
@@ -10,6 +12,11 @@ public sealed class PostgresAccountRiskRepository(
     AccountRiskHasher hasher)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    // 各风控入口共享数据源内的等待门；跨进程仍以数据库事务锁为准。
+    private static readonly ConditionalWeakTable<NpgsqlDataSource, RefCountedGateMap<string>> SignalGates = new();
+    private readonly ConcurrentDictionary<(string Key, int Threshold), byte> _saturatedNetworks = new();
+    // 共享锁恢复并行后，风控仍给装载、心跳等共池操作保留连接。
+    private readonly SemaphoreSlim _observeIo = new(8, 8);
     private readonly object _policyStateGate = new();
     private DateTimeOffset? _appliedPolicyAt;
     /// <summary>最近一次从数据库读取的策略快照。</summary>
@@ -172,35 +179,113 @@ public sealed class PostgresAccountRiskRepository(
     {
         var policy = policySnapshot ?? await LoadPolicyAsync(cancellationToken);
         var hashes = hasher.Hash(signals, policy);
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
-        var decision = await EvaluateAsync(connection, transaction, accountId, hashes, policy, cancellationToken, registration: false);
-        if (decision.Allowed) await PersistSignalsAsync(connection, transaction, accountId, hashes, DateTimeOffset.UtcNow, cancellationToken);
-        await AppendEventAsync(connection, transaction, accountId, decision, DateTimeOffset.UtcNow, cancellationToken, eventKind);
-        await transaction.CommitAsync(cancellationToken);
-        return decision;
+        var plan = policy.Enabled ? new ObservationPlan(hashes, policy, _saturatedNetworks) : null;
+        while (true)
+        {
+            plan?.SelectLockModes();
+            using var signalLease = await AcquireSignalLeaseAsync(dataSource, hashes, policy, registration: false, cancellationToken, plan);
+            if (plan?.HasNewSharedHint() == true) continue;
+            await _observeIo.WaitAsync(cancellationToken);
+            try
+            {
+                await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+                await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
+                var decision = await EvaluateAsync(connection, transaction, accountId, hashes, policy, cancellationToken,
+                    registration: false, observation: plan);
+                if (plan?.NeedsExclusiveRetry == true) continue; // 先回滚释放共享锁，不在事务内升级成排他锁。
+
+                await using var batch = new NpgsqlBatch(connection, transaction);
+                var now = DateTimeOffset.UtcNow;
+                if (decision.Allowed && hashes.Count > 0) batch.BatchCommands.Add(SignalWrite(accountId, hashes, now));
+                batch.BatchCommands.Add(EventWrite(accountId, decision, now, eventKind));
+                // 同一批次的错误会跳过后续语句，只有关联与审计均成功才提交。
+                batch.BatchCommands.Add(new NpgsqlBatchCommand("COMMIT"));
+                await batch.ExecuteNonQueryAsync(cancellationToken);
+                plan?.PublishConfirmedHints();
+                return decision;
+            }
+            finally { _observeIo.Release(); }
+        }
     }
+
+    /// <summary>提示只选锁模式。共享模式仍从数据库读该账号以外的关联，低于阈值时退回事务排他路径。</summary>
+    internal sealed class ObservationPlan
+    {
+        private readonly ConcurrentDictionary<(string Key, int Threshold), byte> _hints;
+        private readonly (AccountRiskSignalHash Signal, string Key, int Threshold)[] _networks;
+        private readonly HashSet<string> _shared = new(StringComparer.Ordinal);
+        private readonly List<(string Key, int Threshold)> _confirmed = [];
+        public bool NeedsExclusiveRetry { get; private set; }
+        public bool IsShared(string key) => _shared.Contains(key);
+
+        public ObservationPlan(IReadOnlyList<AccountRiskSignalHash> signals, AccountRiskPolicy policy,
+            ConcurrentDictionary<(string Key, int Threshold), byte> hints)
+        {
+            _hints = hints;
+            var ip = policy.Modules.Single(item => item.Id == "ipAddress");
+            var network = policy.Modules.Single(item => item.Id == "network");
+            _networks = [.. signals.Where(signal => signal.Kind switch
+            {
+                AccountRiskSignalKind.Ip => ip.Enabled,
+                AccountRiskSignalKind.Network => network.Enabled,
+                _ => false
+            }).Select(signal => (signal, LockKey(signal), signal.Kind == AccountRiskSignalKind.Ip ? ip.Threshold : network.Threshold))];
+        }
+
+        public void SelectLockModes()
+        {
+            _shared.Clear();
+            _confirmed.Clear();
+            if (!_retried)
+                foreach (var (_, key, threshold) in _networks)
+                    if (_hints.ContainsKey((key, threshold))) _shared.Add(key);
+            NeedsExclusiveRetry = false;
+        }
+
+        public bool HasNewSharedHint() => !_retried
+            && _networks.Any(item => !_shared.Contains(item.Key) && _hints.ContainsKey((item.Key, item.Threshold)));
+        private bool _retried;
+
+        public void CheckCounts(IReadOnlyDictionary<(string Kind, string Hash), int> counts)
+        {
+            foreach (var (signal, key, threshold) in _networks)
+            {
+                var count = GetCount(counts, signal);
+                if (count < threshold && IsShared(key))
+                {
+                    _hints.TryRemove((key, threshold), out _);
+                    NeedsExclusiveRetry = _retried = true;
+                }
+                // 多一个才能保证换任一账号后，排除自己仍达到阈值。
+                if (count > threshold && !IsShared(key)) _confirmed.Add((key, threshold));
+            }
+        }
+
+        public void PublishConfirmedHints()
+        {
+            if (_confirmed.Count == 0) return;
+            if (_hints.Count > 4096) _hints.Clear();
+            foreach (var proof in _confirmed) _hints.TryAdd(proof, 0);
+        }
+    }
+
+    /// <summary>先在本进程等待相同的风险键；不得在取池连接之后调用。</summary>
+    internal static async ValueTask<RefCountedGateMap<string>.MultiReleaser?> AcquireSignalLeaseAsync(
+        NpgsqlDataSource source, IReadOnlyList<AccountRiskSignalHash> signals, AccountRiskPolicy policy,
+        bool registration, CancellationToken cancellationToken, ObservationPlan? observation = null) =>
+        !policy.Enabled || (registration && !policy.RegistrationEnabled) || signals.Count == 0
+            ? null
+            : await SignalGates.GetValue(source, static _ => new(StringComparer.Ordinal))
+                .AcquireOrderedAsync(signals.Select(LockKey).Where(key => observation?.IsShared(key) != true), StringComparer.Ordinal, cancellationToken);
+
+    private static string LockKey(AccountRiskSignalHash signal) => $"{signal.Kind}:{signal.Hash}";
 
     /// <summary>按固定顺序持有信号锁，等待后在 ReadCommitted 快照中检查已提交的额度。</summary>
     internal static async ValueTask<AccountRiskDecision> EvaluateAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
         Guid accountId, IReadOnlyList<AccountRiskSignalHash> signals, AccountRiskPolicy policy, CancellationToken cancellationToken,
-        bool registration = true, bool requireDeviceSignal = true)
+        bool registration = true, bool requireDeviceSignal = true, ObservationPlan? observation = null)
     {
         if (!policy.Enabled || (registration && !policy.RegistrationEnabled)) return new(true, null, null, signals);
-        var orderedSignals = signals.OrderBy(item => item.Kind, StringComparer.Ordinal).ThenBy(item => item.Hash, StringComparer.Ordinal).ToArray();
-        if (orderedSignals.Length > 0)
-        {
-            await using var lockCommand = new NpgsqlCommand("""
-                SELECT pg_advisory_xact_lock(hashtextextended(value, 0))
-                FROM unnest($1::text[]) AS locks(value)
-                """, connection, transaction);
-            lockCommand.Parameters.Add(new NpgsqlParameter
-            {
-                NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text,
-                Value = orderedSignals.Select(item => $"{item.Kind}:{item.Hash}").ToArray()
-            });
-            await lockCommand.ExecuteNonQueryAsync(cancellationToken);
-        }
         var deviceSignals = signals.Where(item => item.Kind is AccountRiskSignalKind.DeviceConfig or AccountRiskSignalKind.DeviceId).ToArray();
         // 所有设备模块关闭时不会因为必填规则让运维无法主动停用检测。
         var idEnabled = policy.Modules.Single(item => item.Id == "deviceId").Enabled;
@@ -210,9 +295,13 @@ public sealed class PostgresAccountRiskRepository(
             return Deny(AccountRiskErrorCodes.RiskSignalRequired, FormatRiskMessage("SEC-S01"), signals, "设备信号缺失");
         if (signals.Any(item => item.Kind == AccountRiskSignalKind.Headless))
             return Deny(AccountRiskErrorCodes.HeadlessBrowserBlocked, FormatRiskMessage("SEC-B01"), signals, "自动化运行环境");
-        var counts = orderedSignals.Length == 0
+        // 判定只和阈值比较；一个高频来源无需扫描该信号下的所有账号。
+        var cap = Math.Max(Math.Max(policy.MaxAccountsPerDevice, policy.MaxAccountsPerPerson), policy.Modules.Max(module => module.Threshold));
+        var counts = signals.Count == 0
             ? new Dictionary<(string Kind, string Hash), int>()
-            : await CountAccountsAsync(connection, transaction, orderedSignals, accountId, cancellationToken);
+            : await ReadLockedCountsAsync(connection, transaction, signals, accountId,
+                cap + (observation is null ? 0 : 1), cancellationToken, observation);
+        observation?.CheckCounts(counts);
         if (registration)
         {
             foreach (var signal in deviceSignals.Where(item => item.Kind == AccountRiskSignalKind.DeviceId))
@@ -286,7 +375,14 @@ public sealed class PostgresAccountRiskRepository(
         IReadOnlyList<AccountRiskSignalHash> signals, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (signals.Count == 0) return;
-        await using var command = new NpgsqlCommand("""
+        await using var batch = new NpgsqlBatch(connection, transaction);
+        batch.BatchCommands.Add(SignalWrite(accountId, signals, now));
+        await batch.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static NpgsqlBatchCommand SignalWrite(Guid accountId, IReadOnlyList<AccountRiskSignalHash> signals, DateTimeOffset now)
+    {
+        var command = new NpgsqlBatchCommand("""
             WITH incoming AS (
                 SELECT input_row.signal_kind, input_row.signal_hash, count(*) AS hit_count
                 FROM unnest($3::text[], $4::text[]) AS input_row(signal_kind, signal_hash)
@@ -297,7 +393,7 @@ public sealed class PostgresAccountRiskRepository(
             FROM incoming
             ON CONFLICT (account_id,signal_kind,signal_hash)
             DO UPDATE SET last_seen_at=EXCLUDED.last_seen_at,hit_count=identity.account_risk_signals.hit_count+EXCLUDED.hit_count
-            """, connection, transaction);
+            """);
         command.Parameters.AddWithValue(accountId);
         command.Parameters.AddWithValue(now);
         command.Parameters.Add(new NpgsqlParameter
@@ -310,17 +406,24 @@ public sealed class PostgresAccountRiskRepository(
             NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text,
             Value = signals.Select(item => item.Hash).ToArray()
         });
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        return command;
     }
 
     /// <summary>写入脱敏判定事件；与额度锁持有同一个事务。</summary>
     internal static async ValueTask AppendEventAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid? accountId,
         AccountRiskDecision decision, DateTimeOffset now, CancellationToken cancellationToken, string eventKind = "register")
     {
-        await using var command = new NpgsqlCommand("""
+        await using var batch = new NpgsqlBatch(connection, transaction);
+        batch.BatchCommands.Add(EventWrite(accountId, decision, now, eventKind));
+        await batch.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static NpgsqlBatchCommand EventWrite(Guid? accountId, AccountRiskDecision decision, DateTimeOffset now, string eventKind)
+    {
+        var command = new NpgsqlBatchCommand("""
             INSERT INTO identity.account_risk_events(event_id,account_id,decision,error_code,signals,risk_score,reasons,occurred_at,event_kind)
             VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7::jsonb,$8,$9)
-            """, connection, transaction);
+            """);
         command.Parameters.AddWithValue(Guid.NewGuid());
         command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType=NpgsqlTypes.NpgsqlDbType.Uuid, Value=(object?)accountId ?? DBNull.Value });
         command.Parameters.AddWithValue(decision.Action);
@@ -328,7 +431,7 @@ public sealed class PostgresAccountRiskRepository(
         command.Parameters.AddWithValue(JsonSerializer.Serialize(decision.Signals, JsonOptions));
         command.Parameters.AddWithValue(decision.RiskScore); command.Parameters.AddWithValue(JsonSerializer.Serialize(decision.Reasons ?? [], JsonOptions));
         command.Parameters.AddWithValue(now); command.Parameters.AddWithValue(eventKind);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        return command;
     }
 
     private static AccountRiskDecision Deny(string code, string message, IReadOnlyList<AccountRiskSignalHash> signals, string reason) =>
@@ -337,34 +440,43 @@ public sealed class PostgresAccountRiskRepository(
     private static int GetCount(IReadOnlyDictionary<(string Kind, string Hash), int> counts, AccountRiskSignalHash signal) =>
         counts.TryGetValue((signal.Kind, signal.Hash), out var count) ? count : 0;
 
-    private static async ValueTask<Dictionary<(string Kind, string Hash), int>> CountAccountsAsync(
+    private static async ValueTask<Dictionary<(string Kind, string Hash), int>> ReadLockedCountsAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, IReadOnlyList<AccountRiskSignalHash> signals,
-        Guid accountId, CancellationToken cancellationToken)
+        Guid accountId, int cap, CancellationToken cancellationToken, ObservationPlan? observation)
     {
-        await using var command = new NpgsqlCommand("""
-            WITH requested(kind, hash) AS (
-                SELECT * FROM unnest($1::text[], $2::text[])
-            )
+        await using var batch = new NpgsqlBatch(connection, transaction);
+        var keys = signals.Select(LockKey).Order(StringComparer.Ordinal).ToArray();
+        var lockCommand = new NpgsqlBatchCommand("""
+            SELECT CASE WHEN shared THEN pg_advisory_xact_lock_shared(hashtextextended(value, 0))
+                        ELSE pg_advisory_xact_lock(hashtextextended(value, 0)) END
+            FROM unnest($1::text[], $2::boolean[]) WITH ORDINALITY AS locks(value, shared, position)
+            ORDER BY position
+            """);
+        lockCommand.Parameters.AddWithValue(keys);
+        lockCommand.Parameters.AddWithValue(keys.Select(key => observation?.IsShared(key) == true).ToArray());
+        batch.BatchCommands.Add(lockCommand);
+
+        // 两条独立语句才能在锁等待后取得新的 ReadCommitted 快照；不能把锁折进查询的 CTE。
+        // 唯一约束保证同一信号下每账号最多一行，排除本人后直接算到最大阈值即可。
+        var command = new NpgsqlBatchCommand("""
             SELECT requested.kind, requested.hash,
-                   count(DISTINCT stored.account_id) FILTER (WHERE stored.account_id <> $3)
-            FROM requested
-            LEFT JOIN identity.account_risk_signals stored
-              ON stored.signal_kind = requested.kind AND stored.signal_hash = requested.hash
-            GROUP BY requested.kind, requested.hash
-            """, connection, transaction);
-        command.Parameters.Add(new NpgsqlParameter
-        {
-            NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text,
-            Value = signals.Select(item => item.Kind).ToArray()
-        });
-        command.Parameters.Add(new NpgsqlParameter
-        {
-            NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text,
-            Value = signals.Select(item => item.Hash).ToArray()
-        });
+                   (SELECT count(*) FROM (
+                       SELECT 1 FROM identity.account_risk_signals stored
+                       WHERE stored.signal_kind = requested.kind AND stored.signal_hash = requested.hash
+                             AND stored.account_id <> $3
+                       LIMIT $4
+                   ) AS matching)
+            FROM unnest($1::text[], $2::text[]) AS requested(kind, hash)
+            """);
+        command.Parameters.AddWithValue(signals.Select(item => item.Kind).ToArray());
+        command.Parameters.AddWithValue(signals.Select(item => item.Hash).ToArray());
         command.Parameters.AddWithValue(accountId);
+        command.Parameters.AddWithValue(cap);
+        batch.BatchCommands.Add(command);
         var counts = new Dictionary<(string Kind, string Hash), int>();
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        await using var reader = await batch.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.NextResultAsync(cancellationToken))
+            throw new InvalidOperationException("风控批查询未返回信号计数。");
         while (await reader.ReadAsync(cancellationToken))
             counts[(reader.GetString(0), reader.GetString(1))] = checked((int)reader.GetInt64(2));
         return counts;
