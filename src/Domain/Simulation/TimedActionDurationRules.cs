@@ -1,3 +1,4 @@
+using Domain.Combat;
 using Domain.Common;
 using Domain.Economy;
 using Domain.GameData;
@@ -15,7 +16,7 @@ namespace Domain.Simulation;
 /// </summary>
 public static class TimedActionDurationRules
 {
-    /// <summary>纯参数内核：计算加速后的单轮实际耗时（秒）。</summary>
+    /// <summary>纯参数内核：计算加速与独立耗时乘区结算后的单轮实际耗时（秒）。</summary>
     public static double CalculateCore(
         double baseDuration,
         ActionKind kind,
@@ -26,7 +27,9 @@ public static class TimedActionDurationRules
         GameDataCatalog? gameData,
         int? enhancementTargetLevel = null,
         LinggenValues linggen = default,
-        double consumableSpeedRatio = 0)
+        double consumableSpeedRatio = 0,
+        double traitSpeedRatio = 0,
+        double durationMultiplier = 1.0)
     {
         var duration = baseDuration;
         if (kind == ActionKind.Enhancement && enhancementTargetLevel is not null)
@@ -48,13 +51,17 @@ public static class TimedActionDurationRules
             duration /= 1 + TechniqueCatalog.SpeedBonusRatio(level)
                 + TechniqueCatalog.EquippedToolSpeedRatio(equipment, technique, gameData)
                 + HeavenGateRules.ResolveTechniqueSpeedRatio(linggen, technique)
-                + consumableSpeedRatio;
+                + consumableSpeedRatio
+                + traitSpeedRatio;
         }
+
+        if (durationMultiplier > 0 && Math.Abs(durationMultiplier - 1.0) > 1e-12)
+            duration *= durationMultiplier;
 
         return duration;
     }
 
-    /// <summary>根据运行时玩家资源上下文计算单轮实际耗时（秒）。</summary>
+    /// <summary>根据运行时玩家资源上下文计算单轮实际耗时（秒）；优先采用本轮已锁定的技艺特质快照。</summary>
     public static double Calculate(
         IPlayerResourceContext player,
         IPlayerActionState action,
@@ -63,7 +70,8 @@ public static class TimedActionDurationRules
         AssetWallet? assets,
         IReadOnlyDictionary<AssetKey, double>? deltas = null,
         IReadOnlyList<PlayerEquipmentSlot>? candidateEquipment = null,
-        IReadOnlyList<AutoUseSlotState>? candidateAutoUse = null)
+        IReadOnlyList<AutoUseSlotState>? candidateAutoUse = null,
+        IReadOnlyDictionary<string, int>? candidateTechniqueTraits = null)
     {
         int? targetLevel = null;
         if (definition.Kind == ActionKind.Enhancement && !SecretArtRules.IsSecretArtAction(definition.Id.Value))
@@ -88,6 +96,12 @@ public static class TimedActionDurationRules
         }
 
         var consumableSpeed = EffectiveConsumableSpeedRatio(candidateAutoUse ?? player.Settings.AutoUseSlots, definition, gameData);
+        var effectiveTraits = candidateTechniqueTraits
+            ?? action.LockedTechniqueTraits
+            ?? CombatTraitRules.CaptureTechniqueTraits(player.Progression.TraitIds, player.Progression.UnlockedTraits);
+        var traitSpeed = CombatTraitRules.ResolveTechniqueSpeedRatio(effectiveTraits, definition.Technique);
+        var durationMultiplier = CombatTraitRules.ResolveCraftingDurationMultiplier(
+            effectiveTraits, definition.Technique, definition.FoundationCostRatio);
         return CalculateCore(
             ResolveBaseDuration(definition, action.Intent.TargetItemId, gameData),
             definition.Kind,
@@ -98,7 +112,9 @@ public static class TimedActionDurationRules
             gameData,
             targetLevel,
             player.Progression.HeavenGate.EffectiveValues,
-            consumableSpeed);
+            consumableSpeed,
+            traitSpeed,
+            durationMultiplier);
     }
 
     /// <summary>根据导出的玩家状态快照计算单轮实际耗时（秒，供协议序列化与快照投影使用）。</summary>
@@ -119,6 +135,11 @@ public static class TimedActionDurationRules
         }
 
         var consumableSpeed = EffectiveConsumableSpeedRatio(state.Settings.AutoUseSlots, definition, gameData);
+        var effectiveTraits = action.LockedTechniqueTraits
+            ?? CombatTraitRules.CaptureTechniqueTraits(state.Progression.TraitIds, state.Progression.UnlockedTraits);
+        var traitSpeed = CombatTraitRules.ResolveTechniqueSpeedRatio(effectiveTraits, definition.Technique);
+        var durationMultiplier = CombatTraitRules.ResolveCraftingDurationMultiplier(
+            effectiveTraits, definition.Technique, definition.FoundationCostRatio);
         return CalculateCore(
             ResolveBaseDuration(definition, action.Intent.TargetItemId, gameData),
             definition.Kind,
@@ -129,18 +150,24 @@ public static class TimedActionDurationRules
             gameData,
             targetLevel,
             state.Progression.HeavenGateEntered ? state.Progression.HeavenGateConfirmed ?? LinggenValues.Empty : LinggenValues.Empty,
-            consumableSpeed);
+            consumableSpeed,
+            traitSpeed,
+            durationMultiplier);
     }
 
     /// <summary>
-    /// 解析行动单轮基础耗时：化灵按目标物品配表显式 level 动态取 5 + 0.3×(等级−1)，
+    /// 解析行动单轮基础耗时：化灵与分解均按目标物品配表显式 level 动态取 5 + 0.3×(等级−1)，
     /// 其余行动（含强化 5+t 分支之外的秘法操作）沿用配表静态时长。
     /// </summary>
     private static double ResolveBaseDuration(ActionDefinition definition, string? targetItemId, GameDataCatalog? gameData)
     {
-        if (definition.Id.Value == SecretArtRules.LiquefyActionId
-            && gameData is not null && targetItemId is { } targetId)
-            return SecretArtRules.LiquefyDurationSeconds(CraftingRecipeRules.ResolveItemLevel(targetId, gameData));
+        if (gameData is not null && targetItemId is { } targetId)
+        {
+            if (definition.Id.Value == SecretArtRules.LiquefyActionId)
+                return SecretArtRules.LiquefyDurationSeconds(CraftingRecipeRules.ResolveItemLevel(targetId, gameData));
+            if (definition.Id.Value == SecretArtRules.DisassembleActionId)
+                return SecretArtRules.DisassembleDurationSeconds(CraftingRecipeRules.ResolveItemLevel(targetId, gameData));
+        }
         return definition.DurationSeconds;
     }
 

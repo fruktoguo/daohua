@@ -879,6 +879,23 @@ const TRAIT_LIST: TraitDefinition[] = [
   { id: TraitIds.Cangfeng, name: '藏锋', quality: 4, cost: 8, points: { skillBonusPoints: 10 } },
   { id: TraitIds.Xueqihuadun, name: '血气化盾', quality: 6, cost: 20 },
   { id: TraitIds.Shanshenbu, name: '闪身步', quality: 5, cost: 15 },
+  // 技艺特质（非战斗向，对战斗面板零贡献，与 CombatTraitRules 保持全量同构）
+  { id: 'trait.xunhuo', name: '循火', quality: 1, cost: 2 },
+  { id: 'trait.tingchui', name: '听锤', quality: 1, cost: 2 },
+  { id: 'trait.wenhao', name: '稳毫', quality: 1, cost: 2 },
+  { id: 'trait.bianzhen', name: '辨阵', quality: 1, cost: 2 },
+  { id: 'trait.shicao', name: '识草', quality: 1, cost: 2 },
+  { id: 'trait.xunkuang', name: '寻矿', quality: 1, cost: 2 },
+  { id: 'trait.wencui', name: '稳淬', quality: 1, cost: 2 },
+  { id: 'trait.luhuochunshu', name: '炉火纯熟', quality: 2, cost: 5 },
+  { id: 'trait.fuzhentongxiu', name: '符阵同修', quality: 2, cost: 5 },
+  { id: 'trait.shanyeshulu', name: '山野熟路', quality: 2, cost: 5 },
+  { id: 'trait.baigongxianshu', name: '百工娴熟', quality: 3, cost: 10 },
+  { id: 'trait.wenguzhixin', name: '温故知新', quality: 3, cost: 10 },
+  { id: 'trait.baiyitongming', name: '百艺通明', quality: 4, cost: 15 },
+  { id: 'trait.manggongchuxihuo', name: '慢工出细活', quality: 4, cost: 12 },
+  { id: 'trait.liushuixian', name: '流水线', quality: 5, cost: 16 },
+  { id: 'trait.wanjizhishendecifu', name: '万机之神的赐福', quality: 6, cost: 20 },
 ]
 
 export const ALL_TRAITS = new Map<string, TraitDefinition>(TRAIT_LIST.map((t) => [t.id, t]))

@@ -206,13 +206,16 @@ export function linggenCultivationMultiplier(values: LinggenPoints | undefined, 
 }
 
 /**
- * 叩天门满修后突破按钮的语义：返回 true 表示当前应展示「开天门」而非「破境突破」。
+ * 开天门入口展示语义：返回 true 表示当前应展示「开天门」而非「破境突破」。
+ * - Lv.18（叩天门）首次或碎灵后：须本层修为圆满且未入天门；
+ * - Lv.19+（已突破叩天门后服用碎灵丹清空灵根）：未入天门即随时可重开，不要求当前层满修。
  * @param realmLevel 服务端权威境界等级。
  * @param entered 是否已入天门。
  * @param expFull 本层修为是否圆满。
  */
 export function shouldShowOpenHeavenGate(realmLevel: number, entered: boolean, expFull: boolean): boolean {
-  return realmLevel >= HEAVEN_GATE_REALM_LEVEL && !entered && expFull
+  if (entered || realmLevel < HEAVEN_GATE_REALM_LEVEL) return false
+  return realmLevel > HEAVEN_GATE_REALM_LEVEL || expFull
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

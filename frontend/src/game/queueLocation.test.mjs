@@ -206,4 +206,74 @@ describe('queueLocation 可执行地点过滤与双列搜索逻辑', () => {
     )
     assert.equal(canEditQueueEntryLocation(unsetSingle, singleGroup), true)
   })
+
+  it('在 en-US 语言态下对双列分组地图/节点名称及空地图回退路径执行完整本地化', async () => {
+    const { LOCALES, useI18nStore } = await import('../i18n/index.ts')
+    if (!LOCALES.includes('en-US')) LOCALES.push('en-US')
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = async () =>
+      new Response(
+        [
+          'key,zh_source,translation',
+          'common.unknownName.location,未知地点,Unknown Location',
+          'game.map.map.qingyun.name,青云仙山,Qingyun Immortal Mountain',
+          'game.map.map.xingyun.name,星陨异境,Starfall Anomaly',
+          'game.node.node.astral-rift.name,星辰裂隙,Astral Rift',
+          'game.node.node.herb-valley.name,百草谷,Hundred-Herb Valley',
+          'game.node.node.xuanyuan-ruins.name,玄元门遗址,Xuanyuan Sect Ruins',
+          'game.node.node.yunxi-village.name,云溪村,Yunxi Village',
+          'social.zongmen.residenceLabel,宗门驻地,Sect Grounds',
+        ].join('\n'),
+      )
+
+    try {
+      await useI18nStore.getState().setLocale('en-US')
+      const enGroups = buildAvailableLocationGroups({
+        action: {},
+        maps: MAPS,
+        consciousnessLevel: 40,
+        currentNodeId: 'node.yunxi-village',
+      })
+      assert.equal(enGroups[0].mapName, 'Qingyun Immortal Mountain')
+      assert.equal(enGroups[0].nodes[0].nodeName, 'Yunxi Village')
+      assert.equal(enGroups[0].nodes[1].nodeName, 'Hundred-Herb Valley')
+      assert.equal(enGroups[1].mapName, 'Starfall Anomaly')
+      assert.equal(enGroups[1].nodes[1].nodeName, 'Xuanyuan Sect Ruins')
+
+      // 搜索筛选在英文译名上生效
+      const filteredEn = filterLocationGroups(enGroups, 'ruins')
+      assert.equal(filteredEn.length, 1)
+      assert.equal(filteredEn[0].nodes[0].nodeId, 'node.xuanyuan-ruins')
+
+      // maps 尚未就绪（空数组）时，仍经 resolveLocalizedEntityName 本地化已知节点、宗门驻地与未知节点
+      const emptyMapsResolved = resolveQueueEntryLocation(
+        { actionId: 'gather.herb', executionKind: 'timed', anchorNodeId: 'node.herb-valley', participation: null },
+        { nodeId: 'node.yunxi-village', locationName: '云溪村' },
+        [],
+      )
+      assert.equal(emptyMapsResolved.nodeName, 'Hundred-Herb Valley')
+
+      const zongmenFallback = resolveQueueEntryLocation(
+        {
+          actionId: 'cultivate.qi',
+          executionKind: 'timed',
+          anchorNodeId: 'node.zongmen.00000000-0000-0000-0000-000000000001',
+          participation: null,
+        },
+        { nodeId: 'node.zongmen.00000000-0000-0000-0000-000000000001', locationName: '宗门驻地' },
+        [],
+      )
+      assert.equal(zongmenFallback.nodeName, 'Sect Grounds')
+
+      const retiredNodeFallback = resolveQueueEntryLocation(
+        { actionId: 'gather.old', executionKind: 'timed', anchorNodeId: 'node.retired-legacy', participation: null },
+        { nodeId: 'node.yunxi-village', locationName: '云溪村' },
+        [],
+      )
+      assert.equal(retiredNodeFallback.nodeName, 'Unknown Location')
+    } finally {
+      globalThis.fetch = originalFetch
+      await useI18nStore.getState().setLocale('zh-CN')
+    }
+  })
 })

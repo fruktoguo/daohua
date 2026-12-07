@@ -85,7 +85,10 @@
     "tier": 2,
     "sellPrice": 8000,
     "subCategory": "exoticMaterial",
-    "level": 12
+    "level": 12,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
   },
   {
     "id": "item.sha-fang",
@@ -96,7 +99,10 @@
     "tier": 2,
     "sellPrice": 2000,
     "subCategory": "exoticMaterial",
-    "level": 12
+    "level": 12,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
   },
   {
     "id": "item.banling-flower",
@@ -173,7 +179,10 @@
     "tier": 3,
     "sellPrice": 2000,
     "subCategory": "exoticMaterial",
-    "level": 20
+    "level": 20,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
   },
   {
     "id": "item.sha-bone",
@@ -184,7 +193,10 @@
     "tier": 3,
     "sellPrice": 2000,
     "subCategory": "exoticMaterial",
-    "level": 22
+    "level": 22,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
   },
   {
     "id": "item.demon-core",
@@ -195,7 +207,10 @@
     "tier": 3,
     "sellPrice": 20000,
     "subCategory": "exoticMaterial",
-    "level": 24
+    "level": 24,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
   },
   {
     "id": "item.meteor-fragment",
@@ -206,7 +221,10 @@
     "tier": 3,
     "sellPrice": 10000,
     "subCategory": "exoticMaterial",
-    "level": 24
+    "level": 24,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
   },
   {
     "id": "item.black-croc-scale",
@@ -217,7 +235,10 @@
     "tier": 3,
     "sellPrice": 2500,
     "subCategory": "exoticMaterial",
-    "level": 27
+    "level": 27,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
   },
   {
     "id": "item.guiche-crimson-plume",
@@ -228,7 +249,10 @@
     "tier": 3,
     "sellPrice": 2500,
     "subCategory": "exoticMaterial",
-    "level": 28
+    "level": 28,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
   },
   {
     "id": "item.dragon-pearl",
@@ -239,7 +263,10 @@
     "tier": 4,
     "sellPrice": 12000,
     "subCategory": "exoticMaterial",
-    "level": 30
+    "level": 30,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
   },
   {
     "id": "item.refined-iron",
@@ -910,7 +937,10 @@
     "tier": 2,
     "sellPrice": 1000,
     "subCategory": "exoticMaterial",
-    "level": 16
+    "level": 16,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
   },
   {
     "id": "item.storage-bag.broken",
@@ -957,7 +987,10 @@
     "sellPrice": 120,
     "isTradable": true,
     "subCategory": "exoticMaterial",
-    "level": 12
+    "level": 12,
+    "disassembleOutputs": {
+      "item.yunling-stone": 1
+    }
   },
   {
     "id": "item.boundary-spirit-shard",
@@ -969,7 +1002,10 @@
     "sellPrice": 260,
     "isTradable": true,
     "subCategory": "exoticMaterial",
-    "level": 16
+    "level": 16,
+    "disassembleOutputs": {
+      "item.yunling-stone": 1
+    }
   },
   {
     "id": "item.starfall-astral-core",
@@ -981,7 +1017,10 @@
     "sellPrice": 580,
     "isTradable": true,
     "subCategory": "exoticMaterial",
-    "level": 24
+    "level": 24,
+    "disassembleOutputs": {
+      "item.yunling-stone": 1
+    }
   },
   {
     "id": "item.wumeng-sword-soul",
@@ -993,7 +1032,10 @@
     "sellPrice": 1200,
     "isTradable": true,
     "subCategory": "exoticMaterial",
-    "level": 30
+    "level": 30,
+    "disassembleOutputs": {
+      "item.yunling-stone": 1
+    }
   },
   {
     "id": "item.cangwu-tianshu-crystal",
@@ -1005,7 +1047,10 @@
     "sellPrice": 2000,
     "isTradable": true,
     "subCategory": "exoticMaterial",
-    "level": 42
+    "level": 42,
+    "disassembleOutputs": {
+      "item.yunling-stone": 1
+    }
   },
   {
     "id": "item.hanxuan-iron",
@@ -1159,7 +1204,10 @@
     "tier": 4,
     "sellPrice": 5000,
     "subCategory": "exoticMaterial",
-    "level": 38
+    "level": 38,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
   },
   {
     "id": "item.zixiao-thunder-crystal",
@@ -1170,7 +1218,10 @@
     "tier": 4,
     "sellPrice": 5000,
     "subCategory": "exoticMaterial",
-    "level": 39
+    "level": 39,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
   },
   {
     "id": "item.taigu-xuan-heart",
@@ -1181,6 +1232,20 @@
     "tier": 5,
     "sellPrice": 25000,
     "subCategory": "exoticMaterial",
-    "level": 42
+    "level": 42,
+    "disassembleOutputs": {
+      "item.yunling-stone": 2
+    }
+  },
+  {
+    "id": "item.yunling-stone",
+    "name": "蕴灵石",
+    "description": "秘法逆转奇珍异材所凝的温润灵石，内蕴精纯灵韵，可留待后用。",
+    "kind": "material",
+    "category": "material",
+    "tier": 3,
+    "sellPrice": 100,
+    "subCategory": "refinedMaterial",
+    "level": 12
   }
 ]

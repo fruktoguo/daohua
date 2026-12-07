@@ -1228,10 +1228,80 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             };
                             break;
                         }
+                        if (string.Equals(useItemId, HeavenGateRules.SuilingPillItemId, StringComparison.Ordinal))
+                        {
+                            before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
+                            dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                            wallet = WalletOf(playerId);
+
+                            if (useQuantity != 1)
+                                return new PlayerCommandResult(false, "INVALID_PAYLOAD", "碎灵丹每次只能服用 1 枚。", before);
+
+                            var pillKey = new ItemId(HeavenGateRules.SuilingPillItemId);
+                            if (wallet.Get(new AssetKey(pillKey)) + 1e-9 < 1)
+                                return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "碎灵丹数量不足。", before);
+
+                            var gateProgression = before.State.Progression;
+                            if (!HeavenGateRules.IsHeavenGateRealm(gateProgression.RealmLevel))
+                                return new PlayerCommandResult(false, "REALM_TOO_LOW",
+                                    $"境界尚未抵达叩天门（需 {HeavenGateRules.HeavenGateRealmLevel} 级），无法服用碎灵丹。", before);
+                            if (!gateProgression.HeavenGateEntered && gateProgression.HeavenGateRolled is null)
+                                return new PlayerCommandResult(false, "HEAVEN_GATE_NOT_ROLLED", "尚未开天门，无需服用碎灵丹。", before);
+
+                            var previousRerollCount = gateProgression.HeavenGateRerollCount;
+                            // 仅清空天门与灵根状态并归零逆天改命次数，严禁触碰境界、修为、底蕴或根基。
+                            touched = ecs.MutatePlayer(playerId, aggregate =>
+                            {
+                                aggregate.Progression.HeavenGate.ResetBySuilingPill();
+                                aggregate.Touch(PlayerSectionKind.Progression);
+                            });
+                            var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
+                            var useReceipt = CreateReceipt(playerId, requestId, command, payloadHash, mutated.StateVersion);
+                            try
+                            {
+                                await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
+                                    new EconomyTransactionRequest(
+                                        requestId, $"item-use:{playerId:D}:{requestId:D}", command, playerId,
+                                        [new Server.Clean.AssetDelta(playerId, HeavenGateRules.SuilingPillItemId, string.Empty, -1)],
+                                        DateTimeOffset.UtcNow,
+                                        JsonSerializer.SerializeToUtf8Bytes(new
+                                        {
+                                            itemId = HeavenGateRules.SuilingPillItemId,
+                                            quantity = 1,
+                                            previousRerollCount
+                                        }),
+                                        PersistLedger: false),
+                                    useReceipt, cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (EconomyInsufficientBalanceException)
+                            {
+                                _walletReloadRequired[playerId] = 0;
+                                return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "碎灵丹数量不足。", before);
+                            }
+                            receiptAlreadyCommitted = true;
+
+                            customNotice = "碎灵丹已服用：灵根已碎、逆天改命次数已归零，请前往「内视」重新开天门。";
+                            customData = new
+                            {
+                                suilingPill = new
+                                {
+                                    itemId = HeavenGateRules.SuilingPillItemId,
+                                    previousRerollCount
+                                }
+                            };
+                            break;
+                        }
                         if (string.Equals(useItemId, MingshiRules.ItemId, StringComparison.Ordinal))
                         {
+                            before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
+                            dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                            wallet = WalletOf(playerId);
+
                             var mingshiMode = payload.TryGetProperty("mode", out var modeElem) && modeElem.ValueKind == JsonValueKind.String
                                 ? modeElem.GetString()?.Trim().ToLowerInvariant() : null;
+                            if (mingshiMode is not ("inscribe" or "teleport"))
+                                return new PlayerCommandResult(false, "INVALID_PAYLOAD", "命石使用模式无效（需为 inscribe 或 teleport）。", before);
+
                             var slotIndex = 0;
                             if (payload.TryGetProperty("slotIndex", out var slotElem) && slotElem.ValueKind != JsonValueKind.Null)
                             {
@@ -1242,8 +1312,20 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             if (slotIndex < 0 || slotIndex >= unlockedSlots)
                                 return new PlayerCommandResult(false, "SLOT_LOCKED", "该命石传送点槽位尚未开放。", before);
 
-                            var mingshiKey = new ItemId(MingshiRules.ItemId);
-                            if (wallet.Get(new AssetKey(mingshiKey)) + 1e-9 < 1d)
+                            string? anchorLabel = null;
+                            if (string.Equals(mingshiMode, "inscribe", StringComparison.Ordinal)
+                                && payload.TryGetProperty("label", out var labelElem)
+                                && labelElem.ValueKind != JsonValueKind.Null)
+                            {
+                                if (labelElem.ValueKind != JsonValueKind.String)
+                                    return new PlayerCommandResult(false, "INVALID_PAYLOAD", "传送点备注名格式无效。", before);
+                                anchorLabel = PlayerAggregate.SanitizeTeleportAnchorLabel(labelElem.GetString());
+                                if (anchorLabel is not null && anchorLabel.Length > MingshiRules.MaxLabelLength)
+                                    return new PlayerCommandResult(false, "INVALID_PAYLOAD", "传送点备注名过长。", before);
+                            }
+
+                            var mingshiAssetKey = new AssetKey(new ItemId(MingshiRules.ItemId));
+                            if (wallet.Get(mingshiAssetKey) + 1e-9 < 1d)
                                 return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "命石数量不足。", before);
 
                             var mingshiNow = _simulationClock.UtcNow;
@@ -1254,14 +1336,21 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             if (string.Equals(mingshiMode, "inscribe", StringComparison.Ordinal))
                             {
                                 if (mingshiCurrent.State.World.EdgeId is not null)
+                                {
+                                    RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
                                     return new PlayerCommandResult(false, "WRONG_LOCATION", "旅途中无法刻印传送点，请待抵达地点后再试。", before);
+                                }
                                 if (!MingshiRules.IsInscribableNodeId(mingshiCurrent.State.World.NodeId))
+                                {
+                                    RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
                                     return new PlayerCommandResult(false, "WRONG_LOCATION", "宗门驻地不可刻印为命石传送点。", before);
+                                }
                                 if (!gameData.WorldGraph.TryGetNode(mingshiCurrent.State.World.NodeId, out var currentNode))
+                                {
+                                    RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
                                     return new PlayerCommandResult(false, "NODE_NOT_FOUND", "当前地点不可刻印为命石传送点。", before);
+                                }
 
-                                var anchorLabel = payload.TryGetProperty("label", out var labelElem) && labelElem.ValueKind == JsonValueKind.String
-                                    ? labelElem.GetString() : null;
                                 TeleportAnchorState? inscribed = null;
                                 touched = ecs.MutatePlayer(playerId, aggregate =>
                                 {
@@ -1282,100 +1371,149 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 break;
                             }
 
-                            if (string.Equals(mingshiMode, "teleport", StringComparison.Ordinal))
+                            var anchor = mingshiCurrent.State.World.TeleportAnchors?.FirstOrDefault(a => a.SlotIndex == slotIndex);
+                            if (anchor is null)
                             {
-                                var anchor = mingshiCurrent.State.World.TeleportAnchors?.FirstOrDefault(a => a.SlotIndex == slotIndex);
-                                if (anchor is null)
-                                    return new PlayerCommandResult(false, "TELEPORT_ANCHOR_EMPTY", "该命石槽位尚未刻印传送点。", before);
-
-                                var cooldownRemaining = MingshiRules.ResolveCooldownRemainingSeconds(
-                                    mingshiCurrent.State.World.MingshiTeleportCooldownUntilUnixSeconds, mingshiNow);
-                                if (cooldownRemaining > 0d)
-                                    return new PlayerCommandResult(false, "COOLDOWN_ACTIVE",
-                                        $"命石传送冷却中，请 {Math.Ceiling(cooldownRemaining):0} 秒后再试。", before);
-
-                                // 战斗中禁止传送（含 PVP 斗法与单人/组队讨伐及秘境战斗行动）；组队只要不在战斗中即放行。
-                                if (IsPlayerInCombat(mingshiCurrent))
-                                    return new PlayerCommandResult(false, "IN_COMBAT", "战斗中无法使用命石传送。", before);
-
-                                if (!gameData.WorldGraph.TryGetNode(anchor.NodeId, out var targetNode))
-                                    return new PlayerCommandResult(false, "NODE_NOT_FOUND", "命石刻印的目标地点已失效，请重新刻印。", before);
-
-                                if (targetNode.Hidden && targetNode.RequiredConsciousness > 0)
-                                {
-                                    var levels = mingshiCurrent.State.Loadout.CoreAttributes.Levels(gameData.RealmProgression);
-                                    if (levels.Consciousness <= targetNode.RequiredConsciousness)
-                                        return new PlayerCommandResult(false, "CONSCIOUSNESS_TOO_LOW",
-                                            $"神识不足，无法传送至该地点（需神识大于 {targetNode.RequiredConsciousness:0} 点）。", before);
-                                }
-
-                                if (string.Equals(mingshiCurrent.State.World.NodeId, targetNode.Id, StringComparison.Ordinal)
-                                    && string.IsNullOrWhiteSpace(mingshiCurrent.State.World.EdgeId))
-                                    return new PlayerCommandResult(false, "ALREADY_AT_TARGET", $"您已身处「{targetNode.Name}」，无需传送。", before);
-
-                                if (mingshiCurrent.State.Actions.FirstOrDefault()?.Participation is { } teleportParticipation)
-                                {
-                                    await (participationRuntime ?? throw new InvalidOperationException("未装配行动参与权威宿主。"))
-                                        .EndAsync(teleportParticipation.SessionId, mingshiNow, "member-node-changed", cancellationToken).ConfigureAwait(false);
-                                    await ReconcileParticipationOwnedAsync(playerId, mingshiNow, notifications, cancellationToken,
-                                        advanceSession: false).ConfigureAwait(false);
-                                    before = ToSnapshot(ecs.ExportSnapshot(playerId));
-                                    dirtySectionsBefore = ecs.GetDirtySections(playerId);
-                                    wallet = WalletOf(playerId);
-                                }
-
-                                await ExitZongmenResidenceAsync(playerId, mingshiNow, cancellationToken).ConfigureAwait(false);
-
-                                double cooldownUntil = 0d;
-                                touched = ecs.MutatePlayer(playerId, aggregate =>
-                                {
-                                    for (var i = aggregate.Actions.Count - 1; i >= 0; i--)
-                                    {
-                                        if (aggregate.Actions[i].Intent.ActionId.Value == "world.travel")
-                                            aggregate.RemoveAction(aggregate.Actions[i].Id);
-                                    }
-                                    aggregate.TravelTo(targetNode.Id, targetNode.X, targetNode.Y);
-                                    cooldownUntil = aggregate.MarkMingshiTeleportUsed(mingshiNow);
-                                });
-
-                                var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
-                                var useReceipt = CreateReceipt(playerId, requestId, command, payloadHash, mutated.StateVersion);
-                                try
-                                {
-                                    await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
-                                        new EconomyTransactionRequest(
-                                            requestId, $"item-use:{playerId:D}:{requestId:D}", command, playerId,
-                                            [new Server.Clean.AssetDelta(playerId, MingshiRules.ItemId, string.Empty, -1)],
-                                            mingshiNow,
-                                            JsonSerializer.SerializeToUtf8Bytes(new { itemId = MingshiRules.ItemId, mode = "teleport", slotIndex, targetNodeId = targetNode.Id }),
-                                            PersistLedger: false),
-                                        useReceipt, cancellationToken).ConfigureAwait(false);
-                                }
-                                catch (EconomyInsufficientBalanceException)
-                                {
-                                    _walletReloadRequired[playerId] = 0;
-                                    return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "命石数量不足。", before);
-                                }
-                                receiptAlreadyCommitted = true;
-
-                                await RefreshNodeBuildingsAsync(playerId, ToSnapshot(ecs.ExportSnapshot(playerId)).State.World, mingshiNow, cancellationToken).ConfigureAwait(false);
-
-                                customNotice = $"已借助命石瞬息传送至「{targetNode.Name}」。";
-                                customData = new
-                                {
-                                    mingshi = new
-                                    {
-                                        mode = "teleport",
-                                        slotIndex,
-                                        nodeId = targetNode.Id,
-                                        nodeName = targetNode.Name,
-                                        cooldownUntilUnixSeconds = cooldownUntil
-                                    }
-                                };
-                                break;
+                                RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
+                                return new PlayerCommandResult(false, "TELEPORT_ANCHOR_EMPTY", "该命石槽位尚未刻印传送点。", before);
                             }
 
-                            return new PlayerCommandResult(false, "INVALID_PAYLOAD", "命石使用模式无效（需为 inscribe 或 teleport）。", before);
+                            var cooldownRemaining = MingshiRules.ResolveCooldownRemainingSeconds(
+                                mingshiCurrent.State.World.MingshiTeleportCooldownUntilUnixSeconds, mingshiNow);
+                            if (cooldownRemaining > 0d)
+                            {
+                                RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
+                                return new PlayerCommandResult(false, "COOLDOWN_ACTIVE",
+                                    $"命石传送冷却中，请 {Math.Ceiling(cooldownRemaining):0} 秒后再试。", before);
+                            }
+
+                            // 战斗中禁止传送（含 PVP 斗法与单人/组队讨伐及秘境战斗行动）；组队只要不在战斗中即放行。
+                            if (IsPlayerInCombat(mingshiCurrent))
+                            {
+                                RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
+                                return new PlayerCommandResult(false, "IN_COMBAT", "战斗中无法使用命石传送。", before);
+                            }
+
+                            if (!gameData.WorldGraph.TryGetNode(anchor.NodeId, out var targetNode))
+                            {
+                                RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
+                                return new PlayerCommandResult(false, "NODE_NOT_FOUND", "命石刻印的目标地点已失效，请重新刻印。", before);
+                            }
+
+                            if (targetNode.Hidden && targetNode.RequiredConsciousness > 0)
+                            {
+                                var levels = mingshiCurrent.State.Loadout.CoreAttributes.Levels(gameData.RealmProgression);
+                                if (levels.Consciousness <= targetNode.RequiredConsciousness)
+                                {
+                                    RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
+                                    return new PlayerCommandResult(false, "CONSCIOUSNESS_TOO_LOW",
+                                        $"神识不足，无法传送至该地点（需神识大于 {targetNode.RequiredConsciousness:0} 点）。", before);
+                                }
+                            }
+
+                            if (string.Equals(mingshiCurrent.State.World.NodeId, targetNode.Id, StringComparison.Ordinal)
+                                && string.IsNullOrWhiteSpace(mingshiCurrent.State.World.EdgeId))
+                            {
+                                RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
+                                return new PlayerCommandResult(false, "ALREADY_AT_TARGET", $"您已身处「{targetNode.Name}」，无需传送。", before);
+                            }
+
+                            // 全部前置业务校验通过：若前置模拟推进了时钟或产生了新脏段，先将前置模拟产出干净落盘，
+                            // 清空 _simulationResults 缓冲并刷新回滚基线与权威钱包。
+                            if (mingshiCurrent.LastSimulatedAt != before.LastSimulatedAt
+                                || ecs.GetDirtySections(playerId).Length > dirtySectionsBefore.Length
+                                || HasPendingSimulationDeltas(playerId))
+                            {
+                                var preOutcome = await CommitSimulationAsync(
+                                    playerId, before, mingshiCurrent, null, dirtySectionsBefore, cancellationToken).ConfigureAwait(false);
+                                if (preOutcome.Logs is { Count: > 0 })
+                                    notifications.Add(new RuntimeNotification(playerId, preOutcome.Logs));
+                                before = await EnsureWalletFreshAndRefreshBeforeAsync(
+                                    playerId, ToSnapshot(ecs.ExportSnapshot(playerId)), cancellationToken).ConfigureAwait(false);
+                                dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                                wallet = WalletOf(playerId);
+                                if (wallet.Get(mingshiAssetKey) + 1e-9 < 1d)
+                                    return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "命石数量不足。", before);
+                            }
+
+                            var currentBeforeExit = ToSnapshot(ecs.ExportSnapshot(playerId));
+                            if (currentBeforeExit.State.Actions.FirstOrDefault()?.Participation is { } teleportParticipation)
+                            {
+                                await (participationRuntime ?? throw new InvalidOperationException("未装配行动参与权威宿主。"))
+                                    .EndAsync(teleportParticipation.SessionId, mingshiNow, "member-node-changed", cancellationToken).ConfigureAwait(false);
+                                await ReconcileParticipationOwnedAsync(playerId, mingshiNow, notifications, cancellationToken,
+                                    advanceSession: false).ConfigureAwait(false);
+                                before = await EnsureWalletFreshAndRefreshBeforeAsync(
+                                    playerId, ToSnapshot(ecs.ExportSnapshot(playerId)), cancellationToken).ConfigureAwait(false);
+                                dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                                wallet = WalletOf(playerId);
+                                if (wallet.Get(mingshiAssetKey) + 1e-9 < 1d)
+                                    return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "命石数量不足。", before);
+                            }
+
+                            await ExitZongmenResidenceAsync(playerId, mingshiNow, cancellationToken).ConfigureAwait(false);
+                            if (await EnsureWalletFreshAsync(playerId, cancellationToken).ConfigureAwait(false))
+                            {
+                                wallet = WalletOf(playerId);
+                                if (wallet.Get(mingshiAssetKey) + 1e-9 < 1d)
+                                {
+                                    RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
+                                    SyncEcsWallet(playerId);
+                                    before = ToSnapshot(ecs.ExportSnapshot(playerId));
+                                    return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "命石数量不足。", before);
+                                }
+                            }
+
+                            double cooldownUntil = 0d;
+                            touched = ecs.MutatePlayer(playerId, aggregate =>
+                            {
+                                for (var i = aggregate.Actions.Count - 1; i >= 0; i--)
+                                {
+                                    if (aggregate.Actions[i].Intent.ActionId.Value == "world.travel")
+                                        aggregate.RemoveAction(aggregate.Actions[i].Id);
+                                }
+                                aggregate.TravelTo(targetNode.Id, targetNode.X, targetNode.Y);
+                                cooldownUntil = aggregate.MarkMingshiTeleportUsed(mingshiNow);
+                            });
+
+                            await RefreshNodeBuildingsAsync(
+                                playerId, ToSnapshot(ecs.ExportSnapshot(playerId)).State.World, mingshiNow, cancellationToken).ConfigureAwait(false);
+
+                            var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
+                            var useReceipt = CreateReceipt(playerId, requestId, command, payloadHash, mutated.StateVersion);
+                            try
+                            {
+                                await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
+                                    new EconomyTransactionRequest(
+                                        requestId, $"item-use:{playerId:D}:{requestId:D}", command, playerId,
+                                        [new Server.Clean.AssetDelta(playerId, MingshiRules.ItemId, string.Empty, -1)],
+                                        mingshiNow,
+                                        JsonSerializer.SerializeToUtf8Bytes(new { itemId = MingshiRules.ItemId, mode = "teleport", slotIndex, targetNodeId = targetNode.Id }),
+                                        PersistLedger: false),
+                                    useReceipt, cancellationToken, mutated).ConfigureAwait(false);
+                            }
+                            catch (EconomyInsufficientBalanceException)
+                            {
+                                _walletReloadRequired[playerId] = 0;
+                                return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "命石数量不足。", before);
+                            }
+                            receiptAlreadyCommitted = true;
+                            before = ToSnapshot(ecs.ExportSnapshot(playerId));
+                            dirtySectionsBefore = ecs.GetDirtySections(playerId);
+
+                            customNotice = $"已借助命石瞬息传送至「{targetNode.Name}」。";
+                            customData = new
+                            {
+                                mingshi = new
+                                {
+                                    mode = "teleport",
+                                    slotIndex,
+                                    nodeId = targetNode.Id,
+                                    nodeName = targetNode.Name,
+                                    cooldownUntilUnixSeconds = cooldownUntil
+                                }
+                            };
+                            break;
                         }
                         return new PlayerCommandResult(false, "UNSUPPORTED_ITEM", "该物品不可直接使用。", before);
                     }
@@ -1420,7 +1558,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 if (gateProgression.RealmLevel == HeavenGateRules.HeavenGateRealmLevel
                                     && gateExpCap > 0 && gateProgression.Experience < gateExpCap - 1e-9)
                                     return new PlayerCommandResult(false, "EXPERIENCE_NOT_FULL", "修为未满，天门未应。", before);
-                                var rollSeed = HeavenGateRandomSeed(playerId, gateProgression.HeavenGateRerollCount);
+                                var rollSeed = HeavenGateRandomSeed(playerId, requestId, gateProgression.HeavenGateRerollCount);
                                 var rolledValues = HeavenGateRules.Roll(rollSeed, gateProgression.HeavenGateRerollCount);
                                 touched = ecs.MutatePlayer(playerId, aggregate =>
                                 {
@@ -1490,7 +1628,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 if (usePill && wallet.Get(pillKey) + 1e-9 < 1)
                                     return new PlayerCommandResult(false, "INSUFFICIENT_ITEM", "逆命丹数量不足。", before);
                                 var nextRerollCount = gateProgression.HeavenGateRerollCount + 1;
-                                var rerollSeed = HeavenGateRandomSeed(playerId, nextRerollCount);
+                                var rerollSeed = HeavenGateRandomSeed(playerId, requestId, nextRerollCount);
                                 var rerolledValues = HeavenGateRules.Roll(rerollSeed, nextRerollCount);
                                 var alreadyEntered = gateProgression.HeavenGateEntered;
                                 touched = ecs.MutatePlayer(playerId, aggregate =>
@@ -4489,14 +4627,15 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private static readonly string[] LinggenElementOrder = ["metal", "wood", "water", "fire", "earth"];
 
     /// <summary>
-    /// 开天门 / 逆天改命的抽取种子：由玩家标识与已发生的改命次数确定性派生——
-    /// 同一玩家同一次数在任何实例、任何时刻都抽出同一份灵根（离线补算与在线重放口径一致）。
+    /// 开天门 / 逆天改命的抽取种子：由玩家标识、当次请求标识与已发生的改命次数确定性派生——
+    /// 单次请求重放仍具确定性，同时碎灵丹把改命次数归零后重新抽取不会复现历史灵根。
     /// </summary>
-    private static long HeavenGateRandomSeed(Guid playerId, int sequence)
+    private static long HeavenGateRandomSeed(Guid playerId, Guid requestId, int sequence)
     {
-        Span<byte> buffer = stackalloc byte[20];
+        Span<byte> buffer = stackalloc byte[36];
         playerId.TryWriteBytes(buffer);
-        BitConverter.TryWriteBytes(buffer[16..], sequence);
+        requestId.TryWriteBytes(buffer[16..]);
+        BitConverter.TryWriteBytes(buffer[32..], sequence);
         return BitConverter.ToInt64(SHA256.HashData(buffer));
     }
 

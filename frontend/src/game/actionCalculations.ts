@@ -3,7 +3,19 @@
  */
 
 import type { ActionDefinition, AutoUseBarType, AutoUseSlot, InventoryItem, ItemDefinition, NodeBuildingEffectSet, Stats } from './types'
-import { calculateRealmProgress, calculateTechniqueProgress, serverExpToNextCap, TECHNIQUE_IDS, TECHNIQUE_SPEED_RATIO_PER_LEVEL } from './combatConstants'
+import {
+  calculateRealmProgress,
+  calculateTechniqueProgress,
+  isCraftingInsightSuppressedByTraits,
+  isSlowCraftTraitEffective,
+  resolveEquippedTraitLevels,
+  resolveSlowCraftExtraOutputRatio,
+  resolveTechniqueExpBonusRatioByTraits,
+  resolveTechniqueTraitSpeedBonuses,
+  serverExpToNextCap,
+  TECHNIQUE_IDS,
+  TECHNIQUE_SPEED_RATIO_PER_LEVEL,
+} from './combatConstants'
 import { resolveAssetName } from './entityNames'
 import { autoUseBarFor, findEquipmentInCatalog, resolveWorldLocationName } from './ids'
 import { getT } from '../i18n'
@@ -49,10 +61,58 @@ export interface ActiveBonusDetail {
   description?: string
 }
 
-/** 修炼行动专属详情（境界圆满待突破判定） */
+/** 修炼行动专属详情（境界圆满待突破判定与灵石注灵状态） */
 export interface CultivationYieldDetail {
   /** 当前境界是否已圆满待突破（修为转为底蕴） */
   isPendingBreakthrough: boolean
+  /** 对齐三档后的单轮灵石注灵消耗（0 表示未开启注灵） */
+  spiritStoneInjectCost?: number
+  /** 已开启注灵但当前灵石余额不足，已自动降级为 1.0× 标准结算 */
+  spiritStoneDegraded?: boolean
+}
+
+/** 修炼灵石注灵实时状态（与服务端 ActionExecutionRules.Timed.cs / 总纲 §6.4.3 严格对齐） */
+export interface CultivationSpiritStoneState {
+  snappedCost: number
+  tierMultiplier: number
+  currentBalance: number
+  isSufficient: boolean
+  isDegraded: boolean
+  effectiveMultiplier: number
+}
+
+const SPIRIT_STONE_ITEM_ID = 'currency.spirit-stone'
+
+/** 计算修炼行动的灵石注灵挡位与余额降级状态：余额不足时不扣灵石、自动回退 1.0× 标准倍率。 */
+export function resolveCultivationSpiritStoneState(
+  action: Pick<ActionDefinition, 'id' | 'type' | 'level'>,
+  parameters: Record<string, number> | null | undefined,
+  inventory: readonly InventoryItem[] | InventoryItem[] | Record<string, number>,
+): CultivationSpiritStoneState {
+  const stoneScale = resolveCultivationSpiritStoneScale(action.level)
+  const reqStone = ((action.id === 'cultivation.draw-qi' || action.type === 'cultivation') && parameters?.spiritStone)
+    ? parameters.spiritStone
+    : 0
+  const highTierCost = 100 * stoneScale
+  const midTierCost = 10 * stoneScale
+  const lowTierCost = 1 * stoneScale
+  const snappedCost = reqStone >= highTierCost
+    ? highTierCost
+    : (reqStone >= midTierCost ? midTierCost : (reqStone >= lowTierCost ? lowTierCost : 0))
+  const tierMultiplier = snappedCost === highTierCost
+    ? 4.0
+    : (snappedCost === midTierCost ? 2.0 : (snappedCost === lowTierCost ? 1.2 : 1.0))
+  const currentBalance = getItemAmount(inventory, SPIRIT_STONE_ITEM_ID)
+  const isSufficient = snappedCost > 0 && currentBalance >= snappedCost
+  const isDegraded = snappedCost > 0 && currentBalance < snappedCost
+  return {
+    snappedCost,
+    tierMultiplier,
+    currentBalance,
+    isSufficient,
+    isDegraded,
+    effectiveMultiplier: isSufficient ? tierMultiplier : 1.0,
+  }
 }
 
 /**
@@ -97,8 +157,14 @@ export interface ActionYieldPreview {
   bonuses: ActiveBonusDetail[]
   /** 基础耗时（秒） */
   baseDurationSeconds: number
-  /** 实际耗时（秒） */
+  /** 实际耗时（秒，计入建筑、技艺、工具、灵根、消耗品与特质加速/慢工倍率） */
   actualDurationSeconds: number
+  /** 是否触发流水线制造整栏感悟归零 */
+  suppressInsights?: boolean
+  /** 慢工出细活期望额外产出比率（未生效或底蕴配方为 0） */
+  slowCraftExtraOutputRatio?: number
+  /** 温故知新技艺经验与伴生底蕴加成比率（流水线归零时为 0） */
+  techniqueExpBonusRatio?: number
 }
 
 /** calculateActionYieldPreview 的入参集合：行动定义 + 评估现场（背包/世界节点/玩家属性/装配快照） */
@@ -115,7 +181,7 @@ interface CalculateActionParams {
   }
   stats?: Stats
   /** 动态行动参数（如灵石注灵档位 spiritStone: 1/10/100 等） */
-  parameters?: Record<string, number>
+  parameters?: Record<string, number> | null
   /** 装配快照：技艺经验表与已装备列表（技艺等级/技艺工具耗时加成来源） */
   combat?: {
     equipment?: readonly { itemId: string; enhancementLevel?: number }[]
@@ -288,10 +354,18 @@ export function calculateActionYieldPreview({
   const buildingSpeedRatio = resolveBuildingSpeedRatio(effects, actionType, typeof action.technique === 'string' ? action.technique : null)
 
   // 技艺耗时加成（与服务端 TimedActionDuration / TechniqueCatalog 同口径）：
-  // 行动 technique 命中七种已知技艺时，技艺等级加成（每级 +5%）与已装备工具
-  // techniqueBonus.speedRatio 并入同一除数；建筑速度乘区保持独立除法。
+  // 行动 technique 命中七种已知技艺时，技艺等级加成（每级 +5%）、已装备工具、灵根、持续消耗品与技艺特质速度并入同一除数；
+  // 建筑速度乘区保持独立除法；慢工出细活在常规速度结算后独立 ×3 耗时（底蕴配方整体不生效）。
   let techniqueSpeedRatio = 0
   const techniqueId = typeof action.technique === 'string' ? action.technique : null
+  const foundationCostRatio = typeof action.foundationCostRatio === 'number' && Number.isFinite(action.foundationCostRatio)
+    ? action.foundationCostRatio
+    : 0
+  const equippedTraitLevels = resolveEquippedTraitLevels(stats?.traitIds, stats?.unlockedTraits)
+  const suppressInsights = isCraftingInsightSuppressedByTraits(equippedTraitLevels, techniqueId)
+  const slowCraftActive = isSlowCraftTraitEffective(equippedTraitLevels, techniqueId, foundationCostRatio)
+  const slowCraftExtraOutputRatio = resolveSlowCraftExtraOutputRatio(equippedTraitLevels, techniqueId, foundationCostRatio)
+  const techniqueExpBonusRatio = suppressInsights ? 0 : resolveTechniqueExpBonusRatioByTraits(equippedTraitLevels, techniqueId)
   if (techniqueId && (TECHNIQUE_IDS as readonly string[]).includes(techniqueId)) {
     const techniqueLevel = calculateTechniqueProgress(combat?.techniqueExperiences?.[techniqueId] ?? 0).level
     const levelRatio = TECHNIQUE_SPEED_RATIO_PER_LEVEL * techniqueLevel
@@ -375,11 +449,36 @@ export function calculateActionYieldPreview({
         })
       }
     }
+    // 技艺速度特质（纯数值 + 流水线）：并入同一技艺速度除数加算
+    const traitSpeed = resolveTechniqueTraitSpeedBonuses(equippedTraitLevels, techniqueId)
+    if (traitSpeed.totalRatio > 0) {
+      techniqueSpeedRatio += traitSpeed.totalRatio
+      for (const entry of traitSpeed.entries) {
+        const speedPercent = +(entry.ratio * 100).toFixed(1)
+        bonuses.push({
+          sourceName: entry.name,
+          tag: t('app.action.bonusBuildingSpeedTag', { percent: speedPercent }),
+          type: 'speed',
+          description: t('app.action.bonusTraitSpeedDesc', {
+            name: entry.name,
+            percent: speedPercent,
+          }),
+        })
+      }
+    }
+    if (slowCraftActive) {
+      bonuses.push({
+        sourceName: '慢工出细活',
+        tag: t('app.action.bonusSlowCraftDurationTag'),
+        type: 'speed',
+        description: t('app.action.bonusSlowCraftDurationDesc'),
+      })
+    }
   }
 
-  const actualDurationSeconds = (buildingSpeedRatio > 0
+  const actualDurationSeconds = ((buildingSpeedRatio > 0
     ? baseDurationSeconds / (1 + buildingSpeedRatio)
-    : baseDurationSeconds) / (1 + techniqueSpeedRatio)
+    : baseDurationSeconds) / (1 + techniqueSpeedRatio)) * (slowCraftActive ? 3 : 1)
 
   if (buildingOutputRatio !== 0) {
     const percent = Math.round(buildingOutputRatio * 100)
@@ -428,29 +527,33 @@ export function calculateActionYieldPreview({
     cultivationDetail = { isPendingBreakthrough }
   }
   // 修炼灵石注灵加速（总纲 §6.4.3）：仅放大修为与灵力基础值，重算后续乘区；六维经验定额不受影响
-  // 按等阶翻倍 2^(Tier-1)：T1=1×、T2=2×、T3=4×、T4=8×……
-  const stoneScale = resolveCultivationSpiritStoneScale(action.level)
-  const spiritStoneCost = ((action.id === 'cultivation.draw-qi' || action.type === 'cultivation') && parameters?.spiritStone)
-    ? parameters.spiritStone
-    : 0
-  const highTierCost = 100 * stoneScale
-  const midTierCost = 10 * stoneScale
-  const lowTierCost = 1 * stoneScale
-  const snappedStoneCost = spiritStoneCost >= highTierCost
-    ? highTierCost
-    : (spiritStoneCost >= midTierCost ? midTierCost : (spiritStoneCost >= lowTierCost ? lowTierCost : 0))
-  const spiritStoneMultiplier = snappedStoneCost === highTierCost
-    ? 4.0
-    : (snappedStoneCost === midTierCost ? 2.0 : (snappedStoneCost === lowTierCost ? 1.2 : 1.0))
-  if (spiritStoneMultiplier > 1.0) {
-    const stonePercent = Math.round((spiritStoneMultiplier - 1.0) * 100)
-    bonuses.push({
-      sourceName: t('app.action.bonusSpiritStoneSource'),
-      tag: `+${stonePercent}%`,
-      type: 'spiritStone',
-      multiplier: spiritStoneMultiplier,
-      description: t('app.action.bonusSpiritStoneDesc', { cost: snappedStoneCost, percent: `+${stonePercent}%` }),
-    })
+  // 余额充足享受注灵倍率，余额不足自动降级为 1.0× 标准结算且不中断队列。
+  const spiritStoneState = resolveCultivationSpiritStoneState(action, parameters, inventory)
+  const spiritStoneMultiplier = spiritStoneState.effectiveMultiplier
+  if (spiritStoneState.snappedCost > 0) {
+    cultivationDetail = {
+      isPendingBreakthrough: cultivationDetail?.isPendingBreakthrough ?? false,
+      spiritStoneInjectCost: spiritStoneState.snappedCost,
+      spiritStoneDegraded: spiritStoneState.isDegraded,
+    }
+    if (spiritStoneState.isSufficient && spiritStoneMultiplier > 1.0) {
+      const stonePercent = Math.round((spiritStoneMultiplier - 1.0) * 100)
+      bonuses.push({
+        sourceName: t('app.action.bonusSpiritStoneSource'),
+        tag: `+${stonePercent}%`,
+        type: 'spiritStone',
+        multiplier: spiritStoneMultiplier,
+        description: t('app.action.bonusSpiritStoneDesc', { cost: spiritStoneState.snappedCost, percent: `+${stonePercent}%` }),
+      })
+    } else if (spiritStoneState.isDegraded) {
+      bonuses.push({
+        sourceName: t('app.action.bonusSpiritStoneSource'),
+        tag: t('app.action.bonusSpiritStoneInsufficientTag'),
+        type: 'spiritStone',
+        multiplier: 1.0,
+        description: t('app.action.bonusSpiritStoneInsufficientDesc', { cost: spiritStoneState.snappedCost }),
+      })
+    }
   }
 
 
@@ -500,12 +603,14 @@ export function calculateActionYieldPreview({
     }
   }
 
-  const resourceYields: ActionYieldPreview['resourceYields'] = Array.from(resourceBaseMap.entries()).map(([kind, baseAmount]) => ({
-    kind,
-    baseAmount,
-    finalAmount: baseAmount * totalMultiplier,
-    multiplier: totalMultiplier,
-  }))
+  const resourceYields: ActionYieldPreview['resourceYields'] = Array.from(resourceBaseMap.entries())
+    .filter(([kind]) => !(suppressInsights && kind === 'experience'))
+    .map(([kind, baseAmount]) => ({
+      kind,
+      baseAmount,
+      finalAmount: baseAmount * totalMultiplier,
+      multiplier: totalMultiplier,
+    }))
 
   const itemOutputs = Array.from(itemAmountMap.entries()).map(([itemId, baseAmount]) => {
     const multiplier = totalMultiplier
@@ -528,9 +633,14 @@ export function calculateActionYieldPreview({
     itemOutputs,
     resourceYields,
     buffYields,
-    rootExpYields: Array.from(rootExpMap.entries()).map(([aspect, amount]) => ({ aspect, amount })),
+    rootExpYields: suppressInsights
+      ? []
+      : Array.from(rootExpMap.entries()).map(([aspect, amount]) => ({ aspect, amount })),
     bonuses,
     baseDurationSeconds,
     actualDurationSeconds,
+    suppressInsights,
+    slowCraftExtraOutputRatio,
+    techniqueExpBonusRatio,
   }
 }

@@ -18,6 +18,8 @@ internal static partial class ActionExecutionRules
     private const double MaxWholeSecondsPerApply = 1_000_000_000;
     /// <summary>区间物品产出判定通道：与强化判定（0xE0A1）及战斗随机流完全隔离。</summary>
     private const ulong YieldAmountRollChannel = 0x11A7;
+    /// <summary>慢工出细活额外产出概率判定独立通道：与区间产出及强化随机流完全隔离。</summary>
+    private const ulong SlowCraftExtraOutputRollChannel = 0x11A8;
 
     /// <summary>解析行动携带的配装预设切换候选；若行动未指定预设或已对该实例完成交接则返回 null。</summary>
     internal static PlayerLoadoutPresetApplication? ResolveLoadoutHandoff(IPlayerResourceContext player,
@@ -65,12 +67,21 @@ internal static partial class ActionExecutionRules
             action.ProgressSeconds <= SecondQuantizationEpsilon, gameData, assets, at,
             ref mutations.Deltas, ref mutations.EventTail);
 
-    /// <summary>执行计时行动轮前准备核心：补充持续消耗品并乘入修炼灵脉与节点建筑产出倍率。</summary>
+    /// <summary>执行计时行动轮前准备核心：锁定本轮技艺特质、补充持续消耗品并乘入修炼灵脉与节点建筑产出倍率。</summary>
     internal static double PrepareTimedActionCore(IPlayerActionContext player, IPlayerActionState action,
         ActionDefinition definition, bool isActionStart, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.action.prepare");
+        // 技艺行动在每轮开始时定格当前已装配的技艺特质与等级，轮中换装不改进行中的轮次，统一自下一轮生效。
+        if (action.LockedTechniqueTraits is null
+            && definition.Technique is { } technique
+            && TechniqueCatalog.IsKnown(technique))
+        {
+            action.LockedTechniqueTraits = CombatTraitRules.CaptureTechniqueTraits(
+                player.Progression.TraitIds, player.Progression.UnlockedTraits);
+            player.MarkDirty(PlayerSectionKind.ActionQueue);
+        }
         var multiplier = PrepareSustainedAutoUse(player, definition, isActionStart, gameData,
             assets, at, action.Id, ref deltas, ref events);
         if (definition.Kind == ActionKind.Cultivation && gameData is not null)
@@ -290,6 +301,11 @@ internal static partial class ActionExecutionRules
         }
         // 先汇总数值型收益并完成有限性校验，再统一落账，沿用“先校验后变更”语义。
         // experienceGain 记增幅后总量（底蕴结算输入）。
+        var lockedTraits = action.LockedTechniqueTraits
+            ?? CombatTraitRules.CaptureTechniqueTraits(player.Progression.TraitIds, player.Progression.UnlockedTraits);
+        var suppressCraftingInsight = CombatTraitRules.IsCraftingInsightSuppressed(lockedTraits, definition.Technique);
+        var slowCraftExtraRatio = CombatTraitRules.ResolveCraftingExtraOutputRatio(
+            lockedTraits, definition.Technique, definition.FoundationCostRatio);
         double experienceGain = 0, manaGain = 0, hitpointGain = 0;
         var repeatCultivationMultiplier = gameData is not null
             ? Math.Max(0, 1 + player.ResolveAttributes(gameData).CultivationExpBonusPoints / 100d)
@@ -303,7 +319,10 @@ internal static partial class ActionExecutionRules
             var amount = baseYield * autoUseMultiplier;
             switch (yield.Kind)
             {
-                case ActionYieldKind.Experience: experienceGain += amount * repeatCultivationMultiplier; break;
+                case ActionYieldKind.Experience:
+                    if (!suppressCraftingInsight)
+                        experienceGain += amount * repeatCultivationMultiplier;
+                    break;
                 case ActionYieldKind.Mana: manaGain += amount; break;
                 case ActionYieldKind.Hitpoints: hitpointGain += amount; break;
             }
@@ -355,6 +374,8 @@ internal static partial class ActionExecutionRules
                         ? RollYieldAmount(action, yield.Item!.Value, yield.AmountMin.Value, yield.AmountMax.Value)
                         : yield.Amount;
                     var scaled = ScaleOutput(baseAmount, autoUseMultiplier);
+                    if (slowCraftExtraRatio > 0)
+                        scaled = ApplySlowCraftExtraOutput(action, yield.Item!.Value, scaled, slowCraftExtraRatio);
                     AddDelta(deltas, new AssetKey(yield.Item!.Value), scaled);
                     (itemRewards ??= new Dictionary<ItemId, double>())[yield.Item.Value] =
                         itemRewards.GetValueOrDefault(yield.Item.Value) + scaled;
@@ -404,19 +425,26 @@ internal static partial class ActionExecutionRules
             ItemGains = itemRewards,
             ItemLosses = finalItemLosses
         });
-        // 技艺经验按当轮公式（全局 2×；消耗上级装备的炼器再 2×）入账并授予等额底蕴（总纲 §20.1.2）：等级跃迁写入同一份 LevelUp 账本。
-        if (definition.Technique is { } technique && TechniqueCatalog.IsKnown(technique))
+        // 技艺经验按当轮公式（全局 2×；消耗上级装备的炼器再 2×）入账并授予等额底蕴（总纲 §20.1.2）：
+        // 携带「流水线」进行四制造时整栏感悟归零（零感悟优先于「温故知新」）；否则按「温故知新」同步放大技艺经验与伴生底蕴。
+        if (!suppressCraftingInsight && definition.Technique is { } technique && TechniqueCatalog.IsKnown(technique))
         {
             var actionLevel = definition.Level ?? 1;
             var techExp = TechniqueCatalog.ComputeTechniqueExperience(gameData, actionLevel, definition.DurationSeconds, definition);
+            var techExpBonus = CombatTraitRules.ResolveTechniqueExpBonusRatio(lockedTraits, technique);
+            if (techExpBonus > 0)
+                techExp = Math.Max(1d, Math.Round(techExp * (1.0 + techExpBonus)));
             GrantTechniqueExperience(player, action.Id, technique, techExp, gameData,
                 target.ToUnixTimeMilliseconds() / 1000d);
         }
-        // 六维经验按配表定向定额入账（总纲 §20.1.4）：不吃 autoUseMultiplier 收益倍率。
-        foreach (var yield in definition.Yields)
-            if (yield is { Kind: ActionYieldKind.RootExp, Period: ActionYieldPeriod.PerRepeat, Aspect: { } aspect })
-                GrantRootExperience(player, aspect, yield.Amount, gameData, action.Id,
-                    target.ToUnixTimeMilliseconds() / 1000d);
+        // 六维经验按配表定向定额入账（总纲 §20.1.4）：不吃 autoUseMultiplier 收益倍率；流水线整栏感悟归零时跳过。
+        if (!suppressCraftingInsight)
+        {
+            foreach (var yield in definition.Yields)
+                if (yield is { Kind: ActionYieldKind.RootExp, Period: ActionYieldPeriod.PerRepeat, Aspect: { } aspect })
+                    GrantRootExperience(player, aspect, yield.Amount, gameData, action.Id,
+                        target.ToUnixTimeMilliseconds() / 1000d);
+        }
         if (manaGain != 0)
             player.Resources.Manapoints = Math.Min(player.Resources.MaxManapoints, player.Resources.Manapoints + manaGain);
         if (hitpointGain != 0)
@@ -437,6 +465,8 @@ internal static partial class ActionExecutionRules
         // 不截断则阻塞后续引导行动（采集 ∞ 占位导致炼丹永远排不上）。
         var tutorialAdvanced = TutorialRules.OnActionRoundCompleted(player, definition.Id, target, ref deltas, ref events);
         if (tutorialAdvanced) action.RemainingRepeats = 0;
+        // 本轮已完整落账，解除轮内技艺特质锁定以便下一轮按最新装配重新锁定。
+        action.LockedTechniqueTraits = null;
         player.FinishActionRound(action.Id,
             !tutorialAdvanced && definition.ExecutionKind != ActionExecutionKind.Travel,
             target.ToUnixTimeMilliseconds() / 1000d);
@@ -703,6 +733,22 @@ internal static partial class ActionExecutionRules
     }
 
     /// <summary>
+    /// 慢工出细活额外产出确定性结算：在常规整数成品（含地火引等既有增产）之上乘 (1 + extraRatio)，
+    /// 整数部分必得，小数部分经独立通道（0x11A8）判定是否再产 1 件，在线/离线/冷补算逐位一致。
+    /// </summary>
+    private static double ApplySlowCraftExtraOutput(IPlayerActionState action, ItemId itemId, double baseOutput, double extraRatio)
+    {
+        if (baseOutput <= 0 || extraRatio <= 0) return baseOutput;
+        var expected = baseOutput * (1.0 + extraRatio);
+        var guaranteed = Math.Floor(expected + 1e-9);
+        var fractional = Math.Max(0d, expected - guaranteed);
+        if (fractional <= 1e-9) return guaranteed;
+        var seed = BitConverter.ToInt64(action.Id.ToByteArray(), 0) ^ (long)DeterministicSequence.HashText(itemId.Value);
+        var roll = DeterministicRoll.Next(seed, 0, action.CompletedRepeats, SlowCraftExtraOutputRollChannel);
+        return roll < fractional ? guaranteed + 1d : guaranteed;
+    }
+
+    /// <summary>
     /// 强化行动单轮结算（总纲 §20.4.2）：开轮已冻结时长，本轮重新解析当前等级与成本，
     /// 判定后完成材料/护符扣减与 +N 资产变体迁移，已装备槽位同步等级；
     /// 不走静态 inputs/yields——收益/消耗全部由强化规则动态结算。
@@ -724,10 +770,13 @@ internal static partial class ActionExecutionRules
             player.Loadout.TechniqueExperiences.TryGetValue(TechniqueCatalog.Enhancement, out var storedExp) ? storedExp : 0,
             gameData?.RealmProgression);
         var atUnix = target.ToUnixTimeMilliseconds() / 1000d;
+        var lockedTraits = action.LockedTechniqueTraits
+            ?? CombatTraitRules.CaptureTechniqueTraits(player.Progression.TraitIds, player.Progression.UnlockedTraits);
+        var spiritStoneMultiplier = CombatTraitRules.EnhancementSpiritStoneMultiplier(lockedTraits);
         var enhancementBonus = EnhancementRules.EffectiveEnhancementSuccessBonus(player.Settings.AutoUseSlots, gameData);
         var prep = EnhancementRules.Resolve(player.Loadout, action.Intent, holdings, gameData, techniqueLevel,
             out var check, out var reason, action.EnhancementCurrentLevel, enhancementBonus,
-            player.Actions, action.Id);
+            player.Actions, action.Id, spiritStoneMultiplier);
         if (prep is null)
         {
             // 轮间状态漂移（材料被消耗/装备被移除/目标已达成）：按开轮准入同语义回退为阻塞或提前完成，
@@ -735,6 +784,7 @@ internal static partial class ActionExecutionRules
             if (check == EnhancementRules.Check.TargetReached)
             {
                 action.ProgressSeconds = 0;
+                action.LockedTechniqueTraits = null;
                 events ??= new SimulationEventTail();
                 events.Add(new SimulationEvent(target, "action.completed", definition.Name, definition.Id));
                 player.RemoveAction(action.Id, incrementVersion: false, endedAtUnixSeconds: atUnix);
@@ -745,9 +795,11 @@ internal static partial class ActionExecutionRules
             events.Add(new SimulationEvent(target, "action.blocked", reason, definition.Id));
             return;
         }
-        var outcome = EnhancementRules.Roll(action.Id, action.CompletedRepeats, prep);
+        var protectNoDropRate = CombatTraitRules.EnhancementProtectNoDropRate(lockedTraits);
+        var doubleUpgradeRate = CombatTraitRules.EnhancementDoubleUpgradeRate(lockedTraits);
+        var outcome = EnhancementRules.Roll(action.Id, action.CompletedRepeats, prep, protectNoDropRate, doubleUpgradeRate);
         var resultLevel = EnhancementRules.ResultLevel(prep, outcome);
-        var isSuccess = outcome == EnhancementRules.Outcome.Success;
+        var isSuccess = outcome is EnhancementRules.Outcome.Success or EnhancementRules.Outcome.SuccessDouble;
         player.Progression.RecordEnhancementAttempt(action.Id, prep.ItemId.Value, prep.TargetLevel, isSuccess, atUnix);
         action.EnhancementCurrentLevel = resultLevel;
         var fromKey = EnhancementRules.KeyFor(prep.ItemId, prep.CurrentLevel);
@@ -765,19 +817,23 @@ internal static partial class ActionExecutionRules
         {
             [new ItemId(EnhancementRules.SpiritStoneItemId)] = prep.SpiritStoneCost
         };
-        // 保护材料恒按无强化基础键扣 1：配表列表内材料或同装备裸件均走 AssetKey(裸变体)。
+        // 保护材料恒按无强化基础键扣除：常规扣 1，触发「万机之神的赐福」失败护级总计扣 3。
         if (prep.ProtectionItemId is { } protectionId)
         {
-            AddDelta(deltas, new AssetKey(protectionId), -1d);
-            itemLosses[protectionId] = 1;
+            var protectionCost = outcome == EnhancementRules.Outcome.FailProtectedNoDrop ? 3d : 1d;
+            AddDelta(deltas, new AssetKey(protectionId), -protectionCost);
+            itemLosses[protectionId] = protectionCost;
         }
         AddDelta(deltas, fromKey, -1d);
         AddDelta(deltas, toKey, 1d);
         // 强化技艺经验与六维·神识按目标装备自身显式 level 基准与当次实际基础耗时（5+t）入账（总纲 §20.1.2 / §20.1.4）；
-        // 技艺经验吃全局 2× 并伴生等额底蕴，神识经验维持原 1× 定额不变。
+        // 技艺经验吃全局 2×、温故知新并伴生等额底蕴，神识经验维持原 1× 定额不变。
         var itemLevel = gameData is null ? 1 : CraftingRecipeRules.ResolveItemLevel(prep.ItemId.Value, gameData);
         var duration = EnhancementRules.DurationSeconds(prep.TargetLevel);
         var enhancementExp = TechniqueCatalog.ComputeTechniqueExperience(gameData, itemLevel, duration);
+        var enhancementExpBonus = CombatTraitRules.ResolveTechniqueExpBonusRatio(lockedTraits, TechniqueCatalog.Enhancement);
+        if (enhancementExpBonus > 0)
+            enhancementExp = Math.Max(1d, Math.Round(enhancementExp * (1.0 + enhancementExpBonus)));
         GrantTechniqueExperience(player, action.Id, TechniqueCatalog.Enhancement,
             enhancementExp, gameData, atUnix);
         if (gameData?.RealmProgression is { } progression)
@@ -795,12 +851,18 @@ internal static partial class ActionExecutionRules
         CompleteSustainedAutoUse(player, definition, consumedSeconds, gameData, target, ref events);
         events ??= new SimulationEventTail();
         var targetMarkup = FormatItemMarkup(prep.ItemId.Value, ResolveItemDisplayName(gameData, prep.ItemId.Value));
+        var enhancementEventText = outcome switch
+        {
+            EnhancementRules.Outcome.SuccessDouble => $"万机赐福！强化大成功：{targetMarkup} 跃升至 +{resultLevel}。",
+            EnhancementRules.Outcome.Success => $"强化成功：{targetMarkup} 提升至 +{resultLevel}。",
+            EnhancementRules.Outcome.FailProtectedNoDrop => $"万机赐福！强化失败，消耗 3 份保护材料保住 {targetMarkup} +{resultLevel} 未掉级。",
+            _ => $"强化失败：{targetMarkup} 回落至 +{resultLevel}。"
+        };
         events.Add(new SimulationEvent(target,
             isSuccess ? "enhance.succeeded" : "enhance.failed",
-            isSuccess
-                ? $"强化成功：{targetMarkup} 提升至 +{resultLevel}。"
-                : $"强化失败：{targetMarkup} 回落至 +{resultLevel}。",
+            enhancementEventText,
             definition.Id));
+        action.LockedTechniqueTraits = null;
         var targetCap = EnhancementRules.MaxLevel;
         if (action.Intent.Parameters is not null
             && action.Intent.Parameters.TryGetValue(EnhancementRules.TargetLevelParameter, out var targetParam)
@@ -866,15 +928,12 @@ internal static partial class ActionExecutionRules
         if (definition.Id.Value == SecretArtRules.DisassembleActionId)
         {
             if (gameData is null) return true;
-            if (!gameData.RawEquipments.ContainsKey(targetItemId))
-            {
-                reason = "分解目标必须是装备。";
-                return false;
-            }
             var returns = SecretArtRules.ComputeDisassemblyReturns(gameData, targetItemId);
             if (returns is null || returns.Count == 0)
             {
-                reason = "该装备无可分解原料。";
+                reason = gameData.RawEquipments.ContainsKey(targetItemId)
+                    ? "该装备无可分解原料。"
+                    : "该物品无法分解。";
                 return false;
             }
             var held = holdings.GetValueOrDefault(targetKey);
@@ -883,7 +942,7 @@ internal static partial class ActionExecutionRules
             {
                 reason = held >= 1 && occupiedCount > 0
                     ? "目标装备已穿戴或正处于强化锁定中，行动受阻。"
-                    : "可分解装备不足，行动受阻。";
+                    : "可分解物品不足，行动受阻。";
                 return false;
             }
             return true;
@@ -1042,10 +1101,12 @@ internal static partial class ActionExecutionRules
         var (targetKey, initialLevel, tomeId) = resolved;
         var targetItemId = targetKey.ItemId.Value;
         var atUnix = target.ToUnixTimeMilliseconds() / 1000d;
-        // 化灵按目标物品配表显式 level 取动态基础耗时（5 + 0.3×(等级−1)），其余秘法沿用配表静态时长。
-        var baseDurationSeconds = definition.Id.Value == SecretArtRules.LiquefyActionId && gameData is not null
+        // 化灵与分解均按目标物品配表显式 level 取动态基础耗时（5 + 0.3×(等级−1)），其余秘法沿用配表静态时长。
+        var baseDurationSeconds = gameData is not null && definition.Id.Value == SecretArtRules.LiquefyActionId
             ? SecretArtRules.LiquefyDurationSeconds(CraftingRecipeRules.ResolveItemLevel(targetItemId, gameData))
-            : definition.DurationSeconds;
+            : gameData is not null && definition.Id.Value == SecretArtRules.DisassembleActionId
+                ? SecretArtRules.DisassembleDurationSeconds(CraftingRecipeRules.ResolveItemLevel(targetItemId, gameData))
+                : definition.DurationSeconds;
         // 持续消耗品按本轮实际经过时间扣减（与普通/强化行动一致），经验仍按基础耗时结算。
         var consumedSeconds = action.ProgressSeconds > 0 ? action.ProgressSeconds : baseDurationSeconds;
         action.ProgressSeconds = 0;
@@ -1090,16 +1151,30 @@ internal static partial class ActionExecutionRules
         }
         else if (definition.Id.Value == SecretArtRules.DisassembleActionId && gameData is not null)
         {
-            var returns = SecretArtRules.ComputeDisassemblyReturns(gameData, targetItemId);
-            if (returns is { Count: > 0 })
+            // 分解成功率与化灵一致：按秘法技艺等级与物品等级差折算（每低 1 级 −5%，下限 20%）；
+            // 判定失败物品照常扣除并损毁不产出材料，技艺/神识经验仍按当次实际基础耗时入账。
+            var itemLevel = CraftingRecipeRules.ResolveItemLevel(targetItemId, gameData);
+            var techniqueLevel = TechniqueCatalog.LevelFor(
+                player.Loadout.TechniqueExperiences.TryGetValue(TechniqueCatalog.Enhancement, out var storedExp) ? storedExp : 0,
+                gameData.RealmProgression);
+            var successChance = SecretArtRules.DisassembleSuccessChance(techniqueLevel, itemLevel);
+            if (SecretArtRules.DisassembleSucceeds(action.Id, action.CompletedRepeats, successChance))
             {
-                foreach (var (matId, matCount) in returns)
-                    AddDelta(deltas, new AssetKey(matId), matCount);
-                eventDesc = $"分解成功：分解 1 件 {targetDisplay}，返还 {FormatItemListMarkup(returns, gameData)}。";
+                var returns = SecretArtRules.ComputeDisassemblyReturns(gameData, targetItemId);
+                if (returns is { Count: > 0 })
+                {
+                    foreach (var (matId, matCount) in returns)
+                        AddDelta(deltas, new AssetKey(matId), matCount);
+                    eventDesc = $"分解成功：分解 1 件 {targetDisplay}，返还 {FormatItemListMarkup(returns, gameData)}。";
+                }
+                else
+                {
+                    eventDesc = $"分解成功：分解 1 件 {targetDisplay}。";
+                }
             }
             else
             {
-                eventDesc = $"分解成功：分解 1 件 {targetDisplay}。";
+                eventDesc = $"分解失败：{targetDisplay} 在秘法逆转中碎裂损毁，未拆出材料。";
             }
         }
         else if (definition.Id.Value == SecretArtRules.ConvertActionId)
@@ -1135,7 +1210,12 @@ internal static partial class ActionExecutionRules
             }
         }
 
+        var lockedTraits = action.LockedTechniqueTraits
+            ?? CombatTraitRules.CaptureTechniqueTraits(player.Progression.TraitIds, player.Progression.UnlockedTraits);
         var (techExp, consciousnessExp) = SecretArtRules.ComputeYieldExperience(gameData, targetItemId, baseDurationSeconds);
+        var secretExpBonus = CombatTraitRules.ResolveTechniqueExpBonusRatio(lockedTraits, TechniqueCatalog.Enhancement);
+        if (secretExpBonus > 0)
+            techExp = Math.Max(1d, Math.Round(techExp * (1.0 + secretExpBonus)));
         GrantTechniqueExperience(player, action.Id, TechniqueCatalog.Enhancement, techExp, gameData, atUnix);
         if (gameData?.RealmProgression is not null)
             GrantRootExperience(player, CoreAspectKind.Consciousness, consciousnessExp, gameData, action.Id, atUnix);
@@ -1152,6 +1232,7 @@ internal static partial class ActionExecutionRules
 
         events ??= new SimulationEventTail();
         events.Add(new SimulationEvent(target, "secret_art.completed", eventDesc, definition.Id));
+        action.LockedTechniqueTraits = null;
 
         player.FinishActionRound(action.Id, definition.ExecutionKind != ActionExecutionKind.Travel, atUnix);
     }

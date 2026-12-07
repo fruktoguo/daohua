@@ -29,6 +29,20 @@
   --text: #2b2417;
   --text-bright: #1c150b;
   --text-dim: #584d3a;
+  --text-primary: var(--text-bright);
+  --text-main: var(--text);
+  --muted: var(--text-dim);
+  --ink-grey: var(--text-dim);
+  --surface-card: rgba(125, 82, 26, 0.05);
+  --surface-alt: rgba(125, 82, 26, 0.06);
+  --surface-soft: rgba(125, 82, 26, 0.07);
+  --surface-input: var(--panel);
+  --border: rgba(125, 82, 26, 0.26);
+  --border-subtle: rgba(125, 82, 26, 0.2);
+  --border-color: var(--border);
+  --border-gold: rgba(125, 82, 26, 0.38);
+  --gold-deep: #5c3b0e;
+  --crimson: var(--seal);
   --jade: #176043;
   --qi: #165c76;
   --danger: var(--seal);
@@ -40,6 +54,8 @@
   --on-accent: #fffaf0;
   --font-weight-regular: 600;
   --font-weight-medium: 600;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
   --scrollbar-thumb: rgba(125, 82, 26, 0.38);
   --scrollbar-thumb-hover: rgba(125, 82, 26, 0.6);
 }
@@ -92,12 +108,12 @@
 :root[data-theme="light"] :is(.panel-header h2, .world-map-node-name, .arena-overhead > strong, .arena-buff-glyph, .arena-search-text-vertical) { text-shadow: none; }
 
 /* 印章红接管主操作与选中态：实心主按钮、导航红条、tab/胶囊选中、勾选项，金色退回纹饰与语义。 */
-:root[data-theme="light"] :is(.action-modal-submit, .modal-form-submit, .login-submit-btn, .status-btn.primary, .confirm-dialog-actions .confirm-primary:not(.danger), .quantity-selector button.active) {
+:root[data-theme="light"] :is(.action-modal-submit, .modal-form-submit, .login-submit-btn, .status-btn.primary, .confirm-dialog-actions .confirm-primary:not(.danger), .mingshi-slot-actions .confirm-primary:not(.danger), .quantity-selector button.active) {
   border-color: var(--seal-deep);
   background: var(--seal);
 }
 
-:root[data-theme="light"] :is(.action-modal-submit, .modal-form-submit, .login-submit-btn, .status-btn.primary, .confirm-dialog-actions .confirm-primary:not(.danger)):hover:not(:disabled) {
+:root[data-theme="light"] :is(.action-modal-submit, .modal-form-submit, .login-submit-btn, .status-btn.primary, .confirm-dialog-actions .confirm-primary:not(.danger), .mingshi-slot-actions .confirm-primary:not(.danger)):hover:not(:disabled) {
   border-color: var(--seal-deep);
   background: var(--seal-deep);
 }
@@ -318,6 +334,7 @@
 }
 
 :root[data-theme="light"] .confirm-dialog-actions .confirm-primary:not(.danger),
+:root[data-theme="light"] .mingshi-slot-actions .confirm-primary:not(.danger),
 :root[data-theme="light"] .quantity-selector button.active,
 :root[data-theme="light"] .action-modal-submit,
 :root[data-theme="light"] .action-modal-submit:hover:not(:disabled),
@@ -1367,6 +1384,12 @@
   color: var(--gold-bright);
 }
 
+:root[data-theme="light"] .badge-spirit-stone.is-insufficient {
+  border-color: rgba(178, 51, 39, 0.42);
+  background: rgba(178, 51, 39, 0.1);
+  color: var(--danger);
+}
+
 :root[data-theme="light"] .party-pvp-teams-badge {
   border-color: rgba(105, 64, 140, 0.4);
   background: rgba(105, 64, 140, 0.1);
@@ -2328,4 +2351,201 @@
 :root[data-theme="light"] .combat-vfx-toggle.is-enabled .combat-vfx-toggle-thumb {
   background: #b45309;
   box-shadow: 0 0 5px rgba(180, 83, 9, 0.45);
+}
+
+/* 命石传送弹窗与多板块论坛浅色主题对比度适配（WCAG AA >= 4.5:1） */
+:root[data-theme="light"] .mingshi-meta-pill.is-cooldown {
+  border-color: rgba(125, 82, 26, 0.42);
+  background: rgba(125, 82, 26, 0.09);
+  color: var(--gold);
+}
+
+:root[data-theme="light"] .mingshi-dialog-alert {
+  border-color: var(--seal-border);
+  background: var(--seal-faint);
+  color: var(--seal-deep);
+}
+
+:root[data-theme="light"] .mingshi-slot-card.is-inscribed {
+  border-color: rgba(23, 96, 67, 0.45);
+  background: rgba(23, 96, 67, 0.06);
+}
+
+:root[data-theme="light"] .forum-board-bar {
+  background: rgba(125, 82, 26, 0.05);
+  border-color: rgba(125, 82, 26, 0.22);
+}
+
+:root[data-theme="light"] .forum-board-tab {
+  color: var(--text-dim);
+}
+
+:root[data-theme="light"] .forum-board-tab:hover {
+  color: var(--text-bright);
+  background: rgba(125, 82, 26, 0.09);
+}
+
+:root[data-theme="light"] .forum-board-tab.active {
+  color: var(--seal);
+  background: var(--seal-faint);
+  border-color: var(--seal-border);
+}
+
+:root[data-theme="light"] .forum-board-badge {
+  color: var(--on-accent);
+  background: var(--seal);
+}
+
+:root[data-theme="light"] .forum-quota-chip {
+  color: var(--text-dim);
+  background: rgba(125, 82, 26, 0.06);
+  border-color: rgba(125, 82, 26, 0.24);
+}
+
+:root[data-theme="light"] .guide-card.is-unread {
+  border-color: var(--seal-border);
+}
+
+:root[data-theme="light"] .forum-card-unread-dot {
+  background: var(--seal);
+}
+
+:root[data-theme="light"] .forum-status-tag.is-open {
+  color: #1d4ed8;
+  background: rgba(29, 78, 216, 0.1);
+  border-color: rgba(29, 78, 216, 0.34);
+}
+
+:root[data-theme="light"] .forum-status-tag.is-resolved {
+  color: #176043;
+  background: rgba(23, 96, 67, 0.11);
+  border-color: rgba(23, 96, 67, 0.36);
+}
+
+:root[data-theme="light"] .forum-status-tag.is-bug-open {
+  color: #92400e;
+  background: rgba(180, 83, 9, 0.11);
+  border-color: rgba(180, 83, 9, 0.36);
+}
+
+:root[data-theme="light"] .forum-status-tag.is-buy {
+  color: #0e5a7a;
+  background: rgba(14, 90, 122, 0.1);
+  border-color: rgba(14, 90, 122, 0.34);
+}
+
+:root[data-theme="light"] .forum-status-tag.is-sell {
+  color: #9a3412;
+  background: rgba(154, 52, 18, 0.1);
+  border-color: rgba(154, 52, 18, 0.34);
+}
+
+:root[data-theme="light"] .forum-status-tag.is-closed {
+  color: #4a4031;
+  background: rgba(88, 77, 58, 0.1);
+  border-color: rgba(88, 77, 58, 0.3);
+}
+
+:root[data-theme="light"] .forum-status-tag.is-unread {
+  color: var(--on-accent);
+  background: var(--seal);
+  border-color: var(--seal-deep);
+}
+
+:root[data-theme="light"] .forum-card-solved-line {
+  color: #176043;
+}
+
+:root[data-theme="light"] .forum-merit-chip {
+  color: #176043;
+  background: rgba(23, 96, 67, 0.1);
+  border-color: rgba(23, 96, 67, 0.32);
+}
+
+:root[data-theme="light"] .forum-merit-chip.is-tradable {
+  color: var(--gold);
+  background: rgba(125, 82, 26, 0.11);
+  border-color: rgba(125, 82, 26, 0.36);
+}
+
+:root[data-theme="light"] .forum-resolution-box {
+  background: rgba(23, 96, 67, 0.08);
+  border-color: rgba(23, 96, 67, 0.32);
+}
+
+:root[data-theme="light"] .forum-resolution-box strong {
+  color: #176043;
+}
+
+:root[data-theme="light"] .forum-resolution-box p {
+  color: var(--text);
+}
+
+:root[data-theme="light"] .forum-comments-empty,
+:root[data-theme="light"] .forum-comment-locked-hint {
+  color: var(--text-dim);
+  background: rgba(125, 82, 26, 0.04);
+  border-color: rgba(125, 82, 26, 0.24);
+}
+
+:root[data-theme="light"] .forum-comment-item {
+  background: rgba(125, 82, 26, 0.04);
+  border-color: rgba(125, 82, 26, 0.2);
+}
+
+:root[data-theme="light"] .forum-comment-item.is-accepted {
+  background: rgba(23, 96, 67, 0.08);
+  border-color: rgba(23, 96, 67, 0.42);
+}
+
+:root[data-theme="light"] .forum-comment-body {
+  color: var(--text);
+}
+
+:root[data-theme="light"] .forum-comment-form textarea,
+:root[data-theme="light"] .forum-simple-editor input[type='text'],
+:root[data-theme="light"] .forum-simple-editor textarea {
+  background: var(--panel);
+  border-color: var(--gold-dim);
+  color: var(--text);
+}
+
+:root[data-theme="light"] .forum-char-counter.is-over,
+:root[data-theme="light"] .forum-editor-error {
+  color: var(--seal-deep);
+}
+
+:root[data-theme="light"] .forum-item-picker {
+  background: rgba(125, 82, 26, 0.04);
+  border-color: rgba(125, 82, 26, 0.22);
+}
+
+:root[data-theme="light"] .forum-item-chip-btn {
+  background: rgba(var(--surface-rgb), 0.75);
+  border-color: rgba(125, 82, 26, 0.24);
+  color: var(--text-bright);
+}
+
+:root[data-theme="light"] .forum-item-chip-btn:hover {
+  background: rgba(154, 109, 32, 0.14);
+  border-color: var(--gold);
+  color: var(--gold-bright);
+}
+
+:root[data-theme="light"] .forum-merit-note {
+  background: rgba(23, 96, 67, 0.09);
+  border-color: rgba(23, 96, 67, 0.3);
+  color: #176043;
+}
+
+:root[data-theme="light"] .forum-load-more-btn {
+  border-color: rgba(125, 82, 26, 0.36);
+  background: rgba(125, 82, 26, 0.06);
+  color: var(--gold);
+}
+
+:root[data-theme="light"] .forum-load-more-btn:hover:not(:disabled) {
+  border-color: var(--seal-border);
+  background: var(--seal-faint);
+  color: var(--seal);
 }

@@ -547,6 +547,147 @@ public sealed class HeavenGateCommandTests
         Assert.Equal(new LinggenValues(100, 90, 80, 1, 0), fullAccept.Snapshot.State.Progression.HeavenGateConfirmed);
     }
 
+    /// <summary>
+    /// 碎灵丹服用：清空灵根并归零逆天改命次数、退回未开天门态，同时严守「只改灵根不动境界」红线——
+    /// 角色境界、修为、生平修为、底蕴与根基完全不变；Lv.19+ 无需满修即可免费重新开天门抽取并入天门。
+    /// </summary>
+    [Fact]
+    public async Task SuilingPillResetsHeavenGateAndRerollCountWithoutTouchingRealm()
+    {
+        var playerId = Guid.NewGuid();
+        var economy = new RecordingEconomy();
+        await using var runtime = CreateRuntime(playerId, aggregate =>
+        {
+            aggregate.Progression.RealmLevel = 20;
+            aggregate.Progression.Experience = 42d;
+            aggregate.Progression.LifetimeExperience = 123_456d;
+            aggregate.Progression.Foundation = 8_888d;
+            var initial = new LinggenValues(80, 70, 60, 50, 40);
+            aggregate.Progression.HeavenGate.Apply(initial, initial, entered: true, rerollCount: 15);
+        }, new SingleItemAssets(playerId, HeavenGateRules.SuilingPillItemId, 2), economy);
+        await runtime.LoadAsync(playerId);
+
+        var used = await Execute(runtime, playerId, "item.use", new
+        {
+            itemId = HeavenGateRules.SuilingPillItemId,
+            quantity = 1
+        });
+        Assert.True(used.Success, $"{used.Code}: {used.Message}");
+        Assert.NotNull(economy.LastRequest);
+        var debit = Assert.Single(economy.LastRequest!.Deltas);
+        Assert.Equal(HeavenGateRules.SuilingPillItemId, debit.ItemId);
+        Assert.Equal(-1d, debit.Delta);
+        Assert.False(economy.LastRequest.PersistLedger);
+
+        var afterUse = used.Snapshot.State.Progression;
+        // 灵根与天门状态完全清空、逆天改命次数归零
+        Assert.Null(afterUse.HeavenGateRolled);
+        Assert.Null(afterUse.HeavenGateConfirmed);
+        Assert.False(afterUse.HeavenGateEntered);
+        Assert.Equal(0, afterUse.HeavenGateRerollCount);
+        // 境界、修为、生平修为、底蕴完全不变
+        Assert.Equal(20, afterUse.RealmLevel);
+        Assert.Equal(42d, afterUse.Experience);
+        Assert.Equal(123_456d, afterUse.LifetimeExperience);
+        Assert.Equal(8_888d, afterUse.Foundation);
+
+        // Lv.19+ 虽未满修，仍可免费重新开天门抽取一次，且不消耗底蕴
+        var rerolled = await Execute(runtime, playerId, new { action = "roll" });
+        Assert.True(rerolled.Success, $"{rerolled.Code}: {rerolled.Message}");
+        var afterRoll = rerolled.Snapshot.State.Progression;
+        Assert.NotNull(afterRoll.HeavenGateRolled);
+        Assert.Null(afterRoll.HeavenGateConfirmed);
+        Assert.False(afterRoll.HeavenGateEntered);
+        Assert.Equal(0, afterRoll.HeavenGateRerollCount);
+        Assert.Equal(20, afterRoll.RealmLevel);
+        Assert.Equal(8_888d, afterRoll.Foundation);
+
+        // 确认入天门后灵根重新生效
+        var entered = await Execute(runtime, playerId, new { action = "enter" });
+        Assert.True(entered.Success, $"{entered.Code}: {entered.Message}");
+        Assert.True(entered.Snapshot.State.Progression.HeavenGateEntered);
+        Assert.Equal(afterRoll.HeavenGateRolled, entered.Snapshot.State.Progression.HeavenGateConfirmed);
+        Assert.Equal(20, entered.Snapshot.State.Progression.RealmLevel);
+    }
+
+    /// <summary>碎灵丹前校验：境界不足、尚未开天门、数量非 1 或持有不足一律拒绝且不触发扣减。</summary>
+    [Fact]
+    public async Task SuilingPillRejectsInvalidQuantityOrUnopenedGate()
+    {
+        var lowPlayer = Guid.NewGuid();
+        var lowEconomy = new RecordingEconomy();
+        await using (var lowRuntime = CreateRuntime(lowPlayer, aggregate =>
+        {
+            aggregate.Progression.RealmLevel = HeavenGateRules.HeavenGateRealmLevel - 1;
+        }, new SingleItemAssets(lowPlayer, HeavenGateRules.SuilingPillItemId, 2), lowEconomy))
+        {
+            await lowRuntime.LoadAsync(lowPlayer);
+            var lowRes = await Execute(lowRuntime, lowPlayer, "item.use", new
+            {
+                itemId = HeavenGateRules.SuilingPillItemId,
+                quantity = 1
+            });
+            Assert.False(lowRes.Success);
+            Assert.Equal("REALM_TOO_LOW", lowRes.Code);
+            Assert.Null(lowEconomy.LastRequest);
+        }
+
+        var unopenedPlayer = Guid.NewGuid();
+        var unopenedEconomy = new RecordingEconomy();
+        await using (var unopenedRuntime = CreateRuntime(unopenedPlayer, GateAtFullExperience,
+            new SingleItemAssets(unopenedPlayer, HeavenGateRules.SuilingPillItemId, 2), unopenedEconomy))
+        {
+            await unopenedRuntime.LoadAsync(unopenedPlayer);
+            var batchRes = await Execute(unopenedRuntime, unopenedPlayer, "item.use", new
+            {
+                itemId = HeavenGateRules.SuilingPillItemId,
+                quantity = 2
+            });
+            Assert.False(batchRes.Success);
+            Assert.Equal("INVALID_PAYLOAD", batchRes.Code);
+
+            var unopenedRes = await Execute(unopenedRuntime, unopenedPlayer, "item.use", new
+            {
+                itemId = HeavenGateRules.SuilingPillItemId,
+                quantity = 1
+            });
+            Assert.False(unopenedRes.Success);
+            Assert.Equal("HEAVEN_GATE_NOT_ROLLED", unopenedRes.Code);
+            Assert.Null(unopenedEconomy.LastRequest);
+        }
+
+        var emptyPlayer = Guid.NewGuid();
+        await using var emptyRuntime = CreateRuntime(emptyPlayer, GateEnteredAtFullExperience);
+        await emptyRuntime.LoadAsync(emptyPlayer);
+        var insufficient = await Execute(emptyRuntime, emptyPlayer, "item.use", new
+        {
+            itemId = HeavenGateRules.SuilingPillItemId,
+            quantity = 1
+        });
+        Assert.False(insufficient.Success);
+        Assert.Equal("INSUFFICIENT_RESOURCE", insufficient.Code);
+    }
+
+    /// <summary>碎灵丹上架真实配表校验：系统商店存在 100 功德、每日限购 1 个（月卡 +1）的碎灵丹商品。</summary>
+    [Fact]
+    public void ProductionCatalogContainsSuilingPillItemAndDailyShopOffer()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        Assert.True(catalog.Items.TryGetValue(new ItemId(HeavenGateRules.SuilingPillItemId), out var item));
+        Assert.NotNull(item);
+        Assert.Equal("碎灵丹", item.Name);
+        Assert.Equal(0d, item.SellPrice);
+        Assert.True(item.IsTradable);
+        Assert.Null(item.Consumable);
+
+        Assert.True(catalog.ShopOffers.TryGet("shop.suiling-pill.daily-100", out var offer));
+        Assert.Equal(HeavenGateRules.SuilingPillItemId, offer.ItemId);
+        Assert.Equal(100d, offer.UnitPrice);
+        Assert.Equal(1, offer.DailyLimit);
+        Assert.Equal(1, offer.EffectiveDailyLimit(hasActiveMonthlyCard: false));
+        Assert.Equal(2, offer.EffectiveDailyLimit(hasActiveMonthlyCard: true));
+    }
+
     /// <summary>叩天门境界、本级修为圆满的开局配置。</summary>
     private static void GateAtFullExperience(PlayerAggregate aggregate)
     {
@@ -650,6 +791,16 @@ public sealed class HeavenGateCommandTests
             ValueTask.FromResult<IReadOnlyList<AssetBalanceRecord>>(quantity <= 0
                 ? []
                 : [new AssetBalanceRecord(playerId, HeavenGateRules.ReverseFatePillItemId, string.Empty, quantity, 1)]);
+    }
+
+    /// <summary>只持有指定单物品余额的钱包假实现。</summary>
+    private sealed class SingleItemAssets(Guid playerId, string itemId, double quantity) : IAssetBalanceRepository
+    {
+        public ValueTask<IReadOnlyList<AssetBalanceRecord>> LoadBalancesAsync(Guid id,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<AssetBalanceRecord>>(quantity <= 0
+                ? []
+                : [new AssetBalanceRecord(playerId, itemId, string.Empty, quantity, 1)]);
     }
 
     private sealed class NoopEconomy : IEconomyTransactionStore

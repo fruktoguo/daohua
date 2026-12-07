@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FloatingPopover, FloatingTooltip, type FloatingPlacement } from './FloatingPopover'
+import { useGameStore } from '../game/gameStore'
 import {
   buildAvailableLocationGroups,
   canEditQueueEntryLocation,
@@ -7,7 +8,7 @@ import {
   resolveQueueEntryLocation,
   type QueueLocationRegionGroup,
 } from '../game/queueLocation'
-import type { ActionDefinition, QueueEntry, WorldMapDefinition, WorldState } from '../game/types'
+import type { ActionDefinition, QueueEntry } from '../game/types'
 import { useT } from '../i18n'
 
 /** 轻量定位针矢量图标（单色继承 currentColor） */
@@ -187,14 +188,10 @@ export interface QueueLocationPickerProps {
   entry: QueueEntry
   /** 行动定义（用于按白/黑名单过滤可执行地点） */
   action?: ActionDefinition | null
-  /** 玩家当前大世界位置快照 */
-  world: WorldState
-  /** 全量大世界地图与节点目录 */
-  maps: readonly WorldMapDefinition[]
-  /** 角色当前神识等级（用于过滤隐藏节点） */
-  consciousnessLevel: number
   /** 秘境副本在行动目录缺失时的兜底限定节点 ID */
   fallbackDungeonNodeId?: string | null
+  /** 外部显式禁用编辑（切换为禁用时自动收起已展开浮层） */
+  disabled?: boolean
   /** 选中新地点后的提交回调 */
   onSelectNode: (nodeId: string) => void
 }
@@ -205,24 +202,32 @@ export interface QueueLocationPickerProps {
  * - 每个队列项内联展示该任务的开始地点（节点名）；
  * - 可修改时点击展开经 FloatingPopover Portal 挂载的双列搜索下拉框（顶部搜索 + 左列区域 / 右列具体节点）；
  * - 严格只展示当前行动可执行且角色已感知的大世界节点，空区域自动隐藏；
- * - 赶路行动、组队参与会话及仅 1 个可执行地点且已选中的行动以只读徽章呈现。
+ * - 细粒度订阅标量 world.nodeId / world.locationName / consciousnessLevel，避免随整份 world/combat 每帧重绘；
+ * - 赶路行动、组队参与会话及仅 1 个可执行地点且已选中的行动以只读徽章呈现，切换只读/禁用时自动收起浮层。
  */
 export const QueueLocationPicker = memo(function QueueLocationPicker({
   entry,
   action,
-  world,
-  maps,
-  consciousnessLevel,
   fallbackDungeonNodeId = null,
+  disabled = false,
   onSelectNode,
 }: QueueLocationPickerProps): React.JSX.Element {
   const t = useT()
+  const worldNodeId = useGameStore(state => state.world.nodeId)
+  const worldLocationName = useGameStore(state => state.world.locationName)
+  const maps = useGameStore(state => state.maps)
+  const consciousnessLevel = useGameStore(state => state.combat?.consciousnessLevel ?? 0)
   const [open, setOpen] = useState(false)
   const [placement, setPlacement] = useState<FloatingPlacement>('bottom-start')
 
   const summary = useMemo(
-    () => resolveQueueEntryLocation(entry, world, maps),
-    [entry, world, maps],
+    () => resolveQueueEntryLocation(
+      entry,
+      { nodeId: worldNodeId, locationName: worldLocationName },
+      maps,
+      t,
+    ),
+    [entry, worldNodeId, worldLocationName, maps, t],
   )
 
   const availableGroups = useMemo(
@@ -230,16 +235,23 @@ export const QueueLocationPicker = memo(function QueueLocationPicker({
       action,
       maps,
       consciousnessLevel,
-      currentNodeId: world.nodeId,
+      currentNodeId: worldNodeId,
       fallbackAllowedNodeId: fallbackDungeonNodeId,
+      t,
     }),
-    [action, maps, consciousnessLevel, world.nodeId, fallbackDungeonNodeId],
+    [action, maps, consciousnessLevel, worldNodeId, fallbackDungeonNodeId, t],
   )
 
   const editable = useMemo(
-    () => canEditQueueEntryLocation(summary, availableGroups),
-    [summary, availableGroups],
+    () => !disabled && canEditQueueEntryLocation(summary, availableGroups),
+    [disabled, summary, availableGroups],
   )
+
+  useEffect(() => {
+    if (!editable && open) {
+      setOpen(false)
+    }
+  }, [editable, open])
 
   const displayName = summary.nodeName ?? t('app.queue.locationUnset')
   const fullLocationLabel = summary.mapName && summary.nodeName

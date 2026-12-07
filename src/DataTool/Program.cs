@@ -464,7 +464,57 @@ static void ValidateReferences(string directory)
                     Require(abilityBuffKeys.Contains(key),
                         $"{Rel(directory, file)} 物品 {Text(item, "id")} 的 strike.onHitBuff.{key} 不在授权词汇表内。");
             }
+            var disassembleOutputs = Property(item, "disassembleOutputs");
+            if (disassembleOutputs.ValueKind != JsonValueKind.Undefined)
+            {
+                Require(disassembleOutputs.ValueKind == JsonValueKind.Object,
+                    $"{Rel(directory, file)} 物品 {itemId} 的 disassembleOutputs 必须是对象。");
+                var outCount = 0;
+                foreach (var prop in disassembleOutputs.EnumerateObject())
+                {
+                    Require(items.Contains(prop.Name),
+                        $"{Rel(directory, file)} 物品 {itemId} 的 disassembleOutputs 引用了不存在的物品 {prop.Name}。");
+                    Require(!string.Equals(prop.Name, itemId, StringComparison.Ordinal),
+                        $"{Rel(directory, file)} 物品 {itemId} 的 disassembleOutputs 不得自引用。");
+                    Require(prop.Value.ValueKind == JsonValueKind.Number
+                            && prop.Value.TryGetDouble(out var outAmt)
+                            && double.IsFinite(outAmt) && outAmt > 0,
+                        $"{Rel(directory, file)} 物品 {itemId} 的 disassembleOutputs.{prop.Name} 必须为正有限数。");
+                    outCount++;
+                }
+                Require(outCount > 0,
+                    $"{Rel(directory, file)} 物品 {itemId} 的 disassembleOutputs 不得为空对象。");
+            }
         }
+    }
+
+    // 校验可分解材料防倒挂守恒：分解产物的系统回收总价不得超过来源材料自身 sellPrice，防止分解后化灵套利。
+    var itemSellPrices = new Dictionary<string, double>(StringComparer.Ordinal);
+    var itemDisassembleSpecs = new List<(string ItemId, string File, double SellPrice, List<(string OutId, double Amount)> Outputs)>();
+    foreach (var file in JsonFiles(directory, "items"))
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(file));
+        foreach (var item in Elements(doc.RootElement))
+        {
+            var id = Text(item, "id");
+            var sp = Number(item, "sellPrice", 0);
+            itemSellPrices[id] = sp;
+            var dis = Property(item, "disassembleOutputs");
+            if (dis.ValueKind == JsonValueKind.Object)
+            {
+                var outs = new List<(string, double)>();
+                foreach (var prop in dis.EnumerateObject())
+                    outs.Add((prop.Name, prop.Value.GetDouble()));
+                itemDisassembleSpecs.Add((id, Rel(directory, file), sp, outs));
+            }
+        }
+    }
+    foreach (var (srcId, srcFile, srcPrice, outs) in itemDisassembleSpecs)
+    {
+        if (srcPrice <= 0) continue;
+        var totalOutputPrice = outs.Sum(o => itemSellPrices.GetValueOrDefault(o.OutId) * o.Amount);
+        Require(totalOutputPrice <= srcPrice + 1e-6,
+            $"{srcFile} 物品 {srcId}（sellPrice={srcPrice}）分解产物回收总价 {totalOutputPrice} 超过自身回收价，存在化灵倒挂套利。");
     }
 
     foreach (var file in JsonFiles(directory, "actions"))

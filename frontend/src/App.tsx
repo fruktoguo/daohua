@@ -71,7 +71,7 @@ import { useForumStore } from './game/forumStore'
 import { sendLoadoutReplace } from './game/loadoutCommands'
 import { resolveItemIconUrl } from './game/itemIcons'
 import { chatStickerService } from './game/chatStickerService'
-import { calculateActionYieldPreview, isActionAvailableAtNode, resolveCultivationSpiritStoneScale, ROOT_ASPECT_LABEL_KEYS } from './game/actionCalculations'
+import { calculateActionYieldPreview, getItemAmount, isActionAvailableAtNode, resolveCultivationSpiritStoneScale, ROOT_ASPECT_LABEL_KEYS } from './game/actionCalculations'
 import {
   calculateQueueActionEstimate,
   formatQueueRepeatsText,
@@ -467,6 +467,12 @@ const CurrentActionCard = memo(function CurrentActionCard({ entry, departing = f
   const world = useGameStore(state => state.world)
   const maps = useGameStore(state => state.maps)
   const queuePaused = useGameStore(state => state.queue.paused)
+  const requiredSpiritStone = entry.parameters?.spiritStone && entry.parameters.spiritStone > 0
+    ? entry.parameters.spiritStone
+    : 0
+  // 细粒度布尔订阅：仅当灵石余额跨越注灵门槛时才触发顶栏重渲染，避免背包常规波动开销。
+  const spiritStoneInsufficient = useGameStore(state =>
+    requiredSpiritStone > 0 && getItemAmount(state.inventory, 'currency.spirit-stone') < requiredSpiritStone)
   const isCombatExpedition = entry.type === 'combat'
   const isDungeonEntry = entry.executionKind === 'dungeon' || Boolean(entry.expedition?.dungeonId)
   const dungeonDiffMeta = isDungeonEntry ? getDungeonDifficultyMeta(entry.expedition?.difficulty ?? entry.difficulty ?? 0) : null
@@ -512,10 +518,15 @@ const CurrentActionCard = memo(function CurrentActionCard({ entry, departing = f
           )}
           {queuePaused && <span className="badge">{t('app.queue.paused')}</span>}
           {entry.pvpEnabled && <span className="badge badge-duel">{t('app.queue.duelBadge')}</span>}
-          {Boolean(entry.parameters?.spiritStone && entry.parameters.spiritStone > 0) && (
-            <span className="badge badge-spirit-stone">
+          {requiredSpiritStone > 0 && (
+            <span
+              className={`badge badge-spirit-stone${spiritStoneInsufficient ? ' is-insufficient' : ''}`}
+              title={spiritStoneInsufficient ? t('app.action.bonusSpiritStoneInsufficientDesc', { cost: requiredSpiritStone }) : undefined}
+            >
               <ItemIcon className="badge-item-icon" itemId="currency.spirit-stone" />
-              {t('app.action.spiritStoneBadge', { count: entry.parameters!.spiritStone })}
+              {spiritStoneInsufficient
+                ? t('app.action.spiritStoneBadgeInsufficient', { count: requiredSpiritStone })
+                : t('app.action.spiritStoneBadge', { count: requiredSpiritStone })}
             </span>
           )}
         </div>
@@ -584,10 +595,12 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
   const needsWorldContext = open || queue.entries.some(entry => entry.executionKind === 'travel' || entry.actionId === 'world.travel')
   const world = useGameStore(needsWorldContext ? state => state.world : () => FROZEN_QUEUE_CENTER_WORLD)
   const maps = useGameStore(state => state.maps)
-  // 仅展开队列抽屉时订阅行动/秘境目录与神识等级，收起态零额外重渲染开销
+  // 仅展开队列抽屉时订阅行动/秘境目录与灵石余额，收起态零额外重渲染开销
   const actions = useGameStore(open ? state => state.actions : () => EMPTY_QUEUE_CENTER_ACTIONS)
   const dungeons = useGameStore(open ? state => state.dungeons : () => EMPTY_QUEUE_CENTER_DUNGEONS)
-  const consciousnessLevel = useGameStore(open ? state => (state.combat?.consciousnessLevel ?? 0) : () => 0)
+  const spiritStoneBalance = useGameStore(open
+    ? state => getItemAmount(state.inventory, 'currency.spirit-stone')
+    : () => Number.POSITIVE_INFINITY)
   const actionById = useMemo(
     () => new Map(actions.map(action => [action.id, action])),
     [actions],
@@ -700,7 +713,6 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
                 <span className="queue-name">{resolveQueueEntryName(entry, undefined, world, maps)}</span>
                 <QueueLocationPicker
                   action={actionById.get(entry.actionId) ?? null}
-                  consciousnessLevel={consciousnessLevel}
                   entry={entry}
                   fallbackDungeonNodeId={
                     entry.expedition?.dungeonId
@@ -709,24 +721,31 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
                         ? (dungeonNodeById.get(entry.actionId) ?? null)
                         : null
                   }
-                  maps={maps}
                   onSelectNode={nodeId => gameClient.sendCommand('queue.set_anchor', {
                     actionInstanceId: entry.entryId,
                     anchorNodeId: nodeId,
                   })}
-                  world={world}
                 />
                 {hasActionParticipation(entry) && (
                   <span className="badge badge-party">
                     {partyMemberCount > 0 ? t('social.session.badgeCount', { count: partyMemberCount }) : t('social.session.badge')}
                   </span>
                 )}
-                {Boolean(entry.parameters?.spiritStone && entry.parameters.spiritStone > 0) && (
-                  <span className="badge badge-spirit-stone">
-                    <ItemIcon className="badge-item-icon" itemId="currency.spirit-stone" />
-                    {t('app.action.spiritStoneBadge', { count: entry.parameters!.spiritStone })}
-                  </span>
-                )}
+                {Boolean(entry.parameters?.spiritStone && entry.parameters.spiritStone > 0) && (() => {
+                  const reqStone = entry.parameters!.spiritStone
+                  const insufficient = spiritStoneBalance < reqStone
+                  return (
+                    <span
+                      className={`badge badge-spirit-stone${insufficient ? ' is-insufficient' : ''}`}
+                      title={insufficient ? t('app.action.bonusSpiritStoneInsufficientDesc', { cost: reqStone }) : undefined}
+                    >
+                      <ItemIcon className="badge-item-icon" itemId="currency.spirit-stone" />
+                      {insufficient
+                        ? t('app.action.spiritStoneBadgeInsufficient', { count: reqStone })
+                        : t('app.action.spiritStoneBadge', { count: reqStone })}
+                    </span>
+                  )
+                })()}
                 <span className="queue-repeats">{formatRepeatsLabel(entry.remainingRepeats, t)}</span>
                 <div className="queue-actions">
                   <button
@@ -2222,10 +2241,18 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
   const techniqueId = typeof action.technique === 'string' && (TECHNIQUE_IDS as readonly string[]).includes(action.technique)
     ? action.technique
     : null
-  const techniqueExp = techniqueId
+  const baseTechniqueExp = techniqueId
     ? calculateTechniqueExperience(actionLevel, action.durationSeconds || 10, action)
     : 0
+  const techniqueExp = yieldPreview.suppressInsights
+    ? 0
+    : baseTechniqueExp > 0
+      ? Math.max(1, Math.round(baseTechniqueExp * (1 + (yieldPreview.techniqueExpBonusRatio ?? 0))))
+      : 0
   const hasInsights = expYields.length > 0 || yieldPreview.rootExpYields.length > 0 || techniqueExp > 0
+  const slowCraftPercent = yieldPreview.slowCraftExtraOutputRatio && yieldPreview.slowCraftExtraOutputRatio > 0
+    ? +(yieldPreview.slowCraftExtraOutputRatio * 100).toFixed(1)
+    : 0
   // 斗法冷却倒计时：以「服务端时刻 + 本地流逝」估算服务端当前时刻，仅冷却生效期间每秒重渲染，后台隐藏时跳过。
   const estimatedServerNow = duelCooldownUntil > 0
     ? Math.max(nowSeconds, readActionModalServerNowSeconds())
@@ -2345,13 +2372,38 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
                     </span>
                   </FloatingTooltip>
                 )}
+                {slowCraftPercent > 0 && (
+                  <FloatingTooltip
+                    placement="top"
+                    tone="gold"
+                    title={t('app.action.bonusSlowCraftOutputDesc', { percent: slowCraftPercent })}
+                  >
+                    <span className="action-bonus-pill action-bonus-pill--total">
+                      <span className="action-bonus-pill-source">慢工出细活</span>
+                      <strong className="action-bonus-pill-tag">
+                        {t('app.action.bonusSlowCraftOutputTag', { percent: slowCraftPercent })}
+                      </strong>
+                    </span>
+                  </FloatingTooltip>
+                )}
               </dd>
             </div>
 
             <div>
               <dt>{t('app.action.insights')}</dt>
               <dd>
-                {!hasInsights && !isPending && <span className="action-detail-empty">{t('app.action.none')}</span>}
+                {!hasInsights && !isPending && !yieldPreview.suppressInsights && <span className="action-detail-empty">{t('app.action.none')}</span>}
+                {yieldPreview.suppressInsights && (
+                  <FloatingTooltip
+                    placement="top"
+                    tone="gold"
+                    title={t('app.action.pipelineNoInsightDesc')}
+                  >
+                    <span className="action-bonus-pill action-bonus-pill--pending">
+                      <span className="action-bonus-pill-source">{t('app.action.pipelineNoInsightTag')}</span>
+                    </span>
+                  </FloatingTooltip>
+                )}
                 {expYields.map(entry => (
                   <span className={`action-stat-pill action-stat-pill--${entry.kind}`} key={entry.kind}>
                     <span className="action-stat-pill-label">{t(`app.action.yieldKind.${entry.kind}`)}</span>
@@ -2403,7 +2455,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
               <dd style={{ alignItems: 'center' }}>
                 <span className="action-detail-value">
                   {t('app.action.durationPerRound', { seconds: formatNumber(Math.max(0.1, yieldPreview.actualDurationSeconds), { maxDecimals: 1 }) })}
-                  {yieldPreview.actualDurationSeconds < yieldPreview.baseDurationSeconds - 0.05 && (
+                  {Math.abs(yieldPreview.actualDurationSeconds - yieldPreview.baseDurationSeconds) > 0.05 && (
                     <span className="action-detail-base-duration">
                       {localeParens(t('app.action.baseDuration', { seconds: formatNumber(yieldPreview.baseDurationSeconds, { maxDecimals: 1 }) }))}
                     </span>

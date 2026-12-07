@@ -9,7 +9,17 @@ import { resolvePlayerActorId, useAvatarStore } from '../game/avatarStore'
 import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
 import { findAbilityInCatalog, findCombatantInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, localizeActionDisplayText, resolveAssetLabel, resolveCatalogItemLevel, resolveItemMetadata, resolveQueueActionName, resolveQueueEntryEnhancementLevel } from '../game/ids'
-import { calculateEnhancementYields, ENHANCE_ACTION_ID, ENHANCE_MAX_LEVEL, ENHANCE_MIN_PROTECT_LEVEL, enhanceSpiritStoneCost, SPIRIT_STONE_ITEM_ID } from '../game/combatConstants'
+import {
+  calculateEnhancementYields,
+  ENHANCE_ACTION_ID,
+  ENHANCE_MAX_LEVEL,
+  ENHANCE_MIN_PROTECT_LEVEL,
+  enhanceSpiritStoneCost,
+  resolveEnhancementBlessingPreview,
+  resolveEquippedTraitLevels,
+  resolveTechniqueExpBonusRatioByTraits,
+  SPIRIT_STONE_ITEM_ID,
+} from '../game/combatConstants'
 import { calculateActionYieldPreview } from '../game/actionCalculations'
 import type { ResourceYieldKind } from '../game/actionCalculations'
 import type { ActionDefinition, Buff, CharacterVisual, CombatAbilityDefinition, CombatAbilitySlot, CombatActionState, CombatAttributes, CombatBuffEntry, CombatRecentEvent, EquippedItem, ExpeditionAlly, ExpeditionDuel, ExpeditionEnemy, ExpeditionProgress, MonsterDropDefinition, QueueEntry, WorldMapDefinition, WorldState } from '../game/types'
@@ -1621,6 +1631,7 @@ function ArenaLifeGoalCard({
     stats,
     combat,
     equipmentCatalog,
+    parameters: queueEntry?.parameters ?? undefined,
   }) : null
 
   // 产出展示行：首项为主产物（驱动大图标/目标产物/计划总量），其余进「其余产出」清单
@@ -1662,7 +1673,14 @@ function ArenaLifeGoalCard({
 
     // 强化经验按「下一级 (current + 1)」对应基础耗时 (5 + nextLevel) 结算，避免 +N 目标虚高预览；缺省时按 +1 起步。
     const itemLvl = resolveCatalogItemLevel(targetEq, targetItem)
-    const yields = calculateEnhancementYields(itemLvl, enhanceNextLevel)
+    const baseYields = calculateEnhancementYields(itemLvl, enhanceNextLevel)
+    const enhanceEquippedTraits = resolveEquippedTraitLevels(stats?.traitIds, stats?.unlockedTraits)
+    const enhanceExpBonus = resolveTechniqueExpBonusRatioByTraits(enhanceEquippedTraits, 'enhancement')
+    const yields = {
+      consciousnessExp: baseYields.consciousnessExp,
+      techniqueExp: enhanceExpBonus > 0 ? Math.max(1, Math.round(baseYields.techniqueExp * (1 + enhanceExpBonus))) : baseYields.techniqueExp,
+      foundationGain: enhanceExpBonus > 0 ? Math.max(1, Math.round(baseYields.techniqueExp * (1 + enhanceExpBonus))) : baseYields.foundationGain,
+    }
     outputs.push({
       key: 'rootexp:consciousness',
       name: t('combat.attr.divineSense'),
@@ -1732,18 +1750,26 @@ function ArenaLifeGoalCard({
   }
   const primary = outputs[0] ?? null
   const isPendingBreakthrough = yieldPreview?.cultivation?.isPendingBreakthrough === true
+  const spiritStoneDegraded = yieldPreview?.cultivation?.spiritStoneDegraded === true
+  const spiritStoneInjectCost = yieldPreview?.cultivation?.spiritStoneInjectCost ?? 0
 
-  // 所需原料分析：装备强化按下一级 (current + 1) 灵石消耗与起护等级口径展示，与服务端 EnhancementRules 对齐
+  // 所需原料分析：装备强化按下一级 (current + 1) 灵石消耗与起护等级口径展示，与服务端 EnhancementRules 对齐；
+  // 修炼开启灵石注灵且余额充足时，一并展示每轮灵石消耗。
   const rawProtectLevel = queueEntry?.parameters?.protectLevel
   const effectiveProtectLevel = typeof rawProtectLevel === 'number' && Number.isFinite(rawProtectLevel)
     ? Math.max(ENHANCE_MIN_PROTECT_LEVEL, Math.floor(rawProtectLevel))
     : 0
+  const enhanceBlessing = isEnhancement
+    ? resolveEnhancementBlessingPreview(resolveEquippedTraitLevels(stats?.traitIds, stats?.unlockedTraits))
+    : null
   const inputs: Record<string, number> = isEnhancement
     ? {
-        [SPIRIT_STONE_ITEM_ID]: enhanceSpiritStoneCost(enhanceNextLevel),
+        [SPIRIT_STONE_ITEM_ID]: enhanceSpiritStoneCost(enhanceNextLevel, enhanceBlessing?.spiritStoneMultiplier ?? 1),
         ...(queueEntry?.auxItemId && enhanceCurrentLevel >= effectiveProtectLevel ? { [queueEntry.auxItemId]: 1 } : {}),
       }
-    : (actionDef?.inputs || {})
+    : spiritStoneInjectCost > 0 && !spiritStoneDegraded
+      ? { ...(actionDef?.inputs || {}), [SPIRIT_STONE_ITEM_ID]: (actionDef?.inputs?.[SPIRIT_STONE_ITEM_ID] ?? 0) + spiritStoneInjectCost }
+      : (actionDef?.inputs || {})
   const inputEntries = Object.entries(inputs)
 
   // 进度条 DOM 引用与全局帧级统一同步
@@ -1803,7 +1829,7 @@ function ArenaLifeGoalCard({
           </div>
         </div>
 
-        {(outputs.length > 1 || isPendingBreakthrough) && (
+        {(outputs.length > 1 || isPendingBreakthrough || spiritStoneDegraded) && (
           <div className="arena-life-inputs">
             <span className="arena-life-inputs-label">{t('combat.life.extraOutputsLabel')}</span>
             <div className="arena-life-inputs-list">
@@ -1835,6 +1861,14 @@ function ArenaLifeGoalCard({
               })}
               {isPendingBreakthrough && (
                 <span className="arena-life-input-chip">{t('app.action.pendingBreakthroughTag')} → {t('combat.report.foundation')}</span>
+              )}
+              {spiritStoneDegraded && (
+                <span
+                  className="arena-life-input-chip badge-spirit-stone is-insufficient"
+                  title={t('app.action.bonusSpiritStoneInsufficientDesc', { cost: spiritStoneInjectCost })}
+                >
+                  {t('app.action.bonusSpiritStoneInsufficientTag')}
+                </span>
               )}
             </div>
           </div>

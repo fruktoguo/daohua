@@ -27,6 +27,8 @@ app.action.bonusFoundationTag,底蕴转化,Foundation Conversion
 app.action.bonusLinggenSpeedDesc,五行灵根赋能使行动速度增加 {percent}%,Five-Element Spirit Root empowerment increases action speed by {percent}%
 app.action.bonusPillDesc,{name}持续生效中，提供 {percent}% 产出提升,"{name} active, granting {percent}% output boost"
 app.action.bonusSpiritStoneDesc,每轮消耗 {cost} 灵石，修为与灵力基础产出提升 {percent},Consumes {cost} Spirit Stones per round; base Cultivation and MP output increased by {percent}
+app.action.bonusSpiritStoneInsufficientDesc,当前灵石不足每轮 {cost} 灵石，暂按 1× 标准修炼且不中断队列；补充后自动恢复注灵加成,Insufficient Spirit Stones ({cost}/round required). Running at standard 1× rate without interrupting the queue; infusion resumes automatically once restocked.
+app.action.bonusSpiritStoneInsufficientTag,灵石不足 · 1×,Low Spirit Stones · 1×
 app.action.bonusSpiritStoneSource,灵石注灵,Spirit Stone Infusion
 app.action.bonusTechniqueSpeedDesc,{name}技艺 Lv.{level} 使行动速度增加 {percent}%,{name} Art Lv.{level} increases action speed by {percent}%
 app.action.bonusToolSpeedDesc,{name} 使行动速度增加 {percent}%,{name} increases action speed by {percent}%
@@ -60,6 +62,7 @@ app.action.pendingBreakthroughTag,圆满待突破,Peak · Breakthrough Ready
 app.action.repeats,次数,Repeats
 app.action.repeatsAria,行动次数,Action repeats
 app.action.spiritStoneBadge,{count}/轮,{count}/round
+app.action.spiritStoneBadgeInsufficient,{count}/轮(不足),{count}/round (Low)
 app.action.spiritStoneInject,灵石注灵,Spirit Stone Infusion
 app.action.spiritStoneTierHigh,{n} 灵石 (+300%),{n} Spirit Stones (+300%)
 app.action.spiritStoneTierLow,{n} 灵石 (+20%),{n} Spirit Stones (+20%)
@@ -733,6 +736,7 @@ app.inventoryPanel.confirmOpen,确认开启,Confirm Open
 app.inventoryPanel.confirmRecycle,确认出售,Confirm Sell
 app.inventoryPanel.confirmUse,确认参悟,Confirm Study
 app.inventoryPanel.confirmUseMonthlyCard,确认使用,Confirm Use
+app.inventoryPanel.confirmUseSuilingPill,确认碎灵,Confirm Shatter
 app.inventoryPanel.confirmUseZhujiPill,确认服用,Confirm Consume
 app.inventoryPanel.discard,丢弃,Discard
 app.inventoryPanel.discardDescription,丢弃后物品将永久销毁，无法找回。,Discarded items are permanently destroyed and cannot be recovered.
@@ -770,6 +774,10 @@ app.inventoryPanel.useQuantityAria,研读数量,Study quantity
 app.inventoryPanel.useStorageBagDescription,开启储物袋破除残余封禁，获取封存于其中的灵石、功德与珍稀机缘。,"Break the residual seal on the Storage Bag to claim Spirit Stones, Merit, and rare treasures inside."
 app.inventoryPanel.useStorageBagQuantityAria,开启数量,Open quantity
 app.inventoryPanel.useStorageBagTitle,开启 {name},Open {name}
+app.inventoryPanel.useSuilingPill,服用,Consume
+app.inventoryPanel.useSuilingPillDescription,服用 1 枚碎灵丹将清空当前灵根并退出天门态，同时将逆天改命累计次数（当前 {count} 次）归零，回到未开天门状态获得一次免费重抽机会（抽取期望将回到初始基准）。角色境界、修为、底蕴与根基不受影响。,"Consuming 1 Spirit-Shatter Pill clears your current Spiritual Roots, exits the Heaven's Gate state, and resets your Defy Fate reroll count (currently {count}) to 0, returning you to the unopened gate for one free roll (expected total returns to baseline). Realm, Cultivation, Foundation, and Root Base are unaffected."
+app.inventoryPanel.useSuilingPillTitle,服用 {name},Consume {name}
+app.inventoryPanel.useSuilingPillUnavailable,尚未开天门，当前无法服用碎灵丹。,"Heaven's Gate has not been opened yet; Spirit-Shatter Pill cannot be used."
 app.inventoryPanel.useTitle,参悟 {name},Study {name}
 app.inventoryPanel.useTomeDescription,未习得时首本直接领悟功法，其余每本 +10000 功法经验；已习得则每本 +10000。,"First copy learns the Ability if unlearned (+10,000 Ability EXP per extra copy); if already learned, +10,000 Ability EXP each."
 app.inventoryPanel.useZhujiPill,服用,Consume
@@ -976,6 +984,8 @@ app.mingshiModal.inCombatBlocked,当前处于战斗状态，无法使用命石�
 app.mingshiModal.inCombatShort,战斗中不可传送,Unavailable in combat
 app.mingshiModal.inscribeAction,设为当前点,Set Current
 app.mingshiModal.noStone,命石数量不足,Not enough Fate Stones
+app.mingshiModal.noticeInscribed,已将「{location}」刻印至命石。,"Inscribed ""{location}"" onto your Fate Stone."
+app.mingshiModal.noticeTeleported,已借助命石瞬息传送至「{location}」。,"Teleported to ""{location}"" via Fate Stone."
 app.mingshiModal.overwriteAction,覆盖为当前点,Overwrite
 app.mingshiModal.ownedLabel,持有,Owned
 app.mingshiModal.slotIndexedTitle,传送点 #{index},Teleport Anchor #{index}
@@ -1149,7 +1159,8 @@ app.secretArt.convertOutcomeStone,灵石保底产出,Guaranteed Spirit Stones
 app.secretArt.convertOutcomeTome,完整秘籍产出,Full Tome Yield
 app.secretArt.disassemble,分解,Disassemble
 app.secretArt.disassembleCountLabel,分解数量,Disassemble Count
-app.secretArt.disassembleDesc,分解装备，返还制造所需材料的 70%（向下取整）。,"Disassembles gear, returning 70% of its crafting materials (rounded down)."
+app.secretArt.disassembleDesc,拆解装备返还制造材料的 70%（向下取整），或分解追忆/稀有材料凝出蕴灵石；秘法等级低于物品等级时成功率下降，失败则物品损毁。,"Disassemble gear to recover 70% of crafting materials (rounded down), or break down remembrance/rare materials into Yunling Stones; lower Secret Art level than item level reduces success rate, and failure destroys the item."
+app.secretArt.disassembleFailNote,物品损毁（无产出）,Item destroyed (no yield)
 app.secretArt.empty,当前操作没有可用物品。,No eligible items for this operation.
 app.secretArt.enhance,强化,Enhance
 app.secretArt.enhancement,装备强化,Gear Enhancement
@@ -1163,7 +1174,7 @@ app.secretArt.liquefyUnitPriceLabel,化灵单价（3倍）,Liquefy Value (3x)
 app.secretArt.noReturns,无返还材料,No materials returned
 app.secretArt.operations,物品转化,Item Transmutation
 app.secretArt.previewEmptyConvert,请先选择要转化的功法残卷。,Select ability fragments to convert first.
-app.secretArt.previewEmptyDisassemble,请先选择要分解的装备。,Select gear to disassemble first.
+app.secretArt.previewEmptyDisassemble,请先选择要分解的装备或材料。,Select an equipment or material to disassemble.
 app.secretArt.previewEmptyLiquefy,请先选择要化灵的物品。,Select an item to liquefy first.
 app.secretArt.previewSectionCost,消耗,Cost
 app.secretArt.previewSectionDuration,单次耗时,Duration
@@ -1183,10 +1194,10 @@ app.secretArt.submitConvert,加入转化队列,Queue Conversion
 app.secretArt.submitDisassemble,加入分解队列,Queue Disassembly
 app.secretArt.submitLiquefy,加入化灵队列,Queue Liquefaction
 app.secretArt.targetPickerConvert,选择转化残卷,Select Fragments to Convert
-app.secretArt.targetPickerDisassemble,选择分解装备,Select Gear to Disassemble
+app.secretArt.targetPickerDisassemble,选择分解物品,Select Item to Disassemble
 app.secretArt.targetPickerLiquefy,选择化灵物品,Select Item to Liquefy
 app.secretArt.targetSlotConvert,目标残卷,Target Fragments
-app.secretArt.targetSlotDisassemble,目标装备,Target Gear
+app.secretArt.targetSlotDisassemble,目标物品,Target Item
 app.secretArt.targetSlotLiquefy,目标物品,Target Item
 app.secretArt.totalRewardLabel,总计返还,Total Return
 app.secretArt.unitPriceLabel,回收单价,Salvage Value
@@ -2561,7 +2572,7 @@ common.itemCodex.back,← 返回,← Back
 common.itemCodex.buildingBaseCost,1级需 ×{amount},Lv.1 Cost ×{amount}
 common.itemCodex.consumeAmount,耗 ×{amount},Uses ×{amount}
 common.itemCodex.craftingGroupTitle,{technique}制造,{technique} Crafting
-common.itemCodex.disassembleDesc,在「技艺 → 秘法 → 分解」中拆解该装备，按原锻造配方返还原生材料：,Disassemble this equipment under Arts -> Secret Arts -> Disassemble to recover crafting materials:
+common.itemCodex.disassembleDesc,在「技艺 → 秘法 → 分解」中拆解该物品，返还原生材料或凝出蕴灵石：,Disassemble this item in Crafts → Secret Art → Disassemble to recover raw materials or extract Yunling Stones:
 common.itemCodex.emptySources,暂无探明的获取途径,No known sources discovered yet
 common.itemCodex.emptyUsages,暂无直接配方或系统消耗用途,No direct crafting or system usage found
 common.itemCodex.goMarket,去坊市,Market
@@ -2579,6 +2590,19 @@ common.itemMenu.viewMarketBook,查看盘口,View Market
 common.localeName,简体中文,English
 common.maxLevelReached,已达最高等级,Max Level Reached
 common.net.catalogVersionMismatch,游戏配表版本不一致，请稍后重试。,Game catalog version mismatch. Please try again shortly.
+common.net.cmdError.actionNotFound,目标行动不存在或已结束。,Target action does not exist or has already ended.
+common.net.cmdError.alreadyAtTarget,已身处目标地点，无需移动。,You are already at the target location.
+common.net.cmdError.consciousnessTooLow,神识不足，无法感知或前往该隐藏地点。,Insufficient Spiritual Sense to perceive or reach this hidden location.
+common.net.cmdError.cooldownActive,当前处于冷却中，请稍后再试。,Cooldown is active. Please try again later.
+common.net.cmdError.inCombat,当前处于战斗中，无法执行该操作。,Cannot perform this action while in combat.
+common.net.cmdError.inPartyExpedition,组队讨伐进行中，无法执行此操作。,Cannot perform this action during a party expedition.
+common.net.cmdError.insufficientResource,所需物品或资源数量不足。,Insufficient items or resources.
+common.net.cmdError.nodeActionUnavailable,该地点无法执行此行动。,This action is unavailable at the selected location.
+common.net.cmdError.nodeNotFound,目标地图地点不存在或已失效。,Target map location was not found.
+common.net.cmdError.slotLocked,目标槽位尚未解锁。,This slot is not unlocked yet.
+common.net.cmdError.stateVersionConflict,角色状态已更新，请重试。,Character state was updated. Please try again.
+common.net.cmdError.teleportAnchorEmpty,该命石槽位尚未刻印传送点。,No teleport anchor is inscribed in this Fate Stone slot.
+common.net.cmdError.wrongLocation,当前所在位置无法执行此操作。,Cannot perform this action at your current location.
 common.net.dedicatedClientRequired,当前天道界域要求使用专属版面，暂无法接入。,This Heavenly Dao realm requires the dedicated client and cannot be accessed here.
 common.net.deviceCheckFailed,设备校验信息缺失，请刷新页面后重试。,Device verification failed. Please refresh and try again.
 common.net.deviceQuotaExceeded,当前设备同时在线的账号数量已达上限。,Maximum concurrent accounts reached for this device.
@@ -3250,8 +3274,8 @@ game.action.formation.deploy-juling.description,以桃木晶为枢、破碎灵�
 game.action.formation.deploy-juling.name,聚灵阵盘,Spirit-Gathering Formation Disk
 game.action.secret_art.convert.description,以神识推演残缺功法残卷，寻绎其中大道真意。,Deduce missing passages from fragmented ability scrolls with Divine Sense to uncover the true essence of the Dao.
 game.action.secret_art.convert.name,残卷转化,Fragment Conversion
-game.action.secret_art.disassemble.description,以秘法逆转铸器铭纹，按配方返还原生材料。,Reverse-forge weapon inscriptions with secret arts to reclaim raw materials according to the original recipe.
-game.action.secret_art.disassemble.name,装备分解,Gear Disassembly
+game.action.secret_art.disassemble.description,以秘法逆转器纹与异材灵韵，拆解装备返还原生材料或析出蕴灵石。,Reverse forging runes and exotic material essence via secret arts to recover raw materials or extract Yunling Stones.
+game.action.secret_art.disassemble.name,物品分解,Disassemble Item
 game.action.secret_art.liquefy.description,以秘法真火萃取物品灵蕴，化为本源灵石。,"Refine an item's spiritual essence with secret true fire, distilling it into pure Spirit Stones."
 game.action.secret_art.liquefy.name,物品化灵,Item Liquefaction
 game.action.talisman.draw-dingshen.description,融桃木晶与破碎灵核之微芒落笔成敕，绘就镇锁敌魂、麻痹肢体的定神灵符。,Inscribe an edict with peachwood crystal and shattered spirit-core gleam to craft a Mind-Locking Talisman that binds enemy spirits and numbs their limbs.
@@ -4406,6 +4430,10 @@ game.item.item.storage-bag.broken.description,"岁月磨蚀的低阶储物袋，
 使用后可尝试破除残余封禁，获取封存于其中的灵石、功德与珍稀机缘。","A low-grade storage pouch worn by the years, its mouth-seal frayed yet still holding a pocket space within.
 Use it to break the remaining seal and claim Spirit Stones, Merit, and rare fortunes."
 game.item.item.storage-bag.broken.label,破损的储物袋,Broken Storage Bag
+game.item.item.suiling-pill.description,"丹火裂灵，归元重开。
+已开过天门者服用后清空当前灵根、将逆天改命次数归零，并回到未开天门状态获得一次免费重抽机会（不改动境界与修为）。","Pill fire shatters the root to begin anew.
+For those who have opened Heaven's Gate: clears current Spiritual Roots, resets Defy Fate rerolls to 0, and returns to the unopened gate for one free reroll (Realm and Cultivation remain unchanged)."
+game.item.item.suiling-pill.label,碎灵丹,Spirit-Shatter Pill
 game.item.item.taigu-xuan-heart.description,"古墟阵枢镇千年，玄心一动天地惊。
 镇墟玄傀胸腔深处运转千载的太古玄金机心，灵光湛然，乃半步金丹绝世奇珍。","An ancient array core stands sentinel for a millennium; one pulse shakes Heaven and Earth.
 The primordial gold-jade mechanical heart operating within the Ruin-Quelling Guardian—a peerless Half-Step Golden Core treasure."
@@ -4665,6 +4693,8 @@ game.item.item.yunling-pill.description,"丹蕴清灵，吐纳成潮。
 修炼收益提高 70%，持续 300 秒。","The dantian cradles a spirit pearl amid revolving mist.
 Increases cultivation gains by 70% for 300 seconds."
 game.item.item.yunling-pill.label,蕴灵丹,Spirit-Nurturing Pill
+game.item.item.yunling-stone.description,秘法逆转奇珍异材所凝的温润灵石，内蕴精纯灵韵，可留待后用。,"A warm spirit stone condensed by reversing rare treasures via secret arts, brimming with pure spiritual essence for future use."
+game.item.item.yunling-stone.label,蕴灵石,Yunling Stone
 game.item.item.zhenling-sand.description,"寒铁凝玄砂，镇器固灵胎。
 强化成功率提高 7%，持续 300 秒；同类辅料效果不可叠加。","Cold iron condenses to profound sand, steadying the vessel’s spirit.
 Increases enhancement success rate by 7% for 300 seconds; effects of the same adjuvant type do not stack."
@@ -4722,6 +4752,8 @@ game.itemSources.spiritStoneMonsterDesc,全境出没的大多数妖兽击杀皆�
 game.itemSources.spiritStoneMonsterTitle,妖兽讨伐普遍掉落,Common Monster Drops
 game.itemSources.storageBagMonsterDesc,全境所有妖兽击杀皆有概率掉落，妖兽等级与生命层次越高掉率越高。,Every monster across all regions has a chance to drop one; higher-level and higher-tier beasts have better odds.
 game.itemSources.storageBagMonsterTitle,所有妖兽均有掉落,Dropped by All Monsters
+game.itemSources.suilingPillShopDesc,可在「坊市 → 商店」消耗 100 功德官价兑换（每日限购 1 个），或从坊市向其他道友购入。,"Redeem for 100 Merit in Market -> Shop (daily limit 1), or purchase from other Daoists on the Market."
+game.itemSources.suilingPillShopTitle,系统商店功德兑换,System Shop Merit Exchange
 game.itemSources.tagAction,历练,Explore
 game.itemSources.tagFate,机缘,Fortune
 game.itemSources.tagMarket,坊市,Market
@@ -4766,6 +4798,8 @@ game.itemUsages.spiritStoneSocialDesc,可用于炼制宗门令牌、参与对弈
 game.itemUsages.spiritStoneSocialTitle,宗门创建与同道对弈,Sect & Social Activities
 game.itemUsages.storageBagDesc,在储物袋批量开启，必得灵石并有概率额外获得功德与稀世觉醒石。,Open in bulk from Inventory for guaranteed Spirit Stones and a chance at Merit or Awakening Stones.
 game.itemUsages.storageBagTitle,开启获取随机物资,Open for Random Loot
+game.itemUsages.suilingPillDesc,已开过天门者在储物袋服用 1 枚，清空当前灵根并将逆天改命累计次数归零，回到未开天门状态免费再抽一次（不改动境界与修为）。,"After opening Heaven's Gate, consume 1 from Inventory to clear current Spiritual Roots, reset Defy Fate rerolls to 0, and return to the unopened gate for a free roll (Realm and Cultivation remain unchanged)."
+game.itemUsages.suilingPillTitle,碎灵重置并重开天门,Shatter Roots & Reopen Gate
 game.itemUsages.tagConsumable,装配,Equip
 game.itemUsages.tagEnhance,强化,Enhance
 game.itemUsages.tagGenji,根基,Root Base
@@ -5631,9 +5665,12 @@ insight.traits.equipBtn,装配,Equip
 insight.traits.equipped,已装配,Equipped
 insight.traits.equippedListTitle,已装配特质,Equipped Traits
 insight.traits.expLabel,感悟经验,Insight EXP
+insight.traits.filterAll,全部,All
+insight.traits.filterAria,按标签筛选已觉醒特质,Filter awakened traits by tags
 insight.traits.levelGrowHint,成长加成：额外提升 +{scale}% 效果,Growth Bonus: +{scale}% extra effect
 insight.traits.modalTitle,调整特质装配,Manage Equipped Traits
 insight.traits.modifyBtn,调整装配,Modify Loadout
+insight.traits.noMatchedTip,当前标签筛选条件下暂无匹配的已觉醒特质。,No awakened traits match the current tag filters.
 insight.traits.noneEquippedTip,尚未装配任何特质。点击下方已觉醒特质直接装配。,No Traits equipped. Click an awakened Trait below to equip it.
 insight.traits.noneUnlockedTip,尚未觉醒任何特质。使用「觉醒石」可随机觉醒先天特质。,No Traits awakened yet. Use an Awakening Stone to awaken innate Traits.
 insight.traits.overCapacityTip,特质点数容量不足,Insufficient Trait Point capacity
@@ -5645,6 +5682,7 @@ insight.traits.qualityQ4,地品,Earth
 insight.traits.qualityQ5,天品,Heaven
 insight.traits.qualityQ6,灵阶,Spirit
 insight.traits.remainLabel,余 {count} 点,{count} pts left
+insight.traits.resetFilterBtn,重置筛选,Reset
 insight.traits.saveBtn,保存装配,Save Loadout
 insight.traits.unequipBtn,卸下,Unequip
 insight.traits.unequipped,未装配,Unequipped
@@ -6526,6 +6564,8 @@ social.forum.commentSubmitting,发送中…,Posting...
 social.forum.commentsEmpty,暂无评论，快来发表第一条回复吧,No comments yet. Be the first to reply.
 social.forum.commentsShort,评 {count},{count} replies
 social.forum.commentsTitle,评论交流（{count}）,Comments ({count})
+social.forum.confirmDeleteDesc,确认删除本篇帖子？删除后无法恢复，且已使用的发帖额度不会退回。,"Delete this post? This cannot be undone, and your used posting quota will not be refunded."
+social.forum.confirmDeleteTitle,删除帖子,Delete Post
 social.forum.createTitle.bug,提交 Bug 反馈,Report a Bug
 social.forum.createTitle.question,发布提问求助,Ask a Question
 social.forum.createTitle.trade,发布交易意向,Post Trade Offer
@@ -6536,7 +6576,9 @@ social.forum.empty.bug,暂无 Bug 反馈记录,No bug reports yet
 social.forum.empty.question,暂无求助提问，有疑问可以发帖向同道请教,No questions yet. Ask fellow cultivators for help.
 social.forum.empty.trade,暂无交易意向帖,No trade posts yet
 social.forum.emptyMine,你在此板块尚未发过帖,You haven't posted in this board yet
+social.forum.errorForbidden,无权执行此操作,You do not have permission to perform this action.
 social.forum.errorMeritRange,打赏数额须为 1 至 {max} 的整数流通功德,Tip must be an integer between 1 and {max} Tradable Merit
+social.forum.errorNotFound,该帖子不存在或已被删除,Post not found or has been deleted.
 social.forum.errorPostLocked,该帖子已结帖或关闭，无法执行此操作,This post is resolved or closed
 social.forum.errorWeeklyQuota,本周发帖次数已达上限（每周 30 篇，周一零点重置）,"Weekly posting limit reached (30/week, resets Monday 00:00)"
 social.forum.fieldBody.bug,Bug 详情与复现步骤（支持插图）,Bug Details & Repro Steps (images supported)
@@ -6550,6 +6592,10 @@ social.forum.filterTradeAll,全部,All
 social.forum.filterTradeClosed,已关闭,Closed
 social.forum.filterTradeOpen,进行中,Active
 social.forum.insufficientTradableMerit,流通功德不足（绑定功德不可用于打赏）,Insufficient Tradable Merit (Bound Merit cannot be used)
+social.forum.loadFailed,帖子加载失败，请稍后重试,Failed to load posts. Please try again later.
+social.forum.loadMoreBtn,加载更多（{loaded}/{total}）,Load More ({loaded}/{total})
+social.forum.loading,正在读取论坛帖子…,Loading forum posts…
+social.forum.loadingMore,加载中…,Loading…
 social.forum.meritTippedBadge,赏 {amount} 流通功德,Tipped {amount} Merit
 social.forum.meritTradableOnlyHint,仅可使用流通功德打赏，绑定功德不可用于打赏；打赏由系统收取 10% 手续费。,Only Tradable Merit can be tipped (Bound Merit cannot be used); a 10% system fee applies.
 social.forum.myTradableMeritLabel,持有流通功德 {count},Tradable Merit: {count}
@@ -6557,6 +6603,9 @@ social.forum.noticeAcceptedCooldown,已结帖！（今日你与该道友已触�
 social.forum.noticeAcceptedWithReward,已结帖！系统已向道友发放 {merit} 绑定功德,Resolved! System granted {merit} Bound Merit
 social.forum.noticeAcceptedWithTip,，并额外打赏 {tip} 流通功德,", plus {tip} Tradable Merit tip"
 social.forum.noticeMeritTipped,已打赏 {amount} 流通功德（对方实得 {net}）,Tipped {amount} Tradable Merit ({net} received)
+social.forum.noticePostDeleted,帖子已删除,Post deleted
+social.forum.noticePostPublished,帖子已发布,Post published
+social.forum.noticePostUpdated,帖子已更新,Post updated
 social.forum.noticeTradeClosed,交易帖已关闭，不再接受新评论,Trade post closed; comments disabled
 social.forum.noticeTradeReopened,交易帖已重新开启,Trade post reopened
 social.forum.publishBtn.bug,提交反馈,Submit Report

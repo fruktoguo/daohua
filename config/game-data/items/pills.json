@@ -322,6 +322,17 @@
     "level": 18
   },
   {
+    "id": "item.suiling-pill",
+    "name": "碎灵丹",
+    "description": "丹火裂灵，归元重开。\n已开过天门者服用后清空当前灵根、将逆天改命次数归零，并回到未开天门状态获得一次免费重抽机会（不改动境界与修为）。",
+    "kind": "consumable",
+    "category": "consumable",
+    "tier": 2,
+    "sellPrice": 0,
+    "subCategory": "pill",
+    "level": 18
+  },
+  {
     "id": "item.zhuji-pill",
     "name": "筑基丹",
     "description": "丹蕴厚土，道基自坚。\n直接使用每枚获得 500 万底蕴；凝练根基时消耗 1 枚，本次凝练修为消耗降低 80%。",

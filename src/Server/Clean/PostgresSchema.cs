@@ -115,8 +115,10 @@ public static class PostgresSchema
     /// 新增 social.forum_comments、social.forum_general_daily_quotas、social.forum_general_weekly_quotas、social.forum_question_reward_pairs 四张表；存档载荷标签保持 v57 不变。
     /// v84：新增命石道具与多槽位兼容传送点系统——world 分段载荷新增可缺省解码字段 teleportAnchors 与 mingshiTeleportCooldownUntilUnixSeconds，
     /// 存档标签推进至 v58（读者地板保持 v56）；无 DDL 变更。
+    /// v85：技艺特质与生产路线（TASK-20261205-02）——actionQueue 分段 QueuedActionState 新增可缺省解码字段 lockedTechniqueTraits（单轮开跑锁定技艺特质与等级），
+    /// 存档标签推进至 v59（读者地板保持 v56）；无 DDL 变更。
     /// </summary>
-    public const int Version = 84;
+    public const int Version = 85;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """

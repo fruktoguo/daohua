@@ -110,12 +110,16 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             : null;
         PlayerLoadoutState? candidateLoadout = null;
         IReadOnlyList<AutoUseSlotState>? candidateAutoUse = null;
+        IReadOnlyDictionary<string, int>? candidateTechniqueTraits = null;
         if (candidate is not null)
         {
             candidateLoadout = new PlayerLoadoutState();
             candidateLoadout.Equipment.AddRange(candidate.Config.Equipment.Select(item => new PlayerEquipmentSlot(item.ItemId, item.EnhancementLevel)));
             if (definition.ExecutionKind == ActionExecutionKind.Timed)
+            {
                 candidateAutoUse = PlayerLoadoutPresets.MergeAutoUse(player.Settings.AutoUseSlots, candidate.Config.AutoUseSlots);
+                candidateTechniqueTraits = CombatTraitRules.CaptureTechniqueTraits(candidate.Config.TraitIds, player.Progression.UnlockedTraits);
+            }
         }
         if (availableHere && hasInputs && definition.Kind == ActionKind.Enhancement)
         {
@@ -127,9 +131,13 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                     player.Loadout.TechniqueExperiences.TryGetValue(TechniqueCatalog.Enhancement, out var storedExp) ? storedExp : 0,
                     gameData?.RealmProgression);
                 var enhancementBonus = EnhancementRules.EffectiveEnhancementSuccessBonus(candidateAutoUse ?? player.Settings.AutoUseSlots, gameData);
+                var effectiveTraits = action.LockedTechniqueTraits
+                    ?? candidateTechniqueTraits
+                    ?? CombatTraitRules.CaptureTechniqueTraits(player.Progression.TraitIds, player.Progression.UnlockedTraits);
+                var spiritStoneMultiplier = CombatTraitRules.EnhancementSpiritStoneMultiplier(effectiveTraits);
                 var prep = EnhancementRules.Resolve(candidateLoadout ?? player.Loadout, action.Intent, holdings, gameData, techniqueLevel,
                         out var check, out var reason, action.EnhancementCurrentLevel, enhancementBonus,
-                        player.Actions, action.Id);
+                        player.Actions, action.Id, spiritStoneMultiplier);
                 if (prep is null)
                 {
                     if (check == EnhancementRules.Check.TargetReached)
@@ -194,7 +202,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             && (definition.ExecutionKind != ActionExecutionKind.Timed
                 || candidate is null && player.Settings.AppliedPresetActionId is null
                 || TimedActionDurationRules.Calculate(player, action, definition, gameData, assets, deltas,
-                    candidateLoadout?.Equipment, candidateAutoUse) > 0))
+                    candidateLoadout?.Equipment, candidateAutoUse, candidateTechniqueTraits) > 0))
             CommitLoadoutHandoff(player, action, candidate, gameData, at, ref events);
         player.EnsureActionReport(action.Id, definition.Id, definition.Name, at);
         action.Status = ActionQueueStatus.Running;
@@ -216,27 +224,60 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         };
 
     /// <summary>
-    /// 自动移动准入修正：开轮地点不符或与指定开始地点不同时，按入队锚点节点插队一条 world.travel 至队首，
-    /// 抵达锚点后原行动按挂起恢复语义续跑。仅在 AutoTravelEnabled 开启、锚点在允许节点集内、
-    /// 隐藏节点满足神识感知且世界图可达时生效；否则返回 false。
+    /// 供在线调度器无副作用判定：当前非停泊队首行动是否处于需要立即唤醒准入以触发自动赶路或地点阻断的状态。
+    /// 覆盖两类场景：
+    /// 1. 行动在当前位置不可执行，需立即唤醒一拍执行自动赶路插队或转入 Blocked；
+    /// 2. 行动虽可在当前节点执行，但已开启自动移动、设置了异地 AnchorNodeId、处于可迁地窗口（如计时行动尚未开读条、讨伐回落搜寻相位），且目标锚点满足自动赶路规划条件。
     /// </summary>
-    private static bool TryEnqueueAutoTravel(IPlayerResourceContext player, IPlayerActionState action,
-        ActionDefinition definition, GameDataCatalog? gameData, DateTimeOffset at,
-        ref SimulationEventTail? events, bool availableHere)
+    internal static bool NeedsImmediateLocationAdmission(
+        IPlayerResourceContext player,
+        IPlayerActionState action,
+        ActionDefinition definition,
+        GameDataCatalog gameData)
     {
-        var anchor = action.Intent.AnchorNodeId;
+        if (definition.ExecutionKind == ActionExecutionKind.Travel)
+            return false;
+        var availableHere = (definition.AllowedNodeIds is null || definition.AllowedNodeIds.Count == 0
+                || (player.World.EdgeId is null && definition.AllowedNodeIds.Contains(player.World.NodeId)))
+            && (definition.ExcludedNodeIds is not { Count: > 0 } excludedNodes
+                || player.World.EdgeId is not null
+                || !excludedNodes.Contains(player.World.NodeId));
+        if (!availableHere)
+            return true;
+        var specifiedAnchor = action.Intent.AnchorNodeId;
+        if (!player.Settings.AutoTravelEnabled
+            || string.IsNullOrWhiteSpace(specifiedAnchor)
+            || (player.World.EdgeId is null && string.Equals(player.World.NodeId, specifiedAnchor, StringComparison.Ordinal))
+            || !IsReadyForRelocation(action, definition))
+            return false;
+        return TryPlanAutoTravel(player, action, definition, gameData, out _, out _, out _);
+    }
+
+    private static bool TryPlanAutoTravel(
+        IPlayerResourceContext player,
+        IPlayerActionState action,
+        ActionDefinition definition,
+        GameDataCatalog? gameData,
+        out string anchor,
+        out WorldNode anchorNode,
+        out TravelPlan plan)
+    {
+        anchor = action.Intent.AnchorNodeId ?? string.Empty;
+        anchorNode = null!;
+        plan = null!;
         var travelId = new ActionId("world.travel");
         // 锚点准入口径与开轮门禁同构：白名单须在列；黑名单须不含锚点（未配约束时全图可执行）。
         var anchorUnavailable = definition.AllowedNodeIds is { Count: > 0 } allowedNodes
-            ? anchor is null || !allowedNodes.Contains(anchor)
-            : definition.ExcludedNodeIds is { } excludedNodes && anchor is not null && excludedNodes.Contains(anchor);
+            ? string.IsNullOrWhiteSpace(anchor) || !allowedNodes.Contains(anchor)
+            : definition.ExcludedNodeIds is { } excludedNodes && !string.IsNullOrWhiteSpace(anchor) && excludedNodes.Contains(anchor);
         if (!player.Settings.AutoTravelEnabled
             || gameData?.WorldGraph is not { } worldGraph
             || string.IsNullOrWhiteSpace(anchor)
             || anchorUnavailable
-            || !worldGraph.TryGetNode(anchor, out var anchorNode)
+            || !worldGraph.TryGetNode(anchor, out var resolvedNode)
             || !gameData.Actions.Contains(travelId))
             return false;
+        anchorNode = resolvedNode;
         if (anchorNode.Hidden && anchorNode.RequiredConsciousness > 0)
         {
             var levels = player.Loadout.CoreAttributes.Levels(gameData.RealmProgression);
@@ -244,7 +285,6 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 && !string.Equals(player.World.NodeId, anchor, StringComparison.Ordinal))
                 return false;
         }
-        TravelPlan plan;
         try
         {
             var travelSpeed = WorldTravelRules.SpeedMultiplier(player.Progression.RealmLevel);
@@ -255,15 +295,28 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         {
             return false;
         }
-        if (plan.Segments.Count == 0 && plan.TotalTravelSeconds <= 0)
+        return plan.Segments.Count > 0 || plan.TotalTravelSeconds > 0;
+    }
+
+    /// <summary>
+    /// 自动移动准入修正：开轮地点不符或与指定开始地点不同时，按入队锚点节点插队一条 world.travel 至队首，
+    /// 抵达锚点后原行动按挂起恢复语义续跑。仅在 AutoTravelEnabled 开启、锚点在允许节点集内、
+    /// 隐藏节点满足神识感知且世界图可达时生效；否则返回 false。
+    /// </summary>
+    private static bool TryEnqueueAutoTravel(IPlayerResourceContext player, IPlayerActionState action,
+        ActionDefinition definition, GameDataCatalog? gameData, DateTimeOffset at,
+        ref SimulationEventTail? events, bool availableHere)
+    {
+        if (!TryPlanAutoTravel(player, action, definition, gameData, out var anchor, out var anchorNode, out var plan))
             return false;
+        var travelId = new ActionId("world.travel");
         // 模拟内新实例须在节点与主服重演一致；用独立用途前缀，不消费随机流。
         var idInput = FormattableString.Invariant($"auto-travel:{action.Id:D}:{at.UtcTicks}:{anchor}");
         var idHash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(idInput));
         var instanceId = new Guid(idHash.AsSpan(0, 16));
         // 与 world.travel 命令共用插队通道；模拟内不额外推版本，仅标脏 ActionQueue。
         player.EnqueuePriority(new ActionIntent(travelId, 1, anchor), at,
-            gameData.Actions,
+            gameData!.Actions,
             new TravelActionState(anchor, plan.TotalTravelSeconds, plan.EdgeIds, plan.Segments),
             incrementVersion: false, actionInstanceId: instanceId);
         events ??= new();

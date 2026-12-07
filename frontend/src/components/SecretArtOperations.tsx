@@ -7,7 +7,8 @@ import {
   CONVERT_ACTION_ID,
   CONVERT_BASE_DURATION,
   DISASSEMBLE_ACTION_ID,
-  DISASSEMBLE_BASE_DURATION,
+  disassembleDurationSeconds,
+  disassembleSuccessRate,
   LIQUEFY_ACTION_ID,
   liquefyDurationSeconds,
   liquefySuccessRate,
@@ -38,9 +39,15 @@ import { UnitNumber } from './UnitNumber'
 export type SecretArtOperation = 'liquefy' | 'disassemble' | 'convert'
 
 /**
- * 展开装备锻造配方并汇总为基础物品原材料，按每种材料 70% 向下取整（同构于服务端 SecretArtRules.ComputeDisassemblyReturns）。
+ * 计算目标装备或可分解材料的单次分解产出（同构于服务端 SecretArtRules.ComputeDisassemblyReturns）：
+ * 1) 存在锻造配方的装备：递归展开为基础原材料后按每种 70% 向下取整；
+ * 2) 声明 disassembleOutputs 的材料：按配表声明直接返回对应产物数量。
  */
-export function computeDisassemblyReturns(equipmentId: string, actions: readonly ActionDefinition[]): Array<{ itemId: string; amount: number }> {
+export function computeDisassemblyReturns(
+  targetItemId: string,
+  actions: readonly ActionDefinition[],
+  items?: readonly ItemDefinition[],
+): Array<{ itemId: string; amount: number }> {
   const maxDepth = 4
   function collect(id: string, depth: number): Map<string, number> | null {
     if (depth > maxDepth) return null
@@ -70,16 +77,30 @@ export function computeDisassemblyReturns(equipmentId: string, actions: readonly
     return map
   }
 
-  const baseMats = collect(equipmentId, 0)
-  if (!baseMats) return []
-  const result: Array<{ itemId: string; amount: number }> = []
-  for (const [matId, amt] of baseMats) {
-    const floored = Math.floor(amt * 0.70)
-    if (floored > 0) {
-      result.push({ itemId: matId, amount: floored })
+  const baseMats = collect(targetItemId, 0)
+  if (baseMats) {
+    const result: Array<{ itemId: string; amount: number }> = []
+    for (const [matId, amt] of baseMats) {
+      const floored = Math.floor(amt * 0.70)
+      if (floored > 0) {
+        result.push({ itemId: matId, amount: floored })
+      }
     }
+    return result
   }
-  return result
+
+  const itemDef = items ? findItemInCatalog(items, targetItemId) : undefined
+  if (itemDef?.disassembleOutputs) {
+    const result: Array<{ itemId: string; amount: number }> = []
+    for (const [outId, amt] of Object.entries(itemDef.disassembleOutputs)) {
+      if (typeof amt === 'number' && Number.isFinite(amt) && amt > 0) {
+        result.push({ itemId: outId, amount: amt })
+      }
+    }
+    return result
+  }
+
+  return []
 }
 
 /**
@@ -113,8 +134,8 @@ export function collectSecretArtCandidates(
       const unitPrice = resolveInventoryItemUnitPrice(inv.itemId, inv.variant, items, equipment)
       if (unitPrice <= 0) continue
     } else if (operation === 'disassemble') {
-      if (!eqDef) continue
-      const returns = computeDisassemblyReturns(inv.itemId, actions)
+      if (!eqDef && inv.variant) continue
+      const returns = computeDisassemblyReturns(inv.itemId, actions, items)
       if (returns.length === 0) continue
     } else {
       if (!inv.itemId.startsWith('item.fragment.') || inv.variant) continue
@@ -203,13 +224,13 @@ export const SecretArtOperations = memo(function SecretArtOperations({
     return null
   }, [candidates, selectedKey])
 
-  // 感悟经验与化灵耗时/成功率按目标物品自身显式 level 结算（与服务端 ResolveItemLevel 同口径，缺省 1，强化 +N 不计入）
+  // 感悟经验与化灵/分解耗时及成功率按目标物品自身显式 level 结算（与服务端 ResolveItemLevel 同口径，缺省 1，强化 +N 不计入）
   const itemLevel = resolveCatalogItemLevel(selected?.equipmentDefinition, selected?.definition)
 
   const baseDuration = operation === 'liquefy'
     ? liquefyDurationSeconds(itemLevel)
     : operation === 'disassemble'
-      ? DISASSEMBLE_BASE_DURATION
+      ? disassembleDurationSeconds(itemLevel)
       : CONVERT_BASE_DURATION
 
   // 秘法技艺等级与加速（统称秘法速度，与增强曲线同源立方公式）
@@ -243,8 +264,8 @@ export const SecretArtOperations = memo(function SecretArtOperations({
 
   const disassemblyReturns = useMemo(() => {
     if (!selected || operation !== 'disassemble') return []
-    return computeDisassemblyReturns(selected.itemId, actions)
-  }, [actions, operation, selected])
+    return computeDisassemblyReturns(selected.itemId, actions, items)
+  }, [actions, items, operation, selected])
 
   const tomeId = useMemo(() => {
     if (!selected || operation !== 'convert') return null
@@ -256,8 +277,9 @@ export const SecretArtOperations = memo(function SecretArtOperations({
     return Math.round(resolveInventoryItemUnitPrice(selected.itemId, selected.variant, items, equipment) * 2)
   }, [equipment, items, operation, selected])
 
-  // 化灵成功率：秘法技艺等级低于物品等级时每低 1 级 −5%，下限 20%
+  // 化灵与分解成功率：秘法技艺等级低于物品等级时每低 1 级 −5%，下限 20%
   const liquefyChance = operation === 'liquefy' ? liquefySuccessRate(itemLevel, techniqueLevel) : 1
+  const disassembleChance = operation === 'disassemble' ? disassembleSuccessRate(itemLevel, techniqueLevel) : 1
 
   const yields = useMemo(
     () => calculateSecretArtYields(itemLevel, baseDuration),
@@ -412,10 +434,25 @@ export const SecretArtOperations = memo(function SecretArtOperations({
                 )}
                 {operation === 'disassemble' && (
                   disassemblyReturns.length > 0 ? (
-                    <div className="secret-art-returns-list">
-                      {disassemblyReturns.map(mat => (
-                        <ItemReference key={mat.itemId} amount={mat.amount} itemId={mat.itemId} />
-                      ))}
+                    <div className="secret-art-convert-yields">
+                      <div className="convert-yield-row">
+                        <div className="secret-art-returns-list">
+                          {disassemblyReturns.map(mat => (
+                            <ItemReference key={mat.itemId} amount={mat.amount} itemId={mat.itemId} />
+                          ))}
+                        </div>
+                        <span className="yield-chance-tag">
+                          {formatNumber(disassembleChance * 100, { showDecimals: false })}%
+                        </span>
+                      </div>
+                      {disassembleChance < 1 && (
+                        <div className="convert-yield-row">
+                          <span className="setting-desc">{t('app.secretArt.disassembleFailNote')}</span>
+                          <span className="yield-chance-tag yield-chance-tag--rare">
+                            {formatNumber((1 - disassembleChance) * 100, { showDecimals: false })}%
+                          </span>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <span className="setting-desc">{t('app.secretArt.noReturns')}</span>

@@ -164,6 +164,116 @@ public sealed class MingshiCommandTests
         Assert.Equal(2d, ledger.GetBalance(MingshiRules.ItemId), 6);
     }
 
+    [Fact]
+    public async Task MingshiUse_RefreshesDirtyWallet_RollsBackUncommittedSimOnFailure_AndCommitsPreSimBeforeTeleport()
+    {
+        var playerId = Guid.NewGuid();
+        var clock = TestSimulationClock.Fixed(Epoch);
+        // 初始命石为 0：装载后模拟坊市成交外部入账 2 块命石并标记钱包待重读
+        var ledger = new InMemoryAssetStore(playerId);
+        var anchorNode = Catalog.WorldGraph.GetNode("node.yunxi-village");
+        var gatherNode = Catalog.WorldGraph.GetNode("node.herb-valley");
+        var gatherAction = Catalog.Actions.All.First(a =>
+            a.ExecutionKind == ActionExecutionKind.Timed
+            && a.AllowedNodeIds is not null
+            && a.AllowedNodeIds.Contains(gatherNode.Id));
+
+        await using var runtime = EcsRuntimeFactory.Create(
+            new FakeRepository(playerId, aggregate =>
+            {
+                aggregate.SetTeleportAnchor(0, anchorNode.Id, Epoch);
+                aggregate.TravelTo(gatherNode.Id, gatherNode.X, gatherNode.Y);
+            }),
+            ledger,
+            ledger,
+            Catalog,
+            clock,
+            Epoch);
+
+        await runtime.LoadAsync(playerId);
+
+        // 0 块命石时无副作用预检直接拒绝
+        var zeroStone = await ExecuteMingshiAsync(runtime, playerId, "teleport", slotIndex: 0);
+        Assert.False(zeroStone.Success);
+        Assert.Equal("INSUFFICIENT_RESOURCE", zeroStone.Code);
+
+        // 外部账本入账 2 块命石并通知钱包失效
+        ledger.CreditExternal(MingshiRules.ItemId, 2d);
+        runtime.NotifyMarketWalletCredited(playerId);
+
+        // 在百草谷入队采集行动，推进时钟但不提前 AdvanceAllAsync，制造命令内前置模拟产出
+        var enqReq = Guid.NewGuid();
+        var enqRes = await runtime.ExecuteAsync(playerId, "action.enqueue",
+            JsonSerializer.SerializeToElement(new { requestId = enqReq.ToString("D"), actionId = gatherAction.Id.Value, repeatCount = -1 }),
+            0, enqReq);
+        Assert.True(enqRes.Success, enqRes.Message);
+
+        var simStepSeconds = Math.Max(6d, gatherAction.DurationSeconds + 1d);
+        clock.Advance(TimeSpan.FromSeconds(simStepSeconds));
+
+        // 1) 故意调用未刻印的空槽（先临时清空锚点或先把角色设在已冷却状态）：
+        //    这里测试刻印含 \0 备注（旅途中失败回滚）与冷却失败回滚：
+        //    先让一次失败的空锚点/原地传送验证前置模拟未提交产出被完整回滚！
+        //    为此另建一名在云溪村挂机打坐的玩家执行 ALREADY_AT_TARGET 失败早退：
+        {
+            var pRollback = Guid.NewGuid();
+            var rollbackClock = TestSimulationClock.Fixed(Epoch);
+            var rollbackLedger = new InMemoryAssetStore(pRollback, (MingshiRules.ItemId, 1d));
+            await using var rollbackRuntime = EcsRuntimeFactory.Create(
+                new FakeRepository(pRollback, agg =>
+                {
+                    agg.SetTeleportAnchor(0, anchorNode.Id, Epoch);
+                    agg.TravelTo(anchorNode.Id, anchorNode.X, anchorNode.Y);
+                }),
+                rollbackLedger,
+                rollbackLedger,
+                Catalog,
+                rollbackClock,
+                Epoch);
+            await rollbackRuntime.LoadAsync(pRollback);
+            var cultReq = Guid.NewGuid();
+            var cultEnq = await rollbackRuntime.ExecuteAsync(pRollback, "action.enqueue",
+                JsonSerializer.SerializeToElement(new { requestId = cultReq.ToString("D"), actionId = "cultivation.draw-qi", repeatCount = -1 }),
+                0, cultReq);
+            Assert.True(cultEnq.Success);
+            var expBefore = cultEnq.Snapshot.State.Progression.Experience;
+
+            // 推进 15 秒触发前置模拟产出修为，随后命中 ALREADY_AT_TARGET 失败早退
+            rollbackClock.Advance(TimeSpan.FromSeconds(15));
+            var failedTeleport = await ExecuteMingshiAsync(rollbackRuntime, pRollback, "teleport", slotIndex: 0);
+            Assert.False(failedTeleport.Success);
+            Assert.Equal("ALREADY_AT_TARGET", failedTeleport.Code);
+            // 回滚后快照时间与修为必须保持命令执行前的已提交基线，不得泄露未落盘模拟状态
+            var loadedAfterFail = rollbackRuntime.TryGetLoaded(pRollback)!;
+            Assert.Equal(Epoch, loadedAfterFail.LastSimulatedAt);
+            Assert.Equal(expBefore, loadedAfterFail.State.Progression.Experience, 6);
+            Assert.Equal(1d, rollbackLedger.GetBalance(MingshiRules.ItemId), 6);
+        }
+
+        // 2) 回到脏钱包 + 前置模拟采集产出的合法传送：
+        //    必须自动重读到 2 块命石、先落盘前置采集产出，再单事务扣减 1 块命石并传送回云溪村
+        var teleportOk = await ExecuteMingshiAsync(runtime, playerId, "teleport", slotIndex: 0);
+        Assert.True(teleportOk.Success, $"{teleportOk.Code}: {teleportOk.Message}");
+        Assert.Equal(anchorNode.Id, teleportOk.Snapshot.State.World.NodeId);
+        Assert.Equal(1d, ledger.GetBalance(MingshiRules.ItemId), 6);
+        Assert.True(teleportOk.Snapshot.State.Actions[0].CompletedRepeats >= 1, "前置模拟完成的采集轮次应在传送前正常落盘保留");
+
+        // 3) 在云溪村携带含 \0 与控制字符的 label 重新刻印：清洗干净且不耗命石
+        var inscribeLabelReq = Guid.NewGuid();
+        var inscribeLabelRes = await runtime.ExecuteAsync(playerId, "item.use",
+            JsonSerializer.SerializeToElement(new
+            {
+                requestId = inscribeLabelReq.ToString("D"),
+                itemId = MingshiRules.ItemId,
+                mode = "inscribe",
+                slotIndex = 0,
+                label = "云溪\0本阵\u0007"
+            }), 0, inscribeLabelReq);
+        Assert.True(inscribeLabelRes.Success, inscribeLabelRes.Message);
+        Assert.Equal("云溪本阵", Assert.Single(inscribeLabelRes.Snapshot.State.World.TeleportAnchors!).Label);
+        Assert.Equal(1d, ledger.GetBalance(MingshiRules.ItemId), 6);
+    }
+
     private static ValueTask<PlayerCommandResult> ExecuteMingshiAsync(
         EcsPlayerRuntimeAdapter runtime,
         Guid playerId,
@@ -225,6 +335,9 @@ public sealed class MingshiCommandTests
         }
 
         public double GetBalance(string assetId) => _balances.GetValueOrDefault(assetId, 0d);
+
+        public void CreditExternal(string assetId, double delta)
+            => _balances[assetId] = _balances.GetValueOrDefault(assetId, 0d) + delta;
 
         public ValueTask<IReadOnlyList<AssetBalanceRecord>> LoadBalancesAsync(Guid playerId, CancellationToken cancellationToken = default)
         {

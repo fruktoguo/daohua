@@ -1283,6 +1283,8 @@ export interface ItemDefinition {
   sellPrice: number
   /** 是否允许市场挂单交易 */
   isTradable: boolean
+  /** 可分解材料在「秘法 · 分解」中成功时的直接产出（itemId → 数量） */
+  disassembleOutputs?: Record<string, number> | null
   /** 可挂载自动使用槽位的物品栏域集合（自动消耗品准入声明） */
   usableBars: AutoUseBarType[]
   /** 使用冷却秒数 */

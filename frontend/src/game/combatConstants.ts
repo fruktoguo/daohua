@@ -738,8 +738,23 @@ export function liquefySuccessRate(itemLevel: number, techniqueLevel: number): n
   const deficit = Math.max(0, Math.floor(itemLevel) - Math.floor(Math.max(0, techniqueLevel)))
   return Math.max(LIQUEFY_MIN_SUCCESS_RATE, Math.min(1, 1 - LIQUEFY_SUCCESS_PENALTY_PER_LEVEL * deficit))
 }
-/** 装备分解基础单次耗时 (秒) */
-export const DISASSEMBLE_BASE_DURATION = 6
+/** 物品分解基础单次耗时基数 (秒)：与化灵同构，实际 = 基数 + 每级耗时 × (物品等级−1) */
+export const DISASSEMBLE_BASE_DURATION = 5
+/** 分解目标物品等级每提升 1 级的额外耗时 (秒) */
+export const DISASSEMBLE_DURATION_PER_LEVEL = 0.3
+/** 秘法技艺等级每低于物品等级 1 级的分解成功率衰减点数 */
+export const DISASSEMBLE_SUCCESS_PENALTY_PER_LEVEL = 0.05
+/** 分解成功率下限 */
+export const DISASSEMBLE_MIN_SUCCESS_RATE = 0.2
+/** 分解单轮基础耗时（与服务端 SecretArtRules.DisassembleDurationSeconds 镜像）：物品等级取配表显式 level（不含强化 +N） */
+export function disassembleDurationSeconds(itemLevel: number): number {
+  return DISASSEMBLE_BASE_DURATION + DISASSEMBLE_DURATION_PER_LEVEL * Math.max(0, Math.floor(itemLevel) - 1)
+}
+/** 分解成功率（与服务端 SecretArtRules.DisassembleSuccessChance 镜像）：秘法等级 ≥ 物品等级恒 100%，每低 1 级 −5%，下限 20% */
+export function disassembleSuccessRate(itemLevel: number, techniqueLevel: number): number {
+  const deficit = Math.max(0, Math.floor(itemLevel) - Math.floor(Math.max(0, techniqueLevel)))
+  return Math.max(DISASSEMBLE_MIN_SUCCESS_RATE, Math.min(1, 1 - DISASSEMBLE_SUCCESS_PENALTY_PER_LEVEL * deficit))
+}
 /** 残卷转化基础单次耗时 (秒) */
 export const CONVERT_BASE_DURATION = 8
 /** 判断是否为秘法体系行动 */
@@ -786,9 +801,9 @@ export function enhanceSuccessRate(targetLevel: number, techniqueLevel: number, 
   return Math.max(0, Math.min(maxRate, rate + bonus))
 }
 
-/** 单轮灵石消耗 = t × 10 */
-export function enhanceSpiritStoneCost(targetLevel: number): number {
-  return Math.max(1, Math.floor(targetLevel)) * 10
+/** 单轮灵石消耗 = t × 10（携带万机之神的赐福时翻倍） */
+export function enhanceSpiritStoneCost(targetLevel: number, multiplier = 1): number {
+  return Math.max(1, Math.floor(targetLevel)) * 10 * Math.max(0, multiplier)
 }
 
 /** 单轮强化基础耗时（秒）= 5 + t；技艺经验入账同此值 */
@@ -1537,6 +1552,226 @@ const TRAIT_DEFINITION_INPUTS: Readonly<Record<string, TraitDefInput>> = {
       evasionPostRatio: 1,
     },
   },
+  // ==================== 技艺特质（主标签：technique） ====================
+  'trait.xunhuo': {
+    id: 'trait.xunhuo', name: '循火', quality: 1, cost: 2,
+    flavor: '文武火候了然于胸',
+    mechanics: scale => `炼丹速度提升 ${fmtTraitNumber(10 * scale)}%`,
+  },
+  'trait.tingchui': {
+    id: 'trait.tingchui', name: '听锤', quality: 1, cost: 2,
+    flavor: '闻铁辨音落锤不虚',
+    mechanics: scale => `炼器速度提升 ${fmtTraitNumber(10 * scale)}%`,
+  },
+  'trait.wenhao': {
+    id: 'trait.wenhao', name: '稳毫', quality: 1, cost: 2,
+    flavor: '悬腕落墨一气呵成',
+    mechanics: scale => `符箓速度提升 ${fmtTraitNumber(10 * scale)}%`,
+  },
+  'trait.bianzhen': {
+    id: 'trait.bianzhen', name: '辨阵', quality: 1, cost: 2,
+    flavor: '眼观八门阵纹自明',
+    mechanics: scale => `阵法速度提升 ${fmtTraitNumber(10 * scale)}%`,
+  },
+  'trait.shicao': {
+    id: 'trait.shicao', name: '识草', quality: 1, cost: 2,
+    flavor: '穿林识药顺手采撷',
+    mechanics: scale => `采集速度提升 ${fmtTraitNumber(10 * scale)}%`,
+  },
+  'trait.xunkuang': {
+    id: 'trait.xunkuang', name: '寻矿', quality: 1, cost: 2,
+    flavor: '寻脉辨石下镐有神',
+    mechanics: scale => `挖掘速度提升 ${fmtTraitNumber(10 * scale)}%`,
+  },
+  'trait.wencui': {
+    id: 'trait.wencui', name: '稳淬', quality: 1, cost: 2,
+    flavor: '真火稳淬凝而不散',
+    mechanics: scale => `秘法速度提升 ${fmtTraitNumber(10 * scale)}%`,
+  },
+  'trait.luhuochunshu': {
+    id: 'trait.luhuochunshu', name: '炉火纯熟', quality: 2, cost: 5,
+    flavor: '丹炉器鼎一脉相通',
+    mechanics: scale => `炼丹与炼器速度提升 ${fmtTraitNumber(27.5 * scale)}%`,
+  },
+  'trait.fuzhentongxiu': {
+    id: 'trait.fuzhentongxiu', name: '符阵同修', quality: 2, cost: 5,
+    flavor: '符纹阵眼互参互融',
+    mechanics: scale => `符箓与阵法速度提升 ${fmtTraitNumber(27.5 * scale)}%`,
+  },
+  'trait.shanyeshulu': {
+    id: 'trait.shanyeshulu', name: '山野熟路', quality: 2, cost: 5,
+    flavor: '踏遍青山采掘如风',
+    mechanics: scale => `采集与挖掘速度提升 ${fmtTraitNumber(27.5 * scale)}%`,
+  },
+  'trait.baigongxianshu': {
+    id: 'trait.baigongxianshu', name: '百工娴熟', quality: 3, cost: 10,
+    flavor: '百工巧艺熟极生巧',
+    mechanics: scale => `炼丹、炼器、符箓与阵法制造速度提升 ${fmtTraitNumber(65 * scale)}%`,
+  },
+  'trait.wenguzhixin': {
+    id: 'trait.wenguzhixin', name: '温故知新', quality: 3, cost: 10,
+    flavor: '温习旧艺每有新得',
+    mechanics: scale => `七项技艺经验与伴生底蕴获取提升 ${fmtTraitNumber(40 * scale)}%（不增加六维经验）`,
+  },
+  'trait.baiyitongming': {
+    id: 'trait.baiyitongming', name: '百艺通明', quality: 4, cost: 15,
+    flavor: '触类旁通万艺皆明',
+    mechanics: scale => `全部七项技艺速度提升 ${fmtTraitNumber(105 * scale)}%`,
+  },
+  'trait.manggongchuxihuo': {
+    id: 'trait.manggongchuxihuo', name: '慢工出细活', quality: 4, cost: 12,
+    flavor: '慢火细琢方成上品',
+    mechanics: scale => `炼丹、炼器、符箓与阵法制造（不含消耗底蕴配方）最终耗时变为 3 倍（锁定），期望成品数量提升 ${fmtTraitNumber(20 * scale)}%（整数必得、小数为额外产出 1 件的概率）；与「流水线」互斥`,
+  },
+  'trait.liushuixian': {
+    id: 'trait.liushuixian', name: '流水线', quality: 5, cost: 16,
+    flavor: '分工疾造日成千器',
+    mechanics: scale => `炼丹、炼器、符箓与阵法制造速度提升 ${fmtTraitNumber(200 * scale)}%，但制造不再获得任何感悟（技艺经验、伴生底蕴、六维经验与修为归零，锁定）；与「慢工出细活」互斥`,
+  },
+  'trait.wanjizhishendecifu': {
+    id: 'trait.wanjizhishendecifu', name: '万机之神的赐福', quality: 6, cost: 20,
+    flavor: '机枢垂恩，巧夺天工',
+    mechanics: scale => `装备强化灵石消耗翻倍（锁定）；有保护强化失败时有 10% 概率（锁定）消耗 3 倍保护材料保留等级不掉级（余量不足则回退普通保护）；强化成功时有 ${fmtTraitNumber(1 * scale)}% 概率改为直接提升 2 级（受 +20 上限截断）`,
+  },
+}
+
+/** 技艺特质关键 ID 常量（与服务端 CombatTraitRules 严格一致） */
+export const TRAIT_PIPELINE_ID = 'trait.liushuixian'
+export const TRAIT_SLOW_CRAFT_ID = 'trait.manggongchuxihuo'
+export const TRAIT_MACHINE_GOD_BLESSING_ID = 'trait.wanjizhishendecifu'
+export const TRAIT_WENGUZHIXIN_ID = 'trait.wenguzhixin'
+
+const CRAFTING_TECHNIQUE_SET = new Set<string>(['alchemy', 'forging', 'talisman', 'formation'])
+
+/** 判断两项特质是否装配互斥（流水线与慢工出细活互斥）。 */
+export function areTraitsMutuallyExclusive(firstId: string, secondId: string): boolean {
+  return (firstId === TRAIT_PIPELINE_ID && secondId === TRAIT_SLOW_CRAFT_ID)
+    || (firstId === TRAIT_SLOW_CRAFT_ID && secondId === TRAIT_PIPELINE_ID)
+}
+
+/** 在已装配特质列表中查找与候选特质互斥的首项 ID；无冲突返回 null。 */
+export function findMutuallyExclusiveTrait(equippedIds: readonly string[], candidateId: string): string | null {
+  for (const id of equippedIds) {
+    if (areTraitsMutuallyExclusive(id, candidateId)) return id
+  }
+  return null
+}
+
+/** 提取角色当前已装配特质的等级映射（仅关注已装配项）。 */
+export function resolveEquippedTraitLevels(
+  traitIds: readonly string[] | null | undefined,
+  unlockedTraits: readonly { id: string; level: number }[] | null | undefined,
+): ReadonlyMap<string, number> {
+  const map = new Map<string, number>()
+  if (!traitIds || traitIds.length === 0) return map
+  const levelLookup = new Map<string, number>()
+  for (const entry of unlockedTraits ?? []) {
+    levelLookup.set(entry.id, Math.max(1, Math.floor(entry.level)))
+  }
+  for (const id of traitIds) {
+    map.set(id, levelLookup.get(id) ?? 1)
+  }
+  return map
+}
+
+function traitGrowthScale(level: number): number {
+  return 1 + 0.05 * (Math.max(1, Math.floor(level)) - 1)
+}
+
+/** 解析已装配技艺特质对指定技艺的速度池加成明细与总和（与服务端 CombatTraitRules.ResolveTechniqueSpeedRatio 同口径）。 */
+export function resolveTechniqueTraitSpeedBonuses(
+  equippedTraitLevels: ReadonlyMap<string, number>,
+  techniqueId: string | null | undefined,
+): { totalRatio: number; entries: Array<{ traitId: string; name: string; ratio: number }> } {
+  if (!techniqueId || !(TECHNIQUE_IDS as readonly string[]).includes(techniqueId) || equippedTraitLevels.size === 0) {
+    return { totalRatio: 0, entries: [] }
+  }
+  const isCrafting = CRAFTING_TECHNIQUE_SET.has(techniqueId)
+  const entries: Array<{ traitId: string; name: string; ratio: number }> = []
+  let totalRatio = 0
+  for (const [id, level] of equippedTraitLevels.entries()) {
+    let baseRatio = 0
+    switch (id) {
+      case 'trait.xunhuo': if (techniqueId === 'alchemy') baseRatio = 0.10; break
+      case 'trait.tingchui': if (techniqueId === 'forging') baseRatio = 0.10; break
+      case 'trait.wenhao': if (techniqueId === 'talisman') baseRatio = 0.10; break
+      case 'trait.bianzhen': if (techniqueId === 'formation') baseRatio = 0.10; break
+      case 'trait.shicao': if (techniqueId === 'gathering') baseRatio = 0.10; break
+      case 'trait.xunkuang': if (techniqueId === 'mining') baseRatio = 0.10; break
+      case 'trait.wencui': if (techniqueId === 'enhancement') baseRatio = 0.10; break
+      case 'trait.luhuochunshu': if (techniqueId === 'alchemy' || techniqueId === 'forging') baseRatio = 0.275; break
+      case 'trait.fuzhentongxiu': if (techniqueId === 'talisman' || techniqueId === 'formation') baseRatio = 0.275; break
+      case 'trait.shanyeshulu': if (techniqueId === 'gathering' || techniqueId === 'mining') baseRatio = 0.275; break
+      case 'trait.baigongxianshu': if (isCrafting) baseRatio = 0.65; break
+      case 'trait.baiyitongming': baseRatio = 1.05; break
+      case TRAIT_PIPELINE_ID: if (isCrafting) baseRatio = 2.00; break
+      default: break
+    }
+    if (baseRatio > 0) {
+      const ratio = baseRatio * traitGrowthScale(level)
+      totalRatio += ratio
+      entries.push({ traitId: id, name: TRAIT_DEFINITION_INPUTS[id]?.name ?? id, ratio })
+    }
+  }
+  return { totalRatio, entries }
+}
+
+/** 判断「慢工出细活」是否对当前技艺配方生效（仅四制造且非底蕴配方）。 */
+export function isSlowCraftTraitEffective(
+  equippedTraitLevels: ReadonlyMap<string, number>,
+  techniqueId: string | null | undefined,
+  foundationCostRatio = 0,
+): boolean {
+  return Boolean(techniqueId && CRAFTING_TECHNIQUE_SET.has(techniqueId)
+    && foundationCostRatio <= 0
+    && equippedTraitLevels.has(TRAIT_SLOW_CRAFT_ID))
+}
+
+/** 解析「慢工出细活」额外产出比率（Lv.1 +20%，每级 +5%）；未生效或底蕴配方返回 0。 */
+export function resolveSlowCraftExtraOutputRatio(
+  equippedTraitLevels: ReadonlyMap<string, number>,
+  techniqueId: string | null | undefined,
+  foundationCostRatio = 0,
+): number {
+  if (!isSlowCraftTraitEffective(equippedTraitLevels, techniqueId, foundationCostRatio)) return 0
+  return 0.20 * traitGrowthScale(equippedTraitLevels.get(TRAIT_SLOW_CRAFT_ID) ?? 1)
+}
+
+/** 判断「流水线」是否压制当前制造行动整栏感悟（四制造生效）。 */
+export function isCraftingInsightSuppressedByTraits(
+  equippedTraitLevels: ReadonlyMap<string, number>,
+  techniqueId: string | null | undefined,
+): boolean {
+  return Boolean(techniqueId && CRAFTING_TECHNIQUE_SET.has(techniqueId) && equippedTraitLevels.has(TRAIT_PIPELINE_ID))
+}
+
+/** 解析「温故知新」技艺经验与伴生底蕴加成比率（Lv.1 +40%，每级 +5%）。 */
+export function resolveTechniqueExpBonusRatioByTraits(
+  equippedTraitLevels: ReadonlyMap<string, number>,
+  techniqueId: string | null | undefined,
+): number {
+  if (!techniqueId || !(TECHNIQUE_IDS as readonly string[]).includes(techniqueId)) return 0
+  const level = equippedTraitLevels.get(TRAIT_WENGUZHIXIN_ID)
+  return level !== undefined ? 0.40 * traitGrowthScale(level) : 0
+}
+
+/** 解析「万机之神的赐福」在装备强化工作台的预览参数。 */
+export function resolveEnhancementBlessingPreview(equippedTraitLevels: ReadonlyMap<string, number>): {
+  active: boolean
+  spiritStoneMultiplier: number
+  protectNoDropRate: number
+  doubleUpgradeRate: number
+} {
+  const level = equippedTraitLevels.get(TRAIT_MACHINE_GOD_BLESSING_ID)
+  if (level === undefined) {
+    return { active: false, spiritStoneMultiplier: 1, protectNoDropRate: 0, doubleUpgradeRate: 0 }
+  }
+  return {
+    active: true,
+    spiritStoneMultiplier: 2,
+    protectNoDropRate: 0.10,
+    doubleUpgradeRate: 0.01 * traitGrowthScale(level),
+  }
 }
 
 /**

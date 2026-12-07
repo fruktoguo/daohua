@@ -14,6 +14,8 @@ import {
   SPIRIT_STONE_ITEM_ID,
   calculateRealmProgress,
   enhanceSpiritStoneCost,
+  resolveEnhancementBlessingPreview,
+  resolveEquippedTraitLevels,
   serverExpToNextCap,
 } from './combatConstants'
 import {
@@ -34,6 +36,8 @@ export interface QueueEstimateStats {
   experience?: number
   realmLevel?: number
   expToNextLinggen?: number
+  traitIds?: readonly string[]
+  unlockedTraits?: readonly { id: string; level: number }[]
 }
 
 /** 顶部当前行动栏的次数与耗时估算输入 */
@@ -157,10 +161,12 @@ function resolveResourceBound({
   const equipmentMap = getEquipmentMap(eqCatalog)
   const resolvedOccupied = getOccupiedEquipmentCounts(combatEquipment, queueEntries)
 
-  // 装备强化：按当前目标等级对应的单轮灵石（及触发保护时的保护材料）估算最大可执行次数
+  // 装备强化：按当前目标等级对应的单轮灵石（含万机之神的赐福灵石翻倍，及触发保护时的保护材料）估算最大可执行次数
   if (entry.actionId === ENHANCE_ACTION_ID) {
     const currentLevel = resolveQueueEntryEnhancementLevel(entry)
-    const spiritCost = enhanceSpiritStoneCost(currentLevel + 1)
+    const equippedTraits = resolveEquippedTraitLevels(stats?.traitIds, stats?.unlockedTraits)
+    const blessing = resolveEnhancementBlessingPreview(equippedTraits)
+    const spiritCost = enhanceSpiritStoneCost(currentLevel + 1, blessing.spiritStoneMultiplier)
     const spiritOwned = getAvailableInventoryAmount(inventory, SPIRIT_STONE_ITEM_ID, 0, equipmentMap, resolvedOccupied)
     let maxSupported = spiritCost > 0 ? Math.floor(spiritOwned / spiritCost) : Number.POSITIVE_INFINITY
 

@@ -25,5 +25,12 @@
     "itemId": "item.awakening-stone",
     "unitPrice": 1000,
     "sortOrder": 40
+  },
+  {
+    "id": "shop.suiling-pill.daily-100",
+    "itemId": "item.suiling-pill",
+    "unitPrice": 100,
+    "dailyLimit": 1,
+    "sortOrder": 50
   }
 ]

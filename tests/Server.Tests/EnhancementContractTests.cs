@@ -598,7 +598,7 @@ public sealed class EnhancementContractTests
     public async Task SecretArtDisassemble_ViaActionEnqueue_ReturnsFlooredMaterials_AndRespectsLocks()
     {
         var playerId = Guid.NewGuid();
-        var catalog = LoadCatalogFiles("actions/enhancement.json", "items/materials.json", "actions/crafting.json", "actions/forging.json", "equipment/weapons.json");
+        var catalog = LoadCatalogFiles("actions/enhancement.json", "items/materials.json", "actions/crafting.json", "actions/forging.json", "equipment/weapons.json", "expected-attributes.json");
         var clock = new TestSimulationClock(DateTimeOffset.UnixEpoch);
         var assets = new MutableAssets(playerId, ("equipment.qingfeng-sword", string.Empty, 3));
         var economy = new RecordingEconomy(assets);
@@ -612,6 +612,8 @@ public sealed class EnhancementContractTests
         await runtime.MutateOwnedAsync(playerId, aggregate =>
         {
             aggregate.SetLoopEnabled(true);
+            // 秘法等级 >= 1 使 Lv.1 青锋剑分解成功率恒 100%，稳定验证返料与占用锁定。
+            aggregate.Loadout.TechniqueExperiences[TechniqueCatalog.Enhancement] = 1000;
             aggregate.Loadout.Equipment.Add(new PlayerEquipmentSlot("equipment.qingfeng-sword", 0));
         });
 
@@ -647,6 +649,84 @@ public sealed class EnhancementContractTests
         var blockedDisassemble = Assert.Single(snapshot.State.Actions, a => a.Intent.ActionId.Value == "secret_art.disassemble");
         Assert.Equal(ActionQueueStatus.Blocked, blockedDisassemble.Status);
         Assert.Equal(1, blockedDisassemble.RemainingRepeats);
+    }
+
+    /// <summary>秘法分解支持追忆材料（→1 蕴灵石）与稀有材料（→2 蕴灵石），耗时按物品等级与化灵同口径递增（Lv.12 为 8.3 秒），失败时损毁不产出但经验入账。</summary>
+    [Fact]
+    public async Task SecretArtDisassemble_MaterialsYieldYunlingStone_AndScaleDurationLikeLiquefy()
+    {
+        var playerId = Guid.NewGuid();
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var clock = new TestSimulationClock(DateTimeOffset.UnixEpoch);
+        var assets = new MutableAssets(
+            playerId,
+            ("item.qingyun-secret-crystal", string.Empty, 2),
+            ("item.demon-dan", string.Empty, 2));
+        var economy = new RecordingEconomy(assets);
+        await using var runtime = EcsRuntimeFactory.Create(
+            new FakeRepository(playerId), assets, economy, catalog,
+            simulationClock: clock, startAt: DateTimeOffset.UnixEpoch);
+        await runtime.LoadAsync(playerId);
+
+        // 1. 满级秘法（100% 成功率）分解 Lv.12 青云秘晶（→1 蕴灵石）与 Lv.12 妖丹（→2 蕴灵石）。
+        // 两者基础耗时均为 5 + 0.3×11 = 8.3s，但在高秘法加速下仍能稳定完成，验证总产出 = 3 蕴灵石。
+        await runtime.MutateOwnedAsync(playerId, aggregate =>
+        {
+            aggregate.Loadout.TechniqueExperiences[TechniqueCatalog.Enhancement] = 1_000_000;
+        });
+
+        var req1 = Guid.NewGuid();
+        var enq1 = await runtime.ExecuteAsync(playerId, "action.enqueue",
+            JsonSerializer.SerializeToElement(new ActionIntentRequest(
+                req1.ToString("D"), "secret_art.disassemble", 1,
+                TargetItemId: "item.qingyun-secret-crystal"), ProtocolJson.Options),
+            0, req1);
+        Assert.True(enq1.Success, $"{enq1.Code}: {enq1.Message}");
+
+        var req2 = Guid.NewGuid();
+        var enq2 = await runtime.ExecuteAsync(playerId, "action.enqueue",
+            JsonSerializer.SerializeToElement(new ActionIntentRequest(
+                req2.ToString("D"), "secret_art.disassemble", 1,
+                TargetItemId: "item.demon-dan"), ProtocolJson.Options),
+            0, req2);
+        Assert.True(enq2.Success, $"{enq2.Code}: {enq2.Message}");
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        await runtime.AdvanceAllAsync(clock.UtcNow);
+        await runtime.FlushAsync(playerId, true);
+
+        Assert.Equal(-1, Assert.Single(economy.LastRequest!.Deltas, d => d.AssetId == "item.qingyun-secret-crystal").Delta);
+        Assert.Equal(-1, Assert.Single(economy.LastRequest.Deltas, d => d.AssetId == "item.demon-dan").Delta);
+        Assert.Equal(3, Assert.Single(economy.LastRequest.Deltas, d => d.AssetId == "item.yunling-stone").Delta);
+
+        // 2. 0 级秘法对 Lv.12 妖丹：基础耗时严格为 8.3 秒——推进 6 秒未完成，推进至 9 秒完成。
+        var playerId2 = Guid.NewGuid();
+        var clock2 = new TestSimulationClock(DateTimeOffset.UnixEpoch);
+        var assets2 = new MutableAssets(playerId2, ("item.demon-dan", string.Empty, 1));
+        var economy2 = new RecordingEconomy(assets2);
+        await using var runtime2 = EcsRuntimeFactory.Create(
+            new FakeRepository(playerId2), assets2, economy2, catalog,
+            simulationClock: clock2, startAt: DateTimeOffset.UnixEpoch);
+        await runtime2.LoadAsync(playerId2);
+
+        var req3 = Guid.NewGuid();
+        var enq3 = await runtime2.ExecuteAsync(playerId2, "action.enqueue",
+            JsonSerializer.SerializeToElement(new ActionIntentRequest(
+                req3.ToString("D"), "secret_art.disassemble", 1,
+                TargetItemId: "item.demon-dan"), ProtocolJson.Options),
+            0, req3);
+        Assert.True(enq3.Success, $"{enq3.Code}: {enq3.Message}");
+
+        clock2.Advance(TimeSpan.FromSeconds(6));
+        await runtime2.AdvanceAllAsync(clock2.UtcNow);
+        await runtime2.FlushAsync(playerId2, true);
+        Assert.Empty(economy2.Requests);
+
+        clock2.Advance(TimeSpan.FromSeconds(3));
+        await runtime2.AdvanceAllAsync(clock2.UtcNow);
+        await runtime2.FlushAsync(playerId2, true);
+        Assert.Single(economy2.Requests);
+        Assert.Equal(-1, Assert.Single(economy2.LastRequest!.Deltas, d => d.AssetId == "item.demon-dan").Delta);
     }
 
     /// <summary>残卷转化通过 action.enqueue(secret_art.convert) 执行多次独立判定，失败兜底取残卷 sellPrice*2=20 灵石。</summary>
@@ -724,7 +804,7 @@ public sealed class EnhancementContractTests
     public async Task DisposalAndShopBuy_WhenCommitOutcomeUnknown_FenceSubsequentWritesUntilResolved(string command)
     {
         var playerId = Guid.NewGuid();
-        var catalog = LoadCatalogFiles("items/materials.json", "shop/offers.json");
+        var catalog = LoadCatalogFiles("items/materials.json", "items/pills.json", "shop/offers.json");
         var assets = new MutableAssets(playerId,
             ("item.beast-hide", string.Empty, 3),
             ("item.gongde", string.Empty, 2000));

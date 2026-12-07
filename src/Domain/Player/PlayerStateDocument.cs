@@ -211,7 +211,8 @@ public sealed record QueuedActionState(
     CombatExpeditionState? Expedition = null,
     TravelActionState? Travel = null,
     ActionParticipationBinding? Participation = null,
-    int? EnhancementCurrentLevel = null);
+    int? EnhancementCurrentLevel = null,
+    IReadOnlyDictionary<string, int>? LockedTechniqueTraits = null);
 
 /// <summary>玩家聚合的快照导出与恢复分部。</summary>
 public sealed partial class PlayerAggregate
@@ -285,7 +286,7 @@ public sealed partial class PlayerAggregate
         for (var i = 0; i < _actions.Count; i++)
         {
             var action = _actions[i];
-            actions[i] = new QueuedActionState(action.Id, action.Intent, action.EnqueuedAt, action.Status, action.ProgressSeconds, action.RemainingRepeats, action.CompletedRepeats, action.Expedition, action.Travel, action.Participation, action.EnhancementCurrentLevel);
+            actions[i] = new QueuedActionState(action.Id, action.Intent, action.EnqueuedAt, action.Status, action.ProgressSeconds, action.RemainingRepeats, action.CompletedRepeats, action.Expedition, action.Travel, action.Participation, action.EnhancementCurrentLevel, Domain.Combat.CombatTraitRules.CloneLockedTechniqueTraits(action.LockedTechniqueTraits));
         }
         return actions;
     }
@@ -723,7 +724,8 @@ public sealed partial class PlayerAggregate
                 Expedition = actionState.Expedition,
                 Travel = actionState.Travel,
                 Participation = actionState.Participation,
-                EnhancementCurrentLevel = actionState.EnhancementCurrentLevel
+                EnhancementCurrentLevel = actionState.EnhancementCurrentLevel,
+                LockedTechniqueTraits = Domain.Combat.CombatTraitRules.CloneLockedTechniqueTraits(actionState.LockedTechniqueTraits)
             };
             aggregate._actions.Add(action);
         }
@@ -1172,7 +1174,8 @@ public sealed partial class PlayerAggregate
                         Expedition = actionState.Expedition,
                         Travel = actionState.Travel,
                         Participation = actionState.Participation,
-                        EnhancementCurrentLevel = actionState.EnhancementCurrentLevel
+                        EnhancementCurrentLevel = actionState.EnhancementCurrentLevel,
+                        LockedTechniqueTraits = Domain.Combat.CombatTraitRules.CloneLockedTechniqueTraits(actionState.LockedTechniqueTraits)
                     });
                 }
                 break;

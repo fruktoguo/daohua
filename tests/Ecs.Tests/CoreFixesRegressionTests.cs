@@ -508,6 +508,82 @@ public sealed class CoreFixesRegressionTests
         }
     }
 
+    private static Guid FindDisassembleActionId(double completedRepeats, double chance, bool wantSuccess)
+    {
+        for (var i = 1; i < 10_000; i++)
+        {
+            var id = new Guid(i, 0x22, 0x33, 4, 5, 6, 7, 8, 9, 10, 11);
+            if (SecretArtRules.DisassembleSucceeds(id, completedRepeats, chance) == wantSuccess) return id;
+        }
+        throw new InvalidOperationException("未找到满足期望判定结果的分解行动种子。");
+    }
+
+    /// <summary>分解追忆与稀有材料产出蕴灵石，耗时按目标物品等级线性递增（与化灵一致），失败损毁无产出但技艺经验照常结算。</summary>
+    [Fact]
+    public async Task SecretArtDisassemble_MaterialsYieldYunlingStone_AndScalesDurationAndFailureLikeLiquefy()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var crystalId = new ItemId("item.qingyun-secret-crystal");
+        var danId = new ItemId("item.demon-dan");
+        var yunlingStoneId = new ItemId("item.yunling-stone");
+        var itemLevel = CraftingRecipeRules.ResolveItemLevel(crystalId.Value, catalog);
+        Assert.Equal(12, itemLevel);
+        var expectedDuration = SecretArtRules.DisassembleDurationSeconds(itemLevel);
+        Assert.Equal(8.3, expectedDuration, 9);
+
+        // 1. 满级秘法分解追忆材料（青云秘晶 Lv.12）-> 1 蕴灵石；分解稀有材料（妖丹 Lv.12）-> 2 蕴灵石；且 6 秒时未完成、需 8.3 秒以上完成
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "分解试炼者", SeedTime, catalog.Fingerprint);
+        PlayerAttributeResolver.Apply(player, catalog);
+        player.Loadout.TechniqueExperiences[TechniqueCatalog.Enhancement] = 1_000_000;
+        using (var runtime = new EcsGameRuntime(catalog, SeedTime))
+        {
+            var id = runtime.CreatePlayer(player.ExportState(),
+            [
+                new AssetBalance(player.PlayerId, new AssetKey(crystalId), 2, 0),
+                new AssetBalance(player.PlayerId, new AssetKey(danId), 2, 0),
+            ]);
+            runtime.EnqueueActionIntent(id, new ActionIntent(
+                new ActionId(SecretArtRules.DisassembleActionId), RepeatCount: 1, TargetItemId: crystalId.Value));
+            runtime.EnqueueActionIntent(id, new ActionIntent(
+                new ActionId(SecretArtRules.DisassembleActionId), RepeatCount: 1, TargetItemId: danId.Value));
+
+            await runtime.RunPlayerOnceAsync(id, SeedTime.AddSeconds(20));
+            var result = runtime.DrainSimulationResult(id)!;
+            Assert.Contains(result.AssetDeltas, d => d.Asset == new AssetKey(crystalId) && d.QuantityDelta == -1);
+            Assert.Contains(result.AssetDeltas, d => d.Asset == new AssetKey(danId) && d.QuantityDelta == -1);
+            Assert.Contains(result.AssetDeltas, d => d.Asset == new AssetKey(yunlingStoneId) && d.QuantityDelta == 3);
+        }
+
+        // 2. 0 级秘法对 Lv.12 妖丹：基础耗时 8.3s（推进 6s 不应完成，推进 9s 完成）；失败分支损毁不产出蕴灵石，经验按 8.3s 动态耗时入账
+        var chance = SecretArtRules.DisassembleSuccessChance(0, itemLevel);
+        Assert.Equal(0.4, chance, 9);
+        var failActionId = FindDisassembleActionId(1, chance, wantSuccess: false);
+        var failPlayer = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "分解损毁者", SeedTime, catalog.Fingerprint);
+        PlayerAttributeResolver.Apply(failPlayer, catalog);
+        using (var runtime = new EcsGameRuntime(catalog, SeedTime))
+        {
+            var id = runtime.CreatePlayer(failPlayer.ExportState(),
+                [new AssetBalance(failPlayer.PlayerId, new AssetKey(danId), 2, 0)]);
+            runtime.EnqueueActionIntent(id, new ActionIntent(
+                new ActionId(SecretArtRules.DisassembleActionId), RepeatCount: 1, TargetItemId: danId.Value), failActionId);
+
+            await runtime.RunPlayerOnceAsync(id, SeedTime.AddSeconds(6));
+            Assert.Null(runtime.DrainSimulationResult(id)?.AssetDeltas.FirstOrDefault(d => d.Asset == new AssetKey(danId)));
+
+            await runtime.RunPlayerOnceAsync(id, SeedTime.AddSeconds(9));
+            var result = runtime.DrainSimulationResult(id)!;
+            Assert.Contains(result.AssetDeltas, d => d.Asset == new AssetKey(danId) && d.QuantityDelta == -1);
+            Assert.DoesNotContain(result.AssetDeltas, d => d.Asset == new AssetKey(yunlingStoneId));
+            var ev = Assert.Single(runtime.DrainSimulationEvents(id), e => e.Code == "secret_art.completed");
+            Assert.Contains("分解失败", ev.Message);
+
+            var (expectedTechExp, _) = SecretArtRules.ComputeYieldExperience(catalog, danId.Value, expectedDuration);
+            var techniqueExps = runtime.ExportSnapshot(id).State.Loadout?.TechniqueExperiences;
+            Assert.NotNull(techniqueExps);
+            Assert.Equal(expectedTechExp, techniqueExps![TechniqueCatalog.Enhancement], 9);
+        }
+    }
+
     /// <summary>组队阵盘：teamWide == false 仅注入施放者自身，后序队友同阵盘空槽不得抹除前序队友已激活的全队阵盘。</summary>
     [Fact]
     public void ActionParticipationSession_FormationTeamWideAndEmptySlotIsolation()

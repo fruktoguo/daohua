@@ -271,6 +271,12 @@ public sealed class PlayerProgression
             if (!UnlockedTraits.ContainsKey(id))
                 throw new DomainException(DomainErrorCode.InvalidArgument, $"特质 {id} 尚未觉醒解锁。");
         }
+        if (Domain.Combat.CombatTraitRules.FindMutuallyExclusivePair(list) is { } conflict)
+        {
+            var firstName = Domain.Combat.CombatTraitRules.AllTraits[conflict.First].Name;
+            var secondName = Domain.Combat.CombatTraitRules.AllTraits[conflict.Second].Name;
+            throw new DomainException(DomainErrorCode.InvalidArgument, $"特质「{firstName}」与「{secondName}」互斥，无法同时装配。");
+        }
         var totalCost = Domain.Combat.CombatTraitRules.TotalCost(list);
         var capacity = Domain.Combat.CombatTraitRules.CalculateCapacity(RealmLevel);
         if (totalCost > capacity)
@@ -814,6 +820,8 @@ public sealed class QueuedAction : Domain.Simulation.IPlayerActionState
     public ActionParticipationBinding? Participation { get; internal set; }
     /// <summary>强化行动当前强化的物品变体等级（单件锁定追踪）</summary>
     public int? EnhancementCurrentLevel { get; internal set; }
+    /// <summary>本轮开跑锁定的技艺特质与等级快照；null 表示尚未锁定，空字典表示明确锁定为无技艺特质。</summary>
+    public IReadOnlyDictionary<string, int>? LockedTechniqueTraits { get; internal set; }
 
     TravelActionState? Domain.Simulation.IPlayerActionState.Travel { get => Travel; set => Travel = value; }
     CombatExpeditionState? Domain.Simulation.IPlayerActionState.Expedition { get => Expedition; set => Expedition = value; }
@@ -823,6 +831,7 @@ public sealed class QueuedAction : Domain.Simulation.IPlayerActionState
     double Domain.Simulation.IPlayerActionState.RemainingRepeats { get => RemainingRepeats; set => RemainingRepeats = value; }
     double Domain.Simulation.IPlayerActionState.CompletedRepeats { get => CompletedRepeats; set => CompletedRepeats = value; }
     int? Domain.Simulation.IPlayerActionState.EnhancementCurrentLevel { get => EnhancementCurrentLevel; set => EnhancementCurrentLevel = value; }
+    IReadOnlyDictionary<string, int>? Domain.Simulation.IPlayerActionState.LockedTechniqueTraits { get => LockedTechniqueTraits; set => LockedTechniqueTraits = value; }
 
     /// <summary>深拷贝当前行动状态副本</summary>
     public QueuedAction Clone() => new(Id, Intent, EnqueuedAt)
@@ -835,6 +844,7 @@ public sealed class QueuedAction : Domain.Simulation.IPlayerActionState
         Travel = Travel,
         Participation = Participation,
         EnhancementCurrentLevel = EnhancementCurrentLevel,
+        LockedTechniqueTraits = Domain.Combat.CombatTraitRules.CloneLockedTechniqueTraits(LockedTechniqueTraits),
     };
 }
 
@@ -1618,7 +1628,7 @@ public sealed partial class PlayerAggregate
         if (!Domain.World.MingshiRules.IsInscribableNodeId(nodeId))
             throw new DomainException(DomainErrorCode.InvalidArgument, "当前地点不可刻印为命石传送点。");
         var normalizedNodeId = nodeId.Trim();
-        var normalizedLabel = string.IsNullOrWhiteSpace(label) ? null : label.Trim();
+        var normalizedLabel = SanitizeTeleportAnchorLabel(label);
         if (normalizedLabel is not null && normalizedLabel.Length > Domain.World.MingshiRules.MaxLabelLength)
             throw new DomainException(DomainErrorCode.InvalidArgument, "传送点备注名过长。");
         var anchor = new Domain.World.TeleportAnchorState(
@@ -1636,6 +1646,27 @@ public sealed partial class PlayerAggregate
         }
         Touch(PlayerSectionKind.World);
         return anchor;
+    }
+
+    /// <summary>清洗命石传送点单行备注名：剥离 NUL（\0）、全部控制字符与孤立代理项，纯空白归一为 null。</summary>
+    public static string? SanitizeTeleportAnchorLabel(string? label)
+    {
+        if (string.IsNullOrWhiteSpace(label)) return null;
+        var sb = new System.Text.StringBuilder(label.Length);
+        for (var i = 0; i < label.Length; i++)
+        {
+            var ch = label[i];
+            if (char.IsHighSurrogate(ch) && i + 1 < label.Length && char.IsLowSurrogate(label[i + 1]))
+            {
+                sb.Append(ch);
+                sb.Append(label[++i]);
+                continue;
+            }
+            if (char.IsSurrogate(ch) || char.IsControl(ch)) continue;
+            sb.Append(ch);
+        }
+        var trimmed = sb.ToString().Trim();
+        return trimmed.Length == 0 ? null : trimmed;
     }
 
     /// <summary>尝试按槽位索引查找已刻印的命石传送点。</summary>

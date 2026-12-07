@@ -28,7 +28,14 @@ await build({
   ],
 })
 
-const { formatTraitDescription, TRAIT_DEFINITIONS } = await import(pathToFileURL(tempOut).href)
+const {
+  formatTraitDescription,
+  TRAIT_DEFINITIONS,
+  areTraitsMutuallyExclusive,
+  findMutuallyExclusiveTrait,
+  resolveEnhancementBlessingPreview,
+  resolveEquippedTraitLevels,
+} = await import(pathToFileURL(tempOut).href)
 
 test.after(() => {
   try {
@@ -37,7 +44,7 @@ test.after(() => {
 })
 
 test('特质描述：Lv.1 返回出厂自动生成描述（韵文 + 机制）', () => {
-  assert.equal(Object.keys(TRAIT_DEFINITIONS).length, 47)
+  assert.equal(Object.keys(TRAIT_DEFINITIONS).length, 63)
   for (const [id, meta] of Object.entries(TRAIT_DEFINITIONS)) {
     assert.equal(formatTraitDescription(id, 1), meta.description)
     // 双层结构：韵文一句在前、机制叙述在后，禁止韵文夹带机制条款
@@ -180,4 +187,34 @@ test('特质描述：机制特质的 Buff 元数据保持完整（副卡渲染�
   assert.equal(TRAIT_DEFINITIONS['trait.shanshenbu'].buff?.buffId, 'buff.yixing')
   assert.equal(TRAIT_DEFINITIONS['trait.yangjianshu'].buff?.attackPowerPostRatio, 0.3)
   assert.equal(TRAIT_DEFINITIONS['trait.ranhun'].buff?.fireSpellDamagePerSecond, 1)
+})
+
+test('技艺特质：16 项成长、互斥与万机之神的赐福 A2 锁定口径一致', () => {
+  // 流水线与慢工出细活互斥；与万机之神的赐福不互斥
+  assert.equal(areTraitsMutuallyExclusive('trait.liushuixian', 'trait.manggongchuxihuo'), true)
+  assert.equal(areTraitsMutuallyExclusive('trait.manggongchuxihuo', 'trait.liushuixian'), true)
+  assert.equal(areTraitsMutuallyExclusive('trait.liushuixian', 'trait.wanjizhishendecifu'), false)
+  assert.equal(findMutuallyExclusiveTrait(['trait.liushuixian'], 'trait.manggongchuxihuo'), 'trait.liushuixian')
+  assert.equal(findMutuallyExclusiveTrait(['trait.liushuixian'], 'trait.wanjizhishendecifu'), null)
+
+  // 流水线 Lv.20 速度成长至 390%，零感悟锁定
+  assert.match(formatTraitDescription('trait.liushuixian', 20), /提升 390%/)
+  assert.match(formatTraitDescription('trait.liushuixian', 20), /不再获得任何感悟/)
+
+  // 慢工出细活 Lv.20 期望成品成长至 39%，耗时 3 倍锁定
+  assert.match(formatTraitDescription('trait.manggongchuxihuo', 20), /最终耗时变为 3 倍/)
+  assert.match(formatTraitDescription('trait.manggongchuxihuo', 20), /期望成品数量提升 39%/)
+
+  // 万机之神的赐福 A2：10% 护级锁定不成长，1% 跳 2 级在 Lv.20 成长至 1.95%，灵石翻倍锁定
+  const lv20Desc = formatTraitDescription('trait.wanjizhishendecifu', 20)
+  assert.match(lv20Desc, /灵石消耗翻倍/)
+  assert.match(lv20Desc, /10% 概率（锁定）消耗 3 倍保护材料/)
+  assert.match(lv20Desc, /1\.95% 概率改为直接提升 2 级/)
+
+  const lv20Map = resolveEquippedTraitLevels(['trait.wanjizhishendecifu'], [{ id: 'trait.wanjizhishendecifu', level: 20 }])
+  const preview = resolveEnhancementBlessingPreview(lv20Map)
+  assert.equal(preview.active, true)
+  assert.equal(preview.spiritStoneMultiplier, 2)
+  assert.equal(preview.protectNoDropRate, 0.1)
+  assert.ok(Math.abs(preview.doubleUpgradeRate - 0.0195) < 1e-12)
 })

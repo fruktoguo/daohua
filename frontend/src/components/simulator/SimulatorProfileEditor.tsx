@@ -9,6 +9,7 @@ import {
   calculateAbilityLevelAndProgress,
   calculateRealmInfo,
   calculateTraitCapacity,
+  findMutuallyExclusiveTrait,
   getAbilityCumulativeExpForLevel,
   getRootCumulativeExpForLevel,
   getRootPointsForExp,
@@ -445,9 +446,11 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
         <span>{t('combat.simulator.addTraitBtn')}</span>
         <span className="wasm-sim-trait-cap">{traitCost}/{traitCapacity}</span>
       </div>
-      <TraitSelectionList choices={allTraitDefs.map(def => ({
-        def, level: unlockedMap.get(def.id)?.level ?? 1, isEquipped: traitIdSet.has(def.id), disabled,
-      }))} onToggle={toggleTrait} />
+      <TraitSelectionList choices={allTraitDefs.map(def => {
+        const isEquipped = traitIdSet.has(def.id)
+        const hasConflict = !isEquipped && findMutuallyExclusiveTrait(member.traitIds ?? [], def.id) !== null
+        return { def, level: unlockedMap.get(def.id)?.level ?? 1, isEquipped, disabled: disabled || hasConflict }
+      })} onToggle={toggleTrait} />
     </div>
   )
 

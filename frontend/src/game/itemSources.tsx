@@ -12,6 +12,7 @@ import type {
   ItemDefinition,
   WorldMapDefinition,
 } from './types'
+import { DISASSEMBLE_ACTION_ID, disassembleDurationSeconds } from './combatConstants'
 import { getDungeonDifficultyMeta } from './dungeonRules'
 import type { FloatingAsideCard } from '../components/FloatingPopover'
 import { ItemIcon } from '../components/ItemIcon'
@@ -423,6 +424,33 @@ function rebuildIndexIfNeeded(
     }
   }
 
+  // 2b. 扫描可分解材料产出（disassembleOutputs），使「蕴灵石」等分解产物自动呈现秘法分解来源
+  const disassembleActionName = resolveLocalizedEntityName(
+    currentT,
+    'action',
+    DISASSEMBLE_ACTION_ID,
+    currentT('app.secretArt.disassemble'),
+  )
+  for (const srcItem of safeItems) {
+    if (!srcItem.disassembleOutputs) continue
+    const srcLevel = srcItem.level ?? 1
+    for (const [outId, outAmt] of Object.entries(srcItem.disassembleOutputs)) {
+      if (typeof outAmt !== 'number' || !Number.isFinite(outAmt) || outAmt <= 0) continue
+      const existing = nextCraftingMap.get(outId) ?? []
+      existing.push({
+        actionId: DISASSEMBLE_ACTION_ID,
+        actionName: disassembleActionName,
+        category: 'crafting',
+        technique: 'enhancement',
+        level: srcLevel,
+        amount: outAmt,
+        inputs: [{ itemId: srcItem.itemId, amount: 1 }],
+        durationSeconds: disassembleDurationSeconds(srcLevel),
+      })
+      nextCraftingMap.set(outId, existing)
+    }
+  }
+
   // 排序：等级升序，便于玩家由易到难了解
   for (const list of nextCraftingMap.values()) {
     list.sort((a, b) => (a.level ?? 0) - (b.level ?? 0))
@@ -554,6 +582,7 @@ export function resolveItemSources(
   const isGongdeBound = itemId === 'item.gongde-bound'
   const isStorageBagItem = itemId.startsWith('item.storage-bag.')
   const isAwakeningStone = itemId === 'item.awakening-stone'
+  const isSuilingPill = itemId === 'item.suiling-pill'
   const isMonthlyCard = itemId === 'item.monthly-card'
 
   const rawMonsters = monsterDropsIndex.get(itemId) ?? []
@@ -643,6 +672,12 @@ export function resolveItemSources(
       tag: t('game.itemSources.tagShop'),
       title: t('game.itemSources.awakeningStoneShopTitle'),
       desc: t('game.itemSources.awakeningStoneShopDesc'),
+    })
+  } else if (isSuilingPill) {
+    generals.push({
+      tag: t('game.itemSources.tagShop'),
+      title: t('game.itemSources.suilingPillShopTitle'),
+      desc: t('game.itemSources.suilingPillShopDesc'),
     })
   } else if (isMonthlyCard) {
     generals.push({

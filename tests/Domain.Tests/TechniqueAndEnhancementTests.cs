@@ -112,6 +112,81 @@ public sealed class TechniqueAndEnhancementTests
         Assert.Throws<DomainException>(() => SecretArtRules.LiquefySucceeds(actionId, 1, double.NaN));
     }
 
+    /// <summary>分解单轮基础耗时与成功率公式应与化灵完全一致：5 + 0.3×(等级−1)、每低 1 级 −5%（下限 20%）。</summary>
+    [Fact]
+    public void DisassembleDurationAndSuccessChance_MatchesLiquefy()
+    {
+        Assert.Equal(5d, SecretArtRules.DisassembleDurationSeconds(1));
+        Assert.Equal(5d, SecretArtRules.DisassembleDurationSeconds(0));
+        Assert.Equal(5.3, SecretArtRules.DisassembleDurationSeconds(2), 9);
+        Assert.Equal(8.3, SecretArtRules.DisassembleDurationSeconds(12), 9);
+        Assert.Equal(17.3, SecretArtRules.DisassembleDurationSeconds(42), 9);
+
+        Assert.Equal(1d, SecretArtRules.DisassembleSuccessChance(12, 12));
+        Assert.Equal(1d, SecretArtRules.DisassembleSuccessChance(20, 12));
+        Assert.Equal(0.95, SecretArtRules.DisassembleSuccessChance(0, 1), 9);
+        Assert.Equal(0.4, SecretArtRules.DisassembleSuccessChance(0, 12), 9);
+        Assert.Equal(0.2, SecretArtRules.DisassembleSuccessChance(0, 30), 9);
+
+        var actionId = Guid.NewGuid();
+        Assert.Equal(SecretArtRules.DisassembleSucceeds(actionId, 1, 0.5),
+            SecretArtRules.DisassembleSucceeds(actionId, 1, 0.5));
+        Assert.False(SecretArtRules.DisassembleSucceeds(actionId, 1, 0));
+        Assert.True(SecretArtRules.DisassembleSucceeds(actionId, 1, 1));
+        Assert.Throws<DomainException>(() => SecretArtRules.DisassembleSucceeds(actionId, 1, -0.1));
+        Assert.Throws<DomainException>(() => SecretArtRules.DisassembleSucceeds(actionId, 1, double.NaN));
+    }
+
+    /// <summary>追忆材料每个分解产出 1 个蕴灵石，稀有材料每个分解产出 2 个蕴灵石，普通材料不可分解。</summary>
+    [Fact]
+    public void ComputeDisassemblyReturns_SupportsRemembranceAndRareMaterials()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var yunlingStoneId = new ItemId("item.yunling-stone");
+        Assert.True(catalog.Items.ContainsKey(yunlingStoneId));
+
+        string[] dungeonMaterials =
+        [
+            "item.qingyun-secret-crystal",
+            "item.boundary-spirit-shard",
+            "item.starfall-astral-core",
+            "item.wumeng-sword-soul",
+            "item.cangwu-tianshu-crystal",
+        ];
+        foreach (var id in dungeonMaterials)
+        {
+            var returns = SecretArtRules.ComputeDisassemblyReturns(catalog, id);
+            Assert.NotNull(returns);
+            Assert.Equal(1d, Assert.Single(returns!, kv => kv.Key == yunlingStoneId).Value);
+        }
+
+        string[] rareMaterials =
+        [
+            "item.demon-dan",
+            "item.sha-fang",
+            "item.ape-heart",
+            "item.broken-blade",
+            "item.sha-bone",
+            "item.meteor-fragment",
+            "item.demon-core",
+            "item.black-croc-scale",
+            "item.guiche-crimson-plume",
+            "item.dragon-pearl",
+            "item.xuanyu-beast-core",
+            "item.zixiao-thunder-crystal",
+            "item.taigu-xuan-heart",
+        ];
+        foreach (var id in rareMaterials)
+        {
+            var returns = SecretArtRules.ComputeDisassemblyReturns(catalog, id);
+            Assert.NotNull(returns);
+            Assert.Equal(2d, Assert.Single(returns!, kv => kv.Key == yunlingStoneId).Value);
+        }
+
+        Assert.Null(SecretArtRules.ComputeDisassemblyReturns(catalog, "item.ningxue-grass"));
+        Assert.Null(SecretArtRules.ComputeDisassemblyReturns(catalog, "item.yunling-stone"));
+    }
+
     /// <summary>技艺经验逐段推进：不足一段停在当前级，曲线封顶后不再升。</summary>
     [Fact]
     public void TechniqueLevelAdvancesSegmentBySegment()
@@ -1972,16 +2047,22 @@ public sealed class TechniqueAndEnhancementTests
         var xueshaForm50 = RunFormationBattle("formation.xuesha", 50, 0);
         var xueshaTalisman50 = RunFormationBattle("formation.xuesha", 0, 50);
 
-        var xueshaProc0 = xuesha0.Result.Events.First(ev => ev.AbilityId == "item.xuesha-formation-disk");
-        var xueshaProc50 = xueshaForm50.Result.Events.First(ev => ev.AbilityId == "item.xuesha-formation-disk");
-        var xueshaProcTalisman = xueshaTalisman50.Result.Events.First(ev => ev.AbilityId == "item.xuesha-formation-disk");
+        var xueshaProc0 = xuesha0.Result.Events.First(ev => ev.AbilityId == "item.xuesha-formation-disk" && ev.Damage > 0);
+        var xueshaHeal0 = xuesha0.Result.Events.First(ev => ev.AbilityId == "item.xuesha-formation-disk" && ev.Healing > 0);
+        var xueshaProc50 = xueshaForm50.Result.Events.First(ev => ev.AbilityId == "item.xuesha-formation-disk" && ev.Damage > 0);
+        var xueshaHeal50 = xueshaForm50.Result.Events.First(ev => ev.AbilityId == "item.xuesha-formation-disk" && ev.Healing > 0);
+        var xueshaProcTalisman = xueshaTalisman50.Result.Events.First(ev => ev.AbilityId == "item.xuesha-formation-disk" && ev.Damage > 0);
 
         var expectedXuesha0 = ExpectedCategoryResistanceDamage(1000, 100);
         var expectedXuesha50 = ExpectedCategoryResistanceDamage(1500, 100);
         Assert.Equal(expectedXuesha0, xueshaProc0.Damage, 6);
         Assert.Equal(expectedXuesha50, xueshaProc50.Damage, 6);
-        Assert.Equal(expectedXuesha0, xueshaProc0.Healing, 6);
-        Assert.Equal(expectedXuesha50, xueshaProc50.Healing, 6);
+        Assert.Equal(0, xueshaProc0.Healing, 6);
+        Assert.Equal(0, xueshaProc50.Healing, 6);
+        Assert.Equal("player", xueshaHeal0.TargetId);
+        Assert.Equal("player", xueshaHeal50.TargetId);
+        Assert.Equal(expectedXuesha0, xueshaHeal0.Healing, 6);
+        Assert.Equal(expectedXuesha50, xueshaHeal50.Healing, 6);
         Assert.Equal(xueshaProc0.Damage, xueshaProcTalisman.Damage, 9);
 
         // 3) 血煞阵每秒 2% 自损维系代价（无敌方受击、零反击场景）不得被阵法伤害增幅放大。

@@ -102,7 +102,7 @@ test('linggenCalculations：getAllLinggenBonuses 完整聚合五系攻防与衍�
 })
 
 
-test('linggenCalculations：叩天门满修且未入天门时才展示「开天门」', () => {
+test('linggenCalculations：叩天门满修且未入天门时才展示「开天门」，Lv.19+ 碎灵后无需满修即可重开', () => {
   assert.equal(shouldShowOpenHeavenGate(18, false, true), true)
   // 未满修为仍然显示普通修为进度，不提前引导开天门。
   assert.equal(shouldShowOpenHeavenGate(18, false, false), false)
@@ -110,6 +110,10 @@ test('linggenCalculations：叩天门满修且未入天门时才展示「开天�
   assert.equal(shouldShowOpenHeavenGate(18, true, true), false)
   // 未到叩天门境界不展示。
   assert.equal(shouldShowOpenHeavenGate(17, false, true), false)
+  // 高境界（Lv.19+）服用碎灵丹退回未入天门态后，无需当前层满修即可随时重开天门。
+  assert.equal(shouldShowOpenHeavenGate(19, false, false), true)
+  assert.equal(shouldShowOpenHeavenGate(25, false, false), true)
+  assert.equal(shouldShowOpenHeavenGate(25, true, false), false)
 })
 
 test('linggenCalculations：点数池按「散功 2 返 1、灌注 1:1」结算', () => {

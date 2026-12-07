@@ -323,7 +323,8 @@ public sealed record ItemDefinition(
     string Category = "general",
     string? SubCategory = null,
     int Level = 1,
-    int Tier = 1)
+    int Tier = 1,
+    IReadOnlyDictionary<ItemId, double>? DisassembleOutputs = null)
 {
     /// <summary>自动消耗品主分类键：自动使用槽位仅接受本主分类的物品；手动消耗品（manual/chest 等）不入槽。</summary>
     public const string CategoryConsumable = "consumable";
@@ -1323,7 +1324,15 @@ public sealed class GameDataCatalog
         var tier = entry.TryGetProperty("tier", out var tierProperty)
             && tierProperty.TryGetInt32(out var parsedTier) && parsedTier >= 1
             ? parsedTier : 1;
-        return new ItemDefinition(new ItemId(id), name, description, tradable, price, consumable, category, subCategory, level, tier);
+        IReadOnlyDictionary<ItemId, double>? disassembleOutputs = null;
+        if (entry.TryGetProperty("disassembleOutputs", out var disassembleProp)
+            && disassembleProp.ValueKind == JsonValueKind.Object)
+        {
+            var outputs = ParseQuantities(entry, "disassembleOutputs");
+            if (outputs.Count > 0)
+                disassembleOutputs = new ReadOnlyDictionary<ItemId, double>(outputs);
+        }
+        return new ItemDefinition(new ItemId(id), name, description, tradable, price, consumable, category, subCategory, level, tier, disassembleOutputs);
     }
 
     /// <summary>解析消耗/产出等数量字典</summary>
@@ -1898,7 +1907,24 @@ public sealed class GameDataCatalog
             if (consumable?.Triggers is { Count: > 0 } triggers)
                 foreach (var trigger in triggers)
                     Domain.Combat.SkillTriggerEvaluator.ValidateTrigger(trigger);
+            if (definition.DisassembleOutputs is { Count: > 0 } disassembleOutputs)
+            {
+                foreach (var (outId, outAmount) in disassembleOutputs)
+                {
+                    if (!outId.IsValid || outId == id || !double.IsFinite(outAmount) || outAmount <= 0)
+                        throw new DomainException(DomainErrorCode.InvalidArgument, $"物品 {id} 的分解产出定义无效。");
+                }
+            }
             if (!normalized.TryAdd(id, definition)) throw new DomainException(DomainErrorCode.Duplicate, $"重复物品定义：{id}。");
+        }
+        foreach (var (id, definition) in normalized)
+        {
+            if (definition.DisassembleOutputs is not { Count: > 0 } disassembleOutputs) continue;
+            foreach (var outId in disassembleOutputs.Keys)
+            {
+                if (!normalized.ContainsKey(outId))
+                    throw new DomainException(DomainErrorCode.InvalidArgument, $"物品 {id} 的分解产出引用了不存在的物品 {outId}。");
+            }
         }
         return new ReadOnlyDictionary<ItemId, ItemDefinition>(normalized);
     }

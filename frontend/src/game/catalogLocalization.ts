@@ -196,7 +196,7 @@ export function localizeWorldState(world: WorldState, t: TFunction): WorldState 
   const eliteEnemies = mapIfChanged(world.eliteEnemies, m => localizeNearbyMonster(m, t))
   const bossEnemies = mapIfChanged(world.bossEnemies, m => localizeNearbyMonster(m, t))
   const teleportAnchors = mapIfChanged(world.teleportAnchors, anchor => {
-    const nodeName = tr(t, `game.node.${anchor.nodeId}.name`, anchor.nodeName)
+    const nodeName = resolveLocalizedEntityName(t, 'location', anchor.nodeId, anchor.nodeName)
     return nodeName === anchor.nodeName ? anchor : { ...anchor, nodeName }
   })
   if (

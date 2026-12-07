@@ -265,3 +265,43 @@ test('resolveItemUsages: 通用货币与特殊道具具备清晰通用用途说�
   const unknown = resolveItemUsages('item.nonexistent-id')
   assert.equal(unknown.totalCount, 0)
 })
+
+test('resolveItemUsages: 可分解材料（disassembleOutputs）反推分解产出蕴灵石', () => {
+  setMockState({
+    actions: [],
+    buildings: [],
+    equipment: [],
+    items: [
+      { itemId: 'item.yunling-stone', name: '蕴灵石', kind: 'material', category: 'material', tier: 3, level: 12 },
+      {
+        itemId: 'item.qingyun-secret-crystal',
+        name: '青云秘晶',
+        kind: 'material',
+        category: 'material',
+        tier: 3,
+        level: 12,
+        disassembleOutputs: { 'item.yunling-stone': 1 },
+      },
+      {
+        itemId: 'item.demon-dan',
+        name: '妖丹',
+        kind: 'material',
+        category: 'material',
+        tier: 2,
+        level: 12,
+        disassembleOutputs: { 'item.yunling-stone': 2 },
+      },
+    ],
+    encounters: [],
+  })
+
+  const crystalUsages = resolveItemUsages('item.qingyun-secret-crystal')
+  assert.equal(crystalUsages.disassembleMaterials.length, 1)
+  assert.equal(crystalUsages.disassembleMaterials[0].itemId, 'item.yunling-stone')
+  assert.equal(crystalUsages.disassembleMaterials[0].recipeAmount, 1)
+
+  const danUsages = resolveItemUsages('item.demon-dan')
+  assert.equal(danUsages.disassembleMaterials.length, 1)
+  assert.equal(danUsages.disassembleMaterials[0].itemId, 'item.yunling-stone')
+  assert.equal(danUsages.disassembleMaterials[0].recipeAmount, 2)
+})

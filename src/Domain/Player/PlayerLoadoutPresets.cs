@@ -194,19 +194,33 @@ public static class PlayerLoadoutPresets
         }
 
         bool TraitAllowed(string id) => id is not null && CombatTraitRules.AllTraits.ContainsKey(id) && player.Progression.UnlockedTraits.ContainsKey(id);
-        var traits = config.TraitIds.Where(TraitAllowed).Distinct(StringComparer.Ordinal).ToList();
-        if (traits.Count != config.TraitIds.Count) skipped.Add("未觉醒或重复的特质");
+        var rawTraits = config.TraitIds.Where(TraitAllowed).Distinct(StringComparer.Ordinal).ToList();
+        if (rawTraits.Count != config.TraitIds.Count) skipped.Add("未觉醒或重复的特质");
+        var traits = new List<string>(rawTraits.Count);
+        foreach (var id in rawTraits)
+        {
+            if (traits.Any(existing => CombatTraitRules.AreMutuallyExclusive(existing, id)))
+            {
+                skipped.Add(CombatTraitRules.AllTraits[id].Name);
+                continue;
+            }
+            traits.Add(id);
+        }
         var capacity = CombatTraitRules.CalculateCapacity(player.Progression.RealmLevel);
         if (CombatTraitRules.TotalCost(traits) > capacity)
         {
             skipped.Add("特质容量");
             traits = player.Progression.TraitIds.Where(TraitAllowed).ToList();
-            if (CombatTraitRules.TotalCost(traits) > capacity) traits.Clear();
+            if (CombatTraitRules.TotalCost(traits) > capacity
+                || CombatTraitRules.FindMutuallyExclusivePair(traits) is not null) traits.Clear();
         }
         else if (traits.Count != config.TraitIds.Count)
         {
             foreach (var current in player.Progression.TraitIds.Where(TraitAllowed))
-                if (!traits.Contains(current) && CombatTraitRules.TotalCost([.. traits, current]) <= capacity) traits.Add(current);
+                if (!traits.Contains(current)
+                    && !traits.Any(existing => CombatTraitRules.AreMutuallyExclusive(existing, current))
+                    && CombatTraitRules.TotalCost([.. traits, current]) <= capacity)
+                    traits.Add(current);
         }
 
         var abilities = new string?[config.AbilitySlots.Count];

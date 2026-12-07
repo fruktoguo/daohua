@@ -17,9 +17,23 @@
   --text: #e9e3d2;
   --text-bright: #ffffff;
   --text-dim: rgba(233, 227, 210, 0.56);
+  --text-primary: var(--text);
+  --text-main: var(--text);
   --text-muted: var(--text-dim);
   --text-normal: var(--text-bright);
   --text-sub: var(--text-dim);
+  --muted: var(--text-dim);
+  --ink-grey: var(--text-dim);
+  --surface-card: rgba(255, 255, 255, 0.03);
+  --surface-alt: rgba(255, 255, 255, 0.03);
+  --surface-soft: rgba(255, 255, 255, 0.04);
+  --surface-input: rgba(0, 0, 0, 0.24);
+  --border: rgba(201, 180, 109, 0.22);
+  --border-subtle: rgba(201, 180, 109, 0.16);
+  --border-color: var(--border);
+  --border-gold: rgba(201, 180, 109, 0.36);
+  --gold-deep: #9c8444;
+  --crimson: var(--danger);
   --scrollbar-thumb: rgba(201, 180, 109, 0.3);
   --scrollbar-thumb-hover: rgba(201, 180, 109, 0.5);
   --jade: #72a98c;
@@ -31,6 +45,8 @@
   --sidebar-width: 250px;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
 
   /* Typography Tokens: 阶梯字号标准尺度 */
   --text-3xs: 8px;
@@ -57,6 +73,7 @@
   --font-size-hero: var(--text-hero);
 
   /* 常用字体族别名 */
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, SimSun, serif;
   --font-number: "JetBrains Mono", Consolas, monospace;
   --font-numeric: "JetBrains Mono", Consolas, monospace;
   --font-kaiti: "Kaiti SC", STKaiti, KaiTi, serif;
@@ -1424,6 +1441,13 @@ input[type="checkbox"] {
   color: #dfb36e;
   background: rgba(212, 163, 89, 0.14);
   white-space: nowrap;
+}
+
+/* 灵石不足降级为 1× 标准修炼时的警示徽标 */
+.badge-spirit-stone.is-insufficient {
+  border-color: rgba(217, 119, 102, 0.5);
+  color: #e6a396;
+  background: rgba(186, 74, 58, 0.16);
 }
 
 /* 徽标内嵌实体图标（灵石等，道具位图走 image-rendering 像素化） */
@@ -14112,6 +14136,17 @@ input[type="checkbox"] {
   font-size: 11px;
   font-weight: normal;
   color: var(--text-dim);
+}
+
+.insight-traits-filter-bar {
+  margin-bottom: 0;
+}
+
+.insight-traits-filter-reset {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 1;
 }
 
 .insight-traits-bar-list {

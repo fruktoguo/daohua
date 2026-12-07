@@ -292,6 +292,25 @@ function rebuildUsageIndexIfNeeded(
     })
   }
 
+  // 3b. 扫描可分解材料（disassembleOutputs）写入分解产出索引
+  for (const item of safeItems) {
+    if (!item.disassembleOutputs || nextDisassembleMap.has(item.itemId)) continue
+    const mats: ItemDisassembleMaterial[] = Object.entries(item.disassembleOutputs)
+      .filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1]) && entry[1] > 0)
+      .map(([outId, amt]) => {
+        const matDef = findItemInCatalog(safeItems, outId)
+        const matEqDef = findEquipmentInCatalog(safeEquipment, outId)
+        return {
+          itemId: outId,
+          itemName: resolveAssetName(currentT, outId, matDef?.name, matEqDef?.name),
+          recipeAmount: amt,
+        }
+      })
+    if (mats.length > 0) {
+      nextDisassembleMap.set(item.itemId, mats)
+    }
+  }
+
   craftingUsageIndex = nextCraftingMap
   buildingUsageIndex = nextBuildingMap
   enhanceProtectionIndex = nextEnhanceMap
@@ -336,6 +355,7 @@ export function resolveItemUsages(itemId: string): ItemUsagesResult {
   const isMingshi = itemId === 'item.mingshi'
   const isZhujiPill = itemId === 'item.zhuji-pill'
   const isReverseFatePill = itemId === 'item.reverse-fate-pill'
+  const isSuilingPill = itemId === 'item.suiling-pill'
   const isZongmenLingpai = itemId === 'item.zongmen-lingpai'
   const isTome = itemId.startsWith('item.tome.')
   const isFragment = itemId.startsWith('item.fragment.')
@@ -413,6 +433,12 @@ export function resolveItemUsages(itemId: string): ItemUsagesResult {
       tag: t('game.itemUsages.tagPill'),
       title: t('game.itemUsages.reverseFatePillTitle'),
       desc: t('game.itemUsages.reverseFatePillDesc'),
+    })
+  } else if (isSuilingPill) {
+    generals.push({
+      tag: t('game.itemUsages.tagPill'),
+      title: t('game.itemUsages.suilingPillTitle'),
+      desc: t('game.itemUsages.suilingPillDesc'),
     })
   } else if (isZongmenLingpai) {
     generals.push({

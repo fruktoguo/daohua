@@ -109,7 +109,7 @@ public sealed class PlayerHeavenGateState
     /// <summary>是否已完成入天门（灵根正式生效）。</summary>
     public bool Entered { get; set; }
 
-    /// <summary>逆天改命累计次数：永久保留，不随突破或重洗重置。</summary>
+    /// <summary>逆天改命累计次数：默认永久保留，不随突破或重洗重置；仅服用碎灵丹时主动归零。</summary>
     public int RerollCount { get; set; }
 
     /// <summary>本地状态版本号：任何写入自增，供属性缓存失效检测。</summary>
@@ -135,5 +135,14 @@ public sealed class PlayerHeavenGateState
     public void ClearKeepRerollCount()
     {
         Apply(null, null, false, RerollCount);
+    }
+
+    /// <summary>
+    /// 碎灵丹重置：仅清空天门与灵根状态（已抽取/已生效灵根归空、退出入天门态）并将逆天改命次数归零，
+    /// 绝不触碰角色境界、修为、底蕴或根基等任何其他成长状态。
+    /// </summary>
+    public void ResetBySuilingPill()
+    {
+        Apply(null, null, false, 0);
     }
 }

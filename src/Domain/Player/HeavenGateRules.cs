@@ -18,6 +18,9 @@ public static class HeavenGateRules
     /// <summary>逆命丹道具 ID：炼丹特殊配方产出，逆天改命时可选用。</summary>
     public const string ReverseFatePillItemId = "item.reverse-fate-pill";
 
+    /// <summary>碎灵丹道具 ID：系统商店直售，已开过天门者服用后清空当前灵根并归零逆天改命次数，回到未开天门态免费重抽（不改动境界与修为）。</summary>
+    public const string SuilingPillItemId = "item.suiling-pill";
+
     /// <summary>炼制逆命丹消耗的底蕴比例：按当前升级所需修为折算（25%）。</summary>
     public const double ReverseFatePillFoundationRatio = 0.25;
 

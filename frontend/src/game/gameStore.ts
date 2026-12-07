@@ -1074,3 +1074,28 @@ export function useGameStoreWhenVisible<T>(hidden: boolean, selector: (state: Ga
   }
   return snapshotRef.current.value
 }
+
+/**
+ * 判定角色当前是否处于战斗中（与服务端 IsPlayerInCombat 严格同源，返回布尔标量，
+ * 避免订阅组件随队列读条进度或斗法详情帧高频重绘）。
+ */
+export function selectIsPlayerInCombat(state: Pick<GameStore, 'duel' | 'queue'>): boolean {
+  if (state.duel.activeDuelId) return true
+  const entries = state.queue.entries
+  if (entries.length === 0) return false
+  const head = entries[0]
+  if (
+    head.expedition != null
+    || head.type === 'combat'
+    || head.executionKind === 'combat-encounter'
+    || head.executionKind === 'dungeon'
+  ) {
+    return true
+  }
+  for (let i = 1; i < entries.length; i++) {
+    if (entries[i].expedition != null) {
+      return true
+    }
+  }
+  return false
+}

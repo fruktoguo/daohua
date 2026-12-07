@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react'
-import { calculateTraitCapacity } from '../game/combatConstants'
+import { calculateTraitCapacity, findMutuallyExclusiveTrait } from '../game/combatConstants'
 import { displayTraitDefinition } from '../game/traitCatalog'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
@@ -459,8 +459,10 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
                 const def = displayTraitDefinition(traitCatalog, trait.id)
                 if (!def) return []
                 const isEquipped = draft.traitIds.includes(trait.id)
-                return [{ def, level: trait.level, isEquipped, disabled: !isEquipped && spent + def.cost > capacity }]
+                const hasConflict = !isEquipped && findMutuallyExclusiveTrait(draft.traitIds, trait.id) !== null
+                return [{ def, level: trait.level, isEquipped, disabled: !isEquipped && (hasConflict || spent + def.cost > capacity) }]
               })} onToggle={id => {
+                if (!draft.traitIds.includes(id) && findMutuallyExclusiveTrait(draft.traitIds, id) !== null) return
                 const traitIds = draft.traitIds.includes(id) ? draft.traitIds.filter(old => old !== id) : [...draft.traitIds, id]
                 setDraft(configForSave({
                   ...draft,

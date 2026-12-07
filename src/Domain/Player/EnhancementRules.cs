@@ -36,6 +36,10 @@ public static class EnhancementRules
 
     /// <summary>强化判定独立通道：与战斗命中/暴击/掉落通道完全隔离，不扰战斗随机流。</summary>
     private const ulong RollChannel = 0xE0A1;
+    /// <summary>万机之神的赐福：有保护强化失败时不掉级判定独立子通道。</summary>
+    private const ulong ProtectNoDropRollChannel = 0xE0A2;
+    /// <summary>万机之神的赐福：强化成功时改为直接提升 2 级判定独立子通道。</summary>
+    private const ulong DoubleUpgradeRollChannel = 0xE0A3;
 
     // 目标等级 1..20 的基础成功率查表：+1 为 50%，+2..+3 为 45%，+4..+6 为 40%，+7..+10 为 35%，+11..+20 统一为 30%。
     private static readonly double[] SuccessTable =
@@ -53,6 +57,10 @@ public static class EnhancementRules
         FailProtected = 1,
         /// <summary>强化失败且无护符：强化等级归零回到基础键。</summary>
         FailReset = 2,
+        /// <summary>强化大成功（万机之神的赐福）：直接提升 2 级，受全局上限 +20 截断。</summary>
+        SuccessDouble = 3,
+        /// <summary>强化失败且触发赐福护级：总计消耗 3 倍保护材料并保留当前等级不掉级。</summary>
+        FailProtectedNoDrop = 4,
     }
 
     /// <summary>强化行动准入裁决。</summary>
@@ -66,14 +74,15 @@ public static class EnhancementRules
         Blocked = 2,
     }
 
-    /// <summary>一次强化轮次的准入快照：目标、成本、成功率在开轮时冻结，整轮内不变。</summary>
+    /// <summary>一次强化轮次的准入快照：目标、成本、成功率与 3 倍保护材料余量标记在开轮时冻结，整轮内不变。</summary>
     public sealed record Preparation(
         ItemId ItemId,
         int CurrentLevel,
         int TargetLevel,
         double SpiritStoneCost,
         ItemId? ProtectionItemId,
-        double SuccessRate);
+        double SuccessRate,
+        bool CanAffordTripleProtection = false);
 
     /// <summary>解析强化 +N 资产变体：基础键返回 0，非强化变体（无法解析或负级）返回 null。</summary>
     public static int? ParseLevel(string? variant)
@@ -289,7 +298,8 @@ public static class EnhancementRules
     public static Preparation? Resolve(PlayerLoadoutState loadout, ActionIntent intent,
         IReadOnlyDictionary<AssetKey, double> holdings, GameDataCatalog? gameData,
         double techniqueLevel, out Check check, out string reason, int? currentTrackedLevel = null,
-        double consumableBonus = 0, IReadOnlyList<IPlayerActionState>? actions = null, Guid? excludeActionId = null)
+        double consumableBonus = 0, IReadOnlyList<IPlayerActionState>? actions = null, Guid? excludeActionId = null,
+        double spiritStoneMultiplier = 1.0)
     {
         check = Check.Blocked;
         reason = "强化材料不足，行动受阻。";
@@ -384,7 +394,7 @@ public static class EnhancementRules
             }
         }
         var target = current + 1;
-        var spiritStoneCost = SpiritStoneCostFor(target);
+        var spiritStoneCost = SpiritStoneCostFor(target) * Math.Max(0d, spiritStoneMultiplier);
         if (holdings.GetValueOrDefault(new AssetKey(new ItemId(SpiritStoneItemId))) < spiritStoneCost)
             return null;
         var protectLevel = 0;
@@ -394,6 +404,7 @@ public static class EnhancementRules
             protectLevel = Math.Max(2, (int)Math.Floor(protectParameter));
 
         ItemId? effectiveProtectionItemId = null;
+        var canAffordTripleProtection = false;
         if (protectionItemId is { } protectionId && current >= protectLevel)
         {
             var protectionKey = new AssetKey(protectionId);
@@ -401,20 +412,23 @@ public static class EnhancementRules
             var occupiedProtection = CountOccupied(loadout, actions, protectionId.Value, 0, excludeActionId);
             var availableProtection = holdings.GetValueOrDefault(protectionKey) - occupiedProtection;
             // 保护材料恒为无强化基础件；当保护材料即目标装备且当前等级为 0 时，
-            // 本体与代护件共用同一资产键，需 ≥2（1 本体 + 1 代护）。
-            var required = protectionKey == new AssetKey(itemId) && current == 0 ? 2 : 1;
+            // 本体与代护件共用同一资产键，需 ≥2（1 本体 + 1 代护）；触发 3 倍保护需 ≥4（1 本体 + 3 代护）。
+            var sharesTargetBaseKey = protectionKey == new AssetKey(itemId) && current == 0;
+            var required = sharesTargetBaseKey ? 2 : 1;
             if (availableProtection < required)
             {
                 reason = "强化保护材料不足，行动受阻。";
                 return null;
             }
             effectiveProtectionItemId = protectionId;
+            canAffordTripleProtection = availableProtection >= (sharesTargetBaseKey ? 4 : 3);
         }
         check = Check.Ready;
         reason = string.Empty;
         var toolSuccessBonus = TechniqueCatalog.EquippedToolEnhancementSuccessBonus(loadout, gameData);
         return new Preparation(itemId, current, target, spiritStoneCost,
-            effectiveProtectionItemId, SuccessRate(target, techniqueLevel, consumableBonus + toolSuccessBonus));
+            effectiveProtectionItemId, SuccessRate(target, techniqueLevel, consumableBonus + toolSuccessBonus),
+            canAffordTripleProtection);
     }
 
     /// <summary>
@@ -458,14 +472,35 @@ public static class EnhancementRules
 
     /// <summary>
     /// 当轮确定性判定：种子取行动实例 Id 前 8 字节，计数维度用已完成轮次，
-    /// 独立通道保证与战斗随机流互不影响；同一实例同一轮次必得同一结果。
+    /// 主成败（0xE0A1）、赐福护级（0xE0A2）与赐福跳 2 级（0xE0A3）分走独立通道，
+    /// 保证与战斗随机流互不影响；同一实例同一轮次必得同一结果。
     /// </summary>
-    public static Outcome Roll(Guid actionInstanceId, double completedRepeats, Preparation prep)
+    public static Outcome Roll(Guid actionInstanceId, double completedRepeats, Preparation prep,
+        double protectNoDropRate = 0, double doubleUpgradeRate = 0)
     {
         var seed = BitConverter.ToInt64(actionInstanceId.ToByteArray(), 0);
         var roll = DeterministicRoll.Next(seed, 0, completedRepeats, RollChannel);
-        if (roll < prep.SuccessRate) return Outcome.Success;
-        return prep.ProtectionItemId is not null ? Outcome.FailProtected : Outcome.FailReset;
+        if (roll < prep.SuccessRate)
+        {
+            if (doubleUpgradeRate > 0)
+            {
+                var doubleRoll = DeterministicRoll.Next(seed, 0, completedRepeats, DoubleUpgradeRollChannel);
+                if (doubleRoll < doubleUpgradeRate)
+                    return Outcome.SuccessDouble;
+            }
+            return Outcome.Success;
+        }
+        if (prep.ProtectionItemId is not null)
+        {
+            if (protectNoDropRate > 0 && prep.CanAffordTripleProtection)
+            {
+                var protectRoll = DeterministicRoll.Next(seed, 0, completedRepeats, ProtectNoDropRollChannel);
+                if (protectRoll < protectNoDropRate)
+                    return Outcome.FailProtectedNoDrop;
+            }
+            return Outcome.FailProtected;
+        }
+        return Outcome.FailReset;
     }
 
     /// <summary>装备配表 enhanceProtectionItems 数组读出；缺省/非数组/空串条目剔除，返回 null 表示未配置。</summary>
@@ -486,6 +521,8 @@ public static class EnhancementRules
     public static int ResultLevel(Preparation prep, Outcome outcome) => outcome switch
     {
         Outcome.Success => prep.TargetLevel,
+        Outcome.SuccessDouble => Math.Min(MaxLevel, prep.CurrentLevel + 2),
+        Outcome.FailProtectedNoDrop => prep.CurrentLevel,
         Outcome.FailProtected => Math.Max(0, prep.CurrentLevel - 1),
         _ => 0
     };

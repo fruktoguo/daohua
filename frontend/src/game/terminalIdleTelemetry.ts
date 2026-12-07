@@ -111,6 +111,7 @@ const SPECIAL_ENTITY_ENGLISH_NAMES: Readonly<Record<string, string>> = {
   'item.gongde-bound': 'Bound Merit',
   'item.storage-bag.broken': 'Broken Storage Bag',
   'item.reverse-fate-pill': 'Reverse-Fate Pill',
+  'item.suiling-pill': 'Spirit-Shatter Pill',
   'item.zhuji-pill': 'Foundation Pill',
   'alchemy.refine-zhuji-pill': 'Refine Foundation Pill',
 }

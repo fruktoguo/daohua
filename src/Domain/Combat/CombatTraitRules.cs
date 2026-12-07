@@ -68,6 +68,198 @@ public static class CombatTraitRules
     /// <summary>天罡断岳引导受击状态与神行符状态标识。</summary>
     public const string TiangangBuffId = "buff.tiangang", ShenxingBuffId = "buff.shenxing";
 
+    // ==================== 技艺特质标识（主标签：technique） ====================
+    /// <summary>流水线：制造四艺速度池 +200%（每级 +5%），制造整栏感悟归零。</summary>
+    public const string PipelineTraitId = "trait.liushuixian";
+    /// <summary>慢工出细活：制造四艺（不含底蕴配方）最终耗时 ×3，期望成品 +20%（每级 +5%）。</summary>
+    public const string SlowCraftTraitId = "trait.manggongchuxihuo";
+    /// <summary>万机之神的赐福：强化灵石 ×2，有保护失败 10% 扣 3 倍保护材料不掉级，成功 1%（每级 +5%）升 2 级。</summary>
+    public const string MachineGodBlessingTraitId = "trait.wanjizhishendecifu";
+    /// <summary>凡品技艺速度特质标识（各单艺 +10%）。</summary>
+    public const string XunhuoTraitId = "trait.xunhuo";
+    public const string TingchuiTraitId = "trait.tingchui";
+    public const string WenhaoTraitId = "trait.wenhao";
+    public const string BianzhenTraitId = "trait.bianzhen";
+    public const string ShicaoTraitId = "trait.shicao";
+    public const string XunkuangTraitId = "trait.xunkuang";
+    public const string WencuiTraitId = "trait.wencui";
+    /// <summary>黄品双艺速度特质标识（各 +27.5%）。</summary>
+    public const string LuhuochunshuTraitId = "trait.luhuochunshu";
+    public const string FuzhentongxiuTraitId = "trait.fuzhentongxiu";
+    public const string ShanyeshuluTraitId = "trait.shanyeshulu";
+    /// <summary>玄品制造四艺速度特质标识（+65%）。</summary>
+    public const string BaigongxianshuTraitId = "trait.baigongxianshu";
+    /// <summary>玄品全七艺技艺经验与伴生底蕴特质标识（+40%）。</summary>
+    public const string WenguzhixinTraitId = "trait.wenguzhixin";
+    /// <summary>地品全七艺速度特质标识（+105%）。</summary>
+    public const string BaiyitongmingTraitId = "trait.baiyitongming";
+
+    /// <summary>按特质等级计算常规正向线性成长系数：1 + 0.05 × (Lv - 1)。</summary>
+    public static double TraitLevelScale(int level) => 1.0 + 0.05 * (Math.Max(1, level) - 1);
+
+    /// <summary>判断两项特质是否装配互斥（当前仅「流水线」与「慢工出细活」互斥）。</summary>
+    public static bool AreMutuallyExclusive(string firstId, string secondId)
+        => (string.Equals(firstId, PipelineTraitId, StringComparison.Ordinal)
+            && string.Equals(secondId, SlowCraftTraitId, StringComparison.Ordinal))
+        || (string.Equals(firstId, SlowCraftTraitId, StringComparison.Ordinal)
+            && string.Equals(secondId, PipelineTraitId, StringComparison.Ordinal));
+
+    /// <summary>在特质 ID 列表中查找首对互斥特质；无冲突返回 null。</summary>
+    public static (string First, string Second)? FindMutuallyExclusivePair(IEnumerable<string>? traitIds)
+    {
+        if (traitIds is null) return null;
+        var hasPipeline = false;
+        var hasSlowCraft = false;
+        foreach (var id in traitIds)
+        {
+            if (string.Equals(id, PipelineTraitId, StringComparison.Ordinal)) hasPipeline = true;
+            else if (string.Equals(id, SlowCraftTraitId, StringComparison.Ordinal)) hasSlowCraft = true;
+            if (hasPipeline && hasSlowCraft) return (PipelineTraitId, SlowCraftTraitId);
+        }
+        return null;
+    }
+
+    /// <summary>判断某特质是否归属「技艺」主标签（用于轮内锁定快照的精确过滤）。</summary>
+    public static bool IsTechniqueTrait(string traitId)
+        => AllTraits.TryGetValue(traitId, out var def) && def.MainTagIds.Contains(Technique);
+
+    /// <summary>判断技艺 ID 是否属于制造四艺（炼丹、炼器、符箓、阵法）。</summary>
+    public static bool IsCraftingTechnique(string? technique)
+        => technique is Domain.GameData.TechniqueCatalog.Alchemy
+            or Domain.GameData.TechniqueCatalog.Forging
+            or Domain.GameData.TechniqueCatalog.Talisman
+            or Domain.GameData.TechniqueCatalog.Formation;
+
+    /// <summary>
+    /// 捕获玩家当前已装配的技艺特质与等级快照（用于单轮开跑锁定）：
+    /// 返回的字典永远非 null——空字典表示「本轮明确锁定为无技艺特质」，与 null（未锁定）语义严格区分。
+    /// </summary>
+    public static IReadOnlyDictionary<string, int> CaptureTechniqueTraits(
+        IReadOnlyList<string>? traitIds,
+        IReadOnlyDictionary<string, TraitProgressState>? unlockedTraits)
+    {
+        var locked = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (traitIds is null || traitIds.Count == 0) return locked;
+        for (var i = 0; i < traitIds.Count; i++)
+        {
+            var id = traitIds[i];
+            if (!IsTechniqueTrait(id)) continue;
+            var level = unlockedTraits is not null && unlockedTraits.TryGetValue(id, out var progress)
+                ? Math.Max(1, progress.Level)
+                : 1;
+            locked[id] = level;
+        }
+        return locked;
+    }
+
+    /// <summary>从快照状态（PlayerProgressionState）捕获当前技艺特质与等级映射。</summary>
+    public static IReadOnlyDictionary<string, int> CaptureTechniqueTraits(
+        IReadOnlyList<string>? traitIds,
+        IReadOnlyList<TraitProgressState>? unlockedTraits)
+    {
+        var locked = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (traitIds is null || traitIds.Count == 0) return locked;
+        Dictionary<string, int>? levels = null;
+        if (unlockedTraits is { Count: > 0 })
+        {
+            levels = new Dictionary<string, int>(unlockedTraits.Count, StringComparer.Ordinal);
+            for (var i = 0; i < unlockedTraits.Count; i++)
+                levels[unlockedTraits[i].Id] = Math.Max(1, unlockedTraits[i].Level);
+        }
+        for (var i = 0; i < traitIds.Count; i++)
+        {
+            var id = traitIds[i];
+            if (!IsTechniqueTrait(id)) continue;
+            locked[id] = levels is not null && levels.TryGetValue(id, out var lv) ? lv : 1;
+        }
+        return locked;
+    }
+
+    /// <summary>浅克隆轮内锁定特质字典；输入 null 返回 null，非 null 返回只读副本防止外部篡改。</summary>
+    public static IReadOnlyDictionary<string, int>? CloneLockedTechniqueTraits(IReadOnlyDictionary<string, int>? locked)
+        => locked is null ? null : new Dictionary<string, int>(locked, StringComparer.Ordinal);
+
+    /// <summary>计算给定技艺行动从本轮锁定技艺特质中获得的速度加成比率（并入技艺速度除数池加算）。</summary>
+    public static double ResolveTechniqueSpeedRatio(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique)
+    {
+        if (techniqueTraits is null || techniqueTraits.Count == 0 || string.IsNullOrEmpty(technique)
+            || !Domain.GameData.TechniqueCatalog.IsKnown(technique))
+            return 0d;
+
+        var ratio = 0d;
+        var isCrafting = IsCraftingTechnique(technique);
+        foreach (var (id, level) in techniqueTraits)
+        {
+            var baseRatio = id switch
+            {
+                XunhuoTraitId when technique == Domain.GameData.TechniqueCatalog.Alchemy => 0.10,
+                TingchuiTraitId when technique == Domain.GameData.TechniqueCatalog.Forging => 0.10,
+                WenhaoTraitId when technique == Domain.GameData.TechniqueCatalog.Talisman => 0.10,
+                BianzhenTraitId when technique == Domain.GameData.TechniqueCatalog.Formation => 0.10,
+                ShicaoTraitId when technique == Domain.GameData.TechniqueCatalog.Gathering => 0.10,
+                XunkuangTraitId when technique == Domain.GameData.TechniqueCatalog.Mining => 0.10,
+                WencuiTraitId when technique == Domain.GameData.TechniqueCatalog.Enhancement => 0.10,
+                LuhuochunshuTraitId when technique is Domain.GameData.TechniqueCatalog.Alchemy or Domain.GameData.TechniqueCatalog.Forging => 0.275,
+                FuzhentongxiuTraitId when technique is Domain.GameData.TechniqueCatalog.Talisman or Domain.GameData.TechniqueCatalog.Formation => 0.275,
+                ShanyeshuluTraitId when technique is Domain.GameData.TechniqueCatalog.Gathering or Domain.GameData.TechniqueCatalog.Mining => 0.275,
+                BaigongxianshuTraitId when isCrafting => 0.65,
+                BaiyitongmingTraitId => 1.05,
+                PipelineTraitId when isCrafting => 2.00,
+                _ => 0d
+            };
+            if (baseRatio > 0)
+                ratio += baseRatio * TraitLevelScale(level);
+        }
+        return ratio;
+    }
+
+    /// <summary>判断「慢工出细活」是否对本次行动生效：仅四项制造技艺且不消耗底蕴的配方生效。</summary>
+    public static bool IsSlowCraftEffective(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique, double foundationCostRatio)
+        => techniqueTraits is not null
+            && IsCraftingTechnique(technique)
+            && foundationCostRatio <= 0
+            && techniqueTraits.ContainsKey(SlowCraftTraitId);
+
+    /// <summary>解析制造独立耗时倍率：「慢工出细活」生效时最终耗时 ×3（锁定不成长），否则为 1.0。</summary>
+    public static double ResolveCraftingDurationMultiplier(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique, double foundationCostRatio)
+        => IsSlowCraftEffective(techniqueTraits, technique, foundationCostRatio) ? 3.0 : 1.0;
+
+    /// <summary>解析「慢工出细活」期望额外产出比率（Lv.1 +20%，每级 +5%）；未生效或底蕴配方返回 0。</summary>
+    public static double ResolveCraftingExtraOutputRatio(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique, double foundationCostRatio)
+        => IsSlowCraftEffective(techniqueTraits, technique, foundationCostRatio)
+            && techniqueTraits!.TryGetValue(SlowCraftTraitId, out var lv)
+            ? 0.20 * TraitLevelScale(lv)
+            : 0d;
+
+    /// <summary>判断「流水线」是否压制本轮制造感悟（四制造生效，整栏感悟归零且优先于温故知新）。</summary>
+    public static bool IsCraftingInsightSuppressed(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique)
+        => techniqueTraits is not null
+            && IsCraftingTechnique(technique)
+            && techniqueTraits.ContainsKey(PipelineTraitId);
+
+    /// <summary>解析「温故知新」七艺技艺经验与伴生底蕴加成比率（Lv.1 +40%，每级 +5%）。</summary>
+    public static double ResolveTechniqueExpBonusRatio(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique)
+        => techniqueTraits is not null
+            && !string.IsNullOrEmpty(technique)
+            && Domain.GameData.TechniqueCatalog.IsKnown(technique)
+            && techniqueTraits.TryGetValue(WenguzhixinTraitId, out var lv)
+            ? 0.40 * TraitLevelScale(lv)
+            : 0d;
+
+    /// <summary>解析「万机之神的赐福」强化灵石消耗倍率（持有时翻倍为 2.0，锁定不成长）。</summary>
+    public static double EnhancementSpiritStoneMultiplier(IReadOnlyDictionary<string, int>? techniqueTraits)
+        => techniqueTraits is not null && techniqueTraits.ContainsKey(MachineGodBlessingTraitId) ? 2.0 : 1.0;
+
+    /// <summary>解析「万机之神的赐福」保护失败时不掉级概率（持有时固定 10%，A2 方案不随等级成长）。</summary>
+    public static double EnhancementProtectNoDropRate(IReadOnlyDictionary<string, int>? techniqueTraits)
+        => techniqueTraits is not null && techniqueTraits.ContainsKey(MachineGodBlessingTraitId) ? 0.10 : 0d;
+
+    /// <summary>解析「万机之神的赐福」强化成功时改为 +2 级概率（Lv.1 1%，每级 +5%，Lv.20 为 1.95%）。</summary>
+    public static double EnhancementDoubleUpgradeRate(IReadOnlyDictionary<string, int>? techniqueTraits)
+        => techniqueTraits is not null && techniqueTraits.TryGetValue(MachineGodBlessingTraitId, out var lv)
+            ? 0.01 * TraitLevelScale(lv)
+            : 0d;
+
     /// <summary>解析携带「火神」特质后的实际伤害五行属性（仅覆写/附加元素，不改变伤害大类）。</summary>
     public static CombatElement ResolveDamageElement(IReadOnlyList<string>? traits, CombatElement baseElement)
         => ContainsTrait(traits, HuoshenTraitId) ? CombatElement.Fire : baseElement;
@@ -134,12 +326,14 @@ public static class CombatTraitRules
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["action-speed"] = "行动速度",
+            ["alchemy"] = "炼丹",
             ["armor"] = "护甲",
             ["battle-start"] = "开战",
             ["break"] = "破招",
             ["burn"] = "燃烧",
             ["cooldown-speed"] = "冷却加速",
             ["cost"] = "有代价",
+            ["crafting"] = "制造",
             ["critical"] = "暴击",
             ["critical-avoidance"] = "免爆",
             ["critical-damage"] = "暴击伤害",
@@ -148,9 +342,13 @@ public static class CombatTraitRules
             ["damage-reduction"] = "免伤",
             ["duel"] = "单挑",
             ["element-conversion"] = "元素转换",
+            ["enhancement"] = "秘法",
             ["evasion"] = "闪避",
+            ["extra-output"] = "额外产出",
             ["fire"] = "火属性",
+            ["forging"] = "炼器",
             ["formation"] = "阵法",
+            ["gathering"] = "采集",
             ["hitpoints-regen"] = "气血自回",
             ["accuracy"] = "命中",
             ["invisibility"] = "隐身",
@@ -158,6 +356,7 @@ public static class CombatTraitRules
             ["manapoints-regen"] = "灵力自回",
             ["max-hitpoints"] = "气血上限",
             ["max-manapoints"] = "灵力上限",
+            ["mining"] = "挖掘",
             ["multiple-enemies"] = "多敌",
             ["no-basic-attack"] = "禁用普攻",
             ["parry"] = "化解",
@@ -171,6 +370,8 @@ public static class CombatTraitRules
             ["splash"] = "溅射",
             ["stacking"] = "叠层",
             ["talisman"] = "符箓",
+            ["technique-exp"] = "技艺经验",
+            ["technique-speed"] = "技艺速度",
             ["threat"] = "威胁",
             ["true-damage"] = "真实伤害",
             ["wave-end-healing"] = "波末治疗",
@@ -542,6 +743,40 @@ public static class CombatTraitRules
             Description: "燃血凝罡铸坚壁。开战及战斗中每 5 秒，将当前气血超出 20% 最大生命的部分视作受击伤害扣除（计入受击反应），并按 100% 转化为战内永久护盾；每波战斗结束时，剩余护盾等量转化为治疗（受治疗增幅加成）"));
         Add(new(ShanshenbuTraitId, "闪身步", 5, 15, [Survival], ["evasion", "yixing"],
             Description: "足踏虚空避寒芒。闪避攻击时获得 1 层「移形」（持续 5 秒），每 3 秒最多触发一次（随特质等级反比例缩短，20 级缩至 1.5 秒）"));
+
+        // ==================== 技艺特质（主标签：technique） ====================
+        Add(new(XunhuoTraitId, "循火", 1, 2, [Technique], ["alchemy", "technique-speed"],
+            Description: "文武火候了然于胸。炼丹速度提升 10%"));
+        Add(new(TingchuiTraitId, "听锤", 1, 2, [Technique], ["forging", "technique-speed"],
+            Description: "闻铁辨音落锤不虚。炼器速度提升 10%"));
+        Add(new(WenhaoTraitId, "稳毫", 1, 2, [Technique], ["talisman", "technique-speed"],
+            Description: "悬腕落墨一气呵成。符箓速度提升 10%"));
+        Add(new(BianzhenTraitId, "辨阵", 1, 2, [Technique], ["formation", "technique-speed"],
+            Description: "眼观八门阵纹自明。阵法速度提升 10%"));
+        Add(new(ShicaoTraitId, "识草", 1, 2, [Technique], ["gathering", "technique-speed"],
+            Description: "穿林识药顺手采撷。采集速度提升 10%"));
+        Add(new(XunkuangTraitId, "寻矿", 1, 2, [Technique], ["mining", "technique-speed"],
+            Description: "寻脉辨石下镐有神。挖掘速度提升 10%"));
+        Add(new(WencuiTraitId, "稳淬", 1, 2, [Technique], ["enhancement", "technique-speed"],
+            Description: "真火稳淬凝而不散。秘法速度提升 10%"));
+        Add(new(LuhuochunshuTraitId, "炉火纯熟", 2, 5, [Technique], ["alchemy", "forging", "technique-speed"],
+            Description: "丹炉器鼎一脉相通。炼丹与炼器速度提升 27.5%"));
+        Add(new(FuzhentongxiuTraitId, "符阵同修", 2, 5, [Technique], ["talisman", "formation", "technique-speed"],
+            Description: "符纹阵眼互参互融。符箓与阵法速度提升 27.5%"));
+        Add(new(ShanyeshuluTraitId, "山野熟路", 2, 5, [Technique], ["gathering", "mining", "technique-speed"],
+            Description: "踏遍青山采掘如风。采集与挖掘速度提升 27.5%"));
+        Add(new(BaigongxianshuTraitId, "百工娴熟", 3, 10, [Technique], ["crafting", "technique-speed"],
+            Description: "百工巧艺熟极生巧。炼丹、炼器、符箓与阵法制造速度提升 65%"));
+        Add(new(WenguzhixinTraitId, "温故知新", 3, 10, [Technique], ["technique-exp"],
+            Description: "温习旧艺每有新得。七项技艺经验与伴生底蕴获取提升 40%（不增加六维经验）"));
+        Add(new(BaiyitongmingTraitId, "百艺通明", 4, 15, [Technique], ["technique-speed"],
+            Description: "触类旁通万艺皆明。全部七项技艺速度提升 105%"));
+        Add(new(SlowCraftTraitId, "慢工出细活", 4, 12, [Technique], ["crafting", "extra-output", "cost"],
+            Description: "慢火细琢方成上品。炼丹、炼器、符箓与阵法制造（不含消耗底蕴配方）最终耗时变为 3 倍（锁定），期望成品数量提升 20%（整数必得、小数为额外产出 1 件的概率）；与「流水线」互斥"));
+        Add(new(PipelineTraitId, "流水线", 5, 16, [Technique], ["crafting", "technique-speed", "cost"],
+            Description: "分工疾造日成千器。炼丹、炼器、符箓与阵法制造速度提升 200%，但制造不再获得任何感悟（技艺经验、伴生底蕴、六维经验与修为归零，锁定）；与「慢工出细活」互斥"));
+        Add(new(MachineGodBlessingTraitId, "万机之神的赐福", 6, 20, [Technique], ["enhancement", "cost"],
+            Description: "机枢垂恩，巧夺天工。装备强化灵石消耗翻倍（锁定）；有保护强化失败时有 10% 概率（锁定）消耗 3 倍保护材料保留等级不掉级（余量不足则回退普通保护）；强化成功时有 1% 概率改为直接提升 2 级（受 +20 上限截断）"));
         return new ReadOnlyDictionary<string, TraitDefinition>(dict);
     }
 }

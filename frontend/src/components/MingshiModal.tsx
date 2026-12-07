@@ -1,8 +1,11 @@
-import { useEffect, useId, useMemo, useState } from 'react'
-import { useGameStore } from '../game/gameStore'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
+import { selectIsPlayerInCombat, useGameStore } from '../game/gameStore'
+import { DEFAULT_TRAVEL_LOCATION_ZH } from '../game/ids'
 import type { InventoryItem, TeleportAnchor, WorldMapDefinition } from '../game/types'
-import { useT } from '../i18n'
+import { useT, type TFunction } from '../i18n'
 import { gameClient } from '../network/gameClient'
+import { getSessionGeneration } from '../network/sessionState'
 import { ItemIcon } from './ItemDisplay'
 import { Modal } from './Modal'
 import { UnitNumber } from './UnitNumber'
@@ -16,17 +19,34 @@ function formatCooldownSeconds(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`
 }
 
-/** 按节点 ID 查所属区域名与节点名，兜底回退服务端下发的名称 */
+/** 按需从 Store 快照估算当前服务器墙钟秒数，避免订阅高频同步时钟字段 */
+function estimateServerNowUnixSeconds(): number {
+  const { serverTimeUnixSeconds, lastSyncPerformanceTime } = useGameStore.getState()
+  return serverTimeUnixSeconds > 0
+    ? serverTimeUnixSeconds + Math.max(0, (performance.now() - lastSyncPerformanceTime) / 1000)
+    : Date.now() / 1000
+}
+
+/** 按节点 ID 查所属区域名与节点名，统一经实体本地化解析以防漏出裸 ID 或硬编码中文 */
 function resolveAnchorLocation(
   nodeId: string,
   fallbackNodeName: string,
   maps: readonly WorldMapDefinition[],
+  t: TFunction,
 ): { nodeName: string; regionName: string | null } {
   for (const map of maps) {
     const found = map.nodes.find(node => node.nodeId === nodeId)
-    if (found) return { nodeName: found.name, regionName: map.name }
+    if (found) {
+      return {
+        nodeName: resolveLocalizedEntityName(t, 'location', found.nodeId, found.name, fallbackNodeName),
+        regionName: resolveLocalizedEntityName(t, 'location', map.mapId, map.name),
+      }
+    }
   }
-  return { nodeName: fallbackNodeName || nodeId, regionName: null }
+  return {
+    nodeName: resolveLocalizedEntityName(t, 'location', nodeId, fallbackNodeName),
+    regionName: null,
+  }
 }
 
 /**
@@ -45,39 +65,76 @@ export function MingshiModal({
 }): React.JSX.Element {
   const t = useT()
   const titleId = useId()
-  const world = useGameStore(state => state.world)
+  const worldNodeId = useGameStore(state => state.world.nodeId)
+  const worldEdgeId = useGameStore(state => state.world.edgeId)
+  const worldLocationName = useGameStore(state => state.world.locationName)
+  const cooldownUntil = useGameStore(state => state.world.mingshiCooldownUntilUnixSeconds ?? 0)
+  const teleportAnchorSlots = useGameStore(state => state.world.teleportAnchorSlots ?? 1)
+  const teleportAnchors = useGameStore(state => state.world.teleportAnchors)
   const maps = useGameStore(state => state.maps)
-  const queue = useGameStore(state => state.queue)
-  const duel = useGameStore(state => state.duel)
-  const serverTimeUnixSeconds = useGameStore(state => state.serverTimeUnixSeconds)
-  const lastSyncPerformanceTime = useGameStore(state => state.lastSyncPerformanceTime)
+  const isInCombat = useGameStore(selectIsPlayerInCombat)
   const [pendingKey, setPendingKey] = useState<string | null>(null)
-  const [nowTick, setNowTick] = useState(() => performance.now())
+  const [nowUnix, setNowUnix] = useState(() => estimateServerNowUnixSeconds())
+  const mountedRef = useRef(true)
 
-  const cooldownUntil = world.mingshiCooldownUntilUnixSeconds ?? 0
-  const estimatedNowUnixSeconds = serverTimeUnixSeconds > 0
-    ? serverTimeUnixSeconds + Math.max(0, (nowTick - lastSyncPerformanceTime) / 1000)
-    : Date.now() / 1000
-  const cooldownRemaining = Math.max(0, cooldownUntil - estimatedNowUnixSeconds)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (cooldownUntil > 0) {
+      setNowUnix(estimateServerNowUnixSeconds())
+    }
+  }, [cooldownUntil])
+
+  const cooldownRemaining = Math.max(0, cooldownUntil - nowUnix)
   const isCooldownActive = cooldownRemaining > 0.05
 
   useEffect(() => {
-    if (!isCooldownActive) return
-    const timer = window.setInterval(() => setNowTick(performance.now()), 500)
-    return () => window.clearInterval(timer)
+    if (!isCooldownActive) return undefined
+    let timer: number | undefined
+    const syncClock = () => setNowUnix(estimateServerNowUnixSeconds())
+    const startTimer = () => {
+      if (timer !== undefined || document.visibilityState === 'hidden') return
+      timer = window.setInterval(syncClock, 500)
+    }
+    const stopTimer = () => {
+      if (timer !== undefined) {
+        window.clearInterval(timer)
+        timer = undefined
+      }
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        stopTimer()
+      } else {
+        syncClock()
+        startTimer()
+      }
+    }
+    syncClock()
+    startTimer()
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      stopTimer()
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
   }, [isCooldownActive])
 
-  const unlockedSlots = Math.max(1, world.teleportAnchorSlots ?? 1)
+  const unlockedSlots = Math.max(1, teleportAnchorSlots)
   const anchorBySlot = useMemo(() => {
     const map = new Map<number, TeleportAnchor>()
-    for (const anchor of world.teleportAnchors ?? []) {
+    for (const anchor of teleportAnchors ?? []) {
       map.set(anchor.slotIndex, anchor)
     }
     return map
-  }, [world.teleportAnchors])
+  }, [teleportAnchors])
 
-  const isOnEdge = Boolean(world.edgeId) || world.nodeId === null
-  const isInResidence = Boolean(world.nodeId && world.nodeId.startsWith('node.zongmen.'))
+  const isOnEdge = Boolean(worldEdgeId) || worldNodeId === null
+  const isInResidence = Boolean(worldNodeId && worldNodeId.startsWith('node.zongmen.'))
   const canInscribeCurrent = !isOnEdge && !isInResidence && item.amount >= 1
   const inscribeDisabledReason = item.amount < 1
     ? t('app.mingshiModal.noStone')
@@ -87,20 +144,24 @@ export function MingshiModal({
         ? t('app.mingshiModal.cannotInscribeResidence')
         : null
 
-  // 与服务端 IsPlayerInCombat 保持同口径：活跃斗法、队首为战斗行动或任一行动存在远征战斗。
-  const isInCombat = Boolean(duel.activeDuelId)
-    || (queue.entries.length > 0 && (queue.entries[0].type === 'combat' || queue.entries[0].executionKind === 'combat-encounter'))
-    || queue.entries.some(entry => entry.expedition != null)
+  const localizedItemName = resolveAssetName(t, item.itemId, item.name)
+  const currentLocationDisplay = worldNodeId === null
+    ? (!worldLocationName || (isExternalLocaleActive() && worldLocationName === DEFAULT_TRAVEL_LOCATION_ZH)
+        ? t('combat.travel.badgeMoving')
+        : worldLocationName)
+    : resolveLocalizedEntityName(t, 'location', worldNodeId, worldLocationName)
 
   const handleInscribe = (slotIndex: number) => {
     if (pendingKey !== null || !canInscribeCurrent) return
     const key = `inscribe:${slotIndex}`
+    const sessionGen = getSessionGeneration()
     setPendingKey(key)
     const sent = gameClient.sendCommand('item.use', {
       itemId: item.itemId,
       mode: 'inscribe',
       slotIndex,
     }, 0, () => {
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setPendingKey(null)
     })
     if (!sent) setPendingKey(null)
@@ -109,12 +170,14 @@ export function MingshiModal({
   const handleTeleport = (slotIndex: number) => {
     if (pendingKey !== null || isInCombat || isCooldownActive || item.amount < 1) return
     const key = `teleport:${slotIndex}`
+    const sessionGen = getSessionGeneration()
     setPendingKey(key)
     const sent = gameClient.sendCommand('item.use', {
       itemId: item.itemId,
       mode: 'teleport',
       slotIndex,
     }, 0, ok => {
+      if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       setPendingKey(null)
       if (ok) onClose()
     })
@@ -129,7 +192,7 @@ export function MingshiModal({
         <div className="mingshi-dialog-header">
           <ItemIcon className="mingshi-dialog-icon" itemId={item.itemId} />
           <div className="mingshi-dialog-heading">
-            <h2 id={titleId}>{t('app.mingshiModal.title', { name: item.name })}</h2>
+            <h2 id={titleId}>{t('app.mingshiModal.title', { name: localizedItemName })}</h2>
             <div className="mingshi-dialog-meta">
               <span className="mingshi-meta-pill">
                 <span className="mingshi-meta-label">{t('app.mingshiModal.ownedLabel')}</span>
@@ -137,7 +200,7 @@ export function MingshiModal({
               </span>
               <span className="mingshi-meta-pill">
                 <span className="mingshi-meta-label">{t('app.mingshiModal.currentLocationLabel')}</span>
-                <span className="mingshi-meta-value">{world.locationName}</span>
+                <span className="mingshi-meta-value">{currentLocationDisplay}</span>
               </span>
               {isCooldownActive && (
                 <span className="mingshi-meta-pill is-cooldown">
@@ -161,9 +224,9 @@ export function MingshiModal({
           {slotIndices.map(slotIndex => {
             const anchor = anchorBySlot.get(slotIndex)
             const resolved = anchor
-              ? resolveAnchorLocation(anchor.nodeId, anchor.nodeName, maps)
+              ? resolveAnchorLocation(anchor.nodeId, anchor.nodeName, maps, t)
               : null
-            const alreadyAtAnchor = Boolean(anchor && !isOnEdge && world.nodeId === anchor.nodeId)
+            const alreadyAtAnchor = Boolean(anchor && !isOnEdge && worldNodeId === anchor.nodeId)
             const slotTitle = unlockedSlots > 1
               ? t('app.mingshiModal.slotIndexedTitle', { index: slotIndex + 1 })
               : t('app.mingshiModal.slotSingleTitle')

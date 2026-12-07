@@ -1,3 +1,5 @@
+import { getT, type TFunction } from '../i18n/index.ts'
+import { resolveLocalizedEntityName } from './entityNames.ts'
 import type {
   ActionDefinition,
   QueueEntry,
@@ -101,14 +103,25 @@ export function buildAvailableLocationGroups(params: {
   currentNodeId?: string | null
   /** 秘境副本在行动目录缺失时的兜底限定节点 ID */
   fallbackAllowedNodeId?: string | null
+  /** 当前语言翻译函数（缺省自动取全局当前语言） */
+  t?: TFunction
 }): QueueLocationRegionGroup[] {
-  const { action, maps, consciousnessLevel, currentNodeId = null, fallbackAllowedNodeId = null } = params
+  const {
+    action,
+    maps,
+    consciousnessLevel,
+    currentNodeId = null,
+    fallbackAllowedNodeId = null,
+    t,
+  } = params
+  const translate = t ?? getT()
   const effectiveAction: Pick<ActionDefinition, 'availableNodeIds' | 'excludedNodeIds'> | null | undefined = action
     ?? (fallbackAllowedNodeId ? { availableNodeIds: [fallbackAllowedNodeId] } : null)
   if (!effectiveAction) return []
 
   const groups: QueueLocationRegionGroup[] = []
   for (const map of maps) {
+    const localizedMapName = resolveLocalizedEntityName(translate, 'location', map.mapId, map.name)
     const nodes: QueueLocationNodeOption[] = []
     for (const node of map.nodes) {
       if (isZongmenResidenceNodeId(node.nodeId)) continue
@@ -116,16 +129,16 @@ export function buildAvailableLocationGroups(params: {
       if (!isActionNodeAllowed(effectiveAction, node.nodeId)) continue
       nodes.push({
         nodeId: node.nodeId,
-        nodeName: node.name,
+        nodeName: resolveLocalizedEntityName(translate, 'location', node.nodeId, node.name),
         mapId: map.mapId,
-        mapName: map.name,
+        mapName: localizedMapName,
         isCurrentWorldNode: Boolean(currentNodeId && currentNodeId === node.nodeId),
       })
     }
     if (nodes.length > 0) {
       groups.push({
         mapId: map.mapId,
-        mapName: map.name,
+        mapName: localizedMapName,
         nodes,
       })
     }
@@ -201,7 +214,9 @@ export function resolveQueueEntryLocation(
   entry: Pick<QueueEntry, 'actionId' | 'executionKind' | 'travelDestinationNodeId' | 'anchorNodeId' | 'participation'>,
   world: Pick<WorldState, 'nodeId' | 'locationName'> | null | undefined,
   maps: readonly WorldMapDefinition[],
+  t?: TFunction,
 ): QueueEntryLocationSummary {
+  const translate = t ?? getT()
   const isTravel = entry.executionKind === 'travel' || entry.actionId === 'world.travel'
   const isParticipation = entry.participation != null
   const targetNodeId = isTravel
@@ -226,22 +241,22 @@ export function resolveQueueEntryLocation(
     if (found) {
       return {
         nodeId: found.nodeId,
-        nodeName: found.name,
+        nodeName: resolveLocalizedEntityName(translate, 'location', found.nodeId, found.name),
         mapId: map.mapId,
-        mapName: map.name,
+        mapName: resolveLocalizedEntityName(translate, 'location', map.mapId, map.name),
         isTravel,
         isParticipation,
       }
     }
   }
 
-  // 节点尚未加载或为当前宗门驻地时回退当前所在地点名或原始 ID
-  const fallbackName = world?.nodeId === targetNodeId && world.locationName
+  // 地图目录尚未就绪、异地宗门驻地锚点或未知节点时统一走实体本地化解析，绝不漏出裸 node.* ID
+  const candidateName = world?.nodeId === targetNodeId && world.locationName
     ? world.locationName
-    : targetNodeId
+    : undefined
   return {
     nodeId: targetNodeId,
-    nodeName: fallbackName,
+    nodeName: resolveLocalizedEntityName(translate, 'location', targetNodeId, candidateName),
     mapId: null,
     mapName: null,
     isTravel,

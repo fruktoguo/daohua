@@ -11,6 +11,10 @@ import {
   enhanceBaseDurationSeconds,
   enhanceSpiritStoneCost,
   enhanceSuccessRate,
+  resolveEnhancementBlessingPreview,
+  resolveEquippedTraitLevels,
+  resolveTechniqueExpBonusRatioByTraits,
+  resolveTechniqueTraitSpeedBonuses,
 } from '../game/combatConstants'
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
@@ -139,6 +143,8 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const enhancementAutoUseSlots = useGameStoreWhenVisible(hidden, state => state.queue?.autoUseSlots?.enhancement)
   const heavenGateEntered = useGameStoreWhenVisible(hidden, state => Boolean(state.stats?.heavenGateEntered))
   const heavenGateMetal = useGameStoreWhenVisible(hidden, state => state.stats?.heavenGateConfirmed?.metal ?? 0)
+  const equippedTraitIds = useGameStoreWhenVisible(hidden, state => state.stats?.traitIds)
+  const unlockedTraits = useGameStoreWhenVisible(hidden, state => state.stats?.unlockedTraits)
   const playerId = useGameStore(state => state.playerId)
 
   const isEnhancing = activeEnhanceEntryId !== null
@@ -255,12 +261,36 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     return 0.25 * (Math.max(0, Math.min(100, heavenGateMetal)) / 100)
   }, [heavenGateEntered, heavenGateMetal])
 
-  // 强化感悟经验按装备自身显式 level 结算（与服务端 ResolveItemLevel 同口径，缺省 1）
-  const itemLevel = resolveCatalogItemLevel(selected?.equipmentDefinition, selected?.definition)
-  const yields = useMemo(
-    () => calculateEnhancementYields(itemLevel, nextLevel),
-    [itemLevel, nextLevel],
+  const equippedTraitLevels = useMemo(
+    () => resolveEquippedTraitLevels(equippedTraitIds, unlockedTraits),
+    [equippedTraitIds, unlockedTraits],
   )
+  const enhancementTraitSpeed = useMemo(
+    () => resolveTechniqueTraitSpeedBonuses(equippedTraitLevels, 'enhancement'),
+    [equippedTraitLevels],
+  )
+  const enhancementExpBonusRatio = useMemo(
+    () => resolveTechniqueExpBonusRatioByTraits(equippedTraitLevels, 'enhancement'),
+    [equippedTraitLevels],
+  )
+  const blessingPreview = useMemo(
+    () => resolveEnhancementBlessingPreview(equippedTraitLevels),
+    [equippedTraitLevels],
+  )
+
+  // 强化感悟经验按装备自身显式 level 结算（与服务端 ResolveItemLevel 同口径，缺省 1）；温故知新放大技艺经验与伴生底蕴
+  const itemLevel = resolveCatalogItemLevel(selected?.equipmentDefinition, selected?.definition)
+  const yields = useMemo(() => {
+    const base = calculateEnhancementYields(itemLevel, nextLevel)
+    const techExp = enhancementExpBonusRatio > 0
+      ? Math.max(1, Math.round(base.techniqueExp * (1 + enhancementExpBonusRatio)))
+      : base.techniqueExp
+    return {
+      consciousnessExp: base.consciousnessExp,
+      techniqueExp: techExp,
+      foundationGain: techExp,
+    }
+  }, [itemLevel, nextLevel, enhancementExpBonusRatio])
 
   const consumableBonuses = useMemo(
     () => resolveEffectiveEnhancementSuccessBonuses(enhancementAutoUseSlots, items, inventory),
@@ -276,13 +306,13 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   }), [toolSuccessBonuses, consumableBonuses])
   const preview = useMemo(() => {
     const successRate = enhanceSuccessRate(nextLevel, techniqueLevel, successBonusSummary.totalBonus)
-    const spiritCost = enhanceSpiritStoneCost(nextLevel)
+    const spiritCost = enhanceSpiritStoneCost(nextLevel, blessingPreview.spiritStoneMultiplier)
     const buildingSpeed = buildingEnhancementSpeed
     const baseDuration = enhanceBaseDurationSeconds(nextLevel)
     const durationAfterBuilding = buildingSpeed > 0 ? baseDuration / (1 + buildingSpeed) : baseDuration
-    const actualDuration = durationAfterBuilding / (1 + TECHNIQUE_SPEED_RATIO_PER_LEVEL * techniqueLevel + toolSpeedRatio + linggenSpeedRatio)
+    const actualDuration = durationAfterBuilding / (1 + TECHNIQUE_SPEED_RATIO_PER_LEVEL * techniqueLevel + toolSpeedRatio + linggenSpeedRatio + enhancementTraitSpeed.totalRatio)
     return { successRate, spiritCost, baseDuration, actualDuration }
-  }, [nextLevel, techniqueLevel, successBonusSummary.totalBonus, toolSpeedRatio, linggenSpeedRatio, buildingEnhancementSpeed])
+  }, [nextLevel, techniqueLevel, successBonusSummary.totalBonus, toolSpeedRatio, linggenSpeedRatio, buildingEnhancementSpeed, enhancementTraitSpeed.totalRatio, blessingPreview.spiritStoneMultiplier])
 
   const enhancementStats = useEnhancementStats(playerId, selected?.itemId)
   const historyRows = useMemo(() => {
@@ -490,6 +520,9 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
                 {isProtectedThisRound && protectionItemId !== null && (
                   <ActionDetailItem amount={protectionRequired} current={protectionOwned} itemId={protectionItemId} />
                 )}
+                {blessingPreview.active && (
+                  <span className="enhancement-duration-note">{t('app.enhancement.blessingSpiritCostNote')}</span>
+                )}
               </dd>
             </div>
             {/* 2. 产出 */}
@@ -534,6 +567,19 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
                 <span>{isProtectedThisRound
                   ? t('app.enhancement.outcomeFailProtected', { level: Math.max(0, currentLevel - 1) })
                   : t('app.enhancement.outcomeFailReset')}</span>
+                {blessingPreview.active && (
+                  <>
+                    <span className="enhancement-duration-note">
+                      {t('app.enhancement.blessingDoubleHint', {
+                        percent: formatNumber(blessingPreview.doubleUpgradeRate * 100, { maxDecimals: 2 }),
+                        max: ENHANCE_MAX_LEVEL,
+                      })}
+                    </span>
+                    {isProtectedThisRound && (
+                      <span className="enhancement-duration-note">{t('app.enhancement.blessingProtectHint')}</span>
+                    )}
+                  </>
+                )}
               </dd>
             </div>
             {/* 3. 感悟 */}

@@ -21,6 +21,8 @@ public interface IPlayerActionState
     TravelActionState? Travel { get; set; }
     /// <summary>强化行动当前强化的物品变体等级（单件锁定追踪，防止多件同名装备被轮番强化）；非强化行动为 null。</summary>
     int? EnhancementCurrentLevel { get; set; }
+    /// <summary>本轮开跑时锁定的技艺特质与等级快照；null 表示本轮尚未锁定，空字典表示明确锁定为无技艺特质。</summary>
+    IReadOnlyDictionary<string, int>? LockedTechniqueTraits { get; set; }
     /// <summary>行动参与绑定（会话引用、消费游标与权威散场时刻）；非参与行动为 null。</summary>
     Domain.Player.ActionParticipationBinding? Participation => null;
 }

@@ -10,7 +10,14 @@ const { outputFiles: [output] } = await build({
   write: false,
   logLevel: 'error',
 })
-const { readTraitCatalog, resolveAwakeningCandidates, displayTraitDefinition, traitSecondaryTagLabel } =
+const {
+  readTraitCatalog,
+  resolveAwakeningCandidates,
+  displayTraitDefinition,
+  normalizeTraitTagFilter,
+  matchesTraitTags,
+  traitSecondaryTagLabel,
+} =
   await import(`data:text/javascript;base64,${Buffer.from(output.text).toString('base64')}`)
 
 const entry = (traitId, mainTagIds, secondaryTagIds = ['untested-tag']) => ({
@@ -56,4 +63,35 @@ test('首个技艺和新副标签不依赖前端静态定义即可进入候选�
   )
   assert.equal(traitSecondaryTagLabel(key => key, catalog.secondaryTags[0]), '试验副标签')
   assert.equal(traitSecondaryTagLabel(() => 'New Tag', catalog.secondaryTags[0]), 'New Tag')
+})
+
+test('主副标签筛选按 AND 联合匹配并在目录缺席或标签失效时回退全部', () => {
+  const catalog = readTraitCatalog({
+    ...payload,
+    secondaryTags: [
+      { id: 'untested-tag', name: '试验副标签' },
+      { id: 'extra-tag', name: '附加副标签' },
+    ],
+    traits: [
+      entry('trait.preview-physical', ['physical'], ['untested-tag']),
+      entry('trait.preview-hybrid', ['spell', 'physical'], ['extra-tag']),
+    ],
+  })
+
+  // 未加载目录时一律回退 all，且对缺少标签的静态元数据放行
+  assert.deepEqual(normalizeTraitTagFilter(null, 'physical', 'untested-tag'), { mainTag: 'all', secondaryTag: 'all' })
+  assert.equal(matchesTraitTags({}, 'all', 'all'), true)
+  assert.equal(matchesTraitTags({}, 'physical', 'all'), false)
+
+  // 有效标签保留，失效标签自动回退 all
+  assert.deepEqual(normalizeTraitTagFilter(catalog, 'physical', 'extra-tag'), { mainTag: 'physical', secondaryTag: 'extra-tag' })
+  assert.deepEqual(normalizeTraitTagFilter(catalog, 'technique', 'missing-tag'), { mainTag: 'all', secondaryTag: 'all' })
+
+  // 主副标签 AND 联合筛选
+  const [physicalOnly, hybrid] = catalog.traits
+  assert.equal(matchesTraitTags(physicalOnly, 'physical', 'untested-tag'), true)
+  assert.equal(matchesTraitTags(physicalOnly, 'physical', 'extra-tag'), false)
+  assert.equal(matchesTraitTags(hybrid, 'physical', 'extra-tag'), true)
+  assert.equal(matchesTraitTags(hybrid, 'spell', 'extra-tag'), true)
+  assert.equal(matchesTraitTags(hybrid, 'spell', 'untested-tag'), false)
 })

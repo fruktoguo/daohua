@@ -19,12 +19,12 @@
   },
   {
     "id": "secret_art.disassemble",
-    "name": "装备分解",
-    "description": "以秘法逆转铸器铭纹，按配方返还原生材料。",
+    "name": "物品分解",
+    "description": "以秘法逆转器纹与异材灵韵，拆解装备返还原生材料或析出蕴灵石。",
     "type": "enhancement",
     "technique": "enhancement",
     "executionKind": "timed",
-    "durationSeconds": 6
+    "durationSeconds": 5
   },
   {
     "id": "secret_art.convert",

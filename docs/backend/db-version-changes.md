@@ -1033,3 +1033,30 @@
   - 将 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 中的 `schema_version = 57` 推进至 `58`；
   - 写入 `platform.schema_version = 84`。
 - 【离线脚本 / 人工步骤】：无。
+
+---
+
+## v84 -> v85
+
+- **变更日期**：2026-12-07 22:30:00
+- **关联任务**：`TASK-20261205-02`（技艺特质与生产路线：16 项「技艺」主标签特质、装配互斥、轮内特质锁定与强化赐福）
+- **数据库版本**：`PostgresSchema.Version` 84 -> 85
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 58 -> 59；`MinReadableSchemaVersion` 保持 `56`
+- **迁移脚本状态**：已完成 `migrations/0085_v84_to_v85.sql`（支持目标版本幂等重试）
+- **存量处理结论**：仅推进三处玩家存档载荷标签 `58 -> 59` 与库版本号，不改写载荷字节与校验和
+
+### 1. 变了什么
+- 【库结构/权限】无变更。
+- 【存档载荷】`actionQueue` 分段 `QueuedActionState` 新增可缺省解码字段：
+  - `lockedTechniqueTraits`（`IReadOnlyDictionary<string, int>?`，缺省 `null`，单轮开跑时定格当前已装配的技艺特质与等级快照，空字典表示明确锁定为无技艺特质，`null` 表示尚未锁定，单轮结算完毕自动清零）。
+- 【配表/持久化语义】新增 16 项「技艺」主标签特质（`trait.xunhuo` ~ `trait.wanjizhishendecifu`），均为追加注册，不影响既有存档与资产加载。
+
+### 2. 是否需要处理存量数据
+- **仅推进存档标签**：新增字段可缺省解码为 `null`，存量 `actionQueue` 分段原始 JSON 字节与 SHA-256 校验和完全合法，只需将三处 `schema_version` 标签从 `58` 推进至 `59`。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0085_v84_to_v85.sql` 要点】：
+  - 幂等校验 `platform.schema_version` 为 `84`（或重试时 `85`）；
+  - 将 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 中的 `schema_version = 58` 推进至 `59`；
+  - 写入 `platform.schema_version = 85`。
+- 【离线脚本 / 人工步骤】：无。

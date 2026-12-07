@@ -3,6 +3,7 @@ import type { TraitCatalogDto, TraitCatalogEntryDto, TraitSecondaryTagDto } from
 import { TRAIT_DEFINITIONS, type EquippedTraitView, type TraitMeta } from './combatConstants'
 
 export type TaggedTrait = TraitMeta & Pick<TraitCatalogEntryDto, 'mainTagIds' | 'secondaryTagIds'>
+export type DisplayTraitMeta = TraitMeta & Partial<Pick<TaggedTrait, 'mainTagIds' | 'secondaryTagIds'>>
 
 export interface TraitCatalog {
   revision: string
@@ -103,7 +104,7 @@ export function traitMainTagLabel(t: TFunction, id: string): string {
 }
 
 /** 完成目录加载后以服务端为准；尚未读目录的旧入口可先显示已有本地说明。 */
-export function displayTraitDefinition(catalog: TraitCatalog | null, id: string): TraitMeta | undefined {
+export function displayTraitDefinition(catalog: TraitCatalog | null, id: string): DisplayTraitMeta | undefined {
   return catalog ? catalog.byId.get(id) : TRAIT_DEFINITIONS[id]
 }
 
@@ -126,6 +127,29 @@ export function resolveCatalogEquippedTraitViews(
     views.push({ id, level: rawLevel !== undefined ? Math.max(1, Math.floor(rawLevel)) : 1, def })
   }
   return views
+}
+
+/** 根据当前权威特质目录校验已选主/副标签，目录未就绪或标签已不在有效集合中时自动回退为 `'all'`。 */
+export function normalizeTraitTagFilter(
+  catalog: TraitCatalog | null,
+  mainTag: string,
+  secondaryTag: string,
+): { mainTag: string; secondaryTag: string } {
+  return {
+    mainTag: catalog?.activeMainTagIds.includes(mainTag) ? mainTag : 'all',
+    secondaryTag: catalog?.secondaryTags.some(tag => tag.id === secondaryTag) ? secondaryTag : 'all',
+  }
+}
+
+/** 按主标签与副标签 AND 联合判定特质是否命中筛选；两者均为 `'all'` 时恒通过。 */
+export function matchesTraitTags(
+  trait: Partial<Pick<TaggedTrait, 'mainTagIds' | 'secondaryTagIds'>>,
+  mainTag: string,
+  secondaryTag: string,
+): boolean {
+  if (mainTag !== 'all' && !(trait.mainTagIds?.includes(mainTag) ?? false)) return false
+  if (secondaryTag !== 'all' && !(trait.secondaryTagIds?.includes(secondaryTag) ?? false)) return false
+  return true
 }
 
 export function traitSecondaryTagLabel(t: TFunction, tag: TraitSecondaryTagDto): string {

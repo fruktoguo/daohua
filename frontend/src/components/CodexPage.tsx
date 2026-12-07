@@ -26,7 +26,7 @@ import {
   type CodexTraitGrade,
 } from '../game/codexFilters'
 import { calculateTechniqueProgress, TECHNIQUE_IDS } from '../game/combatConstants'
-import { traitMainTagLabel, traitSecondaryTagLabel } from '../game/traitCatalog'
+import { matchesTraitTags, normalizeTraitTagFilter, traitMainTagLabel, traitSecondaryTagLabel } from '../game/traitCatalog'
 import { refreshTraitCatalog, useTraitCatalog } from '../game/useTraitCatalog'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
@@ -513,8 +513,7 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
     if (a.cost !== b.cost) return a.cost - b.cost
     return a.id.localeCompare(b.id)
   }), [traitCatalog])
-  const mainTag = traitCatalog?.activeMainTagIds.includes(filters.traitMainTag) ? filters.traitMainTag : 'all'
-  const secondaryTag = traitCatalog?.secondaryTags.some(tag => tag.id === filters.traitSecondaryTag) ? filters.traitSecondaryTag : 'all'
+  const { mainTag, secondaryTag } = normalizeTraitTagFilter(traitCatalog, filters.traitMainTag, filters.traitSecondaryTag)
 
   const isTraitUnlocked = useCallback(
     (trait: { id: string }): boolean => unlockedTraitsMap.has(trait.id),
@@ -544,8 +543,7 @@ export const CodexPage = memo(function CodexPage(): React.JSX.Element {
 
   const visibleTraits = useMemo(() => allTraits
     .filter(tr => matchesCodexTraitGrade(tr.quality, filters.traitGrade))
-    .filter(tr => (mainTag === 'all' || tr.mainTagIds.includes(mainTag))
-      && (secondaryTag === 'all' || tr.secondaryTagIds.includes(secondaryTag)))
+    .filter(tr => matchesTraitTags(tr, mainTag, secondaryTag))
     .filter(tr => matchesCodexCollect(filters.collect, isTraitUnlocked(tr))),
   [allTraits, filters.traitGrade, filters.collect, isTraitUnlocked, mainTag, secondaryTag])
 
