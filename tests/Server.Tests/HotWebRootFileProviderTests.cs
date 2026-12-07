@@ -72,6 +72,40 @@ public sealed class HotWebRootFileProviderTests : IDisposable
         Assert.False(info.Exists);
     }
 
+    [Fact]
+    public void ResolveEffectiveVersion_ReflectsHotOverlayRevisionAndFallsBackCleanly()
+    {
+        using var provider = new HotWebRootFileProvider(_hotDir, _builtInDir);
+        const string containerVersion = "v0.3.28+11111111";
+
+        // 1. 无热更覆盖层时直接返回容器自身版本
+        Assert.Equal(containerVersion, provider.ResolveEffectiveVersion(containerVersion));
+
+        // 2. 热更激活但缺少元数据文件时安全回退
+        Directory.CreateDirectory(_hotDir);
+        File.WriteAllText(Path.Combine(_hotDir, "index.html"), "<html>hot</html>", Encoding.UTF8);
+        Assert.Equal(containerVersion, provider.ResolveEffectiveVersion(containerVersion));
+
+        // 3. 元数据携带 appVersion 时实时返回热更构建版本
+        var revisionPath = Path.Combine(_hotDir, ".daohua-web-revision");
+        File.WriteAllText(revisionPath, "{\"releaseTag\":\"v0.3.28\",\"mainRevision\":\"22222222abcdef\",\"appVersion\":\"v0.3.28+22222222\"}", Encoding.UTF8);
+        Assert.Equal("v0.3.28+22222222", provider.ResolveEffectiveVersion(containerVersion));
+
+        // 4. 元数据更新且仅含 releaseTag + mainRevision 时自动拼接 8 位短哈希
+        File.WriteAllText(revisionPath, "{\"releaseTag\":\"v0.3.28\",\"mainRevision\":\"33333333fedcba\"}", Encoding.UTF8);
+        File.SetLastWriteTimeUtc(revisionPath, DateTime.UtcNow.AddSeconds(5));
+        Assert.Equal("v0.3.28+33333333", provider.ResolveEffectiveVersion(containerVersion));
+
+        // 5. 元数据损坏时安全回退容器版本，不抛异常
+        File.WriteAllText(revisionPath, "{not-json", Encoding.UTF8);
+        File.SetLastWriteTimeUtc(revisionPath, DateTime.UtcNow.AddSeconds(10));
+        Assert.Equal(containerVersion, provider.ResolveEffectiveVersion(containerVersion));
+
+        // 6. 移除热更层后立即回退至容器版本
+        Directory.Delete(_hotDir, recursive: true);
+        Assert.Equal(containerVersion, provider.ResolveEffectiveVersion(containerVersion));
+    }
+
     public void Dispose()
     {
         try

@@ -910,10 +910,12 @@ public static class WebSocketEndpoint
                         // 未触发的 Pending 返回原断线锚点供接管失败兜底；已在执行的 Tearing 用独立令牌等完，避免取消覆盖原锚点或挂幽灵宽限。
                         session.PriorDisconnectAt = await grace.CancelAsync(session.PlayerId, CancellationToken.None);
                         cancellationToken.ThrowIfCancellationRequested();
-                        var serverVersion = typeof(WebSocketEndpoint).Assembly
+                        var assemblyVersion = typeof(WebSocketEndpoint).Assembly
                             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
                             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
                             .FirstOrDefault()?.InformationalVersion ?? "unknown";
+                        var serverVersion = context.RequestServices.GetService<HotWebRootFileProvider>()
+                            ?.ResolveEffectiveVersion(assemblyVersion) ?? assemblyVersion;
                         var initialStats = await presenceStats.GetStatsAsync(cancellationToken);
                         var tabGuardConfig = admission.TabGuardEnabled(riskPolicy) ? new AntiMultiOpenConfigDto(true) : null;
                         // HelloAck 信封与载荷共用入队时分配的序号。

@@ -10,9 +10,10 @@ const modules = {
   account: ['useAccountStore'],
   apiClient: ['fetchGameCatalog', 'getCatalogFingerprint'],
   gameClient: ['gameClient'],
-  protocol: ['WireMessageType', 'createRequestId', 'encodeJsonEnvelope', 'decodeEnvelope'],
+  protocol: ['WireMessageType', 'UnknownWireMessageTypeError', 'createRequestId', 'encodeJsonEnvelope', 'decodeEnvelope'],
   sessionState: ['setSessionAccount', 'getSessionAccount', 'getSessionGeneration'],
   snapshot: ['SNAPSHOT_SCHEMA_VERSION', 'decodePlayerSnapshotDto'],
+  versionManager: ['formatDisplayVersion', '_resetVersionStateForTest'],
 }
 const stores = ['game', 'social', 'mail', 'checkin', 'avatar', 'market'].map(name => `export * from '../game/${name}Store'`)
 const { outputFiles: [bundle] } = await build({
@@ -36,8 +37,9 @@ const compiled = { exports: {} }
 new Function('require', 'module', 'exports', bundle.text)(createRequire(import.meta.url), compiled, compiled.exports)
 const {
   useAccountStore, useGameStore, shallowEqualTriggerMap, useSocialStore, useMailStore, useCheckinStore, useAvatarStore, useMarketStore,
-  fetchGameCatalog, getCatalogFingerprint, gameClient, WireMessageType: Wire, createRequestId, encodeJsonEnvelope, decodeEnvelope,
+  fetchGameCatalog, getCatalogFingerprint, gameClient, WireMessageType: Wire, UnknownWireMessageTypeError, createRequestId, encodeJsonEnvelope, decodeEnvelope,
   setSessionAccount, getSessionAccount, getSessionGeneration, SNAPSHOT_SCHEMA_VERSION, decodePlayerSnapshotDto,
+  formatDisplayVersion, _resetVersionStateForTest,
 } = compiled.exports
 
 const now = '2026-11-17T15:00:00.000Z'
@@ -704,4 +706,53 @@ test('切号与登出立即清零坊市云游散修传音议价红点计数，�
   useMarketStore.getState().setNpcOfferBadgeCount(2)
   assert.equal(await store().logout(), true)
   assert.equal(useMarketStore.getState().npcOfferBadgeCount, 0)
+})
+
+test('前向未知下行协议消息类型：推进序号不断连、不弹解析报错并主动触发版本探针', async t => {
+  _resetVersionStateForTest()
+  let versionProbeCount = 0
+  const env = setup(t, async input => {
+    const path = new URL(input).pathname
+    if (path === '/api/v1/version') {
+      versionProbeCount += 1
+      return json({ version: 'dev', gameDataFingerprint: 'test', protocolVersion: 1 })
+    }
+    assert.fail(`未预期请求 ${path}`)
+  })
+  const socket = env.login()
+  await socket.hello(getCatalogFingerprint() || 'test')
+  await socket.deliver(Wire.Snapshot, snapshot(account().playerId, 10))
+  assert.equal(useGameStore.getState().connection, 'online')
+  useGameStore.getState().setNotice(null)
+
+  // 构造魔数/版本/编码/UUID/序号/长度均合法、仅消息号超出已知上限（如未来新增 type=99）的帧
+  const validBase = new Uint8Array(encodeJsonEnvelope(Wire.ForumSummary, createRequestId(), ++socket.sequence, { unreadQuestionCount: 0 }))
+  validBase[6] = 99
+  assert.throws(() => decodeEnvelope(validBase), err => err instanceof UnknownWireMessageTypeError && err.rawType === 99 && err.sequence === socket.sequence)
+
+  socket.dispatchEvent(new MessageEvent('message', { data: validBase.buffer }))
+  await gameClient.messageChain
+
+  assert.equal(socket.readyState, WebSocket.OPEN, '前向未知消息类型不得触发断连重连')
+  assert.equal(useGameStore.getState().notice, null, '前向未知消息类型不得向玩家弹协议解析报错')
+  assert.equal(versionProbeCount, 1, '收到前向未知消息类型应主动探测 /api/v1/version 自愈')
+
+  // 紧随其后的正常 SnapshotDelta（序号连续 +1）应正常提交，不误判为序号断层
+  await socket.deliver(Wire.SnapshotDelta, delta(11))
+  assert.equal(socket.readyState, WebSocket.OPEN)
+  assert.equal(useGameStore.getState().version, 11)
+
+  // 非法编码（codec=99）仍必须按普通解析失败处理，不能被前向降级吞掉
+  const badCodec = new Uint8Array(encodeJsonEnvelope(Wire.ForumSummary, createRequestId(), ++socket.sequence, {}))
+  badCodec[7] = 99
+  assert.throws(() => decodeEnvelope(badCodec), err => !(err instanceof UnknownWireMessageTypeError))
+  socket.dispatchEvent(new MessageEvent('message', { data: badCodec.buffer }))
+  await gameClient.messageChain
+  assert.equal(useGameStore.getState().notice, '协议消息类型或编码无效。')
+})
+
+test('formatDisplayVersion 剥离构建哈希元数据仅展示主版本号', () => {
+  assert.equal(formatDisplayVersion('v0.3.28+a8f0e0d6'), 'v0.3.28')
+  assert.equal(formatDisplayVersion('v0.3.28'), 'v0.3.28')
+  assert.equal(formatDisplayVersion('dev'), 'dev')
 })

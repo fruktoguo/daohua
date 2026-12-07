@@ -80,6 +80,9 @@ if [[ ! "$RELEASE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ || ! "$MOVING_TAG"
   printf '非法 Docker 标签。\n' >&2
   exit 1
 fi
+# 运行期前后端版本串带入 8 位短提交哈希（SemVer build metadata），
+# 确保不改 version.json 连续发版时旧浏览器页签也能通过 versionManager 自动刷新。
+APP_BUILD_VERSION="${RELEASE_TAG}+${VCS_REF:0:8}"
 
 IMAGE_REPOSITORY="${IMAGE_PREFIX%/}/${IMAGE_NAME}"
 COMPUTE_REPOSITORY="${IMAGE_PREFIX%/}/${COMPUTE_IMAGE_NAME}"
@@ -103,7 +106,7 @@ if [[ "$BUILD" == "1" ]]; then
     --platform "$PLATFORM"
     --load
     --build-arg "BUILD_DATE=${BUILD_DATE}"
-    --build-arg "BUILD_VERSION=${RELEASE_TAG}"
+    --build-arg "BUILD_VERSION=${APP_BUILD_VERSION}"
     --build-arg "VCS_REF=${VCS_REF}"
     --label "io.daohua.yuocore-revision=$yuo_revision"
     --label "io.daohua.private-revision=$private_revision"

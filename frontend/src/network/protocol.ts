@@ -1323,6 +1323,23 @@ export function encodeJsonEnvelope(
 }
 
 /**
+ * 合法信封头（魔数/版本/编码/UUID/序列号/长度均合法）但消息类型超出当前客户端已知上限时抛出的结构化异常。
+ * 通常发生在服务端已上线新下行消息类型、而旧浏览器页签尚未刷新静态包的过渡窗口；
+ * 携带已校验的 sequence 供 GameClient 推进序号防断层死循环并触发版本探测自愈。
+ */
+export class UnknownWireMessageTypeError extends Error {
+  readonly rawType: number
+  readonly sequence: number
+
+  constructor(rawType: number, sequence: number) {
+    super('协议消息类型或编码无效。')
+    this.name = 'UnknownWireMessageTypeError'
+    this.rawType = rawType
+    this.sequence = sequence
+  }
+}
+
+/**
  * 解包一帧二进制信封并做完整边界校验（魔数/版本/类型/UUID/序列号/长度一致性）。
  * 任何字段非法即抛错——调用方负责把解析失败计入渐进熔断统计而非静默吞掉。
  */
@@ -1339,7 +1356,9 @@ export function decodeEnvelope(input: ArrayBuffer | Uint8Array): WireEnvelope {
   if (protocolVersion !== PROTOCOL_VERSION) throw new Error(`不支持的协议版本: ${protocolVersion}。`)
   const rawType = view.getUint8(6)
   const rawCodec = view.getUint8(7)
-  if (!isWireMessageType(rawType) || !isWireCodec(rawCodec)) throw new Error('协议消息类型或编码无效。')
+  if (!isWireCodec(rawCodec) || !Number.isInteger(rawType) || rawType < WireMessageType.Hello) {
+    throw new Error('协议消息类型或编码无效。')
+  }
   // subarray 视图零拷贝：dotnetBytesToUuid 只读消费，WS 每帧独立 ArrayBuffer 无共享写风险。
   const requestBytes = bytes.subarray(8, 24)
   const requestId = dotnetBytesToUuid(requestBytes)
@@ -1350,6 +1369,10 @@ export function decodeEnvelope(input: ArrayBuffer | Uint8Array): WireEnvelope {
   const payloadLength = view.getUint32(32, false)
   if (payloadLength > MAX_FRAME_BYTES || payloadLength !== bytes.byteLength - WIRE_HEADER_BYTES) {
     throw new Error('协议载荷长度无效。')
+  }
+  // 完整校验通过后若仅消息号超出本端已知枚举上限，抛出带 sequence 的前向未知类型异常供上层平滑降级。
+  if (!isWireMessageType(rawType)) {
+    throw new UnknownWireMessageTypeError(rawType, sequence)
   }
   return {
     protocolVersion,

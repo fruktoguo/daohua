@@ -313,6 +313,12 @@ if (processRole == ServerProcessRole.Api)
     {
         builder.Services.AddHostedService(sp => sp.GetRequiredService<MarketBailoutService>());
     }
+    builder.Services.AddSingleton(_ =>
+    {
+        var webRootPath = builder.Environment.WebRootPath ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
+        var hotWebRootPath = builder.Configuration["Server:HotWebRootPath"];
+        return new HotWebRootFileProvider(hotWebRootPath, webRootPath);
+    });
 }
 
 var app = builder.Build();
@@ -373,10 +379,7 @@ if (processRole == ServerProcessRole.Api)
 
     // 生产镜像把前端构建产物拷入 wwwroot，同时支持宿主机只读热更覆盖层（Server:HotWebRootPath）；
     // 本地开发由 Vite 提供前端，两者均未配置/不存在时不装配静态中间件，避免刷出 WebRootPath 告警。
-    var webRootPath = app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
-    var hotWebRootPath = builder.Configuration["Server:HotWebRootPath"];
-    var webRootProvider = new HotWebRootFileProvider(hotWebRootPath, webRootPath);
-    app.Lifetime.ApplicationStopped.Register(webRootProvider.Dispose);
+    var webRootProvider = app.Services.GetRequiredService<HotWebRootFileProvider>();
     var hasWebRoot = webRootProvider.HasAnySource;
     var staticFileOptions = new StaticFileOptions
     {
@@ -418,25 +421,32 @@ if (processRole == ServerProcessRole.Api)
     app.MapGet("/api/v1/meta", (GameDataCatalog gameData) => Results.Ok(new
     {
         service = "daohua",
-        version = releaseVersion,
+        version = webRootProvider.ResolveEffectiveVersion(releaseVersion),
         protocolVersion = ProtocolConstants.CurrentVersion,
         schemaVersion = PostgresSchema.Version,
         gameDataVersion = gameData.ContentVersion,
         gameDataFingerprint = gameData.Fingerprint
     }));
 
-    var versionRepresentation = new Lazy<(Microsoft.Net.Http.Headers.EntityTagHeaderValue Tag, byte[] Body)>(() =>
+    // /api/v1/version 按当前有效版本缓存响应体与弱 ETag；L0 静态热更或回滚切换时自动刷新，确保旧前端 45s 探针即时感知。
+    var versionCacheLock = new Lock();
+    (string Version, Microsoft.Net.Http.Headers.EntityTagHeaderValue Tag, byte[] Body)? cachedVersionResponse = null;
+    app.MapGet("/api/v1/version", (HttpContext context, GameDataCatalog gameData) =>
     {
-        var gameData = app.Services.GetRequiredService<GameDataCatalog>();
-        var body = JsonSerializer.SerializeToUtf8Bytes(
-            new ServerVersionDto(releaseVersion, gameData.Fingerprint, ProtocolConstants.CurrentVersion),
-            ProtocolJson.Options);
-        return (CatalogHttpCache.ComputeWeakETag(body), body);
-    });
-    app.MapGet("/api/v1/version", (HttpContext context) =>
-    {
-        var (tag, body) = versionRepresentation.Value;
-        return CatalogHttpCache.WriteConditionalJson(context, tag, body, "no-cache, max-age=0, must-revalidate");
+        var effectiveVersion = webRootProvider.ResolveEffectiveVersion(releaseVersion);
+        (string Version, Microsoft.Net.Http.Headers.EntityTagHeaderValue Tag, byte[] Body) current;
+        lock (versionCacheLock)
+        {
+            if (cachedVersionResponse is not { } existing || !string.Equals(existing.Version, effectiveVersion, StringComparison.Ordinal))
+            {
+                var body = JsonSerializer.SerializeToUtf8Bytes(
+                    new ServerVersionDto(effectiveVersion, gameData.Fingerprint, ProtocolConstants.CurrentVersion),
+                    ProtocolJson.Options);
+                cachedVersionResponse = (effectiveVersion, CatalogHttpCache.ComputeWeakETag(body), body);
+            }
+            current = cachedVersionResponse.Value;
+        }
+        return CatalogHttpCache.WriteConditionalJson(context, current.Tag, current.Body, "no-cache, max-age=0, must-revalidate");
     });
 
     var catalog = app.MapGroup("/api/v1/catalog");

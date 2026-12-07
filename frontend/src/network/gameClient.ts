@@ -5,7 +5,7 @@ import { useCheckinStore } from '../game/checkinStore'
 import { useForumStore } from '../game/forumStore'
 import { useSocialStore } from '../game/socialStore'
 import { finishPendingAwakening } from '../game/traitAwakeningSettlement'
-import { isExternalLocaleActive } from '../game/entityNames'
+import { isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
 import { refreshTraitCatalog } from '../game/useTraitCatalog'
 import { getT } from '../i18n'
 import { useChatDraftStore } from '../logging/chatDraftStore'
@@ -44,6 +44,7 @@ import {
   type SocialAction,
   type SocialActionDto,
   type SocialStateDto,
+  UnknownWireMessageTypeError,
   WireMessageType,
 } from './protocol'
 import { decodePlayerSnapshotDeltaDto, decodePlayerSnapshotDto } from './snapshot'
@@ -61,7 +62,7 @@ import {
   isTabBlocked,
   registerBlockedTeardown,
 } from '../private'
-import { notifyServerVersion } from './versionManager'
+import { checkVersionFromApi, notifyServerVersion } from './versionManager'
 
 const APP_VERSION = String(import.meta.env.VITE_APP_VERSION ?? 'dev')
 
@@ -1000,10 +1001,9 @@ export class GameClient {
           } else if (authoritative) {
             throw new Error('命令回执快照形态无效。')
           }
-          if (result.code === 'OFFER_SETTLING') {
-            useGameStore.getState().setNotice(getT()('market.npcOffer.cancelBlockedTitle'))
-          } else if (result.message) {
-            useGameStore.getState().setNotice(result.message)
+          const commandNotice = resolveCommandResultNotice(result)
+          if (commandNotice) {
+            useGameStore.getState().setNotice(commandNotice)
           }
           // 迟到的明确回执仍结清原请求；不能依赖已超时的弹窗回调。
           if (result.code !== 'AWAKENING_SETTLEMENT_UNKNOWN' && finishPendingAwakening(sourcePlayerId, result.requestId)
@@ -1179,6 +1179,21 @@ export class GameClient {
       if (appliedBusinessPayload) this.resetParseFailureState()
     } catch (error) {
       if (!this.isCurrentSession(sourceSocket, sourceGeneration, sourcePlayerId)) return
+      // 合法信封头但消息号超出本端已知枚举：推进序号避免后续帧误判序号断层引发重连死循环，
+      // 同时主动拉取 /api/v1/version 触发旧前端自动更新刷新。
+      if (error instanceof UnknownWireMessageTypeError) {
+        if (error.sequence > this.lastServerSequence) {
+          if (this.lastServerSequence > 0 && error.sequence > this.lastServerSequence + 1) {
+            this.lastServerSequence = error.sequence
+            this.requestSnapshotOrResync()
+            return
+          }
+          this.lastServerSequence = error.sequence
+        }
+        console.warn(`[gameClient] 忽略服务端前向新增协议消息 type=${error.rawType} seq=${error.sequence}，主动检测前端版本更新。`)
+        void checkVersionFromApi()
+        return
+      }
       if (authoritative) this.failSnapshot(error, sourceSocket)
       else this.handleParseFailure(error)
     }
@@ -1261,6 +1276,64 @@ const WS_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   INVALID_PLAYER_CARD: 'common.net.invalidCommand',
   INVALID_INSPECT: 'common.net.invalidCommand',
   UNSUPPORTED_MESSAGE: 'common.net.invalidCommand',
+}
+
+const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
+  IN_COMBAT: 'common.net.cmdError.inCombat',
+  TELEPORT_ANCHOR_EMPTY: 'common.net.cmdError.teleportAnchorEmpty',
+  COOLDOWN_ACTIVE: 'common.net.cmdError.cooldownActive',
+  ALREADY_AT_TARGET: 'common.net.cmdError.alreadyAtTarget',
+  WRONG_LOCATION: 'common.net.cmdError.wrongLocation',
+  SLOT_LOCKED: 'common.net.cmdError.slotLocked',
+  INSUFFICIENT_RESOURCE: 'common.net.cmdError.insufficientResource',
+  CONSCIOUSNESS_TOO_LOW: 'common.net.cmdError.consciousnessTooLow',
+  NODE_ACTION_UNAVAILABLE: 'common.net.cmdError.nodeActionUnavailable',
+  IN_PARTY_EXPEDITION: 'common.net.cmdError.inPartyExpedition',
+  NODE_NOT_FOUND: 'common.net.cmdError.nodeNotFound',
+  ACTION_NOT_FOUND: 'common.net.cmdError.actionNotFound',
+  INVALID_ACTION_TYPE: 'common.net.invalidCommand',
+  INVALID_TARGET: 'common.net.invalidCommand',
+  INVALID_PAYLOAD: 'common.net.invalidCommand',
+  UNSUPPORTED_ITEM: 'common.net.invalidCommand',
+  UNKNOWN_COMMAND: 'common.net.invalidCommand',
+  REQUEST_ID_CONFLICT: 'common.net.invalidCommand',
+  STATE_VERSION_CONFLICT: 'common.net.cmdError.stateVersionConflict',
+  PLAYER_OWNERSHIP_LOST: 'common.net.serverUnavailable',
+}
+
+/**
+ * 解析 WebSocket CommandResult 的顶栏提示文案：
+ * - 对含 `data.mingshi`（刻印/传送）的成功回执统一走 `resolveLocalizedEntityName(t, 'location', ...)` 渲染双语提示；
+ * - 外语激活时将命令失败码映射至本地化词条（并回退复用 `WS_ERROR_I18N_KEYS`），阻断服务端硬编码中文穿透至 `en-US`。
+ */
+export function resolveCommandResultNotice(
+  result: Pick<CommandResultDto, 'succeeded' | 'code' | 'message' | 'data'>,
+): string | null {
+  const t = getT()
+  if (result.code === 'OFFER_SETTLING') {
+    return t('market.npcOffer.cancelBlockedTitle')
+  }
+  if (result.succeeded && result.data && typeof result.data === 'object') {
+    const mingshi = (result.data as Record<string, unknown>).mingshi
+    if (mingshi && typeof mingshi === 'object') {
+      const row = mingshi as Record<string, unknown>
+      const mode = row.mode
+      const nodeId = typeof row.nodeId === 'string' ? row.nodeId : ''
+      const nodeName = typeof row.nodeName === 'string' ? row.nodeName : undefined
+      if (nodeId && (mode === 'inscribe' || mode === 'teleport')) {
+        const location = resolveLocalizedEntityName(t, 'location', nodeId, nodeName)
+        return mode === 'inscribe'
+          ? t('app.mingshiModal.noticeInscribed', { location })
+          : t('app.mingshiModal.noticeTeleported', { location })
+      }
+    }
+  }
+  if (!result.succeeded && isExternalLocaleActive()) {
+    const mappedKey = COMMAND_ERROR_I18N_KEYS[result.code] ?? WS_ERROR_I18N_KEYS[result.code]
+    if (mappedKey) return t(mappedKey)
+    return result.code || t('common.net.invalidCommand')
+  }
+  return result.message || null
 }
 
 function resolveWsErrorNotice(error: ErrorDto): string {

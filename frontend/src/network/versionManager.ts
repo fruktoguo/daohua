@@ -21,8 +21,17 @@ import { useGameStore } from '../game/gameStore'
 import { getT } from '../i18n'
 import { getApiUrl } from './apiUrl'
 
-/** 客户端构建注入的版本号，缺省为 'dev' */
+/** 客户端构建注入的完整版本标识（含 +sha8 构建指纹，用于精准比对更新），缺省为 'dev' */
 export const CLIENT_VERSION = String(import.meta.env.VITE_APP_VERSION ?? 'dev')
+
+/** 剥离 SemVer `+sha` 构建元数据后的纯净展示版本号（如 `v0.3.28+a8f0e0d6` → `v0.3.28`）。 */
+export function formatDisplayVersion(version: string): string {
+  const plusIndex = version.indexOf('+')
+  return plusIndex > 0 ? version.slice(0, plusIndex) : version
+}
+
+/** 面向玩家界面展示的纯净版本号 */
+export const CLIENT_DISPLAY_VERSION = formatDisplayVersion(CLIENT_VERSION)
 
 const RELOAD_GUARD_KEY = 'daohua.version.reload_guard'
 const GUARD_WINDOW_MS = 20_000

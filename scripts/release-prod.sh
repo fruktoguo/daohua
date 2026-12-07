@@ -161,7 +161,8 @@ if [[ -n "$BUMP_TYPE" || ( -n "$EXPLICIT_VERSION" && "$EXPLICIT_VERSION" != "$PK
 fi
 RELEASE_TAG="${EXPLICIT_TAG:-v${PKG_VERSION}}"
 [[ "$RELEASE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { printf '非法发布标签。\n' >&2; exit 1; }
-printf '  - 本机目标提交: %s (版本 %s / Tag %s)\n' "${GIT_REV:0:8}" "$PKG_VERSION" "$RELEASE_TAG"
+APP_BUILD_VERSION="${RELEASE_TAG}+${GIT_REV:0:8}"
+printf '  - 本机目标提交: %s (版本 %s / Tag %s / 运行版本 %s)\n' "${GIT_REV:0:8}" "$PKG_VERSION" "$RELEASE_TAG" "$APP_BUILD_VERSION"
 
 printf '  - 单次 SSH 探测主服 (%s) 运行态... ' "$REMOTE_HOST"
 REMOTE_PROBE="$(ssh -o BatchMode=yes -o ConnectTimeout=8 "$REMOTE_HOST" '
@@ -293,7 +294,7 @@ fi
 VERIFY_RAN_FRONTEND_BUILD=0
 if [[ "$RUN_VERIFY" == "1" ]]; then
   printf '\n==> [阶段 0.5] 执行当前档位本地门禁: %s\n' "$PLAN_VERIFY_CMD"
-  export VITE_APP_VERSION="$RELEASE_TAG"
+  export VITE_APP_VERSION="$APP_BUILD_VERSION"
   eval "$PLAN_VERIFY_CMD"
   if [[ "$PLAN_VERIFY_CMD" != *"--backend"* ]]; then
     VERIFY_RAN_FRONTEND_BUILD=1
@@ -307,7 +308,7 @@ fi
 # ==============================================================================
 if [[ "$PLAN_DEPLOY_STRATEGY" == "web-hot" ]]; then
   printf '\n==> [L0 极速通道] 启动宿主机静态热更直推...\n'
-  HOT_ARGS=("--host" "$REMOTE_HOST" "--release-tag" "$RELEASE_TAG")
+  HOT_ARGS=("--host" "$REMOTE_HOST" "--release-tag" "$RELEASE_TAG" "--app-version" "$APP_BUILD_VERSION")
   if [[ "$VERIFY_RAN_FRONTEND_BUILD" == "1" ]]; then
     HOT_ARGS+=("--reuse-dist")
   fi
@@ -412,7 +413,7 @@ if [[ "$SKIP_ODIN" != "1" ]]; then
       ODIN_OUT="$(cygpath -w "$ODIN_PUBLISH_DIR")"
     fi
     dotnet publish "$ODIN_SOURCE/src/ComputeNode" -c Release -r linux-arm64 --self-contained -o "$ODIN_OUT" --nologo \
-      -p:ContinuousIntegrationBuild=true -p:DaoHuaObservability=false -p:IncludeSourceRevisionInInformationalVersion=false -p:InformationalVersion="${RELEASE_TAG}" > "$STREAM_C_LOG" 2>&1
+      -p:ContinuousIntegrationBuild=true -p:DaoHuaObservability=false -p:IncludeSourceRevisionInInformationalVersion=false -p:InformationalVersion="${APP_BUILD_VERSION}" > "$STREAM_C_LOG" 2>&1
     ssh -o BatchMode=yes "$ODIN_HOST" 'rm -rf /root/daohua-compute.new && mkdir -p /root/daohua-compute.new' >> "$STREAM_C_LOG" 2>&1
     tar -czf - -C "$ODIN_PUBLISH_DIR" . | ssh -o BatchMode=yes "$ODIN_HOST" 'tar -xzf - -C /root/daohua-compute.new/' >> "$STREAM_C_LOG" 2>&1
   ) &

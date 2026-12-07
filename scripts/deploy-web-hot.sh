@@ -15,7 +15,8 @@
 #
 # 选项:
 #   --host HOST          主服 SSH 别名（默认 yuohira）
-#   --release-tag TAG    前端注入的版本标签（默认从 version.json 读取 v<X.Y.Z>）
+#   --release-tag TAG    发布标签（默认从 version.json 读取 v<X.Y.Z>）
+#   --app-version VER    前端与热更元数据版本标识（默认 <RELEASE_TAG>+<sha8>）
 #   --public-url URL     公网验收地址（默认 https://daohua.yuohira.com）
 #   --reuse-dist         复用本轮刚构建好的 frontend/dist（由 release-prod.sh 门禁后传入）
 #   --rollback           一键移除热更软链，回退至当前运行容器镜像内置的 wwwroot
@@ -27,6 +28,7 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REMOTE_HOST="${SSH_HOST:-yuohira}"
 RELEASE_TAG=""
+APP_VERSION=""
 PUBLIC_URL="${PUBLIC_URL:-https://daohua.yuohira.com}"
 REUSE_DIST=0
 ROLLBACK=0
@@ -38,6 +40,7 @@ usage() {
     '选项：' \
     '  --host HOST          主服 SSH 别名（默认 yuohira）' \
     '  --release-tag TAG    指定版本标签（默认读取 version.json）' \
+    '  --app-version VER    指定运行期构建版本串（默认 <RELEASE_TAG>+<sha8>）' \
     '  --public-url URL     公网验收根地址（默认 https://daohua.yuohira.com，设为空跳过公网校验）' \
     '  --reuse-dist         复用本轮刚生成的 frontend/dist，不重复执行 vite build' \
     '  --rollback           移除远端 /opt/daohua/static/web 软链，即刻回退至容器内置 wwwroot' \
@@ -48,6 +51,7 @@ while (($# > 0)); do
   case "$1" in
     --host) REMOTE_HOST="${2:?--host 缺少值}"; shift 2 ;;
     --release-tag) RELEASE_TAG="${2:?--release-tag 缺少值}"; shift 2 ;;
+    --app-version) APP_VERSION="${2:?--app-version 缺少值}"; shift 2 ;;
     --public-url) PUBLIC_URL="${2:-}"; shift 2 ;;
     --reuse-dist) REUSE_DIST=1; shift ;;
     --rollback) ROLLBACK=1; shift ;;
@@ -82,6 +86,14 @@ if [[ -z "$RELEASE_TAG" ]]; then
   PKG_VERSION="$(git show "${main_revision}:version.json" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).version')"
   RELEASE_TAG="v${PKG_VERSION}"
 fi
+SHORT_REV="${main_revision:0:8}"
+if [[ -z "$APP_VERSION" ]]; then
+  if [[ "$RELEASE_TAG" == *"+"* ]]; then
+    APP_VERSION="$RELEASE_TAG"
+  else
+    APP_VERSION="${RELEASE_TAG}+${SHORT_REV}"
+  fi
+fi
 
 # 2. 确认远端容器已具备 /app/host-static 只读挂载底座
 printf '==> 检查远端 %s 容器静态热更挂载底座...\n' "$REMOTE_HOST"
@@ -90,14 +102,14 @@ if ! ssh -o BatchMode=yes "$REMOTE_HOST" 'sudo docker exec daohua-app test -d /a
   exit 1
 fi
 
-# 3. 构建前端生产包（若上层门禁刚以同一 RELEASE_TAG 构建完成，可直接复用免二次打包）
+# 3. 构建前端生产包（若上层门禁刚以同一 APP_VERSION 构建完成，可直接复用免二次打包）
 if [[ "$REUSE_DIST" != "1" ]]; then
-  printf '==> 本地极速构建前端生产包 (VITE_APP_VERSION=%s)...\n' "$RELEASE_TAG"
+  printf '==> 本地极速构建前端生产包 (VITE_APP_VERSION=%s)...\n' "$APP_VERSION"
   node scripts/sync-private-modules.mjs
   if [[ -e frontend/src/private-impl/index.ts ]]; then
     (cd frontend && npx --no-install tsc -p tsconfig.private-impl.json --noEmit)
   fi
-  VITE_APP_VERSION="$RELEASE_TAG" npm --prefix frontend run build
+  VITE_APP_VERSION="$APP_VERSION" npm --prefix frontend run build
 fi
 
 DIST_DIR="$ROOT_DIR/frontend/dist"
@@ -125,11 +137,10 @@ cp -R "$DIST_DIR"/. "$HOT_TMP"/
 DEPLOYED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
 node -e '
   const fs = require("fs");
-  const [out, mainRevision, yuoRevision, privateRevision, releaseTag, deployedAt] = process.argv.slice(1);
-  fs.writeFileSync(out, JSON.stringify({ mainRevision, yuoRevision, privateRevision, releaseTag, deployedAt }, null, 2) + "\n");
-' "$HOT_TMP/.daohua-web-revision" "$main_revision" "$yuo_revision" "$private_revision" "$RELEASE_TAG" "$DEPLOYED_AT"
+  const [out, mainRevision, yuoRevision, privateRevision, releaseTag, appVersion, deployedAt] = process.argv.slice(1);
+  fs.writeFileSync(out, JSON.stringify({ mainRevision, yuoRevision, privateRevision, releaseTag, appVersion, deployedAt }, null, 2) + "\n");
+' "$HOT_TMP/.daohua-web-revision" "$main_revision" "$yuo_revision" "$private_revision" "$RELEASE_TAG" "$APP_VERSION" "$DEPLOYED_AT"
 
-SHORT_REV="${main_revision:0:8}"
 RELEASE_NAME="web-$(date -u +%Y%m%d%H%M%S)-${SHORT_REV}"
 
 # 5. 流式上传至远端并执行 POSIX 符号链接零停机原子切换

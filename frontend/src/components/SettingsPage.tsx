@@ -19,7 +19,7 @@ import { useCheckinStore } from '../game/checkinStore'
 import { useThemeStore } from '../game/themeStore'
 import { useUiStore } from '../uiStore'
 import { TUTORIAL_DONE } from '../tutorial/steps'
-import { CLIENT_VERSION } from '../network/versionManager'
+import { CLIENT_DISPLAY_VERSION, CLIENT_VERSION } from '../network/versionManager'
 import {
   OFFICIAL_QQ_GROUP,
   GITHUB_REPO_URL,
@@ -769,8 +769,8 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
                 <h3 className="settings-group-title">{t('app.settings.aboutHeading')}</h3>
                 <div className="setting-row">
                   <span className="setting-label">{t('app.settings.versionLabel')}</span>
-                  <span className="setting-value font-mono">
-                    {CLIENT_VERSION}
+                  <span className="setting-value font-mono" title={CLIENT_VERSION}>
+                    {CLIENT_DISPLAY_VERSION}
                   </span>
                 </div>
                 {typeof window !== 'undefined' && window.DaoHuaNative && (
