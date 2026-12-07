@@ -107,7 +107,7 @@ if [[ "$SKIP_WEB_BUILD" == "1" && -d "$ROOT_DIR/frontend/dist" ]]; then
 else
   printf '==> [1/4] 编译前端 Web 产物（含 asset-manifest.json 清单）...\n'
   if command -v cmd.exe >/dev/null 2>&1; then
-    cmd.exe /c "npm --prefix frontend run build"
+    MSYS_NO_PATHCONV=1 cmd.exe /c "npm --prefix frontend run build"
   else
     npm --prefix "$ROOT_DIR/frontend" run build
   fi
@@ -181,7 +181,7 @@ elif command -v cmd.exe >/dev/null 2>&1; then
   if [[ "$SHELL_DIR" =~ artifacts/android-shell ]]; then
     WIN_SHELL_PATH="artifacts\\android-shell"
   fi
-  cmd.exe /c "call ${WIN_GRADLE} -p ${WIN_SHELL_PATH} assembleRelease ${GRADLE_PROPS}" && BUILD_SUCCESS=1 || BUILD_SUCCESS=0
+  MSYS_NO_PATHCONV=1 cmd.exe /c "call ${WIN_GRADLE} -p ${WIN_SHELL_PATH} assembleRelease ${GRADLE_PROPS}" && BUILD_SUCCESS=1 || BUILD_SUCCESS=0
 fi
 if [[ "$BUILD_SUCCESS" != "1" ]]; then
   if [[ "$SOFT_FAIL" == "1" ]]; then
