@@ -4,6 +4,7 @@ import { useMailStore } from '../game/mailStore'
 import { useCheckinStore } from '../game/checkinStore'
 import { useSocialStore } from '../game/socialStore'
 import { finishPendingAwakening } from '../game/traitAwakeningSettlement'
+import { isExternalLocaleActive } from '../game/entityNames'
 import { refreshTraitCatalog } from '../game/useTraitCatalog'
 import { getT } from '../i18n'
 import { useChatDraftStore } from '../logging/chatDraftStore'
@@ -1050,7 +1051,7 @@ export class GameClient {
             sourceSocket.close(1000, '客户端配表指纹不匹配')
             window.dispatchEvent(new Event(GAME_DATA_MISMATCH_EVENT))
           }
-          useGameStore.getState().setNotice(error.message || error.code)
+          useGameStore.getState().setNotice(resolveWsErrorNotice(error))
           appliedBusinessPayload = true
           break
         }
@@ -1225,6 +1226,45 @@ function applySnapshotAvatar(snapshot: { avatarId?: string; unlockedAvatars?: st
 }
 
 /** 全局游戏网络客户端单例（UI 与账号 Store 统一经它收发指令与状态） */
+const WS_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
+  GAME_DATA_MISMATCH: 'common.net.catalogVersionMismatch',
+  SESSION_REPLACED: 'common.net.kickedByOther',
+  DUPLICATE_SESSION: 'common.net.duplicateSession',
+  DEVICE_QUOTA_EXCEEDED: 'common.net.deviceQuotaExceeded',
+  DEVICE_CHECK_FAILED: 'common.net.deviceCheckFailed',
+  DEDICATED_CLIENT_REQUIRED: 'common.net.dedicatedClientRequired',
+  SESSION_EXPIRED: 'common.net.sessionExpired',
+  SESSION_CLOSED: 'common.net.sessionExpired',
+  UNAUTHENTICATED: 'common.net.sessionExpired',
+  UNAUTHORIZED: 'common.net.sessionExpired',
+  HANDSHAKE_REQUIRED: 'common.net.queueOffline',
+  OFFER_SETTLING: 'market.npcOffer.cancelBlockedTitle',
+  INVALID_COMMAND: 'common.net.invalidCommand',
+  INVALID_PACKET: 'common.net.invalidCommand',
+  INVALID_SEQUENCE: 'common.net.invalidCommand',
+  INVALID_HELLO: 'common.net.invalidCommand',
+  INVALID_ACTION: 'common.net.invalidCommand',
+  REQUEST_ID_MISMATCH: 'common.net.invalidCommand',
+  INVALID_CHAT: 'common.net.invalidCommand',
+  INVALID_CHAT_HISTORY: 'common.net.invalidCommand',
+  INVALID_SOCIAL: 'common.net.invalidCommand',
+  INVALID_PARTY_LOBBY: 'common.net.invalidCommand',
+  INVALID_PLAYER_CARD: 'common.net.invalidCommand',
+  INVALID_INSPECT: 'common.net.invalidCommand',
+  UNSUPPORTED_MESSAGE: 'common.net.invalidCommand',
+}
+
+function resolveWsErrorNotice(error: ErrorDto): string {
+  if (!isExternalLocaleActive() && error.message) {
+    if (error.code === 'OFFER_SETTLING') return getT()('market.npcOffer.cancelBlockedTitle')
+    return error.message
+  }
+  const mappedKey = WS_ERROR_I18N_KEYS[error.code]
+  if (mappedKey) return getT()(mappedKey)
+  if (isExternalLocaleActive()) return error.code || getT()('common.net.invalidCommand')
+  return error.message || error.code
+}
+
 export const gameClient = new GameClient()
 
 // 标签页被互斥守卫阻断时拆除网络层：断开 socket、停止心跳并禁止自动重连。

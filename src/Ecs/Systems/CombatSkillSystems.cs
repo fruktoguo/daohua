@@ -91,7 +91,7 @@ internal static class CombatSkillTags
     private static YuoEntity? FindOwner(CombatEncounterState encounter)
     {
         if (encounter.TriggerSink is EcsCombatTriggerSink sink) return sink.RequireHost(encounter).Entity;
-        if (encounter.Player.EntityId != -1) throw new InvalidOperationException("已挂接战斗缺少技能派发宿主。");
+        if (encounter.HasAnyAttachedEntity) throw new InvalidOperationException("已挂接战斗缺少技能派发宿主。");
         return null;
     }
 

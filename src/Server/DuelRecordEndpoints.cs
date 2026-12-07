@@ -1,7 +1,11 @@
 using System.Security.Claims;
 using Domain.Combat;
+using Domain.Common;
+using Domain.Persistence;
+using Domain.Player;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Server.Clean;
 
@@ -19,13 +23,40 @@ public static class DuelRecordEndpoints
             Guid playerId,
             ClaimsPrincipal user,
             IPlayerRuntime runtime,
-            CancellationToken ct) =>
+            CancellationToken ct,
+            [FromServices] IPlayerStateRepository? sections = null) =>
         {
             if (!Guid.TryParse(user.FindFirstValue("player_id"), out var current) || current != playerId)
                 return Results.Forbid();
 
-            var snapshot = await runtime.LoadAsync(playerId, ct);
-            var state = snapshot.State;
+            PlayerAggregateState state;
+            DateTimeOffset lastSimulatedAt;
+            var loaded = runtime.TryGetLoaded(playerId);
+            if (loaded is not null)
+            {
+                state = loaded.State;
+                lastSimulatedAt = loaded.LastSimulatedAt;
+            }
+            else if (sections is not null)
+            {
+                var bundle = await sections.LoadAsync(playerId, ct);
+                if (bundle is null) return Results.NotFound();
+                state = bundle.Head.StateVersion > 0 || bundle.Sections.Count > 0
+                    ? SectionCodec.DecodeAggregate(bundle)
+                    : PlayerAggregate.Create(
+                        new PlayerId(playerId),
+                        new AccountId(bundle.Identity.AccountId),
+                        bundle.Identity.DisplayName,
+                        bundle.Identity.CreatedAt,
+                        string.IsNullOrWhiteSpace(bundle.Head.GameDataFingerprint) ? "empty" : bundle.Head.GameDataFingerprint).ExportState();
+                lastSimulatedAt = state.LastSimulatedAt;
+            }
+            else
+            {
+                var snapshot = await runtime.LoadAsync(playerId, ct);
+                state = snapshot.State;
+                lastSimulatedAt = snapshot.LastSimulatedAt;
+            }
             var headAction = state.Actions.Count > 0 ? state.Actions[0] : null;
             var currentReport = state.Duel.CurrentReport;
             var records = new List<DuelBattleRecordDocument>(DuelBattleRecordLimits.MaxRecordsPerAction);
@@ -34,7 +65,7 @@ public static class DuelRecordEndpoints
             if (headAction?.Expedition is { Phase: CombatExpeditionPhase.Duel, Duel: { Resolved: false, ViewerRecord: { } liveRecord } duel } exp)
             {
                 liveDuelId = duel.DuelId;
-                var nowUnix = snapshot.LastSimulatedAt.ToUnixTimeMilliseconds() / 1000d;
+                var nowUnix = lastSimulatedAt.ToUnixTimeMilliseconds() / 1000d;
                 records.Add(liveRecord.ForViewerSlice(CombatOutcome.Running, false, nowUnix, exp.BattleElapsedSeconds));
             }
 

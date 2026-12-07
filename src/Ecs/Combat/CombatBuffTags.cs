@@ -23,7 +23,8 @@ internal enum CombatBuffWriteKind : byte
 /// <summary>斗法暂存真实写入所需的数据，不持有闭包；预览和波末实际写入不是同一时点。</summary>
 internal readonly record struct CombatBuffWrite(CombatBuffWriteKind Kind, CombatantState Target,
     string? BuffId = null, CombatBuffState? Buff = null, CombatantState? Source = null,
-    double Number = 0, double At = 0, bool KeepMax = false, PlayerCombatBuffState? Carry = null);
+    double Number = 0, double At = 0, bool KeepMax = false, PlayerCombatBuffState? Carry = null,
+    object? RecorderActionHandle = null, string? RecordedBuffId = null);
 
 internal sealed class CombatBuffInboxComponent : YuoComponent
 {
@@ -41,15 +42,18 @@ internal sealed class CombatBuffInboxComponent : YuoComponent
 internal static class CombatBuffTags
 {
     internal static double GrantAbility(CombatEncounterState? encounter, CombatantState source, CombatantState target,
-        CombatBuffState buff, double cap, bool keepMax)
+        CombatBuffState buff, double cap, bool keepMax, string? recordedBuffId = null)
     {
+        var recorder = encounter?.ActionRecorder as DuelActionRecorder;
         var write = new CombatBuffWrite(CombatBuffWriteKind.AbilityGrant, target, Buff: buff, Source: source,
-            Number: cap, KeepMax: keepMax);
+            Number: cap, KeepMax: keepMax,
+            RecorderActionHandle: recorder?.CaptureActiveAction(),
+            RecordedBuffId: recordedBuffId ?? buff.BuffId);
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
             var preview = wave.PreviewGrantBuffStacks(target, buff.BuffId, buff.Stacks, cap, keepMax);
             wave.QueueBuffWrite(in write);
-            return preview;
+            return recorder is not null ? 0 : preview;
         }
         return Commit(encounter, in write);
     }
@@ -77,24 +81,30 @@ internal static class CombatBuffTags
 
     internal static double Burn(CombatEncounterState? encounter, CombatantState source, CombatantState target, double at, double stacks)
     {
-        var write = new CombatBuffWrite(CombatBuffWriteKind.Burn, target, Source: source, Number: stacks, At: at);
+        var recorder = encounter?.ActionRecorder as DuelActionRecorder;
+        var write = new CombatBuffWrite(CombatBuffWriteKind.Burn, target, Source: source, Number: stacks, At: at,
+            RecorderActionHandle: recorder?.CaptureActiveAction(),
+            RecordedBuffId: CombatTraitRules.RanhunBuffId);
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
             var preview = wave.AddPreviewRanhunStacks(target, stacks);
             wave.QueueBuffWrite(in write);
-            return preview;
+            return recorder is not null ? 0 : preview;
         }
         return Commit(encounter, in write);
     }
 
     internal static double Yixing(CombatEncounterState encounter, CombatantState target, double at)
     {
-        var write = new CombatBuffWrite(CombatBuffWriteKind.Yixing, target, At: at);
+        var recorder = encounter.ActionRecorder as DuelActionRecorder;
+        var write = new CombatBuffWrite(CombatBuffWriteKind.Yixing, target, At: at,
+            RecorderActionHandle: recorder?.CaptureActiveAction(),
+            RecordedBuffId: CombatTraitRules.YixingBuffId);
         if (encounter.ActiveWave is SimultaneousCombatWave wave)
         {
             var preview = wave.PreviewGrantBuffStacks(target, CombatTraitRules.YixingBuffId, 1, 99, keepMax: false);
             wave.QueueBuffWrite(in write);
-            return preview;
+            return recorder is not null ? 0 : preview;
         }
         return Commit(encounter, in write);
     }

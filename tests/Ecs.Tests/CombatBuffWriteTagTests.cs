@@ -10,6 +10,7 @@ using YuoCore.Ecs;
 
 namespace Ecs.Tests;
 
+[Collection("ECS telemetry")]
 public sealed class CombatBuffWriteTagTests
 {
     [Fact]

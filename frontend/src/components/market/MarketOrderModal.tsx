@@ -7,6 +7,7 @@ import { useGameStore } from '../../game/gameStore'
 import type { MarketBook, MarketOrder } from '../../game/types'
 import { fetchMarketBook } from '../../network/apiClient'
 import { gameClient } from '../../network/gameClient'
+import { getSessionGeneration } from '../../network/sessionState'
 import { ItemTile } from '../ItemDisplay'
 import { Modal } from '../Modal'
 import { getMarketPriceIncrement, isEquipmentInstrument, normalizeMarketPrice, resolveMarketInstrumentMetadata, type MarketInstrument } from './MarketOrderForm'
@@ -255,13 +256,14 @@ export const MarketOrderModal = memo(function MarketOrderModal({
 
     setActiveBook(null)
     let cancelled = false
+    const sessionGen = getSessionGeneration()
     const controller = new AbortController()
     fetchMarketBook(instrumentId, level, MODAL_BOOK_DEPTH, controller.signal).then(b => {
-      if (cancelled) return
+      if (cancelled || sessionGen !== getSessionGeneration()) return
       if (b) setActiveBook(b)
       applyDefaultPriceOnce(b ?? null)
     }).catch(() => {
-      if (cancelled) return
+      if (cancelled || sessionGen !== getSessionGeneration()) return
       applyDefaultPriceOnce(null)
     })
     return () => {

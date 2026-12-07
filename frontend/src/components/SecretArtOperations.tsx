@@ -1,5 +1,5 @@
 import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
-import { memo, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { ROOT_ASPECT_LABEL_KEYS } from '../game/actionCalculations'
 import {
   calculateSecretArtYields,
@@ -168,18 +168,22 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   const loadout = useActionLoadout()
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null)
 
+  useEffect(() => {
+    if (hidden) setPickerAnchor(null)
+  }, [hidden])
+
   const currentActionId = operation === 'liquefy'
     ? LIQUEFY_ACTION_ID
     : operation === 'disassemble'
       ? DISASSEMBLE_ACTION_ID
       : CONVERT_ACTION_ID
 
-  const activeEntry = useGameStoreWhenVisible(
+  const activeEntryId = useGameStoreWhenVisible(
     hidden,
-    state => state.queue?.entries?.find(e => e.actionId === currentActionId) ?? null,
+    state => state.queue?.entries?.find(e => e.actionId === currentActionId)?.entryId ?? null,
   )
   const queueLength = useGameStoreWhenVisible(hidden, state => state.queue?.entries?.length ?? 0)
-  const isActive = activeEntry !== null
+  const isActive = activeEntryId !== null
 
   const wornAtSelection = loadout.id ? undefined : combatEquipment
   const occupied = useGameStoreWhenVisible(
@@ -274,9 +278,9 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   }
 
   const stop = () => {
-    if (!activeEntry) return
+    if (!activeEntryId) return
     gameClient.sendCommand('action.remove', {
-      actionInstanceId: activeEntry.entryId,
+      actionInstanceId: activeEntryId,
     })
   }
 

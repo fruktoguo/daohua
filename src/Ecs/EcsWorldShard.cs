@@ -429,7 +429,13 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         });
 
     private DateTimeOffset? NextAdvanceBoundaryCore(Guid playerId)
-        => SimulationSchedule.NextVisibleBoundaryUtc(new EcsPlayerActionContext(GetPlayer(playerId)), GameData);
+    {
+        var entity = GetPlayer(playerId);
+        return SimulationSchedule.NextVisibleBoundaryUtc(
+            new EcsPlayerActionContext(entity),
+            GameData,
+            entity.GetComponent<DaoHua.Ecs.Components.PlayerCombatComponent>()?.Encounter);
+    }
 
     /// <summary>卸载玩家及其运行中战斗实体；必须在 Fiber 所有权门内完成。</summary>
     public bool RemovePlayer(Guid playerId)
@@ -628,6 +634,9 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             player.RemoveStructComponent<EquipmentReactionComponent>();
             player.RemoveComponent<CombatTriggerInboxComponent>();
             player.RemoveComponent<CombatPostActionInboxComponent>();
+            player.RemoveComponent<CombatInitialTraitsInboxComponent>();
+            player.RemoveComponent<CombatAliveTraitInboxComponent>();
+            player.RemoveComponent<CombatBuffInboxComponent>();
             player.RemoveComponent<SkillStateComponent>();
             player.RemoveComponent<BuffComponent>();
             player.RemoveComponent<CombatantComponent>();

@@ -19,7 +19,7 @@ import { UnitNumber } from '../UnitNumber'
 import { getT, useI18nStore, useT } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
 import type { MarketNpcOffer, MarketOrder } from '../../game/types'
-import { ApiResponseError, acceptMarketNpcOffer, declineMarketNpcOffer, settleMarketNpcOffer } from '../../network/apiClient'
+import { ApiResponseError, acceptMarketNpcOffer, declineMarketNpcOffer, resolveApiErrorMessage, settleMarketNpcOffer } from '../../network/apiClient'
 import { gameClient } from '../../network/gameClient'
 import { getSessionGeneration } from '../../network/sessionState'
 import { useMountedTimeout } from '../../hooks/useMountedTimeout'
@@ -38,7 +38,7 @@ function resolveNpcOfferErrorReason(error: unknown): string {
   if (code === 'CONFLICT' || code === 'OWNERORDEREXISTS' || code === 'DUPLICATE') {
     return tr('market.npcOffer.errorConflict')
   }
-  return raw
+  return resolveApiErrorMessage(error, undefined, 'market.npcOffer.errorUnavailable', tr)
 }
 
 /** 个人订单管理面板 Props */

@@ -123,6 +123,28 @@ public sealed class DuelActionRecorder : ICombatActionRecorder
             UnitIndex(source), UnitIndex(target), DuelRecordEffectKind.Downed));
     }
 
+    /// <summary>向指定已捕获行动句柄追加波末落账的真实增益层数；无宿主行动时按回退元数据补建独立条目。</summary>
+    internal void AppendDeferredBuff(object? actionHandle, CombatantState source, CombatantState target,
+        string buffId, double stacks,
+        DuelRecordActionKind fallbackKind = DuelRecordActionKind.Trait, double atSeconds = 0, string? fallbackDefId = null)
+    {
+        if (string.IsNullOrWhiteSpace(buffId) || !double.IsFinite(stacks) || stacks <= 0) return;
+        if (actionHandle is MutableAction action)
+        {
+            if (action.Effects.Count >= DuelBattleRecordLimits.MaxEffectsPerAction) return;
+            var wasEmpty = action.Effects.Count == 0;
+            action.Effects.Add(new DuelRecordEffectDocument(
+                UnitIndex(source), UnitIndex(target), DuelRecordEffectKind.BuffGrant,
+                Value: Math.Round(stacks, 2),
+                DefIndex: InternDef(buffId)));
+            if (wasEmpty && !_actions.Contains(action) && _actions.Count < DuelBattleRecordLimits.MaxActionsPerRecord)
+                _actions.Add(action);
+            return;
+        }
+        if (_truncated) return;
+        RecordBuff(source, target, buffId, stacks, fallbackKind, atSeconds, fallbackDefId);
+    }
+
     /// <inheritdoc />
     public void BeginAction(double atSeconds, CombatantState actor, DuelRecordActionKind kind,
         string? defId = null, string? overrideName = null)

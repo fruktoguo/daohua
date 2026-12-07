@@ -146,7 +146,7 @@ internal static class CombatItemTags
     {
         if (encounter?.TriggerSink is EcsCombatTriggerSink sink)
             return sink.RequireHost(encounter).Entity.GetOrAddComponent<CombatItemInboxComponent>();
-        if (encounter?.Player.EntityId is not (null or -1))
+        if (encounter?.HasAnyAttachedEntity == true)
             throw new InvalidOperationException("已挂接战斗缺少用品派发宿主。");
         return null;
     }

@@ -814,7 +814,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             MissingHitpointsPerStack: missingPerStack > 0 ? missingPerStack / growth : 0,
             Effects: BuffEffectParser.Parse(buff, effectGrowth), SourceUnitId: caster.Id);
         var stackCap = Math.Max(1, CombatBuffState.NormalizeStacks(AbilityNumber(buff, "maxStacks")));
-        var stacks = CombatBuffTags.GrantAbility(encounter, caster, target, grant, stackCap, policy == "maxKeep");
+        var stacks = CombatBuffTags.GrantAbility(encounter, caster, target, grant, stackCap, policy == "maxKeep", baseBuffId);
         if (stacks > 0)
             encounter?.ActionRecorder?.RecordBuff(caster, target, baseBuffId, stacks);
     }

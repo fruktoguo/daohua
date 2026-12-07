@@ -1,10 +1,11 @@
-import React, { memo, useEffect, useState } from 'react'
+import React, { memo, useEffect, useRef, useState } from 'react'
 import {
   fetchLeaderboardBoard,
   fetchLeaderboardIndex,
   LeaderboardApiError,
   resolveApiErrorMessage,
 } from '../network/apiClient'
+import { getSessionGeneration } from '../network/sessionState'
 import type {
   LeaderboardEntryDto,
   LeaderboardIndexDto,
@@ -66,9 +67,17 @@ export const LeaderboardPage = memo(function LeaderboardPage(): React.JSX.Elemen
   const [refreshNonce, setRefreshNonce] = useState<number>(0)
 
   const activeBoardId = resolveBoardId(category, techniqueId)
+  const lastPlayerIdRef = useRef<string | null>(selfPlayerId)
 
   useEffect(() => {
+    const sessionGen = getSessionGeneration()
     const controller = new AbortController()
+    if (lastPlayerIdRef.current !== selfPlayerId) {
+      lastPlayerIdRef.current = selfPlayerId
+      setIndexData(null)
+      setSnapshot(null)
+      setWarmingUp(false)
+    }
     setLoading(true)
     setErrorMessage(null)
 
@@ -77,14 +86,14 @@ export const LeaderboardPage = memo(function LeaderboardPage(): React.JSX.Elemen
       fetchLeaderboardBoard(activeBoardId, selfPlayerId, controller.signal),
     ])
       .then(([idx, board]) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || sessionGen !== getSessionGeneration()) return
         setIndexData(idx)
         setSnapshot(board)
         setWarmingUp(false)
         setLoading(false)
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || sessionGen !== getSessionGeneration()) return
         if (error instanceof LeaderboardApiError && error.status === 503) {
           setWarmingUp(true)
           setRetryAfterSeconds(error.retryAfterSeconds ?? 5)

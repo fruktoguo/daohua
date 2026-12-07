@@ -222,9 +222,10 @@ const RULES: Record<number, TierRule[]> = {
   ],
 }
 
-/** 按传入顺序串接五行字面（经 element.* 词条翻译，用于名称 {elements} 插值）。 */
+/** 按传入顺序串接五行字面（经 element.* 词条翻译，拉丁字母词头以连字符分隔，避免英文连写）。 */
 function joinElements(t: TFunction, keys: LinggenElementKey[]): string {
-  return keys.map(k => t(`insight.heavenGate.element.${k}`)).join('')
+  const parts = keys.map(k => t(`insight.heavenGate.element.${k}`))
+  return parts.join(parts.some(p => /^[A-Za-z]/.test(p)) ? '-' : '')
 }
 
 /**

@@ -5,6 +5,7 @@ import { useGameStore } from '../game/gameStore'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { useT } from '../i18n'
 import { fetchPlayerDuelRecords } from '../network/apiClient'
+import { getSessionGeneration } from '../network/sessionState'
 import type { BattleReportCombatant, BattleReportDamageSource, BattleReportHealingSource, DuelBattleRecordDto } from '../game/types'
 import { AbilityReference, BuffReference, RichContentSegmentView, TraitReference } from './EntityReference'
 import { ItemReference } from './ItemDisplay'
@@ -125,23 +126,24 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
   useEffect(() => {
     setDuelRecords([])
     setSelectedDuelId('')
-  }, [currentReportId])
+  }, [currentReportId, playerId])
 
   const loadDuelRecords = useCallback(async (signal?: AbortSignal) => {
     if (!playerId) return
+    const sessionGen = getSessionGeneration()
     setRecordsLoading(true)
     setRecordsError(false)
     try {
       const res = await fetchPlayerDuelRecords(playerId, signal)
-      if (signal?.aborted) return
+      if (signal?.aborted || sessionGen !== getSessionGeneration()) return
       setDuelRecords(res.records)
       setSelectedDuelId(prev => (
         prev && res.records.some(r => r.id === prev) ? prev : (res.records[0]?.id ?? '')
       ))
     } catch {
-      if (!signal?.aborted) setRecordsError(true)
+      if (!signal?.aborted && sessionGen === getSessionGeneration()) setRecordsError(true)
     } finally {
-      if (!signal?.aborted) setRecordsLoading(false)
+      if (!signal?.aborted && sessionGen === getSessionGeneration()) setRecordsLoading(false)
     }
   }, [playerId])
 

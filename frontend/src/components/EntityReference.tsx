@@ -364,7 +364,9 @@ export const EnemyReference = memo(function EnemyReference({
   const encounter = kind === 'encounter' ? findEncounterInCatalog(encounters, enemyId) : undefined
   const combatant = findCombatantInCatalog(encounters, maps, enemyId)
   const monster = encounter?.enemy ?? combatant
-  const displayLabel = resolveLocalizedEntityName(t, 'enemy', enemyId, label, monster?.name, encounter?.name)
+  const displayLabel = kind === 'encounter'
+    ? resolveLocalizedEntityName(t, kind, enemyId, label, encounter?.name, monster?.name)
+    : resolveLocalizedEntityName(t, kind, enemyId, label, monster?.name, encounter?.name)
   const classes = joinClasses(`log-reference log-reference--${kind}`, className)
 
   if (monster) {

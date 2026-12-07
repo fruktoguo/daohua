@@ -1175,19 +1175,22 @@ public sealed class ActionParticipationSessionEngine
     {
         if (Action.Expedition is not { } expedition) return;
         var member = _members[memberIndex];
+        var frozenStats = _spec.Members[memberIndex].Stats;
+        var clampedHp = Math.Clamp(member.Resources.Hitpoints, 0, frozenStats.MaxHitpoints);
+        var clampedMp = Math.Clamp(member.Resources.Manapoints, 0, frozenStats.MaxManapoints);
         if (memberIndex == 0)
         {
             Action.Expedition = expedition with
             {
-                PlayerHitpoints = member.Resources.Hitpoints,
-                PlayerManapoints = member.Resources.Manapoints,
+                PlayerHitpoints = clampedHp,
+                PlayerManapoints = clampedMp,
                 PlayerState = expedition.PlayerState is { } snapshot
                     ? snapshot with
                     {
-                        Hitpoints = member.Resources.Hitpoints,
-                        Manapoints = member.Resources.Manapoints,
+                        Hitpoints = clampedHp,
+                        Manapoints = clampedMp,
                         Buffs = Systems.ActionExecutionRules.SyncDerivedBuffStacks(
-                            snapshot.Buffs, member.Resources.MaxHitpoints, member.Resources.Hitpoints)
+                            snapshot.Buffs, frozenStats.MaxHitpoints, clampedHp)
                     }
                     : expedition.PlayerState
             };
@@ -1202,10 +1205,10 @@ public sealed class ActionParticipationSessionEngine
                 {
                     State = allies[i].State with
                     {
-                        Hitpoints = member.Resources.Hitpoints,
-                        Manapoints = member.Resources.Manapoints,
+                        Hitpoints = clampedHp,
+                        Manapoints = clampedMp,
                         Buffs = Systems.ActionExecutionRules.SyncDerivedBuffStacks(
-                            allies[i].State.Buffs, member.Resources.MaxHitpoints, member.Resources.Hitpoints)
+                            allies[i].State.Buffs, frozenStats.MaxHitpoints, clampedHp)
                     }
                 };
                 Action.Expedition = expedition with { Allies = updated };

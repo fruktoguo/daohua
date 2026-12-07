@@ -1236,6 +1236,14 @@ public sealed partial class PlayerAggregate
         => ApplyActionQueueMutation(new(PlayerActionQueueMutationKind.Clear)).Changed;
 
     /// <summary>
+    /// 修改队列中指定行动实例的开始地点锚点；若新地点与原地点一致则返回 false（幂等无改动）。
+    /// 队首处于 Blocked 停泊态时自动复位为 Pending，使下一次模拟立即重新准入。
+    /// </summary>
+    public bool SetActionAnchor(Guid actionInstanceId, string anchorNodeId)
+        => ApplyActionQueueMutation(new(PlayerActionQueueMutationKind.SetAnchor, actionInstanceId,
+            AnchorNodeId: anchorNodeId)).Changed;
+
+    /// <summary>
     /// 切换行动队列全局无限循环状态。开启后队列最后一项完成后重新回到头部轮询。
     /// </summary>
     public void SetLoopEnabled(bool enabled)

@@ -131,9 +131,9 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const combatEquipment = useGameStoreWhenVisible(hidden, state => state.combat?.equipment)
   const enhancementTechExp = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences?.enhancement ?? 0)
   const buildingEnhancementSpeed = useGameStoreWhenVisible(hidden, state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
-  const activeEnhanceEntry = useGameStoreWhenVisible(
+  const activeEnhanceEntryId = useGameStoreWhenVisible(
     hidden,
-    state => state.queue?.entries?.find(e => e.actionId === ENHANCE_ACTION_ID) ?? null,
+    state => state.queue?.entries?.find(e => e.actionId === ENHANCE_ACTION_ID)?.entryId ?? null,
   )
   const queueLength = useGameStoreWhenVisible(hidden, state => state.queue?.entries?.length ?? 0)
   const enhancementAutoUseSlots = useGameStoreWhenVisible(hidden, state => state.queue?.autoUseSlots?.enhancement)
@@ -141,7 +141,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const heavenGateMetal = useGameStoreWhenVisible(hidden, state => state.stats?.heavenGateConfirmed?.metal ?? 0)
   const playerId = useGameStore(state => state.playerId)
 
-  const isEnhancing = activeEnhanceEntry !== null
+  const isEnhancing = activeEnhanceEntryId !== null
 
   const [userSelectedKey, setUserSelectedKey] = useState<string | null>(null)
   const [userTargetLevel, setUserTargetLevel] = useState(1)
@@ -153,6 +153,10 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   // 有预设时，当前穿戴不是开场占用证据；强化锁仍不可选，最终候选由服务端裁决。
   const wornAtSelection = loadout.id ? undefined : combatEquipment
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (hidden) setPickerAnchor(null)
+  }, [hidden])
 
   const occupiedCounts = useGameStoreWhenVisible(
     hidden,
@@ -317,9 +321,9 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     })) loadout.reset()
   }
   const stopEnhancement = useCallback(() => {
-    if (!activeEnhanceEntry) return
-    gameClient.sendCommand('action.remove', { actionInstanceId: activeEnhanceEntry.entryId })
-  }, [activeEnhanceEntry])
+    if (!activeEnhanceEntryId) return
+    gameClient.sendCommand('action.remove', { actionInstanceId: activeEnhanceEntryId })
+  }, [activeEnhanceEntryId])
 
 
   return (

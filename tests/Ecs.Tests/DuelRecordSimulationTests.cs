@@ -369,5 +369,51 @@ public sealed class DuelRecordSimulationTests
             .Effects!
             .Single(e => e.Kind == DuelRecordEffectKind.BuffGrant && e.DefIndex == yixingDefIdx);
         Assert.Equal(1d, pojunYixingGrant.Value);
+
+        // 3. 满血修士与对手同刻受击并施放碎罡：波初满血 0 层，但波末落血后 SyncDerivedStacks 派生真实罡锋层数必须被录制。
+        var suigang = catalog.Abilities["ability.sui-gang"];
+        var suigangCastMs = suigang.GetProperty("castMilliseconds").GetInt32();
+        var syncStrike = JsonDocument.Parse($$"""
+            {"id":"ability.test-sync-hit","category":"physical","damageRatio":1.0,"castMilliseconds":{{suigangCastMs}},"cooldownMilliseconds":60000,"targetType":"enemy"}
+            """).RootElement.Clone();
+        var suigangStats = CombatantStats.Create(10_000, 1_500, 0, 20.0) with
+        {
+            MaxManapoints = 2_000,
+            Accuracy = 1_000_000
+        };
+        var suigangScript = DuelScriptEngine.Resolve(
+            new DuelCombatant(PlayerId.New(), "碎罡修", 100, suigangStats, [new SkillSlot(suigang, 1, Triggers: [])], [], []),
+            new DuelCombatant(PlayerId.New(), "同刻击", 100, suigangStats, [new SkillSlot(syncStrike, 1, Triggers: [])], [], []),
+            seed: 41L, new DuelSettings(MaxDuelSeconds: suigangCastMs / 1000.0 + 0.5), catalog);
+        var suigangRecord = suigangScript.InitiatorRecord!;
+        var suigangDefIdx = suigangRecord.Defs!.ToList().IndexOf("ability.sui-gang");
+        var gangfengDefIdx = suigangRecord.Defs!.ToList().IndexOf("buff.gang-feng");
+        Assert.True(suigangDefIdx >= 0);
+        Assert.True(gangfengDefIdx >= 0, "满血同刻受击掉血后应录制派生出的 buff.gang-feng");
+        var suigangGrant = suigangRecord.Actions!
+            .Single(a => a.Actor == 0 && a.Kind == DuelRecordActionKind.Skill && a.DefIndex == suigangDefIdx)
+            .Effects!
+            .Single(e => e.Kind == DuelRecordEffectKind.BuffGrant && e.DefIndex == gangfengDefIdx);
+        Assert.Equal(285d, suigangGrant.Value);
+
+        // 4. 同刻波次致死时，不应对已阵亡尸体录入幽灵 BuffGrant。
+        var lethalDebuffSkill = JsonDocument.Parse($$"""
+            {"id":"ability.test-lethal-debuff","category":"physical","damageRatio":10.0,"castMilliseconds":500,"cooldownMilliseconds":60000,"targetType":"enemy","onHitBuffs":[{"buffId":"buff.mabi","name":"麻痹","durationSeconds":5,"baseStacks":1,"maxStacks":5}]}
+            """).RootElement.Clone();
+        var fragileStats = CombatantStats.Create(100, 500, 0, 20.0) with
+        {
+            MaxManapoints = 2_000,
+            Accuracy = 1_000_000
+        };
+        var lethalScript = DuelScriptEngine.Resolve(
+            new DuelCombatant(PlayerId.New(), "必杀甲", 100, fragileStats, [new SkillSlot(lethalDebuffSkill, 1, Triggers: [])], [], []),
+            new DuelCombatant(PlayerId.New(), "必杀乙", 100, fragileStats, [new SkillSlot(lethalDebuffSkill, 1, Triggers: [])], [], []),
+            seed: 43L, new DuelSettings(MaxDuelSeconds: 1.0), catalog);
+        var lethalRecord = lethalScript.InitiatorRecord!;
+        var ghostBuffGrants = lethalRecord.Actions!
+            .SelectMany(a => a.Effects ?? [])
+            .Where(e => e.Kind == DuelRecordEffectKind.BuffGrant)
+            .ToArray();
+        Assert.Empty(ghostBuffGrants);
     }
 }

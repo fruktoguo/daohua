@@ -66,6 +66,9 @@ public sealed class SocialRuntime
     private readonly SemaphoreSlim _notifyGate = new(MaxNotifyParallelism, MaxNotifyParallelism);
     /// <summary>常驻成员簿：有人在线（含宽限期）的活跃会话里保持装载的离线成员（总纲18 §14.6）。</summary>
     private readonly ConcurrentDictionary<Guid, byte> _residentMembers = new();
+
+    /// <summary>判定指定玩家当前是否属于组队常驻推进成员（离线仍需保留在 ECS 内存中由队伍会话驱动）。</summary>
+    public bool IsResidentMember(Guid playerId) => _residentMembers.ContainsKey(playerId);
     /// <summary>常驻对账串行门：与装载/卸载、成员消费及断线回调互斥，防并发竞态。</summary>
     private readonly SemaphoreSlim _residentGate = new(1, 1);
     private readonly LogThrottle _douDiZhuAdvanceErrorLog = new(TimeSpan.FromMinutes(1));

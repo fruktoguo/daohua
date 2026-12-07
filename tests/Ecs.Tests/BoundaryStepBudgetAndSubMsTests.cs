@@ -160,4 +160,110 @@ public sealed class BoundaryStepBudgetAndSubMsTests
         Assert.NotNull(boundary);
         Assert.Equal(SeedTime.AddSeconds(1.7), boundary!.Value);
     }
+
+    [Fact]
+    public async Task SoloCombatSustainedFormationDisk_HalfSecondSteps_MatchSingleBulkAdvance()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var huntAction = catalog.Actions.All.First(a => a.ExecutionKind == ActionExecutionKind.CombatEncounter);
+        var encounter = catalog.CombatEncounters[huntAction.CombatEncounterId!];
+        var diskId = new ItemId("item.pojun-formation-disk");
+        var diskAsset = new Domain.Economy.AssetKey(diskId);
+        const string diskBuffId = "formation.pojun";
+
+        var basePlayer = CreatePlayer(catalog, SeedTime);
+        basePlayer.Progression.RealmLevel = 30;
+        Domain.Combat.PlayerAttributeResolver.Apply(basePlayer, catalog);
+        basePlayer.Resources.Hitpoints = basePlayer.Resources.MaxHitpoints;
+        basePlayer.Resources.Manapoints = basePlayer.Resources.MaxManapoints;
+        basePlayer.ConfigureAutoUse(
+            AutoUseBar.Combat,
+            0,
+            diskId.Value,
+            1,
+            enabled: true,
+            group: AutoUseSlotState.SlotGroupGeneral);
+        var queued = basePlayer.Enqueue(new(huntAction.Id, -1), SeedTime, catalog.Actions);
+        queued.Status = ActionQueueStatus.Running;
+
+        // 先跨过初始搜寻进入活跃交战，再将当前阵盘剩余时长与战内对应 Buff 对齐置为 1.2s，背包保留 2 块阵盘待续接。
+        var combatStart = SeedTime.AddSeconds(encounter.SearchSeconds);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        PlayerAggregateState startState;
+        using (var warmupRuntime = new EcsGameRuntime(catalog, SeedTime))
+        {
+            var warmupId = warmupRuntime.CreatePlayer(
+                basePlayer.ExportState(),
+                [new Domain.Economy.AssetBalance(basePlayer.PlayerId, diskAsset, 1, 0)]);
+            await warmupRuntime.RunPlayerOnceAsync(warmupId, combatStart, cts.Token);
+            startState = warmupRuntime.ExportSnapshot(warmupId).State;
+        }
+
+        var startAction = Assert.Single(startState.Actions);
+        var startExpedition = Assert.IsType<Domain.Combat.CombatExpeditionState>(startAction.Expedition);
+        Assert.Equal(Domain.Combat.CombatExpeditionPhase.Combat, startExpedition.Phase);
+        Assert.NotNull(startExpedition.PlayerState);
+        var startPlayerState = startExpedition.PlayerState!;
+        const double initialRemaining = 1.2;
+        startState = startState with
+        {
+            Settings = startState.Settings with
+            {
+                AutoUseSlots = [Assert.Single(startState.Settings.AutoUseSlots!) with { RemainingDurationSeconds = initialRemaining }]
+            },
+            Actions =
+            [
+                startAction with
+                {
+                    Expedition = startExpedition with
+                    {
+                        PlayerState = startPlayerState with
+                        {
+                            Buffs = startPlayerState.Buffs!
+                                .Select(b => b.BuffId == diskBuffId ? b with { ExpiresAtSeconds = initialRemaining } : b)
+                                .ToArray()
+                        }
+                    }
+                }
+            ]
+        };
+        Domain.Economy.AssetBalance[] initialBalances = [new(basePlayer.PlayerId, diskAsset, 2, 0)];
+
+        // 路径 A：逐 0.5s 推进 20s（共 40 步）
+        using var stepRuntime = new EcsGameRuntime(catalog, combatStart);
+        var stepId = stepRuntime.CreatePlayer(startState, initialBalances);
+        for (var i = 1; i <= 40; i++)
+        {
+            await stepRuntime.RunPlayerOnceAsync(stepId, combatStart.AddSeconds(i * 0.5), cts.Token);
+        }
+        var stepFinal = stepRuntime.ExportSnapshot(stepId).State;
+        var stepDiskQty = stepRuntime.GetAssetBalances(stepId).GetValueOrDefault(diskAsset);
+
+        // 路径 B：单次 BulkAdvance 推进 20s
+        using var bulkRuntime = new EcsGameRuntime(catalog, combatStart);
+        var bulkId = bulkRuntime.CreatePlayer(startState, initialBalances);
+        await bulkRuntime.RunPlayerOnceAsync(bulkId, combatStart.AddSeconds(20), cts.Token);
+        var bulkFinal = bulkRuntime.ExportSnapshot(bulkId).State;
+        var bulkDiskQty = bulkRuntime.GetAssetBalances(bulkId).GetValueOrDefault(diskAsset);
+
+        Assert.True(stepDiskQty < 2d, "1.2s 剩余时长的破军阵盘在 20s 战斗内应触发耗尽续接扣件");
+        Assert.Equal(bulkDiskQty, stepDiskQty);
+        Assert.Equal(
+            Assert.Single(bulkFinal.Settings.AutoUseSlots!).RemainingDurationSeconds,
+            Assert.Single(stepFinal.Settings.AutoUseSlots!).RemainingDurationSeconds,
+            precision: 9);
+        Assert.Equal(bulkFinal.Combat.Hitpoints, stepFinal.Combat.Hitpoints, precision: 9);
+        Assert.Equal(bulkFinal.Combat.Manapoints, stepFinal.Combat.Manapoints, precision: 9);
+        Assert.Equal(bulkFinal.Progression.Experience, stepFinal.Progression.Experience, precision: 9);
+        Assert.Equal(bulkFinal.Progression.CombatExperience, stepFinal.Progression.CombatExperience, precision: 9);
+        Assert.Equal(bulkFinal.Actions[0].Expedition?.Phase, stepFinal.Actions[0].Expedition?.Phase);
+        Assert.Equal(
+            bulkFinal.Actions[0].Expedition?.BattleElapsedSeconds ?? 0,
+            stepFinal.Actions[0].Expedition?.BattleElapsedSeconds ?? 0,
+            precision: 9);
+        Assert.Equal(
+            bulkFinal.Actions[0].Expedition?.PhaseElapsedSeconds ?? 0,
+            stepFinal.Actions[0].Expedition?.PhaseElapsedSeconds ?? 0,
+            precision: 9);
+    }
 }

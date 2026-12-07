@@ -3457,7 +3457,7 @@ export function advanceCombatTo(
   ) {
     encounter.outcome = CombatOutcome.EnemyWon
     encounter.timedOut = true
-    settleWaveEndShields(encounter)
+    settleWaveEndShields(encounter, events)
   }
 
   return {

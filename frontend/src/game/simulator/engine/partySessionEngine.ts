@@ -1600,20 +1600,23 @@ export class ActionParticipationSessionEngine {
     const expedition = this.action.expedition
     if (!expedition) return
     const member = this._members[memberIndex]
+    const frozenStats = this._spec.members[memberIndex].stats
+    const clampedHp = Math.max(0, Math.min(member.state.hitpoints, frozenStats.maxHitpoints))
+    const clampedMp = Math.max(0, Math.min(member.state.manapoints, frozenStats.maxManapoints))
     if (memberIndex === 0) {
       this.action.expedition = {
         ...expedition,
-        playerHitpoints: member.state.hitpoints,
-        playerManapoints: member.state.manapoints,
+        playerHitpoints: clampedHp,
+        playerManapoints: clampedMp,
         playerState: expedition.playerState
           ? {
               ...expedition.playerState,
-              hitpoints: member.state.hitpoints,
-              manapoints: member.state.manapoints,
+              hitpoints: clampedHp,
+              manapoints: clampedMp,
               buffs: syncDerivedBuffStacks(
                 expedition.playerState.buffs,
-                member.state.maxHitpoints,
-                member.state.hitpoints,
+                frozenStats.maxHitpoints,
+                clampedHp,
               ),
             }
           : null,
@@ -1627,12 +1630,12 @@ export class ActionParticipationSessionEngine {
             ...ally,
             state: {
               ...ally.state,
-              hitpoints: member.state.hitpoints,
-              manapoints: member.state.manapoints,
+              hitpoints: clampedHp,
+              manapoints: clampedMp,
               buffs: syncDerivedBuffStacks(
                 ally.state.buffs,
-                member.state.maxHitpoints,
-                member.state.hitpoints,
+                frozenStats.maxHitpoints,
+                clampedHp,
               ),
             },
           }

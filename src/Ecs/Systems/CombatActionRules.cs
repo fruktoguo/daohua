@@ -1303,6 +1303,12 @@ internal static class CombatActionRules
         var waveNames = string.Join("、", wave.Select(monster => monster.Name));
         if (battle.Player.Hitpoints <= 0 && spec is null)
         {
+            if (entryOwner is not null)
+            {
+                entryOwner.RemoveComponent<CombatInitialTraitsInboxComponent>();
+                entryOwner.RemoveComponent<CombatAliveTraitInboxComponent>();
+                entryOwner.RemoveComponent<CombatBuffInboxComponent>();
+            }
             action.Status = ActionQueueStatus.Blocked;
             action.Expedition = completedSearch;
             AddCombatEventAt(ref events, entryAt, "combat.downed", $"气血衰竭，无法迎战：{waveNames}。", definition.Id);
@@ -2513,7 +2519,7 @@ internal static class CombatActionRules
     /// <summary>战斗域通用栏持续消耗品槽判定：仅 general 组可挂持续消耗品。</summary>
     /// <remarks>由调用方按索引扫描代替迭代器：战斗中逐帧调用路径不分配枚举器，
     /// 且写回槽位只替换当前索引，实时读与原 ToArray 快照语义等价。</remarks>
-    private static bool TryGetCombatSustainedSlot(IPlayerResourceContext player, GameDataCatalog gameData, int index,
+    internal static bool TryGetCombatSustainedSlot(IPlayerResourceContext player, GameDataCatalog gameData, int index,
         out AutoUseSlotState slot, out ItemDefinition item, out ConsumableDefinition consumable)
     {
         slot = player.Settings.AutoUseSlots[index];

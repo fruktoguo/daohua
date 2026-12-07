@@ -147,10 +147,17 @@ export const GuideEditorModal = memo(function GuideEditorModal({
   bodyRef.current = body
   const editorSessionRef = useRef(0)
 
-  // 打开弹窗时初始化编辑态或恢复本地草稿
+  // 打开或关闭弹窗时重置工具栏弹层与临时输入态，并初始化编辑态或恢复本地草稿
   useEffect(() => {
     editorSessionRef.current += 1
     setUploadingImage(false)
+    setEmojiOpen(false)
+    setKaomojiOpen(false)
+    setImageOpen(false)
+    setItemOpen(false)
+    setItemFilter('')
+    setImageUrlInput('')
+    setImageAltInput('')
     if (!open) return
     setFormError(null)
     setMobilePane('write')

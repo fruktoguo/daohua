@@ -713,17 +713,17 @@ public sealed class MarketBailoutService(
             ? new AssetDelta(MarketBailoutIdentity.PlayerId, CoinsAsset, string.Empty, offer.QuotedPrice * fillQty)
             : new AssetDelta(MarketBailoutIdentity.PlayerId, offer.AssetId, offer.Variant, fillQty);
 
-        await economy.CommitAsync(new EconomyTransactionRequest(
-            Guid.NewGuid(),
-            $"market.bailout.settle-grant:{wandererOrderId:D}",
-            "market.bailout",
-            MarketBailoutIdentity.PlayerId,
-            [funding]), commitToken).ConfigureAwait(false);
-
         PlacementResult? playerPlacement = null;
         var playerOrderId = Guid.NewGuid();
         try
         {
+            await economy.CommitAsync(new EconomyTransactionRequest(
+                Guid.NewGuid(),
+                $"market.bailout.settle-grant:{wandererOrderId:D}",
+                "market.bailout",
+                MarketBailoutIdentity.PlayerId,
+                [funding]), commitToken).ConfigureAwait(false);
+
             await marketRuntime.PlaceAsync(new PlaceOrderRequest(
                 new OrderId(wandererOrderId),
                 new PlayerId(MarketBailoutIdentity.PlayerId),
@@ -750,14 +750,17 @@ public sealed class MarketBailoutService(
                 ? await playerAdapter.PlaceMarketOrderAsync(takerReq, commitToken).ConfigureAwait(false)
                 : await marketRuntime.PlaceAsync(takerReq, commitToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is EconomyInsufficientBalanceException or DomainException)
+        catch (Exception ex)
         {
-            // 若玩家在 5 秒窗口内花光了资金/物品导致成交失败，立刻原价恢复原单并失效议价。
-            logger.LogWarning(ex, "云游散修交割期玩家余额不足，正在原价恢复原单 orderId={OrderId}", offer.OrderId);
+            // 原单已撤除后任何异常（余额变动、锁竞争、数据库瞬态故障等）均必须先清理散修残单并按原价原剩余量挂回玩家挂单，杜绝吞单。
+            logger.LogWarning(ex, "云游散修交割异常，正在原价恢复原单 orderId={OrderId}", offer.OrderId);
             await CancelWandererResidualOrderBestEffortAsync(wandererOrderId, instrument, commitToken).ConfigureAwait(false);
             await RelistRemainderBestEffortAsync(playerAdapter, order.OwnerId, instrument, side, originalPrice, originalRemaining, now, commitToken).ConfigureAwait(false);
             await repository.MarkOfferStatusAsync(offer.OrderId, "invalidated", now, commitToken).ConfigureAwait(false);
-            return new MarketNpcOfferSettleResponseDto(false, 0, offer.QuotedPrice, "余额变动导致交割失败，已为你恢复原挂单。");
+            var failureReason = ex is EconomyInsufficientBalanceException or DomainException
+                ? "余额变动导致交割失败，已为你恢复原挂单。"
+                : "交割遇到异常，已为你恢复原挂单。";
+            return new MarketNpcOfferSettleResponseDto(false, 0, offer.QuotedPrice, failureReason);
         }
         finally
         {

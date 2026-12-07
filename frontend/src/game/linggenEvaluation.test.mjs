@@ -237,3 +237,23 @@ test('回归：高总值残系不得比去掉残系后降级', () => {
   assert.equal(withoutWeak.seal, '四灵根 · 天品')
   assert.equal(withWeak.seal, '五灵根 · 极品')
 })
+
+test('回归：英文五行字面以连字符分隔，不发生 MetalWood 连写', () => {
+  const enElements = {
+    'insight.heavenGate.element.metal': 'Metal',
+    'insight.heavenGate.element.wood': 'Wood',
+    'insight.heavenGate.element.water': 'Water',
+    'insight.heavenGate.element.fire': 'Fire',
+    'insight.heavenGate.element.earth': 'Earth',
+  }
+  const enT = (key, params) => {
+    if (key in enElements) return enElements[key]
+    if (key === 'insight.heavenGate.evaluation.dual.heaven.name') return `${params.elements} Dual Heaven Root`
+    if (key === 'insight.heavenGate.evaluation.triple.balanced.name') return `${params.elements} Triple Root`
+    return t(key, params)
+  }
+  const dual = evaluateSpiritualRoots({ metal: 95, wood: 92, water: 0, fire: 0, earth: 0 }, true, enT)
+  assert.equal(dual.name, 'Metal-Wood Dual Heaven Root')
+  const triple = evaluateSpiritualRoots({ metal: 75, wood: 70, water: 65, fire: 0, earth: 0 }, true, enT)
+  assert.equal(triple.name, 'Metal-Wood-Water Triple Root')
+})

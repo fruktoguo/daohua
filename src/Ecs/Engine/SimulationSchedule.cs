@@ -25,7 +25,10 @@ public static class SimulationSchedule
     /// 推导下一个可见事件边界的墙钟时刻；无可见边界（空闲/受阻/斗法等待撮合）返回 null。
     /// 返回值为估计下界：推进器到达该时刻后按真实结算重算，误差只影响推送早晚，不影响结果。
     /// </summary>
-    public static DateTimeOffset? NextVisibleBoundaryUtc(IPlayerResourceContext player, GameDataCatalog gameData)
+    public static DateTimeOffset? NextVisibleBoundaryUtc(
+        IPlayerResourceContext player,
+        GameDataCatalog gameData,
+        CombatEncounterState? liveBattle = null)
     {
         var from = player.LastSimulatedAt;
         var fromUnix = from.ToUnixTimeMilliseconds() / 1000d;
@@ -75,10 +78,24 @@ public static class SimulationSchedule
                         }
                         break;
                     case CombatExpeditionPhase.Combat:
+                        if (liveBattle is { Outcome: CombatOutcome.Running }
+                            && string.Equals(liveBattle.EncounterId, expedition.EncounterId, StringComparison.Ordinal)
+                            && liveBattle.Seed == expedition.Seed
+                            && Math.Abs(liveBattle.ElapsedSeconds - expedition.BattleElapsedSeconds) <= 1e-9)
+                        {
+                            var nextCombatAt = CombatEventAdvanceSystem.NextBoundarySeconds(liveBattle, double.MaxValue);
+                            if (double.IsFinite(nextCombatAt))
+                                Consider(Math.Max(0, nextCombatAt - liveBattle.ElapsedSeconds));
+                            var liveSkillBoundary = player.Combat.Skills.NextBoundarySeconds;
+                            if (double.IsFinite(liveSkillBoundary))
+                                Consider(Math.Max(0, liveSkillBoundary));
+                            break;
+                        }
                         // 倒地窗口（原地复活）：双方停手，唯一可见边界是复活截止点；回复静默推进不推送。
                         if (expedition.PlayerRespawnAtSeconds is { } respawnAt)
                         {
                             Consider(Math.Max(0, respawnAt - expedition.BattleElapsedSeconds));
+                            ConsiderFallbackCombatEffects(player, action, expedition, gameData, Consider);
                             break;
                         }
                         // 出手边界：存活方最早出手时刻（战斗时钟 → 墙钟换算按相位不变前提）。
@@ -105,6 +122,7 @@ public static class SimulationSchedule
                         // 战斗内技能边界（吟唱/冷却按战斗时钟扣减）。
                         var battleSkillBoundary = player.Combat.Skills.NextBoundarySeconds;
                         if (double.IsFinite(battleSkillBoundary)) Consider(Math.Max(0, battleSkillBoundary));
+                        ConsiderFallbackCombatEffects(player, action, expedition, gameData, Consider);
                         break;
                     // DuelPending 不排边界：撮合由每拍兜底处理。
                 }
@@ -147,6 +165,12 @@ public static class SimulationSchedule
         {
             var idleSkillBoundary = player.Combat.Skills.NextBoundarySeconds;
             if (double.IsFinite(idleSkillBoundary)) Consider(Math.Max(0, idleSkillBoundary));
+            if (player is not PlayerAggregate { IsParticipationSessionContainer: true }
+                && ((player.Resources.Hitpoints > 0 && player.Resources.Hitpoints < player.Resources.MaxHitpoints - 1e-9)
+                    || player.Resources.Manapoints < player.Resources.MaxManapoints - 1e-9))
+            {
+                Consider(Math.Max(0, 5 - player.Resources.RegenCarrySeconds));
+            }
         }
 
         // 成员展示态不参与个人战斗调度；仅权威散场截止点需要唤醒个人队列收尾。
@@ -161,9 +185,20 @@ public static class SimulationSchedule
         // Buff 到期与自动使用冷却到点均为墙钟事件且影响界面展示。
         foreach (var buff in player.Buffs.Active)
             ConsiderUnix(buff.ExpiresAtUnixSeconds);
-        foreach (var slot in player.Settings.AutoUseSlots)
-            if (slot.Enabled)
-                ConsiderUnix(slot.CooldownUntilUnixSeconds);
+        var inSoloActiveCombat = player is not PlayerAggregate { IsParticipationSessionContainer: true }
+            && !player.Settings.QueuePaused
+            && action is { Participation: null, Status: not ActionQueueStatus.Blocked, Expedition.Phase: CombatExpeditionPhase.Combat };
+        for (var i = 0; i < player.Settings.AutoUseSlots.Count; i++)
+        {
+            var slot = player.Settings.AutoUseSlots[i];
+            if (!slot.Enabled) continue;
+            ConsiderUnix(slot.CooldownUntilUnixSeconds);
+            if (inSoloActiveCombat && slot.RemainingDurationSeconds > 1e-9
+                && CombatActionRules.TryGetCombatSustainedSlot(player, gameData, i, out _, out _, out _))
+            {
+                Consider(slot.RemainingDurationSeconds);
+            }
+        }
         foreach (var talismanCdUntil in player.Combat.TalismanCooldowns.Values)
             ConsiderUnix(talismanCdUntil);
 
@@ -173,4 +208,146 @@ public static class SimulationSchedule
         if (boundedSeconds >= maxRemainingSeconds) return DateTimeOffset.MaxValue;
         return from.AddSecondsExact(boundedSeconds);
     }
+
+    private static void ConsiderFallbackCombatEffects(
+        IPlayerResourceContext player,
+        IPlayerActionState action,
+        CombatExpeditionState expedition,
+        GameDataCatalog gameData,
+        Action<double> consider)
+    {
+        var elapsed = expedition.BattleElapsedSeconds;
+        var regenPending = false;
+        var threatTickPending = false;
+
+        void ScanBuffList(IReadOnlyList<CombatBuffState>? buffs)
+        {
+            if (buffs is null || buffs.Count == 0) return;
+            for (var i = 0; i < buffs.Count; i++)
+            {
+                var buff = buffs[i];
+                if (double.IsFinite(buff.ExpiresAtSeconds))
+                    consider(Math.Max(0, buff.ExpiresAtSeconds - elapsed));
+                if (buff.Stacks > 0 && IsFormationRegenBuff(buff.BuffId))
+                    regenPending = true;
+                if (buff.Effects is not { Count: > 0 } effects) continue;
+                for (var j = 0; j < effects.Count; j++)
+                {
+                    var effect = effects[j];
+                    if (effect.Value == 0) continue;
+                    var info = BuffEffectRegistry.Info(effect.Channel);
+                    if (info.TickGroup == BuffEffectTickGroup.Regen5s) regenPending = true;
+                    else if (info.TickGroup == BuffEffectTickGroup.Tick1s) threatTickPending = true;
+                }
+            }
+        }
+
+        for (var i = 0; i < player.Buffs.Active.Count; i++)
+        {
+            var active = player.Buffs.Active[i];
+            if (active.Stacks > 0 && IsFormationRegenBuff(active.BuffId))
+                regenPending = true;
+        }
+
+        var playerState = expedition.PlayerState;
+        ScanBuffList(playerState?.Buffs);
+        var playerTraits = playerState is { Traits.Ids.Count: > 0 } ? playerState.Traits.Ids : player.Progression.TraitIds;
+        if (CombatTraitRules.ContainsTrait(playerTraits, CombatTraitRules.XueqihuadunTraitId))
+            regenPending = true;
+        if (CombatTraitRules.ContainsTrait(playerTraits, CombatTraitRules.YangjianshuTraitId))
+            threatTickPending = true;
+        var playerAttrs = playerState is not null
+            ? PlayerAttributeResolver.ResolveForCombat(player, gameData, playerState.Traits)
+            : player.ResolveAttributes(gameData);
+        if (playerAttrs.HpRegen != 0 || playerAttrs.MpRegen != 0)
+            regenPending = true;
+        if (expedition.PlayerHitpoints > 0
+            && !(playerState?.StarfallTriggered ?? false)
+            && elapsed < CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9
+            && (playerAttrs.EquipmentPassives & EquipmentPassives.Xingyun) != 0)
+        {
+            consider(Math.Max(0, CombatEquipmentRules.XingyunTriggerAtSeconds - elapsed));
+        }
+
+        if (expedition.Allies is { Count: > 0 } allies)
+        {
+            var specMembers = action.Participation?.Spec?.Members;
+            for (var i = 0; i < allies.Count; i++)
+            {
+                var ally = allies[i];
+                ScanBuffList(ally.State.Buffs);
+                if (CombatTraitRules.ContainsTrait(ally.State.Traits.Ids, CombatTraitRules.XueqihuadunTraitId))
+                    regenPending = true;
+                if (CombatTraitRules.ContainsTrait(ally.State.Traits.Ids, CombatTraitRules.YangjianshuTraitId))
+                    threatTickPending = true;
+                if (specMembers is not null && ally.MemberIndex >= 0 && ally.MemberIndex < specMembers.Count)
+                {
+                    var mStats = specMembers[ally.MemberIndex].Stats;
+                    if (mStats.HpRegen != 0 || mStats.MpRegen != 0) regenPending = true;
+                    if (ally.State.Hitpoints > 0
+                        && !ally.State.StarfallTriggered
+                        && elapsed < CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9
+                        && (mStats.EquipmentPassives & EquipmentPassives.Xingyun) != 0)
+                    {
+                        consider(Math.Max(0, CombatEquipmentRules.XingyunTriggerAtSeconds - elapsed));
+                    }
+                }
+            }
+        }
+
+        if (expedition.Enemies is { Count: > 0 } enemies)
+        {
+            var isDungeon = gameData.Dungeons.TryGetValue(expedition.EncounterId, out var dungeon);
+            var difficulty = action.Participation?.Spec?.Difficulty ?? action.Intent.Difficulty;
+            var maxRealm = player.Progression.RealmLevel;
+            if (action.Participation?.Spec is { Members.Count: > 0 } spec)
+            {
+                for (var m = 0; m < spec.Members.Count; m++)
+                    if (spec.Members[m].RealmLevel > maxRealm) maxRealm = spec.Members[m].RealmLevel;
+            }
+            for (var i = 0; i < enemies.Count; i++)
+            {
+                var enemy = enemies[i];
+                ScanBuffList(enemy.State.Buffs);
+                if (CombatTraitRules.ContainsTrait(enemy.State.Traits.Ids, CombatTraitRules.XueqihuadunTraitId))
+                    regenPending = true;
+                if (CombatTraitRules.ContainsTrait(enemy.State.Traits.Ids, CombatTraitRules.YangjianshuTraitId))
+                    threatTickPending = true;
+                CombatMonsterDefinition? monster = isDungeon
+                    ? gameData.ResolveDungeonMonster(dungeon!, enemy.EnemyId, difficulty, maxRealm)
+                    : gameData.CombatMonsters.GetValueOrDefault(enemy.EnemyId);
+                if (monster is null) continue;
+                if (monster.Stats.HpRegen != 0 || monster.Stats.MpRegen != 0) regenPending = true;
+                if (CombatTraitRules.ContainsTrait(monster.Stats.Traits, CombatTraitRules.XueqihuadunTraitId))
+                    regenPending = true;
+                if (CombatTraitRules.ContainsTrait(monster.Stats.Traits, CombatTraitRules.YangjianshuTraitId))
+                    threatTickPending = true;
+                if (enemy.State.Hitpoints > 0
+                    && !enemy.State.StarfallTriggered
+                    && elapsed < CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9
+                    && (monster.Stats.EquipmentPassives & EquipmentPassives.Xingyun) != 0)
+                {
+                    consider(Math.Max(0, CombatEquipmentRules.XingyunTriggerAtSeconds - elapsed));
+                }
+            }
+        }
+
+        if (regenPending)
+        {
+            var nextRegenAt = (Math.Floor(elapsed / CombatBuffTickSystem.TickSeconds) + 1) * CombatBuffTickSystem.TickSeconds;
+            consider(Math.Max(0, nextRegenAt - elapsed));
+        }
+        if (threatTickPending)
+        {
+            var nextTickAt = (Math.Floor(elapsed / CombatBuffTickSystem.ThreatTickSeconds) + 1) * CombatBuffTickSystem.ThreatTickSeconds;
+            consider(Math.Max(0, nextTickAt - elapsed));
+        }
+    }
+
+    private static bool IsFormationRegenBuff(string? buffId)
+        => buffId is "formation.tianlei"
+            or "formation.xuesha"
+            or "formation.gengjin"
+            or "formation.fentian"
+            or "formation.zhenyue";
 }

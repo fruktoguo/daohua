@@ -43,6 +43,7 @@ export function OptionToggle<T extends string>({
         <button
           aria-pressed={value === option.value}
           className={`option-toggle-btn${value === option.value ? ' active' : ''}`}
+          disabled={disabled}
           key={option.value}
           onClick={() => {
             if (disabled) return

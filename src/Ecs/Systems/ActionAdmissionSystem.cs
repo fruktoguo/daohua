@@ -159,12 +159,12 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 }
             }
         }
-        if (!availableHere || !hasInputs || !hasFoundation || !levelUnlocked)
+        var nonLocationReady = hasInputs && hasFoundation && levelUnlocked;
+        if (!availableHere || !nonLocationReady)
         {
-            // 地点不符且自动移动开启：插队赶路至入队锚点替代 Blocked；任一前置不满足回落原语义。
-            // 讨伐行动除外——讨伐跟随玩家移动，当前地点不可执行时直接条件不足阻断，不赶回锚点。
-            if (!availableHere && definition.ExecutionKind != ActionExecutionKind.CombatEncounter
-                && TryEnqueueAutoTravel(player, action, definition, gameData, at, ref events))
+            // 地点不符且其他前置全部满足、自动移动开启：插队赶路至指定开始地点替代 Blocked；任一前置不满足回落原语义。
+            if (!availableHere && nonLocationReady
+                && TryEnqueueAutoTravel(player, action, definition, gameData, at, ref events, availableHere: false))
                 return false;
             // 已是停泊状态的行动每轮复核准入：仍不满足时静默维持，不重复刷阻塞事件。
             if (action.Status != ActionQueueStatus.Blocked)
@@ -175,6 +175,16 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             }
             return false;
         }
+        // 自动移动开启且任务指定了与当前节点不同的开始地点：在不打断进行中轮次的前提下，
+        // 优先自动赶往指定地点执行；若锚点不可达/不可用则平稳回落原地执行，不落入 Blocked。
+        var specifiedAnchor = action.Intent.AnchorNodeId;
+        if (player.Settings.AutoTravelEnabled
+            && definition.ExecutionKind != ActionExecutionKind.Travel
+            && !string.IsNullOrWhiteSpace(specifiedAnchor)
+            && (player.World.EdgeId is not null || !string.Equals(player.World.NodeId, specifiedAnchor, StringComparison.Ordinal))
+            && IsReadyForRelocation(action, definition)
+            && TryEnqueueAutoTravel(player, action, definition, gameData, at, ref events, availableHere: true))
+            return false;
         // 讨伐跟随驻留地点：准入通过但远征遭遇不属于此地时，就地按新地点重锚续跑。
         if (definition.ExecutionKind == ActionExecutionKind.CombatEncounter && gameData is not null)
             CombatActionRules.ReanchorExpeditionIfMoved(player, action, definition, gameData);
@@ -191,13 +201,27 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
     }
 
     /// <summary>
-    /// 自动移动准入修正：开轮地点校验失败时，按入队锚点节点插队一条 world.travel 至队首，
-    /// 抵达锚点后原行动按挂起恢复语义续跑。仅在 AutoTravelEnabled 开启、锚点仍在允许节点集、
-    /// 世界图可达时生效；否则返回 false 由调用方走原 Blocked 跳过路径。
+    /// 判定当前行动是否处于「可前往新指定地点而不打断进行中轮次」的时机：
+    /// 计时行动须尚未累积本轮进度；秘境副本须尚未开局；讨伐行动须尚未入战（无远征或处于搜寻态）。
     /// </summary>
-    private static bool TryEnqueueAutoTravel(IPlayerActionContext player, IPlayerActionState action,
+    private static bool IsReadyForRelocation(IPlayerActionState action, ActionDefinition definition) =>
+        definition.ExecutionKind switch
+        {
+            ActionExecutionKind.Timed => action.ProgressSeconds <= 1e-9,
+            ActionExecutionKind.Dungeon => action.Expedition is null,
+            ActionExecutionKind.CombatEncounter => action.Expedition is null
+                || action.Expedition.Phase is CombatExpeditionPhase.InitialSearch or CombatExpeditionPhase.Search,
+            _ => false
+        };
+
+    /// <summary>
+    /// 自动移动准入修正：开轮地点不符或与指定开始地点不同时，按入队锚点节点插队一条 world.travel 至队首，
+    /// 抵达锚点后原行动按挂起恢复语义续跑。仅在 AutoTravelEnabled 开启、锚点在允许节点集内、
+    /// 隐藏节点满足神识感知且世界图可达时生效；否则返回 false。
+    /// </summary>
+    private static bool TryEnqueueAutoTravel(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog? gameData, DateTimeOffset at,
-        ref SimulationEventTail? events)
+        ref SimulationEventTail? events, bool availableHere)
     {
         var anchor = action.Intent.AnchorNodeId;
         var travelId = new ActionId("world.travel");
@@ -212,6 +236,13 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             || !worldGraph.TryGetNode(anchor, out var anchorNode)
             || !gameData.Actions.Contains(travelId))
             return false;
+        if (anchorNode.Hidden && anchorNode.RequiredConsciousness > 0)
+        {
+            var levels = player.Loadout.CoreAttributes.Levels(gameData.RealmProgression);
+            if (levels.Consciousness <= anchorNode.RequiredConsciousness
+                && !string.Equals(player.World.NodeId, anchor, StringComparison.Ordinal))
+                return false;
+        }
         TravelPlan plan;
         try
         {
@@ -223,6 +254,8 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         {
             return false;
         }
+        if (plan.Segments.Count == 0 && plan.TotalTravelSeconds <= 0)
+            return false;
         // 模拟内新实例须在节点与主服重演一致；用独立用途前缀，不消费随机流。
         var idInput = FormattableString.Invariant($"auto-travel:{action.Id:D}:{at.UtcTicks}:{anchor}");
         var idHash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(idInput));
@@ -233,8 +266,10 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             new TravelActionState(anchor, plan.TotalTravelSeconds, plan.EdgeIds, plan.Segments),
             incrementVersion: false, actionInstanceId: instanceId);
         events ??= new();
-        events.Add(new SimulationEvent(at, "action.auto-travel",
-            $"当前位置无法执行，自动前往 {anchorNode.Name}。", definition.Id));
+        var message = availableHere
+            ? $"自动前往指定地点 {anchorNode.Name}。"
+            : $"当前位置无法执行，自动前往 {anchorNode.Name}。";
+        events.Add(new SimulationEvent(at, "action.auto-travel", message, definition.Id));
         return true;
     }
 }

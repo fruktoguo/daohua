@@ -553,9 +553,15 @@
   text-shadow: none;
 }
 
-:root[data-theme="light"] .equipment-slot-btn.is-empty:hover,
+:root[data-theme="light"] .equipment-slot-btn.is-empty:not(:disabled):hover,
 :root[data-theme="light"] .avatar-tile {
   background: rgba(var(--surface-rgb), 0.75);
+}
+
+:root[data-theme="light"] .combat-trigger-popover.daohua-floating-card {
+  background: rgba(var(--surface-rgb), 0.98);
+  border-color: rgba(125, 82, 26, 0.34);
+  box-shadow: 0 10px 24px rgba(71, 49, 18, 0.18), 0 0 10px rgba(201, 180, 109, 0.14);
 }
 
 :root[data-theme="light"] .abilities-slot-tag-badge.is-internal,

@@ -974,3 +974,34 @@
   - 同步 `daohua_bootstrap` 属主与 `daohua_api` DML 授权；
   - 写入 `platform.schema_version = 82`。
 - 【离线脚本 / 人工步骤】：无。
+
+---
+
+## v82 -> v83
+
+- **变更日期**：2026-12-07 14:37:00
+- **关联任务**：`TASK-20261207-03`（道友攻略升级为多板块论坛：攻略/提问/Bug/交易）
+- **数据库版本**：`PostgresSchema.Version` 82 -> 83
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 保持 `57` 不变；`MinReadableSchemaVersion` 保持 `56`
+- **迁移脚本状态**：已完成 `migrations/0083_v82_to_v83.sql`（支持目标版本幂等重试）
+- **存量处理结论**：存量攻略行经默认值透明延续为 `board='guide'`、`status='open'`，无需改写存档载荷
+
+### 1. 变了什么
+- 【库结构/权限】
+  - `social.guide_posts` 新增 14 列：`board`（默认 `'guide'`）、`status`（默认 `'open'`）、`trade_side`、`comment_count`（默认 `0`）、`last_comment_at`、`last_other_comment_at`、`author_last_read_comment_at`、`accepted_comment_id`、`accepted_responder_id`、`accepted_at`、`system_merit_granted`（默认 `0`）、`total_merit_tipped`（默认 `0`）、`resolution_note`（默认 `''`）、`resolved_at`，并追加 `ix_guide_posts_board_created`、`ix_guide_posts_bug_open`、`ix_guide_posts_question_unread` 三个部分索引；
+  - 新增 `social.forum_comments`（全论坛通用评论表）、`social.forum_general_daily_quotas`（非攻略板块每日共享额度）、`social.forum_general_weekly_quotas`（非攻略板块自然周共享额度）、`social.forum_question_reward_pairs`（提问系统奖励「两人每日冷却」表，PK `(asker_id, responder_id, reward_date)`）；
+  - 向 `daohua_api` 授予四张新表 `SELECT, INSERT, UPDATE, DELETE` 最小权限，表属主收敛至 `daohua_bootstrap`；
+  - `PostgresRetentionWorker` 将 `'forum.question_reward'`、`'forum.merit_tip'` 纳入 30 天白名单流水，并新增四项留存清理。
+- 【存档载荷】无变更（玩家八分段载荷与标签保持 `v57`）。
+- 【配表/持久化语义】无配表改动；提问采纳系统奖励发放 `item.gongde-bound`（10 功德，两人自然日限 1 次），手动打赏仅允许扣除流通功德 `item.gongde`（10% 税）。
+
+### 2. 是否需要处理存量数据
+- **无需处理存量数据**：存量 `social.guide_posts` 行自动补齐默认值 `board='guide'`、`status='open'`、`comment_count=0`，历史攻略展示、付费解锁、打赏与传音分享完全延续。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0083_v82_to_v83.sql` 要点】：
+  - 幂等向 `social.guide_posts` 追加列、检查约束与部分索引；
+  - 幂等创建 `social.forum_comments`、`social.forum_general_daily_quotas`、`social.forum_general_weekly_quotas`、`social.forum_question_reward_pairs` 及索引；
+  - 同步 `daohua_bootstrap` 属主与 `daohua_api` DML 授权；
+  - 写入 `platform.schema_version = 83`。
+- 【离线脚本 / 人工步骤】：无。

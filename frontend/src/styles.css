@@ -4803,12 +4803,12 @@ input[type="checkbox"] {
   font-weight: 500;
 }
 
-.combat-trigger-popover {
+.combat-trigger-popover.daohua-floating-card {
   z-index: 1000;
   padding: 4px !important;
-  background: rgba(14, 12, 7, 0.96) !important;
-  border-color: rgba(201, 180, 109, 0.35) !important;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.75), 0 0 10px rgba(201, 180, 109, 0.15) !important;
+  background: rgba(14, 12, 7, 0.96);
+  border-color: rgba(201, 180, 109, 0.35);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.75), 0 0 10px rgba(201, 180, 109, 0.15);
 }
 
 .combat-trigger-dropdown {
@@ -6923,12 +6923,6 @@ input[type="checkbox"] {
   border-color: rgba(201, 180, 109, 0.12);
 }
 
-.option-toggle-group.is-disabled:hover {
-  opacity: 0.68;
-  filter: grayscale(0.3);
-  border-color: rgba(201, 180, 109, 0.25);
-}
-
 .option-toggle-btn {
   display: inline-flex;
   align-items: center;
@@ -6946,7 +6940,11 @@ input[type="checkbox"] {
   white-space: nowrap;
 }
 
-.option-toggle-btn:hover:not(.active) {
+.option-toggle-btn:disabled {
+  cursor: not-allowed;
+}
+
+.option-toggle-btn:not(:disabled):hover:not(.active) {
   color: var(--text);
   background: rgba(201, 180, 109, 0.08);
 }
@@ -8094,7 +8092,7 @@ input[type="checkbox"] {
   color: var(--text-dim);
 }
 
-.equipment-slot-btn.is-empty:hover {
+.equipment-slot-btn.is-empty:not(:disabled):hover {
   border-color: var(--gold-bright);
   border-style: solid;
   background: rgba(26, 32, 38, 0.75);
@@ -8118,7 +8116,7 @@ input[type="checkbox"] {
   padding: 0;
 }
 
-.equipment-slot-btn.is-equipped:hover {
+.equipment-slot-btn.is-equipped:not(:disabled):hover {
   border-color: var(--gold);
   box-shadow: 0 0 16px rgba(201, 180, 109, 0.35);
   transform: translateY(-1px);

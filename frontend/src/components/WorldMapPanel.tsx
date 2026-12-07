@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
+import { isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStoreWhenVisible } from '../game/gameStore'
 import { formatNumber } from '../game/format'
 import { findEquipmentInCatalog, findItemInCatalog, resolveItemMetadata, resolveWorldLocationName } from '../game/ids'
@@ -8,6 +8,7 @@ import type { CombatantDefinition, MapNodeBuilding, TravelSegment, WorldEdgeDefi
 import { useT } from '../i18n'
 import { fetchNodeBuildingIndex } from '../network/apiClient'
 import { gameClient } from '../network/gameClient'
+import { getSessionGeneration } from '../network/sessionState'
 import { FloatingTooltip } from './FloatingPopover'
 import { Icon } from './Icon'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -1311,15 +1312,16 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
         if (seen.has(itemId)) continue
         seen.add(itemId)
         const itemDef = findItemInCatalog(items, itemId)
+        const eqDef = findEquipmentInCatalog(equipmentCatalog, itemId)
         list.push({
           itemId,
-          name: itemDef?.name ?? (itemId === 'currency.spirit-stone' ? t('game.item.currency.spirit-stone.label') : itemId),
+          name: resolveAssetName(t, itemId, itemDef?.name, eqDef?.name),
           quantity: yieldEntry.amount,
         })
       }
     }
     return list
-  }, [selectedNode, actions, items, t])
+  }, [selectedNode, actions, items, equipmentCatalog, t])
 
   // 2. 提取该地点的栖息生灵（普通/精英/领主）
   const nodeMonsters = useMemo(() => {
@@ -1348,9 +1350,10 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   )
   useEffect(() => {
     if (hidden) return
+    const sessionGen = getSessionGeneration()
     const controller = new AbortController()
     void fetchNodeBuildingIndex(controller.signal)
-      .then(index => { if (!controller.signal.aborted) setBuildingIndex(index) })
+      .then(index => { if (!controller.signal.aborted && sessionGen === getSessionGeneration()) setBuildingIndex(index) })
       .catch(() => undefined)
     return () => controller.abort()
   }, [ownBuildingsFingerprint, hidden])

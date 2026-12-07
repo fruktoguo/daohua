@@ -8,7 +8,8 @@ import {
   TECHNIQUE_SPEED_RATIO_PER_LEVEL,
 } from '../game/combatConstants'
 import { formatNumber } from '../game/format'
-import { useGameStore } from '../game/gameStore'
+import { useDocumentVisible } from '../game/combatVfxStore'
+import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import {
   autoUseBarFor,
   autoUseBarLabel,
@@ -156,32 +157,37 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
   const toggleLang = useUiStore(state => state.toggleIdleTerminalLang)
   const isEn = lang === 'en'
 
-  const name = useGameStore(state => state.name)
-  const sequenceId = useGameStore(state => state.sequenceId)
-  const connection = useGameStore(state => state.connection)
-  const latencyMs = useGameStore(state => state.latencyMs)
-  const onlineCount = useGameStore(state => state.onlineCount)
-  const offlineIdleCount = useGameStore(state => state.offlineIdleCount)
-  const version = useGameStore(state => state.version)
-  const serverTimeUnixSeconds = useGameStore(state => state.serverTimeUnixSeconds)
-  const lastSyncPerformanceTime = useGameStore(state => state.lastSyncPerformanceTime)
-  const lastQueueSyncPerformanceTime = useGameStore(
-    state => state.lastQueueSyncPerformanceTime || state.lastSyncPerformanceTime,
-  )
+  const documentVisible = useDocumentVisible()
+  const hidden = !documentVisible
 
-  const isPendingBreakthrough = useGameStore(state => state.isPendingBreakthrough)
-  const stats = useGameStore(state => state.stats)
-  const queue = useGameStore(state => state.queue)
-  const inventory = useGameStore(state => state.inventory)
-  const combat = useGameStore(state => state.combat)
-  const combatResources = useGameStore(state => state.combatResources)
-  const world = useGameStore(state => state.world)
-  const duel = useGameStore(state => state.duel)
-  const actions = useGameStore(state => state.actions)
-  const items = useGameStore(state => state.items)
-  const equipment = useGameStore(state => state.equipment)
-  const maps = useGameStore(state => state.maps)
-  const marketStats = useGameStore(state => state.marketStats)
+  const name = useGameStoreWhenVisible(hidden, state => state.name)
+  const sequenceId = useGameStoreWhenVisible(hidden, state => state.sequenceId)
+  const connection = useGameStoreWhenVisible(hidden, state => state.connection)
+  const latencyMs = useGameStoreWhenVisible(hidden, state => state.latencyMs)
+  const onlineCount = useGameStoreWhenVisible(hidden, state => state.onlineCount)
+  const offlineIdleCount = useGameStoreWhenVisible(hidden, state => state.offlineIdleCount)
+
+  const isPendingBreakthrough = useGameStoreWhenVisible(hidden, state => state.isPendingBreakthrough)
+  const stats = useGameStoreWhenVisible(hidden, state => state.stats)
+  const queue = useGameStoreWhenVisible(hidden, state => state.queue)
+  const inventory = useGameStoreWhenVisible(hidden, state => state.inventory)
+  const combat = useGameStoreWhenVisible(hidden, state => state.combat)
+  const combatResources = useGameStoreWhenVisible(hidden, state => state.combatResources)
+  const world = useGameStoreWhenVisible(hidden, state => state.world)
+  const duel = useGameStoreWhenVisible(hidden, state => state.duel)
+  const actions = useGameStoreWhenVisible(hidden, state => state.actions)
+  const items = useGameStoreWhenVisible(hidden, state => state.items)
+  const equipment = useGameStoreWhenVisible(hidden, state => state.equipment)
+  const maps = useGameStoreWhenVisible(hidden, state => state.maps)
+  const marketStats = useGameStoreWhenVisible(hidden, state => state.marketStats)
+
+  // 同步游标按需从快照直读，避免每次高频增量包推流唤醒整屏终端重绘
+  const storeSnapshot = useGameStore.getState()
+  const version = storeSnapshot.version
+  const serverTimeUnixSeconds = storeSnapshot.serverTimeUnixSeconds
+  const lastSyncPerformanceTime = storeSnapshot.lastSyncPerformanceTime
+  const lastQueueSyncPerformanceTime =
+    storeSnapshot.lastQueueSyncPerformanceTime || storeSnapshot.lastSyncPerformanceTime
 
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('queue')
   const [logFilter, setLogFilter] = useState<LogFilter>('all')
@@ -212,10 +218,12 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
   const headEntry = queue.entries[0]
   const expedition = headEntry?.expedition ?? null
 
+  const currentPerfNow = typeof performance !== 'undefined' ? Math.max(perfNow, performance.now()) : perfNow
+
   const elapsedQueueSec = useMemo(() => {
-    if (lastQueueSyncPerformanceTime <= 0 || perfNow <= 0) return 0
-    return Math.max(0, (perfNow - lastQueueSyncPerformanceTime) / 1000)
-  }, [lastQueueSyncPerformanceTime, perfNow])
+    if (lastQueueSyncPerformanceTime <= 0 || currentPerfNow <= 0) return 0
+    return Math.max(0, (currentPerfNow - lastQueueSyncPerformanceTime) / 1000)
+  }, [currentPerfNow, lastQueueSyncPerformanceTime])
 
   const telemetry = useMemo(
     () =>
@@ -304,9 +312,9 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
 
   const estimatedServerNowSec = useMemo(() => {
     const base = serverTimeUnixSeconds > 0 ? serverTimeUnixSeconds : Math.floor(nowMs / 1000)
-    if (lastSyncPerformanceTime <= 0 || perfNow <= 0) return base
-    return base + Math.max(0, (perfNow - lastSyncPerformanceTime) / 1000)
-  }, [lastSyncPerformanceTime, nowMs, perfNow, serverTimeUnixSeconds])
+    if (lastSyncPerformanceTime <= 0 || currentPerfNow <= 0) return base
+    return base + Math.max(0, (currentPerfNow - lastSyncPerformanceTime) / 1000)
+  }, [currentPerfNow, lastSyncPerformanceTime, nowMs, serverTimeUnixSeconds])
 
   const briefStats = useMemo(() => {
     const report = duel?.currentReport
@@ -426,20 +434,37 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
         })
   }, [isEn, jobStatusLabel, t])
 
-  // 订阅真实游戏日志流
+  // 按当前筛选频道订阅真实游戏日志流（切后台隐藏时暂停订阅，单一频道模式下隔绝另一频道高频唤醒）
   useEffect(() => {
-    setGameLogs(gameLogService.getSnapshot().latest)
-    return gameLogService.subscribe(() => {
+    if (hidden) return undefined
+    if (logFilter === 'system' || logFilter === 'combat') {
+      const syncChannel = () => {
+        setGameLogs(gameLogService.getChannelSnapshot(logFilter).latest)
+      }
+      syncChannel()
+      return gameLogService.subscribeChannel(logFilter, syncChannel)
+    }
+    const syncAll = () => {
       setGameLogs(gameLogService.getSnapshot().latest)
-    })
-  }, [])
+    }
+    syncAll()
+    const unsubSystem = gameLogService.subscribeChannel('system', syncAll)
+    const unsubCombat = gameLogService.subscribeChannel('combat', syncAll)
+    return () => {
+      unsubSystem()
+      unsubCombat()
+    }
+  }, [hidden, logFilter])
 
-  // 节拍器：驱动动态波形与时间预估刷新（页面切后台时自动静默）
+  // 节拍器：驱动动态波形与时间预估刷新（页面切后台时自动停表，恢复可见时立即重采样）
   const telemetryRef = useRef(telemetry)
   telemetryRef.current = telemetry
   useEffect(() => {
+    if (hidden) return undefined
+    setNowMs(Date.now())
+    setPerfNow(typeof performance !== 'undefined' ? performance.now() : 0)
     const timer = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         return
       }
       setNowMs(Date.now())
@@ -459,7 +484,7 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
       })
     }, 500)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [hidden])
 
   const cliCommandTemplates = useMemo(
     () => [

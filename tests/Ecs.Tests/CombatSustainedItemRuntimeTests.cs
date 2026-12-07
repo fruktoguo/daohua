@@ -92,23 +92,25 @@ public sealed class CombatSustainedItemRuntimeTests
         var phases = await ObservePhases(runtime, restoredId);
 
         await runtime.RunPlayerOnceAsync(restoredId, target);
-        var phase = Assert.Single(phases);
-        Assert.Equal(0.75, phase.Consumed);
-        Assert.Equal(phase.OwnerEntity, phase.UnitEntity);
+        var depletedAt = EnteredAt.AddSeconds(expires);
+        Assert.Equal(2, phases.Count);
+        Assert.Equal(expires, phases[0].Consumed);
+        Assert.Equal(0.75 - expires, phases[1].Consumed);
+        Assert.All(phases, phase => Assert.Equal(phase.OwnerEntity, phase.UnitEntity));
         var result = Assert.IsType<SimulationResult>(runtime.DrainSimulationResult(restoredId));
         var uses = result.Events.Where(e => e.Code is "auto-use.depleted" or "auto-use.activated").ToArray();
         Assert.Equal(["auto-use.depleted", "auto-use.activated"], uses.Select(e => e.Code));
-        Assert.All(uses, e => Assert.Equal(target, e.At));
+        Assert.All(uses, e => Assert.Equal(depletedAt, e.At));
         Assert.DoesNotContain(result.Events, e => e.Code == "combat.started");
         AssertSingleDebit(result, player.PlayerId);
         Assert.Equal(0d, runtime.GetAssetBalances(restoredId).GetValueOrDefault(DiskKey));
 
         var state = runtime.ExportSnapshot(restoredId).State;
         var duration = catalog.Items[Disk].Consumable!.DurationSeconds;
-        Assert.Equal(duration, Assert.Single(state.Settings.AutoUseSlots!).RemainingDurationSeconds);
+        Assert.Equal(duration - (0.75 - expires), Assert.Single(state.Settings.AutoUseSlots!).RemainingDurationSeconds);
         var advanced = Assert.IsType<CombatExpeditionState>(Assert.Single(state.Actions).Expedition);
         Assert.Equal(0.75, advanced.BattleElapsedSeconds);
-        AssertBuffEndsAt(advanced, advanced.BattleElapsedSeconds + duration);
+        AssertBuffEndsAt(advanced, expires + duration);
     }
 
     [Fact]

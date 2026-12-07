@@ -131,7 +131,10 @@ internal static class CombatPostActionTags
         // 同刻的后续闪避立即受冷却约束，但移形在波末存活确认后才影响面板。
         target.LastShanshenbuTriggerAtSeconds = at;
         var stacks = CombatBuffTags.Yixing(work.Encounter, target, at);
-        work.Encounter.ActionRecorder?.RecordBuff(target, target, CombatTraitRules.YixingBuffId, stacks,
-            DuelRecordActionKind.Trait, at, CombatTraitRules.ShanshenbuTraitId);
+        if (stacks > 0)
+        {
+            work.Encounter.ActionRecorder?.RecordBuff(target, target, CombatTraitRules.YixingBuffId, stacks,
+                DuelRecordActionKind.Trait, at, CombatTraitRules.ShanshenbuTraitId);
+        }
     }
 }

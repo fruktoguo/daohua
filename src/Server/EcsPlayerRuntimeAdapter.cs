@@ -783,6 +783,57 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         break;
                     }
+                    case "queue.set_anchor":
+                    {
+                        if (!TryReadGuid(payload, "actionInstanceId", out var actionInstanceId)
+                            || !payload.TryGetProperty("anchorNodeId", out var anchorNodeElement)
+                            || anchorNodeElement.ValueKind != JsonValueKind.String)
+                            return new PlayerCommandResult(false, "INVALID_PAYLOAD", "修改行动地点参数无效。", before);
+                        var anchorNodeId = anchorNodeElement.GetString()?.Trim();
+                        if (string.IsNullOrWhiteSpace(anchorNodeId) || anchorNodeId.Length > 128)
+                            return new PlayerCommandResult(false, "INVALID_TARGET", "目标地图节点无效。", before);
+                        var targetAction = before.State.Actions.FirstOrDefault(a => a.Id == actionInstanceId);
+                        if (targetAction is null)
+                            return new PlayerCommandResult(false, "ACTION_NOT_FOUND", "行动不存在。", before);
+                        if (targetAction.Participation is not null)
+                            return new PlayerCommandResult(false, "IN_PARTY_EXPEDITION", "组队讨伐会话不可修改地点。", before);
+                        if (!gameData.Actions.TryGet(targetAction.Intent.ActionId, out var anchorActionDef))
+                            return new PlayerCommandResult(false, "ACTION_NOT_FOUND", "行动配置不存在。", before);
+                        if (anchorActionDef.ExecutionKind == ActionExecutionKind.Travel)
+                            return new PlayerCommandResult(false, "INVALID_ACTION_TYPE", "赶路行动不可修改开始地点。", before);
+                        if (!gameData.WorldGraph.TryGetNode(anchorNodeId, out var anchorNodeObj))
+                            return new PlayerCommandResult(false, "NODE_NOT_FOUND", $"目标世界节点不存在：{anchorNodeId}。", before);
+                        if (anchorNodeObj.Hidden && anchorNodeObj.RequiredConsciousness > 0)
+                        {
+                            var levels = before.State.Loadout.CoreAttributes.Levels(gameData.RealmProgression);
+                            if (levels.Consciousness <= anchorNodeObj.RequiredConsciousness
+                                && !string.Equals(before.State.World.NodeId, anchorNodeId, StringComparison.Ordinal))
+                                return new PlayerCommandResult(false, "CONSCIOUSNESS_TOO_LOW",
+                                    $"神识不足，无法选择该隐藏地点（需神识大于 {anchorNodeObj.RequiredConsciousness:0} 点）。", before);
+                        }
+                        var nodeAllowed = anchorActionDef.AllowedNodeIds is { Count: > 0 } allowedNodeIds
+                            ? allowedNodeIds.Contains(anchorNodeId)
+                            : anchorActionDef.ExcludedNodeIds is not { Count: > 0 } excludedNodeIds
+                                || !excludedNodeIds.Contains(anchorNodeId);
+                        if (!nodeAllowed)
+                            return new PlayerCommandResult(false, "NODE_ACTION_UNAVAILABLE", "该地点无法执行此行动。", before);
+                        var wasHead = before.State.Actions.Count > 0 && before.State.Actions[0].Id == actionInstanceId;
+                        if (wasHead && _simulationClock.UtcNow > before.State.LastSimulatedAt)
+                            await ecs.RunPlayerOnceAsync(playerId, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
+                        var stillExists = false;
+                        touched = ecs.MutatePlayer(playerId, aggregate =>
+                        {
+                            if (aggregate.Actions.All(a => a.Id != actionInstanceId)) return;
+                            stillExists = true;
+                            aggregate.SetActionAnchor(actionInstanceId, anchorNodeId);
+                        });
+                        if (!stillExists)
+                        {
+                            RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
+                            return new PlayerCommandResult(false, "ACTION_NOT_FOUND", "行动已结束或不存在。", before);
+                        }
+                        break;
+                    }
                     case "queue.clear":
                     {
                         if (before.State.Actions.Count == 0)
@@ -3320,12 +3371,16 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         }
     }
 
+    /// <summary>可选委托：判定离线玩家是否属于组队常驻成员；为 true 时禁止瞬态 HTTP 卸载。</summary>
+    public Func<Guid, bool>? IsResidentPartyMember { get; set; }
+
     /// <summary>
     /// 释放因后台交割或纯 HTTP 坊市操作临时强拉进内存的纯离线玩家实体与运行时租约，防止离线实体常驻泄漏。
     /// </summary>
     private async ValueTask UnloadTransientOfflineMarketPlayerIfNeededAsync(Guid playerId, bool wasLoaded, bool ownershipLost)
     {
         if (wasLoaded || ownershipLost) return;
+        if (IsResidentPartyMember?.Invoke(playerId) == true) return;
         if (!_loaded.TryGetValue(playerId, out var current) || current.State.Presence == PresenceState.Online)
             return;
         try
@@ -3336,6 +3391,37 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "卸载临时装载的离线坊市玩家实体失败 playerId={PlayerId}", playerId);
+        }
+    }
+
+    /// <summary>
+    /// 释放因纯 HTTP 端点（注册/TapTap 登录/拉取快照/REST 命令）在无 WebSocket 在线连接时临时装载进内存的离线玩家实体与运行时租约。
+    /// 在玩家门闸内复查在线态与组队常驻态，防止与并发 WebSocket 握手或队伍驻留竞态。
+    /// </summary>
+    public async ValueTask UnloadTransientOfflineIfNeededAsync(Guid playerId, bool wasLoaded)
+    {
+        if (wasLoaded) return;
+        if (IsResidentPartyMember?.Invoke(playerId) == true) return;
+        if (!_loaded.TryGetValue(playerId, out var peek) || peek.State.Presence == PresenceState.Online)
+            return;
+        RefCountedGateMap<Guid>.Releaser gateLease;
+        using (RuntimeInstrumentation.Measure("queue.actor_wait"))
+            gateLease = await _playerGates.AcquireAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
+        try
+        {
+            if (IsResidentPartyMember?.Invoke(playerId) == true) return;
+            if (!_loaded.TryGetValue(playerId, out var current) || current.State.Presence == PresenceState.Online)
+                return;
+            var canFlush = !_fencedCommits.ContainsKey(playerId);
+            await RemoveLoadedOwnedAsync(playerId, flush: canFlush, offlineSince: null, _shutdownCts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "卸载 HTTP 瞬态装载的离线玩家实体失败 playerId={PlayerId}", playerId);
+        }
+        finally
+        {
+            gateLease.Dispose();
         }
     }
 
@@ -4154,7 +4240,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     /// <summary>命令回执持久化清单（口径沿袭历史 OOP 运行时基线）；market.place/cancel 走订单幂等键不入回执。</summary>
     private static bool ShouldPersistReceipt(string command) => command.StartsWith("zongmen.", StringComparison.Ordinal) || command is
         "action.enqueue" or "action.remove" or
-        "queue.configure" or "queue.move" or "queue.clear" or "queue.auto_use.configure" or
+        "queue.configure" or "queue.move" or "queue.set_anchor" or "queue.clear" or "queue.auto_use.configure" or
         "loadout.replace" or "loadout.preset.save" or "loadout.preset.apply" or "loadout.preset.delete" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "world.travel" or
         "building.build" or "building.upgrade" or "building.contribute" or "player.rename" or "player.set_avatar" or "player.set_privacy" or "player.unlock_avatar" or "market.claim" or
         "item.discard" or "item.sell" or "trait.set" or TraitAwakeningCatalog.Command or "item.use" or "tutorial.skip" or "tutorial.restart" or "simulation.advance";

@@ -342,7 +342,27 @@ internal sealed class SimultaneousCombatWave
             // 授予只落给结算后仍存活的目标；旧的清除/消耗并无此限制，必须仍按入队顺序执行。
             if (!write.Target.IsAlive && write.Kind is CombatBuffWriteKind.AbilityGrant or CombatBuffWriteKind.Burn or CombatBuffWriteKind.Yixing)
                 continue;
-            CombatBuffTags.Commit(encounter, in write);
+            var actualStacks = CombatBuffTags.Commit(encounter, in write);
+            if (recorder is not null && actualStacks > 0)
+            {
+                switch (write.Kind)
+                {
+                    case CombatBuffWriteKind.AbilityGrant:
+                        recorder.AppendDeferredBuff(write.RecorderActionHandle, write.Source!, write.Target,
+                            write.RecordedBuffId ?? write.Buff!.BuffId, actualStacks);
+                        break;
+                    case CombatBuffWriteKind.Burn:
+                        recorder.AppendDeferredBuff(write.RecorderActionHandle, write.Source!, write.Target,
+                            CombatTraitRules.RanhunBuffId, actualStacks,
+                            DuelRecordActionKind.Trait, write.At, CombatTraitRules.RanhunTraitId);
+                        break;
+                    case CombatBuffWriteKind.Yixing:
+                        recorder.AppendDeferredBuff(write.RecorderActionHandle, write.Target, write.Target,
+                            CombatTraitRules.YixingBuffId, actualStacks,
+                            DuelRecordActionKind.Trait, write.At, CombatTraitRules.ShanshenbuTraitId);
+                        break;
+                }
+            }
         }
 
         var aliveChanged = false;

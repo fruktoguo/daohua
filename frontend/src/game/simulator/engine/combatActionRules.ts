@@ -489,7 +489,7 @@ function attachCombatStats(
   }
 }
 
-function tryGetCombatSustainedSlot(
+export function tryGetCombatSustainedSlot(
   player: SimPlayerRuntime,
   catalog: GameDataCatalog,
   index: number,

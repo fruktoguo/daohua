@@ -321,7 +321,7 @@
   border-color: var(--gold-dim);
 }
 
-.sim-btn--primary:hover {
+.sim-btn--primary:not(:disabled):hover {
   background: var(--gold);
   color: var(--on-accent, #ffffff);
   border-color: var(--gold-bright);
@@ -333,7 +333,7 @@
   border-color: rgba(125, 82, 26, 0.3);
 }
 
-:root[data-theme="light"] .sim-btn--primary:hover {
+:root[data-theme="light"] .sim-btn--primary:not(:disabled):hover {
   background: var(--gold);
   color: #ffffff;
   border-color: var(--gold-bright);
@@ -345,7 +345,7 @@
   border-color: var(--gold-faint);
 }
 
-.sim-btn--secondary:hover {
+.sim-btn--secondary:not(:disabled):hover {
   color: var(--text);
   border-color: var(--gold-dim);
 }

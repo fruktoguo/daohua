@@ -244,18 +244,56 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
 
   const totalMerit = boundMerit + normalMerit
   const [remainingCooldown, setRemainingCooldown] = useState(renameCooldownSeconds)
+  const cooldownDeadlineMsRef = useRef<number>(
+    renameCooldownSeconds > 0 ? Date.now() + renameCooldownSeconds * 1000 : 0,
+  )
 
   useEffect(() => {
+    cooldownDeadlineMsRef.current = renameCooldownSeconds > 0 ? Date.now() + renameCooldownSeconds * 1000 : 0
     setRemainingCooldown(renameCooldownSeconds)
   }, [renameCooldownSeconds])
 
   const hasRenameCooldown = remainingCooldown > 0
   useEffect(() => {
     if (!hasRenameCooldown) return undefined
-    const timer = window.setInterval(() => {
-      setRemainingCooldown(prev => Math.max(0, prev - 1))
-    }, 1000)
-    return () => window.clearInterval(timer)
+    let timer: number | null = null
+    const syncRemaining = (): number => {
+      const next = Math.max(0, Math.ceil((cooldownDeadlineMsRef.current - Date.now()) / 1000))
+      setRemainingCooldown(next)
+      if (next <= 0 && timer !== null) {
+        window.clearInterval(timer)
+        timer = null
+      }
+      return next
+    }
+    const startTimer = () => {
+      if (timer !== null) return
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      timer = window.setInterval(syncRemaining, 1000)
+    }
+    const stopTimer = () => {
+      if (timer !== null) {
+        window.clearInterval(timer)
+        timer = null
+      }
+    }
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        stopTimer()
+        return
+      }
+      if (syncRemaining() > 0) startTimer()
+    }
+    startTimer()
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+    }
+    return () => {
+      stopTimer()
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange)
+      }
+    }
   }, [hasRenameCooldown])
 
   const cooldownStr = formatCooldown(remainingCooldown, t)

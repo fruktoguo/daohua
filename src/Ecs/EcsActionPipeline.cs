@@ -387,10 +387,25 @@ public static class EcsActionSession
         var combat = e.Entity.GetComponent<PlayerCombatComponent>()!;
         if (combat.Encounter is not { } battle || e.Player.Actions.Count == 0
             || e.Player.Actions[0].Expedition is not { Phase: CombatExpeditionPhase.Combat } expedition) return;
-        e.Player.Actions[0].Expedition = CombatActionRules.CaptureCombatState(battle, expedition) with
+        if (battle.Player.Hitpoints != expedition.PlayerHitpoints || battle.Player.Manapoints != expedition.PlayerManapoints)
+        {
+            battle.Player.Hitpoints = Math.Clamp(expedition.PlayerHitpoints, 0, battle.Player.Stats.MaxHitpoints);
+            battle.Player.Manapoints = Math.Clamp(expedition.PlayerManapoints, 0, battle.Player.Stats.MaxManapoints);
+            battle.Player.SyncDerivedStacks();
+        }
+        var exported = CombatActionRules.CaptureCombatState(battle, expedition);
+        var playerState = exported.PlayerState is { } ps
+            ? ps with
+            {
+                Hitpoints = expedition.PlayerHitpoints,
+                Manapoints = expedition.PlayerManapoints
+            }
+            : null;
+        e.Player.Actions[0].Expedition = exported with
         {
             PlayerHitpoints = expedition.PlayerHitpoints,
-            PlayerManapoints = expedition.PlayerManapoints
+            PlayerManapoints = expedition.PlayerManapoints,
+            PlayerState = playerState
         };
     }
 

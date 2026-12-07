@@ -32,6 +32,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON identity.accounts, identity.players,
     social.broadcast_mails, social.player_mail_states, social.player_mails, social.scheduled_mails, social.player_stickers,
     social.guide_posts, social.guide_daily_quotas, social.guide_post_views, social.guide_post_likes,
     social.guide_post_unlocks, social.guide_post_tips, social.loadout_inspect_grants,
+    social.forum_comments, social.forum_general_daily_quotas, social.forum_general_weekly_quotas, social.forum_question_reward_pairs,
     social.player_card_access_accounts, social.zongmen, social.zongmen_members, social.zongmen_requests, social.zongmen_departures TO daohua_api;
 GRANT SELECT, INSERT, UPDATE, DELETE ON game.player_state_heads, game.player_state_sections, game.player_action_queue,
     game.player_projection, game.duel_logs, game.player_daily_checkins, game.player_monthly_cards, platform.section_flush_queue, platform.integration_outbox,

@@ -335,8 +335,10 @@ if (processRole == ServerProcessRole.Api)
         playerRuntimeAdapter.NotifyMarketWalletCredited;
     app.Services.GetRequiredService<Server.Clean.Social.IActionParticipationRuntime>().SessionNaturallyEnded +=
         app.Services.GetRequiredService<Server.Clean.Social.SocialRuntime>().HandleSessionNaturallyEndedAsync;
-    app.Services.GetRequiredService<Server.Clean.Social.SocialRuntime>().WalletChanged +=
+    var socialRuntime = app.Services.GetRequiredService<Server.Clean.Social.SocialRuntime>();
+    socialRuntime.WalletChanged +=
         playerRuntimeAdapter.NotifyMarketWalletCredited;
+    playerRuntimeAdapter.IsResidentPartyMember = socialRuntime.IsResidentMember;
     var mailRuntime = app.Services.GetRequiredService<Server.Clean.Social.MailRuntime>();
     var checkinRuntime = app.Services.GetRequiredService<Server.Clean.Checkin.CheckinRuntime>();
     playerRuntimeAdapter.MonthlyCardStateChanged += changedPlayerId =>
@@ -585,8 +587,18 @@ if (processRole == ServerProcessRole.Api)
             await adapter.NotifyInvitationRewardAsync(inviterId,
                 Server.Clean.Social.InvitationRewards.InviterRewardLogTemplate(
                     Server.Clean.Social.InvitationRewards.MilestoneSignup, result.DisplayName!));
-        await runtime.LoadAsync(result.PlayerId!.Value, ct);
-        await runtime.FlushAsync(result.PlayerId.Value, true, ct);
+        var registeredPlayerId = result.PlayerId!.Value;
+        var wasLoaded = runtime.TryGetLoaded(registeredPlayerId) is not null;
+        try
+        {
+            await runtime.LoadAsync(registeredPlayerId, ct);
+            await runtime.FlushAsync(registeredPlayerId, true, ct);
+        }
+        finally
+        {
+            if (runtime is EcsPlayerRuntimeAdapter runtimeAdapter)
+                await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(registeredPlayerId, wasLoaded);
+        }
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Created($"/api/v1/players/{result.PlayerId:D}", new
         {
@@ -747,8 +759,18 @@ if (processRole == ServerProcessRole.Api)
             return Results.Redirect($"/?login_error={Uri.EscapeDataString(result.ErrorCode ?? "LOGIN_FAILED")}");
         }
 
-        await runtime.LoadAsync(result.PlayerId!.Value, ct);
-        await runtime.FlushAsync(result.PlayerId.Value, true, ct);
+        var callbackPlayerId = result.PlayerId!.Value;
+        var callbackWasLoaded = runtime.TryGetLoaded(callbackPlayerId) is not null;
+        try
+        {
+            await runtime.LoadAsync(callbackPlayerId, ct);
+            await runtime.FlushAsync(callbackPlayerId, true, ct);
+        }
+        finally
+        {
+            if (runtime is EcsPlayerRuntimeAdapter runtimeAdapter)
+                await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(callbackPlayerId, callbackWasLoaded);
+        }
 
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Redirect("/?login_success=taptap");
@@ -800,8 +822,18 @@ if (processRole == ServerProcessRole.Api)
             return Results.Json(Problem(status, result.ErrorCode ?? "LOGIN_FAILED", result.Message ?? "TapTap 登录失败。"), statusCode: status);
         }
 
-        await runtime.LoadAsync(result.PlayerId!.Value, ct);
-        await runtime.FlushAsync(result.PlayerId.Value, true, ct);
+        var nativePlayerId = result.PlayerId!.Value;
+        var nativeWasLoaded = runtime.TryGetLoaded(nativePlayerId) is not null;
+        try
+        {
+            await runtime.LoadAsync(nativePlayerId, ct);
+            await runtime.FlushAsync(nativePlayerId, true, ct);
+        }
+        finally
+        {
+            if (runtime is EcsPlayerRuntimeAdapter runtimeAdapter)
+                await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(nativePlayerId, nativeWasLoaded);
+        }
 
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Ok(new
@@ -901,8 +933,17 @@ if (processRole == ServerProcessRole.Api)
     players.MapGet("/{playerId:guid}", async (Guid playerId, ClaimsPrincipal user, IPlayerRuntime runtime, GameDataCatalog gameData, CancellationToken ct) =>
     {
         if (!IsPlayer(user, playerId)) return Results.Forbid();
-        var snapshot = await runtime.LoadAsync(playerId, ct);
-        return Results.Ok(ProtocolSnapshotMapper.ToSnapshot(snapshot, gameData.Fingerprint, gameData));
+        var wasLoaded = runtime.TryGetLoaded(playerId) is not null;
+        try
+        {
+            var snapshot = await runtime.LoadAsync(playerId, ct);
+            return Results.Ok(ProtocolSnapshotMapper.ToSnapshot(snapshot, gameData.Fingerprint, gameData));
+        }
+        finally
+        {
+            if (runtime is EcsPlayerRuntimeAdapter runtimeAdapter)
+                await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(playerId, wasLoaded);
+        }
     }).RequireRateLimiting("command");
     DuelRecordEndpoints.Map(players);
     SimulatorEndpoints.Map(players);
@@ -930,6 +971,7 @@ if (processRole == ServerProcessRole.Api)
             || request.Command.Length > 96 || request.ExpectedStateVersion < 0
             || request.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
             return Results.BadRequest(Problem(400, "INVALID_COMMAND", "命令信封无效。"));
+        var wasLoaded = runtime.TryGetLoaded(playerId) is not null;
         PlayerCommandResult result;
         try
         {
@@ -943,6 +985,11 @@ if (processRole == ServerProcessRole.Api)
         {
             // actor 已随 WebSocket 会话销毁：把释放竞态映射为明确领域错误，而不是 500。
             return Results.Json(Problem(409, "SESSION_CLOSED", "玩家会话已关闭，请重新连接。"), statusCode: 409);
+        }
+        finally
+        {
+            if (runtime is EcsPlayerRuntimeAdapter runtimeAdapter)
+                await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(playerId, wasLoaded);
         }
         var dto = ToCommandResult(requestId, result, gameData);
         return result.Success

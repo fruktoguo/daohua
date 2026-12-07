@@ -75,14 +75,28 @@ internal static partial class ActionExecutionRules
         if (double.IsFinite(nextBuffExpiry))
             naturalStep = Math.Min(naturalStep, SecondsUntilUnixBoundary(now, nowUnix, nextBuffExpiry));
         var step = Math.Min((computeTarget - now).TotalSeconds, naturalStep);
+        var inSoloActiveCombat = !waitsForSession
+            && player is not PlayerAggregate { IsParticipationSessionContainer: true }
+            && !player.Settings.QueuePaused
+            && player.Actions.Count > 0
+            && player.Actions[0] is { Participation: null, Status: not ActionQueueStatus.Blocked, Expedition.Phase: CombatExpeditionPhase.Combat };
         var slots = player.Settings.AutoUseSlots;
         for (var i = 0; i < slots.Count; i++)
         {
             var slot = slots[i];
-            if (!slot.Enabled || slot.CooldownUntilUnixSeconds <= nowUnix) continue;
-            var untilCooldown = SecondsUntilUnixBoundary(now, nowUnix, slot.CooldownUntilUnixSeconds);
-            naturalStep = Math.Min(naturalStep, untilCooldown);
-            step = Math.Min(step, untilCooldown);
+            if (!slot.Enabled) continue;
+            if (slot.CooldownUntilUnixSeconds > nowUnix)
+            {
+                var untilCooldown = SecondsUntilUnixBoundary(now, nowUnix, slot.CooldownUntilUnixSeconds);
+                naturalStep = Math.Min(naturalStep, untilCooldown);
+                step = Math.Min(step, untilCooldown);
+            }
+            if (inSoloActiveCombat && slot.RemainingDurationSeconds > 1e-9
+                && CombatActionRules.TryGetCombatSustainedSlot(player, gameData, i, out _, out _, out _))
+            {
+                naturalStep = Math.Min(naturalStep, slot.RemainingDurationSeconds);
+                step = Math.Min(step, slot.RemainingDurationSeconds);
+            }
         }
         if (player.Combat.TalismanCooldowns.Count > 0 && ResolveAbilityTalismanWave(player, out var frozenAbilities))
         {
@@ -286,16 +300,33 @@ internal static partial class ActionExecutionRules
         if (player.Resources.Hitpoints > 0)
             player.Resources.Hitpoints = Math.Min(maxHitpoints, player.Resources.Hitpoints + hpRegen);
         player.Resources.Manapoints = Math.Min(maxManapoints, player.Resources.Manapoints + mpRegen);
-        if (player.Resources.Hitpoints > hitpoints)
-            statsBook?.RecordHealing("player", player.DisplayName, autoRegen: true,
-                player.Resources.Hitpoints - hitpoints);
-        if (player.Actions.Count > 0 && player.Actions[0].Expedition is { } expedition
-            && (expedition.PlayerHitpoints != player.Resources.Hitpoints || expedition.PlayerManapoints != player.Resources.Manapoints))
-            player.Actions[0].Expedition = expedition with
+        var hpDelta = player.Resources.Hitpoints - hitpoints;
+        var mpDelta = player.Resources.Manapoints - manapoints;
+        if (hpDelta > 0)
+            statsBook?.RecordHealing("player", player.DisplayName, autoRegen: true, hpDelta);
+        if ((hpDelta != 0 || mpDelta != 0)
+            && player.Actions.Count > 0 && player.Actions[0].Expedition is { } expedition)
+        {
+            var nextExpeditionHp = expedition.Phase == CombatExpeditionPhase.Combat
+                ? (expedition.PlayerHitpoints > 0 ? Math.Clamp(expedition.PlayerHitpoints + hpDelta, 0, maxHitpoints) : expedition.PlayerHitpoints)
+                : player.Resources.Hitpoints;
+            var nextExpeditionMp = expedition.Phase == CombatExpeditionPhase.Combat
+                ? Math.Clamp(expedition.PlayerManapoints + mpDelta, 0, maxManapoints)
+                : player.Resources.Manapoints;
+            if (expedition.Phase == CombatExpeditionPhase.Combat)
             {
-                PlayerHitpoints = player.Resources.Hitpoints,
-                PlayerManapoints = player.Resources.Manapoints
-            };
+                player.Resources.Hitpoints = nextExpeditionHp;
+                player.Resources.Manapoints = nextExpeditionMp;
+            }
+            if (expedition.PlayerHitpoints != nextExpeditionHp || expedition.PlayerManapoints != nextExpeditionMp)
+            {
+                player.Actions[0].Expedition = expedition with
+                {
+                    PlayerHitpoints = nextExpeditionHp,
+                    PlayerManapoints = nextExpeditionMp
+                };
+            }
+        }
         // 盟友镜像回复：只在非战斗相位按冻结面板结算（战斗相位由战斗内状态权威承载）。
         var anyAllyChange = false;
         if (regenerateAllies && participationSpec is not null && player.Actions[0].Expedition is { Phase: not CombatExpeditionPhase.Combat } regenExpedition
@@ -561,7 +592,7 @@ internal static partial class ActionExecutionRules
                     if (evalTarget is null || evalEnemies!.IndexOf(evalTarget) < 0) continue;
                 }
                 CombatItemTags.PayTalisman(liveBattle, null, player, hpCost, manaCost);
-                SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle);
+                SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle, evalCaster.Stats.MaxHitpoints, evalCaster.Stats.MaxManapoints);
                 if (hpCost > 0)
                 {
                     evalCaster.Hitpoints = player.Resources.Hitpoints;
@@ -672,7 +703,7 @@ internal static partial class ActionExecutionRules
                     ActionReportBook.FlushCombatStats(player, headAction.Id);
                 }
             }
-            SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle);
+            SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle, evalCaster?.Stats.MaxHitpoints, evalCaster?.Stats.MaxManapoints);
             var shieldGain = shieldMaxHpRatio > 0 && evalCaster is not null
                 ? evalCaster.Stats.MaxHitpoints * shieldMaxHpRatio
                 : 0;
@@ -911,7 +942,8 @@ internal static partial class ActionExecutionRules
     /// 有存活战斗态时直接改内存单位；否则改写文档标量镜像与玩家完整快照。
     /// </summary>
     internal static void SyncConsumableResourcesToBattle(IPlayerResourceContext player,
-        IPlayerActionState action, CombatEncounterState? liveBattle)
+        IPlayerActionState action, CombatEncounterState? liveBattle,
+        double? combatMaxHitpoints = null, double? combatMaxManapoints = null)
     {
         if (liveBattle is { } live)
         {
@@ -924,8 +956,10 @@ internal static partial class ActionExecutionRules
         if (action.Expedition is not { Phase: CombatExpeditionPhase.Combat } snap) return;
         // 战外资源可能因会话结算等路径暂超当前上限；与 live 路径同口径钳制后再落文档镜像，
         // 否则恢复校验按模板上限判损坏，实体将无法装载。
-        var clampedHitpoints = Math.Clamp(player.Resources.Hitpoints, 0, player.Resources.MaxHitpoints);
-        var clampedManapoints = Math.Clamp(player.Resources.Manapoints, 0, player.Resources.MaxManapoints);
+        var effectiveMaxHitpoints = combatMaxHitpoints ?? player.Resources.MaxHitpoints;
+        var effectiveMaxManapoints = combatMaxManapoints ?? player.Resources.MaxManapoints;
+        var clampedHitpoints = Math.Clamp(player.Resources.Hitpoints, 0, effectiveMaxHitpoints);
+        var clampedManapoints = Math.Clamp(player.Resources.Manapoints, 0, effectiveMaxManapoints);
         action.Expedition = snap with
         {
             PlayerHitpoints = clampedHitpoints,
@@ -935,7 +969,7 @@ internal static partial class ActionExecutionRules
                 {
                     Hitpoints = clampedHitpoints,
                     Manapoints = clampedManapoints,
-                    Buffs = SyncDerivedBuffStacks(snapshot.Buffs, player.Resources.MaxHitpoints, clampedHitpoints)
+                    Buffs = SyncDerivedBuffStacks(snapshot.Buffs, effectiveMaxHitpoints, clampedHitpoints)
                 }
                 : snap.PlayerState
         };
@@ -1016,7 +1050,12 @@ internal static partial class ActionExecutionRules
             if (clamped > player.Resources.Hitpoints)
                 player.Resources.Hitpoints = clamped;
             nextPlayerHitpoints = capped;
-            nextPlayerState = ps with { Hitpoints = capped, Shield = 0 };
+            nextPlayerState = ps with
+            {
+                Hitpoints = capped,
+                Shield = 0,
+                Buffs = SyncDerivedBuffStacks(ps.Buffs, attacker.Stats.MaxHitpoints, capped)
+            };
         }
         action.Expedition = snap with
         {

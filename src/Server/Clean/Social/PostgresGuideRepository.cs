@@ -10,7 +10,7 @@ using Protocol;
 
 namespace Server.Clean.Social;
 
-/// <summary>道友攻略与配装付费查阅业务异常分类。</summary>
+/// <summary>道友论坛与配装付费查阅业务异常分类。</summary>
 public enum GuideOperationFailure
 {
     InvalidArgument = 0,
@@ -21,16 +21,19 @@ public enum GuideOperationFailure
     DailyQuotaExceeded = 5,
     InsufficientSpiritStones = 6,
     PriceChanged = 7,
-    Conflict = 8
+    Conflict = 8,
+    WeeklyQuotaExceeded = 9,
+    InsufficientMerit = 10,
+    PostLocked = 11
 }
 
-/// <summary>道友攻略与配装付费查阅业务异常（由端点层映射为明确 HTTP 状态码与错误码）。</summary>
+/// <summary>道友论坛与配装付费查阅业务异常（由端点层映射为明确 HTTP 状态码与错误码）。</summary>
 public sealed class GuideOperationException(GuideOperationFailure failure, string message) : Exception(message)
 {
     public GuideOperationFailure Failure { get; } = failure;
 }
 
-/// <summary>数据库查询出的单篇攻略原始持久化记录。</summary>
+/// <summary>数据库查询出的单篇论坛帖子原始持久化记录。</summary>
 public sealed record GuidePostRow(
     Guid PostId,
     Guid AuthorId,
@@ -50,7 +53,34 @@ public sealed record GuidePostRow(
     int TipperCount,
     double TotalRewardStones,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string Board = ForumBoards.Guide,
+    string Status = ForumPostStatuses.Open,
+    string? TradeSide = null,
+    int CommentCount = 0,
+    bool HasUnreadReplies = false,
+    Guid? AcceptedCommentId = null,
+    Guid? AcceptedResponderId = null,
+    string? AcceptedResponderName = null,
+    DateTimeOffset? AcceptedAt = null,
+    double SystemMeritGranted = 0d,
+    double TotalMeritTipped = 0d,
+    string ResolutionNote = "",
+    DateTimeOffset? ResolvedAt = null);
+
+/// <summary>数据库查询出的单条论坛评论原始持久化记录。</summary>
+public sealed record ForumCommentRow(
+    Guid CommentId,
+    Guid PostId,
+    Guid AuthorId,
+    string AuthorName,
+    string AuthorAvatar,
+    int AuthorRealmLevel,
+    string? AuthorZongmenPrefix,
+    string Body,
+    bool IsAccepted,
+    double MeritTippedTotal,
+    DateTimeOffset CreatedAt);
 
 /// <summary>
 /// 道友攻略板块与角色名片配装付费查阅 PostgreSQL 持久化仓储：
@@ -63,9 +93,15 @@ public sealed partial class PostgresGuideRepository(
     IParticipationAssetBoundary? participationAssets = null)
 {
     public const string SpiritStoneAssetId = "currency.spirit-stone";
+    public const string TradableMeritAssetId = "item.gongde";
+    public const string BoundMeritAssetId = "item.gongde-bound";
     public const double MaxPriceOrTipStones = 100_000d;
+    public const double MaxMeritTipAmount = 10_000d;
+    public const double QuestionSystemMeritReward = 10d;
     public const double SystemTaxRate = 0.10d;
     public const int DailyPublishLimit = 1;
+    public const int GeneralDailyPublishLimit = 10;
+    public const int GeneralWeeklyPublishLimit = 30;
 
     private static readonly TimeSpan ChinaOffset = TimeSpan.FromHours(8);
     private const int SerializableRetryAttempts = 6;
@@ -88,6 +124,14 @@ public sealed partial class PostgresGuideRepository(
         var accessDate = new DateOnly(cst.Year, cst.Month, cst.Day);
         var nextMidnightCst = new DateTimeOffset(cst.Year, cst.Month, cst.Day, 0, 0, 0, ChinaOffset).AddDays(1);
         return (accessDate, nextMidnightCst.ToUniversalTime());
+    }
+
+    /// <summary>计算北京时间（UTC+8）当前自然周的周一日期（用于非攻略板块每周 30 篇共享额度归零口径）。</summary>
+    public static DateOnly ResolveCstWeekStart(DateTimeOffset nowUtc)
+    {
+        var (cstDate, _) = ResolveCstDayWindow(nowUtc);
+        var offsetFromMonday = ((int)cstDate.DayOfWeek + 6) % 7;
+        return cstDate.AddDays(-offsetFromMonday);
     }
 
     /// <summary>按总纲 §31.4.1 计算攻略综合热度分。</summary>
@@ -169,36 +213,65 @@ public sealed partial class PostgresGuideRepository(
         return scalar is int count ? count : 0;
     }
 
-    /// <summary>分页查询攻略列表（支持 hot 热度排序与 reward 打赏排序，以及 mineOnly 本人帖子筛选）。</summary>
+    /// <summary>分页查询论坛帖子列表（支持分板块、状态/交易方向过滤、热度/打赏/最新排序以及本人帖子筛选）。</summary>
     public async ValueTask<(int TotalCount, IReadOnlyList<GuidePostRow> Rows)> ListPostsAsync(
         Guid viewerId,
         string sort,
         bool mineOnly,
         int limit,
         int offset,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string board = ForumBoards.Guide,
+        string? statusFilter = null,
+        string? tradeSideFilter = null)
     {
+        var normalizedBoard = ForumBoards.Normalize(board);
         var clampedLimit = Math.Clamp(limit, 1, 100);
         var clampedOffset = Math.Max(0, offset);
-        var orderClause = string.Equals(sort, "reward", StringComparison.OrdinalIgnoreCase)
-            ? "gp.total_reward_stones DESC, gp.tipper_count DESC, gp.created_at DESC, gp.post_id DESC"
-            : "(gp.view_count + 5.0 * gp.like_count + 10.0 * gp.tipper_count + 8.0 * log(10.0, (1.0 + GREATEST(0.0, gp.total_reward_stones))::numeric)::double precision) DESC, gp.created_at DESC, gp.post_id DESC";
+        var normalizedStatus = statusFilter is ForumPostStatuses.Open or ForumPostStatuses.Resolved or ForumPostStatuses.Closed
+            ? statusFilter
+            : null;
+        var normalizedTradeSide = normalizedBoard == ForumBoards.Trade && tradeSideFilter is ForumTradeSides.Buy or ForumTradeSides.Sell
+            ? tradeSideFilter
+            : null;
+
+        string orderClause;
+        if (normalizedBoard == ForumBoards.Guide)
+        {
+            orderClause = string.Equals(sort, "reward", StringComparison.OrdinalIgnoreCase)
+                ? "gp.total_reward_stones DESC, gp.tipper_count DESC, gp.created_at DESC, gp.post_id DESC"
+                : string.Equals(sort, "latest", StringComparison.OrdinalIgnoreCase)
+                    ? "gp.created_at DESC, gp.post_id DESC"
+                    : "(gp.view_count + 5.0 * gp.like_count + 10.0 * gp.tipper_count + 8.0 * log(10.0, (1.0 + GREATEST(0.0, gp.total_reward_stones))::numeric)::double precision) DESC, gp.created_at DESC, gp.post_id DESC";
+        }
+        else
+        {
+            orderClause = string.Equals(sort, "hot", StringComparison.OrdinalIgnoreCase)
+                ? "gp.comment_count DESC, gp.like_count DESC, gp.created_at DESC, gp.post_id DESC"
+                : "gp.created_at DESC, gp.post_id DESC";
+        }
 
         await using var conn = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
 
         int totalCount;
-        await using (var countCmd = new NpgsqlCommand($"""
+        await using (var countCmd = new NpgsqlCommand("""
             SELECT count(*)::integer
             FROM social.guide_posts gp
             JOIN identity.players p ON p.player_id = gp.author_id
             JOIN identity.accounts a ON a.account_id = p.account_id
             WHERE gp.deleted_at IS NULL
+              AND gp.board = $1
               AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
-              {(mineOnly ? "AND gp.author_id = $1" : "")}
+              AND ($2::boolean = false OR gp.author_id = $3)
+              AND ($4::varchar IS NULL OR gp.status = $4)
+              AND ($5::varchar IS NULL OR gp.trade_side = $5)
             """, conn))
         {
-            if (mineOnly)
-                countCmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
+            countCmd.Parameters.Add(new NpgsqlParameter { Value = normalizedBoard });
+            countCmd.Parameters.Add(new NpgsqlParameter { Value = mineOnly });
+            countCmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
+            countCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Varchar, Value = (object?)normalizedStatus ?? DBNull.Value });
+            countCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Varchar, Value = (object?)normalizedTradeSide ?? DBNull.Value });
             totalCount = (int)(await countCmd.ExecuteScalarAsync(ct).ConfigureAwait(false) ?? 0);
         }
 
@@ -224,7 +297,24 @@ public sealed partial class PostgresGuideRepository(
                    gp.tipper_count,
                    gp.total_reward_stones,
                    gp.created_at,
-                   gp.updated_at
+                   gp.updated_at,
+                   gp.board,
+                   gp.status,
+                   gp.trade_side,
+                   gp.comment_count,
+                   (gp.board = 'question'
+                    AND gp.status = 'open'
+                    AND gp.author_id = $1
+                    AND gp.last_other_comment_at IS NOT NULL
+                    AND (gp.author_last_read_comment_at IS NULL OR gp.last_other_comment_at > gp.author_last_read_comment_at)) AS has_unread_replies,
+                   gp.accepted_comment_id,
+                   gp.accepted_responder_id,
+                   ap.display_name AS accepted_responder_name,
+                   gp.accepted_at,
+                   gp.system_merit_granted,
+                   gp.total_merit_tipped,
+                   gp.resolution_note,
+                   gp.resolved_at
             FROM social.guide_posts gp
             JOIN identity.players p ON p.player_id = gp.author_id
             JOIN identity.accounts a ON a.account_id = p.account_id
@@ -234,15 +324,23 @@ public sealed partial class PostgresGuideRepository(
             LEFT JOIN social.guide_post_unlocks u ON u.post_id = gp.post_id AND u.viewer_id = $1
             LEFT JOIN social.guide_post_likes l ON l.post_id = gp.post_id AND l.player_id = $1
             LEFT JOIN social.guide_post_tips t ON t.post_id = gp.post_id AND t.tipper_id = $1
+            LEFT JOIN identity.players ap ON ap.player_id = gp.accepted_responder_id
             WHERE gp.deleted_at IS NULL
+              AND gp.board = $2
               AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
-              {(mineOnly ? "AND gp.author_id = $1" : "")}
+              AND ($3::boolean = false OR gp.author_id = $1)
+              AND ($4::varchar IS NULL OR gp.status = $4)
+              AND ($5::varchar IS NULL OR gp.trade_side = $5)
             ORDER BY {orderClause}
-            LIMIT $2 OFFSET $3
+            LIMIT $6 OFFSET $7
             """;
 
         await using var cmd = new NpgsqlCommand(sql, conn);
         cmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = normalizedBoard });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = mineOnly });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Varchar, Value = (object?)normalizedStatus ?? DBNull.Value });
+        cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Varchar, Value = (object?)normalizedTradeSide ?? DBNull.Value });
         cmd.Parameters.Add(new NpgsqlParameter { Value = clampedLimit });
         cmd.Parameters.Add(new NpgsqlParameter { Value = clampedOffset });
 
@@ -299,6 +397,20 @@ public sealed partial class PostgresGuideRepository(
                 var updatedViews = (int)(await incCmd.ExecuteScalarAsync(ct).ConfigureAwait(false) ?? (row.ViewCount + 1));
                 row = row with { ViewCount = updatedViews };
             }
+        }
+
+        if (row.Board == ForumBoards.Question && row.AuthorId == viewerId && row.HasUnreadReplies)
+        {
+            await using var readMarkCmd = new NpgsqlCommand("""
+                UPDATE social.guide_posts
+                SET author_last_read_comment_at = GREATEST(COALESCE(author_last_read_comment_at, $2), COALESCE(last_other_comment_at, $2), $2)
+                WHERE post_id = $1 AND author_id = $3 AND deleted_at IS NULL
+                """, conn, tx);
+            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
+            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = nowUtc });
+            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
+            await readMarkCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            row = row with { HasUnreadReplies = false };
         }
 
         await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -373,6 +485,20 @@ public sealed partial class PostgresGuideRepository(
 
         var row = await LoadSinglePostCoreAsync(conn, tx, postId, authorId, ct).ConfigureAwait(false)
             ?? throw new GuideOperationException(GuideOperationFailure.NotFound, "攻略创建后读取失败。");
+        if (row.Board == ForumBoards.Question && row.AuthorId == viewerId && row.HasUnreadReplies)
+        {
+            await using var readMarkCmd = new NpgsqlCommand("""
+                UPDATE social.guide_posts
+                SET author_last_read_comment_at = GREATEST(COALESCE(author_last_read_comment_at, $2), COALESCE(last_other_comment_at, $2), $2)
+                WHERE post_id = $1 AND author_id = $3 AND deleted_at IS NULL
+                """, conn, tx);
+            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
+            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = nowUtc });
+            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
+            await readMarkCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            row = row with { HasUnreadReplies = false };
+        }
+
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return row;
     }
@@ -429,6 +555,20 @@ public sealed partial class PostgresGuideRepository(
 
         var row = await LoadSinglePostCoreAsync(conn, tx, postId, authorId, ct).ConfigureAwait(false)
             ?? throw new GuideOperationException(GuideOperationFailure.NotFound, "攻略不存在。");
+        if (row.Board == ForumBoards.Question && row.AuthorId == viewerId && row.HasUnreadReplies)
+        {
+            await using var readMarkCmd = new NpgsqlCommand("""
+                UPDATE social.guide_posts
+                SET author_last_read_comment_at = GREATEST(COALESCE(author_last_read_comment_at, $2), COALESCE(last_other_comment_at, $2), $2)
+                WHERE post_id = $1 AND author_id = $3 AND deleted_at IS NULL
+                """, conn, tx);
+            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = postId });
+            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = nowUtc });
+            readMarkCmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
+            await readMarkCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            row = row with { HasUnreadReplies = false };
+        }
+
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return row;
     }
@@ -1033,7 +1173,24 @@ public sealed partial class PostgresGuideRepository(
                    gp.tipper_count,
                    gp.total_reward_stones,
                    gp.created_at,
-                   gp.updated_at
+                   gp.updated_at,
+                   gp.board,
+                   gp.status,
+                   gp.trade_side,
+                   gp.comment_count,
+                   (gp.board = 'question'
+                    AND gp.status = 'open'
+                    AND gp.author_id = $2
+                    AND gp.last_other_comment_at IS NOT NULL
+                    AND (gp.author_last_read_comment_at IS NULL OR gp.last_other_comment_at > gp.author_last_read_comment_at)) AS has_unread_replies,
+                   gp.accepted_comment_id,
+                   gp.accepted_responder_id,
+                   ap.display_name AS accepted_responder_name,
+                   gp.accepted_at,
+                   gp.system_merit_granted,
+                   gp.total_merit_tipped,
+                   gp.resolution_note,
+                   gp.resolved_at
             FROM social.guide_posts gp
             JOIN identity.players p ON p.player_id = gp.author_id
             JOIN identity.accounts a ON a.account_id = p.account_id
@@ -1043,6 +1200,7 @@ public sealed partial class PostgresGuideRepository(
             LEFT JOIN social.guide_post_unlocks u ON u.post_id = gp.post_id AND u.viewer_id = $2
             LEFT JOIN social.guide_post_likes l ON l.post_id = gp.post_id AND l.player_id = $2
             LEFT JOIN social.guide_post_tips t ON t.post_id = gp.post_id AND t.tipper_id = $2
+            LEFT JOIN identity.players ap ON ap.player_id = gp.accepted_responder_id
             WHERE gp.post_id = $1
               AND gp.deleted_at IS NULL
               AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
@@ -1075,7 +1233,20 @@ public sealed partial class PostgresGuideRepository(
         TipperCount: reader.GetInt32(15),
         TotalRewardStones: reader.GetDouble(16),
         CreatedAt: reader.GetFieldValue<DateTimeOffset>(17).ToUniversalTime(),
-        UpdatedAt: reader.GetFieldValue<DateTimeOffset>(18).ToUniversalTime());
+        UpdatedAt: reader.GetFieldValue<DateTimeOffset>(18).ToUniversalTime(),
+        Board: reader.GetString(19),
+        Status: reader.GetString(20),
+        TradeSide: reader.IsDBNull(21) ? null : reader.GetString(21),
+        CommentCount: reader.GetInt32(22),
+        HasUnreadReplies: reader.GetBoolean(23),
+        AcceptedCommentId: reader.IsDBNull(24) ? null : reader.GetGuid(24),
+        AcceptedResponderId: reader.IsDBNull(25) ? null : reader.GetGuid(25),
+        AcceptedResponderName: reader.IsDBNull(26) ? null : reader.GetString(26),
+        AcceptedAt: reader.IsDBNull(27) ? null : reader.GetFieldValue<DateTimeOffset>(27).ToUniversalTime(),
+        SystemMeritGranted: reader.GetDouble(28),
+        TotalMeritTipped: reader.GetDouble(29),
+        ResolutionNote: reader.GetString(30),
+        ResolvedAt: reader.IsDBNull(31) ? null : reader.GetFieldValue<DateTimeOffset>(31).ToUniversalTime());
 
     private static async ValueTask CommitTransactionAsync(NpgsqlTransaction tx, Guid txId, CancellationToken ct)
         => await PostgresEconomyRepository.CommitTransactionAsync(tx, txId, ct).ConfigureAwait(false);
@@ -1098,9 +1269,11 @@ public sealed partial class PostgresGuideRepository(
                 var jitter = TimeSpan.FromMilliseconds(Random.Shared.Next(0, 25));
                 await Task.Delay(SerializableRetryBackoff[attempt - 1] + jitter, ct).ConfigureAwait(false);
             }
-            catch (EconomyInsufficientBalanceException)
+            catch (EconomyInsufficientBalanceException ex)
             {
                 try { await tx.RollbackAsync(ct).ConfigureAwait(false); } catch { }
+                if (string.Equals(ex.Delta.AssetId, TradableMeritAssetId, StringComparison.Ordinal))
+                    throw new GuideOperationException(GuideOperationFailure.InsufficientMerit, "流通功德不足（绑定功德不可用于打赏）。");
                 throw new GuideOperationException(GuideOperationFailure.InsufficientSpiritStones, "灵石余额不足。");
             }
             catch (EconomyIdempotencyConflictException)

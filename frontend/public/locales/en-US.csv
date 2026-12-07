@@ -6581,9 +6581,9 @@ social.invite.listTitle,受邀同道（{count}）,Invited Fellows ({count})
 social.invite.loadFailed,邀请信息加载失败，请稍后重试,Failed to load invite info. Please try again later.
 social.invite.milestoneFoundation,筑基达成,Foundation Reached
 social.invite.milestoneQi,练气达成,Qi Refining Reached
-social.invite.rewardFoundation,受邀者突破筑基期：双方各得 功德·绑定×2000,"Invitee reaches Foundation: both receive Bound Merit ×2,000"
-social.invite.rewardQi,受邀者突破练气期：双方各得 功德·绑定×1000,"Invitee reaches Qi Refining: both receive Bound Merit ×1,000"
-social.invite.rewardSignup,受邀注册：受邀者得 功德·绑定×1000 + 灵石×10000，邀请者得 功德·绑定×1000,"Signup via invite: invitee receives Bound Merit ×1,000 + Spirit Stone ×10,000; inviter receives Bound Merit ×1,000"
+social.invite.rewardFoundation,受邀者突破筑基期：双方各得 {{item:item.gongde-bound|功德·绑定|2000}},Invitee reaches Foundation: both receive {{item:item.gongde-bound|Bound Merit|2000}}
+social.invite.rewardQi,受邀者突破练气期：双方各得 {{item:item.gongde-bound|功德·绑定|1000}},Invitee reaches Qi Refining: both receive {{item:item.gongde-bound|Bound Merit|1000}}
+social.invite.rewardSignup,受邀注册：受邀者得 {{item:item.gongde-bound|功德·绑定|1000}} + {{item:currency.spirit-stone|灵石|10000}}，邀请者得 {{item:item.gongde-bound|功德·绑定|1000}},Signup via invite: invitee receives {{item:item.gongde-bound|Bound Merit|1000}} + {{item:currency.spirit-stone|Spirit Stone|10000}}; inviter receives {{item:item.gongde-bound|Bound Merit|1000}}
 social.invite.rulesTitle,邀友奖励,Invite Rewards
 social.invite.title,道友相邀,Invite Fellows
 social.lobby.desc,按目标筛选公开队伍与匹配中的散人，道行门槛将实时裁决。,Filter public parties and solo seekers by goal; Dao Attainment thresholds are checked live.
@@ -6675,7 +6675,7 @@ social.zongmen.hallBonusDesc,大殿每升一级，宗门人数上限增加5人,E
 social.zongmen.hallBuildingName,宗门大殿,Sect Hall
 social.zongmen.hallCapacityDetail,当前上限：{capacity} 人（基础 20 人 + 大殿加成 {bonus} 人）,Current Cap: {capacity} (Base 20 + Hall Bonus {bonus})
 social.zongmen.hallLevel,大殿 {level} 级,Hall Lv.{level}
-social.zongmen.hallUpgradeCost,"百炼铁 × 10,000 · 赤铜精 × 10,000（后续每级 ×1.1）","Refined Iron ×10,000 · Crimson Copper Essence ×10,000 (×1.1 per level)"
+social.zongmen.hallUpgradeCost,后续每级消耗 ×1.1,Cost scales ×1.1 per level
 social.zongmen.hallUpgradeReq,大殿升级所需,Hall Upgrade Cost
 social.zongmen.invitations,入宗邀请,Sect Invites
 social.zongmen.invite,邀请入宗,Invite to Sect
@@ -6684,6 +6684,7 @@ social.zongmen.kickConfirm,确认将「{name}」移出宗门？,"Expel ""{name}"
 social.zongmen.leave,退出宗门,Leave Sect
 social.zongmen.leaveConfirm,确认退出宗门？你将无法进入驻地。,Leave the Sect? You will lose access to the Sect Grounds.
 social.zongmen.letterSubmitted,拜帖待批,Pending
+social.zongmen.loadFailed,宗门信息加载失败，请稍后重试,Failed to load Sect details. Please try again later.
 social.zongmen.location,驻地挂靠：{name},Anchored at: {name}
 social.zongmen.memberCount,成员 {count} / {max},Members {count} / {max}
 social.zongmen.memberStats,同门弟子 {count} 人（{online} 人在线）· 上限 {max} 人,{count} Disciples ({online} online) · Cap {max}

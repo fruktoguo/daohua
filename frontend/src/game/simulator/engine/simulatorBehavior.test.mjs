@@ -1306,6 +1306,29 @@ test('追忆副本模拟：团灭满状态重开统计通关率、全灭立判�
   assert.equal(timeoutStep.outcome, CombatOutcome.EnemyWon)
   assert.equal(timeoutEnc.timedOut, true)
   assert.ok(Math.abs(timeoutEnc.elapsedSeconds - 600) <= 1e-6)
+
+  // 4. 超时终局必须补传 events 触发血气化盾残盾转治疗事件
+  const shieldTank = {
+    ...createCombatantStats(1_000_000, 1, 500, 2.0, 1_000_000, 0, CombatDamageKind.Physical),
+    traits: ['trait.xueqihuadun'],
+  }
+  const shieldTimeoutEnc = CombatEncounterState.create(
+    'dungeon-wave-timeout-shield',
+    3n,
+    { stats: shieldTank, skills: [] },
+    [{ stats: immortalTank, skills: [] }],
+  )
+  shieldTimeoutEnc.maxBattleSeconds = 10
+  shieldTimeoutEnc.player.hitpoints = 500_000
+  shieldTimeoutEnc.player.shield = 120_000
+  decideInitialActions(shieldTimeoutEnc)
+  const shieldTimeoutStep = advanceCombatTo(shieldTimeoutEnc, 20)
+  assert.equal(shieldTimeoutStep.outcome, CombatOutcome.EnemyWon)
+  assert.equal(shieldTimeoutEnc.timedOut, true)
+  assert.ok(
+    shieldTimeoutStep.events.some((ev) => ev.abilityId === 'trait.xueqihuadun' && ev.healing > 0),
+    '单波超时收尾时血气化盾残盾回血必须产出 CombatEvent',
+  )
 })
 
 test('符箓与阵法技艺每级独立 +1% 伤害增幅在 TS 模拟器与服务端 1:1 一致（抗性穿甲前生效且不放大维持代价）', async () => {

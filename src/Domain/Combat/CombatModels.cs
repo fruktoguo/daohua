@@ -1051,9 +1051,22 @@ public sealed class CombatEncounterState
             sink.AliveCountsChanged(this);
             return;
         }
-        if (Player.EntityId != -1)
+        if (HasAnyAttachedEntity)
             throw new InvalidOperationException("已挂接战斗缺少存活人数反应派发器。");
         TraitListeners.AliveCountsChanged();
+    }
+
+    /// <summary>整场遭遇是否存在任意已绑定 ECS 实体的参战单位（用于阻止局部解绑场景静默回退至无实体路径）。</summary>
+    public bool HasAnyAttachedEntity
+    {
+        get
+        {
+            for (var i = 0; i < PlayerAllies.Count; i++)
+                if (PlayerAllies[i].EntityId != -1) return true;
+            for (var i = 0; i < Enemies.Count; i++)
+                if (Enemies[i].EntityId != -1) return true;
+            return false;
+        }
     }
     /// <summary>同波全体敌方单位（含已阵亡者，按下标稳定排序）。</summary>
     public IReadOnlyList<CombatantState> Enemies { get; }

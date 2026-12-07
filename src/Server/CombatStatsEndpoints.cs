@@ -1,9 +1,12 @@
 using System.Security.Claims;
 using Domain.Combat;
+using Domain.Common;
 using Domain.GameData;
+using Domain.Persistence;
 using Domain.Player;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Server.Clean;
 
@@ -26,7 +29,8 @@ public static class CombatStatsEndpoints
             HttpContext context,
             IPlayerRuntime runtime,
             GameDataCatalog gameData,
-            CancellationToken ct) =>
+            CancellationToken ct,
+            [FromServices] IPlayerStateRepository? sections = null) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             if (!Guid.TryParse(user.FindFirstValue("player_id"), out var current) || current != playerId)
@@ -42,7 +46,36 @@ public static class CombatStatsEndpoints
             if (unitIndex < 0)
                 return Results.BadRequest(new { code = "INVALID_INDEX", message = "index 不能为负数。" });
 
-            var snapshot = runtime.TryGetLoaded(playerId) ?? await runtime.LoadAsync(playerId, ct);
+            var snapshot = runtime.TryGetLoaded(playerId);
+            if (snapshot is null)
+            {
+                if (sections is not null)
+                {
+                    var bundle = await sections.LoadAsync(playerId, ct);
+                    if (bundle is null) return Results.NotFound();
+                    var decodedState = bundle.Head.StateVersion > 0 || bundle.Sections.Count > 0
+                        ? SectionCodec.DecodeAggregate(bundle)
+                        : PlayerAggregate.Create(
+                            new PlayerId(playerId),
+                            new AccountId(bundle.Identity.AccountId),
+                            bundle.Identity.DisplayName,
+                            bundle.Identity.CreatedAt,
+                            gameData.Fingerprint).ExportState();
+                    snapshot = new PlayerRuntimeSnapshot(
+                        playerId,
+                        bundle.Identity.AccountId.ToString("D"),
+                        bundle.Identity.DisplayName,
+                        bundle.Head.StateVersion,
+                        decodedState.LastSimulatedAt,
+                        decodedState,
+                        decodedState.Actions.Count,
+                        []);
+                }
+                else
+                {
+                    snapshot = await runtime.LoadAsync(playerId, ct);
+                }
+            }
             var payload = BuildPayload(snapshot, gameData, normalizedSide, unitIndex);
             return payload is null
                 ? Results.NotFound(new { code = "COMBAT_UNIT_NOT_FOUND", message = "目标战斗单位当前不在场。" })

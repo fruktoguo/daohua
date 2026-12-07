@@ -43,6 +43,10 @@ public sealed class PostgresRetentionRepository(
         StickerTombstones,
         ExpiredLoadoutInspectGrants,
         ExpiredGuideDailyQuotas,
+        ExpiredForumGeneralDailyQuotas,
+        ExpiredForumGeneralWeeklyQuotas,
+        ExpiredForumQuestionRewardPairs,
+        DeletedForumComments,
         DeletedGuidePosts,
         FinishedDouDiZhuGames,
         TerminalNpcOffers,
@@ -181,7 +185,7 @@ public sealed class PostgresRetentionRepository(
                 FROM economy.transactions t
                 WHERE t.created_at <= $1
                   AND NOT (
-                      t.transaction_type IN ('market', 'shop.buy', 'player.unlock_avatar', 'monthly_card.activate', 'mail.claim', 'participation.assets', 'building.contribute', 'doudizhu.escrow', 'doudizhu.settlement', 'guide.reward', 'privacy.inspect', 'system-grant')
+                      t.transaction_type IN ('market', 'shop.buy', 'player.unlock_avatar', 'monthly_card.activate', 'mail.claim', 'participation.assets', 'building.contribute', 'doudizhu.escrow', 'doudizhu.settlement', 'guide.reward', 'forum.question_reward', 'forum.merit_tip', 'privacy.inspect', 'system-grant')
                       OR t.transaction_type LIKE 'market.%'
                       OR t.transaction_type LIKE 'invitation.%'
                       OR t.transaction_type LIKE 'zongmen.%'
@@ -199,7 +203,7 @@ public sealed class PostgresRetentionRepository(
                 FROM economy.transactions t
                 WHERE t.created_at < $1
                   AND (
-                      t.transaction_type IN ('market', 'shop.buy', 'player.unlock_avatar', 'monthly_card.activate', 'mail.claim', 'participation.assets', 'building.contribute', 'doudizhu.escrow', 'doudizhu.settlement', 'guide.reward', 'privacy.inspect', 'system-grant')
+                      t.transaction_type IN ('market', 'shop.buy', 'player.unlock_avatar', 'monthly_card.activate', 'mail.claim', 'participation.assets', 'building.contribute', 'doudizhu.escrow', 'doudizhu.settlement', 'guide.reward', 'forum.question_reward', 'forum.merit_tip', 'privacy.inspect', 'system-grant')
                       OR t.transaction_type LIKE 'market.%'
                       OR t.transaction_type LIKE 'invitation.%'
                       OR t.transaction_type LIKE 'zongmen.%'
@@ -328,6 +332,50 @@ public sealed class PostgresRetentionRepository(
                 WHERE q.player_id = doomed.player_id AND q.post_date = doomed.post_date
                 """),
 
+            new(CleanupStepKind.ExpiredForumGeneralDailyQuotas, deadBefore, normalBatch, """
+                SELECT player_id, post_date
+                FROM social.forum_general_daily_quotas
+                WHERE updated_at < $1
+                ORDER BY updated_at
+                LIMIT $2
+                """, """
+                DELETE FROM social.forum_general_daily_quotas q
+                USING ({0}) doomed
+                WHERE q.player_id = doomed.player_id AND q.post_date = doomed.post_date
+                """),
+
+            new(CleanupStepKind.ExpiredForumGeneralWeeklyQuotas, now - TimeSpan.FromDays(21), normalBatch, """
+                SELECT player_id, week_start_date
+                FROM social.forum_general_weekly_quotas
+                WHERE updated_at < $1
+                ORDER BY updated_at
+                LIMIT $2
+                """, """
+                DELETE FROM social.forum_general_weekly_quotas q
+                USING ({0}) doomed
+                WHERE q.player_id = doomed.player_id AND q.week_start_date = doomed.week_start_date
+                """),
+
+            new(CleanupStepKind.ExpiredForumQuestionRewardPairs, deadBefore, normalBatch, """
+                SELECT asker_id, responder_id, reward_date
+                FROM social.forum_question_reward_pairs
+                WHERE created_at < $1
+                ORDER BY created_at
+                LIMIT $2
+                """, """
+                DELETE FROM social.forum_question_reward_pairs p
+                USING ({0}) doomed
+                WHERE p.asker_id = doomed.asker_id AND p.responder_id = doomed.responder_id AND p.reward_date = doomed.reward_date
+                """),
+
+            new(CleanupStepKind.DeletedForumComments, ledgerBefore, normalBatch, """
+                SELECT comment_id
+                FROM social.forum_comments
+                WHERE deleted_at IS NOT NULL AND deleted_at < $1
+                ORDER BY deleted_at
+                LIMIT $2
+                """, "DELETE FROM social.forum_comments c USING ({0}) doomed WHERE c.comment_id = doomed.comment_id"),
+
             new(CleanupStepKind.DeletedGuidePosts, ledgerBefore, normalBatch, """
                 SELECT post_id
                 FROM social.guide_posts
@@ -455,6 +503,10 @@ public sealed class PostgresRetentionRepository(
             totals[(int)CleanupStepKind.StickerTombstones],
             totals[(int)CleanupStepKind.ExpiredLoadoutInspectGrants]
                 + totals[(int)CleanupStepKind.ExpiredGuideDailyQuotas]
+                + totals[(int)CleanupStepKind.ExpiredForumGeneralDailyQuotas]
+                + totals[(int)CleanupStepKind.ExpiredForumGeneralWeeklyQuotas]
+                + totals[(int)CleanupStepKind.ExpiredForumQuestionRewardPairs]
+                + totals[(int)CleanupStepKind.DeletedForumComments]
                 + totals[(int)CleanupStepKind.DeletedGuidePosts]
                 + totals[(int)CleanupStepKind.FinishedDouDiZhuGames]
                 + totals[(int)CleanupStepKind.TerminalNpcOffers]

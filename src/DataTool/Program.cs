@@ -643,6 +643,7 @@ static void ValidateReferences(string directory)
     }
 
     ValidateMarketSettings(directory);
+    ValidateDuelSettings(directory);
 }
 
 static double ComputeManualFragmentPrice(int level, int tier)
@@ -740,6 +741,69 @@ static void ValidateMarketSettings(string directory)
         Require(settleSec is >= 1 and <= 60, $"{rel} bailout.settleDelaySeconds 必须在 1..60 内。");
         Require((int)Number(bailout, "scanIntervalSeconds", 60) >= 5, $"{rel} bailout.scanIntervalSeconds 必须 >= 5。");
     }
+}
+
+static void ValidateDuelSettings(string directory)
+{
+    var duelPath = Path.Combine(directory, "duel.json");
+    if (!File.Exists(duelPath)) return;
+    var rel = Rel(directory, duelPath);
+    using var doc = JsonDocument.Parse(File.ReadAllBytes(duelPath));
+    var root = doc.RootElement;
+    Require(root.ValueKind == JsonValueKind.Object, $"{rel} 根节点必须为 JSON 对象。");
+    var allowedKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "id",
+        "encounterChancePerBattle",
+        "powerBandRatio",
+        "defeatCooldownSeconds",
+        "stagedSettleSeconds",
+        "stagedBucketSeconds",
+        "dropChanceBonusPercent",
+        "maxDuelSeconds",
+        "maxBattleReports"
+    };
+    var numKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "encounterChancePerBattle",
+        "powerBandRatio",
+        "defeatCooldownSeconds",
+        "stagedSettleSeconds",
+        "stagedBucketSeconds",
+        "dropChanceBonusPercent",
+        "maxDuelSeconds"
+    };
+    foreach (var prop in root.EnumerateObject())
+    {
+        Require(allowedKeys.Contains(prop.Name), $"{rel} 存在未知顶层键：{prop.Name}。");
+        if (prop.Name == "id")
+        {
+            Require(prop.Value.ValueKind == JsonValueKind.String && prop.Value.GetString() == "duel.settings",
+                $"{rel} 顶层 id 必须为 duel.settings。");
+        }
+        else if (prop.Name == "maxBattleReports")
+        {
+            Require(prop.Value.ValueKind == JsonValueKind.Number && prop.Value.TryGetInt32(out var reports) && reports is >= 1 and <= 100,
+                $"{rel} maxBattleReports 必须为 1..100 的整数。");
+        }
+        else if (numKeys.Contains(prop.Name))
+        {
+            Require(prop.Value.ValueKind == JsonValueKind.Number && prop.Value.TryGetDouble(out var d) && double.IsFinite(d),
+                $"{rel} {prop.Name} 必须为有限数值。");
+        }
+    }
+    Require(Text(root, "id") == "duel.settings", $"{rel} 顶层 id 必须为 duel.settings。");
+    var chance = Number(root, "encounterChancePerBattle", 0.005);
+    Require(double.IsFinite(chance) && chance is >= 0 and <= 1, $"{rel} encounterChancePerBattle 必须在 [0, 1] 内。");
+    var band = Number(root, "powerBandRatio", 0.3);
+    Require(double.IsFinite(band) && band is >= 0 and <= 10, $"{rel} powerBandRatio 必须在 [0, 10] 内。");
+    Require(Number(root, "defeatCooldownSeconds", 3600) >= 0, $"{rel} defeatCooldownSeconds 必须 >= 0。");
+    Require(Number(root, "stagedSettleSeconds", 1200) >= 0, $"{rel} stagedSettleSeconds 必须 >= 0。");
+    Require(Number(root, "stagedBucketSeconds", 300) > 0, $"{rel} stagedBucketSeconds 必须 > 0。");
+    Require(Number(root, "dropChanceBonusPercent", 20) >= 0, $"{rel} dropChanceBonusPercent 必须 >= 0。");
+    Require(Number(root, "maxDuelSeconds", 300) > 0, $"{rel} maxDuelSeconds 必须 > 0。");
+    var maxReports = (int)Number(root, "maxBattleReports", 10);
+    Require(maxReports is >= 1 and <= 100, $"{rel} maxBattleReports 必须在 1..100 内。");
 }
 
 static HashSet<string> CollectIds(string directory, string subfolder)

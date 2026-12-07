@@ -3,6 +3,7 @@
 
 import { playerAttributesToCombatantStats } from './attributeResolver.ts'
 import { resolveDungeonMonster, type GameDataCatalog } from './catalog.ts'
+import { tryGetCombatSustainedSlot } from './combatActionRules.ts'
 import {
   addRanhunStacks,
   applyCombatDamage,
@@ -364,6 +365,14 @@ export function prepareResourceBoundaryCore(
   }
   const totalSec = Number(computeTargetTicks - nowTicks) / Number(TICKS_PER_SECOND)
   let step = Math.min(totalSec, naturalStep)
+  const inSoloActiveCombat =
+    !waitsForSession &&
+    !player.isParticipationSessionContainer &&
+    !player.state.queuePaused &&
+    player.actions.length > 0 &&
+    player.actions[0].participation === null &&
+    player.actions[0].status !== ActionQueueStatus.Blocked &&
+    player.actions[0].expedition?.phase === CombatExpeditionPhase.Combat
   const slots = player.state.autoUseSlots
   for (let i = 0; i < slots.length; i++) {
     const slot = slots[i]
@@ -372,6 +381,14 @@ export function prepareResourceBoundaryCore(
     if (untilCooldown > 1e-9) {
       naturalStep = Math.min(naturalStep, untilCooldown)
       step = Math.min(step, untilCooldown)
+    }
+    if (
+      inSoloActiveCombat &&
+      slot.remainingDurationSeconds > 1e-9 &&
+      tryGetCombatSustainedSlot(player, catalog, i) !== null
+    ) {
+      naturalStep = Math.min(naturalStep, slot.remainingDurationSeconds)
+      step = Math.min(step, slot.remainingDurationSeconds)
     }
   }
   if (canEquipTalismanInAbilitySlot(player.state.traitIds)) {
@@ -578,6 +595,8 @@ export function syncConsumableResourcesToBattle(
   player: SimPlayerRuntime,
   action: SimActionState,
   liveBattle: CombatEncounterState | null,
+  combatMaxHitpoints?: number,
+  combatMaxManapoints?: number,
 ): void {
   if (liveBattle) {
     const caster = liveBattle.player
@@ -588,8 +607,10 @@ export function syncConsumableResourcesToBattle(
   }
   const snap = action.expedition
   if (!snap || snap.phase !== CombatExpeditionPhase.Combat) return
-  const clampedHp = Math.max(0, Math.min(player.state.hitpoints, player.state.maxHitpoints))
-  const clampedMp = Math.max(0, Math.min(player.state.manapoints, player.state.maxManapoints))
+  const effectiveMaxHp = combatMaxHitpoints ?? player.state.maxHitpoints
+  const effectiveMaxMp = combatMaxManapoints ?? player.state.maxManapoints
+  const clampedHp = Math.max(0, Math.min(player.state.hitpoints, effectiveMaxHp))
+  const clampedMp = Math.max(0, Math.min(player.state.manapoints, effectiveMaxMp))
   action.expedition = {
     ...snap,
     playerHitpoints: clampedHp,
@@ -599,7 +620,7 @@ export function syncConsumableResourcesToBattle(
           ...snap.playerState,
           hitpoints: clampedHp,
           manapoints: clampedMp,
-          buffs: syncDerivedBuffStacks(snap.playerState.buffs, player.state.maxHitpoints, clampedHp),
+          buffs: syncDerivedBuffStacks(snap.playerState.buffs, effectiveMaxHp, clampedHp),
         }
       : null,
   }
@@ -752,15 +773,25 @@ function applyStrikeDamageToBattle(
   if (allDead && snap.playerState) {
     const ps = snap.playerState
     const healMult = percentMultiplier(attacker.effectiveStats.effects.healingBonusPoints, PercentCurveMode.Linear)
-    const healed =
+    const capped =
       (ps.shield ?? 0) > 0 && containsTrait(attacker.stats.traits, TraitIds.Xueqihuadun)
-        ? Math.min(player.state.maxHitpoints, ps.hitpoints + (ps.shield ?? 0) * healMult)
+        ? Math.min(attacker.stats.maxHitpoints, ps.hitpoints + (ps.shield ?? 0) * healMult)
         : ps.hitpoints
-    if (healed > player.state.hitpoints) {
-      player.state.hitpoints = healed
+    const shieldHeal = Math.max(0, capped - ps.hitpoints)
+    if (shieldHeal > 0 && player.report) {
+      player.report.combatStats.recordHealingKey('player', player.displayName, false, shieldHeal, TraitIds.Xueqihuadun)
     }
-    nextPlayerHitpoints = healed
-    nextPlayerState = { ...ps, hitpoints: healed, shield: 0 }
+    const clamped = Math.max(0, Math.min(capped, player.state.maxHitpoints))
+    if (clamped > player.state.hitpoints) {
+      player.state.hitpoints = clamped
+    }
+    nextPlayerHitpoints = capped
+    nextPlayerState = {
+      ...ps,
+      hitpoints: capped,
+      shield: 0,
+      buffs: syncDerivedBuffStacks(ps.buffs, attacker.stats.maxHitpoints, capped),
+    }
   }
   action.expedition = {
     ...snap,
@@ -1052,7 +1083,7 @@ export function activateInstantConsumables(
 
       player.state.manapoints = Math.max(0, player.state.manapoints - manaCost)
       player.state.hitpoints = Math.max(0, player.state.hitpoints - hpCost)
-      syncConsumableResourcesToBattle(player, head, liveBattle)
+      syncConsumableResourcesToBattle(player, head, liveBattle, evalCaster?.stats.maxHitpoints, evalCaster?.stats.maxManapoints)
       if (hpCost > 0 && evalCaster) {
         evalCaster.hitpoints = player.state.hitpoints
         evalCaster.manapoints = player.state.manapoints
@@ -1208,7 +1239,7 @@ export function activateInstantConsumables(
         )
       }
     }
-    syncConsumableResourcesToBattle(player, head, liveBattle)
+    syncConsumableResourcesToBattle(player, head, liveBattle, evalCaster?.stats.maxHitpoints, evalCaster?.stats.maxManapoints)
     const shieldGain =
       shieldMaxHpRatio > 0 && evalCaster !== null ? evalCaster.stats.maxHitpoints * shieldMaxHpRatio : 0
     if (shieldGain > 0) {

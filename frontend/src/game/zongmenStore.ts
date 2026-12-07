@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { requestJson } from '../network/apiClient'
+import { requestJson, resolveApiErrorMessage } from '../network/apiClient'
 import { gameClient } from '../network/gameClient'
 import { useGameStore } from './gameStore'
 
@@ -32,7 +32,9 @@ export const useZongmenStore = create<ZongmenStateDto & {
       set({ ...state, error: '' })
       useGameStore.getState().syncZongmenResidence(state.zongmen)
     } catch (error) {
-      if (seq === refreshSeq && playerId === useGameStore.getState().playerId) set({ error: error instanceof Error ? error.message : String(error) })
+      if (seq === refreshSeq && playerId === useGameStore.getState().playerId) {
+        set({ error: resolveApiErrorMessage(error, undefined, 'social.zongmen.loadFailed') })
+      }
     } finally { if (showLoading && seq === refreshSeq) set({ loading: false }) }
   },
   act: (action, payload = {}) => {

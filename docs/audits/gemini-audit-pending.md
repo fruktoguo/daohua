@@ -503,3 +503,39 @@
 - **唯一推荐方案**：
   - 从 `src/Domain/Domain.csproj` 移除未使用的 `YuoCore.Abstractions` 与 `YuoCore.Ecs` 引用以物理锁死纯领域边界，在 `src/Ecs/Ecs.csproj` 增补 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`，并同步更新 `AGENTS.md` §2 依赖图。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 27. `[GA-PEND-027]` 单人 PVE `Phase == Combat` 交战相位同时运行外层 5s 墙钟 `CompleteResourceRegeneration` 与战内 `CombatBuffTickSystem` 自然回复，造成双倍回血回蓝与步长切分分叉
+
+- **首次检出轮次**：2026-12-07 第 21 轮
+- **类别**：单人 PVE 战斗数值语义 / 在线与离线确定性一致裁定
+- **精确位置**：
+  - `src/Ecs/Systems/ActionExecutionRules.Resources.cs:78-115, 290-335`（`PrepareResourceBoundaryCore` / `CompleteResourceRegeneration`）
+  - `src/Ecs/Systems/CombatBuffTickSystem.cs`（战内 5s 周期气血/灵力自然回复）
+  - `frontend/src/game/simulator/engine/resourceBoundaries.ts`
+- **现象与量化影响**：
+  - 单人 PVE 处于 `Expedition.Phase == Combat` 期间，战内 `CombatBuffTickSystem` 已按 5s 战斗时钟结算角色自然回血回蓝；与此同时外层 `ActionExecutionRules.Resources` 仍未在 `Phase == Combat` 时冻结 `RegenCarrySeconds`，继续每 5s 墙钟触发一次 `CompleteResourceRegeneration` 并通过 `SyncLiveEncounterResources` 灌入活跃战斗实例，导致单人 PVE 战内实际自然回复速率达到设计值的 **2 倍**（组队战斗已暂停外层回复，故组队与单人回复口径不一致），且外层回复写入时机随外部切片步长产生微幅边界差异。
+- **需二次确认原因**：
+  - 在 `Phase == Combat` 期间暂停外层 `CompleteResourceRegeneration` 会使单人 PVE 战内自然回血回蓝减半回归单份设计值，直接影响低境界开荒续航平衡与 `frontend/src/game/simulator/__golden__/` 黄金基线预期。
+- **唯一推荐方案**：
+  - 与组队远征保持同一口径：单人远征处于 `Expedition.Phase == Combat` 时暂停外层 `RegenCarrySeconds` 累加与 `CompleteResourceRegeneration`（仅在旅行/搜寻等非交战相位执行外层 5s 自然回复），双端 C# 与 TS 模拟器同步切换并刷新黄金测试基线。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 28. `[GA-PEND-028]` 特殊道具 `item.monthly-card`（「太初月令」）缺失专属 `.webp` 图标资产，触发通用占位图回退
+
+- **首次检出轮次**：2026-12-07 第 21 轮
+- **类别**：前端美术资产完整性
+- **精确位置**：
+  - `config/game-data/items/special.json`（`item.monthly-card`「太初月令」）
+  - `frontend/src/assets/items/`（缺失 `item.monthly-card.webp`）
+  - `art/items/`
+- **现象与量化影响**：
+  - 配表中的正式道具 `item.monthly-card`（「太初月令」）在 `frontend/src/assets/items/` 下尚无对应的 `item.monthly-card.webp` 图标文件，背包、商店、邮件附件与图鉴悬浮卡渲染该物品时会回退为默认占位图标。
+- **需二次确认原因**：
+  - 生成正式美术资产需调用本地 ComfyUI `moss-art` 2D 水墨厚涂道具管线并由用户确认令牌牌面视觉构图。
+- **唯一推荐方案**：
+  - 使用 `moss-art` 技能生成「太初月令」高分辨率透明底 PNG 母模归档至 `art/items/item.monthly-card.png`，并按 `AGENTS.md` §2 规范导出 `48×48 WebP (q90)` 至 `frontend/src/assets/items/item.monthly-card.webp`。
+- **用户裁定批注**：`[待决定]`

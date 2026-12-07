@@ -9,6 +9,7 @@ using Xunit;
 
 namespace Ecs.Tests;
 
+[Collection("ECS telemetry")]
 public sealed class LatestFormationTagTests
 {
     [Theory]

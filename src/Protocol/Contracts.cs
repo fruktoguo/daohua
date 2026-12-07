@@ -82,7 +82,9 @@ public enum WireMessageType : byte
     /// <summary>客户端设置一条传音的本人点赞状态（仅 WebSocket 上行）</summary>
     ChatLikeSet = 31,
     /// <summary>服务端下发传音的点赞状态与版本（仅 WebSocket 下行）</summary>
-    ChatLikeChanged = 32
+    ChatLikeChanged = 32,
+    /// <summary>服务端下发道友论坛未读提问回复红点摘要（仅 WebSocket 下行）</summary>
+    ForumSummary = 33
 }
 
 /// <summary>信封内有效载荷的编码格式</summary>

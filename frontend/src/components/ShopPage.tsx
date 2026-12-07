@@ -4,7 +4,7 @@ import { useGameStore } from '../game/gameStore'
 import { resolveCatalogItemMetadata } from '../game/ids'
 import type { ItemDefinition, ShopOffer, ShopState } from '../game/types'
 import { useT } from '../i18n'
-import { fetchShopState } from '../network/apiClient'
+import { fetchShopState, resolveApiErrorMessage } from '../network/apiClient'
 import { gameClient } from '../network/gameClient'
 import { getSessionGeneration } from '../network/sessionState'
 import { FloatingMenuItem } from './FloatingPopover'
@@ -326,7 +326,7 @@ export function ShopPage(): React.JSX.Element {
       setError(null)
     } catch (loadError) {
       if (controller.signal.aborted || getSessionGeneration() !== sessionGen) return
-      setError(loadError instanceof Error ? loadError.message : String(loadError))
+      setError(resolveApiErrorMessage(loadError, undefined, 'shop.loadFailed'))
     } finally {
       if (!controller.signal.aborted && getSessionGeneration() === sessionGen) setLoading(false)
     }

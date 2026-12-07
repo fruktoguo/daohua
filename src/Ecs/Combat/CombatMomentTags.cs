@@ -54,7 +54,7 @@ internal static class CombatMomentTags
     {
         if (work.Encounter.TriggerSink is not EcsCombatTriggerSink sink)
         {
-            if (work.Encounter.Player.EntityId != -1) throw new InvalidOperationException("已挂接战斗缺少效果派发宿主。");
+            if (work.Encounter.HasAnyAttachedEntity) throw new InvalidOperationException("已挂接战斗缺少效果派发宿主。");
             if (typeof(TTag) == typeof(ICombatXueqihuadunOpening)) CombatTraitReactions.ApplyXueqihuadun(work.Encounter, work.Unit!, 0);
             else if (typeof(TTag) == typeof(ICombatQingmingOpening)) CombatEquipmentReactions.ApplyBattleStart(work.Encounter, work.Unit!);
             else if (typeof(TTag) == typeof(ICombatXuyiRelease)) CombatTraitReactions.ApplyXuyiRelease(work.Hit!, work.Stacks);

@@ -111,8 +111,10 @@ public static class PostgresSchema
     /// settings 分段载荷新增可缺省解码字段 monthlyCardExpiresAtUnixSeconds，存档标签推进至 v57（读者地板保持 v56）。
     /// v81：单次兑换码同批多兑（卡密模式）——economy.redeem_batches 新增 allow_multiple_per_player（仅限 single_use 开启）；存档载荷标签保持 v57 不变。
     /// v82：坊市云游散修托底与传音议价——新增 market.npc_offers、market.npc_bailout_daily_usage、market.npc_virtual_pool 三张旁路表及索引；存档载荷标签保持 v57 不变。
+    /// v83：道友攻略升级为多板块论坛（攻略/提问/Bug/交易）——social.guide_posts 增板块/状态/交易方向/评论计数/未读锚点/采纳与解决字段及索引；
+    /// 新增 social.forum_comments、social.forum_general_daily_quotas、social.forum_general_weekly_quotas、social.forum_question_reward_pairs 四张表；存档载荷标签保持 v57 不变。
     /// </summary>
-    public const int Version = 82;
+    public const int Version = 83;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """
@@ -1049,10 +1051,13 @@ public static class PostgresSchema
         ON social.player_stickers(deleted_at)
         WHERE deleted_at IS NOT NULL;
 
-    -- 道友攻略主表（个人榜 Top 50 修士每日限发 1 篇，正文上限 10,000 字；deleted_at 非空表示软删除，30 天后物理回收）。
+    -- 道友论坛主表（攻略/提问/Bug/交易四板块统一承载；deleted_at 非空表示软删除，30 天后物理回收）。
     CREATE TABLE IF NOT EXISTS social.guide_posts (
         post_id uuid PRIMARY KEY,
         author_id uuid NOT NULL REFERENCES identity.players(player_id),
+        board varchar(16) NOT NULL DEFAULT 'guide' CHECK (board IN ('guide', 'question', 'bug', 'trade')),
+        status varchar(16) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'closed')),
+        trade_side varchar(8) NULL CHECK (trade_side IS NULL OR trade_side IN ('buy', 'sell')),
         title varchar(120) NOT NULL CHECK (char_length(btrim(title)) > 0),
         summary varchar(400) NOT NULL DEFAULT '',
         body text NOT NULL CHECK (char_length(btrim(body)) > 0),
@@ -1061,6 +1066,17 @@ public static class PostgresSchema
         like_count integer NOT NULL DEFAULT 0 CHECK (like_count >= 0),
         tipper_count integer NOT NULL DEFAULT 0 CHECK (tipper_count >= 0),
         total_reward_stones double precision NOT NULL DEFAULT 0 CHECK (total_reward_stones >= 0),
+        comment_count integer NOT NULL DEFAULT 0 CHECK (comment_count >= 0),
+        last_comment_at timestamptz NULL,
+        last_other_comment_at timestamptz NULL,
+        author_last_read_comment_at timestamptz NULL,
+        accepted_comment_id uuid NULL,
+        accepted_responder_id uuid NULL REFERENCES identity.players(player_id),
+        accepted_at timestamptz NULL,
+        system_merit_granted double precision NOT NULL DEFAULT 0 CHECK (system_merit_granted >= 0),
+        total_merit_tipped double precision NOT NULL DEFAULT 0 CHECK (total_merit_tipped >= 0),
+        resolution_note varchar(400) NOT NULL DEFAULT '',
+        resolved_at timestamptz NULL,
         created_at timestamptz NOT NULL,
         updated_at timestamptz NOT NULL,
         deleted_at timestamptz NULL
@@ -1071,12 +1087,74 @@ public static class PostgresSchema
     CREATE INDEX IF NOT EXISTS ix_guide_posts_active_created
         ON social.guide_posts(created_at DESC, post_id DESC)
         WHERE deleted_at IS NULL;
+    CREATE INDEX IF NOT EXISTS ix_guide_posts_board_created
+        ON social.guide_posts(board, created_at DESC, post_id DESC)
+        WHERE deleted_at IS NULL;
+    CREATE INDEX IF NOT EXISTS ix_guide_posts_bug_open
+        ON social.guide_posts(created_at DESC, post_id DESC)
+        WHERE deleted_at IS NULL AND board = 'bug' AND status = 'open';
+    CREATE INDEX IF NOT EXISTS ix_guide_posts_question_unread
+        ON social.guide_posts(author_id, last_other_comment_at DESC)
+        WHERE deleted_at IS NULL AND board = 'question' AND status = 'open' AND last_other_comment_at IS NOT NULL;
     CREATE INDEX IF NOT EXISTS ix_guide_posts_author
         ON social.guide_posts(author_id, created_at DESC)
         WHERE deleted_at IS NULL;
     CREATE INDEX IF NOT EXISTS ix_guide_posts_deleted
         ON social.guide_posts(deleted_at)
         WHERE deleted_at IS NOT NULL;
+
+    -- 论坛四板块通用评论表（单条 1~300 字；deleted_at 非空表示软删除，30 天后物理回收）。
+    CREATE TABLE IF NOT EXISTS social.forum_comments (
+        comment_id uuid PRIMARY KEY,
+        post_id uuid NOT NULL REFERENCES social.guide_posts(post_id) ON DELETE CASCADE,
+        author_id uuid NOT NULL REFERENCES identity.players(player_id),
+        body text NOT NULL CHECK (char_length(btrim(body)) > 0),
+        is_accepted boolean NOT NULL DEFAULT false,
+        merit_tipped_total double precision NOT NULL DEFAULT 0 CHECK (merit_tipped_total >= 0),
+        created_at timestamptz NOT NULL,
+        deleted_at timestamptz NULL
+    ) WITH (fillfactor = 85);
+    CREATE INDEX IF NOT EXISTS ix_forum_comments_post_created
+        ON social.forum_comments(post_id, created_at ASC, comment_id ASC)
+        WHERE deleted_at IS NULL;
+    CREATE INDEX IF NOT EXISTS ix_forum_comments_deleted
+        ON social.forum_comments(deleted_at)
+        WHERE deleted_at IS NOT NULL;
+
+    -- 论坛非攻略板块（提问/Bug/交易）共享每日发帖额度（北京时间 UTC+8 自然日，上限 10 篇，删帖不退）。
+    CREATE TABLE IF NOT EXISTS social.forum_general_daily_quotas (
+        player_id uuid NOT NULL REFERENCES identity.players(player_id),
+        post_date date NOT NULL,
+        post_count integer NOT NULL DEFAULT 0 CHECK (post_count >= 0),
+        updated_at timestamptz NOT NULL,
+        PRIMARY KEY (player_id, post_date)
+    );
+    CREATE INDEX IF NOT EXISTS ix_forum_general_daily_quotas_updated
+        ON social.forum_general_daily_quotas(updated_at);
+
+    -- 论坛非攻略板块（提问/Bug/交易）共享自然周发帖额度（北京时间周一 00:00 清零，上限 30 篇，删帖不退）。
+    CREATE TABLE IF NOT EXISTS social.forum_general_weekly_quotas (
+        player_id uuid NOT NULL REFERENCES identity.players(player_id),
+        week_start_date date NOT NULL,
+        post_count integer NOT NULL DEFAULT 0 CHECK (post_count >= 0),
+        updated_at timestamptz NOT NULL,
+        PRIMARY KEY (player_id, week_start_date)
+    );
+    CREATE INDEX IF NOT EXISTS ix_forum_general_weekly_quotas_updated
+        ON social.forum_general_weekly_quotas(updated_at);
+
+    -- 提问采纳系统功德奖励「两人每日冷却」记录（同一天内 A 提问 B 回答至多触发 1 次系统 10 绑定功德奖励）。
+    CREATE TABLE IF NOT EXISTS social.forum_question_reward_pairs (
+        asker_id uuid NOT NULL REFERENCES identity.players(player_id),
+        responder_id uuid NOT NULL REFERENCES identity.players(player_id),
+        reward_date date NOT NULL,
+        post_id uuid NOT NULL REFERENCES social.guide_posts(post_id) ON DELETE CASCADE,
+        granted_merit double precision NOT NULL CHECK (granted_merit > 0),
+        created_at timestamptz NOT NULL,
+        PRIMARY KEY (asker_id, responder_id, reward_date)
+    );
+    CREATE INDEX IF NOT EXISTS ix_forum_question_reward_pairs_created
+        ON social.forum_question_reward_pairs(created_at);
 
     -- 道友攻略每日发帖额度记录（按北京时间 UTC+8 自然日计，删帖不退还当日额度）。
     CREATE TABLE IF NOT EXISTS social.guide_daily_quotas (

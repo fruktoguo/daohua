@@ -19,7 +19,9 @@ public enum PlayerActionQueueMutationKind : byte
     /// <summary>单轮结算完成后的循环/离队裁决。</summary>
     FinishRound,
     /// <summary>一键清空整个队列。</summary>
-    Clear
+    Clear,
+    /// <summary>修改指定行动实例的开始地点锚点。</summary>
+    SetAnchor
 }
 
 /// <summary>轮完成后的队列裁决；无限重复属于 Continue，不进入离队分支。</summary>
@@ -45,6 +47,7 @@ public enum PlayerActionRoundDisposition : byte
 /// <param name="EndedAtUnixSeconds">归档结束时刻（Unix 秒）；负数表示按变更类型推导。</param>
 /// <param name="Direction">Move 方向，仅允许 -1/1。</param>
 /// <param name="Loopable">FinishRound 是否允许走循环裁决；false 时次数归零即离队。</param>
+/// <param name="AnchorNodeId">SetAnchor 目标节点标识。</param>
 public readonly record struct PlayerActionQueueMutation(
     PlayerActionQueueMutationKind Kind,
     Guid InstanceId = default,
@@ -56,7 +59,8 @@ public readonly record struct PlayerActionQueueMutation(
     bool IncrementVersion = true,
     double EndedAtUnixSeconds = -1,
     int Direction = 0,
-    bool Loopable = true);
+    bool Loopable = true,
+    string? AnchorNodeId = null);
 
 /// <summary>队列变更管线的同步结果；不携带借用的运行时引用，可安全跨阶段返回。</summary>
 /// <param name="Changed">本次变更是否实际改动了队列。</param>
@@ -250,6 +254,10 @@ public static class PlayerActionQueueRules
                 if (mutation.Direction is not (-1 or 1))
                     throw new DomainException(DomainErrorCode.InvalidArgument, "行动移动方向必须为 -1 或 1。");
                 break;
+            case PlayerActionQueueMutationKind.SetAnchor:
+                if (string.IsNullOrWhiteSpace(mutation.AnchorNodeId) || mutation.AnchorNodeId.Trim().Length > 128)
+                    throw new DomainException(DomainErrorCode.InvalidArgument, "行动开始地点无效。");
+                break;
             case PlayerActionQueueMutationKind.Clear:
                 work.Changed = actions.Count > 0;
                 if (!work.Changed) return;
@@ -279,7 +287,16 @@ public static class PlayerActionQueueRules
             case PlayerActionQueueMutationKind.Rotate:
                 work.Changed = actions.Count > 1;
                 work.ActivateHead = work.Changed;
+                if (work.Changed && work.Index == 0
+                    && actions[0].Expedition is not null && work.Player.Resources.Hitpoints <= 0)
+                    work.RecoverHitpoints = true;
                 break;
+            case PlayerActionQueueMutationKind.SetAnchor:
+            {
+                var targetAnchor = mutation.AnchorNodeId!.Trim();
+                work.Changed = !string.Equals(work.Action.Intent.AnchorNodeId, targetAnchor, StringComparison.Ordinal);
+                break;
+            }
             case PlayerActionQueueMutationKind.FinishRound:
                 // 负数重复始终保留，只有正数减到 0 才进入循环或离队裁决。
                 if (work.Action.RemainingRepeats != 0) return;
@@ -290,6 +307,9 @@ public static class PlayerActionQueueRules
                     work.ActivateHead = actions.Count > 1;
                     // 延续既有轮转版本时机：单项循环不额外提交版本。
                     work.IncrementVersion = actions.Count > 1;
+                    if (actions.Count > 1 && work.Index == 0
+                        && actions[0].Expedition is not null && work.Player.Resources.Hitpoints <= 0)
+                        work.RecoverHitpoints = true;
                 }
                 else
                 {
@@ -417,6 +437,15 @@ public static class PlayerActionQueueRules
                 expeditionEnded = actions.Any(action => action.Expedition is not null);
                 actions.Clear();
                 break;
+            case PlayerActionQueueMutationKind.SetAnchor:
+            {
+                var action = work.Action!;
+                action.Intent = action.Intent with { AnchorNodeId = work.Mutation.AnchorNodeId!.Trim() };
+                // 若队首正处于受阻停泊态，复位为 Pending 使下一次推进立即按新地点重跑准入。
+                if (work.Index == 0 && action.Status == ActionQueueStatus.Blocked)
+                    action.Status = ActionQueueStatus.Pending;
+                break;
+            }
         }
         if (expeditionEnded && work.Player.Combat.Buffs is { IsEmpty: false })
         {

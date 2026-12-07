@@ -98,8 +98,11 @@ internal static class CombatTraitReactions
         CombatEncounterState? encounter)
     {
         var stacksAfter = CombatBuffTags.Burn(encounter, attacker, target, at, stacks);
-        encounter?.ActionRecorder?.RecordBuff(attacker, target, CombatTraitRules.RanhunBuffId, stacksAfter,
-            DuelRecordActionKind.Trait, at, CombatTraitRules.RanhunTraitId);
+        if (stacksAfter > 0)
+        {
+            encounter?.ActionRecorder?.RecordBuff(attacker, target, CombatTraitRules.RanhunBuffId, stacksAfter,
+                DuelRecordActionKind.Trait, at, CombatTraitRules.RanhunTraitId);
+        }
     }
 
     /// <summary>按实际扣血叠层，最后施加者取得同一燃烧状态的伤害归属。</summary>

@@ -81,7 +81,7 @@ import type { ActionDefinition, AutoUseBarType, CombatEquipmentDefinition, Comba
 import { gameClient, GAME_DATA_MISMATCH_EVENT } from './network/gameClient'
 import { installAntiMultiOpen, disposeAntiMultiOpen, useAntiMultiOpenStore, MultiTabBlockedPage } from './private'
 import { useAccountStore } from './network/account'
-import { fetchGameCatalog, fetchMarketNpcOfferSummary } from './network/apiClient'
+import { fetchGameCatalog, fetchMarketNpcOfferSummary, resolveApiErrorMessage } from './network/apiClient'
 import { useUiStore, type TabId, type CraftingMode, type AlchemySubTab, type ForgingSubTab, type EnhancementSubTab, type SocialSubTab } from './uiStore'
 import { MOBILE_NAV_GROUPS, TAB_ICON, mobileNavGroupById, mobileNavGroupIdOf } from './mobileNav'
 import { useLogUnreadStore } from './logging/logUnreadStore'
@@ -3762,11 +3762,13 @@ export default function App(): React.JSX.Element {
       })
       .catch(error => {
         if (!controller.signal.aborted) {
-          setCatalogError(error instanceof Error ? error.message : getT()('app.messages.catalogLoadFailed'))
+          const fallbackMsg = getT()('app.messages.catalogLoadFailed')
+          const resolvedMsg = resolveApiErrorMessage(error, undefined, 'app.messages.catalogLoadFailed')
+          setCatalogError(resolvedMsg)
           useGameStore.getState().setNotice(
-            error instanceof Error
-              ? getT()('app.messages.catalogLoadFailedDetail', { message: error.message })
-              : getT()('app.messages.catalogLoadFailed')
+            resolvedMsg === fallbackMsg
+              ? fallbackMsg
+              : getT()('app.messages.catalogLoadFailedDetail', { message: resolvedMsg })
           )
         }
       })

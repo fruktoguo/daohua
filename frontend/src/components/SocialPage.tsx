@@ -1,5 +1,6 @@
 import { ZongmenPage } from './ZongmenPage'
 import { GuidePage } from './GuidePage'
+import { RichTemplateText } from './EntityReference'
 import { DouDiZhuTable } from './doudizhu/DouDiZhuTable'
 import { DOUDIZHU_TIERS, getDouDiZhuTierMeta } from './doudizhu/doudizhuRules'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
@@ -1508,16 +1509,18 @@ const InviteView = memo(function InviteView(): React.JSX.Element | null {
 
   useEffect(() => {
     mountedRef.current = true
+    const sessionGen = getSessionGeneration()
     const controller = new AbortController()
+    setOverview(null)
     setLoadFailed(false)
     requestJson<InvitationOverviewDto>('/api/v1/invitation', { signal: controller.signal })
       .then(dto => {
-        if (!mountedRef.current || controller.signal.aborted) return
+        if (!mountedRef.current || controller.signal.aborted || sessionGen !== getSessionGeneration()) return
         setOverview(dto)
         setLoadFailed(false)
       })
       .catch(() => {
-        if (!mountedRef.current || controller.signal.aborted) return
+        if (!mountedRef.current || controller.signal.aborted || sessionGen !== getSessionGeneration()) return
         setLoadFailed(true)
       })
     return () => {
@@ -1572,9 +1575,9 @@ const InviteView = memo(function InviteView(): React.JSX.Element | null {
 
       <div className="party-card">
         <h3>{t('social.invite.rulesTitle')}</h3>
-        <p className="party-card-desc">{t('social.invite.rewardSignup')}</p>
-        <p className="party-card-desc">{t('social.invite.rewardQi')}</p>
-        <p className="party-card-desc">{t('social.invite.rewardFoundation')}</p>
+        <p className="party-card-desc"><RichTemplateText template={t('social.invite.rewardSignup')} /></p>
+        <p className="party-card-desc"><RichTemplateText template={t('social.invite.rewardQi')} /></p>
+        <p className="party-card-desc"><RichTemplateText template={t('social.invite.rewardFoundation')} /></p>
       </div>
 
       <div className="party-card">

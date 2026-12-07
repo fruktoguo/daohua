@@ -13,6 +13,7 @@ using YuoCore.Runtime;
 
 namespace Ecs.Tests;
 
+[Collection("ECS telemetry")]
 public sealed class DuelTagRuntimeTests
 {
     // 同一夹具由迁移前正式 A（7dbd937f / 7ea0939）独立直接 Resolve 两次；整份剧本而非累计数值作基线。
