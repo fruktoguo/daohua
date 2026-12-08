@@ -2,6 +2,7 @@ import { memo, useEffect, useId, useState } from 'react'
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
+import { meetsEquipmentRequirement, resolveEquipmentTechnique } from '../game/equipmentRequirement'
 import { findEquipmentInCatalog, parseEnhancementVariant } from '../game/ids'
 import { sendLoadoutReplace } from '../game/loadoutCommands'
 import { useMarketStore } from '../game/marketStore'
@@ -306,8 +307,11 @@ export const InventoryItemCell = memo(function InventoryItemCell({
     const realmLevel = stats?.realmLevel ?? 1
     const reqLevel = equipmentDef.level ?? 1
     const isAlreadyEquipped = (combat.equipment ?? []).some(entry => entry.itemId === item.itemId)
-    if (!isAlreadyEquipped && realmLevel < reqLevel) {
-      setNotice(t('app.inventoryPanel.equipmentRealmTooLow', { level: reqLevel }))
+    if (!isAlreadyEquipped && !meetsEquipmentRequirement(equipmentDef, realmLevel, combat.techniqueExperiences)) {
+      setNotice(t(
+        resolveEquipmentTechnique(equipmentDef) ? 'app.inventoryPanel.equipmentToolTooLow' : 'app.inventoryPanel.equipmentRealmTooLow',
+        { level: reqLevel },
+      ))
       return
     }
     const nextEquipment = (combat.equipment ?? []).filter(entry => {

@@ -1,5 +1,6 @@
 import { memo, type ReactNode, useCallback } from 'react'
 import { calculateRealmInfo, ENHANCE_MAX_LEVEL, getTraitLevelScale } from '../game/combatConstants'
+import { meetsEquipmentRequirement } from '../game/equipmentRequirement'
 import { describeAbility, formatAbilityCategory, formatInteger, formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { isExternalLocaleActive, localeParens, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
@@ -199,6 +200,7 @@ function ItemTooltipCardContent({
 
   const isEquipment = eqDef !== undefined || itemId.startsWith('equipment.')
   const playerRealmLevel = useGameStore((state) => state.stats?.realmLevel) ?? 1
+  const playerTechniqueExperiences = useGameStore((state) => state.combat?.techniqueExperiences)
 
   const stats: { label: string; value: ReactNode; tone?: FloatingTone }[] = [
     { label: t('market.tooltip.category'), value: resolveItemCategoryLabel(metadata.category, t), tone: 'muted' },
@@ -206,7 +208,10 @@ function ItemTooltipCardContent({
   if (isEquipment) {
     const requiredLevel = eqDef?.level ?? metadata.level ?? 1
     const realmInfo = calculateRealmInfo(0, requiredLevel)
-    const isMet = playerRealmLevel >= requiredLevel
+    // 技艺工具：境界或对应技艺等级任一达标即视为满足穿戴要求
+    const isMet = eqDef
+      ? meetsEquipmentRequirement(eqDef, playerRealmLevel, playerTechniqueExperiences)
+      : playerRealmLevel >= requiredLevel
     stats.push({
       label: t('app.equipmentPanel.requiredRealm'),
       value: `${realmInfo.fullDisplayName} (Lv. ${formatNumber(requiredLevel)})`,

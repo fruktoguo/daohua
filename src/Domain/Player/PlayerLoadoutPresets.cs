@@ -174,7 +174,8 @@ public static class PlayerLoadoutPresets
             var key = EnhancementRules.KeyFor(new ItemId(wanted.ItemId), (int)wanted.EnhancementLevel);
             if (SlotFor(data, wanted.ItemId) == slot && balance(key)
                     - EnhancementRules.CountEnhanceLocked(player.Actions, wanted.ItemId, (int)wanted.EnhancementLevel) >= 1
-                && (alreadyWorn || player.Progression.RealmLevel >= CraftingRecipeRules.ResolveEquipmentRequiredLevel(wanted.ItemId, data.RawEquipments)))
+                && (alreadyWorn || CraftingRecipeRules.MeetsEquipmentRequirement(wanted.ItemId, player.Progression.RealmLevel,
+                    player.Loadout.TechniqueExperiences, data, out _)))
             {
                 equipment.Add(wanted);
                 continue;

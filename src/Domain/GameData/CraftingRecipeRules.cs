@@ -129,6 +129,51 @@ public static class CraftingRecipeRules
         return 1;
     }
 
+    /// <summary>
+    /// 解析装备穿戴所绑定的技艺标识：仅技艺工具（槽位 <c>tool-&lt;技艺&gt;</c>）返回对应技艺，
+    /// 槽位后缀非已知技艺时回退读取 <c>techniqueBonus.technique</c>；非工具装备返回 null。
+    /// </summary>
+    public static string? ResolveEquipmentTechnique(string id, IReadOnlyDictionary<string, JsonElement>? rawEquipments)
+    {
+        if (string.IsNullOrWhiteSpace(id) || rawEquipments is null
+            || !rawEquipments.TryGetValue(id, out var element)
+            || !element.TryGetProperty("slot", out var slotElement)
+            || slotElement.ValueKind != JsonValueKind.String)
+            return null;
+        var slot = slotElement.GetString();
+        if (!TechniqueCatalog.IsToolSlot(slot)) return null;
+        var suffix = slot![TechniqueCatalog.ToolSlotPrefix.Length..];
+        if (TechniqueCatalog.IsKnown(suffix)) return suffix;
+        if (element.TryGetProperty("techniqueBonus", out var bonus)
+            && bonus.ValueKind == JsonValueKind.Object
+            && bonus.TryGetProperty("technique", out var technique)
+            && technique.ValueKind == JsonValueKind.String
+            && TechniqueCatalog.IsKnown(technique.GetString()))
+            return technique.GetString();
+        return null;
+    }
+
+    /// <summary>
+    /// 判定玩家是否满足装备穿戴等级要求。
+    /// 普通装备仅看境界等级；技艺工具（槽位 <c>tool-&lt;技艺&gt;</c>）境界等级与对应技艺等级任一达到装备 <c>level</c> 即可穿戴。
+    /// </summary>
+    /// <param name="id">装备 ID。</param>
+    /// <param name="realmLevel">玩家当前境界等级。</param>
+    /// <param name="techniqueExperiences">玩家技艺累计经验表（可为空，按技艺 0 级计）。</param>
+    /// <param name="catalog">游戏配表。</param>
+    /// <param name="requiredLevel">输出装备要求等级。</param>
+    public static bool MeetsEquipmentRequirement(string id, int realmLevel,
+        IReadOnlyDictionary<string, double>? techniqueExperiences, GameDataCatalog catalog, out int requiredLevel)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        requiredLevel = ResolveEquipmentRequiredLevel(id, catalog.RawEquipments);
+        if (realmLevel >= requiredLevel) return true;
+        var technique = ResolveEquipmentTechnique(id, catalog.RawEquipments);
+        if (technique is null || techniqueExperiences is null
+            || !techniqueExperiences.TryGetValue(technique, out var exp)) return false;
+        return TechniqueCatalog.LevelFor(exp, catalog.RealmProgression) >= requiredLevel;
+    }
+
     /// <summary>单个物品/装备 ID 的代表等级（直读显式 level，装备先于物品，缺省按 1 级）。</summary>
     public static int ResolveItemLevel(string id,
         IReadOnlyDictionary<string, JsonElement>? rawItems,

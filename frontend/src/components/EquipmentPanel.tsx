@@ -3,6 +3,7 @@ import { resolvePlayerActorId, useAvatarStore } from '../game/avatarStore'
 import { resolveAssetName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
 import { sendLoadoutReplace } from '../game/loadoutCommands'
+import { meetsEquipmentRequirement, resolveEquipmentTechnique } from '../game/equipmentRequirement'
 import { collectOccupiedEquipmentCounts, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { useT } from '../i18n'
 import { buildItemChatMarkup } from '../game/chatMarkup'
@@ -347,8 +348,12 @@ export const EquipmentPanel = memo(function EquipmentPanel({ locked }: { locked:
       const selectedEqDef = findEquipmentInCatalog(equipmentCatalog, selectedItemId)
       const requiredLevel = selectedEqDef?.level ?? 1
       const isAlreadyEquipped = equippedList.some(eq => eq.itemId === selectedItemId)
-      if (!isAlreadyEquipped && (realmLevel ?? 1) < requiredLevel) {
-        useGameStore.getState().setNotice(t('app.inventoryPanel.equipmentRealmTooLow', { level: requiredLevel }))
+      if (!isAlreadyEquipped
+        && !meetsEquipmentRequirement(selectedEqDef, realmLevel ?? 1, useGameStore.getState().combat?.techniqueExperiences)) {
+        useGameStore.getState().setNotice(t(
+          resolveEquipmentTechnique(selectedEqDef) ? 'app.inventoryPanel.equipmentToolTooLow' : 'app.inventoryPanel.equipmentRealmTooLow',
+          { level: requiredLevel },
+        ))
         return
       }
       nextEquipped.push({

@@ -58,9 +58,13 @@ public static class LoadoutCommand
             var lockedInEnhance = EnhancementRules.CountEnhanceLocked(player.Actions, id, (int)enhancement);
             if (heldQuantity - lockedInEnhance < 1)
                 throw new DomainException(DomainErrorCode.InvalidArgument, "该装备正处于强化锁定中，无法穿戴。");
-            var requiredLevel = CraftingRecipeRules.ResolveEquipmentRequiredLevel(id, catalog.RawEquipments);
-            if (!currentlyEquipped.Contains(id) && playerRealmLevel < requiredLevel)
-                throw new DomainException(DomainErrorCode.InvalidArgument, $"境界不足，无法穿戴该装备（需境界 Lv.{requiredLevel}）。");
+            // 技艺工具：境界等级与对应技艺等级任一达标即可穿戴；其余装备仅看境界。
+            if (!currentlyEquipped.Contains(id)
+                && !CraftingRecipeRules.MeetsEquipmentRequirement(id, playerRealmLevel, player.Loadout.TechniqueExperiences, catalog, out var requiredLevel))
+                throw new DomainException(DomainErrorCode.InvalidArgument,
+                    CraftingRecipeRules.ResolveEquipmentTechnique(id, catalog.RawEquipments) is null
+                        ? $"境界不足，无法穿戴该装备（需境界 Lv.{requiredLevel}）。"
+                        : $"境界与技艺等级均不足，无法穿戴该工具（境界或对应技艺需达到 Lv.{requiredLevel}）。");
             var slot = definition.GetProperty("slot").GetString()!;
             // 双手武器独占武器与副手两个槽位，与任一单手槽共存即冲突。
             if (!slots.Add(slot) || (slots.Contains("two-hand") && (slots.Contains("weapon") || slots.Contains("off-hand"))))
