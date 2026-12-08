@@ -1,6 +1,10 @@
 import { memo, type ReactNode, useCallback } from 'react'
 import { calculateRealmInfo, ENHANCE_MAX_LEVEL, getTraitLevelScale } from '../game/combatConstants'
-import { meetsEquipmentRequirement } from '../game/equipmentRequirement'
+import {
+  meetsEquipmentRequirement,
+  resolveEquipmentRequiredLevel,
+  resolveEquipmentTechnique,
+} from '../game/equipmentRequirement'
 import { describeAbility, formatAbilityCategory, formatInteger, formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { isExternalLocaleActive, localeParens, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
@@ -14,6 +18,16 @@ import { type FloatingAsideCard, FloatingInfoCard, FloatingPopover, type Floatin
 import { PillBonusLabel, type PillTone } from './PillLabel'
 import { UnitNumber } from './UnitNumber'
 import { ValueText } from './ValueText'
+
+const TOOL_TECHNIQUE_LABEL_KEYS: Readonly<Record<string, string>> = {
+  gathering: 'app.equipmentPanel.toolGathering',
+  mining: 'app.equipmentPanel.toolMining',
+  alchemy: 'app.equipmentPanel.toolAlchemy',
+  forging: 'app.equipmentPanel.toolForging',
+  talisman: 'app.equipmentPanel.toolTalisman',
+  formation: 'app.equipmentPanel.toolFormation',
+  enhancement: 'app.equipmentPanel.toolEnhancement',
+}
 import { RootAspectRadarChart } from './RootAspectRadarChart'
 import { StatGlyph, resolveStatGlyph } from './StatGlyph'
 import { createAbilityBuffAsideCards, createInternalAbilityBonusAsideCard, createInternalRootExpAsideCard } from './EffectTooltip'
@@ -200,21 +214,40 @@ function ItemTooltipCardContent({
 
   const isEquipment = eqDef !== undefined || itemId.startsWith('equipment.')
   const playerRealmLevel = useGameStore((state) => state.stats?.realmLevel) ?? 1
-  const playerTechniqueExperiences = useGameStore((state) => state.combat?.techniqueExperiences)
+  const toolTechnique = eqDef ? resolveEquipmentTechnique(eqDef) : undefined
+  const toolTechniqueExp = useGameStore((state) =>
+    toolTechnique ? (state.combat?.techniqueExperiences?.[toolTechnique] ?? 0) : 0
+  )
 
   const stats: { label: string; value: ReactNode; tone?: FloatingTone }[] = [
     { label: t('market.tooltip.category'), value: resolveItemCategoryLabel(metadata.category, t), tone: 'muted' },
   ]
   if (isEquipment) {
-    const requiredLevel = eqDef?.level ?? metadata.level ?? 1
+    const requiredLevel = eqDef
+      ? resolveEquipmentRequiredLevel(eqDef)
+      : (metadata.level && metadata.level > 0 ? metadata.level : 1)
     const realmInfo = calculateRealmInfo(0, requiredLevel)
     // 技艺工具：境界或对应技艺等级任一达标即视为满足穿戴要求
     const isMet = eqDef
-      ? meetsEquipmentRequirement(eqDef, playerRealmLevel, playerTechniqueExperiences)
+      ? meetsEquipmentRequirement(
+          eqDef,
+          playerRealmLevel,
+          toolTechnique ? { [toolTechnique]: toolTechniqueExp } : undefined,
+        )
       : playerRealmLevel >= requiredLevel
+    const toolTechniqueKey = toolTechnique ? TOOL_TECHNIQUE_LABEL_KEYS[toolTechnique] : undefined
+    const toolTechniqueName = toolTechniqueKey
+      ? t(toolTechniqueKey)
+      : null
     stats.push({
-      label: t('app.equipmentPanel.requiredRealm'),
-      value: `${realmInfo.fullDisplayName} (Lv. ${formatNumber(requiredLevel)})`,
+      label: toolTechniqueName ? t('app.equipmentPanel.requiredTool') : t('app.equipmentPanel.requiredRealm'),
+      value: toolTechniqueName
+        ? t('app.equipmentPanel.requiredRealmOrTechnique', {
+            realm: realmInfo.fullDisplayName,
+            level: formatNumber(requiredLevel),
+            technique: toolTechniqueName,
+          })
+        : `${realmInfo.fullDisplayName} (Lv. ${formatNumber(requiredLevel)})`,
       tone: isMet ? 'gold' : 'danger',
     })
   } else if (metadata.level !== undefined) {

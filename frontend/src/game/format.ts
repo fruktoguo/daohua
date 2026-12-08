@@ -420,7 +420,7 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
       : t('game.abilityDesc.effectDamage', { target, expr: damageExpr, damageKind }))
   } else if (shieldMaxHpRatio > 0) {
     clauses.push(t('game.abilityDesc.effectShieldMaxHp', { ratio: abilityRatioPercent(shieldMaxHpRatio) }))
-    if (buffSpecs.length > 0) {
+    if (buffSpecs.length > 0 && !ability.devourBuffId) {
       clauses.push(buffApplicationClause())
     }
   } else if (hasRanhunAttach) {
@@ -440,11 +440,13 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
       const ratio = t('game.abilityDesc.threatRatioClause', { n: abilityRatioPercent(threatPoints / 100) })
       clause = clause ? `${clause}${localeComma()}${ratio}` : ratio
     }
-    if (buffSpecs.length > 0) {
+    if (buffSpecs.length > 0 && !ability.devourBuffId) {
       const apply = buffApplicationClause()
       clause = clause ? `${clause}${localeComma()}${apply}` : apply
     }
     clauses.push(clause || t('game.abilityDesc.effectThreat'))
+  } else if (ability.devourBuffId) {
+    // 吞噬转化技能无前置无条件施加，统一由下方 devourClause 呈现吞噬与层数覆盖语义。
   } else if (buffSpecs.length > 0) {
     clauses.push(buffApplicationClause())
   } else {
@@ -485,11 +487,16 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
   }
   if (ability.devourBuffId) {
     const devourGrowth = formatNumber(+(((ability.devourStackRatio ?? 1) * levelGrowth) * 100).toFixed(1))
-    clauses.push(t('game.abilityDesc.devourClause', {
+    let devourText = t('game.abilityDesc.devourClause', {
       buff: `[[${resolveTriggerBuffName(ability.devourBuffId)}]]`,
       ratio: `[[${devourGrowth}%]]`,
       self: buffSpecs.length > 0 ? buffLabel(buffSpecs[0], 0, 1) : t('game.abilityTarget.self'),
-    }))
+    })
+    const devourDuration = buffSpecs[0]?.durationSeconds ?? 0
+    if (devourDuration > 0) {
+      devourText = `${devourText}${localeComma()}${t('game.abilityDesc.buffDuration', { n: formatNumber(devourDuration) })}`
+    }
+    clauses.push(devourText)
   }
   if (ability.yixingMorphName) {
     const morphKey = `game.ability.${ability.abilityId}.morphName`

@@ -48,8 +48,11 @@ internal static class CombatTraitReactions
                 CombatDamageSettlement.StrikeStats(attacker, stacks, CombatDamageKind.Physical, strikeElement),
                 target);
             var settled = CombatDamageSettlement.Apply(context.Encounter, attacker, target, damage, accumulateXuyi: false);
-            if (wave is not null) wave.AddThreatDelta(attacker, settled.Damage);
-            else attacker.Threat += settled.Damage;
+            if (attacker.Side != target.Side)
+            {
+                if (wave is not null) wave.AddThreatDelta(attacker, settled.Damage);
+                else attacker.Threat += settled.Damage;
+            }
             context.Encounter.StatsBook?.RecordHit(attacker, target, primary ? CombatDamageKind.True : CombatDamageKind.Physical,
                 settled.Damage, primary ? 0 : Math.Max(0, stacks - settled.Damage), CombatTraitRules.XuyiTraitId);
             context.Encounter.ActionRecorder?.RecordDamage(attacker, target, DuelRecordEffectKind.TraitBurst,

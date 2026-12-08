@@ -82,6 +82,14 @@ public interface IPlayerStateRepository
     {
         await EnqueueSectionsAsync(sections, cancellationToken);
     }
+    /// <summary>同步直写脏 section、提交头与读模型投影（并落库幂等回执），供强制彻底离线等要求返回即对 player_projection 生效的路径使用。</summary>
+    async ValueTask SaveSectionsAsync(
+        IReadOnlyCollection<SectionWrite> sections,
+        IReadOnlyCollection<CommandReceipt> receipts,
+        CancellationToken cancellationToken = default)
+    {
+        await EnqueueSectionsAsync(sections, receipts, cancellationToken);
+    }
     /// <summary>租约认领一批到期收件箱行并落库；行级冲突与坏载荷不回滚整批。</summary>
     ValueTask<FlushBatchResult> FlushPendingAsync(int maxRows, TimeSpan lease, CancellationToken cancellationToken = default);
 }

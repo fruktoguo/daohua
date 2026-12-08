@@ -165,12 +165,15 @@ export function createInternalAbilityBonusAsideCard(
  */
 export function extractSingleBuffSpecBonusItems(
   buff: AbilityBuffSpec,
-  level = 1
+  level = 1,
+  forcePerStack = false,
 ): BonusAsideItem[] {
   // Buff 效果量随功法等级成长（与服务端 CastSkill 同式：每级 +2% 线性成长）。
   // 有层数派生或显式 baseStacks 的 Buff 把成长折入层数，每层效果量保持配置基础值，不再二次放大。
   const levelGrowth = buff.noLevelGrowth ? 1 : 1 + (Math.max(1, level) - 1) * 0.02
   const isStacked = Boolean(
+    forcePerStack ||
+    buff.stackPolicy === 'replace' ||
     (buff.resistancePerStack && buff.resistancePerStack > 0) ||
     (buff.missingHitpointsPerStack && buff.missingHitpointsPerStack > 0) ||
     (buff.spellAttackStackPercent && buff.spellAttackStackPercent > 0) ||
@@ -188,7 +191,15 @@ function renderAbilityLineNode(line: string): React.JSX.Element {
   const lower = line.toLowerCase()
   let glyphName: string | null = null
   if (line.includes('冷却') || lower.includes('cooldown') || /\bcd\b/.test(lower)) glyphName = 'cooldown-reduction'
-  else if (line.includes('吟唱') || line.includes('施法') || lower.includes('cast')) glyphName = 'action-speed'
+  else if (
+    line.includes('吟唱') ||
+    line.includes('引导') ||
+    line.includes('施法') ||
+    lower.includes('cast') ||
+    lower.includes('channel')
+  ) {
+    glyphName = 'action-speed'
+  }
   else if (line.includes('气血') || lower.includes('hp')) glyphName = 'hp'
   else if (line.includes('消耗') || line.includes('灵力') || lower.includes('mp') || lower.includes('mana')) glyphName = 'mp'
   else if (line.includes('等级') || lower.includes('level') || lower.includes('lv.')) glyphName = 'realm'
@@ -214,7 +225,7 @@ export function extractAbilityBuffBonusItems(
 ): BonusAsideItem[] {
   const buffSpecs = ability.buffs && ability.buffs.length > 0 ? ability.buffs : ability.buff ? [ability.buff] : []
   if (buffSpecs.length === 0) return []
-  return extractSingleBuffSpecBonusItems(buffSpecs[0], level)
+  return extractSingleBuffSpecBonusItems(buffSpecs[0], level, Boolean(ability.devourBuffId))
 }
 
 /**
@@ -292,8 +303,9 @@ export function createAbilityBuffAsideCards(
     return true
   })
   const t = getT()
+  const devourPerStack = Boolean(ability.devourBuffId)
   const cards: FloatingAsideCard[] = buffSpecs.map((spec, index) => {
-    const items = extractSingleBuffSpecBonusItems(spec, level)
+    const items = extractSingleBuffSpecBonusItems(spec, level, devourPerStack)
     const buffName = spec.buffId
       ? resolveLocalizedEntityName(t, 'buff', spec.buffId, spec.name)
       : (spec.name || (buffSpecs.length === 1
@@ -340,7 +352,12 @@ export function createAbilityBuffAsideCards(
       )
     }
   }
-  if ((ability.ranhunBaseStacks ?? 0) > 0 || (ability.ranhunSpellAttackRatio ?? 0) > 0) {
+  if (
+    !seenBuffIds.has('buff.ranhun') &&
+    ((ability.ranhunBaseStacks ?? 0) > 0 ||
+      (ability.ranhunSpellAttackRatio ?? 0) > 0 ||
+      ability.devourBuffId === 'buff.ranhun')
+  ) {
     const ranhunName = t('combat.trigger.buff.ranhun')
     const ranhunItems = extractBuffBonusItems({
       buffId: 'buff.ranhun',

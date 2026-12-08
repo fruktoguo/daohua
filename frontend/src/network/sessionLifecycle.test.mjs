@@ -19,7 +19,12 @@ const stores = ['game', 'social', 'mail', 'checkin', 'avatar', 'market'].map(nam
 const { outputFiles: [bundle] } = await build({
   stdin: {
     resolveDir: fileURLToPath(new URL('.', import.meta.url)),
-    contents: [...Object.entries(modules).map(([file, names]) => `export { ${names.join(', ')} } from './${file}'`), ...stores].join('\n'),
+    contents: [
+      ...Object.entries(modules).map(([file, names]) => `export { ${names.join(', ')} } from './${file}'`),
+      ...stores,
+      `export { useUiStore } from '../uiStore'`,
+      `export { ANTI_MULTI_CLOSE_NOTICE_KEYS } from '../private/stub'`,
+    ].join('\n'),
   },
   bundle: true,
   platform: 'node',
@@ -37,6 +42,7 @@ const compiled = { exports: {} }
 new Function('require', 'module', 'exports', bundle.text)(createRequire(import.meta.url), compiled, compiled.exports)
 const {
   useAccountStore, useGameStore, shallowEqualTriggerMap, useSocialStore, useMailStore, useCheckinStore, useAvatarStore, useMarketStore,
+  useUiStore, ANTI_MULTI_CLOSE_NOTICE_KEYS,
   fetchGameCatalog, getCatalogFingerprint, gameClient, WireMessageType: Wire, UnknownWireMessageTypeError, createRequestId, encodeJsonEnvelope, decodeEnvelope,
   setSessionAccount, getSessionAccount, getSessionGeneration, SNAPSHOT_SCHEMA_VERSION, decodePlayerSnapshotDto,
   formatDisplayVersion, _resetVersionStateForTest,
@@ -755,4 +761,47 @@ test('formatDisplayVersion 剥离构建哈希元数据仅展示主版本号', ()
   assert.equal(formatDisplayVersion('v0.3.28+a8f0e0d6'), 'v0.3.28')
   assert.equal(formatDisplayVersion('v0.3.28'), 'v0.3.28')
   assert.equal(formatDisplayVersion('dev'), 'dev')
+})
+
+test('第 26 轮回归：开源桩 4005~4008 停止重连映射、HTTP/WS 挤线列表去重合并与切号清理', async t => {
+  assert.equal(ANTI_MULTI_CLOSE_NOTICE_KEYS[4005], 'common.net.kickedByOther')
+  assert.equal(ANTI_MULTI_CLOSE_NOTICE_KEYS[4006], 'common.net.deviceQuotaExceeded')
+  assert.equal(ANTI_MULTI_CLOSE_NOTICE_KEYS[4007], 'common.net.deviceCheckFailed')
+  assert.equal(ANTI_MULTI_CLOSE_NOTICE_KEYS[4008], 'common.net.duplicateSession')
+
+  const evictedA = { playerId: 'p-evicted-1', account: 'old_one', displayName: '旧道友甲' }
+  const evictedB = { playerId: 'p-evicted-2', account: 'old_two', displayName: '旧道友乙' }
+  const env = setup(t, async input => {
+    const path = new URL(input).pathname
+    if (path === '/api/v1/auth/login') {
+      return json({ ...authDto('b'), evictedAccounts: [evictedA] })
+    }
+    if (path === '/api/v1/auth/logout') {
+      return new Response(null, { status: 204 })
+    }
+    assert.fail(`未预期请求 ${path}`)
+  })
+
+  const loginRes = await useAccountStore.getState().loginWithAuth('b', 'test-password')
+  assert.equal(loginRes.success, true)
+  assert.deepEqual(useUiStore.getState().evictedDeviceAccounts, [evictedA], 'HTTP 登录返回 evictedAccounts 应立即写入弹窗 Store')
+
+  // HelloAck 配表指纹不匹配触发早退重连前，仍必须按 playerId 去重合并被挤下线账号列表
+  const socket = env.sockets.at(-1)
+  socket.accept()
+  await socket.deliver(Wire.HelloAck, {
+    protocolVersion: 1,
+    serverVersion: 'dev',
+    gameDataFingerprint: 'mismatch-fingerprint-trigger',
+    serverSequence: socket.sequence + 1,
+    evictedAccounts: [evictedA, evictedB],
+  })
+  assert.equal(useUiStore.getState().evictedDeviceAccounts.length, 2)
+  assert.deepEqual(
+    useUiStore.getState().evictedDeviceAccounts.map(x => x.playerId),
+    ['p-evicted-1', 'p-evicted-2'],
+  )
+
+  await useAccountStore.getState().logout()
+  assert.deepEqual(useUiStore.getState().evictedDeviceAccounts, [], '登出/切号必须清空上一账号的挤线提示')
 })

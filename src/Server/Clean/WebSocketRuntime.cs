@@ -906,6 +906,15 @@ public static class WebSocketEndpoint
                         // 后续风险观测/准入/快照构建是服务端耗时，不能让期限在握手途中关通道
                         // （否则 RequestClose 与 QueueJsonAsync 竞态产生 ChannelClosedException 噪音）。
                         handshakeDeadline.Cancel();
+                        // 风控落库与同设备单活踢线前先校验会话令牌：防止已吊销会话在握手时误踢同设备合法在线账号。
+                        var accounts = context.RequestServices.GetService<IAccountRepository>();
+                        if (!string.IsNullOrWhiteSpace(wsSessionToken)
+                            && accounts is not null
+                            && await accounts.ValidateSessionAsync(wsSessionToken, cancellationToken) is null)
+                        {
+                            session.RequestClose(1008, "会话已吊销，请重新登录。");
+                            return;
+                        }
                         // 防多开准入裁决：配额先于顶替，拒绝时通知帧随关闭码一并下发。
                         AccountAbuse.AccountRiskSignals riskSignals;
                         try
@@ -935,42 +944,63 @@ public static class WebSocketEndpoint
                         // 再进入在线准入裁决，确保新号正常接管且旧号立即停止挂机。
                         var singleActive = context.RequestServices.GetService<AccountAbuse.DeviceSingleActiveCoordinator>();
                         IReadOnlyList<EvictedDeviceAccountDto> handshakeEvicted = [];
-                        if (singleActive is not null)
+                        var singleActiveGate = singleActive is not null
+                            ? await singleActive.AcquireDeviceGateAsync(riskSignals, quotaKey, riskPolicy, cancellationToken)
+                            : default;
+                        WebSocketSession? kickedSession;
+                        string? kickNoticeErrorCode;
+                        string? kickNoticeMessage;
+                        int? kickCloseCode;
+                        try
                         {
-                            handshakeEvicted = await singleActive.EnforceAsync(
-                                accountId, session.PlayerId, riskSignals, quotaKey, riskPolicy,
-                                queuePendingNotice: false, cancellationToken);
+                            if (singleActive is not null)
+                            {
+                                handshakeEvicted = await singleActive.EnforceAsync(
+                                    accountId, session.PlayerId, riskSignals, quotaKey, riskPolicy,
+                                    queuePendingNotice: false, cancellationToken,
+                                    gateAlreadyHeld: singleActiveGate.IsAcquired);
+                            }
+                            var admit = admission.Admit(session, quotaKey, hello.ModuleDeclaration, riskPolicy);
+                            if (!admit.Accepted)
+                            {
+                                await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId,
+                                    new ErrorDto(admit.ErrorCode!, admit.Message ?? "连接被拒绝。", envelope.RequestId.ToString("D")), cancellationToken);
+                                session.RequestClose(admit.CloseCode!.Value, admit.Message ?? string.Empty);
+                                return;
+                            }
+                            session.Admitted = true;
+                            singleActive?.TrackDevicePlayer(riskSignals, quotaKey, riskPolicy, session.PlayerId);
+                            kickedSession = admit.KickedSession;
+                            kickNoticeErrorCode = admit.KickNoticeErrorCode;
+                            kickNoticeMessage = admit.KickNoticeMessage;
+                            kickCloseCode = admit.KickCloseCode;
                         }
-                        var pendingEvicted = singleActive?.TakePendingNotices(session.PlayerId) ?? [];
-                        var evictedAccounts = AccountAbuse.DeviceSingleActiveCoordinator.MergeEvicted(pendingEvicted, handshakeEvicted);
-                        var admit = admission.Admit(session, quotaKey, hello.ModuleDeclaration, riskPolicy);
-                        if (!admit.Accepted)
+                        finally
                         {
-                            await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId,
-                                new ErrorDto(admit.ErrorCode!, admit.Message ?? "连接被拒绝。", envelope.RequestId.ToString("D")), cancellationToken);
-                            session.RequestClose(admit.CloseCode!.Value, admit.Message ?? string.Empty);
-                            return;
+                            singleActiveGate.Dispose();
                         }
-                        session.Admitted = true;
                         // 入表后复核一次会话令牌：封堵 HTTP 升级后、Hello 准入登记前并发登出/改密吊销会话的时间窗。
                         if (!string.IsNullOrWhiteSpace(wsSessionToken)
-                            && context.RequestServices.GetService<IAccountRepository>() is { } accounts
+                            && accounts is not null
                             && await accounts.ValidateSessionAsync(wsSessionToken, cancellationToken) is null)
                         {
                             session.RequestClose(1008, "会话已吊销，请重新登录。");
                             return;
                         }
-                        if (admit.KickedSession is { } kicked)
+                        // 准入与会话复核全部通过后再消费一次性挤线通知，防止准入被拒或会话失效吞掉待展示列表。
+                        var pendingEvicted = singleActive?.TakePendingNotices(session.PlayerId) ?? [];
+                        var evictedAccounts = AccountAbuse.DeviceSingleActiveCoordinator.MergeEvicted(pendingEvicted, handshakeEvicted);
+                        if (kickedSession is { } kicked)
                         {
                             // 踢线通知取号-编码-入队在被踢会话锁内完成：与其推送生产者的序号次序保持一致；
                             // 通知错误码/文案/关闭码由准入实现提供（主仓库不持有任何防线常量）。
                             lock (kicked.OutboundSync)
                             {
                                 kicked.TrySend(EncodeJson(WireMessageType.Error, Guid.NewGuid(), kicked.NextOutboundSequence(),
-                                    new ErrorDto(admit.KickNoticeErrorCode ?? "SESSION_REPLACED",
-                                        admit.KickNoticeMessage ?? "当前连接已被其他连接替换。", null)));
+                                    new ErrorDto(kickNoticeErrorCode ?? "SESSION_REPLACED",
+                                        kickNoticeMessage ?? "当前连接已被其他连接替换。", null)));
                             }
-                            kicked.RequestClose(admit.KickCloseCode ?? 1000, "Kicked by a newer session.");
+                            kicked.RequestClose(kickCloseCode ?? 1000, "Kicked by a newer session.");
                             // 等待旧会话完成拆除再加载 Actor：杜绝新旧会话并发驱动同一聚合、
                             // 以及旧会话 finally 误删新加载 Actor 的竞态。
                             try { await kicked.TeardownCompleted.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken); }

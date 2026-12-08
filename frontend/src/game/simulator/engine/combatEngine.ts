@@ -951,7 +951,7 @@ function emitTraitOnHit(
   if (!buff || buff.stacks <= attacker.stats.maxHitpoints) return
   if (wave && !wave.tryConsumeXuyi(attacker)) return
   if (wave) {
-    wave.deferBuffOp(() => attacker.removeBuffsWhere((b) => b.buffId === BuffIds.Xuyi))
+    wave.deferBuffOp(() => attacker.removeBuffsWhere((b) => b.buffId === BuffIds.Xuyi), 'remove')
   } else {
     attacker.removeBuffsWhere((b) => b.buffId === BuffIds.Xuyi)
   }
@@ -967,8 +967,10 @@ function emitTraitOnHit(
           target,
         )
     const settled = applyCombatDamage(context.encounter, attacker, target, rawDamage, false)
-    if (wave) wave.addThreatDelta(attacker, settled.damage)
-    else attacker.threat += settled.damage
+    if (attacker.side !== target.side) {
+      if (wave) wave.addThreatDelta(attacker, settled.damage)
+      else attacker.threat += settled.damage
+    }
     context.encounter.statsBook?.recordHitUnit(
       attacker,
       target,
@@ -1933,7 +1935,7 @@ function consumeJianyiAfterDirectDamage(
   caster.lastDirectDamageAtSeconds = encounter.elapsedSeconds
   if (caster.buffStacks(BuffIds.Jianyi) <= 0) return
   const wave = getActiveWave(encounter)
-  if (wave) wave.deferBuffOp(() => caster.removeBuffsWhere((b) => b.buffId === BuffIds.Jianyi))
+  if (wave) wave.deferBuffOp(() => caster.removeBuffsWhere((b) => b.buffId === BuffIds.Jianyi), 'remove')
   else caster.removeBuffsWhere((b) => b.buffId === BuffIds.Jianyi)
 }
 
@@ -2086,7 +2088,7 @@ function devourBuff(encounter: CombatEncounterState, caster: CombatantState, buf
       const stacks = unit.buffStacks(buffId)
       if (stacks <= 0) continue
       total += stacks
-      if (wave) wave.deferBuffOp(() => unit.removeBuffsWhere((b) => b.buffId === buffId))
+      if (wave) wave.deferBuffOp(() => unit.removeBuffsWhere((b) => b.buffId === buffId), 'remove')
       else unit.removeBuffsWhere((b) => b.buffId === buffId)
     }
   }
@@ -2424,14 +2426,14 @@ function castSkill(
     notifyUnitAttacked(encounter, caster, attackedTargets[i], encounter.elapsedSeconds)
   }
   if (consumeBuffId && consumedBuffStacks > 0) {
-    if (wave) wave.deferBuffOp(() => caster.removeBuffsWhere((b) => b.buffId === consumeBuffId))
+    if (wave) wave.deferBuffOp(() => caster.removeBuffsWhere((b) => b.buffId === consumeBuffId), 'remove')
     else caster.removeBuffsWhere((b) => b.buffId === consumeBuffId)
   }
   if (dealtAnyDirectDamage) {
     consumeJianyiAfterDirectDamage(encounter, caster)
   }
   if (hasYixing) {
-    if (wave) wave.deferBuffOp(() => caster.consumeOneBuffStack(BuffIds.Yixing))
+    if (wave) wave.deferBuffOp(() => caster.consumeOneBuffStack(BuffIds.Yixing), 'remove')
     else caster.consumeOneBuffStack(BuffIds.Yixing)
   }
   if (
@@ -2573,11 +2575,17 @@ function resolvePending(
       events,
     )
     // 引导技能每跳扣 1 层引导状态；仅最后一跳视为「术法完成」。
+    // 对称同刻波次内先基于波初层数判定是否末跳，再延迟至波末扣层，防止同拍受击丢失引导期状态。
     let castCompleted = true
     const channel = abilityChannel(slot.ability)
-    if (channel && unit.buffStacks(channel.buffId) > 0) {
-      unit.consumeOneBuffStack(channel.buffId)
-      castCompleted = unit.buffStacks(channel.buffId) <= 0
+    if (channel) {
+      const remaining = unit.buffStacks(channel.buffId)
+      if (remaining > 0) {
+        castCompleted = remaining <= 1 + 1e-12
+        const wave = getActiveWave(encounter)
+        if (wave) wave.deferBuffOp(() => unit.consumeOneBuffStack(channel.buffId), 'remove')
+        else unit.consumeOneBuffStack(channel.buffId)
+      }
     }
     unit.skillCastCount += 1
     triggerCantianJueyi(encounter, unit, opponents, events)
@@ -3206,6 +3214,31 @@ function interruptAllCasts(encounter: CombatEncounterState): void {
   for (let i = 0; i < encounter.enemies.length; i++) interruptUnitCast(encounter.enemies[i])
 }
 
+function hasPendingCastOrChannel(unit: CombatantState): boolean {
+  if (unit.pendingSkillIndex >= 0) return true
+  if (unit.buffs.length === 0 || unit.skills.length === 0) return false
+  for (let i = 0; i < unit.skills.length; i++) {
+    const channel = abilityChannel(unit.skills[i].ability)
+    if (channel && unit.buffStacks(channel.buffId) > 0) return true
+  }
+  return false
+}
+
+function interruptDeadUnits(encounter: CombatEncounterState): void {
+  const firstSide = encounter.isSymmetric ? encounter.sideA : encounter.playerAllies
+  const secondSide = encounter.isSymmetric ? encounter.sideB : encounter.enemies
+  for (let i = 0; i < firstSide.length; i++) {
+    if (!firstSide[i].isAlive && hasPendingCastOrChannel(firstSide[i])) {
+      interruptUnitCast(firstSide[i])
+    }
+  }
+  for (let i = 0; i < secondSide.length; i++) {
+    if (!secondSide[i].isAlive && hasPendingCastOrChannel(secondSide[i])) {
+      interruptUnitCast(secondSide[i])
+    }
+  }
+}
+
 function anyAliveUnits(units: readonly CombatantState[]): boolean {
   for (let i = 0; i < units.length; i++) {
     if (units[i].isAlive) return true
@@ -3439,6 +3472,7 @@ function advanceCombatBoundary(
         SYMMETRIC_RESOLVE_TARGET_CHANNEL,
       )
       resolvePending(encounter, u, allies, opponents, target, side, events)
+      interruptDeadUnits(encounter)
       if (u.isAlive) {
         decideNextAction(
           encounter,
@@ -3483,8 +3517,11 @@ function advanceCombatBoundary(
         wave.commit(encounter, events)
         encounter.flushAliveCountNotifications()
       }
+      interruptDeadUnits(encounter)
       decideNextActionsSimultaneously(encounter, dueUnits)
       acted = true
+    } else {
+      interruptDeadUnits(encounter)
     }
   } else if (!encounter.isAllAlliesDowned) {
     for (let i = 0; i < encounter.playerAllies.length; i++) {
@@ -3500,13 +3537,17 @@ function advanceCombatBoundary(
           side,
           events,
         )
-        decideNextAction(
-          encounter,
-          ally,
-          encounter.playerAllies,
-          encounter.enemies,
-          selectEnemyTarget(encounter, side, ally.attackCount, 3n),
-        )
+        if (ally.isAlive) {
+          decideNextAction(
+            encounter,
+            ally,
+            encounter.playerAllies,
+            encounter.enemies,
+            selectEnemyTarget(encounter, side, ally.attackCount, 3n),
+          )
+        } else {
+          interruptUnitCast(ally)
+        }
         acted = true
       }
     }
@@ -3530,13 +3571,17 @@ function advanceCombatBoundary(
           side,
           events,
         )
-        decideNextAction(
-          encounter,
-          enemy,
-          encounter.enemies,
-          encounter.playerAllies,
-          selectTarget(encounter.playerAllies, encounter.seed, side, enemy.attackCount, 19n),
-        )
+        if (enemy.isAlive) {
+          decideNextAction(
+            encounter,
+            enemy,
+            encounter.enemies,
+            encounter.playerAllies,
+            selectTarget(encounter.playerAllies, encounter.seed, side, enemy.attackCount, 19n),
+          )
+        } else {
+          interruptUnitCast(enemy)
+        }
         acted = true
       }
     }
@@ -3558,6 +3603,9 @@ function advanceCombatBoundary(
         ;(allyDeaths.list ??= []).push({ memberIndex: i, atSeconds: encounter.elapsedSeconds })
       }
     }
+    interruptDeadUnits(encounter)
+  } else if (encounter.playerRespawnSeconds <= 0) {
+    interruptDeadUnits(encounter)
   }
 
   encounter.sequence += 1

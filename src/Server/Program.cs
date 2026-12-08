@@ -814,8 +814,9 @@ if (processRole == ServerProcessRole.Api)
                 await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(callbackPlayerId, callbackWasLoaded);
         }
 
+        var callbackQuotaKey = signals.DeviceId ?? (AccountRiskRequestContext.IsAndroid(context) ? null : signals.DeviceConfigHash);
         await singleActive.EnforceAsync(
-            result.AccountId!.Value, callbackPlayerId, signals, signals.DeviceId, policy, queuePendingNotice: true, ct);
+            result.AccountId!.Value, callbackPlayerId, signals, callbackQuotaKey, policy, queuePendingNotice: true, ct);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Redirect("/?login_success=taptap");
     }).RequireRateLimiting("auth");

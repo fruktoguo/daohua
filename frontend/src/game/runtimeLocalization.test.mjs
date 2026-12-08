@@ -475,4 +475,18 @@ test('第 25 轮全仓审查回归：WS/命令错误码双语化、斗法记录�
   assert.ok(simModalSrc.includes('previewGenRef.current += 1') && !simModalSrc.includes("message.includes('已取消')"), 'CombatSimulatorModal cancelRun 须推进 previewGenRef 并统一使用 isAbortError')
   assert.ok(itemDisplaySrc.includes('resolveFormationDamageScale'), 'ItemDisplay 阵法公式必须按 formationDamageBonusPoints 缩放')
   assert.ok(stylesCss.includes('.insight-breakthrough-btn:not(:disabled)') && themeSrc.includes(':root[data-theme="light"] .world-share-location-btn'), '破境按钮禁用态禁脉动且浅色主题须覆盖分享/坊市/攻略对比度')
+
+  // 第 26 轮静态与双语契约：工具单技艺标量订阅、预设双轨门槛、挤线弹窗 localeParens/焦点、狱火与雷炎麒麟卡片
+  assert.ok(!itemDisplaySrc.includes('state.combat?.techniqueExperiences)'), 'ItemDisplay 严禁无条件整表订阅 techniqueExperiences')
+  assert.ok(itemDisplaySrc.includes('resolveEquipmentTechnique(eqDef)') && itemDisplaySrc.includes('requiredRealmOrTechnique'), 'ItemDisplay 技艺工具须按单键订阅并展示境界/技艺双轨要求')
+  const presetPanelSrc = fs.readFileSync(path.join(root, 'frontend/src/components/LoadoutPresetPanel.tsx'), 'utf8')
+  assert.ok(presetPanelSrc.includes('meetsEquipmentRequirement(def, realm ?? 1, techniqueExperiences)'), 'LoadoutPresetPanel 必须使用 meetsEquipmentRequirement 过滤候选工具')
+  const evictedModalSrc = fs.readFileSync(path.join(root, 'frontend/src/components/DeviceEvictedModal.tsx'), 'utf8')
+  assert.ok(evictedModalSrc.includes('localeParens(account)') && evictedModalSrc.includes('initialFocusRef={confirmRef}'), 'DeviceEvictedModal 必须使用 localeParens 并绑定 initialFocusRef')
+  const effectTooltipSrc = fs.readFileSync(path.join(root, 'frontend/src/components/EffectTooltip.tsx'), 'utf8')
+  assert.ok(effectTooltipSrc.includes("buff.stackPolicy === 'replace'") && effectTooltipSrc.includes("ability.devourBuffId === 'buff.ranhun'"), 'EffectTooltip 必须识别 replace 叠层并补挂燃烧减益副卡')
+  const entityRefSrc = fs.readFileSync(path.join(root, 'frontend/src/components/EntityReference.tsx'), 'utf8')
+  assert.ok(entityRefSrc.includes('ability.channel?.buffId === buffId'), 'EntityReference.resolveBuffCard 必须支持引导状态来源解析')
+  const monsterDisplaySrc = fs.readFileSync(path.join(root, 'frontend/src/components/MonsterDisplay.tsx'), 'utf8')
+  assert.ok(monsterDisplaySrc.includes('<TraitReference traitId={traitId} />') && monsterDisplaySrc.includes('details.traits.length > 0'), 'MonsterDisplay 必须渲染妖兽特质行并开启二级悬停')
 })

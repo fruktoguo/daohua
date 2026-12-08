@@ -195,6 +195,9 @@ export function resolveAttributesCore(
   const a = catalog.baseAttributes.at(level);
   const flat = new Map<string, number>();
   const ratios = new Map<string, number>();
+  // 五系灵根的基础战斗属性百分比加成归入独立乘区（× (1 + linggenRatio)），
+  // 不与装备/特质百分比加算；水灵根回血/回蓝百分比仍留入 ratios 加算（与后端 PlayerAttributeResolver 严格同构）。
+  const linggenRatios = new Map<string, number>();
   const points = new Map<string, number>();
 
   const P = (key: string) => points.get(key) ?? 0;
@@ -203,6 +206,7 @@ export function resolveAttributesCore(
   };
   const F = (key: string) => flat.get(key) ?? 0;
   const R = (key: string) => ratios.get(key) ?? 0;
+  const LR = (key: string) => linggenRatios.get(key) ?? 0;
 
   // 符箓/阵法技艺等级每级分别提供 +1 点对应伤害增幅（与服务端 PlayerAttributeResolver / TechniqueCatalog 1:1 镜像）。
   const talismanExp = techniqueExperiences?.talisman ?? 0;
@@ -222,17 +226,14 @@ export function resolveAttributesCore(
 
     const fire = linggen.fire;
     if (fire > 0) {
-      ratios.set(
-        'criticalChance',
-        R('criticalChance') + resolveFireCriticalChanceRatio(fire),
-      );
+      linggenRatios.set('criticalChance', resolveFireCriticalChanceRatio(fire));
       addPoint('criticalDamageBonusPoints', resolveFireCriticalDamageBonusPoints(fire));
     }
 
     const water = linggen.water;
     if (water > 0) {
-      ratios.set('maxManapoints', R('maxManapoints') + resolveWaterMaxManapointsRatio(water));
-      ratios.set('parry', R('parry') + resolveWaterParryRatio(water));
+      linggenRatios.set('maxManapoints', resolveWaterMaxManapointsRatio(water));
+      linggenRatios.set('parry', resolveWaterParryRatio(water));
       const waterRegen = resolveWaterRegenRatio(water);
       ratios.set('hitpointRegen', R('hitpointRegen') + waterRegen);
       ratios.set('manapointRegen', R('manapointRegen') + waterRegen);
@@ -241,28 +242,25 @@ export function resolveAttributesCore(
 
     const wood = linggen.wood;
     if (wood > 0) {
-      ratios.set('maxHitpoints', R('maxHitpoints') + resolveWoodMaxHitpointsRatio(wood));
+      linggenRatios.set('maxHitpoints', resolveWoodMaxHitpointsRatio(wood));
       addPoint('healingBonusPoints', resolveWoodHealingBonusPoints(wood));
     }
 
     const metal = linggen.metal;
     if (metal > 0) {
       const metalAtk = resolveMetalAttackRatio(metal);
-      ratios.set('physicalAttack', R('physicalAttack') + metalAtk);
-      ratios.set('spellAttack', R('spellAttack') + metalAtk);
-      ratios.set('break', R('break') + resolveMetalBreakRatio(metal));
-      ratios.set('accuracy', R('accuracy') + resolveMetalAccuracyRatio(metal));
+      linggenRatios.set('physicalAttack', metalAtk);
+      linggenRatios.set('spellAttack', metalAtk);
+      linggenRatios.set('break', resolveMetalBreakRatio(metal));
+      linggenRatios.set('accuracy', resolveMetalAccuracyRatio(metal));
     }
 
     const earth = linggen.earth;
     if (earth > 0) {
       const earthDef = resolveEarthDefenseRatio(earth);
-      ratios.set('physicalArmor', R('physicalArmor') + earthDef);
-      ratios.set('spellResistance', R('spellResistance') + earthDef);
-      ratios.set(
-        'criticalAvoidance',
-        R('criticalAvoidance') + resolveEarthCriticalAvoidanceRatio(earth),
-      );
+      linggenRatios.set('physicalArmor', earthDef);
+      linggenRatios.set('spellResistance', earthDef);
+      linggenRatios.set('criticalAvoidance', resolveEarthCriticalAvoidanceRatio(earth));
       flat.set(
         'fixedDamageReduction',
         F('fixedDamageReduction') + resolveEarthFixedDamageReduction(earth),
@@ -455,6 +453,7 @@ export function resolveAttributesCore(
   const stat = (key: string, value: number): number =>
     ((value + rootFlat(key)) * (1 + rootRatio(key)) + F(key)) *
     softRatio(R(key)) *
+    (1 + LR(key)) *
     softRatio(buffRatios.get(key) ?? 0);
 
   // 角色自身固定回血（基础锚点/六维/装备/内功 passive）同源同倍率，对固定池聚合输出整体乘 M(玩家境界)；

@@ -77,4 +77,90 @@ public sealed class ChannelAndDevourSkillTests
         Assert.Equal(10, qilin.Stats.FireDamageBonusPoints, 6);
         Assert.Equal(CombatElement.Fire, CombatTraitRules.ResolveDamageElement(qilin.Stats.Traits, CombatElement.Wood));
     }
+
+    /// <summary>对称同刻波次内「狱火之王」吞噬波初燃烧与同拍新挂燃烧严格满足两阶段顺序无关性，且引导耗层延迟至波末。</summary>
+    [Fact]
+    public void SymmetricWave_DevourAndConcurrentBurn_IsSeedParityIndependent()
+    {
+        var fireSkill = Catalog.Abilities["ability.huoyan-fengbao"];
+        foreach (var seed in new[] { 20261208L, 20261209L })
+        {
+            var sideA = new CombatantTemplate(
+                Stats with { Traits = [CombatTraitRules.RanhunTraitId] },
+                [new SkillSlot(Catalog.Abilities[Yuhuo], Triggers: [])]);
+            var sideB = new CombatantTemplate(
+                Stats with { Traits = [CombatTraitRules.RanhunTraitId] },
+                [new SkillSlot(fireSkill, Triggers: [])]);
+            // 统一将火焰风暴吟唱改写为与狱火之王相同的 0.5s，使双方在 t=0.5s 进入同一 SimultaneousCombatWave。
+            using var fastFireDoc = System.Text.Json.JsonDocument.Parse("""
+                {"id":"ability.test-fast-fire","name":"瞬焰","category":"spell","element":"fire","castMilliseconds":500,"cooldownMilliseconds":5000,"targetType":"targetEnemy","damageRatio":0.5,"flatDamage":20,"ranhunBaseStacks":12}
+                """);
+            var fastSideB = new CombatantTemplate(
+                Stats,
+                [new SkillSlot(fastFireDoc.RootElement.Clone(), Triggers: [])]);
+            var encounter = CombatEncounterState.CreateSymmetric($"sym-devour-{seed}", seed, [sideA], [fastSideB]);
+            DaoHua.Ecs.Systems.CombatActSystem.DecideInitialActions(encounter);
+            // 波初先在双方身上各挂 15 层既有燃烧（合计 30 层）。
+            CombatBuffState ExistingBurn(string src) => new(CombatTraitRules.RanhunBuffId, 100, 15, "燃烧",
+                ResetOnWave: true, Effects: [new(BuffEffectChannel.FireSpellDamagePerSecond, 1)], SourceUnitId: src);
+            encounter.SideA[0].SetBuff(ExistingBurn(encounter.SideB[0].Id));
+            encounter.SideB[0].SetBuff(ExistingBurn(encounter.SideA[0].Id));
+
+            DeterministicCombatEngine.AdvanceTo(encounter, 0.5);
+
+            // 无论奇偶种子谁先求值：狱火之王只吞波初 30 层燃烧，乙侧同刻新挂的 12 层燃烧必须在第一遍 Remove 后保留在甲身上。
+            Assert.Equal(30, encounter.SideA[0].BuffStacks("buff.yuhuo"));
+            Assert.Equal(0, encounter.SideB[0].BuffStacks(CombatTraitRules.RanhunBuffId));
+            Assert.Equal(12, encounter.SideA[0].BuffStacks(CombatTraitRules.RanhunBuffId));
+        }
+    }
+
+    /// <summary>PvE 引导自毙不续排尸体动作，团灭即败倒地与蓄意友伤零仇恨严格遵循总纲 §7.8.1 / §7.8.4。</summary>
+    [Fact]
+    public void ChannelSelfKill_SkipsCorpseNextAction_AndFriendlyXuyiBurstGeneratesZeroThreat()
+    {
+        // 1. 残血施法者在首跳雷劫劈中自身自毙后：立即清除 buff.leijie 且 PendingSkillIndex 保持 -1，尸体不再续排。
+        var fragileCaster = new CombatantTemplate(
+            Stats with { MaxHitpoints = 100, SpellAttack = 5_000 },
+            [new SkillSlot(Catalog.Abilities[Leijie], Triggers: [])]);
+        var tankEnemy = new CombatantTemplate(Stats with { AttackIntervalSeconds = 10 });
+        var selfKillBattle = DeterministicCombatEngine.Start("leijie-self-kill", 1, fragileCaster, [tankEnemy], playerRespawnSeconds: 0);
+        // 将玩家血量压低到首跳自伤必死（找一个首跳劈自身的种子）。
+        CombatEncounterState? found = null;
+        for (long s = 1; s <= 32; s++)
+        {
+            var candidate = DeterministicCombatEngine.Start("leijie-self-kill", s, fragileCaster, [tankEnemy], playerRespawnSeconds: 0);
+            candidate.Player.Hitpoints = 10;
+            var res = DeterministicCombatEngine.AdvanceTo(candidate, 0.5);
+            if (!candidate.Player.IsAlive && res.Events.Any(e => e.AbilityId == Leijie && e.TargetId == candidate.Player.Id))
+            {
+                found = candidate;
+                break;
+            }
+        }
+        Assert.NotNull(found);
+        Assert.Equal(0, found!.Player.BuffStacks("buff.leijie"));
+        Assert.Equal(-1, found.Player.PendingSkillIndex);
+
+        // 2. 雷劫命中自身触发蓄意爆发时：爆发真伤正常结算，但友伤爆发不累加施法者仇恨。
+        for (long s = 1; s <= 32; s++)
+        {
+            var xuyiCaster = new CombatantTemplate(
+                Stats with { MaxHitpoints = 1_000, SpellAttack = 100, Traits = [CombatTraitRules.XuyiTraitId] },
+                [new SkillSlot(Catalog.Abilities[Leijie], Triggers: [])]);
+            var passiveFoe = new CombatantTemplate(Stats with { AttackPower = 0, AttackIntervalSeconds = 10 });
+            var battle = DeterministicCombatEngine.Start("xuyi-friendly", s, xuyiCaster, [passiveFoe]);
+            battle.Player.SetBuff(new CombatBuffState(CombatTraitRules.XuyiBuffId, 100, 1_500, "蓄意", ResetOnWave: true));
+            var step = DeterministicCombatEngine.AdvanceTo(battle, 0.5);
+            var firstLeijie = step.Events.First(e => e.AbilityId == Leijie);
+            if (firstLeijie.TargetId != battle.Player.Id) continue;
+            var enemySplash = step.Events
+                .Where(e => e.AbilityId == CombatTraitRules.XuyiTraitId && e.TargetId == battle.Enemies[0].Id)
+                .Sum(e => e.Damage);
+            // 仅溅射到敌方的蓄意伤害计入威胁，落在自身的 1500 真伤不计入威胁。
+            Assert.Equal(CombatantState.BaseThreat + enemySplash, battle.Player.Threat, 6);
+            return;
+        }
+        Assert.Fail("未找到首跳命中自身的种子。");
+    }
 }

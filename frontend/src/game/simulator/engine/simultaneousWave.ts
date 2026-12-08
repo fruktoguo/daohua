@@ -108,6 +108,7 @@ export class SimultaneousCombatWave {
   private readonly _shieldConsumed = new Set<CombatantState>()
   private readonly _threatDeltas = new Map<CombatantState, number>()
   private readonly _threatBonusDeltas = new Map<CombatantState, number>()
+  private readonly _buffRemoveOps: Array<() => void> = []
   private readonly _buffOps: Array<() => void> = []
   private readonly _xuyiConsumed = new Set<CombatantState>()
   private readonly _eventsStartIndex: number
@@ -214,9 +215,13 @@ export class SimultaneousCombatWave {
     this._threatBonusDeltas.set(unit, (this._threatBonusDeltas.get(unit) ?? 0) + delta)
   }
 
-  /** 延迟 Buff 变更至波末统一应用。 */
-  deferBuffOp(op: () => void): void {
-    this._buffOps.push(op)
+  /**
+   * 延迟 Buff 变更至波末分两阶段应用：
+   * `remove` 阶段先消费针对波初快照的清除/扣层，`grant` 阶段再落账本波新增叠层，严格消除遍历顺序依赖。
+   */
+  deferBuffOp(op: () => void, phase: 'remove' | 'grant' = 'grant'): void {
+    if (phase === 'remove') this._buffRemoveOps.push(op)
+    else this._buffOps.push(op)
   }
 
   /** 同刻波次内每名单位至多消费一次「蓄意」爆发。 */
@@ -380,6 +385,9 @@ export class SimultaneousCombatWave {
     }
     for (const [unit, delta] of this._threatBonusDeltas.entries()) {
       unit.threatBonusPoints += delta
+    }
+    for (let i = 0; i < this._buffRemoveOps.length; i++) {
+      this._buffRemoveOps[i]()
     }
     for (let i = 0; i < this._buffOps.length; i++) {
       this._buffOps[i]()

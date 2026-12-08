@@ -2957,3 +2957,65 @@ test('第24轮模拟器对称波次同构：满血 hpDrain 真实裁剪幽灵帧
   assert.equal(useAvatarStore.getState().avatarId, 'default')
   assert.equal(useAvatarStore.getState().isUnlocked('gothic-lolita'), false)
 })
+
+test('第 26 轮模拟器灵根独立乘区同构：五系战斗百分比独立相乘、水灵根双回复维持外物乘区加算', async () => {
+  const { hitpointRegenLadderMultiplier, resolveAttributesCore } = await import('./attributeResolver.ts')
+  const { resolveWaterRegenRatio } = await import('./rules.ts')
+  const { buildSimulatorCatalogPayload } = await import('../../../../../scripts/gen-simulator-catalog.mjs')
+  const live = buildGameDataCatalog(buildSimulatorCatalogPayload())
+  const armorId = 'equipment.yulin-armor'
+  const roots = { staminaExp: 0, meridiansExp: 0, attackExp: 0, boneExp: 0, agilityExp: 0, consciousnessExp: 0 }
+  const linggen = { metal: 0, wood: 0, water: 100, fire: 0, earth: 100 }
+
+  const stats = resolveAttributesCore(
+    30,
+    [armorId],
+    [{ itemId: armorId, enhancementLevel: 0 }],
+    [],
+    null,
+    roots,
+    [],
+    live,
+    null,
+    null,
+    null,
+    linggen,
+  )
+
+  // 玉鳞甲：护甲固定 +24、百分比 +52%，土灵根 100 点护甲 +50% 走独立乘区（1.52 × 1.50 = 2.28x，而非旧加算 2.02x）
+  const expectedArmor = (136 + 24) * 1.52 * 1.50
+  const oldAdditiveArmor = (136 + 24) * (1 + 0.52 + 0.50)
+  assert.ok(Math.abs(stats.armor - expectedArmor) < 1e-9)
+  assert.ok(Math.abs(stats.armor - oldAdditiveArmor) > 1.0)
+
+  // 水灵根 100 点双回复百分比仍留在外物 ratios 乘区与装备百分比加算（而非独立相乘）
+  const regenEqId = 'equipment.test-water-regen-ring'
+  const eqRegenFlat = 2
+  const eqRegenRatio = 0.5
+  live.rawEquipments.set(regenEqId, {
+    id: regenEqId,
+    slot: 'accessory',
+    level: 30,
+    flatStats: { hitpointRegen: eqRegenFlat },
+    baseStatRatios: { hitpointRegen: eqRegenRatio },
+  })
+  const waterRegen = resolveWaterRegenRatio(100)
+  const regenStats = resolveAttributesCore(
+    30,
+    [regenEqId],
+    [{ itemId: regenEqId, enhancementLevel: 0 }],
+    [],
+    null,
+    roots,
+    [],
+    live,
+    null,
+    null,
+    null,
+    linggen,
+  )
+  const baseHpRegen = live.baseAttributes.at(30).hpRegen
+  const expectedHpRegen =
+    (baseHpRegen + eqRegenFlat) * (1 + eqRegenRatio + waterRegen) * hitpointRegenLadderMultiplier(30)
+  assert.ok(Math.abs(regenStats.hpRegen - expectedHpRegen) < 1e-9)
+})

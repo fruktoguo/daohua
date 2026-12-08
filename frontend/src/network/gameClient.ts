@@ -927,6 +927,14 @@ export class GameClient {
             throw new Error('服务端 HelloAck 载荷无效。')
           }
           notifyServerVersion(hello.serverVersion)
+          if (Array.isArray(hello.evictedAccounts) && hello.evictedAccounts.length > 0) {
+            const ui = useUiStore.getState()
+            const merged = new Map(ui.evictedDeviceAccounts.map(item => [item.playerId, item]))
+            for (const item of hello.evictedAccounts) {
+              if (item?.playerId) merged.set(item.playerId, item)
+            }
+            ui.setEvictedDeviceAccounts([...merged.values()])
+          }
           if (expectedFingerprint && hello.gameDataFingerprint !== expectedFingerprint) {
             this.catalogRefreshPending = true
             sourceSocket.close(1000, '服务端配表指纹不匹配')
@@ -943,9 +951,6 @@ export class GameClient {
             )
           }
           applyAntiMultiOpenConfig(hello.antiMultiOpen)
-          if (Array.isArray(hello.evictedAccounts) && hello.evictedAccounts.length > 0) {
-            useUiStore.getState().setEvictedDeviceAccounts(hello.evictedAccounts)
-          }
           this.helloAckReceived = true
           if (this.hasConnectionBaseline) useGameStore.getState().setConnection('online')
           this.consecutiveConnectFailures = 0
@@ -1270,6 +1275,7 @@ export const WS_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   SESSION_REPLACED: 'common.net.kickedByOther',
   DUPLICATE_SESSION: 'common.net.duplicateSession',
   DEVICE_QUOTA_EXCEEDED: 'common.net.deviceQuotaExceeded',
+  DEVICE_ACCOUNT_SWITCHED: 'common.net.deviceQuotaExceeded',
   DEVICE_CHECK_FAILED: 'common.net.deviceCheckFailed',
   RISK_SIGNAL_REQUIRED: 'common.net.deviceCheckFailed',
   HEADLESS_BROWSER_BLOCKED: 'common.net.wsError.riskCheckFailed',
@@ -1330,6 +1336,7 @@ export const WS_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
 
 export const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   IN_COMBAT: 'common.net.cmdError.inCombat',
+  DUEL_IN_PROGRESS: 'common.net.cmdError.duelInProgress',
   TELEPORT_ANCHOR_EMPTY: 'common.net.cmdError.teleportAnchorEmpty',
   COOLDOWN_ACTIVE: 'common.net.cmdError.cooldownActive',
   ALREADY_AT_TARGET: 'common.net.cmdError.alreadyAtTarget',

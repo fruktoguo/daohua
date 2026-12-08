@@ -1,8 +1,12 @@
+using Domain.Persistence;
 using DaoHua.Ecs;
 using Domain.Common;
 using Domain.GameData;
 using Domain.Player;
+using Microsoft.Extensions.Logging.Abstractions;
 using Protocol;
+using Server;
+using Server.Clean;
 using Server.Clean.AccountAbuse;
 using Xunit;
 
@@ -116,5 +120,121 @@ public sealed class ForceCompletelyOfflineTests
         Assert.Equal(2, decoded!.EvictedAccounts!.Count);
         Assert.Contains(decoded.EvictedAccounts, item => item.PlayerId == p1 && item.Account == "user_alpha" && item.DisplayName == "清风");
         Assert.Contains(decoded.EvictedAccounts, item => item.PlayerId == p2 && item.Account == "user_beta" && item.DisplayName == "明月");
+    }
+
+    /// <summary>验证适配器 ForceCompletelyOfflineAsync 走 SaveSectionsAsync 同步直写彻底离线投影并立即卸载内存实体。</summary>
+    [Fact]
+    public async Task Adapter_ForceCompletelyOfflineAsync_CallsSaveSectionsSynchronously_AndUnloads()
+    {
+        var gameData = GameDataCatalog.LoadEmbedded();
+        var playerId = Guid.NewGuid();
+        var aggregate = PlayerAggregate.Create(
+            new PlayerId(playerId),
+            new AccountId(Guid.NewGuid()),
+            "落盘道友",
+            BaseTime,
+            gameData.Fingerprint);
+        aggregate.SkipTutorial();
+        var initialState = aggregate.ExportState();
+        var sections = new SyncRecordingSectionRepo(initialState);
+        var assets = new EmptyAssetRepo();
+        var economy = new NoopEconomyStore();
+        var clock = new FixedClock(BaseTime.AddSeconds(20));
+        using var ecs = new EcsGameRuntime(gameData, BaseTime);
+        await using var adapter = new EcsPlayerRuntimeAdapter(
+            ecs, sections, assets, economy, gameData, NullLogger<EcsPlayerRuntimeAdapter>.Instance, clock);
+
+        await adapter.AttachConnectionAsync(playerId);
+        Assert.NotNull(adapter.TryGetLoaded(playerId));
+        Assert.Equal(PresenceState.Online, adapter.TryGetLoaded(playerId)!.State.Presence);
+
+        var forceAt = BaseTime.AddSeconds(45);
+        await adapter.ForceCompletelyOfflineAsync(playerId, forceAt);
+
+        Assert.Null(adapter.TryGetLoaded(playerId));
+        Assert.True(sections.SaveSectionsCount >= 1);
+        var savedState = SectionCodec.DecodeAggregate((await sections.LoadAsync(playerId))!);
+        Assert.Equal(PresenceState.Offline, savedState.Presence);
+        Assert.Equal(PlayerLifecycleRules.ComputeForcedCompletelyOfflineAnchor(forceAt), savedState.OfflineSinceAt);
+    }
+
+    private sealed class FixedClock(DateTimeOffset utcNow) : IPlayerSimulationClock
+    {
+        public DateTimeOffset UtcNow { get; private set; } = utcNow;
+        public bool IsDeterministic => true;
+        public void AdvanceTo(DateTimeOffset target) => UtcNow = target;
+    }
+
+    private sealed class SyncRecordingSectionRepo : IPlayerStateRepository
+    {
+        private PlayerStateBundle _bundle;
+        public int SaveSectionsCount { get; private set; }
+
+        public SyncRecordingSectionRepo(PlayerAggregateState state)
+        {
+            var writes = SectionCodec.EncodeAggregateFull(state, state.LastSimulatedAt);
+            var map = writes.ToDictionary(
+                w => w.SectionKind,
+                w => new StoredSection(w.PlayerId, w.SectionKind, w.StateVersion, w.SchemaVersion, w.Codec, w.Payload.ToArray(), w.RawBytes, w.Checksum, w.UpdatedAt),
+                StringComparer.Ordinal);
+            _bundle = new PlayerStateBundle(
+                new PlayerIdentity(state.PlayerId.Value, state.AccountId.Value, state.DisplayName, state.CreatedAt),
+                new PlayerStateHead(state.PlayerId.Value, state.StateVersion, SectionCodec.CurrentSchemaVersion,
+                    state.LastSimulatedAt, state.GameDataFingerprint, SectionCodec.ComputeHeadChecksum(map.Values), state.LastSimulatedAt),
+                map,
+                []);
+        }
+
+        public ValueTask<PlayerStateBundle?> LoadAsync(Guid playerId, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<PlayerStateBundle?>(_bundle);
+
+        public ValueTask EnqueueSectionsAsync(IReadOnlyCollection<SectionWrite> sections, CancellationToken cancellationToken = default)
+        {
+            Apply(sections);
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask SaveSectionsAsync(
+            IReadOnlyCollection<SectionWrite> sections,
+            IReadOnlyCollection<CommandReceipt> receipts,
+            CancellationToken cancellationToken = default)
+        {
+            SaveSectionsCount++;
+            Apply(sections);
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask<FlushBatchResult> FlushPendingAsync(int maxRows, TimeSpan lease, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(new FlushBatchResult(0, 0, 0, TimeSpan.Zero));
+
+        private void Apply(IReadOnlyCollection<SectionWrite> writes)
+        {
+            if (writes.Count == 0) return;
+            var first = writes.First();
+            var map = _bundle.Sections.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+            foreach (var w in writes)
+                map[w.SectionKind] = new StoredSection(w.PlayerId, w.SectionKind, w.StateVersion, w.SchemaVersion, w.Codec, w.Payload.ToArray(), w.RawBytes, w.Checksum, w.UpdatedAt);
+            _bundle = _bundle with
+            {
+                Head = new PlayerStateHead(first.PlayerId, writes.Max(s => s.StateVersion), first.SchemaVersion,
+                    writes.Max(s => s.LastSimulatedAt ?? first.UpdatedAt), first.GameDataFingerprint,
+                    SectionCodec.ComputeHeadChecksum(map.Values), first.UpdatedAt),
+                Sections = map,
+            };
+        }
+    }
+
+    private sealed class EmptyAssetRepo : IAssetBalanceRepository
+    {
+        public ValueTask<IReadOnlyList<AssetBalanceRecord>> LoadBalancesAsync(Guid playerId, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<IReadOnlyList<AssetBalanceRecord>>([]);
+    }
+
+    private sealed class NoopEconomyStore : IEconomyTransactionStore
+    {
+        public ValueTask<EconomyTransactionResult> CommitAsync(EconomyTransactionRequest request, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(new EconomyTransactionResult(request.TransactionId, request.IdempotencyKey, true, false, BaseTime, request.ResultPayload));
+        public ValueTask<EconomyTransactionResult?> FindCommittedAsync(EconomyTransactionRequest request, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<EconomyTransactionResult?>(null);
     }
 }

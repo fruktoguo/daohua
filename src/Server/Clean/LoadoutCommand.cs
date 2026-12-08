@@ -37,7 +37,9 @@ public static class LoadoutCommand
         var equipment = new List<PlayerEquipmentSlot>();
         var slots = new HashSet<string>(StringComparer.Ordinal);
         // 收集本次替换前已穿戴的装备清单：已有装备即使境界不足也豁免拦截（不强制脱下），仅新穿戴装备严格校验境界等级。
-        var currentlyEquipped = new HashSet<string>(player.Loadout.Equipment.Select(e => e.ItemId), StringComparer.Ordinal);
+        // 必须按 (ItemId, EnhancementLevel) 精确匹配（对齐 PlayerLoadoutPresets），防止借低强已穿戴件免检替换高强同 ID 变体。
+        var currentlyEquipped = new HashSet<(string ItemId, int EnhancementLevel)>(
+            player.Loadout.Equipment.Select(e => (e.ItemId, (int)Math.Floor(e.EnhancementLevel))));
         var playerRealmLevel = player.Progression.RealmLevel;
         foreach (var raw in rawEquipment.EnumerateArray())
         {
@@ -59,7 +61,7 @@ public static class LoadoutCommand
             if (heldQuantity - lockedInEnhance < 1)
                 throw new DomainException(DomainErrorCode.InvalidArgument, "该装备正处于强化锁定中，无法穿戴。");
             // 技艺工具：境界等级与对应技艺等级任一达标即可穿戴；其余装备仅看境界。
-            if (!currentlyEquipped.Contains(id)
+            if (!currentlyEquipped.Contains((id, (int)enhancement))
                 && !CraftingRecipeRules.MeetsEquipmentRequirement(id, playerRealmLevel, player.Loadout.TechniqueExperiences, catalog, out var requiredLevel))
                 throw new DomainException(DomainErrorCode.InvalidArgument,
                     CraftingRecipeRules.ResolveEquipmentTechnique(id, catalog.RawEquipments) is null

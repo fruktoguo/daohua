@@ -49,10 +49,17 @@ internal sealed class SimultaneousCombatWave
     private readonly Dictionary<CombatantState, double> _threatDeltas = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CombatantState, double> _threatBonusDeltas = new(ReferenceEqualityComparer.Instance);
     private readonly List<CombatBuffWrite> _buffWrites = [];
-    private readonly Dictionary<UnitBuffKey, (bool Present, double Stacks)> _previewBuffStacks = new(UnitBuffKeyComparer.Instance);
+    private readonly Dictionary<UnitBuffKey, PreviewBuffEntry> _previewBuffStacks = new(UnitBuffKeyComparer.Instance);
     private readonly HashSet<CombatantState> _xuyiConsumed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<CombatantState> _downedRecorded = new(ReferenceEqualityComparer.Instance);
     private readonly int _eventsStartIndex;
+
+    private sealed class PreviewBuffEntry(bool basePresent, double baseStacks)
+    {
+        public bool BasePresent = basePresent;
+        public double BaseStacks = baseStacks;
+        public List<(double Initial, double Cap, bool KeepMax)>? Grants;
+    }
 
     /// <summary>初始化同刻波次缓冲区，并记录波初事件列表起点下标以便波末回填尾帧资源。</summary>
     public SimultaneousCombatWave(int eventsStartIndex)
@@ -166,31 +173,41 @@ internal sealed class SimultaneousCombatWave
     /// <summary>延迟一项 Buff 变更操作至波末统一应用（防止同刻先结算侧的麻痹/移形/燃魂改变同刻后结算侧判定）。</summary>
     internal void QueueBuffWrite(in CombatBuffWrite write) => _buffWrites.Add(write);
 
-    private (bool Present, double Stacks) ReadPreviewBuff(CombatantState unit, string buffId)
+    private PreviewBuffEntry GetOrCreatePreviewBuff(CombatantState unit, string buffId)
     {
         var key = new UnitBuffKey(unit, buffId);
         if (_previewBuffStacks.TryGetValue(key, out var cached)) return cached;
         var existing = unit.Buffs.FirstOrDefault(buff => buff.BuffId == buffId);
-        var initial = existing is not null ? (true, existing.Stacks) : (false, 0d);
+        var initial = existing is not null ? new PreviewBuffEntry(true, existing.Stacks) : new PreviewBuffEntry(false, 0d);
         _previewBuffStacks[key] = initial;
         return initial;
     }
 
-    /// <summary>同步同刻波次内的 Buff 移除预览态，使后续战报层数与波末顺序提交结果严格一致。</summary>
+    /// <summary>同步同刻波次内的 Buff 移除预览态：仅清零波初基数，不抹掉同波已记的新增叠层，与波末两阶段提交严格一致。</summary>
     public void PreviewRemoveBuff(CombatantState unit, string buffId)
-        => _previewBuffStacks[new UnitBuffKey(unit, buffId)] = (false, 0d);
-
-    /// <summary>同步同刻波次内单层消耗（如「移形」）的预览层数。</summary>
-    public void PreviewConsumeOneBuffStack(CombatantState unit, string buffId)
     {
-        var (present, stacks) = ReadPreviewBuff(unit, buffId);
-        if (!present) return;
-        _previewBuffStacks[new UnitBuffKey(unit, buffId)] = stacks <= 1 + 1e-12
-            ? (false, 0d)
-            : (true, stacks - 1);
+        var entry = GetOrCreatePreviewBuff(unit, buffId);
+        entry.BasePresent = false;
+        entry.BaseStacks = 0d;
     }
 
-    /// <summary>按同刻波次内已排队的增删序列折算本次授予后的预览层数，供斗法战报记录。</summary>
+    /// <summary>同步同刻波次内针对波初基数的单层消耗（如「移形」与引导跳数扣层）预览态。</summary>
+    public void PreviewConsumeOneBuffStack(CombatantState unit, string buffId)
+    {
+        var entry = GetOrCreatePreviewBuff(unit, buffId);
+        if (!entry.BasePresent) return;
+        if (entry.BaseStacks <= 1 + 1e-12)
+        {
+            entry.BasePresent = false;
+            entry.BaseStacks = 0d;
+        }
+        else
+        {
+            entry.BaseStacks -= 1d;
+        }
+    }
+
+    /// <summary>按「波初基数经移除/消耗后 + 本波新增叠层序列」两阶段语义折算本次授予后的预览层数，供战报记录。</summary>
     public double PreviewGrantBuffStacks(
         CombatantState target,
         string buffId,
@@ -198,21 +215,23 @@ internal sealed class SimultaneousCombatWave
         double stackCap,
         bool keepMax)
     {
-        var (present, existingStacks) = ReadPreviewBuff(target, buffId);
-        var next = !present ? initialStacks : keepMax
-            ? Math.Max(existingStacks, initialStacks) : Math.Min(stackCap, existingStacks + initialStacks);
-        _previewBuffStacks[new UnitBuffKey(target, buffId)] = (true, next);
-        return next;
+        var entry = GetOrCreatePreviewBuff(target, buffId);
+        (entry.Grants ??= []).Add((initialStacks, stackCap, keepMax));
+        var present = entry.BasePresent;
+        var stacks = entry.BaseStacks;
+        for (var i = 0; i < entry.Grants.Count; i++)
+        {
+            var grant = entry.Grants[i];
+            stacks = !present ? grant.Initial : grant.KeepMax
+                ? Math.Max(stacks, grant.Initial) : Math.Min(grant.Cap, stacks + grant.Initial);
+            present = true;
+        }
+        return stacks;
     }
 
     /// <summary>累加同刻波次内目标的燃烧预览层数，返回叠加后的累计总层数供战报记录与技能 Buff 口径保持一致。</summary>
     public double AddPreviewRanhunStacks(CombatantState target, double addedStacks)
-    {
-        var (_, existingStacks) = ReadPreviewBuff(target, CombatTraitRules.RanhunBuffId);
-        var next = existingStacks + addedStacks;
-        _previewBuffStacks[new UnitBuffKey(target, CombatTraitRules.RanhunBuffId)] = (true, next);
-        return next;
-    }
+        => PreviewGrantBuffStacks(target, CombatTraitRules.RanhunBuffId, addedStacks, double.PositiveInfinity, keepMax: false);
 
     /// <summary>同一单位在同刻波次内至多消费一次「蓄意」爆发，防止多段连击重复触发。</summary>
     public bool TryConsumeXuyi(CombatantState attacker) => _xuyiConsumed.Add(attacker);
@@ -378,11 +397,21 @@ internal sealed class SimultaneousCombatWave
             unit.Threat = Math.Max(0, unit.Threat + delta);
         foreach (var (unit, delta) in _threatBonusDeltas)
             unit.ThreatBonusPoints += delta;
+        // 第一遍：先执行针对波初快照的既有 Buff 清除与层数消耗（吞噬、蓄意/剑意消耗、移形与引导扣层），
+        // 防止后结算的吞噬/清除误删同波次新挂上的燃烧或增益，严格消除同刻遍历顺序依赖。
         for (var i = 0; i < _buffWrites.Count; i++)
         {
             var write = _buffWrites[i];
-            // 授予类写操作只落给结算后仍存活的目标；对既有 Buff 的清除与层数消耗无存活限制，必须按入队顺序执行。
-            if (!write.Target.IsAlive && write.Kind is CombatBuffWriteKind.AbilityGrant or CombatBuffWriteKind.Burn or CombatBuffWriteKind.Yixing)
+            if (write.Kind is CombatBuffWriteKind.Remove or CombatBuffWriteKind.ConsumeStack)
+                CombatBuffTags.Commit(encounter, in write);
+        }
+        // 第二遍：再执行本波新产生的增益/燃烧/移形/天枢叠层（仅落给结算后仍存活的目标）。
+        for (var i = 0; i < _buffWrites.Count; i++)
+        {
+            var write = _buffWrites[i];
+            if (write.Kind is CombatBuffWriteKind.Remove or CombatBuffWriteKind.ConsumeStack)
+                continue;
+            if (!write.Target.IsAlive && write.Kind is CombatBuffWriteKind.AbilityGrant or CombatBuffWriteKind.Burn or CombatBuffWriteKind.Yixing or CombatBuffWriteKind.Xuanshu)
                 continue;
             var actualStacks = CombatBuffTags.Commit(encounter, in write);
             if (recorder is not null && actualStacks > 0)

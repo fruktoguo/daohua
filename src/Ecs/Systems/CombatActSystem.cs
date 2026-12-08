@@ -117,6 +117,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         var side = SymmetricUnitSide(encounter.Seed, unit.Side, unit.SideIndex);
         var target = SelectTarget(opponents, encounter.Seed, side, unit.AttackCount, SymmetricResolveTargetChannel);
         ResolvePending(encounter, unit, allies, opponents, target, side, ref events);
+        InterruptDeadUnits(encounter);
         if (unit.IsAlive)
         {
             DecideNextAction(encounter, unit, allies, opponents,
@@ -167,7 +168,73 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         }
         wave.Commit(encounter, ref events);
         encounter.FlushAliveCountNotifications();
+        InterruptDeadUnits(encounter);
         DecideNextActionsSimultaneously(encounter, dueUnits);
+    }
+
+    /// <summary>判断单位是否仍挂有待施放吟唱槽位或未耗尽的引导状态。</summary>
+    internal static bool HasPendingCastOrChannel(CombatantState unit)
+    {
+        if (unit.PendingSkillIndex >= 0) return true;
+        if (unit.Buffs.Count == 0 || unit.Skills.Count == 0) return false;
+        for (var i = 0; i < unit.Skills.Count; i++)
+        {
+            if (CombatBuffSpec.ReadChannel(unit.Skills[i].Ability) is { } channel
+                && unit.BuffStacks(channel.BuffId) > 0)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>对全场新阵亡且仍有待施放吟唱或残留引导状态的单位统一执行中断结算（总纲 §7.8.4）。</summary>
+    internal static void InterruptDeadUnits(CombatEncounterState encounter)
+    {
+        var firstSide = encounter.IsSymmetric ? encounter.SideA : encounter.PlayerAllies;
+        var secondSide = encounter.IsSymmetric ? encounter.SideB : encounter.Enemies;
+        for (var i = 0; i < firstSide.Count; i++)
+            if (!firstSide[i].IsAlive && HasPendingCastOrChannel(firstSide[i]))
+                InterruptCast(firstSide[i]);
+        for (var i = 0; i < secondSide.Count; i++)
+            if (!secondSide[i].IsAlive && HasPendingCastOrChannel(secondSide[i]))
+                InterruptCast(secondSide[i]);
+    }
+
+    /// <summary>我方全灭瞬间作废全场未完成吟唱（先全体盟友后敌人），退还起手预扣资源并清零该槽冷却。</summary>
+    internal static void InterruptCasts(CombatEncounterState encounter)
+    {
+        for (var i = 0; i < encounter.PlayerAllies.Count; i++) InterruptCast(encounter.PlayerAllies[i]);
+        for (var i = 0; i < encounter.Enemies.Count; i++) InterruptCast(encounter.Enemies[i]);
+    }
+
+    /// <summary>
+    /// 作废单个单位未完成的吟唱：退还起手预扣的灵力与气血代价，且该技能槽不进入冷却。
+    /// 引导技能（总纲 §7.8.4）同时移除引导状态；已结算至少 1 跳时不退还、冷却照常。
+    /// </summary>
+    internal static void InterruptCast(CombatantState unit)
+    {
+        var pending = unit.PendingSkillIndex;
+        unit.PendingSkillIndex = -1;
+        var channelStarted = false;
+        for (var i = 0; i < unit.Skills.Count; i++)
+        {
+            if (CombatBuffSpec.ReadChannel(unit.Skills[i].Ability) is not { } channel) continue;
+            var remaining = unit.BuffStacks(channel.BuffId);
+            if (remaining <= 0) continue;
+            if (i == pending && remaining < channel.Ticks) channelStarted = true;
+            unit.RemoveBuffsWhere(buff => buff.BuffId == channel.BuffId);
+        }
+        if (pending < 0 || pending >= unit.Skills.Count || channelStarted) return;
+        var ability = unit.Skills[pending].Ability;
+        unit.Manapoints = Math.Min(unit.Stats.MaxManapoints,
+            unit.Manapoints + AbilityNumber(ability, "manaCost"));
+        var hpCostRatio = AbilityNumber(ability, "hpCostMaxHpRatio");
+        if (hpCostRatio > 0 && unit.IsAlive)
+        {
+            unit.Hitpoints = Math.Min(unit.Stats.MaxHitpoints, unit.Hitpoints + unit.Stats.MaxHitpoints * hpCostRatio);
+            unit.SyncDerivedStacks();
+        }
+        if (unit.SkillCooldownUntil is { } cooldowns && pending < cooldowns.Length)
+            cooldowns[pending] = 0;
     }
 
     /// <summary>对称两阶段动作决策：先基于同一冻结状态并行求值全部存活单位的下一动作，再统一落账预扣灵力与冷却。</summary>
@@ -216,11 +283,16 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 encounter.ActionRecorder?.EndAction();
             }
             // 引导技能每跳扣 1 层引导状态；仅最后一跳视为「术法完成」。
+            // 对称同刻波次内先基于波初层数判定是否末跳，再经 ConsumeOne 延迟至波末扣层，防止同拍受击丢失引导期状态。
             var castCompleted = true;
-            if (CombatBuffSpec.ReadChannel(slot.Ability) is { } channel && unit.BuffStacks(channel.BuffId) > 0)
+            if (CombatBuffSpec.ReadChannel(slot.Ability) is { } channel)
             {
-                unit.ConsumeOneBuffStack(channel.BuffId);
-                castCompleted = unit.BuffStacks(channel.BuffId) <= 0;
+                var remaining = unit.BuffStacks(channel.BuffId);
+                if (remaining > 0)
+                {
+                    castCompleted = remaining <= 1 + 1e-12;
+                    CombatBuffTags.ConsumeOne(encounter, unit, channel.BuffId);
+                }
             }
             unit.SkillCastCount += 1;
             CombatPostActionTags.CantianJueyiCompleted(encounter, unit, opponents, ref events);

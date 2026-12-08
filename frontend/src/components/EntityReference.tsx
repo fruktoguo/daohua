@@ -545,6 +545,23 @@ function resolveBuffCard(
 
   // 2. 检索功法所挂接的战内 Buff（含常规 buff/buffs、命中附加 onHitBuff/onHitBuffs、自身附加 selfBuff/selfBuffs），复用 createAbilityBuffAsideCards
   for (const ability of abilities) {
+    if (ability.channel?.buffId === buffId) {
+      const abilityName = resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)
+      const desc = describeAbility(ability, 1)
+      const castSec = ability.castSeconds ?? ((ability.castMilliseconds ?? 0) / 1000)
+      const totalChannelSec = castSec > 0 && ability.channel.ticks > 0
+        ? +(castSec * ability.channel.ticks).toFixed(2)
+        : undefined
+      return {
+        title: resolveLocalizedEntityName(t, 'buff', buffId, ability.channel.name, abilityName, resolveTriggerBuffName(buffId)),
+        badge: t('app.changelog.ref.buffBadge'),
+        tone: 'qi',
+        subtitle: t('app.changelog.ref.buffSourceAbility', { name: abilityName }),
+        description: desc.description,
+        cardLines: desc.lines,
+        durationSeconds: totalChannelSec,
+      }
+    }
     const primarySpecs = ability.buffs && ability.buffs.length > 0
       ? ability.buffs
       : ability.buff ? [ability.buff] : []

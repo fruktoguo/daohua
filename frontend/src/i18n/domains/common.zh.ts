@@ -111,6 +111,7 @@ export const commonZh = {
         consciousnessTooLow: '神识不足，无法感知或前往该隐藏地点。',
         contributeFailed: '材料捐献失败，请稍后重试。',
         cooldownActive: '当前处于冷却中，请稍后再试。',
+        duelInProgress: '斗法结束后可暂停队列。',
         duplicate: '请勿重复提交相同操作。',
         experienceNotFull: '本层修为尚未圆满。',
         expired: '目标已过期或已失效。',

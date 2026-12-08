@@ -491,7 +491,8 @@ public sealed class PostgresAccountRiskRepository(
         Guid excludeAccountId,
         AccountRiskSignals? signals,
         DateTimeOffset now,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<Guid>? inMemoryActivePlayerIds = null)
     {
         var pairs = new List<(string Kind, string Hash)>(2);
         if (!string.IsNullOrWhiteSpace(signals?.DeviceId))
@@ -509,6 +510,7 @@ public sealed class PostgresAccountRiskRepository(
         }
         if (pairs.Count == 0) return [];
 
+        var inMemoryIds = inMemoryActivePlayerIds is { Count: > 0 } ? inMemoryActivePlayerIds.ToArray() : Array.Empty<Guid>();
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
             SELECT DISTINCT pl.player_id, a.login_normalized, pl.display_name
@@ -524,7 +526,8 @@ public sealed class PostgresAccountRiskRepository(
             WHERE a.account_id <> $3
               AND a.is_bot = false
               AND (
-                p.presence = 'online'
+                pl.player_id = ANY($5)
+                OR p.presence = 'online'
                 OR (
                   p.presence = 'offline'
                   AND p.offline_since IS NOT NULL
@@ -540,6 +543,7 @@ public sealed class PostgresAccountRiskRepository(
         command.Parameters.AddWithValue(pairs.Select(item => item.Hash).ToArray());
         command.Parameters.AddWithValue(excludeAccountId);
         command.Parameters.AddWithValue(now);
+        command.Parameters.AddWithValue(inMemoryIds);
 
         var result = new List<Protocol.EvictedDeviceAccountDto>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);

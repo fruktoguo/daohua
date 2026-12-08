@@ -31,6 +31,12 @@ public sealed class DisconnectGraceRegistry : IHostedService
     /// <summary>到期收尾完成（含失败已记录并交由刷盘轨道重试）后触发；供组队常驻成员等组件重对账。</summary>
     public event Func<Guid, ValueTask>? Expired;
 
+    /// <summary>判断指定玩家当前是否处于断线宽限待到期或收尾途中。</summary>
+    public bool Contains(Guid playerId) => playerId != Guid.Empty && _entries.ContainsKey(playerId);
+
+    /// <summary>获取当前全部处于断线宽限期（含收尾途中）的玩家 ID 快照。</summary>
+    public IReadOnlyList<Guid> SnapshotPlayerIds() => _entries.Keys.ToArray();
+
     /// <summary>
     /// 登记一条断线宽限：宽限大于 0 时登记定时到期并立即返回，等于 0 时内联执行到期收尾并等待完成。
     /// 同一玩家重复登记以最新为准：先取消旧条目，已在执行的旧收尾等待其完成后再登记。

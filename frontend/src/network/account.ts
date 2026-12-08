@@ -43,6 +43,8 @@ export interface AuthResponseDto {
   sequenceId?: number
   /** 服务端返回的错误/提示文案 */
   message?: string
+  /** 本次登录触发同设备单活限制而强制下线的账号列表 */
+  evictedAccounts?: import('./protocol').EvictedDeviceAccountDto[] | null
 }
 
 interface ServerAuthDto {
@@ -51,6 +53,7 @@ interface ServerAuthDto {
   account: string
   displayName: string
   sequenceId?: number
+  evictedAccounts?: import('./protocol').EvictedDeviceAccountDto[] | null
 }
 
 const CURRENT_ACCOUNT_KEY = 'daohua.account.v1'
@@ -105,6 +108,7 @@ function authSuccess(dto: ServerAuthDto): AuthResponseDto {
     account: dto.account,
     displayName: dto.displayName,
     sequenceId: dto.sequenceId,
+    evictedAccounts: dto.evictedAccounts,
   }
 }
 
@@ -300,6 +304,7 @@ function activateSession(info: StoredAccountInfo | null): void {
   ui.setTutorialMapFocusNodeId(null)
   ui.setMapFocusNodeId(null)
   ui.setGuideFocusPostId(null)
+  ui.clearEvictedDeviceAccounts()
   useMailStore.getState().reset()
   useCheckinStore.getState().reset()
   useForumStore.getState().reset()
@@ -320,6 +325,9 @@ function applyAuthResponse(response: AuthResponseDto): AuthResponseDto {
   if (!response.success) return response
   const info = accountFromResponse(response)
   activateSession(info)
+  if (Array.isArray(response.evictedAccounts) && response.evictedAccounts.length > 0) {
+    useUiStore.getState().setEvictedDeviceAccounts(response.evictedAccounts)
+  }
   useAccountStore.setState({
     currentAccount: info,
     savedAccounts: rememberAccount(info, useAccountStore.getState().savedAccounts),

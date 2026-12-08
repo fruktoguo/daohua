@@ -1103,6 +1103,8 @@ export const appZh = {
       chooseEquipmentTitle: '选择装备 · {slot}',
       noEquipmentForSlot: '储物袋中暂无适合该部位的装备',
       requiredRealm: '需求境界',
+      requiredRealmOrTechnique: '{realm} (Lv. {level}) 或 {technique} Lv. {level}',
+      requiredTool: '穿戴要求',
       toolsTitle: '技艺法宝',
       toolGathering: '采集',
       toolMining: '挖掘',

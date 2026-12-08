@@ -1,6 +1,6 @@
 import { getDifficultyExperienceMultiplier, scaleMonsterAttributes, scaleMonsterDrops } from '../game/combatDifficulty'
 import { localeColon, resolveLocalizedEntityName } from '../game/entityNames'
-import { memo, useMemo, type ReactNode } from 'react'
+import { Fragment, memo, useMemo, type ReactNode } from 'react'
 import { calculateRealmInfo } from '../game/combatConstants'
 import { describeAbility, formatAbilityCategory, formatInteger } from '../game/format'
 import { useGameStore } from '../game/gameStore'
@@ -10,6 +10,7 @@ import type { CombatantDefinition, CombatEncounterDefinition, MonsterDropDefinit
 import { getT, useT, type TFunction } from '../i18n'
 import { ConditionedTile } from './ConditionedTile'
 import { resolveAbilityAsideCards } from './EffectTooltip'
+import { TraitReference } from './EntityReference'
 import { FloatingInfoCard, FloatingPopover, type FloatingPlacement, type FloatingTone } from './FloatingPopover'
 import { ItemDropReference } from './ItemDisplay'
 import { UnitNumber } from './UnitNumber'
@@ -125,6 +126,7 @@ export interface ResolvedMonsterDetails {
   category?: string | null
   element?: string | null
   experience: number
+  traits: readonly string[]
   skills: readonly { abilityId?: string | null; level?: number }[]
   drops: readonly MonsterDropDefinition[]
   attributes: {
@@ -194,6 +196,7 @@ export function resolveMonsterDetails(
       category,
       element,
       experience,
+      traits: attrs.traits ?? [],
       skills,
       drops,
       attributes: {
@@ -219,6 +222,7 @@ export function resolveMonsterDetails(
     category,
     element,
     experience,
+    traits: [],
     skills,
     drops,
     attributes: {
@@ -236,9 +240,10 @@ export function resolveMonsterDetails(
  * 判断怪物是否具备二级 Hover 元素（包含有效技能瓦片或掉落物图元胶囊）
  */
 export function hasMonsterSecondaryHover(details: ResolvedMonsterDetails): boolean {
+  const hasTraits = details.traits.length > 0
   const hasSkills = details.skills.some(slot => Boolean(slot.abilityId))
   const hasDrops = details.drops.length > 0
-  return hasSkills || hasDrops
+  return hasTraits || hasSkills || hasDrops
 }
 
 export const MonsterInfoCard = memo(function MonsterInfoCard({
@@ -295,6 +300,21 @@ export const MonsterInfoCard = memo(function MonsterInfoCard({
   const lines = [
     ...(intervalHint ? [`${t('combat.nearby.statInterval')}${colon}${intervalHint}`] : []),
     ...(rewardParts.length > 0 ? [`${t('combat.map.monsterReward')}${colon}${rewardParts.join(' · ')}`] : []),
+    ...(resolved.traits.length > 0
+      ? [
+          <span className="world-monster-traits-block" key="traits">
+            {t('combat.simulator.traits')}{colon}
+            <span className="world-monster-traits-row">
+              {resolved.traits.map((traitId, index) => (
+                <Fragment key={traitId}>
+                  {index > 0 ? ' · ' : null}
+                  <TraitReference traitId={traitId} />
+                </Fragment>
+              ))}
+            </span>
+          </span>,
+        ]
+      : []),
     ...(activeSkills.length > 0
       ? [
           <span className="world-monster-abilities-block" key="abilities">

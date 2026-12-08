@@ -89,6 +89,7 @@
     fastCast: true,
     autoDemo: false,
     casting: null,
+    channelTimers: [],
     activeFormations: {
       personal: null,
       team: null,
@@ -213,6 +214,15 @@
   }
 
   function cancelActiveCast() {
+    if (sandbox.channelTimers && sandbox.channelTimers.length) {
+      sandbox.channelTimers.forEach(function (tid) {
+        clearTimeout(tid);
+      });
+      sandbox.channelTimers = [];
+    }
+    sandbox.units.forEach(function (u) {
+      if (u.buffs && u.buffs['buff.leijie']) delete u.buffs['buff.leijie'];
+    });
     if (!sandbox.casting) return;
     clearInterval(sandbox.casting.progressTimer);
     clearTimeout(sandbox.casting.doneTimer);
@@ -367,6 +377,11 @@
     if (effectiveType === 'self') return [caster];
     if (effectiveType === 'allAllies') return allies;
     if (effectiveType === 'allEnemies') return enemies;
+    if (effectiveType === 'randomAllUnits') {
+      var pool = allies.concat(enemies);
+      if (pool.length === 0) return [caster];
+      return [pool[Math.floor(Math.random() * pool.length)]];
+    }
     if (effectiveType === 'lowestHitpointsAlly') {
       var sorted = allies.slice().sort(function (a, b) {
         return a.hp / a.maxHp - b.hp / b.maxHp;
@@ -414,6 +429,28 @@
       );
       addLog(caster.name + ' 施展【' + skill.name + '】，为 ' + (primaryTarget ? primaryTarget.name : '友方') + ' 回复 ' + healAmt + ' 生命。', 'heal');
     } else if (skill.effectType === 'buff' || skill.effectType === 'shield') {
+      if (skill.id === 'ability.yuhuo-zhiwang') {
+        var devoured = 0;
+        sandbox.units.forEach(function (u) {
+          if (u.hp > 0 && u.buffs && u.buffs['buff.ranhun']) {
+            devoured += u.buffs['buff.ranhun'].stacks || 1;
+            delete u.buffs['buff.ranhun'];
+          }
+        });
+        var yuhuoStacks = Math.max(1, devoured || 20);
+        grantBuff(caster, 'buff.yuhuo', '狱火×' + yuhuoStacks, 20000, { stacks: yuhuoStacks });
+        VFX.play(
+          effectId,
+          buildCtx(caster, [caster], {
+            skill: skill,
+            element: skill.element,
+            tier: skill.tier,
+          })
+        );
+        addLog(caster.name + ' 施展【' + skill.name + '】，吞噬全场燃烧凝成 ' + yuhuoStacks + ' 层【狱火】！', 'normal');
+        emitChange('units');
+        return;
+      }
       if (skill.id === 'ability.yueqian') {
         targets.forEach(function (t) {
           grantBuff(t, 'buff.yixing', '移形', 5000, { kind: 'yixing' });
@@ -471,6 +508,80 @@
       var flatDmg = skill.flat !== undefined ? skill.flat : 20;
       var raw = baseAtk * dmgRatio + flatDmg;
       if (useTayun) raw *= 1.35;
+
+      // 引导型全场随机技能（如雷劫 10 跳 × 0.5s）：首跳当即落雷，后续 9 跳按引导间隔逐跳随机劈落敌我存活单位（友伤减半）
+      if (skill.channel && skill.channel.ticks > 1 && skill.targetType === 'randomAllUnits') {
+        var totalTicks = skill.channel.ticks;
+        var stepMs = Math.max(110, Math.round((skill.channel.intervalMs || skill.castTimeMs || 500) * (sandbox.fastCast ? 0.35 : 1)));
+        var friendlyRatio = skill.friendlyDamageRatio !== undefined ? skill.friendlyDamageRatio : 0.5;
+        var fireChannelTick = function (tickIdx) {
+          if (!caster || caster.hp <= 0) {
+            if (caster && caster.buffs) delete caster.buffs[skill.channel.buffId || 'buff.leijie'];
+            emitChange('units');
+            return;
+          }
+          var tickPool = getLivingUnits('ally').concat(getLivingUnits('enemy'));
+          if (tickPool.length === 0) return;
+          var picked = tickPool[Math.floor(Math.random() * tickPool.length)];
+          var isFriendly = picked.side === caster.side;
+          var tickRaw = isFriendly ? raw * friendlyRatio : raw;
+          var tickRes = applyDamage(caster, picked, tickRaw, { forceCrit: opts.forceCrit });
+          var remainTicks = totalTicks - tickIdx - 1;
+          var chBuffId = skill.channel.buffId || 'buff.leijie';
+          if (remainTicks > 0 && caster.hp > 0) {
+            grantBuff(caster, chBuffId, (skill.channel.name || skill.name) + '×' + remainTicks, remainTicks * stepMs + 200, {
+              stacks: remainTicks,
+            });
+          } else if (caster.buffs) {
+            delete caster.buffs[chBuffId];
+          }
+          VFX.play(
+            effectId,
+            buildCtx(caster, [picked], {
+              skill: skill,
+              element: skill.element,
+              damage: tickRes.damage,
+              perTargetDamage: tickRes.damage,
+              crit: tickRes.crit,
+              kill: tickRes.killed,
+              tier: skill.tier,
+              tickIndex: tickIdx,
+            })
+          );
+          addLog(
+            caster.name +
+              ' 【' +
+              skill.name +
+              '】第 ' +
+              (tickIdx + 1) +
+              '/' +
+              totalTicks +
+              ' 跳劈中' +
+              (isFriendly ? '己方 ' : '敌方 ') +
+              picked.name +
+              '，造成 ' +
+              tickRes.damage +
+              ' 伤害' +
+              (isFriendly ? '（友伤减半）' : '') +
+              (tickRes.crit ? '（暴击！）' : '。'),
+            tickRes.crit ? 'crit' : 'normal'
+          );
+          if (caster.hp <= 0 && caster.buffs) {
+            delete caster.buffs[chBuffId];
+          }
+          emitChange('units');
+        };
+        fireChannelTick(0);
+        for (var ti = 1; ti < totalTicks; ti++) {
+          (function (idx) {
+            var tid = setTimeout(function () {
+              fireChannelTick(idx);
+            }, idx * stepMs);
+            sandbox.channelTimers.push(tid);
+          })(ti);
+        }
+        return;
+      }
 
       var hitTargets = skill.maxTargets && targets.length > skill.maxTargets ? targets.slice(0, skill.maxTargets) : targets;
       var critAny = false;

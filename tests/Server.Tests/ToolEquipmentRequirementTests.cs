@@ -1,4 +1,9 @@
+using System.Text.Json;
+using Domain.Common;
+using Domain.Economy;
 using Domain.GameData;
+using Domain.Player;
+using Server.Clean;
 using Xunit;
 
 namespace Server.Tests;
@@ -52,5 +57,40 @@ public sealed class ToolEquipmentRequirementTests
             .First(item => item.Level > 1 && CraftingRecipeRules.ResolveEquipmentTechnique(item.Key, Data.RawEquipments) is null);
         var techniques = TechniqueCatalog.All.ToDictionary(name => name, _ => ExperienceForLevel(30));
         Assert.False(CraftingRecipeRules.MeetsEquipmentRequirement(id, 1, techniques, Data, out _));
+    }
+
+    /// <summary>已穿戴低强化装备豁免时按 (ItemId, EnhancementLevel) 精确匹配，严禁借 +0 已穿戴件免检替换高阶未达标同 ID +3 变体。</summary>
+    [Fact]
+    public void LoadoutCommand_CurrentlyEquippedExemption_RequiresExactEnhancementVariantMatch()
+    {
+        var playerId = PlayerId.New();
+        var player = PlayerAggregate.Create(playerId, AccountId.New(), "强化豁免测试", DateTimeOffset.UnixEpoch, Data.Fingerprint);
+        const string highSword = "equipment.xuantie-sword"; // 需境界高于 1 级
+        player.ReplaceCombatSlots([], [new PlayerEquipmentSlot(highSword, 0)]);
+
+        var wallet = new AssetWallet(playerId);
+        wallet.Restore(
+        [
+            new AssetBalance(playerId, new AssetKey(new ItemId(highSword)), 1, 1),
+            new AssetBalance(playerId, new AssetKey(new ItemId(highSword), "+3"), 1, 1),
+        ]);
+
+        // 保留原 +0 已穿戴变体：允许豁免保留。
+        var keepZeroPayload = JsonSerializer.SerializeToElement(new
+        {
+            equipment = new[] { new { itemId = highSword, enhancementLevel = 0 } },
+            abilitySlots = Array.Empty<object>(),
+        });
+        LoadoutCommand.Apply(keepZeroPayload, player, wallet, Data);
+        Assert.Contains(player.Loadout.Equipment, e => e.ItemId == highSword && (int)e.EnhancementLevel == 0);
+
+        // 试图偷换为同 ID 的 +3 强化变体：必须触发境界校验拦截。
+        var swapPlusThreePayload = JsonSerializer.SerializeToElement(new
+        {
+            equipment = new[] { new { itemId = highSword, enhancementLevel = 3 } },
+            abilitySlots = Array.Empty<object>(),
+        });
+        var ex = Assert.Throws<DomainException>(() => LoadoutCommand.Apply(swapPlusThreePayload, player, wallet, Data));
+        Assert.Equal(DomainErrorCode.InvalidArgument, ex.Code);
     }
 }

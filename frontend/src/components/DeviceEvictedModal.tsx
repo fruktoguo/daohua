@@ -1,4 +1,5 @@
-import { useId } from 'react'
+import { useId, useRef } from 'react'
+import { localeParens } from '../game/entityNames'
 import { useT } from '../i18n'
 import type { EvictedDeviceAccountDto } from '../network/protocol'
 import { useUiStore } from '../uiStore'
@@ -9,7 +10,7 @@ import { Modal } from './Modal'
 function formatEvictedAccountLabel(item: EvictedDeviceAccountDto): string {
   const displayName = item.displayName?.trim() ?? ''
   const account = item.account?.trim() ?? ''
-  if (displayName && account && displayName !== account) return `${displayName}（${account}）`
+  if (displayName && account && displayName !== account) return `${displayName}${localeParens(account)}`
   return displayName || account
 }
 
@@ -21,19 +22,27 @@ function formatEvictedAccountLabel(item: EvictedDeviceAccountDto): string {
 export function DeviceEvictedModal(): React.JSX.Element | null {
   const t = useT()
   const titleId = useId()
+  const confirmRef = useRef<HTMLButtonElement>(null)
   const accounts = useUiStore(state => state.evictedDeviceAccounts)
   const clear = useUiStore(state => state.clearEvictedDeviceAccounts)
 
   if (accounts.length === 0) return null
 
-  const labels = accounts.map(formatEvictedAccountLabel).filter(Boolean)
+  const entries = accounts
+    .map((item, index) => ({
+      key: item.playerId || String(index),
+      label: formatEvictedAccountLabel(item),
+    }))
+    .filter(entry => entry.label.length > 0)
+  if (entries.length === 0) return null
 
   return (
     <Modal
       className="help-prompt-modal"
+      initialFocusRef={confirmRef}
       labelledBy={titleId}
       onClose={clear}
-      open={accounts.length > 0}
+      open={entries.length > 0}
       size="small"
     >
       <div className="help-prompt-container">
@@ -50,14 +59,14 @@ export function DeviceEvictedModal(): React.JSX.Element | null {
         </header>
 
         <div className="help-prompt-body">
-          {labels.length === 1 ? (
-            <p>{t('app.help.deviceEvicted.singleBody', { account: labels[0] })}</p>
+          {entries.length === 1 ? (
+            <p>{t('app.help.deviceEvicted.singleBody', { account: entries[0].label })}</p>
           ) : (
             <>
               <p>{t('app.help.deviceEvicted.multiBody')}</p>
               <ul style={{ margin: '6px 0 0', paddingLeft: '1.25em' }}>
-                {labels.map((label, index) => (
-                  <li key={`${accounts[index]?.playerId ?? index}`}>{label}</li>
+                {entries.map(entry => (
+                  <li key={entry.key}>{entry.label}</li>
                 ))}
               </ul>
             </>
@@ -69,6 +78,7 @@ export function DeviceEvictedModal(): React.JSX.Element | null {
           <button
             className="help-btn help-btn--primary"
             onClick={clear}
+            ref={confirmRef}
             type="button"
           >
             {t('app.help.deviceEvicted.confirm')}

@@ -657,6 +657,45 @@ public sealed class PostgresSectionRepository(
     }
 
     /// <summary>
+    /// 同步直写 section、提交头、行动队列投影与 <c>game.player_projection</c> 读模型（同事务落库命令回执）：
+    /// 用于同设备单活切号 <c>ForceCompletelyOfflineAsync</c> 等要求方法返回前数据库投影已立即翻为彻底离线的路径。
+    /// </summary>
+    public async ValueTask SaveSectionsAsync(
+        IReadOnlyCollection<SectionWrite> sections,
+        IReadOnlyCollection<CommandReceipt> receipts,
+        CancellationToken cancellationToken = default)
+    {
+        if (sections.Count == 0 && receipts.Count == 0) return;
+        foreach (var section in sections) section.VerifyIntegrity();
+        foreach (var receipt in receipts) ValidateReceipt(receipt);
+
+        var now = DateTimeOffset.UtcNow;
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        if (sections.Count > 0)
+        {
+            var uniqueKinds = new HashSet<(Guid PlayerId, string SectionKind)>();
+            foreach (var section in sections)
+                if (!uniqueKinds.Add((section.PlayerId, section.SectionKind)))
+                    throw new InvalidDataException("section 同步写入包含重复分段。");
+            foreach (var group in sections
+                .GroupBy(section => (section.PlayerId, section.StateVersion))
+                .OrderBy(group => group.Key.PlayerId)
+                .ThenBy(group => group.Key.StateVersion))
+            {
+                var items = group.Select(section => new FlushQueueItem(
+                    0L, section.PlayerId, section.SectionKind, section.StateVersion, section.SchemaVersion,
+                    section.Codec, section.Payload.ToArray(), section.RawBytes, section.Checksum, section.UpdatedAt,
+                    0, now, Guid.Empty, section.GameDataFingerprint ?? string.Empty,
+                    section.LastSimulatedAt ?? section.UpdatedAt)).ToArray();
+                await ApplyBatchAsync(connection, transaction, items, [], now, cancellationToken);
+            }
+        }
+        await InsertReceiptsInTransactionAsync(connection, transaction, receipts, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// 在调用方事务内写入 flush 队列与命令回执；供经济事务等需要「结算 + 状态写回」
     /// 原子提交的路径复用。队列纯 INSERT 追加，同 kind 旧版本行由应用侧版本守卫在落盘时收敛。
     /// </summary>
@@ -705,6 +744,15 @@ public sealed class PostgresSectionRepository(
             await batch.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        await InsertReceiptsInTransactionAsync(connection, transaction, receipts, cancellationToken);
+    }
+
+    private static async ValueTask InsertReceiptsInTransactionAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        IReadOnlyCollection<CommandReceipt> receipts,
+        CancellationToken cancellationToken)
+    {
         foreach (var receipt in receipts)
         {
             await using var command = new NpgsqlCommand("""
@@ -738,7 +786,6 @@ public sealed class PostgresSectionRepository(
                     throw new InvalidOperationException("命令回执幂等键已绑定其他请求。");
             }
         }
-
     }
 
     private static void ValidateReceipt(CommandReceipt receipt)
@@ -1411,14 +1458,15 @@ public sealed class PostgresSectionRepository(
         }
 
         // 已抢占或人工重排的认领行不能用旧内存载荷写穿；锁住匹配行直至落盘或回滚。
-        await using (var claims = new NpgsqlCommand("""
-            SELECT count(*) FROM (
-                SELECT queue_id FROM platform.section_flush_queue
-                WHERE queue_id = ANY($1) AND status = 'pending' AND lease_token = $2
-                ORDER BY queue_id FOR UPDATE
-            ) locked
-            """, connection, transaction))
+        if (queueIds.Count > 0)
         {
+            await using var claims = new NpgsqlCommand("""
+                SELECT count(*) FROM (
+                    SELECT queue_id FROM platform.section_flush_queue
+                    WHERE queue_id = ANY($1) AND status = 'pending' AND lease_token = $2
+                    ORDER BY queue_id FOR UPDATE
+                ) locked
+                """, connection, transaction);
             claims.Parameters.Add(new NpgsqlParameter { Value = queueIds.ToArray() });
             claims.Parameters.Add(new NpgsqlParameter { Value = first.LeaseToken });
             if ((long)(await claims.ExecuteScalarAsync(cancellationToken))! != queueIds.Count)
@@ -1429,7 +1477,7 @@ public sealed class PostgresSectionRepository(
         {
             if (item.PlayerId != first.PlayerId || item.StateVersion != first.StateVersion)
                 throw new InvalidDataException("section 批次必须属于同一玩家和状态版本。");
-            ValidateQueueItem(item);
+            ValidateQueueItem(item, requireLease: queueIds.Count > 0);
         }
 
         // 合批 upsert 单语句落库；RETURNING 精确给出真正写入的 (player, kind) 集合，
@@ -1555,20 +1603,37 @@ public sealed class PostgresSectionRepository(
 
         // 已落盘收件箱行按 queue_id 主键删除（含被新版本取代的落选行）；租约令牌双确认，
         // 绝不误删本批之外或其他 worker 认领的行。写入方为纯 INSERT，与本删除不共享元组。
-        await using (var delete = new NpgsqlCommand("""
-            DELETE FROM platform.section_flush_queue
-            WHERE queue_id = ANY($1) AND lease_token = $2
-            """, connection, transaction))
+        if (queueIds.Count > 0)
         {
+            await using var delete = new NpgsqlCommand("""
+                DELETE FROM platform.section_flush_queue
+                WHERE queue_id = ANY($1) AND lease_token = $2
+                """, connection, transaction);
             delete.Parameters.Add(new NpgsqlParameter { Value = queueIds.ToArray() });
             delete.Parameters.Add(new NpgsqlParameter { Value = items[0].LeaseToken });
             await delete.ExecuteNonQueryAsync(cancellationToken);
         }
+        else
+        {
+            // 同步直写路径顺带清理尚未被 worker 认领的同版本或更旧版本队列行，减少后台冗余空刷。
+            await using var prune = new NpgsqlCommand("""
+                DELETE FROM platform.section_flush_queue
+                WHERE player_id = $1
+                  AND section_kind = ANY($2)
+                  AND state_version <= $3
+                  AND status = 'pending'
+                  AND lease_token IS NULL
+                """, connection, transaction);
+            prune.Parameters.Add(new NpgsqlParameter { Value = first.PlayerId });
+            prune.Parameters.Add(new NpgsqlParameter { Value = items.Select(item => item.SectionKind).ToArray() });
+            prune.Parameters.Add(new NpgsqlParameter { Value = first.StateVersion });
+            await prune.ExecuteNonQueryAsync(cancellationToken);
+        }
     }
 
-    private static void ValidateQueueItem(FlushQueueItem item)
+    private static void ValidateQueueItem(FlushQueueItem item, bool requireLease = true)
     {
-        item.Validate(requireLease: true);
+        item.Validate(requireLease);
         if (item.SchemaVersion != SectionCodec.CurrentSchemaVersion)
             throw new InvalidDataException("section 队列 schema 版本不受支持。");
     }

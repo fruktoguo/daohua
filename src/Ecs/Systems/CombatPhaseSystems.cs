@@ -115,50 +115,12 @@ public sealed class CombatAllyDownedSystem : YuoSystem<CombatEncounterComponent>
         ally.RespawnDeadlineSeconds = encounter.PlayerRespawnSeconds > 0
             ? encounter.ElapsedSeconds + encounter.PlayerRespawnSeconds * 2
             : double.PositiveInfinity;
-        if (encounter.IsAllAlliesDowned) InterruptCasts(encounter);
-        else InterruptCast(ally);
+        if (encounter.IsAllAlliesDowned) CombatActSystem.InterruptCasts(encounter);
+        else CombatActSystem.InterruptCast(ally);
         if (context.AllyIndex == encounter.SelfIndex)
             (context.PlayerDeaths ??= []).Add(encounter.ElapsedSeconds);
         else
             (context.AllyDeaths ??= []).Add((context.AllyIndex, encounter.ElapsedSeconds));
-    }
-
-    /// <summary>我方全灭瞬间作废全场未完成吟唱（先全体盟友后敌人），退还起手预扣资源并清零该槽冷却。</summary>
-    private static void InterruptCasts(CombatEncounterState encounter)
-    {
-        for (var i = 0; i < encounter.PlayerAllies.Count; i++) InterruptCast(encounter.PlayerAllies[i]);
-        for (var i = 0; i < encounter.Enemies.Count; i++) InterruptCast(encounter.Enemies[i]);
-    }
-
-    /// <summary>
-    /// 作废单个单位未完成的吟唱：退还起手预扣的灵力与气血代价，且该技能槽不进入冷却。
-    /// 引导技能（总纲 §7.8.4）同时移除引导状态；已结算至少 1 跳时不退还、冷却照常。
-    /// </summary>
-    private static void InterruptCast(CombatantState unit)
-    {
-        var pending = unit.PendingSkillIndex;
-        unit.PendingSkillIndex = -1;
-        var channelStarted = false;
-        for (var i = 0; i < unit.Skills.Count; i++)
-        {
-            if (CombatBuffSpec.ReadChannel(unit.Skills[i].Ability) is not { } channel) continue;
-            var remaining = unit.BuffStacks(channel.BuffId);
-            if (remaining <= 0) continue;
-            if (i == pending && remaining < channel.Ticks) channelStarted = true;
-            unit.RemoveBuffsWhere(buff => buff.BuffId == channel.BuffId);
-        }
-        if (pending < 0 || pending >= unit.Skills.Count || channelStarted) return;
-        var ability = unit.Skills[pending].Ability;
-        unit.Manapoints = Math.Min(unit.Stats.MaxManapoints,
-            unit.Manapoints + AbilityNumber(ability, "manaCost"));
-        var hpCostRatio = AbilityNumber(ability, "hpCostMaxHpRatio");
-        if (hpCostRatio > 0 && unit.IsAlive)
-        {
-            unit.Hitpoints = Math.Min(unit.Stats.MaxHitpoints, unit.Hitpoints + unit.Stats.MaxHitpoints * hpCostRatio);
-            unit.SyncDerivedStacks();
-        }
-        if (unit.SkillCooldownUntil is { } cooldowns && pending < cooldowns.Length)
-            cooldowns[pending] = 0;
     }
 }
 

@@ -53,6 +53,11 @@ public sealed class CombatPveNextActionSystem : CombatActSystem, ICombatPveNextA
         var encounter = context.Encounter;
         if (context.Ally is { } ally)
         {
+            if (!ally.IsAlive)
+            {
+                InterruptCast(ally);
+                return;
+            }
             var side = AllySide(context.AllyIndex);
             DecideNextAction(encounter, ally, encounter.PlayerAllies, encounter.Enemies,
                 SelectEnemyTarget(encounter, side, ally.AttackCount, 3));
@@ -60,6 +65,11 @@ public sealed class CombatPveNextActionSystem : CombatActSystem, ICombatPveNextA
         else
         {
             var enemy = context.Enemy!;
+            if (!enemy.IsAlive)
+            {
+                InterruptCast(enemy);
+                return;
+            }
             var side = (ulong)(1 + context.EnemyIndex);
             DecideNextAction(encounter, enemy, encounter.Enemies, encounter.PlayerAllies,
                 SelectTarget(encounter.PlayerAllies, encounter.Seed, side, enemy.AttackCount, 19));

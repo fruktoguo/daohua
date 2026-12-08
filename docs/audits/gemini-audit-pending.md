@@ -650,3 +650,38 @@
 - **唯一推荐方案**：
   - 在 `PostgresAccountRepository.RegisterAsync` 中分两路对齐领域规则：① 当调用方**显式传入非空 `displayName`** 时，严格按 `PlayerAggregate.DisplayNamePattern`（`^[\p{L}\p{N}_·]{2,12}$`）校验，不合法返回 `400 INVALID_DISPLAY_NAME`（彻底阻断超长名与 `{{...}}` 富文本标记注入）；② 当 `displayName` 为空回退账号名且 `normalizedAccount.Length > 12` 时，自动生成形如 `道友_{shortHash}` 的合规 2~12 字初始道号（或同步将 `LoadTests`/`Server.Tests` 显式长测试名收敛至 12 字以内后全量统一执行 `DisplayNamePattern`）。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 35. `[GA-PEND-035]` 首领「雷炎麒麟」第 0 槽「狱火之王」显式配置 `"triggerHpRatio": 1.0` 覆盖默认燃烧层数触发器导致开局空吞空转 60s 冷却（怪物配表与战斗数值平衡裁定）
+
+- **首次检出轮次**：2026-12-08 第 26 轮
+- **类别**：首领 AI 技能触发配表 / 战斗数值平衡与金标夹具重导裁定
+- **精确位置**：
+  - `config/game-data/monsters/cangwu_ruins_monsters.json:642-646`（`enemy.leiyan-qilin` 的 `skills[0]` 配置了 `"abilityId": "ability.yuhuo-zhiwang", "level": 1, "triggerHpRatio": 1.0`）
+  - `config/game-data/abilities/spell_abilities.json:557-565`（`ability.yuhuo-zhiwang` 的 `defaultTriggers` 为 `target-enemy` `buff.ranhun >= 20`）
+- **现象与量化影响**：
+  - 怪物技能槽显式声明 `"triggerHpRatio": 1.0` 时会生成 `self current-hp-ratio <= 100%` 覆盖型触发条件，直接顶掉 `ability.yuhuo-zhiwang` 自身定义的 `target-enemy buff.ranhun >= 20` 默认触发器。
+  - 导致隐藏妖王「雷炎麒麟」每场开局第 `0s`（场上尚无任何「燃烧」层数）立即先读条施放第 0 槽【狱火之王】，在 `0.5s` 空吞 `0` 层燃烧（获得 `0` 层「狱火」）并白白消耗 `4600 MP`、空转长达 `60.0s` 冷却，使其「雷劫/火焰风暴铺火 → 狱火之王吞噬全场燃烧爆发」的核心机制在首分钟完全落空。
+- **需二次确认原因**：
+  - 修改 `config/game-data/monsters/cangwu_ruins_monsters.json` 会显著提升「雷炎麒麟」首轮循环的实际术攻爆发强度，且按契约需同步重导冻结金标夹具 `frontend/src/game/simulator/__golden__/simulatorCatalog.json`，需你拍板确认。
+- **唯一推荐方案**：
+  - 移除 `config/game-data/monsters/cangwu_ruins_monsters.json` 中 `enemy.leiyan-qilin` 第 0 槽 `ability.yuhuo-zhiwang` 的 `"triggerHpRatio": 1.0` 字段，使其自然继承技能配表的 `defaultTriggers`（目标敌方 `buff.ranhun >= 20` 层时才触发吞噬），并运行 `node scripts/gen-simulator-catalog.mjs` 同步重导生产模拟器快照。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 36. `[GA-PEND-036]` 个人 PVP 斗法进行中（`ActiveDuelId != null`）被同设备单活切号触发 `ForceCompletelyOfflineAsync` 强卸导致半场斗法悬空风险（PVP 切号胜负规则裁定）
+
+- **首次检出轮次**：2026-12-08 第 26 轮
+- **类别**：同设备单活切号生命周期 / 个人 PVP 斗法胜负结算规则裁定
+- **精确位置**：
+  - `src/Server/EcsPlayerRuntimeAdapter.cs`（`ForceCompletelyOfflineAsync` 推进至 `now` 后若 `ActiveDuelId` 仍未自然结束，直接执行 `_offlineDuelResidents.TryRemove` + `ecs.ForceCompletelyOffline` + `ClearLoadedPlayerStateOwned` 强卸）
+- **现象与量化影响**：
+  - 当账号 A 正处于一场尚未完结的个人 PVP 斗法（`ActiveDuelId != null`）中，玩家在同一设备登录账号 B 触发 `DeviceSingleActiveCoordinator.EnforceAsync` → `ForceCompletelyOfflineAsync(playerA, now)` 时，若推进至 `now` 该场斗法仍未打完，账号 A 会被直接摘除 `_offlineDuelResidents` 并强卸出内存，既不再随斗法批推进完赛，也未结算胜负。
+  - 其结果是：① 账号 A 重登时残留未结清的半场 `ActiveDuelId` 状态；② 若期间对手主动调整队首触发弃战路由 `RouteDuelForfeitAsync`，还会出现异常悬空或双败风险。
+- **需二次确认原因**：
+  - 同设备切号强制下线在业务规则上应判为「被切走的旧号主动脱战弃败」还是「后台保留离线斗法留驻直至本场打完再封顶离线」涉及 PVP 胜负与收益博弈边界，需你裁定。
+- **唯一推荐方案**：
+  - 在 `ForceCompletelyOfflineAsync` 推进模拟至 `now` 后，若 `snapshot.State.Duel.ActiveDuelId` 仍未自然结束，按「同设备主动切号视同本场斗法主动弃战」语义执行 `ApplyDuelForfeit` + `CommitSimulationAsync` + `TryRecordDuelCompletionAsync(forfeited: true)`，写妥封顶离线卸载并在玩家门外异步调用 `RouteDuelForfeitAsync` 判对手获胜结清，确保双方斗法账本与落盘状态零悬空。
+- **用户裁定批注**：`[待决定]`

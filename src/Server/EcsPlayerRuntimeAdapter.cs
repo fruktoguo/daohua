@@ -724,12 +724,33 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             || (hasPaused && paused.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                             || (!hasLoop && !hasAutoTravel && !hasPaused))
                             return new PlayerCommandResult(false, "INVALID_PAYLOAD", "队列设置无效。", before);
-                        if (hasPaused && paused.GetBoolean() && duelBeforeCommand is not null
-                            && HasOfflineDuelParticipant(playerId, duelBeforeCommand))
-                            return new PlayerCommandResult(false, "DUEL_IN_PROGRESS", "斗法结束后可暂停队列。", before);
-                        if (hasPaused && paused.GetBoolean() != before.State.Settings.QueuePaused
+                        var wantsPause = hasPaused && paused.GetBoolean();
+                        if (hasPaused
+                            && (paused.GetBoolean() != before.State.Settings.QueuePaused
+                                || (wantsPause && before.State.Duel.ActiveDuelId is not null))
                             && _simulationClock.UtcNow > before.State.LastSimulatedAt)
                             await ecs.RunPlayerOnceAsync(playerId, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
+                        if (wantsPause)
+                        {
+                            var currentSnapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
+                            if (currentSnapshot.State.Duel.ActiveDuelId is not null
+                                && GetActiveDuelPlayback(currentSnapshot) is { } activeDuel
+                                && HasOfflineDuelParticipant(playerId, activeDuel))
+                            {
+                                if (currentSnapshot.LastSimulatedAt != before.LastSimulatedAt
+                                    || ecs.GetDirtySections(playerId).Length > dirtySectionsBefore.Sections.Length
+                                    || HasPendingSimulationDeltas(playerId))
+                                {
+                                    var preOutcome = await CommitSimulationAsync(
+                                        playerId, before, currentSnapshot, null, dirtySectionsBefore, cancellationToken).ConfigureAwait(false);
+                                    if (preOutcome.Logs is { Count: > 0 })
+                                        notifications.Add(new RuntimeNotification(playerId, preOutcome.Logs));
+                                    currentSnapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
+                                    _loaded[playerId] = currentSnapshot;
+                                }
+                                return new PlayerCommandResult(false, "DUEL_IN_PROGRESS", "斗法结束后可暂停队列。", currentSnapshot);
+                            }
+                        }
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                         {
                             if (hasLoop) aggregate.SetLoopEnabled(loopEnabled.GetBoolean());
@@ -3441,33 +3462,59 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     public async ValueTask ForceCompletelyOfflineAsync(Guid playerId, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         if (playerId == Guid.Empty) return;
+        var notifications = new List<RuntimeNotification>();
         RefCountedGateMap<Guid>.Releaser gateLease;
         using (RuntimeInstrumentation.Measure("queue.actor_wait"))
             gateLease = await _playerGates.AcquireAsync(playerId, cancellationToken).ConfigureAwait(false);
         try
         {
-            if (await TryResolveFencedCommitAsync(playerId, unloading: true).ConfigureAwait(false) is { } fenced)
+            if (await TryResolveFencedCommitAsync(playerId, notifications, unloading: true).ConfigureAwait(false) is { } fenced)
+            {
+                if (_loaded.TryGetValue(playerId, out var fencedSnapshot))
+                {
+                    var fencedOfflineAt = now > fencedSnapshot.State.LastSimulatedAt ? now : fencedSnapshot.State.LastSimulatedAt;
+                    ecs.ForceCompletelyOffline(playerId, fencedOfflineAt);
+                    _loaded[playerId] = ToSnapshot(ecs.ExportSnapshot(playerId));
+                    _offlineDuelResidents.TryRemove(playerId, out _);
+                    TrackDirty(playerId);
+                    _deferredPlayerUnloads[playerId] = PlayerLifecycleRules.ComputeForcedCompletelyOfflineAnchor(fencedOfflineAt);
+                    if (_fenceResolvers.TryGetValue(playerId, out var resolve) && resolve.RestoreResidentPlayer)
+                        return;
+                }
                 throw fenced;
+            }
 
-            var notifications = new List<RuntimeNotification>();
             PlayerRuntimeSnapshot snapshot;
             if (!_loaded.TryGetValue(playerId, out snapshot!))
             {
                 // 未装载（离线挂机中）：先装载取得运行时租约并结清截至当前时刻的挂机收益，同时使在途冷算写回作废。
                 snapshot = await LoadOwnedAsync(playerId, notifications, cancellationToken).ConfigureAwait(false);
             }
-            else if (now > snapshot.State.LastSimulatedAt)
+            else
             {
-                // 已装载（在线/宽限/留驻）：先推进模拟结清截至当前时刻的进度。
+                // 已装载（在线/宽限/留驻）：先刷新钱包并完成宗门退驻与组队会话对账，再推进模拟结清截至当前时刻的进度。
                 await RenewOwnershipLeaseIfDueAsync(playerId, cancellationToken).ConfigureAwait(false);
-                var dirtyBefore = ecs.CaptureDirtyCheckpoint(playerId);
-                var duelBefore = GetActiveDuelPlayback(snapshot);
-                await ecs.RunPlayerOnceAsync(playerId, now, cancellationToken).ConfigureAwait(false);
-                var advanced = ToSnapshot(ecs.ExportSnapshot(playerId));
-                await CommitSimulationAsync(playerId, snapshot, advanced, null, dirtyBefore, cancellationToken).ConfigureAwait(false);
-                if (duelBefore is not null && advanced.State.Duel.ActiveDuelId is null)
-                    await TryRecordDuelCompletionAsync(playerId, snapshot, duelBefore, forfeited: false, advanced.LastSimulatedAt, _shutdownCts.Token).ConfigureAwait(false);
-                _loaded[playerId] = snapshot = advanced;
+                await EnsureWalletFreshAsync(playerId, cancellationToken).ConfigureAwait(false);
+                if (ZongmenRules.TryResidenceId(snapshot.State.World.NodeId, out _))
+                {
+                    await ReconcileZongmenResidenceAsync(playerId, now, notifications, cancellationToken).ConfigureAwait(false);
+                    snapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
+                    if (!ZongmenRules.TryResidenceId(snapshot.State.World.NodeId, out _))
+                        await RefreshNodeBuildingsAsync(playerId, snapshot.State.World, snapshot.State.LastSimulatedAt, cancellationToken).ConfigureAwait(false);
+                }
+                await ReconcileParticipationOwnedAsync(playerId, now, notifications, cancellationToken).ConfigureAwait(false);
+                _loaded[playerId] = snapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
+                if (now > snapshot.State.LastSimulatedAt)
+                {
+                    var dirtyBefore = ecs.CaptureDirtyCheckpoint(playerId);
+                    var duelBefore = GetActiveDuelPlayback(snapshot);
+                    await ecs.RunPlayerOnceAsync(playerId, now, cancellationToken).ConfigureAwait(false);
+                    var advanced = ToSnapshot(ecs.ExportSnapshot(playerId));
+                    await CommitSimulationAsync(playerId, snapshot, advanced, null, dirtyBefore, cancellationToken).ConfigureAwait(false);
+                    if (duelBefore is not null && advanced.State.Duel.ActiveDuelId is null)
+                        await TryRecordDuelCompletionAsync(playerId, snapshot, duelBefore, forfeited: false, advanced.LastSimulatedAt, _shutdownCts.Token).ConfigureAwait(false);
+                    _loaded[playerId] = snapshot = advanced;
+                }
             }
 
             await RenewOwnershipLeaseIfDueAsync(playerId, cancellationToken).ConfigureAwait(false);
@@ -3478,7 +3525,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             _loaded[playerId] = snapshot = forcedOffline;
             _offlineDuelResidents.TryRemove(playerId, out _);
             TrackDirty(playerId);
-            await FlushOwnedAsync(playerId, force: true, cancellationToken).ConfigureAwait(false);
+            await FlushOwnedAsync(playerId, force: true, cancellationToken, notifications: notifications, synchronousSections: true).ConfigureAwait(false);
             if (wasOnline)
                 await TryRecordLifecycleAuditAsync(playerId, snapshot, isOnline: false, offlineAt, cancellationToken).ConfigureAwait(false);
 
@@ -3489,7 +3536,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             if (_leaseRenewedAt.TryRemove(playerId, out _) && ownership is not null)
                 await ownership.ReleaseAsync(playerId, _ownerInstanceId, CancellationToken.None).ConfigureAwait(false);
         }
-        finally { gateLease.Dispose(); }
+        finally
+        {
+            gateLease.Dispose();
+            await EmitNotificationsAsync(notifications).ConfigureAwait(false);
+        }
     }
 
     /// <summary>调用方持有玩家门且提交结局已核实；落盘后卸载，真实断线时仍继续个人斗法的角色例外。</summary>
@@ -3503,7 +3554,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             var offlineAt = offlineSince ?? _simulationClock.UtcNow;
             if (flush)
             {
-                if (wasOnline)
+                if (wasOnline
+                    || (offlineSince is { } targetOffline
+                        && (snapshot.State.OfflineSinceAt is null || targetOffline < snapshot.State.OfflineSinceAt.Value)))
                     ecs.SetPresence(playerId, PresenceState.Offline, offlineAt);
                 ecs.MarkDirty(playerId, PlayerSectionKind.Progression);
                 var offline = ToSnapshot(ecs.ExportSnapshot(playerId));
@@ -3992,7 +4045,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     }
 
     private async ValueTask FlushOwnedAsync(Guid playerId, bool force, CancellationToken cancellationToken,
-        HashSet<Guid>? uncommittedBatch = null, List<RuntimeNotification>? notifications = null)
+        HashSet<Guid>? uncommittedBatch = null, List<RuntimeNotification>? notifications = null,
+        bool synchronousSections = false)
     {
         try
         {
@@ -4037,6 +4091,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             var result = await CommitWithConfirmationAsync(playerId, request, cancellationToken,
                 publishUnconfirmedSnapshot: !_offlineDuelResidents.ContainsKey(playerId)).ConfigureAwait(false);
             if (!result.Applied) throw new InvalidOperationException("玩家检查点资产与状态事务未提交。");
+            if (synchronousSections && writes.Count > 0)
+                await sections.SaveSectionsAsync(writes, [], cancellationToken).ConfigureAwait(false);
             // durable 点：任何上层异常（包括钱包读取取消）均不得恢复旧时钟或已入账缓冲。
             uncommittedBatch?.Remove(playerId);
             pending.Clear();
@@ -4074,7 +4130,10 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         }
         try
         {
-            await sections.EnqueueSectionsAsync(writes, pending.ToArray(), cancellationToken).ConfigureAwait(false);
+            if (synchronousSections)
+                await sections.SaveSectionsAsync(writes, pending.ToArray(), cancellationToken).ConfigureAwait(false);
+            else
+                await sections.EnqueueSectionsAsync(writes, pending.ToArray(), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

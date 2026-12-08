@@ -302,6 +302,8 @@ public sealed partial class CombatEventAdvanceSystem
                 CombatActSystem.ResolveSymmetricSingle(encounter, dueUnits[0], ref context.Events);
             else if (dueUnits.Count > 1)
                 CombatActSystem.ResolveSymmetricWave(encounter, dueUnits, ref context.Events);
+            else
+                CombatActSystem.InterruptDeadUnits(encounter);
         }
         // PvE 全灭倒地等待窗口内全场冻结：跳过友敌出手与倒地登记，只等待复活边界。
         else if (!encounter.IsAllAlliesDowned)
@@ -315,7 +317,10 @@ public sealed partial class CombatEventAdvanceSystem
                     context.Ally = ally;
                     dispatcher.Dispatch<ICombatAllyActPhase>(host, context);
                     context.BoundaryActed = true;
-                    dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
+                    if (ally.IsAlive)
+                        dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
+                    else
+                        CombatActSystem.InterruptCast(ally);
                 }
             }
             context.AllyIndex = -1;
@@ -329,7 +334,10 @@ public sealed partial class CombatEventAdvanceSystem
                     context.Enemy = enemy;
                     dispatcher.Dispatch<ICombatEnemyActPhase>(host, context);
                     context.BoundaryActed = true;
-                    dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
+                    if (enemy.IsAlive)
+                        dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
+                    else
+                        CombatActSystem.InterruptCast(enemy);
                 }
             }
             context.EnemyIndex = -1;
@@ -347,6 +355,12 @@ public sealed partial class CombatEventAdvanceSystem
             }
             context.AllyIndex = -1;
             context.Ally = null;
+            // 团灭即败遭遇（PlayerRespawnSeconds <= 0）中单名倒地盟友与新阵亡敌怪统一清理吟唱/引导状态。
+            CombatActSystem.InterruptDeadUnits(encounter);
+        }
+        else if (encounter.PlayerRespawnSeconds <= 0)
+        {
+            CombatActSystem.InterruptDeadUnits(encounter);
         }
 
         encounter.Sequence += 1;

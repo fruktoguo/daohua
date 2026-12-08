@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import { calculateTraitCapacity, findMutuallyExclusiveTrait } from '../game/combatConstants'
+import { meetsEquipmentRequirement } from '../game/equipmentRequirement'
 import { displayTraitDefinition } from '../game/traitCatalog'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
@@ -184,6 +185,9 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
   const [target, setTarget] = useState<Target | null>(null)
   const inventory = useGameStore(state => (target !== null ? state.inventory : EMPTY_INVENTORY))
   const entries = useGameStore(state => target?.kind === 'equipment' ? state.queue.entries : EMPTY_QUEUE_ENTRIES)
+  const techniqueExperiences = useGameStore(state =>
+    target?.kind === 'equipment' ? state.combat?.techniqueExperiences : undefined,
+  )
   const [editingTrigger, setEditingTrigger] = useState<string | null>(null)
   const [bar, setBar] = useState<AutoUseBarType>('combat')
   const [applying, setApplying] = useState(false)
@@ -290,7 +294,14 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
         const level = parseEnhancementVariant(entry.variant)
         const wearing = equippedItems?.some(item => item.itemId === entry.itemId && item.enhancementLevel === level)
         const amount = entry.amount - (locked.get(`${entry.itemId}#${level}`) ?? 0)
-        if (!def || visibleSlot(def.slot) !== target.slot || amount <= 0 || (!wearing && (realm ?? 1) < (def.level ?? 1))) return []
+        if (
+          !def ||
+          visibleSlot(def.slot) !== target.slot ||
+          amount <= 0 ||
+          (!wearing && !meetsEquipmentRequirement(def, realm ?? 1, techniqueExperiences))
+        ) {
+          return []
+        }
         const localizedName = resolveAssetName(t, entry.itemId, def.name, entry.name)
         return [{ ...entry, name: localizedName, amount, description: def.description ?? '', category: resolveItemCategoryLabel(resolveItemSubCategory(entry.itemId, itemById.get(entry.itemId), def), t),
           tier: def.tier, enhancementLevel: level, equipmentDefinition: def, definition: itemById.get(entry.itemId) }]
@@ -301,7 +312,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
       && (target.slot.group === 'general' || (item.subCategory === 'pill' && !item.isContinuous)) && (amountById.get(item.itemId) ?? 0) > 0
       ? [{ itemId: item.itemId, name: resolveAssetName(t, item.itemId, item.name), amount: amountById.get(item.itemId)!, tier: item.tier,
         description: item.description, category: resolveItemCategoryLabel(resolveItemSubCategory(item.itemId, item), t), definition: item }] : [])
-  }, [target, entries, inventory, equipmentById, equippedItems, realm, itemById, items, amountById, t])
+  }, [target, entries, inventory, equipmentById, equippedItems, realm, techniqueExperiences, itemById, items, amountById, t])
   const slotButton = (
     key: string,
     label: string,

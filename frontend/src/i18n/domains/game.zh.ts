@@ -805,7 +805,7 @@ export const gameZh = {
       castTime: '吟唱 {n} 秒',
       channelTime: '引导 {n} 秒（每 {interval} 秒结算）',
       friendlyDamageClause: '落在己方单位（含自身）时伤害为 [[{ratio}]]',
-      devourClause: '引导完成时吞噬场上全部单位的 {buff}，按 {ratio} 折算为自身 {self} 层数',
+      devourClause: '施放完成时吞噬场上全部单位的 {buff}，按 {ratio} 折算为自身 {self} 层数（再次获得时新层数覆盖旧层数）',
       cooldownTime: '冷却 {n} 秒',
       cooldownNone: '无冷却',
       effectDamage: '对{target}造成{expr}{damageKind}',
