@@ -845,12 +845,35 @@ public sealed class MarketBailoutService(
             var active = await marketRuntime.GetOrderAsync(orderId, new PlayerId(MarketBailoutIdentity.PlayerId), cancellationToken).ConfigureAwait(false);
             if (active is not null && active.Status is MarketOrderStatus.Active or MarketOrderStatus.PartiallyFilled)
             {
-                await marketRuntime.CancelAsync(
+                var cancellation = await marketRuntime.CancelAsync(
                     active.OrderId,
                     new PlayerId(MarketBailoutIdentity.PlayerId),
                     instrument,
                     $"market-cancel:{MarketBailoutIdentity.PlayerId:D}:{active.OrderId.Value:D}",
                     cancellationToken).ConfigureAwait(false);
+                var cancelledRemaining = cancellation.Order.RemainingQuantity;
+                if (cancelledRemaining > 1e-9)
+                {
+                    var reclaimAmount = cancellation.Order.Side == MarketSide.Buy
+                        ? cancellation.Order.Price * cancelledRemaining
+                        : cancelledRemaining;
+                    var reclaimAsset = cancellation.Order.Side == MarketSide.Buy
+                        ? CoinsAsset
+                        : cancellation.Order.Instrument.ItemId.Value;
+                    var reclaimVariant = cancellation.Order.Side == MarketSide.Buy
+                        ? string.Empty
+                        : cancellation.Order.Instrument.Variant;
+                    if (reclaimAmount > 1e-9)
+                    {
+                        await economy.CommitAsync(new EconomyTransactionRequest(
+                            Guid.NewGuid(),
+                            $"market.bailout.reclaim:{active.OrderId.Value:D}",
+                            "market.bailout",
+                            MarketBailoutIdentity.PlayerId,
+                            [new AssetDelta(MarketBailoutIdentity.PlayerId, reclaimAsset, reclaimVariant, -reclaimAmount)]),
+                            cancellationToken).ConfigureAwait(false);
+                    }
+                }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

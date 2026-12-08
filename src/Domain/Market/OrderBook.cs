@@ -56,10 +56,16 @@ public sealed class OrderBook
     {
         get
         {
-            var active = new List<MarketOrder>(_orders.Count);
-            foreach (var order in _orders.Values)
+            var active = new List<MarketOrder>(_askIndex.Count + _bidIndex.Count);
+            foreach (var orderId in _askIndex.Values)
             {
-                if (IsActive(order)) active.Add(order);
+                if (_orders.TryGetValue(orderId, out var order) && IsActive(order))
+                    active.Add(order);
+            }
+            foreach (var orderId in _bidIndex.Values)
+            {
+                if (_orders.TryGetValue(orderId, out var order) && IsActive(order))
+                    active.Add(order);
             }
             return active;
         }
@@ -149,7 +155,8 @@ public sealed class OrderBook
             checked(++_sequence),
             createdAtUtc,
             createdAtUtc.AddDays(30),
-            MarketOrderStatus.Active);
+            MarketOrderStatus.Active,
+            request.ExclusiveCounterpartyId);
         // 订单标识重复时拒绝；与原 TryAdd 行为一致——序号在冲突判定前已消耗，属于既定语义。
         if (_orders.ContainsKey(request.OrderId))
             throw new DomainException(DomainErrorCode.Duplicate, "订单标识已存在。");
@@ -161,8 +168,12 @@ public sealed class OrderBook
         {
             if (incoming.RemainingQuantity <= 0) break;
             var maker = candidates[i];
-            // 自成交与关联方成交防护：同一玩家或风控关联的订单禁止撮合互刷
-            if (maker.OwnerId == incoming.OwnerId || (isProhibitedCrossTrade is not null && isProhibitedCrossTrade(incoming.OwnerId, maker.OwnerId))) continue;
+            // 自成交、定向托底对手方双向锁定与关联方成交防护：同一玩家、非指定对手或风控关联的订单禁止撮合
+            if (maker.OwnerId == incoming.OwnerId
+                || (incoming.ExclusiveCounterpartyId is { } incomingTarget && maker.OwnerId != incomingTarget)
+                || (maker.ExclusiveCounterpartyId is { } makerTarget && incoming.OwnerId != makerTarget)
+                || (isProhibitedCrossTrade is not null && isProhibitedCrossTrade(incoming.OwnerId, maker.OwnerId)))
+                continue;
             var quantity = Math.Min(incoming.RemainingQuantity, maker.RemainingQuantity);
             var price = maker.Price;
             var buyer = incoming.Side == MarketSide.Buy ? incoming : maker;
@@ -278,55 +289,59 @@ public sealed class OrderBook
 
     /// <summary>
     /// 生成买卖盘指定档位深度的聚合快照（Asks 升序、Bids 降序）。
-    /// 采用单趟遍历字典聚合与数组排序，消除多重 LINQ GroupBy 产生的大量闭包分配。
+    /// 直接按序遍历有序卖档/买档索引合并相邻同价挂单，并在凑满 depth 档后立即提前截断。
     /// </summary>
     public OrderBookSnapshot Snapshot(int depth = 20, DateTimeOffset? now = null)
     {
         if (depth is < 1 or > 200) throw new DomainException(DomainErrorCode.InvalidArgument, "盘口深度必须在 1 到 200 之间。");
-        var askMap = new Dictionary<decimal, (double Quantity, int Count)>();
-        var bidMap = new Dictionary<decimal, (double Quantity, int Count)>();
+        var asks = AggregateLevels(_askIndex, depth);
+        var bids = AggregateLevels(_bidIndex, depth);
+        return new OrderBookSnapshot(Instrument, asks, bids, _version, (now ?? DateTimeOffset.UtcNow).ToUniversalTime());
+    }
 
-        foreach (var order in _orders.Values)
+    private MarketLevel[] AggregateLevels(SortedDictionary<(double Price, long Sequence), OrderId> index, int depth)
+    {
+        if (index.Count == 0) return [];
+        var levels = new List<MarketLevel>(Math.Min(depth, index.Count));
+        var hasCurrent = false;
+        var currentKey = 0m;
+        var currentQty = 0d;
+        var currentCount = 0;
+
+        foreach (var entry in index)
         {
-            if (!IsActive(order)) continue;
+            if (!_orders.TryGetValue(entry.Value, out var order) || !IsActive(order)) continue;
             var priceKey = (decimal)Math.Round(order.Price, 4, MidpointRounding.AwayFromZero);
-            var targetMap = order.Side == MarketSide.Sell ? askMap : bidMap;
-            if (targetMap.TryGetValue(priceKey, out var current))
+            if (!hasCurrent)
             {
-                targetMap[priceKey] = (current.Quantity + order.RemainingQuantity, current.Count + 1);
+                hasCurrent = true;
+                currentKey = priceKey;
+                currentQty = order.RemainingQuantity;
+                currentCount = 1;
+            }
+            else if (priceKey == currentKey)
+            {
+                currentQty += order.RemainingQuantity;
+                currentCount++;
             }
             else
             {
-                targetMap[priceKey] = (order.RemainingQuantity, 1);
+                levels.Add(new MarketLevel((double)currentKey, currentQty, currentCount));
+                if (levels.Count >= depth)
+                {
+                    hasCurrent = false;
+                    break;
+                }
+                currentKey = priceKey;
+                currentQty = order.RemainingQuantity;
+                currentCount = 1;
             }
         }
 
-        var askPrices = new decimal[askMap.Count];
-        askMap.Keys.CopyTo(askPrices, 0);
-        Array.Sort(askPrices);
-        var askCount = Math.Min(depth, askPrices.Length);
-        var asks = new MarketLevel[askCount];
-        for (var i = 0; i < askCount; i++)
-        {
-            var priceKey = askPrices[i];
-            var (qty, count) = askMap[priceKey];
-            asks[i] = new MarketLevel((double)priceKey, qty, count);
-        }
+        if (hasCurrent && levels.Count < depth)
+            levels.Add(new MarketLevel((double)currentKey, currentQty, currentCount));
 
-        var bidPrices = new decimal[bidMap.Count];
-        bidMap.Keys.CopyTo(bidPrices, 0);
-        Array.Sort(bidPrices);
-        Array.Reverse(bidPrices);
-        var bidCount = Math.Min(depth, bidPrices.Length);
-        var bids = new MarketLevel[bidCount];
-        for (var i = 0; i < bidCount; i++)
-        {
-            var priceKey = bidPrices[i];
-            var (qty, count) = bidMap[priceKey];
-            bids[i] = new MarketLevel((double)priceKey, qty, count);
-        }
-
-        return new OrderBookSnapshot(Instrument, asks, bids, _version, (now ?? DateTimeOffset.UtcNow).ToUniversalTime());
+        return levels.Count == 0 ? [] : levels.ToArray();
     }
 
     /// <summary>
@@ -356,13 +371,55 @@ public sealed class OrderBook
     /// </summary>
     public IReadOnlyList<MarketOrder> ExportActiveOrders()
     {
-        var active = new List<MarketOrder>(_orders.Count);
-        foreach (var order in _orders.Values)
+        var active = new List<MarketOrder>(_askIndex.Count + _bidIndex.Count);
+        foreach (var orderId in _askIndex.Values)
         {
-            if (IsActive(order)) active.Add(order);
+            if (_orders.TryGetValue(orderId, out var order) && IsActive(order))
+                active.Add(order);
+        }
+        foreach (var orderId in _bidIndex.Values)
+        {
+            if (_orders.TryGetValue(orderId, out var order) && IsActive(order))
+                active.Add(order);
         }
         active.Sort(static (a, b) => a.Sequence.CompareTo(b.Sequence));
         return active;
+    }
+
+    /// <summary>
+    /// 按 <see cref="MarketOrder.Sequence"/> 升序淘汰超出保留上限的已终态（已成交/已撤销/已过期）订单。
+    /// 仅在持久化事务已提交且无未决 <see cref="OrderBookJournal"/> 时调用，防止长运行分片内存无界沉淀终态订单。
+    /// </summary>
+    /// <param name="maxRetainedTerminal">单簿最多保留的最近终态订单条数（默认 256，传 0 则全部淘汰）。</param>
+    /// <returns>本次从内存主字典淘汰的终态订单条数。</returns>
+    public int PruneTerminalOrders(int maxRetainedTerminal = 256)
+    {
+        if (maxRetainedTerminal < 0)
+            throw new DomainException(DomainErrorCode.InvalidArgument, "终态订单保留上限不能为负数。");
+        var estimatedTerminal = _orders.Count - (_askIndex.Count + _bidIndex.Count);
+        if (estimatedTerminal <= maxRetainedTerminal) return 0;
+
+        var terminals = new List<(long Sequence, OrderId OrderId)>(Math.Max(16, estimatedTerminal));
+        foreach (var order in _orders.Values)
+        {
+            if (!IsActive(order))
+                terminals.Add((order.Sequence, order.OrderId));
+        }
+        var excess = terminals.Count - maxRetainedTerminal;
+        if (excess <= 0) return 0;
+
+        terminals.Sort(static (a, b) => a.Sequence.CompareTo(b.Sequence));
+        var removed = 0;
+        for (var i = 0; i < excess; i++)
+        {
+            if (_orders.TryGetValue(terminals[i].OrderId, out var target) && !IsActive(target))
+            {
+                RemoveIndexes(target);
+                _orders.Remove(target.OrderId);
+                removed++;
+            }
+        }
+        return removed;
     }
 
     /// <summary>

@@ -105,9 +105,10 @@ public sealed class PostgresPlayerCardAccessRepository(NpgsqlDataSource dataSour
     /// <summary>新增或更新例外账号备注；目标必须能解析为有效账号。</summary>
     public async ValueTask<PlayerCardAccessUpsertResult?> UpsertAsync(string target, string? note, CancellationToken cancellationToken = default)
     {
-        var resolved = await ResolveAccountAsync(target, cancellationToken).ConfigureAwait(false);
+        var sanitizedTarget = Domain.Common.Utf8TextSanitizer.SanitizeSingleLine(target);
+        var resolved = await ResolveAccountAsync(sanitizedTarget, cancellationToken).ConfigureAwait(false);
         if (resolved is null) return null;
-        var normalizedNote = (note ?? string.Empty).Trim();
+        var normalizedNote = Domain.Common.Utf8TextSanitizer.SanitizeSingleLine(note);
         if (normalizedNote.Length > 120)
             throw new InvalidOperationException("备注不能超过 120 个字符。");
 

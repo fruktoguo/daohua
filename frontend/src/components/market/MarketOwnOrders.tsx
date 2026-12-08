@@ -81,7 +81,17 @@ const MarketNpcOfferProgressBar = memo(function MarketNpcOfferProgressBar({
   useEffect(() => {
     if (progress.readyToSettle) return undefined
     if (!documentVisible) {
-      const wakeDelayMs = Math.max(20, Math.ceil(progress.remainingSeconds * 1000) + 20)
+      const snapshot = computeNpcOfferSettleProgress(
+        {
+          status: offer.status,
+          acceptedAt: offer.acceptedAt,
+          settleAt: offer.settleAt,
+          serverNow: offer.serverNow,
+          receivedAtMs: offer.receivedAtMs,
+        },
+        Date.now(),
+      )
+      const wakeDelayMs = Math.max(20, Math.ceil(snapshot.remainingSeconds * 1000) + 20)
       const timerId = window.setTimeout(() => setNowMs(Date.now()), wakeDelayMs)
       return () => window.clearTimeout(timerId)
     }
@@ -90,7 +100,7 @@ const MarketNpcOfferProgressBar = memo(function MarketNpcOfferProgressBar({
       setNowMs(Date.now())
     }, 50)
     return () => window.clearInterval(id)
-  }, [documentVisible, progress.readyToSettle, progress.remainingSeconds])
+  }, [documentVisible, progress.readyToSettle, offer.status, offer.acceptedAt, offer.settleAt, offer.serverNow, offer.receivedAtMs])
 
   useEffect(() => {
     if (!progress.readyToSettle || settleDispatchedRef.current || settledRef.current) return undefined
@@ -204,7 +214,7 @@ const MarketNpcOfferCard = memo(function MarketNpcOfferCard({
       setNotice(getT()('market.npcOffer.failedNotice', { reason }))
       onChanged()
     } finally {
-      if (mountedRef.current) setSubmitting(null)
+      if (mountedRef.current && generation === getSessionGeneration()) setSubmitting(null)
     }
   }, [onChanged, onOfferUpdated, order.orderId, setNotice, submitting])
 
@@ -224,7 +234,7 @@ const MarketNpcOfferCard = memo(function MarketNpcOfferCard({
       setNotice(getT()('market.npcOffer.failedNotice', { reason }))
       onChanged()
     } finally {
-      if (mountedRef.current) setSubmitting(null)
+      if (mountedRef.current && generation === getSessionGeneration()) setSubmitting(null)
     }
   }, [onChanged, onOfferUpdated, order.orderId, setNotice, submitting])
 

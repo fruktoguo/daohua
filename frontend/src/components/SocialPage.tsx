@@ -3,7 +3,7 @@ import { GuidePage } from './GuidePage'
 import { RichTemplateText } from './EntityReference'
 import { DouDiZhuTable } from './doudizhu/DouDiZhuTable'
 import { DOUDIZHU_TIERS, getDouDiZhuTierMeta } from './doudizhu/doudizhuRules'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
 import { PARTY_OPEN_SLOTS_DEFAULT, PARTY_OPEN_SLOTS_MAX, PARTY_OPEN_SLOTS_MIN, useSocialStore } from '../game/socialStore'
@@ -1319,29 +1319,71 @@ export const DouDiZhuPage = memo(function DouDiZhuPage(): React.JSX.Element {
     if (game !== null) return undefined
     let cancelled = false
     let inFlight = false
+    let activeController: AbortController | null = null
     const pullQueues = (): void => {
       if (inFlight || document.visibilityState !== 'visible') return
       inFlight = true
+      const controller = new AbortController()
+      activeController = controller
       const sessionGen = getSessionGeneration()
-      requestJson<DouDiZhuQueuesResponseDto>('/api/v1/doudizhu/queues')
+      requestJson<DouDiZhuQueuesResponseDto>('/api/v1/doudizhu/queues', { signal: controller.signal })
         .then(dto => {
-          if (!cancelled && getSessionGeneration() === sessionGen) applyQueues(dto)
+          if (!cancelled && !controller.signal.aborted && getSessionGeneration() === sessionGen) applyQueues(dto)
         })
         .catch(() => { /* 忽略瞬时网络抖动，由下次轮询或 WS 状态帧恢复 */ })
-        .finally(() => { inFlight = false })
+        .finally(() => {
+          if (activeController === controller) {
+            activeController = null
+            inFlight = false
+          }
+        })
     }
     const handleVisibility = (): void => {
       if (document.visibilityState === 'visible') pullQueues()
+      else {
+        activeController?.abort()
+        activeController = null
+        inFlight = false
+      }
     }
     pullQueues()
     const timer = window.setInterval(pullQueues, 3000)
     document.addEventListener('visibilitychange', handleVisibility)
     return () => {
       cancelled = true
+      activeController?.abort()
+      activeController = null
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
   }, [game !== null, applyQueues])
+
+  const gameRef = useRef(game)
+  gameRef.current = game
+  const handleBid = useCallback((action: 'call' | 'rob' | 'pass'): boolean => {
+    const current = gameRef.current
+    return current ? bid(current, action) : false
+  }, [bid])
+  const handleLeave = useCallback((): void => {
+    const current = gameRef.current
+    if (current) leaveGame(current.gameId)
+  }, [leaveGame])
+  const handlePass = useCallback((): boolean => {
+    const current = gameRef.current
+    return current ? pass(current) : false
+  }, [pass])
+  const handlePlay = useCallback((cards: number[]): boolean => {
+    const current = gameRef.current
+    return current ? play(current, cards) : false
+  }, [play])
+  const handleRematch = useCallback((): void => {
+    const current = gameRef.current
+    if (current) joinMatch(current.tier)
+  }, [joinMatch])
+  const handleSetHosted = useCallback((hosted: boolean): boolean => {
+    const current = gameRef.current
+    return current ? setHosted(current, hosted) : false
+  }, [setHosted])
 
   if (game !== null) {
     const rawSeat = game.playerIds.indexOf(playerId ?? '')
@@ -1353,12 +1395,12 @@ export const DouDiZhuPage = memo(function DouDiZhuPage(): React.JSX.Element {
         canRematch={canRematch}
         game={game}
         mySeat={mySeat}
-        onBid={action => bid(game, action)}
-        onLeave={() => { leaveGame(game.gameId) }}
-        onPass={() => pass(game)}
-        onPlay={cards => play(game, cards)}
-        onRematch={() => { joinMatch(game.tier) }}
-        onSetHosted={hosted => setHosted(game, hosted)}
+        onBid={handleBid}
+        onLeave={handleLeave}
+        onPass={handlePass}
+        onPlay={handlePlay}
+        onRematch={handleRematch}
+        onSetHosted={handleSetHosted}
       />
     )
   }

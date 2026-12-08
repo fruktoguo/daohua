@@ -458,10 +458,26 @@ function signedPercent(value: number): string {
  * 提取丹药/消耗品的直接主干效果（留在主卡片）
  * 包含即时回血、即时回蓝、冷却时长、使用条件等
  */
-export function describeItemEffects(definition?: ItemDefinition): ReactNode[] {
+function resolveFormationDamageScale(overridePoints?: number): number {
+  const bonusPts = typeof overridePoints === 'number' && Number.isFinite(overridePoints)
+    ? overridePoints
+    : (useGameStore.getState().combatAttributes?.formationDamageBonusPoints ?? 0)
+  return Math.max(0, 1 + bonusPts / 100)
+}
+
+function formatFormationCoefficient(base: number, scale: number): string {
+  const scaled = Math.round(base * scale * 10) / 10
+  return formatNumber(scaled, { maxDecimals: 1, roundMode: 'round' })
+}
+
+export function describeItemEffects(
+  definition?: ItemDefinition,
+  options?: { formationDamageBonusPoints?: number },
+): ReactNode[] {
   if (!definition) return []
   const t = getT()
   const lines: ReactNode[] = []
+  const formationScale = resolveFormationDamageScale(options?.formationDamageBonusPoints)
   if (definition.hitpointRestore > 0) {
     lines.push(
       <PillBonusLabel
@@ -695,7 +711,10 @@ export function describeItemEffects(definition?: ItemDefinition): ReactNode[] {
         icon={<StatGlyph glyph="phys-damage" size={14.5} />}
         label={t('market.effect.badgeTianleiDamage')}
         tone="cyan"
-        value={t('market.effect.tianleiDamageFormula')}
+        value={t('market.effect.tianleiDamageFormula', {
+          ap: formatFormationCoefficient(50, formationScale),
+          flat: formatFormationCoefficient(10, formationScale),
+        })}
       />,
       <PillBonusLabel
         key="item-tianlei-trigger-cost"
@@ -733,7 +752,9 @@ export function describeItemEffects(definition?: ItemDefinition): ReactNode[] {
         icon={<StatGlyph glyph="phys-damage" size={14.5} />}
         label={t('market.effect.badgeXueshaDamage')}
         tone="crimson"
-        value={t('market.effect.xueshaDamageFormula')}
+        value={t('market.effect.xueshaDamageFormula', {
+          hp: formatFormationCoefficient(10, formationScale),
+        })}
       />,
       <PillBonusLabel
         key="item-xuesha-lifesteal"
@@ -771,7 +792,10 @@ export function describeItemEffects(definition?: ItemDefinition): ReactNode[] {
         icon={<StatGlyph glyph="phys-damage" size={14.5} />}
         label={t('market.effect.badgeGengjinDamage')}
         tone="gold"
-        value={t('market.effect.gengjinDamageFormula')}
+        value={t('market.effect.gengjinDamageFormula', {
+          ad: formatFormationCoefficient(180, formationScale),
+          flat: formatFormationCoefficient(25, formationScale),
+        })}
       />,
       <PillBonusLabel
         key="item-gengjin-cost"
@@ -802,7 +826,10 @@ export function describeItemEffects(definition?: ItemDefinition): ReactNode[] {
         icon={<StatGlyph glyph="spell-damage" size={14.5} />}
         label={t('market.effect.badgeFentianDamage')}
         tone="crimson"
-        value={t('market.effect.fentianDamageFormula')}
+        value={t('market.effect.fentianDamageFormula', {
+          ap: formatFormationCoefficient(120, formationScale),
+          mana: formatFormationCoefficient(10, formationScale),
+        })}
       />,
       <PillBonusLabel
         key="item-fentian-cost"
@@ -833,7 +860,10 @@ export function describeItemEffects(definition?: ItemDefinition): ReactNode[] {
         icon={<StatGlyph glyph="phys-damage" size={14.5} />}
         label={t('market.effect.badgeZhenyueCounter')}
         tone="amber"
-        value={t('market.effect.zhenyueCounterFormula')}
+        value={t('market.effect.zhenyueCounterFormula', {
+          armor: formatFormationCoefficient(60, formationScale),
+          mres: formatFormationCoefficient(40, formationScale),
+        })}
       />,
       <PillBonusLabel
         key="item-zhenyue-cost"
@@ -1228,10 +1258,12 @@ export function extractBuffBonusItems(buff: {
   stacks?: number
   isPerStack?: boolean
   teamWide?: boolean
+  formationDamageBonusPoints?: number
 }) : BonusAsideItem[] {
   const t = getT()
   const items: BonusAsideItem[] = []
   const stacks = buff.stacks && buff.stacks > 0 ? buff.stacks : 1
+  const formationScale = resolveFormationDamageScale(buff.formationDamageBonusPoints)
 
   // 0. 阵法类战术 Buff 结构化专属解析
   if (buff.buffId === 'formation.tianlei') {
@@ -1252,7 +1284,10 @@ export function extractBuffBonusItems(buff: {
         glyph: 'phys-damage',
         label: t('market.effect.badgeTianleiDamage'),
         tone: 'cyan',
-        value: t('market.effect.tianleiDamageFormula'),
+        value: t('market.effect.tianleiDamageFormula', {
+          ap: formatFormationCoefficient(50, formationScale),
+          flat: formatFormationCoefficient(10, formationScale),
+        }),
       },
       {
         glyph: 'mp-regen',
@@ -1286,7 +1321,9 @@ export function extractBuffBonusItems(buff: {
         glyph: 'phys-damage',
         label: t('market.effect.badgeXueshaDamage'),
         tone: 'crimson',
-        value: t('market.effect.xueshaDamageFormula'),
+        value: t('market.effect.xueshaDamageFormula', {
+          hp: formatFormationCoefficient(10, formationScale),
+        }),
       },
       {
         glyph: 'hp-regen',
@@ -1342,7 +1379,10 @@ export function extractBuffBonusItems(buff: {
         glyph: 'phys-damage',
         label: t('market.effect.badgeGengjinDamage'),
         tone: 'gold',
-        value: t('market.effect.gengjinDamageFormula'),
+        value: t('market.effect.gengjinDamageFormula', {
+          ad: formatFormationCoefficient(180, formationScale),
+          flat: formatFormationCoefficient(25, formationScale),
+        }),
       },
       {
         glyph: 'mp-regen',
@@ -1370,7 +1410,10 @@ export function extractBuffBonusItems(buff: {
         glyph: 'spell-damage',
         label: t('market.effect.badgeFentianDamage'),
         tone: 'crimson',
-        value: t('market.effect.fentianDamageFormula'),
+        value: t('market.effect.fentianDamageFormula', {
+          ap: formatFormationCoefficient(120, formationScale),
+          mana: formatFormationCoefficient(10, formationScale),
+        }),
       },
       {
         glyph: 'mp-regen',
@@ -1398,7 +1441,10 @@ export function extractBuffBonusItems(buff: {
         glyph: 'phys-damage',
         label: t('market.effect.badgeZhenyueCounter'),
         tone: 'amber',
-        value: t('market.effect.zhenyueCounterFormula'),
+        value: t('market.effect.zhenyueCounterFormula', {
+          armor: formatFormationCoefficient(60, formationScale),
+          mres: formatFormationCoefficient(40, formationScale),
+        }),
       },
       {
         glyph: 'mp-regen',

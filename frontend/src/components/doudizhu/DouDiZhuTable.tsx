@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import { useT } from '../../i18n'
 import { formatNumber } from '../../game/format'
 import { resolvePlayerActorId } from '../../game/avatarStore'
+import { useDocumentVisible } from '../../game/combatVfxStore'
 import { useSocialStore } from '../../game/socialStore'
 import type { DouDiZhuGameDto } from '../../network/protocol'
 import { CharacterAvatar } from '../CharacterAvatar'
@@ -140,13 +141,14 @@ export const DouDiZhuTable = memo(function DouDiZhuTable({ game, mySeat, canRema
     return { left: r.left + position.left * scaleX, top: r.top + position.top * scaleY, width: slots.width * scaleX, height: slots.height * scaleY }
   }
 
+  const documentVisible = useDocumentVisible()
   const clockIntervalMs = intro || revealing ? 50 : active ? 250 : 0
   useEffect(() => {
-    if (clockIntervalMs <= 0) return undefined
+    if (clockIntervalMs <= 0 || !documentVisible) return undefined
     setNow(Date.now())
     const timer = window.setInterval(() => setNow(Date.now()), clockIntervalMs)
     return () => window.clearInterval(timer)
-  }, [clockIntervalMs])
+  }, [clockIntervalMs, documentVisible])
   useLayoutEffect(() => {
     setClockSync({ gameId: game.gameId, version: game.version,
       serverAt: game.serverNowUnixMilliseconds, clientAt: Date.now() })

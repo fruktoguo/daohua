@@ -47,7 +47,23 @@ if [[ "$TARGET_TIME" == *Z ]]; then TARGET_TIME="${TARGET_TIME%Z}+00:00"; fi
 [[ -n "$OUTPUT_DIR" && "$OUTPUT_DIR" == /tmp/daohua-pitr-* ]] || { printf 'output 必须是 /tmp/daohua-pitr-* 隔离目录。\n' >&2; exit 2; }
 [[ ! -e "$OUTPUT_DIR" ]] || { printf '输出目录已存在，为避免覆盖请换用新目录: %s\n' "$OUTPUT_DIR" >&2; exit 1; }
 [[ -d "$WAL_ARCHIVE_DIR" ]] || { printf '找不到 WAL 归档目录: %s\n' "$WAL_ARCHIVE_DIR" >&2; exit 1; }
-WAL_ARCHIVE_DIR="$WAL_ARCHIVE_DIR" "$SCRIPT_DIR/wal-archive.sh" verify --historical
+wal_script=""
+if [[ -x "$SCRIPT_DIR/wal-archive.sh" ]]; then
+  wal_script="$SCRIPT_DIR/wal-archive.sh"
+elif [[ -x "$SCRIPT_DIR/archive-wal/wal-archive.sh" ]]; then
+  wal_script="$SCRIPT_DIR/archive-wal/wal-archive.sh"
+fi
+if [[ -n "$wal_script" ]]; then
+  WAL_ARCHIVE_DIR="$WAL_ARCHIVE_DIR" "$wal_script" verify --historical
+else
+  shopt -s nullglob
+  wal_gz_segments=("$WAL_ARCHIVE_DIR"/*.gz)
+  shopt -u nullglob
+  if ((${#wal_gz_segments[@]} > 0)); then
+    printf 'WAL 归档目录存在 .gz 归档段但缺少 wal-archive.sh 校验脚本，拒绝继续恢复。\n' >&2
+    exit 1
+  fi
+fi
 
 backup_check_sha "$BASE_ARCHIVE" || { printf '物理备份缺少有效 SHA-256 校验对，拒绝恢复。\n' >&2; exit 1; }
 

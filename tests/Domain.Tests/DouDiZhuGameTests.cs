@@ -235,6 +235,27 @@ public sealed class DouDiZhuGameTests
         Assert.Equal(1_000d, redealt.EscrowedStake);
     }
 
+    [Fact]
+    public void SetHosted_NeverExtendsTurnDeadlineAndClampsActionAvailableAtToDeadline()
+    {
+        var game = NewGame(firstBidder: 0);
+        var originalDeadline = game.TurnDeadlineAt;
+
+        var t1 = game.ActionAvailableAt + TimeSpan.FromSeconds(4);
+        game = DouDiZhuGame.SetHosted(game, Players[0], game.Version, true, t1);
+        Assert.Equal(originalDeadline, game.TurnDeadlineAt);
+        Assert.Equal(t1, game.ActionAvailableAt);
+
+        var t2 = t1 + TimeSpan.FromSeconds(4);
+        game = DouDiZhuGame.SetHosted(game, Players[0], game.Version, false, t2);
+        Assert.Equal(originalDeadline, game.TurnDeadlineAt);
+
+        var afterDeadline = originalDeadline + TimeSpan.FromSeconds(5);
+        game = DouDiZhuGame.SetHosted(game, Players[0], game.Version, true, afterDeadline);
+        Assert.Equal(originalDeadline, game.TurnDeadlineAt);
+        Assert.Equal(originalDeadline, game.ActionAvailableAt);
+    }
+
     private static DouDiZhuGameState NewGame(int firstBidder, int tier = 1) => DouDiZhuGame.CreateWithDeck(
         Guid.Parse("10000000-0000-0000-0000-000000000001"),
         tier, Players, DouDiZhuRules.GetBaseStake(tier), Deck, firstBidder, Now);

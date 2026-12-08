@@ -877,7 +877,7 @@ test('火神特质：全伤害转火（不改物理/术法/真伤类别）、等
   assert.ok(Math.abs(diskBookRow.damageDealtByElement.fire - allDiskPlayerDmg) <= 1e-8)
   assert.ok(diskRanhun > 0)
 
-  // 4. 蓄意爆发：主目标真伤（200，忽略火增减伤但计入火统计），副目标物理溅射转为火系物理并受火增减伤
+  // 4. 蓄意爆发：主目标真伤（200，对齐后端 CombatTraitReactions 保持无属性真伤），副目标物理溅射转为火系物理并受火增减伤
   const xuyiEnemyStats = createCombatantStats(10_000, 10, 0, 100, 0, 0, CombatDamageKind.Physical, {
     magicResistance: 0,
     fireDamageReductionPoints: 100,
@@ -917,8 +917,8 @@ test('火神特质：全伤害转火（不改物理/术法/真伤类别）、等
   assert.ok(Math.abs(splashBurst.damage - (categoryResistanceDamage(200, 0) * 1.1) / 2) <= 1e-8)
   const xuyiBook = xuyiEnc.statsBook.entries.find(e => e.unitKey === 'player')
   assert.ok(xuyiBook)
-  assert.equal(xuyiBook.damageDealtByElement.none, 0)
-  assert.ok(xuyiBook.damageDealtByElement.fire >= primaryBurst.damage + splashBurst.damage)
+  assert.equal(xuyiBook.damageDealtByElement.none, primaryBurst.damage)
+  assert.ok(xuyiBook.damageDealtByElement.fire >= splashBurst.damage)
 
   // 5. 端到端单人与组队消耗品（雷击符原 wood -> fire，不留 wood/none 伤害）
   const soloTemplate = parityCases.runCases.find(c => c.mode === 'solo' || c.request.members.length === 1)

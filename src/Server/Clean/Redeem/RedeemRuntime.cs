@@ -126,7 +126,7 @@ public sealed class RedeemRuntime(
         bool neverExpire)
     {
         var now = Now;
-        var title = (rawTitle ?? string.Empty).Trim();
+        var title = Utf8TextSanitizer.SanitizeSingleLine(rawTitle);
         if (title.Length == 0 || title.Length > RedeemCodeRules.MaxTitleLength)
             throw new RedeemOperationException(RedeemOperationFailure.InvalidArgument, $"批次名称长度必须在 1~{RedeemCodeRules.MaxTitleLength} 字之间。");
 
@@ -147,7 +147,9 @@ public sealed class RedeemRuntime(
         var merged = new Dictionary<(string ItemId, int EnhancementLevel), double>();
         foreach (var entry in rawRewards)
         {
-            var itemId = (entry.ItemId ?? string.Empty).Trim();
+            if (entry is null)
+                throw new RedeemOperationException(RedeemOperationFailure.InvalidArgument, "奖励条目不能为空。");
+            var itemId = Utf8TextSanitizer.SanitizeSingleLine(entry.ItemId);
             if (itemId.Length == 0)
                 throw new RedeemOperationException(RedeemOperationFailure.InvalidArgument, "奖励物品 ID 不能为空。");
 

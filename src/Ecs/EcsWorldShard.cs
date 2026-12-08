@@ -180,13 +180,34 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         => ExecuteOwned(() => GetPlayer(playerId).GetComponent<PlayerIdentityComponent>()!.DirtySections.ExceptWith(sections));
 
     /// <summary>事务失败时恢复请求前的脏边界，避免旧脏段在恢复组件后丢失。</summary>
-    public void RestoreDirtySections(Guid playerId, IEnumerable<PlayerSectionKind> sections)
+    public void RestoreDirtySections(Guid playerId, IEnumerable<PlayerSectionKind> sections,
+        IReadOnlyDictionary<PlayerSectionKind, long>? dirtyMarks = null)
         => ExecuteOwned(() =>
         {
-            var dirty = GetPlayer(playerId).GetComponent<PlayerIdentityComponent>()!.DirtySections;
-            dirty.Clear();
-            dirty.UnionWith(sections);
+            var identity = GetPlayer(playerId).GetComponent<PlayerIdentityComponent>()!;
+            identity.DirtySections.Clear();
+            identity.DirtySections.UnionWith(sections);
+            if (dirtyMarks is not null)
+            {
+                identity.DirtyMarks.Clear();
+                foreach (var (section, mark) in dirtyMarks)
+                    identity.DirtyMarks[section] = mark;
+            }
         });
+
+    /// <summary>单次进入 Fiber 原子捕获玩家当前脏分段集合与脏流水号快照，供未提交命令/模拟回滚对齐恢复。</summary>
+    public PlayerDirtyCheckpoint CaptureDirtyCheckpoint(Guid playerId)
+        => ExecuteOwned(() =>
+        {
+            var identity = GetPlayer(playerId).GetComponent<PlayerIdentityComponent>()!;
+            return new PlayerDirtyCheckpoint(
+                identity.DirtySections.ToArray(),
+                new Dictionary<PlayerSectionKind, long>(identity.DirtyMarks));
+        });
+
+    /// <summary>回滚恢复玩家脏分段集合与脏流水号快照。</summary>
+    public void RestoreDirtyCheckpoint(Guid playerId, PlayerDirtyCheckpoint checkpoint)
+        => RestoreDirtySections(playerId, checkpoint.Sections, checkpoint.Marks);
 
     /// <summary>PG 提交回执的余额是宿主权威；只更新资产组件，不重建其它玩家组件。</summary>
     public void SyncAssetBalances(Guid playerId, IReadOnlyCollection<AssetBalance> balances)
@@ -1434,7 +1455,10 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         for (var i = 0; i < actions.Length; i++)
         {
             var a = queue.Actions[i];
-            actions[i] = new QueuedActionState(a.Id, a.Intent, a.EnqueuedAt, a.Status, a.ProgressSeconds, a.RemainingRepeats, a.CompletedRepeats, a.Expedition, a.Travel, a.Participation, a.EnhancementCurrentLevel, CombatTraitRules.CloneLockedTechniqueTraits(a.LockedTechniqueTraits));
+            var clonedIntent = a.Intent.Parameters is { Count: > 0 } intentParams
+                ? a.Intent with { Parameters = new Dictionary<string, double>(intentParams, StringComparer.Ordinal) }
+                : a.Intent;
+            actions[i] = new QueuedActionState(a.Id, clonedIntent, a.EnqueuedAt, a.Status, a.ProgressSeconds, a.RemainingRepeats, a.CompletedRepeats, a.Expedition, a.Travel, a.Participation, a.EnhancementCurrentLevel, CombatTraitRules.CloneLockedTechniqueTraits(a.LockedTechniqueTraits));
         }
         var state = new PlayerAggregateState(new PlayerId(identity.PlayerId), new AccountId(Guid.Parse(identity.AccountId)), identity.DisplayName, identity.CreatedAt, queue.LastAdvancedAt, identity.Presence, identity.OfflineSinceAt, identity.StateVersion, identity.GameDataFingerprint,
             new PlayerProgressionState(progression.RealmLevel, progression.Experience, progression.CompletedActions, progression.Progression.SimulationCarrySeconds, progression.Progression.NormalKills, progression.Progression.EliteKills, progression.Progression.BossKills, progression.Progression.TotalDefeats, progression.Progression.CultivationSeconds, progression.AgeSeconds, progression.Progression.Foundation, progression.Progression.CombatExperience, progression.Progression.LifetimeExperience, progression.Progression.TraitIds.Count > 0 ? progression.Progression.TraitIds.ToArray() : null, progression.Progression.DefeatedMonsterIds.Count > 0 ? progression.Progression.DefeatedMonsterIds.ToArray() : null, progression.Progression.UnlockedTraits.Count > 0 ? progression.Progression.UnlockedTraits.Values.ToArray() : null, progression.Progression.HeavenGate.RolledValues, progression.Progression.HeavenGate.ConfirmedValues, progression.Progression.HeavenGate.Entered, progression.Progression.HeavenGate.RerollCount, progression.Progression.StagedEnhancements.Count > 0 ? progression.Progression.StagedEnhancements.Values.Select(r => r.Clone()).ToArray() : null, progression.Progression.DuelWins, progression.Progression.DuelLosses, progression.Progression.Genji.Points, progression.Progression.Genji.Unlocked, progression.Progression.TiliValue, progression.Progression.TiliUpdatedAtUnixSeconds),
@@ -1444,13 +1468,58 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 world.World.NodeBuildingUsages.Count > 0 ? world.World.NodeBuildingUsages.ToArray() : [],
                 world.World.TeleportAnchors.Count > 0 ? world.World.TeleportAnchors.ToArray() : null,
                 world.World.MingshiTeleportCooldownUntilUnixSeconds),
-            new PlayerCombatStateDocument(resources.Hitpoints, resources.MaxHitpoints, resources.Manapoints, resources.MaxManapoints, combat.AttackPower, combat.Defense, resources.Resources.RegenCarrySeconds) { Skills = combat.Combat.Skills, Buffs = combat.Combat.Buffs, TalismanCooldowns = combat.Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(combat.Combat.TalismanCooldowns, StringComparer.Ordinal) : null },
-            buffs.Active.ToArray(), loadout.Loadout.EquippedInstances.ToArray(), loadout.Loadout.LearnedAbilities.ToArray(), new PlayerSettingsStateDocument(settings.Settings.Locale, settings.Settings.NotificationsEnabled, settings.Settings.LoopEnabled, settings.Settings.AutoTravelEnabled, settings.Settings.AutoUseSlots.ToArray(), settings.Settings.RenameCooldownUntilUnixSeconds, settings.Settings.QueuePaused, settings.Settings.TutorialStep, settings.Settings.TutorialRewardsStep, settings.Settings.Avatar, settings.Settings.UnlockedAvatars.ToArray(), settings.Settings.RespawnPolicy, settings.Settings.RespawnTargetPlayerId, settings.Settings.PublicLoadoutVisible, settings.Settings.LoadoutInspectPrice, settings.Settings.AppliedPresetActionId, settings.Settings.MonthlyCardExpiresAtUnixSeconds), actions, loadout.Loadout.Export(), duel.Document,
+            new PlayerCombatStateDocument(resources.Hitpoints, resources.MaxHitpoints, resources.Manapoints, resources.MaxManapoints, combat.AttackPower, combat.Defense, resources.Resources.RegenCarrySeconds) { Skills = CloneCombatSkills(combat.Combat.Skills), Buffs = CloneCombatBuffs(combat.Combat.Buffs), TalismanCooldowns = combat.Combat.TalismanCooldowns.Count > 0 ? new Dictionary<string, double>(combat.Combat.TalismanCooldowns, StringComparer.Ordinal) : null },
+            CloneActiveBuffs(buffs.Active), loadout.Loadout.EquippedInstances.ToArray(), loadout.Loadout.LearnedAbilities.ToArray(), new PlayerSettingsStateDocument(settings.Settings.Locale, settings.Settings.NotificationsEnabled, settings.Settings.LoopEnabled, settings.Settings.AutoTravelEnabled, settings.Settings.AutoUseSlots.ToArray(), settings.Settings.RenameCooldownUntilUnixSeconds, settings.Settings.QueuePaused, settings.Settings.TutorialStep, settings.Settings.TutorialRewardsStep, settings.Settings.Avatar, settings.Settings.UnlockedAvatars.ToArray(), settings.Settings.RespawnPolicy, settings.Settings.RespawnTargetPlayerId, settings.Settings.PublicLoadoutVisible, settings.Settings.LoadoutInspectPrice, settings.Settings.AppliedPresetActionId, settings.Settings.MonthlyCardExpiresAtUnixSeconds), actions, loadout.Loadout.Export(), duel.Document,
             loadout.Loadout.EquippedItemIds.ToArray());
         var inventory = entity.GetComponent<PlayerInventoryComponent>() is { } invComponent
             ? new Dictionary<AssetKey, double>(invComponent.Items)
             : new Dictionary<AssetKey, double>();
         return new EcsPlayerSnapshot(identity.PlayerId, entity.ID, state, inventory);
+    }
+
+    private static PlayerCombatSkillState CloneCombatSkills(PlayerCombatSkillState skills)
+        => ReferenceEquals(skills, PlayerCombatSkillState.Empty)
+            ? PlayerCombatSkillState.Empty
+            : skills with
+            {
+                Cooldowns = skills.Cooldowns is { Count: > 0 } cooldowns ? cooldowns.ToArray() : []
+            };
+
+    private static PlayerCombatBuffState CloneCombatBuffs(PlayerCombatBuffState buffs)
+    {
+        if (buffs.Buffs is not { Count: > 0 } list)
+            return ReferenceEquals(buffs, PlayerCombatBuffState.Empty) ? PlayerCombatBuffState.Empty : new PlayerCombatBuffState([]);
+        var copy = new CombatBuffCarry[list.Count];
+        for (var i = 0; i < list.Count; i++)
+        {
+            var item = list[i];
+            copy[i] = item with
+            {
+                Effects = item.Effects is { Count: > 0 } fx ? fx.ToArray() : (item.Effects is null ? null : []),
+                StatRatios = item.StatRatios is { Count: > 0 } sr
+                    ? new Dictionary<string, double>(sr, StringComparer.Ordinal)
+                    : (item.StatRatios is null ? null : new Dictionary<string, double>(StringComparer.Ordinal))
+            };
+        }
+        return new PlayerCombatBuffState(copy);
+    }
+
+    private static ActiveBuff[] CloneActiveBuffs(IReadOnlyList<ActiveBuff> active)
+    {
+        if (active.Count == 0) return [];
+        var copy = new ActiveBuff[active.Count];
+        for (var i = 0; i < active.Count; i++)
+        {
+            var item = active[i];
+            copy[i] = item with
+            {
+                Effects = item.Effects is { Count: > 0 } fx ? fx.ToArray() : (item.Effects is null ? null : []),
+                StatRatios = item.StatRatios is { Count: > 0 } sr
+                    ? new Dictionary<string, double>(sr, StringComparer.Ordinal)
+                    : (item.StatRatios is null ? null : new Dictionary<string, double>(StringComparer.Ordinal))
+            };
+        }
+        return copy;
     }
 
     /// <summary>销毁本分片 Fiber 与所有权门闩，并归还追踪桥接及异常开关租约。</summary>
@@ -1479,6 +1548,13 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
 /// <param name="State">完整领域聚合状态（八分段 + 行动队列）。</param>
 /// <param name="Assets">资产余额快照（AssetKey → 数量）。</param>
 public sealed record EcsPlayerSnapshot(Guid PlayerId, long EntityId, PlayerAggregateState State, IReadOnlyDictionary<AssetKey, double> Assets);
+
+/// <summary>玩家脏分段集合与脏流水号的一致性回滚检查点。</summary>
+/// <param name="Sections">待落盘脏分段数组。</param>
+/// <param name="Marks">各分段单调脏流水号映射快照。</param>
+public readonly record struct PlayerDirtyCheckpoint(
+    PlayerSectionKind[] Sections,
+    IReadOnlyDictionary<PlayerSectionKind, long> Marks);
 
 /// <summary>Server.Clean 与 ECS 之间的纯数据节点建筑投影，避免 Ecs 项目反向引用宿主程序集。</summary>
 /// <param name="Version">宿主侧投影版本号；相同版本且内容一致时跳过写入。</param>

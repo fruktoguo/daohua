@@ -360,10 +360,13 @@ export const useAccountStore = create<AccountStore>((set, get) => ({
   registerWithAuth: (account, password, displayName, invitationCode) =>
     authenticate(() => requestRegister(account, password, displayName, invitationCode), REGISTER_ERROR_CODE_MAP, 'app.login.errorRegisterFailed'),
   loginWithNativeTapTap: data => authenticate(
-    () => requestJson<AuthResponseDto>('/api/v1/auth/taptap/native-login', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
+    async () => {
+      const riskSignals = await collectAccountSignals()
+      return requestJson<AuthResponseDto>('/api/v1/auth/taptap/native-login', {
+        method: 'POST',
+        body: JSON.stringify({ ...data, riskSignals }),
+      })
+    },
     TAPTAP_LOGIN_ERROR_CODE_MAP,
     'app.login.tapTapAuthFailed',
   ),

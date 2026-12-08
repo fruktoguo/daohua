@@ -311,7 +311,7 @@ public static class DouDiZhuGame
         };
     }
 
-    /// <summary>切换本人托管；取消当前回合托管时重新给予完整操作时限。</summary>
+    /// <summary>切换本人托管；保持当前回合总截止时间不变，防止反复切换托管无限续时。</summary>
     public static DouDiZhuGameState SetHosted(DouDiZhuGameState state, Guid playerId,
         long expectedVersion, bool hosted, DateTimeOffset now)
     {
@@ -323,12 +323,16 @@ public static class DouDiZhuGame
 
         var hostedSeats = state.HostedSeats.ToArray();
         hostedSeats[seat] = hosted;
+        var nextActionAvailableAt = seat == state.CurrentSeat && now > state.ActionAvailableAt
+            ? (now <= state.TurnDeadlineAt ? now : state.TurnDeadlineAt)
+            : state.ActionAvailableAt;
+        if (hosted && seat == state.CurrentSeat && nextActionAvailableAt > state.TurnDeadlineAt)
+            nextActionAvailableAt = state.TurnDeadlineAt;
         return state with
         {
             HostedSeats = hostedSeats,
-            ActionAvailableAt = seat == state.CurrentSeat && now > state.ActionAvailableAt ? now : state.ActionAvailableAt,
-            TurnDeadlineAt = !hosted && seat == state.CurrentSeat
-                ? (now > state.ActionAvailableAt ? now : state.ActionAvailableAt) + TurnTimeout : state.TurnDeadlineAt,
+            ActionAvailableAt = nextActionAvailableAt,
+            TurnDeadlineAt = state.TurnDeadlineAt,
             Version = state.Version + 1,
             UpdatedAt = now
         };

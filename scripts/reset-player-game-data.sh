@@ -230,8 +230,9 @@ for (const line of lines) {
 
 const sqlOut = process.env.AVATAR_SQL_OUT;
 if (sqlOut) {
+  const escSql = s => String(s ?? "").replace(/\x27/g, "\x27\x27");
   const stmts = rows.map(r => 
-    `INSERT INTO identity.player_preserved_avatars (player_id, avatar, unlocked_avatars, updated_at) VALUES (\x27${r.playerId}\x27, \x27${r.avatar}\x27, ARRAY[${r.unlocked.map(a => `\x27${a}\x27`).join(",")}], now()) ON CONFLICT (player_id) DO UPDATE SET avatar = EXCLUDED.avatar, unlocked_avatars = EXCLUDED.unlocked_avatars, updated_at = now();`
+    `INSERT INTO identity.player_preserved_avatars (player_id, avatar, unlocked_avatars, updated_at) VALUES (\x27${escSql(r.playerId)}\x27, \x27${escSql(r.avatar)}\x27, ARRAY[${r.unlocked.map(a => `\x27${escSql(a)}\x27`).join(",")}], now()) ON CONFLICT (player_id) DO UPDATE SET avatar = EXCLUDED.avatar, unlocked_avatars = EXCLUDED.unlocked_avatars, updated_at = now();`
   );
   fs.writeFileSync(sqlOut, stmts.join("\n") + "\n");
 }
@@ -332,6 +333,19 @@ WHERE a.login_normalized NOT LIKE 'bot_%'
   AND ($SCOPE_WHERE)
   AND ($EXCLUDE_WHERE);
 
+-- 2.1 保护进行中的斗地主活跃牌局（禁止在托管金未结算时强删玩家资产）
+DO \$\$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM social.doudizhu_games g
+        WHERE g.status = 0
+          AND EXISTS (SELECT 1 FROM _reset_targets t WHERE t.player_id = ANY(g.player_ids))
+    ) THEN
+        RAISE EXCEPTION '目标玩家存在进行中的斗地主活跃牌局（status = 0），请先等待牌局结算后再执行重置';
+    END IF;
+END \$\$;
+
 -- 3. 统计商店消费功德返还
 CREATE TEMP TABLE _merit_refunds ON COMMIT DROP AS
 SELECT 
@@ -347,8 +361,8 @@ WHERE l.player_id IN (SELECT player_id FROM _reset_targets)
 GROUP BY l.player_id, l.asset_id;
 
 -- 4. 资产域重置：清除非功德资产与全部装备实例
-DELETE FROM economy.player_asset_instances WHERE owner_player_id IN (SELECT player_id FROM _reset_targets);
 DELETE FROM economy.reservations WHERE player_id IN (SELECT player_id FROM _reset_targets);
+DELETE FROM economy.player_asset_instances WHERE owner_player_id IN (SELECT player_id FROM _reset_targets);
 DELETE FROM economy.shop_daily_purchases WHERE player_id IN (SELECT player_id FROM _reset_targets);
 
 DELETE FROM economy.player_asset_balances 
@@ -381,6 +395,7 @@ DELETE FROM market.trades t WHERE t.buyer_id IN (SELECT player_id FROM _reset_ta
    OR t.sell_order_id IN (SELECT order_id FROM market.orders o WHERE o.owner_player_id IN (SELECT player_id FROM _reset_targets));
 DELETE FROM market.settlement_claims WHERE player_id IN (SELECT player_id FROM _reset_targets);
 DELETE FROM market.settlement_cursors WHERE player_id IN (SELECT player_id FROM _reset_targets);
+DELETE FROM market.npc_bailout_daily_usage WHERE player_id IN (SELECT player_id FROM _reset_targets);
 DELETE FROM market.orders WHERE owner_player_id IN (SELECT player_id FROM _reset_targets);
 
 -- 6.1 联动校准行情统计（清除已删挂单的在售/求购量，并将无成交记录品种的参考价置空）
@@ -453,6 +468,9 @@ DELETE FROM social.friend_requests WHERE requester_id IN (SELECT player_id FROM 
 DELETE FROM social.player_invitations WHERE invitee_id IN (SELECT player_id FROM _reset_targets)
    OR inviter_id IN (SELECT player_id FROM _reset_targets);
 DELETE FROM social.chat_messages WHERE sender_id IN (SELECT player_id FROM _reset_targets);
+DELETE FROM social.doudizhu_games g
+ WHERE g.status <> 0
+   AND EXISTS (SELECT 1 FROM _reset_targets t WHERE t.player_id = ANY(g.player_ids));
 
 -- 8. 平台与计算节点补算任务清空
 DELETE FROM platform.compute_jobs WHERE player_id IN (SELECT player_id FROM _reset_targets);
@@ -461,6 +479,7 @@ DELETE FROM platform.section_flush_queue WHERE player_id IN (SELECT player_id FR
 DELETE FROM platform.integration_outbox WHERE aggregate_id IN (SELECT player_id FROM _reset_targets);
 
 -- 9. 游戏域状态重置（行动队列、租约、投影、分段与头）
+DELETE FROM game.leaderboard_ranks WHERE player_id IN (SELECT player_id FROM _reset_targets);
 DELETE FROM game.player_runtime_leases WHERE player_id IN (SELECT player_id FROM _reset_targets);
 DELETE FROM game.player_action_queue WHERE player_id IN (SELECT player_id FROM _reset_targets);
 DELETE FROM game.player_projection WHERE player_id IN (SELECT player_id FROM _reset_targets);
@@ -473,7 +492,7 @@ DELETE FROM identity.auth_sessions WHERE account_id IN (SELECT account_id FROM _
 COMMIT;
 "
 
-ssh "$REMOTE_HOST" "sudo docker exec -i daohua-db psql -U daohua -d daohua -v ON_ERROR_STOP=1 -c \"$RESET_TX_SQL\""
+printf '%s\n' "$RESET_TX_SQL" | ssh "$REMOTE_HOST" "sudo docker exec -i daohua-db psql -U daohua -d daohua -v ON_ERROR_STOP=1 -f -"
 
 printf '\n\033[32;1m✔ 目标角色游戏域数据重置完成！\033[0m\n'
 printf '  - 账号与角色道号完好保留；\n'

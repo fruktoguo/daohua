@@ -2610,15 +2610,30 @@ common.itemMenu.viewMarketBook,查看盘口,View Market
 common.localeName,简体中文,English
 common.maxLevelReached,已达最高等级,Max Level Reached
 common.net.catalogVersionMismatch,游戏配表版本不一致，请稍后重试。,Game catalog version mismatch. Please try again shortly.
+common.net.cmdError.abilityNotLearned,尚未习得该功法。,You have not learned this ability yet.
 common.net.cmdError.actionLocked,该行动尚未解锁。,This action is not unlocked yet.
 common.net.cmdError.actionNotFound,目标行动不存在或已结束。,Target action does not exist or has already ended.
 common.net.cmdError.alreadyAtTarget,已身处目标地点，无需移动。,You are already at the target location.
+common.net.cmdError.avatarLocked,该本命形象尚未解锁。,This avatar has not been unlocked yet.
 common.net.cmdError.awakeningCatalogChanged,特质目录已更新，请刷新后重试。,Trait catalog has been updated. Please refresh and try again.
 common.net.cmdError.awakeningNotApplied,觉醒未完成，未消耗觉醒石。,Awakening did not complete; no Awakening Stones were consumed.
+common.net.cmdError.buildFailed,建造未能发起，请检查条件后重试。,Failed to start construction. Check requirements and try again.
+common.net.cmdError.buildingBusy,该建筑正在修筑或升级中。,This building is currently under construction or upgrading.
+common.net.cmdError.buildingExists,该建筑已存在，无需重复建造。,This building already exists.
+common.net.cmdError.buildingIdle,该建筑当前没有进行中的建造或升级。,This building has no active construction or upgrade.
+common.net.cmdError.buildingIncomplete,该建筑尚未落成。,This building is not yet completed.
+common.net.cmdError.buildingLocked,该建筑尚未解锁。,This building is not unlocked yet.
+common.net.cmdError.buildingNotFound,未找到目标建筑。,Target building was not found.
+common.net.cmdError.buildingUnavailable,当前地点不支持此建筑操作。,Building action is unavailable at this location.
 common.net.cmdError.conflict,当前状态不允许执行此操作。,Cannot perform this action in your current state.
 common.net.cmdError.consciousnessTooLow,神识不足，无法感知或前往该隐藏地点。,Insufficient Spiritual Sense to perceive or reach this hidden location.
+common.net.cmdError.contributeFailed,材料捐献失败，请稍后重试。,Failed to contribute materials. Please try again.
 common.net.cmdError.cooldownActive,当前处于冷却中，请稍后再试。,Cooldown is active. Please try again later.
+common.net.cmdError.duplicate,请勿重复提交相同操作。,Duplicate request. Please do not submit again.
 common.net.cmdError.experienceNotFull,本层修为尚未圆满。,Current realm Cultivation is not full yet.
+common.net.cmdError.expired,目标已过期或已失效。,Target has expired or is no longer valid.
+common.net.cmdError.freeAvatarUnavailable,当前没有可用的免费形象解锁次数。,No free avatar unlock remaining.
+common.net.cmdError.heavenGateAlreadyEntered,已入天门，无需重复操作。,You have already entered the Heaven Gate.
 common.net.cmdError.heavenGateAlreadyRolled,天门已开，灵根已现。,Heaven Gate is already open and Spirit Roots are revealed.
 common.net.cmdError.heavenGateNotEntered,尚未入天门，请先完成入天门。,You have not entered the Heaven Gate yet.
 common.net.cmdError.heavenGateNotRolled,尚未开天门，无法执行此操作。,Heaven Gate has not been opened yet.
@@ -2626,19 +2641,35 @@ common.net.cmdError.inCombat,当前处于战斗中，无法执行该操作。,Ca
 common.net.cmdError.inPartyExpedition,组队讨伐进行中，无法执行此操作。,Cannot perform this action during a party expedition.
 common.net.cmdError.insufficientFoundation,道基底蕴不足。,Insufficient Dao Foundation.
 common.net.cmdError.insufficientItem,所需丹药或物品数量不足。,Insufficient required pills or items.
+common.net.cmdError.insufficientMaterials,所需建造材料不足。,Insufficient construction materials.
 common.net.cmdError.insufficientMerit,功德不足。,Insufficient Merit.
 common.net.cmdError.insufficientResource,所需物品或资源数量不足。,Insufficient items or resources.
 common.net.cmdError.insufficientTili,体力不足。,Insufficient Stamina.
+common.net.cmdError.invalidAbility,功法配置或槽位无效。,Invalid ability selection or slot.
 common.net.cmdError.invalidAllocation,灵根点数分配无效。,Invalid Spirit Root point allocation.
+common.net.cmdError.invalidConsumable,该物品无法在此处装备或使用。,This item cannot be equipped or used here.
+common.net.cmdError.invalidManual,该典籍无法参悟。,This manual cannot be studied.
+common.net.cmdError.invalidMaterials,提交的材料种类或数量无效。,Invalid material type or quantity.
+common.net.cmdError.invalidOrder,挂单参数无效。,Invalid market order parameters.
 common.net.cmdError.invalidQuantity,输入数量无效。,Invalid item quantity.
 common.net.cmdError.invalidTransition,当前状态无法执行此转换。,Invalid state transition for this action.
 common.net.cmdError.itemEnhanceLocked,该装备正处于强化队列锁定中。,This equipment is currently locked in the enhancement queue.
 common.net.cmdError.itemEquipped,该装备已穿戴，请先卸下后再操作。,This equipment is currently equipped. Unequip it first.
+common.net.cmdError.itemNotFound,未找到指定物品。,Specified item was not found.
+common.net.cmdError.itemNotSellable,该物品不可出售。,This item cannot be sold.
+common.net.cmdError.itemNotTradable,该物品不可在坊市交易。,This item cannot be traded on the market.
+common.net.cmdError.marketClaimUnavailable,当前没有可领取的坊市结算收益。,No market settlement proceeds available to claim.
+common.net.cmdError.marketUnavailable,坊市服务暂不可用，请稍后重试。,Market service is temporarily unavailable. Please try again shortly.
 common.net.cmdError.nameTaken,该道号已被占用。,This Daoist title is already taken.
 common.net.cmdError.noPendingReroll,当前没有待采纳的改命灵根。,No pending rerolled Spirit Roots to accept.
 common.net.cmdError.nodeActionUnavailable,该地点无法执行此行动。,This action is unavailable at the selected location.
 common.net.cmdError.nodeNotFound,目标地图地点不存在或已失效。,Target map location was not found.
 common.net.cmdError.notFound,目标不存在或已失效。,Target was not found or is no longer available.
+common.net.cmdError.nothingToContribute,该建筑所需材料已齐备，无需继续捐献。,All required materials for this building have already been contributed.
+common.net.cmdError.orderNotFound,挂单不存在或已结束。,Market order was not found or has already closed.
+common.net.cmdError.ownerOrderExists,该品类已有进行中的同名挂单，请先撤单后再挂。,You already have an active order for this item. Cancel it first.
+common.net.cmdError.priceBelowVendorFloor,挂单单价不能低于系统回收底价。,Order unit price cannot be below the vendor floor price.
+common.net.cmdError.queueEmpty,当前行动队列为空。,Action queue is currently empty.
 common.net.cmdError.realmTooLow,当前境界不足，无法执行此操作。,Current realm is too low for this action.
 common.net.cmdError.recipeLocked,该配方尚未解锁。,This recipe is not unlocked yet.
 common.net.cmdError.shopLimitReached,该商品今日限购已达上限。,Daily purchase limit reached for this item.
@@ -2647,7 +2678,9 @@ common.net.cmdError.slotLocked,目标槽位尚未解锁。,This slot is not unlo
 common.net.cmdError.stateVersionConflict,角色状态已更新，请重试。,Character state was updated. Please try again.
 common.net.cmdError.teleportAnchorEmpty,该命石槽位尚未刻印传送点。,No teleport anchor is inscribed in this Fate Stone slot.
 common.net.cmdError.transactionRejected,交易未能提交，请稍后重试。,Transaction could not be committed. Please try again.
+common.net.cmdError.upgradeFailed,建筑升级未能发起，请检查条件后重试。,Failed to start building upgrade. Check requirements and try again.
 common.net.cmdError.wrongLocation,当前所在位置无法执行此操作。,Cannot perform this action at your current location.
+common.net.cmdError.zongmenUnavailable,宗门服务暂不可用或操作条件不满足。,Sect service is unavailable or requirements are not met.
 common.net.cmdSuccess.abilityLearn,功法参悟完毕。,Technique comprehension complete.
 common.net.cmdSuccess.breakthrough,突破成功，境界晋升。,Breakthrough succeeded! Realm advanced.
 common.net.cmdSuccess.buildingBuild,建造已发起。,Construction started.
@@ -2682,6 +2715,7 @@ common.net.deviceQuotaExceeded,当前设备同时在线的账号数量已达上�
 common.net.duplicateSession,该账号已有在线连接，请关闭其他窗口后重试。,This account is already online. Close other windows and try again.
 common.net.invalidCommand,操作格式无效。,Invalid command format.
 common.net.kickedByOther,账号已在其他窗口或设备登录，当前连接已被替换。,Account logged in elsewhere. This connection has been replaced.
+common.net.parsePacketFailed,协议包解析失败。,Failed to parse protocol packet.
 common.net.parseUnstable,传讯数据持续异常，已重置连接以恢复同步。,Transmission data unstable. Connection reset to restore sync.
 common.net.queueOffline,连接尚未建立，操作将在重连后可用。,Not connected yet. Actions will be available once reconnected.
 common.net.reconnectCircuitBroken,多次重连均未成功，已暂停自动重连，请检查网络后重试。,Multiple reconnection attempts failed. Auto-reconnect paused; check your network and retry.
@@ -2697,6 +2731,35 @@ common.net.snapshotUnavailable,未能恢复游戏进度，请重新连接。,Fai
 common.net.snapshotUpdateRequired,当前版本无法载入游戏，请刷新页面更新。,Current version cannot load the game. Refresh the page to update.
 common.net.versionCircuitBroken,检测到仙途新版本，请按 Ctrl+F5 强制刷新页面。,New version detected. Press Ctrl+F5 to force-refresh.
 common.net.versionUpdating,检测到仙途新版本，正在自动重载...,"New version detected, reloading automatically..."
+common.net.wsError.awakeningSettlementUnknown,未能确认上次觉醒结果，请稍后重试。,Unable to confirm previous awakening result. Please try again shortly.
+common.net.wsError.chatChannelUnavailable,当前频道暂不可用。,This chat channel is currently unavailable.
+common.net.wsError.chatInvalidBody,传音内容无效或超出长度限制。,Message content is invalid or exceeds the length limit.
+common.net.wsError.chatLikeUnavailable,当前无法执行点赞操作。,Unable to like this message right now.
+common.net.wsError.chatQuoteUnavailable,引用的传音不存在或已失效。,Quoted message was not found or is no longer available.
+common.net.wsError.chatRateLimited,传音过于频繁，请稍后再试。,Sending messages too frequently. Please wait a moment.
+common.net.wsError.messageFailed,请求处理失败，请稍后重试。,Failed to process request. Please try again shortly.
+common.net.wsError.riskCheckFailed,环境安全校验未通过，请更换常规浏览器后重试。,Environment security verification failed. Please retry in a standard browser.
+common.net.wsError.socialAlreadyFriends,你们已是道友。,You are already Dao companions.
+common.net.wsError.socialAlreadyInParty,你已在队伍中。,You are already in a party.
+common.net.wsError.socialChannelUnavailable,社交服务暂不可用，请稍后再试。,Social service is temporarily unavailable. Please try again later.
+common.net.wsError.socialDoudizhuInvalid,对弈操作无效或回合状态已更新。,Invalid card action or turn state has changed.
+common.net.wsError.socialDoudizhuUnavailable,当前无法发起或参与对弈。,Card match is currently unavailable.
+common.net.wsError.socialFailed,社交操作未能完成，请稍后重试。,Social action could not be completed. Please try again shortly.
+common.net.wsError.socialInvalidPartyProfile,队伍招募配置无效。,Invalid party recruitment settings.
+common.net.wsError.socialInvitationNotFound,邀请不存在或已失效。,Invitation was not found or has expired.
+common.net.wsError.socialNotFriends,对方尚非你的道友。,Target cultivator is not on your friends list.
+common.net.wsError.socialNotInParty,你当前不在任何队伍中。,You are not currently in a party.
+common.net.wsError.socialNotLeader,仅队长可执行此操作。,Only the party leader can perform this action.
+common.net.wsError.socialPartyFull,目标队伍人数已满。,Target party is already full.
+common.net.wsError.socialPartyNotFound,目标队伍不存在或已解散。,Target party was not found or has disbanded.
+common.net.wsError.socialRateLimited,操作过于频繁，请稍后再试。,Too many social actions. Please try again shortly.
+common.net.wsError.socialRequestExists,已发送过结缘申请，请等待对方回应。,Friend request already sent. Please await their response.
+common.net.wsError.socialRequestNotFound,结缘申请不存在或已处理。,Friend request was not found or was already handled.
+common.net.wsError.socialSeekingNotFound,求组信息不存在或已过期。,Party-seeking entry was not found or has expired.
+common.net.wsError.socialSelfTarget,不能以自身为目标。,You cannot target yourself.
+common.net.wsError.socialTargetInParty,对方已在其他队伍中。,Target cultivator is already in another party.
+common.net.wsError.socialTargetNotFound,未找到目标修士。,Target cultivator was not found.
+common.net.wsError.socialValuationTooLow,身价或境界未达目标队伍要求。,Your valuation or realm does not meet the party requirement.
 common.pickerEmpty,无,None
 common.progressComplete,已圆满 (100%),Complete (100%)
 common.progressMark.ability,参悟,Comprehension
@@ -5971,14 +6034,14 @@ market.effect.damageReductionPct,受击伤害减免 +{n}%,Incoming DMG Reduction
 market.effect.durableTag,部署常驻生效,Persistent while deployed
 market.effect.evasionPostRatio,闪避 {n},Evasion {n}
 market.effect.fentianCostValue,每次 4% 最大法力,4% Max MP per strike
-market.effect.fentianDamageFormula,术攻 120% + 最大法力 10% (火),120% AP + 10% Max MP (Fire)
+market.effect.fentianDamageFormula,术攻 {ap}% + 最大法力 {mana}% (火),{ap}% AP + {mana}% Max MP (Fire)
 market.effect.fentianTriggerValue,每5秒全体轰击,Every 5s (All Enemies)
 market.effect.formationScopePersonal,自身,Self
 market.effect.formationScopeTeam,队伍,Party
 market.effect.formationScopeTeamUnique,队伍,Party
 market.effect.gatheringOutput,采集产出 {value},Gathering Yield {value}
 market.effect.gengjinCostValue,每次 2% 最大法力,2% Max MP per strike
-market.effect.gengjinDamageFormula,物攻 180% + 25 (金),180% ATK + 25 (Metal)
+market.effect.gengjinDamageFormula,物攻 {ad}% + {flat} (金),{ad}% ATK + {flat} (Metal)
 market.effect.gengjinTriggerValue,每5秒单体斩击,Every 5s (Single Target)
 market.effect.healingBonus,额外治疗提升 +{n}%,Bonus Healing +{n}%
 market.effect.hpRegenPerFiveSeconds,每5秒气血回复 +{n},HP Regen +{n} / 5s
@@ -6104,13 +6167,13 @@ market.effect.tenacityFlat,控制韧性 +{n},Tenacity +{n}
 market.effect.threatBonus,额外威胁值 +{n}%,Bonus Threat +{n}%
 market.effect.threatPerSecondMaxHp,每秒获得相当于最大生命 {n} 的威胁值,Gain Threat equal to {n} Max HP /s
 market.effect.tianleiCostValue,每5秒 1% 最大法力,1% Max MP / 5s
-market.effect.tianleiDamageFormula,术攻 50% + 10 (木),50% Spell ATK + 10 (Wood)
+market.effect.tianleiDamageFormula,术攻 {ap}% + {flat} (木),{ap}% Spell ATK + {flat} (Wood)
 market.effect.tianleiTriggerCostValue,1% 最大法力,1% Max MP
 market.effect.tianleiTriggerValue,敌受创 20% 概率 (CD 1秒),20% on enemy hit (1s CD)
 market.effect.unitPerFiveSec,/ 5秒,/ 5s
 market.effect.useAtCombatStart,进入战斗时使用,Used at combat start
 market.effect.xueshaCostValue,每5秒 1% 最大气血,1% Max HP / 5s
-market.effect.xueshaDamageFormula,10% 最大生命 (物理),10% Max HP (Physical)
+market.effect.xueshaDamageFormula,{hp}% 最大生命 (物理),{hp}% Max HP (Physical)
 market.effect.xueshaLifestealValue,100% 实际伤害吸血,100% Lifesteal on actual DMG
 market.effect.xueshaTriggerValue,敌受创 20% 概率 (CD 1秒),20% on enemy hit (1s CD)
 market.effect.xuyiBurstDamageValue,主目标真实 / 其余物理,True DMG to primary / Physical to others
@@ -6118,7 +6181,7 @@ market.effect.xuyiBurstTriggerValue,层数 > 最大生命时命中触发,Trigger
 market.effect.xuyiStackSourceValue,所受实际伤害,Actual DMG taken
 market.effect.yixingConsumeValue,伤害型技能移除 1 层,Damaging skills remove 1 stack
 market.effect.zhenyueCostValue,每次 2% 最大法力,2% Max MP per shield
-market.effect.zhenyueCounterFormula,"护甲 60% + 法抗 40% (土, CD 1秒)","60% Armor + 40% MRES (Earth, 1s CD)"
+market.effect.zhenyueCounterFormula,"护甲 {armor}% + 法抗 {mres}% (土, CD 1秒)","{armor}% Armor + {mres}% MRES (Earth, 1s CD)"
 market.effect.zhenyueShieldValue,每5秒 +5% 最大气血护盾,Every 5s +5% Max HP Shield
 market.enhance.actionColumn,操作,Action
 market.enhance.backToLevels,← 返回等级列表,← Back to Levels

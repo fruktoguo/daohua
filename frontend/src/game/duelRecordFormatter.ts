@@ -111,9 +111,9 @@ function resolveDamageTypeLabel(damageKind: number | undefined, element: number 
 function buildEntitySegment(
   defId: string,
   catalog: DuelRecordCatalog,
+  t: DuelRecordTranslator,
   overrideLabel?: string | null,
 ): LogSegment {
-  const t = getT()
   const baseDefId = stripPerCasterBuffSuffix(defId)
   const ability = catalog.abilities.find(a => a.abilityId === defId)
   if (ability) {
@@ -248,7 +248,7 @@ function appendEffectClause(
           : t('combat.stats.duelRecordBuffOther', { target: targetName }),
       })
       if (defId) {
-        segments.push(buildEntitySegment(defId, catalog))
+        segments.push(buildEntitySegment(defId, catalog, t))
       }
       if ((effect.v ?? 0) > 1) {
         segments.push({ type: 'text', value: ` ×${formatRecordNumber(effect.v ?? 0, false)}` })
@@ -271,7 +271,7 @@ function appendEffectClause(
     case EFFECT_TRAIT_BURST: {
       const dmgType = resolveDamageTypeLabel(effect.dk, effect.el, t)
       if (defId) {
-        segments.push(buildEntitySegment(defId, catalog))
+        segments.push(buildEntitySegment(defId, catalog, t))
         segments.push({ type: 'text', value: t('combat.stats.duelRecordTraitBurstPrefix', { target: targetName, value: val, damageType: dmgType }) })
       } else {
         segments.push({ type: 'text', value: t('combat.stats.duelRecordTraitBurstFallback', { target: targetName, value: val, damageType: dmgType }) })
@@ -282,14 +282,14 @@ function appendEffectClause(
       const dmgType = resolveDamageTypeLabel(effect.dk, effect.el, t)
       segments.push({ type: 'text', value: t('combat.stats.duelRecordFormationStrikeSource', { source: sourceName }) })
       if (defId) {
-        segments.push(buildEntitySegment(defId, catalog))
+        segments.push(buildEntitySegment(defId, catalog, t))
       }
       segments.push({ type: 'text', value: t('combat.stats.duelRecordFormationStrikeTarget', { target: targetName, value: val, damageType: dmgType }) })
       return
     }
     case EFFECT_UPKEEP_COST: {
       if (defId) {
-        segments.push(buildEntitySegment(defId, catalog))
+        segments.push(buildEntitySegment(defId, catalog, t))
         segments.push({
           type: 'text',
           value: !defId.includes('xuesha') && !defId.includes('xueqihuadun')
@@ -334,7 +334,7 @@ export function formatDuelBattleRecord(
           ? 'combat.stats.duelRecordVerbActivate'
           : 'combat.stats.duelRecordVerbUse'
       segments.push({ type: 'text', value: t(verbKey, { actor: actorName }) })
-      segments.push(buildEntitySegment(defId, catalog, overrideName))
+      segments.push(buildEntitySegment(defId, catalog, t, overrideName))
     } else {
       segments.push({ type: 'text', value: actorName })
     }

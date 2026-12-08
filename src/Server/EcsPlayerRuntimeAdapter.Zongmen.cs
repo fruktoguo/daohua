@@ -70,7 +70,7 @@ public sealed partial class EcsPlayerRuntimeAdapter
         if (departure is not null || residence.Disbanded || !residence.IsMember)
         {
             var until = departure is null || departure.At > target ? target : departure.At;
-            var dirty = ecs.GetDirtySections(playerId);
+            var dirty = ecs.CaptureDirtyCheckpoint(playerId);
             if (until > before.LastSimulatedAt) await ecs.RunPlayerOnceAsync(playerId, until, ct);
             RelocateFromResidence(playerId, departure?.AnchorNodeId ?? residence.AnchorNodeId);
             if (nodeBuildings is not null)

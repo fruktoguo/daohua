@@ -219,7 +219,7 @@ public sealed class OpsStorageInsights(NpgsqlDataSource dataSource)
             FROM pg_class c
             JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE c.relkind = 'r'
-              AND n.nspname IN ('identity', 'game', 'economy', 'market', 'platform')
+              AND n.nspname IN ('identity', 'game', 'economy', 'market', 'social', 'platform')
             ORDER BY pg_total_relation_size(c.oid) DESC
             """, connection);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);

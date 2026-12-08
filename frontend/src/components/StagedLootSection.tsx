@@ -1,4 +1,5 @@
 import { memo, useEffect, useState } from 'react'
+import { useDocumentVisible } from '../game/combatVfxStore'
 import { useGameStore } from '../game/gameStore'
 import { formatRemainingSeconds } from '../game/format'
 import { summarizeStagedLoot } from '../game/stagedLoot'
@@ -29,13 +30,15 @@ export const StagedLootSection = memo(function StagedLootSection({
   const isFrozen = Boolean(activeDuelId)
 
   // 仅当存在待入袋暂存物品且未处于斗法冻结态时启用每秒倒计时刷新，无暂存物时零开销。
+  const documentVisible = useDocumentVisible()
   const needsTick = hasStaged && !isFrozen
   const [, setTick] = useState(0)
   useEffect(() => {
-    if (!needsTick) return undefined
+    if (!needsTick || !documentVisible) return undefined
+    setTick(value => value + 1)
     const timer = window.setInterval(() => setTick(value => value + 1), 1000)
     return () => window.clearInterval(timer)
-  }, [needsTick])
+  }, [needsTick, documentVisible])
 
   if (!hasStaged) return null
 

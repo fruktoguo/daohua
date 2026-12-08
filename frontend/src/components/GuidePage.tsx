@@ -423,7 +423,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       }
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(board), fallbackKey, t))
     } finally {
-      if (mountedRef.current && querySeq === listQuerySeqRef.current) {
+      if (mountedRef.current && querySeq === listQuerySeqRef.current && sessionGen === getSessionGeneration()) {
         setLoadingMore(false)
       }
     }
@@ -553,7 +553,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         })
       }
     } finally {
-      if (mountedRef.current) setEditorSubmitting(false)
+      if (mountedRef.current && sessionGen === getSessionGeneration()) setEditorSubmitting(false)
     }
   }, [editingPost, handleShareGuide, selfPlayerId, t])
 
@@ -576,7 +576,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(targetBoard), 'social.guide.actionFailed', t))
     } finally {
-      if (mountedRef.current) setLiking(false)
+      if (mountedRef.current && sessionGen === getSessionGeneration()) setLiking(false)
     }
   }, [detail, liking, t])
 
@@ -607,7 +607,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
       setDetailRefreshTick(n => n + 1)
     } finally {
-      if (mountedRef.current) setUnlocking(false)
+      if (mountedRef.current && sessionGen === getSessionGeneration()) setUnlocking(false)
     }
   }, [detail, t, unlocking])
 
@@ -658,7 +658,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       setPendingTipAmount(null)
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, GUIDE_API_ERROR_CODE_MAP, 'social.guide.actionFailed', t))
     } finally {
-      if (mountedRef.current) setTipping(false)
+      if (mountedRef.current && sessionGen === getSessionGeneration()) setTipping(false)
     }
   }, [detail, pendingTipAmount, t, tipping])
 
@@ -685,7 +685,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       setDeleteConfirmOpen(false)
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(targetBoard), 'social.guide.actionFailed', t))
     } finally {
-      if (mountedRef.current) setDeleting(false)
+      if (mountedRef.current && sessionGen === getSessionGeneration()) setDeleting(false)
     }
   }, [deleting, detail, t])
 
@@ -721,7 +721,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(targetBoard), 'social.guide.actionFailed', t))
     } finally {
-      if (mountedRef.current) setCommentSubmitting(false)
+      if (mountedRef.current && sessionGen === getSessionGeneration()) setCommentSubmitting(false)
     }
   }, [commentInput, commentSubmitting, detail, t])
 
@@ -749,7 +749,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(targetBoard), 'social.guide.actionFailed', t))
     } finally {
-      if (mountedRef.current) setDeletingCommentId(null)
+      if (mountedRef.current && sessionGen === getSessionGeneration()) setDeletingCommentId(null)
     }
   }, [deletingCommentId, detail, t])
 
@@ -792,7 +792,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap('question'), 'social.guide.actionFailed', t))
     } finally {
-      if (mountedRef.current) setAccepting(false)
+      if (mountedRef.current && sessionGen === getSessionGeneration()) setAccepting(false)
     }
   }, [acceptTarget, acceptTipInput, accepting, detail, t])
 
@@ -839,7 +839,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap('question'), 'social.guide.actionFailed', t))
     } finally {
-      if (mountedRef.current) setTippingMerit(false)
+      if (mountedRef.current && sessionGen === getSessionGeneration()) setTippingMerit(false)
     }
   }, [detail, meritTipInput, meritTipTarget, t, tippingMerit])
 
@@ -860,7 +860,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap('trade'), 'social.guide.actionFailed', t))
     } finally {
-      if (mountedRef.current) setTogglingTrade(false)
+      if (mountedRef.current && sessionGen === getSessionGeneration()) setTogglingTrade(false)
     }
   }, [detail, t, togglingTrade])
 

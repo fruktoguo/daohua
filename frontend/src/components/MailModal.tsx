@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { isExternalLocaleActive } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
@@ -279,6 +279,11 @@ export const MailModal = memo(function MailModal({ open, onClose }: MailModalPro
     }
   }, [activeMail?.mailKey])
 
+  const handleSelectMail = useCallback((mailKey: string) => {
+    setMobileShowDetail(true)
+    void selectMail(mailKey)
+  }, [selectMail])
+
   if (!open) return null
 
   const hasClaimable = summary.claimableCount > 0 || mails.some(m => m.hasAttachments && !m.isClaimed)
@@ -301,11 +306,6 @@ export const MailModal = memo(function MailModal({ open, onClose }: MailModalPro
       <span className="mail-expiry-pill">{formatExpiryLabel(activeMail.expiresAt, t)}</span>
     </>
   ) : null
-
-  const handleSelectMail = (mailKey: string) => {
-    setMobileShowDetail(true)
-    void selectMail(mailKey)
-  }
 
   const handleBackToList = () => {
     setMobileShowDetail(false)

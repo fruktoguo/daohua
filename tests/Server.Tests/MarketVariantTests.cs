@@ -14,8 +14,8 @@ namespace Server.Tests;
 /// 坊市装备强化变体盘口契约门禁（TASK-20261004-09）：
 /// 1. market.place 的 variant 仅接受 "+N"（1 ≤ N ≤ EnhancementRules.MaxLevel）且仅限装备资产；
 /// 2. 已装备出售拦截收窄为「同 itemId + 同强化等级」——钱包按变体行冻结，不同级变体互不挤占。
-/// 市场运行时不启动（未就绪）：通过命令层校验的请求由 PlaceAsync 的 EnsureReady 抛出
-/// InvalidOperationException 透出，用例以此证明校验已放行，无需真实数据库。
+/// 市场运行时不启动（未就绪）：通过命令层校验的 WS 请求由 PlaceAsync 的 EnsureReady 抛出
+/// InvalidOperationException 并被适配器收敛为 MARKET_UNAVAILABLE（HTTP 直调仍透出异常），无需真实数据库。
 /// </summary>
 public sealed class MarketVariantTests
 {
@@ -43,13 +43,19 @@ public sealed class MarketVariantTests
         Assert.Equal("INVALID_VARIANT", nonEquipment.Code);
 
         // 装备 "+N"（含 "+03" 异形写法归一 "+3"）与 "+0"（归一基础簿）通过命令层校验，
-        // 由未就绪市场运行时的 EnsureReady 拒绝——证明已越过 INVALID_VARIANT 防线。
+        // 由未就绪市场运行时的 EnsureReady 拒绝并收敛为 MARKET_UNAVAILABLE——证明已越过 INVALID_VARIANT 防线。
         foreach (var variant in new[] { "+3", "+03", "+0" })
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-                await runtime.ExecuteAsync(playerId, "market.place",
-                    PlacePayload("equipment.qingfeng-sword", "buy", variant), 0, Guid.NewGuid()));
+            var allowed = await runtime.ExecuteAsync(playerId, "market.place",
+                PlacePayload("equipment.qingfeng-sword", "buy", variant), 0, Guid.NewGuid());
+            Assert.False(allowed.Success);
+            Assert.Equal("MARKET_UNAVAILABLE", allowed.Code);
         }
+
+        var claimRes = await runtime.ExecuteAsync(playerId, "market.claim",
+            JsonSerializer.SerializeToElement(new { }, ProtocolJson.Options), 0, Guid.NewGuid());
+        Assert.False(claimRes.Success);
+        Assert.Equal("MARKET_UNAVAILABLE", claimRes.Code);
     }
 
     /// <summary>+2 已装备时同级变体出售被 ITEM_EQUIPPED 拦截；基础簿与相邻等级簿不受挤占。</summary>
@@ -78,9 +84,10 @@ public sealed class MarketVariantTests
         // 已装备 +2 不挤占其他变体行：基础簿（""/"+0"）与 +3 均越过装备拦截进入市场层。
         foreach (var variant in new[] { null, "", "+0", "+3" })
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-                await runtime.ExecuteAsync(playerId, "market.place",
-                    PlacePayload("equipment.qingfeng-sword", "sell", variant), 0, Guid.NewGuid()));
+            var allowed = await runtime.ExecuteAsync(playerId, "market.place",
+                PlacePayload("equipment.qingfeng-sword", "sell", variant), 0, Guid.NewGuid());
+            Assert.False(allowed.Success);
+            Assert.Equal("MARKET_UNAVAILABLE", allowed.Code);
         }
     }
 
@@ -102,10 +109,11 @@ public sealed class MarketVariantTests
             }, ProtocolJson.Options), 0, Guid.NewGuid());
         Assert.True(equip.Success, $"{equip.Code}: {equip.Message}");
 
-        // 持有 2 件、穿戴 1 件，卖出 1 件：未超出未装备可用量，放行进入市场层抛出未就绪异常
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await runtime.ExecuteAsync(playerId, "market.place",
-                PlacePayload("equipment.qingfeng-sword", "sell", "+2"), 0, Guid.NewGuid()));
+        // 持有 2 件、穿戴 1 件，卖出 1 件：未超出未装备可用量，放行进入市场层返回 MARKET_UNAVAILABLE
+        var surplus = await runtime.ExecuteAsync(playerId, "market.place",
+            PlacePayload("equipment.qingfeng-sword", "sell", "+2"), 0, Guid.NewGuid());
+        Assert.False(surplus.Success);
+        Assert.Equal("MARKET_UNAVAILABLE", surplus.Code);
 
         // 若卖出 2 件，超出可用量（2 - 1 = 1 < 2），被 ITEM_EQUIPPED 拦截
         var exceed = await runtime.ExecuteAsync(playerId, "market.place",
@@ -144,14 +152,16 @@ public sealed class MarketVariantTests
         Assert.Equal("PRICE_BELOW_VENDOR_FLOOR", cheap.Code);
 
         // 挂卖单：持有 2 颗卖 1 颗，价格合规（100 >= 100），通过命令层检验进入 PlaceAsync
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await runtime.ExecuteAsync(playerId, "market.place",
-                PlacePayload("item.awakening-stone", "sell", null, price: 100d), 0, Guid.NewGuid()));
+        var sellAllowed = await runtime.ExecuteAsync(playerId, "market.place",
+            PlacePayload("item.awakening-stone", "sell", null, price: 100d), 0, Guid.NewGuid());
+        Assert.False(sellAllowed.Success);
+        Assert.Equal("MARKET_UNAVAILABLE", sellAllowed.Code);
 
         // 挂买单：价格合规，通过命令层检验进入 PlaceAsync
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await runtime.ExecuteAsync(playerId, "market.place",
-                PlacePayload("item.awakening-stone", "buy", null, price: 100d), 0, Guid.NewGuid()));
+        var buyAllowed = await runtime.ExecuteAsync(playerId, "market.place",
+            PlacePayload("item.awakening-stone", "buy", null, price: 100d), 0, Guid.NewGuid());
+        Assert.False(buyAllowed.Success);
+        Assert.Equal("MARKET_UNAVAILABLE", buyAllowed.Code);
     }
 
     /// <summary>已穿戴工具（tool-*）与处于强化锁定队列中的装备在 market.place 挂单卖出时分别返回 ITEM_EQUIPPED 与 ITEM_ENHANCE_LOCKED。</summary>
@@ -244,9 +254,10 @@ public sealed class MarketVariantTests
         // 流通功德（item.gongde）：WS 与 HTTP 入口的买卖方向均越过不可交易防线，到达未就绪市场运行时的 EnsureReady。
         foreach (var side in new[] { "sell", "buy" })
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-                await runtime.ExecuteAsync(playerId, "market.place",
-                    PlacePayload("item.gongde", side, null, price: 10d), 0, Guid.NewGuid()));
+            var wsAllowed = await runtime.ExecuteAsync(playerId, "market.place",
+                PlacePayload("item.gongde", side, null, price: 10d), 0, Guid.NewGuid());
+            Assert.False(wsAllowed.Success);
+            Assert.Equal("MARKET_UNAVAILABLE", wsAllowed.Code);
 
             var marketSide = side == "sell" ? Domain.Market.MarketSide.Sell : Domain.Market.MarketSide.Buy;
             await Assert.ThrowsAsync<InvalidOperationException>(async () =>

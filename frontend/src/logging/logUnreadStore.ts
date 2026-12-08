@@ -67,6 +67,7 @@ export const useLogUnreadStore = create<LogUnreadState>((set, get) => ({
   },
   resetAll: () => {
     set({
+      activeGroup: 'all',
       unreadCounts: { ...initialUnreadCounts },
     })
   },

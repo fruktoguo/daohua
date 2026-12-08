@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useState } from 'react'
+import { useDocumentVisible } from '../game/combatVfxStore'
 import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import { formatNumber, formatRemainingSeconds } from '../game/format'
 import { calculateBriefStats } from '../game/statsCalculations'
@@ -182,13 +183,15 @@ export const CombatHeaderRateBar = memo(function CombatHeaderRateBar({
   const marketStats = useGameStoreWhenVisible(hidden, state => state.marketStats)
   const equipmentsCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
 
+  const documentVisible = useDocumentVisible()
   const active = Boolean(!hidden && isCombatHead && currentReport)
   const [tick, setTick] = useState(0)
   useEffect(() => {
-    if (!active) return undefined
+    if (!active || !documentVisible) return undefined
+    setTick(value => value + 1)
     const timer = window.setInterval(() => setTick(value => value + 1), 1000)
     return () => window.clearInterval(timer)
-  }, [active])
+  }, [active, documentVisible])
 
   const stats = useMemo(() => {
     if (!active || !currentReport) return null

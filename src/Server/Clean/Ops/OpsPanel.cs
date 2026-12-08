@@ -584,15 +584,43 @@ public static class OpsPanel
             var amount = request.Amount <= 0 ? 100_000_000d : request.Amount;
             if (request.PlayerId is { } targetId && targetId != Guid.Empty)
             {
+                var wasLoaded = players.TryGetLoaded(targetId) is not null;
                 using var playerCts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
                 playerCts.CancelAfter(TimeSpan.FromSeconds(30));
-                await players.MutateOwnedAsync(targetId, agg =>
+                try
                 {
-                    agg.Progression.Foundation = Math.Max(agg.Progression.Foundation, amount);
-                    agg.Touch(PlayerSectionKind.Progression);
-                }, playerCts.Token);
-                Audit(loggerFactory, context, "grant-foundation", targetId);
-                return Results.Ok(new { action = "grant-foundation", playerId = targetId, amount });
+                    await players.MutateOwnedAsync(targetId, agg =>
+                    {
+                        agg.Progression.Foundation = Math.Max(agg.Progression.Foundation, amount);
+                        agg.Touch(PlayerSectionKind.Progression);
+                    }, playerCts.Token);
+                    await players.FlushAsync(targetId, force: true, playerCts.Token);
+                    Audit(loggerFactory, context, "grant-foundation", targetId);
+                    return Results.Ok(new { action = "grant-foundation", playerId = targetId, amount });
+                }
+                catch (KeyNotFoundException)
+                {
+                    return Results.NotFound(new { code = "PLAYER_NOT_FOUND", message = "目标角色不存在。" });
+                }
+                catch (PlayerOwnershipLostException)
+                {
+                    return Results.Json(new { code = "PLAYER_LEASE_BUSY", message = "目标角色当前租约正忙或由其他实例持有，请稍后重试。" }, statusCode: StatusCodes.Status409Conflict);
+                }
+                catch (OperationCanceledException)
+                {
+                    return Results.Json(new { code = "OPERATION_TIMEOUT", message = "单角色发放底蕴超时或已取消。" }, statusCode: StatusCodes.Status504GatewayTimeout);
+                }
+                finally
+                {
+                    try
+                    {
+                        await players.UnloadTransientOfflineIfNeededAsync(targetId, wasLoaded, CancellationToken.None);
+                    }
+                    catch
+                    {
+                        // 卸载瞬态离线实体异常不覆盖主操作响应
+                    }
+                }
             }
             if (Interlocked.CompareExchange(ref heavyOpGate[1], 1, 0) != 0)
                 return Results.Json(new { code = "OPERATION_IN_PROGRESS", message = "全服发放底蕴正在执行中，请勿重复触发。" }, statusCode: StatusCodes.Status409Conflict);

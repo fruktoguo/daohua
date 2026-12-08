@@ -52,7 +52,7 @@ latest_base=""
 if ((${#bases[@]} > 0)); then latest_base="${bases[-1]}"; fi
 if backup_is_fresh "$latest_base" "${VERIFY_BASE_MAX_AGE_SECONDS:-129600}"; then
   backup_check_sha "$latest_base" || { printf '物理基线缺少校验对或 SHA-256 不符。\n' >&2; exit 1; }
-  if [[ "$VERIFY_BASE_BACKUP" != "1" ]]; then
+  if [[ "${VERIFY_BASE_BACKUP:-0}" != "1" ]]; then
     printf '日常发布跳过物理基线解压与 pg_verifybackup（已校验存在性与 SHA-256: %s；设置 VERIFY_BASE_BACKUP=1 可全量核验）。\n' "$latest_base"
   else
     tmp_dir="$(mktemp -d /tmp/daohua-verify-base.XXXXXX)"

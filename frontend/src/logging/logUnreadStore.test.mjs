@@ -80,6 +80,7 @@ test('logUnreadStore：消息未读计数递增、切换分组自动清零、战
   // 6. resetAll 全部清零
   useLogUnreadStore.getState().resetAll()
   state = useLogUnreadStore.getState()
+  assert.equal(state.activeGroup, 'all', 'resetAll 必须将激活分组复位回 all')
   assert.equal(state.unreadCounts.system, 0)
   assert.equal(state.unreadCounts.all, 0)
 })

@@ -391,3 +391,88 @@ test('第22轮前端静态契约：MingshiModal/ForumPostEditorModal 订阅降�
   assert.ok(itemDisplaySrc.includes('definition.durationSeconds'), 'ItemDisplay 消耗品状态副卡必须回退物品级持续时间（阵盘 300s）')
   assert.ok(entityRefSrc.includes('item.durationSeconds'), 'EntityReference 阵盘状态预览必须回退 item.durationSeconds（300s）')
 })
+
+test('第 25 轮全仓审查回归：WS/命令错误码双语化、斗法记录翻译器透传、阵法增伤公式与前端静态契约', async () => {
+  const { loadLocale } = await import('../i18n/index.ts')
+  const { COMMAND_ERROR_I18N_KEYS, WS_ERROR_I18N_KEYS, resolveWsErrorNotice } = await import('../network/gameClient.ts')
+  const { formatDuelBattleRecord } = await import('./duelRecordFormatter.ts')
+  const csv = fs.readFileSync(path.join(root, 'frontend/public/locales/en-US.csv'), 'utf8')
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(csv)
+  if (!LOCALES.includes('en-US')) LOCALES.push('en-US')
+  try {
+    await useI18nStore.getState().setLocale('en-US')
+    for (const wsCode of Object.keys(WS_ERROR_I18N_KEYS)) {
+      const notice = resolveWsErrorNotice({ code: wsCode, message: '服务端中文错误' })
+      assert.ok(notice && !/[\u4e00-\u9fff]/.test(notice), `WS 错误码 ${wsCode} 在 en-US 下不应泄露中文: ${notice}`)
+    }
+    for (const cmdCode of Object.keys(COMMAND_ERROR_I18N_KEYS)) {
+      const notice = resolveCommandResultNotice({ succeeded: false, code: cmdCode, message: '服务端中文错误', data: null })
+      assert.ok(notice && !/[\u4e00-\u9fff]/.test(notice), `命令错误码 ${cmdCode} 在 en-US 下不应泄露中文: ${notice}`)
+    }
+    assert.equal(
+      getT()('market.effect.tianleiDamageFormula', { ap: '62.5', flat: '12.5' }),
+      '62.5% Spell ATK + 12.5 (Wood)',
+    )
+    const customFormatted = formatDuelBattleRecord(
+      {
+        v: 1,
+        u: [{ n: 'player:1', ally: true }, { n: 'enemy.wood-spirit', ally: false }],
+        defs: ['ability.palm-lightning'],
+        acts: [{ t: 1.0, a: 0, k: 1, d: 0, fx: [] }],
+      },
+      {
+        abilities: [{
+          abilityId: 'ability.palm-lightning',
+          name: '掌心雷',
+          category: 'spell',
+          discipline: 'external',
+          style: 'five-elements',
+          target: 'single',
+          cooldownSeconds: 2,
+          castSeconds: 0,
+          manaCost: 10,
+          description: '',
+        }],
+        items: [],
+      },
+      key => `CUSTOM:${key}`,
+    )
+    const refSeg = customFormatted[0].segments.find(seg => seg.type === 'reference')
+    assert.ok(refSeg && refSeg.type === 'reference')
+    assert.equal(refSeg.label, 'CUSTOM:game.ability.ability.palm-lightning.name')
+    await assert.rejects(
+      () => loadLocale('fr-FR'),
+      err => err instanceof Error && !/[\u4e00-\u9fff]/.test(err.message),
+    )
+  } finally {
+    await useI18nStore.getState().setLocale('zh-CN')
+    LOCALES.length = 1
+    globalThis.fetch = originalFetch
+  }
+
+  assert.equal(getT()('market.effect.tianleiDamageFormula', { ap: '50', flat: '10' }), '术攻 50% + 10 (木)')
+
+  const accountSrc = fs.readFileSync(path.join(root, 'frontend/src/network/account.ts'), 'utf8')
+  const marketOwnSrc = fs.readFileSync(path.join(root, 'frontend/src/components/market/MarketOwnOrders.tsx'), 'utf8')
+  const zongmenStoreSrc = fs.readFileSync(path.join(root, 'frontend/src/game/zongmenStore.ts'), 'utf8')
+  const ddzTableSrc = fs.readFileSync(path.join(root, 'frontend/src/components/doudizhu/DouDiZhuTable.tsx'), 'utf8')
+  const socialPageSrc = fs.readFileSync(path.join(root, 'frontend/src/components/SocialPage.tsx'), 'utf8')
+  const reportBriefSrc = fs.readFileSync(path.join(root, 'frontend/src/components/ReportBriefSection.tsx'), 'utf8')
+  const stagedLootSrc = fs.readFileSync(path.join(root, 'frontend/src/components/StagedLootSection.tsx'), 'utf8')
+  const simModalSrc = fs.readFileSync(path.join(root, 'frontend/src/components/simulator/CombatSimulatorModal.tsx'), 'utf8')
+  const itemDisplaySrc = fs.readFileSync(path.join(root, 'frontend/src/components/ItemDisplay.tsx'), 'utf8')
+  const stylesCss = fs.readFileSync(path.join(root, 'frontend/src/styles.css'), 'utf8')
+  const themeSrc = fs.readFileSync(path.join(root, 'frontend/src/styles/theme.css'), 'utf8')
+
+  assert.ok(accountSrc.includes('const riskSignals = await collectAccountSignals()'), 'loginWithNativeTapTap 必须采集并上报 riskSignals')
+  assert.ok(!marketOwnSrc.includes('progress.remainingSeconds]'), 'MarketNpcOfferProgressBar useEffect 严禁依赖高频跳变的 progress.remainingSeconds')
+  assert.ok(marketOwnSrc.includes('mountedRef.current && generation === getSessionGeneration()'), 'MarketOwnOrders finally 必须守卫 sessionGeneration')
+  assert.ok(zongmenStoreSrc.includes('sessionGen === getSessionGeneration()'), 'zongmenStore.refresh 必须接入 sessionGeneration 守卫')
+  assert.ok(ddzTableSrc.includes('clockIntervalMs <= 0 || !documentVisible'), 'DouDiZhuTable 必须在后台标签页暂停时钟轮询')
+  assert.ok(socialPageSrc.includes('signal: controller.signal') && socialPageSrc.includes('onBid={handleBid}'), 'DouDiZhuPage 队列轮询须支持 AbortController 且牌桌回调须稳定 memo')
+  assert.ok(reportBriefSrc.includes('!active || !documentVisible') && stagedLootSrc.includes('!needsTick || !documentVisible'), '速率条与暂存掉落倒计时必须接入可见性停表')
+  assert.ok(simModalSrc.includes('previewGenRef.current += 1') && !simModalSrc.includes("message.includes('已取消')"), 'CombatSimulatorModal cancelRun 须推进 previewGenRef 并统一使用 isAbortError')
+  assert.ok(itemDisplaySrc.includes('resolveFormationDamageScale'), 'ItemDisplay 阵法公式必须按 formationDamageBonusPoints 缩放')
+  assert.ok(stylesCss.includes('.insight-breakthrough-btn:not(:disabled)') && themeSrc.includes(':root[data-theme="light"] .world-share-location-btn'), '破境按钮禁用态禁脉动且浅色主题须覆盖分享/坊市/攻略对比度')
+})

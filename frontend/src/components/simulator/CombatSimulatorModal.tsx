@@ -516,7 +516,9 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       profile.displayName = `${t('combat.simulator.customMember')} ${members.length + 1}`
       setMembers(prev => prev.length >= MAX_MEMBERS ? prev : [...prev, profile])
       setConfigDirty(v => v + 1)
-    } catch (err) { if (alive(gen)) setError(err instanceof Error ? err.message : String(err)) }
+    } catch (err) {
+      if (alive(gen) && !isAbortError(err)) setError(err instanceof Error ? err.message : String(err))
+    }
   }, [bridge, alive, members.length, t])
 
   const exportConfig = useCallback(() => {
@@ -630,7 +632,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       setConfigDirty(v => v + 1)
       setError(null)
     } catch (err) {
-      if (alive(gen)) setError(err instanceof Error ? err.message : String(err))
+      if (alive(gen) && !isAbortError(err)) setError(err instanceof Error ? err.message : String(err))
     }
   }, [alive, bridge, dungeonEntryMap, setConfigDirty, setDifficulties, setDungeonDifficulties, setDungeonRepeatCount, setDurationSeconds, setEnvironment, setMembers, setSeed, setSelectedDungeonIds, setSelectedNodeIds, setSimMode, t])
 
@@ -801,7 +803,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     } catch (err) {
       if (!owns()) return
       const message = err instanceof Error ? err.message : String(err)
-      if (!(err instanceof Error && err.name === 'AbortError') && !message.includes('已取消')) {
+      if (!isAbortError(err)) {
         setError(message)
         const partial = slots.filter((x): x is SimulatorRunResultDto => x !== undefined)
         if (partial.length > 0) {
@@ -841,9 +843,11 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
 
   const cancelRun = useCallback(() => {
     runIdRef.current += 1
+    previewGenRef.current += 1
     cancelBatchRef.current?.()
     cancelBatchRef.current = null
     bridgeRef.current?.cancelAll()
+    setResolvingPreview(false)
     setRunning(false)
     setProgress('')
   }, [])
@@ -887,7 +891,9 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         })
         .catch(err => {
           if (previewGenRef.current === ticket) {
-            setError(err instanceof Error ? err.message : String(err))
+            if (!isAbortError(err)) {
+              setError(err instanceof Error ? err.message : String(err))
+            }
             setResolvingPreview(false)
           }
         })

@@ -3062,9 +3062,9 @@ input[type="checkbox"] {
   transition: border-color 0.15s, background-color 0.15s;
 }
 
-.world-share-location-btn:hover,
-.party-share-btn:hover,
-.party-lobby-share-btn:hover {
+.world-share-location-btn:hover:not(:disabled),
+.party-share-btn:hover:not(:disabled),
+.party-lobby-share-btn:hover:not(:disabled) {
   border-color: var(--gold, #d4af37);
   background: rgba(30, 36, 45, 0.85);
 }
@@ -3088,7 +3088,7 @@ input[type="checkbox"] {
   transition: opacity 0.15s, border-color 0.15s, color 0.15s;
 }
 
-.equipment-slot-share-btn:hover {
+.equipment-slot-share-btn:hover:not(:disabled) {
   opacity: 1;
   border-color: var(--gold);
   color: var(--gold-bright);
@@ -7537,7 +7537,7 @@ input[type="checkbox"] {
   background: rgba(201, 180, 109, 0.12);
 }
 
-.market-claim:hover {
+.market-claim:hover:not(:disabled) {
   background: rgba(201, 180, 109, 0.22);
 }
 
@@ -7649,7 +7649,7 @@ input[type="checkbox"] {
   transition: color 0.15s, border-color 0.15s, background-color 0.15s;
 }
 
-.market-share-btn:hover {
+.market-share-btn:hover:not(:disabled) {
   border-color: var(--gold);
   color: var(--gold-bright);
 }
@@ -7983,7 +7983,7 @@ input[type="checkbox"] {
   cursor: pointer;
 }
 
-.market-order-btn-cancel:hover {
+.market-order-btn-cancel:hover:not(:disabled) {
   color: var(--text);
   border-color: var(--gold-dim);
 }
@@ -11020,11 +11020,21 @@ input[type="checkbox"] {
   border-radius: 2px;
   cursor: pointer;
   box-shadow: 0 0 10px rgba(201, 180, 109, 0.35);
-  animation: qi-pulse 2s infinite ease-in-out;
   transition: all 0.2s ease;
 }
 
-.insight-breakthrough-btn:hover {
+.insight-breakthrough-btn:not(:disabled) {
+  animation: qi-pulse 2s infinite ease-in-out;
+}
+
+.insight-breakthrough-btn:disabled {
+  animation: none;
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.insight-breakthrough-btn:hover:not(:disabled) {
   background: linear-gradient(135deg, rgba(201, 180, 109, 0.5) 0%, rgba(232, 214, 154, 0.65) 100%);
   box-shadow: 0 0 16px rgba(232, 214, 154, 0.6);
   transform: translateY(-1px);

@@ -176,11 +176,25 @@ BEGIN;
 CREATE TEMP TABLE _stale_players ON COMMIT DROP AS
 SELECT DISTINCT player_id FROM (${STALE_TABLES}) s;
 
+DO \$\$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM social.doudizhu_games g
+        WHERE g.status = 0
+          AND EXISTS (SELECT 1 FROM _stale_players s WHERE s.player_id = ANY(g.player_ids))
+    ) THEN
+        RAISE EXCEPTION '目标玩家存在进行中的斗地主活跃牌局（status = 0），请先等待牌局结算后再执行重置';
+    END IF;
+END \$\$;
+
 DELETE FROM market.trades t WHERE t.buyer_id IN (SELECT player_id FROM _stale_players)
    OR t.seller_id IN (SELECT player_id FROM _stale_players)
    OR t.buy_order_id IN (SELECT order_id FROM market.orders o WHERE o.owner_player_id IN (SELECT player_id FROM _stale_players))
    OR t.sell_order_id IN (SELECT order_id FROM market.orders o WHERE o.owner_player_id IN (SELECT player_id FROM _stale_players));
 DELETE FROM market.settlement_claims WHERE player_id IN (SELECT player_id FROM _stale_players);
+DELETE FROM market.settlement_cursors WHERE player_id IN (SELECT player_id FROM _stale_players);
+DELETE FROM market.npc_bailout_daily_usage WHERE player_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM market.orders WHERE owner_player_id IN (SELECT player_id FROM _stale_players);
 -- 清除角色宗门关系；宗主被重置时解散其宗门，保留退出锚点供其他成员恢复。
 INSERT INTO social.zongmen_departures(zongmen_id,player_id,left_at,anchor_node_id)
@@ -217,16 +231,21 @@ DELETE FROM social.friend_requests WHERE requester_id IN (SELECT player_id FROM 
 DELETE FROM social.player_invitations WHERE invitee_id IN (SELECT player_id FROM _stale_players)
    OR inviter_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM social.chat_messages WHERE sender_id IN (SELECT player_id FROM _stale_players);
+DELETE FROM social.doudizhu_games g
+ WHERE g.status <> 0
+   AND EXISTS (SELECT 1 FROM _stale_players s WHERE s.player_id = ANY(g.player_ids));
 DELETE FROM platform.compute_jobs WHERE player_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM platform.command_receipts WHERE player_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM platform.section_flush_queue WHERE player_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM platform.integration_outbox WHERE aggregate_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM economy.reservations WHERE player_id IN (SELECT player_id FROM _stale_players);
+DELETE FROM economy.shop_daily_purchases WHERE player_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM economy.transaction_lines WHERE player_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM economy.transactions WHERE actor_id IN (SELECT player_id FROM _stale_players)
    AND NOT EXISTS (SELECT 1 FROM economy.transaction_lines l WHERE l.transaction_id = economy.transactions.transaction_id);
 DELETE FROM economy.player_asset_instances WHERE owner_player_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM economy.player_asset_balances WHERE player_id IN (SELECT player_id FROM _stale_players);
+DELETE FROM game.leaderboard_ranks WHERE player_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM game.player_runtime_leases WHERE player_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM game.player_projection WHERE player_id IN (SELECT player_id FROM _stale_players);
 DELETE FROM game.player_action_queue WHERE player_id IN (SELECT player_id FROM _stale_players);

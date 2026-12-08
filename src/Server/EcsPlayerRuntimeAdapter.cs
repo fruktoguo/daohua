@@ -392,7 +392,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             // 补算完成后再按当前所在节点（含离线旅行抵达的新节点）刷新 target 时刻最新建筑投影并随本次提交一并落盘。
             if (target > before.State.LastSimulatedAt)
             {
-                var loadDirtyBefore = ecs.GetDirtySections(playerId);
+                var loadDirtyBefore = ecs.CaptureDirtyCheckpoint(playerId);
                 var duelBeforeLoad = GetActiveDuelPlayback(before);
                 await ecs.RunPlayerOnceAsync(playerId, target, cancellationToken).ConfigureAwait(false);
                 await RefreshNodeBuildingsAsync(playerId, ToSnapshot(ecs.ExportSnapshot(playerId)).State.World, target, cancellationToken).ConfigureAwait(false);
@@ -566,7 +566,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 before = ToSnapshot(ecs.ExportSnapshot(playerId));
             }
             var duelBeforeCommand = GetActiveDuelPlayback(before);
-            var dirtySectionsBefore = ecs.GetDirtySections(playerId);
+            var dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
             var receiptAlreadyCommitted = false;
 
             try
@@ -1061,7 +1061,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, TraitAwakeningCatalog.CatalogChanged, "觉醒方式已更新，请刷新后再试。", before);
 
                         before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
-                        dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                        dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
                         wallet = WalletOf(playerId);
 
                         if (string.Equals(useItemId, StorageBagDropRules.BrokenBagItemId.Value, StringComparison.Ordinal))
@@ -1127,7 +1127,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             if (ownedCards + 1e-9 < useQuantity)
                                 return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "太初月令数量不足。", before);
 
-                            var activateNow = DateTimeOffset.UtcNow;
+                            var activateNow = _simulationClock.UtcNow;
                             var addDays = checked(useQuantity * MonthlyCardRules.DurationDaysPerCard);
                             var existingCard = monthlyCards is not null
                                 ? await monthlyCards.LoadAsync(playerId, cancellationToken).ConfigureAwait(false)
@@ -1421,7 +1421,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             // 全部前置业务校验通过：若前置模拟推进了时钟或产生了新脏段，先将前置模拟产出干净落盘，
                             // 清空 _simulationResults 缓冲并刷新回滚基线与权威钱包。
                             if (mingshiCurrent.LastSimulatedAt != before.LastSimulatedAt
-                                || ecs.GetDirtySections(playerId).Length > dirtySectionsBefore.Length
+                                || ecs.GetDirtySections(playerId).Length > dirtySectionsBefore.Sections.Length
                                 || HasPendingSimulationDeltas(playerId))
                             {
                                 var preOutcome = await CommitSimulationAsync(
@@ -1430,7 +1430,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     notifications.Add(new RuntimeNotification(playerId, preOutcome.Logs));
                                 before = await EnsureWalletFreshAndRefreshBeforeAsync(
                                     playerId, ToSnapshot(ecs.ExportSnapshot(playerId)), cancellationToken).ConfigureAwait(false);
-                                dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                                dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
                                 wallet = WalletOf(playerId);
                                 if (wallet.Get(mingshiAssetKey) + 1e-9 < 1d)
                                     return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "命石数量不足。", before);
@@ -1445,7 +1445,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     advanceSession: false).ConfigureAwait(false);
                                 before = await EnsureWalletFreshAndRefreshBeforeAsync(
                                     playerId, ToSnapshot(ecs.ExportSnapshot(playerId)), cancellationToken).ConfigureAwait(false);
-                                dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                                dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
                                 wallet = WalletOf(playerId);
                                 if (wallet.Get(mingshiAssetKey) + 1e-9 < 1d)
                                     return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "命石数量不足。", before);
@@ -1499,7 +1499,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             }
                             receiptAlreadyCommitted = true;
                             before = ToSnapshot(ecs.ExportSnapshot(playerId));
-                            dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                            dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
 
                             customNotice = $"已借助命石瞬息传送至「{targetNode.Name}」。";
                             customData = new
@@ -1622,7 +1622,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 if (usePill)
                                 {
                                     before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
-                                    dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                                    dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
                                     wallet = WalletOf(playerId);
                                     gateProgression = before.State.Progression;
                                     gateExpCap = HeavenGateRules.ResolveExpCapWithLinggen(
@@ -1746,7 +1746,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         if (usePill)
                         {
                             before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
-                            dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                            dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
                             wallet = WalletOf(playerId);
                         }
                         var pillKey = new AssetKey(new ItemId(GenjiRules.ZhujiPillItemId));
@@ -1842,7 +1842,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             await ReconcileParticipationOwnedAsync(playerId, travelNow, notifications, cancellationToken,
                                 advanceSession: false).ConfigureAwait(false);
                             before = ToSnapshot(ecs.ExportSnapshot(playerId));
-                            dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                            dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
                             wallet = WalletOf(playerId);
                         }
                         // 使用统一的 travelNow 退出驻地并保持 before/dirtySectionsBefore 为最近已提交锚点；
@@ -2046,10 +2046,22 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         // 本位币与不可交易物品（isTradable=false）一律不得进入坊市挂单；可流通货币（如流通功德 item.gongde）按 IsTradable 放行。
                         if (!MarketInstrumentRules.IsTradable(assetId, gameData))
                             return new PlayerCommandResult(false, "ITEM_NOT_TRADABLE", "该物品不可交易。", before);
-                        await marketRuntime.PlaceAsync(new PlaceOrderRequest(new OrderId(orderId), new PlayerId(playerId),
-                            new MarketInstrument(new ItemId(assetId), variant), side, price, quantity,
-                            DateTimeOffset.UtcNow, new IdempotencyKey($"market:{playerId:D}:{orderId:D}")), cancellationToken).ConfigureAwait(false);
-                        await ReloadWalletAsync(playerId, cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            await marketRuntime.PlaceAsync(new PlaceOrderRequest(new OrderId(orderId), new PlayerId(playerId),
+                                new MarketInstrument(new ItemId(assetId), variant), side, price, quantity,
+                                DateTimeOffset.UtcNow, new IdempotencyKey($"market:{playerId:D}:{orderId:D}")), cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (EconomyInsufficientBalanceException)
+                        {
+                            _walletReloadRequired[playerId] = 0;
+                            return new PlayerCommandResult(false, "INSUFFICIENT_BALANCE", side == MarketSide.Buy ? "灵石余额不足。" : "出售物品可用数量不足。", before);
+                        }
+                        catch (Exception ex) when (ex is MarketLeaseLostException or InvalidOperationException)
+                        {
+                            return new PlayerCommandResult(false, "MARKET_UNAVAILABLE", "坊市当前繁忙或暂不可用，请稍后重试。", before);
+                        }
+                        await ReloadWalletAfterMarketCommitAsync(playerId).ConfigureAwait(false);
                         break;
                     }
                     case "market.cancel":
@@ -2064,11 +2076,32 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         var order = await marketRuntime.GetOrderAsync(orderId, new PlayerId(playerId), cancellationToken).ConfigureAwait(false);
                         if (order is null)
                             return new PlayerCommandResult(false, "ORDER_NOT_FOUND", "订单不存在。", before);
-                        await marketRuntime.CancelAsync(new OrderId(orderId), new PlayerId(playerId), order.Instrument,
-                            $"market-cancel:{playerId:D}:{orderId:D}", cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            await marketRuntime.CancelAsync(new OrderId(orderId), new PlayerId(playerId), order.Instrument,
+                                $"market-cancel:{playerId:D}:{orderId:D}", cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (EconomyInsufficientBalanceException)
+                        {
+                            _walletReloadRequired[playerId] = 0;
+                            return new PlayerCommandResult(false, "INSUFFICIENT_BALANCE", "账户余额异常，无法完成撤单。", before);
+                        }
+                        catch (Exception ex) when (ex is MarketLeaseLostException or InvalidOperationException)
+                        {
+                            return new PlayerCommandResult(false, "MARKET_UNAVAILABLE", "坊市当前繁忙或暂不可用，请稍后重试。", before);
+                        }
                         if (MarketBailout is not null)
-                            await MarketBailout.NotifyOrderCancelledAsync(orderId, cancellationToken).ConfigureAwait(false);
-                        await ReloadWalletAsync(playerId, cancellationToken).ConfigureAwait(false);
+                        {
+                            try
+                            {
+                                await MarketBailout.NotifyOrderCancelledAsync(orderId, _shutdownCts.Token).ConfigureAwait(false);
+                            }
+                            catch (Exception ex) when (ex is not OperationCanceledException)
+                            {
+                                _logger.LogWarning(ex, "撤单后联动失效云游散修议价单失败 orderId={OrderId}", orderId);
+                            }
+                        }
+                        await ReloadWalletAfterMarketCommitAsync(playerId).ConfigureAwait(false);
                         break;
                     }
                     case "market.claim":
@@ -2077,8 +2110,20 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "MARKET_UNAVAILABLE", "市场运行时未装配。", before);
                         if (marketRuntime.PartitionCount != 1)
                             return new PlayerCommandResult(false, "MARKET_CLAIM_UNAVAILABLE", "多市场分片尚未提供跨分片结算领取路由。", before);
-                        await marketRuntime.ClaimSettlementAsync(new PlayerId(playerId), requestId, cancellationToken).ConfigureAwait(false);
-                        await ReloadWalletAsync(playerId, cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            await marketRuntime.ClaimSettlementAsync(new PlayerId(playerId), requestId, cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (EconomyInsufficientBalanceException)
+                        {
+                            _walletReloadRequired[playerId] = 0;
+                            return new PlayerCommandResult(false, "INSUFFICIENT_BALANCE", "账户余额不足。", before);
+                        }
+                        catch (Exception ex) when (ex is MarketLeaseLostException or InvalidOperationException)
+                        {
+                            return new PlayerCommandResult(false, "MARKET_UNAVAILABLE", "坊市当前繁忙或暂不可用，请稍后重试。", before);
+                        }
+                        await ReloadWalletAfterMarketCommitAsync(playerId).ConfigureAwait(false);
                         break;
                     }
                     case "item.discard":
@@ -2196,7 +2241,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "INVALID_PAYLOAD", "商品或数量无效。", before);
                         if (!gameData.ShopOffers.TryGet(shopOfferId, out var offer))
                             return new PlayerCommandResult(false, "SHOP_OFFER_NOT_FOUND", "商品不存在或已下架。", before);
-                        var shopNow = DateTimeOffset.UtcNow;
+                        var shopNow = _simulationClock.UtcNow;
                         var hasMonthlyCard = monthlyCards is not null
                             && await monthlyCards.IsActiveAsync(playerId, shopNow, cancellationToken).ConfigureAwait(false);
                         var effectiveDailyLimit = offer.EffectiveDailyLimit(hasMonthlyCard);
@@ -2516,7 +2561,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             await ReconcileParticipationOwnedAsync(playerId, restartNow, notifications, cancellationToken,
                                 advanceSession: false).ConfigureAwait(false);
                             before = ToSnapshot(ecs.ExportSnapshot(playerId));
-                            dirtySectionsBefore = ecs.GetDirtySections(playerId);
+                            dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
                             wallet = WalletOf(playerId);
                         }
                         if (restartNow > before.State.LastSimulatedAt)
@@ -2750,7 +2795,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         var allIds = _loaded.Keys.Concat(_fencedCommits.Keys.Where(_leaseRenewedAt.ContainsKey)).Distinct().OrderBy(id => id).ToArray();
         var notifications = new List<RuntimeNotification>();
         Dictionary<Guid, PlayerRuntimeSnapshot>? before = null;
-        Dictionary<Guid, PlayerSectionKind[]>? dirtyBefore = null;
+        Dictionary<Guid, PlayerDirtyCheckpoint>? dirtyBefore = null;
         Dictionary<Guid, Dictionary<AssetKey, AssetBalanceRecord>>? walletsBeforeBatch = null;
         Dictionary<Guid, Dictionary<AssetKey, double>>? pendingBeforeBatch = null;
         Dictionary<Guid, DateTimeOffset?>? pendingFromBeforeBatch = null;
@@ -2891,7 +2936,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     : new Dictionary<AssetKey, double>());
             pendingFromBeforeBatch = ids.ToDictionary(id => id, id =>
                 _pendingSimulationFromAt.TryGetValue(id, out var fromAt) ? (DateTimeOffset?)fromAt : null);
-            dirtyBefore = ids.ToDictionary(id => id, ecs.GetDirtySections);
+            dirtyBefore = ids.ToDictionary(id => id, ecs.CaptureDirtyCheckpoint);
             foreach (var playerId in walletsSynced.Except(failedMembers)) ecs.MarkExternalStateChanged(playerId);
             // World 可能已有本批取样后刚创建、仍在装载中的实体；全世界 Tick 会越过其玩家 gate。
             // 正在读条的活跃玩家若无外部钱包/建筑投影变更且尚未到达下一个可见事件边界，跳过半途切片，避免每秒推送与整秒截断引发前端进度条抖动。
@@ -3071,7 +3116,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         Guid[] ids,
         HashSet<Guid> ran,
         IReadOnlyDictionary<Guid, PlayerRuntimeSnapshot> before,
-        IReadOnlyDictionary<Guid, PlayerSectionKind[]> dirtyBefore,
+        IReadOnlyDictionary<Guid, PlayerDirtyCheckpoint> dirtyBefore,
         IReadOnlyDictionary<Guid, Dictionary<AssetKey, AssetBalanceRecord>> walletsBeforeBatch,
         IReadOnlyDictionary<Guid, Dictionary<AssetKey, double>> pendingBeforeBatch,
         IReadOnlyDictionary<Guid, DateTimeOffset?> pendingFromBeforeBatch,
@@ -3586,7 +3631,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     throw new DomainException(DomainErrorCode.InvalidArgument, blocked.Message);
 
                 var placement = await marketRuntime.PlaceAsync(request, cancellationToken).ConfigureAwait(false);
-                var walletChanged = await ReloadWalletAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
+                var walletChanged = await ReloadWalletAfterMarketCommitAsync(playerId).ConfigureAwait(false);
                 var after = ToSnapshot(ecs.ExportSnapshot(playerId)) with
                 {
                     TouchedSections = TouchedSectionsSince(dirtyMarksBefore, ecs.GetDirtyMarks(playerId)),
@@ -3664,8 +3709,17 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 var effectiveInstrument = existing?.Instrument ?? fallbackInstrument;
                 var cancellation = await marketRuntime.CancelAsync(orderId, ownerId, effectiveInstrument, idempotencyKey, cancellationToken).ConfigureAwait(false);
                 if (!allowAcceptingBailout && MarketBailout is not null)
-                    await MarketBailout.NotifyOrderCancelledAsync(orderId.Value, cancellationToken).ConfigureAwait(false);
-                var walletChanged = await ReloadWalletAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
+                {
+                    try
+                    {
+                        await MarketBailout.NotifyOrderCancelledAsync(orderId.Value, _shutdownCts.Token).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        _logger.LogWarning(ex, "HTTP 撤单后联动失效云游散修议价单失败 orderId={OrderId}", orderId.Value);
+                    }
+                }
+                var walletChanged = await ReloadWalletAfterMarketCommitAsync(playerId).ConfigureAwait(false);
                 var after = ToSnapshot(ecs.ExportSnapshot(playerId)) with
                 {
                     TouchedSections = TouchedSectionsSince(dirtyMarksBefore, ecs.GetDirtyMarks(playerId)),
@@ -3716,8 +3770,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     /// 释放因纯 HTTP 端点（注册/TapTap 登录/拉取快照/REST 命令）在无 WebSocket 在线连接时临时装载进内存的离线玩家实体与运行时租约。
     /// 在玩家门闸内复查在线态与组队常驻态，防止与并发 WebSocket 握手或队伍驻留竞态。
     /// </summary>
-    public async ValueTask UnloadTransientOfflineIfNeededAsync(Guid playerId, bool wasLoaded)
+    public async ValueTask UnloadTransientOfflineIfNeededAsync(Guid playerId, bool wasLoaded, CancellationToken cancellationToken = default)
     {
+        _ = cancellationToken;
         if (wasLoaded) return;
         if (IsResidentPartyMember?.Invoke(playerId) == true) return;
         if (!_loaded.TryGetValue(playerId, out var peek) || peek.State.Presence == PresenceState.Online)
@@ -4008,7 +4063,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private async ValueTask SafeRollbackOrEvictOwnedAsync(
         Guid playerId,
         PlayerRuntimeSnapshot before,
-        PlayerSectionKind[] dirtyBefore,
+        PlayerDirtyCheckpoint dirtyBefore,
         Dictionary<AssetKey, AssetBalanceRecord> walletBackup,
         Dictionary<AssetKey, double> pendingBackup,
         DateTimeOffset? pendingFromBackup,
@@ -4164,7 +4219,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private sealed record CommitOutcome(IReadOnlyList<LogEventDto>? Logs, SimulationResult? Simulation, bool Flushed = false);
 
     private async ValueTask<CommitOutcome> CommitSimulationAsync(Guid playerId, PlayerRuntimeSnapshot before,
-        PlayerRuntimeSnapshot after, CommandReceipt? receipt, IEnumerable<PlayerSectionKind> dirtySectionsBefore,
+        PlayerRuntimeSnapshot after, CommandReceipt? receipt, PlayerDirtyCheckpoint dirtySectionsBefore,
         CancellationToken cancellationToken)
     {
         var simulation = ecs.DrainSimulationResult(playerId);
@@ -4202,10 +4257,10 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     /// <param name="afterSnapshot">调用方已导出的同刻快照；提交窗口内无人能变更该玩家，直接复用以省一次全量导出，
     /// 仅纯时钟推进需补推进版本（MarkExternalStateChanged）时才在门禁内重导出。命令路径无现成快照时传 null。</param>
     private async ValueTask CommitPlayerSectionsAsync(Guid playerId,
-        PlayerRuntimeSnapshot before, IEnumerable<PlayerSectionKind> dirtySectionsBefore,
+        PlayerRuntimeSnapshot before, PlayerDirtyCheckpoint dirtySectionsBefore,
         CommandReceipt? receipt, CancellationToken cancellationToken, PlayerRuntimeSnapshot? afterSnapshot = null)
     {
-        var dirtyBefore = dirtySectionsBefore.ToArray();
+        var dirtyBefore = dirtySectionsBefore;
         var dirty = ecs.GetDirtySections(playerId).ToHashSet();
         var after = afterSnapshot ?? ToSnapshot(ecs.ExportSnapshot(playerId));
         var minNextVersion = Math.Max(before.StateVersion, _lastPersistedStateVersion.GetValueOrDefault(playerId, 0));
@@ -4250,11 +4305,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     /// <summary>学习、引导和模拟共用的提交点：请求前快照/脏集仅用于已知未提交的恢复，提交后才确认脏段。</summary>
     /// <param name="afterSnapshot">调用方已导出的同刻快照；语义同 <see cref="CommitPlayerSectionsAsync"/>，命令路径传 null。</param>
     private async ValueTask<EconomyTransactionResult> CommitPlayerAssetsAsync(Guid playerId,
-        PlayerRuntimeSnapshot before, IEnumerable<PlayerSectionKind> dirtySectionsBefore,
+        PlayerRuntimeSnapshot before, PlayerDirtyCheckpoint dirtySectionsBefore,
         EconomyTransactionRequest request, CommandReceipt? receipt, CancellationToken cancellationToken,
         PlayerRuntimeSnapshot? afterSnapshot = null, bool consumesSimulationBuffer = false, bool requireFreshCommit = false)
     {
-        var dirtyBefore = dirtySectionsBefore.ToArray();
+        var dirtyBefore = dirtySectionsBefore;
         var dirty = ecs.GetDirtySections(playerId).ToHashSet();
         var after = afterSnapshot ?? ToSnapshot(ecs.ExportSnapshot(playerId));
         var minNextVersion = Math.Max(before.StateVersion, _lastPersistedStateVersion.GetValueOrDefault(playerId, 0));
@@ -4563,14 +4618,28 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         "building.build" or "building.upgrade" or "building.contribute" or "player.rename" or "player.set_avatar" or "player.set_privacy" or "player.unlock_avatar" or "market.claim" or
         "item.discard" or "item.sell" or "trait.set" or TraitAwakeningCatalog.Command or "item.use" or "tutorial.skip" or "tutorial.restart" or "simulation.advance";
 
+    private async ValueTask<bool> ReloadWalletAfterMarketCommitAsync(Guid playerId)
+    {
+        try
+        {
+            return await ReloadWalletAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _walletReloadRequired[playerId] = 0;
+            _logger.LogWarning(ex, "坊市事务已提交但热刷新玩家内存钱包失败，已打标延迟重读 playerId={PlayerId}", playerId);
+            return false;
+        }
+    }
+
     private void RestoreUncommittedPlayer(Guid playerId, PlayerRuntimeSnapshot before,
-        IEnumerable<PlayerSectionKind> dirtySectionsBefore)
+        PlayerDirtyCheckpoint dirtyBefore)
     {
         var balances = before.Assets.Select(row => new AssetBalance(new PlayerId(playerId),
             new AssetKey(new ItemId(row.AssetId), row.Variant), row.Quantity, row.Version)).ToArray();
         ecs.RestorePlayer(playerId, before.State, balances);
-        var dirty = dirtySectionsBefore.ToArray();
-        ecs.RestoreDirtySections(playerId, dirty);
+        var dirty = dirtyBefore.Sections;
+        ecs.RestoreDirtyCheckpoint(playerId, dirtyBefore);
         var dirtySet = dirty.ToHashSet();
         foreach (var kind in _dirtyAt[playerId].Keys.Where(kind => !dirtySet.Contains(kind)).ToArray())
             _dirtyAt[playerId].Remove(kind);
@@ -4692,7 +4761,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         Guid playerId,
         PlayerRuntimeSnapshot beforeSnapshot,
         PlayerRuntimeSnapshot afterSnapshot,
-        PlayerSectionKind[] dirtySectionsBefore,
+        PlayerDirtyCheckpoint dirtySectionsBefore,
         DateTimeOffset target,
         HashSet<Guid> uncommittedBatch,
         CancellationToken cancellationToken)
@@ -4860,7 +4929,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private void RestoreBufferingForRollback(
         Guid playerId,
         PlayerRuntimeSnapshot before,
-        IEnumerable<PlayerSectionKind> dirtyBefore,
+        PlayerDirtyCheckpoint dirtyBefore,
         Dictionary<AssetKey, AssetBalanceRecord> walletBackup,
         Dictionary<AssetKey, double> pendingBackup,
         DateTimeOffset? pendingFromBackup)

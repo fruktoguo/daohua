@@ -122,6 +122,8 @@ public interface IPlayerRuntime : IAsyncDisposable
     ValueTask ReloadWalletAndNotifyAsync(Guid playerId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
     /// <summary>同步月卡到期时刻到已加载的在线玩家 ECS 内存态（供 Ops 直发后热更新 72h 离线上限并推快照）。</summary>
     ValueTask SyncMonthlyCardExpiryAsync(Guid playerId, DateTimeOffset expiresAt, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    /// <summary>释放因纯 HTTP 或运维端点在无 WebSocket 在线连接时临时装载进内存的离线玩家实体与运行时租约。</summary>
+    ValueTask UnloadTransientOfflineIfNeededAsync(Guid playerId, bool wasLoaded, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
     /// <summary>
     /// 在玩家单写者门闸内核实指定特质觉醒请求是否已落账：
     /// 已落账或已有回执返回 true；门闸排空且无未决围栏时确认未落账返回 false；围栏恢复失败抛异常。

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { requestJson, resolveApiErrorMessage } from '../network/apiClient'
 import { gameClient } from '../network/gameClient'
+import { getSessionGeneration } from '../network/sessionState'
 import { useGameStore } from './gameStore'
 
 import type { ZongmenStateDto } from '../network/protocol'
@@ -18,6 +19,7 @@ export const useZongmenStore = create<ZongmenStateDto & {
   zongmen: null, directory: [], invitations: [], applications: [], loading: false, pending: false, error: '', searchQuery: '',
   refresh: async (search, options) => {
     const playerId = useGameStore.getState().playerId
+    const sessionGen = getSessionGeneration()
     const query = search ?? get().searchQuery
     const seq = ++refreshSeq
     const showLoading = !options?.silent
@@ -26,16 +28,18 @@ export const useZongmenStore = create<ZongmenStateDto & {
     }
     try {
       const state = await requestJson<ZongmenStateDto>(`/api/v1/zongmen?search=${encodeURIComponent(query)}`)
-      if (seq !== refreshSeq) return
+      if (seq !== refreshSeq || sessionGen !== getSessionGeneration()) return
       if (playerId !== useGameStore.getState().playerId || useGameStore.getState().connection !== 'online') return
       if (get().zongmen?.zongmenId !== state.zongmen?.zongmenId) chatService.clearChannel('sect')
       set({ ...state, error: '' })
       useGameStore.getState().syncZongmenResidence(state.zongmen)
     } catch (error) {
-      if (seq === refreshSeq && playerId === useGameStore.getState().playerId) {
+      if (seq === refreshSeq && sessionGen === getSessionGeneration() && playerId === useGameStore.getState().playerId) {
         set({ error: resolveApiErrorMessage(error, undefined, 'social.zongmen.loadFailed') })
       }
-    } finally { if (showLoading && seq === refreshSeq) set({ loading: false }) }
+    } finally {
+      if (showLoading && seq === refreshSeq && sessionGen === getSessionGeneration()) set({ loading: false })
+    }
   },
   act: (action, payload = {}) => {
     if (get().pending) return

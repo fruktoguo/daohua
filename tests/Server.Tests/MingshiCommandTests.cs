@@ -1,11 +1,13 @@
 using System.Text.Json;
 using Domain.Combat;
 using Domain.Common;
+using Domain.Economy;
 using Domain.GameData;
 using Domain.Persistence;
 using Domain.Player;
 using Domain.World;
 using Server.Clean;
+using Server.Clean.Redeem;
 using Xunit;
 using StoredHead = Domain.Persistence.PlayerStateHead;
 
@@ -391,6 +393,110 @@ public sealed class MingshiCommandTests
         Assert.DoesNotContain("/tmp/daohua-web-hot.new", deployHotSrc);
     }
 
+    [Fact]
+    public async Task Round25_SimulationClockRedeemSanitizerAndOpsContractsHold()
+    {
+        var simEpoch = Epoch.AddDays(5);
+        var playerId = Guid.NewGuid();
+        var clock = TestSimulationClock.Fixed(simEpoch);
+        var ledger = new InMemoryAssetStore(
+            playerId,
+            ("currency.spirit-stone", 50_000d),
+            ("item.gongde", 5_000d),
+            (MonthlyCardRules.CardItemId, 1d));
+
+        await using var runtime = EcsRuntimeFactory.Create(
+            new FakeRepository(playerId, aggregate => aggregate.SkipTutorial()),
+            ledger,
+            ledger,
+            Catalog,
+            clock,
+            simEpoch);
+        await runtime.LoadAsync(playerId);
+
+        var cardReqId = Guid.NewGuid();
+        var cardRes = await runtime.ExecuteAsync(
+            playerId,
+            "item.use",
+            JsonSerializer.SerializeToElement(new
+            {
+                requestId = cardReqId.ToString("D"),
+                itemId = MonthlyCardRules.CardItemId,
+                quantity = 1
+            }),
+            0,
+            cardReqId);
+        Assert.True(cardRes.Success, $"{cardRes.Code}: {cardRes.Message}");
+        Assert.Equal(
+            simEpoch.AddDays(MonthlyCardRules.DurationDaysPerCard).ToUnixTimeMilliseconds() / 1000d,
+            cardRes.Snapshot.State.Settings.MonthlyCardExpiresAtUnixSeconds,
+            3);
+        var cardTx = Assert.Single(ledger.Requests, r => r.TransactionType == "monthly_card.activate");
+        Assert.Equal(simEpoch, cardTx.OccurredAt);
+
+        var shopReqId = Guid.NewGuid();
+        var shopRes = await runtime.ExecuteAsync(
+            playerId,
+            "shop.buy",
+            JsonSerializer.SerializeToElement(new
+            {
+                requestId = shopReqId.ToString("D"),
+                offerId = "shop.awakening-stone.daily-100",
+                quantity = 1
+            }),
+            0,
+            shopReqId);
+        Assert.True(shopRes.Success, $"{shopRes.Code}: {shopRes.Message}");
+        var shopTx = Assert.Single(ledger.Requests, r => r.TransactionType == "shop.buy");
+        Assert.Equal(simEpoch, shopTx.OccurredAt);
+        Assert.Equal(ShopDailyWindow.CurrentDayIndex(simEpoch), shopTx.ShopPurchase!.DayIndex);
+
+        var redeem = new RedeemRuntime(null!, Catalog);
+        var controlOnlyEx = await Assert.ThrowsAsync<RedeemOperationException>(async () =>
+            await redeem.CreateUniversalAsync(new OpsCreateUniversalRedeemRequest(
+                "DAOHUA2026",
+                "\0\u0007\r\n",
+                [new Protocol.RedeemRewardDto("currency.spirit-stone", 100, 0)],
+                MaxClaims: 10,
+                ExpireDays: 7,
+                NeverExpire: false)));
+        Assert.Equal(RedeemOperationFailure.InvalidArgument, controlOnlyEx.Failure);
+
+        var nullEntryEx = await Assert.ThrowsAsync<RedeemOperationException>(async () =>
+            await redeem.CreateUniversalAsync(new OpsCreateUniversalRedeemRequest(
+                "DAOHUA2026",
+                "测试批次",
+                [(Protocol.RedeemRewardDto)null!],
+                MaxClaims: 10,
+                ExpireDays: 7,
+                NeverExpire: false)));
+        Assert.Equal(RedeemOperationFailure.InvalidArgument, nullEntryEx.Failure);
+
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Game.slnx"))) dir = dir.Parent;
+        var root = dir!.FullName;
+
+        var marketRepoSrc = await File.ReadAllTextAsync(Path.Combine(root, "src/Server/Clean/PostgresMarketRepository.cs"));
+        Assert.Contains("owner_player_id <> '00000000-0000-0000-0000-00000000ba11'::uuid", marketRepoSrc);
+        var bailoutSrc = await File.ReadAllTextAsync(Path.Combine(root, "src/Server/Clean/MarketBailoutService.cs"));
+        Assert.Contains("market.bailout.reclaim:", bailoutSrc);
+        var opsPanelSrc = await File.ReadAllTextAsync(Path.Combine(root, "src/Server/Clean/Ops/OpsPanel.cs"));
+        Assert.Contains("UnloadTransientOfflineIfNeededAsync(targetId, wasLoaded, CancellationToken.None)", opsPanelSrc);
+        var opsInsightsSrc = await File.ReadAllTextAsync(Path.Combine(root, "src/Server/Clean/Ops/OpsInsights.cs"));
+        Assert.Contains("'identity', 'game', 'economy', 'market', 'social', 'platform'", opsInsightsSrc);
+        var programSrc = await File.ReadAllTextAsync(Path.Combine(root, "src/Server/Program.cs"));
+        Assert.Contains("StartsWithSegments(\"/internal/compute-link\")", programSrc);
+        var verifyBackupSrc = await File.ReadAllTextAsync(Path.Combine(root, "deploy/verify-backup.sh"));
+        Assert.Contains("${VERIFY_BASE_BACKUP:-0}", verifyBackupSrc);
+        var pitrRestoreSrc = await File.ReadAllTextAsync(Path.Combine(root, "deploy/pitr-restore.sh"));
+        Assert.Contains("$SCRIPT_DIR/archive-wal/wal-archive.sh", pitrRestoreSrc);
+        var resetProdSrc = await File.ReadAllTextAsync(Path.Combine(root, "scripts/reset-player-game-data.sh"));
+        Assert.True(
+            resetProdSrc.IndexOf("DELETE FROM economy.reservations", StringComparison.Ordinal)
+            < resetProdSrc.IndexOf("DELETE FROM economy.player_asset_instances", StringComparison.Ordinal));
+        Assert.Contains("psql -U daohua -d daohua -v ON_ERROR_STOP=1 -f -", resetProdSrc);
+    }
+
     private static ValueTask<PlayerCommandResult> ExecuteMingshiAsync(
         EcsPlayerRuntimeAdapter runtime,
         Guid playerId,
@@ -444,6 +550,7 @@ public sealed class MingshiCommandTests
         private readonly Guid _playerId;
         private readonly Dictionary<string, double> _balances = new(StringComparer.Ordinal);
         private readonly HashSet<string> _committedKeys = new(StringComparer.Ordinal);
+        public readonly List<EconomyTransactionRequest> Requests = [];
 
         public InMemoryAssetStore(Guid playerId, params (string AssetId, double Qty)[] initial)
         {
@@ -468,6 +575,7 @@ public sealed class MingshiCommandTests
         {
             if (!_committedKeys.Add(request.IdempotencyKey))
                 return ValueTask.FromResult(new EconomyTransactionResult(request.TransactionId, request.IdempotencyKey, true, true, Epoch, request.ResultPayload, []));
+            Requests.Add(request);
             foreach (var delta in request.Deltas)
             {
                 var current = _balances.GetValueOrDefault(delta.AssetId, 0d);

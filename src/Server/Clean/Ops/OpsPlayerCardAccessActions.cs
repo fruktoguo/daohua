@@ -37,11 +37,13 @@ public static class OpsPlayerCardAccessActions
             var repository = context.RequestServices.GetService<PostgresPlayerCardAccessRepository>();
             if (repository is null)
                 return Results.NotFound(new { code = "PLAYER_CARD_ACCESS_UNAVAILABLE", message = "当前进程角色未启用社交持久化服务。" });
-            if (string.IsNullOrWhiteSpace(request.Target))
+            var sanitizedTarget = Domain.Common.Utf8TextSanitizer.SanitizeSingleLine(request.Target);
+            if (sanitizedTarget.Length == 0)
                 return Results.BadRequest(new { code = "INVALID_TARGET", message = "请输入账号/玩家 UUID、角色序号、登录名或道号。" });
             try
             {
-                var result = await repository.UpsertAsync(request.Target, request.Note, CancellationToken.None).ConfigureAwait(false);
+                var sanitizedNote = Domain.Common.Utf8TextSanitizer.SanitizeSingleLine(request.Note);
+                var result = await repository.UpsertAsync(sanitizedTarget, sanitizedNote, CancellationToken.None).ConfigureAwait(false);
                 if (result is null)
                     return Results.NotFound(new { code = "ACCOUNT_NOT_FOUND", message = "未找到有效账号；支持账号/玩家 UUID、角色序号、登录名或道号。" });
                 OpsPanel.Audit(loggerFactory, context, "player-card-access.upsert", result.Row.AccountId);

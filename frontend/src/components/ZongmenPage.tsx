@@ -1,5 +1,5 @@
 import { useLogUnreadStore } from '../logging/logUnreadStore'
-import { memo, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { resolveWorldLocationName } from '../game/ids'
 import { localeColon, resolveLocalizedEntityName } from '../game/entityNames'
@@ -875,15 +875,17 @@ export const ZongmenPage = memo(function ZongmenPage(): React.JSX.Element {
   const currentNodeId = world?.nodeId ?? ''
   const currentNode = nodes.find(node => node.nodeId === currentNodeId)
   const publicLocation = !!currentNode && !world?.edgeId && !currentNodeId.startsWith('node.zongmen.') && !currentNode.hidden
-  const locationName = (id: string): string => {
+  const locationName = useCallback((id: string): string => {
     if (!id) return ''
     if (world && world.nodeId === id && world.locationName) return resolveWorldLocationName(world)
     if (own && own.nodeId === id) return own.name
     const matched = nodes.find(node => node.nodeId === id)
     return resolveLocalizedEntityName(t, 'location', id, matched?.name)
-  }
+  }, [nodes, own, t, world])
   const currentNodeName = currentNodeId ? locationName(currentNodeId) : (world ? resolveWorldLocationName(world) : '')
-  const ask = (title: string, description: string, action: () => void): void => setConfirm({ title, description, action })
+  const ask = useCallback((title: string, description: string, action: () => void): void => {
+    setConfirm({ title, description, action })
+  }, [])
 
   return (
     <div className="zongmen-page">

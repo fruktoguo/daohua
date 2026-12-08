@@ -1226,7 +1226,9 @@ export class GameClient {
     }
     this.parseFailureCount += 1
 
-    const message = error instanceof Error ? error.message : '协议包解析失败。'
+    const message = isExternalLocaleActive()
+      ? getT()('common.net.parsePacketFailed')
+      : (error instanceof Error && error.message ? error.message : getT()('common.net.parsePacketFailed'))
     if (message !== this.lastParseErrorKey || now - this.lastParseErrorAt > PARSE_FAILURE_NOTICE_THROTTLE_MS) {
       this.lastParseErrorKey = message
       this.lastParseErrorAt = now
@@ -1260,18 +1262,26 @@ function applySnapshotAvatar(snapshot: { avatarId?: string; unlockedAvatars?: st
 }
 
 /** 全局游戏网络客户端单例（UI 与账号 Store 统一经它收发指令与状态） */
-const WS_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
+export const WS_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   GAME_DATA_MISMATCH: 'common.net.catalogVersionMismatch',
   SESSION_REPLACED: 'common.net.kickedByOther',
   DUPLICATE_SESSION: 'common.net.duplicateSession',
   DEVICE_QUOTA_EXCEEDED: 'common.net.deviceQuotaExceeded',
   DEVICE_CHECK_FAILED: 'common.net.deviceCheckFailed',
+  RISK_SIGNAL_REQUIRED: 'common.net.deviceCheckFailed',
+  HEADLESS_BROWSER_BLOCKED: 'common.net.wsError.riskCheckFailed',
+  DEVICE_ALREADY_REGISTERED: 'common.net.wsError.riskCheckFailed',
+  PERSON_ACCOUNT_LIMIT: 'common.net.wsError.riskCheckFailed',
+  RISK_SCORE_TOO_HIGH: 'common.net.wsError.riskCheckFailed',
   DEDICATED_CLIENT_REQUIRED: 'common.net.dedicatedClientRequired',
   SESSION_EXPIRED: 'common.net.sessionExpired',
   SESSION_CLOSED: 'common.net.sessionExpired',
   UNAUTHENTICATED: 'common.net.sessionExpired',
   UNAUTHORIZED: 'common.net.sessionExpired',
   HANDSHAKE_REQUIRED: 'common.net.queueOffline',
+  HELLO_ALREADY_COMPLETED: 'common.net.invalidCommand',
+  AWAKENING_SETTLEMENT_UNKNOWN: 'common.net.wsError.awakeningSettlementUnknown',
+  MESSAGE_FAILED: 'common.net.wsError.messageFailed',
   OFFER_SETTLING: 'market.npcOffer.cancelBlockedTitle',
   INVALID_COMMAND: 'common.net.invalidCommand',
   INVALID_PACKET: 'common.net.invalidCommand',
@@ -1286,9 +1296,36 @@ const WS_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   INVALID_PLAYER_CARD: 'common.net.invalidCommand',
   INVALID_INSPECT: 'common.net.invalidCommand',
   UNSUPPORTED_MESSAGE: 'common.net.invalidCommand',
+  CHAT_RATE_LIMITED: 'common.net.wsError.chatRateLimited',
+  CHAT_INVALID_BODY: 'common.net.wsError.chatInvalidBody',
+  CHAT_QUOTE_UNAVAILABLE: 'common.net.wsError.chatQuoteUnavailable',
+  CHAT_CHANNEL_UNAVAILABLE: 'common.net.wsError.chatChannelUnavailable',
+  CHAT_LIKE_UNAVAILABLE: 'common.net.wsError.chatLikeUnavailable',
+  SOCIAL_INVALID_ACTION: 'common.net.invalidCommand',
+  SOCIAL_TARGET_NOT_FOUND: 'common.net.wsError.socialTargetNotFound',
+  SOCIAL_SELF_TARGET: 'common.net.wsError.socialSelfTarget',
+  SOCIAL_ALREADY_FRIENDS: 'common.net.wsError.socialAlreadyFriends',
+  SOCIAL_NOT_FRIENDS: 'common.net.wsError.socialNotFriends',
+  SOCIAL_REQUEST_EXISTS: 'common.net.wsError.socialRequestExists',
+  SOCIAL_REQUEST_NOT_FOUND: 'common.net.wsError.socialRequestNotFound',
+  SOCIAL_TARGET_IN_PARTY: 'common.net.wsError.socialTargetInParty',
+  SOCIAL_ALREADY_IN_PARTY: 'common.net.wsError.socialAlreadyInParty',
+  SOCIAL_NOT_IN_PARTY: 'common.net.wsError.socialNotInParty',
+  SOCIAL_PARTY_FULL: 'common.net.wsError.socialPartyFull',
+  SOCIAL_NOT_LEADER: 'common.net.wsError.socialNotLeader',
+  SOCIAL_INVITATION_NOT_FOUND: 'common.net.wsError.socialInvitationNotFound',
+  SOCIAL_PARTY_NOT_FOUND: 'common.net.wsError.socialPartyNotFound',
+  SOCIAL_VALUATION_TOO_LOW: 'common.net.wsError.socialValuationTooLow',
+  SOCIAL_INVALID_PARTY_PROFILE: 'common.net.wsError.socialInvalidPartyProfile',
+  SOCIAL_SEEKING_NOT_FOUND: 'common.net.wsError.socialSeekingNotFound',
+  SOCIAL_RATE_LIMITED: 'common.net.wsError.socialRateLimited',
+  SOCIAL_CHANNEL_UNAVAILABLE: 'common.net.wsError.socialChannelUnavailable',
+  SOCIAL_DOUDIZHU_UNAVAILABLE: 'common.net.wsError.socialDoudizhuUnavailable',
+  SOCIAL_DOUDIZHU_INVALID: 'common.net.wsError.socialDoudizhuInvalid',
+  SOCIAL_FAILED: 'common.net.wsError.socialFailed',
 }
 
-const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
+export const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   IN_COMBAT: 'common.net.cmdError.inCombat',
   TELEPORT_ANCHOR_EMPTY: 'common.net.cmdError.teleportAnchorEmpty',
   COOLDOWN_ACTIVE: 'common.net.cmdError.cooldownActive',
@@ -1302,6 +1339,7 @@ const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   INSUFFICIENT_FOUNDATION: 'common.net.cmdError.insufficientFoundation',
   INSUFFICIENT_BALANCE: 'common.net.cmdError.insufficientResource',
   INSUFFICIENTBALANCE: 'common.net.cmdError.insufficientResource',
+  INSUFFICIENT_MATERIALS: 'common.net.cmdError.insufficientMaterials',
   CONSCIOUSNESS_TOO_LOW: 'common.net.cmdError.consciousnessTooLow',
   NODE_ACTION_UNAVAILABLE: 'common.net.cmdError.nodeActionUnavailable',
   IN_PARTY_EXPEDITION: 'common.net.cmdError.inPartyExpedition',
@@ -1314,6 +1352,7 @@ const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   HEAVEN_GATE_NOT_ROLLED: 'common.net.cmdError.heavenGateNotRolled',
   HEAVEN_GATE_ALREADY_ROLLED: 'common.net.cmdError.heavenGateAlreadyRolled',
   HEAVEN_GATE_NOT_ENTERED: 'common.net.cmdError.heavenGateNotEntered',
+  HEAVEN_GATE_ALREADY_ENTERED: 'common.net.cmdError.heavenGateAlreadyEntered',
   NO_PENDING_REROLL: 'common.net.cmdError.noPendingReroll',
   INVALID_ALLOCATION: 'common.net.cmdError.invalidAllocation',
   AWAKENING_CATALOG_CHANGED: 'common.net.cmdError.awakeningCatalogChanged',
@@ -1325,6 +1364,40 @@ const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   NAME_TAKEN: 'common.net.cmdError.nameTaken',
   TRANSACTION_REJECTED: 'common.net.cmdError.transactionRejected',
   INVALID_QUANTITY: 'common.net.cmdError.invalidQuantity',
+  INVALID_REQUEST_ID: 'common.net.invalidCommand',
+  QUEUE_EMPTY: 'common.net.cmdError.queueEmpty',
+  INVALID_CONSUMABLE: 'common.net.cmdError.invalidConsumable',
+  INVALID_MANUAL: 'common.net.cmdError.invalidManual',
+  INVALID_ABILITY: 'common.net.cmdError.invalidAbility',
+  ABILITY_NOT_LEARNED: 'common.net.cmdError.abilityNotLearned',
+  ZONGMEN_UNAVAILABLE: 'common.net.cmdError.zongmenUnavailable',
+  BUILDING_NOT_FOUND: 'common.net.cmdError.buildingNotFound',
+  BUILDING_LOCKED: 'common.net.cmdError.buildingLocked',
+  BUILDING_UNAVAILABLE: 'common.net.cmdError.buildingUnavailable',
+  BUILD_FAILED: 'common.net.cmdError.buildFailed',
+  UPGRADE_FAILED: 'common.net.cmdError.upgradeFailed',
+  CONTRIBUTE_FAILED: 'common.net.cmdError.contributeFailed',
+  INVALID_MATERIALS: 'common.net.cmdError.invalidMaterials',
+  BUILDING_EXISTS: 'common.net.cmdError.buildingExists',
+  BUILDING_INCOMPLETE: 'common.net.cmdError.buildingIncomplete',
+  BUILDING_BUSY: 'common.net.cmdError.buildingBusy',
+  BUILDING_IDLE: 'common.net.cmdError.buildingIdle',
+  NOTHING_TO_CONTRIBUTE: 'common.net.cmdError.nothingToContribute',
+  MARKET_UNAVAILABLE: 'common.net.cmdError.marketUnavailable',
+  MARKET_CLAIM_UNAVAILABLE: 'common.net.cmdError.marketClaimUnavailable',
+  OWNER_ORDER_EXISTS: 'common.net.cmdError.ownerOrderExists',
+  OWNERORDEREXISTS: 'common.net.cmdError.ownerOrderExists',
+  INVALID_ORDER: 'common.net.cmdError.invalidOrder',
+  INVALID_VARIANT: 'common.net.cmdError.invalidOrder',
+  PRICE_BELOW_VENDOR_FLOOR: 'common.net.cmdError.priceBelowVendorFloor',
+  ITEM_NOT_TRADABLE: 'common.net.cmdError.itemNotTradable',
+  ORDER_NOT_FOUND: 'common.net.cmdError.orderNotFound',
+  ITEM_NOT_FOUND: 'common.net.cmdError.itemNotFound',
+  ITEM_NOT_SELLABLE: 'common.net.cmdError.itemNotSellable',
+  AVATAR_LOCKED: 'common.net.cmdError.avatarLocked',
+  FREE_AVATAR_UNAVAILABLE: 'common.net.cmdError.freeAvatarUnavailable',
+  DUPLICATE: 'common.net.cmdError.duplicate',
+  EXPIRED: 'common.net.cmdError.expired',
   INVALID_ACTION_TYPE: 'common.net.invalidCommand',
   INVALID_TARGET: 'common.net.invalidCommand',
   INVALID_PAYLOAD: 'common.net.invalidCommand',
@@ -1335,6 +1408,8 @@ const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   NOT_FOUND: 'common.net.cmdError.notFound',
   NOTFOUND: 'common.net.cmdError.notFound',
   CONFLICT: 'common.net.cmdError.conflict',
+  INVARIANT_VIOLATION: 'common.net.cmdError.conflict',
+  INVARIANTVIOLATION: 'common.net.cmdError.conflict',
   UNSUPPORTED_ITEM: 'common.net.invalidCommand',
   UNKNOWN_COMMAND: 'common.net.invalidCommand',
   REQUEST_ID_CONFLICT: 'common.net.invalidCommand',
@@ -1449,7 +1524,7 @@ export function resolveCommandResultNotice(
   return result.message || null
 }
 
-function resolveWsErrorNotice(error: ErrorDto): string {
+export function resolveWsErrorNotice(error: ErrorDto): string {
   if (!isExternalLocaleActive() && error.message) {
     if (error.code === 'OFFER_SETTLING') return getT()('market.npcOffer.cancelBlockedTitle')
     return error.message

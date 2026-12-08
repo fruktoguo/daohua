@@ -217,6 +217,7 @@ public sealed class PostgresRedeemRepository(
                             return new RedeemCodeResponseDto(batchId, replayTitle, normalizedCode, replayRewards);
                         }
                     }
+                    unknown = null;
                 }
 
                 if (!allowMultiplePerPlayer

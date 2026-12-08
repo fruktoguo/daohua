@@ -60,9 +60,23 @@ builder.Services.AddRateLimiter(rateLimiterOptions =>
     rateLimiterOptions.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
         if (context.Request.Path.StartsWithSegments("/healthz")
-            || context.Request.Path.StartsWithSegments("/readyz")
-            || context.Request.Path.StartsWithSegments("/internal"))
-            return RateLimitPartition.GetNoLimiter("internal");
+            || context.Request.Path.StartsWithSegments("/readyz"))
+            return RateLimitPartition.GetNoLimiter("health");
+        if (context.Request.Path.StartsWithSegments("/internal/compute-link"))
+        {
+            var computeIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            return RateLimitPartition.GetFixedWindowLimiter($"compute-link:{computeIp}", _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+        }
+        if (context.Request.Path.StartsWithSegments("/internal")
+            && context.Connection.RemoteIpAddress is { } remoteIp
+            && System.Net.IPAddress.IsLoopback(remoteIp))
+            return RateLimitPartition.GetNoLimiter("internal-loopback");
         var key = context.User.FindFirstValue("player_id")
             ?? context.Connection.RemoteIpAddress?.ToString()
             ?? "unknown";
@@ -1342,7 +1356,7 @@ static object ToAbilityDto(string id, JsonElement raw)
     node["flatDamage"] ??= 0;
     node["damageRatio"] ??= 0;
     if (node["targetType"] is JsonValue target)
-        node["targetType"] = target.GetValue<string>() switch { "allEnemies" => "all-enemies", "allAllies" => "all-allies", "lowestHitpointsAlly" => "lowest-hp-ally", "self" => "self", _ => "enemy" };
+        node["targetType"] = target.GetValue<string>() switch { "allEnemies" => "all-enemies", "allAllies" => "all-allies", "lowestHitpointsAlly" => "lowest-hp-ally", "randomAllUnits" => "random-all-units", "self" => "self", _ => "enemy" };
     return node;
 }
 

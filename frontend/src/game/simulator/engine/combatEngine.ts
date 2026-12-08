@@ -955,12 +955,13 @@ function emitTraitOnHit(
   }
   const opponents = context.encounter.opponentsOf(attacker)
 
-  const burstElement = resolveDamageElement(attacker.stats.traits, CombatElement.None)
+  const splashElement = resolveDamageElement(attacker.stats.traits, CombatElement.None)
   const burst = (target: CombatantState, primary: boolean) => {
+    const strikeElement = primary ? CombatElement.None : splashElement
     const rawDamage = primary
       ? buff.stacks
       : resolveStrikeDamage(
-          buildStrikeStats(attacker, buff.stacks, CombatDamageKind.Physical, burstElement),
+          buildStrikeStats(attacker, buff.stacks, CombatDamageKind.Physical, strikeElement),
           target,
         )
     const settled = applyCombatDamage(context.encounter, attacker, target, rawDamage, false)
@@ -972,7 +973,7 @@ function emitTraitOnHit(
       primary ? CombatDamageKind.True : CombatDamageKind.Physical,
       settled.damage,
       primary ? 0 : Math.max(0, buff.stacks - settled.damage),
-      burstElement,
+      strikeElement,
       TraitIds.Xuyi,
     )
     derivedEvents.push({

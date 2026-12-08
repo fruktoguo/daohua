@@ -300,6 +300,46 @@ public sealed class EcsStateRoundTripTests
         Assert.Single(snapBefore.State.World.NodeBuildingUsages!);
     }
 
+    /// <summary>RestoreDirtyCheckpoint 必须同步恢复 DirtySections 与 DirtyMarks 流水号，且 ExportSnapshot 隔离可变技能冷却字典。</summary>
+    [Fact]
+    public void RestoreDirtyCheckpoint_RestoresDirtyMarks_AndExportSnapshotIsolatesSkillCooldowns()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var playerId = Guid.Parse("10000000-0000-4000-8000-000000002501");
+        var accountId = Guid.Parse("20000000-0000-4000-8000-000000002501");
+        var aggregate = PlayerAggregate.Create(new PlayerId(playerId), new AccountId(accountId), "脏检查点", SeedTime, catalog.Fingerprint);
+        aggregate.LearnAbility(new AbilityId("ability.heavy-slash"));
+
+        using var runtime = new EcsGameRuntime(catalog, SeedTime);
+        runtime.CreatePlayer(aggregate.ExportState());
+        runtime.AcknowledgeDirtySections(playerId, Enum.GetValues<PlayerSectionKind>());
+        runtime.MarkDirty(playerId, PlayerSectionKind.World);
+
+        var checkpoint = runtime.CaptureDirtyCheckpoint(playerId);
+        var worldMarkBefore = runtime.GetDirtyMarks(playerId)[PlayerSectionKind.World];
+
+        runtime.MarkDirty(playerId, PlayerSectionKind.Progression);
+        runtime.MarkDirty(playerId, PlayerSectionKind.World);
+        Assert.True(runtime.GetDirtyMarks(playerId)[PlayerSectionKind.World] > worldMarkBefore);
+        Assert.True(runtime.GetDirtyMarks(playerId).ContainsKey(PlayerSectionKind.Progression));
+
+        runtime.RestoreDirtyCheckpoint(playerId, checkpoint);
+        Assert.Equal([PlayerSectionKind.World], runtime.GetDirtySections(playerId));
+        Assert.Equal(worldMarkBefore, runtime.GetDirtyMarks(playerId)[PlayerSectionKind.World]);
+        Assert.False(runtime.GetDirtyMarks(playerId).ContainsKey(PlayerSectionKind.Progression));
+
+        runtime.MutatePlayer(playerId, p => p.Combat.TalismanCooldowns["item.leiji-talisman"] = 12.5);
+        var first = runtime.ExportSnapshot(playerId);
+        if ((object?)first.State.Combat.TalismanCooldowns is IDictionary<string, double> mutableCooldowns)
+        {
+            mutableCooldowns["item.leiji-talisman"] = 999d;
+            mutableCooldowns["item.injected"] = 42d;
+        }
+        var second = runtime.ExportSnapshot(playerId);
+        Assert.Equal(12.5, second.State.Combat.TalismanCooldowns!["item.leiji-talisman"], 6);
+        Assert.False(second.State.Combat.TalismanCooldowns!.ContainsKey("item.injected"));
+    }
+
     /// <summary>RunPlayerOnceAsync 取消回滚后不得遗留 SkipWorldUpdate 或抛 NullReferenceException，后续正常推进完全恢复。</summary>
     [Fact]
     public async Task RunPlayerOnceAsync_CancellationRollback_ResetsClockAndAllowsSubsequentAdvance()

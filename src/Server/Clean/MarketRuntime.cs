@@ -376,6 +376,8 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
         PlayerId? allowedCounterpartyOwnerId,
         CancellationToken cancellationToken)
     {
+        if (allowedCounterpartyOwnerId is { } allowedTarget)
+            request = request with { ExclusiveCounterpartyId = allowedTarget };
         if (!MarketInstrumentRules.IsTradable(request.Instrument.ItemId.Value, _gameData))
             throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
         var totalNotional = request.Price * request.Quantity;
@@ -522,6 +524,7 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
                     // 买卖双方钱包均已随成交事务入账：通知在线玩家运行时重读余额并推送差额。
                     NotifyWalletsCredited(result.Fills.SelectMany(fill => new[] { fill.BuyerId.Value, fill.SellerId.Value }));
                 }
+                lock (_booksGate) book.PruneTerminalOrders();
                 return result;
             }
             catch
@@ -635,6 +638,7 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
                     throw new InvalidOperationException("市场撤单事务未提交。");
                 _quarantinedExpiredOrders.Remove(orderId.Value);
                 Interlocked.Increment(ref _cancelCount);
+                lock (_booksGate) book.PruneTerminalOrders();
                 // 撤单退款已入账属主钱包：在线玩家的缓存余额需要失效重读。
                 NotifyWalletsCredited([ownerId.Value]);
                 return result;
@@ -831,7 +835,10 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
                 foreach (var book in dueBooks)
                 {
                     if (!booksWithQuarantined.Contains(book))
+                    {
                         book.Expire(now);
+                        book.PruneTerminalOrders();
+                    }
                     else
                         book.Restore(book.ExportActiveOrders().Where(o => !succeededIds.Contains(o.OrderId.Value)), book.Version + 1);
                 }

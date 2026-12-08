@@ -123,8 +123,17 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
         => GetShard(playerId).AcknowledgeDirtySections(playerId, sections);
 
     /// <summary>持久化事务失败时恢复请求前的脏分段集合，避免旧脏段在恢复组件后丢失。</summary>
-    public void RestoreDirtySections(Guid playerId, IEnumerable<PlayerSectionKind> sections)
-        => GetShard(playerId).RestoreDirtySections(playerId, sections);
+    public void RestoreDirtySections(Guid playerId, IEnumerable<PlayerSectionKind> sections,
+        IReadOnlyDictionary<PlayerSectionKind, long>? dirtyMarks = null)
+        => GetShard(playerId).RestoreDirtySections(playerId, sections, dirtyMarks);
+
+    /// <summary>原子捕获玩家脏分段集合与脏流水号快照。</summary>
+    public PlayerDirtyCheckpoint CaptureDirtyCheckpoint(Guid playerId)
+        => GetShard(playerId).CaptureDirtyCheckpoint(playerId);
+
+    /// <summary>回滚恢复玩家脏分段集合与脏流水号快照。</summary>
+    public void RestoreDirtyCheckpoint(Guid playerId, PlayerDirtyCheckpoint checkpoint)
+        => GetShard(playerId).RestoreDirtyCheckpoint(playerId, checkpoint);
 
     /// <summary>以数据库提交回执的余额为准覆写资产组件；不重建其它玩家组件。</summary>
     public void SyncAssetBalances(Guid playerId, IReadOnlyCollection<AssetBalance> balances)

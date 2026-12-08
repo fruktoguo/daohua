@@ -2338,6 +2338,102 @@
   background: var(--seal-faint);
 }
 
+:root[data-theme="light"] .world-share-location-btn,
+:root[data-theme="light"] .party-share-btn,
+:root[data-theme="light"] .party-lobby-share-btn {
+  color: var(--gold-bright);
+  background: rgba(125, 82, 26, 0.08);
+  border-color: rgba(125, 82, 26, 0.38);
+}
+
+:root[data-theme="light"] .world-share-location-btn:hover:not(:disabled),
+:root[data-theme="light"] .party-share-btn:hover:not(:disabled),
+:root[data-theme="light"] .party-lobby-share-btn:hover:not(:disabled),
+:root[data-theme="light"] .world-share-location-btn:focus-visible:not(:disabled),
+:root[data-theme="light"] .party-share-btn:focus-visible:not(:disabled),
+:root[data-theme="light"] .party-lobby-share-btn:focus-visible:not(:disabled) {
+  color: var(--gold-deep);
+  background: rgba(125, 82, 26, 0.16);
+  border-color: var(--gold);
+}
+
+:root[data-theme="light"] .equipment-slot-share-btn {
+  color: var(--gold-bright);
+  background: rgba(249, 245, 234, 0.92);
+  border-color: rgba(125, 82, 26, 0.38);
+  opacity: 0.88;
+}
+
+:root[data-theme="light"] .equipment-slot-share-btn:hover:not(:disabled),
+:root[data-theme="light"] .equipment-slot-share-btn:focus-visible:not(:disabled) {
+  opacity: 1;
+  color: var(--gold-deep);
+  background: #f9f5ea;
+  border-color: var(--gold);
+}
+
+:root[data-theme="light"] .market-claim {
+  color: var(--gold-deep);
+  background: rgba(125, 82, 26, 0.12);
+  border-color: rgba(125, 82, 26, 0.45);
+}
+
+:root[data-theme="light"] .market-claim:hover:not(:disabled),
+:root[data-theme="light"] .market-claim:focus-visible:not(:disabled) {
+  color: var(--text-bright);
+  background: rgba(125, 82, 26, 0.22);
+  border-color: var(--gold);
+}
+
+:root[data-theme="light"] .market-share-btn {
+  color: var(--text-dim);
+  background: rgba(125, 82, 26, 0.06);
+  border-color: rgba(125, 82, 26, 0.34);
+}
+
+:root[data-theme="light"] .market-share-btn:hover:not(:disabled),
+:root[data-theme="light"] .market-share-btn:focus-visible:not(:disabled) {
+  color: var(--gold-deep);
+  background: rgba(125, 82, 26, 0.15);
+  border-color: var(--gold);
+}
+
+:root[data-theme="light"] .market-order-btn-cancel {
+  color: var(--text-dim);
+  background: rgba(125, 82, 26, 0.04);
+  border-color: rgba(125, 82, 26, 0.34);
+}
+
+:root[data-theme="light"] .market-order-btn-cancel:hover:not(:disabled),
+:root[data-theme="light"] .market-order-btn-cancel:focus-visible:not(:disabled) {
+  color: var(--text-bright);
+  background: rgba(125, 82, 26, 0.12);
+  border-color: var(--gold);
+}
+
+:root[data-theme="light"] .guide-editor-label small.is-over,
+:root[data-theme="light"] .guide-char-counter.is-over {
+  color: var(--seal);
+}
+
+:root[data-theme="light"] .guide-editor-error {
+  color: var(--seal-deep);
+  background: var(--seal-faint);
+  border-top-color: var(--seal-border);
+}
+
+:root[data-theme="light"] .player-card-unlocked-banner {
+  color: var(--jade);
+  background: rgba(23, 96, 67, 0.1);
+  border-color: rgba(23, 96, 67, 0.36);
+}
+
+:root[data-theme="light"] .guide-rich-pre {
+  color: var(--text-bright);
+  background: rgba(125, 82, 26, 0.07);
+  border-color: rgba(125, 82, 26, 0.26);
+}
+
 @media (orientation: portrait) {
   :root[data-theme="light"] .main-content > .expedition-page.is-combat-detail-expanded:not([hidden]) {
     background: var(--panel);

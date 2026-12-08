@@ -192,7 +192,10 @@ export function parseCsvToMap(csvText: string): Record<string, string> {
 
 /** 动态异步加载外部 CSV 语言包 */
 export async function loadLocale(locale: Locale): Promise<void> {
-  if (!isLocale(locale)) throw new Error(`未注册的语言包：${locale}`)
+  if (!isLocale(locale)) {
+    const raw = String(locale)
+    throw new Error(raw === 'zh-CN' ? `未注册的语言包：${raw}` : `Unregistered locale: ${raw}`)
+  }
   if (locale === 'zh-CN' || CSV_CACHE[locale]) return
   if (LOADING_PROMISES[locale]) return LOADING_PROMISES[locale]
 
@@ -205,7 +208,7 @@ export async function loadLocale(locale: Locale): Promise<void> {
       const text = await res.text()
       CSV_CACHE[locale] = parseCsvToMap(text)
     } catch (err) {
-      throw new Error(`语言包 ${locale} 加载失败。`, { cause: err })
+      throw new Error(locale === 'zh-CN' ? `语言包 ${locale} 加载失败。` : `Failed to load locale ${locale}.`, { cause: err })
     } finally {
       delete LOADING_PROMISES[locale]
     }

@@ -48,7 +48,8 @@ public sealed record PlaceOrderRequest(
     double Price,
     double Quantity,
     DateTimeOffset CreatedAt,
-    IdempotencyKey IdempotencyKey)
+    IdempotencyKey IdempotencyKey,
+    PlayerId? ExclusiveCounterpartyId = null)
 {
 }
 
@@ -66,7 +67,8 @@ public sealed record MarketOrder(
     long Sequence,
     DateTimeOffset CreatedAt,
     DateTimeOffset? ExpiresAt,
-    MarketOrderStatus Status)
+    MarketOrderStatus Status,
+    PlayerId? ExclusiveCounterpartyId = null)
 {
     /// <summary>已成功撮合成交的数量</summary>
     public double FilledQuantity => OriginalQuantity - RemainingQuantity;

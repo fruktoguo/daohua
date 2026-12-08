@@ -76,7 +76,7 @@ public sealed partial class EcsPlayerRuntimeAdapter : IPartyOpeningPlayerBoundar
                 if (settlement.PlayerId.Value != playerId || settlement.SessionId != item.SessionId || settlement.Sequence != item.Sequence)
                     throw new InvalidOperationException("会话收件箱与个人结算身份不一致。");
                 var before = ToSnapshot(ecs.ExportSnapshot(playerId));
-                var dirtyBefore = ecs.GetDirtySections(playerId);
+                var dirtyBefore = ecs.CaptureDirtyCheckpoint(playerId);
                 SimulationResult? applied = null;
                 try
                 {

@@ -604,7 +604,6 @@ function resolveBuffCard(
         tone: 'gold',
         subtitle: t('app.changelog.ref.buffSourceItem', { name: localizedItemName }),
         cardLines: effectLines,
-        durationSeconds: buffDef.durationSeconds && buffDef.durationSeconds > 0 ? buffDef.durationSeconds : item.durationSeconds,
       }
     }
     return {

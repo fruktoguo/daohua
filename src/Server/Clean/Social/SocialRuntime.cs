@@ -1250,6 +1250,9 @@ public sealed class SocialRuntime
             await _douDiZhuMatchGate.WaitAsync(cancellationToken);
             try
             {
+                if (!_presence.IsOnline(playerId))
+                    return new SocialOutcome(SocialFailure.DouDiZhuUnavailable, "当前连接未就绪，请稍后重试。");
+
                 var targetQueue = _douDiZhuMatchQueues[tier - 1];
                 for (var i = 0; i < DouDiZhuRules.MaxTier; i++)
                 {
@@ -1349,7 +1352,7 @@ public sealed class SocialRuntime
             }
 
             foreach (var started in startedPlayers)
-                AsyncEventDispatch.InvokeEach(WalletChanged, started, _logger, $"斗地主开局托管钱包通知异常 player={started:D}");
+                await ReloadDouDiZhuWalletBestEffortAsync(started);
 
             await NotifyAsync([.. notifyTargets], playerId);
             if (selfEvictedInsufficient)
@@ -1479,9 +1482,36 @@ public sealed class SocialRuntime
             ? await _repository.TryCommitDouDiZhuGameAsync(updated, expectedVersion, cancellationToken)
             : await _repository.TrySaveDouDiZhuGameAsync(updated, expectedVersion, cancellationToken);
         if (saved && updated.Phase == DouDiZhuGamePhase.Finished)
-            foreach (var member in updated.PlayerIds)
-                AsyncEventDispatch.InvokeEach(WalletChanged, member, _logger, $"斗地主结算钱包变更通知异常 player={member:D}");
+        {
+            if (updated.BaseStake > 0)
+            {
+                foreach (var member in updated.PlayerIds)
+                    await ReloadDouDiZhuWalletBestEffortAsync(member);
+            }
+            else
+            {
+                foreach (var member in updated.PlayerIds)
+                    AsyncEventDispatch.InvokeEach(WalletChanged, member, _logger, $"斗地主结算钱包变更通知异常 player={member:D}");
+            }
+        }
         return saved;
+    }
+
+    private async ValueTask ReloadDouDiZhuWalletBestEffortAsync(Guid memberId)
+    {
+        if (_players is not null)
+        {
+            try
+            {
+                await _players.ReloadWalletAndNotifyAsync(memberId, CancellationToken.None);
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "斗地主即时热刷钱包失败，降级触发钱包变更事件 player={PlayerId:D}", memberId);
+            }
+        }
+        AsyncEventDispatch.InvokeEach(WalletChanged, memberId, _logger, $"斗地主钱包变更通知异常 player={memberId:D}");
     }
 
     private IReadOnlyList<DouDiZhuSeatDto> BuildDouDiZhuSeats(DouDiZhuGameState state, IReadOnlyList<DouDiZhuSeatRecord>? persistedSeats)

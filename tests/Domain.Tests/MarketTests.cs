@@ -261,4 +261,69 @@ public sealed class MarketTests
         var exactCap = book.Place(new PlaceOrderRequest(OrderId.New(), PlayerId.New(), instrument, MarketSide.Sell, OrderBook.MaxOrderNotional, 1, now, new IdempotencyKey("exact-cap")));
         Assert.Equal(OrderBook.MaxOrderNotional, exactCap.IncomingOrder.Price);
     }
+
+    /// <summary>散修专属对手方挂单实行双向隔离：既不误吃公共盘口，也不被非目标玩家截胡。</summary>
+    [Fact]
+    public void ExclusiveCounterpartyId_EnforcesBidirectionalIsolation()
+    {
+        var instrument = new MarketInstrument(new ItemId("item.ningxue-grass"));
+        var book = new OrderBook(instrument);
+        var publicSeller = PlayerId.New();
+        var targetSeller = PlayerId.New();
+        var strangerSeller = PlayerId.New();
+        var wandererBuyer = PlayerId.New();
+        var now = new DateTimeOffset(2026, 12, 8, 0, 0, 0, TimeSpan.Zero);
+
+        book.Place(new PlaceOrderRequest(OrderId.New(), publicSeller, instrument, MarketSide.Sell, 50, 2, now, new IdempotencyKey("pub-sell")));
+
+        var wandererBuy = book.Place(new PlaceOrderRequest(
+            OrderId.New(), wandererBuyer, instrument, MarketSide.Buy, 100, 2, now.AddSeconds(1), new IdempotencyKey("wan-buy"),
+            ExclusiveCounterpartyId: targetSeller));
+        Assert.Empty(wandererBuy.Fills);
+        Assert.Equal(2, book.ActiveOrderOf(publicSeller)?.RemainingQuantity);
+
+        var strangerAttempt = book.Place(new PlaceOrderRequest(
+            OrderId.New(), strangerSeller, instrument, MarketSide.Sell, 60, 2, now.AddSeconds(2), new IdempotencyKey("stranger-sell")));
+        Assert.Empty(strangerAttempt.Fills);
+
+        var targetMatch = book.Place(new PlaceOrderRequest(
+            OrderId.New(), targetSeller, instrument, MarketSide.Sell, 80, 2, now.AddSeconds(3), new IdempotencyKey("target-sell"),
+            ExclusiveCounterpartyId: wandererBuyer));
+        var fill = Assert.Single(targetMatch.Fills);
+        Assert.Equal(targetSeller, fill.SellerId);
+        Assert.Equal(wandererBuyer, fill.BuyerId);
+        Assert.Equal(2, fill.Quantity);
+    }
+
+    /// <summary>盘口深度快照直接按序聚合活跃档位并截断，终态订单淘汰不影响任何活跃挂单。</summary>
+    [Fact]
+    public void SnapshotAggregatesDepthDirectlyAndPruneTerminalOrdersPreservesActiveOrders()
+    {
+        var instrument = new MarketInstrument(new ItemId("item.ningxue-grass"));
+        var book = new OrderBook(instrument);
+        var now = new DateTimeOffset(2026, 12, 8, 1, 0, 0, TimeSpan.Zero);
+
+        for (var i = 0; i < 3; i++)
+        {
+            book.Place(new PlaceOrderRequest(OrderId.New(), PlayerId.New(), instrument, MarketSide.Sell, 10, 1, now.AddSeconds(i * 2), new IdempotencyKey($"ts-{i}")));
+            book.Place(new PlaceOrderRequest(OrderId.New(), PlayerId.New(), instrument, MarketSide.Buy, 10, 1, now.AddSeconds(i * 2 + 1), new IdempotencyKey($"tb-{i}")));
+        }
+
+        book.Place(new PlaceOrderRequest(OrderId.New(), PlayerId.New(), instrument, MarketSide.Sell, 10, 2, now.AddMinutes(1), new IdempotencyKey("ask-10a")));
+        book.Place(new PlaceOrderRequest(OrderId.New(), PlayerId.New(), instrument, MarketSide.Sell, 10, 3, now.AddMinutes(2), new IdempotencyKey("ask-10b")));
+        book.Place(new PlaceOrderRequest(OrderId.New(), PlayerId.New(), instrument, MarketSide.Sell, 12, 1, now.AddMinutes(3), new IdempotencyKey("ask-12")));
+        book.Place(new PlaceOrderRequest(OrderId.New(), PlayerId.New(), instrument, MarketSide.Sell, 15, 4, now.AddMinutes(4), new IdempotencyKey("ask-15")));
+
+        var snapshot = book.Snapshot(depth: 2, now: now.AddMinutes(5));
+        Assert.Equal(2, snapshot.Asks.Count);
+        Assert.Equal(10, snapshot.Asks[0].Price);
+        Assert.Equal(5, snapshot.Asks[0].Quantity);
+        Assert.Equal(12, snapshot.Asks[1].Price);
+        Assert.Equal(1, snapshot.Asks[1].Quantity);
+
+        var pruned = book.PruneTerminalOrders(maxRetainedTerminal: 2);
+        Assert.Equal(4, pruned);
+        Assert.Equal(4, book.ActiveOrders.Count);
+        Assert.Equal(4, book.ExportActiveOrders().Count);
+    }
 }
