@@ -110,7 +110,11 @@ public enum BuffEffectChannel : byte
     /// <summary>技能增幅点数（PerStack 型，Linear 乘区，折叠进有效技能增幅，如天枢每层 +5% 技能增幅）。</summary>
     SkillBonusPoints = 30,
     /// <summary>每层术法攻击固定值加成（PerStack 型，折叠进 EffectiveStats 术攻，如狱火每层 +1 术攻）。</summary>
-    SpellAttackPower = 31
+    SpellAttackPower = 31,
+    /// <summary>双极的物攻固定值，不混入遗留的通用技能威力加成。</summary>
+    ConvertedAttackPower = 32,
+    /// <summary>术攻后段乘区比率，负向走软除。</summary>
+    SpellAttackPostRatio = 33
 }
 
 /// <summary>Buff 效果载荷条目：通道 + 每层基础值（Instance 型通道为总值）。</summary>
@@ -206,6 +210,10 @@ public static class BuffEffectRegistry
         new(BuffEffectChannel.SkillBonusPoints, "skillBonusPoints",
             BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
         new(BuffEffectChannel.SpellAttackPower, "spellAttackPower",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.ConvertedAttackPower, "convertedAttackPower",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.SpellAttackPostRatio, "spellAttackPostRatio",
             BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
     ];
 

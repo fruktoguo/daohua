@@ -646,7 +646,10 @@ public static partial class DuelScriptEngine
                 AttackerUnitIndex: attacker.SideIndex,
                 TargetUnitIndex: target.SideIndex,
                 AttackerShieldAfter: attackerShieldArr[attacker.SideIndex],
-                TargetShieldAfter: targetShieldArr[target.SideIndex]));
+                TargetShieldAfter: targetShieldArr[target.SideIndex])
+            {
+                ActionDurationSeconds = combatEvent.ActionDurationSeconds
+            });
         }
     }
 

@@ -843,7 +843,7 @@ internal static partial class ActionExecutionRules
         if (castingVisible && activeCombatPlayer is { PendingSkillIndex: >= 0 } snapshot)
         {
             var skills = liveBattle?.Player.Skills
-                ?? CombatActionRules.ResolveSoloWaveSkills(player, catalog, expedition!.PlayerWaveAbilities);
+                ?? CombatActionRules.ResolveSoloWaveSkills(player, catalog, expedition!.PlayerWaveAbilities, snapshot.Traits.Ids);
             caster.ProjectedCastingAbilityId = SkillTriggerEvaluator.ReadPendingCastingAbilityId(skills, snapshot.PendingSkillIndex);
         }
         caster.ExternalBuffStacks = buffId => SumUnmergedActiveBuffStacks(caster, activeBuffs, buffId, nowUnix);
@@ -856,6 +856,7 @@ internal static partial class ActionExecutionRules
             && catalog.Dungeons.TryGetValue(dungeonId, out dungeon);
         var weaken = isDungeon ? 0 : player.World.EffectiveNodeBuildingEffects.MonsterWeakenRatio;
         var spec = player.Actions[0].Participation?.Spec;
+        var challenge = spec is null && CombatTraitRules.ChallengeCultivationPoints(activeCombatPlayer?.Traits) > 0;
         var difficulty = spec?.Difficulty ?? player.Actions[0].Intent.Difficulty;
         var maxPartyRealmLevel = player.Progression.RealmLevel;
         if (spec is { Members.Count: > 0 })
@@ -876,7 +877,7 @@ internal static partial class ActionExecutionRules
                 var unitStats = isDungeon
                     ? DungeonDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty)
                     : NodeBuildingRules.WeakenMonsterStats(CombatDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty), weaken);
-                var unit = new CombatantState($"enemy:{i}", unitStats)
+                var unit = new CombatantState($"enemy:{i}", CombatTraitRules.ApplySoloChallenge(unitStats, challenge))
                 {
                     Hitpoints = enemy.State.Hitpoints,
                     Manapoints = enemy.State.Manapoints,

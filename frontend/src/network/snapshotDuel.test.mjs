@@ -95,6 +95,16 @@ test('斗法增量解码完整保留 duel.events 中的动画与结算字段', a
               broken: false,
               parried: true,
             },
+            {
+              atSeconds: 2.75,
+              actionDurationSeconds: 0.75,
+              attackerIsInitiator: false,
+              targetIsInitiator: false,
+              abilityId: 'ability.shuangji-yin',
+              targetHitpointsAfter: 68,
+              attackerManapointsAfter: 41,
+              targetManapointsAfter: 41,
+            },
           ],
         },
       },
@@ -124,9 +134,10 @@ test('斗法增量解码完整保留 duel.events 中的动画与结算字段', a
   const patch = await decodePlayerSnapshotDeltaDto(deltaDto, currentView, deltaBytes, ['changedSections'])
   const duel = patch.queue?.entries[0]?.expedition?.duel
   assert.ok(duel)
-  assert.equal(duel.events.length, 2)
+  assert.equal(duel.events.length, 3)
   assert.deepEqual(duel.events[0], {
     atSeconds: 0.5,
+    actionDurationSeconds: null,
     attackerIsInitiator: true,
     targetIsInitiator: false,
     attackerUnitIndex: 0,
@@ -146,6 +157,7 @@ test('斗法增量解码完整保留 duel.events 中的动画与结算字段', a
   })
   assert.deepEqual(duel.events[1], {
     atSeconds: 1.0,
+    actionDurationSeconds: null,
     attackerIsInitiator: true,
     targetIsInitiator: true,
     attackerUnitIndex: 0,
@@ -163,6 +175,7 @@ test('斗法增量解码完整保留 duel.events 中的动画与结算字段', a
     broken: false,
     parried: true,
   })
+  assert.equal(duel.events[2].actionDurationSeconds, 0.75)
 })
 
 test('多人斗法增量解码保留 selfUnitIndex、selfUnits、opponentUnits 与成员索引', async () => {

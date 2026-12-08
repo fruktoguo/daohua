@@ -482,6 +482,7 @@ export interface AbilityJson {
   flatDamage?: number;
   healingRatio?: number;
   flatHealing?: number;
+  attackConversion?: 'yin' | 'yang';
   castMilliseconds?: number;
   cooldownMilliseconds?: number;
   manaCost?: number;

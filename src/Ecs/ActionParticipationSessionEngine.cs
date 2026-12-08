@@ -1589,17 +1589,20 @@ public sealed class ActionParticipationSessionEngine
             && canonicalSpec.Skills[projectedLeader.PendingSkillIndex].Ability.TryGetProperty("id", out var leaderSkillIdEl)
             ? leaderSkillIdEl.GetString()
             : null;
-        var leaderActionSpeed = PercentValue.Multiplier(
-            canonicalSpec.Stats.ActionSpeedPoints + CombatantState.SumBuffEffect(projectedLeader.Buffs, BuffEffectChannel.ActionSpeedPoints),
-            PercentCurveMode.NonLinear);
-        double leaderPendingDuration = 0;
-        if (inCombat)
+        var leaderPendingDuration = inCombat ? projectedLeader.PendingActionDurationSeconds : 0;
+        if (inCombat && leaderPendingDuration == 0)
         {
+            var leaderActionPoints = canonicalSpec.Stats.ActionSpeedPoints
+                + CombatantState.SumBuffEffect(projectedLeader.Buffs, BuffEffectChannel.ActionSpeedPoints);
             if (projectedLeader.PendingSkillIndex >= 0 && projectedLeader.PendingSkillIndex < canonicalSpec.Skills.Count
                 && canonicalSpec.Skills[projectedLeader.PendingSkillIndex].Ability.TryGetProperty("castMilliseconds", out var castEl)
                 && castEl.TryGetDouble(out var castMs) && castMs > 0)
             {
-                leaderPendingDuration = castMs / 1000d * leaderActionSpeed;
+                var ability = canonicalSpec.Skills[projectedLeader.PendingSkillIndex].Ability;
+                var actionPoints = CombatTraitRules.ResolveBattleActionSpeed(leaderActionPoints,
+                    projectedLeader.Traits.Ids, projectedLeader.Traits.Levels,
+                    DeterministicCombatEngine.AbilityNumber(ability, "cooldownMilliseconds"));
+                leaderPendingDuration = castMs / 1000d * PercentValue.Multiplier(actionPoints, PercentCurveMode.NonLinear);
             }
             else
             {
@@ -1607,7 +1610,9 @@ public sealed class ActionParticipationSessionEngine
                     * PercentValue.Multiplier(
                         canonicalSpec.Stats.AttackSpeedPoints + CombatantState.SumBuffEffect(projectedLeader.Buffs, BuffEffectChannel.AttackSpeedPoints),
                         PercentCurveMode.NonLinear)
-                    * leaderActionSpeed;
+                    * PercentValue.Multiplier(CombatTraitRules.ResolveBattleActionSpeed(leaderActionPoints,
+                        projectedLeader.Traits.Ids, projectedLeader.Traits.Levels, 0),
+                        PercentCurveMode.NonLinear);
             }
         }
         var others = canonical.Allies!

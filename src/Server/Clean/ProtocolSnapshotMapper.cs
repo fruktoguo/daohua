@@ -556,14 +556,29 @@ public static class ProtocolSnapshotMapper
                     (talismanCooldowns ??= new Dictionary<string, double>(StringComparer.Ordinal))[talismanId] = remainingMs;
             }
         }
-        // 吟唱总时长 = 配表吟唱毫秒 ÷(1+行动速度点数/100)，仅在吟唱中下发；前端行动条不得回读配表推算。
+        // 已排定的吟唱不因中途失去速度 Buff、换装或重连而改变读条进度。
         double? castTotalMilliseconds = null;
-        if (state.Combat.Skills.CastingAbilityId is { } castingId
-            && catalog.Abilities.TryGetValue(castingId, out var castingAbility)
-            && castingAbility.TryGetProperty("castMilliseconds", out var castProperty)
-            && castProperty.TryGetDouble(out var castMilliseconds))
-            castTotalMilliseconds = castMilliseconds
-                * PercentValue.Multiplier(a.ActionSpeedPoints, PercentCurveMode.NonLinear);
+        if (state.Combat.Skills.CastingAbilityId is { } castingId)
+        {
+            var action = state.Actions.FirstOrDefault();
+            var expedition = action?.Expedition;
+            var self = expedition?.Phase == CombatExpeditionPhase.Combat ? expedition.PlayerState : null;
+            if (self is { PendingActionDurationSeconds: > 0 })
+                castTotalMilliseconds = self.PendingActionDurationSeconds * 1000d;
+            else if (catalog.Abilities.TryGetValue(castingId, out var castingAbility)
+                && castingAbility.TryGetProperty("castMilliseconds", out var castProperty)
+                && castProperty.TryGetDouble(out var castMilliseconds))
+            {
+                var frozenStats = self is not null && action?.Participation?.Spec is { } spec
+                    ? spec.Members[expedition!.SelfIndex].Stats : null;
+                var baseSpeed = (frozenStats?.ActionSpeedPoints ?? a.ActionSpeedPoints)
+                    + CombatantState.SumBuffEffect(self?.Buffs, BuffEffectChannel.ActionSpeedPoints);
+                var points = CombatTraitRules.ResolveBattleActionSpeed(baseSpeed, self?.Traits.Ids, self?.Traits.Levels,
+                    ReadDouble(castingAbility, "cooldownMilliseconds"));
+                castTotalMilliseconds = castMilliseconds
+                    * PercentValue.Multiplier(points, PercentCurveMode.NonLinear);
+            }
+        }
         return new
         {
             resources = new
@@ -670,7 +685,12 @@ public static class ProtocolSnapshotMapper
                 completedRepeats = action.CompletedRepeats,
                 executionKind,
                 combatEncounterId = def?.CombatEncounterId ?? action.Expedition?.EncounterId,
-                expedition = action.Expedition is null ? null : ToExpeditionDto(action.Expedition, action.Participation?.Spec, gameData, inspectedUnit, onAttributesProjected, playerThreatBonusPoints, playerCarriedBuffs, monsterWeakenRatio, action.Participation?.Spec?.Difficulty ?? action.Intent.Difficulty, state?.Settings.AutoUseSlots, action.Participation?.Spec is { Members.Count: > 0 } partySpec ? partySpec.Members.Max(m => m.RealmLevel) : (state?.Progression.RealmLevel ?? 1)),
+                expedition = action.Expedition is null ? null : ToExpeditionDto(
+                    action.Expedition, action.Participation?.Spec, i == 0, gameData, inspectedUnit,
+                    onAttributesProjected, playerThreatBonusPoints, playerCarriedBuffs, monsterWeakenRatio,
+                    action.Participation?.Spec?.Difficulty ?? action.Intent.Difficulty, state?.Settings.AutoUseSlots,
+                    action.Participation?.Spec is { Members.Count: > 0 } partySpec
+                        ? partySpec.Members.Max(m => m.RealmLevel) : (state?.Progression.RealmLevel ?? 1)),
                 // 行动参与会话标记：参与会话负责调度，散场时刻为权威值（+∞ 进行中 → null）。
                 participation = action.Participation is { } participationBinding ? new
                 {
@@ -726,18 +746,16 @@ public static class ProtocolSnapshotMapper
     /// 会话观察目标（UnitInspect）命中该侧下标时才携带 attributes，未点开的单位不占快照带宽。
     /// 威胁字段统一投影有效威胁值（基础实际值×(1+增幅点数/100)），与目标判定口径一致。
     /// </summary>
-    private static object ToExpeditionDto(CombatExpeditionState expedition, ActionParticipationSpec? spec, GameDataCatalog? gameData, UnitInspectDto? inspectedUnit, Action? onAttributesProjected = null, double playerThreatBonusPoints = 0, PlayerCombatBuffState? playerCarriedBuffs = null, double monsterWeakenRatio = 0, int difficulty = 0, IReadOnlyList<AutoUseSlotState>? autoUseSlots = null, int maxPartyRealmLevel = 1)
+    private static object ToExpeditionDto(CombatExpeditionState expedition, ActionParticipationSpec? spec, bool isQueueHead, GameDataCatalog? gameData, UnitInspectDto? inspectedUnit, Action? onAttributesProjected = null, double playerThreatBonusPoints = 0, PlayerCombatBuffState? playerCarriedBuffs = null, double monsterWeakenRatio = 0, int difficulty = 0, IReadOnlyList<AutoUseSlotState>? autoUseSlots = null, int maxPartyRealmLevel = 1)
     {
         var effectiveDifficulty = spec?.Difficulty ?? difficulty;
         // 敌怪展示面板削弱口径：会话取开打定格冻结值，单人取本机当前节点建筑投影。
         var effectiveMonsterWeaken = spec?.MonsterWeakenRatio ?? monsterWeakenRatio;
         var inspectedEnemyIndex = inspectedUnit is { Side: "enemy", Index: >= 0 } enemyTarget ? enemyTarget.Index.Value : (int?)null;
         var inspectedAllyIndex = inspectedUnit is { Side: "ally", Index: >= 0 } allyTarget ? allyTarget.Index.Value : (int?)null;
-        var playerBuffsDto = expedition.Phase == CombatExpeditionPhase.Combat
-            ? ToCombatBuffsDto(expedition.PlayerState?.Buffs)
-            : expedition.Phase == CombatExpeditionPhase.Duel
-                ? ToDuelPlayerBuffsDto(playerCarriedBuffs, autoUseSlots, gameData, expedition.BattleElapsedSeconds)
-                : ToCombatBuffsDto(playerCarriedBuffs, expedition.BattleElapsedSeconds);
+        var challenge = spec is null && CombatTraitRules.ChallengeCultivationPoints(expedition.PlayerState?.Traits) > 0;
+        var carriedBuffs = expedition.Phase == CombatExpeditionPhase.Combat
+            ? null : ProjectExpeditionCarry(expedition, playerCarriedBuffs, isQueueHead && spec is not null);
         var isDungeon = !string.IsNullOrEmpty(expedition.DungeonId);
         return new
         {
@@ -759,6 +777,9 @@ public static class ProtocolSnapshotMapper
                         : 0d,
             expedition.PlayerNextAttackAtSeconds, expedition.PlayerAttackCount,
             playerPendingActionKind = PendingActionKindOf(expedition.PlayerState),
+            playerPendingActionDurationSeconds = expedition.Phase == CombatExpeditionPhase.Combat
+                && expedition.PlayerState is { PendingActionDurationSeconds: > 0 } player
+                    ? (double?)player.PendingActionDurationSeconds : null,
             // 本机有效威胁：镜像基础值 ×(1+面板增幅+PlayerState 修正/战内 Buff 点数/100)。
             playerThreat = CombatantState.ComputeEffectiveThreat(
                 expedition.PlayerThreat, playerThreatBonusPoints,
@@ -779,8 +800,8 @@ public static class ProtocolSnapshotMapper
             // 本机战内 Buff（含开战注入的消耗品副本）：战斗时钟到期时刻随快照下发，
             // 前端按 battleElapsedSeconds 反推剩余；非战斗相位改投跨波携带态
             // （expiresAt = 冻结时钟基准 + 剩余秒数，前端换算后倒计时即剩余时长）。
-            playerBuffs = playerBuffsDto,
-            enemies = (expedition.Enemies ?? []).Select((enemy, i) => ToExpeditionEnemyDto(enemy, gameData, inspectedEnemyIndex == i, onAttributesProjected, effectiveMonsterWeaken, effectiveDifficulty, isDungeon, expedition.DungeonId, maxPartyRealmLevel)).ToArray(),
+            playerBuffs = ToExpeditionPlayerBuffsDto(expedition, carriedBuffs, autoUseSlots, gameData),
+            enemies = (expedition.Enemies ?? []).Select((enemy, i) => ToExpeditionEnemyDto(enemy, gameData, inspectedEnemyIndex == i, onAttributesProjected, effectiveMonsterWeaken, effectiveDifficulty, isDungeon, expedition.DungeonId, maxPartyRealmLevel, challenge)).ToArray(),
             duel = expedition.Duel is null ? null : ToDuelPlaybackDto(expedition.Duel, inspectedEnemyIndex, inspectedAllyIndex, onAttributesProjected),
             recentEvents = expedition.RecentEvents is null || expedition.RecentEvents.Count == 0 ? null : expedition.RecentEvents.Select(e => new
             {
@@ -799,7 +820,7 @@ public static class ProtocolSnapshotMapper
             }).ToArray(),
             // 组队讨伐盟友阵列（§21.13）：按规格成员序下发全部在场成员（含本机位由标量镜像合成）。
             selfIndex = spec is null ? (int?)null : expedition.SelfIndex,
-            allies = spec is null ? null : ToExpeditionAlliesDto(expedition, spec, inspectedAllyIndex, onAttributesProjected, playerCarriedBuffs)
+            allies = spec is null ? null : ToExpeditionAlliesDto(expedition, spec, inspectedAllyIndex, onAttributesProjected, carriedBuffs)
         };
     }
 
@@ -901,21 +922,25 @@ public static class ProtocolSnapshotMapper
                 ? idElement.GetString()
                 : null;
 
-        /// <summary>成员动作时长：吟唱按配表毫秒×战内行动速度乘率，普攻按间隔×战内攻速×战内行动速度（与引擎导出公式一致）。</summary>
+        /// <summary>成员动作时长优先取排定值，未记录时用名义时长。</summary>
         static double PendingDurationOf(ActionParticipantSnapshot member, CombatantSnapshot state)
         {
+            if (state.PendingActionDurationSeconds > 0) return state.PendingActionDurationSeconds;
             var actionSpeedPoints = member.Stats.ActionSpeedPoints
                 + CombatantState.SumBuffEffect(state.Buffs, BuffEffectChannel.ActionSpeedPoints);
-            var speed = PercentValue.Multiplier(actionSpeedPoints, PercentCurveMode.NonLinear);
             if (state.PendingSkillIndex >= 0 && state.PendingSkillIndex < member.Skills.Count
                 && member.Skills[state.PendingSkillIndex].Ability is { } ability
                 && ability.TryGetProperty("castMilliseconds", out var castElement)
                 && castElement.TryGetDouble(out var castMs) && castMs > 0)
-                return castMs / 1000 * speed;
+                return castMs / 1000 * ActionSpeed(ReadDouble(ability, "cooldownMilliseconds"));
             var attackSpeedPoints = member.Stats.AttackSpeedPoints
                 + CombatantState.SumBuffEffect(state.Buffs, BuffEffectChannel.AttackSpeedPoints);
             return member.Stats.AttackIntervalSeconds
-                * PercentValue.Multiplier(attackSpeedPoints, PercentCurveMode.NonLinear) * speed;
+                * PercentValue.Multiplier(attackSpeedPoints, PercentCurveMode.NonLinear) * ActionSpeed(0);
+
+            double ActionSpeed(double cooldownMs) => PercentValue.Multiplier(
+                CombatTraitRules.ResolveBattleActionSpeed(actionSpeedPoints, state.Traits.Ids, state.Traits.Levels, cooldownMs),
+                PercentCurveMode.NonLinear);
         }
     }
 
@@ -930,7 +955,8 @@ public static class ProtocolSnapshotMapper
         int difficulty,
         bool isDungeon,
         string? dungeonId,
-        int maxPartyRealmLevel)
+        int maxPartyRealmLevel,
+        bool challenge)
     {
         var definition = gameData is null
             ? null
@@ -944,13 +970,13 @@ public static class ProtocolSnapshotMapper
             : Domain.Combat.CombatDifficultyRules.ScaleMonsterStats(definition.Stats, difficulty);
         // 封魔阵类节点削弱随展示口径同步折减：秘境独立于野外节点建筑不适用削弱。
         var stats = isDungeon ? scaledStats : NodeBuildingRules.WeakenMonsterStats(scaledStats, monsterWeakenRatio);
-        return (definition, stats);
+        return (definition, CombatTraitRules.ApplySoloChallenge(stats, challenge));
     }
 
-    private static object ToExpeditionEnemyDto(ExpeditionEnemyState enemy, GameDataCatalog? gameData, bool includeAttributes, Action? onAttributesProjected = null, double monsterWeakenRatio = 0, int difficulty = 0, bool isDungeon = false, string? dungeonId = null, int maxPartyRealmLevel = 1)
+    private static object ToExpeditionEnemyDto(ExpeditionEnemyState enemy, GameDataCatalog? gameData, bool includeAttributes, Action? onAttributesProjected, double monsterWeakenRatio, int difficulty, bool isDungeon, string? dungeonId, int maxPartyRealmLevel, bool challenge)
     {
         var (definition, stats) = ResolveExpeditionEnemyStats(
-            enemy.EnemyId, gameData, monsterWeakenRatio, difficulty, isDungeon, dungeonId, maxPartyRealmLevel);
+            enemy.EnemyId, gameData, monsterWeakenRatio, difficulty, isDungeon, dungeonId, maxPartyRealmLevel, challenge);
         var found = definition is not null;
         JsonElement? visual = null;
         if (gameData is not null
@@ -1001,7 +1027,30 @@ public static class ProtocolSnapshotMapper
                 value = effect.Value
             }).ToArray();
 
-    /// <summary>战内 Buff 投影：名称/层数/战斗时钟到期时刻与效果通道载荷随单位快照下发，结算权威在服务端。</summary>
+    /// <summary>跨波双极只展示在拥有它的 PvE 行动：组队沿队首会话，单人沿该行私有携带态。</summary>
+    internal static PlayerCombatBuffState? ProjectExpeditionCarry(
+        CombatExpeditionState expedition, PlayerCombatBuffState? carried, bool currentParty)
+    {
+        var isDuel = expedition.Phase is CombatExpeditionPhase.DuelPending or CombatExpeditionPhase.Duel;
+        if (carried is not null && (!currentParty || isDuel))
+            carried = AttackConversionRules.WithoutConversion(carried);
+        return !isDuel && expedition.SoloConversionCarry is { } local
+            ? new((carried?.Buffs ?? []).Concat(local.Buffs).ToArray())
+            : carried;
+    }
+
+    /// <summary>从波中快照或已归属到当前行动的携带态投影自身 Buff，HTTP 与 WebSocket 共用。</summary>
+    internal static object[]? ToExpeditionPlayerBuffsDto(
+        CombatExpeditionState expedition, PlayerCombatBuffState? carried,
+        IReadOnlyList<AutoUseSlotState>? autoUseSlots, GameDataCatalog? gameData)
+        => expedition.Phase switch
+        {
+            CombatExpeditionPhase.Combat => ToCombatBuffsDto(expedition.PlayerState?.Buffs),
+            CombatExpeditionPhase.Duel => ToDuelPlayerBuffsDto(carried, autoUseSlots, gameData, expedition.BattleElapsedSeconds),
+            _ => ToCombatBuffsDto(carried, expedition.BattleElapsedSeconds)
+        };
+
+    /// <summary>战内 Buff 投影：名称、层数、战斗时钟到期时刻与效果通道随快照下发。</summary>
     internal static object[]? ToCombatBuffsDto(IReadOnlyList<CombatBuffState>? buffs)
     {
         if (buffs is null || buffs.Count == 0) return null;
@@ -1181,6 +1230,7 @@ public static class ProtocolSnapshotMapper
                 .Select(duelEvent => new
             {
                 duelEvent.AtSeconds,
+                duelEvent.ActionDurationSeconds,
                 duelEvent.AttackerIsInitiator,
                 duelEvent.TargetIsInitiator,
                 duelEvent.AttackerUnitIndex,

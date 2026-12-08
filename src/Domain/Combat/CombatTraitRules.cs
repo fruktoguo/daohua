@@ -97,25 +97,57 @@ public static class CombatTraitRules
     /// <summary>按特质等级计算常规正向线性成长系数：1 + 0.05 × (Lv - 1)。</summary>
     public static double TraitLevelScale(int level) => 1.0 + 0.05 * (Math.Max(1, level) - 1);
 
-    /// <summary>判断两项特质是否装配互斥（当前仅「流水线」与「慢工出细活」互斥）。</summary>
+    /// <summary>战斗治疗转伤特质。</summary>
+    public const string ShengjiZhanfangTraitId = "trait.shengjizhanfang";
+    /// <summary>有冷却技能快吟唱特质。</summary>
+    public const string WoBuDaoLeTraitId = "trait.wobudaole";
+    /// <summary>慢吟唱、快冷却特质。</summary>
+    public const string BieTingzhiYindaoTraitId = "trait.bietingzhiyindao";
+    /// <summary>按原始吟唱增伤的特质。</summary>
+    public const string DaoguanZhiwangTraitId = "trait.daoguanzhiwang";
+    /// <summary>单人妖兽挑战特质。</summary>
+    public const string ZhenzhengDeZhandouTraitId = "trait.zhenzhengdezhandou";
+    /// <summary>受击与普攻两阶段特质及其战内状态。</summary>
+    public const string QingtianZhinuTraitId = "trait.qingtianzhinu";
+    public const string QingtianBuffId = "buff.qingtian";
+    public const string QingtianRageBuffId = "buff.qingtian-zhinu";
+
+    /// <summary>快引导只改变有基础冷却的功法；慢引导改变所有战斗行动。排程与展示共用。</summary>
+    public static double ResolveBattleActionSpeed(double points, IReadOnlyList<string>? traits,
+        IReadOnlyDictionary<string, int>? levels, double baseCooldownMilliseconds)
+    {
+        if (baseCooldownMilliseconds > 0 && ContainsTrait(traits, WoBuDaoLeTraitId))
+            return points + 500 * TraitLevelScale(levels?.GetValueOrDefault(WoBuDaoLeTraitId) ?? 1);
+        if (ContainsTrait(traits, BieTingzhiYindaoTraitId))
+            return points - 200 * TraitLevelScale(levels?.GetValueOrDefault(BieTingzhiYindaoTraitId) ?? 1);
+        return points;
+    }
+
+    /// <summary>挑战的修为加点只沿单人妖兽波次定格，不属于角色常驻面板。</summary>
+    public static double ChallengeCultivationPoints(CombatTraitState? soloTraits)
+        => soloTraits is not null && ContainsTrait(soloTraits.Ids, ZhenzhengDeZhandouTraitId)
+            ? 100 * TraitLevelScale(soloTraits.Levels?.GetValueOrDefault(ZhenzhengDeZhandouTraitId) ?? 1)
+            : 0;
+
+    /// <summary>只放大已按难度与地点结算的妖兽生命上限，不二次缩放快照中的当前生命。</summary>
+    public static CombatantStats ApplySoloChallenge(CombatantStats stats, bool active)
+        => active ? stats with { MaxHitpoints = stats.MaxHitpoints * 4.0 } : stats;
+
+    private static readonly (string First, string Second)[] ExclusivePairs =
+        [(PipelineTraitId, SlowCraftTraitId), (WoBuDaoLeTraitId, BieTingzhiYindaoTraitId)];
+
+    /// <summary>普通装配、配装预设及清理既有列表共用同一组互斥对。</summary>
     public static bool AreMutuallyExclusive(string firstId, string secondId)
-        => (string.Equals(firstId, PipelineTraitId, StringComparison.Ordinal)
-            && string.Equals(secondId, SlowCraftTraitId, StringComparison.Ordinal))
-        || (string.Equals(firstId, SlowCraftTraitId, StringComparison.Ordinal)
-            && string.Equals(secondId, PipelineTraitId, StringComparison.Ordinal));
+        => ExclusivePairs.Any(pair => (firstId == pair.First && secondId == pair.Second)
+            || (firstId == pair.Second && secondId == pair.First));
 
     /// <summary>在特质 ID 列表中查找首对互斥特质；无冲突返回 null。</summary>
     public static (string First, string Second)? FindMutuallyExclusivePair(IEnumerable<string>? traitIds)
     {
         if (traitIds is null) return null;
-        var hasPipeline = false;
-        var hasSlowCraft = false;
-        foreach (var id in traitIds)
-        {
-            if (string.Equals(id, PipelineTraitId, StringComparison.Ordinal)) hasPipeline = true;
-            else if (string.Equals(id, SlowCraftTraitId, StringComparison.Ordinal)) hasSlowCraft = true;
-            if (hasPipeline && hasSlowCraft) return (PipelineTraitId, SlowCraftTraitId);
-        }
+        var equipped = traitIds.ToHashSet(StringComparer.Ordinal);
+        foreach (var pair in ExclusivePairs)
+            if (equipped.Contains(pair.First) && equipped.Contains(pair.Second)) return pair;
         return null;
     }
 
@@ -329,8 +361,12 @@ public static class CombatTraitRules
             ["alchemy"] = "炼丹",
             ["armor"] = "护甲",
             ["battle-start"] = "开战",
+            ["basic-attack"] = "普攻",
             ["break"] = "破招",
             ["burn"] = "燃烧",
+            ["casting"] = "吟唱",
+            ["challenge"] = "挑战",
+            ["combat-cultivation"] = "战斗修为",
             ["cooldown-speed"] = "冷却加速",
             ["cost"] = "有代价",
             ["crafting"] = "制造",
@@ -338,8 +374,11 @@ public static class CombatTraitRules
             ["critical-avoidance"] = "免爆",
             ["critical-damage"] = "暴击伤害",
             ["damage-bonus"] = "增伤",
+            ["damage-conversion"] = "伤害转换",
             ["damage-over-time"] = "持续伤害",
             ["damage-reduction"] = "免伤",
+            ["direct-healing"] = "直接治疗",
+            ["dual-resistance"] = "双抗",
             ["duel"] = "单挑",
             ["element-conversion"] = "元素转换",
             ["enhancement"] = "秘法",
@@ -777,6 +816,18 @@ public static class CombatTraitRules
             Description: "分工疾造日成千器。炼丹、炼器、符箓与阵法制造速度提升 200%，但制造不再获得任何感悟（技艺经验、伴生底蕴、六维经验与修为归零，锁定）；与「慢工出细活」互斥"));
         Add(new(MachineGodBlessingTraitId, "万机之神的赐福", 6, 20, [Technique], ["enhancement", "cost"],
             Description: "机枢垂恩，巧夺天工。装备强化灵石消耗翻倍（锁定）；有保护强化失败时有 10% 概率（锁定）消耗 3 倍保护材料保留等级不掉级（余量不足则回退普通保护）；强化成功时有 1% 概率改为直接提升 2 级（受 +20 上限截断）"));
+        Add(new(ShengjiZhanfangTraitId, "生机绽放", 6, 20, [Spell], ["direct-healing", "damage-conversion"],
+            Description: "主动功法不再直接回血；将原目标的总直接治疗量按 100% 转为威力，对每个存活敌人造成伤害。持续治疗与汲取不变"));
+        Add(new(WoBuDaoLeTraitId, "我不导了", 5, 15, [Mishu], ["action-speed", "cooldown-speed", "cost"],
+            Description: "有基础冷却的主动功法行动速度提升 500%，冷却速度降低 100 点（惩罚不随等级提升）。与「别停止引导」互斥"));
+        Add(new(BieTingzhiYindaoTraitId, "别停止引导", 5, 15, [Mishu], ["action-speed", "cooldown-speed", "cost"],
+            Description: "战斗行动速度降低 200%，主动功法冷却速度提升 200%。两项都随等级提升；与「我不导了」互斥"));
+        Add(new(DaoguanZhiwangTraitId, "导管之王", 5, 15, [Mishu], ["casting", "damage-bonus"],
+            Description: "按动作原始吟唱时间直接增伤，每秒提升 10%。引导按原始整段时长计算，每跳同享加成"));
+        Add(new(ZhenzhengDeZhandouTraitId, "真正的战斗", 5, 10, [Mishu], ["challenge", "combat-cultivation"],
+            Description: "单人对妖兽时，敌人气血上限变为 4 倍，击杀这些妖兽所得修为提升 100%。不增加掉落与秘境通关奖励"));
+        Add(new(QingtianZhinuTraitId, "擎天之怒", 6, 25, [Survival], ["receiving-hit", "dual-resistance", "stacking", "basic-attack"],
+            Description: "每次被敌人伤及气血或护盾获得 1 层擎天，每层双抗提升 1%，最多 50 层。满层后获得擎天之怒：每次普攻增加 1 层怒，最多 10 层；每层使普攻命中时附加相当于双抗之和 10% 的物理威力。换波或阵亡清空"));
         return new ReadOnlyDictionary<string, TraitDefinition>(dict);
     }
 }

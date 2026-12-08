@@ -658,6 +658,8 @@ export interface ExpeditionProgress {
   battleElapsedSeconds?: number
   /** 玩家下一次动作或待机复查的战斗时刻（秒），配合 battleElapsedSeconds 推导行动条 */
   playerNextAttackAtSeconds?: number
+  /** 排定当前动作时的权威总时长（秒），不随其后的速度变化重算。 */
+  playerPendingActionDurationSeconds?: number | null
   /** 服务端权威出手时间线类别；idle 表示藏锋收剑待机/复查边界，不得合成普攻表现 */
   playerPendingActionKind?: CombatPendingActionKind | null
   /** 敌方当前生命值（首个存活敌人） */
@@ -989,6 +991,8 @@ export interface DuelState {
 export interface ExpeditionDuelEvent {
   /** 事件发生的剧本时刻（秒，与 battleElapsedSeconds 同一时钟） */
   atSeconds: number
+  /** 动作排定时的总时长（秒）；0 为衍生事件，不显示读条。 */
+  actionDurationSeconds?: number | null
   /** 出手方是否为斗法发起方（结合 viewerIsInitiator 翻译为本方/对方） */
   attackerIsInitiator: boolean
   /** 受击方是否为斗法发起方 */
@@ -1671,6 +1675,8 @@ export interface AbilityBuffSpec {
   skillBonusPoints?: number
   /** 每层术法攻击固定值（狱火每层 +1） */
   spellAttackPower?: number
+  convertedAttackPower?: number
+  spellAttackPostRatio?: number
   threatPerSecondMaxHpPoints?: number
   /** 每层物理攻击力加成 */
   attackPower?: number
@@ -1792,6 +1798,8 @@ export interface CombatAbilityDefinition {
   channelingAttackedBuffs?: AbilityBuffSpec[] | null
   /** 引导技能规格：总跳数与承载剩余跳数的引导状态；castMilliseconds 为单跳间隔（雷劫 10 跳 × 0.5s） */
   channel?: { ticks: number; buffId: string; name?: string } | null
+  /** 双极转换方向（主动自身支援）。 */
+  attackConversion?: 'yin' | 'yang' | null
   /** 全场随机技能落在友方（含自身）时的终伤倍率（雷劫为 0.5） */
   friendlyDamageRatio?: number
   /** 吞噬状态技能：引导完成时清除全场该状态并按比例折算为自身 Buff 层数（狱火之王吞噬 buff.ranhun） */

@@ -1,4 +1,4 @@
-/** 雷劫、狱火之王：天阶术法——敌我不分的劫雷与吞尽余烬的炼狱火冕。 */
+/** 雷劫、狱火之王与双极转换：天阶术法独有演出。 */
 (window.DaohuaVFXModules = window.DaohuaVFXModules || []).push(function (VFX) {
   'use strict';
 
@@ -41,4 +41,26 @@
     VFX.burst({ x: c.x, y: c.y - 8 * s, delay: 360, count: 18, shape: 'ember',
       colors: ['#fdba74', '#f97316', '#fef3c7'], speed: [30, 120], gravity: -60, life: [380, 760] });
   });
+
+  function polarConversion(ctx, yin) {
+    var unit = ctx.casterEl || ctx.targetEl;
+    if (!unit) return;
+    var s = VFX.scale();
+    var center = VFX.clampStage(VFX.center(unit), 33 * s, 44 * s);
+    var foot = VFX.clampStage(VFX.foot(unit), 44 * s, 17 * s);
+    var light = yin ? '#c4b5fd' : '#fde68a';
+    var accent = yin ? '#6d60bc' : '#fb923c';
+    // 环先收束到施法者，再向外换色；阴阳的旋向相反。
+    VFX.magicCircle({ x: foot.x, y: foot.y, radius: 48, style: 'bagua',
+      color: accent, secondaryColor: light, rotationSpeed: yin ? -1.2 : 1.2, duration: 660 });
+    VFX.shockwave({ x: center.x, y: center.y, fromRadius: 44, toRadius: 8,
+      color: accent, duration: 260 });
+    VFX.shockwave({ x: foot.x, y: foot.y, tilt: 0.42, fromRadius: 9, toRadius: 54,
+      color: light, delay: 240, duration: 390 });
+    VFX.burst({ x: center.x, y: center.y, delay: 240, count: 12, shape: yin ? 'wisp' : 'shard',
+      colors: [light, accent, '#fff8ee'], speed: [24, 93], life: [220, 470] });
+  }
+
+  VFX.register('ability.shuangji-yin', function (ctx) { polarConversion(ctx, true); });
+  VFX.register('ability.shuangji-yang', function (ctx) { polarConversion(ctx, false); });
 });

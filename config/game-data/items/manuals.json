@@ -1054,5 +1054,49 @@
     "sellPrice": 1550,
     "subCategory": "manualFragment",
     "level": 42
+  },
+  {
+    "id": "item.tome.shuangji-yin",
+    "name": "《双极转换·阴秘籍》",
+    "description": "敛锋入玄，转力为法。\n玄傀守藏的阴篇，载有敛去物攻、借力增益术攻之法。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 31000,
+    "subCategory": "manualTome",
+    "level": 42
+  },
+  {
+    "id": "item.fragment.shuangji-yin",
+    "name": "《双极转换·阴残卷》",
+    "description": "敛锋入玄，转力为法。\n残页有墨痕数笔，似记阴极流转。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 1550,
+    "subCategory": "manualFragment",
+    "level": 42
+  },
+  {
+    "id": "item.tome.shuangji-yang",
+    "name": "《双极转换·阳秘籍》",
+    "description": "凝神为锋，化法作力。\n玄傀守藏的阳篇，载有敛去术攻、借法增益物攻之法。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 31000,
+    "subCategory": "manualTome",
+    "level": 42
+  },
+  {
+    "id": "item.fragment.shuangji-yang",
+    "name": "《双极转换·阳残卷》",
+    "description": "凝神为锋，化法作力。\n残页线条刚锐，似记阳极流转。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 1550,
+    "subCategory": "manualFragment",
+    "level": 42
   }
 ]

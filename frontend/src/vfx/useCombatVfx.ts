@@ -325,6 +325,7 @@ export function useCombatVfx(
         const seenSide = new Set<string>()
         for (const ev of events) {
           if (ev.atSeconds <= battleElapsed) continue
+          if (ev.actionDurationSeconds === 0) continue
           if (ev.abilityId && (ev.abilityId.startsWith('item.') || ev.abilityId.startsWith('trait.'))) continue
           if (!ev.abilityId && ev.attackerIsInitiator === ev.targetIsInitiator
             && (ev.attackerUnitIndex ?? 0) === (ev.targetUnitIndex ?? 0)) continue
@@ -336,7 +337,7 @@ export function useCombatVfx(
           seenSide.add(sideActorId)
           if (!ev.abilityId) continue
           const ability = abilityById.get(ev.abilityId) ?? null
-          const castMs = ability?.castMilliseconds ?? 0
+          const castMs = ev.actionDurationSeconds == null ? ability?.castMilliseconds ?? 0 : ev.actionDurationSeconds * 1000
           if (castMs <= 0) continue
           const castSec = castMs / 1000
           if (battleElapsed >= ev.atSeconds - castSec) {

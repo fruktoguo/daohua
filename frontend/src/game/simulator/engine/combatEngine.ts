@@ -2,7 +2,7 @@
 // 严格对应 DaoHua.Ecs.Combat.DeterministicCombatEngine / CombatActSystem / CombatPhaseSystems / CombatEventAdvanceSystem / CombatTriggerMath
 
 import { deterministicRollNext } from './deterministicRoll.ts'
-import { abilityBuffSpecs, abilityChannel, usesSupportBranch } from './buffSpecs.ts'
+import { abilityAttackConversion, abilityBuffSpecs, abilityChannel, convertsDirectHealing, usesSupportBranch } from './buffSpecs.ts'
 import {
   CombatEncounterState,
   CombatOutcome,
@@ -43,6 +43,9 @@ import {
   XUANSHU_PER_STACK_SKILL_BONUS_POINTS,
   canTalismanCrit,
   containsTrait,
+  isAttackConversionBuff,
+  resolveBattleActionSpeed,
+  isQingtianBuff,
   mergeBuffExpiry,
   parseBuffEffects,
   parseCombatElement,
@@ -71,7 +74,10 @@ import {
 import {
   SimultaneousCombatWave,
   addJianjueStacks,
+  addQingtianRageStack,
+  addQingtianStacks,
   limitDamageForHaste,
+  type BasicHitDamageSegment,
 } from './simultaneousWave.ts'
 import type { AbilityBuffJson, AbilityJson, ConsumableDefinition, ConsumableStrike } from './types.ts'
 
@@ -106,6 +112,11 @@ function getActiveWave(encounter: CombatEncounterState | null): SimultaneousComb
 function isTargetAlive(encounter: CombatEncounterState | null, target: CombatantState): boolean {
   const wave = getActiveWave(encounter)
   return wave ? wave.isLocallyAlive(target) : target.isAlive
+}
+
+function hasActiveAttackConversion(unit: CombatantState): boolean {
+  return unit.buffs.length > 0 &&
+    (unit.buffStacks(BuffIds.ShuangjiYinSuppression) > 0 || unit.buffStacks(BuffIds.ShuangjiYangSuppression) > 0)
 }
 
 function abilityText(obj: Record<string, unknown>, key: string): string | null {
@@ -396,7 +407,9 @@ export function resolveHit(context: CombatHitContext): void {
     abilityId === null
       ? attackEffective.attackPower *
         percentMultiplier(attackEffective.basicAttackBonusPoints, PercentCurveMode.Linear)
-      : attack.attackPower + context.attacker.buffTotal(BuffEffectChannel.AttackPower)
+      : context.usesDirectHealingPower || hasActiveAttackConversion(context.attacker)
+        ? attack.attackPower
+        : attack.attackPower + context.attacker.buffTotal(BuffEffectChannel.AttackPower)
   context.rawDamage = rawDamage
 
   let damage = hit
@@ -703,10 +716,11 @@ export function applyCombatDamage(
   damage: number,
   accumulateXuyi = true,
   bypassShield = false,
+  basicHit: BasicHitDamageSegment | null = null,
 ): { damage: number; actual: number } {
   const wave = getActiveWave(encounter)
   if (wave) {
-    return wave.recordDamage(attacker, target, damage, accumulateXuyi, bypassShield)
+    return wave.recordDamage(attacker, target, damage, accumulateXuyi, bypassShield, basicHit)
   }
   if (!target.isAlive) return { damage: 0, actual: 0 }
   let remaining = Math.max(0, damage)
@@ -745,8 +759,12 @@ export function applyCombatDamage(
     }
   }
   const totalDealt = shieldAbsorbed + hpDamage
-  if (attacker !== target && totalDealt > 0 && target.isAlive) {
+  if (!basicHit?.rage && attacker !== target && totalDealt > 0 && target.isAlive) {
     addJianjueStacks(target, 1)
+  }
+  if (attacker.side !== target.side && (shieldAbsorbed > 0 || actual > 0)) {
+    if (basicHit) basicHit.qingtianHit.counted = true
+    else addQingtianStacks(target, 1)
   }
   if (!target.isAlive && encounter) encounter.notifyAliveCountsChanged()
   return { damage: totalDealt, actual }
@@ -890,6 +908,8 @@ export function settleWaveEndShields(
   const settleSide = (units: readonly CombatantState[]) => {
     for (let i = 0; i < units.length; i++) {
       const unit = units[i]
+      unit.removeBuffsWhere((buff) => isQingtianBuff(buff.buffId) ||
+        (encounter.isSymmetric && isAttackConversionBuff(buff.buffId)))
       const remainingShield = unit.shield
       unit.shield = 0
       if (
@@ -1939,6 +1959,29 @@ function consumeJianyiAfterDirectDamage(
   else caster.removeBuffsWhere((b) => b.buffId === BuffIds.Jianyi)
 }
 
+function qingtianRagePower(attacker: CombatantState, stacks: number): number {
+  const { defense, magicResistance } = attacker.effectiveStats
+  return (defense + magicResistance) * 0.1 * stacks
+}
+
+function calculateQingtianRageDamage(power: number, target: CombatantState): number {
+  const stats = target.effectiveStats
+  const damage = applyCategoryResistance(power, stats.defense, stats.resistanceScale) *
+    percentMultiplier(stats.physicalDamageReductionPoints, PercentCurveMode.NonLinear) *
+    percentMultiplier(
+      stats.damageAbsorptionPoints + target.bonusAbsorptionPoints +
+        target.buffTotal(BuffEffectChannel.DamageAbsorptionPoints),
+      PercentCurveMode.NonLinear,
+    )
+  return Math.max(0, damage - (stats.fixedDamageReduction + stats.fixedPhysicalDamageReduction))
+}
+
+function chantDamageMultiplier(unit: CombatantState, originalSeconds: number): number {
+  return containsTrait(unit.traits, TraitIds.Daoguanzhiwang)
+    ? 1 + 0.1 * traitLevelScale(unit.traitLevels, TraitIds.Daoguanzhiwang) * originalSeconds
+    : 1
+}
+
 function resolveAttack(
   encounter: CombatEncounterState,
   attacker: CombatantState,
@@ -1957,6 +2000,7 @@ function resolveAttack(
   levelGrowth = 1,
   postFinalDamageMultiplier = 1.0,
   friendlyFire = false,
+  usesDirectHealingPower = false,
 ): boolean {
   if (!attacker.isAlive || !isTargetAlive(encounter, target)) return false
   const wave = getActiveWave(encounter)
@@ -1974,7 +2018,10 @@ function resolveAttack(
     abilityId,
     doubleAccuracy,
     zeroDirectDamage,
-    postFinalDamageMultiplier,
+    usesDirectHealingPower,
+    postFinalDamageMultiplier: abilityId === null
+      ? chantDamageMultiplier(attacker, attacker.stats.attackIntervalSeconds)
+      : postFinalDamageMultiplier,
     friendlyFire,
     side,
     count: countOverride ?? attacker.attackCount,
@@ -1988,7 +2035,13 @@ function resolveAttack(
     actualDamage: 0,
   }
   resolveHit(context)
-  const settled = applyCombatDamage(encounter, attacker, target, context.damage)
+  const oldRage = abilityId === null ? attacker.buffStacks(BuffIds.QingtianRage) : 0
+  // 主段伤害可以改变双抗叠层。附伤的两方数值必须在主段落账前读取。
+  const ragePower = oldRage > 0 && context.hit ? qingtianRagePower(attacker, oldRage) : 0
+  const rageDamage = ragePower > 0 ? calculateQingtianRageDamage(ragePower, target) : 0
+  const linkedHit = rageDamage > 0 ? { counted: false } : null
+  const settled = applyCombatDamage(encounter, attacker, target, context.damage, true, false,
+    linkedHit ? { qingtianHit: linkedHit, rage: false } : null)
   context.damage = settled.damage
   context.actualDamage = settled.actual
   const dealtDirectDamage = context.hit && context.damage > 0
@@ -2027,12 +2080,45 @@ function resolveAttack(
     attackerShieldAfter: attacker.shield,
     targetShieldAfter: target.shield,
   })
+  if (linkedHit && isTargetAlive(encounter, target)) {
+    const extra = applyCombatDamage(encounter, attacker, target, rageDamage, false, false,
+      { qingtianHit: linkedHit, rage: true })
+    if (wave) wave.addThreatDelta(attacker, extra.damage)
+    else attacker.threat += extra.damage
+    encounter.statsBook?.recordHitUnit(
+      attacker, target, CombatDamageKind.Physical, extra.damage, Math.max(0, ragePower - extra.damage),
+      CombatElement.None, TraitIds.Qingtianzhinu,
+    )
+    events.push({
+      atSeconds: at,
+      attackerId: attacker.id,
+      targetId: target.id,
+      damage: extra.damage,
+      hit: true,
+      damageKind: CombatDamageKind.Physical,
+      targetHitpointsAfter: target.hitpoints,
+      critical: false,
+      break: false,
+      parried: false,
+      abilityId: TraitIds.Qingtianzhinu,
+      healing: 0,
+      attackerManapointsAfter: attacker.manapoints,
+      targetManapointsAfter: target.manapoints,
+      attackerShieldAfter: attacker.shield,
+      targetShieldAfter: target.shield,
+    })
+  }
+  if (!wave && linkedHit?.counted) addQingtianStacks(target, 1)
   encounter.pendingTriggers.push({ attacker, target, hitContext: context, events, mainEventIndex })
   // 友伤只派发攻击方侧反应；受击方侧（反伤/受击涨威胁/阵盘反击）不生效。
   if (!friendlyFire) {
     encounter.pendingTriggers.push({ attacker: target, target: attacker, hitContext: context, events, mainEventIndex })
   }
   drainPendingTriggers(encounter)
+  if (oldRage > 0) {
+    if (wave) wave.deferBuffOp(() => addQingtianRageStack(attacker, oldRage))
+    else addQingtianRageStack(attacker, oldRage)
+  }
   if (
     !context.hit &&
     !friendlyFire &&
@@ -2079,6 +2165,7 @@ function resolveAttack(
 
 /** 吞噬状态：统计并移除己方与对方全部存活单位身上指定状态的层数，返回吞噬总层数（总纲 §7.8.5）。 */
 function devourBuff(encounter: CombatEncounterState, caster: CombatantState, buffId: string): number {
+  if (isAttackConversionBuff(buffId)) return 0
   const wave = getActiveWave(encounter)
   let total = 0
   const collect = (units: readonly CombatantState[]) => {
@@ -2097,6 +2184,43 @@ function devourBuff(encounter: CombatEncounterState, caster: CombatantState, buf
   return total
 }
 
+function applyAttackConversion(
+  encounter: CombatEncounterState,
+  caster: CombatantState,
+  conversion: NonNullable<ReturnType<typeof abilityAttackConversion>>,
+): void {
+  const effective = caster.effectiveStats
+  const stacks = normalizeBuffStacks(Math.max(0, conversion.fromPhysical ? effective.attackPower : effective.spellAttack)
+    * conversion.ratio)
+  const carry = {
+    expiresAtSeconds: encounter.elapsedSeconds + 60,
+    resetOnWave: false,
+    missingHitpointsPerStack: 0,
+    statRatios: null,
+    sourceUnitId: caster.id,
+  }
+  const apply = () => {
+    // 同刻倒地不丢失已经完成的转换；两态使用同一个到期时刻。
+    if (stacks > 0) caster.setBuff({
+      ...carry,
+      buffId: conversion.gainId,
+      name: conversion.gainName,
+      stacks,
+      effects: [{ channel: conversion.gainChannel, value: 1 }],
+    })
+    caster.setBuff({
+      ...carry,
+      buffId: conversion.suppressionId,
+      name: conversion.suppressionName,
+      stacks: 1,
+      effects: [{ channel: conversion.suppressionChannel, value: -999.99 }],
+    })
+  }
+  const wave = getActiveWave(encounter)
+  if (wave) wave.deferBuffOp(apply)
+  else apply()
+}
+
 function castSkill(
   encounter: CombatEncounterState,
   caster: CombatantState,
@@ -2111,7 +2235,9 @@ function castSkill(
   const wave = getActiveWave(encounter)
   const ability = slot.ability
   const spell = abilityText(ability, 'category') === 'spell'
-  const attackBase = spell ? caster.effectiveStats.spellAttack : caster.stats.attackPower
+  const attackBase = spell
+    ? caster.effectiveStats.spellAttack
+    : hasActiveAttackConversion(caster) ? caster.effectiveStats.attackPower : caster.stats.attackPower
   const id = abilityText(ability, 'id') ?? ''
   const levelGrowth = 1 + 0.02 * (Math.max(1, slot.level) - 1)
   const targetType = abilityText(ability, 'targetType')
@@ -2132,10 +2258,13 @@ function castSkill(
       levelGrowth +
     abilityNumber(ability, 'flatHealing') * levelGrowth
 
-  if (abilityText(ability, 'effectType') === 'heal' || healOutput > 0) {
-    const output =
-      healOutput *
-      percentMultiplier(caster.effectiveStats.effects.healingBonusPoints, PercentCurveMode.Linear)
+  const convertedHeal = convertsDirectHealing(ability, caster.traits)
+  const healing = abilityText(ability, 'effectType') === 'heal' || healOutput > 0 || convertedHeal
+  const healWithBonus = healing
+    ? healOutput * percentMultiplier(caster.effectiveStats.effects.healingBonusPoints, PercentCurveMode.Linear)
+    : 0
+  if (healing && !convertedHeal) {
+    const output = healWithBonus
     const applyHeal = (ally: CombatantState) => {
       if (wave) {
         const eventIdx = events.length
@@ -2196,21 +2325,23 @@ function castSkill(
     return
   }
 
-  const maxHpDamageRatio = abilityNumber(ability, 'maxHpDamageRatio')
-  const shieldDamageRatio = abilityNumber(ability, 'shieldDamageRatio')
+  const maxHpDamageRatio = convertedHeal ? 0 : abilityNumber(ability, 'maxHpDamageRatio')
+  const shieldDamageRatio = convertedHeal ? 0 : abilityNumber(ability, 'shieldDamageRatio')
   const hasDamage =
     abilityNumber(ability, 'damageRatio') +
       abilityNumber(ability, 'flatDamage') +
       maxHpDamageRatio +
       shieldDamageRatio >
     0
-  const ranhunBase = abilityNumber(ability, 'ranhunBaseStacks')
-  const ranhunRatio = abilityNumber(ability, 'ranhunSpellAttackRatio')
-  const onHitBuffSpecs = abilityBuffSpecs(ability, 'onHitBuff', 'onHitBuffs')
-  const selfBuffSpecs = abilityBuffSpecs(ability, 'selfBuff', 'selfBuffs')
+  const ranhunBase = convertedHeal ? 0 : abilityNumber(ability, 'ranhunBaseStacks')
+  const ranhunRatio = convertedHeal ? 0 : abilityNumber(ability, 'ranhunSpellAttackRatio')
+  const onHitBuffSpecs = convertedHeal ? [] : abilityBuffSpecs(ability, 'onHitBuff', 'onHitBuffs')
+  const selfBuffSpecs = convertedHeal ? [] : abilityBuffSpecs(ability, 'selfBuff', 'selfBuffs')
   const hasOffensivePayload =
     hasDamage || ranhunBase > 0 || ranhunRatio > 0 || onHitBuffSpecs.length > 0
-  if (usesSupportBranch(targetType, hasOffensivePayload)) {
+  if (!convertedHeal && usesSupportBranch(targetType, hasOffensivePayload)) {
+    const conversion = abilityAttackConversion(ability)
+    if (conversion) applyAttackConversion(encounter, caster, conversion)
     const shieldMaxHpRatio = abilityNumber(ability, 'shieldMaxHpRatio')
     if (shieldMaxHpRatio > 0) {
       const shieldGain = caster.stats.maxHitpoints * shieldMaxHpRatio * levelGrowth * skillBonusMult
@@ -2286,7 +2417,7 @@ function castSkill(
     return
   }
 
-  const consumeAllShield = abilityFlag(ability, 'consumeAllShield')
+  const consumeAllShield = !convertedHeal && abilityFlag(ability, 'consumeAllShield')
   const currentShield = caster.shield
   if (consumeAllShield && currentShield > 0) {
     if (wave) wave.consumeAllShield(caster)
@@ -2305,6 +2436,14 @@ function castSkill(
       skillBonusMult *
       levelGrowth
   }
+  if (convertedHeal) {
+    let recipients = 1
+    if (targetType === 'allAllies') {
+      recipients = 0
+      for (const ally of allies) if (ally.isAlive) recipients++
+    }
+    skillPower = Math.max(0, healWithBonus) * recipients * traitLevelScale(caster.traitLevels, TraitIds.Shengjizhanfang)
+  }
 
   const stats: CombatantStats = {
     ...caster.stats,
@@ -2313,18 +2452,20 @@ function castSkill(
     element: abilityElement(ability),
   }
 
-  const consumeBuffId = abilityText(ability, 'consumeBuffId')
+  const consumeBuffId = convertedHeal ? null : abilityText(ability, 'consumeBuffId')
   const consumeBuffExtraPerStack = abilityNumber(ability, 'consumeBuffExtraDamagePerStack')
   const consumedBuffStacks = consumeBuffId ? caster.buffStacks(consumeBuffId) : 0
-  const postFinalDamageMultiplier =
+  const postFinalDamageMultiplier = (
     consumedBuffStacks > 0 && consumeBuffExtraPerStack > 0
       ? 1.0 + consumeBuffExtraPerStack * consumedBuffStacks
       : 1.0
+  ) * chantDamageMultiplier(caster,
+    (abilityNumber(ability, 'castMilliseconds') / 1000) * (abilityChannel(ability)?.ticks ?? 1))
 
   const count = caster.skillCastCount + 1
   const hasYixing = caster.buffStacks(BuffIds.Yixing) > 0
   const abilityNameOverride = hasYixing ? abilityText(ability, 'yixingMorphName') : null
-  const effectiveTargetType = hasYixing
+  const effectiveTargetType = convertedHeal ? 'allEnemies' : hasYixing
     ? (abilityText(ability, 'yixingMorphTargetType') ?? targetType)
     : targetType
   const ignorePrimaryThreat =
@@ -2341,10 +2482,10 @@ function castSkill(
       : 0
   const rawMaxTargets = ability.maxTargets
   const maxTargets =
-    typeof rawMaxTargets === 'number' && Number.isFinite(rawMaxTargets)
+    !convertedHeal && typeof rawMaxTargets === 'number' && Number.isFinite(rawMaxTargets)
       ? Math.trunc(rawMaxTargets)
       : 0
-  const zeroDirectDamage = !hasDamage
+  const zeroDirectDamage = convertedHeal ? skillPower <= 0 : !hasDamage
   let killedAnyTarget = false
   let dealtAnyDirectDamage = false
   const attackedTargets: CombatantState[] = []
@@ -2371,6 +2512,7 @@ function castSkill(
       levelGrowth,
       friendly ? postFinalDamageMultiplier * friendlyDamageRatio : postFinalDamageMultiplier,
       friendly,
+      convertedHeal,
     )
     if (dealt) dealtAnyDirectDamage = true
     if (wasAlive && !isTargetAlive(encounter, foe)) killedAnyTarget = true
@@ -2655,6 +2797,18 @@ function startChannel(unit: CombatantState, channel: { ticks: number; buffId: st
   })
 }
 
+function actionSpeedFor(unit: CombatantState, baseCooldownMilliseconds = 0): number {
+  return resolveBattleActionSpeed(unit.effectiveStats.actionSpeedPoints, unit.traits, unit.traitLevels, baseCooldownMilliseconds)
+}
+
+function activeSkillCooldownSpeed(unit: CombatantState, baseCooldownMilliseconds: number): number {
+  const points = unit.stats.cooldownReductionPoints
+  if (baseCooldownMilliseconds > 0 && containsTrait(unit.traits, TraitIds.Wobudaole)) return points - 100
+  return containsTrait(unit.traits, TraitIds.Bietingzhiyindao)
+    ? points + 200 * traitLevelScale(unit.traitLevels, TraitIds.Bietingzhiyindao)
+    : points
+}
+
 /** 引导续跳规划：持有引导状态且仍有剩余跳数时按实时行动速度排下一跳；不扣蓝、不改写起手时已记录的冷却。 */
 function continueChannel(encounter: CombatEncounterState, unit: CombatantState): boolean {
   const skills = unit.skills
@@ -2664,10 +2818,11 @@ function continueChannel(encounter: CombatEncounterState, unit: CombatantState):
     const tickSeconds = Math.max(
       1e-9,
       (abilityNumber(skills[i].ability, 'castMilliseconds') / 1000) *
-        percentMultiplier(unit.effectiveStats.actionSpeedPoints, PercentCurveMode.NonLinear),
+        percentMultiplier(actionSpeedFor(unit, abilityNumber(skills[i].ability, 'cooldownMilliseconds')), PercentCurveMode.NonLinear),
     )
     unit.pendingSkillIndex = i
     unit.nextAttackAtSeconds = encounter.elapsedSeconds + tickSeconds
+    unit.pendingActionDurationSeconds = tickSeconds
     return true
   }
   return false
@@ -2715,6 +2870,8 @@ export function decideNextAction(
     for (let i = 0; i < skills.length; i++) {
       const slot = skills[i]
       if (cooldowns[i] > encounter.elapsedSeconds + 1e-12) continue
+      if (abilityAttackConversion(slot.ability) && hasActiveAttackConversion(unit)) continue
+      if (convertsDirectHealing(slot.ability, unit.traits) && !opponents.some((enemy) => enemy.isAlive)) continue
       const triggers = slot.triggers
       if (triggers && triggers.length > 0) {
         const cached = verdicts[i]
@@ -2751,16 +2908,17 @@ export function decideNextAction(
         unit.hitpoints = Math.max(1e-9, unit.hitpoints - hpCost)
         unit.syncDerivedStacks()
       }
+      const cdMs = abilityNumber(slot.ability, 'cooldownMilliseconds')
       const castSeconds = Math.max(
         1e-9,
         (abilityNumber(slot.ability, 'castMilliseconds') / 1000) *
-          percentMultiplier(unit.effectiveStats.actionSpeedPoints, PercentCurveMode.NonLinear),
+          percentMultiplier(actionSpeedFor(unit, cdMs), PercentCurveMode.NonLinear),
       )
       unit.pendingSkillIndex = i
       unit.nextAttackAtSeconds = encounter.elapsedSeconds + castSeconds
-      const cdMs = abilityNumber(slot.ability, 'cooldownMilliseconds')
+      unit.pendingActionDurationSeconds = castSeconds
       const cdMult = percentMultiplier(
-        unit.stats.cooldownReductionPoints,
+        activeSkillCooldownSpeed(unit, cdMs),
         PercentCurveMode.NonLinear,
       )
       // 引导技能冷却自预计引导结束时刻起算：起手时刻 + 总跳数 × 单跳间隔。
@@ -2785,16 +2943,17 @@ export function decideNextAction(
       }
     }
     unit.nextAttackAtSeconds = Math.max(encounter.elapsedSeconds + 1e-6, idleNextAt)
+    unit.pendingActionDurationSeconds = unit.nextAttackAtSeconds - encounter.elapsedSeconds
     return
   }
-  unit.nextAttackAtSeconds =
-    encounter.elapsedSeconds +
+  unit.pendingActionDurationSeconds =
     unit.stats.attackIntervalSeconds *
       percentMultiplier(
         unit.stats.attackSpeedPoints + unit.buffTotal(BuffEffectChannel.AttackSpeedPoints),
         PercentCurveMode.NonLinear,
       ) *
-      percentMultiplier(unit.effectiveStats.actionSpeedPoints, PercentCurveMode.NonLinear)
+      percentMultiplier(actionSpeedFor(unit), PercentCurveMode.NonLinear)
+  unit.nextAttackAtSeconds = encounter.elapsedSeconds + unit.pendingActionDurationSeconds
 }
 
 function decideNextActionsSimultaneously(
@@ -2807,6 +2966,7 @@ function decideNextActionsSimultaneously(
     manaCost: number
     hpCost: number
     nextAttackAt: number
+    duration: number
     cdUntil: number
     channel: { ticks: number; buffId: string; name: string } | null
   }> = []
@@ -2827,6 +2987,7 @@ function decideNextActionsSimultaneously(
     const savedHp = unit.hitpoints
     const savedPending = unit.pendingSkillIndex
     const savedNext = unit.nextAttackAtSeconds
+    const savedDuration = unit.pendingActionDurationSeconds
     const savedCd = unit.skillCooldownUntil ? [...unit.skillCooldownUntil] : null
     const wasChanneling = unit.buffs.length > 0 && unit.skills.some((s) => {
       const c = abilityChannel(s.ability)
@@ -2841,6 +3002,7 @@ function decideNextActionsSimultaneously(
     const spentMana = savedMana - unit.manapoints
     const spentHp = savedHp - unit.hitpoints
     const chosenNext = unit.nextAttackAtSeconds
+    const chosenDuration = unit.pendingActionDurationSeconds
     const chosenCd = chosenSkill >= 0 && unit.skillCooldownUntil ? unit.skillCooldownUntil[chosenSkill] : 0
     unit.manapoints = savedMana
     if (unit.hitpoints !== savedHp) {
@@ -2849,6 +3011,7 @@ function decideNextActionsSimultaneously(
     }
     unit.pendingSkillIndex = savedPending
     unit.nextAttackAtSeconds = savedNext
+    unit.pendingActionDurationSeconds = savedDuration
     if (savedCd) unit.skillCooldownUntil = savedCd
     plans.push({
       unit,
@@ -2856,12 +3019,14 @@ function decideNextActionsSimultaneously(
       manaCost: spentMana,
       hpCost: spentHp,
       nextAttackAt: chosenNext,
+      duration: chosenDuration,
       cdUntil: chosenCd,
       channel: startedChannel,
     })
   }
   for (let i = 0; i < plans.length; i++) {
     const p = plans[i]
+    p.unit.pendingActionDurationSeconds = p.duration
     if (p.skillIndex >= 0) {
       p.unit.manapoints -= p.manaCost
       if (p.hpCost > 0) {
@@ -3180,6 +3345,7 @@ function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, e
 function interruptUnitCast(unit: CombatantState): void {
   const pending = unit.pendingSkillIndex
   unit.pendingSkillIndex = -1
+  if (pending >= 0) unit.pendingActionDurationSeconds = 0
   // 引导技能（总纲 §7.8.4）：同时移除引导状态；已结算至少 1 跳时不退还、冷却照常。
   let channelStarted = false
   for (let i = 0; i < unit.skills.length; i++) {

@@ -187,7 +187,7 @@ internal static class CombatTraitReactions
         return shieldGain;
     }
 
-    /// <summary>波次战斗终结收尾：将存活「血气化盾」持有者的剩余护盾按治疗增幅转化为生命恢复，并清空全场战内护盾。</summary>
+    /// <summary>波次终结收尾：清零限当波的擎天、结束斗法双极，结算血气化盾并清空护盾。</summary>
     internal static void SettleWaveEndShields(CombatEncounterState encounter, ref List<CombatEvent>? events)
     {
         if (encounter.WaveEndShieldsSettled || encounter.Outcome == CombatOutcome.Running) return;
@@ -200,6 +200,14 @@ internal static class CombatTraitReactions
             for (var i = 0; i < units.Count; i++)
             {
                 var unit = units[i];
+                CombatQingtianRules.ClearStacks(enc, unit);
+                if (enc.IsSymmetric)
+                    for (var j = unit.Buffs.Count - 1; j >= 0; j--)
+                    {
+                        var id = unit.Buffs[j].BuffId;
+                        if (AttackConversionRules.IsConversionBuff(id))
+                            CombatBuffTags.Commit(enc, new(CombatBuffWriteKind.Remove, unit, id));
+                    }
                 var remainingShield = unit.Shield;
                 unit.Shield = 0;
                 if (remainingShield <= 1e-9 || !unit.IsAlive

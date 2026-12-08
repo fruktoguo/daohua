@@ -751,6 +751,11 @@ public sealed class GameDataCatalog
                 AddGranted(channeling, abilityId, abilityName);
             // 引导技能起手即挂引导状态（层数 = 剩余跳数），与治疗/进攻分支无关。
             if (CombatBuffSpec.ReadChannel(ability) is { } channel) Add(channel.BuffId, channel.Name);
+            if (AttackConversionRules.Read(ability) is { } conversion)
+            {
+                Add(conversion.GainId, conversion.GainName);
+                Add(conversion.SuppressionId, conversion.SuppressionName);
+            }
             // 吟唱受击在施放前结算；确定走治疗分支的技能完成时则不会再授予各组 Buff。
             if (JsonRead.Text(ability, "effectType") == "heal"
                 || JsonRead.Number(ability, "flatHealing") > 0
@@ -784,6 +789,8 @@ public sealed class GameDataCatalog
         Add(Combat.CombatTraitRules.RanhunBuffId, "燃烧");
         Add(Combat.CombatTraitRules.YixingBuffId, "移形");
         Add(Combat.CombatTraitRules.JianyiBuffId, "剑意");
+        Add(CombatTraitRules.QingtianBuffId, "擎天");
+        Add(CombatTraitRules.QingtianRageBuffId, "擎天之怒");
         Add(Combat.CombatEquipmentRules.JianjueBuffId, "坚决");
         Add(Combat.CombatEquipmentRules.CantianJueyiBuffId, "参天决意");
         Add(Combat.CombatEquipmentRules.TianshuBuffId, "天枢");
@@ -1539,6 +1546,10 @@ public sealed class GameDataCatalog
                 if (!double.IsFinite(ratio) || ratio < 0)
                     throw new DomainException(DomainErrorCode.InvalidArgument, $"怪物 {id} 的技能气血门槛无效。");
                 triggers = [HpRatioTrigger(ratio)];
+            }
+            else if (SkillSlot.ConvertedHealDefault(ability, traitIds) is { } attackDefault)
+            {
+                triggers = attackDefault;
             }
             else if (ability.TryGetProperty("defaultTriggers", out var defaults) && defaults.ValueKind == JsonValueKind.Array)
             {

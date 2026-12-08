@@ -52,6 +52,8 @@ export const catalogZh = {
     "ability.jingzhe": { name: "惊蛰", description: "春雷初动惊蛰起，三道紫电落苍冥。" },
     "ability.leijie": { name: "雷劫", description: "九天劫雷无亲疏，一念引落万物焚。" },
     "ability.yuhuo-zhiwang": { name: "狱火之王", description: "吞尽人间无名火，独坐炼狱称君王。" },
+    "ability.shuangji-yin": { name: "双极转换·阴", description: "敛锋入玄，转力为法。" },
+    "ability.shuangji-yang": { name: "双极转换·阳", description: "凝神为锋，化法作力。" },
   },
   building: {
     "building.meditation-circle": { name: "蒲团", description: "以灵草茎秆编织的打坐蒲团，四周布下简易聚灵阵纹，盘坐其上可安心纳气。", effect: "提升此地吐纳修炼的灵气收益" },

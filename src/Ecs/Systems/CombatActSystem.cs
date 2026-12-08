@@ -54,6 +54,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         double ManaCost,
         double HpCost,
         double NextAttackAtSeconds,
+        double DurationSeconds,
         double CooldownUntil,
         bool ChannelStart = false);
 
@@ -214,6 +215,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     {
         var pending = unit.PendingSkillIndex;
         unit.PendingSkillIndex = -1;
+        if (pending >= 0) unit.PendingActionDurationSeconds = 0;
         var channelStarted = false;
         for (var i = 0; i < unit.Skills.Count; i++)
         {
@@ -267,6 +269,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     {
         var pending = preclearedPendingSkillIndex ?? unit.PendingSkillIndex;
         unit.PendingSkillIndex = -1;
+        var firstEvent = events?.Count ?? 0;
         if (pending >= 0 && pending < unit.Skills.Count)
         {
             var slot = unit.Skills[pending];
@@ -277,6 +280,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             try
             {
                 CastSkill(encounter, unit, allies, opponents, target, slot, pending, side + SkillSideOffset, ref events);
+                MarkDuelAction(events);
             }
             finally
             {
@@ -316,7 +320,9 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, unit, DuelRecordActionKind.BasicAttack);
             try
             {
-                ResolveAttack(encounter, unit, target, side, encounter.ElapsedSeconds, ref events, dealtDirectDamage: out dealtBasicDamage);
+                ResolveAttack(encounter, unit, target, side, encounter.ElapsedSeconds, ref events,
+                    dealtDirectDamage: out dealtBasicDamage, postFinalDamageMultiplier: CombatBuildTraits.ChantDamageMultiplier(unit));
+                MarkDuelAction(events);
                 NotifyUnitAttacked(encounter, unit, target, encounter.ElapsedSeconds);
             }
             finally
@@ -326,6 +332,12 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             if (dealtBasicDamage)
                 ConsumeJianyiAfterDirectDamage(encounter, unit);
             CombatPostActionTags.CantianJueyiCompleted(encounter, unit, opponents, ref events);
+        }
+
+        void MarkDuelAction(List<CombatEvent>? settled)
+        {
+            if (encounter.IsSymmetric && settled is not null && settled.Count > firstEvent)
+                settled[firstEvent].ActionDurationSeconds = unit.PendingActionDurationSeconds;
         }
     }
 
@@ -360,11 +372,16 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             // 判定缓存仅在事实追踪接入时有效；藏锋静默整秒重检与同边界剑意叠层同拍，跳过缓存直取实时层数。
             var tracking = encounter.WakeTracking
                 && !CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.CangfengTraitId);
+            var conversionActive = unit.Buffs.Count > 0 && AttackConversionRules.IsActive(unit);
+            var convertsHealing = CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.ShengjiZhanfangTraitId);
             for (var i = 0; i < skills.Count; i++)
             {
                 var slot = skills[i];
                 if (cooldowns[i] > encounter.ElapsedSeconds + 1e-12) continue;
-                // 触发条件为唯一可用性门槛：空表恒可用；求值失败（依赖缺失/词表外输入）跳过本槽。
+                if (conversionActive && AttackConversionRules.Read(slot.Ability).HasValue) continue;
+                if (convertsHealing && target is null && CombatBuffSpec.IsDirectHeal(slot.Ability)
+                    && !opponents.Any(foe => foe.IsAlive)) continue;
+                // 施放条件仍保留三态；双极状态锁不会被手动条件绕过。
                 if (slot.Triggers is { Count: > 0 } triggers)
                 {
                     if (verdicts[i] is bool cached && tracking
@@ -392,18 +409,16 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 var hpCost = hpCostRatio > 0 ? unit.Stats.MaxHitpoints * hpCostRatio : 0;
                 if (hpCost > 0 && unit.Hitpoints <= hpCost + 1e-9) continue;
                 // 吟唱时长 = 配表 ÷ 行动速度除数（NonLinear 点数，境界成长已注入本通道）。
-                var castSeconds = Math.Max(1e-9,
-                    AbilityNumber(slot.Ability, "castMilliseconds") / 1000d
-                    * PercentValue.Multiplier(unit.EffectiveStats.ActionSpeedPoints, PercentCurveMode.NonLinear));
+                var cdMs = AbilityNumber(slot.Ability, "cooldownMilliseconds");
+                var castSeconds = Math.Max(1e-9, CombatBuildTraits.CastSeconds(unit, slot.Ability, cdMs));
                 var nextAttackAt = encounter.ElapsedSeconds + castSeconds;
                 // 冷却自吟唱完成起算：配表 ÷ 冷却缩减除数（NonLinear 点数，境界成长已注入本通道）；
                 // 引导技能以「单跳间隔 × 总跳数」的预计引导结束时刻起算。
                 var channel = CombatBuffSpec.ReadChannel(slot.Ability);
                 var castEndAt = channel is { } spec ? encounter.ElapsedSeconds + castSeconds * spec.Ticks : nextAttackAt;
-                var cdMs = AbilityNumber(slot.Ability, "cooldownMilliseconds");
-                var cdMult = PercentValue.Multiplier(unit.Stats.CooldownReductionPoints, PercentCurveMode.NonLinear);
+                var cdMult = PercentValue.Multiplier(CombatBuildTraits.CooldownPoints(unit, cdMs), PercentCurveMode.NonLinear);
                 var cdUntil = castEndAt + cdMs / 1000d * cdMult;
-                return new ActionDecisionPlan(unit, i, manaCost, hpCost, nextAttackAt, cdUntil, channel is not null);
+                return new ActionDecisionPlan(unit, i, manaCost, hpCost, nextAttackAt, castSeconds, cdUntil, channel is not null);
             }
         }
         // 携带「藏锋」的单位不再进行普通攻击，推进至下一整秒或最近技能冷却就绪时刻重评。
@@ -416,14 +431,12 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                     if (cds[i] > encounter.ElapsedSeconds + 1e-9 && cds[i] < idleNextAt)
                         idleNextAt = cds[i];
             }
-            return new ActionDecisionPlan(unit, -1, 0, 0, Math.Max(encounter.ElapsedSeconds + 1e-6, idleNextAt), 0);
+            idleNextAt = Math.Max(encounter.ElapsedSeconds + 1e-6, idleNextAt);
+            return new ActionDecisionPlan(unit, -1, 0, 0, idleNextAt, idleNextAt - encounter.ElapsedSeconds, 0);
         }
         // 普攻读条双重除数：攻击速度（面板+战内 Buff 合并）× 行动速度（NonLinear 点数）。
-        var basicNextAt = encounter.ElapsedSeconds
-            + unit.Stats.AttackIntervalSeconds
-            * PercentValue.Multiplier(unit.Stats.AttackSpeedPoints + unit.BuffTotal(BuffEffectChannel.AttackSpeedPoints), PercentCurveMode.NonLinear)
-            * PercentValue.Multiplier(unit.EffectiveStats.ActionSpeedPoints, PercentCurveMode.NonLinear);
-        return new ActionDecisionPlan(unit, -1, 0, 0, basicNextAt, 0);
+        var attackSeconds = CombatBuildTraits.BasicAttackSeconds(unit);
+        return new ActionDecisionPlan(unit, -1, 0, 0, encounter.ElapsedSeconds + attackSeconds, attackSeconds, 0);
     }
 
     /// <summary>
@@ -437,10 +450,10 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         {
             if (CombatBuffSpec.ReadChannel(skills[i].Ability) is not { } channel || unit.BuffStacks(channel.BuffId) <= 0) continue;
             var cooldowns = unit.SkillCooldownUntil ??= new double[skills.Count];
+            var ability = skills[i].Ability;
             var tickSeconds = Math.Max(1e-9,
-                AbilityNumber(skills[i].Ability, "castMilliseconds") / 1000d
-                * PercentValue.Multiplier(unit.EffectiveStats.ActionSpeedPoints, PercentCurveMode.NonLinear));
-            plan = new ActionDecisionPlan(unit, i, 0, 0, encounter.ElapsedSeconds + tickSeconds, cooldowns[i]);
+                CombatBuildTraits.CastSeconds(unit, ability, AbilityNumber(ability, "cooldownMilliseconds")));
+            plan = new ActionDecisionPlan(unit, i, 0, 0, encounter.ElapsedSeconds + tickSeconds, tickSeconds, cooldowns[i]);
             return true;
         }
         plan = default;
@@ -457,6 +470,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         }
         plan.Unit.PendingSkillIndex = -1;
         plan.Unit.NextAttackAtSeconds = plan.NextAttackAtSeconds;
+        plan.Unit.PendingActionDurationSeconds = plan.DurationSeconds;
     }
 
     /// <summary>落账一次技能起手决策：预扣灵力与气血代价、写入待施放槽位、下一次出手时刻及技能冷却。</summary>
@@ -471,6 +485,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         }
         unit.PendingSkillIndex = plan.SkillIndex;
         unit.NextAttackAtSeconds = plan.NextAttackAtSeconds;
+        unit.PendingActionDurationSeconds = plan.DurationSeconds;
         var cooldowns = unit.SkillCooldownUntil ??= new double[unit.Skills.Count];
         cooldowns[plan.SkillIndex] = plan.CooldownUntil;
         // 引导起手：挂上引导状态，层数 = 剩余跳数（波次清零、无数值效果，只承载进度）。
@@ -558,12 +573,15 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     {
         var ability = slot.Ability;
         var spell = AbilityText(ability, "category") == "spell";
+        var conversionActive = caster.Buffs.Count > 0 && AttackConversionRules.IsActive(caster);
         var work = new CombatSkillCast(encounter, caster, allies, opponents, target, ability, slotIndex, side, events)
         {
             Id = AbilityText(ability, "id") ?? string.Empty,
             TargetType = AbilityText(ability, "targetType"),
             Spell = spell,
-            AttackBase = spell ? caster.EffectiveStats.SpellAttack : caster.Stats.AttackPower,
+            UsesConvertedAttack = conversionActive,
+            AttackBase = spell ? caster.EffectiveStats.SpellAttack
+                : conversionActive ? caster.EffectiveStats.AttackPower : caster.Stats.AttackPower,
             LevelGrowth = CombatGrowthCurve.AbilityLevelGrowth(slot.Level),
         };
         work.ThreatGain = AbilityNumber(ability, "threatGain") * work.LevelGrowth;
@@ -574,7 +592,23 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         work.HealOutput = work.AttackBase * work.SkillBonusMult
             * AbilityNumber(ability, "healingRatio") * work.LevelGrowth
             + AbilityNumber(ability, "flatHealing") * work.LevelGrowth;
-        if (AbilityText(ability, "effectType") == "heal" || work.HealOutput > 0)
+        if (CombatTraitRules.ContainsTrait(caster.Stats.Traits, CombatTraitRules.ShengjiZhanfangTraitId)
+            && CombatBuffSpec.IsDirectHeal(ability))
+        {
+            var recipients = 1;
+            if (work.TargetType == "allAllies")
+            {
+                recipients = 0;
+                foreach (var ally in allies)
+                    if (ally.IsAlive) recipients++;
+            }
+            work.ConvertedHealPower = Math.Max(0, work.HealOutput)
+                * PercentValue.Multiplier(caster.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear)
+                * recipients * CombatTraitRules.LevelScale(caster, CombatTraitRules.ShengjiZhanfangTraitId);
+            work.HasDamage = work.ConvertedHealPower > 0;
+            CombatSkillTags.Cast<ICombatSkillStrike>(ref work);
+        }
+        else if (AbilityText(ability, "effectType") == "heal" || work.HealOutput > 0)
         {
             CombatSkillTags.Cast<ICombatSkillHeal>(ref work);
         }
@@ -681,6 +715,27 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             (work.Encounter, work.Caster, work.Allies, work.TargetType, work.Spell, work.Id, work.Wave,
             work.Ability, work.LevelGrowth, work.SkillBonusMult);
         ref var events = ref work.Events;
+        if (AttackConversionRules.Read(ability) is { } conversion)
+        {
+            var effective = caster.EffectiveStats;
+            var sourceAttack = conversion.FromPhysical ? effective.AttackPower : effective.SpellAttack;
+            var stacks = CombatBuffState.NormalizeStacks(Math.Max(0, sourceAttack) * conversion.Ratio);
+            var expiration = encounter.ElapsedSeconds + AttackConversionRules.DurationSeconds;
+            // 两个状态同取施放完成时的面板、同到期；零层也保留对应压制与方向锁。
+            if (stacks > 0)
+                GrantConversionBuff(conversion.GainId, conversion.GainName, stacks, conversion.GainChannel, 1);
+            GrantConversionBuff(conversion.SuppressionId, conversion.SuppressionName, 1, conversion.SuppressionChannel,
+                AttackConversionRules.SuppressionRatio);
+
+            void GrantConversionBuff(string buffId, string name, double layers, BuffEffectChannel channel, double value)
+            {
+                var buff = new CombatBuffState(buffId, expiration, layers, name,
+                    Effects: [new(channel, value)], SourceUnitId: caster.Id);
+                var granted = CombatBuffTags.GrantAbility(encounter, caster, caster, buff, layers, keepMax: false);
+                if (granted > 0)
+                    encounter.ActionRecorder?.RecordBuff(caster, caster, buffId, granted, atSeconds: encounter.ElapsedSeconds, fallbackDefId: id);
+            }
+        }
         // 支援技：以自身/友方为目标的零伤害技能（含护盾赋予如「罡气护体」及战内 Buff）。
         var shieldMaxHpRatio = AbilityNumber(ability, "shieldMaxHpRatio");
         if (shieldMaxHpRatio > 0)
@@ -740,6 +795,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     /// </summary>
     private static double DevourBuff(CombatEncounterState encounter, CombatantState caster, string buffId)
     {
+        if (AttackConversionRules.IsConversionBuff(buffId)) return 0;
         var total = 0d;
         Collect(encounter.AlliesOf(caster));
         Collect(encounter.OpponentsOf(caster));
@@ -769,7 +825,9 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             (work.SlotIndex, work.Side, work.AttackBase, work.MaxHpDamageRatio, work.ShieldDamageRatio, work.HasDamage,
             work.RanhunBase, work.RanhunRatio, work.OnHitBuffSpecs, work.SelfBuffSpecs);
         ref var events = ref work.Events;
-        var consumeAllShield = AbilityFlag(ability, "consumeAllShield");
+        var healConverted = work.ConvertedHealPower.HasValue;
+        var finalSkillPower = healConverted || work.UsesConvertedAttack;
+        var consumeAllShield = !healConverted && AbilityFlag(ability, "consumeAllShield");
         var currentShield = caster.Shield;
         if (consumeAllShield && currentShield > 0)
         {
@@ -788,27 +846,29 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         }
         var stats = caster.Stats with
         {
-            AttackPower = skillPower,
+            AttackPower = work.ConvertedHealPower ?? skillPower,
             DamageKind = spell ? CombatDamageKind.Spell : CombatDamageKind.Physical,
             Element = AbilityElement(ability)
         };
-        var consumeBuffId = AbilityText(ability, "consumeBuffId");
+        var consumeBuffId = healConverted ? null : AbilityText(ability, "consumeBuffId");
         var consumeBuffExtraPerStack = AbilityNumber(ability, "consumeBuffExtraDamagePerStack");
         var consumedBuffStacks = !string.IsNullOrEmpty(consumeBuffId) ? caster.BuffStacks(consumeBuffId) : 0;
         var postFinalDamageMultiplier = consumedBuffStacks > 0 && consumeBuffExtraPerStack > 0
             ? 1.0 + consumeBuffExtraPerStack * consumedBuffStacks
             : 1.0;
+        postFinalDamageMultiplier *= CombatBuildTraits.ChantDamageMultiplier(caster, ability);
         var friendlyDamageRatio = AbilityNumber(ability, "friendlyDamageRatio");
         // 技能出手以施放方累计完成次数为抽样计数，保证确定性随机流不依赖槽位语义。
         var count = caster.SkillCastCount + 1;
         var hasYixing = caster.BuffStacks(CombatTraitRules.YixingBuffId) > 0;
         var abilityNameOverride = hasYixing ? AbilityText(ability, "yixingMorphName") : null;
-        var effectiveTargetType = hasYixing ? (AbilityText(ability, "yixingMorphTargetType") ?? targetType) : targetType;
+        var effectiveTargetType = healConverted ? "allEnemies"
+            : hasYixing ? (AbilityText(ability, "yixingMorphTargetType") ?? targetType) : targetType;
         var ignorePrimaryThreat = hasYixing && CombatTraitRules.ContainsTrait(caster.Stats.Traits, CombatTraitRules.JianyuxinTraitId);
         var extraRanhunStacks = ranhunBase > 0 || ranhunRatio > 0
             ? Math.Max(1, Math.Floor((Math.Max(0, attackBase) * skillBonusMult * ranhunRatio + ranhunBase) * levelGrowth + 1e-9))
             : 0;
-        var maxTargets = ability.TryGetProperty("maxTargets", out var maxTargetsProperty)
+        var maxTargets = !healConverted && ability.TryGetProperty("maxTargets", out var maxTargetsProperty)
             && maxTargetsProperty.TryGetInt32(out var parsed) ? parsed : 0;
         var zeroDirectDamage = !hasDamage;
         var killedAnyTarget = false;
@@ -832,7 +892,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 extraRanhunStacks: extraRanhunStacks, zeroDirectDamage: zeroDirectDamage,
                 onHitBuffs: onHitBuffSpecs, levelGrowth: levelGrowth,
                 postFinalDamageMultiplier: friendly ? postFinalDamageMultiplier * friendlyDamageRatio : postFinalDamageMultiplier,
-                friendlyFire: friendly);
+                friendlyFire: friendly, finalSkillPower: finalSkillPower);
             if (dealtThisStrike) dealtAnyDirectDamage = true;
             if (wasAlive && !CombatDamageSettlement.IsTargetAlive(encounter, foe)) killedAnyTarget = true;
         }
@@ -890,7 +950,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         if (hasYixing)
             CombatBuffTags.ConsumeOne(encounter, caster, CombatTraitRules.YixingBuffId);
         // 先导移形击杀刷新：起手已持有「移形」且本次进攻击杀至少一名目标时，立即清零当前技能冷却。
-        if (hasYixing && killedAnyTarget && AbilityFlag(ability, "resetCooldownOnYixingKill")
+        if (!healConverted && hasYixing && killedAnyTarget && AbilityFlag(ability, "resetCooldownOnYixingKill")
             && caster.SkillCooldownUntil is { } cooldowns && (uint)slotIndex < (uint)cooldowns.Length)
             cooldowns[slotIndex] = 0;
         // 进攻技能附加自我增益（如瞬闪仅在起手无移形时获 1 层移形；破军恒获 1 层移形与 5 层势不可挡）。
@@ -912,7 +972,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         CombatantStats? statsOverride = null, double? countOverride = null, string? abilityId = null,
         bool doubleAccuracy = false, string? abilityNameOverride = null, double extraRanhunStacks = 0,
         bool zeroDirectDamage = false, IReadOnlyList<JsonElement>? onHitBuffs = null, double levelGrowth = 1,
-        double postFinalDamageMultiplier = 1.0, bool friendlyFire = false)
+        double postFinalDamageMultiplier = 1.0, bool friendlyFire = false, bool finalSkillPower = false)
     {
         dealtDirectDamage = false;
         var wave = encounter.ActiveWave as SimultaneousCombatWave;
@@ -931,6 +991,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             AbilityId = abilityId,
             DoubleAccuracy = doubleAccuracy,
             ZeroDirectDamage = zeroDirectDamage,
+            FinalSkillPower = finalSkillPower,
             PostFinalDamageMultiplier = postFinalDamageMultiplier,
             FriendlyFire = friendlyFire,
             Side = side,
@@ -939,6 +1000,9 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         };
         var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, target);
         ResolveHit(context);
+        var rage = abilityId is null && attacker.Buffs.Count > 0
+            ? attacker.BuffStacks(CombatTraitRules.QingtianRageBuffId) : 0;
+        var ragePower = context.Hit && rage > 0 ? CombatQingtianRules.RageDamage(attacker, target, rage) : default;
         var settled = CombatDamageSettlement.Apply(encounter, attacker, target, context.Damage);
         context.Damage = settled.Damage;
         context.ActualDamage = settled.Actual;
@@ -974,7 +1038,14 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             AbilityId = abilityId, AbilityNameOverride = abilityNameOverride,
             AttackerShieldAfter = attacker.Shield, TargetShieldAfter = target.Shield
         });
+        if (rage > 0)
+        {
+            dealtDirectDamage |= CombatQingtianRules.LandRageDamage(encounter, attacker, target, at, ragePower,
+                settled.Damage > 0, events);
+        }
         EmitHitTriggers(encounter, context, events, mainEventIndex);
+        if (rage > 0 && CombatDamageSettlement.IsTargetAlive(encounter, attacker))
+            CombatQingtianRules.AddRage(encounter, attacker);
         if (!context.Hit && !friendlyFire)
             CombatPostActionTags.ShanshenbuAfterDodge(encounter, target, at);
         if (context.Hit && extraRanhunStacks > 0)

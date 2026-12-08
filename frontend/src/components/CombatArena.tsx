@@ -830,6 +830,8 @@ function ArenaActionBar({ action, role }: { action?: CombatActionState | null; r
   )
 }
 
+type ArenaBuff = Buff & { frozenRemainingSeconds?: number }
+
 /**
  * 战场 Buff 悬停详情卡片（仅在悬停展开时订阅服务端秒钟，避免常驻方块随每次快照跳变重绘）
  */
@@ -838,14 +840,14 @@ function ArenaBuffTooltipCard({
   displayName,
   tone,
 }: {
-  buff: Buff
+  buff: ArenaBuff
   displayName: string
   tone: 'qi' | 'jade' | 'purple' | 'danger' | 'gold'
 }): React.JSX.Element {
   const t = useT()
-  const serverTime = useGameStore(state => state.serverTimeUnixSeconds)
+  const serverTime = useGameStore(state => buff.frozenRemainingSeconds === undefined ? state.serverTimeUnixSeconds : 0)
   const permanent = buff.expiresAtUnixSeconds >= 1e15
-  const remaining = permanent ? 0 : Math.max(0, buff.expiresAtUnixSeconds - serverTime)
+  const remaining = permanent ? 0 : (buff.frozenRemainingSeconds ?? Math.max(0, buff.expiresAtUnixSeconds - serverTime))
   const bonusItems = extractBuffBonusItems(buff)
   return (
     <FloatingInfoCard
@@ -865,7 +867,7 @@ function ArenaBuffTooltipCard({
  *
  * 具备圆形 SVG 环形倒计时动画遮罩与悬浮详细属性气泡卡片。
  */
-function ArenaBuffSquare({ buff }: { buff: Buff }): React.JSX.Element {
+function ArenaBuffSquare({ buff }: { buff: ArenaBuff }): React.JSX.Element {
   const t = useT()
   const documentVisible = useDocumentVisible()
   const displayName = resolveLocalizedEntityName(t, 'buff', buff.buffId, buff.name)
@@ -875,13 +877,13 @@ function ArenaBuffSquare({ buff }: { buff: Buff }): React.JSX.Element {
   const [baseDuration, setBaseDuration] = useState(() =>
     buff.expiresAtUnixSeconds >= 1e15
       ? 10
-      : Math.max(10, Math.max(0, buff.expiresAtUnixSeconds - useGameStore.getState().serverTimeUnixSeconds)),
+      : Math.max(10, buff.frozenRemainingSeconds ?? (buff.expiresAtUnixSeconds - useGameStore.getState().serverTimeUnixSeconds)),
   )
   useEffect(() => {
-    if (buff.expiresAtUnixSeconds >= 1e15) return
+    if (buff.expiresAtUnixSeconds >= 1e15 || buff.frozenRemainingSeconds !== undefined) return
     const syncedRemaining = buff.expiresAtUnixSeconds - useGameStore.getState().serverTimeUnixSeconds
     setBaseDuration(Math.max(10, Math.max(0, syncedRemaining)))
-  }, [buff.expiresAtUnixSeconds])
+  }, [buff.expiresAtUnixSeconds, buff.frozenRemainingSeconds])
   const total = baseDuration
 
   // 效果说明与单字图标：效果行经通道注册表解析；色调按结算语义粗分，字形取 Buff 名首字。
@@ -911,7 +913,8 @@ function ArenaBuffSquare({ buff }: { buff: Buff }): React.JSX.Element {
     let lastOffset = ''
     let intervalId: number | undefined
     const update = () => {
-      const currentRemaining = Math.max(0, buff.expiresAtUnixSeconds - estimateServerNowUnixMilliseconds() / 1000)
+      const currentRemaining = buff.frozenRemainingSeconds
+        ?? Math.max(0, buff.expiresAtUnixSeconds - estimateServerNowUnixMilliseconds() / 1000)
       const ratio = Math.min(1, Math.max(0, currentRemaining / total))
       const offset = `${circumference * (1 - ratio)}`
       if (offset !== lastOffset) {
@@ -925,10 +928,10 @@ function ArenaBuffSquare({ buff }: { buff: Buff }): React.JSX.Element {
     }
 
     update()
-    if (!documentVisible) return undefined
+    if (!documentVisible || buff.frozenRemainingSeconds !== undefined) return undefined
     intervalId = window.setInterval(update, 200)
     return () => window.clearInterval(intervalId!)
-  }, [buff.expiresAtUnixSeconds, circumference, documentVisible, total])
+  }, [buff.expiresAtUnixSeconds, buff.frozenRemainingSeconds, circumference, documentVisible, total])
 
   return (
     <FloatingPopover
@@ -2201,16 +2204,17 @@ interface AllyDisplayState {
 }
 
 /**
- * 战内 Buff → 展示 Buff 形状：到期时刻从战斗时钟换算到服务端时钟域（serverNow + 剩余），
- * 与行动条 completesAtUnixMilliseconds 同一口径；永驻哨兵（>1e15 剩余）按常驻展示。
+ * 战内 Buff → 展示 Buff 形状：战斗中到期时刻换算到服务端时钟域；波间只展示冻结的剩余秒数。
+ * 永驻哨兵（>1e15 剩余）按常驻展示。
  */
-function combatBuffToBuff(entry: CombatBuffEntry, battleElapsedSeconds: number, serverNowUnixMilliseconds: number): Buff {
-  const remaining = entry.expiresAtSeconds - battleElapsedSeconds
+function combatBuffToBuff(entry: CombatBuffEntry, battleElapsedSeconds: number, serverNowUnixMilliseconds: number, freeze = false): ArenaBuff {
+  const remaining = Math.max(0, entry.expiresAtSeconds - battleElapsedSeconds)
   return {
     buffId: entry.buffId,
     name: entry.name,
     stacks: entry.stacks,
-    expiresAtUnixSeconds: remaining > 1e15 ? 1e15 : serverNowUnixMilliseconds / 1000 + Math.max(0, remaining),
+    expiresAtUnixSeconds: remaining > 1e15 ? 1e15 : serverNowUnixMilliseconds / 1000 + remaining,
+    frozenRemainingSeconds: freeze ? remaining : undefined,
     effects: entry.effects,
     statRatios: entry.statRatios ?? null,
   }
@@ -2218,7 +2222,7 @@ function combatBuffToBuff(entry: CombatBuffEntry, battleElapsedSeconds: number, 
 
 /**
  * 由战斗时钟合成出手行动条：服务端下发的是下一次出手的战斗时刻（秒），
- * 用攻速作时长、剩余时间反推已耗时，供 SmoothActionFill/ActionCountdownBadge 平滑推进。
+ * 用排定的时长和剩余时间反推已耗时，供 SmoothActionFill/ActionCountdownBadge 平滑推进。
  * completesAtUnixMilliseconds 必须落在服务端时钟域：ArenaActor 的出手动画调度
  * 与徽章倒计时都以它做绝对截止比较，缺省会导致动画永不触发、文字被隐藏。
  */
@@ -2340,7 +2344,7 @@ function allyActionState(
 
 /**
  * 斗法剧本行动条：在回放时钟（battleElapsedSeconds）上找指定出手方的下一个事件，
- * 时长取该出手方相邻两次出手的间隔（首个事件回退到兜底攻速）；
+ * 时长取排定值，历史剧本缺省时才按相邻出手间隔估算；衍生事件不挂读条。
  * 携带 abilityId 的剧本事件显示功法名（kind 'cast'），普攻事件走 attack。
  */
 function duelActionState(
@@ -2357,6 +2361,7 @@ function duelActionState(
   for (const duelEvent of duel.events) {
     if (duelEvent.attackerIsInitiator !== attackerIsInitiatorSide) continue
     if ((duelEvent.attackerUnitIndex ?? 0) !== attackerUnitIndex) continue
+    if (duelEvent.actionDurationSeconds === 0) continue
     if (
       duelEvent.abilityId?.startsWith('item.')
       || duelEvent.abilityId?.startsWith('trait.')
@@ -2367,14 +2372,14 @@ function duelActionState(
     if (!duelEvent.abilityId && duelEvent.attackerIsInitiator === duelEvent.targetIsInitiator
       && (duelEvent.attackerUnitIndex ?? 0) === (duelEvent.targetUnitIndex ?? 0)) continue
     if (duelEvent.atSeconds > battleElapsedSeconds + 1e-9) {
-      const durationSeconds = previousAt >= 0
+      const durationSeconds = duelEvent.actionDurationSeconds ?? (previousAt >= 0
         ? Math.max(0.1, duelEvent.atSeconds - previousAt)
-        : Math.max(0.1, fallbackIntervalMilliseconds / 1000)
+        : Math.max(0.1, fallbackIntervalMilliseconds / 1000))
       const duration = Math.max(1, durationSeconds * 1000)
       const remaining = Math.max(0, (duelEvent.atSeconds - battleElapsedSeconds) * 1000)
       const ability = duelEvent.abilityId ? findAbilityInCatalog(abilities, duelEvent.abilityId) : undefined
       return {
-        kind: ability ? 'cast' : 'attack',
+        kind: duelEvent.abilityId ? 'cast' : 'attack',
         name: duelEvent.abilityId
           ? resolveLocalizedEntityName(getT(), 'ability', duelEvent.abilityId, ability?.name)
           : 'attack',
@@ -2694,18 +2699,18 @@ export const CombatArena = memo(function CombatArena({
   const playerMp = (isCombat ? expedition?.playerManapoints : undefined) ?? combatResources?.manapoints ?? playerMaxMp
   const playerShield = (isCombat ? expedition?.playerShield : undefined) ?? 0
   const playerThreat = expedition?.playerThreat ?? null
-  // 玩家展示 Buff：战斗相位以战内列表（含开战注入的消耗品副本）为准，战外持久 Buff 按 buffId
-  // 去重后补充；非战斗相位 PlayerState 为空，退回战外 ActiveBuff 视图。
+  // 玩家展示 Buff：以远征战内/携带列表为准，战外持久 Buff 按 buffId 去重后补充。
+  const freezeCombatBuffs = expedition?.phase !== 'combat' && expedition?.phase !== 'duel'
   const playerDisplayBuffs = useMemo<Buff[]>(() => {
     const combatBuffs = expedition?.playerBuffs
     if (!combatBuffs || combatBuffs.length === 0) return buffs
     const battleElapsed = expedition?.battleElapsedSeconds ?? 0
     const combatIds = new Set(combatBuffs.map(entry => entry.buffId))
     return [
-      ...combatBuffs.map(entry => combatBuffToBuff(entry, battleElapsed, queueServerTimeMs)),
+      ...combatBuffs.map(entry => combatBuffToBuff(entry, battleElapsed, queueServerTimeMs, freezeCombatBuffs)),
       ...buffs.filter(buff => !combatIds.has(buff.buffId)),
     ]
-  }, [buffs, expedition?.playerBuffs, expedition?.battleElapsedSeconds, queueServerTimeMs])
+  }, [buffs, expedition?.playerBuffs, expedition?.battleElapsedSeconds, queueServerTimeMs, freezeCombatBuffs])
   const phase = expedition?.phase ?? (isTravel ? 'travel' : isLifeAction ? 'life-action' : 'idle')
   const isDuelPhase = phase === 'duel'
 
@@ -2857,9 +2862,9 @@ export const CombatArena = memo(function CombatArena({
         attributes: ally.attributes ?? null,
         skills: ally.skills ?? null,
         equipment: ally.equipment ?? null,
-        buffs: ally.buffs?.map(buff => combatBuffToBuff(buff, battleElapsed, anchorServerMs)),
+        buffs: ally.buffs?.map(buff => combatBuffToBuff(buff, battleElapsed, anchorServerMs, freezeCombatBuffs)),
       }))
-  }, [expedition?.allies, expedition?.duel, expedition?.selfIndex, expedition?.battleElapsedSeconds, expedition?.phase, expedition?.encounterId, expedition?.playerRespawnDurationSeconds, encounters, abilities, queueServerTimeMs, t])
+  }, [expedition?.allies, expedition?.duel, expedition?.selfIndex, expedition?.battleElapsedSeconds, expedition?.phase, expedition?.encounterId, expedition?.playerRespawnDurationSeconds, encounters, abilities, queueServerTimeMs, freezeCombatBuffs, t])
 
   // 尸体缓存生命周期：combat 相位逐帧刷新缓存；combat→search（服务端语义=波次清空，
   // 团灭走 respawn、斗法走 duel-pending/duel 均不经过此迁移）时固化为尸体阵容
@@ -2971,9 +2976,9 @@ export const CombatArena = memo(function CombatArena({
       const battleElapsed = expedition?.battleElapsedSeconds ?? 0
       const anchorServerMs = queueServerTimeMs
       const attackInterval = combatAttributes?.attackIntervalMilliseconds ?? 0
-      // 吟唱中的功法优先于普攻条展示；总时长取服务端 castTotalMilliseconds（含施法乘区），剩余由 combat 分段下发。
+      // 吟唱优先展示；总时长取服务端排定时的 castTotalMilliseconds，剩余由 combat 分段下发。
       const castingId = combatResources?.castingAbilityId
-      if (castingId && (expedition?.phase === 'combat' || expedition?.phase === 'duel')) {
+      if (castingId && expedition?.phase === 'combat') {
         const ability = findAbilityInCatalog(abilities, castingId)
         const duration = Math.max(1, combatResources?.castTotalMilliseconds ?? ability?.castMilliseconds ?? combatResources?.castRemainingMilliseconds ?? 1)
         const remaining = Math.max(0, combatResources?.castRemainingMilliseconds ?? 0)
@@ -3010,7 +3015,9 @@ export const CombatArena = memo(function CombatArena({
           }
         }
         if (expedition.playerPendingActionKind === 'idle') return null
-        return attackActionState(expedition.playerNextAttackAtSeconds ?? 0, battleElapsed, attackInterval, anchorServerMs)
+        const duration = expedition.playerPendingActionDurationSeconds
+        const attackDuration = duration ? duration * 1000 : attackInterval
+        return attackActionState(expedition.playerNextAttackAtSeconds ?? 0, battleElapsed, attackDuration, anchorServerMs)
       }
       if (expedition?.phase === 'duel') {
         return duelActionState(expedition.duel, battleElapsed, expedition.duel?.isInitiator ?? true, attackInterval, anchorServerMs, abilities, expedition.duel?.selfUnitIndex ?? 0)

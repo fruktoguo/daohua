@@ -42,6 +42,9 @@ public sealed record CombatEffectProfile(
 /// </summary>
 public sealed class CombatHitContext
 {
+    /// <summary>转疗伤害及转换中的物理技能已构造完整威力，不复加遗留物攻 Buff。</summary>
+    public bool FinalSkillPower { get; init; }
+
     /// <summary>当前遭遇战（含种子、敌方阵容与终局裁决）。</summary>
     public required CombatEncounterState Encounter { get; init; }
     /// <summary>攻击方运行时状态（气血/灵力/威胁就地可变）。</summary>

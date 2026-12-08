@@ -17,6 +17,8 @@ internal sealed class SimultaneousCombatWave
         double Damage,
         bool AccumulateXuyi,
         bool BypassShield,
+        bool RageFollowup,
+        bool CountQingtian,
         object? RecorderActionHandle);
 
     private readonly record struct PendingHealEntry(
@@ -102,7 +104,9 @@ internal sealed class SimultaneousCombatWave
         CombatantState target,
         double damage,
         bool accumulateXuyi,
-        bool bypassShield = false)
+        bool bypassShield = false,
+        bool rageFollowup = false,
+        bool countQingtian = true)
     {
         var virtualHp = GetLocalVirtualHp(target);
         if (virtualHp <= 1e-12) return (0, 0, false);
@@ -124,7 +128,8 @@ internal sealed class SimultaneousCombatWave
         _localVirtualHp[target] = nextVirtualHp;
         var totalDealt = shieldAbsorbed + limitedHp;
         var handle = (encounter.ActionRecorder as DuelActionRecorder)?.CaptureActiveAction();
-        _damages.Add(new PendingDamageEntry(attacker, target, totalDealt, accumulateXuyi, bypassShield, handle));
+        _damages.Add(new PendingDamageEntry(attacker, target, totalDealt, accumulateXuyi, bypassShield,
+            rageFollowup, countQingtian, handle));
         var localDowned = virtualHp > 1e-12 && nextVirtualHp <= 1e-12;
         if (localDowned) _downedRecorded.Add(target);
         return (totalDealt, actual, localDowned);
@@ -242,6 +247,7 @@ internal sealed class SimultaneousCombatWave
         var recorder = encounter.ActionRecorder as DuelActionRecorder;
         var xuyiGains = new Dictionary<CombatantState, double>(ReferenceEqualityComparer.Instance);
         var jianjueHits = new Dictionary<CombatantState, int>(ReferenceEqualityComparer.Instance);
+        Dictionary<CombatantState, int>? qingtianHits = null;
         var wasAliveBefore = new Dictionary<CombatantState, bool>(ReferenceEqualityComparer.Instance);
         for (var i = 0; i < encounter.SideA.Count; i++) wasAliveBefore[encounter.SideA[i]] = encounter.SideA[i].IsAlive;
         for (var i = 0; i < encounter.SideB.Count; i++) wasAliveBefore[encounter.SideB[i]] = encounter.SideB[i].IsAlive;
@@ -267,10 +273,15 @@ internal sealed class SimultaneousCombatWave
             entry.Target.Hitpoints = Math.Max(0, before - applied);
             var actual = before - entry.Target.Hitpoints;
             if (!entry.Target.IsAlive) entry.Target.Shield = 0;
-            if (!ReferenceEquals(entry.Attacker, entry.Target) && absorbed + applied > 0
+            if (!entry.RageFollowup && !ReferenceEquals(entry.Attacker, entry.Target) && absorbed + applied > 0
                 && (entry.Target.Stats.EquipmentPassives & EquipmentPassives.Jianjue) != 0)
             {
                 jianjueHits[entry.Target] = jianjueHits.GetValueOrDefault(entry.Target) + 1;
+            }
+            if (entry.CountQingtian && CombatQingtianRules.CountsHit(entry.Attacker, entry.Target, absorbed + actual))
+            {
+                qingtianHits ??= new(ReferenceEqualityComparer.Instance);
+                qingtianHits[entry.Target] = qingtianHits.GetValueOrDefault(entry.Target) + 1;
             }
             if (entry.AccumulateXuyi && actual > 0
                 && CombatTraitRules.ContainsTrait(entry.Target.Stats.Traits, CombatTraitRules.XuyiTraitId))
@@ -299,6 +310,9 @@ internal sealed class SimultaneousCombatWave
             if (unit.IsAlive && hits > 0)
                 CombatEquipmentReactions.AddJianjueStacks(encounter, unit, hits);
         }
+        if (qingtianHits is not null)
+            foreach (var (unit, hits) in qingtianHits)
+                if (unit.IsAlive) CombatQingtianRules.AddGuard(encounter, unit, hits);
 
         HashSet<int>? claimedHealEventIndices = null;
         HashSet<int>? droppedGhostEventIndices = null;
@@ -441,13 +455,21 @@ internal sealed class SimultaneousCombatWave
         {
             var u = encounter.SideA[i];
             u.SyncDerivedStacks();
-            if (wasAliveBefore.TryGetValue(u, out var beforeAlive) && beforeAlive != u.IsAlive) aliveChanged = true;
+            if (wasAliveBefore.TryGetValue(u, out var beforeAlive) && beforeAlive != u.IsAlive)
+            {
+                if (!u.IsAlive) CombatQingtianRules.ClearStacks(encounter, u);
+                aliveChanged = true;
+            }
         }
         for (var i = 0; i < encounter.SideB.Count; i++)
         {
             var u = encounter.SideB[i];
             u.SyncDerivedStacks();
-            if (wasAliveBefore.TryGetValue(u, out var beforeAlive) && beforeAlive != u.IsAlive) aliveChanged = true;
+            if (wasAliveBefore.TryGetValue(u, out var beforeAlive) && beforeAlive != u.IsAlive)
+            {
+                if (!u.IsAlive) CombatQingtianRules.ClearStacks(encounter, u);
+                aliveChanged = true;
+            }
         }
         if (aliveChanged) encounter.NotifyAliveCountsChanged();
 

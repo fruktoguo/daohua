@@ -409,6 +409,8 @@ public sealed class CombatantState
     public double Shield { get; internal set; }
     /// <summary>下一次普攻、技能结算或「藏锋」待机复查的预定战斗时间（秒）。</summary>
     public double NextAttackAtSeconds { get; internal set; }
+    /// <summary>本次动作排定时的总时长（秒）；未开始出手规划时为 0。</summary>
+    public double PendingActionDurationSeconds { get; internal set; }
     /// <summary>累计出手抽样序号；因目标读条被取消的普攻也占用一个序号，不结算攻击。</summary>
     public double AttackCount { get; internal set; }
     /// <summary>基础威胁实际值：开战重置为 <see cref="BaseThreat"/>，伤害/嘲讽等增减直接改动该值（不预乘增幅）。</summary>
@@ -660,8 +662,8 @@ public sealed class CombatantState
                 : PercentValue.Multiplier(resistanceTotal, PercentCurveMode.Linear);
             return _effectiveStatsCache = Stats with
             {
-                AttackPower = Math.Max(0, (Stats.AttackPower + totals[(int)BuffEffectChannel.AttackPower]) * PostSoftRatio(totals[(int)BuffEffectChannel.AttackPowerPostRatio])),
-                SpellAttack = Stats.SpellAttack + totals[(int)BuffEffectChannel.SpellAttackPower],
+                AttackPower = Math.Max(0, (Stats.AttackPower + totals[(int)BuffEffectChannel.AttackPower] + totals[(int)BuffEffectChannel.ConvertedAttackPower]) * PostSoftRatio(totals[(int)BuffEffectChannel.AttackPowerPostRatio])),
+                SpellAttack = (Stats.SpellAttack + totals[(int)BuffEffectChannel.SpellAttackPower]) * PostSoftRatio(totals[(int)BuffEffectChannel.SpellAttackPostRatio]),
                 Accuracy = Math.Max(0, Stats.Accuracy + totals[(int)BuffEffectChannel.Accuracy]),
                 Critical = Math.Max(0, (Stats.Critical + totals[(int)BuffEffectChannel.Critical]) * PostSoftRatio(totals[(int)BuffEffectChannel.CriticalPostRatio])),
                 ActionSpeedPoints = Stats.ActionSpeedPoints + totals[(int)BuffEffectChannel.ActionSpeedPoints],
@@ -712,9 +714,9 @@ public sealed class CombatantState
             : PercentValue.Multiplier(resistanceTotal, PercentCurveMode.Linear);
         return baseStats with
         {
-            AttackPower = Math.Max(0, (baseStats.AttackPower + totals[(int)BuffEffectChannel.AttackPower])
+            AttackPower = Math.Max(0, (baseStats.AttackPower + totals[(int)BuffEffectChannel.AttackPower] + totals[(int)BuffEffectChannel.ConvertedAttackPower])
                 * PostSoftRatio(totals[(int)BuffEffectChannel.AttackPowerPostRatio])),
-            SpellAttack = baseStats.SpellAttack + totals[(int)BuffEffectChannel.SpellAttackPower],
+            SpellAttack = (baseStats.SpellAttack + totals[(int)BuffEffectChannel.SpellAttackPower]) * PostSoftRatio(totals[(int)BuffEffectChannel.SpellAttackPostRatio]),
             Accuracy = Math.Max(0, baseStats.Accuracy + totals[(int)BuffEffectChannel.Accuracy]),
             Critical = Math.Max(0, (baseStats.Critical + totals[(int)BuffEffectChannel.Critical])
                 * PostSoftRatio(totals[(int)BuffEffectChannel.CriticalPostRatio])),
@@ -874,6 +876,9 @@ public sealed record CombatantSnapshot(
 {
     /// <summary>本场入战定格特质；恢复不读取玩家战中改动后的装配。</summary>
     public CombatTraitState Traits { get; init; } = CombatTraitState.Empty;
+    /// <summary>实际排定的动作总时长（秒）；0 表示未记录。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double PendingActionDurationSeconds { get; init; }
     /// <summary>当前战内永久护盾值；缺省为 0。</summary>
     public double Shield { get; init; }
     /// <summary>天雷阵上次触发的战斗时钟秒；null 表示没有触发记录。</summary>
@@ -895,6 +900,7 @@ public sealed record CombatantSnapshot(
         && double.IsFinite(Manapoints) && Manapoints >= 0
         && double.IsFinite(Shield) && Shield >= 0
         && double.IsFinite(NextAttackAtSeconds) && NextAttackAtSeconds >= 0
+        && double.IsFinite(PendingActionDurationSeconds) && PendingActionDurationSeconds >= 0
         && double.IsFinite(AttackCount) && AttackCount >= 0
         && double.IsFinite(Threat) && Threat >= 0
         && double.IsFinite(ThreatBonusPoints) && ThreatBonusPoints >= 0
@@ -1458,6 +1464,7 @@ public sealed class CombatEncounterState
         {
             Traits = state.TraitState,
             Shield = state.Shield,
+            PendingActionDurationSeconds = state.PendingActionDurationSeconds,
             LastTianleiTriggerAtSeconds = state.LastTianleiTriggerAtSeconds >= 0 ? state.LastTianleiTriggerAtSeconds : null,
             LastXueshaTriggerAtSeconds = state.LastXueshaTriggerAtSeconds >= 0 ? state.LastXueshaTriggerAtSeconds : null,
             LastZhenyueTriggerAtSeconds = state.LastZhenyueTriggerAtSeconds >= 0 ? state.LastZhenyueTriggerAtSeconds : null,
@@ -1476,6 +1483,7 @@ public sealed class CombatEncounterState
         state.Manapoints = Math.Max(0, Math.Min(snapshot.Manapoints, maxManapoints));
         state.Shield = state.Hitpoints > 1e-12 ? Math.Max(0, snapshot.Shield) : 0;
         state.NextAttackAtSeconds = snapshot.NextAttackAtSeconds;
+        state.PendingActionDurationSeconds = snapshot.PendingActionDurationSeconds;
         state.AttackCount = snapshot.AttackCount;
         state.Threat = snapshot.Threat;
         state.ThreatBonusPoints = snapshot.ThreatBonusPoints;
@@ -1531,6 +1539,9 @@ public sealed record CombatEvent(
     CombatDamageKind DamageKind,
     double TargetHitpointsAfter)
 {
+    /// <summary>斗法动作的首个结算事件携带排定时长；衍生落账不挂读条。只在编排剧本时消费。</summary>
+    [JsonIgnore]
+    internal double ActionDurationSeconds { get; set; }
     /// <summary>本次攻击是否暴击。</summary>
     public bool Critical { get; init; }
     /// <summary>本次攻击是否触发破防（攻方破拆胜出）。</summary>
@@ -1650,6 +1661,8 @@ public sealed record CombatExpeditionState(
     /// 上方的 Player* 标量字段是面向协议展示的镜像，Combat 相位必须携带完整快照。
     /// </summary>
     public CombatantSnapshot? PlayerState { get; init; }
+    /// <summary>单人同行动的双极跨波携带；非交锋相位只保存剩余战斗秒数，不使用角色级携带态。</summary>
+    public PlayerCombatBuffState? SoloConversionCarry { get; init; }
     /// <summary>单人波开场的功法 ID、等级与自定义条件；恢复本波时读条和冷却仍绑定原功法。</summary>
     public CombatWaveAbility[]? PlayerWaveAbilities { get; init; }
     /// <summary>
@@ -1712,6 +1725,7 @@ public sealed record CombatExpeditionState(
             && EqualityComparer<DuelPlaybackState>.Default.Equals(Duel, other.Duel)
             && DuelSeekFailed == other.DuelSeekFailed
             && EqualityComparer<CombatantSnapshot>.Default.Equals(PlayerState, other.PlayerState)
+            && EqualityComparer<PlayerCombatBuffState>.Default.Equals(SoloConversionCarry, other.SoloConversionCarry)
             && CombatWaveAbility.Same(PlayerWaveAbilities, other.PlayerWaveAbilities)
             && Nullable.Equals(PlayerRespawnAtSeconds, other.PlayerRespawnAtSeconds)
             && IsPinned == other.IsPinned
@@ -1744,6 +1758,7 @@ public sealed record CombatExpeditionState(
         hash.Add(Duel);
         hash.Add(DuelSeekFailed);
         hash.Add(PlayerState);
+        hash.Add(SoloConversionCarry);
         if (PlayerWaveAbilities is not null)
             foreach (var ability in PlayerWaveAbilities) hash.Add(ability.Slot);
         hash.Add(PlayerRespawnAtSeconds);
@@ -1775,6 +1790,7 @@ public sealed record CombatExpeditionState(
             && enemy.State is not null && enemy.State.IsValid
             && double.IsFinite(enemy.PendingActionDurationSeconds) && enemy.PendingActionDurationSeconds >= 0)))
         && (PlayerState is null || PlayerState.IsValid)
+        && (SoloConversionCarry is null || (Phase != CombatExpeditionPhase.Combat && SoloConversionCarry.IsValid))
         && (Allies is null || (Allies.Count is >= 1 and <= 4 && Allies.All(ally => ally is not null
             && ally.MemberIndex >= 0 && ally.MemberIndex <= 4 && ally.State is not null && ally.State.IsValid
             && (ally.CombatBuffs is null || ally.CombatBuffs.IsValid)

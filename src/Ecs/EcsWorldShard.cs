@@ -1220,14 +1220,16 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         var loadout = player.GetComponent<PlayerLoadoutComponent>()?.Loadout;
         var playerSkills = loadout is null
             ? []
-            : SkillSlot.FromAbilitySlots(loadout.AbilitySlots, GameData.Abilities, loadout.AbilityTriggers)
+            : SkillSlot.FromAbilitySlots(loadout.AbilitySlots, GameData.Abilities, loadout.AbilityTriggers, playerStats.Traits)
                 .ToArray();
         var enemyDefinitions = EncounterWaveSelector.Select(definition, GameData.CombatMonsters, seed, 1).ToArray();
         if (enemyDefinitions.Length == 0) throw new DomainException(DomainErrorCode.InvalidArgument, "遭遇没有可用怪物。");
         // 钉死入战同样吃节点封魔阵类削弱：取玩家当前驻留节点的建筑投影。
         var weaken = player.GetComponent<PlayerWorldComponent>()?.World.EffectiveNodeBuildingEffects.MonsterWeakenRatio ?? 0;
+        var challenge = CombatTraitRules.ContainsTrait(playerStats.Traits, CombatTraitRules.ZhenzhengDeZhandouTraitId);
         var enemyTemplates = enemyDefinitions.Select(m =>
-            new CombatantTemplate(NodeBuildingRules.WeakenMonsterStats(m.Stats, weaken), m.Skills, m.Id, m.Rank)).ToArray();
+            new CombatantTemplate(CombatTraitRules.ApplySoloChallenge(NodeBuildingRules.WeakenMonsterStats(m.Stats, weaken), challenge),
+                m.Skills, m.Id, m.Rank)).ToArray();
         var state = CombatInitialTraitDispatch.CreateSingle(player, encounterId, seed, new CombatantTemplate(playerStats, playerSkills), enemyTemplates, definition.PlayerRespawnSeconds);
         var battleStartUnix = player.GetComponent<PlayerActionQueueComponent>()?.LastAdvancedAt.ToUnixTimeSeconds() ?? StartAt.ToUnixTimeSeconds();
         foreach (var active in player.GetComponent<PlayerBuffComponent>()?.Active ?? [])

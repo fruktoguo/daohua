@@ -25,7 +25,7 @@ import {
   CombatEncounterState,
   CombatOutcome,
   CombatantState,
-  scaleMonsterStats,
+  scaleWaveMonsterStats,
   syncDerivedBuffStacks,
   type CombatBuffState,
 } from './combatModels.ts'
@@ -45,12 +45,12 @@ import {
   TraitIds,
   canEquipTalismanInAbilitySlot,
   containsTrait,
+  resolveBattleActionSpeed,
   mergeBuffExpiry,
   parseBuffEffects,
   percentMultiplier,
   resolveDamageElement,
-  scaleDungeonMonsterStats,
-  weakenMonsterStats,
+  trueFightBonusPoints,
   type CombatantStats,
 } from './rules.ts'
 import {
@@ -176,10 +176,15 @@ export function pendingActionText(unit: CombatantState): string | null {
 }
 
 export function pendingActionDurationOf(unit: CombatantState): number {
+  if (unit.pendingActionDurationSeconds > 0) return unit.pendingActionDurationSeconds
+  const speed = (cooldown: number) => percentMultiplier(resolveBattleActionSpeed(
+    unit.effectiveStats.actionSpeedPoints, unit.traits, unit.traitLevels, cooldown,
+  ), PercentCurveMode.NonLinear)
   if (unit.pendingSkillIndex >= 0 && unit.pendingSkillIndex < unit.skills.length) {
-    const raw = unit.skills[unit.pendingSkillIndex].ability.castMilliseconds
+    const ability = unit.skills[unit.pendingSkillIndex].ability
+    const raw = ability.castMilliseconds
     const castMs = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0
-    return (castMs / 1000) * percentMultiplier(unit.effectiveStats.actionSpeedPoints, PercentCurveMode.NonLinear)
+    return (castMs / 1000) * speed(ability.cooldownMilliseconds ?? 0)
   }
   return (
     unit.stats.attackIntervalSeconds *
@@ -187,7 +192,7 @@ export function pendingActionDurationOf(unit: CombatantState): number {
       unit.stats.attackSpeedPoints + unit.buffTotal(BuffEffectChannel.AttackSpeedPoints),
       PercentCurveMode.NonLinear,
     ) *
-    percentMultiplier(unit.effectiveStats.actionSpeedPoints, PercentCurveMode.NonLinear)
+    speed(0)
   )
 }
 
@@ -486,10 +491,8 @@ export function advanceIdleSkillResources(
     for (let i = 0; i < allies.length; i++) {
       const ally = allies[i]
       const allySkills: CombatSkillStateModel = ally.combatSkills
-      if (
-        allySkills.cooldowns.length > 0 ||
-        allySkills.castingAbilityId !== null
-      ) {
+      const hasSkills = allySkills.cooldowns.length > 0 || allySkills.castingAbilityId !== null
+      if (hasSkills) {
         updated[i] = {
           ...ally,
           combatSkills: advanceIdleCombatSkills(allySkills, stepSeconds),
@@ -702,7 +705,7 @@ function buildConsumableEvalUnits(
   caster.bonusAbsorptionPoints = combatPlayerState?.bonusAbsorptionPoints ?? 0
   if (castingVisible && combatPlayerState && combatPlayerState.pendingSkillIndex >= 0) {
     const skills = liveBattle?.player.skills
-      ?? buildSkillSlotsFromAbilitySlots(player.state.abilitySlots, catalog.abilities, player.state.abilityTriggers)
+      ?? buildSkillSlotsFromAbilitySlots(player.state.abilitySlots, catalog.abilities, player.state.abilityTriggers, combatPlayerState.traits)
     caster.projectedCastingAbilityId = readPendingCastingAbilityId(skills, combatPlayerState.pendingSkillIndex)
   }
   const activeBuffs = player.state.buffs
@@ -717,6 +720,9 @@ function buildConsumableEvalUnits(
   const weaken = dungeon ? 0 : player.state.nodeBuildingEffects.monsterWeakenRatio
   const spec = head?.participation?.spec ?? null
   const difficulty = spec?.difficulty ?? head?.difficulty ?? 0
+  const trueFightPoints = trueFightBonusPoints(
+    spec === null && !player.isParticipationSessionContainer, combatPlayerState,
+  )
   const maxPartyRealmLevel =
     spec && spec.members.length > 0
       ? Math.max(...spec.members.map((m) => m.realmLevel))
@@ -733,9 +739,7 @@ function buildConsumableEvalUnits(
         ? resolveDungeonMonster(catalog, dungeon, enemy.enemyId, difficulty, maxPartyRealmLevel)
         : catalog.monsters.get(enemy.enemyId)
       if (!monster) continue
-      const unitStats = dungeon
-        ? scaleDungeonMonsterStats(monster.stats, difficulty)
-        : weakenMonsterStats(scaleMonsterStats(monster.stats, difficulty), weaken)
+      const unitStats = scaleWaveMonsterStats(monster.stats, difficulty, dungeon !== null, weaken, trueFightPoints)
       const unit = new CombatantState(`enemy:${i}`, unitStats)
       unit.hitpoints = enemy.state.hitpoints
       unit.manapoints = enemy.state.manapoints

@@ -1,5 +1,6 @@
 import { type ReactNode } from 'react'
 import { specToBuffEffects } from '../game/buffChannels'
+import { attackConversionPresentation } from '../game/combatAbilityRules'
 import { calculateAbilityLevelAndProgress } from '../game/combatConstants'
 import { resolveLocalizedEntityName } from '../game/entityNames'
 import { getT } from '../i18n'
@@ -294,7 +295,8 @@ export function createAbilityBuffAsideCards(
     : ability.channelingAttackedBuff
       ? [ability.channelingAttackedBuff]
       : []
-  const mergedSpecs = [...primarySpecs, ...onHitSpecs, ...selfSpecs, ...channelingSpecs]
+  const conversion = attackConversionPresentation(ability.attackConversion)
+  const mergedSpecs = [...primarySpecs, ...onHitSpecs, ...selfSpecs, ...channelingSpecs, ...(conversion?.buffs ?? [])]
   const seenBuffIds = new Set<string>()
   const buffSpecs = mergedSpecs.filter((spec, index) => {
     const key = spec.buffId || `__idx_${index}`
@@ -305,7 +307,8 @@ export function createAbilityBuffAsideCards(
   const t = getT()
   const devourPerStack = Boolean(ability.devourBuffId)
   const cards: FloatingAsideCard[] = buffSpecs.map((spec, index) => {
-    const items = extractSingleBuffSpecBonusItems(spec, level, devourPerStack)
+    const items = extractSingleBuffSpecBonusItems(spec, level, devourPerStack
+      || (conversion !== null && spec.buffId === conversion.buffs[0].buffId))
     const buffName = spec.buffId
       ? resolveLocalizedEntityName(t, 'buff', spec.buffId, spec.name)
       : (spec.name || (buffSpecs.length === 1
@@ -313,6 +316,8 @@ export function createAbilityBuffAsideCards(
           : t('game.abilityAside.buffFallback', { index: index + 1 })))
     const isDebuff =
       (spec.resistancePoints ?? 0) < 0 ||
+      (spec.attackPowerPostRatio ?? 0) < 0 ||
+      (spec.spellAttackPostRatio ?? 0) < 0 ||
       (spec.damageAbsorptionPoints ?? 0) < 0 ||
       (spec.evasionPostRatio ?? 0) < 0 ||
       (spec.parryPostRatio ?? 0) < 0 ||

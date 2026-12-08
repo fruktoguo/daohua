@@ -17,6 +17,11 @@ namespace Domain.Combat;
 /// </summary>
 public sealed record SkillSlot(JsonElement Ability, double Level = 1, IReadOnlyList<JsonElement>? Triggers = null)
 {
+    private static readonly JsonElement[] EnemyDefault = [JsonDocument.Parse("""
+        {"dependency":"target-enemy","condition":"current-hp","comparator":"greater-than","value":1.0}
+        """).RootElement.Clone()];
+    private static readonly IReadOnlyList<JsonElement> ConvertedHealTriggers = Array.AsReadOnly(EnemyDefault);
+
     /// <summary>
     /// 槽位触发条件：显式传入时按传入值（空表 = 恒可用）；传 null 时折叠为配表 defaultTriggers，
     /// 保证任何构造路径的求值口径一致。
@@ -69,20 +74,24 @@ public sealed record SkillSlot(JsonElement Ability, double Level = 1, IReadOnlyL
         }
 
         // 默认伤害技能：目标生命 > 1
-        return [JsonDocument.Parse("""
-            {"dependency":"target-enemy","condition":"current-hp","comparator":"greater-than","value":1.0}
-            """).RootElement.Clone()];
+        return (JsonElement[])EnemyDefault.Clone();
     }
+
+    /// <summary>只替换未手调的直疗默认条件，组队和斗法在冻结技能槽时取得同一规则。</summary>
+    internal static IReadOnlyList<JsonElement>? ConvertedHealDefault(JsonElement ability, IReadOnlyList<string>? traits)
+        => CombatTraitRules.ContainsTrait(traits, CombatTraitRules.ShengjiZhanfangTraitId)
+            && CombatBuffSpec.IsDirectHeal(ability) ? ConvertedHealTriggers : null;
 
     /// <summary>由玩家装配槽位构建通用技能槽：触发条件键缺失时回退配表 defaultTriggers。</summary>
     /// <param name="slots">玩家装配槽位列表（空槽跳过）。</param>
     /// <param name="abilities">全局功法配表。</param>
     /// <param name="abilityTriggers">按功法 ID 挂接的自定义触发条件 map。
     /// 键存在即覆盖（含空数组 = 玩家显式选择无条件恒施放）；键缺失才回退配表默认值。</param>
+    /// <param name="traitIds">本波或镜像冻结的特质。</param>
     /// <returns>按装配顺序排列的通用技能槽。</returns>
     internal static List<SkillSlot> FromAbilitySlots(IReadOnlyList<PlayerAbilitySlot> slots,
         IReadOnlyDictionary<string, JsonElement> abilities,
-        IReadOnlyDictionary<string, JsonElement[]>? abilityTriggers = null)
+        IReadOnlyDictionary<string, JsonElement[]>? abilityTriggers = null, IReadOnlyList<string>? traitIds = null)
     {
         var skills = new List<SkillSlot>();
         foreach (var slot in slots)
@@ -92,7 +101,7 @@ public sealed record SkillSlot(JsonElement Ability, double Level = 1, IReadOnlyL
             if (JsonRead.Text(ability, "discipline") == "internal") continue;
             var triggers = abilityTriggers is not null && abilityTriggers.TryGetValue(slot.AbilityId, out var custom)
                 ? custom.Select(trigger => trigger.Clone()).ToArray()
-                : null;
+                : ConvertedHealDefault(ability, traitIds);
             skills.Add(new SkillSlot(ability.Clone(), slot.Level, triggers));
         }
         return skills;
@@ -241,6 +250,7 @@ public sealed record PlayerCombatSkillState(
                 {
                     unit.PendingSkillIndex = i;
                     unit.NextAttackAtSeconds = Math.Max(1e-9, CastRemainingSeconds);
+                    unit.PendingActionDurationSeconds = unit.NextAttackAtSeconds;
                     break;
                 }
     }

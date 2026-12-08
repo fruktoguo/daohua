@@ -4,7 +4,7 @@
  */
 
 import { getT } from '../i18n'
-import { resolveLocalizedEntityName } from './entityNames'
+import { isExternalLocaleActive, resolveLocalizedEntityName } from './entityNames'
 
 // =========================================================================
 // 1. 伤害与抗性减伤公式（权威实现在服务端，前端不重复实现）
@@ -1177,6 +1177,8 @@ export interface TraitMeta {
   cost: number
   /** 古风韵文一句：意境点缀，不书写机制条款 */
   flavor: string
+  /** 已接词典的特质按当前语言重算完整描述，包含一级。 */
+  localizedDescription?: boolean
   /** 属性百分比加成镜像（与服务端 CombatTraitRules / 模拟器 TRAIT_LIST 逐位一致）：正值随特质等级每级 +5% 线性成长，负向惩罚锁定不变 */
   statRatios?: Readonly<Record<string, number>>
   /** 点数通道加成镜像：成长与锁定规则同 statRatios */
@@ -1350,7 +1352,8 @@ type TraitDefInput = Omit<TraitMeta, 'description'>
  */
 function buildTraitDescription(def: TraitDefInput, level: number): string {
   const scale = getTraitLevelScale(level)
-  const sentences: string[] = [def.flavor]
+  const external = def.localizedDescription && isExternalLocaleActive()
+  const sentences: string[] = [external ? getT()(`game.trait.${def.id}.flavor`) : def.flavor]
   const mechanics = def.mechanics?.(scale, level)
   if (mechanics) sentences.push(mechanics)
   const modifierClauses = [
@@ -1358,7 +1361,7 @@ function buildTraitDescription(def: TraitDefInput, level: number): string {
     ...buildTraitPointsClauses(def.points, scale),
   ]
   if (modifierClauses.length > 0) sentences.push(modifierClauses.join('、'))
-  return sentences.join('。')
+  return sentences.join(external ? '. ' : '。')
 }
 
 const TRAIT_DEFINITION_INPUTS: Readonly<Record<string, TraitDefInput>> = {
@@ -1634,6 +1637,36 @@ const TRAIT_DEFINITION_INPUTS: Readonly<Record<string, TraitDefInput>> = {
     flavor: '机枢垂恩，巧夺天工',
     mechanics: scale => `装备强化灵石消耗翻倍（锁定）；有保护强化失败时有 10% 概率（锁定）消耗 3 倍保护材料保留等级不掉级（余量不足则回退普通保护）；强化成功时有 ${fmtTraitNumber(1 * scale)}% 概率改为直接提升 2 级（受 +20 上限截断）`,
   },
+  'trait.shengjizhanfang': {
+    id: 'trait.shengjizhanfang', name: '生机绽放', quality: 6, cost: 20,
+    flavor: '枯荣一脉，春生亦可夺生', localizedDescription: true,
+    mechanics: scale => getT()('game.traitMechanics.shengjizhanfang', { pct: fmtTraitNumber(100 * scale) }),
+  },
+  'trait.wobudaole': {
+    id: 'trait.wobudaole', name: '我不导了', quality: 5, cost: 15,
+    flavor: '咒未出口，雷已到眼前', localizedDescription: true,
+    mechanics: scale => getT()('game.traitMechanics.wobudaole', { pct: fmtTraitNumber(500 * scale) }),
+  },
+  'trait.bietingzhiyindao': {
+    id: 'trait.bietingzhiyindao', name: '别停止引导', quality: 5, cost: 15,
+    flavor: '一息绵长，百转相续', localizedDescription: true,
+    mechanics: scale => getT()('game.traitMechanics.bietingzhiyindao', { pct: fmtTraitNumber(200 * scale) }),
+  },
+  'trait.daoguanzhiwang': {
+    id: 'trait.daoguanzhiwang', name: '导管之王', quality: 5, cost: 15,
+    flavor: '吟足九转，群山应声', localizedDescription: true,
+    mechanics: scale => getT()('game.traitMechanics.daoguanzhiwang', { pct: fmtTraitNumber(10 * scale) }),
+  },
+  'trait.zhenzhengdezhandou': {
+    id: 'trait.zhenzhengdezhandou', name: '真正的战斗', quality: 5, cost: 10,
+    flavor: '不斗洪荒兽，焉知一身功', localizedDescription: true,
+    mechanics: scale => getT()('game.traitMechanics.zhenzhengdezhandou', { pct: fmtTraitNumber(100 * scale) }),
+  },
+  'trait.qingtianzhinu': {
+    id: 'trait.qingtianzhinu', name: '擎天之怒', quality: 6, cost: 25,
+    flavor: '万刃不移，掣天反击', localizedDescription: true,
+    mechanics: () => getT()('game.traitMechanics.qingtianzhinu'),
+  },
 }
 
 /** 技艺特质关键 ID 常量（与服务端 CombatTraitRules 严格一致） */
@@ -1644,10 +1677,12 @@ export const TRAIT_WENGUZHIXIN_ID = 'trait.wenguzhixin'
 
 const CRAFTING_TECHNIQUE_SET = new Set<string>(['alchemy', 'forging', 'talisman', 'formation'])
 
-/** 判断两项特质是否装配互斥（流水线与慢工出细活互斥）。 */
+/** 判断两项特质是否装配互斥，正式内视、预设和浏览器预演共用。 */
 export function areTraitsMutuallyExclusive(firstId: string, secondId: string): boolean {
   return (firstId === TRAIT_PIPELINE_ID && secondId === TRAIT_SLOW_CRAFT_ID)
     || (firstId === TRAIT_SLOW_CRAFT_ID && secondId === TRAIT_PIPELINE_ID)
+    || (firstId === 'trait.wobudaole' && secondId === 'trait.bietingzhiyindao')
+    || (firstId === 'trait.bietingzhiyindao' && secondId === 'trait.wobudaole')
 }
 
 /** 在已装配特质列表中查找与候选特质互斥的首项 ID；无冲突返回 null。 */
@@ -1845,12 +1880,12 @@ export function getTraitLevelScale(level: number): number {
 
 /**
  * 格式化特质当前等级的效果描述：韵文 + 机制数值按等级缩放重算
- * （正向属性每级 +5% 线性成长，负向惩罚锁定不变，与服务端 AccumulateModifiers 同口径）。
+ * （通常正向属性每级 +5% 线性成长，负向惩罚锁定；机制特质以自己的双端规则为准）。
  */
 export function formatTraitDescription(id: string, level = 1): string {
   const meta = TRAIT_DEFINITIONS[id]
   if (!meta) return ''
-  if (level <= 1) return meta.description
+  if (level <= 1 && !meta.localizedDescription) return meta.description
   return buildTraitDescription(meta, level)
 }
 

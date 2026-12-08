@@ -400,10 +400,10 @@ public sealed class TechniqueTraitsTests
         // 轮中立即切装为满级慢工出细活
         player.Progression.SetTraits([CombatTraitRules.SlowCraftTraitId]);
 
-        // 经 SectionCodec v59 完整编码并解码恢复，模拟中途刷盘重启/离线续跑
+        // 经当前 SectionCodec 完整编码并解码恢复，模拟中途刷盘重启/离线续跑
         var exported = player.ExportState();
         var writes = SectionCodec.EncodeAggregateFull(exported, Baseline);
-        Assert.All(writes, w => Assert.Equal(59, w.SchemaVersion));
+        Assert.All(writes, w => Assert.Equal(SectionCodec.CurrentSchemaVersion, w.SchemaVersion));
         var stored = writes.ToDictionary(
             w => w.SectionKind,
             w => new StoredSection(w.PlayerId, w.SectionKind, w.StateVersion, w.SchemaVersion, w.Codec, w.Payload.ToArray(), w.RawBytes, w.Checksum, w.UpdatedAt),

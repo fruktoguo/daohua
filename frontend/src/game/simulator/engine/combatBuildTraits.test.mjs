@@ -1,0 +1,323 @@
+import '../../../../test-loader.mjs'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { buildSimulatorCatalogPayload } from '../../../../../scripts/gen-simulator-catalog.mjs'
+import { restoreToState } from './attributeResolver.ts'
+import { buildGameDataCatalog, resolveDungeonClearRewards } from './catalog.ts'
+import { completeCombatAdvanceCore, createCombatSearchState, prepareCombatEntry, restoreCombatBattle } from './combatActionRules.ts'
+import { advanceCombatTo, applyCombatDamage, decideInitialActions, decideNextAction } from './combatEngine.ts'
+import { CombatEncounterState } from './combatModels.ts'
+import { addSecondsExactTicks, ticksFromUnixSeconds } from './math.ts'
+import { buildActionParticipantSnapshot, createActionParticipationSpec } from './partySessionEngine.ts'
+import {
+  BATTLE_LIFETIME_SECONDS, BuffEffectChannel, BuffIds, CombatDamageKind, EquipmentPassives, TraitIds,
+  createCombatantStats, dungeonTotalRewardMultiplier,
+} from './rules.ts'
+import { addQingtianStacks } from './simultaneousWave.ts'
+import {
+  ActionQueueStatus, CombatExpeditionPhase, SimEventTail, createSimPlayerRuntime,
+  applyCombatBuffsToCombatant, combatBuffsFromCombatant,
+} from './simulationState.ts'
+import { createDefaultProfile, runSimulation } from './simulatorRunner.ts'
+import { buildSkillSlotsFromAbilitySlots } from './triggerEvaluator.ts'
+import { advanceIdleSkillResources, pendingActionDurationOf } from './resourceBoundaries.ts'
+
+const catalog = buildGameDataCatalog(buildSimulatorCatalogPayload())
+const stats = createCombatantStats(1_000_000, 1001, 0, 100, 10_000, 0, CombatDamageKind.Physical, {
+  spellAttack: 2003, maxManapoints: 100_000,
+})
+const fixture = (overrides = {}, skills = []) => ({ stats: { ...stats, ...overrides }, skills })
+const slot = (ability, level = 1) => ({ ability, abilityId: ability.id, level, triggers: [] })
+const buff = (buffId, channel, value, sourceUnitId = null) => ({
+  buffId, expiresAtSeconds: BATTLE_LIFETIME_SECONDS, stacks: 1, name: buffId,
+  resetOnWave: true, missingHitpointsPerStack: 0, effects: [{ channel, value }], statRatios: null, sourceUnitId,
+})
+const close = (actual, expected) => assert.ok(
+  Math.abs(actual - expected) < 1e-9 * Math.max(1, Math.abs(expected)), `${actual} ≠ ${expected}`,
+)
+const mitigated = (power, resistance = 0) =>
+  power * (power / (power + Math.max(resistance + 1, 2 * Math.sqrt(power * (resistance + 1)))))
+
+test('生机绽放从斗法 B 方换默认条件：单疗、群疗均对每敌结算，不继承旧物攻加成', () => {
+  const id = TraitIds.Shengjizhanfang
+  for (const targetType of ['lowestHitpointsAlly', 'allAllies']) {
+    const heal = {
+      id: 'ability.test-heal', effectType: 'heal', category: 'spell', element: 'water', targetType,
+      healingRatio: 0.5, flatHealing: 25, castMilliseconds: 1000, cooldownMilliseconds: 8000, maxTargets: 1,
+    }
+    const abilities = new Map([[heal.id, heal]])
+    const normal = buildSkillSlotsFromAbilitySlots([slot(heal, 6)], abilities)
+    const converted = buildSkillSlotsFromAbilitySlots([slot(heal, 6)], abilities, null, [id])
+    const customized = buildSkillSlotsFromAbilitySlots([slot(heal, 6)], abilities, { [heal.id]: [] }, [id])
+    assert.equal(normal[0].triggers[0].condition, 'lowest-hp-percentage')
+    assert.deepEqual(converted[0].triggers, [
+      { dependency: 'target-enemy', condition: 'current-hp', comparator: 'greater-than', value: 1 },
+    ])
+    assert.deepEqual(customized[0].triggers, [])
+    const caster = fixture({
+      spellAttack: 100, skillBonusPoints: 50,
+      effects: { ...stats.effects, healingBonusPoints: 100 },
+      traits: [id], traitLevels: { [id]: 11 },
+    }, converted)
+    const battle = CombatEncounterState.createSymmetric('shengji', 1n,
+      [fixture(), fixture()], [caster, fixture(), fixture()])
+    const unit = battle.sideB[0]
+    battle.sideB[2].hitpoints = 0
+    unit.setBuff(buff('buff.test-legacy', BuffEffectChannel.AttackPower, 1000))
+    decideInitialActions(battle)
+    const casts = advanceCombatTo(battle, 1).events.filter(e => e.abilityId === heal.id)
+    assert.deepEqual(casts.map(e => e.targetId).sort(), ['sideA:0', 'sideA:1'])
+    for (const e of casts) {
+      const recipients = targetType === 'allAllies' ? 2 : 1
+      close(e.damage, mitigated(220 * recipients * 1.5))
+      assert.equal(e.healing, 0)
+    }
+    const noEnemies = CombatEncounterState.create('shengji-empty', 1n,
+      { ...caster, skills: customized }, [fixture()])
+    noEnemies.enemies[0].hitpoints = 0
+    decideNextAction(noEnemies, noEnemies.player, noEnemies.playerAllies, noEnemies.enemies, null)
+    assert.equal(noEnemies.player.pendingSkillIndex, -1)
+  }
+})
+
+test('引导快慢用原始 CD 资格、覆盖续跳；导管之王用完整原始时长且先于固定伤害', () => {
+  const channel = {
+    id: 'ability.test-channel', category: 'spell', targetType: 'targetEnemy',
+    damageRatio: 1, castMilliseconds: 500, cooldownMilliseconds: 48_000,
+    channel: { ticks: 10, buffId: 'buff.test-channel' },
+  }
+  for (const [trait, actionMultiplier, cooldownMultiplier, fillMultiplier] of [
+    [TraitIds.Wobudaole, 100 / 850, 1 / 2, 1],
+    [TraitIds.Bietingzhiyindao, 4, 1 / 6, 4],
+  ]) {
+    const king = TraitIds.Daoguanzhiwang
+    const player = fixture({
+      traits: [trait, king], traitLevels: { [trait]: 11, [king]: 11 },
+      cooldownReductionPoints: 200, attackIntervalSeconds: 3, spellAttack: 100, fixedDamageBonus: 7,
+    }, [slot(channel)])
+    const battle = CombatEncounterState.create('guide', 1n, player, [fixture()])
+    decideInitialActions(battle)
+    const tickSeconds = 0.5 * actionMultiplier
+    close(battle.player.nextAttackAtSeconds, tickSeconds)
+    close(battle.player.skillCooldownUntil[0], tickSeconds * 10 + 48 * cooldownMultiplier)
+    const ticks = advanceCombatTo(battle, tickSeconds * 10 + 1e-9).events.filter(e => e.abilityId === channel.id)
+    assert.equal(ticks.length, 10)
+    for (const [i, event] of ticks.entries()) {
+      close(event.atSeconds, tickSeconds * (i + 1))
+      close(event.damage, mitigated(100) * 1.75 + 7)
+    }
+    close(battle.player.nextAttackAtSeconds - ticks[9].atSeconds, 3 * fillMultiplier)
+    const filler = { ...channel, id: 'ability.test-fill', channel: null, cooldownMilliseconds: 0 }
+    const fill = CombatEncounterState.create('guide-fill', 1n, { ...player, skills: [slot(filler)] }, [fixture()])
+    decideInitialActions(fill)
+    close(fill.player.nextAttackAtSeconds, 0.5 * fillMultiplier)
+  }
+})
+
+test('预演的行动条按每一跳排定的时长计，速度状态到期只改变下一跳', () => {
+  const channel = {
+    id: 'ability.test-tempo-display', category: 'spell', targetType: 'targetEnemy', damageRatio: 1,
+    castMilliseconds: 500, cooldownMilliseconds: 48_000, channel: { ticks: 3, buffId: 'buff.test-tempo-channel' },
+  }
+  const player = fixture({ traits: [TraitIds.Bietingzhiyindao] }, [slot(channel)])
+  const battle = CombatEncounterState.createSymmetric('guide-display', 1n, [player], [fixture()])
+  const unit = battle.sideA[0]
+  const haste = 'buff.test-tempo-haste'
+  unit.setBuff({ ...buff(haste, BuffEffectChannel.ActionSpeedPoints, 200), expiresAtSeconds: 0.2 })
+  decideInitialActions(battle)
+  close(pendingActionDurationOf(unit), 0.5)
+  advanceCombatTo(battle, 0.25)
+  assert.equal(unit.buffStacks(haste), 0)
+  close(unit.nextAttackAtSeconds, 0.5)
+  close(pendingActionDurationOf(unit), 0.5)
+  advanceCombatTo(battle, 0.5)
+  close(unit.nextAttackAtSeconds, 2)
+  close(pendingActionDurationOf(unit), 1.5)
+})
+
+test('双极取完成面板、成对携带和同刻过期，且阳的独立物攻不串到术法', () => {
+  const yin = catalog.abilities.get('ability.shuangji-yin')
+  const yang = catalog.abilities.get('ability.shuangji-yang')
+  const strike = (id, category) => ({
+    id, category, targetType: 'targetEnemy', damageRatio: 1, castMilliseconds: 1000, cooldownMilliseconds: 60_000,
+  })
+  const physical = strike('ability.test-physical', 'physical')
+  const spell = strike('ability.test-spell', 'spell')
+  for (const [ability, other, gain, lock, expected] of [
+    [yin, yang, BuffIds.ShuangjiYin, BuffIds.ShuangjiYinSuppression, 330],
+    [yang, yin, BuffIds.ShuangjiYang, BuffIds.ShuangjiYangSuppression, 300],
+  ]) {
+    const player = fixture({}, [slot(ability), slot(other), slot(physical), slot(spell)])
+    const battle = CombatEncounterState.create('shuangji', 1n, player, [fixture()])
+    decideInitialActions(battle)
+    const unit = battle.player
+    unit.setBuff(buff('buff.test-legacy', BuffEffectChannel.AttackPower, 100))
+    const result = advanceCombatTo(battle, 3)
+    assert.equal(unit.buffStacks(gain), expected)
+    assert.equal(unit.buffStacks(lock), 1)
+    assert.ok(!result.events.some(e => e.abilityId === other.id))
+    const gainPhysical = ability === yang ? 1101 + expected : 1101 / 1000.99
+    const effectiveSpell = ability === yin ? 2003 + expected : 2003 / 1000.99
+    close(result.events.find(e => e.abilityId === physical.id).damage, mitigated(gainPhysical))
+    close(result.events.find(e => e.abilityId === spell.id).damage, mitigated(effectiveSpell))
+    const carry = combatBuffsFromCombatant(unit, battle.elapsedSeconds)
+    assert.deepEqual(carry.map(e => e.remainingSeconds), [58, 58])
+    const next = CombatEncounterState.create('shuangji-next', 1n, player, [fixture()])
+    applyCombatBuffsToCombatant(carry, next.player, next.elapsedSeconds)
+    decideInitialActions(next)
+    assert.equal(next.player.pendingSkillIndex, 2)
+    advanceCombatTo(next, 58)
+    assert.equal(next.player.buffStacks(lock), 0)
+    assert.equal(next.player.buffStacks(gain), 0)
+  }
+  const empty = CombatEncounterState.create('shuangji-zero', 1n, fixture({ attackPower: 0 }, [slot(yin), slot(yang)]), [fixture()])
+  decideInitialActions(empty)
+  advanceCombatTo(empty, 1)
+  assert.equal(empty.player.buffStacks(BuffIds.ShuangjiYin), 0)
+  assert.equal(empty.player.buffStacks(BuffIds.ShuangjiYinSuppression), 1)
+  assert.equal(empty.player.pendingSkillIndex, -1)
+})
+
+test('双极锁剩余秒数只由原行动携带，寻敌不走战斗时钟', () => {
+  const unix = 1_700_000_000
+  const at = ticksFromUnixSeconds(unix)
+  const nodeId = 'node.yunxi-village'
+  const encounter = catalog.encounters.get(catalog.worldNodes.get(nodeId).encounterIds[0])
+  const player = createSimPlayerRuntime(restoreToState(createDefaultProfile(catalog),
+    0, nodeId, { nodeId, effects: {}, buildings: [], usages: [] }, catalog, unix))
+  const action = { id: 'a', actionId: 'combat.hunt-qi-beast', difficulty: 0, remainingRepeats: -1,
+    completedRepeats: 0, status: ActionQueueStatus.Running, progressSeconds: 0, participation: null }
+  const enter = plan => {
+    const search = plan.expedition ?? createCombatSearchState(player, encounter, CombatExpeditionPhase.InitialSearch, catalog, 0, 1n)
+    return prepareCombatEntry(player, plan, encounter, search, catalog, null, at, new SimEventTail()).battle
+  }
+  player.actions.push(action)
+  const battle = enter(action)
+  const gain = BuffIds.ShuangjiYang, lock = BuffIds.ShuangjiYangSuppression
+  battle.player.setBuff({ ...buff(gain, BuffEffectChannel.ConvertedAttackPower, 100),
+    expiresAtSeconds: 1, resetOnWave: false })
+  battle.player.setBuff({ ...buff(lock, BuffEffectChannel.SpellAttackPostRatio, -999.99),
+    expiresAtSeconds: 1, resetOnWave: false })
+  for (const enemy of battle.enemies) enemy.hitpoints = 0
+  const won = { fromSeconds: 0, outcome: 1, events: [], playerDeathTimestamps: [] }
+  completeCombatAdvanceCore(player, action, encounter, catalog, battle, won, at, addSecondsExactTicks(at, 1),
+    { remainingSeconds: 1, completedActions: 0, completedRepeats: 0 }, new Map(), new SimEventTail())
+  assert.deepEqual(player.state.combatBuffCarry, [])
+  advanceIdleSkillResources(player, 5)
+  assert.deepEqual(action.expedition.soloConversionCarry.map(b => b.remainingSeconds), [1, 1])
+  const other = enter({ ...action, id: 'b', expedition: null })
+  assert.equal(other.player.buffStacks(lock), 0)
+  const same = enter(action)
+  assert.equal(same.player.buffStacks(lock), 1)
+  advanceCombatTo(same, 1)
+  assert.equal(same.player.buffStacks(lock), 0)
+})
+
+test('擎天只认敌方实损，旧怒与原双抗决定同刻附伤，主附段只给一次受击层', () => {
+  const trait = TraitIds.Qingtianzhinu
+  const p = fixture({ traits: [trait], defense: 50, magicResistance: 50 })
+  const dot = CombatEncounterState.createAllied('qingtian-dot', 2n, [p, fixture()], 0, [fixture()])
+  dot.player.shield = 1000
+  applyCombatDamage(dot, dot.playerAllies[1], dot.player, 10)
+  applyCombatDamage(dot, dot.enemies[0], dot.player, 0)
+  assert.equal(dot.player.buffStacks(BuffIds.Qingtian), 0)
+  for (let i = 0; i < 49; i++) applyCombatDamage(dot, dot.enemies[0], dot.player, 1)
+  dot.player.setBuff(buff('buff.test-burn', BuffEffectChannel.FireSpellDamagePerSecond, 100, dot.enemies[0].id))
+  advanceCombatTo(dot, 1)
+  assert.equal(dot.player.buffStacks(BuffIds.Qingtian), 50)
+  assert.equal(dot.player.buffStacks(BuffIds.QingtianRage), 1)
+  applyCombatDamage(dot, dot.enemies[0], dot.player, 10_000_000)
+  assert.equal(dot.player.buffStacks(BuffIds.Qingtian), 0)
+  assert.equal(dot.player.buffStacks(BuffIds.QingtianRage), 0)
+
+  for (const seed of [2n, 3n]) {
+    const same = CombatEncounterState.createSymmetric('qingtian-beat', seed,
+      [fixture({ ...p.stats, attackIntervalSeconds: 1, basicAttackBonusPoints: 100 })],
+      [fixture({
+        traits: [trait, TraitIds.Xuyi], attackIntervalSeconds: 1, defense: 100,
+        equipmentPassives: EquipmentPassives.Jianjue,
+        physicalDamageReductionPoints: 100, damageAbsorptionPoints: 100,
+        fixedPhysicalDamageReduction: 0.1, fixedDamageReduction: 0.1,
+      })])
+    const [attacker, target] = [same.sideA[0], same.sideB[0]]
+    addQingtianStacks(attacker, 50)
+    addQingtianStacks(target, 49)
+    target.shield = 10_000
+    const hits = advanceCombatTo(same, 1).events.filter(e => e.abilityId === trait)
+    assert.equal(hits.length, 1)
+    assert.equal(hits[0].attackerId, attacker.id)
+    close(hits[0].damage, mitigated(15, 149) / 4 - 0.2)
+    assert.equal(attacker.buffStacks(BuffIds.QingtianRage), 2)
+    assert.equal(target.buffStacks(BuffIds.QingtianRage), 1, '波初未开启的怒不能被同拍普攻递增')
+    assert.equal(target.buffStacks(BuffIds.Jianjue), 1)
+    assert.equal(target.buffStacks(BuffIds.Xuyi), 0, '只损护盾不攒蓄意')
+  }
+  const miss = CombatEncounterState.create('qingtian-miss', 1n,
+    fixture({ ...p.stats, attackIntervalSeconds: 1 }), [fixture({ evasion: 1e20 })])
+  addQingtianStacks(miss.player, 50)
+  const misses = advanceCombatTo(miss, 9).events
+  assert.ok(misses.every(e => !e.hit && e.abilityId === null))
+  assert.equal(misses.length, 9)
+  assert.equal(miss.player.buffStacks(BuffIds.QingtianRage), 10)
+})
+
+test('真正的战斗按无参战会话的冻结档恢复妖兽四倍气血；副本只增加逐怪修为', () => {
+  const trait = TraitIds.Zhenzhengdezhandou
+  const plain = createDefaultProfile(catalog)
+  const equipped = { ...plain, traitIds: [trait], unlockedTraits: [{ id: trait, level: 11, exp: 0 }] }
+  const nodeId = 'node.yunxi-village'
+  const node = { nodeId, buildings: [], effects: { monsterWeakenRatio: 0.5 }, usages: [] }
+  const encounter = catalog.encounters.get(catalog.worldNodes.get(nodeId).encounterIds[0])
+  const def = [...catalog.actions.values()].find(a => a.executionKind !== 'dungeon' &&
+    (!a.allowedNodeIds || a.allowedNodeIds.has(nodeId)) && !a.excludedNodeIds?.has(nodeId))
+  const unix = 1_700_000_000
+  const ticks = ticksFromUnixSeconds(unix)
+  const entry = (profile, party = false) => {
+    const player = createSimPlayerRuntime(restoreToState(profile, 0, nodeId, node, catalog, unix))
+    const spec = party
+      ? createActionParticipationSpec('true-fight-party', encounter.id, nodeId, 12n, unix,
+        [buildActionParticipantSnapshot(player.state, catalog)], def.id, 0.5, 2)
+      : null
+    const search = createCombatSearchState(player, encounter, CombatExpeditionPhase.InitialSearch, catalog, 0, 12n, 1, spec)
+    const action = { id: 'test', actionId: def.id, difficulty: 2, remainingRepeats: -1, completedRepeats: 0,
+      status: ActionQueueStatus.Running, progressSeconds: 0, participation: spec ? { spec } : null, expedition: search }
+    const { battle } = prepareCombatEntry(player, action, encounter, search, catalog, null, ticks, new SimEventTail())
+    return { battle, player, action }
+  }
+  const baseline = entry(plain).battle.enemies[0]
+  const challenge = entry(equipped)
+  const entered = challenge.battle.enemies[0]
+  assert.equal(entered.hitpoints, baseline.hitpoints * 4)
+  assert.equal(entered.stats.attackPower, baseline.stats.attackPower)
+  assert.equal(entry(equipped, true).battle.enemies[0].hitpoints, baseline.hitpoints, '一人组队会话也不生效')
+  challenge.player.state.traitIds = []
+  challenge.action.expedition.enemies[0].state.hitpoints = entered.hitpoints * 0.75
+  const restored = restoreCombatBattle(challenge.player, challenge.action, encounter, catalog).enemies[0]
+  assert.equal(restored.stats.maxHitpoints, baseline.hitpoints * 4)
+  assert.equal(restored.hitpoints, baseline.hitpoints * 3)
+
+  const dungeon = catalog.dungeons.get('dungeon.qingyun-secret-gorge')
+  const dungeonNode = { ...node, nodeId: dungeon.nodeId, effects: {} }
+  const request = {
+    formatVersion: 1, nodeId: dungeon.nodeId, dungeonId: dungeon.id, repeatCount: 1, difficulty: 0,
+    durationSeconds: 3600, seed: '20261126',
+    environment: { formatVersion: 1, gameDataFingerprint: catalog.fingerprint, capturedAtUnixSeconds: unix, nodes: [dungeonNode] },
+  }
+  const strong = {
+    realmLevel: 25, hitpoints: 50_000, maxHitpoints: 50_000, manapoints: 10_000, maxManapoints: 10_000,
+    equipment: ['pogang-sword', 'xuanjia-guard', 'chijin-helmet', 'liegang-armor', 'tafeng-pants', 'shouya-pendant']
+      .map(id => ({ itemId: `equipment.${id}`, enhancementLevel: 15 })),
+    abilitySlots: [{ abilityId: null, level: 1 }, { abilityId: 'ability.pojun', level: 30 }],
+    coreAttributes: Object.fromEntries(Object.keys(plain.coreAttributes).map(k => [k, catalog.realmProgression.rootExpToNextFor(381) + 1e12])),
+  }
+  const normalRun = runSimulation({ ...request, members: [{ ...plain, ...strong }] }, catalog)
+  const hardRun = runSimulation({ ...request, members: [{ ...equipped, ...strong }] }, catalog)
+  assert.equal(normalRun.dungeonSummary.clearedRuns, 1)
+  assert.equal(hardRun.dungeonSummary.clearedRuns, 1)
+  const [normal, hard] = [normalRun.members[0], hardRun.members[0]]
+  assert.equal(hard.combatExperience, normal.combatExperience)
+  assert.deepEqual(hard.rootExp, normal.rootExp)
+  assert.deepEqual(hard.items, normal.items)
+  const clearExp = resolveDungeonClearRewards(catalog, dungeon, 0, strong.realmLevel).experience * dungeonTotalRewardMultiplier(0)
+  close(hard.lifetimeExperience - normal.lifetimeExperience, 1.5 * (normal.combatExperience - clearExp))
+})

@@ -1060,3 +1060,9 @@
   - 将 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 中的 `schema_version = 58` 推进至 `59`；
   - 写入 `platform.schema_version = 85`。
 - 【离线脚本 / 人工步骤】：无。
+
+## v85 -> v86
+
+- **变更**：战斗流派与双极转换（TASK-20261208-02）。既有战斗 Buff 效果数组追加 `convertedAttackPower`、`spellAttackPostRatio` 两个通道；战中通过原有 Buff 条目保存，单人波间通过 `actionQueue` 内远征的可缺省字段 `soloConversionCarry` 保存剩余战斗秒数，避免切换队首时串到其他行动。`CombatantSnapshot` 追加可缺省的 `pendingActionDurationSeconds`（缺省 0，未记录），保留普攻、普通吟唱和每跳引导排定时的总时长，恢复后不按后来变化的速度重算。斗法回放 `DuelScriptEvent` 增加可缺省的 `actionDurationSeconds`，动作事件携带排定时长，衍生事件记 0（不挂读条），旧事件缺省。真正的战斗复用入波特质快照，不追加资格字段；无数据库 DDL。
+- **存量**：旧载荷不会引用新通道，解码语义不变；无须重写存档内容、校验和、资源或战报。玩家分段版本 `59 -> 60`，快照最低读者仍为 `56`。
+- **处理**：停写后运行 `migrations/0086_v85_to_v86.sql`，事务内同步推进玩家头、分段与 flush queue 的三处标签至 `60`，再登记数据库版本 `86`。可在目标版本幂等重试，不改写存量载荷。

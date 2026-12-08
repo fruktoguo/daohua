@@ -159,6 +159,8 @@ export const BuffEffectChannel = {
   TalismanFormationDamageReductionPoints: 29,
   SkillBonusPoints: 30,
   SpellAttackPower: 31,
+  ConvertedAttackPower: 32,
+  SpellAttackPostRatio: 33,
 } as const
 export type BuffEffectChannel = (typeof BuffEffectChannel)[keyof typeof BuffEffectChannel]
 
@@ -211,6 +213,8 @@ export const BUFF_CHANNELS: readonly BuffEffectChannelInfo[] = [
   { channel: BuffEffectChannel.TalismanFormationDamageReductionPoints, configKey: 'talismanFormationDamageReductionPoints', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.SkillBonusPoints, configKey: 'skillBonusPoints', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.SpellAttackPower, configKey: 'spellAttackPower', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.ConvertedAttackPower, configKey: 'convertedAttackPower', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.SpellAttackPostRatio, configKey: 'spellAttackPostRatio', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
 ]
 
 export const BUFF_CHANNEL_BY_KEY = new Map<string, BuffEffectChannelInfo>(
@@ -661,6 +665,12 @@ export const TraitIds = {
   Cangfeng: 'trait.cangfeng',
   Xueqihuadun: 'trait.xueqihuadun',
   Shanshenbu: 'trait.shanshenbu',
+  Shengjizhanfang: 'trait.shengjizhanfang',
+  Wobudaole: 'trait.wobudaole',
+  Bietingzhiyindao: 'trait.bietingzhiyindao',
+  Daoguanzhiwang: 'trait.daoguanzhiwang',
+  Zhenzhengdezhandou: 'trait.zhenzhengdezhandou',
+  Qingtianzhinu: 'trait.qingtianzhinu',
 } as const
 
 /** 普通属性后段百分比修饰软着陆（正乘 1+r，负除 1/(1-r)）。 */
@@ -751,7 +761,22 @@ export const BuffIds = {
   Jianjue: 'buff.jianjue',
   CantianJueyi: 'buff.cantian-jueyi',
   Tianshu: 'buff.tianshu',
+  ShuangjiYin: 'buff.shuangji-yin',
+  ShuangjiYinSuppression: 'buff.shuangji-yin-suppression',
+  ShuangjiYang: 'buff.shuangji-yang',
+  ShuangjiYangSuppression: 'buff.shuangji-yang-suppression',
+  Qingtian: 'buff.qingtian',
+  QingtianRage: 'buff.qingtian-zhinu',
 } as const
+
+export function isAttackConversionBuff(buffId: string): boolean {
+  return buffId === BuffIds.ShuangjiYin || buffId === BuffIds.ShuangjiYinSuppression ||
+    buffId === BuffIds.ShuangjiYang || buffId === BuffIds.ShuangjiYangSuppression
+}
+
+export function isQingtianBuff(buffId: string): boolean {
+  return buffId === BuffIds.Qingtian || buffId === BuffIds.QingtianRage
+}
 
 // ---------- 追忆副本核心装备机制被动规则（严格对应 Domain.Combat.CombatEquipmentRules） ----------
 
@@ -881,6 +906,12 @@ const TRAIT_LIST: TraitDefinition[] = [
   { id: TraitIds.Cangfeng, name: '藏锋', quality: 4, cost: 8, points: { skillBonusPoints: 10 } },
   { id: TraitIds.Xueqihuadun, name: '血气化盾', quality: 6, cost: 20 },
   { id: TraitIds.Shanshenbu, name: '闪身步', quality: 5, cost: 15 },
+  { id: TraitIds.Shengjizhanfang, name: '生机绽放', quality: 6, cost: 20 },
+  { id: TraitIds.Wobudaole, name: '我不导了', quality: 5, cost: 15 },
+  { id: TraitIds.Bietingzhiyindao, name: '别停止引导', quality: 5, cost: 15 },
+  { id: TraitIds.Daoguanzhiwang, name: '导管之王', quality: 5, cost: 15 },
+  { id: TraitIds.Zhenzhengdezhandou, name: '真正的战斗', quality: 5, cost: 10 },
+  { id: TraitIds.Qingtianzhinu, name: '擎天之怒', quality: 6, cost: 25 },
   // 技艺特质（非战斗向，对战斗面板零贡献，与 CombatTraitRules 保持全量同构）
   { id: 'trait.xunhuo', name: '循火', quality: 1, cost: 2 },
   { id: 'trait.tingchui', name: '听锤', quality: 1, cost: 2 },
@@ -904,27 +935,23 @@ export const ALL_TRAITS = new Map<string, TraitDefinition>(TRAIT_LIST.map((t) =>
 
 export const PIPELINE_TRAIT_ID = 'trait.liushuixian'
 export const SLOW_CRAFT_TRAIT_ID = 'trait.manggongchuxihuo'
+const EXCLUSIVE_TRAIT_PAIRS: readonly [string, string][] = [
+  [PIPELINE_TRAIT_ID, SLOW_CRAFT_TRAIT_ID],
+  [TraitIds.Wobudaole, TraitIds.Bietingzhiyindao],
+]
 
 export function areMutuallyExclusiveTraits(firstId: string, secondId: string): boolean {
-  return (
-    (firstId === PIPELINE_TRAIT_ID && secondId === SLOW_CRAFT_TRAIT_ID) ||
-    (firstId === SLOW_CRAFT_TRAIT_ID && secondId === PIPELINE_TRAIT_ID)
+  return EXCLUSIVE_TRAIT_PAIRS.some(([left, right]) =>
+    (firstId === left && secondId === right) || (firstId === right && secondId === left),
   )
 }
 
 export function findMutuallyExclusiveTraitPair(
   traitIds: readonly string[] | null | undefined,
 ): [string, string] | null {
-  if (!traitIds) return null
-  let hasPipeline = false
-  let hasSlowCraft = false
-  for (let i = 0; i < traitIds.length; i++) {
-    const id = traitIds[i]
-    if (id === PIPELINE_TRAIT_ID) hasPipeline = true
-    else if (id === SLOW_CRAFT_TRAIT_ID) hasSlowCraft = true
-    if (hasPipeline && hasSlowCraft) return [PIPELINE_TRAIT_ID, SLOW_CRAFT_TRAIT_ID]
-  }
-  return null
+  return EXCLUSIVE_TRAIT_PAIRS.find(
+    ([left, right]) => containsTrait(traitIds, left) && containsTrait(traitIds, right),
+  ) ?? null
 }
 
 export function containsTrait(traits: readonly string[] | null | undefined, traitId: string): boolean {
@@ -938,6 +965,31 @@ export function containsTrait(traits: readonly string[] | null | undefined, trai
 export function traitLevelScale(traitLevels: Record<string, number> | null | undefined, traitId: string): number {
   const lv = traitLevels ? (traitLevels[traitId] ?? 1) : 1
   return 1.0 + 0.05 * (Math.max(1, lv) - 1)
+}
+
+/** 排程与动作进度投影共用；快引导只认配表基础冷却。 */
+export function resolveBattleActionSpeed(
+  points: number,
+  traits: readonly string[] | null | undefined,
+  levels: Record<string, number> | null | undefined,
+  baseCooldownMilliseconds: number,
+): number {
+  if (baseCooldownMilliseconds > 0 && containsTrait(traits, TraitIds.Wobudaole)) {
+    return points + 500 * traitLevelScale(levels, TraitIds.Wobudaole)
+  }
+  return containsTrait(traits, TraitIds.Bietingzhiyindao)
+    ? points - 200 * traitLevelScale(levels, TraitIds.Bietingzhiyindao)
+    : points
+}
+
+/** 无参战会话的单人妖兽波次：同一冻结资格决定生命倍率和击杀修为点数。 */
+export function trueFightBonusPoints(
+  solo: boolean,
+  snapshot: Pick<CombatantStats, 'traits' | 'traitLevels'> | null,
+): number {
+  return solo && snapshot && containsTrait(snapshot.traits, TraitIds.Zhenzhengdezhandou)
+    ? 100 * traitLevelScale(snapshot.traitLevels, TraitIds.Zhenzhengdezhandou)
+    : 0
 }
 
 export function accumulateTraitModifiers(

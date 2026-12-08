@@ -2,6 +2,7 @@
 
 import { SHIELD_STATUS_ID } from '../../triggerStates.ts'
 import { CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR, canObserveCasting } from '../../triggerCasting.ts'
+import { convertsDirectHealing } from './buffSpecs.ts'
 import type { SkillSlotDefinition } from './catalog.ts'
 import type { CombatantState } from './combatModels.ts'
 import { CombatMonsterRank } from './rules.ts'
@@ -401,6 +402,10 @@ export function inferDefaultTriggers(ability: AbilityJson): TriggerConditionJson
       },
     ]
   }
+  return attackDefaultTriggers()
+}
+
+function attackDefaultTriggers(): TriggerConditionJson[] {
   return [
     {
       dependency: 'target-enemy',
@@ -411,7 +416,11 @@ export function inferDefaultTriggers(ability: AbilityJson): TriggerConditionJson
   ]
 }
 
-export function defaultAbilityTriggers(ability: AbilityJson): TriggerConditionJson[] {
+export function defaultAbilityTriggers(
+  ability: AbilityJson,
+  traits?: readonly string[] | null,
+): TriggerConditionJson[] {
+  if (convertsDirectHealing(ability, traits)) return attackDefaultTriggers()
   if (Array.isArray(ability.defaultTriggers)) {
     return ability.defaultTriggers
   }
@@ -422,6 +431,7 @@ export function buildSkillSlotsFromAbilitySlots(
   slots: readonly { abilityId: string | null; level: number }[],
   abilities: ReadonlyMap<string, AbilityJson>,
   abilityTriggers?: ReadonlyMap<string, TriggerConditionJson[]> | Record<string, TriggerConditionJson[]> | null,
+  traits?: readonly string[] | null,
 ): SkillSlotDefinition[] {
   const skills: SkillSlotDefinition[] = []
   for (let i = 0; i < slots.length; i++) {
@@ -439,7 +449,7 @@ export function buildSkillSlotsFromAbilitySlots(
       ability,
       abilityId: slot.abilityId,
       level: slot.level,
-      triggers: triggers ?? defaultAbilityTriggers(ability),
+      triggers: triggers ?? defaultAbilityTriggers(ability, traits),
     })
   }
   return skills

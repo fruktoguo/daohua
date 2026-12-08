@@ -94,6 +94,7 @@ import {
   type SimEvent,
 } from './simulationState.ts'
 import { buildSkillSlotsFromAbilitySlots, evaluateTriggers, resolveConsumableTriggers } from './triggerEvaluator.ts'
+import { isAttackConversionBuff, resolveBattleActionSpeed } from './rules.ts'
 import {
   BattleFact,
   EMPTY_WAKE_MASK,
@@ -319,6 +320,7 @@ export function buildActionParticipantSnapshot(
     state.abilitySlots,
     catalog.abilities,
     state.abilityTriggers,
+    combatantStats.traits,
   )
   const internalArt = captureInternalArt(state.abilitySlots, state.abilityExperiences, catalog)
   const consumableTriggers: Record<string, typeof state.consumableTriggers[string]> = {}
@@ -347,7 +349,7 @@ export function buildActionParticipantSnapshot(
       castRemainingSeconds: state.combatSkills.castRemainingSeconds,
       castCount: state.combatSkills.castCount,
     },
-    combatBuffs: state.combatBuffCarry.map((b) => ({ ...b })),
+    combatBuffs: state.combatBuffCarry.filter(b => !isAttackConversionBuff(b.buffId)).map(b => ({ ...b })),
     respawnPolicy: state.respawnPolicy as CombatRespawnPolicy,
     respawnTargetPlayerId: state.respawnTargetPlayerId,
     regenCarrySeconds: state.regenCarrySeconds,
@@ -2032,13 +2034,13 @@ function projectExpedition(
     leaderSkillSlot && typeof leaderSkillSlot.ability.id === 'string'
       ? leaderSkillSlot.ability.id
       : null
-  const leaderActionSpeed = percentMultiplier(
-    canonicalSpec.stats.actionSpeedPoints +
-      sumBuffEffect(previousSelf.buffs, BuffEffectChannel.ActionSpeedPoints),
-    PercentCurveMode.NonLinear,
-  )
-  let leaderPendingDuration = 0
-  if (inCombat) {
+  let leaderPendingDuration = inCombat ? (previousSelf.pendingActionDurationSeconds ?? 0) : 0
+  if (inCombat && leaderPendingDuration === 0) {
+    const leaderActionSpeed = percentMultiplier(resolveBattleActionSpeed(
+      canonicalSpec.stats.actionSpeedPoints +
+        sumBuffEffect(previousSelf.buffs, BuffEffectChannel.ActionSpeedPoints),
+      previousSelf.traits, previousSelf.traitLevels, leaderSkillSlot?.ability.cooldownMilliseconds ?? 0,
+    ), PercentCurveMode.NonLinear)
     if (leaderSkillSlot) {
       const rawCastMs = leaderSkillSlot.ability.castMilliseconds
       const castMs = typeof rawCastMs === 'number' && Number.isFinite(rawCastMs) && rawCastMs > 0 ? rawCastMs : 0

@@ -325,6 +325,12 @@ static void ValidateReferences(string directory)
         {
             var abilityId = Text(ability, "id");
             var discipline = Text(ability, "discipline");
+            if (Property(ability, "attackConversion").ValueKind != JsonValueKind.Undefined)
+            {
+                Require(discipline != "internal" && Text(ability, "targetType") == "self"
+                    && Text(ability, "attackConversion") is "yin" or "yang",
+                    $"{Rel(directory, file)} 技能 {abilityId} 的双极转换必须是自身施放的阴或阳。");
+            }
             var manaCostProp = Property(ability, "manaCost");
             var manaCostFactorProp = Property(ability, "manaCostFactor");
             if (string.Equals(discipline, "internal", StringComparison.Ordinal))
@@ -996,7 +1002,8 @@ static HashSet<string> AbilityBuffKeys() => new(StringComparer.Ordinal)
     "evasion", "evasionPostRatio", "parryPostRatio", "decayStacksPerSecond",
     "actionSpeedPoints", "criticalDamagePoints", "healingBonusPoints", "fireSpellDamagePerSecond",
     "attackPowerPostRatio", "criticalPostRatio", "defensePostRatio", "magicResistancePostRatio",
-    "basicAttackBonusPoints", "breakPower", "damageReflectPoints", "talismanFormationDamageReductionPoints", "skillBonusPoints", "spellAttackPower"
+    "basicAttackBonusPoints", "breakPower", "damageReflectPoints", "talismanFormationDamageReductionPoints", "skillBonusPoints", "spellAttackPower",
+    "convertedAttackPower", "spellAttackPostRatio"
 };
 
 /// <summary>消耗品战外 Buff 授权键（含 statRatios 通用比率字典与回复后段乘区）。</summary>

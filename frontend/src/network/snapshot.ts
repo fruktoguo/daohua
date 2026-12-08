@@ -317,6 +317,8 @@ function mapExpeditionDuel(value: unknown, actionId: string): ExpeditionDuel | n
       const label = `行动 ${actionId} 的 duel.events[${index}]`
       return {
         atSeconds: finiteNumber(duelEvent.atSeconds, `${label}.atSeconds`),
+        actionDurationSeconds: duelEvent.actionDurationSeconds == null ? null
+          : finiteNumber(duelEvent.actionDurationSeconds, `${label}.actionDurationSeconds`),
         attackerIsInitiator: booleanValue(duelEvent.attackerIsInitiator),
         targetIsInitiator: booleanValue(duelEvent.targetIsInitiator),
         attackerUnitIndex: duelEvent.attackerUnitIndex === undefined || duelEvent.attackerUnitIndex === null
@@ -506,6 +508,9 @@ function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
   finiteValue(row.seed, `行动 ${actionId} 的 seed`)
   const battleElapsedSeconds = finiteNumber(row.battleElapsedSeconds, `行动 ${actionId} 的 battleElapsedSeconds`)
   const playerNextAttackAtSeconds = finiteNumber(row.playerNextAttackAtSeconds, `行动 ${actionId} 的 playerNextAttackAtSeconds`)
+  const playerPendingActionDurationSeconds = row.playerPendingActionDurationSeconds == null
+    ? null
+    : finiteNumber(row.playerPendingActionDurationSeconds, `行动 ${actionId} 的 playerPendingActionDurationSeconds`)
   const playerPendingActionKind = mapPendingActionKind(row.playerPendingActionKind, `行动 ${actionId} 的 playerPendingActionKind`)
   finiteNumber(row.playerAttackCount, `行动 ${actionId} 的 playerAttackCount`)
   const playerThreat = finiteNumber(row.playerThreat, `行动 ${actionId} 的 playerThreat`)
@@ -619,6 +624,7 @@ function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
     playerShield,
     battleElapsedSeconds,
     playerNextAttackAtSeconds,
+    playerPendingActionDurationSeconds,
     playerPendingActionKind,
     enemyHitpoints: primary?.hitpoints ?? 0,
     enemyManapoints: primary?.manapoints ?? 0,

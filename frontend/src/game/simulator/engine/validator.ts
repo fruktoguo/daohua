@@ -1,7 +1,7 @@
 import type { GameDataCatalog } from './catalog.ts';
 import { CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR } from '../../triggerCasting.ts';
 import { EMPTY_GUID, tryParseGuid } from './math.ts';
-import { abilityChannel } from './buffSpecs.ts';
+import { abilityAttackConversion, abilityChannel } from './buffSpecs.ts';
 import {
   ALL_TRAITS,
   AutoUseBar,
@@ -241,6 +241,9 @@ export function validateAbility(ability: AbilityJson): void {
     throw new SimulatorValidationError('功法类别（discipline）必须为 internal 或 spell。');
   }
   if (discipline === 'internal') {
+    if (ability.attackConversion !== undefined) {
+      throw new SimulatorValidationError('内功不得配置双极转换。');
+    }
     if (ability.manaCost !== undefined || ability.manaCostFactor !== undefined) {
       throw new SimulatorValidationError('内功心法不得配置 manaCost 或 manaCostFactor。');
     }
@@ -335,9 +338,20 @@ export function validateAbility(ability: AbilityJson): void {
     typeof ability.consumeBuffExtraDamagePerStack === 'number'
       ? ability.consumeBuffExtraDamagePerStack
       : 0;
+  const convertsAttack = ability.attackConversion !== undefined;
+  if (convertsAttack && (
+    abilityAttackConversion(ability) === null || target !== 'self' || healing ||
+    ratio !== 0 || flat !== 0 || buffElements.length > 0 || shieldMaxHpRatio > 0 ||
+    maxHpDamageRatio > 0 || shieldDamageRatio > 0 || ranhunBase > 0 || ranhunRatio > 0 ||
+    onHitBuffElements.length > 0 || selfBuffElements.length > 0 || channelingBuffElements.length > 0 ||
+    ability.channel !== undefined
+  )) {
+    throw new SimulatorValidationError('双极转换仅支持阴或阳自身支援，不能混配其他效果。');
+  }
   const hasEffect =
     ratio + flat > 0 ||
     healing ||
+    convertsAttack ||
     (!supportive && (maxHpDamageRatio > 0 || shieldDamageRatio > 0 || ranhunBase > 0 || ranhunRatio > 0 || onHitBuffElements.length > 0)) ||
     (supportive && (threatGain > 0 || threatPoints > 0 || shieldMaxHpRatio > 0 || buffElements.length > 0));
   const invalidManaCost =

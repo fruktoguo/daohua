@@ -13,11 +13,13 @@ internal static class CombatDamageSettlement
 
     /// <summary>扣除护盾与生命并返回裁决总伤害及实际扣血；对称同刻波次期间暂存至波次缓冲区统一落账。</summary>
     internal static (double Damage, double Actual) Apply(CombatEncounterState? encounter,
-        CombatantState attacker, CombatantState target, double damage, bool accumulateXuyi = true, bool bypassShield = false)
+        CombatantState attacker, CombatantState target, double damage, bool accumulateXuyi = true, bool bypassShield = false,
+        bool rageFollowup = false, bool countQingtian = true)
     {
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
-            var deferred = wave.RecordDamage(encounter, attacker, target, damage, accumulateXuyi, bypassShield);
+            var deferred = wave.RecordDamage(encounter, attacker, target, damage, accumulateXuyi, bypassShield,
+                rageFollowup, countQingtian);
             return (deferred.Damage, deferred.Actual);
         }
         if (!target.IsAlive) return (0, 0);
@@ -42,9 +44,15 @@ internal static class CombatDamageSettlement
             if (gain > 0) CombatTraitReactions.AddXuyiStacks(encounter, target, gain);
         }
         var totalDealt = shieldAbsorbed + hpDamage;
-        if (!ReferenceEquals(attacker, target) && totalDealt > 0 && target.IsAlive)
+        if (!rageFollowup && !ReferenceEquals(attacker, target) && totalDealt > 0 && target.IsAlive)
             CombatEquipmentReactions.AddJianjueStacks(encounter, target, 1);
-        if (!target.IsAlive) encounter?.NotifyAliveCountsChanged();
+        if (countQingtian && CombatQingtianRules.CountsHit(attacker, target, shieldAbsorbed + actual))
+            CombatQingtianRules.AddGuard(encounter, target, 1);
+        if (!target.IsAlive)
+        {
+            CombatQingtianRules.ClearStacks(encounter, target);
+            encounter?.NotifyAliveCountsChanged();
+        }
         return (totalDealt, actual);
     }
 

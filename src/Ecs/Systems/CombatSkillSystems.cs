@@ -32,12 +32,14 @@ internal struct CombatSkillCast(CombatEncounterState encounter, CombatantState c
     internal required string Id;
     internal string? TargetType;
     internal bool Spell;
+    internal bool UsesConvertedAttack;
     internal double AttackBase;
     internal double LevelGrowth;
     internal double SkillBonusMult;
     internal double ThreatGain;
     internal double ThreatPoints;
     internal double HealOutput;
+    internal double? ConvertedHealPower;
     internal double MaxHpDamageRatio;
     internal double ShieldDamageRatio;
     internal bool HasDamage;

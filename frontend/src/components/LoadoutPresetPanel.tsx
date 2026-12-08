@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react'
+import { resolveAbilityDefaultTriggers } from '../game/combatAbilityRules'
 import { calculateTraitCapacity, findMutuallyExclusiveTrait } from '../game/combatConstants'
 import { meetsEquipmentRequirement } from '../game/equipmentRequirement'
 import { displayTraitDefinition } from '../game/traitCatalog'
@@ -271,7 +272,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
   const currentEffectiveConditionFor = (id: string): CombatTrigger[] => (
     id.startsWith('item.')
       ? (currentConsumableTriggers?.[id] ?? itemById.get(id)?.triggers ?? [])
-      : (currentAbilityTriggers?.[id] ?? abilityById.get(id)?.defaultTriggers ?? [])
+      : (currentAbilityTriggers?.[id] ?? resolveAbilityDefaultTriggers(abilityById.get(id), draft.traitIds))
   )
   const setCondition = (id: string, condition: CombatTrigger[] | undefined) => {
     const key = id.startsWith('item.') ? 'consumableTriggers' : 'abilityTriggers'
@@ -395,7 +396,9 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
     }
   }
 
-  const triggerDefaults = editingTrigger ? itemById.get(editingTrigger)?.triggers ?? abilityById.get(editingTrigger)?.defaultTriggers : undefined
+  const triggerDefaults = editingTrigger
+    ? (itemById.get(editingTrigger)?.triggers ?? resolveAbilityDefaultTriggers(abilityById.get(editingTrigger), draft.traitIds))
+    : undefined
   const editingCustomRules = editingTrigger ? conditionFor(editingTrigger) : undefined
   const editingIsCustom = editingCustomRules !== undefined
   const editingBaseline = editingTrigger ? currentEffectiveConditionFor(editingTrigger) : []

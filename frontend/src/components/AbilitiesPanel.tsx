@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { resolveAbilityDefaultTriggers } from '../game/combatAbilityRules'
 import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { assignAbilityToSlot, findItemInCatalog, learnedAbilityLevel, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { sendLoadoutReplace } from '../game/loadoutCommands'
@@ -507,10 +508,11 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
             && abilities.find(entry => entry.abilityId === editingTrigger.id)?.discipline !== 'internal'}
           defaultTriggers={editingTrigger.kind === 'item'
             ? (findItemInCatalog(items, editingTrigger.id)?.triggers ?? [])
-            : (abilities.find(entry => entry.abilityId === editingTrigger.id)?.defaultTriggers ?? [])}
+            : resolveAbilityDefaultTriggers(abilities.find(entry => entry.abilityId === editingTrigger.id), traitIds)}
           initialTriggers={editingTrigger.kind === 'item'
             ? (consumableTriggers?.[editingTrigger.id] ?? findItemInCatalog(items, editingTrigger.id)?.triggers ?? [])
-            : (abilityTriggers?.[editingTrigger.id] ?? abilities.find(entry => entry.abilityId === editingTrigger.id)?.defaultTriggers ?? [])}
+            : (abilityTriggers?.[editingTrigger.id]
+              ?? resolveAbilityDefaultTriggers(abilities.find(entry => entry.abilityId === editingTrigger.id), traitIds))}
           onClose={() => setEditingTrigger(null)}
           onSave={saveTriggers}
           open

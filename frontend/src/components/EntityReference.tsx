@@ -2,6 +2,7 @@ import { memo, useCallback, useMemo, type KeyboardEvent, type ReactNode } from '
 import { getBuildingBonusFormulas } from '../game/buildingCalculations'
 import { resolveBuildingIconUrl } from '../game/buildingIcons'
 import { formatRealmUnlockCondition } from '../game/codexCalculations'
+import { attackConversionPresentation } from '../game/combatAbilityRules'
 import { TRAIT_DEFINITIONS } from '../game/combatConstants'
 import { displayTraitDefinition } from '../game/traitCatalog'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
@@ -548,7 +549,7 @@ function resolveBuffCard(
     if (ability.channel?.buffId === buffId) {
       const abilityName = resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)
       const desc = describeAbility(ability, 1)
-      const castSec = ability.castSeconds ?? ((ability.castMilliseconds ?? 0) / 1000)
+      const castSec = (ability.castMilliseconds ?? 0) / 1000
       const totalChannelSec = castSec > 0 && ability.channel.ticks > 0
         ? +(castSec * ability.channel.ticks).toFixed(2)
         : undefined
@@ -575,7 +576,8 @@ function resolveBuffCard(
       ? ability.channelingAttackedBuffs
       : ability.channelingAttackedBuff ? [ability.channelingAttackedBuff] : []
     const seenBuffIds = new Set<string>()
-    const specs = [...primarySpecs, ...onHitSpecs, ...selfSpecs, ...channelingSpecs].filter((spec, index) => {
+    const conversion = attackConversionPresentation(ability.attackConversion)
+    const specs = [...primarySpecs, ...onHitSpecs, ...selfSpecs, ...channelingSpecs, ...(conversion?.buffs ?? [])].filter((spec, index) => {
       const key = spec.buffId || `__idx_${index}`
       if (seenBuffIds.has(key)) return false
       seenBuffIds.add(key)

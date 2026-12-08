@@ -276,7 +276,8 @@ internal static class CombatActionRules
             player.MarkDirty(PlayerSectionKind.Combat);
             action.Expedition = CreateSearchState(player, action, encounter, CombatExpeditionPhase.Search, gameData,
                 DeterministicSequence.NextSeed(expedition.Seed),
-                allies: respawnSpec is not null ? ResetAllyCarry(respawnSpec, expedition.SelfIndex, expedition.Allies) : null);
+                allies: respawnSpec is not null ? ResetAllyCarry(respawnSpec, expedition.SelfIndex, expedition.Allies) : null,
+                soloConversionCarry: expedition.SoloConversionCarry);
             action.ProgressSeconds = 0;
             AddCombatEvent(ref events, from, target, remainingSeconds, "combat.respawned", "复活完成，气血与灵力恢复。", definition.Id);
             return null;
@@ -407,7 +408,8 @@ internal static class CombatActionRules
         // 玩家技能与普攻共用同一条动作时间线：战后把通用槽位状态折算回跨战持久化形态。
         player.Combat.Skills = PlayerCombatSkillState.FromCombatant(battleState.Player, battleState.ElapsedSeconds);
         // 战内 Buff 同口径折算为跨波携带态：战斗时钟剩余秒数定格，resetOnWave 条目不携带。
-        player.Combat.Buffs = PlayerCombatBuffState.FromCombatant(battleState.Player, battleState.ElapsedSeconds);
+        var carriedBuffs = PlayerCombatBuffState.FromCombatant(battleState.Player, battleState.ElapsedSeconds);
+        player.Combat.Buffs = spec is null ? AttackConversionRules.WithoutConversion(carriedBuffs) : carriedBuffs;
         remainingSeconds -= consumed;
         player.Resources.Hitpoints = battleState.Player.Hitpoints;
         player.Resources.Manapoints = battleState.Player.Manapoints;
@@ -534,6 +536,7 @@ internal static class CombatActionRules
             selfIndex, spec, waveEnemies, gameData, downedEvents, ref downedCursor, double.MaxValue,
             ref waveNames, ref events);
         if (combatResult.Outcome == CombatOutcome.Running) return;
+        var soloConversionCarry = spec is null ? AttackConversionRules.ConversionCarry(carriedBuffs) : null;
         var isDungeon = TryGetDungeon(updatedBattle, gameData, out var dungeon);
         var dungeonDifficulty = isDungeon ? DungeonDifficultyRules.Clamp(spec?.Difficulty ?? action.Intent.Difficulty) : 0;
         var finishAtUnix = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds).ToUnixTimeMilliseconds() / 1000d;
@@ -575,7 +578,7 @@ internal static class CombatActionRules
             // 致死一击事件随复活相位保留：倒地跳字/受击反馈与终局结算同属一次补算步进，
             // 丢弃后客户端从 combat→respawn 的快照里永远看不到最后一击。
             action.Expedition = CreateSearchState(player, action, encounter, CombatExpeditionPhase.Search, gameData, updatedBattle.Seed,
-                waveNumber: 1, allies: spec is not null ? CarryAllies(battleState) : null) with
+                waveNumber: 1, allies: spec is not null ? CarryAllies(battleState) : null, soloConversionCarry: soloConversionCarry) with
             {
                 Phase = CombatExpeditionPhase.Respawning,
                 PhaseDurationSeconds = encounter.PlayerRespawnSeconds,
@@ -598,6 +601,7 @@ internal static class CombatActionRules
 
         var killAtUnix = finishAtUnix;
         var killSeed = updatedBattle.Seed;
+        var challengeCultivation = CombatTraitRules.ChallengeCultivationPoints(spec is null ? battleState.Player.TraitState : null);
         if (isDungeon)
         {
             var isAssist = spec is not null && spec.Members[expedition.SelfIndex].AssistMode;
@@ -610,7 +614,7 @@ internal static class CombatActionRules
                 if (!isAssist)
                 {
                     ApplyDungeonMonsterRewards(player, monster, killSeed ^ memberSeedOffset, killAtUnix, gameData,
-                        action.Id, ref deltas, spec, expedition.SelfIndex, dungeonDifficulty);
+                        action.Id, ref deltas, spec, expedition.SelfIndex, dungeonDifficulty, challengeCultivation);
                 }
                 killSeed = DeterministicSequence.NextSeed(killSeed);
                 switch (monster.Rank)
@@ -655,7 +659,7 @@ internal static class CombatActionRules
                     $"击破追忆副本第 {updatedBattle.WaveNumber}/{dungeon.TotalWaves} 波：{waveNames}。", definition.Id);
                 action.Expedition = CreateSearchState(player, action, encounter, CombatExpeditionPhase.Search,
                     gameData, DeterministicSequence.NextSeed(updatedBattle.Seed), updatedBattle.WaveNumber + 1,
-                    allies: spec is not null ? CarryAlliesToSearch(battleState) : null) with
+                    allies: spec is not null ? CarryAlliesToSearch(battleState) : null, soloConversionCarry: soloConversionCarry) with
                 {
                     DungeonId = dungeon.Id,
                     DungeonTotalWaves = dungeon.TotalWaves,
@@ -703,7 +707,7 @@ internal static class CombatActionRules
             // 开启下一把连刷（重置至第 1 波且未扣费，下把开局时实扣体力；组队由会话引擎二次裁决把数与全队体力）。
             action.Expedition = CreateSearchState(player, action, encounter, CombatExpeditionPhase.InitialSearch,
                 gameData, DeterministicSequence.NextSeed(updatedBattle.Seed), waveNumber: 1,
-                allies: spec is not null ? CarryAlliesToSearch(battleState) : null) with
+                allies: spec is not null ? CarryAlliesToSearch(battleState) : null, soloConversionCarry: soloConversionCarry) with
             {
                 DungeonId = dungeon.Id,
                 DungeonTotalWaves = dungeon.TotalWaves,
@@ -722,7 +726,7 @@ internal static class CombatActionRules
         {
             var monster = gameData.CombatMonsters[enemy.EnemyId];
             ApplyCombatRewards(player, monster, killSeed, pvpEnabled, killAtUnix, gameData, action.Id, ref deltas,
-                ref stagedItems, spec, expedition.SelfIndex, difficulty);
+                ref stagedItems, spec, expedition.SelfIndex, difficulty, challengeCultivation);
             killSeed = DeterministicSequence.NextSeed(killSeed);
             switch (monster.Rank)
             {
@@ -781,7 +785,7 @@ internal static class CombatActionRules
                     ? Math.Max(0, battleState.PlayerRespawnAtSeconds - battleState.ElapsedSeconds) : (double?)null;
                 action.Expedition = CreateSearchState(player, action, encounter, CombatExpeditionPhase.Search,
                     gameData, DeterministicSequence.NextSeed(updatedBattle.Seed), waveNumber: 1,
-                    allies: spec is not null ? CarryAlliesToSearch(battleState) : null) with
+                    allies: spec is not null ? CarryAlliesToSearch(battleState) : null, soloConversionCarry: soloConversionCarry) with
                 { RecentEvents = updatedBattle.RecentEvents, PlayerRespawnAtSeconds = remainingSelfOnRound };
                 return;
             }
@@ -792,7 +796,7 @@ internal static class CombatActionRules
             ? Math.Max(0, battleState.PlayerRespawnAtSeconds - battleState.ElapsedSeconds) : (double?)null;
         action.Expedition = CreateSearchState(player, action, encounter, CombatExpeditionPhase.Search,
             gameData, DeterministicSequence.NextSeed(updatedBattle.Seed), updatedBattle.WaveNumber + 1,
-            allies: spec is not null ? CarryAlliesToSearch(battleState) : null) with
+            allies: spec is not null ? CarryAlliesToSearch(battleState) : null, soloConversionCarry: soloConversionCarry) with
         { RecentEvents = updatedBattle.RecentEvents, PlayerRespawnAtSeconds = remainingSelfOnWave };
     }
 
@@ -883,6 +887,11 @@ internal static class CombatActionRules
     {
         var expedition = action.Expedition!;
         var waveEnemies = expedition.Enemies!;
+        var selfSnapshot = expedition.PlayerState ?? new CombatantSnapshot(
+            expedition.PlayerHitpoints, expedition.PlayerManapoints,
+            expedition.PlayerNextAttackAtSeconds, expedition.PlayerAttackCount, expedition.PlayerThreat);
+        var challenge = action.Participation?.Spec is null
+            && CombatTraitRules.ChallengeCultivationPoints(selfSnapshot.Traits) > 0;
         var isDungeon = TryGetDungeon(expedition, gameData, out var dungeon);
         // 快照恢复按恢复时点的建筑投影重解析削弱（与玩家面板「随输入漂移、越界钳制」口径一致）；追忆副本独立双轴缩放不吃封魔阵削弱。
         var weaken = isDungeon ? 0 : player.World.EffectiveNodeBuildingEffects.MonsterWeakenRatio;
@@ -898,13 +907,10 @@ internal static class CombatActionRules
             var scaledStats = isDungeon
                 ? DungeonDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty)
                 : NodeBuildingRules.WeakenMonsterStats(CombatDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty), weaken);
-            return new CombatantTemplate(scaledStats, monster.Skills, monster.Id, monster.Rank);
+            return new CombatantTemplate(CombatTraitRules.ApplySoloChallenge(scaledStats, challenge), monster.Skills, monster.Id, monster.Rank);
         }).ToArray();
         var respawnSeconds = isDungeon ? DungeonDefinition.InBattleRespawnSeconds : InBattleRespawnSeconds(encounter);
         var wipeEndsBattle = isDungeon;
-        var selfSnapshot = expedition.PlayerState ?? new CombatantSnapshot(
-            expedition.PlayerHitpoints, expedition.PlayerManapoints,
-            expedition.PlayerNextAttackAtSeconds, expedition.PlayerAttackCount, expedition.PlayerThreat);
         CombatEncounterState battleState;
         if (action.Participation?.Spec is { } spec)
         {
@@ -955,7 +961,7 @@ internal static class CombatActionRules
             // 玩家方技能槽与怪物同构：装配功法折叠为通用技能槽进入同一条动作时间线。
             var playerTemplate = new CombatantTemplate(
                 PlayerAttributeResolver.ResolveForCombat(player, gameData, selfSnapshot.Traits).ToCombatant(player.Progression.CombatExperience),
-                ResolveSoloWaveSkills(player, gameData, expedition.PlayerWaveAbilities));
+                ResolveSoloWaveSkills(player, gameData, expedition.PlayerWaveAbilities, selfSnapshot.Traits.Ids));
             battleState = CombatEncounterState.Restore(
                 encounter.Id,
                 expedition.Seed,
@@ -981,12 +987,13 @@ internal static class CombatActionRules
     }
 
     /// <summary>恢复和冷消耗品求值用同一份入波技能顺序，跳过内功、空槽和符箓。</summary>
-    internal static List<SkillSlot> ResolveSoloWaveSkills(IPlayerResourceContext player, GameDataCatalog data, CombatWaveAbility[]? frozen)
+    internal static List<SkillSlot> ResolveSoloWaveSkills(IPlayerResourceContext player, GameDataCatalog data,
+        CombatWaveAbility[]? frozen, IReadOnlyList<string> traitIds)
         => frozen is null
-            ? SkillSlot.FromAbilitySlots(player.Loadout.AbilitySlots, data.Abilities, player.Loadout.AbilityTriggers)
+            ? SkillSlot.FromAbilitySlots(player.Loadout.AbilitySlots, data.Abilities, player.Loadout.AbilityTriggers, traitIds)
             : SkillSlot.FromAbilitySlots(frozen.Select(skill => skill.Slot).ToArray(), data.Abilities,
                 frozen.Where(skill => skill.Triggers is not null)
-                    .ToDictionary(skill => skill.Slot.AbilityId!, skill => skill.Triggers!, StringComparer.Ordinal));
+                    .ToDictionary(skill => skill.Slot.AbilityId!, skill => skill.Triggers!, StringComparer.Ordinal), traitIds);
 
     /// <summary>
     /// 把行动实例账本的战斗单位统计簿挂接到遭遇战：预注册本机/盟友单位与本波怪物类型桶
@@ -1175,12 +1182,14 @@ internal static class CombatActionRules
         }
         // 节点封魔阵类削弱：仅野外遭遇生效；秘境强度严格由「副本基础配表 × 难度双轴倍率」唯一决定。
         var weaken = isDungeon ? 0 : player.World.EffectiveNodeBuildingEffects.MonsterWeakenRatio;
+        var soloStats = spec is null ? player.ResolveAttributes(gameData).ToCombatant(player.Progression.CombatExperience) : null;
+        var challenge = CombatTraitRules.ContainsTrait(soloStats?.Traits, CombatTraitRules.ZhenzhengDeZhandouTraitId);
         var enemyTemplates = wave.Select(monster =>
         {
             var scaledStats = isDungeon
                 ? DungeonDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty)
                 : NodeBuildingRules.WeakenMonsterStats(CombatDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty), weaken);
-            return new CombatantTemplate(scaledStats, monster.Skills, monster.Id, monster.Rank);
+            return new CombatantTemplate(CombatTraitRules.ApplySoloChallenge(scaledStats, challenge), monster.Skills, monster.Id, monster.Rank);
         }).ToArray();
         var respawnSeconds = isDungeon ? DungeonDefinition.InBattleRespawnSeconds : InBattleRespawnSeconds(encounter);
         var wipeEndsBattle = isDungeon;
@@ -1292,8 +1301,8 @@ internal static class CombatActionRules
             battle = CombatEncounterState.CreateAlliedRoster(
                 encounter.Id,
                 completedSearch.Seed,
-                [new CombatantTemplate(player.ResolveAttributes(gameData).ToCombatant(player.Progression.CombatExperience),
-                    SkillSlot.FromAbilitySlots(player.Loadout.AbilitySlots, gameData.Abilities, player.Loadout.AbilityTriggers))],
+                [new CombatantTemplate(soloStats!,
+                    SkillSlot.FromAbilitySlots(player.Loadout.AbilitySlots, gameData.Abilities, player.Loadout.AbilityTriggers, soloStats!.Traits))],
                 0, enemyTemplates, respawnSeconds, wipeEndsBattle);
             SeedOriginalTraits(battle);
             battle.Player.Hitpoints = Math.Clamp(player.Resources.Hitpoints, 0, player.Resources.MaxHitpoints);
@@ -1303,7 +1312,8 @@ internal static class CombatActionRules
                 => ActionExecutionRules.SumUnmergedActiveBuffStacks(battle.Player, player.Buffs.Active, buffId,
                     entryUnix + battle.ElapsedSeconds);
             player.Combat.Skills.ApplyTo(battle.Player);
-            CombatBuffTags.ImportCarry(battle, battle.Player, player.Combat.Buffs, entryOwner);
+            CombatBuffTags.ImportCarry(battle, battle.Player, AttackConversionRules.WithoutConversion(player.Combat.Buffs), entryOwner);
+            CombatBuffTags.ImportCarry(battle, battle.Player, completedSearch.SoloConversionCarry, entryOwner);
             InjectCombatOnlyActiveBuffs(player, battle, entryUnix, entryOwner);
         }
         for (var i = 0; i < wave.Count; i++) battle.Enemies[i].DefinitionId = wave[i].Id;
@@ -1373,6 +1383,7 @@ internal static class CombatActionRules
             Phase = CombatExpeditionPhase.Combat,
             PhaseElapsedSeconds = 0,
             PhaseDurationSeconds = 0,
+            SoloConversionCarry = null,
             Outcome = CombatOutcome.Running,
             DuelSeekFailed = false,
             PlayerWaveAbilities = spec is null ? PlayerLoadoutPresets.CaptureWaveAbilities(player.Loadout) : null,
@@ -1382,6 +1393,12 @@ internal static class CombatActionRules
         });
         action.ProgressSeconds = 0;
         action.Expedition = combatState;
+        // 恰好停在入波边界也要发布已排定的首招，不等待下一次战斗推进才同步吟唱与冷却。
+        if (spec is null)
+        {
+            player.Combat.Skills = PlayerCombatSkillState.FromCombatant(battle.Player, battle.ElapsedSeconds);
+            player.MarkDirty(PlayerSectionKind.Combat);
+        }
         player.RecordStats(action.Id, atUnix, new PlayerStatsDelta { Encounters = 1 });
         AddCombatEventAt(ref events, entryAt, "combat.started",
             isDungeon
@@ -1777,7 +1794,8 @@ internal static class CombatActionRules
         // 先同步归零角色气血再构建复活搜寻态，避免 Respawning 期 PlayerHitpoints 虚高。
         if (defeated) player.Resources.Hitpoints = 0;
         var search = CreateSearchState(player, action, encounter, CombatExpeditionPhase.Search,
-            gameData, DeterministicSequence.NextSeed(seed), waveNumber: 1) with { RecentEvents = recentTail };
+            gameData, DeterministicSequence.NextSeed(seed), waveNumber: 1,
+            soloConversionCarry: action.Expedition?.SoloConversionCarry) with { RecentEvents = recentTail };
         action.Expedition = defeated ? search with
         {
             Phase = CombatExpeditionPhase.Respawning,
@@ -1969,12 +1987,14 @@ internal static class CombatActionRules
         GameDataCatalog? gameData,
         long? seed = null,
         int waveNumber = 1,
-        IReadOnlyList<ExpeditionAllyState>? allies = null)
+        IReadOnlyList<ExpeditionAllyState>? allies = null,
+        PlayerCombatBuffState? soloConversionCarry = null)
     {
         if (gameData is null)
             throw new DomainException(DomainErrorCode.InvalidArgument, "战斗搜寻配表不能为空。");
         return CreateCombatSearchState(player, encounter, phase, gameData,
-            action.CompletedRepeats, seed, waveNumber, action.Participation?.Spec, allies);
+            action.CompletedRepeats, seed, waveNumber, action.Participation?.Spec, allies) with
+        { SoloConversionCarry = soloConversionCarry };
     }
 
     /// <summary>把内存中的战斗遭遇状态导出为可持久化的远征文档快照（含玩家、盟友与敌人完整快照）。</summary>
@@ -2018,9 +2038,10 @@ internal static class CombatActionRules
         Guid actionInstanceId,
         ref Dictionary<AssetKey, double>? deltas,
         ref List<DuelStagedItem>? stagedItems,
-        ActionParticipationSpec? spec = null,
-        int selfIndex = 0,
-        int difficulty = 0)
+        ActionParticipationSpec? spec,
+        int selfIndex,
+        int difficulty,
+        double challengeCultivationPoints)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.combat.reward");
         var attributes = monster.Experience > 0 || spec is null ? player.ResolveAttributes(gameData) : null;
@@ -2035,7 +2056,7 @@ internal static class CombatActionRules
                 ? monster.Experience
                 : monster.Experience / spec.Members.Count * (1 - spec.LevelMalusFor(selfIndex))) * diffExpMult;
             var rawExp = experience;
-            var cultivationBonus = attributes!.CultivationExpBonusPoints + attributes.CombatExpBonusPoints;
+            var cultivationBonus = attributes!.CultivationExpBonusPoints + attributes.CombatExpBonusPoints + challengeCultivationPoints;
             var cultivationExp = cultivationBonus != 0
                 ? Math.Max(0, experience * (1 + cultivationBonus / 100d))
                 : experience;
@@ -2159,7 +2180,8 @@ internal static class CombatActionRules
         ref Dictionary<AssetKey, double>? deltas,
         ActionParticipationSpec? spec,
         int selfIndex,
-        int difficulty)
+        int difficulty,
+        double challengeCultivationPoints)
     {
         var attributes = player.ResolveAttributes(gameData);
         var totalMult = DungeonDifficultyRules.TotalRewardMultiplier(difficulty);
@@ -2167,7 +2189,7 @@ internal static class CombatActionRules
         if (monster.Experience > 0)
         {
             var experience = monster.Experience * totalMult * (1.0 - levelMalus);
-            CreditDungeonExperience(player, attributes, experience, killAtUnixSeconds, gameData, actionInstanceId);
+            CreditDungeonExperience(player, attributes, experience, killAtUnixSeconds, gameData, actionInstanceId, challengeCultivationPoints);
         }
 
         var dropBonus = Math.Max(0, 1 + (spec is not null ? spec.Members[selfIndex].DropBonusPoints : attributes.DropBonusPoints) / 100d);
@@ -2297,10 +2319,11 @@ internal static class CombatActionRules
         double experience,
         double atUnixSeconds,
         GameDataCatalog gameData,
-        Guid actionInstanceId)
+        Guid actionInstanceId,
+        double challengeCultivationPoints = 0)
     {
         if (experience <= 0) return;
-        var cultivationBonus = attributes.CultivationExpBonusPoints + attributes.CombatExpBonusPoints;
+        var cultivationBonus = attributes.CultivationExpBonusPoints + attributes.CombatExpBonusPoints + challengeCultivationPoints;
         var cultivationExp = cultivationBonus != 0
             ? Math.Max(0, experience * (1 + cultivationBonus / 100d))
             : experience;
@@ -2803,12 +2826,13 @@ internal static class CombatActionRules
             ? DeterministicCombatEngine.AbilityText(unit.Skills[unit.PendingSkillIndex].Ability, "id")
             : null;
 
-    /// <summary>当前动作展示时长：吟唱取技能读条（含战内行动速度 Buff），普攻取攻速与行速叠加 Buff 后的结算间隔。</summary>
+    /// <summary>展示排定时冻结的动作时长；缺省快照在首次重排前沿用名义时长。</summary>
     private static double PendingActionDurationOf(CombatantState unit)
-        => unit.PendingSkillIndex >= 0 && unit.PendingSkillIndex < unit.Skills.Count
-            ? DeterministicCombatEngine.AbilityNumber(unit.Skills[unit.PendingSkillIndex].Ability, "castMilliseconds") / 1000d
-                * PercentValue.Multiplier(unit.EffectiveStats.ActionSpeedPoints, PercentCurveMode.NonLinear)
-            : unit.Stats.AttackIntervalSeconds
-                * PercentValue.Multiplier(unit.Stats.AttackSpeedPoints + unit.BuffTotal(BuffEffectChannel.AttackSpeedPoints), PercentCurveMode.NonLinear)
-                * PercentValue.Multiplier(unit.EffectiveStats.ActionSpeedPoints, PercentCurveMode.NonLinear);
+    {
+        if (unit.PendingActionDurationSeconds > 0) return unit.PendingActionDurationSeconds;
+        if (unit.PendingSkillIndex < 0 || unit.PendingSkillIndex >= unit.Skills.Count)
+            return CombatBuildTraits.BasicAttackSeconds(unit);
+        var ability = unit.Skills[unit.PendingSkillIndex].Ability;
+        return CombatBuildTraits.CastSeconds(unit, ability, DeterministicCombatEngine.AbilityNumber(ability, "cooldownMilliseconds"));
+    }
 }

@@ -17,10 +17,13 @@ import {
   TraitIds,
   UNSEEN_BUFF_DURATION_SECONDS,
   containsTrait,
+  isQingtianBuff,
   mergeBuffExpiry,
   percentMultiplier,
   postSoftRatio,
+  scaleDungeonMonsterStats,
   traitLevelScale,
+  weakenMonsterStats,
   type BuffEffect,
   type CombatantStats,
 } from './rules.ts'
@@ -93,6 +96,7 @@ export interface CombatantSnapshot {
   manapoints: number
   shield?: number
   nextAttackAtSeconds: number
+  pendingActionDurationSeconds?: number
   attackCount: number
   threat: number
   pendingSkillIndex: number
@@ -177,6 +181,8 @@ export class CombatantState {
   manapoints: number
   shield = 0
   nextAttackAtSeconds: number
+  /** 动作排定时的总时长；未开始出手规划时为 0。 */
+  pendingActionDurationSeconds = 0
   attackCount = 0
   threat: number = BASE_THREAT
   threatBonusPoints = 0
@@ -382,7 +388,8 @@ export class CombatantState {
       ...this.stats,
       attackPower: Math.max(
         0,
-        (this.stats.attackPower + totals[BuffEffectChannel.AttackPower]) *
+        (this.stats.attackPower + totals[BuffEffectChannel.AttackPower] +
+          totals[BuffEffectChannel.ConvertedAttackPower]) *
           postSoftRatio(totals[BuffEffectChannel.AttackPowerPostRatio]),
       ),
       accuracy: Math.max(0, this.stats.accuracy + totals[BuffEffectChannel.Accuracy]),
@@ -398,7 +405,8 @@ export class CombatantState {
         this.stats.basicAttackBonusPoints + totals[BuffEffectChannel.BasicAttackBonusPoints],
       skillBonusPoints:
         this.stats.skillBonusPoints + totals[BuffEffectChannel.SkillBonusPoints],
-      spellAttack: this.stats.spellAttack + totals[BuffEffectChannel.SpellAttackPower],
+      spellAttack: (this.stats.spellAttack + totals[BuffEffectChannel.SpellAttackPower]) *
+        postSoftRatio(totals[BuffEffectChannel.SpellAttackPostRatio]),
       breakPower: Math.max(0, this.stats.breakPower + totals[BuffEffectChannel.BreakPower]),
       effects: {
         ...this.stats.effects,
@@ -516,6 +524,7 @@ export class CombatantState {
 
   syncDerivedStacks(): void {
     if (this._buffs.length === 0) return
+    if (!this.isAlive) this.removeBuffsWhere((buff) => isQingtianBuff(buff.buffId))
     const missing = Math.max(0, this.stats.maxHitpoints - this.hitpoints)
     for (let i = 0; i < this._buffs.length; i++) {
       const buff = this._buffs[i]
@@ -1077,6 +1086,7 @@ export interface CombatHitContext {
   abilityId: string | null
   doubleAccuracy?: boolean
   zeroDirectDamage?: boolean
+  usesDirectHealingPower?: boolean
   postFinalDamageMultiplier?: number
   /** 友伤（攻守同阵营含自伤）：只派发攻击方侧命中反应，不累积威胁。 */
   friendlyFire?: boolean
@@ -1402,6 +1412,7 @@ export class CombatEncounterState {
       manapoints: state.manapoints,
       shield: state.shield,
       nextAttackAtSeconds: state.nextAttackAtSeconds,
+      pendingActionDurationSeconds: state.pendingActionDurationSeconds,
       attackCount: state.attackCount,
       threat: state.threat,
       pendingSkillIndex: state.pendingSkillIndex,
@@ -1447,6 +1458,7 @@ export class CombatEncounterState {
     state.manapoints = Math.max(0, Math.min(snap.manapoints, maxManapoints))
     state.shield = state.hitpoints <= 1e-12 ? 0 : Math.max(0, snap.shield ?? 0)
     state.nextAttackAtSeconds = snap.nextAttackAtSeconds
+    state.pendingActionDurationSeconds = snap.pendingActionDurationSeconds ?? 0
     state.attackCount = snap.attackCount
     state.threat = snap.threat
     state.threatBonusPoints = snap.threatBonusPoints
@@ -1479,6 +1491,7 @@ export class CombatEncounterState {
     state.respawnDeadlineSeconds = snap.respawnDeadlineSeconds ?? Number.POSITIVE_INFINITY
     state.respawnWaitingUntilSeconds = snap.respawnWaitingUntilSeconds ?? Number.POSITIVE_INFINITY
     state.replaceBuffs(snap.buffs)
+    if (!state.isAlive) state.removeBuffsWhere((buff) => isQingtianBuff(buff.buffId))
     state.restoreTraits(snap.traits, snap.traitLevels)
   }
 
@@ -1563,6 +1576,20 @@ export class CombatEncounterState {
     encounter.initializeTraitListeners()
     return encounter
   }
+}
+
+/** 入场、恢复和即时消耗品求值使用同一敌人上限，避免恢复时把强化妖兽当前气血钳低。 */
+export function scaleWaveMonsterStats(
+  baseStats: CombatantStats,
+  difficulty: number,
+  dungeon: boolean,
+  weaken: number,
+  trueFightPoints: number,
+): CombatantStats {
+  const stats = dungeon
+    ? scaleDungeonMonsterStats(baseStats, difficulty)
+    : weakenMonsterStats(scaleMonsterStats(baseStats, difficulty), weaken)
+  return trueFightPoints > 0 ? { ...stats, maxHitpoints: stats.maxHitpoints * 4 } : stats
 }
 
 export function scaleMonsterStats(baseStats: CombatantStats, difficulty: number): CombatantStats {

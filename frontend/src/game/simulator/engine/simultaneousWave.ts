@@ -62,12 +62,53 @@ export function addJianjueStacks(target: CombatantState, addedStacks: number): v
   }
 }
 
+const QINGTIAN_MAX_STACKS = 50
+const QINGTIAN_RAGE_MAX_STACKS = 10
+const QINGTIAN_EFFECTS = [
+  { channel: BuffEffectChannel.DefensePostRatio, value: 0.01 },
+  { channel: BuffEffectChannel.MagicResistancePostRatio, value: 0.01 },
+]
+
+function setQingtianBuff(unit: CombatantState, stacks: number, rage: boolean): void {
+  unit.setBuff({
+    buffId: rage ? BuffIds.QingtianRage : BuffIds.Qingtian,
+    name: rage ? '擎天之怒' : '擎天',
+    stacks,
+    expiresAtSeconds: BATTLE_LIFETIME_SECONDS,
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: rage ? null : QINGTIAN_EFFECTS,
+    statRatios: null,
+    sourceUnitId: null,
+  })
+}
+
+export function addQingtianStacks(target: CombatantState, addedStacks: number): void {
+  if (!target.isAlive || !containsTrait(target.traits, TraitIds.Qingtianzhinu)) return
+  const current = target.buffStacks(BuffIds.Qingtian)
+  const next = Math.min(QINGTIAN_MAX_STACKS, current + addedStacks)
+  if (next <= current) return
+  setQingtianBuff(target, next, false)
+  if (next === QINGTIAN_MAX_STACKS) setQingtianBuff(target, 1, true)
+}
+
+export function addQingtianRageStack(attacker: CombatantState, oldStacks: number): void {
+  if (attacker.isAlive && oldStacks < QINGTIAN_RAGE_MAX_STACKS) setQingtianBuff(attacker, oldStacks + 1, true)
+}
+
+/** 普攻主段和擎天附伤共用一次受击资格，附伤不再给蓄意或坚决计层。 */
+export interface BasicHitDamageSegment {
+  qingtianHit: { counted: boolean }
+  rage: boolean
+}
+
 interface PendingDamageEntry {
   attacker: CombatantState
   target: CombatantState
   damage: number
   accumulateXuyi: boolean
   bypassShield: boolean
+  basicHit: BasicHitDamageSegment | null
 }
 
 export type WaveHealRecordKind = 'heal' | 'hpDrain'
@@ -156,6 +197,7 @@ export class SimultaneousCombatWave {
     damage: number,
     accumulateXuyi: boolean,
     bypassShield = false,
+    basicHit: BasicHitDamageSegment | null = null,
   ): { damage: number; actual: number } {
     const virtualHp = this.getLocalVirtualHp(target)
     if (virtualHp <= 1e-12) return { damage: 0, actual: 0 }
@@ -174,7 +216,7 @@ export class SimultaneousCombatWave {
     const actual = virtualHp - nextVirtualHp
     this._localVirtualHp.set(target, nextVirtualHp)
     const totalDealt = shieldAbsorbed + limitedHp
-    this._damages.push({ attacker, target, damage: totalDealt, accumulateXuyi, bypassShield })
+    this._damages.push({ attacker, target, damage: totalDealt, accumulateXuyi, bypassShield, basicHit })
     return { damage: totalDealt, actual }
   }
 
@@ -235,6 +277,7 @@ export class SimultaneousCombatWave {
   commit(encounter: CombatEncounterState, events: CombatEvent[]): void {
     const xuyiGains = new Map<CombatantState, number>()
     const jianjueHits = new Map<CombatantState, number>()
+    const qingtianHits = new Map<CombatantState, number>()
     const wasAliveBefore = new Map<CombatantState, boolean>()
     for (let i = 0; i < encounter.sideA.length; i++) {
       wasAliveBefore.set(encounter.sideA[i], encounter.sideA[i].isAlive)
@@ -263,11 +306,21 @@ export class SimultaneousCombatWave {
       const actual = before - entry.target.hitpoints
       if (!entry.target.isAlive) entry.target.shield = 0
       if (
+        !entry.basicHit?.rage &&
         entry.attacker !== entry.target &&
         absorbed + applied > 0 &&
         ((entry.target.stats.equipmentPassives ?? 0) & EquipmentPassives.Jianjue) !== 0
       ) {
         jianjueHits.set(entry.target, (jianjueHits.get(entry.target) ?? 0) + 1)
+      }
+      if (
+        entry.attacker.side !== entry.target.side &&
+        (absorbed > 0 || actual > 0) &&
+        containsTrait(entry.target.traits, TraitIds.Qingtianzhinu) &&
+        !entry.basicHit?.qingtianHit.counted
+      ) {
+        if (entry.basicHit) entry.basicHit.qingtianHit.counted = true
+        qingtianHits.set(entry.target, (qingtianHits.get(entry.target) ?? 0) + 1)
       }
       if (
         entry.accumulateXuyi &&
@@ -392,6 +445,7 @@ export class SimultaneousCombatWave {
     for (let i = 0; i < this._buffOps.length; i++) {
       this._buffOps[i]()
     }
+    for (const [unit, hits] of qingtianHits) addQingtianStacks(unit, hits)
 
     let aliveChanged = false
     for (let i = 0; i < encounter.sideA.length; i++) {

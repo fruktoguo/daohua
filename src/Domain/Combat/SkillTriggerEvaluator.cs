@@ -53,6 +53,8 @@ public static class SkillTriggerEvaluator
 
         if (discipline == "internal")
         {
+            if (ability.TryGetProperty("attackConversion", out _))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "内功不得配置双极转换。");
             // 内功心法为常驻心法基座（总纲 §5.3）：不参与施放管线，不配置施放/CD/蓝耗/触发器。
             if (ability.TryGetProperty("manaCost", out _) || ability.TryGetProperty("manaCostFactor", out _))
                 throw new DomainException(DomainErrorCode.InvalidArgument, "内功心法不得配置 manaCost 或 manaCostFactor。");
@@ -110,7 +112,15 @@ public static class SkillTriggerEvaluator
         var consumeBuffExtra = JsonRead.Number(ability, "consumeBuffExtraDamagePerStack");
         var ranhunBase = JsonRead.Number(ability, "ranhunBaseStacks");
         var ranhunRatio = JsonRead.Number(ability, "ranhunSpellAttackRatio");
+        var convertsAttack = ability.TryGetProperty("attackConversion", out _);
+        if (convertsAttack && (AttackConversionRules.Read(ability) is null || target != "self"
+            || healing || ratio != 0 || flat != 0 || hasBuff || shieldMaxHpRatio > 0
+            || maxHpDamageRatio > 0 || shieldDamageRatio > 0 || ranhunBase > 0 || ranhunRatio > 0
+            || onHitBuffElements.Count > 0 || selfBuffElements.Count > 0 || channelingBuffElements.Count > 0
+            || ability.TryGetProperty("channel", out _)))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "双极转换仅支持阴或阳自身支援，不能混配其他效果。");
         var hasEffect = ratio + flat > 0 || healing
+            || convertsAttack
             || (!supportive && (ranhunBase > 0 || ranhunRatio > 0 || onHitBuffElements.Count > 0 || maxHpDamageRatio > 0 || shieldDamageRatio > 0))
             || supportive && (JsonRead.Number(ability, "threatGain") > 0 || JsonRead.Number(ability, "threatPoints") > 0 || hasBuff || shieldMaxHpRatio > 0);
         if (ratio < 0 || flat < 0 || ranhunBase < 0 || ranhunRatio < 0

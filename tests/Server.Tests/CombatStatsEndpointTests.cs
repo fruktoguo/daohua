@@ -325,6 +325,69 @@ public sealed class CombatStatsEndpointTests
         Assert.Equal(HttpStatusCode.NotFound, outOfRange.StatusCode);
     }
 
+    [Fact]
+    public async Task FrozenConversionBuffs_AppearOnlyInTheirOwningPveAction()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        await using var host = await StartAsync(catalog);
+        As(host.Client, Self);
+        var baseState = MakeSnapshot(catalog, Self, "剑修").State;
+        var encounterId = catalog.CombatEncounters.Keys.First();
+        var stats = CombatantStats.Create(500, 60, 40, 2);
+        ActionId actionId = new("combat.hunt-qi-beast");
+        const string ordinary = "buff.test-carry", yin = "buff.shuangji-yin", yang = "buff.shuangji-yang";
+        var spec = new ActionParticipationSpec("party-test", encounterId, baseState.World.NodeId,
+            7, 0, 1_700_000_000,
+            [new ActionParticipantSnapshot(Self.ToString("D"), "剑修", 1, 0, 0, 500, 0, stats, [])])
+        { ActionId = actionId };
+        var search = new CombatExpeditionState(encounterId, CombatExpeditionPhase.Search,
+            1, 5, 7, 0, 500, 0, 0, 0, 0, CombatOutcome.Running, 2);
+        var party = new QueuedActionState(Guid.NewGuid(), new(actionId, 1), DateTimeOffset.UnixEpoch,
+            ActionQueueStatus.Running, 1, 1, 0, Expedition: search, Participation: new ActionParticipationBinding(spec));
+        var solo = party with
+        {
+            Id = Guid.NewGuid(),
+            Participation = null,
+            Status = ActionQueueStatus.Pending,
+            Expedition = search with { SoloConversionCarry = new([new(yin, 40), new($"{yin}-suppression", 40)]) }
+        };
+        var state = baseState with
+        {
+            Actions = [party, solo],
+            Combat = baseState.Combat with { Buffs = new([new(ordinary, 10), new(yang, 30), new($"{yang}-suppression", 30)]) }
+        };
+        Assert.Equal(new[] { ordinary, yang, $"{yang}-suppression" }, QueueBuffIds(state, 0));
+        Assert.Equal(new[] { ordinary, yin, $"{yin}-suppression" }, QueueBuffIds(state, 1));
+
+        var duel = solo with
+        {
+            Status = ActionQueueStatus.Running,
+            Expedition = solo.Expedition! with
+            {
+                Phase = CombatExpeditionPhase.Duel,
+                Duel = new("duel-buff-test", Ally.ToString("D"), "对手", true, CombatOutcome.PlayerWon, 5,
+                    [], [], [], stats, 500, 0)
+            }
+        };
+        state = state with { Actions = [duel] };
+        host.Runtime.Loaded[Self] = MakeSnapshot(catalog, Self, "剑修", state);
+        using var response = await host.Client.GetAsync($"/api/v1/players/{Self}/combat-stats?side=self");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(new[] { ordinary }, BuffIds(document.RootElement.GetProperty("buffs")));
+        Assert.Equal(new[] { ordinary }, QueueBuffIds(state, 0));
+
+        string?[] QueueBuffIds(PlayerAggregateState player, int row)
+        {
+            var actions = ProtocolSnapshotMapper.ToActionQueueSection(player.Actions, catalog,
+                playerCarriedBuffs: player.Combat.Buffs, state: player);
+            return BuffIds(JsonSerializer.SerializeToElement(actions[row], ProtocolJson.Options)
+                .GetProperty("expedition").GetProperty("playerBuffs"));
+        }
+        static string?[] BuffIds(JsonElement buffs)
+            => buffs.EnumerateArray().Select(buff => buff.GetProperty("buffId").GetString()).ToArray();
+    }
+
     private sealed class HeaderAuthHandler(
         IOptionsMonitor<AuthenticationSchemeOptions> options,
         ILoggerFactory logger,

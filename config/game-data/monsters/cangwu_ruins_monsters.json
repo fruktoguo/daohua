@@ -534,6 +534,30 @@
         "dropChance": 0.4,
         "minQuantity": 1,
         "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.shuangji-yin",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.shuangji-yin",
+        "dropChance": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.shuangji-yang",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.shuangji-yang",
+        "dropChance": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 2
       }
     ],
     "skills": [

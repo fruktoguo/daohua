@@ -106,7 +106,7 @@ public sealed class MingshiTests
     [Fact]
     public void RestoreFrom_PreservesTeleportAnchorsAndCooldown_AndPartyMemberApplyDoesNotClampResources()
     {
-        Assert.Equal(59, SectionCodec.CurrentSchemaVersion);
+        Assert.Equal(60, SectionCodec.CurrentSchemaVersion);
 
         var source = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "源状态", Epoch, Catalog.Fingerprint);
         source.SetTeleportAnchor(0, "node.yunxi-village", Epoch, unlockedSlots: 2, label: "云溪锚点");

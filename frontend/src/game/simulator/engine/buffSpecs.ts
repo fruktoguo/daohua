@@ -1,4 +1,44 @@
+import { BuffEffectChannel, BuffIds, TraitIds, containsTrait } from './rules.ts'
 import type { AbilityBuffJson, AbilityJson } from './types.ts'
+
+export function hasDirectHealing(ability: AbilityJson): boolean {
+  return ability.effectType === 'heal' ||
+    (typeof ability.healingRatio === 'number' && ability.healingRatio > 0) ||
+    (typeof ability.flatHealing === 'number' && ability.flatHealing > 0)
+}
+
+export function convertsDirectHealing(ability: AbilityJson, traits: readonly string[] | null | undefined): boolean {
+  return containsTrait(traits, TraitIds.Shengjizhanfang) && hasDirectHealing(ability)
+}
+
+/** 对应服务端 AttackConversionRules：数值由机制固定，配表只选方向。 */
+const ATTACK_CONVERSIONS = {
+  yin: {
+    fromPhysical: true,
+    ratio: 0.30,
+    gainId: BuffIds.ShuangjiYin,
+    gainName: '双极·阴',
+    gainChannel: BuffEffectChannel.SpellAttackPower,
+    suppressionId: BuffIds.ShuangjiYinSuppression,
+    suppressionName: '双极·物攻压制',
+    suppressionChannel: BuffEffectChannel.AttackPowerPostRatio,
+  },
+  yang: {
+    fromPhysical: false,
+    ratio: 0.15,
+    gainId: BuffIds.ShuangjiYang,
+    gainName: '双极·阳',
+    gainChannel: BuffEffectChannel.ConvertedAttackPower,
+    suppressionId: BuffIds.ShuangjiYangSuppression,
+    suppressionName: '双极·术攻压制',
+    suppressionChannel: BuffEffectChannel.SpellAttackPostRatio,
+  },
+} as const
+
+export function abilityAttackConversion(ability: AbilityJson) {
+  const direction = ability.attackConversion
+  return direction === 'yin' || direction === 'yang' ? ATTACK_CONVERSIONS[direction] : null
+}
 
 /** 结算与离线候选共用数组覆盖、单项回退的授予规格。 */
 export function abilityBuffSpecs(

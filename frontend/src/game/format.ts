@@ -1,5 +1,6 @@
 import type { CombatAbilityDefinition, CombatTrigger } from './types'
 import { getT, useI18nStore } from '../i18n'
+import { attackConversionPresentation } from './combatAbilityRules'
 import {
   isExternalLocaleActive,
   localeComma,
@@ -409,8 +410,16 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
     })
 
   const clauses: string[] = []
+  const conversion = attackConversionPresentation(ability.attackConversion)
   let ranhunHandledAsPrimary = false
-  if (healing) {
+  if (conversion) {
+    clauses.push(t('game.abilityDesc.attackConversion', {
+      pct: conversion.percent,
+      from: t(`game.abilityDesc.attackStat.${conversion.from}`),
+      to: t(`game.abilityDesc.attackStat.${conversion.to}`),
+      duration: conversion.buffs[0].durationSeconds ?? 60,
+    }))
+  } else if (healing) {
     clauses.push(t('game.abilityDesc.effectHeal', { target, expr: healExpr }))
   } else if (damageExpr) {
     clauses.push(hitCount > 1

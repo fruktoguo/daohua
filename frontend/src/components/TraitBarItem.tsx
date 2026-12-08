@@ -78,6 +78,7 @@ export const TraitInfoCard = memo(function TraitInfoCard({
   const tone = TRAIT_QUALITY_TONE_MAP[quality] ?? 'muted'
   const qualityName = t(`insight.traits.qualityQ${quality}`)
   const desc = TRAIT_DEFINITIONS[def.id] ? formatTraitDescription(def.id, level) : def.description
+  const showGrowth = level > 1 && def.id !== 'trait.qingtianzhinu'
   const displayName = resolveLocalizedEntityName(t, 'trait', def.id, def.name)
   const colon = isExternalLocaleActive() ? ': ' : '：'
 
@@ -92,9 +93,9 @@ export const TraitInfoCard = memo(function TraitInfoCard({
           traitSecondaryTagLabel(t, { id, name: catalog.secondaryTagNames.get(id)! })).join(' · ')}`,
       ] : undefined}
       footer={
-        (level > 1 || actionLabel) ? (
+        (showGrowth || actionLabel) ? (
           <div className="trait-popover-footer">
-            {level > 1 && (
+            {showGrowth && (
               <div className="trait-popover-scale-hint">
                 {t('insight.traits.levelGrowHint', { scale: ((getTraitLevelScale(level) - 1) * 100).toFixed(0) })}
               </div>
@@ -127,6 +128,24 @@ export const TraitInfoCard = memo(function TraitInfoCard({
 export function resolveTraitAsideCards(def: TraitMeta, level = 1): FloatingAsideCard[] {
   const t = getT()
   const cards: FloatingAsideCard[] = []
+  if (def.id === 'trait.qingtianzhinu') {
+    const guardName = t('combat.trigger.buff.buff.qingtian')
+    return [
+      createStandaloneBuffAsideCard({
+        id: 'aside-trait-buff-qingtian', kind: 'buff', name: guardName,
+        subtitle: t('game.traitMechanics.qingtianGuard'),
+        items: extractBuffBonusItems({
+          buffId: 'buff.qingtian', name: guardName, stacks: 1, isPerStack: true,
+          effects: [{ channel: 'defensePostRatio', value: 0.01 }, { channel: 'magicResistancePostRatio', value: 0.01 }],
+        }),
+      }),
+      createStandaloneBuffAsideCard({
+        id: 'aside-trait-buff-qingtian-zhinu', kind: 'state',
+        name: t('combat.trigger.buff.buff.qingtian-zhinu'),
+        subtitle: t('game.traitMechanics.qingtianRage'), items: [],
+      }),
+    ]
+  }
   if (def.buff) {
     const buff = def.buff
     const displayName = resolveLocalizedEntityName(t, 'buff', buff.buffId, buff.name || t('combat.trait.stateMark'))

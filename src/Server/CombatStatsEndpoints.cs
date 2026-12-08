@@ -242,7 +242,9 @@ public static class CombatStatsEndpoints
             baseAttributes = baseDto,
             effectiveAttributes = nonCombatEffective,
             buffs = expedition is not null
-                ? ProtocolSnapshotMapper.ToCombatBuffsDto(state.Combat.Buffs, battleElapsedSeconds)
+                ? ProtocolSnapshotMapper.ToExpeditionPlayerBuffsDto(expedition,
+                    ProtocolSnapshotMapper.ProjectExpeditionCarry(expedition, state.Combat.Buffs, spec is not null),
+                    state.Settings.AutoUseSlots, gameData)
                 : null
         };
     }
@@ -400,7 +402,8 @@ public static class CombatStatsEndpoints
             difficulty,
             isDungeon,
             expedition.DungeonId,
-            maxPartyRealmLevel);
+            maxPartyRealmLevel,
+            spec is null && CombatTraitRules.ChallengeCultivationPoints(expedition.PlayerState?.Traits) > 0);
         if (baseStats is null)
             return null;
 

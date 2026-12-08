@@ -16,7 +16,7 @@ namespace Ecs.Tests;
 [Collection("ECS telemetry")]
 public sealed class DuelTagRuntimeTests
 {
-    // 同一夹具由迁移前正式 A（7dbd937f / 7ea0939）独立直接 Resolve 两次；整份剧本而非累计数值作基线。
+    // 同一夹具由迁移前正式 A（7dbd937f / 7ea0939）独立直接 Resolve 两次；逐事件的原有结算字段完整参与基线。
     [InlineData("wave-odd", "07F89CC3C83CF0124461952CB8D1E7F39F2C5D37E8B2F3540D93524A0D0C0654")]
     [InlineData("wave-even", "9DC8833CA61A1EA5AEDA1565D08B26DB8549521653FC8450BA1939307859AC0A")]
     [InlineData("lethal", "5BE13DB48FB97C193A8365A245CF2DA44190EC5E83A771C1D9180275CEA9A38C")]
@@ -26,12 +26,14 @@ public sealed class DuelTagRuntimeTests
     [InlineData("remembrance-even", "0F1C868BC3735A93F5FE245D773C7B9CC9ADB0A20E2D98A0298E1166D5A29981")]
     [InlineData("v52-consumable", "13BBC126490D65EEA4BAA0E5693571BC1A8FD242D799256F4EC824FB16BF70A5")]
     [Theory]
-    public async Task SelectedMirrors_WholeScriptMatchesFrozenA(string scenario, string baseline)
+    public async Task SelectedMirrors_ScriptSettlementMatchesFrozenA(string scenario, string baseline)
     {
         var (left, right, seed) = DuelTagFixture.Build(scenario);
         using var runtime = Start(left[0].PlayerId);
         var script = await runtime.ResolveSelectedDuelAsync(left[0].PlayerId.Value, left, right, seed);
-        Assert.Equal(baseline, DuelTagFixture.Fingerprint(script));
+        // 排定时长是新加的展示元数据，另有剧本、存档、WebSocket 往返门禁；旧基线仍完整校验其余字段。
+        var settlement = script with { Events = script.Events.Select(frame => frame with { ActionDurationSeconds = null }).ToArray() };
+        Assert.Equal(baseline, DuelTagFixture.Fingerprint(settlement));
     }
 
     [Fact]

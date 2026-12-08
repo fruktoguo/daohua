@@ -749,7 +749,7 @@ test('火神特质：全伤害转火（不改物理/术法/真伤类别）、等
   const { CombatUnitStatsBook } = await import('./combatModels.ts')
 
   assert.equal(rules.TraitIds.Huoshen, 'trait.huoshen')
-  assert.equal(rules.ALL_TRAITS.size, 63)
+  assert.equal(rules.ALL_TRAITS.size, 69)
   const huoshenDef = rules.ALL_TRAITS.get('trait.huoshen')
   assert.ok(huoshenDef && huoshenDef.quality === 5 && huoshenDef.cost === 12)
 

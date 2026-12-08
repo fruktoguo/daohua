@@ -1387,9 +1387,13 @@ app.traitTags.secondary.accuracy,命中,Accuracy
 app.traitTags.secondary.action-speed,行动速度,Action Speed
 app.traitTags.secondary.alchemy,炼丹,Alchemy
 app.traitTags.secondary.armor,护甲,Armor
+app.traitTags.secondary.basic-attack,"普攻","Basic Attack"
 app.traitTags.secondary.battle-start,开战,Battle Start
 app.traitTags.secondary.break,破招,Break
 app.traitTags.secondary.burn,燃烧,Burn
+app.traitTags.secondary.casting,"吟唱","Casting"
+app.traitTags.secondary.challenge,"挑战","Challenge"
+app.traitTags.secondary.combat-cultivation,"战斗修为","Combat Cultivation"
 app.traitTags.secondary.cooldown-speed,冷却加速,Cooldown Speed
 app.traitTags.secondary.cost,有代价,Trade-off
 app.traitTags.secondary.crafting,制造,Crafting
@@ -1397,8 +1401,11 @@ app.traitTags.secondary.critical,暴击,Critical Hit
 app.traitTags.secondary.critical-avoidance,免爆,Critical Avoidance
 app.traitTags.secondary.critical-damage,暴击伤害,Critical Damage
 app.traitTags.secondary.damage-bonus,增伤,Damage Bonus
+app.traitTags.secondary.damage-conversion,"伤害转换","Damage Conversion"
 app.traitTags.secondary.damage-over-time,持续伤害,Damage over Time
 app.traitTags.secondary.damage-reduction,免伤,Damage Reduction
+app.traitTags.secondary.direct-healing,"直接治疗","Direct Healing"
+app.traitTags.secondary.dual-resistance,"双抗","Dual Resistance"
 app.traitTags.secondary.duel,单挑,One-on-one
 app.traitTags.secondary.element-conversion,元素转换,Element Conversion
 app.traitTags.secondary.enhancement,秘法,Secret Arts
@@ -2470,11 +2477,17 @@ combat.trigger.buff.buff.ningqi,凝气,Condensed Qi
 combat.trigger.buff.buff.peiyuan,培元,Peiyuan
 combat.trigger.buff.buff.pogang,破罡,Sundered Guard
 combat.trigger.buff.buff.qi-gathering,引气,Qi-Drawing
+combat.trigger.buff.buff.qingtian,"擎天","Skyward Guard"
+combat.trigger.buff.buff.qingtian-zhinu,"擎天之怒","Skyward Fury"
 combat.trigger.buff.buff.ranhun,燃烧,Burning
 combat.trigger.buff.buff.shanqing,山倾,Toppling Peak
 combat.trigger.buff.buff.shengji,生肌,Flesh Regeneration
 combat.trigger.buff.buff.shenxing,神行,Swift Stride
 combat.trigger.buff.buff.shibukedang,势不可挡,Unstoppable
+combat.trigger.buff.buff.shuangji-yang,"双极·阳","Polar Conversion: Yang"
+combat.trigger.buff.buff.shuangji-yang-suppression,"双极·术攻压制","Spell Attack Suppressed"
+combat.trigger.buff.buff.shuangji-yin,"双极·阴","Polar Conversion: Yin"
+combat.trigger.buff.buff.shuangji-yin-suppression,"双极·物攻压制","Physical Attack Suppressed"
 combat.trigger.buff.buff.shunqi,顺气丸,Qi-Soothing Pill
 combat.trigger.buff.buff.spirit-tea,凝神茶,Mind-Calming Tea
 combat.trigger.buff.buff.tiangang,天罡,Celestial Astral
@@ -2851,6 +2864,10 @@ game.ability.ability.qingxin-jue.description,清心寡欲，灵台空明。,A cl
 game.ability.ability.qingxin-jue.name,清心诀,Clear-Heart Art
 game.ability.ability.shangui-yao.description,轻吟山鬼祝，碧露润群生。,Softly chant the mountain spirit's blessing; azure dew nourishes all life.
 game.ability.ability.shangui-yao.name,山鬼谣,Mountain Spirit Ballad
+game.ability.ability.shuangji-yang.description,"凝神为锋，化法作力。","Focus the spirit into an edge; turn sorcery into might."
+game.ability.ability.shuangji-yang.name,"双极转换·阳","Polar Conversion: Yang"
+game.ability.ability.shuangji-yin.description,"敛锋入玄，转力为法。","Sheathe the edge in shadow; turn might into sorcery."
+game.ability.ability.shuangji-yin.name,"双极转换·阴","Polar Conversion: Yin"
 game.ability.ability.shunshan.description,身剑合一化电刺，锋芒过处势复初。,"Body and sword become one lightning thrust; where its edge passes, momentum returns anew."
 game.ability.ability.shunshan.name,瞬闪,Flash Step
 game.ability.ability.star-piercer.description,一剑贯星斗，余势仍未休。,"One sword pierces the stars, its lingering force unbroken."
@@ -2911,6 +2928,7 @@ game.abilityAside.stateMark,状态,State
 game.abilityAside.xuyiSubtitle,受击叠层 · 跨波清除,Stacks on hit · Cleared between waves
 game.abilityAside.yixingMorphMark,变招,Morph
 game.abilityDesc.armorDamage,护甲增伤 {n},Armor DMG Bonus {n}
+game.abilityDesc.attackConversion,"将当前{from}的 [[{pct}%]] 转为{to}并压低{from}，持续 [[{duration} 秒]]；期间不能再次转换","Convert [[{pct}%]] of current {from} into {to} and suppress {from} for [[{duration} seconds]]. You cannot convert again while it lasts."
 game.abilityDesc.attackStat.physical,物理攻击,Physical ATK
 game.abilityDesc.attackStat.spell,术法攻击,Spell ATK
 game.abilityDesc.blind,致盲 {chance}，持续 {duration} 秒,Blind {chance} for {duration}s
@@ -4322,6 +4340,14 @@ game.item.item.fragment.shangui-yao.description,"山鬼含睇笑，芳草降神�
 泛潮水痕浸润的古谱散章，墨色化作幽幽碧翠山林景。","The mountain spirit smiles demurely; fragrant herbs yield divine balm.
 Damp-stained pages of an old score whose ink blooms into lush emerald woodland scenes."
 game.item.item.fragment.shangui-yao.label,《山鬼谣·残卷》,Mountain Spirit Ballad Fragment
+game.item.item.fragment.shuangji-yang.description,"凝神为锋，化法作力。
+残页线条刚锐，似记阳极流转。","Focus the spirit into an edge; turn sorcery into might.
+Sharp strokes on a torn page hint at the flow of the Yang pole."
+game.item.item.fragment.shuangji-yang.label,"《双极转换·阳残卷》","Polar Conversion: Yang Fragment"
+game.item.item.fragment.shuangji-yin.description,"敛锋入玄，转力为法。
+残页有墨痕数笔，似记阴极流转。","Sheathe the edge in shadow; turn might into sorcery.
+A few ink strokes on a torn page hint at the flow of the Yin pole."
+game.item.item.fragment.shuangji-yin.label,"《双极转换·阴残卷》","Polar Conversion: Yin Fragment"
 game.item.item.fragment.shunshan.description,"电光火石间，步随剑影灭。
 剑诀残叶，仅余一道凌厉至极的斜劈轨迹图。","In a flash of flint-spark, steps vanish with the sword's shadow.
 A lone sword-manual leaf bearing only one razor-sharp diagonal slash trajectory."
@@ -4724,6 +4750,14 @@ game.item.item.tome.shangui-yao.description,"山鬼含睇笑，芳草降神膏�
 符箓派古传群疗祝由典籍，以长歌引众泽甘露齐润四野众修。","The mountain spirit smiles among fragrant herbs, sending down divine balm.
 An ancient talisman-sect healing chant that calls sweet dew across the field to mend all allies together."
 game.item.item.tome.shangui-yao.label,《山鬼谣秘籍》,Mountain Ghost Chant Tome
+game.item.item.tome.shuangji-yang.description,"凝神为锋，化法作力。
+玄傀守藏的阳篇，载有敛去术攻、借法增益物攻之法。","Focus the spirit into an edge; turn sorcery into might.
+The Yang manual guarded by the construct trades spell attack for physical attack."
+game.item.item.tome.shuangji-yang.label,"《双极转换·阳秘籍》","Polar Conversion: Yang Manual"
+game.item.item.tome.shuangji-yin.description,"敛锋入玄，转力为法。
+玄傀守藏的阴篇，载有敛去物攻、借力增益术攻之法。","Sheathe the edge in shadow; turn might into sorcery.
+The Yin manual guarded by the construct trades physical attack for spell attack."
+game.item.item.tome.shuangji-yin.label,"《双极转换·阴秘籍》","Polar Conversion: Yin Manual"
 game.item.item.tome.shunshan.description,"电光火石间，步随剑影灭。
 剑修上乘刺杀剑诀，善借「移形」之势一剑定乾坤、破敌即再起。","In a flash of flint and lightning, steps vanish with the sword's shadow.
 A supreme assassination sword-art that rides the momentum of Shifting Form to strike decisively and reset upon slaying a foe."
@@ -5184,6 +5218,26 @@ game.tab.cultivation,修炼,Cultivate
 game.tab.enhancement,强化,Enhance
 game.tab.exploration,历练,Explore
 game.tab.map,地图,Map
+game.trait.trait.bietingzhiyindao.flavor,"一息绵长，百转相续","One long breath carries a hundred turns"
+game.trait.trait.bietingzhiyindao.name,"别停止引导","Never Stop Channeling"
+game.trait.trait.daoguanzhiwang.flavor,"吟足九转，群山应声","The mountains answer a chant of nine turns"
+game.trait.trait.daoguanzhiwang.name,"导管之王","Channeling King"
+game.trait.trait.qingtianzhinu.flavor,"万刃不移，掣天反击","Stand against a thousand blades, then strike back at heaven"
+game.trait.trait.qingtianzhinu.name,"擎天之怒","Skyward Fury"
+game.trait.trait.shengjizhanfang.flavor,"枯荣一脉，春生亦可夺生","Life and withering share a root; spring can take what it gives"
+game.trait.trait.shengjizhanfang.name,"生机绽放","Vital Bloom"
+game.trait.trait.wobudaole.flavor,"咒未出口，雷已到眼前","Thunder arrives before the incantation leaves the lips"
+game.trait.trait.wobudaole.name,"我不导了","No More Channeling"
+game.trait.trait.zhenzhengdezhandou.flavor,"不斗洪荒兽，焉知一身功","Face a primordial beast to know the weight of your art"
+game.trait.trait.zhenzhengdezhandou.name,"真正的战斗","True Combat"
+game.traitMechanics.bietingzhiyindao,"战斗行动速度降低 {pct}%，主动功法冷却速度提升 {pct}%。与「我不导了」互斥","Combat action speed −{pct}%; active ability cooldown speed +{pct}%. Incompatible with No More Channeling."
+game.traitMechanics.daoguanzhiwang,"每秒原始吟唱使本次直伤提升 {pct}%；引导按原始整段，每跳等额增伤","Direct damage +{pct}% per second of base cast time. For channels, every tick uses the full base channel duration."
+game.traitMechanics.qingtianGuard,"敌伤叠层 · 上限 50 · 换波或阵亡清空","Stacks from enemy damage · Max 50 · Clears on death or a new wave"
+game.traitMechanics.qingtianRage,"擎天满层开启 · 普攻每层附加双抗之和 10% 的物理威力 · 上限 10","Unlocks at full Guard · Basic attacks gain 10% of combined armor and magic resistance as physical power per stack · Max 10"
+game.traitMechanics.qingtianzhinu,"每段敌伤实际扣盾或扣血：叠 1 层擎天，每层双抗提升 1%，最多 50 层。叠满开启 1 层怒；每次普攻再加 1 层，最多 10 层。每层使命中附加双抗之和 10% 的物理威力。换波或阵亡清空","Each enemy damage segment that reduces HP or shield grants 1 Skyward Guard stack: +1% to both defenses, max 50. At 50, gain 1 Skyward Fury stack. Basic attacks grant another, max 10; each stack adds 10% of combined armor and magic resistance as physical power on hit. Both clear on death or a new wave."
+game.traitMechanics.shengjizhanfang,"主动功法不再直接回血。将原目标的总直接治疗量按 {pct}% 转为伤害威力，分别打给每个敌人。持续治疗和汲取不变","Active arts no longer heal directly. Deal {pct}% of the original targets’ total direct healing as damage power to each enemy. Healing over time and lifedrain are unchanged."
+game.traitMechanics.wobudaole,"有基础冷却的功法行动速度提升 {pct}%，冷却速度降低 100 点。与「别停止引导」互斥","Arts with a base cooldown gain {pct}% action speed and lose 100 cooldown speed points. Incompatible with Never Stop Channeling."
+game.traitMechanics.zhenzhengdezhandou,"单人对妖兽时，敌方气血变为 4 倍，击杀这些妖兽所得修为提升 {pct}%。掉落和额外通关奖励不变","In solo PvE, enemies have 4× HP and grant {pct}% more combat cultivation when killed. Drops and bonus clear rewards are unchanged."
 game.trigger.comparator.equal,等于,equals
 game.trigger.comparator.greater-than,大于,is greater than
 game.trigger.comparator.greater-than-equal,大于等于,is at least

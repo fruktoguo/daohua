@@ -2,6 +2,7 @@ import { memo, useCallback, useMemo, useState } from 'react'
 import { useT } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
 import { resolvePlayerActorId } from '../../game/avatarStore'
+import { resolveAbilityDefaultTriggers } from '../../game/combatAbilityRules'
 import {
   MAX_REALM_LEVEL,
   ROOT_LEVEL_CAP,
@@ -197,9 +198,9 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
     !Object.prototype.hasOwnProperty.call(dict, key) ? 'default' : (dict[key]?.length ?? 0) === 0 ? 'none' : 'custom', [])
 
   const resolveDefaultTriggers = useCallback((kind: 'ability' | 'consumable', key: string): CombatTrigger[] => {
-    if (kind === 'ability') return (abilities.find(a => a.abilityId === key)?.defaultTriggers ?? []) as CombatTrigger[]
+    if (kind === 'ability') return resolveAbilityDefaultTriggers(abilities.find(a => a.abilityId === key), member.traitIds)
     return (items.find(i => i.itemId === key)?.triggers ?? []) as CombatTrigger[]
-  }, [abilities, items])
+  }, [abilities, items, member.traitIds])
 
   const resolveActiveTriggers = useCallback((kind: 'ability' | 'consumable', key: string): CombatTrigger[] => {
     const dict = kind === 'ability' ? abilityTriggers : consumableTriggers

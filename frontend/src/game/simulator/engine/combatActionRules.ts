@@ -17,7 +17,7 @@ import {
   CombatantState,
   type CombatantSnapshot,
   type CombatantTemplate,
-  scaleMonsterStats,
+  scaleWaveMonsterStats,
 } from './combatModels.ts'
 import { selectEncounterWave } from './encounterWaveSelector.ts'
 import {
@@ -60,11 +60,11 @@ import {
   dungeonEnergyCostScale,
   dungeonRareDropRateMultiplier,
   dungeonTotalRewardMultiplier,
+  isAttackConversionBuff,
   mergeBuffExpiry,
   parseBuffEffects,
   percentMultiplier,
-  scaleDungeonMonsterStats,
-  weakenMonsterStats,
+  trueFightBonusPoints,
   type BuffEffect,
 } from './rules.ts'
 import {
@@ -97,7 +97,7 @@ import {
   evaluateTriggers,
   resolveConsumableTriggers,
 } from './triggerEvaluator.ts'
-import type { ConsumableDefinition, ItemDefinition } from './types.ts'
+import type { CombatBuffCarryState, ConsumableDefinition, ItemDefinition } from './types.ts'
 
 const DROP_QUANTITY_CHANNEL_SALT = BigInt.asIntN(64, 0x9e3779b97f4a7c15n)
 const UNIVERSAL_RARE_DROP_ROLL_SALT = BigInt.asIntN(64, 0x5a17b4c83d9e2f1an)
@@ -292,6 +292,7 @@ export function createCombatSearchState(
   waveNumber = 1,
   spec: SimActionParticipationSpec | null = null,
   allies: ExpeditionAllyState[] | null = null,
+  soloConversionCarry?: CombatBuffCarryState[],
 ): SimCombatExpeditionState {
   const dungeon = catalog.dungeons.get(encounter.id) ?? null
   const searchSpeedPoints = spec
@@ -329,6 +330,7 @@ export function createCombatSearchState(
     recentEvents: null,
     playerRespawnAtSeconds: null,
     playerState: null,
+    ...(soloConversionCarry?.length ? { soloConversionCarry } : {}),
     originNodeId: dungeon ? dungeon.nodeId : spec ? spec.nodeId : player.state.worldNodeId,
     isPinned: dungeon !== null || spec !== null,
     selfIndex,
@@ -760,10 +762,10 @@ export function prepareCombatEntry(
     )
   }
   const weaken = dungeon ? 0 : player.state.nodeBuildingEffects.monsterWeakenRatio
+  const soloStats = spec === null ? player.resolveAttributesForCombat(catalog) : null
+  const trueFightPoints = trueFightBonusPoints(!player.isParticipationSessionContainer, soloStats)
   const enemyTemplates: CombatantTemplate[] = wave.map((monster) => {
-    const stats = dungeon
-      ? scaleDungeonMonsterStats(monster.stats, difficulty)
-      : weakenMonsterStats(scaleMonsterStats(monster.stats, difficulty), weaken)
+    const stats = scaleWaveMonsterStats(monster.stats, difficulty, dungeon !== null, weaken, trueFightPoints)
     return {
       stats,
       skills: monster.skills,
@@ -893,12 +895,13 @@ export function prepareCombatEntry(
       player.state.abilitySlots,
       catalog.abilities,
       player.state.abilityTriggers,
+      soloStats!.traits,
     )
     battle = CombatEncounterState.create(
       encounter.id,
       completedSearch.seed,
       {
-        stats: player.resolveAttributesForCombat(catalog),
+        stats: soloStats!,
         skills: playerSkills,
       },
       enemyTemplates,
@@ -911,7 +914,10 @@ export function prepareCombatEntry(
     battle.player.externalBuffStacks = (buffId) =>
       sumUnmergedActiveBuffStacks(battle.player.buffs, activeBuffs, buffId, entryUnix + battle.elapsedSeconds)
     applyCombatSkillsToCombatant(player.state.combatSkills, battle.player)
-    applyCombatBuffsToCombatant(player.state.combatBuffCarry, battle.player, battle.elapsedSeconds)
+    applyCombatBuffsToCombatant(player.state.combatBuffCarry.filter(b => !isAttackConversionBuff(b.buffId)),
+      battle.player, battle.elapsedSeconds)
+    if (completedSearch.soloConversionCarry)
+      applyCombatBuffsToCombatant(completedSearch.soloConversionCarry, battle.player, battle.elapsedSeconds)
     injectCombatOnlyActiveBuffs(player, battle.player, entryUnix, battle.elapsedSeconds)
   }
 
@@ -970,6 +976,7 @@ export function prepareCombatEntry(
   }
   battle.initializeTraitListeners()
   decideInitialActions(battle)
+  if (spec === null) player.state.combatSkills = combatSkillsFromCombatant(battle.player, battle.elapsedSeconds)
   const combatState = captureCombatState(battle, {
     ...completedSearch,
     phase: CombatExpeditionPhase.Combat,
@@ -979,6 +986,7 @@ export function prepareCombatEntry(
     duelSeekFailed: false,
     recentEvents: null,
   })
+  delete combatState.soloConversionCarry
   action.progressSeconds = 0
   action.expedition = combatState
   player.recordStats(atUnix, { encounters: 1 })
@@ -1006,6 +1014,9 @@ export function restoreCombatBattle(
   const weaken = dungeon ? 0 : player.state.nodeBuildingEffects.monsterWeakenRatio
   const spec = action.participation?.spec ?? null
   const difficulty = spec ? spec.difficulty : action.difficulty
+  const trueFightPoints = trueFightBonusPoints(
+    spec === null && !player.isParticipationSessionContainer, expedition.playerState,
+  )
   const restoreMaxRealmLevel =
     spec && spec.members.length > 0
       ? Math.max(...spec.members.map((m) => m.realmLevel))
@@ -1014,9 +1025,7 @@ export function restoreCombatBattle(
     const monster = dungeon
       ? resolveDungeonMonster(catalog, dungeon, enemy.enemyId, difficulty, restoreMaxRealmLevel)
       : catalog.monsters.get(enemy.enemyId)!
-    const stats = dungeon
-      ? scaleDungeonMonsterStats(monster.stats, difficulty)
-      : weakenMonsterStats(scaleMonsterStats(monster.stats, difficulty), weaken)
+    const stats = scaleWaveMonsterStats(monster.stats, difficulty, dungeon !== null, weaken, trueFightPoints)
     return {
       stats,
       skills: monster.skills,
@@ -1110,6 +1119,7 @@ export function restoreCombatBattle(
         player.state.abilitySlots,
         catalog.abilities,
         player.state.abilityTriggers,
+        selfSnapshot.traits,
       ),
     }
     battleState = CombatEncounterState.restore(
@@ -1225,6 +1235,7 @@ export function advanceCombatPreparationCore(
       respawnSpec
         ? resetAllyCarry(respawnSpec, expedition.selfIndex, expedition.allies)
         : null,
+      expedition.soloConversionCarry,
     )
     action.progressSeconds = 0
     player.addCombatEvent(
@@ -1475,6 +1486,7 @@ function applyCombatRewards(
   spec: SimActionParticipationSpec | null,
   selfIndex: number,
   difficulty: number,
+  trueFightPoints: number,
 ): void {
   const attributes =
     monster.experience > 0 || spec === null ? player.resolveAttributes(catalog) : null
@@ -1487,7 +1499,7 @@ function applyCombatRewards(
       diffExpMult
     const rawExp = experience
     const cultivationBonus =
-      attributes!.cultivationExpBonusPoints + attributes!.combatExpBonusPoints
+      attributes!.cultivationExpBonusPoints + attributes!.combatExpBonusPoints + trueFightPoints
     const cultivationExp =
       cultivationBonus !== 0
         ? Math.max(0, experience * (1 + cultivationBonus / 100))
@@ -1580,9 +1592,10 @@ function creditDungeonExperience(
   experience: number,
   atUnixSeconds: number,
   catalog: GameDataCatalog,
+  trueFightPoints = 0,
 ): void {
   if (experience <= 0) return
-  const cultivationBonus = attributes.cultivationExpBonusPoints + attributes.combatExpBonusPoints
+  const cultivationBonus = attributes.cultivationExpBonusPoints + attributes.combatExpBonusPoints + trueFightPoints
   const cultivationExp =
     cultivationBonus !== 0
       ? Math.max(0, experience * (1 + cultivationBonus / 100))
@@ -1608,13 +1621,14 @@ function applyDungeonMonsterRewards(
   spec: SimActionParticipationSpec | null,
   selfIndex: number,
   difficulty: number,
+  trueFightPoints: number,
 ): void {
   const attributes = player.resolveAttributes(catalog)
   const totalMult = dungeonTotalRewardMultiplier(difficulty)
   const levelMalus = spec !== null ? spec.levelMaluses[selfIndex] : 0
   if (monster.experience > 0) {
     const experience = monster.experience * totalMult * (1.0 - levelMalus)
-    creditDungeonExperience(player, attributes, experience, killAtUnixSeconds, catalog)
+    creditDungeonExperience(player, attributes, experience, killAtUnixSeconds, catalog, trueFightPoints)
   }
 
   const dropBonus = Math.max(
@@ -1776,6 +1790,7 @@ export function completeCombatAdvanceCore(
   const actionElapsedBeforeCombat = totalSec - stateRef.remainingSeconds
   const consumed = clamp(battleState.elapsedSeconds - battleFrom, 0, stateRef.remainingSeconds)
   const spec = action.participation?.spec ?? null
+  const dungeon = tryGetDungeon(expedition, catalog)
 
   if (spec === null) {
     const sustainedAtTicks = addSecondsExactTicks(
@@ -1803,10 +1818,11 @@ export function completeCombatAdvanceCore(
     battleState.player,
     battleState.elapsedSeconds,
   )
-  player.state.combatBuffCarry = combatBuffsFromCombatant(
+  const carriedBuffs = combatBuffsFromCombatant(
     battleState.player,
     battleState.elapsedSeconds,
   )
+  player.state.combatBuffCarry = spec === null ? carriedBuffs.filter(b => !isAttackConversionBuff(b.buffId)) : carriedBuffs
   stateRef.remainingSeconds -= consumed
   player.state.hitpoints = battleState.player.hitpoints
   player.state.manapoints = battleState.player.manapoints
@@ -1988,8 +2004,8 @@ export function completeCombatAdvanceCore(
   flushDowned(Number.MAX_VALUE)
 
   if (combatResult.outcome === CombatOutcome.Running) return
+  const soloConversionCarry = spec === null ? carriedBuffs.filter(b => isAttackConversionBuff(b.buffId)) : undefined
 
-  const dungeon = tryGetDungeon(updatedBattle, catalog)
   const dungeonDifficulty = dungeon
     ? clampDungeonDifficulty(spec ? spec.difficulty : action.difficulty)
     : 0
@@ -2122,6 +2138,7 @@ export function completeCombatAdvanceCore(
       1,
       spec,
       spec ? carryAllies(battleState) : null,
+      soloConversionCarry,
     )
     action.expedition = {
       ...search,
@@ -2160,6 +2177,9 @@ export function completeCombatAdvanceCore(
 
   const killAtUnix = finishAtUnix
   let killSeed = updatedBattle.seed
+  const trueFightPoints = trueFightBonusPoints(
+    spec === null && !player.isParticipationSessionContainer, expedition.playerState,
+  )
 
   if (dungeon) {
     const maxPartyRealmLevel =
@@ -2191,6 +2211,7 @@ export function completeCombatAdvanceCore(
         spec,
         expedition.selfIndex,
         dungeonDifficulty,
+        trueFightPoints,
       )
       killSeed = nextSeed(killSeed)
       if (monster.rank === CombatMonsterRank.Elite) {
@@ -2249,6 +2270,7 @@ export function completeCombatAdvanceCore(
         updatedBattle.waveNumber + 1,
         spec,
         spec ? carryAlliesToSearch(battleState) : null,
+        soloConversionCarry,
       )
       action.expedition = {
         ...nextWaveSearch,
@@ -2306,6 +2328,7 @@ export function completeCombatAdvanceCore(
       1,
       spec,
       spec ? carryAlliesToSearch(battleState) : null,
+      soloConversionCarry,
     )
     action.expedition = {
       ...nextRunSearch,
@@ -2336,6 +2359,7 @@ export function completeCombatAdvanceCore(
       spec,
       expedition.selfIndex,
       difficulty,
+      trueFightPoints,
     )
     killSeed = nextSeed(killSeed)
     if (monster.rank === CombatMonsterRank.Elite) {
@@ -2395,6 +2419,7 @@ export function completeCombatAdvanceCore(
     updatedBattle.waveNumber + 1,
     spec,
     spec ? carryAlliesToSearch(battleState) : null,
+    soloConversionCarry,
   )
   action.expedition = {
     ...nextWaveSearch,

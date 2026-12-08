@@ -278,7 +278,8 @@ public static class DeterministicCombatEngine
         // 技能命中沿用出手时构造的 AttackPower（已含倍率），仅叠加战内 Buff 的攻击力加成。
         var rawDamage = abilityId is null
             ? attackEffective.AttackPower * PercentValue.Multiplier(attackEffective.BasicAttackBonusPoints, PercentCurveMode.Linear)
-            : attack.AttackPower + context.Attacker.BuffTotal(BuffEffectChannel.AttackPower);
+            : context.FinalSkillPower ? attack.AttackPower
+                : attack.AttackPower + context.Attacker.BuffTotal(BuffEffectChannel.AttackPower);
         context.RawDamage = rawDamage;
         // 第一层：大类抗性重击阻尼平方减伤，先除后乘避免平方中间值溢出。
         var damage = hit ? ApplyCategoryResistance(rawDamage, resistance, defenseEffective.ResistanceScale) : 0;

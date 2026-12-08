@@ -566,5 +566,37 @@
     "manaCostFactor": 10,
     "rootAttribute": "consciousness",
     "discipline": "spell"
+  },
+  {
+    "id": "ability.shuangji-yin",
+    "name": "双极转换·阴",
+    "description": "敛锋入玄，转力为法。",
+    "style": "fiveElements",
+    "tier": 5,
+    "category": "spell",
+    "element": "none",
+    "castMilliseconds": 1000,
+    "cooldownMilliseconds": 60000,
+    "targetType": "self",
+    "attackConversion": "yin",
+    "manaCostFactor": 1,
+    "rootAttribute": "attack",
+    "discipline": "spell"
+  },
+  {
+    "id": "ability.shuangji-yang",
+    "name": "双极转换·阳",
+    "description": "凝神为锋，化法作力。",
+    "style": "fiveElements",
+    "tier": 5,
+    "category": "spell",
+    "element": "none",
+    "castMilliseconds": 1000,
+    "cooldownMilliseconds": 60000,
+    "targetType": "self",
+    "attackConversion": "yang",
+    "manaCostFactor": 1,
+    "rootAttribute": "consciousness",
+    "discipline": "spell"
   }
 ]

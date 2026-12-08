@@ -1,0 +1,49 @@
+using System.Text.Json;
+using Domain.Common;
+
+namespace Domain.Combat;
+
+/// <summary>双极转换固定规格；两种状态共用到期时刻，层数只承载施放完成时的攻基。</summary>
+public static class AttackConversionRules
+{
+    internal const string YinSuppressionId = "buff.shuangji-yin-suppression";
+    internal const string YangSuppressionId = "buff.shuangji-yang-suppression";
+    internal const double DurationSeconds = 60;
+    internal const double SuppressionRatio = -999.99;
+
+    /// <summary>从配表读取阴阳方向；其余数值与状态由本规则唯一决定。</summary>
+    internal static AttackConversionSpec? Read(JsonElement ability) => JsonRead.Text(ability, "attackConversion") switch
+    {
+        "yin" => new(true, 0.30, "buff.shuangji-yin", "双极·阴", YinSuppressionId,
+            "双极·物攻压制", BuffEffectChannel.SpellAttackPower, BuffEffectChannel.AttackPowerPostRatio),
+        "yang" => new(false, 0.15, "buff.shuangji-yang", "双极·阳", YangSuppressionId,
+            "双极·术攻压制", BuffEffectChannel.ConvertedAttackPower, BuffEffectChannel.SpellAttackPostRatio),
+        _ => null
+    };
+
+    /// <summary>任一源攻压制在场时禁止两个方向再次起手。</summary>
+    internal static bool IsActive(CombatantState unit) => unit.BuffStacks(YinSuppressionId) > 0
+        || unit.BuffStacks(YangSuppressionId) > 0;
+
+    /// <summary>辨认换波可携带、结束行动时成对清除的转换状态。</summary>
+    internal static bool IsConversionBuff(string id) => id is "buff.shuangji-yin" or "buff.shuangji-yang"
+        or YinSuppressionId or YangSuppressionId;
+
+    /// <summary>双极两态只沿原行动携带，不允许随角色级 Buff 进入另一条行动或新会话。</summary>
+    public static PlayerCombatBuffState WithoutConversion(PlayerCombatBuffState carry)
+        => carry.Buffs.Any(b => IsConversionBuff(b.BuffId))
+            ? new(carry.Buffs.Where(b => !IsConversionBuff(b.BuffId)).ToArray())
+            : carry;
+
+    /// <summary>从当前波次的携带镜像抽出双极，剩余秒数已按战斗时钟定格。</summary>
+    internal static PlayerCombatBuffState? ConversionCarry(PlayerCombatBuffState carry)
+    {
+        if (!carry.Buffs.Any(b => IsConversionBuff(b.BuffId))) return null;
+        return new(carry.Buffs.Where(b => IsConversionBuff(b.BuffId)).ToArray());
+    }
+}
+
+/// <summary>双极单方向的攻基、固定层量子及成对状态定义。</summary>
+internal readonly record struct AttackConversionSpec(bool FromPhysical, double Ratio,
+    string GainId, string GainName, string SuppressionId, string SuppressionName,
+    BuffEffectChannel GainChannel, BuffEffectChannel SuppressionChannel);

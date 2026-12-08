@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Domain.Player;
 
 namespace Domain.Combat;
@@ -94,6 +95,10 @@ public sealed record DuelScriptEvent(
     double AttackerShieldAfter = 0,
     double TargetShieldAfter = 0)
 {
+    /// <summary>动作排定时的总时长（秒）；0 为衍生事件，null 为未记录。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? ActionDurationSeconds { get; init; }
+
     /// <summary>持续消耗品（阵盘）充能事件标记：回放扣件并刷新槽位持续时间，不下发前端动作表现。</summary>
     public const string SustainedActivateMarker = "@sustained-activate";
 }
@@ -229,6 +234,8 @@ public sealed record DuelPlaybackState(
         && Enum.IsDefined(ViewerOutcome)
         && double.IsFinite(DurationSeconds) && DurationSeconds > 0
         && Events is not null && Events.Count <= 200_000
+        && Events.All(frame => frame is not null && (frame.ActionDurationSeconds is not { } seconds
+            || double.IsFinite(seconds) && seconds >= 0))
         && SelfStagedSnapshot is not null && OpponentStagedSnapshot is not null
         && OpponentStats is not null
         && double.IsFinite(OpponentStats.MaxHitpoints) && OpponentStats.MaxHitpoints > 0

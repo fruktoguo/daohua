@@ -2,7 +2,8 @@ import { roundAwayFromZero, roundToEven } from './math.ts';
 import { SHIELD_STATUS_ID } from '../../triggerStates.ts';
 import { canObserveCasting, CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR } from '../../triggerCasting.ts';
 import { validateTrigger } from './validator.ts';
-import { abilityBuffSpecs, abilityChannel, usesSupportBranch } from './buffSpecs.ts';
+import { abilityAttackConversion, abilityBuffSpecs, abilityChannel, convertsDirectHealing, hasDirectHealing, usesSupportBranch } from './buffSpecs.ts';
+import { defaultAbilityTriggers } from './triggerEvaluator.ts';
 import {
   accumulateTraitModifiers,
   ALL_TRAITS,
@@ -730,6 +731,8 @@ function buildMonsterDefinition(
             value: skill.triggerHpRatio * 100,
           },
         ];
+      } else if (convertsDirectHealing(ability, traitIds)) {
+        triggers = defaultAbilityTriggers(ability, traitIds);
       } else if (Array.isArray(ability.defaultTriggers)) {
         triggers = ability.defaultTriggers;
       } else {
@@ -1118,7 +1121,12 @@ function deriveTriggerBuffIds(
     // 引导技能起手即挂引导状态（层数 = 剩余跳数），与治疗/进攻分支无关。
     const channelSpec = abilityChannel(ability);
     if (channelSpec) add(channelSpec.buffId);
-    if (ability.effectType === 'heal' || num(ability, 'flatHealing', 0) > 0 || num(ability, 'healingRatio', 0) > 0) continue;
+    const conversion = abilityAttackConversion(ability);
+    if (conversion) {
+      add(conversion.gainId);
+      add(conversion.suppressionId);
+    }
+    if (hasDirectHealing(ability)) continue;
     const onHit = abilityBuffSpecs(ability, 'onHitBuff', 'onHitBuffs');
     const hasOffensivePayload = onHit.length > 0
       || num(ability, 'damageRatio', 0) + num(ability, 'flatDamage', 0)
@@ -1148,6 +1156,8 @@ function deriveTriggerBuffIds(
   buffs.add(BuffIds.Jianjue);
   buffs.add(BuffIds.CantianJueyi);
   buffs.add(BuffIds.Tianshu);
+  buffs.add(BuffIds.Qingtian);
+  buffs.add(BuffIds.QingtianRage);
   buffs.add(SHIELD_STATUS_ID);
   // 保持与 TraitIds 引用的机制一致
   void TraitIds;

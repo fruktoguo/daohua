@@ -291,6 +291,7 @@ export function applyCombatSkillsToCombatant(
       if (unit.skills[i].ability.id === skills.castingAbilityId) {
         unit.pendingSkillIndex = i
         unit.nextAttackAtSeconds = Math.max(1e-9, skills.castRemainingSeconds)
+        unit.pendingActionDurationSeconds = unit.nextAttackAtSeconds
         break
       }
     }
@@ -432,6 +433,8 @@ export interface SimCombatExpeditionState {
   recentEvents: CombatEvent[] | null
   playerRespawnAtSeconds: number | null
   playerState: CombatantSnapshot | null
+  /** 仅单人同行动的非交锋相位携带双极；剩余战斗秒数冻结。 */
+  soloConversionCarry?: CombatBuffCarryState[]
   originNodeId: string | null
   isPinned: boolean
   selfIndex: number

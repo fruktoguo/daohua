@@ -26,6 +26,10 @@ internal static class CombatBuffSpec
     internal static bool UsesSupportBranch(string? targetType, bool hasOffensivePayload)
         => targetType == "self" || !hasOffensivePayload && targetType is not ("targetEnemy" or "allEnemies");
 
+    /// <summary>直接治疗与周期回复分开识别；仅前者能由生机绽放改成进攻。</summary>
+    internal static bool IsDirectHeal(JsonElement ability) => JsonRead.Text(ability, "effectType") == "heal"
+        || JsonRead.Number(ability, "healingRatio") > 0 || JsonRead.Number(ability, "flatHealing") > 0;
+
     /// <summary>
     /// 读取引导技能规格（总纲 §7.8.4）：<c>channel.ticks</c> 为总跳数、<c>channel.buffId</c>/<c>name</c> 为承载剩余跳数的引导状态。
     /// 未配置或结构不完整时返回 null；结构合法性由装载期 <see cref="SkillTriggerEvaluator.ValidateAbility"/> 把门。
