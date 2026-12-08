@@ -53,7 +53,7 @@ public sealed record DuelSettings(
     }
 }
 
-/// <summary>斗法匹配开关：仅在线推进路径提供撮合能力；离线补算必须传 null/不匹配以保持确定性。</summary>
+/// <summary>斗法撮合能力开关；历史补算不发起新对局，主服实时批推进可撮合已装载的离线挂机玩家。</summary>
 public sealed record DuelAdvanceOptions(bool MatchingEnabled);
 
 /// <summary>
@@ -120,8 +120,10 @@ public sealed record DuelPlaybackUnit(
         && Stats is not null
         && double.IsFinite(Stats.MaxHitpoints) && Stats.MaxHitpoints > 0
         && double.IsFinite(Stats.MaxManapoints) && Stats.MaxManapoints >= 0
-        && double.IsFinite(Hitpoints) && Hitpoints >= 0 && Hitpoints <= Stats.MaxHitpoints
-        && double.IsFinite(Manapoints) && Manapoints >= 0 && Manapoints <= Stats.MaxManapoints
+        && double.IsFinite(Hitpoints) && Hitpoints >= -1e-9
+        && Hitpoints <= Stats.MaxHitpoints + Math.Max(1e-9, Stats.MaxHitpoints * 1e-12)
+        && double.IsFinite(Manapoints) && Manapoints >= -1e-9
+        && Manapoints <= Stats.MaxManapoints + Math.Max(1e-9, Stats.MaxManapoints * 1e-12)
         && double.IsFinite(Shield) && Shield >= 0
         && (Skills is null || (Skills.Count <= 16 && Skills.All(slot => slot is not null
             && (slot.AbilityId?.Length ?? 0) <= 128
@@ -231,10 +233,10 @@ public sealed record DuelPlaybackState(
         && OpponentStats is not null
         && double.IsFinite(OpponentStats.MaxHitpoints) && OpponentStats.MaxHitpoints > 0
         && double.IsFinite(OpponentStats.MaxManapoints) && OpponentStats.MaxManapoints >= 0
-        && double.IsFinite(OpponentHitpoints) && OpponentHitpoints >= 0
-        && OpponentHitpoints <= OpponentStats.MaxHitpoints
-        && double.IsFinite(OpponentManapoints) && OpponentManapoints >= 0
-        && OpponentManapoints <= OpponentStats.MaxManapoints
+        && double.IsFinite(OpponentHitpoints) && OpponentHitpoints >= -1e-9
+        && OpponentHitpoints <= OpponentStats.MaxHitpoints + Math.Max(1e-9, OpponentStats.MaxHitpoints * 1e-12)
+        && double.IsFinite(OpponentManapoints) && OpponentManapoints >= -1e-9
+        && OpponentManapoints <= OpponentStats.MaxManapoints + Math.Max(1e-9, OpponentStats.MaxManapoints * 1e-12)
         && double.IsFinite(EventCursor) && EventCursor >= 0 && EventCursor <= Events.Count
         && CombatUnitStatDocument.IsValidList(ViewerStats, maxCount: 8)
         && (OpponentSkills is null || (OpponentSkills.Count <= 16 && OpponentSkills.All(slot => slot is not null

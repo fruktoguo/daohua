@@ -4,8 +4,8 @@ namespace Server.Clean;
 
 /// <summary>
 /// 在线断线宽限注册表（总纲18 §14.3）：拥有会话的连接断开后登记到期收尾，
-/// 宽限内在线位与实体常驻、按在线实时推进；到期执行「注销在线位 → 落盘卸载 → 触发 Expired」。
-/// 宽限时长为 0 时退化为断开即卸载的同步收尾；优雅停机立即收尾全部在途条目。
+/// 宽限内在线位与实体常驻、按在线实时推进；到期执行「注销在线位 → 离线落盘与留驻裁决 → 触发 Expired」。
+/// 宽限时长为 0 时断开即同步收尾；优雅停机立即收尾全部在途条目。
 /// </summary>
 public sealed class DisconnectGraceRegistry : IHostedService
 {
@@ -166,7 +166,7 @@ public sealed class DisconnectGraceRegistry : IHostedService
         }
     }
 
-    /// <summary>到期收尾固定顺序：注销在线位 → 按断线时刻落盘卸载 → 触发订阅；逐段记录异常不中断后续步骤。</summary>
+    /// <summary>到期收尾固定顺序：注销在线位 → 按断线时刻落盘并裁决留驻 → 触发订阅；逐段记录异常不中断后续步骤。</summary>
     private async Task RunTeardownAsync(Guid playerId, DateTimeOffset disconnectedAt)
     {
         try
@@ -180,12 +180,12 @@ public sealed class DisconnectGraceRegistry : IHostedService
         }
         try
         {
-            // 卸载失败时实体与脏标记保留，由刷盘轨道重试；异常只记录不吞没。
+            // 落盘或卸载失败时实体与脏标记保留，由刷盘轨道重试。
             await _runtime.RemoveAsync(playerId, flush: true, offlineSince: disconnectedAt, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "断线宽限收尾：玩家卸载失败 playerId={PlayerId}", playerId);
+            _logger.LogError(exception, "断线宽限收尾：玩家离线落盘或卸载失败 playerId={PlayerId}", playerId);
         }
         await AsyncEventDispatch.InvokeEachAsync(
             Expired, playerId, _logger, $"断线宽限收尾：Expired 订阅者异常 playerId={playerId:D}").ConfigureAwait(false);

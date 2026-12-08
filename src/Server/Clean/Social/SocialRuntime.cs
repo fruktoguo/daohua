@@ -62,6 +62,8 @@ public sealed class SocialRuntime
     private readonly PostgresPlayerCardAccessRepository? _playerCardAccess;
     /// <summary>组队讨伐的每队伍裁决门：按需分配并在无引用时回收释放，避免历史解散队伍门闩长期滞留。</summary>
     private readonly RefCountedGateMap<Guid> _partyGates = new();
+    // 因成员正在个人斗法而延后的开场；复用已有的会话对账周期重试，不改变队伍就绪代次。
+    private readonly ConcurrentDictionary<Guid, byte> _partyStartsWaitingForDuel = new();
     /// <summary>实例级通知并发门：跨并发存在感触发共享 4 个实际通知槽位。</summary>
     private readonly SemaphoreSlim _notifyGate = new(MaxNotifyParallelism, MaxNotifyParallelism);
     /// <summary>常驻成员簿：有人在线（含宽限期）的活跃会话里保持装载的离线成员（总纲18 §14.6）。</summary>
@@ -1958,6 +1960,7 @@ public sealed class SocialRuntime
         var session = await _repository.GetActivePartySessionAsync(partyId, cancellationToken);
         if (party is null)
         {
+            _partyStartsWaitingForDuel.TryRemove(partyId, out _);
             // 队伍已删但残留活跃会话（解散竞态漏网）：按名册散场收尾。
             if (session is not null)
                 await DissolveSessionAsync(session, reason, cancellationToken);
@@ -1965,6 +1968,7 @@ public sealed class SocialRuntime
         }
         if (session is not null)
         {
+            _partyStartsWaitingForDuel.TryRemove(partyId, out _);
             // 会话存续要求名册冻结：成员变动/目标节点漂移/斗法开关漂移/秘境与难度漂移/助战模式变更/满槽就绪失任一条件即散场。
             var stillTarget = await ResolveReadyTargetNodeAsync(party, cancellationToken);
             var rosterIntact = session.MemberIds.Count == party.Members.Count
@@ -1988,9 +1992,10 @@ public sealed class SocialRuntime
                 await DissolveSessionAsync(session, reason, cancellationToken);
             return;
         }
-        if (!forceDissolve
-            && await ResolveReadyTargetNodeAsync(party, cancellationToken) is { } targetNode)
+        if (!forceDissolve && await ResolveReadyTargetNodeAsync(party, cancellationToken) is { } targetNode)
             await StartSessionAsync(party, targetNode, cancellationToken);
+        else
+            _partyStartsWaitingForDuel.TryRemove(partyId, out _);
     }
 
     /// <summary>
@@ -2131,6 +2136,15 @@ public sealed class SocialRuntime
 
         using var owners = await PartyOpeningPlayers.AcquirePartyOpeningPlayersAsync(
             [.. party.Members.Select(member => member.PlayerId)], cancellationToken);
+        // 玩家门内检查真实队首：弃战虽已判胜，仍须等胜方实际入账、清除进行中标记。
+        foreach (var member in party.Members)
+            if (_players!.TryGetLoaded(member.PlayerId)?.State is { } state
+                && state.Actions.FirstOrDefault()?.Expedition?.Duel is { } duel
+                && state.Duel.ActiveDuelId == duel.DuelId)
+            {
+                _partyStartsWaitingForDuel.TryAdd(party.PartyId, 0);
+                return null;
+            }
         var snapshots = new ActionParticipantSnapshot[party.Members.Count];
         var evidence = new ParticipationOpeningMember[party.Members.Count];
         for (var i = 0; i < party.Members.Count; i++)
@@ -2192,6 +2206,7 @@ public sealed class SocialRuntime
         var participation = _participation ?? throw new InvalidOperationException("未装配行动参与权威宿主。");
         // 开场实际扣件、初始检查点与成员收件箱由会话宿主同事务提交，个人状态不预扣库存。
         await participation.CreateAsync(party.PartyId, spec, new ParticipationSessionOpening(party, owners.OwnerInstanceId, evidence), cancellationToken);
+        _partyStartsWaitingForDuel.TryRemove(party.PartyId, out _);
         return (sessionId, encounterId);
     }
 
@@ -2400,8 +2415,8 @@ public sealed class SocialRuntime
         // 装载不再改变在线状态（§14.1）：离线成员被强拉后仍保持离线锚点，只做业务变更。
         await _players.MutateOwnedAsync(memberId, aggregate => mutate?.Invoke(aggregate), cancellationToken);
         // 仅卸载本会话强拉的实体：真在线玩家、常驻成员与既有驻留实体不动（变更后复核注册表收窄竞态）。
-        if (!wasLoaded && !_presence.IsOnline(memberId) && !_residentMembers.ContainsKey(memberId))
-            await _players.RemoveAsync(memberId, flush: true, offlineSince: null, cancellationToken);
+        if (!_presence.IsOnline(memberId))
+            await _players.UnloadTransientOfflineIfNeededAsync(memberId, wasLoaded, cancellationToken);
     }
 
     /// <summary>
@@ -2450,7 +2465,7 @@ public sealed class SocialRuntime
         var loaded = (await _players.GetLoadedSnapshotsAsync(cancellationToken))
             .Where(snapshot => snapshot.State.Actions.Any(action => action.Participation is not null)
                 || _participation?.RequiresReconciliation(snapshot.PlayerId) == true).ToArray();
-        var parties = new HashSet<Guid>();
+        var parties = new HashSet<Guid>(_partyStartsWaitingForDuel.Keys);
         foreach (var snapshot in loaded)
         {
             try
@@ -2514,18 +2529,16 @@ public sealed class SocialRuntime
             // 期望但未装载：强拉常驻——装载对账自身完成会话绑定与收件箱消费，不改变在线状态。
             foreach (var memberId in expected)
             {
-                if (_players.TryGetLoaded(memberId) is not null)
-                {
-                    _residentMembers.TryAdd(memberId, 0);
-                    continue;
-                }
+                if (_residentMembers.ContainsKey(memberId) && _players.TryGetLoaded(memberId) is not null) continue;
+                // 先登记接管，再走玩家门内装载：若斗法退驻已开始，则等它结束后重新装载。
+                _residentMembers.TryAdd(memberId, 0);
                 try
                 {
                     await _players.LoadAsync(memberId, cancellationToken);
-                    _residentMembers[memberId] = 0;
                 }
                 catch (Exception exception)
                 {
+                    _residentMembers.TryRemove(memberId, out _);
                     _logger.LogError(exception, "会话常驻成员装载失败：成员 {PlayerId}，下轮对账重试。", memberId);
                 }
             }

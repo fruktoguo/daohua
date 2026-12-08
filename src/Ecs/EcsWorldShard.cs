@@ -418,6 +418,9 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     public ValueTask RunPlayerOnceAsync(Guid playerId, DateTimeOffset target, CancellationToken cancellationToken = default)
         => new(RunOnceCoreAsync(target, playerId, cancellationToken));
 
+    internal ValueTask RunPlayerForDuelBatchAsync(Guid playerId, DateTimeOffset target, CancellationToken cancellationToken)
+        => new(RunOnceCoreAsync(target, playerId, cancellationToken, allowOfflineDuelMatching: true));
+
     /// <summary>导出单个玩家的完整领域快照与资产余额。</summary>
     public EcsPlayerSnapshot ExportSnapshot(Guid playerId)
         => ExecuteOwned(() => ExportSnapshotCore(playerId));
@@ -523,6 +526,29 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
             identity.StateVersion = checked(identity.StateVersion + 1);
             identity.MarkDirty(PlayerSectionKind.Settings);
             return true;
+        });
+
+    /// <summary>
+    /// 在 Fiber 所有权内强制将玩家转为彻底离线：无论原状态是在线还是离线挂机，均将离线锚点写入已越过收益上限的时刻，
+    /// 立即停止后续离线挂机与冷算，同时保留原有行动队列配置。
+    /// </summary>
+    public void ForceCompletelyOffline(Guid playerId, DateTimeOffset now)
+        => ExecuteOwned(() =>
+        {
+            var player = GetPlayer(playerId);
+            var identity = player.GetOrAddComponent<PlayerIdentityComponent>();
+            var wasOnline = identity.Presence == PresenceState.Online;
+            identity.Presence = PresenceState.Offline;
+            identity.OfflineSinceAt = PlayerLifecycleRules.ComputeForcedCompletelyOfflineAnchor(now);
+            if (wasOnline)
+            {
+                player.GetComponent<PlayerDuelComponent>()!.Duel.ResetOfflineReport(
+                    player.GetComponent<PlayerActionQueueComponent>()!.LastAdvancedAt.ToUnixTimeMilliseconds() / 1000d);
+                identity.MarkDirty(PlayerSectionKind.Duel);
+            }
+            identity.StateVersion = checked(identity.StateVersion + 1);
+            identity.MarkDirty(PlayerSectionKind.Progression);
+            identity.MarkDirty(PlayerSectionKind.Settings);
         });
 
     /// <summary>资产事务失败或宿主回滚时，在原实体上恢复完整快照与钱包。</summary>
@@ -713,7 +739,8 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     internal ValueTask<T> RunParticipationOwnedAsync<T>(Func<YuoWorld, T> advance, CancellationToken cancellationToken)
         => RunOwnedMailboxAsync(() => advance(World), cancellationToken);
 
-    private async Task RunOnceCoreAsync(DateTimeOffset target, Guid? playerId, CancellationToken cancellationToken)
+    private async Task RunOnceCoreAsync(DateTimeOffset target, Guid? playerId, CancellationToken cancellationToken,
+        bool allowOfflineDuelMatching = false)
     {
         using (RuntimeInstrumentation.Measure("queue.owner_wait"))
             await _ownerGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -744,7 +771,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                 var pendingEvents = _simulationEvents.TryGetValue(id, out var prevEvents) && prevEvents.Count > 0
                     ? prevEvents.ToArray() : null;
                 backups[id] = (state, assets, identity.DirtySections.ToArray(), identity.DirtyMarks.ToArray(), pendingResult, pendingEvents);
-                executions[id] = EcsActionExecutionComponent.Attach(entity, GameData, target, _duelAdvance);
+                executions[id] = EcsActionExecutionComponent.Attach(entity, GameData, target, _duelAdvance, allowOfflineDuelMatching);
             }
             var cursor = executions.Count > 0 ? executions.Values.Min(EcsActionSession.Current) : target;
             var steps = 0;

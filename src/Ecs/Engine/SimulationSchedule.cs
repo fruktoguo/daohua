@@ -71,7 +71,12 @@ public static class SimulationSchedule
                         Consider(Math.Max(0, expedition.PhaseDurationSeconds - expedition.PhaseElapsedSeconds));
                         break;
                     case CombatExpeditionPhase.Duel:
-                        if (expedition.Duel is { } playback && !playback.Resolved)
+                        if (expedition.Duel is { Resolved: true })
+                        {
+                            // 对手弃战只先标记胜局；及时唤醒权威回放入账，清掉进行中标记。
+                            Consider(0);
+                        }
+                        else if (expedition.Duel is { } playback)
                         {
                             // 回放按剧本时间轴推进：下一事件或终局结算。
                             var cursor = (int)playback.EventCursor;

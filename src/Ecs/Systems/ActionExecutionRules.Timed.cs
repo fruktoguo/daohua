@@ -146,7 +146,7 @@ internal static partial class ActionExecutionRules
         var nearest = Math.Round(carry);
         if (Math.Abs(carry - nearest) <= SecondQuantizationEpsilon) carry = nearest;
         var floorSeconds = Math.Floor(carry);
-        player.Progression.SimulationCarrySeconds = carry - floorSeconds;
+        player.Progression.SimulationCarrySeconds = Math.Max(0, carry - floorSeconds);
         if (floorSeconds > MaxWholeSecondsPerApply)
             throw new DomainException(DomainErrorCode.InvariantViolation, "单次模拟整秒数超出可推进范围。");
         return (long)floorSeconds;

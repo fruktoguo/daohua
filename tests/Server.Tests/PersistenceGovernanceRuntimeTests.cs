@@ -15,6 +15,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Protocol;
 using Server.Clean;
+using Server.Clean.Social;
 using Xunit;
 using YuoCore.Ecs;
 using YuoCore.Runtime;
@@ -326,8 +327,8 @@ public sealed class PersistenceGovernanceRuntimeTests
             SectionCodec.DecodeAggregate((await sections.LoadAsync(playerA))!).LastSimulatedAt);
 
         // 场景 B：卸载场景 A 玩家避免串场撮合，再起一对玩家，撮合后主动认输弃战（queue.clear）
-        await adapter.RemoveAsync(playerA, flush: true, offlineSince: clock.UtcNow);
-        await adapter.RemoveAsync(playerB, flush: true, offlineSince: clock.UtcNow);
+        await adapter.RemoveAsync(playerA, flush: true, offlineSince: null);
+        await adapter.RemoveAsync(playerB, flush: true, offlineSince: null);
 
         var playerC = Guid.NewGuid();
         var playerD = Guid.NewGuid();
@@ -372,6 +373,257 @@ public sealed class PersistenceGovernanceRuntimeTests
         Assert.NotNull(dPersistedDuel);
         Assert.True(dPersistedDuel!.Forfeited);
         Assert.True(dPersistedDuel.Resolved);
+    }
+
+    [Fact]
+    public async Task PvpDuel_BothDisconnectedPlayersMatchAndSettleWhileOffline()
+    {
+        var catalog = LoadIsolatedCatalog();
+        var clock = new TestSimulationClock(Epoch);
+        var sections = new MultiPlayerSections();
+        var assets = new MultiPlayerAssets();
+        var duelLogs = new RecordingDuelLogRepository();
+        var options = CreateOptions(600) with { OfflineGrace = TimeSpan.Zero };
+        using var ecs = new EcsGameRuntime(catalog, Epoch, shardCount: 2, duelAdvance: new DuelAdvanceOptions(MatchingEnabled: true));
+        await using var adapter = new EcsPlayerRuntimeAdapter(ecs, sections, assets, new RecordingEconomy(sections, assets), catalog,
+            NullLogger<EcsPlayerRuntimeAdapter>.Instance, clock, serverOptions: options, duelLogs: duelLogs);
+        var presence = new OnlinePresenceRegistry();
+        var grace = new DisconnectGraceRegistry(presence, adapter, clock, options, NullLogger<DisconnectGraceRegistry>.Instance);
+        var playerA = Guid.Parse("56000000-0000-4000-8000-00000000000a");
+        var playerB = Guid.Parse("56000000-0000-4000-8000-00000000000b");
+        sections.Seed(CreateDuelistBundle(playerA, "离线剑修", catalog.Fingerprint, "item.ningxue-grass", 3, equipSkill: true));
+        sections.Seed(CreateDuelistBundle(playerB, "离线散修", catalog.Fingerprint, "item.peach-wood", 2, equipSkill: false));
+
+        foreach (var player in new[] { playerA, playerB })
+        {
+            var attached = await adapter.AttachConnectionAsync(player);
+            await presence.RegisterAsync(player, attached.DisplayName, null);
+            await EnqueueCombatAsync(adapter, player);
+            await grace.ScheduleAsync(player, Epoch);
+            Assert.False(presence.IsOnline(player));
+            var offline = Assert.IsType<PlayerRuntimeSnapshot>(adapter.TryGetLoaded(player));
+            Assert.Equal(PresenceState.Offline, offline.State.Presence);
+            Assert.Equal(Epoch, offline.State.OfflineSinceAt);
+            // HTTP 请求在连接装载前取样，迟到的 finally 也不能卸掉已由斗法接管的实体。
+            await adapter.UnloadTransientOfflineIfNeededAsync(player, wasLoaded: false);
+            Assert.NotNull(adapter.TryGetLoaded(player));
+        }
+
+        await AdvanceToFirstDuelAsync(adapter, clock, playerA);
+        var first = Assert.IsType<DuelPlaybackState>(adapter.TryGetLoaded(playerA)!.State.Actions[0].Expedition?.Duel);
+        var second = Assert.IsType<DuelPlaybackState>(adapter.TryGetLoaded(playerB)!.State.Actions[0].Expedition?.Duel);
+        Assert.Equal(first.DuelId, second.DuelId);
+        Assert.NotEqual(first.ViewerIsInitiator, second.ViewerIsInitiator);
+        Assert.False(first.Resolved);
+        Assert.False(second.Resolved);
+
+        var pause = await adapter.ExecuteAsync(playerB, "queue.configure",
+            JsonSerializer.SerializeToElement(new { paused = true }), 0, Guid.NewGuid());
+        Assert.Equal("DUEL_IN_PROGRESS", pause.Code);
+        Assert.False(pause.Snapshot.State.Settings.QueuePaused);
+
+        clock.Advance(TimeSpan.FromSeconds(first.DurationSeconds + 1));
+        await adapter.AdvanceAllAsync(clock.UtcNow);
+
+        var entry = Assert.Single(duelLogs.Entries);
+        Assert.Equal(first.DuelId, entry.DuelId);
+        Assert.Equal(playerA, entry.WinnerPlayerId);
+        Assert.False(entry.Forfeited);
+        foreach (var player in new[] { playerA, playerB })
+        {
+            var stored = SectionCodec.DecodeAggregate((await sections.LoadAsync(player))!);
+            Assert.Equal(PresenceState.Offline, stored.Presence);
+            Assert.Null(stored.Duel.ActiveDuelId);
+        }
+        var loser = SectionCodec.DecodeAggregate((await sections.LoadAsync(playerB))!);
+        Assert.True(loser.Duel.CooldownUntilUnixSeconds > clock.UtcNow.ToUnixTimeSeconds());
+        Assert.DoesNotContain(loser.Duel.StagedItems, item => item.ItemId == "item.peach-wood");
+        Assert.Equal(2, (await assets.LoadBalancesAsync(playerA)).Single(b => b.AssetId == "item.peach-wood").Quantity);
+    }
+
+    [Theory]
+    [InlineData(false, 48, false, false)]
+    [InlineData(true, 72, false, false)]
+    [InlineData(false, 48, true, false)]
+    [InlineData(false, 48, false, true)]
+    public async Task PvpDuel_DoesNotStartAcrossOfflineIncomeCapAndCatchesUpOrUnloads(
+        bool monthlyCard, int hours, bool reconnect, bool failTerminalCheckpoint)
+    {
+        var catalog = LoadIsolatedCatalog();
+        var deadline = Epoch.AddHours(hours);
+        var clock = new TestSimulationClock(deadline.AddMilliseconds(-500));
+        var sections = new MultiPlayerSections();
+        var assets = new MultiPlayerAssets();
+        var options = CreateOptions(600) with
+        {
+            OfflineGrace = TimeSpan.Zero,
+            OnlineCheckpointInterval = failTerminalCheckpoint ? TimeSpan.FromMilliseconds(375) : TimeSpan.FromMinutes(10)
+        };
+        var economy = new RecordingEconomy(sections, assets);
+        var ownership = new RecordingDuelOwnership();
+        using var ecs = new EcsGameRuntime(catalog, clock.UtcNow, duelAdvance: new DuelAdvanceOptions(MatchingEnabled: true));
+        await using var adapter = new EcsPlayerRuntimeAdapter(ecs, sections, assets, economy, catalog,
+            NullLogger<EcsPlayerRuntimeAdapter>.Instance, clock, serverOptions: options, ownership: ownership);
+        var grace = new DisconnectGraceRegistry(new OnlinePresenceRegistry(), adapter, clock, options, NullLogger<DisconnectGraceRegistry>.Instance);
+        var offlineId = Guid.NewGuid();
+        var onlineId = Guid.NewGuid();
+        var players = new[] { offlineId, onlineId };
+        foreach (var player in players)
+        {
+            sections.Seed(CreateDuelistBundle(player, "封顶边界道友", catalog.Fingerprint, "item.ningxue-grass", 1,
+                equipSkill: false, at: clock.UtcNow, configure: aggregate =>
+                {
+                    if (monthlyCard) aggregate.SetMonthlyCardExpiresAt(Epoch.AddHours(1));
+                    if (failTerminalCheckpoint && player == offlineId)
+                        aggregate.StageItem(new ItemId("item.peach-wood"), 1,
+                            deadline.AddSeconds(-catalog.Duel.StagedSettleSeconds).ToUnixTimeSeconds());
+                }));
+            await adapter.AttachConnectionAsync(player);
+            await EnqueueCombatAsync(adapter, player);
+            // 直接建立合法波间搜寻：结束后双方都有遭遇计数，而离线方只剩 0.25 秒挂机额度。
+            SetDuelSearchBoundary(ecs, catalog, player);
+        }
+
+        await grace.ScheduleAsync(offlineId, Epoch);
+        Assert.NotNull(adapter.TryGetLoaded(offlineId));
+
+        clock.SetNow(deadline.AddMilliseconds(-250));
+        await adapter.AdvanceAllAsync(clock.UtcNow);
+        Assert.All(players, player =>
+        {
+            var state = adapter.TryGetLoaded(player)!.State;
+            Assert.Null(state.Duel.ActiveDuelId);
+            Assert.Equal(2, state.Duel.EncounterCharges);
+        });
+        var pve = Assert.IsType<CombatExpeditionState>(adapter.TryGetLoaded(offlineId)!.State.Actions[0].Expedition);
+        Assert.Equal(CombatExpeditionPhase.Combat, pve.Phase);
+        Assert.Equal(0.125, pve.BattleElapsedSeconds, precision: 6);
+
+        if (reconnect)
+        {
+            // 模拟封顶与下一次后台清理之间抢先握手：只补齐封顶前剩余的 0.25 秒战斗。
+            clock.SetNow(deadline.AddSeconds(3));
+            var connected = await adapter.AttachConnectionAsync(offlineId);
+            Assert.Equal(PresenceState.Online, connected.State.Presence);
+            Assert.Null(connected.State.OfflineSinceAt);
+            Assert.Equal(clock.UtcNow, connected.LastSimulatedAt);
+            Assert.Equal(0.375, connected.State.Actions[0].Expedition!.BattleElapsedSeconds, precision: 6);
+            Assert.Empty(ownership.Released);
+            return;
+        }
+
+        clock.SetNow(deadline);
+        if (failTerminalCheckpoint)
+        {
+            economy.FailNextCommit = true;
+            await Assert.ThrowsAsync<IOException>(() => adapter.AdvanceAllAsync(clock.UtcNow).AsTask());
+            Assert.Equal(deadline.AddMilliseconds(-250), adapter.TryGetLoaded(offlineId)!.LastSimulatedAt);
+            Assert.Empty(ownership.Released);
+        }
+        await adapter.AdvanceAllAsync(clock.UtcNow);
+        Assert.Null(adapter.TryGetLoaded(offlineId));
+        Assert.NotNull(adapter.TryGetLoaded(onlineId));
+        Assert.Equal([offlineId], ownership.Released);
+        var stored = SectionCodec.DecodeAggregate((await sections.LoadAsync(offlineId))!);
+        Assert.Equal(Epoch, stored.OfflineSinceAt);
+        Assert.Equal(deadline, stored.LastSimulatedAt);
+    }
+
+    [Fact]
+    public async Task PvpDuel_TemporaryOfflineLoadIsNotAnOpponent()
+    {
+        var catalog = LoadIsolatedCatalog();
+        var clock = new TestSimulationClock(Epoch);
+        var sections = new MultiPlayerSections();
+        var assets = new MultiPlayerAssets();
+        using var ecs = new EcsGameRuntime(catalog, Epoch, duelAdvance: new DuelAdvanceOptions(MatchingEnabled: true));
+        await using var adapter = new EcsPlayerRuntimeAdapter(ecs, sections, assets, new RecordingEconomy(sections, assets), catalog,
+            NullLogger<EcsPlayerRuntimeAdapter>.Instance, clock);
+        var solo = Guid.NewGuid();
+        var temporary = Guid.NewGuid();
+        foreach (var player in new[] { solo, temporary })
+        {
+            sections.Seed(CreateDuelistBundle(player, "试炼道友", catalog.Fingerprint, "item.peach-wood", 1, equipSkill: false));
+            await EnqueueCombatAsync(adapter, player);
+        }
+        await adapter.AttachConnectionAsync(solo);
+        SetDuelSearchBoundary(ecs, catalog, solo);
+        SetDuelSearchBoundary(ecs, catalog, temporary);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await adapter.AdvanceAllAsync(clock.UtcNow);
+        Assert.True(adapter.TryGetLoaded(solo)!.State.Actions[0].Expedition?.DuelSeekFailed);
+        Assert.Null(adapter.TryGetLoaded(solo)!.State.Duel.ActiveDuelId);
+        Assert.Equal(CombatExpeditionPhase.Combat, adapter.TryGetLoaded(temporary)!.State.Actions[0].Expedition?.Phase);
+        Assert.Null(adapter.TryGetLoaded(temporary)!.State.Duel.ActiveDuelId);
+        await adapter.UnloadTransientOfflineIfNeededAsync(temporary, wasLoaded: false);
+        Assert.Null(adapter.TryGetLoaded(temporary));
+    }
+
+    [Fact]
+    public async Task PvpDuel_ConfirmedDisconnectCheckpointRestoresResidentWithoutReplayingAssets()
+    {
+        var catalog = LoadIsolatedCatalog();
+        var clock = new TestSimulationClock(Epoch);
+        var sections = new MultiPlayerSections();
+        var assets = new MultiPlayerAssets();
+        var economy = new RecordingEconomy(sections, assets);
+        var options = CreateOptions(600) with { OfflineGrace = TimeSpan.Zero };
+        var ownership = new RecordingDuelOwnership();
+        using var ecs = new EcsGameRuntime(catalog, Epoch, duelAdvance: new DuelAdvanceOptions(MatchingEnabled: true));
+        await using var adapter = new EcsPlayerRuntimeAdapter(ecs, sections, assets, economy, catalog,
+            NullLogger<EcsPlayerRuntimeAdapter>.Instance, clock, serverOptions: options, ownership: ownership);
+        var grace = new DisconnectGraceRegistry(new OnlinePresenceRegistry(), adapter, clock, options, NullLogger<DisconnectGraceRegistry>.Instance);
+        var playerId = Guid.NewGuid();
+        const string item = "item.peach-wood";
+        sections.Seed(CreateDuelistBundle(playerId, "断线写回道友", catalog.Fingerprint, "item.ningxue-grass", 1, equipSkill: false,
+            configure: aggregate => aggregate.StageItem(new ItemId(item), 3, Epoch.AddHours(-1).ToUnixTimeSeconds())));
+        await adapter.AttachConnectionAsync(playerId);
+        await EnqueueCombatAsync(adapter, playerId);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await adapter.AdvanceAllAsync(clock.UtcNow);
+        Assert.Empty(await assets.LoadBalancesAsync(playerId));
+
+        economy.LoseNextCommitAck = true;
+        await grace.ScheduleAsync(playerId, clock.UtcNow);
+        Assert.NotNull(economy.UnconfirmedCommit);
+        Assert.Equal(3, (await assets.LoadBalancesAsync(playerId)).Single(balance => balance.AssetId == item).Quantity);
+
+        economy.AllowConfirmCommit = true;
+        await adapter.AdvanceAllAsync(clock.UtcNow);
+        var restored = Assert.IsType<PlayerRuntimeSnapshot>(adapter.TryGetLoaded(playerId));
+        Assert.Equal(PresenceState.Offline, restored.State.Presence);
+        Assert.Empty(ownership.Released);
+        await adapter.FlushAsync(playerId, force: true);
+        Assert.Single(economy.Requests, request => request.Deltas.Any(delta => delta.AssetId == item));
+    }
+
+    private static void SetDuelSearchBoundary(EcsGameRuntime ecs, GameDataCatalog catalog, Guid player)
+        => ecs.MutatePlayer(player, aggregate =>
+        {
+            var action = aggregate.Actions[0];
+            var encounter = catalog.CombatEncounters["encounter.test-qi-beast"];
+            action.Status = ActionQueueStatus.Running;
+            action.Expedition = SimulationEngine.CreateCombatSearchState(aggregate, action, encounter,
+                CombatExpeditionPhase.Search, catalog, seed: 123L) with { PhaseDurationSeconds = 0.125 };
+            aggregate.Touch(PlayerSectionKind.ActionQueue);
+        });
+
+    private sealed class RecordingDuelOwnership : IPlayerOwnershipStore
+    {
+        public List<Guid> Released { get; } = [];
+
+        public ValueTask<bool> AcquireAsync(Guid playerId, Guid ownerInstanceId, TimeSpan lease, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(true);
+
+        public ValueTask<bool> RenewAsync(Guid playerId, Guid ownerInstanceId, TimeSpan lease, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(true);
+
+        public ValueTask ReleaseAsync(Guid playerId, Guid ownerInstanceId, CancellationToken cancellationToken = default)
+        {
+            Released.Add(playerId);
+            return ValueTask.CompletedTask;
+        }
     }
 
     [Fact]
@@ -1186,6 +1438,9 @@ public sealed class PersistenceGovernanceRuntimeTests
         public List<EconomyTransactionRequest> Requests { get; } = [];
         public bool FailNextCommit { get; set; }
         public Guid? FailCommitsForPlayerId { get; set; }
+        public bool LoseNextCommitAck { get; set; }
+        public bool AllowConfirmCommit { get; set; }
+        public EconomyTransactionResult? UnconfirmedCommit { get; private set; }
 
         public async ValueTask<EconomyTransactionResult> CommitAsync(EconomyTransactionRequest request, CancellationToken cancellationToken = default)
         {
@@ -1200,9 +1455,16 @@ public sealed class PersistenceGovernanceRuntimeTests
             var updated = assets.Apply(request.Deltas);
             if (request.Sections is { Count: > 0 } || request.Receipts is { Count: > 0 })
                 await sections.EnqueueSectionsAsync(request.Sections ?? [], request.Receipts ?? [], cancellationToken).ConfigureAwait(false);
-            return new EconomyTransactionResult(
+            var result = new EconomyTransactionResult(
                 request.TransactionId, request.IdempotencyKey, true, false, DateTimeOffset.UtcNow, request.ResultPayload, updated);
+            if (!LoseNextCommitAck) return result;
+            LoseNextCommitAck = false;
+            UnconfirmedCommit = result;
+            throw new EconomyCommitOutcomeUnknownException(request.TransactionId, new IOException("模拟断线检查点回执丢失"));
         }
+
+        public ValueTask<EconomyTransactionResult?> FindCommittedAsync(EconomyTransactionRequest request, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(AllowConfirmCommit && UnconfirmedCommit?.TransactionId == request.TransactionId ? UnconfirmedCommit : null);
     }
 
     private sealed class RecordingLifecycleAuditStore : IPlayerLifecycleAuditStore

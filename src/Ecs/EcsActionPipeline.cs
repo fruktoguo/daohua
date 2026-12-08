@@ -96,10 +96,11 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     /// <param name="entity">玩家实体。</param>
     /// <param name="catalog">本请求使用的配表目录。</param>
     /// <param name="target">请求目标时刻；不得早于玩家上次推进时刻。</param>
-    /// <param name="duelAdvance">斗法推进选项；null 表示无撮合环境（离线/冷挂机补算）。</param>
+    /// <param name="duelAdvance">斗法推进选项；null 表示无撮合环境。</param>
+    /// <param name="allowOfflineDuelMatching">调用方同批处理斗法撮合；单人装载补算不设置。</param>
     public static EcsActionExecutionComponent Attach(
         YuoEntity entity, GameDataCatalog catalog, DateTimeOffset target,
-        DuelAdvanceOptions? duelAdvance = null)
+        DuelAdvanceOptions? duelAdvance = null, bool allowOfflineDuelMatching = false)
     {
         var component = entity.GetOrAddComponent<EcsActionExecutionComponent>();
         if (component.Queue is not null && !component.Committed)
@@ -123,8 +124,6 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         component.Request = new();
         component.Versions = new();
         component.Core = new();
-        // 仅在线玩家可参与周期斗法撮合；离线补算路径（Presence != Online）必须禁用，防止吞噬后续补算时间窗口。
-        component.DuelAdvance = player.Presence == PresenceState.Online ? duelAdvance : null;
         component.From = component.Cursor = from;
         // 离线收益封顶（§14.2 / 总纲 §33）：无月卡 48h，月卡有效期内离线 72h；
         // 边界 = min(请求起点 + limit 保险丝, 离线锚点 + limit)。
@@ -135,6 +134,10 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         component.IncomeCapBoundary = player.OfflineSinceAt is { } anchor
             && anchor.Add(offlineLimit) < fuse
                 ? anchor.Add(offlineLimit) : fuse;
+        // 连接状态不是撮合能力：只有同批收口的实时推进才允许离线玩家等待对手，历史补算不能停在 DuelPending。
+        var canMatch = player.Presence == PresenceState.Online
+            || (allowOfflineDuelMatching && player.Presence == PresenceState.Offline && target < component.IncomeCapBoundary);
+        component.DuelAdvance = canMatch ? duelAdvance : null;
         component.ComputeTarget = target < component.IncomeCapBoundary ? target : component.IncomeCapBoundary;
         // 起点已越过收益边界：本请求不产生收益窗口，但仍执行到时钟推进（时间只前进不后退）。
         if (component.ComputeTarget < from) component.ComputeTarget = from;

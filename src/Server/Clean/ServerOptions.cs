@@ -111,7 +111,7 @@ public sealed record ServerOptions(
     public TimeSpan OfflineBatchInterval { get; init; } = TimeSpan.FromHours(1);
     /// <summary>本地兜底执行 CPU 上限（ComputeNode:LocalFallbackMaxCpuPercent）：无节点接入时仅当进程 CPU 低于该百分比才允许本地领取离线批算任务；节点在场时本地执行器恒不领取（节点优先）</summary>
     public int ComputeLocalFallbackMaxCpuPercent { get; init; } = 50;
-    /// <summary>在线断线宽限（OfflineIdle:GraceSeconds）：断线后在线位与实体保留该时长，0 表示断开即卸载</summary>
+    /// <summary>在线断线宽限（OfflineIdle:GraceSeconds）：断线后在线位与实体保留该时长，0 表示断开即转离线</summary>
     public TimeSpan OfflineGrace { get; init; } = TimeSpan.FromSeconds(300);
 
     /// <summary>派发链是否具备可运行配置（启用 + 共享令牌或任一节点映射令牌齐备；节点组经 compute-link 动态拨入）</summary>

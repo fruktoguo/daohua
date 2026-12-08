@@ -30,6 +30,85 @@ public sealed class PlayerAggregateTests
     }
 
     /// <summary>
+    /// 恢复边界容忍气血/灵力因双精度浮点舍入产生的极小超上限（如 1 ULP）并钳制回上限，
+    /// 同时继续拒绝真实超出上限的非法状态。
+    /// </summary>
+    [Fact]
+    public void RestoreClampsTinyFloatingPointOvershootAndRejectsRealOverflow()
+    {
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "浮点容差", Baseline, "catalog-a");
+        var exported = player.ExportState();
+        const double maxHp = 52398.155905242944;
+        const double hpWith1UlpOvershoot = 52398.15590524295;
+        const double maxMp = 45579.7973121361;
+        var mpWith1UlpOvershoot = Math.BitIncrement(maxMp);
+
+        var restored = PlayerAggregate.Restore(exported with
+        {
+            Combat = exported.Combat with
+            {
+                Hitpoints = hpWith1UlpOvershoot,
+                MaxHitpoints = maxHp,
+                Manapoints = mpWith1UlpOvershoot,
+                MaxManapoints = maxMp
+            }
+        });
+
+        Assert.Equal(maxHp, restored.Resources.Hitpoints);
+        Assert.Equal(maxMp, restored.Resources.Manapoints);
+
+        var clampedBoundary = PlayerAggregate.Restore(exported with
+        {
+            Progression = exported.Progression with { SimulationCarrySeconds = -1e-12 },
+            World = exported.World with { EdgeProgress = 1.0 + 1e-12 },
+            Combat = exported.Combat with
+            {
+                Hitpoints = -1e-12,
+                MaxHitpoints = maxHp,
+                Manapoints = -1e-12,
+                MaxManapoints = maxMp,
+                RegenCarrySeconds = 5.0
+            }
+        });
+        Assert.Equal(0d, clampedBoundary.Progression.SimulationCarrySeconds);
+        Assert.Equal(1d, clampedBoundary.World.EdgeProgress);
+        Assert.Equal(0d, clampedBoundary.Resources.Hitpoints);
+        Assert.Equal(0d, clampedBoundary.Resources.Manapoints);
+        Assert.Equal(0d, clampedBoundary.Resources.RegenCarrySeconds);
+
+        var duelStats = CombatantStats.Create(maxHp, 100, 50, 1.0, 100, 10, CombatDamageKind.Physical) with { MaxManapoints = maxMp };
+        var duelUnitWith1Ulp = new DuelPlaybackUnit("p1", "测试", "player", duelStats, hpWith1UlpOvershoot, mpWith1UlpOvershoot);
+        Assert.True(duelUnitWith1Ulp.IsValid);
+        var duelUnitOverflow = new DuelPlaybackUnit("p1", "测试", "player", duelStats, maxHp + 0.01, maxMp);
+        Assert.False(duelUnitOverflow.IsValid);
+
+        Assert.Throws<DomainException>(() => PlayerAggregate.Restore(exported with
+        {
+            Combat = exported.Combat with
+            {
+                Hitpoints = maxHp + 0.01,
+                MaxHitpoints = maxHp
+            }
+        }));
+        Assert.Throws<DomainException>(() => PlayerAggregate.Restore(exported with
+        {
+            Combat = exported.Combat with
+            {
+                Manapoints = maxMp + 0.01,
+                MaxManapoints = maxMp
+            }
+        }));
+        Assert.Throws<DomainException>(() => PlayerAggregate.Restore(exported with
+        {
+            Combat = exported.Combat with { RegenCarrySeconds = 5.01 }
+        }));
+        Assert.Throws<DomainException>(() => PlayerAggregate.Restore(exported with
+        {
+            World = exported.World with { EdgeProgress = 1.01 }
+        }));
+    }
+
+    /// <summary>
     /// 物品栏域词表与槽位容量：历练栏 6 槽（下标 0-5），技艺栏与战斗每组各 3 槽；
     /// 旧行动类型 cultivation 已并入历练栏，不再是合法栏域。
     /// </summary>

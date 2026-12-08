@@ -182,6 +182,36 @@ public sealed class TraitAwakeningPostgresTests
         Assert.Equal(0d, await ReadStonesAsync(source, player));
     }
 
+    [Fact]
+    public async Task ConfirmedTemporaryAwakeningReleasesResidentLeaseAfterHttpTeardown()
+    {
+        var source = await OpenTestDatabaseAsync();
+        var (player, now) = await SeedAsync(source);
+        var sections = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var receipts = new PostgresCommandReceiptRepository(source);
+        var ownership = new PostgresPlayerOwnershipRepository(source);
+        var economy = new FaultEconomy(new PostgresEconomyRepository(source, NullLogger<PostgresEconomyRepository>.Instance),
+            committedBeforeDisconnect: true, lookupImmediately: false);
+        await using var runtime = CreateRuntime(source, sections, receipts, economy, now, ownership);
+
+        await Assert.ThrowsAsync<EconomyCommitOutcomeUnknownException>(async () =>
+            await ExecuteAsync(runtime, player, Guid.NewGuid(), TraitAwakeningCatalog.Value.Revision));
+        await runtime.UnloadTransientOfflineIfNeededAsync(player, wasLoaded: false);
+        Assert.NotNull(runtime.TryGetLoaded(player));
+        var otherOwner = Guid.NewGuid();
+        Assert.False(await ownership.AcquireAsync(player, otherOwner, TimeSpan.FromSeconds(30)));
+
+        economy.AllowLookup = true;
+        await runtime.AdvanceAllAsync(now.AddSeconds(1));
+        Assert.Null(runtime.TryGetLoaded(player));
+        Assert.True(await ownership.AcquireAsync(player, otherOwner, TimeSpan.FromSeconds(30)));
+        await ownership.ReleaseAsync(player, otherOwner);
+        var persisted = SectionCodec.DecodeAggregate((await sections.LoadAsync(player))!);
+        Assert.Equal(PresenceState.Offline, persisted.Presence);
+        Assert.Single(persisted.Progression.UnlockedTraits!);
+        Assert.Equal(0d, await ReadStonesAsync(source, player));
+    }
+
     private static async Task<NpgsqlDataSource> OpenTestDatabaseAsync()
     {
         var source = PostgresTestSchema.GetSharedDataSource(PostgresTestSchema.RequireConnectionString("定向觉醒集成测试"));
@@ -206,9 +236,9 @@ public sealed class TraitAwakeningPostgresTests
     }
 
     private static EcsPlayerRuntimeAdapter CreateRuntime(NpgsqlDataSource source, PostgresSectionRepository sections,
-        PostgresCommandReceiptRepository receipts, IEconomyTransactionStore economy, DateTimeOffset now)
+        PostgresCommandReceiptRepository receipts, IEconomyTransactionStore economy, DateTimeOffset now, IPlayerOwnershipStore? ownership = null)
         => new(new EcsGameRuntime(Catalog, now), sections, new PostgresAssetRepository(source), economy, Catalog,
-            NullLogger<EcsPlayerRuntimeAdapter>.Instance, TestSimulationClock.Fixed(now), commandReceipts: receipts);
+            NullLogger<EcsPlayerRuntimeAdapter>.Instance, TestSimulationClock.Fixed(now), commandReceipts: receipts, ownership: ownership);
 
     private static ValueTask<PlayerCommandResult> ExecuteAsync(EcsPlayerRuntimeAdapter runtime, Guid player, Guid requestId, string revision)
         => runtime.ExecuteAsync(player, TraitAwakeningCatalog.Command,

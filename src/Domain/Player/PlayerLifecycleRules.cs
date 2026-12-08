@@ -29,4 +29,11 @@ public static class PlayerLifecycleRules
         var anchor = offlineSince ?? fallbackAnchor;
         return expiresAt > anchor ? MonthlyCardOfflineIdleLimit : OfflineIdleLimit;
     }
+
+    /// <summary>
+    /// 计算强制彻底离线锚点：早于 <see cref="MaxOfflineIdleLimit"/> 1 秒，确保无论有无月卡，
+    /// 后续模拟推进、冷挂机扫描、离线斗法留驻与组队看门狗均立即将其判定为彻底离线（0 秒后续离线挂机收益）。
+    /// </summary>
+    public static DateTimeOffset ComputeForcedCompletelyOfflineAnchor(DateTimeOffset now)
+        => now - MaxOfflineIdleLimit - TimeSpan.FromSeconds(1);
 }

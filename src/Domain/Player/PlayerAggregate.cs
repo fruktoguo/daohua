@@ -1090,6 +1090,24 @@ public sealed partial class PlayerAggregate
     }
 
     /// <summary>
+    /// 强制进入彻底离线（同设备切号下线等场景）：无论原状态是在线还是离线挂机，
+    /// 均置为 Offline 并将离线锚点写入已越过收益上限的时刻，立即停止后续离线挂机收益与扫描，同时保留原有行动队列配置。
+    /// </summary>
+    public void ForceCompletelyOffline(DateTimeOffset now)
+    {
+        var wasOnline = Presence == PresenceState.Online;
+        Presence = PresenceState.Offline;
+        OfflineSinceAt = PlayerLifecycleRules.ComputeForcedCompletelyOfflineAnchor(now);
+        if (wasOnline)
+        {
+            Duel.ResetOfflineReport(LastSimulatedAt.ToUnixTimeMilliseconds() / 1000d);
+            MarkDirty(PlayerSectionKind.Duel);
+        }
+        MarkDirty(PlayerSectionKind.Progression);
+        Touch(PlayerSectionKind.Settings);
+    }
+
+    /// <summary>
     /// 客户端回执确认后清理已完成的强化暂存记录，并标记 Progression 分段为脏。
     /// </summary>
     public int RemoveCompletedEnhancementRecords(IEnumerable<Guid> actionIds)

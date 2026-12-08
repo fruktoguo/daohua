@@ -463,9 +463,13 @@ public sealed partial class PlayerAggregate
         // 参与期间资源上限由会话冻结面板裁决；成员实时换装可使个人展示上限低于权威终值。
         var hasParticipationReference = state.Actions.Count > 0
             && state.Actions[0]?.Participation is { IsValid: true };
+        var hpTolerance = double.IsFinite(state.Combat.MaxHitpoints) && state.Combat.MaxHitpoints > 0
+            ? Math.Max(1e-9, state.Combat.MaxHitpoints * 1e-12) : 0d;
+        var mpTolerance = double.IsFinite(state.Combat.MaxManapoints) && state.Combat.MaxManapoints > 0
+            ? Math.Max(1e-9, state.Combat.MaxManapoints * 1e-12) : 0d;
         if (!double.IsFinite(state.Progression.Experience) || state.Progression.Experience < 0 ||
             !double.IsFinite(state.Progression.CompletedActions) || state.Progression.CompletedActions < 0 ||
-            !double.IsFinite(state.Progression.SimulationCarrySeconds) || state.Progression.SimulationCarrySeconds < 0 ||
+            !double.IsFinite(state.Progression.SimulationCarrySeconds) || state.Progression.SimulationCarrySeconds < -1e-9 ||
             !double.IsFinite(state.Progression.NormalKills) || state.Progression.NormalKills < 0 ||
             !double.IsFinite(state.Progression.EliteKills) || state.Progression.EliteKills < 0 ||
             !double.IsFinite(state.Progression.BossKills) || state.Progression.BossKills < 0 ||
@@ -481,13 +485,13 @@ public sealed partial class PlayerAggregate
             !double.IsFinite(state.Progression.CombatExperience) || state.Progression.CombatExperience < 0 ||
             !double.IsFinite(state.Progression.LifetimeExperience) || state.Progression.LifetimeExperience < 0 ||
             !double.IsFinite(state.World.X) || !double.IsFinite(state.World.Y) || !double.IsFinite(state.World.ExplorationSeed) ||
-            !double.IsFinite(state.World.EdgeProgress) || state.World.EdgeProgress < 0 || state.World.EdgeProgress > 1 ||
-            !double.IsFinite(state.Combat.Hitpoints) || state.Combat.Hitpoints < 0 ||
+            !double.IsFinite(state.World.EdgeProgress) || state.World.EdgeProgress < -1e-9 || state.World.EdgeProgress > 1 + 1e-9 ||
+            !double.IsFinite(state.Combat.Hitpoints) || state.Combat.Hitpoints < -1e-9 ||
             !double.IsFinite(state.Combat.MaxHitpoints) || state.Combat.MaxHitpoints <= 0
-                || (!hasParticipationReference && state.Combat.Hitpoints > state.Combat.MaxHitpoints) ||
-            !double.IsFinite(state.Combat.Manapoints) || state.Combat.Manapoints < 0 ||
+                || (!hasParticipationReference && state.Combat.Hitpoints > state.Combat.MaxHitpoints + hpTolerance) ||
+            !double.IsFinite(state.Combat.Manapoints) || state.Combat.Manapoints < -1e-9 ||
             !double.IsFinite(state.Combat.MaxManapoints) || state.Combat.MaxManapoints <= 0
-                || (!hasParticipationReference && state.Combat.Manapoints > state.Combat.MaxManapoints) ||
+                || (!hasParticipationReference && state.Combat.Manapoints > state.Combat.MaxManapoints + mpTolerance) ||
             !double.IsFinite(state.Combat.AttackPower) || state.Combat.AttackPower < 0 ||
             !double.IsFinite(state.Combat.Defense) || state.Combat.Defense < 0)
             throw new DomainException(DomainErrorCode.InvalidArgument, "玩家数值状态无效。");
@@ -522,7 +526,7 @@ public sealed partial class PlayerAggregate
         aggregate.Progression.RealmLevel = state.Progression.RealmLevel;
         aggregate.Progression.Experience = state.Progression.Experience;
         aggregate.Progression.CompletedActions = state.Progression.CompletedActions;
-        aggregate.Progression.SimulationCarrySeconds = state.Progression.SimulationCarrySeconds;
+        aggregate.Progression.SimulationCarrySeconds = Math.Max(0.0, state.Progression.SimulationCarrySeconds);
         aggregate.Progression.NormalKills = state.Progression.NormalKills;
         aggregate.Progression.EliteKills = state.Progression.EliteKills;
         aggregate.Progression.BossKills = state.Progression.BossKills;
@@ -577,7 +581,7 @@ public sealed partial class PlayerAggregate
         }
         aggregate.World.NodeId = state.World.NodeId;
         aggregate.World.EdgeId = state.World.EdgeId;
-        aggregate.World.EdgeProgress = state.World.EdgeProgress;
+        aggregate.World.EdgeProgress = Math.Clamp(state.World.EdgeProgress, 0.0, 1.0);
         aggregate.World.X = state.World.X;
         aggregate.World.Y = state.World.Y;
         aggregate.World.ExplorationSeed = state.World.ExplorationSeed;
@@ -601,9 +605,11 @@ public sealed partial class PlayerAggregate
             if (usage is null || string.IsNullOrWhiteSpace(usage.BuildingId) || usage.BuildingId.Length > 128
                 || !double.IsFinite(usage.ActiveUsers) || usage.ActiveUsers < 0
                 || usage.Capacity < 0
-                || !double.IsFinite(usage.Efficiency) || usage.Efficiency < 0 || usage.Efficiency > 1)
+                || !double.IsFinite(usage.Efficiency) || usage.Efficiency < -1e-9 || usage.Efficiency > 1 + 1e-9)
                 throw new DomainException(DomainErrorCode.InvalidArgument, "节点建筑使用记录无效。");
-            aggregate.World.NodeBuildingUsages.Add(usage);
+            aggregate.World.NodeBuildingUsages.Add(usage.Efficiency is >= 0 and <= 1
+                ? usage
+                : usage with { Efficiency = Math.Clamp(usage.Efficiency, 0.0, 1.0) });
         }
         var teleportSlots = new HashSet<int>();
         foreach (var anchor in state.World.TeleportAnchors ?? [])
@@ -616,15 +622,21 @@ public sealed partial class PlayerAggregate
         if (!double.IsFinite(state.World.MingshiTeleportCooldownUntilUnixSeconds) || state.World.MingshiTeleportCooldownUntilUnixSeconds < 0)
             throw new DomainException(DomainErrorCode.InvalidArgument, "命石传送冷却时间无效。");
         aggregate.World.MingshiTeleportCooldownUntilUnixSeconds = state.World.MingshiTeleportCooldownUntilUnixSeconds;
-        aggregate.Resources.Hitpoints = state.Combat.Hitpoints;
+        aggregate.Resources.Hitpoints = hasParticipationReference
+            ? Math.Max(0.0, state.Combat.Hitpoints)
+            : Math.Clamp(state.Combat.Hitpoints, 0.0, state.Combat.MaxHitpoints);
         aggregate.Resources.MaxHitpoints = state.Combat.MaxHitpoints;
-        aggregate.Resources.Manapoints = state.Combat.Manapoints;
+        aggregate.Resources.Manapoints = hasParticipationReference
+            ? Math.Max(0.0, state.Combat.Manapoints)
+            : Math.Clamp(state.Combat.Manapoints, 0.0, state.Combat.MaxManapoints);
         aggregate.Resources.MaxManapoints = state.Combat.MaxManapoints;
         aggregate.Combat.AttackPower = state.Combat.AttackPower;
         aggregate.Combat.Defense = state.Combat.Defense;
-        if (!double.IsFinite(state.Combat.RegenCarrySeconds) || state.Combat.RegenCarrySeconds < 0 || state.Combat.RegenCarrySeconds >= 5)
+        if (!double.IsFinite(state.Combat.RegenCarrySeconds) || state.Combat.RegenCarrySeconds < -1e-9 || state.Combat.RegenCarrySeconds >= 5 + 1e-9)
             throw new DomainException(DomainErrorCode.InvalidArgument, "回复时钟余量无效。");
-        aggregate.Resources.RegenCarrySeconds = state.Combat.RegenCarrySeconds;
+        aggregate.Resources.RegenCarrySeconds = state.Combat.RegenCarrySeconds >= 5.0
+            ? 0.0
+            : Math.Max(0.0, state.Combat.RegenCarrySeconds);
         if (state.Combat.Skills is null || !state.Combat.Skills.IsValid)
             throw new DomainException(DomainErrorCode.InvalidArgument, "技能时钟状态无效。");
         aggregate.Combat.Skills = state.Combat.Skills;

@@ -50,6 +50,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     Server.Clean.MonthlyCard.PostgresMonthlyCardRepository? monthlyCards = null) : IPlayerRuntime, IMarketPlayerOrderGateway
 {
     private readonly ConcurrentDictionary<Guid, PlayerRuntimeSnapshot> _loaded = new();
+    // 只跟踪断线时为个人斗法保留的实体；重连或卸载后摘除，不接管组队常驻和临时装载。
+    private readonly ConcurrentDictionary<Guid, byte> _offlineDuelResidents = new();
     // 钱包以存储余额为权威：ECS 库存组件由它同步重建，市场等外部入账经失效标记触发重读。
     private readonly ConcurrentDictionary<Guid, Dictionary<AssetKey, AssetBalanceRecord>> _wallets = new();
     // 每分段首次置脏时刻：FlushOwnedAsync 按 _onlineCheckpointInterval（默认 10 分钟）安全检查点触发刷盘。
@@ -82,8 +84,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private readonly ConcurrentDictionary<Guid, EconomyCommitOutcomeUnknownException> _fencedCommits = new();
     // 栅栏对应的只读核实入口。查不到不等于原事务回滚，绝不能触发旧请求补写。
     private readonly ConcurrentDictionary<Guid, CommitFenceResolver> _fenceResolvers = new();
-    // 宽限已走完但觉醒结局未明：核实后按真实断线时刻完成卸载，不把无连接角色留在在线推进。
-    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _awakeningDisconnectAt = new();
+    // 提交结局未知时保留卸载责任：值为断线锚点，null 表示临时装载收尾。
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset?> _deferredPlayerUnloads = new();
     private readonly ConcurrentDictionary<Guid, PlayerLogBuffer> _logs = new();
     // 玩家级单写者门：按需分配并在无引用后回收释放，避免长运行会话键表无限增长。
     private readonly RefCountedGateMap<Guid> _playerGates = new();
@@ -291,9 +293,13 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 snapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
                 _loaded[playerId] = snapshot;
             }
+            var attachAt = _simulationClock.UtcNow;
+            if (snapshot.State.Presence == PresenceState.Offline && _offlineDuelResidents.ContainsKey(playerId)
+                && attachAt > snapshot.LastSimulatedAt)
+                snapshot = await AdvanceDuelResidentBeforeReconnectOwnedAsync(snapshot, attachAt, notifications, cancellationToken).ConfigureAwait(false);
             if (snapshot.State.Presence != PresenceState.Online)
             {
-                ecs.SetPresence(playerId, PresenceState.Online, _simulationClock.UtcNow);
+                ecs.SetPresence(playerId, PresenceState.Online, attachAt);
                 TrackDirty(playerId);
                 snapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
                 _loaded[playerId] = snapshot;
@@ -305,7 +311,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             {
                 await TryRecordLifecycleAuditAsync(playerId, snapshot, isOnline: true, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
             }
-            _awakeningDisconnectAt.TryRemove(playerId, out _);
+            _offlineDuelResidents.TryRemove(playerId, out _);
+            _deferredPlayerUnloads.TryRemove(playerId, out _);
             return snapshot;
         }
         finally
@@ -717,6 +724,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             || (hasPaused && paused.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                             || (!hasLoop && !hasAutoTravel && !hasPaused))
                             return new PlayerCommandResult(false, "INVALID_PAYLOAD", "队列设置无效。", before);
+                        if (hasPaused && paused.GetBoolean() && duelBeforeCommand is not null
+                            && HasOfflineDuelParticipant(playerId, duelBeforeCommand))
+                            return new PlayerCommandResult(false, "DUEL_IN_PROGRESS", "斗法结束后可暂停队列。", before);
                         if (hasPaused && paused.GetBoolean() != before.State.Settings.QueuePaused
                             && _simulationClock.UtcNow > before.State.LastSimulatedAt)
                             await ecs.RunPlayerOnceAsync(playerId, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
@@ -1029,7 +1039,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             PlayerRuntimeSnapshot restored;
                             try
                             {
-                                restored = await RestoreCommittedAwakeningOwnedAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
+                                restored = await RestoreCommittedResidentOwnedAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
                             }
                             catch (Exception reloadError)
                             {
@@ -2864,18 +2874,29 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     }
                 }
             }
-            if (!_awakeningDisconnectAt.IsEmpty)
+            if (!_deferredPlayerUnloads.IsEmpty)
             {
                 foreach (var playerId in allIds)
                 {
                     if (fenced.Contains(playerId) || lostSet.Contains(playerId) || failedLease.Contains(playerId)
-                        || !_awakeningDisconnectAt.TryGetValue(playerId, out var disconnectedAt)) continue;
+                        || !_deferredPlayerUnloads.TryGetValue(playerId, out var disconnectedAt)) continue;
+                    if (disconnectedAt is null)
+                    {
+                        if (!_loaded.TryGetValue(playerId, out var resident) || resident.State.Presence == PresenceState.Online
+                            || _offlineDuelResidents.ContainsKey(playerId))
+                        {
+                            _deferredPlayerUnloads.TryRemove(playerId, out _);
+                            continue;
+                        }
+                        // 组队可能还在等门；交接取消时仍能继续完成原来的临时卸载。
+                        if (IsResidentPartyMember?.Invoke(playerId) == true) continue;
+                    }
                     fenced.Add(playerId);
                     try { await RemoveLoadedOwnedAsync(playerId, flush: true, disconnectedAt, cancellationToken).ConfigureAwait(false); }
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     {
                         playerFailures.Add(exception);
-                        _logger.LogError(exception, "觉醒核实后的断线收尾失败，将重试 playerId={PlayerId}", playerId);
+                        _logger.LogError(exception, "提交核实后的玩家卸载失败，将重试 playerId={PlayerId}", playerId);
                     }
                 }
             }
@@ -2944,20 +2965,23 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             var failedInSim = new HashSet<Guid>();
             foreach (var playerId in ids)
             {
-                if (target <= before[playerId].LastSimulatedAt) continue;
-                var head = before[playerId].State.Actions.FirstOrDefault();
+                var snapshot = before[playerId];
+                if (target <= snapshot.LastSimulatedAt) continue;
+                var head = snapshot.State.Actions.FirstOrDefault();
                 if (head is not null
-                    && !before[playerId].State.Settings.QueuePaused
+                    && !snapshot.State.Settings.QueuePaused
                     && head.Status == ActionQueueStatus.Running
                     && head.Expedition?.Phase != CombatExpeditionPhase.DuelPending
                     && !walletsSynced.Contains(playerId)
                     && !buildingsChanged.Contains(playerId)
                     && ecs.NextAdvanceBoundary(playerId) is { } nextBoundary
-                    && target < nextBoundary)
+                    && target < nextBoundary
+                    // 即使下个战斗边界尚未到，挂机封顶是终末刷盘边界，必须先补齐再退驻。
+                    && !IsCappedOfflineDuelResident(snapshot, target))
                     continue;
                 try
                 {
-                    await ecs.RunPlayerOnceAsync(playerId, target, cancellationToken).ConfigureAwait(false);
+                    await RunPlayerInDuelBatchAsync(snapshot, target, cancellationToken).ConfigureAwait(false);
                     ran.Add(playerId);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
@@ -3070,6 +3094,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     _logger.LogError(exception, "在线玩家推进提交失败，已隔离 playerId={PlayerId}", playerId);
                 }
             }
+            if (!_offlineDuelResidents.IsEmpty)
+                await ReleaseFinishedOfflineDuelResidentsOwnedAsync(ids, target, playerFailures, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -3132,6 +3158,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         // 严格同节点约束：排除移动中（EdgeId 非空）或节点未知的候选人。
         var candidates = new List<(Guid PlayerId, double Power, string NodeId, int Bracket)>();
         var seekers = new List<Guid>();
+        var forcedAlignments = new List<Guid>();
         var failedInDuel = new HashSet<Guid>();
 
         async ValueTask IsolateDuelFailureAsync(Guid playerId, Exception exception, bool recordBackoff)
@@ -3150,6 +3177,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
 
         foreach (var id in ids)
         {
+            if (before[id].LastSimulatedAt > target) continue;
+            var canMatch = CanMatchDuelInBatchAt(id, before[id].State, target);
             (Guid PlayerId, double Power, string NodeId, int Bracket)? info = null;
             var isPending = false;
             try
@@ -3157,7 +3186,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 ecs.MutatePlayer(id, aggregate =>
                 {
                     isPending = aggregate.IsDuelPending;
-                    if (aggregate.CanJoinDuel(nowUnix)
+                    if (canMatch && aggregate.CanJoinDuel(nowUnix)
                         && aggregate.World.EdgeId is null
                         && !string.IsNullOrEmpty(aggregate.World.NodeId))
                     {
@@ -3176,27 +3205,14 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         }
         if (seekers.Count == 0)
             return failedInDuel.Count == 0 ? ids : ids.Where(id => !failedInDuel.Contains(id)).ToArray();
-        if (candidates.Count == 0)
-        {
-            // 没有任何可撮合对手时，同样必须中止寻求者的 DuelPending 并回退为普通怪物波次，避免永久停滞。
-            foreach (var seekerId in seekers)
-            {
-                try { AbortDuelSeekOwned(seekerId); }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    await IsolateDuelFailureAsync(seekerId, exception, recordBackoff: true).ConfigureAwait(false);
-                }
-            }
-            return failedInDuel.Count == 0 ? ids : ids.Where(id => !failedInDuel.Contains(id)).ToArray();
-        }
-
         async ValueTask<bool> EnsureAdvancedToTargetAsync(Guid playerId)
         {
             if (ran.Contains(playerId) || target <= before[playerId].LastSimulatedAt) return true;
             try
             {
-                await ecs.RunPlayerOnceAsync(playerId, target, cancellationToken).ConfigureAwait(false);
+                await RunPlayerInDuelBatchAsync(before[playerId], target, cancellationToken).ConfigureAwait(false);
                 ran.Add(playerId);
+                forcedAlignments.Add(playerId);
                 return true;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
@@ -3216,6 +3232,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
 
         foreach (var seekerId in seekers)
         {
+            if (candidates.Count == 0) break;
             if (failedInDuel.Contains(seekerId)) continue;
             Guid? pickedId = null;
             try
@@ -3237,7 +3254,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         seekerBracket = CombatDifficultyRules.GetBracket(difficulty);
                     }
                 });
-                if (!pending || seekerNodeId is null) continue;
+                if (!pending || seekerNodeId is null || !CanMatchDuelInBatchAt(seekerId, before[seekerId].State, target)) continue;
                 var pool = candidates
                     .Where(candidate => candidate.PlayerId != seekerId
                         && !failedInDuel.Contains(candidate.PlayerId)
@@ -3245,85 +3262,89 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         && candidate.Bracket == seekerBracket
                         && candidate.Power >= seekerPower * (1 - band) && candidate.Power <= seekerPower * (1 + band))
                     .ToList();
-                if (pool.Count == 0)
+                while (pool.Count > 0)
                 {
-                    AbortDuelSeekOwned(seekerId);
-                    continue;
+                    pickedId = null;
+                    if (!await EnsureAdvancedToTargetAsync(seekerId).ConfigureAwait(false)) break;
+                    var index = Random.Shared.Next(pool.Count);
+                    var picked = pool[index];
+                    pool.RemoveAt(index);
+                    pickedId = picked.PlayerId;
+                    if (!await EnsureAdvancedToTargetAsync(picked.PlayerId).ConfigureAwait(false))
+                    {
+                        candidates.RemoveAll(candidate => candidate.PlayerId == picked.PlayerId);
+                        continue;
+                    }
+                    var duelId = Guid.NewGuid();
+                    var initiatorWallet = LatestWalletOf(seekerId);
+                    var defenderWallet = LatestWalletOf(picked.PlayerId);
+                    DuelCombatant? initiatorMirror = null;
+                    ecs.MutatePlayer(seekerId, aggregate =>
+                    {
+                        if (aggregate.World.NodeId == seekerNodeId && aggregate.World.EdgeId is null && aggregate.TryReserveDuel(duelId, nowUnix))
+                            initiatorMirror = aggregate.BuildDuelMirror(gameData, initiatorWallet, nowUnix);
+                    });
+                    if (initiatorMirror is null) break;
+                    DuelCombatant? defenderMirror = null;
+                    ecs.MutatePlayer(picked.PlayerId, aggregate =>
+                    {
+                        if (aggregate.World.NodeId == seekerNodeId && aggregate.World.EdgeId is null && aggregate.TryReserveDuel(duelId, nowUnix))
+                            defenderMirror = aggregate.BuildDuelMirror(gameData, defenderWallet, nowUnix);
+                    });
+                    if (defenderMirror is null)
+                    {
+                        ecs.MutatePlayer(seekerId, aggregate => aggregate.ReleaseDuelReservation(duelId));
+                        candidates.RemoveAll(candidate => candidate.PlayerId == picked.PlayerId);
+                        continue;
+                    }
+                    var seed = BitConverter.ToInt64(SHA256.HashData(duelId.ToByteArray()));
+                    // 双侧已预约，和原推演一样完成该原子内存步骤后再附着回放；不在此引入新的可取消点。
+                    var script = await ecs.ResolveSelectedDuelAsync(seekerId, [initiatorMirror], [defenderMirror], seed).ConfigureAwait(false);
+                    var endsAt = target.AddSecondsExact(script.DurationSeconds);
+                    if (!CanMatchDuelAt(before[seekerId].State, endsAt) || !CanMatchDuelAt(before[picked.PlayerId].State, endsAt))
+                    {
+                        // 本对手无法在离线封顶前完成回放；归还双方计数，继续尝试本轮的其他对手。
+                        ecs.MutatePlayer(seekerId, aggregate => aggregate.ReleaseDuelReservation(duelId));
+                        ecs.MutatePlayer(picked.PlayerId, aggregate => aggregate.ReleaseDuelReservation(duelId));
+                        continue;
+                    }
+                    var duelIdText = duelId.ToString("N");
+                    var initiatorAttached = AttachDuelOwned(seekerId, duelId,
+                        DuelPlaybackState.ForViewer(script, duelIdText, initiatorMirror, defenderMirror, viewerIsInitiator: true),
+                        mergeViewerStats: false);
+                    if (!initiatorAttached)
+                    {
+                        ecs.MutatePlayer(seekerId, aggregate => aggregate.ReleaseDuelReservation(duelId));
+                        ecs.MutatePlayer(picked.PlayerId, aggregate => aggregate.ReleaseDuelReservation(duelId));
+                        break;
+                    }
+                    var defenderAttached = AttachDuelOwned(picked.PlayerId, duelId,
+                        DuelPlaybackState.ForViewer(script, duelIdText, initiatorMirror, defenderMirror, viewerIsInitiator: false),
+                        mergeViewerStats: false);
+                    if (!defenderAttached)
+                    {
+                        ecs.MutatePlayer(picked.PlayerId, aggregate => aggregate.ReleaseDuelReservation(duelId));
+                        ecs.MutatePlayer(seekerId, aggregate => aggregate.DetachDuel(duelId));
+                        break;
+                    }
+                    ecs.MutatePlayer(seekerId, aggregate => aggregate.CommitDuelViewerStats(duelId));
+                    ecs.MutatePlayer(picked.PlayerId, aggregate => aggregate.CommitDuelViewerStats(duelId));
+                    // 双方均挂载成功后同步退出候选池，防止同轮后续寻求者再次抽中已开战的发起方或应战方。
+                    candidates.RemoveAll(candidate => candidate.PlayerId == seekerId || candidate.PlayerId == picked.PlayerId);
+                    if (_activeDuels.Count > 4096) _activeDuels.Clear();
+                    _activeDuels[duelIdText] = new ActiveDuelMetadata(
+                        duelIdText,
+                        seekerId, initiatorMirror.DisplayName, initiatorMirror.Power,
+                        picked.PlayerId, defenderMirror.DisplayName, defenderMirror.Power,
+                        seekerNodeId, script.DurationSeconds,
+                        script.InitiatorStagedItems, script.DefenderStagedItems);
+                    // 撮合成立才补「斗法遭遇」日志：匹配等待与静默回退阶段不下发提示（总纲 §7.10.2）。
+                    notifications.Add(new RuntimeNotification(seekerId,
+                        [AppendDuelMatchedLog(seekerId, defenderMirror.DisplayName)]));
+                    notifications.Add(new RuntimeNotification(picked.PlayerId,
+                        [AppendDuelMatchedLog(picked.PlayerId, initiatorMirror.DisplayName)]));
+                    break;
                 }
-                var picked = pool[Random.Shared.Next(pool.Count)];
-                pickedId = picked.PlayerId;
-                if (!await EnsureAdvancedToTargetAsync(seekerId).ConfigureAwait(false)) continue;
-                if (!await EnsureAdvancedToTargetAsync(picked.PlayerId).ConfigureAwait(false))
-                {
-                    candidates.RemoveAll(candidate => candidate.PlayerId == picked.PlayerId);
-                    AbortDuelSeekOwned(seekerId);
-                    continue;
-                }
-                var duelId = Guid.NewGuid();
-                var initiatorWallet = LatestWalletOf(seekerId);
-                var defenderWallet = LatestWalletOf(picked.PlayerId);
-                DuelCombatant? initiatorMirror = null;
-                ecs.MutatePlayer(seekerId, aggregate =>
-                {
-                    if (aggregate.World.NodeId == seekerNodeId && aggregate.World.EdgeId is null && aggregate.TryReserveDuel(duelId, nowUnix))
-                        initiatorMirror = aggregate.BuildDuelMirror(gameData, initiatorWallet, nowUnix);
-                });
-                if (initiatorMirror is null)
-                {
-                    AbortDuelSeekOwned(seekerId);
-                    continue;
-                }
-                DuelCombatant? defenderMirror = null;
-                ecs.MutatePlayer(picked.PlayerId, aggregate =>
-                {
-                    if (aggregate.World.NodeId == seekerNodeId && aggregate.World.EdgeId is null && aggregate.TryReserveDuel(duelId, nowUnix))
-                        defenderMirror = aggregate.BuildDuelMirror(gameData, defenderWallet, nowUnix);
-                });
-                if (defenderMirror is null)
-                {
-                    ecs.MutatePlayer(seekerId, aggregate => aggregate.ReleaseDuelReservation(duelId));
-                    AbortDuelSeekOwned(seekerId);
-                    continue;
-                }
-                var seed = BitConverter.ToInt64(SHA256.HashData(duelId.ToByteArray()));
-                // 双侧已预约，和原推演一样完成该原子内存步骤后再附着回放；不在此引入新的可取消点。
-                var script = await ecs.ResolveSelectedDuelAsync(seekerId, [initiatorMirror], [defenderMirror], seed).ConfigureAwait(false);
-                var duelIdText = duelId.ToString("N");
-                var initiatorAttached = AttachDuelOwned(seekerId, duelId,
-                    DuelPlaybackState.ForViewer(script, duelIdText, initiatorMirror, defenderMirror, viewerIsInitiator: true),
-                    mergeViewerStats: false);
-                if (!initiatorAttached)
-                {
-                    ecs.MutatePlayer(seekerId, aggregate => aggregate.ReleaseDuelReservation(duelId));
-                    ecs.MutatePlayer(picked.PlayerId, aggregate => aggregate.ReleaseDuelReservation(duelId));
-                    AbortDuelSeekOwned(seekerId);
-                    continue;
-                }
-                var defenderAttached = AttachDuelOwned(picked.PlayerId, duelId,
-                    DuelPlaybackState.ForViewer(script, duelIdText, initiatorMirror, defenderMirror, viewerIsInitiator: false),
-                    mergeViewerStats: false);
-                if (!defenderAttached)
-                {
-                    ecs.MutatePlayer(picked.PlayerId, aggregate => aggregate.ReleaseDuelReservation(duelId));
-                    ecs.MutatePlayer(seekerId, aggregate => aggregate.DetachDuel(duelId));
-                    continue;
-                }
-                ecs.MutatePlayer(seekerId, aggregate => aggregate.CommitDuelViewerStats(duelId));
-                ecs.MutatePlayer(picked.PlayerId, aggregate => aggregate.CommitDuelViewerStats(duelId));
-                // 双方均挂载成功后同步退出候选池，防止同轮后续寻求者再次抽中已开战的发起方或应战方。
-                candidates.RemoveAll(candidate => candidate.PlayerId == seekerId || candidate.PlayerId == picked.PlayerId);
-                if (_activeDuels.Count > 4096) _activeDuels.Clear();
-                _activeDuels[duelIdText] = new ActiveDuelMetadata(
-                    duelIdText,
-                    seekerId, initiatorMirror.DisplayName, initiatorMirror.Power,
-                    picked.PlayerId, defenderMirror.DisplayName, defenderMirror.Power,
-                    seekerNodeId, script.DurationSeconds,
-                    script.InitiatorStagedItems, script.DefenderStagedItems);
-                // 撮合成立才补「斗法遭遇」日志：匹配等待与静默回退阶段不下发提示（总纲 §7.10.2）。
-                notifications.Add(new RuntimeNotification(seekerId,
-                    [AppendDuelMatchedLog(seekerId, defenderMirror.DisplayName)]));
-                notifications.Add(new RuntimeNotification(picked.PlayerId,
-                    [AppendDuelMatchedLog(picked.PlayerId, initiatorMirror.DisplayName)]));
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -3332,6 +3353,30 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     await IsolateDuelFailureAsync(peerId, exception, recordBackoff: false).ConfigureAwait(false);
                 candidates.RemoveAll(candidate => candidate.PlayerId == seekerId
                     || (pickedId is { } targetId && candidate.PlayerId == targetId));
+            }
+        }
+        foreach (var playerId in seekers.Concat(forcedAlignments).Distinct())
+        {
+            if (failedInDuel.Contains(playerId)) continue;
+            try
+            {
+                var replayOfflinePve = false;
+                ecs.MutatePlayer(playerId, aggregate =>
+                {
+                    if (!aggregate.IsDuelPending) return;
+                    replayOfflinePve = before[playerId].State.Presence == PresenceState.Offline && ran.Contains(playerId);
+                    if (!replayOfflinePve) aggregate.AbortDuelSeek();
+                });
+                if (!replayOfflinePve) continue;
+
+                // 回到批前检查点走无撮合推进，既保住等待尾段 PvE，也避免零尾段时同一波重复判定遭遇计数。
+                RestoreUncommittedPlayer(playerId, before[playerId], dirtyBefore[playerId]);
+                if (walletsSynced.Contains(playerId)) ecs.MarkExternalStateChanged(playerId);
+                await ecs.RunPlayerOnceAsync(playerId, target, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                await IsolateDuelFailureAsync(playerId, exception, recordBackoff: true).ConfigureAwait(false);
             }
         }
         return failedInDuel.Count == 0 ? ids : ids.Where(id => !failedInDuel.Contains(id)).ToArray();
@@ -3355,10 +3400,6 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             return false;
         }
     }
-
-    /// <summary>撮合无可用对手：退出匹配等待相位、本波转正常怪物波次；仅标脏不推版本（无玩家可见差异）。</summary>
-    private void AbortDuelSeekOwned(Guid playerId)
-        => ecs.MutatePlayer(playerId, aggregate => aggregate.AbortDuelSeek());
 
     /// <summary>撮合成功通知：以玩家战报日志通道写一条「斗法遭遇」；缓冲不存在时跳过（与旧口径一致）。</summary>
     private LogEventDto AppendDuelMatchedLog(Guid playerId, string opponentName)
@@ -3386,7 +3427,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 if (flush && offlineSince is { } disconnectedAt
                     && _fenceResolvers.TryGetValue(playerId, out var resolve) && resolve.RestoreResidentPlayer)
                 {
-                    _awakeningDisconnectAt.TryAdd(playerId, disconnectedAt);
+                    _deferredPlayerUnloads.AddOrUpdate(playerId, disconnectedAt, (_, previous) => previous ?? disconnectedAt);
                     return;
                 }
                 throw fenced;
@@ -3396,7 +3437,62 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         finally { gateLease.Dispose(); }
     }
 
-    /// <summary>调用方持有玩家门且提交结局已核实；按连接生命周期写回并逐出驻留实体。</summary>
+    /// <inheritdoc />
+    public async ValueTask ForceCompletelyOfflineAsync(Guid playerId, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        if (playerId == Guid.Empty) return;
+        RefCountedGateMap<Guid>.Releaser gateLease;
+        using (RuntimeInstrumentation.Measure("queue.actor_wait"))
+            gateLease = await _playerGates.AcquireAsync(playerId, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (await TryResolveFencedCommitAsync(playerId, unloading: true).ConfigureAwait(false) is { } fenced)
+                throw fenced;
+
+            var notifications = new List<RuntimeNotification>();
+            PlayerRuntimeSnapshot snapshot;
+            if (!_loaded.TryGetValue(playerId, out snapshot!))
+            {
+                // 未装载（离线挂机中）：先装载取得运行时租约并结清截至当前时刻的挂机收益，同时使在途冷算写回作废。
+                snapshot = await LoadOwnedAsync(playerId, notifications, cancellationToken).ConfigureAwait(false);
+            }
+            else if (now > snapshot.State.LastSimulatedAt)
+            {
+                // 已装载（在线/宽限/留驻）：先推进模拟结清截至当前时刻的进度。
+                await RenewOwnershipLeaseIfDueAsync(playerId, cancellationToken).ConfigureAwait(false);
+                var dirtyBefore = ecs.CaptureDirtyCheckpoint(playerId);
+                var duelBefore = GetActiveDuelPlayback(snapshot);
+                await ecs.RunPlayerOnceAsync(playerId, now, cancellationToken).ConfigureAwait(false);
+                var advanced = ToSnapshot(ecs.ExportSnapshot(playerId));
+                await CommitSimulationAsync(playerId, snapshot, advanced, null, dirtyBefore, cancellationToken).ConfigureAwait(false);
+                if (duelBefore is not null && advanced.State.Duel.ActiveDuelId is null)
+                    await TryRecordDuelCompletionAsync(playerId, snapshot, duelBefore, forfeited: false, advanced.LastSimulatedAt, _shutdownCts.Token).ConfigureAwait(false);
+                _loaded[playerId] = snapshot = advanced;
+            }
+
+            await RenewOwnershipLeaseIfDueAsync(playerId, cancellationToken).ConfigureAwait(false);
+            var wasOnline = snapshot.State.Presence == PresenceState.Online;
+            var offlineAt = now > snapshot.State.LastSimulatedAt ? now : snapshot.State.LastSimulatedAt;
+            ecs.ForceCompletelyOffline(playerId, offlineAt);
+            var forcedOffline = ToSnapshot(ecs.ExportSnapshot(playerId));
+            _loaded[playerId] = snapshot = forcedOffline;
+            _offlineDuelResidents.TryRemove(playerId, out _);
+            TrackDirty(playerId);
+            await FlushOwnedAsync(playerId, force: true, cancellationToken).ConfigureAwait(false);
+            if (wasOnline)
+                await TryRecordLifecycleAuditAsync(playerId, snapshot, isOnline: false, offlineAt, cancellationToken).ConfigureAwait(false);
+
+            if (!ClearLoadedPlayerStateOwned(playerId))
+                throw new InvalidOperationException($"ECS 玩家实体不存在：{playerId:D}");
+            RuntimeInstrumentation.Count("lifecycle.player_unloaded");
+            _deferredPlayerUnloads.TryRemove(playerId, out _);
+            if (_leaseRenewedAt.TryRemove(playerId, out _) && ownership is not null)
+                await ownership.ReleaseAsync(playerId, _ownerInstanceId, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally { gateLease.Dispose(); }
+    }
+
+    /// <summary>调用方持有玩家门且提交结局已核实；落盘后卸载，真实断线时仍继续个人斗法的角色例外。</summary>
     private async ValueTask RemoveLoadedOwnedAsync(Guid playerId, bool flush, DateTimeOffset? offlineSince,
         CancellationToken cancellationToken)
     {
@@ -3412,15 +3508,22 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 ecs.MarkDirty(playerId, PlayerSectionKind.Progression);
                 var offline = ToSnapshot(ecs.ExportSnapshot(playerId));
                 _loaded[playerId] = snapshot = offline;
+                var retainForDuel = offlineSince is not null && ShouldKeepOfflineDuelResident(snapshot.State, _simulationClock.UtcNow);
+                if (retainForDuel) _offlineDuelResidents.TryAdd(playerId, 0);
                 TrackDirty(playerId);
                 await FlushOwnedAsync(playerId, force: true, cancellationToken).ConfigureAwait(false);
                 if (wasOnline)
                     await TryRecordLifecycleAuditAsync(playerId, snapshot, isOnline: false, offlineAt, cancellationToken).ConfigureAwait(false);
+                if (retainForDuel)
+                {
+                    _deferredPlayerUnloads.TryRemove(playerId, out _);
+                    return;
+                }
             }
             if (!ClearLoadedPlayerStateOwned(playerId)) throw new InvalidOperationException($"ECS 玩家实体不存在：{playerId:D}");
             RuntimeInstrumentation.Count("lifecycle.player_unloaded");
         }
-        _awakeningDisconnectAt.TryRemove(playerId, out _);
+        _deferredPlayerUnloads.TryRemove(playerId, out _);
         // 非驻留恢复的核实分支也可能留下持有的空闲租约。
         if (_leaseRenewedAt.TryRemove(playerId, out _) && ownership is not null)
             await ownership.ReleaseAsync(playerId, _ownerInstanceId, CancellationToken.None).ConfigureAwait(false);
@@ -3752,7 +3855,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private async ValueTask UnloadTransientOfflineMarketPlayerIfNeededAsync(Guid playerId, bool wasLoaded, bool ownershipLost)
     {
         if (wasLoaded || ownershipLost) return;
-        if (IsResidentPartyMember?.Invoke(playerId) == true) return;
+        if (_offlineDuelResidents.ContainsKey(playerId) || IsResidentPartyMember?.Invoke(playerId) == true) return;
         if (!_loaded.TryGetValue(playerId, out var current) || current.State.Presence == PresenceState.Online)
             return;
         try
@@ -3768,7 +3871,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
 
     /// <summary>
     /// 释放因纯 HTTP 端点（注册/TapTap 登录/拉取快照/REST 命令）在无 WebSocket 在线连接时临时装载进内存的离线玩家实体与运行时租约。
-    /// 在玩家门闸内复查在线态与组队常驻态，防止与并发 WebSocket 握手或队伍驻留竞态。
+    /// 在玩家门闸内复查在线态、组队与斗法常驻态，防止临时收尾卸载已移交的实体。
     /// </summary>
     public async ValueTask UnloadTransientOfflineIfNeededAsync(Guid playerId, bool wasLoaded, CancellationToken cancellationToken = default)
     {
@@ -3782,11 +3885,16 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             gateLease = await _playerGates.AcquireAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
         try
         {
-            if (IsResidentPartyMember?.Invoke(playerId) == true) return;
+            if (_offlineDuelResidents.ContainsKey(playerId) || IsResidentPartyMember?.Invoke(playerId) == true) return;
             if (!_loaded.TryGetValue(playerId, out var current) || current.State.Presence == PresenceState.Online)
                 return;
-            var canFlush = !_fencedCommits.ContainsKey(playerId);
-            await RemoveLoadedOwnedAsync(playerId, flush: canFlush, offlineSince: null, _shutdownCts.Token).ConfigureAwait(false);
+            // 结局未明时保留进程内证据和租约；核实/逐出由统一批推进负责，临时收尾不绕开栅栏。
+            if (_fencedCommits.ContainsKey(playerId))
+            {
+                _deferredPlayerUnloads.TryAdd(playerId, null);
+                return;
+            }
+            await RemoveLoadedOwnedAsync(playerId, flush: true, offlineSince: null, _shutdownCts.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -3926,7 +4034,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             var request = SimulationEconomyTransaction.CreateCheckpoint(
                 playerId, fromAt, snapshot.LastSimulatedAt, snapshot.StateVersion, pendingDeltas, simulationTransactionIdentity)
                 with { Sections = writes, Receipts = pending.ToArray() };
-            var result = await CommitWithConfirmationAsync(playerId, request, cancellationToken).ConfigureAwait(false);
+            var result = await CommitWithConfirmationAsync(playerId, request, cancellationToken,
+                publishUnconfirmedSnapshot: !_offlineDuelResidents.ContainsKey(playerId)).ConfigureAwait(false);
             if (!result.Applied) throw new InvalidOperationException("玩家检查点资产与状态事务未提交。");
             // durable 点：任何上层异常（包括钱包读取取消）均不得恢复旧时钟或已入账缓冲。
             uncommittedBatch?.Remove(playerId);
@@ -4023,7 +4132,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private bool ClearLoadedPlayerStateOwned(Guid playerId)
     {
         var removedFromEcs = ecs.RemovePlayer(playerId);
-        _awakeningDisconnectAt.TryRemove(playerId, out _);
+        _offlineDuelResidents.TryRemove(playerId, out _);
+        _deferredPlayerUnloads.TryRemove(playerId, out _);
         _loaded.TryRemove(playerId, out _);
         _wallets.TryRemove(playerId, out _);
         _dirtyAt.TryRemove(playerId, out _);
@@ -4335,7 +4445,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         try
         {
             result = await CommitWithConfirmationAsync(playerId, stableRequest, cancellationToken,
-                publishUnconfirmedSnapshot: !requireFreshCommit).ConfigureAwait(false);
+                publishUnconfirmedSnapshot: !requireFreshCommit
+                    && !(consumesSimulationBuffer && _offlineDuelResidents.ContainsKey(playerId))).ConfigureAwait(false);
             if (!result.Applied) throw new InvalidOperationException("玩家资产与状态事务未提交。");
             if (requireFreshCommit && result.AlreadyCommitted) return result;
         }
@@ -4433,8 +4544,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             if (!await resolve.IsCommitted(confirmation.Token).ConfigureAwait(false)) return unknown;
             if (restoreResident)
             {
-                var restored = await RestoreCommittedAwakeningOwnedAsync(playerId, confirmation.Token).ConfigureAwait(false);
-                if (!_awakeningDisconnectAt.ContainsKey(playerId))
+                var restored = await RestoreCommittedResidentOwnedAsync(playerId, confirmation.Token).ConfigureAwait(false);
+                if (!_deferredPlayerUnloads.ContainsKey(playerId))
                     notifications?.Add(new RuntimeNotification(playerId, null, restored));
             }
             else
@@ -4453,12 +4564,12 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         return null;
     }
 
-    /// <summary>觉醒提交前已刷净既有进度；用库内版本恢复原实体，不重复触发冷装载的断线语义。</summary>
-    private async ValueTask<PlayerRuntimeSnapshot> RestoreCommittedAwakeningOwnedAsync(Guid playerId, CancellationToken cancellationToken)
+    /// <summary>以已核实的权威快照恢复原实体；清掉已纳入提交的缓冲，不重复触发冷装载。</summary>
+    private async ValueTask<PlayerRuntimeSnapshot> RestoreCommittedResidentOwnedAsync(Guid playerId, CancellationToken cancellationToken)
     {
         await RenewOwnershipLeaseIfDueAsync(playerId, cancellationToken, force: true).ConfigureAwait(false);
         var bundle = await sections.LoadAsync(playerId, cancellationToken).ConfigureAwait(false)
-            ?? throw new KeyNotFoundException($"觉醒后的玩家不存在：{playerId:D}");
+            ?? throw new KeyNotFoundException($"核实资产提交后的玩家不存在：{playerId:D}");
         var state = SectionCodec.DecodeAggregate(bundle);
         _walletReloadRequired.TryRemove(playerId, out _);
         var rows = await assets.LoadBalancesAsync(playerId, cancellationToken).ConfigureAwait(false);
@@ -4467,6 +4578,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             new AssetBalance(new PlayerId(playerId), pair.Key, pair.Value.Quantity, pair.Value.Version)).ToArray());
         ecs.RestoreDirtySections(playerId, []);
         _dirtyAt[playerId].Clear();
+        _pendingReceipts[playerId].Clear();
+        ClearPendingSimulationDeltas(playerId);
         _wallets[playerId] = wallet;
         var snapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
         _attributeRevisions[playerId] = ecs.AttributeRevision(playerId);
@@ -4482,6 +4595,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private void DiscardInMemoryStateForRecovery(Guid playerId)
     {
         ecs.RemovePlayer(playerId);
+        _offlineDuelResidents.TryRemove(playerId, out _);
+        _deferredPlayerUnloads.TryRemove(playerId, out _);
         _loaded.TryRemove(playerId, out _);
         _wallets.TryRemove(playerId, out _);
         _dirtyAt.TryRemove(playerId, out _);
@@ -4820,7 +4935,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
 
             TrackDirty(playerId);
             var duelBefore = GetActiveDuelPlayback(beforeSnapshot);
-            var duelCompleted = duelBefore is not null && afterSnapshot.State.Duel.ActiveDuelId is null;
+            var duelCompleted = duelBefore is not null && afterSnapshot.State.Duel.ActiveDuelId != duelBefore.DuelId;
             var lastSimCheckpoint = _lastCheckpointSimAt.GetValueOrDefault(playerId, beforeSnapshot.LastSimulatedAt);
             var checkpointDue = target - lastSimCheckpoint >= _onlineCheckpointInterval;
 

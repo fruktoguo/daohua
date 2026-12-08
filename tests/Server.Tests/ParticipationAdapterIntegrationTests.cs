@@ -505,6 +505,58 @@ public sealed class ParticipationAdapterIntegrationTests
             Assert.Equal(member.PlayerId != fixture.Players[1], member.Ready);
     }
 
+    [Fact]
+    public async Task ReadyPartyWaitsForResidentOfflineDuelBeforeStarting()
+    {
+        await using var fixture = await Fixture.CreateAsync(startSession: false, duelMatching: true);
+        var social = await fixture.CreateSocialRuntimeAsync();
+        var first = fixture.Players[0];
+        var winner = fixture.Players[1];
+        var last = fixture.Players[^1];
+        Assert.True(await fixture.Social.TrySetPartyMemberReadyAsync(last, false));
+        foreach (var player in fixture.Players.Take(2))
+            await fixture.Adapter.MutateOwnedAsync(player, aggregate =>
+            {
+                var intent = new ActionIntent(new ActionId("combat.hunt-qi-beast"), -1, PvpEnabled: true);
+                aggregate.EnqueuePriority(intent, fixture.Clock.UtcNow, fixture.Catalog.Actions);
+                aggregate.Duel.EncounterCharges = 2;
+                if (player == first)
+                    aggregate.StageItem(new ItemId("item.peach-wood"), 3, fixture.Clock.UtcNow.ToUnixTimeSeconds());
+                var action = aggregate.Actions[0];
+                action.Status = ActionQueueStatus.Running;
+                action.Expedition = SimulationEngine.CreateCombatSearchState(aggregate, action,
+                    fixture.Catalog.CombatEncounters["encounter.qi-beast"], CombatExpeditionPhase.Search,
+                    fixture.Catalog, seed: 123L) with { PhaseDurationSeconds = 0.125 };
+                aggregate.Touch(PlayerSectionKind.ActionQueue);
+                aggregate.Touch(PlayerSectionKind.Duel);
+            });
+        await fixture.Presence.UnregisterAsync(first);
+        await fixture.Adapter.RemoveAsync(first, flush: true, offlineSince: fixture.Clock.UtcNow);
+        fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+        await fixture.Adapter.AdvanceAllAsync(fixture.Clock.UtcNow);
+        var duelId = fixture.Adapter.TryGetLoaded(first)!.State.Duel.ActiveDuelId;
+        Assert.NotNull(duelId);
+
+        Assert.True((await social.ApplyAsync(last, await fixture.ReadinessAsync(last, SocialActions.PartyReady))).Success);
+        Assert.Null(await fixture.Social.GetActivePartySessionAsync(fixture.PartyId));
+        Assert.Equal(duelId, fixture.Adapter.TryGetLoaded(first)!.State.Duel.ActiveDuelId);
+
+        var quit = await fixture.Adapter.ExecuteAsync(first, "queue.clear",
+            JsonSerializer.SerializeToElement(new { }), 0, Guid.NewGuid());
+        Assert.True(quit.Success, quit.Message);
+        await social.ReconcileLoadedSessionBindingsAsync();
+        Assert.Null(await fixture.Social.GetActivePartySessionAsync(fixture.PartyId));
+        Assert.Equal(duelId, fixture.Adapter.TryGetLoaded(winner)!.State.Duel.ActiveDuelId);
+
+        fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+        await fixture.Adapter.AdvanceAllAsync(fixture.Clock.UtcNow);
+        var paid = fixture.Adapter.TryGetLoaded(winner)!;
+        Assert.Null(paid.State.Duel.ActiveDuelId);
+        Assert.Equal(3, Assert.Single(paid.Assets, asset => asset.AssetId == "item.peach-wood").Quantity);
+        await social.ReconcileLoadedSessionBindingsAsync();
+        Assert.NotNull(await fixture.Social.GetActivePartySessionAsync(fixture.PartyId));
+    }
+
     /// <summary>名册有人在线的会话，离线成员常驻装载并实时消费结算（总纲18 §14.6）：
     /// 常驻不改变在线态与离线锚点；名册全员离线后对账卸载归还，锚点不回拨。</summary>
     [Fact]
@@ -1234,7 +1286,7 @@ public sealed class ParticipationAdapterIntegrationTests
 
     private sealed class Fixture : IAsyncDisposable
     {
-        private Fixture(NpgsqlDataSource source, DateTimeOffset startedAt, Guid[] players, bool owned)
+        private Fixture(NpgsqlDataSource source, DateTimeOffset startedAt, Guid[] players, bool owned, bool duelMatching)
         {
             Source = source;
             StartedAt = startedAt;
@@ -1243,7 +1295,7 @@ public sealed class ParticipationAdapterIntegrationTests
             Sections = new(source, NullLogger<PostgresSectionRepository>.Instance);
             Store = new(source);
             Social = new(source);
-            Ecs = new(Catalog, startedAt, shardCount: 2);
+            Ecs = new(Catalog, startedAt, shardCount: 2, duelAdvance: duelMatching ? new DuelAdvanceOptions(true) : null);
             Runtime = new(Catalog, Store, Presence, Clock, Ecs, NullLogger<ActionParticipationRuntime>.Instance);
             Adapter = new(Ecs, Sections, new PostgresAssetRepository(source),
                 new PostgresEconomyRepository(source, NullLogger<PostgresEconomyRepository>.Instance), Catalog,
@@ -1268,7 +1320,8 @@ public sealed class ParticipationAdapterIntegrationTests
         public EcsGameRuntime Ecs { get; }
         public EcsPlayerRuntimeAdapter Adapter { get; }
 
-        public static async Task<Fixture> CreateAsync(bool owned = false, bool startSession = true, TimeSpan? age = null)
+        public static async Task<Fixture> CreateAsync(bool owned = false, bool startSession = true,
+            TimeSpan? age = null, bool duelMatching = false)
         {
             var source = PostgresTestSchema.GetSharedDataSource(PostgresTestSchema.RequireConnectionString("三成员会话装配集成测试"));
             await PostgresTestSchema.EnsureAsync(source);
@@ -1281,7 +1334,7 @@ public sealed class ParticipationAdapterIntegrationTests
                 bytes[^1] = (byte)index;
                 return new Guid(bytes);
             }).ToArray();
-            var fixture = new Fixture(source, startedAt, players, owned);
+            var fixture = new Fixture(source, startedAt, players, owned, duelMatching);
             await fixture.SeedPersonalPlayersAsync(players);
             fixture.PartyId = await fixture.Social.CreatePartyAsync(players[0], PartyProfileRecord.Default, startedAt);
             foreach (var player in players.Skip(1))

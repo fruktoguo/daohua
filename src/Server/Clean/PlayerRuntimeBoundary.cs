@@ -105,9 +105,15 @@ public interface IPlayerRuntime : IAsyncDisposable
     ValueTask AdvanceAllAsync(DateTimeOffset target, CancellationToken cancellationToken = default);
     /// <summary>下一次需要全量推进的最早到期时刻（UTC）；null 表示无待结算行动，后台可空转。</summary>
     DateTimeOffset? NextAdvanceBoundaryUtc { get; }
-    /// <summary>卸载玩家实体并清缓存；flush 为 true 时先转离线并强制落盘，不丢未提交状态。
-    /// offlineSince 为真实断线时刻的离线锚点（宽限收尾由调用方传入），null 时以当前模拟时刻记锚。</summary>
+    /// <summary>flush 为 true 时先转离线并强制落盘；传入真实断线时刻时，仍在离线挂机期限内的个人斗法行动可继续留驻。
+    /// offlineSince 为 null 时强制卸载，若需要新记离线锚点则使用当前模拟时刻。</summary>
     ValueTask RemoveAsync(Guid playerId, bool flush, DateTimeOffset? offlineSince, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// 强制将玩家转为彻底离线（同设备切号下线场景）：在单写者门内结清截至 <paramref name="now"/> 的已有收益，
+    /// 写入已越过离线上限的封顶锚点、强刷落盘并强制卸载归还租约（不保留离线斗法留驻），行动队列配置保持不变。
+    /// </summary>
+    ValueTask ForceCompletelyOfflineAsync(Guid playerId, DateTimeOffset now, CancellationToken cancellationToken = default)
+        => ValueTask.CompletedTask;
     /// <summary>
     /// 跨实体裁决变更通道（组队讨伐开打/散场等社交仲裁，总纲 §21.13）：
     /// 在玩家单写者门内装载（如需）并执行聚合变更——标脏纳入刷盘轨道、刷新驻留快照、
