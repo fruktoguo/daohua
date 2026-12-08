@@ -378,6 +378,7 @@ export const marketZh = {
       badgeDamageReflect: '伤害反弹',
       badgeTalismanFormationReduction: '符阵减伤',
       badgeSkillBonus: '技能增幅',
+      badgeSpellAttack: '术法攻击',
       badgeHpRegenPerSecond: '每秒气血回复',
       badgeGeneral: '效果',
       badgeEvasion: '闪避',

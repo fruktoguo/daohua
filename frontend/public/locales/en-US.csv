@@ -598,6 +598,12 @@ app.help.chapters.world.sections.party.title,组队讨伐与收益取舍,Party C
 app.help.chapters.world.summary,自由斗法 20 分钟掠夺、公共建筑与组队人数收益权衡。,"20-minute open Duel plunder, Public Buildings, and party size vs. yield trade-offs."
 app.help.chapters.world.title,大世界、建筑与组队,"World, Buildings & Parties"
 app.help.hoverHint,悬停高亮词条看详情 · 点击地点直达大地图,Hover highlighted terms for details · Click locations to jump to World Map
+app.help.deviceEvicted.confirm,我知道了,Got It
+app.help.deviceEvicted.kicker,同设备单号限制,Single-Account Device Limit
+app.help.deviceEvicted.multiBody,同一台设备同时仅允许一个账号在线或离线挂机，您当前设备的以下账号已下线（已停止离线挂机）：,"Only one account per device can be online or offline-idling at a time. The following accounts on this device have been signed out (offline idle stopped):"
+app.help.deviceEvicted.queueHint,已下线账号的行动队列配置仍会保留，下次重新登录该账号时可继续执行。,"Their action queues are preserved and will resume the next time you sign in to those accounts."
+app.help.deviceEvicted.singleBody,您当前设备的账号 {account} 已下线（已停止离线挂机）。,Account {account} on this device has been signed out (offline idle stopped).
+app.help.deviceEvicted.title,当前设备的其他账号已下线,Other Account on This Device Signed Out
 app.help.prompt.body,"初入太初仍有诸多门道待解：灵石生财路线、0CD 技能防误装、特质流派抉择与组队收益取舍，皆已整理成册。
 日后随时可在左侧导航「其他 → 帮助」（竖屏右下角「更多 → 帮助」）翻阅对照。","Many mysteries remain in the Primordial Realm: Spirit Stone loops, 0-CD skill pitfalls, Trait builds, and party yield trade-offs are all compiled for you.
 Revisit this handbook anytime via ""Other → Help"" on the left nav (or ""More → Help"" at the bottom-right on portrait screens)."
@@ -753,6 +759,7 @@ app.inventoryPanel.discard,丢弃,Discard
 app.inventoryPanel.discardDescription,丢弃后物品将永久销毁，无法找回。,Discarded items are permanently destroyed and cannot be recovered.
 app.inventoryPanel.discardTitle,丢弃 {name},Discard {name}
 app.inventoryPanel.equipmentRealmTooLow,境界不足，无法穿戴该装备（需达到 Lv.{level}）。,Realm too low to equip this gear (requires Lv.{level}).
+app.inventoryPanel.equipmentToolTooLow,境界与技艺等级均不足，无法穿戴该工具（境界或对应技艺需达到 Lv.{level}）。,Both Realm and Technique levels are too low to equip this tool (requires Realm or matching Technique Lv.{level}).
 app.inventoryPanel.equippedHint,已装备，请先卸下,Equipped — unequip first
 app.inventoryPanel.group.consumable,消耗品,Consumables
 app.inventoryPanel.group.equipment,装备法宝,Equipment
@@ -2455,6 +2462,7 @@ combat.trigger.buff.buff.huangya,黄芽,Yellow Sprout
 combat.trigger.buff.buff.jianjue,坚决,Resolute
 combat.trigger.buff.buff.jianyi,剑意,Sword Intent
 combat.trigger.buff.buff.jinghong,惊鸿,Startled Swan
+combat.trigger.buff.buff.leijie,雷劫,Thunder Tribulation
 combat.trigger.buff.buff.mabi,麻痹,Paralyzed
 combat.trigger.buff.buff.ningqi,凝气,Condensed Qi
 combat.trigger.buff.buff.peiyuan,培元,Peiyuan
@@ -2475,6 +2483,7 @@ combat.trigger.buff.buff.xuanyuan,玄元,Xuanyuan
 combat.trigger.buff.buff.xuyi,蓄意,Haymaker
 combat.trigger.buff.buff.yinshen,隐身,Stealth
 combat.trigger.buff.buff.yixing,移形,Shifting Form
+combat.trigger.buff.buff.yuhuo,狱火,Infernal Fire
 combat.trigger.buff.buff.yusuzebuda,欲速则不达,Haste Makes Waste
 combat.trigger.buff.buff.zhixue,止血散,Hemostatic Powder
 combat.trigger.buff.cantian-jueyi,参天决意,Sky-Reaching Resolve
@@ -2500,6 +2509,7 @@ combat.trigger.buff.huangya,黄芽,Yellow Sprout
 combat.trigger.buff.jianjue,坚决,Resolute
 combat.trigger.buff.jianyi,剑意,Sword Intent
 combat.trigger.buff.jinghong,惊鸿,Startled Swan
+combat.trigger.buff.leijie,雷劫,Thunder Tribulation
 combat.trigger.buff.mabi,麻痹,Paralyzed
 combat.trigger.buff.ningqi,凝气,Condensed Qi
 combat.trigger.buff.peiyuan,培元,Peiyuan
@@ -2525,6 +2535,7 @@ combat.trigger.buff.xuanyuan,玄元,Xuanyuan
 combat.trigger.buff.xuyi,蓄意,Haymaker
 combat.trigger.buff.yinshen,隐身,Stealth
 combat.trigger.buff.yixing,移形,Shifting Form
+combat.trigger.buff.yuhuo,狱火,Infernal Fire
 combat.trigger.buff.yusuzebuda,欲速则不达,Haste Makes Waste
 combat.trigger.buff.zhixue,止血散,Hemostatic Powder
 combat.trigger.buffLabel,具体状态,Target Status
@@ -2711,7 +2722,7 @@ common.net.cmdSuccess.zhujiPillBatch,服用 {count} 枚筑基丹成功，获得 
 common.net.cmdSuccess.zhujiPillSingle,服用筑基丹成功，获得 {foundation} 底蕴。,Consumed Foundation Establishment Pill and gained {foundation} Dao Foundation.
 common.net.dedicatedClientRequired,当前天道界域要求使用专属版面，暂无法接入。,This Heavenly Dao realm requires the dedicated client and cannot be accessed here.
 common.net.deviceCheckFailed,设备校验信息缺失，请刷新页面后重试。,Device verification failed. Please refresh and try again.
-common.net.deviceQuotaExceeded,当前设备同时在线的账号数量已达上限。,Maximum concurrent accounts reached for this device.
+common.net.deviceQuotaExceeded,当前设备已登录其他账号，本账号已下线并停止离线挂机。,Another account signed in on this device; this account has been signed out and offline idle has stopped.
 common.net.duplicateSession,该账号已有在线连接，请关闭其他窗口后重试。,This account is already online. Close other windows and try again.
 common.net.invalidCommand,操作格式无效。,Invalid command format.
 common.net.kickedByOther,账号已在其他窗口或设备登录，当前连接已被替换。,Account logged in elsewhere. This connection has been replaced.
@@ -2817,6 +2828,8 @@ game.ability.ability.jinghong.description,惊鸿照水掠寒芒，一息千锋�
 game.ability.ability.jinghong.name,惊鸿,Startled Swan
 game.ability.ability.jingzhe.description,春雷初动惊蛰起，三道紫电落苍冥。,Spring thunder stirs the Awakening of Insects; three violet bolts cleave the azure sky.
 game.ability.ability.jingzhe.name,惊蛰,Awakening Thunder
+game.ability.ability.leijie.description,九天劫雷无亲疏，一念引落万物焚。,Heavenly tribulation spares no one; a single thought calls it down upon all things.
+game.ability.ability.leijie.name,雷劫,Thunder Tribulation
 game.ability.ability.lianjing-huaqi-jue.description,炼精化气，舍形求真。,"Refine essence into Qi, forsaking form to seek truth."
 game.ability.ability.lianjing-huaqi-jue.name,炼精化气诀,Essence-to-Qi Art
 game.ability.ability.lightning-attraction.description,九霄雷落，万钧天威。,Nine-heavens thunder descends with ten-thousand-fold majesty.
@@ -2865,6 +2878,8 @@ game.ability.ability.yinfu-jing.description,观天之道，执天之行；符阵
 game.ability.ability.yinfu-jing.name,阴符经,Hidden Talisman Scripture
 game.ability.ability.yueqian.description,缩地成寸，腾挪移形。,Shrink the earth to an inch; shift and transpose form.
 game.ability.ability.yueqian.name,跃迁,Void Leap
+game.ability.ability.yuhuo-zhiwang.description,吞尽人间无名火，独坐炼狱称君王。,Devour every nameless flame in the world and sit alone on the throne of purgatory.
+game.ability.ability.yuhuo-zhiwang.name,狱火之王,Infernal Fire King
 game.ability.ability.zhanyu.description,剑光凝霜斩碎玉，身踏流云扫群锋。,Sword light frosts and shatters jade; cloudborne steps sweep away a thousand blades.
 game.ability.ability.zhanyu.morphName,踏云,Cloud-Treading
 game.ability.ability.zhanyu.name,斩玉,Jade Cleaver
@@ -2918,6 +2933,7 @@ game.abilityDesc.buffStackResistanceComposition,[[1 + {ratio}×双抗]] 层,[[1 
 game.abilityDesc.buffStackSpellFormula,[[1 + {ratio}×术法攻击]] 层,[[1 + {ratio}×Spell ATK]] stacks
 game.abilityDesc.castTime,吟唱 {n} 秒,Cast {n}s
 game.abilityDesc.chainOnKill,若击杀目标，余势贯穿至另一名敌人造成同等伤害，至多贯穿{n}次,"On kill, excess force chains to another enemy for equal damage, up to {n} times"
+game.abilityDesc.channelTime,引导 {n} 秒（每 {interval} 秒结算）,Channel {n}s (ticks every {interval}s)
 game.abilityDesc.channelingAttackedBuffClause,引导期间每次受独立攻击获得 1 层 {buff}，持续 {n} 秒,"During channeling, gains 1 stack of {buff} for {n}s each time hit by an independent attack"
 game.abilityDesc.consumeBuffExtraDamageClause,施放时每层 {buff} 在计入其自身增伤后额外提升 [[{ratio}]] 伤害，结算后移除全部 {buff},"On cast, each stack of {buff} grants [[{ratio}]] extra DMG beyond its own bonus, then removes all {buff}"
 game.abilityDesc.consumedShieldStat,当前护盾,Current Shield
@@ -2925,6 +2941,7 @@ game.abilityDesc.cooldownNone,无冷却,No CD
 game.abilityDesc.cooldownTime,冷却 {n} 秒,CD {n}s
 game.abilityDesc.damageKindElement,{element}属性{category}伤害,{element} {category} DMG
 game.abilityDesc.damageKindPlain,{category}伤害,{category} DMG
+game.abilityDesc.devourClause,引导完成时吞噬场上全部单位的 {buff}，按 {ratio} 折算为自身 {self} 层数,"on completion, devour {buff} from every unit on the field and convert it into {self} stacks for yourself at {ratio}"
 game.abilityDesc.dot,持续伤害 {ratio}，持续 {duration} 秒,DoT {ratio} for {duration}s
 game.abilityDesc.effectBuff,为{target}施加增益,Applies buff to {target}
 game.abilityDesc.effectBuffAccuracy,每层命中 +{n},Accuracy +{n} per stack
@@ -2943,6 +2960,7 @@ game.abilityDesc.elementWord.fire,火,Fire
 game.abilityDesc.elementWord.metal,金,Metal
 game.abilityDesc.elementWord.water,水,Water
 game.abilityDesc.elementWord.wood,木,Wood
+game.abilityDesc.friendlyDamageClause,落在己方单位（含自身）时伤害为 [[{ratio}]],deals [[{ratio}]] damage when it lands on allied units (including yourself)
 game.abilityDesc.hitTargetRef,命中目标,Hit Target
 game.abilityDesc.hpCostMaxHp,气血消耗 {n} 最大生命,HP Cost {n} Max HP
 game.abilityDesc.hpDrain,生命汲取 {n},Lifesteal {n}
@@ -3001,6 +3019,8 @@ game.abilityTarget.all-allies,己方全体,All Allies
 game.abilityTarget.all-enemies,敌方全体,All Enemies
 game.abilityTarget.enemy,单个目标,Single Target
 game.abilityTarget.lowest-hp-ally,生命值百分比最低的队友,Lowest-HP% Ally
+game.abilityTarget.random-all-units,全场随机单位,Random unit on the field
+game.abilityTarget.randomAllUnits,全场随机单位,Random unit on the field
 game.abilityTarget.self,自身,Self
 game.abilityTarget.targetEnemy,单个目标,Single Target
 game.abilityTarget.upToEnemies,至多 {n} 名敌人,Up to {n} Enemies
@@ -3537,6 +3557,7 @@ game.encounter.encounter.charred-pines.name,焦林鸦巢,Charred Crow Roost
 game.encounter.encounter.cloud-peak.name,云巅试炼,Cloud-Peak Trial
 game.encounter.encounter.crimson-abyss.name,铜渊灼穴,Scorching Copper Abyss
 game.encounter.encounter.duanxiao-hall.name,断霄雷影,Shadows of Thunder Hall
+game.encounter.encounter.fenlei-linxu.name,麟墟焚雷,Qilin Ruins Thunderfire
 game.encounter.encounter.herb-valley.name,百草青野,Hundred-Herb Meadow
 game.encounter.encounter.mist-edge.name,荒径水影,Shadowed Shallows
 game.encounter.encounter.mist-heart.name,泽心诡啼,Marsh-Heart Wailing
@@ -4258,6 +4279,10 @@ game.item.item.fragment.jingzhe.description,"春雷初动惊蛰起，三道紫�
 雷击焦纸上残余的半篇引雷口诀，锋芒毕露。","Spring thunder stirs the Awakening of Insects; three violet bolts cleave the azure sky.
 Half an incantation for calling lightning left on scorched paper, brimming with sharp edge."
 game.item.item.fragment.jingzhe.label,《惊蛰·残卷》,Awakening Thunder (Fragment)
+game.item.item.fragment.leijie.description,"九天劫雷无亲疏，一念引落万物焚。
+焦黑如炭的残页，指尖触及仍有电芒窜动。","Heavenly tribulation spares no one; a single thought calls it down upon all things.
+A charred scrap of pages; sparks still dance at the touch of a fingertip."
+game.item.item.fragment.leijie.label,《雷劫·残卷》,"""Thunder Tribulation"" Fragment"
 game.item.item.fragment.lianjing-huaqi-jue.description,"炼精化气，舍形求真。
 青玉简策编缀的古修遗典，记录舍弃肉身沉疴、精纯反哺修为之秘。","Refine essence into Qi; cast off form to seek truth.
 Ancient jade slips detailing how to shed mortal dross and distill pure essence into Cultivation."
@@ -4354,6 +4379,10 @@ game.item.item.fragment.yueqian.description,"一步一重天，移形幻万千�
 符箓玄门缩地移形秘典残卷，字迹虚实相生如幻影。","One step, one heaven; shifting forms spin ten thousand illusions.
 A talismanic spatial-fold fragment whose ink shifts between solid and phantom."
 game.item.item.fragment.yueqian.label,《跃迁·残卷》,Blink Step Fragment
+game.item.item.fragment.yuhuo-zhiwang.description,"吞尽人间无名火，独坐炼狱称君王。
+余温不散的残卷，纸面火纹似在缓缓吞吐。","Devour every nameless flame in the world and sit alone on the throne of purgatory.
+A warm fragment whose fire patterns seem to breathe slowly."
+game.item.item.fragment.yuhuo-zhiwang.label,《狱火之王·残卷》,"""Infernal Fire King"" Fragment"
 game.item.item.fragment.zhanyu.description,"剑出寒玉碎，身随流云移。
 剑修一脉轻身斩玉秘传残页，墨痕如剑气斩玉而生。","Sword leaps, cold jade shatters; body drifts with flowing clouds.
 A sword-sect lightness fragment whose brushstrokes cleave the page like sword-Qi."
@@ -4652,6 +4681,10 @@ game.item.item.tome.jingzhe.description,"春雷初动惊蛰起，三道紫电落
 紫檀木匣封存的木行雷法总纲，隐隐有细微电芒游走。","Spring thunder stirs the Awakening of Insects; three violet bolts cleave the azure sky.
 A wood-lightning compendium sealed in a sandalwood box, faintly crackling with stray electric sparks."
 game.item.item.tome.jingzhe.label,《惊蛰秘籍》,Awakening Thunder Manual
+game.item.item.tome.leijie.description,"九天劫雷无亲疏，一念引落万物焚。
+麒麟焚雷之地出土的天阶雷法，引劫雷遍落四野，不辨敌我。","Heavenly tribulation spares no one; a single thought calls it down upon all things.
+A heaven-grade thunder art unearthed from the Qilin ruins. It rains tribulation lightning across the field, friend and foe alike."
+game.item.item.tome.leijie.label,《雷劫秘籍》,"""Thunder Tribulation"" Manual"
 game.item.item.tome.lianjing-huaqi-jue.description,"炼精化气，舍形求真。
 青玉简策编缀的古修遗典，记录舍弃肉身沉疴、精纯反哺修为之秘。","Refine essence into Qi; shed the mortal husk to seek truth.
 An ancient cultivator's legacy bound in green jade slips, revealing the secret of purging bodily dross to feed pure Cultivation."
@@ -4748,6 +4781,10 @@ game.item.item.tome.yueqian.description,"一步一重天，移形幻万千。
 符箓玄门缩地移形秘典，可引符光笼罩众修同气腾挪，避敌锋芒。","One step spans a heaven; shifting forms weave ten thousand illusions.
 An arcane talismanic text of spatial contraction, shrouding allies in talisman light to warp together and evade lethal blows."
 game.item.item.tome.yueqian.label,《跃迁秘籍》,Spatial Leap Tome
+game.item.item.tome.yuhuo-zhiwang.description,"吞尽人间无名火，独坐炼狱称君王。
+以麒麟火鳞装帧的天阶火法，可将漫野余烬尽数收归己身。","Devour every nameless flame in the world and sit alone on the throne of purgatory.
+A heaven-grade fire art bound in qilin scales, able to draw every drifting ember into oneself."
+game.item.item.tome.yuhuo-zhiwang.label,《狱火之王秘籍》,"""Infernal Fire King"" Manual"
 game.item.item.tome.zhanyu.description,"剑出寒玉碎，身随流云移。
 剑修一脉轻身斩玉秘传剑谱，更载御风踏云、一剑横扫群敌之法。","Cold jade shatters at the sword's edge; the body drifts like flowing clouds.
 An agile sword-sect manual teaching how to ride the wind and sweep through hordes of enemies in a single stroke."
@@ -4984,6 +5021,7 @@ game.monster.enemy.golden-ape-boss.name,撼地金背猿,Earthshaker Goldback Ape
 game.monster.enemy.green-wolf.name,青脊妖狼,Azure-Ridge Demon Wolf
 game.monster.enemy.iron-boar.name,铁甲岩獠,Iron-Plated Rock Boar
 game.monster.enemy.jiuxiao-thunder-puppet.name,九霄雷傀,Nine-Heavens Thunder Puppet
+game.monster.enemy.leiyan-qilin.name,雷炎麒麟,Thunderflame Qilin
 game.monster.enemy.marsh-water-puppet.name,泽泥水傀,Mire Water Puppet
 game.monster.enemy.mist-sword-wraith.name,雾隐剑魄,Mist-Veiled Sword Wraith
 game.monster.enemy.nine-head-guiche.name,九首鬼车,Nine-Headed Guiche
@@ -5014,6 +5052,8 @@ game.node.node.cloud-peak.description,青云仙山极巅之所，没入茫茫云
 game.node.node.cloud-peak.name,云巅草庐,Cloud-Peak Thatched Hut
 game.node.node.duanxiao-hall.description,悬于东崖之上的残破宗门正殿，檐角雷纹犹存，古殿残灵与裹挟紫电的九霄雷傀在殿柱间游弋。,A ruined grand sect hall perched atop the eastern cliff; thunder motifs still adorn its eaves while Ancient Hall Spirits and violet-sparking Thunder Puppets prowl its pillars.
 game.node.node.duanxiao-hall.name,断霄古殿,Thunder-Cleaving Hall
+game.node.node.fenlei-linxu.description,苍梧玄墟云海深处被雷火结界遮蔽的太古祥瑞之地，焦土上雷炎交织，唯神识深厚者方能洞见雷炎麒麟的栖息之所。,"An ancient auspicious land hidden deep in the clouds of Cangwu Ruins behind a thunderfire barrier. Thunder and flame intertwine over the scorched earth, and only those with profound Spiritual Sense can glimpse the Thunderflame Qilin's lair."
+game.node.node.fenlei-linxu.name,焚雷麟墟,Thunderfire Qilin Ruins
 game.node.node.fluorite-abyss.description,裂谷深处散发着幽绿荧光与滚烫地热的矿脉，伴生有高温赤铜矿石。,"A geothermal chasm glowing with eerie green fluorite and searing heat, rich in high-temperature crimson copper veins."
 game.node.node.fluorite-abyss.name,荧石铜渊,Fluorite Copper Abyss
 game.node.node.herb-valley.description,背阴潮湿的山谷中野生草木繁茂，药香扑鼻，自生低阶灵草。,"A shaded, damp valley overgrown with wild flora and rich medicinal scents, where low-grade spirit herbs sprout naturally."
@@ -6001,6 +6041,7 @@ market.effect.badgeParry,化解,Parry
 market.effect.badgeQingmingGrant,获得状态,Granted State
 market.effect.badgeResistance,双抗,Dual RES
 market.effect.badgeSkillBonus,技能增幅,Skill Amp
+market.effect.badgeSpellAttack,术法攻击,Spell Attack
 market.effect.badgeTalismanFormationReduction,符阵减伤,Talisman/Array DR
 market.effect.badgeThreat,威胁增幅,Threat Bonus
 market.effect.badgeThreatSec,威胁增幅,Threat Bonus

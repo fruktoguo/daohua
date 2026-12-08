@@ -398,6 +398,7 @@ export class CombatantState {
         this.stats.basicAttackBonusPoints + totals[BuffEffectChannel.BasicAttackBonusPoints],
       skillBonusPoints:
         this.stats.skillBonusPoints + totals[BuffEffectChannel.SkillBonusPoints],
+      spellAttack: this.stats.spellAttack + totals[BuffEffectChannel.SpellAttackPower],
       breakPower: Math.max(0, this.stats.breakPower + totals[BuffEffectChannel.BreakPower]),
       effects: {
         ...this.stats.effects,
@@ -1077,6 +1078,8 @@ export interface CombatHitContext {
   doubleAccuracy?: boolean
   zeroDirectDamage?: boolean
   postFinalDamageMultiplier?: number
+  /** 友伤（攻守同阵营含自伤）：只派发攻击方侧命中反应，不累积威胁。 */
+  friendlyFire?: boolean
   side: bigint
   count: number
   atSeconds: number

@@ -205,7 +205,7 @@ internal static class CombatTraitReactions
                 var rawHeal = remainingShield * PercentValue.Multiplier(unit.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear);
                 var healed = Math.Min(unit.Stats.MaxHitpoints - unit.Hitpoints, Math.Max(0, rawHeal));
                 if (healed <= 1e-9) continue;
-                unit.Hitpoints += healed;
+                unit.Hitpoints = Math.Min(unit.Stats.MaxHitpoints, unit.Hitpoints + healed);
                 unit.SyncDerivedStacks();
                 enc.StatsBook?.RecordHealing(unit, autoRegen: false, healed, CombatTraitRules.XueqihuadunTraitId);
                 if (enc.ActionRecorder is { } recorder)
@@ -247,7 +247,8 @@ internal static class CombatTraitReactions
             var attack = CombatDamageSettlement.StrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire);
             var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target);
             var settled = CombatDamageSettlement.Apply(encounter, source, target, damage);
-            source.Threat += settled.Damage;
+            // 友方燃烧（如雷劫友伤施加）跳伤不计威胁（总纲 §7.8.1）。
+            if (source.Side != target.Side) source.Threat += settled.Damage;
             encounter.StatsBook?.RecordHit(source, target, CombatDamageKind.Spell, settled.Damage, Math.Max(0, power - settled.Damage), CombatTraitRules.RanhunTraitId);
             if (encounter.ActionRecorder is { } recorder)
             {

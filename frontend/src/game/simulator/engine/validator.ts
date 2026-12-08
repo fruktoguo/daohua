@@ -1,6 +1,7 @@
 import type { GameDataCatalog } from './catalog.ts';
 import { CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR } from '../../triggerCasting.ts';
 import { EMPTY_GUID, tryParseGuid } from './math.ts';
+import { abilityChannel } from './buffSpecs.ts';
 import {
   ALL_TRAITS,
   AutoUseBar,
@@ -199,7 +200,8 @@ function validateAbilityBuff(buffElement: Record<string, unknown>): void {
     stackPolicy !== null &&
     stackPolicy !== 'capped' &&
     stackPolicy !== 'perCaster' &&
-    stackPolicy !== 'maxKeep'
+    stackPolicy !== 'maxKeep' &&
+    stackPolicy !== 'replace'
   ) {
     throw new SimulatorValidationError('技能 Buff 的 stackPolicy 无效。');
   }
@@ -381,9 +383,34 @@ export function validateAbility(ability: AbilityJson): void {
     throw new SimulatorValidationError('技能未配置可执行效果或有效施放周期。');
   }
   const validHealTargets = new Set(['self', 'lowestHitpointsAlly', 'allAllies']);
-  const validOffensiveTargets = new Set(['self', 'lowestHitpointsAlly', 'allAllies', 'targetEnemy', 'allEnemies']);
+  const validOffensiveTargets = new Set(['self', 'lowestHitpointsAlly', 'allAllies', 'targetEnemy', 'allEnemies', 'randomAllUnits']);
   if (target !== null && !(healing ? validHealTargets.has(target) : validOffensiveTargets.has(target))) {
     throw new SimulatorValidationError('技能目标类型无效。');
+  }
+  // 全场随机友伤倍率（§7.8.2-3）、引导（§7.8.4）与吞噬（§7.8.5）参数校验，与服务端 ValidateAbility 同口径。
+  const friendlyRatio = typeof ability.friendlyDamageRatio === 'number' ? ability.friendlyDamageRatio : 0;
+  if (
+    !Number.isFinite(friendlyRatio) ||
+    friendlyRatio < 0 ||
+    (ability.friendlyDamageRatio !== undefined && target !== 'randomAllUnits')
+  ) {
+    throw new SimulatorValidationError('友伤倍率仅限全场随机技能且必须为非负有限数。');
+  }
+  if (ability.channel !== undefined && (abilityChannel(ability) === null || cast <= 0 || healing)) {
+    throw new SimulatorValidationError('引导技能必须声明 ticks ≥ 2 与 buffId，且单跳间隔为正的非治疗技能。');
+  }
+  if (ability.devourBuffId !== undefined) {
+    const devourRatio = typeof ability.devourStackRatio === 'number' ? ability.devourStackRatio : 0;
+    if (
+      typeof ability.devourBuffId !== 'string' ||
+      ability.devourBuffId.trim() === '' ||
+      target !== 'self' ||
+      buffElements.length === 0 ||
+      !Number.isFinite(devourRatio) ||
+      devourRatio <= 0
+    ) {
+      throw new SimulatorValidationError('吞噬技能必须为自身增益技能并声明正的 devourStackRatio。');
+    }
   }
   if (ability.category !== 'physical' && ability.category !== 'spell') {
     throw new SimulatorValidationError('技能伤害类别或五行属性无效。');

@@ -124,8 +124,20 @@ public static class SkillTriggerEvaluator
             || !Enum.TryParse<CombatElement>(JsonRead.Text(ability, "element") ?? "none", true, out _))
             throw new DomainException(DomainErrorCode.InvalidArgument, "技能伤害类别或五行属性无效。");
         if (healing ? target is not (null or "self" or "lowestHitpointsAlly" or "allAllies")
-            : target is not (null or "targetEnemy" or "allEnemies" or "self" or "allAllies" or "lowestHitpointsAlly"))
+            : target is not (null or "targetEnemy" or "allEnemies" or "randomAllUnits" or "self" or "allAllies" or "lowestHitpointsAlly"))
             throw new DomainException(DomainErrorCode.InvalidArgument, "技能目标没有可执行效果。");
+        // 全场随机友伤倍率（§7.8.2-3）、引导（§7.8.4）与吞噬（§7.8.5）参数校验。
+        var friendlyRatio = JsonRead.Number(ability, "friendlyDamageRatio");
+        if (!double.IsFinite(friendlyRatio) || friendlyRatio < 0
+            || ability.TryGetProperty("friendlyDamageRatio", out _) && target != "randomAllUnits")
+            throw new DomainException(DomainErrorCode.InvalidArgument, "友伤倍率仅限全场随机技能且必须为非负有限数。");
+        if (ability.TryGetProperty("channel", out _)
+            && (CombatBuffSpec.ReadChannel(ability) is null || cast <= 0 || healing))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "引导技能必须声明 ticks ≥ 2 与 buffId，且单跳间隔为正的非治疗技能。");
+        if (ability.TryGetProperty("devourBuffId", out _)
+            && (string.IsNullOrWhiteSpace(JsonRead.Text(ability, "devourBuffId")) || target != "self" || !hasBuff
+                || !double.IsFinite(JsonRead.Number(ability, "devourStackRatio")) || JsonRead.Number(ability, "devourStackRatio") <= 0))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "吞噬技能必须为自身增益技能并声明正的 devourStackRatio。");
         // 战内 Buff 必须携带正持续时长与有限效果量，否则授予即过期或语义不清。
         foreach (var spec in buffElements) ValidateAbilityBuff(spec);
         foreach (var spec in onHitBuffElements) ValidateAbilityBuff(spec);
@@ -184,7 +196,7 @@ public static class SkillTriggerEvaluator
         if (spellAttackPercent < 0)
             throw new DomainException(DomainErrorCode.InvalidArgument, "技能 Buff 的 spellAttackStackPercent 不能为负数。");
         var stackPolicy = JsonRead.Text(buffElement, "stackPolicy");
-        if (stackPolicy is not (null or "capped" or "perCaster" or "maxKeep"))
+        if (stackPolicy is not (null or "capped" or "perCaster" or "maxKeep" or "replace"))
             throw new DomainException(DomainErrorCode.InvalidArgument, "技能 Buff 的 stackPolicy 无效。");
         // resetOnWave / noLevelGrowth / skipIfHasYixing 只接受布尔字面量。
         foreach (var boolKey in new[] { "resetOnWave", "noLevelGrowth", "skipIfHasYixing" })

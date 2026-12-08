@@ -70,6 +70,7 @@ const TARGET_KEY_ALIASES: Record<string, string> = {
   allEnemies: 'all-enemies',
   allAllies: 'all-allies',
   lowestHitpointsAlly: 'lowest-hp-ally',
+  randomAllUnits: 'random-all-units',
 }
 
 /**
@@ -479,6 +480,17 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
   if (chainCount > 0) {
     clauses.push(t('game.abilityDesc.chainOnKill', { n: formatNumber(chainCount) }))
   }
+  if (ability.friendlyDamageRatio !== undefined && ability.friendlyDamageRatio > 0) {
+    clauses.push(t('game.abilityDesc.friendlyDamageClause', { ratio: abilityRatioPercent(ability.friendlyDamageRatio) }))
+  }
+  if (ability.devourBuffId) {
+    const devourGrowth = formatNumber(+(((ability.devourStackRatio ?? 1) * levelGrowth) * 100).toFixed(1))
+    clauses.push(t('game.abilityDesc.devourClause', {
+      buff: `[[${resolveTriggerBuffName(ability.devourBuffId)}]]`,
+      ratio: `[[${devourGrowth}%]]`,
+      self: buffSpecs.length > 0 ? buffLabel(buffSpecs[0], 0, 1) : t('game.abilityTarget.self'),
+    }))
+  }
   if (ability.yixingMorphName) {
     const morphKey = `game.ability.${ability.abilityId}.morphName`
     const translatedMorph = t(morphKey)
@@ -537,7 +549,12 @@ export function describeAbility(ability: CombatAbilityDefinition, level: number)
     (ability.cooldownMilliseconds ?? 0) > 0
       ? t('game.abilityDesc.cooldownTime', { n: ((ability.cooldownMilliseconds ?? 0) / 1000).toFixed(1) })
       : t('game.abilityDesc.cooldownNone'),
-    t('game.abilityDesc.castTime', { n: ((ability.castMilliseconds ?? 0) / 1000).toFixed(1) }),
+    ability.channel
+      ? t('game.abilityDesc.channelTime', {
+        n: (((ability.castMilliseconds ?? 0) * ability.channel.ticks) / 1000).toFixed(1),
+        interval: ((ability.castMilliseconds ?? 0) / 1000).toFixed(1),
+      })
+      : t('game.abilityDesc.castTime', { n: ((ability.castMilliseconds ?? 0) / 1000).toFixed(1) }),
     costLine,
   ]
   return {

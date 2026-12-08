@@ -1010,5 +1010,49 @@
     "sellPrice": 610,
     "subCategory": "manualFragment",
     "level": 35
+  },
+  {
+    "id": "item.tome.leijie",
+    "name": "《雷劫秘籍》",
+    "description": "九天劫雷无亲疏，一念引落万物焚。\n麒麟焚雷之地出土的天阶雷法，引劫雷遍落四野，不辨敌我。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 31000,
+    "subCategory": "manualTome",
+    "level": 42
+  },
+  {
+    "id": "item.fragment.leijie",
+    "name": "《雷劫·残卷》",
+    "description": "九天劫雷无亲疏，一念引落万物焚。\n焦黑如炭的残页，指尖触及仍有电芒窜动。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 1550,
+    "subCategory": "manualFragment",
+    "level": 42
+  },
+  {
+    "id": "item.tome.yuhuo-zhiwang",
+    "name": "《狱火之王秘籍》",
+    "description": "吞尽人间无名火，独坐炼狱称君王。\n以麒麟火鳞装帧的天阶火法，可将漫野余烬尽数收归己身。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 31000,
+    "subCategory": "manualTome",
+    "level": 42
+  },
+  {
+    "id": "item.fragment.yuhuo-zhiwang",
+    "name": "《狱火之王·残卷》",
+    "description": "吞尽人间无名火，独坐炼狱称君王。\n余温不散的残卷，纸面火纹似在缓缓吞吐。",
+    "kind": "consumable",
+    "category": "manual",
+    "tier": 5,
+    "sellPrice": 1550,
+    "subCategory": "manualFragment",
+    "level": 42
   }
 ]

@@ -108,7 +108,9 @@ public enum BuffEffectChannel : byte
     /// <summary>符箓与阵法专属减伤点数（PerStack 型，NonLinear 独立乘区，仅抵御符箓或阵盘伤害时额外生效，如归虚每层 +1 点）。</summary>
     TalismanFormationDamageReductionPoints = 29,
     /// <summary>技能增幅点数（PerStack 型，Linear 乘区，折叠进有效技能增幅，如天枢每层 +5% 技能增幅）。</summary>
-    SkillBonusPoints = 30
+    SkillBonusPoints = 30,
+    /// <summary>每层术法攻击固定值加成（PerStack 型，折叠进 EffectiveStats 术攻，如狱火每层 +1 术攻）。</summary>
+    SpellAttackPower = 31
 }
 
 /// <summary>Buff 效果载荷条目：通道 + 每层基础值（Instance 型通道为总值）。</summary>
@@ -202,6 +204,8 @@ public static class BuffEffectRegistry
         new(BuffEffectChannel.TalismanFormationDamageReductionPoints, "talismanFormationDamageReductionPoints",
             BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
         new(BuffEffectChannel.SkillBonusPoints, "skillBonusPoints",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.SpellAttackPower, "spellAttackPower",
             BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
     ];
 

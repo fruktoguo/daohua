@@ -490,6 +490,13 @@ export interface AbilityJson {
   level?: number;
   yixingMorphName?: string;
   yixingMorphTargetType?: string;
+  /** 引导技能规格：总跳数与承载剩余跳数的引导状态（castMilliseconds 为单跳间隔）。 */
+  channel?: { ticks: number; buffId: string; name?: string } | null;
+  /** 全场随机技能落在友方（含自身）时的终伤倍率。 */
+  friendlyDamageRatio?: number;
+  /** 吞噬状态技能：引导完成时清除全场该状态并折算为自身 Buff 层数。 */
+  devourBuffId?: string | null;
+  devourStackRatio?: number;
   ranhunBaseStacks?: number;
   ranhunSpellAttackRatio?: number;
   threatGain?: number;

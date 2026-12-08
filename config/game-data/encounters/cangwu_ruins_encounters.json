@@ -96,5 +96,38 @@
     ],
     "battlesPerElite": 5,
     "battlesPerBoss": 20
+  },
+  {
+    "id": "encounter.fenlei-linxu",
+    "name": "麟墟焚雷",
+    "minBudget": 115,
+    "maxBudget": 195,
+    "randomSpawns": [
+      {
+        "enemyId": "enemy.xuanjia-golem",
+        "weight": 1,
+        "strength": 45
+      },
+      {
+        "enemyId": "enemy.chixiao-falcon",
+        "weight": 1,
+        "strength": 50
+      },
+      {
+        "enemyId": "enemy.ancient-hall-spirit",
+        "weight": 1,
+        "strength": 55
+      }
+    ],
+    "maxTotalStrength": 195,
+    "eliteEnemyIds": [
+      "enemy.xuanyu-mountain-beast",
+      "enemy.jiuxiao-thunder-puppet"
+    ],
+    "bossEnemyIds": [
+      "enemy.leiyan-qilin"
+    ],
+    "battlesPerElite": 5,
+    "battlesPerBoss": 20
   }
 ]

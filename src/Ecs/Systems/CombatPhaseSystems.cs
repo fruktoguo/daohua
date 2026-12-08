@@ -130,12 +130,24 @@ public sealed class CombatAllyDownedSystem : YuoSystem<CombatEncounterComponent>
         for (var i = 0; i < encounter.Enemies.Count; i++) InterruptCast(encounter.Enemies[i]);
     }
 
-    /// <summary>作废单个单位未完成的吟唱：退还起手预扣的灵力与气血代价，且该技能槽不进入冷却。</summary>
+    /// <summary>
+    /// 作废单个单位未完成的吟唱：退还起手预扣的灵力与气血代价，且该技能槽不进入冷却。
+    /// 引导技能（总纲 §7.8.4）同时移除引导状态；已结算至少 1 跳时不退还、冷却照常。
+    /// </summary>
     private static void InterruptCast(CombatantState unit)
     {
         var pending = unit.PendingSkillIndex;
         unit.PendingSkillIndex = -1;
-        if (pending < 0 || pending >= unit.Skills.Count) return;
+        var channelStarted = false;
+        for (var i = 0; i < unit.Skills.Count; i++)
+        {
+            if (CombatBuffSpec.ReadChannel(unit.Skills[i].Ability) is not { } channel) continue;
+            var remaining = unit.BuffStacks(channel.BuffId);
+            if (remaining <= 0) continue;
+            if (i == pending && remaining < channel.Ticks) channelStarted = true;
+            unit.RemoveBuffsWhere(buff => buff.BuffId == channel.BuffId);
+        }
+        if (pending < 0 || pending >= unit.Skills.Count || channelStarted) return;
         var ability = unit.Skills[pending].Ability;
         unit.Manapoints = Math.Min(unit.Stats.MaxManapoints,
             unit.Manapoints + AbilityNumber(ability, "manaCost"));

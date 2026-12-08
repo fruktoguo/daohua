@@ -69,6 +69,25 @@
           "dungeon.cangwu-tianshu-ruin"
         ],
         "buildableTemplate": "all"
+      },
+      {
+        "id": "node.fenlei-linxu",
+        "name": "焚雷麟墟",
+        "description": "苍梧玄墟云海深处被雷火结界遮蔽的太古祥瑞之地，焦土上雷炎交织，唯神识深厚者方能洞见雷炎麒麟的栖息之所。",
+        "x": 136,
+        "y": -100,
+        "cultivationMultiplier": 1.45,
+        "hidden": true,
+        "requirements": {
+          "consciousness": 120
+        },
+        "availableActionIds": [
+          "combat.sweep-cangwu-ruins"
+        ],
+        "encounterIds": [
+          "encounter.fenlei-linxu"
+        ],
+        "buildableTemplate": "all"
       }
     ],
     "edges": [
@@ -100,6 +119,12 @@
         "id": "edge.hall-tianshu",
         "fromNodeId": "node.duanxiao-hall",
         "toNodeId": "node.tianshu-terrace",
+        "durationSeconds": 38
+      },
+      {
+        "id": "edge.tianshu-fenlei",
+        "fromNodeId": "node.tianshu-terrace",
+        "toNodeId": "node.fenlei-linxu",
         "durationSeconds": 38
       }
     ]

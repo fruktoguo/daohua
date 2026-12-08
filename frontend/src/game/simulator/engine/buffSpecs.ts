@@ -17,3 +17,12 @@ export function abilityBuffSpecs(
 export function usesSupportBranch(targetType: string | null | undefined, hasOffensivePayload: boolean): boolean {
   return targetType === 'self' || (!hasOffensivePayload && targetType !== 'targetEnemy' && targetType !== 'allEnemies')
 }
+
+/** 引导技能规格（总纲 §7.8.4）：ticks ≥ 2 且声明 buffId 才视为引导技能，与服务端 CombatBuffSpec.ReadChannel 同口径。 */
+export function abilityChannel(ability: AbilityJson): { ticks: number; buffId: string; name: string } | null {
+  const channel = ability.channel
+  if (!channel || typeof channel !== 'object') return null
+  const { ticks, buffId } = channel
+  if (typeof buffId !== 'string' || buffId.trim() === '' || !Number.isInteger(ticks) || ticks < 2) return null
+  return { ticks, buffId, name: typeof channel.name === 'string' ? channel.name : buffId }
+}

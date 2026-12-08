@@ -500,5 +500,71 @@
     "manaCostFactor": 1,
     "rootAttribute": "consciousness",
     "discipline": "spell"
+  },
+  {
+    "id": "ability.leijie",
+    "name": "雷劫",
+    "description": "九天劫雷无亲疏，一念引落万物焚。",
+    "style": "fiveElements",
+    "tier": 5,
+    "category": "spell",
+    "element": "wood",
+    "cooldownMilliseconds": 48000,
+    "castMilliseconds": 500,
+    "targetType": "randomAllUnits",
+    "friendlyDamageRatio": 0.5,
+    "channel": {
+      "ticks": 10,
+      "buffId": "buff.leijie",
+      "name": "雷劫"
+    },
+    "damageRatio": 1,
+    "flatDamage": 50,
+    "defaultTriggers": [
+      {
+        "dependency": "target-enemy",
+        "condition": "current-hp",
+        "comparator": "greater-than",
+        "value": 1,
+        "buffId": null
+      }
+    ],
+    "manaCostFactor": 20,
+    "rootAttribute": "consciousness",
+    "discipline": "spell"
+  },
+  {
+    "id": "ability.yuhuo-zhiwang",
+    "name": "狱火之王",
+    "description": "吞尽人间无名火，独坐炼狱称君王。",
+    "style": "fiveElements",
+    "tier": 5,
+    "category": "spell",
+    "element": "fire",
+    "cooldownMilliseconds": 60000,
+    "castMilliseconds": 500,
+    "targetType": "self",
+    "damageRatio": 0,
+    "devourBuffId": "buff.ranhun",
+    "devourStackRatio": 1,
+    "buff": {
+      "buffId": "buff.yuhuo",
+      "name": "狱火",
+      "durationSeconds": 20,
+      "stackPolicy": "replace",
+      "spellAttackPower": 1
+    },
+    "defaultTriggers": [
+      {
+        "dependency": "target-enemy",
+        "condition": "buff-stacks",
+        "comparator": "greater-than-equal",
+        "value": 20,
+        "buffId": "buff.ranhun"
+      }
+    ],
+    "manaCostFactor": 10,
+    "rootAttribute": "consciousness",
+    "discipline": "spell"
   }
 ]

@@ -2,7 +2,7 @@
 // 严格对应 DaoHua.Ecs.Combat.DeterministicCombatEngine / CombatActSystem / CombatPhaseSystems / CombatEventAdvanceSystem / CombatTriggerMath
 
 import { deterministicRollNext } from './deterministicRoll.ts'
-import { abilityBuffSpecs, usesSupportBranch } from './buffSpecs.ts'
+import { abilityBuffSpecs, abilityChannel, usesSupportBranch } from './buffSpecs.ts'
 import {
   CombatEncounterState,
   CombatOutcome,
@@ -82,6 +82,8 @@ const SYMMETRIC_SIDE_A_OFFSET = 0x2000n
 const SYMMETRIC_SIDE_B_OFFSET = 0x3000n
 const SYMMETRIC_RESOLVE_TARGET_CHANNEL = 18n
 const SYMMETRIC_DECIDE_TARGET_CHANNEL = 19n
+/** 全场随机技能（randomAllUnits）的目标抽取通道，与技能选敌 16/17/20+ 及触发器 64+ 通道隔离。 */
+const RANDOM_ALL_UNITS_TARGET_CHANNEL = 40n
 const BUFF_TICK_SECONDS = 5
 const THREAT_TICK_SECONDS = 1
 
@@ -1031,7 +1033,8 @@ function tickRanhun(
     const attack = buildStrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire)
     const damage = resolveStrikeDamage(attack, target)
     const settled = applyCombatDamage(encounter, source, target, damage)
-    source.threat += settled.damage
+    // 友方燃烧（如雷劫友伤施加）跳伤不计威胁（总纲 §7.8.1）。
+    if (source.side !== target.side) source.threat += settled.damage
     encounter.statsBook?.recordHitUnit(
       source,
       target,
@@ -1712,8 +1715,10 @@ function emitEquipmentOnHit(
   const rawDamage = Math.max(0, resolveStrikeDamage(strikeStats, context.target))
   const settled = applyCombatDamage(encounter, attacker, context.target, rawDamage)
   applyRanhun(attacker, context.target, strikeElement, settled.actual, context.atSeconds, encounter)
-  if (wave) wave.addThreatDelta(attacker, settled.damage)
-  else attacker.threat += settled.damage
+  if (!context.friendlyFire) {
+    if (wave) wave.addThreatDelta(attacker, settled.damage)
+    else attacker.threat += settled.damage
+  }
   encounter.statsBook?.recordHitUnit(
     attacker,
     context.target,
@@ -1770,8 +1775,8 @@ function drainPendingTriggers(encounter: CombatEncounterState): void {
       triggerFormationReactiveStrike(ctx, state.events, state.rollState)
     }
 
-    // Attacker 处理不会写入主事件灵力，Target 是该 Hit 的末尾条（等价于 Settle）
-    if (!isAttacker) {
+    // Attacker 处理不会写入主事件灵力，Target 是该 Hit 的末尾条（等价于 Settle）；友伤只有 Attacker 条，由其收尾。
+    if (!isAttacker || ctx.friendlyFire) {
       const mainEv = trig.events[trig.mainEventIndex]
       mainEv.attackerManapointsAfter = ctx.attacker.manapoints
       mainEv.targetManapointsAfter = ctx.target.manapoints
@@ -1805,7 +1810,7 @@ function initialBuffStacks(
   }
   const spellAttackPercent = abilityNumber(buff, 'spellAttackStackPercent')
   if (spellAttackPercent > 0) {
-    const extraStacks = Math.max(0, caster.stats.spellAttack) * spellAttackPercent * growth
+    const extraStacks = Math.max(0, caster.effectiveStats.spellAttack) * spellAttackPercent * growth
     const healingMult = percentMultiplier(
       caster.effectiveStats.effects.healingBonusPoints,
       PercentCurveMode.Linear,
@@ -1834,6 +1839,7 @@ export function grantAbilityBuff(
   abilityId: string,
   encounter: CombatEncounterState | null = null,
   includeCasterSkillBonus = true,
+  stacksOverride: number | null = null,
 ): void {
   const wave = getActiveWave(encounter)
   if (!wave && !target.isAlive) return
@@ -1855,7 +1861,7 @@ export function grantAbilityBuff(
     : 1.0
   const growth = effectiveLevelGrowth * skillMult
   const effectGrowth = hasStackDerivation ? 1.0 : effectiveLevelGrowth
-  const initialStacks = initialBuffStacks(buff, caster, target, growth)
+  const initialStacks = stacksOverride ?? initialBuffStacks(buff, caster, target, growth)
   const proposedExpiry = grantedAtSeconds + Math.max(0, abilityNumber(buff, 'durationSeconds'))
 
   const grant: CombatBuffState = {
@@ -1869,7 +1875,9 @@ export function grantAbilityBuff(
     statRatios: null,
     sourceUnitId: caster.id,
   }
-  const stackCap = Math.max(1, normalizeBuffStacks(abilityNumber(buff, 'maxStacks')))
+  // replace（新值覆盖）：以本次授予层数作为封顶，累加后恒为新层数（总纲 §7.9.5.1）。
+  const stackCap =
+    policy === 'replace' ? initialStacks : Math.max(1, normalizeBuffStacks(abilityNumber(buff, 'maxStacks')))
 
   const apply = () => {
     if (!target.isAlive) return
@@ -1946,6 +1954,7 @@ function resolveAttack(
   onHitBuffs: readonly AbilityBuffJson[] | null = null,
   levelGrowth = 1,
   postFinalDamageMultiplier = 1.0,
+  friendlyFire = false,
 ): boolean {
   if (!attacker.isAlive || !isTargetAlive(encounter, target)) return false
   const wave = getActiveWave(encounter)
@@ -1964,6 +1973,7 @@ function resolveAttack(
     doubleAccuracy,
     zeroDirectDamage,
     postFinalDamageMultiplier,
+    friendlyFire,
     side,
     count: countOverride ?? attacker.attackCount,
     atSeconds: at,
@@ -1990,8 +2000,11 @@ function resolveAttack(
     abilityId ?? CombatStatSources.BasicAttack,
   )
   attacker.attackCount += 1
-  if (wave) wave.addThreatDelta(attacker, context.damage)
-  else attacker.threat += context.damage
+  // 友伤不累积威胁（总纲 §7.8.1）。
+  if (!friendlyFire) {
+    if (wave) wave.addThreatDelta(attacker, context.damage)
+    else attacker.threat += context.damage
+  }
   const mainEventIndex = events.length
   events.push({
     atSeconds: at,
@@ -2012,13 +2025,15 @@ function resolveAttack(
     attackerShieldAfter: attacker.shield,
     targetShieldAfter: target.shield,
   })
-  encounter.pendingTriggers.push(
-    { attacker, target, hitContext: context, events, mainEventIndex },
-    { attacker: target, target: attacker, hitContext: context, events, mainEventIndex },
-  )
+  encounter.pendingTriggers.push({ attacker, target, hitContext: context, events, mainEventIndex })
+  // 友伤只派发攻击方侧反应；受击方侧（反伤/受击涨威胁/阵盘反击）不生效。
+  if (!friendlyFire) {
+    encounter.pendingTriggers.push({ attacker: target, target: attacker, hitContext: context, events, mainEventIndex })
+  }
   drainPendingTriggers(encounter)
   if (
     !context.hit &&
+    !friendlyFire &&
     isTargetAlive(encounter, target) &&
     containsTrait(target.stats.traits, TraitIds.Shanshenbu)
   ) {
@@ -2060,6 +2075,26 @@ function resolveAttack(
   return dealtDirectDamage
 }
 
+/** 吞噬状态：统计并移除己方与对方全部存活单位身上指定状态的层数，返回吞噬总层数（总纲 §7.8.5）。 */
+function devourBuff(encounter: CombatEncounterState, caster: CombatantState, buffId: string): number {
+  const wave = getActiveWave(encounter)
+  let total = 0
+  const collect = (units: readonly CombatantState[]) => {
+    for (let i = 0; i < units.length; i++) {
+      const unit = units[i]
+      if (!isTargetAlive(encounter, unit)) continue
+      const stacks = unit.buffStacks(buffId)
+      if (stacks <= 0) continue
+      total += stacks
+      if (wave) wave.deferBuffOp(() => unit.removeBuffsWhere((b) => b.buffId === buffId))
+      else unit.removeBuffsWhere((b) => b.buffId === buffId)
+    }
+  }
+  collect(encounter.alliesOf(caster))
+  collect(encounter.opponentsOf(caster))
+  return total
+}
+
 function castSkill(
   encounter: CombatEncounterState,
   caster: CombatantState,
@@ -2074,7 +2109,7 @@ function castSkill(
   const wave = getActiveWave(encounter)
   const ability = slot.ability
   const spell = abilityText(ability, 'category') === 'spell'
-  const attackBase = spell ? caster.stats.spellAttack : caster.stats.attackPower
+  const attackBase = spell ? caster.effectiveStats.spellAttack : caster.stats.attackPower
   const id = abilityText(ability, 'id') ?? ''
   const levelGrowth = 1 + 0.02 * (Math.max(1, slot.level) - 1)
   const targetType = abilityText(ability, 'targetType')
@@ -2183,7 +2218,22 @@ function castSkill(
       }
     }
     const buffSpecs = abilityBuffSpecs(ability)
-    if (buffSpecs.length > 0) {
+    // 吞噬状态技能（总纲 §7.8.5）：先清除全场存活单位身上的指定状态，再以吞噬总层数折算自身 Buff 层数。
+    const devourBuffId = abilityText(ability, 'devourBuffId')
+    const devouredStacks = devourBuffId
+      ? devourBuff(encounter, caster, devourBuffId) *
+        abilityNumber(ability, 'devourStackRatio') *
+        levelGrowth *
+        skillBonusMult
+      : null
+    if (devouredStacks !== null) {
+      const stacks = Math.floor(devouredStacks + 1e-9)
+      if (stacks >= 1) {
+        for (let b = 0; b < buffSpecs.length; b++) {
+          grantAbilityBuff(buffSpecs[b], caster, caster, encounter.elapsedSeconds, levelGrowth, id, encounter, true, stacks)
+        }
+      }
+    } else if (buffSpecs.length > 0) {
       if (targetType === 'lowestHitpointsAlly') {
         const weakest = lowestHitpointsRatioAlly(allies)
         if (weakest) {
@@ -2296,8 +2346,10 @@ function castSkill(
   let killedAnyTarget = false
   let dealtAnyDirectDamage = false
   const attackedTargets: CombatantState[] = []
-  const strike = (foe: CombatantState, rollCountOverride: number | null) => {
-    if (!attackedTargets.includes(foe)) attackedTargets.push(foe)
+  const friendlyDamageRatio = abilityNumber(ability, 'friendlyDamageRatio')
+  const strike = (foe: CombatantState, rollCountOverride: number | null, friendly = false) => {
+    // 友伤不是敌对攻击行为：不计入吟唱受袭通知。
+    if (!friendly && !attackedTargets.includes(foe)) attackedTargets.push(foe)
     const wasAlive = isTargetAlive(encounter, foe)
     const dealt = resolveAttack(
       encounter,
@@ -2315,13 +2367,20 @@ function castSkill(
       zeroDirectDamage,
       onHitBuffSpecs,
       levelGrowth,
-      postFinalDamageMultiplier,
+      friendly ? postFinalDamageMultiplier * friendlyDamageRatio : postFinalDamageMultiplier,
+      friendly,
     )
     if (dealt) dealtAnyDirectDamage = true
     if (wasAlive && !isTargetAlive(encounter, foe)) killedAnyTarget = true
   }
 
-  if (effectiveTargetType === 'allEnemies') {
+  if (effectiveTargetType === 'randomAllUnits') {
+    // 全场随机（总纲 §7.8.2-3）：对方阵列在前、己方阵列（含自身）在后，无视威胁等概率抽取 1 名存活单位。
+    const pool = [...opponents, ...allies]
+    const picked = selectTarget(pool, encounter.seed, side, count, RANDOM_ALL_UNITS_TARGET_CHANNEL, true)
+    if (picked === null) return
+    strike(picked, count, picked.side === caster.side)
+  } else if (effectiveTargetType === 'allEnemies') {
     const picked = selectTargets(
       opponents,
       maxTargets > 0 ? maxTargets : 0x7fffffff,
@@ -2513,9 +2572,16 @@ function resolvePending(
       side + SKILL_SIDE_OFFSET,
       events,
     )
+    // 引导技能每跳扣 1 层引导状态；仅最后一跳视为「术法完成」。
+    let castCompleted = true
+    const channel = abilityChannel(slot.ability)
+    if (channel && unit.buffStacks(channel.buffId) > 0) {
+      unit.consumeOneBuffStack(channel.buffId)
+      castCompleted = unit.buffStacks(channel.buffId) <= 0
+    }
     unit.skillCastCount += 1
     triggerCantianJueyi(encounter, unit, opponents, events)
-    if (abilityText(slot.ability, 'category') === 'spell') {
+    if (castCompleted && abilityText(slot.ability, 'category') === 'spell') {
       applyXuanshuYanfa(encounter, unit)
     }
     return
@@ -2566,6 +2632,39 @@ function buildFullPending(count: number): SlotWakeMask[] {
   return arr
 }
 
+/** 引导起手：为施法者挂上引导状态，层数 = 剩余跳数（波次清零、无数值效果，只承载进度）。 */
+function startChannel(unit: CombatantState, channel: { ticks: number; buffId: string; name: string }): void {
+  unit.setBuff({
+    buffId: channel.buffId,
+    expiresAtSeconds: Number.MAX_VALUE,
+    stacks: channel.ticks,
+    name: channel.name,
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: null,
+    statRatios: null,
+    sourceUnitId: unit.id,
+  })
+}
+
+/** 引导续跳规划：持有引导状态且仍有剩余跳数时按实时行动速度排下一跳；不扣蓝、不改写起手时已记录的冷却。 */
+function continueChannel(encounter: CombatEncounterState, unit: CombatantState): boolean {
+  const skills = unit.skills
+  for (let i = 0; i < skills.length; i++) {
+    const channel = abilityChannel(skills[i].ability)
+    if (!channel || unit.buffStacks(channel.buffId) <= 0) continue
+    const tickSeconds = Math.max(
+      1e-9,
+      (abilityNumber(skills[i].ability, 'castMilliseconds') / 1000) *
+        percentMultiplier(unit.effectiveStats.actionSpeedPoints, PercentCurveMode.NonLinear),
+    )
+    unit.pendingSkillIndex = i
+    unit.nextAttackAtSeconds = encounter.elapsedSeconds + tickSeconds
+    return true
+  }
+  return false
+}
+
 export function decideNextAction(
   encounter: CombatEncounterState,
   unit: CombatantState,
@@ -2574,6 +2673,8 @@ export function decideNextAction(
   target: CombatantState | null,
 ): void {
   const skills = unit.skills
+  // 引导中（引导状态仍有剩余跳数）不再评估任何技能或普攻，直接续排下一跳（总纲 §7.8.4）。
+  if (skills.length > 0 && unit.buffs.length > 0 && continueChannel(encounter, unit)) return
   if (skills.length > 0) {
     let cooldowns = unit.skillCooldownUntil
     if (!cooldowns) {
@@ -2654,7 +2755,11 @@ export function decideNextAction(
         unit.stats.cooldownReductionPoints,
         PercentCurveMode.NonLinear,
       )
-      cooldowns[i] = unit.nextAttackAtSeconds + (cdMs / 1000) * cdMult
+      // 引导技能冷却自预计引导结束时刻起算：起手时刻 + 总跳数 × 单跳间隔。
+      const channel = abilityChannel(slot.ability)
+      const castEndAt = channel ? encounter.elapsedSeconds + castSeconds * channel.ticks : unit.nextAttackAtSeconds
+      cooldowns[i] = castEndAt + (cdMs / 1000) * cdMult
+      if (channel) startChannel(unit, channel)
       return
     }
   }
@@ -2695,6 +2800,7 @@ function decideNextActionsSimultaneously(
     hpCost: number
     nextAttackAt: number
     cdUntil: number
+    channel: { ticks: number; buffId: string; name: string } | null
   }> = []
   for (let i = 0; i < units.length; i++) {
     const unit = units[i]
@@ -2714,8 +2820,16 @@ function decideNextActionsSimultaneously(
     const savedPending = unit.pendingSkillIndex
     const savedNext = unit.nextAttackAtSeconds
     const savedCd = unit.skillCooldownUntil ? [...unit.skillCooldownUntil] : null
+    const wasChanneling = unit.buffs.length > 0 && unit.skills.some((s) => {
+      const c = abilityChannel(s.ability)
+      return c !== null && unit.buffStacks(c.buffId) > 0
+    })
     decideNextAction(encounter, unit, allies, opponents, target)
     const chosenSkill = unit.pendingSkillIndex
+    // 规划阶段不得落账引导状态：起手引导的状态在统一提交阶段才挂上（与服务端 ApplySkillStart 同序）。
+    const startedChannel =
+      !wasChanneling && chosenSkill >= 0 ? abilityChannel(unit.skills[chosenSkill].ability) : null
+    if (startedChannel) unit.removeBuffsWhere((b) => b.buffId === startedChannel.buffId)
     const spentMana = savedMana - unit.manapoints
     const spentHp = savedHp - unit.hitpoints
     const chosenNext = unit.nextAttackAtSeconds
@@ -2735,6 +2849,7 @@ function decideNextActionsSimultaneously(
       hpCost: spentHp,
       nextAttackAt: chosenNext,
       cdUntil: chosenCd,
+      channel: startedChannel,
     })
   }
   for (let i = 0; i < plans.length; i++) {
@@ -2751,6 +2866,7 @@ function decideNextActionsSimultaneously(
         p.unit.skillCooldownUntil = new Array<number>(p.unit.skills.length).fill(0)
       }
       p.unit.skillCooldownUntil[p.skillIndex] = p.cdUntil
+      if (p.channel) startChannel(p.unit, p.channel)
     } else {
       p.unit.pendingSkillIndex = -1
       p.unit.nextAttackAtSeconds = p.nextAttackAt
@@ -3056,7 +3172,17 @@ function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, e
 function interruptUnitCast(unit: CombatantState): void {
   const pending = unit.pendingSkillIndex
   unit.pendingSkillIndex = -1
-  if (pending < 0 || pending >= unit.skills.length) return
+  // 引导技能（总纲 §7.8.4）：同时移除引导状态；已结算至少 1 跳时不退还、冷却照常。
+  let channelStarted = false
+  for (let i = 0; i < unit.skills.length; i++) {
+    const channel = abilityChannel(unit.skills[i].ability)
+    if (!channel) continue
+    const remaining = unit.buffStacks(channel.buffId)
+    if (remaining <= 0) continue
+    if (i === pending && remaining < channel.ticks) channelStarted = true
+    unit.removeBuffsWhere((b) => b.buffId === channel.buffId)
+  }
+  if (pending < 0 || pending >= unit.skills.length || channelStarted) return
   const ability = unit.skills[pending].ability
   unit.manapoints = Math.min(
     unit.stats.maxManapoints,

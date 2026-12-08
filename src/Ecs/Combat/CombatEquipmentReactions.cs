@@ -56,8 +56,12 @@ internal static class CombatEquipmentReactions
         var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
         var settled = CombatDamageSettlement.Apply(encounter, attacker, context.Target, damage);
         CombatTraitReactions.ApplyRanhun(attacker, context.Target, strikeElement, settled.Actual, context.AtSeconds, encounter);
-        if (wave is not null) wave.AddThreatDelta(attacker, settled.Damage);
-        else attacker.Threat += settled.Damage;
+        // 友伤衍生伤害同样不计威胁（总纲 §7.8.1）。
+        if (!context.FriendlyFire)
+        {
+            if (wave is not null) wave.AddThreatDelta(attacker, settled.Damage);
+            else attacker.Threat += settled.Damage;
+        }
         encounter.StatsBook?.RecordHit(attacker, context.Target, CombatDamageKind.Spell,
             settled.Damage, Math.Max(0, power - settled.Damage), CombatEquipmentRules.ChanghuPendantId);
         encounter.ActionRecorder?.RecordDamage(attacker, context.Target, DuelRecordEffectKind.Damage,

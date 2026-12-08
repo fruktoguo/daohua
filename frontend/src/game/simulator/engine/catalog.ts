@@ -2,8 +2,10 @@ import { roundAwayFromZero, roundToEven } from './math.ts';
 import { SHIELD_STATUS_ID } from '../../triggerStates.ts';
 import { canObserveCasting, CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR } from '../../triggerCasting.ts';
 import { validateTrigger } from './validator.ts';
-import { abilityBuffSpecs, usesSupportBranch } from './buffSpecs.ts';
+import { abilityBuffSpecs, abilityChannel, usesSupportBranch } from './buffSpecs.ts';
 import {
+  accumulateTraitModifiers,
+  ALL_TRAITS,
   AutoUseBar,
   BuffIds,
   CombatDamageKind,
@@ -629,6 +631,20 @@ function parseItem(entry: Record<string, unknown>, id: string): ItemDefinition {
   };
 }
 
+/** 怪物倾向权重键 → 特质百分比修饰键（与玩家 statRatios 同名），与服务端 WeightRatioKey 同表。 */
+const MONSTER_WEIGHT_RATIO_KEYS: Readonly<Record<string, string>> = {
+  hp: 'maxHitpoints',
+  mp: 'maxManapoints',
+  ad: 'physicalAttack',
+  ap: 'spellAttack',
+  armor: 'physicalArmor',
+  mres: 'spellResistance',
+  hit: 'accuracy',
+  eva: 'evasion',
+  crit: 'criticalChance',
+  cavoid: 'criticalAvoidance',
+};
+
 function buildMonsterDefinition(
   id: string,
   value: Record<string, unknown>,
@@ -640,7 +656,17 @@ function buildMonsterDefinition(
 ): CombatMonsterDefinition {
   const budgetCost = num(value, 'budgetCost', 1);
   const weights = (value.weights as Record<string, unknown> | undefined) ?? {};
-  const weight = (k: string) => num(weights, k, 1);
+  // 怪物特质（总纲 §7.3.2）：一律 Lv.1，点数通道并入 modifiers 同池，百分比修饰折入对应倾向权重，机制特质由引擎按 stats.traits 结算。
+  const traitIds = (Array.isArray(value.traits) ? (value.traits as unknown[]) : []).map((trait) => {
+    if (typeof trait !== 'string' || !ALL_TRAITS.has(trait)) {
+      throw new Error(`怪物 ${id} 引用了不存在的特质 ${String(trait)}。`);
+    }
+    return trait;
+  });
+  const traitRatios = new Map<string, number>();
+  const traitPoints = new Map<string, number>();
+  accumulateTraitModifiers([...new Set(traitIds)], null, traitRatios, traitPoints);
+  const weight = (k: string) => num(weights, k, 1) * (1 + (traitRatios.get(MONSTER_WEIGHT_RATIO_KEYS[k] ?? k) ?? 0));
   const originalLevel = Math.trunc(num(value, 'level', 1));
   const level =
     overrideLevel !== undefined
@@ -719,7 +745,7 @@ function buildMonsterDefinition(
   }
 
   const modifiers = (value.modifiers as Record<string, unknown> | undefined) ?? {};
-  const modifier = (k: string) => num(modifiers, k, 0);
+  const modifier = (k: string) => num(modifiers, k, 0) + (traitPoints.get(k) ?? 0);
   const effects: CombatEffectProfile = {
     hpDrainPoints: num(value, 'hpDrainPoints', 0) || modifier('hpDrainPoints'),
     mpDrainPoints: num(value, 'mpDrainPoints', 0) || modifier('mpDrainPoints'),
@@ -781,6 +807,7 @@ function buildMonsterDefinition(
       threatBonusPoints: modifier('threatBonusPoints'),
       effects,
       combatExperience: realmProgression.cumulativeExpFor(level),
+      traits: traitIds.length > 0 ? [...new Set(traitIds)] : null,
     },
   );
   const stats = ceilCombatantStats(rawStats);
@@ -1088,6 +1115,9 @@ function deriveTriggerBuffIds(
     for (const channeling of abilityBuffSpecs(ability, 'channelingAttackedBuff', 'channelingAttackedBuffs')) {
       addGranted(abilityId, channeling);
     }
+    // 引导技能起手即挂引导状态（层数 = 剩余跳数），与治疗/进攻分支无关。
+    const channelSpec = abilityChannel(ability);
+    if (channelSpec) add(channelSpec.buffId);
     if (ability.effectType === 'heal' || num(ability, 'flatHealing', 0) > 0 || num(ability, 'healingRatio', 0) > 0) continue;
     const onHit = abilityBuffSpecs(ability, 'onHitBuff', 'onHitBuffs');
     const hasOffensivePayload = onHit.length > 0

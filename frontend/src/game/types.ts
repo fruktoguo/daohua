@@ -308,6 +308,7 @@ export type CombatAbilityTargetType =
   | 'self'
   | 'all-allies'
   | 'lowest-hp-ally'
+  | 'random-all-units'
 
 /**
  * 行动收益类别：灵力/战斗蓝 (mana)、气血 (hitpoints)、修为 (experience)、物品产出 (item)、增益状态 (buff)
@@ -1668,6 +1669,8 @@ export interface AbilityBuffSpec {
   damageBonusPoints?: number
   basicAttackBonusPoints?: number
   skillBonusPoints?: number
+  /** 每层术法攻击固定值（狱火每层 +1） */
+  spellAttackPower?: number
   threatPerSecondMaxHpPoints?: number
   /** 每层物理攻击力加成 */
   attackPower?: number
@@ -1690,7 +1693,7 @@ export interface AbilityBuffSpec {
   /** 施法者双抗总和参与层数折算的比例（碎罡为 0.3） */
   resistanceStackRatio?: number
   /** 叠层策略：capped 封顶累加 / perCaster 按施法者隔离 / maxKeep 取最高层数 */
-  stackPolicy?: 'capped' | 'perCaster' | 'maxKeep'
+  stackPolicy?: 'capped' | 'perCaster' | 'maxKeep' | 'replace'
   /** 施法者术法攻击参与层数折算的百分比（甘露为 0.08 即 8%，随等级与技能增幅提升） */
   spellAttackStackPercent?: number
   /** 终乘闪避比率（+1.0 即面板闪避 ×2，实例覆盖不叠加） */
@@ -1787,6 +1790,14 @@ export interface CombatAbilityDefinition {
   channelingAttackedBuff?: AbilityBuffSpec | null
   /** 吟唱引导期间每次被独立攻击行为选中时获得的战内 Buff 列表 */
   channelingAttackedBuffs?: AbilityBuffSpec[] | null
+  /** 引导技能规格：总跳数与承载剩余跳数的引导状态；castMilliseconds 为单跳间隔（雷劫 10 跳 × 0.5s） */
+  channel?: { ticks: number; buffId: string; name?: string } | null
+  /** 全场随机技能落在友方（含自身）时的终伤倍率（雷劫为 0.5） */
+  friendlyDamageRatio?: number
+  /** 吞噬状态技能：引导完成时清除全场该状态并按比例折算为自身 Buff 层数（狱火之王吞噬 buff.ranhun） */
+  devourBuffId?: string | null
+  /** 吞噬折算比例（随技能等级成长与技能增幅放大，向下取整） */
+  devourStackRatio?: number
   /** 施放结算完成后消耗的目标 Buff ID（天罡断岳消耗 buff.tiangang） */
   consumeBuffId?: string | null
   /** 消耗目标 Buff 每层提供的独立终伤加成比例（天罡断岳为 0.2） */

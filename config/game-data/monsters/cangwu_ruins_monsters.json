@@ -558,5 +558,102 @@
         "triggerHpRatio": 0.55
       }
     ]
+  },
+  {
+    "id": "enemy.leiyan-qilin",
+    "name": "雷炎麒麟",
+    "visual": {
+      "renderer": "text",
+      "source": "麟"
+    },
+    "style": "fiveElements",
+    "element": "fire",
+    "level": 44,
+    "tier": 3,
+    "rank": "boss",
+    "budgetCost": 240,
+    "traits": [
+      "trait.huoshen",
+      "trait.ranhun"
+    ],
+    "weights": {
+      "hp": 1.1,
+      "mp": 2.6,
+      "ad": 0.85,
+      "ap": 1.85,
+      "armor": 0.95,
+      "mres": 1.2,
+      "hit": 1.15,
+      "eva": 1.05,
+      "break": 1.1,
+      "parry": 1.05
+    },
+    "dropTable": [
+      {
+        "itemId": "currency.spirit-stone",
+        "dropChance": 1.0,
+        "minQuantity": 200,
+        "maxQuantity": 460
+      },
+      {
+        "itemId": "item.chixiao-feather",
+        "dropChance": 1.0,
+        "minQuantity": 6,
+        "maxQuantity": 10
+      },
+      {
+        "itemId": "item.ruin-seal",
+        "dropChance": 1.0,
+        "minQuantity": 6,
+        "maxQuantity": 10
+      },
+      {
+        "itemId": "item.taigu-xuan-heart",
+        "dropChance": 0.05,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.tome.leijie",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.leijie",
+        "dropChance": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      },
+      {
+        "itemId": "item.tome.yuhuo-zhiwang",
+        "dropChance": 0.03,
+        "minQuantity": 1,
+        "maxQuantity": 1
+      },
+      {
+        "itemId": "item.fragment.yuhuo-zhiwang",
+        "dropChance": 0.4,
+        "minQuantity": 1,
+        "maxQuantity": 2
+      }
+    ],
+    "skills": [
+      {
+        "abilityId": "ability.yuhuo-zhiwang",
+        "level": 1,
+        "triggerHpRatio": 1.0
+      },
+      {
+        "abilityId": "ability.leijie",
+        "level": 1,
+        "triggerHpRatio": 1.0
+      },
+      {
+        "abilityId": "ability.huoyan-fengbao",
+        "level": 1,
+        "triggerHpRatio": 1.0
+      }
+    ]
   }
 ]

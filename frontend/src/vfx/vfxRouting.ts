@@ -380,6 +380,7 @@ const YIXING_CONSUME_DAMAGE_ABILITIES = new Set([
   'ability.tiangang-duanyue',
   'ability.zhuiyue',
   'ability.jingzhe',
+  'ability.leijie',
 ])
 
 /** 斗法剧本中推断 `ability.zhanyu` 是否处于前置「移形」5 秒窗内化态为「踏云」 */

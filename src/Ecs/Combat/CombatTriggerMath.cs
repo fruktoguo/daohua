@@ -27,7 +27,7 @@ public static class CombatTriggerMath
         }
         var healing = Math.Min(context.Attacker.Stats.MaxHitpoints - context.Attacker.Hitpoints, rawHeal);
         if (healing <= 0) return;
-        context.Attacker.Hitpoints += healing;
+        context.Attacker.Hitpoints = Math.Min(context.Attacker.Stats.MaxHitpoints, context.Attacker.Hitpoints + healing);
         // 气血汲取按攻击方归属计入「其他治疗」输出。
         context.Encounter.StatsBook?.RecordHealing(context.Attacker, autoRegen: false, healing, CombatStatSources.HpDrain);
         context.Encounter.ActionRecorder?.RecordHeal(context.Attacker, context.Attacker, DuelRecordEffectKind.HpDrain, healing);
@@ -52,7 +52,7 @@ public static class CombatTriggerMath
         }
         var drained = Math.Min(context.Target.Manapoints, context.Damage * points / 100);
         if (drained <= 0) return;
-        context.Target.Manapoints -= drained;
+        context.Target.Manapoints = Math.Max(0, context.Target.Manapoints - drained);
         context.Attacker.Manapoints = Math.Min(context.Attacker.Stats.MaxManapoints,
             context.Attacker.Manapoints + drained);
         context.Encounter.ActionRecorder?.RecordMana(context.Attacker, context.Target, DuelRecordEffectKind.ManaDrain, drained);
@@ -61,7 +61,7 @@ public static class CombatTriggerMath
     /// <summary>受击后以自身有效双抗反弹物理伤害，经过攻击方护甲与物理减伤，不再判定命中和暴击。</summary>
     public static void DamageReflect(CombatHitContext context)
     {
-        if (!context.Hit || context.Damage <= 0) return;
+        if (!context.Hit || context.Damage <= 0 || context.FriendlyFire) return;
         var reflectorStats = context.Target.EffectiveStats;
         var points = reflectorStats.Effects.DamageReflectPoints;
         if (points <= 0) return;
@@ -98,7 +98,7 @@ public static class CombatTriggerMath
     /// </summary>
     public static void ThreatOnTaken(CombatHitContext context, double points)
     {
-        if (!context.Hit || points <= 0) return;
+        if (!context.Hit || points <= 0 || context.FriendlyFire) return;
         var gained = context.RawDamage * points / 100;
         if (gained <= 0) return;
         if (context.Encounter.ActiveWave is SimultaneousCombatWave wave)
@@ -114,7 +114,7 @@ public static class CombatTriggerMath
     public static void FormationReactiveStrike(CombatHitContext context)
     {
         var encounter = context.Encounter;
-        if (!context.Hit || context.Damage <= 0 || !CombatDamageSettlement.IsTargetAlive(encounter, context.Target)) return;
+        if (!context.Hit || context.Damage <= 0 || context.FriendlyFire || !CombatDamageSettlement.IsTargetAlive(encounter, context.Target)) return;
         var allies = encounter.OpponentsOf(context.Target);
         for (var i = 0; i < allies.Count; i++)
         {
@@ -236,7 +236,7 @@ public static class CombatTriggerMath
                     heal = Math.Min(ally.Stats.MaxHitpoints - ally.Hitpoints, rawHeal);
                     if (heal > 0)
                     {
-                        ally.Hitpoints += heal;
+                        ally.Hitpoints = Math.Min(ally.Stats.MaxHitpoints, ally.Hitpoints + heal);
                         encounter.StatsBook?.RecordHealing(ally, autoRegen: false, heal, "item.xuesha-formation-disk");
                     }
                 }

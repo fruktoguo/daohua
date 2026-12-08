@@ -302,7 +302,7 @@ internal sealed class SimultaneousCombatWave
                 actualHealed = Math.Min(heal.Target.Stats.MaxHitpoints - heal.Target.Hitpoints, Math.Max(0, heal.Amount));
                 if (actualHealed > 1e-9)
                 {
-                    heal.Target.Hitpoints += actualHealed;
+                    heal.Target.Hitpoints = Math.Min(heal.Target.Stats.MaxHitpoints, heal.Target.Hitpoints + actualHealed);
                     // 治疗来源收口推导：优先直用效果来源定义 ID（技能/阵盘/药品），
                     // 无定义 ID 的通用气血汲取归 $drain 固定键，其余缺省不记来源明细。
                     var healingSource = !string.IsNullOrEmpty(heal.DefId) ? heal.DefId

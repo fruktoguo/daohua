@@ -120,7 +120,7 @@ export function resolveEffectiveEnhancementSuccessBonuses(
 /**
  * 统计指定栏位当前可即时生效的持续消耗品通用百艺速度加成（含已充能残余与开轮可自动充能的库存）：
  * 与服务端 TimedActionDurationRules.EffectiveConsumableSpeedRatio + PrepareSustainedAutoUse 同口径，
- * 按 itemId 预约扣减库存，防止背包仅 1 份消耗品被多个空槽重复计入。
+ * `slots` 由调用方按栏位取出；按 itemId 预约扣减库存，防止背包仅 1 份消耗品被多个空槽重复计入。
  */
 export function resolveEffectiveConsumableSpeedBonuses(
   slots: readonly AutoUseSlot[] | undefined,
@@ -136,7 +136,6 @@ export function resolveEffectiveConsumableSpeedBonuses(
 
   for (const slot of slots) {
     if (!slot.enabled || !slot.itemId) continue
-    if (slot.actionType && slot.actionType.toLowerCase() !== bar.toLowerCase()) continue
     const item = itemById.get(slot.itemId)
     const ratio = item?.techniqueSpeedRatio
     if (!item || ratio === undefined || !Number.isFinite(ratio) || ratio <= 0) continue

@@ -25,4 +25,22 @@ internal static class CombatBuffSpec
 
     internal static bool UsesSupportBranch(string? targetType, bool hasOffensivePayload)
         => targetType == "self" || !hasOffensivePayload && targetType is not ("targetEnemy" or "allEnemies");
+
+    /// <summary>
+    /// 读取引导技能规格（总纲 §7.8.4）：<c>channel.ticks</c> 为总跳数、<c>channel.buffId</c>/<c>name</c> 为承载剩余跳数的引导状态。
+    /// 未配置或结构不完整时返回 null；结构合法性由装载期 <see cref="SkillTriggerEvaluator.ValidateAbility"/> 把门。
+    /// </summary>
+    internal static AbilityChannelSpec? ReadChannel(JsonElement ability)
+    {
+        if (!ability.TryGetProperty("channel", out var channel) || channel.ValueKind != JsonValueKind.Object) return null;
+        var buffId = JsonRead.Text(channel, "buffId");
+        if (string.IsNullOrWhiteSpace(buffId)
+            || !channel.TryGetProperty("ticks", out var ticksProperty)
+            || !ticksProperty.TryGetInt32(out var ticks) || ticks < 2)
+            return null;
+        return new AbilityChannelSpec(ticks, buffId, JsonRead.Text(channel, "name") ?? buffId);
+    }
 }
+
+/// <summary>引导技能规格：总跳数与承载剩余跳数的引导状态标识/显示名。</summary>
+internal readonly record struct AbilityChannelSpec(int Ticks, string BuffId, string Name);

@@ -58,6 +58,8 @@ public sealed class CombatHitContext
     public bool ZeroDirectDamage { get; init; }
     /// <summary>独立终伤额外乘区（如「天罡断岳」消耗天罡层数按 1+0.20×层数 在吃到天罡自身增伤后再独立放大）。</summary>
     public double PostFinalDamageMultiplier { get; init; } = 1.0;
+    /// <summary>友伤标志（攻击方与受击方同阵营，含自伤）：只派发攻击方侧命中反应，受击方侧反伤/受击涨威胁/阵盘反击不生效，且不累积威胁（总纲 §7.8.2-3）。</summary>
+    public bool FriendlyFire { get; init; }
     /// <summary>是否技能结算（AbilityId 非空）。</summary>
     public bool IsSkill => AbilityId is not null;
     /// <summary>攻击方阵营侧位（确定性抽样维度）。</summary>

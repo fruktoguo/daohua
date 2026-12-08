@@ -749,6 +749,8 @@ public sealed class GameDataCatalog
             var abilityName = JsonRead.Text(ability, "name");
             foreach (var channeling in CombatBuffSpec.ReadAbilityGroup(ability, "channelingAttackedBuff", "channelingAttackedBuffs"))
                 AddGranted(channeling, abilityId, abilityName);
+            // 引导技能起手即挂引导状态（层数 = 剩余跳数），与治疗/进攻分支无关。
+            if (CombatBuffSpec.ReadChannel(ability) is { } channel) Add(channel.BuffId, channel.Name);
             // 吟唱受击在施放前结算；确定走治疗分支的技能完成时则不会再授予各组 Buff。
             if (JsonRead.Text(ability, "effectType") == "heal"
                 || JsonRead.Number(ability, "flatHealing") > 0
@@ -1431,6 +1433,22 @@ public sealed class GameDataCatalog
         return result;
     }
 
+    /// <summary>怪物倾向权重键 → 特质百分比修饰键（与玩家 statRatios 同名），用于把怪物特质百分比折入对应基础属性。</summary>
+    private static string WeightRatioKey(string weightKey) => weightKey switch
+    {
+        "hp" => "maxHitpoints",
+        "mp" => "maxManapoints",
+        "ad" => "physicalAttack",
+        "ap" => "spellAttack",
+        "armor" => "physicalArmor",
+        "mres" => "spellResistance",
+        "hit" => "accuracy",
+        "eva" => "evasion",
+        "crit" => "criticalChance",
+        "cavoid" => "criticalAvoidance",
+        _ => weightKey
+    };
+
     private static CombatMonsterDefinition BuildMonsterDefinition(
         string id,
         JsonElement value,
@@ -1443,7 +1461,16 @@ public sealed class GameDataCatalog
         var budget = JsonRead.Number(value, "budgetCost", 1);
         var weights = value.ValueKind == JsonValueKind.Object && value.TryGetProperty("weights", out var weightsValue) && weightsValue.ValueKind == JsonValueKind.Object
             ? weightsValue : default;
-        double Weight(string key) => JsonRead.Number(weights, key, 1);
+        // 怪物特质（总纲 §7.3.2）：一律 Lv.1，点数通道并入 modifiers 同池，百分比修饰作用于对应基础属性，机制特质由引擎按 Stats.Traits 结算。
+        var traitIds = JsonRead.Array(value, "traits").Select(trait => trait.ValueKind == JsonValueKind.String
+                && trait.GetString() is { } traitId && CombatTraitRules.AllTraits.ContainsKey(traitId)
+                ? traitId
+                : throw new DomainException(DomainErrorCode.InvalidArgument, $"怪物 {id} 引用了不存在的特质 {trait}。"))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var traitRatios = new Dictionary<string, double>(StringComparer.Ordinal);
+        var traitPoints = new Dictionary<string, double>(StringComparer.Ordinal);
+        CombatTraitRules.AccumulateModifiers(traitIds, traitRatios, traitPoints);
+        double Weight(string key) => JsonRead.Number(weights, key, 1) * (1 + traitRatios.GetValueOrDefault(WeightRatioKey(key)));
         // 怪我同构建模：以同等级期望玩家面板（tiers[].finalExpected 四乘区完全体）为底座，
         // 按生命层次倍率 + 倾向权重派生全部战斗属性——非裸 baseAttributeAnchors（总纲 §7.3/§10.1）。
         var originalLevel = JsonRead.Integer(value, "level", 1);
@@ -1527,7 +1554,8 @@ public sealed class GameDataCatalog
         var modifiers = value.ValueKind == JsonValueKind.Object
             && value.TryGetProperty("modifiers", out var modifiersValue)
             && modifiersValue.ValueKind == JsonValueKind.Object ? modifiersValue : default;
-        double Modifier(string key) => modifiers.ValueKind == JsonValueKind.Object ? JsonRead.Number(modifiers, key) : 0;
+        double Modifier(string key) => (modifiers.ValueKind == JsonValueKind.Object ? JsonRead.Number(modifiers, key) : 0)
+            + traitPoints.GetValueOrDefault(key);
         var stats = CombatantStats.Create(
             anchor.Hp * hpMultiplier * Weight("hp") * post18Multiplier,
             ad,
@@ -1586,7 +1614,8 @@ public sealed class GameDataCatalog
                 Modifier("healingBonusPoints"),
                 Modifier("threatOnTakenPoints")),
             // 战斗经验不入配表：怪物按配表 level 取「升到该级的累计修为」派生（总纲 §7.7.6）。
-            CombatExperience = realmProgression?.CumulativeExpFor(level) ?? 0
+            CombatExperience = realmProgression?.CumulativeExpFor(level) ?? 0,
+            Traits = traitIds.Length > 0 ? traitIds : null
         };
         // 怪物基础属性在数值计算时执行向上取整
         stats = CombatDifficultyRules.CeilStats(stats);

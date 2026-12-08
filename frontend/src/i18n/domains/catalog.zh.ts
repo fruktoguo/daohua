@@ -50,6 +50,8 @@ export const catalogZh = {
     "ability.huanxisha": { name: "浣溪沙", description: "浣溪一曲净尘埃，碧水回春润枯骸。" },
     "ability.guixu": { name: "归虚", description: "一念归虚绝尘机，万法符阵尽消弥。" },
     "ability.jingzhe": { name: "惊蛰", description: "春雷初动惊蛰起，三道紫电落苍冥。" },
+    "ability.leijie": { name: "雷劫", description: "九天劫雷无亲疏，一念引落万物焚。" },
+    "ability.yuhuo-zhiwang": { name: "狱火之王", description: "吞尽人间无名火，独坐炼狱称君王。" },
   },
   building: {
     "building.meditation-circle": { name: "蒲团", description: "以灵草茎秆编织的打坐蒲团，四周布下简易聚灵阵纹，盘坐其上可安心纳气。", effect: "提升此地吐纳修炼的灵气收益" },
@@ -94,6 +96,7 @@ export const catalogZh = {
     "encounter.xuanyu-mine": { name: "玄矿镇兽" },
     "encounter.duanxiao-hall": { name: "断霄雷影" },
     "encounter.tianshu-terrace": { name: "天枢问鼎" },
+    "encounter.fenlei-linxu": { name: "麟墟焚雷" },
   },
   monster: {
     "enemy.demon-ape": { name: "魔猿" },
@@ -126,6 +129,7 @@ export const catalogZh = {
     "enemy.xuanyu-mountain-beast": { name: "玄玉镇山兽" },
     "enemy.jiuxiao-thunder-puppet": { name: "九霄雷傀" },
     "enemy.zhenxu-guardian": { name: "镇墟玄傀" },
+    "enemy.leiyan-qilin": { name: "雷炎麒麟" },
   },
   map: {
     "map.qingyun-mountains": { name: "青云仙山", description: "青云宗庇护之下的入门修真福地。山脚炊烟、清溪灵草，山道茶肆坊市，山顶绝顶草庐俯瞰红尘茫茫云海。" },
@@ -163,6 +167,7 @@ export const catalogZh = {
     "node.xuanyu-mine": { name: "玄玉灵矿", description: "玄墟西麓崩裂出的幽深古玉矿谷，墨青玄玉原石沿地脉裸露，沉雄如山的玄玉镇山兽守护着矿心。" },
     "node.duanxiao-hall": { name: "断霄古殿", description: "悬于东崖之上的残破宗门正殿，檐角雷纹犹存，古殿残灵与裹挟紫电的九霄雷傀在殿柱间游弋。" },
     "node.tianshu-terrace": { name: "天枢灵台", description: "苍梧玄墟绝顶的太古星阵主台，云海翻涌脚下，半步金丹境的镇墟玄傀静立星枢中央问鼎群修。" },
+    "node.fenlei-linxu": { name: "焚雷麟墟", description: "苍梧玄墟云海深处被雷火结界遮蔽的太古祥瑞之地，焦土上雷炎交织，唯神识深厚者方能洞见雷炎麒麟的栖息之所。" },
   },
   npc: {
     "npc.gate-disciple": { name: "守山弟子", description: "村口木栅旁登记来往行人的年轻弟子。", effect: "集里有规矩，北井夜里别去，西岭入夜前回来。" },

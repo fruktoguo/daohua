@@ -73,6 +73,8 @@ public sealed class AbilityManaCostFactorTests
             ["ability.fuyue"] = (1.5, 445),
             ["ability.guixu"] = (1.5, 475),
             ["ability.jingzhe"] = (1.0, 315),
+            ["ability.leijie"] = (20.0, 9100),
+            ["ability.yuhuo-zhiwang"] = (10.0, 4600),
         };
 
         var activeCount = 0;
