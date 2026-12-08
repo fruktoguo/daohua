@@ -14,13 +14,13 @@ public sealed class PlayerAttributeMultiplierTests
         => PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "乘区测试", Baseline, catalog.Fingerprint);
 
     [Fact]
-    public void Equipment_Trait_Linggen_CombineAdditivelyInSingleGeneralMultiplier()
+    public void Equipment_Trait_CombineAdditively_LinggenIsIndependentMultiplier()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         var player = CreatePlayer(catalog);
         var baseAttr = catalog.BaseAttributes!.At(player.Progression.RealmLevel);
 
-        // 1. 金灵根 100 点：物攻 +50% (0.50)
+        // 1. 金灵根 100 点：物攻 +50% (0.50，独立乘区)
         player.Progression.HeavenGate.Apply(
             new LinggenValues(Metal: 100, Wood: 0, Water: 0, Fire: 0, Earth: 0),
             new LinggenValues(Metal: 100, Wood: 0, Water: 0, Fire: 0, Earth: 0),
@@ -42,15 +42,13 @@ public sealed class PlayerAttributeMultiplierTests
         var swordFlat = sword.GetProperty("flatStats").GetProperty("physicalAttack").GetDouble();
         var swordRatio = sword.GetProperty("baseStatRatios").GetProperty("physicalAttack").GetDouble();
 
-        // 验证三者比例累加：灵根 0.50 + 特质 0.05 + 装备 0.15 = 0.70 (1.70x)
-        var expectedTotalRatio = 0.50 + 0.05 + swordRatio;
-        var expectedAttack = (baseAttr.Ad + swordFlat) * (1.0 + expectedTotalRatio);
-
-        // 必须严格等于加算后的 1.70x 系数，不能等于把特质单独连乘得到的 1.7325x
+        // 特质 0.05 + 装备 0.15 在常驻外物大乘区加算（1.20x）；灵根 +50% 为独立乘区（再 ×1.50）
+        var expectedAttack = (baseAttr.Ad + swordFlat) * (1.0 + 0.05 + swordRatio) * (1.0 + 0.50);
         Assert.Equal(expectedAttack, resolved.PhysicalAttack, precision: 6);
 
-        var oldMultiplicative = (baseAttr.Ad + swordFlat) * (1.0 + 0.50 + swordRatio) * (1.0 + 0.05);
-        Assert.NotEqual(oldMultiplicative, resolved.PhysicalAttack);
+        // 灵根不再与装备/特质加算：旧加算结果必须与实际值不同
+        var oldAdditive = (baseAttr.Ad + swordFlat) * (1.0 + 0.50 + 0.05 + swordRatio);
+        Assert.NotEqual(oldAdditive, resolved.PhysicalAttack);
     }
 
     [Fact]

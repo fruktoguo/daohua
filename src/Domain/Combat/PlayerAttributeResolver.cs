@@ -278,13 +278,16 @@ public static class PlayerAttributeResolver
         var a = catalog.BaseAttributes.At(level);
         var flat = new Dictionary<string, double>(StringComparer.Ordinal);
         var ratios = new Dictionary<string, double>(StringComparer.Ordinal);
+        // 灵根对通用战斗基础属性（生命/灵力/双攻/双防/命中/暴击/免爆/破招/拆招）的百分比加成走独立乘区，
+        // 不与装备/特质/默认百分比加算；回复等特殊百分比仍并入 ratios 加算（总纲 §3.2 / §7.7.5.1）。
+        var linggenRatios = new Dictionary<string, double>(StringComparer.Ordinal);
         // 点数通道汇总：装备 flatStats 中 *Points 键（随强化缩放，总纲 §4）+ Buff/特质/技艺点数通道（100 点 = 100%）。
         var points = new Dictionary<string, double>(StringComparer.Ordinal);
         double P(string key) => points.GetValueOrDefault(key);
         void AddPoint(string key, double value) { if (value != 0) points[key] = P(key) + value; }
         AddPoint("talismanDamageBonusPoints", techniqueTalismanDamagePoints);
         AddPoint("formationDamageBonusPoints", techniqueFormationDamagePoints);
-        // 特质百分比与装备、灵根加算并入常驻外物大乘区（TASK-20261026-03，三乘区收拢），特质点数并入点数通道。
+        // 特质百分比与装备加算并入常驻外物大乘区（TASK-20261026-03），灵根基础属性百分比另走独立乘区；特质点数并入点数通道。
         CombatTraitRules.AccumulateModifiers(traits, traitLevels, ratios, points);
         // 五行灵根点数并入对应五行增伤 / 减伤点数通道（总纲 §7.7.5）：每点灵根 1 点，
         // 增伤走 Linear、减伤走 NonLinear，均与装备 / Buff / 特质同键累加，不新造乘区。
@@ -302,7 +305,7 @@ public static class PlayerAttributeResolver
             var fire = linggen.Fire;
             if (fire > 0)
             {
-                ratios["criticalChance"] = ratios.GetValueOrDefault("criticalChance") + HeavenGateRules.ResolveFireCriticalChanceRatio(fire);
+                linggenRatios["criticalChance"] = HeavenGateRules.ResolveFireCriticalChanceRatio(fire);
                 AddPoint("criticalDamageBonusPoints", HeavenGateRules.ResolveFireCriticalDamageBonusPoints(fire));
             }
 
@@ -310,8 +313,8 @@ public static class PlayerAttributeResolver
             var water = linggen.Water;
             if (water > 0)
             {
-                ratios["maxManapoints"] = ratios.GetValueOrDefault("maxManapoints") + HeavenGateRules.ResolveWaterMaxManapointsRatio(water);
-                ratios["parry"] = ratios.GetValueOrDefault("parry") + HeavenGateRules.ResolveWaterParryRatio(water);
+                linggenRatios["maxManapoints"] = HeavenGateRules.ResolveWaterMaxManapointsRatio(water);
+                linggenRatios["parry"] = HeavenGateRules.ResolveWaterParryRatio(water);
                 var waterRegen = HeavenGateRules.ResolveWaterRegenRatio(water);
                 ratios["hitpointRegen"] = ratios.GetValueOrDefault("hitpointRegen") + waterRegen;
                 ratios["manapointRegen"] = ratios.GetValueOrDefault("manapointRegen") + waterRegen;
@@ -322,7 +325,7 @@ public static class PlayerAttributeResolver
             var wood = linggen.Wood;
             if (wood > 0)
             {
-                ratios["maxHitpoints"] = ratios.GetValueOrDefault("maxHitpoints") + HeavenGateRules.ResolveWoodMaxHitpointsRatio(wood);
+                linggenRatios["maxHitpoints"] = HeavenGateRules.ResolveWoodMaxHitpointsRatio(wood);
                 AddPoint("healingBonusPoints", HeavenGateRules.ResolveWoodHealingBonusPoints(wood));
             }
 
@@ -331,10 +334,10 @@ public static class PlayerAttributeResolver
             if (metal > 0)
             {
                 var metalAtk = HeavenGateRules.ResolveMetalAttackRatio(metal);
-                ratios["physicalAttack"] = ratios.GetValueOrDefault("physicalAttack") + metalAtk;
-                ratios["spellAttack"] = ratios.GetValueOrDefault("spellAttack") + metalAtk;
-                ratios["break"] = ratios.GetValueOrDefault("break") + HeavenGateRules.ResolveMetalBreakRatio(metal);
-                ratios["accuracy"] = ratios.GetValueOrDefault("accuracy") + HeavenGateRules.ResolveMetalAccuracyRatio(metal);
+                linggenRatios["physicalAttack"] = metalAtk;
+                linggenRatios["spellAttack"] = metalAtk;
+                linggenRatios["break"] = HeavenGateRules.ResolveMetalBreakRatio(metal);
+                linggenRatios["accuracy"] = HeavenGateRules.ResolveMetalAccuracyRatio(metal);
             }
 
             // 土：双防 +50%、免爆 +50%、固定减伤（保底 1.0 + 0.09*P，满级 10.0）
@@ -342,9 +345,9 @@ public static class PlayerAttributeResolver
             if (earth > 0)
             {
                 var earthDef = HeavenGateRules.ResolveEarthDefenseRatio(earth);
-                ratios["physicalArmor"] = ratios.GetValueOrDefault("physicalArmor") + earthDef;
-                ratios["spellResistance"] = ratios.GetValueOrDefault("spellResistance") + earthDef;
-                ratios["criticalAvoidance"] = ratios.GetValueOrDefault("criticalAvoidance") + HeavenGateRules.ResolveEarthCriticalAvoidanceRatio(earth);
+                linggenRatios["physicalArmor"] = earthDef;
+                linggenRatios["spellResistance"] = earthDef;
+                linggenRatios["criticalAvoidance"] = HeavenGateRules.ResolveEarthCriticalAvoidanceRatio(earth);
                 flat["fixedDamageReduction"] = flat.GetValueOrDefault("fixedDamageReduction") + HeavenGateRules.ResolveEarthFixedDamageReduction(earth);
             }
         }
@@ -482,11 +485,13 @@ public static class PlayerAttributeResolver
         }
         // 属性管线（TASK-20261026-03 三大乘区收拢）：
         // (基础锚点+六维固定值) ×(1+六维%) +装备固定值
-        // → × SoftRatio(装备% + 特质% + 灵根% + 默认%) [常驻外物大乘区，内部加算]
+        // → × SoftRatio(装备% + 特质% + 默认%) [常驻外物大乘区，内部加算]
+        // → × (1 + 灵根%) [灵根独立乘区，仅作用于通用战斗基础属性]
         // → × SoftRatio(Buff%) [战时/状态Buff乘区，各Buff间加算]，负向按比例软着陆。
         double Stat(string key, double value) =>
             ((value + RootFlat(key)) * (1 + RootRatio(key)) + flat.GetValueOrDefault(key))
             * SoftRatio(ratios.GetValueOrDefault(key))
+            * (1 + linggenRatios.GetValueOrDefault(key))
             * SoftRatio(buffRatios.GetValueOrDefault(key));
         // 回复收口公式（总纲 §20.3 + §7.9.2 中境界阶梯）：角色自身固定回血（基础锚点/六维/装备/内功 passive）
         // 同源同倍率，等价于对固定池聚合输出整体乘一次 M(玩家境界)；后段加项不参与阶梯——节点建筑已随建筑等级自成长、
