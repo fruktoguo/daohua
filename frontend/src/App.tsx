@@ -5,6 +5,7 @@ import { PlayerCardModal } from './components/PlayerCardModal'
 import { ItemCodexModal } from './components/ItemCodexModal'
 import { AwakenResultModal } from './components/AwakenResultModal'
 import { HelpPromptModal } from './components/HelpPromptModal'
+import { DeviceEvictedModal } from './components/DeviceEvictedModal'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { PartyLoadoutLock } from './components/PartyLoadoutLock'
 import { AbilityGridPicker } from './components/AbilityGridPicker'
@@ -51,7 +52,7 @@ import { Icon, type IconName } from './components/Icon'
 import { calculateRealmInfo, calculateRealmProgress, calculateTechniqueExperience, calculateTechniqueProgress, getTraitLevelScale, serverExpToNextCap, TECHNIQUE_IDS, TECHNIQUE_SPEED_RATIO_PER_LEVEL } from './game/combatConstants'
 import { localeParens, resolveAssetName, resolveLocalizedEntityName } from './game/entityNames'
 import { ACTION_TAB_META, assignAbilityToSlot, autoUseBarFor, autoUseBarLabel, findAbilityInCatalog, findActionInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, isActionUnlocked, learnedAbilityLevel, localizeActionDisplayText, resolveActionDefinition, resolveActionLevel, resolveActionRarity, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, resolveQueueActionName, resolveQueueEntryEnhancementLevel, resolveWorldLocationName } from './game/ids'
-import { getDifficultyBracket } from './game/combatDifficulty'
+import { clampDifficultyTier, getDifficultyBracket } from './game/combatDifficulty'
 import { computeDungeonEnergy, getDungeonDifficultyMeta } from './game/dungeonRules'
 import { useGameStore, useGameStoreWhenVisible } from './game/gameStore'
 import { useDocumentVisible } from './game/combatVfxStore'
@@ -144,6 +145,14 @@ function resolveQueueEntryName(
     return `${localized} · ${targetName}${levelSuffix}`
   }
   return localized
+}
+
+/** 解析普通讨伐队列条目的非默认难度标识（T1~T5）；非讨伐、追忆副本或 T0 默认难度返回 null */
+function resolveCombatTierLabel(entry: QueueEntry): string | null {
+  if (entry.type !== 'combat') return null
+  if (entry.executionKind === 'dungeon' || Boolean(entry.expedition?.dungeonId)) return null
+  const tier = clampDifficultyTier(entry.expedition?.difficulty ?? entry.difficulty ?? 0)
+  return tier > 0 ? `T${tier}` : null
 }
 
 /** 解析队列条目的描述文本（配表 description），并按当前驻留地点做地点化文本替换 */
@@ -485,6 +494,7 @@ const CurrentActionCard = memo(function CurrentActionCard({ entry, departing = f
   const isCombatExpedition = entry.type === 'combat'
   const isDungeonEntry = entry.executionKind === 'dungeon' || Boolean(entry.expedition?.dungeonId)
   const dungeonDiffMeta = isDungeonEntry ? getDungeonDifficultyMeta(entry.expedition?.difficulty ?? entry.difficulty ?? 0) : null
+  const combatTierLabel = resolveCombatTierLabel(entry)
   const phaseLabel = isCombatExpedition
     ? getCombatPhaseLabel(entry.expedition?.phase, t)
     : entry.executionKind === 'travel'
@@ -506,6 +516,9 @@ const CurrentActionCard = memo(function CurrentActionCard({ entry, departing = f
       <div className="qc-main">
         <div className="qc-title">
           <strong>{resolveQueueEntryName(entry, undefined, world, maps)}</strong>
+          {combatTierLabel && (
+            <span className="combat-tier-tag">{combatTierLabel}</span>
+          )}
           {dungeonDiffMeta && (
             <span className={`dungeon-diff-pill dungeon-diff-tone--${dungeonDiffMeta.styleTone}`}>
               {t(`combat.dungeon.difficulty.${dungeonDiffMeta.key}`)}
@@ -648,25 +661,33 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
       <QueueCurrentStage entry={current} onStop={current ? requestStopCurrent : undefined} />
 
       <div className="qc-upcoming" aria-label={t('app.queue.upcomingAria')}>
-        {upcoming.map(entry => (
-          <FloatingTooltip
-            displayContents
-            key={entry.entryId}
-            placement="bottom"
-            title={actionDescription(entry, undefined, world, maps)}
-            tone="gold"
-          >
-            <div className="qc-next">
-              <span className={`item-glyph tone-${ACTION_TAB_META[entry.type].accent}`} aria-hidden="true">
-                <Icon name={entry.type} />
-              </span>
-              <div className="qc-next-text">
-                <span className="qc-next-name">{resolveQueueEntryName(entry, undefined, world, maps)}</span>
-                <span className="qc-next-repeats">{formatRepeatsLabel(entry.remainingRepeats, t)}</span>
+        {upcoming.map(entry => {
+          const combatTierLabel = resolveCombatTierLabel(entry)
+          return (
+            <FloatingTooltip
+              displayContents
+              key={entry.entryId}
+              placement="bottom"
+              title={actionDescription(entry, undefined, world, maps)}
+              tone="gold"
+            >
+              <div className="qc-next">
+                <span className={`item-glyph tone-${ACTION_TAB_META[entry.type].accent}`} aria-hidden="true">
+                  <Icon name={entry.type} />
+                </span>
+                <div className="qc-next-text">
+                  <span className="qc-next-title">
+                    <span className="qc-next-name">{resolveQueueEntryName(entry, undefined, world, maps)}</span>
+                    {combatTierLabel && (
+                      <span className="combat-tier-tag combat-tier-tag--compact">{combatTierLabel}</span>
+                    )}
+                  </span>
+                  <span className="qc-next-repeats">{formatRepeatsLabel(entry.remainingRepeats, t)}</span>
+                </div>
               </div>
-            </div>
-          </FloatingTooltip>
-        ))}
+            </FloatingTooltip>
+          )
+        })}
       </div>
 
       <div className="qc-controls">
@@ -711,7 +732,9 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
         <>
           <button aria-label={t('app.queue.closeQueueAria')} className="queue-backdrop" onClick={() => setOpen(false)} type="button" />
           <ol className="queue-dropdown">
-            {queue.entries.map((entry, index) => (
+            {queue.entries.map((entry, index) => {
+              const combatTierLabel = resolveCombatTierLabel(entry)
+              return (
               <li
                 className={`queue-entry${index === 0 ? ' active' : ''}${entry.status === 'blocked' ? ' blocked' : ''}`}
                 key={entry.entryId}
@@ -720,6 +743,9 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
                   <Icon name={entry.type} />
                 </span>
                 <span className="queue-name">{resolveQueueEntryName(entry, undefined, world, maps)}</span>
+                {combatTierLabel && (
+                  <span className="combat-tier-tag">{combatTierLabel}</span>
+                )}
                 <QueueLocationPicker
                   action={actionById.get(entry.actionId) ?? null}
                   entry={entry}
@@ -787,7 +813,8 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
                   >×</button>
                 </div>
               </li>
-            ))}
+              )
+            })}
             <li className="queue-footer">
               <button
                 aria-label={queue.paused ? t('app.queue.resumeAria') : t('app.queue.pauseAria')}
@@ -4027,6 +4054,7 @@ export default function App(): React.JSX.Element {
           </Suspense>
         )}
         <HelpPromptModal />
+        <DeviceEvictedModal />
         {helpModalOpen && (
           <Suspense fallback={null}>
             <HelpModal open={helpModalOpen} onClose={() => setHelpModalOpen(false)} />

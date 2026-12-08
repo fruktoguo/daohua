@@ -481,4 +481,89 @@ public sealed class PostgresAccountRiskRepository(
             counts[(reader.GetString(0), reader.GetString(1))] = checked((int)reader.GetInt64(2));
         return counts;
     }
+
+    /// <summary>
+    /// 查询与当前设备信号关联、除指定账号外仍处于在线或离线挂机状态的账号与角色信息。
+    /// 仅匹配设备级精确信号（受保护设备 Cookie 的 device_id 与非 Android 桌面端 fp: 稳定主体），
+    /// 绝不匹配 IP/网段/粗粒度硬件配置哈希，避免误伤同网络或同型号设备的其他玩家。
+    /// </summary>
+    public async ValueTask<IReadOnlyList<Protocol.EvictedDeviceAccountDto>> FindActiveDeviceAccountsAsync(
+        Guid excludeAccountId,
+        AccountRiskSignals? signals,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        var pairs = new List<(string Kind, string Hash)>(2);
+        if (!string.IsNullOrWhiteSpace(signals?.DeviceId))
+        {
+            var normalized = signals.DeviceId.Trim().ToUpperInvariant();
+            if (normalized.Length <= 256)
+                pairs.Add((AccountRiskSignalKind.DeviceId, hasher.HashValue(AccountRiskSignalKind.DeviceId, normalized)));
+        }
+        if (!string.IsNullOrWhiteSpace(signals?.PersonKey)
+            && signals.PersonKey.StartsWith("fp:", StringComparison.OrdinalIgnoreCase))
+        {
+            var normalized = signals.PersonKey.Trim().ToUpperInvariant();
+            if (normalized.Length <= 256)
+                pairs.Add((AccountRiskSignalKind.Person, hasher.HashValue(AccountRiskSignalKind.Person, normalized)));
+        }
+        if (pairs.Count == 0) return [];
+
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("""
+            SELECT DISTINCT pl.player_id, a.login_normalized, pl.display_name
+            FROM unnest($1::text[], $2::text[]) AS target(kind, hash)
+            JOIN identity.account_risk_signals s
+              ON s.signal_kind = target.kind AND s.signal_hash = target.hash
+            JOIN identity.accounts a
+              ON a.account_id = s.account_id
+            JOIN identity.players pl
+              ON pl.account_id = a.account_id
+            LEFT JOIN game.player_projection p
+              ON p.player_id = pl.player_id
+            WHERE a.account_id <> $3
+              AND a.is_bot = false
+              AND (
+                p.presence = 'online'
+                OR (
+                  p.presence = 'offline'
+                  AND p.offline_since IS NOT NULL
+                  AND p.offline_since >= $4 - CASE
+                    WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since
+                    THEN interval '72 hours'
+                    ELSE interval '48 hours'
+                  END
+                )
+              )
+            """, connection);
+        command.Parameters.AddWithValue(pairs.Select(item => item.Kind).ToArray());
+        command.Parameters.AddWithValue(pairs.Select(item => item.Hash).ToArray());
+        command.Parameters.AddWithValue(excludeAccountId);
+        command.Parameters.AddWithValue(now);
+
+        var result = new List<Protocol.EvictedDeviceAccountDto>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+            result.Add(new Protocol.EvictedDeviceAccountDto(reader.GetGuid(0), reader.GetString(1), reader.GetString(2)));
+        return result;
+    }
+
+    /// <summary>按角色 ID 查询账号名与道号（用于补齐仅在内存会话表命中时的提示信息）。</summary>
+    public async ValueTask<Protocol.EvictedDeviceAccountDto?> FindPlayerAccountInfoAsync(
+        Guid playerId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("""
+            SELECT pl.player_id, a.login_normalized, pl.display_name
+            FROM identity.players pl
+            JOIN identity.accounts a ON a.account_id = pl.account_id
+            WHERE pl.player_id = $1 AND a.is_bot = false
+            """, connection);
+        command.Parameters.AddWithValue(playerId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new Protocol.EvictedDeviceAccountDto(reader.GetGuid(0), reader.GetString(1), reader.GetString(2))
+            : null;
+    }
 }

@@ -76,6 +76,8 @@ public sealed class WebSocketSession(
     internal bool RuntimeAttached { get; set; }
     /// <summary>本连接是否已通过 Hello 准入登记；未通过准入即终止的连接在收尾时不得误调 Release。</summary>
     internal volatile bool Admitted;
+    /// <summary>同设备切号强制彻底离线时置位：拆除跳过断线宽限，由协调器立即结清并彻底离线。</summary>
+    internal volatile bool SkipDisconnectGrace;
     /// <summary>下行消息输出通道读取端</summary>
     public ChannelReader<byte[]> Outbound => _outbound.Reader;
     /// <summary>
@@ -443,6 +445,33 @@ public sealed class SessionRegistry
     private IEnumerable<WebSocketSession> EnumerateAllTrackedSessions()
         => _sessions.Values.Concat(_trackedSessions.Keys).Distinct<WebSocketSession>(ReferenceEqualityComparer.Instance);
 
+    /// <summary>返回指定玩家当前仍在追踪中的全部在线会话（含多标签共存副连接）。</summary>
+    public IReadOnlyList<WebSocketSession> FindByPlayer(Guid playerId)
+    {
+        if (playerId == Guid.Empty) return [];
+        var matched = new List<WebSocketSession>();
+        foreach (var session in EnumerateAllTrackedSessions())
+        {
+            if (session.PlayerId == playerId)
+                matched.Add(session);
+        }
+        return matched;
+    }
+
+    /// <summary>返回登记在指定设备键下、且不属于排除角色的全部在线会话。</summary>
+    public IReadOnlyList<WebSocketSession> FindByDeviceKey(string normalizedDeviceKey, Guid excludePlayerId)
+    {
+        if (string.IsNullOrWhiteSpace(normalizedDeviceKey)) return [];
+        var matched = new List<WebSocketSession>();
+        foreach (var session in EnumerateAllTrackedSessions())
+        {
+            if (session.PlayerId == excludePlayerId) continue;
+            if (string.Equals(session.AdmissionDeviceKey, normalizedDeviceKey, StringComparison.OrdinalIgnoreCase))
+                matched.Add(session);
+        }
+        return matched;
+    }
+
     /// <summary>
     /// 按玩家 ID 关闭该角色名下全部在线会话（含多标签共存副连接），防止运维踢线被副连接自动顶补绕过。
     /// 返回被请求关闭的会话数。
@@ -699,9 +728,9 @@ public static class WebSocketEndpoint
             if (initialViews is not null) await initialViews;
             // 仅已成功通过准入的会话才释放登记位；准入拒绝前即终止的连接不误调 Release 截断错误帧。
             var owned = session.Admitted && admission.Release(session);
-            // 断线宽限（总纲18 §14.3）：在线位与实体常驻宽限期，到期才注销存在感并按断线时刻落盘卸载；
-            // 宽限为 0 时等价于断开即卸载。被顶替的旧会话不做任何拆除，由新会话接管同一实体。
-            if (owned && (session.RuntimeAttached || session.PriorDisconnectAt is not null))
+            // 断线宽限（总纲18 §14.3）：到期才注销存在感并按断线时刻落盘，由玩家运行时裁决是否留驻；
+            // 宽限为 0 则立即收尾。被顶替的旧会话不做任何拆除，由新会话接管同一实体。
+            if (owned && !session.SkipDisconnectGrace && (session.RuntimeAttached || session.PriorDisconnectAt is not null))
                 await grace.ScheduleAsync(playerId, session.PriorDisconnectAt ?? simulationClock.UtcNow);
             // 兜底关闭：主流程未发出关闭帧时（如发送循环异常）仍尝试按 CloseHint 收尾。
             if (session.CloseHint is { } closeHint && socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
@@ -902,6 +931,18 @@ public static class WebSocketEndpoint
                         // Android 移动端硬件配置高度集中，严禁回退到 DeviceConfigHash，避免把全国同款手机塞入同一个在线配额桶。
                         var isAndroid = AccountAbuse.AccountRiskRequestContext.IsAndroid(context);
                         var quotaKey = riskSignals.DeviceId ?? (isAndroid ? null : riskSignals.DeviceConfigHash) ?? hello.DeviceFingerprint;
+                        // 同设备单活兜底：先将同设备下其他在线或离线挂机中的账号强制下线并转为彻底离线，
+                        // 再进入在线准入裁决，确保新号正常接管且旧号立即停止挂机。
+                        var singleActive = context.RequestServices.GetService<AccountAbuse.DeviceSingleActiveCoordinator>();
+                        IReadOnlyList<EvictedDeviceAccountDto> handshakeEvicted = [];
+                        if (singleActive is not null)
+                        {
+                            handshakeEvicted = await singleActive.EnforceAsync(
+                                accountId, session.PlayerId, riskSignals, quotaKey, riskPolicy,
+                                queuePendingNotice: false, cancellationToken);
+                        }
+                        var pendingEvicted = singleActive?.TakePendingNotices(session.PlayerId) ?? [];
+                        var evictedAccounts = AccountAbuse.DeviceSingleActiveCoordinator.MergeEvicted(pendingEvicted, handshakeEvicted);
                         var admit = admission.Admit(session, quotaKey, hello.ModuleDeclaration, riskPolicy);
                         if (!admit.Accepted)
                         {
@@ -948,13 +989,13 @@ public static class WebSocketEndpoint
                         var initialStats = await presenceStats.GetStatsAsync(cancellationToken);
                         var tabGuardConfig = admission.TabGuardEnabled(riskPolicy) ? new AntiMultiOpenConfigDto(true) : null;
                         // HelloAck 信封与载荷共用入队时分配的序号。
-                        await session.SendReliableAsync((envelope.RequestId, serverVersion, gameData.Fingerprint, tabGuardConfig, initialStats),
+                        await session.SendReliableAsync((envelope.RequestId, serverVersion, gameData.Fingerprint, tabGuardConfig, initialStats, evictedAccounts),
                             static (target, data) =>
                             {
                                 var sequence = target.NextOutboundSequence();
                                 target.TrySend(EncodeJson(WireMessageType.HelloAck, data.RequestId, sequence,
                                     new HelloResponse(data.serverVersion, ProtocolConstants.CurrentVersion, data.Fingerprint, sequence,
-                                        data.tabGuardConfig, data.initialStats)));
+                                        data.tabGuardConfig, data.initialStats, data.evictedAccounts)));
                             }, cancellationToken);
                         PlayerRuntimeSnapshot initial;
                         await using (await social.PrepareConnectionAsync(session.PlayerId, cancellationToken))

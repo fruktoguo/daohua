@@ -943,6 +943,9 @@ export class GameClient {
             )
           }
           applyAntiMultiOpenConfig(hello.antiMultiOpen)
+          if (Array.isArray(hello.evictedAccounts) && hello.evictedAccounts.length > 0) {
+            useUiStore.getState().setEvictedDeviceAccounts(hello.evictedAccounts)
+          }
           this.helloAckReceived = true
           if (this.hasConnectionBaseline) useGameStore.getState().setConnection('online')
           this.consecutiveConnectFailures = 0

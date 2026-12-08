@@ -188,6 +188,7 @@ if (processRole == ServerProcessRole.Api)
     builder.Services.AddSingleton<AccountRiskPolicyRegistry>();
     builder.Services.AddSingleton<PostgresAccountRiskRepository>();
     builder.Services.AddSingleton<AccountRiskRequestContext>();
+    builder.Services.AddSingleton<DeviceSingleActiveCoordinator>();
     builder.Services.AddSingleton<IAccountRepository, PostgresAccountRepository>();
     builder.Services.AddSingleton<IAssetBalanceRepository, PostgresAssetRepository>();
     builder.Services.AddSingleton<IEconomyTransactionStore, PostgresEconomyRepository>();
@@ -209,7 +210,7 @@ if (processRole == ServerProcessRole.Api)
         var rawEpoch = Environment.GetEnvironmentVariable("DAOHUA_BENCH_EPOCH");
         var epoch = DateTimeOffset.TryParse(rawEpoch, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed)
             ? parsed.ToUniversalTime() : simulationClock.UtcNow;
-        // 在线主服开启斗法撮合：遭遇计数耗尽后进入匹配等待相位，由 AdvanceAllAsync 内的撮合循环配对。
+        // 主服批推进为在线和驻留离线玩家开启斗法撮合：持有遭遇计数者可在搜寻结束进入等待，由 AdvanceAllAsync 配对。
         return new EcsGameRuntime(catalog, epoch, options.EcsShardCount, new DuelAdvanceOptions(MatchingEnabled: true));
     });
     builder.Services.AddSingleton<Server.Clean.Social.IParticipationSessionStore, Server.Clean.Social.PostgresParticipationSessionStore>();
@@ -385,7 +386,7 @@ if (processRole == ServerProcessRole.Api)
             }
         });
     };
-    // 断线宽限到期卸载的玩家若仍在有人在线的会话名册中，重新常驻（总纲18 §14.6）；
+    // 断线宽限到期后，仍在有人在线的会话名册中的玩家由组队会话常驻（总纲18 §14.6）；
     // 在装配处订阅避免 SocialRuntime 构造依赖环。
     var disconnectGrace = app.Services.GetRequiredService<Server.Clean.DisconnectGraceRegistry>();
     disconnectGrace.Expired += _ => app.Services.GetRequiredService<Server.Clean.Social.SocialRuntime>()
@@ -602,7 +603,7 @@ if (processRole == ServerProcessRole.Api)
         var policy = risk.CurrentPolicy;
         return Results.Ok(new { tabGuardEnabled = policy.Enabled && policy.Modules.FirstOrDefault(item => item.Id == "tabGuard")?.Enabled == true });
     }).RequireRateLimiting("auth");
-    auth.MapPost("/register", async (RegisterRequest request, IAccountRepository accounts, PostgresAccountRiskRepository risk, AccountRiskRequestContext riskContext, IPlayerRuntime runtime, EcsPlayerRuntimeAdapter adapter, ServerOptions serverOptions, HttpContext context, CancellationToken ct) =>
+    auth.MapPost("/register", async (RegisterRequest request, IAccountRepository accounts, PostgresAccountRiskRepository risk, AccountRiskRequestContext riskContext, DeviceSingleActiveCoordinator singleActive, IPlayerRuntime runtime, EcsPlayerRuntimeAdapter adapter, ServerOptions serverOptions, HttpContext context, CancellationToken ct) =>
     {
         AccountRiskSignals signals;
         try { signals = riskContext.Collect(context, request.RiskSignals); }
@@ -632,6 +633,9 @@ if (processRole == ServerProcessRole.Api)
             if (runtime is EcsPlayerRuntimeAdapter runtimeAdapter)
                 await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(registeredPlayerId, wasLoaded);
         }
+        var registerQuotaKey = signals.DeviceId ?? (AccountRiskRequestContext.IsAndroid(context) ? null : signals.DeviceConfigHash) ?? request.RiskSignals?.BrowserFingerprint;
+        var registerEvicted = await singleActive.EnforceAsync(
+            result.AccountId!.Value, registeredPlayerId, signals, registerQuotaKey, policy, queuePendingNotice: true, ct);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Created($"/api/v1/players/{result.PlayerId:D}", new
         {
@@ -639,10 +643,11 @@ if (processRole == ServerProcessRole.Api)
             result.PlayerId,
             result.Account,
             result.DisplayName,
-            result.SequenceId
+            result.SequenceId,
+            evictedAccounts = registerEvicted
         });
     }).RequireRateLimiting("auth");
-    auth.MapPost("/login", async (LoginRequest request, IAccountRepository accounts, PostgresAccountRiskRepository risk, AccountRiskRequestContext riskContext, ServerOptions serverOptions, HttpContext context, CancellationToken ct) =>
+    auth.MapPost("/login", async (LoginRequest request, IAccountRepository accounts, PostgresAccountRiskRepository risk, AccountRiskRequestContext riskContext, DeviceSingleActiveCoordinator singleActive, ServerOptions serverOptions, HttpContext context, CancellationToken ct) =>
     {
         AccountRiskSignals signals;
         try { signals = riskContext.Collect(context, request.RiskSignals); }
@@ -658,8 +663,11 @@ if (processRole == ServerProcessRole.Api)
             var status = result.ErrorCode == "INVALID_CREDENTIALS" ? 401 : 403;
             return Results.Json(Problem(status, result.ErrorCode!, result.Message!), statusCode: status);
         }
+        var loginQuotaKey = signals.DeviceId ?? (AccountRiskRequestContext.IsAndroid(context) ? null : signals.DeviceConfigHash) ?? request.RiskSignals?.BrowserFingerprint;
+        var loginEvicted = await singleActive.EnforceAsync(
+            result.AccountId!.Value, result.PlayerId!.Value, signals, loginQuotaKey, policy, queuePendingNotice: true, ct);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
-        return Results.Ok(new { result.AccountId, result.PlayerId, result.Account, result.DisplayName, result.SequenceId });
+        return Results.Ok(new { result.AccountId, result.PlayerId, result.Account, result.DisplayName, result.SequenceId, evictedAccounts = loginEvicted });
     }).RequireRateLimiting("auth");
     auth.MapPost("/logout", async (IAccountRepository accounts, SessionRegistry sessions, HttpContext context, CancellationToken ct) =>
     {
@@ -742,6 +750,7 @@ if (processRole == ServerProcessRole.Api)
         IAccountRepository accounts,
         PostgresAccountRiskRepository risk,
         AccountRiskRequestContext riskContext,
+        DeviceSingleActiveCoordinator singleActive,
         IPlayerRuntime runtime,
         ServerOptions serverOptions,
         HttpContext context,
@@ -805,6 +814,8 @@ if (processRole == ServerProcessRole.Api)
                 await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(callbackPlayerId, callbackWasLoaded);
         }
 
+        await singleActive.EnforceAsync(
+            result.AccountId!.Value, callbackPlayerId, signals, signals.DeviceId, policy, queuePendingNotice: true, ct);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Redirect("/?login_success=taptap");
     }).RequireRateLimiting("auth");
@@ -814,6 +825,7 @@ if (processRole == ServerProcessRole.Api)
         IAccountRepository accounts,
         PostgresAccountRiskRepository risk,
         AccountRiskRequestContext riskContext,
+        DeviceSingleActiveCoordinator singleActive,
         IPlayerRuntime runtime,
         ServerOptions serverOptions,
         HttpContext context,
@@ -868,6 +880,9 @@ if (processRole == ServerProcessRole.Api)
                 await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(nativePlayerId, nativeWasLoaded);
         }
 
+        var nativeQuotaKey = signals.DeviceId ?? (AccountRiskRequestContext.IsAndroid(context) ? null : signals.DeviceConfigHash) ?? request.RiskSignals?.BrowserFingerprint;
+        var nativeEvicted = await singleActive.EnforceAsync(
+            result.AccountId!.Value, nativePlayerId, signals, nativeQuotaKey, policy, queuePendingNotice: true, ct);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Ok(new
         {
@@ -876,7 +891,8 @@ if (processRole == ServerProcessRole.Api)
             playerId = result.PlayerId,
             account = result.Account,
             displayName = result.DisplayName,
-            sequenceId = result.SequenceId
+            sequenceId = result.SequenceId,
+            evictedAccounts = nativeEvicted
         });
     }).RequireRateLimiting("auth");
     auth.MapPost("/taptap/bind", async (

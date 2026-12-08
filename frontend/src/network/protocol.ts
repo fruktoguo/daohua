@@ -161,6 +161,16 @@ export interface PongResponse {
   offlineCount?: number
 }
 
+/** 同设备单活限制下被强制下线（停止离线挂机）的同设备旧账号摘要 */
+export interface EvictedDeviceAccountDto {
+  /** 被下线的角色 ID */
+  playerId: string
+  /** 被下线的登录账号名 */
+  account: string
+  /** 被下线的角色道号 */
+  displayName: string
+}
+
 /** HelloAck 握手应答载荷 */
 export interface HelloResponse {
   /** 服务端构建版本标识 */
@@ -175,6 +185,8 @@ export interface HelloResponse {
   antiMultiOpen?: AntiMultiOpenConfigDto | null
   /** 在线与离线挂机修士统计（缺省表示服务端未附带） */
   presenceStats?: PresenceStatsDto | null
+  /** 本次登录或握手触发同设备单活限制而被强制下线的同设备账号列表 */
+  evictedAccounts?: EvictedDeviceAccountDto[] | null
 }
 /** 服务端应用版本信息 DTO */
 export interface ServerVersionDto {

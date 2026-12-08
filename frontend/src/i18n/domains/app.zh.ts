@@ -416,6 +416,14 @@ export const appZh = {
         dismiss: '稍后再看',
         goHelp: '前往帮助',
       },
+      deviceEvicted: {
+        kicker: '同设备单号限制',
+        title: '当前设备的其他账号已下线',
+        singleBody: '您当前设备的账号 {account} 已下线（已停止离线挂机）。',
+        multiBody: '同一台设备同时仅允许一个账号在线或离线挂机，您当前设备的以下账号已下线（已停止离线挂机）：',
+        queueHint: '已下线账号的行动队列配置仍会保留，下次重新登录该账号时可继续执行。',
+        confirm: '我知道了',
+      },
       chapters: {
         intro: {
           title: '入门总览',
@@ -1047,6 +1055,7 @@ export const appZh = {
       confirmAwaken: '确认觉醒',
       confirmOpen: '确认开启',
       equipmentRealmTooLow: '境界不足，无法穿戴该装备（需达到 Lv.{level}）。',
+      equipmentToolTooLow: '境界与技艺等级均不足，无法穿戴该工具（境界或对应技艺需达到 Lv.{level}）。',
       group: {
         important: '重要',
         consumable: '消耗品',

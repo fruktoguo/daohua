@@ -51,7 +51,7 @@ export const commonZh = {
       serverUnavailableNotice: '服务端正在重启或恢复中，正在尝试重连…',
       kickedByOther: '账号已在其他窗口或设备登录，当前连接已被替换。',
       duplicateSession: '该账号已有在线连接，请关闭其他窗口后重试。',
-      deviceQuotaExceeded: '当前设备同时在线的账号数量已达上限。',
+      deviceQuotaExceeded: '当前设备已登录其他账号，本账号已下线并停止离线挂机。',
       deviceCheckFailed: '设备校验信息缺失，请刷新页面后重试。',
       dedicatedClientRequired: '当前天道界域要求使用专属版面，暂无法接入。',
       parsePacketFailed: '协议包解析失败。',

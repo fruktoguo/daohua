@@ -396,6 +396,12 @@ public sealed record PresenceStatsDto(int OnlineCount, int OfflineIdleCount, int
 /// <param name="NodeDuelCombatTeamsByBracket">当前节点各难度区间斗法队伍数列表 [默认, T1~T3, T4~T5]</param>
 public sealed record PongResponse(DateTimeOffset ServerTime, int OnlineCount = 0, int OfflineIdleCount = 0, int NodeDuelCombatTeamCount = 0, int OfflineCount = 0, IReadOnlyList<int>? NodeDuelCombatTeamsByBracket = null);
 
+/// <summary>同设备单活限制下被强制下线（转为彻底离线）的同设备旧账号摘要</summary>
+/// <param name="PlayerId">被下线的角色 ID</param>
+/// <param name="Account">被下线的登录账号名</param>
+/// <param name="DisplayName">被下线的角色道号</param>
+public sealed record EvictedDeviceAccountDto(Guid PlayerId, string Account, string DisplayName);
+
 /// <summary>握手问候应答载荷</summary>
 /// <param name="ServerVersion">服务端版本号</param>
 /// <param name="ProtocolVersion">协议版本号</param>
@@ -403,7 +409,8 @@ public sealed record PongResponse(DateTimeOffset ServerTime, int OnlineCount = 0
 /// <param name="ServerSequence">服务端当前序列号</param>
 /// <param name="AntiMultiOpen">防多开功能开关，可选</param>
 /// <param name="PresenceStats">在线与离线挂机人数统计，可选</param>
-public sealed record HelloResponse(string ServerVersion, ushort ProtocolVersion, string GameDataFingerprint, long ServerSequence, AntiMultiOpenConfigDto? AntiMultiOpen = null, PresenceStatsDto? PresenceStats = null);
+/// <param name="EvictedAccounts">本次登录或握手触发同设备单活限制后，被强制下线并停止离线挂机的同设备账号列表，可选</param>
+public sealed record HelloResponse(string ServerVersion, ushort ProtocolVersion, string GameDataFingerprint, long ServerSequence, AntiMultiOpenConfigDto? AntiMultiOpen = null, PresenceStatsDto? PresenceStats = null, IReadOnlyList<EvictedDeviceAccountDto>? EvictedAccounts = null);
 /// <summary>服务端应用版本信息 DTO</summary>
 /// <param name="Version">服务端构建或发布版本</param>
 /// <param name="GameDataFingerprint">游戏数据指纹</param>
