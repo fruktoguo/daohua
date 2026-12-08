@@ -597,13 +597,13 @@ app.help.chapters.world.sections.party.tip,秒刷简单图建议单人吃满独�
 app.help.chapters.world.sections.party.title,组队讨伐与收益取舍,Party Crusades & Yield Trade-Offs
 app.help.chapters.world.summary,自由斗法 20 分钟掠夺、公共建筑与组队人数收益权衡。,"20-minute open Duel plunder, Public Buildings, and party size vs. yield trade-offs."
 app.help.chapters.world.title,大世界、建筑与组队,"World, Buildings & Parties"
-app.help.hoverHint,悬停高亮词条看详情 · 点击地点直达大地图,Hover highlighted terms for details · Click locations to jump to World Map
 app.help.deviceEvicted.confirm,我知道了,Got It
 app.help.deviceEvicted.kicker,同设备单号限制,Single-Account Device Limit
 app.help.deviceEvicted.multiBody,同一台设备同时仅允许一个账号在线或离线挂机，您当前设备的以下账号已下线（已停止离线挂机）：,"Only one account per device can be online or offline-idling at a time. The following accounts on this device have been signed out (offline idle stopped):"
 app.help.deviceEvicted.queueHint,已下线账号的行动队列配置仍会保留，下次重新登录该账号时可继续执行。,"Their action queues are preserved and will resume the next time you sign in to those accounts."
 app.help.deviceEvicted.singleBody,您当前设备的账号 {account} 已下线（已停止离线挂机）。,Account {account} on this device has been signed out (offline idle stopped).
 app.help.deviceEvicted.title,当前设备的其他账号已下线,Other Account on This Device Signed Out
+app.help.hoverHint,悬停高亮词条看详情 · 点击地点直达大地图,Hover highlighted terms for details · Click locations to jump to World Map
 app.help.prompt.body,"初入太初仍有诸多门道待解：灵石生财路线、0CD 技能防误装、特质流派抉择与组队收益取舍，皆已整理成册。
 日后随时可在左侧导航「其他 → 帮助」（竖屏右下角「更多 → 帮助」）翻阅对照。","Many mysteries remain in the Primordial Realm: Spirit Stone loops, 0-CD skill pitfalls, Trait builds, and party yield trade-offs are all compiled for you.
 Revisit this handbook anytime via ""Other → Help"" on the left nav (or ""More → Help"" at the bottom-right on portrait screens)."
