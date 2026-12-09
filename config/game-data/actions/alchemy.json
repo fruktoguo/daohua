@@ -134,7 +134,7 @@
     "description": "以升级所需修为的底蕴凝作筑基灵丹，为凝练根基省下大量修为。",
     "type": "alchemy",
     "technique": "alchemy",
-    "level": 31,
+    "level": 99,
     "durationSeconds": 60,
     "inputs": {},
     "foundationCostRatio": 0.5,

@@ -223,10 +223,12 @@ public sealed class TechniqueTraitsTests
         // 2. 消耗底蕴配方（逆命丹 & 筑基丹）：慢工整体不生效（耗时不 ×3，不产额外成品）
         foreach (var foundationAction in new[] { reverseFate, zhuji })
         {
-            var fp = CreateHighRealmPlayer("底蕴炼丹", 40);
+            // 筑基丹配方门槛已临时上调至 Lv.99，底蕴配方共用同一境界档位保证双双准入；
+            // Lv.99 单层升级修为约 7.5e11，筑基丹 25 轮底蕴成本约 9.3e12，须给足底蕴避免中途受阻
+            var fp = CreateHighRealmPlayer("底蕴炼丹", 99);
             UnlockAndSetLevel(fp, CombatTraitRules.SlowCraftTraitId, 20);
             fp.Progression.SetTraits([CombatTraitRules.SlowCraftTraitId]);
-            fp.Progression.Foundation = 1e12;
+            fp.Progression.Foundation = 1e13;
             var fw = CreateWallet(fp);
             fp.Enqueue(new ActionIntent(foundationAction.Id, 25), Baseline, catalog.Actions);
             var dur = TimedActionDurationRules.Calculate(fp, fp.Actions[0], foundationAction, catalog, fw);

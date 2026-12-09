@@ -41,19 +41,19 @@ public sealed class EcsAlchemyFoundationCostTests
     }
 
     /// <summary>
-    /// 筑基丹硬门槛：Lv.30 半步筑基即使底蕴充足也不得借生活技艺提前炼制；
-    /// 达到 Lv.31 筑基一层后同一配方可正常产出。
+    /// 筑基丹硬门槛：门槛前一档（<c>ZhujiPillRecipeRealmLevel - 1</c>，当前 Lv.98）即使底蕴充足也不得借生活技艺提前炼制；
+    /// 达到配表门槛等级（当前 Lv.99）后同一配方可正常产出。
     /// </summary>
     [Fact]
-    public async Task ZhujiPillRecipeRequiresFoundationRealmLevel31()
+    public async Task ZhujiPillRecipeRequiresConfiguredRealmLevel()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
         var actionId = new ActionId("alchemy.refine-zhuji-pill");
         var pillKey = new AssetKey(new ItemId(GenjiRules.ZhujiPillItemId));
 
         var underLevel = CreatePlayer(catalog);
-        underLevel.Progression.RealmLevel = GenjiRules.GenjiRealmLevel;
-        underLevel.Progression.Foundation = 100_000_000;
+        underLevel.Progression.RealmLevel = GenjiRules.ZhujiPillRecipeRealmLevel - 1;
+        underLevel.Progression.Foundation = 1e12;
         underLevel.Enqueue(new(actionId, 1), From, catalog.Actions);
         using var blockedRuntime = new EcsGameRuntime(catalog, From);
         var blockedId = blockedRuntime.CreatePlayer(underLevel.ExportState());
@@ -61,10 +61,13 @@ public sealed class EcsAlchemyFoundationCostTests
         var blocked = blockedRuntime.ExportSnapshot(blockedId);
         Assert.Equal(ActionQueueStatus.Blocked, blocked.State.Actions[0].Status);
         Assert.Equal(0, blocked.Assets.GetValueOrDefault(pillKey));
+        Assert.Contains(blockedRuntime.DrainSimulationEvents(blockedId),
+            entry => entry.Code == "action.blocked" && entry.Message.Contains("尚未达到该行动所需境界等级"));
 
         var foundationRealm = CreatePlayer(catalog);
         foundationRealm.Progression.RealmLevel = GenjiRules.ZhujiPillRecipeRealmLevel;
-        foundationRealm.Progression.Foundation = 100_000_000;
+        // Lv.99 单层升级修为约 7.5e11，50% 底蕴成本约 3.7e11，须给足底蕴避免被「底蕴不足」挡住
+        foundationRealm.Progression.Foundation = 1e12;
         foundationRealm.Enqueue(new(actionId, 1), From, catalog.Actions);
         using var runtime = new EcsGameRuntime(catalog, From);
         var id = runtime.CreatePlayer(foundationRealm.ExportState());

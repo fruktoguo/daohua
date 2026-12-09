@@ -855,6 +855,12 @@ public sealed partial class PlayerAggregate
 {
     /// <summary>行动队列容量上限。</summary>
     public const int MaxActionQueueLength = 256;
+
+    /// <summary>
+    /// 内测内容闸门：金丹及以上大境界内容未就绪，境界进度暂止于半步金丹（Lv.42）；
+    /// 金丹篇章内容就绪后移除 <see cref="Breakthrough"/> 中的闸门校验即可恢复正常突破。
+    /// </summary>
+    public const int HalfStepJindanRealmLevel = 42;
     private readonly List<QueuedAction> _actions;
     private readonly HashSet<PlayerSectionKind> _dirtySections = [];
     private readonly Dictionary<PlayerSectionKind, long> _dirtyMarks = [];
@@ -1525,6 +1531,10 @@ public sealed partial class PlayerAggregate
     {
         if (Progression.RealmLevel < 1)
             throw new DomainException(DomainErrorCode.InvariantViolation, "当前境界状态无效。");
+        // 内测内容闸门：半步金丹（Lv.42）起金丹及以上大境界内容未就绪，禁止继续突破；
+        // 已超出该档的存档同样不可再上升，待金丹篇章内容完成后移除本闸门。
+        if (Progression.RealmLevel >= HalfStepJindanRealmLevel)
+            throw new DomainException(DomainErrorCode.Conflict, "金丹篇章尚未开启，境界暂止于半步金丹。");
         if (realm is not null)
         {
             // 灵根破镜乘区（总纲 §7.7.5.1）：入天门后每多一条有效灵根，本层修为瓶颈 +50%，

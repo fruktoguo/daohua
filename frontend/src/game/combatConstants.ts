@@ -316,6 +316,12 @@ export const NON_PLAYER_UNIT_TIERS = {
 /** 境界等级上限：Lv.127 飞升（18 级凡俗武道 + 9 大修真境界 × 12 层） */
 export const MAX_REALM_LEVEL = 127
 
+/**
+ * 内测内容闸门：金丹及以上大境界内容未就绪，境界进度暂止于半步金丹（Lv.42），
+ * 与服务端 `PlayerAggregate.HalfStepJindanRealmLevel` 同源；金丹篇章内容就绪后同步移除。
+ */
+export const HALF_STEP_JINDAN_REALM_LEVEL = 42
+
 /** 每级境界突破所需修为查表（索引 = 等级 - 1；末位 0 表示飞升后无下一级） */
 export const REALM_LEVEL_EXP_TO_NEXT: readonly number[] = [
   10000, // Lv.1 凡胎

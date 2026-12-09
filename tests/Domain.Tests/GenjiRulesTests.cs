@@ -207,4 +207,38 @@ public sealed class GenjiRulesTests
         player.Breakthrough(realm);
         Assert.Equal(32, player.Progression.RealmLevel);
     }
+
+    /// <summary>
+    /// 半步金丹内容闸门（<see cref="PlayerAggregate.HalfStepJindanRealmLevel"/> = Lv.42）：
+    /// Lv.41 满修为可正常突破至 Lv.42；Lv.42 再次突破抛出 <see cref="DomainErrorCode.Conflict"/>；
+    /// 驻留 Lv.42 期间根基常驻凝练仍按本层上限（106 点）正常运作。
+    /// </summary>
+    [Fact]
+    public void HalfStepJindanGate_Allows41To42BlocksAt42AndPermitsGenjiCondense()
+    {
+        var realm = Catalog.RealmProgression!;
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "半步金丹试炼", DateTimeOffset.UtcNow, Catalog.Fingerprint);
+        player.Progression.HeavenGate.Apply(
+            new LinggenValues(100, 0, 0, 0, 0),
+            new LinggenValues(100, 0, 0, 0, 0),
+            entered: true,
+            rerollCount: 0);
+
+        player.Progression.RealmLevel = PlayerAggregate.HalfStepJindanRealmLevel - 1;
+        var cap41 = HeavenGateRules.ResolveExpCapWithLinggen(41, player.Progression.HeavenGate.EffectiveValues, true, realm);
+        player.Progression.Experience = cap41;
+        player.Breakthrough(realm);
+        Assert.Equal(PlayerAggregate.HalfStepJindanRealmLevel, player.Progression.RealmLevel);
+
+        var cap42 = HeavenGateRules.ResolveExpCapWithLinggen(42, player.Progression.HeavenGate.EffectiveValues, true, realm);
+        player.Progression.Experience = cap42;
+        var blocked = Assert.Throws<DomainException>(() => player.Breakthrough(realm));
+        Assert.Equal(DomainErrorCode.Conflict, blocked.Code);
+        Assert.Equal(PlayerAggregate.HalfStepJindanRealmLevel, player.Progression.RealmLevel);
+
+        var expectedCost = GenjiRules.ResolveCondenseExpCost(cap42, 0, GenjiRules.CalculateCap(42));
+        player.CondenseGenji(realm);
+        Assert.Equal(1, player.Progression.Genji.Points);
+        Assert.Equal(cap42 - expectedCost, player.Progression.Experience, 6);
+    }
 }

@@ -159,7 +159,7 @@ test('codexFilters: 逆命丹与筑基丹底蕴配方必须境界达标才解锁
   assert.equal(pillItem.tier, 2, '逆命丹道具必须配置 tier: 2')
   const zhujiPill = actions.find(a => a.id === 'alchemy.refine-zhuji-pill')
   assert.ok(zhujiPill, '配表必须存在筑基丹炼制行动')
-  assert.equal(zhujiPill.level, 31, '筑基丹行动必须显式配置 level: 31')
+  assert.equal(zhujiPill.level, 99, '筑基丹行动必须显式配置 level: 99（临时上调）')
   const zhujiItem = pills.find(it => it.id === 'item.zhuji-pill')
   assert.ok(zhujiItem, '配表必须存在筑基丹道具')
   assert.equal(zhujiItem.tier, 3, '筑基丹道具必须配置 tier: 3')
@@ -180,9 +180,9 @@ test('codexFilters: 逆命丹与筑基丹底蕴配方必须境界达标才解锁
   // 18 级境界，技艺 0 级也可放行
   assert.equal(isUnlocked(reversePill, 18, 0), true)
 
-  // 30 级半步筑基即使炼丹技艺 40 级也不得提前炼制筑基丹，31 级筑基一层直接放行
-  assert.equal(isUnlocked(zhujiPill, 30, 40), false)
-  assert.equal(isUnlocked(zhujiPill, 31, 0), true)
+  // 98 级即使炼丹技艺 40 级也不得提前炼制筑基丹，99 级直接放行
+  assert.equal(isUnlocked(zhujiPill, 98, 40), false)
+  assert.equal(isUnlocked(zhujiPill, 99, 0), true)
 })
 
 test('codexFilters: 三大战术阵盘与消耗品配方完整录入图鉴且产出对齐', () => {
