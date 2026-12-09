@@ -685,3 +685,101 @@
 - **唯一推荐方案**：
   - 在 `ForceCompletelyOfflineAsync` 推进模拟至 `now` 后，若 `snapshot.State.Duel.ActiveDuelId` 仍未自然结束，按「同设备主动切号视同本场斗法主动弃战」语义执行 `ApplyDuelForfeit` + `CommitSimulationAsync` + `TryRecordDuelCompletionAsync(forfeited: true)`，写妥封顶离线卸载并在玩家门外异步调用 `RouteDuelForfeitAsync` 判对手获胜结清，确保双方斗法账本与落盘状态零悬空。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 37. `[GA-PEND-037]` 在途 `MaxActiveAccountsPerDevice` 与 `DeviceQuotaOverrides` 白名单未贯通前置登录风控 `EvaluateAsync` 与完整版在线准入 `IHelloAdmissionHook.Admit`（风控跨模块配额口径裁定）
+
+- **首次检出轮次**：2026-12-09 第 27 轮
+- **类别**：账号风控与多开防线 / 跨模块白名单配额贯通裁定
+- **精确位置**：
+  - `src/Server/Clean/AccountAbuse/PostgresAccountRiskRepository.cs:258-354`（`EvaluateAsync` 在 `registration == false` 登录路径仍按固定 `accountAssociation` 阈值与同设备软风险分判定）
+  - `src/Server/Clean/WebSocketRuntime.cs`（调用 `IHelloAdmissionHook.Admit` 传入原始 `policy` 的 `onlineDeviceQuota.Threshold`）
+  - `src/Server/Clean/AccountAbuse/DeviceSingleActiveCoordinator.cs:308-345`（`ResolveEffectiveLimit`）
+- **现象与量化影响**：
+  - 当运维将 `MaxActiveAccountsPerDevice` 调高或在 `DeviceQuotaOverrides` 为特定测试/家庭共享设备与账号配置 >2 的活跃白名单上限时，`DeviceSingleActiveCoordinator.EnforceAsync` 虽已放行对应活跃数，但第 3 个及以上账号在 HTTP `/login` 阶段仍可能被 `PostgresAccountRiskRepository.EvaluateAsync` 的固定 `accountAssociation` 上限（`403 SEC-P01`）或同设备软信号累加分拒止，或在完整版 WebSocket `Hello` 准入阶段被 `IHelloAdmissionHook.Admit` 的静态 `onlineDeviceQuota.Threshold`（默认 `2`）以 `4006` 拦截。
+- **需二次确认原因**：
+  - `DeviceQuotaOverrides` 是否仅调节「已关联账号间的单活/多活切换数量」，还是同步作为登录关联上限与私有准入模块 `onlineDeviceQuota` 的权威特例放行依据，涉及安全风控策略边界与私有模块联动契约，需你拍板。
+- **唯一推荐方案**：
+  - 在 `registration == false` 的登录风控 `EvaluateAsync` 与 WebSocket 握手路径统一复用 `DeviceSingleActiveCoordinator.ResolveEffectiveLimit`：放宽登录态关联账号上限并在显式命中 `DeviceQuotaOverrides` 白名单时豁免同设备软风险拒止，同时在 `WebSocketRuntime` 握手调用 `admission.Admit` 前将计算出的 `effectiveActiveLimit` 覆盖注入局部策略副本的 `onlineDeviceQuota.Threshold`，实现登录、单活淘汰与私有准入三处配额口径完全一致。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 38. `[GA-PEND-038]` 双端 PVE 战报生成器对特质触发伤害（`trait.xuyi`、`trait.qingtianzhinu`）输出裸中文 `"触发 XXX"` 而非 `{{trait:id|name}}` 富文本实体标签（战报格式与黄金夹具重录裁定）
+
+- **首次检出轮次**：2026-12-09 第 27 轮
+- **类别**：战斗日志富文本标记 / 外语本地化与模拟器黄金夹具裁定
+- **精确位置**：
+  - `src/Ecs/Systems/CombatActionRules.cs`（PVE 战斗事件文本拼装对 `trait.*` 来源输出裸中文 `"触发 蓄意"` / `"触发 擎天之怒"`）
+  - `frontend/src/game/simulator/engine/combatActionRules.ts`（TS 模拟器同构战报文本拼装）
+  - `frontend/src/game/simulator/__golden__/parityCases.json`（含 `trait.xuyi` 战报消息断言的冻结对拍基线）
+- **现象与量化影响**：
+  - PVE 战斗日志中技能与怪物均使用 `{{ability:...}}`、`{{enemy:...}}` 富文本胶囊标记（支持悬停查看详情卡并在 `en-US` 下自动译为英文名），唯独 `trait.xuyi` 与 `trait.qingtianzhinu` 爆发附伤仍输出纯文本中文 `"触发 蓄意"` / `"触发 擎天之怒"`，导致日志内缺失特质悬浮卡且英文界面穿透中文特质名。
+- **需二次确认原因**：
+  - 修改双端战报输出模板会改变 `parityCases.json` 中携带 `trait.xuyi` 用例的黄金事件快照字符串，按冻结夹具纪律需经你确认后统一重录。
+- **唯一推荐方案**：
+  - 经确认后在 C# `CombatActionRules.cs` 与 TS `combatActionRules.ts` 将 `trait.*` 触发伤害统一格式化为 `触发 {{trait:${abilityId}|${displayName}}}`（接入 `check-log-markup.mjs` 守护），并从权威引擎同步重录 `frontend/src/game/simulator/__golden__/parityCases.json` 中的战报事件文本。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 39. `[GA-PEND-039]` 隐藏地图节点（如五图【焚雷麟墟】）前后端均按不含「根基（`Genji`）」的原始神识等级判定，与内视面板有效神识及破境/斗法六维口径冲突（世界感知门槛口径裁定）
+
+- **首次检出轮次**：2026-12-09 第 28 轮
+- **类别**：大世界隐藏节点准入规则 / 六维「根基」加成一致性裁定
+- **精确位置**：
+  - 后端 4 处判定：`src/Server/EcsPlayerRuntimeAdapter.cs`（`queue.set_anchor`、命石传送、`world.travel`）与 `src/Ecs/Systems/ActionAdmissionSystem.cs:293-299`（队列自动赶路准入）
+  - 协议与前端 4 处判定：`src/Server/Clean/ProtocolSnapshotMapper.cs:426, 434`、`frontend/src/components/WorldMapPanel.tsx:558, 591-598`、`frontend/src/components/QueueLocationPicker.tsx:219`、`frontend/src/components/ItemCodexModal.tsx:91`、`frontend/src/game/itemSources.tsx:555`
+  - 有效六维对照：`src/Domain/Combat/PlayerAttributeResolver.cs:407`、`src/Domain/Player/PlayerAggregate.cs:1461`、`src/Domain/Player/PlayerDuel.cs:488`、`frontend/src/components/InsightPage.tsx:206-220`、`config/game-data/maps/cangwu_ruins.json:189-203`
+- **现象与量化影响**：
+  - 按《总纲》§3.2.4，每点「根基」提升 `+1%` 全六维（`effective = base + ⌈base × genji%⌉`）。战斗属性解析、筑基破境全六维 `>= 99` 门槛与斗法匹配六维均调用 `.WithGenjiBonus(genjiPoints)`，前端内视面板也将神识主数值展示为含根基的有效等级。
+  - 但隐藏节点神识门槛（`WorldTravelRules.CanPerceiveNode`）在前后端均直接读取未叠加根基的原始神识等级。以五图【苍梧玄墟】（`Lv.34~42`）隐藏节点【焚雷麟墟】（`requirements.consciousness: 120`，需 `> 120` 即 `121`）为例：由于单维原始上限为 `3 * Lv`，玩家在 `Lv.34~40` 期间即使凝练满根基、内视面板显示神识已达 `130+`，在大地图上依然无法感知或进入【焚雷麟墟】，必须升至 `Lv.41`（原始神识 `121`）才能解锁。
+- **需二次确认原因**：
+  - 五图隐藏妖王【雷炎麒麟】节点究竟应按「内视面板所见即所得的含根基有效神识 `> 120`」在筑基中前期借根基提前解锁，还是刻意卡死在 `Lv.41`（筑基八层）原始神识 `121` 才放行，属于核心地图节奏与玩法数值设计裁定。
+- **可选方案与推荐项**：
+  - **方案 A（推荐 · 统一为含根基的有效神识，所见即所得）**：后端 4 处与 `ProtocolSnapshotMapper` 统一改为 `Levels(gameData.RealmProgression).WithGenjiBonus(genjiPoints).Consciousness`，前端 4 处统一按 `consciousnessLevel + resolveGenjiBonusPoints(Math.floor(consciousnessLevel), genjiPoints)` 计算有效神识，并在《总纲》§8.3.1 注明为含根基有效神识。
+  - **方案 B（维持原始神识硬门槛并显式说明）**：保持现有裸神识判定不变，在《总纲》§8.3.1、后端 `CONSCIOUSNESS_TOO_LOW` 提示与前端大地图/图鉴条件文案中明确标注「需基础神识（不含根基）> 120」。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 40. `[GA-PEND-040]` `frontend/src/assets/scenes/` 下存放 4 张零代码引用的 AI 横幅与纯背景图（`daohua-banner-ai-1/2.webp`、`daohua-pure-bg-1/2.webp`），需确认迁往 `art/` 母模库归档还是保留供后续页面接入（美术资产目录归属裁定）
+
+- **首次检出轮次**：2026-12-09 第 29 轮
+- **类别**：前端美术资产治理 / `AGENTS.md` §2 生产与母模目录边界裁定
+- **精确位置**：
+  - `frontend/src/assets/scenes/daohua-banner-ai-1.webp`
+  - `frontend/src/assets/scenes/daohua-banner-ai-2.webp`
+  - `frontend/src/assets/scenes/daohua-pure-bg-1.webp`
+  - `frontend/src/assets/scenes/daohua-pure-bg-2.webp`
+  - 规范对照：`AGENTS.md` §2（`art/` 归档 AI 原图与候选稿件，`frontend/src/assets/` 仅接收当前生产运行时实际消费的资源）与 `scripts/gen-asset-manifest.mjs:134`
+- **现象与量化影响**：
+  - 全仓检索 `assets/scenes`、`daohua-banner`、`daohua-pure-bg` 均为 **0 引用**（既无 TS/TSX `import` / `import.meta.glob`，也无 CSS `url(...)` 引用）。因 Vite 仅打包被引用的模块资源，当前这 4 张图片虽不会进入 `frontend/dist` 生产构建产物，但滞留在 `frontend/src/assets/scenes/` 中与 `AGENTS.md` §2「所有 AI 原图、候选分层稿归档于 `art/`，生产前端目录只放实际生效运行时资源」的目录治理约定存在偏差。
+- **需二次确认原因**：
+  - 这 4 张场景横幅/底图可能是你近期为登录页、官网落地页、TapTap 宣发横幅或大地图背景预留的待接入美术素材，擅自移动或删除可能打断你的在途美术管线，故严格保持原位不动并交由你拍板。
+- **可选方案与推荐项**：
+  - **方案 A（推荐 · 若暂不接入运行时 UI，归档至 `art/scenes/`）**：将 `frontend/src/assets/scenes/*.webp` 迁移归档至 `art/scenes/`（受 `.dockerignore` 隔离），待后续具体 UI 组件正式接入时再按目标尺寸导出至 `frontend/src/assets/scenes/`。
+  - **方案 B（若近期即将接入登录页/横幅 UI，保留现状）**：保留在 `frontend/src/assets/scenes/` 原位不动，并在本台账标记排除归档。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 41. `[GA-PEND-041]` 全服排行榜实现与《总纲》第 26 篇存在 3 处规则与展示分叉：境界榜同级按当前剩余 `Experience` 而非累计 `LifetimeExperience` 裁决、斗法榜平手漏 `RealmLevel`、个人榜漏填 `ZongmenPrefix`（排行榜并列裁决与宗门冠名裁定）
+
+- **首次检出轮次**：2026-12-09 第 29 轮
+- **类别**：全服排行榜排名规则 / UI 宗门冠名与《总纲》第 26 篇一致性裁定
+- **精确位置**：
+  - `src/Server/Clean/Leaderboards/LeaderboardRuntime.cs:627-668, 721-748`
+  - `src/Server/Clean/Leaderboards/LeaderboardAssembler.cs:15-31, 177-210, 239-257, 294-312, 336-352, 405-448, 454-461`
+  - `src/Protocol/Contracts.cs:1581-1602`、`frontend/src/components/LeaderboardPage.tsx:354-356, 400-411`
+  - 设计真源与单测对照：`docs/design/总纲/26-全服排行榜与整点快照投影.md:19, 24, 113, 127`、`tests/Server.Tests/LeaderboardTests.cs:70, 85-92`
+- **现象与量化影响**：
+  1. **境界榜同级平手惩罚「叩天门」修士**：《总纲》§26.2 规定境界榜并列裁决为 `lifetimeExperience 降序 → player_seq 升序`（`game.player_projection` 亦已维护 `lifetime_experience` 列），但 `LoadBasePlayersAsync` 与 `CompareRealm` 实际按当前层剩余 `Experience` 降序排序，导致同处大境界圆满（如 `Lv.18` / `Lv.30`）消耗修为执行「叩天门」的修士名次反而瞬间跌至同级末尾。
+  2. **斗法榜平手裁决漏掉 `RealmLevel`**：《总纲》§26.2 规定斗法榜并列裁决为 `duelLosses 升序 → realmLevel 降序 → player_seq 升序`，`LeaderboardAssembler.cs:416-423` 在比较 `DuelLosses` 后直接跳到 `PlayerSeq`。
+  3. **11 张个人榜漏填与漏渲染 `ZongmenPrefix`**：《总纲》§26.7/§26.8 与 `LeaderboardEntryDto` 均已定义个人榜 `ZongmenPrefix` 字段，且 `RebuildAsync` 已加载全量宗门及成员，但 `LeaderboardAssembler` 构造全部 11 张个人榜条目时恒传 `null`，前端 `LeaderboardPage.tsx` 个人行也未渲染宗门单字冠名。
+- **需二次确认原因**：
+  - 调整境界榜与斗法榜并列排序规则会直接改变线上玩家榜单名次及既有 `LeaderboardTests.cs:85-92` 语义断言，并在全部个人榜行新增可见宗门前缀徽章，需你拍板是否对齐《总纲》第 26 篇。
+- **唯一推荐方案**：
+  - 三处统一对齐《总纲》第 26 篇设计真源：境界榜同级改按 `Math.Max(LifetimeExperience, Experience)` 降序裁决（消除叩天门名次倒挂），斗法榜平手补入 `RealmLevel` 降序裁决，并在 `LeaderboardAssembler` 与 `LeaderboardPage.tsx` 补齐 11 张个人榜 `ZongmenPrefix` 填充与 `.leaderboard-zongmen-prefix` 冠名展示，同步更新 `LeaderboardTests.cs` 预期断言。
+- **用户裁定批注**：`[待决定]`

@@ -471,6 +471,14 @@
         grantBuff(caster, 'buff.sui-gang', '碎罡', 20000);
         grantBuff(caster, 'buff.sha-li', '煞力', 20000);
         grantBuff(caster, 'buff.gang-feng', '罡锋', 20000);
+      } else if (skill.id === 'ability.shuangji-yin') {
+        var yinStacks = Math.max(1, Math.floor((caster.ad || 240) * 0.30));
+        grantBuff(caster, 'buff.shuangji-yin', '双极·阴×' + yinStacks, 60000, { stacks: yinStacks });
+        grantBuff(caster, 'buff.shuangji-yin-suppression', '双极·物攻压制', 60000);
+      } else if (skill.id === 'ability.shuangji-yang') {
+        var yangStacks = Math.max(1, Math.floor((caster.ap || 260) * 0.15));
+        grantBuff(caster, 'buff.shuangji-yang', '双极·阳×' + yangStacks, 60000, { stacks: yangStacks });
+        grantBuff(caster, 'buff.shuangji-yang-suppression', '双极·术攻压制', 60000);
       } else if (skill.buff) {
         targets.forEach(function (t) {
           grantBuff(t, skill.buff.buffId, skill.buff.name, (skill.buff.durationSeconds || 15) * 1000);
@@ -493,6 +501,10 @@
             ? '护盾'
             : skill.id === 'ability.sui-gang'
             ? '碎罡/煞力/罡锋 三重真意'
+            : skill.id === 'ability.shuangji-yin'
+              ? '双极·阴（转力为法）与物攻压制'
+              : skill.id === 'ability.shuangji-yang'
+                ? '双极·阳（化法作力）与术攻压制'
             : skill.id === 'ability.shangui-yao'
               ? '甘露（全队）'
               : skill.buff
