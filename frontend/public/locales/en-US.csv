@@ -2751,6 +2751,7 @@ common.net.kickedByOther,账号已在其他窗口或设备登录，当前连接�
 common.net.parsePacketFailed,协议包解析失败。,Failed to parse protocol packet.
 common.net.parseUnstable,传讯数据持续异常，已重置连接以恢复同步。,Transmission data unstable. Connection reset to restore sync.
 common.net.queueOffline,连接尚未建立，操作将在重连后可用。,Not connected yet. Actions will be available once reconnected.
+common.net.rateLimited,请求过于频繁，请稍后再试。,Too many requests. Please try again shortly.
 common.net.reconnectCircuitBroken,多次重连均未成功，已暂停自动重连，请检查网络后重试。,Multiple reconnection attempts failed. Auto-reconnect paused; check your network and retry.
 common.net.requestAwaitingReconnect,连接已断开，已提交的操作正在等待天道确认。,Connection lost. Submitted actions await Heavenly Dao confirmation.
 common.net.requestFailedStatus,请求失败 ({status}),Request failed ({status})
@@ -5374,6 +5375,7 @@ insight.bio.totalDefeatsTooltip,历练或斗法中仙躯重伤败退的累计次
 insight.bio.totalMonsters,斩妖总计,Monsters Slain
 insight.bio.totalMonstersTooltip,修仙历练途中诛灭妖邪魔物总尊数,Total fiends and monsters vanquished along your cultivation path.
 insight.breakthroughBtn,破境突破,Breakthrough
+insight.breakthroughCappedTooltip,金丹篇章未开启，境界暂止于半步金丹,Golden Core content is not yet available; progress is capped at Half-Step Golden Core.
 insight.breakthroughModal.confirmBtn,确认破境,Confirm Breakthrough
 insight.breakthroughModal.noChange,本次突破无基础属性提升。,No base stat increases from this breakthrough.
 insight.breakthroughModal.title,破境突破,Realm Breakthrough

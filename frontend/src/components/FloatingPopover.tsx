@@ -366,15 +366,20 @@ let floatingPortalRoot: HTMLElement | null = null
 
 function getOrCreateFloatingPortalRoot(): HTMLElement {
   if (typeof document === 'undefined') return null as unknown as HTMLElement
+  const targetHost =
+    document.fullscreenElement instanceof HTMLElement ? document.fullscreenElement : document.body
   if (!floatingPortalRoot || !floatingPortalRoot.isConnected) {
     let existing = document.getElementById('daohua-floating-root')
     if (!existing) {
       existing = document.createElement('div')
       existing.id = 'daohua-floating-root'
       existing.className = 'daohua-floating-portal-root'
-      document.body.appendChild(existing)
+      targetHost.appendChild(existing)
     }
     floatingPortalRoot = existing
+  }
+  if (floatingPortalRoot.parentElement !== targetHost) {
+    targetHost.appendChild(floatingPortalRoot)
   }
   return floatingPortalRoot
 }
@@ -1040,6 +1045,15 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
 
     const portalRoot = typeof document !== 'undefined' ? getOrCreateFloatingPortalRoot() : null
 
+    useEffect(() => {
+      if (!isOpen || typeof document === 'undefined') return undefined
+      const syncFullscreenHost = () => {
+        getOrCreateFloatingPortalRoot()
+      }
+      document.addEventListener('fullscreenchange', syncFullscreenHost)
+      return () => document.removeEventListener('fullscreenchange', syncFullscreenHost)
+    }, [isOpen])
+
     let floatingElement: ReactNode = null
 
     // 仅在浮层实际展开且挂载节点存在时，才进行内容求值、附属卡片构建与 Portal 挂载（彻底懒求值）
@@ -1198,6 +1212,7 @@ export function FloatingTooltip({
   width,
   disabled,
   displayContents,
+  triggerClassName,
 }: {
   title: ReactNode
   children: ReactNode
@@ -1207,6 +1222,7 @@ export function FloatingTooltip({
   width?: number | string
   disabled?: boolean
   displayContents?: boolean
+  triggerClassName?: string
 }): React.JSX.Element {
   if (!title || disabled) return <>{children}</>
 
@@ -1222,6 +1238,7 @@ export function FloatingTooltip({
       placement={placement}
       size={size}
       trigger="hover"
+      triggerClassName={triggerClassName}
       width={width}
     >
       {children}

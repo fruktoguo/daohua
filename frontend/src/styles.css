@@ -10726,13 +10726,23 @@ input[type="checkbox"] {
   color: var(--ink-grey);
 }
 
+.insight-breakthrough-tooltip-trigger,
+.insight-genji-tooltip-trigger,
 .insight-genji-btn-wrap {
-  display: inline-flex;
+  display: flex;
+  width: 100%;
+}
+
+.insight-breakthrough-tooltip-trigger.is-disabled,
+.insight-genji-tooltip-trigger.is-disabled,
+.insight-genji-btn-wrap {
+  cursor: not-allowed;
 }
 
 .insight-genji-btn:disabled {
   opacity: 0.48;
   cursor: not-allowed;
+  pointer-events: none;
 }
 
 .insight-genji-capped {
@@ -11052,6 +11062,7 @@ input[type="checkbox"] {
 /* 破境突破与底蕴面板专属样式 (Breakthrough & Foundation Panel)                  */
 /* ========================================================================= */
 .insight-breakthrough-btn {
+  width: 100%;
   margin-top: 5px;
   padding: 4px 12px;
   background: linear-gradient(135deg, rgba(201, 180, 109, 0.3) 0%, rgba(232, 214, 154, 0.4) 100%);
@@ -11076,6 +11087,24 @@ input[type="checkbox"] {
   opacity: 0.55;
   cursor: not-allowed;
   box-shadow: none;
+  pointer-events: none;
+}
+
+.transparent-file-btn-wrap {
+  position: relative;
+  display: inline-flex;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.transparent-file-btn-wrap--block {
+  display: block;
+  width: 100%;
+}
+
+.transparent-file-btn-wrap:focus-within {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
 }
 
 .insight-breakthrough-btn:hover:not(:disabled) {

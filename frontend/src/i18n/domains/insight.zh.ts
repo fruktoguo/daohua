@@ -9,6 +9,7 @@ export const insightZh = {
     nextExp: '突破所需',
     totalSpirit: '总修为',
     breakthroughBtn: '破境突破',
+    breakthroughCappedTooltip: '金丹篇章未开启，境界暂止于半步金丹',
     breakthroughModal: {
       title: '破境突破',
       confirmBtn: '确认破境',

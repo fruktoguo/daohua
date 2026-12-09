@@ -284,7 +284,7 @@ export const ForumPostEditorModal = memo(function ForumPostEditorModal({
 
         {board !== 'question' && (
           <div className="forum-editor-tools">
-            <span style={{ position: 'relative', display: 'inline-flex', overflow: 'hidden' }}>
+            <span className="transparent-file-btn-wrap">
               <button
                 aria-hidden="true"
                 className="inline-modify-btn"

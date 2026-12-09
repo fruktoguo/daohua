@@ -8,8 +8,9 @@ import {
   FloatingMenuItem,
   FloatingPopover,
 } from '../FloatingPopover'
-import { localeParens, resolveLocalizedEntityName } from '../../game/entityNames'
-import { hasTranslation, useT } from '../../i18n'
+import { isExternalLocaleActive, localeParens, resolveAssetName, resolveLocalizedEntityName } from '../../game/entityNames'
+import { humanizeEntityId } from '../../game/terminalIdleTelemetry'
+import { getT, hasTranslation, useT, type TFunction } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
 import { useSocialStore } from '../../game/socialStore'
 import {
@@ -50,6 +51,128 @@ const MAX_MEMBERS = 5
 const SIMULATED_CONSUMABLE_STOCK = 1_000_000
 const INT64_MIN = -(1n << 63n)
 const INT64_MAX = (1n << 63n) - 1n
+
+/**
+ * 校验并修复阵容成员上的指定队友存活复活目标（respawnPolicy === 2）：
+ * 当导入或移除成员导致目标不在当前推演阵容中（或自指）时，自动回退为立即复活（0）并置空悬空目标 ID。
+ */
+export function normalizeRosterRespawnTargets(
+  roster: readonly SimulatorProfileDto[],
+): SimulatorProfileDto[] {
+  return roster.map((member, idx) => {
+    const rawTarget = typeof member.respawnTargetPlayerId === 'string'
+      ? member.respawnTargetPlayerId.trim()
+      : ''
+    const targetLower = rawTarget.toLowerCase()
+    const hasValidTarget =
+      targetLower.length > 0 &&
+      roster.some(
+        (other, otherIdx) =>
+          otherIdx !== idx &&
+          typeof other.sourcePlayerId === 'string' &&
+          other.sourcePlayerId.trim().toLowerCase() === targetLower,
+      )
+    if (member.respawnPolicy === 2 && !hasValidTarget) {
+      return { ...member, respawnPolicy: 0, respawnTargetPlayerId: null }
+    }
+    if (member.respawnTargetPlayerId !== null && !hasValidTarget) {
+      return { ...member, respawnTargetPlayerId: null }
+    }
+    return member
+  })
+}
+
+const SIMULATOR_ENTITY_ID_IN_ERROR_RE =
+  /\b(?:ability-buff:[a-z0-9._:-]+|(?:item\.tome|item\.fragment|item|equipment\.tool|equipment|ability|buff|trait|building|dungeon|encounter|enemy|monster|node|map)\.[a-z0-9._-]+)\b/gi
+
+function localizeEmbeddedEntityIds(text: string, t: TFunction): string {
+  return text.replace(SIMULATOR_ENTITY_ID_IN_ERROR_RE, id => {
+    if (id.startsWith('node.') || id.startsWith('map.')) {
+      return resolveLocalizedEntityName(t, 'location', id, humanizeEntityId(id, id))
+    }
+    if (id.startsWith('dungeon.')) {
+      return resolveLocalizedEntityName(t, 'dungeon', id, humanizeEntityId(id, id))
+    }
+    if (id.startsWith('encounter.')) {
+      return resolveLocalizedEntityName(t, 'encounter', id, humanizeEntityId(id, id))
+    }
+    if (id.startsWith('enemy.') || id.startsWith('monster.')) {
+      return resolveLocalizedEntityName(t, 'enemy', id, humanizeEntityId(id, id))
+    }
+    if (id.startsWith('trait.')) {
+      return resolveLocalizedEntityName(t, 'trait', id, humanizeEntityId(id, id))
+    }
+    if (id.startsWith('buff.') || id.startsWith('ability-buff:')) {
+      return resolveLocalizedEntityName(t, 'buff', id, humanizeEntityId(id, id))
+    }
+    if (id.startsWith('building.')) {
+      return resolveLocalizedEntityName(t, 'building', id, humanizeEntityId(id, id))
+    }
+    if (id.startsWith('ability.')) {
+      return resolveLocalizedEntityName(t, 'ability', id, humanizeEntityId(id, id))
+    }
+    return resolveAssetName(t, id, humanizeEntityId(id, id))
+  })
+}
+
+const SIMULATOR_WORKER_EXACT_EN: Readonly<Record<string, string>> = {
+  '预演档案源玩家标识无效。': 'Invalid source player ID in simulator profile.',
+  '预演档案复活策略无效。': 'Invalid respawn policy in simulator profile.',
+  '预演档案复活目标无效。': 'Invalid respawn target in simulator profile.',
+  '指定队友存活复活策略必须指定复活目标。': 'Target-ally respawn policy requires selecting a teammate.',
+  '复活目标不在当前推演阵容中。': 'Selected respawn target is not in the current simulator roster.',
+  '复活目标必须是阵容中的另一名成员。': 'Respawn target must be another member in the roster.',
+  '触发条件对象无效。': 'Invalid trigger condition target.',
+  '状态层数条件必须指定具体状态。': 'Buff-stack trigger condition requires selecting a buff.',
+  '环境快照节点列表缺失。': 'Environment snapshot node list is missing.',
+  '环境快照捕获时间无效。': 'Environment snapshot timestamp is invalid.',
+  '环境快照节点标识为空或重复。': 'Duplicate or empty node ID in environment snapshot.',
+}
+
+/**
+ * 将模拟器 Worker 抛出的 SimulatorValidationError 等中文校验异常与裸实体 ID 转换为当前激活语言可读文案。
+ */
+export function formatSimulatorWorkerError(err: unknown, t: TFunction = getT()): string {
+  const raw = (err instanceof Error ? err.message : String(err))
+    .replace(/^SimulatorValidationError:\s*/, '')
+    .trim()
+  if (!isExternalLocaleActive()) return raw
+  const exact = SIMULATOR_WORKER_EXACT_EN[raw]
+  if (exact) return exact
+  const buffMatch = raw.match(/^触发条件引用了不存在的状态：(.+?)。?$/)
+  if (buffMatch) {
+    return `Trigger condition references an unknown buff: ${localizeEmbeddedEntityIds(buffMatch[1], t)}.`
+  }
+  const envNodeMissing = raw.match(/^环境快照节点不存在：(.+?)。?$/)
+  if (envNodeMissing) {
+    return `Environment node not found: ${localizeEmbeddedEntityIds(envNodeMissing[1], t)}.`
+  }
+  const envNodeInvalid = raw.match(/^环境快照节点\s+(\S+)\s+(.+?)。?$/)
+  if (envNodeInvalid) {
+    return `${t('combat.simulator.error.environment')} (${localizeEmbeddedEntityIds(envNodeInvalid[1], t)})`
+  }
+  const mutualTrait = raw.match(/^预演档案第\s*(\d+)\s*名成员特质「(.+?)」与「(.+?)」互斥，无法同时装配。?$/)
+  if (mutualTrait) {
+    return `Member #${mutualTrait[1]}: mutually exclusive traits cannot be equipped together (${localizeEmbeddedEntityIds(mutualTrait[2], t)} / ${localizeEmbeddedEntityIds(mutualTrait[3], t)}).`
+  }
+  const memberEquipMissing = raw.match(/^预演档案第\s*(\d+)\s*名成员装备了不存在的装备：(.+?)。?$/)
+  if (memberEquipMissing) {
+    return `Member #${memberEquipMissing[1]} equipped an unknown item: ${localizeEmbeddedEntityIds(memberEquipMissing[2], t)}.`
+  }
+  const memberGeneric = raw.match(/^预演档案第\s*(\d+)\s*名成员(.+?)。?$/)
+  if (memberGeneric) {
+    const detail = localizeEmbeddedEntityIds(memberGeneric[2], t)
+    if (/[\u4e00-\u9fff]/.test(detail)) {
+      return `Member #${memberGeneric[1]}: ${t('combat.simulator.error.members')}`
+    }
+    return `Member #${memberGeneric[1]}: ${detail}.`
+  }
+  const localized = localizeEmbeddedEntityIds(raw, t)
+  if (/[\u4e00-\u9fff]/.test(localized)) {
+    return t('combat.simulator.error.members')
+  }
+  return localized
+}
 
 /** 模拟推演前补足已启用消耗品槽位及主动术法槽符箓所需虚拟库存，不污染面板状态且不在 UI 展示库存。 */
 function withSimulatedConsumableStock(members: readonly SimulatorProfileDto[]): SimulatorProfileDto[] {
@@ -357,38 +480,42 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     alive(gen) && importRef.current[key]?.seq === seq, [alive])
 
   const importSelf = useCallback(async () => {
+    const preSnap = useSimulatorStore.getState()
+    const preIdx = Math.min(preSnap.selectedMemberIndex, Math.max(0, preSnap.members.length - 1))
+    const preActive = preSnap.members[preIdx]
+    const lockedCustomSlot = preActive && !preActive.sourcePlayerId ? preActive : null
+    const lockedCustomIdx = lockedCustomSlot ? preIdx : -1
     const { gen, seq, signal } = nextImport('self')
     const profile = await fetchSimulatorProfile(playerId, undefined, signal)
     if (!importOk('self', gen, seq)) return
+    let rejectedFull = false
     setMembers(prev => {
-      const activeIdx = Math.min(useSimulatorStore.getState().selectedMemberIndex, Math.max(0, prev.length - 1))
-      const active = prev[activeIdx]
-      // 当前激活页签为自定义角色时，将本人快照作为模板覆盖填入该自定义槽位（保持 sourcePlayerId=null，避免与本人槽冲突）
-      if (active && !active.sourcePlayerId) {
-        const hasValidRespawnTarget = profile.respawnPolicy === 2
-          && typeof profile.respawnTargetPlayerId === 'string'
-          && prev.some((m, idx) => idx !== activeIdx && m.sourcePlayerId === profile.respawnTargetPlayerId)
+      // 发起导入前已锁定的自定义角色槽位：避免 await 期间切换页签导致快照覆盖错位
+      const customIdx = lockedCustomSlot
+        ? (prev[lockedCustomIdx] === lockedCustomSlot ? lockedCustomIdx : prev.indexOf(lockedCustomSlot))
+        : -1
+      if (customIdx >= 0 && !prev[customIdx].sourcePlayerId) {
         const clonedForCustom: SimulatorProfileDto = {
           ...profile,
           sourcePlayerId: null,
-          displayName: active.displayName || profile.displayName,
-          respawnPolicy: profile.respawnPolicy === 2 && !hasValidRespawnTarget ? 0 : profile.respawnPolicy,
-          respawnTargetPlayerId: hasValidRespawnTarget ? profile.respawnTargetPlayerId : null,
+          displayName: prev[customIdx].displayName || profile.displayName,
         }
-        return prev.map((m, idx) => (idx === activeIdx ? clonedForCustom : m))
+        return normalizeRosterRespawnTargets(prev.map((m, idx) => (idx === customIdx ? clonedForCustom : m)))
       }
       const existingIdx = prev.findIndex(m => m.sourcePlayerId === profile.sourcePlayerId)
       if (existingIdx < 0 && prev.length >= MAX_MEMBERS) {
+        rejectedFull = true
         setError(t('combat.simulator.error.memberFull'))
         return prev
       }
       if (existingIdx >= 0) {
         setSelectedMemberIndex(existingIdx)
-        return prev.map((m, idx) => (idx === existingIdx ? profile : m))
+        return normalizeRosterRespawnTargets(prev.map((m, idx) => (idx === existingIdx ? profile : m)))
       }
       setSelectedMemberIndex(0)
-      return [profile, ...prev]
+      return normalizeRosterRespawnTargets([profile, ...prev])
     })
+    if (rejectedFull) return
     setError(null)
     setLoadError(null)
     setConfigDirty(v => v + 1)
@@ -398,14 +525,21 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     const { gen, seq, signal } = nextImport(`ally:${targetPlayerId}`)
     const profile = await fetchSimulatorProfile(playerId, targetPlayerId, signal)
     if (!importOk(`ally:${targetPlayerId}`, gen, seq)) return
+    let rejectedFull = false
     setMembers(prev => {
       const exists = prev.some(m => m.sourcePlayerId === profile.sourcePlayerId)
       if (!exists && prev.length >= MAX_MEMBERS) {
+        rejectedFull = true
         setError(t('combat.simulator.error.memberFull'))
         return prev
       }
-      return exists ? prev.map(m => m.sourcePlayerId === profile.sourcePlayerId ? profile : m) : [...prev, profile]
+      const next = exists
+        ? prev.map(m => (m.sourcePlayerId === profile.sourcePlayerId ? profile : m))
+        : [...prev, profile]
+      return normalizeRosterRespawnTargets(next)
     })
+    if (rejectedFull) return
+    setError(null)
     setLoadError(null)
     setConfigDirty(v => v + 1)
   }, [playerId, nextImport, importOk, t])
@@ -545,7 +679,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       })
       setConfigDirty(v => v + 1)
     } catch (err) {
-      if (alive(gen) && !isAbortError(err)) setError(err instanceof Error ? err.message : String(err))
+      if (alive(gen) && !isAbortError(err)) setError(formatSimulatorWorkerError(err, t))
     }
   }, [bridge, alive, setConfigDirty, setMembers, setSelectedMemberIndex, t])
 
@@ -671,7 +805,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       setLoadError(null)
       setError(null)
     } catch (err) {
-      if (alive(gen) && !isAbortError(err)) setError(err instanceof Error ? err.message : String(err))
+      if (alive(gen) && !isAbortError(err)) setError(formatSimulatorWorkerError(err, t))
     }
   }, [alive, bridge, dungeonEntryMap, setConfigDirty, setDifficulties, setDungeonDifficulties, setDungeonRepeatCount, setDurationSeconds, setEnvironment, setMembers, setSeed, setSelectedDungeonIds, setSelectedMemberIndex, setSelectedNodeIds, setSimMode, t])
 
@@ -841,9 +975,8 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       if (finalResults.length > 0) setActiveTab('results')
     } catch (err) {
       if (!owns()) return
-      const message = err instanceof Error ? err.message : String(err)
       if (!isAbortError(err)) {
-        setError(message)
+        setError(formatSimulatorWorkerError(err, t))
         const partial = slots.filter((x): x is SimulatorRunResultDto => x !== undefined)
         if (partial.length > 0) {
           setResults(partial)
@@ -931,14 +1064,14 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         .catch(err => {
           if (previewGenRef.current === ticket) {
             if (!isAbortError(err)) {
-              setError(err instanceof Error ? err.message : String(err))
+              setError(formatSimulatorWorkerError(err, t))
             }
             setResolvingPreview(false)
           }
         })
     }, 250)
     return () => { clearTimeout(timer); previewGenRef.current += 1; setResolvingPreview(false) }
-  }, [open, running, environment, members, previewNodeId, configDirty, bridge, setPreview])
+  }, [open, running, environment, members, previewNodeId, configDirty, bridge, setPreview, t])
 
   const randomSeed = useCallback(() => {
     const buf = new BigInt64Array(1)
@@ -1006,7 +1139,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
 
   const removeMember = useCallback((idx: number) => {
     setMembers(prev => {
-      const next = prev.filter((_, i) => i !== idx)
+      const next = normalizeRosterRespawnTargets(prev.filter((_, i) => i !== idx))
       setSelectedMemberIndex(curr => Math.min(curr > idx ? curr - 1 : curr, Math.max(0, next.length - 1)))
       return next
     })
@@ -1185,7 +1318,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                     <button type="button" className="sim-btn sim-btn--secondary" disabled={running || members.length === 0} onClick={exportConfig}>
                       {t('combat.simulator.exportJson')}
                     </button>
-                    <span style={{ position: 'relative', display: 'inline-flex', overflow: 'hidden' }}>
+                    <span className="transparent-file-btn-wrap">
                       <button
                         aria-hidden="true"
                         type="button"
@@ -1277,7 +1410,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                               exportConfig()
                             }}
                           />
-                          <div style={{ position: 'relative', overflow: 'hidden' }}>
+                          <div className="transparent-file-btn-wrap transparent-file-btn-wrap--block">
                             <button
                               aria-hidden="true"
                               className="daohua-floating-menu-item daohua-floating-menu-item--gold"

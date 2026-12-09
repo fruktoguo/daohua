@@ -3,6 +3,7 @@ import {
   calculateRealmInfo,
   calculateRealmProgress,
   calculateTechniqueProgress,
+  HALF_STEP_JINDAN_REALM_LEVEL,
   serverExpToNextCap,
   TECHNIQUE_IDS,
   TECHNIQUE_SPEED_RATIO_PER_LEVEL,
@@ -36,10 +37,10 @@ import {
   formatEnglishQueueEstimate,
   formatEnglishRealmDisplay,
   formatPlainLogSegments,
-  humanizeEntityId,
   pseudoNoise01,
   renderAsciiBar,
   renderBrailleSparkline,
+  resolveEnglishTerminalEntityName,
   type TerminalHealthTone,
   type TerminalJobStatus,
 } from '../game/terminalIdleTelemetry'
@@ -91,10 +92,10 @@ function formatEntryDisplayName(
 ): string {
   if (lang === 'en') {
     let base = entry.executionKind === 'travel' && entry.travelDestinationNodeId
-      ? `Travel -> ${humanizeEntityId(entry.travelDestinationNodeId, entry.actionId)}`
-      : humanizeEntityId(entry.actionId, entry.actionId)
+      ? `Travel -> ${resolveEnglishTerminalEntityName(entry.travelDestinationNodeId, 'location', entry.actionId)}`
+      : resolveEnglishTerminalEntityName(entry.actionId, 'action', entry.actionId)
     if (entry.targetItemId) {
-      const targetEn = humanizeEntityId(entry.targetItemId, entry.targetItemId)
+      const targetEn = resolveEnglishTerminalEntityName(entry.targetItemId, 'asset', entry.targetItemId)
       const currentLevel = resolveQueueEntryEnhancementLevel(entry)
       const curPart = currentLevel > 0 ? ` +${currentLevel}` : ''
       const tgtPart = entry.targetLevel != null && entry.targetLevel > 0
@@ -182,18 +183,28 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
   const marketStats = useGameStoreWhenVisible(hidden, state => state.marketStats)
 
   // 同步游标按需从快照直读，避免每次高频增量包推流唤醒整屏终端重绘
-  const storeSnapshot = useGameStore.getState()
-  const version = storeSnapshot.version
-  const serverTimeUnixSeconds = storeSnapshot.serverTimeUnixSeconds
-  const lastSyncPerformanceTime = storeSnapshot.lastSyncPerformanceTime
-  const lastQueueSyncPerformanceTime =
-    storeSnapshot.lastQueueSyncPerformanceTime || storeSnapshot.lastSyncPerformanceTime
-
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('queue')
   const [logFilter, setLogFilter] = useState<LogFilter>('all')
   const [tick, setTick] = useState(1)
-  const [nowMs, setNowMs] = useState(() => Date.now())
-  const [perfNow, setPerfNow] = useState(() => (typeof performance !== 'undefined' ? performance.now() : 0))
+  const [clockSample, setClockSample] = useState(() => {
+    const snap = useGameStore.getState()
+    return {
+      nowMs: Date.now(),
+      perfNow: typeof performance !== 'undefined' ? performance.now() : 0,
+      version: snap.version,
+      serverTimeUnixSeconds: snap.serverTimeUnixSeconds,
+      lastSyncPerformanceTime: snap.lastSyncPerformanceTime,
+      lastQueueSyncPerformanceTime: snap.lastQueueSyncPerformanceTime || snap.lastSyncPerformanceTime,
+    }
+  })
+  const {
+    nowMs,
+    perfNow,
+    version,
+    serverTimeUnixSeconds,
+    lastSyncPerformanceTime,
+    lastQueueSyncPerformanceTime,
+  } = clockSample
   const [rxSamples, setRxSamples] = useState<readonly number[]>(() =>
     Array.from({ length: SPARK_HISTORY_LEN }, (_, idx) => 0.25 + pseudoNoise01(idx * 1.7) * 0.45),
   )
@@ -218,7 +229,7 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
   const headEntry = queue.entries[0]
   const expedition = headEntry?.expedition ?? null
 
-  const currentPerfNow = typeof performance !== 'undefined' ? Math.max(perfNow, performance.now()) : perfNow
+  const currentPerfNow = perfNow
 
   const elapsedQueueSec = useMemo(() => {
     if (lastQueueSyncPerformanceTime <= 0 || currentPerfNow <= 0) return 0
@@ -347,7 +358,7 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
       if (!slot.itemId) return
       const itemDef = findItemInCatalog(items, slot.itemId)
       const itemName = isEn
-        ? humanizeEntityId(slot.itemId, slot.itemId)
+        ? resolveEnglishTerminalEntityName(slot.itemId, 'asset', slot.itemId)
         : resolveAssetName(t, slot.itemId, itemDef?.name)
       const stock = inventory.find(inv => inv.itemId === slot.itemId && !inv.variant)?.amount ?? 0
       rows.push({
@@ -463,16 +474,28 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
   // 节拍器：驱动动态波形与时间预估刷新（页面切后台时自动停表，恢复可见时立即重采样）
   const telemetryRef = useRef(telemetry)
   telemetryRef.current = telemetry
+  const sampleSyncClock = useCallback(() => {
+    const snap = useGameStore.getState()
+    setClockSample({
+      nowMs: Date.now(),
+      perfNow: typeof performance !== 'undefined' ? performance.now() : 0,
+      version: snap.version,
+      serverTimeUnixSeconds: snap.serverTimeUnixSeconds,
+      lastSyncPerformanceTime: snap.lastSyncPerformanceTime,
+      lastQueueSyncPerformanceTime: snap.lastQueueSyncPerformanceTime || snap.lastSyncPerformanceTime,
+    })
+  }, [])
+  useEffect(() => {
+    if (!hidden) sampleSyncClock()
+  }, [hidden, queue, sampleSyncClock])
   useEffect(() => {
     if (hidden) return undefined
-    setNowMs(Date.now())
-    setPerfNow(typeof performance !== 'undefined' ? performance.now() : 0)
+    sampleSyncClock()
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         return
       }
-      setNowMs(Date.now())
-      setPerfNow(typeof performance !== 'undefined' ? performance.now() : 0)
+      sampleSyncClock()
       setTick(prev => {
         const next = prev + 1
         const snap = telemetryRef.current
@@ -488,7 +511,7 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
       })
     }, 500)
     return () => window.clearInterval(timer)
-  }, [hidden])
+  }, [hidden, sampleSyncClock])
 
   const cliCommandTemplates = useMemo(
     () => [
@@ -559,13 +582,29 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
     setTypedCommand('')
   }, [lang])
 
-  // 键盘快捷命令交互
+  // 键盘快捷命令交互（用 ref 解耦 500ms 节拍重绑、后台隐藏时停绑，并放行焦点所在的交互控件原生按键）
+  const cliTemplatesRef = useRef(cliCommandTemplates)
+  cliTemplatesRef.current = cliCommandTemplates
+  const typedCommandRef = useRef(typedCommand)
+  typedCommandRef.current = typedCommand
   useEffect(() => {
+    if (hidden) return undefined
+    const INTERACTIVE_SELECTOR =
+      'button, a, input, select, textarea, [role="button"], [role="tab"], [contenteditable="true"]'
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return
       if (event.ctrlKey || event.altKey || event.metaKey) return
       if (event.key === 'Escape' || event.key.startsWith('F')) return
+      const targetEl = event.target instanceof Element ? event.target : null
+      const activeEl = typeof document !== 'undefined' && document.activeElement instanceof Element
+        ? document.activeElement
+        : null
+      if (targetEl?.closest(INTERACTIVE_SELECTOR) || activeEl?.closest(INTERACTIVE_SELECTOR)) {
+        return
+      }
 
-      const tpl = cliCommandTemplates[cmdPoolIndexRef.current % cliCommandTemplates.length]!
+      const templates = cliTemplatesRef.current
+      const tpl = templates[cmdPoolIndexRef.current % templates.length]!
 
       if (event.key === 'Backspace') {
         event.preventDefault()
@@ -575,7 +614,7 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
 
       if (event.key === 'Enter') {
         event.preventDefault()
-        const executed = typedCommand.trim() || tpl.cmd
+        const executed = typedCommandRef.current.trim() || tpl.cmd
         const now = Date.now()
         const nextEntries: CliEntry[] = [
           {
@@ -608,7 +647,7 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [cliCommandTemplates, typedCommand])
+  }, [hidden])
 
   const mergedLogs = useMemo(() => {
     const filteredGame = logFilter === 'all'
@@ -699,7 +738,7 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
   const isCombatEntry = headEntry?.type === 'combat' || Boolean(expedition)
   const locationName = isEn
     ? (world?.nodeId
-        ? humanizeEntityId(world.nodeId, 'Transit')
+        ? resolveEnglishTerminalEntityName(world.nodeId, 'location', 'Transit')
         : world?.edgeId
           ? 'In Transit'
           : 'Unknown')
@@ -771,8 +810,9 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
             [{isEn ? 'IDLE-TERM' : t('app.idleTerminal.badge')}]
           </span>
           <span className="term-tone-bright">{cultivatorDisplay} @ {locationName}</span>
-          <nav
+          <div
             className="term-idle-tmux-tabs"
+            role="tablist"
             aria-label={isEn ? 'Inspector tabs' : t('app.idleTerminal.panesAria')}
           >
             {(
@@ -786,13 +826,15 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={inspectorTab === tab.id}
                 className={`term-idle-tmux-btn${inspectorTab === tab.id ? ' is-active' : ''}`}
                 onClick={() => setInspectorTab(tab.id)}
               >
                 [{tab.label}{inspectorTab === tab.id ? '*' : ''}]
               </button>
             ))}
-          </nav>
+          </div>
         </div>
 
         <div className="term-idle-topbar-center">
@@ -848,7 +890,7 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
         <section className="term-idle-pane term-idle-pane--role" aria-label={pane01Title}>
           <div className="term-idle-pane-header">
             <span>{pane01Title}</span>
-            {isPendingBreakthrough ? (
+            {isPendingBreakthrough && realmProgress.level < HALF_STEP_JINDAN_REALM_LEVEL ? (
               <span className="term-badge term-badge--warn">
                 {isEn ? '[BREAKTHROUGH]' : t('app.idleTerminal.breakthroughReady')}
               </span>
@@ -1069,7 +1111,7 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
                         ? 'term-tone-gold'
                         : 'term-tone-info'
                     const foeName = isEn
-                      ? humanizeEntityId(foe.enemyId, foe.enemyId)
+                      ? resolveEnglishTerminalEntityName(foe.enemyId, 'enemy', foe.enemyId)
                       : isExternalLocaleActive()
                         ? resolveLocalizedEntityName(t, 'enemy', foe.enemyId, foe.name)
                         : foe.name
@@ -1130,6 +1172,7 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
                 <button
                   key={f.id}
                   type="button"
+                  aria-pressed={logFilter === f.id}
                   className={`term-filter-btn${logFilter === f.id ? ' is-active' : ''}`}
                   onClick={() => setLogFilter(f.id)}
                 >
@@ -1288,10 +1331,13 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
                   <tbody>
                     {briefStats.topYields.slice(0, 8).map((y, idx) => {
                       const itemName = isEn
-                        ? humanizeEntityId(y.itemId, y.itemId)
-                        : (findItemInCatalog(items, y.itemId)?.name
-                          ?? findEquipmentInCatalog(equipment, y.itemId)?.name
-                          ?? resolveAssetName(t, y.itemId))
+                        ? resolveEnglishTerminalEntityName(y.itemId, 'asset', y.itemId)
+                        : resolveAssetName(
+                            t,
+                            y.itemId,
+                            findItemInCatalog(items, y.itemId)?.name,
+                            findEquipmentInCatalog(equipment, y.itemId)?.name,
+                          )
                       return (
                         <tr key={y.itemId} className={idx === 0 ? 'is-highlight' : undefined}>
                           <td>{itemName}</td>

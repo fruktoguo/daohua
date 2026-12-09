@@ -519,3 +519,66 @@ test('GA-FIX-20261209-15: TS 普通讨伐有限轮次归零时按 loopEnabled �
   assert.equal(looped.action.expedition.phase, CombatExpeditionPhase.Search)
   assert.equal(looped.action.expedition.waveNumber, 1)
 })
+
+test('GA-FIX-20261209-17: 多行动循环轮转清空跨战 combatBuffCarry 与 soloConversionCarry 并还原初始轮次与递增版本号', async () => {
+  const { advanceSimulationTo } = await import('./simulationEngine.ts')
+  const nodeId = 'node.yunxi-village'
+  const node = { nodeId, buildings: [], effects: {}, usages: [] }
+  const encounter = catalog.encounters.get(catalog.worldNodes.get(nodeId).encounterIds[0])
+  const startTicks = ticksFromUnixSeconds(1_700_000_000)
+  const profile = { ...createDefaultProfile(catalog), realmLevel: 30 }
+  const state = restoreToState(profile, 0, nodeId, node, catalog, 1_700_000_000)
+  state.loopEnabled = true
+  state.hitpoints = state.maxHitpoints
+  state.manapoints = state.maxManapoints
+  state.lastSimulatedAtTicks = startTicks
+  const carryBattle = CombatEncounterState.create('carry-seed', 1n, fixture(), [fixture()])
+  carryBattle.player.setBuff({ ...buff('buff.test-cross-carry', BuffEffectChannel.AttackPower, 50), expiresAtSeconds: 120, resetOnWave: false })
+  state.combatBuffCarry = combatBuffsFromCombatant(carryBattle.player, 0)
+  const convBattle = CombatEncounterState.create('conv-seed', 1n, fixture(), [fixture()])
+  convBattle.player.setBuff({ ...buff(BuffIds.ShuangjiYang, BuffEffectChannel.ConvertedAttackPower, 100), expiresAtSeconds: 120, resetOnWave: false })
+  convBattle.player.setBuff({ ...buff(BuffIds.ShuangjiYangSuppression, BuffEffectChannel.SpellAttackPostRatio, -999.99), expiresAtSeconds: 120, resetOnWave: false })
+  const conversionCarry = combatBuffsFromCombatant(convBattle.player, 0)
+  const player = createSimPlayerRuntime(state)
+  const first = {
+    id: 'sim:multi:first',
+    actionId: 'combat.hunt-qi-beast',
+    difficulty: 0,
+    pvpEnabled: false,
+    remainingRepeats: 2,
+    completedRepeats: 0,
+    progressSeconds: 0,
+    status: ActionQueueStatus.Running,
+    expedition: null,
+    participation: null,
+  }
+  const second = {
+    id: 'sim:multi:second',
+    actionId: 'combat.hunt-qi-beast',
+    difficulty: 0,
+    pvpEnabled: false,
+    remainingRepeats: 1,
+    completedRepeats: 0,
+    progressSeconds: 0,
+    status: ActionQueueStatus.Pending,
+    expedition: null,
+    participation: null,
+  }
+  player.actions.push(first, second)
+  first.expedition = {
+    ...createCombatSearchState(player, encounter, CombatExpeditionPhase.InitialSearch, catalog, 0, 321n),
+    soloConversionCarry: conversionCarry,
+  }
+  let nowTicks = startTicks
+  for (let step = 0; step < 60 && first.completedRepeats < 2; step += 1) {
+    nowTicks = addSecondsExactTicks(nowTicks, 2)
+    advanceSimulationTo(player, nowTicks, catalog)
+  }
+  assert.equal(first.completedRepeats, 2)
+  assert.equal(player.actions[0].id, 'sim:multi:second', '首行动完成 2 轮后必须轮转新队首并激活')
+  assert.equal(player.actions[0].status, ActionQueueStatus.Running)
+  assert.equal(player.actions[1].id, 'sim:multi:first')
+  assert.equal(player.actions[1].remainingRepeats, 2, '未预填 repeatCount 时也应捕获并还原初始有限轮次 2')
+  assert.deepEqual(player.state.combatBuffCarry, [], '多行动轮转离队首必须清空跨战 combatBuffCarry')
+  assert.equal(player.actions[1].expedition.soloConversionCarry, null, '多行动轮转离队首必须清空 soloConversionCarry')
+})

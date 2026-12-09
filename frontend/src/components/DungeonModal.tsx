@@ -1,6 +1,6 @@
 import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
 import { memo, useEffect, useMemo, useState } from 'react'
-import { resolveLocalizedEntityName } from '../game/entityNames'
+import { isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
 import {
@@ -32,7 +32,7 @@ import type { DungeonDefinition } from '../game/types'
 import { PartyActivityKind } from '../network/protocol'
 import { gameClient } from '../network/gameClient'
 import { useUiStore } from '../uiStore'
-import { useT } from '../i18n'
+import { hasTranslation, useT } from '../i18n'
 import { CharacterAvatar } from './CharacterAvatar'
 import { Icon } from './Icon'
 import { ItemIcon, ItemTile, ItemTooltipTarget } from './ItemDisplay'
@@ -218,9 +218,13 @@ export const DungeonModal = memo(function DungeonModal({
           <div className="dungeon-modal-title-wrap">
             <h2 id="dungeon-modal-title">
               <Icon name="gate" size={18} />
-              <span>{t('combat.dungeon.modalTitle', { name: dungeon.name })}</span>
+              <span>{t('combat.dungeon.modalTitle', { name: resolveLocalizedEntityName(t, 'dungeon', dungeon.dungeonId, dungeon.name) })}</span>
             </h2>
-            <p className="dungeon-modal-desc">{dungeon.description}</p>
+            <p className="dungeon-modal-desc">
+              {isExternalLocaleActive() && hasTranslation(`game.dungeon.${dungeon.dungeonId}.description`)
+                ? t(`game.dungeon.${dungeon.dungeonId}.description`)
+                : dungeon.description}
+            </p>
             <div className="dungeon-modal-subbar">
               <span className="dungeon-modal-meta-chip">
                 <Icon name="compass" size={13} />
@@ -329,27 +333,28 @@ export const DungeonModal = memo(function DungeonModal({
                   {scaledWaveEnemies.map((enemy, idx) => {
                     const rawRank = (enemy.rank ?? 'normal').toLowerCase()
                     const rankClass = rawRank === 'boss' ? 'boss' : rawRank === 'elite' ? 'elite' : 'normal'
+                    const enemyDisplayName = resolveLocalizedEntityName(t, 'enemy', enemy.enemyId, enemy.name)
                     return (
                       <MonsterTooltipTarget
                         displayContents
                         isBoss={rankClass === 'boss'}
                         isElite={rankClass === 'elite'}
                         key={`${enemy.enemyId}-${idx}`}
-                        monster={enemy}
+                        monster={enemyDisplayName === enemy.name ? enemy : { ...enemy, name: enemyDisplayName }}
                         placement="top"
                         preScaled
                       >
                         <button
-                          aria-label={t('combat.ecology.inspectAria', { name: enemy.name })}
+                          aria-label={t('combat.ecology.inspectAria', { name: enemyDisplayName })}
                           className={`ecology-monster-tile is-${rankClass}`}
                           type="button"
                         >
                           <CharacterAvatar
                             actorId={enemy.enemyId}
                             className="ecology-monster-avatar"
-                            fallback={enemy.name.slice(0, 1)}
+                            fallback={enemyDisplayName.slice(0, 1)}
                             isFlipped
-                            name={enemy.name}
+                            name={enemyDisplayName}
                             role="enemy"
                             visual={enemy.visual}
                           />

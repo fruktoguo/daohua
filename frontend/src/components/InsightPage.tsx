@@ -6,6 +6,7 @@ import { FloatingTooltip } from './FloatingPopover'
 import { UnitNumber } from './UnitNumber'
 import {
   DEFAULT_ROOT_ATTRIBUTE_POINTS,
+  HALF_STEP_JINDAN_REALM_LEVEL,
   MAX_REALM_LEVEL,
   REALM_LEVEL_UPGRADE_EXP_TO_NEXT,
   TECHNIQUE_IDS,
@@ -127,7 +128,9 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   )
   // 筑基丹持有量：根基凝练时可选消耗，仅将本次凝练修为成本降至 20%。
   const zhujiPillCount = useGameStore(state =>
-    state.inventory.reduce((total, item) => item.itemId === 'item.zhuji-pill' ? total + item.amount : total, 0),
+    activeTab === 'roots' && rootsSubTab === 'sixDimensions' && (state.stats?.realmLevel ?? 1) >= GENJI_REALM_LEVEL
+      ? state.inventory.reduce((total, item) => item.itemId === 'item.zhuji-pill' ? total + item.amount : total, 0)
+      : 0,
   )
   const hasZhujiPill = zhujiPillCount > 0
 
@@ -153,6 +156,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const authoritativeExpToNext = realmProgress.expToNext ?? 0
   // 叩天门满修但尚未入天门：突破按钮语义改为「开天门」，且服务端会阻断直接突破。
   const realmLevel = stats.realmLevel ?? 1
+  // 内测内容闸门：半步金丹（Lv.42）起金丹篇章未就绪，突破按钮置灰并提示，服务端同口径拦截。
+  const breakthroughCapped = realmLevel >= HALF_STEP_JINDAN_REALM_LEVEL
   const expFull = isPendingBreakthrough || realmProgress.progressPercentage >= 99.99
   const showOpenGateBtn = shouldShowOpenHeavenGate(realmLevel, stats.heavenGateEntered === true, expFull)
   const realmInfo = useMemo(
@@ -516,7 +521,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
               <div className="insight-progress-meta">
                 <span>{t('insight.progressLabel')}</span>
                 {isPendingBreakthrough || realmInfo.layerProgress >= 99.99 ? (
-                  <strong className="tone-gold">{t('insight.progressComplete')}</strong>
+                  <strong className="tone-gold">{t(breakthroughCapped ? 'common.progressComplete' : 'insight.progressComplete')}</strong>
                 ) : (
                   <strong>
                     <UnitNumber tooltipLabel={t('insight.currentExp')} value={Math.floor(realmProgress.currentLayerExp)} /> /{' '}
@@ -554,6 +559,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                     req: GENJI_REQUIRED_ATTR_LEVEL,
                   })}
                   tone="gold"
+                  triggerClassName="insight-breakthrough-tooltip-trigger"
                 >
                   <button
                     className="insight-breakthrough-btn"
@@ -565,13 +571,23 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                 </FloatingTooltip>
               )}
               {!showOpenGateBtn && !showCondenseGenjiBtn && (isPendingBreakthrough || (realmInfo.layerProgress >= 99.99 && (stats.experience ?? 0) > 0)) && (
-                <button
-                  className="insight-breakthrough-btn"
-                  onClick={() => setIsBreakthroughModalOpen(true)}
-                  type="button"
+                <FloatingTooltip
+                  placement="top"
+                  title={breakthroughCapped ? t('insight.breakthroughCappedTooltip') : undefined}
+                  tone="gold"
+                  triggerClassName={`insight-breakthrough-tooltip-trigger${breakthroughCapped ? ' is-disabled' : ''}`}
                 >
-                  {t('insight.breakthroughBtn')}
-                </button>
+                  <button
+                    className="insight-breakthrough-btn"
+                    disabled={breakthroughCapped}
+                    onClick={() => {
+                      if (!breakthroughCapped) setIsBreakthroughModalOpen(true)
+                    }}
+                    type="button"
+                  >
+                    {t('insight.breakthroughBtn')}
+                  </button>
+                </FloatingTooltip>
               )}
             </div>
           </div>
@@ -763,6 +779,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                                 lack: formatNumber(Math.max(1, Math.ceil(genjiNextCost - currentExp))),
                               })}
                               tone="danger"
+                              triggerClassName="insight-genji-tooltip-trigger is-disabled"
                             >
                               <span className="insight-genji-btn-wrap">
                                 <button
@@ -1307,7 +1324,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       />
       {/* 破境突破二次确认弹窗：确认后才发送突破命令，发送即关闭（突破后预览已失效） */}
       <BreakthroughConfirmModal
-        open={isBreakthroughModalOpen}
+        open={isBreakthroughModalOpen && !breakthroughCapped}
         currentRealmLevel={stats.realmLevel}
         onConfirm={() => {
           gameClient.sendCommand('progression.breakthrough', {})

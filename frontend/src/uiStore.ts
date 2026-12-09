@@ -3,6 +3,7 @@ import type { CodexFilterState } from './game/codexFilters'
 import { DEFAULT_CODEX_FILTERS } from './game/codexFilters'
 import type { AwakenedTraitResult, LoadoutPresetConfig } from './game/types'
 import type { EvictedDeviceAccountDto } from './network/protocol'
+import { useI18nStore } from './i18n'
 import { MOBILE_NAV_GROUP_DEFS, MOBILE_NAV_GROUP_ORDER, mobileNavGroupIdOf, type MobileNavGroupId } from './mobileNav'
 
 /**
@@ -89,13 +90,21 @@ export type IdleTerminalLang = 'zh' | 'en'
 
 const IDLE_TERMINAL_LANG_KEY = 'daohua.idleTerminalLang'
 
-function readInitialIdleTerminalLang(): IdleTerminalLang {
-  if (typeof window === 'undefined') return 'zh'
+function readPersistedIdleTerminalLang(): IdleTerminalLang | null {
+  if (typeof window === 'undefined') return null
   try {
-    return window.localStorage.getItem(IDLE_TERMINAL_LANG_KEY) === 'en' ? 'en' : 'zh'
+    const stored = window.localStorage.getItem(IDLE_TERMINAL_LANG_KEY)
+    return stored === 'en' || stored === 'zh' ? stored : null
   } catch {
-    return 'zh'
+    return null
   }
+}
+
+function readInitialIdleTerminalLang(): IdleTerminalLang {
+  const persisted = readPersistedIdleTerminalLang()
+  if (persisted !== null) return persisted
+  const globalLocale = useI18nStore.getState?.()?.locale
+  return globalLocale && globalLocale !== 'zh-CN' ? 'en' : 'zh'
 }
 
 function persistIdleTerminalLang(lang: IdleTerminalLang): void {
@@ -524,3 +533,10 @@ export const useUiStore = create<UiStore>(set => ({
     }
   }),
 }))
+
+// 当用户尚未显式手动固定挂机终端语言时，默认自动跟随全局语言切换（zh-CN -> 'zh'，外语 -> 'en'）
+useI18nStore.subscribe?.((state, prevState) => {
+  if (state.locale !== prevState.locale && readPersistedIdleTerminalLang() === null) {
+    useUiStore.setState({ idleTerminalLang: state.locale !== 'zh-CN' ? 'en' : 'zh' })
+  }
+})

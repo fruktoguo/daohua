@@ -164,7 +164,10 @@ async function parseError(response: Response): Promise<ApiResponseError> {
     code = typeof body.code === 'string' ? body.code : typeof body.title === 'string' ? body.title : undefined
   } catch {
     // 非 JSON 错误只保留状态码或明确网关提示，避免把服务端 HTML 泄漏到 UI。
-    if (response.status === 503) {
+    if (response.status === 429) {
+      detail = getT()('common.net.rateLimited')
+      code = 'TOO_MANY_REQUESTS'
+    } else if (response.status === 503) {
       detail = getT()('common.net.serverUpdating')
       code = 'SERVER_UPDATING'
     } else if (response.status === 502 || response.status === 504) {
@@ -172,11 +175,16 @@ async function parseError(response: Response): Promise<ApiResponseError> {
       code = 'SERVER_UNAVAILABLE'
     }
   }
+  if (!code && response.status === 429) {
+    code = 'TOO_MANY_REQUESTS'
+  }
   return new ApiResponseError(detail, code)
 }
 
 const BUILTIN_API_ERROR_CODE_KEYS: Readonly<Record<string, string>> = {
   REQUEST_TIMEOUT: 'common.net.requestTimeout',
+  TOO_MANY_REQUESTS: 'common.net.rateLimited',
+  RATE_LIMITED: 'common.net.rateLimited',
   SERVER_UPDATING: 'common.net.serverUpdating',
   SERVER_UNAVAILABLE: 'common.net.serverUnavailable',
 }
@@ -193,9 +201,13 @@ export function resolveApiErrorMessage(
   fallbackKey: string,
   t: TFunction = getT(),
 ): string {
-  const code = typeof error === 'object' && error !== null && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+  const rawCode = typeof error === 'object' && error !== null && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
     ? (error as { code: string }).code
     : undefined
+  const status = typeof error === 'object' && error !== null && 'status' in error && typeof (error as { status?: unknown }).status === 'number'
+    ? (error as { status: number }).status
+    : undefined
+  const code = rawCode || (status === 429 ? 'TOO_MANY_REQUESTS' : undefined)
   const builtinKey = code ? BUILTIN_API_ERROR_CODE_KEYS[code] : undefined
   if (builtinKey) return t(builtinKey)
   const mappedKey = code && codeKeyMap ? codeKeyMap[code] : undefined
@@ -735,12 +747,23 @@ async function fetchLeaderboardWithEtag<T>(
       let message = getT()('common.net.requestFailedStatus', { status: response.status })
       let code: string | undefined
       try {
-        const payload = await response.clone().json() as { detail?: string; message?: string; title?: string }
+        const payload = await response.clone().json() as ProblemDetailsLike
         message = payload.detail ?? payload.message ?? payload.title ?? message
-        code = payload.title
+        code = typeof payload.code === 'string' ? payload.code : typeof payload.title === 'string' ? payload.title : undefined
       } catch {
-        const text = await response.text().catch(() => '')
-        if (text) message = text
+        if (response.status === 429) {
+          message = getT()('common.net.rateLimited')
+          code = 'TOO_MANY_REQUESTS'
+        } else if (response.status === 503) {
+          message = getT()('common.net.serverUpdating')
+          code = 'SERVER_UPDATING'
+        } else if (response.status === 502 || response.status === 504) {
+          message = getT()('common.net.serverUnavailable')
+          code = 'SERVER_UNAVAILABLE'
+        }
+      }
+      if (!code && response.status === 429) {
+        code = 'TOO_MANY_REQUESTS'
       }
       throw new LeaderboardApiError(
         message,

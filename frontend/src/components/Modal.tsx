@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../i18n'
 
@@ -140,6 +140,26 @@ export function Modal({
 
   useModalStackLayer(open, () => dismissible, () => onCloseRef.current())
 
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(() =>
+    typeof document === 'undefined'
+      ? null
+      : document.fullscreenElement instanceof HTMLElement
+        ? document.fullscreenElement
+        : document.body,
+  )
+
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return undefined
+    const syncTarget = () => {
+      setPortalTarget(
+        document.fullscreenElement instanceof HTMLElement ? document.fullscreenElement : document.body,
+      )
+    }
+    syncTarget()
+    document.addEventListener('fullscreenchange', syncTarget)
+    return () => document.removeEventListener('fullscreenchange', syncTarget)
+  }, [open])
+
   useEffect(() => {
     if (!open) return undefined
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -202,6 +222,6 @@ export function Modal({
         {children}
       </div>
     </div>,
-    document.body,
+    portalTarget ?? document.body,
   )
 }

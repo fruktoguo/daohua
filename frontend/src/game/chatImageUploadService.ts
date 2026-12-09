@@ -266,11 +266,13 @@ async function prepareUploadPayload(
   const isTypeAllowed = allowedTypes.has(normalizedExt) || (normalizedExt === 'jpg' && allowedTypes.has('jpeg'))
   const isWithinSize = sourceBlob.size <= maxUploadBytes
 
-  if (isTypeAllowed && isWithinSize) {
+  // 仅当二进制魔数已确认为标准常见光栅格式且格式/体积均符合图床白名单时才允许直传；
+  // magicMime === null（如 AVIF / BMP / HEIC 或伪扩展名文件）一律走浏览器解码转码为合法格式。
+  if (magicMime !== null && isTypeAllowed && isWithinSize) {
     return {
       blob: sourceBlob,
       ext: normalizedExt,
-      mime: magicMime ?? (sourceBlob.type || `image/${normalizedExt === 'jpg' ? 'jpeg' : normalizedExt}`),
+      mime: magicMime,
       transcodedFromGif: false,
     }
   }
@@ -281,18 +283,21 @@ async function prepareUploadPayload(
       blob: transcoded.blob,
       ext: transcoded.ext,
       mime: transcoded.mime,
-      transcodedFromGif: normalizedExt === 'gif',
+      transcodedFromGif: magicMime === 'image/gif' || normalizedExt === 'gif',
     }
   }
 
   if (!isWithinSize) {
     throw new Error('IMAGE_TOO_LARGE')
   }
+  if (magicMime === null) {
+    throw new Error('UNSUPPORTED_IMAGE_FORMAT')
+  }
 
   return {
     blob: sourceBlob,
     ext: normalizedExt,
-    mime: magicMime ?? (sourceBlob.type || 'image/png'),
+    mime: magicMime,
     transcodedFromGif: false,
   }
 }

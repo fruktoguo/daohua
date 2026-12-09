@@ -77,11 +77,18 @@ export const CardFace = memo(function CardFace({ card, jokers, flight = false }:
     <text x="5" y="17" fontSize="17" fontWeight="700" letterSpacing="-.8">{label}</text>
     <Suit suit={suit} x={5} y={20} width={10} height={12} />
   </>
+  const jokerChars = [...label]
+  const isLongJoker = jokerChars.length > 2
+  const jokerBottomFontSize = isLongJoker ? 8.5 : 9.5
+  const jokerBottomStep = isLongJoker ? 9.5 : 11
+  const jokerBottomStartY = isLongJoker
+    ? Math.max(54, 103 - (jokerChars.length - 1) * jokerBottomStep)
+    : 88
   return <svg className="ddz-card-face" data-flight-card={flight ? card : undefined} viewBox="0 0 76 108" preserveAspectRatio="xMidYMid meet" fontFamily="Georgia, Times New Roman, serif" fill="currentColor" aria-hidden="true">
     {card >= 52 ? <>
       <JokerArt big={r === 17} />
       <text fontSize="9" fontWeight="700">{[...'JOKER'].map((letter, i) => <tspan key={i} x="6" y={14 + i * 10}>{letter}</tspan>)}</text>
-      <text fontFamily="serif" fontSize="9.5">{[...label].map((letter, i) => <tspan key={i} x="64" y={88 + i * 11}>{letter}</tspan>)}</text>
+      <text fontFamily="serif" fontSize={jokerBottomFontSize}>{jokerChars.map((letter, i) => <tspan key={i} x="64" y={jokerBottomStartY + i * jokerBottomStep}>{letter}</tspan>)}</text>
     </> : <>
       {PIPS[r] ? PIPS[r].map(([x, y]) => {
         const cx = 25 + (x - 1) * 14, cy = 24 + (y - 1) * 15

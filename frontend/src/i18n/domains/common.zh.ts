@@ -39,6 +39,7 @@ export const commonZh = {
     net: {
       catalogVersionMismatch: '游戏配表版本不一致，请稍后重试。',
       queueOffline: '连接尚未建立，操作将在重连后可用。',
+      rateLimited: '请求过于频繁，请稍后再试。',
       invalidCommand: '操作格式无效。',
       requestFailedStatus: '请求失败 ({status})',
       requestTimeout: '操作响应超时，请检查传讯连接后重试。',

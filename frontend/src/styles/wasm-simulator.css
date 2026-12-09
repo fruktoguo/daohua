@@ -519,6 +519,12 @@
   pointer-events: none;
 }
 
+:root[data-theme="light"] .sim-trinket-extra-badge {
+  background: rgba(252, 248, 238, 0.94);
+  border-color: rgba(138, 98, 24, 0.45);
+  color: #6b4708;
+}
+
 .sim-equipment-enhance-panel {
   display: flex;
   flex-direction: column;

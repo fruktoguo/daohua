@@ -543,4 +543,24 @@ test('第 25 轮全仓审查回归：WS/命令错误码双语化、斗法记录�
   assert.ok(itemDisplaySrc.includes('resolveAssetName(t, itemId, name)'), 'ItemTile 必须优先通过 resolveAssetName 按当前激活语言解析显示名')
   const itemIconsSrc = fs.readFileSync(path.join(root, 'frontend/src/game/itemIcons.ts'), 'utf8')
   assert.ok(!itemIconsSrc.includes('*.png'), 'itemIcons.ts 不得再扫描遗留 *.png 图标')
+
+  // 第 30 轮静态与双语契约：429 限流词条、模拟器复活目标清洗与全屏门户适配、同道与副本双语名称贯通
+  assert.equal(getT()('common.net.rateLimited'), '请求过于频繁，请稍后再试。')
+  assert.ok(apiClientSrc.includes("TOO_MANY_REQUESTS: 'common.net.rateLimited'"), 'apiClient 须映射 TOO_MANY_REQUESTS 至 common.net.rateLimited')
+  const r30SimModalSrc = fs.readFileSync(path.join(root, 'frontend/src/components/simulator/CombatSimulatorModal.tsx'), 'utf8')
+  assert.ok(
+    r30SimModalSrc.includes('normalizeRosterRespawnTargets') && r30SimModalSrc.includes('formatSimulatorWorkerError'),
+    'CombatSimulatorModal 须归一化悬空复活目标并本地化 Worker 校验异常',
+  )
+  const r30SocialPageSrc = fs.readFileSync(path.join(root, 'frontend/src/components/SocialPage.tsx'), 'utf8')
+  assert.ok(
+    r30SocialPageSrc.includes("resolveLocalizedEntityName(t, 'dungeon', dg.dungeonId, dg.name)"),
+    'SocialPage 副本选择器与队伍元信息须经 resolveLocalizedEntityName 本地化',
+  )
+  const r30DungeonModalSrc = fs.readFileSync(path.join(root, 'frontend/src/components/DungeonModal.tsx'), 'utf8')
+  assert.ok(
+    r30DungeonModalSrc.includes("resolveLocalizedEntityName(t, 'dungeon', dungeon.dungeonId, dungeon.name)")
+      && r30DungeonModalSrc.includes("resolveLocalizedEntityName(t, 'enemy', enemy.enemyId, enemy.name)"),
+    'DungeonModal 副本标题与波次妖兽须经 resolveLocalizedEntityName 本地化',
+  )
 })

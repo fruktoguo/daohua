@@ -264,7 +264,8 @@ export const GuideEditorModal = memo(function GuideEditorModal({
     try {
       const uploaded = await uploadChatImage(file)
       if (isStale()) return
-      insertAtCursor({ prefix: `![${file.name.replace(/\.[^.]+$/, '')}](${uploaded.url})`, blockNewline: true })
+      const safeAlt = file.name.replace(/\.[^.]+$/, '').replace(/[\[\]\r\n]/g, '').trim() || t('social.guide.toolImage')
+      insertAtCursor({ prefix: `![${safeAlt}](${uploaded.url})`, blockNewline: true })
       setImageOpen(false)
     } catch (err) {
       if (isStale()) return
@@ -377,6 +378,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
   }
 
   const submitEditorPayload = async (shareAfterSave: boolean): Promise<void> => {
+    if (submitting || uploadingImage) return
     const sessionTicket = editorSessionRef.current
     const sessionGen = getSessionGeneration()
     setFormError(null)
@@ -692,7 +694,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
                   />
                 </label>
                 <div className="guide-popover-actions">
-                  <span style={{ position: 'relative', display: 'inline-flex', overflow: 'hidden' }}>
+                  <span className="transparent-file-btn-wrap">
                     <button
                       aria-hidden="true"
                       className="inline-modify-btn"
@@ -859,7 +861,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
             </button>
             <button
               className="guide-share-btn"
-              disabled={submitting || titleCount < 1 || titleCount > GUIDE_MAX_TITLE_RUNES || summaryCount > GUIDE_MAX_SUMMARY_RUNES || bodyCount < 1 || bodyCount > GUIDE_MAX_BODY_RUNES}
+              disabled={submitting || uploadingImage || titleCount < 1 || titleCount > GUIDE_MAX_TITLE_RUNES || summaryCount > GUIDE_MAX_SUMMARY_RUNES || bodyCount < 1 || bodyCount > GUIDE_MAX_BODY_RUNES}
               onClick={() => { void submitEditorPayload(true) }}
               type="button"
             >
@@ -870,7 +872,7 @@ export const GuideEditorModal = memo(function GuideEditorModal({
             </button>
             <button
               className="primary-btn guide-publish-btn"
-              disabled={submitting || titleCount < 1 || titleCount > GUIDE_MAX_TITLE_RUNES || summaryCount > GUIDE_MAX_SUMMARY_RUNES || bodyCount < 1 || bodyCount > GUIDE_MAX_BODY_RUNES}
+              disabled={submitting || uploadingImage || titleCount < 1 || titleCount > GUIDE_MAX_TITLE_RUNES || summaryCount > GUIDE_MAX_SUMMARY_RUNES || bodyCount < 1 || bodyCount > GUIDE_MAX_BODY_RUNES}
               type="submit"
             >
               {submitting

@@ -109,12 +109,13 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
   const [recordsLoading, setRecordsLoading] = useState(false)
   const [recordsError, setRecordsError] = useState(false)
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set())
-  const manualAbortRef = useRef<AbortController | null>(null)
+  const duelFetchRef = useRef<{ seq: number; ctl: AbortController | null }>({ seq: 0, ctl: null })
 
   useEffect(() => {
     return () => {
-      manualAbortRef.current?.abort()
-      manualAbortRef.current = null
+      duelFetchRef.current.seq += 1
+      duelFetchRef.current.ctl?.abort()
+      duelFetchRef.current.ctl = null
     }
   }, [])
 
@@ -132,49 +133,56 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
   const badgeCount = Math.max(duelRecordCount, duelRecords.length)
 
   useEffect(() => {
-    manualAbortRef.current?.abort()
-    manualAbortRef.current = null
+    duelFetchRef.current.seq += 1
+    duelFetchRef.current.ctl?.abort()
+    duelFetchRef.current.ctl = null
+    setRecordsLoading(false)
     setDuelRecords([])
     setSelectedDuelId('')
     setRecordsError(false)
     setExpandedKeys(new Set())
   }, [currentReportId, playerId])
 
-  const loadDuelRecords = useCallback(async (signal?: AbortSignal) => {
+  const loadDuelRecords = useCallback(async () => {
     if (!playerId) return
+    duelFetchRef.current.ctl?.abort()
+    const ctl = new AbortController()
+    const seq = duelFetchRef.current.seq + 1
+    duelFetchRef.current = { seq, ctl }
     const sessionGen = getSessionGeneration()
+    const isCurrent = () =>
+      duelFetchRef.current.seq === seq && !ctl.signal.aborted && sessionGen === getSessionGeneration()
     setRecordsLoading(true)
     setRecordsError(false)
     try {
-      const res = await fetchPlayerDuelRecords(playerId, signal)
-      if (signal?.aborted || sessionGen !== getSessionGeneration()) return
+      const res = await fetchPlayerDuelRecords(playerId, ctl.signal)
+      if (!isCurrent()) return
       setDuelRecords(res.records)
       setSelectedDuelId(prev => (
         prev && res.records.some(r => r.id === prev) ? prev : (res.records[0]?.id ?? '')
       ))
     } catch {
-      if (!signal?.aborted && sessionGen === getSessionGeneration()) setRecordsError(true)
+      if (isCurrent()) setRecordsError(true)
     } finally {
-      if (!signal?.aborted && sessionGen === getSessionGeneration()) setRecordsLoading(false)
+      if (isCurrent()) setRecordsLoading(false)
     }
   }, [playerId])
 
   useEffect(() => {
     if (panelTab !== 'records' || !playerId) {
-      manualAbortRef.current?.abort()
-      manualAbortRef.current = null
+      duelFetchRef.current.seq += 1
+      duelFetchRef.current.ctl?.abort()
+      duelFetchRef.current.ctl = null
       return undefined
     }
-    const controller = new AbortController()
-    void loadDuelRecords(controller.signal)
-    return () => controller.abort()
+    void loadDuelRecords()
+    return () => {
+      duelFetchRef.current.ctl?.abort()
+    }
   }, [panelTab, playerId, currentReportId, duelRecordCount, loadDuelRecords])
 
   const handleManualReloadRecords = useCallback(() => {
-    manualAbortRef.current?.abort()
-    const controller = new AbortController()
-    manualAbortRef.current = controller
-    void loadDuelRecords(controller.signal)
+    void loadDuelRecords()
   }, [loadDuelRecords])
 
   const selectedRecord = useMemo(() => {

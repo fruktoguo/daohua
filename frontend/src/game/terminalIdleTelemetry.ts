@@ -1,5 +1,12 @@
 import type { LogSegment } from '../logging/gameLogService'
+import { getT } from '../i18n'
 import type { IdleTerminalLang } from '../uiStore'
+import {
+  isExternalLocaleActive,
+  resolveAssetName,
+  resolveLocalizedEntityName,
+  type EntityNameKind,
+} from './entityNames'
 import type { ConnectionState } from './gameStore'
 import type { QueueActionEstimate } from './queueTimeEstimate'
 import type { AutoUseBarType, CombatResourceState, ExpeditionProgress, QueueState, TechniqueId } from './types'
@@ -152,6 +159,61 @@ export function humanizeEntityId(id: string | null | undefined, fallback = 'Unkn
     .filter(Boolean)
     .map(part => part.charAt(0).toUpperCase() + part.slice(1))
   return words.length > 0 ? words.join(' ') : trimmed
+}
+
+function inferEntityKindFromId(id: string): EntityNameKind | 'encounter' | 'dungeon' | 'asset' {
+  if (id.startsWith('enemy.') || id.startsWith('monster.')) return 'enemy'
+  if (id.startsWith('dungeon.')) return 'dungeon'
+  if (id.startsWith('encounter.')) return 'encounter'
+  if (id.startsWith('node.') || id.startsWith('map.') || id.startsWith('world.')) return 'location'
+  if (id.startsWith('trait.')) return 'trait'
+  if (id.startsWith('buff.') || id.startsWith('ability-buff:')) return 'buff'
+  if (
+    id.startsWith('explore.') ||
+    id.startsWith('cultivation.') ||
+    id.startsWith('cultivate.') ||
+    id.startsWith('alchemy.') ||
+    id.startsWith('forging.') ||
+    id.startsWith('forge.') ||
+    id.startsWith('craft.') ||
+    id.startsWith('talisman.') ||
+    id.startsWith('formation.') ||
+    id.startsWith('enhancement.') ||
+    id.startsWith('enhance.') ||
+    id.startsWith('secret_art.') ||
+    id.startsWith('combat.')
+  ) {
+    return 'action'
+  }
+  return 'asset'
+}
+
+/**
+ * 挂机终端英文态实体名解析：
+ * 当外语词典（如 en-US）已加载时优先读取正式译文词条，未命中或纯单元测试无词典环境时无缝回退 humanizeEntityId。
+ */
+export function resolveEnglishTerminalEntityName(
+  id: string | null | undefined,
+  kind: EntityNameKind | 'encounter' | 'dungeon' | 'asset' = 'asset',
+  fallback = 'Unknown',
+): string {
+  if (!id || !id.trim()) return fallback
+  const trimmed = id.trim()
+  if (isExternalLocaleActive()) {
+    const t = getT()
+    const resolved = kind === 'asset'
+      ? resolveAssetName(t, trimmed)
+      : resolveLocalizedEntityName(t, kind, trimmed)
+    if (
+      resolved &&
+      resolved !== trimmed &&
+      !/[\u4e00-\u9fff]/.test(resolved) &&
+      !/^Unknown\b/i.test(resolved)
+    ) {
+      return resolved
+    }
+  }
+  return humanizeEntityId(trimmed, fallback)
 }
 
 /**
@@ -318,7 +380,7 @@ export function formatPlainLogSegments(segments: readonly LogSegment[], lang: Id
   const deltas: string[] = []
   for (const seg of segments) {
     if (seg.type === 'reference') {
-      const enName = humanizeEntityId(seg.id, seg.id)
+      const enName = resolveEnglishTerminalEntityName(seg.id, inferEntityKindFromId(seg.id), seg.id)
       const amt = seg.amount !== undefined ? ` x${seg.amount}` : ''
       refs.push(`[${enName}]${amt}`)
     } else {

@@ -138,7 +138,7 @@ const PartyProfileFields = memo(function PartyProfileFields({
   // 区域选项：不限 + 全部地图区域。
   const regionOptions = useMemo(() => [
     { id: '', label: t('social.field.anyRegion') },
-    ...maps.map(map => ({ id: map.mapId, label: map.name })),
+    ...maps.map(map => ({ id: map.mapId, label: resolveLocalizedEntityName(t, 'location', map.mapId, map.name) })),
   ], [maps, t])
   // 区域为派生态：由当前 nodeId 反查所属地图（不限/未知节点 → 空串即「不限」）。
   const regionId = useMemo(
@@ -150,10 +150,16 @@ const PartyProfileFields = memo(function PartyProfileFields({
   const nodeOptions = useMemo(() => {
     const region = maps.find(map => map.mapId === regionId)
     if (!region) return [{ id: '', label: t('social.field.anyNode') }]
-    return region.nodes.map(node => ({ id: node.nodeId, label: node.name }))
+    return region.nodes.map(node => ({
+      id: node.nodeId,
+      label: resolveLocalizedEntityName(t, 'location', node.nodeId, node.name),
+    }))
   }, [maps, regionId, t])
   const dungeonOptions = useMemo(() => {
-    const base = dungeons.map(dg => ({ id: dg.dungeonId, label: dg.name }))
+    const base = dungeons.map(dg => ({
+      id: dg.dungeonId,
+      label: resolveLocalizedEntityName(t, 'dungeon', dg.dungeonId, dg.name),
+    }))
     if (isFilterMode) return [{ id: '', label: t('social.field.anyNode') }, ...base]
     return base
   }, [dungeons, isFilterMode, t])
@@ -869,7 +875,9 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
                     value={party.dungeonId ?? ''}
                   >
                     {dungeons.map(dg => (
-                      <option key={dg.dungeonId} value={dg.dungeonId}>{dg.name}</option>
+                      <option key={dg.dungeonId} value={dg.dungeonId}>
+                        {resolveLocalizedEntityName(t, 'dungeon', dg.dungeonId, dg.name)}
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -989,7 +997,7 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
         <p className="party-meta">
           {t(`social.activity.${party.activityKind}`)}
           {party.activityKind === 'combat' && ` (${(party.difficulty ?? 0) > 0 ? `T${party.difficulty}` : t('app.action.difficultyDefault')})`}
-          {isDungeonParty && activeDungeonDef && ` · ${activeDungeonDef.name}`}
+          {isDungeonParty && activeDungeonDef && ` · ${resolveLocalizedEntityName(t, 'dungeon', activeDungeonDef.dungeonId, activeDungeonDef.name)}`}
           {isDungeonParty && dungeonDiffMeta && ` (${t('combat.dungeon.fullDifficultyLabel', { mode: t(`combat.dungeon.mode.${dungeonDiffMeta.mode}`), tier: t(`combat.dungeon.difficulty.${dungeonDiffMeta.key}`) })} · ${t('social.dungeon.costPerRun', { cost: dungeonEnergyCost })})`}
           {isDungeonParty && ` · ${(party.dungeonRepeatCount ?? -1) < 0 ? t('social.dungeon.metaRepeatInfinite') : t('social.dungeon.metaRepeatCount', { count: party.dungeonRepeatCount ?? 1 })}`}
           {' · '}{nodeLabel(party.nodeId, nodeNames, t('social.field.anyNode'), t)}
@@ -1646,15 +1654,21 @@ const InviteView = memo(function InviteView(): React.JSX.Element | null {
 
 /** 同道的队伍面板内容：在队展示队伍管理与共战槽位，未组队展示组队大厅/匹配/创建。 */
 export const PartyPage = memo(function PartyPage(): React.JSX.Element {
+  const t = useT()
   const party = useSocialStore(state => state.party)
   const maps = useGameStore(state => state.maps)
 
   // 节点标签表：nodeId →「区域 · 地点」，选项与展示徽标共用同一解析口径。
   const nodeNames = useMemo(() => {
     const names = new Map<string, string>()
-    for (const map of maps) for (const node of map.nodes) names.set(node.nodeId, `${map.name} · ${node.name}`)
+    for (const map of maps) {
+      const mapLabel = resolveLocalizedEntityName(t, 'location', map.mapId, map.name)
+      for (const node of map.nodes) {
+        names.set(node.nodeId, `${mapLabel} · ${resolveLocalizedEntityName(t, 'location', node.nodeId, node.name)}`)
+      }
+    }
     return names
-  }, [maps])
+  }, [maps, t])
 
   return (
     <div className="social-page-body party-page-body">

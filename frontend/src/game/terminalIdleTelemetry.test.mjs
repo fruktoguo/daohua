@@ -242,3 +242,10 @@ test('双语挂机终端样式不包含外部图像', async () => {
   const css = await fs.readFile(new URL('../styles/terminal-idle.css', import.meta.url), 'utf8')
   assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ''), /url\s*\(/i)
 })
+
+test('GA-FIX-20261209-19: 挂机终端检视页签具备 tablist/tab/aria-selected 与筛选按钮 aria-pressed 无障碍角色', () => {
+  const markup = renderToStaticMarkup(createElement(loadTerminal().TerminalIdleOverlay))
+  assert.match(markup, /role="tablist"/)
+  assert.match(markup, /role="tab"[^>]*aria-selected="true"/)
+  assert.match(markup, /aria-pressed="true"/)
+})

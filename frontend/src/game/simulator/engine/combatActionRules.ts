@@ -118,6 +118,93 @@ export function tryGetDungeon(
   return null
 }
 
+/** 在首次递减有限轮次前记录原始配置轮次，保证循环回收时精确还原初始次数。 */
+function decrementFiniteRemainingRepeats(action: SimActionState): void {
+  if (action.remainingRepeats > 0) {
+    if (
+      !(
+        typeof action.repeatCount === 'number' &&
+        Number.isFinite(action.repeatCount) &&
+        action.repeatCount >= 1
+      )
+    ) {
+      action.repeatCount = Math.trunc(action.remainingRepeats)
+    }
+    action.remainingRepeats -= 1
+  }
+}
+
+/** 清理行动远征快照上残留的跨战单人双极携带与冻结战内 Buff，对齐 C# ClearCrossCombatCarry。 */
+function clearExpeditionCrossCombatCarry(
+  expedition: SimCombatExpeditionState | null | undefined,
+): SimCombatExpeditionState | null {
+  if (!expedition) return null
+  const nextPlayerState =
+    expedition.playerState &&
+    Array.isArray(expedition.playerState.buffs) &&
+    expedition.playerState.buffs.length > 0
+      ? { ...expedition.playerState, buffs: [] }
+      : expedition.playerState
+  if (expedition.soloConversionCarry === null && nextPlayerState === expedition.playerState) {
+    return expedition
+  }
+  return {
+    ...expedition,
+    soloConversionCarry: null,
+    playerState: nextPlayerState,
+  }
+}
+
+/** 单人战斗行动离队统一收尾：清跨战携带 Buff 与双极锁、复苏濒死 1 HP，并激活后继 Pending 队首。 */
+export function removeSoloCombatActionOnCompletion(
+  player: SimPlayerRuntime,
+  action: SimActionState,
+): void {
+  if (action.expedition && player.state.hitpoints <= 0) {
+    player.state.hitpoints = 1
+  }
+  player.state.combatBuffCarry = []
+  player.markDirty(PlayerSectionKind.Combat)
+  action.expedition = clearExpeditionCrossCombatCarry(action.expedition)
+  const idx = player.actions.indexOf(action)
+  if (idx >= 0) {
+    player.actions.splice(idx, 1)
+    if (
+      idx === 0 &&
+      player.actions.length > 0 &&
+      player.actions[0].status === ActionQueueStatus.Pending
+    ) {
+      player.actions[0].status = ActionQueueStatus.Running
+    }
+  }
+}
+
+/** 多行动队列队首轮转至队尾：清空跨战携带 Buff 与单人双极锁、复苏濒死 1 HP、激活新队首并提交一次版本号。 */
+export function rotateSoloActionToTail(
+  player: SimPlayerRuntime,
+  action: SimActionState,
+): boolean {
+  const idx = player.actions.indexOf(action)
+  if (idx < 0 || player.actions.length <= 1) return false
+  if (idx === 0 && action.expedition) {
+    if (player.state.hitpoints <= 0) {
+      player.state.hitpoints = 1
+    }
+    player.state.combatBuffCarry = []
+    player.markDirty(PlayerSectionKind.Combat)
+    action.expedition = clearExpeditionCrossCombatCarry(action.expedition)
+  }
+  player.actions.splice(idx, 1)
+  action.status = ActionQueueStatus.Pending
+  player.actions.push(action)
+  if (player.actions[0].status === ActionQueueStatus.Pending) {
+    player.actions[0].status = ActionQueueStatus.Running
+  }
+  player.stateVersion += 1
+  player.markDirty(PlayerSectionKind.ActionQueue)
+  return true
+}
+
 export interface CombatEntryPreparation {
   battle: CombatEncounterState | null
   state: SimCombatExpeditionState
@@ -944,6 +1031,13 @@ export function prepareCombatEntry(
       actionId: def.id,
       itemDeltas: null,
     })
+    if (
+      player.state.loopEnabled &&
+      player.actions.length > 1 &&
+      !player.actions.every(a => a.status === ActionQueueStatus.Blocked)
+    ) {
+      rotateSoloActionToTail(player, action)
+    }
     return { battle: null, state: completedSearch, assetDeltas, blocked: true }
   }
 
@@ -2050,14 +2144,13 @@ export function completeCombatAdvanceCore(
         def.id,
       )
       if (action.dungeonRestartOnWipe) {
-        if (action.remainingRepeats > 0) action.remainingRepeats -= 1
+        decrementFiniteRemainingRepeats(action)
         if (action.remainingRepeats === 0) {
           if (player.state.hitpoints <= 0) player.state.hitpoints = 1
           player.state.combatBuffCarry = []
           player.markDirty(PlayerSectionKind.Combat)
           if (spec === null) {
-            const idx = player.actions.indexOf(action)
-            if (idx >= 0) player.actions.splice(idx, 1)
+            removeSoloCombatActionOnCompletion(player, action)
           } else {
             action.expedition = {
               ...updatedBattle,
@@ -2134,8 +2227,7 @@ export function completeCombatAdvanceCore(
       player.markDirty(PlayerSectionKind.Combat)
       action.remainingRepeats = 0
       if (spec === null) {
-        const idx = player.actions.indexOf(action)
-        if (idx >= 0) player.actions.splice(idx, 1)
+        removeSoloCombatActionOnCompletion(player, action)
       } else {
         action.expedition = {
           ...updatedBattle,
@@ -2334,8 +2426,7 @@ export function completeCombatAdvanceCore(
       player.state.combatBuffCarry = []
       player.markDirty(PlayerSectionKind.Combat)
       if (spec === null) {
-        const idx = player.actions.indexOf(action)
-        if (idx >= 0) player.actions.splice(idx, 1)
+        removeSoloCombatActionOnCompletion(player, action)
       } else if (action.expedition?.allies) {
         action.expedition = {
           ...action.expedition,
@@ -2423,7 +2514,7 @@ export function completeCombatAdvanceCore(
   stateRef.completedActions += 1
   stateRef.completedRepeats += 1
   action.completedRepeats += 1
-  if (action.remainingRepeats > 0) action.remainingRepeats -= 1
+  decrementFiniteRemainingRepeats(action)
   player.state.completedActions += 1
   player.markDirty(PlayerSectionKind.Progression)
   player.markDirty(PlayerSectionKind.Combat)
@@ -2431,6 +2522,12 @@ export function completeCombatAdvanceCore(
 
   if (action.remainingRepeats === 0) {
     if (player.state.loopEnabled) {
+      const willRotateMultiQueue =
+        spec === null && player.actions.length > 1 && player.actions.indexOf(action) >= 0
+      if (willRotateMultiQueue) {
+        player.state.combatBuffCarry = []
+        player.markDirty(PlayerSectionKind.Combat)
+      }
       const remainingSelfOnRound =
         spec !== null &&
         !battleState.player.isAlive &&
@@ -2447,7 +2544,7 @@ export function completeCombatAdvanceCore(
         1,
         spec,
         spec ? carryAlliesToSearch(battleState) : null,
-        soloConversionCarry,
+        willRotateMultiQueue ? null : soloConversionCarry,
       )
       action.expedition = {
         ...nextRoundSearch,
@@ -2463,40 +2560,22 @@ export function completeCombatAdvanceCore(
             ? Math.trunc(action.repeatCount)
             : 1
         action.progressSeconds = 0
-        const idx = player.actions.indexOf(action)
-        if (idx >= 0 && player.actions.length > 1) {
-          if (idx === 0 && player.state.hitpoints <= 0) {
-            player.state.hitpoints = 1
-            player.markDirty(PlayerSectionKind.Combat)
-          }
-          player.actions.splice(idx, 1)
-          action.status = ActionQueueStatus.Pending
-          player.actions.push(action)
-          if (player.actions[0].status === ActionQueueStatus.Pending) {
-            player.actions[0].status = ActionQueueStatus.Running
-          }
+        if (willRotateMultiQueue) {
+          rotateSoloActionToTail(player, action)
         }
       }
       return
     }
-    player.state.combatBuffCarry = []
-    player.markDirty(PlayerSectionKind.Combat)
     if (spec === null) {
-      const idx = player.actions.indexOf(action)
-      if (idx >= 0) {
-        player.actions.splice(idx, 1)
-        if (
-          idx === 0 &&
-          player.actions.length > 0 &&
-          player.actions[0].status === ActionQueueStatus.Pending
-        ) {
-          player.actions[0].status = ActionQueueStatus.Running
+      removeSoloCombatActionOnCompletion(player, action)
+    } else {
+      player.state.combatBuffCarry = []
+      player.markDirty(PlayerSectionKind.Combat)
+      if (action.expedition?.allies) {
+        action.expedition = {
+          ...action.expedition,
+          allies: action.expedition.allies.map(a => ({ ...a, combatBuffs: [] })),
         }
-      }
-    } else if (action.expedition?.allies) {
-      action.expedition = {
-        ...action.expedition,
-        allies: action.expedition.allies.map(a => ({ ...a, combatBuffs: [] })),
       }
     }
     return
