@@ -108,6 +108,12 @@ builder.Services.AddRateLimiter(rateLimiterOptions =>
             QueueLimit = 0,
             AutoReplenishment = true
         }));
+    // 全量快照端点专用自适应桶：该端点单次响应数十 KB，且在线状态同步已由 WebSocket 增量推送覆盖，
+    // 仅剩初次载入兜底用途；每 10 秒回 1 个令牌、上限攒一小时（360 个），持续速率 6 次/分钟，
+    // 正常玩家页面加载远远低于此限；持续撞到 429 的抓取方回补档逐级降级至 60 秒一个。
+    rateLimiterOptions.AddPolicy("player-snapshot", context => RateLimitPartition.Get(
+        context.User.FindFirstValue("player_id") ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => (RateLimiter)new AdaptiveTokenBucketRateLimiter()));
     rateLimiterOptions.AddPolicy("ws", context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.FindFirstValue("player_id") ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions
@@ -635,7 +641,7 @@ if (processRole == ServerProcessRole.Api)
         }
         var registerQuotaKey = signals.DeviceId ?? (AccountRiskRequestContext.IsAndroid(context) ? null : signals.DeviceConfigHash) ?? request.RiskSignals?.BrowserFingerprint;
         var registerEvicted = await singleActive.EnforceAsync(
-            result.AccountId!.Value, registeredPlayerId, signals, registerQuotaKey, policy, queuePendingNotice: true, ct);
+            result.AccountId!.Value, registeredPlayerId, signals, registerQuotaKey, policy, queuePendingNotice: true, ct, currentAccountName: result.Account);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Created($"/api/v1/players/{result.PlayerId:D}", new
         {
@@ -665,7 +671,7 @@ if (processRole == ServerProcessRole.Api)
         }
         var loginQuotaKey = signals.DeviceId ?? (AccountRiskRequestContext.IsAndroid(context) ? null : signals.DeviceConfigHash) ?? request.RiskSignals?.BrowserFingerprint;
         var loginEvicted = await singleActive.EnforceAsync(
-            result.AccountId!.Value, result.PlayerId!.Value, signals, loginQuotaKey, policy, queuePendingNotice: true, ct);
+            result.AccountId!.Value, result.PlayerId!.Value, signals, loginQuotaKey, policy, queuePendingNotice: true, ct, currentAccountName: result.Account);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Ok(new { result.AccountId, result.PlayerId, result.Account, result.DisplayName, result.SequenceId, evictedAccounts = loginEvicted });
     }).RequireRateLimiting("auth");
@@ -816,7 +822,7 @@ if (processRole == ServerProcessRole.Api)
 
         var callbackQuotaKey = signals.DeviceId ?? (AccountRiskRequestContext.IsAndroid(context) ? null : signals.DeviceConfigHash);
         await singleActive.EnforceAsync(
-            result.AccountId!.Value, callbackPlayerId, signals, callbackQuotaKey, policy, queuePendingNotice: true, ct);
+            result.AccountId!.Value, callbackPlayerId, signals, callbackQuotaKey, policy, queuePendingNotice: true, ct, currentAccountName: result.Account);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Redirect("/?login_success=taptap");
     }).RequireRateLimiting("auth");
@@ -883,7 +889,7 @@ if (processRole == ServerProcessRole.Api)
 
         var nativeQuotaKey = signals.DeviceId ?? (AccountRiskRequestContext.IsAndroid(context) ? null : signals.DeviceConfigHash) ?? request.RiskSignals?.BrowserFingerprint;
         var nativeEvicted = await singleActive.EnforceAsync(
-            result.AccountId!.Value, nativePlayerId, signals, nativeQuotaKey, policy, queuePendingNotice: true, ct);
+            result.AccountId!.Value, nativePlayerId, signals, nativeQuotaKey, policy, queuePendingNotice: true, ct, currentAccountName: result.Account);
         StampSessionCookie(context, result.SessionToken!, serverOptions.SessionLifetime);
         return Results.Ok(new
         {
@@ -994,7 +1000,7 @@ if (processRole == ServerProcessRole.Api)
             if (runtime is EcsPlayerRuntimeAdapter runtimeAdapter)
                 await runtimeAdapter.UnloadTransientOfflineIfNeededAsync(playerId, wasLoaded);
         }
-    }).RequireRateLimiting("command");
+    }).RequireRateLimiting("player-snapshot");
     DuelRecordEndpoints.Map(players);
     SimulatorEndpoints.Map(players);
     CombatStatsEndpoints.Map(players);
