@@ -184,10 +184,14 @@ for (const file of fs.readdirSync(actionsDir).sort()) {
   if (!file.endsWith('.json')) continue;
   const list = JSON.parse(fs.readFileSync(path.join(actionsDir, file), 'utf8'));
   for (const action of list) {
+    if (action.technique !== 'forging') continue;
     if (!action.inputs || typeof action.inputs !== 'object') continue;
     for (const yieldEntry of action.yields ?? []) {
       if (yieldEntry.kind === 'item' && typeof yieldEntry.id === 'string' && !recipeByProduct.has(yieldEntry.id)) {
-        recipeByProduct.set(yieldEntry.id, action.inputs);
+        const outputAmount = typeof yieldEntry.amount === 'number' && Number.isFinite(yieldEntry.amount) && yieldEntry.amount > 0
+          ? yieldEntry.amount
+          : 1;
+        recipeByProduct.set(yieldEntry.id, { inputs: action.inputs, outputAmount });
       }
     }
   }
@@ -201,10 +205,10 @@ function equipmentMaterialCost(equipmentId, depth) {
     process.exit(1);
   }
   if (equipmentCostCache.has(equipmentId)) return equipmentCostCache.get(equipmentId);
-  const inputs = recipeByProduct.get(equipmentId);
-  if (!inputs) return null;
+  const recipe = recipeByProduct.get(equipmentId);
+  if (!recipe) return null;
   let cost = 0;
-  for (const [inputId, quantity] of Object.entries(inputs)) {
+  for (const [inputId, quantity] of Object.entries(recipe.inputs)) {
     const amount = Number(quantity);
     if (!Number.isFinite(amount) || amount <= 0) return null;
     if (inputId.startsWith('equipment.')) {
@@ -217,6 +221,7 @@ function equipmentMaterialCost(equipmentId, depth) {
       cost += sellPrice * amount;
     }
   }
+  cost /= recipe.outputAmount;
   equipmentCostCache.set(equipmentId, cost);
   return cost;
 }
@@ -274,13 +279,16 @@ function calculateEnhancedEquipmentSeedPrice(baseMaterialCost, protectionUnitPri
   return Math.round(baseSellPrice + row.beta * protectionUnitPrice + row.fee);
 }
 
-// 统一挂售清单：物品价 = 回收价一半、装备 +0 = 材料成本价、强化变体 +10/+20 = 含强化折旧公式单价；定价基准写入 SQL 注释备查。
+// 统一挂售清单：物品价 = max(2, 回收价)、装备 +0 = max(2, 2*材料成本价)、强化变体 +10/+20 = 含强化折旧公式单价；定价基准写入 SQL 注释备查。
 // 基础变体幂等键沿用 system-seed:{assetId}（与历史种子兼容），强化变体追加 :{variant} 后缀，
 // 保证重复执行只为缺失变体补挂。
 const listings = [
-  ...items.map(item => ({ id: item.id, variant: '', name: item.name, price: item.sellPrice / 2, basis: `回收价 ${item.sellPrice} → 挂售价 ${item.sellPrice / 2}` })),
+  ...items.map(item => {
+    const price = Math.max(2, Math.ceil(item.sellPrice));
+    return { id: item.id, variant: '', name: item.name, price, basis: `回收底价 max(2, ${item.sellPrice}) → 挂售价 ${price}` };
+  }),
   ...equipments.flatMap(equipment => [
-    { id: equipment.id, variant: '', name: equipment.name, price: equipment.cost, basis: `锻造材料成本价 ${equipment.cost}` },
+    { id: equipment.id, variant: '', name: equipment.name, price: Math.max(2, Math.ceil(equipment.cost * 2)), basis: `白板系统回收底价 max(2, 2*${equipment.cost})` },
     ...enhancedSeedLevels.map(level => {
       const protectionPrice = resolveProtectionUnitPrice(equipment.protectionItems, equipment.cost * 2);
       const price = calculateEnhancedEquipmentSeedPrice(equipment.cost, protectionPrice, level);
@@ -296,15 +304,15 @@ const esc = (text) => String(text).replace(/'/g, "''");
 const lines = [];
 lines.push(`-- 由 scripts/seed-market-system-listings.sh 生成：系统身份坊市挂售种子`);
 lines.push(`-- 分区 ${partitionId}，挂单 ${listings.length} 条（物品 ${items.length} + 装备 ${equipments.length}×3 档变体），每条 ${listingQuantity} 份`);
-lines.push(`-- 挂售价口径：物品 = 回收价 / 2，装备 +0 = 材料成本价，+10/+20 = CalculateEquipmentSellPrice(2*cost, protectionPrice, level)`);
+lines.push(`-- 挂售价口径：物品 = max(2, 回收价)，装备 +0 = max(2, 2*材料成本价)，+10/+20 = CalculateEquipmentSellPrice(2*cost, protectionPrice, level)`);
 lines.push('BEGIN;');
 lines.push('');
 lines.push('-- 系统身份：不可登录账号 + 货架玩家（固定 UUID 幂等）');
 lines.push(`INSERT INTO identity.accounts
-    (account_id, login_normalized, password_hash, password_salt, password_iterations, status, created_at, updated_at)
+    (account_id, login_normalized, password_hash, password_salt, password_iterations, status, is_bot, created_at, updated_at)
 VALUES ('${accountId}', '${systemLogin}',
-        sha256(random()::text::bytea), sha256(random()::text::bytea), 100000, 1, now(), now())
-ON CONFLICT (account_id) DO NOTHING;`);
+        sha256(random()::text::bytea), sha256(random()::text::bytea), 100000, 1, true, now(), now())
+ON CONFLICT (account_id) DO UPDATE SET is_bot = true;`);
 lines.push('');
 lines.push(`INSERT INTO identity.players
     (player_id, account_id, display_name, display_name_normalized, created_at, last_seen_at, status)

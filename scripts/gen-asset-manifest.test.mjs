@@ -116,3 +116,20 @@ test('独立 HD 包无 manifest 可显式生成，否则缺失 Vite manifest 必
   assert.deepEqual(Object.keys(manifest.files), ['/hd/items/item.test.webp'])
   assert.equal(manifest.hdAliases, undefined)
 })
+
+test('未进入 Vite manifest 的遗留 PNG 图标与带尾斜杠的 --prefix 均能正确拦截与归一', t => {
+  const { repo, root, dist, run, write } = fixture(t)
+  const strayPng = path.join(root, 'src', 'assets', 'items', 'item.stray.png')
+  write(strayPng, 'PNG')
+  const rejected = run(dist)
+  assert.equal(rejected.status, 1, rejected.stderr)
+  assert.match(rejected.stderr, /item\.stray\.png/)
+
+  rmSync(strayPng)
+  const pack = path.join(repo, 'hd-pack-slash')
+  write(path.join(pack, 'items', 'item.test.webp'), webp64)
+  const normalized = run(pack, ['--prefix', '/hd/', '--no-vite-manifest'])
+  assert.equal(normalized.status, 0, normalized.stderr)
+  const manifest = JSON.parse(readFileSync(path.join(pack, 'asset-manifest.json'), 'utf8'))
+  assert.deepEqual(Object.keys(manifest.files), ['/hd/items/item.test.webp'])
+})

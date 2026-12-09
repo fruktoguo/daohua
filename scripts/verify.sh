@@ -283,7 +283,7 @@ run_frontend_pipeline() {
   if [[ "$QUICK" -eq 0 ]]; then
     # 前端纯逻辑与工具单测（node:test）：启用 --experimental-strip-types 直跑 TS 测试模块。
     printf '%s\n' '==> 前端逻辑与工具单测'
-    node --experimental-strip-types --test "frontend/src/**/*.test.mjs" "scripts/gen-asset-manifest.test.mjs" "scripts/classify-release-scope.test.mjs" ".agents/skills/gityx-publish/scripts/gityx-publish.test.mjs"
+    node --experimental-strip-types --test "frontend/src/**/*.test.mjs" "scripts/gen-asset-manifest.test.mjs" "scripts/check-log-markup.test.mjs" "scripts/classify-release-scope.test.mjs" ".agents/skills/gityx-publish/scripts/gityx-publish.test.mjs"
 
     # 契约脚本的唯一既有入口是 tests/Server.Tests/FrontendContractTests（随 --backend 跑）。
     # 全量/后端模式下它已被执行，此处再跑就是同一个脚本重复一遍；

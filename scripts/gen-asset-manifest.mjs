@@ -146,6 +146,29 @@ function buildHdAliases(viteManifestPath, viteRoot) {
   }
   const aliases = {}
   const violations = []
+  const checkedItems = new Set()
+  function checkItemIcon(relSrc) {
+    if (checkedItems.has(relSrc)) return
+    checkedItems.add(relSrc)
+    try {
+      const size = /\.webp$/i.test(relSrc) ? webpPixelSize(path.resolve(viteRoot, relSrc)) : null
+      if (!size) violations.push(`${relSrc}（无法解析 WebP 尺寸头或后缀不是 .webp）`)
+      else if (size.width !== ITEM_ICON_PIXELS || size.height !== ITEM_ICON_PIXELS) {
+        violations.push(`${relSrc} (${size.width}x${size.height})`)
+      }
+    } catch (err) {
+      violations.push(`${relSrc}（无法读取源文件: ${err.message}）`)
+    }
+  }
+
+  const itemsDir = path.join(viteRoot, 'src', 'assets', 'items')
+  if (fs.existsSync(itemsDir) && fs.statSync(itemsDir).isDirectory()) {
+    for (const entry of fs.readdirSync(itemsDir, { withFileTypes: true })) {
+      if (!entry.isFile() || entry.name.startsWith('.')) continue
+      checkItemIcon(`src/assets/items/${entry.name}`)
+    }
+  }
+
   for (const [key, info] of Object.entries(manifest)) {
     if (!info || typeof info.file !== 'string' || !info.file || (info.src !== undefined && (typeof info.src !== 'string' || !info.src))) {
       throw new Error(`Vite manifest 条目格式错误: ${viteManifestPath} (${key})`)
@@ -155,17 +178,11 @@ function buildHdAliases(viteManifestPath, viteRoot) {
     if (!m) continue
     const kind = m[1]
     if (kind === 'items') {
-      try {
-        const size = /\.webp$/i.test(src) ? webpPixelSize(path.resolve(viteRoot, src)) : null
-        if (!size) violations.push(`${src}（无法解析 WebP 尺寸头或后缀不是 .webp）`)
-        else if (size.width !== ITEM_ICON_PIXELS || size.height !== ITEM_ICON_PIXELS) {
-          violations.push(`${src} (${size.width}x${size.height})`)
-        }
-      } catch (err) {
-        violations.push(`${src}（无法读取源文件: ${err.message}）`)
-      }
+      checkItemIcon(src)
+    } else if (!/\.webp$/i.test(src)) {
+      violations.push(`${src}（建筑图标后缀必须是 .webp）`)
     }
-    const itemId = m[2].replace(/\.(webp|png|jpe?g|gif|svg)$/i, '')
+    const itemId = m[2].replace(/\.webp$/i, '')
     if (itemId) aliases[`/${info.file}`] = `/hd/${kind}/${itemId}.webp`
   }
   if (violations.length > 0) {
@@ -190,9 +207,10 @@ function main() {
 
   const files = {}
   const absFiles = walk(dir)
+  const normalizedPrefix = args.prefix ? `/${args.prefix.replace(/^\/+|\/+$/g, '')}` : ''
   for (const abs of absFiles) {
     const rel = path.relative(dir, abs).split(path.sep).join('/')
-    const key = `${args.prefix}/${rel}`
+    const key = `${normalizedPrefix}/${rel}`
     const stat = fs.statSync(abs)
     files[key] = { sha256: sha256File(abs), size: stat.size }
   }
