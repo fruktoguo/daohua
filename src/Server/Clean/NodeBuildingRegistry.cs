@@ -133,22 +133,29 @@ public sealed class PostgresNodeBuildingRepository(NpgsqlDataSource dataSource)
         try
         {
             EconomyCommitOutcomeUnknownException? unknown = null;
+            var txId = context.RequestId != Guid.Empty ? context.RequestId : Guid.NewGuid();
             for (var attempt = 0; ; attempt++)
             {
                 try
                 {
                     using var confirmation = unknown is null ? null : new CancellationTokenSource(TimeSpan.FromSeconds(10));
                     return await ContributeOnceAsync(nodeId, buildingId, definition, requested, context,
-                        confirmation?.Token ?? cancellationToken, confirmOnly: unknown is not null).ConfigureAwait(false);
+                        confirmation?.Token ?? cancellationToken, confirmAfterUnknown: unknown is not null,
+                        transactionId: txId,
+                        onUnknownConfirmedUncommitted: () =>
+                        {
+                            unknown = null;
+                            txId = Guid.NewGuid();
+                        }).ConfigureAwait(false);
                 }
                 catch (PostgresException exception) when (exception.SqlState is "40001" or "40P01"
-                    && attempt < 5 && unknown is null && !cancellationToken.IsCancellationRequested)
+                    && attempt < 5 && !cancellationToken.IsCancellationRequested)
                 {
-                    await Task.Delay(TimeSpan.FromMilliseconds(25 * (attempt + 1)), cancellationToken).ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromMilliseconds(25 * (attempt + 1)),
+                        unknown is null ? cancellationToken : CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (EconomyCommitOutcomeUnknownException exception) when (unknown is null)
                 {
-                    // COMMIT 不确定时只查历史 applied，不能重新裁决当前建筑或扣材料。
                     unknown = exception;
                 }
                 catch (Exception exception) when (unknown is not null)
@@ -167,11 +174,14 @@ public sealed class PostgresNodeBuildingRepository(NpgsqlDataSource dataSource)
     internal async ValueTask<NodeBuildingWriteOutcome> ContributeOnceAsync(
         string nodeId, string buildingId, BuildingDefinition definition,
         IReadOnlyDictionary<string, double> requested, NodeBuildingContributionTransaction context,
-        CancellationToken cancellationToken, bool confirmOnly)
+        CancellationToken cancellationToken, bool confirmAfterUnknown,
+        Guid? transactionId = null, Action? onUnknownConfirmedUncommitted = null)
     {
         try
         {
-            return await ContributeCoreAsync(nodeId, buildingId, definition, requested, context, cancellationToken, confirmOnly)
+            return await ContributeCoreAsync(nodeId, buildingId, definition, requested, context, cancellationToken,
+                    confirmAfterUnknown, transactionId ?? (context.RequestId != Guid.Empty ? context.RequestId : Guid.NewGuid()),
+                    onUnknownConfirmedUncommitted)
                 .ConfigureAwait(false);
         }
         catch (EconomyInsufficientBalanceException)
@@ -183,26 +193,40 @@ public sealed class PostgresNodeBuildingRepository(NpgsqlDataSource dataSource)
     private async ValueTask<NodeBuildingWriteOutcome> ContributeCoreAsync(
         string nodeId, string buildingId, BuildingDefinition definition,
         IReadOnlyDictionary<string, double> requested, NodeBuildingContributionTransaction context,
-        CancellationToken cancellationToken, bool confirmOnly)
+        CancellationToken cancellationToken, bool confirmAfterUnknown, Guid transactionId,
+        Action? onUnknownConfirmedUncommitted)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
         var existing = await PostgresEconomyRepository.TryLoadCommittedAsync(
-            connection, transaction, context.IdempotencyKey, cancellationToken, lockRow: !confirmOnly);
+            connection, transaction, context.IdempotencyKey, cancellationToken, lockRow: true);
         if (existing is not null)
         {
             var applied = ReadAppliedMaterials(existing.ResultPayload);
-            var replayRequest = CreateContributionRequest(nodeId, buildingId, requested, applied, context);
+            var replayRequest = CreateContributionRequest(nodeId, buildingId, requested, applied, context, existing.TransactionId);
             var replay = PostgresEconomyRepository.ValidateReplay(replayRequest, existing);
             // 返回当前活行仅刷新派生缓存，不改变建筑；实际接纳量始终来自首次提交的结果。
-            var live = confirmOnly ? null : await SelectForUpdateAsync(connection, transaction, nodeId, buildingId, cancellationToken);
+            var live = await SelectForUpdateAsync(connection, transaction, nodeId, buildingId, cancellationToken);
             return new NodeBuildingWriteOutcome(NodeBuildingWriteStatus.Applied, live, applied, replay);
         }
 
-        if (confirmOnly) throw new InvalidOperationException("未找到建筑贡献已提交的幂等事实。");
         await PostgresEconomyRepository.CheckRuntimeOwnerAsync(connection, transaction, context.PlayerId,
             context.RequiredRuntimeOwner, cancellationToken);
         var row = await SelectForUpdateAsync(connection, transaction, nodeId, buildingId, cancellationToken);
+        if (confirmAfterUnknown)
+        {
+            existing = await PostgresEconomyRepository.TryLoadCommittedAsync(
+                connection, transaction, context.IdempotencyKey, cancellationToken, lockRow: true);
+            if (existing is not null)
+            {
+                var applied = ReadAppliedMaterials(existing.ResultPayload);
+                var replayRequest = CreateContributionRequest(nodeId, buildingId, requested, applied, context, existing.TransactionId);
+                var replay = PostgresEconomyRepository.ValidateReplay(replayRequest, existing);
+                return new NodeBuildingWriteOutcome(NodeBuildingWriteStatus.Applied, row, applied, replay);
+            }
+            onUnknownConfirmedUncommitted?.Invoke();
+            transactionId = Guid.NewGuid();
+        }
         if (row is null) return new NodeBuildingWriteOutcome(NodeBuildingWriteStatus.NotFound);
         if (row.TargetLevel <= 0) return new NodeBuildingWriteOutcome(NodeBuildingWriteStatus.Idle, row);
         var required = NodeBuildingRules.RequiredMaterials(definition, row.TargetLevel, nodeId);
@@ -218,7 +242,7 @@ public sealed class PostgresNodeBuildingRepository(NpgsqlDataSource dataSource)
         if (appliedMaterials.Count == 0)
             return new NodeBuildingWriteOutcome(NodeBuildingWriteStatus.NothingToContribute, row);
 
-        var request = CreateContributionRequest(nodeId, buildingId, requested, appliedMaterials, context);
+        var request = CreateContributionRequest(nodeId, buildingId, requested, appliedMaterials, context, transactionId);
         var economy = await PostgresEconomyRepository.CommitCoreAsync(connection, transaction, request, cancellationToken);
         if (economy.AlreadyCommitted)
             return new NodeBuildingWriteOutcome(NodeBuildingWriteStatus.Applied, null, ReadAppliedMaterials(economy.ResultPayload), economy);
@@ -235,14 +259,14 @@ public sealed class PostgresNodeBuildingRepository(NpgsqlDataSource dataSource)
             ContributedMaterials = merged
         };
         await UpdateLockedRowAsync(connection, transaction, nodeId, updated, cancellationToken);
-        await PostgresEconomyRepository.CommitTransactionAsync(transaction, context.RequestId, cancellationToken);
+        await PostgresEconomyRepository.CommitTransactionAsync(transaction, transactionId, cancellationToken);
         return new NodeBuildingWriteOutcome(NodeBuildingWriteStatus.Applied, updated, appliedMaterials, economy);
     }
 
     private static EconomyTransactionRequest CreateContributionRequest(string nodeId, string buildingId,
         IReadOnlyDictionary<string, double> requested, IReadOnlyDictionary<string, double> applied,
-        NodeBuildingContributionTransaction context)
-        => new(context.RequestId, context.IdempotencyKey, context.TransactionType, context.PlayerId,
+        NodeBuildingContributionTransaction context, Guid? transactionId = null)
+        => new(transactionId ?? context.RequestId, context.IdempotencyKey, context.TransactionType, context.PlayerId,
             applied.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .Select(pair => new AssetDelta(context.PlayerId, pair.Key, string.Empty, -pair.Value)).ToArray(),
             context.OccurredAt, JsonSerializer.SerializeToUtf8Bytes(new
@@ -737,6 +761,7 @@ public sealed class NodeBuildingRegistry(
         try
         {
             EconomyCommitOutcomeUnknownException? unknown = null;
+            var txId = context.RequestId != Guid.Empty ? context.RequestId : Guid.NewGuid();
             for (var attempt = 0; ; attempt++)
             {
                 try
@@ -751,7 +776,13 @@ public sealed class NodeBuildingRegistry(
                         outcome = await repository.ContributeOnceAsync(
                             nodeId, buildingId, definition, requested, context,
                             confirmation?.Token ?? CancellationToken.None,
-                            confirmOnly: unknown is not null).ConfigureAwait(false);
+                            confirmAfterUnknown: unknown is not null,
+                            transactionId: txId,
+                            onUnknownConfirmedUncommitted: () =>
+                            {
+                                unknown = null;
+                                txId = Guid.NewGuid();
+                            }).ConfigureAwait(false);
                         if (outcome.State is { } live) AdoptState(nodeId, live);
                     }
                     finally
@@ -769,9 +800,10 @@ public sealed class NodeBuildingRegistry(
                     };
                 }
                 catch (PostgresException exception) when (exception.SqlState is "40001" or "40P01"
-                    && attempt < 5 && unknown is null && !cancellationToken.IsCancellationRequested)
+                    && attempt < 5 && !cancellationToken.IsCancellationRequested)
                 {
-                    await Task.Delay(TimeSpan.FromMilliseconds(25 * (attempt + 1)), cancellationToken).ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromMilliseconds(25 * (attempt + 1)),
+                        unknown is null ? cancellationToken : CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (EconomyCommitOutcomeUnknownException exception) when (unknown is null)
                 {
@@ -816,6 +848,25 @@ public sealed class NodeBuildingRegistry(
         try
         {
             if (await repository.TryLoadAsync(nodeId, buildingId, ct) is { } state) AdoptState(nodeId, state);
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>移除已解散宗门驻地等销毁节点的内存建筑缓存与已发布快照条目。</summary>
+    public async ValueTask RemoveNodeAsync(string nodeId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(nodeId) || !_loaded) return;
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var removed = _nodes.Remove(nodeId);
+            _versions.Remove(nodeId);
+            if (removed || _snapshot.ContainsKey(nodeId))
+            {
+                var next = new Dictionary<string, NodeBuildingSnapshot>(_snapshot, StringComparer.Ordinal);
+                next.Remove(nodeId);
+                Volatile.Write(ref _snapshot, next);
+            }
         }
         finally { _gate.Release(); }
     }

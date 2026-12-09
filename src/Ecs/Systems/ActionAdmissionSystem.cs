@@ -265,6 +265,144 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         return TryPlanAutoTravel(player, action, definition, gameData, out _, out _, out _);
     }
 
+    /// <summary>
+    /// 供在线调度器无副作用判定：处于 <c>Running</c> 且 <c>ProgressSeconds &lt;= 0</c> 的队首计时行动是否存在待立即执行的 <c>t0</c> 状态跃迁
+    /// （材料/底蕴/境界不足即将转入 Blocked 或轮转、待交接的 <c>LoadoutPreset</c> 会实际改变当前装备/技艺特质/自动使用槽，或背包中有可自动激活的战外加速/持续熏香），
+    /// 仅在上述跃迁待发生时返回 <c>true</c> 触发 <c>0s</c> 立即唤醒，已准入无跳变行动绝不产生 <c>0ms</c> 空转。
+    /// </summary>
+    internal static bool NeedsImmediateTimedAdmission(
+        IPlayerResourceContext player,
+        IPlayerActionState action,
+        ActionDefinition definition,
+        GameDataCatalog gameData,
+        IReadOnlyDictionary<AssetKey, double>? assetBalances)
+    {
+        var foundationCost = ResolveActionFoundationCost(player, definition, gameData);
+        var hasFoundation = foundationCost <= 0 || player.Progression.Foundation + 1e-9 >= foundationCost;
+        if (!hasFoundation)
+            return true;
+
+        var levelUnlocked = definition.FoundationCostRatio <= 0
+            || player.Progression.RealmLevel >= CraftingRecipeRules.ResolveRequiredRealmLevel(definition, gameData);
+        if (!levelUnlocked)
+            return true;
+
+        AssetWallet? wallet = null;
+        if (assetBalances is not null)
+        {
+            wallet = new AssetWallet(player.PlayerId);
+            if (assetBalances.Count > 0)
+            {
+                wallet.Restore(assetBalances.Select(
+                    pair => new AssetBalance(player.PlayerId, pair.Key, pair.Value, 0)));
+            }
+        }
+
+        PlayerLoadoutPresetApplication? candidate = null;
+        PlayerLoadoutState? candidateLoadout = null;
+        IReadOnlyList<AutoUseSlotState>? candidateAutoUse = null;
+        IReadOnlyDictionary<string, int>? candidateTechniqueTraits = null;
+        var loadoutChangesTimedState = false;
+
+        if (action.Intent.LoadoutPreset is not null && player.Settings.AppliedPresetActionId != action.Id)
+        {
+            if (wallet is not null)
+            {
+                candidate = ResolveLoadoutHandoff(player, action, gameData, wallet, deltas: null);
+            }
+            else
+            {
+                candidate = PlayerLoadoutPresets.Resolve(
+                    player,
+                    action.Intent.LoadoutPreset,
+                    gameData,
+                    key => player.Loadout.Equipment.Any(
+                        e => EnhancementRules.KeyFor(new ItemId(e.ItemId), (int)e.EnhancementLevel) == key) ? 1d : 0d);
+            }
+
+            if (candidate is not null)
+            {
+                candidateLoadout = new PlayerLoadoutState();
+                candidateLoadout.Equipment.AddRange(
+                    candidate.Config.Equipment.Select(item => new PlayerEquipmentSlot(item.ItemId, item.EnhancementLevel)));
+                candidateAutoUse = PlayerLoadoutPresets.MergeAutoUse(player.Settings.AutoUseSlots, candidate.Config.AutoUseSlots);
+                candidateTechniqueTraits = CombatTraitRules.CaptureTechniqueTraits(
+                    candidate.Config.TraitIds, player.Progression.UnlockedTraits);
+
+                var currentTechniqueTraits = CombatTraitRules.CaptureTechniqueTraits(
+                    player.Progression.TraitIds, player.Progression.UnlockedTraits);
+                var equipChanged = wallet is not null && !player.Loadout.Equipment.SequenceEqual(candidateLoadout.Equipment);
+                var traitsChanged = currentTechniqueTraits.Count != candidateTechniqueTraits.Count
+                    || currentTechniqueTraits.Any(kv => !candidateTechniqueTraits.TryGetValue(kv.Key, out var lv) || lv != kv.Value);
+                var autoUseChanged = !player.Settings.AutoUseSlots.SequenceEqual(candidateAutoUse);
+                loadoutChangesTimedState = equipChanged || traitsChanged || autoUseChanged;
+            }
+        }
+
+        if (wallet is not null)
+        {
+            if (!HasAvailableRecipeInputs(player, definition, gameData, wallet, deltas: null, out _, candidateLoadout))
+                return true;
+
+            if (definition.Kind == ActionKind.Enhancement)
+            {
+                if (definition.Id.Value == EnhancementRules.ActionId)
+                {
+                    var techniqueLevel = TechniqueCatalog.LevelFor(
+                        player.Loadout.TechniqueExperiences.TryGetValue(TechniqueCatalog.Enhancement, out var storedExp) ? storedExp : 0,
+                        gameData.RealmProgression);
+                    var enhancementBonus = EnhancementRules.EffectiveEnhancementSuccessBonus(
+                        candidateAutoUse ?? player.Settings.AutoUseSlots, gameData);
+                    var effectiveTraits = action.LockedTechniqueTraits
+                        ?? candidateTechniqueTraits
+                        ?? CombatTraitRules.CaptureTechniqueTraits(player.Progression.TraitIds, player.Progression.UnlockedTraits);
+                    var spiritStoneMultiplier = CombatTraitRules.EnhancementSpiritStoneMultiplier(effectiveTraits);
+                    var prep = EnhancementRules.Resolve(
+                        candidateLoadout ?? player.Loadout,
+                        action.Intent,
+                        assetBalances!,
+                        gameData,
+                        techniqueLevel,
+                        out _,
+                        out _,
+                        action.EnhancementCurrentLevel,
+                        enhancementBonus,
+                        player.Actions,
+                        action.Id,
+                        spiritStoneMultiplier);
+                    if (prep is null)
+                        return true;
+                }
+                else if (SecretArtRules.IsSecretArtAction(definition.Id.Value))
+                {
+                    if (!CheckSecretArtInputs(player, action, definition, gameData, wallet, deltas: null, out _, out _, candidateLoadout))
+                        return true;
+                }
+            }
+        }
+
+        if (loadoutChangesTimedState)
+            return true;
+
+        if (assetBalances is not null)
+        {
+            var effectiveAutoUse = candidateAutoUse ?? player.Settings.AutoUseSlots;
+            var barId = AutoUseBar.For(definition);
+            for (var i = 0; i < effectiveAutoUse.Count; i++)
+            {
+                var slot = effectiveAutoUse[i];
+                if (slot.RemainingDurationSeconds <= 0
+                    && TryGetSustainedConsumable(slot, barId, definition, gameData, out var item, out _)
+                    && assetBalances.GetValueOrDefault(new AssetKey(item.Id)) + 1e-12 >= 1d)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static bool TryPlanAutoTravel(
         IPlayerResourceContext player,
         IPlayerActionState action,

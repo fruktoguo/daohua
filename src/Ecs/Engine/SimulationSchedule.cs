@@ -28,7 +28,8 @@ public static class SimulationSchedule
     public static DateTimeOffset? NextVisibleBoundaryUtc(
         IPlayerResourceContext player,
         GameDataCatalog gameData,
-        CombatEncounterState? liveBattle = null)
+        CombatEncounterState? liveBattle = null,
+        IReadOnlyDictionary<AssetKey, double>? assetBalances = null)
     {
         var from = player.LastSimulatedAt;
         var fromUnix = from.ToUnixTimeMilliseconds() / 1000d;
@@ -156,15 +157,24 @@ public static class SimulationSchedule
                 }
                 else
                 {
-                    var duration = TimedActionDurationRules.Calculate(player, action, definition, gameData, assets: null);
-                    if (duration > 0)
+                    if (action.Status == ActionQueueStatus.Running
+                        && action.ProgressSeconds <= 0
+                        && ActionAdmissionSystem.NeedsImmediateTimedAdmission(player, action, definition, gameData, assetBalances))
                     {
-                        Consider(Math.Max(0, duration - action.ProgressSeconds));
+                        Consider(0);
                     }
                     else
                     {
-                        // 强化背包物品首次未锁定 EnhancementCurrentLevel 时需立即唤醒完成准入锁定。
-                        Consider(0);
+                        var duration = TimedActionDurationRules.Calculate(player, action, definition, gameData, assets: null);
+                        if (duration > 0)
+                        {
+                            Consider(Math.Max(0, duration - action.ProgressSeconds));
+                        }
+                        else
+                        {
+                            // 强化背包物品首次未锁定 EnhancementCurrentLevel 时需立即唤醒完成准入锁定。
+                            Consider(0);
+                        }
                     }
                 }
             }

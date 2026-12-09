@@ -409,6 +409,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                     """, ct, zongmen.Id, now, zongmen.AnchorNodeId);
                 await RunAsync(connection, transaction, "DELETE FROM social.zongmen_requests WHERE zongmen_id=$1", ct, zongmen.Id);
                 await RunAsync(connection, transaction, "DELETE FROM social.zongmen_members WHERE zongmen_id=$1", ct, zongmen.Id);
+                await RunAsync(connection, transaction, "DELETE FROM game.node_buildings WHERE node_id=$1", ct, zongmen.NodeId);
                 await RunAsync(connection, transaction, "UPDATE social.zongmen SET disbanded_at=$2 WHERE zongmen_id=$1", ct, zongmen.Id, now);
             }
             return (zongmen.Id, target);

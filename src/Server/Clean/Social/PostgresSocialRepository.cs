@@ -611,6 +611,8 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
         try
         {
             EconomyCommitOutcomeUnknownException? unknown = null;
+            var escrowIdempotencyKey = $"doudizhu-escrow:{state.GameId:D}";
+            var escrowTxId = DeterministicTransactionId(escrowIdempotencyKey);
             for (var attempt = 1; ; attempt++)
             {
                 using var confirmation = unknown is null ? null : new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -618,18 +620,41 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
                 try
                 {
                     await using var connection = await dataSource.OpenConnectionAsync(token);
-                    if (unknown is not null)
+                    await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token);
+                    var balances = state.PlayerIds.ToDictionary(pid => pid, _ => 0d);
+                    await using (var balCmd = new NpgsqlCommand("""
+                        SELECT player_id, quantity
+                        FROM economy.player_asset_balances
+                        WHERE player_id = ANY($1) AND asset_id = 'currency.spirit-stone' AND variant = ''
+                        ORDER BY player_id FOR UPDATE
+                        """, connection, transaction))
                     {
-                        await using var checkCreated = new NpgsqlCommand(
-                            "SELECT 1 FROM social.doudizhu_games WHERE game_id = $1 AND status = 0",
-                            connection);
-                        checkCreated.Parameters.AddWithValue(state.GameId);
-                        if (await checkCreated.ExecuteScalarAsync(token) is not null)
-                            return DouDiZhuCreateGameResult.Ok;
-                        throw unknown;
+                        balCmd.Parameters.AddWithValue(state.PlayerIds.Order().ToArray());
+                        await using var reader = await balCmd.ExecuteReaderAsync(token);
+                        while (await reader.ReadAsync(token)) balances[reader.GetGuid(0)] = reader.GetDouble(1);
                     }
 
-                    await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token);
+                    if (unknown is not null)
+                    {
+                        var committedEscrow = await PostgresEconomyRepository.TryLoadCommittedAsync(
+                            connection, transaction, escrowIdempotencyKey, token, lockRow: true);
+                        if (committedEscrow is not null)
+                        {
+                            await transaction.RollbackAsync(token);
+                            return DouDiZhuCreateGameResult.Ok;
+                        }
+                        await using var checkCreated = new NpgsqlCommand(
+                            "SELECT 1 FROM social.doudizhu_games WHERE game_id = $1 FOR SHARE",
+                            connection, transaction);
+                        checkCreated.Parameters.AddWithValue(state.GameId);
+                        if (await checkCreated.ExecuteScalarAsync(token) is not null)
+                        {
+                            await transaction.RollbackAsync(token);
+                            return DouDiZhuCreateGameResult.Ok;
+                        }
+                        unknown = null;
+                        escrowTxId = Guid.NewGuid();
+                    }
 
                     var busyPlayers = new List<Guid>();
                     await using (var busyCmd = new NpgsqlCommand("""
@@ -651,19 +676,6 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
                         return new DouDiZhuCreateGameResult(false, BusyPlayerIds: busyPlayers);
                     }
 
-                    var balances = state.PlayerIds.ToDictionary(pid => pid, _ => 0d);
-                    await using (var balCmd = new NpgsqlCommand("""
-                        SELECT player_id, quantity
-                        FROM economy.player_asset_balances
-                        WHERE player_id = ANY($1) AND asset_id = 'currency.spirit-stone' AND variant = ''
-                        ORDER BY player_id FOR UPDATE
-                        """, connection, transaction))
-                    {
-                        balCmd.Parameters.AddWithValue(state.PlayerIds.Order().ToArray());
-                        await using var reader = await balCmd.ExecuteReaderAsync(token);
-                        while (await reader.ReadAsync(token)) balances[reader.GetGuid(0)] = reader.GetDouble(1);
-                    }
-
                     var insufficient = state.PlayerIds.Where(pid => balances[pid] < requiredEscrow).ToArray();
                     if (insufficient.Length > 0)
                     {
@@ -674,13 +686,12 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
                     var escrowDeltas = state.PlayerIds
                         .Select(pid => new AssetDelta(pid, "currency.spirit-stone", string.Empty, -requiredEscrow))
                         .ToArray();
-                    var escrowTxId = DeterministicTransactionId($"doudizhu-escrow:{state.GameId:D}");
                     try
                     {
                         await PostgresEconomyRepository.CommitCoreAsync(connection, transaction,
                             new EconomyTransactionRequest(
                                 escrowTxId,
-                                $"doudizhu-escrow:{state.GameId:D}",
+                                escrowIdempotencyKey,
                                 "doudizhu.escrow",
                                 state.PlayerIds[0],
                                 escrowDeltas,
@@ -730,13 +741,14 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
                         await markOld.ExecuteNonQueryAsync(token);
                     }
 
-                    await PostgresEconomyRepository.CommitTransactionAsync(transaction, state.GameId, token);
+                    await PostgresEconomyRepository.CommitTransactionAsync(transaction, escrowTxId, token);
                     return DouDiZhuCreateGameResult.Ok;
                 }
-                catch (PostgresException ex) when (ex.SqlState is "40001" or "40P01" && attempt < DouDiZhuSerializableRetryAttempts && unknown is null && !cancellationToken.IsCancellationRequested)
+                catch (PostgresException ex) when (ex.SqlState is "40001" or "40P01" && attempt < DouDiZhuSerializableRetryAttempts && !cancellationToken.IsCancellationRequested)
                 {
                     var jitter = TimeSpan.FromMilliseconds(Random.Shared.Next(0, 25));
-                    await Task.Delay(DouDiZhuSerializableRetryBackoff[attempt - 1] + jitter, cancellationToken);
+                    await Task.Delay(DouDiZhuSerializableRetryBackoff[attempt - 1] + jitter,
+                        unknown is null ? cancellationToken : CancellationToken.None);
                 }
                 catch (EconomyCommitOutcomeUnknownException ex) when (unknown is null)
                 {
@@ -879,6 +891,8 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
         try
         {
             EconomyCommitOutcomeUnknownException? unknown = null;
+            var settleIdempotencyKey = $"doudizhu:{state.GameId:D}";
+            var settleTxId = DeterministicTransactionId(settleIdempotencyKey);
             for (var attempt = 1; ; attempt++)
             {
                 using var confirmation = unknown is null ? null : new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -886,30 +900,46 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
                 try
                 {
                     await using var connection = await dataSource.OpenConnectionAsync(token);
-                    if (unknown is not null)
-                    {
-                        await using var checkSettled = new NpgsqlCommand(
-                            "SELECT 1 FROM social.doudizhu_games WHERE game_id = $1 AND status = 1",
-                            connection);
-                        checkSettled.Parameters.AddWithValue(state.GameId);
-                        if (await checkSettled.ExecuteScalarAsync(token) is not null)
-                            return true;
-                        throw unknown;
-                    }
-
                     await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token);
                     double escrowedStake;
-                    await using (var gate = new NpgsqlCommand("SELECT state_version, state::text FROM social.doudizhu_games WHERE game_id = $1 AND status = 0 FOR UPDATE", connection, transaction))
+                    await using (var gate = new NpgsqlCommand("SELECT status, state_version, state::text FROM social.doudizhu_games WHERE game_id = $1 FOR UPDATE", connection, transaction))
                     {
                         gate.Parameters.AddWithValue(state.GameId);
                         await using var gateReader = await gate.ExecuteReaderAsync(token);
-                        if (!await gateReader.ReadAsync(token) || gateReader.GetInt64(0) != expectedVersion)
+                        if (!await gateReader.ReadAsync(token))
                         {
                             await gateReader.CloseAsync();
                             await transaction.RollbackAsync(token);
                             return false;
                         }
-                        var stored = JsonSerializer.Deserialize<DouDiZhuGameState>(gateReader.GetString(1), PersistenceJson.Options);
+                        var rowStatus = gateReader.GetInt16(0);
+                        var storedVersion = gateReader.GetInt64(1);
+                        var storedJson = gateReader.GetString(2);
+                        await gateReader.CloseAsync();
+                        if (rowStatus == 1)
+                        {
+                            var confirmedReplay = unknown is not null;
+                            await transaction.RollbackAsync(token);
+                            return confirmedReplay;
+                        }
+                        if (unknown is not null)
+                        {
+                            var committedSettle = await PostgresEconomyRepository.TryLoadCommittedAsync(
+                                connection, transaction, settleIdempotencyKey, token, lockRow: true);
+                            if (committedSettle is not null)
+                            {
+                                await transaction.RollbackAsync(token);
+                                return true;
+                            }
+                            unknown = null;
+                            settleTxId = Guid.NewGuid();
+                        }
+                        if (storedVersion != expectedVersion)
+                        {
+                            await transaction.RollbackAsync(token);
+                            return false;
+                        }
+                        var stored = JsonSerializer.Deserialize<DouDiZhuGameState>(storedJson, PersistenceJson.Options);
                         escrowedStake = stored?.EscrowedStake ?? state.EscrowedStake;
                     }
 
@@ -934,9 +964,8 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
                     if (assetDeltas.Length > 0)
                     {
                         var actor = state.PlayerIds[state.WinnerSeat!.Value];
-                        var settleTxId = DeterministicTransactionId($"doudizhu:{state.GameId:D}");
                         await PostgresEconomyRepository.CommitCoreAsync(connection, transaction,
-                            new EconomyTransactionRequest(settleTxId, $"doudizhu:{state.GameId:D}", "doudizhu.settlement", actor,
+                            new EconomyTransactionRequest(settleTxId, settleIdempotencyKey, "doudizhu.settlement", actor,
                                 assetDeltas, state.UpdatedAt, JsonSerializer.SerializeToUtf8Bytes(settled, PersistenceJson.Options)), token);
                     }
                     var json = JsonSerializer.Serialize(settled, PersistenceJson.Options);
@@ -956,13 +985,14 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
                             return false;
                         }
                     }
-                    await PostgresEconomyRepository.CommitTransactionAsync(transaction, state.GameId, token);
+                    await PostgresEconomyRepository.CommitTransactionAsync(transaction, settleTxId, token);
                     return true;
                 }
-                catch (PostgresException ex) when (ex.SqlState is "40001" or "40P01" && attempt < DouDiZhuSerializableRetryAttempts && unknown is null && !cancellationToken.IsCancellationRequested)
+                catch (PostgresException ex) when (ex.SqlState is "40001" or "40P01" && attempt < DouDiZhuSerializableRetryAttempts && !cancellationToken.IsCancellationRequested)
                 {
                     var jitter = TimeSpan.FromMilliseconds(Random.Shared.Next(0, 25));
-                    await Task.Delay(DouDiZhuSerializableRetryBackoff[attempt - 1] + jitter, cancellationToken);
+                    await Task.Delay(DouDiZhuSerializableRetryBackoff[attempt - 1] + jitter,
+                        unknown is null ? cancellationToken : CancellationToken.None);
                 }
                 catch (EconomyCommitOutcomeUnknownException ex) when (unknown is null)
                 {

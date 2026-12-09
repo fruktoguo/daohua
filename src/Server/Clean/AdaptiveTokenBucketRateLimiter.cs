@@ -16,11 +16,13 @@ public sealed class AdaptiveTokenBucketRateLimiter : RateLimiter
     private readonly double _penaltyStepSeconds;
     private readonly int _maxPenaltyLevel;
     private readonly TimeSpan _decayWindow;
+    private readonly TimeSpan _idleRetention;
     private readonly TimeProvider _timeProvider;
     private readonly object _sync = new();
 
     private double _tokens;
     private DateTimeOffset _lastEvaluation;
+    private DateTimeOffset _lastActivity;
     private int _penaltyLevel;
     private DateTimeOffset? _lastRejection;
     private long _totalSuccessfulLeases;
@@ -35,13 +37,15 @@ public sealed class AdaptiveTokenBucketRateLimiter : RateLimiter
     /// <param name="penaltyStepSeconds">每级惩罚增加的回补间隔秒数。</param>
     /// <param name="decayWindow">惩罚衰减窗口：自最后一次被拒绝起每静默一个窗口降一级。</param>
     /// <param name="timeProvider">时间源，测试可注入假时钟。</param>
+    /// <param name="idleRetention">闲置分区保留时长：仅满桶、零惩罚且静默满该时长后才允许框架回收，默认 2 小时。</param>
     public AdaptiveTokenBucketRateLimiter(
         double tokenCap = 360,
         double baseIntervalSeconds = 10,
         double maxIntervalSeconds = 60,
         double penaltyStepSeconds = 10,
         TimeSpan? decayWindow = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        TimeSpan? idleRetention = null)
     {
         if (tokenCap <= 0) throw new ArgumentOutOfRangeException(nameof(tokenCap));
         if (baseIntervalSeconds <= 0) throw new ArgumentOutOfRangeException(nameof(baseIntervalSeconds));
@@ -53,13 +57,34 @@ public sealed class AdaptiveTokenBucketRateLimiter : RateLimiter
         _maxPenaltyLevel = Math.Max(0, (int)Math.Ceiling((maxIntervalSeconds - baseIntervalSeconds) / penaltyStepSeconds));
         _decayWindow = decayWindow ?? TimeSpan.FromMinutes(10);
         if (_decayWindow <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(decayWindow));
+        _idleRetention = idleRetention ?? TimeSpan.FromHours(2);
+        if (_idleRetention <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(idleRetention));
         _timeProvider = timeProvider ?? TimeProvider.System;
         _tokens = tokenCap;
-        _lastEvaluation = _timeProvider.GetUtcNow();
+        var now = _timeProvider.GetUtcNow();
+        _lastEvaluation = now;
+        _lastActivity = now;
     }
 
-    /// <summary>闲置分区存活时长：超过该时长无请求的分区由框架回收，避免离线玩家状态泄漏内存。</summary>
-    public override TimeSpan? IdleDuration => TimeSpan.FromHours(2);
+    /// <summary>
+    /// 分区当前已静默时长：仅当零惩罚、满桶且距最后一次请求满 <c>_idleRetention</c> 时返回实际静默时长，
+    /// 其余时刻严格返回 <c>null</c>，防止 <c>DefaultPartitionedRateLimiter</c> 每 10 秒心跳误驱逐活跃或受罚桶。
+    /// </summary>
+    public override TimeSpan? IdleDuration
+    {
+        get
+        {
+            lock (_sync)
+            {
+                var now = _timeProvider.GetUtcNow();
+                RefillTokens(now);
+                var idle = now - _lastActivity;
+                if (_penaltyLevel > 0 || _tokens < _tokenCap || idle < _idleRetention)
+                    return null;
+                return idle;
+            }
+        }
+    }
 
     /// <summary>当前惩罚档（测试与诊断观测用）：0 为基础 10 秒档，满级为 60 秒档。</summary>
     internal int CurrentPenaltyLevel
@@ -105,6 +130,7 @@ public sealed class AdaptiveTokenBucketRateLimiter : RateLimiter
         {
             var now = _timeProvider.GetUtcNow();
             RefillTokens(now);
+            _lastActivity = now;
             if (permitCount <= _tokens)
             {
                 _tokens -= permitCount;
@@ -114,7 +140,8 @@ public sealed class AdaptiveTokenBucketRateLimiter : RateLimiter
 
             Escalate(now);
             _totalFailedLeases++;
-            return new AdaptiveLease(false);
+            var retryAfterSeconds = Math.Max(0.001, (permitCount - _tokens) * CurrentIntervalSeconds());
+            return new AdaptiveLease(false, TimeSpan.FromSeconds(retryAfterSeconds));
         }
     }
 
@@ -152,15 +179,22 @@ public sealed class AdaptiveTokenBucketRateLimiter : RateLimiter
         _lastRejection = _penaltyLevel == 0 ? null : lastRejection + drop * _decayWindow;
     }
 
-    /// <summary>极简租约实现：无排队资源需要释放，仅承载获取结果。</summary>
-    private sealed class AdaptiveLease(bool acquired) : RateLimitLease
+    /// <summary>极简租约实现：无排队资源需要释放，拒绝时暴露 <see cref="MetadataName.RetryAfter"/>。</summary>
+    private sealed class AdaptiveLease(bool acquired, TimeSpan? retryAfter = null) : RateLimitLease
     {
         public override bool IsAcquired { get; } = acquired;
 
-        public override IEnumerable<string> MetadataNames => [];
+        public override IEnumerable<string> MetadataNames =>
+            retryAfter.HasValue ? [MetadataName.RetryAfter.Name] : [];
 
         public override bool TryGetMetadata(string metadataName, out object? metadata)
         {
+            if (retryAfter is { } delay
+                && string.Equals(metadataName, MetadataName.RetryAfter.Name, StringComparison.Ordinal))
+            {
+                metadata = delay;
+                return true;
+            }
             metadata = null;
             return false;
         }

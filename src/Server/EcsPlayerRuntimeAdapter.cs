@@ -1816,6 +1816,15 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     {
                         if (zongmen is null) return new PlayerCommandResult(false, "ZONGMEN_UNAVAILABLE", "宗门暂不可用。", before);
                         var zongmenNow = _simulationClock.UtcNow;
+                        string? disbandingNodeId = null;
+                        if (command == "zongmen.disband" && nodeBuildings is not null)
+                        {
+                            if (payload.TryGetProperty("zongmenId", out var zidEl) && zidEl.ValueKind == JsonValueKind.String
+                                && Guid.TryParse(zidEl.GetString(), out var parsedZid) && parsedZid != Guid.Empty)
+                                disbandingNodeId = ZongmenRules.ResidenceNodeId(parsedZid);
+                            else if (await zongmen.FindForPlayerAsync(playerId, cancellationToken) is { } ownBeforeDisband)
+                                disbandingNodeId = ownBeforeDisband.NodeId;
+                        }
                         var zongmenReceipt = CreateReceipt(playerId, requestId, command, payloadHash, before.StateVersion);
                         async ValueTask<EconomyTransactionResult> ApplyZongmen(CancellationToken ct) => await zongmen.ExecuteAsync(
                             playerId, requestId, command, payload, before.State.World.NodeId,
@@ -1829,6 +1838,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         receiptAlreadyCommitted = true;
                         await SyncWalletAfterCommitAsync(playerId, committed, _shutdownCts.Token);
+                        if (command == "zongmen.disband" && nodeBuildings is not null && disbandingNodeId is not null)
+                            await nodeBuildings.RemoveNodeAsync(disbandingNodeId, _shutdownCts.Token);
                         if (command == "zongmen.create" && nodeBuildings is not null && await zongmen.FindForPlayerAsync(playerId, _shutdownCts.Token) is { } created)
                             await nodeBuildings.RefreshBuildingAsync(created.NodeId, ZongmenRules.HallBuildingId, _shutdownCts.Token);
                         var zongmenReconcileNow = _simulationClock.UtcNow;
@@ -1952,7 +1963,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "WRONG_LOCATION", "宗门大殿只能建于宗门驻地。", before);
                         if (nodeBuildings is null)
                             return new PlayerCommandResult(false, "BUILDING_UNAVAILABLE", "建筑服务未装配。", before);
-                        var buildNow = DateTimeOffset.UtcNow;
+                        var buildNow = _simulationClock.UtcNow;
                         var buildResult = await nodeBuildings.StartConstructionAsync(before.State.World.NodeId, buildingDefinition, buildNow, cancellationToken).ConfigureAwait(false);
                         if (!buildResult.Success)
                             return new PlayerCommandResult(false, buildResult.ErrorCode ?? "BUILD_FAILED", buildResult.Message ?? "建造发起失败。", before);
@@ -1970,7 +1981,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "BUILDING_NOT_FOUND", "建筑定义不存在。", before);
                         if (before.State.World.EdgeId is not null)
                             return new PlayerCommandResult(false, "WRONG_LOCATION", "旅途中无法升级建筑。", before);
-                        var upgradeNow = DateTimeOffset.UtcNow;
+                        var upgradeNow = _simulationClock.UtcNow;
                         var upgradeResult = await nodeBuildings.StartUpgradeAsync(before.State.World.NodeId, buildingId, upgradeNow, cancellationToken).ConfigureAwait(false);
                         if (!upgradeResult.Success)
                             return new PlayerCommandResult(false, upgradeResult.ErrorCode ?? "UPGRADE_FAILED", upgradeResult.Message ?? "升级发起失败。", before);
@@ -2014,7 +2025,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         var contributeContext = new NodeBuildingContributionTransaction(
                             playerId, requestId, $"building-contribute:{playerId:D}:{requestId:D}", command,
-                            DateTimeOffset.UtcNow,
+                            _simulationClock.UtcNow,
                             Receipts: [CreateReceipt(playerId, requestId, command, payloadHash, before.StateVersion)])
                             { RequiredRuntimeOwner = RuntimeOwnerFence };
                         NodeBuildingMutationResult contributeResult;
@@ -2036,7 +2047,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             await SyncWalletAfterCommitAsync(playerId, committedContribute, _shutdownCts.Token).ConfigureAwait(false);
                         else
                             await ReloadWalletAsync(playerId, _shutdownCts.Token).ConfigureAwait(false);
-                        await RefreshNodeBuildingsAsync(playerId, before.State.World, DateTimeOffset.UtcNow, _shutdownCts.Token).ConfigureAwait(false);
+                        await RefreshNodeBuildingsAsync(playerId, before.State.World, _simulationClock.UtcNow, _shutdownCts.Token).ConfigureAwait(false);
                         TrackDirty(playerId);
                         break;
                     }

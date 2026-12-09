@@ -1,4 +1,5 @@
 using DaoHua.Ecs;
+using Domain.Combat;
 using Domain.Common;
 using Domain.GameData;
 using Domain.Player;
@@ -511,5 +512,132 @@ public sealed class BoundaryStepBudgetAndSubMsTests
         // 修复前此处因窗口终点未补判 Wake，药水仍为 5 且漏唤醒至下一次普攻/5s 回复；修复后当拍即扣减生效！
         Assert.Equal(4d, runtime.GetAssetBalances(pid)[pillKey]);
         Assert.Contains(runtime.DrainSimulationEvents(pid), ev => ev.Code == "auto-use.activated" && ev.At == cdExpireAt);
+    }
+
+    /// <summary>
+    /// 队首 Running 且 ProgressSeconds == 0 的计时行动仅在存在 t0 准入跳变（缺材料即阻断、预设换装/自动使用变更、战外熏香待激活）时返回 0s 立即唤醒；
+    /// 已满足准入且无待激活熏香的常规行动直接排完整轮次时长，绝不产生 0ms 空转。
+    /// </summary>
+    [Fact]
+    public async Task RunningTimedHeadAtProgressZero_WakesImmediatelyOnlyForPendingT0AdmissionTransitions()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var alchemyRecipe = catalog.Actions.All.First(a =>
+            a.ExecutionKind == ActionExecutionKind.Timed
+            && a.Kind == ActionKind.Alchemy
+            && a.Inputs.Count > 0
+            && a.FoundationCostRatio <= 0);
+
+        // 1) 材料缺失但处于 Running && ProgressSeconds == 0（例如上一行动刚出队由 ActivateHead 激活）：立即 0s 唤醒转 Blocked，消除假进度条
+        var starved = CreatePlayer(catalog, SeedTime);
+        var starvedAction = starved.Enqueue(new(alchemyRecipe.Id, 1), SeedTime, catalog.Actions);
+        starvedAction.Status = ActionQueueStatus.Running;
+        using (var rtStarved = new EcsGameRuntime(catalog, SeedTime))
+        {
+            var pid = rtStarved.CreatePlayer(starved.ExportState());
+            Assert.Equal(SeedTime, rtStarved.NextAdvanceBoundary(pid));
+            await rtStarved.RunPlayerOnceAsync(pid, SeedTime.AddMilliseconds(50));
+            Assert.Equal(ActionQueueStatus.Blocked, rtStarved.ExportSnapshot(pid).State.Actions[0].Status);
+            Assert.Null(rtStarved.NextAdvanceBoundary(pid));
+        }
+
+        // 2) 材料齐全、无预设跳变、无待激活熏香：绝不返回 0s 空转，直接返回整轮结束边界
+        var readyBalances = alchemyRecipe.Inputs
+            .Select(kv => new Domain.Economy.AssetBalance(PlayerId.New(), new Domain.Economy.AssetKey(kv.Key), kv.Value * 2, 0))
+            .ToArray();
+        var ready = CreatePlayer(catalog, SeedTime);
+        var readyAction = ready.Enqueue(new(alchemyRecipe.Id, 1), SeedTime, catalog.Actions);
+        readyAction.Status = ActionQueueStatus.Running;
+        using (var rtReady = new EcsGameRuntime(catalog, SeedTime))
+        {
+            var balances = readyBalances.Select(b => b with { PlayerId = ready.PlayerId }).ToArray();
+            var pid = rtReady.CreatePlayer(ready.ExportState(), balances);
+            var nextWake = rtReady.NextAdvanceBoundary(pid);
+            Assert.NotNull(nextWake);
+            Assert.True(nextWake!.Value > SeedTime.AddSeconds(0.5), $"已准入行动不得 0ms 空转，实际 nextWake={nextWake}");
+        }
+
+        // 3) 背包有可自动激活的战外持续加速/增产熏香且 RemainingDurationSeconds == 0：立即 0s 唤醒点香，点亮后转排真实轮次边界
+        var incenseItem = catalog.Items.Values.First(it =>
+            it.Consumable is { IsContinuous: true, Durable: false, DurationSeconds: > 0 } c
+            && c.UsableInBars.Contains(AutoUseBar.For(alchemyRecipe)!)
+            && (c.GetMultiplier(alchemyRecipe.Kind) > 1d || c.TechniqueSpeedRatio > 0));
+        var withIncense = CreatePlayer(catalog, SeedTime);
+        withIncense.ConfigureAutoUse(AutoUseBar.For(alchemyRecipe)!, 0, incenseItem.Id.Value, 1, true);
+        var incenseAction = withIncense.Enqueue(new(alchemyRecipe.Id, 1), SeedTime, catalog.Actions);
+        incenseAction.Status = ActionQueueStatus.Running;
+        using (var rtIncense = new EcsGameRuntime(catalog, SeedTime))
+        {
+            var balances = readyBalances
+                .Select(b => b with { PlayerId = withIncense.PlayerId })
+                .Append(new Domain.Economy.AssetBalance(withIncense.PlayerId, new Domain.Economy.AssetKey(incenseItem.Id), 2, 0))
+                .ToArray();
+            var pid = rtIncense.CreatePlayer(withIncense.ExportState(), balances);
+            Assert.Equal(SeedTime, rtIncense.NextAdvanceBoundary(pid));
+            var stepAt = SeedTime.AddMilliseconds(50);
+            await rtIncense.RunPlayerOnceAsync(pid, stepAt);
+            var snap = rtIncense.ExportSnapshot(pid).State;
+            Assert.True(snap.Settings.AutoUseSlots.First(s => s.ItemId == incenseItem.Id.Value).RemainingDurationSeconds > 0);
+            var afterWake = rtIncense.NextAdvanceBoundary(pid);
+            Assert.NotNull(afterWake);
+            Assert.True(afterWake!.Value > stepAt);
+        }
+    }
+
+    /// <summary>
+    /// 多行动循环队列在讨伐行动完成配置轮次并轮转至队尾时，必须清空跨战继承的 <c>Player.Combat.Buffs</c> 与 <c>SoloConversionCarry</c>，
+    /// 避免污染下一场讨伐；单行动原地循环则继续保留跨波次携带 Buff。
+    /// </summary>
+    [Fact]
+    public void MultiActionCombatLoopRotation_ClearsCrossCombatBuffsAndSoloConversionCarry_WhileSingleLoopPreserves()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var huntActions = catalog.Actions.All.Where(a => a.ExecutionKind == ActionExecutionKind.CombatEncounter).Take(2).ToArray();
+
+        // 多行动循环轮转：清空 Combat.Buffs 与 SoloConversionCarry
+        var multi = CreatePlayer(catalog, SeedTime);
+        multi.SetLoopEnabled(true);
+        var first = multi.Enqueue(new(huntActions[0].Id, 1, PvpEnabled: false), SeedTime, catalog.Actions);
+        var second = multi.Enqueue(new(huntActions[1].Id, 1, PvpEnabled: false), SeedTime, catalog.Actions);
+        first.Status = ActionQueueStatus.Running;
+        first.RemainingRepeats = 0;
+        first.Expedition = new CombatExpeditionState(
+            huntActions[0].CombatEncounterId!, CombatExpeditionPhase.Search, 0, 5, 42L, 0, 100, 100, 50, 50, 0, CombatOutcome.Running)
+        {
+            SoloConversionCarry = new([new("buff.shuangji-yin", 20), new("buff.shuangji-yin-suppression", 20)])
+        };
+        multi.Combat.Buffs = new([new("buff.test-carry", 15, Stacks: 2)]);
+        var versionBefore = multi.StateVersion;
+
+        var multiDisposition = multi.FinishActionRound(first.Id, loopable: true, SeedTime.ToUnixTimeSeconds());
+        Assert.Equal(PlayerActionRoundDisposition.Recycled, multiDisposition);
+        Assert.Equal(second.Id, multi.Actions[0].Id);
+        Assert.Equal(ActionQueueStatus.Running, multi.Actions[0].Status);
+        Assert.Equal(first.Id, multi.Actions[1].Id);
+        Assert.Equal(1, multi.Actions[1].RemainingRepeats);
+        Assert.True(multi.Combat.Buffs.IsEmpty);
+        Assert.Null(multi.Actions[1].Expedition!.SoloConversionCarry);
+        Assert.Equal(versionBefore + 1, multi.StateVersion);
+
+        // 单行动原地循环：保留 Combat.Buffs 与 SoloConversionCarry，且不额外递增 StateVersion
+        var single = CreatePlayer(catalog, SeedTime);
+        single.SetLoopEnabled(true);
+        var only = single.Enqueue(new(huntActions[0].Id, 2, PvpEnabled: false), SeedTime, catalog.Actions);
+        only.Status = ActionQueueStatus.Running;
+        only.RemainingRepeats = 0;
+        only.Expedition = new CombatExpeditionState(
+            huntActions[0].CombatEncounterId!, CombatExpeditionPhase.Search, 0, 5, 42L, 0, 100, 100, 50, 50, 0, CombatOutcome.Running)
+        {
+            SoloConversionCarry = new([new("buff.shuangji-yin", 20), new("buff.shuangji-yin-suppression", 20)])
+        };
+        single.Combat.Buffs = new([new("buff.test-carry", 15, Stacks: 2)]);
+        var singleVersionBefore = single.StateVersion;
+
+        var singleDisposition = single.FinishActionRound(only.Id, loopable: true, SeedTime.ToUnixTimeSeconds());
+        Assert.Equal(PlayerActionRoundDisposition.Recycled, singleDisposition);
+        Assert.Equal(2, single.Actions[0].RemainingRepeats);
+        Assert.False(single.Combat.Buffs.IsEmpty);
+        Assert.NotNull(single.Actions[0].Expedition!.SoloConversionCarry);
+        Assert.Equal(singleVersionBefore, single.StateVersion);
     }
 }

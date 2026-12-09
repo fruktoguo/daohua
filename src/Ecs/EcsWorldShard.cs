@@ -483,7 +483,8 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         return SimulationSchedule.NextVisibleBoundaryUtc(
             new EcsPlayerActionContext(entity),
             GameData,
-            entity.GetComponent<DaoHua.Ecs.Components.PlayerCombatComponent>()?.Encounter);
+            entity.GetComponent<DaoHua.Ecs.Components.PlayerCombatComponent>()?.Encounter,
+            entity.GetComponent<DaoHua.Ecs.Components.PlayerInventoryComponent>()?.Items);
     }
 
     /// <summary>卸载玩家及其运行中战斗实体；必须在 Fiber 所有权门内完成。</summary>

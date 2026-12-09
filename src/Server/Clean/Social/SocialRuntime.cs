@@ -1189,15 +1189,21 @@ public sealed class SocialRuntime
         await _douDiZhuMatchGate.WaitAsync(cancellationToken);
         try
         {
-            var peers = new HashSet<Guid> { playerId };
+            var removed = false;
+            var peers = new HashSet<Guid>();
             for (var i = 0; i < DouDiZhuRules.MaxTier; i++)
             {
                 if (_douDiZhuMatchQueues[i].Remove(playerId))
                 {
+                    removed = true;
                     foreach (var rest in _douDiZhuMatchQueues[i]) peers.Add(rest);
                 }
             }
-            _douDiZhuMatchingTierByPlayer.TryRemove(playerId, out _);
+            if (_douDiZhuMatchingTierByPlayer.TryRemove(playerId, out _))
+                removed = true;
+            if (!removed)
+                return [];
+            peers.Add(playerId);
             RefreshDouDiZhuQueueSnapshotOwned();
             return [.. peers];
         }
@@ -1213,7 +1219,7 @@ public sealed class SocialRuntime
         if (action.Action == SocialActions.DouDiZhuMatchCancel)
         {
             var affected = await RemoveFromDouDiZhuMatchQueueAsync(playerId, cancellationToken);
-            await NotifyAsync(affected, playerId);
+            await NotifyAsync(affected.Count > 0 ? affected : [playerId], playerId);
             return SocialOutcome.Ok;
         }
 
@@ -1250,6 +1256,7 @@ public sealed class SocialRuntime
             var startedPlayers = new List<Guid>();
             var notifyTargets = new HashSet<Guid> { playerId };
             var selfEvictedInsufficient = false;
+            var selfDisconnectedDuringMatch = false;
 
             await _douDiZhuMatchGate.WaitAsync(cancellationToken);
             try
@@ -1347,6 +1354,19 @@ public sealed class SocialRuntime
                     }
                 }
 
+                for (var idx = targetQueue.Count - 1; idx >= 0; idx--)
+                {
+                    var candidate = targetQueue[idx];
+                    if (!_presence.IsOnline(candidate))
+                    {
+                        targetQueue.RemoveAt(idx);
+                        _douDiZhuMatchingTierByPlayer.TryRemove(candidate, out _);
+                        notifyTargets.Add(candidate);
+                        if (candidate == playerId)
+                            selfDisconnectedDuringMatch = true;
+                    }
+                }
+
                 foreach (var peer in targetQueue) notifyTargets.Add(peer);
             }
             finally
@@ -1364,6 +1384,10 @@ public sealed class SocialRuntime
                 return new SocialOutcome(
                     SocialFailure.DouDiZhuUnavailable,
                     $"灵石不足，进入{DouDiZhuRules.GetTierName(tier)}需至少持有 {requiredStones:N0} 灵石（十倍底注）。");
+            }
+            if (selfDisconnectedDuringMatch && !startedPlayers.Contains(playerId))
+            {
+                return new SocialOutcome(SocialFailure.DouDiZhuUnavailable, "当前连接未就绪，请稍后重试。");
             }
             return SocialOutcome.Ok;
         }
@@ -1592,12 +1616,13 @@ public sealed class SocialRuntime
     private async ValueTask OnOnlineChangedAsync(Guid playerId)
     {
         QueuePresenceRefresh([], playerId);
-        if (!_presence.IsOnline(playerId) && _douDiZhuMatchingTierByPlayer.ContainsKey(playerId))
+        if (!_presence.IsOnline(playerId))
         {
             try
             {
                 var peers = await RemoveFromDouDiZhuMatchQueueAsync(playerId, CancellationToken.None);
-                await NotifyAsync(peers);
+                if (peers.Count > 0)
+                    await NotifyAsync(peers);
             }
             catch (Exception exception)
             {

@@ -57,6 +57,22 @@ builder.Services.AddProblemDetails();
 builder.Services.AddRateLimiter(rateLimiterOptions =>
 {
     rateLimiterOptions.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    rateLimiterOptions.OnRejected = async (rejectedContext, token) =>
+    {
+        rejectedContext.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        if (rejectedContext.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+            && retryAfter > TimeSpan.Zero)
+        {
+            var retrySeconds = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+            rejectedContext.HttpContext.Response.Headers.RetryAfter =
+                retrySeconds.ToString(CultureInfo.InvariantCulture);
+        }
+        await rejectedContext.HttpContext.Response.WriteAsJsonAsync(
+            Problem(StatusCodes.Status429TooManyRequests, "TOO_MANY_REQUESTS", "请求过于频繁，请稍后再试。"),
+            ProtocolJson.Options,
+            contentType: "application/problem+json",
+            cancellationToken: token);
+    };
     rateLimiterOptions.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
         if (context.Request.Path.StartsWithSegments("/healthz")

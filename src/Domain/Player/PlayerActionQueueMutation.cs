@@ -418,6 +418,11 @@ public static class PlayerActionQueueRules
                     if (actions[i].Status == ActionQueueStatus.Running) actions[i].Status = ActionQueueStatus.Pending;
                 break;
             case PlayerActionQueueMutationKind.Rotate:
+                if (work.Index == 0 && work.Action!.Expedition is { } rotatedExp)
+                {
+                    expeditionEnded = true;
+                    work.Action.Expedition = ClearCrossCombatCarry(rotatedExp);
+                }
                 Rotate(work);
                 break;
             case PlayerActionQueueMutationKind.FinishRound:
@@ -430,7 +435,15 @@ public static class PlayerActionQueueRules
                 {
                     work.Action!.RemainingRepeats = work.Action.Intent.RepeatCount;
                     work.Action.ProgressSeconds = 0;
-                    if (actions.Count > 1) Rotate(work);
+                    if (actions.Count > 1)
+                    {
+                        if (work.Index == 0 && work.Action.Expedition is { } recycledExp)
+                        {
+                            expeditionEnded = true;
+                            work.Action.Expedition = ClearCrossCombatCarry(recycledExp);
+                        }
+                        Rotate(work);
+                    }
                 }
                 break;
             case PlayerActionQueueMutationKind.Clear:
@@ -470,6 +483,16 @@ public static class PlayerActionQueueRules
             work.Player.Combat.Buffs = PlayerCombatBuffState.Empty;
             work.Player.MarkDirty(PlayerSectionKind.Combat);
         }
+    }
+
+    private static Combat.CombatExpeditionState ClearCrossCombatCarry(Combat.CombatExpeditionState exp)
+    {
+        var nextPlayerState = exp.PlayerState is { Buffs.Count: > 0 } ps
+            ? ps with { Buffs = [] }
+            : exp.PlayerState;
+        return exp.SoloConversionCarry is not null || !ReferenceEquals(nextPlayerState, exp.PlayerState)
+            ? exp with { SoloConversionCarry = null, PlayerState = nextPlayerState }
+            : exp;
     }
 
     private static void Rotate(PlayerActionQueueMutationContext work)
