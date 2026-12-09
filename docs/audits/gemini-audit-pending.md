@@ -783,3 +783,40 @@
 - **唯一推荐方案**：
   - 三处统一对齐《总纲》第 26 篇设计真源：境界榜同级改按 `Math.Max(LifetimeExperience, Experience)` 降序裁决（消除叩天门名次倒挂），斗法榜平手补入 `RealmLevel` 降序裁决，并在 `LeaderboardAssembler` 与 `LeaderboardPage.tsx` 补齐 11 张个人榜 `ZongmenPrefix` 填充与 `.leaderboard-zongmen-prefix` 冠名展示，同步更新 `LeaderboardTests.cs` 预期断言。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 42. `[GA-PEND-042]` 提交 `3604de7b` 修改 `deploy/postgres-local-roles.sql` 未同步推进 `PostgresSchema.Version` 与存量库 `REVOKE` 迁移（且漏授 `leaderboard` 最小权限），同时 `compose.prod.yaml` 仍强耦合内嵌 `compute-node`（数据库角色升版与生产容器拓扑裁定）
+
+- **首次检出轮次**：2026-12-09 第 30 轮
+- **类别**：数据库角色权限 DDL / 生产部署连接角色与持久化版本号裁定
+- **精确位置**：
+  - `deploy/postgres-local-roles.sql:16-18, 39-55`
+  - `src/Server/Clean/PostgresSchema.cs`（当前 `Version = 86`）、`docs/backend/db-version-changes.md`、`migrations/`
+  - `deploy/compose.prod.yaml:79, 98-100, 148, 224-273`、`deploy/apply-prod-release.sh:22, 111, 134-160`、`deploy/migrate-prod-db.sh:108, 119, 178`
+- **现象与量化影响**：
+  1. **存量库 `daohua_worker` 越权权限未实际回收且 `daohua_app` 漏授 `leaderboard` schema 权限**：提交 `3604de7b` 收紧了 `deploy/postgres-local-roles.sql` 中 `daohua_worker` 的表授权，但生产发布链（`deploy-prod.sh` / `migrate-prod-db.sh`）与本地 `migrate-local-db.sh` 仅执行 `migrations/*.sql` 而不重跑 `postgres-local-roles.sql`，存量库在 `0053~0080` 历史迁移中被授予的 17 张无关业务表 DML 权限依然保留；同时 `postgres-local-roles.sql` 对 `daohua_app` 漏补 `leaderboard` schema 读写权限。按 `AGENTS.md` §3 硬规则，角色权限变更须递增 `PostgresSchema.Version`（`86 -> 87`）并编写 `migrations/0087_v86_to_v87.sql`。
+  2. **生产编排内嵌 `compute-node` 容器仍未停用解耦**：`3604de7b` 提交说明为「停用内嵌计算节点」，但仅移除了本就不装配计算链的 `persistence-worker` 容器环境变量，`deploy/compose.prod.yaml` 仍常驻运行内嵌 `compute-node` 且 `app` 声明了 `depends_on: compute-node: condition: service_healthy`，`deploy/apply-prod-release.sh` 亦强制启动并校验 `compute-node` 健康状态。
+- **需二次确认原因**：
+  - 推进 `PostgresSchema.Version` 至 `87` 及调整 `deploy/compose.prod.yaml` / `apply-prod-release.sh` 内嵌 `compute-node` 服务编排拓扑属于持久化版本推进与生产部署拓扑裁定，需你拍板确认。
+- **唯一推荐方案**：
+  - 推进 `PostgresSchema.Version` 至 `87` 并新增幂等角色判断的 `migrations/0087_v86_to_v87.sql`（对存量 `daohua_worker` 执行 `REVOKE` 回收无关业务表权限，并为 `daohua_app` 补齐 `leaderboard` schema 授权，同步登记 `docs/backend/db-version-changes.md`）；若正式服当前无需同机内嵌计算容器，将 `compose.prod.yaml` 中 `compute-node` 移入可选 `profiles: ["embedded-compute"]` 并解除 `app` 与 `apply-prod-release.sh` 对其的硬依赖。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 43. `[GA-PEND-043]` 斗地主「飞机带单翅膀」牌型判定（双端 `DouDiZhuRules`）禁止对子拆作两张单牌翅膀，却允许两组相连炸弹（如 `3333+4444`）拆成三顺带剩余同点单牌降级为普通飞机（斗地主飞机带单规则口径裁定）
+
+- **首次检出轮次**：2026-12-09 第 30 轮
+- **类别**：斗地主核心牌型规则 / 前后端双端协议语义裁定
+- **精确位置**：
+  - `src/Domain/Social/DouDiZhuRules.cs:245-275, 279-297`
+  - `frontend/src/components/doudizhu/doudizhuRules.ts:59-75, 139-143`
+- **现象与量化影响**：
+  1. **对子拆双单翅膀被拒（与四带二单不一致）**：当前 C# `Evaluate` 与 TS `evaluateHand` 在判定 `AirplaneWithSingles` / `planeSingle` 时，从牌频表扣除 `k` 组相连三张后强制校验剩余牌 `remainder.All(value => value <= 1)` / `remainder.every(([, c]) => c === 1)`。当玩家打出 `333+444+55`（8 张，一对 `55` 作为两张单翅膀）时直接判为非法牌型无法出牌，而同文件的 `FourWithTwoSingles` / `fourSingle`（如 `3333+55`）却明确允许对子作为两张单牌带出。
+  2. **双连炸静默降级为非炸弹飞机**：若玩家选中两组相连四张炸弹（如 `3333+4444` 共 8 张），扣除各 3 张三顺后 `remainder` 恰为 `[3:1, 4:1]`，满足 `value <= 1`，导致两组炸弹在无提示下按普通 `AirplaneWithSingles` 非炸弹牌型打出，既不能管住非同型小牌也丧失两次炸弹翻倍收益。
+- **需二次确认原因**：
+  - 放宽或收紧飞机带单翅膀约束直接改变线上玩家习惯的斗地主牌桌合法牌型集合（全国竞技规则与民间欢乐规则对 `33344455`、翅膀含三张/对王及连炸拆飞机有不同流派界定），需你拍板本游采用的标准牌型口径。
+- **唯一推荐方案**：
+  - 双端 `DouDiZhuRules.cs` 与 `doudizhuRules.ts` 同步对齐主流欢乐斗地主口径：允许普通对子拆作两张单牌翅膀（移除 `remainder` 单点 `<= 1` 限制），但禁止双王同时作为两张单牌翅膀、禁止翅膀与机身组成相连三顺歧义或同点凑成四张炸弹（即机身任一点数总张数不得为 4，阻断 `3333+4444` 误当飞机打出），并补充双端对称牌型单测。
+- **用户裁定批注**：`[待决定]`
