@@ -17,7 +17,7 @@ public sealed class PlayerLogBuffer(int capacity)
 
     /// <summary>
     /// 追加一条日志：与末条同模板同频道且序号连续时合并（计数累加、时间戳取较大、序号取新值），
-    /// 否则入队；超出容量时淘汰最旧条目。
+    /// 否则入队；各频道独立保留最近 capacity 条折叠项，避免高频战斗日志冲空系统/综合日志。
     /// </summary>
     public void Append(LogEventDto logEvent)
     {
@@ -37,7 +37,25 @@ public sealed class PlayerLogBuffer(int capacity)
                 return;
             }
             _events.Add(logEvent);
-            while (_events.Count > capacity) _events.RemoveAt(0);
+            var channelCount = 0;
+            for (var i = 0; i < _events.Count; i++)
+            {
+                if (string.Equals(_events[i].Channel, logEvent.Channel, StringComparison.Ordinal))
+                    channelCount++;
+            }
+            while (channelCount > capacity)
+            {
+                var removed = false;
+                for (var i = 0; i < _events.Count; i++)
+                {
+                    if (!string.Equals(_events[i].Channel, logEvent.Channel, StringComparison.Ordinal)) continue;
+                    _events.RemoveAt(i);
+                    channelCount--;
+                    removed = true;
+                    break;
+                }
+                if (!removed) break;
+            }
         }
     }
 

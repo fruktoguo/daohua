@@ -194,6 +194,33 @@ function compare(left: StoredGameLog, right: StoredGameLog): number {
   return left.timestampMs - right.timestampMs || left.sequence - right.sequence || left.id.localeCompare(right.id)
 }
 
+/**
+ * 按时间与序号归并两个独立频道的已排序折叠列表，截取最新 VISIBLE_LOG_LIMIT 条供全频道视图使用。
+ * 各频道自身缓冲互不挤占，避免高频战斗日志冲空低频系统/综合日志。
+ */
+function mergeChannelEntries(systemEntries: readonly GameLogEntry[], combatEntries: readonly GameLogEntry[]): GameLogEntry[] {
+  if (combatEntries.length === 0) return systemEntries.slice()
+  if (systemEntries.length === 0) return combatEntries.slice()
+  const merged: GameLogEntry[] = []
+  let si = 0
+  let ci = 0
+  while (si < systemEntries.length && ci < combatEntries.length) {
+    const left = systemEntries[si]
+    const right = combatEntries[ci]
+    const order = (left.latestTimestampMs - right.latestTimestampMs) || compare(left, right)
+    if (order <= 0) {
+      merged.push(left)
+      si += 1
+    } else {
+      merged.push(right)
+      ci += 1
+    }
+  }
+  while (si < systemEntries.length) merged.push(systemEntries[si++])
+  while (ci < combatEntries.length) merged.push(combatEntries[ci++])
+  return merged.length > VISIBLE_LOG_LIMIT ? merged.slice(merged.length - VISIBLE_LOG_LIMIT) : merged
+}
+
 function eventToStored(playerId: string, event: LogEvent): StoredGameLog {
   return {
     id: `${playerId}:memory:${event.streamId ?? ''}:${event.sequence}`,
@@ -217,7 +244,7 @@ export function filterLogEntries(entries: readonly GameLogEntry[], channel: LogC
 
 /**
  * 战报与传音道历全局单例服务。
- * 纯内存维护最近 200 条折叠后的日志，提供响应式订阅能力（对外暴露 subscribe 与 getSnapshot）。
+ * 按频道（system / combat）各自独立维护最近 200 条折叠后的日志，避免高频战斗日志淘汰系统/综合日志。
  * 连续完全相同（template 一致）的日志自动合并递增 count，不挤占历史缓冲。
  */
 class GameLogService {
@@ -232,7 +259,10 @@ class GameLogService {
     system: { playerId: null, latest: [], revision: 0, receivedCount: 0 },
     combat: { playerId: null, latest: [], revision: 0, receivedCount: 0 },
   }
-  private collapsedEntries: GameLogEntry[] = []
+  private channelEntries: Record<LogChannel, GameLogEntry[]> = {
+    system: [],
+    combat: [],
+  }
   /** 已摄入的实际日志序号闭区间；相邻区间合并，避免逐条展开服务端累计折叠项。 */
   private seenSequenceRanges: { start: number; end: number }[] = []
   private seenSequenceFloor = 0
@@ -269,7 +299,7 @@ class GameLogService {
   /** 切换激活玩家：清空缓冲与去重集合；同一玩家重复调用为空操作 */
   activate(playerId: string): void {
     if (this.snapshot.playerId === playerId) return
-    this.collapsedEntries = []
+    this.channelEntries = { system: [], combat: [] }
     this.seenSequenceRanges = []
     this.seenSequenceFloor = 0
     this.currentStreamId = undefined
@@ -283,8 +313,14 @@ class GameLogService {
 
   /** 清空活跃玩家日志桶（登出或断开会话时调用） */
   reset(): void {
-    if (this.snapshot.playerId === null && this.collapsedEntries.length === 0) return
-    this.collapsedEntries = []
+    if (
+      this.snapshot.playerId === null
+      && this.channelEntries.system.length === 0
+      && this.channelEntries.combat.length === 0
+    ) {
+      return
+    }
+    this.channelEntries = { system: [], combat: [] }
     this.seenSequenceRanges = []
     this.seenSequenceFloor = 0
     this.currentStreamId = undefined
@@ -383,19 +419,18 @@ class GameLogService {
       }
 
       const incomingCount = typeof entry.count === 'number' && entry.count > 0 ? entry.count : 1
-      const last = this.collapsedEntries[this.collapsedEntries.length - 1]
-      if (last && last.template === entry.template && last.channel === entry.channel && last.streamId === entry.streamId) {
-        this.collapsedEntries[this.collapsedEntries.length - 1] = {
+      const targetList = this.channelEntries[entry.channel]
+      const last = targetList[targetList.length - 1]
+      if (last && last.template === entry.template && last.streamId === entry.streamId) {
+        targetList[targetList.length - 1] = {
           ...last,
           count: last.count + incomingCount,
           latestTimestampMs: Math.max(last.latestTimestampMs, entry.timestampMs),
         }
       } else {
-        this.collapsedEntries.push(materialize(entry))
-        if (this.collapsedEntries.length > VISIBLE_LOG_LIMIT) {
-          const evicted = this.collapsedEntries.shift()
-          if (evicted?.channel === 'system') systemChanged = true
-          else if (evicted?.channel === 'combat') combatChanged = true
+        targetList.push(materialize(entry))
+        if (targetList.length > VISIBLE_LOG_LIMIT) {
+          targetList.shift()
         }
       }
     }
@@ -404,14 +439,14 @@ class GameLogService {
 
     this.snapshot = {
       ...this.snapshot,
-      latest: this.collapsedEntries.slice(),
+      latest: mergeChannelEntries(this.channelEntries.system, this.channelEntries.combat),
       revision: this.snapshot.revision + 1,
       receivedCount: this.snapshot.receivedCount + received,
     }
     if (systemChanged) {
       this.channelSnapshots.system = {
         playerId: this.snapshot.playerId,
-        latest: filterLogEntries(this.collapsedEntries, 'system'),
+        latest: this.channelEntries.system.slice(),
         revision: this.channelSnapshots.system.revision + 1,
         receivedCount: this.channelSnapshots.system.receivedCount + systemReceived,
       }
@@ -419,7 +454,7 @@ class GameLogService {
     if (combatChanged) {
       this.channelSnapshots.combat = {
         playerId: this.snapshot.playerId,
-        latest: filterLogEntries(this.collapsedEntries, 'combat'),
+        latest: this.channelEntries.combat.slice(),
         revision: this.channelSnapshots.combat.revision + 1,
         receivedCount: this.channelSnapshots.combat.receivedCount + combatReceived,
       }

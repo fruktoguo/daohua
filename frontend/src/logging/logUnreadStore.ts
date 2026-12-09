@@ -13,10 +13,14 @@ interface LogUnreadState {
   activeGroup: LogGroupId
   /** 各分组未读计数（combat 战斗恒为 0） */
   unreadCounts: Record<LogGroupId, number>
+  /** 综合（all）未读计数中来自系统日志（system）的份额，用于综合与系统同源互消而保留未读传音计数 */
+  systemUnreadInAll: number
   /** 切换当前选中的 Tab 并自动清零该分组未读 */
   setActiveGroup: (group: LogGroupId) => void
   /** 收到新消息时增加未读（combat 恒不增加） */
   incrementUnread: (group: LogGroupId, delta?: number) => void
+  /** 记录综合未读中新增的系统日志份额 */
+  addSystemUnreadInAll: (delta: number) => void
   /** 清零指定分组未读 */
   clearUnread: (group: LogGroupId) => void
   /** 清空所有未读（登出或切换角色时） */
@@ -37,14 +41,40 @@ const initialUnreadCounts: Record<LogGroupId, number> = {
 export const useLogUnreadStore = create<LogUnreadState>((set, get) => ({
   activeGroup: 'all',
   unreadCounts: { ...initialUnreadCounts },
+  systemUnreadInAll: 0,
   setActiveGroup: (group: LogGroupId) => {
-    set(state => ({
-      activeGroup: group,
-      unreadCounts: {
-        ...state.unreadCounts,
-        [group]: 0,
-      },
-    }))
+    set(state => {
+      // 综合包含全部系统日志：切到综合时同步消去系统的重复红点；切到系统时从综合扣回系统日志份额（保留好友/队伍传音未读）。
+      if (group === 'all') {
+        return {
+          activeGroup: group,
+          systemUnreadInAll: 0,
+          unreadCounts: {
+            ...state.unreadCounts,
+            all: 0,
+            system: 0,
+          },
+        }
+      }
+      if (group === 'system') {
+        return {
+          activeGroup: group,
+          systemUnreadInAll: 0,
+          unreadCounts: {
+            ...state.unreadCounts,
+            system: 0,
+            all: Math.max(0, (state.unreadCounts.all ?? 0) - state.systemUnreadInAll),
+          },
+        }
+      }
+      return {
+        activeGroup: group,
+        unreadCounts: {
+          ...state.unreadCounts,
+          [group]: 0,
+        },
+      }
+    })
   },
   incrementUnread: (group: LogGroupId, delta = 1) => {
     if (group === 'combat') return // 战斗严格不计未读
@@ -57,18 +87,41 @@ export const useLogUnreadStore = create<LogUnreadState>((set, get) => ({
       },
     }))
   },
+  addSystemUnreadInAll: (delta: number) => {
+    if (delta <= 0) return
+    set(s => ({ systemUnreadInAll: s.systemUnreadInAll + delta }))
+  },
   clearUnread: (group: LogGroupId) => {
-    set(state => ({
-      unreadCounts: {
-        ...state.unreadCounts,
-        [group]: 0,
-      },
-    }))
+    set(state => {
+      if (group === 'all') {
+        return {
+          systemUnreadInAll: 0,
+          unreadCounts: { ...state.unreadCounts, all: 0, system: 0 },
+        }
+      }
+      if (group === 'system') {
+        return {
+          systemUnreadInAll: 0,
+          unreadCounts: {
+            ...state.unreadCounts,
+            system: 0,
+            all: Math.max(0, (state.unreadCounts.all ?? 0) - state.systemUnreadInAll),
+          },
+        }
+      }
+      return {
+        unreadCounts: {
+          ...state.unreadCounts,
+          [group]: 0,
+        },
+      }
+    })
   },
   resetAll: () => {
     set({
       activeGroup: 'all',
       unreadCounts: { ...initialUnreadCounts },
+      systemUnreadInAll: 0,
     })
   },
 }))
@@ -86,8 +139,10 @@ export function notifyIncomingChatMessage(dto: ChatMessageDto, currentUserId?: s
   } else if (channel === 'nearby') {
     store.incrementUnread('nearby', 1)
   } else if (channel === 'party') {
-    store.incrementUnread('party', 1)
-    store.incrementUnread('all', 1)
+    if (store.activeGroup !== 'party') {
+      store.incrementUnread('party', 1)
+      store.incrementUnread('all', 1)
+    }
   } else if (channel === 'friend') {
     store.incrementUnread('friend', 1)
     store.incrementUnread('all', 1)
@@ -109,7 +164,10 @@ export function notifyIncomingLogEvents(events: readonly LogEvent[]): void {
   }
   if (systemCount > 0) {
     const store = useLogUnreadStore.getState()
+    // 综合与系统展示同一套系统日志流：当前正停留在任一分组时均已实时可见，不制造对侧冗余红点（含刷新/重连初始在综合时的历史回放）。
+    if (store.activeGroup === 'all' || store.activeGroup === 'system') return
     store.incrementUnread('system', systemCount)
     store.incrementUnread('all', systemCount)
+    store.addSystemUnreadInAll(systemCount)
   }
 }

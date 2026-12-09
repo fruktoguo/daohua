@@ -16,44 +16,45 @@ public static class SimulationLogMapper
 {
     /// <summary>
     /// 将确定性推进产生的领域模拟事件集合转换为带单调递增 Sequence 的战报日志 DTO，并写入环形缓冲区。
-    /// 当事件数量超过 bufferCapacity (默认 200) 时，仅格式化并保留最新的 bufferCapacity 条日志，消除超量事件的 GC 尖峰。
+    /// 当事件数量超过 bufferCapacity (默认 200) 时，按频道各自仅格式化并保留最新的 bufferCapacity 条有效日志，
+    /// 既消除超量事件的 GC 尖峰，又避免离线/多波次高频战斗与自动消耗品事件截断系统频道日志。
     /// </summary>
     public static IReadOnlyList<LogEventDto> ToLogEvents(IReadOnlyList<SimulationEvent> events, GameDataCatalog gameData, PlayerLogBuffer buffer, int bufferCapacity = 200)
     {
         if (events.Count == 0) return [];
-        var startIndex = Math.Max(0, events.Count - bufferCapacity);
         var result = new List<LogEventDto>();
-        for (var i = startIndex; i < events.Count; i++)
+        if (events.Count <= bufferCapacity)
         {
-            var simulationEvent = events[i];
-            var channel = LogChannels.FromEventCode(simulationEvent.Code);
-            if (channel is null) continue;
-
-            var template = ToTemplate(simulationEvent, gameData);
-            var timestamp = simulationEvent.At.ToUnixTimeMilliseconds();
-            var sequence = buffer.NextSequence();
-
-            if (result.Count > 0 && result[^1].Template == template && result[^1].Channel == channel
-                && result[^1].Sequence + 1 == sequence)
+            for (var i = 0; i < events.Count; i++)
             {
-                var last = result[^1];
-                result[^1] = last with
-                {
-                    Sequence = sequence,
-                    TimestampUnixMilliseconds = Math.Max(last.TimestampUnixMilliseconds, timestamp),
-                    Count = last.Count + 1
-                };
+                AppendFormattedEvent(events[i], gameData, buffer, result);
             }
-            else
+        }
+        else
+        {
+            var selectedIndices = new List<int>(Math.Min(events.Count, bufferCapacity * 2));
+            var systemKept = 0;
+            var combatKept = 0;
+            for (var i = events.Count - 1; i >= 0; i--)
             {
-                var logEvent = new LogEventDto(
-                    sequence,
-                    timestamp,
-                    template,
-                    1,
-                    channel,
-                    buffer.StreamId);
-                result.Add(logEvent);
+                var channel = LogChannels.FromEventCode(events[i].Code);
+                if (channel is null) continue;
+                if (string.Equals(channel, LogChannels.Combat, StringComparison.Ordinal))
+                {
+                    if (combatKept >= bufferCapacity) continue;
+                    combatKept++;
+                }
+                else
+                {
+                    if (systemKept >= bufferCapacity) continue;
+                    systemKept++;
+                }
+                selectedIndices.Add(i);
+                if (systemKept >= bufferCapacity && combatKept >= bufferCapacity) break;
+            }
+            for (var i = selectedIndices.Count - 1; i >= 0; i--)
+            {
+                AppendFormattedEvent(events[selectedIndices[i]], gameData, buffer, result);
             }
         }
 
@@ -63,6 +64,39 @@ public static class SimulationLogMapper
         }
 
         return result;
+    }
+
+    private static void AppendFormattedEvent(SimulationEvent simulationEvent, GameDataCatalog gameData, PlayerLogBuffer buffer, List<LogEventDto> result)
+    {
+        var channel = LogChannels.FromEventCode(simulationEvent.Code);
+        if (channel is null) return;
+
+        var template = ToTemplate(simulationEvent, gameData);
+        var timestamp = simulationEvent.At.ToUnixTimeMilliseconds();
+        var sequence = buffer.NextSequence();
+
+        if (result.Count > 0 && result[^1].Template == template && result[^1].Channel == channel
+            && result[^1].Sequence + 1 == sequence)
+        {
+            var last = result[^1];
+            result[^1] = last with
+            {
+                Sequence = sequence,
+                TimestampUnixMilliseconds = Math.Max(last.TimestampUnixMilliseconds, timestamp),
+                Count = last.Count + 1
+            };
+        }
+        else
+        {
+            var logEvent = new LogEventDto(
+                sequence,
+                timestamp,
+                template,
+                1,
+                channel,
+                buffer.StreamId);
+            result.Add(logEvent);
+        }
     }
 
     private static string ToTemplate(SimulationEvent simulationEvent, GameDataCatalog gameData) => simulationEvent.Code switch
