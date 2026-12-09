@@ -789,9 +789,26 @@ internal static class CombatActionRules
                     gameData, DeterministicSequence.NextSeed(updatedBattle.Seed), waveNumber: 1,
                     allies: spec is not null ? CarryAlliesToSearch(battleState) : null, soloConversionCarry: soloConversionCarry) with
                 { RecentEvents = updatedBattle.RecentEvents, PlayerRespawnAtSeconds = remainingSelfOnRound };
+                // 单人讨伐需同步执行轮完成裁决：将 RemainingRepeats 恢复为 Intent.RepeatCount，并在多行动队列下轮转至队尾激活下一行动。
+                if (spec is null)
+                    player.FinishActionRound(action.Id, loopable: true, killAtUnix);
                 return;
             }
-            player.FinishActionRound(action.Id, loopable: !tutorialAdvanced, killAtUnix);
+            if (spec is null)
+            {
+                player.FinishActionRound(action.Id, loopable: false, killAtUnix);
+            }
+            else
+            {
+                player.Combat.Buffs = PlayerCombatBuffState.Empty;
+                if (action.Expedition?.Allies is { } allies)
+                {
+                    action.Expedition = action.Expedition with
+                    {
+                        Allies = allies.Select(ally => ally with { CombatBuffs = PlayerCombatBuffState.Empty }).ToArray()
+                    };
+                }
+            }
             return;
         }
         var remainingSelfOnWave = spec is not null && !battleState.Player.IsAlive && double.IsFinite(battleState.PlayerRespawnAtSeconds)

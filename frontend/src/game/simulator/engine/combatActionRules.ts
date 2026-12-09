@@ -2454,13 +2454,45 @@ export function completeCombatAdvanceCore(
         recentEvents: updatedBattle.recentEvents,
         playerRespawnAtSeconds: remainingSelfOnRound,
       }
+      // 对齐 C# FinishActionRound(loopable: true)：恢复配置轮次并在多行动队列下轮转至队尾。
+      if (spec === null) {
+        action.remainingRepeats =
+          typeof action.repeatCount === 'number' &&
+          Number.isFinite(action.repeatCount) &&
+          action.repeatCount >= 1
+            ? Math.trunc(action.repeatCount)
+            : 1
+        action.progressSeconds = 0
+        const idx = player.actions.indexOf(action)
+        if (idx >= 0 && player.actions.length > 1) {
+          if (idx === 0 && player.state.hitpoints <= 0) {
+            player.state.hitpoints = 1
+            player.markDirty(PlayerSectionKind.Combat)
+          }
+          player.actions.splice(idx, 1)
+          action.status = ActionQueueStatus.Pending
+          player.actions.push(action)
+          if (player.actions[0].status === ActionQueueStatus.Pending) {
+            player.actions[0].status = ActionQueueStatus.Running
+          }
+        }
+      }
       return
     }
     player.state.combatBuffCarry = []
     player.markDirty(PlayerSectionKind.Combat)
     if (spec === null) {
       const idx = player.actions.indexOf(action)
-      if (idx >= 0) player.actions.splice(idx, 1)
+      if (idx >= 0) {
+        player.actions.splice(idx, 1)
+        if (
+          idx === 0 &&
+          player.actions.length > 0 &&
+          player.actions[0].status === ActionQueueStatus.Pending
+        ) {
+          player.actions[0].status = ActionQueueStatus.Running
+        }
+      }
     } else if (action.expedition?.allies) {
       action.expedition = {
         ...action.expedition,

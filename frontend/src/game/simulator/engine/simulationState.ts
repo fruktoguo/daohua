@@ -518,6 +518,7 @@ export interface SimActionState {
   actionId: string
   difficulty: number
   pvpEnabled: boolean
+  repeatCount?: number
   remainingRepeats: number
   completedRepeats: number
   progressSeconds: number

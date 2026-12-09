@@ -636,6 +636,7 @@ function runDungeonSolo(
     actionId: dungeon.id,
     difficulty: request.difficulty,
     pvpEnabled: false,
+    repeatCount,
     remainingRepeats: repeatCount,
     completedRepeats: 0,
     progressSeconds: 0,
