@@ -177,7 +177,6 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   const party = useSocialStore(state => state.party)
   const [allyTarget, setAllyTarget] = useState('')
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
-  const importFileInputRef = useRef<HTMLInputElement | null>(null)
   const bridgeRef = useRef<SimulatorBridge | null>(null)
   const cancelBatchRef = useRef<(() => void) | null>(null)
   const openGenRef = useRef(0)
@@ -362,16 +361,38 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     const profile = await fetchSimulatorProfile(playerId, undefined, signal)
     if (!importOk('self', gen, seq)) return
     setMembers(prev => {
-      const exists = prev.some(m => m.sourcePlayerId === profile.sourcePlayerId)
-      if (!exists && prev.length >= MAX_MEMBERS) {
+      const activeIdx = Math.min(useSimulatorStore.getState().selectedMemberIndex, Math.max(0, prev.length - 1))
+      const active = prev[activeIdx]
+      // 当前激活页签为自定义角色时，将本人快照作为模板覆盖填入该自定义槽位（保持 sourcePlayerId=null，避免与本人槽冲突）
+      if (active && !active.sourcePlayerId) {
+        const hasValidRespawnTarget = profile.respawnPolicy === 2
+          && typeof profile.respawnTargetPlayerId === 'string'
+          && prev.some((m, idx) => idx !== activeIdx && m.sourcePlayerId === profile.respawnTargetPlayerId)
+        const clonedForCustom: SimulatorProfileDto = {
+          ...profile,
+          sourcePlayerId: null,
+          displayName: active.displayName || profile.displayName,
+          respawnPolicy: profile.respawnPolicy === 2 && !hasValidRespawnTarget ? 0 : profile.respawnPolicy,
+          respawnTargetPlayerId: hasValidRespawnTarget ? profile.respawnTargetPlayerId : null,
+        }
+        return prev.map((m, idx) => (idx === activeIdx ? clonedForCustom : m))
+      }
+      const existingIdx = prev.findIndex(m => m.sourcePlayerId === profile.sourcePlayerId)
+      if (existingIdx < 0 && prev.length >= MAX_MEMBERS) {
         setError(t('combat.simulator.error.memberFull'))
         return prev
       }
-      return exists ? prev.map(m => m.sourcePlayerId === profile.sourcePlayerId ? profile : m) : [profile, ...prev]
+      if (existingIdx >= 0) {
+        setSelectedMemberIndex(existingIdx)
+        return prev.map((m, idx) => (idx === existingIdx ? profile : m))
+      }
+      setSelectedMemberIndex(0)
+      return [profile, ...prev]
     })
+    setError(null)
     setLoadError(null)
     setConfigDirty(v => v + 1)
-  }, [playerId, nextImport, importOk, t])
+  }, [playerId, nextImport, importOk, setConfigDirty, setMembers, setSelectedMemberIndex, t])
 
   const importAlly = useCallback(async (targetPlayerId: string) => {
     const { gen, seq, signal } = nextImport(`ally:${targetPlayerId}`)
@@ -513,13 +534,20 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       const json = await bridge().createDefaultProfile()
       if (!alive(gen)) return
       const profile = JSON.parse(json) as SimulatorProfileDto
-      profile.displayName = `${t('combat.simulator.customMember')} ${members.length + 1}`
-      setMembers(prev => prev.length >= MAX_MEMBERS ? prev : [...prev, profile])
+      setMembers(prev => {
+        if (prev.length >= MAX_MEMBERS) return prev
+        const nextProfile: SimulatorProfileDto = {
+          ...profile,
+          displayName: `${t('combat.simulator.customMember')} ${prev.length + 1}`,
+        }
+        setSelectedMemberIndex(prev.length)
+        return [...prev, nextProfile]
+      })
       setConfigDirty(v => v + 1)
     } catch (err) {
       if (alive(gen) && !isAbortError(err)) setError(err instanceof Error ? err.message : String(err))
     }
-  }, [bridge, alive, members.length, t])
+  }, [bridge, alive, setConfigDirty, setMembers, setSelectedMemberIndex, t])
 
   const exportConfig = useCallback(() => {
     const payload = {
@@ -595,8 +623,17 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       }
       if (typeof payload.seed !== 'string' || !parseSeed(payload.seed))
         return fail('combat.simulator.error.seed')
-      const membersIn = payload.members as SimulatorProfileDto[]
-      const envIn = env as unknown as SimulatorEnvironmentDto
+      const fpPayload = JSON.parse(await bridge().catalogFingerprint()) as { fingerprint?: string }
+      const targetFp = typeof fpPayload.fingerprint === 'string' && fpPayload.fingerprint
+        ? fpPayload.fingerprint
+        : fingerprint
+      const membersIn = (payload.members as SimulatorProfileDto[]).map(m => (
+        m.gameDataFingerprint === targetFp ? m : { ...m, gameDataFingerprint: targetFp }
+      ))
+      const rawEnv = env as unknown as SimulatorEnvironmentDto
+      const envIn: SimulatorEnvironmentDto = rawEnv.gameDataFingerprint === targetFp
+        ? rawEnv
+        : { ...rawEnv, gameDataFingerprint: targetFp }
       const fallbackNodeId = (env.nodes as { nodeId: string }[])[0]?.nodeId ?? ''
       const verifyNodeId = importedMode === 'dungeon'
         ? (dungeonEntryMap.get((payload.selectedDungeonIds as string[])[0])?.nodeId ?? fallbackNodeId)
@@ -608,6 +645,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       if (!alive(gen)) return
       setSimMode(importedMode)
       setMembers(membersIn)
+      setSelectedMemberIndex(0)
       setEnvironment(envIn)
       if (Array.isArray(payload.selectedNodeIds) && payload.selectedNodeIds.every(x => typeof x === 'string')) {
         setSelectedNodeIds(payload.selectedNodeIds)
@@ -630,11 +668,12 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       }
       setSeed(payload.seed)
       setConfigDirty(v => v + 1)
+      setLoadError(null)
       setError(null)
     } catch (err) {
       if (alive(gen) && !isAbortError(err)) setError(err instanceof Error ? err.message : String(err))
     }
-  }, [alive, bridge, dungeonEntryMap, setConfigDirty, setDifficulties, setDungeonDifficulties, setDungeonRepeatCount, setDurationSeconds, setEnvironment, setMembers, setSeed, setSelectedDungeonIds, setSelectedNodeIds, setSimMode, t])
+  }, [alive, bridge, dungeonEntryMap, setConfigDirty, setDifficulties, setDungeonDifficulties, setDungeonRepeatCount, setDurationSeconds, setEnvironment, setMembers, setSeed, setSelectedDungeonIds, setSelectedMemberIndex, setSelectedNodeIds, setSimMode, t])
 
   useEffect(() => {
     if (!running) {
@@ -1048,19 +1087,6 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         </div>
       </div>
 
-      <input
-        ref={importFileInputRef}
-        type="file"
-        accept="application/json"
-        hidden
-        disabled={running}
-        onChange={e => {
-          const f = e.target.files?.[0]
-          if (f) void importConfig(f)
-          e.target.value = ''
-        }}
-      />
-
       <div className="sim-modal-body">
         {activeTab === 'config' ? (
           <div className="sim-config-layout" data-mobile-pane={mobileConfigPane}>
@@ -1107,7 +1133,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                       type="button"
                       className="sim-party-tab-add"
                       disabled={running}
-                      onClick={() => { void addCustom().then(() => setSelectedMemberIndex(members.length)) }}
+                      onClick={() => { void addCustom() }}
                     >
                       + {t('combat.simulator.addCustom')}
                     </button>
@@ -1159,14 +1185,37 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                     <button type="button" className="sim-btn sim-btn--secondary" disabled={running || members.length === 0} onClick={exportConfig}>
                       {t('combat.simulator.exportJson')}
                     </button>
-                    <button
-                      type="button"
-                      className="sim-btn sim-btn--secondary"
-                      disabled={running}
-                      onClick={() => importFileInputRef.current?.click()}
-                    >
-                      {t('combat.simulator.importJson')}
-                    </button>
+                    <span style={{ position: 'relative', display: 'inline-flex', overflow: 'hidden' }}>
+                      <button
+                        aria-hidden="true"
+                        type="button"
+                        className="sim-btn sim-btn--secondary"
+                        disabled={running}
+                        style={{ pointerEvents: 'none' }}
+                        tabIndex={-1}
+                      >
+                        {t('combat.simulator.importJson')}
+                      </button>
+                      <input
+                        accept=".json,application/json,text/plain"
+                        aria-label={t('combat.simulator.importJson')}
+                        disabled={running}
+                        onChange={e => {
+                          const f = e.target.files?.[0]
+                          e.target.value = ''
+                          if (f) void importConfig(f)
+                        }}
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          width: '100%',
+                          height: '100%',
+                          opacity: 0,
+                          cursor: running ? 'not-allowed' : 'pointer',
+                        }}
+                        type="file"
+                      />
+                    </span>
                   </div>
                   <div className="sim-mobile-more-wrap">
                     <FloatingPopover
@@ -1228,14 +1277,38 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                               exportConfig()
                             }}
                           />
-                          <FloatingMenuItem
-                            label={t('combat.simulator.importJson')}
-                            disabled={running}
-                            onClick={() => {
-                              close()
-                              importFileInputRef.current?.click()
-                            }}
-                          />
+                          <div style={{ position: 'relative', overflow: 'hidden' }}>
+                            <button
+                              aria-hidden="true"
+                              className="daohua-floating-menu-item daohua-floating-menu-item--gold"
+                              disabled={running}
+                              style={{ pointerEvents: 'none' }}
+                              tabIndex={-1}
+                              type="button"
+                            >
+                              <span className="daohua-floating-menu-label">{t('combat.simulator.importJson')}</span>
+                            </button>
+                            <input
+                              accept=".json,application/json,text/plain"
+                              aria-label={t('combat.simulator.importJson')}
+                              disabled={running}
+                              onChange={e => {
+                                const f = e.target.files?.[0]
+                                e.target.value = ''
+                                close()
+                                if (f) void importConfig(f)
+                              }}
+                              style={{
+                                position: 'absolute',
+                                inset: 0,
+                                width: '100%',
+                                height: '100%',
+                                opacity: 0,
+                                cursor: running ? 'not-allowed' : 'pointer',
+                              }}
+                              type="file"
+                            />
+                          </div>
                         </div>
                       )}
                     >

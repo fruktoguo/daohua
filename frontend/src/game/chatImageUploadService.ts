@@ -51,9 +51,11 @@ export interface UploadChatImageResult {
   transcodedFromGif?: boolean
 }
 
+const DEFAULT_ALLOWED_TYPES = ['jpg', 'jpeg', 'png'] as const
+
 let cachedStorageId: string | null = null
 let cachedMaxUploadBytes = DEFAULT_MAX_UPLOAD_BYTES
-let cachedAllowedTypes = new Set(['jpg', 'jpeg', 'png', 'webp'])
+let cachedAllowedTypes = new Set<string>(DEFAULT_ALLOWED_TYPES)
 let groupFetchedAt = 0
 
 /** 串行队列尾节点：严格贴合图床游客策略 limit_concurrent_upload=1 */
@@ -185,11 +187,23 @@ async function resolveBeeimgStrategy(forceRefresh = false): Promise<{
   }
 }
 
-/** 将不兼容格式或超大图片在浏览器内转码压缩为 WebP */
-async function transcodeToWebp(blob: Blob, maxBytes: number): Promise<Blob | null> {
+/** 将不兼容格式（如图床未开放的 WebP/GIF）或超大图片在浏览器内转码压缩为图床当前允许的格式 */
+async function transcodeForUpload(
+  blob: Blob,
+  maxBytes: number,
+  allowedTypes: Set<string>,
+): Promise<{ blob: Blob; ext: string; mime: string } | null> {
   if (typeof document === 'undefined' || typeof Image === 'undefined' || typeof URL === 'undefined') {
     return null
   }
+  const target = allowedTypes.has('webp')
+    ? { mime: 'image/webp', ext: 'webp' }
+    : allowedTypes.has('jpg') || allowedTypes.has('jpeg') || allowedTypes.size === 0
+      ? { mime: 'image/jpeg', ext: 'jpg' }
+      : allowedTypes.has('png')
+        ? { mime: 'image/png', ext: 'png' }
+        : { mime: 'image/jpeg', ext: 'jpg' }
+
   const objectUrl = URL.createObjectURL(blob)
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -202,24 +216,32 @@ async function transcodeToWebp(blob: Blob, maxBytes: number): Promise<Blob | nul
     const naturalH = img.naturalHeight || img.height || 0
     if (naturalW <= 0 || naturalH <= 0) return null
 
-    const maxEdge = 1024
-    const scale = Math.min(1, maxEdge / Math.max(naturalW, naturalH))
-    const width = Math.max(1, Math.round(naturalW * scale))
-    const height = Math.max(1, Math.round(naturalH * scale))
+    const maxEdges = target.mime === 'image/png' ? [1024, 768, 512] : [1280, 1024]
+    const qualities = target.mime === 'image/png' ? [undefined] : [0.86, 0.72, 0.55]
 
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return null
-    ctx.drawImage(img, 0, 0, width, height)
+    for (const maxEdge of maxEdges) {
+      const scale = Math.min(1, maxEdge / Math.max(naturalW, naturalH))
+      const width = Math.max(1, Math.round(naturalW * scale))
+      const height = Math.max(1, Math.round(naturalH * scale))
 
-    for (const quality of [0.86, 0.72, 0.55]) {
-      const encoded = await new Promise<Blob | null>(resolve => {
-        canvas.toBlob(result => resolve(result), 'image/webp', quality)
-      })
-      if (encoded && encoded.size > 0 && encoded.size <= maxBytes) {
-        return encoded
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return null
+      if (target.mime === 'image/jpeg') {
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, width, height)
+      }
+      ctx.drawImage(img, 0, 0, width, height)
+
+      for (const quality of qualities) {
+        const encoded = await new Promise<Blob | null>(resolve => {
+          canvas.toBlob(result => resolve(result), target.mime, quality)
+        })
+        if (encoded && encoded.size > 0 && encoded.size <= maxBytes) {
+          return { blob: encoded, ext: target.ext, mime: target.mime }
+        }
       }
     }
     return null
@@ -253,12 +275,12 @@ async function prepareUploadPayload(
     }
   }
 
-  const webpBlob = await transcodeToWebp(sourceBlob, maxUploadBytes)
-  if (webpBlob) {
+  const transcoded = await transcodeForUpload(sourceBlob, maxUploadBytes, allowedTypes)
+  if (transcoded) {
     return {
-      blob: webpBlob,
-      ext: 'webp',
-      mime: 'image/webp',
+      blob: transcoded.blob,
+      ext: transcoded.ext,
+      mime: transcoded.mime,
       transcodedFromGif: normalizedExt === 'gif',
     }
   }
@@ -312,11 +334,27 @@ export async function uploadChatImage(sourceBlob: Blob): Promise<UploadChatImage
     requireCurrentSession()
     const strategy = await resolveBeeimgStrategy(false)
     requireCurrentSession()
-    const prepared = await prepareUploadPayload(sourceBlob, strategy.maxUploadBytes, strategy.allowedTypes)
-    const sha256 = await computeBlobSha256(prepared.blob)
+    let prepared = await prepareUploadPayload(sourceBlob, strategy.maxUploadBytes, strategy.allowedTypes)
+    let sha256 = await computeBlobSha256(prepared.blob)
     requireCurrentSession()
 
-    let uploadJson = await postToBeeimg(prepared.blob, prepared.ext, strategy.storageId)
+    let uploadJson: BeeimgUploadResponse
+    try {
+      uploadJson = await postToBeeimg(prepared.blob, prepared.ext, strategy.storageId)
+    } catch (err) {
+      requireCurrentSession()
+      // 若缓存策略已过期导致图床因文件格式/大小策略变更返回 422，强刷策略重新转码并重试一次
+      if (err instanceof Error && err.message.startsWith('UPLOAD_HTTP_422:')) {
+        const refreshed = await resolveBeeimgStrategy(true)
+        requireCurrentSession()
+        prepared = await prepareUploadPayload(sourceBlob, refreshed.maxUploadBytes, refreshed.allowedTypes)
+        sha256 = await computeBlobSha256(prepared.blob)
+        requireCurrentSession()
+        uploadJson = await postToBeeimg(prepared.blob, prepared.ext, refreshed.storageId)
+      } else {
+        throw err
+      }
+    }
     requireCurrentSession()
     // 若图床刚好更换了游客 storage_id，立即刷新一次策略并自动重试
     if (uploadJson.status !== 'success' && uploadJson.message?.includes('储存驱动')) {
@@ -437,7 +475,7 @@ export async function fetchImageBlobForCaching(rawUrl: string): Promise<{ blob: 
 export function _resetImageUploadStateForTest(): void {
   cachedStorageId = null
   cachedMaxUploadBytes = DEFAULT_MAX_UPLOAD_BYTES
-  cachedAllowedTypes = new Set(['jpg', 'jpeg', 'png', 'webp'])
+  cachedAllowedTypes = new Set<string>(DEFAULT_ALLOWED_TYPES)
   groupFetchedAt = 0
   uploadQueueTail = Promise.resolve()
 }

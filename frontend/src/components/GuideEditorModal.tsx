@@ -155,7 +155,6 @@ export const GuideEditorModal = memo(function GuideEditorModal({
   const equippedItems = useGameStore(state => (open && itemOpen ? (state.combat?.equipment ?? EMPTY_GUIDE_EQUIPPED) : EMPTY_GUIDE_EQUIPPED))
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const historyRef = useRef<{ stack: string[]; index: number }>({ stack: [''], index: 0 })
   const bodyRef = useRef(body)
   bodyRef.current = body
@@ -693,14 +692,37 @@ export const GuideEditorModal = memo(function GuideEditorModal({
                   />
                 </label>
                 <div className="guide-popover-actions">
-                  <button
-                    className="inline-modify-btn"
-                    disabled={uploadingImage}
-                    onClick={() => fileInputRef.current?.click()}
-                    type="button"
-                  >
-                    {uploadingImage ? t('social.guide.uploadingImage') : t('social.guide.uploadLocalImage')}
-                  </button>
+                  <span style={{ position: 'relative', display: 'inline-flex', overflow: 'hidden' }}>
+                    <button
+                      aria-hidden="true"
+                      className="inline-modify-btn"
+                      disabled={uploadingImage}
+                      style={{ pointerEvents: 'none' }}
+                      tabIndex={-1}
+                      type="button"
+                    >
+                      {uploadingImage ? t('social.guide.uploadingImage') : t('social.guide.uploadLocalImage')}
+                    </button>
+                    <input
+                      accept="image/*"
+                      aria-label={uploadingImage ? t('social.guide.uploadingImage') : t('social.guide.uploadLocalImage')}
+                      disabled={uploadingImage}
+                      onChange={e => {
+                        const file = e.target.files?.[0]
+                        e.target.value = ''
+                        if (file) void handleUploadFile(file)
+                      }}
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        width: '100%',
+                        height: '100%',
+                        opacity: 0,
+                        cursor: uploadingImage ? 'not-allowed' : 'pointer',
+                      }}
+                      type="file"
+                    />
+                  </span>
                   <button className="primary-btn" onClick={handleInsertImageUrl} type="button">
                     {t('social.guide.insertImageBtn')}
                   </button>
@@ -768,18 +790,6 @@ export const GuideEditorModal = memo(function GuideEditorModal({
             <Icon name="inventory" size={14} />
             <span>{t('social.guide.toolItem')}</span>
           </FloatingPopover>
-
-          <input
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            hidden
-            onChange={e => {
-              const file = e.target.files?.[0]
-              e.target.value = ''
-              if (file) void handleUploadFile(file)
-            }}
-            ref={fileInputRef}
-            type="file"
-          />
         </div>
 
         {/* 主体区：横屏分栏 / 竖屏单栏切换 */}

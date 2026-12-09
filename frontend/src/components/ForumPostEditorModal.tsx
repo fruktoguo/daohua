@@ -53,7 +53,6 @@ export const ForumPostEditorModal = memo(function ForumPostEditorModal({
   const [uploading, setUploading] = useState(false)
   const [itemPickerOpen, setItemPickerOpen] = useState(false)
   const [itemSearch, setItemSearch] = useState('')
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const mountedRef = useRef(true)
   const editorSessionRef = useRef(0)
 
@@ -285,21 +284,33 @@ export const ForumPostEditorModal = memo(function ForumPostEditorModal({
 
         {board !== 'question' && (
           <div className="forum-editor-tools">
-            <input
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              hidden
-              onChange={e => { void handleUploadImage(e) }}
-              ref={fileInputRef}
-              type="file"
-            />
-            <button
-              className="inline-modify-btn"
-              disabled={uploading}
-              onClick={() => fileInputRef.current?.click()}
-              type="button"
-            >
-              {uploading ? t('social.guide.uploadingImage') : t('social.guide.uploadLocalImage')}
-            </button>
+            <span style={{ position: 'relative', display: 'inline-flex', overflow: 'hidden' }}>
+              <button
+                aria-hidden="true"
+                className="inline-modify-btn"
+                disabled={uploading}
+                style={{ pointerEvents: 'none' }}
+                tabIndex={-1}
+                type="button"
+              >
+                {uploading ? t('social.guide.uploadingImage') : t('social.guide.uploadLocalImage')}
+              </button>
+              <input
+                accept="image/*"
+                aria-label={uploading ? t('social.guide.uploadingImage') : t('social.guide.uploadLocalImage')}
+                disabled={uploading}
+                onChange={e => { void handleUploadImage(e) }}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  opacity: 0,
+                  cursor: uploading ? 'not-allowed' : 'pointer',
+                }}
+                type="file"
+              />
+            </span>
             <button
               className="inline-modify-btn"
               onClick={() => setItemPickerOpen(v => !v)}
