@@ -153,6 +153,17 @@
   cursor: pointer;
 }
 
+.checkin-inline-error {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
 /* ====== 主体双栏网格 ====== */
 
 .checkin-body-grid {

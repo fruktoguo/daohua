@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
+import { readdirSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { build } from 'esbuild'
 
@@ -28,9 +29,12 @@ await build({
   ],
 })
 const {
+  EQUIPMENT_BASE_SELL_PRICES,
+  getItemReferencePrice,
   isActionUnlocked,
   resolveCatalogItemLevel,
   resolveCatalogItemMetadata,
+  resolveEquipmentBaseSellPrice,
   resolveItemMetadata,
   resolveActionLevel,
 } = await import(pathToFileURL(tempOut).href)
@@ -188,6 +192,76 @@ test('讨伐行动不受境界等级门禁锁定，level 仅作推荐强度参�
   }
   assert.equal(isActionUnlocked(reversePill, 18, 17, 30), false)
   assert.equal(isActionUnlocked(reversePill, 18, 18, 0), true)
+})
+
+test('EQUIPMENT_BASE_SELL_PRICES 100% 覆盖全仓 129 件装备且与后端双倍原材料公式严格一致', () => {
+  const root = process.cwd()
+  const loadDir = rel => {
+    const dir = path.resolve(root, rel)
+    const out = []
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith('.json')) continue
+      const parsed = JSON.parse(readFileSync(path.join(dir, file), 'utf8'))
+      if (Array.isArray(parsed)) out.push(...parsed)
+    }
+    return out
+  }
+
+  const equipments = loadDir('config/game-data/equipment')
+  const items = new Map(loadDir('config/game-data/items').map(i => [i.id, i]))
+  const forgingActions = JSON.parse(readFileSync(path.resolve(root, 'config/game-data/actions/forging.json'), 'utf8'))
+
+  const costMemo = new Map()
+  const computeCost = (eqId, depth = 0) => {
+    assert.ok(depth <= 4, `配方递归超限: ${eqId}`)
+    if (costMemo.has(eqId)) return costMemo.get(eqId)
+    const recipe = forgingActions.find(
+      a => a.technique === 'forging' && Array.isArray(a.yields) && a.yields.some(y => y.kind === 'item' && y.id === eqId && y.amount > 0),
+    )
+    assert.ok(recipe, `缺少锻造配方: ${eqId}`)
+    const outAmt = recipe.yields
+      .filter(y => y.kind === 'item' && y.id === eqId)
+      .reduce((s, y) => s + y.amount, 0)
+    let cost = 0
+    for (const [inId, qty] of Object.entries(recipe.inputs ?? {})) {
+      if (inId.startsWith('equipment.')) {
+        cost += computeCost(inId, depth + 1) * qty
+      } else {
+        const mat = items.get(inId)
+        assert.ok(mat && mat.sellPrice > 0, `原料缺失或无售价: ${inId} (for ${eqId})`)
+        cost += mat.sellPrice * qty
+      }
+    }
+    const unitCost = cost / outAmt
+    costMemo.set(eqId, unitCost)
+    return unitCost
+  }
+
+  assert.equal(equipments.length, 129)
+  for (const eq of equipments) {
+    const expectedBase = computeCost(eq.id) * 2
+    assert.equal(
+      EQUIPMENT_BASE_SELL_PRICES[eq.id],
+      expectedBase,
+      `装备基础回收价不匹配: ${eq.id}`,
+    )
+    assert.equal(resolveEquipmentBaseSellPrice(eq.id), expectedBase)
+  }
+
+  // 无成交记录时 getItemReferencePrice 对雾梦泽/龙珠等装备回退准确回收价，且支持 equipmentCatalog 护件口径
+  assert.equal(getItemReferencePrice('equipment.dragon-pearl-pendant', 0, [], null), 145440)
+  assert.equal(getItemReferencePrice('equipment.jiying-sword', 0, [], null), 8208)
+  const customEqCatalog = [
+    {
+      equipmentId: 'equipment.custom-probe',
+      name: '试炼器',
+      slot: 'weapon',
+      sellPrice: 1000,
+      enhanceProtectionItems: ['item.probe-guard'],
+    },
+  ]
+  const customItems = [{ itemId: 'item.probe-guard', name: '护器石', sellPrice: 200 }]
+  assert.equal(getItemReferencePrice('equipment.custom-probe', 0, customItems, null, customEqCatalog), 1000)
 })
 
 await rm(tempOut, { force: true })

@@ -97,25 +97,43 @@ export function OpsRedeemView(): React.JSX.Element {
   const [selectedBatch, setSelectedBatch] = useState<OpsRedeemBatchItem | null>(null)
   const [codeFilter, setCodeFilter] = useState<'all' | 'unused' | 'used'>('all')
   const [batchCodes, setBatchCodes] = useState<OpsRedeemCodeRow[]>([])
+  const [codesOwner, setCodesOwner] = useState<{ batchId: number; filter: 'all' | 'unused' | 'used' } | null>(null)
+  const [codesError, setCodesError] = useState<string | null>(null)
   const [loadingCodes, setLoadingCodes] = useState(false)
-  const batchesRequestRef = useRef<{ seq: number }>({ seq: 0 })
+  const batchesRequestRef = useRef<{ seq: number; controller: AbortController | null }>({
+    seq: 0,
+    controller: null,
+  })
   const codesRequestRef = useRef<{ seq: number; controller: AbortController | null }>({
     seq: 0,
     controller: null,
   })
 
-  const loadBatches = useCallback(async (signal?: AbortSignal) => {
+  const loadBatches = useCallback(async (externalSignal?: AbortSignal) => {
+    batchesRequestRef.current.controller?.abort()
+    const controller = new AbortController()
+    batchesRequestRef.current.controller = controller
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort()
+      } else {
+        externalSignal.addEventListener('abort', () => controller.abort(), { once: true })
+      }
+    }
     const seq = ++batchesRequestRef.current.seq
     setLoadingBatches(true)
     try {
-      const data = await opsGet<{ items: OpsRedeemBatchItem[] }>('/redeem/batches', signal)
-      if (signal?.aborted || seq !== batchesRequestRef.current.seq) return
+      const data = await opsGet<{ items: OpsRedeemBatchItem[] }>('/redeem/batches', controller.signal)
+      if (controller.signal.aborted || seq !== batchesRequestRef.current.seq) return
       setBatches(data.items)
     } catch (cause) {
-      if (signal?.aborted || seq !== batchesRequestRef.current.seq) return
+      if (controller.signal.aborted || seq !== batchesRequestRef.current.seq) return
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      if (!signal?.aborted && seq === batchesRequestRef.current.seq) setLoadingBatches(false)
+      if (seq === batchesRequestRef.current.seq) {
+        batchesRequestRef.current.controller = null
+        if (!controller.signal.aborted) setLoadingBatches(false)
+      }
     }
   }, [])
 
@@ -124,19 +142,24 @@ export function OpsRedeemView(): React.JSX.Element {
     const controller = new AbortController()
     const seq = ++codesRequestRef.current.seq
     codesRequestRef.current.controller = controller
+    setBatchCodes([])
+    setCodesOwner(null)
+    setCodesError(null)
     setLoadingCodes(true)
-    setError(null)
     try {
       const query = new URLSearchParams({ status: filter, limit: '5000' })
       const data = await opsGet<{ batchId: number; items: OpsRedeemCodeRow[] }>(
         `/redeem/batches/${batch.batchId}/codes?${query.toString()}`,
         controller.signal,
       )
-      if (seq !== codesRequestRef.current.seq) return
+      if (controller.signal.aborted || seq !== codesRequestRef.current.seq) return
       setBatchCodes(data.items)
+      setCodesOwner({ batchId: batch.batchId, filter })
     } catch (cause) {
       if (controller.signal.aborted || seq !== codesRequestRef.current.seq) return
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setBatchCodes([])
+      setCodesOwner(null)
+      setCodesError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       if (seq === codesRequestRef.current.seq) {
         setLoadingCodes(false)
@@ -150,6 +173,8 @@ export function OpsRedeemView(): React.JSX.Element {
     void loadBatches(controller.signal)
     return () => {
       controller.abort()
+      batchesRequestRef.current.controller?.abort()
+      batchesRequestRef.current.seq += 1
       codesRequestRef.current.controller?.abort()
       codesRequestRef.current.seq += 1
     }
@@ -454,7 +479,7 @@ export function OpsRedeemView(): React.JSX.Element {
         </div>
 
         {error && <p className="ops-error-text">{error}</p>}
-        {notice && <p style={{ color: '#6fc9a8', margin: '8px 0 0' }}>{notice}</p>}
+        {notice && <p className="ops-notice-text">{notice}</p>}
       </OpsCard>
 
       {latestCreated && (
@@ -607,9 +632,16 @@ export function OpsRedeemView(): React.JSX.Element {
         )}
       </OpsCard>
 
-      {selectedBatch && (
+      {selectedBatch && (() => {
+        const activeBatchCodes = !loadingCodes
+          && !codesError
+          && codesOwner?.batchId === selectedBatch.batchId
+          && codesOwner?.filter === codeFilter
+          ? batchCodes
+          : []
+        return (
         <OpsCard
-          title={`批次 #${selectedBatch.batchId}「${selectedBatch.title}」明细（显示 ${batchCodes.length} 条）`}
+          title={`批次 #${selectedBatch.batchId}「${selectedBatch.title}」明细（显示 ${activeBatchCodes.length} 条）`}
           extra={(
             <div style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
               <select
@@ -624,14 +656,14 @@ export function OpsRedeemView(): React.JSX.Element {
                 <option value="unused">仅未使用</option>
                 <option value="used">仅已核销</option>
               </select>
-              {batchCodes.length > 0 && (
+              {activeBatchCodes.length > 0 && (
                 <>
                   <button
                     type="button"
                     onClick={async () => {
-                      const text = batchCodes.map(r => r.code).join('\n')
+                      const text = activeBatchCodes.map(r => r.code).join('\n')
                       const ok = await copyTextToClipboard(text)
-                      setNotice(ok ? `已复制当前列表 ${batchCodes.length} 枚兑换码。` : '复制失败。')
+                      setNotice(ok ? `已复制当前列表 ${activeBatchCodes.length} 枚兑换码。` : '复制失败。')
                     }}
                   >
                     复制码列
@@ -640,7 +672,7 @@ export function OpsRedeemView(): React.JSX.Element {
                     type="button"
                     onClick={() => downloadCodesTextFile(
                       `redeem-batch-${selectedBatch.batchId}-${codeFilter}.txt`,
-                      batchCodes.map(r => r.code),
+                      activeBatchCodes.map(r => r.code),
                     )}
                   >
                     导出 .txt
@@ -653,7 +685,9 @@ export function OpsRedeemView(): React.JSX.Element {
         >
           {loadingCodes ? (
             <p className="ops-empty">加载中…</p>
-          ) : batchCodes.length === 0 ? (
+          ) : codesError ? (
+            <p className="ops-error-text">加载失败：{codesError}</p>
+          ) : activeBatchCodes.length === 0 ? (
             <p className="ops-empty">当前筛选条件下无记录。</p>
           ) : (
             <div className="ops-table-wrap">
@@ -668,7 +702,7 @@ export function OpsRedeemView(): React.JSX.Element {
                   </tr>
                 </thead>
                 <tbody>
-                  {batchCodes.slice(0, 300).map((row, index) => (
+                  {activeBatchCodes.slice(0, 300).map((row, index) => (
                     <tr key={`${row.code}-${row.redeemedBy ?? index}`}>
                       <td><code>{row.code}</code></td>
                       <td>
@@ -689,7 +723,8 @@ export function OpsRedeemView(): React.JSX.Element {
             </div>
           )}
         </OpsCard>
-      )}
+        )
+      })()}
 
       <ConfirmDialog
         open={pending !== null}

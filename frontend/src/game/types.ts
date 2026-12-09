@@ -1460,6 +1460,8 @@ export interface Buff {
   stacks: number
   /** 到期时刻（Unix 秒） */
   expiresAtUnixSeconds: number
+  /** 波间或静态快照冻结的剩余秒数（存在时不随服务端实时时钟继续倒扣） */
+  frozenRemainingSeconds?: number
   /** 来源物品 ID */
   sourceItemId?: string | null
   /** 数值效果通道载荷（每层基础值；resistancePoints 为实例总值） */

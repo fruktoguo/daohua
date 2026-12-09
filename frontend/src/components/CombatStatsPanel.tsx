@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatDuelBattleRecord, resolveDuelUnitName } from '../game/duelRecordFormatter'
 import { resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStore } from '../game/gameStore'
@@ -109,6 +109,14 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
   const [recordsLoading, setRecordsLoading] = useState(false)
   const [recordsError, setRecordsError] = useState(false)
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set())
+  const manualAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return () => {
+      manualAbortRef.current?.abort()
+      manualAbortRef.current = null
+    }
+  }, [])
 
   // 输出/治疗页签的单位行来源明细展开切换；键为单位键，重复点击收起。
   const toggleExpand = useCallback((unitKey: string) => {
@@ -124,8 +132,12 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
   const badgeCount = Math.max(duelRecordCount, duelRecords.length)
 
   useEffect(() => {
+    manualAbortRef.current?.abort()
+    manualAbortRef.current = null
     setDuelRecords([])
     setSelectedDuelId('')
+    setRecordsError(false)
+    setExpandedKeys(new Set())
   }, [currentReportId, playerId])
 
   const loadDuelRecords = useCallback(async (signal?: AbortSignal) => {
@@ -148,11 +160,22 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
   }, [playerId])
 
   useEffect(() => {
-    if (panelTab !== 'records' || !playerId) return undefined
+    if (panelTab !== 'records' || !playerId) {
+      manualAbortRef.current?.abort()
+      manualAbortRef.current = null
+      return undefined
+    }
     const controller = new AbortController()
     void loadDuelRecords(controller.signal)
     return () => controller.abort()
   }, [panelTab, playerId, currentReportId, duelRecordCount, loadDuelRecords])
+
+  const handleManualReloadRecords = useCallback(() => {
+    manualAbortRef.current?.abort()
+    const controller = new AbortController()
+    manualAbortRef.current = controller
+    void loadDuelRecords(controller.signal)
+  }, [loadDuelRecords])
 
   const selectedRecord = useMemo(() => {
     if (duelRecords.length === 0) return null
@@ -443,7 +466,7 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
             <button
               className="ghost-button duel-records-refresh"
               disabled={recordsLoading}
-              onClick={() => void loadDuelRecords()}
+              onClick={handleManualReloadRecords}
               type="button"
             >
               {t('combat.stats.duelRecordRefresh')}
@@ -455,7 +478,7 @@ export const CombatStatsPanel = memo(function CombatStatsPanel(): React.JSX.Elem
           ) : recordsError && duelRecords.length === 0 ? (
             <p className="battle-report-empty">
               {t('combat.stats.duelRecordsError')}{' '}
-              <button className="ghost-button" onClick={() => void loadDuelRecords()} type="button">
+              <button className="ghost-button" onClick={handleManualReloadRecords} type="button">
                 {t('app.mail.retry')}
               </button>
             </p>

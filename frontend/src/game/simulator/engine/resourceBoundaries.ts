@@ -559,22 +559,58 @@ export function completeResourceRegeneration(
   const statsBook =
     head?.expedition && player.report ? player.report.combatStats : null
 
-  if (player.state.hitpoints > 0) {
-    player.state.hitpoints = Math.min(maxHitpoints, player.state.hitpoints + hpRegen)
-  }
-  player.state.manapoints = Math.min(maxManapoints, player.state.manapoints + mpRegen)
-  if (player.state.hitpoints > hitpoints && statsBook) {
-    statsBook.recordHealingKey('player', player.displayName, true, player.state.hitpoints - hitpoints)
-  }
-  if (
+  const entryExpedition =
+    !participationSpec &&
     head?.expedition &&
-    (head.expedition.playerHitpoints !== player.state.hitpoints ||
-      head.expedition.playerManapoints !== player.state.manapoints)
-  ) {
+    head.expedition.phase === CombatExpeditionPhase.Combat &&
+    head.expedition.battleElapsedSeconds <= 1e-12 &&
+    head.expedition.entryPreCombatHitpoints != null &&
+    head.expedition.entryPreCombatManapoints != null
+      ? head.expedition
+      : null
+  const baseHp = entryExpedition ? entryExpedition.entryPreCombatHitpoints! : hitpoints
+  const baseMp = entryExpedition ? entryExpedition.entryPreCombatManapoints! : manapoints
+  const nextBaseHp = baseHp > 0 ? Math.min(maxHitpoints, baseHp + hpRegen) : baseHp
+  const nextBaseMp = Math.min(maxManapoints, baseMp + mpRegen)
+  const hpDelta = nextBaseHp - baseHp
+  const mpDelta = nextBaseMp - baseMp
+  if (entryExpedition && head) {
     head.expedition = {
-      ...head.expedition,
-      playerHitpoints: player.state.hitpoints,
-      playerManapoints: player.state.manapoints,
+      ...entryExpedition,
+      entryPreCombatHitpoints: null,
+      entryPreCombatManapoints: null,
+    }
+  } else {
+    player.state.hitpoints = nextBaseHp
+    player.state.manapoints = nextBaseMp
+  }
+  if (hpDelta > 0 && statsBook) {
+    statsBook.recordHealingKey('player', player.displayName, true, hpDelta)
+  }
+  if ((hpDelta !== 0 || mpDelta !== 0) && head?.expedition) {
+    const expedition = head.expedition
+    const inCombat = expedition.phase === CombatExpeditionPhase.Combat
+    const nextExpeditionHp = inCombat
+      ? (expedition.playerHitpoints > 0
+          ? Math.max(0, Math.min(maxHitpoints, expedition.playerHitpoints + hpDelta))
+          : expedition.playerHitpoints)
+      : player.state.hitpoints
+    const nextExpeditionMp = inCombat
+      ? Math.max(0, Math.min(maxManapoints, expedition.playerManapoints + mpDelta))
+      : player.state.manapoints
+    if (inCombat) {
+      player.state.hitpoints = nextExpeditionHp
+      player.state.manapoints = nextExpeditionMp
+    }
+    if (
+      expedition.playerHitpoints !== nextExpeditionHp ||
+      expedition.playerManapoints !== nextExpeditionMp
+    ) {
+      head.expedition = {
+        ...expedition,
+        playerHitpoints: nextExpeditionHp,
+        playerManapoints: nextExpeditionMp,
+      }
     }
   }
 
@@ -968,11 +1004,18 @@ export function activateInstantConsumables(
   let evalTarget: CombatantState | null = null
   let evalAllies: CombatantState[] | null = null
   let evalEnemies: CombatantState[] | null = null
+  let liveSynced = false
+
+  const ensureLiveSynced = () => {
+    if (liveSynced) return
+    liveSynced = true
+    if (liveBattle) syncLiveBattleToEvalDocs(player, liveBattle)
+    else live?.flush()
+  }
 
   const ensureEvalContext = () => {
     if (evalCaster !== null) return
-    if (liveBattle) syncLiveBattleToEvalDocs(player, liveBattle)
-    else live?.flush()
+    ensureLiveSynced()
     const ctx = buildConsumableEvalUnits(player, catalog, now, liveBattle)
     evalCaster = ctx.caster
     evalTarget = ctx.target
@@ -1092,6 +1135,8 @@ export function activateInstantConsumables(
         item.displaySubCategory === TECHNIQUE_SUBCATEGORY_TALISMAN)
     ) {
       ensureEvalContext()
+    } else if (evalCaster === null) {
+      ensureLiveSynced()
     }
     const cooldown = evalCaster
       ? resolveConsumableCooldownSeconds(
@@ -1146,7 +1191,7 @@ export function activateInstantConsumables(
         strike.spellAttackRatio > 0 ||
         strike.physicalAttackRatio > 0 ||
         strike.flatDamage > 0
-      const ranhunStacks = resolveConsumableRanhunStacks(item, strike, evalCaster!.stats)
+      const ranhunStacks = resolveConsumableRanhunStacks(item, strike, evalCaster!.effectiveStats)
       const strikeElement = resolveDamageElement(
         evalCaster!.stats.traits,
         strike.element as CombatElement,
@@ -1246,6 +1291,7 @@ export function activateInstantConsumables(
       player.markDirty(PlayerSectionKind.ActionQueue)
       deltas.push({ itemId: item.id, variant: '', quantityDelta: -1 })
       evalCaster = null
+      liveSynced = false
       player.recordStats(now, { lostItem: item.id, lostQuantity: 1 })
       const strikeMsg = hasDirectDamage
         ? anyHit

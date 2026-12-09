@@ -2044,7 +2044,7 @@ function resolveAttack(
     linkedHit ? { qingtianHit: linkedHit, rage: false } : null)
   context.damage = settled.damage
   context.actualDamage = settled.actual
-  const dealtDirectDamage = context.hit && context.damage > 0
+  let dealtDirectDamage = context.hit && context.damage > 0
   encounter.statsBook?.recordHitUnit(
     attacker,
     target,
@@ -2083,30 +2083,33 @@ function resolveAttack(
   if (linkedHit && isTargetAlive(encounter, target)) {
     const extra = applyCombatDamage(encounter, attacker, target, rageDamage, false, false,
       { qingtianHit: linkedHit, rage: true })
-    if (wave) wave.addThreatDelta(attacker, extra.damage)
-    else attacker.threat += extra.damage
-    encounter.statsBook?.recordHitUnit(
-      attacker, target, CombatDamageKind.Physical, extra.damage, Math.max(0, ragePower - extra.damage),
-      CombatElement.None, TraitIds.Qingtianzhinu,
-    )
-    events.push({
-      atSeconds: at,
-      attackerId: attacker.id,
-      targetId: target.id,
-      damage: extra.damage,
-      hit: true,
-      damageKind: CombatDamageKind.Physical,
-      targetHitpointsAfter: target.hitpoints,
-      critical: false,
-      break: false,
-      parried: false,
-      abilityId: TraitIds.Qingtianzhinu,
-      healing: 0,
-      attackerManapointsAfter: attacker.manapoints,
-      targetManapointsAfter: target.manapoints,
-      attackerShieldAfter: attacker.shield,
-      targetShieldAfter: target.shield,
-    })
+    if (extra.damage > 0) {
+      dealtDirectDamage = true
+      if (wave) wave.addThreatDelta(attacker, extra.damage)
+      else attacker.threat += extra.damage
+      encounter.statsBook?.recordHitUnit(
+        attacker, target, CombatDamageKind.Physical, extra.damage, Math.max(0, ragePower - extra.damage),
+        CombatElement.None, TraitIds.Qingtianzhinu,
+      )
+      events.push({
+        atSeconds: at,
+        attackerId: attacker.id,
+        targetId: target.id,
+        damage: extra.damage,
+        hit: true,
+        damageKind: CombatDamageKind.Physical,
+        targetHitpointsAfter: target.hitpoints,
+        critical: false,
+        break: false,
+        parried: false,
+        abilityId: TraitIds.Qingtianzhinu,
+        healing: 0,
+        attackerManapointsAfter: attacker.manapoints,
+        targetManapointsAfter: target.manapoints,
+        attackerShieldAfter: attacker.shield,
+        targetShieldAfter: target.shield,
+      })
+    }
   }
   if (!wave && linkedHit?.counted) addQingtianStacks(target, 1)
   encounter.pendingTriggers.push({ attacker, target, hitContext: context, events, mainEventIndex })
@@ -2200,7 +2203,7 @@ function applyAttackConversion(
     sourceUnitId: caster.id,
   }
   const apply = () => {
-    // 同刻倒地不丢失已经完成的转换；两态使用同一个到期时刻。
+    if (!caster.isAlive) return
     if (stacks > 0) caster.setBuff({
       ...carry,
       buffId: conversion.gainId,
@@ -2215,6 +2218,7 @@ function applyAttackConversion(
       stacks: 1,
       effects: [{ channel: conversion.suppressionChannel, value: -999.99 }],
     })
+    caster.syncDerivedStacks()
   }
   const wave = getActiveWave(encounter)
   if (wave) wave.deferBuffOp(apply)

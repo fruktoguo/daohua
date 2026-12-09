@@ -1602,6 +1602,27 @@ export function extractBuffBonusItems(buff: {
     )
   }
 
+  if (buff.buffId === 'buff.qingtian-zhinu') {
+    items.push(
+      {
+        glyph: 'armor',
+        label: t('market.effect.badgeXuyiStackSource'),
+        tone: 'gold',
+        value: t('market.effect.qingtianRageStackSourceValue'),
+      },
+      {
+        glyph: 'phys-damage',
+        label: t('market.effect.badgeQingtianRageDamage'),
+        tone: 'crimson',
+        value: buff.isPerStack
+          ? t('market.effect.qingtianRageDamagePerStack')
+          : t('market.effect.qingtianRageDamageFormula', {
+              pct: formatNumber(10 * stacks, { showDecimals: false }),
+            }),
+      }
+    )
+  }
+
   // 3. 若无点数解析，回退到原有文本解析
   if (items.length === 0) {
     const rawLines = describeBuffEffectLines(buff)
@@ -2737,9 +2758,9 @@ export function ItemTile({
 }: ItemTileProps): React.JSX.Element {
   const t = useT()
   const categoryLabel = resolveItemCategoryLabel(category, t)
-  const displayName = readableEntityName(itemId ?? '', name) ?? (
-    itemId ? resolveAssetName(t, itemId) : resolveEntityName(t, 'item', '')
-  )
+  const displayName = itemId
+    ? resolveAssetName(t, itemId, name)
+    : (readableEntityName('', name) ?? resolveEntityName(t, 'item', ''))
   const iconUrl = resolveItemIconUrl(itemId)
   const bottomRight =
     bottomRightLabel ??

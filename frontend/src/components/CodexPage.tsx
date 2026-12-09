@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useMemo } from 'react'
-import { isExternalLocaleActive } from '../game/entityNames'
+import { isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
 
 import {
   formatDualUnlockCondition,
@@ -1128,6 +1128,7 @@ const CodexBuildingEntry = memo(function CodexBuildingEntry({
 }): React.JSX.Element {
   const t = useT()
   const isUnlocked = realmLevel >= building.requiredRealmLevel
+  const buildingName = resolveLocalizedEntityName(t, 'building', building.buildingId, building.name)
 
   const hoverContent = (
     <BuildingInfoCard
@@ -1157,7 +1158,7 @@ const CodexBuildingEntry = memo(function CodexBuildingEntry({
         <div className="codex-card-avatar-box">
           {resolveBuildingIconUrl(building.buildingId) ? (
             <img decoding="async"
-              alt={building.name}
+              alt={buildingName}
               className="codex-card-avatar-img"
               loading="lazy"
               src={resolveBuildingIconUrl(building.buildingId)}
@@ -1173,7 +1174,7 @@ const CodexBuildingEntry = memo(function CodexBuildingEntry({
         </div>
         <div className="codex-card-info">
           <div className="codex-card-name-row">
-            <span className="codex-card-name">{building.name}</span>
+            <span className="codex-card-name">{buildingName}</span>
             <span className="codex-card-level">Lv.{building.requiredRealmLevel}</span>
           </div>
           <span className="codex-card-sub">{building.effect}</span>
@@ -1195,6 +1196,7 @@ const CodexAbilityEntry = memo(function CodexAbilityEntry({
   isLearned: boolean
 }): React.JSX.Element {
   const t = useT()
+  const abilityName = resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)
   const hoverContent = (
     <AbilityInfoCard
       ability={ability}
@@ -1247,7 +1249,7 @@ const CodexAbilityEntry = memo(function CodexAbilityEntry({
           className="inventory-cell"
           itemId={ability.abilityId}
           level={ability.tier ?? 1}
-          name={ability.name}
+          name={abilityName}
           rarity={ability.discipline === 'internal' ? 'emperor' : grade.rarity}
         />
         {!isLearned && (

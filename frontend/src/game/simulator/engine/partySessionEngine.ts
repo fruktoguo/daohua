@@ -738,28 +738,7 @@ export class ActionParticipationSessionEngine {
         cursorTicks = stoppedAtTicks < cursorTicks ? cursorTicks : stoppedAtTicks
         this._advancedAtTicks = cursorTicks
         actualEndTicks = cursorTicks
-        this.flushBattle()
-        for (let i = 0; i < this._members.length; i++) {
-          if (this._members[i].state.hitpoints <= 0) {
-            this._members[i].state.hitpoints = 1
-          }
-        }
-        if (this.action.expedition) {
-          this.action.expedition = {
-            ...this.action.expedition,
-            playerHitpoints: Math.max(1, this.canonical.state.hitpoints),
-            playerRespawnAtSeconds: null,
-            allies: this.action.expedition.allies
-              ? this.action.expedition.allies.map((ally) =>
-                  ally.state.hitpoints > 0
-                    ? ally
-                    : { ...ally, state: { ...ally.state, hitpoints: 1, respawnAtSeconds: null } },
-                )
-              : null,
-          }
-        }
-        this.synchronizeViews()
-        this._endsAt = ticksToUnixSeconds(cursorTicks)
+        this.finalizeNaturalEnd(cursorTicks)
         break
       }
 
@@ -781,8 +760,7 @@ export class ActionParticipationSessionEngine {
       ) {
         this.advanceBattle(cursorTicks, cursorTicks, 0)
         if (this._naturalEndReason !== null) {
-          this.flushBattle()
-          this.synchronizeViews()
+          this.finalizeNaturalEnd(cursorTicks)
           actualEndTicks = cursorTicks
           break
         }
@@ -1173,7 +1151,7 @@ export class ActionParticipationSessionEngine {
         strike.spellAttackRatio > 0 ||
         strike.physicalAttackRatio > 0 ||
         strike.flatDamage > 0
-      const ranhunStacks = resolveConsumableRanhunStacks(itemDef, strike, caster.stats)
+      const ranhunStacks = resolveConsumableRanhunStacks(itemDef, strike, effectiveCasterStats)
       const totalDmgBonus =
         caster.stats.totalDamageBonusPoints + caster.buffTotal(BuffEffectChannel.DamageBonusPoints)
       const strikeElement = resolveDamageElement(
@@ -1889,6 +1867,36 @@ export class ActionParticipationSessionEngine {
       this._battle.player,
       this._battle.elapsedSeconds,
     )
+  }
+
+  private finalizeNaturalEnd(cursorTicks: bigint): void {
+    this.flushBattle()
+    this.canonical.state.combatBuffCarry = []
+    for (let i = 0; i < this._members.length; i++) {
+      if (this._members[i].state.hitpoints <= 0) {
+        this._members[i].state.hitpoints = 1
+      }
+      this._members[i].state.combatBuffCarry = []
+    }
+    if (this.action.expedition) {
+      this.action.expedition = {
+        ...this.action.expedition,
+        playerHitpoints: Math.max(1, this.canonical.state.hitpoints),
+        playerRespawnAtSeconds: null,
+        allies: this.action.expedition.allies
+          ? this.action.expedition.allies.map((ally) => ({
+              ...ally,
+              combatBuffs: [],
+              state:
+                ally.state.hitpoints > 0
+                  ? ally.state
+                  : { ...ally.state, hitpoints: 1, respawnAtSeconds: null },
+            }))
+          : null,
+      }
+    }
+    this.synchronizeViews()
+    this._endsAt = ticksToUnixSeconds(cursorTicks)
   }
 
   private synchronizeViews(): void {

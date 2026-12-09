@@ -19,3 +19,10 @@ test('富文本实体名称丢失时优先采用目录名，无法恢复时保�
   assert.equal(readableEntityName('ability.foo', 'St. Elmo'), 'St. Elmo')
   assert.equal(readableEntityName('equipment.juling-pendant', '聚灵佩 +4'), '聚灵佩 +4')
 })
+
+test('resolveAssetName 支持功法与建筑资源 ID 的词典名称恢复', () => {
+  const t = getT()
+  assert.equal(resolveAssetName(t, 'ability.heavy-slash', ''), '重斩')
+  assert.equal(resolveAssetName(t, 'ability.retired-unknown', ''), '未知功法')
+  assert.equal(resolveAssetName(t, 'building.retired-unknown', ''), '未知建筑')
+})

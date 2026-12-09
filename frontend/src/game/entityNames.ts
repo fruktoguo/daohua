@@ -166,6 +166,12 @@ export function resolveLocalizedEntityName(
 
 /** 物品与装备共享词条空间；外语态优先当前语言词典，动态目录缺失时也能由内置词典恢复真实名称。 */
 export function resolveAssetName(t: TFunction, id: string, ...candidates: (string | null | undefined)[]): string {
-  const kind: EntityNameKind = id.startsWith('equipment.') ? 'equipment' : 'item'
+  const kind: EntityNameKind = id.startsWith('equipment.')
+    ? 'equipment'
+    : id.startsWith('ability.')
+      ? 'ability'
+      : id.startsWith('building.')
+        ? 'building'
+        : 'item'
   return resolveLocalizedEntityName(t, kind, id, ...candidates)
 }

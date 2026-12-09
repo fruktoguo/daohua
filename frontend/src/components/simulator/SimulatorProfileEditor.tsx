@@ -150,17 +150,20 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
   const combatEligibleConsumables: ItemPickerEntry[] = useMemo(() =>
     items
       .filter(item => item.category === 'consumable' && (item.usableBars ?? []).includes('combat'))
-      .map(item => ({
-        itemId: item.itemId,
-        name: item.name,
-        description: item.description ?? '',
-        category: item.category ?? '',
-        tier: item.tier ?? 1,
-        amount: 1,
-        definition: item,
-      }))
+      .map(item => {
+        const meta = resolveCatalogItemMetadata(item.itemId, { itemDefinition: item, t })
+        return {
+          itemId: item.itemId,
+          name: meta.label,
+          description: meta.description || (item.description ?? ''),
+          category: item.category ?? '',
+          tier: item.tier ?? 1,
+          amount: 1,
+          definition: item,
+        }
+      })
       .sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name)),
-  [items])
+  [items, t])
 
   const slottedTalismanIds = useMemo(() => new Set(
     (member.abilitySlots ?? [])
@@ -179,18 +182,22 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
   const equipmentPickerItems = useCallback((match: readonly EquipmentSlot[]): ItemPickerEntry[] =>
     equipmentCatalog
       .filter(eq => match.includes(eq.slot))
-      .map(eq => ({
-        itemId: eq.equipmentId,
-        name: eq.name,
-        description: eq.description ?? '',
-        category: eq.slot,
-        tier: eq.tier ?? 1,
-        amount: 1,
-        equipmentDefinition: eq,
-        definition: items.find(i => i.itemId === eq.equipmentId),
-      }))
+      .map(eq => {
+        const definition = items.find(i => i.itemId === eq.equipmentId)
+        const meta = resolveCatalogItemMetadata(eq.equipmentId, { itemDefinition: definition, equipmentDefinition: eq, t })
+        return {
+          itemId: eq.equipmentId,
+          name: meta.label,
+          description: meta.description || (eq.description ?? ''),
+          category: eq.slot,
+          tier: eq.tier ?? 1,
+          amount: 1,
+          equipmentDefinition: eq,
+          definition,
+        }
+      })
       .sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name)),
-  [equipmentCatalog, items])
+  [equipmentCatalog, items, t])
 
   const abilityTriggers = member.abilityTriggers ?? {}
   const consumableTriggers = member.consumableTriggers ?? {}
@@ -223,12 +230,8 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
   }, [abilityName, abilityTriggers, consumableTriggers, resolveActiveTriggers, t, triggerBuffs, triggerMode])
 
   const saveTrigger = (target: NonNullable<TriggerTarget>, triggers: CombatTrigger[] | null) => {
-    if (triggers == null) {
-      resetTriggerDefault(target)
-      return
-    }
     const dict = target.kind === 'ability' ? { ...abilityTriggers } : { ...consumableTriggers }
-    dict[target.key] = triggers
+    dict[target.key] = triggers ?? []
     if (target.kind === 'ability') patch({ abilityTriggers: dict })
     else patch({ consumableTriggers: dict })
     setTriggerTarget(null)

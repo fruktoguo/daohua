@@ -144,6 +144,19 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
     }
   }
 
+  const resetTriggersDefault = () => {
+    if (editingTrigger === null) return
+    if (editingTrigger.kind === 'item') {
+      const next = { ...(consumableTriggers ?? {}) }
+      delete next[editingTrigger.id]
+      update({ consumableTriggers: next })
+    } else {
+      const next = { ...(abilityTriggers ?? {}) }
+      delete next[editingTrigger.id]
+      update({ abilityTriggers: next })
+    }
+  }
+
   // 检查某个功法当前装备在哪个槽位
   const getEquippedSlotIndex = (abilityId: string): number | null => {
     const idx = abilitySlots.findIndex(slot => slot.abilityId === abilityId)
@@ -515,6 +528,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
               ?? resolveAbilityDefaultTriggers(abilities.find(entry => entry.abilityId === editingTrigger.id), traitIds))}
           onClose={() => setEditingTrigger(null)}
           onSave={saveTriggers}
+          onUseDefaults={resetTriggersDefault}
           open
           title={t('app.abilitiesPanel.triggerEditorTitle', {
             name: editingTrigger.kind === 'item'

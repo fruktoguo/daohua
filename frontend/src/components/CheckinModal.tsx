@@ -9,6 +9,7 @@ import {
   resolveFortuneVisualTone,
   useCheckinStore,
 } from '../game/checkinStore'
+import { useDocumentVisible } from '../game/combatVfxStore'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { findItemInCatalog, resolveCatalogItemMetadata } from '../game/ids'
@@ -45,6 +46,7 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
   const lastClaimResult = useCheckinStore(state => state.lastClaimResult)
   const refreshStatus = useCheckinStore(state => state.refreshStatus)
   const claim = useCheckinStore(state => state.claim)
+  const documentVisible = useDocumentVisible()
 
   const itemsCatalog = useGameStore(state => state.items)
   const boundMeritOwned = useGameStore(state =>
@@ -64,7 +66,7 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
   // 每秒更新距离明日 UTC+8 零点的倒计时（以最近一次服务端基准时间校准）。
   const [nowSeconds, setNowSeconds] = useState(() => Math.floor(Date.now() / 1000))
   useEffect(() => {
-    if (!open) return undefined
+    if (!open || !documentVisible) return undefined
     const baseClientMs = Date.now()
     const snapshotServerSec = useGameStore.getState().serverTimeUnixSeconds
     const baseServerSec = snapshotServerSec > 0 ? snapshotServerSec : Math.floor(baseClientMs / 1000)
@@ -75,7 +77,7 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
     syncNow()
     const timer = window.setInterval(syncNow, 1000)
     return () => window.clearInterval(timer)
-  }, [open])
+  }, [documentVisible, open])
 
   const rewardDef = useMemo(
     () => findItemInCatalog(itemsCatalog, CHECKIN_REWARD_ITEM_ID) ?? null,
@@ -249,6 +251,9 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
               {canClaimToday ? (
                 <div className="checkin-action-card is-ready">
                   <p className="checkin-action-hint">{t('app.checkin.streakPrompt')}</p>
+                  {error && status && (
+                    <p className="checkin-inline-error" role="alert">{error}</p>
+                  )}
                   <button
                     className="checkin-claim-btn"
                     disabled={claiming}
@@ -261,6 +266,9 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
                 </div>
               ) : (
                 <div className={`checkin-receipt-card${isFreshClaim ? ' is-fresh' : ''}`}>
+                  {error && status && (
+                    <p className="checkin-inline-error" role="alert">{error}</p>
+                  )}
                   <div className="checkin-receipt-head">
                     <span className="checkin-receipt-title">{t('app.checkin.todayObtainedLabel')}</span>
                     {isFreshClaim && (

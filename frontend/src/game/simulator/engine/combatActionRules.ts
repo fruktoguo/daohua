@@ -931,6 +931,8 @@ export function prepareCombatEntry(
 
   const assetDeltas = new Map<string, number>()
   const waveNames = wave.map((m) => m.name).join('、')
+  const preEntryHp = spec === null ? battle.player.hitpoints : null
+  const preEntryMp = spec === null ? battle.player.manapoints : null
 
   if (battle.player.hitpoints <= 0 && spec === null) {
     action.status = ActionQueueStatus.Blocked
@@ -976,7 +978,12 @@ export function prepareCombatEntry(
   }
   battle.initializeTraitListeners()
   decideInitialActions(battle)
-  if (spec === null) player.state.combatSkills = combatSkillsFromCombatant(battle.player, battle.elapsedSeconds)
+  if (spec === null) {
+    player.state.hitpoints = battle.player.hitpoints
+    player.state.manapoints = battle.player.manapoints
+    player.state.combatSkills = combatSkillsFromCombatant(battle.player, battle.elapsedSeconds)
+    player.markDirty(PlayerSectionKind.Combat)
+  }
   const combatState = captureCombatState(battle, {
     ...completedSearch,
     phase: CombatExpeditionPhase.Combat,
@@ -985,6 +992,8 @@ export function prepareCombatEntry(
     outcome: CombatOutcome.Running,
     duelSeekFailed: false,
     recentEvents: null,
+    entryPreCombatHitpoints: preEntryHp,
+    entryPreCombatManapoints: preEntryMp,
   })
   delete combatState.soloConversionCarry
   action.progressSeconds = 0
@@ -1845,6 +1854,8 @@ export function completeCombatAdvanceCore(
     ),
     outcome: combatResult.outcome,
     recentEvents: combatResult.events.length === 0 ? null : combatResult.events,
+    entryPreCombatHitpoints: null,
+    entryPreCombatManapoints: null,
   }
   action.expedition = updatedBattle
   action.progressSeconds = updatedBattle.phaseElapsedSeconds
@@ -2042,6 +2053,8 @@ export function completeCombatAdvanceCore(
         if (action.remainingRepeats > 0) action.remainingRepeats -= 1
         if (action.remainingRepeats === 0) {
           if (player.state.hitpoints <= 0) player.state.hitpoints = 1
+          player.state.combatBuffCarry = []
+          player.markDirty(PlayerSectionKind.Combat)
           if (spec === null) {
             const idx = player.actions.indexOf(action)
             if (idx >= 0) player.actions.splice(idx, 1)
@@ -2050,6 +2063,9 @@ export function completeCombatAdvanceCore(
               ...updatedBattle,
               playerHitpoints: Math.max(1, player.state.hitpoints),
               playerRespawnAtSeconds: null,
+              allies: updatedBattle.allies
+                ? updatedBattle.allies.map(a => ({ ...a, combatBuffs: [] }))
+                : null,
             }
           }
           return
@@ -2113,8 +2129,9 @@ export function completeCombatAdvanceCore(
       }
       if (player.state.hitpoints <= 0) {
         player.state.hitpoints = 1
-        player.markDirty(PlayerSectionKind.Combat)
       }
+      player.state.combatBuffCarry = []
+      player.markDirty(PlayerSectionKind.Combat)
       action.remainingRepeats = 0
       if (spec === null) {
         const idx = player.actions.indexOf(action)
@@ -2124,6 +2141,9 @@ export function completeCombatAdvanceCore(
           ...updatedBattle,
           playerHitpoints: Math.max(1, player.state.hitpoints),
           playerRespawnAtSeconds: null,
+          allies: updatedBattle.allies
+            ? updatedBattle.allies.map(a => ({ ...a, combatBuffs: [] }))
+            : null,
         }
       }
       return
@@ -2311,9 +2331,16 @@ export function completeCombatAdvanceCore(
     )
 
     if (action.remainingRepeats === 0) {
+      player.state.combatBuffCarry = []
+      player.markDirty(PlayerSectionKind.Combat)
       if (spec === null) {
         const idx = player.actions.indexOf(action)
         if (idx >= 0) player.actions.splice(idx, 1)
+      } else if (action.expedition?.allies) {
+        action.expedition = {
+          ...action.expedition,
+          allies: action.expedition.allies.map(a => ({ ...a, combatBuffs: [] })),
+        }
       }
       return
     }
@@ -2401,6 +2428,47 @@ export function completeCombatAdvanceCore(
   player.markDirty(PlayerSectionKind.Progression)
   player.markDirty(PlayerSectionKind.Combat)
   player.markDirty(PlayerSectionKind.ActionQueue)
+
+  if (action.remainingRepeats === 0) {
+    if (player.state.loopEnabled) {
+      const remainingSelfOnRound =
+        spec !== null &&
+        !battleState.player.isAlive &&
+        Number.isFinite(battleState.playerRespawnAtSeconds)
+          ? Math.max(0, battleState.playerRespawnAtSeconds - battleState.elapsedSeconds)
+          : null
+      const nextRoundSearch = createCombatSearchState(
+        player,
+        encounter,
+        CombatExpeditionPhase.Search,
+        catalog,
+        action.completedRepeats,
+        nextSeed(updatedBattle.seed),
+        1,
+        spec,
+        spec ? carryAlliesToSearch(battleState) : null,
+        soloConversionCarry,
+      )
+      action.expedition = {
+        ...nextRoundSearch,
+        recentEvents: updatedBattle.recentEvents,
+        playerRespawnAtSeconds: remainingSelfOnRound,
+      }
+      return
+    }
+    player.state.combatBuffCarry = []
+    player.markDirty(PlayerSectionKind.Combat)
+    if (spec === null) {
+      const idx = player.actions.indexOf(action)
+      if (idx >= 0) player.actions.splice(idx, 1)
+    } else if (action.expedition?.allies) {
+      action.expedition = {
+        ...action.expedition,
+        allies: action.expedition.allies.map(a => ({ ...a, combatBuffs: [] })),
+      }
+    }
+    return
+  }
 
   const remainingSelfOnWave =
     spec !== null &&

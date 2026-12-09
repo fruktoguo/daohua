@@ -528,8 +528,29 @@ function resolveBuffCard(
   }
 
   // 1. 专属特质状态（初见、欲速则不达、我要打十个、单挑王、蓄意、隐身、剑意）：仅渲染纯状态通道条目，不拼入特质本体静态中文描述
+  const canonicalTraitBuffId = buffId.startsWith('buff.') ? buffId : `buff.${buffId}`
+  if (canonicalTraitBuffId === 'buff.qingtian' || canonicalTraitBuffId === 'buff.qingtian-zhinu') {
+    const qingtianTrait = TRAIT_DEFINITIONS['trait.qingtianzhinu']
+    if (qingtianTrait) {
+      const targetCardId = canonicalTraitBuffId === 'buff.qingtian'
+        ? 'aside-trait-buff-qingtian'
+        : 'aside-trait-buff-qingtian-zhinu'
+      const card = resolveTraitAsideCards(qingtianTrait, 1).find(entry => entry.id === targetCardId)
+      if (card) {
+        const traitName = resolveLocalizedEntityName(t, 'trait', qingtianTrait.id, qingtianTrait.name)
+        return {
+          title: resolveLocalizedEntityName(t, 'buff', canonicalTraitBuffId, card.title, resolveTriggerBuffName(canonicalTraitBuffId)),
+          badge: card.mark ?? t('app.changelog.ref.buffBadge'),
+          tone: card.tone ?? 'purple',
+          subtitle: t('app.changelog.ref.buffSourceTrait', { name: traitName }),
+          content: card.content,
+          cardLines: card.lines,
+        }
+      }
+    }
+  }
   for (const trait of Object.values(TRAIT_DEFINITIONS)) {
-    if (trait.buff?.buffId !== buffId) continue
+    if (trait.buff?.buffId !== buffId && trait.buff?.buffId !== canonicalTraitBuffId) continue
     const card = resolveTraitAsideCards(trait, 1)[0]
     if (!card) continue
     const traitName = resolveLocalizedEntityName(t, 'trait', trait.id, trait.name)

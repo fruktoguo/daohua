@@ -1,5 +1,5 @@
 import { ActionLoadoutSelect, useActionLoadout } from './ActionLoadoutSelect'
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { computeDisassemblyReturns, ROOT_ASPECT_LABEL_KEYS } from '../game/actionCalculations'
 import {
   calculateSecretArtYields,
@@ -19,7 +19,7 @@ import {
 } from '../game/combatConstants'
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
-import { useGameStoreWhenVisible } from '../game/gameStore'
+import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import { resolveEffectiveConsumableSpeedBonuses } from '../game/sustainedConsumables'
 import {
   findEquipmentInCatalog,
@@ -126,15 +126,26 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   const enhancementAutoUseSlots = useGameStoreWhenVisible(hidden, state => state.queue?.autoUseSlots?.enhancement)
   const equippedTraitIds = useGameStoreWhenVisible(hidden, state => state.stats?.traitIds)
   const unlockedTraits = useGameStoreWhenVisible(hidden, state => state.stats?.unlockedTraits)
+  const playerId = useGameStore(state => state.playerId)
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [repeats, setRepeats] = useState<number>(1)
   const loadout = useActionLoadout()
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null)
+  const prevPlayerIdRef = useRef(playerId)
 
   useEffect(() => {
     if (hidden) setPickerAnchor(null)
   }, [hidden])
+
+  useEffect(() => {
+    if (prevPlayerIdRef.current === playerId) return
+    prevPlayerIdRef.current = playerId
+    setPickerAnchor(null)
+    setSelectedKey(null)
+    setRepeats(1)
+    loadout.setId('')
+  }, [loadout.setId, playerId])
 
   const currentActionId = operation === 'liquefy'
     ? LIQUEFY_ACTION_ID

@@ -793,8 +793,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   setMarketStats: (marketStats) => set({ marketStats }),
   applySnapshot: (snapshot) => {
     const state = get()
+    const isSamePlayer = !state.hasReceivedSnapshot || snapshot.playerId === state.playerId
     // 全量快照也可能因命令回执/重连竞态晚到；禁止旧版本回写覆盖当前权威状态。
-    if (state.hasReceivedSnapshot && snapshot.version < state.version) return
+    if (state.hasReceivedSnapshot && isSamePlayer && snapshot.version < state.version) return
     // 记录「页面加载后首个权威快照」标记：仅本次用于刷新自动进详情，重连与后续 patch 不触发。
     const isFirstSnapshot = !state.hasReceivedSnapshot
     // 每次应用含 duel 分段的快照后，将战报合并写入本地历史缓存（reportId 去重、倒序截断 50 条）。
@@ -831,12 +832,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       queue: normalizeQueue(snapshot.queue),
       inventory: snapshot.inventory,
       buffs: snapshot.buffs,
-      stats: reconcileStats(snapshot.stats, state.stats),
+      stats: reconcileStats(snapshot.stats, isSamePlayer ? state.stats : initial.stats),
       combat: normalizeCombat(snapshot.combat),
       combatResources: snapshot.combatResources,
       combatAttributes: snapshot.combatAttributes,
       world: localizeWorldState(rawWorld, getT()),
-      duel: reconcileDuel(snapshot.duel, state.duel),
+      duel: reconcileDuel(snapshot.duel, isSamePlayer ? state.duel : initial.duel),
       tutorialStep: snapshot.tutorialStep,
       respawnPolicy: snapshot.respawnPolicy,
       respawnTargetPlayerId: snapshot.respawnTargetPlayerId,
@@ -852,6 +853,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const state = get()
     // 1. 若尚未接收到服务端全量快照，则拒绝应用增量包
     if (!state.hasReceivedSnapshot) {
+      return
+    }
+    if (patch.playerId && state.playerId && patch.playerId !== state.playerId) {
       return
     }
     // 2. 丢弃版本过旧或重复的乱序补丁。
@@ -963,6 +967,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   resetGameStore: () => {
     rawCatalogCache.world = null
+    rawCatalogCache.zongmenOwn = null
+    rawCatalogCache.zongmenSignature = ''
+    const restoredMaps = rawCatalogCache.maps ? localizeMaps(rawCatalogCache.maps, getT()) : get().maps
     set({
     playerId: initial.playerId,
     name: initial.name,
@@ -977,6 +984,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     queueServerTimeUnixMilliseconds: initial.queueServerTimeUnixMilliseconds ?? initial.serverTimeUnixMilliseconds ?? initial.serverTimeUnixSeconds * 1000,
     lastSyncPerformanceTime: performance.now(),
     lastQueueSyncPerformanceTime: performance.now(),
+    presenceMode: initial.presenceMode,
+    isPendingBreakthrough: false,
     hasReceivedSnapshot: false,
     connection: 'offline',
     latencyMs: null,
@@ -1001,6 +1010,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     respawnTargetPlayerId: initial.respawnTargetPlayerId,
     publicLoadoutVisible: initial.publicLoadoutVisible,
     loadoutInspectPrice: initial.loadoutInspectPrice,
+    maps: restoredMaps,
     marketStats: {},
     })
   },

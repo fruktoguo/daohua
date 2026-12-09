@@ -36,6 +36,15 @@ export { getApiUrl, getHttpBase }
 /** API 请求的最大等待时间，避免网络半断开时页面永久停留在加载态。 */
 const REQUEST_TIMEOUT_MS = 15_000
 
+function startTimeout(fn: () => void, ms: number): ReturnType<typeof globalThis.setTimeout> {
+  return typeof window !== 'undefined' ? window.setTimeout(fn, ms) : globalThis.setTimeout(fn, ms)
+}
+
+function stopTimeout(id: ReturnType<typeof globalThis.setTimeout>): void {
+  if (typeof window !== 'undefined') window.clearTimeout(id as unknown as number)
+  else globalThis.clearTimeout(id)
+}
+
 /**
  * 最近一批通过一致性校验的配表指纹，与 HTTP 表示的 ETag 独立。
  * WebSocket Hello 握手回传该值，服务端不一致时以 GAME_DATA_MISMATCH 拒绝并触发配表重载。
@@ -220,7 +229,7 @@ async function requestJsonDetailed<T>(path: string, init: RequestInit = {}): Pro
   if (init.body !== undefined && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   const controller = new AbortController()
   let timedOut = false
-  const timeoutId = window.setTimeout(() => {
+  const timeoutId = startTimeout(() => {
     timedOut = true
     controller.abort()
   }, REQUEST_TIMEOUT_MS)
@@ -245,7 +254,7 @@ async function requestJsonDetailed<T>(path: string, init: RequestInit = {}): Pro
     if (timedOut) throw new ApiResponseError(getT()('common.net.requestTimeout'), 'REQUEST_TIMEOUT')
     throw error
   } finally {
-    window.clearTimeout(timeoutId)
+    stopTimeout(timeoutId)
     init.signal?.removeEventListener('abort', forwardAbort)
   }
 }
@@ -394,7 +403,7 @@ export async function fetchMarketStatsIfModified(signal?: AbortSignal): Promise<
   }
   const controller = new AbortController()
   let timedOut = false
-  const timeoutId = window.setTimeout(() => {
+  const timeoutId = startTimeout(() => {
     timedOut = true
     controller.abort()
   }, REQUEST_TIMEOUT_MS)
@@ -416,6 +425,7 @@ export async function fetchMarketStatsIfModified(signal?: AbortSignal): Promise<
     }
     if (!response.ok) throw await parseError(response)
     const rows = (await response.json()) as MarketItemStatsDto[]
+    if (generation !== getSessionGeneration()) return null
     const map = mapMarketStatsRows(rows)
     const etag = response.headers.get('ETag')
     if (generation === getSessionGeneration()) {
@@ -425,18 +435,19 @@ export async function fetchMarketStatsIfModified(signal?: AbortSignal): Promise<
     }
     return map
   } catch (error) {
-    if (timedOut) throw new Error(getT()('common.net.requestTimeout'))
+    if (timedOut) throw new ApiResponseError(getT()('common.net.requestTimeout'), 'REQUEST_TIMEOUT')
     throw error
   } finally {
-    window.clearTimeout(timeoutId)
+    stopTimeout(timeoutId)
     signal?.removeEventListener('abort', forwardAbort)
   }
 }
 
 export async function fetchMarketStats(signal?: AbortSignal): Promise<Record<string, MarketItemStats>> {
+  const generation = getSessionGeneration()
   const updated = await fetchMarketStatsIfModified(signal)
   if (updated !== null) return updated
-  return cachedMarketStatsMap ?? {}
+  return cachedMarketStatsGeneration === generation ? (cachedMarketStatsMap ?? {}) : {}
 }
 
 /** wire 下发的挂单状态枚举（snake_case，经 mapMarketOrderStatus 归一化为前端 kebab-case） */
@@ -694,7 +705,7 @@ async function fetchLeaderboardWithEtag<T>(
   const cached = leaderboardEtagCache.get(path) as LeaderboardEtagCacheEntry<T> | undefined
   const controller = new AbortController()
   let timedOut = false
-  const timeoutId = window.setTimeout(() => {
+  const timeoutId = startTimeout(() => {
     timedOut = true
     controller.abort()
   }, REQUEST_TIMEOUT_MS)
@@ -755,7 +766,7 @@ async function fetchLeaderboardWithEtag<T>(
     if (timedOut) throw new ApiResponseError(getT()('common.net.requestTimeout'), 'REQUEST_TIMEOUT')
     throw error
   } finally {
-    window.clearTimeout(timeoutId)
+    stopTimeout(timeoutId)
     signal?.removeEventListener('abort', forwardAbort)
   }
 }

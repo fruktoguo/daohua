@@ -189,7 +189,24 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
 
   // 追踪上一次选中的目标，支持强化升降级导致变体 key 变化时平滑迁移到新变体
   const lastSelectedRef = useRef<{ itemId: string; level: number } | null>(null)
+  const prevPlayerIdRef = useRef(playerId)
+
   useEffect(() => {
+    if (prevPlayerIdRef.current === playerId) return
+    prevPlayerIdRef.current = playerId
+    lastSelectedRef.current = null
+    setPickerAnchor(null)
+    setUserSelectedKey(null)
+    setUserTargetLevel(1)
+    setUserProtectLevel(ENHANCE_MIN_PROTECT_LEVEL)
+    setUserUseProtection(false)
+    setUserProtectionItemId(null)
+    setUserRepeats(-1)
+    loadout.setId('')
+  }, [loadout.setId, playerId])
+
+  useEffect(() => {
+    if (hidden) return
     if (userSelected) {
       lastSelectedRef.current = { itemId: userSelected.itemId, level: currentLevel }
     } else if (userSelectedKey) {
@@ -204,11 +221,12 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
       }
       setUserSelectedKey(null)
     }
-  }, [candidates, currentLevel, userSelected, userSelectedKey])
+  }, [candidates, currentLevel, hidden, userSelected, userSelectedKey])
 
   useEffect(() => {
+    if (hidden) return
     setUserTargetLevel(prev => Math.min(ENHANCE_MAX_LEVEL, Math.max(nextLevel, prev)))
-  }, [nextLevel, userSelectedKey])
+  }, [hidden, nextLevel, userSelectedKey])
 
   useEffect(() => {
     setUserProtectLevel(prev => Math.min(Math.max(ENHANCE_MIN_PROTECT_LEVEL, prev), Math.max(ENHANCE_MIN_PROTECT_LEVEL, userTargetLevel)))
@@ -225,8 +243,9 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     return configured && configured.length > 0 ? configured : (selected ? [selected.itemId] : [])
   }, [selected])
   useEffect(() => {
-    setUserProtectionItemId(protectionOptions[0] ?? null)
-  }, [protectionOptions])
+    if (hidden) return
+    setUserProtectionItemId(prev => (prev && protectionOptions.includes(prev) ? prev : (protectionOptions[0] ?? null)))
+  }, [hidden, protectionOptions])
   // 保护材料仅限背包内未穿戴且未被强化队列锁定的 0 级可用件
   const getAvailableProtectionAmount = useCallback((id: string) => {
     const rawAmount = getItemAmount(inventory, id)

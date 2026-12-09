@@ -13,6 +13,7 @@ import { StatsPanel } from './components/StatsPanel'
 import { CombatHeaderRateBar } from './components/ReportBriefSection'
 import { RecordsPanel } from './components/RecordsPanel'
 import { CombatTriggerEditor } from './components/CombatTriggerEditor'
+import { resolveAbilityDefaultTriggers } from './game/combatAbilityRules'
 import { CombatEcologyPanel } from './components/CombatEcologyPanel'
 import { DungeonModal } from './components/DungeonModal'
 import { ConditionedTile } from './components/ConditionedTile'
@@ -1921,6 +1922,12 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
       },
     })
   }, [editingTriggerItemId, consumableTriggers])
+  const resetItemTriggersDefault = useCallback(() => {
+    if (!editingTriggerItemId) return
+    const next = { ...(consumableTriggers ?? {}) }
+    delete next[editingTriggerItemId]
+    sendLoadoutReplace({ consumableTriggers: next })
+  }, [editingTriggerItemId, consumableTriggers])
   const slottedTalismanIds = useMemo(() => new Set(
     isCombat
       ? (combatAbilitySlots ?? [])
@@ -2037,6 +2044,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
           initialTriggers={consumableTriggers?.[editingTriggerItemId] ?? findItemInCatalog(itemCatalog, editingTriggerItemId)?.triggers ?? []}
           onClose={() => setEditingTriggerItemId(null)}
           onSave={saveItemTriggers}
+          onUseDefaults={resetItemTriggersDefault}
           open
           title={t('app.combatPanel.triggerEditorTitle', {
             name: resolveAssetName(t, editingTriggerItemId, findItemInCatalog(itemCatalog, editingTriggerItemId)?.name),
@@ -2921,6 +2929,18 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
       })
     }
   }
+  const resetTriggersDefault = () => {
+    if (editingTrigger === null) return
+    if (editingTrigger.kind === 'item') {
+      const next = { ...(consumableTriggers ?? {}) }
+      delete next[editingTrigger.id]
+      update({ consumableTriggers: next })
+    } else {
+      const next = { ...(abilityTriggers ?? {}) }
+      delete next[editingTrigger.id]
+      update({ abilityTriggers: next })
+    }
+  }
 
   const pickerValue = pickerTarget === null
     ? null
@@ -3175,12 +3195,14 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
             && findAbilityInCatalog(abilities, editingTrigger.id)?.discipline !== 'internal'}
           defaultTriggers={editingTrigger.kind === 'item'
             ? (findItemInCatalog(itemCatalog, editingTrigger.id)?.triggers ?? [])
-            : (findAbilityInCatalog(abilities, editingTrigger.id)?.defaultTriggers ?? [])}
+            : resolveAbilityDefaultTriggers(findAbilityInCatalog(abilities, editingTrigger.id), traitIds)}
           initialTriggers={editingTrigger.kind === 'item'
             ? (consumableTriggers?.[editingTrigger.id] ?? findItemInCatalog(itemCatalog, editingTrigger.id)?.triggers ?? [])
-            : (abilityTriggers?.[editingTrigger.id] ?? findAbilityInCatalog(abilities, editingTrigger.id)?.defaultTriggers ?? [])}
+            : (abilityTriggers?.[editingTrigger.id]
+              ?? resolveAbilityDefaultTriggers(findAbilityInCatalog(abilities, editingTrigger.id), traitIds))}
           onClose={() => setEditingTrigger(null)}
           onSave={saveTriggers}
+          onUseDefaults={resetTriggersDefault}
           open
           title={t('app.combatPanel.triggerEditorTitle', {
             name: editingTrigger.kind === 'item'
@@ -4039,7 +4061,7 @@ export default function App(): React.JSX.Element {
           {!mobileLayout && <aside className="right-column"><RightSidebar /></aside>}
         </div>
         {mobileLayout && <BottomNav />}
-        <TutorialOverlay />
+        <TutorialOverlay key={zongmenPlayerId || currentAccount?.playerId || 'anon'} />
         <PlayerCardModal />
         <ItemCodexModal />
         <AwakenResultModal />

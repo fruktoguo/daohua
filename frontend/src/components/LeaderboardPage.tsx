@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState } from 'react'
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react'
 import {
   fetchLeaderboardBoard,
   fetchLeaderboardIndex,
@@ -78,16 +78,26 @@ export const LeaderboardPage = memo(function LeaderboardPage(): React.JSX.Elemen
       setSnapshot(null)
       setWarmingUp(false)
     }
+    void fetchLeaderboardIndex(selfPlayerId, controller.signal)
+      .then(idx => {
+        if (controller.signal.aborted || sessionGen !== getSessionGeneration()) return
+        setIndexData(idx)
+      })
+      .catch(() => {
+        // 索引摘要错误统一交由当前榜单主请求呈现，避免切子榜重复报错。
+      })
+    return () => controller.abort()
+  }, [selfPlayerId, refreshNonce])
+
+  useEffect(() => {
+    const sessionGen = getSessionGeneration()
+    const controller = new AbortController()
     setLoading(true)
     setErrorMessage(null)
 
-    void Promise.all([
-      fetchLeaderboardIndex(selfPlayerId, controller.signal),
-      fetchLeaderboardBoard(activeBoardId, selfPlayerId, controller.signal),
-    ])
-      .then(([idx, board]) => {
+    void fetchLeaderboardBoard(activeBoardId, selfPlayerId, controller.signal)
+      .then(board => {
         if (controller.signal.aborted || sessionGen !== getSessionGeneration()) return
-        setIndexData(idx)
         setSnapshot(board)
         setWarmingUp(false)
         setLoading(false)
@@ -119,14 +129,14 @@ export const LeaderboardPage = memo(function LeaderboardPage(): React.JSX.Elemen
     return () => window.clearTimeout(timer)
   }, [warmingUp, retryAfterSeconds])
 
-  const handleOpenPlayerCard = (playerId?: string | null): void => {
+  const handleOpenPlayerCard = useCallback((playerId?: string | null): void => {
     if (!playerId) return
     useSocialStore.getState().requestPlayerCard(playerId)
-  }
+  }, [])
 
-  const handleManualRefresh = (): void => {
+  const handleManualRefresh = useCallback((): void => {
     setRefreshNonce(n => n + 1)
-  }
+  }, [])
 
   const techniqueOptions = TECHNIQUE_IDS.map(id => ({
     value: id,
@@ -134,10 +144,11 @@ export const LeaderboardPage = memo(function LeaderboardPage(): React.JSX.Elemen
     icon: <LeaderboardGlyph boardId={`technique.${id}`} size={14} />,
   }))
 
+  const activeSnapshot = snapshot?.boardId === activeBoardId ? snapshot : null
   const activeSummary = indexData?.boards.find(b => b.boardId === activeBoardId) ?? null
-  const computedAtText = formatLeaderboardTimestamp(snapshot?.computedAt ?? indexData?.computedAt)
-  const nextComputeAtText = formatLeaderboardTimestamp(snapshot?.nextComputeAt ?? indexData?.nextComputeAt)
-  const participantCount = snapshot?.participantCount ?? activeSummary?.participantCount ?? 0
+  const computedAtText = formatLeaderboardTimestamp(activeSnapshot?.computedAt ?? indexData?.computedAt)
+  const nextComputeAtText = formatLeaderboardTimestamp(activeSnapshot?.nextComputeAt ?? indexData?.nextComputeAt)
+  const participantCount = activeSnapshot?.participantCount ?? activeSummary?.participantCount ?? 0
 
   return (
     <section className="panel leaderboard-page" aria-label={t('app.leaderboard.title')}>
@@ -218,36 +229,36 @@ export const LeaderboardPage = memo(function LeaderboardPage(): React.JSX.Elemen
             {t('app.leaderboard.retryNow')}
           </button>
         </div>
-      ) : loading && !snapshot ? (
+      ) : loading && !activeSnapshot ? (
         <div className="leaderboard-state-card">
           <p>{t('app.leaderboard.loading')}</p>
         </div>
-      ) : snapshot ? (
+      ) : activeSnapshot ? (
         <>
           <MyRankBanner
             boardId={activeBoardId}
             category={category}
-            myRank={snapshot.myRank ?? null}
-            entries={snapshot.entries}
+            myRank={activeSnapshot.myRank ?? null}
+            entries={activeSnapshot.entries}
           />
 
-          {snapshot.entries.length === 0 ? (
+          {activeSnapshot.entries.length === 0 ? (
             <div className="leaderboard-state-card">
               <p>{t('app.leaderboard.emptyList')}</p>
             </div>
           ) : (
             <div className="leaderboard-list" role="list">
-              {snapshot.entries.map(entry => {
+              {activeSnapshot.entries.map(entry => {
                 const isSelf =
                   category === 'zongmen'
-                    ? snapshot.myRank?.rank === entry.rank
+                    ? activeSnapshot.myRank?.rank === entry.rank
                     : Boolean(selfPlayerId && entry.playerId === selfPlayerId)
                 return (
                   <LeaderboardRow
                     category={category}
                     entry={entry}
                     isSelf={isSelf}
-                    key={`${snapshot.boardId}:${entry.rank}:${entry.playerId ?? entry.zongmenId ?? entry.displayName}`}
+                    key={`${activeSnapshot.boardId}:${entry.rank}:${entry.playerId ?? entry.zongmenId ?? entry.displayName}`}
                     onOpenPlayerCard={handleOpenPlayerCard}
                   />
                 )

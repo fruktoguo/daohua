@@ -74,41 +74,44 @@ const StickerPickerItem = memo(function StickerPickerItem({
       trigger="manual"
       triggerAs="span"
     >
-      <button
-        className={`chat-picker-sticker-btn${manageMode ? ' is-manage' : ''}${selected ? ' is-selected' : ''}${busy ? ' is-busy' : ''}`}
-        disabled={busy}
-        onClick={() => (manageMode ? onToggleSelect(item.stickerId) : onSelect(item))}
-        onContextMenu={handleContextMenu}
-        title={manageMode ? t('combat.chat.stickerSelectHint') : t('combat.chat.stickerItemHint')}
-        type="button"
-      >
-        <ChatSticker sha256={item.sha256} url={item.url} />
-        {item.needsReupload && (
-          <span className="chat-picker-sticker-badge" title={t('combat.chat.stickerMissingLocalBlob')}>
-            {t('combat.chat.stickerNeedsReuploadBadge')}
-          </span>
-        )}
-        {manageMode ? (
-          <span aria-hidden="true" className={`chat-picker-sticker-check${selected ? ' is-checked' : ''}`}>
-            {selected ? '✓' : ''}
-          </span>
-        ) : (
-          <span
+      <div className="chat-picker-sticker-cell">
+        <button
+          className={`chat-picker-sticker-btn${manageMode ? ' is-manage' : ''}${selected ? ' is-selected' : ''}${busy ? ' is-busy' : ''}`}
+          disabled={busy}
+          onClick={() => (manageMode ? onToggleSelect(item.stickerId) : onSelect(item))}
+          onContextMenu={handleContextMenu}
+          title={manageMode ? t('combat.chat.stickerSelectHint') : t('combat.chat.stickerItemHint')}
+          type="button"
+        >
+          <ChatSticker sha256={item.sha256} url={item.url} />
+          {item.needsReupload && (
+            <span className="chat-picker-sticker-badge" title={t('combat.chat.stickerMissingLocalBlob')}>
+              {t('combat.chat.stickerNeedsReuploadBadge')}
+            </span>
+          )}
+          {manageMode && (
+            <span aria-hidden="true" className={`chat-picker-sticker-check${selected ? ' is-checked' : ''}`}>
+              {selected ? '✓' : ''}
+            </span>
+          )}
+        </button>
+        {!manageMode && (
+          <button
             aria-label={t('combat.chat.deleteSticker')}
             className="chat-picker-sticker-del-icon"
+            disabled={busy}
             onClick={(e) => {
               e.stopPropagation()
               e.preventDefault()
               handleDelete()
             }}
-            role="button"
-            tabIndex={0}
             title={t('combat.chat.deleteSticker')}
+            type="button"
           >
             <Icon name="close" size={11} />
-          </span>
+          </button>
         )}
-      </button>
+      </div>
     </FloatingPopover>
   )
 })
@@ -365,17 +368,21 @@ function SessionChatEmojiPicker({
 
   return (
     <div className="chat-emoji-picker">
-      <div className="chat-picker-tabs">
+      <div className="chat-picker-tabs" role="tablist">
         <button
+          aria-selected={activeTab === 'emoji'}
           className={`chat-picker-tab-btn ${activeTab === 'emoji' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('emoji')}
+          role="tab"
           type="button"
         >
           {t('combat.chat.tabEmoji')}
         </button>
         <button
+          aria-selected={activeTab === 'sticker'}
           className={`chat-picker-tab-btn ${activeTab === 'sticker' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('sticker')}
+          role="tab"
           type="button"
         >
           {t('combat.chat.tabSticker')}

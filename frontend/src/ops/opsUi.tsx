@@ -221,8 +221,13 @@ export function useOpsData<T>(
   loadRef.current = load
   const controllerRef = useRef<AbortController | null>(null)
 
-  const reload = useCallback(() => {
-    controllerRef.current?.abort()
+  const runLoad = useCallback((forceAbortInFlight: boolean) => {
+    if (!forceAbortInFlight) {
+      if (controllerRef.current !== null) return
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    } else {
+      controllerRef.current?.abort()
+    }
     const controller = new AbortController()
     controllerRef.current = controller
     setLoading(true)
@@ -244,6 +249,10 @@ export function useOpsData<T>(
       })
   }, [])
 
+  const reload = useCallback(() => {
+    runLoad(true)
+  }, [runLoad])
+
   useEffect(() => {
     reload()
     return () => {
@@ -254,9 +263,23 @@ export function useOpsData<T>(
 
   useEffect(() => {
     if (intervalMs <= 0) return
-    const timer = window.setInterval(reload, intervalMs)
-    return () => window.clearInterval(timer)
-  }, [intervalMs, reload])
+    const poll = () => runLoad(false)
+    const timer = window.setInterval(poll, intervalMs)
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        poll()
+      }
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange)
+    }
+    return () => {
+      window.clearInterval(timer)
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange)
+      }
+    }
+  }, [intervalMs, runLoad])
 
   return { data, error, loading, reload }
 }

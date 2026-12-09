@@ -342,4 +342,35 @@ test('gameLogService：切换账号遇到空日志快照或调用 reset 时立�
   assert.equal(gameLogService.getChannelSnapshot('system').latest.length, 0)
 })
 
+test('gameLogService：被展示过滤的自动使用/持续耗尽事件仍送达表现层但绝不计入未读返回列表', () => {
+  const playerId = 'test-suppressed-return'
+  gameLogService.reset()
+  const rawReceived = []
+  const unsub = gameLogService.subscribeRawBatch((_id, events) => rawReceived.push(...events))
+  try {
+    const visible = gameLogService.ingestBatch(playerId, [
+      { sequence: 1, count: 1, timestampUnixMilliseconds: 1000, template: '自动使用 止血散，恢复 50 点气血。', channel: 'combat' },
+      { sequence: 2, count: 1, timestampUnixMilliseconds: 1100, template: '凝气丹 的持续时间已耗尽。', channel: 'system' },
+      { sequence: 3, count: 1, timestampUnixMilliseconds: 1200, template: '讨伐成功：野猪。', channel: 'combat' },
+    ])
+    assert.equal(rawReceived.length, 3, '原始表现监听器仍须接收全部 3 条去重事件')
+    assert.equal(visible.length, 1, '对外返回的未读事件只保留真正展示的 1 条日志')
+    assert.equal(visible[0].sequence, 3)
+  } finally {
+    unsub()
+    gameLogService.reset()
+  }
+})
+
+test('parseLogTemplate：非纯数量 extra（如强化等级 +3）不得误解析为物品数量 amount', () => {
+  const plusSeg = parseLogTemplate('夺得 {{item:equipment.qingfeng-sword|青锋剑|+3}}')[1]
+  assert.equal(plusSeg.type, 'reference')
+  assert.equal(plusSeg.extra, '+3')
+  assert.equal(plusSeg.amount, undefined)
+
+  const qtySeg = parseLogTemplate('获得 {{item:item.zhixue-powder|止血散|×5}}')[1]
+  assert.equal(qtySeg.type, 'reference')
+  assert.equal(qtySeg.amount, 5)
+})
+
 

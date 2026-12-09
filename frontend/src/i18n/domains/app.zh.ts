@@ -424,10 +424,10 @@ export const appZh = {
         goHelp: '前往帮助',
       },
       deviceEvicted: {
-        kicker: '同设备单号限制',
+        kicker: '同设备账号限制',
         title: '当前设备的其他账号已下线',
         singleBody: '您当前设备的账号 {account} 已下线（已停止离线挂机）。',
-        multiBody: '同一台设备同时仅允许一个账号在线或离线挂机，您当前设备的以下账号已下线（已停止离线挂机）：',
+        multiBody: '当前设备同时活跃的账号数量已达上限，以下账号已自动下线（已停止离线挂机）：',
         queueHint: '已下线账号的行动队列配置仍会保留，下次重新登录该账号时可继续执行。',
         confirm: '我知道了',
       },
@@ -524,7 +524,7 @@ export const appZh = {
             liquefaction: {
               title: '化灵三倍回本与聚灵阵盘生财',
               tag: '生财核心',
-              body: '所有制造产物的基准价恒为原材料总和的 3 倍，秘法「化灵」再按成品价 3 倍回收为 {{item:currency.spirit-stone|灵石}}。\n前期稳赚优选「采集 → 制造 → 化灵」全自动循环：例如炼成一枚 {{item:item.juling-formation-disk|聚灵阵盘}} 直接化灵，单件立得 1512 灵石。',
+              body: '所有制造产物的基准价恒为原材料总和的 2 倍，秘法「化灵」再按成品价 3 倍回收为 {{item:currency.spirit-stone|灵石}}。\n前期稳赚优选「采集 → 制造 → 化灵」全自动循环：例如炼成一枚 {{item:item.juling-formation-disk|聚灵阵盘}} 直接化灵，单件立得 1512 灵石。',
               tip: '搭配队列循环与自动移动即可一路无干预自动生财。',
               jumpLabel: '前往秘法化灵',
             },

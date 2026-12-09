@@ -180,9 +180,9 @@ export const MarketOrderModal = memo(function MarketOrderModal({
   // 无成交记录时 getItemReferencePrice 回退回收价口径，最终仍被 minimumPrice 下限钳位。
   const referenceDefault = useMemo(() => {
     if (!instrument) return minimumPrice
-    const ref = getItemReferencePrice(instrument.itemId, level, itemsCatalog, marketStats)
+    const ref = getItemReferencePrice(instrument.itemId, level, itemsCatalog, marketStats, equipmentCatalog)
     return Math.max(minimumPrice, normalizeMarketPrice(ref, vendorPrice, false))
-  }, [instrument, itemsCatalog, level, marketStats, minimumPrice, vendorPrice])
+  }, [equipmentCatalog, instrument, itemsCatalog, level, marketStats, minimumPrice, vendorPrice])
   // 单价为步进按钮维护的整数，任何路径写入前都先落到 tick 网格并夹在 [minimumPrice, MARKET_ORDER_MAX_PRICE]。
   // 初值按打开瞬间的盘口最优价惰性初始化一次；之后行情轮询刷新不得重置用户输入（保持焦点与草稿稳定）。
   // 快捷入口锁定价（initialPrice）按方向归一化：买入向上取整、卖出向下取整，保证落价能立即撮合对手档。

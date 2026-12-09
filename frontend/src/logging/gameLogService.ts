@@ -76,6 +76,11 @@ const VISIBLE_LOG_LIMIT = 200
 const REFERENCE_PATTERN = /\{\{(item|character|mechanic|action|location|ability|encounter|enemy|trait|building|buff):([^|{}]+)\|([^{}|]*)(?:\|([^{}]+))?}}/g
 /** 引用标记后紧随的「×N」数量后缀（服务端旧模板未内嵌数量时的兼容形态） */
 const TRAILING_AMOUNT_PATTERN = /^\s*[×x*]\s*(\d+)/
+const EXTRA_QUANTITY_PATTERN = /^\s*[×x*]?\s*(\d+)\s*$/
+
+function isSuppressedLogTemplate(template: string): boolean {
+  return template.startsWith('自动使用 ') || template.endsWith('的持续时间已耗尽。')
+}
 
 /**
  * 战报与传音日志模板分词解析器。
@@ -95,8 +100,11 @@ export function parseLogTemplate(template: string): readonly LogSegment[] {
     const extra = match[4]
     let amount: number | undefined
     if (extra !== undefined) {
-      const parsed = Number(extra.replace(/[^\d]/g, ''))
-      if (Number.isFinite(parsed) && parsed > 0) amount = parsed
+      const qtyMatch = extra.match(EXTRA_QUANTITY_PATTERN)
+      if (qtyMatch) {
+        const parsed = Number(qtyMatch[1])
+        if (Number.isFinite(parsed) && parsed > 0) amount = parsed
+      }
     }
     let end = match.index + match[0].length
     if (kind === 'item' && amount === undefined) {
@@ -300,7 +308,7 @@ class GameLogService {
       for (const listener of this.rawBatchListeners) listener(playerId, additions)
     }
     this.ingest(playerId, additions.map(event => eventToStored(playerId, event)))
-    return additions
+    return additions.filter(event => !isSuppressedLogTemplate(event.template))
   }
 
   /** 历史消息不落盘；该接口固定返回空集，保持日志面板无网络历史依赖。 */
@@ -364,7 +372,7 @@ class GameLogService {
 
     for (const entry of sortedAdditions) {
       // 高频消耗品自动使用与到期耗尽不入日志展示
-      if (entry.template.startsWith('自动使用 ') || entry.template.endsWith('的持续时间已耗尽。')) continue
+      if (isSuppressedLogTemplate(entry.template)) continue
       received += 1
       if (entry.channel === 'system') {
         systemReceived += 1

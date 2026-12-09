@@ -72,22 +72,30 @@ export function BreakthroughConfirmModal({
 
   // 服务端权威整级口径：突破 = 整级跳变 N → N+1（本层修为清零由突破语义保证）。
   const realmLevel = Math.max(1, Math.floor(currentRealmLevel ?? 1))
-  const pools = useMemo(() => ({
-    before: calculateBaseAttributes(0, realmLevel),
-    after: calculateBaseAttributes(0, realmLevel + 1),
-  }), [realmLevel])
+  const pools = useMemo(() => {
+    if (!open) return null
+    return {
+      before: calculateBaseAttributes(0, realmLevel),
+      after: calculateBaseAttributes(0, realmLevel + 1),
+    }
+  }, [open, realmLevel])
 
-  const realmBefore = useMemo(() => calculateRealmInfo(0, realmLevel).minorName, [realmLevel, t])
-  const realmAfter = useMemo(() => calculateRealmInfo(0, realmLevel + 1).minorName, [realmLevel, t])
+  const realmBefore = useMemo(() => (open ? calculateRealmInfo(0, realmLevel).minorName : ''), [open, realmLevel, t])
+  const realmAfter = useMemo(() => (open ? calculateRealmInfo(0, realmLevel + 1).minorName : ''), [open, realmLevel, t])
 
   // 只展示有增益的属性行（如最高境界无跳变时列表为空，走空态提示）。
-  const changedRows = useMemo(() => COMPARISON_ROWS
-    .map(row => {
-      const before = Math.floor(row.get(pools.before))
-      const after = Math.floor(row.get(pools.after))
-      return { key: row.key, tone: row.tone, before, after, delta: after - before }
-    })
-    .filter(row => row.delta > 0), [pools])
+  const changedRows = useMemo(() => {
+    if (!pools) return []
+    return COMPARISON_ROWS
+      .map(row => {
+        const before = Math.floor(row.get(pools.before))
+        const after = Math.floor(row.get(pools.after))
+        return { key: row.key, tone: row.tone, before, after, delta: after - before }
+      })
+      .filter(row => row.delta > 0)
+  }, [pools])
+
+  if (!open) return null
 
   return (
     <Modal initialFocusRef={confirmRef} labelledBy={titleId} onClose={onClose} open={open} size="small">

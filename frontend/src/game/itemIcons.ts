@@ -9,19 +9,10 @@
  * - 装备：`equipment.qingfeng-sword`
  * - 功法战技：`ability.heavy-slash`
  *
- * 支持两种后缀：`.webp`（运行时资源，48px 网页版，由 `art/` 的 64px 切图管线降采样产出）与
- * `.png`（早期直接落到本目录的历史图片）。同名时以 `.webp` 为准。
+ * 运行时统一采用 48px `.webp` 格式（见 AGENTS.md §2，由 `art/` 母模降采样产出）。
  *
  * 因此新增图标只需要丢一个文件，无需在任何地方维护清单。
  */
-const pngModules = typeof import.meta.env?.MODE === 'string'
-  ? (import.meta.glob('../assets/items/*.png', {
-      eager: true,
-      query: '?url',
-      import: 'default',
-    }) as Record<string, string>)
-  : {}
-
 const webpModules = typeof import.meta.env?.MODE === 'string'
   ? (import.meta.glob('../assets/items/*.webp', {
       eager: true,
@@ -36,12 +27,10 @@ const ICONS_BY_ITEM_ID = new Map<string, string>()
 function registerIconModules(modules: Record<string, string>): void {
   for (const [modulePath, url] of Object.entries(modules)) {
     const fileName = modulePath.slice(modulePath.lastIndexOf('/') + 1)
-    ICONS_BY_ITEM_ID.set(fileName.replace(/\.(png|webp)$/i, ''), url)
+    ICONS_BY_ITEM_ID.set(fileName.replace(/\.webp$/i, ''), url)
   }
 }
 
-registerIconModules(pngModules)
-// 后登记者覆盖先登记者：同名资源优先使用 .webp（运行时资源）
 registerIconModules(webpModules)
 
 /**

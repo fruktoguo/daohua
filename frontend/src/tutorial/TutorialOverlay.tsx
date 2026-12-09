@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ItemReference } from '../components/ItemDisplay'
+import { useDocumentVisible } from '../game/combatVfxStore'
 import { useGameStore } from '../game/gameStore'
 import { useT } from '../i18n'
 import { gameClient } from '../network/gameClient'
@@ -126,10 +127,12 @@ function resolveCardPosition(hole: HoleRect | null, placement: Placement, vw: nu
  */
 export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Element | null {
   const t = useT()
+  const playerId = useGameStore(state => state.playerId)
   const tutorialStep = useGameStore(state => state.tutorialStep)
   const hasSnapshot = useGameStore(state => state.hasReceivedSnapshot)
   const worldNodeId = useGameStore(state => state.world.nodeId)
   const tutorialExternalSkipSeq = useUiStore(state => state.tutorialExternalSkipSeq)
+  const documentVisible = useDocumentVisible()
   const [phase, setPhase] = useState<OverlayPhase>('guiding')
   const [substep, setSubstep] = useState(0)
   const [hole, setHole] = useState<HoleRect | null>(null)
@@ -145,6 +148,8 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
   const resumedForRef = useRef(-1)
   /** 上一次见到的服务端步骤：restart 是唯一会让它倒退的路径（正常只增不减）。 */
   const prevStepRef = useRef(-1)
+  /** 上一次绑定的角色 ID：切号时即使组件未被父级卸载，也必须清空跨账号引导态。 */
+  const prevPlayerIdRef = useRef(playerId)
   /** 上一次见到的外部（设置页）跳过信号序号 */
   const prevExternalSkipSeqRef = useRef(tutorialExternalSkipSeq)
   /** 气泡卡实测尺寸：奖励区/逃生提示等使实际高度偏离估算，定位与避让必须用实测值。 */
@@ -236,6 +241,22 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
     useUiStore.getState().setTutorialOverlayActive(overlayVisible)
     return () => useUiStore.getState().setTutorialOverlayActive(false)
   }, [overlayVisible])
+
+  // 跨账号切换保护：清空上一角色的激活/跳过/恢复锚点，杜绝切至老号误弹完成卡或切至新号吞没引导。
+  useEffect(() => {
+    if (prevPlayerIdRef.current === playerId) return
+    prevPlayerIdRef.current = playerId
+    activeRef.current = false
+    skippedRef.current = false
+    resumedForRef.current = -1
+    prevStepRef.current = -1
+    setConfirmingSkip(false)
+    setHole(null)
+    setHoleBlocked(false)
+    setLocateMisses(0)
+    setSubstep(0)
+    setPhase(tutorialStep >= TUTORIAL_DONE ? 'hidden' : 'guiding')
+  }, [playerId, tutorialStep])
 
   // 里程碑翻转：重置子步骤；进入终态时按是否跳过决定弹结算卡或直接收起。
   // 恢复推导：本阶段行动/赶路已在队列（刷新/断线重连/阶段中段返回）时，直接落到
@@ -380,10 +401,11 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
       setLocateMisses(0)
       trackHole(rect)
     }
+    if (!documentVisible) return
     locate()
     const timer = window.setInterval(locate, LOCATE_INTERVAL_MS)
     return () => window.clearInterval(timer)
-  }, [phase, uiStep])
+  }, [documentVisible, phase, uiStep])
 
   const mountedTimeout = useMountedTimeout()
 
@@ -443,7 +465,7 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
   // z300 直接胜出——若留在 .app 树内，祖先 stacking context 会把 300 囚禁，
   // 弹窗将压到遮罩与气泡卡之上（「上一步/跳过」按钮点不到 = 死锁）。
   return createPortal(
-    <div aria-modal="false" className="tutorial-layer" role="dialog">
+    <div aria-labelledby="tutorial-card-title" aria-modal="false" className="tutorial-layer" role="dialog">
       {!showFullMask && hole ? (
         <>
           <div className="tutorial-mask" style={{ top: 0, left: 0, width: maskW, height: Math.max(0, hole.top) }} />
@@ -465,7 +487,7 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
         {confirmingSkip ? (
           <>
             <div className="tutorial-kicker">{t('app.tutorial.skip')}</div>
-            <h3 className="tutorial-title">{t('app.tutorial.skipConfirm.title')}</h3>
+            <h3 className="tutorial-title" id="tutorial-card-title">{t('app.tutorial.skipConfirm.title')}</h3>
             <p className="tutorial-body">{t('app.tutorial.skipConfirm.body')}</p>
             <div className="tutorial-actions">
               <button className="tutorial-btn tutorial-btn--ghost" onClick={() => setConfirmingSkip(false)} type="button">{t('app.tutorial.skipConfirm.cancel')}</button>
@@ -476,7 +498,7 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
         ) : isFinished ? (
           <>
             <div className="tutorial-kicker">{t('app.tutorial.kicker.done')}</div>
-            <h3 className="tutorial-title">{t('app.tutorial.done.title')}</h3>
+            <h3 className="tutorial-title" id="tutorial-card-title">{t('app.tutorial.done.title')}</h3>
             <p className="tutorial-body">{t('app.tutorial.done.body')}</p>
             <div className="tutorial-rewards">
               <ItemReference amount={1000} itemId="item.gongde" />
@@ -489,7 +511,7 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
         ) : uiStep && milestone ? (
           <>
             <div className="tutorial-kicker">{t(milestone.kickerKey)}</div>
-            <h3 className="tutorial-title">{t(uiStep.titleKey)}</h3>
+            <h3 className="tutorial-title" id="tutorial-card-title">{t(uiStep.titleKey)}</h3>
             <p className="tutorial-body">{t(uiStep.bodyKey)}</p>
             {/* 阶段奖励预览：与服务端 GrantsFor(step+1) 同源声明，展示但不发放 */}
             {milestone.rewards && milestone.rewards.length > 0 && (

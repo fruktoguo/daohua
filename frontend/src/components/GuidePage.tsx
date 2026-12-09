@@ -257,12 +257,17 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   const [detailRefreshTick, setDetailRefreshTick] = useState(0)
   const mountedRef = useRef(true)
   const listQuerySeqRef = useRef(0)
+  const loadMoreAbortRef = useRef<AbortController | null>(null)
+  const boardRef = useRef<ForumBoard>(board)
+  boardRef.current = board
   const prevSelfPlayerIdRef = useRef(selfPlayerId)
 
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      loadMoreAbortRef.current?.abort()
+      loadMoreAbortRef.current = null
     }
   }, [])
 
@@ -326,6 +331,13 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   useEffect(() => {
     if (prevSelfPlayerIdRef.current === selfPlayerId) return
     prevSelfPlayerIdRef.current = selfPlayerId
+    loadMoreAbortRef.current?.abort()
+    loadMoreAbortRef.current = null
+    setItems([])
+    setTotalCount(0)
+    setPermissions(null)
+    setLoadError(null)
+    setDetailError(null)
     setGuideEditorOpen(false)
     setSimpleEditorOpen(false)
     setEditingPost(null)
@@ -343,6 +355,8 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   // 拉取当前板块帖子列表
   useEffect(() => {
+    loadMoreAbortRef.current?.abort()
+    loadMoreAbortRef.current = null
     const controller = new AbortController()
     const querySeq = ++listQuerySeqRef.current
     const sessionGen = getSessionGeneration()
@@ -388,6 +402,9 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   const handleLoadMore = useCallback(async () => {
     if (loading || loadingMore || items.length >= totalCount) return
+    loadMoreAbortRef.current?.abort()
+    const controller = new AbortController()
+    loadMoreAbortRef.current = controller
     const querySeq = listQuerySeqRef.current
     const sessionGen = getSessionGeneration()
     const effectiveSort = board === 'guide' ? sort : 'latest'
@@ -399,12 +416,12 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         mineOnly,
         FORUM_LIST_PAGE_SIZE,
         items.length,
-        undefined,
+        controller.signal,
         board,
         statusFilter,
         tradeSideFilter,
       )
-      if (!mountedRef.current || querySeq !== listQuerySeqRef.current || sessionGen !== getSessionGeneration()) {
+      if (controller.signal.aborted || !mountedRef.current || querySeq !== listQuerySeqRef.current || sessionGen !== getSessionGeneration()) {
         return
       }
       setTotalCount(res.totalCount)
@@ -418,12 +435,15 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         return appended.length > 0 ? [...prev, ...appended] : prev
       })
     } catch (err) {
-      if (!mountedRef.current || querySeq !== listQuerySeqRef.current || sessionGen !== getSessionGeneration()) {
+      if (controller.signal.aborted || !mountedRef.current || querySeq !== listQuerySeqRef.current || sessionGen !== getSessionGeneration()) {
         return
       }
       useGameStore.getState().setNotice(resolveApiErrorMessage(err, getForumApiErrorCodeMap(board), fallbackKey, t))
     } finally {
-      if (mountedRef.current && querySeq === listQuerySeqRef.current && sessionGen === getSessionGeneration()) {
+      if (loadMoreAbortRef.current === controller) {
+        loadMoreAbortRef.current = null
+      }
+      if (!controller.signal.aborted && mountedRef.current && querySeq === listQuerySeqRef.current && sessionGen === getSessionGeneration()) {
         setLoadingMore(false)
       }
     }
@@ -440,13 +460,17 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     const controller = new AbortController()
     const sessionGen = getSessionGeneration()
     const targetId = selectedPostId
-    const fallbackKey = board === 'guide' ? 'social.guide.loadFailed' : 'social.forum.loadFailed'
+    const requestBoard = boardRef.current
+    const fallbackKey = requestBoard === 'guide' ? 'social.guide.loadFailed' : 'social.forum.loadFailed'
     setDetailLoading(true)
     setDetailError(null)
 
     fetchGuideDetail(targetId, controller.signal)
       .then(dto => {
         if (controller.signal.aborted || !mountedRef.current || sessionGen !== getSessionGeneration()) return
+        if (dto.board && dto.board !== boardRef.current) {
+          setBoard(dto.board)
+        }
         setDetail(dto)
         setDetailLoading(false)
         if (dto.forumSummary) {
@@ -469,12 +493,12 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
       })
       .catch(err => {
         if (controller.signal.aborted || !mountedRef.current || sessionGen !== getSessionGeneration()) return
-        setDetailError(resolveApiErrorMessage(err, getForumApiErrorCodeMap(board), fallbackKey, t))
+        setDetailError(resolveApiErrorMessage(err, getForumApiErrorCodeMap(requestBoard), fallbackKey, t))
         setDetailLoading(false)
       })
 
     return () => controller.abort()
-  }, [board, selectedPostId, detailRefreshTick, selfPlayerId, t])
+  }, [selectedPostId, detailRefreshTick, selfPlayerId, t])
 
   // 响应外部（如传音攻略胶囊）直达指定攻略详情
   useEffect(() => {
@@ -939,24 +963,30 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
               )}
 
               {(board === 'question' || board === 'bug') && (
-                <div className="insight-sub-tabs">
+                <div className="insight-sub-tabs" role="tablist">
                   <button
+                    aria-selected={statusFilter === 'all'}
                     className={`insight-sub-tab-btn${statusFilter === 'all' ? ' active' : ''}`}
                     onClick={() => setStatusFilter('all')}
+                    role="tab"
                     type="button"
                   >
                     {t('social.forum.filterStatusAll')}
                   </button>
                   <button
+                    aria-selected={statusFilter === 'open'}
                     className={`insight-sub-tab-btn${statusFilter === 'open' ? ' active' : ''}`}
                     onClick={() => setStatusFilter('open')}
+                    role="tab"
                     type="button"
                   >
                     {board === 'bug' ? t('social.forum.badgeBugOpen') : t('social.forum.filterOpen')}
                   </button>
                   <button
+                    aria-selected={statusFilter === 'resolved'}
                     className={`insight-sub-tab-btn${statusFilter === 'resolved' ? ' active' : ''}`}
                     onClick={() => setStatusFilter('resolved')}
+                    role="tab"
                     type="button"
                   >
                     {t('social.forum.filterResolved')}
@@ -966,47 +996,59 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
               {board === 'trade' && (
                 <>
-                  <div className="insight-sub-tabs">
+                  <div className="insight-sub-tabs" role="tablist">
                     <button
+                      aria-selected={tradeSideFilter === 'all'}
                       className={`insight-sub-tab-btn${tradeSideFilter === 'all' ? ' active' : ''}`}
                       onClick={() => setTradeSideFilter('all')}
+                      role="tab"
                       type="button"
                     >
                       {t('social.forum.filterTradeAll')}
                     </button>
                     <button
+                      aria-selected={tradeSideFilter === 'buy'}
                       className={`insight-sub-tab-btn${tradeSideFilter === 'buy' ? ' active' : ''}`}
                       onClick={() => setTradeSideFilter('buy')}
+                      role="tab"
                       type="button"
                     >
                       {t('social.forum.tradeBuy')}
                     </button>
                     <button
+                      aria-selected={tradeSideFilter === 'sell'}
                       className={`insight-sub-tab-btn${tradeSideFilter === 'sell' ? ' active' : ''}`}
                       onClick={() => setTradeSideFilter('sell')}
+                      role="tab"
                       type="button"
                     >
                       {t('social.forum.tradeSell')}
                     </button>
                   </div>
-                  <div className="insight-sub-tabs">
+                  <div className="insight-sub-tabs" role="tablist">
                     <button
+                      aria-selected={statusFilter === 'all'}
                       className={`insight-sub-tab-btn${statusFilter === 'all' ? ' active' : ''}`}
                       onClick={() => setStatusFilter('all')}
+                      role="tab"
                       type="button"
                     >
                       {t('social.forum.filterStatusAll')}
                     </button>
                     <button
+                      aria-selected={statusFilter === 'open'}
                       className={`insight-sub-tab-btn${statusFilter === 'open' ? ' active' : ''}`}
                       onClick={() => setStatusFilter('open')}
+                      role="tab"
                       type="button"
                     >
                       {t('social.forum.filterTradeOpen')}
                     </button>
                     <button
+                      aria-selected={statusFilter === 'closed'}
                       className={`insight-sub-tab-btn${statusFilter === 'closed' ? ' active' : ''}`}
                       onClick={() => setStatusFilter('closed')}
+                      role="tab"
                       type="button"
                     >
                       {t('social.forum.filterTradeClosed')}

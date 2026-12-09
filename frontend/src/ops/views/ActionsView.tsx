@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { opsGet, opsPost } from '../opsClient'
 import { OpsCard, OpsPill } from '../opsUi'
@@ -101,40 +101,68 @@ export function OpsActionsView(): React.JSX.Element {
   const [mcDisplayName, setMcDisplayName] = useState('')
   const [mcDays, setMcDays] = useState('30')
   const [mcInfo, setMcInfo] = useState<string | null>(null)
+  const mountedRef = useRef(true)
+  const broadcastsReqRef = useRef<{ seq: number; controller: AbortController | null }>({ seq: 0, controller: null })
+  const schedulesReqRef = useRef<{ seq: number; controller: AbortController | null }>({ seq: 0, controller: null })
+  const mcQueryReqRef = useRef<{ seq: number; controller: AbortController | null }>({ seq: 0, controller: null })
 
-  const loadBroadcasts = useCallback(async (signal?: AbortSignal) => {
+  const loadBroadcasts = useCallback(async () => {
+    broadcastsReqRef.current.controller?.abort()
+    const controller = new AbortController()
+    const seq = ++broadcastsReqRef.current.seq
+    broadcastsReqRef.current.controller = controller
     setLoadingBroadcasts(true)
     setBroadcastError(null)
     try {
-      const data = await opsGet<{ items: OpsBroadcastMailItem[] }>('/mails/broadcasts', signal)
+      const data = await opsGet<{ items: OpsBroadcastMailItem[] }>('/mails/broadcasts', controller.signal)
+      if (!mountedRef.current || controller.signal.aborted || seq !== broadcastsReqRef.current.seq) return
       setBroadcasts(data.items)
     } catch (cause) {
-      if (signal?.aborted) return
+      if (!mountedRef.current || controller.signal.aborted || seq !== broadcastsReqRef.current.seq) return
       setBroadcastError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      if (!signal?.aborted) setLoadingBroadcasts(false)
+      if (seq === broadcastsReqRef.current.seq) {
+        broadcastsReqRef.current.controller = null
+        if (mountedRef.current && !controller.signal.aborted) setLoadingBroadcasts(false)
+      }
     }
   }, [])
 
-  const loadSchedules = useCallback(async (signal?: AbortSignal) => {
+  const loadSchedules = useCallback(async () => {
+    schedulesReqRef.current.controller?.abort()
+    const controller = new AbortController()
+    const seq = ++schedulesReqRef.current.seq
+    schedulesReqRef.current.controller = controller
     setLoadingSchedules(true)
     setScheduleError(null)
     try {
-      const data = await opsGet<{ items: OpsScheduledMailItem[] }>('/mails/schedules', signal)
+      const data = await opsGet<{ items: OpsScheduledMailItem[] }>('/mails/schedules', controller.signal)
+      if (!mountedRef.current || controller.signal.aborted || seq !== schedulesReqRef.current.seq) return
       setSchedules(data.items)
     } catch (cause) {
-      if (signal?.aborted) return
+      if (!mountedRef.current || controller.signal.aborted || seq !== schedulesReqRef.current.seq) return
       setScheduleError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      if (!signal?.aborted) setLoadingSchedules(false)
+      if (seq === schedulesReqRef.current.seq) {
+        schedulesReqRef.current.controller = null
+        if (mountedRef.current && !controller.signal.aborted) setLoadingSchedules(false)
+      }
     }
   }, [])
 
   useEffect(() => {
-    const controller = new AbortController()
-    void loadBroadcasts(controller.signal)
-    void loadSchedules(controller.signal)
-    return () => controller.abort()
+    mountedRef.current = true
+    void loadBroadcasts()
+    void loadSchedules()
+    return () => {
+      mountedRef.current = false
+      broadcastsReqRef.current.controller?.abort()
+      broadcastsReqRef.current.seq += 1
+      schedulesReqRef.current.controller?.abort()
+      schedulesReqRef.current.seq += 1
+      mcQueryReqRef.current.controller?.abort()
+      mcQueryReqRef.current.seq += 1
+    }
   }, [loadBroadcasts, loadSchedules])
 
   const execute = async (action: () => Promise<unknown>): Promise<void> => {
@@ -142,11 +170,14 @@ export function OpsActionsView(): React.JSX.Element {
     setError(null)
     setResult(null)
     try {
-      setResult(JSON.stringify(await action(), null, 2))
+      const output = await action()
+      if (!mountedRef.current) return
+      setResult(JSON.stringify(output, null, 2))
     } catch (cause) {
+      if (!mountedRef.current) return
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      setBusy(false)
+      if (mountedRef.current) setBusy(false)
     }
   }
 
@@ -744,6 +775,10 @@ export function OpsActionsView(): React.JSX.Element {
             className="ops-btn"
             disabled={busy || (!mcPlayerId.trim() && !mcDisplayName.trim())}
             onClick={async () => {
+              mcQueryReqRef.current.controller?.abort()
+              const controller = new AbortController()
+              const seq = ++mcQueryReqRef.current.seq
+              mcQueryReqRef.current.controller = controller
               setBusy(true)
               setError(null)
               setMcInfo(null)
@@ -751,12 +786,17 @@ export function OpsActionsView(): React.JSX.Element {
                 const params = new URLSearchParams()
                 if (mcPlayerId.trim()) params.set('playerId', mcPlayerId.trim())
                 if (mcDisplayName.trim()) params.set('displayName', mcDisplayName.trim())
-                const info = await opsGet<Record<string, unknown>>(`/monthly-card?${params.toString()}`)
+                const info = await opsGet<Record<string, unknown>>(`/monthly-card?${params.toString()}`, controller.signal)
+                if (!mountedRef.current || controller.signal.aborted || seq !== mcQueryReqRef.current.seq) return
                 setMcInfo(JSON.stringify(info, null, 2))
               } catch (cause) {
+                if (!mountedRef.current || controller.signal.aborted || seq !== mcQueryReqRef.current.seq) return
                 setError(cause instanceof Error ? cause.message : String(cause))
               } finally {
-                setBusy(false)
+                if (seq === mcQueryReqRef.current.seq) {
+                  mcQueryReqRef.current.controller = null
+                  if (mountedRef.current && !controller.signal.aborted) setBusy(false)
+                }
               }
             }}
             type="button"

@@ -830,7 +830,7 @@ function ArenaActionBar({ action, role }: { action?: CombatActionState | null; r
   )
 }
 
-type ArenaBuff = Buff & { frozenRemainingSeconds?: number }
+type ArenaBuff = Buff
 
 /**
  * 战场 Buff 悬停详情卡片（仅在悬停展开时订阅服务端秒钟，避免常驻方块随每次快照跳变重绘）

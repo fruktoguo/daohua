@@ -393,7 +393,7 @@
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.help-jump-btn:hover {
+.help-jump-btn:hover:not(:disabled) {
   border-color: var(--gold-bright, var(--gold));
   background: color-mix(in srgb, var(--gold) 24%, transparent);
 }
@@ -582,7 +582,7 @@
   color: var(--text);
 }
 
-.help-btn--secondary:hover {
+.help-btn--secondary:hover:not(:disabled) {
   border-color: var(--gold);
   background: color-mix(in srgb, var(--gold) 12%, transparent);
 }
@@ -593,7 +593,7 @@
   color: var(--gold-bright, var(--gold));
 }
 
-.help-btn--primary:hover {
+.help-btn--primary:hover:not(:disabled) {
   border-color: var(--gold-bright, var(--gold));
   background: color-mix(in srgb, var(--gold) 32%, transparent);
 }

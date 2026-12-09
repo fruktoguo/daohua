@@ -33,8 +33,8 @@ export function HelpModal({ open, onClose }: HelpModalProps): React.JSX.Element 
   const [activeChapterId, setActiveChapterId] = useState<HelpChapterId>('intro')
 
   const filteredChapters = useMemo(
-    () => filterHelpChapters(HELP_CHAPTERS, query, t),
-    [query, t],
+    () => (open ? filterHelpChapters(HELP_CHAPTERS, query, t) : []),
+    [open, query, t],
   )
 
   const matchedSectionCount = useMemo(

@@ -656,11 +656,18 @@ export function resolveItemSources(
       }
     )
   } else if (isGongdeBound) {
-    generals.push({
-      tag: t('game.itemSources.tagParty'),
-      title: t('game.itemSources.gongdeBoundTitle'),
-      desc: t('game.itemSources.gongdeBoundDesc'),
-    })
+    generals.push(
+      {
+        tag: t('game.itemSources.tagFate'),
+        title: t('game.itemSources.gongdeBoundCheckinTitle'),
+        desc: t('game.itemSources.gongdeBoundCheckinDesc'),
+      },
+      {
+        tag: t('game.itemSources.tagParty'),
+        title: t('game.itemSources.gongdeBoundTitle'),
+        desc: t('game.itemSources.gongdeBoundDesc'),
+      },
+    )
   } else if (isStorageBagItem) {
     generals.push({
       tag: t('game.itemSources.tagMonster'),

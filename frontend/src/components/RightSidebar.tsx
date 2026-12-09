@@ -3,7 +3,7 @@ import { useGameStore } from '../game/gameStore'
 import { selectPartyLoadoutLocked, useSocialStore } from '../game/socialStore'
 import { INVENTORY_GROUP_ORDER, calculateEquipmentSellPrice, calculateInventoryGroupTotalValue, getEquipmentMap, getItemMap, getOccupiedEquipmentCounts, parseEnhancementVariant, resolveEquipmentBaseSellPrice, resolveInventoryGroup, resolveProtectionUnitPrice, type InventoryGroupKey } from '../game/ids'
 import { formatChineseSplitNumber, formatNumber } from '../game/format'
-import { isExternalLocaleActive, localeParens } from '../game/entityNames'
+import { isExternalLocaleActive, localeParens, resolveAssetName } from '../game/entityNames'
 import { useUncertainAwakening } from '../game/traitAwakeningSettlement'
 import type { CombatEquipmentDefinition, InventoryItem, ItemDefinition } from '../game/types'
 import { useUiStore, type RightColumnTab } from '../uiStore'
@@ -58,11 +58,13 @@ export const InventoryPanel = memo(function InventoryPanel({ className = '', loc
         if (tierDiff !== 0) return tierDiff
         const enhanceDiff = parseEnhancementVariant(right.variant) - parseEnhancementVariant(left.variant)
         if (enhanceDiff !== 0) return enhanceDiff
-        return left.name.localeCompare(right.name, 'zh-CN') || left.itemId.localeCompare(right.itemId)
+        const leftLabel = resolveAssetName(t, left.itemId, left.name)
+        const rightLabel = resolveAssetName(t, right.itemId, right.name)
+        return leftLabel.localeCompare(rightLabel, isExternalLocaleActive() ? 'en' : 'zh-CN') || left.itemId.localeCompare(right.itemId)
       })
       return { key, list }
     })
-  }, [inventory, items, equipment])
+  }, [inventory, items, equipment, t])
 
   // 阶段二（轻）：扣除已穿戴与当前强化锁定的占用件数。按 (itemId, 强化等级) 精确扣减，
   // 同物不同 +N 行互不串位；全数占用的行与随之为空的组被丢弃。占用表按状态引用缓存，
@@ -183,21 +185,23 @@ export const RightSidebar = memo(function RightSidebar({ className = '' }: { cla
   return (
     <section className={`panel right-sidebar-panel ${className}`.trim()}>
       <header className="right-sidebar-header">
-        <nav aria-label={t('app.rightTab.tabAria')} className="right-sidebar-nav">
+        <div aria-label={t('app.rightTab.tabAria')} className="right-sidebar-nav" role="tablist">
           {TABS.map(tab => {
             const isActive = rightColumnTab === tab.id
             return (
               <button
+                aria-selected={isActive}
                 className={`right-sidebar-tab-btn ${isActive ? 'is-active' : ''}`}
                 key={tab.id}
                 onClick={() => setRightColumnTab(tab.id)}
+                role="tab"
                 type="button"
               >
                 <span className="right-sidebar-tab-label">{t(`app.rightTab.${tab.labelKey}`)}</span>
               </button>
             )
           })}
-        </nav>
+        </div>
         {rightColumnTab !== 'loadout' && <PartyLoadoutLock />}
       </header>
 

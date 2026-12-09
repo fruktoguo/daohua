@@ -258,6 +258,13 @@ test('resolveItemSources: 通用货币（灵石、功德）特殊概括处理，
   assert.equal(gongdeResult.monsters.length, 0, '功德不应直接平铺怪物列表')
   assert.ok(gongdeResult.generals.length >= 2, '功德应提供储物袋与天道机缘途径')
 
+  // 2b. 功德·绑定：覆盖每日签到与邀友/论道采纳，不含组队/宗门误导文案
+  const boundGongdeResult = resolveItemSources('item.gongde-bound')
+  assert.equal(boundGongdeResult.generals.length, 2)
+  assert.ok(boundGongdeResult.generals.some(g => g.title.includes('签到')), '绑定功德应包含每日仙途签到来源')
+  assert.ok(boundGongdeResult.generals.some(g => g.title.includes('邀友') && g.title.includes('论道')), '绑定功德应包含邀友与论道采纳来源')
+  assert.equal(boundGongdeResult.generals.some(g => g.desc.includes('队伍') || g.desc.includes('宗门')), false)
+
   // 3. 觉醒石从储物袋正常反查出 packs
   const awakeningResult = resolveItemSources('item.awakening-stone')
   assert.ok(awakeningResult.packs.length >= 1, '觉醒石应查出破损储物袋开启渠道')

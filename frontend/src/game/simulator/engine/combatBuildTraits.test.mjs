@@ -321,3 +321,201 @@ test('真正的战斗按无参战会话的冻结档恢复妖兽四倍气血；�
   const clearExp = resolveDungeonClearRewards(catalog, dungeon, 0, strong.realmLevel).experience * dungeonTotalRewardMultiplier(0)
   close(hard.lifetimeExperience - normal.lifetimeExperience, 1.5 * (normal.combatExperience - clearExp))
 })
+
+test('第 27 轮回归：擎天附伤直伤散剑意与锁 1 血零伤禁幽灵事件、同刻双极阵亡拦截及战斗相位增量回血', async () => {
+  const { completeResourceRegeneration } = await import('./resourceBoundaries.ts')
+  // 1) 主段 0 伤（高固定物防减免）但擎天之怒附伤 > 0 时必须计为造成直伤并散去剑意；欲速则不达锁 1 血 0 伤不推幽灵事件
+  const attackerStats = {
+    ...fixture({ traits: [TraitIds.Qingtianzhinu, TraitIds.Haste], defense: 200, magicResistance: 200 }).stats,
+    attackPower: 1,
+  }
+  const wallStats = {
+    ...fixture().stats,
+    hitpoints: 500,
+    maxHitpoints: 500,
+    fixedPhysicalDamageReduction: 5,
+  }
+  const battle = CombatEncounterState.createSymmetric('qt-jianyi', 3n, [{ stats: attackerStats, skills: [] }], [{ stats: wallStats, skills: [] }])
+  const a = battle.sideA[0]
+  const b = battle.sideB[0]
+  a.setBuff({ ...buff(BuffIds.QingtianRage, BuffEffectChannel.AttackPowerPostRatio, 0), effects: null, stacks: 5, resetOnWave: true })
+  a.setBuff({ ...buff(BuffIds.Jianyi, BuffEffectChannel.AttackPowerPostRatio, 0.3), stacks: 2, resetOnWave: true })
+  a.nextAttackAtSeconds = 0.5
+  b.nextAttackAtSeconds = 100
+  const step1 = advanceCombatTo(battle, 0.5)
+  assert.ok(step1.events.some(e => e.abilityId === TraitIds.Qingtianzhinu && e.damage > 0))
+  assert.equal(a.buffStacks(BuffIds.Jianyi), 0)
+
+  const immuneWall = CombatEncounterState.createSymmetric(
+    'qt-zero-both',
+    3n,
+    [{ stats: attackerStats, skills: [] }],
+    [{ stats: { ...wallStats, fixedPhysicalDamageReduction: 500 }, skills: [] }],
+  )
+  immuneWall.sideA[0].setBuff({ ...buff(BuffIds.QingtianRage, BuffEffectChannel.AttackPowerPostRatio, 0), effects: null, stacks: 5, resetOnWave: true })
+  immuneWall.sideA[0].setBuff({ ...buff(BuffIds.Jianyi, BuffEffectChannel.AttackPowerPostRatio, 0.3), stacks: 2, resetOnWave: true })
+  immuneWall.sideA[0].nextAttackAtSeconds = 0.5
+  immuneWall.sideB[0].nextAttackAtSeconds = 100
+  const step2 = advanceCombatTo(immuneWall, 0.5)
+  assert.equal(step2.events.filter(e => e.abilityId === TraitIds.Qingtianzhinu).length, 0)
+  assert.equal(immuneWall.sideA[0].buffStacks(BuffIds.Jianyi), 2)
+
+  // 2) 同刻波次施放双极转换同拍被击杀：波末不得向已阵亡施法者写入双极 Buff
+  const yinSkill = catalog.abilities.get('ability.shuangji-yin')
+  const fragile = { ...fixture({ attackPower: 300 }).stats, hitpoints: 10, maxHitpoints: 10, manapoints: 5000, maxManapoints: 5000 }
+  const killer = { ...fixture({ attackPower: 5000 }).stats }
+  const waveBattle = CombatEncounterState.createSymmetric(
+    'conv-die-same-tick',
+    5n,
+    [{ stats: fragile, skills: [slot(yinSkill)] }],
+    [{ stats: killer, skills: [] }],
+  )
+  decideInitialActions(waveBattle)
+  waveBattle.sideB[0].nextAttackAtSeconds = waveBattle.sideA[0].nextAttackAtSeconds
+  advanceCombatTo(waveBattle, waveBattle.sideA[0].nextAttackAtSeconds)
+  assert.equal(waveBattle.sideA[0].isAlive, false)
+  assert.equal(waveBattle.sideA[0].buffStacks(BuffIds.ShuangjiYin), 0)
+  assert.equal(waveBattle.sideA[0].buffStacks(BuffIds.ShuangjiYinSuppression), 0)
+
+  // 3) 战斗相位 completeResourceRegeneration 按增量叠加而非用旧顶层血蓝硬覆盖 expedition
+  const nodeId = 'node.yunxi-village'
+  const node = { nodeId, buildings: [], effects: {}, usages: [] }
+  const player = createSimPlayerRuntime(restoreToState(createDefaultProfile(catalog), 0, nodeId, node, catalog, 1_700_000_000))
+  const maxHp = player.state.maxHitpoints
+  const beforeTopHp = Math.max(10, Math.floor(maxHp * 0.8))
+  const expStartHp = Math.max(5, Math.floor(maxHp * 0.3))
+  player.state.hitpoints = beforeTopHp
+  player.actions.push({
+    id: 'act-regen',
+    actionId: 'combat.hunt-qi-beast',
+    repeatCount: 1,
+    remainingRepeats: 1,
+    completedRepeats: 0,
+    progressSeconds: 0,
+    status: 1,
+    difficulty: 0,
+    pvpEnabled: false,
+    dungeonRestartOnWipe: false,
+    participation: null,
+    expedition: {
+      encounterId: 'encounter.yunxi-beast',
+      phase: CombatExpeditionPhase.Combat,
+      phaseElapsedSeconds: 0,
+      phaseDurationSeconds: 0,
+      seed: 1n,
+      battleElapsedSeconds: 2,
+      playerHitpoints: expStartHp,
+      playerManapoints: 10,
+      playerNextAttackAtSeconds: 1,
+      playerAttackCount: 0,
+      playerThreat: 0,
+      outcome: 0,
+      waveNumber: 1,
+      enemies: [],
+      allies: null,
+      selfIndex: 0,
+      playerRespawnAtSeconds: null,
+      playerState: null,
+      duelSeekFailed: false,
+      recentEvents: null,
+    },
+  })
+  completeResourceRegeneration(player, catalog, 5.0)
+  assert.ok(player.actions[0].expedition.playerHitpoints >= expStartHp)
+  assert.ok(player.actions[0].expedition.playerHitpoints < beforeTopHp, '战斗相位应按增量累加而非覆盖为旧顶层血量')
+  close(player.state.hitpoints, player.actions[0].expedition.playerHitpoints)
+
+  // 4) 搜寻窗口终点零秒入战（血气化盾扣至 20%）同步顶层气血且不把转盾气血误计为搜寻缺口，无条件止血散不回退战内气血
+  const { advanceSimulationTo } = await import('./simulationEngine.ts')
+  const xqEncounter = catalog.encounters.get(catalog.worldNodes.get(nodeId).encounterIds[0])
+  const xqProfile = {
+    ...createDefaultProfile(catalog),
+    realmLevel: 60,
+    traitIds: [TraitIds.Xueqihuadun],
+    unlockedTraits: [{ id: TraitIds.Xueqihuadun, level: 1, exp: 0 }],
+    autoUseSlots: [{ slotIndex: 0, actionType: 'combat', itemId: 'item.zhixue-powder', threshold: 1, enabled: true, group: 'potion', cooldownUntilUnixSeconds: 0, remainingDurationSeconds: 0 }],
+    assets: [{ itemId: 'item.zhixue-powder', variant: '', quantity: 2 }],
+  }
+  const startTicks = ticksFromUnixSeconds(1_700_000_000)
+  const xqState = restoreToState(xqProfile, 0, nodeId, node, catalog, 1_700_000_000)
+  xqState.autoUseSlots = [{ slotIndex: 0, actionType: 'combat', itemId: 'item.zhixue-powder', threshold: 1, enabled: true, group: 'potion', cooldownUntilUnixSeconds: 0, remainingDurationSeconds: 0 }]
+  xqState.hitpoints = xqState.maxHitpoints
+  xqState.manapoints = xqState.maxManapoints
+  xqState.lastSimulatedAtTicks = startTicks
+  const xqPlayer = createSimPlayerRuntime(xqState)
+  const xqAction = {
+    id: 'sim:solo:xq',
+    actionId: 'combat.hunt-qi-beast',
+    difficulty: 0,
+    pvpEnabled: false,
+    remainingRepeats: 1,
+    completedRepeats: 0,
+    progressSeconds: 0,
+    status: ActionQueueStatus.Running,
+    expedition: null,
+    participation: null,
+  }
+  xqPlayer.actions.push(xqAction)
+  xqAction.expedition = createCombatSearchState(xqPlayer, xqEncounter, CombatExpeditionPhase.InitialSearch, catalog, 0, 77n)
+  const { assetKeyString } = await import('./simulationState.ts')
+  const wallet = new Map([[assetKeyString('item.zhixue-powder', ''), 2]])
+  const enteredTicks = addSecondsExactTicks(startTicks, xqAction.expedition.phaseDurationSeconds)
+  advanceSimulationTo(xqPlayer, enteredTicks, catalog, wallet)
+  assert.equal(xqAction.expedition.phase, CombatExpeditionPhase.Combat)
+  close(xqAction.expedition.playerHitpoints, xqPlayer.state.maxHitpoints * 0.2)
+  close(xqPlayer.state.hitpoints, xqAction.expedition.playerHitpoints)
+  const pillRes = advanceSimulationTo(xqPlayer, addSecondsExactTicks(enteredTicks, 0.05), catalog, wallet)
+  assert.ok(pillRes.assetDeltas.some(d => d.itemId === 'item.zhixue-powder' && (d.quantityDelta ?? d.quantity) === -1))
+  assert.ok(xqPlayer.state.buffs.some(b => b.buffId === 'buff.zhixue'))
+  assert.ok(xqPlayer.state.hitpoints < xqPlayer.state.maxHitpoints * 0.5)
+  close(xqPlayer.state.hitpoints, xqAction.expedition.playerHitpoints)
+})
+
+test('GA-FIX-20261209-15: TS 普通讨伐有限轮次归零时按 loopEnabled 离队或重置第 1 波搜寻', async () => {
+  const { advanceSimulationTo } = await import('./simulationEngine.ts')
+  const nodeId = 'node.yunxi-village'
+  const node = { nodeId, buildings: [], effects: {}, usages: [] }
+  const encounter = catalog.encounters.get(catalog.worldNodes.get(nodeId).encounterIds[0])
+  assert.ok(encounter)
+  const startTicks = ticksFromUnixSeconds(1_700_000_000)
+
+  const runSingleWave = (loopEnabled) => {
+    const profile = { ...createDefaultProfile(catalog), realmLevel: 30 }
+    const state = restoreToState(profile, 0, nodeId, node, catalog, 1_700_000_000)
+    state.loopEnabled = loopEnabled
+    state.hitpoints = state.maxHitpoints
+    state.manapoints = state.maxManapoints
+    state.lastSimulatedAtTicks = startTicks
+    const player = createSimPlayerRuntime(state)
+    const action = {
+      id: `sim:finite:${loopEnabled}`,
+      actionId: 'combat.hunt-qi-beast',
+      difficulty: 0,
+      pvpEnabled: false,
+      remainingRepeats: 1,
+      completedRepeats: 0,
+      progressSeconds: 0,
+      status: ActionQueueStatus.Running,
+      expedition: null,
+      participation: null,
+    }
+    player.actions.push(action)
+    action.expedition = createCombatSearchState(player, encounter, CombatExpeditionPhase.InitialSearch, catalog, 0, 123n)
+    let nowTicks = startTicks
+    for (let step = 0; step < 30 && action.completedRepeats < 1; step += 1) {
+      nowTicks = addSecondsExactTicks(nowTicks, 2)
+      advanceSimulationTo(player, nowTicks, catalog)
+    }
+    assert.equal(action.completedRepeats, 1)
+    return { player, action }
+  }
+
+  const nonLoop = runSingleWave(false)
+  assert.equal(nonLoop.player.actions.length, 0, '非循环模式下 remainingRepeats 归零必须移出行动队列')
+  assert.deepEqual(nonLoop.player.state.combatBuffCarry, [])
+
+  const looped = runSingleWave(true)
+  assert.equal(looped.player.actions.length, 1, '循环模式下 remainingRepeats 归零必须保留在队列中继续搜寻')
+  assert.equal(looped.action.expedition.phase, CombatExpeditionPhase.Search)
+  assert.equal(looped.action.expedition.waveNumber, 1)
+})

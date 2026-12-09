@@ -489,4 +489,58 @@ test('第 25 轮全仓审查回归：WS/命令错误码双语化、斗法记录�
   assert.ok(entityRefSrc.includes('ability.channel?.buffId === buffId'), 'EntityReference.resolveBuffCard 必须支持引导状态来源解析')
   const monsterDisplaySrc = fs.readFileSync(path.join(root, 'frontend/src/components/MonsterDisplay.tsx'), 'utf8')
   assert.ok(monsterDisplaySrc.includes('<TraitReference traitId={traitId} />') && monsterDisplaySrc.includes('details.traits.length > 0'), 'MonsterDisplay 必须渲染妖兽特质行并开启二级悬停')
+
+  // 第 27 轮静态与双语契约：擎天/双极短键、生机绽放动态默认与三态重置、冻结 Buff 停表、擎天之怒结构化条目
+  for (const shortKey of [
+    'qingtian',
+    'qingtian-zhinu',
+    'shuangji-yin',
+    'shuangji-yin-suppression',
+    'shuangji-yang',
+    'shuangji-yang-suppression',
+  ]) {
+    const label = getT()(`combat.trigger.buff.${shortKey}`)
+    assert.ok(label && !label.startsWith('combat.trigger.buff.'), `短键 ${shortKey} 必须具备有效翻译`)
+  }
+  const appSrc = fs.readFileSync(path.join(root, 'frontend/src/App.tsx'), 'utf8')
+  const abilitiesPanelSrc = fs.readFileSync(path.join(root, 'frontend/src/components/AbilitiesPanel.tsx'), 'utf8')
+  const simProfileEdSrc = fs.readFileSync(path.join(root, 'frontend/src/components/simulator/SimulatorProfileEditor.tsx'), 'utf8')
+  const combatAttrPanelSrc = fs.readFileSync(path.join(root, 'frontend/src/components/CombatAttributePanel.tsx'), 'utf8')
+  assert.ok(appSrc.includes('resolveAbilityDefaultTriggers(') && appSrc.includes('onUseDefaults={resetTriggersDefault}'), 'App 快捷功法栏须接入动态默认触发器与 onUseDefaults')
+  assert.ok(abilitiesPanelSrc.includes('onUseDefaults={resetTriggersDefault}'), 'AbilitiesPanel 须接入 onUseDefaults 删除自定义触发键')
+  assert.ok(simProfileEdSrc.includes('dict[target.key] = triggers ?? []'), 'SimulatorProfileEditor 清空全部必须写入空数组而非回退默认')
+  assert.ok(combatAttrPanelSrc.includes('buff.frozenRemainingSeconds'), 'CombatAttributePanel 悬停状态卡必须优先消费 frozenRemainingSeconds 停表')
+  assert.ok(itemDisplaySrc.includes("buff.buffId === 'buff.qingtian-zhinu'"), 'ItemDisplay.extractBuffBonusItems 必须包含擎天之怒结构化条目')
+
+  // 第 29 轮静态与双语契约：跨账号快照/宗门投影重置、表情包非嵌套删除按钮、侧栏 tablist、ItemTile 双语名称与 WebP 单源注册
+  const gameStoreSrc = fs.readFileSync(path.join(root, 'frontend/src/game/gameStore.ts'), 'utf8')
+  assert.ok(
+    gameStoreSrc.includes('rawCatalogCache.zongmenOwn = null')
+      && gameStoreSrc.includes('isSamePlayer && snapshot.version < state.version')
+      && gameStoreSrc.includes('patch.playerId !== state.playerId'),
+    'gameStore 必须隔离跨账号快照/补丁并在 resetGameStore 清空宗门驻地地图投影',
+  )
+  const socialStoreSrc = fs.readFileSync(path.join(root, 'frontend/src/game/socialStore.ts'), 'utf8')
+  assert.ok(
+    socialStoreSrc.includes("typeof window !== 'undefined' ? window.setTimeout")
+      && socialStoreSrc.includes("policy === 'target-ally-alive' && target === selfId"),
+    'socialStore 须使用 globalThis 定时器并拦截将本人设为指定队友存活观察对象',
+  )
+  const apiClientSrc = fs.readFileSync(path.join(root, 'frontend/src/network/apiClient.ts'), 'utf8')
+  assert.ok(
+    apiClientSrc.includes("typeof window !== 'undefined' ? window.setTimeout")
+      && !apiClientSrc.includes("if (timedOut) throw new Error("),
+    'apiClient 所有超时分支必须统一抛出携带 REQUEST_TIMEOUT 的 ApiResponseError 并兼容 Node globalThis 定时器',
+  )
+  const emojiPickerSrc = fs.readFileSync(path.join(root, 'frontend/src/components/ChatEmojiPicker.tsx'), 'utf8')
+  assert.ok(
+    emojiPickerSrc.includes('chat-picker-sticker-cell')
+      && emojiPickerSrc.includes('role="tablist"'),
+    'ChatEmojiPicker 必须使用兄弟删除 button 消除 button 嵌套并提供 tablist 语义',
+  )
+  const rightSidebarSrc = fs.readFileSync(path.join(root, 'frontend/src/components/RightSidebar.tsx'), 'utf8')
+  assert.ok(rightSidebarSrc.includes('role="tablist"') && rightSidebarSrc.includes('role="tab"'), 'RightSidebar 顶栏必须具备 tablist/tab 无障碍角色')
+  assert.ok(itemDisplaySrc.includes('resolveAssetName(t, itemId, name)'), 'ItemTile 必须优先通过 resolveAssetName 按当前激活语言解析显示名')
+  const itemIconsSrc = fs.readFileSync(path.join(root, 'frontend/src/game/itemIcons.ts'), 'utf8')
+  assert.ok(!itemIconsSrc.includes('*.png'), 'itemIcons.ts 不得再扫描遗留 *.png 图标')
 })

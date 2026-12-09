@@ -121,11 +121,12 @@ function ChatStickerImage({
 
   const triggerHeal = async (manual: boolean): Promise<void> => {
     if (isHealing) return
+    const targetUrl = imageUrl || trimmedUrl
     setIsHealing(true)
     try {
-      const res = await chatStickerService.ensureStickerReadyForSend(trimmedUrl, blob => uploadChatImage(blob))
+      const res = await chatStickerService.ensureStickerReadyForSend(targetUrl, blob => uploadChatImage(blob))
       if (!mountedRef.current || generation !== chatStickerService.getGeneration()) return
-      if (res.healed && res.url && res.url !== trimmedUrl) {
+      if (res.healed && res.url && res.url !== targetUrl) {
         setImageUrl(res.url)
         setIsError(false)
         setIsLoaded(false)
@@ -139,12 +140,12 @@ function ChatStickerImage({
         setIsLoaded(false)
       }
     } catch {
-      if (manual && mountedRef.current) {
+      if (manual && mountedRef.current && generation === chatStickerService.getGeneration()) {
         setIsError(false)
         setIsLoaded(false)
       }
     } finally {
-      if (mountedRef.current) setIsHealing(false)
+      if (mountedRef.current && generation === chatStickerService.getGeneration()) setIsHealing(false)
     }
   }
 
@@ -233,6 +234,13 @@ function ChatStickerImage({
             onClick={(e) => {
               e.stopPropagation()
               void triggerHeal(true)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.stopPropagation()
+                e.preventDefault()
+                void triggerHeal(true)
+              }
             }}
             role="button"
             style={{ cursor: 'pointer' }}

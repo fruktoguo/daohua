@@ -142,7 +142,13 @@ export function resolveTraitAsideCards(def: TraitMeta, level = 1): FloatingAside
       createStandaloneBuffAsideCard({
         id: 'aside-trait-buff-qingtian-zhinu', kind: 'state',
         name: t('combat.trigger.buff.buff.qingtian-zhinu'),
-        subtitle: t('game.traitMechanics.qingtianRage'), items: [],
+        subtitle: t('game.traitMechanics.qingtianRage'),
+        items: extractBuffBonusItems({
+          buffId: 'buff.qingtian-zhinu',
+          name: t('combat.trigger.buff.buff.qingtian-zhinu'),
+          stacks: 1,
+          isPerStack: true,
+        }),
       }),
     ]
   }

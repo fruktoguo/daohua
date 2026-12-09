@@ -36,22 +36,32 @@ export interface TeammateReportEntry {
 }
 
 type SimulatorCardListener = (card: PlayerCardDto) => void
-type CardRequest = { playerId: string } & (
+const scheduleTimer = (fn: () => void, ms: number) =>
+  typeof window !== 'undefined' ? window.setTimeout(fn, ms) : globalThis.setTimeout(fn, ms)
+const cancelTimer = (id: ReturnType<typeof globalThis.setTimeout>) => {
+  if (typeof window !== 'undefined') window.clearTimeout(id as unknown as number)
+  else globalThis.clearTimeout(id)
+}
+
+type CardRequest = { playerId: string; timer: ReturnType<typeof globalThis.setTimeout> } & (
   { kind: 'modal' } | { kind: 'teammate' } | { kind: 'simulator'; onCard: SimulatorCardListener }
 )
-const pendingCards = new Map<string, CardRequest & { timer: number }>()
+const pendingCards = new Map<string, CardRequest>()
 
 function takeCardRequest(requestId: string) {
   const pending = pendingCards.get(requestId)
   if (pending) {
     pendingCards.delete(requestId)
-    window.clearTimeout(pending.timer)
+    cancelTimer(pending.timer)
   }
   return pending
 }
 
-function trackCardRequest(requestId: string, request: CardRequest): void {
-  const timer = window.setTimeout(() => {
+function trackCardRequest(
+  requestId: string,
+  request: { playerId: string } & ({ kind: 'modal' } | { kind: 'teammate' } | { kind: 'simulator'; onCard: SimulatorCardListener }),
+): void {
+  const timer = scheduleTimer(() => {
     useSocialStore.getState().failCardRequest(requestId, 'timeout')
   }, CARD_REQUEST_TIMEOUT_MS)
   pendingCards.set(requestId, { ...request, timer })
@@ -225,11 +235,20 @@ export const useSocialStore = create<SocialStore>((set, get) => ({
     const matchingTier = typeof rawMatchingTier === 'number' && Number.isFinite(rawMatchingTier) && rawMatchingTier >= 1 && rawMatchingTier <= 8
       ? Math.trunc(rawMatchingTier)
       : null
+    const nextParty = state.party ?? null
+    const selfId = gameClient.playerId || useGameStore.getState().playerId
+    const selfMember = Array.isArray(nextParty?.members)
+      ? nextParty.members.find(member => member.playerId === selfId)
+      : undefined
+    const nextReadyPending = nextParty && !nextParty.activeSession && selfMember?.preparationGeneration === current.readyPendingGeneration
+      ? current.readyPendingGeneration
+      : null
     return {
       friends,
       incomingRequests: Array.isArray(state.incomingRequests) ? state.incomingRequests : [],
       outgoingRequests: Array.isArray(state.outgoingRequests) ? state.outgoingRequests : [],
-      party: state.party ?? null,
+      party: nextParty,
+      readyPendingGeneration: nextReadyPending,
       unlockedPartyLoadoutSessionId: state.party?.activeSession?.sessionId === current.unlockedPartyLoadoutSessionId
         ? current.unlockedPartyLoadoutSessionId : null,
       douDiZhuInteractions: state.douDiZhuInteractions ?? [],
@@ -442,6 +461,8 @@ export const useSocialStore = create<SocialStore>((set, get) => ({
     if (policy === 'target-ally-alive' && target === null) return false
     // 与服务端下发状态同值时不派发，避免每次点击都产生一次无意义写盘与快照推送。
     const current = useGameStore.getState()
+    const selfId = gameClient.playerId || current.playerId
+    if (policy === 'target-ally-alive' && target === selfId) return false
     if (current.respawnPolicy === policy && current.respawnTargetPlayerId === target) return false
     const payload: RespawnPolicyCommandPayload = target === null ? { policy } : { policy, targetPlayerId: target }
     return gameClient.sendCommand('respawn.policy', payload)

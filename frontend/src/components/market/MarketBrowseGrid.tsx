@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { formatNumber } from '../../game/format'
+import { resolveAssetName } from '../../game/entityNames'
 import { resolveItemCategoryLabel, resolveItemSubCategory } from '../../game/ids'
 import { useT } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
@@ -186,6 +187,7 @@ const MarketBrowseCardItem = memo(function MarketBrowseCardItem({
   const displayAmount = mode === 'onSale' ? onSaleAmount : mode === 'bid' ? bidAmount : ownedAmount
   const hasPrice = referencePrice !== null && referencePrice > 0
   const formattedPrice = hasPrice ? formatNumber(referencePrice) : '-'
+  const displayLabel = metadata.label
   return (
     <ItemActionMenuPopover
       definition={item.definition}
@@ -216,15 +218,16 @@ const MarketBrowseCardItem = memo(function MarketBrowseCardItem({
         <button
           aria-label={
             mode === 'onSale'
-              ? t('market.browse.itemOnSale', { name: item.name, count: formatNumber(displayAmount) })
+              ? t('market.browse.itemOnSale', { name: displayLabel, count: formatNumber(displayAmount) })
               : mode === 'bid'
-                ? t('market.browse.itemBid', { name: item.name, count: formatNumber(displayAmount) })
+                ? t('market.browse.itemBid', { name: displayLabel, count: formatNumber(displayAmount) })
                 : mode === 'price'
                   ? (hasPrice
-                      ? t('market.browse.itemPrice', { name: item.name, price: formattedPrice })
-                      : t('market.browse.itemNoPrice', { name: item.name }))
-                  : t('market.browse.itemOwned', { name: item.name, count: formatNumber(displayAmount) })
+                      ? t('market.browse.itemPrice', { name: displayLabel, price: formattedPrice })
+                      : t('market.browse.itemNoPrice', { name: displayLabel }))
+                  : t('market.browse.itemOwned', { name: displayLabel, count: formatNumber(displayAmount) })
           }
+          aria-selected={selected}
           className={`market-browse-card${selected ? ' is-selected' : ''}`}
           role="option"
           type="button"
@@ -237,7 +240,7 @@ const MarketBrowseCardItem = memo(function MarketBrowseCardItem({
             className={`inventory-cell${mode === 'onSale' ? ' is-onsale-mode' : mode === 'bid' ? ' is-bid-mode' : mode === 'price' ? ' is-price-mode' : ''}`}
             itemId={item.itemId}
             level={metadata.level}
-            name={item.name}
+            name={displayLabel}
             rarity={metadata.rarity}
           />
         </button>
@@ -376,6 +379,8 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
   }, [marketStats])
 
   const resetScroll = useCallback(() => {
+    pendingScrollTopRef.current = null
+    useMarketStore.getState().setScrollTop(0)
     if (gridRef.current) {
       gridRef.current.scrollTop = 0
     }
@@ -489,10 +494,11 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
     }
 
     if (!normalizedQuery) return true
+    const localizedName = resolveAssetName(t, item.itemId, item.name)
     const catLabel = resolveItemCategoryLabel(
       resolveItemSubCategory(item.itemId, item.definition, item.equipmentDefinition, item.subCategory || item.category), t)
     const primaryCatLabel = resolveItemCategoryLabel(item.category, t)
-    const searchTarget = `${item.name} ${item.itemId} ${item.category} ${item.subCategory ?? ''} ${catLabel} ${primaryCatLabel}`.toLocaleLowerCase('zh-CN')
+    const searchTarget = `${localizedName} ${item.name} ${item.itemId} ${item.category} ${item.subCategory ?? ''} ${catLabel} ${primaryCatLabel}`.toLowerCase()
     return searchTarget.includes(normalizedQuery)
   }), [
     instruments,

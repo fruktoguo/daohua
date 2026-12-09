@@ -199,7 +199,7 @@
   cursor: pointer;
 }
 
-.tutorial-btn:hover { color: var(--text); border-color: var(--gold); }
+.tutorial-btn:hover:not(:disabled) { color: var(--text); border-color: var(--gold); }
 
 .tutorial-btn--primary {
   color: #1a150c;
@@ -208,11 +208,11 @@
   font-weight: var(--font-weight-medium);
 }
 
-.tutorial-btn--primary:hover { background: var(--gold-bright); border-color: var(--gold-bright); color: #1a150c; }
+.tutorial-btn--primary:hover:not(:disabled) { background: var(--gold-bright); border-color: var(--gold-bright); color: #1a150c; }
 
 /* 浅色主题：金色实底配深墨字在纸白底对比不足 2:1，并入印章红主按钮体系 */
 :root[data-theme="light"] .tutorial-btn--primary,
-:root[data-theme="light"] .tutorial-btn--primary:hover {
+:root[data-theme="light"] .tutorial-btn--primary:hover:not(:disabled) {
   background: var(--seal);
   border-color: var(--seal-deep);
   color: var(--on-accent);

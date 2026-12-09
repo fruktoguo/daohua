@@ -1,4 +1,5 @@
 import { getT, type TFunction } from '../i18n'
+import { computeDisassemblyReturns } from './actionCalculations'
 import { resolveAssetName, resolveLocalizedEntityName } from './entityNames'
 import { useGameStore } from './gameStore'
 import { findEquipmentInCatalog, findItemInCatalog, resolveActionLevel } from './ids'
@@ -208,15 +209,16 @@ function rebuildUsageIndexIfNeeded(
 
     // 同步记录装备锻造配方原料（用于装备「分解返材」用途反查）
     if (outputItemId && outputEqDef && !nextDisassembleMap.has(outputItemId)) {
-      const mats: ItemDisassembleMaterial[] = entries
-        .filter(([id]) => !id.startsWith('currency.'))
-        .map(([id, amt]) => {
-          const matDef = findItemInCatalog(safeItems, id)
-          const matEqDef = findEquipmentInCatalog(safeEquipment, id)
+      const returns = computeDisassemblyReturns(outputItemId, safeActions, safeItems, safeEquipment)
+      const mats: ItemDisassembleMaterial[] = returns
+        .filter(entry => entry.amount > 0 && !entry.itemId.startsWith('currency.'))
+        .map(entry => {
+          const matDef = findItemInCatalog(safeItems, entry.itemId)
+          const matEqDef = findEquipmentInCatalog(safeEquipment, entry.itemId)
           return {
-            itemId: id,
-            itemName: resolveAssetName(currentT, id, matDef?.name, matEqDef?.name),
-            recipeAmount: amt,
+            itemId: entry.itemId,
+            itemName: resolveAssetName(currentT, entry.itemId, matDef?.name, matEqDef?.name),
+            recipeAmount: entry.amount,
           }
         })
       if (mats.length > 0) {

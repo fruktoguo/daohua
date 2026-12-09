@@ -1172,6 +1172,47 @@ export const EQUIPMENT_BASE_SELL_PRICES: Readonly<Record<string, number>> = {
   'equipment.starfall-crown': 61820,
   'equipment.wuyin-spirit-sword': 123840,
   'equipment.cangwu-tianshu-staff': 171380,
+  'equipment.hupo-ring': 5940,
+  'equipment.taiqing-pendant': 5996,
+  'equipment.jinglian-pendant': 5996,
+  'equipment.qimen-pendant': 5996,
+  'equipment.dragon-pearl-pendant': 145440,
+  'equipment.jiying-dagger': 5928,
+  'equipment.xuantie-buckler': 5928,
+  'equipment.xuanji-shield': 5928,
+  'equipment.xuanling-bead': 5996,
+  'equipment.lingxiao-bead': 5984,
+  'equipment.biyu-censer': 5976,
+  'equipment.xuanzhuan-pouch': 5996,
+  'equipment.black-croc-shield': 77480,
+  'equipment.guiche-crimson-fan': 78600,
+  'equipment.jiying-sword': 8208,
+  'equipment.qingming-greatsword': 8208,
+  'equipment.zhenyue-blade': 8208,
+  'equipment.xuanji-blade': 8208,
+  'equipment.taiqing-staff': 8276,
+  'equipment.lingxiao-staff': 8264,
+  'equipment.jinglian-zither': 8276,
+  'equipment.liuguang-zither': 8264,
+  'equipment.xuanzhuan-brush': 8276,
+  'equipment.bagua-disk': 8276,
+  'equipment.jiying-armor': 8208,
+  'equipment.qingming-robe': 8208,
+  'equipment.zhenyue-armor': 8208,
+  'equipment.xuanji-armor': 8208,
+  'equipment.taiqing-robe': 8208,
+  'equipment.lingxiao-robe': 8208,
+  'equipment.jinglian-robe': 8220,
+  'equipment.liuguang-robe': 8208,
+  'equipment.xuanzhuan-robe': 8220,
+  'equipment.qimen-robe': 8220,
+  'equipment.jiying-scarf': 5940,
+  'equipment.qingming-crown': 5940,
+  'equipment.zhenyue-helmet': 5940,
+  'equipment.taiqing-crown': 5996,
+  'equipment.qingming-pants': 5940,
+  'equipment.xuanji-greaves': 5940,
+  'equipment.lingxiao-skirt': 5940,
 }
 
 /**
@@ -1194,6 +1235,7 @@ export function getItemReferencePrice(
   enhancementLevel: number = 0,
   itemsCatalog?: readonly ItemDefinition[] | null,
   marketStats?: Record<string, MarketItemStats> | null,
+  equipmentCatalog?: readonly CombatEquipmentDefinition[] | null,
 ): number {
   if (marketStats) {
     const key = `${itemId}|${enhancementLevel}`
@@ -1216,10 +1258,13 @@ export function getItemReferencePrice(
     }
   }
 
-  const eqBase = resolveEquipmentBaseSellPrice(itemId)
+  const eqDef = equipmentCatalog ? findEquipmentInCatalog(equipmentCatalog, itemId) : undefined
+  const eqBase = resolveEquipmentBaseSellPrice(itemId, eqDef)
   if (eqBase > 0) {
-    // 无装备定义上下文时按同装备裸件代护口径（P = V0）折算。
-    return calculateEquipmentSellPrice(eqBase, eqBase, enhancementLevel)
+    const protectionPrice = eqDef
+      ? resolveProtectionUnitPrice(eqBase, eqDef, itemsCatalog ?? undefined, equipmentCatalog ?? undefined)
+      : eqBase
+    return calculateEquipmentSellPrice(eqBase, protectionPrice, enhancementLevel)
   }
 
   const defaultDef = resolveDefaultItemDefinition(itemId)

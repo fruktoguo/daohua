@@ -143,6 +143,7 @@ export function AbilityGridPicker({
     if (!isInternalSlot && slotIndex !== undefined && talismanItems && talismanItems.length > 0) {
       for (const item of talismanItems) {
         const metadata = resolveCatalogItemMetadata(item.itemId, { itemDefinition: item, t })
+        const itemLabel = metadata.label
         const categoryLabel = resolveItemCategoryLabel(resolveItemSubCategory(item.itemId, item), t)
         const amount = itemAmountFor?.(item.itemId)
         abilityOpts.push({
@@ -154,15 +155,15 @@ export function AbilityGridPicker({
               className="item-grid-picker-cell"
               itemId={item.itemId}
               level={metadata.level}
-              name={item.name}
+              name={itemLabel}
               rarity={metadata.rarity}
             />
           ),
           disabled: amount !== undefined ? amount <= 0 : false,
           ariaLabel: amount !== undefined
-            ? t('market.browse.itemOwned', { name: item.name, count: formatNumber(amount) })
-            : item.name,
-          searchText: `${item.name} ${categoryLabel} ${item.description ?? ''}`,
+            ? t('market.browse.itemOwned', { name: itemLabel, count: formatNumber(amount) })
+            : itemLabel,
+          searchText: `${itemLabel} ${item.name} ${categoryLabel} ${metadata.description} ${item.description ?? ''}`,
           wrapCell: cell => (
             <ItemTooltipTarget
               amount={amount}

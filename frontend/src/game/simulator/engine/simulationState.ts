@@ -442,6 +442,8 @@ export interface SimCombatExpeditionState {
   duelSeekFailed: boolean
   dungeonId?: string | null
   dungeonTotalWaves?: number | null
+  entryPreCombatHitpoints?: number | null
+  entryPreCombatManapoints?: number | null
 }
 
 export interface ActionSustainedBuff {

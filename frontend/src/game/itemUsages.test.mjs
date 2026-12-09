@@ -140,6 +140,8 @@ test('resolveItemUsages: 反推建筑材料、装备强化保护白名单与装�
     items: [
       { itemId: 'item.dark-iron', name: '乌铁', kind: 'material', category: 'material', level: 1, tier: 1 },
       { itemId: 'item.demon-dan', name: '妖丹', kind: 'material', category: 'material', level: 12, tier: 2 },
+      { itemId: 'item.beast-bone', name: '兽骨', kind: 'material', category: 'material', level: 1, tier: 1 },
+      { itemId: 'currency.spirit-stone', name: '灵石', kind: 'currency', category: 'currency' },
     ],
     equipment: [
       {
@@ -186,8 +188,17 @@ test('resolveItemUsages: 反推建筑材料、装备强化保护白名单与装�
         type: 'alchemy',
         technique: 'forging',
         durationSeconds: 15,
-        inputs: { 'item.dark-iron': 7, 'currency.spirit-stone': 100 },
+        inputs: { 'item.dark-iron': 7, 'item.beast-bone': 1, 'currency.spirit-stone': 100 },
         yields: [{ kind: 'item', id: 'equipment.qingfeng-sword', amount: 1, per: 'repeat' }],
+      },
+      {
+        id: 'forge.pogang-sword',
+        name: '破罡剑',
+        type: 'alchemy',
+        technique: 'forging',
+        durationSeconds: 20,
+        inputs: { 'equipment.qingfeng-sword': 1, 'item.crimson-copper': 5 },
+        yields: [{ kind: 'item', id: 'equipment.pogang-sword', amount: 1, per: 'repeat' }],
       },
     ],
     encounters: [],
@@ -207,12 +218,34 @@ test('resolveItemUsages: 反推建筑材料、装备强化保护白名单与装�
   assert.equal(danUsages.enhanceProtection[0].equipmentId, 'equipment.rongling-pendant')
   assert.equal(danUsages.enhanceProtection[0].tier, 3)
 
-  // 装备分解返材反查（排除货币）+ 无专用保护白名单时具备同类自护说明
+  // 装备分解返材反查（70% 向下取整、剔除返 0 辅材与货币）+ 无专用保护白名单时具备同类自护说明
   const swordUsages = resolveItemUsages('equipment.qingfeng-sword')
   assert.equal(swordUsages.disassembleMaterials.length, 1)
   assert.equal(swordUsages.disassembleMaterials[0].itemId, 'item.dark-iron')
-  assert.equal(swordUsages.disassembleMaterials[0].recipeAmount, 7)
+  assert.equal(swordUsages.disassembleMaterials[0].recipeAmount, 4)
   assert.ok(swordUsages.generals.some(g => g.title.includes('护件')), '常规装备应包含同类强化护件说明')
+
+  // 升炼装备递归展开前置底胚至原生材料，严禁出现前置 equipment.*
+  setMockState({
+    ...globalThis.__mockUsageState,
+    equipment: [
+      ...globalThis.__mockUsageState.equipment,
+      { equipmentId: 'equipment.pogang-sword', name: '破罡剑', slot: 'weapon', tier: 2, level: 18 },
+    ],
+    items: [
+      ...globalThis.__mockUsageState.items,
+      { itemId: 'item.crimson-copper', name: '赤铜', kind: 'material', category: 'material', tier: 2 },
+    ],
+  })
+  const upgradeSwordUsages = resolveItemUsages('equipment.pogang-sword')
+  assert.equal(upgradeSwordUsages.disassembleMaterials.some(m => m.itemId.startsWith('equipment.')), false)
+  assert.deepEqual(
+    upgradeSwordUsages.disassembleMaterials.map(m => ({ itemId: m.itemId, recipeAmount: m.recipeAmount })),
+    [
+      { itemId: 'item.dark-iron', recipeAmount: 4 },
+      { itemId: 'item.crimson-copper', recipeAmount: 3 },
+    ],
+  )
 })
 
 test('resolveItemUsages: 通用货币与特殊道具具备清晰通用用途说明', () => {

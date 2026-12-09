@@ -580,43 +580,55 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         {/* 内视四大核心分类导航：根基 | 底蕴 | 斗法 | 生平 */}
         <nav className="insight-tabs" role="tablist">
           <button
+            aria-selected={activeTab === 'roots'}
             className={`insight-tab-btn ${activeTab === 'roots' ? 'active' : ''}`}
             onClick={() => setActiveTab('roots')}
+            role="tab"
             type="button"
           >
             {t('insight.tab.roots')}
           </button>
           <button
+            aria-selected={activeTab === 'foundation'}
             className={`insight-tab-btn ${activeTab === 'foundation' ? 'active' : ''}`}
             onClick={() => setActiveTab('foundation')}
+            role="tab"
             type="button"
           >
             {t('insight.tab.foundation')}
           </button>
           <button
+            aria-selected={activeTab === 'combat'}
             className={`insight-tab-btn ${activeTab === 'combat' ? 'active' : ''}`}
             onClick={() => setActiveTab('combat')}
+            role="tab"
             type="button"
           >
             {t('insight.tab.combat')}
           </button>
           <button
+            aria-selected={activeTab === 'technique'}
             className={`insight-tab-btn ${activeTab === 'technique' ? 'active' : ''}`}
             onClick={() => setActiveTab('technique')}
+            role="tab"
             type="button"
           >
             {t('insight.tab.technique')}
           </button>
           <button
+            aria-selected={activeTab === 'biography'}
             className={`insight-tab-btn ${activeTab === 'biography' ? 'active' : ''}`}
             onClick={() => setActiveTab('biography')}
+            role="tab"
             type="button"
           >
             {t('insight.tab.biography')}
           </button>
           <button
+            aria-selected={activeTab === 'traits'}
             className={`insight-tab-btn ${activeTab === 'traits' ? 'active' : ''}`}
             onClick={() => setActiveTab('traits')}
+            role="tab"
             type="button"
           >
             {t('insight.tab.traits')}
@@ -633,23 +645,29 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
           <div className="insight-panel insight-panel--roots">
             <div className="insight-sub-tabs" role="tablist">
               <button
+                aria-selected={rootsSubTab === 'sixDimensions'}
                 className={`insight-sub-tab-btn ${rootsSubTab === 'sixDimensions' ? 'active' : ''}`}
                 onClick={() => setRootsSubTab('sixDimensions')}
+                role="tab"
                 type="button"
               >
                 {t('insight.subTab.sixDimensions')}
               </button>
               <button
+                aria-selected={rootsSubTab === 'baseAttributes'}
                 className={`insight-sub-tab-btn ${rootsSubTab === 'baseAttributes' ? 'active' : ''}`}
                 onClick={() => setRootsSubTab('baseAttributes')}
+                role="tab"
                 type="button"
               >
                 {t('insight.subTab.base')}
               </button>
               {stats.heavenGateEntered === true && (
                 <button
+                  aria-selected={rootsSubTab === 'linggen'}
                   className={`insight-sub-tab-btn ${rootsSubTab === 'linggen' ? 'active' : ''}`}
                   onClick={() => setRootsSubTab('linggen')}
+                  role="tab"
                   type="button"
                 >
                   {t('insight.subTab.linggen')}

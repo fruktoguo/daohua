@@ -43,8 +43,13 @@ const AttributeBuffTooltipCard = memo(function AttributeBuffTooltipCard({
 }): React.JSX.Element {
   const t = useT()
   const permanent = buff.expiresAtUnixSeconds >= 1e15
+  const frozenRemaining = buff.frozenRemainingSeconds
   const remainingSeconds = useGameStore(state =>
-    permanent ? 0 : Math.max(0, Math.ceil(buff.expiresAtUnixSeconds - state.serverTimeUnixSeconds)),
+    permanent
+      ? 0
+      : frozenRemaining !== undefined
+        ? Math.max(0, Math.ceil(frozenRemaining))
+        : Math.max(0, Math.ceil(buff.expiresAtUnixSeconds - state.serverTimeUnixSeconds)),
   )
   const bonusItems = useMemo(() => extractBuffBonusItems(buff), [buff, t])
   return (

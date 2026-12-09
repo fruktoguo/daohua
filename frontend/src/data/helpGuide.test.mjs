@@ -252,3 +252,28 @@ test('界面状态：帮助独立弹窗、跳转收起、深层子页签定位�
   store.getState().notifyTutorialExternalSkip()
   assert.equal(store.getState().tutorialExternalSkipSeq, beforeSeq + 1)
 })
+
+test('帮助指南与新手引导中英数值口径：制造双倍增值（2 倍）与云巅草庐 1.25 倍灵脉无歧义', () => {
+  const zhLiquefaction = getByDotPath(mod.zhCN, 'app.help.chapters.craft.sections.liquefaction.body')
+  assert.ok(zhLiquefaction.includes('原材料总和的 2 倍'), '中文帮助化灵节须表述为原材料总和的 2 倍')
+  assert.equal(zhLiquefaction.includes('原材料总和的 3 倍'), false)
+
+  const items = new Map(loadJsonDir('config/game-data/items').map(i => [i.id, i]))
+  const formations = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'config/game-data/actions/formations.json'), 'utf8'))
+  const julingRecipe = formations.find(a => Array.isArray(a.yields) && a.yields.some(y => y.id === 'item.juling-formation-disk'))
+  assert.ok(julingRecipe)
+  let rawSum = 0
+  for (const [id, qty] of Object.entries(julingRecipe.inputs)) {
+    rawSum += (items.get(id)?.sellPrice ?? 0) * qty
+  }
+  const julingDef = items.get('item.juling-formation-disk')
+  assert.equal(julingDef.sellPrice, rawSum * 2)
+  assert.equal(julingDef.sellPrice * 3, 1512)
+
+  const enCsv = fs.readFileSync(path.resolve(process.cwd(), 'frontend/public/locales/en-US.csv'), 'utf8')
+  assert.ok(enCsv.includes("Every crafted item's base value is always 2x the sum of its raw materials"))
+  assert.equal(enCsv.includes('3x the sum of its raw materials'), false)
+  assert.ok(enCsv.includes('Cultivation speed at Cloud-Peak Thatched Hut is 1.25x that of the village.'))
+  assert.equal(enCsv.includes('doubling your cultivation efficiency'), false)
+  assert.equal(enCsv.includes('1.25x faster than in the village'), false)
+})

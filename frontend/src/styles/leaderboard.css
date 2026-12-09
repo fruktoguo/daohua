@@ -346,8 +346,8 @@
   font-weight: 600;
   line-height: 1.5;
   color: var(--jade, #4ade80);
-  border: 1px solid rgba(74, 222, 128, 0.45);
-  background: rgba(74, 222, 128, 0.12);
+  border: 1px solid color-mix(in srgb, var(--jade) 45%, transparent);
+  background: color-mix(in srgb, var(--jade) 12%, transparent);
 }
 
 .leaderboard-zongmen-prefix {
