@@ -28,7 +28,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     private readonly YuoFiber _fiber;
     private readonly bool _ownsCloseSystemTry;
     private readonly DuelAdvanceOptions? _duelAdvance;
-    private bool _disposed;
+    private int _disposed;
 
     private static readonly object CloseSystemTryGate = new();
     private static int _closeSystemTryUsers;
@@ -746,15 +746,18 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     private async Task RunOnceCoreAsync(DateTimeOffset target, Guid? playerId, CancellationToken cancellationToken,
         bool allowOfflineDuelMatching = false)
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         using (RuntimeInstrumentation.Measure("queue.owner_wait"))
             await _ownerGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var ownerHoldMeasurement = RuntimeInstrumentation.Measure("ecs.owner_hold");
-        var clockBefore = _clock.Current;
+        DateTimeOffset clockBefore = default;
         var backups = new Dictionary<Guid, (PlayerAggregateState State, AssetBalance[] Assets, PlayerSectionKind[] Dirty, KeyValuePair<PlayerSectionKind, long>[] DirtyMarks, SimulationResult? PendingResult, SimulationEvent[]? PendingEvents)>();
         var executions = new Dictionary<Guid, EcsActionExecutionComponent>();
         var aborted = false;
         try
         {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            clockBefore = _clock.Current;
             var scenario = "batch";
             if (RuntimeInstrumentation.Enabled && playerId is { } measuredPlayer)
             {
@@ -992,13 +995,14 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     /// <summary>从分片外投递同步工作；不允许持有其他 Fiber 再等待本分片。</summary>
     private async ValueTask<T> RunOwnedMailboxAsync<T>(Func<T> execute, CancellationToken cancellationToken)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         if (YuoFiber.Current is not null)
             throw new InvalidOperationException("分片邮箱必须从 Fiber 外投递，不能持有 Fiber 并等待。");
         using (RuntimeInstrumentation.Measure("queue.owner_wait"))
             await _ownerGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             using var ownerHold = RuntimeInstrumentation.Measure("ecs.owner_hold");
             return await CallOwnedMailboxAsync(() =>
             {
@@ -1118,10 +1122,14 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
 
     private T ExecuteOwned<T>(Func<T> action)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         using (RuntimeInstrumentation.Measure("queue.owner_wait")) _ownerGate.Wait();
         var ownerHoldMeasurement = RuntimeInstrumentation.Measure("ecs.owner_hold");
-        try { return action(); }
+        try
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            return action();
+        }
         finally
         {
             ownerHoldMeasurement.Dispose();
@@ -1558,12 +1566,12 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
     /// <summary>销毁本分片 Fiber 与所有权门闩，并归还追踪桥接及异常开关租约。</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _ownerGate.Wait();
         try { _fiberManager.Dispose(); }
         finally
         {
-            _ownerGate.Dispose();
+            _ownerGate.Release();
             EcsCoreTraceBridge.Uninstall();
             if (_ownsCloseSystemTry) ExitCloseSystemTry();
         }

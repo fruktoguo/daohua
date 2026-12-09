@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { Modal } from './Modal'
 import { gameClient } from '../network/gameClient'
 import { useGameStore } from '../game/gameStore'
@@ -25,6 +25,7 @@ export const RenameModal = memo(function RenameModal({ open, onClose }: RenameMo
   const currentName = useGameStore(state => state.name)
   const [draft, setDraft] = useState(currentName)
   const [validationError, setValidationError] = useState<string | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!open) return
@@ -64,6 +65,7 @@ export const RenameModal = memo(function RenameModal({ open, onClose }: RenameMo
   return (
     <Modal
       className="modal-form-shell"
+      initialFocusRef={inputRef}
       labelledBy="rename-modal-title"
       onClose={onClose}
       open={open}
@@ -83,6 +85,7 @@ export const RenameModal = memo(function RenameModal({ open, onClose }: RenameMo
             maxLength={12}
             onChange={handleChange}
             placeholder={t('app.rename.inputPlaceholder')}
+            ref={inputRef}
             type="text"
             value={draft}
             autoFocus

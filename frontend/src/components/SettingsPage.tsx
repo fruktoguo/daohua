@@ -584,10 +584,11 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
                 useGameStore.getState().setNotice(t('app.settings.privacyPriceInvalid'))
                 return
               }
-              gameClient.sendCommand('player.set_privacy', {
+              const sent = gameClient.sendCommand('player.set_privacy', {
                 publicLoadoutVisible: false,
                 loadoutInspectPrice: parsed,
               })
+              if (!sent) return
               useGameStore.getState().setNotice(t('app.settings.privacyPriceSaved', { price: parsed }))
             }
             return (
@@ -608,19 +609,22 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
                         onClick={() => {
                           if (privacyMode === opt.mode) return
                           if (opt.mode === 'public') {
-                            gameClient.sendCommand('player.set_privacy', { publicLoadoutVisible: true, loadoutInspectPrice: 0 })
+                            const sent = gameClient.sendCommand('player.set_privacy', { publicLoadoutVisible: true, loadoutInspectPrice: 0 })
+                            if (!sent) return
                           } else if (opt.mode === 'hidden') {
-                            gameClient.sendCommand('player.set_privacy', { publicLoadoutVisible: false, loadoutInspectPrice: 0 })
+                            const sent = gameClient.sendCommand('player.set_privacy', { publicLoadoutVisible: false, loadoutInspectPrice: 0 })
+                            if (!sent) return
                           } else {
                             const fallback = Number(inspectPriceInput)
                             const validPrice = Number.isFinite(fallback) && Number.isInteger(fallback) && fallback >= 1 && fallback <= 100_000
                               ? fallback
                               : 50
-                            setInspectPriceInput(String(validPrice))
-                            gameClient.sendCommand('player.set_privacy', {
+                            const sent = gameClient.sendCommand('player.set_privacy', {
                               publicLoadoutVisible: false,
                               loadoutInspectPrice: validPrice,
                             })
+                            if (!sent) return
+                            setInspectPriceInput(String(validPrice))
                           }
                         }}
                         type="button"
@@ -641,11 +645,12 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
                             className={loadoutInspectPrice === preset ? 'active' : ''}
                             key={preset}
                             onClick={() => {
-                              setInspectPriceInput(String(preset))
-                              gameClient.sendCommand('player.set_privacy', {
+                              const sent = gameClient.sendCommand('player.set_privacy', {
                                 publicLoadoutVisible: false,
                                 loadoutInspectPrice: preset,
                               })
+                              if (!sent) return
+                              setInspectPriceInput(String(preset))
                             }}
                             type="button"
                           >
@@ -738,8 +743,9 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
                       className={`avatar-tile${isSelected ? ' active' : ''}${!unlocked ? ' is-locked' : ''}`}
                       onClick={() => {
                         if (unlocked) {
+                          const sent = gameClient.sendCommand('player.set_avatar', { avatar: opt.id })
+                          if (!sent) return
                           setAvatarId(opt.id)
-                          gameClient.sendCommand('player.set_avatar', { avatar: opt.id })
                         } else {
                           setPendingUnlockAvatar(opt)
                         }
@@ -898,8 +904,9 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
         description={t('app.settings.tutorialRestartConfirmDesc')}
         confirmLabel={t('app.settings.tutorialRestartConfirmBtn')}
         onConfirm={() => {
+          const sent = gameClient.sendCommand('tutorial.restart', {})
+          if (!sent) return
           setRestartConfirmOpen(false)
-          gameClient.sendCommand('tutorial.restart', {})
         }}
         onClose={() => setRestartConfirmOpen(false)}
       />
@@ -909,8 +916,9 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
         description={t('app.tutorial.skipConfirm.body')}
         confirmLabel={t('app.tutorial.skipConfirm.confirm')}
         onConfirm={() => {
+          const sent = gameClient.sendCommand('tutorial.skip', {})
+          if (!sent) return
           setSkipConfirmOpen(false)
-          gameClient.sendCommand('tutorial.skip', {})
           useUiStore.getState().notifyTutorialExternalSkip()
         }}
         onClose={() => setSkipConfirmOpen(false)}
@@ -944,10 +952,11 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
         cancelLabel={hasFreeAvatarUnlock || totalMerit >= 5000 ? t('common.cancel') : t('common.close')}
         onConfirm={() => {
           if (pendingUnlockAvatar && (hasFreeAvatarUnlock || totalMerit >= 5000)) {
-            gameClient.sendCommand('player.unlock_avatar', {
+            const sent = gameClient.sendCommand('player.unlock_avatar', {
               avatar: pendingUnlockAvatar.id,
               ...(hasFreeAvatarUnlock ? { expectFree: true } : {}),
             })
+            if (!sent) return
             setPendingUnlockAvatar(null)
           }
         }}

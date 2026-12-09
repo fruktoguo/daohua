@@ -250,6 +250,8 @@ export const MONSTER_MODIFIER_KEYS: { key: string; label: string; unit?: string 
   { key: 'totalDamageBonusPoints', label: '总增伤点' },
   { key: 'basicAttackBonusPoints', label: '普攻增幅点' },
   { key: 'skillBonusPoints', label: '技能增幅点' },
+  { key: 'talismanDamageBonusPoints', label: '符箓增伤点' },
+  { key: 'formationDamageBonusPoints', label: '阵法增伤点' },
   { key: 'physicalDamageReductionPoints', label: '物理减伤点' },
   { key: 'spellDamageReductionPoints', label: '法术减伤点' },
   { key: 'metalDamageReductionPoints', label: '金系减伤点' },
@@ -330,6 +332,17 @@ export const TIER_OPTIONS: EnumOption<number>[] = [
   { value: 12, label: 'T12 · 飞升', en: 'Tier 12', badgeColor: 'bg-fuchsia-500/10 text-fuchsia-300 border-fuchsia-500/20' }
 ];
 
+/** 生活技艺词表：与 DataTool TechniqueVocabulary 严格一致，供装备 techniqueBonus 选择。 */
+export const TECHNIQUE_OPTIONS: EnumOption[] = [
+  { value: 'gathering', label: '采药 (Gathering)', en: 'Gathering' },
+  { value: 'mining', label: '采矿 (Mining)', en: 'Mining' },
+  { value: 'alchemy', label: '炼丹 (Alchemy)', en: 'Alchemy' },
+  { value: 'forging', label: '炼器 (Forging)', en: 'Forging' },
+  { value: 'talisman', label: '制符 (Talisman)', en: 'Talisman' },
+  { value: 'formation', label: '阵法 (Formation)', en: 'Formation' },
+  { value: 'enhancement', label: '强化 (Enhancement)', en: 'Enhancement' }
+];
+
 // 16. 14维基础属性与特殊机制元数据
 /** 属性元数据单条结构：key 为配表存储键，category 决定分组展示，unit 为量纲（点/百分比），description 为一句话业务含义。 */
 export interface StatMetadata {
@@ -340,33 +353,106 @@ export interface StatMetadata {
   description: string;
 }
 
-/** 全量属性元数据清单：14 维基础属性与特殊机制属性（汲取/反弹/威胁等）的中文标签、量纲与结算口径说明，供属性字典编辑器展示。 */
-export const STAT_METADATA_LIST: StatMetadata[] = [
+/** 装备 baseStatRatios / 行动 statRatios 消费的 14 维基础属性清单（与 PlayerAttributeResolver 真实消费键一致）。 */
+export const EQUIPMENT_BASE_STAT_METADATA_LIST: StatMetadata[] = [
   { key: 'maxHitpoints', label: '最大气血 (HP)', category: 'core', unit: '点', description: '角色的生命上限' },
   { key: 'maxManapoints', label: '最大真元 (MP)', category: 'core', unit: '点', description: '施展法术与神通的灵力上限' },
   { key: 'physicalAttack', label: '物理攻击力 (AD)', category: 'attack', unit: '点', description: '炼体与剑修物理系杀伤' },
-  { key: 'magicAttack', label: '法术攻击力 (AP)', category: 'attack', unit: '点', description: '五行道法法术伤害' },
-  { key: 'armor', label: '护甲 (Armor)', category: 'defense', unit: '点', description: '减免受到的物理伤害' },
-  { key: 'magicResistance', label: '法抗 (MagicResistance)', category: 'defense', unit: '点', description: '减免受到的术法伤害' },
-  { key: 'accuracyRating', label: '命中等级 (Accuracy)', category: 'attack', unit: '点', description: '对抗目标闪避几率' },
-  { key: 'evasionRating', label: '闪避等级 (Evasion)', category: 'defense', unit: '点', description: '规避攻击几率' },
-  { key: 'criticalRating', label: '暴击等级 (Crit)', category: 'attack', unit: '点', description: '触发暴击伤害几率' },
+  { key: 'spellAttack', label: '法术攻击力 (AP)', category: 'attack', unit: '点', description: '五行道法法术伤害' },
+  { key: 'physicalArmor', label: '物理护甲 (PhysicalArmor)', category: 'defense', unit: '点', description: '减免受到的物理伤害' },
+  { key: 'spellResistance', label: '法术抗性 (SpellResistance)', category: 'defense', unit: '点', description: '减免受到的术法伤害' },
+  { key: 'accuracy', label: '命中点数 (Accuracy)', category: 'attack', unit: '点', description: '对抗目标闪避几率' },
+  { key: 'evasion', label: '闪避点数 (Evasion)', category: 'defense', unit: '点', description: '规避攻击几率' },
+  { key: 'criticalChance', label: '暴击点数 (CriticalChance)', category: 'attack', unit: '点', description: '触发暴击伤害几率' },
   { key: 'criticalAvoidance', label: '免暴点数 (CritAvoid)', category: 'defense', unit: '点', description: '降低被暴击几率' },
-  { key: 'breakRating', label: '破招等级 (Break)', category: 'attack', unit: '点', description: '无视防御与招架' },
-  { key: 'parryRating', label: '招架等级 (Parry)', category: 'defense', unit: '点', description: '化解部分伤害' },
+  { key: 'breakPower', label: '破招点数 (BreakPower)', category: 'attack', unit: '点', description: '无视防御与招架（与 break 同通道）' },
+  { key: 'parry', label: '化解点数 (Parry)', category: 'defense', unit: '点', description: '化解部分伤害（与 parryResolve 同通道）' },
+  { key: 'hitpointRegen', label: '气血回复 (HpRegen)', category: 'core', unit: '点', description: '每 5 秒基础气血回复' },
+  { key: 'manapointRegen', label: '灵力回复 (MpRegen)', category: 'core', unit: '点', description: '每 5 秒基础灵力回复' }
+];
+
+/** DataTool PercentPointKeys 与固定伤减通道全集（供装备 flatStats 附加使用）。 */
+export const EQUIPMENT_EXTRA_STAT_METADATA_LIST: StatMetadata[] = [
+  { key: 'physicalDamageBonusPoints', label: '物理增伤点', category: 'attack', unit: '点', description: '物理伤害百分比点数加成' },
+  { key: 'spellDamageBonusPoints', label: '法术增伤点', category: 'attack', unit: '点', description: '法术伤害百分比点数加成' },
+  { key: 'metalDamageBonusPoints', label: '金系增伤点', category: 'attack', unit: '点', description: '金属性伤害百分比点数加成' },
+  { key: 'woodDamageBonusPoints', label: '木系增伤点', category: 'attack', unit: '点', description: '木属性伤害百分比点数加成' },
+  { key: 'waterDamageBonusPoints', label: '水系增伤点', category: 'attack', unit: '点', description: '水属性伤害百分比点数加成' },
+  { key: 'fireDamageBonusPoints', label: '火系增伤点', category: 'attack', unit: '点', description: '火属性伤害百分比点数加成' },
+  { key: 'earthDamageBonusPoints', label: '土系增伤点', category: 'attack', unit: '点', description: '土属性伤害百分比点数加成' },
+  { key: 'totalDamageBonusPoints', label: '总增伤点', category: 'attack', unit: '点', description: '全伤害末位百分比点数加成' },
+  { key: 'basicAttackBonusPoints', label: '普攻增幅点', category: 'attack', unit: '点', description: '普攻伤害百分比点数加成' },
+  { key: 'skillBonusPoints', label: '技能增幅点', category: 'attack', unit: '点', description: '主动神通伤害百分比点数加成' },
+  { key: 'talismanDamageBonusPoints', label: '符箓增伤点', category: 'attack', unit: '点', description: '符箓伤害百分比点数加成' },
+  { key: 'formationDamageBonusPoints', label: '阵法增伤点', category: 'attack', unit: '点', description: '阵盘周期伤害百分比点数加成' },
+  { key: 'criticalDamageBonusPoints', label: '暴击伤害点', category: 'attack', unit: '点', description: '额外暴击倍率点数' },
+  { key: 'physicalDamageReductionPoints', label: '物理减伤点', category: 'defense', unit: '点', description: '物理受击减伤点数' },
+  { key: 'spellDamageReductionPoints', label: '法术减伤点', category: 'defense', unit: '点', description: '法术受击减伤点数' },
+  { key: 'metalDamageReductionPoints', label: '金系减伤点', category: 'defense', unit: '点', description: '金属性受击减伤点数' },
+  { key: 'woodDamageReductionPoints', label: '木系减伤点', category: 'defense', unit: '点', description: '木属性受击减伤点数' },
+  { key: 'waterDamageReductionPoints', label: '水系减伤点', category: 'defense', unit: '点', description: '水属性受击减伤点数' },
+  { key: 'fireDamageReductionPoints', label: '火系减伤点', category: 'defense', unit: '点', description: '火属性受击减伤点数' },
+  { key: 'earthDamageReductionPoints', label: '土系减伤点', category: 'defense', unit: '点', description: '土属性受击减伤点数' },
+  { key: 'damageAbsorptionPoints', label: '总减伤/免伤', category: 'special', unit: '点', description: 'NonLinear 末位收口减伤' },
   { key: 'cooldownReductionPoints', label: '冷却缩减 (CDR)', category: 'special', unit: '点', description: 'NonLinear 缩减全部冷却' },
   { key: 'attackSpeedPoints', label: '攻击速度', category: 'special', unit: '点', description: 'NonLinear 缩短普攻读条' },
   { key: 'actionSpeedPoints', label: '行动速度', category: 'special', unit: '点', description: 'NonLinear 缩短全部读条' },
-  { key: 'damageAbsorptionPoints', label: '总减伤/免伤', category: 'special', unit: '点', description: 'NonLinear 末位收口减伤' },
   { key: 'threatBonusPoints', label: '威胁增幅', category: 'special', unit: '点', description: 'Linear 放大有效威胁' },
   { key: 'hpDrainPoints', label: '气血汲取', category: 'special', unit: '点', description: '攻击命中按点数/100 回血' },
   { key: 'mpDrainPoints', label: '灵力汲取', category: 'special', unit: '点', description: '攻击命中按点数/100 偷取灵力' },
   { key: 'damageReflectPoints', label: '伤害反弹', category: 'special', unit: '点', description: '受击按自身双抗之和 × 点数/100 反弹物理伤害，受护甲和物理减伤影响' },
   { key: 'healingBonusPoints', label: '治疗增幅', category: 'special', unit: '点', description: 'Linear 放大主动治疗量' },
-  { key: 'threatOnTakenPoints', label: '受击涨威胁', category: 'special', unit: '点', description: '受击按减免前原始伤害 ×点数/100 累积自身威胁' }
+  { key: 'threatOnTakenPoints', label: '受击涨威胁', category: 'special', unit: '点', description: '受击按减免前原始伤害 ×点数/100 累积自身威胁' },
+  { key: 'dropBonusPoints', label: '掉落加成点', category: 'special', unit: '点', description: '战利品掉落数量期望加成' },
+  { key: 'cultivationExpBonusPoints', label: '修为加成点', category: 'special', unit: '点', description: '打坐吐纳修为加成点数' },
+  { key: 'combatExpBonusPoints', label: '历练加成点', category: 'special', unit: '点', description: '战斗修为经验加成点数' },
+  { key: 'fixedDamageBonus', label: '全固定伤害加成', category: 'attack', unit: '值', description: '物理与法术固定伤害加成' },
+  { key: 'fixedDamageReduction', label: '全固定伤害减免', category: 'defense', unit: '值', description: '物理与法术固定伤害减免' },
+  { key: 'fixedPhysicalDamageBonus', label: '物理固定伤害加成', category: 'attack', unit: '值', description: '物理固定伤害加成' },
+  { key: 'fixedPhysicalDamageReduction', label: '物理固定伤害减免', category: 'defense', unit: '值', description: '物理固定伤害减免' },
+  { key: 'fixedSpellDamageBonus', label: '法术固定伤害加成', category: 'attack', unit: '值', description: '法术固定伤害加成' },
+  { key: 'fixedSpellDamageReduction', label: '法术固定伤害减免', category: 'defense', unit: '值', description: '法术固定伤害减免' }
 ];
+
+/** 装备 flatStats 全量合法属性词表（14 维基础固定值 + DataTool PercentPointKeys + 固定伤减通道）。 */
+export const EQUIPMENT_FLAT_STAT_METADATA_LIST: StatMetadata[] = [
+  ...EQUIPMENT_BASE_STAT_METADATA_LIST,
+  ...EQUIPMENT_EXTRA_STAT_METADATA_LIST
+];
+
+/** 默认属性元数据全集（兼容通用 StatDictEditor 调用）。 */
+export const STAT_METADATA_LIST: StatMetadata[] = EQUIPMENT_FLAT_STAT_METADATA_LIST;
 
 /** 属性键 → 元数据的 O(1) 查询映射，供表格/字典编辑器按 key 反查中文标签与量纲。 */
 export const STAT_METADATA_MAP = new Map<string, StatMetadata>(
   STAT_METADATA_LIST.map(s => [s.key, s])
 );
+
+/** expected-attributes.json 底座锚点与逐级期望面板字段中文标签对照。 */
+export const EXPECTED_PANEL_LABELS: Record<string, string> = {
+  hp: '气血底座 (hp)',
+  mp: '真元底座 (mp)',
+  ad: '物攻底座 (ad)',
+  ap: '法攻底座 (ap)',
+  armor: '护甲底座 (armor)',
+  mr: '法抗底座 (mr)',
+  acc: '命中底座 (acc)',
+  eva: '闪避底座 (eva)',
+  crit: '暴击底座 (crit)',
+  cavoid: '免暴底座 (cavoid)',
+  breakPt: '破招底座 (breakPt)',
+  parry: '化解底座 (parry)',
+  hpRegen: '气血回复 (hpRegen)',
+  mpRegen: '灵力回复 (mpRegen)',
+  maxHitpoints: '最大气血 (maxHitpoints)',
+  maxManapoints: '最大真元 (maxManapoints)',
+  physicalAttack: '物理攻击 (physicalAttack)',
+  magicAttack: '法术攻击 (magicAttack)',
+  magicResistance: '法术抗性 (magicResistance)',
+  accuracyRating: '命中等级 (accuracyRating)',
+  evasionRating: '闪避等级 (evasionRating)',
+  criticalRating: '暴击等级 (criticalRating)',
+  criticalAvoidance: '免暴等级 (criticalAvoidance)',
+  breakRating: '破招等级 (breakRating)',
+  parryRating: '化解等级 (parryRating)'
+};

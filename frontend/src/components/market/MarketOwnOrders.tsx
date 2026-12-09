@@ -27,7 +27,6 @@ import { useMountedTimeout } from '../../hooks/useMountedTimeout'
 function resolveNpcOfferErrorReason(error: unknown): string {
   const tr = getT()
   const raw = error instanceof Error ? error.message : String(error)
-  if (!isExternalLocaleActive() && raw) return raw
   const code = error instanceof ApiResponseError ? error.code : undefined
   if (code === 'NOTFOUND') return tr('market.npcOffer.errorNotFound')
   if (code === 'MARKET_NOT_READY') return tr('market.npcOffer.errorMarketNotReady')

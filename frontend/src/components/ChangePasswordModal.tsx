@@ -30,6 +30,7 @@ export const ChangePasswordModal = memo(function ChangePasswordModal({ open, onC
   const [submitting, setSubmitting] = useState(false)
   const [succeeded, setSucceeded] = useState(false)
   const mountedRef = useRef(true)
+  const currentInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -79,6 +80,8 @@ export const ChangePasswordModal = memo(function ChangePasswordModal({ open, onC
   return (
     <Modal
       className="modal-form-shell"
+      dismissible={!submitting}
+      initialFocusRef={currentInputRef}
       labelledBy="change-password-title"
       onClose={submitting ? () => {} : onClose}
       open={open}
@@ -108,6 +111,7 @@ export const ChangePasswordModal = memo(function ChangePasswordModal({ open, onC
               type="password"
               autoComplete="current-password"
               maxLength={PASSWORD_MAX}
+              ref={currentInputRef}
               value={currentPassword}
               onChange={e => setCurrentPassword(e.target.value)}
               autoFocus

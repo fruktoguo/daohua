@@ -19,7 +19,7 @@ internal static class EcsCoreTraceBridge
     {
         lock (Sync)
         {
-            if (_leaseCount == 0 && RuntimeInstrumentation.Enabled)
+            if (RuntimeInstrumentation.Enabled)
                 YuoCoreTrace.Configure(RuntimeInstrumentation.BeginCurrent,
                     RuntimeInstrumentation.EndCurrent, RuntimeInstrumentation.Count);
             _leaseCount++;

@@ -766,7 +766,10 @@ export function applyCombatDamage(
     if (basicHit) basicHit.qingtianHit.counted = true
     else addQingtianStacks(target, 1)
   }
-  if (!target.isAlive && encounter) encounter.notifyAliveCountsChanged()
+  if (!target.isAlive) {
+    target.removeBuffsWhere((b) => isQingtianBuff(b.buffId))
+    if (encounter) encounter.notifyAliveCountsChanged()
+  }
   return { damage: totalDealt, actual }
 }
 

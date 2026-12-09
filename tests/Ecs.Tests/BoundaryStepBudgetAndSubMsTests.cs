@@ -577,7 +577,7 @@ public sealed class BoundaryStepBudgetAndSubMsTests
             var stepAt = SeedTime.AddMilliseconds(50);
             await rtIncense.RunPlayerOnceAsync(pid, stepAt);
             var snap = rtIncense.ExportSnapshot(pid).State;
-            Assert.True(snap.Settings.AutoUseSlots.First(s => s.ItemId == incenseItem.Id.Value).RemainingDurationSeconds > 0);
+            Assert.True(snap.Settings.AutoUseSlots!.First(s => s.ItemId == incenseItem.Id.Value).RemainingDurationSeconds > 0);
             var afterWake = rtIncense.NextAdvanceBoundary(pid);
             Assert.NotNull(afterWake);
             Assert.True(afterWake!.Value > stepAt);
@@ -639,5 +639,86 @@ public sealed class BoundaryStepBudgetAndSubMsTests
         Assert.False(single.Combat.Buffs.IsEmpty);
         Assert.NotNull(single.Actions[0].Expedition!.SoloConversionCarry);
         Assert.Equal(singleVersionBefore, single.StateVersion);
+    }
+
+    /// <summary>
+    /// GA-FIX-20261210-01 &amp; 04 回归：
+    /// 1) 尚未锁定 EnhancementCurrentLevel 的强化行动在 ProgressSeconds == 0 时立即 0s 唤醒；
+    /// 2) 仅切换 0 号内功槽的预设交接及切回无预设行动清理 AppliedPresetActionId 均在 t0 立即 0s 唤醒；
+    /// 3) EcsGameRuntime / EcsWorldShard 重复 Dispose 幂等不泄漏异常开关租约，EcsCoreTraceBridge 后启用观测仍幂等注册回调。
+    /// </summary>
+    [Fact]
+    public async Task TimedAdmission_EnhancementLockAndPresetHandoff_AndIdempotentRuntimeDispose()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var enhanceDef = catalog.Actions.All.First(a => a.Id.Value == EnhancementRules.ActionId);
+        var equipId = catalog.RawEquipments.Keys.First();
+
+        // 1) 强化行动尚未锁定 EnhancementCurrentLevel：t0 必须立即 0s 唤醒
+        var enhancer = CreatePlayer(catalog, SeedTime);
+        enhancer.Loadout.Equipment.Add(new PlayerEquipmentSlot(equipId, 0));
+        var enhanceAction = enhancer.Enqueue(
+            new ActionIntent(enhanceDef.Id, 1, TargetItemId: equipId),
+            SeedTime,
+            catalog.Actions);
+        enhanceAction.Status = ActionQueueStatus.Running;
+        Assert.Null(enhanceAction.EnhancementCurrentLevel);
+        using (var rtEnhance = new EcsGameRuntime(catalog, SeedTime))
+        {
+            var pid = rtEnhance.CreatePlayer(enhancer.ExportState());
+            Assert.Equal(SeedTime, rtEnhance.NextAdvanceBoundary(pid));
+        }
+
+        // 2) 预设仅切换 0 号内功心法，以及后续无预设行动清除 AppliedPresetActionId：均返回 SeedTime 立即唤醒
+        var internalAbilityId = catalog.Abilities
+            .First(kv => kv.Value.TryGetProperty("discipline", out var d) && d.GetString() == "internal")
+            .Key;
+        var meditation = catalog.Actions.All.First(a =>
+            a.ExecutionKind == ActionExecutionKind.Timed
+            && a.Inputs.Count == 0
+            && a.FoundationCostRatio <= 0);
+
+        var presetPlayer = CreatePlayer(catalog, SeedTime);
+        presetPlayer.LearnAbility(new AbilityId(internalAbilityId));
+        var presetConfig = new PlayerLoadoutPresetConfig(
+            Equipment: [],
+            AbilitySlots: [internalAbilityId],
+            TraitIds: [],
+            AutoUseSlots: []);
+        var preset = new PlayerLoadoutPreset(Guid.NewGuid(), "内功预设", presetConfig);
+        presetPlayer.Loadout.Presets.Add(preset);
+        var presetAction = presetPlayer.Enqueue(
+            new ActionIntent(meditation.Id, 1, LoadoutPreset: presetConfig),
+            SeedTime,
+            catalog.Actions);
+        presetAction.Status = ActionQueueStatus.Running;
+
+        using (var rtPreset = new EcsGameRuntime(catalog, SeedTime))
+        {
+            var pid = rtPreset.CreatePlayer(presetPlayer.ExportState());
+            Assert.Equal(SeedTime, rtPreset.NextAdvanceBoundary(pid));
+            await rtPreset.RunPlayerOnceAsync(pid, SeedTime.AddMilliseconds(50));
+            var afterPreset = rtPreset.ExportSnapshot(pid).State;
+            Assert.Equal(presetAction.Id, afterPreset.Settings.AppliedPresetActionId);
+            Assert.Equal(internalAbilityId, afterPreset.Loadout.AbilitySlots[0].AbilityId);
+        }
+
+        var clearHandoffPlayer = CreatePlayer(catalog, SeedTime);
+        var plainAction = clearHandoffPlayer.Enqueue(new ActionIntent(meditation.Id, 1), SeedTime, catalog.Actions);
+        plainAction.Status = ActionQueueStatus.Running;
+        PlayerLoadoutPresets.ObserveHandoff(clearHandoffPlayer, Guid.NewGuid());
+        using (var rtClear = new EcsGameRuntime(catalog, SeedTime))
+        {
+            var pid = rtClear.CreatePlayer(clearHandoffPlayer.ExportState());
+            Assert.Equal(SeedTime, rtClear.NextAdvanceBoundary(pid));
+            await rtClear.RunPlayerOnceAsync(pid, SeedTime.AddMilliseconds(50));
+            Assert.Null(rtClear.ExportSnapshot(pid).State.Settings.AppliedPresetActionId);
+
+            // 3) 重复 Dispose / DisposeAsync 幂等，且销毁后访问抛 ObjectDisposedException
+            rtClear.Dispose();
+            await rtClear.DisposeAsync();
+            await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
+                await rtClear.RunPlayerOnceAsync(pid, SeedTime.AddSeconds(1)));
+        }
     }
 }

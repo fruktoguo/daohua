@@ -16,6 +16,7 @@ public sealed class DisconnectGraceRegistry : IHostedService
     private readonly ILogger<DisconnectGraceRegistry> _logger;
     /// <summary>在途宽限条目：同一玩家至多一条，最新登记以原子替换为准。</summary>
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
+    private volatile bool _stopping;
 
     /// <summary>初始化断线宽限注册表，关联在线存在感、玩家运行时、模拟时钟与配置项。</summary>
     public DisconnectGraceRegistry(OnlinePresenceRegistry presence, IPlayerRuntime runtime,
@@ -45,7 +46,7 @@ public sealed class DisconnectGraceRegistry : IHostedService
     /// <param name="disconnectedAt">真实断线时刻；到期落盘时作为离线锚点。</param>
     public async ValueTask ScheduleAsync(Guid playerId, DateTimeOffset disconnectedAt)
     {
-        if (_options.OfflineGrace <= TimeSpan.Zero)
+        if (_stopping || _options.OfflineGrace <= TimeSpan.Zero)
         {
             await RunTeardownAsync(playerId, disconnectedAt).ConfigureAwait(false);
             return;
@@ -54,9 +55,42 @@ public sealed class DisconnectGraceRegistry : IHostedService
         while (true)
         {
             await CancelAsync(playerId, CancellationToken.None).ConfigureAwait(false);
+            if (_stopping)
+            {
+                await RunTeardownAsync(playerId, disconnectedAt).ConfigureAwait(false);
+                return;
+            }
             var entry = new Entry(playerId, disconnectedAt);
             if (_entries.TryAdd(playerId, entry))
             {
+                if (_stopping)
+                {
+                    var runInline = false;
+                    Task? runningCompletion = null;
+                    lock (entry)
+                    {
+                        if (entry.State == EntryState.Pending)
+                        {
+                            entry.State = EntryState.Cancelled;
+                            _entries.TryRemove(new KeyValuePair<Guid, Entry>(playerId, entry));
+                            runInline = true;
+                        }
+                        else if (entry.State == EntryState.Tearing)
+                        {
+                            runningCompletion = entry.Completion;
+                        }
+                    }
+                    if (runInline)
+                    {
+                        entry.Timer.Dispose();
+                        await RunTeardownAsync(playerId, disconnectedAt).ConfigureAwait(false);
+                    }
+                    else if (runningCompletion is not null)
+                    {
+                        await runningCompletion.ConfigureAwait(false);
+                    }
+                    return;
+                }
                 _ = RunTimerAsync(entry);
                 return;
             }
@@ -110,6 +144,7 @@ public sealed class DisconnectGraceRegistry : IHostedService
     /// <summary>优雅停机：立即执行全部尚未触发条目的到期收尾（锚点仍为各自断线时刻），并等待全部完成。</summary>
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        _stopping = true;
         var completions = new List<Task>();
         var pendingEntries = new List<Entry>();
         var timers = new List<CancellationTokenSource>();

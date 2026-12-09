@@ -241,6 +241,109 @@ public sealed class QueuePauseClearCommandTests
         Assert.Contains(PlayerSectionKind.ActionQueue, touched);
     }
 
+    /// <summary>
+    /// GA-FIX-20261210-02, 03, 06, 08 回归：
+    /// 1) 运行中队列在 trait.set 修改前先按旧配置结算已流逝窗口，若校验失败则完整回滚未提交模拟；
+    /// 2) DisposeAsync 并行卸载玩家并以有界令牌排空 FlushPendingAsync；
+    /// 3) MonthlyCardMailTemplate.FormatBody 输出三段标准富文本标记 {{item:item.gongde|功德|N}}。
+    /// </summary>
+    [Fact]
+    public async Task ConfigMutationSettlesElapsedWindowAndRollsBackOnFailure_AndDisposeDrainsFlushQueue()
+    {
+        var startAt = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
+        var clock = new TestSimulationClock(startAt);
+        var playerId = Guid.NewGuid();
+        var repo = new TrackingFlushRepository(playerId, startAt);
+        var runtime = EcsRuntimeFactory.Create(
+            repo, new EmptyAssets(), new NoopEconomy(), GameDataCatalog.BuiltIn, simulationClock: clock, startAt: startAt);
+        await runtime.LoadAsync(playerId);
+
+        var enqueueReq = Guid.NewGuid();
+        var enqueued = await runtime.ExecuteAsync(
+            playerId,
+            "action.enqueue",
+            JsonSerializer.SerializeToElement(
+                new ActionIntentRequest(enqueueReq.ToString("D"), "cultivation.draw-qi", 5),
+                ProtocolJson.Options),
+            0,
+            enqueueReq);
+        Assert.True(enqueued.Success);
+        var versionAfterEnqueue = enqueued.Snapshot.StateVersion;
+
+        // 推进时钟 2 秒后发送非法 trait.set：前置模拟被触发后因 DomainException 回滚，LastSimulatedAt 与进度必须回到原位
+        clock.Advance(TimeSpan.FromSeconds(2));
+        var badTrait = await runtime.ExecuteAsync(
+            playerId,
+            "trait.set",
+            JsonSerializer.SerializeToElement(new { traitIds = new[] { "trait.non-existent-test" } }),
+            versionAfterEnqueue,
+            Guid.NewGuid());
+        Assert.False(badTrait.Success);
+        Assert.Equal(startAt, runtime.TryGetLoaded(playerId)!.State.LastSimulatedAt);
+
+        // 发送合法空特质列表：前置已流逝 2 秒必须按旧配置先行推进结算，LastSimulatedAt 对齐至 clock.UtcNow
+        var okTrait = await runtime.ExecuteAsync(
+            playerId,
+            "trait.set",
+            JsonSerializer.SerializeToElement(new { traitIds = Array.Empty<string>() }),
+            versionAfterEnqueue,
+            Guid.NewGuid());
+        Assert.True(okTrait.Success);
+        Assert.Equal(clock.UtcNow, okTrait.Snapshot.State.LastSimulatedAt);
+        Assert.True(okTrait.Snapshot.State.Actions[0].ProgressSeconds > 0);
+
+        // MutateOwnedAsync 保持快照通知与触及分段合并
+        PlayerRuntimeSnapshot? pushedSnapshot = null;
+        runtime.SnapshotUpdated += snap =>
+        {
+            pushedSnapshot = snap;
+            return ValueTask.CompletedTask;
+        };
+        var mutated = await runtime.MutateOwnedAsync(playerId, agg =>
+        {
+            agg.Progression.Foundation += 100;
+            agg.Touch(PlayerSectionKind.Progression);
+        });
+        Assert.NotNull(pushedSnapshot);
+        Assert.Contains(PlayerSectionKind.Progression, mutated.TouchedSections!);
+
+        // DisposeAsync 排空 FlushPendingAsync
+        await runtime.DisposeAsync();
+        Assert.True(repo.FlushPendingCalls >= 1);
+
+        // 月卡邮件模板输出三段带数量标记
+        var body = Server.Clean.Social.MonthlyCardMailTemplate.FormatBody(
+            new Domain.Economy.MonthlyCardPendingMail(1, 4, 400, 20797, 20800, startAt, false),
+            startAt.AddDays(10),
+            startAt);
+        Assert.Contains("{{item:item.gongde|功德|400}}", body);
+    }
+
+    private sealed class TrackingFlushRepository(Guid playerId, DateTimeOffset now) : IPlayerStateRepository
+    {
+        private readonly PlayerStateBundle _bundle = new(
+            new PlayerIdentity(playerId, Guid.NewGuid(), "停泊", now),
+            new StoredHead(playerId, 0, 1, now, string.Empty, string.Empty, now),
+            new Dictionary<string, StoredSection>(),
+            []);
+        private int _pendingBatches = 1;
+        public int FlushPendingCalls { get; private set; }
+
+        public ValueTask<PlayerStateBundle?> LoadAsync(Guid id, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<PlayerStateBundle?>(_bundle);
+        public ValueTask EnqueueSectionsAsync(IReadOnlyCollection<SectionWrite> sections, CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
+        public ValueTask EnqueueSectionsAsync(IReadOnlyCollection<SectionWrite> sections, IReadOnlyCollection<CommandReceipt> receipts, CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
+        public ValueTask<FlushBatchResult> FlushPendingAsync(int maxRows, TimeSpan lease, CancellationToken cancellationToken = default)
+        {
+            FlushPendingCalls++;
+            if (Interlocked.Exchange(ref _pendingBatches, 0) > 0)
+                return ValueTask.FromResult(new FlushBatchResult(1, 1, 0, TimeSpan.FromMilliseconds(1)));
+            return ValueTask.FromResult(new FlushBatchResult(0, 0, 0, TimeSpan.Zero));
+        }
+    }
+
     /// <summary>单玩家假仓库。</summary>
     private sealed class FakeRepository(Guid playerId) : IPlayerStateRepository
     {

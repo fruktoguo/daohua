@@ -4,24 +4,26 @@
 // ==============================================================================
 
 import { useState } from 'react';
-import { STAT_METADATA_LIST, STAT_METADATA_MAP } from '../../types/enums';
+import { STAT_METADATA_LIST, STAT_METADATA_MAP, type StatMetadata } from '../../types/enums';
 
 interface StatDictEditorProps {
   label: string;
   description?: string;
   value?: Record<string, number> | null;
   onChange: (dict: Record<string, number> | undefined) => void;
+  allowedStats?: StatMetadata[];
   unit?: string;
   step?: number;
   className?: string;
 }
 
-/** 属性字典编辑器：键集限定为 STAT_METADATA_LIST 授权属性（新增下拉只列未配置项），防止写入引擎不认识的属性键。空字典回传 undefined 清空字段。 */
+/** 属性字典编辑器：键集限定为 allowedStats 授权属性（新增下拉只列未配置项），防止写入引擎不认识的属性键。空字典回传 undefined 清空字段。 */
 export function StatDictEditor({
   label,
   description,
   value = {},
   onChange,
+  allowedStats = STAT_METADATA_LIST,
   unit = '%',
   step = 0.01,
   className = ''
@@ -29,7 +31,7 @@ export function StatDictEditor({
   const currentEntries = Object.entries(value || {});
   const [selectedNewStat, setSelectedNewStat] = useState<string>('');
 
-  const availableStats = STAT_METADATA_LIST.filter(
+  const availableStats = allowedStats.filter(
     s => !value || !(s.key in value)
   );
 

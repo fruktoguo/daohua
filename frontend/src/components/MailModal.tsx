@@ -427,7 +427,7 @@ export const MailModal = memo(function MailModal({ open, onClose }: MailModalPro
               </div>
             ) : (
               <div className={`mail-split-view${mobileShowDetail && activeMail ? ' is-mobile-detail' : ''}`}>
-                <div className="mail-list-pane" role="list">
+                <div className="mail-list-pane" role={visibleMails.length > 0 ? 'list' : undefined}>
                   {visibleMails.length === 0 ? (
                     <div className="mail-list-empty-inline">
                       <span>{t('app.mail.emptyFiltered')}</span>
@@ -441,12 +441,13 @@ export const MailModal = memo(function MailModal({ open, onClose }: MailModalPro
                     </div>
                   ) : (
                     visibleMails.map(item => (
-                      <MailListRow
-                        key={item.mailKey}
-                        mail={item}
-                        onSelect={handleSelectMail}
-                        selected={item.mailKey === selectedMailKey}
-                      />
+                      <div key={item.mailKey} role="listitem" style={{ display: 'contents' }}>
+                        <MailListRow
+                          mail={item}
+                          onSelect={handleSelectMail}
+                          selected={item.mailKey === selectedMailKey}
+                        />
+                      </div>
                     ))
                   )}
                 </div>

@@ -120,6 +120,26 @@ public sealed class DisconnectGraceRegistryTests
         Assert.Equal(disconnectedAt, removal.OfflineSince);
     }
 
+    [Fact]
+    public async Task ScheduleAfterStopAsyncRunsTeardownInlineInsteadOfOrphaningTimer()
+    {
+        var presence = new OnlinePresenceRegistry();
+        var runtime = new RecordingPlayerRuntime();
+        var registry = CreateRegistry(presence, runtime, TimeSpan.FromSeconds(3600));
+        var player = Guid.NewGuid();
+        await presence.RegisterAsync(player, "停机晚到断线", null);
+
+        await registry.StopAsync(CancellationToken.None);
+
+        var disconnectedAt = DateTimeOffset.UtcNow.AddSeconds(-2);
+        await registry.ScheduleAsync(player, disconnectedAt);
+        Assert.False(presence.IsOnline(player));
+        Assert.False(registry.Contains(player));
+        var removal = Assert.Single(runtime.Removed);
+        Assert.Equal(player, removal.PlayerId);
+        Assert.Equal(disconnectedAt, removal.OfflineSince);
+    }
+
     private static DisconnectGraceRegistry CreateRegistry(OnlinePresenceRegistry presence,
         RecordingPlayerRuntime runtime, TimeSpan grace)
     {

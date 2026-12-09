@@ -162,12 +162,13 @@ export const useMailStore = create<MailStore>((set, get) => ({
   refreshList: async (options) => {
     const generation = getSessionGeneration()
     const seq = ++listRequestSeq
+    const resetEpoch = mailResetEpoch
     if (!options?.silent) {
       set({ loadingList: true, error: null })
     }
     try {
       const response = await fetchMailList()
-      if (generation !== getSessionGeneration()) return
+      if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
       if (seq !== listRequestSeq) return
       const nextMails = response.mails
       set(state => {
@@ -191,7 +192,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
         }
       })
     } catch (cause) {
-      if (generation !== getSessionGeneration()) return
+      if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
       if (seq !== listRequestSeq) return
       const message = extractErrorMessage(cause, 'app.mail.loadFailed')
       set({ loadingList: false, error: message })
@@ -240,10 +241,13 @@ export const useMailStore = create<MailStore>((set, get) => ({
         const nextMails = state.mails.map(item =>
           item.mailKey === mailKey ? { ...item, ...mergedDetail } : item,
         )
+        const localUnreadCount = state.listLoaded
+          ? nextMails.filter(item => !item.isRead).length
+          : response.summary.unreadCount
         const nextSummary: MailSummaryDto = seq === detailRequestSeq
           ? {
               ...response.summary,
-              unreadCount: Math.min(response.summary.unreadCount, nextMails.filter(item => !item.isRead).length || response.summary.unreadCount),
+              unreadCount: Math.min(response.summary.unreadCount, localUnreadCount),
             }
           : {
               ...state.summary,
@@ -258,7 +262,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
         }
       })
     } catch (cause) {
-      if (generation !== getSessionGeneration()) return
+      if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
       if (seq !== detailRequestSeq) return
       const message = extractErrorMessage(cause, 'app.mail.detailFailed')
       set({ loadingDetailKey: null, error: message })
@@ -268,12 +272,13 @@ export const useMailStore = create<MailStore>((set, get) => ({
 
   claimMail: async mailKey => {
     const generation = getSessionGeneration()
+    const resetEpoch = mailResetEpoch
     const busyKey = `claim:${mailKey}`
     if (get().actionBusyKey) return
     set({ actionBusyKey: busyKey, error: null })
     try {
       const response = await claimMailAttachments(mailKey)
-      if (generation !== getSessionGeneration()) return
+      if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
       const claimedSet = new Set(response.claimedMailKeys)
       set(state => {
         const nextMails = state.mails.map(item =>
@@ -295,7 +300,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       })
       useGameStore.getState().setNotice(formatClaimedSummaryNotice(response.grantedAttachments))
     } catch (cause) {
-      if (generation !== getSessionGeneration()) return
+      if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
       const message = extractErrorMessage(cause, 'app.mail.claimFailed')
       set({ actionBusyKey: null, error: message })
       useGameStore.getState().setNotice(message)
@@ -304,11 +309,12 @@ export const useMailStore = create<MailStore>((set, get) => ({
 
   claimAllMails: async () => {
     const generation = getSessionGeneration()
+    const resetEpoch = mailResetEpoch
     if (get().actionBusyKey) return
     set({ actionBusyKey: 'claim-all', error: null })
     try {
       const response = await claimAllMailAttachments()
-      if (generation !== getSessionGeneration()) return
+      if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
       const claimedSet = new Set(response.claimedMailKeys)
       set(state => {
         const nextMails = state.mails.map(item =>
@@ -330,7 +336,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       })
       useGameStore.getState().setNotice(formatClaimedSummaryNotice(response.grantedAttachments))
     } catch (cause) {
-      if (generation !== getSessionGeneration()) return
+      if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
       const message = extractErrorMessage(cause, 'app.mail.claimFailed')
       set({ actionBusyKey: null, error: message })
       useGameStore.getState().setNotice(message)
@@ -339,6 +345,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
 
   deleteOneMail: async mailKey => {
     const generation = getSessionGeneration()
+    const resetEpoch = mailResetEpoch
     const stateSnapshot = get()
     if (stateSnapshot.actionBusyKey) return
     const target = stateSnapshot.detailsByKey[mailKey] ?? stateSnapshot.mails.find(m => m.mailKey === mailKey)
@@ -350,7 +357,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
     set({ actionBusyKey: `delete:${mailKey}`, error: null })
     try {
       const response = await deleteMail(mailKey)
-      if (generation !== getSessionGeneration()) return
+      if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
       const deletedSet = new Set(response.deletedMailKeys)
       set(state => {
         const nextMails = state.mails.filter(item => !deletedSet.has(item.mailKey))
@@ -367,7 +374,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
       })
       useGameStore.getState().setNotice(getT()('app.mail.deleteSuccessNotice'))
     } catch (cause) {
-      if (generation !== getSessionGeneration()) return
+      if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
       const message = extractErrorMessage(cause, 'app.mail.deleteFailed')
       set({ actionBusyKey: null, error: message })
       useGameStore.getState().setNotice(message)
@@ -376,11 +383,12 @@ export const useMailStore = create<MailStore>((set, get) => ({
 
   deleteAllReadMails: async () => {
     const generation = getSessionGeneration()
+    const resetEpoch = mailResetEpoch
     if (get().actionBusyKey) return
     set({ actionBusyKey: 'delete-read', error: null })
     try {
       const response = await deleteReadMails()
-      if (generation !== getSessionGeneration()) return
+      if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
       const deletedSet = new Set(response.deletedMailKeys)
       set(state => {
         const nextMails = state.mails.filter(item => !deletedSet.has(item.mailKey))
@@ -407,7 +415,7 @@ export const useMailStore = create<MailStore>((set, get) => ({
         useGameStore.getState().setNotice(t('app.mail.deleteReadNoneNotice'))
       }
     } catch (cause) {
-      if (generation !== getSessionGeneration()) return
+      if (generation !== getSessionGeneration() || resetEpoch !== mailResetEpoch) return
       const message = extractErrorMessage(cause, 'app.mail.deleteFailed')
       set({ actionBusyKey: null, error: message })
       useGameStore.getState().setNotice(message)

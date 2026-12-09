@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.AspNetCore.Routing;
 using Protocol;
 using Server.Clean.AccountAbuse;
+using Server.Clean.Social;
 
 namespace Server.Clean.Ops;
 
@@ -149,7 +150,7 @@ public static class OpsPanel
             workingSetBytes = Environment.WorkingSet,
             gcTotalMemoryBytes = GC.GetTotalMemory(false),
             processorCount = Environment.ProcessorCount,
-            threadCount = Process.GetCurrentProcess().Threads.Count,
+            threadCount = GetCurrentProcessThreadCount(),
             protocolVersion = ProtocolConstants.CurrentVersion,
             schemaVersion = PostgresSchema.Version,
             gameDataVersion = gameData.ContentVersion,
@@ -523,7 +524,7 @@ public static class OpsPanel
                 tabGuardEnabled = riskPolicies.Current.Enabled && riskPolicies.Current.Modules.FirstOrDefault(item => item.Id == "tabGuard")?.Enabled == true,
                 singleSessionKickEnabled = riskPolicies.Current.Enabled && riskPolicies.Current.Modules.FirstOrDefault(item => item.Id == "singleSession")?.Enabled == true,
                 deviceQuotaEnabled = riskPolicies.Current.Enabled && riskPolicies.Current.Modules.FirstOrDefault(item => item.Id == "onlineDeviceQuota")?.Enabled == true,
-                deviceQuotaMaxAccounts = riskPolicies.Current.MaxAccountsPerPerson
+                deviceQuotaMaxAccounts = riskPolicies.Current.MaxActiveAccountsPerDevice
             }
         }));
 
@@ -583,16 +584,47 @@ public static class OpsPanel
             }
         });
 
-        group.MapPost("/api/actions/unload", async (HttpContext context, OpsUnloadRequest request, OpsOptions opts, IPlayerRuntime players, ILoggerFactory loggerFactory) =>
+        group.MapPost("/api/actions/unload", async (
+            HttpContext context,
+            OpsUnloadRequest request,
+            OpsOptions opts,
+            IPlayerRuntime players,
+            SessionRegistry sessions,
+            DisconnectGraceRegistry grace,
+            OnlinePresenceRegistry presence,
+            ILoggerFactory loggerFactory) =>
         {
             if (RejectWriteRequest(context, opts) is { } rejected) return rejected;
             if (request.PlayerId == Guid.Empty)
                 return Results.BadRequest(new { code = "INVALID_PLAYER", message = "必须提供 playerId。" });
+            if (sessions.TryGet(request.PlayerId, out _) || sessions.SnapshotSessions(request.PlayerId).Count > 0)
+                return Results.Json(new { code = "SESSION_ONLINE", message = "目标角色当前存在活跃在线连接，请先踢下线后再卸载。" }, statusCode: StatusCodes.Status409Conflict);
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
             cts.CancelAfter(TimeSpan.FromSeconds(30));
-            await players.RemoveAsync(request.PlayerId, request.Flush, null, cts.Token);
-            Audit(loggerFactory, context, "unload", request.PlayerId);
-            return Results.Ok(new { action = "unload", playerId = request.PlayerId, flushed = request.Flush });
+            try
+            {
+                var disconnectedAt = await grace.CancelAsync(request.PlayerId, cts.Token);
+                if (disconnectedAt is not null)
+                {
+                    var expiry = players.TryGetLoaded(request.PlayerId)?.State.Settings.MonthlyCardExpiresAtUnixSeconds;
+                    await presence.UnregisterAsync(request.PlayerId, disconnectedAt, cts.Token, monthlyCardExpiry: expiry);
+                }
+                await players.RemoveAsync(request.PlayerId, request.Flush, disconnectedAt, cts.Token);
+                Audit(loggerFactory, context, "unload", request.PlayerId);
+                return Results.Ok(new { action = "unload", playerId = request.PlayerId, flushed = request.Flush });
+            }
+            catch (OperationCanceledException)
+            {
+                return Results.Json(new { code = "OPERATION_TIMEOUT", message = "卸载角色超时或已取消。" }, statusCode: StatusCodes.Status504GatewayTimeout);
+            }
+            catch (PlayerOwnershipLostException exception)
+            {
+                return Results.Json(new { code = "PLAYER_LEASE_BUSY", message = exception.Message }, statusCode: StatusCodes.Status409Conflict);
+            }
+            catch (InvalidOperationException exception)
+            {
+                return Results.Json(new { code = "UNLOAD_FAILED", message = exception.Message }, statusCode: StatusCodes.Status409Conflict);
+            }
         });
 
         group.MapPost("/api/actions/grant-foundation", async (HttpContext context, OpsGrantFoundationRequest request, OpsOptions opts, IPlayerRuntime players, ILoggerFactory loggerFactory) =>
@@ -648,16 +680,42 @@ public static class OpsPanel
                 using var allCts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
                 allCts.CancelAfter(TimeSpan.FromSeconds(120));
                 var loaded = await players.GetLoadedSnapshotsAsync(allCts.Token);
+                var count = 0;
+                var failed = 0;
+                var logger = loggerFactory.CreateLogger("Server.Clean.OpsPanel");
                 foreach (var snapshot in loaded)
                 {
-                    await players.MutateOwnedAsync(snapshot.PlayerId, agg =>
+                    allCts.Token.ThrowIfCancellationRequested();
+                    if (players.TryGetLoaded(snapshot.PlayerId) is null) continue;
+                    try
                     {
-                        agg.Progression.Foundation = Math.Max(agg.Progression.Foundation, amount);
-                        agg.Touch(PlayerSectionKind.Progression);
-                    }, allCts.Token);
+                        await players.MutateOwnedAsync(snapshot.PlayerId, agg =>
+                        {
+                            agg.Progression.Foundation = Math.Max(agg.Progression.Foundation, amount);
+                            agg.Touch(PlayerSectionKind.Progression);
+                        }, allCts.Token);
+                        await players.FlushAsync(snapshot.PlayerId, force: true, allCts.Token);
+                        count++;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        failed++;
+                        logger.LogWarning(ex, "全服发放底蕴单角色处理失败 playerId={PlayerId}", snapshot.PlayerId);
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            await players.UnloadTransientOfflineIfNeededAsync(snapshot.PlayerId, wasLoaded: false, CancellationToken.None);
+                        }
+                        catch
+                        {
+                            // 卸载瞬态离线实体异常不覆盖主操作响应
+                        }
+                    }
                 }
                 Audit(loggerFactory, context, "grant-foundation-all", null);
-                return Results.Ok(new { action = "grant-foundation", scope = "all", count = loaded.Count, amount });
+                return Results.Ok(new { action = "grant-foundation", scope = "all", count, failed, amount });
             }
             catch (OperationCanceledException)
             {
@@ -787,5 +845,16 @@ public static class OpsPanel
         if (sorted.Length == 0) return 0;
         var index = (int)Math.Clamp(Math.Ceiling(ratio * sorted.Length) - 1, 0, sorted.Length - 1);
         return sorted[index];
+    }
+
+    /// <summary>读取当前进程线程数并立即释放进程及线程内核句柄，避免运维轮询泄漏句柄。</summary>
+    private static int GetCurrentProcessThreadCount()
+    {
+        using var currentProcess = Process.GetCurrentProcess();
+        var threads = currentProcess.Threads;
+        var count = threads.Count;
+        foreach (ProcessThread thread in threads)
+            thread.Dispose();
+        return count;
     }
 }

@@ -930,7 +930,7 @@ public sealed class GameDataCatalog
         {
             var resources = targetAssembly.GetManifestResourceNames()
                 .Where(name => name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(name => name, StringComparer.Ordinal)
+                .OrderBy(name => name.Replace('\\', '/'), StringComparer.Ordinal)
                 .Select(name =>
                 {
                     using var stream = targetAssembly.GetManifestResourceStream(name)

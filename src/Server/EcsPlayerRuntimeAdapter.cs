@@ -906,6 +906,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     || slotItem.Consumable!.IsContinuous)))
                             return new PlayerCommandResult(false, "INVALID_CONSUMABLE", "药品栏只能装配药品类即时消耗品。", before);
                         var autoActionType = barId!;
+                        await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false);
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                             aggregate.ConfigureAutoUse(autoActionType, slotIndex, itemId, quantity, enabled, group,
                                 slotItem?.Consumable?.StackableSlotCount ?? 0,
@@ -920,6 +921,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     }
                     case "loadout.preset.apply":
                     {
+                        if (await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false))
+                            wallet = LiveEcsWalletOf(playerId);
                         IReadOnlyList<string> skipped = [];
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                         {
@@ -936,6 +939,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     }
                     case "loadout.replace":
                     {
+                        if (await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false))
+                            wallet = LiveEcsWalletOf(playerId);
                         touched = ecs.MutatePlayer(playerId, aggregate => LoadoutCommand.Apply(payload, aggregate, wallet, gameData));
                         break;
                     }
@@ -1008,6 +1013,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     traitIds.Add(elem.GetString()!.Trim());
                             }
                         }
+                        await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false);
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                         {
                             aggregate.Progression.SetTraits(traitIds);
@@ -2789,22 +2795,25 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         {
             var before = await LoadOwnedAsync(playerId, notifications, cancellationToken).ConfigureAwait(false);
             await RenewOwnershipLeaseIfDueAsync(playerId, cancellationToken, force: true).ConfigureAwait(false);
-            await ReconcileParticipationOwnedAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
-            before = ToSnapshot(ecs.ExportSnapshot(playerId));
+            var preReconcileVersion = before.StateVersion;
             var dirtyMarksBefore = ecs.GetDirtyMarks(playerId);
+            var revisionBefore = _attributeRevisions.GetValueOrDefault(playerId, ecs.AttributeRevision(playerId));
+            await ReconcileParticipationOwnedAsync(playerId, _simulationClock.UtcNow, notifications, cancellationToken).ConfigureAwait(false);
             var touched = ecs.MutatePlayer(playerId, mutate);
             TrackDirty(playerId);
             var after = ToSnapshot(ecs.ExportSnapshot(playerId));
             var revisionNow = ecs.AttributeRevision(playerId);
-            var revisionBefore = _attributeRevisions.GetValueOrDefault(playerId, revisionNow);
+            var marksTouched = TouchedSectionsSince(dirtyMarksBefore, ecs.GetDirtyMarks(playerId));
+            var effectiveTouched = new HashSet<PlayerSectionKind>(touched);
+            effectiveTouched.UnionWith(marksTouched);
             after = after with
             {
-                TouchedSections = touched,
+                TouchedSections = effectiveTouched,
                 WireAttributesChanged = revisionNow != revisionBefore
             };
             _attributeRevisions[playerId] = revisionNow;
             _loaded[playerId] = after;
-            if (after.StateVersion != before.StateVersion)
+            if (after.StateVersion != preReconcileVersion)
                 notifications.Add(new RuntimeNotification(playerId, null, after));
             return after;
         }
@@ -4041,10 +4050,30 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         if (_disposed) return;
         if (marketRuntime is not null) marketRuntime.WalletCredited -= NotifyMarketWalletCredited;
         if (participationRuntime is not null) participationRuntime.WalletChanged -= NotifyMarketWalletCredited;
-        foreach (var playerId in _loaded.Keys.ToArray())
+        var loadedPlayerIds = _loaded.Keys.ToArray();
+        await Parallel.ForEachAsync(loadedPlayerIds, new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (playerId, _) =>
         {
             try { await RemoveAsync(playerId, true, null, CancellationToken.None).ConfigureAwait(false); }
             catch (Exception exception) { _logger.LogError(exception, "ECS 玩家运行时关闭时释放失败 player={PlayerId}", playerId); }
+        }).ConfigureAwait(false);
+        var flushBatchSize = serverOptions?.SectionFlushBatchSize ?? 128;
+        var flushLease = serverOptions?.SectionFlushLease ?? TimeSpan.FromSeconds(15);
+        try
+        {
+            using var drainCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!drainCts.IsCancellationRequested)
+            {
+                var batch = await sections.FlushPendingAsync(flushBatchSize, flushLease, drainCts.Token).ConfigureAwait(false);
+                if (batch.Claimed == 0 || batch.Applied == 0) break;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 停机排空达到 5s 预算上限，剩余 durable 收件箱行留待下次启动续刷。
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "ECS 玩家运行时关闭时排空待落盘分段队列未完全结束。");
         }
         _disposed = true;
         _shutdownCts.Cancel();
@@ -4323,6 +4352,35 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private static bool IsActionParticipationActive(PlayerAggregateState state) =>
         state.Actions.Count > 0 && state.Actions[0].Participation is { } binding
             && binding.EndsAtUnixSeconds > state.LastSimulatedAt.ToUnixTimeMilliseconds() / 1000d;
+
+    /// <summary>
+    /// 配装/特质/自动消耗品变更前，若单人未暂停队列的队首处于 <c>Running</c> 且模拟时钟已前移，
+    /// 先按旧配置结算已流逝窗口，避免回溯篡改过去时段的采集/技艺/战斗推进速率或漏算到期药剂。
+    /// </summary>
+    private async ValueTask<bool> SettleElapsedRunningQueueBeforeConfigChangeAsync(
+        Guid playerId,
+        PlayerAggregateState beforeState,
+        CancellationToken cancellationToken)
+    {
+        if (IsActionParticipationActive(beforeState)
+            || beforeState.Settings.QueuePaused
+            || beforeState.Actions is not [{ Status: ActionQueueStatus.Pending or ActionQueueStatus.Running }, ..]
+            || _simulationClock.UtcNow <= beforeState.LastSimulatedAt)
+        {
+            return false;
+        }
+        await ecs.RunPlayerOnceAsync(playerId, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>从 ECS 实时库存重建领域钱包视图（供前置模拟推进后的同命令内装备持有量校验使用）。</summary>
+    private AssetWallet LiveEcsWalletOf(Guid playerId)
+    {
+        var wallet = new AssetWallet(new PlayerId(playerId));
+        wallet.Restore(ecs.GetAssetBalances(playerId).Select(pair =>
+            new AssetBalance(new PlayerId(playerId), pair.Key, pair.Value, 0)));
+        return wallet;
+    }
 
     /// <summary>按分段脏流水号差集得出本次操作触及分段；空集表示零触及（与"不可判定"的 null 区分）。</summary>
     private static HashSet<PlayerSectionKind> TouchedSectionsSince(

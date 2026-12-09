@@ -47,7 +47,7 @@ catch (DataValidationException exception)
 static ValidationResult Validate(string directory, bool strict)
 {
     var files = Directory.EnumerateFiles(directory, "*.json", SearchOption.AllDirectories)
-        .OrderBy(path => Path.GetRelativePath(directory, path), StringComparer.Ordinal)
+        .OrderBy(path => Path.GetRelativePath(directory, path).Replace('\\', '/'), StringComparer.Ordinal)
         .ToArray();
     if (files.Length == 0) throw new DataValidationException("目录中没有 JSON 配置文件。");
 

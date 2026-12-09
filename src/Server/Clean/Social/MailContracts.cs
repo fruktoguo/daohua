@@ -128,7 +128,7 @@ public static class MonthlyCardMailTemplate
         var expiryLine = expiresAt > now
             ? $"当前太初月令有效期至：{expiresAt.ToOffset(TimeSpan.FromHours(8)):yyyy-MM-dd HH:mm}（UTC+8）。"
             : "当前太初月令已到期，本次为有效期内尚未领取的结余供奉，续期后将继续每日发放。";
-        return $"{periodLine}\n{{{{item:{MonthlyCardRules.DailyRewardItemId}}}}} ×{pending.TotalMerit}\n\n{expiryLine}";
+        return $"{periodLine}\n{{{{item:{MonthlyCardRules.DailyRewardItemId}|功德|{pending.TotalMerit}}}}}\n\n{expiryLine}";
     }
 
     /// <summary>构造月卡合并待领功德的邮件附件列表。</summary>

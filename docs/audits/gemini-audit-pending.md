@@ -820,3 +820,20 @@
 - **唯一推荐方案**：
   - 双端 `DouDiZhuRules.cs` 与 `doudizhuRules.ts` 同步对齐主流欢乐斗地主口径：允许普通对子拆作两张单牌翅膀（移除 `remainder` 单点 `<= 1` 限制），但禁止双王同时作为两张单牌翅膀、禁止翅膀与机身组成相连三顺歧义或同点凑成四张炸弹（即机身任一点数总张数不得为 4，阻断 `3333+4444` 误当飞机打出），并补充双端对称牌型单测。
 - **用户裁定批注**：`[待决定]`
+---
+
+### 44. `[GA-PEND-044]` 生产/本地角色清档脚本付费形象与解锁功德孤儿表蒸发、30 天外商店功德漏退及旁路表漏清
+- **发现轮次**：2026-12-10 第 31 轮
+- **代码定位**：`scripts/reset-player-game-data.sh:9-10, 144-145, 231-238, 316-324, 350-361, 364-491, 501`、`scripts/reset-outdated-players.sh:191-254`；对照 `src/Server/EcsPlayerRuntimeAdapter.cs:347-396, 2524-2534`、`src/Server/Clean/PostgresRetentionWorker.cs:200-216`、`src/Server/Clean/PostgresSchema.cs`、`deploy/compose.prod.yaml:71, 149, 189`
+- **根因与影响**：(1) `reset-player-game-data.sh` 私建不在 `PostgresSchema.Sql` 中的 `identity.player_preserved_avatars` 写入已解锁形象后删空 `player_state_heads`/`player_state_sections`，但 C# 服务端创建新角色时零读取该表，且补偿功德仅统计 `transaction_type = 'shop.buy'`，漏退 `player.unlock_avatar`（5000 功德）且未重置 `game.player_monthly_cards` 免费皮肤标记；(2) `PostgresRetentionWorker` 滚动清理超过 30 天的 `shop.buy` 热表流水导致早期消费漏退；(3) 两脚本漏清 `economy.transient_idempotency`、`game.player_daily_checkins`、`game.duel_logs`、`social.loadout_inspect_grants`（`reset-outdated-players.sh` 另漏清邮件/兑换码/月卡/表情包表），且末尾重启服务名提示与 `compose.prod.yaml`（`app`/`compute-node`/`persistence-worker`）不一致。
+- **可选裁定方向**：A. 新角色初始化时读取并消费 `identity.player_preserved_avatars` 恢复形象，或统一改为按永久台账全额退还形象解锁+商店功德并重置月卡皮肤标记，同时补齐旁路表清理与生产服务名；B. 若内测阶段不再使用该清档脚本，归档停用并在脚本入口加显著阻断提示。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 45. `[GA-PEND-045]` 提交 `4201f417` 上线半步金丹（`Lv.42`）内测封顶与筑基丹配方临时 `Lv.99` 门槛后《总纲》及 `index.html` 未注记内测口径
+- **发现轮次**：2026-12-10 第 31 轮
+- **代码定位**：`docs/design/总纲/03-修仙境界与四乘区数值底座.md:38-88`、`docs/design/总纲/06-持续消耗品机制与生活制造体系.md:323`、`docs/design/总纲/07-战斗数值与内视规约.md:340`、`docs/design/总纲/19-名词术语对照表.md:87`、`docs/design/总纲/index.html:2316, 2623, 5187`；对照 `config/game-data/actions/alchemy.json:137`、`src/Domain/Player/GenjiRules.cs:67-68`、`src/Domain/Player/PlayerAggregate.cs:863, 1534-1537`
+- **根因与影响**：主干代码已将突破上限暂封顶于 `Lv.42`（半步金丹）并将 `alchemy.refine-zhuji-pill` / `ZhujiPillRecipeRealmLevel` 临时上调至 `Lv.99`，而《总纲》第 03/06/07/19 篇与阅读器快照仍仅记载正式版 `Lv.31`（筑基一层）解锁口径。
+- **可选裁定方向**：A. 保留《总纲》正式版 `Lv.31` 终态设计基准不动，在对应条目旁补充「内测阶段暂封顶 `Lv.42`、筑基丹配方临时锁定 `Lv.99`」注记并执行 `node scripts/sync-master-viewer.mjs`；B. 确认《总纲》仅记录正式版终态设定，无需注记内测临时闸门。
+- **用户裁定批注**：`[待决定]`

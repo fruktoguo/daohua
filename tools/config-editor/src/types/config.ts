@@ -86,6 +86,7 @@ export interface ItemConfig {
   description: string;
   kind: string; // ItemKind
   category?: string; // ItemCategory
+  level?: number; // DataTool 强制非货币物品 >= 1
   tier?: number;
   sellPrice?: number;
   isTradable?: boolean;
@@ -149,16 +150,26 @@ export interface AbilityConfig {
 // 其中 flatStats 的 *Points 键为百分比点数（战斗设计 §7.5 词汇表，DataTool 强制校验）；
 // StaticGameCatalogMapper 投影 baseStatRatios/flatStats/enhancementBonus。
 // stats/style/category/element/attackIntervalMilliseconds/intensity/budget/weights 均无消费方。
+/** 技艺工具加成块（DataTool 校验 technique / speedRatio / enhancementSuccessBonus）。 */
+export interface EquipmentTechniqueBonusConfig {
+  technique: string;
+  speedRatio: number;
+  enhancementSuccessBonus?: number;
+}
+
 /** 装备定义（equipment.json 条目）。slot 为 LoadoutCommand 强制读取的装配槽位；flatStats 中 *Points 键受 DataTool 百分比点数词汇表校验，未知键直接校验失败。 */
 export interface EquipmentConfig {
   id: string;
   name: string;
   slot: string; // EquipmentSlot（LoadoutCommand 强制读取）
+  level?: number; // DataTool 强制正整数 >= 1
   tier?: number;
   quality?: number;
   baseStatRatios?: Record<string, number>; // 百分比加成，强化每级 ×1.05
   flatStats?: Record<string, number>; // 固定值与百分比点数键（*Points），强化每级 ×1.05
   enhancementBonus?: Record<string, number>; // 每级强化额外加成（映射层透传展示）
+  enhanceProtectionItems?: string[]; // 强化保级消耗材料/装备 ID 列表
+  techniqueBonus?: EquipmentTechniqueBonusConfig; // 技艺工具速度/强化率加成
   description?: string;
 }
 
@@ -287,28 +298,35 @@ export interface WorldMapDefinition {
 }
 
 // 9. Expected Attributes (expected-attributes.json)
-/** 期望数值矩阵（expected-attributes.json 根对象）：各等阶四大乘区（基础白字/灵根/装备/丹药 Buff）解算基准与双流派仿真锚点。tiers 内 rules/各 baseline 为自由结构，仅作数值设计对照展示。 */
+/** 裸属性锚点单行（baseAttributeAnchors[] 条目）。 */
+export interface BaseAttributeAnchorEntry {
+  level: number;
+  [statKey: string]: number;
+}
+
+/** 逐级完全体期望面板单行（levelExpected[] 条目）。 */
+export interface LevelExpectedEntry {
+  level: number;
+  finalExpected: Record<string, number>;
+  [extraKey: string]: any;
+}
+
+/** 境界突破修为与等阶寿元表（realmProgression 段）。 */
+export interface RealmProgressionConfig {
+  description?: string;
+  expToNext: number[];
+  lifespanYearsByTier?: number[];
+  [extraKey: string]: any;
+}
+
+/** 期望数值矩阵（expected-attributes.json 根对象）：与现行三段式结构（baseAttributeAnchors / levelExpected / realmProgression）一致，保留其余扩展键无损写回。 */
 export interface ExpectedAttributesConfig {
   version: string;
   description: string;
-  fourMultiplierFormula: string;
-  rules: Record<string, any>;
-  tiers: Array<{
-    tier: number;
-    level: number;
-    realmName: string;
-    baseFlat: Record<string, number>;
-    rootMultiplier: { rootPercentage: number; multiplier: number };
-    equipBaseline: Record<string, any>;
-    buffBaseline: Record<string, any>;
-    compoundMultiplier: number;
-    finalExpected: Record<string, number>;
-    combatSimulationBaseline?: Record<string, any>;
-    combatSimulationDualStyle?: Record<string, any>;
-    advancedMechanicsQuadratic?: Record<string, any>;
-    combatEfficiencyRatio?: Record<string, any>;
-    expectedSpecialAttributes?: Record<string, any>;
-  }>;
+  baseAttributeAnchors: BaseAttributeAnchorEntry[];
+  levelExpected: LevelExpectedEntry[];
+  realmProgression: RealmProgressionConfig;
+  [extraKey: string]: any;
 }
 
 // 全局所有配置文件类型映射

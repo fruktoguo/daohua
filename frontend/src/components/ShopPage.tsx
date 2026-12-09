@@ -179,7 +179,7 @@ const ShopBuyModal = memo(function ShopBuyModal({
   const disabled = pending || soldOut || insufficient || maxAffordable < 1
 
   return (
-    <Modal labelledBy={titleId} onClose={onClose} open={open} size="small">
+    <Modal dismissible={!pending} labelledBy={titleId} onClose={onClose} open={open} size="small">
       <div className="shop-buy-modal">
         <header className="shop-modal-header">
           <h2 id={titleId} className="shop-modal-title">{t('shop.confirmModalTitle')}</h2>
@@ -256,7 +256,7 @@ const ShopBuyModal = memo(function ShopBuyModal({
         </div>
 
         <div className="shop-modal-actions">
-          <button onClick={onClose} type="button">
+          <button disabled={pending} onClick={onClose} type="button">
             {t('common.cancel')}
           </button>
           <button
@@ -291,6 +291,13 @@ export function ShopPage(): React.JSX.Element {
   const pendingRef = useRef<string | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
   const fallbackTimerRef = useRef<number | null>(null)
+
+  const clearFallbackTimer = useCallback(() => {
+    if (fallbackTimerRef.current !== null) {
+      window.clearTimeout(fallbackTimerRef.current)
+      fallbackTimerRef.current = null
+    }
+  }, [])
 
   const boundMerit = useGameStore(state =>
     state.inventory.find(item => item.itemId === BOUND_MERIT_ITEM_ID && !item.variant)?.amount ?? 0,
@@ -336,34 +343,63 @@ export function ShopPage(): React.JSX.Element {
     void load()
     return () => {
       controllerRef.current?.abort()
-      if (fallbackTimerRef.current !== null) window.clearTimeout(fallbackTimerRef.current)
+      clearFallbackTimer()
     }
-  }, [load])
+  }, [clearFallbackTimer, load])
 
   // 购买已发出后，功德余额变动落地即视为服务端已提交，立即重拉限购进度并关闭弹窗；
   // 失败（余额不足等）不会改变余额，由兜底定时器清理等待态并再对账一次。
   useEffect(() => {
-    if (pendingRef.current === null) return
+    const settledOfferId = pendingRef.current
+    if (settledOfferId === null) return
+    clearFallbackTimer()
     pendingRef.current = null
     setPendingOfferId(null)
-    setActiveOffer(null)
+    setActiveOffer(prev => (prev?.offerId === settledOfferId ? null : prev))
     void load()
-  }, [totalMerit, load])
+  }, [clearFallbackTimer, totalMerit, load])
 
   const handleBuy = useCallback((offer: ShopOffer, quantity: number) => {
     if (pendingRef.current !== null) return
-    if (!gameClient.sendCommand('shop.buy', { offerId: offer.offerId, quantity })) return
-    pendingRef.current = offer.offerId
-    setPendingOfferId(offer.offerId)
-    if (fallbackTimerRef.current !== null) window.clearTimeout(fallbackTimerRef.current)
+    const targetOfferId = offer.offerId
+    let settledSync = false
+    const sent = gameClient.sendCommand(
+      'shop.buy',
+      { offerId: targetOfferId, quantity },
+      0,
+      (ok) => {
+        settledSync = true
+        clearFallbackTimer()
+        if (pendingRef.current === targetOfferId) {
+          pendingRef.current = null
+          setPendingOfferId(null)
+        }
+        if (ok) {
+          setActiveOffer(prev => (prev?.offerId === targetOfferId ? null : prev))
+          void load()
+        }
+      },
+    )
+    if (!sent) {
+      clearFallbackTimer()
+      if (pendingRef.current === targetOfferId) {
+        pendingRef.current = null
+        setPendingOfferId(null)
+      }
+      return
+    }
+    if (settledSync) return
+    pendingRef.current = targetOfferId
+    setPendingOfferId(targetOfferId)
+    clearFallbackTimer()
     fallbackTimerRef.current = window.setTimeout(() => {
       fallbackTimerRef.current = null
-      if (pendingRef.current === null) return
+      if (pendingRef.current !== targetOfferId) return
       pendingRef.current = null
       setPendingOfferId(null)
       void load()
     }, PURCHASE_FALLBACK_REFRESH_MS)
-  }, [load])
+  }, [clearFallbackTimer, load])
 
   const offers = state?.offers ?? []
 
@@ -433,7 +469,7 @@ export function ShopPage(): React.JSX.Element {
         onConfirm={handleBuy}
         open={currentSelectedOffer !== null}
         ownedAmount={currentSelectedOffer ? selectedOfferOwnedAmount : 0}
-        pending={pendingOfferId !== null}
+        pending={currentSelectedOffer !== null && pendingOfferId === currentSelectedOffer.offerId}
         totalMerit={totalMerit}
       />
     </section>

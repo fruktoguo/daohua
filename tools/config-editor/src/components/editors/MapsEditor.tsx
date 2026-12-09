@@ -46,7 +46,7 @@ export function MapsEditor() {
 
   const handleAddNode = () => {
     if (!currentMap) return;
-    const newId = `node_${Date.now().toString(36)}`;
+    const newId = `node.new-${Date.now().toString(36)}`;
     const newNode: WorldMapNodeDefinition = {
       id: newId,
       name: '新区域节点',

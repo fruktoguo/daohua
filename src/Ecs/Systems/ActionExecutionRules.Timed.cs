@@ -31,6 +31,19 @@ internal static partial class ActionExecutionRules
             key => (assets?.Get(key) ?? 0d) + (deltas?.GetValueOrDefault(key) ?? 0d));
     }
 
+    /// <summary>直接基于只读资产余额字典解析行动配装预设候选（零临时钱包分配，供在线唤醒探针使用）。</summary>
+    internal static PlayerLoadoutPresetApplication? ResolveLoadoutHandoffFromBalances(
+        IPlayerResourceContext player,
+        IPlayerActionState action,
+        GameDataCatalog? gameData,
+        IReadOnlyDictionary<AssetKey, double> assetBalances)
+    {
+        if (action.Intent.LoadoutPreset is not { } preset || player.Settings.AppliedPresetActionId == action.Id || gameData is null)
+            return null;
+        return PlayerLoadoutPresets.Resolve(player, preset, gameData,
+            key => assetBalances.GetValueOrDefault(key));
+    }
+
     /// <summary>提交配装预设交接、立即刷新属性上限，并在部分条目缺失时发出部分应用提示事件。</summary>
     internal static void CommitLoadoutHandoff(IPlayerResourceContext player, IPlayerActionState action,
         PlayerLoadoutPresetApplication? candidate, GameDataCatalog? gameData, DateTimeOffset at, ref SimulationEventTail? events)
@@ -896,6 +909,28 @@ internal static partial class ActionExecutionRules
         out string reason,
         PlayerLoadoutState? candidateLoadout = null)
     {
+        return CheckSecretArtInputsFromBalances(
+            player,
+            action,
+            definition,
+            gameData,
+            EnhancementRulesEffectiveBalances(assets, deltas),
+            out target,
+            out reason,
+            candidateLoadout);
+    }
+
+    /// <summary>直接基于只读资产余额字典校验秘法行动目标与库存余量（零临时钱包/字典克隆分配）。</summary>
+    internal static bool CheckSecretArtInputsFromBalances(
+        IPlayerResourceContext player,
+        IPlayerActionState action,
+        ActionDefinition definition,
+        GameDataCatalog? gameData,
+        IReadOnlyDictionary<AssetKey, double> holdings,
+        out (AssetKey Asset, int InitialLevel, ItemId TomeId) target,
+        out string reason,
+        PlayerLoadoutState? candidateLoadout = null)
+    {
         target = default;
         if (!TryResolveSecretArtTarget(action, definition, gameData,
                 out var targetItemId, out var initialLevel, out var targetKey, out reason))
@@ -909,7 +944,6 @@ internal static partial class ActionExecutionRules
         }
         target = (targetKey, initialLevel, tomeId);
 
-        var holdings = EnhancementRulesEffectiveBalances(assets, deltas);
         if (definition.Id.Value == SecretArtRules.LiquefyActionId)
         {
             if (gameData is null) return true;
@@ -965,6 +999,33 @@ internal static partial class ActionExecutionRules
             return true;
         }
 
+        return true;
+    }
+
+    /// <summary>直接基于只读资产余额字典校验配方静态 inputs 是否满足（零临时钱包分配）。</summary>
+    internal static bool HasAvailableRecipeInputsFromBalances(
+        IPlayerResourceContext player,
+        ActionDefinition definition,
+        GameDataCatalog? gameData,
+        IReadOnlyDictionary<AssetKey, double> assetBalances,
+        out string blockedReason,
+        PlayerLoadoutState? loadoutOverride = null)
+    {
+        blockedReason = "材料不足，行动受阻。";
+        var effectiveLoadout = loadoutOverride ?? player.Loadout;
+        foreach (var input in definition.Inputs)
+        {
+            var effectiveHeld = gameData is null
+                ? double.PositiveInfinity
+                : assetBalances.GetValueOrDefault(new AssetKey(input.Key));
+            var occupied = EnhancementRules.CountOccupied(effectiveLoadout, player.Actions, input.Key.Value, 0);
+            if (effectiveHeld - occupied < input.Value)
+            {
+                if (effectiveHeld >= input.Value && occupied > 0)
+                    blockedReason = "所需装备已穿戴或正处于强化锁定中，行动受阻。";
+                return false;
+            }
+        }
         return true;
     }
 

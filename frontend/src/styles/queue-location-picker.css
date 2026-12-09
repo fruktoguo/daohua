@@ -324,6 +324,10 @@
   background: rgba(150, 114, 52, 0.05);
 }
 
+:root[data-theme="light"] .qlp-search-icon {
+  color: var(--gold);
+}
+
 :root[data-theme="light"] .qlp-column--regions {
   border-right-color: rgba(150, 114, 52, 0.16);
   background: rgba(150, 114, 52, 0.04);
@@ -346,7 +350,7 @@
 }
 
 :root[data-theme="light"] .qlp-region-count {
-  background: rgba(125, 82, 26, 0.11);
+  background: rgba(125, 82, 26, 0.1);
   color: var(--gold);
 }
 

@@ -8,6 +8,7 @@ import type {
   AllGameConfigFiles,
   ConfigFileName,
   ItemConfig,
+  EquipmentConfig,
   AbilityConfig,
   CombatantConfig,
   CombatEncounterConfig,
@@ -28,6 +29,8 @@ import { MONSTER_MODIFIER_KEYS } from '../types/enums';
 export interface GlobalLookups {
   items: Map<string, ItemConfig>;
   itemList: { id: string; name: string; kind?: string; tier?: number; category?: string }[];
+  equipment: Map<string, EquipmentConfig>;
+  equipmentList: { id: string; name: string; slot?: string; level?: number; tier?: number }[];
   abilities: Map<string, AbilityConfig>;
   abilityList: { id: string; name: string; style?: string; category?: string; element?: string }[];
   monsters: Map<string, CombatantConfig>;
@@ -129,6 +132,23 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
     }
 
     const abilities = new Map<string, AbilityConfig>();
+    const equipment = new Map<string, EquipmentConfig>();
+    const equipmentList: GlobalLookups['equipmentList'] = [];
+    if (configs?.['equipment.json']) {
+      for (const eq of configs['equipment.json']) {
+        if (eq.id) {
+          equipment.set(eq.id, eq);
+          equipmentList.push({
+            id: eq.id,
+            name: eq.name || eq.id,
+            slot: eq.slot,
+            level: eq.level,
+            tier: eq.tier
+          });
+        }
+      }
+    }
+
     const abilityList: GlobalLookups['abilityList'] = [];
     if (configs?.['abilities.json']) {
       for (const ab of configs['abilities.json']) {
@@ -215,6 +235,8 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
     return {
       items,
       itemList,
+      equipment,
+      equipmentList,
       abilities,
       abilityList,
       monsters,
@@ -262,13 +284,13 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
         }
         if (act.inputs) {
           for (const iid of Object.keys(act.inputs)) {
-            if (!lookups.items.has(iid)) {
+            if (!lookups.items.has(iid) && !lookups.equipment.has(iid)) {
               errors.push({
                 id: `act-${act.id}-input-${iid}`,
                 sourceFile: 'actions.json',
                 itemId: act.id,
                 field: 'inputs',
-                message: `行动 [${act.name}] 消耗的材料 [${iid}] 不存在于 items.json`,
+                message: `行动 [${act.name}] 消耗的材料/装备 [${iid}] 不存在于 items.json 或 equipment.json`,
                 severity: 'error'
               });
             }
@@ -276,13 +298,13 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
         }
         if (act.yields) {
           for (const y of act.yields) {
-            if (y.kind === 'item' && y.id && !lookups.items.has(y.id)) {
+            if (y.kind === 'item' && y.id && !lookups.items.has(y.id) && !lookups.equipment.has(y.id)) {
               errors.push({
                 id: `act-${act.id}-yield-${y.id}`,
                 sourceFile: 'actions.json',
                 itemId: act.id,
                 field: 'yields',
-                message: `行动 [${act.name}] 产出的物品 [${y.id}] 不存在于 items.json`,
+                message: `行动 [${act.name}] 产出的物品/装备 [${y.id}] 不存在于 items.json 或 equipment.json`,
                 severity: 'error'
               });
             }
@@ -337,13 +359,13 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
         }
         if (m.dropTable) {
           for (const drop of m.dropTable) {
-            if (drop.itemId && !lookups.items.has(drop.itemId)) {
+            if (drop.itemId && !lookups.items.has(drop.itemId) && !lookups.equipment.has(drop.itemId)) {
               errors.push({
                 id: `mon-${m.id}-drop-${drop.itemId}`,
                 sourceFile: 'monsters.json',
                 itemId: m.id,
                 field: 'dropTable',
-                message: `怪物 [${m.name}] 掉落表引用的道具 [${drop.itemId}] 不存在于 items.json`,
+                message: `怪物 [${m.name}] 掉落表引用的道具/装备 [${drop.itemId}] 不存在于 items.json 或 equipment.json`,
                 severity: 'error'
               });
             }
@@ -405,7 +427,6 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
     // 4. 检查 Maps
     if (configs['maps.json']) {
       for (const map of configs['maps.json']) {
-        const localNodeIds = new Set(map.nodes.map(n => n.id));
         for (const node of map.nodes) {
           if (node.availableActionIds) {
             for (const aid of node.availableActionIds) {
@@ -437,25 +458,44 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
           }
         }
         for (const edge of map.edges || []) {
-          if (!localNodeIds.has(edge.fromNodeId)) {
+          if (!lookups.nodes.has(edge.fromNodeId)) {
             errors.push({
               id: `map-${map.id}-edge-from-${edge.fromNodeId}`,
               sourceFile: 'maps.json',
               itemId: map.id,
               field: 'edges',
-              message: `地图 [${map.name}] 路径起点 [${edge.fromNodeId}] 不存在于本图节点列表中`,
+              message: `地图 [${map.name}] 路径起点 [${edge.fromNodeId}] 不存在于全局 maps.json 节点列表中`,
               severity: 'error'
             });
           }
-          if (!localNodeIds.has(edge.toNodeId)) {
+          if (!lookups.nodes.has(edge.toNodeId)) {
             errors.push({
               id: `map-${map.id}-edge-to-${edge.toNodeId}`,
               sourceFile: 'maps.json',
               itemId: map.id,
               field: 'edges',
-              message: `地图 [${map.name}] 路径终点 [${edge.toNodeId}] 不存在于本图节点列表中`,
+              message: `地图 [${map.name}] 路径终点 [${edge.toNodeId}] 不存在于全局 maps.json 节点列表中`,
               severity: 'error'
             });
+          }
+        }
+      }
+    }
+
+    if (configs['equipment.json']) {
+      for (const eq of configs['equipment.json']) {
+        if (eq.enhanceProtectionItems) {
+          for (const pid of eq.enhanceProtectionItems) {
+            if (pid && !lookups.items.has(pid) && !lookups.equipment.has(pid)) {
+              errors.push({
+                id: `eq-${eq.id}-prot-${pid}`,
+                sourceFile: 'equipment.json',
+                itemId: eq.id,
+                field: 'enhanceProtectionItems',
+                message: `装备 [${eq.name}] 强化保底道具 [${pid}] 不存在于 items.json 或 equipment.json`,
+                severity: 'error'
+              });
+            }
           }
         }
       }

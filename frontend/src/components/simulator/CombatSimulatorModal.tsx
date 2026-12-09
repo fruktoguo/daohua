@@ -116,6 +116,24 @@ function localizeEmbeddedEntityIds(text: string, t: TFunction): string {
 }
 
 const SIMULATOR_WORKER_EXACT_EN: Readonly<Record<string, string>> = {
+  '预演契约版本不匹配。': 'Simulator contract version mismatch.',
+  '环境快照配表指纹与当前配表不一致。': 'Environment snapshot game-data fingerprint does not match the current catalog.',
+  '推演成员数必须位于 1~5。': 'Simulator roster size must be between 1 and 5.',
+  '角色档案契约版本不匹配。': 'Member profile contract version mismatch.',
+  '角色档案配表指纹与当前配表不一致。': 'Member profile game-data fingerprint does not match the current catalog.',
+  '推演成员包含重复角色。': 'Simulator roster contains duplicate characters.',
+  '目标节点不存在。': 'Target node does not exist.',
+  '环境快照缺少目标节点条目，拒绝推演。': 'Target node entry is missing from the environment snapshot.',
+  '推演种子必须是 64 位整数十进制字符串。': 'Simulation seed must be a 64-bit signed integer decimal string.',
+  '推演请求缺少环境或成员参数。': 'Simulation request is missing environment or roster parameters.',
+  '目标副本所属节点不存在。': 'Target dungeon node does not exist.',
+  '目标节点不存在或没有讨伐遭遇池。': 'Target node does not exist or has no combat encounter pool.',
+  '目标节点没有可用讨伐行动。': 'Target node has no available combat action.',
+  '目标节点遭遇池引用了缺失的遭遇定义。': 'Target node encounter pool references a missing encounter definition.',
+  '追忆副本节点与请求节点不一致。': 'Dungeon node does not match the requested node.',
+  '追忆副本难度必须位于 0~10。': 'Dungeon difficulty must be between 0 and 10.',
+  '讨伐难度必须位于 0~5。': 'Combat difficulty must be between 0 and 5.',
+  '推演时长必须位于 1~86400 秒。': 'Simulation duration must be between 1 and 86,400 seconds.',
   '预演档案源玩家标识无效。': 'Invalid source player ID in simulator profile.',
   '预演档案复活策略无效。': 'Invalid respawn policy in simulator profile.',
   '预演档案复活目标无效。': 'Invalid respawn target in simulator profile.',
@@ -123,6 +141,13 @@ const SIMULATOR_WORKER_EXACT_EN: Readonly<Record<string, string>> = {
   '复活目标不在当前推演阵容中。': 'Selected respawn target is not in the current simulator roster.',
   '复活目标必须是阵容中的另一名成员。': 'Respawn target must be another member in the roster.',
   '触发条件对象无效。': 'Invalid trigger condition target.',
+  '施放条件只可观察自身或目标。': 'Casting trigger conditions can only observe self or target.',
+  '仅主动技能的目标施放条件可配置停普攻。': 'Hold-basic-attack can only be used on target casting conditions of active abilities.',
+  '施放条件必须选择有读条的主动技能。': 'Casting trigger condition requires selecting a casted active ability.',
+  '触发条件类型对所选对象不可用。': 'Trigger condition type is not available for the selected target.',
+  '触发条件比对方式与类型不匹配。': 'Trigger comparator does not match the condition type.',
+  '触发条件阈值无效。': 'Invalid trigger condition threshold.',
+  '触发条件必须是数组。': 'Trigger conditions must be an array.',
   '状态层数条件必须指定具体状态。': 'Buff-stack trigger condition requires selecting a buff.',
   '环境快照节点列表缺失。': 'Environment snapshot node list is missing.',
   '环境快照捕获时间无效。': 'Environment snapshot timestamp is invalid.',
@@ -139,6 +164,18 @@ export function formatSimulatorWorkerError(err: unknown, t: TFunction = getT()):
   if (!isExternalLocaleActive()) return raw
   const exact = SIMULATOR_WORKER_EXACT_EN[raw]
   if (exact) return exact
+  const dungeonMissing = raw.match(/^目标追忆副本不存在：(.+?)。?$/)
+  if (dungeonMissing) {
+    return `Target dungeon does not exist: ${localizeEmbeddedEntityIds(dungeonMissing[1], t)}.`
+  }
+  const dungeonRepeats = raw.match(/^追忆副本模拟次数必须位于\s*(\d+)~(\d+)。?$/)
+  if (dungeonRepeats) {
+    return `Dungeon simulation repeat count must be between ${dungeonRepeats[1]} and ${dungeonRepeats[2]}.`
+  }
+  const triggerLimit = raw.match(/^触发条件最多\s*(\d+)\s*条。?$/)
+  if (triggerLimit) {
+    return `At most ${triggerLimit[1]} trigger conditions are allowed.`
+  }
   const buffMatch = raw.match(/^触发条件引用了不存在的状态：(.+?)。?$/)
   if (buffMatch) {
     return `Trigger condition references an unknown buff: ${localizeEmbeddedEntityIds(buffMatch[1], t)}.`
@@ -721,7 +758,15 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     const gen = openGenRef.current
     const fail = (key: string) => setError(t(key))
     try {
-      const payload: unknown = JSON.parse(await file.text())
+      const rawText = await file.text()
+      if (!alive(gen)) return
+      let payload: unknown
+      try {
+        payload = JSON.parse(rawText)
+      } catch {
+        setError(isExternalLocaleActive() ? 'Invalid JSON configuration file.' : '配置文件 JSON 格式无效。')
+        return
+      }
       if (!isRecord(payload) || payload.formatVersion !== SIMULATOR_FORMAT_VERSION) return fail('combat.simulator.error.version')
       if (!Array.isArray(payload.members) || payload.members.length < 1 || payload.members.length > MAX_MEMBERS)
         return fail('combat.simulator.error.members')

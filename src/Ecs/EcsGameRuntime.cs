@@ -20,7 +20,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     private readonly IReadOnlyList<EcsWorldShard> _shards;
     private readonly ConcurrentDictionary<Guid, int> _playerShards = new();
     private readonly bool _ownsCloseSystemTryLease;
-    private bool _disposed;
+    private int _disposed;
 
     /// <summary>构造分片路由运行时：创建 shardCount 个独立 World/Fiber 分片并接管进程级 System 异常开关。</summary>
     /// <param name="gameData">配表目录；缺省使用内置 BuiltIn 目录。</param>
@@ -146,7 +146,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     /// <summary>按稳定哈希把玩家路由到分片，在分片 Fiber 内按完整领域快照创建实体；重复创建同 ID 玩家抛异常。</summary>
     public Guid CreatePlayer(PlayerAggregateState state, IReadOnlyCollection<AssetBalance>? balances = null)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentNullException.ThrowIfNull(state);
         var playerId = state.PlayerId.Value;
         var shardIndex = ShardIndex(playerId);
@@ -165,7 +165,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     /// <summary>地图节点是每个分片的长期只读投影，返回兼容入口分片的实体 ID。</summary>
     public long CreateMapNode(WorldNode node)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentNullException.ThrowIfNull(node);
         var first = 0L;
         foreach (var shard in _shards)
@@ -179,7 +179,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     /// <summary>创建怪物实体；提供父节点实体时落在持有该实体的分片（保持父子同分片），否则建在 0 号分片。</summary>
     public long CreateMonster(string monsterDefinitionId, long? parentNodeEntityId = null)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         // 父实体在哪个分片，怪物就建在哪个分片；找不到父实体时退回 0 号分片。
         var shard = parentNodeEntityId is { } parent
             ? _shards.FirstOrDefault(candidate => candidate.World.GetEntity(parent) is not null) ?? _shards[0]
@@ -202,7 +202,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     /// <summary>把全部分片按固定顺序推进到 target；分片间暂不并发，避免把调度变化混入结果一致性验证。</summary>
     public ValueTask RunOnceAsync(DateTimeOffset target, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         return RunAllShardsAsync(target, cancellationToken);
     }
 
@@ -219,7 +219,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
         CreateParticipationAsync(ActionParticipationSpec spec, IReadOnlyList<AssetBalance> wallet,
             CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         return ParticipationShard(spec).RunParticipationOwnedAsync(
             world => ActionParticipationSessionEngine.StartIn(world, spec, GameData, wallet), cancellationToken);
     }
@@ -229,7 +229,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
         AdvanceParticipationAsync(ActionParticipationSessionDocument document, IReadOnlyList<AssetBalance> wallet,
             DateTimeOffset target, bool ending, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         return ParticipationShard(document.Spec).RunParticipationOwnedAsync(
             world => ActionParticipationSessionEngine.RestoreAndAdvanceIn(world, document, GameData, wallet, target, ending),
             cancellationToken);
@@ -246,7 +246,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     public ValueTask<IReadOnlyList<ActionParticipationMemberSettlement>> AdvanceParticipationAsync(
         ActionParticipationSessionEngine engine, DateTimeOffset target, bool ending, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         return _shards[ShardIndex(engine.OwnerId)].RunParticipationOwnedAsync(
             world => engine.AdvanceIn(world, target, ending), cancellationToken);
     }
@@ -335,7 +335,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
 
     private EcsWorldShard GetShard(Guid playerId)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         if (!_playerShards.TryGetValue(playerId, out var shardIndex))
             throw new KeyNotFoundException($"ECS 玩家尚未加载：{playerId:D}");
         return _shards[shardIndex];
@@ -357,8 +357,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     /// <summary>释放全部分片并释放进程级 System 异常开关租约。</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         foreach (var shard in _shards) shard.Dispose();
         _playerShards.Clear();
         if (_ownsCloseSystemTryLease) EcsWorldShard.ExitCloseSystemTry();

@@ -7,11 +7,15 @@ import { useState, useMemo } from 'react';
 import { useConfigContext } from '../../context/ConfigContext';
 import type { EquipmentConfig } from '../../types/config';
 import {
+  EQUIPMENT_BASE_STAT_METADATA_LIST,
+  EQUIPMENT_FLAT_STAT_METADATA_LIST,
   EQUIPMENT_SLOTS,
+  TECHNIQUE_OPTIONS,
   TIER_OPTIONS
 } from '../../types/enums';
 import { EnumSelect } from '../common/EnumSelect';
 import { NumberInput } from '../common/NumberInput';
+import { MultiReferenceSelect } from '../common/ReferenceSelect';
 import { StatDictEditor } from '../common/StatDictEditor';
 
 /** equipment.json 编辑器：左侧按槽位/等阶过滤法宝，右侧编辑基础属性与三段式属性字典（百分比加成/固定点数/特殊机制点数 + 强化附加）。 */
@@ -50,12 +54,13 @@ export function EquipmentEditor() {
   };
 
   const handleAdd = () => {
-    const newId = `equip_${Date.now().toString(36)}`;
+    const newId = `equipment.new-${Date.now().toString(36)}`;
     const newEquip: EquipmentConfig = {
       id: newId,
       name: '新法宝神兵',
       description: '',
       slot: 'weapon',
+      level: 1,
       tier: 1,
       quality: 1,
       baseStatRatios: { physicalAttack: 0.2 }
@@ -66,7 +71,10 @@ export function EquipmentEditor() {
 
   const handleClone = () => {
     if (!currentEquipment) return;
-    const clonedId = `${currentEquipment.id}_copy_${Date.now().toString(36).slice(-4)}`;
+    const baseId = currentEquipment.id.startsWith('equipment.')
+      ? currentEquipment.id
+      : `equipment.${currentEquipment.id}`;
+    const clonedId = `${baseId}-copy-${Date.now().toString(36).slice(-4)}`;
     const cloned: EquipmentConfig = {
       ...JSON.parse(JSON.stringify(currentEquipment)),
       id: clonedId,
@@ -269,13 +277,111 @@ export function EquipmentEditor() {
               />
 
               <NumberInput
+                label="穿戴境界等级 (Level)"
+                description="DataTool 强制正整数 >= 1"
+                value={currentEquipment.level ?? 1}
+                onChange={v => handleUpdate({ level: Math.max(1, Math.round(v ?? 1)) })}
+                min={1}
+                step={1}
+              />
+
+              <NumberInput
                 label="品质等级 (Quality)"
                 description="配表品质标签（0=凡品起）"
                 value={currentEquipment.quality}
                 onChange={v => handleUpdate({ quality: v })}
                 min={0}
               />
+
+              <div className="md:col-span-3">
+                <MultiReferenceSelect
+                  kind="item"
+                  label="强化保级材料 (EnhanceProtectionItems)"
+                  description="强化失败免掉级可消耗的材料或同名胚体 ID（存在于 items 或 equipment）"
+                  values={currentEquipment.enhanceProtectionItems || []}
+                  onChange={ids => handleUpdate({ enhanceProtectionItems: ids.length > 0 ? ids : undefined })}
+                />
+              </div>
             </div>
+          </div>
+
+          {/* 技艺工具加成卡片 */}
+          <div className="p-5 bg-zinc-900/40 border border-zinc-800/80 rounded-2xl flex flex-col gap-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold text-zinc-300 uppercase tracking-wider">技艺工具加成 (TechniqueBonus)</h3>
+              {currentEquipment.techniqueBonus ? (
+                <button
+                  type="button"
+                  onClick={() => handleUpdate({ techniqueBonus: undefined })}
+                  className="px-2.5 py-1 text-xs bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-lg"
+                >
+                  移除技艺加成
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleUpdate({ techniqueBonus: { technique: 'gathering', speedRatio: 0.1 } })}
+                  className="px-2.5 py-1 text-xs bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-lg"
+                >
+                  + 启用技艺工具加成
+                </button>
+              )}
+            </div>
+            {currentEquipment.techniqueBonus && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <EnumSelect
+                  label="适用技艺 (Technique)"
+                  value={currentEquipment.techniqueBonus.technique}
+                  options={TECHNIQUE_OPTIONS}
+                  allowClear={false}
+                  onChange={tech => {
+                    const nextTech = tech || 'gathering';
+                    handleUpdate({
+                      techniqueBonus: {
+                        technique: nextTech,
+                        speedRatio: currentEquipment.techniqueBonus?.speedRatio ?? 0.1,
+                        ...(nextTech === 'enhancement' && currentEquipment.techniqueBonus?.enhancementSuccessBonus
+                          ? { enhancementSuccessBonus: currentEquipment.techniqueBonus.enhancementSuccessBonus }
+                          : {})
+                      }
+                    });
+                  }}
+                />
+                <NumberInput
+                  label="技艺速度倍率 (SpeedRatio)"
+                  description="非负有限数（如 0.15 = +15% 速度）"
+                  value={currentEquipment.techniqueBonus.speedRatio}
+                  min={0}
+                  step={0.01}
+                  onChange={v =>
+                    handleUpdate({
+                      techniqueBonus: {
+                        ...currentEquipment.techniqueBonus!,
+                        speedRatio: Math.max(0, v ?? 0)
+                      }
+                    })
+                  }
+                />
+                {currentEquipment.techniqueBonus.technique === 'enhancement' && (
+                  <NumberInput
+                    label="强化成功率加成 (EnhancementSuccessBonus)"
+                    description="仅强化工具可用，取值 (0, 1)"
+                    value={currentEquipment.techniqueBonus.enhancementSuccessBonus}
+                    min={0.001}
+                    max={0.999}
+                    step={0.01}
+                    onChange={v =>
+                      handleUpdate({
+                        techniqueBonus: {
+                          ...currentEquipment.techniqueBonus!,
+                          enhancementSuccessBonus: v && v > 0 && v < 1 ? v : undefined
+                        }
+                      })
+                    }
+                  />
+                )}
+              </div>
+            )}
           </div>
 
           {/* 三段区间属性字典 */}
@@ -285,6 +391,7 @@ export function EquipmentEditor() {
               description="按 14 维基准属性百分比加成"
               value={currentEquipment.baseStatRatios}
               onChange={dict => handleUpdate({ baseStatRatios: dict })}
+              allowedStats={EQUIPMENT_BASE_STAT_METADATA_LIST}
               unit="%"
               step={0.01}
             />
@@ -294,6 +401,7 @@ export function EquipmentEditor() {
               description="固定附加值；*Points 键为百分比点数（如 skillBonusPoints、threatBonusPoints），同受强化缩放"
               value={currentEquipment.flatStats}
               onChange={dict => handleUpdate({ flatStats: dict })}
+              allowedStats={EQUIPMENT_FLAT_STAT_METADATA_LIST}
               unit="点"
               step={1}
             />

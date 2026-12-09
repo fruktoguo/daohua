@@ -183,29 +183,43 @@
   --item-tile-size: 60px;
 }
 
-/* 物品格子右上角限购/售罄角标 */
+/* 物品格子右下角限购/售罄角标（避开顶角品阶/等级标，实底高对比） */
 .shop-slot-badge {
   position: absolute;
-  top: -4px;
+  top: auto;
+  bottom: -4px;
   right: -6px;
   padding: 1px 5px;
   border-radius: 4px;
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-medium);
   letter-spacing: 0.02em;
-  background: rgba(201, 180, 109, 0.25);
+  background: #241e12;
   color: var(--gold-bright);
   border: 1px solid var(--gold);
   line-height: 1.2;
   pointer-events: none;
   z-index: 2;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
 }
 
 .shop-slot-badge.is-sold-out {
-  background: rgba(217, 79, 79, 0.25);
+  background: #2b1414;
   color: var(--danger-bright, #ff6b6b);
   border-color: var(--danger, #d94f4f);
+}
+
+:root[data-theme="light"] .shop-slot-badge {
+  background: #f7f0df;
+  color: var(--gold);
+  border-color: var(--gold);
+  box-shadow: 0 1px 3px rgba(60, 42, 14, 0.18);
+}
+
+:root[data-theme="light"] .shop-slot-badge.is-sold-out {
+  background: #fbeaea;
+  color: var(--danger, #b83232);
+  border-color: var(--danger, #b83232);
 }
 
 /* 格子底部价格 */

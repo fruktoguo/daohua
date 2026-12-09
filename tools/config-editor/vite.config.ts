@@ -15,7 +15,7 @@ const execAsync = promisify(exec);
 
 const CONFIG_DIR = path.resolve(__dirname, '../../config/game-data');
 const BACKUP_DIR = path.resolve(__dirname, '../../config/game-data/.backup');
-const ALLOWED_ROOT_FILES = new Set(['manifest.json', 'expected-attributes.json']);
+const ALLOWED_ROOT_FILES = new Set(['manifest.json', 'expected-attributes.json', 'duel.json', 'market.json']);
 const ALLOWED_CONFIG_SUBDIRS = new Set([
   'actions',
   'items',
@@ -26,6 +26,7 @@ const ALLOWED_CONFIG_SUBDIRS = new Set([
   'maps',
   'buildings',
   'shop',
+  'dungeons',
 ]);
 
 class ApiValidationError extends Error {
@@ -127,6 +128,50 @@ async function getAllJsonFiles(dir: string, baseDir: string = dir): Promise<stri
   return files;
 }
 
+async function createSnapshotBackup(): Promise<{ count: number; timestamp: string }> {
+  await fs.mkdir(BACKUP_DIR, { recursive: true });
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const relativeFiles = await getAllJsonFiles(CONFIG_DIR);
+  let count = 0;
+  for (const rel of relativeFiles) {
+    const src = path.join(CONFIG_DIR, rel);
+    const dstDir = path.join(BACKUP_DIR, path.dirname(rel));
+    await fs.mkdir(dstDir, { recursive: true });
+    const dst = path.join(BACKUP_DIR, rel + '.' + timestamp + '.bak');
+    try { await fs.writeFile(dst, await fs.readFile(src, 'utf-8'), 'utf-8'); count++; } catch {}
+  }
+  return { count, timestamp };
+}
+
+function groupAndValidateCategoryItems(cat: string, items: any[]): Record<string, any[]> {
+  const groups: Record<string, any[]> = {};
+  items.forEach(item => {
+    const source = typeof item._sourceFile === 'string' && item._sourceFile.trim() ? item._sourceFile.trim() : (cat + '/default.json');
+    resolveSafeConfigWritePath(source, cat);
+    if (!groups[source]) groups[source] = [];
+    const cleanItem = { ...item };
+    delete cleanItem._sourceFile;
+    groups[source].push(cleanItem);
+  });
+  return groups;
+}
+
+async function writeCategoryGroups(cat: string, groups: Record<string, any[]>): Promise<void> {
+  const catDir = path.join(CONFIG_DIR, cat);
+  let existingFiles: string[] = [];
+  try { if ((await fs.stat(catDir)).isDirectory()) existingFiles = await getAllJsonFiles(catDir, CONFIG_DIR); } catch {}
+  for (const [sourceRel, groupItems] of Object.entries(groups)) {
+    const targetPath = resolveSafeConfigWritePath(sourceRel, cat);
+    await fs.mkdir(path.dirname(targetPath), { recursive: true });
+    await fs.writeFile(targetPath, JSON.stringify(groupItems, null, 2) + '\n', 'utf-8');
+  }
+  for (const existingRel of existingFiles) {
+    if (!(existingRel in groups)) {
+      await fs.writeFile(resolveSafeConfigWritePath(existingRel, cat), '[]\n', 'utf-8');
+    }
+  }
+}
+
 function configStoragePlugin(): Plugin {
   return {
     name: 'daohua-config-storage-plugin',
@@ -202,11 +247,16 @@ function configStoragePlugin(): Plugin {
               'equipment.json': [],
               'monsters.json': [],
               'encounters.json': [],
-              'maps.json': []
+              'maps.json': [],
+              'buildings.json': [],
+              'shop.json': [],
+              'dungeons.json': []
             };
 
             let manifestData: any = null;
             let expectedData: any = null;
+            let duelData: any = null;
+            let marketData: any = null;
 
             for (const rel of relativeFiles) {
               const fullPath = path.join(CONFIG_DIR, rel);
@@ -219,6 +269,10 @@ function configStoragePlugin(): Plugin {
                   manifestData = parsed;
                 } else if (rel === 'expected-attributes.json') {
                   expectedData = parsed;
+                } else if (rel === 'duel.json') {
+                  duelData = parsed;
+                } else if (rel === 'market.json') {
+                  marketData = parsed;
                 } else {
                   // 子目录分类: actions/, items/, abilities/, equipment/, monsters/, encounters/, maps/
                   const topFolder = rel.split('/')[0];
@@ -241,6 +295,8 @@ function configStoragePlugin(): Plugin {
             const aggregated: Record<string, any> = {
               'manifest.json': manifestData || { schemaVersion: 1, contentVersion: '2026.08.24.1' },
               'expected-attributes.json': expectedData || {},
+              ...(duelData !== null ? { 'duel.json': duelData } : {}),
+              ...(marketData !== null ? { 'market.json': marketData } : {}),
               ...categoryMap
             };
 
@@ -261,63 +317,23 @@ function configStoragePlugin(): Plugin {
               return sendError('缺少 files 字典数据');
             }
 
-            // 自动快照备份
-            await fs.mkdir(BACKUP_DIR, { recursive: true });
-            const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-
-            const relativeFiles = await getAllJsonFiles(CONFIG_DIR);
-            for (const rel of relativeFiles) {
-              const src = path.join(CONFIG_DIR, rel);
-              const dstDir = path.join(BACKUP_DIR, path.dirname(rel));
-              await fs.mkdir(dstDir, { recursive: true });
-              const dst = path.join(BACKUP_DIR, `${rel}.${timestamp}.bak`);
-              try {
-                const content = await fs.readFile(src, 'utf-8');
-                await fs.writeFile(dst, content, 'utf-8');
-              } catch {
-                // 忽略未就绪文件
+            const categoryGroups = new Map<string, Record<string, any[]>>();
+            for (const cat of ALLOWED_CONFIG_SUBDIRS) {
+              const items = filesMap[cat + '.json'];
+              if (Array.isArray(items)) categoryGroups.set(cat, groupAndValidateCategoryItems(cat, items));
+            }
+            for (const rootFile of ALLOWED_ROOT_FILES) {
+              if (filesMap[rootFile] !== undefined) resolveSafeConfigWritePath(rootFile);
+            }
+            await createSnapshotBackup();
+            for (const rootFile of ALLOWED_ROOT_FILES) {
+              if (filesMap[rootFile] !== undefined) {
+                await fs.writeFile(resolveSafeConfigWritePath(rootFile), JSON.stringify(filesMap[rootFile], null, 2) + '\n', 'utf-8');
               }
             }
-
-            // 1. 写回根目录单个大文件
-            if (filesMap['manifest.json']) {
-              const target = resolveSafeConfigWritePath('manifest.json');
-              await fs.writeFile(target, JSON.stringify(filesMap['manifest.json'], null, 2) + '\n', 'utf-8');
+            for (const [cat, groups] of categoryGroups.entries()) {
+              await writeCategoryGroups(cat, groups);
             }
-            if (filesMap['expected-attributes.json']) {
-              const target = resolveSafeConfigWritePath('expected-attributes.json');
-              await fs.writeFile(target, JSON.stringify(filesMap['expected-attributes.json'], null, 2) + '\n', 'utf-8');
-            }
-
-            // 2. 写回各个分类子目录文件 (严格校验 _sourceFile 落于白名单分类目录内)
-            const categories = ['actions', 'items', 'abilities', 'equipment', 'monsters', 'encounters', 'maps', 'buildings', 'shop'];
-            for (const cat of categories) {
-              const catKey = `${cat}.json`;
-              const items = filesMap[catKey];
-              if (Array.isArray(items)) {
-                // 按 _sourceFile 分组
-                const groups: Record<string, any[]> = {};
-                items.forEach(item => {
-                  const source = typeof item._sourceFile === 'string' && item._sourceFile.trim()
-                    ? item._sourceFile.trim()
-                    : `${cat}/default.json`;
-                  // 预先校验每条记录的写入路径，防止部分写盘后才报错
-                  resolveSafeConfigWritePath(source, cat);
-                  if (!groups[source]) groups[source] = [];
-                  const cleanItem = { ...item };
-                  delete cleanItem._sourceFile;
-                  groups[source].push(cleanItem);
-                });
-
-                for (const [sourceRel, groupItems] of Object.entries(groups)) {
-                  const targetPath = resolveSafeConfigWritePath(sourceRel, cat);
-                  await fs.mkdir(path.dirname(targetPath), { recursive: true });
-                  const formatted = JSON.stringify(groupItems, null, 2) + '\n';
-                  await fs.writeFile(targetPath, formatted, 'utf-8');
-                }
-              }
-            }
-
             return sendJson({ ok: true, message: '全量配置文件已成功按目录结构写回磁盘并建立快照备份' });
           }
 
@@ -330,33 +346,17 @@ function configStoragePlugin(): Plugin {
             const body = await readJsonBody();
             const data = body.data;
 
-            if (filename === 'manifest.json' || filename === 'expected-attributes.json') {
+            if (ALLOWED_ROOT_FILES.has(filename)) {
+              if (!data || typeof data !== 'object' || Array.isArray(data)) return sendError('保存根目录配置时 data 必须为对象', 400);
               const filePath = resolveSafeConfigWritePath(filename);
-              const formatted = JSON.stringify(data, null, 2) + '\n';
-              await fs.writeFile(filePath, formatted, 'utf-8');
+              await createSnapshotBackup();
+              await fs.writeFile(filePath, JSON.stringify(data, null, 2) + '\n', 'utf-8');
             } else if (Array.isArray(data)) {
               const cat = filename.replace(/\.json$/, '');
-              if (!ALLOWED_CONFIG_SUBDIRS.has(cat)) {
-                return sendError(`禁止写入非白名单配置分类: ${filename}`, 403);
-              }
-              const groups: Record<string, any[]> = {};
-              data.forEach(item => {
-                const source = typeof item._sourceFile === 'string' && item._sourceFile.trim()
-                  ? item._sourceFile.trim()
-                  : `${cat}/default.json`;
-                resolveSafeConfigWritePath(source, cat);
-                if (!groups[source]) groups[source] = [];
-                const cleanItem = { ...item };
-                delete cleanItem._sourceFile;
-                groups[source].push(cleanItem);
-              });
-
-              for (const [sourceRel, groupItems] of Object.entries(groups)) {
-                const targetPath = resolveSafeConfigWritePath(sourceRel, cat);
-                await fs.mkdir(path.dirname(targetPath), { recursive: true });
-                const formatted = JSON.stringify(groupItems, null, 2) + '\n';
-                await fs.writeFile(targetPath, formatted, 'utf-8');
-              }
+              if (!ALLOWED_CONFIG_SUBDIRS.has(cat)) return sendError('禁止写入非白名单配置分类: ' + filename, 403);
+              const groups = groupAndValidateCategoryItems(cat, data);
+              await createSnapshotBackup();
+              await writeCategoryGroups(cat, groups);
             } else {
               return sendError('保存单类配置时 data 必须为数组', 400);
             }
@@ -385,17 +385,8 @@ function configStoragePlugin(): Plugin {
 
           // 5. POST /api/config/backup - 手动创建备份
           if (req.method === 'POST' && url.pathname === '/api/config/backup') {
-            await fs.mkdir(BACKUP_DIR, { recursive: true });
-            const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-            const relativeFiles = await getAllJsonFiles(CONFIG_DIR);
-            for (const rel of relativeFiles) {
-              const src = path.join(CONFIG_DIR, rel);
-              const dstDir = path.join(BACKUP_DIR, path.dirname(rel));
-              await fs.mkdir(dstDir, { recursive: true });
-              const dst = path.join(BACKUP_DIR, `${rel}.${timestamp}.bak`);
-              await fs.copyFile(src, dst);
-            }
-            return sendJson({ ok: true, count: relativeFiles.length, timestamp, message: `已备份 ${relativeFiles.length} 个配置文件` });
+            const { count, timestamp } = await createSnapshotBackup();
+            return sendJson({ ok: true, count, timestamp, message: '已备份 ' + count + ' 个配置文件' });
           }
 
           return sendError('未知 API 端点: ' + url.pathname, 404);

@@ -317,6 +317,17 @@ test('parseLogTemplate：正确解析特质、建筑、状态、行动、地点�
   ])
 })
 
+test('GA-FIX-20261210-08: parseLogTemplate 同时兼容无 label 的旧 {{item:id}} ×N 与新版 {{item:id|功德|N}} 标记', () => {
+  assert.deepEqual(parseLogTemplate('奉太初灵契：\n{{item:item.gongde}} ×100'), [
+    { type: 'text', value: '奉太初灵契：\n' },
+    { type: 'reference', kind: 'item', id: 'item.gongde', label: '', amount: 100 },
+  ])
+  assert.deepEqual(parseLogTemplate('奉太初灵契：\n{{item:item.gongde|功德|400}}'), [
+    { type: 'text', value: '奉太初灵契：\n' },
+    { type: 'reference', kind: 'item', id: 'item.gongde', label: '功德', extra: '400', amount: 400 },
+  ])
+})
+
 test('gameLogService：切换账号遇到空日志快照或调用 reset 时立即清空上一账号残留日志', () => {
   const prevPlayer = 'test-prev-account'
   const nextPlayer = 'test-next-empty-account'

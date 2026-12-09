@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   CHECKIN_REWARD_ITEM_ID,
   formatCountdownClock,
@@ -65,19 +65,34 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
 
   // 每秒更新距离明日 UTC+8 零点的倒计时（以最近一次服务端基准时间校准）。
   const [nowSeconds, setNowSeconds] = useState(() => Math.floor(Date.now() / 1000))
+  const autoResetRefreshedAtRef = useRef<number | null>(null)
   useEffect(() => {
     if (!open || !documentVisible) return undefined
-    const baseClientMs = Date.now()
-    const snapshotServerSec = useGameStore.getState().serverTimeUnixSeconds
-    const baseServerSec = snapshotServerSec > 0 ? snapshotServerSec : Math.floor(baseClientMs / 1000)
+    const computeServerNow = (): number => {
+      const s = useGameStore.getState()
+      if (s.serverTimeUnixSeconds > 0) {
+        const elapsedSinceSync = Math.max(0, (performance.now() - s.lastSyncPerformanceTime) / 1000)
+        return Math.floor(s.serverTimeUnixSeconds + elapsedSinceSync)
+      }
+      return Math.floor(Date.now() / 1000)
+    }
     const syncNow = (): void => {
-      const elapsedSec = (Date.now() - baseClientMs) / 1000
-      setNowSeconds(Math.floor(baseServerSec + elapsedSec))
+      const currentNow = computeServerNow()
+      setNowSeconds(currentNow)
+      const currentReset = useCheckinStore.getState().status?.nextResetUnixSeconds ?? null
+      if (
+        currentReset !== null &&
+        currentNow >= currentReset &&
+        autoResetRefreshedAtRef.current !== currentReset
+      ) {
+        autoResetRefreshedAtRef.current = currentReset
+        void refreshStatus({ silent: true })
+      }
     }
     syncNow()
     const timer = window.setInterval(syncNow, 1000)
     return () => window.clearInterval(timer)
-  }, [documentVisible, open])
+  }, [documentVisible, open, refreshStatus])
 
   const rewardDef = useMemo(
     () => findItemInCatalog(itemsCatalog, CHECKIN_REWARD_ITEM_ID) ?? null,
@@ -100,6 +115,7 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
   const todayRewardMerit = !canClaimToday
     ? (lastClaimResult?.rewardMerit ?? status?.todayRewardMerit ?? lastRewardMerit)
     : null
+  const fourthMetricMerit = canClaimToday ? lastRewardMerit : todayRewardMerit
   const isFreshClaim = Boolean(lastClaimResult?.claimed && !canClaimToday)
 
   const todayFortuneTier = !canClaimToday ? normalizeCheckinFortuneTier(status?.todayFortuneTier) : null
@@ -333,8 +349,8 @@ export function CheckinModal({ open, onClose }: CheckinModalProps): React.JSX.El
                     {canClaimToday ? t('app.checkin.metricLastLabel') : t('app.checkin.metricTodayGainLabel')}
                   </span>
                   <strong className="checkin-metric-value">
-                    {lastRewardMerit !== null
-                      ? t('app.checkin.metricMeritUnit', { amount: formatNumber(lastRewardMerit, { showDecimals: false }) })
+                    {fourthMetricMerit !== null
+                      ? t('app.checkin.metricMeritUnit', { amount: formatNumber(fourthMetricMerit, { showDecimals: false }) })
                       : t('app.checkin.metricLastEmpty')}
                   </strong>
                 </div>

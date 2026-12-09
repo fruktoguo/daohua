@@ -58,13 +58,22 @@ export function ReferenceSelect({
   const options = useMemo(() => {
     switch (kind) {
       case 'item':
-        return lookups.itemList.map(i => ({
-          id: i.id,
-          title: i.name,
-          subtitle: `T${i.tier || 1} · ${i.category || i.kind || '物品'}`,
-          badge: i.kind,
-          badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
-        }));
+        return [
+          ...lookups.itemList.map(i => ({
+            id: i.id,
+            title: i.name,
+            subtitle: `T${i.tier || 1} · ${i.category || i.kind || '物品'}`,
+            badge: i.kind,
+            badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+          })),
+          ...lookups.equipmentList.map(eq => ({
+            id: eq.id,
+            title: eq.name,
+            subtitle: `Lv.${eq.level || 1} · ${eq.slot || '装备'}`,
+            badge: 'equipment',
+            badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20'
+          }))
+        ];
       case 'ability':
         return lookups.abilityList.map(a => ({
           id: a.id,
@@ -282,7 +291,7 @@ export function MultiReferenceSelect({
 
   const getName = (id: string) => {
     switch (kind) {
-      case 'item': return lookups.items.get(id)?.name || id;
+      case 'item': return lookups.items.get(id)?.name || lookups.equipment.get(id)?.name || id;
       case 'ability': return lookups.abilities.get(id)?.name || id;
       case 'monster': return lookups.monsters.get(id)?.name || id;
       case 'encounter': return lookups.encounters.get(id)?.name || id;

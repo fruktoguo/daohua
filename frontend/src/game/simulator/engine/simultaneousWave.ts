@@ -16,6 +16,7 @@ import {
   JIANJUE_PER_STACK_RATIO,
   TraitIds,
   containsTrait,
+  isQingtianBuff,
   traitLevelScale,
 } from './rules.ts'
 
@@ -450,11 +451,13 @@ export class SimultaneousCombatWave {
     let aliveChanged = false
     for (let i = 0; i < encounter.sideA.length; i++) {
       const u = encounter.sideA[i]
+      if (!u.isAlive) u.removeBuffsWhere((b) => isQingtianBuff(b.buffId))
       u.syncDerivedStacks()
       if (wasAliveBefore.get(u) !== u.isAlive) aliveChanged = true
     }
     for (let i = 0; i < encounter.sideB.length; i++) {
       const u = encounter.sideB[i]
+      if (!u.isAlive) u.removeBuffsWhere((b) => isQingtianBuff(b.buffId))
       u.syncDerivedStacks()
       if (wasAliveBefore.get(u) !== u.isAlive) aliveChanged = true
     }

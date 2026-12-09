@@ -654,8 +654,27 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
   }, [current])
 
   useEffect(() => {
-    if (queue.entries.length === 0) setOpen(false)
-  }, [queue.entries.length])
+    if (!open) return undefined
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || hasOpenModalLayer()) return
+      event.preventDefault()
+      setOpen(false)
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [open])
+
+  useEffect(() => {
+    if (queue.entries.length === 0) {
+      setOpen(false)
+      setPendingClearAll(false)
+      setPendingRemoval(null)
+      return
+    }
+    setPendingRemoval(prev =>
+      prev && queue.entries.some(entry => entry.entryId === prev.entryId) ? prev : null,
+    )
+  }, [queue.entries])
 
   return (
     <div className="queue-center">

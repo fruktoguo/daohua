@@ -582,3 +582,42 @@ test('GA-FIX-20261209-17: 多行动循环轮转清空跨战 combatBuffCarry 与 
   assert.deepEqual(player.state.combatBuffCarry, [], '多行动轮转离队首必须清空跨战 combatBuffCarry')
   assert.equal(player.actions[1].expedition.soloConversionCarry, null, '多行动轮转离队首必须清空 soloConversionCarry')
 })
+
+test('GA-FIX-20261210-07: 单位阵亡时立即清除擎天与擎天之怒 Buff（即时伤害与同刻波次双路径）', async () => {
+  const { SimultaneousCombatWave } = await import('./simultaneousWave.ts')
+
+  // 1) applyCombatDamage 致死一击清除目标擎天系列 Buff
+  const qingtianStats = {
+    ...fixture({ hitpoints: 20, maxHitpoints: 500, traits: [TraitIds.Qingtianzhinu], traitLevels: { [TraitIds.Qingtianzhinu]: 1 } }).stats,
+  }
+  const killerStats = { ...fixture({ attackPower: 500, accuracy: 5000 }).stats }
+  const directBattle = CombatEncounterState.create(
+    'qt-lethal-direct',
+    11n,
+    { stats: qingtianStats, skills: [] },
+    [{ stats: killerStats, skills: [] }],
+  )
+  directBattle.player.setBuff({ ...buff(BuffIds.Qingtian, BuffEffectChannel.AttackPowerPostRatio, 0), stacks: 4, resetOnWave: true })
+  directBattle.player.setBuff({ ...buff(BuffIds.QingtianRage, BuffEffectChannel.AttackPowerPostRatio, 0), stacks: 1, resetOnWave: true })
+  applyCombatDamage(directBattle, directBattle.enemies[0], directBattle.player, 1000)
+  assert.equal(directBattle.player.isAlive, false)
+  assert.equal(directBattle.player.buffStacks(BuffIds.Qingtian), 0)
+  assert.equal(directBattle.player.buffStacks(BuffIds.QingtianRage), 0)
+
+  // 2) SimultaneousCombatWave.commit 同刻致死清除阵亡单位擎天系列 Buff
+  const symBattle = CombatEncounterState.createSymmetric(
+    'qt-lethal-wave',
+    12n,
+    [{ stats: { ...qingtianStats, hitpoints: 15 }, skills: [] }],
+    [{ stats: killerStats, skills: [] }],
+  )
+  symBattle.sideA[0].setBuff({ ...buff(BuffIds.Qingtian, BuffEffectChannel.AttackPowerPostRatio, 0), stacks: 3, resetOnWave: true })
+  symBattle.sideA[0].setBuff({ ...buff(BuffIds.QingtianRage, BuffEffectChannel.AttackPowerPostRatio, 0), stacks: 1, resetOnWave: true })
+  const waveEvents = []
+  const wave = new SimultaneousCombatWave(0)
+  wave.recordDamage(symBattle.sideB[0], symBattle.sideA[0], 1000, false)
+  wave.commit(symBattle, waveEvents)
+  assert.equal(symBattle.sideA[0].isAlive, false)
+  assert.equal(symBattle.sideA[0].buffStacks(BuffIds.Qingtian), 0)
+  assert.equal(symBattle.sideA[0].buffStacks(BuffIds.QingtianRage), 0)
+})

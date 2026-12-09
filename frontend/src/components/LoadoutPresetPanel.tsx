@@ -120,7 +120,7 @@ export function LoadoutPresetPanel(): React.JSX.Element {
           </div>
         ))}
       </div>
-      {creation && <Modal initialFocusRef={nameField} labelledBy={titleId}
+      {creation && <Modal dismissible={!creation.saving} initialFocusRef={nameField} labelledBy={titleId}
         onClose={() => updateEditor(creation.key, current => current.saving ? current : null)} open size="small">
         <form className="loadout-preset-page" onSubmit={event => {
           event.preventDefault()

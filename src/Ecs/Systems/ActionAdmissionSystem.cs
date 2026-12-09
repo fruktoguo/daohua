@@ -107,7 +107,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             candidateLoadout.Equipment.AddRange(candidate.Config.Equipment.Select(item => new PlayerEquipmentSlot(item.ItemId, item.EnhancementLevel)));
             if (definition.ExecutionKind == ActionExecutionKind.Timed)
             {
-                candidateAutoUse = PlayerLoadoutPresets.MergeAutoUse(player.Settings.AutoUseSlots, candidate.Config.AutoUseSlots);
+                candidateAutoUse = PreviewPresetAutoUse(player, candidate.Config, gameData);
                 candidateTechniqueTraits = CombatTraitRules.CaptureTechniqueTraits(candidate.Config.TraitIds, player.Progression.UnlockedTraits);
             }
         }
@@ -277,6 +277,9 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         GameDataCatalog gameData,
         IReadOnlyDictionary<AssetKey, double>? assetBalances)
     {
+        if (definition.Id.Value == EnhancementRules.ActionId && action.EnhancementCurrentLevel is null)
+            return true;
+
         var foundationCost = ResolveActionFoundationCost(player, definition, gameData);
         var hasFoundation = foundationCost <= 0 || player.Progression.Foundation + 1e-9 >= foundationCost;
         if (!hasFoundation)
@@ -287,28 +290,16 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         if (!levelUnlocked)
             return true;
 
-        AssetWallet? wallet = null;
-        if (assetBalances is not null)
-        {
-            wallet = new AssetWallet(player.PlayerId);
-            if (assetBalances.Count > 0)
-            {
-                wallet.Restore(assetBalances.Select(
-                    pair => new AssetBalance(player.PlayerId, pair.Key, pair.Value, 0)));
-            }
-        }
-
         PlayerLoadoutPresetApplication? candidate = null;
         PlayerLoadoutState? candidateLoadout = null;
         IReadOnlyList<AutoUseSlotState>? candidateAutoUse = null;
         IReadOnlyDictionary<string, int>? candidateTechniqueTraits = null;
-        var loadoutChangesTimedState = false;
 
         if (action.Intent.LoadoutPreset is not null && player.Settings.AppliedPresetActionId != action.Id)
         {
-            if (wallet is not null)
+            if (assetBalances is not null)
             {
-                candidate = ResolveLoadoutHandoff(player, action, gameData, wallet, deltas: null);
+                candidate = ResolveLoadoutHandoffFromBalances(player, action, gameData, assetBalances);
             }
             else
             {
@@ -325,23 +316,21 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 candidateLoadout = new PlayerLoadoutState();
                 candidateLoadout.Equipment.AddRange(
                     candidate.Config.Equipment.Select(item => new PlayerEquipmentSlot(item.ItemId, item.EnhancementLevel)));
-                candidateAutoUse = PlayerLoadoutPresets.MergeAutoUse(player.Settings.AutoUseSlots, candidate.Config.AutoUseSlots);
+                candidateAutoUse = PreviewPresetAutoUse(player, candidate.Config, gameData);
                 candidateTechniqueTraits = CombatTraitRules.CaptureTechniqueTraits(
                     candidate.Config.TraitIds, player.Progression.UnlockedTraits);
-
-                var currentTechniqueTraits = CombatTraitRules.CaptureTechniqueTraits(
-                    player.Progression.TraitIds, player.Progression.UnlockedTraits);
-                var equipChanged = wallet is not null && !player.Loadout.Equipment.SequenceEqual(candidateLoadout.Equipment);
-                var traitsChanged = currentTechniqueTraits.Count != candidateTechniqueTraits.Count
-                    || currentTechniqueTraits.Any(kv => !candidateTechniqueTraits.TryGetValue(kv.Key, out var lv) || lv != kv.Value);
-                var autoUseChanged = !player.Settings.AutoUseSlots.SequenceEqual(candidateAutoUse);
-                loadoutChangesTimedState = equipChanged || traitsChanged || autoUseChanged;
             }
         }
 
-        if (wallet is not null)
+        var pendingPresetHandoff = (action.Intent.LoadoutPreset is not null
+                && player.Settings.AppliedPresetActionId != action.Id
+                && candidate is not null)
+            || (action.Intent.LoadoutPreset is null
+                && player.Settings.AppliedPresetActionId is not null);
+
+        if (assetBalances is not null)
         {
-            if (!HasAvailableRecipeInputs(player, definition, gameData, wallet, deltas: null, out _, candidateLoadout))
+            if (!HasAvailableRecipeInputsFromBalances(player, definition, gameData, assetBalances, out _, candidateLoadout))
                 return true;
 
             if (definition.Kind == ActionKind.Enhancement)
@@ -360,7 +349,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                     var prep = EnhancementRules.Resolve(
                         candidateLoadout ?? player.Loadout,
                         action.Intent,
-                        assetBalances!,
+                        assetBalances,
                         gameData,
                         techniqueLevel,
                         out _,
@@ -375,13 +364,13 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 }
                 else if (SecretArtRules.IsSecretArtAction(definition.Id.Value))
                 {
-                    if (!CheckSecretArtInputs(player, action, definition, gameData, wallet, deltas: null, out _, out _, candidateLoadout))
+                    if (!CheckSecretArtInputsFromBalances(player, action, definition, gameData, assetBalances, out _, out _, candidateLoadout))
                         return true;
                 }
             }
         }
 
-        if (loadoutChangesTimedState)
+        if (pendingPresetHandoff)
             return true;
 
         if (assetBalances is not null)
@@ -401,6 +390,53 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// 与 <see cref="PlayerLoadoutPresets.Apply"/> 同口径预演自动用品合并结果：
+    /// 剥离已装入主动术法槽（槽位 &gt;= 1）的符箓，继承被摘除自动槽的最高冷却并合并共享独特效果冷却。
+    /// </summary>
+    private static IReadOnlyList<AutoUseSlotState> PreviewPresetAutoUse(
+        IPlayerResourceContext player,
+        PlayerLoadoutPresetConfig config,
+        GameDataCatalog? gameData)
+    {
+        HashSet<string>? abilityTalismans = null;
+        Dictionary<string, double>? effectiveTalismanCooldowns = null;
+        for (var i = 1; i < config.AbilitySlots.Count; i++)
+        {
+            var slotId = config.AbilitySlots[i];
+            if (slotId is null || !slotId.StartsWith("item.", StringComparison.Ordinal)) continue;
+            abilityTalismans ??= new HashSet<string>(StringComparer.Ordinal);
+            abilityTalismans.Add(slotId);
+            var maxClearedCooldown = 0d;
+            for (var s = 0; s < player.Settings.AutoUseSlots.Count; s++)
+            {
+                var autoSlot = player.Settings.AutoUseSlots[s];
+                if (string.Equals(autoSlot.ItemId, slotId, StringComparison.Ordinal)
+                    && autoSlot.CooldownUntilUnixSeconds > maxClearedCooldown)
+                {
+                    maxClearedCooldown = autoSlot.CooldownUntilUnixSeconds;
+                }
+            }
+            var existingCd = effectiveTalismanCooldowns is not null
+                ? effectiveTalismanCooldowns.GetValueOrDefault(slotId)
+                : player.Combat.TalismanCooldowns.GetValueOrDefault(slotId);
+            if (maxClearedCooldown > existingCd)
+            {
+                effectiveTalismanCooldowns ??= new Dictionary<string, double>(player.Combat.TalismanCooldowns, StringComparer.Ordinal);
+                effectiveTalismanCooldowns[slotId] = maxClearedCooldown;
+            }
+        }
+
+        var selectedAutoUse = abilityTalismans is null
+            ? config.AutoUseSlots
+            : config.AutoUseSlots.Where(s => !abilityTalismans.Contains(s.ItemId)).ToArray();
+        return PlayerLoadoutPresets.MergeAutoUse(
+            player.Settings.AutoUseSlots,
+            selectedAutoUse,
+            gameData,
+            (IReadOnlyDictionary<string, double>?)effectiveTalismanCooldowns ?? player.Combat.TalismanCooldowns);
     }
 
     private static bool TryPlanAutoTravel(

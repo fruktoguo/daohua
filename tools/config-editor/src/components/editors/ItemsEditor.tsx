@@ -62,13 +62,14 @@ export function ItemsEditor() {
   };
 
   const handleAdd = () => {
-    const newId = `item_${Date.now().toString(36)}`;
+    const newId = `item.new-${Date.now().toString(36)}`;
     const newItem: ItemConfig = {
       id: newId,
       name: '新灵物',
       description: '描述天地灵物的来源与效用...',
       kind: 'material',
       category: 'herb',
+      level: 1,
       tier: 1,
       sellPrice: 10,
       isTradable: true
@@ -79,7 +80,10 @@ export function ItemsEditor() {
 
   const handleClone = () => {
     if (!currentItem) return;
-    const clonedId = `${currentItem.id}_copy_${Date.now().toString(36).slice(-4)}`;
+    const baseId = currentItem.id.startsWith('item.') || currentItem.id.startsWith('currency.')
+      ? currentItem.id
+      : `item.${currentItem.id}`;
+    const clonedId = `${baseId}-copy-${Date.now().toString(36).slice(-4)}`;
     const cloned: ItemConfig = {
       ...JSON.parse(JSON.stringify(currentItem)),
       id: clonedId,
@@ -287,6 +291,15 @@ export function ItemsEditor() {
                 value={currentItem.category}
                 options={ITEM_CATEGORIES}
                 onChange={v => handleUpdate({ category: v })}
+              />
+
+              <NumberInput
+                label="物品等级 (Level)"
+                description="非货币物品必填正整数 >= 1"
+                value={currentItem.level ?? (currentItem.kind === 'currency' ? undefined : 1)}
+                onChange={v => handleUpdate({ level: v !== undefined ? Math.max(1, Math.round(v)) : undefined })}
+                min={1}
+                step={1}
               />
 
               <NumberInput
