@@ -23,6 +23,10 @@ public sealed record AccountRiskPolicy(
     public int RiskThreshold { get; init; } = 80;
     /// <summary>软风险达到阈值时的处置：allow、review 或 deny。</summary>
     public string HighRiskAction { get; init; } = "deny";
+    /// <summary>同一台设备同时允许在线或离线挂机的最大账号数（默认 1，范围 1..32）。</summary>
+    public int MaxActiveAccountsPerDevice { get; init; } = 1;
+    /// <summary>针对指定账号名或设备哈希前缀的同设备活跃配额白名单覆盖。</summary>
+    public IReadOnlyList<DeviceQuotaOverride> DeviceQuotaOverrides { get; init; } = [];
     /// <summary>可单独开关的检测模块。</summary>
     public IReadOnlyList<AccountRiskModulePolicy> Modules { get; init; } = DefaultModules;
 
@@ -42,6 +46,45 @@ public sealed record AccountRiskPolicy(
     /// <summary>当前内测默认策略：一个安装标识注册一个账号，同一关联主体最多两个账号。</summary>
     public static AccountRiskPolicy Default { get; } = new();
 
+    private static readonly string[] DeviceTargetPrefixes = ["device:", "device_id:", "person:"];
+    private static readonly string[] RejectedTargetPrefixes = ["device_config:", "ip:", "network:", "user_agent:", "headless:"];
+
+    /// <summary>识别 <c>device:</c>、<c>device_id:</c> 或 <c>person:</c> 设备/主体哈希前缀目标并提取十六进制前缀。</summary>
+    public static bool TryParseDeviceTargetPrefix(string? target, out string hexPrefix)
+    {
+        hexPrefix = string.Empty;
+        if (string.IsNullOrWhiteSpace(target)) return false;
+        var trimmed = target.Trim();
+        foreach (var candidate in DeviceTargetPrefixes)
+        {
+            if (!trimmed.StartsWith(candidate, StringComparison.OrdinalIgnoreCase)) continue;
+            hexPrefix = trimmed[candidate.Length..].Trim();
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>净化并归一化白名单目标：剥离单行控制字符/孤立代理项，并将 <c>device_id:</c> / <c>person:</c> 归一为 <c>device:&lt;lowerHex&gt;</c>。</summary>
+    public static string NormalizeOverrideTarget(string? rawTarget)
+    {
+        var sanitized = Domain.Common.Utf8TextSanitizer.SanitizeSingleLine(rawTarget);
+        if (TryParseDeviceTargetPrefix(sanitized, out var prefix))
+            return $"device:{prefix.ToLowerInvariant()}";
+        return sanitized;
+    }
+
+    /// <summary>生成用于不区分大小写唯一性比对的规范化白名单目标键（兼容 <c>account:foo</c> 与 <c>foo</c>）。</summary>
+    public static string CanonicalOverrideTargetKey(string target)
+    {
+        var trimmed = target.Trim();
+        if (TryParseDeviceTargetPrefix(trimmed, out var prefix))
+            return $"device:{prefix.ToLowerInvariant()}";
+        var account = trimmed.StartsWith("account:", StringComparison.OrdinalIgnoreCase)
+            ? trimmed["account:".Length..].Trim()
+            : trimmed;
+        return $"account:{account.ToLowerInvariant()}";
+    }
+
     /// <summary>校验策略边界，防止运维配置把限制误改成无效值。</summary>
     public void Validate()
     {
@@ -49,6 +92,42 @@ public sealed record AccountRiskPolicy(
             throw new InvalidOperationException("AccountRisk:MaxAccountsPerDevice 必须在 1..16。");
         if (MaxAccountsPerPerson is < 1 or > 32)
             throw new InvalidOperationException("AccountRisk:MaxAccountsPerPerson 必须在 1..32。");
+        if (MaxActiveAccountsPerDevice is < 1 or > 32)
+            throw new InvalidOperationException("AccountRisk:MaxActiveAccountsPerDevice 必须在 1..32。");
+        if (DeviceQuotaOverrides is not null)
+        {
+            if (DeviceQuotaOverrides.Count > 128)
+                throw new InvalidOperationException("AccountRisk:DeviceQuotaOverrides 最多配置 128 条。");
+            var seenCanonicalTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in DeviceQuotaOverrides)
+            {
+                if (item is null || string.IsNullOrWhiteSpace(item.Target)
+                    || Domain.Common.Utf8TextSanitizer.ContainsControlOrLoneSurrogate(item.Target))
+                    throw new InvalidOperationException("AccountRisk:DeviceQuotaOverrides 包含无效目标。");
+                var trimmedTarget = item.Target.Trim();
+                if (trimmedTarget.Length > 128)
+                    throw new InvalidOperationException("AccountRisk:DeviceQuotaOverrides 包含无效目标。");
+                if (RejectedTargetPrefixes.Any(prefix => trimmedTarget.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("AccountRisk:DeviceQuotaOverrides 不支持软信号前缀。");
+                if (TryParseDeviceTargetPrefix(trimmedTarget, out var hexPrefix))
+                {
+                    if (hexPrefix.Length is < 8 or > 64 || !hexPrefix.All(Uri.IsHexDigit))
+                        throw new InvalidOperationException("AccountRisk:DeviceQuotaOverrides 设备哈希前缀必须为 8..64 位十六进制。");
+                }
+                else if (trimmedTarget.StartsWith("account:", StringComparison.OrdinalIgnoreCase)
+                    && string.IsNullOrWhiteSpace(trimmedTarget["account:".Length..]))
+                {
+                    throw new InvalidOperationException("AccountRisk:DeviceQuotaOverrides 包含无效目标。");
+                }
+                if (!seenCanonicalTargets.Add(CanonicalOverrideTargetKey(trimmedTarget)))
+                    throw new InvalidOperationException("AccountRisk:DeviceQuotaOverrides 包含重复目标。");
+                if (item.MaxActiveAccounts is < 1 or > 32)
+                    throw new InvalidOperationException("AccountRisk:DeviceQuotaOverrides 上限必须在 1..32。");
+                if (item.Note is not null && (item.Note.Length > 128
+                    || Domain.Common.Utf8TextSanitizer.ContainsControlOrLoneSurrogate(item.Note)))
+                    throw new InvalidOperationException("AccountRisk:DeviceQuotaOverrides 备注无效或过长。");
+            }
+        }
         if (RiskThreshold is < 0 or > 100)
             throw new InvalidOperationException("AccountRisk:RiskThreshold 必须在 0..100。");
         if (HighRiskAction is not ("allow" or "review" or "deny"))
@@ -59,7 +138,9 @@ public sealed record AccountRiskPolicy(
             throw new InvalidOperationException("AccountRisk:Modules 数量无效。");
         foreach (var module in Modules)
         {
-            if (string.IsNullOrWhiteSpace(module.Name) || module.Name.Length > 64 || module.Weight is < 0 or > 100 || module.Threshold is < 1 or > 100)
+            if (string.IsNullOrWhiteSpace(module.Name) || module.Name.Length > 64
+                || Domain.Common.Utf8TextSanitizer.ContainsControlOrLoneSurrogate(module.Name)
+                || module.Weight is < 0 or > 100 || module.Threshold is < 1 or > 100)
                 throw new InvalidOperationException("AccountRisk:Modules 包含无效项。");
         }
     }
@@ -67,6 +148,12 @@ public sealed record AccountRiskPolicy(
 
 /// <summary>一个可动态开关的账号检测模块及其软风险权重。</summary>
 public sealed record AccountRiskModulePolicy(string Id, string Name, bool Enabled, int Weight, int Threshold);
+
+/// <summary>
+/// 同设备活跃账号配额白名单覆盖：Target 支持「登录账号名（如 waxl1992 或 account:waxl1992）」
+/// 或「device:哈希前缀（至少 8 位，如 device:a4bb518f9d71）」。
+/// </summary>
+public sealed record DeviceQuotaOverride(string Target, int MaxActiveAccounts, string? Note = null);
 
 /// <summary>进程内动态策略提供器；实际持久化由运维端接入配置仓储完成。</summary>
 public sealed class AccountRiskPolicyRegistry

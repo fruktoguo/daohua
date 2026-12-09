@@ -98,22 +98,9 @@ public static class StickerEndpoints
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
 
-            HttpResponseMessage resp;
             try
             {
-                resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                return Results.Json(new { title = "STICKER_FETCH_TIMEOUT", detail = "拉取外部表情包超时。" }, statusCode: 504);
-            }
-            catch (HttpRequestException)
-            {
-                return Results.Json(new { title = "STICKER_FETCH_FAILED", detail = "外部图片地址不可达或已被拦截。" }, statusCode: 502);
-            }
-
-            using (resp)
-            {
+                using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
                 var status = (int)resp.StatusCode;
                 if (status is 301 or 302 or 303 or 307 or 308)
                 {
@@ -158,6 +145,18 @@ public static class StickerEndpoints
                     return Results.Json(new { title = "UNSUPPORTED_IMAGE_FORMAT", detail = "目标资源不是有效的 PNG/JPEG/GIF/WebP 图片。" }, statusCode: 415);
 
                 return new RelayImageResult(bytes, detectedMime);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return Results.Json(new { title = "STICKER_FETCH_TIMEOUT", detail = "拉取外部表情包超时。" }, statusCode: 504);
+            }
+            catch (UriFormatException)
+            {
+                return Results.BadRequest(new { title = "INVALID_STICKER_URL", detail = "重定向图片地址格式无效。" });
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException)
+            {
+                return Results.Json(new { title = "STICKER_FETCH_FAILED", detail = "外部图片地址不可达或读取中断。" }, statusCode: 502);
             }
         }
 

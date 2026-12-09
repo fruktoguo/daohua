@@ -450,7 +450,6 @@ public sealed class PostgresMarketRepository(
             WHERE partition_id = $5 AND asset_id = $1 AND variant = $2
               AND status IN ('active', 'partially_filled')
               AND owner_player_id <> $6
-              AND owner_player_id <> '00000000-0000-0000-0000-00000000ba11'::uuid
             ON CONFLICT (asset_id, variant) DO UPDATE SET
                 best_ask_price = EXCLUDED.best_ask_price,
                 ask_quantity = EXCLUDED.ask_quantity,

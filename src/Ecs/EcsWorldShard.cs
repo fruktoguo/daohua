@@ -161,6 +161,9 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
         if (!_simulationEvents.TryGetValue(playerId, out var buffer))
             _simulationEvents[playerId] = buffer = [];
         buffer.AddRange(events);
+        const int maxEvents = 512;
+        if (buffer.Count > maxEvents)
+            buffer.RemoveRange(0, buffer.Count - maxEvents);
     }
 
     /// <summary>宿主消费完整推进结果，以领域原始增量原序提交经济事务。</summary>
@@ -1273,7 +1276,7 @@ internal sealed class EcsWorldShard : IAsyncDisposable, IDisposable
                             ? abilityId.GetString()
                             : null
                         : null,
-                    0)).ToArray())
+                    enemy.PendingActionDurationSeconds)).ToArray())
             {
                 PlayerState = CombatEncounterState.Snapshot(state.Player),
                 IsPinned = true

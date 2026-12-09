@@ -747,7 +747,23 @@ public static class WebSocketEndpoint
     private static async Task CloseSocketAsync(WebSocket socket, WebSocketCloseStatus status, string reason)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        await socket.CloseOutputAsync(status, reason, timeout.Token);
+        await socket.CloseOutputAsync(status, TruncateCloseReasonUtf8(reason), timeout.Token);
+    }
+
+    /// <summary>按 RFC 6455 控制帧上限（123 UTF-8 字节）在合法 Unicode 标量边界安全截断关闭原因。</summary>
+    internal static string TruncateCloseReasonUtf8(string? reason, int maxUtf8Bytes = 123)
+    {
+        if (string.IsNullOrEmpty(reason) || maxUtf8Bytes <= 0) return string.Empty;
+        var usedBytes = 0;
+        var charCount = 0;
+        foreach (var rune in reason.EnumerateRunes())
+        {
+            var byteLen = rune.Utf8SequenceLength;
+            if (usedBytes + byteLen > maxUtf8Bytes) break;
+            usedBytes += byteLen;
+            charCount += rune.Utf16SequenceLength;
+        }
+        return charCount == reason.Length ? reason : reason[..charCount];
     }
 
     private static byte[] EncodeJson<T>(WireMessageType messageType, Guid requestId, long sequence, T payload) =>
@@ -933,7 +949,11 @@ public static class WebSocketEndpoint
                         if (!riskDecision.Allowed)
                         {
                             var closeCode = riskDecision.ErrorCode == AccountAbuse.AccountRiskErrorCodes.RiskSignalRequired ? 4007 : 4006;
-                            session.RequestClose(closeCode, riskDecision.Message ?? "账号关联超限。");
+                            var rejectMessage = riskDecision.Message ?? "账号关联超限。";
+                            await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId,
+                                new ErrorDto(riskDecision.ErrorCode ?? "ACCOUNT_RISK_REJECTED", rejectMessage, envelope.RequestId.ToString("D")),
+                                cancellationToken);
+                            session.RequestClose(closeCode, rejectMessage);
                             return;
                         }
                         // 设备标识优先，避免相同配置的独立设备被合并为同一在线额度主体。
@@ -958,7 +978,8 @@ public static class WebSocketEndpoint
                                 handshakeEvicted = await singleActive.EnforceAsync(
                                     accountId, session.PlayerId, riskSignals, quotaKey, riskPolicy,
                                     queuePendingNotice: false, cancellationToken,
-                                    gateAlreadyHeld: singleActiveGate.IsAcquired);
+                                    gateAlreadyHeld: singleActiveGate.IsAcquired,
+                                    currentAccountName: context.User.FindFirstValue(ClaimTypes.Name));
                             }
                             var admit = admission.Admit(session, quotaKey, hello.ModuleDeclaration, riskPolicy);
                             if (!admit.Accepted)

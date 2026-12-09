@@ -107,6 +107,80 @@ public sealed class ComputeLinkTransportTests
         Assert.Same(next, await queue.Reader.ReadAsync());
     }
 
+    [Fact]
+    public async Task PostHandshakeDuplicateHello_PropagatesProtocolErrorAndSendsLinkErrorClose()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        using var services = new ServiceCollection().AddLogging()
+            .AddSingleton(catalog)
+            .AddSingleton<ComputeLinkRegistry>()
+            .AddSingleton(ServerOptions.From(new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["Storage:ConnectionString"] = "unused",
+                    ["ComputeNode:Token"] = "unit-test"
+                }).Build()))
+            .BuildServiceProvider();
+        var hello = ComputeLinkCodec.Encode(new ComputeLinkHello(ServerLinkContract.Version, "node-dup", 1, catalog.Fingerprint));
+        var combined = new byte[hello.Length * 2];
+        hello.CopyTo(combined, 0);
+        hello.CopyTo(combined, hello.Length);
+        using var socket = new MultiFrameSocket([hello, hello]);
+        var context = new DefaultHttpContext { RequestServices = services };
+        context.Request.Headers[ServerLinkContract.TokenHeader] = "unit-test";
+        context.Features.Set<IHttpWebSocketFeature>(new AcceptSocket(socket));
+
+        await ComputeLinkEndpoint.HandleAsync(context).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(0, services.GetRequiredService<ComputeLinkRegistry>().NodeCount);
+        Assert.Contains(socket.Sent, frame => ComputeLinkCodec.Decode(frame) is ComputeLinkError { Code: "LINK_ERROR" });
+        Assert.True(socket.CloseOutputSent);
+    }
+
+    [Fact]
+    public async Task UpstreamLinkWorker_NullBatchRequest_ReturnsEmptyRejectedBatchWithoutFaulting()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var metrics = new ComputeMetrics();
+        using var gate = new SemaphoreSlim(1, 1);
+        await gate.WaitAsync();
+        using var engine = new DeterministicBatchEngine(catalog);
+        using var worker = new UpstreamLinkWorker(
+            ["http://127.0.0.1:1"], "local-test", "null-req-test", true,
+            engine, catalog, metrics, gate, 64, 1,
+            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        using var session = new CancellationTokenSource();
+        using var work = new CancellationTokenSource();
+        var outbound = Channel.CreateBounded<byte[]>(8);
+        var process = typeof(UpstreamLinkWorker).GetMethod("ProcessBatchAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var batchId = Guid.NewGuid();
+
+        var task = (Task)process.Invoke(worker, [new LinkBatch(batchId, null!), outbound.Writer, session, work])!;
+        await task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal(1, metrics.FailedBatches);
+        Assert.False(session.IsCancellationRequested);
+        Assert.True(outbound.Reader.TryRead(out var encoded));
+        var decoded = Assert.IsType<LinkResult>(LinkCodec.Decode(encoded!));
+        Assert.Equal(batchId, decoded.BatchId);
+        Assert.Empty(decoded.Response.Jobs);
+    }
+
+    [Fact]
+    public void DeterministicBatchEngine_MergeDeltas_ThrowsInvalidDataOnNonFiniteOverflow()
+    {
+        var merge = typeof(DeterministicBatchEngine).GetMethod("MergeDeltas", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var playerId = Domain.Common.PlayerId.New();
+        var key = new Domain.Economy.AssetKey(new Domain.Common.ItemId("currency.spirit-stone"));
+        IReadOnlyList<Domain.Economy.AssetDelta> overflow =
+        [
+            new(playerId, key, double.MaxValue, "test"),
+            new(playerId, key, double.MaxValue, "test")
+        ];
+        var ex = Assert.Throws<TargetInvocationException>(() => merge.Invoke(null, [overflow]));
+        Assert.IsType<InvalidDataException>(ex.InnerException);
+    }
+
     private static Task<object> ReceiveAsync(bool serverSide, WebSocket socket, int maxBytes, CancellationToken token)
     {
         if (serverSide) return ComputeLinkEndpoint.ReceiveMessageAsync(socket, maxBytes, token);
@@ -146,6 +220,45 @@ public sealed class ComputeLinkTransportTests
                 _fragmentRead = 0;
             }
             return new ValueWebSocketReceiveResult(count, WebSocketMessageType.Text, _fragment == fragmentLengths.Length);
+        }
+
+        public override ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
+        {
+            Sent.Add(buffer.ToArray());
+            return ValueTask.CompletedTask;
+        }
+
+        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
+        {
+            CloseOutputSent = true;
+            return Task.CompletedTask;
+        }
+
+        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
+            => Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        public override void Abort() { }
+        public override void Dispose() { }
+        public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    private sealed class MultiFrameSocket(IReadOnlyList<byte[]> frames) : WebSocket
+    {
+        private int _index;
+        public List<byte[]> Sent { get; } = [];
+        public bool CloseOutputSent { get; private set; }
+        public override WebSocketCloseStatus? CloseStatus => null;
+        public override string? CloseStatusDescription => null;
+        public override WebSocketState State => WebSocketState.Open;
+        public override string? SubProtocol => null;
+
+        public override async ValueTask<ValueWebSocketReceiveResult> ReceiveAsync(Memory<byte> buffer, CancellationToken cancellationToken)
+        {
+            if (_index >= frames.Count)
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            var frame = frames[_index++];
+            frame.CopyTo(buffer);
+            return new ValueWebSocketReceiveResult(frame.Length, WebSocketMessageType.Text, endOfMessage: true);
         }
 
         public override ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)

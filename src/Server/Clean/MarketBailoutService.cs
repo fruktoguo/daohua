@@ -683,9 +683,7 @@ public sealed class MarketBailoutService(
             }
         }
 
-        var originalRemaining = order.RemainingQuantity;
         var originalPrice = order.Price;
-        var remainder = Math.Floor(originalRemaining - fillQty);
         await ClearWandererStaleOrderBestEffortAsync(instrument, cancellationToken).ConfigureAwait(false);
 
         // 一旦开始撤销玩家原单，后续成交、补偿重挂与限额记账必须完整跑完，禁止被外部取消中断。
@@ -693,18 +691,37 @@ public sealed class MarketBailoutService(
 
         // 1. 撤掉玩家原价挂单（解冻资金或物品）。
         var playerAdapter = services.GetService<IMarketPlayerOrderGateway>();
-        if (playerAdapter is not null)
+        CancellationResult cancellation;
+        try
         {
-            await playerAdapter.CancelMarketOrderAsync(
-                order.OrderId, order.OwnerId, instrument,
-                $"market-cancel:{order.OwnerId.Value:D}:{order.OrderId.Value:D}", commitToken, allowAcceptingBailout: true).ConfigureAwait(false);
+            cancellation = playerAdapter is not null
+                ? await playerAdapter.CancelMarketOrderAsync(
+                    order.OrderId, order.OwnerId, instrument,
+                    $"market-cancel:{order.OwnerId.Value:D}:{order.OrderId.Value:D}", commitToken, allowAcceptingBailout: true).ConfigureAwait(false)
+                : await marketRuntime.CancelAsync(
+                    order.OrderId, order.OwnerId, instrument,
+                    $"market-cancel:{order.OwnerId.Value:D}:{order.OrderId.Value:D}", commitToken).ConfigureAwait(false);
         }
-        else
+        catch (DomainException ex) when (ex.Code is DomainErrorCode.InvalidTransition or DomainErrorCode.NotFound)
         {
-            await marketRuntime.CancelAsync(
-                order.OrderId, order.OwnerId, instrument,
-                $"market-cancel:{order.OwnerId.Value:D}:{order.OrderId.Value:D}", commitToken).ConfigureAwait(false);
+            await repository.MarkOfferStatusAsync(offer.OrderId, "invalidated", now, commitToken).ConfigureAwait(false);
+            return new MarketNpcOfferSettleResponseDto(false, 0, offer.QuotedPrice, "原挂单已被其他道友抢先成交或撤销，议价已失效。");
         }
+
+        var actualRemaining = Math.Floor(cancellation.Order.RemainingQuantity);
+        if (actualRemaining < 1)
+        {
+            await repository.MarkOfferStatusAsync(offer.OrderId, "invalidated", now, commitToken).ConfigureAwait(false);
+            return new MarketNpcOfferSettleResponseDto(false, 0, offer.QuotedPrice, "原挂单已被其他道友抢先成交或撤销，议价已失效。");
+        }
+        fillQty = Math.Min(fillQty, actualRemaining);
+        if (fillQty < 1)
+        {
+            await RelistRemainderBestEffortAsync(playerAdapter, order.OwnerId, instrument, side, originalPrice, actualRemaining, now, commitToken).ConfigureAwait(false);
+            await repository.MarkOfferStatusAsync(offer.OrderId, "invalidated", now, commitToken).ConfigureAwait(false);
+            return new MarketNpcOfferSettleResponseDto(false, 0, offer.QuotedPrice, "当前可交割额度不足，已为你恢复原挂单。");
+        }
+        var remainder = Math.Floor(actualRemaining - fillQty);
 
         // 2. 先让云游散修按议价挂出精确数量对手单，再让玩家吃单成交（有更优真实玩家盘口时真实玩家优先）。
         var counterSide = side == MarketSide.Buy ? MarketSide.Sell : MarketSide.Buy;
@@ -755,7 +772,7 @@ public sealed class MarketBailoutService(
             // 原单已撤除后任何异常（余额变动、锁竞争、数据库瞬态故障等）均必须先清理散修残单并按原价原剩余量挂回玩家挂单，杜绝吞单。
             logger.LogWarning(ex, "云游散修交割异常，正在原价恢复原单 orderId={OrderId}", offer.OrderId);
             await CancelWandererResidualOrderBestEffortAsync(wandererOrderId, instrument, commitToken).ConfigureAwait(false);
-            await RelistRemainderBestEffortAsync(playerAdapter, order.OwnerId, instrument, side, originalPrice, originalRemaining, now, commitToken).ConfigureAwait(false);
+            await RelistRemainderBestEffortAsync(playerAdapter, order.OwnerId, instrument, side, originalPrice, actualRemaining, now, commitToken).ConfigureAwait(false);
             await repository.MarkOfferStatusAsync(offer.OrderId, "invalidated", now, commitToken).ConfigureAwait(false);
             var failureReason = ex is EconomyInsufficientBalanceException or DomainException
                 ? "余额变动导致交割失败，已为你恢复原挂单。"

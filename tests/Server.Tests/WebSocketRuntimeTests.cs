@@ -366,4 +366,24 @@ public sealed class WebSocketRuntimeTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => Task.FromException<HttpResponseMessage>(new HttpRequestException("upstream 502", null, System.Net.HttpStatusCode.BadGateway));
     }
+
+    [Fact]
+    public void TruncateCloseReasonUtf8_PreservesRuneBoundariesWithin123Bytes()
+    {
+        Assert.Equal(string.Empty, WebSocketEndpoint.TruncateCloseReasonUtf8(null));
+        Assert.Equal("正常短原因", WebSocketEndpoint.TruncateCloseReasonUtf8("正常短原因"));
+
+        // 42 个中文字符 = 126 UTF-8 字节，截断后应恰好保留 41 个完整汉字（123 字节）。
+        var longChinese = new string('道', 42);
+        var truncatedChinese = WebSocketEndpoint.TruncateCloseReasonUtf8(longChinese);
+        Assert.Equal(41, truncatedChinese.Length);
+        Assert.Equal(123, System.Text.Encoding.UTF8.GetByteCount(truncatedChinese));
+
+        // 121 字节前缀 + 4 字节补充平面字符（剑 Emoji），不得切出半截代理对。
+        var prefix121 = new string('a', 121);
+        var withAstral = prefix121 + "\U0001F5E1";
+        var truncatedAstral = WebSocketEndpoint.TruncateCloseReasonUtf8(withAstral);
+        Assert.Equal(121, System.Text.Encoding.UTF8.GetByteCount(truncatedAstral));
+        Assert.Equal(prefix121, truncatedAstral);
+    }
 }

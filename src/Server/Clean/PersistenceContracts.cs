@@ -150,7 +150,7 @@ public interface IOutboxRepository
     /// <summary>投递成功后按租约令牌标记 delivered_at；令牌不匹配视为租约已转移，静默忽略。</summary>
     ValueTask MarkDeliveredAsync(Guid outboxId, Guid leaseToken, CancellationToken cancellationToken = default);
     /// <summary>投递失败时释放租约并按 retryAfter 推迟下次可见时间，error 留作诊断。</summary>
-    ValueTask ReleaseAsync(Guid outboxId, Guid leaseToken, string error, TimeSpan retryAfter, CancellationToken cancellationToken = default);
+    ValueTask ReleaseAsync(Guid outboxId, Guid leaseToken, string error, TimeSpan retryAfter, CancellationToken cancellationToken = default, bool countAttempt = true);
 }
 
 /// <summary>一笔资产余额增减。</summary>

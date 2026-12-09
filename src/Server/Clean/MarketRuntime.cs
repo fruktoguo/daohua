@@ -1135,7 +1135,10 @@ public sealed class MarketRuntime : IHostedService, IAsyncDisposable
             "cancelled" => MarketOrderStatus.Cancelled,
             "expired" => MarketOrderStatus.Expired,
             _ => throw new InvalidDataException("数据库市场订单状态无效。")
-        });
+        },
+        ExclusiveCounterpartyId: MarketBailoutIdentity.IsWanderer(stored.OwnerPlayerId)
+            ? new PlayerId(MarketBailoutIdentity.PlayerId)
+            : null);
 }
 
 /// <summary>

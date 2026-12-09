@@ -160,6 +160,7 @@ public sealed class PostgresAccountRiskRepository(
         await using var updated = new NpgsqlCommand("SELECT updated_at FROM platform.account_risk_policy WHERE policy_id=1", connection);
         var updatedAt = await updated.ExecuteScalarAsync(cancellationToken);
         return new { policy = new { policy.Enabled, policy.RequireDeviceSignal, policy.RegistrationEnabled, policy.MaxAccountsPerPerson, policy.MaxAccountsPerDevice,
+            policy.MaxActiveAccountsPerDevice, DeviceQuotaOverrides = policy.DeviceQuotaOverrides ?? [],
             policy.RiskThreshold, policy.HighRiskAction, policy.Modules, updatedAt }, stats, recentEvents = events, associations };
     }
 
@@ -482,12 +483,23 @@ public sealed class PostgresAccountRiskRepository(
         return counts;
     }
 
+    /// <summary>同设备活跃/挂机账号候选（附带最近活跃时刻，供超限时按最近活跃优先保留）。</summary>
+    public sealed record ActiveDeviceAccountCandidate(
+        Protocol.EvictedDeviceAccountDto Account,
+        DateTimeOffset LastSeenAt);
+
+    /// <summary>同设备活跃/挂机查询快照：含设备级哈希与该设备已关联账号名集合（供白名单匹配）。</summary>
+    public sealed record ActiveDeviceAccountsSnapshot(
+        IReadOnlyList<ActiveDeviceAccountCandidate> ActiveOthers,
+        IReadOnlyList<string> DeviceHashes,
+        IReadOnlyList<string> AssociatedAccountNames);
+
     /// <summary>
-    /// 查询与当前设备信号关联、除指定账号外仍处于在线或离线挂机状态的账号与角色信息。
+    /// 查询与当前设备信号关联、除指定账号外仍处于在线或离线挂机状态的账号与角色信息（按最近活跃降序）。
     /// 仅匹配设备级精确信号（受保护设备 Cookie 的 device_id 与非 Android 桌面端 fp: 稳定主体），
     /// 绝不匹配 IP/网段/粗粒度硬件配置哈希，避免误伤同网络或同型号设备的其他玩家。
     /// </summary>
-    public async ValueTask<IReadOnlyList<Protocol.EvictedDeviceAccountDto>> FindActiveDeviceAccountsAsync(
+    public async ValueTask<ActiveDeviceAccountsSnapshot> FindActiveDeviceAccountsAsync(
         Guid excludeAccountId,
         AccountRiskSignals? signals,
         DateTimeOffset now,
@@ -495,25 +507,51 @@ public sealed class PostgresAccountRiskRepository(
         IReadOnlyCollection<Guid>? inMemoryActivePlayerIds = null)
     {
         var pairs = new List<(string Kind, string Hash)>(2);
+        var deviceHashes = new List<string>(2);
         if (!string.IsNullOrWhiteSpace(signals?.DeviceId))
         {
             var normalized = signals.DeviceId.Trim().ToUpperInvariant();
             if (normalized.Length <= 256)
-                pairs.Add((AccountRiskSignalKind.DeviceId, hasher.HashValue(AccountRiskSignalKind.DeviceId, normalized)));
+            {
+                var hash = hasher.HashValue(AccountRiskSignalKind.DeviceId, normalized);
+                pairs.Add((AccountRiskSignalKind.DeviceId, hash));
+                deviceHashes.Add(hash);
+            }
         }
         if (!string.IsNullOrWhiteSpace(signals?.PersonKey)
             && signals.PersonKey.StartsWith("fp:", StringComparison.OrdinalIgnoreCase))
         {
             var normalized = signals.PersonKey.Trim().ToUpperInvariant();
             if (normalized.Length <= 256)
-                pairs.Add((AccountRiskSignalKind.Person, hasher.HashValue(AccountRiskSignalKind.Person, normalized)));
+            {
+                var hash = hasher.HashValue(AccountRiskSignalKind.Person, normalized);
+                pairs.Add((AccountRiskSignalKind.Person, hash));
+                deviceHashes.Add(hash);
+            }
         }
-        if (pairs.Count == 0) return [];
+        if (pairs.Count == 0) return new([], [], []);
 
         var inMemoryIds = inMemoryActivePlayerIds is { Count: > 0 } ? inMemoryActivePlayerIds.ToArray() : Array.Empty<Guid>();
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
-            SELECT DISTINCT pl.player_id, a.login_normalized, pl.display_name
+            SELECT pl.player_id,
+                   a.login_normalized,
+                   pl.display_name,
+                   max(s.last_seen_at) AS latest_seen_at,
+                   (
+                     pl.player_id = ANY($5)
+                     OR p.presence = 'online'
+                     OR (
+                       p.presence = 'offline'
+                       AND p.offline_since IS NOT NULL
+                       AND p.offline_since >= $4 - CASE
+                         WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since
+                         THEN interval '72 hours'
+                         ELSE interval '48 hours'
+                       END
+                     )
+                   ) AS is_active,
+                   (a.account_id <> $3) AS is_other
             FROM unnest($1::text[], $2::text[]) AS target(kind, hash)
             JOIN identity.account_risk_signals s
               ON s.signal_kind = target.kind AND s.signal_hash = target.hash
@@ -523,21 +561,9 @@ public sealed class PostgresAccountRiskRepository(
               ON pl.account_id = a.account_id
             LEFT JOIN game.player_projection p
               ON p.player_id = pl.player_id
-            WHERE a.account_id <> $3
-              AND a.is_bot = false
-              AND (
-                pl.player_id = ANY($5)
-                OR p.presence = 'online'
-                OR (
-                  p.presence = 'offline'
-                  AND p.offline_since IS NOT NULL
-                  AND p.offline_since >= $4 - CASE
-                    WHEN p.monthly_card_expires_at IS NOT NULL AND p.monthly_card_expires_at > p.offline_since
-                    THEN interval '72 hours'
-                    ELSE interval '48 hours'
-                  END
-                )
-              )
+            WHERE a.is_bot = false
+            GROUP BY pl.player_id, a.account_id, a.login_normalized, pl.display_name, p.presence, p.offline_since, p.monthly_card_expires_at
+            ORDER BY latest_seen_at DESC
             """, connection);
         command.Parameters.AddWithValue(pairs.Select(item => item.Kind).ToArray());
         command.Parameters.AddWithValue(pairs.Select(item => item.Hash).ToArray());
@@ -545,11 +571,24 @@ public sealed class PostgresAccountRiskRepository(
         command.Parameters.AddWithValue(now);
         command.Parameters.AddWithValue(inMemoryIds);
 
-        var result = new List<Protocol.EvictedDeviceAccountDto>();
+        var activeOthers = new List<ActiveDeviceAccountCandidate>();
+        var associatedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
-            result.Add(new Protocol.EvictedDeviceAccountDto(reader.GetGuid(0), reader.GetString(1), reader.GetString(2)));
-        return result;
+        {
+            var playerId = reader.GetGuid(0);
+            var accountName = reader.GetString(1);
+            var displayName = reader.GetString(2);
+            var lastSeenAt = reader.GetFieldValue<DateTimeOffset>(3);
+            var isActive = !reader.IsDBNull(4) && reader.GetBoolean(4);
+            var isOther = reader.GetBoolean(5);
+            associatedNames.Add(accountName);
+            if (isOther && isActive)
+                activeOthers.Add(new ActiveDeviceAccountCandidate(
+                    new Protocol.EvictedDeviceAccountDto(playerId, accountName, displayName),
+                    lastSeenAt));
+        }
+        return new ActiveDeviceAccountsSnapshot(activeOthers, deviceHashes, [.. associatedNames]);
     }
 
     /// <summary>按角色 ID 查询账号名与道号（用于补齐仅在内存会话表命中时的提示信息）。</summary>

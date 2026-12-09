@@ -146,6 +146,7 @@ public static partial class DuelScriptEngine
                     var activeStrikes = new bool[strikeCount];
                     var hpSpents = new double[strikeCount];
                     var rawPowers = new double[strikeCount];
+                    var ranhunStacksByStrike = new double[strikeCount];
                     var allTargetDamages = new (bool Hit, double Damage, bool Critical)[strikeCount][];
 
                     // 阶段 2a：在任何敌方 LandTalisman 落伤前，统一扣除全部候选施放者的波初百分比气血/灵力代价并同步损血派生层数（如「罡锋」）。
@@ -164,12 +165,15 @@ public static partial class DuelScriptEngine
                         if (!activeStrikes[s]) continue;
                         var strike = plannedStrikes[s];
                         var targetDamages = new (bool Hit, double Damage, bool Critical)[strike.Targets.Count];
+                        var effectiveCaster = strike.Caster.EffectiveStats;
+                        var strikeSpec = strike.Slot.Consumable.Strike!;
+                        ranhunStacksByStrike[s] = DeterministicCombatEngine.ResolveConsumableRanhunStacks(
+                            strike.Slot.Item, strikeSpec, effectiveCaster);
                         var rawPower = 0d;
                         if (strike.HasDirectDamage)
                         {
-                            var effectiveCaster = strike.Caster.EffectiveStats;
                             rawPower = DeterministicCombatEngine.ResolveConsumableStrikePower(
-                                strike.Slot.Item, strike.Slot.Consumable.Strike!, effectiveCaster);
+                                strike.Slot.Item, strikeSpec, effectiveCaster);
                             var strikeStats = effectiveCaster with
                             {
                                 AttackPower = rawPower,
@@ -208,6 +212,7 @@ public static partial class DuelScriptEngine
                         var itemId = strike.Slot.Item.Id.Value;
                         var hpSpent = hpSpents[s];
                         var rawPower = rawPowers[s];
+                        var ranhunStacks = ranhunStacksByStrike[s];
                         var targetDamages = allTargetDamages[s];
                         encounter.ActionRecorder?.BeginAction(encounter.ElapsedSeconds, strike.Caster, DuelRecordActionKind.Item, itemId);
                         try
@@ -251,8 +256,8 @@ public static partial class DuelScriptEngine
                                 }
                                 if (hit)
                                 {
-                                    if (strike.RanhunStacks > 0 && foe.IsAlive)
-                                        CombatTraitReactions.AddRanhunStacks(strike.Caster, foe, strike.RanhunStacks, encounter.ElapsedSeconds, encounter);
+                                    if (ranhunStacks > 0 && foe.IsAlive)
+                                        CombatTraitReactions.AddRanhunStacks(strike.Caster, foe, ranhunStacks, encounter.ElapsedSeconds, encounter);
                                     if (strike.OnHitBuff is { ValueKind: JsonValueKind.Object } onHitSpec && foe.IsAlive)
                                         Systems.CombatActSystem.GrantBuff(onHitSpec, strike.Caster, foe, encounter.ElapsedSeconds, 1.0, itemId, encounter, includeCasterSkillBonus: false);
                                 }
@@ -468,12 +473,11 @@ public static partial class DuelScriptEngine
                         }
                         var hasDirectDamage = strike.ManaDamageRatio > 0 || strike.HitpointDamageRatio > 0
                             || strike.SpellAttackRatio > 0 || strike.PhysicalAttackRatio > 0 || strike.FlatDamage > 0;
-                        var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(slot.Item, strike, caster.Stats);
                         var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, strike.Element);
                         (plannedStrikes ??= []).Add(new PlannedStrike(
                             caster, targets, runtime, slot, manaCost, hpCost, effectiveCooldown,
                             strike.DamageKind, strikeElement, hasDirectDamage,
-                            ranhunStacks, strike.OnHitBuff));
+                            strike.OnHitBuff));
                         break;
                     }
 

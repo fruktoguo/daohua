@@ -207,6 +207,11 @@ public sealed class PostgresCheckinRepository(
                         RewardItemId: DailyCheckinRules.RewardItemId,
                         Status: status);
                 }
+                if (unknown is not null)
+                {
+                    unknown = null;
+                    txId = Guid.NewGuid();
+                }
 
                 var effectiveStreakDays = DailyCheckinRules.ResolveEffectiveStreakDays(
                     current?.LastClaimDayIndex,

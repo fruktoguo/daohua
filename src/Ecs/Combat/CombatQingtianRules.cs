@@ -23,11 +23,18 @@ internal static class CombatQingtianRules
     /// <summary>到达 50 层时给 1 层初怒，不消费擎天双抗。</summary>
     internal static void AddGuard(CombatEncounterState? encounter, CombatantState unit, double hits)
     {
-        if (unit.BuffStacks(CombatTraitRules.QingtianBuffId) >= GuardCap) return;
+        var before = unit.BuffStacks(CombatTraitRules.QingtianBuffId);
+        if (before >= GuardCap) return;
         var guard = new CombatBuffState(CombatTraitRules.QingtianBuffId,
             CombatTraitRules.BattleLifetimeSeconds, hits, "擎天", ResetOnWave: true, Effects: GuardEffects);
         var applied = CombatBuffTags.GrantAbility(encounter, unit, unit, guard, GuardCap, keepMax: false);
-        if (applied >= GuardCap) AddRage(encounter, unit);
+        if (encounter?.ActiveWave is null && applied > 0)
+        {
+            encounter?.ActionRecorder?.RecordBuff(unit, unit, CombatTraitRules.QingtianBuffId, applied,
+                DuelRecordActionKind.Trait, encounter.ElapsedSeconds, CombatTraitRules.QingtianZhinuTraitId);
+        }
+        if (applied >= GuardCap || (encounter?.ActiveWave is not null && Math.Min(GuardCap, before + hits) >= GuardCap))
+            AddRage(encounter, unit);
     }
 
     /// <summary>普攻完成后发放新怒层；同刻延迟写入，不改变本次攻击的旧层。</summary>
@@ -36,7 +43,12 @@ internal static class CombatQingtianRules
         if (unit.BuffStacks(CombatTraitRules.QingtianRageBuffId) >= RageCap) return;
         var rage = new CombatBuffState(CombatTraitRules.QingtianRageBuffId,
             CombatTraitRules.BattleLifetimeSeconds, 1, "擎天之怒", ResetOnWave: true);
-        CombatBuffTags.GrantAbility(encounter, unit, unit, rage, RageCap, keepMax: false);
+        var applied = CombatBuffTags.GrantAbility(encounter, unit, unit, rage, RageCap, keepMax: false);
+        if (encounter?.ActiveWave is null && applied > 0)
+        {
+            encounter?.ActionRecorder?.RecordBuff(unit, unit, CombatTraitRules.QingtianRageBuffId, applied,
+                DuelRecordActionKind.Trait, encounter.ElapsedSeconds, CombatTraitRules.QingtianZhinuTraitId);
+        }
     }
 
     /// <summary>阵亡或波次结束时清除两种状态。</summary>

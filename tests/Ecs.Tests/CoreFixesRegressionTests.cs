@@ -724,4 +724,65 @@ public sealed class CoreFixesRegressionTests
         SimulationEngine.AdvanceTo(soloMember, target, catalog);
         Assert.Equal(target, soloMember.LastSimulatedAt);
     }
+
+    [Fact]
+    public async Task DeterministicCatchUpEngine_DisposeSerializesInFlightAdvanceAndDisposedRuntimeThrows()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "补算停机并发修士", SeedTime, catalog.Fingerprint);
+        PlayerAttributeResolver.Apply(player, catalog);
+        player.World.NodeId = "node.cloud-peak";
+        player.Enqueue(new ActionIntent(new ActionId("cultivation.draw-qi"), -1), SeedTime, catalog.Actions);
+        var bundle = EncodeBundle(player, SeedTime);
+
+        var engine = new DeterministicCatchUpEngine(catalog);
+        var advanceTask = Task.Run(async () =>
+            await engine.AdvanceAsync(bundle, [], SeedTime.AddMinutes(30), SeedTime.AddMinutes(30)));
+        await Task.Delay(5);
+        engine.Dispose();
+
+        try
+        {
+            var res = await advanceTask;
+            Assert.True(res.LastSimulatedAt >= SeedTime);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Dispose 先于 AdvanceAsync 抢到串行门闩时按标准已释放语义拒绝，不撕裂底层 YuoWorld。
+        }
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
+            await engine.AdvanceAsync(bundle, [], SeedTime.AddMinutes(1), SeedTime.AddMinutes(1)));
+
+        var runtime = new EcsGameRuntime(catalog);
+        runtime.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => runtime.CreatePlayer(player));
+        Assert.Throws<ObjectDisposedException>(() => runtime.CreateMapNode(catalog.WorldGraph.Nodes.First()));
+        Assert.Throws<ObjectDisposedException>(() => runtime.CreateMonster("enemy.wood-spirit"));
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await runtime.RunOnceAsync(SeedTime.AddSeconds(10)));
+    }
+
+    [Fact]
+    public async Task EcsWorldShard_SimulationEventsBuffer_IsBoundedTo512LatestEvents()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        using var runtime = new EcsGameRuntime(catalog);
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "事件尾窗修士", SeedTime, catalog.Fingerprint);
+        PlayerAttributeResolver.Apply(player, catalog);
+        player.World.NodeId = "node.yunxi-village";
+        player.Enqueue(new ActionIntent(new ActionId("cultivation.draw-qi"), -1), SeedTime, catalog.Actions);
+        var playerId = runtime.CreatePlayer(player);
+
+        var cursor = SeedTime;
+        for (var step = 0; step < 30; step++)
+        {
+            cursor = cursor.AddMinutes(5);
+            await runtime.RunPlayerOnceAsync(playerId, cursor);
+            _ = runtime.DrainSimulationResult(playerId);
+        }
+
+        var drainedEvents = runtime.DrainSimulationEvents(playerId);
+        Assert.InRange(drainedEvents.Count, 1, 512);
+        Assert.Empty(runtime.DrainSimulationEvents(playerId));
+    }
 }

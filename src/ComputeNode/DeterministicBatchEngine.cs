@@ -209,11 +209,16 @@ public sealed class DeterministicBatchEngine : IDisposable
         var merged = new Dictionary<(string AssetId, string Variant), double>();
         foreach (var delta in deltas)
         {
+            if (!double.IsFinite(delta.QuantityDelta))
+                throw new InvalidDataException("资产增量不是有限数值。");
             var key = (delta.Asset.ItemId.Value, delta.Asset.Variant);
-            merged[key] = merged.TryGetValue(key, out var sum) ? sum + delta.QuantityDelta : delta.QuantityDelta;
+            var next = merged.TryGetValue(key, out var sum) ? sum + delta.QuantityDelta : delta.QuantityDelta;
+            if (!double.IsFinite(next))
+                throw new InvalidDataException("资产增量不是有限数值。");
+            merged[key] = next;
         }
         var rows = merged
-            .Where(pair => pair.Value != 0 && double.IsFinite(pair.Value))
+            .Where(pair => pair.Value != 0)
             .Select(pair => new AssetDeltaRow(pair.Key.AssetId, pair.Key.Variant, pair.Value))
             .OrderBy(row => row.AssetId, StringComparer.Ordinal)
             .ThenBy(row => row.Variant, StringComparer.Ordinal)

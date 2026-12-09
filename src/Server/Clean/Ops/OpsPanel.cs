@@ -26,7 +26,8 @@ public sealed record OpsDrainRequest(Guid? NodeId);
 
 /// <summary>运维面板可修改的账号检测策略；所有阈值由服务端校验。</summary>
 public sealed record OpsAccountRiskPolicyRequest(bool Enabled, bool RequireDeviceSignal, bool RegistrationEnabled, int MaxAccountsPerPerson,
-    int MaxAccountsPerDevice, int RiskThreshold, string HighRiskAction, IReadOnlyList<AccountRiskModulePolicy> Modules);
+    int MaxAccountsPerDevice, int RiskThreshold, string HighRiskAction, IReadOnlyList<AccountRiskModulePolicy> Modules,
+    int MaxActiveAccountsPerDevice = 1, IReadOnlyList<DeviceQuotaOverride>? DeviceQuotaOverrides = null);
 
 /// <summary>
 /// 运维监控面板。
@@ -102,9 +103,27 @@ public static class OpsPanel
         {
             if (RejectWriteRequest(context, opts) is { } rejected) return rejected;
             var current = await risk.LoadPolicyAsync(ct);
+            var sanitizedOverrides = (request.DeviceQuotaOverrides ?? [])
+                .Select(static item =>
+                {
+                    if (item is null) return null!;
+                    var cleanNote = item.Note is null ? null : Domain.Common.Utf8TextSanitizer.SanitizeSingleLine(item.Note);
+                    return new DeviceQuotaOverride(
+                        AccountRiskPolicy.NormalizeOverrideTarget(item.Target),
+                        item.MaxActiveAccounts,
+                        string.IsNullOrWhiteSpace(cleanNote) ? null : cleanNote);
+                })
+                .ToArray();
+            var sanitizedModules = request.Modules?
+                .Select(static module => module is null
+                    ? null!
+                    : module with { Name = Domain.Common.Utf8TextSanitizer.SanitizeSingleLine(module.Name) })
+                .ToArray();
             var policy = current with { Enabled = request.Enabled, RequireDeviceSignal = request.RequireDeviceSignal, RegistrationEnabled = request.RegistrationEnabled,
                 MaxAccountsPerPerson = request.MaxAccountsPerPerson, MaxAccountsPerDevice = request.MaxAccountsPerDevice,
-                RiskThreshold = request.RiskThreshold, HighRiskAction = request.HighRiskAction, Modules = request.Modules };
+                MaxActiveAccountsPerDevice = request.MaxActiveAccountsPerDevice,
+                DeviceQuotaOverrides = sanitizedOverrides,
+                RiskThreshold = request.RiskThreshold, HighRiskAction = request.HighRiskAction, Modules = sanitizedModules! };
             try { policy.Validate(); }
             catch (InvalidOperationException) { return Results.BadRequest(new { code = "INVALID_RISK_POLICY", message = "账号检测策略无效。" }); }
             await risk.ReplacePolicyAsync(policy, ct);

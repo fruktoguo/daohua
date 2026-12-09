@@ -575,6 +575,12 @@ public sealed partial class PlayerAggregate
             throw new DomainException(DomainErrorCode.InvariantViolation, "斗法挂载时远征状态无效。");
         if (Duel.ActiveDuelId != playback.DuelId)
             throw new DomainException(DomainErrorCode.InvariantViolation, "斗法挂载与预约标识不一致。");
+        var soloConversionCarry = expedition.SoloConversionCarry;
+        if (_actions[0].Participation is null && expedition.Phase == CombatExpeditionPhase.Combat)
+        {
+            soloConversionCarry = AttackConversionRules.ExtractFromCombatSnapshot(
+                expedition.PlayerState?.Buffs, expedition.BattleElapsedSeconds);
+        }
         var resources = Resources;
         resources.Hitpoints = resources.MaxHitpoints;
         resources.Manapoints = resources.MaxManapoints;
@@ -591,6 +597,7 @@ public sealed partial class PlayerAggregate
             PlayerAttackCount = 0,
             PlayerThreat = 0,
             Outcome = CombatOutcome.Running,
+            SoloConversionCarry = soloConversionCarry,
             // 必须显式清零 PVE 战斗残留（倒地复活倒计时/单位快照/盟友），避免触发 CombatExpeditionState.IsValid 拒载。
             PlayerRespawnAtSeconds = null,
             PlayerState = null,

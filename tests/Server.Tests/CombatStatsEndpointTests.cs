@@ -377,6 +377,40 @@ public sealed class CombatStatsEndpointTests
         Assert.Equal(new[] { ordinary }, BuffIds(document.RootElement.GetProperty("buffs")));
         Assert.Equal(new[] { ordinary }, QueueBuffIds(state, 0));
 
+        var twoMemberSpec = new ActionParticipationSpec("party-two", encounterId, baseState.World.NodeId,
+            7, 0, 1_700_000_000,
+            [
+                new ActionParticipantSnapshot(Self.ToString("D"), "剑修", 1, 0, 0, 500, 0, stats, []),
+                new ActionParticipantSnapshot(Ally.ToString("D"), "道友", 1, 0, 0, 500, 0, stats, [])
+            ])
+        { ActionId = actionId };
+        var allyCarry = new PlayerCombatBuffState([new(ordinary, 15), new(yang, 25), new($"{yang}-suppression", 25)]);
+        var partyDuelPending = new QueuedActionState(Guid.NewGuid(), new(actionId, 1), DateTimeOffset.UnixEpoch,
+            ActionQueueStatus.Running, 1, 1, 0,
+            Expedition: search with
+            {
+                Phase = CombatExpeditionPhase.DuelPending,
+                Allies = [new ExpeditionAllyState(1, new CombatantSnapshot(500, 0, 0, 0, 0), CombatBuffs: allyCarry)]
+            },
+            Participation: new ActionParticipationBinding(twoMemberSpec));
+        var partyDuelState = baseState with
+        {
+            Actions = [partyDuelPending],
+            Combat = baseState.Combat with { Buffs = allyCarry }
+        };
+        host.Runtime.Loaded[Self] = MakeSnapshot(catalog, Self, "剑修", partyDuelState);
+        var partyQueueJson = JsonSerializer.SerializeToElement(
+            ProtocolSnapshotMapper.ToActionQueueSection(partyDuelState.Actions, catalog,
+                playerCarriedBuffs: partyDuelState.Combat.Buffs, state: partyDuelState),
+            ProtocolJson.Options);
+        var allySnapBuffs = partyQueueJson[0].GetProperty("expedition").GetProperty("allies")[1].GetProperty("buffs");
+        Assert.Equal(new[] { ordinary }, BuffIds(allySnapBuffs));
+
+        using var allyDuelResp = await host.Client.GetAsync($"/api/v1/players/{Self}/combat-stats?side=ally&index=1");
+        Assert.Equal(HttpStatusCode.OK, allyDuelResp.StatusCode);
+        using var allyDuelDoc = JsonDocument.Parse(await allyDuelResp.Content.ReadAsStringAsync());
+        Assert.Equal(new[] { ordinary }, BuffIds(allyDuelDoc.RootElement.GetProperty("buffs")));
+
         string?[] QueueBuffIds(PlayerAggregateState player, int row)
         {
             var actions = ProtocolSnapshotMapper.ToActionQueueSection(player.Actions, catalog,

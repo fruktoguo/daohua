@@ -1172,7 +1172,8 @@ public sealed partial class PlayerAggregate
     /// </summary>
     public void SetAvatar(string? avatar)
     {
-        var normalized = NormalizeAvatar(avatar);
+        if (!TryResolveSelectableAvatar(avatar, out var normalized))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "未知的本命形象标识。");
         if (!Settings.IsAvatarUnlocked(normalized))
             throw new DomainException(DomainErrorCode.InvalidTransition, "形象尚未解锁，无法佩戴。");
         if (string.Equals(Settings.Avatar, normalized, StringComparison.Ordinal)) return;
@@ -1185,7 +1186,8 @@ public sealed partial class PlayerAggregate
     /// </summary>
     public bool UnlockAvatar(string? avatar)
     {
-        var normalized = NormalizeAvatar(avatar);
+        if (!TryResolveSelectableAvatar(avatar, out var normalized))
+            throw new DomainException(DomainErrorCode.InvalidArgument, "未知的本命形象标识。");
         if (Settings.UnlockAvatar(normalized))
         {
             Touch(PlayerSectionKind.Settings);
@@ -1210,13 +1212,98 @@ public sealed partial class PlayerAggregate
     /// <summary>规整化本命形象外观标识。</summary>
     public static string NormalizeAvatar(string? avatar)
     {
+        if (TryResolveSelectableAvatar(avatar, out var canonical))
+            return canonical;
         if (string.IsNullOrWhiteSpace(avatar)) return "player";
         var trimmed = avatar.Trim().ToLowerInvariant();
-        if (trimmed is "default" or "female" or "player-female") return "player";
-        if (trimmed is "male") return "player-male";
         if (trimmed.Length <= 64 && trimmed.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
             return trimmed;
         return "player";
+    }
+
+    /// <summary>解析并校验前端可选本命形象白名单标识，成功时输出服务端权威持久化标识。</summary>
+    public static bool TryResolveSelectableAvatar(string? avatar, out string normalized)
+    {
+        normalized = PlayerSettingsState.DefaultFemaleAvatar;
+        if (string.IsNullOrWhiteSpace(avatar)) return false;
+        var clean = avatar.Trim().ToLowerInvariant();
+        switch (clean)
+        {
+            case "default":
+            case "player":
+            case "female":
+            case "player-female":
+                normalized = PlayerSettingsState.DefaultFemaleAvatar;
+                return true;
+            case "male":
+            case "player-male":
+                normalized = PlayerSettingsState.DefaultMaleAvatar;
+                return true;
+            case "gothic-lolita":
+            case "avatar-gothic-lolita":
+                normalized = "gothic-lolita";
+                return true;
+            case "katana-jk":
+            case "avatar-katana-jk":
+                normalized = "katana-jk";
+                return true;
+            case "mecha-petite":
+            case "avatar-mecha-petite":
+                normalized = "mecha-petite";
+                return true;
+            case "hoodie-jk":
+            case "avatar-hoodie-jk":
+                normalized = "hoodie-jk";
+                return true;
+            case "magic-male":
+            case "avatar-magic-male":
+                normalized = "magic-male";
+                return true;
+            case "magic-female":
+            case "avatar-magic-female":
+                normalized = "magic-female";
+                return true;
+            case "fire-male":
+            case "avatar-fire-male":
+                normalized = "fire-male";
+                return true;
+            case "fire-female":
+            case "avatar-fire-female":
+                normalized = "fire-female";
+                return true;
+            case "body-male":
+            case "avatar-body-male":
+                normalized = "body-male";
+                return true;
+            case "body-female":
+            case "avatar-body-female":
+                normalized = "body-female";
+                return true;
+            case "wood-male":
+            case "avatar-wood-male":
+                normalized = "wood-male";
+                return true;
+            case "wood-female":
+            case "avatar-wood-female":
+                normalized = "wood-female";
+                return true;
+            case "star-male":
+            case "avatar-star-male":
+                normalized = "star-male";
+                return true;
+            case "star-female":
+            case "avatar-star-female":
+                normalized = "star-female";
+                return true;
+            case "sister-lantern":
+            case "avatar-sister-lantern":
+            case "sister-lotus":
+            case "sister-palace":
+                normalized = "sister-lantern";
+                return true;
+            default:
+                return false;
+        }
     }
 
     /// <summary>

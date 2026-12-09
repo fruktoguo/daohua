@@ -179,9 +179,15 @@ public static class ComputeLinkEndpoint
 
             var sendTask = SendLoopAsync(socket, node, token);
             var receiveTask = ReceiveLoopAsync(socket, node, registry, metrics, logger, token);
-            await Task.WhenAny(sendTask, receiveTask);
+            var completed = await Task.WhenAny(sendTask, receiveTask);
             linked.Cancel();
             try { await Task.WhenAll(sendTask, receiveTask); } catch { /* 断开清理路径忽略残余异常 */ }
+            if (completed.IsFaulted
+                && completed.Exception?.InnerException is { } root
+                && !(root is OperationCanceledException && context.RequestAborted.IsCancellationRequested))
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(root).Throw();
+            }
         }
         catch (ComputeNodeDisconnectedException) when (socket is not null)
         {

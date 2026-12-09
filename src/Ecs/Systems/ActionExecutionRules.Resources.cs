@@ -313,11 +313,30 @@ internal static partial class ActionExecutionRules
         // 行动级战斗统计：讨伐远征存续期间的战外自然回复计入「自动回复」。
         var statsBook = player.Actions.Count > 0 && player.Actions[0].Expedition is not null
             ? player.Duel.ReportFor(player.Actions[0].Id)?.CombatStats : null;
-        if (player.Resources.Hitpoints > 0)
-            player.Resources.Hitpoints = Math.Min(maxHitpoints, player.Resources.Hitpoints + hpRegen);
-        player.Resources.Manapoints = Math.Min(maxManapoints, player.Resources.Manapoints + mpRegen);
-        var hpDelta = player.Resources.Hitpoints - hitpoints;
-        var mpDelta = player.Resources.Manapoints - manapoints;
+        var entryExpedition = participationSpec is null && player.Actions.Count > 0
+            && player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, BattleElapsedSeconds: <= 1e-12,
+                EntryPreCombatHitpoints: { } preHpVal, EntryPreCombatManapoints: { } preMpVal } exp0
+            ? (Expedition: exp0, PreHp: preHpVal, PreMp: preMpVal)
+            : ((CombatExpeditionState Expedition, double PreHp, double PreMp)?)null;
+        var baseHp = entryExpedition?.PreHp ?? hitpoints;
+        var baseMp = entryExpedition?.PreMp ?? manapoints;
+        var nextBaseHp = baseHp > 0 ? Math.Min(maxHitpoints, baseHp + hpRegen) : baseHp;
+        var nextBaseMp = Math.Min(maxManapoints, baseMp + mpRegen);
+        var hpDelta = nextBaseHp - baseHp;
+        var mpDelta = nextBaseMp - baseMp;
+        if (entryExpedition is { } entry)
+        {
+            player.Actions[0].Expedition = entry.Expedition with
+            {
+                EntryPreCombatHitpoints = null,
+                EntryPreCombatManapoints = null
+            };
+        }
+        else
+        {
+            player.Resources.Hitpoints = nextBaseHp;
+            player.Resources.Manapoints = nextBaseMp;
+        }
         if (hpDelta > 0)
             statsBook?.RecordHealing("player", player.DisplayName, autoRegen: true, hpDelta);
         if ((hpDelta != 0 || mpDelta != 0)
@@ -484,6 +503,14 @@ internal static partial class ActionExecutionRules
         CombatantState? evalTarget = null;
         List<CombatantState>? evalAllies = null;
         List<CombatantState>? evalEnemies = null;
+        var liveSynced = false;
+        void EnsureLiveSynced()
+        {
+            if (liveSynced) return;
+            liveSynced = true;
+            if (liveBattle is { } syncBattle) SyncLiveBattleToEvalDocs(player, syncBattle);
+            else live?.Flush();
+        }
         var totalCandidateCount = slots.Count + (anyAbilityTalisman ? Math.Max(0, abilitySlotCount - firstAbilitySlot) : 0);
         for (var i = 0; i < totalCandidateCount; i++)
         {
@@ -540,8 +567,7 @@ internal static partial class ActionExecutionRules
             {
                 if (evalCaster is null)
                 {
-                    if (liveBattle is { } evalBattle) SyncLiveBattleToEvalDocs(player, evalBattle);
-                    else live?.Flush();
+                    EnsureLiveSynced();
                     evalCaster = BuildConsumableEvalUnits(player, catalog, out evalTarget, out evalAllies, out evalEnemies, now, liveBattle);
                 }
                 var elapsedSec = player.Actions[0].Expedition?.BattleElapsedSeconds ?? 0;
@@ -574,9 +600,12 @@ internal static partial class ActionExecutionRules
             if (evalCaster is null && (definition.Strike is not null || definition.ManaCostRatio > 0 || hpRegenRatio > 0 || shieldMaxHpRatio > 0
                 || string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal)))
             {
-                if (liveBattle is { } evalBattle) SyncLiveBattleToEvalDocs(player, evalBattle);
-                else live?.Flush();
+                EnsureLiveSynced();
                 evalCaster = BuildConsumableEvalUnits(player, catalog, out evalTarget, out evalAllies, out evalEnemies, now, liveBattle);
+            }
+            else if (evalCaster is null)
+            {
+                EnsureLiveSynced();
             }
             var cooldown = evalCaster is not null
                 ? DeterministicCombatEngine.ResolveConsumableCooldownSeconds(item, definition, evalCaster.Stats.Traits, evalCaster.Stats.TraitLevels)
@@ -621,7 +650,7 @@ internal static partial class ActionExecutionRules
                 }
                 var hasDirectDamage = strike.ManaDamageRatio > 0 || strike.HitpointDamageRatio > 0 || strike.SpellAttackRatio > 0
                     || strike.PhysicalAttackRatio > 0 || strike.FlatDamage > 0;
-                var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(item, strike, evalCaster.Stats);
+                var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(item, strike, evalCaster.EffectiveStats);
                 var strikeElement = CombatTraitRules.ResolveDamageElement(evalCaster.Stats.Traits, strike.Element);
                 var rawPower = hasDirectDamage
                     ? DeterministicCombatEngine.ResolveConsumableStrikePower(item, strike, evalCaster.EffectiveStats)
@@ -690,6 +719,7 @@ internal static partial class ActionExecutionRules
                 player.MarkDirty(PlayerSectionKind.ActionQueue);
                 (deltas ??= []).Add(new AssetDelta(player.PlayerId, new AssetKey(id), -1, "auto-use"));
                 evalCaster = null;
+                liveSynced = false;
                 player.RecordStats(player.Actions[0].Id, now, new PlayerStatsDelta { LostItem = id, LostQuantity = 1 });
                 var strikeMsg = hasDirectDamage
                     ? anyHit

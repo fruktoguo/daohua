@@ -133,7 +133,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         await using var readTransaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var ownId = await ScalarAsync(connection, readTransaction, "SELECT zongmen_id FROM social.zongmen_members WHERE player_id=$1", ct, playerId);
         ZongmenDto? own = null;
-        if (ownId is Guid id && await ReadAsync(connection, readTransaction, id, false, ct) is { } record)
+        if (ownId is Guid id && await ReadAsync(connection, readTransaction, id, false, ct, currentTime) is { } record)
         {
             var members = new List<ZongmenMemberDto>();
             await using (var command = Command(connection, readTransaction, """
@@ -243,18 +243,23 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
     /// <summary>确定的事务冲突可重试；未知提交只查既有结果，不能重做宗门变更。</summary>
     public async ValueTask<EconomyTransactionResult> ExecuteAsync(Guid playerId, Guid requestId, string action,
         JsonElement payload, string currentNodeId, bool travelling, CommandReceipt receipt, CancellationToken ct,
-        Guid? requiredRuntimeOwner = null)
+        Guid? requiredRuntimeOwner = null, DateTimeOffset? now = null)
     {
         Require(payload.ValueKind == JsonValueKind.Object, "宗门操作参数无效。");
-        var now = DateTimeOffset.UtcNow;
-        var request = new EconomyTransactionRequest(requestId, $"zongmen:{playerId:D}:{requestId:D}", action, playerId,
+        var effectiveNow = now ?? DateTimeOffset.UtcNow;
+        var txId = Guid.NewGuid();
+        var request = new EconomyTransactionRequest(txId, $"zongmen:{playerId:D}:{requestId:D}", action, playerId,
             action is "zongmen.create" or "zongmen.move" ? [new AssetDelta(playerId, ZongmenRules.TokenItemId, "", -1)] : [],
-            now, JsonSerializer.SerializeToUtf8Bytes(new { action, payload }, ProtocolJson.Options), Receipts: [receipt]);
+            effectiveNow, JsonSerializer.SerializeToUtf8Bytes(new { action, payload }, ProtocolJson.Options), Receipts: [receipt]);
         var stripes = PlayerCommitGates.StripesFor([playerId]);
         await PlayerCommitGates.AcquireAllAsync(stripes, ct);
         EconomyCommitOutcomeUnknownException? unknown = null;
-        Guid? touchedZongmenId = null;
-        Guid touchedTargetId = playerId;
+        Guid? touchedZongmenId = Guid.TryParse(Text(payload, "zongmenId"), out var initialZongmenId) && initialZongmenId != Guid.Empty
+            ? initialZongmenId
+            : null;
+        Guid touchedTargetId = Guid.TryParse(Text(payload, "targetPlayerId"), out var initialTargetId) && initialTargetId != Guid.Empty
+            ? initialTargetId
+            : playerId;
         try
         {
             for (var attempt = 0; ; attempt++)
@@ -273,10 +278,14 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                         InvalidateResidenceAccess(touchedZongmenId, [playerId, touchedTargetId]);
                         return replay;
                     }
-                    if (unknown is not null) throw new InvalidOperationException("未找到宗门事务已提交的幂等事实。");
+                    if (unknown is not null)
+                    {
+                        unknown = null;
+                        request = request with { TransactionId = Guid.NewGuid() };
+                    }
                     await PostgresEconomyRepository.CheckRuntimeOwnerAsync(connection, transaction, playerId, requiredRuntimeOwner, token);
                     (touchedZongmenId, touchedTargetId) = await MutateAsync(
-                        connection, transaction, playerId, requestId, action, payload, currentNodeId, travelling, now, token);
+                        connection, transaction, playerId, requestId, action, payload, currentNodeId, travelling, effectiveNow, token);
                     var result = await PostgresEconomyRepository.CommitCoreAsync(connection, transaction, request, token);
                     await PostgresEconomyRepository.CommitTransactionAsync(transaction, request.TransactionId, token);
                     InvalidateResidenceAccess(touchedZongmenId, [playerId, touchedTargetId]);
@@ -346,7 +355,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         }
         var selectedId = Guid.TryParse(Text(payload, "zongmenId"), out var selected) ? selected : own as Guid?;
         Require(selectedId.HasValue, "请先选择宗门。");
-        var record = await ReadAsync(connection, transaction, selectedId!.Value, true, ct);
+        var record = await ReadAsync(connection, transaction, selectedId!.Value, true, ct, now);
         Require(record is { Disbanded: false }, "宗门不存在或已解散。");
         var zongmen = record!;
         var actorRoleRaw = await ScalarAsync(connection, transaction,
@@ -355,6 +364,9 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         if (action == "zongmen.apply")
         {
             Require(own is null, "你已加入宗门。");
+            var existingKind = await ScalarAsync(connection, transaction,
+                "SELECT kind FROM social.zongmen_requests WHERE zongmen_id=$1 AND player_id=$2", ct, zongmen.Id, playerId) as string;
+            Require(existingKind != "invitation", "该宗门已向你发出邀请，请直接接受邀请。");
             await RunAsync(connection, transaction, """
                 INSERT INTO social.zongmen_requests(zongmen_id,player_id,kind,created_at) VALUES($1,$2,'application',$3)
                 ON CONFLICT(zongmen_id,player_id) DO UPDATE SET kind='application',created_at=EXCLUDED.created_at
@@ -412,6 +424,9 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                 WHERE p.player_id=$1 AND p.status=1 AND a.status=1 AND NOT a.is_bot
                 """, ct, target) is not null, "角色不存在。");
             Require(await ScalarAsync(connection, transaction, "SELECT 1 FROM social.zongmen_members WHERE player_id=$1", ct, target) is null, "对方已加入宗门。");
+            var existingKind = await ScalarAsync(connection, transaction,
+                "SELECT kind FROM social.zongmen_requests WHERE zongmen_id=$1 AND player_id=$2", ct, zongmen.Id, target) as string;
+            Require(existingKind != "application", "对方已递交拜帖，请直接在申请列表中批准。");
             await RunAsync(connection, transaction, """
                 INSERT INTO social.zongmen_requests(zongmen_id,player_id,kind,created_at) VALUES($1,$2,'invitation',$3)
                 ON CONFLICT(zongmen_id,player_id) DO UPDATE SET kind='invitation',created_at=EXCLUDED.created_at
@@ -450,6 +465,12 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
     private static async ValueTask JoinAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, ZongmenRecord row, Guid playerId, DateTimeOffset now, CancellationToken ct)
     {
         Require(row.MemberCount < row.Capacity, "宗门人数已满，请先升级大殿。");
+        Require(await ScalarAsync(connection, transaction, """
+            SELECT 1
+            FROM identity.players p
+            JOIN identity.accounts a ON a.account_id = p.account_id
+            WHERE p.player_id=$1 AND p.status=1 AND a.status=1 AND NOT a.is_bot
+            """, ct, playerId) is not null, "目标角色状态异常，无法加入宗门。");
         Require(await ScalarAsync(connection, transaction, "SELECT 1 FROM social.zongmen_members WHERE player_id=$1", ct, playerId) is null, "角色已加入宗门。");
         await RunAsync(connection, transaction, "INSERT INTO social.zongmen_members(player_id,zongmen_id,role,joined_at) VALUES($1,$2,6,$3)", ct, playerId, row.Id, now);
         await RunAsync(connection, transaction, "DELETE FROM social.zongmen_requests WHERE player_id=$1", ct, playerId);
@@ -467,7 +488,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
         return nodeId;
     }
 
-    private async ValueTask<ZongmenRecord?> ReadAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, Guid id, bool locked, CancellationToken ct)
+    private async ValueTask<ZongmenRecord?> ReadAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, Guid id, bool locked, CancellationToken ct, DateTimeOffset? now = null)
     {
         ZongmenRecord result;
         await using (var command = Command(connection, transaction, """
@@ -490,7 +511,7 @@ public sealed class PostgresZongmenRepository(NpgsqlDataSource dataSource, GameD
                 var materials = JsonSerializer.Deserialize<Dictionary<string, double>>(reader.GetString(3))!;
                 var state = new NodeBuildingState(ZongmenRules.HallBuildingId, reader.GetInt32(0), reader.GetInt32(1), reader.GetDouble(2), materials);
                 level = NodeBuildingRules.EffectiveLevel(state, catalog.Buildings[ZongmenRules.HallBuildingId],
-                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000d, result.NodeId);
+                    (now ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds() / 1000d, result.NodeId);
             }
         var count = await ScalarAsync(connection, transaction, "SELECT count(*) FROM social.zongmen_members WHERE zongmen_id=$1", ct, id);
         return result with { HallLevel = level, MemberCount = Convert.ToDouble(count) };

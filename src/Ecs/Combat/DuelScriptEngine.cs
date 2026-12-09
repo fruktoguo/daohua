@@ -54,7 +54,6 @@ public static partial class DuelScriptEngine
         CombatDamageKind DamageKind,
         CombatElement Element,
         bool HasDirectDamage,
-        double RanhunStacks,
         JsonElement? OnHitBuff);
 
     private readonly record struct PlannedPotion(

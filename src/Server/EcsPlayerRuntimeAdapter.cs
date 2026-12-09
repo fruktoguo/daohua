@@ -1815,10 +1815,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     case var zongmenCommand when zongmenCommand.StartsWith("zongmen.", StringComparison.Ordinal):
                     {
                         if (zongmen is null) return new PlayerCommandResult(false, "ZONGMEN_UNAVAILABLE", "宗门暂不可用。", before);
+                        var zongmenNow = _simulationClock.UtcNow;
                         var zongmenReceipt = CreateReceipt(playerId, requestId, command, payloadHash, before.StateVersion);
                         async ValueTask<EconomyTransactionResult> ApplyZongmen(CancellationToken ct) => await zongmen.ExecuteAsync(
                             playerId, requestId, command, payload, before.State.World.NodeId,
-                            before.State.World.EdgeId is not null, zongmenReceipt, ct, RuntimeOwnerFence);
+                            before.State.World.EdgeId is not null, zongmenReceipt, ct, RuntimeOwnerFence, zongmenNow);
                         EconomyTransactionResult committed;
                         try { committed = await ApplyZongmen(cancellationToken); }
                         catch (EconomyCommitOutcomeUnknownException unknown)
@@ -2353,7 +2354,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     case "player.set_avatar":
                     {
                         var avatar = payload.TryGetProperty("avatar", out var avatarElement) ? avatarElement.GetString() : null;
-                        var normalized = PlayerAggregate.NormalizeAvatar(avatar);
+                        if (!PlayerAggregate.TryResolveSelectableAvatar(avatar, out var normalized))
+                            return new PlayerCommandResult(false, "INVALID_AVATAR", "未知的本命形象标识。", before);
                         if (!before.State.Settings.IsAvatarUnlocked(normalized))
                             return new PlayerCommandResult(false, "AVATAR_LOCKED", "该形象尚未解锁。", before);
                         touched = ecs.MutatePlayer(playerId, aggregate => aggregate.SetAvatar(normalized));
@@ -2421,7 +2423,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 throw new DomainException(DomainErrorCode.InvalidArgument, "免费解锁预期标记无效。");
                             expectFree = expectFreeElement.GetBoolean();
                         }
-                        var normalized = PlayerAggregate.NormalizeAvatar(avatar);
+                        if (!PlayerAggregate.TryResolveSelectableAvatar(avatar, out var normalized))
+                            return new PlayerCommandResult(false, "INVALID_AVATAR", "未知的本命形象标识。", before);
                         if (before.State.Settings.IsAvatarUnlocked(normalized))
                         {
                             touched = ecs.MutatePlayer(playerId, aggregate => aggregate.SetAvatar(normalized));
@@ -2583,6 +2586,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         // 若玩家当前不在出生点【云溪村】，自动规划并插队一条前往云溪村的移动行动，待抵达后开始引导。
                         var restartNow = _simulationClock.UtcNow;
                         var homeNodeId = DaoHua.Ecs.Systems.TutorialRules.VillageNodeId;
+                        var initialWorldNodeId = before.State.World.NodeId;
+                        var initialWorldEdgeId = before.State.World.EdgeId;
                         if ((!string.Equals(before.State.World.NodeId, homeNodeId, StringComparison.Ordinal)
                                 || before.State.World.EdgeId is not null)
                             && before.State.Actions.FirstOrDefault()?.Participation is { } restartParticipation)
@@ -2595,7 +2600,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
                             wallet = WalletOf(playerId);
                         }
-                        if (restartNow > before.State.LastSimulatedAt)
+                        await ExitZongmenResidenceAsync(playerId, restartNow, cancellationToken).ConfigureAwait(false);
+                        var snapshotBeforeRestart = ToSnapshot(ecs.ExportSnapshot(playerId));
+                        if (restartNow > snapshotBeforeRestart.State.LastSimulatedAt)
                             await ecs.RunPlayerOnceAsync(playerId, restartNow, cancellationToken).ConfigureAwait(false);
                         touched = await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
                         {
@@ -2615,6 +2622,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 aggregate.World.EdgeProgress, aggregate.World.NodeId, homeNodeId, travelSpeed);
                             if (plan.Segments.Count == 0 && plan.TotalTravelSeconds <= 0)
                             {
+                                forfeit = tryForfeit(restartNow);
                                 if (worldGraph.TryGetNode(homeNodeId, out var targetNodeObj))
                                     aggregate.TravelTo(homeNodeId, targetNodeObj.X, targetNodeObj.Y);
                                 return;
@@ -2626,6 +2634,12 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             aggregate.EnqueuePriority(new ActionIntent(new ActionId("world.travel"), 1, homeNodeId),
                                 enqueuedAt, gameData.Actions, travelState);
                         }, destroyEncounters: true).ConfigureAwait(false);
+                        var worldAfterRestart = ToSnapshot(ecs.ExportSnapshot(playerId)).State.World;
+                        if (!string.Equals(initialWorldNodeId, worldAfterRestart.NodeId, StringComparison.Ordinal)
+                            || !string.Equals(initialWorldEdgeId, worldAfterRestart.EdgeId, StringComparison.Ordinal))
+                        {
+                            await RefreshNodeBuildingsAsync(playerId, worldAfterRestart, restartNow, cancellationToken).ConfigureAwait(false);
+                        }
                         break;
                     }
                     default:
@@ -3036,6 +3050,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         && TouchedSectionsSince(marksBefore[playerId], ecs.GetDirtyMarks(playerId)).Count == 0)
                     {
                         ecs.DrainSimulationResult(playerId);
+                        ecs.DrainSimulationEvents(playerId);
                         if (target - _lastCheckpointSimAt.GetValueOrDefault(playerId, before[playerId].LastSimulatedAt) >= _onlineCheckpointInterval
                             && (HasPendingSimulationDeltas(playerId) || ecs.GetDirtySections(playerId).Length > 0))
                         {
@@ -3053,6 +3068,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         && after.LastSimulatedAt == before[playerId].LastSimulatedAt)
                     {
                         ecs.DrainSimulationResult(playerId);
+                        ecs.DrainSimulationEvents(playerId);
                         if (target - _lastCheckpointSimAt.GetValueOrDefault(playerId, before[playerId].LastSimulatedAt) >= _onlineCheckpointInterval
                             && (HasPendingSimulationDeltas(playerId) || ecs.GetDirtySections(playerId).Length > 0))
                         {

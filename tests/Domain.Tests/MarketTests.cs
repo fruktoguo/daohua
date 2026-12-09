@@ -326,4 +326,37 @@ public sealed class MarketTests
         Assert.Equal(4, book.ActiveOrders.Count);
         Assert.Equal(4, book.ExportActiveOrders().Count);
     }
+
+    /// <summary>定向对手专属单不计入公开卖一价与盘口聚合深度，避免云游散修瞬态对手单污染公共行情。</summary>
+    [Fact]
+    public void ExclusiveCounterpartyId_IsExcludedFromPublicBestAskAndSnapshotLevels()
+    {
+        var instrument = new MarketInstrument(new ItemId("item.ningxue-grass"));
+        var book = new OrderBook(instrument);
+        var targetBuyer = PlayerId.New();
+        var targetSeller = PlayerId.New();
+        var now = new DateTimeOffset(2026, 12, 9, 0, 0, 0, TimeSpan.Zero);
+
+        book.Place(new PlaceOrderRequest(
+            OrderId.New(), PlayerId.New(), instrument, MarketSide.Sell, 5, 10, now, new IdempotencyKey("exc-ask"),
+            ExclusiveCounterpartyId: targetBuyer));
+        book.Place(new PlaceOrderRequest(
+            OrderId.New(), PlayerId.New(), instrument, MarketSide.Buy, 200, 10, now.AddSeconds(1), new IdempotencyKey("exc-bid"),
+            ExclusiveCounterpartyId: targetSeller));
+
+        Assert.Null(book.BestAskPrice);
+        var emptyPublicSnapshot = book.Snapshot(depth: 5, now: now.AddSeconds(2));
+        Assert.Empty(emptyPublicSnapshot.Asks);
+        Assert.Empty(emptyPublicSnapshot.Bids);
+        Assert.Equal(2, book.ActiveOrders.Count);
+
+        book.Place(new PlaceOrderRequest(
+            OrderId.New(), PlayerId.New(), instrument, MarketSide.Sell, 18, 3, now.AddSeconds(3), new IdempotencyKey("pub-ask")));
+        Assert.Equal(18, book.BestAskPrice);
+        var snapshot = book.Snapshot(depth: 5, now: now.AddSeconds(4));
+        var ask = Assert.Single(snapshot.Asks);
+        Assert.Equal(18, ask.Price);
+        Assert.Equal(3, ask.Quantity);
+        Assert.Empty(snapshot.Bids);
+    }
 }

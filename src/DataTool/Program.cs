@@ -327,9 +327,30 @@ static void ValidateReferences(string directory)
             var discipline = Text(ability, "discipline");
             if (Property(ability, "attackConversion").ValueKind != JsonValueKind.Undefined)
             {
+                var hasConversionForbiddenBuff =
+                    Property(ability, "buff").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
+                    || Property(ability, "onHitBuff").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
+                    || Property(ability, "selfBuff").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
+                    || Property(ability, "channelingAttackedBuff").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
+                    || abilityArrayBuffProps.Any(propName =>
+                        Property(ability, propName) is { ValueKind: JsonValueKind.Array } arr && arr.GetArrayLength() > 0);
+                var hasConversionForbiddenNumber =
+                    Number(ability, "damageRatio", 0) != 0
+                    || Number(ability, "flatDamage", 0) != 0
+                    || Number(ability, "healingRatio", 0) != 0
+                    || Number(ability, "flatHealing", 0) != 0
+                    || Number(ability, "shieldMaxHpRatio", 0) != 0
+                    || Number(ability, "maxHpDamageRatio", 0) != 0
+                    || Number(ability, "shieldDamageRatio", 0) != 0
+                    || Number(ability, "ranhunBaseStacks", 0) != 0
+                    || Number(ability, "ranhunSpellAttackRatio", 0) != 0;
                 Require(discipline != "internal" && Text(ability, "targetType") == "self"
-                    && Text(ability, "attackConversion") is "yin" or "yang",
-                    $"{Rel(directory, file)} 技能 {abilityId} 的双极转换必须是自身施放的阴或阳。");
+                    && Text(ability, "attackConversion") is "yin" or "yang"
+                    && Text(ability, "effectType") != "heal"
+                    && !hasConversionForbiddenBuff
+                    && !hasConversionForbiddenNumber
+                    && Property(ability, "channel").ValueKind is JsonValueKind.Undefined or JsonValueKind.Null,
+                    $"{Rel(directory, file)} 技能 {abilityId} 的双极转换必须是自身施放的阴或阳，且禁止混配直伤/直疗/护盾/Buff/燃魂/引导。");
             }
             var manaCostProp = Property(ability, "manaCost");
             var manaCostFactorProp = Property(ability, "manaCostFactor");

@@ -431,7 +431,9 @@ internal static class CombatActionRules
                 ? battleState.PlayerRespawnAtSeconds : null,
             PhaseElapsedSeconds = Math.Min(expedition.PhaseDurationSeconds, expedition.PhaseElapsedSeconds + consumed),
             Outcome = combatResult.Outcome,
-            RecentEvents = combatResult.Events.Count == 0 ? null : combatResult.Events
+            RecentEvents = combatResult.Events.Count == 0 ? null : combatResult.Events,
+            EntryPreCombatHitpoints = null,
+            EntryPreCombatManapoints = null
         };
         action.Expedition = updatedBattle;
         action.ProgressSeconds = updatedBattle.PhaseElapsedSeconds;
@@ -1194,6 +1196,8 @@ internal static class CombatActionRules
         var respawnSeconds = isDungeon ? DungeonDefinition.InBattleRespawnSeconds : InBattleRespawnSeconds(encounter);
         var wipeEndsBattle = isDungeon;
         CombatEncounterState battle;
+        double? preEntryHp = null;
+        double? preEntryMp = null;
         if (spec is not null)
         {
             // 组队入场：全部成员以开打定格面板为盟友阵列（总纲 §21.13），本机成员也不例外——
@@ -1305,8 +1309,10 @@ internal static class CombatActionRules
                     SkillSlot.FromAbilitySlots(player.Loadout.AbilitySlots, gameData.Abilities, player.Loadout.AbilityTriggers, soloStats!.Traits))],
                 0, enemyTemplates, respawnSeconds, wipeEndsBattle);
             SeedOriginalTraits(battle);
-            battle.Player.Hitpoints = Math.Clamp(player.Resources.Hitpoints, 0, player.Resources.MaxHitpoints);
-            battle.Player.Manapoints = Math.Clamp(player.Resources.Manapoints, 0, player.Resources.MaxManapoints);
+            preEntryHp = Math.Clamp(player.Resources.Hitpoints, 0, player.Resources.MaxHitpoints);
+            preEntryMp = Math.Clamp(player.Resources.Manapoints, 0, player.Resources.MaxManapoints);
+            battle.Player.Hitpoints = preEntryHp.Value;
+            battle.Player.Manapoints = preEntryMp.Value;
             var entryUnix = entryAt.ToUnixTimeMilliseconds() / 1000d;
             battle.Player.ExternalBuffStacks = buffId
                 => ActionExecutionRules.SumUnmergedActiveBuffStacks(battle.Player, player.Buffs.Active, buffId,
@@ -1389,13 +1395,17 @@ internal static class CombatActionRules
             PlayerWaveAbilities = spec is null ? PlayerLoadoutPresets.CaptureWaveAbilities(player.Loadout) : null,
             // 波间搜寻保留的上一波终局事件到此失效：新一波敌人的单位序号从 0 重新编号，
             // 残留事件会命中新目标重放幽灵跳字与受击，入场必须清空。
-            RecentEvents = null
+            RecentEvents = null,
+            EntryPreCombatHitpoints = preEntryHp,
+            EntryPreCombatManapoints = preEntryMp
         });
         action.ProgressSeconds = 0;
         action.Expedition = combatState;
         // 恰好停在入波边界也要发布已排定的首招，不等待下一次战斗推进才同步吟唱与冷却。
         if (spec is null)
         {
+            player.Resources.Hitpoints = battle.Player.Hitpoints;
+            player.Resources.Manapoints = battle.Player.Manapoints;
             player.Combat.Skills = PlayerCombatSkillState.FromCombatant(battle.Player, battle.ElapsedSeconds);
             player.MarkDirty(PlayerSectionKind.Combat);
         }

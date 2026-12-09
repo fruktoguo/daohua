@@ -1434,6 +1434,8 @@ public sealed class PostgresMailRepository(
                         var replayAttachments = MergeAttachments(candidateAttachments);
                         return ([onlyTargetKey], replayAttachments);
                     }
+                    unknown = null;
+                    txId = Guid.NewGuid();
                 }
 
                 IReadOnlyList<MailAttachmentDto> actualAttachments;
@@ -1583,14 +1585,22 @@ public sealed class PostgresMailRepository(
                 await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, token).ConfigureAwait(false);
                 await LockPlayerStateAsync(connection, transaction, playerId, token).ConfigureAwait(false);
 
-                if (unknown is not null && fixedIdempotencyKey is not null)
+                if (unknown is not null)
                 {
-                    var existing = await PostgresEconomyRepository.TryLoadCommittedAsync(connection, transaction, fixedIdempotencyKey, token).ConfigureAwait(false);
-                    if (existing is not null)
+                    if (fixedIdempotencyKey is not null)
                     {
-                        await transaction.RollbackAsync(token).ConfigureAwait(false);
-                        return (lastAttemptKeys ?? [], lastAttemptAttachments ?? []);
+                        var existing = await PostgresEconomyRepository.TryLoadCommittedAsync(connection, transaction, fixedIdempotencyKey, token).ConfigureAwait(false);
+                        if (existing is not null)
+                        {
+                            await transaction.RollbackAsync(token).ConfigureAwait(false);
+                            return (lastAttemptKeys ?? [], lastAttemptAttachments ?? []);
+                        }
                     }
+                    unknown = null;
+                    txId = Guid.NewGuid();
+                    fixedIdempotencyKey = null;
+                    lastAttemptKeys = null;
+                    lastAttemptAttachments = null;
                 }
 
                 var (readIds, claimedIds, deletedIds) = await ReadStateSetsAsync(connection, transaction, playerId, token, forUpdate: true).ConfigureAwait(false);

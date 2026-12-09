@@ -354,7 +354,7 @@ public sealed class PostgresAccountRepository(
         AccountRiskPolicy? policySnapshot = null)
     {
         var normalizedAccount = NormalizeAccount(account);
-        if (!AccountPattern.IsMatch(normalizedAccount) || string.IsNullOrEmpty(password))
+        if (!AccountPattern.IsMatch(normalizedAccount) || string.IsNullOrEmpty(password) || password.Length > 128)
             return FailureLogin("INVALID_CREDENTIALS", "账号或密码错误。");
 
         Guid accountId, playerId;
@@ -541,8 +541,12 @@ public sealed class PostgresAccountRepository(
         byte[]? keepSessionTokenHash,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrEmpty(newPassword) || newPassword.Length is < MinPasswordLength or > MaxPasswordLength)
+        if (string.IsNullOrEmpty(newPassword)
+            || newPassword.Length is < MinPasswordLength or > MaxPasswordLength
+            || Domain.Common.Utf8TextSanitizer.ContainsControlOrLoneSurrogate(newPassword))
             return new AccountChangePasswordResult(false, "INVALID_PASSWORD", $"新密码长度须在 {MinPasswordLength}-{MaxPasswordLength} 个字符之间。");
+        if (string.IsNullOrEmpty(currentPassword) || currentPassword.Length > 128)
+            return new AccountChangePasswordResult(false, "INVALID_CREDENTIALS", "当前密码错误。");
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         byte[] hash;
@@ -669,7 +673,7 @@ public sealed class PostgresAccountRepository(
             return FailureLogin("INVALID_OPENID", "TapTap OpenID 不能为空。");
 
         var cleanOpenId = openId.Trim();
-        if (Domain.Common.Utf8TextSanitizer.ContainsControlOrLoneSurrogate(cleanOpenId))
+        if (cleanOpenId.Length > 128 || Domain.Common.Utf8TextSanitizer.ContainsControlOrLoneSurrogate(cleanOpenId))
             return FailureLogin("INVALID_OPENID", "TapTap OpenID 格式无效。");
         var now = DateTimeOffset.UtcNow;
         var riskPolicy = policySnapshot ?? riskPolicyRegistry.Current;
@@ -686,8 +690,9 @@ public sealed class PostgresAccountRepository(
         // 2. 未找到账号 -> 自动创建新账号并强绑定该 openId (一人一号)
         var newAccountId = Guid.NewGuid();
         var newPlayerId = Guid.NewGuid();
-        var safePrefix = cleanOpenId.Length >= 8 ? cleanOpenId[..8] : cleanOpenId;
-        var autoAccount = $"tap_{safePrefix}_{Guid.NewGuid():N}"[..Math.Min(24, 8 + safePrefix.Length + 10)];
+        var alnumPrefix = new string(cleanOpenId.Where(char.IsAsciiLetterOrDigit).Take(8).ToArray());
+        var safePrefix = alnumPrefix.Length > 0 ? alnumPrefix : "user";
+        var autoAccount = $"tap_{safePrefix}_{Guid.NewGuid():N}"[..Math.Min(24, 4 + safePrefix.Length + 1 + 10)];
         var autoPassword = Guid.NewGuid().ToString("N");
         var salt = RandomNumberGenerator.GetBytes(16);
         var hash = Rfc2898DeriveBytes.Pbkdf2(autoPassword, salt, Pbkdf2Iterations, HashAlgorithmName.SHA512, 64);
@@ -866,13 +871,15 @@ public sealed class PostgresAccountRepository(
     {
         if (string.IsNullOrWhiteSpace(openId)) return false;
         var cleanOpenId = openId.Trim();
+        if (cleanOpenId.Length > 128 || Domain.Common.Utf8TextSanitizer.ContainsControlOrLoneSurrogate(cleanOpenId))
+            return false;
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         try
         {
             await using var command = new NpgsqlCommand("""
                 UPDATE identity.accounts
                 SET taptap_openid = $1, updated_at = now()
-                WHERE account_id = $2 AND taptap_openid IS NULL
+                WHERE account_id = $2 AND taptap_openid IS NULL AND status = 1 AND NOT is_bot
                 """, connection);
             command.Parameters.Add(new NpgsqlParameter { Value = cleanOpenId });
             command.Parameters.Add(new NpgsqlParameter { Value = accountId });

@@ -150,6 +150,8 @@ public sealed partial class PostgresStickerRepository(NpgsqlDataSource dataSourc
         // 1. 先处理删除墓碑（防止先删后重加或乱序导致误删）
         foreach (var tomb in deleted)
         {
+            if (tomb is null)
+                throw new StickerOperationException(StickerOperationFailure.InvalidArgument, "删除墓碑条目不能为空。");
             var stickerId = NormalizeStickerId(tomb.StickerId);
             var deletedAt = ClampTimestamp(tomb.DeletedAt > 0 ? tomb.DeletedAt : nowMs, nowMs);
             if (rows.TryGetValue(stickerId, out var existing))
@@ -168,6 +170,8 @@ public sealed partial class PostgresStickerRepository(NpgsqlDataSource dataSourc
         // 2. 处理新增与更新（含旧临时 ID -> 正式 SHA256 ID 升级合并）
         foreach (var raw in items)
         {
+            if (raw is null)
+                throw new StickerOperationException(StickerOperationFailure.InvalidArgument, "表情包同步条目不能为空。");
             var stickerId = NormalizeStickerId(raw.StickerId);
             var url = NormalizeStickerUrl(raw.Url);
             var sha256 = NormalizeOptionalSha256(raw.Sha256);
@@ -530,8 +534,26 @@ public sealed partial class PostgresStickerRepository(NpgsqlDataSource dataSourc
         if (string.IsNullOrEmpty(trimmed) || trimmed.Length > MaxUrlLength)
             throw new StickerOperationException(StickerOperationFailure.InvalidArgument, "表情包链接长度无效（上限 200 字符）。");
 
+        for (var i = 0; i < trimmed.Length; i++)
+        {
+            var ch = trimmed[i];
+            if (ch < 0x20 || ch == 0x7f)
+                throw new StickerOperationException(StickerOperationFailure.InvalidArgument, "表情包链接包含非法控制字符。");
+            if (char.IsHighSurrogate(ch))
+            {
+                if (i + 1 >= trimmed.Length || !char.IsLowSurrogate(trimmed[i + 1]))
+                    throw new StickerOperationException(StickerOperationFailure.InvalidArgument, "表情包链接包含非法编码字符。");
+                i++;
+            }
+            else if (char.IsLowSurrogate(ch))
+            {
+                throw new StickerOperationException(StickerOperationFailure.InvalidArgument, "表情包链接包含非法编码字符。");
+            }
+        }
+
         if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
             || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
+            || string.IsNullOrWhiteSpace(uri.Host)
             || !string.IsNullOrEmpty(uri.UserInfo))
         {
             throw new StickerOperationException(StickerOperationFailure.InvalidArgument, "表情包链接必须为有效 HTTP/HTTPS 地址。");
@@ -553,8 +575,13 @@ public sealed partial class PostgresStickerRepository(NpgsqlDataSource dataSourc
     {
         if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
         var clean = raw.Trim().ToLowerInvariant();
-        return clean.Length <= 32 ? clean : clean[..32];
+        if (clean.Length > 32 || !StickerMimeRegex().IsMatch(clean))
+            throw new StickerOperationException(StickerOperationFailure.InvalidArgument, "表情包媒体类型格式无效。");
+        return clean;
     }
+
+    [GeneratedRegex("^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$", RegexOptions.CultureInvariant)]
+    private static partial Regex StickerMimeRegex();
 
     private static long ClampTimestamp(long candidate, long serverNowMs)
     {

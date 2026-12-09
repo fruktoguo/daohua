@@ -433,9 +433,17 @@ internal sealed class SimultaneousCombatWave
                 switch (write.Kind)
                 {
                     case CombatBuffWriteKind.AbilityGrant:
-                        recorder.AppendDeferredBuff(write.RecorderActionHandle, write.Source!, write.Target,
-                            write.RecordedBuffId ?? write.Buff!.BuffId, actualStacks);
+                    {
+                        var buffId = write.RecordedBuffId ?? write.Buff!.BuffId;
+                        var isQingtian = buffId is CombatTraitRules.QingtianBuffId or CombatTraitRules.QingtianRageBuffId;
+                        recorder.AppendDeferredBuff(
+                            isQingtian ? null : write.RecorderActionHandle,
+                            write.Source!, write.Target, buffId, actualStacks,
+                            DuelRecordActionKind.Trait,
+                            write.At > 0 ? write.At : encounter.ElapsedSeconds,
+                            isQingtian ? CombatTraitRules.QingtianZhinuTraitId : null);
                         break;
+                    }
                     case CombatBuffWriteKind.Burn:
                         recorder.AppendDeferredBuff(write.RecorderActionHandle, write.Source!, write.Target,
                             CombatTraitRules.RanhunBuffId, actualStacks,

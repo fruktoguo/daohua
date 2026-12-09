@@ -364,6 +364,42 @@ public sealed class ZongmenIntegrationTests
                 """, playerId, presenceText, (object?)offlineSince ?? DBNull.Value, lastActiveAt, now);
     }
 
+    [Fact]
+    public async Task ZongmenRequests_PreventCrossKindOverwriteAndRejectDisabledJoin()
+    {
+        await using var fixture = await Fixture.CreateAsync(4);
+        var leader = fixture.Players[0];
+        var invitedPlayer = fixture.Players[1];
+        var applicantPlayer = fixture.Players[2];
+
+        await fixture.Apply(leader, "create", new
+        {
+            name = $"防覆盖宗{Guid.NewGuid():N}"[..10],
+            prefix = "守",
+            anchorNodeId = "node.yunxi-village"
+        });
+        var sect = await fixture.Repository.FindForPlayerAsync(leader);
+        Assert.NotNull(sect);
+
+        // 1. 已发出邀请时，受邀方调用 apply 不得将 invitation 覆写为 application。
+        await fixture.Apply(leader, "invite", new { zongmenId = sect!.Id, targetPlayerId = invitedPlayer });
+        var applyConflict = await Assert.ThrowsAsync<Domain.Common.DomainException>(() =>
+            fixture.Apply(invitedPlayer, "apply", new { zongmenId = sect.Id }));
+        Assert.Contains("邀请", applyConflict.Message);
+
+        // 2. 已递交申请时，管理层调用 invite 不得将 application 覆写为 invitation。
+        await fixture.Apply(applicantPlayer, "apply", new { zongmenId = sect.Id });
+        var inviteConflict = await Assert.ThrowsAsync<Domain.Common.DomainException>(() =>
+            fixture.Apply(leader, "invite", new { zongmenId = sect.Id, targetPlayerId = applicantPlayer }));
+        Assert.Contains("拜帖", inviteConflict.Message);
+
+        // 3. 申请或受邀后账号被封禁，批准或接受均须拒绝入宗。
+        await fixture.Sql("UPDATE identity.accounts SET status = 0 WHERE account_id = $1", applicantPlayer);
+        var bannedApprove = await Assert.ThrowsAsync<Domain.Common.DomainException>(() =>
+            fixture.Apply(leader, "approve", new { zongmenId = sect.Id, targetPlayerId = applicantPlayer }));
+        Assert.Contains("状态异常", bannedApprove.Message);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         public NpgsqlDataSource Source { get; }

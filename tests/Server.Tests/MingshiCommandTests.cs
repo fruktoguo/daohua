@@ -477,7 +477,8 @@ public sealed class MingshiCommandTests
         var root = dir!.FullName;
 
         var marketRepoSrc = await File.ReadAllTextAsync(Path.Combine(root, "src/Server/Clean/PostgresMarketRepository.cs"));
-        Assert.Contains("owner_player_id <> '00000000-0000-0000-0000-00000000ba11'::uuid", marketRepoSrc);
+        Assert.Contains("AND owner_player_id <> $6", marketRepoSrc);
+        Assert.Contains("MarketBailoutIdentity.PlayerId", marketRepoSrc);
         var bailoutSrc = await File.ReadAllTextAsync(Path.Combine(root, "src/Server/Clean/MarketBailoutService.cs"));
         Assert.Contains("market.bailout.reclaim:", bailoutSrc);
         var opsPanelSrc = await File.ReadAllTextAsync(Path.Combine(root, "src/Server/Clean/Ops/OpsPanel.cs"));

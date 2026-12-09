@@ -448,6 +448,129 @@ public sealed class CombatBuildTraitsTests
             challenge.Experience + challenge.Foundation - normal.Experience - normal.Foundation, 7);
     }
 
+    [Fact]
+    public void AttackConversion_SoloMidWaveAttachDuelPreservesCarry_AndSetAnchorClearsConversion()
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_700_000_000);
+        var player = DungeonPlayer(now);
+        player.World.NodeId = "node.yunxi-village";
+        player.Enqueue(new(new("combat.hunt-qi-beast"), 2, PvpEnabled: true), now, Catalog.Actions);
+        var head = player.Actions[0];
+        head.Status = ActionQueueStatus.Running;
+        var encounterId = Catalog.CombatEncounters.Keys.First();
+        head.Expedition = new CombatExpeditionState(
+            encounterId, CombatExpeditionPhase.Combat, 0, 0, 42, 15.0,
+            player.Resources.Hitpoints, player.Resources.Manapoints, 1.0, 1, 0, CombatOutcome.Running, 1)
+        {
+            PlayerState = new CombatantSnapshot(player.Resources.Hitpoints, player.Resources.Manapoints, 1.0, 1, 0,
+                Buffs:
+                [
+                    new CombatBuffState("buff.shuangji-yin", 45.0, 120, "双极·阴", ResetOnWave: false,
+                        Effects: [new(BuffEffectChannel.SpellAttackPower, 1)]),
+                    new CombatBuffState(AttackConversionRules.YinSuppressionId, 45.0, 1, "双极·物攻压制", ResetOnWave: false,
+                        Effects: [new(BuffEffectChannel.AttackPowerPostRatio, AttackConversionRules.SuppressionRatio)])
+                ])
+        };
+
+        var duelId = Guid.NewGuid();
+        var duelIdText = duelId.ToString("N");
+        player.Duel.EncounterCharges = 1;
+        player.Duel.ActiveDuelId = duelIdText;
+        var playback = new DuelPlaybackState(
+            duelIdText, Guid.NewGuid().ToString("D"), "对手", true, CombatOutcome.PlayerWon, 3.0,
+            [], [], [], Panel, Panel.MaxHitpoints, Panel.MaxManapoints);
+        player.AttachDuel(playback, mergeViewerStats: false);
+
+        Assert.Equal(CombatExpeditionPhase.Duel, head.Expedition.Phase);
+        Assert.NotNull(head.Expedition.SoloConversionCarry);
+        Assert.Equal(2, head.Expedition.SoloConversionCarry!.Buffs.Count);
+        Assert.All(head.Expedition.SoloConversionCarry.Buffs, b => Assert.Equal(30.0, b.RemainingSeconds, 6));
+
+        player.DetachDuel(duelId);
+        Assert.Equal(CombatExpeditionPhase.Search, head.Expedition.Phase);
+        Assert.NotNull(head.Expedition.SoloConversionCarry);
+        Assert.Equal(2, head.Expedition.SoloConversionCarry!.Buffs.Count);
+
+        var changed = player.SetActionAnchor(head.Id, "node.cloud-peak");
+        Assert.True(changed);
+        Assert.Null(head.Expedition.SoloConversionCarry);
+    }
+
+    [Fact]
+    public void Qingtian_DuelActionRecorder_RecordsTraitBuffGrant_InSingleAndSimultaneousWave()
+    {
+        var stats = Panel with { Traits = [CombatTraitRules.QingtianZhinuTraitId] };
+        var duelA = new DuelCombatant(PlayerId.New(), "甲", 100, stats, [], [], []);
+        var duelB = new DuelCombatant(PlayerId.New(), "乙", 100, Foe.Stats, [], [], []);
+        var battle = CombatEncounterState.CreateSymmetric("duel-qt", 7, [new(stats)], [Foe]);
+        var recorder = new DuelActionRecorder([duelA], [duelB]);
+        battle.ActionRecorder = recorder;
+        battle.ElapsedSeconds = 1.5;
+
+        CombatQingtianRules.AddGuard(battle, battle.SideA[0], 50);
+        var syncDoc = recorder.BuildRecord(CombatOutcome.PlayerWon, 3.0, CombatSide.SideA);
+        Assert.NotNull(syncDoc.Defs);
+        Assert.Contains(CombatTraitRules.QingtianZhinuTraitId, syncDoc.Defs!);
+        Assert.Contains(CombatTraitRules.QingtianBuffId, syncDoc.Defs!);
+        Assert.Contains(CombatTraitRules.QingtianRageBuffId, syncDoc.Defs!);
+
+        var waveBattle = CombatEncounterState.CreateSymmetric("duel-qt-wave", 9, [new(stats)], [Foe]);
+        var waveRecorder = new DuelActionRecorder([duelA], [duelB]);
+        waveBattle.ActionRecorder = waveRecorder;
+        waveBattle.ElapsedSeconds = 2.5;
+        var wave = new SimultaneousCombatWave(0);
+        waveBattle.ActiveWave = wave;
+        try
+        {
+            List<CombatEvent>? waveEvents = null;
+            wave.RecordDamage(waveBattle, waveBattle.SideB[0], waveBattle.SideA[0], 100, accumulateXuyi: false, countQingtian: true);
+            wave.Commit(waveBattle, ref waveEvents);
+        }
+        finally
+        {
+            waveBattle.ActiveWave = null;
+        }
+        var waveDoc = waveRecorder.BuildRecord(CombatOutcome.PlayerWon, 3.0, CombatSide.SideA);
+        Assert.NotNull(waveDoc.Defs);
+        Assert.Contains(CombatTraitRules.QingtianZhinuTraitId, waveDoc.Defs!);
+        Assert.Contains(CombatTraitRules.QingtianBuffId, waveDoc.Defs!);
+    }
+
+    [Fact]
+    public async Task ZeroSecondEntrySyncsTopLevelResources_AndUnconditionalPillPreservesLiveHitpoints()
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_700_000_000);
+        var player = DungeonPlayer(now);
+        player.World.NodeId = "node.yunxi-village";
+        player.Progression.AwakenTrait(CombatTraitRules.XueqihuadunTraitId);
+        player.Progression.SetTraits([CombatTraitRules.XueqihuadunTraitId]);
+        PlayerAttributeResolver.Apply(player, Catalog);
+        player.Resources.Hitpoints = player.Resources.MaxHitpoints;
+        player.Resources.Manapoints = player.Resources.MaxManapoints;
+        player.ConfigureAutoUse(Domain.GameData.AutoUseBar.Combat, 0, "item.zhixue-powder", 1, true, AutoUseSlotState.SlotGroupPotion);
+        var pillKey = new Domain.Economy.AssetKey(new ItemId("item.zhixue-powder"));
+
+        using var runtime = new EcsGameRuntime(Catalog, now);
+        var id = runtime.CreatePlayer(player, [new Domain.Economy.AssetBalance(player.PlayerId, pillKey, 1, 0)]);
+        runtime.EnqueueActionIntent(id, new(new("combat.hunt-qi-beast"), 1, PvpEnabled: false));
+        await runtime.RunPlayerOnceAsync(id, now.AddSeconds(1));
+        var search = Assert.IsType<CombatExpeditionState>(Assert.Single(runtime.ExportSnapshot(id).State.Actions).Expedition);
+        var enteredAt = now.AddSeconds(1 + search.PhaseDurationSeconds - search.PhaseElapsedSeconds);
+        await runtime.RunPlayerOnceAsync(id, enteredAt);
+        var atEntry = runtime.ExportSnapshot(id).State;
+        var entryExp = Assert.IsType<CombatExpeditionState>(Assert.Single(atEntry.Actions).Expedition);
+        Assert.Equal(CombatExpeditionPhase.Combat, entryExp.Phase);
+        Assert.Equal(player.Resources.MaxHitpoints * 0.2, entryExp.PlayerHitpoints, 6);
+        Assert.Equal(entryExp.PlayerHitpoints, atEntry.Combat.Hitpoints, 6);
+
+        await runtime.RunPlayerOnceAsync(id, enteredAt.AddMilliseconds(50));
+        var afterPill = runtime.ExportSnapshot(id).State;
+        var afterExp = Assert.IsType<CombatExpeditionState>(Assert.Single(afterPill.Actions).Expedition);
+        Assert.Equal(0, runtime.GetAssetBalances(id)[pillKey]);
+        Assert.True(afterExp.PlayerHitpoints < player.Resources.MaxHitpoints * 0.5);
+        Assert.Equal(afterExp.PlayerHitpoints, afterPill.Combat.Hitpoints, 6);
+    }
+
     private static PlayerAggregate DungeonPlayer(DateTimeOffset from)
     {
         var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "战斗流派验证", from, Catalog.Fingerprint);

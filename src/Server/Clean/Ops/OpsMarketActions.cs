@@ -98,7 +98,7 @@ public static class OpsMarketActions
                 var itemPrice = request.Price ?? target.Price;
                 var itemQuantity = request.Quantity ?? DefaultQuantity;
                 outcomes.Add(await PlaceSystemOrderAsync(
-                    market, economy, batchId, side, target, itemPrice, itemQuantity, CancellationToken.None));
+                    market, economy, gameData, batchId, side, target, itemPrice, itemQuantity, CancellationToken.None));
             }
             OpsPanel.Audit(services.GetRequiredService<ILoggerFactory>(), context, $"market-system-orders:{sideText}", null);
             return Results.Ok(new
@@ -209,15 +209,21 @@ public static class OpsMarketActions
             .Where(item => item.IsTradable
                 && item.SellPrice > 0
                 && !item.Id.Value.StartsWith("currency.", StringComparison.Ordinal))
-            .Select(item => new OpsMarketTarget(item.Id.Value, item.Name, item.Category, item.DisplaySubCategory, item.SellPrice)));
-        // 装备无回收价目，以锻造配方材料成本价定价；无配方或材料无价的装备无法定价，跳过。
+            .Select(item => new OpsMarketTarget(
+                item.Id.Value,
+                item.Name,
+                item.Category,
+                item.DisplaySubCategory,
+                Math.Max(item.SellPrice, Math.Ceiling(ReferencePriceRules.CalculateMinimumOrderPrice(item.Id.Value, string.Empty, gameData))))));
+        // 装备缺省挂单价对齐市场最低挂单底价（白板系统商店回收价 = 2 * 锻造原料成本价）；无配方或材料无价的装备跳过。
         var materialCosts = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var (id, equipment) in gameData.RawEquipments)
         {
-            if (EnhancementRules.ComputeEquipmentMaterialCost(gameData, id, materialCosts, 0) is not { } cost) continue;
+            if (EnhancementRules.ComputeEquipmentMaterialCost(gameData, id, materialCosts, 0) is null) continue;
+            var minPrice = Math.Max(2d, Math.Ceiling(ReferencePriceRules.CalculateMinimumOrderPrice(id, string.Empty, gameData)));
             var name = equipment.TryGetProperty("name", out var nameProperty) ? nameProperty.GetString() ?? id : id;
             var slot = equipment.TryGetProperty("slot", out var slotProperty) ? slotProperty.GetString() ?? "equipment" : "equipment";
-            targets.Add(new OpsMarketTarget(id, name, "equipment", slot, cost));
+            targets.Add(new OpsMarketTarget(id, name, "equipment", slot, minPrice));
         }
         return targets.OrderBy(target => target.AssetId, StringComparer.Ordinal).ToArray();
     }
@@ -276,6 +282,7 @@ public static class OpsMarketActions
     private static async ValueTask<OpsItemOutcome> PlaceSystemOrderAsync(
         MarketRuntime market,
         IEconomyTransactionStore economy,
+        GameDataCatalog gameData,
         Guid batchId,
         MarketSide side,
         OpsMarketTarget target,
@@ -289,6 +296,24 @@ public static class OpsMarketActions
             var instrument = new MarketInstrument(new ItemId(target.AssetId), string.Empty);
             if (!market.Owns(instrument))
                 throw new InvalidOperationException("该品种不属于当前市场分片。");
+            if (!MarketInstrumentRules.IsTradable(target.AssetId, gameData))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "该物品不可交易。");
+            var totalNotional = price * quantity;
+            if (!double.IsFinite(price) || price <= 0 || price > OrderBook.MaxOrderNotional
+                || !double.IsFinite(quantity) || quantity <= 0
+                || !double.IsFinite(totalNotional) || totalNotional <= 0 || totalNotional > OrderBook.MaxOrderNotional)
+                throw new DomainException(DomainErrorCode.InvalidArgument, "订单单价或总金额超出安全上限。");
+            var minPrice = ReferencePriceRules.CalculateMinimumOrderPrice(target.AssetId, string.Empty, gameData);
+            if (price < minPrice)
+                throw new DomainException(DomainErrorCode.InvalidArgument, $"挂单单价不得低于系统回收底价（最低 {minPrice} 灵石）。");
+            if (gameData.Items.TryGetValue(instrument.ItemId, out var itemConfig)
+                && string.Equals(itemConfig.Category, "material", StringComparison.OrdinalIgnoreCase))
+            {
+                var basePrice = itemConfig.SellPrice > 0 ? itemConfig.SellPrice : 1.0;
+                var maxPrice = basePrice * 50.0;
+                if (price > maxPrice)
+                    throw new DomainException(DomainErrorCode.InvalidArgument, $"材料挂单单价超出基准价值上限（最高 {maxPrice} 灵石）。");
+            }
             if (market.GetActiveOrder(new PlayerId(SystemPlayerId), instrument) is { } existing)
                 await market.CancelAsync(existing.OrderId, new PlayerId(SystemPlayerId), instrument,
                     $"market-cancel:{SystemPlayerId:D}:{existing.OrderId.Value:D}", cancellationToken);
@@ -327,9 +352,9 @@ public static class OpsMarketActions
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using (var account = new NpgsqlCommand("""
             INSERT INTO identity.accounts
-                (account_id, login_normalized, password_hash, password_salt, password_iterations, status, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, 100000, 1, now(), now())
-            ON CONFLICT (account_id) DO NOTHING
+                (account_id, login_normalized, password_hash, password_salt, password_iterations, status, is_bot, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, 100000, 1, true, now(), now())
+            ON CONFLICT (account_id) DO UPDATE SET is_bot = true
             """, connection, transaction))
         {
             account.Parameters.Add(new NpgsqlParameter { Value = SystemAccountId });

@@ -820,7 +820,7 @@ public static class ProtocolSnapshotMapper
             }).ToArray(),
             // 组队讨伐盟友阵列（§21.13）：按规格成员序下发全部在场成员（含本机位由标量镜像合成）。
             selfIndex = spec is null ? (int?)null : expedition.SelfIndex,
-            allies = spec is null ? null : ToExpeditionAlliesDto(expedition, spec, inspectedAllyIndex, onAttributesProjected, carriedBuffs)
+            allies = spec is null ? null : ToExpeditionAlliesDto(expedition, spec, inspectedAllyIndex, onAttributesProjected, carriedBuffs, isQueueHead, autoUseSlots, gameData)
         };
     }
 
@@ -830,8 +830,10 @@ public static class ProtocolSnapshotMapper
     /// 属性面板为按需一次性交付：会话观察目标（UnitInspect side=ally）命中 memberIndex 时
     /// 才投影开打冻结面板 attributes，未点开的队友不占快照带宽。
     /// </summary>
-    private static object[] ToExpeditionAlliesDto(CombatExpeditionState expedition, ActionParticipationSpec spec, int? inspectedAllyIndex, Action? onAttributesProjected = null, PlayerCombatBuffState? playerCarriedBuffs = null)
+    private static object[] ToExpeditionAlliesDto(CombatExpeditionState expedition, ActionParticipationSpec spec, int? inspectedAllyIndex, Action? onAttributesProjected = null, PlayerCombatBuffState? playerCarriedBuffs = null, bool isQueueHead = true, IReadOnlyList<AutoUseSlotState>? autoUseSlots = null, GameDataCatalog? gameData = null)
     {
+        var hideConversionCarry = !isQueueHead
+            || expedition.Phase is CombatExpeditionPhase.DuelPending or CombatExpeditionPhase.Duel;
         var result = new object[spec.Members.Count];
         for (var i = 0; i < spec.Members.Count; i++)
         {
@@ -898,8 +900,13 @@ public static class ProtocolSnapshotMapper
                 // （本机位取 playerCarriedBuffs，盟友位取镜像 CombatBuffs）。
                 buffs = expedition.Phase == CombatExpeditionPhase.Combat
                     ? ToCombatBuffsDto(state.Buffs)
-                    : ToCombatBuffsDto(i == expedition.SelfIndex ? playerCarriedBuffs : ally?.CombatBuffs,
-                        expedition.BattleElapsedSeconds),
+                    : i == expedition.SelfIndex
+                        ? ToExpeditionPlayerBuffsDto(expedition, playerCarriedBuffs, autoUseSlots, gameData)
+                        : ToCombatBuffsDto(
+                            ally?.CombatBuffs is { } allyCarry && hideConversionCarry
+                                ? AttackConversionRules.WithoutConversion(allyCarry)
+                                : ally?.CombatBuffs,
+                            expedition.BattleElapsedSeconds),
                 attributes,
                 skills,
                 equipment

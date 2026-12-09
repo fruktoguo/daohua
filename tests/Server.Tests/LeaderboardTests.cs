@@ -658,8 +658,11 @@ public sealed class LeaderboardTests
                 SELECT count(*)
                 FROM identity.players i
                 JOIN identity.accounts a ON a.account_id = i.account_id
-                WHERE i.status = 1 AND NOT a.is_bot
+                WHERE i.status = 1 AND a.status = 1 AND NOT a.is_bot
+                  AND i.player_id <> $1 AND i.player_id <> $2
                 """, conn);
+            countCmd.Parameters.Add(new NpgsqlParameter { Value = Domain.Market.MarketBailoutIdentity.PlayerId });
+            countCmd.Parameters.Add(new NpgsqlParameter { Value = Server.Clean.Ops.OpsMarketActions.SystemPlayerId });
             expectedHumanCount = (long)(await countCmd.ExecuteScalarAsync())!;
         }
 

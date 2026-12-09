@@ -100,14 +100,19 @@ public sealed class LeaderboardRuntime
 
         await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand("""
-            SELECT board_id, rank
-            FROM game.leaderboard_ranks
-            WHERE player_id = $1 AND board_id <> $2 AND rank >= 1 AND rank <= $3
+            SELECT r.board_id, r.rank
+            FROM game.leaderboard_ranks r
+            JOIN identity.players i ON i.player_id = r.player_id
+            JOIN identity.accounts a ON a.account_id = i.account_id
+            WHERE r.player_id = $1 AND r.board_id <> $2 AND r.rank >= 1 AND r.rank <= $3
+              AND i.status = 1 AND a.status = 1 AND NOT a.is_bot
+              AND i.player_id <> $4 AND i.player_id <> $5
             """, connection);
         cmd.Parameters.Add(new NpgsqlParameter { Value = playerId });
         cmd.Parameters.Add(new NpgsqlParameter { Value = LeaderboardBoardIds.Zongmen });
         cmd.Parameters.Add(new NpgsqlParameter { Value = maxRank });
-
+        cmd.Parameters.Add(new NpgsqlParameter { Value = Domain.Market.MarketBailoutIdentity.PlayerId });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = Server.Clean.Ops.OpsMarketActions.SystemPlayerId });
         var fallback = new List<(int Order, GuideRankBadgeDto Badge)>();
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -178,14 +183,19 @@ public sealed class LeaderboardRuntime
 
         await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var cmd = new NpgsqlCommand("""
-            SELECT player_id, board_id, rank
-            FROM game.leaderboard_ranks
-            WHERE player_id = ANY($1) AND board_id <> $2 AND rank >= 1 AND rank <= $3
+            SELECT r.player_id, r.board_id, r.rank
+            FROM game.leaderboard_ranks r
+            JOIN identity.players i ON i.player_id = r.player_id
+            JOIN identity.accounts a ON a.account_id = i.account_id
+            WHERE r.player_id = ANY($1) AND r.board_id <> $2 AND r.rank >= 1 AND r.rank <= $3
+              AND i.status = 1 AND a.status = 1 AND NOT a.is_bot
+              AND i.player_id <> $4 AND i.player_id <> $5
             """, connection);
         cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Uuid, Value = uniqueIds });
         cmd.Parameters.Add(new NpgsqlParameter { Value = LeaderboardBoardIds.Zongmen });
         cmd.Parameters.Add(new NpgsqlParameter { Value = maxRank });
-
+        cmd.Parameters.Add(new NpgsqlParameter { Value = Domain.Market.MarketBailoutIdentity.PlayerId });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = Server.Clean.Ops.OpsMarketActions.SystemPlayerId });
         var bestFallback = new Dictionary<Guid, (int Order, GuideRankBadgeDto Badge)>();
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -351,10 +361,16 @@ public sealed class LeaderboardRuntime
             await using (var rankCmd = new NpgsqlCommand("""
                 SELECT r.player_id, r.board_id, r.rank, r.score, COALESCE(p.duel_losses, 0)
                 FROM game.leaderboard_ranks r
+                JOIN identity.players i ON i.player_id = r.player_id
+                JOIN identity.accounts a ON a.account_id = i.account_id
                 LEFT JOIN game.player_projection p ON p.player_id = r.player_id
+                WHERE i.status = 1 AND a.status = 1 AND NOT a.is_bot
+                  AND i.player_id <> $1 AND i.player_id <> $2
                 """, connection))
-            await using (var reader = await rankCmd.ExecuteReaderAsync(cancellationToken))
             {
+                rankCmd.Parameters.Add(new NpgsqlParameter { Value = Domain.Market.MarketBailoutIdentity.PlayerId });
+                rankCmd.Parameters.Add(new NpgsqlParameter { Value = Server.Clean.Ops.OpsMarketActions.SystemPlayerId });
+                await using var reader = await rankCmd.ExecuteReaderAsync(cancellationToken);
                 while (await reader.ReadAsync(cancellationToken))
                 {
                     var playerId = reader.GetGuid(0);
@@ -730,8 +746,11 @@ public sealed class LeaderboardRuntime
             FROM identity.players i
             JOIN identity.accounts a ON a.account_id = i.account_id
             LEFT JOIN game.player_projection p ON p.player_id = i.player_id
-            WHERE i.status = 1 AND NOT a.is_bot
+            WHERE i.status = 1 AND a.status = 1 AND NOT a.is_bot
+              AND i.player_id <> $1 AND i.player_id <> $2
             """, connection);
+        command.Parameters.Add(new NpgsqlParameter { Value = Domain.Market.MarketBailoutIdentity.PlayerId });
+        command.Parameters.Add(new NpgsqlParameter { Value = Server.Clean.Ops.OpsMarketActions.SystemPlayerId });
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
         {
@@ -791,10 +810,13 @@ public sealed class LeaderboardRuntime
             FROM social.zongmen_members zm
             JOIN identity.players i ON i.player_id = zm.player_id
             JOIN identity.accounts a ON a.account_id = i.account_id
-            WHERE i.status = 1 AND NOT a.is_bot
+            WHERE i.status = 1 AND a.status = 1 AND NOT a.is_bot
+              AND zm.player_id <> $1 AND zm.player_id <> $2
             """, connection))
-        await using (var reader = await cmd.ExecuteReaderAsync(ct))
         {
+            cmd.Parameters.Add(new NpgsqlParameter { Value = Domain.Market.MarketBailoutIdentity.PlayerId });
+            cmd.Parameters.Add(new NpgsqlParameter { Value = Server.Clean.Ops.OpsMarketActions.SystemPlayerId });
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
             {
                 var zid = reader.GetGuid(0);

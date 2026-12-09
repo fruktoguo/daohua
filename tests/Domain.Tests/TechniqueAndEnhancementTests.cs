@@ -2189,6 +2189,131 @@ public sealed class TechniqueAndEnhancementTests
         Assert.Equal(EnhancementRules.HighTierMaxSuccessRate, prepLv30Capped.SuccessRate, 12);
     }
 
+    /// <summary>
+    /// 队首排除强化锁回归：已开轮锁定具体等级变体（EnhancementCurrentLevel != null）的后续行动仍计占用，
+    /// 未开轮排队意向（EnhancementCurrentLevel == null）则允许队首按 FIFO 先行消费。
+    /// </summary>
+    [Fact]
+    public void EnhancementRules_HeadExclude_PreservesTrailingStartedLocksAndAllowsUnstartedFifo()
+    {
+        var sword = new ItemId("equipment.qingfeng-sword");
+        var stone = new ItemId(EnhancementRules.SpiritStoneItemId);
+        var enhanceAction = new ActionDefinition(
+            new ActionId(EnhancementRules.ActionId), "强化装备", ActionKind.Enhancement, 6,
+            new Dictionary<ItemId, double>(), [],
+            Technique: TechniqueCatalog.Enhancement);
+        var catalog = CreateMinimalCatalog(
+            actions: new ActionCatalog([enhanceAction]),
+            rawEquipments: new Dictionary<string, JsonElement>
+            {
+                [sword.Value] = Json("""{"id":"equipment.qingfeng-sword","name":"青锋剑","slot":"weapon"}""")
+            });
+
+        // 1. 单把 +7 飞剑已被 B 锁定（EnhancementCurrentLevel = 7）后被 A 插队到 Actions[0]：A 不得双重抢占
+        var player = CreatePlayer("插队强化防抢占修士");
+        var intent = new ActionIntent(enhanceAction.Id, -1, TargetItemId: sword.Value);
+        var actionB = player.Enqueue(intent, Baseline, catalog.Actions);
+        actionB.EnhancementCurrentLevel = 7;
+        var actionA = player.EnqueuePriority(intent, Baseline, catalog.Actions);
+        Assert.Equal(actionA.Id, player.Actions[0].Id);
+        Assert.Equal(actionB.Id, player.Actions[1].Id);
+
+        var holdingsPlus7 = new Dictionary<AssetKey, double>
+        {
+            [EnhancementRules.KeyFor(sword, 7)] = 1,
+            [new AssetKey(stone)] = 5000,
+        };
+        Assert.Null(EnhancementRules.Resolve(player.Loadout, actionA.Intent, holdingsPlus7, catalog, 10,
+            out var checkPreempt, out _, actions: player.Actions, excludeActionId: actionA.Id));
+        Assert.Equal(EnhancementRules.Check.Blocked, checkPreempt);
+        Assert.Equal(-1, EnhancementRules.CurrentLevel(player.Loadout, sword, holdingsPlus7, 20, null, player.Actions, actionA.Id));
+        var walletPlus7 = new AssetWallet(player.PlayerId);
+        walletPlus7.Credit(EnhancementRules.KeyFor(sword, 7), 1, "test");
+        walletPlus7.Credit(new AssetKey(stone), 5000, "test");
+        Assert.Equal(6d, Domain.Simulation.TimedActionDurationRules.Calculate(player, actionA, enhanceAction, catalog, walletPlus7), 6);
+
+        // 2. B 在 Actions[1] 锁定唯一 +0 飞剑时，Actions[0] 强化 +2 飞剑不得把 B 的 +0 本体当作代护耗材扣除
+        actionB.EnhancementCurrentLevel = 0;
+        var holdingsProtect = new Dictionary<AssetKey, double>
+        {
+            [EnhancementRules.KeyFor(sword, 2)] = 1,
+            [EnhancementRules.KeyFor(sword, 0)] = 1,
+            [new AssetKey(stone)] = 5000,
+        };
+        var protectIntent = new ActionIntent(enhanceAction.Id, -1, TargetItemId: sword.Value, AuxItemId: sword.Value,
+            Parameters: new Dictionary<string, double> { [EnhancementRules.ProtectFromLevelParameter] = 2 });
+        Assert.Null(EnhancementRules.Resolve(player.Loadout, protectIntent, holdingsProtect, catalog, 10,
+            out var checkProtectFodder, out _, actions: player.Actions, excludeActionId: actionA.Id));
+        Assert.Equal(EnhancementRules.Check.Blocked, checkProtectFodder);
+
+        // 3. 两条均未开轮 [A(null), B(null)] 且仅有 1 把 +0 飞剑时，队首 A 按 FIFO 正常放行
+        actionB.EnhancementCurrentLevel = null;
+        var holdingsFifo = new Dictionary<AssetKey, double>
+        {
+            [EnhancementRules.KeyFor(sword, 0)] = 1,
+            [new AssetKey(stone)] = 5000,
+        };
+        Assert.NotNull(EnhancementRules.Resolve(player.Loadout, actionA.Intent, holdingsFifo, catalog, 10,
+            out var checkFifo, out _, actions: player.Actions, excludeActionId: actionA.Id));
+        Assert.Equal(EnhancementRules.Check.Ready, checkFifo);
+    }
+
+    /// <summary>
+    /// 装备基础回收价原料成本回归：严格过滤 forging 技艺并按单轮产出数量 outputAmount 摊销单件成本。
+    /// </summary>
+    [Fact]
+    public void ComputeEquipmentBaseSellPrice_FiltersForgingTechniqueAndAmortizesByOutputAmount()
+    {
+        var ore = new ItemId("item.test-ore");
+        var needle = new ItemId("equipment.test-needle");
+        var nonForgingNoise = new ActionDefinition(
+            new ActionId("alchemy.noise-needle"), "干扰转化", ActionKind.Alchemy, 10,
+            new Dictionary<ItemId, double> { [ore] = 99 },
+            [new ActionYield(ActionYieldKind.Item, ActionYieldPeriod.PerRepeat, 1, Item: needle)],
+            Technique: TechniqueCatalog.Alchemy);
+        var multiOutputForge = new ActionDefinition(
+            new ActionId("forge.test-needle"), "双生飞针锻造", ActionKind.Alchemy, 15,
+            new Dictionary<ItemId, double> { [ore] = 6 },
+            [new ActionYield(ActionYieldKind.Item, ActionYieldPeriod.PerRepeat, 2, Item: needle)],
+            Technique: TechniqueCatalog.Forging);
+        var catalog = new GameDataCatalog(
+            "test-1",
+            "test-fp",
+            new ActionCatalog([nonForgingNoise, multiOutputForge]),
+            items: new Dictionary<ItemId, ItemDefinition>
+            {
+                [ore] = new(ore, "试炼玄铁", "", true, 100)
+            });
+
+        Assert.Equal(300d, EnhancementRules.ComputeEquipmentMaterialCost(catalog, needle.Value));
+        Assert.Equal(600d, EnhancementRules.ComputeEquipmentBaseSellPrice(catalog, needle.Value));
+    }
+
+    /// <summary>
+    /// 本命形象白名单校验：覆盖 17 款可选形象及别名映射，拒绝未知任意字符串以防误扣功德或免费机会。
+    /// </summary>
+    [Fact]
+    public void PlayerAggregate_TryResolveSelectableAvatar_ValidatesAllowlistAndRejectsUnknownIds()
+    {
+        Assert.True(PlayerAggregate.TryResolveSelectableAvatar("default", out var defAvatar));
+        Assert.Equal("player", defAvatar);
+        Assert.True(PlayerAggregate.TryResolveSelectableAvatar("male", out var maleAvatar));
+        Assert.Equal("player-male", maleAvatar);
+        Assert.True(PlayerAggregate.TryResolveSelectableAvatar("avatar-magic-male", out var magicMale));
+        Assert.Equal("magic-male", magicMale);
+        Assert.True(PlayerAggregate.TryResolveSelectableAvatar("sister-lotus", out var sisterLantern));
+        Assert.Equal("sister-lantern", sisterLantern);
+
+        Assert.False(PlayerAggregate.TryResolveSelectableAvatar("", out _));
+        Assert.False(PlayerAggregate.TryResolveSelectableAvatar("nonexistent-avatar-99", out _));
+
+        var player = CreatePlayer("道貌校验修士");
+        var unlockEx = Assert.Throws<DomainException>(() => player.UnlockAvatar("nonexistent-avatar-99"));
+        Assert.Equal(DomainErrorCode.InvalidArgument, unlockEx.Code);
+        var setEx = Assert.Throws<DomainException>(() => player.SetAvatar("nonexistent-avatar-99"));
+        Assert.Equal(DomainErrorCode.InvalidArgument, setEx.Code);
+    }
+
     private static GameDataCatalog CreateMinimalCatalog(
         ActionCatalog? actions = null,
         Dictionary<string, JsonElement>? rawEquipments = null,

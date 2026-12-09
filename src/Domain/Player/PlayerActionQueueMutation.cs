@@ -441,6 +441,24 @@ public static class PlayerActionQueueRules
             {
                 var action = work.Action!;
                 action.Intent = action.Intent with { AnchorNodeId = work.Mutation.AnchorNodeId!.Trim() };
+                if (work.Changed && action.Expedition is { } exp)
+                {
+                    var nextPlayerState = exp.PlayerState;
+                    if (nextPlayerState is { Buffs.Count: > 0 })
+                    {
+                        var filtered = Combat.AttackConversionRules.WithoutConversion(nextPlayerState.Buffs);
+                        if (!ReferenceEquals(filtered, nextPlayerState.Buffs))
+                            nextPlayerState = nextPlayerState with { Buffs = filtered ?? [] };
+                    }
+                    if (exp.SoloConversionCarry is not null || !ReferenceEquals(nextPlayerState, exp.PlayerState))
+                    {
+                        action.Expedition = exp with
+                        {
+                            SoloConversionCarry = null,
+                            PlayerState = nextPlayerState
+                        };
+                    }
+                }
                 // 若队首正处于受阻停泊态，复位为 Pending 使下一次推进立即按新地点重跑准入。
                 if (work.Index == 0 && action.Status == ActionQueueStatus.Blocked)
                     action.Status = ActionQueueStatus.Pending;

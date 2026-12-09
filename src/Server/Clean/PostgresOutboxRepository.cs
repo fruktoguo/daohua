@@ -119,12 +119,13 @@ public sealed class PostgresOutboxRepository(NpgsqlDataSource dataSource) : IOut
     }
 
     /// <summary>投递失败回租：清租约、记 last_error；达到最大重试次数转入 dead 死信态，否则推迟 visible_at 形成退避。</summary>
-    public async ValueTask ReleaseAsync(Guid outboxId, Guid leaseToken, string error, TimeSpan retryAfter, CancellationToken cancellationToken = default)
+    public async ValueTask ReleaseAsync(Guid outboxId, Guid leaseToken, string error, TimeSpan retryAfter, CancellationToken cancellationToken = default, bool countAttempt = true)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
             UPDATE platform.integration_outbox
-            SET status = CASE WHEN attempts >= $5 THEN 'dead' ELSE 'pending' END,
+            SET status = CASE WHEN $6 AND attempts >= $5 THEN 'dead' ELSE 'pending' END,
+                attempts = CASE WHEN $6 THEN attempts ELSE GREATEST(0, attempts - 1) END,
                 visible_at = $3,
                 lease_until = NULL,
                 lease_token = NULL,
@@ -136,6 +137,7 @@ public sealed class PostgresOutboxRepository(NpgsqlDataSource dataSource) : IOut
         command.Parameters.Add(new NpgsqlParameter { Value = DateTimeOffset.UtcNow.Add(retryAfter) });
         command.Parameters.Add(new NpgsqlParameter { Value = error ?? "unknown" });
         command.Parameters.Add(new NpgsqlParameter { Value = MaxAttempts });
+        command.Parameters.Add(new NpgsqlParameter { Value = countAttempt });
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 }
@@ -173,7 +175,7 @@ public sealed class OutboxWorker(
                         if (await dispatcher.DispatchAsync(message, stoppingToken))
                             await repository.MarkDeliveredAsync(message.OutboxId, message.LeaseToken, stoppingToken);
                         else
-                            await repository.ReleaseAsync(message.OutboxId, message.LeaseToken, "dispatcher unavailable", TimeSpan.FromMinutes(1), stoppingToken);
+                            await repository.ReleaseAsync(message.OutboxId, message.LeaseToken, "dispatcher unavailable", TimeSpan.FromMinutes(1), stoppingToken, countAttempt: false);
                     }
                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                     {

@@ -340,7 +340,14 @@ public static class CombatStatsEndpoints
             };
         }
 
-        var carried = isSelf ? state.Combat.Buffs : allyMirror?.CombatBuffs;
+        var isQueueHead = state.Actions.Count > 0 && ReferenceEquals(expedition, state.Actions[0].Expedition);
+        var hideConversionCarry = !isQueueHead
+            || expedition.Phase is CombatExpeditionPhase.DuelPending or CombatExpeditionPhase.Duel;
+        var carried = isSelf
+            ? ProtocolSnapshotMapper.ProjectExpeditionCarry(expedition, state.Combat.Buffs, isQueueHead)
+            : (allyMirror?.CombatBuffs is { } allyCarry && hideConversionCarry
+                ? AttackConversionRules.WithoutConversion(allyCarry)
+                : allyMirror?.CombatBuffs);
         var carriedThreat = carried?.SumThreatPoints() ?? 0;
         return new
         {
@@ -368,7 +375,9 @@ public static class CombatStatsEndpoints
                 carriedThreat,
                 cultivationExpBonusPoints,
                 combatExpBonusPoints),
-            buffs = ProtocolSnapshotMapper.ToCombatBuffsDto(carried, battleElapsedSeconds)
+            buffs = isSelf
+                ? ProtocolSnapshotMapper.ToExpeditionPlayerBuffsDto(expedition, carried, state.Settings.AutoUseSlots, gameData)
+                : ProtocolSnapshotMapper.ToCombatBuffsDto(carried, battleElapsedSeconds)
         };
     }
 

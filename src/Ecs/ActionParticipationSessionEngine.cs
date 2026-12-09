@@ -865,7 +865,7 @@ public sealed class ActionParticipationSessionEngine
             if (hpCost > 0) effectiveCasterStats = caster.EffectiveStats;
             var hasDirectDamage = s.ManaDamageRatio > 0 || s.HitpointDamageRatio > 0 || s.SpellAttackRatio > 0
                 || s.PhysicalAttackRatio > 0 || s.FlatDamage > 0;
-            var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(item, s, caster.Stats);
+            var ranhunStacks = DeterministicCombatEngine.ResolveConsumableRanhunStacks(item, s, effectiveCasterStats);
             var strikeElement = CombatTraitRules.ResolveDamageElement(caster.Stats.Traits, s.Element);
             var rawPower = hasDirectDamage
                 ? DeterministicCombatEngine.ResolveConsumableStrikePower(item, s, effectiveCasterStats)

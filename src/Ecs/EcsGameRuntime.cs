@@ -146,6 +146,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     /// <summary>按稳定哈希把玩家路由到分片，在分片 Fiber 内按完整领域快照创建实体；重复创建同 ID 玩家抛异常。</summary>
     public Guid CreatePlayer(PlayerAggregateState state, IReadOnlyCollection<AssetBalance>? balances = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(state);
         var playerId = state.PlayerId.Value;
         var shardIndex = ShardIndex(playerId);
@@ -164,6 +165,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     /// <summary>地图节点是每个分片的长期只读投影，返回兼容入口分片的实体 ID。</summary>
     public long CreateMapNode(WorldNode node)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(node);
         var first = 0L;
         foreach (var shard in _shards)
@@ -177,6 +179,7 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
     /// <summary>创建怪物实体；提供父节点实体时落在持有该实体的分片（保持父子同分片），否则建在 0 号分片。</summary>
     public long CreateMonster(string monsterDefinitionId, long? parentNodeEntityId = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         // 父实体在哪个分片，怪物就建在哪个分片；找不到父实体时退回 0 号分片。
         var shard = parentNodeEntityId is { } parent
             ? _shards.FirstOrDefault(candidate => candidate.World.GetEntity(parent) is not null) ?? _shards[0]
@@ -198,7 +201,10 @@ public sealed class EcsGameRuntime : IAsyncDisposable, IDisposable
 
     /// <summary>把全部分片按固定顺序推进到 target；分片间暂不并发，避免把调度变化混入结果一致性验证。</summary>
     public ValueTask RunOnceAsync(DateTimeOffset target, CancellationToken cancellationToken = default)
-        => RunAllShardsAsync(target, cancellationToken);
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return RunAllShardsAsync(target, cancellationToken);
+    }
 
     /// <summary>只推进玩家所在分片，分片之间不共享 Fiber owner gate。</summary>
     public ValueTask RunPlayerOnceAsync(Guid playerId, DateTimeOffset target, CancellationToken cancellationToken = default)

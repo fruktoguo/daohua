@@ -26,10 +26,23 @@ public sealed class CheckinRuntime(
     /// <summary>向在线非机器人玩家单推最新签到摘要（含月卡状态）。</summary>
     public async ValueTask PushSummaryAsync(Guid playerId, CancellationToken ct = default)
     {
-        if (sessions is null || !sessions.TryGet(playerId, out var session) || session.IsBot) return;
+        if (sessions is null) return;
+        var targets = sessions.SnapshotSessions(playerId);
+        if (targets.Count == 0 || targets.All(s => s.IsBot)) return;
         var summary = await GetSummaryAsync(playerId, knownIsBot: false, ct).ConfigureAwait(false);
         var bytes = (ReadOnlyMemory<byte>)JsonSerializer.SerializeToUtf8Bytes(summary, ProtocolJson.Options);
-        session.TrySendDroppableEnvelope(WireMessageType.CheckinSummary, Guid.NewGuid(), bytes);
+        foreach (var session in targets)
+        {
+            if (session.IsBot) continue;
+            try
+            {
+                session.TrySendDroppableEnvelope(WireMessageType.CheckinSummary, Guid.NewGuid(), bytes);
+            }
+            catch
+            {
+                // 单连接发送异常隔离，不中断同玩家其他在线会话接收摘要。
+            }
+        }
     }
 
     /// <summary>查询完整每日签到状态。</summary>
@@ -40,8 +53,12 @@ public sealed class CheckinRuntime(
     public async ValueTask<CheckinClaimResponseDto> ClaimAsync(Guid playerId, CancellationToken ct = default)
     {
         var result = await repository.ClaimAsync(playerId, Now, unitRandom: null, ct).ConfigureAwait(false);
-        if (result.Claimed && playerRuntime is not null)
-            await playerRuntime.ReloadWalletAndNotifyAsync(playerId, CancellationToken.None).ConfigureAwait(false);
+        if (result.Claimed)
+        {
+            if (playerRuntime is not null)
+                await playerRuntime.ReloadWalletAndNotifyAsync(playerId, CancellationToken.None).ConfigureAwait(false);
+            await PushSummaryAsync(playerId, CancellationToken.None).ConfigureAwait(false);
+        }
         return result;
     }
 }

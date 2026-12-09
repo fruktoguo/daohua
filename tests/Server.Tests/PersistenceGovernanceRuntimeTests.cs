@@ -180,8 +180,15 @@ public sealed class PersistenceGovernanceRuntimeTests
         Assert.True(economy.Requests[^1].PersistLedger);
 
         // 白名单第 2 类: player.unlock_avatar -> PersistLedger=true
-        var avatarResult = await adapter.ExecuteAsync(playerId, "player.unlock_avatar",
+        var requestCountBeforeAvatar = economy.Requests.Count;
+        var invalidAvatarResult = await adapter.ExecuteAsync(playerId, "player.unlock_avatar",
             JsonSerializer.SerializeToElement(new { avatar = "sword-immortal" }), 0, Guid.NewGuid());
+        Assert.False(invalidAvatarResult.Success);
+        Assert.Equal("INVALID_AVATAR", invalidAvatarResult.Code);
+        Assert.Equal(requestCountBeforeAvatar, economy.Requests.Count);
+
+        var avatarResult = await adapter.ExecuteAsync(playerId, "player.unlock_avatar",
+            JsonSerializer.SerializeToElement(new { avatar = "magic-male" }), 0, Guid.NewGuid());
         Assert.True(avatarResult.Success, avatarResult.Message);
         Assert.Equal("player.unlock_avatar", economy.Requests[^1].TransactionType);
         Assert.True(economy.Requests[^1].PersistLedger);

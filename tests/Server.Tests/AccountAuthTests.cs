@@ -139,6 +139,50 @@ public sealed class AccountAuthTests
         Assert.Equal(600_000, repository.Pbkdf2Iterations);
     }
 
+    /// <summary>超长密码早退防 PBKDF2 放大，TapTap OpenID 特殊字符清洗为合法账号名，且禁用/机器人账号禁止绑定 OpenID。</summary>
+    [Fact]
+    public async Task OversizedPasswordsAndTapTapOpenIdSanitizationAreEnforced()
+    {
+        var (source, repository) = await OpenRepositoryAsync();
+        var account = UniqueAccount();
+        var signals = new AccountRiskSignals(DeviceId: account);
+        var registered = await repository.RegisterAsync(account, "valid-pass-1", null, null, signals);
+        Assert.True(registered.Success);
+
+        var oversized = new string('x', 129);
+        var overLogin = await repository.LoginAsync(account, oversized, signals);
+        Assert.False(overLogin.Success);
+        Assert.Equal("INVALID_CREDENTIALS", overLogin.ErrorCode);
+
+        var overChange = await repository.ChangePasswordAsync(registered.AccountId!.Value, oversized, "valid-pass-2", null);
+        Assert.False(overChange.Success);
+        Assert.Equal("INVALID_CREDENTIALS", overChange.ErrorCode);
+
+        var badNewPw = await repository.ChangePasswordAsync(registered.AccountId!.Value, "valid-pass-1", "bad\0pass", null);
+        Assert.False(badNewPw.Success);
+        Assert.Equal("INVALID_PASSWORD", badNewPw.ErrorCode);
+
+        var overOpenId = await repository.LoginOrRegisterTapTapAsync(new string('t', 129), "道友测试", signals);
+        Assert.False(overOpenId.Success);
+        Assert.Equal("INVALID_OPENID", overOpenId.ErrorCode);
+
+        var specialOpenId = $"tap-id/+{Guid.NewGuid():N}==";
+        var tapLogin = await repository.LoginOrRegisterTapTapAsync(specialOpenId, "太初测试客", new AccountRiskSignals(DeviceId: $"tap_{Guid.NewGuid():N}"));
+        Assert.True(tapLogin.Success);
+        Assert.Matches("^[a-z0-9_]{3,32}$", tapLogin.Account!);
+
+        Assert.False(await repository.BindTapTapOpenIdAsync(registered.AccountId.Value, new string('b', 129)));
+        Assert.False(await repository.BindTapTapOpenIdAsync(registered.AccountId.Value, "bad\0openid"));
+
+        await using (var conn = await source.OpenConnectionAsync())
+        {
+            await using var disableCmd = new NpgsqlCommand("UPDATE identity.accounts SET is_bot = true WHERE account_id = $1", conn);
+            disableCmd.Parameters.Add(new NpgsqlParameter { Value = registered.AccountId.Value });
+            await disableCmd.ExecuteNonQueryAsync();
+        }
+        Assert.False(await repository.BindTapTapOpenIdAsync(registered.AccountId.Value, $"bind_{Guid.NewGuid():N}"));
+    }
+
     private static string UniqueAccount() => $"pwtest_{Guid.NewGuid():N}"[..16];
 
     private static async Task<(NpgsqlDataSource Source, PostgresAccountRepository Repository)> OpenRepositoryAsync()

@@ -122,6 +122,84 @@ public sealed class ForceCompletelyOfflineTests
         Assert.Contains(decoded.EvictedAccounts, item => item.PlayerId == p2 && item.Account == "user_beta" && item.DisplayName == "明月");
     }
 
+    [Fact]
+    public void ResolveEffectiveLimit_RespectsGlobalAndWhitelistOverrides()
+    {
+        var policy = AccountRiskPolicy.Default with
+        {
+            MaxActiveAccountsPerDevice = 1,
+            DeviceQuotaOverrides =
+            [
+                new DeviceQuotaOverride("waxl1992", 10, "星金丹特例"),
+                new DeviceQuotaOverride("device:a4bb518f9d71", 6, "设备前缀特例"),
+            ]
+        };
+        policy.Validate();
+
+        // 普通设备/账号回落全局上限 1
+        Assert.Equal(1, DeviceSingleActiveCoordinator.ResolveEffectiveLimit(
+            policy, "normal_user", ["1111222233334444"], ["normal_user"]));
+
+        // 命中当前登录账号名白名单 → 10
+        Assert.Equal(10, DeviceSingleActiveCoordinator.ResolveEffectiveLimit(
+            policy, "waxl1992", ["9999888877776666"], ["waxl1992"]));
+
+        // 同设备下登录其关联小号（associatedAccountNames 包含 waxl1992）→ 同样享受 10
+        Assert.Equal(10, DeviceSingleActiveCoordinator.ResolveEffectiveLimit(
+            policy, "zxlei1", ["9999888877776666"], ["waxl1992", "zxlei1"]));
+
+        // 仅命中 device: 哈希前缀 → 6
+        Assert.Equal(6, DeviceSingleActiveCoordinator.ResolveEffectiveLimit(
+            policy, "other_user", ["a4bb518f9d7134710000"], ["other_user"]));
+    }
+
+    [Fact]
+    public void DeviceQuotaOverrides_NormalizesDeviceIdAndPersonPrefixes_AndRejectsInvalidOrDuplicateTargets()
+    {
+        Assert.Equal("device:a4bb518f9d71", AccountRiskPolicy.NormalizeOverrideTarget("  device_id:A4BB518F9D71\0\n "));
+        Assert.Equal("device:c0ffee123456", AccountRiskPolicy.NormalizeOverrideTarget("person:C0FFEE123456"));
+
+        var compatPolicy = AccountRiskPolicy.Default with
+        {
+            MaxActiveAccountsPerDevice = 1,
+            DeviceQuotaOverrides =
+            [
+                new DeviceQuotaOverride("device_id:A4BB518F", 4),
+                new DeviceQuotaOverride("person:c0ffee12", 8),
+            ]
+        };
+        compatPolicy.Validate();
+        Assert.Equal(4, DeviceSingleActiveCoordinator.ResolveEffectiveLimit(
+            compatPolicy, "guest_a", ["a4bb518f00112233"], ["guest_a"]));
+        Assert.Equal(8, DeviceSingleActiveCoordinator.ResolveEffectiveLimit(
+            compatPolicy, "guest_b", ["c0ffee1299887766"], ["guest_b"]));
+
+        Assert.Throws<InvalidOperationException>(() => (AccountRiskPolicy.Default with
+        {
+            DeviceQuotaOverrides = [new DeviceQuotaOverride("ip:a4bb518f9d71", 4)]
+        }).Validate());
+        Assert.Throws<InvalidOperationException>(() => (AccountRiskPolicy.Default with
+        {
+            DeviceQuotaOverrides = [new DeviceQuotaOverride("device_config:a4bb518f9d71", 4)]
+        }).Validate());
+        Assert.Throws<InvalidOperationException>(() => (AccountRiskPolicy.Default with
+        {
+            DeviceQuotaOverrides = [new DeviceQuotaOverride("device:xyz12345", 4)]
+        }).Validate());
+        Assert.Throws<InvalidOperationException>(() => (AccountRiskPolicy.Default with
+        {
+            DeviceQuotaOverrides = [new DeviceQuotaOverride("waxl\0bad", 4)]
+        }).Validate());
+        Assert.Throws<InvalidOperationException>(() => (AccountRiskPolicy.Default with
+        {
+            DeviceQuotaOverrides =
+            [
+                new DeviceQuotaOverride("waxl1992", 4),
+                new DeviceQuotaOverride("Account:WAXL1992", 6),
+            ]
+        }).Validate());
+    }
+
     /// <summary>验证适配器 ForceCompletelyOfflineAsync 走 SaveSectionsAsync 同步直写彻底离线投影并立即卸载内存实体。</summary>
     [Fact]
     public async Task Adapter_ForceCompletelyOfflineAsync_CallsSaveSectionsSynchronously_AndUnloads()

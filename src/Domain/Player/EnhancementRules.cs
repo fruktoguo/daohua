@@ -150,13 +150,15 @@ public static class EnhancementRules
     {
         if (actions is null) return 0;
         var count = 0;
+        var pastExcluded = false;
         foreach (var action in actions)
         {
             if (excludeActionId is { } excluded && action.Id == excluded)
             {
-                if (action.Intent.ActionId.Value == ActionId) break;
+                if (action.Intent.ActionId.Value == ActionId) pastExcluded = true;
                 continue;
             }
+            if (pastExcluded && action.EnhancementCurrentLevel is null) continue;
             if (MatchesEnhanceLock(action.Intent, action.EnhancementCurrentLevel, itemId, enhancementLevel))
                 count++;
         }
@@ -169,13 +171,15 @@ public static class EnhancementRules
     {
         if (actions is null) return 0;
         var count = 0;
+        var pastExcluded = false;
         foreach (var action in actions)
         {
             if (excludeActionId is { } excluded && action.Id == excluded)
             {
-                if (action.Intent.ActionId.Value == ActionId) break;
+                if (action.Intent.ActionId.Value == ActionId) pastExcluded = true;
                 continue;
             }
+            if (pastExcluded && action.EnhancementCurrentLevel is null) continue;
             if (MatchesEnhanceLock(action.Intent, action.EnhancementCurrentLevel, itemId, enhancementLevel))
                 count++;
         }
@@ -217,14 +221,16 @@ public static class EnhancementRules
         }
         if (actions is not null)
         {
+            var pastExcluded = false;
             for (var i = 0; i < actions.Count; i++)
             {
                 var action = actions[i];
                 if (excludeActionId is { } excluded && action.Id == excluded)
                 {
-                    if (action.Intent.ActionId.Value == ActionId) break;
+                    if (action.Intent.ActionId.Value == ActionId) pastExcluded = true;
                     continue;
                 }
+                if (pastExcluded && action.EnhancementCurrentLevel is null) continue;
                 if (action.Intent.ActionId.Value == ActionId
                     && string.Equals(action.Intent.TargetItemId, itemId.Value, StringComparison.Ordinal))
                 {
@@ -630,9 +636,25 @@ public static class EnhancementRules
                 if (cache.TryGetValue(equipmentId, out var cached)) return cached;
             }
         }
+        static bool ProducesEquipment(ActionDefinition action, string targetId) =>
+            action.Yields.Any(yield => yield.Kind == ActionYieldKind.Item
+                && yield.Item is { } product
+                && string.Equals(product.Value, targetId, StringComparison.Ordinal)
+                && yield.Amount > 0);
+
         var recipe = gameData.Actions.All.FirstOrDefault(action =>
-            action.Yields.Any(yield => yield.Item is { } product && string.Equals(product.Value, equipmentId, StringComparison.Ordinal)));
+                string.Equals(action.Technique, TechniqueCatalog.Forging, StringComparison.Ordinal)
+                && ProducesEquipment(action, equipmentId))
+            ?? gameData.Actions.All.FirstOrDefault(action =>
+                string.IsNullOrWhiteSpace(action.Technique)
+                && ProducesEquipment(action, equipmentId));
         if (recipe is null) return null;
+        var outputAmount = recipe.Yields
+            .Where(yield => yield.Kind == ActionYieldKind.Item
+                && yield.Item is { } product
+                && string.Equals(product.Value, equipmentId, StringComparison.Ordinal))
+            .Sum(yield => yield.Amount);
+        if (!double.IsFinite(outputAmount) || outputAmount <= 0) return null;
         double cost = 0;
         foreach (var (input, quantity) in recipe.Inputs)
         {
@@ -650,6 +672,8 @@ public static class EnhancementRules
                 return null;
             }
         }
+        cost /= outputAmount;
+        if (!double.IsFinite(cost) || cost <= 0) return null;
         if (cache is not null)
         {
             lock (cache)

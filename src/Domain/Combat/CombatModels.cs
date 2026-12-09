@@ -1702,6 +1702,12 @@ public sealed record CombatExpeditionState(
     /// </summary>
     [property: JsonIgnore]
     public IReadOnlyList<CombatEvent>? RecentEvents { get; init; }
+    /// <summary>搜寻窗口终点零秒入战前的战外气血基线（仅内存态瞬时标记，供同窗口 5s 自然回复按搜寻期真实缺口结算，不入存档）。</summary>
+    [property: JsonIgnore]
+    public double? EntryPreCombatHitpoints { get; init; }
+    /// <summary>搜寻窗口终点零秒入战前的战外灵力基线（仅内存态瞬时标记，供同窗口 5s 自然回复按搜寻期真实缺口结算，不入存档）。</summary>
+    [property: JsonIgnore]
+    public double? EntryPreCombatManapoints { get; init; }
 
     /// <summary>按确定性持久化字段比较两个远征状态是否相等：忽略瞬时 <see cref="RecentEvents"/>，并对 <see cref="PlayerWaveAbilities"/> 执行深值比较。</summary>
     public bool Equals(CombatExpeditionState? other)

@@ -41,6 +41,42 @@ public static class AttackConversionRules
         if (!carry.Buffs.Any(b => IsConversionBuff(b.BuffId))) return null;
         return new(carry.Buffs.Where(b => IsConversionBuff(b.BuffId)).ToArray());
     }
+
+    /// <summary>从波中单位实时快照提取未到期的双极转换并按已耗时折算剩余秒数，供单人波中应战切入斗法前转存。</summary>
+    public static PlayerCombatBuffState? ExtractFromCombatSnapshot(
+        IReadOnlyList<CombatBuffState>? buffs,
+        double battleElapsedSeconds)
+    {
+        if (buffs is null || buffs.Count == 0) return null;
+        List<CombatBuffCarry>? carries = null;
+        for (var i = 0; i < buffs.Count; i++)
+        {
+            var buff = buffs[i];
+            if (!IsConversionBuff(buff.BuffId) || buff.ResetOnWave) continue;
+            var remaining = buff.ExpiresAtSeconds - battleElapsedSeconds;
+            if (!(remaining > 1e-9)) continue;
+            carries ??= [];
+            carries.Add(new CombatBuffCarry(buff.BuffId, remaining, buff.Stacks, buff.Name,
+                buff.MissingHitpointsPerStack, buff.Effects, buff.StatRatios));
+        }
+        return carries is { Count: > 0 } ? new PlayerCombatBuffState(carries) : null;
+    }
+
+    /// <summary>滤除单位实时快照列表中的双极转换状态；若无双极转换则原引用返回。</summary>
+    public static IReadOnlyList<CombatBuffState>? WithoutConversion(IReadOnlyList<CombatBuffState>? buffs)
+    {
+        if (buffs is null || buffs.Count == 0) return buffs;
+        var hasAny = false;
+        for (var i = 0; i < buffs.Count; i++)
+        {
+            if (IsConversionBuff(buffs[i].BuffId))
+            {
+                hasAny = true;
+                break;
+            }
+        }
+        return hasAny ? buffs.Where(static b => !IsConversionBuff(b.BuffId)).ToArray() : buffs;
+    }
 }
 
 /// <summary>双极单方向的攻基、固定层量子及成对状态定义。</summary>

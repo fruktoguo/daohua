@@ -16,7 +16,7 @@ public sealed class DeterministicCatchUpEngine(GameDataCatalog gameData) : IDisp
     // 不接管在线宿主默认世界指针，而是持有一份进程级 CloseSystemTry 租约，确保并行释放的
     // 其他运行时不会过早把它复位回 false 导致 System 异常被 YuoCore 内核吞并。
     private readonly EcsWorldShard _runtime = CreateRuntime(gameData);
-    private bool _disposed;
+    private int _disposed;
 
     private static EcsWorldShard CreateRuntime(GameDataCatalog catalog)
     {
@@ -56,10 +56,12 @@ public sealed class DeterministicCatchUpEngine(GameDataCatalog gameData) : IDisp
         ArgumentNullException.ThrowIfNull(bundle);
         if (target < bundle.Head.LastSimulatedAt)
             throw new ArgumentException("补算目标时刻不能早于源模拟时刻。", nameof(target));
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             // 防御其他独立 World/测试在同进程改回 false：每次补算执行前确保异常直接向外抛出。
             YuoWorld.CloseSystemTry = true;
             var state = SectionCodec.DecodeAggregate(bundle);
@@ -96,15 +98,15 @@ public sealed class DeterministicCatchUpEngine(GameDataCatalog gameData) : IDisp
     /// <summary>释放独立补算世界与串行门闩，并归还进程级 <see cref="YuoWorld.CloseSystemTry"/> 租约。</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _gate.Wait();
         try
         {
             _runtime.Dispose();
-            _gate.Dispose();
         }
         finally
         {
+            _gate.Release();
             EcsWorldShard.ExitCloseSystemTry();
         }
     }

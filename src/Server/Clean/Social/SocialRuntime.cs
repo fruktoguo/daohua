@@ -785,6 +785,8 @@ public sealed class SocialRuntime
                 var targetId = await ResolveTargetAsync(action, cancellationToken);
                 if (targetId is null) return new SocialOutcome(SocialFailure.TargetNotFound);
                 if (targetId == playerId) return new SocialOutcome(SocialFailure.SelfTarget);
+                if (!await _repository.IsActiveHumanPlayerAsync(targetId.Value, cancellationToken))
+                    return new SocialOutcome(SocialFailure.TargetNotFound);
                 if (await _repository.AreFriendsAsync(playerId, targetId.Value, cancellationToken))
                     return new SocialOutcome(SocialFailure.AlreadyFriends);
                 if (!await _repository.TryCreateFriendRequestAsync(Guid.NewGuid(), playerId, targetId.Value, now, cancellationToken))

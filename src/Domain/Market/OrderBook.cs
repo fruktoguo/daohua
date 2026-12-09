@@ -42,12 +42,20 @@ public sealed class OrderBook
     public MarketInstrument Instrument { get; }
     /// <summary>订单簿单调演进版本号</summary>
     public long Version => _version;
-    /// <summary>当前最低活动卖价（卖一档价）；索引只登记活动挂牌单，无卖单返回 null。</summary>
+    /// <summary>当前最低公开活动卖价（卖一档价）；跳过定向对手专属单，无公开卖单返回 null。</summary>
     public double? BestAskPrice
     {
         get
         {
-            foreach (var entry in _askIndex) return entry.Key.Price;
+            foreach (var entry in _askIndex)
+            {
+                if (_orders.TryGetValue(entry.Value, out var order)
+                    && IsActive(order)
+                    && order.ExclusiveCounterpartyId is null)
+                {
+                    return entry.Key.Price;
+                }
+            }
             return null;
         }
     }
@@ -310,7 +318,7 @@ public sealed class OrderBook
 
         foreach (var entry in index)
         {
-            if (!_orders.TryGetValue(entry.Value, out var order) || !IsActive(order)) continue;
+            if (!_orders.TryGetValue(entry.Value, out var order) || !IsActive(order) || order.ExclusiveCounterpartyId is not null) continue;
             var priceKey = (decimal)Math.Round(order.Price, 4, MidpointRounding.AwayFromZero);
             if (!hasCurrent)
             {

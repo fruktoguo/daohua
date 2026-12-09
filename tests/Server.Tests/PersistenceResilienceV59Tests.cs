@@ -176,6 +176,33 @@ public sealed class PersistenceResilienceV59Tests
     }
 
     [Fact]
+    public async Task OutboxRepository_ReleaseWithoutCountingAttempt_KeepsPendingAndRestoresAttemptCount()
+    {
+        var cs = PostgresTestSchema.RequireConnectionString("outbox 未就绪下游保活测试");
+        await using var source = NpgsqlDataSource.Create(cs);
+        await PostgresTestSchema.EnsureAsync(source);
+        var outbox = new PostgresOutboxRepository(source);
+
+        var aggregateId = Guid.NewGuid();
+        await using (var conn = await source.OpenConnectionAsync())
+        await using (var tx = await conn.BeginTransactionAsync())
+        {
+            await outbox.AppendAsync(conn, tx, aggregateId, "account", "custom.unhandled", "{}"u8.ToArray(), DateTimeOffset.UtcNow.AddMinutes(-1));
+            await tx.CommitAsync();
+        }
+        await SqlAsync(source, "UPDATE platform.integration_outbox SET attempts = $2 WHERE aggregate_id = $1",
+            aggregateId, PostgresOutboxRepository.MaxAttempts - 1);
+
+        var claimed = await outbox.ClaimAsync(10, TimeSpan.FromMinutes(1));
+        var target = Assert.Single(claimed, m => m.AggregateId == aggregateId);
+        await outbox.ReleaseAsync(target.OutboxId, target.LeaseToken, "dispatcher unavailable", TimeSpan.FromSeconds(1), countAttempt: false);
+
+        Assert.Equal("pending", await ScalarAsync(source, "SELECT status FROM platform.integration_outbox WHERE outbox_id = $1", target.OutboxId));
+        Assert.Equal(PostgresOutboxRepository.MaxAttempts - 1,
+            Convert.ToInt32(await ScalarAsync(source, "SELECT attempts FROM platform.integration_outbox WHERE outbox_id = $1", target.OutboxId)));
+    }
+
+    [Fact]
     public async Task OwnershipRepository_RenewAsync_RejectsExpiredLease()
     {
         var cs = PostgresTestSchema.RequireConnectionString("租约过期续租拒绝测试");

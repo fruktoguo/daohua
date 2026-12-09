@@ -390,11 +390,28 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var activeCheck = new NpgsqlCommand("""
+            SELECT COUNT(*)
+            FROM identity.players p
+            JOIN identity.accounts a ON a.account_id = p.account_id
+            WHERE p.player_id IN ($1, $2) AND p.status = 1 AND a.status = 1 AND NOT a.is_bot
+            """, connection, transaction))
+        {
+            activeCheck.Parameters.Add(new NpgsqlParameter { Value = requesterId });
+            activeCheck.Parameters.Add(new NpgsqlParameter { Value = targetId });
+            if (await activeCheck.ExecuteScalarAsync(cancellationToken) is not 2L)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return false;
+            }
+        }
         if (!await TryClosePendingRequestAsync(connection, transaction, requesterId, targetId, "accepted", now, cancellationToken))
         {
             await transaction.RollbackAsync(cancellationToken);
             return false;
         }
+        // 若双方曾互发待处理好友申请，接受其中一条时同步将反向挂起申请归档为 accepted，避免成为好友后收件箱仍残留幽灵申请。
+        _ = await TryClosePendingRequestAsync(connection, transaction, targetId, requesterId, "accepted", now, cancellationToken);
         await using (var friendship = new NpgsqlCommand("""
             INSERT INTO social.friendships(player_id, friend_id, created_at)
             VALUES ($1, $2, $3), ($2, $1, $3)

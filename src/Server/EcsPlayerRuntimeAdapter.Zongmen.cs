@@ -86,7 +86,13 @@ public sealed partial class EcsPlayerRuntimeAdapter
             var anchor = gameData.WorldGraph.GetNode(residence.AnchorNodeId);
             var position = ZongmenRules.ResidenceCoordinates(anchor.X, anchor.Y);
             if (before.State.World.X != position.X || before.State.World.Y != position.Y)
+            {
+                var dirty = ecs.CaptureDirtyCheckpoint(playerId);
                 ecs.MutatePlayer(playerId, aggregate => aggregate.TravelTo(before.State.World.NodeId, position.X, position.Y));
+                TrackDirty(playerId);
+                await CommitSimulationAsync(playerId, before, ToSnapshot(ecs.ExportSnapshot(playerId)), null, dirty, ct);
+                _loaded[playerId] = ToSnapshot(ecs.ExportSnapshot(playerId));
+            }
         }
     }
 }

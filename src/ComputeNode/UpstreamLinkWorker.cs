@@ -343,7 +343,8 @@ public sealed class UpstreamLinkWorker(
                 // 批次级契约违规是主服装配/链路问题，与单任务载荷无关：全部按可重试回传，
                 // 由主服退避重派——不可整批 non-retryable 判死（dead 任务会被冷扫描再生产，
                 // 形成「再生产→整批判死」循环）。
-                results = (batch.Request.Jobs ?? [])
+                metrics.RecordFailedBatch();
+                results = (batch.Request?.Jobs ?? [])
                     .Select(job => job is null
                         ? new AdvanceJobResult(Guid.Empty, Guid.Empty, false, 0, 0, 0, null, null, null,
                             violation.Code, violation.Message, true)
@@ -400,6 +401,13 @@ public sealed class UpstreamLinkWorker(
             // 会话结束/断链取消在飞计算：批次结果不再回传，主服按租约超时退回重派。
             metrics.RecordCancelledBatch();
             throw;
+        }
+        catch (Exception exception)
+        {
+            metrics.RecordFailedBatch();
+            _logger.LogError(exception, "处理上游批次异常 batch={BatchId}", batch.BatchId);
+            workCts.Cancel();
+            session.Cancel();
         }
         finally
         {

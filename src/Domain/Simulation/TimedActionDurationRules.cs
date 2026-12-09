@@ -90,7 +90,7 @@ public static class TimedActionDurationRules
             }
             var current = action.EnhancementCurrentLevel
                 ?? (action.Intent.TargetItemId is { } targetText
-                    ? EnhancementRules.CurrentLevel(player.Loadout, new ItemId(targetText), holdings, targetCap, preferredLevel)
+                    ? EnhancementRules.CurrentLevel(player.Loadout, new ItemId(targetText), holdings, targetCap, preferredLevel, player.Actions, action.Id)
                     : -1);
             targetLevel = current >= 0 ? current + 1 : null;
         }
