@@ -9,6 +9,7 @@ import { useMarketStore } from '../game/marketStore'
 import { useSimulatorStore } from '../game/simulator/simulatorStore'
 import { useZongmenStore } from '../game/zongmenStore'
 import { gameLogService } from '../logging/gameLogService'
+import { useLogUnreadStore } from '../logging/logUnreadStore'
 import { useUiStore } from '../uiStore'
 import { requestJson, resolveApiErrorMessage } from './apiClient'
 import { gameClient } from './gameClient'
@@ -448,6 +449,7 @@ export function resetAllLocalData(): void {
     } catch { /* 非关键显示缓存 */ }
   }
   activateSession(null)
+  useLogUnreadStore.getState().resetAll()
   useAvatarStore.getState().reset(true)
   useAccountStore.setState({ currentAccount: null, savedAccounts: [], sessionChecked: true, logoutState: 'idle' })
 }

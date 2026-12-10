@@ -45,16 +45,17 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         var mutations = execution.Core;
         execution.AdmissionResult = action.Status == ActionQueueStatus.Blocked
             ? RecheckBlocked(execution.Player, action, definition, execution.Catalog, execution.WorkingWallet,
-                execution.Cursor, mutations.Deltas, ref mutations.EventTail)
+                execution.Cursor, mutations.Deltas, ref mutations.EventTail, execution)
             : TryStart(execution.Player, action, definition, execution.Catalog, execution.WorkingWallet,
-                execution.Cursor, mutations.Deltas, ref mutations.EventTail);
+                execution.Cursor, mutations.Deltas, ref mutations.EventTail, execution: execution);
     }
 
     /// <summary>受阻队首先复核准入（含濒死复苏归一气血）；仍受阻才执行一次出队或轮转。
     /// true 表示本轮已处理（恢复/移除/轮转），false 表示条件未满足保持停泊。</summary>
     internal static bool RecheckBlocked(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog? gameData, AssetWallet? assets,
-        DateTimeOffset at, Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events)
+        DateTimeOffset at, Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events,
+        EcsActionExecutionComponent? execution = null)
     {
         // 濒死复苏：阵亡不回血口径下 hp=0 的受阻战斗行动永远等不到回血，按脱战复苏 1 HP
         // 归一后复核准入；复苏或条件补足即恢复 Running，由正常分派接管，不再永久停泊。
@@ -63,7 +64,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             player.Resources.Hitpoints = 1;
             player.MarkDirty(PlayerSectionKind.Combat);
         }
-        if (TryStart(player, action, definition, gameData, assets, at, deltas, ref events, commitHandoff: false))
+        if (TryStart(player, action, definition, gameData, assets, at, deltas, ref events, commitHandoff: false, execution: execution))
             return true;
         if (player.Actions.Count <= 1) return false;
         if (!player.Settings.LoopEnabled)
@@ -78,7 +79,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
     internal static bool TryStart(IPlayerResourceContext player, IPlayerActionState action,
         ActionDefinition definition, GameDataCatalog? gameData, AssetWallet? assets,
         DateTimeOffset at, Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events,
-        bool commitHandoff = true)
+        bool commitHandoff = true, EcsActionExecutionComponent? execution = null)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.action.start");
         var availableHere = (definition.AllowedNodeIds is null || definition.AllowedNodeIds.Count == 0
@@ -215,7 +216,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 || candidate is null && player.Settings.AppliedPresetActionId is null
                 || TimedActionDurationRules.Calculate(player, action, definition, gameData, assets, deltas,
                     candidateLoadout?.Equipment, candidateAutoUse, candidateTechniqueTraits) > 0))
-            CommitLoadoutHandoff(player, action, candidate, gameData, at, ref events);
+            CommitLoadoutHandoff(player, action, candidate, gameData, at, ref events, assets, deltas, execution);
         player.EnsureActionReport(action.Id, definition.Id, definition.Name, at);
         action.Status = ActionQueueStatus.Running;
         return true;

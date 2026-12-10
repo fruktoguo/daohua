@@ -17,9 +17,11 @@ export const COMBAT_STYLES: EnumOption[] = [
   { value: 'body', label: '炼体 (体修)', en: 'Body', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
   { value: 'sword', label: '剑修 (纯阳剑罡)', en: 'Sword', badgeColor: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20' },
   { value: 'blade', label: '刀修 (霸刀狂刃)', en: 'Blade', badgeColor: 'bg-orange-500/10 text-orange-300 border-orange-500/20' },
+  { value: 'five-elements', label: '五行 (灵道玄法)', en: 'Five-Elements', badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
   { value: 'fiveElements', label: '五行 (灵道玄法)', en: 'FiveElements', badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
   { value: 'talisman', label: '符修 (万符归宗)', en: 'Talisman', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' },
-  { value: 'zither', label: '琴修 (九霄天音)', en: 'Zither', badgeColor: 'bg-pink-500/10 text-pink-300 border-pink-500/20' }
+  { value: 'zither', label: '琴修 (九霄天音)', en: 'Zither', badgeColor: 'bg-pink-500/10 text-pink-300 border-pink-500/20' },
+  { value: 'mind', label: '神识 / 心法 (Mind)', en: 'Mind', badgeColor: 'bg-indigo-500/10 text-indigo-300 border-indigo-500/20' }
 ];
 
 // 2. 伤害大类 (DamageCategory) —— ValidateAbility 只接受 physical / spell
@@ -45,18 +47,38 @@ export const ELEMENTS: EnumOption[] = [
 export const ITEM_KINDS: EnumOption[] = [
   { value: 'material', label: '天材地宝 / 原料 (Material)', en: 'Material', badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
   { value: 'consumable', label: '灵丹妙药 / 消耗品 (Consumable)', en: 'Consumable', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
+  { value: 'pill', label: '灵丹妙药 (Pill)', en: 'Pill', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
   { value: 'equipment', label: '法宝神兵 / 装备 (Equipment)', en: 'Equipment', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' },
   { value: 'manual', label: '功法秘籍 / 典籍 (Manual)', en: 'Manual', badgeColor: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20' },
-  { value: 'currency', label: '灵石硬通货 (Currency)', en: 'Currency', badgeColor: 'bg-yellow-500/10 text-yellow-300 border-yellow-500/20' }
+  { value: 'currency', label: '灵石硬通货 (Currency)', en: 'Currency', badgeColor: 'bg-yellow-500/10 text-yellow-300 border-yellow-500/20' },
+  { value: 'storage-bag', label: '储物袋 / 福袋 (StorageBag)', en: 'StorageBag', badgeColor: 'bg-teal-500/10 text-teal-300 border-teal-500/20' },
+  { value: 'special', label: '奇珍异宝 / 特殊 (Special)', en: 'Special', badgeColor: 'bg-pink-500/10 text-pink-300 border-pink-500/20' }
 ];
 
 // 5. 道具子类 (ItemCategory)
 /** 道具细分子类词表：kind 之下的展示分类（灵草/矿石/丹药/武器等），引擎不强制校验。 */
 export const ITEM_CATEGORIES: EnumOption[] = [
+  { value: 'material', label: '通用材料 (Material)', en: 'Material', badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
+  { value: 'consumable', label: '通用消耗品 (Consumable)', en: 'Consumable', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
+  { value: 'manual', label: '功法秘籍 (Manual)', en: 'Manual', badgeColor: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20' },
+  { value: 'currency', label: '通宝货币 (Currency)', en: 'Currency', badgeColor: 'bg-yellow-500/10 text-yellow-300 border-yellow-500/20' },
+  { value: 'special', label: '特殊奇珍 (Special)', en: 'Special', badgeColor: 'bg-pink-500/10 text-pink-300 border-pink-500/20' },
+  { value: 'storage-bag', label: '储物袋 (StorageBag)', en: 'StorageBag', badgeColor: 'bg-teal-500/10 text-teal-300 border-teal-500/20' },
   { value: 'herb', label: '灵植灵草 (Herb)', en: 'Herb', badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
   { value: 'ore', label: '灵矿晶石 (Ore)', en: 'Ore', badgeColor: 'bg-slate-500/10 text-slate-300 border-slate-500/20' },
+  { value: 'mineral', label: '矿物原石 (Mineral)', en: 'Mineral', badgeColor: 'bg-slate-500/10 text-slate-300 border-slate-500/20' },
+  { value: 'spiritMaterial', label: '灵材 (SpiritMaterial)', en: 'SpiritMaterial', badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
+  { value: 'refinedMaterial', label: '精炼材料 (RefinedMaterial)', en: 'RefinedMaterial', badgeColor: 'bg-sky-500/10 text-sky-300 border-sky-500/20' },
+  { value: 'exoticMaterial', label: '奇珍异材 (ExoticMaterial)', en: 'ExoticMaterial', badgeColor: 'bg-fuchsia-500/10 text-fuchsia-300 border-fuchsia-500/20' },
   { value: 'monsterDrop', label: '妖兽材料 (MonsterDrop)', en: 'MonsterDrop', badgeColor: 'bg-rose-500/10 text-rose-300 border-rose-500/20' },
   { value: 'pill', label: '丹药 (Pill)', en: 'Pill', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
+  { value: 'talisman', label: '符箓 (Talisman)', en: 'Talisman', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' },
+  { value: 'formation', label: '阵盘 (Formation)', en: 'Formation', badgeColor: 'bg-indigo-500/10 text-indigo-300 border-indigo-500/20' },
+  { value: 'explorationSupply', label: '历练补给 (ExplorationSupply)', en: 'ExplorationSupply', badgeColor: 'bg-teal-500/10 text-teal-300 border-teal-500/20' },
+  { value: 'alchemySupply', label: '技艺辅材 (AlchemySupply)', en: 'AlchemySupply', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
+  { value: 'enhancementSupply', label: '强化护材 (EnhancementSupply)', en: 'EnhancementSupply', badgeColor: 'bg-yellow-500/10 text-yellow-300 border-yellow-500/20' },
+  { value: 'manualTome', label: '功法全本 (ManualTome)', en: 'ManualTome', badgeColor: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20' },
+  { value: 'manualFragment', label: '功法残卷 (ManualFragment)', en: 'ManualFragment', badgeColor: 'bg-sky-500/10 text-sky-300 border-sky-500/20' },
   { value: 'weapon', label: '武器 (Weapon)', en: 'Weapon', badgeColor: 'bg-indigo-500/10 text-indigo-300 border-indigo-500/20' },
   { value: 'armor', label: '防具 (Armor)', en: 'Armor', badgeColor: 'bg-blue-500/10 text-blue-300 border-blue-500/20' },
   { value: 'accessory', label: '饰品 (Accessory)', en: 'Accessory', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' },
@@ -122,6 +144,7 @@ export const AUTO_USE_BARS: EnumOption[] = [
 export const ACTION_EXECUTION_KINDS: EnumOption[] = [
   { value: 'timed', label: '周期性结算 (Timed)', en: 'Timed', badgeColor: 'bg-blue-500/10 text-blue-300 border-blue-500/20' },
   { value: 'combatEncounter', label: '遭遇战结算 (CombatEncounter)', en: 'CombatEncounter', badgeColor: 'bg-rose-500/10 text-rose-300 border-rose-500/20' },
+  { value: 'dungeon', label: '秘境挑战 (Dungeon)', en: 'Dungeon', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' },
   { value: 'travel', label: '赶路移动 (Travel)', en: 'Travel', badgeColor: 'bg-teal-500/10 text-teal-300 border-teal-500/20' }
 ];
 
@@ -137,7 +160,9 @@ export const COMBAT_ABILITY_EFFECT_TYPES: EnumOption[] = [
 /** 技能目标类型选项：与引擎 ValidateAbility 合法集一致，缺省按单体敌方结算。 */
 export const COMBAT_ABILITY_TARGET_TYPES: EnumOption[] = [
   { value: 'targetEnemy', label: '单体敌方 (TargetEnemy)', en: 'TargetEnemy', badgeColor: 'bg-rose-500/10 text-rose-300 border-rose-500/20' },
+  { value: 'randomEnemy', label: '随机敌方 (RandomEnemy)', en: 'RandomEnemy', badgeColor: 'bg-orange-500/10 text-orange-300 border-orange-500/20' },
   { value: 'allEnemies', label: '全体敌方 (AllEnemies)', en: 'AllEnemies', badgeColor: 'bg-rose-500/10 text-rose-300 border-rose-500/20' },
+  { value: 'randomAllUnits', label: '全场随机单位 (RandomAllUnits)', en: 'RandomAllUnits', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
   { value: 'self', label: '自身 (Self)', en: 'Self', badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
   { value: 'allAllies', label: '全体友方 (AllAllies)', en: 'AllAllies', badgeColor: 'bg-sky-500/10 text-sky-300 border-sky-500/20' },
   { value: 'lowestHitpointsAlly', label: '血量最低友方 (LowestHitpointsAlly)', en: 'LowestHitpointsAlly', badgeColor: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20' }
@@ -156,12 +181,16 @@ export const VISUAL_RENDERER_KINDS: EnumOption[] = [
 export const TRIGGER_DEPENDENCIES: EnumOption[] = [
   { value: 'self', label: '自身 (Self)', en: 'Self' },
   { value: 'target-enemy', label: '当前敌方目标 (TargetEnemy)', en: 'TargetEnemy' },
+  { value: 'target', label: '当前目标 (Target)', en: 'Target' },
+  { value: 'allies', label: '友方群体 (Allies)', en: 'Allies' },
   { value: 'ally', label: '友方集合 (Ally)', en: 'Ally' },
+  { value: 'enemies', label: '敌方群体 (Enemies)', en: 'Enemies' },
   { value: 'enemy', label: '敌方集合 (Enemy)', en: 'Enemy' },
   { value: 'ally-lowest-hp', label: '血量最低友方 (AllyLowestHp)', en: 'AllyLowestHp' },
   { value: 'ally-highest-hp', label: '血量最高友方 (AllyHighestHp)', en: 'AllyHighestHp' },
   { value: 'enemy-lowest-hp', label: '血量最低敌方 (EnemyLowestHp)', en: 'EnemyLowestHp' },
-  { value: 'enemy-highest-hp', label: '血量最高敌方 (EnemyHighestHp)', en: 'EnemyHighestHp' }
+  { value: 'enemy-highest-hp', label: '血量最高敌方 (EnemyHighestHp)', en: 'EnemyHighestHp' },
+  { value: 'battle', label: '战场全局 (Battle)', en: 'Battle' }
 ];
 
 /** 触发条件字段词表：数值条件（气血/灵力及其百分比、buff 层数、存活/阵亡数）与 Boolean 状态条件（眩晕/致盲/沉默）全量枚举。 */
@@ -170,6 +199,7 @@ export const TRIGGER_CONDITIONS: EnumOption[] = [
   { value: 'missing-hp', label: '已损气血 (MissingHp)', en: 'MissingHp' },
   { value: 'current-hp-percentage', label: '当前气血百分比 (CurrentHp%)', en: 'CurrentHp%' },
   { value: 'missing-hp-percentage', label: '已损气血百分比 (MissingHp%)', en: 'MissingHp%' },
+  { value: 'lowest-hp-percentage', label: '最低气血百分比 (LowestHp%)', en: 'LowestHp%' },
   { value: 'current-mana', label: '当前灵力 (CurrentMana)', en: 'CurrentMana' },
   { value: 'missing-mana', label: '已损灵力 (MissingMana)', en: 'MissingMana' },
   { value: 'current-mana-percentage', label: '当前灵力百分比 (CurrentMana%)', en: 'CurrentMana%' },
@@ -196,9 +226,9 @@ export const TRIGGER_COMPARATORS: EnumOption[] = [
 ];
 
 /** 集合对象依赖：仅可用群体聚合条件（alive-count/dead-count）。 */
-export const TRIGGER_SET_DEPENDENCIES = new Set(['ally', 'enemy']);
+export const TRIGGER_SET_DEPENDENCIES = new Set(['ally', 'allies', 'enemy', 'enemies']);
 /** 集合对象可选条件词表。 */
-export const TRIGGER_SET_CONDITIONS = new Set(['alive-count', 'dead-count']);
+export const TRIGGER_SET_CONDITIONS = new Set(['alive-count', 'dead-count', 'lowest-hp-percentage']);
 /** Boolean 条件词表：仅可配 is-active/is-inactive 比对。 */
 export const TRIGGER_BOOL_CONDITIONS = new Set(['stun-status', 'blind-status', 'silence-status', 'casting-ability']);
 
@@ -288,6 +318,7 @@ export const ACTION_YIELD_KINDS: EnumOption[] = [
   { value: 'mana', label: '灵力 (Mana)', en: 'Mana', badgeColor: 'bg-blue-500/10 text-blue-300 border-blue-500/20' },
   { value: 'hitpoints', label: '气血 (Hitpoints)', en: 'Hitpoints', badgeColor: 'bg-rose-500/10 text-rose-300 border-rose-500/20' },
   { value: 'experience', label: '经验 (Experience)', en: 'Experience', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
+  { value: 'rootexp', label: '六维根基经验 (RootExp)', en: 'RootExp', badgeColor: 'bg-indigo-500/10 text-indigo-300 border-indigo-500/20' },
   { value: 'item', label: '道具物品 (Item)', en: 'Item', badgeColor: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' },
   { value: 'buff', label: '增益状态 (Buff)', en: 'Buff', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' }
 ];

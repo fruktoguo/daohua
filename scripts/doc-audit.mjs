@@ -50,6 +50,38 @@ const strip = (p) => p.replace(/\\/g, '/')
 const repoRel = (abs) => strip(relative(ROOT, abs))
 const posixJoin = (base, rel) => strip(join(base, rel))
 
+const dirEntriesCache = new Map()
+function getDirEntries(absDir) {
+  if (dirEntriesCache.has(absDir)) return dirEntriesCache.get(absDir)
+  let entries = null
+  try {
+    entries = new Set(readdirSync(absDir))
+  } catch {
+    entries = null
+  }
+  dirEntriesCache.set(absDir, entries)
+  return entries
+}
+
+/** 严格按目录真实文件名区分大小写校验路径存在性，消除 Windows/macOS 与 Linux CI 的大小写盲区。 */
+function existsCaseSensitive(baseDir, relPath) {
+  const normalized = strip(relPath).replace(/^\/+|\/+$/g, '')
+  if (normalized === '') return existsSync(baseDir)
+  const parts = normalized.split('/')
+  let current = baseDir
+  for (const part of parts) {
+    if (part === '' || part === '.') continue
+    if (part === '..') {
+      current = dirname(current)
+      continue
+    }
+    const entries = getDirEntries(current)
+    if (!entries || !entries.has(part)) return false
+    current = join(current, part)
+  }
+  return true
+}
+
 /** 递归收集指定后缀文件，跳过构建产物与版本库。 */
 function walk(dir, exts, out = []) {
   let entries
@@ -119,7 +151,7 @@ for (const repoPath of [...docsByRepoPath.keys()]) inbound.set(repoPath, 0)
 
 const sources = [...docsByRepoPath.keys()]
 for (const extra of EXTRA_SOURCES) {
-  if (existsSync(join(ROOT, extra))) sources.push(extra)
+  if (existsCaseSensitive(ROOT, extra)) sources.push(extra)
 }
 
 for (const source of sources) {
@@ -128,19 +160,20 @@ for (const source of sources) {
   for (const target of extractLinks(text)) {
     const resolved = posixJoin(dirname(abs), target)
     const relFromRoot = repoRel(resolve(ROOT, resolved))
-    const isDir = relFromRoot === '' || existsSync(join(ROOT, relFromRoot)) && statSync(join(ROOT, relFromRoot)).isDirectory()
+    const existsExact = relFromRoot === '' || existsCaseSensitive(ROOT, relFromRoot)
+    const isDir = relFromRoot === '' || (existsExact && statSync(join(ROOT, relFromRoot)).isDirectory())
     if (docsByRepoPath.has(relFromRoot)) {
       inbound.set(relFromRoot, (inbound.get(relFromRoot) ?? 0) + 1)
       continue
     }
-    if (isDir && existsSync(join(ROOT, relFromRoot))) {
+    if (isDir) {
       // 目录链接：把该目录下全部文档计为可达，避免「按目录挂载」被误报为孤儿。
       for (const repoPath of docsByRepoPath.keys()) {
         if (repoPath.startsWith(`${relFromRoot}/`)) inbound.set(repoPath, (inbound.get(repoPath) ?? 0) + 1)
       }
       continue
     }
-    if (!existsSync(join(ROOT, relFromRoot))) brokenLinks.push({ from: source, target, resolved: relFromRoot })
+    if (!existsExact) brokenLinks.push({ from: source, target, resolved: relFromRoot })
   }
 }
 
@@ -204,7 +237,7 @@ for (const [repoPath, text] of docsByRepoPath) {
       const hasExt = /\.[a-z0-9]{1,5}$/i.test(ref)
       if (!isDirRef && !hasExt) continue
       const target = ref.replace(/[#?].*$/, '').replace(/\/$/, '')
-      if (existsSync(join(ROOT, target))) continue
+      if (existsCaseSensitive(ROOT, target)) continue
       stalePathRefs.push({ from: repoPath, ref })
     }
   }
@@ -227,7 +260,7 @@ if (existsSync(boardPath)) {
     for (const m of row.matchAll(/\]\((tasks\/[^)]+)\)/g)) {
       const rel = m[1].split('#')[0].trim()
       linkedDetails.add(rel.replace(/^tasks\//, ''))
-      if (!existsSync(join(DOCS, rel))) boardIssues.deadDetailLinks.push(m[1])
+      if (!existsCaseSensitive(DOCS, rel)) boardIssues.deadDetailLinks.push(m[1])
     }
   }
   boardIssues.duplicateIds = [...ids.entries()].filter(([, n]) => n > 1).map(([id, n]) => ({ id, count: n }))

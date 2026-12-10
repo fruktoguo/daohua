@@ -45,6 +45,7 @@ export interface ActionConfig {
   executionKind?: string; // ActionExecutionKind: timed | combatEncounter | travel（缺省按 type 推导）
   combatEncounterId?: string; // 关联遭遇战 ID
   availableNodeIds?: string[]; // 可用大地图节点 ID
+  excludedNodeIds?: string[]; // 排除大地图节点 ID（与 availableNodeIds 互斥）
   hiddenFromCatalog?: boolean;
   inputs?: Record<string, number>; // 消耗配方: itemId -> 数量
   yields?: ActionYieldConfig[]; // 声明式收益列表（物品/修为/灵力/气血/经验/增益）

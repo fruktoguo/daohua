@@ -150,7 +150,7 @@ function clearExpeditionCrossCombatCarry(
   }
   return {
     ...expedition,
-    soloConversionCarry: null,
+    soloConversionCarry: null as unknown as CombatBuffCarryState[] | undefined,
     playerState: nextPlayerState,
   }
 }
@@ -2547,7 +2547,7 @@ export function completeCombatAdvanceCore(
         1,
         spec,
         spec ? carryAlliesToSearch(battleState) : null,
-        willRotateMultiQueue ? null : soloConversionCarry,
+        (willRotateMultiQueue ? null : soloConversionCarry) as unknown as CombatBuffCarryState[] | undefined,
       )
       action.expedition = {
         ...nextRoundSearch,

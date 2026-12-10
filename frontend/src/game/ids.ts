@@ -1397,11 +1397,12 @@ interface OccupiedCountsCacheSlot {
   counts: Map<string, number>
 }
 
-const occupiedWithEquipmentSlot: OccupiedCountsCacheSlot = {
-  equipmentRef: undefined,
-  queueRef: undefined,
-  counts: new Map(),
+interface OccupiedEquipmentWeakSlot {
+  queueRef: readonly QueueEntry[] | undefined
+  counts: Map<string, number>
 }
+
+const occupiedWithEquipmentCache = new WeakMap<readonly EquippedItem[], OccupiedEquipmentWeakSlot>()
 
 const occupiedQueueOnlySlot: OccupiedCountsCacheSlot = {
   equipmentRef: undefined,
@@ -1428,17 +1429,33 @@ export function getOccupiedEquipmentCounts(
   combatEquipment?: readonly EquippedItem[],
   queueEntries?: readonly QueueEntry[],
 ): Map<string, number> {
-  const slot = combatEquipment === undefined ? occupiedQueueOnlySlot : occupiedWithEquipmentSlot
-  if (combatEquipment === slot.equipmentRef && queueEntries === slot.queueRef) {
-    return slot.counts
+  if (combatEquipment === undefined) {
+    if (queueEntries === occupiedQueueOnlySlot.queueRef && occupiedQueueOnlySlot.equipmentRef === undefined) {
+      return occupiedQueueOnlySlot.counts
+    }
+    const nextCounts = collectOccupiedEquipmentCounts(undefined, queueEntries)
+    if (!occupiedMapsEqual(occupiedQueueOnlySlot.counts, nextCounts)) {
+      occupiedQueueOnlySlot.counts = nextCounts
+    }
+    occupiedQueueOnlySlot.equipmentRef = undefined
+    occupiedQueueOnlySlot.queueRef = queueEntries
+    return occupiedQueueOnlySlot.counts
+  }
+
+  const cached = occupiedWithEquipmentCache.get(combatEquipment)
+  if (cached && cached.queueRef === queueEntries) {
+    return cached.counts
   }
   const nextCounts = collectOccupiedEquipmentCounts(combatEquipment, queueEntries)
-  if (!occupiedMapsEqual(slot.counts, nextCounts)) {
-    slot.counts = nextCounts
+  if (cached) {
+    if (!occupiedMapsEqual(cached.counts, nextCounts)) {
+      cached.counts = nextCounts
+    }
+    cached.queueRef = queueEntries
+    return cached.counts
   }
-  slot.equipmentRef = combatEquipment
-  slot.queueRef = queueEntries
-  return slot.counts
+  occupiedWithEquipmentCache.set(combatEquipment, { queueRef: queueEntries, counts: nextCounts })
+  return nextCounts
 }
 
 /**

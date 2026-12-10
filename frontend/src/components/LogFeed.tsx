@@ -1,5 +1,6 @@
 import { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { calculateRealmInfo } from '../game/combatConstants'
+import { resolvePartyLinkDisplay } from '../game/entityNames'
 import { formatNumber, formatValuation } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
@@ -99,23 +100,12 @@ const LogRow = memo(function LogRow({ entry }: { entry: GameLogEntry }): React.J
 const PartyLinkCard = memo(function PartyLinkCard({ link }: { link: PartyLinkDto }): React.JSX.Element {
   const t = useT()
   const maps = useGameStore(state => state.maps)
-  // 队伍目标节点解析为「区域 · 地点」；未配（空串）显示「不限」，未知 ID 原样透出。
-  let nodeName = t('social.field.anyNode')
-  if (link.nodeId) {
-    nodeName = link.nodeId
-    for (const map of maps) {
-      const node = map.nodes.find(item => item.nodeId === link.nodeId)
-      if (node) {
-        nodeName = `${map.name} · ${node.name}`
-        break
-      }
-    }
-  }
+  const { partyTitle, activityLabel, nodeName } = resolvePartyLinkDisplay(t, link, maps)
   return (
     <span className="party-link-card">
       <span className="party-link-main">
-        <strong>{link.name}</strong>
-        <span className="badge">{t(`social.activity.${link.activityKind}`)}</span>
+        <strong>{partyTitle}</strong>
+        <span className="badge">{activityLabel}</span>
         <span>{nodeName}</span>
         <span>{t('social.memberCount', { count: link.memberCount })}</span>
         {link.minValuation > 0 && <span>{t('social.minValuationValue', { value: formatValuation(link.minValuation) })}</span>}

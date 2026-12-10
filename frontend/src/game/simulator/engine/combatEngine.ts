@@ -148,13 +148,14 @@ export function selectTarget(
   count: number,
   channel: bigint,
   ignoreThreat = false,
+  encounter: CombatEncounterState | null = null,
 ): CombatantState | null {
   let aliveCount = 0
   let total = 0
   let first: CombatantState | null = null
   for (let i = 0; i < opponents.length; i++) {
     const unit = opponents[i]
-    if (!unit.isAlive) continue
+    if (!isTargetAlive(encounter, unit)) continue
     if (first === null) first = unit
     aliveCount++
     total += unit.effectiveThreat
@@ -163,13 +164,13 @@ export function selectTarget(
   if (aliveCount === 1) return first
   const r = roll(seed, side, count, channel)
   if (ignoreThreat || total <= 1e-12) {
-    return pickAliveAt(opponents, Math.min(aliveCount - 1, Math.trunc(r * aliveCount)))
+    return pickAliveAt(opponents, Math.min(aliveCount - 1, Math.trunc(r * aliveCount)), encounter)
   }
   let ticket = r * total
   let last: CombatantState | null = null
   for (let i = 0; i < opponents.length; i++) {
     const unit = opponents[i]
-    if (!unit.isAlive) continue
+    if (!isTargetAlive(encounter, unit)) continue
     last = unit
     if (ticket < unit.effectiveThreat) return unit
     ticket -= unit.effectiveThreat
@@ -222,11 +223,15 @@ export function selectTargets(
   return result
 }
 
-function pickAliveAt(opponents: readonly CombatantState[], wanted: number): CombatantState | null {
+function pickAliveAt(
+  opponents: readonly CombatantState[],
+  wanted: number,
+  encounter: CombatEncounterState | null = null,
+): CombatantState | null {
   let seen = 0
   for (let i = 0; i < opponents.length; i++) {
     const unit = opponents[i]
-    if (!unit.isAlive) continue
+    if (!isTargetAlive(encounter, unit)) continue
     if (seen++ === wanted) return unit
   }
   return null
@@ -252,7 +257,7 @@ export function selectEnemyTarget(
   attackerCount: number,
   channel: bigint,
 ): CombatantState | null {
-  return selectTarget(encounter.enemies, encounter.seed, side, attackerCount, channel)
+  return selectTarget(encounter.enemies, encounter.seed, side, attackerCount, channel, false, encounter)
 }
 
 export function lowestHitpointsRatioAlly(allies: readonly CombatantState[]): CombatantState | null {
@@ -1535,7 +1540,7 @@ function executePeriodicFormationsForUnit(
   events: CombatEvent[],
 ): void {
   if (!caster.isAlive) return
-  const wave = encounter.activeWave
+  const wave = getActiveWave(encounter)
   const opponents = encounter.opponentsOf(caster)
   const formationMult = percentMultiplier(caster.stats.formationDamageBonusPoints, PercentCurveMode.Linear)
 
@@ -2531,7 +2536,7 @@ function castSkill(
   if (effectiveTargetType === 'randomAllUnits') {
     // 全场随机（总纲 §7.8.2-3）：对方阵列在前、己方阵列（含自身）在后，无视威胁等概率抽取 1 名存活单位。
     const pool = [...opponents, ...allies]
-    const picked = selectTarget(pool, encounter.seed, side, count, RANDOM_ALL_UNITS_TARGET_CHANNEL, true)
+    const picked = selectTarget(pool, encounter.seed, side, count, RANDOM_ALL_UNITS_TARGET_CHANNEL, true, encounter)
     if (picked === null) return
     strike(picked, count, picked.side === caster.side)
   } else if (effectiveTargetType === 'allEnemies') {
@@ -2552,7 +2557,7 @@ function castSkill(
     let single =
       !ignorePrimaryThreat && target && isTargetAlive(encounter, target)
         ? target
-        : selectTarget(opponents, encounter.seed, side, count, 16n, ignorePrimaryThreat)
+        : selectTarget(opponents, encounter.seed, side, count, 16n, ignorePrimaryThreat, encounter)
     if (single === null) return
     strike(single, count)
 
@@ -2569,6 +2574,8 @@ function castSkill(
         side,
         count,
         20n + BigInt(chainIndex),
+        false,
+        encounter,
       )
       if (single === null || !isTargetAlive(encounter, single)) break
       strike(single, count)

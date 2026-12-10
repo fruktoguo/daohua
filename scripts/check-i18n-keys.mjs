@@ -7,7 +7,7 @@
 // 1. 源码字面量键 ↔ 词典；2. 配表驱动动态键族；3. 前端静态元数据；4. 引用完整性；
 // 5. 模板字面量键（t(`prefix.${x}`) 前缀必须是词典父路径）；6. 占位符契约（无参调用不得命中带 {x} 占位符的词条）；
 // 7. CJK 硬编码（UI 层绕过 i18n 的中文字面量）与 template.csv ↔ 词典双向同步。
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join, extname } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -42,25 +42,32 @@ const requireFromFrontend = createRequire(join(FE, 'package.json'))
 const esbuild = requireFromFrontend('esbuild')
 const dictOut = join(tmpdir(), `daohua-i18n-dict-${process.pid}.cjs`)
 const entityNamesOut = join(tmpdir(), `daohua-entity-names-${process.pid}.cjs`)
-esbuild.buildSync({
-  entryPoints: [join(FE, 'src/i18n/locales/zh-CN.ts')],
-  bundle: true,
-  format: 'cjs',
-  platform: 'node',
-  outfile: dictOut,
-  logLevel: 'error',
-})
-esbuild.buildSync({
-  entryPoints: [join(FE, 'src/game/entityNames.ts')],
-  bundle: true,
-  format: 'cjs',
-  platform: 'node',
-  outfile: entityNamesOut,
-  logLevel: 'error',
-})
-const localRequire = createRequire(import.meta.url)
-const zhCN = localRequire(dictOut).zhCN
-const { readableEntityName } = localRequire(entityNamesOut)
+let zhCN
+let readableEntityName
+try {
+  esbuild.buildSync({
+    entryPoints: [join(FE, 'src/i18n/locales/zh-CN.ts')],
+    bundle: true,
+    format: 'cjs',
+    platform: 'node',
+    outfile: dictOut,
+    logLevel: 'error',
+  })
+  esbuild.buildSync({
+    entryPoints: [join(FE, 'src/game/entityNames.ts')],
+    bundle: true,
+    format: 'cjs',
+    platform: 'node',
+    outfile: entityNamesOut,
+    logLevel: 'error',
+  })
+  const localRequire = createRequire(import.meta.url)
+  zhCN = localRequire(dictOut).zhCN
+  ;({ readableEntityName } = localRequire(entityNamesOut))
+} finally {
+  rmSync(dictOut, { force: true })
+  rmSync(entityNamesOut, { force: true })
+}
 
 // 实体 ID 本身可含点号（如 equipment.juling-pendant）；遍历真实树键再扁平化，
 // 不可用 split('.') 反查，否则名称检查会漏过这类词条。

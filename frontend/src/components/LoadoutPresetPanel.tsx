@@ -168,7 +168,6 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
   const traitCatalog = useTraitCatalogValue()
   const equippedItems = useGameStore(state => state.combat?.equipment)
   const learnedAbilityIds = useGameStore(state => state.combat?.learnedAbilityIds)
-  const abilityExperiences = useGameStore(state => state.combat?.abilityExperiences)
   const currentAbilityTriggers = useGameStore(state => state.combat?.abilityTriggers)
   const currentConsumableTriggers = useGameStore(state => state.combat?.consumableTriggers)
   const equipment = useGameStore(state => state.equipment)
@@ -179,6 +178,34 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
   const locked = useSocialStore(selectPartyLoadoutLocked)
   const { name, saving } = editor
   const draft = editor.config ?? preset.config
+  const learnedAbilityLevelsSig = useGameStore(state => {
+    const learned = state.combat?.learnedAbilityIds
+    const exps = state.combat?.abilityExperiences
+    const seen = new Set<string>()
+    let sig = ''
+    const append = (abilityId: string | null | undefined) => {
+      if (!abilityId || seen.has(abilityId)) return
+      seen.add(abilityId)
+      if (sig.length > 0) sig += ','
+      sig += `${abilityId}:${learnedAbilityLevel(exps, abilityId)}`
+    }
+    if (learned) {
+      for (let i = 0; i < learned.length; i++) append(learned[i])
+    }
+    for (let i = 0; i < draft.abilitySlots.length; i++) append(draft.abilitySlots[i])
+    return sig
+  })
+  const learnedAbilityLevelMap = useMemo(() => {
+    const map = new Map<string, number>()
+    if (!learnedAbilityLevelsSig) return map
+    for (const entry of learnedAbilityLevelsSig.split(',')) {
+      const sep = entry.lastIndexOf(':')
+      if (sep > 0) {
+        map.set(entry.slice(0, sep), Number(entry.slice(sep + 1)) || 1)
+      }
+    }
+    return map
+  }, [learnedAbilityLevelsSig])
   const setDraft = (change: LoadoutPresetConfig | ((current: LoadoutPresetConfig) => LoadoutPresetConfig)) =>
     updateEditor(editor.key, current => current.saving ? current : ({
       ...current, config: typeof change === 'function' ? change(current.config ?? preset.config) : change,
@@ -188,6 +215,9 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
   const entries = useGameStore(state => target?.kind === 'equipment' ? state.queue.entries : EMPTY_QUEUE_ENTRIES)
   const techniqueExperiences = useGameStore(state =>
     target?.kind === 'equipment' ? state.combat?.techniqueExperiences : undefined,
+  )
+  const pickerAbilityExperiences = useGameStore(state =>
+    target?.kind === 'ability' ? state.combat?.abilityExperiences : undefined,
   )
   const [editingTrigger, setEditingTrigger] = useState<string | null>(null)
   const [bar, setBar] = useState<AutoUseBarType>('combat')
@@ -249,7 +279,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
     })
     if (!sent) setDeleting(false)
   }
-  const levelFor = (id: string) => learnedAbilityLevel(abilityExperiences, id)
+  const levelFor = (id: string) => learnedAbilityLevelMap.get(id) ?? 1
   const slots = Array.from({ length: Math.max(COMBAT_ABILITY_SLOT_COUNT, draft.abilitySlots.length) }, (_, i) => draft.abilitySlots[i] ?? null)
   const spent = draft.traitIds.reduce((sum, id) => sum + (displayTraitDefinition(traitCatalog, id)?.cost ?? 0), 0)
   const capacity = calculateTraitCapacity(realm)
@@ -336,7 +366,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
       <small>{label}</small>
     </button>
     const wrappedSlot = id && ability
-      ? <EffectTooltipTarget asideCards={resolveAbilityAsideCards(ability, abilityExperiences?.[id], 'qi', levelFor(id))}
+      ? <EffectTooltipTarget asideCards={() => resolveAbilityAsideCards(ability, useGameStore.getState().combat?.abilityExperiences?.[id], 'qi', levelFor(id))}
           content={describeAbility(ability, levelFor(id))} tabIndex={-1}>{button}</EffectTooltipTarget>
       : (id && metadata
         ? <ItemTooltipTarget definition={item} disableActionMenu enhancementLevel={enhancement}
@@ -517,7 +547,7 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
         ))}
       </div>
       {target?.kind === 'ability' && <AbilityGridPicker abilities={abilities.filter(ability => learnedAbilityIds?.includes(ability.abilityId))}
-        abilityExperiences={abilityExperiences} anchor={target.anchor} itemAmountFor={id => amountById.get(id) ?? 0} levelFor={levelFor}
+        abilityExperiences={pickerAbilityExperiences} anchor={target.anchor} itemAmountFor={id => amountById.get(id) ?? 0} levelFor={levelFor}
         onClose={closePicker} onSelect={id => setDraft(configForSave({
           ...draft,
           abilitySlots: slots.map((old, index) => index === target.index ? id : old === id ? null : old),

@@ -1,6 +1,13 @@
+import '../../test-loader.mjs'
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { arePresetConfigsEqual, areTriggerListsEqual, captureCurrentLoadoutPresetConfig, configForSave } from './loadoutPresets.ts'
+
+const {
+  arePresetConfigsEqual,
+  areTriggerListsEqual,
+  captureCurrentLoadoutPresetConfig,
+  configForSave,
+} = await import('./loadoutPresets.ts')
 
 describe('loadoutPresets', () => {
   it('抓取当前装配时正确映射槽位与过滤锁定装备，且释放条件默认保持不修改', () => {

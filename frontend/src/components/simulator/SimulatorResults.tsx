@@ -22,6 +22,10 @@ import { FloatingInfoCard, FloatingPopover } from '../FloatingPopover'
 import { ItemIcon, ItemReference, ItemTile, ItemTooltipTarget } from '../ItemDisplay'
 import { LogTemplateText } from '../LogFeed'
 import { UnitNumber } from '../UnitNumber'
+import {
+  buildSimulatorEventRichLookup,
+  formatSimulatorEventRichMessage,
+} from '../../game/simulator/simulatorEventMarkup'
 
 interface Props {
   results: SimulatorRunResultDto[]
@@ -307,6 +311,8 @@ export const SimulatorResults = memo(function SimulatorResults({
   const abilities = useGameStore(state => state.abilities)
   const items = useGameStore(state => state.items)
   const equipmentCatalog = useGameStore(state => state.equipment)
+  const actions = useGameStore(state => state.actions)
+  const triggerBuffs = useGameStore(state => state.triggerBuffs)
   const marketStats = useGameStore(state => state.marketStats)
 
   const [groupView, setGroupView] = useState<GroupView>(results.length > 1 ? 'comparison' : 'details')
@@ -325,6 +331,20 @@ export const SimulatorResults = memo(function SimulatorResults({
   const current = results[safeIndex]
   const safeMemberIndex = current ? Math.min(selectedMemberIndex, Math.max(0, current.members.length - 1)) : 0
   const currentMember = current?.members[safeMemberIndex]
+  const richEventLookup = useMemo(
+    () => buildSimulatorEventRichLookup({
+      items,
+      equipment: equipmentCatalog,
+      abilities,
+      encounters,
+      maps,
+      dungeons,
+      actions,
+      buffs: triggerBuffs,
+      combatStats: currentMember?.combatStats,
+    }),
+    [abilities, actions, currentMember?.combatStats, dungeons, encounters, equipmentCatalog, items, maps, triggerBuffs],
+  )
 
   const consumedByItem = useMemo(() => {
     const map = new Map<string, number>()
@@ -1698,7 +1718,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                   {currentMember.events.slice(-80).map((ev, i) => (
                     <div key={i} className="sim-log-line">
                       <span className="sim-log-time">{(ev.atUnixSeconds - startedAtUnixSeconds).toFixed(1)}s</span>
-                      <span className="sim-log-text"><LogTemplateText template={ev.message} /></span>
+                      <span className="sim-log-text"><LogTemplateText template={formatSimulatorEventRichMessage(ev, richEventLookup)} /></span>
                     </div>
                   ))}
                 </div>

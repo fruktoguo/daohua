@@ -1195,11 +1195,16 @@ export class ActionParticipationSessionEngine {
             )
             if (isCrit) anyCrit = true
             const isTalisman = itemDef.displaySubCategory === 'talisman'
-            let dmg = resolveStrikeDamage(strikeStats, foe, isCrit, isTalisman)
+            let dmg = resolveStrikeDamage(
+              strikeStats as Parameters<typeof resolveStrikeDamage>[0],
+              foe,
+              isCrit,
+              isTalisman,
+            )
             const settled = applyCombatDamage(this._battle, caster, foe, dmg)
             dmg = settled.damage
             totalDamage += dmg
-            applyRanhun(caster, foe, strikeElement, settled.actual, this._battle.elapsedSeconds)
+            applyRanhun(caster, foe, strikeElement, settled.actual, this._battle.elapsedSeconds, this._battle)
             if (foe.definitionId && this.canonical.report) {
               const book = this.canonical.report.combatStats
               const attackerKey = memberIndex === 0 ? 'player' : `ally:${memberIndex}`
@@ -1209,7 +1214,7 @@ export class ActionParticipationSessionEngine {
               book.recordHitKey(
                 attackerKey,
                 `monster:${foe.definitionId}`,
-                strike.damageKind,
+                strike.damageKind as Parameters<typeof book.recordHitKey>[2],
                 dmg,
                 Math.max(0, rawPower - dmg),
                 strikeElement,
@@ -1521,7 +1526,7 @@ export class ActionParticipationSessionEngine {
     }
   }
 
-  private injectSustained(memberIndex: number, itemId: string, remainingSeconds: number): void {
+  protected injectSustained(memberIndex: number, itemId: string, remainingSeconds: number): void {
     if (!this._battle) return
     const item = this._catalog.items.get(itemId)
     const rawItem = this._catalog.rawItems.get(itemId)
@@ -2334,10 +2339,11 @@ export function applyActionParticipationSettlement(
     )
     for (const clock of settlement.consumableSlots) {
       if (clock.group === SlotGroupAbility) {
+        const talismanCooldowns = (player.state.talismanCooldowns ??= {})
         if (clock.cooldownUntilUnixSeconds > 0) {
-          player.state.talismanCooldowns[clock.itemId] = clock.cooldownUntilUnixSeconds
+          talismanCooldowns[clock.itemId] = clock.cooldownUntilUnixSeconds
         } else {
-          delete player.state.talismanCooldowns[clock.itemId]
+          delete talismanCooldowns[clock.itemId]
         }
         continue
       }

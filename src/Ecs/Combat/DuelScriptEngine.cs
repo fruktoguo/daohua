@@ -501,7 +501,7 @@ public static partial class DuelScriptEngine
     {
         var sideTag = Systems.CombatActSystem.SymmetricUnitSide(encounter.Seed, caster.Side, caster.SideIndex);
         return DeterministicCombatEngine.SelectTarget(opponents, encounter.Seed, sideTag,
-            caster.AttackCount + strikeUseCount, 24);
+            caster.AttackCount + strikeUseCount, 24, encounter: encounter);
     }
 
     private static void SyncTrackedUnit(CombatantState unit,

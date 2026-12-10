@@ -379,7 +379,7 @@ export function prepareResourceBoundaryCore(
   const inSoloActiveCombat =
     !waitsForSession &&
     !player.isParticipationSessionContainer &&
-    !player.state.queuePaused &&
+    !(player.state as { queuePaused?: boolean }).queuePaused &&
     player.actions.length > 0 &&
     player.actions[0].participation === null &&
     player.actions[0].status !== ActionQueueStatus.Blocked &&
@@ -425,7 +425,7 @@ export function prepareResourceBoundaryCore(
     for (let i = 1; i < abilitySlots.length; i++) {
       const talismanId = abilitySlots[i].abilityId
       if (!talismanId) continue
-      const talismanCdUntil = player.state.talismanCooldowns[talismanId] ?? 0
+      const talismanCdUntil = player.state.talismanCooldowns?.[talismanId] ?? 0
       if (talismanCdUntil > nowUnix) {
         const untilTalismanCd = secondsUntilUnixBoundary(nowTicks, nowUnix, talismanCdUntil)
         naturalStep = Math.min(naturalStep, untilTalismanCd)
@@ -1060,7 +1060,7 @@ export function activateInstantConsumables(
       const abilitySlotIdx = i - slots.length + 1
       slotItemId = player.state.abilitySlots[abilitySlotIdx]?.abilityId ?? null
       if (!slotItemId || !slotItemId.startsWith('item.')) continue
-      slotCooldownUntil = player.state.talismanCooldowns[slotItemId] ?? 0
+      slotCooldownUntil = player.state.talismanCooldowns?.[slotItemId] ?? 0
       if (slotCooldownUntil > now) continue
     }
     const item = catalog.items.get(slotItemId)
@@ -1150,12 +1150,14 @@ export function activateInstantConsumables(
     } else if (evalCaster === null) {
       ensureLiveSynced()
     }
-    const cooldown = evalCaster
+    type ActiveCaster = NonNullable<typeof liveBattle>['player']
+    const currentEvalCaster = evalCaster as ActiveCaster | null
+    const cooldown = currentEvalCaster
       ? resolveConsumableCooldownSeconds(
           item,
           definition,
-          evalCaster.stats.traits,
-          evalCaster.stats.traitLevels,
+          currentEvalCaster.stats.traits,
+          currentEvalCaster.stats.traitLevels,
         )
       : definition.cooldownSeconds
     const commitSlotCooldown = () => {
@@ -1163,7 +1165,7 @@ export function activateInstantConsumables(
         slots[i] = { ...slot, cooldownUntilUnixSeconds: now + cooldown }
         player.markDirty(PlayerSectionKind.Settings)
       } else {
-        player.state.talismanCooldowns[item.id] = now + cooldown
+        ;(player.state.talismanCooldowns ??= {})[item.id] = now + cooldown
       }
     }
 
@@ -1190,11 +1192,12 @@ export function activateInstantConsumables(
 
       player.state.manapoints = Math.max(0, player.state.manapoints - manaCost)
       player.state.hitpoints = Math.max(0, player.state.hitpoints - hpCost)
-      syncConsumableResourcesToBattle(player, head, liveBattle, evalCaster?.stats.maxHitpoints, evalCaster?.stats.maxManapoints)
-      if (hpCost > 0 && evalCaster) {
-        evalCaster.hitpoints = player.state.hitpoints
-        evalCaster.manapoints = player.state.manapoints
-        evalCaster.syncDerivedStacks()
+      const strikeCaster = evalCaster as ActiveCaster | null
+      syncConsumableResourcesToBattle(player, head, liveBattle, strikeCaster?.stats.maxHitpoints, strikeCaster?.stats.maxManapoints)
+      if (hpCost > 0 && strikeCaster) {
+        strikeCaster.hitpoints = player.state.hitpoints
+        strikeCaster.manapoints = player.state.manapoints
+        strikeCaster.syncDerivedStacks()
       }
 
       const hasDirectDamage =
@@ -1214,7 +1217,7 @@ export function activateInstantConsumables(
       const strikeStats: CombatantStats = {
         ...evalCaster!.effectiveStats,
         attackPower: rawPower,
-        damageKind: strike.damageKind,
+        damageKind: strike.damageKind as CombatantStats['damageKind'],
         element: strikeElement,
         totalDamageBonusPoints:
           evalCaster!.stats.totalDamageBonusPoints +
@@ -1269,7 +1272,7 @@ export function activateInstantConsumables(
               book.recordHitKey(
                 'player',
                 `monster:${strikeDefId}`,
-                strike.damageKind,
+                strike.damageKind as CombatantStats['damageKind'],
                 dmg,
                 Math.max(0, rawPower - dmg),
                 strikeElement,
@@ -1347,9 +1350,10 @@ export function activateInstantConsumables(
         )
       }
     }
-    syncConsumableResourcesToBattle(player, head, liveBattle, evalCaster?.stats.maxHitpoints, evalCaster?.stats.maxManapoints)
+    const postHealCaster = evalCaster as ActiveCaster | null
+    syncConsumableResourcesToBattle(player, head, liveBattle, postHealCaster?.stats.maxHitpoints, postHealCaster?.stats.maxManapoints)
     const shieldGain =
-      shieldMaxHpRatio > 0 && evalCaster !== null ? evalCaster.stats.maxHitpoints * shieldMaxHpRatio : 0
+      shieldMaxHpRatio > 0 && postHealCaster !== null ? postHealCaster.stats.maxHitpoints * shieldMaxHpRatio : 0
     if (shieldGain > 0) {
       if (liveBattle && liveBattle.outcome === CombatOutcome.Running && liveBattle.player.isAlive) {
         liveBattle.player.shield += shieldGain

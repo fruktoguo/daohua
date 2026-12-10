@@ -327,11 +327,15 @@ test('第22轮前端静态契约：MingshiModal/ForumPostEditorModal 订阅降�
 
   const insightSrc = fs.readFileSync(path.join(root, 'frontend/src/components/InsightPage.tsx'), 'utf8')
   assert.ok(
-    insightSrc.includes("stats.heavenGateEntered !== true && rootsSubTab === 'linggen'"),
+    insightSrc.includes("stats.heavenGateEntered !== true && rootsSubTab === 'linggen'")
+      || (insightSrc.includes('state => state.stats.heavenGateEntered === true')
+        && insightSrc.includes("!heavenGateEntered && rootsSubTab === 'linggen'")),
     'InsightPage 服用碎灵丹退回未入天门时必须自动切回 sixDimensions',
   )
   assert.ok(
-    insightSrc.includes("rootsSubTab === 'linggen' && stats.heavenGateEntered === true"),
+    insightSrc.includes("rootsSubTab === 'linggen' && stats.heavenGateEntered === true")
+      || (insightSrc.includes('state => state.stats.heavenGateEntered === true')
+        && insightSrc.includes("rootsSubTab === 'linggen' && heavenGateEntered")),
     'InsightPage 灵根渲染分支必须双保险校验 heavenGateEntered',
   )
 

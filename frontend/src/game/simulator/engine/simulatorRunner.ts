@@ -214,7 +214,7 @@ function buildResultCombatAutoUseSlots(state: PlayerState): SimulatorAutoUseSlot
   for (let i = 1; i < state.abilitySlots.length; i++) {
     const itemId = state.abilitySlots[i].abilityId
     if (!itemId || !itemId.startsWith('item.')) continue
-    const cdUntil = state.talismanCooldowns[itemId] ?? 0
+    const cdUntil = (state.talismanCooldowns ??= {})[itemId] ?? 0
     if (cdUntil > 0) {
       list.push({
         actionType: AutoUseBar.Combat,

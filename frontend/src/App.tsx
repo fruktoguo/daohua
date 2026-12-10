@@ -88,7 +88,7 @@ import { useAccountStore } from './network/account'
 import { fetchGameCatalog, fetchMarketNpcOfferSummary, resolveApiErrorMessage } from './network/apiClient'
 import { useUiStore, type TabId, type CraftingMode, type AlchemySubTab, type ForgingSubTab, type EnhancementSubTab, type SocialSubTab } from './uiStore'
 import { MOBILE_NAV_GROUPS, TAB_ICON, mobileNavGroupById, mobileNavGroupIdOf } from './mobileNav'
-import { useLogUnreadStore } from './logging/logUnreadStore'
+import { computeTotalLogUnreadBadge, useLogUnreadStore } from './logging/logUnreadStore'
 import { useT, getT } from './i18n'
 
 // 非首屏页面按首次进入时拆包；页面组件仍只挂载于 activeTab，保持原有隐藏/卸载生命周期语义。
@@ -3559,9 +3559,6 @@ const CombatDetailsPage = memo(function CombatDetailsPage({ hidden }: { hidden: 
 
 
 
-/** 底部导航「更多」角标统计的独立传音分组：综合（all）与系统/好友/队伍同源，按并集峰值折算避免同一条消息双倍计入 */
-const INDEPENDENT_LOG_GROUPS_FOR_BADGE = ['world', 'nearby', 'sect'] as const
-
 /**
  * 移动端底部导航栏：7 个一级分组 + 组内子行。
  *
@@ -3589,15 +3586,7 @@ const BottomNav = memo(function BottomNav(): React.JSX.Element {
   const checkinStatus = useCheckinStore(state => state.status)
   const marketNpcOfferCount = useMarketStore(state => state.npcOfferBadgeCount)
   const forumUnreadCount = useForumStore(state => state.unreadQuestionCount)
-  const logUnread = useMemo(() => {
-    let independent = 0
-    for (const group of INDEPENDENT_LOG_GROUPS_FOR_BADGE) independent += unreadCounts[group] ?? 0
-    const aggregate = Math.max(
-      unreadCounts.all ?? 0,
-      (unreadCounts.system ?? 0) + (unreadCounts.friend ?? 0) + (unreadCounts.party ?? 0),
-    )
-    return independent + aggregate
-  }, [unreadCounts])
+  const logUnread = useMemo(() => computeTotalLogUnreadBadge(unreadCounts), [unreadCounts])
   const inviteBadge = partyInvitation ? 1 : 0
   const socialBadge = inviteBadge + forumUnreadCount
   const checkinBadge = hasCheckinRedDot(checkinSummary, checkinStatus) ? 1 : 0
@@ -3712,6 +3701,10 @@ export default function App(): React.JSX.Element {
   const mailOpen = useUiStore(state => state.mailOpen)
   const setMailOpen = useUiStore(state => state.setMailOpen)
   const mobileLayout = useMobileLayout()
+  const logPanelVisible = !mobileLayout || activeTab === 'log'
+  useEffect(() => {
+    useLogUnreadStore.getState().setPanelVisible(logPanelVisible)
+  }, [logPanelVisible])
   const connection = useGameStore(state => state.connection)
   const hasReceivedSnapshot = useGameStore(state => state.hasReceivedSnapshot)
   const disconnectReason = useGameStore(state => state.disconnectReason)

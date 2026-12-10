@@ -325,8 +325,8 @@ function advanceCombatAction(
   }
 
   const activeBuffs = player.state.buffs
-  let battleState
   const session = live ? live.tryReuse(action, expedition) : null
+  let battleState: NonNullable<typeof session>['battle']
   if (session) {
     battleState = session.battle
     if (!catalog.baseAttributes || session.attributeRevision !== player.attributeInputRevision) {

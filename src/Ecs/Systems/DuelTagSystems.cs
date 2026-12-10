@@ -58,7 +58,8 @@ internal sealed class DuelResolveActionSystem : YuoSystem<DuelActorComponent, Co
         var allies = encounter.AlliesOf(unit);
         var opponents = encounter.OpponentsOf(unit);
         var side = CombatActSystem.SymmetricUnitSide(encounter.Seed, unit.Side, unit.SideIndex);
-        var target = SelectTarget(opponents, encounter.Seed, side, unit.AttackCount, CombatActSystem.SymmetricResolveTargetChannel);
+        var target = SelectTarget(opponents, encounter.Seed, side, unit.AttackCount, CombatActSystem.SymmetricResolveTargetChannel,
+            encounter: encounter);
         CombatActSystem.ResolvePending(encounter, unit, allies, opponents, target, side, ref battle.Phase.Events,
             battle.CastingAtWaveStart);
         battle.Consumed = true;

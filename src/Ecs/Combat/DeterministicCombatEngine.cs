@@ -74,7 +74,7 @@ public static class DeterministicCombatEngine
     /// 免分配原地扫描：不物化存活列表，按 opponents 出现顺序执行轮盘抽样与均匀索引定位。
     /// </remarks>
     internal static CombatantState? SelectTarget(IReadOnlyList<CombatantState> opponents, long seed,
-        ulong side, double count, ulong channel, bool ignoreThreat = false)
+        ulong side, double count, ulong channel, bool ignoreThreat = false, CombatEncounterState? encounter = null)
     {
         var aliveCount = 0;
         var total = 0d;
@@ -82,7 +82,7 @@ public static class DeterministicCombatEngine
         for (var i = 0; i < opponents.Count; i++)
         {
             var unit = opponents[i];
-            if (!unit.IsAlive) continue;
+            if (!CombatDamageSettlement.IsTargetAlive(encounter, unit)) continue;
             first ??= unit;
             aliveCount++;
             total += unit.EffectiveThreat;
@@ -91,13 +91,13 @@ public static class DeterministicCombatEngine
         if (aliveCount == 1) return first;
         var roll = Roll(seed, side, count, channel);
         if (ignoreThreat || total <= 1e-12)
-            return PickAliveAt(opponents, (int)Math.Min(aliveCount - 1, (long)(roll * aliveCount)));
+            return PickAliveAt(opponents, (int)Math.Min(aliveCount - 1, (long)(roll * aliveCount)), encounter);
         var ticket = roll * total;
         CombatantState? last = null;
         for (var i = 0; i < opponents.Count; i++)
         {
             var unit = opponents[i];
-            if (!unit.IsAlive) continue;
+            if (!CombatDamageSettlement.IsTargetAlive(encounter, unit)) continue;
             last = unit;
             if (ticket < unit.EffectiveThreat) return unit;
             ticket -= unit.EffectiveThreat;
@@ -111,7 +111,8 @@ public static class DeterministicCombatEngine
     /// 免分配原地扫描：每轮跳过已命中单位（引用比较），随机通道按 channel + result.Count 递增以隔离各次抽样流。
     /// </remarks>
     internal static IReadOnlyList<CombatantState> SelectTargets(IReadOnlyList<CombatantState> opponents, int maxTargets,
-        long seed, ulong side, double count, ulong channel, bool ignoreThreatOnPrimary = false)
+        long seed, ulong side, double count, ulong channel, bool ignoreThreatOnPrimary = false,
+        CombatEncounterState? encounter = null)
     {
         var result = new List<CombatantState>(Math.Min(maxTargets, opponents.Count));
         while (result.Count < maxTargets)
@@ -122,7 +123,7 @@ public static class DeterministicCombatEngine
             for (var i = 0; i < opponents.Count; i++)
             {
                 var unit = opponents[i];
-                if (!unit.IsAlive || IsAlreadyPicked(result, unit)) continue;
+                if (!CombatDamageSettlement.IsTargetAlive(encounter, unit) || IsAlreadyPicked(result, unit)) continue;
                 aliveRemaining++;
                 total += unit.EffectiveThreat;
             }
@@ -131,7 +132,7 @@ public static class DeterministicCombatEngine
             if ((ignoreThreatOnPrimary && result.Count == 0) || total <= 1e-12)
             {
                 chosen = PickAliveAt(opponents, result,
-                    (int)Math.Min(aliveRemaining - 1, (long)(roll * aliveRemaining)));
+                    (int)Math.Min(aliveRemaining - 1, (long)(roll * aliveRemaining)), encounter);
             }
             else
             {
@@ -140,7 +141,7 @@ public static class DeterministicCombatEngine
                 for (var i = 0; i < opponents.Count; i++)
                 {
                     var unit = opponents[i];
-                    if (!unit.IsAlive || IsAlreadyPicked(result, unit)) continue;
+                    if (!CombatDamageSettlement.IsTargetAlive(encounter, unit) || IsAlreadyPicked(result, unit)) continue;
                     chosen = unit;
                     if (ticket < unit.EffectiveThreat) break;
                     ticket -= unit.EffectiveThreat;
@@ -184,18 +185,20 @@ public static class DeterministicCombatEngine
     }
 
     /// <summary>存活单位中第 wanted 个（出现顺序）；与物化数组下标语义一致。</summary>
-    private static CombatantState? PickAliveAt(IReadOnlyList<CombatantState> opponents, int wanted)
-        => PickAliveAt(opponents, null, wanted);
+    private static CombatantState? PickAliveAt(IReadOnlyList<CombatantState> opponents, int wanted,
+        CombatEncounterState? encounter = null)
+        => PickAliveAt(opponents, null, wanted, encounter);
 
     /// <summary>在未命中单位中取第 wanted 个存活项；wanted 恒小于存活数，遍历必命中。</summary>
     private static CombatantState? PickAliveAt(IReadOnlyList<CombatantState> opponents,
-        List<CombatantState>? picked, int wanted)
+        List<CombatantState>? picked, int wanted, CombatEncounterState? encounter = null)
     {
         var seen = 0;
         for (var i = 0; i < opponents.Count; i++)
         {
             var unit = opponents[i];
-            if (!unit.IsAlive || (picked is not null && IsAlreadyPicked(picked, unit))) continue;
+            if (!CombatDamageSettlement.IsTargetAlive(encounter, unit)
+                || (picked is not null && IsAlreadyPicked(picked, unit))) continue;
             if (seen++ == wanted) return unit;
         }
         return null;

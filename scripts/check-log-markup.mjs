@@ -6,12 +6,13 @@
 // 一旦直接写 {{mechanic:dodge|闪避}}，编译后只剩单花括号，前端正则不匹配，
 // 玩家会在战斗日志里看到原文 `{mechanic:dodge|闪避}`。这类错误编译器不报、测试难覆盖，
 // 故在此做源码级扫描：插值字符串内出现单层标记一律判定为缺陷。
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import path, { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const THIS_FILE = fileURLToPath(import.meta.url)
 const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '')
+const PRIVATE_SERVER_DIR = path.resolve(ROOT, '..', 'DaoHua-Private', 'server')
 const KINDS = 'item|character|mechanic|action|location|ability|encounter|enemy|trait|building|buff'
 /** 只匹配「恰好两个左花括号」：{{kind:（排除已正确转义的 {{{{kind:） */
 const BAD_MARKER = new RegExp(`(?<!\\{)\\{\\{(?!\\{)(${KINDS}):`, 'g')
@@ -277,9 +278,17 @@ function walk(dir, out = []) {
 
 function main() {
   const failures = []
-  for (const dir of SCAN_DIRS) {
-    for (const file of walk(join(ROOT, dir))) {
-      const relPath = file.slice(ROOT.length + 1).replace(/\\/g, '/')
+  const scanRoots = SCAN_DIRS.map((dir) => join(ROOT, dir))
+  if (existsSync(PRIVATE_SERVER_DIR)) {
+    try {
+      if (statSync(PRIVATE_SERVER_DIR).isDirectory()) scanRoots.push(PRIVATE_SERVER_DIR)
+    } catch {
+      // 无权限或挂载失效时跳过兄弟私有仓目录
+    }
+  }
+  for (const dir of scanRoots) {
+    for (const file of walk(dir)) {
+      const relPath = path.relative(ROOT, file).replace(/\\/g, '/')
       failures.push(...scanCSharpInterpolatedLogMarkup(readFileSync(file, 'utf8'), relPath))
     }
   }

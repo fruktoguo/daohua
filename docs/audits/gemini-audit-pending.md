@@ -5,6 +5,7 @@
 > 2. 每轮自动审查前，Gemini 会先检查本台账：
 >    - 已存在于本台账且尚未批注的条目，**绝不重复提报**；
 >    - 你可以在任意条目的「**用户裁定批注**」栏填写指令（例如：`同意修复`、`按方案A改`、`不是问题`、`暂不处理`），或在对话中直接告知编号；下一轮自动任务会立即按你的批注执行或排除，并将该条归档移入 [`docs/audits/gemini-audit-resolved.md`](./gemini-audit-resolved.md)。
+> 3. **累计待裁定统计**（截至 2026-12-10 第 34 轮）：当前共 **49** 项待裁定（`GA-PEND-001` ~ `GA-PEND-049`，由 `47` 项升至 `49` 项，本轮新增 `GA-PEND-048` ~ `GA-PEND-049`）。
 
 ---
 
@@ -877,3 +878,52 @@
 - **唯一推荐方案**：
   - 按当前激活语言分流：`zh-CN` / `zh-TW`（及 `ja-JP` / `ko-KR` 汉字文化圈或按各自万进制词条）保持 `万 / 亿 / 兆` 四位分节，而 `en-US` 等西文语言在 `formatUnitNumber` / `<UnitNumber>` 中自动切换为千进制 `K / M / B / T`（悬停完整数字采用对应 locale 的千分位分隔符），并同步更新 `runtimeLocalization.test.mjs` 断言。
 - **用户裁定批注**：`[待决定]`
+
+---
+
+### 48. `[GA-PEND-048]` `[待决定]` 群体技能（`allEnemies`）与击杀连锁（`chainOnKillCount`）多目标复用同一随机序号 `count = SkillCastCount + 1` 导致同面板目标破招/闪避/暴击 100% 同步绑定
+
+- **首次检出轮次**：2026-12-10 第 34 轮
+- **类别**：战斗随机流独立性 / 双端确定性黄金向量契约
+- **精确位置**：
+  - `src/Ecs/Systems/CombatActSystem.cs:864-955`（`count = caster.SkillCastCount + 1` 在群体目标循环与 `chainOnKillCount` 连锁追击间复用）
+  - `frontend/src/game/simulator/engine/combatEngine.ts:2480-2585`（前端模拟器同口径复用 `caster.skillCastCount + 1`）
+  - `frontend/src/game/simulator/__golden__/parityCases.json`
+- **现象与量化影响**：
+  - 单次群体技能（`target == "allEnemies"`）对多名敌方结算、以及击杀连锁（`chainOnKillCount`）跳转下一存活目标追击时，双端均把同一整数 `count = caster.SkillCastCount + 1` 传入命中/破招/闪避/暴击骰子通道，导致同一波次内属性相同的多名敌方目标 **100% 同步暴击或同步闪避/化解**，统计方差退化为完全相关。
+- **需二次确认原因**：
+  - 调整群体技能与击杀连锁的随机序号推进方式会直接改变确定性战斗随机流序列，需要按维护规范同步重刷双端冻结黄金向量 `frontend/src/game/simulator/__golden__/parityCases.json`。
+- **唯一推荐方案**：
+  - 对齐多段技能与群体进攻符箓既有口径，在群体技能目标循环与 `chainOnKillCount` 每次目标独立结算时逐目标推进 `caster.AttackCount`（或按目标顺位派生子序号），确保每个受击目标拥有独立正交的破招/闪避/暴击随机采样，并在裁定同意后双端同步更新 `frontend/src/game/simulator/__golden__/parityCases.json`。
+
+> **用户裁定批注**：
+
+---
+
+### 49. `[GA-PEND-049]` `[待决定]` 权威配表 `config/game-data/` 与前端词典 `game.zh.ts` / `en-US.csv` 存在 5 组 15 处 `zh_source` 双向漂移并在 `zh-CN` 运行时被词典覆盖
+
+- **首次检出轮次**：2026-12-10 第 34 轮
+- **类别**：配表与多语言词典单一真源对齐 / 工程门禁策略
+- **精确位置**：
+  - `config/game-data/items/manuals.json`
+  - `config/game-data/actions/cultivation.json`
+  - `config/game-data/actions/gathering.json`
+  - `config/game-data/actions/zongmen.json`
+  - `config/game-data/items/materials.json`
+  - `config/game-data/equipment/weapons.json`
+  - `frontend/src/i18n/domains/game.zh.ts`
+  - `frontend/public/locales/en-US.csv`
+  - `scripts/check-i18n-keys.mjs`
+- **现象与量化影响**：
+  - 权威 JSON 配表与前端 `game.zh.ts`（及导出的 `en-US.csv` `zh_source` 列）存在 **5 组共 15 键**双向文案漂移，且在 `zh-CN` 运行时前端组件优先消费 `game.zh.ts` 词条导致配表修改被静默遮蔽：
+    1. 功法典籍与残页描述（`config/game-data/items/manuals.json`，10 键）：`game.item.item.tome.qingxin-jue.description`、`game.item.item.fragment.qingxin-jue.description`、`game.item.item.tome.fenxue-gong.description`、`game.item.item.fragment.fenxue-gong.description`、`game.item.item.tome.xiaozhoutian-gong.description`、`game.item.item.fragment.xiaozhoutian-gong.description`、`game.item.item.tome.cunshen-jue.description`、`game.item.item.fragment.cunshen-jue.description`、`game.item.item.tome.lianjing-huaqi-jue.description`、`game.item.item.fragment.lianjing-huaqi-jue.description`；
+    2. 修炼与采掘行动描述（`config/game-data/actions/cultivation.json` 与 `config/game-data/actions/gathering.json`，2 键）：`game.action.cultivation.draw-qi.description`、`game.action.explore.mine-spirit-stone.description`；
+    3. 宗门令牌炼制行动名（`config/game-data/actions/zongmen.json`，1 键）：`game.action.forge.zongmen-lingpai.name`（配表 `炼制宗门令牌` vs 词典 `宗门令牌`）；
+    4. 绑定功德描述（`config/game-data/items/materials.json`，1 键）：`game.item.item.gongde-bound.description`（词典含每日签到与论道采纳说明，配表仍为旧版仅邀友说明）；
+    5. 雾隐灵剑描述（`config/game-data/equipment/weapons.json`，1 键）：`game.item.equipment.wuyin-spirit-sword.description`（配表 `古道天品灵剑` vs 词典 `古道灵剑`）。
+- **需二次确认原因**：
+  - 上述 5 组属于双向演进（部分是配表润色较新、部分如 `gongde-bound` 是词典补齐了新玩法来源），需确认各组以配表还是词典作为权威中文源及配套英文重译范围。
+- **唯一推荐方案**：
+  - 第 1、2、3、5 组以 `config/game-data/` 配表最新文案为准同步刷入 `game.zh.ts` 并微调 `en-US.csv` 对应译文，第 4 组 `item.gongde-bound` 以 `game.zh.ts` 完整来源描述回写 `config/game-data/items/materials.json`；对齐完成后在 `scripts/check-i18n-keys.mjs` 开启配表名称/描述与 `game.zh.ts` 一致性强校验阻断后续漂移。
+
+> **用户裁定批注**：

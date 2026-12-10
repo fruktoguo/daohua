@@ -32,7 +32,8 @@ public static class SimulationLogMapper
         }
         else
         {
-            var selected = new List<(string Channel, string Template, long TimestampUnixMs)>(events.Count);
+            var kept = new List<(string Channel, string Template, long TimestampUnixMs, int Count)>(
+                Math.Min(events.Count, Math.Max(1, bufferCapacity) * 2));
             var systemKept = 0;
             var combatKept = 0;
             var systemFull = false;
@@ -44,42 +45,57 @@ public static class SimulationLogMapper
                 var channel = LogChannels.FromEventCode(events[i].Code);
                 if (channel is null) continue;
                 var isCombat = string.Equals(channel, LogChannels.Combat, StringComparison.Ordinal);
-                if (isCombat ? combatFull : systemFull) continue;
+                if (isCombat ? combatFull : systemFull)
+                {
+                    // 已满频道被跳过时，原时间线中该事件仍阻断前后异频道/异条目的连续性，必须重置折叠锚点防跨事件误合并。
+                    lastKeptChannel = null;
+                    lastKeptTemplate = null;
+                    continue;
+                }
 
                 var template = ToTemplate(events[i], gameData);
+                var timestamp = events[i].At.ToUnixTimeMilliseconds();
                 var foldsIntoNext = string.Equals(channel, lastKeptChannel, StringComparison.Ordinal)
                     && string.Equals(template, lastKeptTemplate, StringComparison.Ordinal);
-                if (!foldsIntoNext)
+                if (foldsIntoNext)
                 {
-                    if (isCombat)
-                    {
-                        if (combatKept >= bufferCapacity)
-                        {
-                            combatFull = true;
-                            if (systemFull) break;
-                            continue;
-                        }
-                        combatKept++;
-                    }
-                    else
-                    {
-                        if (systemKept >= bufferCapacity)
-                        {
-                            systemFull = true;
-                            if (combatFull) break;
-                            continue;
-                        }
-                        systemKept++;
-                    }
+                    var lastIndex = kept.Count - 1;
+                    var prev = kept[lastIndex];
+                    kept[lastIndex] = (prev.Channel, prev.Template, Math.Max(prev.TimestampUnixMs, timestamp), prev.Count + 1);
+                    continue;
                 }
-                selected.Add((channel, template, events[i].At.ToUnixTimeMilliseconds()));
+                if (isCombat)
+                {
+                    if (combatKept >= bufferCapacity)
+                    {
+                        combatFull = true;
+                        if (systemFull) break;
+                        lastKeptChannel = null;
+                        lastKeptTemplate = null;
+                        continue;
+                    }
+                    combatKept++;
+                }
+                else
+                {
+                    if (systemKept >= bufferCapacity)
+                    {
+                        systemFull = true;
+                        if (combatFull) break;
+                        lastKeptChannel = null;
+                        lastKeptTemplate = null;
+                        continue;
+                    }
+                    systemKept++;
+                }
+                kept.Add((channel, template, timestamp, 1));
                 lastKeptChannel = channel;
                 lastKeptTemplate = template;
             }
-            for (var i = selected.Count - 1; i >= 0; i--)
+            for (var i = kept.Count - 1; i >= 0; i--)
             {
-                var (channel, template, timestamp) = selected[i];
-                AppendPreformattedEvent(channel, template, timestamp, buffer, result);
+                var (channel, template, timestamp, count) = kept[i];
+                AppendPreformattedEvent(channel, template, timestamp, buffer, result, count);
             }
         }
 
@@ -101,19 +117,20 @@ public static class SimulationLogMapper
         AppendPreformattedEvent(channel, template, timestamp, buffer, result);
     }
 
-    private static void AppendPreformattedEvent(string channel, string template, long timestamp, PlayerLogBuffer buffer, List<LogEventDto> result)
+    private static void AppendPreformattedEvent(string channel, string template, long timestamp,
+        PlayerLogBuffer buffer, List<LogEventDto> result, int count = 1)
     {
-        var sequence = buffer.NextSequence();
+        var sequence = buffer.NextSequenceRange(count);
 
         if (result.Count > 0 && result[^1].Template == template && result[^1].Channel == channel
-            && result[^1].Sequence + 1 == sequence)
+            && result[^1].Sequence + count == sequence)
         {
             var last = result[^1];
             result[^1] = last with
             {
                 Sequence = sequence,
                 TimestampUnixMilliseconds = Math.Max(last.TimestampUnixMilliseconds, timestamp),
-                Count = last.Count + 1
+                Count = last.Count + count
             };
         }
         else
@@ -122,7 +139,7 @@ public static class SimulationLogMapper
                 sequence,
                 timestamp,
                 template,
-                1,
+                count,
                 channel,
                 buffer.StreamId);
             result.Add(logEvent);

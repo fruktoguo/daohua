@@ -493,6 +493,7 @@ public static partial class SimulationEngine
         var completedRepeats = 0d;
         var transitions = 0;
         var idleSkillChanged = false;
+        var durableChanged = false;
         Dictionary<AssetKey, double>? deltas = null;
         SimulationEventTail? events = null;
 
@@ -558,6 +559,7 @@ public static partial class SimulationEngine
             var currentAt = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds);
             if (!TryStartActionCore(player, action, definition, gameData, assetBalances, currentAt, deltas, ref events))
                 continue;
+            durableChanged |= Systems.ActionExecutionRules.ReconcileDurableBuffsAndAttributes(player, gameData, assetBalances, deltas);
             blockedActions?.Clear();
             var isActionStart = action.ProgressSeconds <= SecondQuantizationEpsilon;
             if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon)
@@ -607,8 +609,12 @@ public static partial class SimulationEngine
             }
         }
 
-        if (remainingSeconds > 1e-9 && AdvanceIdleSkillResources(player, remainingSeconds))
-            idleSkillChanged = true;
+        if (remainingSeconds > 1e-9)
+        {
+            durableChanged |= Systems.ActionExecutionRules.ReconcileDurableBuffsAndAttributes(player, gameData, assetBalances, deltas);
+            if (AdvanceIdleSkillResources(player, remainingSeconds))
+                idleSkillChanged = true;
+        }
 
         // 道龄随模拟时间自然流逝；Progression 仅在发生实际状态转移时标脏，避免空队列每秒刷盘。
         player.Progression.AgeSeconds += (target - from).TotalSeconds;
@@ -682,7 +688,7 @@ public static partial class SimulationEngine
             assetDeltas,
             events?.View ?? [],
             player.StateVersion,
-            transitions > 0 || headActivated || idleSkillChanged,
+            transitions > 0 || headActivated || idleSkillChanged || durableChanged,
             events?.Dropped ?? 0);
     }
 

@@ -60,10 +60,7 @@ internal static partial class ActionExecutionRules
         }
         // durable 持续消耗品随槽位/钱包状态注入或清除无限期 ActiveBuff：
         // 必须在属性解析前同步，保证回复后段乘区进入本步面板与战内单位。
-        if (HasDurableConsumableWork(player, gameData))
-            changed |= execution is null ? SyncDurableConsumableBuffs(player, gameData, wallet)
-                : execution.DurableBuffWork.Dispatch(execution, default);
-        ApplyResourceAttributes(player, gameData);
+        changed |= ReconcileDurableBuffsAndAttributes(player, gameData, wallet, execution: execution);
         // 事件驱动：即时消耗品只在入场及战斗自然边界的用品相位判定；资源窗口只保留
         // 冷却/持续到期唤醒。PeriodicTick 参考口径继续在战外判定。
         instantDeltas = consumableSchedule == ConsumableScheduleMode.EventDriven
@@ -129,6 +126,13 @@ internal static partial class ActionExecutionRules
                     step = Math.Min(step, untilTalismanCd);
                 }
             }
+        }
+        // 孤儿斗法预约自愈前置到窗口切分前：残留 ActiveDuelId 若迟至窗末才清理，会漏切 StagedItems 到期自然边界，
+        // 且 StagedItems 为空时首拍亦能立即清理并置 changed=true 触发状态落盘与增量下发。
+        if (ActionReportBook.PruneOrphanDuelReservation(player))
+        {
+            changed = true;
+            events.Add(new SimulationEvent(now, "duel.orphan.cleared", "斗法对局记录异常，已自动修复。"));
         }
         // 暂存区最早到期时刻并入自然边界：模拟窗口正好切在结算点，与 Buff 到期同一调度口径。
         if (player.Duel.ActiveDuelId is null && player.Duel.StagedItems.Count > 0)
@@ -1181,11 +1185,38 @@ internal static partial class ActionExecutionRules
     }
 
     /// <summary>
+    /// 在资源边界、配装预设交接或 5 秒窗口内队首行动切换/排空时，立即对账耐用品（Durable）常驻 Buff 并刷新属性上限。
+    /// 兼容窗口内尚未提交的 <paramref name="deltas"/> 有效持仓视图，并在 ECS 执行管线内同步标记请求发生可见变更。
+    /// </summary>
+    internal static bool ReconcileDurableBuffsAndAttributes(IPlayerResourceContext player, GameDataCatalog? gameData,
+        AssetWallet? wallet, IReadOnlyDictionary<AssetKey, double>? deltas = null,
+        EcsActionExecutionComponent? execution = null)
+    {
+        if (gameData is null) return false;
+        var changed = false;
+        if (HasDurableConsumableWork(player, gameData))
+        {
+            changed = execution is not null && ReferenceEquals(wallet, execution.WorkingWallet)
+                && (deltas is null || ReferenceEquals(deltas, execution.Core.Deltas))
+                ? execution.DurableBuffWork.Dispatch(execution, default)
+                : SyncDurableConsumableBuffs(player, gameData, wallet, deltas);
+            if (changed && execution is not null)
+            {
+                execution.Versions.MarkRequestChanged(true);
+                execution.Changed = true;
+            }
+        }
+        ApplyResourceAttributes(player, gameData);
+        return changed;
+    }
+
+    /// <summary>
     /// durable 持续消耗品（聚灵阵盘等）的战外同步：槽位启用、行动域匹配且钱包持有时
     /// 把配表 buffs 注入 ActiveBuff（MaxValue 过期随槽位驻留，随 5 秒回复边界生效）；
     /// 条件失效时该物品注入的 Buff 立即清除。durable 不消耗物品、不耗竭时长。
     /// </summary>
-    internal static bool SyncDurableConsumableBuffs(IPlayerResourceContext player, GameDataCatalog gameData, AssetWallet wallet)
+    internal static bool SyncDurableConsumableBuffs(IPlayerResourceContext player, GameDataCatalog gameData,
+        AssetWallet? wallet, IReadOnlyDictionary<AssetKey, double>? deltas = null)
     {
         var slots = player.Settings.AutoUseSlots;
         var activeBuffs = player.Buffs.Active;
@@ -1199,10 +1230,12 @@ internal static partial class ActionExecutionRules
             var slot = slots[i];
             if (slot.ItemId is not { } text || new ItemId(text) is not { IsValid: true } id
                 || !gameData.Items.TryGetValue(id, out var item) || item.Consumable is not { Durable: true }) continue;
+            var assetKey = new AssetKey(item.Id);
+            var available = (wallet?.Get(assetKey) ?? 0d) + (deltas?.GetValueOrDefault(assetKey) ?? 0d);
             if (actionBarId is not { } barId || !slot.Enabled
                 || !item.Consumable.UsableInBars.Contains(barId)
                 || !string.Equals(slot.ActionType, barId, StringComparison.OrdinalIgnoreCase)
-                || wallet.Get(new AssetKey(item.Id)) < 1
+                || available < 1
                 || !gameData.RawItems[id.Value].TryGetProperty("consumable", out var raw)
                 || !raw.TryGetProperty("buffs", out var buffs) || buffs.ValueKind != JsonValueKind.Array) continue;
             foreach (var buff in buffs.EnumerateArray())

@@ -150,6 +150,8 @@ function getAvailableInventoryAmount(
   return Math.max(0, Math.floor(owned - occupied))
 }
 
+const EMPTY_OCCUPIED_COUNTS = new Map<string, number>()
+
 /** 判定当前行动是否适用材料次数上限，并返回对应上限 */
 function resolveResourceBound({
   entry,
@@ -170,7 +172,9 @@ function resolveResourceBound({
 
   const eqCatalog = equipmentCatalog ?? []
   const equipmentMap = getEquipmentMap(eqCatalog)
-  const resolvedOccupied = getOccupiedEquipmentCounts(combatEquipment, queueEntries)
+  const resolvedOccupied = deps.needsInventory
+    ? getOccupiedEquipmentCounts(combatEquipment, queueEntries)
+    : EMPTY_OCCUPIED_COUNTS
 
   // 装备强化：按当前目标等级对应的单轮灵石（含万机之神的赐福灵石翻倍，及触发保护时的保护材料）估算最大可执行次数
   if (entry.actionId === ENHANCE_ACTION_ID) {

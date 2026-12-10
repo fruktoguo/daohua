@@ -277,10 +277,34 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
                 itemId: act.id,
                 field: 'availableNodeIds',
                 message: `行动 [${act.name}] 引用的地图节点 [${nid}] 不存在于 maps.json`,
-                severity: 'warning'
+                severity: 'error'
               });
             }
           }
+        }
+        if (act.excludedNodeIds) {
+          for (const nid of act.excludedNodeIds) {
+            if (!lookups.nodes.has(nid)) {
+              errors.push({
+                id: `act-${act.id}-excl-node-${nid}`,
+                sourceFile: 'actions.json',
+                itemId: act.id,
+                field: 'excludedNodeIds',
+                message: `行动 [${act.name}] 排除的地图节点 [${nid}] 不存在于 maps.json`,
+                severity: 'error'
+              });
+            }
+          }
+        }
+        if ((act.availableNodeIds?.length ?? 0) > 0 && (act.excludedNodeIds?.length ?? 0) > 0) {
+          errors.push({
+            id: `act-${act.id}-node-mutex`,
+            sourceFile: 'actions.json',
+            itemId: act.id,
+            field: 'excludedNodeIds',
+            message: `行动 [${act.name}] 的 availableNodeIds 与 excludedNodeIds 互斥，禁止同时配置`,
+            severity: 'error'
+          });
         }
         if (act.inputs) {
           for (const iid of Object.keys(act.inputs)) {
@@ -359,13 +383,13 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
         }
         if (m.dropTable) {
           for (const drop of m.dropTable) {
-            if (drop.itemId && !lookups.items.has(drop.itemId) && !lookups.equipment.has(drop.itemId)) {
+            if (drop.itemId && !lookups.items.has(drop.itemId)) {
               errors.push({
                 id: `mon-${m.id}-drop-${drop.itemId}`,
                 sourceFile: 'monsters.json',
                 itemId: m.id,
                 field: 'dropTable',
-                message: `怪物 [${m.name}] 掉落表引用的道具/装备 [${drop.itemId}] 不存在于 items.json 或 equipment.json`,
+                message: `怪物 [${m.name}] 掉落表引用的物品 [${drop.itemId}] 不存在于 items.json`,
                 severity: 'error'
               });
             }

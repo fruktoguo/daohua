@@ -96,6 +96,11 @@ internal static partial class ActionExecutionRules
         using var stageMeasurement = RuntimeInstrumentation.MeasureCurrent("ecs.stage.queue");
         if (IsComplete(e) || !e.WindowOpen || e.PreparedAction is not null || e.Waiting) return;
         var blockedActions = new HashSet<Guid>();
+        static void ParkWaiting(EcsActionExecutionComponent target)
+        {
+            ReconcileDurableBuffsAndAttributes(target.Player, target.Catalog, target.WorkingWallet, target.Core.Deltas, target);
+            target.Waiting = true;
+        }
         // 暂停不能绕过已到期参与会话；具体到期判断在队首循环内先于暂停执行。
         while (e.RemainingSeconds > 1e-9 && e.Player.Actions.Count > 0)
         {
@@ -116,12 +121,12 @@ internal static partial class ActionExecutionRules
             // 成员参与行动仅是会话引用：等待 inbox 投影，禁止初始化或重演队伍战斗。
             if (action.Participation is not null)
             {
-                e.Waiting = true;
+                ParkWaiting(e);
                 return;
             }
             if (e.Player.Settings.QueuePaused)
             {
-                e.Waiting = true;
+                ParkWaiting(e);
                 return;
             }
             var definition = e.Catalog.Actions.Get(action.Intent.ActionId);
@@ -131,13 +136,13 @@ internal static partial class ActionExecutionRules
             {
                 if (blockedActions.Contains(action.Id))
                 {
-                    e.Waiting = true;
+                    ParkWaiting(e);
                     return;
                 }
                 blockedActions.Add(action.Id);
                 if (!ActionAdmissionSystem.Dispatch(e, action, definition))
                 {
-                    e.Waiting = true;
+                    ParkWaiting(e);
                     return;
                 }
                 CountTransition(e);
@@ -149,6 +154,7 @@ internal static partial class ActionExecutionRules
                 && action.Expedition is { } expedition
                 && !CombatActionRules.ExpeditionServedHere(e.Player, definition, expedition, e.Catalog);
             if (!ActionAdmissionSystem.Dispatch(e, action, definition)) continue;
+            ReconcileDurableBuffsAndAttributes(e.Player, e.Catalog, e.WorkingWallet, e.Core.Deltas, e);
             if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon)
             {
                 e.PreparedAction = action;
@@ -230,7 +236,7 @@ internal static partial class ActionExecutionRules
             e.Duration = duration;
             return;
         }
-        e.Waiting = true;
+        ParkWaiting(e);
     }
 
     /// <summary>采集或制造阶段推进单个已裁剪片段；准备 tick 的零时长不会产生连续收益。</summary>

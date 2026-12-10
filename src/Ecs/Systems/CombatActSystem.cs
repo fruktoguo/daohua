@@ -159,7 +159,8 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
                 var allies = encounter.AlliesOf(unit);
                 var opponents = encounter.OpponentsOf(unit);
                 var side = SymmetricUnitSide(encounter.Seed, unit.Side, unit.SideIndex);
-                var target = SelectTarget(opponents, encounter.Seed, side, unit.AttackCount, SymmetricResolveTargetChannel);
+                var target = SelectTarget(opponents, encounter.Seed, side, unit.AttackCount, SymmetricResolveTargetChannel,
+                    encounter: encounter);
                 ResolvePending(encounter, unit, allies, opponents, target, side, ref events, waveCasting, pendingSkills[i]);
             }
         }
@@ -903,7 +904,8 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             var pool = new List<CombatantState>(opponents.Count + allies.Count);
             for (var i = 0; i < opponents.Count; i++) pool.Add(opponents[i]);
             for (var i = 0; i < allies.Count; i++) pool.Add(allies[i]);
-            var picked = SelectTarget(pool, encounter.Seed, side, count, RandomAllUnitsTargetChannel, ignoreThreat: true);
+            var picked = SelectTarget(pool, encounter.Seed, side, count, RandomAllUnitsTargetChannel,
+                ignoreThreat: true, encounter: encounter);
             if (picked is null) return;
             Strike(picked, count, ref events, friendly: picked.Side == caster.Side);
         }
@@ -911,7 +913,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         {
             // AoE 对一切施放单位通用：按威胁顺序（剑与心+移形时主目标无视仇恨随机）不可重复抽取至多 maxTargets 个敌方目标。
             var pickedList = SelectTargets(opponents, maxTargets > 0 ? maxTargets : int.MaxValue,
-                encounter.Seed, side, count, 17, ignorePrimaryThreat);
+                encounter.Seed, side, count, 17, ignorePrimaryThreat, encounter);
             if (pickedList.Count == 0) return;
             for (var i = 0; i < pickedList.Count; i++)
                 Strike(pickedList[i], count, ref events);
@@ -919,9 +921,9 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         else
         {
             // 触发剑与心+移形时必须跳过外层按仇恨预选的 target，强制等概率重新抽取主要目标。
-            var single = !ignorePrimaryThreat && target is { IsAlive: true }
+            var single = !ignorePrimaryThreat && target is not null && CombatDamageSettlement.IsTargetAlive(encounter, target)
                 ? target
-                : SelectTarget(opponents, encounter.Seed, side, count, 16, ignorePrimaryThreat);
+                : SelectTarget(opponents, encounter.Seed, side, count, 16, ignorePrimaryThreat, encounter);
             if (single is null) return;
             Strike(single, count, ref events);
             // 多段打击（hitCount>1，连环等）：对同一目标逐段独立结算完整技能伤害。
@@ -932,7 +934,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             var chainMax = (int)AbilityNumber(ability, "chainOnKillCount");
             for (var chainIndex = 0; chainIndex < chainMax && !CombatDamageSettlement.IsTargetAlive(encounter, single); chainIndex++)
             {
-                single = SelectTarget(opponents, encounter.Seed, side, count, 20 + (ulong)chainIndex);
+                single = SelectTarget(opponents, encounter.Seed, side, count, 20 + (ulong)chainIndex, encounter: encounter);
                 if (single is null || !CombatDamageSettlement.IsTargetAlive(encounter, single)) break;
                 Strike(single, count, ref events);
             }

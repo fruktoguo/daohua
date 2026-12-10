@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  computeTotalLogUnreadBadge,
   notifyIncomingChatMessage,
   notifyIncomingLogEvents,
   useLogUnreadStore,
@@ -152,4 +153,58 @@ test('logUnreadStore：停留在好友频道收私聊不计未读，分项读完
   assert.equal(state.friendUnreadInAll, 0)
   assert.equal(state.partyUnreadInAll, 0)
   assert.equal(state.systemUnreadInAll, 0)
+})
+
+test('logUnreadStore：移动端日志面板隐藏时不吞掉未读，切回可见并阅读综合后底部汇总角标精确归零', () => {
+  useLogUnreadStore.getState().setPanelVisible(true)
+  useLogUnreadStore.getState().resetAll()
+  useLogUnreadStore.getState().setActiveGroup('all')
+
+  // 1. 移动端不在日志 Tab：面板隐藏但 activeGroup 仍停在 all
+  useLogUnreadStore.getState().setPanelVisible(false)
+
+  notifyIncomingLogEvents([
+    { sequence: 21, timestampUnixMilliseconds: 3001, template: '系统公告', channel: 'system', count: 1 },
+  ])
+  notifyIncomingChatMessage({
+    messageId: 'f-mobile-1',
+    channel: 'friend',
+    scopeKey: 'friend-b',
+    senderId: 'friend-b',
+    senderName: '道友乙',
+    body: '私聊消息',
+    sentAtUnixMilliseconds: 3002,
+  }, 'self-player')
+  notifyIncomingChatMessage({
+    messageId: 'w-mobile-1',
+    channel: 'world',
+    scopeKey: '',
+    senderId: 'world-user',
+    senderName: '路人',
+    body: '世界发言',
+    sentAtUnixMilliseconds: 3003,
+  }, 'self-player')
+
+  let state = useLogUnreadStore.getState()
+  assert.equal(state.unreadCounts.system, 1, '隐藏态不得因 activeGroup=all 吞掉系统未读')
+  assert.equal(state.unreadCounts.friend, 1, '隐藏态不得吞掉好友私聊未读')
+  assert.equal(state.unreadCounts.all, 2, '综合未读应累计系统与好友份额')
+  assert.equal(state.unreadCounts.world, 1)
+  assert.equal(computeTotalLogUnreadBadge(state.unreadCounts), 3)
+
+  // 2. 用户打开日志 Tab（panelVisible: false -> true，当前在 all）：综合自动消化，底部角标仅剩独立频道 world=1
+  useLogUnreadStore.getState().setPanelVisible(true)
+  state = useLogUnreadStore.getState()
+  assert.equal(state.unreadCounts.all, 0)
+  assert.equal(state.unreadCounts.system, 0)
+  assert.equal(
+    computeTotalLogUnreadBadge(state.unreadCounts),
+    1,
+    '阅读综合后即使 friend 分项保留子签计数，底部汇总角标也不得卡死残留好友红点',
+  )
+
+  // 3. 再切到 world 阅读完毕，底部总角标彻底清零
+  useLogUnreadStore.getState().setActiveGroup('world')
+  state = useLogUnreadStore.getState()
+  assert.equal(computeTotalLogUnreadBadge(state.unreadCounts), 0)
 })

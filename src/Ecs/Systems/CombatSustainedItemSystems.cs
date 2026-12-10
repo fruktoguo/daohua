@@ -71,5 +71,6 @@ internal sealed class PlayerDurableBuffReconcileSystem : YuoSystem<EcsActionExec
 {
     /// <summary>按当前自动使用槽与工作钱包刷新玩家战外耐用品 Buff，并回写是否发生变更。</summary>
     public override void Run(EcsActionExecutionComponent e)
-        => e.DurableBuffWork.Complete(ActionExecutionRules.SyncDurableConsumableBuffs(e.Player, e.Catalog, e.WorkingWallet));
+        => e.DurableBuffWork.Complete(ActionExecutionRules.SyncDurableConsumableBuffs(
+            e.Player, e.Catalog, e.WorkingWallet, e.Core.Deltas));
 }

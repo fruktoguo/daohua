@@ -303,6 +303,15 @@ run_frontend_pipeline() {
     printf '%s\n' '==> 私有前端实现类型检查（完整口径，tsc 走挂载视图）'
     (cd frontend && npx --no-install tsc -p tsconfig.private-impl.json)
   fi
+
+  printf '%s\n' '==> 配表编辑器类型检查 (tools/config-editor)'
+  if [[ "${SKIP_NPM_CI:-0}" != 1 ]]; then
+    local editor_stamp="tools/config-editor/node_modules/.package-lock.json"
+    if [[ ! -d tools/config-editor/node_modules || ! -f "$editor_stamp" || tools/config-editor/package-lock.json -nt "$editor_stamp" ]]; then
+      npm --prefix tools/config-editor ci --include=dev --ignore-scripts --no-audit --no-fund
+    fi
+  fi
+  (cd tools/config-editor && npx --no-install tsc -b)
 }
 
 if [[ "$RUN_INTEGRATION" -eq 1 ]]; then

@@ -1180,7 +1180,7 @@ internal static class CombatActionRules
             if (player.Resources.Hitpoints > 0)
                 ActionExecutionRules.CommitLoadoutHandoff(player, action,
                     ActionExecutionRules.ResolveLoadoutHandoff(player, action, gameData, assetBalances, priorDeltas),
-                    gameData, entryAt, ref events);
+                    gameData, entryAt, ref events, assetBalances, priorDeltas, execution);
         }
 
         var partySize = spec?.Members.Count ?? 1;

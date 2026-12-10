@@ -175,3 +175,51 @@ export function resolveAssetName(t: TFunction, id: string, ...candidates: (strin
         : 'item'
   return resolveLocalizedEntityName(t, kind, id, ...candidates)
 }
+
+export interface PartyLinkMapLookup {
+  mapId: string
+  name: string
+  nodes: ReadonlyArray<{ nodeId: string; name: string }>
+}
+
+export interface PartyLinkDisplayInput {
+  name?: string | null
+  activityKind?: string | null
+  nodeId?: string | null
+}
+
+/** 传音队伍卡片展示文案解析：统一处理宗门驻地、地图节点多语言回退及空队名/空或未知活动类型兜底。 */
+export function resolvePartyLinkDisplay(
+  t: TFunction,
+  link: PartyLinkDisplayInput,
+  maps: readonly PartyLinkMapLookup[],
+): { partyTitle: string; activityLabel: string; nodeName: string } {
+  let nodeName = t('social.field.anyNode')
+  if (link.nodeId) {
+    if (link.nodeId.startsWith('node.zongmen.')) {
+      nodeName = t('social.zongmen.residenceLabel')
+    } else {
+      let matched = false
+      for (const map of maps) {
+        const node = map.nodes.find(item => item.nodeId === link.nodeId)
+        if (node) {
+          const mapTitle = resolveLocalizedEntityName(t, 'location', map.mapId, map.name)
+          const nodeTitle = resolveLocalizedEntityName(t, 'location', node.nodeId, node.name)
+          nodeName = `${mapTitle} · ${nodeTitle}`
+          matched = true
+          break
+        }
+      }
+      if (!matched) {
+        nodeName = resolveLocalizedEntityName(t, 'location', link.nodeId)
+      }
+    }
+  }
+  const partyTitle = link.name?.trim() ? link.name : t('social.invitation.unnamed')
+  const activityKind = link.activityKind?.trim() ? link.activityKind.trim() : 'any'
+  const hasTranslationFn = (i18n as { hasTranslation?: (k: string) => boolean }).hasTranslation
+  const activityLabel = !hasTranslationFn || hasTranslationFn(`social.activity.${activityKind}`)
+    ? t(`social.activity.${activityKind}`)
+    : t('social.activity.any')
+  return { partyTitle, activityLabel, nodeName }
+}

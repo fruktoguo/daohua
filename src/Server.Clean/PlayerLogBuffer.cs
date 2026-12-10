@@ -15,6 +15,13 @@ public sealed class PlayerLogBuffer(int capacity)
     /// <summary>原子领取当前流内下一个日志序号；不同缓冲以 StreamId 区分，不要求跨流单调。</summary>
     public long NextSequence() => Interlocked.Increment(ref _sequence);
 
+    /// <summary>原子领取连续 <paramref name="count"/> 个日志序号并返回区间末尾序号，供超量预折叠日志批量推进序号。</summary>
+    public long NextSequenceRange(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        return count == 1 ? Interlocked.Increment(ref _sequence) : Interlocked.Add(ref _sequence, count);
+    }
+
     /// <summary>
     /// 追加一条日志：与末条同模板同频道且序号连续时合并（计数累加、时间戳取较大、序号取新值），
     /// 否则入队；各频道独立保留最近 capacity 条折叠项，避免高频战斗日志冲空系统/综合日志。

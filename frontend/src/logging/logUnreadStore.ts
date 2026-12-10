@@ -11,6 +11,8 @@ export type LogGroupId = 'all' | 'world' | 'nearby' | 'system' | 'combat' | 'fri
 interface LogUnreadState {
   /** 当前选中的 Tab 分组 */
   activeGroup: LogGroupId
+  /** 日志面板当前是否处于可见挂载态（桌面端常驻为 true；移动端仅 activeTab === 'log' 时为 true） */
+  panelVisible: boolean
   /** 各分组未读计数（combat 战斗恒为 0） */
   unreadCounts: Record<LogGroupId, number>
   /** 综合（all）未读计数中来自系统日志（system）的份额，用于综合与系统同源互消而保留未读传音计数 */
@@ -21,6 +23,8 @@ interface LogUnreadState {
   partyUnreadInAll: number
   /** 切换当前选中的 Tab 并自动清零该分组未读 */
   setActiveGroup: (group: LogGroupId) => void
+  /** 同步日志面板可见性；从隐藏切回可见时自动消化当前激活分组的未读 */
+  setPanelVisible: (visible: boolean) => void
   /** 收到新消息时增加未读（combat 恒不增加） */
   incrementUnread: (group: LogGroupId, delta?: number) => void
   /** 记录综合未读中新增的系统日志份额 */
@@ -46,74 +50,108 @@ const initialUnreadCounts: Record<LogGroupId, number> = {
   party: 0,
 }
 
+function buildMarkGroupReadPatch(
+  state: Pick<LogUnreadState, 'unreadCounts' | 'systemUnreadInAll' | 'friendUnreadInAll' | 'partyUnreadInAll'>,
+  group: LogGroupId,
+): Partial<LogUnreadState> {
+  if (group === 'all') {
+    return {
+      systemUnreadInAll: 0,
+      friendUnreadInAll: 0,
+      partyUnreadInAll: 0,
+      unreadCounts: {
+        ...state.unreadCounts,
+        all: 0,
+        system: 0,
+      },
+    }
+  }
+  if (group === 'system') {
+    return {
+      systemUnreadInAll: 0,
+      unreadCounts: {
+        ...state.unreadCounts,
+        system: 0,
+        all: Math.max(0, (state.unreadCounts.all ?? 0) - state.systemUnreadInAll),
+      },
+    }
+  }
+  if (group === 'friend') {
+    return {
+      friendUnreadInAll: 0,
+      unreadCounts: {
+        ...state.unreadCounts,
+        friend: 0,
+        all: Math.max(0, (state.unreadCounts.all ?? 0) - state.friendUnreadInAll),
+      },
+    }
+  }
+  if (group === 'party') {
+    return {
+      partyUnreadInAll: 0,
+      unreadCounts: {
+        ...state.unreadCounts,
+        party: 0,
+        all: Math.max(0, (state.unreadCounts.all ?? 0) - state.partyUnreadInAll),
+      },
+    }
+  }
+  return {
+    unreadCounts: {
+      ...state.unreadCounts,
+      [group]: 0,
+    },
+  }
+}
+
+/**
+ * 计算底部导航「更多 -> 日志」汇总未读角标：
+ * 综合（all）已精确承载未在综合或各自分项中读过的 system/friend/party 未读份额，
+ * 加上三个独立频道（world/nearby/sect），阅读综合后不会因分项残留导致底部角标卡死。
+ */
+export function computeTotalLogUnreadBadge(unreadCounts: Readonly<Record<LogGroupId, number>>): number {
+  return (
+    (unreadCounts.world ?? 0)
+    + (unreadCounts.nearby ?? 0)
+    + (unreadCounts.sect ?? 0)
+    + (unreadCounts.all ?? 0)
+  )
+}
+
 export const useLogUnreadStore = create<LogUnreadState>((set, get) => ({
   activeGroup: 'all',
+  panelVisible: true,
   unreadCounts: { ...initialUnreadCounts },
   systemUnreadInAll: 0,
   friendUnreadInAll: 0,
   partyUnreadInAll: 0,
   setActiveGroup: (group: LogGroupId) => {
     set(state => {
-      // 综合包含全部系统日志与好友/队伍传音：切到综合时消去系统重复红点；切到系统/好友/队伍时从综合扣回对应份额。
-      if (group === 'all') {
-        return {
-          activeGroup: group,
-          systemUnreadInAll: 0,
-          friendUnreadInAll: 0,
-          partyUnreadInAll: 0,
-          unreadCounts: {
-            ...state.unreadCounts,
-            all: 0,
-            system: 0,
-          },
-        }
-      }
-      if (group === 'system') {
-        return {
-          activeGroup: group,
-          systemUnreadInAll: 0,
-          unreadCounts: {
-            ...state.unreadCounts,
-            system: 0,
-            all: Math.max(0, (state.unreadCounts.all ?? 0) - state.systemUnreadInAll),
-          },
-        }
-      }
-      if (group === 'friend') {
-        return {
-          activeGroup: group,
-          friendUnreadInAll: 0,
-          unreadCounts: {
-            ...state.unreadCounts,
-            friend: 0,
-            all: Math.max(0, (state.unreadCounts.all ?? 0) - state.friendUnreadInAll),
-          },
-        }
-      }
-      if (group === 'party') {
-        return {
-          activeGroup: group,
-          partyUnreadInAll: 0,
-          unreadCounts: {
-            ...state.unreadCounts,
-            party: 0,
-            all: Math.max(0, (state.unreadCounts.all ?? 0) - state.partyUnreadInAll),
-          },
-        }
+      if (!state.panelVisible) {
+        return { activeGroup: group }
       }
       return {
         activeGroup: group,
-        unreadCounts: {
-          ...state.unreadCounts,
-          [group]: 0,
-        },
+        ...buildMarkGroupReadPatch(state, group),
       }
     })
   },
+  setPanelVisible: (visible: boolean) => {
+    set(state => {
+      if (state.panelVisible === visible) return state
+      if (visible) {
+        return {
+          panelVisible: true,
+          ...buildMarkGroupReadPatch(state, state.activeGroup),
+        }
+      }
+      return { panelVisible: false }
+    })
+  },
   incrementUnread: (group: LogGroupId, delta = 1) => {
-    if (group === 'combat') return // 战斗严格不计未读
+    if (group === 'combat' || delta <= 0) return // 战斗严格不计未读
     const state = get()
-    if (state.activeGroup === group) return // 当前正处于该分组，不需要增加未读
+    if (state.panelVisible && state.activeGroup === group) return // 面板可见且正处于该分组，不需要增加未读
     set(s => ({
       unreadCounts: {
         ...s.unreadCounts,
@@ -134,61 +172,17 @@ export const useLogUnreadStore = create<LogUnreadState>((set, get) => ({
     set(s => ({ partyUnreadInAll: s.partyUnreadInAll + delta }))
   },
   clearUnread: (group: LogGroupId) => {
-    set(state => {
-      if (group === 'all') {
-        return {
-          systemUnreadInAll: 0,
-          friendUnreadInAll: 0,
-          partyUnreadInAll: 0,
-          unreadCounts: { ...state.unreadCounts, all: 0, system: 0 },
-        }
-      }
-      if (group === 'system') {
-        return {
-          systemUnreadInAll: 0,
-          unreadCounts: {
-            ...state.unreadCounts,
-            system: 0,
-            all: Math.max(0, (state.unreadCounts.all ?? 0) - state.systemUnreadInAll),
-          },
-        }
-      }
-      if (group === 'friend') {
-        return {
-          friendUnreadInAll: 0,
-          unreadCounts: {
-            ...state.unreadCounts,
-            friend: 0,
-            all: Math.max(0, (state.unreadCounts.all ?? 0) - state.friendUnreadInAll),
-          },
-        }
-      }
-      if (group === 'party') {
-        return {
-          partyUnreadInAll: 0,
-          unreadCounts: {
-            ...state.unreadCounts,
-            party: 0,
-            all: Math.max(0, (state.unreadCounts.all ?? 0) - state.partyUnreadInAll),
-          },
-        }
-      }
-      return {
-        unreadCounts: {
-          ...state.unreadCounts,
-          [group]: 0,
-        },
-      }
-    })
+    set(state => buildMarkGroupReadPatch(state, group))
   },
   resetAll: () => {
-    set({
+    set(state => ({
       activeGroup: 'all',
+      panelVisible: state.panelVisible,
       unreadCounts: { ...initialUnreadCounts },
       systemUnreadInAll: 0,
       friendUnreadInAll: 0,
       partyUnreadInAll: 0,
-    })
+    }))
   },
 }))
 
@@ -200,22 +194,23 @@ export function notifyIncomingChatMessage(dto: ChatMessageDto, currentUserId?: s
   if (currentUserId && dto.senderId === currentUserId) return
   const store = useLogUnreadStore.getState()
   const channel = dto.channel
+  const viewingAll = store.panelVisible && store.activeGroup === 'all'
   if (channel === 'world') {
     store.incrementUnread('world', 1)
   } else if (channel === 'nearby') {
     store.incrementUnread('nearby', 1)
   } else if (channel === 'party') {
-    if (store.activeGroup !== 'party') {
+    if (!(store.panelVisible && store.activeGroup === 'party')) {
       store.incrementUnread('party', 1)
-      if (store.activeGroup !== 'all') {
+      if (!viewingAll) {
         store.incrementUnread('all', 1)
         store.addPartyUnreadInAll(1)
       }
     }
   } else if (channel === 'friend') {
-    if (store.activeGroup !== 'friend') {
+    if (!(store.panelVisible && store.activeGroup === 'friend')) {
       store.incrementUnread('friend', 1)
-      if (store.activeGroup !== 'all') {
+      if (!viewingAll) {
         store.incrementUnread('all', 1)
         store.addFriendUnreadInAll(1)
       }
@@ -238,8 +233,8 @@ export function notifyIncomingLogEvents(events: readonly LogEvent[]): void {
   }
   if (systemCount > 0) {
     const store = useLogUnreadStore.getState()
-    // 综合与系统展示同一套系统日志流：当前正停留在任一分组时均已实时可见，不制造对侧冗余红点（含刷新/重连初始在综合时的历史回放）。
-    if (store.activeGroup === 'all' || store.activeGroup === 'system') return
+    // 综合与系统展示同一套系统日志流：仅当日志面板当前可见且正停留在任一分组时才视为实时已读。
+    if (store.panelVisible && (store.activeGroup === 'all' || store.activeGroup === 'system')) return
     store.incrementUnread('system', systemCount)
     store.incrementUnread('all', systemCount)
     store.addSystemUnreadInAll(systemCount)

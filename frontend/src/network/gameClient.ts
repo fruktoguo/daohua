@@ -384,7 +384,9 @@ export class GameClient {
     gameLogService.activate(this.playerId)
     chatService.activate(this.playerId)
     useChatDraftStore.getState().activate(this.playerId)
-    useLogUnreadStore.getState().resetAll()
+    if (accountChanged) {
+      useLogUnreadStore.getState().resetAll()
+    }
     this.disposed = false
     this.catalogRefreshPending = false
     this.reconnectDelay = 500

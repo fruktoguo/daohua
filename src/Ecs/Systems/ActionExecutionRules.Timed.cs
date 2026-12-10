@@ -46,12 +46,14 @@ internal static partial class ActionExecutionRules
 
     /// <summary>提交配装预设交接、立即刷新属性上限，并在部分条目缺失时发出部分应用提示事件。</summary>
     internal static void CommitLoadoutHandoff(IPlayerResourceContext player, IPlayerActionState action,
-        PlayerLoadoutPresetApplication? candidate, GameDataCatalog? gameData, DateTimeOffset at, ref SimulationEventTail? events)
+        PlayerLoadoutPresetApplication? candidate, GameDataCatalog? gameData, DateTimeOffset at,
+        ref SimulationEventTail? events, AssetWallet? assets = null,
+        IReadOnlyDictionary<AssetKey, double>? deltas = null, EcsActionExecutionComponent? execution = null)
     {
         if (candidate is not null)
         {
             PlayerLoadoutPresets.Apply(player, candidate, gameData);
-            ApplyResourceAttributes(player, gameData!);
+            ReconcileDurableBuffsAndAttributes(player, gameData, assets, deltas, execution);
             PlayerLoadoutPresets.ObserveHandoff(player, action.Id);
             if (candidate.Skipped.Count != 0)
                 (events ??= new()).Add(new SimulationEvent(at, "action.loadout-partial",

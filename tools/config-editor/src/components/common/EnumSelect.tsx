@@ -30,6 +30,8 @@ export function EnumSelect<T extends string | number = string>({
   disabled = false
 }: EnumSelectProps<T>) {
   const selectedOption = options.find(opt => opt.value === value);
+  const hasUncatalogedValue =
+    value !== null && value !== undefined && String(value) !== '' && !selectedOption;
 
   return (
     <div className={`flex flex-col gap-1.5 ${className}`}>
@@ -62,6 +64,11 @@ export function EnumSelect<T extends string | number = string>({
           className="w-full bg-zinc-900/90 border border-zinc-800 hover:border-zinc-700 focus:border-indigo-500/80 focus:ring-2 focus:ring-indigo-500/20 text-sm text-zinc-100 rounded-lg px-3 py-1.5 transition-all duration-150 appearance-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed pr-8 outline-none"
         >
           {allowClear && <option value="" className="bg-zinc-900 text-zinc-500">{clearLabel}</option>}
+          {hasUncatalogedValue && (
+            <option value={String(value)} className="bg-zinc-900 text-amber-300 py-1.5">
+              未登记枚举 ({String(value)})
+            </option>
+          )}
           {options.map(opt => (
             <option key={String(opt.value)} value={String(opt.value)} className="bg-zinc-900 text-zinc-100 py-1.5">
               {opt.label} ({opt.en})

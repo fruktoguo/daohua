@@ -11,6 +11,7 @@ import { getPlayerAvatarSrc } from '../game/avatarStore'
 import { isBuffEffectChannel, type BuffEffectEntry } from '../game/buffChannels'
 import { calculateRealmProgress, serverExpToNextCap } from '../game/combatConstants'
 import { AUTO_USE_BARS, AUTO_USE_BAR_SLOT_COUNT, ITEM_META_MAP, resolveActionDefinition, resolveAssetLabel, resolveItemMetadata, resolveItemSubCategory } from '../game/ids'
+import { arePresetConfigsEqual } from '../game/loadoutPresets'
 import {
   COMBAT_TRIGGER_COMPARATORS,
   COMBAT_TRIGGER_CONDITIONS,
@@ -1693,6 +1694,49 @@ function equalTriggerRecords(
   return true
 }
 
+function equalNumberRecords(
+  left: Record<string, number> | undefined,
+  right: Record<string, number> | undefined,
+): boolean {
+  if (left === right) return true
+  if (!left || !right) return false
+  const leftKeys = Object.keys(left)
+  const rightKeys = Object.keys(right)
+  if (leftKeys.length !== rightKeys.length) return false
+  for (let i = 0; i < leftKeys.length; i++) {
+    const key = leftKeys[i]
+    if (!Object.prototype.hasOwnProperty.call(right, key)) return false
+    if (!Object.is(left[key], right[key])) return false
+  }
+  return true
+}
+
+function reconcileLoadoutPresets(
+  prev: LoadoutPreset[] | undefined,
+  next: LoadoutPreset[] | undefined,
+): LoadoutPreset[] | undefined {
+  if (!prev || !next) return next
+  let allSameAtIndex = prev.length === next.length
+  const reconciled = next.map((nextItem, index) => {
+    const sameIndexPrev = prev[index]
+    const prevItem = sameIndexPrev && sameIndexPrev.id === nextItem.id
+      ? sameIndexPrev
+      : prev.find(candidate => candidate.id === nextItem.id)
+    if (
+      prevItem
+      && prevItem.id === nextItem.id
+      && prevItem.name === nextItem.name
+      && arePresetConfigsEqual(prevItem.config, nextItem.config)
+    ) {
+      if (prevItem !== sameIndexPrev) allSameAtIndex = false
+      return prevItem
+    }
+    allSameAtIndex = false
+    return nextItem
+  })
+  return allSameAtIndex ? prev : reconciled
+}
+
 export async function decodePlayerSnapshotDeltaDto(
   dto: PlayerSnapshotDeltaDto,
   current: PlayerSnapshot,
@@ -1817,6 +1861,10 @@ export async function decodePlayerSnapshotDeltaDto(
       if (equalTriggerRecords(prevCombat.consumableTriggers, nextCombat.consumableTriggers)) {
         nextCombat.consumableTriggers = prevCombat.consumableTriggers
       }
+      if (equalNumberRecords(prevCombat.techniqueExperiences, nextCombat.techniqueExperiences)) {
+        nextCombat.techniqueExperiences = prevCombat.techniqueExperiences
+      }
+      nextCombat.presets = reconcileLoadoutPresets(prevCombat.presets, nextCombat.presets)
     }
     patch.combat = nextCombat
   }

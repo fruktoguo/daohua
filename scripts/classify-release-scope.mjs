@@ -83,6 +83,7 @@ function isOdinClosurePath(filePath) {
 function isFrontendImpactPath(filePath) {
   return (
     filePath.startsWith('frontend/') ||
+    filePath.startsWith('src/Protocol/') ||
     filePath.startsWith('config/game-data/') ||
     filePath.startsWith('docs/design/战斗演武画廊/vfx/') ||
     filePath === 'scripts/gen-simulator-catalog.mjs' ||

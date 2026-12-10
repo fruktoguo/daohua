@@ -151,7 +151,7 @@ function isLoopbackRemoteAddress(remoteAddress: string | undefined): boolean {
 /**
  * 校验并归约配置写入相对路径，强制约束位于 config/game-data/ 目录内、仅 .json 后缀且归属白名单分类目录。
  */
-function resolveSafeConfigWritePath(relInput: string, expectedSubdir?: string): string {
+function resolveSafeConfigWritePath(relInput: string, expectedSubdir?: string, configDir: string = CONFIG_DIR): string {
   if (typeof relInput !== 'string' || relInput.trim().length === 0 || relInput.includes('\0')) {
     throw new ApiValidationError(400, '配置文件路径不能为空或包含非法字符');
   }
@@ -184,8 +184,8 @@ function resolveSafeConfigWritePath(relInput: string, expectedSubdir?: string): 
     }
   }
 
-  const resolved = path.resolve(CONFIG_DIR, normalized);
-  const configPrefix = CONFIG_DIR.endsWith(path.sep) ? CONFIG_DIR : CONFIG_DIR + path.sep;
+  const resolved = path.resolve(configDir, normalized);
+  const configPrefix = configDir.endsWith(path.sep) ? configDir : configDir + path.sep;
   if (!resolved.startsWith(configPrefix)) {
     throw new ApiValidationError(403, `目标路径越界 config/game-data: ${relInput}`);
   }
@@ -223,11 +223,11 @@ async function createSnapshotBackup(): Promise<{ count: number; timestamp: strin
   return { count, timestamp };
 }
 
-function groupAndValidateCategoryItems(cat: string, items: any[]): Record<string, any[]> {
+function groupAndValidateCategoryItems(cat: string, items: any[], configDir: string = CONFIG_DIR): Record<string, any[]> {
   const groups: Record<string, any[]> = {};
   items.forEach(item => {
     const source = typeof item._sourceFile === 'string' && item._sourceFile.trim() ? item._sourceFile.trim() : (cat + '/default.json');
-    resolveSafeConfigWritePath(source, cat);
+    resolveSafeConfigWritePath(source, cat, configDir);
     if (!groups[source]) groups[source] = [];
     const cleanItem = { ...item };
     delete cleanItem._sourceFile;
@@ -236,20 +236,202 @@ function groupAndValidateCategoryItems(cat: string, items: any[]): Record<string
   return groups;
 }
 
-async function writeCategoryGroups(cat: string, groups: Record<string, any[]>): Promise<void> {
-  const catDir = path.join(CONFIG_DIR, cat);
+export async function validateOmittedCategorySubfiles(
+  cat: string,
+  groups: Record<string, any[]>,
+  configDir: string = CONFIG_DIR,
+): Promise<string[]> {
+  const catDir = path.join(configDir, cat);
   let existingFiles: string[] = [];
-  try { if ((await fs.stat(catDir)).isDirectory()) existingFiles = await getAllJsonFiles(catDir, CONFIG_DIR); } catch {}
+  try {
+    if ((await fs.stat(catDir)).isDirectory()) {
+      existingFiles = await getAllJsonFiles(catDir, configDir);
+    }
+  } catch {}
+  for (const existingRel of existingFiles) {
+    if (!(existingRel in groups)) {
+      const existingPath = resolveSafeConfigWritePath(existingRel, cat, configDir);
+      const raw = await fs.readFile(existingPath, 'utf-8');
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch (e: any) {
+        throw new ApiValidationError(500, `拒绝覆盖损坏的子配表文件 (${existingRel}): ${e?.message || 'JSON 解析失败'}`);
+      }
+      if (!Array.isArray(parsed)) {
+        throw new ApiValidationError(500, `拒绝覆盖非数组子配表文件 (${existingRel}): 顶层必须为 JSON 数组`);
+      }
+    }
+  }
+  return existingFiles;
+}
+
+export async function writeCategoryGroups(
+  cat: string,
+  groups: Record<string, any[]>,
+  configDir: string = CONFIG_DIR,
+  prevalidatedExistingFiles?: string[],
+): Promise<void> {
+  const existingFiles = prevalidatedExistingFiles ?? await validateOmittedCategorySubfiles(cat, groups, configDir);
   for (const [sourceRel, groupItems] of Object.entries(groups)) {
-    const targetPath = resolveSafeConfigWritePath(sourceRel, cat);
+    const targetPath = resolveSafeConfigWritePath(sourceRel, cat, configDir);
     await fs.mkdir(path.dirname(targetPath), { recursive: true });
     await fs.writeFile(targetPath, JSON.stringify(groupItems, null, 2) + '\n', 'utf-8');
   }
   for (const existingRel of existingFiles) {
     if (!(existingRel in groups)) {
-      await fs.writeFile(resolveSafeConfigWritePath(existingRel, cat), '[]\n', 'utf-8');
+      await fs.writeFile(resolveSafeConfigWritePath(existingRel, cat, configDir), '[]\n', 'utf-8');
     }
   }
+}
+
+export async function loadAllConfigsFromDir(configDir: string = CONFIG_DIR): Promise<{
+  ok: true;
+  data: Record<string, any>;
+  rawFiles: Record<string, any>;
+  relativeFileList: string[];
+  directory: string;
+}> {
+  const relativeFiles = await getAllJsonFiles(configDir);
+  const rawFiles: Record<string, any> = {};
+  const categoryMap: Record<string, any[]> = {
+    'actions.json': [],
+    'items.json': [],
+    'abilities.json': [],
+    'equipment.json': [],
+    'monsters.json': [],
+    'encounters.json': [],
+    'maps.json': [],
+    'buildings.json': [],
+    'shop.json': [],
+    'dungeons.json': [],
+  };
+
+  let manifestData: any = null;
+  let expectedData: any = null;
+  let duelData: any = null;
+  let marketData: any = null;
+
+  for (const rel of relativeFiles) {
+    const fullPath = path.join(configDir, rel);
+    const content = await fs.readFile(fullPath, 'utf-8');
+    let parsed: any;
+    try {
+      parsed = JSON.parse(content);
+    } catch (e: any) {
+      throw new ApiValidationError(500, `配表 JSON 解析失败 (${rel}): ${e?.message || '非法 JSON'}`);
+    }
+    rawFiles[rel] = parsed;
+
+    if (rel === 'manifest.json') {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new ApiValidationError(500, `根配置文件顶层必须为 JSON 对象 (${rel})`);
+      }
+      manifestData = parsed;
+    } else if (rel === 'expected-attributes.json') {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new ApiValidationError(500, `根配置文件顶层必须为 JSON 对象 (${rel})`);
+      }
+      expectedData = parsed;
+    } else if (rel === 'duel.json') {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new ApiValidationError(500, `根配置文件顶层必须为 JSON 对象 (${rel})`);
+      }
+      duelData = parsed;
+    } else if (rel === 'market.json') {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new ApiValidationError(500, `根配置文件顶层必须为 JSON 对象 (${rel})`);
+      }
+      marketData = parsed;
+    } else {
+      const topFolder = rel.split('/')[0];
+      const catKey = `${topFolder}.json`;
+      if (catKey in categoryMap) {
+        if (!Array.isArray(parsed)) {
+          throw new ApiValidationError(500, `分类子配表顶层必须为 JSON 数组 (${rel})`);
+        }
+        for (let idx = 0; idx < parsed.length; idx++) {
+          const item = parsed[idx];
+          if (!item || typeof item !== 'object' || Array.isArray(item)) {
+            throw new ApiValidationError(500, `分类子配表条目必须为 JSON 对象 (${rel}[${idx}])`);
+          }
+          categoryMap[catKey].push({ ...item, _sourceFile: rel });
+        }
+      }
+    }
+  }
+
+  const aggregated: Record<string, any> = {
+    'manifest.json': manifestData || { schemaVersion: 1, contentVersion: '2026.08.24.1' },
+    'expected-attributes.json': expectedData || {},
+    ...(duelData !== null ? { 'duel.json': duelData } : {}),
+    ...(marketData !== null ? { 'market.json': marketData } : {}),
+    ...categoryMap,
+  };
+
+  return {
+    ok: true,
+    data: aggregated,
+    rawFiles,
+    relativeFileList: relativeFiles,
+    directory: configDir,
+  };
+}
+
+export async function loadSingleConfigFromDir(
+  filename: string,
+  configDir: string = CONFIG_DIR,
+): Promise<{ ok: true; filename: string; data: any }> {
+  if (!filename || filename.includes('/') || filename.includes('\\') || !filename.endsWith('.json')) {
+    throw new ApiValidationError(400, '非法的配置分类文件名');
+  }
+  if (ALLOWED_ROOT_FILES.has(filename)) {
+    const filePath = resolveSafeConfigWritePath(filename, undefined, configDir);
+    const content = await fs.readFile(filePath, 'utf-8');
+    let parsed: any;
+    try {
+      parsed = JSON.parse(content);
+    } catch (e: any) {
+      throw new ApiValidationError(500, `配表 JSON 解析失败 (${filename}): ${e?.message || '非法 JSON'}`);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new ApiValidationError(500, `根配置文件顶层必须为 JSON 对象 (${filename})`);
+    }
+    return { ok: true, filename, data: parsed };
+  }
+  const cat = filename.replace(/\.json$/, '');
+  if (!ALLOWED_CONFIG_SUBDIRS.has(cat)) {
+    throw new ApiValidationError(403, '禁止读取非白名单配置分类: ' + filename);
+  }
+  const catDir = path.join(configDir, cat);
+  let subFiles: string[] = [];
+  try {
+    if ((await fs.stat(catDir)).isDirectory()) {
+      subFiles = await getAllJsonFiles(catDir, configDir);
+    }
+  } catch {}
+  const items: any[] = [];
+  for (const rel of subFiles) {
+    const fullPath = path.join(configDir, rel);
+    const content = await fs.readFile(fullPath, 'utf-8');
+    let parsed: any;
+    try {
+      parsed = JSON.parse(content);
+    } catch (e: any) {
+      throw new ApiValidationError(500, `配表 JSON 解析失败 (${rel}): ${e?.message || '非法 JSON'}`);
+    }
+    if (!Array.isArray(parsed)) {
+      throw new ApiValidationError(500, `分类子配表顶层必须为 JSON 数组 (${rel})`);
+    }
+    for (let idx = 0; idx < parsed.length; idx++) {
+      const item = parsed[idx];
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw new ApiValidationError(500, `分类子配表条目必须为 JSON 对象 (${rel}[${idx}])`);
+      }
+      items.push({ ...item, _sourceFile: rel });
+    }
+  }
+  return { ok: true, filename, data: items };
 }
 
 function configStoragePlugin(): Plugin {
@@ -271,7 +453,7 @@ function configStoragePlugin(): Plugin {
         const sendError = (msg: string, status = 400) => {
           res.statusCode = status;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(JSON.stringify({ error: msg }));
+          res.end(JSON.stringify({ ok: false, error: msg }));
         };
 
         // 严格本机隔离校验：防止局域网暴露或跨站网页通过 localhost CSRF 读写仓库配表
@@ -290,76 +472,13 @@ function configStoragePlugin(): Plugin {
         try {
           // 1. GET /api/config/all - 读取全部配置文件及分类汇总
           if (req.method === 'GET' && url.pathname === '/api/config/all') {
-            const relativeFiles = await getAllJsonFiles(CONFIG_DIR);
-            const rawFiles: Record<string, any> = {};
+            return sendJson(await loadAllConfigsFromDir(CONFIG_DIR));
+          }
 
-            const categoryMap: Record<string, any[]> = {
-              'actions.json': [],
-              'items.json': [],
-              'abilities.json': [],
-              'equipment.json': [],
-              'monsters.json': [],
-              'encounters.json': [],
-              'maps.json': [],
-              'buildings.json': [],
-              'shop.json': [],
-              'dungeons.json': []
-            };
-
-            let manifestData: any = null;
-            let expectedData: any = null;
-            let duelData: any = null;
-            let marketData: any = null;
-
-            for (const rel of relativeFiles) {
-              const fullPath = path.join(CONFIG_DIR, rel);
-              const content = await fs.readFile(fullPath, 'utf-8');
-              try {
-                const parsed = JSON.parse(content);
-                rawFiles[rel] = parsed;
-
-                if (rel === 'manifest.json') {
-                  manifestData = parsed;
-                } else if (rel === 'expected-attributes.json') {
-                  expectedData = parsed;
-                } else if (rel === 'duel.json') {
-                  duelData = parsed;
-                } else if (rel === 'market.json') {
-                  marketData = parsed;
-                } else {
-                  // 子目录分类: actions/, items/, abilities/, equipment/, monsters/, encounters/, maps/
-                  const topFolder = rel.split('/')[0];
-                  const catKey = `${topFolder}.json`;
-                  if (catKey in categoryMap) {
-                    if (Array.isArray(parsed)) {
-                      parsed.forEach(item => {
-                        categoryMap[catKey].push({ ...item, _sourceFile: rel });
-                      });
-                    } else if (typeof parsed === 'object' && parsed !== null) {
-                      categoryMap[catKey].push({ ...parsed, _sourceFile: rel });
-                    }
-                  }
-                }
-              } catch (e: any) {
-                rawFiles[rel] = { __parseError: e.message, raw: content };
-              }
-            }
-
-            const aggregated: Record<string, any> = {
-              'manifest.json': manifestData || { schemaVersion: 1, contentVersion: '2026.08.24.1' },
-              'expected-attributes.json': expectedData || {},
-              ...(duelData !== null ? { 'duel.json': duelData } : {}),
-              ...(marketData !== null ? { 'market.json': marketData } : {}),
-              ...categoryMap
-            };
-
-            return sendJson({
-              ok: true,
-              data: aggregated,
-              rawFiles,
-              relativeFileList: relativeFiles,
-              directory: CONFIG_DIR
-            });
+          // 1b. GET /api/config/file/:filename - 读取单个根配置或分类聚合配置（损坏或非数组严格 fail-closed 500）
+          if (req.method === 'GET' && url.pathname.startsWith('/api/config/file/')) {
+            const filename = decodeURIComponent(url.pathname.replace('/api/config/file/', ''));
+            return sendJson(await loadSingleConfigFromDir(filename, CONFIG_DIR));
           }
 
           // 2. POST /api/config/save-all - 批量写回全量配置文件（保持原目录树结构与文件归属）
@@ -371,9 +490,14 @@ function configStoragePlugin(): Plugin {
             }
 
             const categoryGroups = new Map<string, Record<string, any[]>>();
+            const prevalidatedExisting = new Map<string, string[]>();
             for (const cat of ALLOWED_CONFIG_SUBDIRS) {
               const items = filesMap[cat + '.json'];
-              if (Array.isArray(items)) categoryGroups.set(cat, groupAndValidateCategoryItems(cat, items));
+              if (Array.isArray(items)) {
+                const groups = groupAndValidateCategoryItems(cat, items);
+                prevalidatedExisting.set(cat, await validateOmittedCategorySubfiles(cat, groups));
+                categoryGroups.set(cat, groups);
+              }
             }
             for (const rootFile of ALLOWED_ROOT_FILES) {
               if (filesMap[rootFile] !== undefined) resolveSafeConfigWritePath(rootFile);
@@ -385,7 +509,7 @@ function configStoragePlugin(): Plugin {
               }
             }
             for (const [cat, groups] of categoryGroups.entries()) {
-              await writeCategoryGroups(cat, groups);
+              await writeCategoryGroups(cat, groups, CONFIG_DIR, prevalidatedExisting.get(cat));
             }
             return sendJson({ ok: true, message: '全量配置文件已成功按目录结构写回磁盘并建立快照备份' });
           }
@@ -408,8 +532,9 @@ function configStoragePlugin(): Plugin {
               const cat = filename.replace(/\.json$/, '');
               if (!ALLOWED_CONFIG_SUBDIRS.has(cat)) return sendError('禁止写入非白名单配置分类: ' + filename, 403);
               const groups = groupAndValidateCategoryItems(cat, data);
+              const existingFiles = await validateOmittedCategorySubfiles(cat, groups);
               await createSnapshotBackup();
-              await writeCategoryGroups(cat, groups);
+              await writeCategoryGroups(cat, groups, CONFIG_DIR, existingFiles);
             } else {
               return sendError('保存单类配置时 data 必须为数组', 400);
             }

@@ -100,7 +100,70 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   }, [])
 
   const name = useGameStore(state => state.name)
-  const stats = useGameStore(state => state.stats)
+  const rawRealmLevel = useGameStore(state => state.stats.realmLevel)
+  const rawExperience = useGameStore(state => state.stats.experience)
+  const expToNextLinggen = useGameStore(state => state.stats.expToNextLinggen)
+  const heavenGateEntered = useGameStore(state => state.stats.heavenGateEntered === true)
+  const linggenMultiplier = useGameStore(state => state.stats.linggenMultiplier)
+  const rawGenjiPoints = useGameStore(state => state.stats.genjiPoints)
+  const rawGenjiCap = useGameStore(state => state.stats.genjiCap)
+  const rawGenjiUnlocked = useGameStore(state => state.stats.genjiUnlocked)
+  const rawGenjiNextCost = useGameStore(state => state.stats.genjiNextCost)
+  const needHeavenGateFields = isHeavenGateModalOpen || (activeTab === 'roots' && rootsSubTab === 'linggen')
+  const heavenGateRolled = useGameStore(state => isHeavenGateModalOpen ? state.stats.heavenGateRolled : undefined)
+  const heavenGateConfirmed = useGameStore(state => needHeavenGateFields ? state.stats.heavenGateConfirmed : undefined)
+  const heavenGateRerollCount = useGameStore(state => needHeavenGateFields ? (state.stats.heavenGateRerollCount ?? 0) : 0)
+  const foundation = useGameStore(state =>
+    (activeTab === 'foundation' || isHeavenGateModalOpen) ? state.stats.foundation : undefined,
+  )
+  const combatExperience = useGameStore(state => activeTab === 'foundation' ? state.stats.combatExperience : undefined)
+  const bioCombatEnemiesDefeated = useGameStore(state =>
+    activeTab === 'biography' && state.stats.combatEnemiesDefeated !== undefined
+      ? Math.floor(state.stats.combatEnemiesDefeated)
+      : undefined,
+  )
+  const bioDuelWins = useGameStore(state =>
+    activeTab === 'biography' && state.stats.duelWins !== undefined
+      ? Math.floor(state.stats.duelWins)
+      : undefined,
+  )
+  const bioCombatLosses = useGameStore(state =>
+    activeTab === 'biography' && state.stats.combatLosses !== undefined
+      ? Math.floor(state.stats.combatLosses)
+      : undefined,
+  )
+  const bioCultivationSeconds = useGameStore(state =>
+    activeTab === 'biography' && state.stats.cultivationSeconds !== undefined
+      ? Math.floor(state.stats.cultivationSeconds)
+      : undefined,
+  )
+  const bioNormalKills = useGameStore(state =>
+    activeTab === 'biography' && state.stats.normalKills !== undefined
+      ? Math.floor(state.stats.normalKills)
+      : undefined,
+  )
+  const bioEliteKills = useGameStore(state =>
+    activeTab === 'biography' && state.stats.eliteKills !== undefined
+      ? Math.floor(state.stats.eliteKills)
+      : undefined,
+  )
+  const bioBossKills = useGameStore(state =>
+    activeTab === 'biography' && state.stats.bossKills !== undefined
+      ? Math.floor(state.stats.bossKills)
+      : undefined,
+  )
+  const bioAgeYears = useGameStore(state =>
+    activeTab === 'biography' && state.stats.ageSeconds !== undefined
+      ? Math.floor(state.stats.ageSeconds / 31536000)
+      : undefined,
+  )
+  const bioLifespanYears = useGameStore(state =>
+    activeTab === 'biography' && state.stats.lifespanYears !== undefined
+      ? Math.floor(state.stats.lifespanYears)
+      : undefined,
+  )
+  const traitIds = useGameStore(state => activeTab === 'traits' ? state.stats.traitIds : undefined)
+  const unlockedTraitsRaw = useGameStore(state => activeTab === 'traits' ? state.stats.unlockedTraits : undefined)
   const isPendingBreakthrough = useGameStore(state => state.isPendingBreakthrough)
   const staminaRawLevel = useGameStore(state => state.combat?.staminaLevel)
   const meridiansRawLevel = useGameStore(state => state.combat?.meridiansLevel)
@@ -108,12 +171,13 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const attackRawLevel = useGameStore(state => state.combat?.attackLevel)
   const consciousnessRawLevel = useGameStore(state => state.combat?.consciousnessLevel)
   const agilityRawLevel = useGameStore(state => state.combat?.agilityLevel)
-  const staminaRawExp = useGameStore(state => state.combat?.staminaExp)
-  const meridiansRawExp = useGameStore(state => state.combat?.meridiansExp)
-  const boneRawExp = useGameStore(state => state.combat?.boneExp)
-  const attackRawExp = useGameStore(state => state.combat?.attackExp)
-  const consciousnessRawExp = useGameStore(state => state.combat?.consciousnessExp)
-  const agilityRawExp = useGameStore(state => state.combat?.agilityExp)
+  const needSixDimExp = activeTab === 'roots' && rootsSubTab === 'sixDimensions'
+  const staminaRawExp = useGameStore(state => needSixDimExp ? (state.combat?.staminaExp ?? 0) : 0)
+  const meridiansRawExp = useGameStore(state => needSixDimExp ? (state.combat?.meridiansExp ?? 0) : 0)
+  const boneRawExp = useGameStore(state => needSixDimExp ? (state.combat?.boneExp ?? 0) : 0)
+  const attackRawExp = useGameStore(state => needSixDimExp ? (state.combat?.attackExp ?? 0) : 0)
+  const consciousnessRawExp = useGameStore(state => needSixDimExp ? (state.combat?.consciousnessExp ?? 0) : 0)
+  const agilityRawExp = useGameStore(state => needSixDimExp ? (state.combat?.agilityExp ?? 0) : 0)
   const techniqueExperiences = useGameStore(state => activeTab === 'technique' ? state.combat?.techniqueExperiences : undefined)
   const combatAbilitySlots = useGameStore(state => activeTab === 'combat' ? state.combat?.abilitySlots : undefined)
   const combatEquipment = useGameStore(state => activeTab === 'combat' ? state.combat?.equipment : undefined)
@@ -140,57 +204,57 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
 
   // 服用碎灵丹退回未入天门时，自动将根基子页签从「灵根」切回「六维」，防止停留在无入口孤儿子视图。
   useEffect(() => {
-    if (stats.heavenGateEntered !== true && rootsSubTab === 'linggen') {
+    if (!heavenGateEntered && rootsSubTab === 'linggen') {
       setRootsSubTab('sixDimensions')
     }
-  }, [stats.heavenGateEntered, rootsSubTab])
+  }, [heavenGateEntered, rootsSubTab])
 
   // 境界计算体系 (大境界 · 境界阶段 · 小境界)
   // 入天门后瓶颈 = 配表值 × 灵根乘区（总纲 §7.7.5.1），必须用服务端权威 expToNextLinggen；
   // 未入天门时乘区恒 1，服务端值与本地静态曲线一致，可安全回退。
-  const expToNextCap = serverExpToNextCap(stats.expToNextLinggen, stats.realmLevel)
+  const expToNextCap = serverExpToNextCap(expToNextLinggen, rawRealmLevel)
   const realmProgress = useMemo(
-    () => calculateRealmProgress(stats.experience ?? 0, stats.realmLevel, expToNextCap),
-    [stats.realmLevel, stats.experience, expToNextCap],
+    () => calculateRealmProgress(rawExperience ?? 0, rawRealmLevel, expToNextCap),
+    [rawRealmLevel, rawExperience, expToNextCap],
   )
   const authoritativeExpToNext = realmProgress.expToNext ?? 0
   // 叩天门满修但尚未入天门：突破按钮语义改为「开天门」，且服务端会阻断直接突破。
-  const realmLevel = stats.realmLevel ?? 1
+  const realmLevel = rawRealmLevel ?? 1
   // 内测内容闸门：半步金丹（Lv.42）起金丹篇章未就绪，突破按钮置灰并提示，服务端同口径拦截。
   const breakthroughCapped = realmLevel >= HALF_STEP_JINDAN_REALM_LEVEL
   const expFull = isPendingBreakthrough || realmProgress.progressPercentage >= 99.99
-  const showOpenGateBtn = shouldShowOpenHeavenGate(realmLevel, stats.heavenGateEntered === true, expFull)
+  const showOpenGateBtn = shouldShowOpenHeavenGate(realmLevel, heavenGateEntered, expFull)
   const realmInfo = useMemo(
-    () => calculateRealmInfo(stats.experience ?? 0, stats.realmLevel, expToNextCap),
-    [stats.realmLevel, stats.experience, expToNextCap, t],
+    () => calculateRealmInfo(rawExperience ?? 0, rawRealmLevel, expToNextCap),
+    [rawRealmLevel, rawExperience, expToNextCap, t],
   )
 
   // 筑基期根基常驻养成状态（Lv.30 半步筑基满修为开启，Lv.31+ 天然常驻）
-  const genjiPoints = Math.max(0, Math.trunc(stats.genjiPoints ?? 0))
+  const genjiPoints = Math.max(0, Math.trunc(rawGenjiPoints ?? 0))
   const genjiCap = useMemo(
-    () => (stats.genjiCap && stats.genjiCap > 0 ? stats.genjiCap : calculateGenjiCap(realmLevel)),
-    [stats.genjiCap, realmLevel],
+    () => (rawGenjiCap && rawGenjiCap > 0 ? rawGenjiCap : calculateGenjiCap(realmLevel)),
+    [rawGenjiCap, realmLevel],
   )
   // 对齐 GenjiRules.ResolveEffectiveExpCap：Lv.127 飞升满级无下一重修为表项，回退取 Lv.126 瓶颈 × 灵根乘区
   const genjiEffectiveExpCap = useMemo(() => {
     if (authoritativeExpToNext > 0) return authoritativeExpToNext
     if (realmLevel >= MAX_REALM_LEVEL) {
       const prevCap = REALM_LEVEL_UPGRADE_EXP_TO_NEXT[MAX_REALM_LEVEL - 2] ?? 0
-      const linggenMult = typeof stats.linggenMultiplier === 'number' && Number.isFinite(stats.linggenMultiplier) && stats.linggenMultiplier > 0
-        ? stats.linggenMultiplier
+      const linggenMult = typeof linggenMultiplier === 'number' && Number.isFinite(linggenMultiplier) && linggenMultiplier > 0
+        ? linggenMultiplier
         : 1
       return prevCap * linggenMult
     }
     return 0
-  }, [authoritativeExpToNext, realmLevel, stats.linggenMultiplier])
-  const currentExp = stats.experience ?? 0
+  }, [authoritativeExpToNext, realmLevel, linggenMultiplier])
+  const currentExp = rawExperience ?? 0
   const genjiExpReached = isPendingBreakthrough || (genjiEffectiveExpCap > 0 && currentExp + 1e-9 >= genjiEffectiveExpCap)
-  const genjiUnlocked = isGenjiUnlocked(realmLevel, stats.genjiUnlocked, genjiPoints, genjiExpReached)
+  const genjiUnlocked = isGenjiUnlocked(realmLevel, rawGenjiUnlocked, genjiPoints, genjiExpReached)
   const genjiBaseCost = useMemo(() => {
     if (genjiPoints >= genjiCap) return 0
-    if (stats.genjiNextCost && stats.genjiNextCost > 0) return stats.genjiNextCost
+    if (rawGenjiNextCost && rawGenjiNextCost > 0) return rawGenjiNextCost
     return resolveGenjiCondenseCost(genjiEffectiveExpCap, genjiPoints, genjiCap)
-  }, [stats.genjiNextCost, genjiEffectiveExpCap, genjiPoints, genjiCap])
+  }, [rawGenjiNextCost, genjiEffectiveExpCap, genjiPoints, genjiCap])
   const genjiPillActive = useZhujiPill && hasZhujiPill
   const genjiNextCost = useMemo(() => {
     if (!genjiPillActive) return genjiBaseCost
@@ -224,7 +288,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     const effStrength = strengthLevel + strengthBonus
     const effConsciousness = consciousnessLevel + consciousnessBonus
     const effAgility = agilityLevel + agilityBonus
-    const hpRegenLadder = hitpointRegenLadderMultiplier(stats.realmLevel ?? 1)
+    const hpRegenLadder = hitpointRegenLadderMultiplier(realmLevel)
 
     // 格式化经验进度：升级所需经验 = 下一级累计经验 - 当前级累计经验；
     // 当前经验 = loadout 下发的真实六维经验 - 当前级累计经验（缺省按 0 处理）。
@@ -333,7 +397,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     agilityRawExp,
     consciousnessRawExp,
     genjiPoints,
-    stats.realmLevel,
+    realmLevel,
   ])
 
   const maxEffectiveRootLevel = useMemo(
@@ -362,10 +426,10 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   }
 
   // 特质容量与当前装配特质列表
-  const traitCapacity = useMemo(() => calculateTraitCapacity(stats.realmLevel ?? 1), [stats.realmLevel])
+  const traitCapacity = useMemo(() => calculateTraitCapacity(realmLevel), [realmLevel])
   const equippedTraits = useMemo(() => {
-    const ids = stats.traitIds ?? []
-    const progressMap = new Map((stats.unlockedTraits ?? []).map(t => [t.id, t]))
+    const ids = traitIds ?? []
+    const progressMap = new Map((unlockedTraitsRaw ?? []).map(t => [t.id, t]))
     return ids
       .map(id => {
         const def = displayTraitDefinition(traitCatalog, id)
@@ -375,14 +439,14 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         return def ? { id, def, level, exp } : null
       })
       .filter((t): t is { id: string; def: TraitMeta; level: number; exp: number } => t !== null)
-  }, [stats.traitIds, stats.unlockedTraits, traitCatalog])
+  }, [traitIds, unlockedTraitsRaw, traitCatalog])
 
   const equippedTraitCost = useMemo(() => {
     return equippedTraits.reduce((sum, item) => sum + item.def.cost, 0)
   }, [equippedTraits])
 
   const unlockedTraits = useMemo(() => {
-    const list = stats.unlockedTraits ?? []
+    const list = unlockedTraitsRaw ?? []
     return [...list]
       .map(item => {
         const def = displayTraitDefinition(traitCatalog, item.id)
@@ -394,7 +458,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
         if (b.level !== a.level) return b.level - a.level
         return a.id.localeCompare(b.id)
       })
-  }, [stats.unlockedTraits, traitCatalog])
+  }, [unlockedTraitsRaw, traitCatalog])
 
   const { mainTag: effectiveTraitMainTag, secondaryTag: effectiveTraitSecondaryTag } = useMemo(
     () => normalizeTraitTagFilter(traitCatalog, traitMainTagFilter, traitSecondaryTagFilter),
@@ -407,10 +471,10 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     return unlockedTraits.filter(item => matchesTraitTags(item.def, effectiveTraitMainTag, effectiveTraitSecondaryTag))
   }, [unlockedTraits, isTraitTagFilterActive, effectiveTraitMainTag, effectiveTraitSecondaryTag])
 
-  const equippedTraitIdSet = useMemo(() => new Set(stats.traitIds ?? []), [stats.traitIds])
+  const equippedTraitIdSet = useMemo(() => new Set(traitIds ?? []), [traitIds])
 
   const handleToggleTrait = (id: string, cost: number) => {
-    const currentIds = stats.traitIds ?? []
+    const currentIds = useGameStore.getState().stats.traitIds ?? []
     if (currentIds.includes(id)) {
       const nextIds = currentIds.filter(item => item !== id)
       gameClient.sendCommand('trait.set', { traitIds: nextIds })
@@ -473,7 +537,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   }, [techniqueExperiences, t])
 
   // 0. 当前境界基础属性底座 (Base Flat · 乘区一，对齐服务端按整数境界等级取锚点，不做层内修为插值)
-  const basePool = useMemo(() => calculateBaseAttributes(0, stats.realmLevel), [stats.realmLevel])
+  const basePool = useMemo(() => calculateBaseAttributes(0, rawRealmLevel), [rawRealmLevel])
 
   // 斗法战斗属性：直接渲染服务端权威终值 (combat.attributes)，与战场单位详情弹窗共用同一面板
 
@@ -484,11 +548,11 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       : null,
   )
   const biographyData = useMemo(() => {
-    const totalMonsters: number = Math.floor(stats.combatEnemiesDefeated ?? 0.0)
+    const totalMonsters: number = bioCombatEnemiesDefeated ?? 0
     const playersDefeated: number =
-      stats.duelWins !== undefined ? Math.floor(stats.duelWins) : (duelPlayersDefeated ?? 0)
-    const totalDefeats: number = Math.floor(stats.combatLosses ?? 0.0)
-    const cultivationSeconds: number = Math.floor(stats.cultivationSeconds ?? 0.0)
+      bioDuelWins !== undefined ? bioDuelWins : (duelPlayersDefeated ?? 0)
+    const totalDefeats: number = bioCombatLosses ?? 0
+    const cultivationSeconds: number = bioCultivationSeconds ?? 0
     const cultivationHours: number = Math.floor(cultivationSeconds / 3600.0)
 
     return {
@@ -499,10 +563,10 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       cultivationHours,
     }
   }, [
-    stats.combatEnemiesDefeated,
-    stats.duelWins,
-    stats.combatLosses,
-    stats.cultivationSeconds,
+    bioCombatEnemiesDefeated,
+    bioDuelWins,
+    bioCombatLosses,
+    bioCultivationSeconds,
     duelPlayersDefeated,
   ])
 
@@ -534,7 +598,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                 title={
                   <div className="unit-number-tooltip-inline">
                     <span className="unit-number-tooltip-label">{t('insight.totalSpirit')}</span>
-                    <strong className="unit-number-tooltip-split">{formatChineseSplitNumber(Math.floor(stats.lifetimeExperience ?? 0))}</strong>
+                    <TotalSpiritTooltipValue />
                   </div>
                 }
               >
@@ -570,7 +634,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                   </button>
                 </FloatingTooltip>
               )}
-              {!showOpenGateBtn && !showCondenseGenjiBtn && (isPendingBreakthrough || (realmInfo.layerProgress >= 99.99 && (stats.experience ?? 0) > 0)) && (
+              {!showOpenGateBtn && !showCondenseGenjiBtn && (isPendingBreakthrough || (realmInfo.layerProgress >= 99.99 && currentExp > 0)) && (
                 <FloatingTooltip
                   placement="top"
                   title={breakthroughCapped ? t('insight.breakthroughCappedTooltip') : undefined}
@@ -678,7 +742,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
               >
                 {t('insight.subTab.base')}
               </button>
-              {stats.heavenGateEntered === true && (
+              {heavenGateEntered && (
                 <button
                   aria-selected={rootsSubTab === 'linggen'}
                   className={`insight-sub-tab-btn ${rootsSubTab === 'linggen' ? 'active' : ''}`}
@@ -817,7 +881,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                       tone={dim.tone}
                       progress={dim.progress}
                       tooltip={t(`insight.root.${dim.id}.desc`, {
-                        hpRegenFlat: Number((0.5 * hitpointRegenLadderMultiplier(stats.realmLevel ?? 1)).toFixed(1)),
+                        hpRegenFlat: Number((0.5 * hitpointRegenLadderMultiplier(realmLevel)).toFixed(1)),
                       })}
                       tooltipTone={dim.tone === 'purple' ? 'purple' : dim.tone === 'qi' ? 'qi' : dim.tone === 'jade' ? 'jade' : 'gold'}
                     />
@@ -834,11 +898,11 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                   </div>
                 ))}
               </div>
-            ) : rootsSubTab === 'linggen' && stats.heavenGateEntered === true ? (
+            ) : rootsSubTab === 'linggen' && heavenGateEntered ? (
               <div className="insight-linggen-layout">
                 <div className="insight-roots-list">
                   {LINGGEN_ELEMENT_KEYS.map(key => {
-                    const points = stats.heavenGateConfirmed?.[key] ?? 0
+                    const points = heavenGateConfirmed?.[key] ?? 0
                     const derived = getLinggenDerivedBonuses(key, points)
                     return (
                       <div className="insight-root-row" key={key}>
@@ -872,7 +936,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                 </div>
                 <div className="insight-linggen-actions">
                   <span className="insight-linggen-meta">
-                    {t('insight.heavenGate.rerollCount', { count: stats.heavenGateRerollCount ?? 0 })}
+                    {t('insight.heavenGate.rerollCount', { count: heavenGateRerollCount })}
                   </span>
                   <button
                     className="insight-breakthrough-btn"
@@ -1009,7 +1073,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                 <PillStatLabel
                   icon={<StatGlyph glyph="foundation" />}
                   label={t('insight.foundation.reserve')}
-                  value={stats.foundation === undefined ? t('common.emptyData') : Math.floor(stats.foundation)}
+                  value={foundation === undefined ? t('common.emptyData') : Math.floor(foundation)}
                   tone="gold"
                   tooltip={t('insight.foundation.reserveTooltip')}
                   tooltipTone="gold"
@@ -1020,7 +1084,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                 <PillStatLabel
                   icon={<StatGlyph glyph="combat-exp" />}
                   label={t('insight.foundation.combatExp')}
-                  value={stats.combatExperience === undefined ? t('common.emptyData') : Math.floor(stats.combatExperience)}
+                  value={combatExperience === undefined ? t('common.emptyData') : Math.floor(combatExperience)}
                   tone="qi"
                   tooltip={t('insight.foundation.combatExpTooltip')}
                   tooltipTone="qi"
@@ -1106,10 +1170,10 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
             <div className="insight-pill-group">
               <h4 className="insight-pill-group-title">{t('insight.bio.groupAdventure')}</h4>
               <div className="insight-pill-group-items">
-                <PillStatLabel icon={<StatGlyph glyph="bio-monsters" />} label={t('insight.bio.totalMonsters')} value={stats.combatEnemiesDefeated === undefined ? t('common.emptyData') : biographyData.totalMonsters} tone="crimson" tooltip={t('insight.bio.totalMonstersTooltip')} />
-                <PillStatLabel icon={<StatGlyph glyph="bio-normal" />} label={t('insight.bio.normalKills')} value={stats.normalKills === undefined ? t('common.emptyData') : Math.floor(stats.normalKills)} tone="bronze" tooltip={t('insight.bio.normalKillsTooltip')} />
-                <PillStatLabel icon={<StatGlyph glyph="bio-elite" />} label={t('insight.bio.eliteKills')} value={stats.eliteKills === undefined ? t('common.emptyData') : Math.floor(stats.eliteKills)} tone="gold" tooltip={t('insight.bio.eliteKillsTooltip')} />
-                <PillStatLabel icon={<StatGlyph glyph="bio-boss" />} label={t('insight.bio.bossKills')} value={stats.bossKills === undefined ? t('common.emptyData') : Math.floor(stats.bossKills)} tone="crimson" tooltip={t('insight.bio.bossKillsTooltip')} />
+                <PillStatLabel icon={<StatGlyph glyph="bio-monsters" />} label={t('insight.bio.totalMonsters')} value={bioCombatEnemiesDefeated === undefined ? t('common.emptyData') : biographyData.totalMonsters} tone="crimson" tooltip={t('insight.bio.totalMonstersTooltip')} />
+                <PillStatLabel icon={<StatGlyph glyph="bio-normal" />} label={t('insight.bio.normalKills')} value={bioNormalKills === undefined ? t('common.emptyData') : bioNormalKills} tone="bronze" tooltip={t('insight.bio.normalKillsTooltip')} />
+                <PillStatLabel icon={<StatGlyph glyph="bio-elite" />} label={t('insight.bio.eliteKills')} value={bioEliteKills === undefined ? t('common.emptyData') : bioEliteKills} tone="gold" tooltip={t('insight.bio.eliteKillsTooltip')} />
+                <PillStatLabel icon={<StatGlyph glyph="bio-boss" />} label={t('insight.bio.bossKills')} value={bioBossKills === undefined ? t('common.emptyData') : bioBossKills} tone="crimson" tooltip={t('insight.bio.bossKillsTooltip')} />
               </div>
             </div>
 
@@ -1117,15 +1181,15 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
               <h4 className="insight-pill-group-title">{t('insight.bio.groupRivalry')}</h4>
               <div className="insight-pill-group-items">
                 <PillStatLabel icon={<StatGlyph glyph="bio-pvp-win" />} label={t('insight.bio.playersDefeated')} value={duelPlayersDefeated === null ? t('common.emptyData') : biographyData.playersDefeated} tone="emerald" tooltip={t('insight.bio.playersDefeatedTooltip')} />
-                <PillStatLabel icon={<StatGlyph glyph="bio-pvp-loss" />} label={t('insight.bio.totalDefeats')} value={stats.combatLosses === undefined ? t('common.emptyData') : biographyData.totalDefeats} tone="crimson" tooltip={t('insight.bio.totalDefeatsTooltip')} />
+                <PillStatLabel icon={<StatGlyph glyph="bio-pvp-loss" />} label={t('insight.bio.totalDefeats')} value={bioCombatLosses === undefined ? t('common.emptyData') : biographyData.totalDefeats} tone="crimson" tooltip={t('insight.bio.totalDefeatsTooltip')} />
               </div>
             </div>
 
             <div className="insight-pill-group">
               <h4 className="insight-pill-group-title">{t('insight.bio.groupCultivation')}</h4>
               <div className="insight-pill-group-items">
-                <PillStatLabel icon={<StatGlyph glyph="bio-cultivation" />} label={t('insight.bio.cultivation')} value={stats.cultivationSeconds === undefined ? t('common.emptyData') : t('insight.bio.cultivationValue', { hours: formatNumber(biographyData.cultivationHours) })} tone="gold" />
-                <PillStatLabel icon={<StatGlyph glyph="bio-lifespan" />} label={t('insight.bio.lifespan')} value={stats.ageSeconds === undefined || stats.lifespanYears === undefined ? t('common.emptyData') : t('insight.bio.lifespanValue', { age: formatNumber(Math.floor(stats.ageSeconds / 31536000)), lifespan: formatNumber(Math.floor(stats.lifespanYears)) })} tone="emerald" tooltip={t('insight.bio.lifespanTooltip')} />
+                <PillStatLabel icon={<StatGlyph glyph="bio-cultivation" />} label={t('insight.bio.cultivation')} value={bioCultivationSeconds === undefined ? t('common.emptyData') : t('insight.bio.cultivationValue', { hours: formatNumber(biographyData.cultivationHours) })} tone="gold" />
+                <PillStatLabel icon={<StatGlyph glyph="bio-lifespan" />} label={t('insight.bio.lifespan')} value={bioAgeYears === undefined || bioLifespanYears === undefined ? t('common.emptyData') : t('insight.bio.lifespanValue', { age: formatNumber(bioAgeYears), lifespan: formatNumber(bioLifespanYears) })} tone="emerald" tooltip={t('insight.bio.lifespanTooltip')} />
               </div>
             </div>
           </div>
@@ -1249,7 +1313,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                 <div className="insight-traits-bar-list">
                   {filteredUnlockedTraits.map(item => {
                     const isEquipped = equippedTraitIdSet.has(item.id)
-                    const conflictId = !isEquipped ? findMutuallyExclusiveTrait(stats.traitIds ?? [], item.id) : null
+                    const conflictId = !isEquipped ? findMutuallyExclusiveTrait(traitIds ?? [], item.id) : null
                     const canEquip = isEquipped || (conflictId === null && equippedTraitCost + item.def.cost <= traitCapacity)
                     return (
                       <TraitBarItem
@@ -1275,11 +1339,11 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       {/* 开天门阵盘：叩天门满修后由此取得五行灵根，入天门后方可继续突破 */}
       <HeavenGateModal
         open={isHeavenGateModalOpen}
-        rolled={stats.heavenGateRolled}
-        confirmed={stats.heavenGateConfirmed}
-        entered={stats.heavenGateEntered === true}
-        rerollCount={stats.heavenGateRerollCount ?? 0}
-        foundation={stats.foundation ?? 0}
+        rolled={heavenGateRolled}
+        confirmed={heavenGateConfirmed}
+        entered={heavenGateEntered}
+        rerollCount={heavenGateRerollCount}
+        foundation={foundation ?? 0}
         expToNext={authoritativeExpToNext}
         rerollCostPlain={Math.max(1, Math.round(authoritativeExpToNext * 0.25))}
         rerollCostPill={Math.max(1, Math.round(authoritativeExpToNext * 0.05))}
@@ -1325,7 +1389,7 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       {/* 破境突破二次确认弹窗：确认后才发送突破命令，发送即关闭（突破后预览已失效） */}
       <BreakthroughConfirmModal
         open={isBreakthroughModalOpen && !breakthroughCapped}
-        currentRealmLevel={stats.realmLevel}
+        currentRealmLevel={rawRealmLevel}
         onConfirm={() => {
           gameClient.sendCommand('progression.breakthrough', {})
           setIsBreakthroughModalOpen(false)
@@ -1334,4 +1398,9 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       />
     </section>
   )
+})
+
+const TotalSpiritTooltipValue = memo(function TotalSpiritTooltipValue(): React.JSX.Element {
+  const totalSpirit = useGameStore(state => Math.floor(state.stats.lifetimeExperience ?? 0))
+  return <strong className="unit-number-tooltip-split">{formatChineseSplitNumber(totalSpirit)}</strong>
 })
