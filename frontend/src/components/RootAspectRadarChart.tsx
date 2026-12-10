@@ -21,7 +21,8 @@ interface AspectConfig {
 const CX = 115
 const CY = 84
 const BASE_R = 30 // 100% 经验基准环半径
-const MAX_R = 54  // 极化上限环半径 (400%)
+const MAX_R = 54  // 外环上限半径（默认对应 400%，有维度超 400% 时自适应匹配最高维）
+const DEFAULT_CEILING_PCT = 400
 
 // 六维顺序：顶部体魄，顺时针经脉、力道、根骨、身法、神识
 const ANGLES = [-90, -30, 30, 90, 150, 210].map((deg) => (deg * Math.PI) / 180)
@@ -36,12 +37,13 @@ const ASPECTS: readonly AspectConfig[] = [
   { key: 'consciousness', angle: ANGLES[5], lx: 56, ly: 48, anchor: 'end' },
 ]
 
-/** 根据百分比计算顶点半径（0%~100% 对应 4~30px，100%~400% 对应 30~54px） */
-function getRadius(pct: number): number {
+/** 根据百分比与外环上限计算顶点半径（0%~100% 对应 4~30px，100%~ceilingPct 对应 30~54px） */
+function getRadius(pct: number, ceilingPct: number): number {
   if (pct <= 0) return 4
-  if (pct <= 100) return (pct / 100) * BASE_R
-  const overflow = Math.min(pct, 400) - 100
-  return BASE_R + (overflow / 300) * (MAX_R - BASE_R)
+  if (pct <= 100) return Math.max(4, (pct / 100) * BASE_R)
+  const effectiveCeiling = Math.max(DEFAULT_CEILING_PCT, ceilingPct)
+  const overflow = Math.min(pct, effectiveCeiling) - 100
+  return BASE_R + (overflow / (effectiveCeiling - 100)) * (MAX_R - BASE_R)
 }
 
 function polygonPoints(radiusMap: (idx: number) => number): string {
@@ -74,13 +76,18 @@ export const RootAspectRadarChart = memo(function RootAspectRadarChart({
   const filterId = useId()
   const t = useT()
 
-  const eff = Math.max(0, efficiency)
+  const eff = Number.isFinite(efficiency) ? Math.max(0, efficiency) : 1.0
+  const rawPcts = ASPECTS.map((aspect) => {
+    const rawMult = multipliers?.[aspect.key] ?? 1.0
+    const baseMult = Number.isFinite(rawMult) ? Math.max(0, rawMult) : 1.0
+    return baseMult * eff * 100
+  })
+  const ceilingPct = Math.max(DEFAULT_CEILING_PCT, ...rawPcts)
 
   // 计算六维顶点百分比与半径
-  const stats = ASPECTS.map((aspect) => {
-    const baseMult = multipliers?.[aspect.key] ?? 1.0
-    const pct = baseMult * eff * 100
-    const r = getRadius(pct)
+  const stats = ASPECTS.map((aspect, idx) => {
+    const pct = rawPcts[idx]
+    const r = getRadius(pct, ceilingPct)
     const vx = CX + r * Math.cos(aspect.angle)
     const vy = CY + r * Math.sin(aspect.angle)
 
@@ -133,7 +140,7 @@ export const RootAspectRadarChart = memo(function RootAspectRadarChart({
           </filter>
         </defs>
 
-        {/* 背景蛛网层：50% 环、100% 基准环、400% 上限环 */}
+        {/* 背景蛛网层：50% 环、100% 基准环、自适应外环（默认 400%，超限时匹配最高维） */}
         <polygon
           points={HALF_HEX_POINTS}
           style={{ fill: 'none', stroke: 'var(--radar-web-inner)' }}
