@@ -10,6 +10,7 @@
 | 编号 | 帖子 ID (`postId`) | 反馈时间 (UTC+8) | 发帖玩家 | 标题摘要 | 争议点 / 设定歧义 | 建议选项 | 裁定批注 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `FB-PEND-002` | `d59416f0-29ba-4658-9eaa-07ed28252acb` | `2026-12-10 01:31:43` | 紫府剑仙31 (`eb4773ce-3fe4-4fb7-9239-bef2b88d0fdf`, Lv.21) | 字体太小看不清 | 玩家仅反馈「字体太小看不清」，未指明终端设备或具体界面；现行前端按 `8px~14px` 紧凑高密度字号标准设计且「设置 → 显示」无字号/界面缩放档位，直接改全局字号或新增缩放设置涉及排版密度与坐标换算取舍 | 方案 A：在「设置 → 显示」新增多档字号/界面缩放（`标准 / 大字 / 特大`，裁定采用 `--text-*` Token 阶梯覆写并收拢硬编码小字，或根节点 `zoom` 等比缩放）；方案 B：无开关直接上调全局低阶字号地板（消灭 `8px~9px`、优化小字回退字体栈）；方案 C：维持现行紧凑字号规范或先在帖内追问具体设备与页面 | `[待裁定]` |
+| `FB-PEND-004` | `ced25d1b-3526-46b9-843a-792981de816e` | `2026-12-10 21:21:13` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.18) | 关于建筑升级的优化 | 玩家作为单人宗门门主将驻地 4 座生产建筑升至 15~17 级需中断挂机往返驻地跑图十余趟、逐级点升级并投料，诉求设立「堆料池」一次预缴超量材料自动连升；涉及离线连续升级成长节奏、`game.node_buildings` Schema/惰性多级递推改造、不可退还超量材料风险，以及「多级堆料池」与「宗门面板远程管理驻地建筑」的路线取舍 | 方案 A：新增建筑「堆料池 / 指定多级目标等级预缴连升」（扩展 `game.node_buildings` 与多级循环惰性完工推算）；方案 B（轻量解痛点）：保持单级双进度与表结构不变，开放「同道 → 宗门 → 建筑」页签远程查看本宗驻地全部建筑并远程发起首建/升级/投料（免跑图打断挂机）；方案 C：A+B 组合落地，或维持现行亲身赴驻地单级营造设定 | `[待裁定]` |
 
 ## 已自动采纳并落地记录（`auto_adopted`）
 
@@ -80,6 +81,26 @@
   - **方案 B（服务端 `PlayerSettings` 分段持久化记忆字典以支持多端同步）**：在 `PlayerSettings` 新增 `LastLoadoutPresetByScope` 字典并随行动入队或设置命令更新，PC 与手机/APK 跨设备共享记忆，但需按 `AGENTS.md` §3 推进 `PostgresSchema.Version`（`v86 -> v87`）、`SectionCodec.CurrentSchemaVersion`（`v60 -> v61`）并编写 `migrations/` 增量脚本。
   - **方案 C（维持总纲 §2.4.5 默认「不使用」或仅保留常驻页会话内选择）**：严格维持打开弹窗默认「不使用」以防误覆盖玩家临时手改的身上装配，或仅在 `EnhancementPage` / `SecretArtOperations` 同页连续提交多件装备时不调 `loadout.reset()`。
 - **裁定批注**：`auto_adopted`（按用户授权转为自动采纳，按方案 A 完成按角色与细粒度技艺/玩法类别的本地配装记忆）
+
+### `[FB-PEND-004]` 关于建筑升级的优化
+
+- **帖子信息**：`postId = ced25d1b-3526-46b9-843a-792981de816e` · 板块：`bug`（游戏内显示名「反馈」，当前 `status = open`）· 作者：`孙悟色`（`player_id = f1ed6711-3697-47d8-a710-9550397b441c`，境界 Lv.18，宗门「东大」`[唐]` 宗主，`zongmen_id = 9e57c929-1832-20ec-e740-ea7a34387ac9`，锚点 `node.cloud-peak` 青云山巅，当前宗门人数 `1`）· 发布时间：`2026-12-10 21:21:13 UTC+8`（`2026-12-10T13:21:13.370054+00:00`）
+- **玩家反馈原文**：
+  - 标题：`关于建筑升级的优化`
+  - 正文：`建筑每升一级，都要提交一次材料，然后等升级完成，再去升级，累死了，我作为一个宗门门主，光升级建筑要来回跑无数次，能不能设置一个堆料池？一次提交超量的材料，建筑升完一级就自动升下一级，直到堆料池里的材料不够升下一级？`
+- **线上存档与代码取证**：
+  - **正式服玩家存档与宗门驻地现场**：
+    1. 核查 `social.zongmen`、`social.zongmen_members` 与 `game.node_buildings` 可见，该玩家为单人宗门「东大」门主（驻地 `node.zongmen.9e57c929183220ece740ea7a34387ac9` 锚定于 `node.cloud-peak` 青云山巅）。就在发帖前 5~6 分钟（`2026-12-10 13:15:26Z ~ 13:16:07Z`，北京时间 `21:15:26 ~ 21:16:07`），玩家专程跑入宗门驻地依次为 4 座生产建筑手动发起新一轮单级升级并投满本级材料：`building.alchemy-hearth`（丹房 `Lv.15 → 16`，投 `item.dark-iron: 31, item.peach-wood: 20`）、`building.gathering-tent`（灵材坊 `Lv.16 → 17`，投 `item.beast-hide: 22, item.peach-wood: 45`）、`building.mining-workshop`（采石坊 `Lv.15 → 16`，投 `item.dark-iron: 41, item.beast-bone: 20`）、`building.meditation-circle`（蒲团 `Lv.16 → 17`，投 `item.morning-dew: 22, item.ningxue-grass: 34`），另有一座 `building.zongmen-dadian`（宗门大殿 `Lv.1 → 2`，未投料）；至 `13:24:14Z`（发帖后 3 分钟），`game.player_projection.current_node_id` 已跑回 `node.yunxi-village`（云溪村）继续日常挂机。
+    2. 核查 `economy.player_asset_balances` 可见，玩家背包当前持有大量溢出基础建材：`item.ningxue-grass`（凝气草）`15,996`、`item.peach-wood`（桃木）`12,902`、`item.dark-iron`（玄铁）`5,981`、`item.beast-bone`（兽骨）`1,998`、`item.beast-hide`（兽皮）`1,463`、`item.morning-dew`（晨露）`91`。按驻地 0.5 倍材料折扣，单级仅消耗数十个材料、工期 `10~42 分钟`（`600 × (1 + 0.2 × (N - 1))` 秒），将 4 座建筑从 1 级升至 16~17 级累计需要中断当前挂机行动、跨图往返青云山巅进出驻地 **16 趟以上**（执行 60 余次单级立项+投料点击）。
+  - **本地关联代码与设计文档**：
+    - `docs/design/总纲/09-节点公共建筑系统.md:27-57, 122-138`（§9.3 / §9.5 / §9.6）与 `docs/design/总纲/25-宗门与专属驻地.md:29-55`（§25.3 / §25.4）：现行真源明确采用「单级立项（`TargetLevel = Level + 1`）+ 材料/时间双进度条 + 按本级剩余需求封顶且不可退还 + 宗门驻地复用公共节点在场营造机制」，无代码缺陷。
+    - `src/Domain/World/NodeBuildings.cs:148-252` 与 `src/Server/Clean/NodeBuildingRegistry.cs:232-261, 295-323, 714-738`：`StartUpgradeAsync` 固定写入单步 `TargetLevel = live.Level + 1`；`ContributeCoreAsync` 在 `Serializable` 事务建筑行锁内严格按本级剩余需求 `Math.Max(0, need - contributed)` 封顶扣减并重锚定 `StartedAtUnixSeconds = now - effectiveElapsed`（防止囤积空转墙钟时间）；`NodeBuildingRules.FinalizeIfComplete` 为无后台定时器的单级惰性完工推算，落成后直接将 `TargetLevel` 置 `0` 并清空 `ContributedMaterials`。
+    - `src/Server/EcsPlayerRuntimeAdapter.cs:2002-2081` 与 `frontend/src/components/ZongmenPage.tsx:486-501, 651, 706-715`：服务端 `building.upgrade` 与 `building.contribute` 强制取玩家当前所在节点 `before.State.World.NodeId`（旅途中返回 `WRONG_LOCATION`，不在驻地无法操作驻地建筑）；前端「同道 → 宗门 → 建筑」页签目前仅渲染「宗门大殿」单张卡片（不展示驻地其余已建/可建建筑），且当 `!atResidence` 时隐藏升级与提交材料按钮，强制引导点击「前往驻地」触发 `world.travel` 跑图。
+- **待裁定分歧**：
+  - **方案 A（新增建筑「堆料池 / 多级目标等级预缴连升」机制）**：扩展 `game.node_buildings` 表与 `NodeBuildingState`（新增持久化 `stockpile_materials` 堆料池或支持设定多级 `MaxTargetLevel` 预缴阶梯总材料，推进 `PostgresSchema.Version` v86→v87 及 `migrations/` 增量脚本），并将 `NodeBuildingRules` 升级为多级循环惰性完工推算——当上一级双进度在时刻 $t_k$ 满额落成时，自动从池内划拨下一级所需材料并以 $t_k$ 无缝起算下一级工期（若余料仅够下一级部分比例，则按既有双进度封顶规则停留在 `MaterialFraction` 等待补料），直至池内材料为 0 或达到设定目标等级。需一并裁定：是否同时对野外公共节点建筑生效，以及不可退还的池内超量材料在宗门解散、踢人或管理层想改投其他建筑时的资产争议边界。
+  - **方案 B（轻量解痛点 · 开放「同道 → 宗门 → 建筑」页签远程管理本宗驻地全部建筑）**：保持单级双进度工期节奏、按本级剩余需求封顶及 `game.node_buildings` 表结构 100% 不变，仅在协议与「同道 → 宗门 → 建筑」面板完整下发并展示本宗驻地全部已建/可建建筑列表，支持本宗成员（可与 `GA-PEND-017` 联动：首建/升级立项限管理层 `ZongmenRules.CanManage(role)`，材料捐献全员开放）在任意节点或挂机途中远程对 `node.zongmen.<ownZongmenId>` 发起 `building.build` / `building.upgrade` / `building.contribute`（享受建筑增益仍须亲身驻留驻地执行对应行动）。零数据库迁移、不改变离线连升成长数值速度，直接消除「为了点一下升级和投料被迫中断挂机来回跑图十余趟」的核心痛点。
+  - **方案 C（方案 A + 方案 B 组合落地，或维持现行亲身赴驻地单级营造设定）**：既开放宗门面板远程管理驻地建筑，又允许指定多级目标等级预缴材料连升；或维持总纲 §9.3 / §25.3 现行在场单级营造节奏不变。
+- **裁定批注**：`[待裁定]`
 
 ## 详细取证记录模板
 
