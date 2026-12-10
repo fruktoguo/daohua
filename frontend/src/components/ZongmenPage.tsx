@@ -436,6 +436,21 @@ const ZongmenBuildingsSection = memo(function ZongmenBuildingsSection({
   const iconUrl = resolveBuildingIconUrl('building.zongmen-dadian')
   const buildingName = hallBuilding?.name ?? hallDef?.name ?? t('social.zongmen.hallBuildingName')
   const buildingEffect = hallDef?.effect ?? t('social.zongmen.hallBonusDesc')
+  const hallPreviewMaterials = useMemo(() => {
+    const baseMaterials = hallDef?.materials && hallDef.materials.length > 0
+      ? hallDef.materials
+      : [
+          { itemId: 'item.refined-iron', quantity: 10000 },
+          { itemId: 'item.refined-copper', quantity: 10000 },
+        ]
+    const growthStart = hallDef?.materialGrowthStartLevel ?? 2
+    const steps = Math.max(0, targetLevel - growthStart)
+    const scale = Math.pow(1.1, steps)
+    return baseMaterials.map(m => ({
+      itemId: m.itemId,
+      amount: Math.max(1, Math.floor(m.quantity * scale)),
+    }))
+  }, [hallDef, targetLevel])
   const contributeEntries = (hallBuilding?.materials ?? []).filter(entry => entry.required - entry.contributed > 0)
   const contributeTotal = contributeEntries.reduce((sum, entry) => sum + (contributeDraft[entry.itemId] ?? 0), 0)
 
@@ -679,8 +694,12 @@ const ZongmenBuildingsSection = memo(function ZongmenBuildingsSection({
                     <h5>{t('social.zongmen.hallUpgradeReq')}</h5>
                     <p className="party-card-desc">{t('social.zongmen.hallUpgradeCost')}</p>
                     <p className="party-card-desc">
-                      <ItemReference amount={10000} itemId="item.refined-iron" />{' '}
-                      <ItemReference amount={10000} itemId="item.refined-copper" />
+                      {hallPreviewMaterials.map((m, index) => (
+                        <span key={m.itemId}>
+                          {index > 0 ? ' ' : null}
+                          <ItemReference amount={m.amount} itemId={m.itemId} />
+                        </span>
+                      ))}
                     </p>
                   </div>
                   <div className="building-upgrade-action-row" style={{ marginTop: '14px' }}>

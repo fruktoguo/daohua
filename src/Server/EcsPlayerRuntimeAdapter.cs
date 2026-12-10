@@ -1590,10 +1590,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 $"境界尚未抵达叩天门（需 {HeavenGateRules.HeavenGateRealmLevel} 级）。", before);
                         // 底蕴成本与改命成本都按「当前境界升级所需修为（含灵根乘区，总纲 §7.7.5.1）」折算：
                         // 满级或配表缺失时成本退化为 0。
-                        if (gateAction is "roll" or "enter" or "accept")
+                        if (gateAction is "roll" or "enter" or "accept" or "reroll")
                         {
-                            if (await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false))
-                                gateProgression = ecs.ExportSnapshot(playerId).State.Progression;
+                            (before, dirtySectionsBefore, wallet) = await SettleAndCommitElapsedRunningQueueBeforeAssetCommandAsync(
+                                playerId, before, dirtySectionsBefore, wallet, notifications, cancellationToken).ConfigureAwait(false);
+                            gateProgression = before.State.Progression;
                         }
                         var gateExpCap = HeavenGateRules.ResolveExpCapWithLinggen(
                             gateProgression.RealmLevel,

@@ -68,6 +68,8 @@ export function ChatImageLightbox({ open, src, alt, onClose }: ChatImageLightbox
   // 双击判定：上次 tap 时间与坐标及延迟关闭定时器
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null)
   const tapCloseTimerRef = useRef<number | undefined>(undefined)
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
   const onCloseRef = useRef(onClose)
   useEffect(() => {
     onCloseRef.current = onClose
@@ -83,9 +85,25 @@ export function ChatImageLightbox({ open, src, alt, onClose }: ChatImageLightbox
     pinchRef.current = null
     dragRef.current = null
     lastTapRef.current = null
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    closeButtonRef.current?.focus({ preventScroll: true })
+
+    const handleTrapKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Tab') {
+        e.preventDefault()
+        closeButtonRef.current?.focus({ preventScroll: true })
+      }
+    }
+    window.addEventListener('keydown', handleTrapKeyDown, true)
     return () => {
+      window.removeEventListener('keydown', handleTrapKeyDown, true)
       window.clearTimeout(tapCloseTimerRef.current)
       tapCloseTimerRef.current = undefined
+      const prev = previousFocusRef.current
+      previousFocusRef.current = null
+      if (prev && prev.isConnected) {
+        prev.focus({ preventScroll: true })
+      }
     }
   }, [open])
 
@@ -234,6 +252,7 @@ export function ChatImageLightbox({ open, src, alt, onClose }: ChatImageLightbox
           className="chat-image-lightbox-close"
           onClick={onClose}
           onPointerDown={e => e.stopPropagation()}
+          ref={closeButtonRef}
           title={t('common.close')}
           type="button"
         >

@@ -65,8 +65,11 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
     {
         var encounter = context.Encounter;
         var at = context.EffectAt;
-        var regenTick = Math.Abs(at / TickSeconds - Math.Round(at / TickSeconds)) <= 1e-9;
-        var secondTick = Math.Abs(at / ThreatTickSeconds - Math.Round(at / ThreatTickSeconds)) <= 1e-9;
+        var regenTick = at > 1e-9 && Math.Abs(at / TickSeconds - Math.Round(at / TickSeconds)) <= 1e-9;
+        var secondTick = at > 1e-9 && Math.Abs(at / ThreatTickSeconds - Math.Round(at / ThreatTickSeconds)) <= 1e-9;
+        var flipSides = encounter.IsSymmetric && (encounter.Seed & 1L) != 0;
+        var firstSide = flipSides ? encounter.Enemies : encounter.PlayerAllies;
+        var secondSide = flipSides ? encounter.PlayerAllies : encounter.Enemies;
         var deferAlive = encounter.IsSymmetric;
         if (deferAlive) encounter.DeferAliveCountNotifications = true;
         try
@@ -74,10 +77,15 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
             // 一名单位的全部周期反应先落地，下一名才读取变化后的战况。
             if (regenTick || secondTick)
             {
-                AdvanceSide(encounter.PlayerAllies, host, context, dispatcher, regenTick, secondTick);
-                AdvanceSide(encounter.Enemies, host, context, dispatcher, regenTick, secondTick);
+                AdvanceSide(firstSide, host, context, dispatcher, regenTick, secondTick);
+                AdvanceSide(secondSide, host, context, dispatcher, regenTick, secondTick);
+                if (secondTick)
+                {
+                    DecaySide(firstSide, host, context, dispatcher);
+                    DecaySide(secondSide, host, context, dispatcher);
+                }
                 // 两侧的回复、燃烧与减层先完成；新阵盘保留独立的同刻阵法波，仍在星陨和到期之前。
-                if (regenTick && at > 1e-9)
+                if (regenTick)
                     CombatPeriodicFormations.Advance(host, context, dispatcher);
                 context.BuffTick = default;
             }
@@ -129,8 +137,19 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                 dispatcher.Dispatch<ICombatBurnTickPhase>(host, context);
             if (unit.IsAlive && CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.YangjianshuTraitId))
                 dispatcher.Dispatch<ICombatYangjianshuTickPhase>(host, context);
-            if (context.EffectAt > 1e-9 && unit.Buffs.Count > 0)
-                dispatcher.Dispatch<ICombatBuffDecayPhase>(host, context);
+        }
+        context.BuffTick = default;
+    }
+
+    private static void DecaySide(IReadOnlyList<CombatantState> side, CombatEncounterComponent? host,
+        CombatPhaseContext context, ICombatPhaseDispatcher dispatcher)
+    {
+        for (var i = 0; i < side.Count; i++)
+        {
+            var unit = side[i];
+            if (unit.Buffs.Count == 0) continue;
+            context.BuffTick = new(unit);
+            dispatcher.Dispatch<ICombatBuffDecayPhase>(host, context);
         }
         context.BuffTick = default;
     }

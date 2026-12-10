@@ -141,7 +141,7 @@ public static class ProtocolSnapshotMapper
             string? previousChecksum = null;
             var hasBaseline = previousSectionChecksums is not null
                 && previousSectionChecksums.TryGetValue(name, out previousChecksum);
-            if (hasBaseline && !IsDeltaCandidate(section, state, touchedSections, runtime.WireAttributesChanged))
+            if (hasBaseline && !IsDeltaCandidate(section, state, touchedSections, runtime.WireAttributesChanged, inspectedUnit))
             {
                 // 未触及分段沿用基线校验和：不编码、不下发（标脏不变量保证其内容未变）。
                 next[name] = previousChecksum!;
@@ -171,11 +171,23 @@ public static class ProtocolSnapshotMapper
     /// 也算候选。touchedSections 为 null 时全部候选（未知触及集等价旧全量编码路径）。
     /// </summary>
     private static bool IsDeltaCandidate(PlayerSectionKind section, PlayerAggregateState state,
-        IReadOnlySet<PlayerSectionKind>? touchedSections, bool? wireAttributesChanged)
+        IReadOnlySet<PlayerSectionKind>? touchedSections, bool? wireAttributesChanged,
+        UnitInspectDto? inspectedUnit)
     {
         if (touchedSections is null || touchedSections.Contains(section)) return true;
         return section switch
         {
+            // action_queue 投影跨段派生（工具/境界/建筑影响 durationSeconds、遭遇敌我单位面板与 inspectedUnit 单次下发）：
+            // 队列非空且任一关联分段或内视请求就绪时纳入候选，最终仍由 SHA-256 checksum 裁决是否实际下发。
+            PlayerSectionKind.ActionQueue => state.Actions.Count > 0 && (
+                inspectedUnit is not null
+                || wireAttributesChanged != false
+                || state.World.NodeBuildings is { Count: > 0 }
+                || touchedSections.Contains(PlayerSectionKind.Loadout)
+                || touchedSections.Contains(PlayerSectionKind.Progression)
+                || touchedSections.Contains(PlayerSectionKind.World)
+                || touchedSections.Contains(PlayerSectionKind.Settings)
+                || touchedSections.Contains(PlayerSectionKind.Combat)),
             // 道龄 AgeSeconds 随每次模拟推进无标脏递增，每次推送都必须重新评估。
             PlayerSectionKind.Progression => true,
             // nodeBuildings 工期/材料进度按墙钟实时推算，存在在建条目时世界段内容每拍可变。

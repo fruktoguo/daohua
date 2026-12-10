@@ -103,7 +103,7 @@ export function ItemActionMenuPopover({
       ui.setActiveTab('market')
       const market = useMarketStore.getState()
       market.setActiveTab('browse')
-      market.setSelectedItemId(itemId)
+      market.setSelectedItemId(itemId, lvl > 0 ? lvl : null)
     }
 
     const handleShare = () => {

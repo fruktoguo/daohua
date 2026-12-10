@@ -166,6 +166,9 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
   const setActiveTab = useMarketStore(state => state.setActiveTab)
   const selectedItemId = useMarketStore(state => state.selectedItemId)
   const setSelectedItemId = useMarketStore(state => state.setSelectedItemId)
+  // 装备标的详情层级：null = 强化等级选择视图，N = 该等级盘口详情视图（支持外部跨页带 +N 直达对应盘口）。
+  const detailLevel = useMarketStore(state => state.selectedEnhancementLevel)
+  const setDetailLevel = useMarketStore(state => state.setSelectedEnhancementLevel)
   const npcOfferBadgeCount = useMarketStore(state => state.npcOfferBadgeCount)
   const setNpcOfferBadgeCount = useMarketStore(state => state.setNpcOfferBadgeCount)
   // 挂单弹窗请求：盘口/等级行按钮除方向外还锁定对手档价格（买一卖出/卖一买入）与强化等级。
@@ -176,8 +179,6 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
   const [orders, setOrders] = useState<MarketOrder[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // 装备标的详情层级：null = 强化等级选择视图，N = 该等级盘口详情视图（非装备恒按 0 级盘口处理）。
-  const [detailLevel, setDetailLevel] = useState<number | null>(null)
   const refreshRef = useRef<(() => void) | null>(null)
   const mountedTimeout = useMountedTimeout()
 
@@ -185,12 +186,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
     if (selectedItemId && !instruments.some(item => item.itemId === selectedItemId)) {
       setSelectedItemId(null)
     }
-  }, [instruments, selectedItemId])
-
-  // 切换选中标的后回到顶层视图：装备回到等级选择、非装备回到基础盘口。
-  useEffect(() => {
-    setDetailLevel(null)
-  }, [selectedItemId])
+  }, [instruments, selectedItemId, setSelectedItemId])
 
   const selected = instruments.find(item => item.itemId === selectedItemId) ?? null
   const isEquipment = selected !== null && isEquipmentInstrument(selected)
@@ -358,7 +354,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
   const handleBackFromDetail = useCallback(() => {
     if (isEquipment) setDetailLevel(null)
     else setSelectedItemId(null)
-  }, [isEquipment, setSelectedItemId])
+  }, [isEquipment, setDetailLevel, setSelectedItemId])
   const handleBackToList = useCallback(() => setSelectedItemId(null), [setSelectedItemId])
   const selectedTargetId = selected?.itemId ?? null
   // 当前盘口视图的持有量按 (itemId, "+N") 变体行计数，不同强化等级余额互不相混。
@@ -419,7 +415,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
           selected === null || selectedMetadata === null ? (
             <MarketBrowseGrid
               instruments={instruments}
-              onSelect={setSelectedItemId}
+              onSelect={id => setSelectedItemId(id, null)}
               value={selectedItemId}
             />
           ) : inPickerView ? (

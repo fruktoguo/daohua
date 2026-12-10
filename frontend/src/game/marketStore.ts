@@ -91,6 +91,8 @@ export interface MarketUiState {
   scrollTop: number
   /** 当前选中的标的 ID (null 表示处于列表浏览模式) */
   selectedItemId: string | null
+  /** 当前选中的装备强化等级盘口（null 表示装备处于强化等级选择视图或非装备默认 0 级盘口） */
+  selectedEnhancementLevel: number | null
   /** 坊市顶层当前激活的 Tab ('browse' | 'orders') */
   activeTab: MarketTab
   /** 功法门类过滤（任意 | 术法 | 内功） */
@@ -123,8 +125,10 @@ export interface MarketUiState {
   setQuery: (query: string) => void
   /** 记录网格滚动位置 */
   setScrollTop: (scrollTop: number) => void
-  /** 设置当前选中的标的 ID */
-  setSelectedItemId: (id: string | null) => void
+  /** 设置当前选中的标的 ID（可选携带目标强化等级以直达对应 +N 变体盘口） */
+  setSelectedItemId: (id: string | null, enhancementLevel?: number | null) => void
+  /** 设置当前装备详情的强化等级盘口（null 回到强化等级选择视图） */
+  setSelectedEnhancementLevel: (level: number | null) => void
   /** 设置坊市顶层 Tab */
   setActiveTab: (tab: MarketTab) => void
   /** 设置功法门类并重置滚动位置 */
@@ -166,6 +170,7 @@ export const useMarketStore = create<MarketUiState>((set) => ({
   query: '',
   scrollTop: 0,
   selectedItemId: null,
+  selectedEnhancementLevel: null,
   activeTab: 'browse',
   manualDiscipline: 'any',
   manualCategory: 'any',
@@ -183,7 +188,18 @@ export const useMarketStore = create<MarketUiState>((set) => ({
   setSubCategory: (subCategory) => set({ subCategory, scrollTop: 0 }),
   setQuery: (query) => set({ query, scrollTop: 0 }),
   setScrollTop: (scrollTop) => set({ scrollTop }),
-  setSelectedItemId: (selectedItemId) => set({ selectedItemId }),
+  setSelectedItemId: (selectedItemId, enhancementLevel) => set({
+    selectedItemId,
+    selectedEnhancementLevel:
+      selectedItemId === null
+        ? null
+        : enhancementLevel != null
+          ? Math.max(0, Math.floor(enhancementLevel))
+          : null,
+  }),
+  setSelectedEnhancementLevel: (level) => set({
+    selectedEnhancementLevel: level != null ? Math.max(0, Math.floor(level)) : null,
+  }),
   setActiveTab: (activeTab) => set({ activeTab }),
   setManualDiscipline: (manualDiscipline) => set({ manualDiscipline, scrollTop: 0 }),
   setManualCategory: (manualCategory) => set({ manualCategory, scrollTop: 0 }),

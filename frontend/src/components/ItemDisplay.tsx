@@ -2884,9 +2884,13 @@ export function ItemReference({
   disableActionMenu?: boolean
 }): React.JSX.Element {
   const t = useT()
-  const metadata = resolveItemMetadata(itemId, t) ?? fallbackMetadata(itemId)
   const definition = useGameStore((state) => findItemInCatalog(state.items, itemId))
   const equipmentDef = useGameStore((state) => findEquipmentInCatalog(state.equipment, itemId))
+  const metadata = resolveCatalogItemMetadata(itemId, {
+    itemDefinition: definition,
+    equipmentDefinition: equipmentDef,
+    t,
+  })
   const overrideLabel = readableEntityName(itemId, label)
   const baseLabel = resolveAssetName(t, itemId, overrideLabel, definition?.name, equipmentDef?.name)
   const lvl = Math.max(0, Math.floor(enhancementLevel ?? 0))
@@ -2904,6 +2908,7 @@ export function ItemReference({
         enhancementLevel={lvl}
         equipmentDefinition={equipmentDef}
         itemId={itemId}
+        metadata={metadata}
       >
         {isMaxEnhanced && <span aria-hidden="true" className="item-ref-max-sheen" />}
         <ItemIcon itemId={itemId} />
@@ -2926,6 +2931,7 @@ export function ItemReference({
       enhancementLevel={lvl}
       equipmentDefinition={equipmentDef}
       itemId={itemId}
+      metadata={metadata}
     >
       {isMaxEnhanced && <span aria-hidden="true" className="item-ref-max-sheen" />}
       <ItemIcon itemId={itemId} />

@@ -91,4 +91,32 @@ public sealed class ComputeJobIdentityTests
         Assert.Empty(fitsOversized);
         Assert.Equal([1], overflowOversized.Select(item => item.Id).ToArray());
     }
+
+    /// <summary>
+    /// 冷挂机单任务资产余额契约上限统一提升至 4096，且 HasValidAssetBalances 严控行数、唯一键与有限正数量。
+    /// </summary>
+    [Fact]
+    public void HasValidAssetBalances_AcceptsUpTo4096UniqueRows_AndRejectsOverflowOrInvalidRows()
+    {
+        Assert.Equal(4096, ComputeDispatchContract.MaxAssetBalancesPerJob);
+        Assert.Equal(4096, DaoHua.ComputeNode.ComputeContract.MaxAssetBalancesPerJob);
+
+        var maxRows = Enumerable.Range(0, 4096)
+            .Select(i => new ComputeAssetBalance($"equipment.test-{i / 16}", $"+{i % 16}", 1d, 1))
+            .ToArray();
+        Assert.True(ComputeDispatcherWorker.HasValidAssetBalances(maxRows));
+
+        var overflowRows = maxRows.Append(new ComputeAssetBalance("item.extra", "", 1d, 1)).ToArray();
+        Assert.False(ComputeDispatcherWorker.HasValidAssetBalances(overflowRows));
+
+        var duplicateKey = new[]
+        {
+            new ComputeAssetBalance("equipment.sword", "+5", 1d, 1),
+            new ComputeAssetBalance("equipment.sword", "+5", 2d, 2)
+        };
+        Assert.False(ComputeDispatcherWorker.HasValidAssetBalances(duplicateKey));
+        Assert.False(ComputeDispatcherWorker.HasValidAssetBalances([new ComputeAssetBalance("item.stone", "", 0d, 1)]));
+        Assert.False(ComputeDispatcherWorker.HasValidAssetBalances([new ComputeAssetBalance("item.stone", "", double.NaN, 1)]));
+        Assert.False(ComputeDispatcherWorker.HasValidAssetBalances([new ComputeAssetBalance("item.stone", "", 1d, -1)]));
+    }
 }

@@ -15,12 +15,20 @@ interface LogUnreadState {
   unreadCounts: Record<LogGroupId, number>
   /** 综合（all）未读计数中来自系统日志（system）的份额，用于综合与系统同源互消而保留未读传音计数 */
   systemUnreadInAll: number
+  /** 综合（all）未读计数中来自好友私聊（friend）的份额 */
+  friendUnreadInAll: number
+  /** 综合（all）未读计数中来自队伍群聊（party）的份额 */
+  partyUnreadInAll: number
   /** 切换当前选中的 Tab 并自动清零该分组未读 */
   setActiveGroup: (group: LogGroupId) => void
   /** 收到新消息时增加未读（combat 恒不增加） */
   incrementUnread: (group: LogGroupId, delta?: number) => void
   /** 记录综合未读中新增的系统日志份额 */
   addSystemUnreadInAll: (delta: number) => void
+  /** 记录综合未读中新增的好友私聊份额 */
+  addFriendUnreadInAll: (delta: number) => void
+  /** 记录综合未读中新增的队伍群聊份额 */
+  addPartyUnreadInAll: (delta: number) => void
   /** 清零指定分组未读 */
   clearUnread: (group: LogGroupId) => void
   /** 清空所有未读（登出或切换角色时） */
@@ -42,13 +50,17 @@ export const useLogUnreadStore = create<LogUnreadState>((set, get) => ({
   activeGroup: 'all',
   unreadCounts: { ...initialUnreadCounts },
   systemUnreadInAll: 0,
+  friendUnreadInAll: 0,
+  partyUnreadInAll: 0,
   setActiveGroup: (group: LogGroupId) => {
     set(state => {
-      // 综合包含全部系统日志：切到综合时同步消去系统的重复红点；切到系统时从综合扣回系统日志份额（保留好友/队伍传音未读）。
+      // 综合包含全部系统日志与好友/队伍传音：切到综合时消去系统重复红点；切到系统/好友/队伍时从综合扣回对应份额。
       if (group === 'all') {
         return {
           activeGroup: group,
           systemUnreadInAll: 0,
+          friendUnreadInAll: 0,
+          partyUnreadInAll: 0,
           unreadCounts: {
             ...state.unreadCounts,
             all: 0,
@@ -64,6 +76,28 @@ export const useLogUnreadStore = create<LogUnreadState>((set, get) => ({
             ...state.unreadCounts,
             system: 0,
             all: Math.max(0, (state.unreadCounts.all ?? 0) - state.systemUnreadInAll),
+          },
+        }
+      }
+      if (group === 'friend') {
+        return {
+          activeGroup: group,
+          friendUnreadInAll: 0,
+          unreadCounts: {
+            ...state.unreadCounts,
+            friend: 0,
+            all: Math.max(0, (state.unreadCounts.all ?? 0) - state.friendUnreadInAll),
+          },
+        }
+      }
+      if (group === 'party') {
+        return {
+          activeGroup: group,
+          partyUnreadInAll: 0,
+          unreadCounts: {
+            ...state.unreadCounts,
+            party: 0,
+            all: Math.max(0, (state.unreadCounts.all ?? 0) - state.partyUnreadInAll),
           },
         }
       }
@@ -91,11 +125,21 @@ export const useLogUnreadStore = create<LogUnreadState>((set, get) => ({
     if (delta <= 0) return
     set(s => ({ systemUnreadInAll: s.systemUnreadInAll + delta }))
   },
+  addFriendUnreadInAll: (delta: number) => {
+    if (delta <= 0) return
+    set(s => ({ friendUnreadInAll: s.friendUnreadInAll + delta }))
+  },
+  addPartyUnreadInAll: (delta: number) => {
+    if (delta <= 0) return
+    set(s => ({ partyUnreadInAll: s.partyUnreadInAll + delta }))
+  },
   clearUnread: (group: LogGroupId) => {
     set(state => {
       if (group === 'all') {
         return {
           systemUnreadInAll: 0,
+          friendUnreadInAll: 0,
+          partyUnreadInAll: 0,
           unreadCounts: { ...state.unreadCounts, all: 0, system: 0 },
         }
       }
@@ -106,6 +150,26 @@ export const useLogUnreadStore = create<LogUnreadState>((set, get) => ({
             ...state.unreadCounts,
             system: 0,
             all: Math.max(0, (state.unreadCounts.all ?? 0) - state.systemUnreadInAll),
+          },
+        }
+      }
+      if (group === 'friend') {
+        return {
+          friendUnreadInAll: 0,
+          unreadCounts: {
+            ...state.unreadCounts,
+            friend: 0,
+            all: Math.max(0, (state.unreadCounts.all ?? 0) - state.friendUnreadInAll),
+          },
+        }
+      }
+      if (group === 'party') {
+        return {
+          partyUnreadInAll: 0,
+          unreadCounts: {
+            ...state.unreadCounts,
+            party: 0,
+            all: Math.max(0, (state.unreadCounts.all ?? 0) - state.partyUnreadInAll),
           },
         }
       }
@@ -122,6 +186,8 @@ export const useLogUnreadStore = create<LogUnreadState>((set, get) => ({
       activeGroup: 'all',
       unreadCounts: { ...initialUnreadCounts },
       systemUnreadInAll: 0,
+      friendUnreadInAll: 0,
+      partyUnreadInAll: 0,
     })
   },
 }))
@@ -141,11 +207,19 @@ export function notifyIncomingChatMessage(dto: ChatMessageDto, currentUserId?: s
   } else if (channel === 'party') {
     if (store.activeGroup !== 'party') {
       store.incrementUnread('party', 1)
-      store.incrementUnread('all', 1)
+      if (store.activeGroup !== 'all') {
+        store.incrementUnread('all', 1)
+        store.addPartyUnreadInAll(1)
+      }
     }
   } else if (channel === 'friend') {
-    store.incrementUnread('friend', 1)
-    store.incrementUnread('all', 1)
+    if (store.activeGroup !== 'friend') {
+      store.incrementUnread('friend', 1)
+      if (store.activeGroup !== 'all') {
+        store.incrementUnread('all', 1)
+        store.addFriendUnreadInAll(1)
+      }
+    }
   } else if (channel === 'sect') {
     store.incrementUnread('sect', 1)
   }

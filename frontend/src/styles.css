@@ -3278,15 +3278,16 @@ input[type="checkbox"] {
   border: 1px solid rgba(201, 180, 109, 0.35);
   border-radius: 50%;
   background: rgba(14, 12, 7, 0.72);
-  color: var(--gold-bright);
+  color: #e8d69a;
   font-size: 22px;
   line-height: 1;
   cursor: pointer;
 }
 
 .chat-image-lightbox-close:hover {
-  border-color: var(--gold);
+  border-color: #e8d69a;
   background: rgba(40, 34, 18, 0.9);
+  color: #fffaf0;
 }
 
 .chat-sticker-error {

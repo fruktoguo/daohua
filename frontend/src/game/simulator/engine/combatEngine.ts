@@ -3299,50 +3299,55 @@ function tickXingyun(
 }
 
 function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, events: CombatEvent[]): void {
-  const regenTick = Math.abs(effectAt / BUFF_TICK_SECONDS - Math.round(effectAt / BUFF_TICK_SECONDS)) <= 1e-9
+  const regenTick =
+    effectAt > 1e-9 && Math.abs(effectAt / BUFF_TICK_SECONDS - Math.round(effectAt / BUFF_TICK_SECONDS)) <= 1e-9
   const secondTick =
+    effectAt > 1e-9 &&
     Math.abs(effectAt / THREAT_TICK_SECONDS - Math.round(effectAt / THREAT_TICK_SECONDS)) <= 1e-9
+  const flipSides = encounter.isSymmetric && (encounter.seed & 1n) !== 0n
+  const firstSide = flipSides ? encounter.enemies : encounter.playerAllies
+  const secondSide = flipSides ? encounter.playerAllies : encounter.enemies
   if (encounter.isSymmetric) encounter.deferAliveCountNotifications = true
   try {
     if (regenTick || secondTick) {
       const statsBook = encounter.statsBook
-      for (let i = 0; i < encounter.playerAllies.length; i++) {
-        const unit = encounter.playerAllies[i]
-        const aliveBefore = unit.isAlive
-        tickUnitBuffEffects(unit, statsBook, regenTick, secondTick)
-        if (regenTick) applyXueqihuadun(encounter, unit)
-        if (aliveBefore !== unit.isAlive) encounter.notifyAliveCountsChanged()
-        if (secondTick) {
-          tickRanhun(encounter, unit, effectAt, events)
-          if (effectAt > 1e-9) unit.decayBuffStacksPerSecond()
+      const advanceSide = (side: readonly CombatantState[]) => {
+        for (let i = 0; i < side.length; i++) {
+          const unit = side[i]
+          const aliveBefore = unit.isAlive
+          tickUnitBuffEffects(unit, statsBook, regenTick, secondTick)
+          if (regenTick) applyXueqihuadun(encounter, unit)
+          if (aliveBefore !== unit.isAlive) encounter.notifyAliveCountsChanged()
+          if (secondTick) {
+            tickRanhun(encounter, unit, effectAt, events)
+          }
         }
       }
-      for (let i = 0; i < encounter.enemies.length; i++) {
-        const unit = encounter.enemies[i]
-        const aliveBefore = unit.isAlive
-        tickUnitBuffEffects(unit, statsBook, regenTick, secondTick)
-        if (regenTick) applyXueqihuadun(encounter, unit)
-        if (aliveBefore !== unit.isAlive) encounter.notifyAliveCountsChanged()
-        if (secondTick) {
-          tickRanhun(encounter, unit, effectAt, events)
-          if (effectAt > 1e-9) unit.decayBuffStacksPerSecond()
+      advanceSide(firstSide)
+      advanceSide(secondSide)
+      if (secondTick) {
+        for (let i = 0; i < firstSide.length; i++) {
+          if (firstSide[i].buffs.length > 0) firstSide[i].decayBuffStacksPerSecond()
+        }
+        for (let i = 0; i < secondSide.length; i++) {
+          if (secondSide[i].buffs.length > 0) secondSide[i].decayBuffStacksPerSecond()
         }
       }
-      if (regenTick && effectAt > 1e-9) {
+      if (regenTick) {
         tickPeriodicFormations(encounter, effectAt, events)
       }
     }
     if (effectAt >= XINGYUN_TRIGGER_AT_SECONDS - 1e-9) {
       tickXingyun(encounter, effectAt, events)
     }
-    for (let i = 0; i < encounter.playerAllies.length; i++) {
-      const ally = encounter.playerAllies[i]
+    for (let i = 0; i < firstSide.length; i++) {
+      const ally = firstSide[i]
       if (ally.buffs.length > 0) {
         ally.removeBuffsWhere((b) => b.expiresAtSeconds <= effectAt + 1e-9)
       }
     }
-    for (let i = 0; i < encounter.enemies.length; i++) {
-      const enemy = encounter.enemies[i]
+    for (let i = 0; i < secondSide.length; i++) {
+      const enemy = secondSide[i]
       if (enemy.buffs.length > 0) {
         enemy.removeBuffsWhere((b) => b.expiresAtSeconds <= effectAt + 1e-9)
       }

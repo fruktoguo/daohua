@@ -96,11 +96,11 @@ public sealed class CombatBuffTickTagTests
             (typeof(ICombatBuffRecoveryPhase), "player"), (typeof(ICombatTianleiUpkeepPhase), "player"),
             (typeof(ICombatXueshaUpkeepPhase), "player"), (typeof(ICombatXueqihuadunTickPhase), "player"),
             (typeof(ICombatBurnTickPhase), "player"), (typeof(ICombatYangjianshuTickPhase), "player"),
-            (typeof(ICombatBuffDecayPhase), "player"), (typeof(ICombatBuffRecoveryPhase), "ally:1"),
+            (typeof(ICombatBuffRecoveryPhase), "ally:1"), (typeof(ICombatBuffDecayPhase), "player"),
             (typeof(ICombatXingyunTickPhase), null), (typeof(ICombatBuffExpiryPhase), null)
         }, atTen.Select(f => (f.Tag, f.Unit)));
         Assert.Equal(3, atTen[1].Healed);
-        Assert.Equal(10, atTen[8].DecayStacks);
+        Assert.Equal(10, atTen[9].DecayStacks);
         Assert.Equal(3, atTen[^2].GanluStacks);
         Assert.Equal(0, atTen[^1].GanluStacks);
         var end = resumed.Export().Expedition!;

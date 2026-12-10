@@ -264,4 +264,46 @@ test('EQUIPMENT_BASE_SELL_PRICES 100% 覆盖全仓 129 件装备且与后端双�
   assert.equal(getItemReferencePrice('equipment.custom-probe', 0, customItems, null, customEqCatalog), 1000)
 })
 
+test('ITEM_META_CORES 覆盖全仓所有配表道具（含 Lv.42 天阶古籍与残卷）且代表等级零回退', () => {
+  const root = process.cwd()
+  const itemsDir = path.resolve(root, 'config/game-data/items')
+  const allItems = []
+  for (const file of readdirSync(itemsDir)) {
+    if (!file.endsWith('.json')) continue
+    const parsed = JSON.parse(readFileSync(path.join(itemsDir, file), 'utf8'))
+    if (Array.isArray(parsed)) allItems.push(...parsed)
+  }
+  assert.ok(allItems.length > 0)
+  for (const raw of allItems) {
+    const staticMeta = resolveItemMetadata(raw.id)
+    assert.ok(staticMeta, `道具未在静态 ITEM_META_CORES 登记: ${raw.id}`)
+    const expectedLevel = typeof raw.level === 'number' ? raw.level : 1
+    assert.equal(staticMeta.level, expectedLevel, `静态道具等级不匹配: ${raw.id}`)
+    const catalogMeta = resolveCatalogItemMetadata(raw.id, {
+      itemDefinition: {
+        itemId: raw.id,
+        name: raw.name,
+        description: raw.description ?? '',
+        kind: raw.kind ?? 'material',
+        category: raw.category ?? 'material',
+        tier: raw.tier ?? 1,
+        level: expectedLevel,
+        sellPrice: raw.sellPrice ?? 0,
+        isTradable: Boolean(raw.isTradable),
+        usableBars: [],
+        cooldownSeconds: 0,
+        hitpointRestore: 0,
+        manapointRestore: 0,
+        buffEffects: null,
+        durationSeconds: 0,
+        isContinuous: false,
+        cultivationMultiplier: 1,
+        gatheringMultiplier: 1,
+        alchemyMultiplier: 1,
+      },
+    })
+    assert.equal(catalogMeta.level, expectedLevel, `目录元数据等级不匹配: ${raw.id}`)
+  }
+})
+
 await rm(tempOut, { force: true })

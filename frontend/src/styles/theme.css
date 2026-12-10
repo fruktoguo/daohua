@@ -2777,3 +2777,41 @@
 :root[data-theme="light"] .arena-float-badge--parry { color: #1e40af; filter: drop-shadow(0 1px 1px rgba(255, 252, 245, 0.96)); }
 :root[data-theme="light"] .arena-float-badge--crit { color: #854d0e; filter: drop-shadow(0 1px 1px rgba(255, 252, 245, 0.96)); }
 :root[data-theme="light"] .arena-float-badge--break-crit { color: #7c2d12; filter: drop-shadow(0 1px 1px rgba(255, 252, 245, 0.96)); }
+
+/* 浅色主题补漏：聊天宗门/时辰胶囊、复读悬停与表情触发按钮对比度加固（>= 4.5:1 WCAG AA） */
+:root[data-theme="light"] .chat-sect-capsule {
+  color: #14532d;
+  background: rgba(23, 96, 67, 0.1);
+  border-color: rgba(23, 96, 67, 0.38);
+}
+:root[data-theme="light"] .chat-sect-capsule:hover {
+  color: #0d3b1f;
+  background: rgba(23, 96, 67, 0.18);
+  border-color: rgba(23, 96, 67, 0.56);
+}
+:root[data-theme="light"] .chat-time-capsule {
+  color: #15516a;
+  background: rgba(22, 92, 118, 0.09);
+  border-color: rgba(22, 92, 118, 0.34);
+}
+:root[data-theme="light"] .chat-time-capsule:hover {
+  color: #0e3d52;
+  background: rgba(22, 92, 118, 0.17);
+  border-color: rgba(22, 92, 118, 0.54);
+}
+:root[data-theme="light"] .chat-repeat-btn:hover {
+  color: #4a2f08;
+  background: rgba(125, 82, 26, 0.18);
+  border-color: var(--gold);
+}
+:root[data-theme="light"] .chat-emoji-btn {
+  background: rgba(var(--surface-rgb), 0.92) !important;
+  border-color: rgba(125, 82, 26, 0.36) !important;
+  color: #433726 !important;
+}
+:root[data-theme="light"] .chat-emoji-btn:hover,
+:root[data-theme="light"] .chat-emoji-btn.is-active {
+  background: rgba(125, 82, 26, 0.16) !important;
+  border-color: var(--gold) !important;
+  color: #4a2f08 !important;
+}

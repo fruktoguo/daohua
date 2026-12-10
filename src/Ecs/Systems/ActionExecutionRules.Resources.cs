@@ -95,13 +95,24 @@ internal static partial class ActionExecutionRules
                 naturalStep = Math.Min(naturalStep, untilCooldown);
                 step = Math.Min(step, untilCooldown);
             }
-            if (inSoloActiveCombat && slot.RemainingDurationSeconds > 1e-9
+            if (inSoloActiveCombat
                 && CombatActionRules.TryGetCombatSustainedSlot(player, gameData, i, out _, out _, out _))
             {
-                // 至少推进到能改变 DateTimeOffset 刻度的最小正步长（1 tick = 1e-7s），避免亚 tick 尾差舍入成 0 步死循环。
-                var untilDeplete = Math.Max(slot.RemainingDurationSeconds, TimeSpan.FromTicks(1).TotalSeconds);
-                naturalStep = Math.Min(naturalStep, untilDeplete);
-                step = Math.Min(step, untilDeplete);
+                if (slot.RemainingDurationSeconds > 1e-9)
+                {
+                    // 至少推进到能改变 DateTimeOffset 刻度的最小正步长（1 tick = 1e-7s），避免亚 tick 尾差舍入成 0 步死循环。
+                    var untilDeplete = Math.Max(slot.RemainingDurationSeconds, TimeSpan.FromTicks(1).TotalSeconds);
+                    naturalStep = Math.Min(naturalStep, untilDeplete);
+                    step = Math.Min(step, untilDeplete);
+                }
+                else if (player.Actions[0].Expedition is { PlayerHitpoints: <= 0, PlayerRespawnAtSeconds: { } respawnAt } exp
+                    && double.IsFinite(respawnAt) && respawnAt > exp.BattleElapsedSeconds + 1e-9)
+                {
+                    // 躺尸期间耗尽的持续槽被存活守卫挂起：在原地复活起身点精确切窗立即补能，对齐在线调度与离线整窗。
+                    var untilRespawn = Math.Max(respawnAt - exp.BattleElapsedSeconds, TimeSpan.FromTicks(1).TotalSeconds);
+                    naturalStep = Math.Min(naturalStep, untilRespawn);
+                    step = Math.Min(step, untilRespawn);
+                }
             }
         }
         if (player.Combat.TalismanCooldowns.Count > 0 && ResolveAbilityTalismanWave(player, out var frozenAbilities))

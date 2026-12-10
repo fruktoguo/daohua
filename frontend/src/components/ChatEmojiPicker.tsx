@@ -1,5 +1,5 @@
 import { useChatImageGeneration } from './useChatImageLease'
-import { memo, useEffect, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   chatStickerService,
   MAX_CUSTOM_STICKERS,
@@ -174,35 +174,53 @@ function SessionChatEmojiPicker({
     onSelectEmoji(`[${emojiName}]`)
   }
 
-  const handleStickerClick = async (item: CustomStickerItem): Promise<void> => {
-    if (!isCurrentSession() || busyId) return
+  const stickerActionCtxRef = useRef({
+    busyId,
+    generation,
+    onClose,
+    onSelectSticker,
+    t,
+  })
+  stickerActionCtxRef.current = {
+    busyId,
+    generation,
+    onClose,
+    onSelectSticker,
+    t,
+  }
+
+  const handleStickerClick = useCallback(async (item: CustomStickerItem): Promise<void> => {
+    const initialGen = stickerActionCtxRef.current.generation
+    const stillCurrent = () => initialGen === chatStickerService.getGeneration()
+    if (!stillCurrent() || stickerActionCtxRef.current.busyId) return
     setBusyId(item.stickerId)
     try {
       const ready = await chatStickerService.ensureStickerReadyForSend(item.url, blob => uploadChatImage(blob))
-      if (!isCurrentSession()) return
+      if (!stillCurrent()) return
+      const latest = stickerActionCtxRef.current
       if (ready.missingLocalBlob) {
-        useGameStore.getState().setNotice(t('combat.chat.stickerMissingLocalBlob'))
+        useGameStore.getState().setNotice(latest.t('combat.chat.stickerMissingLocalBlob'))
         return
       }
       if (ready.healed) {
-        useGameStore.getState().setNotice(t('combat.chat.stickerHealedInserted'))
+        useGameStore.getState().setNotice(latest.t('combat.chat.stickerHealedInserted'))
       }
       chatStickerService.recordStickerUsage(ready.url)
-      onSelectSticker(ready.url)
-      onClose?.()
+      latest.onSelectSticker(ready.url)
+      latest.onClose?.()
     } finally {
-      if (isCurrentSession()) setBusyId(null)
+      if (stillCurrent()) setBusyId(null)
     }
-  }
+  }, [])
 
-  const handleToggleSelect = (stickerId: string): void => {
+  const handleToggleSelect = useCallback((stickerId: string): void => {
     setSelectedIds(prev => {
       const next = new Set(prev)
       if (next.has(stickerId)) next.delete(stickerId)
       else next.add(stickerId)
       return next
     })
-  }
+  }, [])
 
   const handleSelectAll = (): void => {
     if (selectedIds.size >= stickers.length) {

@@ -147,6 +147,7 @@ public static partial class DuelScriptEngine
                     var hpSpents = new double[strikeCount];
                     var rawPowers = new double[strikeCount];
                     var ranhunStacksByStrike = new double[strikeCount];
+                    var effectiveCasters = new CombatantStats[strikeCount];
                     var allTargetDamages = new (bool Hit, double Damage, bool Critical)[strikeCount][];
 
                     // 阶段 2a：在任何敌方 LandTalisman 落伤前，统一扣除全部候选施放者的波初百分比气血/灵力代价并同步损血派生层数（如「罡锋」）。
@@ -166,6 +167,7 @@ public static partial class DuelScriptEngine
                         var strike = plannedStrikes[s];
                         var targetDamages = new (bool Hit, double Damage, bool Critical)[strike.Targets.Count];
                         var effectiveCaster = strike.Caster.EffectiveStats;
+                        effectiveCasters[s] = effectiveCaster;
                         var strikeSpec = strike.Slot.Consumable.Strike!;
                         ranhunStacksByStrike[s] = DeterministicCombatEngine.ResolveConsumableRanhunStacks(
                             strike.Slot.Item, strikeSpec, effectiveCaster);
@@ -259,7 +261,7 @@ public static partial class DuelScriptEngine
                                     if (ranhunStacks > 0 && foe.IsAlive)
                                         CombatTraitReactions.AddRanhunStacks(strike.Caster, foe, ranhunStacks, encounter.ElapsedSeconds, encounter);
                                     if (strike.OnHitBuff is { ValueKind: JsonValueKind.Object } onHitSpec && foe.IsAlive)
-                                        Systems.CombatActSystem.GrantBuff(onHitSpec, strike.Caster, foe, encounter.ElapsedSeconds, 1.0, itemId, encounter, includeCasterSkillBonus: false);
+                                        Systems.CombatActSystem.GrantBuff(onHitSpec, strike.Caster, foe, encounter.ElapsedSeconds, 1.0, itemId, encounter, includeCasterSkillBonus: false, casterEffectiveStatsOverride: effectiveCasters[s]);
                                 }
                                 Systems.CombatActSystem.NotifyUnitAttacked(encounter, strike.Caster, foe, encounter.ElapsedSeconds);
                                 if (hpSpent <= 0)
@@ -294,7 +296,7 @@ public static partial class DuelScriptEngine
                         {
                             encounter.ActionRecorder?.EndAction();
                         }
-                        if (hpSpent > 0)
+                        if (hpSpent > 0 || strike.ManaCost > 0)
                             EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
                                 trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
                         strike.Runtime.Balances[itemId] = strike.Runtime.Balances.GetValueOrDefault(itemId) - 1d;

@@ -66,7 +66,7 @@ public sealed class PostgresRedeemRepository(
                     SELECT a.is_bot
                     FROM identity.players p
                     JOIN identity.accounts a ON a.account_id = p.account_id
-                    WHERE p.player_id = $1 AND a.status = 1
+                    WHERE p.player_id = $1 AND p.status = 1 AND a.status = 1
                     LIMIT 1
                     """);
                 botCmd.Parameters.Add(new NpgsqlParameter { Value = playerId });

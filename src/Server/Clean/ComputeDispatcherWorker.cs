@@ -212,7 +212,8 @@ public sealed class ComputeDispatcherWorker(
                 || string.IsNullOrWhiteSpace(request.HeadChecksum)
                 || string.IsNullOrWhiteSpace(request.HeadGameDataFingerprint)
                 || request.Sections is null || request.Sections.Count != PlayerSectionKinds.All.Count
-                || request.Sections.Any(section => section is null || string.IsNullOrEmpty(section.PayloadBase64)))
+                || request.Sections.Any(section => section is null || string.IsNullOrEmpty(section.PayloadBase64))
+                || !HasValidAssetBalances(request.AssetBalances))
             {
                 metrics.RecordJobDead(node);
                 await committer.FailWithDiagnosticsAsync(claim, "INVALID_INPUT", "input_payload 无效", retryable: false,
@@ -580,6 +581,25 @@ public sealed class ComputeDispatcherWorker(
         long DecodedBytes,
         long SimulatedMilliseconds);
 
+    /// <summary>校验任务携带的冻结资产余额快照是否符合行数上限（4096）、正有限数量与唯一键契约。</summary>
+    public static bool HasValidAssetBalances(IReadOnlyList<ComputeAssetBalance>? balances)
+    {
+        if (balances is null) return true;
+        if (balances.Count > ComputeDispatchContract.MaxAssetBalancesPerJob) return false;
+        var keys = new HashSet<(string, string)>(balances.Count);
+        foreach (var row in balances)
+        {
+            if (row is null
+                || string.IsNullOrWhiteSpace(row.AssetId) || row.AssetId.Length > 128
+                || row.Variant is null || row.Variant.Length > 128
+                || !double.IsFinite(row.Quantity) || row.Quantity <= 0 || row.Version < 0
+                || !keys.Add((row.AssetId, row.Variant)))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 }
 
 /// <summary>

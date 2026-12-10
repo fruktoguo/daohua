@@ -46,6 +46,7 @@ function resolveUpdater<T>(next: Updater<T>, prev: T): T {
 }
 
 export interface SimulatorSessionState {
+  sessionEpoch: number
   initialized: boolean
   activeTab: SimulatorTopTab
   mobileConfigPane: SimulatorMobileConfigPane
@@ -101,6 +102,7 @@ export interface SimulatorSessionState {
  * 仅在页面刷新或显式点击重置时清空重捕。
  */
 export const useSimulatorStore = create<SimulatorSessionState>((set) => ({
+  sessionEpoch: 0,
   initialized: false,
   activeTab: 'config',
   mobileConfigPane: 'party',
@@ -147,7 +149,8 @@ export const useSimulatorStore = create<SimulatorSessionState>((set) => ({
   setPreview: (next) => set((s) => ({ preview: resolveUpdater(next, s.preview) })),
   setConfigDirty: (next) => set((s) => ({ configDirty: resolveUpdater(next, s.configDirty) })),
   resetSession: () =>
-    set({
+    set((s) => ({
+      sessionEpoch: s.sessionEpoch + 1,
       initialized: false,
       activeTab: 'config',
       mobileConfigPane: 'party',
@@ -170,5 +173,5 @@ export const useSimulatorStore = create<SimulatorSessionState>((set) => ({
       runStamp: null,
       preview: null,
       configDirty: 0,
-    }),
+    })),
 }))

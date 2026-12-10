@@ -32,7 +32,7 @@ public static class ComputeContract
     /// <summary>单个 section 载荷解压后的原始 JSON 最大字节数（与 SectionCodec.MaxRawBytes 一致：4 MiB）。</summary>
     public const int MaxRawBytesPerSection = 4 * 1024 * 1024;
     /// <summary>单任务资产余额快照的最大行数（与主服 ComputeDispatchContract.MaxAssetBalancesPerJob 一致）。</summary>
-    public const int MaxAssetBalancesPerJob = 1024;
+    public const int MaxAssetBalancesPerJob = 4096;
     /// <summary>单任务资产增量回传的最大行数（与主服 ComputeDispatchContract.MaxAssetDeltasPerResult 一致）。</summary>
     public const int MaxAssetDeltasPerResult = 512;
     /// <summary>玩家显示名长度上限（与 PlayerAggregate 构造器不变量一致，改名规则另由领域层裁决）。</summary>

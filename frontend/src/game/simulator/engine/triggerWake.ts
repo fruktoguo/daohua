@@ -224,24 +224,51 @@ interface UnitSnap {
   permanentBuffCount: number
   buffStackSum: number
   buffExpirySum: number
+  buffSignature: number
   threat: number
   stats: CombatantStats | null
+}
+
+function mixBuffSignature(buffId: string, stacks: number, quantizedExpiryMicros: number): number {
+  let h = 2166136261
+  for (let i = 0; i < buffId.length; i++) {
+    h = Math.imul(h ^ buffId.charCodeAt(i), 16777619) >>> 0
+  }
+  const stackBits = Math.round(stacks * 1024) | 0
+  h = Math.imul(h ^ stackBits, 0x9e3779b1) >>> 0
+  const expLo = quantizedExpiryMicros | 0
+  const expHi = Math.floor(quantizedExpiryMicros / 4294967296) | 0
+  h = Math.imul(h ^ expLo, 0x85ebca6b) >>> 0
+  h = Math.imul(h ^ expHi, 0xc2b2ae35) >>> 0
+  h ^= h >>> 16
+  h = Math.imul(h, 0x85ebca6b) >>> 0
+  h ^= h >>> 13
+  h = Math.imul(h, 0xc2b2ae35) >>> 0
+  h ^= h >>> 16
+  return h >>> 0
 }
 
 function captureUnitSnap(unit: CombatantState, castingVisible: boolean): UnitSnap {
   let stackSum = 0
   let expirySum = 0
   let permanentCount = 0
+  let buffSignature = 0
   const buffs = unit.buffs
   for (let i = 0; i < buffs.length; i++) {
-    stackSum += buffs[i].stacks
+    const buff = buffs[i]
+    stackSum += buff.stacks
     // 排除常驻哨兵到期时间（BATTLE_LIFETIME_SECONDS / 非有限值），防止高精度吞没或溢出 +Infinity 导致漏唤醒
-    const exp = buffs[i].expiresAtSeconds
-    if (!Number.isFinite(exp) || exp >= BATTLE_LIFETIME_SECONDS / 2) {
+    const exp = buff.expiresAtSeconds
+    const isPermanent = !Number.isFinite(exp) || exp >= BATTLE_LIFETIME_SECONDS / 2
+    if (isPermanent) {
       permanentCount++
     } else {
       expirySum += exp
     }
+    buffSignature =
+      (buffSignature +
+        mixBuffSignature(buff.buffId, buff.stacks, isPermanent ? -1 : Math.round(exp * 1_000_000))) >>>
+      0
   }
   return {
     hp: unit.hitpoints,
@@ -253,6 +280,7 @@ function captureUnitSnap(unit: CombatantState, castingVisible: boolean): UnitSna
     permanentBuffCount: permanentCount,
     buffStackSum: stackSum,
     buffExpirySum: expirySum,
+    buffSignature,
     threat: unit.effectiveThreat,
     stats: unit.stats,
   }
@@ -282,7 +310,8 @@ function diffUnitList(
         prev.buffCount !== snap.buffCount ||
         prev.permanentBuffCount !== snap.permanentBuffCount ||
         prev.buffStackSum !== snap.buffStackSum ||
-        prev.buffExpirySum !== snap.buffExpirySum
+        prev.buffExpirySum !== snap.buffExpirySum ||
+        prev.buffSignature !== snap.buffSignature
       ) {
         ch |= UnitChannel.Buff
       }

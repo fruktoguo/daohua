@@ -1063,8 +1063,10 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     /// </summary>
     internal static void GrantBuff(JsonElement buff, CombatantState caster, CombatantState target,
         double grantedAtSeconds, double levelGrowth, string abilityId, CombatEncounterState? encounter = null,
-        bool includeCasterSkillBonus = true, double? stacksOverride = null)
+        bool includeCasterSkillBonus = true, double? stacksOverride = null,
+        CombatantStats? casterEffectiveStatsOverride = null)
     {
+        var casterEffective = casterEffectiveStatsOverride ?? caster.EffectiveStats;
         var baseBuffId = CombatBuffSpec.ResolveGrantedId(buff, abilityId);
         var policy = AbilityText(buff, "stackPolicy") ?? "capped";
         var buffId = policy == "perCaster" ? $"{baseBuffId}:{caster.Id}" : baseBuffId;
@@ -1076,11 +1078,11 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
         var noLevelGrowth = AbilityFlag(buff, "noLevelGrowth");
         var effectiveLevelGrowth = noLevelGrowth ? 1.0 : levelGrowth;
         var skillMult = includeCasterSkillBonus && !noLevelGrowth
-            ? PercentValue.Multiplier(caster.EffectiveStats.SkillBonusPoints, PercentCurveMode.Linear)
+            ? PercentValue.Multiplier(casterEffective.SkillBonusPoints, PercentCurveMode.Linear)
             : 1.0;
         var growth = effectiveLevelGrowth * skillMult;
         var effectGrowth = hasStackDerivation ? 1.0 : effectiveLevelGrowth;
-        var initialStacks = stacksOverride ?? InitialStacks(buff, caster, target, growth);
+        var initialStacks = stacksOverride ?? InitialStacks(buff, caster, casterEffective, target, growth);
         var proposedExpiry = grantedAtSeconds + Math.Max(0, AbilityNumber(buff, "durationSeconds"));
         var grant = new CombatBuffState(buffId,
             proposedExpiry, initialStacks,
@@ -1106,8 +1108,8 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
     /// 均无动态派生时显式 <c>baseStacks</c> 作为强度基底乘 <paramref name="growth"/> 并向上取整，未显式配置时为固定 1 层。
     /// </summary>
     /// <param name="growth">等级成长 × 技能增幅；已损气血阈值与层数百分比共用同一成长乘区。</param>
-    private static double InitialStacks(JsonElement buff, CombatantState caster, CombatantState target,
-        double growth)
+    private static double InitialStacks(JsonElement buff, CombatantState caster, CombatantStats casterEffective,
+        CombatantState target, double growth)
     {
         var hasFixedBaseStacks = buff.TryGetProperty("baseStacks", out _);
         var baseStacks = hasFixedBaseStacks
@@ -1125,8 +1127,8 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             // 基础层数（缺省 1，山鬼谣为 5）+ 百分比额外层数；等级与技能增幅只提升百分比，不改变每层回血量；
             // 施法者实时治疗增幅（Linear）作为独立乘区放大总基础层数，严格向下取整并保底 1 层。
             // epsilon 吸收二进制浮点在整数边界上的下偏。
-            var extraStacks = Math.Max(0, caster.EffectiveStats.SpellAttack) * spellAttackPercent * growth;
-            var healingMult = PercentValue.Multiplier(caster.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear);
+            var extraStacks = Math.Max(0, casterEffective.SpellAttack) * spellAttackPercent * growth;
+            var healingMult = PercentValue.Multiplier(casterEffective.Effects.HealingBonusPoints, PercentCurveMode.Linear);
             var totalStacks = (baseStacks + extraStacks) * healingMult;
             return Math.Max(1, Math.Floor(totalStacks + 1e-9));
         }

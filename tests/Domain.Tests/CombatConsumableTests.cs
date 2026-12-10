@@ -256,18 +256,25 @@ public sealed class CombatConsumableTests
         player.ConfigureAutoUse("combat", 0, DiskId.Value, 1, true, AutoUseSlotState.SlotGroupGeneral);
         player.Enqueue(new ActionIntent(new ActionId("combat.test"), -1), Baseline, catalog.Actions);
 
-        // T+8：入场扣第 1 件充入 2s（5s~7s 耗竭），无 CD 立即在战中续补第 2 件；
-        // 此时已扣除全部 2 件，第 2 件处于生效中（约剩 1s）。
+        // T+8：5s 入场扣第 1 件充入 2s，7s 首击被击倒进入 10s 原地复活等待（7s~17s）且第 1 件同刻耗竭；
+        // 躺尸期间严禁误吞第 2 件阵盘，库存保留 1 件待起身补能。
         SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(8), catalog, wallet)
             .AssetDeltas.ToList().ForEach(wallet.Apply);
+        Assert.Equal(1d, wallet.Get(new AssetKey(DiskId)));
+        Assert.Equal(0d, player.Settings.AutoUseSlots[0].RemainingDurationSeconds);
+        Assert.Equal(0d, player.Settings.AutoUseSlots[0].CooldownUntilUnixSeconds);
+
+        // T+17.5：17s 原地复活起身瞬间精确切窗补能第 2 件并重新注入 Buff（剩余 1.5s）。
+        SimulationEngine.AdvanceTo(player, Baseline.AddMilliseconds(17_500), catalog, wallet)
+            .AssetDeltas.ToList().ForEach(wallet.Apply);
         Assert.Equal(0d, wallet.Get(new AssetKey(DiskId)));
-        Assert.InRange(player.Settings.AutoUseSlots[0].RemainingDurationSeconds, 0, 2);
+        Assert.InRange(player.Settings.AutoUseSlots[0].RemainingDurationSeconds, 1.0, 2.0);
         Assert.Equal(0d, player.Settings.AutoUseSlots[0].CooldownUntilUnixSeconds);
         var buffs = player.Actions[0].Expedition?.PlayerState?.Buffs ?? [];
         Assert.Contains(buffs, buff => buff.BuffId == "formation.test");
 
-        // T+15：第 2 件也自然耗竭，钱包已空不再续补，冷却恒为 0。
-        SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(15), catalog, wallet)
+        // T+20：第 2 件也自然耗竭，钱包已空不再续补，冷却恒为 0。
+        SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(20), catalog, wallet)
             .AssetDeltas.ToList().ForEach(wallet.Apply);
         Assert.Equal(0d, wallet.Get(new AssetKey(DiskId)));
         Assert.Equal(0d, player.Settings.AutoUseSlots[0].RemainingDurationSeconds);

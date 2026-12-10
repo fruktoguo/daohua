@@ -265,6 +265,7 @@ public sealed class CombatFactTracker
         public int PermanentBuffCount;
         public double BuffStackSum;
         public double BuffExpirySum;
+        public uint BuffSignature;
         public double Threat;
         public CombatantStats? Stats;
     }
@@ -348,7 +349,8 @@ public sealed class CombatFactTracker
             if (prev.PendingSkillIndex != snap.PendingSkillIndex) ch |= UnitChannel.Casting;
             if (prev.Threat != snap.Threat) ch |= UnitChannel.Threat;
             if (prev.BuffCount != snap.BuffCount || prev.PermanentBuffCount != snap.PermanentBuffCount
-                || prev.BuffStackSum != snap.BuffStackSum || prev.BuffExpirySum != snap.BuffExpirySum) ch |= UnitChannel.Buff;
+                || prev.BuffStackSum != snap.BuffStackSum || prev.BuffExpirySum != snap.BuffExpirySum
+                || prev.BuffSignature != snap.BuffSignature) ch |= UnitChannel.Buff;
             // 新增数组槽位（波次注入）无上一次快照：全通道翻转。
             if (snapshots[i].Stats is null && snap.Stats is not null) ch = (UnitChannel)0xFF;
             snapshots[i] = snap;
@@ -369,17 +371,27 @@ public sealed class CombatFactTracker
     {
         double stackSum = 0, expirySum = 0;
         var permanentCount = 0;
+        uint buffSignature = 0;
         var buffs = unit.Buffs;
         for (var i = 0; i < buffs.Count; i++)
         {
-            stackSum += buffs[i].Stacks;
-            var exp = buffs[i].ExpiresAtSeconds;
+            var buff = buffs[i];
+            stackSum += buff.Stacks;
+            var exp = buff.ExpiresAtSeconds;
             // 常驻 Buff（如 double.MaxValue 哨兵或非有限值）独立计数不计入过期时间和，
             // 防止溢出为 +Infinity 或精度吞没限时 Buff 导致等层续期/等数替换漏置唤醒位。
-            if (!double.IsFinite(exp) || exp >= double.MaxValue / 2)
+            var isPermanent = !double.IsFinite(exp) || exp >= double.MaxValue / 2;
+            if (isPermanent)
                 permanentCount++;
             else
                 expirySum += exp;
+            unchecked
+            {
+                buffSignature += MixBuffSignature(
+                    buff.BuffId,
+                    buff.Stacks,
+                    isPermanent ? -1L : (long)Math.Round(exp * 1_000_000.0));
+            }
         }
         return new UnitSnapshot
         {
@@ -392,8 +404,30 @@ public sealed class CombatFactTracker
             PermanentBuffCount = permanentCount,
             BuffStackSum = stackSum,
             BuffExpirySum = expirySum,
+            BuffSignature = buffSignature,
             Threat = unit.EffectiveThreat,
             Stats = unit.Stats,
         };
+    }
+
+    /// <summary>对单条 Buff 的 (BuffId, Stacks, ExpiresAtSeconds) 计算零分配确定性混淆哈希，供顺序无关的无符号模加签名聚合。</summary>
+    private static uint MixBuffSignature(string buffId, double stacks, long quantizedExpiryMicros)
+    {
+        unchecked
+        {
+            var h = 2166136261u;
+            for (var i = 0; i < buffId.Length; i++)
+                h = (h ^ buffId[i]) * 16777619u;
+            var stackBits = (uint)(int)Math.Round(stacks * 1024.0);
+            h = (h ^ stackBits) * 0x9E3779B1u;
+            h = (h ^ (uint)quantizedExpiryMicros) * 0x85EBCA6Bu;
+            h = (h ^ (uint)((ulong)quantizedExpiryMicros >> 32)) * 0xC2B2AE35u;
+            h ^= h >> 16;
+            h *= 0x85EBCA6Bu;
+            h ^= h >> 13;
+            h *= 0xC2B2AE35u;
+            h ^= h >> 16;
+            return h;
+        }
     }
 }

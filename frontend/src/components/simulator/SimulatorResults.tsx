@@ -316,6 +316,11 @@ export const SimulatorResults = memo(function SimulatorResults({
   const [sortKey, setSortKey] = useState<SortKey>('default')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
 
+  useEffect(() => {
+    setGroupView(results.length > 1 ? 'comparison' : 'details')
+    setSelectedIndex(0)
+  }, [results])
+
   const safeIndex = Math.min(selectedIndex, Math.max(0, results.length - 1))
   const current = results[safeIndex]
   const safeMemberIndex = current ? Math.min(selectedMemberIndex, Math.max(0, current.members.length - 1)) : 0
@@ -1399,7 +1404,7 @@ export const SimulatorResults = memo(function SimulatorResults({
                       <span className="wasm-sim-strip-label">{t('combat.simulator.result.slots')}</span>
                       <div className="wasm-sim-item-chips">
                         {currentMember.combatAutoUseSlots.map((slot, i) => {
-                          const isVirtualUnlimited = Boolean(slot.itemId) && slot.quantity >= 900_000
+                          const isVirtualUnlimited = Boolean(slot.enabled && slot.itemId) && slot.quantity >= 900_000_000
                           const consumed = slot.itemId ? (consumedByItem.get(slot.itemId) ?? 0) : 0
                           return (
                             <span key={i} className="wasm-sim-tag">

@@ -239,4 +239,37 @@ public sealed class TriggerWakeTests
         var d2 = tracker.Advance(encounter);
         Assert.True((d2.Allies![0] & UnitChannel.Buff) != 0);
     }
+
+    /// <summary>
+    /// 同数量、同层数、同为常驻的 Buff 原地替换（如 1 层常驻 buff.woyaodashige 替换为 1 层常驻 buff.dantiaowang）
+    /// 必须通过条目级 BuffSignature 唤醒 UnitChannel.Buff，且仅调换 Buff 顺序时签名保持顺序无关不误唤醒。
+    /// </summary>
+    [Fact]
+    public void FactTracker_SameCountPermanentBuffReplacement_WakesBuffChannel_AndOrderIsInvariant()
+    {
+        var stats = CombatantStats.Create(5_000, 50, 10, 1.0);
+        var encounter = CombatEncounterState.CreateAllied("wake.perm.replace", 44,
+            [new CombatantTemplate(stats)], 0, [new CombatantTemplate(stats)]);
+        var self = encounter.PlayerAllies[0];
+        self.AddBuff(new CombatBuffState("buff.woyaodashige", double.MaxValue, 1, "我要打十个"));
+
+        var mask = TriggerWakePlanner.ResolveMask(
+            [Trigger("self", "buff-stacks", "greater-than-equal", value: 1, buffId: "buff.dantiaowang")], false);
+        var tracker = new CombatFactTracker(encounter);
+
+        self.RemoveBuffsWhere(b => b.BuffId == "buff.woyaodashige");
+        self.AddBuff(new CombatBuffState("buff.dantiaowang", double.MaxValue, 1, "单挑王"));
+        var replaced = tracker.Advance(encounter);
+        Assert.True((replaced.Allies![0] & UnitChannel.Buff) != 0);
+        Assert.True(mask.WakesOn(replaced, 0));
+
+        // 再加入一条限时 Buff 后仅交换两条 Buff 的存储顺序：顺序无关聚合不得误报 UnitChannel.Buff。
+        self.AddBuff(new CombatBuffState("buff.xuanyuan", 12.5, 2, "玄元"));
+        _ = tracker.Advance(encounter);
+        self.RemoveBuffsWhere(_ => true);
+        self.AddBuff(new CombatBuffState("buff.xuanyuan", 12.5, 2, "玄元"));
+        self.AddBuff(new CombatBuffState("buff.dantiaowang", double.MaxValue, 1, "单挑王"));
+        var reordered = tracker.Advance(encounter);
+        Assert.Equal(UnitChannel.None, reordered.Allies![0] & UnitChannel.Buff);
+    }
 }

@@ -1647,6 +1647,53 @@ const TOP_CHANGED_SECTIONS_PATH: readonly string[] = ['changedSections']
  * 解码服务端下发的增量快照补丁 DTO。
  * 只反序列化本次发生变更的 Section 与资产差量，生成轻量级的 PlayerPatch 对象供状态机就地合入。
  */
+function equalStringArray(left: readonly string[] | undefined, right: readonly string[]): boolean {
+  if (!left || left.length !== right.length) return false
+  for (let i = 0; i < left.length; i++) {
+    if (left[i] !== right[i]) return false
+  }
+  return true
+}
+
+function equalTraitProgressArray(left: readonly TraitProgress[] | undefined, right: readonly TraitProgress[] | undefined): boolean {
+  if (left === right) return true
+  if (!left || !right || left.length !== right.length) return false
+  for (let i = 0; i < left.length; i++) {
+    if (left[i].id !== right[i].id || left[i].level !== right[i].level || left[i].exp !== right[i].exp) return false
+  }
+  return true
+}
+
+function equalTriggerRecords(
+  left: Record<string, CombatTrigger[]> | undefined,
+  right: Record<string, CombatTrigger[]> | undefined,
+): boolean {
+  if (left === right) return true
+  if (!left || !right) return false
+  const leftKeys = Object.keys(left)
+  const rightKeys = Object.keys(right)
+  if (leftKeys.length !== rightKeys.length) return false
+  for (const key of leftKeys) {
+    const a = left[key]
+    const b = right[key]
+    if (!b || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) {
+      if (
+        a[i].dependency !== b[i].dependency
+        || a[i].condition !== b[i].condition
+        || a[i].comparator !== b[i].comparator
+        || a[i].value !== b[i].value
+        || (a[i].buffId ?? null) !== (b[i].buffId ?? null)
+        || (a[i].abilityId ?? null) !== (b[i].abilityId ?? null)
+        || Boolean(a[i].holdBasicAttack) !== Boolean(b[i].holdBasicAttack)
+      ) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
 export async function decodePlayerSnapshotDeltaDto(
   dto: PlayerSnapshotDeltaDto,
   current: PlayerSnapshot,
@@ -1712,7 +1759,18 @@ export async function decodePlayerSnapshotDeltaDto(
     }
   }
   if (sections.has('progression')) {
-    patch.stats = mapStats(sections.get('progression'))
+    const nextStats = mapStats(sections.get('progression'))
+    const prevStats = current.stats
+    if (prevStats) {
+      if (equalStringArray(prevStats.traitIds, nextStats.traitIds)) nextStats.traitIds = prevStats.traitIds
+      if (equalStringArray(prevStats.defeatedMonsterIds, nextStats.defeatedMonsterIds)) {
+        nextStats.defeatedMonsterIds = prevStats.defeatedMonsterIds
+      }
+      if (equalTraitProgressArray(prevStats.unlockedTraits, nextStats.unlockedTraits)) {
+        nextStats.unlockedTraits = prevStats.unlockedTraits
+      }
+    }
+    patch.stats = nextStats
     const realm = calculateRealmProgress(patch.stats.experience, patch.stats.realmLevel,
       serverExpToNextCap(patch.stats.expToNextLinggen, patch.stats.realmLevel))
     patch.isPendingBreakthrough = realm.expToNext > 0 && realm.expToNext - realm.currentLayerExp <= 0.0001 && patch.stats.experience > 0
@@ -1723,7 +1781,46 @@ export async function decodePlayerSnapshotDeltaDto(
     patch.combatResources = combat.resources
     patch.combatAttributes = combat.attributes
   }
-  if (sections.has('loadout')) patch.combat = mapLoadout(sections.get('loadout'))
+  if (sections.has('loadout')) {
+    const nextCombat = mapLoadout(sections.get('loadout'))
+    const prevCombat = current.combat
+    if (prevCombat) {
+      if (
+        prevCombat.abilitySlots.length === nextCombat.abilitySlots.length
+        && prevCombat.abilitySlots.every(
+          (s, i) => s.abilityId === nextCombat.abilitySlots[i].abilityId && s.level === nextCombat.abilitySlots[i].level,
+        )
+      ) {
+        nextCombat.abilitySlots = prevCombat.abilitySlots
+      }
+      if (
+        prevCombat.equipment
+        && nextCombat.equipment
+        && prevCombat.equipment.length === nextCombat.equipment.length
+        && prevCombat.equipment.every(
+          (eq, i) =>
+            eq.itemId === nextCombat.equipment![i].itemId
+            && eq.enhancementLevel === nextCombat.equipment![i].enhancementLevel,
+        )
+      ) {
+        nextCombat.equipment = prevCombat.equipment
+      }
+      if (
+        prevCombat.learnedAbilityIds
+        && nextCombat.learnedAbilityIds
+        && equalStringArray(prevCombat.learnedAbilityIds, nextCombat.learnedAbilityIds)
+      ) {
+        nextCombat.learnedAbilityIds = prevCombat.learnedAbilityIds
+      }
+      if (equalTriggerRecords(prevCombat.abilityTriggers, nextCombat.abilityTriggers)) {
+        nextCombat.abilityTriggers = prevCombat.abilityTriggers
+      }
+      if (equalTriggerRecords(prevCombat.consumableTriggers, nextCombat.consumableTriggers)) {
+        nextCombat.consumableTriggers = prevCombat.consumableTriggers
+      }
+    }
+    patch.combat = nextCombat
+  }
   if (sections.has('duel')) patch.duel = mapDuel(sections.get('duel'))
   if (sections.has('buffs')) patch.buffs = mapBuffs(sections.get('buffs'))
   if (sections.has('action_queue')) {

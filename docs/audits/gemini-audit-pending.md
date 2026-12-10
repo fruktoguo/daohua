@@ -512,14 +512,17 @@
 - **类别**：单人 PVE 战斗数值语义 / 在线与离线确定性一致裁定
 - **精确位置**：
   - `src/Ecs/Systems/ActionExecutionRules.Resources.cs:78-115, 290-335`（`PrepareResourceBoundaryCore` / `CompleteResourceRegeneration`）
+  - `src/Ecs/Systems/CombatActionRules.cs`（`FlushCombatState` / `SyncLiveEncounterResources`）
   - `src/Ecs/Systems/CombatBuffTickSystem.cs`（战内 5s 周期气血/灵力自然回复）
   - `frontend/src/game/simulator/engine/resourceBoundaries.ts`
+  - `frontend/src/game/simulator/engine/liveCombatBattle.ts`
 - **现象与量化影响**：
   - 单人 PVE 处于 `Expedition.Phase == Combat` 期间，战内 `CombatBuffTickSystem` 已按 5s 战斗时钟结算角色自然回血回蓝；与此同时外层 `ActionExecutionRules.Resources` 仍未在 `Phase == Combat` 时冻结 `RegenCarrySeconds`，继续每 5s 墙钟触发一次 `CompleteResourceRegeneration` 并通过 `SyncLiveEncounterResources` 灌入活跃战斗实例，导致单人 PVE 战内实际自然回复速率达到设计值的 **2 倍**（组队战斗已暂停外层回复，故组队与单人回复口径不一致），且外层回复写入时机随外部切片步长产生微幅边界差异。
+  - **第 33 轮补充取证（建议随本条一并收口，不另占新编号）**：① 野外遭遇 PVP 斗法回放窗口（`Expedition.Phase == Duel`）同样未被外层 `PrepareResourceBoundaryCore` 排除，回放驻留期间仍会运行外层 5s `CompleteResourceRegeneration` 抬高斗法结束后的残血/残蓝；② C# 侧 `FlushCombatState` 与 TS 模拟器 `LiveCombatBattle` 在外层自然回复灌入时机上存在 C# `2×` vs TS `1×` 实时气血/灵力同步分叉，待拍板冻结交战相位外层自然回复后可一次性彻底对齐。
 - **需二次确认原因**：
   - 在 `Phase == Combat` 期间暂停外层 `CompleteResourceRegeneration` 会使单人 PVE 战内自然回血回蓝减半回归单份设计值，直接影响低境界开荒续航平衡与 `frontend/src/game/simulator/__golden__/` 黄金基线预期。
 - **唯一推荐方案**：
-  - 与组队远征保持同一口径：单人远征处于 `Expedition.Phase == Combat` 时暂停外层 `RegenCarrySeconds` 累加与 `CompleteResourceRegeneration`（仅在旅行/搜寻等非交战相位执行外层 5s 自然回复），双端 C# 与 TS 模拟器同步切换并刷新黄金测试基线。
+  - 与组队远征保持同一口径：单人远征处于 `Expedition.Phase is Combat or Duel` 时统一暂停外层 `RegenCarrySeconds` 累加与 `CompleteResourceRegeneration`（仅在旅行/搜寻/复活等待等非交战相位执行外层 5s 自然回复），双端 C# 与 TS 模拟器同步切换并刷新黄金测试基线。
 - **用户裁定批注**：`[待决定]`
 
 ---
@@ -836,4 +839,41 @@
 - **代码定位**：`docs/design/总纲/03-修仙境界与四乘区数值底座.md:38-88`、`docs/design/总纲/06-持续消耗品机制与生活制造体系.md:323`、`docs/design/总纲/07-战斗数值与内视规约.md:340`、`docs/design/总纲/19-名词术语对照表.md:87`、`docs/design/总纲/index.html:2316, 2623, 5187`；对照 `config/game-data/actions/alchemy.json:137`、`src/Domain/Player/GenjiRules.cs:67-68`、`src/Domain/Player/PlayerAggregate.cs:863, 1534-1537`
 - **根因与影响**：主干代码已将突破上限暂封顶于 `Lv.42`（半步金丹）并将 `alchemy.refine-zhuji-pill` / `ZhujiPillRecipeRealmLevel` 临时上调至 `Lv.99`，而《总纲》第 03/06/07/19 篇与阅读器快照仍仅记载正式版 `Lv.31`（筑基一层）解锁口径。
 - **可选裁定方向**：A. 保留《总纲》正式版 `Lv.31` 终态设计基准不动，在对应条目旁补充「内测阶段暂封顶 `Lv.42`、筑基丹配方临时锁定 `Lv.99`」注记并执行 `node scripts/sync-master-viewer.mjs`；B. 确认《总纲》仅记录正式版终态设定，无需注记内测临时闸门。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 46. `[GA-PEND-046]` 传音 `ChatRuntime.SendAsync` 未核验 `{{order}}`/`{{guide}}`/`{{party}}`/`{{item}}` 富文本胶囊真伪，且 `chatMarkup.ts` 将长度 `>10` 的任意 URL/文本识别为 `<ChatSticker>`（聊天防伪与外链表情边界裁定）
+
+- **首次检出轮次**：2026-12-10 第 33 轮
+- **类别**：传音富文本协议安全 / 社交防钓鱼与外链图片隐私边界
+- **精确位置**：
+  - `src/Server/Clean/Social/ChatRuntime.cs`（`SendAsync` 消息正文校验链）
+  - `frontend/src/game/chatMarkup.ts:420-436`（表情标记解析 `|| trimmed.length > 10`）
+  - `frontend/src/components/ChatMessageContent.tsx`（胶囊与 `<ChatSticker>` 渲染）
+- **现象与量化影响**：
+  - 服务端 `ChatRuntime.SendAsync` 当前仅校验消息字数、速率与敏感词，未对玩家手输报文中的 `{{order:...}}`、`{{guide:...}}`、`{{party:...}}`、`{{item:...}}` 胶囊参数与真实坊市挂单/攻略帖/队伍/持仓对账，恶意玩家可伪造低价极品挂单胶囊或虚假队伍招募卡片误导点击；
+  - 同时前端 `chatMarkup.ts:429` 在解析贴纸标记时包含宽松条件 `|| trimmed.length > 10`，会将非白名单托管的任意外部 URL 渲染为 `<ChatSticker>`，可能被用于构造死链裂图刷屏或借助第三方图片地址探测在线玩家客户端出口 IP。
+- **需二次确认原因**：
+  - 限制玩家自由手敲未持有物品图鉴胶囊（如聊配装时引用未拥有的天阶装备）或收紧自定义贴纸外链白名单，直接改变聊天分享交互自由度与贴纸中继协议约定，需产品侧拍板边界。
+- **唯一推荐方案**：
+  - 允许 `{{item:...}}` 等纯图鉴知识引用免持仓发送（仅由服务端按权威配表校正 `itemId` 合法性并剥离伪造显示名），对含交易/社交诱导属性的 `{{order:...}}` 与 `{{party:...}}` 在 `ChatRuntime.SendAsync` 校验对应订单/队伍真实存在（否则降级为普通纯文本），并将前端贴纸 URL 限定为本站 `/api/v1/stickers/` 中继路径或显式白名单源（移除 `trimmed.length > 10` 无条件放行分支）。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 47. `[GA-PEND-047]` 英文模式（`en-US`）下 `<UnitNumber>` / `formatUnitNumber` / `formatChineseSplitNumber` 仍输出中文万进制汉字（`万` / `亿` / `兆`）及既有单测断言口径裁定
+
+- **首次检出轮次**：2026-12-10 第 33 轮
+- **类别**：多语言数值缩写规范 / 修仙风味与国际惯例取舍
+- **精确位置**：
+  - `frontend/src/components/UnitNumber.tsx`
+  - `frontend/src/game/format.ts`（`formatUnitNumber` / `formatChineseSplitNumber`）
+  - `frontend/src/i18n/runtimeLocalization.test.mjs:177, 186`（显式断言英文环境下输出 `500万`）
+- **现象与量化影响**：
+  - 切换为 `en-US` 语言后，全站修为、灵石、伤害与挂单总额经 `<UnitNumber>` / `formatUnitNumber` 缩写时仍按 `10^4` 万进制输出中文汉字 `万`、`亿`、`兆`（例如 `500万`），且 `runtimeLocalization.test.mjs:177, 186` 当前显式锁定了 `500万` 断言，英文母语玩家无法直读数量级。
+- **需二次确认原因**：
+  - 切换为西文千进制 `K / M / B / T` 会改变英文模式下的分段阈值（`10^3` vs `10^4`）与紧凑胶囊宽度预算，且需同步改写 `runtimeLocalization.test.mjs` 既有契约断言。
+- **唯一推荐方案**：
+  - 按当前激活语言分流：`zh-CN` / `zh-TW`（及 `ja-JP` / `ko-KR` 汉字文化圈或按各自万进制词条）保持 `万 / 亿 / 兆` 四位分节，而 `en-US` 等西文语言在 `formatUnitNumber` / `<UnitNumber>` 中自动切换为千进制 `K / M / B / T`（悬停完整数字采用对应 locale 的千分位分隔符），并同步更新 `runtimeLocalization.test.mjs` 断言。
 - **用户裁定批注**：`[待决定]`

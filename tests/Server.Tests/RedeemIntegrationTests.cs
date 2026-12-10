@@ -93,6 +93,33 @@ public sealed class RedeemIntegrationTests
         Assert.Equal(RedeemOperationFailure.Exhausted, exhausted.Failure);
     }
 
+    /// <summary>
+    /// 账号正常但角色行已停用（p.status != 1）时必须拒绝兑换且不消耗任何批次名额或落账资产。
+    /// </summary>
+    [Fact]
+    public async Task DisabledPlayerStatus_RejectsRedeemWithoutConsumingQuota()
+    {
+        await using var fixture = await RedeemFixture.CreateAsync();
+        var disabledPlayer = await fixture.CreatePlayerAsync("停用角色", isBot: false);
+        await fixture.Sql("UPDATE identity.players SET status = 0 WHERE player_id = $1", disabledPlayer);
+
+        fixture.Clock.SetNow(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
+        var created = await fixture.Runtime.CreateUniversalAsync(new OpsCreateUniversalRedeemRequest(
+            Code: "STATUSGUARD",
+            Title: "角色状态门控礼",
+            Rewards: [new RedeemRewardDto(DailyCheckinRules.RewardItemId, 100)],
+            MaxClaims: 1,
+            ExpireDays: 7,
+            NeverExpire: false));
+
+        var rejected = await Assert.ThrowsAsync<RedeemOperationException>(() =>
+            fixture.Runtime.RedeemAsync(disabledPlayer, "STATUSGUARD").AsTask());
+        Assert.Equal(RedeemOperationFailure.PlayerNotFound, rejected.Failure);
+        Assert.Equal(0d, await fixture.GetAssetBalanceAsync(disabledPlayer, DailyCheckinRules.RewardItemId, ""));
+        Assert.Equal(0L, await fixture.CountAsync(
+            "SELECT claimed_count::bigint FROM economy.redeem_batches WHERE batch_id = $1", created.Batch.BatchId));
+    }
+
     [Fact]
     public async Task SingleUseBatch_PreventsConcurrentDoubleSpend_AndLimitsOneCodePerPlayerInSameBatch()
     {

@@ -61,13 +61,46 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
   const abilities = useGameStore(state => state.abilities)
   const items = useGameStore(state => state.items)
   const traitIds = useGameStore(state => state.stats?.traitIds)
-  const combatAutoUseSlots = useGameStore(state => state.queue.autoUseSlots.combat)
 
   const [activePicker, setActivePicker] = useState<{ index: number; anchor: HTMLElement } | null>(null)
   const [hoveredAbilityId, setHoveredAbilityId] = useState<string | null>(null)
-  const hasEquippedTalisman = Boolean(abilitySlots?.some(slot => slot.abilityId?.startsWith('item.')))
-  const needInventory = (activePicker !== null && Boolean(traitIds?.includes('trait.fufatianming'))) || hasEquippedTalisman
-  const inventory = useGameStore(state => (needInventory ? state.inventory : EMPTY_INVENTORY))
+  const hasFufaTianming = useMemo(() => Boolean(traitIds?.includes('trait.fufatianming')), [traitIds])
+  const pickerOpen = !locked && activePicker !== null
+  const needPickerTalismanState = pickerOpen && hasFufaTianming
+  const combatAutoUseSlots = useGameStore(state =>
+    needPickerTalismanState ? state.queue.autoUseSlots.combat : undefined,
+  )
+  const inventory = useGameStore(state => (needPickerTalismanState ? state.inventory : EMPTY_INVENTORY))
+  const equippedTalismanIds = useMemo(() => {
+    if (!abilitySlots) return []
+    const ids: string[] = []
+    for (let i = 1; i < abilitySlots.length; i++) {
+      const id = abilitySlots[i]?.abilityId
+      if (id && id.startsWith('item.') && !ids.includes(id)) ids.push(id)
+    }
+    return ids
+  }, [abilitySlots])
+  const equippedTalismanStockKey = useGameStore(state => {
+    if (equippedTalismanIds.length === 0) return ''
+    return equippedTalismanIds
+      .map(id => {
+        let sum = 0
+        for (const entry of state.inventory) {
+          if (entry.itemId === id && !entry.variant) sum += entry.amount
+        }
+        return `${id}:${sum}`
+      })
+      .join('|')
+  })
+  const equippedTalismanStocks = useMemo(() => {
+    const map = new Map<string, number>()
+    if (!equippedTalismanStockKey) return map
+    for (const part of equippedTalismanStockKey.split('|')) {
+      const sep = part.lastIndexOf(':')
+      if (sep > 0) map.set(part.slice(0, sep), Number(part.slice(sep + 1)) || 0)
+    }
+    return map
+  }, [equippedTalismanStockKey])
   // 触发条件按功法 ID 或符箓物品 ID 编辑（跟随实体而非槽位）。
   const [editingTrigger, setEditingTrigger] = useState<TriggerEditTarget | null>(null)
   useEffect(() => {
@@ -91,8 +124,6 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
     [learnedAbilities],
   )
 
-  const hasFufaTianming = useMemo(() => Boolean(traitIds?.includes('trait.fufatianming')), [traitIds])
-  const pickerOpen = !locked && activePicker !== null
   const pickerAbilityExperiences = useGameStore(state => (pickerOpen ? state.combat?.abilityExperiences : undefined))
   const hoveredAbilityExp = useGameStore(state =>
     hoveredAbilityId ? (state.combat?.abilityExperiences?.[hoveredAbilityId] ?? 0) : 0,
@@ -200,7 +231,7 @@ export const AbilitiesPanel = memo(function AbilitiesPanel({ locked }: { locked:
       const talismanId = slot.abilityId
       const metadata = resolveCatalogItemMetadata(talismanId, { itemDefinition: talismanItem, glyph: '符', tone: 'gold', t })
       const talismanName = resolveAssetName(t, talismanId, talismanItem?.name, metadata.label)
-      const amount = itemAmountFor(talismanId)
+      const amount = equippedTalismanStocks.get(talismanId) ?? 0
       const itemTriggers = consumableTriggers?.[talismanId] ?? talismanItem?.triggers ?? []
       const triggerCount = itemTriggers.length
       const categoryLabel = resolveItemCategoryLabel(resolveItemSubCategory(talismanId, talismanItem), t)

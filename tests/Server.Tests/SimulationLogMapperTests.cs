@@ -140,6 +140,79 @@ public sealed class SimulationLogMapperTests
         Assert.All(after.SnapshotRecent(), log => Assert.Equal(after.StreamId, log.StreamId));
     }
 
+    /// <summary>
+    /// 离线长挂机产出的前序关键系统提示（如 offline.capped）后接超过 200 条同模板行动完成事件时，
+    /// 反向扫描必须按折叠后组数计数：保留全部 240 次折叠计数且绝不吞没队首的 offline.capped。
+    /// </summary>
+    [Fact]
+    public void ToLogEvents_PreservesEarlySystemLogWhen240ConsecutiveActionLogsFoldIntoOneGroup()
+    {
+        var catalog = LoadCatalogFiles("equipment/weapons.json");
+        var buffer = new PlayerLogBuffer(200);
+        var events = new List<SimulationEvent>(241)
+        {
+            new(DateTimeOffset.UnixEpoch, "offline.capped", "离线修行已达上限 48 小时。")
+        };
+        for (var i = 1; i <= 240; i++)
+        {
+            events.Add(new SimulationEvent(
+                DateTimeOffset.UnixEpoch.AddSeconds(i * 10),
+                "action.completed",
+                "打造 枯藤法杖",
+                new ActionId("forge.kuteng-staff"),
+                new Dictionary<ItemId, double> { [new ItemId("equipment.kuteng-staff")] = 1 }));
+        }
+
+        var logs = SimulationLogMapper.ToLogEvents(events, catalog, buffer);
+        Assert.Equal(2, logs.Count);
+        Assert.Equal("离线修行已达上限 48 小时。", logs[0].Template);
+        Assert.Equal(1, logs[0].Count);
+        Assert.Contains("打造 枯藤法杖", logs[1].Template, StringComparison.Ordinal);
+        Assert.Equal(240, logs[1].Count);
+    }
+
+    /// <summary>
+    /// 队列非空时即便当拍未标脏 ActionQueue，只要发起单次 inspectedUnit 内视请求或关联段变化，
+    /// ProtocolSnapshotMapper.BuildDelta 也必须把 action_queue 纳入候选编码下发。
+    /// </summary>
+    [Fact]
+    public void BuildDelta_ReencodesActionQueueWhenInspectedUnitRequestedWithoutQueueDirtyBit()
+    {
+        var catalog = GameDataCatalog.BuiltIn;
+        var at = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "增量队列校验者", at, catalog.Fingerprint);
+        var cultAction = catalog.Actions.All.First();
+        player.Enqueue(new ActionIntent(cultAction.Id, 2), at, catalog.Actions);
+        Domain.Combat.PlayerAttributeResolver.Apply(player, catalog);
+        var snap1 = new PlayerRuntimeSnapshot(
+            player.PlayerId.Value,
+            player.AccountId.Value.ToString("D"),
+            player.DisplayName,
+            1,
+            at,
+            player.ExportState(),
+            1,
+            [],
+            TouchedSections: null,
+            WireAttributesChanged: false);
+
+        _ = ProtocolSnapshotMapper.BuildDelta(
+            snap1, catalog.Fingerprint, catalog, null,
+            null, null, out var baselineChecksums, out var baselineAssets);
+
+        // 仅触及 Loadout（未触及 ActionQueue）但队列非空：修改基线中 action_queue 校验和模拟跨段投影变化，验证候选集放行重编码。
+        var tamperedBaseline = new Dictionary<string, string>(baselineChecksums, StringComparer.Ordinal)
+        {
+            ["action_queue"] = "stale-checksum"
+        };
+        var loadoutOnly = new HashSet<PlayerSectionKind> { PlayerSectionKind.Loadout };
+        var snap2 = snap1 with { StateVersion = 2, TouchedSections = loadoutOnly, WireAttributesChanged = false };
+        var delta = ProtocolSnapshotMapper.BuildDelta(
+            snap2, catalog.Fingerprint, catalog, loadoutOnly,
+            tamperedBaseline, baselineAssets, out _, out _);
+        Assert.Contains(delta.ChangedSections, s => s.Section == "action_queue");
+    }
+
     /// <summary>在两条模拟事件之间确定性插入外部通知，复现多来源共享日志缓冲的序号交错。</summary>
     private sealed class InterleavedEvents(SimulationEvent[] events, Action onSecondRead) : IReadOnlyList<SimulationEvent>
     {

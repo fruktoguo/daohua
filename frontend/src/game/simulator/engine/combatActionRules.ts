@@ -610,7 +610,7 @@ export function tryGetCombatSustainedSlot(
   return { slot, item, consumable: item.consumable }
 }
 
-function rechargeCombatSustainedSlots(
+export function rechargeCombatSustainedSlots(
   player: SimPlayerRuntime,
   catalog: GameDataCatalog,
   wallet: AssetWallet | null,
@@ -619,6 +619,7 @@ function rechargeCombatSustainedSlots(
   deltas: Map<string, number>,
   events: SimEventTail,
 ): boolean {
+  if (battle.outcome !== CombatOutcome.Running || !battle.player.isAlive) return false
   let recharged = false
   for (let index = 0; index < player.state.autoUseSlots.length; index++) {
     const match = tryGetCombatSustainedSlot(player, catalog, index)
@@ -667,7 +668,7 @@ function rechargeCombatSustainedSlots(
     }
     player.markDirty(PlayerSectionKind.Settings)
     events.add({
-      atTicks: BigInt(Math.trunc(atUnix * 1000)) * TICKS_PER_MILLISECOND,
+      atTicks: BigInt(Math.round(atUnix * 1000)) * TICKS_PER_MILLISECOND,
       code: 'auto-use.activated',
       message: `自动使用 ${item.name}，可生效 ${formatTrimmedFixed(consumable.durationSeconds, 6)} 秒。`,
       actionId: null,

@@ -397,15 +397,27 @@ export function prepareResourceBoundaryCore(
       naturalStep = Math.min(naturalStep, untilCooldown)
       step = Math.min(step, untilCooldown)
     }
-    if (
-      inSoloActiveCombat &&
-      slot.remainingDurationSeconds > 1e-9 &&
-      tryGetCombatSustainedSlot(player, catalog, i) !== null
-    ) {
-      // 至少推进到能改变 100ns tick 刻度的最小正步长（1e-7s），避免亚 tick 尾差舍入成 0 步。
-      const untilDeplete = Math.max(slot.remainingDurationSeconds, 1e-7)
-      naturalStep = Math.min(naturalStep, untilDeplete)
-      step = Math.min(step, untilDeplete)
+    if (inSoloActiveCombat && tryGetCombatSustainedSlot(player, catalog, i) !== null) {
+      if (slot.remainingDurationSeconds > 1e-9) {
+        // 至少推进到能改变 100ns tick 刻度的最小正步长（1e-7s），避免亚 tick 尾差舍入成 0 步。
+        const untilDeplete = Math.max(slot.remainingDurationSeconds, 1e-7)
+        naturalStep = Math.min(naturalStep, untilDeplete)
+        step = Math.min(step, untilDeplete)
+      } else {
+        const exp = player.actions[0].expedition
+        if (
+          exp &&
+          exp.playerHitpoints <= 0 &&
+          exp.playerRespawnAtSeconds !== null &&
+          Number.isFinite(exp.playerRespawnAtSeconds) &&
+          exp.playerRespawnAtSeconds > exp.battleElapsedSeconds + 1e-9
+        ) {
+          // 躺尸期间耗尽的持续槽被存活守卫挂起：在原地复活起身点精确切窗立即补能，对齐在线调度与离线整窗。
+          const untilRespawn = Math.max(exp.playerRespawnAtSeconds - exp.battleElapsedSeconds, 1e-7)
+          naturalStep = Math.min(naturalStep, untilRespawn)
+          step = Math.min(step, untilRespawn)
+        }
+      }
     }
   }
   if (canEquipTalismanInAbilitySlot(player.state.traitIds)) {

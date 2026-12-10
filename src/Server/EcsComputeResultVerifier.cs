@@ -40,6 +40,8 @@ public sealed class EcsComputeResultVerifier(GameDataCatalog gameData, double ve
             if (candidate.LastSimulatedAtUnixMilliseconds < request.FromUnixMilliseconds
                 || candidate.LastSimulatedAtUnixMilliseconds > request.TargetUnixMilliseconds)
                 return ComputeVerificationResult.Rejected("结果模拟时钟超出冻结任务时间窗。");
+            if (!ComputeDispatcherWorker.HasValidAssetBalances(request.AssetBalances))
+                return ComputeVerificationResult.Rejected($"任务资产余额快照无效或行数超过上限 {ComputeDispatchContract.MaxAssetBalancesPerJob}。");
 
             var candidateDeltas = ComputeDispatcherWorker.ValidateAndMergeAssetDeltas(
                 request.PlayerId, request, candidate.AssetDeltas, gameData);
@@ -129,6 +131,8 @@ public sealed class EcsComputeResultVerifier(GameDataCatalog gameData, double ve
     private async ValueTask<DeterministicCatchUpResult> ReplayAsync(
         ComputeAdvanceJobRequest request, CancellationToken cancellationToken)
     {
+        if (!ComputeDispatcherWorker.HasValidAssetBalances(request.AssetBalances))
+            throw new InvalidDataException($"冻结源基线资产余额快照无效或行数超过上限 {ComputeDispatchContract.MaxAssetBalancesPerJob}。");
         var bundle = DecodeFrozenBundle(request);
         var balances = request.AssetBalances is { Count: > 0 } rows
             ? rows.Select(row => new AssetBalance(

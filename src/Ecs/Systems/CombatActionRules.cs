@@ -2602,9 +2602,11 @@ internal static class CombatActionRules
     /// 返回是否有槽位实际完成补能，供调用方决定是否向战内重新注入 Buff。
     /// </summary>
     internal static bool RechargeCombatSustainedSlots(IPlayerResourceContext player, GameDataCatalog gameData,
-        AssetWallet? assetBalances, double atUnix, Guid actionInstanceId, CombatEncounterState battle,
+        AssetWallet? assetBalances, DateTimeOffset at, Guid actionInstanceId, CombatEncounterState battle,
         ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events)
     {
+        if (battle.Outcome != CombatOutcome.Running || !battle.Player.IsAlive) return false;
+        var atUnix = at.ToUnixTimeMilliseconds() / 1000d;
         var recharged = false;
         for (var index = 0; index < player.Settings.AutoUseSlots.Count; index++)
         {
@@ -2635,7 +2637,7 @@ internal static class CombatActionRules
             player.Settings.AutoUseSlots[index] = slot with { RemainingDurationSeconds = consumable.DurationSeconds };
             player.MarkDirty(PlayerSectionKind.Settings);
             events ??= new SimulationEventTail();
-            events.Add(new SimulationEvent(DateTimeOffset.FromUnixTimeMilliseconds((long)(atUnix * 1000)),
+            events.Add(new SimulationEvent(at,
                 "auto-use.activated", $"自动使用 {item.Name}，可生效 {consumable.DurationSeconds:0.######} 秒。",
                 null, new Dictionary<ItemId, double> { [itemId] = -1d }));
             recharged = true;

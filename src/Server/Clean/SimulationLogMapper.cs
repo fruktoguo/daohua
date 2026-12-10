@@ -32,29 +32,54 @@ public static class SimulationLogMapper
         }
         else
         {
-            var selectedIndices = new List<int>(Math.Min(events.Count, bufferCapacity * 2));
+            var selected = new List<(string Channel, string Template, long TimestampUnixMs)>(events.Count);
             var systemKept = 0;
             var combatKept = 0;
+            var systemFull = false;
+            var combatFull = false;
+            string? lastKeptChannel = null;
+            string? lastKeptTemplate = null;
             for (var i = events.Count - 1; i >= 0; i--)
             {
                 var channel = LogChannels.FromEventCode(events[i].Code);
                 if (channel is null) continue;
-                if (string.Equals(channel, LogChannels.Combat, StringComparison.Ordinal))
+                var isCombat = string.Equals(channel, LogChannels.Combat, StringComparison.Ordinal);
+                if (isCombat ? combatFull : systemFull) continue;
+
+                var template = ToTemplate(events[i], gameData);
+                var foldsIntoNext = string.Equals(channel, lastKeptChannel, StringComparison.Ordinal)
+                    && string.Equals(template, lastKeptTemplate, StringComparison.Ordinal);
+                if (!foldsIntoNext)
                 {
-                    if (combatKept >= bufferCapacity) continue;
-                    combatKept++;
+                    if (isCombat)
+                    {
+                        if (combatKept >= bufferCapacity)
+                        {
+                            combatFull = true;
+                            if (systemFull) break;
+                            continue;
+                        }
+                        combatKept++;
+                    }
+                    else
+                    {
+                        if (systemKept >= bufferCapacity)
+                        {
+                            systemFull = true;
+                            if (combatFull) break;
+                            continue;
+                        }
+                        systemKept++;
+                    }
                 }
-                else
-                {
-                    if (systemKept >= bufferCapacity) continue;
-                    systemKept++;
-                }
-                selectedIndices.Add(i);
-                if (systemKept >= bufferCapacity && combatKept >= bufferCapacity) break;
+                selected.Add((channel, template, events[i].At.ToUnixTimeMilliseconds()));
+                lastKeptChannel = channel;
+                lastKeptTemplate = template;
             }
-            for (var i = selectedIndices.Count - 1; i >= 0; i--)
+            for (var i = selected.Count - 1; i >= 0; i--)
             {
-                AppendFormattedEvent(events[selectedIndices[i]], gameData, buffer, result);
+                var (channel, template, timestamp) = selected[i];
+                AppendPreformattedEvent(channel, template, timestamp, buffer, result);
             }
         }
 
@@ -73,6 +98,11 @@ public static class SimulationLogMapper
 
         var template = ToTemplate(simulationEvent, gameData);
         var timestamp = simulationEvent.At.ToUnixTimeMilliseconds();
+        AppendPreformattedEvent(channel, template, timestamp, buffer, result);
+    }
+
+    private static void AppendPreformattedEvent(string channel, string template, long timestamp, PlayerLogBuffer buffer, List<LogEventDto> result)
+    {
         var sequence = buffer.NextSequence();
 
         if (result.Count > 0 && result[^1].Template == template && result[^1].Channel == channel

@@ -39,7 +39,7 @@ const ChatOrderReference = memo(function ChatOrderReference({
     useUiStore.getState().setActiveTab('market')
     const market = useMarketStore.getState()
     market.setActiveTab('browse')
-    market.setSelectedItemId(order.itemId)
+    market.setSelectedItemId(order.itemId, order.enhancementLevel)
   }
 
   const handleKeyDown = (e: React.KeyboardEvent): void => {

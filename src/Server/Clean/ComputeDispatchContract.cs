@@ -31,7 +31,7 @@ public static class ComputeDispatchContract
     /// 超过该上限的任务在任何节点上都无法通过契约校验。</summary>
     public const long MaxBatchBytes = 16L * 1024 * 1024;
     /// <summary>单任务资产余额快照的最大行数（与节点校验口径一致）。</summary>
-    public const int MaxAssetBalancesPerJob = 1024;
+    public const int MaxAssetBalancesPerJob = 4096;
     /// <summary>单任务资产增量回传的最大行数（与经济事务单行数上限一致）。</summary>
     public const int MaxAssetDeltasPerResult = 512;
 }

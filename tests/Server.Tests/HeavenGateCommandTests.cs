@@ -353,6 +353,35 @@ public sealed class HeavenGateCommandTests
         Assert.Equal(2, rejected.Snapshot.State.Progression.HeavenGateRerollCount);
     }
 
+    /// <summary>
+    /// 运行中队列执行逆天改命（reroll）前必须先按旧状态结算已流逝进度，避免新状态或前置动作遗漏过去时间窗。
+    /// </summary>
+    [Fact]
+    public async Task RerollSettlesElapsedRunningQueueBeforeApplyingReroll()
+    {
+        var playerId = Guid.NewGuid();
+        var clock = new TestSimulationClock(Epoch);
+        var cultAction = TestCatalog.Actions.All.First(a => a.DurationSeconds > 0);
+        var repo = new FakeRepository(playerId, aggregate =>
+        {
+            GateEnteredAtFullExperience(aggregate);
+            aggregate.Progression.Foundation = 1_000;
+            aggregate.Enqueue(new ActionIntent(cultAction.Id, 10), Epoch, TestCatalog.Actions);
+        });
+        await using var runtime = EcsRuntimeFactory.Create(
+            repo, new EmptyAssets(), new NoopEconomy(), TestCatalog, clock, Epoch);
+        await runtime.LoadAsync(playerId);
+
+        var advancedAt = Epoch.AddSeconds(cultAction.DurationSeconds * 2);
+        clock.SetNow(advancedAt);
+        var rerolled = await Execute(runtime, playerId, new { action = "reroll", usePill = false });
+        Assert.True(rerolled.Success, $"{rerolled.Code}: {rerolled.Message}");
+        Assert.Equal(advancedAt, rerolled.Snapshot.LastSimulatedAt);
+        Assert.Equal(1, rerolled.Snapshot.State.Progression.HeavenGateRerollCount);
+        // 已流逝 2 轮行动必须在 reroll 执行前落账推进剩余次数（10 -> 8）。
+        Assert.Equal(8d, Assert.Single(rerolled.Snapshot.State.Actions).RemainingRepeats);
+    }
+
     /// <summary>未开天门不得逆天改命；载荷缺 action 或 action 未知一律 INVALID_PAYLOAD。</summary>
     [Fact]
     public async Task RerollBeforeRollingAndUnknownActionsAreRejected()

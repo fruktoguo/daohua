@@ -2375,3 +2375,34 @@
   color: var(--danger);
   border-color: rgba(178, 51, 39, 0.4);
 }
+
+/* 浅色主题补漏：模拟器难度角标、榜首收益/修为标签与选择器胶囊纸白底对比度加固（>= 4.5:1 WCAG AA） */
+:root[data-theme="light"] .sim-difficulty-tag,
+:root[data-theme="light"] .sim-pill-difficulty {
+  color: #581c87;
+  background: rgba(107, 33, 168, 0.11);
+  border-color: rgba(107, 33, 168, 0.36);
+}
+
+:root[data-theme="light"] .champ-tag-rev {
+  color: #7c2d12;
+  background: rgba(146, 64, 14, 0.14);
+}
+
+:root[data-theme="light"] .champ-tag-exp {
+  color: #155e75;
+  background: rgba(14, 116, 144, 0.14);
+}
+
+:root[data-theme="light"] .sim-picker-pill {
+  background: rgba(var(--surface-rgb), 0.92);
+  border-color: rgba(125, 82, 26, 0.34);
+  color: #3d3222;
+}
+
+:root[data-theme="light"] .sim-picker-pill:hover,
+:root[data-theme="light"] .sim-picker-pill.is-active {
+  background: rgba(125, 82, 26, 0.16);
+  border-color: var(--gold);
+  color: #4a2f08;
+}

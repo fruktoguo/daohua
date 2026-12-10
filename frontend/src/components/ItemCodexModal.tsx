@@ -26,9 +26,11 @@ import { useMarketStore } from '../game/marketStore'
 import { useSocialStore } from '../game/socialStore'
 import { useT, type TFunction } from '../i18n'
 import { useUiStore, type ItemCodexTab, type ItemCodexTarget } from '../uiStore'
+import { BuildingReference } from './EntityReference'
 import { Icon } from './Icon'
 import { ItemIcon, ItemTile, ItemTooltipTarget, rarityToTone } from './ItemDisplay'
 import { Modal } from './Modal'
+import { MonsterTooltipTarget } from './MonsterDisplay'
 import { UnitNumber } from './UnitNumber'
 
 /** 技艺门类顺序与样式徽章色调 */
@@ -203,7 +205,7 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
     ui.setActiveTab('market')
     const market = useMarketStore.getState()
     market.setActiveTab('browse')
-    market.setSelectedItemId(itemId)
+    market.setSelectedItemId(itemId, enhancementLevel > 0 ? enhancementLevel : null)
   }
 
   const handleShare = () => {
@@ -382,9 +384,16 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                             >
                               <div className="item-codex-row-top" style={hasLocations ? undefined : { width: '100%' }}>
                                 <div className="item-codex-row-left">
-                                  <span className={`item-codex-monster-name ${rankClass}`}>
-                                    {m.enemyName}
-                                  </span>
+                                  <MonsterTooltipTarget
+                                    displayContents
+                                    isBoss={m.rank === 'boss'}
+                                    isElite={m.rank === 'elite'}
+                                    monster={m.enemyId}
+                                  >
+                                    <span className={`item-codex-monster-name ${rankClass}`}>
+                                      {m.enemyName}
+                                    </span>
+                                  </MonsterTooltipTarget>
                                   {m.level !== undefined && (
                                     <span className="item-codex-level">Lv.{m.level}</span>
                                   )}
@@ -689,9 +698,11 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                           <div className="item-codex-row item-codex-row--stacked" key={b.buildingId}>
                             <div className="item-codex-row-top">
                               <div className="item-codex-row-left">
-                                <span className="item-codex-entity-name" style={{ fontWeight: 600 }}>
-                                  {b.buildingName}
-                                </span>
+                                <BuildingReference
+                                  buildingId={b.buildingId}
+                                  className="item-codex-entity-name"
+                                  label={b.buildingName}
+                                />
                                 <span className="item-codex-subtext">
                                   {resolveBuildingGroupLabel(b.group, t)}
                                 </span>

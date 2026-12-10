@@ -48,7 +48,7 @@ const ALL_DUNGEON_DIFFICULTIES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 const VIRTUAL_DUNGEON_DIFFICULTIES = [0, 1, 2]
 const REALITY_DUNGEON_DIFFICULTIES = [3, 4, 5, 6, 7, 8, 9, 10]
 const MAX_MEMBERS = 5
-const SIMULATED_CONSUMABLE_STOCK = 1_000_000
+const SIMULATED_CONSUMABLE_STOCK = 1_000_000_000
 const INT64_MIN = -(1n << 63n)
 const INT64_MAX = (1n << 63n) - 1n
 
@@ -258,9 +258,9 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function validateProfileShape(value: unknown, fingerprint: string): boolean {
+function validateProfileShape(value: unknown): boolean {
   if (!isRecord(value)) return false
-  if (value.formatVersion !== SIMULATOR_FORMAT_VERSION || value.gameDataFingerprint !== fingerprint) return false
+  if (value.formatVersion !== SIMULATOR_FORMAT_VERSION || typeof value.gameDataFingerprint !== 'string') return false
   if (typeof value.displayName !== 'string' || !isFiniteNumber(value.realmLevel)) return false
   const core = value.coreAttributes
   if (!isRecord(core)) return false
@@ -395,6 +395,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   const [resolvingPreview, setResolvingPreview] = useState(false)
   const configDirty = useSimulatorStore(s => s.configDirty)
   const setConfigDirty = useSimulatorStore(s => s.setConfigDirty)
+  const sessionEpoch = useSimulatorStore(s => s.sessionEpoch)
   const resetSession = useSimulatorStore(s => s.resetSession)
 
   const bridge = useCallback(() => {
@@ -627,7 +628,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         if (isAbortError(err)) return
         if (alive(gen)) setLoadError(resolveApiErrorMessage(err, undefined, 'combat.simulator.importTeammateOffline', t))
       })
-  }, [open, initialized])
+  }, [open, initialized, sessionEpoch])
 
   useEffect(() => {
     if (!open) {
@@ -775,13 +776,24 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         || !env.nodes.every(n => isRecord(n) && typeof n.nodeId === 'string'))
         return fail('combat.simulator.error.environment')
       const fingerprint = typeof env.gameDataFingerprint === 'string' ? env.gameDataFingerprint : ''
-      if (!payload.members.every(m => validateProfileShape(m, fingerprint)))
+      if (!payload.members.every(m => validateProfileShape(m)))
         return fail('combat.simulator.error.members')
       const importedMode: SimulatorMode = payload.simMode === 'dungeon' ? 'dungeon' : 'combat'
+      let activeDungeonMap = dungeonEntryMap
+      if (importedMode === 'dungeon' && activeDungeonMap.size === 0) {
+        const parsed = JSON.parse(await bridge().listDungeons()) as unknown
+        if (!alive(gen)) return
+        if (Array.isArray(parsed)) {
+          const entries = parsed as SimulatorDungeonCatalogEntryDto[]
+          setDungeonCatalog(entries)
+          activeDungeonMap = new Map(entries.map(d => [d.id, d]))
+        }
+      }
+      const envNodeIds = new Set((env.nodes as { nodeId: string }[]).map(n => n.nodeId))
       if (importedMode === 'combat') {
         if (!Array.isArray(payload.selectedNodeIds) || payload.selectedNodeIds.length === 0
           || !payload.selectedNodeIds.every(id => typeof id === 'string'
-            && (env.nodes as { nodeId: string }[]).some(n => n.nodeId === id)))
+            && envNodeIds.has(id)))
           return fail('combat.simulator.error.nodes')
         if (!Array.isArray(payload.difficulties) || payload.difficulties.length === 0
           || !payload.difficulties.every(d => Number.isInteger(d) && d >= 0 && d <= 5))
@@ -791,7 +803,11 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
           return fail('combat.simulator.error.duration')
       } else {
         if (!Array.isArray(payload.selectedDungeonIds) || payload.selectedDungeonIds.length === 0
-          || !payload.selectedDungeonIds.every(id => typeof id === 'string' && id.startsWith('dungeon.')))
+          || !payload.selectedDungeonIds.every(id => {
+            if (typeof id !== 'string' || !id.startsWith('dungeon.')) return false
+            const entry = activeDungeonMap.get(id)
+            return entry !== undefined && envNodeIds.has(entry.nodeId)
+          }))
           return fail('combat.simulator.error.dungeons')
         if (!Array.isArray(payload.dungeonDifficulties) || payload.dungeonDifficulties.length === 0
           || !payload.dungeonDifficulties.every(d => Number.isInteger(d) && d >= 0 && d <= 10))
@@ -815,7 +831,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
         : { ...rawEnv, gameDataFingerprint: targetFp }
       const fallbackNodeId = (env.nodes as { nodeId: string }[])[0]?.nodeId ?? ''
       const verifyNodeId = importedMode === 'dungeon'
-        ? (dungeonEntryMap.get((payload.selectedDungeonIds as string[])[0])?.nodeId ?? fallbackNodeId)
+        ? (activeDungeonMap.get((payload.selectedDungeonIds as string[])[0])?.nodeId ?? fallbackNodeId)
         : (payload.selectedNodeIds as string[])[0]
       const verifyReq: SimulatorResolveRequestDto = {
         formatVersion: SIMULATOR_FORMAT_VERSION, nodeId: verifyNodeId, members: membersIn, environment: envIn,
@@ -1068,6 +1084,17 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     setRunning(false)
     setProgress('')
   }, [])
+
+  const handleResetAllConfig = useCallback(() => {
+    previewGenRef.current += 1
+    for (const entry of Object.values(importRef.current)) entry.ctl.abort()
+    importRef.current = {}
+    setResolvingPreview(false)
+    setError(null)
+    setLoadError(null)
+    dungeonInitRef.current = false
+    resetSession()
+  }, [resetSession])
 
   const staleResults = runStamp !== null && runStamp.dirty !== configDirty
 
@@ -1352,12 +1379,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                       {t('combat.simulator.refreshEnv')}
                     </button>
                     <button type="button" className="sim-btn sim-btn--secondary" disabled={running}
-                      onClick={() => {
-                        setError(null)
-                        setLoadError(null)
-                        dungeonInitRef.current = false
-                        resetSession()
-                      }}>
+                      onClick={handleResetAllConfig}>
                       {t('combat.simulator.resetAllConfig')}
                     </button>
                     <button type="button" className="sim-btn sim-btn--secondary" disabled={running || members.length === 0} onClick={exportConfig}>
@@ -1440,10 +1462,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                             disabled={running}
                             onClick={() => {
                               close()
-                              setError(null)
-                              setLoadError(null)
-                              dungeonInitRef.current = false
-                              resetSession()
+                              handleResetAllConfig()
                             }}
                           />
                           <FloatingMenuDivider />

@@ -328,7 +328,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
     useUiStore.getState().setActiveTab('market')
     const market = useMarketStore.getState()
     market.setActiveTab('browse')
-    market.setSelectedItemId(item.itemId)
+    market.setSelectedItemId(item.itemId, enhancementLevel > 0 ? enhancementLevel : null)
   }
 
   const openCodex = () => {

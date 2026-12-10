@@ -2176,6 +2176,8 @@ export interface BuildingDefinition {
   modifiers?: BuildingModifiers
   /** 一级基础材料清单 */
   materials?: BuildingMaterial[]
+  /** 材料需求按 1.1 倍递增的起始目标等级（缺省为 1，宗门大殿为 2） */
+  materialGrowthStartLevel?: number
 }
 
 /**
