@@ -11,6 +11,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `FB-PEND-002` | `d59416f0-29ba-4658-9eaa-07ed28252acb` | `2026-12-10 01:31:43` | 紫府剑仙31 (`eb4773ce-3fe4-4fb7-9239-bef2b88d0fdf`, Lv.21) | 字体太小看不清 | 玩家仅反馈「字体太小看不清」，未指明终端设备或具体界面；现行前端按 `8px~14px` 紧凑高密度字号标准设计且「设置 → 显示」无字号/界面缩放档位，直接改全局字号或新增缩放设置涉及排版密度与坐标换算取舍 | 方案 A：在「设置 → 显示」新增多档字号/界面缩放（`标准 / 大字 / 特大`，裁定采用 `--text-*` Token 阶梯覆写并收拢硬编码小字，或根节点 `zoom` 等比缩放）；方案 B：无开关直接上调全局低阶字号地板（消灭 `8px~9px`、优化小字回退字体栈）；方案 C：维持现行紧凑字号规范或先在帖内追问具体设备与页面 | `[待裁定]` |
 | `FB-PEND-004` | `ced25d1b-3526-46b9-843a-792981de816e` | `2026-12-10 21:21:13` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.18) | 关于建筑升级的优化 | 玩家作为单人宗门门主将驻地 4 座生产建筑升至 15~17 级需中断挂机往返驻地跑图十余趟、逐级点升级并投料，诉求设立「堆料池」一次预缴超量材料自动连升；涉及离线连续升级成长节奏、`game.node_buildings` Schema/惰性多级递推改造、不可退还超量材料风险，以及「多级堆料池」与「宗门面板远程管理驻地建筑」的路线取舍 | 方案 A：新增建筑「堆料池 / 指定多级目标等级预缴连升」（扩展 `game.node_buildings` 与多级循环惰性完工推算）；方案 B（轻量解痛点）：保持单级双进度与表结构不变，开放「同道 → 宗门 → 建筑」页签远程查看本宗驻地全部建筑并远程发起首建/升级/投料（免跑图打断挂机）；方案 C：A+B 组合落地，或维持现行亲身赴驻地单级营造设定 | `[待裁定]` |
+| `FB-PEND-005` | `c39eeff7-b674-47a9-b866-2d614e103125` | `2026-12-11 01:24:09` | 叶天帝 (`89442d37-1bdb-476e-a7a5-a7ffc0962ae8`, Lv.30) | 组队自然回复效果异常 | 高战力队友带队快刷（单波交战 `~1.98s < 5s`）时，战内 `CombatBuffTickSystem` 每波从 `ElapsedSeconds = 0` 起算永不触达 `5s` 跳点，而 `ActionParticipationSessionEngine` 在战中推进 `RegenCarrySeconds >= 5` 时直接归零却不发回复（对比单人战斗 `CompleteResourceRegeneration` 在战中满 5s 仍照发回复且与战内 5s 网格双通道并存）；改动直接影响全模式续航数值与 `parityCases.json` 对拍基线 | 方案 A：组队战中暂停推进（冻结保留）`RegenCarrySeconds` 而不空转归零，并对齐单人战中是否保留资源窗外层 `CompleteResourceRegeneration`；方案 B：将单人/组队 5s 面板自然回复统一收敛到连续个人 `RegenCarrySeconds` 时钟（跨搜寻与短波次不丢跳、长波次不双跳）；方案 C：在组队 `CompleteBattleAdvance` 满 `5s` 且本波 `ElapsedSeconds < 5s` 时补发或按现行双端对拍基线专项排期 | `[待裁定]` |
 
 ## 已自动采纳并落地记录（`auto_adopted`）
 
@@ -100,6 +101,25 @@
   - **方案 A（新增建筑「堆料池 / 多级目标等级预缴连升」机制）**：扩展 `game.node_buildings` 表与 `NodeBuildingState`（新增持久化 `stockpile_materials` 堆料池或支持设定多级 `MaxTargetLevel` 预缴阶梯总材料，推进 `PostgresSchema.Version` v86→v87 及 `migrations/` 增量脚本），并将 `NodeBuildingRules` 升级为多级循环惰性完工推算——当上一级双进度在时刻 $t_k$ 满额落成时，自动从池内划拨下一级所需材料并以 $t_k$ 无缝起算下一级工期（若余料仅够下一级部分比例，则按既有双进度封顶规则停留在 `MaterialFraction` 等待补料），直至池内材料为 0 或达到设定目标等级。需一并裁定：是否同时对野外公共节点建筑生效，以及不可退还的池内超量材料在宗门解散、踢人或管理层想改投其他建筑时的资产争议边界。
   - **方案 B（轻量解痛点 · 开放「同道 → 宗门 → 建筑」页签远程管理本宗驻地全部建筑）**：保持单级双进度工期节奏、按本级剩余需求封顶及 `game.node_buildings` 表结构 100% 不变，仅在协议与「同道 → 宗门 → 建筑」面板完整下发并展示本宗驻地全部已建/可建建筑列表，支持本宗成员（可与 `GA-PEND-017` 联动：首建/升级立项限管理层 `ZongmenRules.CanManage(role)`，材料捐献全员开放）在任意节点或挂机途中远程对 `node.zongmen.<ownZongmenId>` 发起 `building.build` / `building.upgrade` / `building.contribute`（享受建筑增益仍须亲身驻留驻地执行对应行动）。零数据库迁移、不改变离线连升成长数值速度，直接消除「为了点一下升级和投料被迫中断挂机来回跑图十余趟」的核心痛点。
   - **方案 C（方案 A + 方案 B 组合落地，或维持现行亲身赴驻地单级营造设定）**：既开放宗门面板远程管理驻地建筑，又允许指定多级目标等级预缴材料连升；或维持总纲 §9.3 / §25.3 现行在场单级营造节奏不变。
+- **裁定批注**：`[待裁定]`
+
+### `[FB-PEND-005]` 组队自然回复效果异常
+
+- **帖子信息**：`postId = c39eeff7-b674-47a9-b866-2d614e103125` · 板块：`bug`（游戏内显示名「反馈」，当前 `status = open`）· 作者：`叶天帝`（`player_id = 89442d37-1bdb-476e-a7a5-a7ffc0962ae8`，`player_seq = 515`，境界 Lv.30）· 发布时间：`2026-12-11 01:24:09 UTC+8`（`2026-12-10T17:24:09.294923+00:00`）
+- **玩家反馈原文**：
+  - 标题：`组队自然回复效果异常`
+  - 正文：`单人战斗时，灵力值基本维持在90%以上，但组队战斗灵力值却在1%左右波动，几乎没有触发过自然回复`
+- **线上存档与代码取证**：
+  - **正式服组队会话现场（`social.party_sessions`）**：
+    - 发帖前 3 分钟刚刚散场的组队讨伐会话 `action:6c9504e4d29f49e98e631787e9160203`（`16:59:34.933Z ~ 17:21:30.865Z`，历时 `1,316 秒`，地点 `node.sword-abyss` 剑渊，行动 `combat.sweep-wumeng-marsh` 难度 3，`searchSpeedPoints = 20`）由 `叶天帝`（Lv.30，`initMp = 20,683.6 / 20,790`，`mpRegen = 309.4 / 5s`，装配 `star-piercer` / `pojun` / `shunshan` / `zhanyu` 四门武修主动技及血煞/庚金/破军三阵盘、凝气散）与高境界队友 `白开水`（Lv.42，`86,950` MP）双人组队完成，共刷完 **214 波**（平均每轮仅 **`6.15 秒` = `4.17 秒` 搜寻 + `1.98 秒` 战斗秒怪**）；散场前第 215 波时 `叶天帝` 灵力已从开场 `99.5%` 跌至 **`43.8 / 20,790`（`0.21%`）**。
+  - **本地关联代码与设计文档**：
+    1. **组队短波次（`< 5s`）吞跳机制**：在 `src/Ecs/ActionParticipationSessionEngine.cs:528-548, 1420-1425` 与前端同构 `frontend/src/game/simulator/engine/partySessionEngine.ts:1842-1848` 中，组队会话在战斗相位同样将 `5 - member.Resources.RegenCarrySeconds` 作为窗口切分边界，并在 `CompleteBattleAdvance` 中执行 `RegenCarrySeconds += remaining - next; if (RegenCarrySeconds >= 5) RegenCarrySeconds = 0;`——**但战中归零时并未发放任何 `HpRegen / MpRegen`**，而是假定交由战内 `CombatBuffTickSystem`（`src/Ecs/Systems/CombatBuffTickSystems.cs:68, 213-239`）结算。然而 `CombatBuffTickSystem` 的 `regenTick` 锚定在**每波独立的 `battle.ElapsedSeconds = 5s, 10s, 15s...`**（每进新波次重置为 `0`）。当高战力队伍单波战斗仅耗时 `~1.98s`（恒 `< 5.0s`）时：战内 `battle.ElapsedSeconds` 永远达不到 `5.0s`（214 波战内自然回复触发 **0 次**），且每当成员的 `RegenCarrySeconds` 5 秒满额点恰好落在那 `1.98s` 的战斗窗口内时（若搜寻 `< 2.5s` + 战斗 `~2.6s` 甚至可连续 100% 落在战中），积攒了近 5 秒的回复进度会被静默清零而不给任何回血回蓝；同时每波开场角色仍照常起手施放高耗蓝主动技，导致灵力迅速见底。
+    2. **单人战斗与组队战斗的双时钟口径差异**：在单人路径 `src/Ecs/Engine/SimulationEngine.cs:432` 与 `src/Ecs/Systems/ActionExecutionRules.Resources.cs:217, 295-379` 中，`CompleteResourceRegeneration` 在 `Expedition.Phase == Combat` 期间满 5 秒**仍会直接向 `expedition.PlayerHitpoints / PlayerManapoints` 注入一次面板自然回复**（在线每拍 `LiveCombatBattle.Flush()` 将其写回 `PlayerState`），叠加单人单波交战时长通常 `> 5s` 还会触发战内 `CombatBuffTickSystem` 的 `5s` 网格回复，形成单人续航显著高于组队快刷的体感落差。
+    3. **涉及数值平衡与冻结对拍基线**：参见 `docs/design/总纲/07-战斗数值与内视规约.md:511, 628`（§7.9.2）与 `docs/design/总纲/21-同道与组队系统.md:247, 269`（§21.13.2），任何改动均会直接改变单人/组队/秘境续航平衡并影响 `tests/Domain.Tests/ActionParticipationSessionTests.cs:256-298` 与跨端冻结黄金对拍基线 `parityCases.json`（`GA-EXCL-05`），须由开发者拍板统一时钟模型后再联动更新双端引擎与对拍夹具。
+- **待裁定分歧**：
+  - **方案 A（推荐 · 连续个人 5 秒回复游标贯通战内战外，消除短波吞跳与长波双跳）**：将单人与组队的 5 秒面板/Buff 自然回复统一绑定到连续的个人 `RegenCarrySeconds` 周期（不再因进出波次重置 `battle.ElapsedSeconds = 0` 而丢弃不足 5 秒波次的回复进度，同时在单人战中移除外层 `CompleteResourceRegeneration` 与战内 `CombatBuffTickSystem` 的重复结算；庚金/血煞等阵盘 5 秒周期维持战内网格或同步对齐），同步更新 C# `SimulationEngine` / `ActionParticipationSessionEngine`、TS 模拟器与重录对拍测试基线。
+  - **方案 B（最小改动保战内 5 秒网格 · 组队战中冻结保留 `RegenCarrySeconds` 不清零）**：维持战内 `battle.ElapsedSeconds = 5s, 10s...` 网格不变，但在组队 `Combat` 相位暂停累加/不归零 `member.Resources.RegenCarrySeconds`（保留搜寻期已攒秒数至下一波搜寻继续累加，杜绝短波次把将满 5 秒的回复余量静默清零），并同步审视单人战中 `CompleteResourceRegeneration` 是否同样在 `Phase == Combat` 时挂起以消除单人双跳。
+  - **方案 C（仅在组队短波次跨过 `RegenCarrySeconds >= 5` 时按战内公式补发一次自然回复）**：当 `ActionParticipationSessionEngine` 在战中推进 `RegenCarrySeconds` 跨过 `5s` 且本波尚未由战内 `5s` 网格覆盖时按成员有效回复属性结算，不损失短波回复。
 - **裁定批注**：`[待裁定]`
 
 ## 详细取证记录模板
