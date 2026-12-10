@@ -11,6 +11,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `FB-PEND-001` | `718a80f5-128d-465f-85e0-4cc715d313ad` | `2026-12-09 15:19:46` | 叶天帝 (`89442d37-1bdb-476e-a7a5-a7ffc0962ae8`, Lv.30) | 模拟器是否可以增加导入配装的功能？ | 玩家挂生产配装时希望在战斗模拟器内直接导入已保存的战斗配装预设，无需先切角色实时配装；属功能与交互增强诉求，需裁定入口位置、数据合成口径与「不修改」触发器语义 | 方案 A：在模拟器成员栏新增「套用本人配装预设」下拉（纯前端按 `gameStore.loadoutPresets` + 本人已学等级/当前触发器合成覆盖当前选中成员）；方案 B：扩展后端 `simulator-profile?presetId=` 权威合成返回；方案 C：维持现状不新增 | `[待裁定]` |
 | `FB-PEND-002` | `d59416f0-29ba-4658-9eaa-07ed28252acb` | `2026-12-10 01:31:43` | 紫府剑仙31 (`eb4773ce-3fe4-4fb7-9239-bef2b88d0fdf`, Lv.21) | 字体太小看不清 | 玩家仅反馈「字体太小看不清」，未指明终端设备或具体界面；现行前端按 `8px~14px` 紧凑高密度字号标准设计且「设置 → 显示」无字号/界面缩放档位，直接改全局字号或新增缩放设置涉及排版密度与坐标换算取舍 | 方案 A：在「设置 → 显示」新增多档字号/界面缩放（`标准 / 大字 / 特大`，裁定采用 `--text-*` Token 阶梯覆写并收拢硬编码小字，或根节点 `zoom` 等比缩放）；方案 B：无开关直接上调全局低阶字号地板（消灭 `8px~9px`、优化小字回退字体栈）；方案 C：维持现行紧凑字号规范或先在帖内追问具体设备与页面 | `[待裁定]` |
+| `FB-PEND-003` | `7c3af113-2307-42b3-b6e9-e152efc769ec` | `2026-12-10 16:32:48` | 叶天帝 (`89442d37-1bdb-476e-a7a5-a7ffc0962ae8`, Lv.30) | 配装重置问题 | 现行总纲 §2.4.5 明确约定行动确认处「使用配装」默认「不使用」且每次提交后重置；玩家希望按玩法类别（如炼丹、炼器各自独立）记忆上次所选配装，涉及记忆粒度、本地/服务端存储位置、地图赶路是否排除及强化/秘术穿戴占用判定影响 | 方案 A：纯前端 `localStorage` 按 `playerId + 技艺/行动类别`（`action.technique ?? action.type`，排除地图赶路或独立键）记忆上次选择（含主动选回「不使用」），并移除强化/秘术/秘境提交后的强制重置；方案 B：写入服务端 `PlayerSettings` 分段跨端同步（需升库表与分段版本）；方案 C：维持总纲 §2.4.5 默认「不使用」防误覆盖身上临时改装，或仅在强化/秘术常驻页内不自动清空已选项 | `[待裁定]` |
 
 ## 详细取证记录
 
@@ -48,6 +49,31 @@
   - **方案 A（推荐 · 在「设置 → 显示」新增多档字号 / 界面缩放偏好）**：在 `SettingsPage.tsx` 显示页签新增 `标准` / `大字` / `特大` 三档本地显示偏好（写入 `localStorage` 并由 `frontend/public/theme.js` 首屏恢复）。技术实现上需二选一裁定：**A1（Token 阶梯放大 + 硬编码小字收拢）**——通过 `:root[data-font-scale="large"|"xlarge"]` 将 `--text-3xs`~`--text-xl` 阶梯上调 `+1px~+3px`（最低地板抬至 `10px~11px`）并把样式表中硬编码的 `8px~11px` 收拢为 `--text-*` Token，完全不影响 `getBoundingClientRect()` 坐标体系，仅需对固定像素窄槽（如 `26px` 竖屏队列双血条）做防溢出校验；**A2（根节点 CSS `zoom` 等比缩放 `100% / 110% / 120%`）**——连同固定槽位与图标等比放大不撑破局部框体，但需逐一校准 `FloatingPopover`、`WorldMapPanel`、`CombatArena` 与斗地主飞牌的屏幕坐标换算。
   - **方案 B（无开关直接上调全局默认低阶字号地板与小字字体回退栈）**：直接修改 `:root` 与 §37.1 规范，淘汰 `8px~9px` 极小字号、将次要说明与列表紧凑正文整体上移 `1px`，并在小字号场景优化无衬线/清晰回退字体栈。
   - **方案 C（维持现行紧凑高密度排版或先在帖内追问具体设备与页面）**：暂不改动全局字号体系，待 `8267a7f8` 发版后观察，或由「尐妖」在帖内追问玩家使用的终端（手机 APK / 手机网页 / 电脑）及最看不清的具体模块后再定点优化。
+- **裁定批注**：`[待裁定]`
+
+### `[FB-PEND-003]` 配装重置问题
+
+- **帖子信息**：`postId = 7c3af113-2307-42b3-b6e9-e152efc769ec` · 板块：`bug`（当前 `status = open`）· 作者：`叶天帝`（`player_id = 89442d37-1bdb-476e-a7a5-a7ffc0962ae8`，`player_seq = 515`，登录账号 `147532689`，境界 Lv.30）· 发布时间：`2026-12-10 16:32:48 UTC+8`（`2026-12-10T08:32:48.250610+00:00`）
+- **玩家反馈原文**：
+  - 标题：`配装重置问题`
+  - 正文：
+    > `![图片](https://beeimg.us.ci/temp/a8445746a5570a7b3a958bcb5b3dae4a.png)`
+    > `每次安排完人物，配装设置都会自动重置为不使用，需修改为记忆上次选择。`
+    > `例：上次炼丹选择配装1，以后炼丹默认选择配装1；上次炼器选择配置2，以后炼器默认选择配装2`
+- **线上存档与代码取证**：
+  - **正式服玩家存档现场**：解码 `game.player_state_sections`（`schema_version = 60`）可见，该玩家在 `loadout.state.presets` 中维护了 5 套职责分明的配装预设：`强化`、`丹器`、`符阵`、`采集&化灵`、`常规`；发帖前后其 `action_queue` 正在执行绑定了 `强化` 配装快照的 `enhance.equipment`（目标 `equipment.jiying-scarf` +20，携带 `trait.wanjizhishendecifu` / `trait.baiyitongming` / `trait.wencui`），且 `settings.autoUseSlots` 中 `alchemy` 栏仍留有剩余 `179.7s` 的 `item.xuanming-incense`（玄冥香），说明玩家高频在炼丹/炼器/制符/采集化灵/强化/讨伐之间排程切换，每次弹窗或提交后重选配装操作负担较重。
+  - **本地关联代码与设计文档**：
+    - `docs/design/总纲/02-角色核心与常驻实体设计.md:213`（§2.4.5「选择与生效」）与 `docs/tasks/TASK-20261201-02-配装预设与行动切换.md:15`：设计真源明确约定「通用行动、单人秘境、强化、秘术及地图主动赶路的现有配置／确认部位提供『使用配装』，默认『不使用』即保持现状」。
+    - `frontend/src/components/ActionLoadoutSelect.tsx:7-12`：`useActionLoadout()` 以 `useState('')` 初始化为 `noPreset`（`不使用`），注释明确定义为「每次发起的局部选择」。
+    - `frontend/src/App.tsx:1877, 2265, 2619, 2718-2778`：`ActionModal` 在关闭或提交入队后卸载，下次点开任意行动弹窗均重新初始化为「不使用」；另需注意 `ActionDefinition`（`frontend/src/game/types.ts:355-366`）中炼丹、炼器、制符、布阵、精炼同属 `action.type === 'alchemy'`，须通过 `action.technique`（`alchemy` / `forging` / `talisman` / `formation` / `gathering` / `mining` / `enhancement`）区分炼丹与炼器。
+    - `frontend/src/components/EnhancementPage.tsx:159-161, 382`、`frontend/src/components/SecretArtOperations.tsx:133, 163, 284`、`frontend/src/components/DungeonModal.tsx:94, 185, 203, 212`、`frontend/src/components/WorldMapPanel.tsx:567-568, 1919`、`frontend/src/components/SocialPage.tsx:816, 850`：强化、秘术（化灵/分解/转换）、单人秘境与地图赶路在每次提交或关窗时均显式调用 `loadout.reset()` 复位回「不使用」。此外，强化页（`EnhancementPage.tsx:161`）与秘术页（`SecretArtOperations.tsx:163`）在 `loadout.id` 非空时会将 `wornAtSelection` 置为 `undefined`（允许玩家把当前穿在身上的装备选为强化/化灵/分解目标，前提是开场套用预设会换下该装备）。
+- **待裁定分歧**：
+  - **方案 A（推荐 · 纯前端 `localStorage` 按角色 + 技艺/玩法类别记忆上次配装）**：为 `useActionLoadout(scopeKey?: string)` 增加可选作用域记忆键（按 `playerId` 隔离存入 `localStorage`，预设被删时沿用既有 `presets.some(...)` 校验自动回退「不使用」；玩家主动选回「不使用」也同样更新记忆）：
+    1. `ActionModal` 按 `action.technique ? "tech:" + action.technique : "type:" + action.type` 分桶记忆（天然实现炼丹 `tech:alchemy`、炼器 `tech:forging`、制符 `tech:talisman`、阵法 `tech:formation`、采药 `tech:gathering`、采矿 `tech:mining`、修炼 `type:cultivation`、讨伐 `type:combat` 各自独立记忆）；
+    2. `EnhancementPage`（`tech:enhancement`）、`SecretArtOperations`（`secret_art` 或按 `operation` 细分）、`DungeonModal`（`dungeon`）、`SocialPage` 组队就绪（`party`）各自记忆并移除提交后的 `loadout.reset()`；
+    3. 需一并拍板：`WorldMapPanel` 地图主动赶路是否**保持默认「不使用」不记忆**（防止日常跑图误触发换装），以及默认带出非空配装时是否在下拉旁予以高亮提示（避免玩家临时手改身上单件装备后未留意被开场配装覆盖）。零后端协议与数据库迁移改动。
+  - **方案 B（服务端 `PlayerSettings` 分段持久化记忆字典以支持多端同步）**：在 `PlayerSettings` 新增 `LastLoadoutPresetByScope` 字典并随行动入队或设置命令更新，PC 与手机/APK 跨设备共享记忆，但需按 `AGENTS.md` §3 推进 `PostgresSchema.Version`（`v86 -> v87`）、`SectionCodec.CurrentSchemaVersion`（`v60 -> v61`）并编写 `migrations/` 增量脚本。
+  - **方案 C（维持总纲 §2.4.5 默认「不使用」或仅保留常驻页会话内选择）**：严格维持打开弹窗默认「不使用」以防误覆盖玩家临时手改的身上装配，或仅在 `EnhancementPage` / `SecretArtOperations` 同页连续提交多件装备时不调 `loadout.reset()`。
 - **裁定批注**：`[待裁定]`
 
 ## 详细取证记录模板
