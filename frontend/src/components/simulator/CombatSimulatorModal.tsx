@@ -29,11 +29,13 @@ type SimulatorNodeEnvironmentDto = SimulatorEnvironmentDto['nodes'][number]
 import { SIMULATOR_FORMAT_VERSION } from '../../game/simulator/simulatorTypes'
 import { useSimulatorStore } from '../../game/simulator/simulatorStore'
 import { DUNGEON_DIFFICULTIES, getDungeonDifficultyMeta } from '../../game/dungeonRules'
+import { applyLoadoutPresetToSimulatorProfile } from '../../game/loadoutPresets'
 import { SimulatorProfileEditor } from './SimulatorProfileEditor'
 import { SimulatorResults } from './SimulatorResults'
-import type { CombatAttributes } from '../../game/types'
+import type { CombatAttributes, LoadoutPreset } from '../../game/types'
 
 interface Props { open: boolean; onClose: () => void }
+const EMPTY_SIM_PRESETS: readonly LoadoutPreset[] = []
 
 function isAbortError(err: unknown): boolean {
   return (
@@ -334,8 +336,10 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   const storeDungeons = useGameStore(state => state.dungeons)
   const worldNodeId = useGameStore(state => state.world?.nodeId)
   const setNotice = useGameStore(state => state.setNotice)
+  const loadoutPresets = useGameStore(state => (open ? (state.combat?.presets ?? EMPTY_SIM_PRESETS) : EMPTY_SIM_PRESETS))
   const party = useSocialStore(state => state.party)
   const [allyTarget, setAllyTarget] = useState('')
+  const [presetTarget, setPresetTarget] = useState('')
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
   const bridgeRef = useRef<SimulatorBridge | null>(null)
   const cancelBatchRef = useRef<(() => void) | null>(null)
@@ -517,15 +521,24 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
   const importOk = useCallback((key: string, gen: number, seq: number) =>
     alive(gen) && importRef.current[key]?.seq === seq, [alive])
 
-  const importSelf = useCallback(async () => {
+  const importSelf = useCallback(async (presetId?: string) => {
     const preSnap = useSimulatorStore.getState()
     const preIdx = Math.min(preSnap.selectedMemberIndex, Math.max(0, preSnap.members.length - 1))
     const preActive = preSnap.members[preIdx]
     const lockedCustomSlot = preActive && !preActive.sourcePlayerId ? preActive : null
     const lockedCustomIdx = lockedCustomSlot ? preIdx : -1
     const { gen, seq, signal } = nextImport('self')
-    const profile = await fetchSimulatorProfile(playerId, undefined, signal)
+    const rawProfile = await fetchSimulatorProfile(playerId, undefined, signal)
     if (!importOk('self', gen, seq)) return
+    const liveStore = useGameStore.getState()
+    const targetPreset = presetId ? liveStore.combat?.presets?.find(p => p.id === presetId) : undefined
+    const profile = targetPreset
+      ? applyLoadoutPresetToSimulatorProfile(rawProfile, targetPreset, {
+          items: liveStore.items,
+          equipment: liveStore.equipment,
+          abilities: liveStore.abilities,
+        })
+      : rawProfile
     let rejectedFull = false
     setMembers(prev => {
       // 发起导入前已锁定的自定义角色槽位：避免 await 期间切换页签导致快照覆盖错位
@@ -558,6 +571,17 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
     setLoadError(null)
     setConfigDirty(v => v + 1)
   }, [playerId, nextImport, importOk, setConfigDirty, setMembers, setSelectedMemberIndex, t])
+
+  const triggerImportSelf = useCallback((presetId?: string) => {
+    importSelf(presetId).catch(err => {
+      if (!isAbortError(err)) setError(resolveApiErrorMessage(err, undefined, 'combat.simulator.importTeammateOffline', t))
+    })
+  }, [importSelf, t])
+
+  const validPresetTarget = useMemo(
+    () => (presetTarget && loadoutPresets.some(p => p.id === presetTarget) ? presetTarget : ''),
+    [loadoutPresets, presetTarget],
+  )
 
   const importAlly = useCallback(async (targetPlayerId: string) => {
     const { gen, seq, signal } = nextImport(`ally:${targetPlayerId}`)
@@ -1348,9 +1372,34 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                 {/* 导入与配置操作栏 */}
                 <div className="sim-editor-toolbar">
                   <button type="button" className="sim-btn sim-btn--primary" disabled={running}
-                    onClick={() => importSelf().catch(err => { if (!isAbortError(err)) setError(resolveApiErrorMessage(err, undefined, 'combat.simulator.importTeammateOffline', t)) })}>
+                    onClick={() => triggerImportSelf()}>
                     {t('combat.simulator.importSelf')}{localeParens(name)}
                   </button>
+                  {loadoutPresets.length > 0 && (
+                    <div className="sim-teammate-import-select">
+                      <span>{t('combat.simulator.importPresetLabel')}:</span>
+                      <select
+                        aria-label={t('combat.simulator.importPresetLabel')}
+                        className="sim-select wasm-sim-ally-select"
+                        disabled={running}
+                        value={validPresetTarget}
+                        onChange={e => setPresetTarget(e.target.value)}
+                      >
+                        <option value="">{t('combat.simulator.selectPreset')}</option>
+                        {loadoutPresets.map(p => (
+                          <option key={p.id} value={p.id}>{p.name}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="sim-btn sim-btn--secondary"
+                        disabled={running || !validPresetTarget}
+                        onClick={() => triggerImportSelf(validPresetTarget)}
+                      >
+                        {t('combat.simulator.importPresetBtn')}
+                      </button>
+                    </div>
+                  )}
                   {allyCandidates.length > 0 && (
                     <div className="sim-teammate-import-select">
                       <span>{t('combat.simulator.importTeammate')}:</span>
@@ -1427,6 +1476,24 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
                       size="auto"
                       content={({ close }) => (
                         <div className="sim-mobile-more-menu">
+                          {loadoutPresets.length > 0 && (
+                            <>
+                              <FloatingMenuGroup title={t('combat.simulator.importPresetLabel')}>
+                                {loadoutPresets.map(p => (
+                                  <FloatingMenuItem
+                                    key={p.id}
+                                    label={p.name}
+                                    disabled={running}
+                                    onClick={() => {
+                                      close()
+                                      triggerImportSelf(p.id)
+                                    }}
+                                  />
+                                ))}
+                              </FloatingMenuGroup>
+                              <FloatingMenuDivider />
+                            </>
+                          )}
                           {allyCandidates.length > 0 && (
                             <>
                               <FloatingMenuGroup title={t('combat.simulator.importTeammate')}>

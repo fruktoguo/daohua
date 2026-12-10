@@ -564,8 +564,8 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   )
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(world.nodeId)
   const [travelModalOpen, setTravelModalOpen] = useState<boolean>(false)
-  const loadout = useActionLoadout()
-  const closeTravelModal = () => { loadout.reset(); setTravelModalOpen(false) }
+  const loadout = useActionLoadout('travel')
+  const closeTravelModal = () => { setTravelModalOpen(false) }
   // 中断赶路的二次确认目标（行进中条目 entryId）；目标离场（抵达/被移除）时自动失效收起弹窗
   const [pendingStopTravelId, setPendingStopTravelId] = useState<string | null>(null)
 

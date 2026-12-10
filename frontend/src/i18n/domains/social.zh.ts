@@ -233,7 +233,7 @@ export const socialZh = {
       board: {
         guide: '攻略',
         question: '提问',
-        bug: 'Bug',
+        bug: '反馈',
         trade: '交易',
       },
       quotaChip: '今日 {today}/{dailyLimit} · 本周 {week}/{weeklyLimit}',
@@ -250,17 +250,17 @@ export const socialZh = {
       fieldTitle: '标题',
       createTitle: {
         question: '发布提问求助',
-        bug: '提交 Bug 反馈',
+        bug: '提交反馈',
         trade: '发布交易意向',
       },
       editTitle: {
         question: '编辑提问',
-        bug: '编辑 Bug 反馈',
+        bug: '编辑反馈',
         trade: '编辑交易帖',
       },
       writeBtn: {
         question: '发起提问',
-        bug: '反馈 Bug',
+        bug: '提交反馈',
         trade: '发布交易',
       },
       publishBtn: {
@@ -270,23 +270,23 @@ export const socialZh = {
       },
       fieldBody: {
         question: '问题描述（最多 200 字）',
-        bug: 'Bug 详情与复现步骤（支持插图）',
+        bug: '反馈详情（支持插图）',
         trade: '交易说明（支持插入物品与截图）',
       },
       titlePlaceholder: {
-        bug: '简明描述遇到的异常现象',
+        bug: '简明描述遇到的问题或建议',
         trade: '例如：高价收 30 级天品武器 / 出售一批灵材',
       },
       bodyPlaceholder: {
         question: '简洁描述你的修仙疑问（最多 200 字），采纳道友回答后系统将自动赠送 10 绑定功德…',
-        bug: '描述触发步骤、预期与实际现象，可点击下方按钮上传截图…',
+        bug: '描述具体现象、复现步骤或优化建议，可点击下方按钮上传截图…',
         trade: '写明需求物品、期望价位与联系时间，谈妥后请前往坊市完成交易…',
       },
       questionRuleHint: '提问求助最多 200 字；点「已解决」采纳他人回答后，系统将自动发放 10 绑定功德（同道友每日限领 1 次），也可追加打赏流通功德。结帖后不可继续评论。',
       tradeRuleHint: '交易板块仅用于求购/出售意向展示与评论议价，商定后实际成交请前往「坊市」完成。',
       empty: {
         question: '暂无求助提问，有疑问可以发帖向同道请教',
-        bug: '暂无 Bug 反馈记录',
+        bug: '暂无反馈记录',
         trade: '暂无交易意向帖',
       },
       emptyMine: '你在此板块尚未发过帖',

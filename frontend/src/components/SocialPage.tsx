@@ -813,11 +813,9 @@ const PartyView = memo(function PartyView({ nodeNames }: { nodeNames: ReadonlyMa
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [confirmDisband, setConfirmDisband] = useState(false)
   const [confirmQuitSession, setConfirmQuitSession] = useState<{ sessionId: string; preparationGeneration: string } | null>(null)
-  const loadout = useActionLoadout()
+  const loadout = useActionLoadout('party')
   const preparationGeneration = party?.members.find(member => member.playerId === myPlayerId)?.preparationGeneration
   const readyPending = useSocialStore(state => Boolean(preparationGeneration && state.readyPendingGeneration === preparationGeneration))
-  const { setId: setLoadoutId } = loadout
-  useEffect(() => { setLoadoutId('') }, [party?.partyId, preparationGeneration, setLoadoutId])
   const [kickTarget, setKickTarget] = useState<{ playerId: string; name: string } | null>(null)
   if (!party) return null
 

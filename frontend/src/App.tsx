@@ -38,7 +38,7 @@ import { WorldMapPanel } from './components/WorldMapPanel'
 import { LoginPage } from './components/LoginPage'
 import { ConnectingPage, ConnectionErrorPage } from './components/ConnectingPage'
 import { RightSidebar } from './components/RightSidebar'
-import { ActionLoadoutSelect, useActionLoadout } from './components/ActionLoadoutSelect'
+import { ActionLoadoutSelect, resolveActionLoadoutScope, useActionLoadout } from './components/ActionLoadoutSelect'
 import { TaijiToggle } from './components/TaijiToggle'
 import { TopbarActionsMenu } from './components/TopbarActionsMenu'
 import { TopbarCommunityLinks } from './components/TopbarCommunityLinks'
@@ -2262,7 +2262,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
   const isDrawQi = action.id === 'cultivation.draw-qi' || action.type === 'cultivation'
   const stoneScale = resolveCultivationSpiritStoneScale(action.level)
   const [repeats, setRepeats] = useState(isManufacture ? 1 : -1)
-  const loadout = useActionLoadout()
+  const loadout = useActionLoadout(resolveActionLoadoutScope(action))
   const [spiritStoneTier, setSpiritStoneTier] = useState<number>(0)
   const [pvpEnabled, setPvpEnabled] = useState(false)
   const [difficulty, setDifficulty] = useState(0)

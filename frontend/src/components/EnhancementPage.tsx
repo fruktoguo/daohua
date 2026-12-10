@@ -156,7 +156,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const [userUseProtection, setUserUseProtection] = useState(false)
   const [userProtectionItemId, setUserProtectionItemId] = useState<string | null>(null)
   const [userRepeats, setUserRepeats] = useState(-1)
-  const loadout = useActionLoadout()
+  const loadout = useActionLoadout('enhance', hidden)
   // 有预设时，当前穿戴不是开场占用证据；强化锁仍不可选，最终候选由服务端裁决。
   const wornAtSelection = loadout.id ? undefined : combatEquipment
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null)
@@ -202,8 +202,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     setUserUseProtection(false)
     setUserProtectionItemId(null)
     setUserRepeats(-1)
-    loadout.setId('')
-  }, [loadout.setId, playerId])
+  }, [playerId])
 
   useEffect(() => {
     if (hidden) return
@@ -367,7 +366,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     if (!selected || maxedOut) return
     // 强化行动入队：targetItemId 携带装备基础 ID，parameters 附带目标等级与起始等级；
     // 勾选保护材料有效时经 auxItemId 下发；优先插队经 priority 下发（直接插入队首挂起原行动，不丢弃后续队列）。
-    if (gameClient.sendCommand('action.enqueue', {
+    gameClient.sendCommand('action.enqueue', {
       actionId: ENHANCE_ACTION_ID,
       ...loadout.payload,
       repeatCount: repeats,
@@ -379,7 +378,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
         protectLevel: useProtection ? protectLevel : 0,
       },
       priority: startImmediately,
-    })) loadout.reset()
+    })
   }
   const stopEnhancement = useCallback(() => {
     if (!activeEnhanceEntryId) return
@@ -479,7 +478,7 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
             value={repeats}
           />
         </div>
-        <ActionLoadoutSelect id={loadout.id} onSelect={loadout.setId} />
+        <ActionLoadoutSelect hidden={hidden} id={loadout.id} onSelect={loadout.setId} />
         {isEnhancing ? (
           <div className="action-modal-button-group">
             <button

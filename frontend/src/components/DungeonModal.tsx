@@ -91,7 +91,7 @@ export const DungeonModal = memo(function DungeonModal({
   const [difficulty, setDifficulty] = useState<number>(0)
   const [selectedWaveNumber, setSelectedWaveNumber] = useState<number>(1)
   const [repeats, setRepeats] = useState<number>(1)
-  const loadout = useActionLoadout()
+  const loadout = useActionLoadout('dungeon')
   const [nowSec, setNowSec] = useState<number>(readDungeonServerNowSeconds)
 
   useEffect(() => {
@@ -182,7 +182,6 @@ export const DungeonModal = memo(function DungeonModal({
       difficulty,
       priority,
     })) {
-      loadout.reset()
       onClose()
       setActiveTab('combat')
     }
@@ -200,7 +199,6 @@ export const DungeonModal = memo(function DungeonModal({
         },
       })
     }
-    loadout.reset()
     onClose()
     setSocialSubTab('party')
     setActiveTab('social')
@@ -209,7 +207,7 @@ export const DungeonModal = memo(function DungeonModal({
   return (
     <Modal
       labelledBy="dungeon-modal-title"
-      onClose={() => { loadout.reset(); onClose() }}
+      onClose={onClose}
       open={open}
       size="large"
     >

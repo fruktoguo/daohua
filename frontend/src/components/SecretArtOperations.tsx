@@ -130,7 +130,7 @@ export const SecretArtOperations = memo(function SecretArtOperations({
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [repeats, setRepeats] = useState<number>(1)
-  const loadout = useActionLoadout()
+  const loadout = useActionLoadout('secret-art', hidden)
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null)
   const prevPlayerIdRef = useRef(playerId)
 
@@ -144,8 +144,7 @@ export const SecretArtOperations = memo(function SecretArtOperations({
     setPickerAnchor(null)
     setSelectedKey(null)
     setRepeats(1)
-    loadout.setId('')
-  }, [loadout.setId, playerId])
+  }, [playerId])
 
   const currentActionId = operation === 'liquefy'
     ? LIQUEFY_ACTION_ID
@@ -274,14 +273,14 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   const submitAction = (startImmediately: boolean) => {
     if (!selected) return
     const enhancementLevel = Math.floor(selected.enhancementLevel ?? 0)
-    if (gameClient.sendCommand('action.enqueue', {
+    gameClient.sendCommand('action.enqueue', {
       actionId: currentActionId,
       ...loadout.payload,
       repeatCount: repeats,
       targetItemId: selected.itemId,
       ...(enhancementLevel > 0 ? { parameters: { initialLevel: enhancementLevel } } : {}),
       priority: startImmediately,
-    })) loadout.reset()
+    })
   }
 
   const stop = () => {
@@ -326,7 +325,7 @@ export const SecretArtOperations = memo(function SecretArtOperations({
           </div>
         </div>
 
-        <ActionLoadoutSelect id={loadout.id} onSelect={loadout.setId} />
+        <ActionLoadoutSelect hidden={hidden} id={loadout.id} onSelect={loadout.setId} />
         <div className="enhancement-action-row">
           {isActive ? (
             <div className="action-modal-button-group">

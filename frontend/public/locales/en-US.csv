@@ -2174,6 +2174,8 @@ combat.simulator.hp,气血,HP
 combat.simulator.hpShort,血,HP
 combat.simulator.importAlly,导入队友,Import Ally
 combat.simulator.importJson,导入配置,Import Config
+combat.simulator.importPresetBtn,导入配装,Import Preset
+combat.simulator.importPresetLabel,本人配装,My Preset
 combat.simulator.importSelf,导入本人属性,Import Self Stats
 combat.simulator.importTeammate,导入队友,Import Teammate
 combat.simulator.importTeammateFailed,无法获取 {name} 的装配,Failed to fetch loadout for {name}
@@ -2304,6 +2306,7 @@ combat.simulator.seedTitle,随机种子,Random Seed
 combat.simulator.selectAllDifficulties,全选,All
 combat.simulator.selectAllNodes,全选,All
 combat.simulator.selectMapTitle,地点与遭遇,Locations & Encounters
+combat.simulator.selectPreset,选择配装,Select Preset
 combat.simulator.selectTeammate,选择队友,Select Teammate
 combat.simulator.selectedDifficultiesCount,已选 {count},{count} selected
 combat.simulator.selectedNodesCount,已选 {count},{count} selected
@@ -6798,12 +6801,12 @@ social.forum.badgeResolved,已解决,Resolved
 social.forum.badgeTradeClosed,已关闭,Closed
 social.forum.badgeTradeOpen,议价中,Open
 social.forum.badgeUnreadReply,新回复,New Reply
-social.forum.board.bug,Bug,Bugs
+social.forum.board.bug,反馈,Feedback
 social.forum.board.guide,攻略,Guides
 social.forum.board.question,提问,Q&A
 social.forum.board.trade,交易,Trade
 social.forum.boardsAria,论坛板块,Forum boards
-social.forum.bodyPlaceholder.bug,描述触发步骤、预期与实际现象，可点击下方按钮上传截图…,"Describe repro steps, expected vs actual behavior; upload screenshots below..."
+social.forum.bodyPlaceholder.bug,描述具体现象、复现步骤或优化建议，可点击下方按钮上传截图…,"Describe the issue, repro steps, or suggestion; upload screenshots below..."
 social.forum.bodyPlaceholder.question,简洁描述你的修仙疑问（最多 200 字），采纳道友回答后系统将自动赠送 10 绑定功德…,Briefly describe your question (max 200 chars). Accepting an answer awards 10 Bound Merit from the system...
 social.forum.bodyPlaceholder.trade,写明需求物品、期望价位与联系时间，谈妥后请前往坊市完成交易…,"Specify items, target price, and availability; finalize trades in the Market..."
 social.forum.bugResolutionTitle,官方处理说明,Resolution Note
@@ -6822,13 +6825,13 @@ social.forum.commentsShort,评 {count},{count} replies
 social.forum.commentsTitle,评论交流（{count}）,Comments ({count})
 social.forum.confirmDeleteDesc,确认删除本篇帖子？删除后无法恢复，且已使用的发帖额度不会退回。,"Delete this post? This cannot be undone, and your used posting quota will not be refunded."
 social.forum.confirmDeleteTitle,删除帖子,Delete Post
-social.forum.createTitle.bug,提交 Bug 反馈,Report a Bug
+social.forum.createTitle.bug,提交反馈,Submit Feedback
 social.forum.createTitle.question,发布提问求助,Ask a Question
 social.forum.createTitle.trade,发布交易意向,Post Trade Offer
-social.forum.editTitle.bug,编辑 Bug 反馈,Edit Bug Report
+social.forum.editTitle.bug,编辑反馈,Edit Feedback
 social.forum.editTitle.question,编辑提问,Edit Question
 social.forum.editTitle.trade,编辑交易帖,Edit Trade Post
-social.forum.empty.bug,暂无 Bug 反馈记录,No bug reports yet
+social.forum.empty.bug,暂无反馈记录,No feedback posts yet
 social.forum.empty.question,暂无求助提问，有疑问可以发帖向同道请教,No questions yet. Ask fellow cultivators for help.
 social.forum.empty.trade,暂无交易意向帖,No trade posts yet
 social.forum.emptyMine,你在此板块尚未发过帖,You haven't posted in this board yet
@@ -6837,7 +6840,7 @@ social.forum.errorMeritRange,打赏数额须为 1 至 {max} 的整数流通功�
 social.forum.errorNotFound,该帖子不存在或已被删除,Post not found or has been deleted.
 social.forum.errorPostLocked,该帖子已结帖或关闭，无法执行此操作,This post is resolved or closed
 social.forum.errorWeeklyQuota,本周发帖次数已达上限（每周 30 篇，周一零点重置）,"Weekly posting limit reached (30/week, resets Monday 00:00)"
-social.forum.fieldBody.bug,Bug 详情与复现步骤（支持插图）,Bug Details & Repro Steps (images supported)
+social.forum.fieldBody.bug,反馈详情（支持插图）,Feedback Details (images supported)
 social.forum.fieldBody.question,问题描述（最多 200 字）,Question Details (max 200 chars)
 social.forum.fieldBody.trade,交易说明（支持插入物品与截图）,Trade Details (items & images supported)
 social.forum.fieldTitle,标题,Title
@@ -6864,7 +6867,7 @@ social.forum.noticePostPublished,帖子已发布,Post published
 social.forum.noticePostUpdated,帖子已更新,Post updated
 social.forum.noticeTradeClosed,交易帖已关闭，不再接受新评论,Trade post closed; comments disabled
 social.forum.noticeTradeReopened,交易帖已重新开启,Trade post reopened
-social.forum.publishBtn.bug,提交反馈,Submit Report
+social.forum.publishBtn.bug,提交反馈,Submit Feedback
 social.forum.publishBtn.question,发布提问,Post Question
 social.forum.publishBtn.trade,发布交易,Publish Trade
 social.forum.questionRuleHint,提问求助最多 200 字；点「已解决」采纳他人回答后，系统将自动发放 10 绑定功德（同道友每日限领 1 次），也可追加打赏流通功德。结帖后不可继续评论。,Max 200 chars. Marking Resolved awards 10 Bound Merit to the solver (once per day per pair) and allows optional Tradable Merit tips. Comments close once resolved.
@@ -6877,7 +6880,7 @@ social.forum.tipMeritBtn,打赏功德,Tip Merit
 social.forum.tipMeritConfirmBtn,确认打赏,Confirm Tip
 social.forum.tipMeritModalDesc,向回答者「{name}」打赏流通功德（1 至 {max} 整数，系统收取 10% 手续费，绑定功德不可用）。,"Tip Tradable Merit to {name} (1 to {max} integer, 10% fee; Bound Merit cannot be used)."
 social.forum.tipMeritModalTitle,打赏流通功德,Tip Tradable Merit
-social.forum.titlePlaceholder.bug,简明描述遇到的异常现象,Briefly describe the issue
+social.forum.titlePlaceholder.bug,简明描述遇到的问题或建议,Briefly describe the issue or suggestion
 social.forum.titlePlaceholder.trade,例如：高价收 30 级天品武器 / 出售一批灵材,e.g. Buying Lv.30 Heaven Weapon / Selling Materials
 social.forum.tradeBuy,求购,Buying
 social.forum.tradeDisclaimer,本帖仅作交易意向与议价沟通，请勿私下轻信担保，实际物品与灵石交割请统一通过「坊市」完成。,For negotiation only. Always settle item and Spirit Stone exchanges via the Market.
@@ -6885,7 +6888,7 @@ social.forum.tradeRuleHint,交易板块仅用于求购/出售意向展示与评�
 social.forum.tradeSell,出售,Selling
 social.forum.tradeSideLabel,交易意向,Trade Type
 social.forum.unreadTooltip,有提问收到新回复,New replies on your question
-social.forum.writeBtn.bug,反馈 Bug,Report Bug
+social.forum.writeBtn.bug,提交反馈,Submit Feedback
 social.forum.writeBtn.question,发起提问,Ask Question
 social.forum.writeBtn.trade,发布交易,Post Trade
 social.guide.actionFailed,操作失败，请稍后重试,"Action failed, please try again"
