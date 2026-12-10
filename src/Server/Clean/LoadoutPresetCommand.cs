@@ -56,7 +56,13 @@ public static class LoadoutPresetCommand
 
     /// <summary>将指定命名配装解析并原子覆盖到角色当前实际装配，返回被跳过的可读条目名列表。</summary>
     public static IReadOnlyList<string> Apply(JsonElement payload, PlayerAggregate player, AssetWallet wallet, GameDataCatalog data)
+        => Apply(payload, player, wallet, data, includeRawSkipped: false).DisplayNames;
+
+    /// <summary>将指定命名配装解析并原子覆盖到角色当前实际装配，同时返回原始跳过键列表与可读展示名数组。</summary>
+    public static (IReadOnlyList<string> RawSkipped, string[] DisplayNames) Apply(
+        JsonElement payload, PlayerAggregate player, AssetWallet wallet, GameDataCatalog data, bool includeRawSkipped)
     {
+        _ = includeRawSkipped;
         var request = payload.Deserialize<ApplyRequest>(ProtocolJson.Options)
             ?? throw new DomainException(DomainErrorCode.InvalidArgument, "配装载荷无效。");
         if (request.Id == Guid.Empty)
@@ -68,7 +74,7 @@ public static class LoadoutPresetCommand
         Domain.Combat.PlayerAttributeResolver.Apply(player, data);
         if (player.DirtySections.Count > 0)
             player.Touch(player.DirtySections.ToArray());
-        return PlayerLoadoutPresets.ResolveSkippedDisplayNames(resolved.Skipped, data);
+        return (resolved.Skipped, PlayerLoadoutPresets.ResolveSkippedDisplayNames(resolved.Skipped, data));
     }
 
     /// <summary>删除角色指定的命名配装；已冻结在行动队列或组队就绪态中的快照不受影响。</summary>

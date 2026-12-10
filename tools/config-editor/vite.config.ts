@@ -9,12 +9,14 @@ import tailwindcss from '@tailwindcss/vite';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { exec } from 'child_process';
+import { fileURLToPath } from 'url';
 import { promisify } from 'util';
 
 const execAsync = promisify(exec);
+const CURRENT_DIR = typeof __dirname !== 'undefined' ? __dirname : path.dirname(fileURLToPath(import.meta.url));
 
-const CONFIG_DIR = path.resolve(__dirname, '../../config/game-data');
-const BACKUP_DIR = path.resolve(__dirname, '../../config/game-data/.backup');
+const CONFIG_DIR = path.resolve(CURRENT_DIR, '../../config/game-data');
+const BACKUP_DIR = path.resolve(CURRENT_DIR, '../../config/game-data/.backup');
 const ALLOWED_ROOT_FILES = new Set(['manifest.json', 'expected-attributes.json', 'duel.json', 'market.json']);
 const ALLOWED_CONFIG_SUBDIRS = new Set([
   'actions',
@@ -29,7 +31,9 @@ const ALLOWED_CONFIG_SUBDIRS = new Set([
   'dungeons',
 ]);
 
-class ApiValidationError extends Error {
+export const MAX_CONFIG_BODY_BYTES = 16 * 1024 * 1024;
+
+export class ApiValidationError extends Error {
   status: number;
   constructor(status: number, message: string) {
     super(message);
@@ -43,20 +47,96 @@ function isLoopbackHostName(hostname: string | undefined): boolean {
   return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
 }
 
-function isAllowedHostHeader(hostHeader: string | undefined): boolean {
+export function isAllowedHostHeader(hostHeader: string | undefined): boolean {
   if (!hostHeader) return false;
   return /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(hostHeader.trim());
 }
 
-function isAllowedLocalUrlHeader(rawUrl: string | undefined): boolean {
+export function isAllowedLocalUrlHeader(rawUrl: string | undefined, hostHeader: string | undefined): boolean {
   if (!rawUrl || rawUrl === 'null') return false;
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-    return isLoopbackHostName(parsed.hostname);
+    if (!isLoopbackHostName(parsed.hostname)) return false;
+    return parsed.host.toLowerCase() === (hostHeader ?? '').trim().toLowerCase();
   } catch {
     return false;
   }
+}
+
+export function validateConfigWriteSecurityHeaders(
+  method: string | undefined,
+  headers: Record<string, string | string[] | undefined>,
+): { ok: true } | { ok: false; status: number; message: string } {
+  const host = typeof headers.host === 'string' ? headers.host : undefined;
+  if (!isAllowedHostHeader(host)) {
+    return { ok: false, status: 403, message: 'Host 请求头不在 localhost/127.0.0.1 白名单内' };
+  }
+  const isWrite = method !== 'GET' && method !== 'HEAD';
+  const rawFetchSite = Array.isArray(headers['sec-fetch-site']) ? headers['sec-fetch-site'][0] : headers['sec-fetch-site'];
+  const fetchSite = String(rawFetchSite || '').trim().toLowerCase();
+  if (fetchSite === 'cross-site') {
+    return { ok: false, status: 403, message: '禁止跨站请求访问配表编辑器接口' };
+  }
+  if (isWrite && fetchSite !== '' && fetchSite !== 'same-origin') {
+    return { ok: false, status: 403, message: '写接口仅允许同源 (same-origin) 请求访问' };
+  }
+  const origin = typeof headers.origin === 'string' ? headers.origin : undefined;
+  if (origin !== undefined && !isAllowedLocalUrlHeader(origin, host)) {
+    return { ok: false, status: 403, message: 'Origin 请求头不在本机编辑器同源白名单内' };
+  }
+  const referer = typeof headers.referer === 'string' ? headers.referer : undefined;
+  if (referer !== undefined && !isAllowedLocalUrlHeader(referer, host)) {
+    return { ok: false, status: 403, message: 'Referer 请求头不在本机编辑器同源白名单内' };
+  }
+  if (isWrite && origin === undefined && referer === undefined) {
+    return { ok: false, status: 403, message: '写接口必须携带本机同源 Origin 或 Referer' };
+  }
+  return { ok: true };
+}
+
+export function readJsonBodyFromStream(
+  req: {
+    headers?: Record<string, string | string[] | undefined>;
+    on: (event: string, listener: (...args: any[]) => void) => any;
+  },
+  maxBytes = MAX_CONFIG_BODY_BYTES,
+): Promise<any> {
+  const declaredLength = Number(req.headers?.['content-length']);
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    return Promise.reject(new ApiValidationError(413, '请求体超过 16MB 上限'));
+  }
+  return new Promise<any>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let settled = false;
+    req.on('data', (chunk: Buffer | string) => {
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
+      totalBytes += buf.byteLength;
+      if (totalBytes > maxBytes) {
+        settled = true;
+        reject(new ApiValidationError(413, '请求体超过 16MB 上限'));
+        return;
+      }
+      chunks.push(buf);
+    });
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      try {
+        const body = chunks.length > 0 ? Buffer.concat(chunks).toString('utf8') : '';
+        resolve(body ? JSON.parse(body) : {});
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on('error', (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+  });
 }
 
 function isLoopbackRemoteAddress(remoteAddress: string | undefined): boolean {
@@ -198,41 +278,14 @@ function configStoragePlugin(): Plugin {
         if (!isLoopbackRemoteAddress(req.socket?.remoteAddress)) {
           return sendError('禁止非本机回环连接访问配表编辑器接口', 403);
         }
-        if (!isAllowedHostHeader(req.headers.host)) {
-          return sendError('Host 请求头不在 localhost/127.0.0.1 白名单内', 403);
-        }
-        const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
-        if (fetchSite === 'cross-site') {
-          return sendError('禁止跨站请求访问配表编辑器接口', 403);
-        }
-        const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
-        if (origin !== undefined && !isAllowedLocalUrlHeader(origin)) {
-          return sendError('Origin 请求头不在本机编辑器白名单内', 403);
-        }
-        const referer = typeof req.headers.referer === 'string' ? req.headers.referer : undefined;
-        if (referer !== undefined && !isAllowedLocalUrlHeader(referer)) {
-          return sendError('Referer 请求头不在本机编辑器白名单内', 403);
-        }
-        if (req.method !== 'GET' && req.method !== 'HEAD' && origin === undefined && referer === undefined) {
-          return sendError('写接口必须携带本机 Origin 或 Referer', 403);
+        const headerCheck = validateConfigWriteSecurityHeaders(req.method, req.headers);
+        if (!headerCheck.ok) {
+          return sendError(headerCheck.message, headerCheck.status);
         }
 
         const url = new URL(req.url || '', 'http://127.0.0.1');
 
-        const readJsonBody = async () => {
-          return new Promise<any>((resolve, reject) => {
-            let body = '';
-            req.on('data', chunk => { body += chunk; });
-            req.on('end', () => {
-              try {
-                resolve(body ? JSON.parse(body) : {});
-              } catch (err) {
-                reject(err);
-              }
-            });
-            req.on('error', reject);
-          });
-        };
+        const readJsonBody = () => readJsonBodyFromStream(req, MAX_CONFIG_BODY_BYTES);
 
         try {
           // 1. GET /api/config/all - 读取全部配置文件及分类汇总
@@ -367,7 +420,7 @@ function configStoragePlugin(): Plugin {
           // 4. POST /api/config/validate - 调用领域层 DataTool 严格校验
           if (req.method === 'POST' && url.pathname === '/api/config/validate') {
             try {
-              const rootDir = path.resolve(__dirname, '../..');
+              const rootDir = path.resolve(CURRENT_DIR, '../..');
               const { stdout, stderr } = await execAsync('dotnet run --project src/DataTool -- validate config/game-data --strict', {
                 cwd: rootDir
               });

@@ -24,9 +24,11 @@ public sealed class CombatAllyRespawnSystem : YuoSystem<CombatEncounterComponent
         var encounter = context.Encounter;
         var ally = context.Ally ?? throw new InvalidOperationException("复活相位缺少盟友上下文。");
         ally.Hitpoints = ally.Stats.MaxHitpoints;
+        ally.SyncDerivedStacks();
         ally.RespawnAtSeconds = double.PositiveInfinity;
         ally.RespawnDeadlineSeconds = double.PositiveInfinity;
         encounter.NotifyAliveCountsChanged();
+        context.BoundaryWake?.FoldFacts(encounter);
         CombatActSystem.DecideInitialActions(encounter);
         // 复活标记按成员角色分流：本机成员写入 PlayerRespawns，其余队友写入 AllyRespawns。
         if (context.AllyIndex == encounter.SelfIndex)

@@ -305,6 +305,10 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
     }
 
     const scheduleNextRefresh = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer)
+        timer = null
+      }
       if (disposed || document.visibilityState !== 'visible') return
       timer = window.setTimeout(async () => {
         timer = null
@@ -315,8 +319,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        void refresh(true)
-        scheduleNextRefresh()
+        void refresh(true).finally(() => scheduleNextRefresh())
       } else if (timer !== null) {
         window.clearTimeout(timer)
         timer = null
@@ -326,8 +329,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
     setLoading(true)
     refreshRef.current = () => { void refresh(true) }
     document.addEventListener('visibilitychange', handleVisibilityChange)
-    void refresh(true)
-    scheduleNextRefresh()
+    void refresh(true).finally(() => scheduleNextRefresh())
     return () => {
       disposed = true
       refreshRef.current = null

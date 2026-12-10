@@ -203,7 +203,7 @@ for (const row of rows) {
 //    网络层协议字段路径（snapshot.ts 的错误上下文）、WebSocket 指令名、行动 ID 与纯模拟引擎内部事件码不是 UI 词条，予以排除。
 const protocolCommand = /sendCommand\(/
 const literalRe = /['"`]([\w-]+(?:\.[\w-]+)+)['"`]/g
-const directTCallRe = /(?<![A-Za-z0-9_$.])t\(\s*(['"])([^'"]+)\1/g
+const directTCallRe = /(?<![A-Za-z0-9_$.])(?:t|tr)\(\s*(?:t\s*,\s*)?(['"])([^'"]+)\1/g
 const sourceFiles = walk(join(FE, 'src'), ['.ts', '.tsx'])
 const badLiterals = new Map()
 for (const file of sourceFiles) {
@@ -311,7 +311,12 @@ for (const [key, label] of dict) {
 // 服务端 ToAbilityDto 会把 fiveElements 归一为 five-elements，两种写法都验。
 for (const style of styles) requireKey(`game.abilityStyle.${style === 'fiveElements' ? 'five-elements' : style}`)
 for (const target of targets) {
-  const normalized = { allEnemies: 'all-enemies', allAllies: 'all-allies', lowestHitpointsAlly: 'lowest-hp-ally' }[target] ?? target
+  const normalized = {
+    allEnemies: 'all-enemies',
+    allAllies: 'all-allies',
+    lowestHitpointsAlly: 'lowest-hp-ally',
+    randomAllUnits: 'random-all-units',
+  }[target] ?? target
   requireKey(`game.abilityTarget.${normalized}`)
 }
 for (const technique of techniques) {
@@ -356,7 +361,7 @@ for (const buffId of buffs) {
 // 5) 模板字面量键前缀校验：t(`prefix.${expr}`) 的静态前缀必须是词典中真实存在的键或键前缀，
 //    否则该键族整族脱离门禁视野，拼错前缀会让整组词条回显键名。
 //    兼容两类真实现：跨段父路径（`game.item.${id}.label`）与同段拼接族（`insight.traits.qualityQ${q}` → qualityQ1..5）。
-const templateCallRe = /(?<![A-Za-z0-9_$.])t\(\s*`([^`{]*)\$\{/g
+const templateCallRe = /(?<![A-Za-z0-9_$.])(?:t|tr)\(\s*(?:t\s*,\s*)?`([^`{]*)\$\{/g
 const hasKeyWithStem = stem => {
   for (const key of dictKeys) {
     if (key.startsWith(stem)) return true
@@ -383,7 +388,7 @@ for (const file of sourceFiles) {
 }
 
 // 6) 占位符契约：t('key') 无参调用命中的词条若含 {name} 占位符，会把占位符原样裸显给玩家。
-const noArgCallRe = /(?<![A-Za-z0-9_$.])t\(\s*(['"])([\w-]+(?:\.[\w-]+)*)\1\s*\)/g
+const noArgCallRe = /(?<![A-Za-z0-9_$.])(?:t|tr)\(\s*(['"])([\w-]+(?:\.[\w-]+)*)\1\s*\)/g
 const placeholderRe = /\{[a-zA-Z]\w*\}/
 for (const file of sourceFiles) {
   const rel = file.slice(ROOT.length + 1).replace(/\\/g, '/')
@@ -447,15 +452,82 @@ for (const file of sourceFiles) {
     rel === 'frontend/src/uiStore.ts'
   if (!inScanScope) continue
   if (CJK_FILE_EXEMPT(rel)) continue
+  const isTsx = rel.endsWith('.tsx')
+  let inBlockComment = false
   readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
-    const trimmed = line.trim()
-    if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) return
-    const code = trimmed.replace(/(?<!:)\/\/.*$/, '') // 去行尾注释（URL 的 // 前有冒号不剥离）
-    if (!/[\u4e00-\u9fff]/.test(code)) return
-    if (zhCoupledMatchRe.test(code)) return
-    const inStr = code.match(/(['"`])((?:(?!\1).)*[\u4e00-\u9fff](?:(?!\1).)*)\1/)
-    const inJsx = code.match(/>([^<>{}]*[\u4e00-\u9fff][^<>{}]*)</)
-    const hit = inStr?.[2] ?? inJsx?.[1]
+    if (!inBlockComment && !/[\u4e00-\u9fff]/.test(line) && !line.includes('/*')) return
+    const quotedLiterals = []
+    let unquoted = ''
+    let i = 0
+    while (i < line.length) {
+      if (inBlockComment) {
+        const endIdx = line.indexOf('*/', i)
+        if (endIdx === -1) {
+          i = line.length
+          break
+        }
+        inBlockComment = false
+        i = endIdx + 2
+        continue
+      }
+      const ch = line[i]
+      if (ch === '/' && line[i + 1] === '/') break
+      if (ch === '/' && line[i + 1] === '*') {
+        const endIdx = line.indexOf('*/', i + 2)
+        if (endIdx === -1) {
+          inBlockComment = true
+          break
+        }
+        unquoted += ' '
+        i = endIdx + 2
+        continue
+      }
+      if (ch === '\'' || ch === '"' || ch === '`') {
+        const quote = ch
+        let j = i + 1
+        let inner = ''
+        while (j < line.length) {
+          if (line[j] === '\\') {
+            inner += line.slice(j, Math.min(line.length, j + 2))
+            j += 2
+            continue
+          }
+          if (line[j] === quote) {
+            j += 1
+            break
+          }
+          inner += line[j]
+          j += 1
+        }
+        quotedLiterals.push(inner)
+        unquoted += ' '
+        i = j
+        continue
+      }
+      unquoted += ch
+      i += 1
+    }
+    if (zhCoupledMatchRe.test(line)) return
+    const strHit = quotedLiterals.find(s => cjkTwoPlus.test(s))
+    let jsxHit
+    if (strHit === undefined && isTsx && /[\u4e00-\u9fff]/.test(unquoted)) {
+      for (const m of unquoted.matchAll(/>([^<>{}]*[\u4e00-\u9fff][^<>{}]*)</g)) {
+        if (cjkTwoPlus.test(m[1])) {
+          jsxHit = m[1]
+          break
+        }
+      }
+      if (jsxHit === undefined) {
+        const strippedExpr = unquoted.replace(/\{[^{}]*\}/g, ' ')
+        const trailing = strippedExpr.match(/>([^<>{}]*[\u4e00-\u9fff][^<>{}]*)$/)?.[1]
+        const leading = strippedExpr.match(/^([^<>{}]*[\u4e00-\u9fff][^<>{}]*)</)?.[1]
+        const standalone = /^[^<>{}=;:()\/]*[\u4e00-\u9fff]{2,}[^<>{}=;:()\/]*$/.test(strippedExpr)
+          ? strippedExpr
+          : undefined
+        jsxHit = [trailing, leading, standalone].find(s => s !== undefined && cjkTwoPlus.test(s))
+      }
+    }
+    const hit = strHit ?? jsxHit
     if (hit === undefined || !cjkTwoPlus.test(hit)) return
     failures.push(`UI 层疑似绕过 i18n 的中文硬编码「${hit.trim().slice(0, 24)}」（${rel}:${index + 1}）`)
   })

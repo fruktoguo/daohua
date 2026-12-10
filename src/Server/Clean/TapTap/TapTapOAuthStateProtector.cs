@@ -47,21 +47,24 @@ public sealed class TapTapOAuthStateProtector
         _hmacKey = RandomNumberGenerator.GetBytes(32);
     }
 
-    /// <summary>生成随机 <c>state</c> 及对应的 HMAC-SHA256 签名 Cookie 载荷。</summary>
-    public (string State, string CookieValue) CreateState(DateTimeOffset? now = null)
+    /// <summary>生成随机 <c>state</c> 及绑定可选白名单 <c>redirectUri</c> 的 HMAC-SHA256 签名 Cookie 载荷。</summary>
+    public (string State, string CookieValue) CreateState(DateTimeOffset? now = null, string? redirectUri = null)
     {
         var issuedAt = now ?? DateTimeOffset.UtcNow;
         var state = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
         var expiresAtUnixSeconds = issuedAt.Add(StateLifetime).ToUnixTimeSeconds();
-        var payload = $"{state}.{expiresAtUnixSeconds.ToString(CultureInfo.InvariantCulture)}";
+        var redirectSegment = string.IsNullOrWhiteSpace(redirectUri)
+            ? string.Empty
+            : Base64UrlEncode(Encoding.UTF8.GetBytes(redirectUri.Trim()));
+        var payload = $"{state}.{expiresAtUnixSeconds.ToString(CultureInfo.InvariantCulture)}.{redirectSegment}";
         var signature = ComputeSignatureBase64Url(payload);
         return (state, $"{payload}.{signature}");
     }
 
     /// <summary>向响应写入短期 <c>HttpOnly + SameSite=Lax + Path=/api/v1/auth/taptap</c> 签名 Cookie。</summary>
-    public string IssueStateCookie(HttpContext context, DateTimeOffset? now = null)
+    public string IssueStateCookie(HttpContext context, string? redirectUri = null, DateTimeOffset? now = null)
     {
-        var (state, cookieValue) = CreateState(now);
+        var (state, cookieValue) = CreateState(now, redirectUri);
         context.Response.Cookies.Append(CookieName, cookieValue, new CookieOptions
         {
             HttpOnly = true,
@@ -88,12 +91,17 @@ public sealed class TapTapOAuthStateProtector
 
     /// <summary>校验查询参数 <c>state</c> 与 HMAC-SHA256 签名 Cookie 是否一致且未过期。</summary>
     public bool ValidateState(string? queryState, string? cookieValue, DateTimeOffset? now = null)
+        => ValidateState(queryState, cookieValue, out _, now);
+
+    /// <summary>校验 <c>state</c> 与签名 Cookie 一致性并还原授权阶段绑定的白名单 <c>redirectUri</c>。</summary>
+    public bool ValidateState(string? queryState, string? cookieValue, out string? boundRedirectUri, DateTimeOffset? now = null)
     {
+        boundRedirectUri = null;
         if (string.IsNullOrWhiteSpace(queryState) || string.IsNullOrWhiteSpace(cookieValue))
             return false;
 
         var parts = cookieValue.Split('.');
-        if (parts.Length != 3 || string.IsNullOrEmpty(parts[0]) || string.IsNullOrEmpty(parts[1]) || string.IsNullOrEmpty(parts[2]))
+        if (parts.Length != 4 || string.IsNullOrEmpty(parts[0]) || string.IsNullOrEmpty(parts[1]) || string.IsNullOrEmpty(parts[3]))
             return false;
 
         if (!long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var expiresAtUnixSeconds))
@@ -103,27 +111,51 @@ public sealed class TapTapOAuthStateProtector
         if (checkTime.ToUnixTimeSeconds() > expiresAtUnixSeconds)
             return false;
 
-        var payload = $"{parts[0]}.{parts[1]}";
+        var payload = $"{parts[0]}.{parts[1]}.{parts[2]}";
         var expectedSignature = ComputeSignatureBase64Url(payload);
-        // 直接以规范 Base64Url 文本做恒定时间比对，拒绝尾字符无效填充位被篡改的非规范签名
         if (!CryptographicOperations.FixedTimeEquals(
                 Encoding.UTF8.GetBytes(expectedSignature),
-                Encoding.UTF8.GetBytes(parts[2])))
+                Encoding.UTF8.GetBytes(parts[3])))
         {
             return false;
         }
 
         var queryBytes = Encoding.UTF8.GetBytes(queryState.Trim());
         var cookieStateBytes = Encoding.UTF8.GetBytes(parts[0]);
-        return CryptographicOperations.FixedTimeEquals(queryBytes, cookieStateBytes);
+        if (!CryptographicOperations.FixedTimeEquals(queryBytes, cookieStateBytes))
+            return false;
+
+        if (parts[2].Length > 0)
+        {
+            if (!TryDecodeBase64UrlUtf8(parts[2], out var decoded) || string.IsNullOrWhiteSpace(decoded))
+                return false;
+            boundRedirectUri = decoded;
+        }
+        return true;
     }
 
     private string ComputeSignatureBase64Url(string payload)
+        => Base64UrlEncode(HMACSHA256.HashData(_hmacKey, Encoding.UTF8.GetBytes(payload)));
+
+    private static string Base64UrlEncode(byte[] bytes)
+        => Convert.ToBase64String(bytes).Replace("+", "-").Replace("/", "_").TrimEnd('=');
+
+    private static bool TryDecodeBase64UrlUtf8(string segment, out string? value)
     {
-        var signature = HMACSHA256.HashData(_hmacKey, Encoding.UTF8.GetBytes(payload));
-        return Convert.ToBase64String(signature)
-            .Replace("+", "-")
-            .Replace("/", "_")
-            .TrimEnd('=');
+        value = null;
+        var padLen = (4 - (segment.Length % 4)) % 4;
+        if (padLen == 3) return false;
+        var padded = segment.Replace('-', '+').Replace('_', '/') + new string('=', padLen);
+        try
+        {
+            var bytes = Convert.FromBase64String(padded);
+            if (!string.Equals(Base64UrlEncode(bytes), segment, StringComparison.Ordinal)) return false;
+            value = Encoding.UTF8.GetString(bytes);
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 }

@@ -28,6 +28,7 @@ public static class CombatTriggerMath
         var healing = Math.Min(context.Attacker.Stats.MaxHitpoints - context.Attacker.Hitpoints, rawHeal);
         if (healing <= 0) return;
         context.Attacker.Hitpoints = Math.Min(context.Attacker.Stats.MaxHitpoints, context.Attacker.Hitpoints + healing);
+        context.Attacker.SyncDerivedStacks();
         // 气血汲取按攻击方归属计入「其他治疗」输出。
         context.Encounter.StatsBook?.RecordHealing(context.Attacker, autoRegen: false, healing, CombatStatSources.HpDrain);
         context.Encounter.ActionRecorder?.RecordHeal(context.Attacker, context.Attacker, DuelRecordEffectKind.HpDrain, healing);
@@ -237,6 +238,7 @@ public static class CombatTriggerMath
                     if (heal > 0)
                     {
                         ally.Hitpoints = Math.Min(ally.Stats.MaxHitpoints, ally.Hitpoints + heal);
+                        ally.SyncDerivedStacks();
                         encounter.StatsBook?.RecordHealing(ally, autoRegen: false, heal, "item.xuesha-formation-disk");
                     }
                 }

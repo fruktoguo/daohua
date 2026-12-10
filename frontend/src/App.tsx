@@ -1564,15 +1564,38 @@ const ENHANCEMENT_SUB_TABS: ReadonlyArray<{ id: EnhancementSubTab; labelKey: 'en
  * 桌面端由侧边栏可折叠二级菜单承载；竖屏侧边栏整体隐藏，本栏作为底部导航「技艺」组的
  * 子行渲染（与「历练」「市集」「更多」组的子行同层同款），页面主体内不再重复出现。
  */
+function selectTechniqueLevelsSignature(techniqueExperiences: Record<string, number> | undefined, ids: readonly string[]): string {
+  let sig = ''
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i]
+    const lvl = calculateTechniqueProgress(techniqueExperiences?.[id] ?? 0).level
+    sig += (i > 0 ? '|' : '') + id + ':' + lvl
+  }
+  return sig
+}
+
+function parseTechniqueLevelsSignature(sig: string): Record<string, number> {
+  const map: Record<string, number> = {}
+  if (!sig) return map
+  for (const part of sig.split('|')) {
+    const sep = part.indexOf(':')
+    if (sep > 0) map[part.slice(0, sep)] = Number(part.slice(sep + 1)) || 0
+  }
+  return map
+}
+
+const CRAFTING_NAV_MODE_IDS = CRAFTING_NAV_MODES.map(m => m.id)
+
 const CraftingModeTabs = memo(function CraftingModeTabs(): React.JSX.Element {
   const t = useT()
   const craftingMode = useUiStore(state => state.craftingMode)
   const setCraftingMode = useUiStore(state => state.setCraftingMode)
-  const techniqueExperiences = useGameStore(state => state.combat?.techniqueExperiences)
+  const techLevelsSig = useGameStore(state => selectTechniqueLevelsSignature(state.combat?.techniqueExperiences, CRAFTING_NAV_MODE_IDS))
+  const techLevels = useMemo(() => parseTechniqueLevelsSignature(techLevelsSig), [techLevelsSig])
   return (
     <div aria-label={t('app.nav.crafting')} className="bottom-sub-tabs bottom-sub-tabs--crafting" role="tablist">
       {CRAFTING_NAV_MODES.map(mode => {
-        const level = calculateTechniqueProgress(techniqueExperiences?.[mode.id] ?? 0).level
+        const level = techLevels[mode.id] ?? 0
         return (
           <button
             aria-selected={craftingMode === mode.id}
@@ -1655,7 +1678,8 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
   const equipment = useGameStoreWhenVisible(hidden, state => state.equipment)
   const worldNodeId = useGameStoreWhenVisible(hidden, state => state.world.nodeId)
   const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats.realmLevel) ?? 1
-  const techniqueExperiences = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences)
+  const techLevelsSig = useGameStoreWhenVisible(hidden, state => selectTechniqueLevelsSignature(state.combat?.techniqueExperiences, TECHNIQUE_IDS))
+  const techLevels = useMemo(() => parseTechniqueLevelsSignature(techLevelsSig ?? ''), [techLevelsSig])
   const craftingMode = useUiStore(state => state.craftingMode)
   const alchemySubTab = useUiStore(state => state.alchemySubTab)
   const setAlchemySubTab = useUiStore(state => state.setAlchemySubTab)
@@ -1766,9 +1790,7 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
     const unlockedList: ActionDefinition[] = []
     for (const action of list) {
       const level = resolveActionLevel(action, itemCatalog, equipmentCatalog, encounters)
-      const techLevel = action.technique
-        ? calculateTechniqueProgress(techniqueExperiences?.[action.technique] ?? 0).level
-        : 0
+      const techLevel = action.technique ? (techLevels[action.technique] ?? 0) : 0
       if (isActionUnlocked(action, level, realmLevel, techLevel)) {
         actionLevelMap[action.id] = level
         unlockedList.push(action)
@@ -1781,7 +1803,7 @@ const CraftingPage = memo(function CraftingPage({ hidden }: { hidden: boolean })
       if (levelA !== levelB) return levelA - levelB
       return a.id.localeCompare(b.id)
     })
-  }, [availableActions, craftingMode, alchemySubTab, forgingSubTab, equipmentSlotMap, itemCatalog, equipmentCatalog, encounters, realmLevel, techniqueExperiences])
+  }, [availableActions, craftingMode, alchemySubTab, forgingSubTab, equipmentSlotMap, itemCatalog, equipmentCatalog, encounters, realmLevel, techLevels])
 
   return (
     <section className="panel skill-page crafting-page" hidden={hidden}>
@@ -2095,22 +2117,25 @@ const ActionCard = memo(function ActionCard({ action, hidden = false, onOpen }: 
   const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
   const encounters = useGameStoreWhenVisible(hidden, state => state.encounters)
   const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats.realmLevel) ?? 1
-  const techniqueExperiences = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences)
-  const world = useGameStoreWhenVisible(hidden, state => state.world)
+  const techLevel = useGameStoreWhenVisible(hidden, state => (
+    action.technique ? calculateTechniqueProgress(state.combat?.techniqueExperiences?.[action.technique] ?? 0).level : 0
+  )) ?? 0
+  const worldMapId = useGameStoreWhenVisible(hidden, state => state.world.mapId) ?? ''
+  const worldNodeId = useGameStoreWhenVisible(hidden, state => state.world.nodeId) ?? null
+  const worldLocationName = useGameStoreWhenVisible(hidden, state => state.world.locationName) ?? ''
   const maps = useGameStoreWhenVisible(hidden, state => state.maps)
 
   // 行动名按当前驻留地点本地化（「讨伐 青云仙山」→「讨伐 漱玉溪」），与节点生态实战语义一致
-  const displayName = useMemo(() => localizeActionDisplayText(action.name, world, maps), [action.name, world, maps])
+  const displayName = useMemo(
+    () => localizeActionDisplayText(action.name, { mapId: worldMapId, nodeId: worldNodeId, locationName: worldLocationName }, maps),
+    [action.name, worldMapId, worldNodeId, worldLocationName, maps],
+  )
 
   const level = useMemo(
     () => resolveActionLevel(action, itemCatalog, equipmentCatalog, encounters),
     [action, itemCatalog, equipmentCatalog, encounters]
   )
 
-  const techLevel = useMemo(() => {
-    if (!action.technique) return 0
-    return calculateTechniqueProgress(techniqueExperiences?.[action.technique] ?? 0).level
-  }, [action.technique, techniqueExperiences])
 
   const isUnlocked = isActionUnlocked(action, level, realmLevel, techLevel)
   const isLocked = !isUnlocked;
@@ -3248,8 +3273,9 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
   const itemCatalog = useGameStoreWhenVisible(hidden, state => state.items)
   const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
   const encounters = useGameStoreWhenVisible(hidden, state => state.encounters)
-  const world = useGameStoreWhenVisible(hidden, state => state.world)
-  const techniqueExperiences = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences)
+  const worldLocationName = useGameStoreWhenVisible(hidden, state => state.world.locationName) ?? ''
+  const expTechLevelsSig = useGameStoreWhenVisible(hidden, state => selectTechniqueLevelsSignature(state.combat?.techniqueExperiences, TECHNIQUE_IDS))
+  const expTechLevels = useMemo(() => parseTechniqueLevelsSignature(expTechLevelsSig ?? ''), [expTechLevelsSig])
   const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats.realmLevel)
   const [selectedAction, setSelectedAction] = useState<ActionDefinition | null>(null)
 
@@ -3295,7 +3321,7 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
     for (const id of TECHNIQUE_IDS) {
       const list = byTechnique.get(id)
       if (!list || list.length === 0) continue
-      const level = calculateTechniqueProgress(techniqueExperiences?.[id] ?? 0).level
+      const level = expTechLevels[id] ?? 0
       const sortedList = [...list].sort((a, b) => {
         const diff = resolveActionLevel(a, itemCatalog, equipmentCatalog, encounters) - resolveActionLevel(b, itemCatalog, equipmentCatalog, encounters)
         if (diff !== 0) return diff
@@ -3311,7 +3337,7 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
     if (hunts.length > 0) result.push({ key: 'combat', label: t('app.combatPanel.huntActions'), actions: hunts })
     if (dungeonActions.length > 0) result.push({ key: 'dungeon', label: t('app.combatPanel.dungeonActions'), actions: dungeonActions })
     return result
-  }, [realmLevel, techniqueExperiences, t, visibleActions, itemCatalog, equipmentCatalog, encounters])
+  }, [realmLevel, expTechLevels, t, visibleActions, itemCatalog, equipmentCatalog, encounters])
 
   const closeModal = useCallback(() => setSelectedAction(null), [])
   useEffect(() => {
@@ -3329,7 +3355,7 @@ const ExplorationPage = memo(function ExplorationPage({ hidden }: { hidden: bool
       <header className="panel-header exploration-header">
         <div className="exploration-header-main">
           <h2>{t('app.nav.exploration')}</h2>
-          {world.locationName && <span className="location-sub-badge">{resolveWorldLocationName(world)}</span>}
+          {worldLocationName && <span className="location-sub-badge">{resolveWorldLocationName({ nodeId: worldNodeId ?? null, locationName: worldLocationName })}</span>}
         </div>
         <TiliBadge active={!hidden} variant="panel" />
       </header>

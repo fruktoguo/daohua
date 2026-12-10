@@ -26,12 +26,15 @@ import { useMountedTimeout } from '../../hooks/useMountedTimeout'
 
 function resolveNpcOfferErrorReason(error: unknown): string {
   const tr = getT()
+  if (!isExternalLocaleActive()) {
+    return resolveApiErrorMessage(error, undefined, 'market.npcOffer.errorUnavailable', tr)
+  }
   const raw = error instanceof Error ? error.message : String(error)
   const code = error instanceof ApiResponseError ? error.code : undefined
   if (code === 'NOTFOUND') return tr('market.npcOffer.errorNotFound')
   if (code === 'MARKET_NOT_READY') return tr('market.npcOffer.errorMarketNotReady')
   if (code === 'INVALIDARGUMENT') {
-    const match = raw.match(/(\d+)/)
+    const match = raw.match(/补交\s*(\d+)\s*灵石/)
     return match ? tr('market.npcOffer.errorInsufficientSpirit', { amount: match[1] }) : tr('market.npcOffer.errorUnavailable')
   }
   if (code === 'CONFLICT' || code === 'OWNERORDEREXISTS' || code === 'DUPLICATE') {

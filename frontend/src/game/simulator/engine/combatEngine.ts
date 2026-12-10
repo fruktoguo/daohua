@@ -1150,6 +1150,7 @@ function triggerHpDrain(context: CombatHitContext, points: number, derivedEvents
   const healing = Math.min(context.attacker.stats.maxHitpoints - context.attacker.hitpoints, rawHeal)
   if (healing <= 0) return
   context.attacker.hitpoints += healing
+  context.attacker.syncDerivedStacks()
   context.encounter.statsBook?.recordHealingUnit(context.attacker, false, healing, CombatStatSources.HpDrain)
   derivedEvents.push({
     atSeconds: context.atSeconds,
@@ -1367,6 +1368,7 @@ function triggerFormationReactiveStrike(
             heal = Math.min(ally.stats.maxHitpoints - ally.hitpoints, rawHeal)
             if (heal > 0) {
               ally.hitpoints += heal
+              ally.syncDerivedStacks()
               encounter.statsBook?.recordHealingUnit(ally, false, heal, 'item.xuesha-formation-disk')
             }
           }
@@ -2299,6 +2301,7 @@ function castSkill(
       }
       const healed = Math.min(ally.stats.maxHitpoints - ally.hitpoints, Math.max(0, output))
       ally.hitpoints += healed
+      ally.syncDerivedStacks()
       if (healed > 0) encounter.statsBook?.recordHealingUnit(caster, false, healed, id)
       events.push({
         atSeconds: encounter.elapsedSeconds,
@@ -3542,6 +3545,11 @@ export type CombatBoundaryAfterHook = (
 export class CombatBoundaryHookDispatcher {
   private readonly afterBoundary: CombatBoundaryAfterHook
   private readonly tracker: CombatFactTracker | null
+  private accAllies = new Uint8Array(0)
+  private accEnemies = new Uint8Array(0)
+  private accAllyUnion = 0
+  private accEnemyUnion = 0
+  private accFacts = 0
 
   constructor(afterBoundary: CombatBoundaryAfterHook, tracked: CombatEncounterState | null = null) {
     this.afterBoundary = afterBoundary
@@ -3552,9 +3560,58 @@ export class CombatBoundaryHookDispatcher {
     this.tracker?.markExternal()
   }
 
-  onOutcome(encounter: CombatEncounterState, acted: boolean): void {
-    const delta = this.tracker ? this.tracker.advance(encounter) : FULL_FACT_DELTA
+  foldFacts(encounter: CombatEncounterState): void {
+    if (!this.tracker) {
+      foldPendingWake(encounter, FULL_FACT_DELTA)
+      return
+    }
+    const delta = this.tracker.advance(encounter)
     foldPendingWake(encounter, delta)
+    if (delta.allies) {
+      if (this.accAllies.length < delta.allies.length) {
+        const next = new Uint8Array(delta.allies.length)
+        next.set(this.accAllies)
+        this.accAllies = next
+      }
+      for (let i = 0; i < delta.allies.length; i++) this.accAllies[i] |= delta.allies[i]
+    }
+    if (delta.enemies) {
+      if (this.accEnemies.length < delta.enemies.length) {
+        const next = new Uint8Array(delta.enemies.length)
+        next.set(this.accEnemies)
+        this.accEnemies = next
+      }
+      for (let i = 0; i < delta.enemies.length; i++) this.accEnemies[i] |= delta.enemies[i]
+    }
+    this.accAllyUnion |= delta.allyUnion
+    this.accEnemyUnion |= delta.enemyUnion
+    this.accFacts |= delta.facts
+  }
+
+  onOutcome(encounter: CombatEncounterState, acted: boolean): void {
+    this.foldFacts(encounter)
+    if (!this.tracker) {
+      this.afterBoundary(encounter, FULL_FACT_DELTA, acted)
+      return
+    }
+    const allyCount = encounter.playerAllies.length
+    const enemyCount = encounter.enemies.length
+    const alliesCopy = new Uint8Array(allyCount)
+    alliesCopy.set(this.accAllies.subarray(0, Math.min(this.accAllies.length, allyCount)))
+    const enemiesCopy = new Uint8Array(enemyCount)
+    enemiesCopy.set(this.accEnemies.subarray(0, Math.min(this.accEnemies.length, enemyCount)))
+    const delta: CombatFactDelta = {
+      allies: alliesCopy,
+      enemies: enemiesCopy,
+      allyUnion: this.accAllyUnion,
+      enemyUnion: this.accEnemyUnion,
+      facts: this.accFacts,
+    }
+    this.accAllies.fill(0)
+    this.accEnemies.fill(0)
+    this.accAllyUnion = 0
+    this.accEnemyUnion = 0
+    this.accFacts = 0
     this.afterBoundary(encounter, delta, acted)
   }
 }
@@ -3586,8 +3643,40 @@ function advanceCombatBoundary(
     applyBuffTickPhase(encounter, effectAt, events)
   }
 
-  // 倒地复活
-  for (let i = 0; i < encounter.playerAllies.length; i++) {
+  // 倒地复活（不动点收敛循环防下标顺序污染）
+  const allyCount = encounter.playerAllies.length
+  for (let pass = 0; pass < allyCount; pass++) {
+    let revivedInPass = false
+    for (let i = 0; i < allyCount; i++) {
+      const ally = encounter.playerAllies[i]
+      if (
+        ally.isAlive ||
+        !Number.isFinite(ally.respawnAtSeconds) ||
+        ally.respawnAtSeconds > encounter.elapsedSeconds + 1e-12
+      ) {
+        continue
+      }
+      if (!encounter.canRespawn(i).ok) continue
+      hook?.foldFacts(encounter)
+      ally.respawnWaitingUntilSeconds = Number.POSITIVE_INFINITY
+      ally.hitpoints = ally.stats.maxHitpoints
+      ally.syncDerivedStacks()
+      ally.respawnAtSeconds = Number.POSITIVE_INFINITY
+      ally.respawnDeadlineSeconds = Number.POSITIVE_INFINITY
+      encounter.notifyAliveCountsChanged()
+      hook?.foldFacts(encounter)
+      decideInitialActions(encounter)
+      if (i === encounter.selfIndex) {
+        ;(playerRespawns.list ??= []).push(encounter.elapsedSeconds)
+      } else {
+        ;(allyRespawns.list ??= []).push({ memberIndex: i, atSeconds: encounter.elapsedSeconds })
+      }
+      acted = true
+      revivedInPass = true
+    }
+    if (!revivedInPass) break
+  }
+  for (let i = 0; i < allyCount; i++) {
     const ally = encounter.playerAllies[i]
     if (
       ally.isAlive ||
@@ -3600,20 +3689,7 @@ function advanceCombatBoundary(
     if (!can.ok) {
       ally.respawnAtSeconds = Math.max(can.retryAtSeconds, ally.respawnAtSeconds)
       ally.respawnWaitingUntilSeconds = ally.respawnAtSeconds
-      continue
     }
-    ally.respawnWaitingUntilSeconds = Number.POSITIVE_INFINITY
-    ally.hitpoints = ally.stats.maxHitpoints
-    ally.respawnAtSeconds = Number.POSITIVE_INFINITY
-    ally.respawnDeadlineSeconds = Number.POSITIVE_INFINITY
-    encounter.notifyAliveCountsChanged()
-    decideInitialActions(encounter)
-    if (i === encounter.selfIndex) {
-      ;(playerRespawns.list ??= []).push(encounter.elapsedSeconds)
-    } else {
-      ;(allyRespawns.list ??= []).push({ memberIndex: i, atSeconds: encounter.elapsedSeconds })
-    }
-    acted = true
   }
 
   // 出手与倒地
@@ -3711,6 +3787,7 @@ function advanceCombatBoundary(
           events,
         )
         if (ally.isAlive) {
+          hook?.foldFacts(encounter)
           decideNextAction(
             encounter,
             ally,
@@ -3745,6 +3822,7 @@ function advanceCombatBoundary(
           events,
         )
         if (enemy.isAlive) {
+          hook?.foldFacts(encounter)
           decideNextAction(
             encounter,
             enemy,

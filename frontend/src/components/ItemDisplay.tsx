@@ -1083,40 +1083,17 @@ export function describeBuffEffectLines(buff: {
   // 层数承载类通道（攻力/命中/暴击/每秒回血/双抗）走注册表通用口径。
   for (const effect of buff.effects ?? []) {
     if (effect.value === 0 || !isBuffEffectChannel(effect.channel)) continue
+    const info = BUFF_CHANNELS[effect.channel]
     switch (effect.channel) {
       case 'hpRegen':
-        lines.push(t('market.effect.hpRegenPerFiveSeconds', { n: formatNumber(effect.value) }))
+        lines.push(t('market.effect.hpRegenPerFiveSeconds', { n: formatNumber(info.perStack ? effect.value * stacks : effect.value) }))
         break
       case 'mpRegen':
-        lines.push(t('market.effect.mpRegenPerFiveSeconds', { n: formatNumber(effect.value) }))
+        lines.push(t('market.effect.mpRegenPerFiveSeconds', { n: formatNumber(info.perStack ? effect.value * stacks : effect.value) }))
         break
-      case 'hpRegenPostRatio':
-        lines.push(t('market.effect.hpRegenPostRatio', { n: signedPercent(effect.value) }))
-        break
-      case 'mpRegenPostRatio':
-        lines.push(t('market.effect.mpRegenPostRatio', { n: signedPercent(effect.value) }))
-        break
-      case 'damageAbsorptionPoints': {
-        const points = effect.value
-        lines.push(t('market.effect.damageReductionPct', { n: +(points / (100 + points) * 100).toFixed(1) }))
-        break
-      }
-      case 'attackSpeedPoints':
-        lines.push(`${t('market.stat.attackSpeed')} ${signedPercent(effect.value / 100)}`)
-        break
-      case 'damageBonusPoints':
-        lines.push(t('market.effect.damageBonusPoints', { n: signedPercent(effect.value / 100) }))
-        break
-      case 'threatPoints':
-        lines.push(t('market.effect.buffThreatPoints', { n: signedPercent(effect.value / 100) }))
-        break
-      case 'threatPerSecondMaxHpPoints':
-        lines.push(t('market.effect.threatPerSecondMaxHp', { n: signedPercent(effect.value / 100) }))
-        break
-      default: {
-        const info = BUFF_CHANNELS[effect.channel]
+      default:
         lines.push(`${t(info.labelKey)} ${formatBuffChannelValue(info, effect.value, stacks)}`)
-      }
+        break
     }
   }
 
@@ -2413,6 +2390,8 @@ export const STAT_TONE_MAP: Record<string, PillTone> = {
   cooldownReduction: 'cyan',
   cooldownSpeed: 'cyan',
   manaCostReduction: 'cyan',
+  talismanFormationDamageReduction: 'cyan',
+  talismanFormationDamageReductionPoints: 'cyan',
 
   // 物理护甲与穿透 (青铜)
   physicalArmor: 'bronze',
@@ -2485,6 +2464,7 @@ const POINT_STAT_LABELS: Record<string, { label: string; curve: 'linear' | 'nonl
   waterDamageReductionPoints: { label: 'market.stat.waterDamageReduction', curve: 'nonlinear' },
   fireDamageReductionPoints: { label: 'market.stat.fireDamageReduction', curve: 'nonlinear' },
   earthDamageReductionPoints: { label: 'market.stat.earthDamageReduction', curve: 'nonlinear' },
+  talismanFormationDamageReductionPoints: { label: 'market.stat.talismanFormationDamageReduction', curve: 'nonlinear' },
   damageAbsorptionPoints: { label: 'market.stat.damageReduction', curve: 'nonlinear' },
   attackSpeedPoints: { label: 'market.stat.attackSpeed', curve: 'rate' },
   actionSpeedPoints: { label: 'market.stat.actionSpeed', curve: 'rate' },

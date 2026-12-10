@@ -264,7 +264,27 @@ public sealed partial class CombatEventAdvanceSystem
         }
 
         // 先结算到点的倒地盟友复活；策略门禁未通过时把复活截止点顺延到下次复检时刻，防止自然边界停留在过去造成空转。
-        for (var i = 0; i < encounter.PlayerAllies.Count; i++)
+        var allyCount = encounter.PlayerAllies.Count;
+        for (var pass = 0; pass < allyCount; pass++)
+        {
+            var revivedInPass = false;
+            for (var i = 0; i < allyCount; i++)
+            {
+                var ally = encounter.PlayerAllies[i];
+                if (ally.IsAlive || !double.IsFinite(ally.RespawnAtSeconds)
+                    || ally.RespawnAtSeconds > encounter.ElapsedSeconds + 1e-12) continue;
+                if (!encounter.CanRespawn(i, out _)) continue;
+                ally.RespawnWaitingUntilSeconds = double.PositiveInfinity;
+                context.AllyIndex = i;
+                context.Ally = ally;
+                context.BoundaryWake?.FoldFacts(encounter);
+                dispatcher.Dispatch<ICombatAllyRespawnPhase>(host, context);
+                context.BoundaryActed = true;
+                revivedInPass = true;
+            }
+            if (!revivedInPass) break;
+        }
+        for (var i = 0; i < allyCount; i++)
         {
             var ally = encounter.PlayerAllies[i];
             if (ally.IsAlive || !double.IsFinite(ally.RespawnAtSeconds)
@@ -273,13 +293,7 @@ public sealed partial class CombatEventAdvanceSystem
             {
                 ally.RespawnAtSeconds = Math.Max(retryAtSeconds, ally.RespawnAtSeconds);
                 ally.RespawnWaitingUntilSeconds = ally.RespawnAtSeconds;
-                continue;
             }
-            ally.RespawnWaitingUntilSeconds = double.PositiveInfinity;
-            context.AllyIndex = i;
-            context.Ally = ally;
-            dispatcher.Dispatch<ICombatAllyRespawnPhase>(host, context);
-            context.BoundaryActed = true;
         }
         context.AllyIndex = -1;
         context.Ally = null;
@@ -318,7 +332,10 @@ public sealed partial class CombatEventAdvanceSystem
                     dispatcher.Dispatch<ICombatAllyActPhase>(host, context);
                     context.BoundaryActed = true;
                     if (ally.IsAlive)
+                    {
+                        context.BoundaryWake?.FoldFacts(encounter);
                         dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
+                    }
                     else
                         CombatActSystem.InterruptCast(ally);
                 }
@@ -335,7 +352,10 @@ public sealed partial class CombatEventAdvanceSystem
                     dispatcher.Dispatch<ICombatEnemyActPhase>(host, context);
                     context.BoundaryActed = true;
                     if (enemy.IsAlive)
+                    {
+                        context.BoundaryWake?.FoldFacts(encounter);
                         dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
+                    }
                     else
                         CombatActSystem.InterruptCast(enemy);
                 }

@@ -1261,6 +1261,7 @@ internal static class CombatActionRules
                     if (carryRemaining is <= 0)
                     {
                         unit.Hitpoints = member.Stats.MaxHitpoints;
+                        unit.SyncDerivedStacks();
                         unit.RespawnAtSeconds = double.PositiveInfinity;
                         unit.RespawnDeadlineSeconds = double.PositiveInfinity;
                         if (i == selfIndex) player.Resources.Hitpoints = member.Stats.MaxHitpoints;
@@ -1369,6 +1370,7 @@ internal static class CombatActionRules
                 if (carryRemaining is <= 0)
                 {
                     battle.Player.Hitpoints = player.Resources.MaxHitpoints;
+                    battle.Player.SyncDerivedStacks();
                     battle.Player.RespawnAtSeconds = double.PositiveInfinity;
                     battle.Player.RespawnDeadlineSeconds = double.PositiveInfinity;
                     player.Resources.Hitpoints = player.Resources.MaxHitpoints;

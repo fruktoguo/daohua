@@ -55,7 +55,7 @@ internal static partial class ActionExecutionRules
             PlayerLoadoutPresets.ObserveHandoff(player, action.Id);
             if (candidate.Skipped.Count != 0)
                 (events ??= new()).Add(new SimulationEvent(at, "action.loadout-partial",
-                    $"配装已切换，部分条目不可用：{PlayerLoadoutPresets.FormatSkippedDisplayNames(candidate.Skipped, gameData)}。", action.Intent.ActionId));
+                    $"配装已切换，部分条目不可用：{PlayerLoadoutPresets.FormatSkippedRichReferences(candidate.Skipped, gameData)}。", action.Intent.ActionId));
         }
         else if (action.Intent.LoadoutPreset is null)
             PlayerLoadoutPresets.ObserveHandoff(player, null);

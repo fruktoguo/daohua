@@ -98,7 +98,7 @@ public sealed class ActionParticipationRuntime(
                         OpeningLoadout = loadout,
                         Events = loadout.Skipped.Count == 0 ? settlement.Events : [.. settlement.Events,
                             new SimulationEvent(settlement.From, "action.loadout-partial",
-                                $"配装已切换，部分条目不可用：{PlayerLoadoutPresets.FormatSkippedDisplayNames(loadout.Skipped, gameData)}。", spec.ActionId)]
+                                $"配装已切换，部分条目不可用：{PlayerLoadoutPresets.FormatSkippedRichReferences(loadout.Skipped, gameData)}。", spec.ActionId)]
                     };
                 }).ToArray();
             }

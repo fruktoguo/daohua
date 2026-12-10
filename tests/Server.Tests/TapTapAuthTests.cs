@@ -60,6 +60,13 @@ public sealed class TapTapAuthTests
         // 篡改签名最后一位必须拒绝
         var tamperedCookie = cookieValue[..^1] + (cookieValue[^1] == 'A' ? 'B' : 'A');
         Assert.False(protector.ValidateState(state, tamperedCookie, issuedAt.AddMinutes(5)));
+
+        // 绑定白名单 redirectUri 签名透传与防篡改
+        const string allowedCallback = "http://daohua.localhost/api/v1/auth/taptap/callback";
+        var (boundState, boundCookie) = protector.CreateState(issuedAt, allowedCallback);
+        Assert.True(protector.ValidateState(boundState, boundCookie, out var restoredRedirect, issuedAt.AddMinutes(1)));
+        Assert.Equal(allowedCallback, restoredRedirect);
+        Assert.False(protector.ValidateState(null, boundCookie, out _, issuedAt.AddMinutes(1)));
     }
 
     [Fact]

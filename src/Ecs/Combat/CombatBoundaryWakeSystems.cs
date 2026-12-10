@@ -30,6 +30,12 @@ internal sealed class CombatBoundaryWakeWindow
     private readonly ReferenceCombatConsumableWindow? _simulation;
     private readonly DateTimeOffset _wallStart;
     private readonly double _battleStart;
+    private UnitChannel[] _accAllies = [];
+    private UnitChannel[] _accEnemies = [];
+    private UnitChannel _accAllyUnion;
+    private UnitChannel _accEnemyUnion;
+    private BattleFact _accFacts;
+    private bool _accIsFull;
 
     /// <summary>为单人常驻 ECS 行动分片创建边界唤醒窗口。</summary>
     internal CombatBoundaryWakeWindow(CombatEncounterState battle, EcsActionExecutionComponent solo)
@@ -54,12 +60,65 @@ internal sealed class CombatBoundaryWakeWindow
     internal void MarkExternal() => _tracker.MarkExternal();
 
     /// <summary>计算自上次采样以来的战斗事实增量，折叠进双方单位的技能唤醒位，再驱动对应玩法的消耗品级联。</summary>
-    internal void Wake(CombatEncounterComponent host, CombatPhaseContext context)
+    /// <summary>即时采样并折叠当前边界内的战斗事实增量进双方单位技能唤醒位，同时按位并集累积供边界末尾消耗品唤醒消费。</summary>
+    internal void FoldFacts(CombatEncounterState battle)
     {
-        var battle = context.Encounter;
         var delta = _tracker.Advance(battle);
         FoldSide(battle.PlayerAllies, delta.Allies, in delta);
         FoldSide(battle.Enemies, delta.Enemies, in delta);
+        if (delta.IsFull) _accIsFull = true;
+        if (delta.Allies is { } da)
+        {
+            if (_accAllies.Length < da.Length) Array.Resize(ref _accAllies, da.Length);
+            for (var i = 0; i < da.Length; i++) _accAllies[i] |= da[i];
+        }
+        if (delta.Enemies is { } de)
+        {
+            if (_accEnemies.Length < de.Length) Array.Resize(ref _accEnemies, de.Length);
+            for (var i = 0; i < de.Length; i++) _accEnemies[i] |= de[i];
+        }
+        _accAllyUnion |= delta.AllyUnion;
+        _accEnemyUnion |= delta.EnemyUnion;
+        _accFacts |= delta.Facts;
+    }
+
+    private CombatFactDelta DrainAccumulatedDelta(int allyCount, int enemyCount)
+    {
+        if (_accIsFull)
+        {
+            Array.Clear(_accAllies);
+            Array.Clear(_accEnemies);
+            _accAllyUnion = UnitChannel.None;
+            _accEnemyUnion = UnitChannel.None;
+            _accFacts = BattleFact.None;
+            _accIsFull = false;
+            return CombatFactDelta.Full;
+        }
+        if (_accAllies.Length != allyCount) Array.Resize(ref _accAllies, allyCount);
+        if (_accEnemies.Length != enemyCount) Array.Resize(ref _accEnemies, enemyCount);
+        var alliesCopy = allyCount == 0 ? [] : (UnitChannel[])_accAllies.Clone();
+        var enemiesCopy = enemyCount == 0 ? [] : (UnitChannel[])_accEnemies.Clone();
+        var result = new CombatFactDelta
+        {
+            Allies = alliesCopy,
+            Enemies = enemiesCopy,
+            AllyUnion = _accAllyUnion,
+            EnemyUnion = _accEnemyUnion,
+            Facts = _accFacts,
+        };
+        Array.Clear(_accAllies);
+        Array.Clear(_accEnemies);
+        _accAllyUnion = UnitChannel.None;
+        _accEnemyUnion = UnitChannel.None;
+        _accFacts = BattleFact.None;
+        return result;
+    }
+
+    internal void Wake(CombatEncounterComponent host, CombatPhaseContext context)
+    {
+        var battle = context.Encounter;
+        FoldFacts(battle);
+        var delta = DrainAccumulatedDelta(battle.PlayerAllies.Count, battle.Enemies.Count);
         if (_solo is { } solo)
         {
             CombatPveConsumableSystem.Wake(host, context, solo, EcsActionSession.CombatBoundaryAt(solo, battle.ElapsedSeconds), delta);

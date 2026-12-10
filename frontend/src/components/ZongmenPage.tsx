@@ -2,7 +2,9 @@ import { useLogUnreadStore } from '../logging/logUnreadStore'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useGameStore } from '../game/gameStore'
 import { resolveWorldLocationName } from '../game/ids'
-import { localeColon, resolveLocalizedEntityName } from '../game/entityNames'
+import { localeColon, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
+import { formatInteger, formatRemainingSeconds } from '../game/format'
+import type { InventoryItem } from '../game/types'
 import { useZongmenStore } from '../game/zongmenStore'
 import { useT } from '../i18n'
 import { useUiStore } from '../uiStore'
@@ -102,6 +104,14 @@ const ZongmenCreateModal = memo(function ZongmenCreateModal({
 })
 
 /** 在宗视图子页面类型 */
+const EMPTY_ZONGMEN_INVENTORY: InventoryItem[] = []
+
+const ZongmenBuildingProgressBar = ({ value }: { value: number }): React.JSX.Element => (
+  <span className="building-progress-track">
+    <span className="building-progress-fill" style={{ width: `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%` }} />
+  </span>
+)
+
 type ZongmenSubTab = 'overview' | 'members' | 'applications' | 'buildings'
 
 /** 子页面 1：宗门全貌概览 */
@@ -124,10 +134,11 @@ const ZongmenOverviewSection = memo(function ZongmenOverviewSection({
   const pending = useZongmenStore(state => state.pending)
   const act = useZongmenStore(state => state.act)
 
+  const atResidence = currentNodeId === own.nodeId
   const handleTravel = (): void => {
-    gameClient.sendCommand('world.travel', {
-      targetNodeId: currentNodeId === own.anchorNodeId || currentNodeId === own.nodeId ? own.nodeId : own.anchorNodeId,
-    })
+    if (atResidence) return
+    const targetNodeId = currentNodeId === own.anchorNodeId ? own.nodeId : own.anchorNodeId
+    if (!gameClient.sendCommand('world.travel', { targetNodeId })) return
     useUiStore.getState().setActiveTab('map')
   }
 
@@ -166,8 +177,8 @@ const ZongmenOverviewSection = memo(function ZongmenOverviewSection({
       </div>
 
       <div className="zongmen-quick-actions">
-        <button className="confirm-primary" onClick={handleTravel} type="button">
-          {t(currentNodeId === own.anchorNodeId || currentNodeId === own.nodeId ? 'social.zongmen.enter' : 'social.zongmen.goAnchor')}
+        <button className="confirm-primary" disabled={atResidence} onClick={handleTravel} type="button">
+          {t(atResidence ? 'social.zongmen.currentAtResidence' : currentNodeId === own.anchorNodeId ? 'social.zongmen.enter' : 'social.zongmen.goAnchor')}
         </button>
         <button onClick={handleOpenChat} type="button">
           {t('social.zongmen.chat')}
@@ -402,31 +413,63 @@ const ZongmenBuildingsSection = memo(function ZongmenBuildingsSection({
   currentNodeId: string
 }): React.JSX.Element {
   const t = useT()
-  const hallLevel = useGameStore(
-    state => state.world.nodeBuildings?.find(b => b.entityId === 'building.zongmen-dadian')?.level,
-  )
-  const hallTargetLevel = useGameStore(
-    state => state.world.nodeBuildings?.find(b => b.entityId === 'building.zongmen-dadian')?.targetLevel,
+  const atResidence = currentNodeId === own.nodeId
+  const hallBuilding = useGameStore(
+    state => (atResidence ? (state.world.nodeBuildings?.find(b => b.entityId === 'building.zongmen-dadian') ?? null) : null),
   )
   const buildingCatalog = useGameStore(state => state.buildings)
   const [detailOpen, setDetailOpen] = useState(false)
-  const atResidence = currentNodeId === own.nodeId
+  const [contributeOpen, setContributeOpen] = useState(false)
+  const [contributeDraft, setContributeDraft] = useState<Record<string, number>>({})
+  const [contributeConfirming, setContributeConfirming] = useState(false)
+  const inventory = useGameStore(state => (contributeOpen ? state.inventory : EMPTY_ZONGMEN_INVENTORY))
+  const inventoryAmounts = useMemo(() => {
+    const amounts = new Map<string, number>()
+    for (const item of inventory) amounts.set(item.itemId, (amounts.get(item.itemId) ?? 0) + item.amount)
+    return amounts
+  }, [inventory])
 
   const hallDef = buildingCatalog.find(d => d.buildingId === 'building.zongmen-dadian')
-  const effectiveLevel = hallLevel ?? own.hallLevel
-  const isUpgrading = (hallTargetLevel ?? 0) > effectiveLevel
-  const targetLevel = isUpgrading ? (hallTargetLevel ?? effectiveLevel + 1) : effectiveLevel + 1
+  const effectiveLevel = hallBuilding?.level ?? own.hallLevel
+  const isUpgrading = (hallBuilding?.targetLevel ?? 0) > effectiveLevel
+  const targetLevel = isUpgrading ? (hallBuilding?.targetLevel ?? effectiveLevel + 1) : effectiveLevel + 1
   const iconUrl = resolveBuildingIconUrl('building.zongmen-dadian')
-  const buildingName = hallDef?.name ?? t('social.zongmen.hallBuildingName')
+  const buildingName = hallBuilding?.name ?? hallDef?.name ?? t('social.zongmen.hallBuildingName')
   const buildingEffect = hallDef?.effect ?? t('social.zongmen.hallBonusDesc')
+  const contributeEntries = (hallBuilding?.materials ?? []).filter(entry => entry.required - entry.contributed > 0)
+  const contributeTotal = contributeEntries.reduce((sum, entry) => sum + (contributeDraft[entry.itemId] ?? 0), 0)
+
+  const openContribute = (): void => {
+    setContributeDraft({})
+    setContributeConfirming(false)
+    setContributeOpen(true)
+  }
+  const closeContribute = (): void => {
+    setContributeOpen(false)
+    setContributeDraft({})
+    setContributeConfirming(false)
+  }
+  const submitContribute = (): void => {
+    if (!hallBuilding) return
+    const materials = Object.fromEntries(
+      contributeEntries
+        .map(entry => [entry.itemId, contributeDraft[entry.itemId] ?? 0])
+        .filter((entry): entry is [string, number] => typeof entry[1] === 'number' && entry[1] > 0),
+    )
+    if (Object.keys(materials).length === 0) return
+    if (!gameClient.sendCommand('building.contribute', { buildingId: hallBuilding.entityId, materials })) return
+    closeContribute()
+  }
 
   const handleTravelToResidence = (): void => {
-    gameClient.sendCommand('world.travel', { targetNodeId: own.nodeId })
+    if (atResidence) return
+    if (!gameClient.sendCommand('world.travel', { targetNodeId: own.nodeId })) return
+    setDetailOpen(false)
     useUiStore.getState().setActiveTab('map')
   }
 
   const handleUpgrade = (): void => {
-    gameClient.sendCommand('building.upgrade', { buildingId: 'building.zongmen-dadian' })
+    if (!gameClient.sendCommand('building.upgrade', { buildingId: 'building.zongmen-dadian' })) return
     setDetailOpen(false)
   }
 
@@ -481,6 +524,27 @@ const ZongmenBuildingsSection = memo(function ZongmenBuildingsSection({
                   {t('combat.nearby.buildingEfficiencyFull')}
                 </span>
               </small>
+              {atResidence && isUpgrading && hallBuilding && (
+                <div className="building-card-progress-wrapper">
+                  <div className="building-card-progress-info">
+                    <span>
+                      {t('combat.nearby.buildingProgressSummary', {
+                        material: Math.round(hallBuilding.materialProgress * 100),
+                        time: Math.round(hallBuilding.timeProgress * 100),
+                        timeText: hallBuilding.requiredSeconds > 0
+                          ? ` (${formatRemainingSeconds(hallBuilding.elapsedSeconds)}/${formatRemainingSeconds(hallBuilding.requiredSeconds)})`
+                          : '',
+                      })}
+                    </span>
+                    {hallBuilding.materialProgress < 1 && (
+                      <span className="building-card-progress-hint">{t('combat.nearby.buildingNeedMaterials')}</span>
+                    )}
+                  </div>
+                  <span className="building-card-progress">
+                    <ZongmenBuildingProgressBar value={hallBuilding.buildProgress} />
+                  </span>
+                </div>
+              )}
             </div>
           </button>
         </div>
@@ -569,35 +633,123 @@ const ZongmenBuildingsSection = memo(function ZongmenBuildingsSection({
                 </ul>
               </div>
 
-              <div className="zongmen-upgrade-section">
-                <h5>{t('social.zongmen.hallUpgradeReq')}</h5>
-                <p className="party-card-desc">{t('social.zongmen.hallUpgradeCost')}</p>
-                <p className="party-card-desc">
-                  <ItemReference amount={10000} itemId="item.refined-iron" />{' '}
-                  <ItemReference amount={10000} itemId="item.refined-copper" />
-                </p>
-              </div>
-
-              <div className="building-upgrade-action-row" style={{ marginTop: '14px' }}>
-                {atResidence ? (
-                  <button
-                    className="building-action-btn"
-                    onClick={handleUpgrade}
-                    type="button"
-                  >
-                    {t('combat.nearby.buildingUpgrade')}
+              {atResidence && isUpgrading && hallBuilding ? (
+                <div className="building-progress-section" style={{ marginTop: '12px' }}>
+                  <div className="building-progress-row">
+                    <div className="building-progress-meta">
+                      <span>{t('combat.nearby.buildingMaterialProgress', { percent: Math.round(hallBuilding.materialProgress * 100) })}</span>
+                    </div>
+                    <ZongmenBuildingProgressBar value={hallBuilding.materialProgress} />
+                  </div>
+                  <div className="building-progress-row">
+                    <div className="building-progress-meta">
+                      <span>{t('combat.nearby.buildingTimeProgress', { percent: Math.round(hallBuilding.timeProgress * 100) })}</span>
+                      {hallBuilding.requiredSeconds > 0 && (
+                        <span className="underlined-value building-progress-time">
+                          {formatRemainingSeconds(hallBuilding.elapsedSeconds)} / {formatRemainingSeconds(hallBuilding.requiredSeconds)}
+                        </span>
+                      )}
+                    </div>
+                    <ZongmenBuildingProgressBar value={hallBuilding.timeProgress} />
+                  </div>
+                  {hallBuilding.materials.length > 0 && (
+                    <ul className="building-materials">
+                      {hallBuilding.materials.map(material => (
+                        <li key={material.itemId}>
+                          <ItemReference
+                            amount={material.required}
+                            itemId={material.itemId}
+                            valueContent={
+                              <span className="underlined-value">
+                                {formatInteger(material.contributed)} / {formatInteger(material.required)}
+                              </span>
+                            }
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <button className="building-action-btn" disabled={contributeEntries.length === 0} onClick={openContribute} type="button">
+                    {t('combat.nearby.buildingContribute')}
                   </button>
-                ) : (
-                  <button
-                    className="building-action-btn"
-                    onClick={handleTravelToResidence}
-                    type="button"
-                  >
-                    {t('social.zongmen.goResidence')}
-                  </button>
-                )}
-              </div>
+                </div>
+              ) : (
+                <>
+                  <div className="zongmen-upgrade-section">
+                    <h5>{t('social.zongmen.hallUpgradeReq')}</h5>
+                    <p className="party-card-desc">{t('social.zongmen.hallUpgradeCost')}</p>
+                    <p className="party-card-desc">
+                      <ItemReference amount={10000} itemId="item.refined-iron" />{' '}
+                      <ItemReference amount={10000} itemId="item.refined-copper" />
+                    </p>
+                  </div>
+                  <div className="building-upgrade-action-row" style={{ marginTop: '14px' }}>
+                    {atResidence ? (
+                      <button className="building-action-btn" onClick={handleUpgrade} type="button">
+                        {t('combat.nearby.buildingUpgrade')}
+                      </button>
+                    ) : (
+                      <button className="building-action-btn" onClick={handleTravelToResidence} type="button">
+                        {t('social.zongmen.goResidence')}
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
             </section>
+          </div>
+        </Modal>
+      )}
+      {contributeOpen && hallBuilding && (
+        <Modal className="building-detail-modal" labelledBy="zongmen-hall-contribute-title" onClose={closeContribute} open size="medium">
+          <header className="build-picker-header">
+            <h2 id="zongmen-hall-contribute-title">{t('combat.nearby.contributeTitle', { name: buildingName })}</h2>
+          </header>
+          <div className="building-detail-body">
+            <p className="contribute-hint">{t('combat.nearby.contributeHint')}</p>
+            <ul className="building-materials contribute-list">
+              {contributeEntries.map(entry => {
+                const remaining = Math.max(0, Math.floor(entry.required - entry.contributed))
+                const owned = Math.floor(inventoryAmounts.get(entry.itemId) ?? 0)
+                const max = Math.min(remaining, owned)
+                const draft = contributeDraft[entry.itemId] ?? 0
+                return (
+                  <li key={entry.itemId}>
+                    <ItemReference itemId={entry.itemId} />
+                    <small>
+                      {t('combat.nearby.contributeOwned', { amount: formatInteger(owned) })}{' · '}{t('combat.nearby.contributeNeed', { amount: formatInteger(remaining) })}
+                    </small>
+                    <input
+                      aria-label={resolveAssetName(t, entry.itemId)}
+                      max={max}
+                      min={0}
+                      onChange={event => {
+                        const raw = Number(event.target.value)
+                        const parsed = Number.isFinite(raw) ? Math.floor(raw) : 0
+                        setContributeDraft(previous => ({ ...previous, [entry.itemId]: Math.max(0, Math.min(max, parsed)) }))
+                      }}
+                      step={1}
+                      type="number"
+                      value={draft}
+                    />
+                  </li>
+                )
+              })}
+            </ul>
+            {!contributeConfirming ? (
+              <button className="building-action-btn" disabled={contributeTotal <= 0} onClick={() => setContributeConfirming(true)} type="button">
+                {t('combat.nearby.contributeSubmit')}
+              </button>
+            ) : (
+              <div className="contribute-confirm-row">
+                <button className="building-action-btn is-confirm" onClick={submitContribute} type="button">
+                  {t('combat.nearby.contributeConfirm')}
+                </button>
+                <button className="building-action-btn is-cancel" onClick={() => setContributeConfirming(false)} type="button">
+                  {t('combat.nearby.contributeCancel')}
+                </button>
+              </div>
+            )}
           </div>
         </Modal>
       )}
@@ -867,22 +1019,24 @@ export const ZongmenPage = memo(function ZongmenPage(): React.JSX.Element {
   const own = useZongmenStore(state => state.zongmen)
   const error = useZongmenStore(state => state.error)
   const refresh = useZongmenStore(state => state.refresh)
-  const world = useGameStore(state => state.world)
+  const worldNodeId = useGameStore(state => state.world?.nodeId ?? null)
+  const worldEdgeId = useGameStore(state => state.world?.edgeId ?? null)
+  const worldLocationName = useGameStore(state => state.world?.locationName ?? '')
   const maps = useGameStore(state => state.maps)
   const [confirm, setConfirm] = useState<{ title: string; description: string; action: () => void } | null>(null)
 
   const nodes = useMemo(() => maps.flatMap(map => map.nodes), [maps])
-  const currentNodeId = world?.nodeId ?? ''
+  const currentNodeId = worldNodeId ?? ''
   const currentNode = nodes.find(node => node.nodeId === currentNodeId)
-  const publicLocation = !!currentNode && !world?.edgeId && !currentNodeId.startsWith('node.zongmen.') && !currentNode.hidden
+  const publicLocation = !!currentNode && !worldEdgeId && !currentNodeId.startsWith('node.zongmen.') && !currentNode.hidden
   const locationName = useCallback((id: string): string => {
     if (!id) return ''
-    if (world && world.nodeId === id && world.locationName) return resolveWorldLocationName(world)
+    if (worldNodeId === id && worldLocationName) return resolveWorldLocationName({ nodeId: worldNodeId, locationName: worldLocationName })
     if (own && own.nodeId === id) return own.name
     const matched = nodes.find(node => node.nodeId === id)
     return resolveLocalizedEntityName(t, 'location', id, matched?.name)
-  }, [nodes, own, t, world])
-  const currentNodeName = currentNodeId ? locationName(currentNodeId) : (world ? resolveWorldLocationName(world) : '')
+  }, [nodes, own, t, worldLocationName, worldNodeId])
+  const currentNodeName = currentNodeId ? locationName(currentNodeId) : resolveWorldLocationName({ nodeId: worldNodeId, locationName: worldLocationName })
   const ask = useCallback((title: string, description: string, action: () => void): void => {
     setConfirm({ title, description, action })
   }, [])

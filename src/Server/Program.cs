@@ -744,7 +744,7 @@ if (processRole == ServerProcessRole.Api)
             return Results.Json(Problem(503, "TAPTAP_NOT_CONFIGURED", "当前环境未配置 TapTap 网页授权凭据。"), statusCode: 503);
         if (!tapAuth.TryResolveAllowedRedirectUri(redirectUri, out var resolvedRedirectUri))
             return Results.BadRequest(Problem(400, "INVALID_REDIRECT_URI", "TapTap 回调地址不在允许白名单内。"));
-        var state = stateProtector.IssueStateCookie(context);
+        var state = stateProtector.IssueStateCookie(context, resolvedRedirectUri);
         var url = tapAuth.BuildAuthorizeUrl(state, resolvedRedirectUri);
         return Results.Ok(new { url, state });
     }).RequireRateLimiting("auth");
@@ -759,7 +759,7 @@ if (processRole == ServerProcessRole.Api)
         if (!tapAuth.TryResolveAllowedRedirectUri(redirectUri, out var resolvedRedirectUri))
             return Results.Redirect("/?login_error=invalid_redirect_uri");
         // 严禁直接回显客户端传入的 state，始终由服务端生成高熵 state 并绑定 HttpOnly Cookie。
-        var state = stateProtector.IssueStateCookie(context);
+        var state = stateProtector.IssueStateCookie(context, resolvedRedirectUri);
         var url = tapAuth.BuildAuthorizeUrl(state, resolvedRedirectUri);
         return Results.Redirect(url);
     }).RequireRateLimiting("auth");
@@ -786,7 +786,7 @@ if (processRole == ServerProcessRole.Api)
             return Results.Redirect("/?login_error=taptap_canceled");
         }
 
-        if (!stateProtector.ValidateState(state, stateCookie))
+        if (!stateProtector.ValidateState(state, stateCookie, out var boundRedirectUri))
         {
             return Results.Redirect("/?login_error=taptap_invalid_state");
         }
@@ -805,7 +805,7 @@ if (processRole == ServerProcessRole.Api)
         }
         var policy = await risk.LoadPolicyAsync(ct);
 
-        var token = await tapAuth.ExchangeCodeForTokenAsync(code, null, ct);
+        var token = await tapAuth.ExchangeCodeForTokenAsync(code, boundRedirectUri, ct);
         if (token is null)
         {
             return Results.Redirect("/?login_error=token_exchange_failed");
@@ -922,19 +922,32 @@ if (processRole == ServerProcessRole.Api)
         BindTapTapRequest request,
         ClaimsPrincipal user,
         DaoHua.Server.Clean.TapTap.TapTapAuthService tapAuth,
+        DaoHua.Server.Clean.TapTap.TapTapOAuthStateProtector stateProtector,
         IAccountRepository accounts,
+        HttpContext context,
         CancellationToken ct) =>
     {
+        context.Request.Cookies.TryGetValue(DaoHua.Server.Clean.TapTap.TapTapOAuthStateProtector.CookieName, out var stateCookie);
+        DaoHua.Server.Clean.TapTap.TapTapOAuthStateProtector.ClearStateCookie(context);
+
         if (!Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Results.Json(Problem(401, "UNAUTHENTICATED", "当前没有有效会话。"), statusCode: 401);
 
         if (string.IsNullOrWhiteSpace(request.Code))
             return Results.BadRequest(Problem(400, "MISSING_CODE", "缺少 TapTap 授权码。"));
 
+        if (!stateProtector.ValidateState(request.State, stateCookie, out var boundRedirectUri))
+            return Results.BadRequest(Problem(400, "TAPTAP_INVALID_STATE", "TapTap 授权状态校验失败或已过期，请重新发起绑定。"));
+
         if (!tapAuth.TryResolveAllowedRedirectUri(request.RedirectUri, out var resolvedRedirectUri))
             return Results.BadRequest(Problem(400, "INVALID_REDIRECT_URI", "TapTap 回调地址不在允许白名单内。"));
 
-        var token = await tapAuth.ExchangeCodeForTokenAsync(request.Code, resolvedRedirectUri, ct);
+        if (!string.IsNullOrWhiteSpace(boundRedirectUri)
+            && (request.RedirectUri is not null && !string.Equals(boundRedirectUri, resolvedRedirectUri, StringComparison.Ordinal)))
+            return Results.BadRequest(Problem(400, "TAPTAP_INVALID_STATE", "TapTap 回调地址与授权会话不一致。"));
+
+        var effectiveRedirectUri = !string.IsNullOrWhiteSpace(boundRedirectUri) ? boundRedirectUri : resolvedRedirectUri;
+        var token = await tapAuth.ExchangeCodeForTokenAsync(request.Code, effectiveRedirectUri, ct);
         if (token is null)
             return Results.BadRequest(Problem(400, "TOKEN_EXCHANGE_FAILED", "TapTap 授权码换取凭据失败。"));
 
@@ -1433,7 +1446,7 @@ public sealed record ChangePasswordRequest(string CurrentPassword, string NewPas
 /// <summary>TapTap 账号绑定请求体。</summary>
 /// <param name="Code">TapTap OAuth 授权码。</param>
 /// <param name="RedirectUri">用于换取凭据的回调重定向地址。</param>
-public sealed record BindTapTapRequest(string Code, string? RedirectUri = null);
+public sealed record BindTapTapRequest(string Code, string? RedirectUri = null, string? State = null);
 /// <summary>TapTap 原生 SDK 授权登录请求体。</summary>
 public sealed record NativeTapTapLoginRequest(
     string? OpenId = null,

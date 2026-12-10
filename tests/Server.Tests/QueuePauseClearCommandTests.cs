@@ -319,6 +319,74 @@ public sealed class QueuePauseClearCommandTests
         Assert.Contains("{{item:item.gongde|功德|400}}", body);
     }
 
+    [Fact]
+    public async Task Breakthrough_And_LoadoutPresetApply_SettleElapsedRunningQueue_AndEmitStructuredSkippedIds()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var startAt = new DateTimeOffset(2026, 12, 10, 1, 0, 0, TimeSpan.Zero);
+        var clock = new TestSimulationClock(startAt);
+        var playerId = Guid.NewGuid();
+        var repo = new TrackingFlushRepository(playerId, startAt);
+        await using var runtime = EcsRuntimeFactory.Create(
+            repo, new EmptyAssets(), new NoopEconomy(), catalog, simulationClock: clock, startAt: startAt);
+        await runtime.LoadAsync(playerId);
+
+        // 准备满修为 + 冲突预设
+        await runtime.MutateOwnedAsync(playerId, agg =>
+        {
+            agg.Progression.Experience = catalog.RealmProgression!.UpgradeExpCapFor(agg.Progression.RealmLevel);
+            agg.Progression.Foundation = 100_000;
+            agg.Progression.AwakenTrait(Domain.Combat.CombatTraitRules.PipelineTraitId);
+            agg.Progression.AwakenTrait(Domain.Combat.CombatTraitRules.SlowCraftTraitId);
+            var conflictingPreset = new PlayerLoadoutPresetConfig(
+                [new PlayerLoadoutPresetEquipment("weapon", "equipment.wooden-sword", 0)],
+                [],
+                [Domain.Combat.CombatTraitRules.PipelineTraitId, Domain.Combat.CombatTraitRules.SlowCraftTraitId],
+                []);
+            agg.Loadout.Presets.Add(new PlayerLoadoutPreset(Guid.Parse("32000000-0000-4000-8000-000000000022"), "冲突预设", conflictingPreset));
+            agg.Touch(PlayerSectionKind.Progression, PlayerSectionKind.Loadout);
+        });
+
+        var enqueueReqId = Guid.NewGuid();
+        var enqueued = await runtime.ExecuteAsync(
+            playerId,
+            "action.enqueue",
+            JsonSerializer.SerializeToElement(
+                new ActionIntentRequest(enqueueReqId.ToString("D"), "cultivation.draw-qi", 5),
+                ProtocolJson.Options),
+            0,
+            enqueueReqId);
+        Assert.True(enqueued.Success, enqueued.Message);
+
+        // 流逝 2 秒后执行突破：必须先按旧境界推进结算运行中队列，再完成突破晋升
+        clock.Advance(TimeSpan.FromSeconds(2));
+        var btResult = await runtime.ExecuteAsync(
+            playerId,
+            "progression.breakthrough",
+            JsonSerializer.SerializeToElement(new { }),
+            enqueued.Snapshot.StateVersion,
+            Guid.NewGuid());
+        Assert.True(btResult.Success, btResult.Message);
+        Assert.Equal(2, btResult.Snapshot.State.Progression.RealmLevel);
+        Assert.Equal(clock.UtcNow, btResult.Snapshot.State.LastSimulatedAt);
+        Assert.True(btResult.Snapshot.State.Actions[0].ProgressSeconds > 0);
+
+        // 应用含缺失装备与互斥特质的配装预设：返回结构化原始 ID 列表（含 trait.* 而非中文名）
+        var applyResult = await runtime.ExecuteAsync(
+            playerId,
+            "loadout.preset.apply",
+            JsonSerializer.SerializeToElement(new { id = Guid.Parse("32000000-0000-4000-8000-000000000022") }),
+            btResult.Snapshot.StateVersion,
+            Guid.NewGuid());
+        Assert.True(applyResult.Success, applyResult.Message);
+        Assert.NotNull(applyResult.Data);
+        var dataJson = JsonSerializer.SerializeToElement(applyResult.Data, Protocol.ProtocolJson.Options);
+        var rawSkipped = dataJson.GetProperty("loadoutPresetSkipped").EnumerateArray().Select(e => e.GetString()!).ToArray();
+        Assert.Contains("equipment.wooden-sword", rawSkipped);
+        Assert.Contains(Domain.Combat.CombatTraitRules.SlowCraftTraitId, rawSkipped);
+        Assert.DoesNotContain("慢工出细活", rawSkipped);
+    }
+
     private sealed class TrackingFlushRepository(Guid playerId, DateTimeOffset now) : IPlayerStateRepository
     {
         private readonly PlayerStateBundle _bundle = new(

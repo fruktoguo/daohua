@@ -138,7 +138,8 @@ public sealed class TechniqueTraitsTests
         var resolved = PlayerLoadoutPresets.Resolve(player, conflictingConfig, catalog, _ => 0);
         Assert.Contains(CombatTraitRules.PipelineTraitId, resolved.Config.TraitIds);
         Assert.DoesNotContain(CombatTraitRules.SlowCraftTraitId, resolved.Config.TraitIds);
-        Assert.Contains("慢工出细活", resolved.Skipped);
+        Assert.Contains(CombatTraitRules.SlowCraftTraitId, resolved.Skipped);
+        Assert.Contains("慢工出细活", PlayerLoadoutPresets.ResolveSkippedDisplayNames(resolved.Skipped, catalog));
     }
 
     /// <summary>流水线：四制造速度池 +200%（Lv.20 +390%）且整栏感悟归零（优先于温故知新）；不影响采集/挖掘/秘法。</summary>

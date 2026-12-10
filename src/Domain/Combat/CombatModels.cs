@@ -763,8 +763,9 @@ public sealed class CombatantState
         Stats = stats with { Traits = TraitState.Ids, TraitLevels = TraitState.Levels };
         Hitpoints = Math.Min(Hitpoints, stats.MaxHitpoints);
         Manapoints = Math.Min(Manapoints, stats.MaxManapoints);
-        // 面板是折叠缓存的一部分：换面板后聚合面板必须重建。
+        // 面板是折叠缓存的一部分：换面板后聚合面板必须重建，并重算基于已损气血派生的层数。
         InvalidateBuffAggregates();
+        SyncDerivedStacks();
     }
 
     /// <summary>快照恢复本场入战特质，并同步供公式与命中能力标记读取的面板标识。</summary>
@@ -834,7 +835,7 @@ public sealed class CombatantState
     /// 层数 = ⌊已损气血 / 每层点数⌋，满血时为 0 层（Buff 惰性存在、不下线）。
     /// 气血每次变动后调用，保证「每损失 N 点生命获得 1 层」与实际血线始终一致。
     /// </summary>
-    internal void SyncDerivedStacks()
+    public void SyncDerivedStacks()
     {
         if (_buffs.Count == 0) return;
         var missing = Math.Max(0, Stats.MaxHitpoints - Hitpoints);

@@ -592,6 +592,7 @@ public static class OpsPanel
             SessionRegistry sessions,
             DisconnectGraceRegistry grace,
             OnlinePresenceRegistry presence,
+            SocialRuntime social,
             ILoggerFactory loggerFactory) =>
         {
             if (RejectWriteRequest(context, opts) is { } rejected) return rejected;
@@ -604,12 +605,15 @@ public static class OpsPanel
             try
             {
                 var disconnectedAt = await grace.CancelAsync(request.PlayerId, cts.Token);
+                if (sessions.TryGet(request.PlayerId, out _) || sessions.SnapshotSessions(request.PlayerId).Count > 0)
+                    return Results.Json(new { code = "SESSION_ONLINE", message = "目标角色在卸载期间已重新建立在线连接，请先踢下线后再卸载。" }, statusCode: StatusCodes.Status409Conflict);
                 if (disconnectedAt is not null)
                 {
                     var expiry = players.TryGetLoaded(request.PlayerId)?.State.Settings.MonthlyCardExpiresAtUnixSeconds;
                     await presence.UnregisterAsync(request.PlayerId, disconnectedAt, cts.Token, monthlyCardExpiry: expiry);
                 }
                 await players.RemoveAsync(request.PlayerId, request.Flush, disconnectedAt, cts.Token);
+                await social.ReconcileResidentMembersAsync(CancellationToken.None);
                 Audit(loggerFactory, context, "unload", request.PlayerId);
                 return Results.Ok(new { action = "unload", playerId = request.PlayerId, flushed = request.Flush });
             }
@@ -701,17 +705,6 @@ public static class OpsPanel
                     {
                         failed++;
                         logger.LogWarning(ex, "全服发放底蕴单角色处理失败 playerId={PlayerId}", snapshot.PlayerId);
-                    }
-                    finally
-                    {
-                        try
-                        {
-                            await players.UnloadTransientOfflineIfNeededAsync(snapshot.PlayerId, wasLoaded: false, CancellationToken.None);
-                        }
-                        catch
-                        {
-                            // 卸载瞬态离线实体异常不覆盖主操作响应
-                        }
                     }
                 }
                 Audit(loggerFactory, context, "grant-foundation-all", null);

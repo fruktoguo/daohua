@@ -450,6 +450,7 @@ export class CombatantState {
     if (this.hitpoints > stats.maxHitpoints) this.hitpoints = stats.maxHitpoints
     if (this.manapoints > stats.maxManapoints) this.manapoints = stats.maxManapoints
     this.invalidateBuffAggregates()
+    this.syncDerivedStacks()
   }
 
   restoreTraits(traits: string[], traitLevels: Record<string, number> | null): void {

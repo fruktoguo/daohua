@@ -5,10 +5,10 @@ import { useCheckinStore } from '../game/checkinStore'
 import { useForumStore } from '../game/forumStore'
 import { useSocialStore } from '../game/socialStore'
 import { finishPendingAwakening } from '../game/traitAwakeningSettlement'
-import { isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
+import { isExternalLocaleActive, localeListSep, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { refreshTraitCatalog } from '../game/useTraitCatalog'
-import { getT } from '../i18n'
+import { getT, type TFunction } from '../i18n'
 import { useChatDraftStore } from '../logging/chatDraftStore'
 import { chatService } from '../logging/chatService'
 import { gameLogService } from '../logging/gameLogService'
@@ -1282,6 +1282,7 @@ export const WS_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   DEVICE_ALREADY_REGISTERED: 'common.net.wsError.riskCheckFailed',
   PERSON_ACCOUNT_LIMIT: 'common.net.wsError.riskCheckFailed',
   RISK_SCORE_TOO_HIGH: 'common.net.wsError.riskCheckFailed',
+  ACCOUNT_RISK_REJECTED: 'common.net.wsError.riskCheckFailed',
   DEDICATED_CLIENT_REQUIRED: 'common.net.dedicatedClientRequired',
   SESSION_EXPIRED: 'common.net.sessionExpired',
   SESSION_CLOSED: 'common.net.sessionExpired',
@@ -1450,6 +1451,27 @@ export const COMMAND_SUCCESS_I18N_KEYS: Readonly<Record<string, string>> = {
   'shop.buy': 'common.net.cmdSuccess.shopBuy',
 }
 
+const LOADOUT_PRESET_SKIP_SENTINEL_KEYS: Readonly<Record<string, string>> = {
+  '武器组合': 'common.net.cmdSuccess.loadoutPresetSkipReasonWeaponCombo',
+  '未觉醒或重复的特质': 'common.net.cmdSuccess.loadoutPresetSkipReasonInvalidTraits',
+  '特质容量': 'common.net.cmdSuccess.loadoutPresetSkipReasonTraitCapacity',
+}
+
+function localizeLoadoutPresetSkippedEntry(t: TFunction, entry: string): string {
+  const sentinelKey = LOADOUT_PRESET_SKIP_SENTINEL_KEYS[entry]
+  if (sentinelKey) return t(sentinelKey)
+  if (entry.startsWith('equipment.') || entry.startsWith('item.')) {
+    return resolveAssetName(t, entry)
+  }
+  if (entry.startsWith('ability.')) {
+    return resolveLocalizedEntityName(t, 'ability', entry)
+  }
+  if (entry.startsWith('trait.')) {
+    return resolveLocalizedEntityName(t, 'trait', entry)
+  }
+  return entry
+}
+
 /**
  * 解析 WebSocket CommandResult 的顶栏提示文案：
  * - 对含结构化 `data`（命石刻印/传送、碎灵丹、筑基丹、太初月令、特质觉醒、储物袋开启）及无载荷成功命令统一映射双语词条；
@@ -1506,6 +1528,14 @@ export function resolveCommandResultNotice(
       if (Array.isArray(payload.awakenedTraits)) {
         return t('common.net.cmdSuccess.traitAwakened')
       }
+      if (Array.isArray(payload.loadoutPresetSkipped) && payload.loadoutPresetSkipped.length > 0) {
+        const items = payload.loadoutPresetSkipped
+          .filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+          .map(entry => localizeLoadoutPresetSkippedEntry(t, entry))
+        if (items.length > 0) {
+          return t('common.net.cmdSuccess.loadoutPresetApplyPartial', { items: items.join(localeListSep()) })
+        }
+      }
       if (payload.storageBagResult && typeof payload.storageBagResult === 'object') {
         const row = payload.storageBagResult as Record<string, unknown>
         const stones = typeof row.spiritStones === 'number' && Number.isFinite(row.spiritStones) ? row.spiritStones : 0
@@ -1521,6 +1551,9 @@ export function resolveCommandResultNotice(
   if (result.succeeded && isExternalLocaleActive()) {
     if (command && COMMAND_SUCCESS_I18N_KEYS[command]) {
       return t(COMMAND_SUCCESS_I18N_KEYS[command])
+    }
+    if (command?.startsWith('zongmen.')) {
+      return t('common.net.cmdSuccess.zongmenAction')
     }
     if (result.message && /[\u4e00-\u9fff]/.test(result.message)) {
       return null

@@ -334,12 +334,14 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
         ValidateInbox(sessionId, inbox);
         ValidateReadSet(economy);
         var nextVersion = checked(expectedVersion + 1);
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        var members = await LoadMemberIdsAsync(connection, sessionId, cancellationToken);
+        IReadOnlyList<Guid> members;
+        await using (var preReadConnection = await dataSource.OpenConnectionAsync(cancellationToken))
+            members = await LoadMemberIdsAsync(preReadConnection, sessionId, cancellationToken);
         var stripes = CollectGateStripes(members, economy, inbox);
         await PlayerCommitGates.AcquireAllAsync(stripes, cancellationToken);
         try
         {
+            await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
             await FenceMembersAsync(connection, transaction, sessionId, cancellationToken);
             await using (var checkpoint = new NpgsqlCommand("""
@@ -470,8 +472,12 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
                 members.Keys.Select(id => JsonSerializer.Serialize(new { members = new[] { new { playerId = id } } })).ToArray());
             if ((bool)(await unavailable.ExecuteScalarAsync(cancellationToken))!) return false;
         }
-        foreach (var member in opening.Members)
+        foreach (var member in opening.Members.OrderBy(m => m.PlayerId))
         {
+            var orderedEquipmentBalances = member.EquipmentBalances
+                .OrderBy(b => b.AssetId, StringComparer.Ordinal)
+                .ThenBy(b => b.Variant, StringComparer.Ordinal)
+                .ToArray();
             await using var proof = new NpgsqlBatch(connection, transaction);
             var version = new NpgsqlBatchCommand("""
                 SELECT greatest(0,
@@ -488,7 +494,7 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
             pending.Parameters.AddWithValue(member.PlayerId);
             proof.BatchCommands.Add(pending);
             // 对缺件验证正余额仍不存在，不制造零余额行；精确变体的正余额还必须匹配版本。
-            foreach (var balance in member.EquipmentBalances)
+            foreach (var balance in orderedEquipmentBalances)
             {
                 var equipment = new NpgsqlBatchCommand("""
                     SELECT quantity, version FROM economy.player_asset_balances
@@ -508,7 +514,7 @@ public sealed class PostgresParticipationSessionStore(NpgsqlDataSource dataSourc
                 if (!remaining.Remove(new ParticipationInboxReceipt(reader.GetString(0), member.PlayerId, reader.GetInt64(1))))
                     return false;
             if (remaining.Count != 0) return false;
-            foreach (var balance in member.EquipmentBalances)
+            foreach (var balance in orderedEquipmentBalances)
             {
                 await reader.NextResultAsync(cancellationToken);
                 var present = await reader.ReadAsync(cancellationToken);

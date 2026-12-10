@@ -593,6 +593,7 @@ export const marketZh = {
       waterDamageReduction: '水系减伤',
       fireDamageReduction: '火系减伤',
       earthDamageReduction: '土系减伤',
+      talismanFormationDamageReduction: '符阵减伤',
       dropBonus: '掉落加成',
     },
   },

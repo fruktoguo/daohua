@@ -47,8 +47,10 @@ export class DouDiZhuMotion {
     this.animations.forEach(animation => animation.cancel()); this.animations.clear()
     this.layer.replaceChildren()
   }
-  private point(seat: number): Point {
-    const origin = this.layer.getBoundingClientRect(), avatar = this.arena.querySelector<HTMLElement>(`[data-seat="${seat}"] .ddz-avatar`)!
+  private point(seat: number): Point | null {
+    const avatar = this.arena.querySelector<HTMLElement>(`[data-seat="${seat}"] .ddz-avatar`)
+    if (!avatar) return null
+    const origin = this.layer.getBoundingClientRect()
     const r = avatar.getBoundingClientRect()
     return { x: r.left + r.width / 2 - origin.left, y: r.top + r.height * .46 - origin.top }
   }
@@ -103,7 +105,9 @@ export class DouDiZhuMotion {
   }
   bubble(seat: number, text: string): void {
     this.layer.querySelector(`[data-speaker="${seat}"]`)?.remove()
-    const point = this.point(seat), el = document.createElement('div')
+    const point = this.point(seat)
+    if (!point) return
+    const el = document.createElement('div')
     el.className = 'ddz-social-bubble'; el.dataset.speaker = String(seat); el.textContent = text; this.layer.append(el)
     el.style.left = `${Math.max(8, Math.min(this.layer.clientWidth - el.offsetWidth - 8, point.x - el.offsetWidth / 2))}px`
     el.style.top = `${Math.max(8, point.y - el.offsetHeight - 55)}px`
@@ -111,7 +115,9 @@ export class DouDiZhuMotion {
   }
   prop(sender: number, target: number, kind: string, elapsed: number): void {
     if (elapsed >= 820) { if (elapsed < 1600) this.impact(target, kind); return }
-    const from = this.point(sender), to = this.point(target), el = document.createElement('div'), shadow = document.createElement('i')
+    const from = this.point(sender), to = this.point(target)
+    if (!from || !to) return
+    const el = document.createElement('div'), shadow = document.createElement('i')
     el.className = 'ddz-social-projectile'; el.append(symbolArt(`ddz-prop-${kind}`, 'ddz-prop-art', '0 0 64 64'))
     shadow.className = 'ddz-social-shadow'; this.layer.append(shadow, el)
     const size = el.offsetWidth, frames: Keyframe[] = [], shadows: Keyframe[] = []
@@ -125,15 +131,19 @@ export class DouDiZhuMotion {
     this.animate(el, frames, 820, () => { el.remove(); this.impact(target, kind) }, elapsed)
   }
   private impact(seat: number, kind: string): void {
-    const p = this.point(seat), el = document.createElement('div')
+    const p = this.point(seat)
+    if (!p) return
+    const el = document.createElement('div')
     el.className = 'ddz-social-impact'; el.style.left = `${p.x - 40}px`; el.style.top = `${p.y - 40}px`
     el.append(kind === 'tomato'
       ? symbolArt('ddz-impact-tomato', 'ddz-impact-svg', '0 0 100 100')
       : symbolArt(`ddz-prop-${kind}`, 'ddz-prop-art', '0 0 64 64'))
     this.layer.append(el)
     this.animate(el, [{ offset: 0, transform: 'scale(.3) rotate(-8deg)', opacity: 0 }, { offset: .09, transform: 'scale(1.15) rotate(5deg)', opacity: 1 }, { offset: .17, transform: 'scale(1)', opacity: 1 }, { offset: .65, transform: 'translateY(2px)', opacity: .9 }, { offset: 1, transform: `translateY(${kind === 'tomato' ? 34 : -24}px) scale(1.1)`, opacity: 0 }], 1600)
-    const actor = this.arena.querySelector<HTMLElement>(`[data-seat="${seat}"] .ddz-avatar-row`)!
-    this.animate(actor, [{ transform: 'rotate(0)' }, { offset: .24, transform: 'rotate(-5deg)' }, { offset: .52, transform: 'rotate(4deg)' }, { transform: 'rotate(0)' }], 420, () => {})
+    const actor = this.arena.querySelector<HTMLElement>(`[data-seat="${seat}"] .ddz-avatar-row`)
+    if (actor) {
+      this.animate(actor, [{ transform: 'rotate(0)' }, { offset: .24, transform: 'rotate(-5deg)' }, { offset: .52, transform: 'rotate(4deg)' }, { transform: 'rotate(0)' }], 420, () => {})
+    }
     for (let i = 0; i < 12; i++) {
       const particle = document.createElement('i'), angle = i / 12 * Math.PI * 2, distance = 25 + Math.random() * 40
       particle.className = kind === 'applause' ? 'ddz-social-spark' : 'ddz-social-particle'

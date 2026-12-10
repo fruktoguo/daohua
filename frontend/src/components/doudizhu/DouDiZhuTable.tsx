@@ -154,9 +154,15 @@ export const DouDiZhuTable = memo(function DouDiZhuTable({ game, mySeat, canRema
       serverAt: game.serverNowUnixMilliseconds, clientAt: Date.now() })
   }, [game.gameId, game.version, game.serverNowUnixMilliseconds])
   useEffect(() => {
+    const shellEl = shellRef.current
     const onFullscreenChange = (): void => setFullscreen(document.fullscreenElement === shellRef.current)
     document.addEventListener('fullscreenchange', onFullscreenChange)
-    return () => document.removeEventListener('fullscreenchange', onFullscreenChange)
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange)
+      if (shellEl && document.fullscreenElement === shellEl) {
+        void document.exitFullscreen?.().catch(() => {})
+      }
+    }
   }, [])
   useEffect(() => () => { void audio.current?.close() }, [])
   useEffect(() => {
@@ -258,7 +264,7 @@ export const DouDiZhuTable = memo(function DouDiZhuTable({ game, mySeat, canRema
     }
     return () => { animator.dispose(); motion.current = null }
     // 一副牌只预约一次；普通社交推送和回合版本变化不能重播洗牌。
-  }, [game.gameId, game.dealNumber, mySeat, jokerLabels])
+  }, [game.gameId, game.dealNumber, mySeat])
   useEffect(() => {
     const serverAt = game.landlordConfirmedAtUnixMilliseconds, animator = motion.current
     if (serverAt == null || !animator) return

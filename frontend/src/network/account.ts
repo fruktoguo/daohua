@@ -451,3 +451,11 @@ export function resetAllLocalData(): void {
   useAvatarStore.getState().reset(true)
   useAccountStore.setState({ currentAccount: null, savedAccounts: [], sessionChecked: true, logoutState: 'idle' })
 }
+
+
+export function requestBindTapTap(code: string, state: string, redirectUri?: string): Promise<{ success: boolean; openId: string; name: string }> {
+  return requestJson('/api/v1/auth/taptap/bind', {
+    method: 'POST',
+    body: JSON.stringify({ code, state, ...(redirectUri ? { redirectUri } : {}) }),
+  })
+}

@@ -121,7 +121,7 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
 
     // 网页版回退流程
     try {
-      const res = await fetch(getApiUrl('/api/v1/auth/taptap/url'), { signal: AbortSignal.timeout(10_000) })
+      const res = await fetch(getApiUrl('/api/v1/auth/taptap/url'), { credentials: 'include', signal: AbortSignal.timeout(10_000) })
       if (!res.ok) throw new Error('Failed to get TapTap auth url')
       const data = await res.json()
       if (data?.url) {

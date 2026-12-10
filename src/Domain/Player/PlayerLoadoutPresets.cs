@@ -202,7 +202,7 @@ public static class PlayerLoadoutPresets
         {
             if (traits.Any(existing => CombatTraitRules.AreMutuallyExclusive(existing, id)))
             {
-                skipped.Add(CombatTraitRules.AllTraits[id].Name);
+                skipped.Add(id);
                 continue;
             }
             traits.Add(id);
@@ -569,6 +569,30 @@ public static class PlayerLoadoutPresets
     /// <summary>将跳过条目列表解析并以顿号拼接为可读提示串；空列表返回空字符串。</summary>
     public static string FormatSkippedDisplayNames(IReadOnlyList<string> skipped, GameDataCatalog? data)
         => skipped.Count == 0 ? string.Empty : string.Join("、", ResolveSkippedDisplayNames(skipped, data));
+
+    /// <summary>将单个跳过条目键格式化为战报富文本实体引用（哨兵原因文本保持原中文文案）。</summary>
+    public static string ResolveSkippedRichReference(string entry, GameDataCatalog? data)
+    {
+        if (string.IsNullOrWhiteSpace(entry)) return entry;
+        var label = ResolveSkippedDisplayName(entry, data);
+        var kind = entry.StartsWith("equipment.", StringComparison.Ordinal) || entry.StartsWith("item.", StringComparison.Ordinal)
+            ? "item"
+            : entry.StartsWith("ability.", StringComparison.Ordinal)
+                ? "ability"
+                : entry.StartsWith("trait.", StringComparison.Ordinal)
+                    ? "trait"
+                    : null;
+        return kind is null ? label : string.Concat("{{", kind, ":", entry, "|", label, "}}");
+    }
+
+    /// <summary>将跳过条目列表转换为带富文本实体引用标记的顿号拼接串；空列表返回空字符串。</summary>
+    public static string FormatSkippedRichReferences(IReadOnlyList<string> skipped, GameDataCatalog? data)
+    {
+        if (skipped.Count == 0) return string.Empty;
+        var parts = new string[skipped.Count];
+        for (var i = 0; i < skipped.Count; i++) parts[i] = ResolveSkippedRichReference(skipped[i], data);
+        return string.Join("、", parts);
+    }
 
     private static bool IsAbility(string? id) => id?.StartsWith("ability.", StringComparison.Ordinal) == true;
     private static bool IsWeapon(string slot) => slot is "weapon" or "off-hand" or "two-hand";

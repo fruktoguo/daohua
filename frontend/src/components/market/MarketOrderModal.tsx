@@ -8,7 +8,7 @@ import type { MarketBook, MarketOrder } from '../../game/types'
 import { fetchMarketBook } from '../../network/apiClient'
 import { gameClient } from '../../network/gameClient'
 import { getSessionGeneration } from '../../network/sessionState'
-import { ItemTile } from '../ItemDisplay'
+import { ItemTile, ItemTooltipTarget } from '../ItemDisplay'
 import { Modal } from '../Modal'
 import { getMarketPriceIncrement, isEquipmentInstrument, normalizeMarketPrice, resolveMarketInstrumentMetadata, type MarketInstrument } from './MarketOrderForm'
 import { resolveMarketModalPriceAfterBook, resolveMarketOrderDefaultPrice } from '../../game/marketPricing'
@@ -139,14 +139,22 @@ export const MarketOrderModal = memo(function MarketOrderModal({
   )
 
   // 选定强化等级下的已穿戴（含工具）与强化队列锁定件数（用于可卖量扣除）
-  const combatEquipment = useGameStore(state => state.combat?.equipment)
-  const queueEntries = useGameStore(state => state.queue?.entries)
-  const occupiedCount = isEquipment && instrument
-    ? (getOccupiedEquipmentCounts(combatEquipment, queueEntries).get(`${instrument.itemId}#${level}`) ?? 0)
-    : 0
-  const equippedCount = combatEquipment?.filter(
-    entry => entry.itemId === instrument?.itemId && Math.floor(entry.enhancementLevel) === level
-  ).length ?? 0
+  const occupiedCount = useGameStore(state => (
+    open && isEquipment && instrument !== null
+      ? (getOccupiedEquipmentCounts(state.combat?.equipment, state.queue?.entries).get(`${instrument.itemId}#${level}`) ?? 0)
+      : 0
+  ))
+  const equippedCount = useGameStore(state => {
+    if (!open || !isEquipment || instrument === null) return 0
+    let count = 0
+    const equipment = state.combat?.equipment
+    if (equipment) {
+      for (let i = 0; i < equipment.length; i++) {
+        if (equipment[i].itemId === instrument.itemId && Math.floor(equipment[i].enhancementLevel) === level) count++
+      }
+    }
+    return count
+  })
 
   // 选定强化等级下真正可支配售卖的件数（扣除已穿戴与强化队列锁定）
   const availableAmount = Math.max(0, selectedAmount - occupiedCount)
@@ -439,16 +447,23 @@ export const MarketOrderModal = memo(function MarketOrderModal({
       </header>
 
       <div className="market-order-modal-item-preview">
-        <ItemTile
+        <ItemTooltipTarget
           amount={selectedAmount}
-          category={metadata.category}
-          className="inventory-cell"
+          displayContents
           enhancementLevel={isEquipment ? level : 0}
           itemId={instrument.itemId}
-          level={metadata.level}
-          name={displayName}
-          rarity={metadata.rarity}
-        />
+        >
+          <ItemTile
+            amount={selectedAmount}
+            category={metadata.category}
+            className="inventory-cell"
+            enhancementLevel={isEquipment ? level : 0}
+            itemId={instrument.itemId}
+            level={metadata.level}
+            name={instrument.name}
+            rarity={metadata.rarity}
+          />
+        </ItemTooltipTarget>
         <div className="market-order-modal-item-info">
           <div className="market-order-modal-meta-row">
             <span>{t('market.currentStock')}<strong>{formatNumber(selectedAmount)}</strong></span>

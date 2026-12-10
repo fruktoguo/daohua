@@ -918,6 +918,7 @@ export function prepareCombatEntry(
             : findAllyCarry(carried, i)?.state.respawnAtSeconds ?? null
         if (carryRemaining !== null && carryRemaining <= 0) {
           unit.hitpoints = member.stats.maxHitpoints
+          unit.syncDerivedStacks()
           unit.respawnAtSeconds = Number.POSITIVE_INFINITY
           unit.respawnDeadlineSeconds = Number.POSITIVE_INFINITY
           if (i === selfIndex) player.state.hitpoints = member.stats.maxHitpoints
@@ -1045,6 +1046,7 @@ export function prepareCombatEntry(
     const carryRemaining = completedSearch.playerRespawnAtSeconds
     if (carryRemaining !== null && carryRemaining <= 0) {
       battle.player.hitpoints = player.state.maxHitpoints
+      battle.player.syncDerivedStacks()
       battle.player.respawnAtSeconds = Number.POSITIVE_INFINITY
       battle.player.respawnDeadlineSeconds = Number.POSITIVE_INFINITY
       player.state.hitpoints = player.state.maxHitpoints

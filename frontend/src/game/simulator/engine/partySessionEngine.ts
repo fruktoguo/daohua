@@ -857,6 +857,7 @@ export class ActionParticipationSessionEngine {
       remaining,
       Math.max(0, expedition.phaseDurationSeconds - expedition.phaseElapsedSeconds),
     )
+    const wasRespawning = expedition.phase === CombatExpeditionPhase.Respawning
     this.advancePreparationResources(preparationSeconds)
 
     const stateRef = {
@@ -875,6 +876,9 @@ export class ActionParticipationSessionEngine {
       events,
     )
 
+    if (wasRespawning && this.action.expedition?.phase !== CombatExpeditionPhase.Respawning) {
+      this.resetConsumableCooldowns()
+    }
     const entryElapsed = ticksDiffSeconds(fromTicks, targetTicks) - stateRef.remainingSeconds
     const entryAtTicks = addSecondsExactTicks(fromTicks, entryElapsed)
     const entryAtUnix = ticksToUnixSeconds(entryAtTicks)
@@ -1838,7 +1842,12 @@ export class ActionParticipationSessionEngine {
       }
     }
     const battleOutcome = this._battle.outcome
-    if (battleOutcome !== CombatOutcome.Running) this._battle = null
+    if (battleOutcome !== CombatOutcome.Running) {
+      this._battle = null
+      if (battleOutcome !== CombatOutcome.PlayerWon && this.action.dungeonRestartOnWipe) {
+        this.resetConsumableCooldowns()
+      }
+    }
     if (
       this._spec.dungeonId &&
       battleOutcome !== CombatOutcome.Running &&
@@ -1852,6 +1861,15 @@ export class ActionParticipationSessionEngine {
     this.flushBattle()
     this.synchronizeViews()
     return next
+  }
+
+  private resetConsumableCooldowns(): void {
+    if (!this._consumables) return
+    for (let i = 0; i < this._consumables.length; i++) {
+      if (this._consumables[i].cooldownUntilUnixSeconds !== 0) {
+        this._consumables[i] = { ...this._consumables[i], cooldownUntilUnixSeconds: 0 }
+      }
+    }
   }
 
   private flushBattle(): void {

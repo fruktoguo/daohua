@@ -2724,7 +2724,11 @@ common.net.cmdSuccess.heavenGate,天门已应，灵根既定。,Heaven Gate answ
 common.net.cmdSuccess.itemDiscard,物品已丢弃。,Item discarded.
 common.net.cmdSuccess.itemSell,物品已售出。,Item sold.
 common.net.cmdSuccess.loadoutPresetApply,已应用配装。,Loadout preset applied.
+common.net.cmdSuccess.loadoutPresetApplyPartial,已应用配装，以下条目已跳过：{items}。,"Loadout preset applied; skipped: {items}."
 common.net.cmdSuccess.loadoutPresetDelete,已删除配装。,Loadout preset deleted.
+common.net.cmdSuccess.loadoutPresetSkipReasonInvalidTraits,未觉醒或重复的特质,Unawakened or duplicate traits
+common.net.cmdSuccess.loadoutPresetSkipReasonTraitCapacity,特质容量,Trait capacity
+common.net.cmdSuccess.loadoutPresetSkipReasonWeaponCombo,武器组合,Weapon combination
 common.net.cmdSuccess.marketClaim,结算领取已提交。,Market settlement claim submitted.
 common.net.cmdSuccess.monthlyCardActivated,已开启太初月令（+{days} 天），首日 100 流通功德已通过传书送达，并获赠 1 次免费解锁形象机会！,"Activated Primordial Monthly Pass (+{days}d)! Day-1 100 Tradable Merit sent via mail, plus 1 free avatar unlock granted!"
 common.net.cmdSuccess.monthlyCardRenewed,太初月令已续期 +{days} 天，有效期内每日将自动发放 100 流通功德。,Primordial Monthly Pass renewed (+{days}d). 100 Tradable Merit will be delivered daily while active.
@@ -2742,6 +2746,7 @@ common.net.cmdSuccess.traitSet,特质装配已保存。,Trait loadout saved.
 common.net.cmdSuccess.worldTravel,已启程赶路。,Set off on journey.
 common.net.cmdSuccess.zhujiPillBatch,服用 {count} 枚筑基丹成功，获得 {foundation} 底蕴。,Consumed {count} Foundation Establishment Pills and gained {foundation} Dao Foundation.
 common.net.cmdSuccess.zhujiPillSingle,服用筑基丹成功，获得 {foundation} 底蕴。,Consumed Foundation Establishment Pill and gained {foundation} Dao Foundation.
+common.net.cmdSuccess.zongmenAction,宗门操作成功。,Sect action completed.
 common.net.dedicatedClientRequired,当前天道界域要求使用专属版面，暂无法接入。,This Heavenly Dao realm requires the dedicated client and cannot be accessed here.
 common.net.deviceCheckFailed,设备校验信息缺失，请刷新页面后重试。,Device verification failed. Please refresh and try again.
 common.net.deviceQuotaExceeded,当前设备已登录其他账号，本账号已下线并停止离线挂机。,Another account signed in on this device; this account has been signed out and offline idle has stopped.
@@ -6488,6 +6493,7 @@ market.stat.spellDamageBonus,法术增伤,Spell DMG Bonus
 market.stat.spellDamageReduction,法术减伤,Spell DMG Reduction
 market.stat.spellResistance,法术抗性,Magic RES
 market.stat.talismanDamageBonus,符箓伤害,Talisman DMG
+market.stat.talismanFormationDamageReduction,符阵减伤,Talisman/Array DR
 market.stat.tenacity,控制抗性,Tenacity
 market.stat.threatBonus,威胁增幅,Threat Bonus
 market.stat.threatOnTaken,受击威胁,Threat on Hit

@@ -923,13 +923,17 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     {
                         if (await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false))
                             wallet = LiveEcsWalletOf(playerId);
-                        IReadOnlyList<string> skipped = [];
+                        IReadOnlyList<string> rawSkipped = [];
+                        string[] skipped = [];
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                         {
-                            skipped = LoadoutPresetCommand.Apply(payload, aggregate, wallet, gameData);
+                            (rawSkipped, skipped) = LoadoutPresetCommand.Apply(payload, aggregate, wallet, gameData, includeRawSkipped: true);
                         });
-                        if (skipped.Count > 0)
+                        if (skipped.Length > 0)
+                        {
                             customNotice = $"已应用配装，以下条目已跳过：{string.Join("、", skipped)}。";
+                            customData = new { loadoutPresetSkipped = rawSkipped };
+                        }
                         break;
                     }
                     case "loadout.preset.delete":
@@ -963,10 +967,13 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         var abilityId = new AbilityId("ability." + itemId[prefix.Length..]);
                         if (!gameData.Abilities.ContainsKey(abilityId.Value))
                             return new PlayerCommandResult(false, "INVALID_ABILITY", "秘籍对应功法不存在。", before);
+                        (before, dirtySectionsBefore, wallet) = await SettleAndCommitElapsedRunningQueueBeforeAssetCommandAsync(
+                            playerId, before, dirtySectionsBefore, wallet, notifications, cancellationToken).ConfigureAwait(false);
                         var alreadyLearned = before.State.LearnedAbilities.Contains(abilityId);
                         if (!isTome && !alreadyLearned)
                             return new PlayerCommandResult(false, "ABILITY_NOT_LEARNED", "必须先习得对应功法才能研读残卷。", before);
                         before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
+                        dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
                         // 重载后重建钱包视图：持有量校验必须读取刚同步的权威余额，不能用命令入口的旧快照。
                         wallet = WalletOf(playerId);
                         // 持有量前置校验：必须先于任何内存变更拒绝，否则会先跑完整批结算、再在事务提交时才发现余额不足。
@@ -1275,6 +1282,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             if (useQuantity != 1)
                                 return new PlayerCommandResult(false, "INVALID_PAYLOAD", "碎灵丹每次只能服用 1 枚。", before);
 
+                            (before, dirtySectionsBefore, wallet) = await SettleAndCommitElapsedRunningQueueBeforeAssetCommandAsync(
+                                playerId, before, dirtySectionsBefore, wallet, notifications, cancellationToken).ConfigureAwait(false);
                             var pillKey = new ItemId(HeavenGateRules.SuilingPillItemId);
                             if (wallet.Get(new AssetKey(pillKey)) + 1e-9 < 1)
                                 return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "碎灵丹数量不足。", before);
@@ -1556,6 +1565,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     }
                     case "progression.breakthrough":
                     {
+                        await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false);
                         touched = ecs.MutatePlayer(playerId, aggregate => aggregate.Breakthrough(gameData.RealmProgression, gameData.Actions));
                         // 邀请里程碑：突破成功后按新境界等级发放到期奖励（仓储内幂等+同事务翻转标记）。
                         if (invitations is not null)
@@ -1580,6 +1590,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 $"境界尚未抵达叩天门（需 {HeavenGateRules.HeavenGateRealmLevel} 级）。", before);
                         // 底蕴成本与改命成本都按「当前境界升级所需修为（含灵根乘区，总纲 §7.7.5.1）」折算：
                         // 满级或配表缺失时成本退化为 0。
+                        if (gateAction is "roll" or "enter" or "accept")
+                        {
+                            if (await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false))
+                                gateProgression = ecs.ExportSnapshot(playerId).State.Progression;
+                        }
                         var gateExpCap = HeavenGateRules.ResolveExpCapWithLinggen(
                             gateProgression.RealmLevel,
                             gateProgression.HeavenGateConfirmed ?? LinggenValues.Empty,
@@ -1782,9 +1797,15 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         if (usePill)
                         {
+                            (before, dirtySectionsBefore, wallet) = await SettleAndCommitElapsedRunningQueueBeforeAssetCommandAsync(
+                                playerId, before, dirtySectionsBefore, wallet, notifications, cancellationToken).ConfigureAwait(false);
                             before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
                             dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
                             wallet = WalletOf(playerId);
+                        }
+                        else
+                        {
+                            await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false);
                         }
                         var pillKey = new AssetKey(new ItemId(GenjiRules.ZhujiPillItemId));
                         if (usePill && wallet.Get(pillKey) + 1e-9 < count)
@@ -4357,6 +4378,32 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     /// 配装/特质/自动消耗品变更前，若单人未暂停队列的队首处于 <c>Running</c> 且模拟时钟已前移，
     /// 先按旧配置结算已流逝窗口，避免回溯篡改过去时段的采集/技艺/战斗推进速率或漏算到期药剂。
     /// </summary>
+    private async ValueTask<(PlayerRuntimeSnapshot Before, PlayerDirtyCheckpoint DirtyCheckpoint, AssetWallet Wallet)>
+        SettleAndCommitElapsedRunningQueueBeforeAssetCommandAsync(
+            Guid playerId,
+            PlayerRuntimeSnapshot before,
+            PlayerDirtyCheckpoint dirtySectionsBefore,
+            AssetWallet wallet,
+            List<RuntimeNotification> notifications,
+            CancellationToken cancellationToken)
+    {
+        if (!await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false))
+            return (before, dirtySectionsBefore, wallet);
+        var settledSnapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
+        if (settledSnapshot.LastSimulatedAt != before.LastSimulatedAt
+            || ecs.GetDirtySections(playerId).Length > dirtySectionsBefore.Sections.Length
+            || HasPendingSimulationDeltas(playerId))
+        {
+            var settleOutcome = await CommitSimulationAsync(
+                playerId, before, settledSnapshot, null, dirtySectionsBefore, cancellationToken).ConfigureAwait(false);
+            if (settleOutcome.Logs is { Count: > 0 })
+                notifications.Add(new RuntimeNotification(playerId, settleOutcome.Logs));
+            settledSnapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
+            _loaded[playerId] = settledSnapshot;
+        }
+        return (settledSnapshot, ecs.CaptureDirtyCheckpoint(playerId), WalletOf(playerId));
+    }
+
     private async ValueTask<bool> SettleElapsedRunningQueueBeforeConfigChangeAsync(
         Guid playerId,
         PlayerAggregateState beforeState,
@@ -4421,6 +4468,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         "loadout.preset.delete" => "已删除配装。",
         TraitAwakeningCatalog.Command => "觉醒请求已处理。",
         "shop.buy" => "购买成功，货物已入储物袋。",
+        var c when c.StartsWith("zongmen.", StringComparison.Ordinal) => "宗门操作成功。",
         _ => string.Empty,
     };
 

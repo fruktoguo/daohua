@@ -660,7 +660,29 @@ public sealed class ActionParticipationSessionEngine
                 { State = ally.State with { Hitpoints = 1, RespawnAtSeconds = null } }).ToArray()
             };
         }
+        Canonical.Combat.Buffs = PlayerCombatBuffState.Empty;
+        Canonical.MarkDirty(PlayerSectionKind.Combat);
+        foreach (var member in _members)
+        {
+            member.Combat.Buffs = PlayerCombatBuffState.Empty;
+            member.MarkDirty(PlayerSectionKind.Combat);
+        }
+        if (Action.Expedition is { } finishedExpedition)
+        {
+            Action.Expedition = finishedExpedition with
+            {
+                Allies = finishedExpedition.Allies?.Select(ally => ally with { CombatBuffs = PlayerCombatBuffState.Empty }).ToArray()
+            };
+        }
         SynchronizeViews();
+    }
+
+    private void ResetConsumableCooldowns()
+    {
+        if (_consumables is null) return;
+        for (var i = 0; i < _consumables.Length; i++)
+            if (_consumables[i].CooldownUntilUnixSeconds != 0)
+                _consumables[i] = _consumables[i] with { CooldownUntilUnixSeconds = 0 };
     }
 
     /// <summary>推进搜寻/复活准备相位、裁决秘境第 1 波开场体力，并在入战边界装配共享战斗。</summary>
@@ -688,10 +710,13 @@ public sealed class ActionParticipationSessionEngine
             }
             Action.Expedition = Action.Expedition! with { DungeonEnergyCharged = true };
         }
+        var wasRespawning = expedition.Phase == CombatExpeditionPhase.Respawning;
         AdvancePreparationResources(preparationSeconds);
         var step = CombatActionRules.AdvanceCombatPreparation(Canonical, Action,
             _catalog.Actions.Get(_spec.ActionId), _catalog, null, from, target, remaining, mutation,
             participation: tags);
+        if (wasRespawning && Action.Expedition?.Phase != CombatExpeditionPhase.Respawning)
+            ResetConsumableCooldowns();
         for (var i = 0; i < _collectors.Length; i++)
         {
             if (i == 0) CollectMutation(mutation, i);

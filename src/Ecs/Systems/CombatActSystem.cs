@@ -676,6 +676,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             }
             var healed = Math.Min(ally.Stats.MaxHitpoints - ally.Hitpoints, Math.Max(0, output));
             ally.Hitpoints = Math.Min(ally.Stats.MaxHitpoints, ally.Hitpoints + healed);
+            ally.SyncDerivedStacks();
             // 治疗按施放方归属计入「其他治疗」输出。
             if (healed > 0)
             {
