@@ -1647,8 +1647,8 @@ const TOP_CHANGED_SECTIONS_PATH: readonly string[] = ['changedSections']
  * 解码服务端下发的增量快照补丁 DTO。
  * 只反序列化本次发生变更的 Section 与资产差量，生成轻量级的 PlayerPatch 对象供状态机就地合入。
  */
-function equalStringArray(left: readonly string[] | undefined, right: readonly string[]): boolean {
-  if (!left || left.length !== right.length) return false
+function equalStringArray(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
+  if (!left || !right || left.length !== right.length) return false
   for (let i = 0; i < left.length; i++) {
     if (left[i] !== right[i]) return false
   }
@@ -1685,7 +1685,6 @@ function equalTriggerRecords(
         || a[i].value !== b[i].value
         || (a[i].buffId ?? null) !== (b[i].buffId ?? null)
         || (a[i].abilityId ?? null) !== (b[i].abilityId ?? null)
-        || Boolean(a[i].holdBasicAttack) !== Boolean(b[i].holdBasicAttack)
       ) {
         return false
       }

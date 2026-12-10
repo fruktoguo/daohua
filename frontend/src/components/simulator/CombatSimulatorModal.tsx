@@ -779,7 +779,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       if (!payload.members.every(m => validateProfileShape(m)))
         return fail('combat.simulator.error.members')
       const importedMode: SimulatorMode = payload.simMode === 'dungeon' ? 'dungeon' : 'combat'
-      let activeDungeonMap = dungeonEntryMap
+      let activeDungeonMap: ReadonlyMap<string, SimulatorDungeonCatalogEntryDto> = dungeonEntryMap
       if (importedMode === 'dungeon' && activeDungeonMap.size === 0) {
         const parsed = JSON.parse(await bridge().listDungeons()) as unknown
         if (!alive(gen)) return
