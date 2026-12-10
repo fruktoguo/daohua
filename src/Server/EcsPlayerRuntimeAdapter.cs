@@ -2686,6 +2686,13 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 }
 
                 var after = ToSnapshot(ecs.ExportSnapshot(playerId));
+                if (!receiptAlreadyCommitted
+                    && (!string.Equals(after.State.World.NodeId, before.State.World.NodeId, StringComparison.Ordinal)
+                        || !string.Equals(after.State.World.EdgeId, before.State.World.EdgeId, StringComparison.Ordinal)))
+                {
+                    if (await RefreshNodeBuildingsAsync(playerId, after.State.World, after.LastSimulatedAt, cancellationToken, notifications).ConfigureAwait(false))
+                        after = ToSnapshot(ecs.ExportSnapshot(playerId));
+                }
                 var receipt = receiptAlreadyCommitted ? null
                     : ShouldPersistReceipt(command) ? CreateReceipt(playerId, requestId, command, payloadHash, after.StateVersion) : null;
                 var outcome = await CommitSimulationAsync(playerId, before, after, receipt, dirtySectionsBefore, cancellationToken).ConfigureAwait(false);
@@ -2999,7 +3006,10 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     // 目标取样早于等待 gate；新命令已推进到更晚时刻时不能用过期时间更新建筑投影。
                     if (target > _loaded[playerId].LastSimulatedAt
                         && await RefreshNodeBuildingsAsync(playerId, _loaded[playerId].State.World, target, cancellationToken, notifications).ConfigureAwait(false))
+                    {
                         buildingsChanged.Add(playerId);
+                        ecs.MarkExternalStateChanged(playerId);
+                    }
                     TrackDirty(playerId);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
@@ -3104,6 +3114,24 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         continue;
                     }
                     var after = ToSnapshot(ecs.ExportSnapshot(playerId));
+                    if (!string.Equals(after.State.World.NodeId, before[playerId].State.World.NodeId, StringComparison.Ordinal)
+                        || !string.Equals(after.State.World.EdgeId, before[playerId].State.World.EdgeId, StringComparison.Ordinal))
+                    {
+                        try
+                        {
+                            if (await RefreshNodeBuildingsAsync(playerId, after.State.World, target, cancellationToken, notifications).ConfigureAwait(false))
+                            {
+                                buildingsChanged.Add(playerId);
+                                if (after.StateVersion == preReconcileVersions[playerId])
+                                    ecs.MarkExternalStateChanged(playerId);
+                                after = ToSnapshot(ecs.ExportSnapshot(playerId));
+                            }
+                        }
+                        catch (Exception exception) when (exception is not OperationCanceledException)
+                        {
+                            _logger.LogWarning(exception, "在线推进抵达新节点后刷新建筑投影失败，留待下一拍重试 playerId={PlayerId}", playerId);
+                        }
+                    }
                     var reconciledVersionAdvanced = after.StateVersion != preReconcileVersions[playerId];
                     if (!reconciledVersionAdvanced
                         && after.StateVersion == before[playerId].StateVersion
@@ -3147,6 +3175,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     // 否则余额差量或 phase="duel" 挂载无法当拍抵达客户端。
                     var snapshotChanged = outcome.Simulation is { Changed: true }
                         || walletsSynced.Contains(playerId)
+                        || buildingsChanged.Contains(playerId)
                         || after.StateVersion != preReconcileVersions[playerId];
                     if (outcome.Logs is { Count: > 0 } || snapshotChanged)
                         notifications.Add(new RuntimeNotification(playerId, outcome.Logs, snapshotChanged ? after : null));
@@ -3568,6 +3597,12 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     var duelBefore = GetActiveDuelPlayback(snapshot);
                     await ecs.RunPlayerOnceAsync(playerId, now, cancellationToken).ConfigureAwait(false);
                     var advanced = ToSnapshot(ecs.ExportSnapshot(playerId));
+                    if (!string.Equals(advanced.State.World.NodeId, snapshot.State.World.NodeId, StringComparison.Ordinal)
+                        || !string.Equals(advanced.State.World.EdgeId, snapshot.State.World.EdgeId, StringComparison.Ordinal))
+                    {
+                        if (await RefreshNodeBuildingsAsync(playerId, advanced.State.World, now, cancellationToken, notifications).ConfigureAwait(false))
+                            advanced = ToSnapshot(ecs.ExportSnapshot(playerId));
+                    }
                     await CommitSimulationAsync(playerId, snapshot, advanced, null, dirtyBefore, cancellationToken).ConfigureAwait(false);
                     if (duelBefore is not null && advanced.State.Duel.ActiveDuelId is null)
                         await TryRecordDuelCompletionAsync(playerId, snapshot, duelBefore, forfeited: false, advanced.LastSimulatedAt, _shutdownCts.Token).ConfigureAwait(false);

@@ -1364,12 +1364,12 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   // 其余节点用全图索引摘要。
   const nodePlayerBuildings = useMemo<MapNodeBuilding[]>(() => {
     if (!selectedNode) return []
-    if (selectedNode.nodeId === world.nodeId) {
+    if (!world.edgeId && selectedNode.nodeId === world.nodeId) {
       return (world.nodeBuildings ?? [])
         .map(building => ({ buildingId: building.entityId, level: building.level, targetLevel: building.targetLevel }))
     }
     return buildingIndex[selectedNode.nodeId] ?? []
-  }, [selectedNode, world.nodeId, world.nodeBuildings, buildingIndex])
+  }, [selectedNode, world.nodeId, world.edgeId, world.nodeBuildings, buildingIndex])
 
   // 4. 计算当前位置到选中地点的最短路径规划（合并世界图，跨区域可达，按境界移速折算耗时）
   const plannedTravel = useMemo(() => {
