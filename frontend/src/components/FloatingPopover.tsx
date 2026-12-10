@@ -55,6 +55,8 @@ export interface FloatingAsideCard {
   tone?: FloatingTone
   lines?: readonly (string | ReactNode)[]
   content?: ReactNode
+  /** 自定义内容卡片的预估条目行数（供双列高度均衡计算，避免被误判为 340px 重型面板） */
+  estimatedRowCount?: number
   /** 是否以单行模式展示 (左侧标题，右侧具体数值) */
   isSingleRow?: boolean
 }
@@ -229,22 +231,27 @@ function estimateAsideCardMetrics(card: FloatingAsideCard): { height: number; pr
     return { height: 160, preferLeft: false }
   }
 
-  // 3. 功法战技参悟 / 雷达图等重型技能面板：高度通常在 300-360px，强烈偏好右列
-  if (card.id?.startsWith('aside-manual-') || card.content) {
-    return { height: 340, preferLeft: false }
-  }
-
-  // 4. 升级进度卡（含进度条）
+  // 3. 升级进度卡（含进度条）
   if (card.id?.includes('progress')) {
     return { height: 110, preferLeft: false }
   }
 
-  // 5. 描述说明卡（如六维资质倾向说明）
+  // 4. 描述说明卡（如六维资质倾向说明）
   if (card.id?.includes('description')) {
     return { height: 120, preferLeft: false }
   }
 
-  // 6. 普通加成/词缀副卡片按 lines 行数估算：head (约 34px) + lines * 24px + padding (16px)
+  // 5. 显式声明条目行数的加成/状态副卡片（如 BonusAsideList）：按真实行数估算，避免多状态特质/功法第二张卡误拆至主卡下方
+  if (typeof card.estimatedRowCount === 'number') {
+    return { height: 50 + card.estimatedRowCount * 26, preferLeft: false }
+  }
+
+  // 6. 功法战技参悟 / 雷达图等重型技能面板：高度通常在 300-360px，强烈偏好右列
+  if (card.id?.startsWith('aside-manual-') || card.content) {
+    return { height: 340, preferLeft: false }
+  }
+
+  // 7. 普通加成/词缀副卡片按 lines 行数估算：head (约 34px) + lines * 24px + padding (16px)
   const linesCount = card.lines?.length ?? 0
   const estimated = 50 + linesCount * 24
   return { height: estimated, preferLeft: false }

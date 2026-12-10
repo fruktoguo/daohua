@@ -1257,6 +1257,7 @@ export function createBonusAsideCard(options: BonusAsideCardOptions): FloatingAs
     subtitle: options.subtitle,
     tone: options.tone ?? 'gold',
     content: <BonusAsideList items={options.items} />,
+    estimatedRowCount: options.items.length,
   }
 }
 

@@ -46,6 +46,18 @@
   flex: 0 0 auto;
 }
 
+.daohua-floating-column--main:has(> .daohua-floating-card--small) {
+  width: min(240px, calc(100vw - 24px));
+}
+
+.daohua-floating-column--main:has(> .daohua-floating-card--medium) {
+  width: min(300px, calc(100vw - 24px));
+}
+
+.daohua-floating-column--main:has(> .daohua-floating-card--large) {
+  width: min(380px, calc(100vw - 24px));
+}
+
 .daohua-floating-column--aside {
   flex: 0 0 auto;
   width: min(220px, calc(100vw - 24px));
