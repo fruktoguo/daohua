@@ -827,8 +827,11 @@ public sealed class SocialRuntime
                     return new SocialOutcome(SocialFailure.AlreadyInParty);
                 if (!TryBuildProfile(action.Party, PartyProfileRecord.Default, full: true, out var profile))
                     return new SocialOutcome(SocialFailure.InvalidPartyProfile);
+                var openSlots = action.Party?.OpenSlots ?? DefaultOpenSlots;
+                if (openSlots < MinOpenSlots || openSlots > MaxPartyMembers)
+                    return new SocialOutcome(SocialFailure.InvalidPartyProfile);
                 // 自建队伍任队长；匹配登记与旧邀请在 CreatePartyAsync 同事务内原子清理并做 ON CONFLICT 幂等保护。
-                _ = await _repository.CreatePartyAsync(playerId, profile, now, cancellationToken);
+                _ = await _repository.CreatePartyAsync(playerId, profile, openSlots, now, cancellationToken);
                 await NotifyAsync([playerId], playerId);
                 return SocialOutcome.Ok;
             }

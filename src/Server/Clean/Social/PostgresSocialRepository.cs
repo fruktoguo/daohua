@@ -509,7 +509,11 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
     }
 
     /// <summary>创建队伍并写入队长成员行（同一事务）；档案为招募标签。</summary>
-    public async ValueTask<Guid> CreatePartyAsync(Guid leaderId, PartyProfileRecord profile, DateTimeOffset now, CancellationToken cancellationToken = default)
+    public ValueTask<Guid> CreatePartyAsync(Guid leaderId, PartyProfileRecord profile, DateTimeOffset now, CancellationToken cancellationToken = default)
+        => CreatePartyAsync(leaderId, profile, SocialRuntime.DefaultOpenSlots, now, cancellationToken);
+
+    /// <summary>按指定人数上限创建队伍并写入队长成员行（同一事务）；档案为招募标签。</summary>
+    public async ValueTask<Guid> CreatePartyAsync(Guid leaderId, PartyProfileRecord profile, int openSlots, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         var partyId = Guid.NewGuid();
         var safeName = Utf8TextSanitizer.SanitizeSingleLine(profile.Name);
@@ -529,7 +533,7 @@ public sealed class PostgresSocialRepository(NpgsqlDataSource dataSource) : ISoc
             party.Parameters.Add(new NpgsqlParameter { Value = profile.IsPublic });
             party.Parameters.Add(new NpgsqlParameter { Value = profile.PvpEnabled });
             party.Parameters.Add(new NpgsqlParameter { Value = (short)profile.Difficulty });
-            party.Parameters.Add(new NpgsqlParameter { Value = (short)SocialRuntime.DefaultOpenSlots });
+            party.Parameters.Add(new NpgsqlParameter { Value = (short)openSlots });
             party.Parameters.Add(new NpgsqlParameter { Value = profile.DungeonId });
             party.Parameters.Add(new NpgsqlParameter { Value = profile.DungeonRepeatCount });
             party.Parameters.Add(new NpgsqlParameter { Value = now });

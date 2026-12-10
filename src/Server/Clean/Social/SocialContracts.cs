@@ -329,6 +329,15 @@ public interface ISocialRepository
     /// <summary>创建队伍并写入队长成员行（同一事务）；档案为招募标签，名称允许空串由上层回落。</summary>
     ValueTask<Guid> CreatePartyAsync(Guid leaderId, PartyProfileRecord profile, DateTimeOffset now, CancellationToken cancellationToken = default);
 
+    /// <summary>按指定人数上限（2~5）创建队伍并写入队长成员行；未重写时兼容既有默认槽位再更新槽位数。</summary>
+    async ValueTask<Guid> CreatePartyAsync(Guid leaderId, PartyProfileRecord profile, int openSlots, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        var partyId = await CreatePartyAsync(leaderId, profile, now, cancellationToken);
+        if (openSlots != SocialRuntime.DefaultOpenSlots)
+            await TryUpdatePartyOpenSlotsAsync(partyId, openSlots, now, cancellationToken);
+        return partyId;
+    }
+
     /// <summary>整体覆盖队伍档案（调用方已合并补丁语义）；队伍不存在返回 false。</summary>
     ValueTask<bool> TryUpdatePartyProfileAsync(Guid partyId, PartyProfileRecord profile, DateTimeOffset now, CancellationToken cancellationToken = default);
 

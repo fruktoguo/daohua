@@ -554,10 +554,11 @@ const LobbySection = memo(function LobbySection({ nodeNames }: { nodeNames: Read
   )
 })
 
-/** 创建队伍卡片：名称 + 目标三件套 + 公开开关，提交 party.create。 */
+/** 创建队伍卡片：名称 + 人数上限 + 目标三件套 + 公开开关，提交 party.create。 */
 const CreateSection = memo(function CreateSection(): React.JSX.Element {
   const t = useT()
   const [name, setName] = useState('')
+  const [openSlots, setOpenSlots] = useState<number>(PARTY_OPEN_SLOTS_DEFAULT)
   const [form, setForm] = useState({ ...DEFAULT_PROFILE_FORM, nodeId: '' })
   const nodeField = useCurrentNodeField(form, setForm)
 
@@ -570,6 +571,7 @@ const CreateSection = memo(function CreateSection(): React.JSX.Element {
       minValuation: parseMinValuation(form.minValuation),
       isPublic: form.isPublic,
       difficulty: form.difficulty ?? 0,
+      openSlots,
       ...(isDungeon ? { dungeonId: form.dungeonId || null, dungeonRepeatCount: form.dungeonRepeatCount } : {}),
     }
     gameClient.sendSocialAction('party.create', undefined, undefined, { party })
@@ -589,6 +591,15 @@ const CreateSection = memo(function CreateSection(): React.JSX.Element {
             value={name}
           />
         </label>
+        <div className="party-field">
+          <span>{t('social.field.openSlots')}</span>
+          <DropdownSelect
+            label={t('social.field.openSlots')}
+            onSelect={id => setOpenSlots(Number(id))}
+            options={SLOT_OPTIONS.map(n => ({ id: String(n), label: `${n}` }))}
+            value={String(openSlots)}
+          />
+        </div>
       </div>
       <PartyProfileFields onChange={nodeField.onChange} showPublic value={{ ...form, nodeId: nodeField.nodeId }} />
       <div className="party-card-actions">

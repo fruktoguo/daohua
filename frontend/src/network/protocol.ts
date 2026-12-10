@@ -647,7 +647,7 @@ export interface PartyProfileDto {
   pvpEnabled?: boolean | null
   /** 队伍设定的讨伐难度（0~5） */
   difficulty?: number | null
-  /** 开启槽位数（2~5）；仅 party.slots 使用 */
+  /** 开启槽位数（2~5）；party.create 与 party.slots 使用 */
   openSlots?: number | null
   /** 秘境配置 ID（仅 activityKind='dungeon' 有效） */
   dungeonId?: string | null
