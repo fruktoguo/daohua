@@ -147,7 +147,7 @@ public sealed class TechniqueTraitsTests
     public void PipelineTrait_BoostsCraftingSpeedAndZerosAllInsightsButSkipsNonCrafting()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
-        var alchemyAction = catalog.Actions.All.First(a => a.Technique == TechniqueCatalog.Alchemy && a.FoundationCostRatio <= 0 && a.Inputs.Count > 0);
+        var alchemyAction = catalog.Actions.All.First(a => a.Technique == TechniqueCatalog.Alchemy && !a.IsGanwuCostRecipe && a.Inputs.Count > 0);
         var gatherAction = catalog.Actions.All.First(a => a.Technique == TechniqueCatalog.Gathering && a.Inputs.Count == 0);
 
         var player = CreateHighRealmPlayer("流水线修士", 40);
@@ -180,11 +180,15 @@ public sealed class TechniqueTraitsTests
         player.Enqueue(new ActionIntent(gatherAction.Id, 1), Baseline.AddSeconds(100), catalog.Actions);
         var gatherDuration = TimedActionDurationRules.Calculate(player, player.Actions[0], gatherAction, catalog, wallet);
         Assert.Equal(gatherAction.DurationSeconds, gatherDuration, 9);
-        SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(100 + gatherDuration + 0.05), catalog, wallet);
+        var gatherRes = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(100 + gatherDuration + 0.05), catalog, wallet);
         var baseGatherExp = TechniqueCatalog.ComputeTechniqueExperience(catalog, gatherAction.Level ?? 1, gatherAction.DurationSeconds, gatherAction);
         var expectedGatherExp = Math.Round(baseGatherExp * 1.4);
+        var expectedGatherFoundation = TechniqueCatalog.ComputeTechniqueFoundationGain(expectedGatherExp);
+        var expectedGatherGanwu = TechniqueCatalog.ComputeTechniqueGanwuGain(expectedGatherExp);
         Assert.Equal(expectedGatherExp, player.Loadout.TechniqueExperiences[TechniqueCatalog.Gathering], 9);
-        Assert.Equal(expectedGatherExp, player.Progression.Foundation, 9);
+        Assert.Equal(expectedGatherFoundation, player.Progression.Foundation, 9);
+        var ganwuGain = gatherRes.AssetDeltas.Where(d => d.Asset == new AssetKey(new ItemId(TechniqueCatalog.GanwuItemId))).Sum(d => d.QuantityDelta);
+        Assert.Equal(expectedGatherGanwu, ganwuGain, 9);
     }
 
     /// <summary>慢工出细活：普通制造耗时 ×3（独立乘区）且期望增产 +20%（Lv.20 +39%）；消耗底蕴配方（逆命丹/筑基丹）整体不生效。</summary>
@@ -192,7 +196,7 @@ public sealed class TechniqueTraitsTests
     public void SlowCraftTrait_TriplesDurationAndAddsExtraOutput_ExcludesFoundationRecipesEntirely()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
-        var normalAlchemy = catalog.Actions.All.First(a => a.Technique == TechniqueCatalog.Alchemy && a.FoundationCostRatio <= 0 && a.Inputs.Count > 0 && a.Yields.Any(y => y.Kind == ActionYieldKind.Item));
+        var normalAlchemy = catalog.Actions.All.First(a => a.Technique == TechniqueCatalog.Alchemy && !a.IsGanwuCostRecipe && a.Inputs.Count > 0 && a.Yields.Any(y => y.Kind == ActionYieldKind.Item));
         var reverseFate = catalog.Actions.Get(new ActionId("alchemy.refine-reverse-fate-pill"));
         var zhuji = catalog.Actions.Get(new ActionId("alchemy.refine-zhuji-pill"));
 
@@ -230,7 +234,7 @@ public sealed class TechniqueTraitsTests
             UnlockAndSetLevel(fp, CombatTraitRules.SlowCraftTraitId, 20);
             fp.Progression.SetTraits([CombatTraitRules.SlowCraftTraitId]);
             fp.Progression.Foundation = 1e13;
-            var fw = CreateWallet(fp);
+            var fw = CreateWallet(fp, (new AssetKey(new ItemId(TechniqueCatalog.GanwuItemId)), 1e13));
             fp.Enqueue(new ActionIntent(foundationAction.Id, 25), Baseline, catalog.Actions);
             var dur = TimedActionDurationRules.Calculate(fp, fp.Actions[0], foundationAction, catalog, fw);
             // 无额外速度特质且慢工排除 → 耗时保持原始基础时长
@@ -382,7 +386,7 @@ public sealed class TechniqueTraitsTests
     public void RoundLockAndPersistence_MidRoundTraitSwapTakesEffectNextRoundAndSurvivesCodecRoundTrip()
     {
         var catalog = GameDataCatalog.LoadEmbedded();
-        var alchemy = catalog.Actions.All.First(a => a.Technique == TechniqueCatalog.Alchemy && a.FoundationCostRatio <= 0 && a.Inputs.Count > 0 && a.DurationSeconds >= 6);
+        var alchemy = catalog.Actions.All.First(a => a.Technique == TechniqueCatalog.Alchemy && !a.IsGanwuCostRecipe && a.Inputs.Count > 0 && a.DurationSeconds >= 6);
         var yieldItem = alchemy.Yields.First(y => y.Kind == ActionYieldKind.Item).Item!.Value;
 
         var player = CreateHighRealmPlayer("切装防套利", 40);

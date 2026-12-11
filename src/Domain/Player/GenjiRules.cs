@@ -67,11 +67,17 @@ public static class GenjiRules
     /// <summary>筑基丹炼制门槛：Lv.99（临时上调，原设计为 Lv.31 筑基一层）。</summary>
     public const int ZhujiPillRecipeRealmLevel = 99;
 
-    /// <summary>炼制筑基丹消耗的底蕴比例：按当前升级所需修为折算（50%）。</summary>
-    public const double ZhujiPillFoundationRatio = 0.50;
+    /// <summary>炼制筑基丹消耗的固定感悟数量（1200 万感悟）。</summary>
+    public const double ZhujiPillGanwuCost = 12_000_000d;
 
-    /// <summary>使用筑基丹后的本次凝练修为成本倍率（降低 80%，即按 20% 结算）。</summary>
+    /// <summary>筑基丹生效后本次凝练修为成本倍率（最多抵扣 80%，即按 20% 结算）。</summary>
     public const double ZhujiPillCostMultiplier = 0.20;
+
+    /// <summary>筑基丹单次凝练最高抵扣比例（80%）。</summary>
+    public const double ZhujiPillMaxDiscountRatio = 0.80;
+
+    /// <summary>每颗筑基丹在凝练根基时可抵扣的修为上限（1000 万）。</summary>
+    public const double ZhujiPillExpOffsetPerPill = 10_000_000d;
 
     /// <summary>直接服用 1 枚筑基丹获得的固定底蕴点数（500 万底蕴，不直接增加本层修为）。</summary>
     public const double ZhujiPillFoundationGrant = 5_000_000d;
@@ -183,7 +189,7 @@ public static class GenjiRules
     /// <param name="expCapWithLinggen">含灵根乘区的当前境界有效升级修为上限。</param>
     /// <param name="currentPoints">当前已凝练根基点数。</param>
     /// <param name="maxCap">当前境界可达根基上限。</param>
-    /// <param name="useZhujiPill">是否消耗筑基丹，仅将本次凝练成本降至 20%。</param>
+    /// <param name="useZhujiPill">是否消耗足额筑基丹（最多抵扣 80%，每颗抵扣 1000 万，向上取整），将本次凝练成本降至 20%。</param>
     public static double ResolveCondenseExpCost(double expCapWithLinggen, int currentPoints, int maxCap,
         bool useZhujiPill = false)
     {
@@ -195,5 +201,39 @@ public static class GenjiRules
         if (multiplier <= 0) return 0;
         var pillMultiplier = useZhujiPill ? ZhujiPillCostMultiplier : 1.0;
         return Math.Max(1d, Math.Round(baseCost * multiplier * pillMultiplier, MidpointRounding.AwayFromZero));
+    }
+
+    /// <summary>
+    /// 根据单次凝练的基础修为消耗，计算享受 80% 满额抵扣所需的筑基丹颗数：
+    /// 单次最多抵扣 80%（四舍五入取整防浮点抖动），每颗可抵扣 1000 万修为，向上取整（至少 1 颗）。
+    /// 例：1 亿 → 最多抵扣 8000 万 → 需 8 颗；9000 万 → 最多抵扣 7200 万 → 需 ceil(7.2) = 8 颗。
+    /// </summary>
+    public static long ResolveRequiredZhujiPills(double plainExpCost)
+    {
+        if (!double.IsFinite(plainExpCost) || plainExpCost <= 0d) return 0L;
+        var maxDiscount = Math.Round(plainExpCost * ZhujiPillMaxDiscountRatio, MidpointRounding.AwayFromZero);
+        if (maxDiscount <= 0d) return 1L;
+        return Math.Max(1L, (long)Math.Ceiling(maxDiscount / ZhujiPillExpOffsetPerPill));
+    }
+
+    /// <summary>计算单次凝练指定根基点位所需的满额筑基丹颗数。</summary>
+    public static long ResolveRequiredZhujiPills(double expCapWithLinggen, int currentPoints, int maxCap)
+    {
+        var plainCost = ResolveCondenseExpCost(expCapWithLinggen, currentPoints, maxCap, useZhujiPill: false);
+        return ResolveRequiredZhujiPills(plainCost);
+    }
+
+    /// <summary>计算连续凝练 <paramref name="count"/> 点根基累计所需的筑基丹总颗数。</summary>
+    public static long ResolveBatchRequiredZhujiPills(double expCapWithLinggen, int startPoints, int maxCap, int count)
+    {
+        if (count <= 0 || maxCap <= 0 || startPoints < 0) return 0L;
+        long total = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var pt = startPoints + i;
+            if (pt >= maxCap) break;
+            total += ResolveRequiredZhujiPills(expCapWithLinggen, pt, maxCap);
+        }
+        return total;
     }
 }

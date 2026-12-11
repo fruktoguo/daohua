@@ -146,6 +146,12 @@ public sealed record ActionDefinition(
     int? Level = null,
     double FoundationCostRatio = 0)
 {
+    /// <summary>
+    /// 是否为感悟成本配方（含动态比例 <see cref="FoundationCostRatio"/> 或固定投入 <c>item.ganwu</c>）：
+    /// 须强制境界门槛（不可借生活技艺跳过）且排除「慢工出细活」增产。
+    /// </summary>
+    public bool IsGanwuCostRecipe
+        => FoundationCostRatio > 0 || Inputs.ContainsKey(new ItemId(TechniqueCatalog.GanwuItemId));
 }
 
 /// <summary>
@@ -324,7 +330,8 @@ public sealed record ItemDefinition(
     string? SubCategory = null,
     int Level = 1,
     int Tier = 1,
-    IReadOnlyDictionary<ItemId, double>? DisassembleOutputs = null)
+    IReadOnlyDictionary<ItemId, double>? DisassembleOutputs = null,
+    bool IsDiscardable = true)
 {
     /// <summary>自动消耗品主分类键：自动使用槽位仅接受本主分类的物品；手动消耗品（manual/chest 等）不入槽。</summary>
     public const string CategoryConsumable = "consumable";
@@ -1235,6 +1242,7 @@ public sealed class GameDataCatalog
         var description = entry.TryGetProperty("description", out var descriptionProperty) ? descriptionProperty.GetString() ?? string.Empty : string.Empty;
         var price = JsonRead.Number(entry, "sellPrice");
         var tradable = !entry.TryGetProperty("isTradable", out var tradableProperty) || tradableProperty.GetBoolean();
+        var discardable = !entry.TryGetProperty("isDiscardable", out var discardableProperty) || discardableProperty.GetBoolean();
         ConsumableDefinition? consumable = null;
         if (entry.TryGetProperty("consumable", out var consumableProperty) && consumableProperty.ValueKind == JsonValueKind.Object)
         {
@@ -1341,7 +1349,7 @@ public sealed class GameDataCatalog
             if (outputs.Count > 0)
                 disassembleOutputs = new ReadOnlyDictionary<ItemId, double>(outputs);
         }
-        return new ItemDefinition(new ItemId(id), name, description, tradable, price, consumable, category, subCategory, level, tier, disassembleOutputs);
+        return new ItemDefinition(new ItemId(id), name, description, tradable, price, consumable, category, subCategory, level, tier, disassembleOutputs, discardable);
     }
 
     /// <summary>解析消耗/产出等数量字典</summary>

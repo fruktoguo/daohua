@@ -282,16 +282,19 @@ public sealed class TechniqueAndEnhancementTests
 
         SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(5), catalog, wallet)
             .AssetDeltas.ToList().ForEach(wallet.Apply);
-        // 1 级 5 秒采集：技艺经验 = round(10 × 0.5 × 2) = 10，同时伴生等额底蕴 10。
+        // 1 级 5 秒采集：技艺经验 = round(10 × 0.5 × 2) = 10，同时伴生 60% 底蕴（6）与 60% 感悟（6）。
+        var ganwuKey = new AssetKey(new ItemId(TechniqueCatalog.GanwuItemId));
         Assert.Equal(10, player.Loadout.TechniqueExperiences[TechniqueCatalog.Gathering]);
-        Assert.Equal(10, player.Progression.Foundation);
+        Assert.Equal(6, player.Progression.Foundation);
+        Assert.Equal(6, wallet.Get(ganwuKey));
         Assert.Contains(player.Duel.CurrentReport?.TechniqueExp ?? [],
             entry => entry.TechniqueId == TechniqueCatalog.Gathering && entry.Experience == 10);
 
         SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(10), catalog, wallet)
             .AssetDeltas.ToList().ForEach(wallet.Apply);
         Assert.Equal(20, player.Loadout.TechniqueExperiences[TechniqueCatalog.Gathering]);
-        Assert.Equal(20, player.Progression.Foundation);
+        Assert.Equal(12, player.Progression.Foundation);
+        Assert.Equal(12, wallet.Get(ganwuKey));
         // 新曲线下 0→1 级仅需 5，10 经验已到 1 级（不足 5 时停在 0 级）。
         Assert.Equal(0, TechniqueCatalog.LevelFor(4.999, curve));
         Assert.Equal(1, TechniqueCatalog.LevelFor(10, curve));
@@ -316,15 +319,16 @@ public sealed class TechniqueAndEnhancementTests
         var result = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(crimsonCopper.DurationSeconds), catalog, wallet);
         result.AssetDeltas.ToList().ForEach(wallet.Apply);
 
-        // 18 级 8 秒行动单轮技艺经验 = round(133.417 × 0.8 × 2) = 213
+        // 18 级 8 秒行动单轮技艺经验 = round(133.417 × 0.8 × 2) = 213，伴生 60% 底蕴与 60% 感悟 = round(213 × 0.6) = 128
         Assert.Equal(213, player.Loadout.TechniqueExperiences[TechniqueCatalog.Mining]);
-        Assert.Equal(213, player.Progression.Foundation);
+        Assert.Equal(128, player.Progression.Foundation);
+        Assert.Equal(128, wallet.Get(new AssetKey(new ItemId(TechniqueCatalog.GanwuItemId))));
         var report = player.Duel.CurrentReport ?? player.Duel.Reports.FirstOrDefault();
         Assert.Contains(report?.TechniqueExp ?? [],
             entry => entry.TechniqueId == TechniqueCatalog.Mining && entry.Experience == 213);
-        Assert.Equal(213, report?.Foundation);
+        Assert.Equal(128, report?.Foundation);
 
-        // 对比 1 级行动：挖掘乌铁矿（6 秒）获得 12 点技艺经验与 12 点底蕴
+        // 对比 1 级行动：挖掘乌铁矿（6 秒）获得 12 点技艺经验、7 点底蕴与 7 点感悟
         var darkIron = catalog.Actions.Get(new ActionId("explore.mine-dark-iron"));
         Assert.Equal(1, darkIron.Level);
         var player1 = CreatePlayer("矿工-乌铁");
@@ -334,7 +338,8 @@ public sealed class TechniqueAndEnhancementTests
         var result1 = SimulationEngine.AdvanceTo(player1, Baseline.AddSeconds(darkIron.DurationSeconds), catalog, wallet1);
         result1.AssetDeltas.ToList().ForEach(wallet1.Apply);
         Assert.Equal(12, player1.Loadout.TechniqueExperiences[TechniqueCatalog.Mining]);
-        Assert.Equal(12, player1.Progression.Foundation);
+        Assert.Equal(7, player1.Progression.Foundation);
+        Assert.Equal(7, wallet1.Get(new AssetKey(new ItemId(TechniqueCatalog.GanwuItemId))));
     }
 
     /// <summary>强化公式族：变体解析、成本、成功率查表/指数/clamp 与技艺修正全部对齐规约。</summary>
@@ -490,7 +495,8 @@ public sealed class TechniqueAndEnhancementTests
         var swordHeld = wallet.Get(new AssetKey(sword)) + wallet.Get(new AssetKey(sword, "+1"));
         Assert.Equal(1, swordHeld);
         Assert.Equal(12, player.Loadout.TechniqueExperiences[TechniqueCatalog.Enhancement]);
-        Assert.Equal(12, player.Progression.Foundation);
+        Assert.Equal(7, player.Progression.Foundation);
+        Assert.Equal(7, wallet.Get(new AssetKey(new ItemId(TechniqueCatalog.GanwuItemId))));
         Assert.Contains(result.Events, entry => entry.Code is "enhance.succeeded" or "enhance.failed");
     }
 
@@ -528,7 +534,7 @@ public sealed class TechniqueAndEnhancementTests
         var tier18TechExp = Math.Round(embedded.RealmProgression.BaseExperienceForLevel(18) * 0.6 * TechniqueCatalog.GlobalExperienceMultiplier);
         Assert.NotEqual(tier18TechExp, expectedTechExp);
         Assert.Equal(expectedTechExp, player.Loadout.TechniqueExperiences[TechniqueCatalog.Enhancement]);
-        Assert.Equal(expectedTechExp, player.Progression.Foundation);
+        Assert.Equal(TechniqueCatalog.ComputeTechniqueFoundationGain(expectedTechExp), player.Progression.Foundation);
         Assert.Equal(expectedConsciousness, player.Loadout.CoreAttributes.ConsciousnessExp);
     }
 
@@ -1802,13 +1808,15 @@ public sealed class TechniqueAndEnhancementTests
         var result = SimulationEngine.AdvanceTo(blacksmith, Baseline.AddSeconds(lv18Sword.DurationSeconds), catalog, wallet);
         result.AssetDeltas.ToList().ForEach(wallet.Apply);
 
+        var expectedLv18Foundation = TechniqueCatalog.ComputeTechniqueFoundationGain(lv18UpgradeExpected);
         Assert.Equal(lv18UpgradeExpected, blacksmith.Loadout.TechniqueExperiences[TechniqueCatalog.Forging]);
-        Assert.Equal(lv18UpgradeExpected, blacksmith.Progression.Foundation);
+        Assert.Equal(expectedLv18Foundation, blacksmith.Progression.Foundation);
+        Assert.Equal(TechniqueCatalog.ComputeTechniqueGanwuGain(lv18UpgradeExpected), wallet.Get(new AssetKey(new ItemId(TechniqueCatalog.GanwuItemId))));
         Assert.Equal(50, blacksmith.Progression.Experience);
         Assert.Equal(0, blacksmith.Progression.LifetimeExperience);
         var archivedReport = blacksmith.Duel.Reports.FirstOrDefault();
         Assert.NotNull(archivedReport);
-        Assert.Equal(lv18UpgradeExpected, archivedReport.Foundation);
+        Assert.Equal(expectedLv18Foundation, archivedReport.Foundation);
         Assert.Contains(archivedReport.TechniqueExp, entry => entry.TechniqueId == TechniqueCatalog.Forging && entry.Experience == lv18UpgradeExpected);
     }
 
@@ -1824,26 +1832,29 @@ public sealed class TechniqueAndEnhancementTests
         player.Progression.Experience = 100; // 明确未满（1 级 100 < 500 削减上限），初始底蕴 0
         player.Progression.Foundation = 0;
 
-        // 1) 直接领域接口 GrantTechniqueExperience
+        // 1) 直接领域接口 GrantTechniqueExperience（60% 取整伴生底蕴）
         player.GrantTechniqueExperience(TechniqueCatalog.Alchemy, 40, catalog);
+        var directFoundation = TechniqueCatalog.ComputeTechniqueFoundationGain(40);
         Assert.Equal(40, player.Loadout.TechniqueExperiences[TechniqueCatalog.Alchemy]);
-        Assert.Equal(40, player.Progression.Foundation);
+        Assert.Equal(directFoundation, player.Progression.Foundation);
         Assert.Equal(100, player.Progression.Experience);
         Assert.Equal(0, player.Progression.LifetimeExperience);
         Assert.Contains(PlayerSectionKind.Loadout, player.DirtySections);
         Assert.Contains(PlayerSectionKind.Progression, player.DirtySections);
 
-        // 2) 秘法转化排队行动（消耗残卷，按物品真实等级与 8 秒时长推导技艺经验、神识与等额底蕴）
+        // 2) 秘法转化排队行动（消耗残卷，按物品真实等级与 8 秒时长推导技艺经验、神识、60% 底蕴与 60% 感悟）
         var fragment = new ItemId("item.fragment.heavy-slash");
         var convert = catalog.Actions.Get(new ActionId(SecretArtRules.ConvertActionId));
         var (expectedTechExp, expectedConsciousnessExp) = SecretArtRules.ComputeYieldExperience(catalog, fragment.Value, convert.DurationSeconds);
+        var convertFoundation = TechniqueCatalog.ComputeTechniqueFoundationGain(expectedTechExp);
         var wallet = CreateWallet(player, (new AssetKey(fragment), 2));
         player.Enqueue(new ActionIntent(convert.Id, 1, TargetItemId: fragment.Value), Baseline, catalog.Actions);
         var convertRes = SimulationEngine.AdvanceTo(player, Baseline.AddSeconds(convert.DurationSeconds), catalog, wallet);
         convertRes.AssetDeltas.ToList().ForEach(wallet.Apply);
 
         Assert.Equal(expectedTechExp, player.Loadout.TechniqueExperiences[TechniqueCatalog.Enhancement]);
-        Assert.Equal(40 + expectedTechExp, player.Progression.Foundation);
+        Assert.Equal(directFoundation + convertFoundation, player.Progression.Foundation);
+        Assert.Equal(TechniqueCatalog.ComputeTechniqueGanwuGain(expectedTechExp), wallet.Get(new AssetKey(new ItemId(TechniqueCatalog.GanwuItemId))));
         Assert.Equal(expectedConsciousnessExp, player.Loadout.CoreAttributes.ConsciousnessExp);
         Assert.Equal(100, player.Progression.Experience);
 
@@ -1855,7 +1866,7 @@ public sealed class TechniqueAndEnhancementTests
 
         // 打坐消耗底蕴 1:1 放大修为，剩余底蕴严格减少
         Assert.True(player.Progression.Experience > 110, $"预期底蕴放大打坐修为，实际 Experience={player.Progression.Experience}");
-        Assert.True(player.Progression.Foundation < 40 + expectedTechExp, $"预期底蕴被打坐消耗，实际 Foundation={player.Progression.Foundation}");
+        Assert.True(player.Progression.Foundation < directFoundation + convertFoundation, $"预期底蕴被打坐消耗，实际 Foundation={player.Progression.Foundation}");
     }
 
     /// <summary>

@@ -120,6 +120,27 @@ public sealed class GenjiRulesTests
     }
 
     [Fact]
+    public void ResolveRequiredZhujiPills_CapsAtEightyPercentAndCeilsByTenMillionPerPill()
+    {
+        Assert.Equal(0L, GenjiRules.ResolveRequiredZhujiPills(0d));
+        Assert.Equal(0L, GenjiRules.ResolveRequiredZhujiPills(-100d));
+        // 100 万 -> 最高抵扣 80 万 -> 至少 1 颗
+        Assert.Equal(1L, GenjiRules.ResolveRequiredZhujiPills(1_000_000d));
+        // 1250 万 -> 最高抵扣 1000 万 -> 恰需 1 颗
+        Assert.Equal(1L, GenjiRules.ResolveRequiredZhujiPills(12_500_000d));
+        // 1250 万零 10 -> 最高抵扣 1000 万零 8 -> 向上取整 2 颗
+        Assert.Equal(2L, GenjiRules.ResolveRequiredZhujiPills(12_500_010d));
+        // 8000 万 -> 最高抵扣 6400 万 -> ceil(6.4) = 7 颗
+        Assert.Equal(7L, GenjiRules.ResolveRequiredZhujiPills(80_000_000d));
+        // 9000 万 -> 最高抵扣 7200 万 -> ceil(7.2) = 8 颗
+        Assert.Equal(8L, GenjiRules.ResolveRequiredZhujiPills(90_000_000d));
+        // 1 亿 -> 最高抵扣 8000 万 -> ceil(8.0) = 8 颗
+        Assert.Equal(8L, GenjiRules.ResolveRequiredZhujiPills(100_000_000d));
+        // 1 亿零 100 -> 最高抵扣 8000 万零 80 -> ceil(8.000008) = 9 颗
+        Assert.Equal(9L, GenjiRules.ResolveRequiredZhujiPills(100_000_100d));
+    }
+
+    [Fact]
     public void GrantFoundationAddsFoundationOnlyWithoutMutatingExperience()
     {
         Assert.Equal(5_000_000d, GenjiRules.ZhujiPillFoundationGrant);

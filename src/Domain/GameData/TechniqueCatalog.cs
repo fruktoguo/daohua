@@ -39,6 +39,31 @@ public static class TechniqueCatalog
     /// <summary>消耗上级装备锻造时的炼器额外乘数（与全局乘数叠算为 4× 原基准）。</summary>
     public const double EquipmentUpgradeForgingMultiplier = 2.0;
 
+    /// <summary>生活技艺伴生感悟物品标识（不可交易、不可丢弃、不可出售；使用 1:1 转为底蕴，炼制筑基丹/逆命丹消耗）。</summary>
+    public const string GanwuItemId = "item.ganwu";
+
+    /// <summary>生活技艺经验伴生底蕴折算比例（60%）。</summary>
+    public const double TechniqueFoundationRatio = 0.6;
+
+    /// <summary>生活技艺经验伴生感悟物品折算比例（60%）。</summary>
+    public const double TechniqueGanwuRatio = 0.6;
+
+    /// <summary>
+    /// 由单轮技艺经验计算伴生底蕴量：按 60% 自动四舍五入取整，正经验最低保底 1 点。
+    /// </summary>
+    public static double ComputeTechniqueFoundationGain(double techniqueExperience)
+        => techniqueExperience > 0d && double.IsFinite(techniqueExperience)
+            ? Math.Max(1d, Math.Round(techniqueExperience * TechniqueFoundationRatio))
+            : 0d;
+
+    /// <summary>
+    /// 由单轮技艺经验计算伴生「感悟」物品产出量：按 60% 自动四舍五入取整，正经验最低保底 1 点。
+    /// </summary>
+    public static double ComputeTechniqueGanwuGain(double techniqueExperience)
+        => techniqueExperience > 0d && double.IsFinite(techniqueExperience)
+            ? Math.Max(1d, Math.Round(techniqueExperience * TechniqueGanwuRatio))
+            : 0d;
+
     private static readonly HashSet<string> KnownSet = new(All, StringComparer.Ordinal);
 
     /// <summary>校验标识是否为七种技艺之一。</summary>

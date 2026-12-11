@@ -245,20 +245,21 @@ public static class CombatTraitRules
         return ratio;
     }
 
-    /// <summary>判断「慢工出细活」是否对本次行动生效：仅四项制造技艺且不消耗底蕴的配方生效。</summary>
-    public static bool IsSlowCraftEffective(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique, double foundationCostRatio)
+    /// <summary>判断「慢工出细活」是否对本次行动生效：仅四项制造技艺且不消耗感悟的配方生效。</summary>
+    public static bool IsSlowCraftEffective(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique, double foundationCostRatio, bool excludeSpecialCost = false)
         => techniqueTraits is not null
             && IsCraftingTechnique(technique)
             && foundationCostRatio <= 0
+            && !excludeSpecialCost
             && techniqueTraits.ContainsKey(SlowCraftTraitId);
 
     /// <summary>解析制造独立耗时倍率：「慢工出细活」生效时最终耗时 ×3（锁定不成长），否则为 1.0。</summary>
-    public static double ResolveCraftingDurationMultiplier(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique, double foundationCostRatio)
-        => IsSlowCraftEffective(techniqueTraits, technique, foundationCostRatio) ? 3.0 : 1.0;
+    public static double ResolveCraftingDurationMultiplier(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique, double foundationCostRatio, bool excludeSpecialCost = false)
+        => IsSlowCraftEffective(techniqueTraits, technique, foundationCostRatio, excludeSpecialCost) ? 3.0 : 1.0;
 
-    /// <summary>解析「慢工出细活」期望额外产出比率（Lv.1 +20%，每级 +5%）；未生效或底蕴配方返回 0。</summary>
-    public static double ResolveCraftingExtraOutputRatio(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique, double foundationCostRatio)
-        => IsSlowCraftEffective(techniqueTraits, technique, foundationCostRatio)
+    /// <summary>解析「慢工出细活」期望额外产出比率（Lv.1 +20%，每级 +5%）；未生效或感悟配方返回 0。</summary>
+    public static double ResolveCraftingExtraOutputRatio(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique, double foundationCostRatio, bool excludeSpecialCost = false)
+        => IsSlowCraftEffective(techniqueTraits, technique, foundationCostRatio, excludeSpecialCost)
             && techniqueTraits!.TryGetValue(SlowCraftTraitId, out var lv)
             ? 0.20 * TraitLevelScale(lv)
             : 0d;

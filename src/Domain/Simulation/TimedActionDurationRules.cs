@@ -101,7 +101,7 @@ public static class TimedActionDurationRules
             ?? CombatTraitRules.CaptureTechniqueTraits(player.Progression.TraitIds, player.Progression.UnlockedTraits);
         var traitSpeed = CombatTraitRules.ResolveTechniqueSpeedRatio(effectiveTraits, definition.Technique);
         var durationMultiplier = CombatTraitRules.ResolveCraftingDurationMultiplier(
-            effectiveTraits, definition.Technique, definition.FoundationCostRatio);
+            effectiveTraits, definition.Technique, definition.FoundationCostRatio, definition.IsGanwuCostRecipe);
         return CalculateCore(
             ResolveBaseDuration(definition, action.Intent.TargetItemId, gameData),
             definition.Kind,
@@ -139,7 +139,7 @@ public static class TimedActionDurationRules
             ?? CombatTraitRules.CaptureTechniqueTraits(state.Progression.TraitIds, state.Progression.UnlockedTraits);
         var traitSpeed = CombatTraitRules.ResolveTechniqueSpeedRatio(effectiveTraits, definition.Technique);
         var durationMultiplier = CombatTraitRules.ResolveCraftingDurationMultiplier(
-            effectiveTraits, definition.Technique, definition.FoundationCostRatio);
+            effectiveTraits, definition.Technique, definition.FoundationCostRatio, definition.IsGanwuCostRecipe);
         return CalculateCore(
             ResolveBaseDuration(definition, action.Intent.TargetItemId, gameData),
             definition.Kind,

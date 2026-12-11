@@ -89,7 +89,7 @@ public static class CraftingRecipeRules
             return true;
         if (requiredLevel <= 1) return true;
         if (realmLevel >= requiredLevel) return true;
-        if (action.FoundationCostRatio > 0) return false;
+        if (action.IsGanwuCostRecipe) return false;
         if (!string.IsNullOrEmpty(action.Technique) && techniqueLevel >= requiredLevel) return true;
         return false;
     }

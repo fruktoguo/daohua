@@ -335,7 +335,7 @@
   {
     "id": "item.zhuji-pill",
     "name": "筑基丹",
-    "description": "丹蕴厚土，道基自坚。\n直接使用每枚获得 500 万底蕴；凝练根基时消耗 1 枚，本次凝练修为消耗降低 80%。",
+    "description": "丹蕴厚土，道基自坚。\n直接使用每枚获得 500 万底蕴；凝练根基时最多抵扣 80% 修为消耗（每枚抵扣 1000 万，向上取整）。",
     "kind": "consumable",
     "category": "consumable",
     "tier": 3,

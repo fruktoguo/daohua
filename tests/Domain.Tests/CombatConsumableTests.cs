@@ -600,11 +600,12 @@ public sealed class CombatConsumableTests
         var slot = player.Settings.AutoUseSlots.Single(s => s.ItemId == cuiling.Value);
         Assert.Equal(300d - actualDuration, slot.RemainingDurationSeconds, 6);
 
-        // 技艺经验按未加速基础耗时（5+t）与全局 2× 倍率结算，同时伴生等额底蕴，避免加速反降经验。
+        // 技艺经验按未加速基础耗时（5+t）与全局 2× 倍率结算，同时伴生 60% 底蕴与 60% 感悟，避免加速反降经验。
         var itemLevel = CraftingRecipeRules.ResolveItemLevel(sword.Value, catalog);
         var expectedTechExp = TechniqueCatalog.ComputeTechniqueExperience(catalog, itemLevel, baseDuration);
         Assert.Equal(expectedTechExp, player.Loadout.TechniqueExperiences[TechniqueCatalog.Enhancement] - 10_000, 9);
-        Assert.Equal(expectedTechExp, player.Progression.Foundation, 9);
+        Assert.Equal(TechniqueCatalog.ComputeTechniqueFoundationGain(expectedTechExp), player.Progression.Foundation, 9);
+        Assert.Equal(TechniqueCatalog.ComputeTechniqueGanwuGain(expectedTechExp), wallet.Get(new AssetKey(new ItemId(TechniqueCatalog.GanwuItemId))), 9);
     }
 
     /// <summary>

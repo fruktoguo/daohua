@@ -862,6 +862,16 @@
     "isTradable": false
   },
   {
+    "id": "item.ganwu",
+    "name": "感悟",
+    "description": "百艺精进间凝就的道途灵光，系于己身，不可易手亦不可弃置。\n炼制逆命丹、筑基丹须消耗对应数值的感悟；亦可直接使用，按 1:1 转化为底蕴。",
+    "kind": "currency",
+    "category": "currency",
+    "sellPrice": 0,
+    "isTradable": false,
+    "isDiscardable": false
+  },
+  {
     "id": "item.awakening-stone",
     "name": "觉醒石",
     "description": "天地通玄，宿慧初开。\n蕴含先天气运的玄奥灵石。使用后可随机觉醒一项先天特质；若已拥有，则为该特质注入领悟经验，促其突破升阶。",
