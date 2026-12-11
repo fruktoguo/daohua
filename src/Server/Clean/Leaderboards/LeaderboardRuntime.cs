@@ -517,67 +517,14 @@ public sealed class LeaderboardRuntime
             }
 
             // 5. 构建基础 LeaderboardPlayerInput 列表，并叠加在线玩家权威快照
-            var inputs = new List<LeaderboardPlayerInput>(players.Count);
-            foreach (var (playerId, row) in players)
-            {
-                var displayName = row.DisplayName;
-                var avatar = row.Avatar;
-                var realmLevel = row.RealmLevel;
-                var experience = row.Experience;
-                var duelWins = row.DuelWins;
-                var duelLosses = row.DuelLosses;
-                var stones = spiritStones.GetValueOrDefault(playerId);
-                double? expToNext = null;
-                ValuationResult valuation;
-                IReadOnlyDictionary<string, double>? techniqueExps;
-
-                if (loadedById.TryGetValue(playerId, out var online))
-                {
-                    displayName = online.DisplayName;
-                    avatar = string.IsNullOrWhiteSpace(online.State.Settings.Avatar) ? avatar : online.State.Settings.Avatar;
-                    realmLevel = Math.Max(1, online.State.Progression.RealmLevel);
-                    experience = Math.Max(0, online.State.Progression.Experience);
-                    duelWins = Math.Max(0, online.State.Progression.DuelWins);
-                    duelLosses = Math.Max(0, online.State.Progression.DuelLosses);
-                    expToNext = HeavenGateRules.ResolveExpCapWithLinggen(
-                        realmLevel,
-                        online.State.Progression.HeavenGateConfirmed ?? LinggenValues.Empty,
-                        online.State.Progression.HeavenGateEntered,
-                        _gameData.RealmProgression);
-
-                    var onlineStones = FindSpiritStones(online.Assets);
-                    if (onlineStones is { } os) stones = os;
-
-                    valuation = ValuationMath.ComputeDaohang(
-                        realmLevel, online.State.Progression, online.State.Loadout, _gameData);
-                    techniqueExps = online.State.Loadout.TechniqueExperiences;
-                }
-                else
-                {
-                    valuation = offlineValuations.GetValueOrDefault(playerId);
-                    techniqueExps = offlineTechniques.GetValueOrDefault(playerId);
-                    if (offlineExpToNext.TryGetValue(playerId, out var offCap))
-                        expToNext = offCap;
-                }
-
-                inputs.Add(new LeaderboardPlayerInput(
-                    playerId,
-                    row.PlayerSeq,
-                    displayName,
-                    avatar,
-                    realmLevel,
-                    experience,
-                    expToNext,
-                    valuation.Equipment,
-                    valuation.Abilities,
-                    valuation.Tools,
-                    stones,
-                    duelWins,
-                    duelLosses,
-                    techniqueExps,
-                    valuation.RealmAndGenji,
-                    valuation.Traits));
-            }
+            var inputs = BuildPlayerInputs(
+                players,
+                spiritStones,
+                loadedById,
+                offlineValuations,
+                offlineTechniques,
+                offlineExpToNext,
+                _gameData);
 
             // 6. 对落入境界榜 Top 50 且前述步骤尚未拿到精确上限的离线玩家补查一次（正常情况下步骤 4 已全量覆盖）
             var realmTopIds = LeaderboardAssembler.SelectRealmTopPlayerIds(inputs);
@@ -960,6 +907,79 @@ public sealed class LeaderboardRuntime
         return null;
     }
 
+    /// <summary>合并库表投影与在线已加载玩家的内存权威快照（含在线 0 灵石覆盖库表旧正余额）。</summary>
+    internal static List<LeaderboardPlayerInput> BuildPlayerInputs(
+        IReadOnlyDictionary<Guid, PlayerDbRow> players,
+        IReadOnlyDictionary<Guid, double> spiritStones,
+        IReadOnlyDictionary<Guid, PlayerRuntimeSnapshot> loadedById,
+        IReadOnlyDictionary<Guid, ValuationResult> offlineValuations,
+        IReadOnlyDictionary<Guid, IReadOnlyDictionary<string, double>> offlineTechniques,
+        IReadOnlyDictionary<Guid, double> offlineExpToNext,
+        GameDataCatalog gameData)
+    {
+        var inputs = new List<LeaderboardPlayerInput>(players.Count);
+        foreach (var (playerId, row) in players)
+        {
+            var displayName = row.DisplayName;
+            var avatar = row.Avatar;
+            var realmLevel = row.RealmLevel;
+            var experience = row.Experience;
+            var duelWins = row.DuelWins;
+            var duelLosses = row.DuelLosses;
+            var stones = spiritStones.GetValueOrDefault(playerId);
+            double? expToNext = null;
+            ValuationResult valuation;
+            IReadOnlyDictionary<string, double>? techniqueExps;
+
+            if (loadedById.TryGetValue(playerId, out var online))
+            {
+                displayName = online.DisplayName;
+                avatar = string.IsNullOrWhiteSpace(online.State.Settings.Avatar) ? avatar : online.State.Settings.Avatar;
+                realmLevel = Math.Max(1, online.State.Progression.RealmLevel);
+                experience = Math.Max(0, online.State.Progression.Experience);
+                duelWins = Math.Max(0, online.State.Progression.DuelWins);
+                duelLosses = Math.Max(0, online.State.Progression.DuelLosses);
+                expToNext = HeavenGateRules.ResolveExpCapWithLinggen(
+                    realmLevel,
+                    online.State.Progression.HeavenGateConfirmed ?? LinggenValues.Empty,
+                    online.State.Progression.HeavenGateEntered,
+                    gameData.RealmProgression);
+
+                stones = FindSpiritStones(online.Assets) ?? 0d;
+
+                valuation = ValuationMath.ComputeDaohang(
+                    realmLevel, online.State.Progression, online.State.Loadout, gameData);
+                techniqueExps = online.State.Loadout.TechniqueExperiences;
+            }
+            else
+            {
+                valuation = offlineValuations.GetValueOrDefault(playerId);
+                techniqueExps = offlineTechniques.GetValueOrDefault(playerId);
+                if (offlineExpToNext.TryGetValue(playerId, out var offCap))
+                    expToNext = offCap;
+            }
+
+            inputs.Add(new LeaderboardPlayerInput(
+                playerId,
+                row.PlayerSeq,
+                displayName,
+                avatar,
+                realmLevel,
+                experience,
+                expToNext,
+                valuation.Equipment,
+                valuation.Abilities,
+                valuation.Tools,
+                stones,
+                duelWins,
+                duelLosses,
+                techniqueExps,
+                valuation.RealmAndGenji,
+                valuation.Traits));
+        }
+        return inputs;
+    }
+
     /// <summary>单元测试专用：直接注入预先汇编好的整点快照并构造不可变缓存状态。</summary>
     internal void SeedSnapshotForTesting(LeaderboardAssemblyResult assembly)
     {
@@ -1035,7 +1055,7 @@ public sealed class LeaderboardRuntime
             ? token[2..]
             : token;
 
-    private readonly record struct PlayerDbRow(
+    internal readonly record struct PlayerDbRow(
         long PlayerSeq,
         string DisplayName,
         int RealmLevel,

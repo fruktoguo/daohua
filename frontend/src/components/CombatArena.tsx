@@ -1,7 +1,7 @@
 import type { BuffEffectChannel } from '../game/buffChannels'
 import { resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { hasActionParticipation } from '../game/types'
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { formatInteger, formatNumber } from '../game/format'
 import { UnitNumber } from './UnitNumber'
@@ -723,17 +723,23 @@ const SmoothActionFill = memo(function SmoothActionFill({ action }: { action?: C
  *
  * 基于 100ms 低频 interval 更新显示当前技能名称与精确到 0.1s 的倒计时（与显示精度对齐）。
  */
+const ArenaHiddenContext = createContext(false)
+
 const ActionCountdownBadge = memo(function ActionCountdownBadge({
   action,
   role,
+  hidden: hiddenProp,
 }: {
   /** 当前行动状态 */
   action?: CombatActionState | null
   /** 角色身份：player 己方 / enemy 敌方 */
   role: 'player' | 'enemy'
+  hidden?: boolean
 }): React.JSX.Element {
   const t = useT()
   const documentVisible = useDocumentVisible()
+  const arenaHidden = useContext(ArenaHiddenContext)
+  const hidden = hiddenProp ?? arenaHidden
   const badgeRef = useRef<HTMLSpanElement>(null)
 
   useLayoutEffect(() => {
@@ -793,7 +799,7 @@ const ActionCountdownBadge = memo(function ActionCountdownBadge({
     // 倒计时文本精度 0.1s：100ms 低频刷新与显示精度对齐，不再占用 rAF 逐帧唤醒
     let intervalId: number | undefined
     tick()
-    if (!documentVisible) return undefined
+    if (!documentVisible || hidden || initialRemaining <= 0) return undefined
     intervalId = window.setInterval(tick, 100)
 
     return () => {
@@ -806,6 +812,7 @@ const ActionCountdownBadge = memo(function ActionCountdownBadge({
     action?.kind,
     action?.name,
     documentVisible,
+    hidden,
     role,
     t,
   ])
@@ -867,9 +874,11 @@ function ArenaBuffTooltipCard({
  *
  * 具备圆形 SVG 环形倒计时动画遮罩与悬浮详细属性气泡卡片。
  */
-function ArenaBuffSquare({ buff }: { buff: ArenaBuff }): React.JSX.Element {
+function ArenaBuffSquare({ buff, hidden: hiddenProp }: { buff: ArenaBuff; hidden?: boolean }): React.JSX.Element {
   const t = useT()
   const documentVisible = useDocumentVisible()
+  const arenaHidden = useContext(ArenaHiddenContext)
+  const hidden = hiddenProp ?? arenaHidden
   const displayName = resolveLocalizedEntityName(t, 'buff', buff.buffId, buff.name)
   const circleRef = useRef<SVGCircleElement>(null)
   // 环形倒计时基准：服务端同步到该 buff（到期时间变化）时，以同步时刻的剩余时间重建基准，
@@ -928,10 +937,12 @@ function ArenaBuffSquare({ buff }: { buff: ArenaBuff }): React.JSX.Element {
     }
 
     update()
-    if (!documentVisible || buff.frozenRemainingSeconds !== undefined) return undefined
+    if (!documentVisible || hidden || buff.frozenRemainingSeconds !== undefined) return undefined
     intervalId = window.setInterval(update, 200)
-    return () => window.clearInterval(intervalId!)
-  }, [buff.expiresAtUnixSeconds, buff.frozenRemainingSeconds, circumference, documentVisible, total])
+    return () => {
+      if (intervalId !== undefined) window.clearInterval(intervalId)
+    }
+  }, [buff.expiresAtUnixSeconds, buff.frozenRemainingSeconds, circumference, documentVisible, hidden, total])
 
   return (
     <FloatingPopover
@@ -1026,14 +1037,20 @@ function ArenaActorBuffs({ buffs = [], shield = 0 }: { buffs?: readonly Buff[]; 
 function ArenaPhaseFill({
   expedition,
   orientation = 'vertical',
+  hidden: hiddenProp,
 }: {
   expedition: ExpeditionProgress
   orientation?: 'horizontal' | 'vertical'
+  hidden?: boolean
 }): React.JSX.Element {
   const fillRef = useRef<HTMLElement>(null)
   const animationRef = useRef<Animation | null>(null)
-  const lastQueueSyncPerformanceTime = useGameStore(state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime)
-  const paused = useGameStore(state => state.queue.paused)
+  const arenaHidden = useContext(ArenaHiddenContext)
+  const hidden = hiddenProp ?? arenaHidden
+  const lastQueueSyncPerformanceTime = useGameStore(
+    hidden ? () => 0 : state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime,
+  )
+  const paused = useGameStore(hidden ? () => false : state => state.queue.paused)
   const anchorRef = useRef<{
     signature: string
     elapsed: number
@@ -1044,6 +1061,11 @@ function ArenaPhaseFill({
   useLayoutEffect(() => {
     const fill = fillRef.current
     if (!fill) return
+    if (hidden) {
+      animationRef.current?.cancel()
+      anchorRef.current = null
+      return
+    }
     const duration = Math.max(1, expedition.durationSeconds * 1000)
     const baseElapsedMs = Math.max(0, (expedition.elapsedSeconds ?? (expedition.progress * expedition.durationSeconds)) * 1000)
     const elapsedSinceSync = paused ? 0 : Math.max(0, performance.now() - lastQueueSyncPerformanceTime)
@@ -1073,7 +1095,7 @@ function ArenaPhaseFill({
       [{ transform: `${transformProperty}(${fraction})` }, { transform: `${transformProperty}(1)` }],
       { duration: remaining, easing: 'linear', fill: 'forwards' },
     )
-  }, [expedition.waveNumber, expedition.durationSeconds, expedition.elapsedSeconds, expedition.phase, expedition.progress, lastQueueSyncPerformanceTime, orientation, paused])
+  }, [expedition.waveNumber, expedition.durationSeconds, expedition.elapsedSeconds, expedition.phase, expedition.progress, hidden, lastQueueSyncPerformanceTime, orientation, paused])
 
   useEffect(() => () => animationRef.current?.cancel(), [])
 
@@ -1083,12 +1105,22 @@ function ArenaPhaseFill({
 /**
  * 战场中心历练/搜寻阶段状态告示牌组件
  */
-function ArenaPhaseState({ expedition }: { expedition: ExpeditionProgress }): React.JSX.Element {
+function ArenaPhaseState({
+  expedition,
+  hidden: hiddenProp,
+}: {
+  expedition: ExpeditionProgress
+  hidden?: boolean
+}): React.JSX.Element {
   const t = useT()
   const documentVisible = useDocumentVisible()
+  const arenaHidden = useContext(ArenaHiddenContext)
+  const hidden = hiddenProp ?? arenaHidden
   const timeRef = useRef<HTMLSpanElement>(null)
-  const lastQueueSyncPerformanceTime = useGameStore(state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime)
-  const paused = useGameStore(state => state.queue.paused)
+  const lastQueueSyncPerformanceTime = useGameStore(
+    hidden ? () => 0 : state => state.lastQueueSyncPerformanceTime ?? state.lastSyncPerformanceTime,
+  )
+  const paused = useGameStore(hidden ? () => false : state => state.queue.paused)
   const isInitialSearch = expedition.phase === 'initial-search'
 
   const title = expedition.phase === 'respawn' ? t('combat.arena.phaseDeath') : isInitialSearch
@@ -1101,17 +1133,24 @@ function ArenaPhaseState({ expedition }: { expedition: ExpeditionProgress }): Re
   useEffect(() => {
     const el = timeRef.current
     if (!el) return undefined
+    let id: number | undefined
     const render = () => {
       const elapsedSec = paused ? 0 : Math.max(0, (performance.now() - lastQueueSyncPerformanceTime) / 1000)
       const rem = Math.max(0, baseRemaining - elapsedSec)
       const text = `${rem.toFixed(1)}s`
       if (el.textContent !== text) el.textContent = text
+      if (rem <= 0 && id !== undefined) {
+        window.clearInterval(id)
+        id = undefined
+      }
     }
     render()
-    if (paused || !documentVisible) return undefined
-    const id = window.setInterval(render, 100)
-    return () => window.clearInterval(id)
-  }, [baseRemaining, documentVisible, lastQueueSyncPerformanceTime, paused])
+    if (paused || !documentVisible || hidden || baseRemaining <= 0) return undefined
+    id = window.setInterval(render, 100)
+    return () => {
+      if (id !== undefined) window.clearInterval(id)
+    }
+  }, [baseRemaining, documentVisible, hidden, lastQueueSyncPerformanceTime, paused])
 
   return (
     <div className={`arena-search-state arena-search-state--${expedition.phase}`} role="status" aria-label={title}>
@@ -2472,15 +2511,29 @@ function useArenaFormationScale(
  * 5. 点击角色实体即刻呼出详细攻防/博弈/抗性属性模态窗 (CharacterAttributeModal)。
  */
 // 隐藏页签时的冻结订阅常量：组件保持挂载以保留详情/动画/观察目标生命周期（见 CombatDetailsPage），
-// 但隐藏期间高频战斗分段改由稳定引用代答，战斗增量推送不再触发整棵隐藏子树重渲；
-// 页签恢复可见时选择器切回实时状态，无需任何补拉。
-const frozenInitialState = useGameStore.getState()
-const FROZEN_COMBAT_RESOURCES = frozenInitialState.combatResources
-const FROZEN_COMBAT_ATTRIBUTES = frozenInitialState.combatAttributes
-const FROZEN_BUFFS = frozenInitialState.buffs
-const FROZEN_ACTIONS = frozenInitialState.actions
-const FROZEN_QUEUE_ENTRIES = frozenInitialState.queue.entries
-const FROZEN_WORLD = frozenInitialState.world
+// 隐藏期间高频战斗分段改由纯静态不可变空哨兵代答（绝不在懒加载模块求值时捕获实时快照，
+// 杜绝首次切入战斗页时永久驻留当时队列/长效 Buff 快照导致切走隐藏后后台跑表或跨账号残留引用）。
+const FROZEN_COMBAT_RESOURCES = null
+const FROZEN_COMBAT_ATTRIBUTES = null
+const FROZEN_BUFFS = Object.freeze([]) as unknown as ReturnType<typeof useGameStore.getState>['buffs']
+const FROZEN_ACTIONS = Object.freeze([]) as unknown as ReturnType<typeof useGameStore.getState>['actions']
+const FROZEN_QUEUE_ENTRIES = Object.freeze([]) as unknown as ReturnType<typeof useGameStore.getState>['queue']['entries']
+const FROZEN_WORLD: WorldState = Object.freeze({
+  mapId: '',
+  nodeId: null,
+  edgeId: null,
+  edgeProgress: 0,
+  x: 0,
+  y: 0,
+  locationName: '',
+  cultivationMultiplier: 1,
+  availableActionIds: Object.freeze([]) as unknown as string[],
+  encounterIds: Object.freeze([]) as unknown as string[],
+  npcs: Object.freeze([]) as unknown as WorldState['npcs'],
+  buildings: Object.freeze([]) as unknown as WorldState['buildings'],
+  nodeBuildings: Object.freeze([]) as unknown as WorldState['nodeBuildings'],
+  buildableBuildingIds: null,
+})
 
 export const CombatArena = memo(function CombatArena({
   onOpenAction,
@@ -3302,6 +3355,7 @@ export const CombatArena = memo(function CombatArena({
 
 
   return (
+    <ArenaHiddenContext.Provider value={hidden}>
     <div
       className={`combat-arena-shell${vfxEnabled ? '' : ' is-vfx-disabled'}`}
       ref={arenaShellRef}
@@ -3655,5 +3709,6 @@ export const CombatArena = memo(function CombatArena({
         visual={inspectedSnapshot?.visual ?? null}
       />
     </div>
+    </ArenaHiddenContext.Provider>
   )
 })

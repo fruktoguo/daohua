@@ -131,9 +131,19 @@ export function CombatTriggerEditor({
                   const condition = v || 'current-hp';
                   // 类型-比对矩阵联动：Boolean 条件仅是否比对，数值条件仅大小等于比对。
                   const isBool = TRIGGER_BOOL_CONDITIONS.has(condition);
-                  const comparator = isBool
-                    ? (trig.comparator === 'is-active' || trig.comparator === 'is-inactive' ? trig.comparator : 'is-active')
-                    : (isBooleanComparator(trig.comparator) ? 'greater-than-equal' : trig.comparator);
+                  let comparator = trig.comparator;
+                  if (isBool) {
+                    if (trig.comparator === 'is-inactive-hold-basic') {
+                      comparator =
+                        condition === 'casting-ability' && canHold(trig.dependency)
+                          ? 'is-inactive-hold-basic'
+                          : 'is-inactive';
+                    } else if (trig.comparator !== 'is-active' && trig.comparator !== 'is-inactive') {
+                      comparator = 'is-active';
+                    }
+                  } else if (isBooleanComparator(trig.comparator)) {
+                    comparator = 'greater-than-equal';
+                  }
                   handleUpdate(idx, { condition, comparator, abilityId: condition === 'casting-ability' ? castingOptions[0]?.value : undefined,
                     value: condition === 'casting-ability' ? 0 : trig.value });
                 }}

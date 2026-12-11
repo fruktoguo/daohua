@@ -261,6 +261,21 @@ public sealed partial class CombatEventAdvanceSystem
         {
             context.EffectAt = effectAt;
             dispatcher.Dispatch<ICombatBuffTickPhase>(host, context);
+            if (encounter.IsSymmetric)
+            {
+                CombatActSystem.InterruptDeadUnits(encounter);
+            }
+            else
+            {
+                // 周期跳点刚击杀的敌方立即中断吟唱，防止同边界起身的复活盟友 FoldFacts 误将其视作仍在读条；
+                // 新阵亡可复活盟友留待下方倒地相位登记后再统一中断，不破坏倒地记账与全场打断语义。
+                for (var i = 0; i < encounter.Enemies.Count; i++)
+                {
+                    var enemy = encounter.Enemies[i];
+                    if (!enemy.IsAlive && CombatActSystem.HasPendingCastOrChannel(enemy))
+                        CombatActSystem.InterruptCast(enemy);
+                }
+            }
         }
 
         // 先结算到点的倒地盟友复活；策略门禁未通过时把复活截止点顺延到下次复检时刻，防止自然边界停留在过去造成空转。
@@ -319,49 +334,52 @@ public sealed partial class CombatEventAdvanceSystem
             else
                 CombatActSystem.InterruptDeadUnits(encounter);
         }
-        // PvE 全灭倒地等待窗口内全场冻结：跳过友敌出手与倒地登记，只等待复活边界。
-        else if (!encounter.IsAllAlliesDowned)
+        else
         {
-            for (var i = 0; i < encounter.PlayerAllies.Count; i++)
+            // PvE 全灭倒地等待窗口内跳过友敌出手，但仍对本拍新阵亡（如死于周期跳点）的可复活盟友执行倒地登记。
+            if (!encounter.IsAllAlliesDowned)
             {
-                var ally = encounter.PlayerAllies[i];
-                if (ally.IsAlive && ally.NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
+                for (var i = 0; i < encounter.PlayerAllies.Count; i++)
                 {
-                    context.AllyIndex = i;
-                    context.Ally = ally;
-                    dispatcher.Dispatch<ICombatAllyActPhase>(host, context);
-                    context.BoundaryActed = true;
-                    if (ally.IsAlive)
+                    var ally = encounter.PlayerAllies[i];
+                    if (ally.IsAlive && ally.NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
                     {
-                        context.BoundaryWake?.FoldFacts(encounter);
-                        dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
+                        context.AllyIndex = i;
+                        context.Ally = ally;
+                        dispatcher.Dispatch<ICombatAllyActPhase>(host, context);
+                        context.BoundaryActed = true;
+                        if (ally.IsAlive)
+                        {
+                            context.BoundaryWake?.FoldFacts(encounter);
+                            dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
+                        }
+                        else
+                            CombatActSystem.InterruptCast(ally);
                     }
-                    else
-                        CombatActSystem.InterruptCast(ally);
                 }
-            }
-            context.AllyIndex = -1;
-            context.Ally = null;
-            for (var i = 0; i < encounter.Enemies.Count; i++)
-            {
-                var enemy = encounter.Enemies[i];
-                if (enemy.IsAlive && enemy.NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
+                context.AllyIndex = -1;
+                context.Ally = null;
+                for (var i = 0; i < encounter.Enemies.Count; i++)
                 {
-                    context.EnemyIndex = i;
-                    context.Enemy = enemy;
-                    dispatcher.Dispatch<ICombatEnemyActPhase>(host, context);
-                    context.BoundaryActed = true;
-                    if (enemy.IsAlive)
+                    var enemy = encounter.Enemies[i];
+                    if (enemy.IsAlive && enemy.NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
                     {
-                        context.BoundaryWake?.FoldFacts(encounter);
-                        dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
+                        context.EnemyIndex = i;
+                        context.Enemy = enemy;
+                        dispatcher.Dispatch<ICombatEnemyActPhase>(host, context);
+                        context.BoundaryActed = true;
+                        if (enemy.IsAlive)
+                        {
+                            context.BoundaryWake?.FoldFacts(encounter);
+                            dispatcher.Dispatch<ICombatPveNextActionPhase>(host, context);
+                        }
+                        else
+                            CombatActSystem.InterruptCast(enemy);
                     }
-                    else
-                        CombatActSystem.InterruptCast(enemy);
                 }
+                context.EnemyIndex = -1;
+                context.Enemy = null;
             }
-            context.EnemyIndex = -1;
-            context.Enemy = null;
 
             // 倒地登记：本边界新阵亡且允许原地复活的盟友逐个进入倒地相位。
             for (var i = 0; i < encounter.PlayerAllies.Count; i++)
@@ -376,10 +394,6 @@ public sealed partial class CombatEventAdvanceSystem
             context.AllyIndex = -1;
             context.Ally = null;
             // 团灭即败遭遇（PlayerRespawnSeconds <= 0）中单名倒地盟友与新阵亡敌怪统一清理吟唱/引导状态。
-            CombatActSystem.InterruptDeadUnits(encounter);
-        }
-        else if (encounter.PlayerRespawnSeconds <= 0)
-        {
             CombatActSystem.InterruptDeadUnits(encounter);
         }
 

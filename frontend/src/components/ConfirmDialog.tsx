@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from 'react'
 import { useT } from '../i18n'
-import { Modal } from './Modal'
+import { hasOpenEscPopover, isTopModalLayer, Modal } from './Modal'
 
 /**
  * 二次确认通用对话框 Props
@@ -46,14 +46,42 @@ export function ConfirmDialog({
   const cancelText = cancelLabel ?? t('common.cancel')
   const titleId = useId()
   const confirmRef = useRef<HTMLButtonElement>(null)
+  const layerTokenRef = useRef<symbol>(Symbol('confirm-dialog-layer'))
 
-  // Enter 快捷确认：与焦点位置无关，按下即等同点击主确认按钮；
-  // preventDefault 抑制焦点按钮（含取消/关闭）的原生 click 派发，避免连带误触发；
+  // Enter 快捷确认：仅当当前确认框位于全局弹层栈顶且无上层 Esc 浮层、无输入法组合态时生效；
+  // 若焦点正位于输入框、选择器或取消/关闭等其他交互按钮上，不劫持 Enter 误触主确认；
   // repeat 拦截长按 Enter 的连续重复 keydown，防止弹窗由 Enter 唤起时被长按瞬间穿透确认。
   useEffect(() => {
     if (!open) return undefined
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Enter' || event.repeat) return
+      if (
+        event.key !== 'Enter' ||
+        event.repeat ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        !isTopModalLayer(layerTokenRef.current) ||
+        hasOpenEscPopover()
+      ) {
+        return
+      }
+      const activeEl = document.activeElement as HTMLElement | null
+      if (activeEl && activeEl !== confirmRef.current) {
+        const tag = activeEl.tagName
+        const role = activeEl.getAttribute('role')
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          tag === 'BUTTON' ||
+          tag === 'A' ||
+          activeEl.isContentEditable ||
+          role === 'button' ||
+          role === 'menuitem' ||
+          role === 'option'
+        ) {
+          return
+        }
+      }
       event.preventDefault()
       confirmRef.current?.click()
     }
@@ -62,7 +90,14 @@ export function ConfirmDialog({
   }, [open])
 
   return (
-    <Modal initialFocusRef={confirmRef} labelledBy={titleId} onClose={onClose} open={open} size="small">
+    <Modal
+      initialFocusRef={confirmRef}
+      labelledBy={titleId}
+      layerToken={layerTokenRef.current}
+      onClose={onClose}
+      open={open}
+      size="small"
+    >
       <div className="confirm-dialog">
         <h2 id={titleId}>{title}</h2>
         <p>{description}</p>

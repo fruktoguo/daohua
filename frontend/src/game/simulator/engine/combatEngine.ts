@@ -1262,7 +1262,7 @@ function triggerFormationReactiveStrike(
   const allies = encounter.opponentsOf(context.target)
   for (let i = 0; i < allies.length; i++) {
     const ally = allies[i]
-    if (!ally.isAlive || !isTargetAlive(encounter, context.target)) continue
+    if (!isTargetAlive(encounter, ally) || !isTargetAlive(encounter, context.target)) continue
 
     if (ally.buffStacks('formation.tianlei') > 0) {
       const canTrigger =
@@ -1439,7 +1439,7 @@ function triggerFormationReactiveStrike(
   const defender = context.target
   const attacker = context.attacker
   if (
-    defender.isAlive &&
+    isTargetAlive(encounter, defender) &&
     defender.buffStacks('formation.zhenyue') > 0 &&
     defender !== attacker &&
     isTargetAlive(encounter, attacker)
@@ -3412,7 +3412,7 @@ function hasPendingCastOrChannel(unit: CombatantState): boolean {
   return false
 }
 
-function interruptDeadUnits(encounter: CombatEncounterState): void {
+export function interruptDeadUnits(encounter: CombatEncounterState): void {
   const firstSide = encounter.isSymmetric ? encounter.sideA : encounter.playerAllies
   const secondSide = encounter.isSymmetric ? encounter.sideB : encounter.enemies
   for (let i = 0; i < firstSide.length; i++) {
@@ -3628,6 +3628,29 @@ export class CombatBoundaryHookDispatcher {
   }
 }
 
+function registerNewlyDownedAllies(
+  encounter: CombatEncounterState,
+  playerDeaths: { list: number[] | null },
+  allyDeaths: { list: AllyMark[] | null },
+): void {
+  if (encounter.playerRespawnSeconds <= 0 || (encounter.wipeEndsBattle && encounter.isAllAlliesDowned)) return
+  for (let i = 0; i < encounter.playerAllies.length; i++) {
+    const ally = encounter.playerAllies[i]
+    if (ally.isAlive || Number.isFinite(ally.respawnAtSeconds)) {
+      continue
+    }
+    ally.respawnAtSeconds = encounter.elapsedSeconds + encounter.playerRespawnSeconds
+    ally.respawnDeadlineSeconds = encounter.elapsedSeconds + encounter.playerRespawnSeconds * 2
+    if (encounter.isAllAlliesDowned) interruptAllCasts(encounter)
+    else interruptUnitCast(ally)
+    if (i === encounter.selfIndex) {
+      ;(playerDeaths.list ??= []).push(encounter.elapsedSeconds)
+    } else {
+      ;(allyDeaths.list ??= []).push({ memberIndex: i, atSeconds: encounter.elapsedSeconds })
+    }
+  }
+}
+
 function advanceCombatBoundary(
   encounter: CombatEncounterState,
   targetSeconds: number,
@@ -3653,6 +3676,10 @@ function advanceCombatBoundary(
   let acted = false
   if (effectAt <= encounter.elapsedSeconds + 1e-12) {
     applyBuffTickPhase(encounter, effectAt, events)
+    if (!encounter.isSymmetric) {
+      registerNewlyDownedAllies(encounter, playerDeaths, allyDeaths)
+    }
+    interruptDeadUnits(encounter)
   }
 
   // 倒地复活（不动点收敛循环防下标顺序污染）
@@ -3784,90 +3811,73 @@ function advanceCombatBoundary(
     } else {
       interruptDeadUnits(encounter)
     }
-  } else if (!encounter.isAllAlliesDowned) {
-    for (let i = 0; i < encounter.playerAllies.length; i++) {
-      const ally = encounter.playerAllies[i]
-      if (ally.isAlive && ally.nextAttackAtSeconds <= encounter.elapsedSeconds + 1e-12) {
-        const side = allySide(i)
-        resolvePending(
-          encounter,
-          ally,
-          encounter.playerAllies,
-          encounter.enemies,
-          selectEnemyTarget(encounter, side, ally.attackCount, 3n),
-          side,
-          events,
-        )
-        if (ally.isAlive) {
-          hook?.foldFacts(encounter)
-          decideNextAction(
+  } else {
+    if (!encounter.isAllAlliesDowned) {
+      for (let i = 0; i < encounter.playerAllies.length; i++) {
+        const ally = encounter.playerAllies[i]
+        if (ally.isAlive && ally.nextAttackAtSeconds <= encounter.elapsedSeconds + 1e-12) {
+          const side = allySide(i)
+          resolvePending(
             encounter,
             ally,
             encounter.playerAllies,
             encounter.enemies,
             selectEnemyTarget(encounter, side, ally.attackCount, 3n),
+            side,
+            events,
           )
-        } else {
-          interruptUnitCast(ally)
+          if (ally.isAlive) {
+            hook?.foldFacts(encounter)
+            decideNextAction(
+              encounter,
+              ally,
+              encounter.playerAllies,
+              encounter.enemies,
+              selectEnemyTarget(encounter, side, ally.attackCount, 3n),
+            )
+          } else {
+            interruptUnitCast(ally)
+          }
+          acted = true
         }
-        acted = true
       }
-    }
-    for (let i = 0; i < encounter.enemies.length; i++) {
-      const enemy = encounter.enemies[i]
-      if (enemy.isAlive && enemy.nextAttackAtSeconds <= encounter.elapsedSeconds + 1e-12) {
-        const side = BigInt(1 + i)
-        const target = selectTarget(
-          encounter.playerAllies,
-          encounter.seed,
-          side,
-          enemy.attackCount,
-          18n,
-        )
-        resolvePending(
-          encounter,
-          enemy,
-          encounter.enemies,
-          encounter.playerAllies,
-          target,
-          side,
-          events,
-        )
-        if (enemy.isAlive) {
-          hook?.foldFacts(encounter)
-          decideNextAction(
+      for (let i = 0; i < encounter.enemies.length; i++) {
+        const enemy = encounter.enemies[i]
+        if (enemy.isAlive && enemy.nextAttackAtSeconds <= encounter.elapsedSeconds + 1e-12) {
+          const side = BigInt(1 + i)
+          const target = selectTarget(
+            encounter.playerAllies,
+            encounter.seed,
+            side,
+            enemy.attackCount,
+            18n,
+          )
+          resolvePending(
             encounter,
             enemy,
             encounter.enemies,
             encounter.playerAllies,
-            selectTarget(encounter.playerAllies, encounter.seed, side, enemy.attackCount, 19n),
+            target,
+            side,
+            events,
           )
-        } else {
-          interruptUnitCast(enemy)
+          if (enemy.isAlive) {
+            hook?.foldFacts(encounter)
+            decideNextAction(
+              encounter,
+              enemy,
+              encounter.enemies,
+              encounter.playerAllies,
+              selectTarget(encounter.playerAllies, encounter.seed, side, enemy.attackCount, 19n),
+            )
+          } else {
+            interruptUnitCast(enemy)
+          }
+          acted = true
         }
-        acted = true
       }
     }
-    for (let i = 0; i < encounter.playerAllies.length; i++) {
-      const ally = encounter.playerAllies[i]
-      if (ally.isAlive || Number.isFinite(ally.respawnAtSeconds) || encounter.playerRespawnSeconds <= 0) {
-        continue
-      }
-      ally.respawnAtSeconds = encounter.elapsedSeconds + encounter.playerRespawnSeconds
-      ally.respawnDeadlineSeconds =
-        encounter.playerRespawnSeconds > 0
-          ? encounter.elapsedSeconds + encounter.playerRespawnSeconds * 2
-          : Number.POSITIVE_INFINITY
-      if (encounter.isAllAlliesDowned) interruptAllCasts(encounter)
-      else interruptUnitCast(ally)
-      if (i === encounter.selfIndex) {
-        ;(playerDeaths.list ??= []).push(encounter.elapsedSeconds)
-      } else {
-        ;(allyDeaths.list ??= []).push({ memberIndex: i, atSeconds: encounter.elapsedSeconds })
-      }
-    }
-    interruptDeadUnits(encounter)
-  } else if (encounter.playerRespawnSeconds <= 0) {
+    registerNewlyDownedAllies(encounter, playerDeaths, allyDeaths)
     interruptDeadUnits(encounter)
   }
 

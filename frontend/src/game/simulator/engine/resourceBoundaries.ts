@@ -9,6 +9,7 @@ import {
   applyCombatDamage,
   applyRanhun,
   grantAbilityBuff,
+  interruptDeadUnits,
   notifyUnitAttacked,
   resolveConsumableCooldownSeconds,
   resolveConsumableHitpointCost,
@@ -850,12 +851,16 @@ function applyStrikeDamageToBattle(
   const enemy = updated[targetIndex]
   const res = applyCombatDamage(null, attacker, target, damage)
   applyRanhun(attacker, target, element as CombatElement, res.actual, snap.battleElapsedSeconds)
+  const killedTarget = target.hitpoints <= 0
   updated[targetIndex] = {
     ...enemy,
+    pendingAction: killedTarget ? null : enemy.pendingAction,
+    pendingActionDurationSeconds: killedTarget ? 0 : enemy.pendingActionDurationSeconds,
     state: {
       ...enemy.state,
       hitpoints: target.hitpoints,
       shield: target.shield,
+      pendingSkillIndex: killedTarget ? -1 : enemy.state.pendingSkillIndex,
       buffs: target.buffs.map((b) => ({ ...b })),
     },
   }
@@ -1314,6 +1319,10 @@ export function activateInstantConsumables(
             liveBattle.elapsedSeconds,
           )
         }
+      }
+      if (liveBattle) {
+        interruptDeadUnits(liveBattle)
+        syncLiveBattleToEvalDocs(player, liveBattle)
       }
       commitSlotCooldown()
       player.markDirty(PlayerSectionKind.Combat)

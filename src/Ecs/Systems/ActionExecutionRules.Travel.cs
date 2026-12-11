@@ -37,16 +37,30 @@ internal static partial class ActionExecutionRules
     {
         var worldGraph = gameData?.WorldGraph;
         var travel = action.Travel;
+        var previousTargetNodeId = travel?.TargetNodeId;
+        var travelSpeed = WorldTravelRules.SpeedMultiplier(player.Progression.RealmLevel);
+
+        // 若已有预规划路线，核验其与当前真实物理坐标及移速倍率的一致性；被插队改位或突破提速后自动按现位置重规划。
+        if (travel is not null && worldGraph is not null && NeedsTravelReplan(player, action, travel, worldGraph, travelSpeed))
+        {
+            travel = null;
+            action.Travel = null;
+            action.ProgressSeconds = 0;
+            player.MarkDirty(PlayerSectionKind.ActionQueue);
+        }
 
         // 如果 travel 状态为空，基于当前玩家位置和意图目标节点进行自愈规划
         if (travel is null)
         {
-            var targetNodeId = action.Intent.TargetNodeId ?? player.World.NodeId;
+            var targetNodeId = !string.IsNullOrWhiteSpace(action.Intent.TargetNodeId)
+                ? action.Intent.TargetNodeId
+                : !string.IsNullOrWhiteSpace(previousTargetNodeId)
+                    ? previousTargetNodeId
+                    : player.World.NodeId;
             if (worldGraph is not null && worldGraph.ContainsNode(targetNodeId))
             {
                 try
                 {
-                    var travelSpeed = WorldTravelRules.SpeedMultiplier(player.Progression.RealmLevel);
                     var plan = worldGraph.PlanFromPosition(
                         player.World.EdgeId,
                         player.World.EdgeProgress,
@@ -88,6 +102,90 @@ internal static partial class ActionExecutionRules
         }
 
         return travel;
+    }
+
+    /// <summary>
+    /// 校验既有旅行路线是否仍与玩家当前真实位置（节点或边内进度）及当前境界移速倍率一致。
+    /// </summary>
+    private static bool NeedsTravelReplan(
+        IPlayerResourceContext player,
+        IPlayerActionState action,
+        TravelActionState travel,
+        WorldGraph worldGraph,
+        double travelSpeed)
+    {
+        var targetNodeId = !string.IsNullOrWhiteSpace(travel.TargetNodeId)
+            ? travel.TargetNodeId
+            : action.Intent.TargetNodeId;
+        if (string.IsNullOrWhiteSpace(targetNodeId))
+            return true;
+
+        if (travel.Segments.Count == 0)
+        {
+            return player.World.EdgeId is not null
+                || !string.Equals(player.World.NodeId, targetNodeId, StringComparison.Ordinal);
+        }
+
+        // 已在目标节点上但仍残留未走路段（如被优先移动提前送达）时需重规划为零耗时抵达。
+        if (player.World.EdgeId is null
+            && string.Equals(player.World.NodeId, targetNodeId, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var segIdx = travel.CurrentSegmentIndex;
+        if (segIdx < 0 || segIdx >= travel.Segments.Count)
+            return true;
+
+        var currentSeg = travel.Segments[segIdx];
+        if (!worldGraph.TryGetEdge(currentSeg.EdgeId, out var rawEdge))
+            return true;
+
+        var expectedSegDuration = rawEdge.TravelSeconds * Math.Abs(currentSeg.EndProgress - currentSeg.StartProgress) / travelSpeed;
+        if (Math.Abs(currentSeg.DurationSeconds - expectedSegDuration) > 1e-6)
+            return true;
+
+        if (player.World.EdgeId is null)
+        {
+            // 玩家当前驻留于节点：仅当尚未跨入边段且首段起点恰好等于当前节点时才合法。
+            if (segIdx != 0
+                || action.ProgressSeconds > 1e-9
+                || travel.ProgressSeconds > 1e-9
+                || travel.SegmentElapsedSeconds > 1e-9
+                || !string.Equals(currentSeg.FromNodeId, player.World.NodeId, StringComparison.Ordinal))
+            {
+                return true;
+            }
+            var expectedStartProgress = string.Equals(currentSeg.FromNodeId, rawEdge.FromNodeId, StringComparison.Ordinal) ? 0.0 : 1.0;
+            if (Math.Abs(currentSeg.StartProgress - expectedStartProgress) > 1e-6)
+                return true;
+        }
+        else
+        {
+            // 玩家当前处于边上：当前段边 ID 与折算出的边内进度必须与真实坐标吻合。
+            if (!string.Equals(currentSeg.EdgeId, player.World.EdgeId, StringComparison.Ordinal))
+                return true;
+            var segRatio = currentSeg.DurationSeconds > 0
+                ? Math.Clamp(travel.SegmentElapsedSeconds / currentSeg.DurationSeconds, 0, 1)
+                : 1d;
+            var expectedEdgeProgress = Math.Clamp(
+                currentSeg.StartProgress + (currentSeg.EndProgress - currentSeg.StartProgress) * segRatio, 0, 1);
+            if (Math.Abs(expectedEdgeProgress - player.World.EdgeProgress) > 1e-5)
+                return true;
+        }
+
+        // 核对后续剩余路段是否同样按当前移速倍率折算。
+        for (var i = segIdx + 1; i < travel.Segments.Count; i++)
+        {
+            var nextSeg = travel.Segments[i];
+            if (!worldGraph.TryGetEdge(nextSeg.EdgeId, out var nextEdge))
+                return true;
+            var expectedNextDuration = nextEdge.TravelSeconds * Math.Abs(nextSeg.EndProgress - nextSeg.StartProgress) / travelSpeed;
+            if (Math.Abs(nextSeg.DurationSeconds - expectedNextDuration) > 1e-6)
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>无世界调用的移动推进与到达编排；正式玩家路径从独立的推进及到达 Tag 消费。</summary>

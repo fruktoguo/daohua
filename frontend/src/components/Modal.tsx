@@ -37,6 +37,8 @@ interface ModalProps {
   initialFocusRef?: RefObject<HTMLElement | null>
   /** 是否允许通过 ESC 键或点击遮罩层关闭（默认 true） */
   dismissible?: boolean
+  /** 可选外部栈层标识，供 ConfirmDialog 等包装组件校验自身是否处于全局弹层栈顶 */
+  layerToken?: symbol
 }
 
 /** 全局打开弹层栈（含 Modal 与 ChatImageLightbox）：仅栈顶响应 Escape，栈空时才恢复 body 滚动。 */
@@ -47,12 +49,48 @@ interface ModalStackEntry {
 }
 
 const openModalStack: ModalStackEntry[] = []
+/** 全局已打开且支持 Escape 关闭的浮层栈：嵌套浮层按 Esc 仅关闭最内层栈顶浮层。 */
+const openEscPopoverStack: symbol[] = []
 let savedBodyOverflow: string | null = null
 let stackKeydownBound = false
+
+/** 返回当前是否存在支持 Escape 关闭的打开态浮层。 */
+export function hasOpenEscPopover(): boolean {
+  return openEscPopoverStack.length > 0
+}
+
+/** 压入一个支持 Escape 关闭的浮层令牌。 */
+export function pushEscPopover(token = Symbol('floating-esc')): symbol {
+  openEscPopoverStack.push(token)
+  return token
+}
+
+/** 判断给定浮层令牌是否处于 Escape 浮层栈的最顶层。 */
+export function isTopEscPopover(token: symbol | null | undefined): boolean {
+  return Boolean(
+    token &&
+      openEscPopoverStack.length > 0 &&
+      openEscPopoverStack[openEscPopoverStack.length - 1] === token,
+  )
+}
+
+/** 从 Escape 浮层栈移除指定浮层令牌。 */
+export function popEscPopover(token: symbol | null | undefined): void {
+  if (!token) return
+  const idx = openEscPopoverStack.lastIndexOf(token)
+  if (idx !== -1) openEscPopoverStack.splice(idx, 1)
+}
 
 /** 返回当前是否存在已打开的全局模态层（用于全屏面板决定 Escape 键归属） */
 export function hasOpenModalLayer(): boolean {
   return openModalStack.length > 0
+}
+
+/** 判断给定弹层令牌是否正处于全局模态栈的最顶层（防止多层弹层重叠时底层监听穿透响应快捷键）。 */
+export function isTopModalLayer(token: symbol | null | undefined): boolean {
+  return Boolean(
+    token && openModalStack.length > 0 && openModalStack[openModalStack.length - 1].token === token,
+  )
 }
 
 function handleModalStackKeyDown(event: KeyboardEvent): void {
@@ -68,6 +106,7 @@ export function useModalStackLayer(
   active: boolean,
   canClose: () => boolean,
   close: () => void,
+  externalToken?: symbol,
 ): void {
   const canCloseRef = useRef(canClose)
   const closeRef = useRef(close)
@@ -76,7 +115,7 @@ export function useModalStackLayer(
 
   useEffect(() => {
     if (!active) return undefined
-    const token = Symbol('modal-layer')
+    const token = externalToken ?? Symbol('modal-layer')
     if (openModalStack.length === 0) {
       savedBodyOverflow = document.body.style.overflow
       document.body.style.overflow = 'hidden'
@@ -102,7 +141,7 @@ export function useModalStackLayer(
         }
       }
     }
-  }, [active])
+  }, [active, externalToken])
 }
 
 /**
@@ -125,6 +164,7 @@ export function Modal({
   closeLabel,
   initialFocusRef,
   dismissible = true,
+  layerToken,
 }: ModalProps): React.JSX.Element | null {
   const t = useT()
   // 关闭按钮文案默认取 common.close；默认参数无法调用 hook，改在组件体内解析。
@@ -138,7 +178,7 @@ export function Modal({
     onCloseRef.current = onClose
   }, [onClose])
 
-  useModalStackLayer(open, () => dismissible, () => onCloseRef.current())
+  useModalStackLayer(open, () => dismissible, () => onCloseRef.current(), layerToken)
 
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(() =>
     typeof document === 'undefined'

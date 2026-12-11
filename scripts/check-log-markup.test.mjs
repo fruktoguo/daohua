@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import test from 'node:test'
-import { scanCSharpInterpolatedLogMarkup } from './check-log-markup.mjs'
+import { fileURLToPath } from 'node:url'
+import { KINDS, scanCSharpInterpolatedLogMarkup } from './check-log-markup.mjs'
 
 test('检出 $"、$@"、@$"（含跨行）与 $""" 插值字符串中的未转义单层引用标记', () => {
   const bad = `
@@ -14,14 +17,16 @@ class Sample
     string D(int x) => $"""
         原始插值串 {{buff:buff.ranhun|燃烧}} {x}
         """;
+    string E(int x) => $"挑战秘境 {{dungeon:dungeon.cangwu|苍梧秘境}} {x}";
 }
 `
   const failures = scanCSharpInterpolatedLogMarkup(bad, 'src/Sample.cs')
-  assert.equal(failures.length, 4)
+  assert.equal(failures.length, 5)
   assert.match(failures[0], /src\/Sample\.cs:4 .*\{\{item:/)
   assert.match(failures[1], /src\/Sample\.cs:6 .*\{\{trait:/)
   assert.match(failures[2], /src\/Sample\.cs:8 .*\{\{ability:/)
   assert.match(failures[3], /src\/Sample\.cs:10 .*\{\{buff:/)
+  assert.match(failures[4], /src\/Sample\.cs:12 .*\{\{dungeon:/)
 })
 
 test('放行四花括号转义、普通字符串、同行闭合后普通字符串、注释及 $$$""" 原始插值串', () => {
@@ -47,4 +52,17 @@ test('检出插值表达式洞内部嵌套插值字符串中的未转义标记',
   const failures = scanCSharpInterpolatedLogMarkup(nested, 'src/Nested.cs')
   assert.equal(failures.length, 1)
   assert.match(failures[0], /src\/Nested\.cs:1 .*\{\{mechanic:/)
+})
+
+test('KINDS 白名单与 frontend/src/logging/gameLogService.ts REFERENCE_PATTERN 引用种类双向一致', () => {
+  const thisDir = path.dirname(fileURLToPath(import.meta.url))
+  const gameLogSource = readFileSync(
+    path.resolve(thisDir, '..', 'frontend', 'src', 'logging', 'gameLogService.ts'),
+    'utf8',
+  )
+  const match = gameLogSource.match(/const REFERENCE_PATTERN\s*=\s*\/\\\{\\\{\(([^)]+)\):/)
+  assert.ok(match, '未能从 gameLogService.ts 提取 REFERENCE_PATTERN 引用种类列表')
+  const frontendKinds = [...new Set(match[1].split('|'))].sort()
+  const scriptKinds = [...new Set(KINDS.split('|'))].sort()
+  assert.deepEqual(scriptKinds, frontendKinds)
 })

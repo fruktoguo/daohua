@@ -1091,6 +1091,7 @@ internal static partial class ActionExecutionRules
             var unit = live.Enemies[targetIndex];
             var settled = CombatItemTags.LandTalisman(live, live.Player, unit, damage);
             CombatTraitReactions.ApplyRanhun(live.Player, unit, element, settled.Actual, live.ElapsedSeconds, live);
+            CombatActSystem.InterruptDeadUnits(live);
             if (CombatOutcomeSystem.ResolveConsumableClear(live))
             {
                 player.Resources.Hitpoints = Math.Clamp(live.Player.Hitpoints, 0, player.Resources.MaxHitpoints);

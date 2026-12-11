@@ -949,6 +949,7 @@ public sealed class ActionParticipationSessionEngine
                 }
                 CombatActSystem.NotifyUnitAttacked(_battle, caster, foe, _battle.ElapsedSeconds);
             }
+            CombatActSystem.InterruptDeadUnits(_battle);
             CombatOutcomeSystem.ResolveConsumableClear(_battle);
             SpendBalance(memberIndex, row.ItemId);
             _consumables![index] = _consumables![index] with { CooldownUntilUnixSeconds = now + cooldown };

@@ -120,7 +120,7 @@ public static class CombatTriggerMath
         for (var i = 0; i < allies.Count; i++)
         {
             var ally = allies[i];
-            if (!ally.IsAlive || !CombatDamageSettlement.IsTargetAlive(encounter, context.Target)) continue;
+            if (!CombatDamageSettlement.IsTargetAlive(encounter, ally) || !CombatDamageSettlement.IsTargetAlive(encounter, context.Target)) continue;
             if (ally.BuffStacks("formation.tianlei") > 0)
                 CombatMomentTags.TianleiCounterstrike(context, ally);
             // 第一种反击可能击倒目标；不能提前掷第二种或把不同成员的阵盘分批执行。
@@ -129,7 +129,7 @@ public static class CombatTriggerMath
                 CombatMomentTags.XueshaCounterstrike(context, ally);
         }
         var defender = context.Target;
-        if (defender.IsAlive && defender.BuffStacks("formation.zhenyue") > 0
+        if (CombatDamageSettlement.IsTargetAlive(encounter, defender) && defender.BuffStacks("formation.zhenyue") > 0
             && !ReferenceEquals(defender, context.Attacker)
             && CombatDamageSettlement.IsTargetAlive(encounter, context.Attacker))
             CombatMomentTags.ZhenyueCounterstrike(context);
@@ -291,7 +291,7 @@ public static class CombatTriggerMath
         var wave = encounter.ActiveWave as SimultaneousCombatWave;
         var defender = context.Target;
         var attacker = context.Attacker;
-        if (defender.IsAlive
+        if (CombatDamageSettlement.IsTargetAlive(encounter, defender)
             && defender.BuffStacks("formation.zhenyue") > 0
             && !ReferenceEquals(defender, attacker)
             && CombatDamageSettlement.IsTargetAlive(encounter, attacker))

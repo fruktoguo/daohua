@@ -52,7 +52,7 @@ import { StatGlyph } from './components/StatGlyph'
 import { Icon, type IconName } from './components/Icon'
 import { calculateRealmInfo, calculateRealmProgress, calculateTechniqueExperience, calculateTechniqueProgress, getTraitLevelScale, serverExpToNextCap, TECHNIQUE_IDS, TECHNIQUE_SPEED_RATIO_PER_LEVEL } from './game/combatConstants'
 import { localeParens, resolveAssetName, resolveLocalizedEntityName } from './game/entityNames'
-import { ACTION_TAB_META, assignAbilityToSlot, autoUseBarFor, autoUseBarLabel, findAbilityInCatalog, findActionInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, isActionUnlocked, learnedAbilityLevel, localizeActionDisplayText, resolveActionDefinition, resolveActionLevel, resolveActionRarity, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, resolveQueueActionName, resolveQueueEntryEnhancementLevel, resolveWorldLocationName } from './game/ids'
+import { ACTION_TAB_META, assignAbilityToSlot, autoUseBarFor, autoUseBarLabel, findAbilityInCatalog, findActionInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, isActionUnlocked, learnedAbilityLevel, localizeActionDisplayText, resolveActionDefinition, resolveActionLevel, resolveActionRarity, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, resolveQueueActionName, resolveQueueEntryEnhancementLevel, resolveQueueEntryWorldAnchor, resolveWorldLocationName } from './game/ids'
 import { clampDifficultyTier, getDifficultyBracket } from './game/combatDifficulty'
 import { computeDungeonEnergy, getDungeonDifficultyMeta } from './game/dungeonRules'
 import { useGameStore, useGameStoreWhenVisible } from './game/gameStore'
@@ -136,9 +136,12 @@ function resolveQueueEntryName(
   // 目标型行动（装备强化）：名称后缀拼接目标装备名与目标强化等级
   if (entry.targetItemId) {
     const state = useGameStore.getState()
-    const targetName = findEquipmentInCatalog(state.equipment, entry.targetItemId)?.name
-      ?? findItemInCatalog(state.items, entry.targetItemId)?.name
-      ?? entry.targetItemId
+    const targetName = resolveAssetName(
+      getT(),
+      entry.targetItemId,
+      findEquipmentInCatalog(state.equipment, entry.targetItemId)?.name,
+      findItemInCatalog(state.items, entry.targetItemId)?.name,
+    )
     const currentLevel = resolveQueueEntryEnhancementLevel(entry)
     const currentPart = currentLevel > 0 ? ` +${currentLevel}` : ''
     const targetPart = entry.targetLevel != null && entry.targetLevel > 0 ? ` → +${Math.floor(entry.targetLevel)}` : ''
@@ -157,10 +160,16 @@ function resolveCombatTierLabel(entry: QueueEntry): string | null {
 }
 
 /** 解析队列条目的描述文本（配表 description），并按当前驻留地点做地点化文本替换 */
-function actionDescription(entry: QueueEntry, actions?: readonly ActionDefinition[], world?: WorldState, maps?: readonly WorldMapDefinition[]): string {
+function actionDescription(
+  entry: QueueEntry,
+  actions?: readonly ActionDefinition[],
+  world?: Pick<WorldState, 'mapId' | 'nodeId' | 'locationName'>,
+  maps?: readonly WorldMapDefinition[],
+): string {
+  const effectiveWorld = resolveQueueEntryWorldAnchor(entry, world, maps)
   const def = (actions ? findActionInCatalog(actions, entry.actionId) : undefined) ?? resolveActionDefinition(entry.actionId)
-  const description = def?.description ?? resolveQueueEntryName(entry, actions)
-  return world && maps ? localizeActionDisplayText(description, world, maps) : description
+  const description = def?.description ?? resolveQueueEntryName(entry, actions, effectiveWorld, maps)
+  return effectiveWorld && maps ? localizeActionDisplayText(description, effectiveWorld, maps) : description
 }
 
 /** 剩余轮次文案：负值（协议约定 -1）表示无限循环 */

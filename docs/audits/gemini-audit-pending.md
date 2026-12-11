@@ -5,7 +5,7 @@
 > 2. 每轮自动审查前，Gemini 会先检查本台账：
 >    - 已存在于本台账且尚未批注的条目，**绝不重复提报**；
 >    - 你可以在任意条目的「**用户裁定批注**」栏填写指令（例如：`同意修复`、`按方案A改`、`不是问题`、`暂不处理`），或在对话中直接告知编号；下一轮自动任务会立即按你的批注执行或排除，并将该条归档移入 [`docs/audits/gemini-audit-resolved.md`](./gemini-audit-resolved.md)。
-> 3. **累计待裁定统计**（截至 2026-12-10 第 34 轮）：当前共 **49** 项待裁定（`GA-PEND-001` ~ `GA-PEND-049`，由 `47` 项升至 `49` 项，本轮新增 `GA-PEND-048` ~ `GA-PEND-049`）。
+> 3. **累计待裁定统计**（截至 2026-12-11 第 36 轮）：当前共 **50** 项待裁定（`GA-PEND-001` ~ `GA-PEND-050`，由 `49` 项升至 `50` 项，本轮新增 `GA-PEND-050`）。
 
 ---
 
@@ -895,6 +895,27 @@
   - 调整群体技能与击杀连锁的随机序号推进方式会直接改变确定性战斗随机流序列，需要按维护规范同步重刷双端冻结黄金向量 `frontend/src/game/simulator/__golden__/parityCases.json`。
 - **唯一推荐方案**：
   - 对齐多段技能与群体进攻符箓既有口径，在群体技能目标循环与 `chainOnKillCount` 每次目标独立结算时逐目标推进 `caster.AttackCount`（或按目标顺位派生子序号），确保每个受击目标拥有独立正交的破招/闪避/暴击随机采样，并在裁定同意后双端同步更新 `frontend/src/game/simulator/__golden__/parityCases.json`。
+
+> **用户裁定批注**：
+
+---
+
+### 50. `[GA-PEND-050]` `[待决定]` 边上赶路途中（`World.EdgeId != null`）优先插队的落点/黑名单语义，以及取消或上移跨过前置 `world.travel` 时 `2556e297` 隐式推导默认 `AnchorNodeId` 是否自动解绑
+
+- **首次检出轮次**：2026-12-11 第 36 轮
+- **类别**：行动队列与大世界赶路交互语义 / 默认锚点生命周期裁定
+- **精确位置**：
+  - `src/Ecs/Systems/ActionAdmissionSystem.cs`（`EdgeId != null` 时对 `ExcludedNodeIds` 与节点准入的判定）
+  - `src/Domain/Player/PlayerAggregate.cs`（`Enqueue` / 队列重排 / 删除 `world.travel` 时的 `AnchorNodeId` 维护）
+  - `src/Server/EcsPlayerRuntimeAdapter.cs`（`action.enqueue` 赶路途中默认锚点推导）
+  - `frontend/src/App.tsx`（队列追加、上移与取消交互）
+- **现象与量化影响**：
+  1. `ActionAdmissionSystem.cs` 当前在角色处于边段半途（`World.EdgeId != null`）时豁免了 `ExcludedNodeIds` 节点黑名单检查，并允许无 `AllowedNodeIds` 约束的普通行动直接在半路无节点悬停态下优先插队执行；
+  2. 提交 `2556e297` 为修复赶路途中追加队列丢失目的地锚点，对排在 `world.travel(A -> B)` 之后的追加行动静态写入了 `AnchorNodeId = B`；但当玩家随后手动取消该前置 `world.travel(A -> B)` 或将该行动上移跨过 `world.travel`（意图留在原节点 `A` 执行）时，因静态 `AnchorNodeId == B` 未解绑，`AutoTravelEnabled` 会再次自动插队生成一条赶往 `B` 的旅行，与玩家取消赶路的直觉相悖。
+- **需二次确认原因**：
+  - 改变边上赶路途中「优先插队」的落点规则（半路悬停即刻执行 vs 走完当前边段/退回最近节点）以及引入「显式选点锚定 vs 隐式跟随锚定」双态解绑规则，会直接改变玩家旅途改道与队列编排的操作手感及既有队列协议语义，需你拍板交互口径。
+- **唯一推荐方案**：
+  - 区分「用户显式指定地点（`ExplicitAnchor`）」与「跟随前置 `world.travel` 隐式推导的默认锚点」：当前置 `world.travel` 被删除或条目上移跨过前置 `world.travel` 时，自动联动重算/解绑隐式默认锚点（显式选点则保留）；同时对边上赶路途中（`World.EdgeId != null`）的优先插队改为默认插入在当前边段抵站之后（或先退回/走完最近节点落位后再执行），不再在半路无节点态豁免 `ExcludedNodeIds` 黑名单。
 
 > **用户裁定批注**：
 

@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ItemReference } from '../components/ItemDisplay'
+import { hasOpenModalLayer } from '../components/Modal'
 import { useDocumentVisible } from '../game/combatVfxStore'
 import { useGameStore } from '../game/gameStore'
 import { useT } from '../i18n'
@@ -433,7 +434,7 @@ export const TutorialOverlay = memo(function TutorialOverlay(): React.JSX.Elemen
   useEffect(() => {
     if (phase === 'hidden') return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || document.querySelector('.modal-backdrop')) return
+      if (event.key !== 'Escape' || hasOpenModalLayer()) return
       if (phase === 'finished') {
         finishTutorial()
         return

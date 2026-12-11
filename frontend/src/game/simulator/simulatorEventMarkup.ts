@@ -81,6 +81,26 @@ export interface SimulatorEventRichLookup {
 }
 
 const EXISTING_TAG_SPLIT_RE = /(\{\{[^{}]+\}\})/g
+const ASCII_ALNUM_RE = /[A-Za-z0-9]/
+const ASCII_WORD_CHAR_RE = /[A-Za-z0-9_]/
+
+function hasValidAsciiWordBoundary(
+  text: string,
+  start: number,
+  matchLen: number,
+  candidateName: string,
+): boolean {
+  if (matchLen <= 0) return false
+  if (ASCII_ALNUM_RE.test(candidateName[0]) && start > 0 && ASCII_WORD_CHAR_RE.test(text[start - 1])) {
+    return false
+  }
+  const lastChar = candidateName[candidateName.length - 1]
+  const end = start + matchLen
+  if (ASCII_ALNUM_RE.test(lastChar) && end < text.length && ASCII_WORD_CHAR_RE.test(text[end])) {
+    return false
+  }
+  return true
+}
 
 function pickEntityId(entry: {
   itemId?: string
@@ -237,7 +257,6 @@ export function buildSimulatorEventRichLookup(source: SimulatorNamedEntityInput)
   for (const dungeon of source.dungeons ?? []) {
     const id = pickEntityId(dungeon)
     registerNamed(dungeonsByName, 'dungeon', id, dungeon.name)
-    registerNamed(actionsByName, 'dungeon', id, dungeon.name)
   }
   for (const act of source.actions ?? []) {
     registerNamed(actionsByName, 'action', pickEntityId(act), act.name)
@@ -314,7 +333,17 @@ function replacePlainSegmentWithCandidates(text: string, candidates: readonly Ca
       let bestRef: CandidateRef | null = null
       for (let i = 0; i < candidates.length; i++) {
         const candidate = candidates[i]
-        const idx = chunk.indexOf(candidate.name, cursor)
+        let searchFrom = cursor
+        let idx = -1
+        while (searchFrom < chunk.length) {
+          const found = chunk.indexOf(candidate.name, searchFrom)
+          if (found === -1) break
+          if (hasValidAsciiWordBoundary(chunk, found, candidate.name.length, candidate.name)) {
+            idx = found
+            break
+          }
+          searchFrom = found + 1
+        }
         if (idx === -1) continue
         if (
           bestIndex === -1

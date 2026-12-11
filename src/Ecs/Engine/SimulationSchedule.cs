@@ -229,7 +229,14 @@ public static class SimulationSchedule
         var boundedSeconds = Math.Max(0, best);
         var maxRemainingSeconds = (DateTimeOffset.MaxValue - from).TotalSeconds;
         if (boundedSeconds >= maxRemainingSeconds) return DateTimeOffset.MaxValue;
-        return from.AddSecondsExact(boundedSeconds);
+        var candidate = from.AddSecondsExact(boundedSeconds);
+        if (boundedSeconds > 0
+            && (candidate <= from || (candidate - from).TotalSeconds + 1e-9 < boundedSeconds)
+            && candidate < DateTimeOffset.MaxValue)
+        {
+            candidate = candidate.AddTicks(1);
+        }
+        return candidate;
     }
 
     /// <summary>

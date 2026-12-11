@@ -32,7 +32,6 @@ export const RecordsPanel = memo(function RecordsPanel(): React.JSX.Element {
   const t = useT()
   const playerId = useGameStore(state => state.playerId)
   const actions = useGameStore(state => state.actions)
-  const world = useGameStore(state => state.world)
   const maps = useGameStore(state => state.maps)
   const offlineReport = useGameStore(state => state.duel.offlineReport)
   const dailyReport = useGameStore(state => state.duel.dailyReport)
@@ -113,7 +112,7 @@ export const RecordsPanel = memo(function RecordsPanel(): React.JSX.Element {
               <ul className="battle-report-history">
                 {history.map(report => (
                   <li className="battle-report-row" key={report.reportId}>
-                    <strong>{resolveQueueActionName({ actionId: report.actionId, actionName: report.actionName }, actions, world, maps)}</strong>
+                    <strong>{resolveQueueActionName({ actionId: report.actionId, actionName: report.actionName }, actions, undefined, maps)}</strong>
                     <span className="battle-report-row-time">{formatReportTime(report.startedAtUnixSeconds)}</span>
                     <div className="battle-report-row-sections">
                       <ReportExpSection report={report} />

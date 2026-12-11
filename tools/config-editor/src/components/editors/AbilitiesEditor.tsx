@@ -486,28 +486,59 @@ export function AbilitiesEditor() {
             </div>
 
             {/* Buff 增益块 */}
-            <div className="pt-3 border-t border-zinc-800/80 flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-zinc-300">战内 Buff 块 (Buff)</span>
-                {currentAbility.buff ? (
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateBuff(null)}
-                    className="text-xs text-rose-400 hover:text-rose-300 font-medium"
-                  >
-                    移除 Buff 块
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateBuff({ durationSeconds: 30 })}
-                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium rounded-lg transition-colors"
-                  >
-                    + 配置 Buff
-                  </button>
-                )}
-              </div>
-
+            {(() => {
+              const hasAttackConversion = Boolean(currentAbility.attackConversion);
+              const multiBuffSummary = [
+                Array.isArray(currentAbility.buffs) && currentAbility.buffs.length > 0
+                  ? `buffs×${currentAbility.buffs.length}`
+                  : null,
+                Array.isArray(currentAbility.onHitBuffs) && currentAbility.onHitBuffs.length > 0
+                  ? `onHitBuffs×${currentAbility.onHitBuffs.length}`
+                  : null,
+                Array.isArray(currentAbility.selfBuffs) && currentAbility.selfBuffs.length > 0
+                  ? `selfBuffs×${currentAbility.selfBuffs.length}`
+                  : null,
+                Array.isArray(currentAbility.channelingAttackedBuffs) &&
+                currentAbility.channelingAttackedBuffs.length > 0
+                  ? `channelingAttackedBuffs×${currentAbility.channelingAttackedBuffs.length}`
+                  : null,
+              ].filter((entry): entry is string => entry !== null);
+              const blocksSingleBuff = hasAttackConversion || multiBuffSummary.length > 0;
+              return (
+                <div className="pt-3 border-t border-zinc-800/80 flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-zinc-300">战内 Buff 块 (Buff)</span>
+                    {currentAbility.buff ? (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateBuff(null)}
+                        className="text-xs text-rose-400 hover:text-rose-300 font-medium"
+                      >
+                        移除 Buff 块
+                      </button>
+                    ) : blocksSingleBuff ? (
+                      <span className="px-2.5 py-1 bg-amber-950/50 border border-amber-700/40 text-amber-300 text-[11px] font-medium rounded-lg">
+                        {hasAttackConversion
+                          ? '已配置双极转换 (attackConversion)，禁用单数 buff'
+                          : `已配置多状态组 (${multiBuffSummary.join(' / ')})，禁用单数 buff`}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateBuff({ durationSeconds: 30 })}
+                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium rounded-lg transition-colors"
+                      >
+                        + 配置 Buff
+                      </button>
+                    )}
+                  </div>
+                  {!currentAbility.buff && blocksSingleBuff && (
+                    <div className="text-[11px] text-zinc-400 bg-zinc-900/60 border border-zinc-800/80 rounded-lg px-3 py-2">
+                      {hasAttackConversion
+                        ? '当前神通采用 attackConversion 双极态势切换机制，原始 JSON 字段将无损保留，禁止叠加旧版单数 buff 块。'
+                        : `当前神通已采用多状态数组字段（${multiBuffSummary.join('、')}），原始数组配置无损保留，禁止写入冲突的旧版单数 buff 块。`}
+                    </div>
+                  )}
               {currentAbility.buff && (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="flex flex-col gap-1.5">
@@ -577,8 +608,10 @@ export function AbilitiesEditor() {
                     unit="点"
                   />
                 </div>
-              )}
-            </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* 默认触发条件 */}

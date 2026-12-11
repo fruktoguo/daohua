@@ -15,6 +15,7 @@ import {
   applyRanhun,
   applyCombatDamage,
   grantAbilityBuff,
+  interruptDeadUnits,
   notifyUnitAttacked,
   resolveConsumableCooldownSeconds,
   resolveConsumableHitpointCost,
@@ -1242,6 +1243,7 @@ export class ActionParticipationSessionEngine {
         }
         notifyUnitAttacked(this._battle, caster, foe, this._battle.elapsedSeconds)
       }
+      interruptDeadUnits(this._battle)
       if (!this._battle.enemies.some((e) => e.isAlive)) {
         this._battle.outcome = CombatOutcome.PlayerWon
         settleWaveEndShields(this._battle, null)

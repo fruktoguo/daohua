@@ -881,35 +881,43 @@ public sealed class MarketBailoutService(
                     instrument,
                     $"market-cancel:{MarketBailoutIdentity.PlayerId:D}:{active.OrderId.Value:D}",
                     cancellationToken).ConfigureAwait(false);
-                var cancelledRemaining = cancellation.Order.RemainingQuantity;
-                if (cancelledRemaining > 1e-9)
-                {
-                    var reclaimAmount = cancellation.Order.Side == MarketSide.Buy
-                        ? cancellation.Order.Price * cancelledRemaining
-                        : cancelledRemaining;
-                    var reclaimAsset = cancellation.Order.Side == MarketSide.Buy
-                        ? CoinsAsset
-                        : cancellation.Order.Instrument.ItemId.Value;
-                    var reclaimVariant = cancellation.Order.Side == MarketSide.Buy
-                        ? string.Empty
-                        : cancellation.Order.Instrument.Variant;
-                    if (reclaimAmount > 1e-9)
-                    {
-                        await economy.CommitAsync(new EconomyTransactionRequest(
-                            Guid.NewGuid(),
-                            $"market.bailout.reclaim:{active.OrderId.Value:D}",
-                            "market.bailout",
-                            MarketBailoutIdentity.PlayerId,
-                            [new AssetDelta(MarketBailoutIdentity.PlayerId, reclaimAsset, reclaimVariant, -reclaimAmount)]),
-                            cancellationToken).ConfigureAwait(false);
-                    }
-                }
+                await CommitWandererCancelReclaimIfNeededAsync(cancellation.Order, cancellationToken).ConfigureAwait(false);
+            }
+            else if (active is { Status: MarketOrderStatus.Cancelled, RemainingQuantity: > 1e-9 })
+            {
+                // 撤单已提交但前次冲销事务因瞬态故障失败时，按同一确定性幂等键补执行负向冲销（已入账则由账本幂等短路）。
+                await CommitWandererCancelReclaimIfNeededAsync(active, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "撤销云游散修残留对手单失败 orderId={OrderId}", orderId);
         }
+    }
+
+    private async ValueTask CommitWandererCancelReclaimIfNeededAsync(MarketOrder order, CancellationToken cancellationToken)
+    {
+        var cancelledRemaining = order.RemainingQuantity;
+        if (cancelledRemaining <= 1e-9)
+            return;
+        var reclaimAmount = order.Side == MarketSide.Buy
+            ? order.Price * cancelledRemaining
+            : cancelledRemaining;
+        if (reclaimAmount <= 1e-9)
+            return;
+        var reclaimAsset = order.Side == MarketSide.Buy
+            ? CoinsAsset
+            : order.Instrument.ItemId.Value;
+        var reclaimVariant = order.Side == MarketSide.Buy
+            ? string.Empty
+            : order.Instrument.Variant;
+        await economy.CommitAsync(new EconomyTransactionRequest(
+            Guid.NewGuid(),
+            $"market.bailout.reclaim:{order.OrderId.Value:D}",
+            "market.bailout",
+            MarketBailoutIdentity.PlayerId,
+            [new AssetDelta(MarketBailoutIdentity.PlayerId, reclaimAsset, reclaimVariant, -reclaimAmount)]),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async ValueTask ClearWandererStaleOrderBestEffortAsync(

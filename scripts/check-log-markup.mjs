@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 const THIS_FILE = fileURLToPath(import.meta.url)
 const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '')
 const PRIVATE_SERVER_DIR = path.resolve(ROOT, '..', 'DaoHua-Private', 'server')
-const KINDS = 'item|character|mechanic|action|location|ability|encounter|enemy|trait|building|buff'
+export const KINDS = 'item|character|mechanic|action|location|ability|encounter|enemy|dungeon|trait|building|buff'
 /** 只匹配「恰好两个左花括号」：{{kind:（排除已正确转义的 {{{{kind:） */
 const BAD_MARKER = new RegExp(`(?<!\\{)\\{\\{(?!\\{)(${KINDS}):`, 'g')
 const SCAN_DIRS = ['src', 'tests', 'tools']

@@ -603,34 +603,68 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         var intent = new ActionIntent(actionId, request.RepeatCount,
                             request.TargetNodeId, request.Parameters, effectivePvpEnabled, Difficulty: clampedDifficulty)
                             with { TargetItemId = request.TargetItemId, AuxItemId = request.AuxItemId };
+                        var now = _simulationClock.UtcNow;
+                        var currentState = before.State;
+                        var advancedBeforeEnqueue = false;
+                        if (before.State.Actions.Count > 0 && now > before.State.LastSimulatedAt)
+                        {
+                            await ecs.RunPlayerOnceAsync(playerId, now, cancellationToken).ConfigureAwait(false);
+                            currentState = ecs.ExportSnapshot(playerId).State;
+                            advancedBeforeEnqueue = true;
+                        }
+                        async ValueTask<PlayerCommandResult> RejectEnqueueAsync(string errorCode, string errorMessage)
+                        {
+                            if (!advancedBeforeEnqueue)
+                                return new PlayerCommandResult(false, errorCode, errorMessage, before);
+                            var settled = ToSnapshot(ecs.ExportSnapshot(playerId));
+                            if (!string.Equals(settled.State.World.NodeId, before.State.World.NodeId, StringComparison.Ordinal)
+                                || !string.Equals(settled.State.World.EdgeId, before.State.World.EdgeId, StringComparison.Ordinal))
+                            {
+                                await RefreshNodeBuildingsAsync(
+                                    playerId, settled.State.World, settled.LastSimulatedAt, cancellationToken, notifications).ConfigureAwait(false);
+                                settled = ToSnapshot(ecs.ExportSnapshot(playerId));
+                            }
+                            if (settled.LastSimulatedAt != before.LastSimulatedAt
+                                || ecs.GetDirtySections(playerId).Length > dirtySectionsBefore.Sections.Length
+                                || HasPendingSimulationDeltas(playerId))
+                            {
+                                var settleOutcome = await CommitSimulationAsync(
+                                    playerId, before, settled, null, dirtySectionsBefore, cancellationToken).ConfigureAwait(false);
+                                if (settleOutcome.Logs is { Count: > 0 })
+                                    notifications.Add(new RuntimeNotification(playerId, settleOutcome.Logs));
+                                settled = ToSnapshot(ecs.ExportSnapshot(playerId));
+                                _loaded[playerId] = settled;
+                            }
+                            return new PlayerCommandResult(false, errorCode, errorMessage, settled);
+                        }
                         // 行动参与会话由组织适配器投递，客户端只能入队普通行动。
                         // 参与期间仍禁止手动进入斗法撮合。
                         // 会话进行中禁止斗法撮合（总纲 §21.13：阵容冻结期间不可进入斗法）。
-                        if (effectivePvpEnabled && IsActionParticipationActive(before.State))
-                            return new PlayerCommandResult(false, "IN_PARTY_EXPEDITION", "组队讨伐进行中，无法参与斗法撮合。", before);
+                        if (effectivePvpEnabled && IsActionParticipationActive(currentState))
+                            return await RejectEnqueueAsync("IN_PARTY_EXPEDITION", "组队讨伐进行中，无法参与斗法撮合。").ConfigureAwait(false);
                         if (hasActionDefinition)
                         {
                             // 秘境入队前置体力检查：若体力不足以开启 1 把，立刻拦截返回清晰提示。
                             if (isDungeonAction)
                             {
                                 var requiredTili = DungeonDifficultyRules.EnergyCost(clampedDifficulty);
-                                var tiliNowUnix = _simulationClock.UtcNow.ToUnixTimeMilliseconds() / 1000d;
+                                var tiliNowUnix = now.ToUnixTimeMilliseconds() / 1000d;
                                 var currentTili = DungeonEnergyRules.Compute(
-                                    before.State.Progression.TiliValue,
-                                    before.State.Progression.TiliUpdatedAtUnixSeconds,
+                                    currentState.Progression.TiliValue,
+                                    currentState.Progression.TiliUpdatedAtUnixSeconds,
                                     tiliNowUnix).Current;
                                 if (currentTili < requiredTili)
-                                    return new PlayerCommandResult(false, "INSUFFICIENT_TILI",
-                                        $"体力不足（当前 {currentTili} 点，挑战该难度追忆副本需要 {requiredTili} 点）。", before);
+                                    return await RejectEnqueueAsync("INSUFFICIENT_TILI",
+                                        $"体力不足（当前 {currentTili} 点，挑战该难度追忆副本需要 {requiredTili} 点）。").ConfigureAwait(false);
                             }
                             // 行动/配方须满足对应 T 级解锁等级要求（如 T2 需 18 级；境界与技艺等级二者满足其一即放行）
                             var techniqueId = actionDefinition.Technique;
                             var techniqueLevel = !string.IsNullOrEmpty(techniqueId)
-                                && before.State.Loadout is { TechniqueExperiences: { } techExperiences }
+                                && currentState.Loadout is { TechniqueExperiences: { } techExperiences }
                                 && techExperiences.TryGetValue(techniqueId, out var exp)
                                     ? TechniqueCatalog.LevelFor(exp, gameData.RealmProgression)
                                     : 0;
-                            var currentRealmLevel = before.State.Progression?.RealmLevel ?? 1;
+                            var currentRealmLevel = currentState.Progression?.RealmLevel ?? 1;
                             if (!CraftingRecipeRules.IsActionUnlocked(actionDefinition, currentRealmLevel, techniqueLevel, gameData, out var requiredLevel))
                             {
                                 var isRecipe = actionDefinition.Kind == ActionKind.Alchemy
@@ -652,29 +686,50 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 var errorMessage = isRecipe
                                     ? $"尚未解锁该制造图鉴（需境界达到 {requiredLevel} 级{techHint}）。"
                                     : $"尚未达到该行动所需等级（需境界达到 {requiredLevel} 级{techHint}）。";
-                                return new PlayerCommandResult(false, errorCode, errorMessage, before);
+                                return await RejectEnqueueAsync(errorCode, errorMessage).ConfigureAwait(false);
                             }
                             if (actionDefinition.Id.Value == SecretArtRules.ConvertActionId)
                             {
                                 if (!SecretArtRules.TryResolveFragmentTome(gameData, request.TargetItemId ?? string.Empty, out _))
-                                    return new PlayerCommandResult(false, "INVALID_PAYLOAD", "转化目标必须是有对应秘籍的功法残卷。", before);
+                                    return await RejectEnqueueAsync("INVALID_PAYLOAD", "转化目标必须是有对应秘籍的功法残卷。").ConfigureAwait(false);
                                 if (request.Parameters?.TryGetValue(EnhancementRules.InitialLevelParameter, out var level) == true && level != 0)
-                                    return new PlayerCommandResult(false, "INVALID_PAYLOAD", "残卷不能指定强化等级。", before);
+                                    return await RejectEnqueueAsync("INVALID_PAYLOAD", "残卷不能指定强化等级。").ConfigureAwait(false);
                             }
                             // 强化行动必须指定目标装备；缺 targetItemId 载荷无效，不入队。
                             if (actionDefinition.Kind == ActionKind.Enhancement && string.IsNullOrWhiteSpace(request.TargetItemId))
-                                return new PlayerCommandResult(false, "INVALID_PAYLOAD", "强化行动必须指定目标装备。", before);
+                                return await RejectEnqueueAsync("INVALID_PAYLOAD", "强化行动必须指定目标装备。").ConfigureAwait(false);
+                            string? plannedTravelTargetNodeId = null;
+                            if (!request.Priority
+                                && actionDefinition.ExecutionKind != ActionExecutionKind.Travel
+                                && actionDefinition.Id.Value != "world.travel")
+                            {
+                                var queuedActions = currentState.Actions;
+                                for (var i = queuedActions.Count - 1; i >= 0; i--)
+                                {
+                                    var preceding = queuedActions[i];
+                                    if (preceding.Travel is { TargetNodeId.Length: > 0 } travelState)
+                                    {
+                                        plannedTravelTargetNodeId = travelState.TargetNodeId;
+                                        break;
+                                    }
+                                    if (preceding.Intent.ActionId.Value == "world.travel"
+                                        && !string.IsNullOrWhiteSpace(preceding.Intent.TargetNodeId))
+                                    {
+                                        plannedTravelTargetNodeId = preceding.Intent.TargetNodeId;
+                                        break;
+                                    }
+                                }
+                            }
+                            var effectiveEdgeId = plannedTravelTargetNodeId is not null ? null : currentState.World.EdgeId;
+                            var effectiveNodeId = plannedTravelTargetNodeId ?? currentState.World.NodeId;
                             if (actionDefinition.AllowedNodeIds is { Count: > 0 }
-                                && (before.State.World.EdgeId is not null || !actionDefinition.AllowedNodeIds.Contains(before.State.World.NodeId)))
-                                return new PlayerCommandResult(false, "WRONG_LOCATION", "当前位置不允许执行该行动。", before);
+                                && (effectiveEdgeId is not null || !actionDefinition.AllowedNodeIds.Contains(effectiveNodeId)))
+                                return await RejectEnqueueAsync("WRONG_LOCATION", "当前位置不允许执行该行动。").ConfigureAwait(false);
                             // 黑名单节点同样拒入队（常驻行动按地点裁剪）。
                             if (actionDefinition.ExcludedNodeIds is { Count: > 0 }
-                                && before.State.World.EdgeId is null && actionDefinition.ExcludedNodeIds.Contains(before.State.World.NodeId))
-                                return new PlayerCommandResult(false, "WRONG_LOCATION", "当前位置不允许执行该行动。", before);
+                                && effectiveEdgeId is null && actionDefinition.ExcludedNodeIds.Contains(effectiveNodeId))
+                                return await RejectEnqueueAsync("WRONG_LOCATION", "当前位置不允许执行该行动。").ConfigureAwait(false);
                         }
-                        var now = _simulationClock.UtcNow;
-                        if (before.State.Actions.Count > 0 && now > before.State.LastSimulatedAt)
-                            await ecs.RunPlayerOnceAsync(playerId, now, cancellationToken).ConfigureAwait(false);
                         if (request.Priority)
                         {
                             touched = await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>

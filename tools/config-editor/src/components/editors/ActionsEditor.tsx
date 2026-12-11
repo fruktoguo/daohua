@@ -253,8 +253,13 @@ export function ActionsEditor() {
                 label="行动耗时 / 结算周期 (DurationSeconds)"
                 description="单位为秒 (如 5s 结算一次)"
                 value={currentAction.durationSeconds}
-                onChange={v => handleUpdate({ durationSeconds: v ?? 5 })}
-                min={0.1}
+                onChange={v =>
+                  handleUpdate({
+                    durationSeconds:
+                      v ?? (currentAction.type === 'enhancement' || currentAction.durationSeconds === 0 ? 0 : 5),
+                  })
+                }
+                min={currentAction.type === 'enhancement' || currentAction.durationSeconds === 0 ? 0 : 0.1}
                 step={0.5}
                 unit="秒"
               />

@@ -30,6 +30,9 @@ import {
   type FloatingGap,
   type PositionResult,
 } from './floatingPosition'
+import { hasOpenEscPopover, isTopEscPopover, popEscPopover, pushEscPopover } from './Modal'
+export { hasOpenEscPopover }
+
 /**
  * 气泡与菜单的修仙视觉色调
  */
@@ -788,6 +791,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
     // 采用非侵入式被动关闭，绝对不拦截用户对其他按钮的点击
     useEffect(() => {
       if (!isOpen) return undefined
+      const escToken = closeOnEsc ? pushEscPopover() : null
       if (trigger !== 'hover') {
         lastInteractivePopoverOpenedAt = Date.now()
         if (typeof window !== 'undefined') {
@@ -811,9 +815,13 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
 
       const handleKeyDown = (event: KeyboardEvent) => {
         if (closeOnEsc && event.key === 'Escape') {
+          if (escToken && !isTopEscPopover(escToken)) {
+            return
+          }
           event.preventDefault()
-          // 浮层是视觉最顶层：消费掉 Esc，避免冒泡到 document 上的模态窗监听导致联动关闭。
+          // 仅最内层栈顶浮层消费掉 Esc，立即阻断同级捕获监听与后续模态窗监听，杜绝内外双关。
           event.stopPropagation()
+          event.stopImmediatePropagation()
           setOpen(false)
         }
       }
@@ -828,6 +836,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       }
 
       return () => {
+        popEscPopover(escToken)
         document.removeEventListener('pointerdown', handlePointerDownOutside, true)
         document.removeEventListener('keydown', handleKeyDown, true)
         if (trigger === 'hover' && typeof window !== 'undefined') {

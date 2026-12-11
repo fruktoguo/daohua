@@ -1,7 +1,7 @@
 import { getT, hasTranslation, type TFunction } from '../i18n'
 import { calculateAbilityLevelAndProgress, ENHANCE_ACTION_ID, ENHANCE_MAX_LEVEL } from './combatConstants'
 import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from './entityNames'
-import type { ActionDefinition, ActionType, AutoUseBarType, CombatAbilitySlot, CombatantDefinition, CombatEncounterDefinition, CombatEquipmentDefinition, EquippedItem, InventoryItem, ItemDefinition, MarketItemStats, QueueEntry, WorldMapDefinition, WorldState } from './types'
+import type { ActionDefinition, ActionType, AutoUseBarType, CombatAbilitySlot, CombatantDefinition, CombatEncounterDefinition, CombatEquipmentDefinition, EquippedItem, InventoryItem, ItemDefinition, MarketItemStats, QueueEntry, WorldMapDefinition, WorldNodeDefinition, WorldState } from './types'
 
 /**
  * 游戏四大核心行动类型数组（修炼、探索、炼丹、战斗）
@@ -544,17 +544,48 @@ export function resolveWorldLocationName(world: Pick<WorldState, 'nodeId' | 'loc
   return resolveLocalizedEntityName(t, 'location', world.nodeId, world.locationName)
 }
 
+/**
+ * 解析队列条目的地点显示锚点：非旅行条目若显式绑定了 `anchorNodeId`，优先从 `maps` 反查该预约节点所属
+ * `{ mapId, nodeId, locationName }`，使排队行动标题与右侧预约地点选择器严格一致；缺省回退玩家当前 `world`。
+ */
+export function resolveQueueEntryWorldAnchor(
+  entry: Pick<QueueEntry, 'actionId'> & Partial<Pick<QueueEntry, 'executionKind' | 'anchorNodeId'>>,
+  world?: Pick<WorldState, 'mapId' | 'nodeId' | 'locationName'>,
+  maps?: readonly (Pick<WorldMapDefinition, 'mapId' | 'name'> & {
+    nodes?: readonly Pick<WorldNodeDefinition, 'nodeId' | 'name'>[]
+  })[],
+): Pick<WorldState, 'mapId' | 'nodeId' | 'locationName'> | undefined {
+  const isTravel = entry.actionId === 'world.travel' || entry.executionKind === 'travel'
+  const anchorNodeId = !isTravel ? entry.anchorNodeId?.trim() : undefined
+  if (anchorNodeId && maps) {
+    for (const map of maps) {
+      const node = map.nodes?.find(n => n.nodeId === anchorNodeId)
+      if (node) {
+        return { mapId: map.mapId, nodeId: node.nodeId, locationName: node.name }
+      }
+    }
+    if (anchorNodeId.startsWith('node.zongmen.') && world?.mapId) {
+      return { mapId: world.mapId, nodeId: anchorNodeId, locationName: '' }
+    }
+  }
+  return world
+}
+
 /** 队列名称在渲染期复用实体译名，避免后续快照把已翻译的目录名称覆盖为服务端原文。 */
 export function resolveQueueActionName(
-  entry: Pick<QueueEntry, 'actionId' | 'actionName'>,
+  entry: Pick<QueueEntry, 'actionId' | 'actionName'> &
+    Partial<Pick<QueueEntry, 'executionKind' | 'anchorNodeId'>>,
   actions?: readonly ActionDefinition[],
   world?: Pick<WorldState, 'mapId' | 'nodeId' | 'locationName'>,
-  maps?: readonly Pick<WorldMapDefinition, 'mapId' | 'name'>[],
+  maps?: readonly (Pick<WorldMapDefinition, 'mapId' | 'name'> & {
+    nodes?: readonly Pick<WorldNodeDefinition, 'nodeId' | 'name'>[]
+  })[],
 ): string {
   const definition = (actions ? findActionInCatalog(actions, entry.actionId) : undefined)
     ?? resolveActionDefinition(entry.actionId)
   const name = resolveLocalizedEntityName(getT(), 'action', entry.actionId, entry.actionName, definition?.name)
-  return world && maps ? localizeActionDisplayText(name, world, maps) : name
+  const effectiveWorld = resolveQueueEntryWorldAnchor(entry, world, maps)
+  return effectiveWorld && maps ? localizeActionDisplayText(name, effectiveWorld, maps) : name
 }
 
 /** 行动名中的地图名称按当前语言的驻留节点名替换；旅行状态保留服务端原意。 */
@@ -564,10 +595,18 @@ export function localizeActionDisplayText(
   maps: readonly Pick<WorldMapDefinition, 'mapId' | 'name'>[],
 ): string {
   if (world.nodeId === null) return text
-  const mapName = maps.find(map => map.mapId === world.mapId)?.name
+  const rawMapName = maps.find(map => map.mapId === world.mapId)?.name
+  const localizedMapName = world.mapId
+    ? resolveLocalizedEntityName(getT(), 'location', world.mapId, rawMapName)
+    : rawMapName
   const locationName = resolveWorldLocationName(world)
-  if (!mapName || !locationName || mapName === locationName || !text.includes(mapName)) return text
-  return text.split(mapName).join(locationName)
+  if (!locationName) return text
+  for (const candidateMapName of [localizedMapName, rawMapName]) {
+    if (candidateMapName && candidateMapName !== locationName && text.includes(candidateMapName)) {
+      return text.split(candidateMapName).join(locationName)
+    }
+  }
+  return text
 }
 
 /**

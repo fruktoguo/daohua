@@ -3,6 +3,7 @@ import { hasMailRedDot, useMailStore } from '../game/mailStore'
 import { useT } from '../i18n'
 import { useUiStore } from '../uiStore'
 import { FloatingTooltip } from './FloatingPopover'
+import { hasOpenModalLayer } from './Modal'
 
 interface TopbarActionsMenuProps {
   children: ReactNode | ((expanded: boolean) => ReactNode)
@@ -60,8 +61,8 @@ export const TopbarActionsMenu = memo(function TopbarActionsMenu({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      // 若顶层存在模态弹窗，交由弹窗优先响应 Esc
-      if (document.querySelector('.modal-backdrop')) return
+      // 若顶层存在模态弹层（含 Modal 与 ChatImageLightbox），交由弹层栈优先响应 Esc
+      if (hasOpenModalLayer()) return
       setExpanded(false)
     }
 

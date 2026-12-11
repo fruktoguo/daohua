@@ -143,6 +143,11 @@ export interface AbilityConfig {
   threatGain?: number;
   threatPoints?: number;
   buff?: AbilityBuffConfig;
+  attackConversion?: Record<string, unknown> | null;
+  buffs?: AbilityBuffConfig[];
+  onHitBuffs?: AbilityBuffConfig[];
+  selfBuffs?: AbilityBuffConfig[];
+  channelingAttackedBuffs?: AbilityBuffConfig[];
   defaultTriggers?: CombatTrigger[];
 }
 

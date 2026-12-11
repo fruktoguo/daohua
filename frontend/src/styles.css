@@ -6991,14 +6991,14 @@ input[type="checkbox"] {
 }
 
 :root[data-theme="light"] .market-amount-toggle-option.is-active.is-price {
-  color: #8c6b12;
-  background: rgba(140, 107, 18, 0.15);
+  color: #694e0a;
+  background: rgba(105, 78, 10, 0.12);
   box-shadow: none;
 }
 
 :root[data-theme="light"] .item-tile.is-price-mode .item-corner--bottom-right {
-  color: #8c6b12;
-  border-color: rgba(140, 107, 18, 0.4);
+  color: #694e0a;
+  border-color: rgba(105, 78, 10, 0.4);
 }
 
 
@@ -12444,24 +12444,6 @@ input[type="checkbox"] {
   flex-direction: column;
 }
 
-.ddz-tier--q1 { --ddz-tier-accent: #94a3b8; --ddz-tier-glow: rgba(148, 163, 184, 0.16); }
-.ddz-tier--q2 { --ddz-tier-accent: #4ade80; --ddz-tier-glow: rgba(74, 222, 128, 0.16); }
-.ddz-tier--q3 { --ddz-tier-accent: #60a5fa; --ddz-tier-glow: rgba(96, 165, 250, 0.18); }
-.ddz-tier--q4 { --ddz-tier-accent: #c084fc; --ddz-tier-glow: rgba(192, 132, 252, 0.18); }
-.ddz-tier--q5 { --ddz-tier-accent: #facc15; --ddz-tier-glow: rgba(250, 204, 21, 0.2); }
-.ddz-tier--q6 { --ddz-tier-accent: #f87171; --ddz-tier-glow: rgba(248, 113, 113, 0.2); }
-.ddz-tier--q7 { --ddz-tier-accent: #fb923c; --ddz-tier-glow: rgba(251, 146, 60, 0.22); }
-.ddz-tier--q8 { --ddz-tier-accent: #f472b6; --ddz-tier-glow: rgba(244, 114, 182, 0.24); }
-
-:root[data-theme="light"] .ddz-tier--q1 { --ddz-tier-accent: #52525b; --ddz-tier-glow: rgba(82, 82, 91, 0.12); }
-:root[data-theme="light"] .ddz-tier--q2 { --ddz-tier-accent: #15803d; --ddz-tier-glow: rgba(21, 128, 61, 0.12); }
-:root[data-theme="light"] .ddz-tier--q3 { --ddz-tier-accent: #1d4ed8; --ddz-tier-glow: rgba(29, 78, 216, 0.12); }
-:root[data-theme="light"] .ddz-tier--q4 { --ddz-tier-accent: #7e22ce; --ddz-tier-glow: rgba(126, 34, 206, 0.12); }
-:root[data-theme="light"] .ddz-tier--q5 { --ddz-tier-accent: #b45309; --ddz-tier-glow: rgba(180, 83, 9, 0.14); }
-:root[data-theme="light"] .ddz-tier--q6 { --ddz-tier-accent: #dc2626; --ddz-tier-glow: rgba(220, 38, 38, 0.14); }
-:root[data-theme="light"] .ddz-tier--q7 { --ddz-tier-accent: #c2410c; --ddz-tier-glow: rgba(194, 65, 12, 0.15); }
-:root[data-theme="light"] .ddz-tier--q8 { --ddz-tier-accent: #be185d; --ddz-tier-glow: rgba(190, 24, 93, 0.16); }
-
 .ddz-tier-select {
   --ddz-tier-accent: #94a3b8;
   --ddz-tier-glow: rgba(148, 163, 184, 0.16);
@@ -12523,12 +12505,30 @@ input[type="checkbox"] {
 }
 
 .ddz-tier-name {
-  color: var(--ddz-tier-accent);
+  color: var(--ddz-tier-accent, #94a3b8);
   font-size: var(--text-base);
   font-weight: 700;
   letter-spacing: 0.04em;
   white-space: nowrap;
 }
+
+.ddz-tier--q1 { --ddz-tier-accent: #94a3b8; --ddz-tier-glow: rgba(148, 163, 184, 0.16); }
+.ddz-tier--q2 { --ddz-tier-accent: #4ade80; --ddz-tier-glow: rgba(74, 222, 128, 0.16); }
+.ddz-tier--q3 { --ddz-tier-accent: #60a5fa; --ddz-tier-glow: rgba(96, 165, 250, 0.18); }
+.ddz-tier--q4 { --ddz-tier-accent: #c084fc; --ddz-tier-glow: rgba(192, 132, 252, 0.18); }
+.ddz-tier--q5 { --ddz-tier-accent: #facc15; --ddz-tier-glow: rgba(250, 204, 21, 0.2); }
+.ddz-tier--q6 { --ddz-tier-accent: #f87171; --ddz-tier-glow: rgba(248, 113, 113, 0.2); }
+.ddz-tier--q7 { --ddz-tier-accent: #fb923c; --ddz-tier-glow: rgba(251, 146, 60, 0.22); }
+.ddz-tier--q8 { --ddz-tier-accent: #f472b6; --ddz-tier-glow: rgba(244, 114, 182, 0.24); }
+
+:root[data-theme="light"] .ddz-tier--q1 { --ddz-tier-accent: #52525b; --ddz-tier-glow: rgba(82, 82, 91, 0.12); }
+:root[data-theme="light"] .ddz-tier--q2 { --ddz-tier-accent: #146534; --ddz-tier-glow: rgba(20, 101, 52, 0.10); }
+:root[data-theme="light"] .ddz-tier--q3 { --ddz-tier-accent: #1d4ed8; --ddz-tier-glow: rgba(29, 78, 216, 0.12); }
+:root[data-theme="light"] .ddz-tier--q4 { --ddz-tier-accent: #7e22ce; --ddz-tier-glow: rgba(126, 34, 206, 0.12); }
+:root[data-theme="light"] .ddz-tier--q5 { --ddz-tier-accent: #7c3f06; --ddz-tier-glow: rgba(124, 63, 6, 0.11); }
+:root[data-theme="light"] .ddz-tier--q6 { --ddz-tier-accent: #9f1d1d; --ddz-tier-glow: rgba(159, 29, 29, 0.11); }
+:root[data-theme="light"] .ddz-tier--q7 { --ddz-tier-accent: #8a2e08; --ddz-tier-glow: rgba(138, 46, 8, 0.11); }
+:root[data-theme="light"] .ddz-tier--q8 { --ddz-tier-accent: #931347; --ddz-tier-glow: rgba(147, 19, 71, 0.11); }
 
 .ddz-tier-queue {
   padding: 1px 6px;

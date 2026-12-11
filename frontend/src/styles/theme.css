@@ -1221,56 +1221,66 @@
 
 /* 浅色模式下市场行情副气泡各胶囊与数值高对比呈现 */
 :root[data-theme="light"] .daohua-market-aside-badge--ask {
-  color: #a8502f;
-  background: rgba(168, 80, 47, 0.12);
-  border-color: rgba(168, 80, 47, 0.35);
+  color: #8c3d20;
+  background: rgba(140, 61, 32, 0.10);
+  border-color: rgba(140, 61, 32, 0.35);
   box-shadow: none;
 }
 :root[data-theme="light"] .daohua-market-aside-price--ask {
-  color: #a8502f;
+  color: #8c3d20;
   text-shadow: none;
 }
 :root[data-theme="light"] .daohua-market-aside-badge--bid {
-  color: #277850;
-  background: rgba(39, 120, 80, 0.12);
-  border-color: rgba(39, 120, 80, 0.35);
+  color: #176043;
+  background: rgba(23, 96, 67, 0.10);
+  border-color: rgba(23, 96, 67, 0.35);
   box-shadow: none;
 }
 :root[data-theme="light"] .daohua-market-aside-price--bid {
-  color: #277850;
+  color: #176043;
   text-shadow: none;
 }
+:root[data-theme="light"] .market-amount-toggle-option.is-active.is-price {
+  border-color: #694e0a;
+  color: #694e0a;
+  background: rgba(105, 78, 10, 0.12);
+  box-shadow: none;
+}
+:root[data-theme="light"] .item-tile.is-price-mode .item-corner--bottom-right {
+  color: #694e0a;
+  border-color: rgba(105, 78, 10, 0.4);
+}
 :root[data-theme="light"] .market-amount-toggle-option.is-active.is-bid {
-  border-color: #277850;
-  color: #277850;
-  background: rgba(39, 120, 80, 0.12);
+  border-color: #175c3b;
+  color: #175c3b;
+  background: rgba(23, 92, 59, 0.10);
   box-shadow: none;
 }
 :root[data-theme="light"] .item-tile.is-bid-mode .item-corner--bottom-right {
-  color: #277850;
-  border-color: rgba(39, 120, 80, 0.4);
+  color: #175c3b;
+  border-color: rgba(23, 92, 59, 0.4);
 }
 :root[data-theme="light"] .daohua-market-aside-badge--recycle {
-  color: #8c6b12;
-  background: rgba(140, 107, 18, 0.12);
-  border-color: rgba(140, 107, 18, 0.35);
+  color: #6e520c;
+  background: rgba(110, 82, 12, 0.10);
+  border-color: rgba(110, 82, 12, 0.35);
   box-shadow: none;
 }
 :root[data-theme="light"] .daohua-market-aside-price--recycle {
-  color: #8c6b12;
+  color: #6e520c;
   text-shadow: none;
 }
 :root[data-theme="light"] .daohua-market-aside-badge--volume {
-  color: #2e747c;
-  background: rgba(46, 116, 124, 0.12);
-  border-color: rgba(46, 116, 124, 0.35);
+  color: #165c76;
+  background: rgba(22, 92, 118, 0.10);
+  border-color: rgba(22, 92, 118, 0.35);
   box-shadow: none;
 }
 :root[data-theme="light"] .daohua-market-aside-volume-val {
-  color: #2e747c;
+  color: #165c76;
 }
 :root[data-theme="light"] .daohua-market-aside-volume-val--price {
-  color: #8c6b12;
+  color: #6e520c;
   text-shadow: none;
 }
 :root[data-theme="light"] .daohua-market-aside-volume-val--empty {

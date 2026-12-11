@@ -1114,14 +1114,14 @@ public sealed partial class PlayerAggregate
     }
 
     /// <summary>
-    /// 客户端回执确认后清理已完成的强化暂存记录，并标记 Progression 分段为脏。
+    /// 客户端回执确认后清理已完成的强化暂存记录，推进状态版本并标记 Progression 分段为脏。
     /// </summary>
     public int RemoveCompletedEnhancementRecords(IEnumerable<Guid> actionIds)
     {
         var count = Progression.RemoveCompletedEnhancementRecords(actionIds);
         if (count > 0)
         {
-            MarkDirty(PlayerSectionKind.Progression);
+            Touch(PlayerSectionKind.Progression);
         }
         return count;
     }
