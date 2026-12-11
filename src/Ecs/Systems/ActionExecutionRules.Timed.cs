@@ -320,7 +320,7 @@ internal static partial class ActionExecutionRules
             ?? CombatTraitRules.CaptureTechniqueTraits(player.Progression.TraitIds, player.Progression.UnlockedTraits);
         var suppressCraftingInsight = CombatTraitRules.IsCraftingInsightSuppressed(lockedTraits, definition.Technique);
         var slowCraftExtraRatio = CombatTraitRules.ResolveCraftingExtraOutputRatio(
-            lockedTraits, definition.Technique, definition.FoundationCostRatio);
+            lockedTraits, definition.Technique, definition.FoundationCostRatio, definition.IsGanwuCostRecipe);
         double experienceGain = 0, manaGain = 0, hitpointGain = 0;
         var repeatCultivationMultiplier = gameData is not null
             ? Math.Max(0, 1 + player.ResolveAttributes(gameData).CultivationExpBonusPoints / 100d)
@@ -356,16 +356,16 @@ internal static partial class ActionExecutionRules
             events.Add(new SimulationEvent(target, "action.blocked", inputBlockedReason, definition.Id));
             return;
         }
-        // 底蕴成本：与准入同一解析口径（当前升级所需修为 × 配表比例）。轮间底蕴被其他结算消耗时
+        // 感悟成本（逆命丹/筑基丹）：与准入同一解析口径（当前升级所需修为 × 配表比例）。轮间感悟被消耗不足时
         // 按强化同语义回退为 Blocked，本轮不产生任何收益、扣减或轮次计数。
-        var foundationCost = ResolveActionFoundationCost(player, definition, gameData);
-        if (foundationCost > 0 && foundationCost > player.Progression.Foundation + 1e-9)
+        var ganwuCost = ResolveActionFoundationCost(player, definition, gameData);
+        if (ganwuCost > 0 && !HasAvailableGanwuCost(assets, deltas, ganwuCost))
         {
             action.ProgressSeconds = 0;
             action.LockedTechniqueTraits = null;
             action.Status = ActionQueueStatus.Blocked;
             events ??= new SimulationEventTail();
-            events.Add(new SimulationEvent(target, "action.blocked", "底蕴不足，行动受阻。", definition.Id));
+            events.Add(new SimulationEvent(target, "action.blocked", "感悟不足，行动受阻。", definition.Id));
             return;
         }
         if (!double.IsFinite(experienceGain) || !double.IsFinite(manaGain) || !double.IsFinite(hitpointGain)
@@ -420,11 +420,12 @@ internal static partial class ActionExecutionRules
             deltas ??= new Dictionary<AssetKey, double>();
             AddDelta(deltas, new AssetKey(new ItemId(EnhancementRules.SpiritStoneItemId)), -spiritStoneDeduction);
         }
+        if (ganwuCost > 0)
+        {
+            deltas ??= new Dictionary<AssetKey, double>();
+            AddDelta(deltas, new AssetKey(new ItemId(TechniqueCatalog.GanwuItemId)), -ganwuCost);
+        }
         CompleteSustainedAutoUse(player, definition, consumedSeconds, gameData, target, ref events);
-        // 底蕴成本先行扣除：CreditExperience 的 1:1 兑换放大要在这个池子上结算，
-        // 若先兑换再扣成本会把可用底蕴重复花两次（池子可能被扣成负数）。
-        // 上文准入与轮内复核已保证 Foundation ≥ foundationCost，扣减后恒为非负。
-        player.Progression.Foundation = Math.Max(0.0, player.Progression.Foundation - foundationCost);
         // 修为类收益统一结算（总纲 §7.11.1）：瓶颈截断 + 底蕴 1:1 兑换放大（≤3×amp）+
         // 增幅溢量沉淀为底蕴；满级（cap≤0）全额沉淀。非战斗行动不增加战斗经验。
         var experienceDelta = player.Progression.CreditExperience(experienceGain, expCap);
@@ -436,16 +437,22 @@ internal static partial class ActionExecutionRules
             var stoneId = new ItemId(EnhancementRules.SpiritStoneItemId);
             finalItemLosses[stoneId] = finalItemLosses.GetValueOrDefault(stoneId) + spiritStoneDeduction;
         }
+        if (ganwuCost > 0)
+        {
+            finalItemLosses ??= new Dictionary<ItemId, double>();
+            var ganwuId = new ItemId(TechniqueCatalog.GanwuItemId);
+            finalItemLosses[ganwuId] = finalItemLosses.GetValueOrDefault(ganwuId) + ganwuCost;
+        }
         player.RecordStats(action.Id, target.ToUnixTimeMilliseconds() / 1000d, new PlayerStatsDelta
         {
             Experience = experienceDelta,
-            Foundation = experienceGain - experienceDelta - foundationCost,
+            Foundation = experienceGain - experienceDelta,
             Cycles = 1,
             ItemGains = itemRewards,
             ItemLosses = finalItemLosses
         });
-        // 技艺经验按当轮公式（全局 2×；消耗上级装备的炼器再 2×）入账并授予等额底蕴（总纲 §20.1.2）：
-        // 携带「流水线」进行四制造时整栏感悟归零（零感悟优先于「温故知新」）；否则按「温故知新」同步放大技艺经验与伴生底蕴。
+        // 技艺经验按当轮公式（全局 2×；消耗上级装备的炼器再 2×）入账并同步授予 60% 底蕴 + 60% 感悟物品（总纲 §20.1.2）：
+        // 携带「流水线」进行四制造时整栏感悟归零（零感悟优先于「温故知新」）；否则按「温故知新」同步放大技艺经验与伴生底蕴/感悟。
         if (!suppressCraftingInsight && definition.Technique is { } technique && TechniqueCatalog.IsKnown(technique))
         {
             var actionLevel = definition.Level ?? 1;
@@ -454,7 +461,7 @@ internal static partial class ActionExecutionRules
             if (techExpBonus > 0)
                 techExp = Math.Max(1d, Math.Round(techExp * (1.0 + techExpBonus)));
             GrantTechniqueExperience(player, action.Id, technique, techExp, gameData,
-                target.ToUnixTimeMilliseconds() / 1000d);
+                target.ToUnixTimeMilliseconds() / 1000d, ref deltas);
         }
         // 六维经验按配表定向定额入账（总纲 §20.1.4）：不吃 autoUseMultiplier 收益倍率；流水线整栏感悟归零时跳过。
         if (!suppressCraftingInsight)
@@ -659,9 +666,28 @@ internal static partial class ActionExecutionRules
         ActionDefinition definition, GameDataCatalog? gameData)
     {
         if (definition.FoundationCostRatio <= 0) return 0;
-        // 底蕴成本基数与修为瓶颈同口径：含灵根破镜乘区（总纲 §7.7.5.1）。
+        // 感悟成本基数与修为瓶颈同口径：含灵根破镜乘区（总纲 §7.7.5.1）。
         var expToNext = HeavenGateRules.ResolveExpCapWithLinggen(player.Progression.RealmLevel, player.Progression.HeavenGate.EffectiveValues, player.Progression.HeavenGate.Entered, gameData?.RealmProgression);
         return HeavenGateRules.ResolveFoundationCost(expToNext, definition.FoundationCostRatio);
+    }
+
+    /// <summary>检查钱包与当轮窗口暂存增量中的「感悟」物品余额是否足够支付单轮消耗。</summary>
+    internal static bool HasAvailableGanwuCost(AssetWallet? assets, Dictionary<AssetKey, double>? deltas, double requiredGanwu)
+    {
+        if (requiredGanwu <= 0) return true;
+        var key = new AssetKey(new ItemId(TechniqueCatalog.GanwuItemId));
+        var owned = (assets?.Get(key) ?? 0d)
+            + (deltas is not null && deltas.TryGetValue(key, out var delta) ? delta : 0d);
+        return owned + 1e-9 >= requiredGanwu;
+    }
+
+    /// <summary>供在线调度器无副作用判定：检查只读余额视图中的「感悟」物品是否足够支付单轮消耗。</summary>
+    internal static bool HasAvailableGanwuCostFromBalances(IReadOnlyDictionary<AssetKey, double>? assetBalances, double requiredGanwu)
+    {
+        if (requiredGanwu <= 0) return true;
+        var key = new AssetKey(new ItemId(TechniqueCatalog.GanwuItemId));
+        var owned = assetBalances is not null && assetBalances.TryGetValue(key, out var bal) ? bal : 0d;
+        return owned + 1e-9 >= requiredGanwu;
     }
 
     /// <summary>ItemId 便捷重载：基础键变体为空串。</summary>
@@ -709,24 +735,37 @@ internal static partial class ActionExecutionRules
     }
 
     /// <summary>
-    /// 授予技艺累计经验并同步向底蕴池发放等额底蕴（无论当前修为是否满层），同时按技艺曲线（修为曲线前 30 级线性削减）折算等级跃迁（kind "technique"）；
+    /// 授予技艺累计经验并同步发放 60% 取整底蕴与 60% 取整「感悟」物品（无论当前修为是否满层），
+    /// 同时按技艺曲线（修为曲线前 30 级线性削减）折算等级跃迁（kind "technique"）；
     /// 与 <see cref="PlayerAggregate.GrantTechniqueExperience"/> 同一入账口径，面向行动逐轮结算。
     /// </summary>
     internal static void GrantTechniqueExperience(IPlayerResourceContext player, Guid actionId,
-        string techniqueId, double experience, GameDataCatalog? gameData, double atUnixSeconds)
+        string techniqueId, double experience, GameDataCatalog? gameData, double atUnixSeconds,
+        ref Dictionary<AssetKey, double>? deltas)
     {
         var previousExp = player.Loadout.TechniqueExperiences.TryGetValue(techniqueId, out var stored) ? stored : 0;
         var nextExp = previousExp + experience;
         player.Loadout.TechniqueExperiences[techniqueId] = nextExp;
-        // 技艺经验等额直接沉淀为底蕴（不走 CreditExperience 修为转换通道，修为未满亦全额发放），用于生活玩家打坐放大升级。
-        player.Progression.Foundation += experience;
+        // 技艺经验按 60% 取整直接沉淀为底蕴、60% 取整发放「感悟」物品（item.ganwu）。
+        var foundationGain = TechniqueCatalog.ComputeTechniqueFoundationGain(experience);
+        var ganwuGain = TechniqueCatalog.ComputeTechniqueGanwuGain(experience);
+        player.Progression.Foundation += foundationGain;
+        Dictionary<ItemId, double>? ganwuRewards = null;
+        if (ganwuGain > 0d)
+        {
+            var ganwuId = new ItemId(TechniqueCatalog.GanwuItemId);
+            deltas ??= new Dictionary<AssetKey, double>();
+            AddDelta(deltas, new AssetKey(ganwuId), ganwuGain);
+            ganwuRewards = new Dictionary<ItemId, double> { [ganwuId] = ganwuGain };
+        }
         var levelBefore = TechniqueCatalog.LevelFor(previousExp, gameData?.RealmProgression);
         var levelAfter = TechniqueCatalog.LevelFor(nextExp, gameData?.RealmProgression);
         player.RecordStats(actionId, atUnixSeconds, new PlayerStatsDelta
         {
-            Foundation = experience,
+            Foundation = foundationGain,
             TechniqueId = techniqueId,
             TechniqueExperience = experience,
+            ItemGains = ganwuRewards,
             LevelUp = levelAfter > levelBefore
                 ? new PlayerReportLevelUp("technique", techniqueId, levelBefore, levelAfter) : null
         });
@@ -856,7 +895,7 @@ internal static partial class ActionExecutionRules
         if (enhancementExpBonus > 0)
             enhancementExp = Math.Max(1d, Math.Round(enhancementExp * (1.0 + enhancementExpBonus)));
         GrantTechniqueExperience(player, action.Id, TechniqueCatalog.Enhancement,
-            enhancementExp, gameData, atUnix);
+            enhancementExp, gameData, atUnix, ref deltas);
         if (gameData?.RealmProgression is { } progression)
             GrantRootExperience(player, CoreAspectKind.Consciousness,
                 Math.Round(progression.BaseExperienceForLevel(itemLevel) * (duration / 10.0)),
@@ -1299,7 +1338,7 @@ internal static partial class ActionExecutionRules
         var secretExpBonus = CombatTraitRules.ResolveTechniqueExpBonusRatio(lockedTraits, TechniqueCatalog.Enhancement);
         if (secretExpBonus > 0)
             techExp = Math.Max(1d, Math.Round(techExp * (1.0 + secretExpBonus)));
-        GrantTechniqueExperience(player, action.Id, TechniqueCatalog.Enhancement, techExp, gameData, atUnix);
+        GrantTechniqueExperience(player, action.Id, TechniqueCatalog.Enhancement, techExp, gameData, atUnix, ref deltas);
         if (gameData?.RealmProgression is not null)
             GrantRootExperience(player, CoreAspectKind.Consciousness, consciousnessExp, gameData, action.Id, atUnix);
 

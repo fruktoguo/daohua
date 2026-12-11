@@ -680,7 +680,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     "mining" => "采矿",
                                     _ => null
                                 };
-                                var techHint = techniqueName is not null && actionDefinition.FoundationCostRatio <= 0
+                                var techHint = techniqueName is not null && !actionDefinition.IsGanwuCostRecipe
                                     ? $"或{techniqueName}达到 {requiredLevel} 级"
                                     : string.Empty;
                                 var errorMessage = isRecipe
@@ -1150,13 +1150,16 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     {
                         var useItemId = payload.TryGetProperty("itemId", out var useItemElem) && useItemElem.ValueKind == JsonValueKind.String
                             ? useItemElem.GetString() : null;
-                        var useQuantity = 1;
+                        var useQuantityDouble = 1d;
                         if (payload.TryGetProperty("quantity", out var useQtyElem) && useQtyElem.ValueKind != JsonValueKind.Null)
                         {
-                            if (useQtyElem.ValueKind != JsonValueKind.Number || !useQtyElem.TryGetInt32(out useQuantity))
+                            if (useQtyElem.ValueKind != JsonValueKind.Number
+                                || !useQtyElem.TryGetDouble(out useQuantityDouble)
+                                || !double.IsFinite(useQuantityDouble)
+                                || useQuantityDouble != Math.Floor(useQuantityDouble))
                                 throw new DomainException(DomainErrorCode.InvalidArgument, "物品数量无效。");
                         }
-                        if (string.IsNullOrWhiteSpace(useItemId) || useQuantity <= 0)
+                        if (string.IsNullOrWhiteSpace(useItemId) || useQuantityDouble <= 0d)
                             return new PlayerCommandResult(false, "INVALID_PAYLOAD", "物品或数量无效。", before);
                         if (string.Equals(useItemId, StorageBagOpenRules.AwakeningStoneItemId.Value, StringComparison.Ordinal))
                             return new PlayerCommandResult(false, TraitAwakeningCatalog.CatalogChanged, "觉醒方式已更新，请刷新后再试。", before);
@@ -1164,6 +1167,59 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
                         dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
                         wallet = WalletOf(playerId);
+
+                        if (string.Equals(useItemId, TechniqueCatalog.GanwuItemId, StringComparison.Ordinal))
+                        {
+                            var ganwuKey = new ItemId(TechniqueCatalog.GanwuItemId);
+                            var ownedGanwu = wallet.Get(new AssetKey(ganwuKey));
+                            if (ownedGanwu + 1e-9 < useQuantityDouble)
+                                return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "感悟数量不足。", before);
+
+                            var foundationGain = useQuantityDouble;
+                            touched = ecs.MutatePlayer(playerId, aggregate => aggregate.GrantFoundation(foundationGain));
+                            var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
+                            var useReceipt = CreateReceipt(playerId, requestId, command, payloadHash, mutated.StateVersion);
+                            try
+                            {
+                                await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
+                                    new EconomyTransactionRequest(
+                                        requestId, $"item-use:{playerId:D}:{requestId:D}", command, playerId,
+                                        [new Server.Clean.AssetDelta(playerId, TechniqueCatalog.GanwuItemId, string.Empty, -useQuantityDouble)],
+                                        DateTimeOffset.UtcNow,
+                                        JsonSerializer.SerializeToUtf8Bytes(new { itemId = TechniqueCatalog.GanwuItemId, quantity = useQuantityDouble, foundationGain }),
+                                        PersistLedger: false),
+                                    useReceipt, cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (EconomyInsufficientBalanceException)
+                            {
+                                _walletReloadRequired[playerId] = 0;
+                                return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "感悟数量不足。", before);
+                            }
+                            receiptAlreadyCommitted = true;
+
+                            var gainText = foundationGain >= 1_000_000_000_000d
+                                ? $"{foundationGain / 1_000_000_000_000d:0.##} 兆"
+                                : foundationGain >= 100_000_000d
+                                    ? $"{foundationGain / 100_000_000d:0.##} 亿"
+                                    : foundationGain >= 10_000d
+                                        ? $"{foundationGain / 10_000d:0.##} 万"
+                                        : $"{foundationGain:0}";
+                            customNotice = $"感悟转化成功，获得 {gainText} 底蕴。";
+                            customData = new
+                            {
+                                ganwu = new
+                                {
+                                    itemId = TechniqueCatalog.GanwuItemId,
+                                    quantity = useQuantityDouble,
+                                    foundationGain
+                                }
+                            };
+                            break;
+                        }
+
+                        if (useQuantityDouble > int.MaxValue)
+                            return new PlayerCommandResult(false, "INVALID_PAYLOAD", "物品数量无效。", before);
+                        var useQuantity = (int)useQuantityDouble;
 
                         if (string.Equals(useItemId, StorageBagDropRules.BrokenBagItemId.Value, StringComparison.Ordinal))
                         {
@@ -1868,8 +1924,20 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false);
                         }
                         var pillKey = new AssetKey(new ItemId(GenjiRules.ZhujiPillItemId));
-                        if (usePill && wallet.Get(pillKey) + 1e-9 < count)
-                            return new PlayerCommandResult(false, "INSUFFICIENT_ITEM", "筑基丹数量不足。", before);
+                        long requiredPills = 0;
+                        if (usePill)
+                        {
+                            var prog = before.State.Progression;
+                            var expCap = GenjiRules.ResolveEffectiveExpCap(
+                                prog.RealmLevel,
+                                prog.HeavenGateConfirmed ?? LinggenValues.Empty,
+                                prog.HeavenGateEntered,
+                                gameData.RealmProgression);
+                            var maxCap = GenjiRules.CalculateCap(prog.RealmLevel);
+                            requiredPills = GenjiRules.ResolveBatchRequiredZhujiPills(expCap, prog.GenjiPoints, maxCap, count);
+                            if (requiredPills > 0 && wallet.Get(pillKey) + 1e-9 < requiredPills)
+                                return new PlayerCommandResult(false, "INSUFFICIENT_ITEM", $"筑基丹数量不足（需 {requiredPills} 枚）。", before);
+                        }
 
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                         {
@@ -1877,16 +1945,16 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 aggregate.CondenseGenji(gameData.RealmProgression, usePill, touch: false);
                             aggregate.Touch(PlayerSectionKind.Progression);
                         });
-                        if (!usePill) break;
+                        if (!usePill || requiredPills <= 0) break;
                         var genjiSnapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
                         try
                         {
                             await CommitPlayerAssetsAsync(playerId, before, dirtySectionsBefore,
                                 new EconomyTransactionRequest(requestId, $"genji-zhuji-pill:{playerId:D}:{requestId:D}", command,
                                     playerId,
-                                    [new Server.Clean.AssetDelta(playerId, GenjiRules.ZhujiPillItemId, string.Empty, -count)],
+                                    [new Server.Clean.AssetDelta(playerId, GenjiRules.ZhujiPillItemId, string.Empty, -(double)requiredPills)],
                                     DateTimeOffset.UtcNow,
-                                    JsonSerializer.SerializeToUtf8Bytes(new { count, usePill }),
+                                    JsonSerializer.SerializeToUtf8Bytes(new { count, usePill, requiredPills }),
                                     PersistLedger: false),
                                 CreateReceipt(playerId, requestId, command, payloadHash, genjiSnapshot.StateVersion),
                                 cancellationToken).ConfigureAwait(false);
@@ -2307,6 +2375,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
 
                         if (totalHeld + 1e-9 < disposeQuantity)
                             return new PlayerCommandResult(false, "INSUFFICIENT_ITEM", "物品数量不足。", before);
+
+                        if (command == "item.discard" && hasItemDefinition && !disposeDefinition!.IsDiscardable)
+                            return new PlayerCommandResult(false, "ITEM_NOT_DISCARDABLE", "该物品不可丢弃。", before);
 
                         var spiritCredit = 0d;
                         if (command == "item.sell")

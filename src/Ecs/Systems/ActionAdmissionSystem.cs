@@ -87,11 +87,11 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             && (definition.ExcludedNodeIds is not { Count: > 0 } excludedNodes
                 || player.World.EdgeId is not null
                 || !excludedNodes.Contains(player.World.NodeId));
-        // 底蕴成本（逆命丹等特殊配方）：与材料同为准入前置，不足时按「底蕴不足」阻断而非扣成负数。
-        var foundationCost = ResolveActionFoundationCost(player, definition, gameData);
-        var hasFoundation = foundationCost <= 0 || player.Progression.Foundation + 1e-9 >= foundationCost;
-        // 特殊底蕴配方（逆命丹等）：严禁低境界角色偷跑执行，角色境界必须实打实达到配方所需等级。
-        var levelUnlocked = definition.FoundationCostRatio <= 0
+        // 感悟成本（逆命丹/筑基丹等特殊配方）：与材料同为准入前置，不足时按「感悟不足」阻断而非扣成负数。
+        var ganwuCost = ResolveActionFoundationCost(player, definition, gameData);
+        var hasFoundation = ganwuCost <= 0 || HasAvailableGanwuCost(assets, deltas, ganwuCost);
+        // 特殊感悟配方（逆命丹/筑基丹等）：严禁低境界角色偷跑执行，角色境界必须实打实达到配方所需等级。
+        var levelUnlocked = !definition.IsGanwuCostRecipe
             || gameData is null
             || player.Progression.RealmLevel >= CraftingRecipeRules.ResolveRequiredRealmLevel(definition, gameData);
         var candidate = hasFoundation && levelUnlocked
@@ -125,7 +125,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         var blockedReason = availableHere
             ? !levelUnlocked ? "尚未达到该行动所需境界等级，行动受阻。"
                 : !hasInputs ? inputsBlockedReason
-                : "底蕴不足，行动受阻。"
+                : "感悟不足，行动受阻。"
             : definition.ExecutionKind == ActionExecutionKind.CombatEncounter
                 ? "条件不足，行动受阻。"
                 : "当前位置不允许执行该行动。";
@@ -281,12 +281,12 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         if (definition.Id.Value == EnhancementRules.ActionId && action.EnhancementCurrentLevel is null)
             return true;
 
-        var foundationCost = ResolveActionFoundationCost(player, definition, gameData);
-        var hasFoundation = foundationCost <= 0 || player.Progression.Foundation + 1e-9 >= foundationCost;
+        var ganwuCost = ResolveActionFoundationCost(player, definition, gameData);
+        var hasFoundation = ganwuCost <= 0 || HasAvailableGanwuCostFromBalances(assetBalances, ganwuCost);
         if (!hasFoundation)
             return true;
 
-        var levelUnlocked = definition.FoundationCostRatio <= 0
+        var levelUnlocked = !definition.IsGanwuCostRecipe
             || player.Progression.RealmLevel >= CraftingRecipeRules.ResolveRequiredRealmLevel(definition, gameData);
         if (!levelUnlocked)
             return true;

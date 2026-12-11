@@ -26,6 +26,7 @@ public static class StaticGameCatalogMapper
             var level = item.TryGetProperty("level", out var lvl) && lvl.TryGetInt32(out var lvVal) && lvVal > 0 ? (int?)lvVal : null;
             var sellPrice = ReadDouble(item, "sellPrice", 0);
             var isTradable = ReadBool(item, "isTradable", true);
+            var isDiscardable = ReadBool(item, "isDiscardable", true);
             Dictionary<string, double>? disassembleOutputs = null;
             if (item.TryGetProperty("disassembleOutputs", out var disOutputsEl) && disOutputsEl.ValueKind == JsonValueKind.Object)
             {
@@ -134,6 +135,7 @@ public static class StaticGameCatalogMapper
                 level,
                 sellPrice,
                 isTradable,
+                isDiscardable,
                 disassembleOutputs,
                 usableBars,
                 durationSeconds,

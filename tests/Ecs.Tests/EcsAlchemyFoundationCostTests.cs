@@ -17,6 +17,7 @@ public sealed class EcsAlchemyFoundationCostTests
     private static readonly DateTimeOffset From = new(2026, 10, 22, 0, 0, 0, TimeSpan.Zero);
     private const string ActionIdValue = "alchemy.refine-reverse-fate-pill";
     private const string PillItemId = "item.reverse-fate-pill";
+    private static readonly AssetKey GanwuKey = new(new ItemId(TechniqueCatalog.GanwuItemId));
 
     /// <summary>
     /// 真实配表链路：alchemy.json 的逆命丹配方必须解析出 25% 底蕴成本，
@@ -33,7 +34,9 @@ public sealed class EcsAlchemyFoundationCostTests
         Assert.Equal(0, catalog.Actions.Get(new ActionId("alchemy.refine-qi-pill")).FoundationCostRatio);
 
         var zhujiAction = catalog.Actions.Get(new ActionId("alchemy.refine-zhuji-pill"));
-        Assert.Equal(GenjiRules.ZhujiPillFoundationRatio, zhujiAction.FoundationCostRatio);
+        Assert.Equal(0, zhujiAction.FoundationCostRatio);
+        Assert.True(zhujiAction.IsGanwuCostRecipe);
+        Assert.Equal(GenjiRules.ZhujiPillGanwuCost, zhujiAction.Inputs[new ItemId(TechniqueCatalog.GanwuItemId)]);
         Assert.Equal(GenjiRules.ZhujiPillRecipeRealmLevel, zhujiAction.Level);
         Assert.Equal(GenjiRules.ZhujiPillRecipeRealmLevel, CraftingRecipeRules.ResolveRequiredRealmLevel(zhujiAction, catalog));
         Assert.Contains(zhujiAction.Yields, yield => yield.Kind == ActionYieldKind.Item
@@ -56,7 +59,7 @@ public sealed class EcsAlchemyFoundationCostTests
         underLevel.Progression.Foundation = 1e12;
         underLevel.Enqueue(new(actionId, 1), From, catalog.Actions);
         using var blockedRuntime = new EcsGameRuntime(catalog, From);
-        var blockedId = blockedRuntime.CreatePlayer(underLevel.ExportState());
+        var blockedId = blockedRuntime.CreatePlayer(underLevel.ExportState(), [new AssetBalance(underLevel.PlayerId, GanwuKey, 1e12, 1)]);
         await blockedRuntime.RunPlayerOnceAsync(blockedId, From.AddSeconds(70));
         var blocked = blockedRuntime.ExportSnapshot(blockedId);
         Assert.Equal(ActionQueueStatus.Blocked, blocked.State.Actions[0].Status);
@@ -64,17 +67,30 @@ public sealed class EcsAlchemyFoundationCostTests
         Assert.Contains(blockedRuntime.DrainSimulationEvents(blockedId),
             entry => entry.Code == "action.blocked" && entry.Message.Contains("尚未达到该行动所需境界等级"));
 
+        var shortRealm = CreatePlayer(catalog);
+        shortRealm.Progression.RealmLevel = GenjiRules.ZhujiPillRecipeRealmLevel;
+        shortRealm.Progression.Foundation = 0;
+        shortRealm.Enqueue(new(actionId, 1), From, catalog.Actions);
+
         var foundationRealm = CreatePlayer(catalog);
         foundationRealm.Progression.RealmLevel = GenjiRules.ZhujiPillRecipeRealmLevel;
-        // Lv.99 单层升级修为约 7.5e11，50% 底蕴成本约 3.7e11，须给足底蕴避免被「底蕴不足」挡住
-        foundationRealm.Progression.Foundation = 1e12;
+        foundationRealm.Progression.Foundation = 0;
         foundationRealm.Enqueue(new(actionId, 1), From, catalog.Actions);
         using var runtime = new EcsGameRuntime(catalog, From);
-        var id = runtime.CreatePlayer(foundationRealm.ExportState());
+        // 1200 万感悟少 1 点时应被材料不足阻断
+        var shortId = runtime.CreatePlayer(shortRealm.ExportState(), [new AssetBalance(shortRealm.PlayerId, GanwuKey, GenjiRules.ZhujiPillGanwuCost - 1, 1)]);
+        await runtime.RunPlayerOnceAsync(shortId, From.AddSeconds(70));
+        var shortSnapshot = runtime.ExportSnapshot(shortId);
+        Assert.Equal(ActionQueueStatus.Blocked, shortSnapshot.State.Actions[0].Status);
+        Assert.Equal(0, shortSnapshot.Assets.GetValueOrDefault(pillKey));
+
+        // 恰好 1200 万感悟时可正常炼制并精准扣减 1200 万（伴生 60% 感悟产出另算）
+        var id = runtime.CreatePlayer(foundationRealm.ExportState(), [new AssetBalance(foundationRealm.PlayerId, GanwuKey, GenjiRules.ZhujiPillGanwuCost, 1)]);
         await runtime.RunPlayerOnceAsync(id, From.AddSeconds(70));
         var snapshot = runtime.ExportSnapshot(id);
         Assert.Empty(snapshot.State.Actions);
         Assert.Equal(1, snapshot.Assets.GetValueOrDefault(pillKey));
+        Assert.True(snapshot.Assets.GetValueOrDefault(GanwuKey) < GenjiRules.ZhujiPillGanwuCost);
     }
 
     /// <summary>
@@ -84,24 +100,27 @@ public sealed class EcsAlchemyFoundationCostTests
     public async Task InsufficientFoundationBlocksTheRecipeWithoutSideEffects()
     {
         var catalog = CreateCatalog(HeavenGateRules.ReverseFatePillFoundationRatio);
-        // 削减后首段升级需求 50（配表 1000 × 5%），25% 底蕴成本 = round(50 × 0.25) = 13。
+        // 削减后首段升级需求 50（配表 1000 × 5%），25% 感悟成本 = round(50 × 0.25) = 13。
         const double cost = 13;
         var player = CreatePlayer(catalog);
-        player.Progression.Foundation = cost - 1;
+        // 即使底蕴极高，感悟不足也必须阻断（防止通过打坐快速产出丹药）
+        player.Progression.Foundation = 1_000_000;
         player.Enqueue(new(new ActionId(ActionIdValue), 1), From, catalog.Actions);
 
         using var runtime = new EcsGameRuntime(catalog, From);
-        var id = runtime.CreatePlayer(player.ExportState());
+        var id = runtime.CreatePlayer(player.ExportState(), [new AssetBalance(player.PlayerId, GanwuKey, cost - 1, 1)]);
         var target = From.AddSeconds(10);
         await runtime.RunPlayerOnceAsync(id, target);
 
         var snapshot = runtime.ExportSnapshot(id);
-        Assert.Equal(cost - 1, snapshot.State.Progression.Foundation);
+        Assert.Equal(1_000_000, snapshot.State.Progression.Foundation);
+        Assert.Equal(cost - 1, snapshot.Assets.GetValueOrDefault(GanwuKey));
         Assert.Equal(0, snapshot.State.Progression.CompletedActions);
         Assert.Equal(0, snapshot.State.Actions[0].CompletedRepeats);
         Assert.Equal(ActionQueueStatus.Blocked, snapshot.State.Actions[0].Status);
         Assert.Equal(0, snapshot.Assets.GetValueOrDefault(new AssetKey(new ItemId(PillItemId))));
-        Assert.Contains(runtime.DrainSimulationEvents(id), entry => entry.Code == "action.blocked");
+        Assert.Contains(runtime.DrainSimulationEvents(id),
+            entry => entry.Code == "action.blocked" && entry.Message.Contains("感悟不足"));
     }
     /// <summary>
     /// 境界门槛硬阻断：角色境界未达 18 级时，即使队列中存在逆命丹行动且底蕴充足，
@@ -118,7 +137,7 @@ public sealed class EcsAlchemyFoundationCostTests
         player.Enqueue(new(new ActionId(ActionIdValue), 1), From, catalog.Actions);
 
         using var runtime = new EcsGameRuntime(catalog, From);
-        var id = runtime.CreatePlayer(player.ExportState());
+        var id = runtime.CreatePlayer(player.ExportState(), [new AssetBalance(player.PlayerId, GanwuKey, 10_000_000, 1)]);
         await runtime.RunPlayerOnceAsync(id, From.AddSeconds(10));
 
         var snapshot = runtime.ExportSnapshot(id);
@@ -130,10 +149,10 @@ public sealed class EcsAlchemyFoundationCostTests
         // 达到 18 级后：顺利推进并产出逆命丹
         var player18 = CreatePlayer(catalog);
         player18.Progression.RealmLevel = HeavenGateRules.HeavenGateRealmLevel;
-        player18.Progression.Foundation = 10_000_000;
+        player18.Progression.Foundation = 0;
         player18.Enqueue(new(new ActionId(ActionIdValue), 1), From, catalog.Actions);
         using var runtime18 = new EcsGameRuntime(catalog, From);
-        var id18 = runtime18.CreatePlayer(player18.ExportState());
+        var id18 = runtime18.CreatePlayer(player18.ExportState(), [new AssetBalance(player18.PlayerId, GanwuKey, 10_000_000, 1)]);
         await runtime18.RunPlayerOnceAsync(id18, From.AddSeconds(70));
         var snapshot18 = runtime18.ExportSnapshot(id18);
         Assert.Empty(snapshot18.State.Actions);
@@ -149,23 +168,27 @@ public sealed class EcsAlchemyFoundationCostTests
     public async Task SufficientFoundationDeductsTwentyFivePercentExactly()
     {
         var catalog = CreateCatalog(HeavenGateRules.ReverseFatePillFoundationRatio);
-        // 削减后首段升级需求 50（配表 1000 × 5%），25% 底蕴成本 = round(50 × 0.25) = 13。
+        // 削减后首段升级需求 50（配表 1000 × 5%），25% 感悟成本 = round(50 × 0.25) = 13。
         const double cost = 13;
-        var expectedTechFoundation = TechniqueCatalog.ComputeTechniqueExperience(catalog, 1, 1);
+        var expectedTechExp = TechniqueCatalog.ComputeTechniqueExperience(catalog, 1, 1);
+        var expectedTechFoundation = TechniqueCatalog.ComputeTechniqueFoundationGain(expectedTechExp);
+        var expectedTechGanwu = TechniqueCatalog.ComputeTechniqueGanwuGain(expectedTechExp);
         var player = CreatePlayer(catalog);
         player.Progression.Foundation = cost * 4;
         player.Enqueue(new(new ActionId(ActionIdValue), 1), From, catalog.Actions);
 
         using var runtime = new EcsGameRuntime(catalog, From);
-        var id = runtime.CreatePlayer(player.ExportState());
+        var id = runtime.CreatePlayer(player.ExportState(), [new AssetBalance(player.PlayerId, GanwuKey, cost * 4, 1)]);
         await runtime.RunPlayerOnceAsync(id, From.AddSeconds(10));
 
         var snapshot = runtime.ExportSnapshot(id);
         Assert.Empty(snapshot.State.Actions);
         Assert.Equal(1, snapshot.State.Progression.CompletedActions);
-        Assert.Equal(cost * 4 - cost + expectedTechFoundation, snapshot.State.Progression.Foundation, 6);
+        // 底蕴不再被消耗，仅增加本轮 60% 伴生底蕴；感悟扣除 cost 并增加本轮 60% 伴生感悟
+        Assert.Equal(cost * 4 + expectedTechFoundation, snapshot.State.Progression.Foundation, 6);
+        Assert.Equal(cost * 4 - cost + expectedTechGanwu, snapshot.Assets.GetValueOrDefault(GanwuKey), 6);
         Assert.NotNull(snapshot.State.Loadout.TechniqueExperiences);
-        Assert.Equal(expectedTechFoundation, snapshot.State.Loadout.TechniqueExperiences!["alchemy"], 6);
+        Assert.Equal(expectedTechExp, snapshot.State.Loadout.TechniqueExperiences!["alchemy"], 6);
         Assert.Equal(1, snapshot.Assets.GetValueOrDefault(new AssetKey(new ItemId(PillItemId))));
     }
 
@@ -178,7 +201,9 @@ public sealed class EcsAlchemyFoundationCostTests
     {
         var freeCatalog = CreateCatalog(0);
         Assert.Equal(0, freeCatalog.Actions.Get(new ActionId(ActionIdValue)).FoundationCostRatio);
-        var expectedTechFoundation = TechniqueCatalog.ComputeTechniqueExperience(freeCatalog, 1, 1);
+        var expectedTechExp = TechniqueCatalog.ComputeTechniqueExperience(freeCatalog, 1, 1);
+        var expectedTechFoundation = TechniqueCatalog.ComputeTechniqueFoundationGain(expectedTechExp);
+        var expectedTechGanwu = TechniqueCatalog.ComputeTechniqueGanwuGain(expectedTechExp);
         var player = CreatePlayer(freeCatalog);
         player.Progression.Foundation = 0;
         player.Enqueue(new(new ActionId(ActionIdValue), 1), From, freeCatalog.Actions);
@@ -193,6 +218,7 @@ public sealed class EcsAlchemyFoundationCostTests
         Assert.Empty(snapshot.State.Actions);
         Assert.Equal(1, snapshot.State.Progression.CompletedActions);
         Assert.Equal(expectedTechFoundation, snapshot.State.Progression.Foundation, 6);
+        Assert.Equal(expectedTechGanwu, snapshot.Assets.GetValueOrDefault(GanwuKey), 6);
         Assert.Equal(1, snapshot.Assets.GetValueOrDefault(new AssetKey(new ItemId(PillItemId))));
 
         // 对照：同一配方只把比例改为 25%，同样底蕴为 0 时被阻断。
@@ -214,7 +240,8 @@ public sealed class EcsAlchemyFoundationCostTests
     public async Task ZeroRatioActionWithUnderflowFoundationStartsAndCompletesSuccessfully()
     {
         var freeCatalog = CreateCatalog(0);
-        var expectedTechFoundation = TechniqueCatalog.ComputeTechniqueExperience(freeCatalog, 1, 1);
+        var expectedTechExp = TechniqueCatalog.ComputeTechniqueExperience(freeCatalog, 1, 1);
+        var expectedTechFoundation = TechniqueCatalog.ComputeTechniqueFoundationGain(expectedTechExp);
         var player = CreatePlayer(freeCatalog);
         player.Enqueue(new(new ActionId(ActionIdValue), 1), From, freeCatalog.Actions);
         var seed = player.ExportState();

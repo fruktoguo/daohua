@@ -158,6 +158,75 @@ public sealed class GenjiCommandTests
     }
 
     [Fact]
+    public async Task CondenseGenjiWithZhujiPillRequiresFullCeilingPillCountAtHighCost()
+    {
+        var realm = Catalog.RealmProgression!;
+        // Lv.42 + 五系满灵根（3× 乘区），满额单次凝练消耗远超 1250 万，必然需要多颗筑基丹
+        var fiveLinggen = new LinggenValues(100, 100, 100, 100, 100);
+        var cap42 = HeavenGateRules.ResolveExpCapWithLinggen(42, fiveLinggen, entered: true, realm);
+        var maxCap = GenjiRules.CalculateCap(42);
+        var startPoints = maxCap / 2;
+        var plainCost = GenjiRules.ResolveCondenseExpCost(cap42, startPoints, maxCap, useZhujiPill: false);
+        var pillCost = GenjiRules.ResolveCondenseExpCost(cap42, startPoints, maxCap, useZhujiPill: true);
+        var requiredPills = GenjiRules.ResolveRequiredZhujiPills(plainCost);
+        Assert.True(requiredPills >= 2, $"预期高阶根基需多颗筑基丹，实际 requiredPills={requiredPills}, plainCost={plainCost}");
+
+        // 1) 差 1 颗（requiredPills - 1）直接拒绝，不扣修为不涨根基
+        var playerShort = Guid.NewGuid();
+        var economyShort = new RecordingEconomy();
+        await using var runtimeShort = EcsRuntimeFactory.Create(
+            new FakeRepository(playerShort, aggregate =>
+            {
+                aggregate.Progression.HeavenGate.Apply(fiveLinggen, fiveLinggen, entered: true, rerollCount: 0);
+                aggregate.Progression.RealmLevel = 42;
+                aggregate.Progression.Genji.Apply(startPoints, unlocked: true);
+                aggregate.Progression.Experience = cap42;
+            }),
+            new PillAssets(playerShort, requiredPills - 1),
+            economyShort,
+            Catalog,
+            TestSimulationClock.Fixed(Epoch),
+            Epoch);
+        await runtimeShort.LoadAsync(playerShort);
+
+        var shortPayload = JsonSerializer.SerializeToElement(new { count = 1, usePill = true });
+        var rejected = await runtimeShort.ExecuteAsync(playerShort, "progression.genji", shortPayload, 0, Guid.NewGuid());
+        Assert.False(rejected.Success);
+        Assert.Equal("INSUFFICIENT_ITEM", rejected.Code);
+        Assert.Equal(startPoints, rejected.Snapshot.State.Progression.GenjiPoints);
+        Assert.Equal(cap42, rejected.Snapshot.State.Progression.Experience, 6);
+        Assert.Equal(0, economyShort.CommitCount);
+
+        // 2) 凑齐 requiredPills 颗成功扣减对应颗数并按 20% 结算修为
+        var playerOk = Guid.NewGuid();
+        var economyOk = new RecordingEconomy();
+        await using var runtimeOk = EcsRuntimeFactory.Create(
+            new FakeRepository(playerOk, aggregate =>
+            {
+                aggregate.Progression.HeavenGate.Apply(fiveLinggen, fiveLinggen, entered: true, rerollCount: 0);
+                aggregate.Progression.RealmLevel = 42;
+                aggregate.Progression.Genji.Apply(startPoints, unlocked: true);
+                aggregate.Progression.Experience = cap42;
+            }),
+            new PillAssets(playerOk, requiredPills),
+            economyOk,
+            Catalog,
+            TestSimulationClock.Fixed(Epoch),
+            Epoch);
+        await runtimeOk.LoadAsync(playerOk);
+
+        var okPayload = JsonSerializer.SerializeToElement(new { count = 1, usePill = true });
+        var okRes = await runtimeOk.ExecuteAsync(playerOk, "progression.genji", okPayload, 0, Guid.NewGuid());
+        Assert.True(okRes.Success, $"{okRes.Code}: {okRes.Message}");
+        Assert.Equal(startPoints + 1, okRes.Snapshot.State.Progression.GenjiPoints);
+        Assert.Equal(cap42 - pillCost, okRes.Snapshot.State.Progression.Experience, 6);
+        Assert.Equal(1, economyOk.CommitCount);
+        var delta = Assert.Single(economyOk.LastRequest!.Deltas);
+        Assert.Equal(GenjiRules.ZhujiPillItemId, delta.AssetId);
+        Assert.Equal(-(double)requiredPills, delta.Delta, 0);
+    }
+
+    [Fact]
     public async Task UseZhujiPillGrantsFoundationOnlyDebitsPillsAndReplaysIdempotently()
     {
         var playerId = Guid.NewGuid();
@@ -219,6 +288,87 @@ public sealed class GenjiCommandTests
         Assert.False(rejected.Success);
         Assert.Equal("INSUFFICIENT_RESOURCE", rejected.Code);
         Assert.Equal(1_000d, rejected.Snapshot.State.Progression.Foundation, 6);
+        Assert.Equal(0, economy.CommitCount);
+    }
+
+    [Fact]
+    public async Task UseGanwuConvertsOneToOneToFoundationIncludingTensOfTrillions()
+    {
+        const double initialGanwu = 60_000_000_000_000d; // 60 万亿
+        const double useQuantity = 50_000_000_000_000d;  // 50 万亿（远超 Int32 上限 21.47 亿）
+        const double initialFoundation = 123_456_789d;
+
+        var playerId = Guid.NewGuid();
+        var economy = new RecordingEconomy();
+        await using var runtime = EcsRuntimeFactory.Create(
+            new FakeRepository(playerId, aggregate =>
+            {
+                aggregate.Progression.RealmLevel = 100;
+                aggregate.Progression.Experience = 500d;
+                aggregate.Progression.Foundation = initialFoundation;
+                aggregate.Progression.LifetimeExperience = 500d;
+            }),
+            new SingleItemAssets(playerId, TechniqueCatalog.GanwuItemId, initialGanwu),
+            economy,
+            Catalog,
+            TestSimulationClock.Fixed(Epoch),
+            Epoch);
+        await runtime.LoadAsync(playerId);
+
+        var requestId = Guid.NewGuid();
+        var payload = JsonSerializer.SerializeToElement(new { itemId = TechniqueCatalog.GanwuItemId, quantity = useQuantity });
+        var result = await runtime.ExecuteAsync(playerId, "item.use", payload, 0, requestId);
+
+        Assert.True(result.Success, $"{result.Code}: {result.Message}");
+        Assert.Equal(initialFoundation + useQuantity, result.Snapshot.State.Progression.Foundation, 0);
+        Assert.Equal(500d, result.Snapshot.State.Progression.Experience, 6);
+        Assert.Equal(1, economy.CommitCount);
+        Assert.False(economy.LastRequest!.PersistLedger);
+        var delta = Assert.Single(economy.LastRequest.Deltas);
+        Assert.Equal(TechniqueCatalog.GanwuItemId, delta.AssetId);
+        Assert.Equal(-useQuantity, delta.Delta, 0);
+
+        // 幂等重放不重复发放
+        var replay = await runtime.ExecuteAsync(playerId, "item.use", payload, 0, requestId);
+        Assert.True(replay.Success);
+        Assert.Equal(initialFoundation + useQuantity, replay.Snapshot.State.Progression.Foundation, 0);
+        Assert.Equal(1, economy.CommitCount);
+
+        // 超额消耗被拒绝且不扣减
+        var overPayload = JsonSerializer.SerializeToElement(new { itemId = TechniqueCatalog.GanwuItemId, quantity = initialGanwu + 1d });
+        var rejected = await runtime.ExecuteAsync(playerId, "item.use", overPayload, 0, Guid.NewGuid());
+        Assert.False(rejected.Success);
+        Assert.Equal("INSUFFICIENT_RESOURCE", rejected.Code);
+        Assert.Equal(1, economy.CommitCount);
+    }
+
+    [Fact]
+    public async Task GanwuCannotBeDiscardedSoldOrTraded()
+    {
+        var def = Catalog.Items[new ItemId(TechniqueCatalog.GanwuItemId)];
+        Assert.False(def.IsTradable);
+        Assert.False(def.IsDiscardable);
+        Assert.Equal(0d, def.SellPrice);
+
+        var playerId = Guid.NewGuid();
+        var economy = new RecordingEconomy();
+        await using var runtime = EcsRuntimeFactory.Create(
+            new FakeRepository(playerId, static _ => { }),
+            new SingleItemAssets(playerId, TechniqueCatalog.GanwuItemId, 10_000d),
+            economy,
+            Catalog,
+            TestSimulationClock.Fixed(Epoch),
+            Epoch);
+        await runtime.LoadAsync(playerId);
+
+        var discardPayload = JsonSerializer.SerializeToElement(new { itemId = TechniqueCatalog.GanwuItemId, quantity = 10 });
+        var discardRes = await runtime.ExecuteAsync(playerId, "item.discard", discardPayload, 0, Guid.NewGuid());
+        Assert.False(discardRes.Success);
+        Assert.Equal("ITEM_NOT_DISCARDABLE", discardRes.Code);
+
+        var sellPayload = JsonSerializer.SerializeToElement(new { itemId = TechniqueCatalog.GanwuItemId, quantity = 10 });
+        var sellRes = await runtime.ExecuteAsync(playerId, "item.sell", sellPayload, 0, Guid.NewGuid());
+        Assert.False(sellRes.Success);
         Assert.Equal(0, economy.CommitCount);
     }
 
@@ -341,6 +491,15 @@ public sealed class GenjiCommandTests
             ValueTask.FromResult<IReadOnlyList<AssetBalanceRecord>>(quantity <= 0
                 ? []
                 : [new AssetBalanceRecord(playerId, GenjiRules.ZhujiPillItemId, string.Empty, quantity, 1)]);
+    }
+
+    private sealed class SingleItemAssets(Guid playerId, string itemId, double quantity) : IAssetBalanceRepository
+    {
+        public ValueTask<IReadOnlyList<AssetBalanceRecord>> LoadBalancesAsync(Guid id,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<IReadOnlyList<AssetBalanceRecord>>(quantity <= 0
+                ? []
+                : [new AssetBalanceRecord(playerId, itemId, string.Empty, quantity, 1)]);
     }
 
     private sealed class RecordingEconomy : IEconomyTransactionStore
