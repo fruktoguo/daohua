@@ -178,7 +178,8 @@ public static class PlayerActionQueueRules
                 var isTravel = mutation.Travel is not null;
                 var isReplacingExpedition = false;
                 var intent = ValidateIntent(mutation.Intent, mutation.Catalog, priority, mutation.Participation);
-                if (mutation.Catalog is not null && mutation.Catalog.TryGet(intent.ActionId, out var actionDef)
+                ActionDefinition? actionDef = null;
+                if (mutation.Catalog is not null && mutation.Catalog.TryGet(intent.ActionId, out actionDef)
                     && actionDef.Kind == ActionKind.Cultivation)
                 {
                     var playerLevel = work.Player.Progression.RealmLevel;
@@ -189,6 +190,7 @@ public static class PlayerActionQueueRules
                     if (highest is not null && (highest.Level ?? 1) > reqLevel)
                     {
                         intent = intent with { ActionId = highest.Id };
+                        actionDef = highest;
                     }
                 }
                 var personalActionCount = 0;
@@ -233,8 +235,7 @@ public static class PlayerActionQueueRules
                     intent.Parameters is null ? null : new ReadOnlyDictionary<string, double>(
                         intent.Parameters.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)),
                     intent.PvpEnabled,
-                    priority ? intent.AnchorNodeId : intent.AnchorNodeId ??
-                        (work.Player.World.EdgeId is null ? work.Player.World.NodeId : null),
+                    intent.AnchorNodeId ?? ResolveDefaultAnchorNodeId(work, actionDef, intent, priority, isTravel),
                     intent.TargetItemId,
                     intent.AuxItemId,
                     intent.Difficulty,
@@ -371,6 +372,60 @@ public static class PlayerActionQueueRules
             && definition.Kind != ActionKind.Enhancement)
             throw new DomainException(DomainErrorCode.InvalidArgument, "无限重复行动必须具有正时长，避免模拟无法推进。");
         return intent;
+    }
+
+    /// <summary>
+    /// 推导未显式指定 <see cref="ActionIntent.AnchorNodeId"/> 时的入队默认开始地点锚点：
+    /// 1. 赶路行动（world.travel）与组队行动参与伪行动恒为 null；
+    /// 2. 常规追加（!priority）若前方队列中存在未完成的赶路行动，锚定最后一条赶路行动的目的地，
+    ///    避免发起赶路尚未跨入边段时误绑出发地、或在旅途中丢失为 null；
+    /// 3. 其余个人行动（含客户端「立即执行/立即强化/立即化灵」优先插队）在驻留节点时锚定当前 World.NodeId，
+    ///    确保后续异地插队完成后自动移动能够正确折返原挂机地点。
+    /// </summary>
+    private static string? ResolveDefaultAnchorNodeId(
+        PlayerActionQueueMutationContext work,
+        ActionDefinition? actionDef,
+        ActionIntent intent,
+        bool priority,
+        bool isTravel)
+    {
+        if (isTravel
+            || work.Mutation.Participation is not null
+            || actionDef?.ExecutionKind == ActionExecutionKind.Travel
+            || intent.ActionId.Value == "world.travel")
+            return null;
+
+        string? candidate = null;
+        if (!priority)
+        {
+            var actions = work.Actions;
+            for (var i = actions.Count - 1; i >= 0; i--)
+            {
+                var preceding = actions[i];
+                if (preceding.Travel is { TargetNodeId.Length: > 0 } travelState)
+                {
+                    candidate = travelState.TargetNodeId;
+                    break;
+                }
+                if (preceding.Intent.ActionId.Value == "world.travel"
+                    && !string.IsNullOrWhiteSpace(preceding.Intent.TargetNodeId))
+                {
+                    candidate = preceding.Intent.TargetNodeId;
+                    break;
+                }
+            }
+        }
+
+        candidate ??= work.Player.World.EdgeId is null ? work.Player.World.NodeId : null;
+        if (string.IsNullOrWhiteSpace(candidate))
+            return null;
+
+        if (actionDef?.AllowedNodeIds is { Count: > 0 } allowed && !allowed.Contains(candidate))
+            return null;
+        if (actionDef?.ExcludedNodeIds is { Count: > 0 } excluded && excluded.Contains(candidate))
+            return null;
+
+        return candidate;
     }
 
     private static void PrepareRemoval(PlayerActionQueueMutationContext work)
