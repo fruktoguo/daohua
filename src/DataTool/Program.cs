@@ -530,6 +530,9 @@ static void ValidateReferences(string directory)
         foreach (var item in Elements(doc.RootElement))
         {
             var id = Text(item, "id");
+            var isDiscardableProp = Property(item, "isDiscardable");
+            Require(isDiscardableProp.ValueKind is JsonValueKind.Undefined or JsonValueKind.True or JsonValueKind.False,
+                $"{Rel(directory, file)} 物品 {id} 的 isDiscardable 必须是布尔值。");
             var sp = Number(item, "sellPrice", 0);
             itemSellPrices[id] = sp;
             if (string.Equals(Text(item, "kind"), "currency", StringComparison.Ordinal)
@@ -576,9 +579,32 @@ static void ValidateReferences(string directory)
             var encounterId = Text(action, "combatEncounterId");
             if (encounterId.Length > 0)
                 Require(encounters.Contains(encounterId), $"{Rel(directory, file)} 行动 {id} 引用了不存在的遭遇 {encounterId}。");
-            foreach (var inputItemId in ObjectKeys(Property(action, "inputs")))
+            var foundationCostRatio = 0d;
+            var foundationCostProp = Property(action, "foundationCostRatio");
+            if (foundationCostProp.ValueKind != JsonValueKind.Undefined)
+            {
+                Require(foundationCostProp.ValueKind == JsonValueKind.Number
+                        && foundationCostProp.TryGetDouble(out foundationCostRatio)
+                        && double.IsFinite(foundationCostRatio)
+                        && foundationCostRatio >= 0d,
+                    $"{Rel(directory, file)} 行动 {id} 的 foundationCostRatio 必须是非负有限数。");
+            }
+            var inputsProp = Property(action, "inputs");
+            foreach (var inputItemId in ObjectKeys(inputsProp))
+            {
                 Require(items.Contains(inputItemId) || equipments.Contains(inputItemId),
                     $"{Rel(directory, file)} 行动 {id} 的 inputs 引用了不存在的物品或装备 {inputItemId}。");
+            }
+            if (foundationCostRatio > 0d
+                && inputsProp.ValueKind == JsonValueKind.Object
+                && inputsProp.TryGetProperty("item.ganwu", out var ganwuInputProp))
+            {
+                Require(ganwuInputProp.ValueKind == JsonValueKind.Number
+                        && ganwuInputProp.TryGetDouble(out var ganwuInputAmount)
+                        && double.IsFinite(ganwuInputAmount)
+                        && ganwuInputAmount <= 0d,
+                    $"{Rel(directory, file)} 行动 {id} 禁止同时配置 foundationCostRatio > 0 与 inputs[\"item.ganwu\"] > 0（感悟消耗双通道互斥）。");
+            }
             foreach (var yieldEntry in Elements(Property(action, "yields")))
             {
                 if (string.Equals(Text(yieldEntry, "kind"), "item", StringComparison.Ordinal))

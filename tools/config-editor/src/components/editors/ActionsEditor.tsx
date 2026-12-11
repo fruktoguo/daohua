@@ -278,6 +278,15 @@ export function ActionsEditor() {
                 value={currentAction.hiddenFromCatalog}
                 onChange={v => handleUpdate({ hiddenFromCatalog: v })}
               />
+
+              <NumberInput
+                label="感悟修为比例消耗 (FoundationCostRatio)"
+                description="按升级所需修为比例耗感悟（与 Inputs 中 item.ganwu 互斥）"
+                value={currentAction.foundationCostRatio}
+                onChange={v => handleUpdate({ foundationCostRatio: v !== undefined && v > 0 ? v : undefined })}
+                min={0}
+                step={0.05}
+              />
             </div>
           </div>
 

@@ -42,11 +42,14 @@ export interface ActionConfig {
   description: string;
   type: string; // ActionKind: cultivation | exploration | alchemy | combat | travel
   durationSeconds: number;
+  level?: number; // 行动需求境界/技艺等级
+  technique?: string; // 关联生活技艺（alchemy | forging | talisman | formation | gathering | enhancement）
   executionKind?: string; // ActionExecutionKind: timed | combatEncounter | travel（缺省按 type 推导）
   combatEncounterId?: string; // 关联遭遇战 ID
   availableNodeIds?: string[]; // 可用大地图节点 ID
   excludedNodeIds?: string[]; // 排除大地图节点 ID（与 availableNodeIds 互斥）
   hiddenFromCatalog?: boolean;
+  foundationCostRatio?: number; // 按当前升级所需修为比例消耗感悟（与 inputs['item.ganwu'] 互斥）
   inputs?: Record<string, number>; // 消耗配方: itemId -> 数量
   yields?: ActionYieldConfig[]; // 声明式收益列表（物品/修为/灵力/气血/经验/增益）
 }
@@ -91,6 +94,7 @@ export interface ItemConfig {
   tier?: number;
   sellPrice?: number;
   isTradable?: boolean;
+  isDiscardable?: boolean;
   consumable?: ConsumableConfig;
 }
 

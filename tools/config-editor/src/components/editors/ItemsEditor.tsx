@@ -72,7 +72,8 @@ export function ItemsEditor() {
       level: 1,
       tier: 1,
       sellPrice: 10,
-      isTradable: true
+      isTradable: true,
+      isDiscardable: true
     };
     updateConfig('items.json', prev => [newItem, ...prev]);
     setSelectedId(newId);
@@ -310,11 +311,17 @@ export function ItemsEditor() {
                 unit="灵石"
               />
 
-              <div className="md:col-span-3">
+              <div className="md:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-4">
                 <BooleanSelect
                   label="坊市自由交易 (IsTradable)"
                   value={currentItem.isTradable}
                   onChange={v => handleUpdate({ isTradable: v })}
+                />
+                <BooleanSelect
+                  label="允许丢弃 (IsDiscardable)"
+                  description="缺省默认为可丢弃 (True)"
+                  value={currentItem.isDiscardable}
+                  onChange={v => handleUpdate({ isDiscardable: v })}
                 />
               </div>
             </div>

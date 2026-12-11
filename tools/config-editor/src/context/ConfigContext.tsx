@@ -320,6 +320,16 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
             }
           }
         }
+        if ((act.foundationCostRatio ?? 0) > 0 && (act.inputs?.['item.ganwu'] ?? 0) > 0) {
+          errors.push({
+            id: `act-${act.id}-ganwu-mutex`,
+            sourceFile: 'actions.json',
+            itemId: act.id,
+            field: 'foundationCostRatio',
+            message: `行动 [${act.name}] 的 foundationCostRatio 与 inputs['item.ganwu'] 双通道互斥，禁止同时配置`,
+            severity: 'error'
+          });
+        }
         if (act.yields) {
           for (const y of act.yields) {
             if (y.kind === 'item' && y.id && !lookups.items.has(y.id) && !lookups.equipment.has(y.id)) {
