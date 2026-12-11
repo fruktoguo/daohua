@@ -71,7 +71,7 @@ public static class CombatTraitRules
     // ==================== 技艺特质标识（主标签：technique） ====================
     /// <summary>流水线：制造四艺速度池 +200%（每级 +5%），制造整栏感悟归零。</summary>
     public const string PipelineTraitId = "trait.liushuixian";
-    /// <summary>慢工出细活：制造四艺（不含底蕴配方）最终耗时 ×3，期望成品 +20%（每级 +5%）。</summary>
+    /// <summary>慢工出细活：制造四艺（不含消耗感悟配方）最终耗时 ×3，期望成品 +20%（每级 +5%）。</summary>
     public const string SlowCraftTraitId = "trait.manggongchuxihuo";
     /// <summary>万机之神的赐福：强化灵石 ×2，有保护失败 10% 扣 3 倍保护材料不掉级，成功 1%（每级 +5%）升 2 级。</summary>
     public const string MachineGodBlessingTraitId = "trait.wanjizhishendecifu";
@@ -89,7 +89,7 @@ public static class CombatTraitRules
     public const string ShanyeshuluTraitId = "trait.shanyeshulu";
     /// <summary>玄品制造四艺速度特质标识（+65%）。</summary>
     public const string BaigongxianshuTraitId = "trait.baigongxianshu";
-    /// <summary>玄品全七艺技艺经验与伴生底蕴特质标识（+40%）。</summary>
+    /// <summary>玄品全七艺技艺经验与伴生底蕴与感悟特质标识（+40%）。</summary>
     public const string WenguzhixinTraitId = "trait.wenguzhixin";
     /// <summary>地品全七艺速度特质标识（+105%）。</summary>
     public const string BaiyitongmingTraitId = "trait.baiyitongming";
@@ -270,7 +270,7 @@ public static class CombatTraitRules
             && IsCraftingTechnique(technique)
             && techniqueTraits.ContainsKey(PipelineTraitId);
 
-    /// <summary>解析「温故知新」七艺技艺经验与伴生底蕴加成比率（Lv.1 +40%，每级 +5%）。</summary>
+    /// <summary>解析「温故知新」七艺技艺经验与伴生底蕴与感悟加成比率（Lv.1 +40%，每级 +5%）。</summary>
     public static double ResolveTechniqueExpBonusRatio(IReadOnlyDictionary<string, int>? techniqueTraits, string? technique)
         => techniqueTraits is not null
             && !string.IsNullOrEmpty(technique)
@@ -808,13 +808,13 @@ public static class CombatTraitRules
         Add(new(BaigongxianshuTraitId, "百工娴熟", 3, 10, [Technique], ["crafting", "technique-speed"],
             Description: "百工巧艺熟极生巧。炼丹、炼器、符箓与阵法制造速度提升 65%"));
         Add(new(WenguzhixinTraitId, "温故知新", 3, 10, [Technique], ["technique-exp"],
-            Description: "温习旧艺每有新得。七项技艺经验与伴生底蕴获取提升 40%（不增加六维经验）"));
+            Description: "温习旧艺每有新得。七项技艺经验与伴生底蕴与感悟获取提升 40%（不增加六维经验）"));
         Add(new(BaiyitongmingTraitId, "百艺通明", 4, 15, [Technique], ["technique-speed"],
             Description: "触类旁通万艺皆明。全部七项技艺速度提升 105%"));
         Add(new(SlowCraftTraitId, "慢工出细活", 4, 12, [Technique], ["crafting", "extra-output", "cost"],
-            Description: "慢火细琢方成上品。炼丹、炼器、符箓与阵法制造（不含消耗底蕴配方）最终耗时变为 3 倍（锁定），期望成品数量提升 20%（整数必得、小数为额外产出 1 件的概率）；与「流水线」互斥"));
+            Description: "慢火细琢方成上品。炼丹、炼器、符箓与阵法制造（不含消耗感悟配方）最终耗时变为 3 倍（锁定），期望成品数量提升 20%（整数必得、小数为额外产出 1 件的概率）；与「流水线」互斥"));
         Add(new(PipelineTraitId, "流水线", 5, 16, [Technique], ["crafting", "technique-speed", "cost"],
-            Description: "分工疾造日成千器。炼丹、炼器、符箓与阵法制造速度提升 200%，但制造不再获得任何感悟（技艺经验、伴生底蕴、六维经验与修为归零，锁定）；与「慢工出细活」互斥"));
+            Description: "分工疾造日成千器。炼丹、炼器、符箓与阵法制造速度提升 200%，但制造不再获得任何感悟（技艺经验、伴生底蕴与感悟、六维经验与修为归零，锁定）；与「慢工出细活」互斥"));
         Add(new(MachineGodBlessingTraitId, "万机之神的赐福", 6, 20, [Technique], ["enhancement", "cost"],
             Description: "机枢垂恩，巧夺天工。装备强化灵石消耗翻倍（锁定）；有保护强化失败时有 10% 概率（锁定）消耗 3 倍保护材料保留等级不掉级（余量不足则回退普通保护）；强化成功时有 1% 概率改为直接提升 2 级（受 +20 上限截断）"));
         Add(new(ShengjiZhanfangTraitId, "生机绽放", 6, 20, [Spell], ["direct-healing", "damage-conversion"],

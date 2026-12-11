@@ -359,7 +359,7 @@ internal static partial class ActionExecutionRules
         // 感悟成本（逆命丹/筑基丹）：与准入同一解析口径（当前升级所需修为 × 配表比例）。轮间感悟被消耗不足时
         // 按强化同语义回退为 Blocked，本轮不产生任何收益、扣减或轮次计数。
         var ganwuCost = ResolveActionFoundationCost(player, definition, gameData);
-        if (ganwuCost > 0 && !HasAvailableGanwuCost(assets, deltas, ganwuCost))
+        if (ganwuCost > 0 && !HasAvailableGanwuCost(assets, deltas, ResolveTotalRequiredGanwu(definition, ganwuCost)))
         {
             action.ProgressSeconds = 0;
             action.LockedTechniqueTraits = null;
@@ -459,7 +459,7 @@ internal static partial class ActionExecutionRules
             var techExp = TechniqueCatalog.ComputeTechniqueExperience(gameData, actionLevel, definition.DurationSeconds, definition);
             var techExpBonus = CombatTraitRules.ResolveTechniqueExpBonusRatio(lockedTraits, technique);
             if (techExpBonus > 0)
-                techExp = Math.Max(1d, Math.Round(techExp * (1.0 + techExpBonus)));
+                techExp = Math.Max(1d, Math.Round(techExp * (1.0 + techExpBonus), MidpointRounding.AwayFromZero));
             GrantTechniqueExperience(player, action.Id, technique, techExp, gameData,
                 target.ToUnixTimeMilliseconds() / 1000d, ref deltas);
         }
@@ -669,6 +669,18 @@ internal static partial class ActionExecutionRules
         // 感悟成本基数与修为瓶颈同口径：含灵根破镜乘区（总纲 §7.7.5.1）。
         var expToNext = HeavenGateRules.ResolveExpCapWithLinggen(player.Progression.RealmLevel, player.Progression.HeavenGate.EffectiveValues, player.Progression.HeavenGate.Entered, gameData?.RealmProgression);
         return HeavenGateRules.ResolveFoundationCost(expToNext, definition.FoundationCostRatio);
+    }
+
+    /// <summary>
+    /// 合并比例动态感悟成本与配方静态 inputs 中的感悟数量，防止双通道分次比对放行后叠加扣减变负。
+    /// </summary>
+    internal static double ResolveTotalRequiredGanwu(ActionDefinition definition, double dynamicGanwuCost)
+    {
+        if (dynamicGanwuCost <= 0) return 0d;
+        var staticGanwu = definition.Inputs.TryGetValue(new ItemId(TechniqueCatalog.GanwuItemId), out var inputAmount) && inputAmount > 0d
+            ? inputAmount
+            : 0d;
+        return dynamicGanwuCost + staticGanwu;
     }
 
     /// <summary>检查钱包与当轮窗口暂存增量中的「感悟」物品余额是否足够支付单轮消耗。</summary>
@@ -893,7 +905,7 @@ internal static partial class ActionExecutionRules
         var enhancementExp = TechniqueCatalog.ComputeTechniqueExperience(gameData, itemLevel, duration);
         var enhancementExpBonus = CombatTraitRules.ResolveTechniqueExpBonusRatio(lockedTraits, TechniqueCatalog.Enhancement);
         if (enhancementExpBonus > 0)
-            enhancementExp = Math.Max(1d, Math.Round(enhancementExp * (1.0 + enhancementExpBonus)));
+            enhancementExp = Math.Max(1d, Math.Round(enhancementExp * (1.0 + enhancementExpBonus), MidpointRounding.AwayFromZero));
         GrantTechniqueExperience(player, action.Id, TechniqueCatalog.Enhancement,
             enhancementExp, gameData, atUnix, ref deltas);
         if (gameData?.RealmProgression is { } progression)
@@ -1337,7 +1349,7 @@ internal static partial class ActionExecutionRules
         var (techExp, consciousnessExp) = SecretArtRules.ComputeYieldExperience(gameData, targetItemId, baseDurationSeconds);
         var secretExpBonus = CombatTraitRules.ResolveTechniqueExpBonusRatio(lockedTraits, TechniqueCatalog.Enhancement);
         if (secretExpBonus > 0)
-            techExp = Math.Max(1d, Math.Round(techExp * (1.0 + secretExpBonus)));
+            techExp = Math.Max(1d, Math.Round(techExp * (1.0 + secretExpBonus), MidpointRounding.AwayFromZero));
         GrantTechniqueExperience(player, action.Id, TechniqueCatalog.Enhancement, techExp, gameData, atUnix, ref deltas);
         if (gameData?.RealmProgression is not null)
             GrantRootExperience(player, CoreAspectKind.Consciousness, consciousnessExp, gameData, action.Id, atUnix);

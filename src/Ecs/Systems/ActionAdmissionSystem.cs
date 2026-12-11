@@ -89,7 +89,8 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 || !excludedNodes.Contains(player.World.NodeId));
         // 感悟成本（逆命丹/筑基丹等特殊配方）：与材料同为准入前置，不足时按「感悟不足」阻断而非扣成负数。
         var ganwuCost = ResolveActionFoundationCost(player, definition, gameData);
-        var hasFoundation = ganwuCost <= 0 || HasAvailableGanwuCost(assets, deltas, ganwuCost);
+        var totalRequiredGanwu = ResolveTotalRequiredGanwu(definition, ganwuCost);
+        var hasFoundation = ganwuCost <= 0 || HasAvailableGanwuCost(assets, deltas, totalRequiredGanwu);
         // 特殊感悟配方（逆命丹/筑基丹等）：严禁低境界角色偷跑执行，角色境界必须实打实达到配方所需等级。
         var levelUnlocked = !definition.IsGanwuCostRecipe
             || gameData is null
@@ -282,7 +283,8 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
             return true;
 
         var ganwuCost = ResolveActionFoundationCost(player, definition, gameData);
-        var hasFoundation = ganwuCost <= 0 || HasAvailableGanwuCostFromBalances(assetBalances, ganwuCost);
+        var totalRequiredGanwu = ResolveTotalRequiredGanwu(definition, ganwuCost);
+        var hasFoundation = ganwuCost <= 0 || HasAvailableGanwuCostFromBalances(assetBalances, totalRequiredGanwu);
         if (!hasFoundation)
             return true;
 

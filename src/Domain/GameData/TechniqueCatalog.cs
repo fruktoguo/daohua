@@ -53,7 +53,7 @@ public static class TechniqueCatalog
     /// </summary>
     public static double ComputeTechniqueFoundationGain(double techniqueExperience)
         => techniqueExperience > 0d && double.IsFinite(techniqueExperience)
-            ? Math.Max(1d, Math.Round(techniqueExperience * TechniqueFoundationRatio))
+            ? Math.Max(1d, Math.Round(techniqueExperience * TechniqueFoundationRatio, MidpointRounding.AwayFromZero))
             : 0d;
 
     /// <summary>
@@ -61,7 +61,7 @@ public static class TechniqueCatalog
     /// </summary>
     public static double ComputeTechniqueGanwuGain(double techniqueExperience)
         => techniqueExperience > 0d && double.IsFinite(techniqueExperience)
-            ? Math.Max(1d, Math.Round(techniqueExperience * TechniqueGanwuRatio))
+            ? Math.Max(1d, Math.Round(techniqueExperience * TechniqueGanwuRatio, MidpointRounding.AwayFromZero))
             : 0d;
 
     private static readonly HashSet<string> KnownSet = new(All, StringComparer.Ordinal);
@@ -104,7 +104,7 @@ public static class TechniqueCatalog
             : (gameData?.RealmProgression?.BaseExperienceForLevel(normalizedLevel) ?? 10.0);
         var multiplier = GlobalExperienceMultiplier
             * (IsEquipmentUpgradeForgingAction(action, gameData) ? EquipmentUpgradeForgingMultiplier : 1.0);
-        return Math.Max(1.0, Math.Round(baseExp * (durationSeconds / 10.0) * multiplier));
+        return Math.Max(1.0, Math.Round(baseExp * (durationSeconds / 10.0) * multiplier, MidpointRounding.AwayFromZero));
     }
 
     /// <summary>等级对应的行动耗时折减：duration /= 1 + 0.05×L。</summary>

@@ -106,7 +106,7 @@
   {
     "id": "alchemy.refine-reverse-fate-pill",
     "name": "逆命丹",
-    "description": "",
+    "description": "以升级所需修为的感悟强行凝丹，为逆天改命留下一次挣脱天命的余地。",
     "type": "alchemy",
     "technique": "alchemy",
     "level": 18,

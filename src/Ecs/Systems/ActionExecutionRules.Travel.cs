@@ -39,6 +39,36 @@ internal static partial class ActionExecutionRules
         var travel = action.Travel;
         var previousTargetNodeId = travel?.TargetNodeId;
         var travelSpeed = WorldTravelRules.SpeedMultiplier(player.Progression.RealmLevel);
+        var candidateTargetNodeId = !string.IsNullOrWhiteSpace(action.Intent.TargetNodeId)
+            ? action.Intent.TargetNodeId
+            : !string.IsNullOrWhiteSpace(previousTargetNodeId)
+                ? previousTargetNodeId
+                : player.World.NodeId;
+
+        // 领域执行层隐藏节点有效神识兜底防线：未身处该隐藏节点且含根基有效神识未超过门槛时移出失效移动行动。
+        if (worldGraph is not null
+            && worldGraph.TryGetNode(candidateTargetNodeId, out var candidateTargetNode)
+            && candidateTargetNode.Hidden
+            && candidateTargetNode.RequiredConsciousness > 0
+            && !(player.World.EdgeId is null && string.Equals(player.World.NodeId, candidateTargetNodeId, StringComparison.Ordinal)))
+        {
+            var effectiveConsciousness = player.Loadout.CoreAttributes
+                .Levels(gameData?.RealmProgression)
+                .WithGenjiBonus(player.Progression.Genji.Points)
+                .Consciousness;
+            if (effectiveConsciousness <= candidateTargetNode.RequiredConsciousness)
+            {
+                player.RemoveAction(action.Id, incrementVersion: false,
+                    endedAtUnixSeconds: at.ToUnixTimeMilliseconds() / 1000d);
+                events ??= new SimulationEventTail();
+                events.Add(new SimulationEvent(
+                    at,
+                    "action.invalid-dropped",
+                    $"神识不足以感应隐藏目标地点（需神识大于 {candidateTargetNode.RequiredConsciousness:0} 点），移动行动已自动移出队列。",
+                    definition.Id));
+                return null;
+            }
+        }
 
         // 若已有预规划路线，核验其与当前真实物理坐标及移速倍率的一致性；被插队改位或突破提速后自动按现位置重规划。
         if (travel is not null && worldGraph is not null && NeedsTravelReplan(player, action, travel, worldGraph, travelSpeed))
@@ -52,11 +82,7 @@ internal static partial class ActionExecutionRules
         // 如果 travel 状态为空，基于当前玩家位置和意图目标节点进行自愈规划
         if (travel is null)
         {
-            var targetNodeId = !string.IsNullOrWhiteSpace(action.Intent.TargetNodeId)
-                ? action.Intent.TargetNodeId
-                : !string.IsNullOrWhiteSpace(previousTargetNodeId)
-                    ? previousTargetNodeId
-                    : player.World.NodeId;
+            var targetNodeId = candidateTargetNodeId;
             if (worldGraph is not null && worldGraph.ContainsNode(targetNodeId))
             {
                 try
