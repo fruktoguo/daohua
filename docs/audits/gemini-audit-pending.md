@@ -5,7 +5,7 @@
 > 2. 每轮自动审查前，Gemini 会先检查本台账：
 >    - 已存在于本台账且尚未批注的条目，**绝不重复提报**；
 >    - 你可以在任意条目的「**用户裁定批注**」栏填写指令（例如：`同意修复`、`按方案A改`、`不是问题`、`暂不处理`），或在对话中直接告知编号；下一轮自动任务会立即按你的批注执行或排除，并将该条归档移入 [`docs/audits/gemini-audit-resolved.md`](./gemini-audit-resolved.md)。
-> 3. **累计待裁定统计**（截至 2026-12-11 第 36 轮）：当前共 **50** 项待裁定（`GA-PEND-001` ~ `GA-PEND-050`，由 `49` 项升至 `50` 项，本轮新增 `GA-PEND-050`）。
+> 3. **累计待裁定统计**（截至 2026-12-12 第 37 轮）：当前共 **51** 项活跃待裁定（`GA-PEND-001` ~ `GA-PEND-052`，其中 `GA-PEND-039` 已按方案 A 裁定落地并归档至 `gemini-audit-resolved.md`，其余保留原编号不重编；本轮新增 `GA-PEND-051` ~ `GA-PEND-052`）。
 
 ---
 
@@ -728,26 +728,6 @@
 
 ---
 
-### 39. `[GA-PEND-039]` 隐藏地图节点（如五图【焚雷麟墟】）前后端均按不含「根基（`Genji`）」的原始神识等级判定，与内视面板有效神识及破境/斗法六维口径冲突（世界感知门槛口径裁定）
-
-- **首次检出轮次**：2026-12-09 第 28 轮
-- **类别**：大世界隐藏节点准入规则 / 六维「根基」加成一致性裁定
-- **精确位置**：
-  - 后端 4 处判定：`src/Server/EcsPlayerRuntimeAdapter.cs`（`queue.set_anchor`、命石传送、`world.travel`）与 `src/Ecs/Systems/ActionAdmissionSystem.cs:293-299`（队列自动赶路准入）
-  - 协议与前端 4 处判定：`src/Server/Clean/ProtocolSnapshotMapper.cs:426, 434`、`frontend/src/components/WorldMapPanel.tsx:558, 591-598`、`frontend/src/components/QueueLocationPicker.tsx:219`、`frontend/src/components/ItemCodexModal.tsx:91`、`frontend/src/game/itemSources.tsx:555`
-  - 有效六维对照：`src/Domain/Combat/PlayerAttributeResolver.cs:407`、`src/Domain/Player/PlayerAggregate.cs:1461`、`src/Domain/Player/PlayerDuel.cs:488`、`frontend/src/components/InsightPage.tsx:206-220`、`config/game-data/maps/cangwu_ruins.json:189-203`
-- **现象与量化影响**：
-  - 按《总纲》§3.2.4，每点「根基」提升 `+1%` 全六维（`effective = base + ⌈base × genji%⌉`）。战斗属性解析、筑基破境全六维 `>= 99` 门槛与斗法匹配六维均调用 `.WithGenjiBonus(genjiPoints)`，前端内视面板也将神识主数值展示为含根基的有效等级。
-  - 但隐藏节点神识门槛（`WorldTravelRules.CanPerceiveNode`）在前后端均直接读取未叠加根基的原始神识等级。以五图【苍梧玄墟】（`Lv.34~42`）隐藏节点【焚雷麟墟】（`requirements.consciousness: 120`，需 `> 120` 即 `121`）为例：由于单维原始上限为 `3 * Lv`，玩家在 `Lv.34~40` 期间即使凝练满根基、内视面板显示神识已达 `130+`，在大地图上依然无法感知或进入【焚雷麟墟】，必须升至 `Lv.41`（原始神识 `121`）才能解锁。
-- **需二次确认原因**：
-  - 五图隐藏妖王【雷炎麒麟】节点究竟应按「内视面板所见即所得的含根基有效神识 `> 120`」在筑基中前期借根基提前解锁，还是刻意卡死在 `Lv.41`（筑基八层）原始神识 `121` 才放行，属于核心地图节奏与玩法数值设计裁定。
-- **可选方案与推荐项**：
-  - **方案 A（推荐 · 统一为含根基的有效神识，所见即所得）**：后端 4 处与 `ProtocolSnapshotMapper` 统一改为 `Levels(gameData.RealmProgression).WithGenjiBonus(genjiPoints).Consciousness`，前端 4 处统一按 `consciousnessLevel + resolveGenjiBonusPoints(Math.floor(consciousnessLevel), genjiPoints)` 计算有效神识，并在《总纲》§8.3.1 注明为含根基有效神识。
-  - **方案 B（维持原始神识硬门槛并显式说明）**：保持现有裸神识判定不变，在《总纲》§8.3.1、后端 `CONSCIOUSNESS_TOO_LOW` 提示与前端大地图/图鉴条件文案中明确标注「需基础神识（不含根基）> 120」。
-- **用户裁定批注**：`[已裁定 · 方案 A]` —— 用户裁定统一为含根基加成的有效神识「所见即所得」口径（2026-12 修复批次落地）：后端 4 处判定全部改按 `Levels(gameData.RealmProgression).WithGenjiBonus(genjiPoints).Consciousness`（适配器快照取 `Progression.GenjiPoints`，ECS 上下文取 `Progression.Genji.Points`），前端 4 处感知判定统一按共享 helper `resolveEffectiveRootPoints(consciousnessLevel, genjiPoints)` 计算；内视面板与玩家卡六维展示同步由 `基础 (+加成)` 改为「总（基础）」格式（如 `力道 128（96）`），总纲 §3.2.4 与 §8.3.1 已注明口径，前后端回归测试（`MingshiCommandTests.Teleport_HiddenNodeGateUsesEffectiveConsciousnessWithGenjiBonus`、`itemSources.test.mjs` 有效神识用例）已补充。
-
----
-
 ### 40. `[GA-PEND-040]` `frontend/src/assets/scenes/` 下存放 4 张零代码引用的 AI 横幅与纯背景图（`daohua-banner-ai-1/2.webp`、`daohua-pure-bg-1/2.webp`），需确认迁往 `art/` 母模库归档还是保留供后续页面接入（美术资产目录归属裁定）
 
 - **首次检出轮次**：2026-12-09 第 29 轮
@@ -895,29 +875,7 @@
   - 调整群体技能与击杀连锁的随机序号推进方式会直接改变确定性战斗随机流序列，需要按维护规范同步重刷双端冻结黄金向量 `frontend/src/game/simulator/__golden__/parityCases.json`。
 - **唯一推荐方案**：
   - 对齐多段技能与群体进攻符箓既有口径，在群体技能目标循环与 `chainOnKillCount` 每次目标独立结算时逐目标推进 `caster.AttackCount`（或按目标顺位派生子序号），确保每个受击目标拥有独立正交的破招/闪避/暴击随机采样，并在裁定同意后双端同步更新 `frontend/src/game/simulator/__golden__/parityCases.json`。
-
-> **用户裁定批注**：
-
----
-
-### 50. `[GA-PEND-050]` `[待决定]` 边上赶路途中（`World.EdgeId != null`）优先插队的落点/黑名单语义，以及取消或上移跨过前置 `world.travel` 时 `2556e297` 隐式推导默认 `AnchorNodeId` 是否自动解绑
-
-- **首次检出轮次**：2026-12-11 第 36 轮
-- **类别**：行动队列与大世界赶路交互语义 / 默认锚点生命周期裁定
-- **精确位置**：
-  - `src/Ecs/Systems/ActionAdmissionSystem.cs`（`EdgeId != null` 时对 `ExcludedNodeIds` 与节点准入的判定）
-  - `src/Domain/Player/PlayerAggregate.cs`（`Enqueue` / 队列重排 / 删除 `world.travel` 时的 `AnchorNodeId` 维护）
-  - `src/Server/EcsPlayerRuntimeAdapter.cs`（`action.enqueue` 赶路途中默认锚点推导）
-  - `frontend/src/App.tsx`（队列追加、上移与取消交互）
-- **现象与量化影响**：
-  1. `ActionAdmissionSystem.cs` 当前在角色处于边段半途（`World.EdgeId != null`）时豁免了 `ExcludedNodeIds` 节点黑名单检查，并允许无 `AllowedNodeIds` 约束的普通行动直接在半路无节点悬停态下优先插队执行；
-  2. 提交 `2556e297` 为修复赶路途中追加队列丢失目的地锚点，对排在 `world.travel(A -> B)` 之后的追加行动静态写入了 `AnchorNodeId = B`；但当玩家随后手动取消该前置 `world.travel(A -> B)` 或将该行动上移跨过 `world.travel`（意图留在原节点 `A` 执行）时，因静态 `AnchorNodeId == B` 未解绑，`AutoTravelEnabled` 会再次自动插队生成一条赶往 `B` 的旅行，与玩家取消赶路的直觉相悖。
-- **需二次确认原因**：
-  - 改变边上赶路途中「优先插队」的落点规则（半路悬停即刻执行 vs 走完当前边段/退回最近节点）以及引入「显式选点锚定 vs 隐式跟随锚定」双态解绑规则，会直接改变玩家旅途改道与队列编排的操作手感及既有队列协议语义，需你拍板交互口径。
-- **唯一推荐方案**：
-  - 区分「用户显式指定地点（`ExplicitAnchor`）」与「跟随前置 `world.travel` 隐式推导的默认锚点」：当前置 `world.travel` 被删除或条目上移跨过前置 `world.travel` 时，自动联动重算/解绑隐式默认锚点（显式选点则保留）；同时对边上赶路途中（`World.EdgeId != null`）的优先插队改为默认插入在当前边段抵站之后（或先退回/走完最近节点落位后再执行），不再在半路无节点态豁免 `ExcludedNodeIds` 黑名单。
-
-> **用户裁定批注**：
+- **用户裁定批注**：`[待决定]`
 
 ---
 
@@ -946,5 +904,61 @@
   - 上述 5 组属于双向演进（部分是配表润色较新、部分如 `gongde-bound` 是词典补齐了新玩法来源），需确认各组以配表还是词典作为权威中文源及配套英文重译范围。
 - **唯一推荐方案**：
   - 第 1、2、3、5 组以 `config/game-data/` 配表最新文案为准同步刷入 `game.zh.ts` 并微调 `en-US.csv` 对应译文，第 4 组 `item.gongde-bound` 以 `game.zh.ts` 完整来源描述回写 `config/game-data/items/materials.json`；对齐完成后在 `scripts/check-i18n-keys.mjs` 开启配表名称/描述与 `game.zh.ts` 一致性强校验阻断后续漂移。
+- **用户裁定批注**：`[待决定]`
 
-> **用户裁定批注**：
+---
+
+### 50. `[GA-PEND-050]` `[待决定]` 边上赶路途中（`World.EdgeId != null`）优先插队的落点/黑名单语义，以及取消或上移跨过前置 `world.travel` 时 `2556e297` 隐式推导默认 `AnchorNodeId` 是否自动解绑
+
+- **首次检出轮次**：2026-12-11 第 36 轮
+- **类别**：行动队列与大世界赶路交互语义 / 默认锚点生命周期裁定
+- **精确位置**：
+  - `src/Ecs/Systems/ActionAdmissionSystem.cs`（`EdgeId != null` 时对 `ExcludedNodeIds` 与节点准入的判定）
+  - `src/Domain/Player/PlayerAggregate.cs`（`Enqueue` / 队列重排 / 删除 `world.travel` 时的 `AnchorNodeId` 维护）
+  - `src/Server/EcsPlayerRuntimeAdapter.cs`（`action.enqueue` 赶路途中默认锚点推导）
+  - `frontend/src/App.tsx`（队列追加、上移与取消交互）
+- **现象与量化影响**：
+  1. `ActionAdmissionSystem.cs` 当前在角色处于边段半途（`World.EdgeId != null`）时豁免了 `ExcludedNodeIds` 节点黑名单检查，并允许无 `AllowedNodeIds` 约束的普通行动直接在半路无节点悬停态下优先插队执行；
+  2. 提交 `2556e297` 为修复赶路途中追加队列丢失目的地锚点，对排在 `world.travel(A -> B)` 之后的追加行动静态写入了 `AnchorNodeId = B`；但当玩家随后手动取消该前置 `world.travel(A -> B)` 或将该行动上移跨过 `world.travel`（意图留在原节点 `A` 执行）时，因静态 `AnchorNodeId == B` 未解绑，`AutoTravelEnabled` 会再次自动插队生成一条赶往 `B` 的旅行，与玩家取消赶路的直觉相悖。
+- **需二次确认原因**：
+  - 改变边上赶路途中「优先插队」的落点规则（半路悬停即刻执行 vs 走完当前边段/退回最近节点）以及引入「显式选点锚定 vs 隐式跟随锚定」双态解绑规则，会直接改变玩家旅途改道与队列编排的操作手感及既有队列协议语义，需你拍板交互口径。
+- **唯一推荐方案**：
+  - 区分「用户显式指定地点（`ExplicitAnchor`）」与「跟随前置 `world.travel` 隐式推导的默认锚点」：当前置 `world.travel` 被删除或条目上移跨过前置 `world.travel` 时，自动联动重算/解绑隐式默认锚点（显式选点则保留）；同时对边上赶路途中（`World.EdgeId != null`）的优先插队改为默认插入在当前边段抵站之后（或先退回/走完最近节点落位后再执行），不再在半路无节点态豁免 `ExcludedNodeIds` 黑名单。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 51. `[GA-PEND-051]` `[待决定]` 感悟消耗特殊丹方（`IsGanwuCostRecipe`：筑基丹与逆命丹）仍享受「地火引」与建筑产出倍率经 `Math.Ceiling` 稳定双倍产出 2 枚（特殊感悟丹方产出倍率边界裁定）
+
+- **首次检出轮次**：2026-12-12 第 37 轮
+- **类别**：核心养成数值边界 / 特殊感悟丹方产出乘区裁定
+- **精确位置**：
+  - `src/Ecs/Systems/ActionExecutionRules.Timed.cs`（`ScaleOutput` 与 `HasActiveConsumableEffect` 炼丹产出倍率计算）
+  - `src/Domain/Combat/CombatTraitRules.cs`（`IsGanwuCostRecipe` 豁免 `IsSlowCraftEffective`「慢工出细活」）
+  - `config/game-data/actions/alchemy.json`（`alchemy.refine-zhuji-pill`、`alchemy.refine-reverse-fate-pill`）
+  - `frontend/src/game/actionCalculations.ts`（行动产出预览折算）
+- **现象与量化影响**：
+  - 感悟消耗特殊丹方（`IsGanwuCostRecipe`：筑基丹 `alchemy.refine-zhuji-pill` 与逆命丹 `alchemy.refine-reverse-fate-pill`）虽已在 `CombatTraitRules.cs` 豁免「慢工出细活」双倍产出，但在 `ActionExecutionRules.Timed.cs` 中仍享受 `Lv.1` 凡俗持续消耗品「地火引」（`item.alchemy-flame`，单价 22 灵石，`alchemyMultiplier: 1.25`）及节点建筑炼丹产出倍率，经 `ScaleOutput` `Math.Ceiling(1 * 1.25) = 2` 零耗时惩罚 **100% 稳定双倍产出 2 枚**，直接将筑基丹与逆命丹的感悟单价折半。
+- **需二次确认原因**：
+  - 剥离特殊感悟丹方的地火引与建筑产出倍率会直接将玩家单炉筑基丹/逆命丹实际产出从 `2` 枚收紧回基准 `1` 枚，属于核心突破与洗点资源投放数值决策，需你拍板边界。
+- **唯一推荐方案**：
+  - 与 `CombatTraitRules.IsSlowCraftEffective` 保持同一设计口径，对 `definition.IsGanwuCostRecipe` 固定单炉产出 `1` 枚（不叠加普通炼丹产出倍率药剂与节点建筑产出倍率），并在 `HasActiveConsumableEffect` 中对 `IsGanwuCostRecipe` 屏蔽纯产出倍率药剂激活以免白扣地火引库存与持续时长，`frontend/src/game/actionCalculations.ts` 收益预览同步对齐。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 52. `[GA-PEND-052]` `[待决定]` 新增核心绑定资源 `item.ganwu`（「感悟」）缺失专属 `48×48 WebP` 图标与 `art/items/` 高清母模（美术资产生产批次）
+
+- **首次检出轮次**：2026-12-12 第 37 轮
+- **类别**：前端美术资产完整性
+- **精确位置**：
+  - `config/game-data/items/materials.json`（`item.ganwu`「感悟」）
+  - `frontend/src/assets/items/`（缺失 `item.ganwu.webp`）
+  - `art/items/`（缺失 `item.ganwu.png`）
+- **现象与量化影响**：
+  - 新增核心绑定资源 `item.ganwu`（「感悟」）在 `frontend/src/assets/items/` 与 `art/items/` 下尚无专属图标与高分辨率母模，储物袋、独立图鉴及筑基丹/逆命丹炼丹配方原料芯片渲染该资源时退化为文字占位瓦片或空图标。
+- **需二次确认原因**：
+  - 生成正式美术资产需调用本地 ComfyUI `moss-art` 2D 水墨手绘厚涂道具管线，并由你确认灵光玉简/道韵气旋主体视觉构图。
+- **唯一推荐方案**：
+  - 并入 `GA-PEND-028` / `GA-PEND-029` / `GA-PEND-030` 同一批次 `moss-art` 2D 水墨手绘厚涂道具管线，生成高分辨率透明底母模归档至 `art/items/`（`item.ganwu.png`），视觉确认后按 `AGENTS.md` §2 规范降采样导出 `48×48 WebP (q90)` 至 `frontend/src/assets/items/`（`item.ganwu.webp`）。
+- **用户裁定批注**：`[待决定]`
