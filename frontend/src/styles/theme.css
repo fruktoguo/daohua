@@ -439,8 +439,7 @@
 }
 
 :root[data-theme="light"] .insight-genji-badge,
-:root[data-theme="light"] .insight-genji-req.is-met,
-:root[data-theme="light"] .insight-root-genji-bonus {
+:root[data-theme="light"] .insight-genji-req.is-met {
   color: #047857;
 }
 

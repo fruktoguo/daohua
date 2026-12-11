@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
 import { useGameStoreWhenVisible } from '../game/gameStore'
+import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
 import { formatNumber } from '../game/format'
 import { findEquipmentInCatalog, findItemInCatalog, resolveItemMetadata, resolveWorldLocationName } from '../game/ids'
 import { applyWorldTravelSpeed, calculateWorldTravelSpeed } from '../game/worldTravelSpeed'
@@ -555,7 +556,8 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   const items = useGameStoreWhenVisible(hidden, state => state.items)
   const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
   const buildingCatalog = useGameStoreWhenVisible(hidden, state => state.buildings)
-  const consciousness = useGameStoreWhenVisible(hidden, state => state.combat?.consciousnessLevel ?? 0)
+  // 隐藏节点神识门槛按含根基加成的有效神识判定（与服务端 WithGenjiBonus 同口径，内视面板所见即所得）
+  const consciousness = useGameStoreWhenVisible(hidden, state => resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0))
   const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats?.realmLevel ?? 1)
   const travelSpeed = useMemo(() => calculateWorldTravelSpeed(realmLevel), [realmLevel])
   const activeTravel = useGameStoreWhenVisible(
@@ -587,7 +589,7 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
     return { nodeOwner, nodes, edges }
   }, [maps])
 
-  // 隐藏节点感知判定：未标 hidden 为常规节点恒可见；标有 hidden 的节点需玩家神识严格大于要求点数（或玩家肉身正处于该节点）才显现
+  // 隐藏节点感知判定：未标 hidden 为常规节点恒可见；标有 hidden 的节点需玩家有效神识（含根基加成）严格大于要求点数（或玩家肉身正处于该节点）才显现
   const isNodeRevealed = useCallback((node: WorldNodeDefinition) => {
     if (node.hidden && node.requirements?.consciousness !== undefined) {
       if (consciousness <= (node.requirements.consciousness as number) && world.nodeId !== node.nodeId) {

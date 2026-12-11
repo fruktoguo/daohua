@@ -583,8 +583,8 @@ const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCard
                   value={
                     bonus > 0 ? (
                       <>
-                        {level}{' '}
-                        <span className="insight-root-genji-bonus">(+{bonus})</span>
+                        {level + bonus}{' '}
+                        <span className="insight-root-base-level">({level})</span>
                       </>
                     ) : (
                       level

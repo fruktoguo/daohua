@@ -14,6 +14,7 @@ import type {
 } from './types'
 import { DISASSEMBLE_ACTION_ID, disassembleDurationSeconds } from './combatConstants'
 import { getDungeonDifficultyMeta } from './dungeonRules'
+import { resolveEffectiveRootPoints } from './genjiCalculations'
 import type { FloatingAsideCard } from '../components/FloatingPopover'
 import { ItemIcon } from '../components/ItemIcon'
 
@@ -552,7 +553,8 @@ export function resolveItemSources(
     store.maps ?? EMPTY_MAPS,
   )
 
-  const consciousness = store.combat?.consciousnessLevel ?? 0
+  // 隐藏节点神识门槛按含根基加成的有效神识判定（与服务端 WithGenjiBonus 同口径）
+  const consciousness = resolveEffectiveRootPoints(store.combat?.consciousnessLevel ?? 0, store.stats?.genjiPoints ?? 0)
   const currentWorldNodeId = store.world?.nodeId ?? null
   const filterVisibleLocations = (list?: readonly InternalSourceLocation[]): ItemSourceLocation[] | undefined => {
     if (!list || list.length === 0) return undefined

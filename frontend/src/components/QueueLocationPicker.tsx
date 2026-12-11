@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FloatingPopover, FloatingTooltip, type FloatingPlacement } from './FloatingPopover'
 import { useGameStore } from '../game/gameStore'
+import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
 import {
   buildAvailableLocationGroups,
   canEditQueueEntryLocation,
@@ -202,7 +203,7 @@ export interface QueueLocationPickerProps {
  * - 每个队列项内联展示该任务的开始地点（节点名）；
  * - 可修改时点击展开经 FloatingPopover Portal 挂载的双列搜索下拉框（顶部搜索 + 左列区域 / 右列具体节点）；
  * - 严格只展示当前行动可执行且角色已感知的大世界节点，空区域自动隐藏；
- * - 细粒度订阅标量 world.nodeId / world.locationName / consciousnessLevel，避免随整份 world/combat 每帧重绘；
+ * - 细粒度订阅标量 world.nodeId / world.locationName / 有效神识（含根基加成），避免随整份 world/combat 每帧重绘；
  * - 赶路行动、组队参与会话及仅 1 个可执行地点且已选中的行动以只读徽章呈现，切换只读/禁用时自动收起浮层。
  */
 export const QueueLocationPicker = memo(function QueueLocationPicker({
@@ -216,7 +217,8 @@ export const QueueLocationPicker = memo(function QueueLocationPicker({
   const worldNodeId = useGameStore(state => state.world.nodeId)
   const worldLocationName = useGameStore(state => state.world.locationName)
   const maps = useGameStore(state => state.maps)
-  const consciousnessLevel = useGameStore(state => state.combat?.consciousnessLevel ?? 0)
+  // 隐藏节点神识门槛按含根基加成的有效神识判定（与服务端 WithGenjiBonus 同口径）
+  const consciousnessLevel = useGameStore(state => resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0))
   const [open, setOpen] = useState(false)
   const [placement, setPlacement] = useState<FloatingPlacement>('bottom-start')
 

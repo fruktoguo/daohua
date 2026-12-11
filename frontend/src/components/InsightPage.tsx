@@ -871,8 +871,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                       value={
                         dim.genjiBonus > 0 ? (
                           <>
-                            {dim.level}{' '}
-                            <span className="insight-root-genji-bonus">(+{dim.genjiBonus})</span>
+                            {dim.effectiveLevel}{' '}
+                            <span className="insight-root-base-level">({dim.level})</span>
                           </>
                         ) : (
                           dim.level

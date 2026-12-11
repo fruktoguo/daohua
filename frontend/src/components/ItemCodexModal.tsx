@@ -6,6 +6,7 @@ import { getDungeonDifficultyMeta } from '../game/dungeonRules'
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
+import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
 import {
   findEquipmentInCatalog,
   findItemInCatalog,
@@ -90,7 +91,8 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
   const dungeons = useGameStore(state => state.dungeons)
   const buildings = useGameStore(state => state.buildings)
   const maps = useGameStore(state => state.maps)
-  const consciousnessLevel = useGameStore(state => state.combat?.consciousnessLevel ?? 0)
+  // 隐藏节点感知按含根基加成的有效神识口径（与服务端同源），作为刷新依赖保证根基凝练后同步解锁
+  const consciousnessLevel = useGameStore(state => resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0))
   const worldNodeId = useGameStore(state => state.world?.nodeId ?? null)
   const heldAmount = useGameStore(useCallback(state => {
     if (!itemId) return 0

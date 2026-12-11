@@ -411,4 +411,22 @@ test('resolveItemSources: 关联大世界采集、妖兽与追忆副本地点，
     ['node.mist-forest', 'node.secret-valley'],
     '神识满足感知条件后应展示全部采集地点',
   )
+
+  // 含根基加成的有效神识口径（GA-PEND-039 裁定）：基础 40 + 根基 25 点 → 有效 50，恰好等于门槛不满足严格大于，仍不显现
+  setMockState({ combat: { consciousnessLevel: 40 }, stats: { genjiPoints: 25 } })
+  const boundarySense = resolveItemSources('item.mist-herb')
+  assert.deepEqual(
+    boundarySense.gatherings[0].locations?.map(l => l.nodeId),
+    ['node.mist-forest'],
+    '有效神识恰好等于门槛时不满足严格大于判定，隐藏节点仍不显现',
+  )
+
+  // 基础 40 + 根基 30 点 → 有效 52 > 50：根基加成计入后隐藏节点显现（旧口径按基础 40 会误判不可见）
+  setMockState({ combat: { consciousnessLevel: 40 }, stats: { genjiPoints: 30 } })
+  const genjiSense = resolveItemSources('item.mist-herb')
+  assert.deepEqual(
+    genjiSense.gatherings[0].locations?.map(l => l.nodeId),
+    ['node.mist-forest', 'node.secret-valley'],
+    '根基加成计入有效神识后应感知隐藏节点',
+  )
 })

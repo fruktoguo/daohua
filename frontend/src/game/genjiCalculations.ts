@@ -73,6 +73,15 @@ export function resolveGenjiBonusPoints(basePoints: number, genjiPoints: number)
 }
 
 /**
+ * 计算单项六维含根基加成的有效点数（与 `RootAttributeLevels.WithGenjiBonus` 逐项一致：原始点数 + 向上取整加成）。
+ * 大世界隐藏节点神识门槛等「所见即所得」判定均按此有效口径（总纲 §8.3.1）。
+ */
+export function resolveEffectiveRootPoints(basePoints: number, genjiPoints: number): number {
+  const b = Math.max(0, Number.isFinite(basePoints) ? basePoints : 0)
+  return b + resolveGenjiBonusPoints(b, genjiPoints)
+}
+
+/**
  * 计算相对于标准单点基准成本（50% 升级修为）的消耗倍率（与 `GenjiRules.ResolveRelativeCostMultiplier` 一致）。
  */
 export function resolveGenjiRelativeMultiplier(currentPoints: number, maxCap: number): number {

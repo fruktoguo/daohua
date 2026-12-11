@@ -57,6 +57,7 @@ export function isZongmenResidenceNodeId(nodeId: string): boolean {
  * 判定单个大世界节点对当前角色是否已感知可见（与大地图及服务端隐藏节点神识门槛完全同源）：
  * - 普通节点恒可见；
  * - 隐藏节点且声明神识门槛时，仅当神识严格大于门槛或玩家正身处该节点时可见。
+ * - consciousnessLevel 须传入含根基加成的有效神识（resolveEffectiveRootPoints），与服务端 WithGenjiBonus 口径一致。
  */
 export function isWorldNodePerceived(
   node: Pick<WorldNodeDefinition, 'nodeId' | 'hidden' | 'requirements'>,
@@ -99,6 +100,7 @@ export function isActionNodeAllowed(
 export function buildAvailableLocationGroups(params: {
   action: Pick<ActionDefinition, 'availableNodeIds' | 'excludedNodeIds'> | null | undefined
   maps: readonly WorldMapDefinition[]
+  /** 含根基加成的有效神识（resolveEffectiveRootPoints 口径） */
   consciousnessLevel: number
   currentNodeId?: string | null
   /** 秘境副本在行动目录缺失时的兜底限定节点 ID */
