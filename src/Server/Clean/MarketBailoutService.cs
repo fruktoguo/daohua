@@ -855,14 +855,27 @@ public sealed class MarketBailoutService(
     private async ValueTask CancelWandererResidualOrderBestEffortAsync(
         Guid orderId,
         MarketInstrument instrument,
+        CancellationToken cancellationToken) =>
+        await CancelWandererResidualOrderCoreAsync(
+            orderId,
+            instrument,
+            marketRuntime.GetOrderAsync,
+            (id, owner, inst, key, ct) => marketRuntime.CancelAsync(id, owner, inst, key, ct),
+            cancellationToken).ConfigureAwait(false);
+
+    private async ValueTask CancelWandererResidualOrderCoreAsync(
+        Guid orderId,
+        MarketInstrument instrument,
+        Func<Guid, PlayerId, CancellationToken, ValueTask<MarketOrder?>> getOrderAsync,
+        Func<OrderId, PlayerId, MarketInstrument, string, CancellationToken, ValueTask<CancellationResult>> cancelOrderAsync,
         CancellationToken cancellationToken)
     {
         try
         {
-            var active = await marketRuntime.GetOrderAsync(orderId, new PlayerId(MarketBailoutIdentity.PlayerId), cancellationToken).ConfigureAwait(false);
+            var active = await getOrderAsync(orderId, new PlayerId(MarketBailoutIdentity.PlayerId), cancellationToken).ConfigureAwait(false);
             if (active is not null && active.Status is MarketOrderStatus.Active or MarketOrderStatus.PartiallyFilled)
             {
-                var cancellation = await marketRuntime.CancelAsync(
+                var cancellation = await cancelOrderAsync(
                     active.OrderId,
                     new PlayerId(MarketBailoutIdentity.PlayerId),
                     instrument,
@@ -901,18 +914,31 @@ public sealed class MarketBailoutService(
 
     private async ValueTask ClearWandererStaleOrderBestEffortAsync(
         MarketInstrument instrument,
+        CancellationToken cancellationToken) =>
+        await ClearWandererStaleOrderCoreAsync(
+            instrument,
+            marketRuntime.GetActiveOrder,
+            marketRuntime.GetOrderAsync,
+            (id, owner, inst, key, ct) => marketRuntime.CancelAsync(id, owner, inst, key, ct),
+            cancellationToken).ConfigureAwait(false);
+
+    private async ValueTask ClearWandererStaleOrderCoreAsync(
+        MarketInstrument instrument,
+        Func<PlayerId, MarketInstrument, MarketOrder?> getActiveOrder,
+        Func<Guid, PlayerId, CancellationToken, ValueTask<MarketOrder?>> getOrderAsync,
+        Func<OrderId, PlayerId, MarketInstrument, string, CancellationToken, ValueTask<CancellationResult>> cancelOrderAsync,
         CancellationToken cancellationToken)
     {
         try
         {
             var wandererId = new PlayerId(MarketBailoutIdentity.PlayerId);
-            if (marketRuntime.GetActiveOrder(wandererId, instrument) is { } stale)
+            if (getActiveOrder(wandererId, instrument) is { } stale)
             {
-                await marketRuntime.CancelAsync(
-                    stale.OrderId,
-                    wandererId,
+                await CancelWandererResidualOrderCoreAsync(
+                    stale.OrderId.Value,
                     instrument,
-                    $"market-cancel:{MarketBailoutIdentity.PlayerId:D}:{stale.OrderId.Value:D}",
+                    getOrderAsync,
+                    cancelOrderAsync,
                     cancellationToken).ConfigureAwait(false);
             }
         }

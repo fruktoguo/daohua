@@ -20,6 +20,7 @@ import {
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
 import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
+import { resolvePresetCandidateEquipment } from '../game/loadoutPresets'
 import { resolveEffectiveConsumableSpeedBonuses } from '../game/sustainedConsumables'
 import {
   findEquipmentInCatalog,
@@ -118,6 +119,10 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   const items = useGameStoreWhenVisible(hidden, state => state.items)
   const equipment = useGameStoreWhenVisible(hidden, state => state.equipment)
   const combatEquipment = useGameStoreWhenVisible(hidden, state => state.combat?.equipment)
+  const presets = useGameStoreWhenVisible(hidden, state => state.combat?.presets)
+  const techniqueExperiences = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences)
+  const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats?.realmLevel ?? 1) ?? 1
+  const queueEntries = useGameStoreWhenVisible(hidden, state => state.queue?.entries)
   const enhancementTechExp = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences?.enhancement ?? 0)
   const actions = useGameStoreWhenVisible(hidden, state => state.actions)
   const buildingSpeed = useGameStoreWhenVisible(hidden, state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
@@ -159,10 +164,28 @@ export const SecretArtOperations = memo(function SecretArtOperations({
   const queueLength = useGameStoreWhenVisible(hidden, state => state.queue?.entries?.length ?? 0)
   const isActive = activeEntryId !== null
 
-  const wornAtSelection = loadout.id ? undefined : combatEquipment
-  const occupied = useGameStoreWhenVisible(
-    hidden,
-    state => getOccupiedEquipmentCounts(wornAtSelection, state.queue?.entries),
+  const selectedPreset = useMemo(
+    () => (loadout.id ? (presets?.find(p => p.id === loadout.id) ?? null) : null),
+    [loadout.id, presets],
+  )
+  const wornAtSelection = useMemo(
+    () =>
+      selectedPreset && equipment
+        ? resolvePresetCandidateEquipment({
+            preset: selectedPreset,
+            currentEquipment: combatEquipment,
+            equipmentCatalog: equipment,
+            inventory,
+            queueEntries,
+            realmLevel,
+            techniqueExperiences,
+          })
+        : combatEquipment,
+    [combatEquipment, equipment, inventory, queueEntries, realmLevel, selectedPreset, techniqueExperiences],
+  )
+  const occupied = useMemo(
+    () => (hidden ? new Map<string, number>() : getOccupiedEquipmentCounts(wornAtSelection, queueEntries)),
+    [hidden, queueEntries, wornAtSelection],
   )
   const candidates = useMemo(
     () => (hidden ? [] : collectSecretArtCandidates(operation, inventory, items, equipment, occupied, actions, t)),

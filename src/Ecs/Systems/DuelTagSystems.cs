@@ -60,8 +60,15 @@ internal sealed class DuelResolveActionSystem : YuoSystem<DuelActorComponent, Co
         var side = CombatActSystem.SymmetricUnitSide(encounter.Seed, unit.Side, unit.SideIndex);
         var target = SelectTarget(opponents, encounter.Seed, side, unit.AttackCount, CombatActSystem.SymmetricResolveTargetChannel,
             encounter: encounter);
+        int? preclearedPending = battle.PendingWave is null
+            ? null
+            : battle.CastingAtWaveStart is not null && battle.CastingAtWaveStart.TryGetValue(unit, out var pendingIdx)
+                ? pendingIdx
+                : -1;
         CombatActSystem.ResolvePending(encounter, unit, allies, opponents, target, side, ref battle.Phase.Events,
-            battle.CastingAtWaveStart);
+            battle.CastingAtWaveStart, preclearedPending);
+        if (battle.PendingWave is null)
+            CombatActSystem.InterruptDeadUnits(encounter);
         battle.Consumed = true;
     }
 }
@@ -73,6 +80,7 @@ internal sealed class DuelCommitActionWaveSystem : YuoSystem<DuelBattleComponent
     {
         battle.PendingWave!.Commit(battle.Encounter, ref battle.Phase.Events);
         battle.Encounter.FlushAliveCountNotifications();
+        CombatActSystem.InterruptDeadUnits(battle.Encounter);
         battle.Consumed = true;
     }
 }

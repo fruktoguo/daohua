@@ -377,6 +377,7 @@ public sealed record PlayerCombatBuffState(IReadOnlyList<CombatBuffCarry> Buffs)
         for (var i = 0; i < Buffs.Count; i++)
         {
             var carry = Buffs[i];
+            if (carry.RemainingSeconds <= 0) continue;
             var expiresAt = battleElapsedSeconds + carry.RemainingSeconds;
             // 效果载荷引用直传：携带与战内共享同一通道形态，只换到期时刻（同 BuffId 覆盖）。
             unit.SetBuff(new CombatBuffState(carry.BuffId,

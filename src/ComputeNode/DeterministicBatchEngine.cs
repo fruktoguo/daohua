@@ -188,7 +188,7 @@ public sealed class DeterministicBatchEngine : IDisposable
 
         return new StoredSection(
             playerId, section.Kind, section.Version, SectionCodec.CurrentSchemaVersion,
-            SectionCodec.RawJson, raw, raw.Length, section.Checksum, now);
+            SectionCodec.RawJson, raw, raw.Length, checksum, now);
     }
 
     /// <summary>存储编码到线编码的映射（与主服 ComputeSectionCodec.ToWire 镜像）。</summary>

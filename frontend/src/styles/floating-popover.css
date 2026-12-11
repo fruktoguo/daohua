@@ -47,20 +47,20 @@
 }
 
 .daohua-floating-column--main:has(> .daohua-floating-card--small) {
-  width: min(240px, calc(100vw - 24px));
+  width: min(240px, calc((100vw - 24px) / var(--floating-scale, 1)));
 }
 
 .daohua-floating-column--main:has(> .daohua-floating-card--medium) {
-  width: min(300px, calc(100vw - 24px));
+  width: min(300px, calc((100vw - 24px) / var(--floating-scale, 1)));
 }
 
 .daohua-floating-column--main:has(> .daohua-floating-card--large) {
-  width: min(380px, calc(100vw - 24px));
+  width: min(380px, calc((100vw - 24px) / var(--floating-scale, 1)));
 }
 
 .daohua-floating-column--aside {
   flex: 0 0 auto;
-  width: min(220px, calc(100vw - 24px));
+  width: min(220px, calc((100vw - 24px) / var(--floating-scale, 1)));
 }
 
 /* 交互型浮层 (支持点击内部菜单/按钮) */
@@ -112,7 +112,7 @@
 .daohua-floating-card {
   position: relative;
   /* 默认采用 medium 标准 300px 宽度，避免宽窄不一 */
-  width: min(300px, calc(100vw - 24px));
+  width: min(300px, calc((100vw - 24px) / var(--floating-scale, 1)));
   max-height: calc((100vh - 24px) / var(--floating-scale, 1));
   overflow-y: auto;
   overflow-x: hidden;
@@ -133,21 +133,21 @@
 
 /* 标准尺寸预设 */
 .daohua-floating-card--small {
-  width: min(240px, calc(100vw - 24px));
+  width: min(240px, calc((100vw - 24px) / var(--floating-scale, 1)));
 }
 
 .daohua-floating-card--medium {
-  width: min(300px, calc(100vw - 24px));
+  width: min(300px, calc((100vw - 24px) / var(--floating-scale, 1)));
 }
 
 .daohua-floating-card--large {
-  width: min(380px, calc(100vw - 24px));
+  width: min(380px, calc((100vw - 24px) / var(--floating-scale, 1)));
 }
 
 .daohua-floating-card--auto {
   width: auto;
   min-width: 180px;
-  max-width: min(420px, calc(100vw - 24px));
+  max-width: min(420px, calc((100vw - 24px) / var(--floating-scale, 1)));
 }
 
 /* 滚动条精细化 */
@@ -219,7 +219,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(220px, calc(100vw - 24px));
+  width: min(220px, calc((100vw - 24px) / var(--floating-scale, 1)));
 }
 
 .daohua-floating-aside-card {
@@ -440,13 +440,13 @@
 .daohua-floating-aside-card[data-aside-id="quantity-aside-card"] {
   min-width: unset;
   width: max-content;
-  max-width: min(320px, calc(100vw - 24px));
+  max-width: min(320px, calc((100vw - 24px) / var(--floating-scale, 1)));
   padding: 6px 10px;
 }
 /* 通用描述信息副气泡 (Description Aside Card) */
 .daohua-floating-aside-card[data-aside-id*="description"] {
   min-width: 220px;
-  max-width: min(280px, calc(100vw - 24px));
+  max-width: min(280px, calc((100vw - 24px) / var(--floating-scale, 1)));
 }
 
 .daohua-floating-aside-desc {
@@ -632,7 +632,7 @@
 /* 物品获取途径来源副气泡 (Item Sources Aside Card) */
 .daohua-floating-aside-card[data-aside-id*="aside-item-sources-"] {
   min-width: 260px;
-  max-width: min(340px, calc(100vw - 24px));
+  max-width: min(340px, calc((100vw - 24px) / var(--floating-scale, 1)));
 }
 
 .daohua-source-aside-container {
@@ -1682,6 +1682,14 @@
   .daohua-floating-card {
     width: min(300px, calc((100vw - 16px) / var(--floating-scale, 1)));
     max-width: calc((100vw - 16px) / var(--floating-scale, 1));
+  }
+
+  .daohua-floating-card--large {
+    width: min(380px, calc((100vw - 16px) / var(--floating-scale, 1)));
+  }
+
+  .daohua-floating-layer--composite .daohua-floating-card {
+    width: 100%;
   }
 
   .daohua-floating-aside-card {

@@ -272,6 +272,9 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   }, [])
 
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null)
+  const selectedPostIdRef = useRef<string | null>(null)
+  selectedPostIdRef.current = selectedPostId
+  const prevSelectedPostIdRef = useRef<string | null>(null)
   const [detail, setDetail] = useState<GuidePostDetailDto | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
@@ -451,6 +454,19 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   // 拉取选中帖子详情（含评论流；提问帖主打开时服务端自动清红点）
   useEffect(() => {
+    if (prevSelectedPostIdRef.current !== selectedPostId) {
+      prevSelectedPostIdRef.current = selectedPostId
+      setDetail(null)
+      setDetailError(null)
+      setCommentInput('')
+      setUnlockConfirmOpen(false)
+      setDeleteConfirmOpen(false)
+      setPendingTipAmount(null)
+      setAcceptTarget(null)
+      setAcceptTipInput('0')
+      setMeritTipTarget(null)
+      setMeritTipInput('10')
+    }
     if (!selectedPostId) {
       setDetail(null)
       setDetailError(null)
@@ -467,7 +483,14 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
     fetchGuideDetail(targetId, controller.signal)
       .then(dto => {
-        if (controller.signal.aborted || !mountedRef.current || sessionGen !== getSessionGeneration()) return
+        if (
+          controller.signal.aborted ||
+          !mountedRef.current ||
+          sessionGen !== getSessionGeneration() ||
+          selectedPostIdRef.current !== targetId
+        ) {
+          return
+        }
         if (dto.board && dto.board !== boardRef.current) {
           setBoard(dto.board)
         }
@@ -492,7 +515,14 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
           : p)))
       })
       .catch(err => {
-        if (controller.signal.aborted || !mountedRef.current || sessionGen !== getSessionGeneration()) return
+        if (
+          controller.signal.aborted ||
+          !mountedRef.current ||
+          sessionGen !== getSessionGeneration() ||
+          selectedPostIdRef.current !== targetId
+        ) {
+          return
+        }
         setDetailError(resolveApiErrorMessage(err, getForumApiErrorCodeMap(requestBoard), fallbackKey, t))
         setDetailLoading(false)
       })
@@ -729,7 +759,9 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     try {
       const created = await createForumComment(targetPostId, trimmed)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      setCommentInput('')
+      if (selectedPostIdRef.current === targetPostId) {
+        setCommentInput('')
+      }
       setDetail(prev => (prev?.postId === targetPostId
         ? {
             ...prev,
@@ -798,8 +830,10 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     try {
       const res = await acceptQuestionComment(targetPostId, targetCommentId, parsedTip)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      setAcceptTarget(null)
-      setAcceptTipInput('0')
+      if (selectedPostIdRef.current === targetPostId) {
+        setAcceptTarget(null)
+        setAcceptTipInput('0')
+      }
       setDetail(prev => (prev?.postId === targetPostId ? res.detail : prev))
       if (res.detail.forumSummary) {
         useForumStore.getState().applySummary(res.detail.forumSummary)
@@ -841,8 +875,10 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     try {
       const res = await tipForumCommentMerit(targetPostId, targetCommentId, parsed)
       if (!mountedRef.current || sessionGen !== getSessionGeneration()) return
-      setMeritTipTarget(null)
-      setMeritTipInput('10')
+      if (selectedPostIdRef.current === targetPostId) {
+        setMeritTipTarget(null)
+        setMeritTipInput('10')
+      }
       setDetail(prev => (prev?.postId === targetPostId
         ? {
             ...prev,

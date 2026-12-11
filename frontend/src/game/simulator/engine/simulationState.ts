@@ -36,6 +36,7 @@ import type {
   CombatBuffCarryState,
   PlayerAttributes,
   PlayerState,
+  SimulatorAbilitySlotDto,
   SimulatorAssetDto,
   SimulatorCombatBuffCarryDto,
   SimulatorCombatSkillCooldownDto,
@@ -399,6 +400,30 @@ export function combatBuffCarryToDto(carry: CombatBuffCarryState): SimulatorComb
   }
 }
 
+export interface SimCombatWaveAbility {
+  slot: SimulatorAbilitySlotDto
+  triggers: TriggerConditionJson[] | null
+}
+
+/** 对应 `PlayerLoadoutPresets.CaptureWaveAbilities`：定格单人战斗波开场功法/符箓槽及有效触发条件。 */
+export function captureWaveAbilities(
+  state: Pick<PlayerState, 'abilitySlots' | 'abilityTriggers' | 'consumableTriggers'>,
+): SimCombatWaveAbility[] {
+  const result: SimCombatWaveAbility[] = []
+  for (let i = 0; i < state.abilitySlots.length; i++) {
+    const slot = state.abilitySlots[i]
+    const id = slot.abilityId
+    if (!id) continue
+    const map = id.startsWith('item.') ? state.consumableTriggers : state.abilityTriggers
+    const triggers = map?.[id]
+    result.push({
+      slot: { abilityId: id, level: slot.level },
+      triggers: triggers ? triggers.map((rule) => ({ ...rule })) : null,
+    })
+  }
+  return result
+}
+
 export interface ExpeditionEnemyState {
   enemyId: string
   state: CombatantSnapshot
@@ -435,6 +460,8 @@ export interface SimCombatExpeditionState {
   playerState: CombatantSnapshot | null
   /** 仅单人同行动的非交锋相位携带双极；剩余战斗秒数冻结。 */
   soloConversionCarry?: CombatBuffCarryState[]
+  /** 单人波开场定格的功法 ID、等级与自定义条件快照；恢复本波时读条与冷却仍绑定原功法。 */
+  playerWaveAbilities?: SimCombatWaveAbility[] | null
   originNodeId: string | null
   isPinned: boolean
   selfIndex: number

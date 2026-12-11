@@ -755,7 +755,15 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       let resizeObserver: ResizeObserver | null = null
       if (typeof ResizeObserver !== 'undefined' && floatingRef.current) {
         resizeObserver = new ResizeObserver(() => {
-          updatePosition()
+          if (repositionRafRef.current === null) {
+            repositionRafRef.current = window.requestAnimationFrame(() => {
+              repositionRafRef.current = null
+              if (floatingRef.current) {
+                syncWrappedBonusLabels(floatingRef.current)
+              }
+              updatePosition()
+            })
+          }
         })
         resizeObserver.observe(floatingRef.current)
         const targetAnchor = getEffectiveAnchorElement()

@@ -6,9 +6,25 @@
  * 2. 对已含 `{{kind:id|label}}` 标记的片段保持幂等透传（如 `combat.skill`），绝不重复包裹；
  * 3. 将纯文本事件（`action.completed`、`combat.*`、`dungeon.*`、`auto-use.*`）中的物品、装备、怪物、遭遇、秘境、行动、状态与暴击/闪避机制升级为标准富文本引用胶囊。
  */
+import { zhCN } from '../../i18n/locales/zh-CN.ts'
 import type { SimulatorCombatUnitStatDto, SimulatorEventDto } from './simulatorTypes.ts'
 
-export type SimulatorRichRefKind = 'item' | 'enemy' | 'encounter' | 'action' | 'ability' | 'buff' | 'mechanic'
+export type SimulatorRichRefKind =
+  | 'item'
+  | 'enemy'
+  | 'encounter'
+  | 'dungeon'
+  | 'action'
+  | 'ability'
+  | 'buff'
+  | 'mechanic'
+
+export interface SimulatorMonsterEntityLike {
+  enemyId?: string
+  monsterId?: string
+  id?: string
+  name: string
+}
 
 export interface SimulatorNamedEntityInput {
   items?: ReadonlyArray<{ itemId?: string; id?: string; name: string }>
@@ -18,7 +34,11 @@ export interface SimulatorNamedEntityInput {
     encounterId?: string
     id?: string
     name: string
-    enemies?: ReadonlyArray<{ enemyId?: string; id?: string; name: string }>
+    enemy?: SimulatorMonsterEntityLike | null
+    randomSpawns?: ReadonlyArray<{ enemy?: SimulatorMonsterEntityLike | null }>
+    eliteEnemies?: ReadonlyArray<SimulatorMonsterEntityLike>
+    bossEnemies?: ReadonlyArray<SimulatorMonsterEntityLike>
+    enemies?: ReadonlyArray<SimulatorMonsterEntityLike>
   }>
   maps?: ReadonlyArray<{
     mapId?: string
@@ -28,7 +48,10 @@ export interface SimulatorNamedEntityInput {
       nodeId?: string
       id?: string
       name: string
-      nearbyMonsters?: ReadonlyArray<{ enemyId?: string; id?: string; name: string }>
+      monsters?: ReadonlyArray<SimulatorMonsterEntityLike>
+      eliteEnemies?: ReadonlyArray<SimulatorMonsterEntityLike>
+      bossEnemies?: ReadonlyArray<SimulatorMonsterEntityLike>
+      nearbyMonsters?: ReadonlyArray<SimulatorMonsterEntityLike>
     }>
   }>
   dungeons?: ReadonlyArray<{ dungeonId?: string; id?: string; name: string }>
@@ -48,6 +71,7 @@ export interface SimulatorEventRichLookup {
   itemsByName: ReadonlyMap<string, string>
   enemiesByName: ReadonlyMap<string, string>
   encountersByName: ReadonlyMap<string, string>
+  dungeonsByName: ReadonlyMap<string, string>
   actionsByName: ReadonlyMap<string, string>
   abilitiesByName: ReadonlyMap<string, string>
   buffsByName: ReadonlyMap<string, string>
@@ -67,6 +91,7 @@ function pickEntityId(entry: {
   actionId?: string
   buffId?: string
   enemyId?: string
+  monsterId?: string
   id?: string
 }): string {
   return (
@@ -78,9 +103,57 @@ function pickEntityId(entry: {
     ?? entry.actionId
     ?? entry.buffId
     ?? entry.enemyId
+    ?? entry.monsterId
     ?? entry.id
     ?? ''
   ).trim()
+}
+
+function resolveBuiltinZhEntityName(kind: SimulatorRichRefKind, id: string): string | undefined {
+  if (!id) return undefined
+  const gameDict = zhCN.game as Record<string, unknown>
+  switch (kind) {
+    case 'item': {
+      const items = gameDict.item as Record<string, { label?: string } | undefined> | undefined
+      return items?.[id]?.label?.trim()
+    }
+    case 'ability': {
+      const abilities = gameDict.ability as Record<string, { name?: string } | undefined> | undefined
+      return abilities?.[id]?.name?.trim()
+    }
+    case 'enemy': {
+      const monsters = gameDict.monster as Record<string, { name?: string } | undefined> | undefined
+      return monsters?.[id]?.name?.trim()
+    }
+    case 'encounter': {
+      const encounters = gameDict.encounter as Record<string, { name?: string } | undefined> | undefined
+      return encounters?.[id]?.name?.trim()
+    }
+    case 'dungeon': {
+      const dungeons = gameDict.dungeon as Record<string, { name?: string } | undefined> | undefined
+      return dungeons?.[id]?.name?.trim()
+    }
+    case 'action': {
+      const actions = gameDict.action as Record<string, { name?: string } | undefined> | undefined
+      return actions?.[id]?.name?.trim()
+    }
+    case 'buff': {
+      if (id.startsWith('ability-buff:')) {
+        const raw = id.slice('ability-buff:'.length)
+        const colonIdx = raw.indexOf(':')
+        const cleanId = colonIdx > 0 ? raw.slice(0, colonIdx) : raw
+        return cleanId.startsWith('item.')
+          ? resolveBuiltinZhEntityName('item', cleanId)
+          : resolveBuiltinZhEntityName('ability', cleanId)
+      }
+      const baseId = id.includes(':') ? id.slice(0, id.indexOf(':')) : id
+      const shortKey = baseId.startsWith('buff.') ? baseId.slice('buff.'.length) : baseId
+      const buffDict = zhCN.combat.trigger.buff as Record<string, string | undefined>
+      return (buffDict[shortKey] ?? buffDict[baseId])?.trim()
+    }
+    default:
+      return undefined
+  }
 }
 
 function sortCandidatesLongestFirst(entries: CandidateRef[]): CandidateRef[] {
@@ -106,72 +179,77 @@ export function buildSimulatorEventRichLookup(source: SimulatorNamedEntityInput)
   const itemsByName = new Map<string, string>()
   const enemiesByName = new Map<string, string>()
   const encountersByName = new Map<string, string>()
+  const dungeonsByName = new Map<string, string>()
   const actionsByName = new Map<string, string>()
   const abilitiesByName = new Map<string, string>()
   const buffsByName = new Map<string, string>([['燃烧', 'buff.ranhun']])
 
+  const registerNamed = (map: Map<string, string>, kind: SimulatorRichRefKind, id: string, rawName?: string) => {
+    if (!id) return
+    const trimmed = (rawName ?? '').trim()
+    if (trimmed && !map.has(trimmed)) map.set(trimmed, id)
+    const zhName = resolveBuiltinZhEntityName(kind, id)
+    if (zhName && !map.has(zhName)) map.set(zhName, id)
+  }
+
   const registerItem = (id: string, rawName: string) => {
+    if (!id) return
     const name = rawName.trim()
-    if (!id || !name) return
-    if (!itemsById.has(id)) itemsById.set(id, name)
-    if (!itemsByName.has(name)) itemsByName.set(name, id)
+    const zhName = resolveBuiltinZhEntityName('item', id)
+    const preferred = name || zhName || ''
+    if (preferred && !itemsById.has(id)) itemsById.set(id, preferred)
+    registerNamed(itemsByName, 'item', id, name)
+  }
+
+  const registerMonster = (mon?: SimulatorMonsterEntityLike | null) => {
+    if (!mon) return
+    const enemyId = pickEntityId(mon)
+    registerNamed(enemiesByName, 'enemy', enemyId, mon.name)
   }
 
   for (const item of source.items ?? []) registerItem(pickEntityId(item), item.name)
   for (const eq of source.equipment ?? []) registerItem(pickEntityId(eq), eq.name)
   for (const ab of source.abilities ?? []) {
-    const id = pickEntityId(ab)
-    const name = ab.name.trim()
-    if (id && name && !abilitiesByName.has(name)) abilitiesByName.set(name, id)
+    registerNamed(abilitiesByName, 'ability', pickEntityId(ab), ab.name)
   }
   for (const enc of source.encounters ?? []) {
-    const id = pickEntityId(enc)
-    const name = enc.name.trim()
-    if (id && name && !encountersByName.has(name)) encountersByName.set(name, id)
-    for (const enemy of enc.enemies ?? []) {
-      const enemyId = pickEntityId(enemy)
-      const enemyName = enemy.name.trim()
-      if (enemyId && enemyName && !enemiesByName.has(enemyName)) enemiesByName.set(enemyName, enemyId)
-    }
+    registerNamed(encountersByName, 'encounter', pickEntityId(enc), enc.name)
+    registerMonster(enc.enemy)
+    for (const spawn of enc.randomSpawns ?? []) registerMonster(spawn?.enemy)
+    for (const elite of enc.eliteEnemies ?? []) registerMonster(elite)
+    for (const boss of enc.bossEnemies ?? []) registerMonster(boss)
+    for (const enemy of enc.enemies ?? []) registerMonster(enemy)
   }
   for (const map of source.maps ?? []) {
     for (const node of map.nodes ?? []) {
-      for (const mon of node.nearbyMonsters ?? []) {
-        const enemyId = pickEntityId(mon)
-        const enemyName = mon.name.trim()
-        if (enemyId && enemyName && !enemiesByName.has(enemyName)) enemiesByName.set(enemyName, enemyId)
-      }
+      for (const mon of node.monsters ?? []) registerMonster(mon)
+      for (const elite of node.eliteEnemies ?? []) registerMonster(elite)
+      for (const boss of node.bossEnemies ?? []) registerMonster(boss)
+      for (const mon of node.nearbyMonsters ?? []) registerMonster(mon)
     }
   }
   for (const stat of source.combatStats ?? []) {
     if (stat.unitKey.startsWith('monster:')) {
       const enemyId = stat.unitKey.slice('monster:'.length).trim()
-      const enemyName = stat.displayName.trim()
-      if (enemyId && enemyName && !enemiesByName.has(enemyName)) enemiesByName.set(enemyName, enemyId)
+      registerNamed(enemiesByName, 'enemy', enemyId, stat.displayName)
     }
   }
   for (const dungeon of source.dungeons ?? []) {
     const id = pickEntityId(dungeon)
-    const name = dungeon.name.trim()
-    if (id && name) {
-      if (!encountersByName.has(name)) encountersByName.set(name, id)
-      if (!actionsByName.has(name)) actionsByName.set(name, id)
-    }
+    registerNamed(dungeonsByName, 'dungeon', id, dungeon.name)
+    registerNamed(actionsByName, 'dungeon', id, dungeon.name)
   }
   for (const act of source.actions ?? []) {
-    const id = pickEntityId(act)
-    const name = act.name.trim()
-    if (id && name && !actionsByName.has(name)) actionsByName.set(name, id)
+    registerNamed(actionsByName, 'action', pickEntityId(act), act.name)
   }
   for (const buff of source.buffs ?? []) {
-    const id = pickEntityId(buff)
-    const name = buff.name.trim()
-    if (id && name && !buffsByName.has(name)) buffsByName.set(name, id)
+    registerNamed(buffsByName, 'buff', pickEntityId(buff), buff.name)
   }
 
   const itemEntries = buildSortedRefs('item', itemsByName)
   const enemyEntries = buildSortedRefs('enemy', enemiesByName)
   const encounterEntries = buildSortedRefs('encounter', encountersByName)
+  const dungeonEntries = buildSortedRefs('dungeon', dungeonsByName)
   const actionEntries = buildSortedRefs('action', actionsByName)
   const abilityEntries = buildSortedRefs('ability', abilitiesByName)
   const buffEntries = buildSortedRefs('buff', buffsByName)
@@ -194,12 +272,13 @@ export function buildSimulatorEventRichLookup(source: SimulatorNamedEntityInput)
     itemsByName,
     enemiesByName,
     encountersByName,
+    dungeonsByName,
     actionsByName,
     abilitiesByName,
     buffsByName,
     itemEntries: mergeUniqueByName([itemEntries, buffEntries]),
-    combatEntries: mergeUniqueByName([enemyEntries, encounterEntries, itemEntries, buffEntries]),
-    genericEntries: mergeUniqueByName([enemyEntries, itemEntries, abilityEntries, encounterEntries, actionEntries, buffEntries]),
+    combatEntries: mergeUniqueByName([dungeonEntries, enemyEntries, encounterEntries, itemEntries, buffEntries]),
+    genericEntries: mergeUniqueByName([dungeonEntries, enemyEntries, itemEntries, abilityEntries, encounterEntries, actionEntries, buffEntries]),
   }
 }
 
@@ -272,8 +351,13 @@ export function formatSimulatorEventRichMessage(
   if (!raw) return raw
 
   if (ev.code === 'action.completed' && !raw.includes('{{')) {
-    const actionId = (ev.actionId ?? '').trim() || lookup.actionsByName.get(raw.trim()) || ''
-    let result = actionId ? `完成行动 {{action:${actionId}|${raw}}}` : `完成行动 ${raw}`
+    const actionId =
+      (ev.actionId ?? '').trim()
+      || lookup.dungeonsByName.get(raw.trim())
+      || lookup.actionsByName.get(raw.trim())
+      || ''
+    const actionRefKind: SimulatorRichRefKind = actionId.startsWith('dungeon.') ? 'dungeon' : 'action'
+    let result = actionId ? `完成行动 {{${actionRefKind}:${actionId}|${raw}}}` : `完成行动 ${raw}`
     const deltas = ev.itemDeltas
     if (deltas) {
       const keys = Object.keys(deltas)

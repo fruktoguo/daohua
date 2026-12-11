@@ -188,6 +188,10 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
     }
   }, [instruments, selectedItemId, setSelectedItemId])
 
+  useEffect(() => {
+    setOrderModal(null)
+  }, [selectedItemId, detailLevel, playerId])
+
   const selected = instruments.find(item => item.itemId === selectedItemId) ?? null
   const isEquipment = selected !== null && isEquipmentInstrument(selected)
   // 装备在等级选择视图时 detailLevel=null（拉变体摘要），进入详情后为具体等级拉对应盘口；

@@ -129,7 +129,7 @@ function itemAmount(inventory: InventoryItem[], itemId: string): number {
 function resolveQueueEntryName(
   entry: QueueEntry,
   actions?: readonly ActionDefinition[],
-  world?: WorldState,
+  world?: Pick<WorldState, 'mapId' | 'nodeId' | 'locationName'>,
   maps?: readonly WorldMapDefinition[],
 ): string {
   const localized = resolveQueueActionName(entry, actions, world, maps)
@@ -483,7 +483,13 @@ const CombatActionProgress = memo(function CombatActionProgress({ entry }: { ent
  */
 const CurrentActionCard = memo(function CurrentActionCard({ entry, departing = false, onStop }: { entry: QueueEntry; departing?: boolean; onStop?: () => void }): React.JSX.Element {
   const t = useT()
-  const world = useGameStore(state => state.world)
+  const worldMapId = useGameStore(state => state.world.mapId)
+  const worldNodeId = useGameStore(state => state.world.nodeId)
+  const worldLocationName = useGameStore(state => state.world.locationName)
+  const worldAnchor = useMemo(
+    () => ({ mapId: worldMapId, nodeId: worldNodeId, locationName: worldLocationName }),
+    [worldLocationName, worldMapId, worldNodeId],
+  )
   const maps = useGameStore(state => state.maps)
   const queuePaused = useGameStore(state => state.queue.paused)
   const requiredSpiritStone = entry.parameters?.spiritStone && entry.parameters.spiritStone > 0
@@ -516,7 +522,7 @@ const CurrentActionCard = memo(function CurrentActionCard({ entry, departing = f
       </span>
       <div className="qc-main">
         <div className="qc-title">
-          <strong>{resolveQueueEntryName(entry, undefined, world, maps)}</strong>
+          <strong>{resolveQueueEntryName(entry, undefined, worldAnchor, maps)}</strong>
           {combatTierLabel && (
             <span className="combat-tier-tag">{combatTierLabel}</span>
           )}
@@ -2886,11 +2892,16 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
   const abilityLevelsKey = useGameStoreWhenVisible(hidden, state => buildCombatAbilityLevelsKey(state.combat?.abilityExperiences))
   const abilities = useGameStoreWhenVisible(hidden, state => state.abilities)
   const itemCatalog = useGameStoreWhenVisible(hidden, state => state.items)
-  const hasEquippedTalisman = Boolean(abilitySlots?.some(slot => slot.abilityId?.startsWith('item.')))
-  const inventory = useGameStoreWhenVisible(
-    hidden || (!pickerTarget && !hasEquippedTalisman),
-    state => state.inventory,
-  ) ?? EMPTY_INVENTORY_LIST
+  const equippedTalismanIds = useMemo(() => {
+    if (!abilitySlots) return []
+    const ids: string[] = []
+    for (let i = 1; i < abilitySlots.length; i++) {
+      const id = abilitySlots[i]?.abilityId
+      if (id && id.startsWith('item.') && !ids.includes(id)) ids.push(id)
+    }
+    return ids
+  }, [abilitySlots])
+  const hasEquippedTalisman = equippedTalismanIds.length > 0
   const traitIds = useGameStoreWhenVisible(hidden, state => state.stats?.traitIds)
   const cooldownReductionPoints = useGameStoreWhenVisible(
     hidden || !hasEquippedTalisman,
@@ -2923,6 +2934,34 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
   }, [abilities, learnedAbilityIds])
   const hasFufaTianming = useMemo(() => Boolean(traitIds?.includes('trait.fufatianming')), [traitIds])
   const pickerOpen = !locked && pickerTarget !== null
+  const inventory = useGameStoreWhenVisible(
+    hidden || !pickerOpen,
+    state => state.inventory,
+  ) ?? EMPTY_INVENTORY_LIST
+  const equippedTalismanStockKey = useGameStoreWhenVisible(
+    hidden || pickerOpen || equippedTalismanIds.length === 0,
+    state => {
+      if (equippedTalismanIds.length === 0) return ''
+      return equippedTalismanIds
+        .map(id => {
+          let sum = 0
+          for (const entry of state.inventory) {
+            if (entry.itemId === id && !entry.variant) sum += entry.amount
+          }
+          return `${id}:${sum}`
+        })
+        .join('|')
+    },
+  ) ?? ''
+  const equippedTalismanStocks = useMemo(() => {
+    const map = new Map<string, number>()
+    if (!equippedTalismanStockKey) return map
+    for (const part of equippedTalismanStockKey.split('|')) {
+      const sep = part.lastIndexOf(':')
+      if (sep > 0) map.set(part.slice(0, sep), Number(part.slice(sep + 1)) || 0)
+    }
+    return map
+  }, [equippedTalismanStockKey])
   const pickerAbilityExperiences = useGameStoreWhenVisible(
     hidden || !pickerOpen,
     state => (pickerOpen ? state.combat?.abilityExperiences : undefined),
@@ -2932,7 +2971,10 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
     state => (hoveredAbilityId ? (state.combat?.abilityExperiences?.[hoveredAbilityId] ?? 0) : 0),
   )
   const abilityLevelsMap = useMemo(() => parseCombatAbilityLevelsKey(abilityLevelsKey), [abilityLevelsKey])
-  const itemAmountFor = useCallback((id: string) => itemAmount(inventory, id), [inventory])
+  const itemAmountFor = useCallback(
+    (id: string) => (pickerOpen ? itemAmount(inventory, id) : (equippedTalismanStocks.get(id) ?? 0)),
+    [equippedTalismanStocks, inventory, pickerOpen],
+  )
   const abilityLevelFor = useCallback(
     (abilityId: string) => abilityLevelsMap.get(abilityId) ?? 1,
     [abilityLevelsMap],

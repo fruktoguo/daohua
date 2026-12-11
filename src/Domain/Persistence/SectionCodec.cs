@@ -107,16 +107,24 @@ public static class SectionCodec
         if (raw.Length != section.RawBytes)
             throw new InvalidDataException($"section {section.SectionKind} 原始长度不匹配。");
         var checksum = Convert.ToHexStringLower(SHA256.HashData(raw));
-        Span<byte> computedBytes = stackalloc byte[64];
-        Span<byte> expectedBytes = stackalloc byte[64];
-        if (Encoding.ASCII.GetBytes(checksum, computedBytes) != 64
-            || Encoding.ASCII.GetBytes(section.Checksum, expectedBytes) != 64
-            || !CryptographicOperations.FixedTimeEquals(computedBytes, expectedBytes))
+        if (!FixedTimeChecksumEquals(checksum, section.Checksum))
         {
             throw new InvalidDataException($"section {section.SectionKind} 校验和不匹配。");
         }
         return JsonSerializer.Deserialize<T>(raw, PersistenceJson.Options)
             ?? throw new InvalidDataException($"section {section.SectionKind} 载荷为空。");
+    }
+
+    /// <summary>恒定时间比对 64 位小写十六进制 SHA-256 校验和；任何空值、非 64 字符或非 ASCII 输入统一返回 false。</summary>
+    private static bool FixedTimeChecksumEquals(string computedLowerHex64, string? candidate)
+    {
+        if (candidate is not { Length: 64 } || !Ascii.IsValid(candidate))
+            return false;
+        Span<byte> computedBytes = stackalloc byte[64];
+        Span<byte> expectedBytes = stackalloc byte[64];
+        return Encoding.ASCII.GetBytes(computedLowerHex64, computedBytes) == 64
+            && Encoding.ASCII.GetBytes(candidate, expectedBytes) == 64
+            && CryptographicOperations.FixedTimeEquals(computedBytes, expectedBytes);
     }
 
     /// <summary>
@@ -276,11 +284,7 @@ public static class SectionCodec
         if (bundle.Sections.Values.Any(section => section.PlayerId != bundle.Identity.PlayerId || section.StateVersion > head.StateVersion))
             throw new InvalidDataException("玩家 section 版本或归属无效。");
         var computedHeadChecksum = ComputeHeadChecksum(bundle.Sections.Values);
-        Span<byte> computedHeadBytes = stackalloc byte[64];
-        Span<byte> expectedHeadBytes = stackalloc byte[64];
-        if (Encoding.ASCII.GetBytes(computedHeadChecksum, computedHeadBytes) != 64
-            || Encoding.ASCII.GetBytes(head.Checksum, expectedHeadBytes) != 64
-            || !CryptographicOperations.FixedTimeEquals(computedHeadBytes, expectedHeadBytes))
+        if (!FixedTimeChecksumEquals(computedHeadChecksum, head.Checksum))
         {
             throw new InvalidDataException("玩家持久化头校验和不匹配。");
         }

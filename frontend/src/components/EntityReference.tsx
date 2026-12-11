@@ -348,6 +348,80 @@ export const AbilityReference = memo(function AbilityReference({
 })
 
 /** 行内妖兽/遭遇战引用组件：直接复用 MonsterTooltipTarget，完整展示属性、技能与掉落详情。 */
+export const DungeonReference = memo(function DungeonReference({
+  dungeonId,
+  label,
+  className,
+}: {
+  dungeonId: string
+  label?: string
+  className?: string
+}): React.JSX.Element {
+  const t = useT()
+  const dungeons = useGameStore(state => state.dungeons)
+  const maps = useGameStore(state => state.maps)
+  const dungeon = useMemo(
+    () => dungeons?.find(entry => entry.dungeonId === dungeonId),
+    [dungeonId, dungeons],
+  )
+  const displayLabel = resolveLocalizedEntityName(t, 'dungeon', dungeonId, label, dungeon?.name)
+  const classes = joinClasses('log-reference log-reference--dungeon', className)
+
+  if (!dungeon) {
+    return (
+      <FloatingTooltip placement="top" title={t('combat.dungeon.modalTitle', { name: displayLabel })} tone="gold">
+        <span className={classes}>{displayLabel}</span>
+      </FloatingTooltip>
+    )
+  }
+
+  const nodeDef = maps
+    ?.find(m => m.nodes.some(n => n.nodeId === dungeon.nodeId))
+    ?.nodes.find(n => n.nodeId === dungeon.nodeId)
+  const nodeName = dungeon.nodeId
+    ? resolveLocalizedEntityName(t, 'location', dungeon.nodeId, nodeDef?.name)
+    : undefined
+  const descKey = `game.dungeon.${dungeonId}.description`
+  const localizedDesc = isExternalLocaleActive() && t(descKey) !== descKey
+    ? t(descKey)
+    : dungeon.description
+  const localizedTitle = resolveLocalizedEntityName(t, 'dungeon', dungeonId, dungeon.name)
+
+  return (
+    <FloatingPopover
+      closeDelay={120}
+      content={
+        <FloatingInfoCard
+          badge={`Lv.${dungeon.baseLevel}`}
+          badgeTone="gold"
+          description={
+            localizedDesc ? (
+              <div className="codex-effect-text">{localizedDesc}</div>
+            ) : undefined
+          }
+          stats={[
+            { label: t('combat.dungeon.waveSelectLabel'), value: formatNumber(dungeon.totalWaves), tone: 'qi' },
+            { label: t('combat.dungeon.clearExpLabel'), value: formatNumber(dungeon.baseRewards.experience), tone: 'jade' },
+            { label: t('combat.dungeon.clearStoneLabel'), value: formatNumber(dungeon.baseRewards.spiritStones), tone: 'gold' },
+          ]}
+          subtitle={nodeName ? t('combat.dungeon.nodeLabel', { name: nodeName }) : undefined}
+          title={localizedTitle}
+        />
+      }
+      gap={8}
+      interactive={false}
+      openDelay={60}
+      placement="bottom"
+      size="medium"
+      tabIndex={0}
+      trigger="hover"
+      triggerClassName={classes}
+    >
+      {displayLabel}
+    </FloatingPopover>
+  )
+})
+
 export const EnemyReference = memo(function EnemyReference({
   enemyId,
   kind = 'enemy',
@@ -362,6 +436,9 @@ export const EnemyReference = memo(function EnemyReference({
   const t = useT()
   const encounters = useGameStore(state => state.encounters)
   const maps = useGameStore(state => state.maps)
+  if (enemyId.startsWith('dungeon.')) {
+    return <DungeonReference className={className} dungeonId={enemyId} label={label} />
+  }
   const encounter = kind === 'encounter' ? findEncounterInCatalog(encounters, enemyId) : undefined
   const combatant = findCombatantInCatalog(encounters, maps, enemyId)
   const monster = encounter?.enemy ?? combatant
@@ -805,6 +882,9 @@ export const ActionReference = memo(function ActionReference({
     () => findActionInCatalog(actions, actionId) ?? resolveActionDefinition(actionId),
     [actions, actionId],
   )
+  if (actionId.startsWith('dungeon.')) {
+    return <DungeonReference className={className} dungeonId={actionId} label={label} />
+  }
   const displayLabel = resolveLocalizedEntityName(t, 'action', actionId, label, action?.name, t(`game.action.${actionId}.name`))
 
   if (!action) {
@@ -1020,12 +1100,15 @@ export const RichContentSegmentView = memo(function RichContentSegmentView({
         <ItemReference
           amount={segment.amount}
           className="log-reference log-reference--item"
+          enhancementLevel={segment.enhancementLevel}
           itemId={segment.id}
           label={segment.label}
         />
       )
     case 'ability':
       return <AbilityReference abilityId={segment.id} label={segment.label} />
+    case 'dungeon':
+      return <DungeonReference dungeonId={segment.id} label={segment.label} />
     case 'enemy':
     case 'encounter':
       return <EnemyReference enemyId={segment.id} kind={segment.kind} label={segment.label} />

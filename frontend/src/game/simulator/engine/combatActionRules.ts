@@ -78,6 +78,7 @@ import {
   addAssetDeltaMap,
   applyCombatBuffsToCombatant,
   applyCombatSkillsToCombatant,
+  captureWaveAbilities,
   combatBuffsFromCombatant,
   combatSkillsFromCombatant,
   createEmptyCombatSkillState,
@@ -91,13 +92,45 @@ import {
   type SimActionParticipationSpec,
   type SimActionState,
   type SimCombatExpeditionState,
+  type SimCombatWaveAbility,
 } from './simulationState.ts'
 import {
   buildSkillSlotsFromAbilitySlots,
   evaluateTriggers,
   resolveConsumableTriggers,
 } from './triggerEvaluator.ts'
-import type { CombatBuffCarryState, ConsumableDefinition, ItemDefinition } from './types.ts'
+import type {
+  CombatBuffCarryState,
+  ConsumableDefinition,
+  ItemDefinition,
+  TriggerConditionJson,
+} from './types.ts'
+
+/** 对应 `CombatActionRules.ResolveSoloWaveSkills`：恢复与冷消耗品求值共用同一份入波定格技能顺序。 */
+export function resolveSoloWaveSkills(
+  player: SimPlayerRuntime,
+  catalog: GameDataCatalog,
+  frozen: readonly SimCombatWaveAbility[] | null | undefined,
+  traitIds: readonly string[] | null,
+): ReturnType<typeof buildSkillSlotsFromAbilitySlots> {
+  if (!frozen) {
+    return buildSkillSlotsFromAbilitySlots(
+      player.state.abilitySlots,
+      catalog.abilities,
+      player.state.abilityTriggers,
+      traitIds,
+    )
+  }
+  const slots = frozen.map((skill) => skill.slot)
+  const triggerMap: Record<string, TriggerConditionJson[]> = {}
+  for (let i = 0; i < frozen.length; i++) {
+    const entry = frozen[i]
+    if (entry.slot.abilityId && entry.triggers !== null) {
+      triggerMap[entry.slot.abilityId] = entry.triggers
+    }
+  }
+  return buildSkillSlotsFromAbilitySlots(slots, catalog.abilities, triggerMap, traitIds)
+}
 
 const DROP_QUANTITY_CHANNEL_SALT = BigInt.asIntN(64, 0x9e3779b97f4a7c15n)
 const UNIVERSAL_RARE_DROP_ROLL_SALT = BigInt.asIntN(64, 0x5a17b4c83d9e2f1an)
@@ -1088,6 +1121,7 @@ export function prepareCombatEntry(
     phaseDurationSeconds: 0,
     outcome: CombatOutcome.Running,
     duelSeekFailed: false,
+    playerWaveAbilities: spec === null ? captureWaveAbilities(player.state) : null,
     recentEvents: null,
     entryPreCombatHitpoints: preEntryHp,
     entryPreCombatManapoints: preEntryMp,
@@ -1221,12 +1255,7 @@ export function restoreCombatBattle(
     }
     const playerTemplate: CombatantTemplate = {
       stats: player.resolveAttributesForCombat(catalog, selfSnapshot.traits, selfSnapshot.traitLevels),
-      skills: buildSkillSlotsFromAbilitySlots(
-        player.state.abilitySlots,
-        catalog.abilities,
-        player.state.abilityTriggers,
-        selfSnapshot.traits,
-      ),
+      skills: resolveSoloWaveSkills(player, catalog, expedition.playerWaveAbilities, selfSnapshot.traits),
     }
     battleState = CombatEncounterState.restore(
       encounter.id,

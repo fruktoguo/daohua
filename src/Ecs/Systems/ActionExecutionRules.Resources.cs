@@ -728,6 +728,18 @@ internal static partial class ActionExecutionRules
                     {
                         CombatActSystem.NotifyUnitAttacked(notifyBattle, notifyBattle.Player, notifyBattle.Enemies[eIdx], notifyBattle.ElapsedSeconds);
                     }
+                    else if (player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, Enemies: { } snapEnemies } notifySnap
+                        && eIdx < snapEnemies.Count
+                        && ApplySnapshotChannelingAttacked(evalFoe, notifySnap.BattleElapsedSeconds))
+                    {
+                        var updated = snapEnemies.ToArray();
+                        var enemy = updated[eIdx];
+                        updated[eIdx] = enemy with
+                        {
+                            State = enemy.State with { Buffs = evalFoe.Buffs.ToArray() }
+                        };
+                        player.Actions[0].Expedition = notifySnap with { Enemies = updated };
+                    }
                 }
                 CommitSlotCooldown();
                 player.MarkDirty(PlayerSectionKind.Combat);
@@ -922,7 +934,7 @@ internal static partial class ActionExecutionRules
                 var unitStats = isDungeon
                     ? DungeonDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty)
                     : NodeBuildingRules.WeakenMonsterStats(CombatDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty), weaken);
-                var unit = new CombatantState($"enemy:{i}", CombatTraitRules.ApplySoloChallenge(unitStats, challenge))
+                var unit = new CombatantState($"enemy:{i}", CombatTraitRules.ApplySoloChallenge(unitStats, challenge), monster.Skills)
                 {
                     Hitpoints = enemy.State.Hitpoints,
                     Manapoints = enemy.State.Manapoints,
@@ -930,6 +942,7 @@ internal static partial class ActionExecutionRules
                     Threat = enemy.State.Threat,
                     ThreatBonusPoints = enemy.State.ThreatBonusPoints,
                     BonusAbsorptionPoints = enemy.State.BonusAbsorptionPoints,
+                    PendingSkillIndex = enemy.State.PendingSkillIndex,
                     ProjectedCastingAbilityId = castingVisible && enemy.State.PendingSkillIndex >= 0
                         && enemy.PendingAbilityId is { } id && catalog.TriggerCastingAbilityIds.Contains(id) ? id : null,
                     // 求值单位同样携带怪物定义 ID 与阶层：打击记账按 monster:{defId} 归并，is-boss/is-elite/has-boss/has-elite 依赖 Rank。
@@ -1155,6 +1168,7 @@ internal static partial class ActionExecutionRules
             CombatTraitReactions.AddRanhunStacks(evalCaster, evalTarget, ranhunStacks, snap.BattleElapsedSeconds);
         if (onHitBuff is { ValueKind: JsonValueKind.Object } snapSpec && evalTarget.IsAlive)
             CombatActSystem.GrantBuff(snapSpec, evalCaster, evalTarget, snap.BattleElapsedSeconds, 1.0, itemId, null, includeCasterSkillBonus: false);
+        ApplySnapshotChannelingAttacked(evalTarget, snap.BattleElapsedSeconds);
         var updated = waveEnemies.ToArray();
         var enemy = updated[targetIndex];
         updated[targetIndex] = enemy with
@@ -1162,6 +1176,22 @@ internal static partial class ActionExecutionRules
             State = enemy.State with { Buffs = evalTarget.Buffs.ToArray() }
         };
         action.Expedition = snap with { Enemies = updated };
+    }
+
+    /// <summary>冷快照路径同构执行受击目标的吟唱受袭反应（如天罡断岳叠层），保持与存活 <see cref="CombatEncounterState"/> 一致。</summary>
+    private static bool ApplySnapshotChannelingAttacked(CombatantState evalTarget, double atSeconds)
+    {
+        if (!evalTarget.IsAlive) return false;
+        var pending = evalTarget.PendingSkillIndex;
+        if (pending < 0 || pending >= evalTarget.Skills.Count) return false;
+        var slot = evalTarget.Skills[pending];
+        var buffSpecs = CombatBuffSpec.ReadAbilityGroup(slot.Ability, "channelingAttackedBuff", "channelingAttackedBuffs");
+        if (buffSpecs.Count == 0) return false;
+        var abilityId = JsonRead.Text(slot.Ability, "id") ?? string.Empty;
+        var levelGrowth = CombatGrowthCurve.AbilityLevelGrowth(slot.Level);
+        for (var i = 0; i < buffSpecs.Count; i++)
+            CombatActSystem.GrantBuff(buffSpecs[i], evalTarget, evalTarget, atSeconds, levelGrowth, abilityId, null);
+        return true;
     }
 
     /// <summary>durable 注入 Buff 的唯一标记：永不自然过期（注入写 MaxValue 时刻，Strict JSON 下 +∞ 不可落库）。</summary>

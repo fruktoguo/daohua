@@ -91,7 +91,7 @@ export const DungeonModal = memo(function DungeonModal({
   const [difficulty, setDifficulty] = useState<number>(0)
   const [selectedWaveNumber, setSelectedWaveNumber] = useState<number>(1)
   const [repeats, setRepeats] = useState<number>(1)
-  const loadout = useActionLoadout('dungeon')
+  const loadout = useActionLoadout('dungeon', !open)
   const [nowSec, setNowSec] = useState<number>(readDungeonServerNowSeconds)
 
   useEffect(() => {
@@ -469,7 +469,7 @@ export const DungeonModal = memo(function DungeonModal({
 
         {/* 底部操作区：挑战次数（次） + 单人立即开始/加入队列 + 组队入口 */}
         <footer className="dungeon-modal-footer">
-          <ActionLoadoutSelect id={loadout.id} onSelect={loadout.setId} />
+          <ActionLoadoutSelect hidden={!open} id={loadout.id} onSelect={loadout.setId} />
           <div className="dungeon-repeat-row">
             <span className="dungeon-repeat-label">{t('combat.dungeon.repeatLabel')}</span>
             <QuantitySelector

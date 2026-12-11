@@ -176,6 +176,25 @@ export function resolveAssetName(t: TFunction, id: string, ...candidates: (strin
   return resolveLocalizedEntityName(t, kind, id, ...candidates)
 }
 
+/** 解析带可选强化等级后缀（+N）的物品/装备胶囊显示名：剥离候选文本中的重复 +N 后做多语言解析，再统一追加 ` +N`。 */
+export function resolveEnhancedAssetDisplayLabel(
+  t: TFunction,
+  itemId: string,
+  enhancementLevel: number | undefined,
+  label: string | null | undefined,
+  ...fallbacks: (string | null | undefined)[]
+): string {
+  const lvl = Math.max(0, Math.floor(enhancementLevel ?? 0))
+  const rawOverrideLabel = readableEntityName(itemId, label)
+  const overrideLabel =
+    lvl > 0 && rawOverrideLabel
+      ? rawOverrideLabel.replace(/\s*\+\d{1,2}\s*$/, '').trim() || undefined
+      : rawOverrideLabel
+  const baseLabel = resolveAssetName(t, itemId, overrideLabel, ...fallbacks)
+  const hasTrailingLevel = lvl > 0 && new RegExp(`\\+${lvl}\\s*$`).test(baseLabel)
+  return lvl > 0 && !hasTrailingLevel ? `${baseLabel} +${lvl}` : baseLabel
+}
+
 export interface PartyLinkMapLookup {
   mapId: string
   name: string

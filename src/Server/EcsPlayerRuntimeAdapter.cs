@@ -4426,6 +4426,13 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         if (!await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false))
             return (before, dirtySectionsBefore, wallet);
         var settledSnapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
+        if (!string.Equals(settledSnapshot.State.World.NodeId, before.State.World.NodeId, StringComparison.Ordinal)
+            || !string.Equals(settledSnapshot.State.World.EdgeId, before.State.World.EdgeId, StringComparison.Ordinal))
+        {
+            await RefreshNodeBuildingsAsync(
+                playerId, settledSnapshot.State.World, settledSnapshot.LastSimulatedAt, cancellationToken, notifications).ConfigureAwait(false);
+            settledSnapshot = ToSnapshot(ecs.ExportSnapshot(playerId));
+        }
         if (settledSnapshot.LastSimulatedAt != before.LastSimulatedAt
             || ecs.GetDirtySections(playerId).Length > dirtySectionsBefore.Sections.Length
             || HasPendingSimulationDeltas(playerId))

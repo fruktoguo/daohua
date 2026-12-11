@@ -1611,6 +1611,7 @@ export class ActionParticipationSessionEngine {
         sourceUnitId: null,
       })
     }
+    caster.syncDerivedStacks()
     return caster
   }
 

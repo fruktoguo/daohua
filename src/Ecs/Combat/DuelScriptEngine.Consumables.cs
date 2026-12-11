@@ -303,6 +303,9 @@ public static partial class DuelScriptEngine
                         strike.Slot.AvailableAtSeconds = encounter.ElapsedSeconds + strike.CooldownSeconds;
                         strike.Runtime.StrikeUseCount += 1;
                     }
+                    Systems.CombatActSystem.InterruptDeadUnits(encounter);
+                    EmitResourceSyncIfChanged(encounter, initiatorCombatSide, events,
+                        trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
                 }
 
                 // 4. 同步落账丹药/增益（仅对本波打击后仍存活的施放者生效，防止同刻暴毙者空耗丹药）。

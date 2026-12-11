@@ -18,6 +18,7 @@ import {
 } from '../game/combatConstants'
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
+import { resolvePresetCandidateEquipment } from '../game/loadoutPresets'
 import {
   resolveEffectiveConsumableSpeedBonuses,
   resolveEffectiveEnhancementSuccessBonuses,
@@ -134,6 +135,10 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const items = useGameStoreWhenVisible(hidden, state => state.items)
   const equipmentCatalog = useGameStoreWhenVisible(hidden, state => state.equipment)
   const combatEquipment = useGameStoreWhenVisible(hidden, state => state.combat?.equipment)
+  const presets = useGameStoreWhenVisible(hidden, state => state.combat?.presets)
+  const techniqueExperiences = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences)
+  const realmLevel = useGameStoreWhenVisible(hidden, state => state.stats?.realmLevel ?? 1) ?? 1
+  const queueEntries = useGameStoreWhenVisible(hidden, state => state.queue?.entries)
   const enhancementTechExp = useGameStoreWhenVisible(hidden, state => state.combat?.techniqueExperiences?.enhancement ?? 0)
   const buildingEnhancementSpeed = useGameStoreWhenVisible(hidden, state => state.world?.buildingEffects?.enhancementSpeedRatio ?? 0)
   const activeEnhanceEntryId = useGameStoreWhenVisible(
@@ -157,17 +162,34 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
   const [userProtectionItemId, setUserProtectionItemId] = useState<string | null>(null)
   const [userRepeats, setUserRepeats] = useState(-1)
   const loadout = useActionLoadout('enhance', hidden)
-  // 有预设时，当前穿戴不是开场占用证据；强化锁仍不可选，最终候选由服务端裁决。
-  const wornAtSelection = loadout.id ? undefined : combatEquipment
+  const selectedPreset = useMemo(
+    () => (loadout.id ? (presets?.find(p => p.id === loadout.id) ?? null) : null),
+    [loadout.id, presets],
+  )
+  const wornAtSelection = useMemo(
+    () =>
+      selectedPreset && equipmentCatalog
+        ? resolvePresetCandidateEquipment({
+            preset: selectedPreset,
+            currentEquipment: combatEquipment,
+            equipmentCatalog,
+            inventory,
+            queueEntries,
+            realmLevel,
+            techniqueExperiences,
+          })
+        : combatEquipment,
+    [combatEquipment, equipmentCatalog, inventory, queueEntries, realmLevel, selectedPreset, techniqueExperiences],
+  )
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null)
 
   useEffect(() => {
     if (hidden) setPickerAnchor(null)
   }, [hidden])
 
-  const occupiedCounts = useGameStoreWhenVisible(
-    hidden,
-    state => getOccupiedEquipmentCounts(wornAtSelection, state.queue?.entries),
+  const occupiedCounts = useMemo(
+    () => (hidden ? new Map<string, number>() : getOccupiedEquipmentCounts(wornAtSelection, queueEntries)),
+    [hidden, queueEntries, wornAtSelection],
   )
   const candidates = useMemo(
     () => (hidden ? [] : collectEquipmentCandidates(inventory, occupiedCounts, equipmentCatalog, items, t)),

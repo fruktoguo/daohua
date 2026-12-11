@@ -1912,16 +1912,12 @@ internal static class CombatActionRules
             };
             player.MarkDirty(PlayerSectionKind.Settings);
         }
-        else if (CombatTraitRules.CanEquipTalismanInAbilitySlot(player.Progression.TraitIds))
+        if (string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal))
         {
-            for (var aIdx = 1; aIdx < player.Loadout.AbilitySlots.Count; aIdx++)
-            {
-                if (!string.Equals(player.Loadout.AbilitySlots[aIdx].AbilityId, item.Id.Value, StringComparison.Ordinal))
-                    continue;
-                player.Combat.TalismanCooldowns[item.Id.Value] = eventUnix + effectiveCooldown;
-                player.MarkDirty(PlayerSectionKind.Combat);
-                break;
-            }
+            player.Combat.TalismanCooldowns[item.Id.Value] = Math.Max(
+                player.Combat.TalismanCooldowns.GetValueOrDefault(item.Id.Value),
+                eventUnix + effectiveCooldown);
+            player.MarkDirty(PlayerSectionKind.Combat);
         }
         if (gameData.RawItems.TryGetValue(item.Id.Value, out var rawItem)
             && rawItem.TryGetProperty("consumable", out var rawConsumable)

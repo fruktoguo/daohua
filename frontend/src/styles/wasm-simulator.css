@@ -3,11 +3,22 @@
  * -------------------------------------------------------------------------- */
 
 .sim-modal.modal-shell {
+  --cs-phys: var(--danger);
+  --cs-spell: #5b9bd5;
+  --cs-regen: var(--jade);
+  --cs-other: #b08ad4;
   padding: 0;
   overflow: hidden;
   max-width: 100vw;
   max-height: 100dvh;
   border-radius: 0;
+}
+
+:root[data-theme="light"] .sim-modal {
+  --cs-phys: #b23327;
+  --cs-spell: #1d5fa7;
+  --cs-regen: #176043;
+  --cs-other: #69408c;
 }
 
 .sim-modal .sim-editor-toolbar {
@@ -1736,6 +1747,18 @@
 :root[data-theme="light"] .sim-dungeon-diff-tag {
   color: var(--text);
 }
+
+:root[data-theme="light"] .sim-dungeon-diff-tag.is-tone-normal { color: #4c5868; border-color: rgba(76, 88, 104, 0.36); background: rgba(76, 88, 104, 0.08); }
+:root[data-theme="light"] .sim-dungeon-diff-tag.is-tone-hard { color: #176043; border-color: rgba(23, 96, 67, 0.36); background: rgba(23, 96, 67, 0.09); }
+:root[data-theme="light"] .sim-dungeon-diff-tag.is-tone-hell { color: #9b3428; border-color: rgba(155, 52, 40, 0.38); background: rgba(155, 52, 40, 0.10); }
+:root[data-theme="light"] .sim-dungeon-diff-tag.is-tone-mundane { color: #4c5868; border-color: rgba(76, 88, 104, 0.36); background: rgba(76, 88, 104, 0.08); }
+:root[data-theme="light"] .sim-dungeon-diff-tag.is-tone-yellow { color: #176043; border-color: rgba(23, 96, 67, 0.36); background: rgba(23, 96, 67, 0.09); }
+:root[data-theme="light"] .sim-dungeon-diff-tag.is-tone-mystic { color: #225c94; border-color: rgba(34, 92, 148, 0.38); background: rgba(34, 92, 148, 0.10); }
+:root[data-theme="light"] .sim-dungeon-diff-tag.is-tone-earth { color: #69408c; border-color: rgba(105, 64, 140, 0.38); background: rgba(105, 64, 140, 0.10); }
+:root[data-theme="light"] .sim-dungeon-diff-tag.is-tone-heaven { color: #874418; border-color: rgba(135, 68, 24, 0.38); background: rgba(135, 68, 24, 0.10); }
+:root[data-theme="light"] .sim-dungeon-diff-tag.is-tone-immortal { color: #165c76; border-color: rgba(22, 92, 118, 0.38); background: rgba(22, 92, 118, 0.10); }
+:root[data-theme="light"] .sim-dungeon-diff-tag.is-tone-divine { color: #9b3428; border-color: rgba(155, 52, 40, 0.40); background: rgba(155, 52, 40, 0.10); }
+:root[data-theme="light"] .sim-dungeon-diff-tag.is-tone-chaos { color: #902b28; border-color: rgba(144, 43, 40, 0.44); background: rgba(144, 43, 40, 0.12); }
 
 :root[data-theme="light"] .sim-failed-wave-pill {
   border-color: rgba(185, 28, 28, 0.35);

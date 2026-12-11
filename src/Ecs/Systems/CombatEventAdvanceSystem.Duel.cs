@@ -49,6 +49,7 @@ public sealed partial class CombatEventAdvanceSystem
         {
             battle.Phase.EffectAt = effectAt;
             battle.DispatchCombatPhase<ICombatBuffTickPhase>();
+            CombatActSystem.InterruptDeadUnits(encounter);
         }
 
         // 双侧同刻顺序按 seed 奇偶无偏决定先收集侧，同侧保持成员序；到点资格在 Buff 相位以后统一读取。
@@ -66,6 +67,10 @@ public sealed partial class CombatEventAdvanceSystem
             {
                 ResolveWave(battle);
                 battle.Dispatch<IDuelNextDecision>();
+            }
+            else
+            {
+                CombatActSystem.InterruptDeadUnits(encounter);
             }
         }
         finally
@@ -93,8 +98,11 @@ public sealed partial class CombatEventAdvanceSystem
             var wave = new SimultaneousCombatWave(current.Phase.Events?.Count ?? 0);
             // 先冻结同刻会清掉的吟唱槽；同一张表供全场反复借用，停普攻与输赢侧序无关。
             foreach (var unit in current.Due)
+            {
                 if (unit.PendingSkillIndex >= 0)
                     (current.CastingAtWaveStart ??= new()).Add(unit, unit.PendingSkillIndex);
+                unit.PendingSkillIndex = -1;
+            }
             current.PendingWave = wave;
             encounter.DeferAliveCountNotifications = true;
             try

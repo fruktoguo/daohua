@@ -981,8 +981,11 @@ export class GameClient {
           const current = useGameStore.getState().toSnapshotView()
           const patch = await decodePlayerSnapshotDeltaDto(dto, current, envelope.payload)
           if (this.snapshotRecoveryPending || !this.isCurrentSession(sourceSocket, sourceGeneration, sourcePlayerId)) return
-          // 邮件领奖等纯资产补算会发零 StateVersion 增量包，需允许在同版本下合并资产变动
-          this.acceptSnapshotPatch(patch, Boolean(dto.changedAssets?.length))
+          // 邮件领奖、UnitInspect 按需内视属性/对手配装等不递增 StateVersion 的增量帧需允许同版本合入
+          this.acceptSnapshotPatch(
+            patch,
+            Boolean(dto.changedAssets?.length || dto.changedSections?.length || dto.displayName || dto.avatarId),
+          )
           appliedBusinessPayload = true
           break
         }

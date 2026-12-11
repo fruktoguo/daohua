@@ -1195,26 +1195,34 @@ public sealed class ActionParticipationSessionEngine
     {
         var member = _members[memberIndex];
         var frozen = _spec.Members[memberIndex];
-        var caster = new CombatantState(memberIndex == 0 ? "player" : $"ally:{memberIndex}", frozen.Stats)
-        {
-            Hitpoints = member.Resources.Hitpoints,
-            Manapoints = member.Resources.Manapoints
-        };
-        var external = frozen.ExternalBuffs;
-        caster.ExternalBuffStacks = buffId => CombatActionRules.SumFrozenBuffStacks(external, buffId);
         var carried = memberIndex == 0
-            ? Canonical.Combat.Buffs.Buffs
-            : Action.Expedition?.Allies?.FirstOrDefault(a => a.MemberIndex == memberIndex)?.CombatBuffs?.Buffs;
-        if (carried is { Count: > 0 })
+            ? Canonical.Combat.Buffs
+            : Action.Expedition?.Allies?.FirstOrDefault(a => a.MemberIndex == memberIndex)?.CombatBuffs;
+        return CreateSessionEvalCaster(
+            memberIndex == 0 ? "player" : $"ally:{memberIndex}",
+            frozen.Stats,
+            member.Resources.Hitpoints,
+            member.Resources.Manapoints,
+            frozen.ExternalBuffs,
+            carried);
+    }
+
+    /// <summary>构建组队波间非战斗相位触发器求值单位：完整保留携带 Buff 的 <c>StatRatios</c>、<c>MissingHitpointsPerStack</c> 与损血派生层数重算。</summary>
+    internal static CombatantState CreateSessionEvalCaster(
+        string unitId,
+        CombatantStats frozenStats,
+        double hitpoints,
+        double manapoints,
+        IReadOnlyDictionary<string, double>? frozenExternalBuffs,
+        PlayerCombatBuffState? carriedCombatBuffs)
+    {
+        var caster = new CombatantState(unitId, frozenStats)
         {
-            foreach (var entry in carried)
-            {
-                if (entry.RemainingSeconds <= 0) continue;
-                caster.SetBuff(new CombatBuffState(
-                    entry.BuffId, entry.RemainingSeconds, entry.Stacks, entry.Name,
-                    Effects: entry.Effects));
-            }
-        }
+            Hitpoints = hitpoints,
+            Manapoints = manapoints
+        };
+        caster.ExternalBuffStacks = buffId => CombatActionRules.SumFrozenBuffStacks(frozenExternalBuffs, buffId);
+        carriedCombatBuffs?.ApplyTo(caster, 0);
         return caster;
     }
 

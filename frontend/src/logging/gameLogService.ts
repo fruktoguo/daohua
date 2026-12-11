@@ -13,6 +13,7 @@ export type LogReferenceKind =
   | 'ability'
   | 'encounter'
   | 'enemy'
+  | 'dungeon'
   | 'trait'
   | 'building'
   | 'buff'
@@ -20,7 +21,15 @@ export type LogReferenceKind =
 /** 日志分词：纯文本段或带交互悬浮卡片能力的实体引用段 */
 export type LogSegment =
   | { type: 'text'; value: string }
-  | { type: 'reference'; kind: LogReferenceKind; id: string; label: string; amount?: number; extra?: string }
+  | {
+      type: 'reference'
+      kind: LogReferenceKind
+      id: string
+      label: string
+      amount?: number
+      enhancementLevel?: number
+      extra?: string
+    }
 
 /** 服务端日志事件落入内存缓冲的归一化存储形态 */
 export interface StoredGameLog {
@@ -73,9 +82,12 @@ export interface GameLogCursor {
 /** 内存环形缓冲上限：仅保留最近 200 条折叠后日志 */
 const VISIBLE_LOG_LIMIT = 200
 /** 模板引用标记语法：{{kind:id}}、{{kind:id|label}} 或 {{kind:id|label|extra}}（extra 常为数量） */
-const REFERENCE_PATTERN = /\{\{(item|character|mechanic|action|location|ability|encounter|enemy|trait|building|buff):([^|{}]+)(?:\|([^{}|]*))?(?:\|([^{}]+))?}}/g
+const REFERENCE_PATTERN = /\{\{(item|character|mechanic|action|location|ability|encounter|enemy|dungeon|trait|building|buff):([^|{}]+)(?:\|([^{}|]*))?(?:\|([^{}]+))?}}/g
 /** 引用标记后紧随的「×N」数量后缀（服务端旧模板未内嵌数量时的兼容形态） */
 const TRAILING_AMOUNT_PATTERN = /^\s*[×x*]\s*(\d+)/
+/** 装备引用内嵌或紧随 `}}` 的 `+N` 强化等级后缀（排除百分比 `+5%`、三位及以上数字以及动词相隔的句末 `+N`） */
+const LABEL_ENHANCEMENT_PATTERN = /^(.*?)\s*\+(\d{1,2})\s*$/
+const TRAILING_ENHANCEMENT_PATTERN = /^\s*\+(\d{1,2})(?!\s*%|\d)/
 const EXTRA_QUANTITY_PATTERN = /^\s*[×x*]?\s*(\d+)\s*$/
 
 function isSuppressedLogTemplate(template: string): boolean {
@@ -96,9 +108,20 @@ export function parseLogTemplate(template: string): readonly LogSegment[] {
     if (match.index > lastIndex) segments.push({ type: 'text', value: template.slice(lastIndex, match.index) })
     const kind = match[1] as LogReferenceKind
     const id = match[2]
-    const label = match[3] ?? ''
+    let label = match[3] ?? ''
     const extra = match[4]
     let amount: number | undefined
+    let enhancementLevel: number | undefined
+    if (kind === 'item' && id.startsWith('equipment.') && label) {
+      const labelEnh = label.match(LABEL_ENHANCEMENT_PATTERN)
+      if (labelEnh) {
+        const parsedLvl = Number(labelEnh[2])
+        if (Number.isInteger(parsedLvl) && parsedLvl > 0) {
+          enhancementLevel = parsedLvl
+          label = labelEnh[1].trim()
+        }
+      }
+    }
     if (extra !== undefined) {
       const qtyMatch = extra.match(EXTRA_QUANTITY_PATTERN)
       if (qtyMatch) {
@@ -107,6 +130,16 @@ export function parseLogTemplate(template: string): readonly LogSegment[] {
       }
     }
     let end = match.index + match[0].length
+    if (kind === 'item' && id.startsWith('equipment.') && enhancementLevel === undefined) {
+      const trailingEnh = template.slice(end).match(TRAILING_ENHANCEMENT_PATTERN)
+      if (trailingEnh) {
+        const parsedLvl = Number(trailingEnh[1])
+        if (Number.isInteger(parsedLvl) && parsedLvl > 0) {
+          enhancementLevel = parsedLvl
+          end += trailingEnh[0].length
+        }
+      }
+    }
     if (kind === 'item' && amount === undefined) {
       const trailing = template.slice(end).match(TRAILING_AMOUNT_PATTERN)
       if (trailing) {
@@ -117,7 +150,15 @@ export function parseLogTemplate(template: string): readonly LogSegment[] {
         }
       }
     }
-    segments.push({ type: 'reference', kind, id, label, ...(amount === undefined ? {} : { amount }), ...(extra === undefined ? {} : { extra }) })
+    segments.push({
+      type: 'reference',
+      kind,
+      id,
+      label,
+      ...(amount === undefined ? {} : { amount }),
+      ...(enhancementLevel === undefined ? {} : { enhancementLevel }),
+      ...(extra === undefined ? {} : { extra }),
+    })
     lastIndex = end
     REFERENCE_PATTERN.lastIndex = end
   }

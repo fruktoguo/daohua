@@ -1,8 +1,11 @@
 import {
   TRAIT_DEFINITIONS,
   calculateAbilityLevelAndProgress,
+  calculateTraitCapacity,
   findMutuallyExclusiveTrait,
 } from './combatConstants'
+import { meetsEquipmentRequirement } from './equipmentRequirement'
+import { collectOccupiedEquipmentCounts, parseEnhancementVariant } from './ids'
 import type {
   SimulatorAbilitySlotDto,
   SimulatorAutoUseSlotDto,
@@ -17,11 +20,14 @@ import type {
   CombatEquipmentDefinition,
   CombatLoadout,
   CombatTrigger,
+  EquippedItem,
+  InventoryItem,
   ItemDefinition,
   LoadoutPreset,
   LoadoutPresetAutoUse,
   LoadoutPresetConfig,
   LoadoutPresetEquipment,
+  QueueEntry,
 } from './types'
 
 const PRESET_AUTO_USE_BARS: readonly AutoUseBarType[] = [
@@ -201,10 +207,137 @@ export function arePresetConfigsEqual(a: LoadoutPresetConfig, b: LoadoutPresetCo
   return canonicalConfig(a) === canonicalConfig(b)
 }
 
+function isWeaponEquipmentSlot(slot: string): boolean {
+  return slot === 'weapon' || slot === 'off-hand' || slot === 'two-hand'
+}
+
+function calculateTraitListCost(traitIds: readonly string[]): number {
+  let total = 0
+  for (const id of traitIds) {
+    total += TRAIT_DEFINITIONS[id]?.cost ?? 0
+  }
+  return total
+}
+
+function hasMutuallyExclusivePair(traitIds: readonly string[]): boolean {
+  const seen: string[] = []
+  for (const id of traitIds) {
+    if (findMutuallyExclusiveTrait(seen, id) !== null) return true
+    seen.push(id)
+  }
+  return false
+}
+
+export interface ResolvePresetCandidateEquipmentOptions {
+  preset: LoadoutPreset | LoadoutPresetConfig
+  currentEquipment?: readonly EquippedItem[]
+  equipmentCatalog: readonly CombatEquipmentDefinition[]
+  /** 提供时校验背包持存减去强化锁定后的可用件数；模拟器离线档案不传则跳过库存检查。 */
+  inventory?: readonly InventoryItem[]
+  queueEntries?: readonly QueueEntry[]
+  realmLevel?: number
+  techniqueExperiences?: Record<string, number>
+}
+
+/**
+ * 严格对齐服务端 `PlayerLoadoutPresets.Resolve` 的候选穿戴装备解析：
+ * - 校验槽位合法性、库存减去强化锁后的可用件数（≥ 1），以及境界/技艺穿戴门槛（已穿戴原件豁免）；
+ * - 单槽不合法时回退当前穿戴的同槽（或主副手/双手互斥武器槽）；
+ * - 最终若同时出现双手与主/副手（或重复槽位），整组武器回退当前全部武器槽；
+ * - 预设未包含的槽位视作卸下（不再保留当前穿戴）。
+ */
+export function resolvePresetCandidateEquipment(
+  options: ResolvePresetCandidateEquipmentOptions,
+): EquippedItem[] {
+  const config = 'config' in options.preset ? options.preset.config : options.preset
+  const eqById = new Map(options.equipmentCatalog.map(eq => [eq.equipmentId, eq]))
+  const realmLevel = Math.max(1, Math.floor(options.realmLevel ?? 1))
+  const currentWithSlots: Array<{ slot: string; itemId: string; enhancementLevel: number }> = []
+  for (const item of options.currentEquipment ?? []) {
+    const slot = eqById.get(item.itemId)?.slot
+    if (!slot) continue
+    const enhancementLevel = Number.isFinite(item.enhancementLevel)
+      ? Math.max(0, Math.min(20, Math.floor(item.enhancementLevel)))
+      : 0
+    currentWithSlots.push({ slot, itemId: item.itemId, enhancementLevel })
+  }
+
+  const hasInventoryCheck = options.inventory !== undefined
+  const inventoryBalances = new Map<string, number>()
+  if (hasInventoryCheck) {
+    for (const entry of options.inventory ?? []) {
+      if (entry.amount <= 0) continue
+      const lvl = parseEnhancementVariant(entry.variant)
+      const key = `${entry.itemId}#${lvl}`
+      inventoryBalances.set(key, (inventoryBalances.get(key) ?? 0) + entry.amount)
+    }
+  }
+  const enhanceLocked = hasInventoryCheck
+    ? collectOccupiedEquipmentCounts(undefined, options.queueEntries)
+    : null
+
+  const resolved: Array<{ slot: string; itemId: string; enhancementLevel: number }> = []
+  const seenSlots = new Set<string>()
+  for (const wanted of config.equipment ?? []) {
+    const def = eqById.get(wanted.itemId)
+    const slot = wanted.slot || def?.slot || ''
+    if (!slot || seenSlots.has(slot)) continue
+    seenSlots.add(slot)
+    const wantedLevel = Number.isFinite(wanted.enhancementLevel)
+      ? Math.max(0, Math.min(20, Math.floor(wanted.enhancementLevel)))
+      : 0
+    const alreadyWorn = currentWithSlots.some(
+      item =>
+        item.itemId === wanted.itemId &&
+        item.enhancementLevel === wantedLevel &&
+        item.slot === slot,
+    )
+    const key = `${wanted.itemId}#${wantedLevel}`
+    const stockAvailable =
+      !hasInventoryCheck ||
+      (inventoryBalances.get(key) ?? 0) - (enhanceLocked?.get(key) ?? 0) >= 1
+    if (
+      def?.slot === slot &&
+      stockAvailable &&
+      (alreadyWorn || meetsEquipmentRequirement(def, realmLevel, options.techniqueExperiences))
+    ) {
+      resolved.push({ slot, itemId: wanted.itemId, enhancementLevel: wantedLevel })
+      continue
+    }
+    for (const item of currentWithSlots) {
+      if (
+        (item.slot === slot ||
+          (slot === 'two-hand' && item.slot === 'weapon') ||
+          (isWeaponEquipmentSlot(slot) && item.slot === 'two-hand')) &&
+        !resolved.some(
+          existing =>
+            existing.itemId === item.itemId &&
+            existing.enhancementLevel === item.enhancementLevel &&
+            existing.slot === item.slot,
+        )
+      ) {
+        resolved.push(item)
+      }
+    }
+  }
+
+  const hasTwoHand = resolved.some(e => e.slot === 'two-hand')
+  const hasOneHand = resolved.some(e => e.slot === 'weapon' || e.slot === 'off-hand')
+  const distinctSlotCount = new Set(resolved.map(e => e.slot)).size
+  if ((hasTwoHand && hasOneHand) || distinctSlotCount !== resolved.length) {
+    const nonWeapons = resolved.filter(e => !isWeaponEquipmentSlot(e.slot))
+    const currentWeapons = currentWithSlots.filter(e => isWeaponEquipmentSlot(e.slot))
+    resolved.length = 0
+    resolved.push(...nonWeapons, ...currentWeapons)
+  }
+
+  return resolved.map(({ itemId, enhancementLevel }) => ({ itemId, enhancementLevel }))
+}
+
 /**
  * 将玩家已保存的命名配装预设叠加应用到战斗模拟器角色快照：
  * - 保留快照原有的境界、六维经验、灵根、根基点、功法经验表与特质等级进度；
- * - 覆盖装备（含强化等级与双手/单手互斥校验）、特质（过滤互斥项）、功法/符箓槽（等级由快照功法经验推导）及战斗消耗品槽；
+ * - 覆盖装备（含穿戴门槛与冲突回退校验）、特质（仅限已觉醒特质并遵守境界特质容量上限）、功法/符箓槽及战斗消耗品槽；
  * - 释放条件遵循总纲 §2.4.5：预设内显式配置的条目覆盖快照条件，标记「不修改（跟随当前）」的缺键条目保留快照当前条件；
  * - 清空跨战残留冷却与波内增益携带，确保以干净预设状态推演。
  */
@@ -218,36 +351,16 @@ export function applyLoadoutPresetToSimulatorProfile(
   },
 ): SimulatorProfileDto {
   const config = preset.config
-  const eqById = new Map(catalogs.equipment.map(eq => [eq.equipmentId, eq]))
   const itemById = new Map(catalogs.items.map(it => [it.itemId, it]))
   const abilityById = new Map(catalogs.abilities.map(ab => [ab.abilityId, ab]))
 
-  const eqSlots = new Set<string>()
-  const nextEquipment: SimulatorEquipmentSlotDto[] = []
-  for (const entry of config.equipment ?? []) {
-    const def = eqById.get(entry.itemId)
-    if (!def?.slot) continue
-    const slotId = def.slot
-    if (
-      eqSlots.has(slotId) ||
-      (slotId === 'two-hand' && (eqSlots.has('weapon') || eqSlots.has('off-hand'))) ||
-      ((slotId === 'weapon' || slotId === 'off-hand') && eqSlots.has('two-hand'))
-    ) {
-      continue
-    }
-    eqSlots.add(slotId)
-    const enhancementLevel = Number.isFinite(entry.enhancementLevel)
-      ? Math.max(0, Math.min(20, Math.floor(entry.enhancementLevel)))
-      : 0
-    nextEquipment.push({ itemId: entry.itemId, enhancementLevel })
-  }
-
-  const nextTraitIds: string[] = []
-  for (const rawId of config.traitIds ?? []) {
-    if (!rawId || !TRAIT_DEFINITIONS[rawId] || nextTraitIds.includes(rawId)) continue
-    if (findMutuallyExclusiveTrait(nextTraitIds, rawId) !== null) continue
-    nextTraitIds.push(rawId)
-  }
+  const nextEquipment: SimulatorEquipmentSlotDto[] = resolvePresetCandidateEquipment({
+    preset,
+    currentEquipment: profile.equipment,
+    equipmentCatalog: catalogs.equipment,
+    realmLevel: profile.realmLevel ?? 1,
+    techniqueExperiences: profile.techniqueExperiences,
+  })
 
   const unlockedById = new Map<string, SimulatorTraitProgressDto>()
   for (const tr of profile.unlockedTraits ?? []) {
@@ -258,9 +371,42 @@ export function applyLoadoutPresetToSimulatorProfile(
       exp: Number.isFinite(tr.exp) && tr.exp >= 0 ? tr.exp : 0,
     })
   }
-  for (const tid of nextTraitIds) {
-    if (!unlockedById.has(tid)) {
-      unlockedById.set(tid, { id: tid, level: 1, exp: 0 })
+
+  const traitAllowed = (id: string | null | undefined): id is string =>
+    Boolean(id && TRAIT_DEFINITIONS[id] && unlockedById.has(id))
+  const configTraits = config.traitIds ?? []
+  const rawTraits: string[] = []
+  for (const rawId of configTraits) {
+    if (!traitAllowed(rawId) || rawTraits.includes(rawId)) continue
+    rawTraits.push(rawId)
+  }
+  let nextTraitIds: string[] = []
+  for (const id of rawTraits) {
+    if (findMutuallyExclusiveTrait(nextTraitIds, id) !== null) continue
+    nextTraitIds.push(id)
+  }
+  const capacity = calculateTraitCapacity(Math.max(1, Math.floor(profile.realmLevel ?? 1)))
+  const allowedCurrentTraits: string[] = []
+  for (const current of profile.traitIds ?? []) {
+    if (traitAllowed(current) && !allowedCurrentTraits.includes(current)) {
+      allowedCurrentTraits.push(current)
+    }
+  }
+  if (calculateTraitListCost(nextTraitIds) > capacity) {
+    nextTraitIds =
+      calculateTraitListCost(allowedCurrentTraits) > capacity ||
+      hasMutuallyExclusivePair(allowedCurrentTraits)
+        ? []
+        : allowedCurrentTraits
+  } else if (nextTraitIds.length !== configTraits.length) {
+    for (const current of allowedCurrentTraits) {
+      if (
+        !nextTraitIds.includes(current) &&
+        findMutuallyExclusiveTrait(nextTraitIds, current) === null &&
+        calculateTraitListCost([...nextTraitIds, current]) <= capacity
+      ) {
+        nextTraitIds.push(current)
+      }
     }
   }
 

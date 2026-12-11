@@ -564,7 +564,7 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
   )
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(world.nodeId)
   const [travelModalOpen, setTravelModalOpen] = useState<boolean>(false)
-  const loadout = useActionLoadout('travel')
+  const loadout = useActionLoadout('travel', hidden)
   const closeTravelModal = () => { setTravelModalOpen(false) }
   // 中断赶路的二次确认目标（行进中条目 entryId）；目标离场（抵达/被移除）时自动失效收起弹窗
   const [pendingStopTravelId, setPendingStopTravelId] = useState<string | null>(null)
@@ -795,6 +795,20 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
     panX: number
     panY: number
   } | null>(null)
+
+  useEffect(() => {
+    if (!hidden) return
+    activePointersRef.current.clear()
+    dragStartRef.current = null
+    pinchStartRef.current = null
+    isDraggingRef.current = false
+    setIsDragging(false)
+    cancelPanAnim()
+    if (commitViewTimerRef.current !== null) {
+      window.clearTimeout(commitViewTimerRef.current)
+      commitViewTimerRef.current = null
+    }
+  }, [cancelPanAnim, hidden])
 
   // 滚轮缩放：React 合成 onWheel 挂在根节点上是 passive 的，preventDefault 无效；
   // 必须在容器上挂非 passive 的原生 wheel 监听才能真正阻止页面同时滚动。
@@ -1902,7 +1916,7 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
                 </div>
               )}
               <p className="travel-confirm-prompt">{t('combat.map.travelConfirmPrompt')}</p>
-              <ActionLoadoutSelect id={loadout.id} onSelect={loadout.setId} />
+              <ActionLoadoutSelect hidden={hidden} id={loadout.id} onSelect={loadout.setId} />
             </div>
 
             <div className="travel-confirm-actions">

@@ -1269,6 +1269,13 @@
 :root[data-theme="light"] .daohua-market-aside-volume-val {
   color: #2e747c;
 }
+:root[data-theme="light"] .daohua-market-aside-volume-val--price {
+  color: #8c6b12;
+  text-shadow: none;
+}
+:root[data-theme="light"] .daohua-market-aside-volume-val--empty {
+  color: var(--text-dim);
+}
 :root[data-theme="light"] .daohua-market-aside-head-ref-val {
   color: #8c6b12;
   text-shadow: none;
@@ -1276,6 +1283,9 @@
 :root[data-theme="light"] .daohua-market-aside-head-ref--fallback .daohua-market-aside-head-ref-val {
   color: #7a5d0e;
   text-shadow: none;
+}
+:root[data-theme="light"] .daohua-market-aside-head-ref--fallback .daohua-market-aside-head-ref-label {
+  color: var(--text-dim);
 }
 
 /* 浅色模式下效果与 Buff 副气泡各胶囊与数值高对比呈现 */
@@ -1323,9 +1333,9 @@
   box-shadow: none;
 }
 :root[data-theme="light"] .daohua-effect-aside-badge--danger {
-  color: #c8523f;
-  background: rgba(200, 82, 63, 0.14);
-  border-color: rgba(200, 82, 63, 0.4);
+  color: #a12b20;
+  background: rgba(161, 43, 32, 0.12);
+  border-color: rgba(161, 43, 32, 0.4);
   box-shadow: none;
 }
 :root[data-theme="light"] .daohua-effect-aside-val.is-positive {
@@ -1333,8 +1343,19 @@
   text-shadow: none;
 }
 :root[data-theme="light"] .daohua-effect-aside-val.is-negative {
-  color: #c8523f;
+  color: #a12b20;
   text-shadow: none;
+}
+:root[data-theme="light"] .daohua-bonus-aside-list .compound-bonus-label .capsule-label {
+  background: rgba(125, 82, 26, 0.08);
+  border-color: rgba(125, 82, 26, 0.34);
+  color: var(--text);
+}
+:root[data-theme="light"] .daohua-floating-layer--scaled .daohua-floating-card {
+  box-shadow:
+    0 12px 28px rgba(71, 49, 18, 0.2),
+    0 0 0 1px rgba(125, 82, 26, 0.28),
+    inset 0 0 14px rgba(201, 180, 109, 0.1);
 }
 /* ==========================================================================
    全界面浅色对比度与深色遗留面补齐

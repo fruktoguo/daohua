@@ -7,7 +7,7 @@ import {
 } from '../game/equipmentRequirement'
 import { describeAbility, formatAbilityCategory, formatInteger, formatNumber } from '../game/format'
 import { useGameStore } from '../game/gameStore'
-import { isExternalLocaleActive, localeParens, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
+import { isExternalLocaleActive, localeParens, readableEntityName, resolveAssetName, resolveEnhancedAssetDisplayLabel, resolveEntityName, resolveLocalizedEntityName } from '../game/entityNames'
 import { calculateEquipmentSellPrice, computeManualFallbackSellPrice, findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, parseEnhancementVariant, resolveCatalogItemMetadata, resolveDefaultEquipmentDefinition, resolveDefaultItemDefinition, resolveEquipmentBaseSellPrice, resolveItemCategoryLabel, resolveItemGrade, resolveItemMetadata, resolveItemSubCategory, resolveProtectionUnitPrice, type ItemMetadata, type ItemRarity } from '../game/ids'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import { getT, useT } from '../i18n'
@@ -2892,11 +2892,16 @@ export function ItemReference({
     equipmentDefinition: equipmentDef,
     t,
   })
-  const overrideLabel = readableEntityName(itemId, label)
-  const baseLabel = resolveAssetName(t, itemId, overrideLabel, definition?.name, equipmentDef?.name)
   const lvl = Math.max(0, Math.floor(enhancementLevel ?? 0))
   const isMaxEnhanced = lvl >= ENHANCE_MAX_LEVEL
-  const displayLabel = !overrideLabel && lvl > 0 ? `${baseLabel} +${lvl}` : baseLabel
+  const displayLabel = resolveEnhancedAssetDisplayLabel(
+    t,
+    itemId,
+    lvl,
+    label,
+    definition?.name,
+    equipmentDef?.name,
+  )
   const tone = rarityToTone(metadata.rarity)
 
   if (amount !== undefined || valueContent !== undefined) {

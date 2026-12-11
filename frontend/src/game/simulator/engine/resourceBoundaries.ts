@@ -3,7 +3,7 @@
 
 import { playerAttributesToCombatantStats } from './attributeResolver.ts'
 import { resolveDungeonMonster, type GameDataCatalog } from './catalog.ts'
-import { tryGetCombatSustainedSlot } from './combatActionRules.ts'
+import { resolveSoloWaveSkills, tryGetCombatSustainedSlot } from './combatActionRules.ts'
 import {
   addRanhunStacks,
   applyCombatDamage,
@@ -73,7 +73,7 @@ import {
   type SimActionState,
   type SimCombatExpeditionState,
 } from './simulationState.ts'
-import { buildSkillSlotsFromAbilitySlots, evaluateTriggers, readPendingCastingAbilityId, resolveConsumableTriggers } from './triggerEvaluator.ts'
+import { evaluateTriggers, readPendingCastingAbilityId, resolveConsumableTriggers } from './triggerEvaluator.ts'
 import {
   BattleFact,
   EMPTY_WAKE_MASK,
@@ -753,7 +753,7 @@ function buildConsumableEvalUnits(
   caster.bonusAbsorptionPoints = combatPlayerState?.bonusAbsorptionPoints ?? 0
   if (castingVisible && combatPlayerState && combatPlayerState.pendingSkillIndex >= 0) {
     const skills = liveBattle?.player.skills
-      ?? buildSkillSlotsFromAbilitySlots(player.state.abilitySlots, catalog.abilities, player.state.abilityTriggers, combatPlayerState.traits)
+      ?? resolveSoloWaveSkills(player, catalog, head.expedition!.playerWaveAbilities, combatPlayerState.traits)
     caster.projectedCastingAbilityId = readPendingCastingAbilityId(skills, combatPlayerState.pendingSkillIndex)
   }
   const activeBuffs = player.state.buffs
@@ -986,15 +986,22 @@ export function activateInstantConsumables(
       break
     }
   }
-  const activeTraitsForSlotCheck =
-    head.expedition?.phase === CombatExpeditionPhase.Combat && head.expedition.playerState
-      ? head.expedition.playerState.traits
-      : player.state.traitIds
+  const inActiveCombatWave =
+    head.expedition?.phase === CombatExpeditionPhase.Combat && head.expedition.playerState !== null
+  const frozenAbilities = inActiveCombatWave ? (head.expedition!.playerWaveAbilities ?? null) : null
+  const activeTraitsForSlotCheck = inActiveCombatWave
+    ? head.expedition!.playerState!.traits
+    : player.state.traitIds
   const allowAbilityTalismans = canEquipTalismanInAbilitySlot(activeTraitsForSlotCheck)
+  const firstAbilitySlot = frozenAbilities !== null ? 0 : 1
+  const abilitySlotCount = frozenAbilities !== null ? frozenAbilities.length : player.state.abilitySlots.length
   let anyAbilityTalisman = false
   if (allowAbilityTalismans) {
-    for (let i = 1; i < player.state.abilitySlots.length; i++) {
-      const aid = player.state.abilitySlots[i].abilityId
+    for (let i = firstAbilitySlot; i < abilitySlotCount; i++) {
+      const aid =
+        frozenAbilities !== null
+          ? frozenAbilities[i]?.slot.abilityId
+          : player.state.abilitySlots[i]?.abilityId
       if (aid && aid.startsWith('item.')) {
         anyAbilityTalisman = true
         break
@@ -1036,9 +1043,10 @@ export function activateInstantConsumables(
   }
 
   const totalCandidateCount =
-    slots.length + (anyAbilityTalisman ? Math.max(0, player.state.abilitySlots.length - 1) : 0)
+    slots.length + (anyAbilityTalisman ? Math.max(0, abilitySlotCount - firstAbilitySlot) : 0)
   for (let i = 0; i < totalCandidateCount; i++) {
     const isAbilityTalismanSlot = i >= slots.length
+    let abilitySlotIdx = -1
     let slot = slots[0]
     let slotItemId: string | null = null
     let slotCooldownUntil = 0
@@ -1057,8 +1065,11 @@ export function activateInstantConsumables(
       slotCooldownUntil = slot.cooldownUntilUnixSeconds
     } else {
       if (!actionBarId || actionBarId.toLowerCase() !== AutoUseBar.Combat) continue
-      const abilitySlotIdx = i - slots.length + 1
-      slotItemId = player.state.abilitySlots[abilitySlotIdx]?.abilityId ?? null
+      abilitySlotIdx = firstAbilitySlot + (i - slots.length)
+      slotItemId =
+        (frozenAbilities !== null
+          ? frozenAbilities[abilitySlotIdx]?.slot.abilityId
+          : player.state.abilitySlots[abilitySlotIdx]?.abilityId) ?? null
       if (!slotItemId || !slotItemId.startsWith('item.')) continue
       slotCooldownUntil = player.state.talismanCooldowns?.[slotItemId] ?? 0
       if (slotCooldownUntil > now) continue
@@ -1076,11 +1087,14 @@ export function activateInstantConsumables(
     const rawCons = rawItem?.consumable as Record<string, unknown> | undefined
     if (!rawCons) continue
 
-    const triggers = resolveConsumableTriggers(
-      item.id,
-      definition,
-      player.state.consumableTriggers,
-    )
+    const triggers =
+      abilitySlotIdx >= 0 && frozenAbilities !== null
+        ? (frozenAbilities[abilitySlotIdx].triggers ?? definition.triggers ?? [])
+        : resolveConsumableTriggers(
+            item.id,
+            definition,
+            player.state.consumableTriggers,
+          )
     if (wakeDelta !== null) {
       const baseMask = resolveTriggerListWakeMask(triggers, false)
       const withMana =
