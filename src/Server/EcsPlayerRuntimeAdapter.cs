@@ -891,7 +891,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "NODE_NOT_FOUND", $"目标世界节点不存在：{anchorNodeId}。", before);
                         if (anchorNodeObj.Hidden && anchorNodeObj.RequiredConsciousness > 0)
                         {
-                            var levels = before.State.Loadout.CoreAttributes.Levels(gameData.RealmProgression);
+                            // 隐藏节点神识门槛按含根基加成的有效神识判定（总纲 §8.3.1，与内视面板所见即所得）。
+                            var levels = before.State.Loadout.CoreAttributes.Levels(gameData.RealmProgression)
+                                .WithGenjiBonus(before.State.Progression.GenjiPoints);
                             if (levels.Consciousness <= anchorNodeObj.RequiredConsciousness
                                 && !string.Equals(before.State.World.NodeId, anchorNodeId, StringComparison.Ordinal))
                                 return new PlayerCommandResult(false, "CONSCIOUSNESS_TOO_LOW",
@@ -1503,7 +1505,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
 
                             if (targetNode.Hidden && targetNode.RequiredConsciousness > 0)
                             {
-                                var levels = mingshiCurrent.State.Loadout.CoreAttributes.Levels(gameData.RealmProgression);
+                                // 隐藏节点神识门槛按含根基加成的有效神识判定（总纲 §8.3.1，与内视面板所见即所得）。
+                                var levels = mingshiCurrent.State.Loadout.CoreAttributes.Levels(gameData.RealmProgression)
+                                    .WithGenjiBonus(mingshiCurrent.State.Progression.GenjiPoints);
                                 if (levels.Consciousness <= targetNode.RequiredConsciousness)
                                 {
                                     RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
@@ -1952,7 +1956,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "NODE_NOT_FOUND", $"目标世界节点不存在：{targetNodeId}。", before);
                         if (worldGraph.TryGetNode(targetNodeId, out var targetNodeObj) && targetNodeObj.Hidden && targetNodeObj.RequiredConsciousness > 0)
                         {
-                            var levels = before.State.Loadout.CoreAttributes.Levels(gameData.RealmProgression);
+                            // 隐藏节点神识门槛按含根基加成的有效神识判定（总纲 §8.3.1，与内视面板所见即所得）。
+                            var levels = before.State.Loadout.CoreAttributes.Levels(gameData.RealmProgression)
+                                .WithGenjiBonus(before.State.Progression.GenjiPoints);
                             if (levels.Consciousness <= targetNodeObj.RequiredConsciousness)
                             {
                                 return new PlayerCommandResult(false, "CONSCIOUSNESS_TOO_LOW",

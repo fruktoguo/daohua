@@ -467,7 +467,9 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         anchorNode = resolvedNode;
         if (anchorNode.Hidden && anchorNode.RequiredConsciousness > 0)
         {
-            var levels = player.Loadout.CoreAttributes.Levels(gameData.RealmProgression);
+            // 隐藏节点神识门槛按含根基加成的有效神识判定（总纲 §8.3.1，与内视面板所见即所得）。
+            var levels = player.Loadout.CoreAttributes.Levels(gameData.RealmProgression)
+                .WithGenjiBonus(player.Progression.Genji.Points);
             if (levels.Consciousness <= anchorNode.RequiredConsciousness
                 && !string.Equals(player.World.NodeId, anchor, StringComparison.Ordinal))
                 return false;

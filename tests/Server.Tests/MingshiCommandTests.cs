@@ -166,6 +166,59 @@ public sealed class MingshiCommandTests
         Assert.Equal(2d, ledger.GetBalance(MingshiRules.ItemId), 6);
     }
 
+    /// <summary>
+    /// 隐藏节点神识门槛按含根基加成的有效神识判定（GA-PEND-039 裁定口径）：
+    /// 基础神识 100 + 根基 30 点（+30%）→ 有效 130 &gt; 120 放行焚雷麟墟传送；
+    /// 同基础神识而无根基加成时 100 ≤ 120 拒绝且不扣命石。
+    /// </summary>
+    [Fact]
+    public async Task Teleport_HiddenNodeGateUsesEffectiveConsciousnessWithGenjiBonus()
+    {
+        var hiddenNode = Catalog.WorldGraph.GetNode("node.fenlei-linxu");
+        Assert.True(hiddenNode.Hidden && hiddenNode.RequiredConsciousness == 120);
+        var homeNode = Catalog.WorldGraph.GetNode("node.yunxi-village");
+        var consciousnessExp = Catalog.RealmProgression!.RootCumulativeExpFor(100);
+
+        async Task<(PlayerCommandResult Result, InMemoryAssetStore Ledger)> TeleportWithGenjiAsync(int genjiPoints)
+        {
+            var playerId = Guid.NewGuid();
+            var clock = TestSimulationClock.Fixed(Epoch);
+            var ledger = new InMemoryAssetStore(playerId, (MingshiRules.ItemId, 1d));
+            await using var runtime = EcsRuntimeFactory.Create(
+                new FakeRepository(playerId, aggregate =>
+                {
+                    aggregate.SkipTutorial();
+                    aggregate.Progression.Genji.Apply(genjiPoints, unlocked: true);
+                    aggregate.Loadout.CoreAttributes = aggregate.Loadout.CoreAttributes with
+                    {
+                        ConsciousnessExp = consciousnessExp
+                    };
+                    aggregate.SetTeleportAnchor(0, hiddenNode.Id, Epoch);
+                    aggregate.TravelTo(homeNode.Id, homeNode.X, homeNode.Y);
+                }),
+                ledger,
+                ledger,
+                Catalog,
+                clock,
+                Epoch);
+            await runtime.LoadAsync(playerId);
+            var result = await ExecuteMingshiAsync(runtime, playerId, "teleport", slotIndex: 0);
+            return (result, ledger);
+        }
+
+        // 根基 30 点：有效神识 100 + ⌈100×30%⌉ = 130 > 120，放行并消耗 1 命石
+        var (withBonus, ledgerWithBonus) = await TeleportWithGenjiAsync(30);
+        Assert.True(withBonus.Success, $"{withBonus.Code}: {withBonus.Message}");
+        Assert.Equal(hiddenNode.Id, withBonus.Snapshot.State.World.NodeId);
+        Assert.Equal(0d, ledgerWithBonus.GetBalance(MingshiRules.ItemId), 6);
+
+        // 无根基加成：有效神识 = 基础 100 ≤ 120，拒绝且不扣命石
+        var (noBonus, ledgerNoBonus) = await TeleportWithGenjiAsync(0);
+        Assert.False(noBonus.Success);
+        Assert.Equal("CONSCIOUSNESS_TOO_LOW", noBonus.Code);
+        Assert.Equal(1d, ledgerNoBonus.GetBalance(MingshiRules.ItemId), 6);
+    }
+
     [Fact]
     public async Task MingshiUse_RefreshesDirtyWallet_RollsBackUncommittedSimOnFailure_AndCommitsPreSimBeforeTeleport()
     {
