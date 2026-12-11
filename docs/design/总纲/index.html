@@ -3408,7 +3408,8 @@ interface NpcDefinition {
 
 ### 8.3.1a 区域化单一世界坐标系
 - **一张世界、按区域拆图**：整个大世界本质是同一张共享坐标系的大地图；`maps/*.json` 中每个文件定义一个「区域」（region，即一组地理相邻的节点与图内路径），所有节点的 `x`/`y` 均为**全局世界坐标**，新区域通过在世界空位上放置自身节点坐标来落位，区域之间以留白间隔区分。
-- **固定基准像素世界投影**：前端采用确定性的等比像素坐标系（`WORLD_UNIT_X = 14`、`WORLD_UNIT_Y = 10`，即 `100 × 100` 世界单位恒定映射为 `1400 × 1000` 基准像素，固定 `7:5` 横向比例）。所有节点牌匾、地标图像、区域界框、贝塞尔道路与玩家位置浮标均在该基准空间内以统一度量绘制，视口初始适配采用「全锚框 `fitScale` 基准 + 舒适视野（`820 × 560`）自动拉近聚焦」双层机制，再由外层画布通过统一的 `translate(panX, panY) scale(fitScale * relativeZoom)` 整体等比变换。这样无论系统 DPI 缩放、浏览器缩放比或窗口宽高比如何变化，全图构图比例、节点相对位置与间距净空均严格一致，既彻底杜绝高显示比例下节点挤压重叠或比例失真，又保障各区域节点实显尺寸舒展清晰。
+- **固定基准像素世界投影**：前端采用确定性的等比像素坐标系（`WORLD_UNIT_X = 14`、`WORLD_UNIT_Y = 10`，即 `100 × 100` 世界单位恒定映射为 `1400 × 1000` 基准像素，固定 `7:5` 横向比例）。所有节点牌匾、地标图像、区域界框、贝塞尔道路与玩家位置浮标均在该基准空间内以统一度量绘制，视口初始适配采用「全锚框 `fitScale` 基准 + 舒适视野（`820 × 560`）自动拉近聚焦」双层机制，再由外层画布通过统一的 `translate(panX, panY) scale(fitScale * relativeZoom)` 整体等比变换。
+  - **跨分辨率一致性**：无论系统 DPI 缩放、浏览器缩放比或窗口宽高比如何变化，全图构图比例、节点相对位置与间距净空均严格一致，既彻底杜绝高显示比例下节点挤压重叠或比例失真，又保障各区域节点实显尺寸舒展清晰。
 - **宗门驻地投影坐标**：玩家个人视图下的本宗驻地投影由 `zongmenMap.ts` 基于挂靠锚点与同区其它节点布局选择无重叠安全偏移（优先 `[+11, +10]` 世界单位，最小净空 `148px`），不再做全局上限钳位，以适配高坐标跨区地图（二图、三图）。
 - **跨区域只经「关口节点」连通**：区域之间不直接共享节点，由一条**跨域边**（两端节点分属不同区域的边）连接两区的一对关口节点。
   1. **青云山门（`node.cloud-gate`）→ 离山驿（`node.trail-inn`）**：耗时 15s，连接一图青云仙山与二图青云古道；
@@ -3422,7 +3423,8 @@ interface NpcDefinition {
   - **三图【星陨异境】(`map.starfall-domain`)**：T2 叩天门及练气初期（Lv 16~25），焦土死气与天外陨星，小怪为裂齿妖狼与星火夜鸦，关底坠星异兽；
   - **四图【雾梦泽】(`map.wumeng-marsh`)**：练气中后期～半步筑基（Lv 24~30），畸木焦林以北四节点（泽畔荒径、毒瘴浅沼、迷雾泽心、剑冢沉潭），小怪为泽泥水傀、毒火游泽蛙、赤鳞棘蜥（沿用 Lv 18 兽牙/火羽/残魄灵符常规掉落），精英寒潭玄鳄（Lv 27，掉落玄鳄逆鳞）、九首鬼车（Lv 28，掉落鬼车赤翎），关底物理剑修妖王雾隐剑魄（Lv 30，掉落龙珠及瞬闪/斩玉秘籍）；节点同步承载 T3 前半段采集（寒玄铁 / 青冥沉木）用于锻造 30 级武器/胸甲/副手。
   - **五图【苍梧玄墟】(`map.cangwu-ruins`)**：筑基中后期～半步金丹（Lv 34~42），剑冢沉潭以北四节点（玄墟古阶、玄玉灵矿、断霄古殿、天枢灵台），按 §8.3.1b 筑基移速成比例拉长边耗时（跨区 65s / 图内 32~38s）。小怪为玄甲石傀（Lv 34，掉玄甲妖壳）、赤霄灵隼（Lv 35，掉赤霄灵羽）、古殿残灵（Lv 36，掉残墟灵印），精英玄玉镇山兽（Lv 38，稀有掉玄玉兽核 T4）、九霄雷傀（Lv 39，稀有掉紫霄雷晶 T4），关底妖王镇墟玄傀（Lv 42，稀有掉太古玄心 T5 天品）；承载 T3 后半段采集（玄玉原石 / 苍梧灵藤）用于补齐 30 级头盔/下装/饰品，并产出 6 门新主动神通与 6 本 T3 玄品筑基内功。
-    - **隐藏地点【焚雷麟墟】(`node.fenlei-linxu`)**：位于苍梧玄墟四节点几何中心（`x=136, y=-100`），仅经天枢灵台单边相连（38s）；`hidden: true` + `requirements.consciousness: 120`，**有效神识**（含根基加成的基础神识点数，口径见 [§3.2.4](./03-修仙境界与四乘区数值底座.md#324-筑基期根基genji与六维百分比增幅规约)，与内视面板「总（基础）」主值所见即所得）不足 120 时地图不可见且不可前往，判定为严格大于（有效神识 `> 120` 放行，沿用 `world.travel` / 传送 / 自动赶路 `CONSCIOUSNESS_TOO_LOW` 校验）。遭遇【麟墟焚雷】(`encounter.fenlei-linxu`) 同天枢问鼎模式：苍梧三种小怪按预算随机成群，每 5 场出一次精英（玄玉镇山兽 / 九霄雷傀），每 20 场出一次隐藏妖王**雷炎麒麟**（`enemy.leiyan-qilin`，Lv 44，木/火双修术法妖王）。雷炎麒麟携带特质「火神」「燃魂」（§7.3.2 怪物特质），技能为【雷劫】【狱火之王】【火焰风暴】：雷劫经火神转为火属性并经燃魂为敌我双方叠加燃烧，配合火焰风暴持续铺火，再由狱火之王吞噬全场燃烧强化自身术攻；稀有掉落【雷劫】【狱火之王】秘籍（各 3%）与残卷（各 40%）。
+    - **隐藏地点【焚雷麟墟】(`node.fenlei-linxu`)**：位于苍梧玄墟四节点几何中心（`x=136, y=-100`），仅经天枢灵台单边相连（38s）；`hidden: true` + `requirements.consciousness: 120`，**有效神识**（含根基加成的基础神识点数，口径见 [§3.2.4](./03-修仙境界与四乘区数值底座.md#324-筑基期根基genji与六维百分比增幅规约)，与内视面板「总（基础）」主值所见即所得）不足 120 时地图不可见且不可前往，判定为严格大于（有效神识 `> 120` 放行，沿用 `world.travel` / 传送 / 自动赶路 `CONSCIOUSNESS_TOO_LOW` 校验）。
+      - **遭遇【麟墟焚雷】(`encounter.fenlei-linxu`)**：同天枢问鼎模式——苍梧三种小怪按预算随机成群，每 5 场出一次精英（玄玉镇山兽 / 九霄雷傀），每 20 场出一次隐藏妖王**雷炎麒麟**（`enemy.leiyan-qilin`，Lv 44，木/火双修术法妖王）。雷炎麒麟携带特质「火神」「燃魂」（§7.3.2 怪物特质），技能为【雷劫】【狱火之王】【火焰风暴】：雷劫经火神转为火属性并经燃魂为敌我双方叠加燃烧，配合火焰风暴持续铺火，再由狱火之王吞噬全场燃烧强化自身术攻；稀有掉落【雷劫】【狱火之王】秘籍（各 3%）与残卷（各 40%）。
 
 ### 8.3.1b 境界驱动的大地图移动速度与后续地图间距规约
 - **境界移速公式（线性加算，与根基及装备固定回血同口径）**：
@@ -3599,8 +3601,10 @@ flowchart TD
 建筑页签：当前节点公共建筑卡（等级/效果/双进度）、加号占位与可建候选弹窗
 ```
 
-- **区域界框与名牌**：地图页签为每个当前可见区域绘制虚线界框与区域名牌；跨域边以虚线长路样式区别于图内道路，关口节点带界门描边提示。视口在区域可见集合变化时自动适配：以**玩家当前区域 ∪ 锚点相邻节点**（驻留节点锚=当前节点，行进途中锚=当前边两端点，跨域边取就近端点区域）为锚框按固定基准像素坐标系求取等比 `fitScale` 与舒适视野（`820 × 560` 基准跨度）焦点居中——关口/跨界时只纳入关口对侧节点而非整个邻接区域，避免双区全景并集把整图缩得过小；邻接区域仍整体渲染、可拖拽漫游查看，玩家亦可滚轮/双指缩放（`relativeZoom ∈ [0.45, 3.2]`）；当视口尺寸、DPI 缩放或容器比例变化时，依据新 `fitScale` 保持焦点与 `relativeZoom` 等比重投影；窄屏或高显示比例挤压出容器窄栏时，`.expedition-content` 通过 `@container map-shell (max-width: 660px)` 自动退栈为纵向流。
-- **节点地标形态（图像 + 古风牌匾 + 状态与生态角标）**：节点采用翻倍尺寸（`--text-xl` 楷体字号、双层内衬金线底纹）按地名字数紧凑包裹的修仙古匾，废弃固定宽高死框；同时通过 `frontend/src/assets/nodes/<nodeId>.{webp,png,svg}` 自动发现可选地标图像（宗门驻地 `node.zongmen.*` 支持回退 `node.zongmen`）。有图节点渲染为「上方折角灵境图像框（`96 × 68` 基准像素）+ 下方古风名称牌匾」，无图节点自动维持纯古匾形态；顶部角标条（`.world-map-node-badges`）按序显式展示**交界**（`isGateway` 跨区域关口节点，青玉角标，无妖王/精英叠加时配青玉双层内衬界门边框）、**精英**（`eliteEnemies` 非空，灵紫角标，无妖王时配灵紫描边）、**妖王**（`bossEnemies` 非空，朱红角标，保留朱红警示边框）；多状态并存时顶部按「交界 / 精英 / 妖王」并排展示，保留普通/关口/首领/精英/秘境/宗门/赶路终点/当前驻留状态提示，不改动后端配表契约。
+- **区域界框与名牌**：地图页签为每个当前可见区域绘制虚线界框与区域名牌；跨域边以虚线长路样式区别于图内道路，关口节点带界门描边提示。视口在区域可见集合变化时自动适配：以**玩家当前区域 ∪ 锚点相邻节点**（驻留节点锚=当前节点，行进途中锚=当前边两端点，跨域边取就近端点区域）为锚框按固定基准像素坐标系求取等比 `fitScale` 与舒适视野（`820 × 560` 基准跨度）焦点居中——关口/跨界时只纳入关口对侧节点而非整个邻接区域，避免双区全景并集把整图缩得过小。
+  - **漫游缩放与窄栏退栈**：邻接区域仍整体渲染、可拖拽漫游查看，玩家亦可滚轮/双指缩放（`relativeZoom ∈ [0.45, 3.2]`）；当视口尺寸、DPI 缩放或容器比例变化时，依据新 `fitScale` 保持焦点与 `relativeZoom` 等比重投影；窄屏或高显示比例挤压出容器窄栏时，`.expedition-content` 通过 `@container map-shell (max-width: 660px)` 自动退栈为纵向流。
+- **节点地标形态（图像 + 古风牌匾 + 状态与生态角标）**：节点采用翻倍尺寸（`--text-xl` 楷体字号、双层内衬金线底纹）按地名字数紧凑包裹的修仙古匾，废弃固定宽高死框；同时通过 `frontend/src/assets/nodes/<nodeId>.{webp,png,svg}` 自动发现可选地标图像（宗门驻地 `node.zongmen.*` 支持回退 `node.zongmen`）。有图节点渲染为「上方折角灵境图像框（`96 × 68` 基准像素）+ 下方古风名称牌匾」，无图节点自动维持纯古匾形态。
+  - **顶部生态角标条（`.world-map-node-badges`）**：按序显式展示**交界**（`isGateway` 跨区域关口节点，青玉角标，无妖王/精英叠加时配青玉双层内衬界门边框）、**精英**（`eliteEnemies` 非空，灵紫角标，无妖王时配灵紫描边）、**妖王**（`bossEnemies` 非空，朱红角标，保留朱红警示边框）；多状态并存时顶部按「交界 / 精英 / 妖王」并排展示，保留普通/关口/首领/精英/秘境/宗门/赶路终点/当前驻留状态提示，不改动后端配表契约。
 
 - **怪物卡**：展示预算消耗、气血/攻防/抗性与掉落，点击弹出统一 Modal 查看数值详情（复用公共 Modal，不再单列 `MonsterInfoModal` 组件）。
 - **建筑卡**：展示名称、等级与效果；建造中显示材料%/时间% 双进度缩略；点击弹详情 Modal（逐项材料清单、提交材料、升级）。节点未配置 `buildableTemplate`/`buildableList` 时不显示加号占位。
@@ -3644,10 +3648,12 @@ flowchart TD
 
 本节记录该系统的实际实现落点，供代码对照；字段归属以本节与配表为准。
 
-1. **配置层**：地图节点定义由 `config/game-data/maps/*.json` 的 `WorldNode` 承载（节点坐标、`availableActionIds`、`npcs`、`buildings`、`buildableTemplate`/`buildableList`、`encounterIds`）；行动侧地点约束由 `config/game-data/actions/*.json` 的 `availableNodeIds`（白名单）/`excludedNodeIds`（黑名单，互斥）承载；遭遇预算与怪群池定义在 `config/game-data/encounters/*.json`（`minBudget`/`maxBudget`/`randomSpawns`/`eliteEnemyIds`/`bossEnemyIds`/`maxTotalStrength`/`battlesPerElite`/`battlesPerBoss`）；怪物定义在 `config/game-data/monsters/*.json`（含 `budgetCost`/`rank`/`strength`）。解析产物为 `GameDataCatalog` 持有的只读定义集合。
+1. **配置层**：地图节点定义由 `config/game-data/maps/*.json` 的 `WorldNode` 承载（节点坐标、`availableActionIds`、`npcs`、`buildings`、`buildableTemplate`/`buildableList`、`encounterIds`）；行动侧地点约束由 `config/game-data/actions/*.json` 的 `availableNodeIds`（白名单）/`excludedNodeIds`（黑名单，互斥）承载。
+   - **遭遇与怪物配表**：遭遇预算与怪群池定义在 `config/game-data/encounters/*.json`（`minBudget`/`maxBudget`/`randomSpawns`/`eliteEnemyIds`/`bossEnemyIds`/`maxTotalStrength`/`battlesPerElite`/`battlesPerBoss`）；怪物定义在 `config/game-data/monsters/*.json`（含 `budgetCost`/`rank`/`strength`）。解析产物为 `GameDataCatalog` 持有的只读定义集合。
 2. **领域层**：确定性波次抽取由 `src/Domain/Combat/EncounterWaveSelector.cs` 的 `Select(encounter, monsters, seed, waveNumber)` 实现质量预算扣减；世界图连通性由 `GameDataCatalog.BuildWorldGraph` 与 `WorldGraph` 维护；境界驱动的大地图移动速度规则由 `src/Domain/World/WorldTravelRules.cs` 与 `TravelPlan.WithSpeedMultiplier` 承载，并在手动 `world.travel`、引导返程、自动赶路插队与自愈规划四处统一接入。
 3. **协议层与服务端映射**：地点节点 DTO 由 `src/Server/Clean/ProtocolSnapshotMapper.cs` 的 `ToWorldSection` 投影，输出 `minBudget`/`maxBudget`/`encounterIds`/`npcs`/`buildings`/`buildableBuildingIds`/`nodeBuildings` 等字段。
-4. **前端**：`frontend/src/components/WorldMapPanel.tsx`（地图，内建 `nodeId→mapId` 全局索引与区域可见集合，采用 `14 × 10` 固定基准像素画布 + 舒适视野自动拉近聚焦与 `reprojectViewportOnResize` 重投影，支持通过 `frontend/src/game/nodeIcons.ts` 自动加载 `frontend/src/assets/nodes/` 节点图像呈现「图像 + 古风牌匾」地标并显式展示「交界 / 精英 / 妖王」角标；大地图工具栏移速徽章与启程确认弹窗预估耗时经 `frontend/src/game/worldTravelSpeed.ts` 与服务端 `WorldTravelRules` 同源计算）与 `frontend/src/components/NearbyPanel.tsx`（怪物/人物/建筑页签）渲染，快照解码在 `frontend/src/network/snapshot.ts`；讨伐行动弹窗的节点生态图标面板为 `frontend/src/components/CombatEcologyPanel.tsx`（悬停简卡 + 单击详卡双层浮层），行动名地点本地化为 `frontend/src/game/ids.ts` 的 `localizeActionDisplayText`。
+4. **前端**：`frontend/src/components/WorldMapPanel.tsx`（地图，内建 `nodeId→mapId` 全局索引与区域可见集合，采用 `14 × 10` 固定基准像素画布 + 舒适视野自动拉近聚焦与 `reprojectViewportOnResize` 重投影，支持通过 `frontend/src/game/nodeIcons.ts` 自动加载 `frontend/src/assets/nodes/` 节点图像呈现「图像 + 古风牌匾」地标并显式展示「交界 / 精英 / 妖王」角标）与 `frontend/src/components/NearbyPanel.tsx`（怪物/人物/建筑页签）渲染。
+   - **移速、快照与生态本地化**：大地图工具栏移速徽章与启程确认弹窗预估耗时经 `frontend/src/game/worldTravelSpeed.ts` 与服务端 `WorldTravelRules` 同源计算；快照解码在 `frontend/src/network/snapshot.ts`；讨伐行动弹窗的节点生态图标面板为 `frontend/src/components/CombatEcologyPanel.tsx`（悬停简卡 + 单击详卡双层浮层），行动名地点本地化为 `frontend/src/game/ids.ts` 的 `localizeActionDisplayText`。
 5. **门禁与测试**：确定性波次抽取由 `tests/Domain.Tests` 覆盖；建筑配表引用由 `DataTool validate --strict` 校验；整体门禁 `scripts/verify.sh`。
 
 <!-- FILE:09-节点公共建筑系统.md -->
