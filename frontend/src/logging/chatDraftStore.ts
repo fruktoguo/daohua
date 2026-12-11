@@ -179,12 +179,17 @@ export function clampDraftNodesToLimit(
 
 function buildDraft(nodes: readonly ChatDraftNode[], quote: ChatQuoteDto | null): ChatDraft {
   const normalized = normalizeDraftNodes(nodes)
-  const body = serializeChatDraftNodes(normalized)
-  if (normalized.length === 0 && quote === null) return EMPTY_CHAT_DRAFT
-  return { nodes: normalized, body, quote }
+  const finalNodes = chatDraftNodesEqual(normalized, nodes) ? nodes : normalized
+  const body = serializeChatDraftNodes(finalNodes)
+  if (finalNodes.length === 0 && quote === null) return EMPTY_CHAT_DRAFT
+  return { nodes: finalNodes, body, quote }
 }
 
-function nodesEqual(left: readonly ChatDraftNode[], right: readonly ChatDraftNode[]): boolean {
+/** 结构化比较两份传音草稿节点数组是否语义等价（避免仅因数组引用重建触发输入框重绘与光标跳尾） */
+export function chatDraftNodesEqual(
+  left: readonly ChatDraftNode[],
+  right: readonly ChatDraftNode[],
+): boolean {
   if (left === right) return true
   if (left.length !== right.length) return false
   for (let i = 0; i < left.length; i += 1) {
@@ -236,7 +241,7 @@ export const useChatDraftStore = create<ChatDraftState>((set, get) => ({
       if (
         next.body === previous.body &&
         next.quote === previous.quote &&
-        nodesEqual(next.nodes, previous.nodes)
+        chatDraftNodesEqual(next.nodes, previous.nodes)
       ) {
         return state
       }

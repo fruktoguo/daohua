@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  chatDraftNodesEqual,
   clampDraftNodesToLimit,
   createDraftTokenNode,
   getDraftSerializedLength,
@@ -171,6 +172,90 @@ function placeCaretBeforeNode(node: Node): Range | null {
   return range.cloneRange()
 }
 
+/** 计算当前折叠光标相对编辑器起点的逻辑偏移（每个纯文本字符计 1，每个原子芯片计 1） */
+function measureLogicalCaretOffset(root: HTMLElement): number | null {
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0) return null
+  const range = selection.getRangeAt(0)
+  if (!root.contains(range.startContainer)) return null
+
+  const { startContainer, startOffset } = range
+  let units = 0
+  let found = false
+
+  const walk = (parent: Node): void => {
+    if (found) return
+    if (parent === startContainer) {
+      for (let i = 0; i < startOffset && i < parent.childNodes.length; i += 1) {
+        const c = parent.childNodes[i]
+        if (isTokenElement(c)) units += 1
+        else if (c.nodeType === Node.TEXT_NODE) units += sanitizeInputText(c.nodeValue ?? '').length
+      }
+      found = true
+      return
+    }
+    for (let child = parent.firstChild; child !== null; child = child.nextSibling) {
+      if (found) return
+      if (isTokenElement(child)) {
+        if (child.contains(startContainer)) {
+          found = true
+          return
+        }
+        units += 1
+        continue
+      }
+      if (child.nodeType === Node.TEXT_NODE) {
+        if (child === startContainer) {
+          const prefix = (child.nodeValue ?? '').slice(0, startOffset)
+          units += sanitizeInputText(prefix).length
+          found = true
+          return
+        }
+        units += sanitizeInputText(child.nodeValue ?? '').length
+        continue
+      }
+      if (child.hasChildNodes()) {
+        walk(child)
+      }
+    }
+  }
+
+  walk(root)
+  return found ? units : null
+}
+
+/** 按逻辑偏移在重绘后的编辑器子节点中还原光标位置；超出总长时回退至末尾 */
+function placeCaretAtLogicalOffset(editor: HTMLElement, targetUnits: number): Range | null {
+  const selection = window.getSelection()
+  if (!selection) return null
+  let remaining = Math.max(0, targetUnits)
+
+  for (let i = 0; i < editor.childNodes.length; i += 1) {
+    const child = editor.childNodes[i]
+    if (child.nodeType === Node.TEXT_NODE) {
+      const len = (child.nodeValue ?? '').length
+      if (remaining <= len) {
+        const range = document.createRange()
+        range.setStart(child, remaining)
+        range.collapse(true)
+        selection.removeAllRanges()
+        selection.addRange(range)
+        return range.cloneRange()
+      }
+      remaining -= len
+    } else if (isTokenElement(child)) {
+      if (remaining === 0) {
+        return placeCaretBeforeNode(child)
+      }
+      remaining -= 1
+      if (remaining === 0) {
+        return placeCaretAfterNode(child)
+      }
+    }
+  }
+  return placeCaretAtEnd(editor)
+}
+
 /**
  * 所见即所得传音富文本输入框 (ChatRichInput)
  *
@@ -234,7 +319,18 @@ export const ChatRichInput = forwardRef<ChatRichInputHandle, ChatRichInputProps>
         tokenNodeMapRef.current.delete(id)
       }
     }
-    setTokenHosts(nextBindings)
+    setTokenHosts(prev => {
+      if (
+        prev.length === nextBindings.length &&
+        prev.every(
+          (item, idx) =>
+            item.node.id === nextBindings[idx].node.id && item.host === nextBindings[idx].host,
+        )
+      ) {
+        return prev
+      }
+      return nextBindings
+    })
   }, [getOrCreateTokenHost])
 
   /** 将给定结构化节点数组强制同步到 contentEditable DOM 中 */
@@ -283,9 +379,12 @@ export const ChatRichInput = forwardRef<ChatRichInputHandle, ChatRichInputProps>
     const parsed = readNodesFromEditor(editor, tokenNodeMapRef.current)
     const { nodes: clamped, truncated } = clampDraftNodesToLimit(parsed, MAX_CHAT_BODY_LENGTH)
     if (truncated) {
+      const caretOffset = measureLogicalCaretOffset(editor)
       onTooLong()
       renderNodesToDom(clamped)
-      savedRangeRef.current = placeCaretAtEnd(editor)
+      savedRangeRef.current = caretOffset !== null
+        ? placeCaretAtLogicalOffset(editor, caretOffset)
+        : placeCaretAtEnd(editor)
     } else {
       syncTokenBindings(clamped)
       captureSelection()
@@ -296,7 +395,14 @@ export const ChatRichInput = forwardRef<ChatRichInputHandle, ChatRichInputProps>
 
   /** 仅当 nodes 来自外部变化（分享插入、发送清空、切会话等）时才重写 DOM，避免打断原生编辑与光标 */
   useLayoutEffect(() => {
-    if (nodes === lastInternalNodesRef.current) return
+    if (
+      lastInternalNodesRef.current !== null &&
+      chatDraftNodesEqual(nodes, lastInternalNodesRef.current)
+    ) {
+      lastInternalNodesRef.current = nodes
+      return
+    }
+    lastInternalNodesRef.current = nodes
     renderNodesToDom(nodes)
     const editor = editorRef.current
     if (editor && document.activeElement === editor) {
