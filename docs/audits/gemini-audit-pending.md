@@ -744,7 +744,7 @@
 - **可选方案与推荐项**：
   - **方案 A（推荐 · 统一为含根基的有效神识，所见即所得）**：后端 4 处与 `ProtocolSnapshotMapper` 统一改为 `Levels(gameData.RealmProgression).WithGenjiBonus(genjiPoints).Consciousness`，前端 4 处统一按 `consciousnessLevel + resolveGenjiBonusPoints(Math.floor(consciousnessLevel), genjiPoints)` 计算有效神识，并在《总纲》§8.3.1 注明为含根基有效神识。
   - **方案 B（维持原始神识硬门槛并显式说明）**：保持现有裸神识判定不变，在《总纲》§8.3.1、后端 `CONSCIOUSNESS_TOO_LOW` 提示与前端大地图/图鉴条件文案中明确标注「需基础神识（不含根基）> 120」。
-- **用户裁定批注**：`[待决定]`
+- **用户裁定批注**：`[已裁定 · 方案 A]` —— 用户裁定统一为含根基加成的有效神识「所见即所得」口径（2026-12 修复批次落地）：后端 4 处判定全部改按 `Levels(gameData.RealmProgression).WithGenjiBonus(genjiPoints).Consciousness`（适配器快照取 `Progression.GenjiPoints`，ECS 上下文取 `Progression.Genji.Points`），前端 4 处感知判定统一按共享 helper `resolveEffectiveRootPoints(consciousnessLevel, genjiPoints)` 计算；内视面板与玩家卡六维展示同步由 `基础 (+加成)` 改为「总（基础）」格式（如 `力道 128（96）`），总纲 §3.2.4 与 §8.3.1 已注明口径，前后端回归测试（`MingshiCommandTests.Teleport_HiddenNodeGateUsesEffectiveConsciousnessWithGenjiBonus`、`itemSources.test.mjs` 有效神识用例）已补充。
 
 ---
 
