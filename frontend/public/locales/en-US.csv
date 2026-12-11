@@ -339,11 +339,13 @@ app.combatPanel.chooseSpellSlotAria,选择神通术法槽位 {slot},Select Spell
 app.combatPanel.chooseSpellTitle,选择神通术法 · 槽 {slot},Select Spell · Slot {slot}
 app.combatPanel.consumablesAria,消耗药品槽,Consumable Slots
 app.combatPanel.consumablesGroup,消耗药品,Consumables
+app.combatPanel.consumablesGroupHint,专属药品槽（3 槽）：仅可放入丹药、药散类即时战斗消耗品（如回血/回灵药），不可放入符箓、阵盘或持续类物品。,"Dedicated Medicine Slots (3 slots): Accepts instant pill and powder combat consumables only (such as HP/MP recovery medicines). Talismans, formation disks, and continuous items cannot be placed here."
 app.combatPanel.currentAbilityAria,当前技能：{name},Current skill: {name}
 app.combatPanel.dungeonActions,追忆副本,Memory Dungeons
 app.combatPanel.editTriggersAria,编辑{name}的触发条件，共 {count} 条,Edit trigger conditions for {name} ({count} rules)
 app.combatPanel.editTriggersTitle,编辑触发条件,Edit Trigger Conditions
 app.combatPanel.generalGroup,通用物品,General Items
+app.combatPanel.generalGroupHint,通用战斗槽（3 槽）：不限子类，可放入符箓、阵盘、持续战斗消耗品，也可补充放入战斗丹药（与消耗药品槽重叠便于少带符阵时多带丹药；同名物品占槽上限与冷却在全部 6 个战斗槽间合并计算）。,"Universal Combat Slots (3 slots): Accepts all combat auto-consumables—including talismans, formation disks, and continuous combat items—as well as extra combat pills (overlapping with Consumables so unused talisman/formation slots can hold more medicines; per-item slot limits and cooldowns are shared across all 6 combat slots)."
 app.combatPanel.hpCostCorner,{pct}% 血,{pct}% HP
 app.combatPanel.huntActions,讨伐,Crusade
 app.combatPanel.internalRibbon,内功,Internal
@@ -855,6 +857,7 @@ app.leaderboard.zongmenMembers,{count} 名弟子,{count} disciples
 app.loadout.applyConfirmDescription,将用此配装覆盖当前穿戴的装备、功法、特质与自动消耗品配置；配装中留空的槽位会被卸下，切换持续丹药会清零原余时。未在配装内单独修改的释放条件将保持当前设置不变。,"This will overwrite your current equipment, abilities, traits, and auto-use consumables with this loadout. Empty slots will be unequipped, and switching continuous pills resets remaining duration. Trigger rules not individually customized in this loadout will remain unchanged."
 app.loadout.applyConfirmTitle,使用配装「{name}」,"Apply Loadout ""{name}"""
 app.loadout.applyThis,使用此配装,Apply Loadout
+app.loadout.autoUseOverwriteHint,一套配装会同时保存并整套切换全部 7 个栏域（历练/炼丹/炼器/符箓/阵法/秘法/战斗）的物品使用槽；配装中某栏域留空时，选用该配装开始行动会一并清空对应槽位。调整各技艺或战斗消耗品后，可点击「导入当前配装」并保存以同步更新。,"A loadout preset saves and switches auto-use item slots across all 7 bars (Exploration, Alchemy, Forging, Talisman, Formation, Secret Arts, and Combat) together. Any bar left empty in the preset will clear those slots when applied. After updating crafting or combat consumables, click Import Current Loadout and Save Loadout to sync them."
 app.loadout.back,返回配装,Back to Loadouts
 app.loadout.conditionCustomBtn,条件 {count},Rules {count}
 app.loadout.conditionCustomTitle,已为此配装单独设置 {count} 条释放条件，使用配装时将覆盖当前设置；点击修改,{count} custom trigger rules set for this loadout; applying it will overwrite your current rules. Click to edit

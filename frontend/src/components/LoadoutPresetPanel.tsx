@@ -20,7 +20,7 @@ import { CombatTriggerEditor } from './CombatTriggerEditor'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DropdownSelect } from './DropdownSelect'
 import { EffectTooltipTarget, resolveAbilityAsideCards } from './EffectTooltip'
-import { FloatingPopover } from './FloatingPopover'
+import { FloatingInfoCard, FloatingPopover } from './FloatingPopover'
 import { ItemGridPicker, itemPickerEntryKey, type ItemPickerEntry } from './ItemGridPicker'
 import { ItemTile, ItemTooltipTarget } from './ItemDisplay'
 import { Modal } from './Modal'
@@ -524,12 +524,42 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
         })}</div>
       </div>
       <div className="insight-pill-group">
-        <div className="loadout-preset-toolbar"><h4 className="insight-pill-group-title">{t('app.combatPanel.consumablesGroup')}</h4>
+        <div className="loadout-preset-toolbar">
+          <FloatingPopover
+            closeDelay={80}
+            content={<FloatingInfoCard description={t('app.loadout.autoUseOverwriteHint')} title={t('app.action.autoUseLabel')} />}
+            gap={6}
+            interactive={false}
+            openDelay={80}
+            placement="top"
+            size="small"
+            trigger="hover"
+            triggerClassName="enhancement-term-trigger"
+          >
+            <h4 className="insight-pill-group-title enhancement-term">{t('app.action.autoUseLabel')}</h4>
+          </FloatingPopover>
           <DropdownSelect disabled={busy} label={t('app.action.autoUseLabel')} onSelect={value => { closePicker(); setBar(value as AutoUseBarType) }}
             options={AUTO_USE_BARS.map(id => ({ id, label: autoUseBarLabel(id) }))} value={bar} /></div>
-        {(bar === 'combat' ? ['potion', 'general'] as const : ['general'] as const).map(group => (
+        {(bar === 'combat' ? ['potion', 'general'] as const : ['general'] as const).map(group => {
+          const groupLabel = t(group === 'potion' ? 'app.combatPanel.consumablesGroup' : 'app.combatPanel.generalGroup')
+          const groupHint = t(group === 'potion' ? 'app.combatPanel.consumablesGroupHint' : 'app.combatPanel.generalGroupHint')
+          return (
           <div className="loadout-preset-consumables" key={group}>
-            {bar === 'combat' && <small>{t(group === 'potion' ? 'app.combatPanel.consumablesGroup' : 'app.combatPanel.generalGroup')}</small>}
+            {bar === 'combat' && (
+              <FloatingPopover
+                closeDelay={80}
+                content={<FloatingInfoCard description={groupHint} title={groupLabel} />}
+                gap={6}
+                interactive={false}
+                openDelay={80}
+                placement="top"
+                size="small"
+                trigger="hover"
+                triggerClassName="enhancement-term-trigger"
+              >
+                <small className="enhancement-term">{groupLabel}</small>
+              </FloatingPopover>
+            )}
             <div className="abilities-learned-grid">{Array.from({ length: bar === 'combat' ? AUTO_USE_BAR_SLOT_COUNT.combat / 2 : AUTO_USE_BAR_SLOT_COUNT[bar] }, (_, slotIndex) => {
               const slot = { actionType: bar, slotIndex, group }
               const binding = draft.autoUseSlots.find(entry => sameSlot(entry, slot))
@@ -544,7 +574,8 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
               )
             })}</div>
           </div>
-        ))}
+          )
+        })}
       </div>
       {target?.kind === 'ability' && <AbilityGridPicker abilities={abilities.filter(ability => learnedAbilityIds?.includes(ability.abilityId))}
         abilityExperiences={pickerAbilityExperiences} anchor={target.anchor} itemAmountFor={id => amountById.get(id) ?? 0} levelFor={levelFor}

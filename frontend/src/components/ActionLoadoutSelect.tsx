@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useGameStore, useGameStoreWhenVisible } from '../game/gameStore'
 import type { ActionDefinition } from '../game/types'
 import { useT } from '../i18n'
+import { FloatingInfoCard, FloatingPopover } from './FloatingPopover'
 
 const noPreset = ''
 const STORAGE_PREFIX = 'daohua:action-loadout:'
@@ -137,12 +138,24 @@ export function ActionLoadoutSelect({ id, onSelect, disabled = false, hidden = f
   const presets = useGameStoreWhenVisible(hidden, state => state.combat?.presets)
   const label = t('app.loadout.use')
   return (
-    <label className="action-loadout-select" data-testid="action-loadout-select">
-      <span className="setting-label">{label}</span>
-      <select disabled={disabled} onChange={event => onSelect(event.target.value)} value={id}>
+    <div className="action-loadout-select" data-testid="action-loadout-select">
+      <FloatingPopover
+        closeDelay={80}
+        content={<FloatingInfoCard description={t('app.loadout.autoUseOverwriteHint')} title={label} />}
+        gap={6}
+        interactive={false}
+        openDelay={80}
+        placement="top"
+        size="small"
+        trigger="hover"
+        triggerClassName="enhancement-term-trigger"
+      >
+        <span className="setting-label enhancement-term">{label}</span>
+      </FloatingPopover>
+      <select aria-label={label} disabled={disabled} onChange={event => onSelect(event.target.value)} value={id}>
         <option value={noPreset}>{t('app.loadout.none')}</option>
         {presets?.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
       </select>
-    </label>
+    </div>
   )
 }

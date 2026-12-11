@@ -4060,6 +4060,20 @@
   opacity: 0.85;
 }
 
+.combat-slot-section .slot-group-label.slot-group-label--hint {
+  pointer-events: auto;
+  cursor: help;
+  border-left: 1px dotted rgba(201, 180, 109, 0.45);
+  padding-left: 1px;
+  transition: color 0.15s ease, border-left-color 0.15s ease, opacity 0.15s ease;
+}
+
+.combat-slot-section .slot-group-label.slot-group-label--hint:hover {
+  color: var(--gold-bright, #e8d69a);
+  border-left-color: rgba(232, 214, 154, 0.9);
+  opacity: 1;
+}
+
 /* ===== 行动统计面板（当前行动 / 离线挂机 / 今日统计 / 斗法暂存区 / 近期历史） ===== */
 .battle-report-panel {
   display: grid;
@@ -5365,7 +5379,7 @@
   padding: 0 6px;
 }
 
-.combat-slot-tray:lang(en) .combat-slot-section > .slot-group-label {
+.combat-slot-tray:lang(en) .combat-slot-section .slot-group-label {
   position: static;
   transform: none;
   writing-mode: horizontal-tb;
@@ -5376,6 +5390,17 @@
   letter-spacing: 0;
   white-space: normal;
   word-break: normal;
+}
+
+.combat-slot-tray:lang(en) .combat-slot-section .slot-group-label.slot-group-label--hint {
+  border-left: 0;
+  padding-left: 0;
+  text-decoration: underline dotted rgba(201, 180, 109, 0.45);
+  text-underline-offset: 2px;
+}
+
+.combat-slot-tray:lang(en) .combat-slot-section .slot-group-label.slot-group-label--hint:hover {
+  text-decoration-color: rgba(232, 214, 154, 0.9);
 }
 
 @media (min-width: 961px) {

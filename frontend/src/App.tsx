@@ -1902,6 +1902,7 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
   hidden = false,
   hideLabel = false,
   label,
+  labelHint,
   slotGroup = 'general',
 }: {
   /** 物品栏域：历练/各制造技艺/战斗，决定本组槽位来源与物品准入 */
@@ -1911,6 +1912,8 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
   hidden?: boolean
   hideLabel?: boolean
   label: string
+  /** 可选机制悬停说明：提供时在标签上启用 TermHint 浮窗提示 */
+  labelHint?: string
   /** 栏位分组：仅战斗栏域区分 potion（药品栏）/general（通用栏） */
   slotGroup?: 'potion' | 'general'
 }): React.JSX.Element {
@@ -2020,7 +2023,23 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
 
   return (
     <section aria-label={label} className={`slot-group ${className}`.trim()}>
-      {!hideLabel && <span className="slot-group-label">{label}</span>}
+      {!hideLabel && (labelHint ? (
+        <FloatingPopover
+          closeDelay={80}
+          content={<FloatingInfoCard description={labelHint} title={label} />}
+          displayContents
+          gap={6}
+          interactive={false}
+          openDelay={80}
+          placement="top"
+          size="small"
+          trigger="hover"
+        >
+          <span className="slot-group-label slot-group-label--hint">{label}</span>
+        </FloatingPopover>
+      ) : (
+        <span className="slot-group-label">{label}</span>
+      ))}
       <div className="auto-use-slots">
         {slots.map((slot, index) => {
           const selectedDefinition = slot.itemId
@@ -3068,8 +3087,8 @@ const CombatLoadoutPanel = memo(function CombatLoadoutPanel({ hidden = false }: 
       {!hidden && <PartyLoadoutLock />}
       <div className="combat-slot-tray">
         <div className="combat-slot-row combat-slot-row--consumables">
-          <AutoUseSlotGroup bar="combat" className="combat-slot-section" hidden={hidden} label={t('app.combatPanel.consumablesGroup')} slotGroup="potion" />
-          <AutoUseSlotGroup bar="combat" className="combat-slot-section" hidden={hidden} label={t('app.combatPanel.generalGroup')} slotGroup="general" />
+          <AutoUseSlotGroup bar="combat" className="combat-slot-section" hidden={hidden} label={t('app.combatPanel.consumablesGroup')} labelHint={t('app.combatPanel.consumablesGroupHint')} slotGroup="potion" />
+          <AutoUseSlotGroup bar="combat" className="combat-slot-section" hidden={hidden} label={t('app.combatPanel.generalGroup')} labelHint={t('app.combatPanel.generalGroupHint')} slotGroup="general" />
         </div>
 
         <section className="slot-group combat-slot-section combat-slot-section--abilities" aria-label={t('app.combatPanel.abilitiesAria')}>

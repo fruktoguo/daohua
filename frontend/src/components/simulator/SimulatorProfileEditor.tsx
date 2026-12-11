@@ -34,7 +34,7 @@ import { CombatAttributePanel } from '../CombatAttributePanel'
 import { RealmBadge } from '../RealmBadge'
 import { TraitBarItem } from '../TraitBarItem'
 import { TraitSelectionList } from '../TraitSelectionList'
-import { FloatingPopover } from '../FloatingPopover'
+import { FloatingInfoCard, FloatingPopover } from '../FloatingPopover'
 import { StatGlyph } from '../StatGlyph'
 import type { CombatAttributes, CombatTrigger, EquipmentSlot } from '../../game/types'
 
@@ -1202,11 +1202,23 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
           <div className="combat-slot-tray sim-combat-slot-tray">
             <div className="combat-slot-row combat-slot-row--consumables">
               {([
-                { group: 'potion' as const, offset: 0, label: t('app.combatPanel.consumablesGroup') },
-                { group: 'general' as const, offset: 3, label: t('app.combatPanel.generalGroup') },
+                { group: 'potion' as const, offset: 0, label: t('app.combatPanel.consumablesGroup'), hint: t('app.combatPanel.consumablesGroupHint') },
+                { group: 'general' as const, offset: 3, label: t('app.combatPanel.generalGroup'), hint: t('app.combatPanel.generalGroupHint') },
               ]).map(sec => (
                 <section key={sec.group} aria-label={sec.label} className="slot-group combat-slot-section">
-                  <span className="slot-group-label">{sec.label}</span>
+                  <FloatingPopover
+                    closeDelay={80}
+                    content={<FloatingInfoCard description={sec.hint} title={sec.label} />}
+                    displayContents
+                    gap={6}
+                    interactive={false}
+                    openDelay={80}
+                    placement="top"
+                    size="small"
+                    trigger="hover"
+                  >
+                    <span className="slot-group-label slot-group-label--hint">{sec.label}</span>
+                  </FloatingPopover>
                   <div className="auto-use-slots">
                     {consumableSlots.slice(sec.offset, sec.offset + 3).map((slot, localIdx) => {
                       const slotIndex = sec.offset + localIdx
