@@ -12,6 +12,7 @@
 | `FB-PEND-002` | `d59416f0-29ba-4658-9eaa-07ed28252acb` | `2026-12-10 01:31:43` | 紫府剑仙31 (`eb4773ce-3fe4-4fb7-9239-bef2b88d0fdf`, Lv.21) | 字体太小看不清 | 玩家仅反馈「字体太小看不清」，未指明终端设备或具体界面；现行前端按 `8px~14px` 紧凑高密度字号标准设计且「设置 → 显示」无字号/界面缩放档位，直接改全局字号或新增缩放设置涉及排版密度与坐标换算取舍 | 方案 A：在「设置 → 显示」新增多档字号/界面缩放（`标准 / 大字 / 特大`，裁定采用 `--text-*` Token 阶梯覆写并收拢硬编码小字，或根节点 `zoom` 等比缩放）；方案 B：无开关直接上调全局低阶字号地板（消灭 `8px~9px`、优化小字回退字体栈）；方案 C：维持现行紧凑字号规范或先在帖内追问具体设备与页面 | `[待裁定]` |
 | `FB-PEND-004` | `ced25d1b-3526-46b9-843a-792981de816e` | `2026-12-10 21:21:13` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.18) | 关于建筑升级的优化 | 玩家作为单人宗门门主将驻地 4 座生产建筑升至 15~17 级需中断挂机往返驻地跑图十余趟、逐级点升级并投料，诉求设立「堆料池」一次预缴超量材料自动连升；涉及离线连续升级成长节奏、`game.node_buildings` Schema/惰性多级递推改造、不可退还超量材料风险，以及「多级堆料池」与「宗门面板远程管理驻地建筑」的路线取舍 | 方案 A：新增建筑「堆料池 / 指定多级目标等级预缴连升」（扩展 `game.node_buildings` 与多级循环惰性完工推算）；方案 B（轻量解痛点）：保持单级双进度与表结构不变，开放「同道 → 宗门 → 建筑」页签远程查看本宗驻地全部建筑并远程发起首建/升级/投料（免跑图打断挂机）；方案 C：A+B 组合落地，或维持现行亲身赴驻地单级营造设定 | `[待裁定]` |
 | `FB-PEND-005` | `c39eeff7-b674-47a9-b866-2d614e103125` | `2026-12-11 01:24:09` | 叶天帝 (`89442d37-1bdb-476e-a7a5-a7ffc0962ae8`, Lv.30) | 组队自然回复效果异常 | 高战力队友带队快刷（单波交战 `~1.98s < 5s`）时，战内 `CombatBuffTickSystem` 每波从 `ElapsedSeconds = 0` 起算永不触达 `5s` 跳点，而 `ActionParticipationSessionEngine` 在战中推进 `RegenCarrySeconds >= 5` 时直接归零却不发回复（对比单人战斗 `CompleteResourceRegeneration` 在战中满 5s 仍照发回复且与战内 5s 网格双通道并存）；改动直接影响全模式续航数值与 `parityCases.json` 对拍基线 | 方案 A：组队战中暂停推进（冻结保留）`RegenCarrySeconds` 而不空转归零，并对齐单人战中是否保留资源窗外层 `CompleteResourceRegeneration`；方案 B：将单人/组队 5s 面板自然回复统一收敛到连续个人 `RegenCarrySeconds` 时钟（跨搜寻与短波次不丢跳、长波次不双跳）；方案 C：在组队 `CompleteBattleAdvance` 满 `5s` 且本波 `ElapsedSeconds < 5s` 时补发或按现行双端对拍基线专项排期 | `[待裁定]` |
+| `FB-PEND-006` | `1b566c90-3f41-47a0-9597-a533a44238fa` | `2026-12-11 16:21:50` | 叶天帝 (`89442d37-1bdb-476e-a7a5-a7ffc0962ae8`, Lv.30) | 阴阳转化异常 | 「双极转换·阳/阴」（吟唱 `1.0s`、冷却 `60s`、增益 `60s`）若已完成 `1.0s` 吟唱，其 Buff 可正常经 `SoloConversionCarry` 跨搜寻期延续至下一波；但在波末收尾窗口存在两条「未完成吟唱即进入寻怪阶段」路径（① 致死一击命中后 `ICombatPveNextActionPhase` 先于 `PlayerWon` 触发起手吟唱，② `1.0s` 吟唱读条期间由阵盘反击/燃烧 DoT/队友击杀清空怪物转入 `Search`），由于 `CombatSkillTags.Start` 在起手瞬间即预提交 `SkillCooldownUntil = castEndAt + 60s` 且 `PlayerCombatSkillState.AdvanceIdle` 明确规定“离开战斗取消吟唱；已支付的灵力不退还”，与总纲 §7.7.2“吟唱完成才扣蓝进冷却”存在口径冲突，改动直接影响全局 PvE 技能排程/DPS 与 `parityCases.json` 冻结黄金对拍基线 | 方案 A（推荐 · 对齐总纲 §7.7.2）：全敌方阵亡时跳过 `DecideNextAction`，且波次结束/脱战取消未完成吟唱时回退本次预锁冷却（及预扣灵力），同步更新双端引擎与 `parityCases.json`；方案 B：波间 `Search` 相位冻结并跨波保留未完成吟唱进度而非在 `AdvanceIdle` 取消；方案 C：维持现行 `AdvanceIdle` 脱战取消吟唱不退还约定并仅拦截全灭当拍的多余 `DecideNextAction` | `[待裁定]` |
 
 ## 已自动采纳并落地记录（`auto_adopted`）
 
@@ -120,6 +121,26 @@
   - **方案 A（推荐 · 连续个人 5 秒回复游标贯通战内战外，消除短波吞跳与长波双跳）**：将单人与组队的 5 秒面板/Buff 自然回复统一绑定到连续的个人 `RegenCarrySeconds` 周期（不再因进出波次重置 `battle.ElapsedSeconds = 0` 而丢弃不足 5 秒波次的回复进度，同时在单人战中移除外层 `CompleteResourceRegeneration` 与战内 `CombatBuffTickSystem` 的重复结算；庚金/血煞等阵盘 5 秒周期维持战内网格或同步对齐），同步更新 C# `SimulationEngine` / `ActionParticipationSessionEngine`、TS 模拟器与重录对拍测试基线。
   - **方案 B（最小改动保战内 5 秒网格 · 组队战中冻结保留 `RegenCarrySeconds` 不清零）**：维持战内 `battle.ElapsedSeconds = 5s, 10s...` 网格不变，但在组队 `Combat` 相位暂停累加/不归零 `member.Resources.RegenCarrySeconds`（保留搜寻期已攒秒数至下一波搜寻继续累加，杜绝短波次把将满 5 秒的回复余量静默清零），并同步审视单人战中 `CompleteResourceRegeneration` 是否同样在 `Phase == Combat` 时挂起以消除单人双跳。
   - **方案 C（仅在组队短波次跨过 `RegenCarrySeconds >= 5` 时按战内公式补发一次自然回复）**：当 `ActionParticipationSessionEngine` 在战中推进 `RegenCarrySeconds` 跨过 `5s` 且本波尚未由战内 `5s` 网格覆盖时按成员有效回复属性结算，不损失短波回复。
+- **裁定批注**：`[待裁定]`
+
+### `[FB-PEND-006]` 阴阳转化异常
+
+- **帖子信息**：`postId = 1b566c90-3f41-47a0-9597-a533a44238fa` · 板块：`bug`（当前 `status = open`）· 作者：`叶天帝`（`player_id = 89442d37-1bdb-476e-a7a5-a7ffc0962ae8`，`player_seq = 515`，境界 Lv.30）· 发布时间：`2026-12-11 16:21:50 UTC+8`（`2026-12-11T08:21:50.899366+00:00`）
+- **玩家反馈原文**：
+  - 标题：`阴阳转化异常`
+  - 正文：`若释放阴阳转化的下次攻击能够击杀当前怪物进入寻怪阶段，则本次技能buff效果会直接失效，但技能却会正常冷却`
+- **线上存档与代码取证**：
+  - **正式服玩家存档现场**：
+    - `叶天帝` 当前在 `combat.sweep-cangwu-ruins` 单人讨伐（配装 `天枢灵台`：`[ability.taibai-jianjing Lv.5, ability.shuangji-yang Lv.1, ability.shunshan Lv.28, ability.zhanyu Lv.30, ability.jinghong Lv.8]`，战斗消耗品含 `item.xuesha-formation-disk` 血煞阵盘）。
+    - 实测当 `ability.shuangji-yang`（`双极转换·阳`，`castMilliseconds = 1000`、`cooldownMilliseconds = 60000`、`manaCost = 455`、赋予 `60.0s` `buff.shuangji-yang` 与抑制态）**已完成 `1.0s` 吟唱**时，搜寻阶段会通过 `SoloConversionCarry` 完整跨波保留该转化增益（线上存档第 `710` 波 `Search` 相位实见 `soloConv` 持有 `buff.shuangji-yang` 剩余 `10.54s`、`stacks = 312`）；玩家后来在 `abilityTriggers["ability.shuangji-yang"]` 中手动追加了 `target-enemy casting-ability is-inactive-hold-basic` 试图规避空靶起手。
+  - **本地关联代码与设计文档**：
+    1. **路径一（致死命中同拍 `DecideNextAction` 抢在 `PlayerWon` 判定前起手预锁 60s 冷却）**：在 `src/Ecs/Systems/CombatEventAdvanceSystem.Boundaries.cs:332-338, 394` 与前端同构 `frontend/src/game/simulator/engine/combatEngine.ts:3801-3809` 中，当上一轮 `60s` 双极转换 Buff 与 `60s` 冷却恰好到期、本拍普攻/技能击杀场内最后一只存活怪物时，`ICombatPveNextActionPhase`（`DecideNextAction`）**早于** `ICombatOutcomePhase`（判定 `PlayerWon`）执行。若触发条件仅检查自身状态（如默认 `self buff-stacks == 0`），`PlanNextAction` 会在 `target == null` 下命中 `ability.shuangji-yang` 并调用 `CombatSkillTags.Start`，**在起手瞬间立即预扣 `455` 灵力、设置 `PendingSkillIndex = 0` 并预写 `SkillCooldownUntil[0] = castEndAt + 60s`**，随后同拍 `PlayerWon` 立即结束本波进入寻怪。
+    2. **路径二（`1.0s` 吟唱读条期间怪物被异步伤害击杀进入 `Search`，`AdvanceIdle` 清空吟唱但不退冷却）**：即便配置了 `target-enemy` 触发条件，只要 `ability.shuangji-yang` 在怪物存活时开始 `1.0s` 吟唱（UI 已出现读条且 `CombatSkillTags.Start` 已预锁 `60s` 冷却），而在该 `1.0s` 吟唱尚未结算前，血煞阵盘反击、燃烧 DoT 或组队队友的下次攻击击杀了最后一只怪物转入 `Search` 寻怪阶段：`PlayerCombatSkillState.FromCombatant`（`src/Domain/Combat/CombatSkillState.cs:261-278`）将 `Cooldowns = [~60s]` 与 `CastingAbilityId = "ability.shuangji-yang"` 导出至角色状态，紧接着首个搜寻拍 `PlayerCombatSkillState.AdvanceIdle`（`src/Domain/Combat/CombatSkillState.cs:203-222` 及前端 `frontend/src/game/simulator/engine/simulationState.ts:241`）执行 `CastingAbilityId = null; CastRemainingSeconds = 0;`（代码注释显式写明：*“非战斗时间也扣减冷却，离开战斗取消吟唱；已支付的灵力不退还”*），导致 `CastSkill` 从未结算赋予 `buff.shuangji-yang`，但 `60s` 冷却却被完整保留。
+    3. **代码契约与总纲规约冲突 + 冻结对拍基线影响**：`CombatSkillState.cs:203` 的现行实现（脱战取消吟唱且不退还已锁冷却/灵力）与 `docs/design/总纲/07-战斗数值与内视规约.md:196`（§7.7.2：*“灵力消耗与冷却的生效语义挂在『吟唱完成结算』上——吟唱中途被打断视为技能未释放，起手预扣的灵力全额退还且不进入冷却”*）存在直接口径张力；且任意修改均会改变全职业有冷却主动技在波末收尾拍的循环节奏、灵力消耗与 DPS，并直接改动跨端 2 小时冻结黄金对拍基线 `frontend/src/game/simulator/__golden__/parityCases.json`（如 `试炼剑修` `heavy-slash: []`、`焚焰法修` `blazing-blast: []` 等自触发/波末起手用例）。
+- **待裁定分歧**：
+  - **方案 A（推荐 · 严格对齐总纲 §7.7.2「吟唱完成才生效冷却与耗蓝」）**：① 在 `ICombatPveNextActionPhase` 中当敌方已无存活单位时不再发起新技能起手；② 将 `SkillCooldownUntil` 提交时机后移至 `ResolvePending` 吟唱完成结算（或在波次结束 `PlayerWon` / `AdvanceIdle` 取消未完成吟唱时回退该次未完成吟唱预写的冷却与预扣灵力），同步更新 C# 引擎、TS 模拟器并重录 `parityCases.json` 对拍基线。
+  - **方案 B（跨寻怪阶段冻结延续未完成吟唱进度）**：不在 `AdvanceIdle` 清空 `CastingAbilityId / CastRemainingSeconds`，而是像 `SoloConversionCarry` 一样将未完成吟唱冻结携带至下一波遭遇开场继续读完剩余毫秒并结算 Buff（无需退蓝退冷却，但改变下一波开场起手帧行为）。
+  - **方案 C（仅拦截全灭同拍的冗余起手，维持 `1.0s` 吟唱中怪死脱战作废设定）**：仅修复路径一（敌方全灭同拍禁止 `DecideNextAction` 新起手吟唱），保留 `CombatSkillState.AdvanceIdle`“离开战斗取消吟唱且不退还”的既有设定并补充界面说明。
 - **裁定批注**：`[待裁定]`
 
 ## 详细取证记录模板
