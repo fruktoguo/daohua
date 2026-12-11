@@ -1521,6 +1521,13 @@ export function resolveCommandResultNotice(
           ? t('common.net.cmdSuccess.zhujiPillSingle', { foundation: formatNumber(gain) })
           : t('common.net.cmdSuccess.zhujiPillBatch', { count: formatNumber(qty), foundation: formatNumber(gain) })
       }
+      if (payload.ganwu && typeof payload.ganwu === 'object') {
+        const row = payload.ganwu as Record<string, unknown>
+        const gain = typeof row.foundationGain === 'number' && Number.isFinite(row.foundationGain)
+          ? row.foundationGain
+          : 0
+        return t('common.net.cmdSuccess.ganwuUsed', { foundation: formatNumber(gain) })
+      }
       if (payload.monthlyCard && typeof payload.monthlyCard === 'object') {
         const row = payload.monthlyCard as Record<string, unknown>
         const days = typeof row.addDays === 'number' && Number.isFinite(row.addDays)

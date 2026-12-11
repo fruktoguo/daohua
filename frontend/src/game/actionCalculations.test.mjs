@@ -103,7 +103,7 @@ test('技艺特质行动预览：流水线速度+200%且零感悟、慢工×3耗
     ...alchemyAction,
     id: 'alchemy.refine-zhuji-pill',
     name: '筑基丹',
-    foundationCostRatio: 0.5,
+    inputs: { 'item.ganwu': 12_000_000 },
   }
 
   // 1. 流水线 + 温故知新：速度除 3（12 -> 4s），整栏感悟归零（零感悟优先于温故知新）

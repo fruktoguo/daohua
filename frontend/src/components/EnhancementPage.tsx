@@ -329,7 +329,8 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
     return {
       consciousnessExp: base.consciousnessExp,
       techniqueExp: techExp,
-      foundationGain: techExp,
+      foundationGain: Math.max(1, Math.round(techExp * 0.6)),
+      ganwuGain: Math.max(1, Math.round(techExp * 0.6)),
     }
   }, [itemLevel, nextLevel, enhancementExpBonusRatio])
 
@@ -654,6 +655,12 @@ const EquipmentEnhancementPanel = memo(function EquipmentEnhancementPanel({ hidd
                   <span className="action-stat-pill-label">{t('combat.report.foundation')}</span>
                   <strong className="action-stat-pill-value">
                     <UnitNumber disableTooltip maxDecimals={1} prefix="+" value={yields.foundationGain} />
+                  </strong>
+                </span>
+                <span className="action-stat-pill action-stat-pill--ganwu">
+                  <span className="action-stat-pill-label">{t('app.action.ganwuYieldLabel')}</span>
+                  <strong className="action-stat-pill-value">
+                    <UnitNumber disableTooltip maxDecimals={1} prefix="+" value={yields.ganwuGain} />
                   </strong>
                 </span>
               </dd>

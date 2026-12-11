@@ -34,8 +34,14 @@ export const GENJI_BASE_EXP_COST_RATIO = 0.5
 /** 0 点起步相对于标准单点成本的最低倍率（20%，即 10% 升级修为） */
 export const GENJI_MIN_RELATIVE_MULTIPLIER = 0.2
 
-/** 筑基丹生效后的本次凝练修为成本倍率（降低 80%，即按 20% 结算） */
+/** 筑基丹生效后的本次凝练修为成本倍率（最多抵扣 80%，即按 20% 结算） */
 export const GENJI_ZHUJI_PILL_COST_MULTIPLIER = 0.2
+
+/** 筑基丹单次凝练最高抵扣比例（80%） */
+export const GENJI_ZHUJI_PILL_MAX_DISCOUNT_RATIO = 0.8
+
+/** 每颗筑基丹在凝练根基时可抵扣的修为上限（1000 万） */
+export const GENJI_ZHUJI_PILL_EXP_OFFSET = 10_000_000
 
 /**
  * 计算指定境界等级的累计根基上限（与 `GenjiRules.CalculateCap` 完全一致）。
@@ -119,6 +125,17 @@ export function resolveGenjiCondenseCost(
   if (mult <= 0) return 0
   const raw = expCapWithLinggen * GENJI_BASE_EXP_COST_RATIO * mult * (useZhujiPill ? GENJI_ZHUJI_PILL_COST_MULTIPLIER : 1)
   return Math.max(1, roundAwayFromZero(raw))
+}
+
+/**
+ * 根据单次凝练的基础修为消耗，计算享受 80% 满额抵扣所需的筑基丹颗数（与 `GenjiRules.ResolveRequiredZhujiPills` 一致）：
+ * 最多抵扣 80%，每颗抵扣 1000 万，向上取整（至少 1 颗）。
+ */
+export function resolveRequiredZhujiPills(plainExpCost: number): number {
+  if (!Number.isFinite(plainExpCost) || plainExpCost <= 0) return 0
+  const maxDiscount = roundAwayFromZero(plainExpCost * GENJI_ZHUJI_PILL_MAX_DISCOUNT_RATIO)
+  if (maxDiscount <= 0) return 1
+  return Math.max(1, Math.ceil(maxDiscount / GENJI_ZHUJI_PILL_EXP_OFFSET))
 }
 
 /**

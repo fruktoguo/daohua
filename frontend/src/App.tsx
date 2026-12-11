@@ -73,7 +73,7 @@ import { useForumStore } from './game/forumStore'
 import { sendLoadoutReplace } from './game/loadoutCommands'
 import { resolveItemIconUrl } from './game/itemIcons'
 import { chatStickerService } from './game/chatStickerService'
-import { calculateActionYieldPreview, getItemAmount, isActionAvailableAtNode, resolveCultivationSpiritStoneScale, ROOT_ASPECT_LABEL_KEYS } from './game/actionCalculations'
+import { calculateActionYieldPreview, computeTechniqueFoundationGain, computeTechniqueGanwuGain, GANWU_ITEM_ID, getItemAmount, isActionAvailableAtNode, resolveCultivationSpiritStoneScale, ROOT_ASPECT_LABEL_KEYS } from './game/actionCalculations'
 import {
   calculateQueueActionEstimate,
   formatQueueRepeatsText,
@@ -2415,11 +2415,11 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
             />
           ))}
           {(action.foundationCostRatio ?? 0) > 0 && (
-            // 底蕴成本按当前升级所需修为折算，是特殊配方（逆命丹）的额外投入。
+            // 感悟成本按当前升级所需修为折算，是特殊配方（逆命丹/筑基丹）的额外投入。
             <span className="action-detail-extra">
               {t('app.action.foundationCost', {
                 amount: Math.max(1, Math.round(foundationCostExpBase * (action.foundationCostRatio ?? 0))),
-                current: Math.floor(stats?.foundation ?? 0),
+                current: Math.floor(itemAmount(inventory, GANWU_ITEM_ID)),
               })}
             </span>
           )}</dd>
@@ -2545,7 +2545,13 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
                     <span className="action-stat-pill action-stat-pill--foundation" key={`foundation-${techniqueId}`}>
                       <span className="action-stat-pill-label">{t('combat.report.foundation')}</span>
                       <strong className="action-stat-pill-value">
-                        <UnitNumber disableTooltip maxDecimals={1} prefix="+" value={techniqueExp} />
+                        <UnitNumber disableTooltip maxDecimals={1} prefix="+" value={computeTechniqueFoundationGain(techniqueExp)} />
+                      </strong>
+                    </span>
+                    <span className="action-stat-pill action-stat-pill--ganwu" key={`ganwu-${techniqueId}`}>
+                      <span className="action-stat-pill-label">{t('app.action.ganwuYieldLabel')}</span>
+                      <strong className="action-stat-pill-value">
+                        <UnitNumber disableTooltip maxDecimals={1} prefix="+" value={computeTechniqueGanwuGain(techniqueExp)} />
                       </strong>
                     </span>
                   </>

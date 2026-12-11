@@ -66,6 +66,7 @@ function ItemQuantityDialog({
   const isMonthlyCard = isUse && item.itemId === 'item.monthly-card'
   const isZhujiPill = isUse && item.itemId === 'item.zhuji-pill'
   const isSuilingPill = isUse && item.itemId === 'item.suiling-pill'
+  const isGanwu = isUse && item.itemId === 'item.ganwu'
   const { catalog, status: catalogStatus } = useTraitCatalog(false)
   const playerId = useGameStore(state => state.playerId)
   const stats = useGameStore(state => (isSuilingPill ? state.stats : null))
@@ -84,7 +85,9 @@ function ItemQuantityDialog({
   }, [isAwakeningStone])
   const max = Math.max(1, Math.min(Math.floor(item.amount), isAwakeningStone ? catalog?.maxBatchQuantity ?? 1 : isMonthlyCard ? 12 : isSuilingPill ? 1 : Infinity))
   const useQuantity = Math.min(max, quantity)
-  const presets = [...new Set([1, 10, 100, max].filter(value => value >= 1 && value <= max))].sort((a, b) => a - b)
+  const presets = isGanwu
+    ? [...new Set([1, 100, 10000].filter(value => value >= 1 && value < max))].sort((a, b) => a - b)
+    : [...new Set([1, 10, 100, max].filter(value => value >= 1 && value <= max))].sort((a, b) => a - b)
   const candidates = isAwakeningStone && catalog ? resolveAwakeningCandidates(catalog, mainTagIds) : null
   const stale = staleRevision !== null && catalog?.revision === staleRevision
   const canAwaken = catalogStatus === 'ready' && !stale && candidates !== null && candidates.length > 0
@@ -125,7 +128,7 @@ function ItemQuantityDialog({
       if (isSuilingPill) {
         if (!canUseSuilingPill) return
         gameClient.sendCommand('item.use', { itemId: item.itemId, quantity: 1 })
-      } else if (isStorageBag || isMonthlyCard || isZhujiPill) {
+      } else if (isStorageBag || isMonthlyCard || isZhujiPill || isGanwu) {
         gameClient.sendCommand('item.use', { itemId: item.itemId, quantity: useQuantity })
       } else {
         gameClient.sendCommand('ability.learn', { itemId: item.itemId, quantity: useQuantity })
@@ -151,6 +154,8 @@ function ItemQuantityDialog({
                 ? t('app.inventoryPanel.useMonthlyCardTitle', { name: item.name })
                 : isZhujiPill
                   ? t('app.inventoryPanel.useZhujiPillTitle', { name: item.name })
+                  : isGanwu
+                    ? t('app.inventoryPanel.useGanwuTitle', { name: item.name })
                   : isSuilingPill
                     ? t('app.inventoryPanel.useSuilingPillTitle', { name: item.name })
                     : isAwakeningStone
@@ -168,6 +173,8 @@ function ItemQuantityDialog({
                 ? t('app.inventoryPanel.useMonthlyCardDescription', { days: useQuantity * 30 })
                 : isZhujiPill
                   ? t('app.inventoryPanel.useZhujiPillDescription', { foundation: formatNumber(useQuantity * 5_000_000) })
+                  : isGanwu
+                    ? t('app.inventoryPanel.useGanwuDescription', { foundation: formatNumber(useQuantity) })
                   : isSuilingPill
                     ? (canUseSuilingPill
                       ? t('app.inventoryPanel.useSuilingPillDescription', { count: currentRerollCount })
@@ -201,8 +208,9 @@ function ItemQuantityDialog({
           </div>
         )}
         {!pendingRequestId && !isSuilingPill && <QuantitySelector
-          ariaLabel={t(isUse ? (isStorageBag ? 'app.inventoryPanel.useStorageBagQuantityAria' : isMonthlyCard ? 'app.inventoryPanel.useMonthlyCardQuantityAria' : isZhujiPill ? 'app.inventoryPanel.useZhujiPillQuantityAria' : isAwakeningStone ? 'app.inventoryPanel.useAwakenQuantityAria' : 'app.inventoryPanel.useQuantityAria') : 'app.inventoryPanel.quantityAria')}
+          ariaLabel={t(isUse ? (isStorageBag ? 'app.inventoryPanel.useStorageBagQuantityAria' : isMonthlyCard ? 'app.inventoryPanel.useMonthlyCardQuantityAria' : isZhujiPill ? 'app.inventoryPanel.useZhujiPillQuantityAria' : isGanwu ? 'app.inventoryPanel.useGanwuQuantityAria' : isAwakeningStone ? 'app.inventoryPanel.useAwakenQuantityAria' : 'app.inventoryPanel.useQuantityAria') : 'app.inventoryPanel.quantityAria')}
           max={max}
+          maxShortcut={isGanwu}
           onChange={value => setQuantity(Math.max(1, Math.min(max, value)))}
           presets={presets}
           value={useQuantity}
@@ -223,7 +231,7 @@ function ItemQuantityDialog({
             onClick={confirm}
             type="button"
           >
-            {t(isUse ? (isStorageBag ? 'app.inventoryPanel.confirmOpen' : isMonthlyCard ? 'app.inventoryPanel.confirmUseMonthlyCard' : isZhujiPill ? 'app.inventoryPanel.confirmUseZhujiPill' : isSuilingPill ? 'app.inventoryPanel.confirmUseSuilingPill' : isAwakeningStone ? 'app.inventoryPanel.confirmAwaken' : 'app.inventoryPanel.confirmUse') : isDiscard ? 'app.inventoryPanel.confirmDiscard' : 'app.inventoryPanel.confirmRecycle')}
+            {t(isUse ? (isStorageBag ? 'app.inventoryPanel.confirmOpen' : isMonthlyCard ? 'app.inventoryPanel.confirmUseMonthlyCard' : isZhujiPill ? 'app.inventoryPanel.confirmUseZhujiPill' : isGanwu ? 'app.inventoryPanel.confirmUseGanwu' : isSuilingPill ? 'app.inventoryPanel.confirmUseSuilingPill' : isAwakeningStone ? 'app.inventoryPanel.confirmAwaken' : 'app.inventoryPanel.confirmUse') : isDiscard ? 'app.inventoryPanel.confirmDiscard' : 'app.inventoryPanel.confirmRecycle')}
           </button>}
         </div>
       </div>
@@ -280,9 +288,11 @@ export const InventoryItemCell = memo(function InventoryItemCell({
   const isMingshi = item.itemId === 'item.mingshi'
   const isZhujiPill = item.itemId === 'item.zhuji-pill'
   const isSuilingPill = item.itemId === 'item.suiling-pill'
+  const isGanwu = item.itemId === 'item.ganwu'
   const isManual = item.itemId.startsWith('item.tome.') || item.itemId.startsWith('item.fragment.')
-  const usable = !occupied && (isManual || isAwakeningStone || isStorageBag || isMonthlyCard || isMingshi || isZhujiPill || isSuilingPill || equipmentDef !== undefined)
+  const usable = !occupied && (isManual || isAwakeningStone || isStorageBag || isMonthlyCard || isMingshi || isZhujiPill || isSuilingPill || isGanwu || equipmentDef !== undefined)
   const tradable = equipmentDef !== undefined || definition?.isTradable === true
+  const discardable = definition?.isDiscardable !== false
   const recyclable = !occupied
     && unitPrice > 0
     && !item.itemId.startsWith('currency.')
@@ -293,7 +303,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
       setMingshiOpen(true)
       return
     }
-    if (isManual || isAwakeningStone || isStorageBag || isMonthlyCard || isZhujiPill || isSuilingPill) {
+    if (isManual || isAwakeningStone || isStorageBag || isMonthlyCard || isZhujiPill || isSuilingPill || isGanwu) {
       setDialog('use')
       return
     }
@@ -350,7 +360,7 @@ export const InventoryItemCell = memo(function InventoryItemCell({
         <FloatingMenuItem
           disabled={equipLocked}
           hint={equipLocked ? t('app.partyLoadout.locked') : undefined}
-          label={equipmentDef ? t('app.inventoryPanel.useEquip') : isMingshi ? t('app.inventoryPanel.useMingshi') : isStorageBag ? t('app.inventoryPanel.useOpen') : isMonthlyCard ? t('app.inventoryPanel.useMonthlyCard') : isZhujiPill ? t('app.inventoryPanel.useZhujiPill') : isSuilingPill ? t('app.inventoryPanel.useSuilingPill') : item.itemId === 'item.awakening-stone' ? t('app.inventoryPanel.useAwaken') : t('app.inventoryPanel.useLearn')}
+          label={equipmentDef ? t('app.inventoryPanel.useEquip') : isMingshi ? t('app.inventoryPanel.useMingshi') : isStorageBag ? t('app.inventoryPanel.useOpen') : isMonthlyCard ? t('app.inventoryPanel.useMonthlyCard') : isZhujiPill ? t('app.inventoryPanel.useZhujiPill') : isGanwu ? t('app.inventoryPanel.useGanwu') : isSuilingPill ? t('app.inventoryPanel.useSuilingPill') : item.itemId === 'item.awakening-stone' ? t('app.inventoryPanel.useAwaken') : t('app.inventoryPanel.useLearn')}
           onClick={use}
           tone="jade"
         />
@@ -371,14 +381,18 @@ export const InventoryItemCell = memo(function InventoryItemCell({
         onClick={share}
         tone="qi"
       />
-      <FloatingMenuDivider />
-      <FloatingMenuItem
-        disabled={occupied}
-        hint={occupied ? t('app.inventoryPanel.equippedHint') : undefined}
-        label={t('app.inventoryPanel.discard')}
-        onClick={() => setDialog('discard')}
-        tone="danger"
-      />
+      {discardable && (
+        <>
+          <FloatingMenuDivider />
+          <FloatingMenuItem
+            disabled={occupied}
+            hint={occupied ? t('app.inventoryPanel.equippedHint') : undefined}
+            label={t('app.inventoryPanel.discard')}
+            onClick={() => setDialog('discard')}
+            tone="danger"
+          />
+        </>
+      )}
     </FloatingMenuGroup>
   )
 

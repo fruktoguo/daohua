@@ -287,7 +287,7 @@ describe('queueTimeEstimate：紧凑时长格式化与行动剩余总时间推�
       status: 'running',
     }
     assert.deepEqual(getQueueEstimateDependencies(pillEntry, pillAction), {
-      needsInventory: false,
+      needsInventory: true,
       needsFoundation: true,
       needsEnhancementTraits: false,
       isExcluded: false,
@@ -295,10 +295,10 @@ describe('queueTimeEstimate：紧凑时长格式化与行动剩余总时间推�
     const estPill = calculateQueueActionEstimate({
       entry: pillEntry,
       action: pillAction,
-      inventory: [],
-      stats: { realmLevel: 1, experience: 100, expToNextLinggen: 200, foundation: 220 },
+      inventory: [{ itemId: 'item.ganwu', amount: 220 }],
+      stats: { realmLevel: 1, experience: 100, expToNextLinggen: 200, foundation: 0 },
     })
-    // 200 * 0.25 = 50/次；220 底蕴 -> 4次 * 30s = 120s = 2分
+    // 200 * 0.25 = 50/次；220 感悟 -> 4次 * 30s = 120s = 2分
     assert.equal(estPill.effectiveCount, 4)
     assert.equal(formatQueueRepeatsText(estPill, estPill.baseRemainingSeconds, t), '∞ (x4 2分)')
   })

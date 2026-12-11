@@ -351,6 +351,7 @@ export function resolveItemUsages(itemId: string): ItemUsagesResult {
     || itemId === 'currency.spirit-stones'
     || itemId === 'spirit-stone'
   const isGongde = itemId === 'item.gongde' || itemId === 'item.gongde-bound' || itemId === 'gongde'
+  const isGanwu = itemId === 'item.ganwu'
   const isAwakeningStone = itemId === 'item.awakening-stone'
   const isStorageBag = itemId.startsWith('item.storage-bag.')
   const isMonthlyCard = itemId === 'item.monthly-card'
@@ -386,6 +387,19 @@ export function resolveItemUsages(itemId: string): ItemUsagesResult {
       title: t('game.itemUsages.gongdeShopTitle'),
       desc: t('game.itemUsages.gongdeShopDesc'),
     })
+  } else if (isGanwu) {
+    generals.push(
+      {
+        tag: t('game.itemUsages.tagCraft'),
+        title: t('game.itemUsages.ganwuCraftTitle'),
+        desc: t('game.itemUsages.ganwuCraftDesc'),
+      },
+      {
+        tag: t('game.itemUsages.tagUse'),
+        title: t('game.itemUsages.ganwuUseTitle'),
+        desc: t('game.itemUsages.ganwuUseDesc'),
+      },
+    )
   } else if (isAwakeningStone) {
     generals.push({
       tag: t('game.itemUsages.tagTrait'),

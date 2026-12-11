@@ -17,7 +17,7 @@ import {
   TECHNIQUE_SPEED_RATIO_PER_LEVEL,
 } from './combatConstants'
 import { resolveAssetName, resolveLocalizedEntityName } from './entityNames'
-import { autoUseBarFor, findEquipmentInCatalog, findItemInCatalog, resolveWorldLocationName } from './ids'
+import { autoUseBarFor, findEquipmentInCatalog, findItemInCatalog, isGanwuCostAction, resolveWorldLocationName } from './ids'
 import { getT } from '../i18n'
 import { linggenTechniqueSpeedRatio } from './linggenCalculations'
 import { hasActiveSustainedEffect } from './sustainedConsumables'
@@ -36,6 +36,29 @@ export function resolveCultivationSpiritStoneScale(level?: number | null): numbe
 
 /** 非物品、非增益的资源类收益类别（修为/灵力/气血） */
 export type ResourceYieldKind = 'mana' | 'hitpoints' | 'experience'
+
+/** 生活技艺伴生「感悟」物品标识（与服务端 TechniqueCatalog.GanwuItemId 同源） */
+export const GANWU_ITEM_ID = 'item.ganwu'
+
+/** 生活技艺经验伴生底蕴比例（60%） */
+export const TECHNIQUE_FOUNDATION_RATIO = 0.6
+
+/** 生活技艺经验伴生感悟物品比例（60%） */
+export const TECHNIQUE_GANWU_RATIO = 0.6
+
+/** 由单轮技艺经验计算伴生底蕴量：60% 四舍五入取整，正经验最低保底 1 点 */
+export function computeTechniqueFoundationGain(techniqueExperience: number): number {
+  return Number.isFinite(techniqueExperience) && techniqueExperience > 0
+    ? Math.max(1, Math.round(techniqueExperience * TECHNIQUE_FOUNDATION_RATIO))
+    : 0
+}
+
+/** 由单轮技艺经验计算伴生感悟物品产出量：60% 四舍五入取整，正经验最低保底 1 点 */
+export function computeTechniqueGanwuGain(techniqueExperience: number): number {
+  return Number.isFinite(techniqueExperience) && techniqueExperience > 0
+    ? Math.max(1, Math.round(techniqueExperience * TECHNIQUE_GANWU_RATIO))
+    : 0
+}
 
 /** 六维归属键 → 展示词条（复用 combat.attr.*，键为服务端 CoreAspectKind 小写名） */
 export const ROOT_ASPECT_LABEL_KEYS: Readonly<Record<string, string>> = {
@@ -371,10 +394,11 @@ export function calculateActionYieldPreview({
   const foundationCostRatio = typeof action.foundationCostRatio === 'number' && Number.isFinite(action.foundationCostRatio)
     ? action.foundationCostRatio
     : 0
+  const isGanwuCost = isGanwuCostAction(action)
   const equippedTraitLevels = resolveEquippedTraitLevels(stats?.traitIds, stats?.unlockedTraits)
   const suppressInsights = isCraftingInsightSuppressedByTraits(equippedTraitLevels, techniqueId)
-  const slowCraftActive = isSlowCraftTraitEffective(equippedTraitLevels, techniqueId, foundationCostRatio)
-  const slowCraftExtraOutputRatio = resolveSlowCraftExtraOutputRatio(equippedTraitLevels, techniqueId, foundationCostRatio)
+  const slowCraftActive = isSlowCraftTraitEffective(equippedTraitLevels, techniqueId, foundationCostRatio, isGanwuCost)
+  const slowCraftExtraOutputRatio = resolveSlowCraftExtraOutputRatio(equippedTraitLevels, techniqueId, foundationCostRatio, isGanwuCost)
   const techniqueExpBonusRatio = suppressInsights ? 0 : resolveTechniqueExpBonusRatioByTraits(equippedTraitLevels, techniqueId)
   if (techniqueId && (TECHNIQUE_IDS as readonly string[]).includes(techniqueId)) {
     const techniqueLevel = calculateTechniqueProgress(combat?.techniqueExperiences?.[techniqueId] ?? 0).level

@@ -55,7 +55,8 @@ app.action.duel.title,斗法,Duel
 app.action.duration,耗时,Duration
 app.action.durationPerRound,{seconds}s / 次,{seconds}s / round
 app.action.enqueueAction,添加到队列 #{n},Add to Queue #{n}
-app.action.foundationCost,底蕴 {amount}（现有 {current}）,Foundation {amount} (Owned {current})
+app.action.foundationCost,感悟 {amount}（现有 {current}）,Insight {amount} (Owned {current})
+app.action.ganwuYieldLabel,感悟,Insight
 app.action.insights,感悟,Insights
 app.action.levelOrTechniqueRequired,需境界达到 Lv.{level} 或 {technique}达到 Lv.{level},Requires Realm Lv.{level} or {technique} Lv.{level}
 app.action.levelRequired,需境界达到 Lv.{level},Requires Realm Lv.{level}
@@ -135,7 +136,7 @@ app.changelog.noticeViewAll,查看全部日志,View All Logs
 app.changelog.ref.actionCostLabel,消耗材料,Materials
 app.changelog.ref.actionDuration,{seconds} 秒 / 轮,{seconds}s / round
 app.changelog.ref.actionDurationLabel,单轮耗时,Round Time
-app.changelog.ref.actionFoundationCost,消耗 {percent}% 升级所需底蕴,Consumes {percent}% of Foundation needed to advance
+app.changelog.ref.actionFoundationCost,消耗 {percent}% 升级所需感悟,Consumes {percent}% of Insight needed to advance
 app.changelog.ref.actionSubtitle,修行行动 · {type},Cultivation Action · {type}
 app.changelog.ref.actionTooltip,修行行动：{label},Cultivation Action: {label}
 app.changelog.ref.actionTypeAlchemy,百艺炼制,Arts & Crafting
@@ -754,6 +755,7 @@ app.inventoryPanel.confirmDiscard,确认丢弃,Confirm Discard
 app.inventoryPanel.confirmOpen,确认开启,Confirm Open
 app.inventoryPanel.confirmRecycle,确认出售,Confirm Sell
 app.inventoryPanel.confirmUse,确认参悟,Confirm Study
+app.inventoryPanel.confirmUseGanwu,确认转化,Confirm Convert
 app.inventoryPanel.confirmUseMonthlyCard,确认使用,Confirm Use
 app.inventoryPanel.confirmUseSuilingPill,确认碎灵,Confirm Shatter
 app.inventoryPanel.confirmUseZhujiPill,确认服用,Confirm Consume
@@ -783,6 +785,10 @@ app.inventoryPanel.useAwakenQuantityAria,觉醒数量,Awakening quantity
 app.inventoryPanel.useAwakenTitle,觉醒 {name},Awaken {name}
 app.inventoryPanel.useEquip,装备,Equip
 app.inventoryPanel.useFragmentDescription,每本 +500 功法经验（须已习得对应功法）。,+500 Ability EXP per tome (requires the corresponding Ability learned).
+app.inventoryPanel.useGanwu,转化为底蕴,Convert to Foundation
+app.inventoryPanel.useGanwuDescription,每点感悟可按 1:1 转化为底蕴（本次共 +{foundation} 底蕴）；亦可留作炼制逆命丹与筑基丹。,"Each Insight converts 1:1 into Foundation (+{foundation} Foundation total); can also be saved to refine Reverse-Fate Pills and Foundation Pills."
+app.inventoryPanel.useGanwuQuantityAria,转化数量,Conversion quantity
+app.inventoryPanel.useGanwuTitle,使用 {name},Use {name}
 app.inventoryPanel.useLearn,参悟,Study
 app.inventoryPanel.useMingshi,刻印/传送,Inscribe / Teleport
 app.inventoryPanel.useMonthlyCard,使用,Use
@@ -801,7 +807,7 @@ app.inventoryPanel.useSuilingPillUnavailable,尚未开天门，当前无法服�
 app.inventoryPanel.useTitle,参悟 {name},Study {name}
 app.inventoryPanel.useTomeDescription,未习得时首本直接领悟功法，其余每本 +10000 功法经验；已习得则每本 +10000。,"First copy learns the Ability if unlearned (+10,000 Ability EXP per extra copy); if already learned, +10,000 Ability EXP each."
 app.inventoryPanel.useZhujiPill,服用,Consume
-app.inventoryPanel.useZhujiPillDescription,每枚筑基丹可直接服用获得 500 万底蕴（本次共 +{foundation} 底蕴）；亦可在凝练根基时消耗以降低 80% 修为消耗。,Each Foundation Pill grants 5M Foundation when consumed directly (+{foundation} Foundation total); can also be spent during Root Base condensation to cut Cultivation cost by 80%.
+app.inventoryPanel.useZhujiPillDescription,每枚筑基丹可直接服用获得 500 万底蕴（本次共 +{foundation} 底蕴）；亦可在凝练根基时消耗以最多抵扣 80% 修为（每枚抵扣 1000 万，向上取整）。,"Each Foundation Pill grants 5M Foundation when consumed directly (+{foundation} Foundation total); can also be spent during Root Base condensation to offset up to 80% of Cultivation cost (10M per pill, rounded up)."
 app.inventoryPanel.useZhujiPillQuantityAria,服用数量,Consume quantity
 app.inventoryPanel.useZhujiPillTitle,服用 {name},Consume {name}
 app.inventoryPanel.variantDisposeHint,强化变体物品暂不支持处置,Enhanced variants cannot be disposed of yet
@@ -2722,6 +2728,7 @@ common.net.cmdSuccess.breakthrough,突破成功，境界晋升。,Breakthrough s
 common.net.cmdSuccess.buildingBuild,建造已发起。,Construction started.
 common.net.cmdSuccess.buildingContribute,材料已提交。,Materials contributed.
 common.net.cmdSuccess.buildingUpgrade,升级已发起。,Upgrade started.
+common.net.cmdSuccess.ganwuUsed,感悟转化成功，获得 {foundation} 底蕴。,Converted Insight into {foundation} Foundation.
 common.net.cmdSuccess.genji,根基已凝练，道基愈固。,Foundation Root condensed; your Dao base grows firmer.
 common.net.cmdSuccess.heavenGate,天门已应，灵根既定。,Heaven Gate answered; Spirit Roots established.
 common.net.cmdSuccess.itemDiscard,物品已丢弃。,Item discarded.
@@ -3084,7 +3091,7 @@ game.action.alchemy.refine-qi-pill.description,以凝气草与清澈晨露炼制
 game.action.alchemy.refine-qi-pill.name,引气丹,Qi-Drawing Pill
 game.action.alchemy.refine-qingling-incense.description,以伴灵精华浸润引灵松芯，凝炼上乘灵香，香气通灵彻髓。,Spirit-pine heartwood steeped in companion essence and refined into superior incense whose fragrance pierces marrow and soul.
 game.action.alchemy.refine-qingling-incense.name,青灵香,Azure-Spirit Incense
-game.action.alchemy.refine-reverse-fate-pill.description,以升级所需修为的底蕴强行凝丹，为逆天改命留下一次挣脱天命的余地。,"Forcibly condensed from Foundation equal to a level-up's Cultivation, leaving a chance to defy fate and break heaven's decree."
+game.action.alchemy.refine-reverse-fate-pill.description,以升级所需修为的感悟强行凝丹，为逆天改命留下一次挣脱天命的余地。,"Forcibly condensed from Insight equal to a level-up's Cultivation, leaving a chance to defy fate and break heaven's decree."
 game.action.alchemy.refine-reverse-fate-pill.name,逆命丹,Reverse-Fate Pill
 game.action.alchemy.refine-shengji-balm.description,以草木精华配以粗韧狼皮胶熬制，金创敷之肉芽速生。,Simmered from herbal essence and tough wolf-hide glue; seals blade wounds and knits flesh rapidly.
 game.action.alchemy.refine-shengji-balm.name,生肌膏,Flesh-Knitting Balm
@@ -3104,7 +3111,7 @@ game.action.alchemy.refine-zhenling-sand.description,以寒玄铁精配妖兽灵
 game.action.alchemy.refine-zhenling-sand.name,镇灵玄砂,Spirit-Quelling Sand
 game.action.alchemy.refine-zhixue-powder.description,研磨凝气草炼制而成的凡品止血散剂，可迅速闭合寻常外伤创口。,Mortal hemostatic powder ground from Qi-Condensing Grass to swiftly close ordinary wounds.
 game.action.alchemy.refine-zhixue-powder.name,止血散,Hemostatic Powder
-game.action.alchemy.refine-zhuji-pill.description,以升级所需修为的底蕴凝作筑基灵丹，为凝练根基省下大量修为。,Refined from Foundation equal to a level-up's Cultivation into a Foundation pill that saves substantial Cultivation when condensing Root Base.
+game.action.alchemy.refine-zhuji-pill.description,以 1200 万感悟凝作筑基灵丹，为凝练根基省下大量修为。,"Refined from 12,000,000 Insight into a Foundation pill that saves substantial Cultivation when condensing Root Base."
 game.action.alchemy.refine-zhuji-pill.name,筑基丹,Foundation Pill
 game.action.combat.hunt-qi-beast.description,在青云仙山各处搜寻妖兽踪迹，迎战山野灵物与守山妖兽。,"Track demon beasts across Qingyun Immortal Mountain, battling wild spirit creatures and mountain guardians."
 game.action.combat.hunt-qi-beast.name,讨伐 青云仙山,Crusade: Qingyun Immortal Mountain
@@ -4443,6 +4450,10 @@ game.item.item.fragment.ziwei-dongxuan.description,"紫微照灵台，洞玄御�
 星纹古纸上抄录的半卷洞玄法诀，字字生辉。","The Polar Star illuminates the Spirit Terrace; profound clarity commands the Nine Heavens.
 Half a spellcraft scroll transcribed on star-patterned paper, every character faintly luminous."
 game.item.item.fragment.ziwei-dongxuan.label,《紫微洞玄经·残卷》,Ziwei Profound Scripture (Fragment)
+game.item.item.ganwu.description,"百艺精进间凝就的道途灵光，系于己身，不可易手亦不可弃置。
+炼制逆命丹、筑基丹须消耗对应数值的感悟；亦可直接使用，按 1:1 转化为底蕴。","Sparks of Dao comprehension condensed while honing life arts—bound to your spirit, untradable and undiscardable.
+Required in matching amounts to refine Reverse-Fate Pills and Foundation Pills; can also be used directly to convert 1:1 into Foundation."
+game.item.item.ganwu.label,感悟,Insight
 game.item.item.gathering-incense.description,"青烟袅袅起，引路觅灵踪。
 采集产出提高 50%，持续 300 秒。","Curling azure smoke guides the way to spirit herbs.
 Increases gathering output by 50% for 300 seconds."
@@ -4933,8 +4944,8 @@ game.item.item.zhixue-powder.description,"草木凝朱粉，敷之血自宁。
 Grants «Staunching Powder: Rejuvenation» for 30 seconds: restores 36 HP every 5 seconds and increases damage reduction by 4.8%."
 game.item.item.zhixue-powder.label,止血散,Hemostatic Powder
 game.item.item.zhuji-pill.description,"丹蕴厚土，道基自坚。
-直接使用每枚获得 500 万底蕴；凝练根基时消耗 1 枚，本次凝练修为消耗降低 80%。","The pill bears the weight of earth, firming the dao foundation.
-Use directly for 5M Foundation per pill, or consume 1 when condensing Root Base to reduce this condensation's Cultivation cost by 80%."
+直接使用每枚获得 500 万底蕴；凝练根基时最多抵扣 80% 修为消耗（每枚抵扣 1000 万，向上取整）。","The pill bears the weight of earth, firming the dao foundation.
+Use directly for 5M Foundation per pill, or consume when condensing Root Base to offset up to 80% of Cultivation cost (10M per pill, rounded up)."
 game.item.item.zhuji-pill.label,筑基丹,Foundation Pill
 game.item.item.zixiao-thunder-crystal.description,"九霄劫雷凝紫晶，电光流转震神魂。
 九霄雷傀核心处析出的地品雷系晶核，电弧隐现，威能狂暴。","Nine-Heavens tribulation thunder solidifies into violet crystal.
@@ -4955,6 +4966,8 @@ game.itemSources.chanceExtra10,10% 额外,10% Bonus
 game.itemSources.craftingAction,制造,Craft
 game.itemSources.dungeonGuaranteed,通关必得,Guaranteed Clear
 game.itemSources.dungeonRareFrom,{difficulty}起 {rate},{rate} from {difficulty}+
+game.itemSources.ganwuDesc,执行采集、挖矿、炼丹、炼器、制符、布阵、装备强化及秘法推演时，除获得 60% 伴生底蕴外，同步产出等量 60% 感悟。,"Gathering, mining, alchemy, forging, talisman crafting, formation arraying, enhancement, and secret arts each yield 60% Insight alongside 60% Foundation."
+game.itemSources.ganwuTitle,生活技艺与秘法产出,Life Techniques & Secret Arts
 game.itemSources.gongdeBagDesc,开启破损储物袋有 20% 概率获 10-20 功德，1% 概率额外暴击 100-300 功德。,Opening a Broken Storage Bag has a 20% chance for 10–20 Merit and a 1% chance for a bonus crit of 100–300 Merit.
 game.itemSources.gongdeBagTitle,破损储物袋开启,Broken Storage Bag
 game.itemSources.gongdeBoundCheckinDesc,每日仙途签到按连续天数与道劫气运获赠 10-999 点绑定功德。,Daily Dao Sign-In awards 10–999 Bound Merit based on your streak and Dao Fortune.
@@ -5004,6 +5017,10 @@ game.itemUsages.fragmentConvertDesc,可在「技艺 → 秘法 → 转化」中�
 game.itemUsages.fragmentConvertTitle,秘法残卷转化,Secret Art Conversion
 game.itemUsages.fragmentLearnDesc,在储物袋批量研读可积累对应功法的参悟修为与等级。,Study in bulk from Inventory to gain mastery experience for the corresponding ability.
 game.itemUsages.fragmentLearnTitle,参悟招式残卷,Study Ability Fragment
+game.itemUsages.ganwuCraftDesc,炼制逆命丹（25% 升级修为）与筑基丹（1200 万感悟）须消耗对应数值的感悟。,"Refining Reverse-Fate Pills (25% level-up Cultivation) and Foundation Pills (12,000,000 Insight) consumes matching Insight."
+game.itemUsages.ganwuCraftTitle,炼制逆命丹与筑基丹,Refine Reverse-Fate & Foundation Pills
+game.itemUsages.ganwuUseDesc,在储物袋点击使用可按 1:1 将感悟转化为底蕴，用于打坐加速或突破消耗。,"Use directly from Inventory to convert Insight 1:1 into Foundation for meditation acceleration or breakthroughs."
+game.itemUsages.ganwuUseTitle,直接 1:1 转化为底蕴,Convert 1:1 into Foundation
 game.itemUsages.gongdeShopDesc,可在「坊市 → 商店」兑换觉醒石、太初月令等稀缺灵物，或用于解锁角色形象。,"Redeem rare items like Awakening Stones or Monthly Pass in Shop, or unlock avatars."
 game.itemUsages.gongdeShopTitle,系统商店官价兑换,System Shop Exchange
 game.itemUsages.lifeConsumableDesc,可装配至对应修炼或生活技艺的自动使用栏域，持续提供效率或成功率加成。,Equip to Cultivation or Crafting Auto-Use slots for ongoing speed or success bonuses.
@@ -5029,6 +5046,7 @@ game.itemUsages.storageBagTitle,开启获取随机物资,Open for Random Loot
 game.itemUsages.suilingPillDesc,已开过天门者在储物袋服用 1 枚，清空当前灵根并将逆天改命累计次数归零，回到未开天门状态免费再抽一次（不改动境界与修为）。,"After opening Heaven's Gate, consume 1 from Inventory to clear current Spiritual Roots, reset Defy Fate rerolls to 0, and return to the unopened gate for a free roll (Realm and Cultivation remain unchanged)."
 game.itemUsages.suilingPillTitle,碎灵重置并重开天门,Shatter Roots & Reopen Gate
 game.itemUsages.tagConsumable,装配,Equip
+game.itemUsages.tagCraft,炼制,Craft
 game.itemUsages.tagEnhance,强化,Enhance
 game.itemUsages.tagGenji,根基,Root Base
 game.itemUsages.tagManual,参悟,Learn
@@ -5041,9 +5059,10 @@ game.itemUsages.tagShop,商店,Shop
 game.itemUsages.tagSocial,宗门,Social
 game.itemUsages.tagTeleport,传送,Teleport
 game.itemUsages.tagTrait,特质,Trait
+game.itemUsages.tagUse,转化,Convert
 game.itemUsages.tomeDesc,在储物袋使用即可直接领悟对应功法或大幅增进该功法参悟修为。,Use from Inventory to learn the corresponding ability or gain substantial mastery experience.
 game.itemUsages.tomeTitle,研习功法真本,Learn Ability Manual
-game.itemUsages.zhujiPillGenjiDesc,在内视凝练根基时勾选消耗，每凝练 1 点消耗 1 枚，本次凝练修为消耗降低 80%。,Check to consume during Root Base condensation (1 pill per point) to reduce that condensation's Cultivation cost by 80%.
+game.itemUsages.zhujiPillGenjiDesc,在内视凝练根基时勾选消耗，每枚可抵扣 1000 万修为，单次最多抵扣 80% 修为消耗（所需颗数向上取整）。,"Check to consume during Root Base condensation: each pill offsets 10M Cultivation, up to 80% of a condensation's cost (pill count rounded up)."
 game.itemUsages.zhujiPillGenjiTitle,凝练根基大幅降费,Root Base Cost Reduction
 game.itemUsages.zhujiPillUseDesc,在储物袋直接批量服用，每枚立即获得 500 万点底蕴（不直接增加修为）。,Consume in bulk from Inventory to immediately gain 5M Foundation per pill (does not grant Cultivation directly).
 game.itemUsages.zhujiPillUseTitle,直接服用获得底蕴,Consume for Foundation
@@ -5587,7 +5606,7 @@ insight.genji.tooltip,"半步筑基修为圆满后开启常驻养成：
 • Breaking through to Foundation requires any effective Six Dimension ≥ 99 (not required for later realms).
 • Root Base cap accumulates in a pool (30 at Half-Step Foundation; +4 per minor / +8 per mid / +20 per major realm).
 • Before 50% of current cap, Cultivation cost is discounted (down to 20% of base, i.e., 10% upgrade Cultivation); saved cost shifts symmetrically to the 50%–100% refinement range."
-insight.genji.useZhujiPill,用筑基丹（剩 {count}）,Use Foundation Pill ({count} left)
+insight.genji.useZhujiPill,用筑基丹（需 {required} / 剩 {count}）,Use Foundation Pill (Need {required} / {count} left)
 insight.heavenGate.acceptBtn,采纳新灵根,Adopt New Spirit Root
 insight.heavenGate.acceptConfirmBody,确认采纳当前调配的五行灵根替换原道根？新灵根将正式生效，五行增减与破镜乘区随之确立。,"Adopt this adjusted Five-Element Spirit Root to replace your current one? The new Spirit Root, elemental modifiers, and breakthrough multiplier will take effect immediately."
 insight.heavenGate.acceptConfirmTitle,采纳新灵根,Adopt New Spirit Root

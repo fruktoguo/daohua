@@ -160,6 +160,8 @@ test('codexFilters: 逆命丹与筑基丹底蕴配方必须境界达标才解锁
   const zhujiPill = actions.find(a => a.id === 'alchemy.refine-zhuji-pill')
   assert.ok(zhujiPill, '配表必须存在筑基丹炼制行动')
   assert.equal(zhujiPill.level, 99, '筑基丹行动必须显式配置 level: 99（临时上调）')
+  assert.equal(zhujiPill.foundationCostRatio ?? 0, 0, '筑基丹行动不再使用动态比例 foundationCostRatio')
+  assert.equal(zhujiPill.inputs?.['item.ganwu'], 12000000, '筑基丹行动必须配置固定消耗 1200 万感悟')
   const zhujiItem = pills.find(it => it.id === 'item.zhuji-pill')
   assert.ok(zhujiItem, '配表必须存在筑基丹道具')
   assert.equal(zhujiItem.tier, 3, '筑基丹道具必须配置 tier: 3')
@@ -169,7 +171,8 @@ test('codexFilters: 逆命丹与筑基丹底蕴配方必须境界达标才解锁
     const reqLevel = action.level ?? 1
     if (reqLevel <= 1) return true
     if (realmLevel >= reqLevel) return true
-    const isTechAllowed = !action.foundationCostRatio && Boolean(action.technique && techLevel >= reqLevel)
+    const isGanwuCost = (action.foundationCostRatio ?? 0) > 0 || (action.inputs?.['item.ganwu'] ?? 0) > 0
+    const isTechAllowed = !isGanwuCost && Boolean(action.technique && techLevel >= reqLevel)
     return isTechAllowed
   }
 

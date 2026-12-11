@@ -119,7 +119,7 @@ export function getQueueEstimateDependencies(
     action.foundationCostRatio > 0,
   )
   return {
-    needsInventory: isEnhance || isSecretArt || hasInputs,
+    needsInventory: isEnhance || isSecretArt || hasInputs || needsFoundation,
     needsFoundation,
     needsEnhancementTraits: isEnhance,
     isExcluded: false,
@@ -220,9 +220,9 @@ function resolveResourceBound({
       stats?.realmLevel,
       serverExpToNextCap(stats?.expToNextLinggen, stats?.realmLevel),
     ).expToNext ?? 0
-    const foundationCostPerRound = Math.max(1, Math.round(expToNext * foundationRatio))
-    const availableFoundation = Math.max(0, stats?.foundation ?? 0)
-    maxSupported = Math.min(maxSupported, Math.floor(availableFoundation / foundationCostPerRound))
+    const ganwuCostPerRound = Math.max(1, Math.round(expToNext * foundationRatio))
+    const availableGanwu = getAvailableInventoryAmount(inventory, 'item.ganwu', 0, equipmentMap, resolvedOccupied)
+    maxSupported = Math.min(maxSupported, Math.floor(availableGanwu / ganwuCostPerRound))
   }
 
   return { kind: 'bounded', maxSupported: Math.max(0, Math.floor(maxSupported)) }

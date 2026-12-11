@@ -39,6 +39,7 @@ import {
   isGenjiUnlocked,
   resolveGenjiBonusPoints,
   resolveGenjiCondenseCost,
+  resolveRequiredZhujiPills,
   shouldShowCondenseGenjiForBreakthrough,
 } from '../game/genjiCalculations'
 import { useGameStore } from '../game/gameStore'
@@ -190,17 +191,12 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       ? state.inventory.reduce((total, item) => item.itemId === 'item.reverse-fate-pill' ? total + item.amount : total, 0)
       : 0,
   )
-  // 筑基丹持有量：根基凝练时可选消耗，仅将本次凝练修为成本降至 20%。
+  // 筑基丹持有量：根基凝练时可选消耗（最多抵扣 80%，每枚抵扣 1000 万，向上取整；须凑齐满额颗数方可勾选）。
   const zhujiPillCount = useGameStore(state =>
     activeTab === 'roots' && rootsSubTab === 'sixDimensions' && (state.stats?.realmLevel ?? 1) >= GENJI_REALM_LEVEL
       ? state.inventory.reduce((total, item) => item.itemId === 'item.zhuji-pill' ? total + item.amount : total, 0)
       : 0,
   )
-  const hasZhujiPill = zhujiPillCount > 0
-
-  useEffect(() => {
-    if (!hasZhujiPill && useZhujiPill) setUseZhujiPill(false)
-  }, [hasZhujiPill, useZhujiPill])
 
   // 服用碎灵丹退回未入天门时，自动将根基子页签从「灵根」切回「六维」，防止停留在无入口孤儿子视图。
   useEffect(() => {
@@ -255,7 +251,12 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     if (rawGenjiNextCost && rawGenjiNextCost > 0) return rawGenjiNextCost
     return resolveGenjiCondenseCost(genjiEffectiveExpCap, genjiPoints, genjiCap)
   }, [rawGenjiNextCost, genjiEffectiveExpCap, genjiPoints, genjiCap])
-  const genjiPillActive = useZhujiPill && hasZhujiPill
+  const requiredZhujiPills = useMemo(() => resolveRequiredZhujiPills(genjiBaseCost), [genjiBaseCost])
+  const hasEnoughZhujiPill = requiredZhujiPills > 0 && zhujiPillCount >= requiredZhujiPills
+  useEffect(() => {
+    if (!hasEnoughZhujiPill && useZhujiPill) setUseZhujiPill(false)
+  }, [hasEnoughZhujiPill, useZhujiPill])
+  const genjiPillActive = useZhujiPill && hasEnoughZhujiPill
   const genjiNextCost = useMemo(() => {
     if (!genjiPillActive) return genjiBaseCost
     return resolveGenjiCondenseCost(genjiEffectiveExpCap, genjiPoints, genjiCap, true)
@@ -803,15 +804,16 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                       </div>
                     </div>
                     <div className="insight-genji-actions">
-                      {genjiPoints < genjiCap && hasZhujiPill && (
-                        <label className="insight-genji-pill-toggle">
+                      {genjiPoints < genjiCap && zhujiPillCount > 0 && requiredZhujiPills > 0 && (
+                        <label className={`insight-genji-pill-toggle${hasEnoughZhujiPill ? '' : ' is-disabled'}`}>
                           <input
                             type="checkbox"
-                            checked={useZhujiPill}
+                            checked={genjiPillActive}
+                            disabled={!hasEnoughZhujiPill}
                             onChange={event => setUseZhujiPill(event.currentTarget.checked)}
                           />
                           <ItemIcon itemId="item.zhuji-pill" />
-                          <span>{t('insight.genji.useZhujiPill', { count: zhujiPillCount })}</span>
+                          <span>{t('insight.genji.useZhujiPill', { required: formatNumber(requiredZhujiPills), count: formatNumber(zhujiPillCount) })}</span>
                         </label>
                       )}
                       {genjiPoints < genjiCap ? (

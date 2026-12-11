@@ -33,6 +33,7 @@ import { useGameStore } from '../game/gameStore'
 import {
   findItemInCatalog,
   isActionUnlocked as checkActionUnlocked,
+  isGanwuCostAction,
   resolveActionLevel,
   resolveActionTier,
   resolveAssetLabel,
@@ -1036,7 +1037,7 @@ const CodexCraftingEntry = memo(function CodexCraftingEntry({
                 }`}
                 style={{ marginTop: 0 }}
               >
-                {formatDualUnlockCondition(requiredLevel, action.technique && !action.foundationCostRatio ? techniqueName : null)}
+                {formatDualUnlockCondition(requiredLevel, action.technique && !isGanwuCostAction(action) ? techniqueName : null)}
               </span>
             </div>
             {(action.foundationCostRatio ?? 0) > 0 && (

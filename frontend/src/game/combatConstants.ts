@@ -1762,24 +1762,27 @@ export function resolveTechniqueTraitSpeedBonuses(
   return { totalRatio, entries }
 }
 
-/** 判断「慢工出细活」是否对当前技艺配方生效（仅四制造且非底蕴配方）。 */
+/** 判断「慢工出细活」是否对当前技艺配方生效（仅四制造且非感悟成本配方）。 */
 export function isSlowCraftTraitEffective(
   equippedTraitLevels: ReadonlyMap<string, number>,
   techniqueId: string | null | undefined,
   foundationCostRatio = 0,
+  excludeSpecialCost = false,
 ): boolean {
   return Boolean(techniqueId && CRAFTING_TECHNIQUE_SET.has(techniqueId)
     && foundationCostRatio <= 0
+    && !excludeSpecialCost
     && equippedTraitLevels.has(TRAIT_SLOW_CRAFT_ID))
 }
 
-/** 解析「慢工出细活」额外产出比率（Lv.1 +20%，每级 +5%）；未生效或底蕴配方返回 0。 */
+/** 解析「慢工出细活」额外产出比率（Lv.1 +20%，每级 +5%）；未生效或感悟成本配方返回 0。 */
 export function resolveSlowCraftExtraOutputRatio(
   equippedTraitLevels: ReadonlyMap<string, number>,
   techniqueId: string | null | undefined,
   foundationCostRatio = 0,
+  excludeSpecialCost = false,
 ): number {
-  if (!isSlowCraftTraitEffective(equippedTraitLevels, techniqueId, foundationCostRatio)) return 0
+  if (!isSlowCraftTraitEffective(equippedTraitLevels, techniqueId, foundationCostRatio, excludeSpecialCost)) return 0
   return 0.20 * traitGrowthScale(equippedTraitLevels.get(TRAIT_SLOW_CRAFT_ID) ?? 1)
 }
 

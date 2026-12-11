@@ -199,6 +199,7 @@ export const commonZh = {
         worldTravel: '已启程赶路。',
         zhujiPillBatch: '服用 {count} 枚筑基丹成功，获得 {foundation} 底蕴。',
         zhujiPillSingle: '服用筑基丹成功，获得 {foundation} 底蕴。',
+        ganwuUsed: '感悟转化成功，获得 {foundation} 底蕴。',
         zongmenAction: '宗门操作成功。',
       },
     },

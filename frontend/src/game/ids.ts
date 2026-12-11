@@ -665,9 +665,22 @@ export function resolveActionLevel(
 }
 
 /**
+ * 感悟物品 ID。
+ */
+export const GANWU_ITEM_ID = 'item.ganwu'
+
+/**
+ * 判断行动是否为感悟成本配方（含按比例扣除的 foundationCostRatio 或固定投入 item.ganwu）。
+ * 该类配方须强制境界门槛（不可借生活技艺跳过）且排除「慢工出细活」增产。
+ */
+export function isGanwuCostAction(action: Pick<ActionDefinition, 'foundationCostRatio' | 'inputs'>): boolean {
+  return (action.foundationCostRatio ?? 0) > 0 || (action.inputs?.[GANWU_ITEM_ID] ?? 0) > 0
+}
+
+/**
  * 判断行动或配方是否已解锁。
  * 讨伐行动（combat / combat-encounter）的等级仅作推荐强度与品质参考，不设境界解锁门禁；
- * 其余行动需满足行动等级 <= 1、角色境界达标，或（无底蕴成本时）对应技艺等级达标。
+ * 其余行动需满足行动等级 <= 1、角色境界达标，或（无感悟成本时）对应技艺等级达标。
  */
 export function isActionUnlocked(
   action: ActionDefinition,
@@ -677,7 +690,7 @@ export function isActionUnlocked(
 ): boolean {
   if (action.type === 'combat' || action.executionKind === 'combat-encounter' || action.executionKind === 'dungeon') return true
   if (actionLevel <= 1 || realmLevel >= actionLevel) return true
-  if ((action.foundationCostRatio ?? 0) > 0) return false
+  if (isGanwuCostAction(action)) return false
   return Boolean(action.technique && techniqueLevel >= actionLevel)
 }
 
@@ -1587,6 +1600,7 @@ const ITEM_META_CORES: Record<string, ItemMetaCore> = {
   'currency.spirit-stone': { glyph: '◈', tone: 'gold', rarity: 'heaven', level: 1, subCategory: 'currency', rarityLabelOverride: 'currency' },
   'item.gongde': { glyph: '功', tone: 'gold', rarity: 'heaven', level: 1, subCategory: 'currency', rarityLabelOverride: 'currency' },
   'item.gongde-bound': { glyph: '德', tone: 'gold', rarity: 'heaven', level: 1, subCategory: 'currency', rarityLabelOverride: 'currency' },
+  'item.ganwu': { glyph: '悟', tone: 'cyan', rarity: 'heaven', level: 1, subCategory: 'currency', rarityLabelOverride: 'currency' },
   'item.awakening-stone': { glyph: '醒', tone: 'gold', rarity: 'heaven', level: 54, subCategory: 'special' },
   'item.storage-bag.broken': { glyph: '囊', tone: 'gold', rarity: 'mundane', level: 1, subCategory: 'special' },
   'item.monthly-card': { glyph: '令', tone: 'gold', rarity: 'heaven', level: 1, subCategory: 'special' },

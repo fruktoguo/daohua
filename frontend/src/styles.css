@@ -6093,6 +6093,18 @@ input[type="checkbox"] {
   font-weight: 600;
 }
 
+.action-stat-pill--ganwu {
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: var(--text);
+}
+
+.action-stat-pill--ganwu strong {
+  color: #38bdf8;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .action-stat-pill-label {
   color: var(--text-dim);
   font-size: 11px;
@@ -10709,6 +10721,12 @@ input[type="checkbox"] {
   margin: 0;
   accent-color: #d4af37;
   cursor: pointer;
+}
+
+.insight-genji-pill-toggle.is-disabled,
+.insight-genji-pill-toggle.is-disabled input {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .insight-genji-cost {

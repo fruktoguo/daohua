@@ -582,6 +582,7 @@ export function resolveItemSources(
 
   const isGongde = itemId === 'item.gongde' || itemId === 'gongde'
   const isGongdeBound = itemId === 'item.gongde-bound'
+  const isGanwu = itemId === 'item.ganwu'
   const isStorageBagItem = itemId.startsWith('item.storage-bag.')
   const isAwakeningStone = itemId === 'item.awakening-stone'
   const isSuilingPill = itemId === 'item.suiling-pill'
@@ -670,6 +671,12 @@ export function resolveItemSources(
         desc: t('game.itemSources.gongdeBoundDesc'),
       },
     )
+  } else if (isGanwu) {
+    generals.push({
+      tag: t('game.itemSources.tagAction'),
+      title: t('game.itemSources.ganwuTitle'),
+      desc: t('game.itemSources.ganwuDesc'),
+    })
   } else if (isStorageBagItem) {
     generals.push({
       tag: t('game.itemSources.tagMonster'),
