@@ -1,4 +1,5 @@
 import { memo, useState, useEffect } from 'react'
+import { isExternalLocaleActive } from '../game/entityNames'
 import { useAccountStore } from '../network/account'
 import { getApiUrl } from '../network/apiUrl'
 import { useT } from '../i18n'
@@ -25,6 +26,24 @@ const RANDOM_DAO_NAMES = [
   '云水行者', '纯阳剑修', '妙法散人', '寒霄道人', '乾元真仙',
 ]
 
+/** 外语环境纯 ASCII 修仙风格随机道号词根（词根 <= 10 字母，拼 2 位数字总长 7..12 位，严格符合 NAME_REGEX） */
+export const RANDOM_DAO_NAMES_EN = [
+  'Taixuan', 'Lingxiao', 'ZifuSword', 'Qingyun', 'Luoxia',
+  'Wangyou', 'Danyang', 'Qingxu', 'Jiutian', 'Nanhua',
+  'Lingyuan', 'Yuding', 'Xiaoyao', 'Tianshu', 'Xuanxiao',
+  'Yunshui', 'Chunyang', 'Miaofa', 'Hanxiao', 'Qianyuan',
+] as const
+
+/** 按当前语言生成符合 NAME_REGEX 与 2..12 长度上限的随机修仙道号 */
+export function generateRandomDaoName(
+  externalLocale = isExternalLocaleActive(),
+  rng: () => number = Math.random,
+): string {
+  const pool = externalLocale ? RANDOM_DAO_NAMES_EN : RANDOM_DAO_NAMES
+  const picked = pool[Math.min(pool.length - 1, Math.max(0, Math.floor(rng() * pool.length)))]
+  const suffix = Math.min(99, Math.max(10, Math.floor(rng() * 90 + 10)))
+  return `${picked}${suffix}`
+}
 
 /**
  * 账号登录与注册认证主页面组件 (LoginPage)
@@ -148,10 +167,7 @@ export const LoginPage = memo(function LoginPage({ onLoggedIn }: LoginPageProps)
   }
 
   const handleRandomName = () => {
-    const picked = RANDOM_DAO_NAMES[Math.floor(Math.random() * RANDOM_DAO_NAMES.length)]
-    // 词库道号追加两位数字后缀，降低随机起名撞名概率。
-    const suffix = Math.floor(Math.random() * 90 + 10)
-    setRegCharName(`${picked}${suffix}`)
+    setRegCharName(generateRandomDaoName())
     setError(null)
   }
 

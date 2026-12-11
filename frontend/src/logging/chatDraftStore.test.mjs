@@ -2,9 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { parseChatMarkup } from '../game/chatMarkup.ts'
 import {
+  alignUtf16CodeUnitOffset,
   clampDraftNodesToLimit,
   createDraftTokenNode,
   EMPTY_CHAT_DRAFT,
+  mapCaretOffsetAfterClamp,
   MAX_CHAT_BODY_LENGTH,
   serializeChatDraftNodes,
   useChatDraftStore,
@@ -77,4 +79,34 @@ test('clampDraftNodesToLimit 超限时优先保留原子芯片并截断纯文本
   assert.equal(truncated, true)
   assert.equal(nodes[0]?.type, 'token')
   assert.ok(serializeChatDraftNodes(nodes).length <= MAX_CHAT_BODY_LENGTH)
+})
+
+test('alignUtf16CodeUnitOffset 与 mapCaretOffsetAfterClamp：防劈裂 Emoji 代理对且芯片前截断不越过芯片跳尾', () => {
+  // '剑😀道' 的 UTF-16 索引：0='剑', 1=高代理, 2=低代理, 3='道'
+  const emojiText = '剑😀道'
+  assert.equal(alignUtf16CodeUnitOffset(emojiText, 2, 'backward'), 1)
+  assert.equal(alignUtf16CodeUnitOffset(emojiText, 2, 'forward'), 3)
+  assert.equal(alignUtf16CodeUnitOffset(emojiText, 1, 'backward'), 1)
+  assert.equal(alignUtf16CodeUnitOffset(emojiText, 3, 'backward'), 3)
+
+  const token = createDraftTokenNode('{{item:item.ganwu:0}}')
+  assert.ok(token)
+  const beforeNodes = [
+    { type: 'text', text: '道'.repeat(190) },
+    token,
+    { type: 'text', text: '尾部补充' },
+  ]
+  const { nodes: clamped, truncated } = clampDraftNodesToLimit(beforeNodes, MAX_CHAT_BODY_LENGTH)
+  assert.equal(truncated, true)
+  assert.equal(clamped.length, 2)
+  assert.equal(clamped[0].type, 'text')
+  assert.equal(clamped[1].type, 'token')
+  const keptTextLen = clamped[0].type === 'text' ? clamped[0].text.length : 0
+
+  // 光标原本位于芯片前方（偏移 185 > keptTextLen）：映射后必须紧贴在芯片左侧（keptTextLen），绝不能越过芯片跳到 keptTextLen + 1
+  assert.equal(mapCaretOffsetAfterClamp(beforeNodes, clamped, 185), keptTextLen)
+  // 光标原本位于芯片紧右侧（190 + 1 = 191）：映射后保持在芯片右侧（keptTextLen + 1）
+  assert.equal(mapCaretOffsetAfterClamp(beforeNodes, clamped, 191), keptTextLen + 1)
+  // 光标位于前半段未截断区域（偏移 12）：原位保留
+  assert.equal(mapCaretOffsetAfterClamp(beforeNodes, clamped, 12), 12)
 })

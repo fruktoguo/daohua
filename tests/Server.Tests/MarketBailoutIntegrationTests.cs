@@ -61,9 +61,9 @@ public sealed class MarketBailoutIntegrationTests
             && CraftingRecipeRules.ResolveItemLevel(item.Id.Value, catalog) < 18);
         var instrument = new MarketInstrument(testItem.Id, string.Empty);
 
-        // 选取未来整秒干净时间窗：既隔离共享临时 PG 中历史测试数据，又与 PostgreSQL timestamptz 微秒精度完全对齐。
+        // 选取未来整秒干净时间窗（固定正午 12 时段，防止 23:36~23:59 UTC 执行时推进 +24m 跨自然日改变确定性报价 dayKey）。
         var future = DateTimeOffset.UtcNow.AddDays(30);
-        var startTime = new DateTimeOffset(future.Year, future.Month, future.Day, future.Hour, future.Minute, future.Second, TimeSpan.Zero);
+        var startTime = new DateTimeOffset(future.Year, future.Month, future.Day, 12, future.Minute, future.Second, TimeSpan.Zero);
         var clock = new MutableTestClock(startTime);
 
         // 构造 3 名筑基期 (Lv.35，大境界 2) 活跃玩家确立全服主流大境界 = 筑基 (2)。

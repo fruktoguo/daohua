@@ -177,6 +177,106 @@ export function clampDraftNodesToLimit(
   return { nodes: normalizeDraftNodes(kept), truncated: true }
 }
 
+/**
+ * 将 UTF-16 代码单元偏移对齐到合法字符边界，防止将光标落入高低代理对（Surrogate Pair）中间劈裂 Emoji。
+ */
+export function alignUtf16CodeUnitOffset(
+  text: string,
+  offset: number,
+  direction: 'backward' | 'forward' = 'backward',
+): number {
+  if (!text) return 0
+  const clamped = Math.max(0, Math.min(text.length, Number.isFinite(offset) ? Math.floor(offset) : 0))
+  if (clamped > 0 && clamped < text.length) {
+    const prevCode = text.charCodeAt(clamped - 1)
+    const currCode = text.charCodeAt(clamped)
+    if (prevCode >= 0xd800 && prevCode <= 0xdbff && currCode >= 0xdc00 && currCode <= 0xdfff) {
+      return direction === 'forward' ? clamped + 1 : clamped - 1
+    }
+  }
+  return clamped
+}
+
+/**
+ * 将截断前的编辑器逻辑光标偏移（每个 UTF-16 代码单元计 1，每个原子芯片计 1）精确映射至 `clampDraftNodesToLimit`
+ * 截断后的节点列表逻辑偏移，保证当芯片前方的文本被截断时，光标贴合在芯片前而非越过芯片跳到末尾。
+ */
+export function mapCaretOffsetAfterClamp(
+  beforeNodes: readonly ChatDraftNode[],
+  afterNodes: readonly ChatDraftNode[],
+  logicalOffsetBefore: number,
+): number {
+  const before = normalizeDraftNodes(beforeNodes)
+  const after = normalizeDraftNodes(afterNodes)
+  if (after.length === 0) return 0
+  let remainingBefore = Math.max(0, Number.isFinite(logicalOffsetBefore) ? Math.floor(logicalOffsetBefore) : 0)
+  if (remainingBefore === 0) return 0
+
+  const keptTokens: ChatDraftTokenNode[] = []
+  const afterTextSegments: string[] = []
+  let currentAfterText = ''
+  for (const node of after) {
+    if (node.type === 'token') {
+      afterTextSegments.push(currentAfterText)
+      currentAfterText = ''
+      keptTokens.push(node)
+    } else {
+      currentAfterText += node.text
+    }
+  }
+  afterTextSegments.push(currentAfterText)
+
+  let segIdx = 0
+  let nextKeptToken = keptTokens[0] ?? null
+  let segTextBeforeCursor = 0
+  let mappedOffset = 0
+
+  for (const node of before) {
+    if (node.type === 'token' && nextKeptToken && node.id === nextKeptToken.id) {
+      const afterSegText = afterTextSegments[segIdx] ?? ''
+      if (remainingBefore === 0) {
+        const clampedInSeg = Math.min(segTextBeforeCursor, afterSegText.length)
+        return mappedOffset + alignUtf16CodeUnitOffset(afterSegText, clampedInSeg, 'backward')
+      }
+      mappedOffset += afterSegText.length
+      // 穿过保留的原子芯片（计 1 逻辑单位）
+      remainingBefore -= 1
+      mappedOffset += 1
+      segIdx += 1
+      nextKeptToken = keptTokens[segIdx] ?? null
+      segTextBeforeCursor = 0
+      if (remainingBefore === 0) {
+        return mappedOffset
+      }
+      continue
+    }
+
+    if (node.type === 'token') {
+      // 被丢弃的芯片在原序列占 1 单位，在截断后序列占 0 单位
+      if (remainingBefore <= 1) {
+        const afterSegText = afterTextSegments[segIdx] ?? ''
+        const clampedInSeg = Math.min(segTextBeforeCursor, afterSegText.length)
+        return mappedOffset + alignUtf16CodeUnitOffset(afterSegText, clampedInSeg, 'backward')
+      }
+      remainingBefore -= 1
+      continue
+    }
+
+    const len = node.text.length
+    if (remainingBefore <= len) {
+      segTextBeforeCursor += remainingBefore
+      const afterSegText = afterTextSegments[segIdx] ?? ''
+      const clampedInSeg = Math.min(segTextBeforeCursor, afterSegText.length)
+      return mappedOffset + alignUtf16CodeUnitOffset(afterSegText, clampedInSeg, 'backward')
+    }
+    remainingBefore -= len
+    segTextBeforeCursor += len
+  }
+
+  const tailAfterText = afterTextSegments[segIdx] ?? ''
+  return mappedOffset + tailAfterText.length
+}
+
 function buildDraft(nodes: readonly ChatDraftNode[], quote: ChatQuoteDto | null): ChatDraft {
   const normalized = normalizeDraftNodes(nodes)
   const finalNodes = chatDraftNodesEqual(normalized, nodes) ? nodes : normalized

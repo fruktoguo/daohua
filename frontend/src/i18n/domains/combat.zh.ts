@@ -977,6 +977,8 @@ export const combatZh = {
       'error.memberFull': '成员已满（5 人）。',
       'error.variantConflict': '同物同变体库存冲突。',
       'error.clipboard': '无法访问剪贴板。',
+      'error.invalidJson': '配置文件 JSON 格式无效。',
+      'error.validationFailed': '预演校验未通过。',
       'error.hpOverMax': '气血超过上限 {max}。',
       'error.mpOverMax': '灵力超过上限 {max}。',
       copySeed: '复制',

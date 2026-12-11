@@ -18,6 +18,7 @@ import { compareMarketInstruments } from '../game/marketSort'
 import { MarketOrderModal } from './market/MarketOrderModal'
 import { MarketOwnOrders } from './market/MarketOwnOrders'
 import { useMountedTimeout } from '../hooks/useMountedTimeout'
+import { useUiStore } from '../uiStore'
 
 /** 坊市行情深度轮询间隔（3秒） */
 const REFRESH_INTERVAL_MS = 3_000
@@ -198,11 +199,12 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
   // 非装备没有变体簿概念，恒按 0 级基础盘口处理。
   const effectiveLevel = isEquipment ? (detailLevel ?? 0) : 0
   const inPickerView = isEquipment && detailLevel === null
+  const idleModeOpen = useUiStore(state => state.idleModeOpen)
   const needOrders = activeTab === 'orders' || selectedItemId !== null || orderModal !== null
-  const needPolling = selectedItemId !== null || needOrders
+  const needPolling = !idleModeOpen && (selectedItemId !== null || needOrders)
 
   useEffect(() => {
-    if (!playerId || needOrders || document.visibilityState !== 'visible') return undefined
+    if (!playerId || idleModeOpen || needOrders || document.visibilityState !== 'visible') return undefined
     let disposed = false
     const generation = getSessionGeneration()
     const controller = new AbortController()
@@ -217,7 +219,7 @@ export const MarketPage = memo(function MarketPage(): React.JSX.Element {
       disposed = true
       controller.abort()
     }
-  }, [needOrders, playerId, setNpcOfferBadgeCount])
+  }, [idleModeOpen, needOrders, playerId, setNpcOfferBadgeCount])
 
   useEffect(() => {
     if (!needPolling) {

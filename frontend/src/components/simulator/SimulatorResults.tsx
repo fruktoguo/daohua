@@ -3,6 +3,7 @@ import { useT } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
 import { marketStatsKey } from '../../network/apiClient'
 import type {
+  SimulatorAutoUseSlotDto,
   SimulatorCombatElementDamageDto,
   SimulatorCombatUnitStatDto,
   SimulatorDungeonSummaryDto,
@@ -52,6 +53,99 @@ type SortDir = 'asc' | 'desc'
 type ElementKey = keyof SimulatorCombatElementDamageDto
 
 const ASSET_SEP = '\u001F'
+
+const VIRTUAL_UNLIMITED_STOCK_THRESHOLD = 900_000_000
+
+/**
+ * 依据资产守恒式 `consumed = gained - lost - netDelta` 统一还原单人（合并净增量）与组队（分项增量）
+ * 下各无变体消耗品的真实消耗量，消除怪物掉落同款消耗品抵消与死亡遗失混入。
+ */
+export function computeConsumedByItem(
+  member: Pick<SimulatorMemberResultDto, 'items' | 'itemsLost' | 'assetDeltas'> | null | undefined,
+): Map<string, number> {
+  const result = new Map<string, number>()
+  if (!member) return result
+  const gainedByItem = new Map<string, number>()
+  const lostByItem = new Map<string, number>()
+  const netDeltaByItem = new Map<string, number>()
+  const candidateIds = new Set<string>()
+
+  for (const item of member.items ?? []) {
+    if (!item.variant && Number.isFinite(item.quantity) && item.quantity > 0) {
+      gainedByItem.set(item.itemId, (gainedByItem.get(item.itemId) ?? 0) + item.quantity)
+      candidateIds.add(item.itemId)
+    }
+  }
+  for (const item of member.itemsLost ?? []) {
+    if (!item.variant && Number.isFinite(item.quantity) && item.quantity > 0) {
+      lostByItem.set(item.itemId, (lostByItem.get(item.itemId) ?? 0) + item.quantity)
+      candidateIds.add(item.itemId)
+    }
+  }
+  for (const delta of member.assetDeltas ?? []) {
+    if (!delta.variant && Number.isFinite(delta.quantity) && delta.quantity !== 0) {
+      netDeltaByItem.set(delta.itemId, (netDeltaByItem.get(delta.itemId) ?? 0) + delta.quantity)
+      candidateIds.add(delta.itemId)
+    }
+  }
+
+  for (const itemId of candidateIds) {
+    const gained = gainedByItem.get(itemId) ?? 0
+    const lost = lostByItem.get(itemId) ?? 0
+    const netDelta = netDeltaByItem.get(itemId) ?? 0
+    const consumed = Math.round((gained - lost - netDelta) * 1e6) / 1e6
+    if (consumed > 0) {
+      result.set(itemId, consumed)
+    }
+  }
+  return result
+}
+
+/**
+ * 聚合概览页要展示的消耗品/术法符箓槽位列表：
+ * - 对 `slot.group === 'ability'`（「符法·天命」术法槽符箓）结合 `remainingConsumableBalances` 识别虚拟无限库存；
+ * - 当推演结束时 `cdUntil === 0` 未进入 `combatAutoUseSlots`，但存在虚拟无限库存且实际产生了符箓消耗时，自动补入概览槽位条。
+ */
+export function resolveDisplayCombatSlots(
+  member: Pick<SimulatorMemberResultDto, 'combatAutoUseSlots' | 'remainingConsumableBalances'> | null | undefined,
+  consumedByItem: ReadonlyMap<string, number>,
+): {
+  slots: SimulatorAutoUseSlotDto[]
+  remainingBalances: Map<string, number>
+} {
+  const remainingBalances = new Map<string, number>()
+  if (!member) return { slots: [], remainingBalances }
+  for (const bal of member.remainingConsumableBalances ?? []) {
+    if (!bal.variant && Number.isFinite(bal.quantity)) {
+      remainingBalances.set(bal.itemId, (remainingBalances.get(bal.itemId) ?? 0) + bal.quantity)
+    }
+  }
+  const slots: SimulatorAutoUseSlotDto[] = [...(member.combatAutoUseSlots ?? [])]
+  const slottedIds = new Set<string>()
+  for (const slot of slots) {
+    if (slot.itemId) slottedIds.add(slot.itemId)
+  }
+  for (const [itemId, balance] of remainingBalances.entries()) {
+    if (
+      balance >= VIRTUAL_UNLIMITED_STOCK_THRESHOLD &&
+      (consumedByItem.get(itemId) ?? 0) > 0 &&
+      !slottedIds.has(itemId)
+    ) {
+      slottedIds.add(itemId)
+      slots.push({
+        actionType: 'combat',
+        slotIndex: slots.length,
+        itemId,
+        quantity: balance,
+        enabled: true,
+        remainingDurationSeconds: 0,
+        cooldownUntilUnixSeconds: 0,
+        group: 'ability',
+      })
+    }
+  }
+  return { slots, remainingBalances }
+}
 
 function isSpiritStoneAsset(itemId: string): boolean {
   return itemId === 'currency.spirit-stone' || itemId === 'item.lingshi'
@@ -346,16 +440,11 @@ export const SimulatorResults = memo(function SimulatorResults({
     [abilities, actions, currentMember?.combatStats, dungeons, encounters, equipmentCatalog, items, maps, triggerBuffs],
   )
 
-  const consumedByItem = useMemo(() => {
-    const map = new Map<string, number>()
-    if (!currentMember) return map
-    for (const delta of currentMember.assetDeltas) {
-      if (!delta.variant && delta.quantity < 0) {
-        map.set(delta.itemId, (map.get(delta.itemId) ?? 0) + Math.abs(delta.quantity))
-      }
-    }
-    return map
-  }, [currentMember])
+  const consumedByItem = useMemo(() => computeConsumedByItem(currentMember), [currentMember])
+  const displayCombatSlotsInfo = useMemo(
+    () => resolveDisplayCombatSlots(currentMember, consumedByItem),
+    [consumedByItem, currentMember],
+  )
 
   const nodeMapNameMap = useMemo(() => {
     const map = new Map<string, string>()
@@ -1419,12 +1508,18 @@ export const SimulatorResults = memo(function SimulatorResults({
                       </div>
                     </div>
                   )}
-                  {currentMember.combatAutoUseSlots.length > 0 && (
+                  {displayCombatSlotsInfo.slots.length > 0 && (
                     <div className="sim-inline-strip-section">
                       <span className="wasm-sim-strip-label">{t('combat.simulator.result.slots')}</span>
                       <div className="wasm-sim-item-chips">
-                        {currentMember.combatAutoUseSlots.map((slot, i) => {
-                          const isVirtualUnlimited = Boolean(slot.enabled && slot.itemId) && slot.quantity >= 900_000_000
+                        {displayCombatSlotsInfo.slots.map((slot, i) => {
+                          const remainingBal = slot.itemId
+                            ? (displayCombatSlotsInfo.remainingBalances.get(slot.itemId) ?? 0)
+                            : 0
+                          const isVirtualUnlimited = Boolean(slot.enabled && slot.itemId) && (
+                            slot.quantity >= VIRTUAL_UNLIMITED_STOCK_THRESHOLD ||
+                            (slot.group === 'ability' && remainingBal >= VIRTUAL_UNLIMITED_STOCK_THRESHOLD)
+                          )
                           const consumed = slot.itemId ? (consumedByItem.get(slot.itemId) ?? 0) : 0
                           return (
                             <span key={i} className="wasm-sim-tag">

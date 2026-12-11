@@ -245,4 +245,16 @@ test('更新日志：全部历史条目的富文本实体 ID 与真实配表、�
     }
   }
   assert.ok(checkedRefs >= 20, `必须实际校验到足够数量的富文本引用，当前仅 ${checkedRefs} 条`)
+
+  const v0329 = mod.CHANGELOG_ENTRIES.find(entry => entry.versionLabel === 'v0.3.29')
+  assert.ok(v0329, '必须存在 v0.3.29 更新日志条目')
+  const v0329Joined = v0329.sections.flatMap(sec => sec.items).join('\n')
+  for (const expectedTag of [
+    '{{item:item.ganwu|感悟}}',
+    '{{item:item.zhuji-pill|筑基丹}}',
+    '{{item:item.reverse-fate-pill|逆命丹}}',
+    '{{trait:trait.manggongchuxihuo|慢工出细活}}',
+  ]) {
+    assert.ok(v0329Joined.includes(expectedTag), `v0.3.29 更新日志应包含实体富文本标记 ${expectedTag}`)
+  }
 })

@@ -6,7 +6,7 @@
 import { useState, useMemo } from 'react';
 import { useConfigContext } from '../../context/ConfigContext';
 import type { ActionConfig } from '../../types/config';
-import { ACTION_TYPES, ACTION_EXECUTION_KINDS } from '../../types/enums';
+import { ACTION_TYPES, ACTION_EXECUTION_KINDS, ACTION_TECHNIQUES } from '../../types/enums';
 import { EnumSelect } from '../common/EnumSelect';
 import { BooleanSelect } from '../common/BooleanSelect';
 import { NumberInput } from '../common/NumberInput';
@@ -280,10 +280,27 @@ export function ActionsEditor() {
               />
 
               <NumberInput
+                label="需求境界 / 技艺等级 (Level)"
+                description="解锁与技艺经验基准等级（缺省按产物推算）"
+                value={currentAction.level}
+                onChange={v => handleUpdate({ level: v !== undefined && v >= 1 ? Math.floor(v) : undefined })}
+                min={1}
+                step={1}
+              />
+
+              <EnumSelect
+                label="关联生活技艺 (Technique)"
+                description="决定技艺经验归属与技艺速度乘区"
+                value={currentAction.technique}
+                options={ACTION_TECHNIQUES}
+                onChange={v => handleUpdate({ technique: v || undefined })}
+              />
+
+              <NumberInput
                 label="感悟修为比例消耗 (FoundationCostRatio)"
                 description="按升级所需修为比例耗感悟（与 Inputs 中 item.ganwu 互斥）"
                 value={currentAction.foundationCostRatio}
-                onChange={v => handleUpdate({ foundationCostRatio: v !== undefined && v > 0 ? v : undefined })}
+                onChange={v => handleUpdate({ foundationCostRatio: v !== undefined && v >= 0 ? v : undefined })}
                 min={0}
                 step={0.05}
               />
@@ -310,6 +327,15 @@ export function ActionsEditor() {
                 values={currentAction.availableNodeIds}
                 onChange={ids => handleUpdate({ availableNodeIds: ids.length > 0 ? ids : undefined })}
                 placeholder="+ 选择允许执行该行动的地图节点..."
+              />
+
+              <MultiReferenceSelect
+                kind="node"
+                label="排除禁用的地图节点 (ExcludedNodeIds)"
+                description="与 AvailableNodeIds 互斥；驻留所列节点不可执行"
+                values={currentAction.excludedNodeIds}
+                onChange={ids => handleUpdate({ excludedNodeIds: ids.length > 0 ? ids : undefined })}
+                placeholder="+ 选择禁止执行该行动的地图节点..."
               />
             </div>
           </div>

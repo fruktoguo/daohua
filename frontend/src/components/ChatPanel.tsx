@@ -1,6 +1,7 @@
 import { useChatImageGeneration } from './useChatImageLease'
 import { useZongmenStore } from '../game/zongmenStore'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { useGameStore } from '../game/gameStore'
 import { useSocialStore } from '../game/socialStore'
 import { useT } from '../i18n'
@@ -87,6 +88,7 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
         if (!isCurrentSession()) return
         await chatStickerService.saveImageBlob(ready.url, blob, sha256)
         if (!isCurrentSession()) return
+        flushSync(() => setUploading(false))
         handleInsertToken(ready.url)
         useGameStore.getState().setNotice(
           ready.healed ? t('combat.chat.stickerHealedInserted') : t('combat.chat.uploadReused')
@@ -96,6 +98,7 @@ function SessionChatComposer({ channel, scope, targetPlayerId, hint, generation 
 
       const uploaded = await uploadChatImage(blob)
       if (!isCurrentSession()) return
+      flushSync(() => setUploading(false))
       handleInsertToken(uploaded.url)
       const addRes = chatStickerService.addCustomStickerDetailed(uploaded.url, {
         sha256: uploaded.sha256,

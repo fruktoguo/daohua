@@ -4114,6 +4114,8 @@ export default function App(): React.JSX.Element {
     return () => controller.abort()
   }, [currentAccount, sessionChecked, catalogAttempt])
 
+  const showIdleOverlay = Boolean(currentAccount && !tabBlocked && idleModeOpen)
+
   let content: React.JSX.Element
   if (tabBlocked) {
     content = <MultiTabBlockedPage />
@@ -4140,10 +4142,10 @@ export default function App(): React.JSX.Element {
           {!mobileLayout && <Sidebar />}
           <div className="center-column">
             <main className="main-content">
-              <ExplorationPage hidden={activeTab !== 'exploration'} />
-              <CraftingPage hidden={activeTab !== 'crafting'} />
-              <MapPage hidden={activeTab !== 'map'} />
-              <CombatDetailsPage hidden={activeTab !== 'combat'} />
+              <ExplorationPage hidden={showIdleOverlay || activeTab !== 'exploration'} />
+              <CraftingPage hidden={showIdleOverlay || activeTab !== 'crafting'} />
+              <MapPage hidden={showIdleOverlay || activeTab !== 'map'} />
+              <CombatDetailsPage hidden={showIdleOverlay || activeTab !== 'combat'} />
               <Suspense fallback={null}>
                 {activeTab === 'insight' && <InsightPage />}
               </Suspense>
@@ -4216,8 +4218,6 @@ export default function App(): React.JSX.Element {
       </div>
     )
   }
-
-  const showIdleOverlay = Boolean(currentAccount && !tabBlocked && idleModeOpen)
 
   return (
     <>

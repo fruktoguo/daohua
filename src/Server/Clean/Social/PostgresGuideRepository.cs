@@ -1018,15 +1018,15 @@ public sealed partial class PostgresGuideRepository(
         Guid targetId,
         double authoritativePrice,
         DateTimeOffset nowUtc,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<CancellationToken, ValueTask<double>>? revalidatePriceAsync = null)
     {
         if (viewerId == targetId)
             throw new GuideOperationException(GuideOperationFailure.InvalidArgument, "无需付费查阅自己的配装。");
-        if (authoritativePrice <= 0d || authoritativePrice > MaxPriceOrTipStones)
+        if (!double.IsFinite(authoritativePrice) || authoritativePrice <= 0d || authoritativePrice > MaxPriceOrTipStones)
             throw new GuideOperationException(GuideOperationFailure.InvalidArgument, "目标修士当前未开放付费查阅配装。");
 
         var (accessDate, nextMidnightUtc) = ResolveCstDayWindow(nowUtc);
-        var (_, netAmount) = ComputeTaxAndNet(authoritativePrice);
         var dateTag = $"{accessDate.Year:D4}{accessDate.Month:D2}{accessDate.Day:D2}";
         var idempotencyKey = $"privacy.inspect:{viewerId:N}:{targetId:N}:{dateTag}";
         var txId = DeterministicGuid(idempotencyKey);
@@ -1040,6 +1040,13 @@ public sealed partial class PostgresGuideRepository(
         await PlayerCommitGates.AcquireAllAsync(stripes, ct).ConfigureAwait(false);
         try
         {
+            var lockedPrice = revalidatePriceAsync is not null
+                ? await revalidatePriceAsync(ct).ConfigureAwait(false)
+                : authoritativePrice;
+            if (!double.IsFinite(lockedPrice) || lockedPrice <= 0d || lockedPrice > MaxPriceOrTipStones)
+                throw new GuideOperationException(GuideOperationFailure.InvalidArgument, "目标修士当前未开放付费查阅配装。");
+            var (_, netAmount) = ComputeTaxAndNet(lockedPrice);
+
             return await ExecuteSerializableAsync(async (conn, tx, token) =>
             {
                 await using var checkCmd = new NpgsqlCommand("""
@@ -1077,14 +1084,14 @@ public sealed partial class PostgresGuideRepository(
                     insertCmd.Parameters.Add(new NpgsqlParameter { Value = viewerId });
                     insertCmd.Parameters.Add(new NpgsqlParameter { Value = targetId });
                     insertCmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Date, Value = accessDate });
-                    insertCmd.Parameters.Add(new NpgsqlParameter { Value = authoritativePrice });
+                    insertCmd.Parameters.Add(new NpgsqlParameter { Value = lockedPrice });
                     insertCmd.Parameters.Add(new NpgsqlParameter { Value = netAmount });
                     insertCmd.Parameters.Add(new NpgsqlParameter { Value = nextMidnightUtc });
                     insertCmd.Parameters.Add(new NpgsqlParameter { Value = nowUtc });
                     await insertCmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
                 }
 
-                var deltas = BuildTransferDeltas(viewerId, targetId, authoritativePrice, netAmount);
+                var deltas = BuildTransferDeltas(viewerId, targetId, lockedPrice, netAmount);
                 await PostgresEconomyRepository.CommitCoreAsync(
                     conn,
                     tx,
@@ -1095,14 +1102,14 @@ public sealed partial class PostgresGuideRepository(
                         viewerId,
                         deltas,
                         nowUtc,
-                        Encoding.UTF8.GetBytes($"{{\"targetId\":\"{targetId:D}\",\"date\":\"{dateTag}\",\"paid\":{authoritativePrice},\"net\":{netAmount}}}"),
+                        Encoding.UTF8.GetBytes($"{{\"targetId\":\"{targetId:D}\",\"date\":\"{dateTag}\",\"paid\":{lockedPrice},\"net\":{netAmount}}}"),
                         PersistLedger: true),
                     token).ConfigureAwait(false);
 
                 await CommitTransactionAsync(tx, txId, token).ConfigureAwait(false);
                 return (new UnlockPlayerLoadoutResponse(
                     targetId.ToString("D"),
-                    authoritativePrice,
+                    lockedPrice,
                     netAmount,
                     nextMidnightUtc.ToUnixTimeMilliseconds() / 1000d), true);
             }, ct).ConfigureAwait(false);

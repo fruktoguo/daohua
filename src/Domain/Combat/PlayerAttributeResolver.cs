@@ -609,8 +609,12 @@ public static class PlayerAttributeResolver
         // 会话投影是参与期间的血蓝权威；实时换装或切换预设只更新展示上限，不能钳制会话资源。
         if (player.Actions.Count > 0 && player.Actions[0].Participation is not null
             && !player.IsParticipationSessionContainer) return attributes;
-        r.Hitpoints = Math.Min(r.Hitpoints, r.MaxHitpoints);
-        r.Manapoints = Math.Min(r.Manapoints, r.MaxManapoints);
+        var clampedHitpoints = Math.Min(r.Hitpoints, r.MaxHitpoints);
+        var clampedManapoints = Math.Min(r.Manapoints, r.MaxManapoints);
+        if (r.Hitpoints != clampedHitpoints || r.Manapoints != clampedManapoints)
+            player.MarkDirty(PlayerSectionKind.Combat);
+        r.Hitpoints = clampedHitpoints;
+        r.Manapoints = clampedManapoints;
         return attributes;
     }
 }

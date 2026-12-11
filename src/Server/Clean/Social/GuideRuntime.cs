@@ -22,7 +22,8 @@ public sealed class GuideRuntime(
     IPlayerRuntime? playerRuntime = null,
     IPlayerStateRepository? sectionRepository = null,
     IPlayerSimulationClock? clock = null,
-    SessionRegistry? sessions = null)
+    SessionRegistry? sessions = null,
+    ISocialRepository? socialRepository = null)
 {
     public const int MaxTitleRunes = 60;
     public const int MaxSummaryRunes = 200;
@@ -541,26 +542,63 @@ public sealed class GuideRuntime(
         if (targetFlags.IsBot)
             throw new GuideOperationException(GuideOperationFailure.BotRestricted, "无法对系统或机器人角色执行付费查阅。");
 
+        var actualPrice = await ValidateAndResolveUnlockPriceAsync(viewerId, targetId, request.ExpectedPrice, ct).ConfigureAwait(false);
+
+        await FlushOnlineWalletIfLoadedAsync(viewerId, ct).ConfigureAwait(false);
+        var (response, newlyPaid) = await repository.UnlockPlayerLoadoutAsync(
+            viewerId,
+            targetId,
+            actualPrice,
+            _clock.UtcNow,
+            ct,
+            token => ValidateAndResolveUnlockPriceAsync(viewerId, targetId, request.ExpectedPrice, token)).ConfigureAwait(false);
+        if (newlyPaid)
+        {
+            await ReloadOnlineWalletsAsync(viewerId, targetId).ConfigureAwait(false);
+        }
+        return response;
+    }
+
+    /// <summary>
+    /// 复核名片配装付费解锁资格与当前权威价格（门前快检与 <c>PlayerCommitGates</c> 门内防 TOCTOU 二次校验共用）：
+    /// 同队免费、免费公开与涨价超预期均抛出 <see cref="GuideOperationFailure.PriceChanged"/> 零扣费；
+    /// 完全隐藏（价格 &lt;= 0）抛出 <see cref="GuideOperationFailure.Forbidden"/> 拒绝写入授权；降价则按门内最新实价扣费。
+    /// </summary>
+    private async ValueTask<double> ValidateAndResolveUnlockPriceAsync(
+        Guid viewerId,
+        Guid targetId,
+        double expectedPrice,
+        CancellationToken ct)
+    {
+        if (await AreTeammatesAsync(viewerId, targetId, ct).ConfigureAwait(false))
+            throw new GuideOperationException(GuideOperationFailure.PriceChanged, "当前与该修士处于同一队伍，配装已免费可见，请刷新名片直接查看。");
+
         var targetSettings = await ResolveTargetSettingsAsync(targetId, ct).ConfigureAwait(false)
             ?? throw new GuideOperationException(GuideOperationFailure.NotFound, "目标修士不存在。");
 
         if (targetSettings.PublicLoadoutVisible)
             throw new GuideOperationException(GuideOperationFailure.PriceChanged, "该修士已免费公开配装，请刷新名片直接查看。");
 
-        var actualPrice = PlayerSettingsState.NormalizeLoadoutInspectPrice(targetSettings.LoadoutInspectPrice, targetSettings.PublicLoadoutVisible);
+        var actualPrice = PlayerSettingsState.NormalizeLoadoutInspectPrice(
+            targetSettings.LoadoutInspectPrice, targetSettings.PublicLoadoutVisible);
         if (actualPrice <= 0d)
             throw new GuideOperationException(GuideOperationFailure.Forbidden, "该修士已完全隐藏配装，暂未开放付费查阅。");
 
-        if (actualPrice > request.ExpectedPrice)
+        if (actualPrice > expectedPrice)
             throw new GuideOperationException(GuideOperationFailure.PriceChanged, $"查阅价格已更新为 {actualPrice:0} 灵石，请刷新名片确认。");
 
-        await FlushOnlineWalletIfLoadedAsync(viewerId, ct).ConfigureAwait(false);
-        var (response, newlyPaid) = await repository.UnlockPlayerLoadoutAsync(viewerId, targetId, actualPrice, _clock.UtcNow, ct).ConfigureAwait(false);
-        if (newlyPaid)
-        {
-            await ReloadOnlineWalletsAsync(viewerId, targetId).ConfigureAwait(false);
-        }
-        return response;
+        return actualPrice;
+    }
+
+    private async ValueTask<bool> AreTeammatesAsync(Guid viewerId, Guid targetId, CancellationToken ct)
+    {
+        if (socialRepository is null || viewerId == targetId) return false;
+        var partyId = await socialRepository.GetPartyIdAsync(viewerId, ct).ConfigureAwait(false);
+        if (partyId is not { } id) return false;
+        var party = await socialRepository.GetPartyAsync(id, ct).ConfigureAwait(false);
+        return party is not null
+            && party.Members.Any(member => member.PlayerId == viewerId)
+            && party.Members.Any(member => member.PlayerId == targetId);
     }
 
     private void PushForumSummaryToSession(Guid playerId, ForumSummaryDto summary)

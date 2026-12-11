@@ -229,16 +229,49 @@ export function parseGuideInlines(line: string, allowBold = true): GuideInlineNo
           appendText(result, fullMatch)
         }
       } else if (kind === 'item') {
-        const parts = payload.split(':')
-        const itemId = (parts[0] ?? '').trim()
-        const lvl = parts.length > 1 ? Number(parts[1]) : 0
-        if (itemId && /^[a-zA-Z0-9._-]+$/.test(itemId) && Number.isFinite(lvl) && lvl >= 0) {
-          result.push({ type: 'item', itemId, enhancementLevel: Math.floor(lvl) })
+        if (payload.includes('|')) {
+          const pipeParts = payload.split('|')
+          const rawIdPart = (pipeParts[0] ?? '').trim()
+          const idColonParts = rawIdPart.split(':')
+          const itemId = (idColonParts[0] ?? '').trim()
+          let lvl = 0
+          let lvlValid = true
+          if (pipeParts.length >= 3) {
+            const rawLvl = (pipeParts[2] ?? '').trim().replace(/^\+/, '')
+            lvl = rawLvl ? Number(rawLvl) : 0
+            lvlValid = rawLvl.length > 0 && Number.isFinite(lvl) && lvl >= 0
+          } else if (idColonParts.length > 1) {
+            const rawLvl = (idColonParts[1] ?? '').trim().replace(/^\+/, '')
+            lvl = Number(rawLvl)
+            lvlValid = rawLvl.length > 0 && Number.isFinite(lvl) && lvl >= 0
+          }
+          if (itemId && /^[a-zA-Z0-9._-]+$/.test(itemId) && lvlValid && pipeParts.length <= 3) {
+            result.push({ type: 'item', itemId, enhancementLevel: Math.floor(lvl) })
+          } else {
+            appendText(result, fullMatch)
+          }
         } else {
-          appendText(result, fullMatch)
+          const parts = payload.split(':')
+          const itemId = (parts[0] ?? '').trim()
+          const rawLvl = parts.length > 1 ? (parts[1] ?? '').trim().replace(/^\+/, '') : '0'
+          const lvl = Number(rawLvl)
+          if (
+            parts.length <= 2 &&
+            itemId &&
+            /^[a-zA-Z0-9._-]+$/.test(itemId) &&
+            rawLvl.length > 0 &&
+            Number.isFinite(lvl) &&
+            lvl >= 0
+          ) {
+            result.push({ type: 'item', itemId, enhancementLevel: Math.floor(lvl) })
+          } else {
+            appendText(result, fullMatch)
+          }
         }
       } else if (kind === 'location' || kind === 'map') {
-        const idx = payload.indexOf(':')
+        const pipeIdx = payload.indexOf('|')
+        const colonIdx = payload.indexOf(':')
+        const idx = pipeIdx >= 0 ? pipeIdx : colonIdx
         const nodeId = (idx >= 0 ? payload.slice(0, idx) : payload).trim()
         const locName = idx >= 0 ? payload.slice(idx + 1).trim() : undefined
         if (nodeId && /^[a-zA-Z0-9._-]+$/.test(nodeId)) {

@@ -51,6 +51,29 @@ test('guideMarkup：解析五行灵根胶囊与自定义悬浮提示，非法格
   assert.ok(inlines.some(n => n.type === 'text' && n.text.includes('{{tip:缺说明}}')))
 })
 
+test('guideMarkup：兼容冒号旧语法与竖线新语法（item 带名称/+N 与 location/map 带名称）', () => {
+  const inlines = parseGuideInlines(
+    '材料 {{item:item.ganwu|感悟}} 武器 {{item:equipment.xuantie-sword|玄铁剑|+7}} 旧式 {{item:equipment.xuantie-sword:3}} 前往 {{location:node.cloud-gate|青云山门}} 与 {{map:map.qingyun-mountains|青云仙山}} 及旧式 {{location:node.herb-valley:百草谷}}',
+  )
+
+  assert.deepEqual(
+    inlines.filter(n => n.type === 'item'),
+    [
+      { type: 'item', itemId: 'item.ganwu', enhancementLevel: 0 },
+      { type: 'item', itemId: 'equipment.xuantie-sword', enhancementLevel: 7 },
+      { type: 'item', itemId: 'equipment.xuantie-sword', enhancementLevel: 3 },
+    ],
+  )
+  assert.deepEqual(
+    inlines.filter(n => n.type === 'location'),
+    [
+      { type: 'location', nodeId: 'node.cloud-gate', name: '青云山门' },
+      { type: 'location', nodeId: 'map.qingyun-mountains', name: '青云仙山' },
+      { type: 'location', nodeId: 'node.herb-valley', name: '百草谷' },
+    ],
+  )
+})
+
 test('guideMarkup：块级 AST 正确切分标题、引用、列表、代码块与分割线，且编辑器插入保留选区语义', () => {
   const doc = [
     '# 剑修筑基指南',

@@ -294,25 +294,12 @@ internal sealed class SimultaneousCombatWave
                 recorder?.AppendDeferredDowned(entry.RecorderActionHandle, entry.Attacker, entry.Target);
         }
 
-        // 2. 仍存活单位结算护盾获取、蓄意层数积累与同刻治疗/吸血（倒地单位不再被同刻吸血拉起，双方完全对称）。
+        // 2. 仍存活单位结算护盾获取与同刻治疗/吸血（倒地单位不再被同刻吸血拉起，双方完全对称）。
         foreach (var (unit, shieldGain) in _shieldGains)
         {
             if (unit.IsAlive && shieldGain > 0)
                 unit.Shield += shieldGain;
         }
-        foreach (var (unit, gain) in xuyiGains)
-        {
-            if (!unit.IsAlive || gain <= 0) continue;
-            CombatTraitReactions.AddXuyiStacks(encounter, unit, gain);
-        }
-        foreach (var (unit, hits) in jianjueHits)
-        {
-            if (unit.IsAlive && hits > 0)
-                CombatEquipmentReactions.AddJianjueStacks(encounter, unit, hits);
-        }
-        if (qingtianHits is not null)
-            foreach (var (unit, hits) in qingtianHits)
-                if (unit.IsAlive) CombatQingtianRules.AddGuard(encounter, unit, hits);
 
         HashSet<int>? claimedHealEventIndices = null;
         HashSet<int>? droppedGhostEventIndices = null;
@@ -419,7 +406,17 @@ internal sealed class SimultaneousCombatWave
             if (write.Kind is CombatBuffWriteKind.Remove or CombatBuffWriteKind.ConsumeStack)
                 CombatBuffTags.Commit(encounter, in write);
         }
-        // 第二遍：再执行本波新产生的增益/燃烧/移形/天枢叠层（仅落给结算后仍存活的目标）。
+        // 擎天受击叠层经 GrantAbility 排入 _buffWrites 第二遍提交并同步写入回放账本：
+        // 置于第一遍清除/消耗之后、第二遍授予之前，既避免被同波清除误抹，又保留最新层数阈值与战报登记。
+        if (qingtianHits is not null)
+        {
+            foreach (var (unit, hits) in qingtianHits)
+            {
+                if (unit.IsAlive && hits > 0)
+                    CombatQingtianRules.AddGuard(encounter, unit, hits);
+            }
+        }
+        // 第二遍：再执行本波新产生的增益/燃烧/移形/天枢/擎天叠层（仅落给结算后仍存活的目标）。
         for (var i = 0; i < _buffWrites.Count; i++)
         {
             var write = _buffWrites[i];
@@ -456,6 +453,18 @@ internal sealed class SimultaneousCombatWave
                         break;
                 }
             }
+        }
+        // 本波受击直接走 TriggerSink 落账的蓄意与坚决叠层置于 _buffWrites 两遍结算之后，
+        // 避免同波自身施放蓄意爆发（Remove("buff.xuyi")）或吞噬把本波新挨打积累的受击层数误清。
+        foreach (var (unit, gain) in xuyiGains)
+        {
+            if (!unit.IsAlive || gain <= 0) continue;
+            CombatTraitReactions.AddXuyiStacks(encounter, unit, gain);
+        }
+        foreach (var (unit, hits) in jianjueHits)
+        {
+            if (unit.IsAlive && hits > 0)
+                CombatEquipmentReactions.AddJianjueStacks(encounter, unit, hits);
         }
 
         var aliveChanged = false;

@@ -9,6 +9,7 @@ import {
   FloatingPopover,
 } from '../FloatingPopover'
 import { isExternalLocaleActive, localeParens, resolveAssetName, resolveLocalizedEntityName } from '../../game/entityNames'
+import { TRAIT_DEFINITIONS } from '../../game/combatConstants'
 import { humanizeEntityId } from '../../game/terminalIdleTelemetry'
 import { getT, hasTranslation, useT, type TFunction } from '../../i18n'
 import { useGameStore } from '../../game/gameStore'
@@ -156,6 +157,61 @@ const SIMULATOR_WORKER_EXACT_EN: Readonly<Record<string, string>> = {
   '环境快照节点标识为空或重复。': 'Duplicate or empty node ID in environment snapshot.',
 }
 
+const TRAIT_ID_BY_ZH_NAME: ReadonlyMap<string, string> = new Map(
+  Object.values(TRAIT_DEFINITIONS).map(tr => [tr.name, tr.id]),
+)
+
+const SIMULATOR_MEMBER_CLAUSE_EN: Readonly<Record<string, string>> = {
+  '基础数值无效': 'Invalid base stats',
+  '境界无效': 'Invalid realm level',
+  '根基点数无效': 'Invalid Root Base points',
+  '缺必需段': 'Missing required profile sections',
+  '装备条目无效': 'Invalid equipment entry',
+  '装备强化等级无效': 'Invalid equipment enhancement level',
+  '装备槽位冲突': 'Equipment slot conflict',
+  '功法槽位过多': 'Too many ability slots',
+  '功法槽位无效': 'Invalid ability slot',
+  '功法等级无效': 'Invalid ability level',
+  '未携带符法·天命，术法位不能装配符箓': 'Active ability slots cannot equip talismans without Talisman Destiny',
+  '术法位符箓无效或重复装配': 'Invalid or duplicate talisman in active ability slot',
+  '功法不存在或重复装配': 'Unknown or duplicate ability equipped',
+  '内功位只能装配心法内功': 'Internal slot can only equip internal cultivation arts',
+  '术法位只能装配神通术法': 'Active slots can only equip active abilities',
+  '功法经验条目无效': 'Invalid ability experience entry',
+  '技艺经验条目无效': 'Invalid art experience entry',
+  '特质不存在或重复': 'Unknown or duplicate trait',
+  '觉醒特质不存在': 'Unknown awakened trait',
+  '特质等级无效': 'Invalid trait level',
+  '功法触发条件键无效': 'Invalid ability trigger key',
+  '消耗品触发条件最多配置 64 项': 'At most 64 consumable trigger entries are allowed',
+  '消耗品触发条件键无效': 'Invalid consumable trigger key',
+  '资产条目无效': 'Invalid asset entry',
+  '资产数量无效': 'Invalid asset quantity',
+  '资产存在重复条目': 'Duplicate asset entries',
+  '战斗消耗品槽位无效': 'Invalid combat consumable slot',
+  '战斗消耗品槽数量或时钟无效': 'Invalid combat consumable slot quantity or timer',
+  '空消耗品槽不能启用': 'Empty consumable slot cannot be enabled',
+  '术法位符箓冷却条目失配': 'Mismatched cooldown entry for ability-slot talisman',
+  '符箓不能同时装配在术法槽与消耗品槽': 'A talisman cannot be equipped in both an ability slot and a consumable slot',
+  '消耗品槽物品不适用于战斗栏': 'Consumable slot item cannot be used in combat',
+  '药品栏只能装配药品类即时消耗品': 'Potion bar can only equip instant potion consumables',
+  '消耗品槽同物品槽数超限': 'Too many consumable slots for the same item',
+  '战外增益条目无效': 'Invalid out-of-combat buff entry',
+  '战内增益条目无效': 'Invalid in-combat buff carry entry',
+  '技能冷却列表缺失': 'Missing ability cooldown list',
+  '技能冷却条目无效': 'Invalid ability cooldown entry',
+  '吟唱状态无效': 'Invalid casting state',
+}
+
+function localizeTraitToken(token: string, t: TFunction): string {
+  const trimmed = token.trim()
+  const traitId = trimmed.startsWith('trait.') ? trimmed : TRAIT_ID_BY_ZH_NAME.get(trimmed)
+  if (traitId) {
+    return resolveLocalizedEntityName(t, 'trait', traitId, humanizeEntityId(traitId, traitId))
+  }
+  return localizeEmbeddedEntityIds(trimmed, t)
+}
+
 /**
  * 将模拟器 Worker 抛出的 SimulatorValidationError 等中文校验异常与裸实体 ID 转换为当前激活语言可读文案。
  */
@@ -192,7 +248,7 @@ export function formatSimulatorWorkerError(err: unknown, t: TFunction = getT()):
   }
   const mutualTrait = raw.match(/^预演档案第\s*(\d+)\s*名成员特质「(.+?)」与「(.+?)」互斥，无法同时装配。?$/)
   if (mutualTrait) {
-    return `Member #${mutualTrait[1]}: mutually exclusive traits cannot be equipped together (${localizeEmbeddedEntityIds(mutualTrait[2], t)} / ${localizeEmbeddedEntityIds(mutualTrait[3], t)}).`
+    return `Member #${mutualTrait[1]}: mutually exclusive traits cannot be equipped together (${localizeTraitToken(mutualTrait[2], t)} / ${localizeTraitToken(mutualTrait[3], t)}).`
   }
   const memberEquipMissing = raw.match(/^预演档案第\s*(\d+)\s*名成员装备了不存在的装备：(.+?)。?$/)
   if (memberEquipMissing) {
@@ -200,7 +256,12 @@ export function formatSimulatorWorkerError(err: unknown, t: TFunction = getT()):
   }
   const memberGeneric = raw.match(/^预演档案第\s*(\d+)\s*名成员(.+?)。?$/)
   if (memberGeneric) {
-    const detail = localizeEmbeddedEntityIds(memberGeneric[2], t)
+    const clause = memberGeneric[2].trim()
+    const mappedClause = SIMULATOR_MEMBER_CLAUSE_EN[clause]
+    if (mappedClause) {
+      return `Member #${memberGeneric[1]}: ${mappedClause}.`
+    }
+    const detail = localizeEmbeddedEntityIds(clause, t)
     if (/[\u4e00-\u9fff]/.test(detail)) {
       return `Member #${memberGeneric[1]}: ${t('combat.simulator.error.members')}`
     }
@@ -208,7 +269,7 @@ export function formatSimulatorWorkerError(err: unknown, t: TFunction = getT()):
   }
   const localized = localizeEmbeddedEntityIds(raw, t)
   if (/[\u4e00-\u9fff]/.test(localized)) {
-    return t('combat.simulator.error.members')
+    return t('combat.simulator.error.validationFailed')
   }
   return localized
 }
@@ -789,7 +850,7 @@ export const CombatSimulatorModal = memo(function CombatSimulatorModal({ open, o
       try {
         payload = JSON.parse(rawText)
       } catch {
-        setError(isExternalLocaleActive() ? 'Invalid JSON configuration file.' : '配置文件 JSON 格式无效。')
+        setError(t('combat.simulator.error.invalidJson'))
         return
       }
       if (!isRecord(payload) || payload.formatVersion !== SIMULATOR_FORMAT_VERSION) return fail('combat.simulator.error.version')

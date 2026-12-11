@@ -93,14 +93,14 @@
 /* ==================== 2. 11 档难度通用色阶（虚境 3 档 + 现世 8 阶品质色） ==================== */
 .dungeon-diff-tone--normal { --dg-accent: #b7c2cc; --dg-bg: rgba(183, 194, 204, 0.10); }
 .dungeon-diff-tone--hard { --dg-accent: #72a98c; --dg-bg: rgba(114, 169, 140, 0.14); }
-.dungeon-diff-tone--hell { --dg-accent: #d96b59; --dg-bg: rgba(217, 107, 89, 0.16); }
+.dungeon-diff-tone--hell { --dg-accent: #f28b7b; --dg-bg: rgba(217, 107, 89, 0.15); }
 .dungeon-diff-tone--mundane { --dg-accent: rgb(170, 178, 188); --dg-bg: rgba(170, 178, 188, 0.12); }
-.dungeon-diff-tone--yellow { --dg-accent: rgb(58, 156, 96); --dg-bg: rgba(58, 156, 96, 0.16); }
-.dungeon-diff-tone--mystic { --dg-accent: rgb(79, 143, 216); --dg-bg: rgba(79, 143, 216, 0.18); }
-.dungeon-diff-tone--earth { --dg-accent: rgb(146, 118, 232); --dg-bg: rgba(123, 97, 209, 0.20); }
+.dungeon-diff-tone--yellow { --dg-accent: #66cc8a; --dg-bg: rgba(58, 156, 96, 0.15); }
+.dungeon-diff-tone--mystic { --dg-accent: #7cb6f5; --dg-bg: rgba(79, 143, 216, 0.16); }
+.dungeon-diff-tone--earth { --dg-accent: #b79ef8; --dg-bg: rgba(123, 97, 209, 0.18); }
 .dungeon-diff-tone--heaven { --dg-accent: rgb(226, 138, 46); --dg-bg: rgba(226, 138, 46, 0.20); }
 .dungeon-diff-tone--immortal { --dg-accent: rgb(37, 184, 216); --dg-bg: rgba(37, 184, 216, 0.20); }
-.dungeon-diff-tone--divine { --dg-accent: rgb(224, 86, 86); --dg-bg: rgba(217, 74, 74, 0.22); }
+.dungeon-diff-tone--divine { --dg-accent: #f78888; --dg-bg: rgba(217, 74, 74, 0.18); }
 .dungeon-diff-tone--chaos { --dg-accent: rgb(242, 186, 82); --dg-bg: linear-gradient(135deg, rgba(236, 86, 72, 0.24), rgba(242, 186, 82, 0.22)); }
 
 .dungeon-diff-pill {
@@ -297,17 +297,17 @@
 
 .dungeon-wave-kind.is-normal {
   background: rgba(183, 194, 204, 0.14);
-  color: var(--text-dim);
+  color: #c4ced8;
 }
 
 .dungeon-wave-kind.is-elite {
-  background: rgba(192, 132, 252, 0.2);
-  color: var(--purple);
+  background: rgba(192, 132, 252, 0.18);
+  color: #d6b4fc;
 }
 
 .dungeon-wave-kind.is-boss {
-  background: rgba(200, 82, 63, 0.26);
-  color: var(--danger-bright);
+  background: rgba(200, 82, 63, 0.22);
+  color: #ff9488;
 }
 
 .dungeon-clear-currencies {
@@ -343,7 +343,7 @@
   background: rgba(255, 255, 255, 0.025);
 }
 
-.dungeon-loot-row.is-locked {
+.dungeon-loot-row.is-locked .dungeon-loot-tile {
   opacity: 0.65;
 }
 
@@ -383,8 +383,8 @@
 }
 
 .dungeon-loot-tag.is-guaranteed {
-  background: rgba(114, 169, 140, 0.18);
-  color: var(--jade);
+  background: rgba(114, 169, 140, 0.16);
+  color: #8cd4ad;
 }
 
 .dungeon-loot-tag.is-rare {
@@ -398,7 +398,7 @@
 }
 
 .dungeon-loot-locked-hint {
-  color: var(--danger-bright);
+  color: var(--danger-bright, #ff7b72);
 }
 
 .dungeon-rule-note {
@@ -644,7 +644,7 @@
 :root[data-theme="light"] .dungeon-diff-tone--hell { --dg-accent: #9b3428; --dg-bg: rgba(155, 52, 40, 0.10); }
 :root[data-theme="light"] .dungeon-diff-tone--mundane { --dg-accent: #4c5868; --dg-bg: rgba(76, 88, 104, 0.08); }
 :root[data-theme="light"] .dungeon-diff-tone--yellow { --dg-accent: #176043; --dg-bg: rgba(23, 96, 67, 0.09); }
-:root[data-theme="light"] .dungeon-diff-tone--mystic { --dg-accent: #225c94; --dg-bg: rgba(34, 92, 148, 0.10); }
+:root[data-theme="light"] .dungeon-diff-tone--mystic { --dg-accent: #1d5285; --dg-bg: rgba(29, 82, 133, 0.10); }
 :root[data-theme="light"] .dungeon-diff-tone--earth { --dg-accent: #69408c; --dg-bg: rgba(105, 64, 140, 0.10); }
 :root[data-theme="light"] .dungeon-diff-tone--heaven { --dg-accent: #874418; --dg-bg: rgba(135, 68, 24, 0.10); }
 :root[data-theme="light"] .dungeon-diff-tone--immortal { --dg-accent: #165c76; --dg-bg: rgba(22, 92, 118, 0.10); }
@@ -661,14 +661,26 @@
 
 :root[data-theme="light"] .dungeon-wave-kind.is-normal {
   background: rgba(76, 88, 104, 0.12);
+  color: #3b4654;
 }
 
 :root[data-theme="light"] .dungeon-wave-kind.is-elite {
   background: rgba(105, 64, 140, 0.14);
+  color: #5b327d;
 }
 
 :root[data-theme="light"] .dungeon-wave-kind.is-boss {
   background: rgba(155, 52, 40, 0.14);
+  color: #8c2418;
+}
+
+:root[data-theme="light"] .dungeon-loot-tag.is-guaranteed {
+  background: rgba(23, 96, 67, 0.12);
+  color: #15593d;
+}
+
+:root[data-theme="light"] .dungeon-loot-locked-hint {
+  color: var(--seal-deep, #8c2418);
 }
 
 :root[data-theme="light"] .party-tili-badge {

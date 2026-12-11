@@ -10,6 +10,8 @@ import { PARTY_OPEN_SLOTS_DEFAULT, PARTY_OPEN_SLOTS_MAX, PARTY_OPEN_SLOTS_MIN, u
 import { formatValuation } from '../game/format'
 import { calculateRealmInfo } from '../game/combatConstants'
 import { getDifficultyBracket } from '../game/combatDifficulty'
+import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
+import { isWorldNodePerceived, isZongmenResidenceNodeId } from '../game/queueLocation'
 import {
   MAX_DUNGEON_DIFFICULTY,
   TILI_MAX,
@@ -134,27 +136,42 @@ const PartyProfileFields = memo(function PartyProfileFields({
   const t = useT()
   const maps = useGameStore(state => state.maps)
   const dungeons = useGameStore(state => state.dungeons)
+  const consciousnessLevel = useGameStore(state =>
+    resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0),
+  )
+  const currentWorldNodeId = useGameStore(state => state.world?.nodeId ?? null)
+  const perceivedMaps = useMemo(() => (
+    maps
+      .map(map => ({
+        ...map,
+        nodes: map.nodes.filter(node =>
+          node.nodeId === value.nodeId
+          || (!isZongmenResidenceNodeId(node.nodeId) && isWorldNodePerceived(node, consciousnessLevel, currentWorldNodeId)),
+        ),
+      }))
+      .filter(map => map.nodes.length > 0)
+  ), [consciousnessLevel, currentWorldNodeId, maps, value.nodeId])
   const isDungeon = value.activityKind === PartyActivityKind.Dungeon
   // 区域选项：不限 + 全部地图区域。
   const regionOptions = useMemo(() => [
     { id: '', label: t('social.field.anyRegion') },
-    ...maps.map(map => ({ id: map.mapId, label: resolveLocalizedEntityName(t, 'location', map.mapId, map.name) })),
-  ], [maps, t])
+    ...perceivedMaps.map(map => ({ id: map.mapId, label: resolveLocalizedEntityName(t, 'location', map.mapId, map.name) })),
+  ], [perceivedMaps, t])
   // 区域为派生态：由当前 nodeId 反查所属地图（不限/未知节点 → 空串即「不限」）。
   const regionId = useMemo(
-    () => maps.find(map => map.nodes.some(node => node.nodeId === value.nodeId))?.mapId ?? '',
-    [maps, value.nodeId],
+    () => perceivedMaps.find(map => map.nodes.some(node => node.nodeId === value.nodeId))?.mapId ?? '',
+    [perceivedMaps, value.nodeId],
   )
   // 地点选项随区域级联：不限区域只给「不限」（协议无区域级任意节点语义）；
   // 选定区域后列该区域节点，切换区域时由 onSelect 自动落到首节点。
   const nodeOptions = useMemo(() => {
-    const region = maps.find(map => map.mapId === regionId)
+    const region = perceivedMaps.find(map => map.mapId === regionId)
     if (!region) return [{ id: '', label: t('social.field.anyNode') }]
     return region.nodes.map(node => ({
       id: node.nodeId,
       label: resolveLocalizedEntityName(t, 'location', node.nodeId, node.name),
     }))
-  }, [maps, regionId, t])
+  }, [perceivedMaps, regionId, t])
   const dungeonOptions = useMemo(() => {
     const base = dungeons.map(dg => ({
       id: dg.dungeonId,
@@ -273,7 +290,7 @@ const PartyProfileFields = memo(function PartyProfileFields({
               onSelect={id => {
                 // 同区域重选不动当前地点；跨区域切换落到该区域首节点（不限 → nodeId 空串）。
                 if (id === regionId) return
-                onChange({ ...value, nodeId: maps.find(map => map.mapId === id)?.nodes[0]?.nodeId ?? '' })
+                onChange({ ...value, nodeId: perceivedMaps.find(map => map.mapId === id)?.nodes[0]?.nodeId ?? '' })
               }}
               options={regionOptions}
               value={regionId}
@@ -1327,13 +1344,15 @@ export const DouDiZhuPage = memo(function DouDiZhuPage(): React.JSX.Element {
   const [selectedTier, setSelectedTier] = useState<number>(() => matchingTier ?? 1)
   const [rulesOpen, setRulesOpen] = useState(false)
 
+  const idleModeOpen = useUiStore(state => state.idleModeOpen)
+
   useEffect(() => {
     if (matchingTier !== null) setSelectedTier(matchingTier)
   }, [matchingTier])
 
   // 停留在选场界面时每 3 秒轻量轮询八阶排队人数快照（纯内存接口，0 数据库查询）。
   useEffect(() => {
-    if (game !== null) return undefined
+    if (game !== null || idleModeOpen) return undefined
     let cancelled = false
     let inFlight = false
     let activeController: AbortController | null = null
@@ -1373,7 +1392,7 @@ export const DouDiZhuPage = memo(function DouDiZhuPage(): React.JSX.Element {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [game !== null, applyQueues])
+  }, [game !== null, idleModeOpen, applyQueues])
 
   const gameRef = useRef(game)
   gameRef.current = game

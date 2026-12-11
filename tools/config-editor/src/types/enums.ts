@@ -374,6 +374,9 @@ export const TECHNIQUE_OPTIONS: EnumOption[] = [
   { value: 'enhancement', label: '强化 (Enhancement)', en: 'Enhancement' }
 ];
 
+/** 行动关联生活技艺词表：与 DataTool TechniqueVocabulary 严格同源，供 ActionConfig.technique 选择。 */
+export const ACTION_TECHNIQUES: EnumOption[] = TECHNIQUE_OPTIONS;
+
 // 16. 14维基础属性与特殊机制元数据
 /** 属性元数据单条结构：key 为配表存储键，category 决定分组展示，unit 为量纲（点/百分比），description 为一句话业务含义。 */
 export interface StatMetadata {

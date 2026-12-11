@@ -1103,6 +1103,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             var experienceBooks = alreadyLearned ? learnQuantity : learnQuantity - 1;
                             if (experienceBooks > 0)
                                 aggregate.GrantAbilityExperienceTotal(abilityId, experienceBooks * experiencePerBook);
+                            PlayerAttributeResolver.Apply(aggregate, gameData);
                         });
                         var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
                         var learnReceipt = CreateReceipt(playerId, requestId, command, payloadHash, mutated.StateVersion);
@@ -1143,6 +1144,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 aggregate.Touch(PlayerSectionKind.Progression, PlayerSectionKind.Loadout);
                             else
                                 aggregate.Touch(PlayerSectionKind.Progression);
+                            PlayerAttributeResolver.Apply(aggregate, gameData);
                         });
                         break;
                     }
@@ -1183,6 +1185,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                 awakenedList.Add(new AwakenedTraitResultDto(traitId, level, exp, leveledUp, isNew));
                             }
                             aggregate.Touch(PlayerSectionKind.Progression);
+                            PlayerAttributeResolver.Apply(aggregate, gameData);
                         });
 
                         var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
@@ -1502,6 +1505,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             {
                                 aggregate.Progression.HeavenGate.ResetBySuilingPill();
                                 aggregate.Touch(PlayerSectionKind.Progression);
+                                PlayerAttributeResolver.Apply(aggregate, gameData);
                             });
                             var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
                             var useReceipt = CreateReceipt(playerId, requestId, command, payloadHash, mutated.StateVersion);
@@ -1769,7 +1773,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     case "progression.breakthrough":
                     {
                         await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false);
-                        touched = ecs.MutatePlayer(playerId, aggregate => aggregate.Breakthrough(gameData.RealmProgression, gameData.Actions));
+                        touched = ecs.MutatePlayer(playerId, aggregate =>
+                        {
+                            aggregate.Breakthrough(gameData.RealmProgression, gameData.Actions);
+                            PlayerAttributeResolver.Apply(aggregate, gameData);
+                        });
                         // 邀请里程碑：突破成功后按新境界等级发放到期奖励（仓储内幂等+同事务翻转标记）。
                         if (invitations is not null)
                         {
@@ -1866,6 +1874,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     var gate = aggregate.Progression.HeavenGate;
                                     gate.Apply(confirmedEnter, confirmedEnter, entered: true, gate.RerollCount);
                                     aggregate.Touch(PlayerSectionKind.Progression);
+                                    PlayerAttributeResolver.Apply(aggregate, gameData);
                                 });
                                 break;
                             }
@@ -1958,6 +1967,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     var gate = aggregate.Progression.HeavenGate;
                                     gate.Apply(confirmedNew, confirmedNew, entered: true, gate.RerollCount);
                                     aggregate.Touch(PlayerSectionKind.Progression);
+                                    PlayerAttributeResolver.Apply(aggregate, gameData);
                                 });
                                 break;
                             }
@@ -1971,6 +1981,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                                     var gate = aggregate.Progression.HeavenGate;
                                     gate.Apply(existingConfirmed, existingConfirmed, entered: true, gate.RerollCount);
                                     aggregate.Touch(PlayerSectionKind.Progression);
+                                    PlayerAttributeResolver.Apply(aggregate, gameData);
                                 });
                                 break;
                             }
@@ -2032,6 +2043,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             for (var i = 0; i < count; i++)
                                 aggregate.CondenseGenji(gameData.RealmProgression, usePill, touch: false);
                             aggregate.Touch(PlayerSectionKind.Progression);
+                            PlayerAttributeResolver.Apply(aggregate, gameData);
                         });
                         if (!usePill || requiredPills <= 0) break;
                         var genjiSnapshot = ToSnapshot(ecs.ExportSnapshot(playerId));

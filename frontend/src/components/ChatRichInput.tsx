@@ -9,10 +9,12 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  alignUtf16CodeUnitOffset,
   chatDraftNodesEqual,
   clampDraftNodesToLimit,
   createDraftTokenNode,
   getDraftSerializedLength,
+  mapCaretOffsetAfterClamp,
   MAX_CHAT_BODY_LENGTH,
   normalizeDraftNodes,
   type ChatDraftNode,
@@ -172,6 +174,18 @@ function placeCaretBeforeNode(node: Node): Range | null {
   return range.cloneRange()
 }
 
+/** 递归统计任意 DOM 子树的逻辑光标单位长度（纯文本按净化后 UTF-16 长度计，原子芯片计 1） */
+function measureSubtreeLogicalUnits(node: Node): number {
+  if (isTokenElement(node)) return 1
+  if (node.nodeType === Node.TEXT_NODE) return sanitizeInputText(node.nodeValue ?? '').length
+  if (node instanceof HTMLBRElement) return 0
+  let total = 0
+  for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+    total += measureSubtreeLogicalUnits(child)
+  }
+  return total
+}
+
 /** 计算当前折叠光标相对编辑器起点的逻辑偏移（每个纯文本字符计 1，每个原子芯片计 1） */
 function measureLogicalCaretOffset(root: HTMLElement): number | null {
   const selection = window.getSelection()
@@ -187,9 +201,7 @@ function measureLogicalCaretOffset(root: HTMLElement): number | null {
     if (found) return
     if (parent === startContainer) {
       for (let i = 0; i < startOffset && i < parent.childNodes.length; i += 1) {
-        const c = parent.childNodes[i]
-        if (isTokenElement(c)) units += 1
-        else if (c.nodeType === Node.TEXT_NODE) units += sanitizeInputText(c.nodeValue ?? '').length
+        units += measureSubtreeLogicalUnits(parent.childNodes[i])
       }
       found = true
       return
@@ -233,10 +245,12 @@ function placeCaretAtLogicalOffset(editor: HTMLElement, targetUnits: number): Ra
   for (let i = 0; i < editor.childNodes.length; i += 1) {
     const child = editor.childNodes[i]
     if (child.nodeType === Node.TEXT_NODE) {
-      const len = (child.nodeValue ?? '').length
+      const text = child.nodeValue ?? ''
+      const len = text.length
       if (remaining <= len) {
+        const safeOffset = alignUtf16CodeUnitOffset(text, remaining, 'backward')
         const range = document.createRange()
-        range.setStart(child, remaining)
+        range.setStart(child, safeOffset)
         range.collapse(true)
         selection.removeAllRanges()
         selection.addRange(range)
@@ -380,10 +394,13 @@ export const ChatRichInput = forwardRef<ChatRichInputHandle, ChatRichInputProps>
     const { nodes: clamped, truncated } = clampDraftNodesToLimit(parsed, MAX_CHAT_BODY_LENGTH)
     if (truncated) {
       const caretOffset = measureLogicalCaretOffset(editor)
+      const mappedOffset = caretOffset !== null
+        ? mapCaretOffsetAfterClamp(parsed, clamped, caretOffset)
+        : null
       onTooLong()
       renderNodesToDom(clamped)
-      savedRangeRef.current = caretOffset !== null
-        ? placeCaretAtLogicalOffset(editor, caretOffset)
+      savedRangeRef.current = mappedOffset !== null
+        ? placeCaretAtLogicalOffset(editor, mappedOffset)
         : placeCaretAtEnd(editor)
     } else {
       syncTokenBindings(clamped)
@@ -438,6 +455,7 @@ export const ChatRichInput = forwardRef<ChatRichInputHandle, ChatRichInputProps>
       editor.focus({ preventScroll: true })
       const range = restoreOrEndRange(editor)
       if (!range) return false
+      const caretOffsetBeforeInsert = measureLogicalCaretOffset(editor)
 
       const domNode: Node = tokenNode
         ? getOrCreateTokenHost(tokenNode)
@@ -448,9 +466,11 @@ export const ChatRichInput = forwardRef<ChatRichInputHandle, ChatRichInputProps>
 
       const candidate = readNodesFromEditor(editor, tokenNodeMapRef.current)
       if (getDraftSerializedLength(candidate) > MAX_CHAT_BODY_LENGTH) {
-        // 超限时立即恢复插入前的 DOM，保持原草稿完整无损
+        // 超限时立即恢复插入前的 DOM 与插入前逻辑光标位置，保持原草稿完整无损且不跳至末尾
         renderNodesToDom(latestNodesRef.current)
-        savedRangeRef.current = placeCaretAtEnd(editor)
+        savedRangeRef.current = caretOffsetBeforeInsert !== null
+          ? placeCaretAtLogicalOffset(editor, caretOffsetBeforeInsert)
+          : placeCaretAtEnd(editor)
         onTooLong()
         return false
       }

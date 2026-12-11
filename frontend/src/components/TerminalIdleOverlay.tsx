@@ -50,6 +50,7 @@ import { getT, useT } from '../i18n'
 import { gameLogService, type GameLogEntry, type LogChannel } from '../logging/gameLogService'
 import { gameClient } from '../network/gameClient'
 import { useUiStore, type IdleTerminalLang } from '../uiStore'
+import { hasOpenEscPopover, hasOpenModalLayer } from './Modal'
 
 type InspectorTab = 'queue' | 'yield' | 'skills' | 'hex'
 type LogFilter = 'all' | LogChannel
@@ -293,8 +294,6 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
       queueEntries: queue.entries,
       equipmentCatalog: equipment,
       stats: {
-        foundation,
-        experience: stats?.experience ?? 0,
         realmLevel: stats?.realmLevel,
         expToNextLinggen: stats?.expToNextLinggen,
         traitIds: stats?.traitIds,
@@ -304,13 +303,11 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
   }, [
     combat?.equipment,
     equipment,
-    foundation,
     headActionDef,
     headEntry,
     inventory,
     queue.entries,
     stats?.expToNextLinggen,
-    stats?.experience,
     stats?.realmLevel,
     stats?.traitIds,
     stats?.unlockedTraits,
@@ -593,6 +590,8 @@ export const TerminalIdleOverlay = memo(function TerminalIdleOverlay(): React.JS
       'button, a, input, select, textarea, [role="button"], [role="tab"], [contenteditable="true"]'
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return
+      if (event.isComposing || event.keyCode === 229) return
+      if (hasOpenModalLayer() || hasOpenEscPopover()) return
       if (event.ctrlKey || event.altKey || event.metaKey) return
       if (event.key === 'Escape' || event.key.startsWith('F')) return
       const targetEl = event.target instanceof Element ? event.target : null

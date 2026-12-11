@@ -2160,12 +2160,14 @@ combat.simulator.error.dungeons,目标副本不合法。,Invalid target dungeons
 combat.simulator.error.duration,时长需在 1~86400 秒之间。,"Duration must be between 1 and 86,400 seconds."
 combat.simulator.error.environment,环境快照无效。,Invalid environment snapshot.
 combat.simulator.error.hpOverMax,气血超过上限 {max}。,HP exceeds maximum ({max}).
+combat.simulator.error.invalidJson,配置文件 JSON 格式无效。,Invalid JSON configuration file.
 combat.simulator.error.memberFull,成员已满（5 人）。,Party is full (5 members).
 combat.simulator.error.members,成员档案不完整。,Incomplete member profile.
 combat.simulator.error.mpOverMax,灵力超过上限 {max}。,MP exceeds maximum ({max}).
 combat.simulator.error.nodes,目标地点不合法。,Invalid target locations.
 combat.simulator.error.repeatCount,挑战次数需在 1~200 次之间。,Run count must be between 1 and 200.
 combat.simulator.error.seed,种子必须是 64 位整数。,Seed must be a 64-bit integer.
+combat.simulator.error.validationFailed,预演校验未通过。,Simulation validation failed.
 combat.simulator.error.variantConflict,同物同变体库存冲突。,Shared stock conflict for identical item variants.
 combat.simulator.error.version,配置版本不匹配。,Configuration version mismatch.
 combat.simulator.expPerHour,每小时修为,Cultivation/hr

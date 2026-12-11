@@ -266,10 +266,13 @@ public sealed class TraitAwakeningPostgresTests
             if (request.TransactionType != TraitAwakeningCatalog.Command)
                 return await repository.CommitAsync(request, cancellationToken);
             if (!committedBeforeDisconnect)
+            {
+                Assert.NotEmpty(request.Sections!);
                 return await repository.CommitAsync(request with
                 {
-                    Sections = [Assert.Single(request.Sections!) with { PlayerId = Guid.NewGuid() }]
+                    Sections = request.Sections!.Select(s => s with { PlayerId = Guid.NewGuid() }).ToArray()
                 }, cancellationToken);
+            }
             await repository.CommitAsync(request, cancellationToken);
             AllowLookup = lookupImmediately;
             throw new EconomyCommitOutcomeUnknownException(request.TransactionId, new IOException("测试模拟提交后断开"));

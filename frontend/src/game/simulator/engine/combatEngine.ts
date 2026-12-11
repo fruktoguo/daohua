@@ -2596,6 +2596,7 @@ function castSkill(
     else caster.consumeOneBuffStack(BuffIds.Yixing)
   }
   if (
+    !convertedHeal &&
     hasYixing &&
     killedAnyTarget &&
     abilityFlag(ability, 'resetCooldownOnYixingKill') &&

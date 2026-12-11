@@ -830,6 +830,8 @@ public sealed class SocialRuntime
                 var openSlots = action.Party?.OpenSlots ?? DefaultOpenSlots;
                 if (openSlots < MinOpenSlots || openSlots > MaxPartyMembers)
                     return new SocialOutcome(SocialFailure.InvalidPartyProfile);
+                if (!await CanPerceiveTargetNodeAsync(playerId, profile.NodeId, cancellationToken))
+                    return new SocialOutcome(SocialFailure.InvalidPartyProfile);
                 // 自建队伍任队长；匹配登记与旧邀请在 CreatePartyAsync 同事务内原子清理并做 ON CONFLICT 幂等保护。
                 _ = await _repository.CreatePartyAsync(playerId, profile, openSlots, now, cancellationToken);
                 await NotifyAsync([playerId], playerId);
@@ -934,6 +936,10 @@ public sealed class SocialRuntime
                 if (party.LeaderId != playerId) return new SocialOutcome(SocialFailure.NotLeader);
                 if (!TryBuildProfile(action.Party, party.Profile, full: false, out var profile))
                     return new SocialOutcome(SocialFailure.InvalidPartyProfile);
+                if (!string.IsNullOrEmpty(profile.NodeId)
+                    && !string.Equals(profile.NodeId, party.Profile.NodeId, StringComparison.Ordinal)
+                    && !await CanPerceiveTargetNodeAsync(playerId, profile.NodeId, cancellationToken))
+                    return new SocialOutcome(SocialFailure.InvalidPartyProfile);
                 if (!await _repository.TryUpdatePartyProfileAsync(partyId.Value, profile, now, cancellationToken))
                     return new SocialOutcome(SocialFailure.PartyNotFound);
                 // 目标节点/目标类型变化是讨伐仲裁触发点：会话成立性随新档案重评。
@@ -985,6 +991,8 @@ public sealed class SocialRuntime
                 if (await _repository.GetPartyIdAsync(playerId, cancellationToken) is not null)
                     return new SocialOutcome(SocialFailure.AlreadyInParty);
                 if (!TryBuildSeekerCriteria(action.Party, out var activity, out var nodeId, out var minValuation))
+                    return new SocialOutcome(SocialFailure.InvalidPartyProfile);
+                if (!await CanPerceiveTargetNodeAsync(playerId, nodeId, cancellationToken))
                     return new SocialOutcome(SocialFailure.InvalidPartyProfile);
                 await _repository.UpsertPartySeekerAsync(playerId, activity, nodeId, minValuation, now, cancellationToken);
                 // 自动并入：公开且未满员、目标匹配、双向身家门槛满足的队伍；多命中取人多者、再取创建最早者。
@@ -2175,20 +2183,23 @@ public sealed class SocialRuntime
                 _partyStartsWaitingForDuel.TryAdd(party.PartyId, 0);
                 return null;
             }
-        var snapshots = new ActionParticipantSnapshot[party.Members.Count];
+        var aggregates = new PlayerAggregate[party.Members.Count];
         var evidence = new ParticipationOpeningMember[party.Members.Count];
         for (var i = 0; i < party.Members.Count; i++)
         {
             var member = party.Members[i];
             var captured = await CapturePartyOpeningMemberAsync(member, targetNode, cancellationToken);
             if (captured is not { } candidate) return null;
-            snapshots[i] = candidate.Snapshot;
+            aggregates[i] = candidate.Aggregate;
             evidence[i] = candidate.Evidence;
         }
 
         // 冻结采集完成后再定统一开场边界，避免成员装载时钟晚于会话开始。
         var startedAt = _clock.UtcNow;
         var startedAtUnix = startedAt.ToUnixTimeMilliseconds() / 1000d;
+        var snapshots = new ActionParticipantSnapshot[party.Members.Count];
+        for (var i = 0; i < aggregates.Length; i++)
+            snapshots[i] = aggregates[i].CaptureActionParticipantSnapshot(_gameData, startedAtUnix);
 
         if (isDungeon)
         {
@@ -2303,7 +2314,7 @@ public sealed class SocialRuntime
     /// 先按装载对账同口径在临时聚合上重放结算投影，冻结消费后的有效面板——
     /// 「离线成员不能从旧状态开下一场」（总纲 §21.13），如散场复活回血必须生效。
     /// </summary>
-    private async ValueTask<(ActionParticipantSnapshot Snapshot, ParticipationOpeningMember Evidence)?>
+    private async ValueTask<(PlayerAggregate Aggregate, ParticipationOpeningMember Evidence)?>
         CapturePartyOpeningMemberAsync(PartyMemberRecord member, string targetNode, CancellationToken cancellationToken)
     {
         var bundle = await _sections!.LoadAsync(member.PlayerId, cancellationToken);
@@ -2332,10 +2343,41 @@ public sealed class SocialRuntime
             PlayerLoadoutPresets.Apply(aggregate, loadout, _gameData);
             PlayerAttributeResolver.Apply(aggregate, _gameData);
         }
-        return (aggregate.CaptureActionParticipantSnapshot(_gameData),
+        return (aggregate,
             new ParticipationOpeningMember(member.PlayerId, member.PreparationGeneration, member.AssistMode, bundle.Head.StateVersion,
                 [.. pending.Select(item => new ParticipationInboxReceipt(item.SessionId, item.PlayerId, item.Sequence))],
                 [.. balancesRead.Values], loadout));
+    }
+
+    /// <summary>
+    /// 校验玩家是否可感知并选定目标节点：当目标为带神识门槛的隐藏节点时，
+    /// 要求玩家当前已驻留于该节点，或含根基加成的有效神识严格大于 <see cref="Domain.World.WorldNode.RequiredConsciousness"/>；
+    /// 未装配持久化分段仓储的纯内存社交单测保持放行。
+    /// </summary>
+    private async ValueTask<bool> CanPerceiveTargetNodeAsync(Guid playerId, string nodeId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(nodeId)
+            || !_gameData.WorldGraph.TryGetNode(nodeId, out var worldNode)
+            || !worldNode.Hidden
+            || worldNode.RequiredConsciousness <= 0)
+            return true;
+
+        var state = _players?.TryGetLoaded(playerId)?.State;
+        if (state is null)
+        {
+            if (_sections is null) return true;
+            var bundle = await _sections.LoadAsync(playerId, cancellationToken);
+            if (bundle is null) return false;
+            state = DecodePartyMember(bundle);
+        }
+
+        if (state.World.EdgeId is null && string.Equals(state.World.NodeId, nodeId, StringComparison.Ordinal))
+            return true;
+
+        var levels = state.Loadout.CoreAttributes
+            .Levels(_gameData.RealmProgression)
+            .WithGenjiBonus(state.Progression.GenjiPoints);
+        return levels.Consciousness > worldNode.RequiredConsciousness;
     }
 
     private PlayerAggregateState DecodePartyMember(PlayerStateBundle bundle) =>

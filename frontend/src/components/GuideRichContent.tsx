@@ -1,7 +1,9 @@
 import React, { memo, useMemo, useState } from 'react'
 import { parseGuideBlocks, type GuideInlineNode, type GuideLinggenElement } from '../game/guideMarkup'
 import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
+import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
 import { useGameStore } from '../game/gameStore'
+import { isWorldNodePerceived } from '../game/queueLocation'
 import { useUiStore } from '../uiStore'
 import { useT } from '../i18n'
 import { ChatImageLightbox } from './ChatImageLightbox'
@@ -67,6 +69,10 @@ const GuideLocationReference = memo(function GuideLocationReference({
 }): React.JSX.Element {
   const t = useT()
   const maps = useGameStore(state => state.maps)
+  const consciousnessLevel = useGameStore(state =>
+    resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0),
+  )
+  const currentWorldNodeId = useGameStore(state => state.world?.nodeId ?? null)
   const nodeInfo = useMemo(() => {
     for (const m of maps) {
       const found = m.nodes.find(n => n.nodeId === nodeId)
@@ -74,6 +80,9 @@ const GuideLocationReference = memo(function GuideLocationReference({
     }
     return null
   }, [maps, nodeId])
+  const isPerceived = nodeInfo
+    ? isWorldNodePerceived(nodeInfo.node, consciousnessLevel, currentWorldNodeId)
+    : true
 
   const candidateName = isExternalLocaleActive() && name === DEFAULT_ZONGMEN_RESIDENCE_ZH
     ? t('social.zongmen.residenceLabel')
@@ -83,12 +92,22 @@ const GuideLocationReference = memo(function GuideLocationReference({
 
   const handleLocate = (): void => {
     if (disableNavigation || !nodeInfo) return
+    if (!isPerceived) {
+      useGameStore.getState().setNotice(t('common.net.cmdError.consciousnessTooLow'))
+      return
+    }
     useUiStore.getState().navigateToMapNode(nodeId)
     useGameStore.getState().setNotice(t('combat.chat.locationLocated', { name: displayName }))
   }
 
   return (
-    <FloatingTooltip placement="top" title={localizedMapName ? `${localizedMapName} · ${displayName}` : displayName} tone="jade">
+    <FloatingTooltip
+      placement="top"
+      title={!isPerceived
+        ? t('common.net.cmdError.consciousnessTooLow')
+        : (localizedMapName ? `${localizedMapName} · ${displayName}` : displayName)}
+      tone="jade"
+    >
       <button className="chat-location-link guide-location-pill" onClick={handleLocate} type="button">
         <Icon name="pin" size={11} />
         <span>{displayName}</span>

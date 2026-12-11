@@ -1653,6 +1653,7 @@ public sealed partial class PlayerAggregate
         if (highestCultivation is null) return false;
 
         var changed = false;
+        var reportUpdated = false;
         for (var i = 0; i < _actions.Count; i++)
         {
             var action = _actions[i];
@@ -1663,13 +1664,23 @@ public sealed partial class PlayerAggregate
             if (targetLevel > currentLevel && action.Intent.ActionId != highestCultivation.Id)
             {
                 action.Intent = action.Intent with { ActionId = highestCultivation.Id };
-                ActionReportBook.EnsureActionReport(this, action.Id, highestCultivation.Id, highestCultivation.Name, LastSimulatedAt);
+                // 仅就地刷新已开跑行动的既有统计账本元数据（保留原始开跑时间戳）；未开跑的排队项不提前建账。
+                if (Duel.ActionReports.TryGetValue(action.Id, out var existingReport))
+                {
+                    existingReport.ActionId = highestCultivation.Id.Value;
+                    existingReport.ActionName = highestCultivation.Name;
+                    existingReport.MarkExportDirty();
+                    reportUpdated = true;
+                }
                 changed = true;
             }
         }
         if (changed)
         {
-            Touch(PlayerSectionKind.ActionQueue);
+            if (reportUpdated)
+                Touch(PlayerSectionKind.ActionQueue, PlayerSectionKind.Duel);
+            else
+                Touch(PlayerSectionKind.ActionQueue);
         }
         return changed;
     }

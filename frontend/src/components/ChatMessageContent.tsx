@@ -1,9 +1,11 @@
 import { memo, useMemo } from 'react'
 import { ENHANCE_MAX_LEVEL } from '../game/combatConstants'
-import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName } from '../game/entityNames'
+import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName, resolvePartyLinkDisplay } from '../game/entityNames'
 import { formatNumber, formatValuation } from '../game/format'
 import { parseChatMarkup, type ChatMarkupSegment, type ChatTokenSegment } from '../game/chatMarkup'
+import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
 import { findEquipmentInCatalog, findItemInCatalog } from '../game/ids'
+import { isWorldNodePerceived } from '../game/queueLocation'
 import { useGameStore } from '../game/gameStore'
 import { useMarketStore } from '../game/marketStore'
 import { useUiStore } from '../uiStore'
@@ -102,18 +104,10 @@ const ChatPartyReference = memo(function ChatPartyReference({
 }): React.JSX.Element {
   const t = useT()
   const maps = useGameStore((state) => state.maps)
-  const nodeName = useMemo(() => {
-    if (!party.nodeId) return null
-    for (const m of maps) {
-      const found = m.nodes.find((n) => n.nodeId === party.nodeId)
-      if (found) return resolveLocalizedEntityName(t, 'location', party.nodeId, found.name)
-    }
-    if (party.nodeId.startsWith('node.zongmen.')) return t('social.zongmen.residenceLabel')
-    return resolveLocalizedEntityName(t, 'location', party.nodeId)
-  }, [maps, party.nodeId, t])
-
-  const displayName = party.name || t('social.invitation.unnamed')
-  const activityLabel = party.activityKind ? t(`social.activity.${party.activityKind}`) : null
+  const { partyTitle: displayName, activityLabel, nodeName } = useMemo(
+    () => resolvePartyLinkDisplay(t, party, maps),
+    [maps, party, t],
+  )
   const memberCount = party.memberCount ?? 1
   const maxSlots = party.maxSlots ?? 3
 
@@ -216,6 +210,10 @@ const ChatLocationReference = memo(function ChatLocationReference({
 }): React.JSX.Element {
   const t = useT()
   const maps = useGameStore((state) => state.maps)
+  const consciousnessLevel = useGameStore((state) =>
+    resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0),
+  )
+  const currentWorldNodeId = useGameStore((state) => state.world?.nodeId ?? null)
   const nodeInfo = useMemo(() => {
     for (const m of maps) {
       const found = m.nodes.find((n) => n.nodeId === location.nodeId)
@@ -223,6 +221,9 @@ const ChatLocationReference = memo(function ChatLocationReference({
     }
     return null
   }, [maps, location.nodeId])
+  const isPerceived = nodeInfo
+    ? isWorldNodePerceived(nodeInfo.node, consciousnessLevel, currentWorldNodeId)
+    : true
 
   const candidateName = isExternalLocaleActive() && location.name === DEFAULT_ZONGMEN_RESIDENCE_ZH
     ? t('social.zongmen.residenceLabel')
@@ -233,6 +234,10 @@ const ChatLocationReference = memo(function ChatLocationReference({
   const handleClick = (e: React.MouseEvent | React.KeyboardEvent): void => {
     if (!interactive || !nodeInfo) return
     e.stopPropagation()
+    if (!isPerceived) {
+      useGameStore.getState().setNotice(t('common.net.cmdError.consciousnessTooLow'))
+      return
+    }
     useUiStore.getState().navigateToMapNode(location.nodeId)
     useGameStore.getState().setNotice(t('combat.chat.locationLocated', { name: displayName }))
   }
@@ -251,17 +256,23 @@ const ChatLocationReference = memo(function ChatLocationReference({
         <strong className="text-jade"><Icon name="pin" size={12} /> {displayName}</strong>
       </div>
       <div className="chat-link-popover-body">
-        {localizedMapName && (
-          <p>
-            <span className="text-muted">{t('social.field.region')}: </span>
-            <span>{localizedMapName}</span>
-          </p>
-        )}
-        {nodeInfo?.node.description && (
-          <p className="chat-link-popover-desc">{nodeInfo.node.description}</p>
+        {isPerceived ? (
+          <>
+            {localizedMapName && (
+              <p>
+                <span className="text-muted">{t('social.field.region')}: </span>
+                <span>{localizedMapName}</span>
+              </p>
+            )}
+            {nodeInfo?.node.description && (
+              <p className="chat-link-popover-desc">{nodeInfo.node.description}</p>
+            )}
+          </>
+        ) : (
+          <p className="chat-link-popover-desc">{t('common.net.cmdError.consciousnessTooLow')}</p>
         )}
       </div>
-      {interactive && (
+      {interactive && isPerceived && (
         <div className="chat-link-popover-hint">
           <small className="text-jade">{t('combat.chat.locationClickActionHint')}</small>
         </div>

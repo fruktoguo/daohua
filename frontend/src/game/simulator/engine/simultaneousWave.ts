@@ -335,30 +335,10 @@ export class SimultaneousCombatWave {
       }
     }
 
-    // 2. 仍存活单位结算护盾获取、蓄意层数积累与同刻治疗/吸血
+    // 2. 仍存活单位结算护盾获取与同刻治疗/吸血
     for (const [unit, shieldGain] of this._shieldGains.entries()) {
       if (unit.isAlive && shieldGain > 0) {
         unit.shield += shieldGain
-      }
-    }
-    for (const [unit, gain] of xuyiGains.entries()) {
-      if (!unit.isAlive || gain <= 0) continue
-      const existing = unit.buffs.find((b) => b.buffId === BuffIds.Xuyi)
-      unit.setBuff({
-        buffId: BuffIds.Xuyi,
-        expiresAtSeconds: Number.MAX_VALUE,
-        stacks: (existing ? existing.stacks : 0) + gain,
-        name: '蓄意',
-        resetOnWave: true,
-        missingHitpointsPerStack: 0,
-        effects: null,
-        statRatios: null,
-        sourceUnitId: null,
-      })
-    }
-    for (const [unit, hits] of jianjueHits.entries()) {
-      if (unit.isAlive && hits > 0) {
-        addJianjueStacks(unit, hits)
       }
     }
 
@@ -445,6 +425,26 @@ export class SimultaneousCombatWave {
     }
     for (let i = 0; i < this._buffOps.length; i++) {
       this._buffOps[i]()
+    }
+    for (const [unit, gain] of xuyiGains.entries()) {
+      if (!unit.isAlive || gain <= 0) continue
+      const existing = unit.buffs.find((b) => b.buffId === BuffIds.Xuyi)
+      unit.setBuff({
+        buffId: BuffIds.Xuyi,
+        expiresAtSeconds: Number.MAX_VALUE,
+        stacks: (existing ? existing.stacks : 0) + gain,
+        name: '蓄意',
+        resetOnWave: true,
+        missingHitpointsPerStack: 0,
+        effects: null,
+        statRatios: null,
+        sourceUnitId: null,
+      })
+    }
+    for (const [unit, hits] of jianjueHits.entries()) {
+      if (unit.isAlive && hits > 0) {
+        addJianjueStacks(unit, hits)
+      }
     }
     for (const [unit, hits] of qingtianHits) addQingtianStacks(unit, hits)
 

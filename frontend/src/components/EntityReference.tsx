@@ -8,7 +8,9 @@ import { displayTraitDefinition } from '../game/traitCatalog'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { describeAbility, formatNumber, resolveTriggerBuffName } from '../game/format'
 import { useGameStore } from '../game/gameStore'
+import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
 import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, resolveEntityName, resolveLocalizedEntityName, stripPerCasterBuffSuffix } from '../game/entityNames'
+import { isWorldNodePerceived } from '../game/queueLocation'
 import {
   findAbilityInCatalog,
   findActionInCatalog,
@@ -999,7 +1001,14 @@ export const LocationReference = memo(function LocationReference({
 }): React.JSX.Element {
   const t = useT()
   const maps = useGameStore(state => state.maps)
+  const consciousnessLevel = useGameStore(state =>
+    resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0),
+  )
+  const currentWorldNodeId = useGameStore(state => state.world?.nodeId ?? null)
   const found = useMemo(() => findMapNode(maps, locationId), [maps, locationId])
+  const isPerceived = found
+    ? isWorldNodePerceived(found.node, consciousnessLevel, currentWorldNodeId)
+    : true
   const candidateLabel = isExternalLocaleActive() && label === DEFAULT_ZONGMEN_RESIDENCE_ZH
     ? t('social.zongmen.residenceLabel')
     : label
@@ -1007,9 +1016,13 @@ export const LocationReference = memo(function LocationReference({
 
   const handleLocate = useCallback(() => {
     if (!found) return
+    if (!isPerceived) {
+      useGameStore.getState().setNotice(t('common.net.cmdError.consciousnessTooLow'))
+      return
+    }
     useUiStore.getState().navigateToMapNode(locationId)
     onNavigate?.()
-  }, [found, locationId, onNavigate])
+  }, [found, isPerceived, locationId, onNavigate, t])
 
   const handleKeyDown = useCallback((event: KeyboardEvent<HTMLSpanElement>) => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -1027,6 +1040,7 @@ export const LocationReference = memo(function LocationReference({
   }
 
   const { map, node } = found
+  const localizedMapTitle = resolveLocalizedEntityName(t, 'location', map.mapId, map.name)
   const stats = [
     ...(node.cultivationMultiplier > 0 && Math.abs(node.cultivationMultiplier - 1) > 0.001
       ? [{ label: t('app.changelog.ref.locationSpiritVein'), value: `×${formatNumber(node.cultivationMultiplier)}`, tone: 'qi' as const }]
@@ -1041,26 +1055,30 @@ export const LocationReference = memo(function LocationReference({
       closeDelay={120}
       content={
         <FloatingInfoCard
-          badge={map.name}
+          badge={isPerceived ? localizedMapTitle : undefined}
           badgeTone="jade"
           description={
-            <div>
-              {node.description && (
-                <div className="codex-effect-text" style={{ marginBottom: 6 }}>{node.description}</div>
-              )}
-              {node.buildings.length > 0 && (
-                <div className="codex-hover-section" style={{ marginTop: 4, paddingTop: 6 }}>
-                  <span className="codex-hover-title">{t('app.changelog.ref.locationBuildings')}</span>
-                  <div className="codex-effect-text" style={{ marginTop: 2 }}>
-                    {node.buildings.map(b => b.name).join(t('combat.stats.duelRecordListSep'))}
+            isPerceived ? (
+              <div>
+                {node.description && (
+                  <div className="codex-effect-text" style={{ marginBottom: 6 }}>{node.description}</div>
+                )}
+                {node.buildings.length > 0 && (
+                  <div className="codex-hover-section" style={{ marginTop: 4, paddingTop: 6 }}>
+                    <span className="codex-hover-title">{t('app.changelog.ref.locationBuildings')}</span>
+                    <div className="codex-effect-text" style={{ marginTop: 2 }}>
+                      {node.buildings.map(b => b.name).join(t('combat.stats.duelRecordListSep'))}
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            ) : (
+              <div className="codex-effect-text">{t('common.net.cmdError.consciousnessTooLow')}</div>
+            )
           }
-          footer={<span className="codex-stat-line">{t('app.changelog.ref.locationClickHint')}</span>}
-          stats={stats.length > 0 ? stats : undefined}
-          title={node.name}
+          footer={isPerceived ? <span className="codex-stat-line">{t('app.changelog.ref.locationClickHint')}</span> : undefined}
+          stats={isPerceived && stats.length > 0 ? stats : undefined}
+          title={displayLabel}
         />
       }
       displayContents

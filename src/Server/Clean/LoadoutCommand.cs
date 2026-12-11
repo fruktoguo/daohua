@@ -160,6 +160,7 @@ public static class LoadoutCommand
             }
         }
         player.ReplaceCombatSlots(abilities, equipment, abilityTriggers, consumableTriggers);
+        PlayerAttributeResolver.Apply(player, catalog);
     }
 
     /// <summary>触发条件解析：字段词表与条数上限校验复用领域层统一实现（SkillTriggerEvaluator）。

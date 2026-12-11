@@ -252,18 +252,60 @@ public sealed partial class PlayerAggregate
     /// <summary>参与期间不可被斗法撮合判定：队首为未结束参与行动即视为在队战中。</summary>
     public bool IsInActionParticipation => _actions.Count > 0 && _actions[0].Participation is { } participation
         && participation.EndsAtUnixSeconds > LastSimulatedAt.ToUnixTimeMilliseconds() / 1000d;
-    /// <summary>冻结当前面板为行动参与者快照（在线采集路径；离线成员走 <see cref="ActionParticipantSnapshot.FromState"/>）。</summary>
-    public ActionParticipantSnapshot CaptureActionParticipantSnapshot(GameDataCatalog gameData)
+    /// <summary>
+    /// 冻结当前面板为行动参与者快照（在线采集路径；离线成员走 <see cref="ActionParticipantSnapshot.FromState"/>）：
+    /// 按开战参考时刻剔除已过期的战外临时 Buff、扣减非战斗静置期间的跨战技能冷却，并将冻结初始血蓝钳制至有效上限。
+    /// </summary>
+    public ActionParticipantSnapshot CaptureActionParticipantSnapshot(GameDataCatalog gameData, double? atUnixSeconds = null)
     {
         ArgumentNullException.ThrowIfNull(gameData);
-        var attributes = PlayerAttributeResolver.Resolve(this, gameData);
+        var simulatedUnix = LastSimulatedAt.ToUnixTimeMilliseconds() / 1000d;
+        var referenceUnix = atUnixSeconds is { } explicitUnix && double.IsFinite(explicitUnix)
+            ? Math.Max(simulatedUnix, explicitUnix)
+            : simulatedUnix;
+        var hasExpiredBuff = false;
+        for (var i = 0; i < Buffs.Active.Count; i++)
+        {
+            if (Buffs.Active[i].ExpiresAtUnixSeconds <= referenceUnix)
+            {
+                hasExpiredBuff = true;
+                break;
+            }
+        }
+        PlayerAttributes attributes;
         var externalBuffs = new Dictionary<string, double>(StringComparer.Ordinal);
-        foreach (var buff in Buffs.Active)
-            externalBuffs[buff.BuffId] = externalBuffs.GetValueOrDefault(buff.BuffId) + buff.Stacks;
+        if (hasExpiredBuff)
+        {
+            var activeBuffs = new List<ActiveBuff>(Buffs.Active.Count);
+            for (var i = 0; i < Buffs.Active.Count; i++)
+            {
+                var buff = Buffs.Active[i];
+                if (buff.ExpiresAtUnixSeconds <= referenceUnix) continue;
+                activeBuffs.Add(buff);
+                externalBuffs[buff.BuffId] = externalBuffs.GetValueOrDefault(buff.BuffId) + buff.Stacks;
+            }
+            attributes = PlayerAttributeResolver.Resolve(ExportState() with { Buffs = activeBuffs }, gameData);
+        }
+        else
+        {
+            for (var i = 0; i < Buffs.Active.Count; i++)
+            {
+                var buff = Buffs.Active[i];
+                externalBuffs[buff.BuffId] = externalBuffs.GetValueOrDefault(buff.BuffId) + buff.Stacks;
+            }
+            attributes = PlayerAttributeResolver.Resolve(this, gameData);
+        }
+        var idleElapsed = Math.Max(0d, referenceUnix - simulatedUnix);
+        var inCombatPhase = _actions.Count > 0 && _actions[0].Expedition?.Phase == CombatExpeditionPhase.Combat;
+        var frozenSkills = idleElapsed > 0d && !inCombatPhase
+            ? Combat.Skills.AdvanceIdle(idleElapsed)
+            : Combat.Skills;
+        var initialHitpoints = Math.Clamp(Resources.Hitpoints, 0d, attributes.MaxHitpoints);
+        var initialManapoints = Math.Clamp(Resources.Manapoints, 0d, attributes.MaxManapoints);
         var (resolvedTiliValue, resolvedTiliUpdatedAt) = DungeonEnergyRules.ResolveAnchor(
             Progression.TiliValue,
             Progression.TiliUpdatedAtUnixSeconds,
-            LastSimulatedAt.ToUnixTimeMilliseconds() / 1000d);
+            simulatedUnix);
         var consumableSlots = CaptureConsumableSlots(Settings.AutoUseSlots, gameData,
             CombatTraitRules.CanEquipTalismanInAbilitySlot(Progression.TraitIds) ? Loadout.AbilitySlots : null,
             Combat.TalismanCooldowns);
@@ -273,12 +315,12 @@ public sealed partial class PlayerAggregate
             Progression.RealmLevel,
             attributes.DropBonusPoints,
             attributes.SearchSpeedPoints,
-            Resources.Hitpoints,
-            Resources.Manapoints,
+            initialHitpoints,
+            initialManapoints,
             attributes.ToCombatant(Progression.CombatExperience),
             SkillSlot.FromAbilitySlots(Loadout.AbilitySlots, gameData.Abilities, Loadout.AbilityTriggers, Progression.TraitIds),
             externalBuffs.Count > 0 ? externalBuffs : null,
-            Combat.Skills,
+            frozenSkills,
             AttackConversionRules.WithoutConversion(Combat.Buffs),
             CaptureSustainedBuffs(Settings.AutoUseSlots, gameData),
             Loadout.Equipment.ToArray(),
@@ -445,21 +487,59 @@ public sealed partial class PlayerAggregate
 /// <summary>行动参与成员冻结快照的离线/持久化构筑入口，保证离线重建与在线采集输出完全同构。</summary>
 public sealed partial record ActionParticipantSnapshot
 {
-    /// <summary>从持久化快照重建成员冻结面板（离线/未加载成员路径；与聚合采集同构输出）。</summary>
-    public static ActionParticipantSnapshot FromState(PlayerAggregateState state, GameDataCatalog catalog)
+    /// <summary>
+    /// 从持久化快照重建成员冻结面板（离线/未加载成员路径；与聚合采集同构输出）：
+    /// 按参考时刻剔除已过期的战外临时 Buff、推进非战斗静置期间的技能冷却并钳制初始血蓝。
+    /// </summary>
+    public static ActionParticipantSnapshot FromState(PlayerAggregateState state, GameDataCatalog catalog, double? atUnixSeconds = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(catalog);
-        var attributes = PlayerAttributeResolver.Resolve(state, catalog);
+        var simulatedUnix = state.LastSimulatedAt.ToUnixTimeMilliseconds() / 1000d;
+        var referenceUnix = atUnixSeconds is { } explicitUnix && double.IsFinite(explicitUnix)
+            ? Math.Max(simulatedUnix, explicitUnix)
+            : simulatedUnix;
+        var stateBuffs = state.Buffs;
+        var hasExpiredBuff = false;
+        if (stateBuffs is not null)
+        {
+            for (var i = 0; i < stateBuffs.Count; i++)
+            {
+                if (stateBuffs[i].ExpiresAtUnixSeconds <= referenceUnix)
+                {
+                    hasExpiredBuff = true;
+                    break;
+                }
+            }
+        }
+        List<ActiveBuff>? activeBuffs = null;
         var loadout = state.Loadout;
         var externalBuffs = new Dictionary<string, double>(StringComparer.Ordinal);
-        if (state.Buffs is not null)
-            foreach (var buff in state.Buffs)
+        if (stateBuffs is not null)
+        {
+            if (hasExpiredBuff) activeBuffs = new List<ActiveBuff>(stateBuffs.Count);
+            for (var i = 0; i < stateBuffs.Count; i++)
+            {
+                var buff = stateBuffs[i];
+                if (buff.ExpiresAtUnixSeconds <= referenceUnix) continue;
+                activeBuffs?.Add(buff);
                 externalBuffs[buff.BuffId] = externalBuffs.GetValueOrDefault(buff.BuffId) + buff.Stacks;
+            }
+        }
+        var effectiveState = hasExpiredBuff ? state with { Buffs = activeBuffs ?? [] } : state;
+        var attributes = PlayerAttributeResolver.Resolve(effectiveState, catalog);
+        var idleElapsed = Math.Max(0d, referenceUnix - simulatedUnix);
+        var inCombatPhase = state.Actions is { Count: > 0 }
+            && state.Actions[0].Expedition?.Phase == CombatExpeditionPhase.Combat;
+        var frozenSkills = idleElapsed > 0d && !inCombatPhase
+            ? state.Combat.Skills.AdvanceIdle(idleElapsed)
+            : state.Combat.Skills;
+        var initialHitpoints = Math.Clamp(state.Combat.Hitpoints, 0d, attributes.MaxHitpoints);
+        var initialManapoints = Math.Clamp(state.Combat.Manapoints, 0d, attributes.MaxManapoints);
         var (resolvedTiliValue, resolvedTiliUpdatedAt) = DungeonEnergyRules.ResolveAnchor(
             state.Progression.TiliValue,
             state.Progression.TiliUpdatedAtUnixSeconds,
-            state.LastSimulatedAt.ToUnixTimeMilliseconds() / 1000d);
+            simulatedUnix);
         var consumableSlots = PlayerAggregate.CaptureConsumableSlots(state.Settings.AutoUseSlots ?? [], catalog,
             CombatTraitRules.CanEquipTalismanInAbilitySlot(state.Progression.TraitIds) ? loadout.AbilitySlots : null,
             state.Combat.TalismanCooldowns);
@@ -469,12 +549,12 @@ public sealed partial record ActionParticipantSnapshot
             state.Progression.RealmLevel,
             attributes.DropBonusPoints,
             attributes.SearchSpeedPoints,
-            state.Combat.Hitpoints,
-            state.Combat.Manapoints,
+            initialHitpoints,
+            initialManapoints,
             attributes.ToCombatant(state.Progression.CombatExperience),
             SkillSlot.FromAbilitySlots(loadout.AbilitySlots, catalog.Abilities, loadout.AbilityTriggers, state.Progression.TraitIds),
             externalBuffs.Count > 0 ? externalBuffs : null,
-            state.Combat.Skills,
+            frozenSkills,
             AttackConversionRules.WithoutConversion(state.Combat.Buffs),
             PlayerAggregate.CaptureSustainedBuffs(state.Settings.AutoUseSlots ?? [], catalog),
             loadout.Equipment,

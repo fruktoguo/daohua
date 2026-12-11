@@ -159,7 +159,7 @@
   border-radius: 6px;
   border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
   background: color-mix(in srgb, var(--danger) 10%, transparent);
-  color: var(--danger);
+  color: var(--danger-bright, #ff6b6b);
   font-size: var(--text-xs);
   line-height: 1.45;
 }
@@ -421,7 +421,7 @@
 }
 
 .checkin-fortune-pill.tone-bad {
-  color: var(--crimson, #e05252);
+  color: var(--danger-bright, #ff6b6b);
   border-color: color-mix(in srgb, var(--crimson, #e05252) 45%, transparent);
   background: color-mix(in srgb, var(--crimson, #e05252) 10%, transparent);
 }
@@ -493,7 +493,7 @@
 }
 
 .checkin-metric-value.fortune-bad {
-  color: var(--crimson, #e05252);
+  color: var(--danger-bright, #ff6b6b);
 }
 
 .checkin-metric-value.fortune-neutral {
@@ -650,4 +650,10 @@
   .checkin-receipt-card {
     padding: 8px 10px;
   }
+}
+
+:root[data-theme="light"] .checkin-inline-error,
+:root[data-theme="light"] .checkin-fortune-pill.tone-bad,
+:root[data-theme="light"] .checkin-metric-value.fortune-bad {
+  color: var(--seal-deep, #8c2418);
 }

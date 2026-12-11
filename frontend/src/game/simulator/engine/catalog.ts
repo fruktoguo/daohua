@@ -23,7 +23,6 @@ import {
   growthSkillBonusPoints,
   isDungeonReality,
   parseCombatElement,
-  parseDamageKind,
   PartyWipeRule,
   resolveDungeonDynamicMonsterLevel,
   resolveDungeonTargetBaseLevel,
@@ -588,7 +587,10 @@ function parseItem(entry: Record<string, unknown>, id: string): ItemDefinition {
         element: parseCombatElement(typeof rawStrike.element === 'string' ? rawStrike.element : 'none'),
         physicalAttackRatio: num(rawStrike, 'physicalAttackRatio', 0),
         flatDamage: num(rawStrike, 'flatDamage', 0),
-        damageKind: parseDamageKind(typeof rawStrike.damageKind === 'string' ? rawStrike.damageKind : 'spell'),
+        damageKind:
+          typeof rawStrike.damageKind === 'string' && rawStrike.damageKind.trim().toLowerCase() === 'physical'
+            ? CombatDamageKind.Physical
+            : CombatDamageKind.Spell,
         targetType: typeof rawStrike.targetType === 'string' ? rawStrike.targetType : 'targetEnemy',
         ranhunSpellAttackRatio: num(rawStrike, 'ranhunSpellAttackRatio', 0),
         ranhunBaseStacks: num(rawStrike, 'ranhunBaseStacks', 0),
