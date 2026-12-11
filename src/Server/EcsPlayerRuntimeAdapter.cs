@@ -698,6 +698,51 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             // 强化行动必须指定目标装备；缺 targetItemId 载荷无效，不入队。
                             if (actionDefinition.Kind == ActionKind.Enhancement && string.IsNullOrWhiteSpace(request.TargetItemId))
                                 return await RejectEnqueueAsync("INVALID_PAYLOAD", "强化行动必须指定目标装备。").ConfigureAwait(false);
+                            if (actionDefinition.ExecutionKind == ActionExecutionKind.Travel || actionDefinition.Id.Value == "world.travel")
+                            {
+                                var travelTargetId = request.TargetNodeId?.Trim();
+                                if (string.IsNullOrWhiteSpace(travelTargetId))
+                                    return await RejectEnqueueAsync("INVALID_TARGET", "目标世界节点无效。").ConfigureAwait(false);
+                                if (ZongmenRules.TryResidenceId(travelTargetId, out _))
+                                    return await RejectEnqueueAsync("INVALID_TARGET", "宗门驻地请通过宗门入口前往。").ConfigureAwait(false);
+                                if (!gameData.WorldGraph.TryGetNode(travelTargetId, out var travelTargetNode))
+                                    return await RejectEnqueueAsync("NODE_NOT_FOUND", $"目标世界节点不存在：{travelTargetId}。").ConfigureAwait(false);
+                                if (travelTargetNode.Hidden && travelTargetNode.RequiredConsciousness > 0)
+                                {
+                                    string? precedingTravelTarget = null;
+                                    if (!request.Priority)
+                                    {
+                                        var existingActions = currentState.Actions;
+                                        for (var i = existingActions.Count - 1; i >= 0; i--)
+                                        {
+                                            var prev = existingActions[i];
+                                            if (prev.Travel is { TargetNodeId.Length: > 0 } prevTravel)
+                                            {
+                                                precedingTravelTarget = prevTravel.TargetNodeId;
+                                                break;
+                                            }
+                                            if (prev.Intent.ActionId.Value == "world.travel"
+                                                && !string.IsNullOrWhiteSpace(prev.Intent.TargetNodeId))
+                                            {
+                                                precedingTravelTarget = prev.Intent.TargetNodeId;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    var effectiveTravelOriginEdgeId = precedingTravelTarget is not null ? null : currentState.World.EdgeId;
+                                    var effectiveTravelOriginNodeId = precedingTravelTarget ?? currentState.World.NodeId;
+                                    var alreadyAtHiddenTarget = effectiveTravelOriginEdgeId is null
+                                        && string.Equals(effectiveTravelOriginNodeId, travelTargetId, StringComparison.Ordinal);
+                                    var levels = currentState.Loadout.CoreAttributes.Levels(gameData.RealmProgression)
+                                        .WithGenjiBonus(currentState.Progression?.GenjiPoints ?? 0);
+                                    if (levels.Consciousness <= travelTargetNode.RequiredConsciousness && !alreadyAtHiddenTarget)
+                                    {
+                                        return await RejectEnqueueAsync("CONSCIOUSNESS_TOO_LOW",
+                                            $"神识不足，无法感应并前往该地点（需神识大于 {travelTargetNode.RequiredConsciousness:0} 点）。").ConfigureAwait(false);
+                                    }
+                                }
+                                intent = intent with { TargetNodeId = travelTargetId };
+                            }
                             string? plannedTravelTargetNodeId = null;
                             if (!request.Priority
                                 && actionDefinition.ExecutionKind != ActionExecutionKind.Travel
@@ -889,16 +934,6 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "INVALID_ACTION_TYPE", "赶路行动不可修改开始地点。", before);
                         if (!gameData.WorldGraph.TryGetNode(anchorNodeId, out var anchorNodeObj))
                             return new PlayerCommandResult(false, "NODE_NOT_FOUND", $"目标世界节点不存在：{anchorNodeId}。", before);
-                        if (anchorNodeObj.Hidden && anchorNodeObj.RequiredConsciousness > 0)
-                        {
-                            // 隐藏节点神识门槛按含根基加成的有效神识判定（总纲 §8.3.1，与内视面板所见即所得）。
-                            var levels = before.State.Loadout.CoreAttributes.Levels(gameData.RealmProgression)
-                                .WithGenjiBonus(before.State.Progression.GenjiPoints);
-                            if (levels.Consciousness <= anchorNodeObj.RequiredConsciousness
-                                && !string.Equals(before.State.World.NodeId, anchorNodeId, StringComparison.Ordinal))
-                                return new PlayerCommandResult(false, "CONSCIOUSNESS_TOO_LOW",
-                                    $"神识不足，无法选择该隐藏地点（需神识大于 {anchorNodeObj.RequiredConsciousness:0} 点）。", before);
-                        }
                         var nodeAllowed = anchorActionDef.AllowedNodeIds is { Count: > 0 } allowedNodeIds
                             ? allowedNodeIds.Contains(anchorNodeId)
                             : anchorActionDef.ExcludedNodeIds is not { Count: > 0 } excludedNodeIds
@@ -906,8 +941,31 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         if (!nodeAllowed)
                             return new PlayerCommandResult(false, "NODE_ACTION_UNAVAILABLE", "该地点无法执行此行动。", before);
                         var wasHead = before.State.Actions.Count > 0 && before.State.Actions[0].Id == actionInstanceId;
-                        if (wasHead && _simulationClock.UtcNow > before.State.LastSimulatedAt)
+                        var needsAnchorPreAdvance = (wasHead || (anchorNodeObj.Hidden && anchorNodeObj.RequiredConsciousness > 0))
+                            && before.State.Actions.Count > 0
+                            && !IsActionParticipationActive(before.State)
+                            && _simulationClock.UtcNow > before.State.LastSimulatedAt;
+                        var anchorCheckState = before.State;
+                        if (needsAnchorPreAdvance)
+                        {
                             await ecs.RunPlayerOnceAsync(playerId, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
+                            anchorCheckState = ecs.ExportSnapshot(playerId).State;
+                        }
+                        if (anchorNodeObj.Hidden && anchorNodeObj.RequiredConsciousness > 0)
+                        {
+                            // 隐藏节点神识门槛按推进后的含根基有效神识判定（总纲 §8.3.1，与内视面板所见即所得）。
+                            var levels = anchorCheckState.Loadout.CoreAttributes.Levels(gameData.RealmProgression)
+                                .WithGenjiBonus(anchorCheckState.Progression.GenjiPoints);
+                            var alreadyStandingOnAnchor = anchorCheckState.World.EdgeId is null
+                                && string.Equals(anchorCheckState.World.NodeId, anchorNodeId, StringComparison.Ordinal);
+                            if (levels.Consciousness <= anchorNodeObj.RequiredConsciousness && !alreadyStandingOnAnchor)
+                            {
+                                if (needsAnchorPreAdvance)
+                                    RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
+                                return new PlayerCommandResult(false, "CONSCIOUSNESS_TOO_LOW",
+                                    $"神识不足，无法选择该隐藏地点（需神识大于 {anchorNodeObj.RequiredConsciousness:0} 点）。", before);
+                            }
+                        }
                         var stillExists = false;
                         touched = ecs.MutatePlayer(playerId, aggregate =>
                         {
@@ -1092,6 +1150,25 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                     {
                         var quantity = awakeningRequest!.Quantity;
                         var stoneKey = StorageBagOpenRules.AwakeningStoneItemId;
+                        (before, dirtySectionsBefore, wallet) = await SettleAndCommitElapsedRunningQueueBeforeAssetCommandAsync(
+                            playerId, before, dirtySectionsBefore, wallet, notifications, cancellationToken).ConfigureAwait(false);
+                        if (ecs.GetDirtySections(playerId).Length > 0
+                            || _pendingReceipts[playerId].Count > 0
+                            || HasPendingSimulationDeltas(playerId))
+                        {
+                            await FlushOwnedAsync(playerId, force: true, cancellationToken).ConfigureAwait(false);
+                            if (!_loaded.ContainsKey(playerId)
+                                || ecs.GetDirtySections(playerId).Length > 0
+                                || _pendingReceipts[playerId].Count > 0
+                                || HasPendingSimulationDeltas(playerId))
+                            {
+                                return new PlayerCommandResult(false, "PLAYER_OWNERSHIP_LOST", "觉醒前状态未能保存，请稍后重试。", before);
+                            }
+                            before = ToSnapshot(ecs.ExportSnapshot(playerId));
+                        }
+                        before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
+                        dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
+                        wallet = WalletOf(playerId);
                         if (wallet.Get(new AssetKey(stoneKey)) + 1e-9 < quantity)
                             return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "觉醒石数量不足。", before);
 
@@ -1170,6 +1247,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
 
                         if (string.Equals(useItemId, TechniqueCatalog.GanwuItemId, StringComparison.Ordinal))
                         {
+                            (before, dirtySectionsBefore, wallet) = await SettleAndCommitElapsedRunningQueueBeforeAssetCommandAsync(
+                                playerId, before, dirtySectionsBefore, wallet, notifications, cancellationToken).ConfigureAwait(false);
+                            before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
+                            dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
+                            wallet = WalletOf(playerId);
                             var ganwuKey = new ItemId(TechniqueCatalog.GanwuItemId);
                             var ownedGanwu = wallet.Get(new AssetKey(ganwuKey));
                             if (ownedGanwu + 1e-9 < useQuantityDouble)
@@ -1343,14 +1425,20 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         }
                         if (string.Equals(useItemId, GenjiRules.ZhujiPillItemId, StringComparison.Ordinal))
                         {
+                            var foundationGain = useQuantity * GenjiRules.ZhujiPillFoundationGrant;
+                            if (!double.IsFinite(foundationGain) || foundationGain <= 0d)
+                                return new PlayerCommandResult(false, "INVALID_PAYLOAD", "筑基丹使用数量无效。", before);
+
+                            (before, dirtySectionsBefore, wallet) = await SettleAndCommitElapsedRunningQueueBeforeAssetCommandAsync(
+                                playerId, before, dirtySectionsBefore, wallet, notifications, cancellationToken).ConfigureAwait(false);
+                            before = await EnsureWalletFreshAndRefreshBeforeAsync(playerId, before, cancellationToken).ConfigureAwait(false);
+                            dirtySectionsBefore = ecs.CaptureDirtyCheckpoint(playerId);
+                            wallet = WalletOf(playerId);
+
                             var pillKey = new ItemId(GenjiRules.ZhujiPillItemId);
                             var ownedPills = wallet.Get(new AssetKey(pillKey));
                             if (ownedPills + 1e-9 < useQuantity)
                                 return new PlayerCommandResult(false, "INSUFFICIENT_RESOURCE", "筑基丹数量不足。", before);
-
-                            var foundationGain = useQuantity * GenjiRules.ZhujiPillFoundationGrant;
-                            if (!double.IsFinite(foundationGain) || foundationGain <= 0d)
-                                return new PlayerCommandResult(false, "INVALID_PAYLOAD", "筑基丹使用数量无效。", before);
 
                             touched = ecs.MutatePlayer(playerId, aggregate => aggregate.GrantFoundation(foundationGain));
                             var mutated = ToSnapshot(ecs.ExportSnapshot(playerId));
@@ -2020,22 +2108,36 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             break;
                         }
                         var worldGraph = gameData.WorldGraph;
-                        if (!worldGraph.ContainsNode(targetNodeId))
+                        if (!worldGraph.TryGetNode(targetNodeId, out var targetNodeObj))
                             return new PlayerCommandResult(false, "NODE_NOT_FOUND", $"目标世界节点不存在：{targetNodeId}。", before);
-                        if (worldGraph.TryGetNode(targetNodeId, out var targetNodeObj) && targetNodeObj.Hidden && targetNodeObj.RequiredConsciousness > 0)
+                        var currentForTravelCheck = before;
+                        var advancedBeforeTravelCheck = false;
+                        if (!IsActionParticipationActive(before.State)
+                            && before.State.Actions.Count > 0
+                            && travelNow > before.State.LastSimulatedAt)
+                        {
+                            await ecs.RunPlayerOnceAsync(playerId, travelNow, cancellationToken).ConfigureAwait(false);
+                            currentForTravelCheck = ToSnapshot(ecs.ExportSnapshot(playerId));
+                            advancedBeforeTravelCheck = true;
+                        }
+                        if (targetNodeObj.Hidden && targetNodeObj.RequiredConsciousness > 0)
                         {
                             // 隐藏节点神识门槛按含根基加成的有效神识判定（总纲 §8.3.1，与内视面板所见即所得）。
-                            var levels = before.State.Loadout.CoreAttributes.Levels(gameData.RealmProgression)
-                                .WithGenjiBonus(before.State.Progression.GenjiPoints);
-                            if (levels.Consciousness <= targetNodeObj.RequiredConsciousness)
+                            var levels = currentForTravelCheck.State.Loadout.CoreAttributes.Levels(gameData.RealmProgression)
+                                .WithGenjiBonus(currentForTravelCheck.State.Progression.GenjiPoints);
+                            var alreadyStandingOnHiddenTarget = currentForTravelCheck.State.World.EdgeId is null
+                                && string.Equals(currentForTravelCheck.State.World.NodeId, targetNodeId, StringComparison.Ordinal);
+                            if (levels.Consciousness <= targetNodeObj.RequiredConsciousness && !alreadyStandingOnHiddenTarget)
                             {
+                                if (advancedBeforeTravelCheck)
+                                    RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
                                 return new PlayerCommandResult(false, "CONSCIOUSNESS_TOO_LOW",
                                     $"神识不足，无法感应并前往该地点（需神识大于 {targetNodeObj.RequiredConsciousness:0} 点）。", before);
                             }
                         }
-                        if ((!string.Equals(before.State.World.NodeId, targetNodeId, StringComparison.Ordinal)
-                                || before.State.World.EdgeId is not null)
-                            && before.State.Actions.FirstOrDefault()?.Participation is { } travelParticipation)
+                        if ((!string.Equals(currentForTravelCheck.State.World.NodeId, targetNodeId, StringComparison.Ordinal)
+                                || currentForTravelCheck.State.World.EdgeId is not null)
+                            && currentForTravelCheck.State.Actions.FirstOrDefault()?.Participation is { } travelParticipation)
                         {
                             await (participationRuntime ?? throw new InvalidOperationException("未装配行动参与权威宿主。"))
                                 .EndAsync(travelParticipation.SessionId, travelNow, "member-node-changed", cancellationToken).ConfigureAwait(false);
@@ -2050,7 +2152,10 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         await ExitZongmenResidenceAsync(playerId, travelNow, cancellationToken);
                         var currentAfterExit = ToSnapshot(ecs.ExportSnapshot(playerId));
                         if (travelNow > currentAfterExit.State.LastSimulatedAt)
+                        {
                             await ecs.RunPlayerOnceAsync(playerId, travelNow, cancellationToken).ConfigureAwait(false);
+                            currentAfterExit = ToSnapshot(ecs.ExportSnapshot(playerId));
+                        }
                         var alreadyAtTargetNode = string.Equals(currentAfterExit.State.World.NodeId, targetNodeId, StringComparison.Ordinal)
                             && string.IsNullOrWhiteSpace(currentAfterExit.State.World.EdgeId);
                         touched = await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
