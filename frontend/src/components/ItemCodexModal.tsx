@@ -1,7 +1,9 @@
 import '../styles/item-codex-modal.css'
 import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef } from 'react'
+import { resolveActionFoundationCost } from '../game/actionCalculations'
 import { buildItemChatMarkup } from '../game/chatMarkup'
 import { shareToChat } from '../game/chatShare'
+import { calculateRealmProgress, serverExpToNextCap } from '../game/combatConstants'
 import { getDungeonDifficultyMeta } from '../game/dungeonRules'
 import { resolveAssetName } from '../game/entityNames'
 import { formatNumber } from '../game/format'
@@ -94,6 +96,12 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
   // 隐藏节点感知按含根基加成的有效神识口径（与服务端同源），作为刷新依赖保证根基凝练后同步解锁
   const consciousnessLevel = useGameStore(state => resolveEffectiveRootPoints(state.combat?.consciousnessLevel ?? 0, state.stats?.genjiPoints ?? 0))
   const worldNodeId = useGameStore(state => state.world?.nodeId ?? null)
+  const realmLevel = useGameStore(state => state.stats?.realmLevel)
+  const expToNextLinggen = useGameStore(state => state.stats?.expToNextLinggen)
+  const foundationCostExpBase = useMemo(
+    () => calculateRealmProgress(0, realmLevel, serverExpToNextCap(expToNextLinggen, realmLevel)).expToNext ?? 0,
+    [realmLevel, expToNextLinggen],
+  )
   const heldAmount = useGameStore(useCallback(state => {
     if (!itemId) return 0
     let total = 0
@@ -497,6 +505,14 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                                   const matDef = findItemInCatalog(items, inp.itemId)
                                   const matEq = findEquipmentInCatalog(equipment, inp.itemId)
                                   const matName = resolveAssetName(t, inp.itemId, matDef?.name, matEq?.name)
+                                  const dynamicCost = inp.foundationCostRatio && inp.foundationCostRatio > 0
+                                    ? resolveActionFoundationCost(foundationCostExpBase, inp.foundationCostRatio)
+                                    : 0
+                                  const chipCostText = inp.foundationCostRatio && inp.foundationCostRatio > 0
+                                    ? (dynamicCost > 0
+                                        ? `×${formatNumber(dynamicCost, { showDecimals: false })} (${formatNumber(inp.foundationCostRatio * 100)}%)`
+                                        : `${formatNumber(inp.foundationCostRatio * 100)}%`)
+                                    : `×${formatNumber(inp.amount, { showDecimals: false })}`
                                   return (
                                     <ItemTooltipTarget
                                       definition={matDef}
@@ -512,7 +528,7 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                                       >
                                         <ItemIcon itemId={inp.itemId} />
                                         <span>{matName}</span>
-                                        <span className="item-codex-cost">×{formatNumber(inp.amount, { showDecimals: false })}</span>
+                                        <span className="item-codex-cost">{chipCostText}</span>
                                       </button>
                                     </ItemTooltipTarget>
                                   )
@@ -645,6 +661,14 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                         {group.entries.map(entry => {
                           const outItemDef = entry.outputItemId ? findItemInCatalog(items, entry.outputItemId) : undefined
                           const outEqDef = entry.outputItemId ? findEquipmentInCatalog(equipment, entry.outputItemId) : undefined
+                          const dynamicUsageCost = entry.foundationCostRatio && entry.foundationCostRatio > 0
+                            ? resolveActionFoundationCost(foundationCostExpBase, entry.foundationCostRatio)
+                            : 0
+                          const usageConsumeText = entry.foundationCostRatio && entry.foundationCostRatio > 0
+                            ? (dynamicUsageCost > 0
+                                ? `${t('common.itemCodex.consumeAmount', { amount: formatNumber(dynamicUsageCost, { showDecimals: false }) })} (${formatNumber(entry.foundationCostRatio * 100)}%)`
+                                : t('app.changelog.ref.actionFoundationCost', { percent: formatNumber(entry.foundationCostRatio * 100) }))
+                            : t('common.itemCodex.consumeAmount', { amount: formatNumber(entry.inputAmount, { showDecimals: false }) })
                           return (
                             <div className="item-codex-row" key={entry.actionId}>
                               <div className="item-codex-row-left">
@@ -671,7 +695,7 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                               </div>
                               <div className="item-codex-row-right">
                                 <span className="item-codex-cost">
-                                  {t('common.itemCodex.consumeAmount', { amount: formatNumber(entry.inputAmount, { showDecimals: false }) })}
+                                  {usageConsumeText}
                                 </span>
                                 {entry.outputAmount > 1 && (
                                   <span className="item-codex-amount">

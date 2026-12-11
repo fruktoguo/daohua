@@ -24,6 +24,7 @@ import {
   parseEnhancementVariant,
   resolveQueueEntryEnhancementLevel,
 } from './ids'
+import { GANWU_ITEM_ID, resolveActionFoundationCost } from './actionCalculations'
 
 export type QueueEstimateTranslateFn = (
   key: string,
@@ -216,13 +217,15 @@ function resolveResourceBound({
 
   if (foundationRatio > 0) {
     const expToNext = calculateRealmProgress(
-      stats?.experience ?? 0,
+      0,
       stats?.realmLevel,
       serverExpToNextCap(stats?.expToNextLinggen, stats?.realmLevel),
     ).expToNext ?? 0
-    const ganwuCostPerRound = Math.max(1, Math.round(expToNext * foundationRatio))
-    const availableGanwu = getAvailableInventoryAmount(inventory, 'item.ganwu', 0, equipmentMap, resolvedOccupied)
-    maxSupported = Math.min(maxSupported, Math.floor(availableGanwu / ganwuCostPerRound))
+    const ganwuCostPerRound = resolveActionFoundationCost(expToNext, foundationRatio)
+    if (ganwuCostPerRound > 0) {
+      const availableGanwu = getAvailableInventoryAmount(inventory, GANWU_ITEM_ID, 0, equipmentMap, resolvedOccupied)
+      maxSupported = Math.min(maxSupported, Math.floor(availableGanwu / ganwuCostPerRound))
+    }
   }
 
   return { kind: 'bounded', maxSupported: Math.max(0, Math.floor(maxSupported)) }

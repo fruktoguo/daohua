@@ -52,7 +52,7 @@ import { StatGlyph } from './components/StatGlyph'
 import { Icon, type IconName } from './components/Icon'
 import { calculateRealmInfo, calculateRealmProgress, calculateTechniqueExperience, calculateTechniqueProgress, getTraitLevelScale, serverExpToNextCap, TECHNIQUE_IDS, TECHNIQUE_SPEED_RATIO_PER_LEVEL } from './game/combatConstants'
 import { localeParens, resolveAssetName, resolveLocalizedEntityName } from './game/entityNames'
-import { ACTION_TAB_META, assignAbilityToSlot, autoUseBarFor, autoUseBarLabel, findAbilityInCatalog, findActionInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, isActionUnlocked, learnedAbilityLevel, localizeActionDisplayText, resolveActionDefinition, resolveActionLevel, resolveActionRarity, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, resolveQueueActionName, resolveQueueEntryEnhancementLevel, resolveQueueEntryWorldAnchor, resolveWorldLocationName } from './game/ids'
+import { ACTION_TAB_META, assignAbilityToSlot, autoUseBarFor, autoUseBarLabel, findAbilityInCatalog, findActionInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, isActionUnlocked, isGanwuCostAction, learnedAbilityLevel, localizeActionDisplayText, resolveActionDefinition, resolveActionLevel, resolveActionRarity, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, resolveQueueActionName, resolveQueueEntryEnhancementLevel, resolveQueueEntryWorldAnchor, resolveWorldLocationName } from './game/ids'
 import { clampDifficultyTier, getDifficultyBracket } from './game/combatDifficulty'
 import { computeDungeonEnergy, getDungeonDifficultyMeta } from './game/dungeonRules'
 import { useGameStore, useGameStoreWhenVisible } from './game/gameStore'
@@ -73,7 +73,7 @@ import { useForumStore } from './game/forumStore'
 import { sendLoadoutReplace } from './game/loadoutCommands'
 import { resolveItemIconUrl } from './game/itemIcons'
 import { chatStickerService } from './game/chatStickerService'
-import { calculateActionYieldPreview, computeTechniqueFoundationGain, computeTechniqueGanwuGain, GANWU_ITEM_ID, getItemAmount, isActionAvailableAtNode, resolveCultivationSpiritStoneScale, ROOT_ASPECT_LABEL_KEYS } from './game/actionCalculations'
+import { calculateActionYieldPreview, computeTechniqueFoundationGain, computeTechniqueGanwuGain, GANWU_ITEM_ID, getItemAmount, isActionAvailableAtNode, resolveActionFoundationCost, resolveCultivationSpiritStoneScale, ROOT_ASPECT_LABEL_KEYS } from './game/actionCalculations'
 import {
   calculateQueueActionEstimate,
   formatQueueRepeatsText,
@@ -206,8 +206,6 @@ const CurrentActionRepeatsLabel = memo(function CurrentActionRepeatsLabel({
   const combatEquipment = useGameStore(state => (deps.needsInventory ? (state.combat?.equipment ?? EMPTY_QUEUE_ESTIMATE_EQUIPPED) : EMPTY_QUEUE_ESTIMATE_EQUIPPED))
   const queueEntries = useGameStore(state => (deps.needsInventory ? state.queue.entries : EMPTY_QUEUE_ESTIMATE_ENTRIES))
   const equipmentCatalog = useGameStore(state => (deps.needsInventory ? state.equipment : EMPTY_QUEUE_ESTIMATE_EQUIPMENT_DEFS))
-  const foundation = useGameStore(state => (deps.needsFoundation ? (state.stats?.foundation ?? 0) : 0))
-  const experience = useGameStore(state => (deps.needsFoundation ? (state.stats?.experience ?? 0) : 0))
   const realmLevel = useGameStore(state => (deps.needsFoundation ? state.stats?.realmLevel : undefined))
   const expToNextLinggen = useGameStore(state => (deps.needsFoundation ? state.stats?.expToNextLinggen : undefined))
   const traitIds = useGameStore(state => (deps.needsEnhancementTraits ? (state.stats?.traitIds ?? EMPTY_QUEUE_ESTIMATE_TRAIT_IDS) : EMPTY_QUEUE_ESTIMATE_TRAIT_IDS))
@@ -222,7 +220,7 @@ const CurrentActionRepeatsLabel = memo(function CurrentActionRepeatsLabel({
     queueEntries,
     equipmentCatalog,
     stats: (deps.needsFoundation || deps.needsEnhancementTraits)
-      ? { foundation, experience, realmLevel, expToNextLinggen, traitIds, unlockedTraits }
+      ? { realmLevel, expToNextLinggen, traitIds, unlockedTraits }
       : undefined,
   }), [
     action,
@@ -233,8 +231,6 @@ const CurrentActionRepeatsLabel = memo(function CurrentActionRepeatsLabel({
     entry,
     equipmentCatalog,
     expToNextLinggen,
-    experience,
-    foundation,
     inventory,
     queueEntries,
     realmLevel,
@@ -2326,10 +2322,12 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
 
   // 特殊配方的底蕴成本基数：当前升级所需修为（与服务端 ResolveExpCapWithLinggen 折算口径一致，含灵根乘区）。
   const foundationCostExpBase = useMemo(
-    () => calculateRealmProgress(stats?.experience ?? 0, stats?.realmLevel,
+    () => calculateRealmProgress(0, stats?.realmLevel,
       serverExpToNextCap(stats?.expToNextLinggen, stats?.realmLevel)).expToNext ?? 0,
-    [stats?.experience, stats?.realmLevel, stats?.expToNextLinggen],
+    [stats?.realmLevel, stats?.expToNextLinggen],
   )
+  const requiredGanwu = resolveActionFoundationCost(foundationCostExpBase, action.foundationCostRatio ?? 0)
+  const currentGanwu = Math.floor(itemAmount(inventory, GANWU_ITEM_ID))
   const inputs = useMemo(() => {
     const list = Object.entries(action.inputs ?? {}).map(([itemId, amount]) => ({ itemId, amount }))
     if (isDrawQi && spiritStoneTier > 0) {
@@ -2406,7 +2404,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
         <dl className="action-detail-list">
         <div>
           <dt>{t('app.action.needs')}</dt>
-          <dd>{inputs.length === 0 && !(action.foundationCostRatio ?? 0) ? <span className="action-detail-empty">{t('app.action.none')}</span> : inputs.map(input => (
+          <dd>{inputs.length === 0 && requiredGanwu <= 0 ? <span className="action-detail-empty">{t('app.action.none')}</span> : inputs.map(input => (
             <ActionDetailItem
               amount={input.amount}
               current={Math.max(0, itemAmount(inventory, input.itemId) - (occupiedCounts.get(`${input.itemId}#0`) ?? 0))}
@@ -2414,12 +2412,12 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
               key={input.itemId}
             />
           ))}
-          {(action.foundationCostRatio ?? 0) > 0 && (
-            // 感悟成本按当前升级所需修为折算，是特殊配方（逆命丹/筑基丹）的额外投入。
-            <span className="action-detail-extra">
+          {requiredGanwu > 0 && (
+            // 感悟成本按当前升级所需修为折算，是特殊配方（逆命丹/筑基丹）的额外投入；满级封顶无升级修为时不产生消耗。
+            <span className={`action-detail-extra${currentGanwu < requiredGanwu ? ' is-insufficient' : ''}`}>
               {t('app.action.foundationCost', {
-                amount: Math.max(1, Math.round(foundationCostExpBase * (action.foundationCostRatio ?? 0))),
-                current: Math.floor(itemAmount(inventory, GANWU_ITEM_ID)),
+                amount: formatNumber(requiredGanwu),
+                current: formatNumber(currentGanwu),
               })}
             </span>
           )}</dd>
@@ -2724,7 +2722,7 @@ const ActionModal = memo(function ActionModal({ action, onClose }: { action: Act
           disabled
           type="button"
         >
-          {action.technique
+          {action.technique && !isGanwuCostAction(action)
             ? t('app.action.levelOrTechniqueRequired', {
                 level: actionLevel,
                 technique: t(`insight.technique.${action.technique}`),

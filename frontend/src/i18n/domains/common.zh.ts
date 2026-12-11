@@ -139,6 +139,7 @@ export const commonZh = {
         invalidTransition: '当前状态无法执行此转换。',
         itemEnhanceLocked: '该装备正处于强化队列锁定中。',
         itemEquipped: '该装备已穿戴，请先卸下后再操作。',
+        itemNotDiscardable: '该物品不可丢弃。',
         itemNotFound: '未找到指定物品。',
         itemNotSellable: '该物品不可出售。',
         itemNotTradable: '该物品不可在坊市交易。',

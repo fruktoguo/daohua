@@ -1408,6 +1408,7 @@ export const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   PRICE_BELOW_VENDOR_FLOOR: 'common.net.cmdError.priceBelowVendorFloor',
   ITEM_NOT_TRADABLE: 'common.net.cmdError.itemNotTradable',
   ORDER_NOT_FOUND: 'common.net.cmdError.orderNotFound',
+  ITEM_NOT_DISCARDABLE: 'common.net.cmdError.itemNotDiscardable',
   ITEM_NOT_FOUND: 'common.net.cmdError.itemNotFound',
   ITEM_NOT_SELLABLE: 'common.net.cmdError.itemNotSellable',
   AVATAR_LOCKED: 'common.net.cmdError.avatarLocked',

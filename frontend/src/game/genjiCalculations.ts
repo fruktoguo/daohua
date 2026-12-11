@@ -162,3 +162,78 @@ export function shouldShowCondenseGenjiForBreakthrough(
 ): boolean {
   return realmLevel === GENJI_REALM_LEVEL && expFull && maxEffectiveRootLevel < GENJI_REQUIRED_ATTR_LEVEL
 }
+
+/** 连续凝练根基步数推算结果 */
+export interface GenjiAffordableStepsResult {
+  /** 当前修为与筑基丹库存下最多可连续凝练的点数 */
+  steps: number
+  /** 累计消耗的修为总量 */
+  totalExpCost: number
+  /** 累计消耗的筑基丹颗数 */
+  pillsConsumed: number
+  /** 享受筑基丹 80% 抵扣的步数 */
+  pillDiscountedSteps: number
+  /** 按原价全额消耗修为凝练的步数 */
+  plainSteps: number
+}
+
+/**
+ * 计算当前可用修为（及可选筑基丹库存）最多可连续凝练的根基步数：
+ * 若启用筑基丹且中途库存不足单步满额抵扣颗数，后续步数自动无缝回落为原价全额修为继续推算。
+ */
+export function calculateMaxAffordableGenjiSteps(
+  currentExp: number,
+  expCapWithLinggen: number,
+  currentPoints: number,
+  maxCap: number,
+  useZhujiPill = false,
+  availableZhujiPills = 0,
+): GenjiAffordableStepsResult {
+  const cap = Math.floor(maxCap)
+  let pt = Math.floor(currentPoints)
+  if (
+    !Number.isFinite(currentExp) || currentExp <= 0
+    || !Number.isFinite(expCapWithLinggen) || expCapWithLinggen <= 0
+    || !Number.isFinite(cap) || !Number.isFinite(pt)
+    || cap <= 0 || pt < 0 || pt >= cap
+  ) {
+    return { steps: 0, totalExpCost: 0, pillsConsumed: 0, pillDiscountedSteps: 0, plainSteps: 0 }
+  }
+
+  let remainingExp = currentExp
+  let remainingPills = useZhujiPill && Number.isFinite(availableZhujiPills)
+    ? Math.max(0, Math.floor(availableZhujiPills))
+    : 0
+  let steps = 0
+  let totalExpCost = 0
+  let pillsConsumed = 0
+  let pillDiscountedSteps = 0
+
+  while (pt < cap) {
+    const plainCost = resolveGenjiCondenseCost(expCapWithLinggen, pt, cap, false)
+    if (plainCost <= 0) break
+    const pillsNeeded = useZhujiPill ? resolveRequiredZhujiPills(plainCost) : 0
+    const canUsePillThisStep = useZhujiPill && pillsNeeded > 0 && remainingPills >= pillsNeeded
+    const stepCost = canUsePillThisStep
+      ? resolveGenjiCondenseCost(expCapWithLinggen, pt, cap, true)
+      : plainCost
+    if (stepCost <= 0 || remainingExp + 1e-9 < stepCost) break
+    remainingExp = Math.max(0, remainingExp - stepCost)
+    totalExpCost += stepCost
+    if (canUsePillThisStep) {
+      remainingPills -= pillsNeeded
+      pillsConsumed += pillsNeeded
+      pillDiscountedSteps += 1
+    }
+    steps += 1
+    pt += 1
+  }
+
+  return {
+    steps,
+    totalExpCost,
+    pillsConsumed,
+    pillDiscountedSteps,
+    plainSteps: steps - pillDiscountedSteps,
+  }
+}

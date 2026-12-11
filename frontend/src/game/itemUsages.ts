@@ -1,5 +1,5 @@
 import { getT, type TFunction } from '../i18n'
-import { computeDisassemblyReturns } from './actionCalculations'
+import { computeDisassemblyReturns, GANWU_ITEM_ID } from './actionCalculations'
 import { resolveAssetName, resolveLocalizedEntityName } from './entityNames'
 import { useGameStore } from './gameStore'
 import { findEquipmentInCatalog, findItemInCatalog, resolveActionLevel } from './ids'
@@ -27,6 +27,8 @@ export interface ItemCraftingUsage {
   requiredLevel: number
   /** 单次制造消耗该材料的数量 */
   inputAmount: number
+  /** 按当前升级所需修为比例折算的感悟消耗比例（>0 时为动态感悟配方） */
+  foundationCostRatio?: number
   /** 配方主要产出物品 ID（无产出物品时回落 null） */
   outputItemId: string | null
   /** 配方主要产出物品名称 */
@@ -172,11 +174,15 @@ function rebuildUsageIndexIfNeeded(
   for (const action of safeActions) {
     if (action.hiddenFromCatalog) continue
     const inputs = action.inputs
-    if (!inputs) continue
-    const entries = Object.entries(inputs).filter(
-      (entry): entry is [string, number] => typeof entry[1] === 'number' && entry[1] > 0
-    )
-    if (entries.length === 0) continue
+    const entries = inputs
+      ? Object.entries(inputs).filter(
+          (entry): entry is [string, number] => typeof entry[1] === 'number' && entry[1] > 0
+        )
+      : []
+    const foundationCostRatio = typeof action.foundationCostRatio === 'number' && action.foundationCostRatio > 0
+      ? action.foundationCostRatio
+      : 0
+    if (entries.length === 0 && foundationCostRatio <= 0) continue
 
     const techniqueKey = normalizeCraftingTechniqueKey(action)
     const requiredLevel = resolveActionLevel(action, safeItems, safeEquipment, safeEncounters)
@@ -205,6 +211,24 @@ function rebuildUsageIndexIfNeeded(
         durationSeconds: action.durationSeconds,
       })
       nextCraftingMap.set(inputId, list)
+    }
+
+    if (foundationCostRatio > 0 && !entries.some(([id]) => id === GANWU_ITEM_ID)) {
+      const list = nextCraftingMap.get(GANWU_ITEM_ID) ?? []
+      list.push({
+        actionId: action.id,
+        actionName,
+        techniqueKey,
+        technique: action.technique,
+        requiredLevel,
+        inputAmount: 0,
+        foundationCostRatio,
+        outputItemId,
+        outputItemName,
+        outputAmount,
+        durationSeconds: action.durationSeconds,
+      })
+      nextCraftingMap.set(GANWU_ITEM_ID, list)
     }
 
     // 同步记录装备锻造配方原料（用于装备「分解返材」用途反查）

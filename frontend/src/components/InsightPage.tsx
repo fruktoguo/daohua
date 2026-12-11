@@ -192,8 +192,9 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       : 0,
   )
   // 筑基丹持有量：根基凝练时可选消耗（最多抵扣 80%，每枚抵扣 1000 万，向上取整；须凑齐满额颗数方可勾选）。
+  const shouldTrackZhujiPill = activeTab === 'roots' && rootsSubTab === 'sixDimensions' && (rawRealmLevel ?? 1) >= GENJI_REALM_LEVEL
   const zhujiPillCount = useGameStore(state =>
-    activeTab === 'roots' && rootsSubTab === 'sixDimensions' && (state.stats?.realmLevel ?? 1) >= GENJI_REALM_LEVEL
+    shouldTrackZhujiPill
       ? state.inventory.reduce((total, item) => item.itemId === 'item.zhuji-pill' ? total + item.amount : total, 0)
       : 0,
   )
@@ -254,8 +255,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const requiredZhujiPills = useMemo(() => resolveRequiredZhujiPills(genjiBaseCost), [genjiBaseCost])
   const hasEnoughZhujiPill = requiredZhujiPills > 0 && zhujiPillCount >= requiredZhujiPills
   useEffect(() => {
-    if (!hasEnoughZhujiPill && useZhujiPill) setUseZhujiPill(false)
-  }, [hasEnoughZhujiPill, useZhujiPill])
+    if (shouldTrackZhujiPill && !hasEnoughZhujiPill && useZhujiPill) setUseZhujiPill(false)
+  }, [shouldTrackZhujiPill, hasEnoughZhujiPill, useZhujiPill])
   const genjiPillActive = useZhujiPill && hasEnoughZhujiPill
   const genjiNextCost = useMemo(() => {
     if (!genjiPillActive) return genjiBaseCost

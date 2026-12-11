@@ -11,6 +11,7 @@ import { useSocialStore } from '../game/socialStore'
 import { findAbilityInCatalog, findCombatantInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, localizeActionDisplayText, resolveAssetLabel, resolveCatalogItemLevel, resolveItemMetadata, resolveQueueActionName, resolveQueueEntryEnhancementLevel } from '../game/ids'
 import {
   calculateEnhancementYields,
+  calculateRealmProgress,
   ENHANCE_ACTION_ID,
   ENHANCE_MAX_LEVEL,
   ENHANCE_MIN_PROTECT_LEVEL,
@@ -18,9 +19,16 @@ import {
   resolveEnhancementBlessingPreview,
   resolveEquippedTraitLevels,
   resolveTechniqueExpBonusRatioByTraits,
+  serverExpToNextCap,
   SPIRIT_STONE_ITEM_ID,
 } from '../game/combatConstants'
-import { calculateActionYieldPreview } from '../game/actionCalculations'
+import {
+  calculateActionYieldPreview,
+  computeTechniqueFoundationGain,
+  computeTechniqueGanwuGain,
+  GANWU_ITEM_ID,
+  resolveActionFoundationCost,
+} from '../game/actionCalculations'
 import type { ResourceYieldKind } from '../game/actionCalculations'
 import type { ActionDefinition, Buff, CharacterVisual, CombatAbilityDefinition, CombatAbilitySlot, CombatActionState, CombatAttributes, CombatBuffEntry, CombatRecentEvent, EquippedItem, ExpeditionAlly, ExpeditionDuel, ExpeditionEnemy, ExpeditionProgress, MonsterDropDefinition, QueueEntry, WorldMapDefinition, WorldState } from '../game/types'
 import { gameClient } from '../network/gameClient'
@@ -1718,10 +1726,14 @@ function ArenaLifeGoalCard({
     const baseYields = calculateEnhancementYields(itemLvl, enhanceNextLevel)
     const enhanceEquippedTraits = resolveEquippedTraitLevels(stats?.traitIds, stats?.unlockedTraits)
     const enhanceExpBonus = resolveTechniqueExpBonusRatioByTraits(enhanceEquippedTraits, 'enhancement')
+    const techniqueExp = enhanceExpBonus > 0
+      ? Math.max(1, Math.round(baseYields.techniqueExp * (1 + enhanceExpBonus)))
+      : baseYields.techniqueExp
     const yields = {
       consciousnessExp: baseYields.consciousnessExp,
-      techniqueExp: enhanceExpBonus > 0 ? Math.max(1, Math.round(baseYields.techniqueExp * (1 + enhanceExpBonus))) : baseYields.techniqueExp,
-      foundationGain: enhanceExpBonus > 0 ? Math.max(1, Math.round(baseYields.techniqueExp * (1 + enhanceExpBonus))) : baseYields.foundationGain,
+      techniqueExp,
+      foundationGain: computeTechniqueFoundationGain(techniqueExp),
+      ganwuGain: computeTechniqueGanwuGain(techniqueExp),
     }
     outputs.push({
       key: 'rootexp:consciousness',
@@ -1750,6 +1762,19 @@ function ArenaLifeGoalCard({
       total: isInfinite ? null : yields.foundationGain * repeats,
       unit: t('combat.life.unitPoint'),
     })
+    if (yields.ganwuGain > 0) {
+      const ganwuMeta = resolveItemMetadata(GANWU_ITEM_ID)
+      outputs.push({
+        key: `item:${GANWU_ITEM_ID}`,
+        itemId: GANWU_ITEM_ID,
+        name: resolveAssetLabel(GANWU_ITEM_ID, itemCatalog, equipmentCatalog),
+        icon: itemYieldIcon(GANWU_ITEM_ID),
+        tone: ganwuMeta?.tone ?? 'gold',
+        perRound: yields.ganwuGain,
+        total: isInfinite ? null : yields.ganwuGain * repeats,
+        unit: t('combat.life.unitItem'),
+      })
+    }
   } else if (yieldPreview) {
     for (const output of yieldPreview.itemOutputs) {
       const meta = resolveItemMetadata(output.itemId)
@@ -1804,14 +1829,24 @@ function ArenaLifeGoalCard({
   const enhanceBlessing = isEnhancement
     ? resolveEnhancementBlessingPreview(resolveEquippedTraitLevels(stats?.traitIds, stats?.unlockedTraits))
     : null
+  const foundationCostRatio = !isEnhancement ? (actionDef?.foundationCostRatio ?? 0) : 0
+  const expToNextForGanwuCost = foundationCostRatio > 0
+    ? (calculateRealmProgress(0, stats?.realmLevel, serverExpToNextCap(stats?.expToNextLinggen, stats?.realmLevel)).expToNext ?? 0)
+    : 0
+  const dynamicGanwuCost = resolveActionFoundationCost(expToNextForGanwuCost, foundationCostRatio)
+  const nonEnhanceInputs: Record<string, number> = { ...(actionDef?.inputs || {}) }
+  if (spiritStoneInjectCost > 0 && !spiritStoneDegraded) {
+    nonEnhanceInputs[SPIRIT_STONE_ITEM_ID] = (nonEnhanceInputs[SPIRIT_STONE_ITEM_ID] ?? 0) + spiritStoneInjectCost
+  }
+  if (dynamicGanwuCost > 0) {
+    nonEnhanceInputs[GANWU_ITEM_ID] = (nonEnhanceInputs[GANWU_ITEM_ID] ?? 0) + dynamicGanwuCost
+  }
   const inputs: Record<string, number> = isEnhancement
     ? {
         [SPIRIT_STONE_ITEM_ID]: enhanceSpiritStoneCost(enhanceNextLevel, enhanceBlessing?.spiritStoneMultiplier ?? 1),
         ...(queueEntry?.auxItemId && enhanceCurrentLevel >= effectiveProtectLevel ? { [queueEntry.auxItemId]: 1 } : {}),
       }
-    : spiritStoneInjectCost > 0 && !spiritStoneDegraded
-      ? { ...(actionDef?.inputs || {}), [SPIRIT_STONE_ITEM_ID]: (actionDef?.inputs?.[SPIRIT_STONE_ITEM_ID] ?? 0) + spiritStoneInjectCost }
-      : (actionDef?.inputs || {})
+    : nonEnhanceInputs
   const inputEntries = Object.entries(inputs)
 
   // 进度条 DOM 引用与全局帧级统一同步

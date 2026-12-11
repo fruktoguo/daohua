@@ -5973,6 +5973,25 @@ input[type="checkbox"] {
   color: var(--danger);
 }
 
+.action-detail-extra {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(114, 198, 224, 0.32);
+  background: rgba(114, 198, 224, 0.08);
+  color: var(--qi);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.action-detail-extra.is-insufficient {
+  border-color: rgba(212, 93, 93, 0.42);
+  background: rgba(212, 93, 93, 0.1);
+  color: var(--danger);
+}
+
 .action-detail-empty,
 .action-detail-value {
   padding-top: 5px;

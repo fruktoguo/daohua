@@ -1,5 +1,6 @@
 import React from 'react'
 import { getT, type TFunction } from '../i18n'
+import { GANWU_ITEM_ID } from './actionCalculations'
 import { localeListSep, resolveAssetName, resolveLocalizedEntityName } from './entityNames'
 import { useGameStore } from './gameStore'
 import { resolveActionLevel } from './ids'
@@ -86,7 +87,7 @@ export interface ItemActionSource {
   level?: number
   amount: number
   /** 单次执行消耗原料清单（供独立图鉴展示制造配方明细与链式跳转） */
-  inputs?: ReadonlyArray<{ itemId: string; amount: number }>
+  inputs?: ReadonlyArray<{ itemId: string; amount: number; foundationCostRatio?: number }>
   /** 单次执行基础耗时（秒） */
   durationSeconds?: number
   /** 该行动可执行的地图节点列表（经当前神识感知过滤） */
@@ -396,11 +397,17 @@ function rebuildIndexIfNeeded(
         action.id.startsWith('talisman.') ||
         action.id.startsWith('formation.')
 
-      const inputList = action.inputs
+      const inputList: Array<{ itemId: string; amount: number; foundationCostRatio?: number }> = action.inputs
         ? Object.entries(action.inputs)
             .filter(([, amt]) => typeof amt === 'number' && amt > 0)
             .map(([id, amt]) => ({ itemId: id, amount: amt }))
-        : undefined
+        : []
+      const foundationCostRatio = typeof action.foundationCostRatio === 'number' && action.foundationCostRatio > 0
+        ? action.foundationCostRatio
+        : 0
+      if (foundationCostRatio > 0 && !inputList.some(inp => inp.itemId === GANWU_ITEM_ID)) {
+        inputList.push({ itemId: GANWU_ITEM_ID, amount: 0, foundationCostRatio })
+      }
 
       const entry: ItemActionSource = {
         actionId: action.id,
@@ -409,7 +416,7 @@ function rebuildIndexIfNeeded(
         technique: action.technique,
         level: action.level ?? resolveActionLevel(action, safeItems, safeEquipment, encounters),
         amount: y.amount,
-        inputs: inputList && inputList.length > 0 ? inputList : undefined,
+        inputs: inputList.length > 0 ? inputList : undefined,
         durationSeconds: action.durationSeconds,
       }
 

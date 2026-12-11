@@ -60,6 +60,16 @@ export function computeTechniqueGanwuGain(techniqueExperience: number): number {
     : 0
 }
 
+/**
+ * 行动感悟比例成本折算（与服务端 `HeavenGateRules.ResolveFoundationCost` 1:1 对齐）：
+ * 按当前境界升级所需修为的比例四舍五入取整（AwayFromZero），至少 1 点；
+ * 比例 <= 0 或当前境界已达满级无下一级修为表项（expToNext <= 0）时返回 0。
+ */
+export function resolveActionFoundationCost(expToNext: number, ratio: number): number {
+  if (!Number.isFinite(expToNext) || expToNext <= 0 || !Number.isFinite(ratio) || ratio <= 0) return 0
+  return Math.max(1, Math.floor(expToNext * ratio + 0.5))
+}
+
 /** 六维归属键 → 展示词条（复用 combat.attr.*，键为服务端 CoreAspectKind 小写名） */
 export const ROOT_ASPECT_LABEL_KEYS: Readonly<Record<string, string>> = {
   stamina: 'combat.attr.stamina',

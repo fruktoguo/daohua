@@ -360,6 +360,7 @@
 :root[data-theme="light"] .value-capsule--mana,
 :root[data-theme="light"] .action-stat-pill--qi strong,
 :root[data-theme="light"] .action-stat-pill--mana strong,
+:root[data-theme="light"] .action-stat-pill--ganwu strong,
 :root[data-theme="light"] .action-bonus-pill--world,
 :root[data-theme="light"] .tone-blue,
 :root[data-theme="light"] .pill-tone--cyan .underlined-value,
@@ -1480,6 +1481,22 @@
 
 :root[data-theme="light"] .action-stat-pill--foundation {
   border-color: rgba(126, 34, 206, 0.35);
+}
+
+:root[data-theme="light"] .action-stat-pill--ganwu {
+  border-color: rgba(22, 92, 118, 0.35);
+}
+
+:root[data-theme="light"] .action-detail-extra {
+  border-color: rgba(22, 92, 118, 0.35);
+  background: rgba(22, 92, 118, 0.07);
+  color: var(--qi);
+}
+
+:root[data-theme="light"] .action-detail-extra.is-insufficient {
+  border-color: rgba(180, 35, 24, 0.38);
+  background: rgba(180, 35, 24, 0.08);
+  color: var(--danger);
 }
 
 :root[data-theme="light"] .duel-option-status .duel-node-teams {
