@@ -31,7 +31,7 @@ import type {
   WorldMapDefinition,
   WorldNodeDefinition,
 } from '../game/types'
-import { useT, type TFunction } from '../i18n'
+import { hasTranslation, useT, type TFunction } from '../i18n'
 import { parseLogTemplate, type LogSegment } from '../logging/gameLogService'
 import { useUiStore } from '../uiStore'
 import { createAbilityBuffAsideCards, resolveAbilityAsideCards } from './EffectTooltip'
@@ -1157,6 +1157,9 @@ export const LocationReference = memo(function LocationReference({
 
   const { map, node } = found
   const localizedMapTitle = resolveLocalizedEntityName(t, 'location', map.mapId, map.name)
+  const nodeDescKey = `game.node.${node.nodeId}.description`
+  const localizedNodeDesc =
+    isExternalLocaleActive() && hasTranslation(nodeDescKey) ? t(nodeDescKey) : node.description
   const stats = [
     ...(node.cultivationMultiplier > 0 && Math.abs(node.cultivationMultiplier - 1) > 0.001
       ? [{ label: t('app.changelog.ref.locationSpiritVein'), value: `×${formatNumber(node.cultivationMultiplier)}`, tone: 'qi' as const }]
@@ -1176,14 +1179,16 @@ export const LocationReference = memo(function LocationReference({
           description={
             isPerceived ? (
               <div>
-                {node.description && (
-                  <div className="codex-effect-text" style={{ marginBottom: 6 }}>{node.description}</div>
+                {localizedNodeDesc && (
+                  <div className="codex-effect-text" style={{ marginBottom: 6 }}>{localizedNodeDesc}</div>
                 )}
                 {node.buildings.length > 0 && (
                   <div className="codex-hover-section" style={{ marginTop: 4, paddingTop: 6 }}>
                     <span className="codex-hover-title">{t('app.changelog.ref.locationBuildings')}</span>
                     <div className="codex-effect-text" style={{ marginTop: 2 }}>
-                      {node.buildings.map(b => b.name).join(t('combat.stats.duelRecordListSep'))}
+                      {node.buildings
+                        .map(b => resolveLocalizedEntityName(t, 'building', b.entityId, undefined, b.name))
+                        .join(t('combat.stats.duelRecordListSep'))}
                     </div>
                   </div>
                 )}

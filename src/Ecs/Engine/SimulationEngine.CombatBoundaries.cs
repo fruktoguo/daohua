@@ -39,10 +39,11 @@ public static partial class SimulationEngine
         ActionDefinition definition, CombatEncounterDefinition encounter, GameDataCatalog gameData,
         CombatEncounterState battleState, CombatAdvanceResult combatResult, DateTimeOffset from, DateTimeOffset target,
         ref double remainingSeconds, ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events,
-        ref double completedActions, ref double completedRepeats, AssetWallet? assetBalances = null)
+        ref double completedActions, ref double completedRepeats, AssetWallet? assetBalances = null,
+        double? sustainedDrainedUntil = null)
         => Systems.CombatActionRules.CompleteCombatAdvanceCore(player, action, definition, encounter, gameData,
             battleState, combatResult, from, target, ref remainingSeconds, ref deltas, ref events,
-            ref completedActions, ref completedRepeats, assetBalances);
+            ref completedActions, ref completedRepeats, assetBalances, sustainedDrainedUntil);
 
     /// <summary>根据远征持久化文档重建运行中战斗状态及全员单位快照。</summary>
     public static CombatEncounterState RestoreCombatBattle(IPlayerResourceContext player, IPlayerActionState action,

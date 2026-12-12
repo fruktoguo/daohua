@@ -2645,6 +2645,7 @@ common.itemCodex.emptyUsages,暂无直接配方或系统消耗用途,No direct c
 common.itemCodex.goMarket,去坊市,Market
 common.itemCodex.jumpToLocationTitle,前往大地图查看「{location}」,View {location} on World Map
 common.itemCodex.navAria,物品图鉴分类导航,Item Codex Sections
+common.itemCodex.realmLevelReq,境界 Lv.{level},Realm Lv.{level}
 common.itemCodex.recipeCount,{count} 项配方,{count} Recipes
 common.itemCodex.share,分享,Share
 common.itemCodex.tabSources,来源,Sources
@@ -2695,6 +2696,7 @@ common.net.cmdError.insufficientResource,所需物品或资源数量不足。,In
 common.net.cmdError.insufficientTili,体力不足。,Insufficient Stamina.
 common.net.cmdError.invalidAbility,功法配置或槽位无效。,Invalid ability selection or slot.
 common.net.cmdError.invalidAllocation,灵根点数分配无效。,Invalid Spirit Root point allocation.
+common.net.cmdError.invalidAvatar,未知的本命形象标识。,Unknown avatar identifier.
 common.net.cmdError.invalidConsumable,该物品无法在此处装备或使用。,This item cannot be equipped or used here.
 common.net.cmdError.invalidManual,该典籍无法参悟。,This manual cannot be studied.
 common.net.cmdError.invalidMaterials,提交的材料种类或数量无效。,Invalid material type or quantity.

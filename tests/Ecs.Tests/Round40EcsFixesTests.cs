@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DaoHua.Ecs;
 using DaoHua.Ecs.Combat;
 using DaoHua.Ecs.Components;
@@ -441,5 +443,273 @@ public sealed class Round40EcsFixesTests
         Assert.True(enginePlayer.StateVersion > verBefore);
         Assert.Empty(enginePlayer.Combat.TalismanCooldowns);
         Assert.Contains(PlayerSectionKind.Combat, enginePlayer.DirtySections);
+    }
+
+    /// <summary>
+    /// <c>GA-FIX-20261212-58</c>：验证 <see cref="ActionParticipationSessionEngine.CeilingToAdvanceMillisecond"/> 与
+    /// <see cref="ActionParticipationSessionEngine.NextVisibleBoundaryUtc"/> 始终对齐到整毫秒网格（非正增量返回原值，任意亚毫秒/亚 tick 正增量至少进位 +1ms），
+    /// 按返回的 <c>NextVisibleBoundaryUtc</c> 逐步驱动组队会话时单次推进即可跨越亚毫秒战斗边界，零 <c>0ms</c> 空转。
+    /// </summary>
+    [Fact]
+    public void ActionParticipationSessionEngine_NextVisibleBoundaryUtc_CeilsToWholeMillisecondGridWithoutZeroStepSpin()
+    {
+        Assert.Equal(Baseline, ActionParticipationSessionEngine.CeilingToAdvanceMillisecond(Baseline, 0d));
+        Assert.Equal(Baseline, ActionParticipationSessionEngine.CeilingToAdvanceMillisecond(Baseline, -0.5d));
+        Assert.Equal(Baseline.AddMilliseconds(1), ActionParticipationSessionEngine.CeilingToAdvanceMillisecond(Baseline, 1e-12));
+        Assert.Equal(Baseline.AddMilliseconds(1), ActionParticipationSessionEngine.CeilingToAdvanceMillisecond(Baseline, 0.0004d));
+        Assert.Equal(Baseline.AddMilliseconds(1250), ActionParticipationSessionEngine.CeilingToAdvanceMillisecond(Baseline, 1.250d));
+        Assert.Equal(Baseline.AddMilliseconds(1251), ActionParticipationSessionEngine.CeilingToAdvanceMillisecond(Baseline, 1.2504d));
+
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var combatDef = catalog.Actions.All.First(a => a.Kind == ActionKind.Combat && a.ExecutionKind == ActionExecutionKind.CombatEncounter);
+        var nodeId = combatDef.AllowedNodeIds?.FirstOrDefault()
+            ?? catalog.WorldGraph.Nodes.First(n => n.EncounterIds.Count > 0).Id;
+        var encId = catalog.WorldGraph.Nodes.First(n => n.Id == nodeId).EncounterIds[0];
+
+        var leader = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "整毫秒队长", Baseline, catalog.Fingerprint);
+        leader.World.NodeId = nodeId;
+        leader.SkipTutorial();
+        leader.Progression.RealmLevel = 25;
+        PlayerAttributeResolver.Apply(leader, catalog);
+        leader.Resources.Hitpoints = leader.Resources.MaxHitpoints;
+        leader.Resources.Manapoints = leader.Resources.MaxManapoints;
+        // 设定产生非整毫秒攻击间隔与亚毫秒回复余数
+        leader.Resources.RegenCarrySeconds = 4.9996d;
+        var frozen = leader.CaptureActionParticipantSnapshot(catalog) with
+        {
+            Stats = leader.CaptureActionParticipantSnapshot(catalog).Stats with { AttackIntervalSeconds = 1.0004d }
+        };
+        var spec = new ActionParticipationSpec("sess-r40-ceil-ms", encId, nodeId, 707L, 0d,
+            Baseline.ToUnixTimeMilliseconds() / 1000d, [frozen])
+        {
+            ActionId = combatDef.Id
+        };
+        var engine = ActionParticipationSessionEngine.Create(spec, catalog);
+
+        var current = Baseline;
+        for (var step = 0; step < 16 && !engine.IsEnded; step++)
+        {
+            var next = engine.NextVisibleBoundaryUtc;
+            Assert.NotNull(next);
+            Assert.Equal(0L, next!.Value.UtcTicks % TimeSpan.TicksPerMillisecond);
+            Assert.True(next.Value > current, $"第 {step} 步 NextVisibleBoundaryUtc 未严格前进：{next.Value:O} <= {current:O}");
+            var settlements = engine.AdvanceTo(next.Value);
+            Assert.True(settlements[0].To > settlements[0].From);
+            current = settlements[0].To;
+        }
+    }
+
+    /// <summary>
+    /// <c>GA-FIX-20261212-59</c>：单人 PVE 战斗中携带条件触发的持续消耗品（开战满血不满足、窗内首次受击跨过阈值）时，
+    /// 在战斗自然边界当拍完成补能与战内 Buff 注入，且窗末仅扣减未扣尾段；在线高频小步、在线单步整窗与离线 <see cref="SimulationEngine.AdvanceTo"/> 逐位一致。
+    /// </summary>
+    [Fact]
+    public async Task SoloPveConditionalSustainedConsumable_RechargesAtMidWindowCombatBoundary_MatchingOnlineAndOffline()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var combatDef = catalog.Actions.All.First(a => a.Kind == ActionKind.Combat && a.ExecutionKind == ActionExecutionKind.CombatEncounter);
+        var nodeId = combatDef.AllowedNodeIds?.FirstOrDefault()
+            ?? catalog.WorldGraph.Nodes.First(n => n.EncounterIds.Count > 0).Id;
+        var sustainedItems = catalog.Items.Values
+            .Where(it => it.Category == ItemDefinition.CategoryConsumable
+                && it.Consumable is { IsContinuous: true, Durable: false, DurationSeconds: >= 20 } c
+                && c.UsableInBars.Contains(AutoUseBar.Combat)
+                && c.UniqueEffect == ConsumableUniqueEffect.None)
+            .Take(2)
+            .ToArray();
+        if (sustainedItems.Length < 2)
+        {
+            sustainedItems = catalog.Items.Values
+                .Where(it => it.Category == ItemDefinition.CategoryConsumable
+                    && it.Consumable is { IsContinuous: true, Durable: false, DurationSeconds: >= 20 } c
+                    && c.UsableInBars.Contains(AutoUseBar.Combat))
+                .GroupBy(it => it.Consumable!.UniqueEffect)
+                .Select(g => g.First())
+                .Take(2)
+                .ToArray();
+        }
+        var activeItem = sustainedItems[0];
+        var conditionalItem = sustainedItems[1];
+
+        PlayerAggregate BuildFighter()
+        {
+            var p = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "阵盘补能修士", Baseline, catalog.Fingerprint);
+            p.World.NodeId = nodeId;
+            p.SkipTutorial();
+            p.Progression.RealmLevel = 15;
+            PlayerAttributeResolver.Apply(p, catalog);
+            p.Resources.Hitpoints = p.Resources.MaxHitpoints;
+            p.Resources.Manapoints = p.Resources.MaxManapoints;
+            p.ConfigureAutoUse(AutoUseBar.Combat, 0, activeItem.Id.Value, 1, true, AutoUseSlotState.SlotGroupGeneral, gameData: catalog);
+            p.ConfigureAutoUse(AutoUseBar.Combat, 1, conditionalItem.Id.Value, 1, true, AutoUseSlotState.SlotGroupGeneral, gameData: catalog);
+            // 槽 0 预充 25s 存续期（不切碎 5s 窗口）；槽 1 初始 0s，仅在气血 < 99.9% 时战内受击触发补能
+            for (var i = 0; i < p.Settings.AutoUseSlots.Count; i++)
+            {
+                if (p.Settings.AutoUseSlots[i].ItemId == activeItem.Id.Value)
+                    p.Settings.AutoUseSlots[i] = p.Settings.AutoUseSlots[i] with { RemainingDurationSeconds = 25d };
+            }
+            using var trigDoc = JsonDocument.Parse("""{"dependency":"self","condition":"current-hp-percentage","comparator":"less-than","value":99.9}""");
+            p.Loadout.ConsumableTriggers[conditionalItem.Id.Value] = [trigDoc.RootElement.Clone()];
+
+            var q = p.Enqueue(new ActionIntent(combatDef.Id, 1), Baseline, catalog.Actions);
+            var encDef = SimulationEngine.ResolveCombatEncounterForAction(p, combatDef, 0, catalog);
+            var search = SimulationEngine.CreateCombatSearchState(p, q, encDef, CombatExpeditionPhase.InitialSearch, catalog, seed: 19L);
+            search = search with { PhaseElapsedSeconds = search.PhaseDurationSeconds };
+            var seedWallet = new AssetWallet(p.PlayerId);
+            seedWallet.Apply(new AssetDelta(p.PlayerId, new AssetKey(activeItem.Id), 3d, "seed"));
+            seedWallet.Apply(new AssetDelta(p.PlayerId, new AssetKey(conditionalItem.Id), 3d, "seed"));
+            var entry = SimulationEngine.PrepareCombatEntry(p, q, combatDef, encDef, search, catalog, seedWallet, Baseline);
+            // 确保玩家零闪避、敌人高命中且攻击力适中（首击掉血但不致死）
+            entry.Battle!.Player.RefreshStats(entry.Battle.Player.Stats with { Evasion = 0 });
+            entry.Battle.Enemies[0].RefreshStats(entry.Battle.Enemies[0].Stats with { Accuracy = 1_000_000, AttackPower = Math.Max(20d, entry.Battle.Enemies[0].Stats.AttackPower) });
+            q.Expedition = CombatActionRules.CaptureCombatState(entry.Battle, q.Expedition!);
+            return p;
+        }
+
+        // 入战满血：槽 1 未触发，RemainingDurationSeconds 仍为 0
+        var basePlayer = BuildFighter();
+        Assert.Equal(0d, basePlayer.Settings.AutoUseSlots.Single(s => s.ItemId == conditionalItem.Id.Value).RemainingDurationSeconds, 9);
+        var exportedInitial = basePlayer.ExportState();
+        AssetBalance[] InitialBalances(PlayerId pid) =>
+        [
+            new(pid, new AssetKey(activeItem.Id), 3d, 0),
+            new(pid, new AssetKey(conditionalItem.Id), 3d, 0)
+        ];
+
+        // 路径 A：在线 EcsGameRuntime 逐 0.5s 推进至 5.0s
+        PlayerAggregateState onlineStepped;
+        double onlineConditionalQty;
+        using (var rtStep = new EcsGameRuntime(catalog, Baseline))
+        {
+            var id = rtStep.CreatePlayer(exportedInitial, InitialBalances(exportedInitial.PlayerId));
+            for (var step = 1; step <= 10; step++)
+                await rtStep.RunPlayerOnceAsync(id, Baseline.AddSeconds(step * 0.5));
+            var snap = rtStep.ExportSnapshot(id);
+            onlineStepped = snap.State;
+            onlineConditionalQty = snap.Assets[new AssetKey(conditionalItem.Id)];
+        }
+
+        // 路径 B：在线 EcsGameRuntime 一次 5.0s 整窗推进
+        PlayerAggregateState onlineWhole;
+        double wholeConditionalQty;
+        using (var rtWhole = new EcsGameRuntime(catalog, Baseline))
+        {
+            var id = rtWhole.CreatePlayer(exportedInitial, InitialBalances(exportedInitial.PlayerId));
+            await rtWhole.RunPlayerOnceAsync(id, Baseline.AddSeconds(5));
+            var snap = rtWhole.ExportSnapshot(id);
+            onlineWhole = snap.State;
+            wholeConditionalQty = snap.Assets[new AssetKey(conditionalItem.Id)];
+        }
+
+        // 路径 C：离线 SimulationEngine.AdvanceTo 一次 5.0s 整窗推进
+        var offlinePlayer = PlayerAggregate.Restore(exportedInitial);
+        offlinePlayer.SetPresence(PresenceState.Offline, Baseline);
+        var offlineWallet = new AssetWallet(offlinePlayer.PlayerId);
+        offlineWallet.Restore(InitialBalances(offlinePlayer.PlayerId));
+        var offlineRes = SimulationEngine.AdvanceTo(offlinePlayer, Baseline.AddSeconds(5), catalog, offlineWallet);
+        foreach (var delta in offlineRes.AssetDeltas) offlineWallet.Apply(delta);
+
+        // 窗内敌方首击命中时刻（严格早于 5.0s 窗末）即刻补能扣 1 件，且窗末仅扣尾段、槽 0 精确扣满 5.0s（25 -> 20s）
+        var activatedEvt = Assert.Single(offlineRes.Events, e => e.Code == "auto-use.activated" && e.Message.Contains(conditionalItem.Name));
+        Assert.True(activatedEvt.At < Baseline.AddSeconds(5), $"期望窗内自然边界补能，实际发生在 {activatedEvt.At:O}");
+        Assert.Equal(2d, onlineConditionalQty, 9);
+        Assert.Equal(2d, wholeConditionalQty, 9);
+        Assert.Equal(2d, offlineWallet.Get(new AssetKey(conditionalItem.Id)), 9);
+
+        var steppedActiveRem = onlineStepped.Settings.AutoUseSlots!.Single(s => s.ItemId == activeItem.Id.Value).RemainingDurationSeconds;
+        var wholeActiveRem = onlineWhole.Settings.AutoUseSlots!.Single(s => s.ItemId == activeItem.Id.Value).RemainingDurationSeconds;
+        var offlineActiveRem = offlinePlayer.Settings.AutoUseSlots.Single(s => s.ItemId == activeItem.Id.Value).RemainingDurationSeconds;
+        Assert.Equal(20d, offlineActiveRem, 6);
+        Assert.Equal(offlineActiveRem, steppedActiveRem, 6);
+        Assert.Equal(offlineActiveRem, wholeActiveRem, 6);
+
+        var steppedCondRem = onlineStepped.Settings.AutoUseSlots!.Single(s => s.ItemId == conditionalItem.Id.Value).RemainingDurationSeconds;
+        var wholeCondRem = onlineWhole.Settings.AutoUseSlots!.Single(s => s.ItemId == conditionalItem.Id.Value).RemainingDurationSeconds;
+        var offlineCondRem = offlinePlayer.Settings.AutoUseSlots.Single(s => s.ItemId == conditionalItem.Id.Value).RemainingDurationSeconds;
+        Assert.True(offlineCondRem > 0d && offlineCondRem < conditionalItem.Consumable!.DurationSeconds);
+        Assert.Equal(offlineCondRem, steppedCondRem, 6);
+        Assert.Equal(offlineCondRem, wholeCondRem, 6);
+    }
+
+    /// <summary>
+    /// <c>GA-FIX-20261212-60</c>：旅行行动 <c>AdvanceTravelProgress</c> 首次推进触发配装交接（<c>CommitLoadoutHandoff</c>）时，
+    /// 必须完整透传工作钱包与执行上下文，确保玩家已持有的 <c>exploration</c> 常驻耐用品（如永固聚灵阵盘）在赶路首窗即保留/注入常驻 Buff，不被误判零库存摘除。
+    /// </summary>
+    [Fact]
+    public async Task TravelLoadoutHandoff_PreservesAndInjectsOwnedExplorationDurableBuff_InFirstTravelWindow()
+    {
+        var catalog = BuildCatalogWithDurableExplorationDisk();
+        var durableId = new ItemId("item.test-durable-travel-juling");
+        var durableKey = new AssetKey(durableId);
+        var travelDef = catalog.Actions.All.First(a => a.ExecutionKind == ActionExecutionKind.Travel);
+        var edge = catalog.WorldGraph.Edges.First(e => e.TravelSeconds >= 10d);
+        var startNodeId = edge.FromNodeId;
+        var destNodeId = edge.ToNodeId;
+
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "赶路阵盘修士", Baseline, catalog.Fingerprint);
+        player.World.NodeId = startNodeId;
+        player.SkipTutorial();
+        PlayerAttributeResolver.Apply(player, catalog);
+        player.Resources.Hitpoints = player.Resources.MaxHitpoints;
+        player.Resources.Manapoints = player.Resources.MaxManapoints;
+
+        // 预设配置装载 exploration 耐用品阵盘；入队赶路时玩家当前尚未激活该阵盘 Buff
+        var presetConfig = new PlayerLoadoutPresetConfig(
+            [],
+            [],
+            [],
+            [new PlayerLoadoutPresetAutoUse(AutoUseBar.Exploration, 0, AutoUseSlotState.SlotGroupGeneral, durableId.Value, 1, true)]);
+        var presetId = Guid.NewGuid();
+        player.Loadout.Presets.Add(new PlayerLoadoutPreset(presetId, "赶路聚灵预设", presetConfig));
+        Assert.Empty(player.Buffs.Active);
+
+        using var runtime = new EcsGameRuntime(catalog, Baseline);
+        var id = runtime.CreatePlayer(player, [new AssetBalance(player.PlayerId, durableKey, 1d, 0)]);
+        runtime.EnqueueActionIntent(
+            id,
+            new ActionIntent(travelDef.Id, 1, TargetNodeId: destNodeId, LoadoutPreset: presetConfig),
+            Guid.NewGuid());
+
+        // 仅推进 2 秒（仍在边上赶路未抵达终点）：首窗配装交接后常驻耐用品 Buff 必须立即存在，绝不被 null 钱包摘除
+        await runtime.RunPlayerOnceAsync(id, Baseline.AddSeconds(2));
+        var midTravelState = runtime.ExportSnapshot(id).State;
+        Assert.NotNull(midTravelState.World.EdgeId);
+        Assert.Contains(midTravelState.Buffs!, b => b.BuffId == "formation.juling" && b.SourceItemId == durableId.Value);
+
+        // 同步验证无世界 SimulationEngine.AdvanceTo 路径同样在首窗保留该常驻耐用品 Buff
+        var offlineTraveler = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "离线赶路修士", Baseline, catalog.Fingerprint);
+        offlineTraveler.World.NodeId = startNodeId;
+        offlineTraveler.SkipTutorial();
+        offlineTraveler.Loadout.Presets.Add(new PlayerLoadoutPreset(presetId, "赶路聚灵预设", presetConfig));
+        offlineTraveler.Enqueue(new ActionIntent(travelDef.Id, 1, TargetNodeId: destNodeId, LoadoutPreset: presetConfig), Baseline, catalog.Actions);
+        var offlineWallet = new AssetWallet(offlineTraveler.PlayerId);
+        offlineWallet.Credit(durableKey, 1d, "seed");
+        SimulationEngine.AdvanceTo(offlineTraveler, Baseline.AddSeconds(2), catalog, offlineWallet);
+        Assert.NotNull(offlineTraveler.World.EdgeId);
+        Assert.Contains(offlineTraveler.Buffs.Active, b => b.BuffId == "formation.juling" && b.SourceItemId == durableId.Value);
+    }
+
+    private static GameDataCatalog BuildCatalogWithDurableExplorationDisk()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Game.slnx")))
+            dir = dir.Parent;
+        var configRoot = Path.Combine(dir!.FullName, "config", "game-data");
+        var docs = Directory.GetFiles(configRoot, "*.json", SearchOption.AllDirectories)
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .Select(p => (ReadOnlyMemory<byte>)File.ReadAllBytes(p))
+            .ToList();
+
+        var embedded = GameDataCatalog.LoadEmbedded();
+        var diskNode = JsonNode.Parse(embedded.RawItems["item.juling-formation-disk"].GetRawText())!.AsObject();
+        diskNode["id"] = "item.test-durable-travel-juling";
+        diskNode["name"] = "行旅永固聚灵阵盘";
+        var consumableNode = diskNode["consumable"]!.AsObject();
+        consumableNode["durable"] = true;
+        consumableNode["isContinuous"] = true;
+        consumableNode["usableInActionTypes"] = new JsonArray(AutoUseBar.Combat, AutoUseBar.Exploration);
+
+        docs.Add(Encoding.UTF8.GetBytes($"[{diskNode.ToJsonString()}]"));
+        return GameDataCatalog.Parse(docs);
     }
 }

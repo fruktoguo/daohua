@@ -243,7 +243,8 @@ internal static partial class ActionExecutionRules
     internal static bool AdvanceTravelProgress(IPlayerResourceContext player, IPlayerActionState action,
         TravelActionState travel, GameDataCatalog? gameData, DateTimeOffset at,
         AssetWallet? wallet, IReadOnlyDictionary<AssetKey, double>? deltas,
-        ref double remainingSeconds, ref bool idleSkillChanged, ref SimulationEventTail? events)
+        ref double remainingSeconds, ref bool idleSkillChanged, ref SimulationEventTail? events,
+        EcsActionExecutionComponent? execution = null)
     {
         if (travel.TotalDurationSeconds <= 0 || travel.Segments.Count == 0) return true;
 
@@ -251,9 +252,9 @@ internal static partial class ActionExecutionRules
         var step = Math.Min(remainingSeconds, travelRemaining);
         if (step <= 0) return true;
 
-        // 有实际行进才交接；解析按本窗口工作钱包与尚未入账的增量取真实持有量。
+        // 有实际行进才交接；解析与耐用品 Buff 对账均按本窗口工作钱包与尚未入账的增量取真实持有量。
         CommitLoadoutHandoff(player, action, ResolveLoadoutHandoff(player, action, gameData, wallet, deltas),
-            gameData, at, ref events);
+            gameData, at, ref events, wallet, deltas, execution);
         remainingSeconds -= step;
         if (AdvanceIdleSkillResources(player, step)) idleSkillChanged = true;
 

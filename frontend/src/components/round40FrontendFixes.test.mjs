@@ -22,7 +22,12 @@ const {
       export { resolveEffectiveForumFilters, resolveBugStatusTag } from './GuidePage'
       export { buildTradableInventorySignature, parseTradableInventorySignature } from './market/MarketBrowseGrid'
       export { GuideRichContent } from './GuideRichContent'
-      export { parseGuideBlocks } from '../game/guideMarkup'
+      export { LocationReference } from './EntityReference'
+      export { ItemReference, extractEquipmentBonusItems } from './ItemDisplay'
+      export { formatGuideExcerptPlainText, parseGuideBlocks, parseGuideInlines } from '../game/guideMarkup'
+      export { resolveItemSources, resolveItemSourcesAsideCard } from '../game/itemSources'
+      export { parseLogTemplate } from '../logging/gameLogService'
+      export { COMMAND_ERROR_I18N_KEYS, WS_ERROR_I18N_KEYS, resolveWsErrorNotice } from '../network/gameClient'
       export { useCheckinStore } from '../game/checkinStore'
       export { useGameStore } from '../game/gameStore'
       export { isExternalLocaleActive } from '../game/entityNames'
@@ -50,6 +55,8 @@ const {
 })
 
 const rawRequire = createRequire(import.meta.url)
+const capturedFloatingContents = []
+let captureFloating = false
 const customRequire = id => {
   if (id === 'zustand') {
     const z = rawRequire('zustand')
@@ -61,6 +68,16 @@ const customRequire = id => {
         return Object.assign(wrapped, store)
       },
     }
+  }
+  if (id === 'react/jsx-runtime') {
+    const jsxMod = rawRequire('react/jsx-runtime')
+    const wrapJsx = orig => (type, props, key) => {
+      if (captureFloating && props && props.content && props.closeDelay !== undefined) {
+        capturedFloatingContents.push(typeof props.content === 'function' ? props.content() : props.content)
+      }
+      return orig(type, props, key)
+    }
+    return { ...jsxMod, jsx: wrapJsx(jsxMod.jsx), jsxs: wrapJsx(jsxMod.jsxs) }
   }
   return rawRequire(id)
 }
@@ -78,7 +95,18 @@ const {
   buildTradableInventorySignature,
   parseTradableInventorySignature,
   GuideRichContent,
+  LocationReference,
+  ItemReference,
+  extractEquipmentBonusItems,
+  formatGuideExcerptPlainText,
   parseGuideBlocks,
+  parseGuideInlines,
+  resolveItemSources,
+  resolveItemSourcesAsideCard,
+  parseLogTemplate,
+  COMMAND_ERROR_I18N_KEYS,
+  WS_ERROR_I18N_KEYS,
+  resolveWsErrorNotice,
   useCheckinStore,
   useGameStore,
   isExternalLocaleActive,
@@ -282,5 +310,229 @@ test('GA-FIX-20261212-54/55/56: 攻略物品数量与强化等级解耦、9类�
     }
     globalThis.fetch = origFetch
     useGameStore.setState({ maps: prevMaps, buildings: prevBuildings, items: prevItems })
+  }
+})
+
+test('GA-FIX-20261212-62/63/64/65/66: ability-buff 胶囊解析、论坛摘要多语言纯文本化、感悟丹药境界门槛、非装备禁强化特效与网络错误码双语闭环', async () => {
+  // 1. GA-FIX-20261212-62: ability-buff:<sourceId> 三种写法完整保留带冒号 ID
+  const buffInlines = parseGuideInlines(
+    '状态 {{buff:ability-buff:item.zhixue-powder}} 与 {{buff:ability-buff:item.zhixue-powder|止血}} 及 {{buff:ability-buff:ability.palm-lightning:雷痕}}，非法 {{buff:ability-buff:}}',
+  )
+  assert.deepEqual(
+    buffInlines.filter(n => n.type === 'entity'),
+    [
+      { type: 'entity', entityType: 'buff', id: 'ability-buff:item.zhixue-powder' },
+      { type: 'entity', entityType: 'buff', id: 'ability-buff:item.zhixue-powder', label: '止血' },
+      { type: 'entity', entityType: 'buff', id: 'ability-buff:ability.palm-lightning', label: '雷痕' },
+    ],
+  )
+  assert.ok(buffInlines.some(n => n.type === 'text' && n.text.includes('{{buff:ability-buff:}}')))
+
+  // 2. GA-FIX-20261212-65: 日志模板强化等级钳制 [0,20] & extractEquipmentBonusItems 防 +Infinity%
+  const logSegs = parseLogTemplate(
+    '锻成 {{item:equipment.qingfeng-sword|青锋剑 +99}} 与 {{item:equipment.qingfeng-sword|青锋剑}} +88 及消耗品 {{item:item.juqi-pill|聚气丹 +20}}',
+  )
+  const refSegs = logSegs.filter(s => s.type === 'reference')
+  assert.equal(refSegs[0].enhancementLevel, 20)
+  assert.equal(refSegs[1].enhancementLevel, 20)
+  assert.equal(refSegs[2].enhancementLevel, undefined)
+
+  const sampleEq = {
+    equipmentId: 'equipment.qingfeng-sword',
+    name: '青锋剑',
+    slot: 'weapon',
+    flatStats: { physicalAttack: 100 },
+    baseStatRatios: { physicalAttack: 0.1 },
+  }
+  const bonusAt20 = extractEquipmentBonusItems(sampleEq, 20)
+  const bonusAt9999 = extractEquipmentBonusItems(sampleEq, 9999)
+  assert.deepEqual(bonusAt9999, bonusAt20, '超限强化等级属性预览必须钳制在 +20，禁止溢出 Infinity')
+  assert.ok(bonusAt9999.every(it => !String(it.value).includes('Infinity') && !String(it.value).includes('NaN')))
+
+  // 3. GA-FIX-20261212-66: WS / Command 错误码映射完整性
+  assert.equal(WS_ERROR_I18N_KEYS.GAME_DATA_MISMATCH, 'common.net.catalogVersionMismatch')
+  assert.equal(COMMAND_ERROR_I18N_KEYS.INVALID_AVATAR, 'common.net.cmdError.invalidAvatar')
+  assert.equal(getT()('common.net.cmdError.invalidAvatar'), '未知的本命形象标识。')
+
+  const enCsv = fs.readFileSync(path.resolve(frontendSrcDir, '../public/locales/en-US.csv'), 'utf8')
+  const origFetch = globalThis.fetch
+  const pushedLocale = !LOCALES.includes('en-US')
+  if (pushedLocale) LOCALES.push('en-US')
+  globalThis.fetch = async () => new Response(enCsv)
+
+  const prevState = {
+    maps: useGameStore.getState().maps,
+    actions: useGameStore.getState().actions,
+    items: useGameStore.getState().items,
+    equipment: useGameStore.getState().equipment,
+  }
+  const origGameInitial = useGameStore.getInitialState
+  const origI18nInitial = useI18nStore.getInitialState
+  useGameStore.getInitialState = useGameStore.getState
+  useI18nStore.getInitialState = useI18nStore.getState
+
+  try {
+    const mockActions = [
+      {
+        id: 'alchemy.nitian-pill',
+        name: '炼制逆天改命丹',
+        description: '',
+        type: 'alchemy',
+        technique: 'alchemy',
+        level: 31,
+        durationSeconds: 60,
+        foundationCostRatio: 0.5,
+        yields: [{ kind: 'item', id: 'item.nitian-pill', amount: 1 }],
+      },
+      {
+        id: 'alchemy.juqi-pill',
+        name: '炼制聚气丹',
+        description: '',
+        type: 'alchemy',
+        technique: 'alchemy',
+        level: 5,
+        durationSeconds: 10,
+        inputs: { 'item.herb-a': 2 },
+        yields: [{ kind: 'item', id: 'item.juqi-pill', amount: 1 }],
+      },
+    ]
+    const mockItems = [
+      { itemId: 'currency.spirit-stone', name: '灵石', category: 'currency', tier: 1, description: '' },
+      { itemId: 'item.juqi-pill', name: '聚气丹', category: 'consumable', tier: 1, description: '' },
+      { itemId: 'item.nitian-pill', name: '逆天改命丹', category: 'consumable', tier: 5, description: '' },
+      { itemId: 'item.zhixue-powder', name: '止血散', category: 'consumable', tier: 1, description: '' },
+    ]
+    const mockMaps = [
+      {
+        mapId: 'map.qingyun-mountains',
+        name: '青云仙山',
+        description: '',
+        nodes: [
+          {
+            nodeId: 'node.cloud-peak',
+            name: '青云绝顶',
+            description: '云海之巅的修道绝顶。',
+            x: 0,
+            y: 0,
+            cultivationMultiplier: 1.25,
+            availableActionIds: [],
+            encounterIds: [],
+            npcs: [],
+            buildings: [
+              {
+                entityId: 'building.peak-cottage',
+                name: '绝顶道庐',
+                description: '依悬崖古松而建的简朴茅庐。',
+                effect: '吐纳修炼效果提升 25%',
+              },
+            ],
+          },
+        ],
+        edges: [],
+      },
+    ]
+    useGameStore.setState({
+      actions: mockActions,
+      items: mockItems,
+      equipment: [sampleEq],
+      maps: mockMaps,
+    })
+
+    // 4. GA-FIX-20261212-65: 非装备严禁 +N 与满强化流光，装备超限钳制在 +20
+    const nonEquipHtml = renderToStaticMarkup(
+      React.createElement(
+        'div',
+        null,
+        React.createElement(ItemReference, { itemId: 'currency.spirit-stone', enhancementLevel: 20 }),
+        React.createElement(ItemReference, { itemId: 'item.juqi-pill', enhancementLevel: 15, amount: 3 }),
+      ),
+    )
+    assert.ok(!nonEquipHtml.includes('is-max-enhanced'), `非装备物品严禁出现满强化流光类名: ${nonEquipHtml}`)
+    assert.ok(!nonEquipHtml.includes('item-ref-max-sheen'), `非装备物品严禁渲染满强化流光层: ${nonEquipHtml}`)
+    assert.ok(!nonEquipHtml.includes('+20') && !nonEquipHtml.includes('+15'), `非装备物品严禁附加 +N 后缀: ${nonEquipHtml}`)
+
+    const equipClampedHtml = renderToStaticMarkup(
+      React.createElement(ItemReference, { itemId: 'equipment.qingfeng-sword', enhancementLevel: 99 }),
+    )
+    assert.ok(equipClampedHtml.includes('is-max-enhanced'))
+    assert.ok(equipClampedHtml.includes('+20') && !equipClampedHtml.includes('+99'), `装备超限强化显示必须钳制为 +20: ${equipClampedHtml}`)
+
+    // 5. GA-FIX-20261212-64 (zh-CN): 感悟消耗丹药显示「境界 Lv.31」而非「炼丹 Lv.31」
+    const nitianSourcesZh = resolveItemSources('item.nitian-pill')
+    assert.equal(nitianSourcesZh.crafting.length, 1)
+    assert.equal(nitianSourcesZh.crafting[0].realmOnlyUnlock, true)
+    const juqiSourcesZh = resolveItemSources('item.juqi-pill')
+    assert.equal(juqiSourcesZh.crafting[0].realmOnlyUnlock, false)
+
+    const nitianAsideZh = resolveItemSourcesAsideCard('item.nitian-pill')
+    const nitianAsideHtmlZh = renderToStaticMarkup(nitianAsideZh.content)
+    assert.ok(
+      nitianAsideHtmlZh.includes('炼丹 · 境界 Lv.31'),
+      `中文来源副卡应显示「炼丹 · 境界 Lv.31」: ${nitianAsideHtmlZh}`,
+    )
+
+    // 6. GA-FIX-20261212-63 (zh-CN): 论坛摘要纯文本化 + 截断半截标签剥离
+    const rawExcerpt =
+      '起手[微笑] **重点** {{item:equipment.qingfeng-sword|青锋剑|+7}} 配 {{item:currency.spirit-stone|灵石|2000}} 与 {{buff:ability-buff:item.zhixue-powder}} 在 {{building:building.peak-cottage|绝顶道庐}} ![图](https://img.example.com/a.png) {{item:equipment.broken-tail…'
+    const excerptZh = formatGuideExcerptPlainText(rawExcerpt, getT())
+    assert.ok(!excerptZh.includes('{{'), `摘要纯文本不得残留原始花括号标记: ${excerptZh}`)
+    assert.ok(!excerptZh.includes('[微笑]') && !excerptZh.includes('https://'), `摘要应剥离图片与内置表情: ${excerptZh}`)
+    assert.ok(excerptZh.includes('+7') && excerptZh.includes('×2000') && excerptZh.includes('绝顶道庐'))
+    assert.ok(excerptZh.endsWith('…'), `带省略号的截断尾部应保留省略号: ${excerptZh}`)
+
+    // 切换至 en-US 验证多语言闭环（重设未预本地化的原始目录快照，检验组件级 i18n 直译兜底）
+    await useI18nStore.getState().setLocale('en-US')
+    useGameStore.setState({
+      actions: [...mockActions],
+      items: [...mockItems],
+      equipment: [sampleEq],
+      maps: [...mockMaps],
+    })
+    assert.equal(isExternalLocaleActive(), true)
+    assert.equal(getT()('common.net.cmdError.invalidAvatar'), 'Unknown avatar identifier.')
+    assert.equal(
+      resolveWsErrorNotice({ code: 'GAME_DATA_MISMATCH', message: '配表版本不一致' }),
+      'Game catalog version mismatch. Please try again shortly.',
+    )
+
+    const nitianAsideEn = resolveItemSourcesAsideCard('item.nitian-pill')
+    const nitianAsideHtmlEn = renderToStaticMarkup(nitianAsideEn.content)
+    assert.ok(
+      nitianAsideHtmlEn.includes('Alchemy · Realm Lv.31'),
+      `英文来源副卡应显示「Alchemy · Realm Lv.31」: ${nitianAsideHtmlEn}`,
+    )
+
+    const excerptEn = formatGuideExcerptPlainText(rawExcerpt, getT())
+    assert.ok(!excerptEn.includes('{{') && !excerptEn.includes('绝顶道庐'), `英文摘要必须翻译实体胶囊且无残留标记: ${excerptEn}`)
+    assert.ok(excerptEn.includes('Summit Dao Cottage'), `英文摘要应渲染 Summit Dao Cottage: ${excerptEn}`)
+
+    // LocationReference 悬浮卡在 en-US 下应翻译节点描述与静态设施（绝顶道庐 -> Summit Dao Cottage）
+    capturedFloatingContents.length = 0
+    captureFloating = true
+    try {
+      renderToStaticMarkup(React.createElement(LocationReference, { locationId: 'node.cloud-peak' }))
+    } finally {
+      captureFloating = false
+    }
+    assert.equal(capturedFloatingContents.length, 1)
+    const locCardHtmlEn = renderToStaticMarkup(capturedFloatingContents[0])
+    assert.ok(
+      locCardHtmlEn.includes('Summit Dao Cottage') && !locCardHtmlEn.includes('绝顶道庐'),
+      `英文地点悬浮卡静态设施必须本地化为 Summit Dao Cottage: ${locCardHtmlEn}`,
+    )
+    assert.ok(
+      !locCardHtmlEn.includes('云海之巅的修道绝顶。'),
+      `英文地点悬浮卡节点描述应命中英文词典而非服务端中文描述: ${locCardHtmlEn}`,
+    )
+  } finally {
+    useGameStore.getInitialState = origGameInitial
+    useI18nStore.getInitialState = origI18nInitial
+    await useI18nStore.getState().setLocale('zh-CN')
+    if (pushedLocale) {
+      const idx = LOCALES.indexOf('en-US')
+      if (idx >= 0) LOCALES.splice(idx, 1)
+    }
+    globalThis.fetch = origFetch
+    useGameStore.setState(prevState)
   }
 })

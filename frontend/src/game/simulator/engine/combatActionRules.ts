@@ -643,6 +643,19 @@ export function tryGetCombatSustainedSlot(
   return { slot, item, consumable: item.consumable }
 }
 
+export function hasDepletedCombatSustainedSlot(
+  player: SimPlayerRuntime,
+  catalog: GameDataCatalog,
+): boolean {
+  for (let index = 0; index < player.state.autoUseSlots.length; index++) {
+    const match = tryGetCombatSustainedSlot(player, catalog, index)
+    if (match && match.slot.remainingDurationSeconds <= 0) {
+      return true
+    }
+  }
+  return false
+}
+
 export function rechargeCombatSustainedSlots(
   player: SimPlayerRuntime,
   catalog: GameDataCatalog,
@@ -755,7 +768,7 @@ function injectCombatOnlyActiveBuffs(
   }
 }
 
-function injectSustainedCombatBuffs(
+export function injectSustainedCombatBuffs(
   player: SimPlayerRuntime,
   catalog: GameDataCatalog,
   battle: CombatEncounterState,
@@ -800,7 +813,7 @@ function injectSustainedCombatBuffs(
   }
 }
 
-function drainCombatSustainedSlots(
+export function drainCombatSustainedSlots(
   player: SimPlayerRuntime,
   catalog: GameDataCatalog,
   consumedBattleSeconds: number,
@@ -1916,6 +1929,7 @@ export function completeCombatAdvanceCore(
   deltas: Map<string, number>,
   events: SimEventTail,
   wallet: AssetWallet | null = null,
+  sustainedDrainedUntil?: number,
 ): void {
   const def = catalog.actions.get(action.actionId)!
   const expedition = action.expedition!
@@ -1932,7 +1946,11 @@ export function completeCombatAdvanceCore(
       fromTicks,
       actionElapsedBeforeCombat + consumed,
     )
-    drainCombatSustainedSlots(player, catalog, consumed, sustainedAtTicks, def.id, events)
+    const drainSeconds =
+      sustainedDrainedUntil !== undefined
+        ? clamp(battleState.elapsedSeconds - sustainedDrainedUntil, 0, consumed)
+        : consumed
+    drainCombatSustainedSlots(player, catalog, drainSeconds, sustainedAtTicks, def.id, events)
     const sustainedAtUnix = ticksToUnixSeconds(sustainedAtTicks)
     if (
       rechargeCombatSustainedSlots(

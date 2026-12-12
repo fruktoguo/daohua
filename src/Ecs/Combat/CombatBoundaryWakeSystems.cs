@@ -169,11 +169,23 @@ internal sealed class CombatBoundaryWakeSystem : YuoSystem<CombatEncounterCompon
 /// </summary>
 internal sealed class ReferenceCombatConsumableWindow(PlayerAggregate player, GameDataCatalog catalog,
     AssetWallet wallet, SimulationEngine.LiveCombatBattle? live, bool panelFrozen, SimulationEventTail events,
-    Dictionary<AssetKey, double> deltas)
+    Dictionary<AssetKey, double> deltas, Guid actionInstanceId, ActionId actionId, double initialBattleSeconds)
 {
-    /// <summary>以级联循环激活所有满足条件的即时消耗品（上限 256 趟防异常配表死循环），并累加资产差量。</summary>
+    /// <summary>本窗口内已对持续消耗品槽完成时长扣减的战斗内时钟游标。</summary>
+    internal double SustainedDrainedUntil { get; set; } = initialBattleSeconds;
+
+    /// <summary>先按需评估条件触发型持续消耗品补能，再以级联循环激活所有满足条件的即时消耗品（上限 256 趟防异常配表死循环），并累加资产差量。</summary>
     internal void Evaluate(DateTimeOffset at, CombatEncounterState battle, CombatFactDelta? wake = null)
     {
+        if (!panelFrozen && CombatActionRules.HasRechargeableCombatSustainedCandidate(player, catalog, battle))
+        {
+            Dictionary<AssetKey, double>? sustainedDeltas = deltas;
+            SimulationEventTail? eventTail = events;
+            var stepConsumed = Math.Max(0, battle.ElapsedSeconds - SustainedDrainedUntil);
+            CombatSustainedItemSystem.Apply(null, player, catalog, wallet, battle,
+                actionInstanceId, actionId, at, ref sustainedDeltas, ref eventTail, stepConsumed);
+            SustainedDrainedUntil = battle.ElapsedSeconds;
+        }
         for (var pass = 0; pass < 256; pass++)
         {
             // 首趟按边界事实增量定向唤醒；后续趟为级联自触发，执行全量条件复查。

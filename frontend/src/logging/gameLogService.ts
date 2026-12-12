@@ -117,7 +117,7 @@ export function parseLogTemplate(template: string): readonly LogSegment[] {
       if (labelEnh) {
         const parsedLvl = Number(labelEnh[2])
         if (Number.isInteger(parsedLvl) && parsedLvl > 0) {
-          enhancementLevel = parsedLvl
+          enhancementLevel = Math.min(20, parsedLvl)
           label = labelEnh[1].trim()
         }
       }
@@ -135,7 +135,7 @@ export function parseLogTemplate(template: string): readonly LogSegment[] {
       if (trailingEnh) {
         const parsedLvl = Number(trailingEnh[1])
         if (Number.isInteger(parsedLvl) && parsedLvl > 0) {
-          enhancementLevel = parsedLvl
+          enhancementLevel = Math.min(20, parsedLvl)
           end += trailingEnh[0].length
         }
       }

@@ -5,6 +5,7 @@ using DaoHua.ComputeNode;
 using DaoHua.Ecs;
 using Domain.Combat;
 using Domain.Common;
+using Domain.Economy;
 using Domain.GameData;
 using Domain.Persistence;
 using Domain.Player;
@@ -248,6 +249,125 @@ public sealed class Round40ServerFixesTests
         Assert.Equal(jobReq.SourceStateVersion + 1, jobRes.TargetStateVersion);
         Assert.Contains(jobRes.Sections!, s => s.Kind == PlayerSectionKinds.Combat);
 
+        var verify = await verifier.VerifyAsync(jobReq, jobRes);
+        Assert.True(verify.Accepted, verify.Error);
+    }
+
+    /// <summary>
+    /// <c>GA-FIX-20261212-63</c>：验证 <see cref="PostgresGuideRepository.BuildSafeExcerpt"/> 仅剥离纯视觉媒体标记（<c>img</c>/<c>sticker</c>/Markdown 图片）与 Markdown 控制符，
+    /// 完整保留带连字符 ID 的行内实体标记（<c>item</c>/<c>location</c>/<c>order</c>/<c>party</c>/<c>map</c>）供前端多语言还原；
+    /// 严守付费帖无导语返回空串防剧透契约，且在 120 字截断边界不会腰斩行内实体标记。
+    /// </summary>
+    [Fact]
+    public void BuildSafeExcerpt_PreservesInlineEntityTags_StripsMediaAndMarkdown_AndProtectsPaidPosts()
+    {
+        // 1. 免费帖未填导语：保留带连字符 ID 的实体引用，剥离 img / sticker / ![...](...) / # > * `
+        var richBody = "# 剑道进阶\n> 推荐携带 {{item:item.leiji-talisman|雷击符}} 前往 {{location:node.cloud-peak|云峰}}，" +
+                       "{{img:https://example.com/a.webp}} {{sticker:smile}} ![配图](https://example.com/b.png) `核心` *要点*";
+        var excerpt = PostgresGuideRepository.BuildSafeExcerpt("", richBody, unlockPrice: 0d);
+        Assert.Contains("{{item:item.leiji-talisman|雷击符}}", excerpt);
+        Assert.Contains("{{location:node.cloud-peak|云峰}}", excerpt);
+        Assert.DoesNotContain("{{img:", excerpt);
+        Assert.DoesNotContain("{{sticker:", excerpt);
+        Assert.DoesNotContain("![", excerpt);
+        Assert.DoesNotContain("#", excerpt);
+        Assert.DoesNotContain("`", excerpt);
+
+        // 2. 显式导语同样经过媒体剥离与空白折叠，同时保留实体标记
+        var summaryWithTag = "  求购   {{item:item.juling-formation-disk|聚灵阵盘}}  {{sticker:wave}}  ";
+        var summaryExcerpt = PostgresGuideRepository.BuildSafeExcerpt(summaryWithTag, "付费正文绝密内容", unlockPrice: 200d);
+        Assert.Equal("求购 {{item:item.juling-formation-disk|聚灵阵盘}}", summaryExcerpt);
+
+        // 3. 付费帖未填导语：严格返回空串，绝不泄露正文中的任何文字或实体标记
+        Assert.Equal(string.Empty, PostgresGuideRepository.BuildSafeExcerpt("   ", richBody, unlockPrice: 50d));
+
+        // 4. 120 字截断边界恰落在 {{item:...}} 标签内部时，回退至标签起点再拼省略号，不产出残缺半边花括号
+        var prefix = new string('修', 112);
+        var boundaryBody = prefix + "{{item:item.leiji-talisman|雷击符}}后续补充说明文字";
+        var truncated = PostgresGuideRepository.BuildSafeExcerpt("", boundaryBody, unlockPrice: 0d);
+        Assert.Equal(prefix + "…", truncated);
+    }
+
+    /// <summary>
+    /// <c>GA-FIX-20261212-59</c>：验证冷挂机计算节点（<see cref="DeterministicBatchEngine"/>）与主服重演校验器（<see cref="EcsComputeResultVerifier"/>）
+    /// 在单人 PVE 战斗窗内自然边界触发条件型持续消耗品补能时输出逐字节一致的资产差量与状态分段。
+    /// </summary>
+    [Fact]
+    public async Task ComputeVerifier_AcceptsColdCatchupMidWindowConditionalSustainedConsumableRecharge()
+    {
+        using var verifier = new EcsComputeResultVerifier(Catalog, verifySampleRate: 1.0);
+        var combatDef = Catalog.Actions.All.First(a => a.Kind == ActionKind.Combat && a.ExecutionKind == ActionExecutionKind.CombatEncounter);
+        var nodeId = combatDef.AllowedNodeIds?.FirstOrDefault()
+            ?? Catalog.WorldGraph.Nodes.First(n => n.EncounterIds.Count > 0).Id;
+        var sustainedItem = Catalog.Items.Values.First(it =>
+            it.Category == ItemDefinition.CategoryConsumable
+            && it.Consumable is { IsContinuous: true, Durable: false, DurationSeconds: >= 20 } c
+            && c.UsableInBars.Contains(AutoUseBar.Combat));
+
+        var playerId = PlayerId.New();
+        var accountId = AccountId.New();
+        var player = PlayerAggregate.Create(playerId, accountId, "冷算阵盘修士", Baseline, Catalog.Fingerprint);
+        player.SetPresence(PresenceState.Offline, Baseline);
+        player.World.NodeId = nodeId;
+        player.SkipTutorial();
+        player.Progression.RealmLevel = 15;
+        PlayerAttributeResolver.Apply(player, Catalog);
+        player.Resources.Hitpoints = player.Resources.MaxHitpoints;
+        player.Resources.Manapoints = player.Resources.MaxManapoints;
+        player.ConfigureAutoUse(AutoUseBar.Combat, 0, sustainedItem.Id.Value, 1, true, AutoUseSlotState.SlotGroupGeneral, gameData: Catalog);
+        using var trigDoc = JsonDocument.Parse("""{"dependency":"self","condition":"current-hp-percentage","comparator":"less-than","value":99.9}""");
+        player.Loadout.ConsumableTriggers[sustainedItem.Id.Value] = [trigDoc.RootElement.Clone()];
+
+        var q = player.Enqueue(new ActionIntent(combatDef.Id, 1), Baseline, Catalog.Actions);
+        var encDef = SimulationEngine.ResolveCombatEncounterForAction(player, combatDef, 0, Catalog);
+        var search = SimulationEngine.CreateCombatSearchState(player, q, encDef, CombatExpeditionPhase.InitialSearch, Catalog, seed: 19L);
+        search = search with { PhaseElapsedSeconds = search.PhaseDurationSeconds };
+        var seedWallet = new AssetWallet(playerId);
+        seedWallet.Credit(new AssetKey(sustainedItem.Id), 3d, "seed");
+        var entry = SimulationEngine.PrepareCombatEntry(player, q, combatDef, encDef, search, Catalog, seedWallet, Baseline);
+        entry.Battle!.Player.RefreshStats(entry.Battle.Player.Stats with { Evasion = 0 });
+        entry.Battle.Enemies[0].RefreshStats(entry.Battle.Enemies[0].Stats with { Accuracy = 1_000_000, AttackPower = Math.Max(20d, entry.Battle.Enemies[0].Stats.AttackPower) });
+        q.Expedition = SimulationEngine.CaptureCombatState(entry.Battle, q.Expedition!);
+
+        var writes = SectionCodec.EncodeAggregate(player, Baseline);
+        var sections = writes.ToDictionary(
+            w => w.SectionKind,
+            w => new StoredSection(w.PlayerId, w.SectionKind, w.StateVersion, w.SchemaVersion, w.Codec,
+                w.Payload.ToArray(), w.RawBytes, w.Checksum, w.UpdatedAt),
+            StringComparer.Ordinal);
+        var head = new PlayerStateHead(
+            playerId.Value,
+            player.StateVersion,
+            SectionCodec.CurrentSchemaVersion,
+            player.LastSimulatedAt,
+            Catalog.Fingerprint,
+            SectionCodec.ComputeHeadChecksum(sections.Values),
+            Baseline);
+        var assets = new[] { new ComputeAssetBalance(sustainedItem.Id.Value, "", 3d, 0) };
+        var target = Baseline.AddSeconds(5);
+        var jobReq = new ComputeAdvanceJobRequest(
+            PostgresComputeJobRepository.DeriveJobId(playerId.Value, target.ToUnixTimeMilliseconds()),
+            playerId.Value,
+            accountId.Value,
+            player.DisplayName,
+            Baseline.ToUnixTimeMilliseconds(),
+            head.StateVersion,
+            head.LastSimulatedAt.ToUnixTimeMilliseconds(),
+            target.ToUnixTimeMilliseconds(),
+            head.Checksum,
+            head.GameDataFingerprint,
+            sections.Values.OrderBy(s => s.SectionKind, StringComparer.Ordinal).Select(ComputeSectionCodec.ToWire).ToArray(),
+            assets,
+            $"cold:{playerId.Value:D}:{target.ToUnixTimeMilliseconds()}");
+
+        var wireReq = JsonSerializer.SerializeToUtf8Bytes(jobReq, ServerJson.Options);
+        var nodeJob = JsonSerializer.Deserialize<NodeJobRequest>(wireReq, WireJson)!;
+        var nodeRes = await NodeEngine.AdvanceAsync(nodeJob);
+        var wireRes = JsonSerializer.SerializeToUtf8Bytes(nodeRes, WireJson);
+        var jobRes = JsonSerializer.Deserialize<ComputeAdvanceJobResult>(wireRes, ServerJson.Options)!;
+
+        Assert.True(jobRes.Success, $"{jobRes.ErrorCode}: {jobRes.ErrorMessage}");
+        Assert.Contains(jobRes.AssetDeltas!, d => Math.Abs(d.QuantityDelta + 1d) < 1e-9);
         var verify = await verifier.VerifyAsync(jobReq, jobRes);
         Assert.True(verify.Accepted, verify.Error);
     }

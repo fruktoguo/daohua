@@ -213,6 +213,10 @@ function ItemTooltipCardContent({
   ]
 
   const isEquipment = eqDef !== undefined || itemId.startsWith('equipment.')
+  const effectiveEnhanceLvl =
+    isEquipment && Number.isFinite(enhancementLevel)
+      ? Math.min(ENHANCE_MAX_LEVEL, Math.max(0, Math.floor(enhancementLevel)))
+      : 0
   const playerRealmLevel = useGameStore((state) => state.stats?.realmLevel) ?? 1
   const toolTechnique = eqDef ? resolveEquipmentTechnique(eqDef) : undefined
   const toolTechniqueExp = useGameStore((state) =>
@@ -270,7 +274,7 @@ function ItemTooltipCardContent({
       description={metadata.description}
       lines={effectLines}
       stats={stats}
-      title={enhancementLevel > 0 ? `${metadata.label} +${enhancementLevel}` : metadata.label}
+      title={effectiveEnhanceLvl > 0 ? `${metadata.label} +${effectiveEnhanceLvl}` : metadata.label}
       titleIcon={resolveItemIconUrl(itemId)}
     />
   )
@@ -2550,7 +2554,10 @@ export function extractEquipmentBonusItems(
   if (!equipment) return []
   const t = getT()
   const items: BonusAsideItem[] = []
-  const enhanceScale = Math.pow(1.05, enhancementLevel)
+  const clampedLvl = Number.isFinite(enhancementLevel)
+    ? Math.min(ENHANCE_MAX_LEVEL, Math.max(0, Math.floor(enhancementLevel)))
+    : 0
+  const enhanceScale = Math.pow(1.05, clampedLvl)
 
   if (equipment.baseStatRatios) {
     for (const [key, val] of Object.entries(equipment.baseStatRatios)) {
@@ -2668,11 +2675,14 @@ export function createEquipmentBonusAsideCard(
   enhancementLevel = 0,
   title?: string
 ): FloatingAsideCard | null {
-  const items = extractEquipmentBonusItems(equipment, enhancementLevel)
+  const clampedLvl = Number.isFinite(enhancementLevel)
+    ? Math.min(ENHANCE_MAX_LEVEL, Math.max(0, Math.floor(enhancementLevel)))
+    : 0
+  const items = extractEquipmentBonusItems(equipment, clampedLvl)
   if (items.length === 0) return null
   const t = getT()
   const formattedTitle = title
-    ? `${title}${enhancementLevel > 0 ? ` +${enhancementLevel}` : ''}`
+    ? `${title}${clampedLvl > 0 ? ` +${clampedLvl}` : ''}`
     : t('market.aside.equipmentStats')
   return createBonusAsideCard({
     id: `aside-eq-bonus-${equipment.slot || 'equip'}`,
@@ -2892,8 +2902,12 @@ export function ItemReference({
     equipmentDefinition: equipmentDef,
     t,
   })
-  const lvl = Math.max(0, Math.floor(enhancementLevel ?? 0))
-  const isMaxEnhanced = lvl >= ENHANCE_MAX_LEVEL
+  const isEquipment = Boolean(equipmentDef || itemId.startsWith('equipment.'))
+  const rawLvl = typeof enhancementLevel === 'number' && Number.isFinite(enhancementLevel)
+    ? Math.floor(enhancementLevel)
+    : 0
+  const lvl = isEquipment ? Math.min(ENHANCE_MAX_LEVEL, Math.max(0, rawLvl)) : 0
+  const isMaxEnhanced = isEquipment && lvl >= ENHANCE_MAX_LEVEL
   const displayLabel = resolveEnhancedAssetDisplayLabel(
     t,
     itemId,

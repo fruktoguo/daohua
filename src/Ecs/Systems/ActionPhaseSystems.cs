@@ -143,7 +143,7 @@ public sealed class TravelActionProgressSystem : YuoSystem<EcsActionExecutionCom
         var mutations = execution.Core;
         var arrived = AdvanceTravelProgress(execution.Player, round.Action, travel,
             execution.Catalog, execution.Cursor, execution.WorkingWallet, mutations.Deltas,
-            ref remaining, ref idleSkillChanged, ref mutations.EventTail);
+            ref remaining, ref idleSkillChanged, ref mutations.EventTail, execution);
         // 抵达消费者及后续订阅者须共享移动结束时标，推进预算取本窗口裁剪后的剩余时长。
         execution.RemainingSeconds = remaining;
         execution.Cursor = execution.WindowStart.AddSecondsExact(execution.WindowElapsedSeconds - remaining);

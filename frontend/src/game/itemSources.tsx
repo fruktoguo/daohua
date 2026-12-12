@@ -3,7 +3,7 @@ import { getT, type TFunction } from '../i18n'
 import { GANWU_ITEM_ID } from './actionCalculations'
 import { localeListSep, resolveAssetName, resolveLocalizedEntityName } from './entityNames'
 import { useGameStore } from './gameStore'
-import { resolveActionLevel } from './ids'
+import { isGanwuCostAction, resolveActionLevel } from './ids'
 import type {
   ActionDefinition,
   CombatantDefinition,
@@ -85,6 +85,8 @@ export interface ItemActionSource {
   category: 'crafting' | 'gathering'
   technique?: string | null
   level?: number
+  /** 是否仅按角色境界门槛解锁（如消耗感悟炼制的筑基丹、逆天改命丹，不受技艺等级门槛限制） */
+  realmOnlyUnlock?: boolean
   amount: number
   /** 单次执行消耗原料清单（供独立图鉴展示制造配方明细与链式跳转） */
   inputs?: ReadonlyArray<{ itemId: string; amount: number; foundationCostRatio?: number }>
@@ -415,6 +417,7 @@ function rebuildIndexIfNeeded(
         category: isCrafting ? 'crafting' : 'gathering',
         technique: action.technique,
         level: action.level ?? resolveActionLevel(action, safeItems, safeEquipment, encounters),
+        realmOnlyUnlock: isGanwuCostAction(action),
         amount: y.amount,
         inputs: inputList.length > 0 ? inputList : undefined,
         durationSeconds: action.durationSeconds,
@@ -964,7 +967,11 @@ function ItemSourcesAsideContent({
                     )}
                     <span className="daohua-source-aside-meta">
                       {srcInputId ? c.actionName : techLabel}
-                      {c.level ? ` Lv.${c.level}` : ''}
+                      {c.level
+                        ? c.realmOnlyUnlock
+                          ? ` · ${t('common.itemCodex.realmLevelReq', { level: c.level })}`
+                          : ` Lv.${c.level}`
+                        : ''}
                     </span>
                   </div>
                   <div className="daohua-source-aside-row-right">

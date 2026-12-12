@@ -5,6 +5,10 @@ import { resolveEncounterOrDungeon, type GameDataCatalog } from './catalog.ts'
 import {
   advanceCombatPreparationCore,
   completeCombatAdvanceCore,
+  drainCombatSustainedSlots,
+  hasDepletedCombatSustainedSlot,
+  injectSustainedCombatBuffs,
+  rechargeCombatSustainedSlots,
   restoreCombatBattle,
 } from './combatActionRules.ts'
 import { CombatBoundaryHookDispatcher, advanceCombatTo } from './combatEngine.ts'
@@ -355,6 +359,7 @@ function advanceCombatAction(
   }
 
   const battleFrom = battleState.elapsedSeconds
+  let sustainedDrainedUntil = battleFrom
   let combatResult
   let evaluateWindowEndConsumables: (() => void) | null = null
   if (consumableSchedule === ConsumableScheduleMode.EventDriven && wallet !== null) {
@@ -366,6 +371,33 @@ function advanceCombatAction(
       wakeDelta: CombatFactDelta | null = null,
     ) => {
       for (let pass = 0; pass < 256; pass++) {
+        let progressed = false
+        if (!panelFrozen && hasDepletedCombatSustainedSlot(player, catalog)) {
+          const stepConsumed = Math.max(0, liveState.elapsedSeconds - sustainedDrainedUntil)
+          drainCombatSustainedSlots(
+            player,
+            catalog,
+            stepConsumed,
+            wallAtTicks,
+            action.actionId,
+            events,
+          )
+          sustainedDrainedUntil = liveState.elapsedSeconds
+          if (
+            rechargeCombatSustainedSlots(
+              player,
+              catalog,
+              wallet,
+              ticksToUnixSeconds(wallAtTicks),
+              liveState,
+              deltas,
+              events,
+            )
+          ) {
+            injectSustainedCombatBuffs(player, catalog, liveState)
+            progressed = true
+          }
+        }
         const spent = activateInstantConsumables(
           player,
           catalog,
@@ -375,13 +407,16 @@ function advanceCombatAction(
           live,
           liveState,
           deltas,
-          pass === 0 ? wakeDelta : null,
+          pass === 0 && !progressed ? wakeDelta : null,
         )
-        if (spent.length === 0) break
-        for (let i = 0; i < spent.length; i++) {
-          const d = spent[i]
-          addAssetDeltaMap(deltas, d.itemId, d.quantityDelta, d.variant)
+        if (spent.length > 0) {
+          for (let i = 0; i < spent.length; i++) {
+            const d = spent[i]
+            addAssetDeltaMap(deltas, d.itemId, d.quantityDelta, d.variant)
+          }
+          progressed = true
         }
+        if (!progressed) break
       }
     }
 
@@ -442,6 +477,7 @@ function advanceCombatAction(
           deltas,
           events,
           wallet,
+          sustainedDrainedUntil,
         )
       }
     }
@@ -465,6 +501,8 @@ function advanceCombatAction(
     deltas,
     events,
     wallet,
+    sustainedDrainedUntil,
   )
+  sustainedDrainedUntil = battleState.elapsedSeconds
   evaluateWindowEndConsumables?.()
 }

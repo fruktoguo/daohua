@@ -79,6 +79,7 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     // —— 战斗段句柄与事件收集 ——
     internal CombatEncounterComponent? Battle;
     internal double BattleFrom;
+    internal double BattleSustainedDrainedUntil;
     internal double BattleTarget;
     internal bool CombatStepDue;
     internal readonly List<CombatEvent> BattleEvents = [];
@@ -153,7 +154,7 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         component.Duration = component.Multiplier = 0;
         component.RoundDue = false;
         component.Battle = null;
-        component.BattleFrom = component.BattleTarget = 0;
+        component.BattleFrom = component.BattleSustainedDrainedUntil = component.BattleTarget = 0;
         component.CombatStepDue = false;
         component.BattleEvents.Clear();
         component.BattleDeaths.Clear();

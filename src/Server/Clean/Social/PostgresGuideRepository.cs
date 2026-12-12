@@ -114,7 +114,7 @@ public sealed partial class PostgresGuideRepository(
         TimeSpan.FromMilliseconds(400)
     ];
 
-    [GeneratedRegex(@"\{\{(?:item|order|party|location|map|img|sticker):[^}]+\}\}|!\[[^\]]*\]\([^)]+\)|[#>*`\-]", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\{\{(?:img|sticker):[^}]+\}\}|!\[[^\]]*\]\([^)]+\)|[#>*`]", RegexOptions.Compiled)]
     private static partial Regex MarkupStripRegex();
 
     /// <summary>计算北京时间（UTC+8）当前自然日与当日结束零点（即次日 00:00:00+08:00，返回 UTC 时间戳）。</summary>
@@ -146,11 +146,17 @@ public sealed partial class PostgresGuideRepository(
         return (tax, net);
     }
 
-    /// <summary>生成列表卡片摘要文本：付费帖严格只返回作者显式填写的导语，免费帖未填导语时截取纯文本前 120 字。</summary>
+    /// <summary>
+    /// 生成列表卡片摘要文本：付费帖严格只返回作者显式填写的导语（未填导语返回空串防剧透），
+    /// 仅剥离图片/表情等纯视觉标记与 Markdown 控制符，保留行内实体标记（如 <c>{{item:...}}</c>）供前端多语言还原。
+    /// </summary>
     public static string BuildSafeExcerpt(string summary, string body, double unlockPrice)
     {
         if (!string.IsNullOrWhiteSpace(summary))
-            return summary.Trim();
+        {
+            var strippedSummary = MarkupStripRegex().Replace(summary, " ");
+            return string.Join(' ', strippedSummary.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        }
         if (unlockPrice > 0d)
             return string.Empty;
 
@@ -167,7 +173,17 @@ public sealed partial class PostgresGuideRepository(
         foreach (var rune in input.EnumerateRunes())
         {
             if (count >= maxRunes)
-                return string.Concat(input.AsSpan(0, byteOrCharIndex), "…");
+            {
+                var cut = byteOrCharIndex;
+                var lastOpen = cut > 0 ? input.LastIndexOf("{{", cut - 1, StringComparison.Ordinal) : -1;
+                if (lastOpen >= 0)
+                {
+                    var closeAfterOpen = input.IndexOf("}}", lastOpen + 2, StringComparison.Ordinal);
+                    if (closeAfterOpen >= cut)
+                        cut = lastOpen;
+                }
+                return string.Concat(input.AsSpan(0, cut).TrimEnd(), "…");
+            }
             byteOrCharIndex += rune.Utf16SequenceLength;
             count++;
         }

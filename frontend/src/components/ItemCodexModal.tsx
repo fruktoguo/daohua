@@ -490,7 +490,11 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                                 </span>
                                 <span className="item-codex-subtext">
                                   {resolveTechniqueDisplayName(c.technique, t)}
-                                  {c.level ? ` Lv.${c.level}` : ''}
+                                  {c.level
+                                    ? c.realmOnlyUnlock
+                                      ? ` · ${t('common.itemCodex.realmLevelReq', { level: c.level })}`
+                                      : ` Lv.${c.level}`
+                                    : ''}
                                 </span>
                               </div>
                               <div className="item-codex-row-right">
@@ -691,7 +695,11 @@ const ItemCodexModalBody = memo(function ItemCodexModalBody({
                                 ) : (
                                   <span className="item-codex-entity-name">{entry.actionName}</span>
                                 )}
-                                <span className="item-codex-level">Lv.{entry.requiredLevel}</span>
+                                <span className="item-codex-level">
+                                  {entry.foundationCostRatio && entry.foundationCostRatio > 0
+                                    ? t('common.itemCodex.realmLevelReq', { level: entry.requiredLevel })
+                                    : `Lv.${entry.requiredLevel}`}
+                                </span>
                               </div>
                               <div className="item-codex-row-right">
                                 <span className="item-codex-cost">

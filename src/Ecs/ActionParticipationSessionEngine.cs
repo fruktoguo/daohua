@@ -69,15 +69,36 @@ public sealed class ActionParticipationSessionEngine
             if (_battle is not null)
             {
                 var next = CombatEventAdvanceSystem.NextBoundarySeconds(_battle, double.MaxValue);
-                return _advancedAt.AddSecondsExact(Math.Max(0, Math.Min(next - _battle.ElapsedSeconds, wake)));
+                return CeilingToAdvanceMillisecond(_advancedAt, Math.Max(0, Math.Min(next - _battle.ElapsedSeconds, wake)));
             }
             var expedition = Action.Expedition!;
             var phaseRemaining = Math.Max(0, expedition.PhaseDurationSeconds - expedition.PhaseElapsedSeconds);
             var untilRegen = 5d;
             foreach (var member in _members) untilRegen = Math.Min(untilRegen, 5 - member.Resources.RegenCarrySeconds);
             var seconds = phaseRemaining > 1e-9 ? Math.Min(phaseRemaining, untilRegen) : untilRegen;
-            return _advancedAt.AddSecondsExact(Math.Max(0, Math.Min(seconds, wake)));
+            return CeilingToAdvanceMillisecond(_advancedAt, Math.Max(0, Math.Min(seconds, wake)));
         }
+    }
+
+    /// <summary>
+    /// 将相对 <paramref name="baseAt"/> 的推进秒数向上进位到 <see cref="Advance"/> 的整毫秒时间网格：
+    /// <paramref name="deltaSeconds"/> 非正时原样返回 <paramref name="baseAt"/>；为正时返回不小于 <c>baseAt.AddSecondsExact(deltaSeconds)</c>
+    /// 且严格大于 <paramref name="baseAt"/>（至少 <c>(baseMs + 1) * 1ms</c>）的首个整毫秒 UTC 时间点。
+    /// </summary>
+    internal static DateTimeOffset CeilingToAdvanceMillisecond(DateTimeOffset baseAt, double deltaSeconds)
+    {
+        var utcBase = baseAt.ToUniversalTime();
+        if (double.IsNaN(deltaSeconds) || deltaSeconds <= 0) return utcBase;
+        var maxSeconds = (DateTimeOffset.MaxValue - utcBase).TotalSeconds;
+        if (!double.IsFinite(deltaSeconds) || deltaSeconds >= maxSeconds) return DateTimeOffset.MaxValue;
+        var raw = utcBase.AddSecondsExact(deltaSeconds);
+        var rem = raw.UtcTicks % TimeSpan.TicksPerMillisecond;
+        var ceilTicks = rem == 0 ? raw.UtcTicks : raw.UtcTicks + (TimeSpan.TicksPerMillisecond - rem);
+        var minNextMsTicks = DateTimeOffset.FromUnixTimeMilliseconds(utcBase.ToUnixTimeMilliseconds() + 1L).UtcTicks;
+        var targetTicks = Math.Max(ceilTicks, minNextMsTicks);
+        return targetTicks >= DateTimeOffset.MaxValue.UtcTicks
+            ? DateTimeOffset.MaxValue
+            : new DateTimeOffset(targetTicks, TimeSpan.Zero);
     }
 
     private ActionParticipationSessionEngine(ActionParticipationSpec spec, GameDataCatalog catalog,
@@ -1047,7 +1068,11 @@ public sealed class ActionParticipationSessionEngine
     private static long TicksUntilUnixBoundary(DateTimeOffset cursor, double cursorUnix, double targetUnix)
     {
         if (Systems.ActionExecutionRules.IsInfiniteOrBeyondMaxUnixBoundary(targetUnix)) return long.MaxValue;
-        if (targetUnix <= cursorUnix) return 1L;
+        if (targetUnix <= cursorUnix)
+        {
+            var rem = cursor.UtcTicks % TimeSpan.TicksPerMillisecond;
+            return rem == 0 ? TimeSpan.TicksPerMillisecond : TimeSpan.TicksPerMillisecond - rem;
+        }
         var candidate = cursor.AddSecondsExact(targetUnix - cursorUnix);
         while (candidate <= cursor || ToUnix(candidate) < targetUnix)
             candidate = DateTimeOffset.FromUnixTimeMilliseconds(candidate.ToUnixTimeMilliseconds() + 1);

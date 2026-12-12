@@ -204,6 +204,7 @@ internal static partial class ActionExecutionRules
                         }
                     }
                     e.BattleFrom = e.Battle.State.ElapsedSeconds;
+                    e.BattleSustainedDrainedUntil = e.BattleFrom;
                     e.BattleTarget = e.BattleFrom + e.RemainingSeconds;
                     e.BattleEvents.Clear();
                     e.BattleDeaths.Clear();

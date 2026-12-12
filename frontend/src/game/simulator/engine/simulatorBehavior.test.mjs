@@ -3752,3 +3752,308 @@ test('GA-FIX-20261212-50: 秘境团灭帧死亡计数补记、同帧复活与DoT
     liveCatalog.rawItems.delete(testFlatPillId)
   }
 })
+
+test('GA-FIX-20261212-59: 单人 PVE 条件型持续战斗消耗品（阵盘）在战内自然边界满足触发条件时即时补能并精确扣除剩余时长', async () => {
+  const { SimPlayerRuntime, assetKeyString } = await import('./simulationState.ts')
+  const { AutoUseBar } = await import('./rules.ts')
+  const liveCatalogJson = JSON.parse(
+    fs.readFileSync(path.resolve(__dirname, '../data/simulatorCatalog.json'), 'utf8'),
+  )
+  const liveCatalog = buildGameDataCatalog(liveCatalogJson)
+
+  const formationItems = [...liveCatalog.items.values()].filter(
+    it =>
+      it.subCategory === 'formation' &&
+      it.consumable &&
+      it.consumable.isContinuous &&
+      !it.consumable.durable &&
+      it.consumable.durationSeconds > 0 &&
+      it.consumable.usableInBars.has(AutoUseBar.Combat) &&
+      Array.isArray(liveCatalog.rawItems.get(it.id)?.consumable?.buffs) &&
+      liveCatalog.rawItems.get(it.id).consumable.buffs.length > 0,
+  )
+  assert.ok(formationItems.length >= 2, '目录中应至少存在 2 种持续战斗阵盘用于双槽同窗验证')
+  const activeDisk = formationItems[0]
+  const conditionalDisk =
+    formationItems.find(it => it.id.includes('zhenyue')) ?? formationItems[1]
+  const conditionalBuffId = String(
+    liveCatalog.rawItems.get(conditionalDisk.id).consumable.buffs[0].buffId,
+  )
+
+  const realCombatAction = [...liveCatalog.actions.values()].find(
+    a => a.executionKind !== 'dungeon' && Boolean(a.combatEncounterId),
+  )
+  const baseMonster = [...liveCatalog.monsters.values()][0]
+  assert.ok(realCombatAction && baseMonster)
+
+  const testMonsterId = 'monster.test-midwindow-heavy-hitter'
+  try {
+    const baseProfile = createDefaultProfile(liveCatalog)
+    const runtime = new SimPlayerRuntime({
+      playerId: 'p-sustained-wake',
+      displayName: '阵修散人',
+      avatar: '',
+      lastSimulatedAtTicks: ticksFromUnixSeconds(1000),
+      realmLevel: 10,
+      experience: 0,
+      foundation: 0,
+      combatExperience: 0,
+      lifetimeExperience: 0,
+      ageSeconds: 0,
+      completedActions: 0,
+      normalKills: 0,
+      eliteKills: 0,
+      bossKills: 0,
+      totalDefeats: 0,
+      defeatedMonsterIds: new Set(),
+      traitIds: baseProfile.traitIds ?? [],
+      unlockedTraits: baseProfile.unlockedTraits ?? [],
+      traitLevelMap: null,
+      confirmedLinggen: null,
+      heavenGateEntered: false,
+      effectiveLinggen: { metal: 0, wood: 0, water: 0, fire: 0, earth: 0 },
+      genjiPoints: 0,
+      coreAttributes: {
+        staminaExp: 10_000,
+        meridiansExp: 5_000,
+        attackExp: 0,
+        boneExp: 0,
+        agilityExp: 0,
+        consciousnessExp: 0,
+      },
+      abilitySlots: [{ abilityId: null, level: 1 }],
+      abilityExperiences: {},
+      equipment: [],
+      equippedItemIds: [],
+      techniqueExperiences: {},
+      abilityTriggers: {},
+      consumableTriggers: {
+        [activeDisk.id]: [],
+        [conditionalDisk.id]: [
+          {
+            dependency: 'self',
+            condition: 'current-hp-percentage',
+            comparator: 'less-than',
+            value: 60,
+          },
+        ],
+      },
+      hitpoints: 500,
+      maxHitpoints: 500,
+      manapoints: 200,
+      maxManapoints: 200,
+      attackPower: 10,
+      defense: 0,
+      regenCarrySeconds: 0,
+      combatSkills: null,
+      combatBuffCarry: [],
+      buffs: [],
+      autoUseSlots: [
+        {
+          actionType: AutoUseBar.Combat,
+          slotIndex: 0,
+          itemId: activeDisk.id,
+          quantity: 2,
+          enabled: true,
+          remainingDurationSeconds: 20.0,
+          cooldownUntilUnixSeconds: 0,
+          group: 'general',
+        },
+        {
+          actionType: AutoUseBar.Combat,
+          slotIndex: 1,
+          itemId: conditionalDisk.id,
+          quantity: 3,
+          enabled: true,
+          remainingDurationSeconds: 0,
+          cooldownUntilUnixSeconds: 0,
+          group: 'general',
+        },
+      ],
+      respawnPolicy: 0,
+      respawnTargetPlayerId: null,
+      worldNodeId: [...(realCombatAction.allowedNodeIds ?? [])][0] ?? 'node.yunxi-village',
+      nodeBuildingEffects: {
+        explorationSpeedRatio: 0,
+        explorationOutputRatio: 0,
+        alchemySpeedRatio: 0,
+        alchemyOutputRatio: 0,
+        cultivationOutputRatio: 0,
+        combatHitpointRegen: 0,
+        combatDamageReductionRatio: 0,
+        monsterWeakenRatio: 0,
+        gatheringSpeedRatio: 0,
+        miningSpeedRatio: 0,
+        forgingSpeedRatio: 0,
+        talismanSpeedRatio: 0,
+        formationSpeedRatio: 0,
+        enhancementSpeedRatio: 0,
+        combatManapointRegen: 0,
+      },
+      loopEnabled: true,
+      simulationCarrySeconds: 0,
+      wallet: new Map(),
+    })
+
+    const combatStats = runtime.resolveAttributesForCombat(liveCatalog, [], null)
+    const maxHp = combatStats.maxHitpoints
+    liveCatalog.monsters.set(testMonsterId, {
+      ...baseMonster,
+      id: testMonsterId,
+      name: '破阵重锤妖',
+      skills: [],
+      stats: createCombatantStats(
+        20_000,
+        Math.ceil(maxHp * 0.3),
+        10,
+        100_000,
+        0,
+        0,
+        CombatDamageKind.True,
+        { attackIntervalSeconds: 10.0, critChancePoints: -10_000 },
+      ),
+    })
+    // 起始气血设为 75%（高于 60% 阈值，进窗瞬间不触发）；t=1.6s 受击后跌破 60% 立即唤醒条件阵盘
+    const initialHp = Math.floor(maxHp * 0.75)
+    runtime.state.maxHitpoints = maxHp
+    runtime.state.hitpoints = initialHp
+
+    runtime.actions.push({
+      id: 'act-sustained-midwindow',
+      actionId: realCombatAction.id,
+      difficulty: 0,
+      pvpEnabled: false,
+      remainingRepeats: -1,
+      completedRepeats: 0,
+      status: ActionQueueStatus.Running,
+      progressSeconds: 0,
+      durationSeconds: 10,
+      startedAtTicks: ticksFromUnixSeconds(1000),
+      participation: null,
+      expedition: {
+        encounterId: realCombatAction.combatEncounterId,
+        dungeonId: null,
+        dungeonCurrentWave: 1,
+        dungeonTotalWaves: 1,
+        seed: 7n,
+        waveNumber: 1,
+        phase: CombatExpeditionPhase.Combat,
+        phaseElapsedSeconds: 0,
+        phaseDurationSeconds: 0,
+        battleElapsedSeconds: 0,
+        outcome: CombatOutcome.Running,
+        playerHitpoints: initialHp,
+        playerManapoints: combatStats.maxManapoints,
+        playerNextAttackAtSeconds: 10.0,
+        playerAttackCount: 0,
+        playerThreat: 100,
+        playerRespawnAtSeconds: null,
+        selfIndex: 0,
+        playerWaveAbilities: null,
+        recentEvents: null,
+        entryPreCombatHitpoints: null,
+        entryPreCombatManapoints: null,
+        playerState: {
+          hitpoints: initialHp,
+          manapoints: combatStats.maxManapoints,
+          shield: 0,
+          nextAttackAtSeconds: 10.0,
+          attackCount: 0,
+          skillCastCount: 0,
+          pendingSkillIndex: -1,
+          threat: 100,
+          threatBonusPoints: 0,
+          bonusAbsorptionPoints: 0,
+          skillCooldownUntil: null,
+          skillCooldowns: [],
+          buffs: [],
+          respawnAtSeconds: null,
+          respawnPolicy: 0,
+          respawnTargetIndex: -1,
+          respawnDeadlineSeconds: null,
+          respawnWaitingUntilSeconds: null,
+          traits: [],
+          traitLevels: null,
+        },
+        allies: null,
+        enemies: [
+          {
+            enemyId: testMonsterId,
+            pendingAction: null,
+            pendingActionDurationSeconds: 0,
+            state: {
+              hitpoints: 20_000,
+              manapoints: 100,
+              shield: 0,
+              nextAttackAtSeconds: 1.6,
+              attackCount: 0,
+              skillCastCount: 0,
+              pendingSkillIndex: -1,
+              threat: 100,
+              threatBonusPoints: 0,
+              bonusAbsorptionPoints: 0,
+              skillCooldownUntil: null,
+              skillCooldowns: [],
+              buffs: [],
+              respawnAtSeconds: null,
+              respawnPolicy: 0,
+              respawnTargetIndex: -1,
+              respawnDeadlineSeconds: null,
+              respawnWaitingUntilSeconds: null,
+              traits: [],
+              traitLevels: null,
+            },
+          },
+        ],
+      },
+    })
+
+    const initialAssets = new Map([
+      [assetKeyString(activeDisk.id, ''), 2],
+      [assetKeyString(conditionalDisk.id, ''), 3],
+    ])
+    const res = advanceSimulationTo(
+      runtime,
+      ticksFromUnixSeconds(1005),
+      liveCatalog,
+      initialAssets,
+    )
+
+    // 1) 条件阵盘必须在 t=1001.6s（战内自然受击边界）立即激活，绝不延迟到 t=1005s 窗口收尾
+    const activatedEv = res.events.find(
+      ev => ev.code === 'auto-use.activated' && ev.itemDeltas?.[conditionalDisk.id] === -1,
+    )
+    assert.ok(activatedEv, '受击跌破 60% 气血时应触发条件阵盘自动使用事件')
+    assert.ok(
+      Math.abs(ticksToUnixSeconds(activatedEv.atTicks) - 1001.6) < 1e-6,
+      `条件阵盘激活时刻应精确为 1001.6s，实际=${ticksToUnixSeconds(activatedEv.atTicks)}`,
+    )
+    assert.deepEqual(res.assetDeltas, [
+      { itemId: conditionalDisk.id, variant: '', quantity: -1 },
+    ])
+
+    // 2) 窗口收尾在 t=1005.0s：条件阵盘自 1.6s 生效至 5.0s 仅消耗 3.4s；原已生效槽精确消耗 1.6 + 3.4 = 5.0s（零双扣）
+    const expectedConditionalRem = conditionalDisk.consumable.durationSeconds - (5.0 - 1.6)
+    assert.ok(
+      Math.abs(runtime.state.autoUseSlots[1].remainingDurationSeconds - expectedConditionalRem) < 1e-9,
+      `条件阵盘剩余时长应为 ${expectedConditionalRem}，实际=${runtime.state.autoUseSlots[1].remainingDurationSeconds}`,
+    )
+    assert.ok(
+      Math.abs(runtime.state.autoUseSlots[0].remainingDurationSeconds - 15.0) < 1e-9,
+      `同窗已激活持续槽总扣减应精确为 5.0s（剩余 15.0s），实际=${runtime.state.autoUseSlots[0].remainingDurationSeconds}`,
+    )
+
+    // 3) 战内玩家单位已立即挂载该阵盘增益（resetOnWave=true，到期时刻精确对齐 1.6 + durationSeconds）
+    const battleBuff = runtime.actions[0].expedition?.playerState?.buffs?.find(
+      b => b.buffId === conditionalBuffId,
+    )
+    assert.ok(battleBuff, '战内玩家快照应立即持有条件阵盘注入的战斗 Buff')
+    assert.equal(battleBuff.resetOnWave, true)
+    assert.ok(
+      Math.abs(battleBuff.expiresAtSeconds - (1.6 + conditionalDisk.consumable.durationSeconds)) < 1e-9,
+      `战内阵盘 Buff 到期秒数应为 ${1.6 + conditionalDisk.consumable.durationSeconds}，实际=${battleBuff.expiresAtSeconds}`,
+    )
+  } finally {
+    liveCatalog.monsters.delete(testMonsterId)
+  }
+})

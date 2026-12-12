@@ -99,6 +99,32 @@ public sealed class CombatPveConsumableSystem : YuoSystem<CombatEncounterCompone
         var context = host.PhaseContext!;
         var work = context.PveConsumables!.Value;
         var e = work.Execution;
+        var encounter = context.Encounter;
+        if (e.PreparedAction is { } action
+            && action.Participation?.Spec is null
+            && e.Definition is { } definition
+            && CombatActionRules.HasRechargeableCombatSustainedCandidate(e.Player, e.Catalog, encounter))
+        {
+            Dictionary<AssetKey, double>? sustainedDeltas = null;
+            var eventTail = e.Core.EventTail;
+            var stepConsumed = Math.Max(0, encounter.ElapsedSeconds - e.BattleSustainedDrainedUntil);
+            CombatSustainedItemSystem.Apply(e, e.Player, e.Catalog, e.WorkingWallet, encounter,
+                action.Id, definition.Id, work.At, ref sustainedDeltas, ref eventTail, stepConsumed);
+            e.Core.EventTail = eventTail;
+            e.BattleSustainedDrainedUntil = encounter.ElapsedSeconds;
+            if (sustainedDeltas is { Count: > 0 })
+            {
+                foreach (var (asset, qty) in sustainedDeltas)
+                {
+                    if (qty == 0) continue;
+                    var delta = new AssetDelta(e.Player.PlayerId, asset, qty, "simulation");
+                    e.WorkingWallet.Apply(delta);
+                    e.Request.AddAsset(delta);
+                }
+                e.Changed = true;
+                e.Versions.MarkRequestChanged(true);
+            }
+        }
         for (var pass = 0; pass < 256; pass++)
         {
             // 首趟按边界事实增量唤醒；级联自身变化只在后续趟全量复查时可见。

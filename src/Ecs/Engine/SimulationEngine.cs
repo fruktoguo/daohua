@@ -789,7 +789,8 @@ public static partial class SimulationEngine
             callWall = target.AddSecondsExact(-remainingSeconds);
             // 参与会话仍读取开打时的定格面板；参考批次只记录用品差量，不直接写钱包。
             reference = new ReferenceCombatConsumableWindow(player, gameData, assetBalances, live,
-                action.Participation?.Spec is not null, events ??= new(), deltas ??= new());
+                action.Participation?.Spec is not null, events ??= new(), deltas ??= new(),
+                action.Id, definition.Id, battleFrom);
             reference.Evaluate(callWall, battleState);
             var wake = new CombatBoundaryWakeWindow(battleState, reference, callWall);
             combatResult = Systems.CombatEventAdvanceSystem.AdvanceWindow(battleState, battleFrom + remainingSeconds, wake);
@@ -801,7 +802,9 @@ public static partial class SimulationEngine
         if (combatResult.Outcome != CombatOutcome.Running) live?.Release(action);
         CompleteCombatAdvanceCore(player, action, definition, encounter, gameData, battleState, combatResult,
             from, target, ref remainingSeconds, ref deltas, ref events, ref completedActions, ref completedRepeats,
-            assetBalances);
+            assetBalances, sustainedDrainedUntil: reference?.SustainedDrainedUntil);
+        if (reference is not null)
+            reference.SustainedDrainedUntil = battleState.ElapsedSeconds;
         if (reference is not null && battleState.Outcome == CombatOutcome.Running)
         {
             reference.Evaluate(callWall.AddSecondsExact(battleState.ElapsedSeconds - battleFrom), battleState);
@@ -812,7 +815,7 @@ public static partial class SimulationEngine
                     new CombatAdvanceResult(battleState.EncounterId, battleState.ElapsedSeconds, battleState.ElapsedSeconds,
                         battleState.Outcome, [], battleState.Sequence),
                     from, target, ref remainingSeconds, ref deltas, ref events, ref completedActions, ref completedRepeats,
-                    assetBalances);
+                    assetBalances, sustainedDrainedUntil: reference.SustainedDrainedUntil);
             }
         }
     }

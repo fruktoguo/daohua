@@ -32,8 +32,9 @@ import { shareToChat } from '../game/chatShare'
 import { calculateRealmInfo } from '../game/combatConstants'
 import { formatNumber } from '../game/format'
 import { useForumStore } from '../game/forumStore'
-import { countUnicodeRunes, GUIDE_MAX_PRICE_STONES } from '../game/guideMarkup'
+import { countUnicodeRunes, formatGuideExcerptPlainText, GUIDE_MAX_PRICE_STONES } from '../game/guideMarkup'
 import { useGameStore } from '../game/gameStore'
+import { findEquipmentInCatalog, findItemInCatalog } from '../game/ids'
 import { useSocialStore } from '../game/socialStore'
 import { useUiStore } from '../uiStore'
 import { useT } from '../i18n'
@@ -136,11 +137,31 @@ const GuidePostCard = memo(function GuidePostCard({
   onInspectAuthor: (authorId: string) => void
 }): React.JSX.Element {
   const t = useT()
+  const items = useGameStore(state => state.items)
+  const equipment = useGameStore(state => state.equipment)
+  const maps = useGameStore(state => state.maps)
   const realmInfo = useMemo(() => calculateRealmInfo(0, item.authorRealmLevel), [item.authorRealmLevel, t])
   const board: ForumBoard = item.board ?? 'guide'
   const status = item.status ?? 'open'
   const isPaid = board === 'guide' && item.unlockPrice > 0
   const commentCount = item.commentCount ?? 0
+  const excerptText = useMemo(() => {
+    if (!item.excerpt) return ''
+    return formatGuideExcerptPlainText(item.excerpt, t, {
+      isEquipmentItem: itemId =>
+        itemId.startsWith('equipment.') || Boolean(findEquipmentInCatalog(equipment, itemId)),
+      resolveCatalogItemName: itemId =>
+        findItemInCatalog(items, itemId)?.name ?? findEquipmentInCatalog(equipment, itemId)?.name,
+      resolveCatalogNodeName: nodeId => {
+        for (const m of maps) {
+          if (m.mapId === nodeId) return m.name
+          const found = m.nodes.find(n => n.nodeId === nodeId)
+          if (found) return found.name
+        }
+        return undefined
+      },
+    })
+  }, [equipment, item.excerpt, items, maps, t])
 
   return (
     <article
@@ -206,8 +227,8 @@ const GuidePostCard = memo(function GuidePostCard({
         </div>
       </div>
 
-      {item.excerpt ? (
-        <p className="guide-card-excerpt">{item.excerpt}</p>
+      {excerptText ? (
+        <p className="guide-card-excerpt">{excerptText}</p>
       ) : isPaid && !item.isUnlocked ? (
         <p className="guide-card-excerpt is-locked-hint">{t('social.guide.lockedNoSummaryHint')}</p>
       ) : null}

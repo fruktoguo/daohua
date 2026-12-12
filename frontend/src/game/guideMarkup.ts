@@ -1,4 +1,11 @@
+import type { TFunction } from '../i18n/index.ts'
 import { clampChatEnhancementLevel } from './chatMarkup.ts'
+import {
+  isDefaultZongmenResidenceLabel,
+  isExternalLocaleActive,
+  resolveEnhancedAssetDisplayLabel,
+  resolveLocalizedEntityName,
+} from './entityNames.ts'
 import { QQ_EMOJI_MAP } from './qqEmojis.ts'
 
 /**
@@ -366,12 +373,16 @@ export function parseGuideInlines(line: string, allowBold = true): GuideInlineNo
           appendText(result, fullMatch)
         }
       } else if (GUIDE_ENTITY_KIND_SET.has(kind)) {
+        const isAbilityBuff = kind === 'buff' && payload.startsWith('ability-buff:')
         const pipeIdx = payload.indexOf('|')
-        const colonIdx = payload.indexOf(':')
+        const colonIdx = payload.indexOf(':', isAbilityBuff ? 'ability-buff:'.length : 0)
         const idx = pipeIdx >= 0 ? pipeIdx : colonIdx
         const entityId = (idx >= 0 ? payload.slice(0, idx) : payload).trim()
         const entityLabel = idx >= 0 ? payload.slice(idx + 1).trim() : ''
-        if (entityId && /^[a-zA-Z0-9._-]+$/.test(entityId)) {
+        const validEntityId = isAbilityBuff
+          ? /^ability-buff:[a-zA-Z0-9._-]+$/.test(entityId)
+          : /^[a-zA-Z0-9._-]+$/.test(entityId)
+        if (entityId && validEntityId) {
           result.push({
             type: 'entity',
             entityType: kind as GuideEntityReferenceKind,
@@ -520,6 +531,148 @@ export function parseGuideBlocks(body: string): GuideBlockNode[] {
   }
 
   return blocks
+}
+
+/** 论坛列表摘要纯文本化可选目录查询器 */
+export interface GuideExcerptPlainTextOptions {
+  isEquipmentItem?: (itemId: string) => boolean
+  resolveCatalogItemName?: (itemId: string) => string | undefined
+  resolveCatalogNodeName?: (nodeId: string) => string | undefined
+}
+
+const LINGGEN_ELEMENT_I18N_KEYS: Readonly<
+  Record<
+    GuideLinggenElement,
+    | 'insight.heavenGate.element.metal'
+    | 'insight.heavenGate.element.wood'
+    | 'insight.heavenGate.element.water'
+    | 'insight.heavenGate.element.fire'
+    | 'insight.heavenGate.element.earth'
+  >
+> = {
+  metal: 'insight.heavenGate.element.metal',
+  wood: 'insight.heavenGate.element.wood',
+  water: 'insight.heavenGate.element.water',
+  fire: 'insight.heavenGate.element.fire',
+  earth: 'insight.heavenGate.element.earth',
+}
+
+function flattenGuideInlinesToPlainText(
+  nodes: readonly GuideInlineNode[],
+  t: TFunction,
+  options?: GuideExcerptPlainTextOptions,
+): string {
+  let out = ''
+  for (const node of nodes) {
+    switch (node.type) {
+      case 'text':
+        out += node.text
+        break
+      case 'bold':
+        out += flattenGuideInlinesToPlainText(node.children, t, options)
+        break
+      case 'code':
+        out += node.code
+        break
+      case 'qqEmoji':
+      case 'image':
+        break
+      case 'tip':
+        out += node.label
+        break
+      case 'item': {
+        const isEquip = options?.isEquipmentItem
+          ? options.isEquipmentItem(node.itemId)
+          : node.itemId.startsWith('equipment.')
+        const effectiveLvl = isEquip ? Math.min(20, Math.max(0, node.enhancementLevel)) : 0
+        const itemLabel = resolveEnhancedAssetDisplayLabel(
+          t,
+          node.itemId,
+          effectiveLvl,
+          undefined,
+          options?.resolveCatalogItemName?.(node.itemId),
+        )
+        out += node.amount && node.amount > 0 ? `${itemLabel} ×${node.amount}` : itemLabel
+        break
+      }
+      case 'location': {
+        const candidateName = isDefaultZongmenResidenceLabel(node.name)
+          ? t('social.zongmen.residenceLabel')
+          : node.name
+        out += resolveLocalizedEntityName(
+          t,
+          'location',
+          node.nodeId,
+          candidateName,
+          options?.resolveCatalogNodeName?.(node.nodeId),
+        )
+        break
+      }
+      case 'linggen': {
+        const elemChar = t(LINGGEN_ELEMENT_I18N_KEYS[node.element])
+        const fullName = t('social.guide.linggenTitle', { element: elemChar })
+        const ignoreCjkAlias = Boolean(
+          node.label && isExternalLocaleActive() && /[\u4e00-\u9fff]/.test(node.label),
+        )
+        out += !node.label || ignoreCjkAlias ? fullName : node.label
+        break
+      }
+      case 'entity': {
+        out += resolveLocalizedEntityName(t, node.entityType, node.id, node.label)
+        break
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * 将论坛列表摘要（excerpt）中的 16 类行内富文本胶囊、Markdown 语法及服务端定长截断残留的半截 `{{...`
+ * 安全降级为当前语言的纯文本摘要（剥离图片与内置表情，折叠多余空白）。
+ */
+export function formatGuideExcerptPlainText(
+  rawExcerpt: string | null | undefined,
+  t: TFunction,
+  options?: GuideExcerptPlainTextOptions,
+): string {
+  if (!rawExcerpt) return ''
+  const hadEllipsis = /\{\{[^}]*(?:…|\.{3})\s*$/.test(rawExcerpt)
+  const sanitized = rawExcerpt.replace(/\{\{[^}]*$/, hadEllipsis ? '…' : '')
+  const blocks = parseGuideBlocks(sanitized)
+  const parts: string[] = []
+  for (const block of blocks) {
+    switch (block.type) {
+      case 'heading': {
+        const text = flattenGuideInlinesToPlainText(block.inlines, t, options).trim()
+        if (text) parts.push(text)
+        break
+      }
+      case 'hr':
+        break
+      case 'codeBlock': {
+        const text = block.code.trim()
+        if (text) parts.push(text)
+        break
+      }
+      case 'blockquote':
+      case 'paragraph': {
+        for (const lineNodes of block.lines) {
+          const text = flattenGuideInlinesToPlainText(lineNodes, t, options).trim()
+          if (text) parts.push(text)
+        }
+        break
+      }
+      case 'unorderedList':
+      case 'orderedList': {
+        for (const itemNodes of block.items) {
+          const text = flattenGuideInlinesToPlainText(itemNodes, t, options).trim()
+          if (text) parts.push(text)
+        }
+        break
+      }
+    }
+  }
+  return parts.join(' ').replace(/\s+/g, ' ').trim()
 }
 
 /** 在编辑器文本指定选区插入或包裹内容，返回新文本与新光标区间 */

@@ -1413,6 +1413,7 @@ export const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   ITEM_NOT_SELLABLE: 'common.net.cmdError.itemNotSellable',
   AVATAR_LOCKED: 'common.net.cmdError.avatarLocked',
   FREE_AVATAR_UNAVAILABLE: 'common.net.cmdError.freeAvatarUnavailable',
+  INVALID_AVATAR: 'common.net.cmdError.invalidAvatar',
   DUPLICATE: 'common.net.cmdError.duplicate',
   EXPIRED: 'common.net.cmdError.expired',
   INVALID_ACTION_TYPE: 'common.net.invalidCommand',
@@ -1572,10 +1573,10 @@ export function resolveCommandResultNotice(
       return null
     }
   }
-  if (!result.succeeded && isExternalLocaleActive()) {
+  if (!result.succeeded && (isExternalLocaleActive() || !result.message)) {
     const mappedKey = COMMAND_ERROR_I18N_KEYS[result.code] ?? WS_ERROR_I18N_KEYS[result.code]
     if (mappedKey) return t(mappedKey)
-    return t('common.net.invalidCommand')
+    if (isExternalLocaleActive()) return t('common.net.invalidCommand')
   }
   return result.message || null
 }

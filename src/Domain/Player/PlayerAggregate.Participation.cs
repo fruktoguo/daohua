@@ -151,11 +151,9 @@ public sealed partial class PlayerAggregate
                             talismanCooldownsChanged = true;
                         }
                     }
-                    else if (clock.Group == AutoUseSlotState.SlotGroupAbility
-                        && Combat.TalismanCooldowns.TryGetValue(clock.ItemId, out var prevCooldown)
-                        && prevCooldown <= now)
+                    else if (!HasActiveConsumableClock(consumableSlots, clock.ItemId, now)
+                        && Combat.TalismanCooldowns.Remove(clock.ItemId))
                     {
-                        Combat.TalismanCooldowns.Remove(clock.ItemId);
                         talismanCooldownsChanged = true;
                     }
                 }
@@ -206,6 +204,21 @@ public sealed partial class PlayerAggregate
         return new(PlayerId, settlement.From, settlement.To, (settlement.To - settlement.From).TotalSeconds,
             completed, completed, settlement.AssetDeltas, settlement.Events, StateVersion, true,
             settlement.DroppedEventCount);
+    }
+
+    private static bool HasActiveConsumableClock(
+        IReadOnlyList<SessionConsumableSlot> slots,
+        string itemId,
+        double nowUnixSeconds)
+    {
+        for (var i = 0; i < slots.Count; i++)
+        {
+            var entry = slots[i];
+            if (entry.CooldownUntilUnixSeconds > nowUnixSeconds
+                && string.Equals(entry.ItemId, itemId, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>

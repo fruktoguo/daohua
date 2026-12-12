@@ -369,12 +369,13 @@ internal static class CombatActionRules
         ActionDefinition definition, CombatEncounterDefinition encounter, GameDataCatalog gameData,
         CombatEncounterState battleState, CombatAdvanceResult combatResult, DateTimeOffset from, DateTimeOffset target,
         ref double remainingSeconds, ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events,
-        ref double completedActions, ref double completedRepeats, AssetWallet? assetBalances = null)
+        ref double completedActions, ref double completedRepeats, AssetWallet? assetBalances = null,
+        double? sustainedDrainedUntil = null)
     {
         List<DuelStagedItem>? stagedItems = null;
         CompleteCombatAdvanceCore(player, action, definition, encounter, gameData, battleState, combatResult,
             from, target, ref remainingSeconds, ref deltas, ref events, ref completedActions, ref completedRepeats,
-            assetBalances, ref stagedItems);
+            assetBalances, ref stagedItems, sustainedDrainedUntil: sustainedDrainedUntil);
     }
 
     /// <summary>
@@ -386,7 +387,8 @@ internal static class CombatActionRules
         CombatEncounterState battleState, CombatAdvanceResult combatResult, DateTimeOffset from, DateTimeOffset target,
         ref double remainingSeconds, ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events,
         ref double completedActions, ref double completedRepeats, AssetWallet? assetBalances,
-        ref List<DuelStagedItem>? stagedItems, EcsActionExecutionComponent? execution = null)
+        ref List<DuelStagedItem>? stagedItems, EcsActionExecutionComponent? execution = null,
+        double? sustainedDrainedUntil = null)
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.combat.yield");
         var expedition = action.Expedition!;
@@ -398,12 +400,17 @@ internal static class CombatActionRules
         var consumed = Math.Clamp(battleState.ElapsedSeconds - battleFrom, 0, remainingSeconds);
         var spec = action.Participation?.Spec;
         // 战斗持续消耗品按战斗存活时钟扣减：仅战斗进行中消耗（含躺尸等待复活）；
+        // 若窗内自然边界已提前补能扣减过前段，此处仅扣减尚未扣减的尾段（无中途补能时仍为单次完整 consumed 减法）。
         // 参与会话消费开打定格画面，槽位不扣减。
         if (spec is null)
         {
+            var drainedFrom = sustainedDrainedUntil ?? execution?.BattleSustainedDrainedUntil ?? battleFrom;
+            var tailConsumed = Math.Clamp(battleState.ElapsedSeconds - drainedFrom, 0, consumed);
             var sustainedAt = from.AddSecondsExact(actionElapsedBeforeCombat + consumed);
             CombatSustainedItemSystem.Apply(execution, player, gameData, assetBalances, battleState,
-                action.Id, definition.Id, sustainedAt, ref deltas, ref events, consumed);
+                action.Id, definition.Id, sustainedAt, ref deltas, ref events, tailConsumed);
+            if (execution is not null)
+                execution.BattleSustainedDrainedUntil = battleState.ElapsedSeconds;
         }
         // 玩家技能与普攻共用同一条动作时间线：战后把通用槽位状态折算回跨战持久化形态。
         player.Combat.Skills = PlayerCombatSkillState.FromCombatant(battleState.Player, battleState.ElapsedSeconds);
@@ -2596,6 +2603,23 @@ internal static class CombatActionRules
             || !found.UsableInBars.Contains(Domain.GameData.AutoUseBar.Combat)) return false;
         consumable = found;
         return true;
+    }
+
+    /// <summary>
+    /// 零分配快检：当前单人战斗仍在运行、玩家存活，且至少存在一个待补能（<c>RemainingDurationSeconds &lt;= 0</c>）的战斗持续消耗品槽。
+    /// </summary>
+    internal static bool HasRechargeableCombatSustainedCandidate(
+        IPlayerResourceContext player,
+        GameDataCatalog gameData,
+        CombatEncounterState battle)
+    {
+        if (battle.Outcome != CombatOutcome.Running || !battle.Player.IsAlive) return false;
+        for (var index = 0; index < player.Settings.AutoUseSlots.Count; index++)
+        {
+            if (!TryGetCombatSustainedSlot(player, gameData, index, out var slot, out _, out _)) continue;
+            if (slot.RemainingDurationSeconds <= 0) return true;
+        }
+        return false;
     }
 
     /// <summary>
