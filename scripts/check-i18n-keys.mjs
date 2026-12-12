@@ -134,6 +134,10 @@ for (const file of dataFiles) {
           requireCatalogName(npc, relative)
           catalogNpcs.push(npc)
         }
+        for (const building of node.buildings ?? []) {
+          requireCatalogName(building, relative)
+          catalogBuildings.push(building)
+        }
       }
     }
   }

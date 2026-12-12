@@ -1,3 +1,4 @@
+import { clampChatEnhancementLevel } from './chatMarkup.ts'
 import { QQ_EMOJI_MAP } from './qqEmojis.ts'
 
 /**
@@ -112,6 +113,30 @@ const LINGGEN_ALIAS_MAP: Readonly<Record<string, GuideLinggenElement>> = {
   土灵根: 'earth',
 }
 
+/** 攻略行内标准图鉴/机制实体胶囊种类（委托 RichContentSegmentView 渲染） */
+export type GuideEntityReferenceKind =
+  | 'ability'
+  | 'trait'
+  | 'buff'
+  | 'action'
+  | 'enemy'
+  | 'encounter'
+  | 'dungeon'
+  | 'building'
+  | 'mechanic'
+
+const GUIDE_ENTITY_KIND_SET: ReadonlySet<string> = new Set<GuideEntityReferenceKind>([
+  'ability',
+  'trait',
+  'buff',
+  'action',
+  'enemy',
+  'encounter',
+  'dungeon',
+  'building',
+  'mechanic',
+])
+
 /** 行内富文本 AST 节点 */
 export type GuideInlineNode =
   | { type: 'text'; text: string }
@@ -119,10 +144,11 @@ export type GuideInlineNode =
   | { type: 'code'; code: string }
   | { type: 'image'; url: string; alt: string }
   | { type: 'qqEmoji'; name: string }
-  | { type: 'item'; itemId: string; enhancementLevel: number }
+  | { type: 'item'; itemId: string; enhancementLevel: number; amount?: number }
   | { type: 'location'; nodeId: string; name?: string }
   | { type: 'linggen'; element: GuideLinggenElement; label?: string }
   | { type: 'tip'; label: string; tooltip: string }
+  | { type: 'entity'; entityType: GuideEntityReferenceKind; id: string; label?: string }
 
 /** 块级富文本 AST 节点 */
 export type GuideBlockNode =
@@ -172,7 +198,7 @@ export function isAutoParseableImageUrl(rawUrl: string): boolean {
  * 6. [表情名] 内置动态表情候选
  */
 const INLINE_TOKEN_RE =
-  /`([^`\n]+)`|!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)|\{\{(item|location|map|img|sticker|linggen|tip):([^}\n]+)\}\}|\*\*([^*\n]+)\*\*|(https?:\/\/[a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]+?\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#][a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]*)?)|\[([^\[\]\s]{1,10})\]/gi
+  /`([^`\n]+)`|!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)|\{\{(item|location|map|img|sticker|linggen|tip|ability|trait|buff|action|enemy|encounter|dungeon|building|mechanic):([^}\n]+)\}\}|\*\*([^*\n]+)\*\*|(https?:\/\/[a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]+?\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#][a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]*)?)|\[([^\[\]\s]{1,10})\]/gi
 
 function appendText(out: GuideInlineNode[], text: string): void {
   if (!text) return
@@ -235,18 +261,55 @@ export function parseGuideInlines(line: string, allowBold = true): GuideInlineNo
           const idColonParts = rawIdPart.split(':')
           const itemId = (idColonParts[0] ?? '').trim()
           let lvl = 0
-          let lvlValid = true
-          if (pipeParts.length >= 3) {
-            const rawLvl = (pipeParts[2] ?? '').trim().replace(/^\+/, '')
-            lvl = rawLvl ? Number(rawLvl) : 0
-            lvlValid = rawLvl.length > 0 && Number.isFinite(lvl) && lvl >= 0
-          } else if (idColonParts.length > 1) {
-            const rawLvl = (idColonParts[1] ?? '').trim().replace(/^\+/, '')
-            lvl = Number(rawLvl)
-            lvlValid = rawLvl.length > 0 && Number.isFinite(lvl) && lvl >= 0
+          let amount: number | undefined
+          let valid = idColonParts.length <= 2
+          if (idColonParts.length === 2) {
+            const rawColonLvl = (idColonParts[1] ?? '').trim().replace(/^\+/, '')
+            const parsedColonLvl = Number(rawColonLvl)
+            if (rawColonLvl.length > 0 && Number.isFinite(parsedColonLvl) && parsedColonLvl >= 0) {
+              lvl = clampChatEnhancementLevel(parsedColonLvl)
+            } else {
+              valid = false
+            }
           }
-          if (itemId && /^[a-zA-Z0-9._-]+$/.test(itemId) && lvlValid && pipeParts.length <= 3) {
-            result.push({ type: 'item', itemId, enhancementLevel: Math.floor(lvl) })
+          const secondSeg = (pipeParts[1] ?? '').trim()
+          if (valid && idColonParts.length === 1 && pipeParts.length === 2 && secondSeg) {
+            const plusOnly = secondSeg.match(/^\+(\d+)$/)
+            const trailingPlus = secondSeg.match(/\s+\+(\d+)$/)
+            const matchedLvl = plusOnly?.[1] ?? trailingPlus?.[1]
+            if (matchedLvl !== undefined) {
+              lvl = clampChatEnhancementLevel(Number(matchedLvl))
+            }
+          }
+          if (valid && pipeParts.length === 3) {
+            const thirdSeg = (pipeParts[2] ?? '').trim()
+            if (thirdSeg.startsWith('+')) {
+              const rawPlus = thirdSeg.slice(1).trim()
+              const parsedPlus = Number(rawPlus)
+              if (rawPlus.length > 0 && Number.isFinite(parsedPlus) && parsedPlus >= 0) {
+                lvl = clampChatEnhancementLevel(parsedPlus)
+              } else {
+                valid = false
+              }
+            } else if (/^[×xX]?\d+$/.test(thirdSeg)) {
+              const parsedAmt = Number(thirdSeg.replace(/^[×xX]/, ''))
+              if (Number.isFinite(parsedAmt) && parsedAmt > 0) {
+                amount = Math.floor(parsedAmt)
+              } else {
+                valid = false
+              }
+            } else {
+              valid = false
+            }
+          } else if (pipeParts.length > 3) {
+            valid = false
+          }
+          if (itemId && /^[a-zA-Z0-9._-]+$/.test(itemId) && valid) {
+            result.push(
+              amount !== undefined
+                ? { type: 'item', itemId, enhancementLevel: lvl, amount }
+                : { type: 'item', itemId, enhancementLevel: lvl },
+            )
           } else {
             appendText(result, fullMatch)
           }
@@ -263,7 +326,7 @@ export function parseGuideInlines(line: string, allowBold = true): GuideInlineNo
             Number.isFinite(lvl) &&
             lvl >= 0
           ) {
-            result.push({ type: 'item', itemId, enhancementLevel: Math.floor(lvl) })
+            result.push({ type: 'item', itemId, enhancementLevel: clampChatEnhancementLevel(lvl) })
           } else {
             appendText(result, fullMatch)
           }
@@ -299,6 +362,22 @@ export function parseGuideInlines(line: string, allowBold = true): GuideInlineNo
           } else {
             appendText(result, fullMatch)
           }
+        } else {
+          appendText(result, fullMatch)
+        }
+      } else if (GUIDE_ENTITY_KIND_SET.has(kind)) {
+        const pipeIdx = payload.indexOf('|')
+        const colonIdx = payload.indexOf(':')
+        const idx = pipeIdx >= 0 ? pipeIdx : colonIdx
+        const entityId = (idx >= 0 ? payload.slice(0, idx) : payload).trim()
+        const entityLabel = idx >= 0 ? payload.slice(idx + 1).trim() : ''
+        if (entityId && /^[a-zA-Z0-9._-]+$/.test(entityId)) {
+          result.push({
+            type: 'entity',
+            entityType: kind as GuideEntityReferenceKind,
+            id: entityId,
+            ...(entityLabel ? { label: entityLabel } : {}),
+          })
         } else {
           appendText(result, fullMatch)
         }

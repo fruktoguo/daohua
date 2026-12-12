@@ -68,6 +68,7 @@ export const catalogZh = {
     "building.rejuvenation-array": { name: "回春阵", description: "以青木灵力勾勒的生息大阵，阵光所及草木逢春，在阵中交锋可源源温养肉身气血。", effect: "在此地战斗时提升气血自然回复" },
     "building.mana-regen-array": { name: "回元阵", description: "接引天地清气凝聚而成的纳灵大阵，阵内灵气氤氲，在此地交锋可迅速纳气回元。", effect: "在此地战斗时提升灵力自然回复" },
     "building.zongmen-dadian": { name: "宗门大殿", description: "宗门议事之所。", effect: "每升一级，宗门人数上限增加5人。" },
+    "building.peak-cottage": { name: "绝顶道庐", description: "依悬崖古松而建的简朴茅庐，俯瞰茫茫云海与人间烟火。", effect: "吐纳修炼效果提升 25%" },
   },
   encounter: {
     "encounter.qi-beast": { name: "溪谷林间" },

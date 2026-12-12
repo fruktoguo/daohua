@@ -1,12 +1,13 @@
 import React, { memo, useMemo, useState } from 'react'
 import { parseGuideBlocks, type GuideInlineNode, type GuideLinggenElement } from '../game/guideMarkup'
-import { isDefaultZongmenResidenceLabel, resolveLocalizedEntityName } from '../game/entityNames'
+import { isDefaultZongmenResidenceLabel, isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
 import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
 import { useGameStore } from '../game/gameStore'
 import { isWorldNodePerceived } from '../game/queueLocation'
 import { useUiStore } from '../uiStore'
 import { useT } from '../i18n'
 import { ChatImageLightbox } from './ChatImageLightbox'
+import { RichContentSegmentView } from './EntityReference'
 import { FloatingInfoCard, FloatingPopover, FloatingTooltip, type FloatingTone } from './FloatingPopover'
 import { Icon } from './Icon'
 import { ItemReference } from './ItemDisplay'
@@ -181,7 +182,8 @@ const GuideLinggenReference = memo(function GuideLinggenReference({
   const meta = LINGGEN_META[element]
   const elemChar = t(meta.nameKey)
   const fullName = t('social.guide.linggenTitle', { element: elemChar })
-  const displayLabel = label || fullName
+  const ignoreCjkAlias = Boolean(label && isExternalLocaleActive() && /[\u4e00-\u9fff]/.test(label))
+  const displayLabel = !label || ignoreCjkAlias ? fullName : label
 
   return (
     <FloatingPopover
@@ -242,9 +244,22 @@ function renderInlineList(
       case 'item':
         return (
           <ItemReference
+            amount={node.amount}
             enhancementLevel={node.enhancementLevel}
             itemId={node.itemId}
-            key={`${index}-${node.itemId}-${node.enhancementLevel}`}
+            key={`${index}-${node.itemId}-${node.enhancementLevel}-${node.amount ?? ''}`}
+          />
+        )
+      case 'entity':
+        return (
+          <RichContentSegmentView
+            key={`${index}-${node.entityType}-${node.id}`}
+            segment={{
+              type: 'reference',
+              kind: node.entityType,
+              id: node.id,
+              label: node.label ?? '',
+            }}
           />
         )
       case 'location':

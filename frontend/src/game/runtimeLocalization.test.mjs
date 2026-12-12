@@ -48,6 +48,10 @@ test('运行态中文快照在英文态复用现有实体译名，语言切换�
     assert.equal(resolveLocalizedEntityName(getT(), 'mechanic', 'parry', '化解'), 'Parry')
     assert.equal(resolveLocalizedEntityName(getT(), 'mechanic', 'crit', '暴击'), 'Crit')
     assert.equal(resolveLocalizedEntityName(getT(), 'mechanic', 'dodge', '闪避'), 'Dodge')
+    assert.equal(
+      resolveLocalizedEntityName(getT(), 'building', 'building.peak-cottage', '绝顶道庐'),
+      'Summit Dao Cottage',
+    )
     const localizedBuffs = localizeTriggerBuffs([{ buffId: 'buff.ranhun', name: '燃烧' }], getT())
     assert.equal(localizedBuffs[0].name, 'Burning')
     const rawWorldState = Object.freeze({
@@ -62,7 +66,14 @@ test('运行态中文快照在英文态复用现有实体译名，语言切换�
       availableActionIds: [],
       encounterIds: [],
       npcs: [{ entityId: 'npc.village-chief', name: '云溪老村长', description: '村长', effect: '指引' }],
-      buildings: [],
+      buildings: [
+        {
+          entityId: 'building.peak-cottage',
+          name: '绝顶道庐',
+          description: '依悬崖古松而建的简朴茅庐，俯瞰茫茫云海与人间烟火。',
+          effect: '吐纳修炼效果提升 25%',
+        },
+      ],
       monsters: [{ monsterId: 'enemy.wood-spirit', name: '木灵', level: 1, tier: 1, rank: 'normal', budgetCost: 1, maxHitpoints: 100, physicalAttack: 10, armor: 0, drops: [] }],
       teleportAnchorSlots: 1,
       teleportAnchors: [
@@ -78,6 +89,8 @@ test('运行态中文快照在英文态复用现有实体译名，语言切换�
     const enWorld = localizeWorldState(rawWorldState, getT())
     assert.equal(enWorld.locationName, 'Yunxi Village')
     assert.equal(enWorld.monsters[0].name, 'Wood Spirit')
+    assert.equal(enWorld.buildings[0].name, 'Summit Dao Cottage')
+    assert.equal(enWorld.buildings[0].effect, 'Increases Meditation cultivation yield by 25%')
     assert.equal(enWorld.teleportAnchors[0].nodeName, 'Yunxi Village')
     assert.equal(rawWorldState.teleportAnchors[0].nodeName, '云溪村')
 

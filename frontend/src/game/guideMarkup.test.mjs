@@ -147,3 +147,41 @@ test('静态代码契约：FloatingPopover button 触发器显式 type="button" 
     '攻略作者头像必须通过外框容器与高权重选择器约束尺寸，防止被 .character-avatar 撑大',
   )
 })
+
+test('GA-FIX-20261212-55/56: guideMarkup 严格区分物品数量与强化等级（封顶 +20）并支持 9 类标准图鉴/机制实体胶囊', () => {
+  const inlines = parseGuideInlines(
+    [
+      '消耗 {{item:currency.spirit-stone|灵石|2000}} 与 {{item:item.juqi-pill|聚气丹|×3}}',
+      '武器 {{item:equipment.qingfeng-sword|青锋剑|+7}} {{item:equipment.qingfeng-sword|青锋剑 +9}} {{item:equipment.qingfeng-sword|+5}} {{item:equipment.qingfeng-sword:99}}',
+      '图鉴 {{ability:ability.palm-lightning|掌心雷}} {{trait:trait.chujian|初剑}} {{buff:buff.ranhun|燃烧}} {{action:cultivation.draw-qi|吐纳}}',
+      '{{enemy:enemy.qi-beast|气兽}} {{encounter:encounter.cloud-peak|绝顶}} {{dungeon:dungeon.wumeng-sword-tomb|雾梦剑冢}} {{building:building.peak-cottage|绝顶道庐}} {{mechanic:crit|暴击}}',
+    ].join(' '),
+  )
+
+  assert.deepEqual(
+    inlines.filter(n => n.type === 'item'),
+    [
+      { type: 'item', itemId: 'currency.spirit-stone', enhancementLevel: 0, amount: 2000 },
+      { type: 'item', itemId: 'item.juqi-pill', enhancementLevel: 0, amount: 3 },
+      { type: 'item', itemId: 'equipment.qingfeng-sword', enhancementLevel: 7 },
+      { type: 'item', itemId: 'equipment.qingfeng-sword', enhancementLevel: 9 },
+      { type: 'item', itemId: 'equipment.qingfeng-sword', enhancementLevel: 5 },
+      { type: 'item', itemId: 'equipment.qingfeng-sword', enhancementLevel: 20 },
+    ],
+  )
+
+  assert.deepEqual(
+    inlines.filter(n => n.type === 'entity'),
+    [
+      { type: 'entity', entityType: 'ability', id: 'ability.palm-lightning', label: '掌心雷' },
+      { type: 'entity', entityType: 'trait', id: 'trait.chujian', label: '初剑' },
+      { type: 'entity', entityType: 'buff', id: 'buff.ranhun', label: '燃烧' },
+      { type: 'entity', entityType: 'action', id: 'cultivation.draw-qi', label: '吐纳' },
+      { type: 'entity', entityType: 'enemy', id: 'enemy.qi-beast', label: '气兽' },
+      { type: 'entity', entityType: 'encounter', id: 'encounter.cloud-peak', label: '绝顶' },
+      { type: 'entity', entityType: 'dungeon', id: 'dungeon.wumeng-sword-tomb', label: '雾梦剑冢' },
+      { type: 'entity', entityType: 'building', id: 'building.peak-cottage', label: '绝顶道庐' },
+      { type: 'entity', entityType: 'mechanic', id: 'crit', label: '暴击' },
+    ],
+  )
+})

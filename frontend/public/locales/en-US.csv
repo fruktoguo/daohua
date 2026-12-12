@@ -3540,6 +3540,9 @@ game.building.building.meditation-circle.name,蒲团,Meditation Mat
 game.building.building.mining-workshop.description,开采地脉矿石与灵晶的原矿工棚，配备坚固石磨与风箱，便利金石挖掘。,"A quarry shed built over mineral veins, equipped with heavy stone mills and bellows to aid ore and crystal extraction."
 game.building.building.mining-workshop.effect,提升此地采矿挖掘行动的速度,Increases Mining speed at this location
 game.building.building.mining-workshop.name,采石坊,Quarry Workshop
+game.building.building.peak-cottage.description,依悬崖古松而建的简朴茅庐，俯瞰茫茫云海与人间烟火。,"A humble thatched cottage perched beside ancient cliffside pines, overlooking boundless clouds and mortal hearth-smoke below."
+game.building.building.peak-cottage.effect,吐纳修炼效果提升 25%,Increases Meditation cultivation yield by 25%
+game.building.building.peak-cottage.name,绝顶道庐,Summit Dao Cottage
 game.building.building.rejuvenation-array.description,以青木灵力勾勒的生息大阵，阵光所及草木逢春，在阵中交锋可源源温养肉身气血。,"A life-giving array traced in verdant wood Qi; where its light shines, flora revives and combatants steadily mend their flesh and HP."
 game.building.building.rejuvenation-array.effect,在此地战斗时提升气血自然回复,Increases natural HP regeneration in combat here
 game.building.building.rejuvenation-array.name,回春阵,Rejuvenation Array

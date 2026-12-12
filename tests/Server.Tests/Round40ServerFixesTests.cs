@@ -70,20 +70,25 @@ public sealed class Round40ServerFixesTests
         Assert.Equal(GuideOperationFailure.InvalidArgument, bogusEx.Failure);
 
         // 启动轻量内网路由验证 OpsForumActions GET /api/forum/bugs 对非法 status 返回 HTTP 400 + BUG_INVALID_ARGUMENT
-        var builder = WebApplication.CreateSlimBuilder();
+        var builder = WebApplication.CreateBuilder();
+        builder.Environment.EnvironmentName = "Development";
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton(guideRuntime);
+        builder.Services.AddSingleton(new OpsOptions(true, "/ops", 500, "r40-ops-token"));
         await using var app = builder.Build();
         app.MapGroup("/ops").MapOpsForumActions();
         await app.StartAsync();
         try
         {
-            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-            using var http = new HttpClient { BaseAddress = new Uri(address) };
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+            {
+                BaseAddress = new Uri(app.Urls.Single()),
+            };
             using var resp = await http.GetAsync("/ops/api/forum/bugs?status=CLOSED");
-            Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
-            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            var body = await resp.Content.ReadAsStringAsync();
+            Assert.True(resp.StatusCode == HttpStatusCode.BadRequest, $"Expected 400, got {(int)resp.StatusCode}: {body}");
+            using var doc = JsonDocument.Parse(body);
             Assert.Equal("BUG_INVALID_ARGUMENT", doc.RootElement.GetProperty("code").GetString());
         }
         finally
@@ -271,13 +276,122 @@ public sealed class Round40ServerFixesTests
 }
 
 /// <summary>
-/// 第 40 轮 PostgreSQL 集成测试（<c>GA-FIX-20261212-49</c>）：
-/// 验证真实 PG 下论坛五分类 <c>status</c>/<c>tradeSide</c> 大小写空白归一化过滤、提问回复多标签 <c>ForumSummary</c> 广播以及定时个人传书到点多标签 <c>MailSummary</c> 推送。
+/// 第 40 轮 PostgreSQL 集成测试（<c>GA-FIX-20261212-48</c>、<c>GA-FIX-20261212-49</c>）：
+/// 1. 验证 <c>migrations/0087_v86_to_v87.sql</c> 单条优先级幂等回填对「先自动采纳、后自动修复（评论或备注）」历史反馈帖归为 <c>fixed</c>，且在 <c>v87</c> 库二次重跑绝不覆盖运维人工改判；
+/// 2. 验证真实 PG 下论坛五分类 <c>status</c>/<c>tradeSide</c> 大小写空白归一化过滤、提问回复多标签 <c>ForumSummary</c> 广播以及定时个人传书到点多标签 <c>MailSummary</c> 推送。
 /// </summary>
 [Collection("PostgresIntegration")]
 [Trait("Category", "PostgresIntegration")]
 public sealed class Round40PostgresFixesTests
 {
+    /// <summary>
+    /// <c>GA-FIX-20261212-48</c>：验证 <c>migrations/0087_v86_to_v87.sql</c> 从 <c>v86</c> 升级至 <c>v87</c> 时：
+    /// 1) 「先有官方【自动采纳】评论（甚至备注为“已采纳…”）、后有官方【自动修复回复】评论」的历史帖直接归为 <c>fixed</c> 而非锁死在 <c>adopted</c>；
+    /// 2) 「先有【自动采纳】评论、后备注改为“已修复…”」的历史帖同样归为 <c>fixed</c>；
+    /// 3) 仅含【自动采纳】的历史帖归为 <c>adopted</c>，普通答疑帖保持 <c>resolved</c>；
+    /// 4) 升至 <c>v87</c> 后运维人工改判状态再幂等重跑 <c>0087</c> 脚本，人工改判结果保持不变。
+    /// </summary>
+    [Fact]
+    public async Task Migration0087_BackfillsAdoptedThenFixedByPriority_AndRerunsIdempotentlyWithoutOverwritingManualStatus()
+    {
+        var connectionString = PostgresTestSchema.RequireConnectionString("第 40 轮 0087 迁移脚本优先级与幂等集成测试");
+        var source = PostgresTestSchema.GetSharedDataSource(connectionString);
+        await PostgresTestSchema.EnsureAsync(source);
+
+        var migrationSql = ReadMigration0087SqlBody();
+        await using var conn = await source.OpenConnectionAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+        try
+        {
+            // 在外层事务内回退版本号至 v86，模拟升级前数据库状态（测试结束后整体 Rollback 不污染共享测试库）
+            await ExecAsync(conn, tx, """
+                INSERT INTO platform.schema_version(version, applied_at) VALUES (86, now()) ON CONFLICT (version) DO NOTHING;
+                DELETE FROM platform.schema_version WHERE version > 86;
+                """);
+
+            Guid officialId;
+            await using (var findBot = new NpgsqlCommand("SELECT player_id FROM identity.players WHERE display_name = '小师妹' LIMIT 1;", conn, tx))
+            {
+                var existing = await findBot.ExecuteScalarAsync();
+                if (existing is Guid foundId)
+                {
+                    officialId = foundId;
+                }
+                else
+                {
+                    officialId = Guid.NewGuid();
+                    await ExecAsync(conn, tx,
+                        "INSERT INTO identity.accounts VALUES ($1, $2, '\\x00', '\\x00', 100000, 1, now(), now());",
+                        officialId, $"bot_xsm_{officialId:N}"[..20]);
+                    await ExecAsync(conn, tx,
+                        "INSERT INTO identity.players(player_id, account_id, display_name, display_name_normalized, created_at, last_seen_at, status) VALUES ($1, $1, '小师妹', '小师妹', now(), now(), 1);",
+                        officialId);
+                }
+            }
+
+            var authorId = Guid.NewGuid();
+            await ExecAsync(conn, tx,
+                "INSERT INTO identity.accounts VALUES ($1, $2, '\\x00', '\\x00', 100000, 1, now(), now());",
+                authorId, $"u0087_{authorId:N}"[..20]);
+            await ExecAsync(conn, tx,
+                "INSERT INTO identity.players(player_id, account_id, display_name, display_name_normalized, created_at, last_seen_at, status) VALUES ($1, $1, $2, $2, now(), now(), 1);",
+                authorId, $"道友_{authorId:N}"[..12]);
+
+            var t0 = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
+            var postAdoptedThenFixedReply = Guid.NewGuid();
+            var postAdoptedReplyThenFixedNote = Guid.NewGuid();
+            var postPureAdopted = Guid.NewGuid();
+            var postPlainResolved = Guid.NewGuid();
+
+            await InsertBugPostAsync(conn, tx, postAdoptedThenFixedReply, authorId, "resolved", "已采纳：排期跟进", t0);
+            await InsertCommentAsync(conn, tx, postAdoptedThenFixedReply, officialId, "【自动采纳】已收录优化排期。", t0.AddMinutes(5));
+            await InsertCommentAsync(conn, tx, postAdoptedThenFixedReply, officialId, "【自动修复回复】已在最新版本闭环修复。", t0.AddMinutes(30));
+
+            await InsertBugPostAsync(conn, tx, postAdoptedReplyThenFixedNote, authorId, "open", "  已修复：热更生效  ", t0);
+            await InsertCommentAsync(conn, tx, postAdoptedReplyThenFixedNote, officialId, "【自动采纳】先记录。", t0.AddMinutes(3));
+
+            await InsertBugPostAsync(conn, tx, postPureAdopted, authorId, "open", "", t0);
+            await InsertCommentAsync(conn, tx, postPureAdopted, officialId, "【自动采纳】感谢道友建议。", t0.AddMinutes(8));
+
+            await InsertBugPostAsync(conn, tx, postPlainResolved, authorId, "resolved", "机制答疑：符合预期结算", t0);
+            await InsertCommentAsync(conn, tx, postPlainResolved, officialId, "此为正常境界压制结算。", t0.AddMinutes(4));
+
+            // 首次执行 0087（v86 -> v87）
+            await ExecAsync(conn, tx, migrationSql);
+
+            await using (var verCmd = new NpgsqlCommand("SELECT max(version) FROM platform.schema_version;", conn, tx))
+            {
+                Assert.Equal(87, Convert.ToInt32(await verCmd.ExecuteScalarAsync()));
+            }
+
+            Assert.Equal("fixed", await QueryPostStatusAsync(conn, tx, postAdoptedThenFixedReply));
+            Assert.Equal("fixed", await QueryPostStatusAsync(conn, tx, postAdoptedReplyThenFixedNote));
+            Assert.Equal("adopted", await QueryPostStatusAsync(conn, tx, postPureAdopted));
+            Assert.Equal("resolved", await QueryPostStatusAsync(conn, tx, postPlainResolved));
+
+            await using (var tsCmd = new NpgsqlCommand("SELECT updated_at FROM social.guide_posts WHERE post_id = $1;", conn, tx))
+            {
+                tsCmd.Parameters.AddWithValue(postAdoptedThenFixedReply);
+                await using var reader = await tsCmd.ExecuteReaderAsync();
+                Assert.True(await reader.ReadAsync());
+                var updatedAt = reader.GetFieldValue<DateTimeOffset>(0);
+                Assert.Equal(t0.AddMinutes(30), updatedAt);
+            }
+
+            // 模拟升至 v87 后运维人工将两条帖子分别改判为 resolved 与 open，再幂等重跑 0087
+            await ExecAsync(conn, tx, "UPDATE social.guide_posts SET status = 'resolved' WHERE post_id = $1;", postAdoptedThenFixedReply);
+            await ExecAsync(conn, tx, "UPDATE social.guide_posts SET status = 'open' WHERE post_id = $1;", postPureAdopted);
+
+            await ExecAsync(conn, tx, migrationSql);
+
+            Assert.Equal("resolved", await QueryPostStatusAsync(conn, tx, postAdoptedThenFixedReply));
+            Assert.Equal("open", await QueryPostStatusAsync(conn, tx, postPureAdopted));
+        }
+        finally
+        {
+            await tx.RollbackAsync();
+        }
+    }
     /// <summary>
     /// 验证 <see cref="GuideRuntime.ListAsync"/> 与 <see cref="GuideRuntime.OpsListBugsAsync"/> 对大小写及前后空白筛选词条精确命中对应记录，
     /// 以及评论提问帖和 <see cref="MailRuntime.ProcessDueScheduledMailsAsync"/> 对仅存在于 <c>SnapshotSessions</c> 的多标签副连接均能送达实时红点帧。
@@ -375,6 +489,77 @@ public sealed class Round40PostgresFixesTests
         Assert.Contains(outcomes, o => o.Succeeded && o.PersonalTargetPlayerId == authorId);
         Assert.True(onlySecondaryTab.Outbound.TryRead(out var mailFrame));
         Assert.Equal(WireMessageType.MailSummary, WireEnvelopeCodec.Decode(mailFrame).MessageType);
+    }
+
+    private static string ReadMigration0087SqlBody()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "migrations", "0087_v86_to_v87.sql")))
+            directory = directory.Parent;
+        var path = Path.Combine(
+            (directory ?? throw new DirectoryNotFoundException("找不到 0087_v86_to_v87.sql 迁移脚本。")).FullName,
+            "migrations",
+            "0087_v86_to_v87.sql");
+        return File.ReadAllText(path)
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace("\nBEGIN;\n", "\n", StringComparison.Ordinal)
+            .Replace("\nCOMMIT;", "\n", StringComparison.Ordinal);
+    }
+
+    private static async Task ExecAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string sql, params object[] args)
+    {
+        await using var cmd = new NpgsqlCommand(sql, conn, tx);
+        foreach (var arg in args)
+            cmd.Parameters.AddWithValue(arg);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    private static Task InsertBugPostAsync(
+        NpgsqlConnection conn,
+        NpgsqlTransaction tx,
+        Guid postId,
+        Guid authorId,
+        string status,
+        string resolutionNote,
+        DateTimeOffset createdAt) =>
+        ExecAsync(
+            conn,
+            tx,
+            """
+            INSERT INTO social.guide_posts(post_id, author_id, board, status, title, summary, body, resolution_note, created_at, updated_at)
+            VALUES ($1, $2, 'bug', $3, '历史反馈测试帖', '', '测试五分类迁移优先级回填', $4, $5, $5);
+            """,
+            postId,
+            authorId,
+            status,
+            resolutionNote,
+            createdAt);
+
+    private static Task InsertCommentAsync(
+        NpgsqlConnection conn,
+        NpgsqlTransaction tx,
+        Guid postId,
+        Guid authorId,
+        string body,
+        DateTimeOffset createdAt) =>
+        ExecAsync(
+            conn,
+            tx,
+            """
+            INSERT INTO social.forum_comments(comment_id, post_id, author_id, body, created_at)
+            VALUES ($1, $2, $3, $4, $5);
+            """,
+            Guid.NewGuid(),
+            postId,
+            authorId,
+            body,
+            createdAt);
+
+    private static async Task<string> QueryPostStatusAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid postId)
+    {
+        await using var cmd = new NpgsqlCommand("SELECT status FROM social.guide_posts WHERE post_id = $1;", conn, tx);
+        cmd.Parameters.AddWithValue(postId);
+        return (string)(await cmd.ExecuteScalarAsync())!;
     }
 
     private sealed class NullPlayerRuntime : IPlayerRuntime

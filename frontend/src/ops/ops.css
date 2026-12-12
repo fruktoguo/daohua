@@ -157,7 +157,7 @@
 .ops-nav-title {
   font-size: 11px;
   letter-spacing: 2px;
-  color: var(--gold-dim);
+  color: var(--gold);
 }
 
 .ops-nav button {
@@ -266,7 +266,7 @@
 .ops-tone--jade { color: var(--jade); border-color: var(--jade); }
 .ops-tone--qi { color: var(--qi); border-color: var(--qi); }
 .ops-tone--danger { color: var(--danger); border-color: var(--danger); }
-.ops-tone--warn { color: #d2a24c; border-color: #d2a24c; }
+.ops-tone--warn { color: var(--amber); border-color: var(--amber); }
 .ops-tone--muted { color: var(--text-dim); border-color: var(--gold-faint); }
 
 /* ---------- 表格 ---------- */
@@ -294,7 +294,7 @@
 .ops-table th {
   position: sticky;
   top: 0;
-  color: var(--gold-dim);
+  color: var(--gold);
   font-weight: 400;
   letter-spacing: 1px;
   background: var(--bg-raised);

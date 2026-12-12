@@ -529,14 +529,84 @@ export const BuildingReference = memo(function BuildingReference({
 }): React.JSX.Element {
   const t = useT()
   const buildings = useGameStore(state => state.buildings)
+  const maps = useGameStore(state => state.maps)
   const items = useGameStore(state => state.items)
   const building = useMemo(
     () => buildings.find(entry => entry.buildingId === buildingId),
     [buildings, buildingId],
   )
-  const displayLabel = resolveLocalizedEntityName(t, 'building', buildingId, label, building?.name)
+  const mapNodeBuilding = useMemo(() => {
+    if (building) return null
+    for (const map of maps) {
+      for (const node of map.nodes) {
+        const found = node.buildings?.find(entry => entry.entityId === buildingId)
+        if (found) return { entity: found, node }
+      }
+    }
+    return null
+  }, [building, buildingId, maps])
+  const displayLabel = resolveLocalizedEntityName(
+    t,
+    'building',
+    buildingId,
+    label,
+    building?.name ?? mapNodeBuilding?.entity.name,
+  )
 
   if (!building) {
+    if (mapNodeBuilding) {
+      const descKey = `game.building.${buildingId}.description`
+      const effectKey = `game.building.${buildingId}.effect`
+      const rawDesc = t(descKey)
+      const rawEffect = t(effectKey)
+      const localizedDesc = rawDesc !== descKey ? rawDesc : mapNodeBuilding.entity.description
+      const localizedEffect = rawEffect !== effectKey ? rawEffect : mapNodeBuilding.entity.effect
+      const localizedNodeName = resolveLocalizedEntityName(
+        t,
+        'location',
+        mapNodeBuilding.node.nodeId,
+        undefined,
+        mapNodeBuilding.node.name,
+      )
+      return (
+        <FloatingPopover
+          closeDelay={120}
+          content={(
+            <FloatingInfoCard
+              badgeTone="jade"
+              description={(
+                <div>
+                  {localizedDesc && (
+                    <div style={{ marginBottom: 6, color: 'var(--text-dim)', fontSize: 'var(--text-sm)', lineHeight: 1.5 }}>
+                      {localizedDesc}
+                    </div>
+                  )}
+                  {localizedEffect && (
+                    <div className="codex-hover-section" style={{ marginTop: 0, paddingTop: 4, borderTop: 'none', marginBottom: 0 }}>
+                      <span className="codex-hover-title">{t('app.codex.buildingEffect')}</span>
+                      <div className="codex-effect-text">{localizedEffect}</div>
+                    </div>
+                  )}
+                </div>
+              )}
+              subtitle={localizedNodeName}
+              title={displayLabel}
+              titleIcon={resolveBuildingIconUrl(buildingId)}
+            />
+          )}
+          gap={8}
+          interactive={false}
+          openDelay={60}
+          placement="bottom"
+          size="medium"
+          tabIndex={0}
+          trigger="hover"
+          triggerClassName={joinClasses('log-reference log-reference--building', className)}
+        >
+          {displayLabel}
+        </FloatingPopover>
+      )
+    }
     return (
       <FloatingTooltip placement="top" title={t('app.changelog.ref.buildingTooltip', { label: displayLabel })} tone="jade">
         <span className={joinClasses('log-reference log-reference--building', className)}>{displayLabel}</span>

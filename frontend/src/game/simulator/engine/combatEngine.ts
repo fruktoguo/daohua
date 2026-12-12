@@ -3635,6 +3635,7 @@ function registerNewlyDownedAllies(
   encounter: CombatEncounterState,
   playerDeaths: { list: number[] | null },
   allyDeaths: { list: AllyMark[] | null },
+  deferWipeInterrupt = false,
 ): void {
   if (encounter.playerRespawnSeconds <= 0) return
   for (let i = 0; i < encounter.playerAllies.length; i++) {
@@ -3644,7 +3645,7 @@ function registerNewlyDownedAllies(
     }
     ally.respawnAtSeconds = encounter.elapsedSeconds + encounter.playerRespawnSeconds
     ally.respawnDeadlineSeconds = encounter.elapsedSeconds + encounter.playerRespawnSeconds * 2
-    if (encounter.isAllAlliesDowned) interruptAllCasts(encounter)
+    if (encounter.isAllAlliesDowned && !deferWipeInterrupt) interruptAllCasts(encounter)
     else interruptUnitCast(ally)
     if (i === encounter.selfIndex) {
       ;(playerDeaths.list ??= []).push(encounter.elapsedSeconds)
@@ -3682,7 +3683,7 @@ function advanceCombatBoundary(
     if (encounter.isSymmetric) {
       interruptDeadUnits(encounter)
     } else {
-      registerNewlyDownedAllies(encounter, playerDeaths, allyDeaths)
+      registerNewlyDownedAllies(encounter, playerDeaths, allyDeaths, true)
       for (let i = 0; i < encounter.enemies.length; i++) {
         if (!encounter.enemies[i].isAlive && hasPendingCastOrChannel(encounter.enemies[i])) {
           interruptUnitCast(encounter.enemies[i])
@@ -3887,6 +3888,9 @@ function advanceCombatBoundary(
       }
     }
     registerNewlyDownedAllies(encounter, playerDeaths, allyDeaths)
+    if (encounter.playerRespawnSeconds > 0 && encounter.isAllAlliesDowned) {
+      interruptAllCasts(encounter)
+    }
     interruptDeadUnits(encounter)
   }
 

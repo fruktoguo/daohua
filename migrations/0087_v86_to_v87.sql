@@ -34,8 +34,8 @@ BEGIN
         CHECK (status IN ('open', 'adopted', 'resolved', 'fixed', 'closed'));
 END $$;
 
--- 回填历史「已采纳」优化反馈帖（含官方【自动采纳】评论或备注以“已采纳”开头）
-WITH adopted_candidates AS (
+-- 仅在 v86 -> v87 首次升级时按优先级单次幂等回填历史反馈帖归类状态（在 v87 库上重跑不覆盖后续人工改判）
+WITH candidates AS (
     SELECT gp.post_id,
            (
                SELECT max(fc.created_at)
@@ -45,23 +45,7 @@ WITH adopted_candidates AS (
                  AND fc.deleted_at IS NULL
                  AND fp.display_name IN ('小师妹', '尐妖')
                  AND fc.body LIKE '%【自动采纳】%'
-           ) AS official_replied_at
-    FROM social.guide_posts gp
-    WHERE gp.board = 'bug'
-      AND gp.deleted_at IS NULL
-      AND gp.status IN ('open', 'resolved')
-)
-UPDATE social.guide_posts gp
-SET status = 'adopted',
-    resolved_at = COALESCE(gp.resolved_at, ac.official_replied_at, gp.updated_at, now()),
-    updated_at = GREATEST(gp.updated_at, COALESCE(ac.official_replied_at, gp.updated_at))
-FROM adopted_candidates ac
-WHERE gp.post_id = ac.post_id
-  AND (ac.official_replied_at IS NOT NULL OR btrim(gp.resolution_note) LIKE '已采纳%');
-
--- 回填历史「已修复」Bug 反馈帖（含官方【自动修复回复】评论或备注以“已修复”开头）
-WITH fixed_candidates AS (
-    SELECT gp.post_id,
+           ) AS adopted_replied_at,
            (
                SELECT max(fc.created_at)
                FROM social.forum_comments fc
@@ -70,19 +54,44 @@ WITH fixed_candidates AS (
                  AND fc.deleted_at IS NULL
                  AND fp.display_name IN ('小师妹', '尐妖')
                  AND fc.body LIKE '%【自动修复回复】%'
-           ) AS official_replied_at
+           ) AS fixed_replied_at,
+           btrim(gp.resolution_note) AS trimmed_note
     FROM social.guide_posts gp
     WHERE gp.board = 'bug'
       AND gp.deleted_at IS NULL
       AND gp.status IN ('open', 'resolved')
+      AND NOT EXISTS (SELECT 1 FROM platform.schema_version WHERE version = 87)
+),
+classified_candidates AS (
+    SELECT c.post_id,
+           c.adopted_replied_at,
+           c.fixed_replied_at,
+           CASE
+               WHEN c.trimmed_note LIKE '已修复%' THEN 'fixed'
+               WHEN c.trimmed_note LIKE '已采纳%' AND c.fixed_replied_at IS NULL THEN 'adopted'
+               WHEN c.fixed_replied_at IS NOT NULL
+                    AND (c.adopted_replied_at IS NULL OR c.fixed_replied_at >= c.adopted_replied_at) THEN 'fixed'
+               WHEN c.adopted_replied_at IS NOT NULL THEN 'adopted'
+               ELSE NULL
+           END AS target_status
+    FROM candidates c
 )
 UPDATE social.guide_posts gp
-SET status = 'fixed',
-    resolved_at = COALESCE(gp.resolved_at, fc.official_replied_at, gp.updated_at, now()),
-    updated_at = GREATEST(gp.updated_at, COALESCE(fc.official_replied_at, gp.updated_at))
-FROM fixed_candidates fc
-WHERE gp.post_id = fc.post_id
-  AND (fc.official_replied_at IS NOT NULL OR btrim(gp.resolution_note) LIKE '已修复%');
+SET status = cc.target_status,
+    resolved_at = COALESCE(
+        gp.resolved_at,
+        CASE WHEN cc.target_status = 'fixed' THEN cc.fixed_replied_at ELSE cc.adopted_replied_at END,
+        gp.updated_at,
+        now()),
+    updated_at = GREATEST(
+        gp.updated_at,
+        COALESCE(
+            CASE WHEN cc.target_status = 'fixed' THEN cc.fixed_replied_at ELSE cc.adopted_replied_at END,
+            gp.updated_at))
+FROM classified_candidates cc
+WHERE gp.post_id = cc.post_id
+  AND cc.target_status IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM platform.schema_version WHERE version = 87);
 
 INSERT INTO platform.schema_version(version, applied_at)
 VALUES (87, now())
