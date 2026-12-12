@@ -228,11 +228,13 @@ public sealed partial class PostgresGuideRepository(
         var normalizedBoard = ForumBoards.Normalize(board);
         var clampedLimit = Math.Clamp(limit, 1, 100);
         var clampedOffset = Math.Max(0, offset);
-        var normalizedStatus = statusFilter is ForumPostStatuses.Open or ForumPostStatuses.Resolved or ForumPostStatuses.Closed
-            ? statusFilter
+        var statusToken = ForumPostStatuses.NormalizeToken(statusFilter);
+        var normalizedStatus = ForumPostStatuses.IsValidFilter(statusToken)
+            ? statusToken
             : null;
-        var normalizedTradeSide = normalizedBoard == ForumBoards.Trade && tradeSideFilter is ForumTradeSides.Buy or ForumTradeSides.Sell
-            ? tradeSideFilter
+        var tradeSideToken = (tradeSideFilter ?? string.Empty).Trim().ToLowerInvariant();
+        var normalizedTradeSide = normalizedBoard == ForumBoards.Trade && tradeSideToken is ForumTradeSides.Buy or ForumTradeSides.Sell
+            ? tradeSideToken
             : null;
 
         string orderClause;

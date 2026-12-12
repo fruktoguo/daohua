@@ -20,6 +20,7 @@ import { getSessionGeneration } from '../network/sessionState'
 import type {
   ForumBoard,
   ForumCommentDto,
+  ForumPostStatus,
   GuidePermissionsDto,
   GuidePostDetailDto,
   GuidePostSummaryDto,
@@ -54,6 +55,29 @@ const MAX_MERIT_TIP = 10_000
 const MAX_COMMENT_RUNES = 300
 const FORUM_LIST_PAGE_SIZE = 50
 const FORUM_BOARDS: readonly ForumBoard[] = ['guide', 'question', 'bug', 'trade']
+const BUG_STATUS_FILTERS: readonly ('all' | 'open' | 'adopted' | 'resolved' | 'fixed')[] = [
+  'all',
+  'open',
+  'adopted',
+  'resolved',
+  'fixed',
+]
+
+function resolveBugStatusTag(
+  status: ForumPostStatus,
+  t: ReturnType<typeof useT>,
+): { className: string; label: string } {
+  switch (status) {
+    case 'adopted':
+      return { className: 'is-adopted', label: t('social.forum.badgeAdopted') }
+    case 'resolved':
+      return { className: 'is-resolved', label: t('social.forum.badgeResolved') }
+    case 'fixed':
+      return { className: 'is-fixed', label: t('social.forum.badgeFixed') }
+    default:
+      return { className: 'is-bug-open', label: t('social.forum.badgeOpen') }
+  }
+}
 
 function formatShortTime(iso: string): string {
   const date = new Date(iso)
@@ -124,11 +148,14 @@ const GuidePostCard = memo(function GuidePostCard({
               {status === 'resolved' ? t('social.forum.badgeResolved') : t('social.forum.badgeOpen')}
             </span>
           )}
-          {board === 'bug' && (
-            <span className={`forum-status-tag ${status === 'resolved' ? 'is-resolved' : 'is-bug-open'}`}>
-              {status === 'resolved' ? t('social.forum.badgeResolved') : t('social.forum.badgeBugOpen')}
-            </span>
-          )}
+          {board === 'bug' && (() => {
+            const bugTag = resolveBugStatusTag(status, t)
+            return (
+              <span className={`forum-status-tag ${bugTag.className}`}>
+                {bugTag.label}
+              </span>
+            )
+          })()}
           {board === 'trade' && (
             <>
               <span className={`forum-status-tag ${item.tradeSide === 'sell' ? 'is-sell' : 'is-buy'}`}>
@@ -244,7 +271,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
 
   const [board, setBoard] = useState<ForumBoard>('guide')
   const [sort, setSort] = useState<'hot' | 'reward'>('hot')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'resolved' | 'closed'>('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | ForumPostStatus>('all')
   const [tradeSideFilter, setTradeSideFilter] = useState<'all' | 'buy' | 'sell'>('all')
   const [mineOnly, setMineOnly] = useState(false)
   const [items, setItems] = useState<GuidePostSummaryDto[]>([])
@@ -998,7 +1025,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                 </div>
               )}
 
-              {(board === 'question' || board === 'bug') && (
+              {board === 'question' && (
                 <div className="insight-sub-tabs" role="tablist">
                   <button
                     aria-selected={statusFilter === 'all'}
@@ -1016,7 +1043,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                     role="tab"
                     type="button"
                   >
-                    {board === 'bug' ? t('social.forum.badgeBugOpen') : t('social.forum.filterOpen')}
+                    {t('social.forum.filterOpen')}
                   </button>
                   <button
                     aria-selected={statusFilter === 'resolved'}
@@ -1027,6 +1054,34 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                   >
                     {t('social.forum.filterResolved')}
                   </button>
+                </div>
+              )}
+
+              {board === 'bug' && (
+                <div className="insight-sub-tabs" role="tablist">
+                  {BUG_STATUS_FILTERS.map(filterKey => {
+                    const labelKey = filterKey === 'all'
+                      ? 'social.forum.filterBugAll'
+                      : filterKey === 'open'
+                        ? 'social.forum.filterOpen'
+                        : filterKey === 'adopted'
+                          ? 'social.forum.filterAdopted'
+                          : filterKey === 'resolved'
+                            ? 'social.forum.filterResolved'
+                            : 'social.forum.filterFixed'
+                    return (
+                      <button
+                        aria-selected={statusFilter === filterKey}
+                        className={`insight-sub-tab-btn${statusFilter === filterKey ? ' active' : ''}`}
+                        key={filterKey}
+                        onClick={() => setStatusFilter(filterKey)}
+                        role="tab"
+                        type="button"
+                      >
+                        {t(labelKey)}
+                      </button>
+                    )
+                  })}
                 </div>
               )}
 
@@ -1302,11 +1357,14 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                         {detailStatus === 'resolved' ? t('social.forum.badgeResolved') : t('social.forum.badgeOpen')}
                       </span>
                     )}
-                    {detailBoard === 'bug' && (
-                      <span className={`forum-status-tag ${detailStatus === 'resolved' ? 'is-resolved' : 'is-bug-open'}`}>
-                        {detailStatus === 'resolved' ? t('social.forum.badgeResolved') : t('social.forum.badgeBugOpen')}
-                      </span>
-                    )}
+                    {detailBoard === 'bug' && (() => {
+                      const bugTag = resolveBugStatusTag(detailStatus, t)
+                      return (
+                        <span className={`forum-status-tag ${bugTag.className}`}>
+                          {bugTag.label}
+                        </span>
+                      )
+                    })()}
                     {detailBoard === 'trade' && (
                       <>
                         <span className={`forum-status-tag ${detail.tradeSide === 'sell' ? 'is-sell' : 'is-buy'}`}>
@@ -1363,7 +1421,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
                 <p className="guide-permission-banner">{t('social.forum.tradeDisclaimer')}</p>
               )}
 
-              {detailBoard === 'bug' && detailStatus === 'resolved' && detail.resolutionNote && (
+              {detailBoard === 'bug' && detailStatus !== 'open' && detail.resolutionNote && (
                 <div className="forum-resolution-box">
                   <strong>{t('social.forum.bugResolutionTitle')}</strong>
                   <p>{detail.resolutionNote}</p>

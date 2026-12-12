@@ -30,6 +30,13 @@
   gap: 8px;
 }
 
+.guide-toolbar-card .insight-sub-tabs {
+  flex-wrap: wrap;
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
 .guide-permission-banner {
   margin: 0;
   padding: 7px 12px;
@@ -1427,6 +1434,18 @@
   color: #f59e0b;
   background: rgba(245, 158, 11, 0.14);
   border: 1px solid rgba(245, 158, 11, 0.36);
+}
+
+.forum-status-tag.is-adopted {
+  color: #c084fc;
+  background: rgba(192, 132, 252, 0.14);
+  border: 1px solid rgba(192, 132, 252, 0.36);
+}
+
+.forum-status-tag.is-fixed {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.36);
 }
 
 .forum-status-tag.is-buy {

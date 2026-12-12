@@ -114,11 +114,13 @@ public sealed class GuideRuntime(
                 ? "reward"
                 : string.Equals(sort, "latest", StringComparison.OrdinalIgnoreCase) ? "latest" : "hot")
             : (string.Equals(sort, "hot", StringComparison.OrdinalIgnoreCase) ? "hot" : "latest");
-        var normalizedStatus = status is ForumPostStatuses.Open or ForumPostStatuses.Resolved or ForumPostStatuses.Closed
-            ? status
+        var statusToken = ForumPostStatuses.NormalizeToken(status);
+        var normalizedStatus = ForumPostStatuses.IsValidFilter(statusToken)
+            ? statusToken
             : "all";
-        var normalizedTradeSide = normalizedBoard == ForumBoards.Trade && tradeSide is ForumTradeSides.Buy or ForumTradeSides.Sell
-            ? tradeSide
+        var tradeSideToken = (tradeSide ?? string.Empty).Trim().ToLowerInvariant();
+        var normalizedTradeSide = normalizedBoard == ForumBoards.Trade && tradeSideToken is ForumTradeSides.Buy or ForumTradeSides.Sell
+            ? tradeSideToken
             : "all";
 
         var permissions = await GetPermissionsAsync(viewerId, ct).ConfigureAwait(false);
@@ -428,28 +430,48 @@ public sealed class GuideRuntime(
         CancellationToken ct = default)
         => repository.ListPublicBugsAsync(ForumPostStatuses.Open, limit, offset, includeComments, ct);
 
-    /// <summary>内部运维查询 Bug 列表（支持按 open/resolved/all 筛选）。</summary>
+    /// <summary>内部运维查询反馈列表（支持按 open/adopted/resolved/fixed/all 筛选；非法状态词条抛出 InvalidArgument）。</summary>
     public ValueTask<PublicBugListResponseDto> OpsListBugsAsync(
         string? status = null,
         int limit = 100,
         int offset = 0,
         bool includeComments = true,
         CancellationToken ct = default)
-        => repository.ListPublicBugsAsync(
-            status is ForumPostStatuses.Open or ForumPostStatuses.Resolved ? status : "all",
-            limit, offset, includeComments, ct);
+    {
+        var token = ForumPostStatuses.NormalizeToken(status);
+        if (token.Length == 0 || token == "all")
+            return repository.ListPublicBugsAsync("all", limit, offset, includeComments, ct);
+        if (!ForumPostStatuses.IsBugStatus(token))
+            throw new GuideOperationException(GuideOperationFailure.InvalidArgument, "反馈筛选状态仅支持 all / open / adopted / resolved / fixed。");
+        return repository.ListPublicBugsAsync(token, limit, offset, includeComments, ct);
+    }
 
-    /// <summary>内部运维标记指定 Bug 为已解决或重新打开。</summary>
+    /// <summary>内部运维标记指定反馈帖为已解决或重新打开为待解决。</summary>
     public ValueTask<PublicBugItemDto> OpsSetBugStatusAsync(
         Guid postId,
         bool resolved,
         string? rawResolutionNote,
         CancellationToken ct = default)
+        => OpsSetBugStatusAsync(
+            postId,
+            resolved ? ForumPostStatuses.Resolved : ForumPostStatuses.Open,
+            rawResolutionNote,
+            ct);
+
+    /// <summary>内部运维更新指定反馈帖归类状态（open / adopted / resolved / fixed）。</summary>
+    public ValueTask<PublicBugItemDto> OpsSetBugStatusAsync(
+        Guid postId,
+        string status,
+        string? rawResolutionNote,
+        CancellationToken ct = default)
     {
+        var normalized = (status ?? string.Empty).Trim().ToLowerInvariant();
+        if (!ForumPostStatuses.IsBugStatus(normalized))
+            throw new GuideOperationException(GuideOperationFailure.InvalidArgument, "反馈状态仅支持 open / adopted / resolved / fixed。");
         var note = NormalizeLineEndings(rawResolutionNote).Trim();
         if (CountUnicodeRunes(note) > MaxResolutionNoteRunes)
             throw new GuideOperationException(GuideOperationFailure.InvalidArgument, $"修复说明最多 {MaxResolutionNoteRunes} 字。");
-        return repository.OpsSetBugStatusAsync(postId, resolved, note, _clock.UtcNow, ct);
+        return repository.OpsSetBugStatusAsync(postId, normalized, note, _clock.UtcNow, ct);
     }
 
     /// <summary>点赞或取消点赞帖子。</summary>
@@ -603,9 +625,17 @@ public sealed class GuideRuntime(
 
     private void PushForumSummaryToSession(Guid playerId, ForumSummaryDto summary)
     {
-        if (sessions is null || !sessions.TryGet(playerId, out var session) || session.IsBot) return;
-        var bytes = (ReadOnlyMemory<byte>)JsonSerializer.SerializeToUtf8Bytes(summary, ProtocolJson.Options);
-        session.TrySendDroppableEnvelope(WireMessageType.ForumSummary, Guid.NewGuid(), bytes);
+        if (sessions is null) return;
+        var playerSessions = sessions.SnapshotSessions(playerId);
+        if (playerSessions.Count == 0) return;
+        ReadOnlyMemory<byte>? bytes = null;
+        foreach (var session in playerSessions)
+        {
+            if (session.IsBot) continue;
+            bytes ??= JsonSerializer.SerializeToUtf8Bytes(summary, ProtocolJson.Options);
+            try { session.TrySendDroppableEnvelope(WireMessageType.ForumSummary, Guid.NewGuid(), bytes.Value); }
+            catch { /* 单会话通道异常或已关闭，忽略以防阻断其余共存标签页 */ }
+        }
     }
 
     private async ValueTask<PlayerSettingsStateDocument?> ResolveTargetSettingsAsync(Guid targetId, CancellationToken ct)

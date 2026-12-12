@@ -30,12 +30,32 @@ public static class ForumBoards
 /// <summary>道友论坛帖子状态常量。</summary>
 public static class ForumPostStatuses
 {
-    /// <summary>开放中（可正常讨论与回复）。</summary>
+    /// <summary>待解决/开放中（可正常讨论与回复）。</summary>
     public const string Open = "open";
-    /// <summary>已解决/已结帖（提问或缺陷已获答复）。</summary>
+    /// <summary>已采纳（反馈板块纯正向优化/建议已采纳）。</summary>
+    public const string Adopted = "adopted";
+    /// <summary>已解决（提问板块已采纳结帖，或反馈板块机制疑问已解答）。</summary>
     public const string Resolved = "resolved";
+    /// <summary>已修复（反馈板块缺陷已完成修复）。</summary>
+    public const string Fixed = "fixed";
     /// <summary>已关闭（交易完结或由发帖人/管理员关闭）。</summary>
     public const string Closed = "closed";
+
+    /// <summary>将输入状态词条裁剪并转为全小写，供查询筛选与状态校验复用。</summary>
+    public static string NormalizeToken(string? status)
+        => (status ?? string.Empty).Trim().ToLowerInvariant();
+
+    /// <summary>判断是否为受支持的论坛列表状态筛选项。</summary>
+    public static bool IsValidFilter(string? status)
+        => status is Open or Adopted or Resolved or Fixed or Closed;
+
+    /// <summary>判断是否为反馈板块（<see cref="ForumBoards.Bug"/>）合法状态值。</summary>
+    public static bool IsBugStatus(string? status)
+        => status is Open or Adopted or Resolved or Fixed;
+
+    /// <summary>判断反馈板块帖子是否处于已处理归类状态（已采纳 / 已解决 / 已修复）。</summary>
+    public static bool IsBugHandled(string? status)
+        => status is Adopted or Resolved or Fixed;
 }
 
 /// <summary>道友论坛交易板块方向常量。</summary>
@@ -306,7 +326,10 @@ public sealed record PublicBugListResponseDto(
     IReadOnlyList<PublicBugItemDto> Items);
 
 /// <summary>运维内部 API 标记 Bug 已解决请求载荷。</summary>
-public sealed record OpsResolveBugRequest(string? ResolutionNote = null);
+public sealed record OpsResolveBugRequest(string? ResolutionNote = null, string? Status = null);
+
+/// <summary>运维内部 API 更新反馈帖归类状态（open / adopted / resolved / fixed）请求载荷。</summary>
+public sealed record OpsSetBugStatusRequest(string Status, string? ResolutionNote = null);
 
 /// <summary>付费查阅他人角色名片配装请求载荷。</summary>
 /// <param name="RequestId">客户端请求标识。</param>

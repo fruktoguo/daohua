@@ -1447,7 +1447,7 @@ export interface RedeemCodeResponseDto {
 /** 道友论坛板块标识。 */
 export type ForumBoard = 'guide' | 'question' | 'bug' | 'trade'
 /** 道友论坛帖子状态标识。 */
-export type ForumPostStatus = 'open' | 'resolved' | 'closed'
+export type ForumPostStatus = 'open' | 'adopted' | 'resolved' | 'fixed' | 'closed'
 /** 道友论坛交易板块方向标识。 */
 export type ForumTradeSide = 'buy' | 'sell'
 

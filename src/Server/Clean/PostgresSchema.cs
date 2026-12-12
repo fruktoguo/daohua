@@ -118,8 +118,10 @@ public static class PostgresSchema
     /// v85：技艺特质与生产路线（TASK-20261205-02）——actionQueue 分段 QueuedActionState 新增可缺省解码字段 lockedTechniqueTraits（单轮开跑锁定技艺特质与等级），
     /// 存档标签推进至 v59（读者地板保持 v56）；无 DDL 变更。
     /// v86：战斗流派（TASK-20261208-02）——战斗 Buff 载荷增双极转换攻基通道，存档标签推进至 v60；无 DDL 变更。
+    /// v87：论坛反馈板块五档分类（全部/待解决/已采纳/已解决/已修复）——social.guide_posts.status 约束纳入 'adopted' 与 'fixed'，
+    /// 并按官方回复归类回填存量反馈帖；存档载荷标签保持 v60 不变。
     /// </summary>
-    public const int Version = 86;
+    public const int Version = 87;
 
     /// <summary>空库初始化用的权威 DDL；幂等（IF NOT EXISTS），仅限全新建库，不承担就地升级。</summary>
     public const string Sql = """
@@ -1061,7 +1063,7 @@ public static class PostgresSchema
         post_id uuid PRIMARY KEY,
         author_id uuid NOT NULL REFERENCES identity.players(player_id),
         board varchar(16) NOT NULL DEFAULT 'guide' CHECK (board IN ('guide', 'question', 'bug', 'trade')),
-        status varchar(16) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'closed')),
+        status varchar(16) NOT NULL DEFAULT 'open' CONSTRAINT ck_guide_posts_status CHECK (status IN ('open', 'adopted', 'resolved', 'fixed', 'closed')),
         trade_side varchar(8) NULL CHECK (trade_side IS NULL OR trade_side IN ('buy', 'sell')),
         title varchar(120) NOT NULL CHECK (char_length(btrim(title)) > 0),
         summary varchar(400) NOT NULL DEFAULT '',
@@ -1274,7 +1276,7 @@ public static class PostgresSchema
     VALUES (19, now()), (20, now()), (21, now()), (22, now()), (23, now()), (24, now()),
         (25, now()), (26, now()), (27, now()), (28, now()), (29, now()), (30, now()), (31, now()), (32, now()), (33, now()), (34, now()), (35, now()), (36, now()), (37, now()), (38, now()),
         (39, now()), (40, now()), (41, now()), (42, now()), (43, now()), (44, now()), (45, now()), (46, now()), (47, now()), (48, now()), (49, now()), (50, now()), (51, now()), (52, now()), (53, now()), (54, now()), (55, now()), (56, now()), (57, now()), (58, now()), (59, now()), (60, now()), (61, now()), (62, now()), (63, now()), (64, now()), (65, now()), (66, now()), (67, now()), (68, now()), (69, now()), (70, now()), (71, now()), (72, now()), (73, now()), (74, now()), (75, now()), (76, now()),
-        (77, now()), (78, now()), (79, now()), (80, now()), (81, now()), (82, now()), (83, now()), (84, now()), (85, now()), (86, now())
+        (77, now()), (78, now()), (79, now()), (80, now()), (81, now()), (82, now()), (83, now()), (84, now()), (85, now()), (86, now()), (87, now())
     ON CONFLICT (version) DO NOTHING;
     """;
 }

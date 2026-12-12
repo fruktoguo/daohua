@@ -598,6 +598,20 @@ public sealed class GuideAndInspectIntegrationTests
         var opsResolved = await runtime.OpsListBugsAsync(ForumPostStatuses.Resolved);
         Assert.Contains(opsResolved.Items, i => i.PostId == bug.PostId && i.ResolutionNote == "已于 v1.0.9 修复采集定时器");
 
+        // 反馈五档状态流转（待解决 open / 已采纳 adopted / 已解决 resolved / 已修复 fixed）与已处理帖继续追评
+        var adoptedBug = await runtime.OpsSetBugStatusAsync(Guid.Parse(bug.PostId), ForumPostStatuses.Adopted, "已采纳快捷筛选优化");
+        Assert.Equal(ForumPostStatuses.Adopted, adoptedBug.Status);
+        var adoptedList = await runtime.ListAsync(askerA, "latest", mineOnly: false, board: ForumBoards.Bug, status: ForumPostStatuses.Adopted);
+        Assert.Contains(adoptedList.Items, i => i.PostId == bug.PostId && i.Status == ForumPostStatuses.Adopted);
+
+        var fixedBug = await runtime.OpsSetBugStatusAsync(Guid.Parse(bug.PostId), ForumPostStatuses.Fixed, "已修复采集定时器");
+        Assert.Equal(ForumPostStatuses.Fixed, fixedBug.Status);
+        Assert.DoesNotContain((await runtime.ListPublicOpenBugsAsync()).Items, i => i.PostId == bug.PostId);
+        var fixedList = await runtime.ListAsync(askerA, "latest", mineOnly: false, board: ForumBoards.Bug, status: ForumPostStatuses.Fixed);
+        Assert.Contains(fixedList.Items, i => i.PostId == bug.PostId && i.Status == ForumPostStatuses.Fixed);
+        var followUpOnFixed = await runtime.CreateCommentAsync(askerA, Guid.Parse(bug.PostId), new CreateForumCommentRequest("更新后实测已修复，补充感谢"));
+        Assert.Contains("实测已修复", followUpOnFixed.Body);
+
         // 3. 交易板块求购/出售与关闭禁评
         var trade = await runtime.CreateAsync(askerA, new CreateGuidePostRequest("求购 30 级玄铁", null, "2000 灵石每块，有意评论报价。", 0d, ForumBoards.Trade, ForumTradeSides.Buy));
         Assert.Equal(ForumTradeSides.Buy, trade.TradeSide);

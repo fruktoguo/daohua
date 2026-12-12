@@ -997,7 +997,8 @@ public sealed partial class PostgresGuideRepository
         bool includeComments,
         CancellationToken ct = default)
     {
-        var normalizedStatus = statusFilter is ForumPostStatuses.Open or ForumPostStatuses.Resolved ? statusFilter : "all";
+        var statusToken = ForumPostStatuses.NormalizeToken(statusFilter);
+        var normalizedStatus = ForumPostStatuses.IsBugStatus(statusToken) ? statusToken : "all";
         var clampedLimit = Math.Clamp(limit, 1, 200);
         var clampedOffset = Math.Max(0, offset);
 
@@ -1129,14 +1130,32 @@ public sealed partial class PostgresGuideRepository
         return new PublicBugListResponseDto(normalizedStatus, totalCount, items);
     }
 
-    /// <summary>内部运维 API 标记指定 Bug 为「已解决」或重新打开为「未解决」。</summary>
+    /// <summary>内部运维 API 标记指定反馈帖为「已解决」或重新打开为「待解决」。</summary>
     public async ValueTask<PublicBugItemDto> OpsSetBugStatusAsync(
         Guid postId,
         bool resolved,
         string resolutionNote,
         DateTimeOffset nowUtc,
         CancellationToken ct = default)
+        => await OpsSetBugStatusAsync(
+            postId,
+            resolved ? ForumPostStatuses.Resolved : ForumPostStatuses.Open,
+            resolutionNote,
+            nowUtc,
+            ct).ConfigureAwait(false);
+
+    /// <summary>内部运维 API 更新反馈帖归类状态（open 待解决 / adopted 已采纳 / resolved 已解决 / fixed 已修复）。</summary>
+    public async ValueTask<PublicBugItemDto> OpsSetBugStatusAsync(
+        Guid postId,
+        string targetStatus,
+        string resolutionNote,
+        DateTimeOffset nowUtc,
+        CancellationToken ct = default)
     {
+        if (!ForumPostStatuses.IsBugStatus(targetStatus))
+            throw new GuideOperationException(GuideOperationFailure.InvalidArgument, "反馈状态仅支持 open / adopted / resolved / fixed。");
+
+        var isHandled = ForumPostStatuses.IsBugHandled(targetStatus);
         await using var conn = await dataSource.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
 
@@ -1151,9 +1170,9 @@ public sealed partial class PostgresGuideRepository
             """, conn, tx))
         {
             upd.Parameters.Add(new NpgsqlParameter { Value = postId });
-            upd.Parameters.Add(new NpgsqlParameter { Value = resolved ? ForumPostStatuses.Resolved : ForumPostStatuses.Open });
-            upd.Parameters.Add(new NpgsqlParameter { Value = resolved ? resolutionNote : string.Empty });
-            upd.Parameters.Add(new NpgsqlParameter { Value = resolved });
+            upd.Parameters.Add(new NpgsqlParameter { Value = targetStatus });
+            upd.Parameters.Add(new NpgsqlParameter { Value = isHandled ? resolutionNote : string.Empty });
+            upd.Parameters.Add(new NpgsqlParameter { Value = isHandled });
             upd.Parameters.Add(new NpgsqlParameter { Value = nowUtc });
             if (await upd.ExecuteScalarAsync(ct).ConfigureAwait(false) is null)
             {

@@ -1066,3 +1066,30 @@
 - **变更**：战斗流派与双极转换（TASK-20261208-02）。既有战斗 Buff 效果数组追加 `convertedAttackPower`、`spellAttackPostRatio` 两个通道；战中通过原有 Buff 条目保存，单人波间通过 `actionQueue` 内远征的可缺省字段 `soloConversionCarry` 保存剩余战斗秒数，避免切换队首时串到其他行动。`CombatantSnapshot` 追加可缺省的 `pendingActionDurationSeconds`（缺省 0，未记录），保留普攻、普通吟唱和每跳引导排定时的总时长，恢复后不按后来变化的速度重算。斗法回放 `DuelScriptEvent` 增加可缺省的 `actionDurationSeconds`，动作事件携带排定时长，衍生事件记 0（不挂读条），旧事件缺省。真正的战斗复用入波特质快照，不追加资格字段；无数据库 DDL。
 - **存量**：旧载荷不会引用新通道，解码语义不变；无须重写存档内容、校验和、资源或战报。玩家分段版本 `59 -> 60`，快照最低读者仍为 `56`。
 - **处理**：停写后运行 `migrations/0086_v85_to_v86.sql`，事务内同步推进玩家头、分段与 flush queue 的三处标签至 `60`，再登记数据库版本 `86`。可在目标版本幂等重试，不改写存量载荷。
+
+---
+
+## v86 -> v87
+
+- **变更日期**：2026-12-12 15:08:00
+- **关联任务**：论坛反馈板块五档分类展示与自动归类优化（`全部 / 待解决 / 已采纳 / 已解决 / 已修复`）
+- **数据库版本**：`PostgresSchema.Version` 86 -> 87
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 未变（保持 `60`）；`MinReadableSchemaVersion` 保持 `56`
+- **迁移脚本状态**：已完成 `migrations/0087_v86_to_v87.sql`（支持目标版本幂等重试）
+- **存量处理结论**：需执行 SQL 替换 `social.guide_posts.status` 检查约束并按官方回复前缀幂等回填历史反馈帖状态
+
+### 1. 变了什么
+- 【库结构/权限】`social.guide_posts` 表状态检查约束 `ck_guide_posts_status` 由 `('open', 'resolved', 'closed')` 扩展为 `('open', 'adopted', 'resolved', 'fixed', 'closed')`；无新增表或角色权限变更。
+- 【存档载荷】无。
+- 【配表/持久化语义】无。
+
+### 2. 是否需要处理存量数据
+- **需要 SQL 幂等回填**：将 `social.guide_posts`（`board = 'bug'` 且未软删）中已有官方角色（「小师妹」/「尐妖」）`【自动采纳】` 回复或备注以 `已采纳` 开头的帖子回填为 `adopted`（已采纳），将已有官方角色 `【自动修复回复】` 回复或备注以 `已修复` 开头的帖子回填为 `fixed`（已修复）；原机制答疑帖保持 `resolved`（已解决），其余未处理或待裁定帖保持 `open`（待解决）。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0087_v86_to_v87.sql` 要点】：
+  - 幂等校验 `platform.schema_version` 为 `86`（或重试时 `87`）；
+  - 动态卸载 `social.guide_posts` 上旧 `status` 检查约束（兼容 `ck_guide_posts_status` 与 `guide_posts_status_check`）并重建纳入 `adopted`、`fixed` 的 `ck_guide_posts_status`；
+  - 按官方回复标识与处理说明回填历史 `adopted` 与 `fixed` 反馈帖及 `resolved_at`；
+  - 写入 `platform.schema_version = 87`。
+- 【离线脚本 / 人工步骤】：无。
