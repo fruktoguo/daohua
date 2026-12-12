@@ -257,6 +257,11 @@ internal static class CombatBuffTickResources
         if (amount == 0 || !unit.IsAlive) return;
         var before = unit.Hitpoints;
         unit.Hitpoints = Math.Clamp(unit.Hitpoints + amount, 0, unit.Stats.MaxHitpoints);
+        if (!unit.IsAlive)
+        {
+            unit.Shield = 0;
+            CombatQingtianRules.ClearStacks(context.Encounter, unit);
+        }
         // 负回复扣血，不计为自动治疗。
         if (unit.Hitpoints > before)
         {
@@ -304,7 +309,12 @@ internal sealed class CombatXueshaUpkeepSystem : CombatBuffEffectSystem, ICombat
     {
         var unit = context.BuffTick.Unit;
         var before = unit.Hitpoints;
-        unit.Hitpoints = Math.Max(1, unit.Hitpoints - unit.Stats.MaxHitpoints * 0.01);
+        if (before <= 1d)
+        {
+            context.BuffTick.XueshaUpkeep = 0d;
+            return;
+        }
+        unit.Hitpoints = Math.Max(1d, before - unit.Stats.MaxHitpoints * 0.01);
         context.BuffTick.XueshaUpkeep = before - unit.Hitpoints;
         if (context.BuffTick.XueshaUpkeep > 0) unit.SyncDerivedStacks();
     }

@@ -162,7 +162,7 @@
 
 .tutorial-stage-rewards-label {
   font-size: var(--text-xs);
-  color: var(--gold-dim, var(--text-dim));
+  color: var(--gold);
   letter-spacing: 0.05em;
 }
 

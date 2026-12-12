@@ -1,6 +1,6 @@
 import { getT, hasTranslation, type TFunction } from '../i18n'
 import { calculateAbilityLevelAndProgress, ENHANCE_ACTION_ID, ENHANCE_MAX_LEVEL } from './combatConstants'
-import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from './entityNames'
+import { isDefaultZongmenResidenceLabel, isExternalLocaleActive, readableEntityName, resolveAssetName, resolveEntityName, resolveLocalizedEntityName } from './entityNames'
 import type { ActionDefinition, ActionType, AutoUseBarType, CombatAbilitySlot, CombatantDefinition, CombatEncounterDefinition, CombatEquipmentDefinition, EquippedItem, InventoryItem, ItemDefinition, MarketItemStats, QueueEntry, WorldMapDefinition, WorldNodeDefinition, WorldState } from './types'
 
 /**
@@ -537,7 +537,7 @@ export function resolveWorldLocationName(world: Pick<WorldState, 'nodeId' | 'loc
     return world.locationName
   }
   if (world.nodeId.startsWith('node.zongmen.')) {
-    if (isExternalLocaleActive() || !world.locationName || world.locationName === world.nodeId || world.locationName === DEFAULT_ZONGMEN_RESIDENCE_ZH) {
+    if (isExternalLocaleActive() || !world.locationName || world.locationName === world.nodeId || isDefaultZongmenResidenceLabel(world.locationName)) {
       return t('social.zongmen.residenceLabel')
     }
   }

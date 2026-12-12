@@ -161,3 +161,50 @@ test('formatDuelBattleRecord 统一走通用万/亿单位且 Buff 层数不显�
   assert.match(text, /×25/)
   assert.doesNotMatch(text, /25\.88/)
 })
+
+test('GA-FIX-20261212-39: 含数字或 [[ 标记的道号隔离为 character 引用段，纯文字道号保持纯文本段', () => {
+  const record = {
+    id: 'duel-char-ref-1',
+    at: 3000,
+    dur: 2.0,
+    out: 1,
+    tr: false,
+    u: [
+      { n: '剑修9527', ally: true },
+      { n: '[[伪标记]]', ally: false },
+      { n: '青云子', ally: false },
+    ],
+    defs: ['ability.huoyan-fengbao'],
+    acts: [
+      {
+        t: 0.4,
+        a: 0,
+        k: 0,
+        fx: [
+          { s: 0, tg: 1, ek: 0, dk: 0, el: 0, fl: 0, v: 88 },
+        ],
+      },
+      {
+        t: 0.9,
+        a: 2,
+        k: 0,
+        fx: [
+          { s: 2, tg: 2, ek: 1, v: 40 },
+        ],
+      },
+    ],
+  }
+  const formatted = formatDuelBattleRecord(record, catalog, t)
+  const charRefs0 = formatted[0].segments.filter(s => s.type === 'reference' && s.kind === 'character')
+  assert.deepEqual(
+    charRefs0.map(r => r.label),
+    ['剑修9527', '[[伪标记]]'],
+    '含数字或 [[ 的参战者名称必须隔离为 character 引用段，避免被 ValueText 误拆',
+  )
+  for (const textSeg of formatted[0].segments.filter(s => s.type === 'text')) {
+    assert.doesNotMatch(textSeg.value, /9527|\[\[伪标记\]\]/)
+  }
+
+  const charRefs1 = formatted[1].segments.filter(s => s.type === 'reference' && s.kind === 'character')
+  assert.equal(charRefs1.length, 0, '不含数字与 [[ 的常规道号保持纯文本段不冗余切分')
+})

@@ -203,11 +203,26 @@ public static class SimulationSchedule
         // 战外暂存区物品到期自动结算为墙钟可见事件；孤儿预约冻结也保留调度，
         // 保证推进能抵达结算点触发自愈（SettleStagedItems 内清理），否则空队列玩家永不被唤醒。
         if (player.Duel.StagedItems.Count > 0)
-            ConsiderUnix(player.Duel.StagedItems[0].AcquiredAtUnixSeconds + gameData.Duel.StagedSettleSeconds);
+        {
+            var settleAt = player.Duel.StagedItems[0].AcquiredAtUnixSeconds + gameData.Duel.StagedSettleSeconds;
+            if (settleAt <= fromUnix)
+            {
+                if (player.Duel.ActiveDuelId is null || ActionReportBook.HasOrphanDuelReservation(player))
+                    Consider(0);
+            }
+            else
+            {
+                ConsiderUnix(settleAt);
+            }
+        }
 
         // Buff 到期与自动使用冷却到点均为墙钟事件且影响界面展示。
         foreach (var buff in player.Buffs.Active)
-            ConsiderUnix(buff.ExpiresAtUnixSeconds);
+        {
+            if (ActionExecutionRules.IsInfiniteOrBeyondMaxUnixBoundary(buff.ExpiresAtUnixSeconds)) continue;
+            if (buff.ExpiresAtUnixSeconds <= fromUnix) Consider(0);
+            else ConsiderUnix(buff.ExpiresAtUnixSeconds);
+        }
         var inSoloActiveCombat = player is not PlayerAggregate { IsParticipationSessionContainer: true }
             && !player.Settings.QueuePaused
             && action is { Participation: null, Status: not ActionQueueStatus.Blocked, Expedition.Phase: CombatExpeditionPhase.Combat };
@@ -223,7 +238,11 @@ public static class SimulationSchedule
             }
         }
         foreach (var talismanCdUntil in player.Combat.TalismanCooldowns.Values)
-            ConsiderUnix(talismanCdUntil);
+        {
+            if (ActionExecutionRules.IsInfiniteOrBeyondMaxUnixBoundary(talismanCdUntil)) continue;
+            if (talismanCdUntil <= fromUnix + 1e-9) Consider(0);
+            else ConsiderUnix(talismanCdUntil);
+        }
 
         if (!double.IsFinite(best)) return null;
         var boundedSeconds = Math.Max(0, best);

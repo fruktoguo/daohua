@@ -398,7 +398,11 @@ function runParty(
       catalog,
       request.environment.capturedAtUnixSeconds,
     )
-    snapshots[i] = buildActionParticipantSnapshot(memberStates[i], catalog)
+    snapshots[i] = buildActionParticipantSnapshot(
+      memberStates[i],
+      catalog,
+      request.environment.capturedAtUnixSeconds,
+    )
   }
 
   const sessionId = `action:${deriveSessionGuidN(seed, request.nodeId, request.difficulty)}`
@@ -764,7 +768,11 @@ function runDungeonParty(
     state.hitpoints = state.maxHitpoints
     state.manapoints = state.maxManapoints
     memberStates[i] = state
-    snapshots[i] = buildActionParticipantSnapshot(state, catalog)
+    snapshots[i] = buildActionParticipantSnapshot(
+      state,
+      catalog,
+      request.environment.capturedAtUnixSeconds,
+    )
   }
 
   const sessionId = `action:${deriveSessionGuidN(seed, dungeon.id, request.difficulty)}`

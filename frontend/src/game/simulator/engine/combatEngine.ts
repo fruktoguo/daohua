@@ -3138,6 +3138,7 @@ function tickUnitBuffEffects(
       if (unit.hitpoints > hpBefore) {
         statsBook?.recordHealingUnit(unit, true, unit.hitpoints - hpBefore)
       }
+      if (!unit.isAlive) unit.shield = 0
       unit.syncDerivedStacks()
     }
   }
@@ -3166,6 +3167,7 @@ function tickUnitBuffEffects(
     if (unit.hitpoints > hpBefore) {
       statsBook?.recordHealingUnit(unit, true, unit.hitpoints - hpBefore)
     }
+    if (!unit.isAlive) unit.shield = 0
     unit.syncDerivedStacks()
   }
   if (mp !== 0) {
@@ -3174,7 +3176,7 @@ function tickUnitBuffEffects(
   if (unit.isAlive && unit.buffStacks('formation.tianlei') > 0) {
     unit.manapoints = Math.max(0, unit.manapoints - unit.stats.maxManapoints * 0.01)
   }
-  if (unit.isAlive && unit.buffStacks('formation.xuesha') > 0) {
+  if (unit.isAlive && unit.buffStacks('formation.xuesha') > 0 && unit.hitpoints > 1) {
     const hpBefore = unit.hitpoints
     unit.hitpoints = Math.max(1, unit.hitpoints - unit.stats.maxHitpoints * 0.01)
     if (hpBefore - unit.hitpoints > 0) unit.syncDerivedStacks()
@@ -3634,7 +3636,7 @@ function registerNewlyDownedAllies(
   playerDeaths: { list: number[] | null },
   allyDeaths: { list: AllyMark[] | null },
 ): void {
-  if (encounter.playerRespawnSeconds <= 0 || (encounter.wipeEndsBattle && encounter.isAllAlliesDowned)) return
+  if (encounter.playerRespawnSeconds <= 0) return
   for (let i = 0; i < encounter.playerAllies.length; i++) {
     const ally = encounter.playerAllies[i]
     if (ally.isAlive || Number.isFinite(ally.respawnAtSeconds)) {
@@ -3677,10 +3679,15 @@ function advanceCombatBoundary(
   let acted = false
   if (effectAt <= encounter.elapsedSeconds + 1e-12) {
     applyBuffTickPhase(encounter, effectAt, events)
-    if (!encounter.isSymmetric) {
-      registerNewlyDownedAllies(encounter, playerDeaths, allyDeaths)
+    if (encounter.isSymmetric) {
+      interruptDeadUnits(encounter)
+    } else {
+      for (let i = 0; i < encounter.enemies.length; i++) {
+        if (!encounter.enemies[i].isAlive && hasPendingCastOrChannel(encounter.enemies[i])) {
+          interruptUnitCast(encounter.enemies[i])
+        }
+      }
     }
-    interruptDeadUnits(encounter)
   }
 
   // 倒地复活（不动点收敛循环防下标顺序污染）

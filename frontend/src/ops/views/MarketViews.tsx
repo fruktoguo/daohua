@@ -73,7 +73,14 @@ export function OpsBookView(): React.JSX.Element {
         <div className="ops-toolbar">
           <label>
             物品 ID
-            <input value={assetId} placeholder="如 item.spirit-herb" onChange={event => setAssetId(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') submit() }} />
+            <input
+              value={assetId}
+              placeholder="如 item.spirit-herb"
+              onChange={event => setAssetId(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) submit()
+              }}
+            />
           </label>
           <label>
             变体
@@ -132,7 +139,16 @@ export function OpsOrdersView(): React.JSX.Element {
         <div className="ops-toolbar">
           <label>
             玩家 ID
-            <input value={playerIdDraft} placeholder="玩家 UUID" onChange={event => setPlayerIdDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') setPlayerId(playerIdDraft.trim()) }} />
+            <input
+              value={playerIdDraft}
+              placeholder="玩家 UUID"
+              onChange={event => setPlayerIdDraft(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                  setPlayerId(playerIdDraft.trim())
+                }
+              }}
+            />
           </label>
           <button type="button" onClick={() => setPlayerId(playerIdDraft.trim())}>查询挂单</button>
         </div>

@@ -225,10 +225,12 @@ public static partial class DuelScriptEngine
                                 encounter.ActionRecorder?.RecordDamage(strike.Caster, strike.Caster, DuelRecordEffectKind.Damage,
                                     CombatDamageKind.True, CombatElement.None, DuelRecordHitMark.Hit,
                                     hpSpent, itemId, targetDowned: !strike.Caster.IsAlive);
+                            var emittedAnyTargetEvent = false;
                             for (var tIdx = 0; tIdx < strike.Targets.Count; tIdx++)
                             {
                                 var foe = strike.Targets[tIdx];
                                 if (!foe.IsAlive) continue;
+                                emittedAnyTargetEvent = true;
                                 var hit = true;
                                 var damage = 0d;
                                 var isCrit = false;
@@ -290,6 +292,44 @@ public static partial class DuelScriptEngine
                                     TargetUnitIndex: foe.SideIndex,
                                     AttackerShieldAfter: strike.Caster.Shield,
                                     TargetShieldAfter: foe.Shield));
+                            }
+                            if (!emittedAnyTargetEvent && strike.Targets.Count > 0)
+                            {
+                                // 同波先手队友已将目标集火击倒，但阶段 2a 已扣除本符箓气血/灵力代价并落扣件冷却：
+                                // 补发一帧针对首目标的落空帧，确保回放端（CombatActionRules）1:1 扣减物品并写入冷却。
+                                var fallbackFoe = strike.Targets[0];
+                                if (strike.HasDirectDamage)
+                                {
+                                    encounter.ActionRecorder?.RecordDamage(strike.Caster, fallbackFoe, DuelRecordEffectKind.Damage,
+                                        strike.DamageKind, strike.Element, DuelRecordHitMark.Dodge,
+                                        0, itemId, targetDowned: false);
+                                }
+                                if (hpSpent <= 0)
+                                    SyncTrackedUnit(strike.Caster, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+                                else
+                                {
+                                    var casterMpArr = strike.Caster.Side == CombatSide.SideA ? trackedSideAMp : trackedSideBMp;
+                                    var casterShieldArr = strike.Caster.Side == CombatSide.SideA ? trackedSideAShield : trackedSideBShield;
+                                    casterMpArr[strike.Caster.SideIndex] = strike.Caster.Manapoints;
+                                    casterShieldArr[strike.Caster.SideIndex] = strike.Caster.Shield;
+                                }
+                                SyncTrackedUnit(fallbackFoe, trackedSideAHp, trackedSideBHp, trackedSideAMp, trackedSideBMp, trackedSideAShield, trackedSideBShield);
+                                events.Add(new DuelScriptEvent(
+                                    encounter.ElapsedSeconds,
+                                    strike.Caster.Side == initiatorCombatSide,
+                                    fallbackFoe.Side == initiatorCombatSide,
+                                    0,
+                                    false,
+                                    false,
+                                    fallbackFoe.Hitpoints,
+                                    itemId,
+                                    0,
+                                    strike.Caster.Manapoints,
+                                    fallbackFoe.Manapoints,
+                                    AttackerUnitIndex: strike.Caster.SideIndex,
+                                    TargetUnitIndex: fallbackFoe.SideIndex,
+                                    AttackerShieldAfter: strike.Caster.Shield,
+                                    TargetShieldAfter: fallbackFoe.Shield));
                             }
                         }
                         finally

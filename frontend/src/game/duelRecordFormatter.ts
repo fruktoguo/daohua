@@ -83,6 +83,54 @@ function resolveUnitName(record: DuelBattleRecordDto, index: number, t: DuelReco
   return resolveDuelUnitName(record.u[index]?.n, t)
 }
 
+/**
+ * 判断道号/单位名是否包含数字或 `[[` 标记：
+ * 含数字或方括号的道号若直接混入纯文本段，会被 `<ValueText>` 误拆为数值胶囊或伪标记，
+ * 因此仅对这类名称隔离为 `character` 引用段，纯汉字/字母常规名称维持原纯文本段。
+ */
+function needsUnitNameIsolation(name: string): boolean {
+  return /\d|\[\[/.test(name)
+}
+
+interface UnitTokenAllocator {
+  bind(name: string): string
+  pushText(segments: LogSegment[], rendered: string): void
+}
+
+function createUnitTokenAllocator(): UnitTokenAllocator {
+  const tokens: string[] = []
+  const names: string[] = []
+  return {
+    bind(name: string): string {
+      if (!needsUnitNameIsolation(name)) return name
+      const token = `\u0000DUEL_UNIT_${tokens.length}\u0000`
+      tokens.push(token)
+      names.push(name)
+      return token
+    },
+    pushText(segments: LogSegment[], rendered: string): void {
+      if (!rendered) return
+      if (tokens.length === 0 || !rendered.includes('\u0000DUEL_UNIT_')) {
+        segments.push({ type: 'text', value: rendered })
+        return
+      }
+      const parts = rendered.split(/\u0000DUEL_UNIT_(\d+)\u0000/)
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i]
+        if (i % 2 === 0) {
+          if (part) segments.push({ type: 'text', value: part })
+        } else {
+          const idx = Number(part)
+          const label = names[idx] ?? ''
+          if (label) {
+            segments.push({ type: 'reference', kind: 'character', id: '', label })
+          }
+        }
+      }
+    },
+  }
+}
+
 function resolveDefId(record: DuelBattleRecordDto, defIndex: number | null | undefined): string | null {
   if (defIndex === null || defIndex === undefined || defIndex < 0 || defIndex >= record.defs.length) return null
   return record.defs[defIndex] || null
@@ -204,8 +252,9 @@ function appendEffectClause(
   catalog: DuelRecordCatalog,
   t: DuelRecordTranslator,
 ): void {
-  const targetName = resolveUnitName(record, effect.tg, t)
-  const sourceName = resolveUnitName(record, effect.s, t)
+  const units = createUnitTokenAllocator()
+  const targetName = units.bind(resolveUnitName(record, effect.tg, t))
+  const sourceName = units.bind(resolveUnitName(record, effect.s, t))
   const flags = effect.fl ?? 0
   const val = formatRecordNumber(effect.v ?? 0)
   const defId = resolveDefId(record, effect.df)
@@ -213,40 +262,40 @@ function appendEffectClause(
   switch (effect.ek) {
     case EFFECT_DAMAGE: {
       if ((flags & HIT_FLAG_DODGE) !== 0) {
-        segments.push({ type: 'text', value: t('combat.stats.duelRecordDodgedBy', { target: targetName }) })
+        units.pushText(segments, t('combat.stats.duelRecordDodgedBy', { target: targetName }))
         segments.push({ type: 'reference', kind: 'mechanic', id: 'dodge', label: t('combat.stats.duelRecordMechanicDodge') })
         return
       }
       const dmgType = resolveDamageTypeLabel(effect.dk, effect.el, t)
-      segments.push({ type: 'text', value: t('combat.stats.duelRecordDealtDamage', { target: targetName, value: val, damageType: dmgType }) })
+      units.pushText(segments, t('combat.stats.duelRecordDealtDamage', { target: targetName, value: val, damageType: dmgType }))
       appendMechanicSegments(segments, flags, t)
       return
     }
     case EFFECT_HEAL: {
-      segments.push({
-        type: 'text',
-        value: effect.s === effect.tg
+      units.pushText(
+        segments,
+        effect.s === effect.tg
           ? t('combat.stats.duelRecordHealSelf', { value: val })
           : t('combat.stats.duelRecordHealOther', { target: targetName, value: val }),
-      })
+      )
       return
     }
     case EFFECT_MANA_RESTORE: {
-      segments.push({
-        type: 'text',
-        value: effect.s === effect.tg
+      units.pushText(
+        segments,
+        effect.s === effect.tg
           ? t('combat.stats.duelRecordManaSelf', { value: val })
           : t('combat.stats.duelRecordManaOther', { target: targetName, value: val }),
-      })
+      )
       return
     }
     case EFFECT_BUFF_GRANT: {
-      segments.push({
-        type: 'text',
-        value: effect.s === effect.tg
+      units.pushText(
+        segments,
+        effect.s === effect.tg
           ? t('combat.stats.duelRecordBuffSelf')
           : t('combat.stats.duelRecordBuffOther', { target: targetName }),
-      })
+      )
       if (defId) {
         segments.push(buildEntitySegment(defId, catalog, t))
       }
@@ -256,35 +305,35 @@ function appendEffectClause(
       return
     }
     case EFFECT_HP_DRAIN: {
-      segments.push({ type: 'text', value: t('combat.stats.duelRecordHpDrain', { source: sourceName, value: val }) })
+      units.pushText(segments, t('combat.stats.duelRecordHpDrain', { source: sourceName, value: val }))
       return
     }
     case EFFECT_MANA_DRAIN: {
-      segments.push({ type: 'text', value: t('combat.stats.duelRecordManaDrain', { target: targetName, value: val }) })
+      units.pushText(segments, t('combat.stats.duelRecordManaDrain', { target: targetName, value: val }))
       return
     }
     case EFFECT_REFLECT: {
       const dmgType = resolveDamageTypeLabel(effect.dk, effect.el, t)
-      segments.push({ type: 'text', value: t('combat.stats.duelRecordReflect', { source: sourceName, target: targetName, value: val, damageType: dmgType }) })
+      units.pushText(segments, t('combat.stats.duelRecordReflect', { source: sourceName, target: targetName, value: val, damageType: dmgType }))
       return
     }
     case EFFECT_TRAIT_BURST: {
       const dmgType = resolveDamageTypeLabel(effect.dk, effect.el, t)
       if (defId) {
         segments.push(buildEntitySegment(defId, catalog, t))
-        segments.push({ type: 'text', value: t('combat.stats.duelRecordTraitBurstPrefix', { target: targetName, value: val, damageType: dmgType }) })
+        units.pushText(segments, t('combat.stats.duelRecordTraitBurstPrefix', { target: targetName, value: val, damageType: dmgType }))
       } else {
-        segments.push({ type: 'text', value: t('combat.stats.duelRecordTraitBurstFallback', { target: targetName, value: val, damageType: dmgType }) })
+        units.pushText(segments, t('combat.stats.duelRecordTraitBurstFallback', { target: targetName, value: val, damageType: dmgType }))
       }
       return
     }
     case EFFECT_FORMATION_STRIKE: {
       const dmgType = resolveDamageTypeLabel(effect.dk, effect.el, t)
-      segments.push({ type: 'text', value: t('combat.stats.duelRecordFormationStrikeSource', { source: sourceName }) })
+      units.pushText(segments, t('combat.stats.duelRecordFormationStrikeSource', { source: sourceName }))
       if (defId) {
         segments.push(buildEntitySegment(defId, catalog, t))
       }
-      segments.push({ type: 'text', value: t('combat.stats.duelRecordFormationStrikeTarget', { target: targetName, value: val, damageType: dmgType }) })
+      units.pushText(segments, t('combat.stats.duelRecordFormationStrikeTarget', { target: targetName, value: val, damageType: dmgType }))
       return
     }
     case EFFECT_UPKEEP_COST: {
@@ -302,7 +351,7 @@ function appendEffectClause(
       return
     }
     case EFFECT_DOWNED: {
-      segments.push({ type: 'text', value: t('combat.stats.duelRecordDowned', { target: targetName }) })
+      units.pushText(segments, t('combat.stats.duelRecordDowned', { target: targetName }))
       return
     }
   }
@@ -318,25 +367,26 @@ export function formatDuelBattleRecord(
   t: DuelRecordTranslator,
 ): FormattedDuelAction[] {
   return record.acts.map((act, index) => {
-    const actorName = resolveUnitName(record, act.a, t)
+    const actorUnits = createUnitTokenAllocator()
+    const actorName = actorUnits.bind(resolveUnitName(record, act.a, t))
     const defId = resolveDefId(record, act.d)
     const overrideName = resolveDefId(record, act.o)
     const segments: LogSegment[] = []
 
     if (act.k === ACTION_BASIC_ATTACK) {
-      segments.push({ type: 'text', value: t('combat.stats.duelRecordVerbBasic', { actor: actorName }) })
+      actorUnits.pushText(segments, t('combat.stats.duelRecordVerbBasic', { actor: actorName }))
     } else if (act.k === ACTION_PERIODIC) {
-      segments.push({ type: 'text', value: `${actorName} ${t('combat.stats.duelRecordPeriodicAction')}` })
+      actorUnits.pushText(segments, `${actorName} ${t('combat.stats.duelRecordPeriodicAction')}`)
     } else if (defId) {
       const verbKey = act.k === ACTION_TRAIT
         ? 'combat.stats.duelRecordVerbTrigger'
         : act.k === ACTION_FORMATION
           ? 'combat.stats.duelRecordVerbActivate'
           : 'combat.stats.duelRecordVerbUse'
-      segments.push({ type: 'text', value: t(verbKey, { actor: actorName }) })
+      actorUnits.pushText(segments, t(verbKey, { actor: actorName }))
       segments.push(buildEntitySegment(defId, catalog, t, overrideName))
     } else {
-      segments.push({ type: 'text', value: actorName })
+      actorUnits.pushText(segments, actorName)
     }
 
     if (act.fx.length > 0) {
@@ -364,16 +414,19 @@ export function formatDuelBattleRecord(
             }
           }
           if (sameCount > 1) {
-            const targetNames = sameGroupTargets.map(idx => resolveUnitName(record, idx, t)).join(t('combat.stats.duelRecordListSep'))
+            const groupUnits = createUnitTokenAllocator()
+            const targetNames = sameGroupTargets
+              .map(idx => groupUnits.bind(resolveUnitName(record, idx, t)))
+              .join(t('combat.stats.duelRecordListSep'))
             const dmgType = resolveDamageTypeLabel(current.dk, current.el, t)
-            segments.push({
-              type: 'text',
-              value: t('combat.stats.duelRecordDealtDamage', {
+            groupUnits.pushText(
+              segments,
+              t('combat.stats.duelRecordDealtDamage', {
                 target: targetNames,
                 value: formatRecordNumber(current.v ?? 0),
                 damageType: dmgType,
               }),
-            })
+            )
             appendMechanicSegments(segments, current.fl ?? 0, t)
             i += sameCount - 1
             continue

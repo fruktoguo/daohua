@@ -64,8 +64,8 @@ public static class GenjiRules
     /// <summary>筑基丹道具 ID：凝练根基时可选消耗，仅降低本次凝练修为成本。</summary>
     public const string ZhujiPillItemId = "item.zhuji-pill";
 
-    /// <summary>筑基丹炼制门槛：Lv.99（临时上调，原设计为 Lv.31 筑基一层）。</summary>
-    public const int ZhujiPillRecipeRealmLevel = 99;
+    /// <summary>筑基丹炼制门槛：Lv.31（筑基一层）。</summary>
+    public const int ZhujiPillRecipeRealmLevel = 31;
 
     /// <summary>炼制筑基丹消耗的固定感悟数量（1200 万感悟）。</summary>
     public const double ZhujiPillGanwuCost = 12_000_000d;

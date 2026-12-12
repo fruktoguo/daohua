@@ -276,14 +276,15 @@ public sealed class DuelRecordSimulationTests
                 ? new Dictionary<string, double> { ["item.leiji-talisman"] = 2 }
                 : null);
 
-        // 1. 2v1 集火：甲一首张雷击符即击毙脆皮对手，甲二不得鞭尸或白扣符箓
+        // 1. 2v1 集火：甲一首张雷击符即击毙脆皮对手，甲二同波已起手扣费的符箓补发落空帧对齐回放扣件，但不计鞭尸伤害
         var focusScript = DuelScriptEngine.Resolve(
             [MakeTalismanFighter("甲一", attackerStats), MakeTalismanFighter("甲二", attackerStats)],
             [MakeTalismanFighter("单靶", fragileStats, withTalisman: false)],
             seed: 23L, DuelSettings.Default, catalog);
 
         Assert.Equal(CombatOutcome.PlayerWon, focusScript.Outcome);
-        Assert.Single(focusScript.Events, e => e.AbilityId == "item.leiji-talisman");
+        Assert.Single(focusScript.Events, e => e.AbilityId == "item.leiji-talisman" && e.Hit);
+        Assert.Single(focusScript.Events, e => e.AbilityId == "item.leiji-talisman" && !e.Hit && e.AttackerUnitIndex == 1 && e.Damage == 0d);
         var secondMemberSelf = focusScript.InitiatorMemberStats![1]
             .FirstOrDefault(u => u.Kind == CombatStatUnitKind.Self);
         Assert.Equal(0d, (secondMemberSelf?.DamageDealtPhysical ?? 0d) + (secondMemberSelf?.DamageDealtSpell ?? 0d) + (secondMemberSelf?.DamageDealtTrue ?? 0d), 9);

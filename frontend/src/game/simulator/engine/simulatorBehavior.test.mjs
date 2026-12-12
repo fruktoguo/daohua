@@ -3019,3 +3019,736 @@ test('第 26 轮模拟器灵根独立乘区同构：五系战斗百分比独立�
     (baseHpRegen + eqRegenFlat) * (1 + eqRegenRatio + waterRegen) * hitpointRegenLadderMultiplier(30)
   assert.ok(Math.abs(regenStats.hpRegen - expectedHpRegen) < 1e-9)
 })
+
+test('GA-FIX-20261212-35: 冷快照瞬发消耗品受击反制、参战快照过期Buff/空闲冷却/血蓝钳制与法攻负值/负再生清盾/血煞残血边界同构', async () => {
+  const { AutoUseBar, BuffEffectChannel } = await import('./rules.ts')
+  const { buildActionParticipantSnapshot } = await import('./partySessionEngine.ts')
+  const { activateInstantConsumables } = await import('./resourceBoundaries.ts')
+  const {
+    ActionQueueStatus,
+    AssetWallet,
+    CombatExpeditionPhase,
+    SimEventTail,
+    SimPlayerRuntime,
+      assetKeyString,
+  } = await import('./simulationState.ts')
+  const { ticksFromUnixSeconds } = await import('./math.ts')
+  const { buildSimulatorCatalogPayload } = await import('../../../../../scripts/gen-simulator-catalog.mjs')
+  const liveCatalog = buildGameDataCatalog(buildSimulatorCatalogPayload())
+
+  // 1. effectiveStats.spellAttack 必须与 attackPower 对齐钳制到 >= 0
+  const unitStats = createCombatantStats(500, 20, 10, 2.0, 100, 0, CombatDamageKind.Spell, {
+    spellAttack: 30,
+  })
+  const debuffedCaster = new CombatantState('player', unitStats)
+  debuffedCaster.addBuff({
+    buffId: 'buff.test-neg-ap',
+    expiresAtSeconds: 60,
+    stacks: 1,
+    name: '蚀灵',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: [{ channel: BuffEffectChannel.SpellAttackPower, value: -120 }],
+    statRatios: null,
+    sourceUnitId: null,
+  })
+  assert.equal(debuffedCaster.effectiveStats.spellAttack, 0)
+
+  // 2. 5s 周期负再生致死必须清空残余护盾，且血煞阵在 < 1 HP 时不得反向抬血到 1
+  const lowHpStats = createCombatantStats(1000, 10, 0, 100, 100, 0, CombatDamageKind.Physical, {
+    hpRegen: 0,
+    mpRegen: 0,
+  })
+  const dummyStats = createCombatantStats(10_000, 0, 0, 100, 0, 0, CombatDamageKind.Physical, {
+    hpRegen: 0,
+    mpRegen: 0,
+  })
+  const xueshaLowEnc = CombatEncounterState.create('xuesha-sub1-hp', 1n, { stats: lowHpStats, skills: [] }, [{ stats: dummyStats, skills: [] }])
+  xueshaLowEnc.player.hitpoints = 0.4
+  xueshaLowEnc.player.addBuff({
+    buffId: 'formation.xuesha',
+    expiresAtSeconds: 99,
+    stacks: 1,
+    name: '血煞阵',
+    resetOnWave: false,
+    missingHitpointsPerStack: 0,
+    effects: null,
+    statRatios: null,
+    sourceUnitId: null,
+  })
+  decideInitialActions(xueshaLowEnc)
+  advanceCombatTo(xueshaLowEnc, 5.1)
+  assert.ok(Math.abs(xueshaLowEnc.player.hitpoints - 0.4) < 1e-9, '血量已低于 1 时血煞维持消耗不得将气血反抬回 1')
+
+  const negRegenEnc = CombatEncounterState.create('neg-regen-shield', 2n, { stats: lowHpStats, skills: [] }, [{ stats: dummyStats, skills: [] }])
+  negRegenEnc.player.hitpoints = 5
+  negRegenEnc.player.shield = 80
+  negRegenEnc.player.addBuff({
+    buffId: 'buff.test-neg-regen',
+    expiresAtSeconds: 99,
+    stacks: 1,
+    name: '腐毒',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: [{ channel: BuffEffectChannel.HpRegen, value: -20 }],
+    statRatios: null,
+    sourceUnitId: null,
+  })
+  decideInitialActions(negRegenEnc)
+  advanceCombatTo(negRegenEnc, 5.1)
+  assert.equal(negRegenEnc.player.hitpoints, 0)
+  assert.equal(negRegenEnc.player.shield, 0, '负再生致死后必须清空单位残余护盾')
+
+  // 3. buildActionParticipantSnapshot：过滤过期 Buff、推进空闲冷却、钳制初始血蓝并裁剪未装槽消耗品触发器
+  const firstMonsterId = [...liveCatalog.monsters.keys()][0]
+  const baseProfile = createDefaultProfile(liveCatalog)
+  const sampleState = {
+    playerId: 'p-snap',
+    displayName: '测试队员',
+    avatar: '',
+    lastSimulatedAtTicks: ticksFromUnixSeconds(1000),
+    realmLevel: 10,
+    experience: 0,
+    foundation: 0,
+    combatExperience: 0,
+    lifetimeExperience: 0,
+    ageSeconds: 0,
+    completedActions: 0,
+    normalKills: 0,
+    eliteKills: 0,
+    bossKills: 0,
+    totalDefeats: 0,
+    defeatedMonsterIds: new Set(),
+    traitIds: baseProfile.traitIds ?? [],
+    unlockedTraits: baseProfile.unlockedTraits ?? [],
+    traitLevelMap: null,
+    confirmedLinggen: null,
+    heavenGateEntered: false,
+    effectiveLinggen: { metal: 0, wood: 0, water: 0, fire: 0, earth: 0 },
+    genjiPoints: 0,
+    coreAttributes: baseProfile.coreAttributes,
+    abilitySlots: [{ abilityId: null, level: 1 }],
+    abilityExperiences: {},
+    equipment: [],
+    equippedItemIds: [],
+    techniqueExperiences: {},
+    abilityTriggers: {},
+    consumableTriggers: {
+      'item.leiji-talisman': [],
+      'item.unslotted-pill': [],
+    },
+    hitpoints: 999_999,
+    maxHitpoints: 999_999,
+    manapoints: -50,
+    maxManapoints: 999_999,
+    attackPower: 10,
+    defense: 10,
+    regenCarrySeconds: 0,
+    combatSkills: {
+      cooldowns: [{ abilityId: 'ability.pojun', remainingSeconds: 15 }],
+      castingAbilityId: 'ability.pojun',
+      castRemainingSeconds: 1.5,
+      castCount: 2,
+    },
+    combatBuffCarry: [],
+    buffs: [
+      {
+        buffId: 'buff.expired-atk',
+        expiresAtUnixSeconds: 1005,
+        stacks: 3,
+        name: '过期增益',
+        sourceItemId: null,
+        effects: [{ channel: BuffEffectChannel.AttackPower, value: 500 }],
+        statRatios: null,
+      },
+      {
+        buffId: 'buff.active-atk',
+        expiresAtUnixSeconds: 1050,
+        stacks: 2,
+        name: '有效增益',
+        sourceItemId: null,
+        effects: null,
+        statRatios: null,
+      },
+    ],
+    autoUseSlots: [
+      {
+        actionType: AutoUseBar.Combat,
+        slotIndex: 0,
+        itemId: 'item.leiji-talisman',
+        quantity: 1,
+        enabled: true,
+        remainingDurationSeconds: 0,
+        cooldownUntilUnixSeconds: 0,
+        group: 'general',
+      },
+    ],
+    respawnPolicy: 0,
+    respawnTargetPlayerId: null,
+    worldNodeId: 'node.yunxi-village',
+    nodeBuildingEffects: {
+      explorationSpeedRatio: 0,
+      explorationOutputRatio: 0,
+      alchemySpeedRatio: 0,
+      alchemyOutputRatio: 0,
+      cultivationOutputRatio: 0,
+      combatHitpointRegen: 0,
+      combatDamageReductionRatio: 0,
+      monsterWeakenRatio: 0,
+      gatheringSpeedRatio: 0,
+      miningSpeedRatio: 0,
+      forgingSpeedRatio: 0,
+      talismanSpeedRatio: 0,
+      formationSpeedRatio: 0,
+      enhancementSpeedRatio: 0,
+      combatManapointRegen: 0,
+    },
+    loopEnabled: true,
+    simulationCarrySeconds: 0,
+    wallet: new Map(),
+  }
+  const snap = buildActionParticipantSnapshot(sampleState, liveCatalog, 1010)
+  assert.deepEqual(snap.externalBuffs, { 'buff.active-atk': 2 }, '快照时刻已过期的 Buff 必须剔除')
+  assert.equal(snap.combatSkills.castingAbilityId, null, '存在空闲间隔时应取消旧读条并推进技能冷却')
+  assert.ok(Math.abs(snap.combatSkills.cooldowns[0].remainingSeconds - 5) < 1e-9)
+  assert.equal(snap.initialHitpoints, snap.stats.maxHitpoints)
+  assert.equal(snap.initialManapoints, 0)
+  assert.deepEqual(Object.keys(snap.consumableTriggers ?? {}), ['item.leiji-talisman'])
+
+  // 4. 冷快照（liveBattle = null）瞬发符箓攻击处于读条反制窗口的怪物时，必须写回 channelingAttackedBuff
+  assert.ok(firstMonsterId)
+  const baseMonster = liveCatalog.monsters.get(firstMonsterId)
+  const realCombatAction = [...liveCatalog.actions.values()].find(
+    a => a.executionKind !== 'dungeon' && Boolean(a.combatEncounterId),
+  )
+  assert.ok(baseMonster && realCombatAction)
+  const customMonsterId = `${firstMonsterId}__channel_counter_test`
+  liveCatalog.monsters.set(customMonsterId, {
+    ...baseMonster,
+    id: customMonsterId,
+    stats: {
+      ...baseMonster.stats,
+      skillBonusPoints: 0,
+    },
+    skills: [
+      {
+        abilityId: 'ability.test-counter-chant',
+        level: 1,
+        triggers: [],
+        ability: {
+          id: 'ability.test-counter-chant',
+          name: '蓄雷引',
+          castMilliseconds: 3000,
+          channelingAttackedBuff: {
+            buffId: 'buff.test-counter-guard',
+            name: '反制护甲',
+            durationSeconds: 8,
+            baseStacks: 2,
+            maxStacks: 10,
+          },
+        },
+      },
+    ],
+  })
+  try {
+    const coldPlayer = new SimPlayerRuntime({
+      ...sampleState,
+      hitpoints: 500,
+      maxHitpoints: 500,
+      manapoints: 500,
+      maxManapoints: 500,
+      buffs: [],
+      consumableTriggers: { 'item.leiji-talisman': [] },
+    })
+    coldPlayer.actions.push({
+      id: 'act-cold-strike',
+      actionId: realCombatAction.id,
+      difficulty: 0,
+      pvpEnabled: false,
+      remainingRepeats: -1,
+      completedRepeats: 0,
+      status: ActionQueueStatus.Running,
+      progressSeconds: 0,
+      durationSeconds: 10,
+      startedAtTicks: ticksFromUnixSeconds(1000),
+      participation: null,
+      expedition: {
+        encounterId: realCombatAction.combatEncounterId,
+        dungeonId: null,
+        dungeonCurrentWave: 1,
+        dungeonTotalWaves: 1,
+        seed: 7n,
+        waveNumber: 1,
+        phase: CombatExpeditionPhase.Combat,
+        phaseRemainingSeconds: 0,
+        phaseDurationSeconds: 0,
+        battleElapsedSeconds: 1.2,
+        outcome: CombatOutcome.Running,
+        playerHitpoints: 500,
+        playerManapoints: 500,
+        playerAttackCount: 0,
+        playerWaveAbilities: [],
+        playerState: {
+          hitpoints: 500,
+          manapoints: 500,
+          shield: 0,
+          nextAttackAtSeconds: 1.5,
+          attackCount: 0,
+          skillCastCount: 0,
+          pendingSkillIndex: -1,
+          threat: 100,
+          threatBonusPoints: 0,
+          bonusAbsorptionPoints: 0,
+          skillCooldowns: [],
+          buffs: [],
+          traits: [],
+          traitLevels: null,
+        },
+        allies: null,
+        enemies: [
+          {
+            enemyId: customMonsterId,
+            pendingAction: 'ability.test-counter-chant',
+            pendingActionDurationSeconds: 3,
+            state: {
+              hitpoints: 50_000,
+              manapoints: 100,
+              shield: 0,
+              nextAttackAtSeconds: 3,
+              attackCount: 0,
+              skillCastCount: 0,
+              pendingSkillIndex: 0,
+              threat: 100,
+              threatBonusPoints: 0,
+              bonusAbsorptionPoints: 0,
+              skillCooldowns: [],
+              buffs: [],
+            },
+          },
+        ],
+      },
+    })
+    const wallet = new AssetWallet(
+      'p-snap',
+      new Map([[assetKeyString('item.leiji-talisman', ''), 2]]),
+    )
+    const events = new SimEventTail()
+    const deltas = activateInstantConsumables(coldPlayer, liveCatalog, wallet, ticksFromUnixSeconds(1010), events, null, null)
+    const updatedEnemyBuffs = coldPlayer.actions[0].expedition?.enemies?.[0]?.state.buffs ?? []
+    assert.ok(
+      updatedEnemyBuffs.some(b => b.buffId === 'buff.test-counter-guard' && b.stacks === 2),
+      `冷快照下瞬发攻击型消耗品击中读条敌人后，必须触发 channelingAttackedBuff 并回写至 expedition.enemies (deltas=${JSON.stringify(deltas)}, buffs=${JSON.stringify(updatedEnemyBuffs)}, events=${JSON.stringify(events.toDtos())})`,
+    )
+  } finally {
+    liveCatalog.monsters.delete(customMonsterId)
+  }
+})
+
+test('GA-FIX-20261212-50: 秘境团灭帧死亡计数补记、同帧复活与DoT倒地不误断Boss读条、战斗临时上限下平面回血回蓝丹药结算', async () => {
+  const { AutoUseBar, BuffEffectChannel } = await import('./rules.ts')
+  const { activateInstantConsumables } = await import('./resourceBoundaries.ts')
+  const {
+    ActionQueueStatus,
+    AssetWallet,
+    CombatExpeditionPhase,
+    SimEventTail,
+    SimPlayerRuntime,
+    assetKeyString,
+  } = await import('./simulationState.ts')
+  const { buildSimulatorCatalogPayload } = await import('../../../../../scripts/gen-simulator-catalog.mjs')
+  const liveCatalog = buildGameDataCatalog(buildSimulatorCatalogPayload())
+
+  const allyStats = createCombatantStats(1000, 20, 10, 100, 200, 0, CombatDamageKind.Physical, {
+    maxManapoints: 200,
+    hpRegen: 0,
+    mpRegen: 0,
+  })
+  const bossStats = createCombatantStats(50_000, 30, 20, 100, 500, 0, CombatDamageKind.Spell, {
+    maxManapoints: 500,
+    hpRegen: 0,
+    mpRegen: 0,
+  })
+  const bossLongCastSkill = {
+    abilityId: 'ability.test-boss-cataclysm',
+    level: 1,
+    triggers: [],
+    ability: {
+      id: 'ability.test-boss-cataclysm',
+      name: '太初灭世印',
+      category: 'spell',
+      element: 'none',
+      targetType: 'targetEnemy',
+      castMilliseconds: 12_000,
+      cooldownMilliseconds: 20_000,
+      manaCost: 50,
+      damageRatio: 1.0,
+      flatDamage: 100,
+    },
+  }
+
+  // 1. 秘境（wipeEndsBattle = true）最后一名存活队友倒地致团灭帧，必须正常登记死亡记录并打断全场读条
+  const wipeEnc = CombatEncounterState.createAllied(
+    'dungeon-wipe-last-down',
+    11n,
+    [
+      { stats: allyStats, skills: [] },
+      { stats: allyStats, skills: [] },
+    ],
+    0,
+    [{ stats: bossStats, skills: [bossLongCastSkill] }],
+    10,
+    true,
+  )
+  decideInitialActions(wipeEnc)
+  assert.equal(wipeEnc.enemies[0].pendingSkillIndex, 0)
+  wipeEnc.playerAllies[1].hitpoints = 0
+  wipeEnc.playerAllies[1].respawnAtSeconds = 15
+  wipeEnc.playerAllies[1].respawnDeadlineSeconds = 25
+  wipeEnc.playerAllies[0].hitpoints = 5
+  wipeEnc.playerAllies[0].addBuff({
+    buffId: 'buff.test-wipe-dot',
+    expiresAtSeconds: 99,
+    stacks: 1,
+    name: '蚀髓毒',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: [{ channel: BuffEffectChannel.HpRegen, value: -20 }],
+    statRatios: null,
+    sourceUnitId: null,
+  })
+  wipeEnc.notifyAliveCountsChanged()
+
+  const wipeRes = advanceCombatTo(wipeEnc, 5.1)
+  assert.equal(wipeEnc.outcome, CombatOutcome.EnemyWon)
+  assert.deepEqual(wipeRes.playerDeathTimestamps, [5], '秘境团灭帧最后倒地的玩家自身必须被记入 playerDeathTimestamps')
+  assert.equal(wipeEnc.enemies[0].pendingSkillIndex, -1, '秘境真团灭后必须打断 Boss 读条')
+
+  // 2. 同帧（t = 5.0s）队友 A 倒地复活 + 队友 B 被周期负再生毒死，不得误判假团灭而打断存活 Boss 正在吟唱的大招
+  const relayEnc = CombatEncounterState.createAllied(
+    'same-tick-revive-and-dot-down',
+    13n,
+    [
+      { stats: allyStats, skills: [] },
+      { stats: allyStats, skills: [] },
+    ],
+    0,
+    [{ stats: bossStats, skills: [bossLongCastSkill] }],
+    5,
+    false,
+  )
+  decideInitialActions(relayEnc)
+  assert.equal(relayEnc.enemies[0].pendingSkillIndex, 0)
+  assert.ok(Math.abs(relayEnc.enemies[0].nextAttackAtSeconds - 12) < 1e-9)
+
+  relayEnc.playerAllies[0].hitpoints = 0
+  relayEnc.playerAllies[0].respawnAtSeconds = 5
+  relayEnc.playerAllies[0].respawnDeadlineSeconds = 10
+  relayEnc.playerAllies[1].hitpoints = 5
+  relayEnc.playerAllies[1].addBuff({
+    buffId: 'buff.test-relay-dot',
+    expiresAtSeconds: 99,
+    stacks: 1,
+    name: '腐骨瘴',
+    resetOnWave: true,
+    missingHitpointsPerStack: 0,
+    effects: [{ channel: BuffEffectChannel.HpRegen, value: -20 }],
+    statRatios: null,
+    sourceUnitId: null,
+  })
+  relayEnc.notifyAliveCountsChanged()
+
+  const relayRes = advanceCombatTo(relayEnc, 5.1)
+  assert.equal(relayEnc.outcome, CombatOutcome.Running)
+  assert.equal(relayEnc.playerAllies[0].isAlive, true, '队友 A 在 t=5.0s 应准时满血复活')
+  assert.equal(relayEnc.playerAllies[1].isAlive, false, '队友 B 在 t=5.0s 应因周期负再生倒地')
+  assert.equal(relayEnc.playerAllies[1].respawnAtSeconds, 10, '队友 B 倒地后应登记下一轮复活计时')
+  assert.deepEqual(relayRes.playerRespawnTimestamps, [5])
+  assert.deepEqual(relayRes.allyDeathMarks, [{ memberIndex: 1, atSeconds: 5 }])
+  assert.equal(relayEnc.enemies[0].pendingSkillIndex, 0, '同帧接力存活时严禁误断存活 Boss 正在进行的读条')
+  assert.ok(Math.abs(relayEnc.enemies[0].nextAttackAtSeconds - 12) < 1e-9)
+
+  // 3. 战斗临时气血/灵力上限高于面板外层上限时（含冷快照与热战实例），平面回血/回蓝丹药必须按战斗单位上限结算
+  const basePotion = [...liveCatalog.items.values()].find(
+    it => it.consumable && it.consumable.usableInBars.has(AutoUseBar.Combat),
+  )
+  assert.ok(basePotion)
+  const testFlatPillId = 'item.test-flat-hp-mp-pill'
+  const rawPillHp = 120
+  const rawPillMp = 60
+  liveCatalog.items.set(testFlatPillId, {
+    ...basePotion,
+    id: testFlatPillId,
+    name: '测试固本回气丹',
+    displaySubCategory: 'pill',
+    consumable: {
+      ...basePotion.consumable,
+      isContinuous: false,
+      durable: false,
+      cooldownSeconds: 5,
+      manaCostRatio: 0,
+      strike: null,
+      triggers: [],
+    },
+  })
+  liveCatalog.rawItems.set(testFlatPillId, {
+    id: testFlatPillId,
+    consumable: {
+      hitpointRestore: rawPillHp,
+      manapointRestore: rawPillMp,
+      hitpointRestoreRegenRatio: 0,
+      shieldMaxHpRatio: 0,
+    },
+  })
+  const flatHpPill = liveCatalog.items.get(testFlatPillId)
+  try {
+
+  const baseProfile = createDefaultProfile(liveCatalog)
+  const realCombatAction = [...liveCatalog.actions.values()].find(
+    a => a.executionKind !== 'dungeon' && Boolean(a.combatEncounterId),
+  )
+  const firstMonsterId = [...liveCatalog.monsters.keys()][0]
+  assert.ok(realCombatAction && firstMonsterId)
+
+  const tempRuntimeProbe = new SimPlayerRuntime({
+    playerId: 'p-probe',
+    displayName: '探针修士',
+    avatar: '',
+    lastSimulatedAtTicks: ticksFromUnixSeconds(1000),
+    realmLevel: 20,
+    experience: 0,
+    foundation: 0,
+    combatExperience: 0,
+    lifetimeExperience: 0,
+    ageSeconds: 0,
+    completedActions: 0,
+    normalKills: 0,
+    eliteKills: 0,
+    bossKills: 0,
+    totalDefeats: 0,
+    defeatedMonsterIds: new Set(),
+    traitIds: baseProfile.traitIds ?? [],
+    unlockedTraits: baseProfile.unlockedTraits ?? [],
+    traitLevelMap: null,
+    confirmedLinggen: null,
+    heavenGateEntered: false,
+    effectiveLinggen: { metal: 0, wood: 0, water: 0, fire: 0, earth: 0 },
+    genjiPoints: 0,
+    coreAttributes: {
+      staminaExp: 50_000,
+      meridiansExp: 20_000,
+      attackExp: 0,
+      boneExp: 0,
+      agilityExp: 0,
+      consciousnessExp: 0,
+    },
+    abilitySlots: [{ abilityId: null, level: 1 }],
+    abilityExperiences: {},
+    equipment: [],
+    equippedItemIds: [],
+    techniqueExperiences: {},
+    abilityTriggers: {},
+    consumableTriggers: { [flatHpPill.id]: [] },
+    hitpoints: 100,
+    maxHitpoints: 100,
+    manapoints: 100,
+    maxManapoints: 100,
+    attackPower: 10,
+    defense: 10,
+    regenCarrySeconds: 0,
+    combatSkills: null,
+    combatBuffCarry: [],
+    buffs: [],
+    autoUseSlots: [
+      {
+        actionType: AutoUseBar.Combat,
+        slotIndex: 0,
+        itemId: flatHpPill.id,
+        quantity: 2,
+        enabled: true,
+        remainingDurationSeconds: 0,
+        cooldownUntilUnixSeconds: 0,
+        group: 'general',
+      },
+    ],
+    respawnPolicy: 0,
+    respawnTargetPlayerId: null,
+    worldNodeId: 'node.yunxi-village',
+    nodeBuildingEffects: {
+      explorationSpeedRatio: 0,
+      explorationOutputRatio: 0,
+      alchemySpeedRatio: 0,
+      alchemyOutputRatio: 0,
+      cultivationOutputRatio: 0,
+      combatHitpointRegen: 0,
+      combatDamageReductionRatio: 0,
+      monsterWeakenRatio: 0,
+      gatheringSpeedRatio: 0,
+      miningSpeedRatio: 0,
+      forgingSpeedRatio: 0,
+      talismanSpeedRatio: 0,
+      formationSpeedRatio: 0,
+      enhancementSpeedRatio: 0,
+      combatManapointRegen: 0,
+    },
+    loopEnabled: true,
+    simulationCarrySeconds: 0,
+    wallet: new Map(),
+  })
+  const combatMaxHp = tempRuntimeProbe.resolveAttributesForCombat(liveCatalog, [], null).maxHitpoints
+  assert.ok(combatMaxHp > 250, `探针战斗气血上限应高于 250，实际=${combatMaxHp}`)
+
+  // 外层 maxHitpoints=100（低于战斗期冻结上限 combatMaxHp），当前战斗气血=150（已高于外层上限但未满战斗上限）
+  const startHp = Math.min(combatMaxHp - 10, 150)
+  tempRuntimeProbe.state.hitpoints = startHp
+  tempRuntimeProbe.state.maxHitpoints = 100
+  tempRuntimeProbe.actions.push({
+    id: 'act-cold-pill',
+    actionId: realCombatAction.id,
+    difficulty: 0,
+    pvpEnabled: false,
+    remainingRepeats: -1,
+    completedRepeats: 0,
+    status: ActionQueueStatus.Running,
+    progressSeconds: 0,
+    durationSeconds: 10,
+    startedAtTicks: ticksFromUnixSeconds(1000),
+    participation: null,
+    expedition: {
+      encounterId: realCombatAction.combatEncounterId,
+      dungeonId: null,
+      dungeonCurrentWave: 1,
+      dungeonTotalWaves: 1,
+      seed: 19n,
+      waveNumber: 1,
+      phase: CombatExpeditionPhase.Combat,
+      phaseRemainingSeconds: 0,
+      phaseDurationSeconds: 0,
+      battleElapsedSeconds: 2.0,
+      outcome: CombatOutcome.Running,
+      playerHitpoints: startHp,
+      playerManapoints: 100,
+      playerAttackCount: 0,
+      playerWaveAbilities: [],
+      playerState: {
+        hitpoints: startHp,
+        manapoints: 100,
+        shield: 0,
+        nextAttackAtSeconds: 2.5,
+        attackCount: 0,
+        skillCastCount: 0,
+        pendingSkillIndex: -1,
+        threat: 100,
+        threatBonusPoints: 0,
+        bonusAbsorptionPoints: 0,
+        skillCooldowns: [],
+        buffs: [
+          {
+            buffId: 'buff.test-missing-hp-derived',
+            expiresAtSeconds: 60,
+            stacks: 99,
+            name: '燃血狂战',
+            resetOnWave: true,
+            missingHitpointsPerStack: 10,
+            effects: null,
+            statRatios: null,
+            sourceUnitId: null,
+          },
+        ],
+        traits: [],
+        traitLevels: null,
+      },
+      allies: null,
+      enemies: [
+        {
+          enemyId: firstMonsterId,
+          pendingAction: null,
+          pendingActionDurationSeconds: 0,
+          state: {
+            hitpoints: 5000,
+            manapoints: 100,
+            shield: 0,
+            nextAttackAtSeconds: 3,
+            attackCount: 0,
+            skillCastCount: 0,
+            pendingSkillIndex: -1,
+            threat: 100,
+            threatBonusPoints: 0,
+            bonusAbsorptionPoints: 0,
+            skillCooldowns: [],
+            buffs: [],
+          },
+        },
+      ],
+    },
+  })
+
+  const pillWallet = new AssetWallet('p-probe', new Map([[assetKeyString(flatHpPill.id, ''), 2]]))
+  const pillEvents = new SimEventTail()
+  const pillDeltas = activateInstantConsumables(
+    tempRuntimeProbe,
+    liveCatalog,
+    pillWallet,
+    ticksFromUnixSeconds(1010),
+    pillEvents,
+    null,
+    null,
+  )
+  assert.equal(pillDeltas.length, 1)
+  const expectedColdHp = Math.min(combatMaxHp, startHp + rawPillHp)
+  assert.ok(expectedColdHp > 100, '冷快照回血后气血必须突破外层旧上限 100')
+  assert.ok(Math.abs(tempRuntimeProbe.state.hitpoints - expectedColdHp) < 1e-9)
+  assert.ok(Math.abs(tempRuntimeProbe.actions[0].expedition.playerHitpoints - expectedColdHp) < 1e-9)
+  assert.ok(Math.abs(tempRuntimeProbe.actions[0].expedition.playerState.hitpoints - expectedColdHp) < 1e-9)
+  const syncedDerivedBuff = tempRuntimeProbe.actions[0].expedition.playerState.buffs[0]
+  assert.equal(
+    syncedDerivedBuff.stacks,
+    Math.floor(Math.max(0, combatMaxHp - expectedColdHp) / 10 + 1e-9),
+    '冷快照吃药后必须按战斗气血上限同步派生层数 Buff',
+  )
+
+  // 热战斗态（liveBattle !== null）：战斗临时气血上限 2000 高于面板外层 maxHitpoints 100，吃药后按 2000 钳制并同步派生层数
+  const liveHotStats = createCombatantStats(2000, 20, 10, 100, 200, 0, CombatDamageKind.Physical, {
+    maxManapoints: 600,
+  })
+  const liveHotEnc = CombatEncounterState.create(
+    realCombatAction.combatEncounterId,
+    29n,
+    { stats: liveHotStats, skills: [] },
+    [{ stats: bossStats, skills: [] }],
+  )
+  liveHotEnc.player.hitpoints = 1500
+  liveHotEnc.player.manapoints = 400
+  liveHotEnc.player.addBuff({
+    buffId: 'buff.test-live-missing-hp',
+    expiresAtSeconds: 60,
+    stacks: 99,
+    name: '燃血',
+    resetOnWave: true,
+    missingHitpointsPerStack: 10,
+    effects: null,
+    statRatios: null,
+    sourceUnitId: null,
+  })
+  tempRuntimeProbe.state.autoUseSlots[0].cooldownUntilUnixSeconds = 0
+  const hotDeltas = activateInstantConsumables(
+    tempRuntimeProbe,
+    liveCatalog,
+    pillWallet,
+    ticksFromUnixSeconds(1020),
+    pillEvents,
+    null,
+    liveHotEnc,
+  )
+  assert.equal(hotDeltas.length, 1)
+  const expectedHotHp = Math.min(2000, 1500 + rawPillHp)
+  assert.ok(Math.abs(liveHotEnc.player.hitpoints - expectedHotHp) < 1e-9)
+  assert.ok(Math.abs(tempRuntimeProbe.state.hitpoints - expectedHotHp) < 1e-9)
+  assert.equal(
+    liveHotEnc.player.buffStacks('buff.test-live-missing-hp'),
+    Math.floor(Math.max(0, 2000 - expectedHotHp) / 10 + 1e-9),
+  )
+  } finally {
+    liveCatalog.items.delete(testFlatPillId)
+    liveCatalog.rawItems.delete(testFlatPillId)
+  }
+})

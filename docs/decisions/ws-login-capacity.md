@@ -13,7 +13,10 @@
 ## 证据与取舍
 
 - 独立回环门禁：100 路收到 100 份首快照、仅 28 个 Pong；500 路收到 273 份首快照、50 个 Pong，HelloAck P99 10.55 秒；2,000 冷算全部成功。PostgreSQL 同一秒采样最多 30 个连接等待 advisory 锁。代码中登记存在感连带等待附近会话逐个重建完整社交视图，且附属视图未发完时不接收 Ping/命令。逐段插桩确认 500 路 P99 约 12.12 秒消耗在同键本机排队，取池等待约 10 毫秒；单独风控 2.11 秒，混跑下过长的串行链才是剩余瓶颈。
-- 2026-12-07 核对 [.NET 10 有界 Channel 契约](https://learn.microsoft.com/en-us/dotnet/core/extensions/channels)及本仓的 `OutboundSync`、`RefCountedGateMap`；核对 [Npgsql 10.0.3 池实现](https://github.com/npgsql/npgsql/blob/v10.0.3/src/Npgsql/PoolingDataSource.cs)和 [Npgsql 连接参数](https://www.npgsql.org/doc/connection-string-parameters.html)、[PostgreSQL 18 事务级 advisory 锁](https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS)、[Read Committed 语句快照](https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED)及 [共享/排他锁实现](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/utils/adt/lockfuncs.c)与 [Npgsql 批处理契约](https://www.npgsql.org/doc/basic-usage.html#batching)，并对照固定版本 `NpgsqlBatch` 和 `NpgsqlTransaction` 源码（提交状态取 `ReadyForQuery` 返回的事务状态）。沿用现有 .NET 10.0.14 / SDK 10.0.114，不引入依赖。账号策略纪律以[账号检测 §4–5](../backend/anti-multi-open.md#4-注册与登录事务)为准。
+- 2026-12-07 核对 [.NET 10 有界 Channel 契约](https://learn.microsoft.com/en-us/dotnet/core/extensions/channels)及本仓的 `OutboundSync`、`RefCountedGateMap`；
+  核对 [Npgsql 10.0.3 池实现](https://github.com/npgsql/npgsql/blob/v10.0.3/src/Npgsql/PoolingDataSource.cs)、[Npgsql 连接参数](https://www.npgsql.org/doc/connection-string-parameters.html)与 [PostgreSQL 18 事务级 advisory 锁](https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS)；
+  核对 [Read Committed 语句快照](https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED)、[共享/排他锁实现](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/utils/adt/lockfuncs.c)与 [Npgsql 批处理契约](https://www.npgsql.org/doc/basic-usage.html#batching)；
+  同时对照固定版本 `NpgsqlBatch` 和 `NpgsqlTransaction` 源码（提交状态取 `ReadyForQuery` 返回的事务状态）。沿用现有 .NET 10.0.14 / SDK 10.0.114，不引入依赖。账号策略纪律以[账号检测 §4–5](../backend/anti-multi-open.md#4-注册与登录事务)为准。
 - 不扩大连接池或延长超时：两者不能消除同键事务和附近重读；不缓存、绕过风控或延后权威装载；不删首屏数据、不加协议字段或依赖新客户端来修复服务器阻塞。
 
 ## 验收

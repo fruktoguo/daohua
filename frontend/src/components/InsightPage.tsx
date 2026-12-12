@@ -1340,55 +1340,57 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       </div>
 
       {/* 开天门阵盘：叩天门满修后由此取得五行灵根，入天门后方可继续突破 */}
-      <HeavenGateModal
-        open={isHeavenGateModalOpen}
-        rolled={heavenGateRolled}
-        confirmed={heavenGateConfirmed}
-        entered={heavenGateEntered}
-        rerollCount={heavenGateRerollCount}
-        foundation={foundation ?? 0}
-        expToNext={authoritativeExpToNext}
-        rerollCostPlain={Math.max(1, Math.round(authoritativeExpToNext * 0.25))}
-        rerollCostPill={Math.max(1, Math.round(authoritativeExpToNext * 0.05))}
-        reverseFatePillCount={reverseFatePillCount}
-        onRoll={() => gameClient.sendCommand('progression.heaven_gate', { action: 'roll' })}
-        onAllocate={values => gameClient.sendCommand('progression.heaven_gate', {
-          action: 'allocate',
-          metal: values.metal,
-          wood: values.wood,
-          water: values.water,
-          fire: values.fire,
-          earth: values.earth,
-        })}
-        onEnter={values => {
-          gameClient.sendCommand('progression.heaven_gate', {
-            action: 'enter',
+      {isHeavenGateModalOpen && (
+        <HeavenGateModal
+          open={isHeavenGateModalOpen}
+          rolled={heavenGateRolled}
+          confirmed={heavenGateConfirmed}
+          entered={heavenGateEntered}
+          rerollCount={heavenGateRerollCount}
+          foundation={foundation ?? 0}
+          expToNext={authoritativeExpToNext}
+          rerollCostPlain={Math.max(1, Math.round(authoritativeExpToNext * 0.25))}
+          rerollCostPill={Math.max(1, Math.round(authoritativeExpToNext * 0.05))}
+          reverseFatePillCount={reverseFatePillCount}
+          onRoll={() => gameClient.sendCommand('progression.heaven_gate', { action: 'roll' })}
+          onAllocate={values => gameClient.sendCommand('progression.heaven_gate', {
+            action: 'allocate',
             metal: values.metal,
             wood: values.wood,
             water: values.water,
             fire: values.fire,
             earth: values.earth,
-          })
-          setIsHeavenGateModalOpen(false)
-        }}
-        onAccept={values => {
-          gameClient.sendCommand('progression.heaven_gate', {
-            action: 'accept',
-            metal: values.metal,
-            wood: values.wood,
-            water: values.water,
-            fire: values.fire,
-            earth: values.earth,
-          })
-        }}
-        onDiscard={() => {
-          gameClient.sendCommand('progression.heaven_gate', {
-            action: 'discard',
-          })
-        }}
-        onReroll={usePill => gameClient.sendCommand('progression.heaven_gate', { action: 'reroll', usePill })}
-        onClose={() => setIsHeavenGateModalOpen(false)}
-      />
+          })}
+          onEnter={values => {
+            gameClient.sendCommand('progression.heaven_gate', {
+              action: 'enter',
+              metal: values.metal,
+              wood: values.wood,
+              water: values.water,
+              fire: values.fire,
+              earth: values.earth,
+            })
+            setIsHeavenGateModalOpen(false)
+          }}
+          onAccept={values => {
+            gameClient.sendCommand('progression.heaven_gate', {
+              action: 'accept',
+              metal: values.metal,
+              wood: values.wood,
+              water: values.water,
+              fire: values.fire,
+              earth: values.earth,
+            })
+          }}
+          onDiscard={() => {
+            gameClient.sendCommand('progression.heaven_gate', {
+              action: 'discard',
+            })
+          }}
+          onReroll={usePill => gameClient.sendCommand('progression.heaven_gate', { action: 'reroll', usePill })}
+          onClose={() => setIsHeavenGateModalOpen(false)}
+        />
+      )}
       {/* 破境突破二次确认弹窗：确认后才发送突破命令，发送即关闭（突破后预览已失效） */}
       <BreakthroughConfirmModal
         open={isBreakthroughModalOpen && !breakthroughCapped}

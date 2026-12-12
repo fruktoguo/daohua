@@ -7,6 +7,19 @@ const zhDict = Reflect.get(zhLocale, 'zhCN') as (typeof zhLocale)['zhCN'] | unde
 /** 服务端宗门驻地默认中文名（与 social.zongmen.residenceLabel 同源，供外语态识别映射） */
 export const DEFAULT_ZONGMEN_RESIDENCE_ZH = zhDict?.social.zongmen.residenceLabel ?? ''
 
+/** 宗门驻地默认英文名（与 en-US social.zongmen.residenceLabel 同源，供跨语言双向识别映射） */
+export const DEFAULT_ZONGMEN_RESIDENCE_EN = 'Sect Grounds'
+
+/** 判断给定地点名称是否为默认宗门驻地占位文案（支持中英文双向匹配） */
+export function isDefaultZongmenResidenceLabel(label: string | null | undefined): boolean {
+  const trimmed = label?.trim()
+  if (!trimmed) return false
+  return (
+    (Boolean(DEFAULT_ZONGMEN_RESIDENCE_ZH) && trimmed === DEFAULT_ZONGMEN_RESIDENCE_ZH)
+    || trimmed.toLowerCase() === DEFAULT_ZONGMEN_RESIDENCE_EN.toLowerCase()
+  )
+}
+
 export function isExternalLocaleActive(): boolean {
   const store = (i18n as { useI18nStore?: { getState?: () => { loadedLocale?: string } } }).useI18nStore
   const loaded = store?.getState?.()?.loadedLocale
@@ -155,13 +168,19 @@ export function resolveLocalizedEntityName(
     if (!hasTranslationFn || hasTranslationFn(altKey)) i18nCandidate = t(altKey)
   }
   const fallbackKind: EntityNameKind = kind === 'encounter' || kind === 'dungeon' ? 'location' : kind
+  const normalizedCandidates = kind === 'location'
+    ? candidates.map(c => (isDefaultZongmenResidenceLabel(c) ? t('social.zongmen.residenceLabel') : c))
+    : candidates
+  const isStaticLocation = kind === 'location' && Boolean(id) && !id.startsWith('node.zongmen.')
   if (isExternalLocaleActive()) {
-    const normalizedCandidates = kind === 'location'
-      ? candidates.map(c => (c?.trim() === DEFAULT_ZONGMEN_RESIDENCE_ZH ? t('social.zongmen.residenceLabel') : c))
-      : candidates
     return resolveEntityName(t, fallbackKind, id, i18nCandidate, ...normalizedCandidates)
   }
-  return resolveEntityName(t, fallbackKind, id, ...candidates, i18nCandidate)
+  if (isStaticLocation && Boolean(i18nCandidate)) {
+    const zhCandidates = normalizedCandidates.filter(c => Boolean(c && /[\u4e00-\u9fff]/.test(c)))
+    const otherCandidates = normalizedCandidates.filter(c => !c || !/[\u4e00-\u9fff]/.test(c))
+    return resolveEntityName(t, fallbackKind, id, ...zhCandidates, i18nCandidate, ...otherCandidates)
+  }
+  return resolveEntityName(t, fallbackKind, id, ...normalizedCandidates, i18nCandidate)
 }
 
 /** 物品与装备共享词条空间；外语态优先当前语言词典，动态目录缺失时也能由内置词典恢复真实名称。 */

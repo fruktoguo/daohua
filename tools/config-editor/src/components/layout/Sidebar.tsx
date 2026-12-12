@@ -74,9 +74,9 @@ export function Sidebar() {
   const getCount = (filename: ConfigFileName) => {
     if (!configs) return null;
     const data = configs[filename];
-    // 数组类配置直接取长度；expected-attributes.json 是对象结构，条目数取 tiers 数组长度。
+    // 数组类配置直接取长度；expected-attributes.json 是三段式对象结构，条目数取 levelExpected 数组长度。
     if (Array.isArray(data)) return data.length;
-    if (filename === 'expected-attributes.json') return configs['expected-attributes.json']?.tiers?.length ?? null;
+    if (filename === 'expected-attributes.json') return configs['expected-attributes.json']?.levelExpected?.length ?? null;
     return null;
   };
 

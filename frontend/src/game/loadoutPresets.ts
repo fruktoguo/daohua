@@ -417,13 +417,11 @@ export function applyLoadoutPresetToSimulatorProfile(
   )
   const slottedIds = new Set<string>()
   const abilitySlotTalismans = new Set<string>()
-  const nextAbilitySlots: SimulatorAbilitySlotDto[] = []
-  for (let slotIndex = 0; slotIndex < slotCount; slotIndex++) {
-    const rawId = config.abilitySlots?.[slotIndex] ?? null
-    if (!rawId || slottedIds.has(rawId)) {
-      nextAbilitySlots.push({ abilityId: null, level: 1 })
-      continue
-    }
+  const tryResolveAbilityCandidate = (
+    slotIndex: number,
+    rawId: string,
+  ): { abilityId: string; level: number; isTalisman: boolean } | null => {
+    if (!rawId || slottedIds.has(rawId)) return null
     if (rawId.startsWith('item.')) {
       const talisman = itemById.get(rawId)
       if (
@@ -436,60 +434,178 @@ export function applyLoadoutPresetToSimulatorProfile(
         !talisman.durable &&
         (talisman.usableBars ?? []).includes('combat')
       ) {
-        slottedIds.add(rawId)
-        abilitySlotTalismans.add(rawId)
-        nextAbilitySlots.push({ abilityId: rawId, level: 1 })
-      } else {
-        nextAbilitySlots.push({ abilityId: null, level: 1 })
+        return { abilityId: rawId, level: 1, isTalisman: true }
       }
-      continue
+      return null
     }
     const abilityDef = abilityById.get(rawId)
     const discipline = abilityDef?.discipline ?? 'spell'
     if (abilityDef && (slotIndex === 0) === (discipline === 'internal')) {
       const exp = profile.abilityExperiences?.[rawId] ?? 0
       const level = Math.max(1, Math.min(127, Math.floor(calculateAbilityLevelAndProgress(exp).level || 1)))
-      slottedIds.add(rawId)
-      nextAbilitySlots.push({ abilityId: rawId, level })
-    } else {
-      nextAbilitySlots.push({ abilityId: null, level: 1 })
+      return { abilityId: rawId, level, isTalisman: false }
     }
+    return null
+  }
+
+  const nextAbilitySlots: SimulatorAbilitySlotDto[] = Array.from(
+    { length: slotCount },
+    () => ({ abilityId: null, level: 1 }),
+  )
+  const badAbilitySlots: number[] = []
+  for (let slotIndex = 0; slotIndex < slotCount; slotIndex++) {
+    const rawId = config.abilitySlots?.[slotIndex] ?? null
+    if (!rawId) continue
+    const resolved = tryResolveAbilityCandidate(slotIndex, rawId)
+    if (resolved) {
+      slottedIds.add(resolved.abilityId)
+      if (resolved.isTalisman) abilitySlotTalismans.add(resolved.abilityId)
+      nextAbilitySlots[slotIndex] = { abilityId: resolved.abilityId, level: resolved.level }
+    } else {
+      badAbilitySlots.push(slotIndex)
+    }
+  }
+  for (const slotIndex of badAbilitySlots) {
+    const fallbackId = profile.abilitySlots?.[slotIndex]?.abilityId ?? null
+    if (!fallbackId) continue
+    const resolved = tryResolveAbilityCandidate(slotIndex, fallbackId)
+    if (resolved) {
+      slottedIds.add(resolved.abilityId)
+      if (resolved.isTalisman) abilitySlotTalismans.add(resolved.abilityId)
+      nextAbilitySlots[slotIndex] = { abilityId: resolved.abilityId, level: resolved.level }
+    }
+  }
+
+  const prevDurationBySlotItem = new Map<string, number>()
+  const maxCooldownByItemId = new Map<string, number>()
+  const maxCooldownByUniqueEffect = new Map<number, number>()
+  const prevCombatSlotsByKey = new Map<string, SimulatorAutoUseSlotDto>()
+  for (const prev of profile.combatAutoUseSlots ?? []) {
+    if (!prev || prev.actionType !== 'combat' || !prev.itemId) continue
+    if (
+      (prev.group === 'potion' || prev.group === 'general') &&
+      Number.isInteger(prev.slotIndex) &&
+      prev.slotIndex >= 0 &&
+      prev.slotIndex < 3
+    ) {
+      const prevKey = `${prev.group}:${prev.slotIndex}`
+      if (!prevCombatSlotsByKey.has(prevKey)) {
+        prevCombatSlotsByKey.set(prevKey, prev)
+      }
+      if (Number.isFinite(prev.remainingDurationSeconds) && prev.remainingDurationSeconds > 0) {
+        const durKey = `${prev.group}:${prev.slotIndex}:${prev.itemId}`
+        prevDurationBySlotItem.set(
+          durKey,
+          Math.max(prevDurationBySlotItem.get(durKey) ?? 0, prev.remainingDurationSeconds),
+        )
+      }
+    }
+    if (
+      (prev.group === 'potion' || prev.group === 'general' || prev.group === 'ability') &&
+      Number.isFinite(prev.cooldownUntilUnixSeconds) &&
+      prev.cooldownUntilUnixSeconds > 0
+    ) {
+      const cd = prev.cooldownUntilUnixSeconds
+      maxCooldownByItemId.set(prev.itemId, Math.max(maxCooldownByItemId.get(prev.itemId) ?? 0, cd))
+      const prevDef = itemById.get(prev.itemId)
+      const uType = prevDef?.uniqueEffectType ?? 0
+      if (uType !== 0) {
+        maxCooldownByUniqueEffect.set(uType, Math.max(maxCooldownByUniqueEffect.get(uType) ?? 0, cd))
+      }
+    }
+  }
+
+  const resolveInheritedCooldown = (itemId: string, itemDef: ItemDefinition | undefined): number => {
+    const byItem = maxCooldownByItemId.get(itemId) ?? 0
+    const uType = itemDef?.uniqueEffectType ?? 0
+    const byUnique = uType !== 0 ? (maxCooldownByUniqueEffect.get(uType) ?? 0) : 0
+    return Math.max(byItem, byUnique)
   }
 
   const seenAutoSlots = new Set<string>()
   const itemSlotCounts = new Map<string, number>()
   const seenUniqueEffects = new Set<number>()
   const nextCombatAutoUseSlots: SimulatorAutoUseSlotDto[] = []
+  const badAutoSlots: Array<{ group: 'potion' | 'general'; slotIndex: number }> = []
+  const tryAcceptCombatAutoSlot = (
+    group: 'potion' | 'general',
+    slotIndex: number,
+    itemId: string,
+    rawQuantity: number,
+    enabled: boolean,
+  ): boolean => {
+    if (!itemId || abilitySlotTalismans.has(itemId)) return false
+    if (!Number.isFinite(rawQuantity) || !(rawQuantity > 0 && rawQuantity <= 1_000_000)) return false
+    const itemDef = itemById.get(itemId)
+    if (!itemDef || itemDef.category !== 'consumable' || !(itemDef.usableBars ?? []).includes('combat')) return false
+    if (group === 'potion' && (itemDef.subCategory !== 'pill' || itemDef.isContinuous)) return false
+    const uniqueEffect = itemDef.uniqueEffectType ?? 0
+    const maxSlots = uniqueEffect === 0 ? Math.max(1, itemDef.stackableSlotCount ?? 0) : 1
+    const curCount = itemSlotCounts.get(itemId) ?? 0
+    if (curCount >= maxSlots || (uniqueEffect !== 0 && seenUniqueEffects.has(uniqueEffect))) return false
+    itemSlotCounts.set(itemId, curCount + 1)
+    if (uniqueEffect !== 0) seenUniqueEffects.add(uniqueEffect)
+    const quantity = Math.max(1, Math.floor(rawQuantity))
+    const isSustained = Boolean(itemDef.isContinuous && (itemDef.durationSeconds ?? 0) > 0 && !itemDef.durable)
+    const remainingDurationSeconds = isSustained
+      ? (prevDurationBySlotItem.get(`${group}:${slotIndex}:${itemId}`) ?? 0)
+      : 0
+    const cooldownUntilUnixSeconds = resolveInheritedCooldown(itemId, itemDef)
+    nextCombatAutoUseSlots.push({
+      actionType: 'combat',
+      slotIndex,
+      group,
+      itemId,
+      quantity,
+      enabled,
+      remainingDurationSeconds,
+      cooldownUntilUnixSeconds,
+    })
+    return true
+  }
+
   for (const slot of config.autoUseSlots ?? []) {
     if (!slot || slot.actionType !== 'combat' || (slot.group !== 'potion' && slot.group !== 'general')) continue
     if (!Number.isInteger(slot.slotIndex) || slot.slotIndex < 0 || slot.slotIndex >= 3) continue
     const slotKey = `${slot.group}:${slot.slotIndex}`
     if (seenAutoSlots.has(slotKey)) continue
-    if (!slot.itemId || abilitySlotTalismans.has(slot.itemId)) continue
-    const itemDef = itemById.get(slot.itemId)
-    if (!itemDef || itemDef.category !== 'consumable' || !(itemDef.usableBars ?? []).includes('combat')) continue
-    if (slot.group === 'potion' && (itemDef.subCategory !== 'pill' || itemDef.isContinuous)) continue
-    const uniqueEffect = itemDef.uniqueEffectType ?? 0
-    const maxSlots = uniqueEffect === 0 ? Math.max(1, itemDef.stackableSlotCount ?? 0) : 1
-    const curCount = itemSlotCounts.get(slot.itemId) ?? 0
-    if (curCount >= maxSlots || (uniqueEffect !== 0 && seenUniqueEffects.has(uniqueEffect))) continue
     seenAutoSlots.add(slotKey)
-    itemSlotCounts.set(slot.itemId, curCount + 1)
-    if (uniqueEffect !== 0) seenUniqueEffects.add(uniqueEffect)
-    const quantity = Number.isFinite(slot.quantity) && slot.quantity > 0
-      ? Math.max(1, Math.floor(slot.quantity))
-      : 1
-    nextCombatAutoUseSlots.push({
-      actionType: 'combat',
-      slotIndex: slot.slotIndex,
-      group: slot.group,
-      itemId: slot.itemId,
-      quantity,
-      enabled: slot.enabled === true,
-      remainingDurationSeconds: 0,
-      cooldownUntilUnixSeconds: 0,
-    })
+    if (!slot.itemId) continue
+    if (!tryAcceptCombatAutoSlot(slot.group, slot.slotIndex, slot.itemId, slot.quantity, slot.enabled === true)) {
+      badAutoSlots.push({ group: slot.group, slotIndex: slot.slotIndex })
+    }
   }
+  for (const failed of badAutoSlots) {
+    const prev = prevCombatSlotsByKey.get(`${failed.group}:${failed.slotIndex}`)
+    if (!prev || !prev.itemId) continue
+    tryAcceptCombatAutoSlot(failed.group, failed.slotIndex, prev.itemId, prev.quantity, prev.enabled === true)
+  }
+  for (let slotIndex = 1; slotIndex < nextAbilitySlots.length; slotIndex++) {
+    const itemId = nextAbilitySlots[slotIndex]?.abilityId
+    if (!itemId || !itemId.startsWith('item.')) continue
+    const cdUntil = resolveInheritedCooldown(itemId, itemById.get(itemId))
+    if (cdUntil > 0) {
+      nextCombatAutoUseSlots.push({
+        actionType: 'combat',
+        slotIndex,
+        group: 'ability',
+        itemId,
+        quantity: 1,
+        enabled: true,
+        remainingDurationSeconds: 0,
+        cooldownUntilUnixSeconds: cdUntil,
+      })
+    }
+  }
+
+  const effectiveSlottedAbilities = new Set<string>()
+  for (let slotIndex = 1; slotIndex < nextAbilitySlots.length; slotIndex++) {
+    const id = nextAbilitySlots[slotIndex]?.abilityId
+    if (id && !id.startsWith('item.')) effectiveSlottedAbilities.add(id)
+  }
+  const presetRequestedAbilities = new Set<string>(
+    (config.abilitySlots ?? []).slice(1).filter((id): id is string => Boolean(id && !id.startsWith('item.'))),
+  )
 
   const nextAbilityTriggers: Record<string, unknown[]> = {}
   for (const [key, rules] of Object.entries(profile.abilityTriggers ?? {})) {
@@ -497,12 +613,34 @@ export function applyLoadoutPresetToSimulatorProfile(
       nextAbilityTriggers[key] = rules.map(r => (r && typeof r === 'object' ? { ...(r as Record<string, unknown>) } : r))
     }
   }
-  for (const slotId of config.abilitySlots ?? []) {
-    if (!slotId || slotId.startsWith('item.') || !abilityById.has(slotId)) continue
+  for (const slotId of presetRequestedAbilities) {
+    if (!effectiveSlottedAbilities.has(slotId) || !abilityById.has(slotId)) continue
     if (config.abilityTriggers && Object.prototype.hasOwnProperty.call(config.abilityTriggers, slotId)) {
       nextAbilityTriggers[slotId] = (config.abilityTriggers[slotId] ?? []).map(r => ({ ...r }))
     }
   }
+
+  const effectiveSlottedConsumables = new Set<string>(abilitySlotTalismans)
+  for (const slot of nextCombatAutoUseSlots) {
+    if ((slot.group === 'potion' || slot.group === 'general') && slot.itemId) {
+      effectiveSlottedConsumables.add(slot.itemId)
+    }
+  }
+  const presetRequestedConsumables = new Set<string>([
+    ...(config.abilitySlots ?? []).slice(1).filter((id): id is string => Boolean(id && id.startsWith('item.'))),
+    ...(config.autoUseSlots ?? [])
+      .filter(
+        s =>
+          s &&
+          s.actionType === 'combat' &&
+          (s.group === 'potion' || s.group === 'general') &&
+          Number.isInteger(s.slotIndex) &&
+          s.slotIndex >= 0 &&
+          s.slotIndex < 3 &&
+          Boolean(s.itemId),
+      )
+      .map(s => s.itemId),
+  ])
 
   const nextConsumableTriggers: Record<string, unknown[]> = {}
   for (const [key, rules] of Object.entries(profile.consumableTriggers ?? {})) {
@@ -511,11 +649,8 @@ export function applyLoadoutPresetToSimulatorProfile(
       nextConsumableTriggers[key] = rules.map(r => (r && typeof r === 'object' ? { ...(r as Record<string, unknown>) } : r))
     }
   }
-  const managedConsumableIds = new Set<string>([
-    ...(config.abilitySlots ?? []).filter((id): id is string => Boolean(id && id.startsWith('item.'))),
-    ...(config.autoUseSlots ?? []).filter(s => s.actionType === 'combat' && Boolean(s.itemId)).map(s => s.itemId),
-  ])
-  for (const cid of managedConsumableIds) {
+  for (const cid of presetRequestedConsumables) {
+    if (!effectiveSlottedConsumables.has(cid)) continue
     const def = itemById.get(cid)
     if (!def || def.category !== 'consumable' || def.durable) continue
     if (config.consumableTriggers && Object.prototype.hasOwnProperty.call(config.consumableTriggers, cid)) {

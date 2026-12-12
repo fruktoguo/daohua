@@ -5,7 +5,7 @@
 > 2. 每轮自动审查前，Gemini 会先检查本台账：
 >    - 已存在于本台账且尚未批注的条目，**绝不重复提报**；
 >    - 你可以在任意条目的「**用户裁定批注**」栏填写指令（例如：`同意修复`、`按方案A改`、`不是问题`、`暂不处理`），或在对话中直接告知编号；下一轮自动任务会立即按你的批注执行或排除，并将该条归档移入 [`docs/audits/gemini-audit-resolved.md`](./gemini-audit-resolved.md)。
-> 3. **累计待裁定统计**（截至 2026-12-12 第 37 轮）：当前共 **51** 项活跃待裁定（`GA-PEND-001` ~ `GA-PEND-052`，其中 `GA-PEND-039` 已按方案 A 裁定落地并归档至 `gemini-audit-resolved.md`，其余保留原编号不重编；本轮新增 `GA-PEND-051` ~ `GA-PEND-052`）。
+> 3. **累计待裁定统计**（截至 2026-12-12 第 39 轮）：当前共 **52** 项活跃待裁定（`GA-PEND-001` ~ `GA-PEND-053`，其中 `GA-PEND-039` 已按方案 A 裁定落地并归档至 `gemini-audit-resolved.md`，其余保留原编号不重编；本轮新增 `GA-PEND-053`）。
 
 ---
 
@@ -961,4 +961,26 @@
   - 生成正式美术资产需调用本地 ComfyUI `moss-art` 2D 水墨手绘厚涂道具管线，并由你确认灵光玉简/道韵气旋主体视觉构图。
 - **唯一推荐方案**：
   - 并入 `GA-PEND-028` / `GA-PEND-029` / `GA-PEND-030` 同一批次 `moss-art` 2D 水墨手绘厚涂道具管线，生成高分辨率透明底母模归档至 `art/items/`（`item.ganwu.png`），视觉确认后按 `AGENTS.md` §2 规范降采样导出 `48×48 WebP (q90)` 至 `frontend/src/assets/items/`（`item.ganwu.webp`）。
+- **用户裁定批注**：`[待决定]`
+
+---
+
+### 53. `[GA-PEND-053]` `[待决定]` 新建配装勾选「导入当前装配」时服务端 `PlayerLoadoutPresets.Capture` 将释放条件写死进配装，与《总纲》§2.4.5 及前端详情页「导入当前配装」三态契约相反
+
+- **首次检出轮次**：2026-12-12 第 39 轮
+- **类别**：配装预设三态释放条件契约 / 前后端与《总纲》语义对齐裁定
+- **精确位置**：
+  - `src/Domain/Player/PlayerLoadoutPresets.cs`
+  - `src/Server/Clean/LoadoutPresetCommand.cs`
+  - `tests/Ecs.Tests/LoadoutPresetTests.cs`
+  - `frontend/src/game/loadoutPresets.ts`
+  - `frontend/src/game/loadoutPresets.test.mjs`
+  - `docs/design/总纲/02-角色核心与常驻实体设计.md`
+- **现象与量化影响**：
+  - 《总纲》§2.4.5 与前端详情页 `captureCurrentLoadoutPresetConfig`（`loadoutPresets.test.mjs:72-75`）明确规定：新建配装勾选「导入当前装配」及详情页点击「导入当前配装」均不拷贝释放条件（保持 `abilityTriggers` / `consumableTriggers` 为空，即默认「不修改（跟随当前）」）；
+  - 但服务端 `LoadoutPresetCommand.Save` 在 `importCurrent: true` 时调用 `PlayerLoadoutPresets.Capture` 克隆了角色当前全部释放条件写死进配装（且 `LoadoutPresetTests.cs:223-236` 显式断言保留触发条件），导致「新建导入」与「详情页导入」行为相反，且后续玩家调整实时释放阈值后一旦切回该配装即被静默覆盖回创建时的旧阈值。
+- **需二次确认原因**：
+  - 修改服务端 `importCurrent: true` 的捕获范围会直接改变新建配装导入的默认触发器持久化行为，并需同步改写既有回归单测 `LoadoutPresetTests.cs:223-236` 的契约断言，需你拍板确认。
+- **唯一推荐方案**：
+  - 按《总纲》§2.4.5 三态权威设计统一：令服务端新建配装 `importCurrent: true` 时不克隆释放条件（`AbilityTriggers = null`、`ConsumableTriggers = null`，默认全部槽位「不修改（跟随当前）」，仅在配装详情页单独编辑某条目条件时才写入覆盖项），并同步更新 `tests/Ecs.Tests/LoadoutPresetTests.cs` 对应断言。
 - **用户裁定批注**：`[待决定]`

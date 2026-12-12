@@ -86,6 +86,11 @@ export function hasOpenModalLayer(): boolean {
   return openModalStack.length > 0
 }
 
+/** 判断键盘事件是否处于输入法组合态（含 Chromium/WebKit 的 keyCode 229 兼容判定），防止 IME 选词误触全局快捷键。 */
+export function isImeComposingKeyEvent(event: { isComposing?: boolean; keyCode?: number }): boolean {
+  return Boolean(event.isComposing || event.keyCode === 229)
+}
+
 /** 判断给定弹层令牌是否正处于全局模态栈的最顶层（防止多层弹层重叠时底层监听穿透响应快捷键）。 */
 export function isTopModalLayer(token: symbol | null | undefined): boolean {
   return Boolean(
@@ -94,7 +99,7 @@ export function isTopModalLayer(token: symbol | null | undefined): boolean {
 }
 
 function handleModalStackKeyDown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape' || openModalStack.length === 0) return
+  if (event.key !== 'Escape' || isImeComposingKeyEvent(event) || openModalStack.length === 0) return
   const top = openModalStack[openModalStack.length - 1]
   if (!top.canClose()) return
   event.preventDefault()

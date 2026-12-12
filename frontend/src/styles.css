@@ -13382,7 +13382,7 @@ input[type="checkbox"] {
   margin: 0;
   padding-bottom: 4px;
   border-bottom: 1px solid var(--gold-faint);
-  color: var(--gold-dim);
+  color: var(--gold);
   font-size: 12px;
   font-weight: 600;
 }

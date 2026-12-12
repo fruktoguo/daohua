@@ -567,4 +567,26 @@ test('第 25 轮全仓审查回归：WS/命令错误码双语化、斗法记录�
       && r30DungeonModalSrc.includes("resolveLocalizedEntityName(t, 'enemy', enemy.enemyId, enemy.name)"),
     'DungeonModal 副本标题与波次妖兽须经 resolveLocalizedEntityName 本地化',
   )
+
+  // 第 39 轮双语契约：宗门驻地双向默认文案归一化、静态地点跨语言优先当前词典、WorldMapPanel 静态节点分享不固化单语名
+  const { isDefaultZongmenResidenceLabel, DEFAULT_ZONGMEN_RESIDENCE_EN } = await import('./entityNames.ts')
+  assert.equal(DEFAULT_ZONGMEN_RESIDENCE_EN, 'Sect Grounds')
+  assert.equal(isDefaultZongmenResidenceLabel('宗门驻地'), true)
+  assert.equal(isDefaultZongmenResidenceLabel('Sect Grounds'), true)
+  assert.equal(isDefaultZongmenResidenceLabel('太初剑宗'), false)
+  assert.equal(
+    resolveLocalizedEntityName(getT(), 'location', 'node.yunxi-village', 'Cloudbrook Village'),
+    '云溪村',
+    '中文态下静态世界节点即使收到英文分享候选名，也必须优先展示当前语言官方译名',
+  )
+  assert.equal(
+    resolveLocalizedEntityName(getT(), 'location', 'node.zongmen.demo', 'Sect Grounds'),
+    '宗门驻地',
+    '中文态下宗门驻地收到英文默认名 Sect Grounds 时必须双向归一化为宗门驻地',
+  )
+  const worldMapSrc = fs.readFileSync(path.join(root, 'frontend/src/components/WorldMapPanel.tsx'), 'utf8')
+  assert.ok(
+    worldMapSrc.includes("selectedNode.nodeId.startsWith('node.zongmen.') ? selectedNode.name : undefined"),
+    'WorldMapPanel 分享地点时仅宗门动态驻地携带自定义名，静态节点只写 nodeId',
+  )
 })

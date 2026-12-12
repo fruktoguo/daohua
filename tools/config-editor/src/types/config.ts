@@ -268,6 +268,12 @@ export interface WorldMapEntityDefinition {
   effect?: string;
 }
 
+/** 世界地图节点进入/感知条件（如隐藏秘境神识感知门槛）。 */
+export interface WorldMapNodeRequirements {
+  consciousness?: number;
+  [extraKey: string]: any;
+}
+
 /** 世界地图节点定义。节点是行动/遭遇/建筑可建性的挂载点：availableActionIds 与 encounterIds 引用必须存在（DataTool 强制）；buildableList 与 buildableTemplate 二选一，皆空则不可建造。 */
 export interface WorldMapNodeDefinition {
   id: string;
@@ -275,9 +281,12 @@ export interface WorldMapNodeDefinition {
   description: string;
   x: number;
   y: number;
+  hidden?: boolean;
+  requirements?: WorldMapNodeRequirements;
   cultivationMultiplier?: number;
   availableActionIds?: string[];
   encounterIds?: string[];
+  dungeonIds?: string[];
   npcs?: WorldMapEntityDefinition[];
   buildings?: WorldMapEntityDefinition[];
   buildableTemplate?: string; // all | production | combat | other

@@ -789,13 +789,19 @@ function buildConsumableEvalUnits(
         : catalog.monsters.get(enemy.enemyId)
       if (!monster) continue
       const unitStats = scaleWaveMonsterStats(monster.stats, difficulty, dungeon !== null, weaken, trueFightPoints)
-      const unit = new CombatantState(`enemy:${i}`, unitStats)
+      const unit = new CombatantState(`enemy:${i}`, unitStats, monster.skills)
       unit.hitpoints = enemy.state.hitpoints
       unit.manapoints = enemy.state.manapoints
       unit.shield = enemy.state.shield ?? 0
       unit.threat = enemy.state.threat
       unit.threatBonusPoints = enemy.state.threatBonusPoints
       unit.bonusAbsorptionPoints = enemy.state.bonusAbsorptionPoints
+      unit.pendingSkillIndex =
+        enemy.state.hitpoints > 0 &&
+        enemy.state.pendingSkillIndex >= 0 &&
+        enemy.state.pendingSkillIndex < monster.skills.length
+          ? enemy.state.pendingSkillIndex
+          : -1
       if (castingVisible && enemy.state.pendingSkillIndex >= 0 && enemy.pendingAction
         && catalog.triggerCastingAbilityIds.has(enemy.pendingAction)) unit.projectedCastingAbilityId = enemy.pendingAction
       unit.definitionId = enemy.enemyId
@@ -906,6 +912,35 @@ function applyStrikeDamageToBattle(
   return res.damage
 }
 
+function applySnapshotChannelingAttacked(
+  action: SimActionState,
+  targetIndex: number,
+  evalCaster: CombatantState,
+  evalTarget: CombatantState,
+): void {
+  const snap = action.expedition
+  if (
+    !snap ||
+    snap.phase !== CombatExpeditionPhase.Combat ||
+    !snap.enemies ||
+    targetIndex >= snap.enemies.length ||
+    !evalTarget.isAlive
+  ) {
+    return
+  }
+  notifyUnitAttacked(null, evalCaster, evalTarget, snap.battleElapsedSeconds)
+  const updated = snap.enemies.slice()
+  const enemy = updated[targetIndex]
+  updated[targetIndex] = {
+    ...enemy,
+    state: {
+      ...enemy.state,
+      buffs: evalTarget.buffs.map((b) => ({ ...b })),
+    },
+  }
+  action.expedition = { ...snap, enemies: updated }
+}
+
 function applyStrikeTargetEffects(
   action: SimActionState,
   targetIndex: number,
@@ -954,6 +989,9 @@ function applyStrikeTargetEffects(
       null,
       false,
     )
+  }
+  if (evalTarget.isAlive) {
+    notifyUnitAttacked(null, evalCaster, evalTarget, snap.battleElapsedSeconds)
   }
   const updated = snap.enemies.slice()
   const enemy = updated[targetIndex]
@@ -1157,12 +1195,15 @@ export function activateInstantConsumables(
       if (!combatRunning) continue
     }
 
+    const inColdCombatSnapshot =
+      liveBattle === null && head.expedition?.phase === CombatExpeditionPhase.Combat
     if (
       evalCaster === null &&
       (definition.strike !== null ||
         definition.manaCostRatio > 0 ||
         hpRegenRatio > 0 ||
         shieldMaxHpRatio > 0 ||
+        (inColdCombatSnapshot && (hp > 0 || mp > 0)) ||
         item.displaySubCategory === TECHNIQUE_SUBCATEGORY_TALISMAN)
     ) {
       ensureEvalContext()
@@ -1318,6 +1359,8 @@ export function activateInstantConsumables(
             liveBattle.enemies[eIdx],
             liveBattle.elapsedSeconds,
           )
+        } else if (!liveBattle) {
+          applySnapshotChannelingAttacked(head, eIdx, evalCaster!, evalFoe)
         }
       }
       if (liveBattle) {
@@ -1348,18 +1391,55 @@ export function activateInstantConsumables(
       continue
     }
 
+    let targetCombatUnit: ActiveCaster | null =
+      liveBattle?.player ??
+      (head.expedition?.phase === CombatExpeditionPhase.Combat
+        ? (evalCaster as ActiveCaster | null)
+        : null)
+
     if (definition.manaCostRatio > 0) {
       ensureEvalContext()
-      const selfManaCost = resolveConsumableManaCost(item, definition.manaCostRatio, evalCaster!.stats)
-      if (player.state.manapoints < selfManaCost - 1e-9) continue
-      player.state.manapoints = Math.max(0, player.state.manapoints - selfManaCost)
+      targetCombatUnit =
+        liveBattle?.player ??
+        (head.expedition?.phase === CombatExpeditionPhase.Combat
+          ? (evalCaster as ActiveCaster | null)
+          : null)
+      const selfManaCost = resolveConsumableManaCost(
+        item,
+        definition.manaCostRatio,
+        (targetCombatUnit ?? evalCaster!).stats,
+      )
+      const availableMana = targetCombatUnit ? targetCombatUnit.manapoints : player.state.manapoints
+      if (availableMana < selfManaCost - 1e-9) continue
+      const nextMana = Math.max(0, availableMana - selfManaCost)
+      if (targetCombatUnit) {
+        targetCombatUnit.manapoints = nextMana
+      }
+      player.state.manapoints = nextMana
     }
 
-    const hpBefore = player.state.hitpoints
-    const totalHpRestore = resolveConsumableHitpointRestore(hp, hpRegenRatio, evalCaster)
-    player.state.hitpoints = Math.min(player.state.maxHitpoints, player.state.hitpoints + totalHpRestore)
-    player.state.manapoints = Math.min(player.state.maxManapoints, player.state.manapoints + mp)
-    const healed = player.state.hitpoints - hpBefore
+    const totalHpRestore = resolveConsumableHitpointRestore(hp, hpRegenRatio, targetCombatUnit ?? evalCaster)
+    let healed = 0
+    if (targetCombatUnit) {
+      const hpBefore = targetCombatUnit.hitpoints
+      targetCombatUnit.hitpoints = Math.min(
+        targetCombatUnit.stats.maxHitpoints,
+        targetCombatUnit.hitpoints + totalHpRestore,
+      )
+      targetCombatUnit.manapoints = Math.min(
+        targetCombatUnit.stats.maxManapoints,
+        targetCombatUnit.manapoints + mp,
+      )
+      targetCombatUnit.syncDerivedStacks()
+      healed = targetCombatUnit.hitpoints - hpBefore
+      player.state.hitpoints = targetCombatUnit.hitpoints
+      player.state.manapoints = targetCombatUnit.manapoints
+    } else {
+      const hpBefore = player.state.hitpoints
+      player.state.hitpoints = Math.min(player.state.maxHitpoints, player.state.hitpoints + totalHpRestore)
+      player.state.manapoints = Math.min(player.state.maxManapoints, player.state.manapoints + mp)
+      healed = player.state.hitpoints - hpBefore
+    }
     if (healed > 0) {
       const def = catalog.actions.get(head.actionId)
       player.ensureActionReport(head.id, head.actionId, def ? def.name : head.actionId)
@@ -1373,8 +1453,14 @@ export function activateInstantConsumables(
         )
       }
     }
-    const postHealCaster = evalCaster as ActiveCaster | null
-    syncConsumableResourcesToBattle(player, head, liveBattle, postHealCaster?.stats.maxHitpoints, postHealCaster?.stats.maxManapoints)
+    const postHealCaster = targetCombatUnit ?? (evalCaster as ActiveCaster | null)
+    syncConsumableResourcesToBattle(
+      player,
+      head,
+      liveBattle,
+      targetCombatUnit?.stats.maxHitpoints,
+      targetCombatUnit?.stats.maxManapoints,
+    )
     const shieldGain =
       shieldMaxHpRatio > 0 && postHealCaster !== null ? postHealCaster.stats.maxHitpoints * shieldMaxHpRatio : 0
     if (shieldGain > 0) {
@@ -1478,6 +1564,7 @@ export function activateInstantConsumables(
     player.markDirty(PlayerSectionKind.Combat)
     deltas.push({ itemId: item.id, variant: '', quantityDelta: -1 })
     evalCaster = null
+    liveSynced = false
     player.recordStats(now, { lostItem: item.id, lostQuantity: 1 })
     const potionMsg =
       hpRegenRatio > 0 && healed > 0

@@ -195,13 +195,21 @@ function totalRootExp(member: SimulatorMemberResultDto): number {
   return r.stamina + r.meridians + r.attack + r.bone + r.agility + r.consciousness
 }
 
-function computeMemberValuation(
+export interface UnpricedValuationAsset {
+  key: string
+  itemId: string
+  enhancementLevel?: number
+}
+
+export function computeMemberValuation(
   member: SimulatorMemberResultDto,
   marketStats: Record<string, { referencePrice?: number | null }> | undefined,
-): { known: number; hasUnknown: boolean; unknownIds: string[] } {
+): { known: number; hasUnknown: boolean; unknownIds: string[]; unknownAssets: UnpricedValuationAsset[] } {
   let known = 0
   let hasUnknown = false
   const unknownIds: string[] = []
+  const unknownAssets: UnpricedValuationAsset[] = []
+  const seenUnknownAssetKeys = new Set<string>()
   const totals = new Map<string, number>()
   for (const delta of member.assetDeltas) {
     const key = `${delta.itemId}${ASSET_SEP}${delta.variant}`
@@ -219,8 +227,14 @@ function computeMemberValuation(
     if (ref != null && Number.isFinite(ref) && ref > 0) { known += ref * quantity; continue }
     hasUnknown = true
     if (!unknownIds.includes(itemId)) unknownIds.push(itemId)
+    const enhancementLevel = level !== null && level > 0 ? level : undefined
+    const assetKey = enhancementLevel !== undefined ? `${itemId}+${enhancementLevel}` : itemId
+    if (!seenUnknownAssetKeys.has(assetKey)) {
+      seenUnknownAssetKeys.add(assetKey)
+      unknownAssets.push({ key: assetKey, itemId, enhancementLevel })
+    }
   }
-  return { known, hasUnknown, unknownIds }
+  return { known, hasUnknown, unknownIds, unknownAssets }
 }
 
 function summarizeMember(
@@ -233,7 +247,9 @@ function summarizeMember(
   const completedRepeats = m?.completedRepeats ?? 0
   const exp = m?.lifetimeExperience ?? 0
   const sixDim = m ? totalRootExp(m) : 0
-  const valuation = m ? computeMemberValuation(m, marketStats) : { known: 0, hasUnknown: false, unknownIds: [] }
+  const valuation = m
+    ? computeMemberValuation(m, marketStats)
+    : { known: 0, hasUnknown: false, unknownIds: [], unknownAssets: [] }
   const ds = result.dungeonSummary
   const completedRuns = ds?.completedRuns ?? 0
   const clearedRuns = ds?.clearedRuns ?? 0
@@ -340,7 +356,7 @@ const SearchableResultSelect = memo(function SearchableResultSelect({
                 value={query}
                 onChange={e => setQuery(e.target.value)}
                 onKeyDown={e => {
-                  if (e.key === 'Enter' && filtered.length > 0) {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && filtered.length > 0) {
                     e.preventDefault()
                     onSelect(filtered[0].index)
                     close()
@@ -1708,12 +1724,17 @@ export const SimulatorResults = memo(function SimulatorResults({
                       </span>
                     )}
                     <em className="wasm-sim-valuation-note">{localeParens(t('combat.simulator.currentMarket'))}</em>
-                    {currentValuation.unknownIds.length > 0 && (
+                    {currentValuation.unknownAssets.length > 0 && (
                       <em className="wasm-sim-valuation-note">
                         {isExternalLocaleActive() ? ' (' : '（'}
                         {t('combat.simulator.unpriced')}{localeColon()}
-                        {currentValuation.unknownIds.map(id =>
-                          <ItemReference key={id} itemId={id} className="wasm-sim-asset-inline" />)}
+                        {currentValuation.unknownAssets.map(asset =>
+                          <ItemReference
+                            key={asset.key}
+                            itemId={asset.itemId}
+                            enhancementLevel={asset.enhancementLevel}
+                            className="wasm-sim-asset-inline"
+                          />)}
                         {isExternalLocaleActive() ? ')' : '）'}
                       </em>
                     )}

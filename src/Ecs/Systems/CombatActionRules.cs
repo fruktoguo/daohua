@@ -1665,12 +1665,17 @@ internal static class CombatActionRules
                 var totalStrikeDamage = duelEvent.Damage;
                 var anyStrikeHit = duelEvent.Hit;
                 var anyStrikeCrit = duelEvent.Critical;
-                while (itemCastEnd < playback.Events.Count
+                var isAoEInstantStrike = instantConsumable.Strike is { } st
+                    && string.Equals(st.TargetType, "allEnemies", StringComparison.Ordinal);
+                HashSet<int>? seenTargets = isAoEInstantStrike ? [duelEvent.TargetUnitIndex] : null;
+                while (isAoEInstantStrike
+                    && itemCastEnd < playback.Events.Count
                     && playback.Events[itemCastEnd].AtSeconds == duelEvent.AtSeconds
                     && playback.Events[itemCastEnd].AbilityId == duelEvent.AbilityId
                     && playback.Events[itemCastEnd].AttackerIsInitiator == duelEvent.AttackerIsInitiator
                     && playback.Events[itemCastEnd].AttackerUnitIndex == duelEvent.AttackerUnitIndex
-                    && playback.Events[itemCastEnd].AbilityNameOverride == duelEvent.AbilityNameOverride)
+                    && playback.Events[itemCastEnd].AbilityNameOverride == duelEvent.AbilityNameOverride
+                    && seenTargets!.Add(playback.Events[itemCastEnd].TargetUnitIndex))
                 {
                     cursor = itemCastEnd + 1;
                     var extraStrikeFrame = playback.Events[itemCastEnd];

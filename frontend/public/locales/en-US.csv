@@ -160,6 +160,7 @@ app.changelog.ref.locationEncounterCount,{count} 种妖兽,{count} Monsters
 app.changelog.ref.locationEncounters,栖息生灵,Inhabitants
 app.changelog.ref.locationSpiritVein,灵脉倍率,Spirit Vein Rate
 app.changelog.ref.locationTooltip,山河节点：{label},Map Node: {label}
+app.changelog.ref.shieldDesc,优先抵消所受直接伤害；波次结束时若未携带血气化盾则自动消散。,Absorbs incoming direct damage before HP; dissipates at wave end unless Blood-Qi Shield is equipped.
 app.changelog.ref.traitTooltip,先天特质：{label},Innate Trait: {label}
 app.changelog.ref.yieldExperience,修为,Cultivation
 app.changelog.ref.yieldHp,气血 +{amount},HP +{amount}
@@ -6820,7 +6821,9 @@ social.forum.acceptOptionalTipLabel,追加打赏流通功德（选填，0 表示
 social.forum.acceptSystemRewardHint,系统默认向解决者发放 10 绑定功德（同一对提问者与回答者每日最多触发 1 次）。,The system grants 10 Bound Merit to the solver (up to once per day per asker-solver pair).
 social.forum.acceptedByHint,已采纳「{name}」的回答,Accepted {name}'s answer
 social.forum.badgeAcceptedAnswer,已采纳答案,Accepted Answer
+social.forum.badgeAdopted,已采纳,Adopted
 social.forum.badgeBugOpen,待处理,Open
+social.forum.badgeFixed,已修复,Fixed
 social.forum.badgeOpen,待解决,Open
 social.forum.badgeResolved,已解决,Resolved
 social.forum.badgeTradeClosed,已关闭,Closed
@@ -6869,6 +6872,9 @@ social.forum.fieldBody.bug,反馈详情（支持插图）,Feedback Details (imag
 social.forum.fieldBody.question,问题描述（最多 200 字）,Question Details (max 200 chars)
 social.forum.fieldBody.trade,交易说明（支持插入物品与截图）,Trade Details (items & images supported)
 social.forum.fieldTitle,标题,Title
+social.forum.filterAdopted,已采纳,Adopted
+social.forum.filterBugAll,全部,All
+social.forum.filterFixed,已修复,Fixed
 social.forum.filterOpen,待解决,Open
 social.forum.filterResolved,已解决,Resolved
 social.forum.filterStatusAll,全部状态,All Status

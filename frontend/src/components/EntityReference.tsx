@@ -9,7 +9,7 @@ import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { describeAbility, formatNumber, resolveTriggerBuffName } from '../game/format'
 import { useGameStore } from '../game/gameStore'
 import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
-import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, resolveEntityName, resolveLocalizedEntityName, stripPerCasterBuffSuffix } from '../game/entityNames'
+import { isDefaultZongmenResidenceLabel, isExternalLocaleActive, resolveEntityName, resolveLocalizedEntityName, stripPerCasterBuffSuffix } from '../game/entityNames'
 import { isWorldNodePerceived } from '../game/queueLocation'
 import {
   findAbilityInCatalog,
@@ -584,6 +584,17 @@ function resolveBuffCard(
 ): ResolvedBuffCard | null {
   const buffId = stripPerCasterBuffSuffix(rawBuffId)
 
+  if (buffId === 'status.shield') {
+    const title = resolveLocalizedEntityName(t, 'buff', buffId, resolveTriggerBuffName(buffId))
+    return {
+      title,
+      badge: t('market.aside.buff'),
+      tone: 'qi',
+      subtitle: t('app.changelog.ref.buffBadge'),
+      description: t('app.changelog.ref.shieldDesc'),
+    }
+  }
+
   // 0. 多源共用的通用机制状态（移形 / 燃烧）：由功法、符箓、装备与特质共同授予，不绑定单一特质来源或混入特定特质被动文案
   if (SHARED_MECHANIC_BUFFS.has(buffId)) {
     const isRanhun = buffId === 'buff.ranhun'
@@ -683,10 +694,26 @@ function resolveBuffCard(
       seenBuffIds.add(key)
       return true
     })
-    const matchedIndex = specs.findIndex(spec => spec.buffId === buffId)
-    if (matchedIndex < 0) continue
+    const isImplicitAbilityBuff = buffId === `ability-buff:${ability.abilityId}`
+    const matchedIndex = specs.findIndex(
+      spec => spec.buffId === buffId || (isImplicitAbilityBuff && !spec.buffId),
+    )
+    if (matchedIndex < 0) {
+      if (!isImplicitAbilityBuff) continue
+      const abilityName = resolveLocalizedEntityName(t, 'ability', ability.abilityId, ability.name)
+      const desc = describeAbility(ability, 1)
+      return {
+        title: resolveLocalizedEntityName(t, 'buff', buffId, abilityName, resolveTriggerBuffName(buffId)),
+        badge: t('app.changelog.ref.buffBadge'),
+        tone: 'qi',
+        subtitle: t('app.changelog.ref.buffSourceAbility', { name: abilityName }),
+        description: desc.description,
+        cardLines: desc.lines,
+      }
+    }
     const spec = specs[matchedIndex]
-    const card: FloatingAsideCard | undefined = createAbilityBuffAsideCards(ability, 1)[matchedIndex]
+    const abilityCards = createAbilityBuffAsideCards(ability, 1)
+    const card: FloatingAsideCard | undefined = abilityCards[matchedIndex] ?? (isImplicitAbilityBuff ? abilityCards[0] : undefined)
     if (!card) continue
     return {
       title: resolveLocalizedEntityName(t, 'buff', buffId, spec.name, resolveTriggerBuffName(buffId)),
@@ -703,10 +730,29 @@ function resolveBuffCard(
 
   // 3. 检索丹药与阵法物品所挂接的持续/战内 Buff，直接查纯状态副卡避免被坊市行情/掉落来源副卡劫持
   for (const item of items) {
-    const buffDef = item.buffEffects?.find(entry => entry.buffId === buffId)
-      ?? (item.strike?.onHitBuff?.buffId === buffId ? item.strike.onHitBuff : undefined)
-    if (!buffDef) continue
+    const isImplicitItemBuff = buffId === `ability-buff:${item.itemId}`
+    const buffDef =
+      item.buffEffects?.find(entry => entry.buffId === buffId || (isImplicitItemBuff && !entry.buffId))
+      ?? (
+        item.strike?.onHitBuff?.buffId === buffId
+        || (isImplicitItemBuff && item.strike?.onHitBuff && !item.strike.onHitBuff.buffId)
+          ? item.strike.onHitBuff
+          : undefined
+      )
+    if (!buffDef && !isImplicitItemBuff) continue
     const localizedItemName = resolveLocalizedEntityName(t, 'item', item.itemId, item.name)
+    if (!buffDef) {
+      const effectLines = describeItemEffects(item)
+      return {
+        title: resolveLocalizedEntityName(t, 'buff', buffId, localizedItemName),
+        badge: t('app.changelog.ref.buffBadge'),
+        tone: 'gold',
+        subtitle: t('app.changelog.ref.buffSourceItem', { name: localizedItemName }),
+        description: effectLines.length === 0 ? item.description : undefined,
+        cardLines: effectLines.length > 0 ? effectLines : undefined,
+        durationSeconds: item.durationSeconds,
+      }
+    }
     const cards = resolveItemAsideCards(item, localizedItemName)
     const matched =
       cards.find(card =>
@@ -1009,7 +1055,7 @@ export const LocationReference = memo(function LocationReference({
   const isPerceived = found
     ? isWorldNodePerceived(found.node, consciousnessLevel, currentWorldNodeId)
     : true
-  const candidateLabel = isExternalLocaleActive() && label === DEFAULT_ZONGMEN_RESIDENCE_ZH
+  const candidateLabel = isDefaultZongmenResidenceLabel(label)
     ? t('social.zongmen.residenceLabel')
     : label
   const displayLabel = resolveLocalizedEntityName(t, 'location', locationId, candidateLabel, found?.node.name)

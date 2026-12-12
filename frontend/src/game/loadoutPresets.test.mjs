@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 const {
+  applyLoadoutPresetToSimulatorProfile,
   arePresetConfigsEqual,
   areTriggerListsEqual,
   captureCurrentLoadoutPresetConfig,
@@ -144,5 +145,208 @@ describe('loadoutPresets', () => {
       },
     }
     assert.equal(arePresetConfigsEqual(aliasBefore, aliasAfter), true)
+  })
+
+  it('applyLoadoutPresetToSimulatorProfile 执行两阶段回退、持续时长与冷却继承及触发条件交集收口', () => {
+    const abilitiesCatalog = [
+      { abilityId: 'ability.internal-1', discipline: 'internal', name: '吐纳术' },
+      { abilityId: 'ability.spell-keep', discipline: 'spell', name: '青峰剑气' },
+      { abilityId: 'ability.spell-new', discipline: 'spell', name: '火焰风暴' },
+    ]
+    const itemsCatalog = [
+      {
+        itemId: 'item.pill.heal-a',
+        category: 'consumable',
+        subCategory: 'pill',
+        isContinuous: false,
+        durable: false,
+        usableBars: ['combat'],
+        uniqueEffectType: 101,
+        stackableSlotCount: 1,
+      },
+      {
+        itemId: 'item.pill.heal-b',
+        category: 'consumable',
+        subCategory: 'pill',
+        isContinuous: false,
+        durable: false,
+        usableBars: ['combat'],
+        uniqueEffectType: 101,
+        stackableSlotCount: 1,
+      },
+      {
+        itemId: 'item.pill.keep',
+        category: 'consumable',
+        subCategory: 'pill',
+        isContinuous: false,
+        durable: false,
+        usableBars: ['combat'],
+        uniqueEffectType: 0,
+        stackableSlotCount: 1,
+      },
+      {
+        itemId: 'item.incense.buff',
+        category: 'consumable',
+        subCategory: 'incense',
+        isContinuous: true,
+        durationSeconds: 300,
+        durable: false,
+        usableBars: ['combat'],
+        uniqueEffectType: 0,
+        stackableSlotCount: 1,
+      },
+      {
+        itemId: 'item.talisman.thunder',
+        category: 'consumable',
+        subCategory: 'talisman',
+        isContinuous: false,
+        durable: false,
+        usableBars: ['combat'],
+        uniqueEffectType: 202,
+        stackableSlotCount: 1,
+      },
+      {
+        itemId: 'item.talisman.thunder-2',
+        category: 'consumable',
+        subCategory: 'talisman',
+        isContinuous: false,
+        durable: false,
+        usableBars: ['combat'],
+        uniqueEffectType: 202,
+        stackableSlotCount: 1,
+      },
+    ]
+
+    const profile = {
+      realmLevel: 30,
+      traitIds: ['trait.fufatianming'],
+      unlockedTraits: [{ id: 'trait.fufatianming', level: 1, exp: 0 }],
+      equipment: [],
+      abilityExperiences: {
+        'ability.internal-1': 5000,
+        'ability.spell-keep': 3000,
+        'ability.spell-new': 1000,
+      },
+      abilitySlots: [
+        { abilityId: 'ability.internal-1', level: 1 },
+        { abilityId: 'ability.spell-keep', level: 1 },
+        { abilityId: 'item.talisman.thunder', level: 1 },
+        { abilityId: null, level: 1 },
+        { abilityId: null, level: 1 },
+      ],
+      combatAutoUseSlots: [
+        {
+          actionType: 'combat',
+          slotIndex: 0,
+          group: 'potion',
+          itemId: 'item.pill.heal-a',
+          quantity: 5,
+          enabled: true,
+          remainingDurationSeconds: 0,
+          cooldownUntilUnixSeconds: 1850,
+        },
+        {
+          actionType: 'combat',
+          slotIndex: 1,
+          group: 'potion',
+          itemId: 'item.pill.keep',
+          quantity: 3,
+          enabled: true,
+          remainingDurationSeconds: 0,
+          cooldownUntilUnixSeconds: 1620,
+        },
+        {
+          actionType: 'combat',
+          slotIndex: 0,
+          group: 'general',
+          itemId: 'item.incense.buff',
+          quantity: 2,
+          enabled: true,
+          remainingDurationSeconds: 145,
+          cooldownUntilUnixSeconds: 0,
+        },
+        {
+          actionType: 'combat',
+          slotIndex: 2,
+          group: 'ability',
+          itemId: 'item.talisman.thunder',
+          quantity: 1,
+          enabled: true,
+          remainingDurationSeconds: 0,
+          cooldownUntilUnixSeconds: 1990,
+        },
+      ],
+      abilityTriggers: {
+        'ability.internal-1': [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 90 }],
+        'ability.spell-keep': [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 60 }],
+      },
+      consumableTriggers: {
+        'item.pill.keep': [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 45 }],
+        'item.talisman.thunder': [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 80 }],
+      },
+    }
+
+    const presetConfig = {
+      equipment: [],
+      traitIds: ['trait.fufatianming'],
+      // 槽 0 合法内功；槽 1 误塞内功应回退原槽 spell-keep；槽 2 换同 uniqueEffectType 的符箓应继承冷却；槽 3 留空
+      abilitySlots: ['ability.internal-1', 'ability.internal-1', 'item.talisman.thunder-2', null, 'ability.spell-new'],
+      autoUseSlots: [
+        // 同 uniqueEffectType=101 换药应继承 1850 冷却
+        { actionType: 'combat', group: 'potion', slotIndex: 0, itemId: 'item.pill.heal-b', quantity: 4, enabled: true },
+        // 数量超 1_000_000 非法 -> 回退原槽 item.pill.keep（并继承其 1620 冷却，且不覆盖其触发条件）
+        { actionType: 'combat', group: 'potion', slotIndex: 1, itemId: 'item.incense.buff', quantity: 1_000_001, enabled: true },
+        // 同组同槽同持续物品 -> 保留剩余药效 145s
+        { actionType: 'combat', group: 'general', slotIndex: 0, itemId: 'item.incense.buff', quantity: 2, enabled: true },
+      ],
+      abilityTriggers: {
+        // 槽 0 内功与未被最终采纳的预设项不得覆写触发条件
+        'ability.internal-1': [],
+        'ability.spell-keep': [],
+        'ability.spell-new': [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 75 }],
+      },
+      consumableTriggers: {
+        'item.pill.heal-b': [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 35 }],
+        'item.pill.keep': [],
+        'item.incense.buff': [],
+        'item.talisman.thunder-2': [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 95 }],
+      },
+    }
+
+    const next = applyLoadoutPresetToSimulatorProfile(
+      profile,
+      { id: 'preset-test', name: '测试配装', config: presetConfig },
+      {
+        equipment: [],
+        abilities: abilitiesCatalog,
+        items: itemsCatalog,
+      },
+    )
+
+    assert.equal(next.abilitySlots[0].abilityId, 'ability.internal-1')
+    assert.equal(next.abilitySlots[1].abilityId, 'ability.spell-keep', '预设槽 1 冲突失效时应两阶段回退原槽技能')
+    assert.ok(next.abilitySlots[1].level > 1, '回退原槽技能时必须按 abilityExperiences 重算真实等级')
+    assert.equal(next.abilitySlots[2].abilityId, 'item.talisman.thunder-2')
+    assert.equal(next.abilitySlots[3].abilityId, null)
+    assert.equal(next.abilitySlots[4].abilityId, 'ability.spell-new')
+
+    const potion0 = next.combatAutoUseSlots.find(s => s.group === 'potion' && s.slotIndex === 0)
+    const potion1 = next.combatAutoUseSlots.find(s => s.group === 'potion' && s.slotIndex === 1)
+    const general0 = next.combatAutoUseSlots.find(s => s.group === 'general' && s.slotIndex === 0)
+    const ability2 = next.combatAutoUseSlots.find(s => s.group === 'ability' && s.slotIndex === 2)
+    assert.equal(potion0?.itemId, 'item.pill.heal-b')
+    assert.equal(potion0?.cooldownUntilUnixSeconds, 1850, '同非零 uniqueEffectType 换药必须继承最大冷却时间戳')
+    assert.equal(potion1?.itemId, 'item.pill.keep', '超 1_000_000 或非法物品槽必须回退原槽合法物品')
+    assert.equal(potion1?.cooldownUntilUnixSeconds, 1620)
+    assert.equal(general0?.remainingDurationSeconds, 145, '同组同槽同持续消耗品必须保留剩余持续秒数')
+    assert.equal(ability2?.itemId, 'item.talisman.thunder-2')
+    assert.equal(ability2?.cooldownUntilUnixSeconds, 1990, '术法槽符箓继承冷却 > 0 时必须写回 group=ability 冷却项')
+
+    assert.equal(next.abilityTriggers['ability.internal-1'].length, 1, '槽 0 内功不得被预设 abilityTriggers 覆写')
+    assert.equal(next.abilityTriggers['ability.spell-keep'].length, 1, '仅因回退保留的原技能不在预设请求集中，不得覆写触发条件')
+    assert.equal(next.abilityTriggers['ability.spell-new'][0].value, 75)
+    assert.equal(next.consumableTriggers['item.pill.keep'].length, 1, '未被预设请求而是回退保留的药品不得被覆写为空条件')
+    assert.equal(next.consumableTriggers['item.pill.heal-b'][0].value, 35)
+    assert.equal(next.consumableTriggers['item.talisman.thunder-2'][0].value, 95)
   })
 })

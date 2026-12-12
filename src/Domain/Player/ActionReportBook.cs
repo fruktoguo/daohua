@@ -173,16 +173,23 @@ public static class ActionReportBook
     }
 
     /// <summary>
+    /// 无副作用判定当前是否存在无队首活跃对局承载的孤儿斗法预约标记。
+    /// </summary>
+    public static bool HasOrphanDuelReservation(IPlayerResourceContext player)
+    {
+        if (player.Duel.ActiveDuelId is null) return false;
+        var headDuel = player.Actions.Count > 0 ? player.Actions[0].Expedition?.Duel : null;
+        return headDuel is null || !string.Equals(headDuel.DuelId, player.Duel.ActiveDuelId, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// 孤儿斗法预约自愈：进行中斗法必然以队首远征的对局回放为载体，撮合窗口在单写者推进内原子完成，
     /// 持久化状态里「标记残留而对局缺失」只可能来自崩溃或部分落盘窗口。不清理会让暂存区入账永久冻结，
     /// 物品只进不出直至超过存档校验上限导致玩家拒载。返回是否清除了孤儿标记。
     /// </summary>
     public static bool PruneOrphanDuelReservation(IPlayerResourceContext player)
     {
-        if (player.Duel.ActiveDuelId is null) return false;
-        var headDuel = player.Actions.Count > 0 ? player.Actions[0].Expedition?.Duel : null;
-        if (headDuel is not null && string.Equals(headDuel.DuelId, player.Duel.ActiveDuelId, StringComparison.Ordinal))
-            return false;
+        if (!HasOrphanDuelReservation(player)) return false;
         player.Duel.ActiveDuelId = null;
         player.MarkDirty(PlayerSectionKind.Duel);
         return true;

@@ -1,6 +1,6 @@
 import React, { memo, useMemo, useState } from 'react'
 import { parseGuideBlocks, type GuideInlineNode, type GuideLinggenElement } from '../game/guideMarkup'
-import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, resolveLocalizedEntityName } from '../game/entityNames'
+import { isDefaultZongmenResidenceLabel, resolveLocalizedEntityName } from '../game/entityNames'
 import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
 import { useGameStore } from '../game/gameStore'
 import { isWorldNodePerceived } from '../game/queueLocation'
@@ -84,7 +84,7 @@ const GuideLocationReference = memo(function GuideLocationReference({
     ? isWorldNodePerceived(nodeInfo.node, consciousnessLevel, currentWorldNodeId)
     : true
 
-  const candidateName = isExternalLocaleActive() && name === DEFAULT_ZONGMEN_RESIDENCE_ZH
+  const candidateName = isDefaultZongmenResidenceLabel(name)
     ? t('social.zongmen.residenceLabel')
     : name
   const displayName = resolveLocalizedEntityName(t, 'location', nodeId, candidateName, nodeInfo?.node.name)

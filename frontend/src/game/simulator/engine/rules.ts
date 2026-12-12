@@ -76,7 +76,7 @@ export const AutoUseBar = {
   Enhancement: 'enhancement',
   Forging: 'forging',
   Talisman: 'talisman',
-  Gathering: 'gathering',
+  Exploration: 'exploration',
 } as const
 
 export const SlotGroupGeneral = 'general'

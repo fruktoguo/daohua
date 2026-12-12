@@ -304,7 +304,9 @@ export function OpsLogsView({ intervalMs }: { intervalMs: number }): React.JSX.E
               placeholder="正文或异常关键词"
               onChange={event => setQueryDraft(event.target.value)}
               onKeyDown={event => {
-                if (event.key === 'Enter') setFilter({ category: categoryDraft, query: queryDraft })
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                  setFilter({ category: categoryDraft, query: queryDraft })
+                }
               }}
             />
           </label>

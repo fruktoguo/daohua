@@ -244,7 +244,12 @@
 - **ComputeNode 只做冷挂机补算**：高延迟节点执行确定性补算，不持玩家权威、不直连生产库。
 - **容量预算**：2c4g/40g 目标 5000+ 账号、100+ 持续收发、500+ 高峰、2000+ 离线补算。
 
-> 真源：[`backend/ecs-development-guide.md`](backend/ecs-development-guide.md)（ECS 业务开发唯一权威）、[`decisions/production-system-tag-port.md`](decisions/production-system-tag-port.md)（正式运行时 System Tag 与内核布局规约）、[`backend/commercial-persistence-architecture.md`](backend/commercial-persistence-architecture.md)（持久化唯一权威）、[`backend/domain-data-architecture.md`](backend/domain-data-architecture.md)、总纲 [第十八篇 服务端ECS化执行架构与触发器规约](./design/总纲/18-服务端ECS化执行架构与触发器规约.md) / [第十六篇 生产部署与容量目标](./design/总纲/16-生产部署安全边界与容量目标.md)。
+> 真源：[`backend/ecs-development-guide.md`](backend/ecs-development-guide.md)（ECS 业务开发唯一权威）、
+> [`decisions/production-system-tag-port.md`](decisions/production-system-tag-port.md)（正式运行时 System Tag 与内核布局规约）、
+> [`backend/commercial-persistence-architecture.md`](backend/commercial-persistence-architecture.md)（持久化唯一权威）、
+> [`backend/domain-data-architecture.md`](backend/domain-data-architecture.md)、
+> 总纲 [第十八篇 服务端ECS化执行架构与触发器规约](./design/总纲/18-服务端ECS化执行架构与触发器规约.md) /
+> [第十六篇 生产部署与容量目标](./design/总纲/16-生产部署安全边界与容量目标.md)。
 
 ---
 
@@ -259,7 +264,7 @@
 - **公共组件强制收拢**：`FloatingPopover`/`RealmBadge`/`ItemTile`/`UnitNumber` 等统一模板（万进紧凑展示、四位分段悬浮），新界面先查公共组件文档再动手。
 - **美术基调**：暗墨玄石深黑毛玻璃 + 古典修仙六色调（金/翠/灵蓝/朱红/紫/玄灰）；图像资产遵循黑白单彩折面规范（近黑、骨白、单点饱和强调色、纯黑底、96px 可读性）。
 
-> 真源：[总纲第十三篇 前端UI设计系统与修仙交互规范](./design/总纲/13-前端UI设计系统与修仙交互规范.md)；[`frontend/common-components.md`](frontend/common-components.md)；美术规范见 `../.agents/skills/planar-art/` 与 `../art/`。
+> 真源：[总纲第十三篇 前端UI设计系统与修仙交互规范](./design/总纲/13-前端UI设计系统与修仙交互规范.md)；[`docs/frontend/common-components.md`](frontend/common-components.md)；美术规范见 `../.agents/skills/planar-art/` 与 `../art/`。
 
 ---
 

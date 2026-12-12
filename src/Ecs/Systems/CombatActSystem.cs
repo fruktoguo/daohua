@@ -436,7 +436,7 @@ public abstract class CombatActSystem : YuoSystem<CombatEncounterComponent>
             return new ActionDecisionPlan(unit, -1, 0, 0, idleNextAt, idleNextAt - encounter.ElapsedSeconds, 0);
         }
         // 普攻读条双重除数：攻击速度（面板+战内 Buff 合并）× 行动速度（NonLinear 点数）。
-        var attackSeconds = CombatBuildTraits.BasicAttackSeconds(unit);
+        var attackSeconds = Math.Max(1e-9, CombatBuildTraits.BasicAttackSeconds(unit));
         return new ActionDecisionPlan(unit, -1, 0, 0, encounter.ElapsedSeconds + attackSeconds, attackSeconds, 0);
     }
 

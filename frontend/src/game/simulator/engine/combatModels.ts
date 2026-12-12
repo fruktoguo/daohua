@@ -405,8 +405,11 @@ export class CombatantState {
         this.stats.basicAttackBonusPoints + totals[BuffEffectChannel.BasicAttackBonusPoints],
       skillBonusPoints:
         this.stats.skillBonusPoints + totals[BuffEffectChannel.SkillBonusPoints],
-      spellAttack: (this.stats.spellAttack + totals[BuffEffectChannel.SpellAttackPower]) *
-        postSoftRatio(totals[BuffEffectChannel.SpellAttackPostRatio]),
+      spellAttack: Math.max(
+        0,
+        (this.stats.spellAttack + totals[BuffEffectChannel.SpellAttackPower]) *
+          postSoftRatio(totals[BuffEffectChannel.SpellAttackPostRatio]),
+      ),
       breakPower: Math.max(0, this.stats.breakPower + totals[BuffEffectChannel.BreakPower]),
       effects: {
         ...this.stats.effects,

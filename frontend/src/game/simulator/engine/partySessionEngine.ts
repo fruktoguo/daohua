@@ -78,6 +78,7 @@ import {
   SimEventTail,
   SimPlayerRuntime,
   addCoreAspectExp,
+  advanceIdleCombatSkills,
   combatBuffsFromCombatant,
   combatSkillsFromCombatant,
   createEmptyCombatSkillState,
@@ -307,13 +308,20 @@ export function captureInternalArt(
 export function buildActionParticipantSnapshot(
   state: PlayerState,
   catalog: GameDataCatalog,
+  atUnixSeconds?: number,
 ): ActionParticipantSnapshot {
-  const runtime = new SimPlayerRuntime(state)
+  const lastSimulatedUnix = ticksToUnixSeconds(state.lastSimulatedAtTicks)
+  const hasAtUnix = atUnixSeconds !== undefined && Number.isFinite(atUnixSeconds)
+  const referenceUnix = hasAtUnix ? Math.max(lastSimulatedUnix, atUnixSeconds) : lastSimulatedUnix
+  const idleElapsed = hasAtUnix ? Math.max(0, atUnixSeconds - lastSimulatedUnix) : 0
+  const activeBuffs = state.buffs.filter((b) => b.expiresAtUnixSeconds > referenceUnix)
+  const evalState = activeBuffs.length === state.buffs.length ? state : { ...state, buffs: activeBuffs }
+  const runtime = new SimPlayerRuntime(evalState)
   const attributes = runtime.resolveAttributes(catalog)
   const combatantStats = runtime.resolveAttributesForCombat(catalog)
   const externalBuffs: Record<string, number> = {}
   let hasExternal = false
-  for (const b of state.buffs) {
+  for (const b of activeBuffs) {
     externalBuffs[b.buffId] = (externalBuffs[b.buffId] ?? 0) + b.stacks
     hasExternal = true
   }
@@ -324,12 +332,37 @@ export function buildActionParticipantSnapshot(
     combatantStats.traits,
   )
   const internalArt = captureInternalArt(state.abilitySlots, state.abilityExperiences, catalog)
+  const consumableSlots = captureConsumableSlots(
+    state.autoUseSlots,
+    catalog,
+    canEquipTalismanInAbilitySlot(state.traitIds) ? state.abilitySlots : undefined,
+    state.talismanCooldowns,
+  )
+  const slottedConsumableIds = new Set<string>()
+  if (consumableSlots) {
+    for (let i = 0; i < consumableSlots.length; i++) {
+      const id = consumableSlots[i].itemId
+      if (id) slottedConsumableIds.add(id)
+    }
+  }
   const consumableTriggers: Record<string, typeof state.consumableTriggers[string]> = {}
   let hasConsumableTriggers = false
-  for (const [k, v] of Object.entries(state.consumableTriggers)) {
-    consumableTriggers[k] = structuredClone(v)
-    hasConsumableTriggers = true
+  if (slottedConsumableIds.size > 0) {
+    for (const [k, v] of Object.entries(state.consumableTriggers)) {
+      if (!slottedConsumableIds.has(k)) continue
+      consumableTriggers[k] = structuredClone(v)
+      hasConsumableTriggers = true
+    }
   }
+  const combatSkills =
+    idleElapsed > 0
+      ? advanceIdleCombatSkills(state.combatSkills, idleElapsed)
+      : {
+          cooldowns: state.combatSkills.cooldowns.map((c) => ({ ...c })),
+          castingAbilityId: state.combatSkills.castingAbilityId,
+          castRemainingSeconds: state.combatSkills.castRemainingSeconds,
+          castCount: state.combatSkills.castCount,
+        }
 
   return {
     playerId: state.playerId,
@@ -337,29 +370,19 @@ export function buildActionParticipantSnapshot(
     realmLevel: state.realmLevel,
     stats: combatantStats,
     skills,
-    initialHitpoints: state.hitpoints,
-    initialManapoints: state.manapoints,
+    initialHitpoints: Math.max(0, Math.min(attributes.maxHitpoints, state.hitpoints)),
+    initialManapoints: Math.max(0, Math.min(attributes.maxManapoints, state.manapoints)),
     searchSpeedPoints: attributes.searchSpeedPoints,
     dropBonusPoints: attributes.dropBonusPoints,
     levelMalus: 0, // 由 createActionParticipationSpec 统一计算填充
     externalBuffs: hasExternal ? externalBuffs : null,
     sustainedBuffs: captureSustainedBuffs(state.autoUseSlots, catalog),
-    combatSkills: {
-      cooldowns: state.combatSkills.cooldowns.map((c) => ({ ...c })),
-      castingAbilityId: state.combatSkills.castingAbilityId,
-      castRemainingSeconds: state.combatSkills.castRemainingSeconds,
-      castCount: state.combatSkills.castCount,
-    },
+    combatSkills,
     combatBuffs: state.combatBuffCarry.filter(b => !isAttackConversionBuff(b.buffId)).map(b => ({ ...b })),
     respawnPolicy: state.respawnPolicy as CombatRespawnPolicy,
     respawnTargetPlayerId: state.respawnTargetPlayerId,
     regenCarrySeconds: state.regenCarrySeconds,
-    consumableSlots: captureConsumableSlots(
-      state.autoUseSlots,
-      catalog,
-      canEquipTalismanInAbilitySlot(state.traitIds) ? state.abilitySlots : undefined,
-      state.talismanCooldowns,
-    ),
+    consumableSlots,
     consumableTriggers: hasConsumableTriggers ? consumableTriggers : null,
     internalArtId: internalArt?.abilityId ?? null,
     internalArtLevel: internalArt?.level ?? 0,

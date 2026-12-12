@@ -3,7 +3,7 @@ import { hasMailRedDot, useMailStore } from '../game/mailStore'
 import { useT } from '../i18n'
 import { useUiStore } from '../uiStore'
 import { FloatingTooltip } from './FloatingPopover'
-import { hasOpenModalLayer } from './Modal'
+import { hasOpenModalLayer, isImeComposingKeyEvent } from './Modal'
 
 interface TopbarActionsMenuProps {
   children: ReactNode | ((expanded: boolean) => ReactNode)
@@ -60,7 +60,7 @@ export const TopbarActionsMenu = memo(function TopbarActionsMenu({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || isImeComposingKeyEvent(event)) return
       // 若顶层存在模态弹层（含 Modal 与 ChatImageLightbox），交由弹层栈优先响应 Esc
       if (hasOpenModalLayer()) return
       setExpanded(false)

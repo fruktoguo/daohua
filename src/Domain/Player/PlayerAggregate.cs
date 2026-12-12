@@ -1871,6 +1871,27 @@ public sealed partial class PlayerAggregate
             throw new DomainException(DomainErrorCode.InvalidArgument, "自动使用配置无效。");
         var index = Settings.AutoUseSlots.FindIndex(slot => slot.ActionType == actionType
             && slot.SlotIndex == slotIndex && slot.Group == group);
+        var talismanCooldownArchived = false;
+        void ArchiveClearedTalismanCooldown(string? clearedItemId, double clearedCooldownUntil)
+        {
+            if (string.IsNullOrWhiteSpace(clearedItemId) || clearedCooldownUntil <= 0) return;
+            var isTalisman = gameData is not null
+                ? gameData.Items.TryGetValue(new ItemId(clearedItemId), out var clearedItem)
+                    && string.Equals(clearedItem.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal)
+                : clearedItemId.EndsWith("-talisman", StringComparison.Ordinal)
+                    || Combat.TalismanCooldowns.ContainsKey(clearedItemId);
+            if (!isTalisman) return;
+            if (clearedCooldownUntil > Combat.TalismanCooldowns.GetValueOrDefault(clearedItemId))
+            {
+                Combat.TalismanCooldowns[clearedItemId] = clearedCooldownUntil;
+                talismanCooldownArchived = true;
+            }
+        }
+        if (index >= 0 && !string.Equals(Settings.AutoUseSlots[index].ItemId, itemId, StringComparison.Ordinal))
+        {
+            ArchiveClearedTalismanCooldown(Settings.AutoUseSlots[index].ItemId,
+                Settings.AutoUseSlots[index].CooldownUntilUnixSeconds);
+        }
         var normalizedEnabled = enabled && !string.IsNullOrWhiteSpace(itemId);
         var remainingDurationSeconds = index >= 0
             && normalizedEnabled
@@ -1913,6 +1934,7 @@ public sealed partial class PlayerAggregate
             {
                 var duplicateSlotIndex = duplicates[duplicateIndex];
                 var duplicate = Settings.AutoUseSlots[duplicateSlotIndex];
+                ArchiveClearedTalismanCooldown(duplicate.ItemId, duplicate.CooldownUntilUnixSeconds);
                 if (duplicate.CooldownUntilUnixSeconds > cooldown)
                     cooldown = duplicate.CooldownUntilUnixSeconds;
                 Settings.AutoUseSlots[duplicateSlotIndex] = duplicate with
@@ -1934,6 +1956,7 @@ public sealed partial class PlayerAggregate
                     if (!gameData.Items.TryGetValue(new ItemId(other.ItemId), out var otherItem)
                         || otherItem.Consumable?.UniqueEffect != effectiveUniqueEffect)
                         continue;
+                    ArchiveClearedTalismanCooldown(other.ItemId, other.CooldownUntilUnixSeconds);
                     if (other.CooldownUntilUnixSeconds > cooldown)
                         cooldown = other.CooldownUntilUnixSeconds;
                     Settings.AutoUseSlots[sIdx] = other with
@@ -1963,7 +1986,7 @@ public sealed partial class PlayerAggregate
                 clearedDuplicate = true;
             }
         }
-        if (unchanged && !clearedDuplicate) return;
+        if (unchanged && !clearedDuplicate && !talismanCooldownArchived) return;
         Settings.AutoUseSlots.Sort((left, right) =>
         {
             var actionOrder = string.CompareOrdinal(left.ActionType, right.ActionType);
@@ -1971,7 +1994,10 @@ public sealed partial class PlayerAggregate
             var groupOrder = string.CompareOrdinal(left.Group, right.Group);
             return groupOrder != 0 ? groupOrder : left.SlotIndex.CompareTo(right.SlotIndex);
         });
-        Touch(PlayerSectionKind.Settings);
+        if (talismanCooldownArchived)
+            Touch(PlayerSectionKind.Settings, PlayerSectionKind.Combat);
+        else
+            Touch(PlayerSectionKind.Settings);
     }
 
     /// <summary>将指定分段标记为脏，待下次刷盘时同步；同时推进该分段的标记流水号供触及差集使用。</summary>

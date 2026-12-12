@@ -41,6 +41,10 @@ export interface GlobalLookups {
   actionList: { id: string; name: string; type?: string }[];
   nodes: Map<string, WorldMapNodeDefinition & { mapId: string; mapName: string }>;
   nodeList: { id: string; name: string; mapId: string; mapName: string; x: number; y: number }[];
+  dungeons: Map<string, { id: string; name: string; nodeId?: string; tier?: number; baseLevel?: number }>;
+  dungeonList: { id: string; name: string; nodeId?: string; tier?: number; baseLevel?: number }[];
+  buildings: Map<string, { id: string; name: string; category?: string }>;
+  buildingList: { id: string; name: string; category?: string }[];
 }
 
 /** 单条跨表死链告警：sourceFile 定位到出问题的逻辑文件供「前往修复」跳转，severity 区分阻断性错误与提示性警告。 */
@@ -232,6 +236,41 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
+    const rawConfigs = configs as Record<string, any> | null;
+    const dungeons = new Map<string, { id: string; name: string; nodeId?: string; tier?: number; baseLevel?: number }>();
+    const dungeonList: GlobalLookups['dungeonList'] = [];
+    if (Array.isArray(rawConfigs?.['dungeons.json'])) {
+      for (const dg of rawConfigs['dungeons.json']) {
+        if (dg?.id) {
+          const entry = {
+            id: String(dg.id),
+            name: String(dg.name || dg.id),
+            nodeId: dg.nodeId ? String(dg.nodeId) : undefined,
+            tier: typeof dg.tier === 'number' ? dg.tier : undefined,
+            baseLevel: typeof dg.baseLevel === 'number' ? dg.baseLevel : undefined,
+          };
+          dungeons.set(entry.id, entry);
+          dungeonList.push(entry);
+        }
+      }
+    }
+
+    const buildings = new Map<string, { id: string; name: string; category?: string }>();
+    const buildingList: GlobalLookups['buildingList'] = [];
+    if (Array.isArray(rawConfigs?.['buildings.json'])) {
+      for (const bd of rawConfigs['buildings.json']) {
+        if (bd?.id) {
+          const entry = {
+            id: String(bd.id),
+            name: String(bd.name || bd.id),
+            category: bd.category ? String(bd.category) : undefined,
+          };
+          buildings.set(entry.id, entry);
+          buildingList.push(entry);
+        }
+      }
+    }
+
     return {
       items,
       itemList,
@@ -246,7 +285,11 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
       actions,
       actionList,
       nodes,
-      nodeList
+      nodeList,
+      dungeons,
+      dungeonList,
+      buildings,
+      buildingList
     };
   }, [configs]);
 
@@ -460,6 +503,12 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
 
     // 4. 检查 Maps
     if (configs['maps.json']) {
+      const seenEdgeIds = new Set<string>();
+      const adjacency = new Map<string, Set<string>>();
+      for (const nid of lookups.nodes.keys()) {
+        adjacency.set(nid, new Set<string>());
+      }
+
       for (const map of configs['maps.json']) {
         for (const node of map.nodes) {
           if (node.availableActionIds) {
@@ -490,11 +539,74 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
               }
             }
           }
+          if (node.dungeonIds) {
+            for (const did of node.dungeonIds) {
+              if (!did || (lookups.dungeons.size > 0 && !lookups.dungeons.has(did))) {
+                errors.push({
+                  id: `map-${map.id}-node-${node.id}-dungeon-${did || 'empty'}`,
+                  sourceFile: 'maps.json',
+                  itemId: map.id,
+                  field: 'dungeonIds',
+                  message: `地图 [${map.name}] 节点 [${node.name}] 关联秘境副本 [${did}] 不存在于 dungeons 配表中`,
+                  severity: 'error'
+                });
+              }
+            }
+          }
+          if (node.buildableList) {
+            if (node.buildableList.length > 0 && node.buildableTemplate) {
+              errors.push({
+                id: `map-${map.id}-node-${node.id}-buildable-both`,
+                sourceFile: 'maps.json',
+                itemId: map.id,
+                field: 'buildableList',
+                message: `地图 [${map.name}] 节点 [${node.name}] 同时配置了 buildableList 与 buildableTemplate（将以 buildableList 优先）`,
+                severity: 'warning'
+              });
+            }
+            for (const bid of node.buildableList) {
+              if (!bid || (lookups.buildings.size > 0 && !lookups.buildings.has(bid))) {
+                errors.push({
+                  id: `map-${map.id}-node-${node.id}-building-${bid || 'empty'}`,
+                  sourceFile: 'maps.json',
+                  itemId: map.id,
+                  field: 'buildableList',
+                  message: `地图 [${map.name}] 节点 [${node.name}] 可建建筑 [${bid}] 不存在于 buildings 配表中`,
+                  severity: 'error'
+                });
+              }
+            }
+          }
         }
-        for (const edge of map.edges || []) {
-          if (!lookups.nodes.has(edge.fromNodeId)) {
+        for (let edgeIdx = 0; edgeIdx < (map.edges || []).length; edgeIdx++) {
+          const edge = map.edges[edgeIdx];
+          const edgeIdTrimmed = edge.id?.trim() || '';
+          if (!edgeIdTrimmed) {
             errors.push({
-              id: `map-${map.id}-edge-from-${edge.fromNodeId}`,
+              id: `map-${map.id}-edge-missing-id-${edgeIdx}`,
+              sourceFile: 'maps.json',
+              itemId: map.id,
+              field: 'edges',
+              message: `地图 [${map.name}] 第 ${edgeIdx + 1} 条路径缺少非空 id（引擎建图会丢弃无 id 边）`,
+              severity: 'error'
+            });
+          } else if (seenEdgeIds.has(edgeIdTrimmed)) {
+            errors.push({
+              id: `map-${map.id}-edge-dup-id-${edgeIdTrimmed}-${edgeIdx}`,
+              sourceFile: 'maps.json',
+              itemId: map.id,
+              field: 'edges',
+              message: `地图 [${map.name}] 路径边 ID [${edgeIdTrimmed}] 在全局 maps.json 中重复`,
+              severity: 'error'
+            });
+          } else {
+            seenEdgeIds.add(edgeIdTrimmed);
+          }
+          const hasFrom = Boolean(edge.fromNodeId && lookups.nodes.has(edge.fromNodeId));
+          const hasTo = Boolean(edge.toNodeId && lookups.nodes.has(edge.toNodeId));
+          if (!hasFrom) {
+            errors.push({
+              id: `map-${map.id}-edge-from-${edge.fromNodeId || edgeIdx}`,
               sourceFile: 'maps.json',
               itemId: map.id,
               field: 'edges',
@@ -502,15 +614,67 @@ export function ConfigProvider({ children }: { children: React.ReactNode }) {
               severity: 'error'
             });
           }
-          if (!lookups.nodes.has(edge.toNodeId)) {
+          if (!hasTo) {
             errors.push({
-              id: `map-${map.id}-edge-to-${edge.toNodeId}`,
+              id: `map-${map.id}-edge-to-${edge.toNodeId || edgeIdx}`,
               sourceFile: 'maps.json',
               itemId: map.id,
               field: 'edges',
               message: `地图 [${map.name}] 路径终点 [${edge.toNodeId}] 不存在于全局 maps.json 节点列表中`,
               severity: 'error'
             });
+          }
+          if (hasFrom && hasTo) {
+            if (edge.fromNodeId === edge.toNodeId) {
+              errors.push({
+                id: `map-${map.id}-edge-self-${edgeIdTrimmed || edgeIdx}`,
+                sourceFile: 'maps.json',
+                itemId: map.id,
+                field: 'edges',
+                message: `地图 [${map.name}] 路径边 [${edgeIdTrimmed || `#${edgeIdx + 1}`}] 起点与终点不能为同一节点 [${edge.fromNodeId}]`,
+                severity: 'error'
+              });
+            } else if (edgeIdTrimmed) {
+              adjacency.get(edge.fromNodeId)?.add(edge.toNodeId);
+              adjacency.get(edge.toNodeId)?.add(edge.fromNodeId);
+            }
+          }
+        }
+      }
+
+      if (lookups.nodes.size > 0) {
+        const startAnchorId = 'node.yunxi-village';
+        if (!lookups.nodes.has(startAnchorId)) {
+          errors.push({
+            id: 'map-missing-start-anchor',
+            sourceFile: 'maps.json',
+            field: 'nodes',
+            message: `全局 maps.json 缺少起始锚点节点 [${startAnchorId}]，无法校验世界图连通性`,
+            severity: 'error'
+          });
+        } else {
+          const visited = new Set<string>([startAnchorId]);
+          const queue: string[] = [startAnchorId];
+          while (queue.length > 0) {
+            const cur = queue.shift()!;
+            for (const neighbor of adjacency.get(cur) || []) {
+              if (!visited.has(neighbor)) {
+                visited.add(neighbor);
+                queue.push(neighbor);
+              }
+            }
+          }
+          for (const [nodeId, nodeInfo] of lookups.nodes.entries()) {
+            if (!visited.has(nodeId)) {
+              errors.push({
+                id: `map-${nodeInfo.mapId}-node-unreachable-${nodeId}`,
+                sourceFile: 'maps.json',
+                itemId: nodeInfo.mapId,
+                field: 'edges',
+                message: `地图 [${nodeInfo.mapName}] 节点 [${nodeInfo.name} (${nodeId})] 无法从起始村 [${startAnchorId}] 经有效无向路径连通到达`,
+                severity: 'error'
+              });
+            }
           }
         }
       }

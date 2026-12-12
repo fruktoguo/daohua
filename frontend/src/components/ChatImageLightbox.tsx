@@ -59,6 +59,10 @@ function clampTranslation(value: number, scale: number, viewport: number): numbe
 export function ChatImageLightbox({ open, src, alt, onClose }: ChatImageLightboxProps): React.JSX.Element | null {
   const t = useT()
   const [transform, setTransform] = useState<TransformState>(INITIAL_TRANSFORM)
+  const [fullscreenElement, setFullscreenElement] = useState<Element | null>(() =>
+    typeof document !== 'undefined' ? document.fullscreenElement : null,
+  )
+  const backdropRef = useRef<HTMLDivElement | null>(null)
   // 活跃 pointer 状态：单指 = 拖拽/双击判定，双指 = 捏合
   const pointersRef = useRef(new Map<number, { x: number; y: number }>())
   // 捏合基线：初始两指距离、基线 transform、两指中点（以中点为缩放锚）
@@ -81,6 +85,10 @@ export function ChatImageLightbox({ open, src, alt, onClose }: ChatImageLightbox
   useEffect(() => {
     if (!open) return undefined
     setTransform(INITIAL_TRANSFORM)
+    const syncFullscreenElement = (): void => {
+      setFullscreenElement(document.fullscreenElement)
+    }
+    syncFullscreenElement()
     pointersRef.current.clear()
     pinchRef.current = null
     dragRef.current = null
@@ -95,8 +103,10 @@ export function ChatImageLightbox({ open, src, alt, onClose }: ChatImageLightbox
       }
     }
     window.addEventListener('keydown', handleTrapKeyDown, true)
+    document.addEventListener('fullscreenchange', syncFullscreenElement)
     return () => {
       window.removeEventListener('keydown', handleTrapKeyDown, true)
+      document.removeEventListener('fullscreenchange', syncFullscreenElement)
       window.clearTimeout(tapCloseTimerRef.current)
       tapCloseTimerRef.current = undefined
       const prev = previousFocusRef.current
@@ -104,6 +114,33 @@ export function ChatImageLightbox({ open, src, alt, onClose }: ChatImageLightbox
       if (prev && prev.isConnected) {
         prev.focus({ preventScroll: true })
       }
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return undefined
+    const backdrop = backdropRef.current
+    if (!backdrop) return undefined
+    const handleNativeWheel = (e: WheelEvent): void => {
+      e.preventDefault()
+      const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2
+      const anchorX = e.clientX
+      const anchorY = e.clientY
+      setTransform(prev => {
+        const scale = clamp(prev.scale * factor, MIN_SCALE, MAX_SCALE)
+        const w = window.innerWidth
+        const h = window.innerHeight
+        const cx = anchorX - w / 2
+        const cy = anchorY - h / 2
+        const ratio = scale / prev.scale
+        const x = clampTranslation((prev.x - cx) * ratio + cx, scale, w)
+        const y = clampTranslation((prev.y - cy) * ratio + cy, scale, h)
+        return { scale, x, y }
+      })
+    }
+    backdrop.addEventListener('wheel', handleNativeWheel, { passive: false })
+    return () => {
+      backdrop.removeEventListener('wheel', handleNativeWheel)
     }
   }, [open])
 
@@ -218,17 +255,15 @@ export function ChatImageLightbox({ open, src, alt, onClose }: ChatImageLightbox
     }
   }
 
-  /** PC 滚轮：以光标为锚缩放 */
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>): void => {
-    e.preventDefault()
-    const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2
-    zoomAt(transform.scale * factor, e.clientX, e.clientY)
-  }
+  const portalTarget =
+    (fullscreenElement && fullscreenElement.isConnected ? fullscreenElement : null)
+    ?? document.fullscreenElement
+    ?? document.body
 
   return createPortal(
     <div
       className="chat-image-lightbox-backdrop"
-      onWheel={handleWheel}
+      ref={backdropRef}
     >
       <div
         aria-label={alt ?? t('combat.chat.stickerAlt')}
@@ -260,6 +295,6 @@ export function ChatImageLightbox({ open, src, alt, onClose }: ChatImageLightbox
         </button>
       </div>
     </div>,
-    document.body
+    portalTarget
   )
 }

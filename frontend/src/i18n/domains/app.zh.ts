@@ -375,6 +375,7 @@ export const appZh = {
         buffTooltip: '战内状态：{label}',
         actionTooltip: '修行行动：{label}',
         locationTooltip: '山河节点：{label}',
+        shieldDesc: '优先抵消所受直接伤害；波次结束时若未携带血气化盾则自动消散。',
         buffBadge: '状态效果',
         buffDuration: '持续 {seconds} 秒',
         buffSourceTrait: '源自特质：{name}',

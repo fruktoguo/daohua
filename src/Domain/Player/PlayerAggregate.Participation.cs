@@ -137,15 +137,30 @@ public sealed partial class PlayerAggregate
             var talismanCooldownsChanged = false;
             foreach (var clock in consumableSlots)
             {
-                if (clock.Group == AutoUseSlotState.SlotGroupAbility)
+                var isTalisman = clock.Group == AutoUseSlotState.SlotGroupAbility
+                    || (catalog.Items.TryGetValue(new ItemId(clock.ItemId), out var clockItem)
+                        && string.Equals(clockItem.DisplaySubCategory, TechniqueCatalog.Talisman, StringComparison.Ordinal));
+                if (isTalisman)
                 {
-                    if (clock.CooldownUntilUnixSeconds > 0)
-                        Combat.TalismanCooldowns[clock.ItemId] = clock.CooldownUntilUnixSeconds;
-                    else
+                    if (clock.CooldownUntilUnixSeconds > now)
+                    {
+                        var prevCooldown = Combat.TalismanCooldowns.GetValueOrDefault(clock.ItemId);
+                        if (clock.CooldownUntilUnixSeconds > prevCooldown)
+                        {
+                            Combat.TalismanCooldowns[clock.ItemId] = clock.CooldownUntilUnixSeconds;
+                            talismanCooldownsChanged = true;
+                        }
+                    }
+                    else if (clock.Group == AutoUseSlotState.SlotGroupAbility
+                        && Combat.TalismanCooldowns.TryGetValue(clock.ItemId, out var prevCooldown)
+                        && prevCooldown <= now)
+                    {
                         Combat.TalismanCooldowns.Remove(clock.ItemId);
-                    talismanCooldownsChanged = true;
-                    continue;
+                        talismanCooldownsChanged = true;
+                    }
                 }
+                if (clock.Group == AutoUseSlotState.SlotGroupAbility)
+                    continue;
                 var index = Settings.AutoUseSlots.FindIndex(slot => slot.ActionType == AutoUseBar.Combat
                     && slot.Group == clock.Group && slot.SlotIndex == clock.SlotIndex && slot.ItemId == clock.ItemId);
                 if (index < 0) continue;
@@ -431,8 +446,12 @@ public sealed partial class PlayerAggregate
                 || item.Consumable is not { Durable: false } consumable
                 || !consumable.UsableInBars.Contains(Domain.GameData.AutoUseBar.Combat)) continue;
             var isSustained = consumable is { IsContinuous: true, DurationSeconds: > 0, Durable: false };
+            var slotCdUntil = string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal)
+                && talismanCooldowns is not null && talismanCooldowns.TryGetValue(slot.ItemId, out var storedTalismanCd)
+                ? Math.Max(slot.CooldownUntilUnixSeconds, storedTalismanCd)
+                : slot.CooldownUntilUnixSeconds;
             (list ??= []).Add(new ActionConsumableSlot(slot.ItemId, slot.ActionType, slot.Group, slot.SlotIndex,
-                slot.CooldownUntilUnixSeconds,
+                slotCdUntil,
                 isSustained ? slot.RemainingDurationSeconds : 0));
         }
         if (abilitySlots is not null)

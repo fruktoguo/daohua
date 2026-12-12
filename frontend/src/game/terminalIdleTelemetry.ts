@@ -121,10 +121,15 @@ const SPECIAL_ENTITY_ENGLISH_NAMES: Readonly<Record<string, string>> = {
   'item.suiling-pill': 'Spirit-Shatter Pill',
   'item.zhuji-pill': 'Foundation Pill',
   'alchemy.refine-zhuji-pill': 'Refine Foundation Pill',
+  'status.shield': 'Shield',
+  break: 'Break',
+  parry: 'Parry',
+  crit: 'Crit',
+  dodge: 'Dodge',
 }
 
 /** 需剥离的实体语义 ID 命名空间前缀 */
-const ENTITY_ID_PREFIX_RE = /^(?:currency|item\.tome|item\.fragment|item|equipment\.tool|equipment|explore|cultivation|cultivate|alchemy|forging|forge|craft|talisman|formation|enhancement|enhance|secret_art|combat|encounter|dungeon|monster|enemy|node|zongmen|world|ability|buff|trait|building)[.-]/i
+const ENTITY_ID_PREFIX_RE = /^(?:currency|item\.tome|item\.fragment|item|equipment\.tool|equipment|explore|cultivation|cultivate|alchemy|forging|forge|craft|talisman|formation|enhancement|enhance|secret_art|combat|encounter|dungeon|monster|enemy|node|zongmen|world|ability-buff|ability|status|buff|trait|building)[.:-]/i
 
 export function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0
@@ -162,12 +167,15 @@ export function humanizeEntityId(id: string | null | undefined, fallback = 'Unkn
 }
 
 function inferEntityKindFromId(id: string): EntityNameKind | 'encounter' | 'dungeon' | 'asset' {
+  if (id === 'break' || id === 'parry' || id === 'crit' || id === 'dodge') return 'mechanic'
+  if (id === 'status.shield' || id.startsWith('buff.') || id.startsWith('ability-buff:')) return 'buff'
+  if (id.startsWith('ability.')) return 'ability'
+  if (id.startsWith('building.')) return 'building'
   if (id.startsWith('enemy.') || id.startsWith('monster.')) return 'enemy'
   if (id.startsWith('dungeon.')) return 'dungeon'
   if (id.startsWith('encounter.')) return 'encounter'
   if (id.startsWith('node.') || id.startsWith('map.') || id.startsWith('world.')) return 'location'
   if (id.startsWith('trait.')) return 'trait'
-  if (id.startsWith('buff.') || id.startsWith('ability-buff:')) return 'buff'
   if (
     id.startsWith('explore.') ||
     id.startsWith('cultivation.') ||
@@ -186,6 +194,28 @@ function inferEntityKindFromId(id: string): EntityNameKind | 'encounter' | 'dung
     return 'action'
   }
   return 'asset'
+}
+
+function resolveSegmentTerminalKind(
+  seg: Extract<LogSegment, { type: 'reference' }>,
+): EntityNameKind | 'encounter' | 'dungeon' | 'asset' {
+  switch (seg.kind) {
+    case 'item':
+      return seg.id.startsWith('equipment.') ? 'equipment' : 'item'
+    case 'ability':
+    case 'action':
+    case 'buff':
+    case 'building':
+    case 'dungeon':
+    case 'encounter':
+    case 'enemy':
+    case 'location':
+    case 'mechanic':
+    case 'trait':
+      return seg.kind
+    default:
+      return inferEntityKindFromId(seg.id)
+  }
 }
 
 /**
@@ -368,8 +398,11 @@ export function formatPlainLogSegments(segments: readonly LogSegment[], lang: Id
       if (seg.type === 'text') {
         out += seg.value.replace(/\n+/g, ' · ')
       } else {
+        const enhanceLvl = Math.max(0, Math.floor(seg.enhancementLevel ?? 0))
+        const hasTrailingLvl = enhanceLvl > 0 && new RegExp(`\\+${enhanceLvl}\\s*$`).test(seg.label)
+        const labelWithEnhance = enhanceLvl > 0 && !hasTrailingLvl ? `${seg.label} +${enhanceLvl}` : seg.label
         const amountSuffix = seg.amount !== undefined ? `×${seg.amount}` : ''
-        out += `[${seg.label}]${amountSuffix}`
+        out += `[${labelWithEnhance}]${amountSuffix}`
       }
     }
     return out.trim()
@@ -380,7 +413,20 @@ export function formatPlainLogSegments(segments: readonly LogSegment[], lang: Id
   const deltas: string[] = []
   for (const seg of segments) {
     if (seg.type === 'reference') {
-      const enName = resolveEnglishTerminalEntityName(seg.id, inferEntityKindFromId(seg.id), seg.id)
+      let enName: string
+      if (seg.kind === 'character') {
+        const rawName = seg.label?.trim() || seg.id?.trim() || ''
+        enName = !rawName || /[\u4e00-\u9fff]/.test(rawName) ? 'Cultivator' : rawName
+      } else {
+        const baseName = resolveEnglishTerminalEntityName(
+          seg.id,
+          resolveSegmentTerminalKind(seg),
+          seg.label?.trim() || 'Unknown',
+        )
+        const enhanceLvl = Math.max(0, Math.floor(seg.enhancementLevel ?? 0))
+        const hasTrailingLvl = enhanceLvl > 0 && new RegExp(`\\+${enhanceLvl}\\s*$`).test(baseName)
+        enName = enhanceLvl > 0 && !hasTrailingLvl ? `${baseName} +${enhanceLvl}` : baseName
+      }
       const amt = seg.amount !== undefined ? ` x${seg.amount}` : ''
       refs.push(`[${enName}]${amt}`)
     } else {

@@ -1,5 +1,5 @@
 import { hasTranslation, type TFunction } from '../i18n/index.ts'
-import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, resolveLocalizedEntityName } from './entityNames.ts'
+import { isDefaultZongmenResidenceLabel, isExternalLocaleActive, resolveLocalizedEntityName } from './entityNames.ts'
 import { DEFAULT_TRAVEL_LOCATION_ZH } from './ids.ts'
 import type {
   ActionDefinition,
@@ -185,7 +185,7 @@ export function localizeWorldState(world: WorldState, t: TFunction): WorldState 
         ? t('combat.travel.badgeMoving')
         : world.locationName)
     : world.nodeId.startsWith('node.zongmen.')
-      ? (isExternalLocaleActive() || !world.locationName || world.locationName === world.nodeId || world.locationName === DEFAULT_ZONGMEN_RESIDENCE_ZH
+      ? (isExternalLocaleActive() || !world.locationName || world.locationName === world.nodeId || isDefaultZongmenResidenceLabel(world.locationName)
           ? tr(t, 'social.zongmen.residenceLabel', world.locationName)
           : world.locationName)
       : tr(t, `game.node.${world.nodeId}.name`, world.locationName)

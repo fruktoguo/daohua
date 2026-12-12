@@ -26,7 +26,7 @@ import { GameLogPanel } from './components/GameLogPanel'
 import { ItemActionMenuPopover } from './components/ItemActionMenu'
 import { ActionDetailItem, ItemIcon, ItemTile, ItemTooltipTarget } from './components/ItemDisplay'
 import { ItemGridPicker, ItemUseSlot, type ItemPickerEntry } from './components/ItemGridPicker'
-import { Modal, hasOpenModalLayer } from './components/Modal'
+import { Modal, hasOpenModalLayer, isImeComposingKeyEvent } from './components/Modal'
 import type { PillTone } from './components/PillLabel'
 import { RealmBadge } from './components/RealmBadge'
 import { NearbyPanel, type NearbyTab } from './components/NearbyPanel'
@@ -667,7 +667,7 @@ const QueueCenter = memo(function QueueCenter(): React.JSX.Element {
   useEffect(() => {
     if (!open) return undefined
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || hasOpenModalLayer()) return
+      if (event.key !== 'Escape' || isImeComposingKeyEvent(event) || hasOpenModalLayer()) return
       event.preventDefault()
       setOpen(false)
     }
@@ -1922,12 +1922,47 @@ const AutoUseSlotGroup = memo(function AutoUseSlotGroup({
   // 战斗栏域槽位数组布局：0-2 药品栏，3-5 通用栏；其余栏域整段通用栏（历练 6 槽、技艺 3 槽）。
   const slotOffset = bar === 'combat' && slotGroup === 'general' ? 3 : 0
   const slots = allSlots.slice(slotOffset, slotOffset + (bar === 'combat' ? 3 : allSlots.length))
-  const activeEntry = useGameStoreWhenVisible(hidden, state => {
-    const current = state.queue.entries[0]
-    if (!current) return null
-    const definition = resolveActionDefinition(current.actionId)
-    return autoUseBarFor({ type: current.type, technique: definition?.technique ?? null }) === bar ? current : null
-  })
+  const hasActiveContinuousSlot = slots.some(slot => (slot.remainingDurationSeconds ?? 0) > 0)
+  const activeEntryClockKey = useGameStoreWhenVisible(
+    hidden || !hasActiveContinuousSlot,
+    state => {
+      if (!hasActiveContinuousSlot) return ''
+      const current = state.queue.entries[0]
+      if (!current) return ''
+      const definition = resolveActionDefinition(current.actionId)
+      if (autoUseBarFor({ type: current.type, technique: definition?.technique ?? null }) !== bar) return ''
+      return [
+        current.entryId,
+        current.actionId,
+        current.type,
+        current.status,
+        bar === 'combat' ? (current.expedition?.phase ?? '') : current.progressSeconds,
+        bar === 'combat' ? 0 : current.durationSeconds,
+        current.remainingRepeats,
+      ].join('\0')
+    },
+  )
+  const activeEntry = useMemo<QueueEntry | null>(() => {
+    if (!activeEntryClockKey) return null
+    const [entryId, actionId, type, status, phaseOrProgress, durationRaw, repeatsRaw] =
+      activeEntryClockKey.split('\0')
+    return {
+      entryId,
+      actionId,
+      actionName: '',
+      type: type as QueueEntry['type'],
+      status: status as QueueEntry['status'],
+      progressSeconds: bar === 'combat' ? 0 : Number(phaseOrProgress) || 0,
+      durationSeconds: Number(durationRaw) || 0,
+      remainingRepeats: Number(repeatsRaw) || 0,
+      completedRepeats: 0,
+      pvpEnabled: false,
+      difficulty: 0,
+      expedition: bar === 'combat' && phaseOrProgress
+        ? ({ phase: phaseOrProgress } as QueueEntry['expedition'])
+        : undefined,
+    }
+  }, [activeEntryClockKey, bar])
   const activeAction = activeEntry ? resolveActionDefinition(activeEntry.actionId) ?? null : null
   const queuePaused = useGameStoreWhenVisible(hidden, state => state.queue.paused)
   // 消耗品冷却仅 combat 栏域槽位由服务端按双组下标定长下发（药品栏 0-2、通用栏 3-5）。
@@ -3534,7 +3569,7 @@ const CombatDetailsPage = memo(function CombatDetailsPage({ hidden }: { hidden: 
   useEffect(() => {
     if (!expanded) return
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || hasOpenModalLayer()) return
+      if (event.key !== 'Escape' || isImeComposingKeyEvent(event) || event.defaultPrevented || hasOpenModalLayer()) return
       if (!window.matchMedia('(orientation: portrait)').matches) return
       event.preventDefault()
       setPortraitExpanded(false)
@@ -3783,8 +3818,11 @@ export default function App(): React.JSX.Element {
   const hasReceivedSnapshot = useGameStore(state => state.hasReceivedSnapshot)
   const disconnectReason = useGameStore(state => state.disconnectReason)
   const zongmenPlayerId = useGameStore(state => state.playerId)
+  const idleModeOpen = useUiStore(state => state.idleModeOpen)
+  const setIdleModeOpen = useUiStore(state => state.setIdleModeOpen)
   useEffect(() => {
     if (connection !== 'online' || !hasReceivedSnapshot) { useZongmenStore.getState().reset(); return }
+    if (idleModeOpen) return
     const refresh = (): void => {
       if (document.visibilityState !== 'visible') return
       void useZongmenStore.getState().refresh(undefined, { silent: true })
@@ -3796,7 +3834,7 @@ export default function App(): React.JSX.Element {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [connection, hasReceivedSnapshot, zongmenPlayerId])
+  }, [connection, hasReceivedSnapshot, zongmenPlayerId, idleModeOpen])
 
   const tabBlocked = useAntiMultiOpenStore(state => state.tabBlocked)
   const currentAccount = useAccountStore(state => state.currentAccount)
@@ -3815,8 +3853,6 @@ export default function App(): React.JSX.Element {
   const setHelpModalOpen = useUiStore(state => state.setHelpModalOpen)
   const checkinModalOpen = useUiStore(state => state.checkinModalOpen)
   const setCheckinModalOpen = useUiStore(state => state.setCheckinModalOpen)
-  const idleModeOpen = useUiStore(state => state.idleModeOpen)
-  const setIdleModeOpen = useUiStore(state => state.setIdleModeOpen)
   const checkinSummary = useCheckinStore(state => state.summary)
   const checkinStatus = useCheckinStore(state => state.status)
   const checkinDismissedDay = useCheckinStore(state => state.dismissedDayIndex)
@@ -3917,17 +3953,24 @@ export default function App(): React.JSX.Element {
       useMarketStore.getState().setNpcOfferBadgeCount(0)
       return undefined
     }
+    if (idleModeOpen) return undefined
     const playerId = currentAccount.playerId
     const generation = getSessionGeneration()
     let disposed = false
-    let controller: AbortController | null = null
+    let activeController: AbortController | null = null
     const poll = () => {
       if (disposed || document.visibilityState !== 'visible') return
-      controller?.abort()
-      controller = new AbortController()
-      void fetchMarketNpcOfferSummary(playerId, controller.signal)
+      activeController?.abort()
+      const currentController = new AbortController()
+      activeController = currentController
+      void fetchMarketNpcOfferSummary(playerId, currentController.signal)
         .then(summary => {
-          if (!disposed && !controller?.signal.aborted && generation === getSessionGeneration()) {
+          if (
+            !disposed &&
+            activeController === currentController &&
+            !currentController.signal.aborted &&
+            generation === getSessionGeneration()
+          ) {
             useMarketStore.getState().setNpcOfferBadgeCount(summary.pendingCount + summary.acceptingCount)
           }
         })
@@ -3939,11 +3982,11 @@ export default function App(): React.JSX.Element {
     document.addEventListener('visibilitychange', onVis)
     return () => {
       disposed = true
-      controller?.abort()
+      activeController?.abort()
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVis)
     }
-  }, [catalogReady, hasReceivedSnapshot, connection, tabBlocked, currentAccount])
+  }, [catalogReady, hasReceivedSnapshot, connection, tabBlocked, currentAccount, idleModeOpen])
 
   useEffect(() => {
     if ((!currentAccount || tabBlocked) && idleModeOpen) {

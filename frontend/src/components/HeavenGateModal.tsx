@@ -118,7 +118,7 @@ export const HeavenGateModal = memo(function HeavenGateModal({
   onDiscard,
   onReroll,
   onClose,
-}: HeavenGateModalProps): React.JSX.Element {
+}: HeavenGateModalProps): React.JSX.Element | null {
   const t = useT()
   const titleId = useId()
   const confirmRef = useRef<HTMLButtonElement>(null)
@@ -129,9 +129,15 @@ export const HeavenGateModal = memo(function HeavenGateModal({
   const [toast, setToast] = useState<string | null>(null)
   const [portraitTab, setPortraitTab] = useState<'gate' | 'bonuses'>('gate')
   const [guideOpen, setGuideOpen] = useState(false)
+  const [confirmAction, setConfirmAction] = useState<'enter' | 'reroll' | 'accept' | 'discard' | null>(null)
   const wasOpenRef = useRef(false)
   const dragOriginRef = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const expectedPoints = useMemo(() => getHeavenGateExpectedPoints(rerollCount), [rerollCount])
+
+  const endDrag = useCallback(() => {
+    dragOriginRef.current = null
+    setDrag({ active: false, pointerId: 0, axisIndex: -1, startValue: 0 })
+  }, [])
 
   // 每次打开开天门时复位竖屏焦点到「天门」，并在当前浏览器首次打开时自动弹出独立说明弹窗。
   useEffect(() => {
@@ -141,10 +147,12 @@ export const HeavenGateModal = memo(function HeavenGateModal({
         setGuideOpen(true)
       }
     } else if (!open && wasOpenRef.current) {
+      endDrag()
+      setConfirmAction(null)
       setGuideOpen(false)
     }
     wasOpenRef.current = open
-  }, [open])
+  }, [endDrag, open])
 
   const handleOpenGuide = useCallback(() => {
     markHeavenGateGuideSeen()
@@ -271,13 +279,8 @@ export const HeavenGateModal = memo(function HeavenGateModal({
     })
   }, [drag, innate, showToast, t, toBoardPoint])
 
-  const endDrag = useCallback(() => {
-    dragOriginRef.current = null
-    setDrag({ active: false, pointerId: 0, axisIndex: -1, startValue: 0 })
-  }, [])
-
   useEffect(() => {
-    if (!drag.active) return undefined
+    if (!open || !drag.active) return undefined
     const onMove = (event: PointerEvent) => handlePointerMove(event.clientX, event.clientY)
     const onUp = () => endDrag()
     window.addEventListener('pointermove', onMove)
@@ -288,7 +291,7 @@ export const HeavenGateModal = memo(function HeavenGateModal({
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
     }
-  }, [drag.active, endDrag, handlePointerMove])
+  }, [drag.active, endDrag, handlePointerMove, open])
 
   /**
    * 拖拽起始：按下即锁定该轴，但不立刻改写数值。
@@ -307,8 +310,6 @@ export const HeavenGateModal = memo(function HeavenGateModal({
     if (boardState !== 'allocating') return
     setRoots(current => applyAxisDrag(innate, current, axisKey, current[axisKey] + delta).roots)
   }, [boardState, innate])
-
-  const [confirmAction, setConfirmAction] = useState<'enter' | 'reroll' | 'accept' | 'discard' | null>(null)
 
   const handleEnterClick = useCallback(() => {
     if (!hasActiveRoot) {
@@ -385,6 +386,8 @@ export const HeavenGateModal = memo(function HeavenGateModal({
   const boardClass = `hg-panel` +
     ` hg-panel--${boardState}` +
     (remaining > 0 ? ' hg-panel--balance-positive' : '')
+
+  if (!open) return null
 
   return (
     <>

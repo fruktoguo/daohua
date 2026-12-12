@@ -143,3 +143,33 @@ test('安全硬护栏：含后端改动时强制传 --mode fast 必须抛错；�
   assert.equal(forcedQuickWithDrift.tier, 'quick')
   assert.equal(forcedQuickWithDrift.needBackup, true)
 })
+
+test('GA-FIX-20261212-41: 分部核心 ECS/战斗/社交文件命中 L2 升级，且 DataTool/LoadTests 不计入后端运行时与 C# 变更量', () => {
+  const partialCorePlan = classifyChanges({
+    ...baseCommon,
+    changedFiles: [
+      { path: 'src/Ecs/Systems/ActionExecutionRules.Timed.cs', added: 30, deleted: 15 },
+    ],
+  })
+  assert.equal(partialCorePlan.tier, 'standard', '分部核心规则文件超 40 行变更必须升入 L2 standard 跑单测')
+  assert.equal(partialCorePlan.needOdin, true)
+
+  const partialSocialPlan = classifyChanges({
+    ...baseCommon,
+    changedFiles: [
+      { path: 'src/Server/Clean/Social/SocialRuntime.Zongmen.cs', added: 35, deleted: 12 },
+    ],
+  })
+  assert.equal(partialSocialPlan.tier, 'standard', 'SocialRuntime 分部类超 40 行变更必须升入 L2 standard')
+
+  const nonRuntimePlan = classifyChanges({
+    ...baseCommon,
+    changedFiles: [
+      { path: 'src/DataTool/Program.cs', added: 90, deleted: 60 },
+      { path: 'src/LoadTests/MixedWorkloadScenario.cs', added: 110, deleted: 50 },
+    ],
+  })
+  assert.equal(nonRuntimePlan.tier, 'fast', '仅修改 DataTool/LoadTests 不影响线上容器运行时，热更卷就绪时应维持 L0 fast')
+  assert.equal(nonRuntimePlan.needOdin, false)
+  assert.equal(nonRuntimePlan.needBackup, false)
+})

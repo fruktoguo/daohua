@@ -6,8 +6,8 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { useConfigContext } from '../../context/ConfigContext';
 
-/** 跨表引用目标种类：决定选项数据源与徽章配色，与 GlobalLookups 的六张索引表一一对应。 */
-export type ReferenceKind = 'item' | 'ability' | 'monster' | 'encounter' | 'action' | 'node';
+/** 跨表引用目标种类：决定选项数据源与徽章配色，与 GlobalLookups 的索引表一一对应。 */
+export type ReferenceKind = 'item' | 'ability' | 'monster' | 'encounter' | 'action' | 'node' | 'dungeon' | 'building';
 
 interface ReferenceSelectProps {
   kind: ReferenceKind;
@@ -113,6 +113,22 @@ export function ReferenceSelect({
           subtitle: `${n.mapName} · (${n.x}, ${n.y})`,
           badge: n.mapId,
           badgeColor: 'bg-blue-500/10 text-blue-300 border-blue-500/20'
+        }));
+      case 'dungeon':
+        return lookups.dungeonList.map(d => ({
+          id: d.id,
+          title: d.name,
+          subtitle: `秘境副本${d.baseLevel ? ` · Lv.${d.baseLevel}` : ''}${d.nodeId ? ` · ${d.nodeId}` : ''}`,
+          badge: d.tier ? `T${d.tier}` : '秘境',
+          badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20'
+        }));
+      case 'building':
+        return lookups.buildingList.map(b => ({
+          id: b.id,
+          title: b.name,
+          subtitle: `公共建筑${b.category ? ` · ${b.category}` : ''}`,
+          badge: b.category || '建筑',
+          badgeColor: 'bg-teal-500/10 text-teal-300 border-teal-500/20'
         }));
       default:
         return [];
@@ -297,6 +313,8 @@ export function MultiReferenceSelect({
       case 'encounter': return lookups.encounters.get(id)?.name || id;
       case 'action': return lookups.actions.get(id)?.name || id;
       case 'node': return lookups.nodes.get(id)?.name || id;
+      case 'dungeon': return lookups.dungeons.get(id)?.name || id;
+      case 'building': return lookups.buildings.get(id)?.name || id;
       default: return id;
     }
   };

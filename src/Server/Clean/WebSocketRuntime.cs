@@ -1250,7 +1250,7 @@ public static class WebSocketEndpoint
                             await QueueJsonAsync(session, WireMessageType.Error, envelope.RequestId, new ErrorDto(likeErrorCode, likeErrorMessage, envelope.RequestId.ToString("D")), cancellationToken);
                             continue;
                         }
-                        BroadcastChatPayload(sessions, WireMessageType.ChatLikeChanged, likeUpdate, likeRecipients, session.PlayerId, envelope.RequestId);
+                        BroadcastChatPayload(sessions, WireMessageType.ChatLikeChanged, likeUpdate, likeRecipients, session.PlayerId, envelope.RequestId, actorSession: session);
                         break;
                     case WireMessageType.ChatHistoryRequest:
                         if (!handshaken)
@@ -1454,11 +1454,11 @@ public static class WebSocketEndpoint
         catch (Exception ex) { logger.LogWarning(ex, "连接的初始展示数据读取或投递失败 type={MessageType}。", type); }
     }
 
-    /// <summary>普通发言成功：其他会话照常广播；发言者仅收到与原请求关联的可靠回显。</summary>
+    /// <summary>普通发言成功：其他会话（含同玩家其余共存标签页）照常广播；发言当前连接仅收到与原请求关联的可靠回显。</summary>
     internal static ValueTask CompleteChatSendAsync(WebSocketSession sender, SessionRegistry sessions, Guid requestId,
         Social.ChatSendOutcome outcome, CancellationToken cancellationToken)
     {
-        BroadcastChat(sessions, outcome, skipPlayerId: sender.PlayerId);
+        BroadcastChat(sessions, outcome, skipSession: sender);
         return QueueJsonAsync(sender, WireMessageType.ChatMessage, requestId, outcome.Message!, cancellationToken);
     }
 
@@ -1468,22 +1468,34 @@ public static class WebSocketEndpoint
     /// 投递走非阻塞 <see cref="WebSocketSession.TrySendDroppable"/>：慢客户端不能反向阻塞发言者的接收循环，
     /// 掉帧可由频道历史回放（最近 100 条）在重连或切频道时补齐。
     /// </summary>
-    public static void BroadcastChat(SessionRegistry sessions, Social.ChatSendOutcome outcome, Guid? skipPlayerId = null)
+    public static void BroadcastChat(SessionRegistry sessions, Social.ChatSendOutcome outcome, Guid? skipPlayerId = null,
+        WebSocketSession? skipSession = null)
     {
         if (outcome.Message is not { } message || outcome.Recipients is not { Count: > 0 } recipients) return;
-        BroadcastChatPayload(sessions, WireMessageType.ChatMessage, message, recipients, skipPlayerId: skipPlayerId);
+        BroadcastChatPayload(sessions, WireMessageType.ChatMessage, message, recipients,
+            skipPlayerId: skipPlayerId, skipSession: skipSession);
     }
 
     private static void BroadcastChatPayload<T>(SessionRegistry sessions, WireMessageType type, T payload, IReadOnlyList<Guid> recipients,
-        Guid? actorId = null, Guid requestId = default, Guid? skipPlayerId = null)
+        Guid? actorId = null, Guid requestId = default, Guid? skipPlayerId = null,
+        WebSocketSession? actorSession = null, WebSocketSession? skipSession = null)
     {
         // 载荷 JSON 与接收方无关：一次编码全体共享，避免按收件人重复序列化。
         var payloadBytes = (ReadOnlyMemory<byte>)JsonSerializer.SerializeToUtf8Bytes(payload, ProtocolJson.Options);
         foreach (var recipientId in recipients)
         {
-            if (recipientId == skipPlayerId || !sessions.TryGet(recipientId, out var target)) continue;
-            try { target.TrySendDroppableEnvelope(type, recipientId == actorId ? requestId : Guid.NewGuid(), payloadBytes); }
-            catch { /* 单会话通道异常或已拆除，忽略以避免阻断剩余收件人 */ }
+            if (recipientId == skipPlayerId) continue;
+            var targets = sessions.SnapshotSessions(recipientId);
+            for (var i = 0; i < targets.Count; i++)
+            {
+                var target = targets[i];
+                if (ReferenceEquals(target, skipSession)) continue;
+                var envelopeRequestId = actorSession is not null
+                    ? (ReferenceEquals(target, actorSession) ? requestId : Guid.NewGuid())
+                    : (recipientId == actorId ? requestId : Guid.NewGuid());
+                try { target.TrySendDroppableEnvelope(type, envelopeRequestId, payloadBytes); }
+                catch { /* 单会话通道异常或已拆除，忽略以避免阻断剩余收件人 */ }
+            }
         }
     }
 

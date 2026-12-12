@@ -1894,6 +1894,34 @@
   }
 }
 
+/* 浅色主题术语虚线下划线与战斗栏位组提示悬停色修正 */
+:root[data-theme="light"] .enhancement-term {
+  text-decoration-color: rgba(var(--gold-rgb), 0.52);
+}
+
+:root[data-theme="light"] .enhancement-term-trigger:hover .enhancement-term {
+  color: var(--gold-bright);
+  text-decoration-color: rgba(var(--gold-rgb), 0.9);
+}
+
+:root[data-theme="light"] .combat-slot-section .slot-group-label.slot-group-label--hint {
+  border-left-color: rgba(var(--gold-rgb), 0.55);
+}
+
+:root[data-theme="light"] .combat-slot-section .slot-group-label.slot-group-label--hint:hover {
+  color: var(--gold-bright);
+  border-left-color: rgba(var(--gold-rgb), 0.92);
+}
+
+:root[data-theme="light"] .combat-slot-tray:lang(en) .combat-slot-section .slot-group-label.slot-group-label--hint {
+  text-decoration-color: rgba(var(--gold-rgb), 0.55);
+}
+
+:root[data-theme="light"] .combat-slot-tray:lang(en) .combat-slot-section .slot-group-label.slot-group-label--hint:hover {
+  color: var(--gold-bright);
+  text-decoration-color: rgba(var(--gold-rgb), 0.92);
+}
+
 /* 行动统计面板简要卡片浅色模式适配 */
 :root[data-theme="light"] .battle-report-kpi-card {
   background: rgba(var(--surface-rgb), 0.7);
@@ -2635,6 +2663,18 @@
   color: #92400e;
   background: rgba(180, 83, 9, 0.11);
   border-color: rgba(180, 83, 9, 0.36);
+}
+
+:root[data-theme="light"] .forum-status-tag.is-adopted {
+  color: #6d28d9;
+  background: rgba(109, 40, 217, 0.1);
+  border-color: rgba(109, 40, 217, 0.34);
+}
+
+:root[data-theme="light"] .forum-status-tag.is-fixed {
+  color: #0369a1;
+  background: rgba(3, 105, 161, 0.1);
+  border-color: rgba(3, 105, 161, 0.34);
 }
 
 :root[data-theme="light"] .forum-status-tag.is-buy {

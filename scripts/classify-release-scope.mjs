@@ -34,7 +34,12 @@ const __dirname = path.dirname(__filename)
 const ROOT_DIR = path.resolve(__dirname, '..')
 
 /** 高风险核心结算/持久化/账本源码匹配规则（触及且超过阈值行数时自动升入 L2 跑单测）。 */
-const CORE_RISK_CS_RE = /(MarketRuntime|Postgres.*Repository|SectionCodec|DeterministicCombatEngine|DuelScriptEngine|SimulationEngine|EcsWorldShard|EcsActionPipeline|ComputeResultCommitter|SessionAuthentication)\.cs$/i
+const CORE_RISK_CS_RE = /(?:^|\/)(MarketRuntime|MarketBailoutService|Postgres.*Repository|SectionCodec|DeterministicCombatEngine|DeterministicBatchEngine|DuelScriptEngine|SimulationEngine|EcsGameRuntime|EcsWorldShard|EcsActionPipeline|EcsPlayerRuntimeAdapter|ActionExecutionRules|ActionAdmissionSystem|ActionParticipationSessionEngine|CombatActSystem|CombatActionRules|SimultaneousCombatWave|LoadoutCommand|SocialRuntime|ComputeResultCommitter|SessionAuthentication)(?:\.[^/]+)?\.cs$/i
+
+/** 不进入生产宿主与计算节点运行时的开发/压测命令行项目路径。 */
+function isNonRuntimeSrcPath(filePath) {
+  return filePath.startsWith('src/DataTool/') || filePath.startsWith('src/LoadTests/')
+}
 
 /** 触发 L3 全量安全门禁的基础设施与持久化红线路径。 */
 function isInfraOrSchemaPath(filePath) {
@@ -94,6 +99,7 @@ function isFrontendImpactPath(filePath) {
 
 /** 影响服务端容器二进制运行时的主仓路径（决定能否走纯静态前端热更）。 */
 function isBackendRuntimePath(filePath) {
+  if (isNonRuntimeSrcPath(filePath)) return false
   return (
     filePath.startsWith('src/') ||
     filePath.startsWith('config/game-data/') ||
@@ -186,7 +192,7 @@ export function classifyChanges(input) {
     if (isOdinClosurePath(p)) needOdin = true
     if (isFrontendImpactPath(p)) hasFrontendImpact = true
 
-    if (p.startsWith('src/') && p.endsWith('.cs')) {
+    if (p.startsWith('src/') && !isNonRuntimeSrcPath(p) && p.endsWith('.cs')) {
       backendCsFileCount++
       backendCsChurn += churn
       if (CORE_RISK_CS_RE.test(p)) coreRiskCsFiles.push(p)

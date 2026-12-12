@@ -460,7 +460,7 @@ public sealed class MailRuntime(
             {
                 if (!outcome.Succeeded || outcome.PersonalTargetPlayerId is not { } targetPlayerId)
                     continue;
-                if (!sessions.TryGet(targetPlayerId, out var session) || session.IsBot)
+                if (!sessions.SnapshotSessions(targetPlayerId).Any(s => !s.IsBot))
                     continue;
 
                 cachedBroadcasts ??= await GetActiveBroadcastsAsync(CancellationToken.None).ConfigureAwait(false);

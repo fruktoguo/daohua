@@ -629,6 +629,8 @@ public sealed partial class CombatEventAdvanceSystem
                 var drain = _fiber.DrainMailboxAsync();
                 if (!drain.IsCompletedSuccessfully)
                     drain.AsTask().GetAwaiter().GetResult();
+                // 隔离世界不推进 World.Update()，归还前兜底清理已销毁组件的残留启动项。
+                _fiber.World.PurgeDisposedStartComponents();
                 failure?.Throw();
                 return result!;
             }

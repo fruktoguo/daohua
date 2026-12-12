@@ -665,7 +665,7 @@ export const SettingsPage = memo(function SettingsPage(): React.JSX.Element {
                         min={1}
                         onChange={e => setInspectPriceInput(e.target.value)}
                         onKeyDown={e => {
-                          if (e.key === 'Enter') {
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                             e.preventDefault()
                             applyInspectPrice(inspectPriceInput)
                           }

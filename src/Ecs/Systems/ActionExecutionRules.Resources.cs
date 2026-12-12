@@ -58,6 +58,11 @@ internal static partial class ActionExecutionRules
                     if (activeBuffs[i].ExpiresAtUnixSeconds < nextBuffExpiry) nextBuffExpiry = activeBuffs[i].ExpiresAtUnixSeconds;
             }
         }
+        if (PruneExpiredTalismanCooldowns(player.Combat.TalismanCooldowns, nowUnix))
+        {
+            player.MarkDirty(PlayerSectionKind.Combat);
+            changed = true;
+        }
         // durable 持续消耗品随槽位/钱包状态注入或清除无限期 ActiveBuff：
         // 必须在属性解析前同步，保证回复后段乘区进入本步面板与战内单位。
         changed |= ReconcileDurableBuffsAndAttributes(player, gameData, wallet, execution: execution);
@@ -215,36 +220,58 @@ internal static partial class ActionExecutionRules
         request.ActionCount += core.ActionCount;
         request.RepeatCount += core.RepeatCount;
         changed |= CompleteResourceRegeneration(player, gameData, stepSeconds);
-        // 窗口终点清理恰好到期的战外 Buff，保证宿主在 NextVisibleBoundaryUtc 醒来单步推进至整毫秒边界后当场生效。
+        var atUnix = at.ToUnixTimeMilliseconds() / 1000d;
+        // 窗口终点清理恰好到期的战外 Buff 与符箓冷却，保证宿主在 NextVisibleBoundaryUtc 醒来单步推进至整毫秒边界后当场生效。
         if (player.Buffs.Active.Count > 0)
-            changed |= player.ExpireBuffs(at.ToUnixTimeMilliseconds() / 1000d);
+            changed |= player.ExpireBuffs(atUnix);
+        if (PruneExpiredTalismanCooldowns(player.Combat.TalismanCooldowns, atUnix))
+        {
+            player.MarkDirty(PlayerSectionKind.Combat);
+            changed = true;
+        }
         return changed;
     }
 
     /// <summary>应用属性解析结果；分段由调用方直接持有，面板夹取顺序与聚合入口一致。</summary>
     public static PlayerAttributes ApplyResourceAttributes(IPlayerResourceContext player, GameDataCatalog gameData)
+        => ApplyResourceAttributes(player, gameData, out _);
+
+    /// <summary>应用属性解析结果并返回本次是否实际改写并标脏了 Combat 分段（数值未变时绝不误标脏）。</summary>
+    public static PlayerAttributes ApplyResourceAttributes(IPlayerResourceContext player, GameDataCatalog gameData, out bool changed)
     {
         var attributes = player.ResolveAttributes(gameData);
         var r = player.Resources;
         var c = player.Combat;
+        changed = false;
         if (r.MaxHitpoints != attributes.MaxHitpoints || r.MaxManapoints != attributes.MaxManapoints
             || c.AttackPower != attributes.PhysicalAttack || c.Defense != attributes.Armor)
-            player.MarkDirty(PlayerSectionKind.Combat);
+            changed = true;
         r.MaxHitpoints = attributes.MaxHitpoints;
         r.MaxManapoints = attributes.MaxManapoints;
         c.AttackPower = attributes.PhysicalAttack;
         c.Defense = attributes.Armor;
         // 会话投影是参与期间的血蓝权威；实时换装只更新展示上限，不能钳制会话资源。
         if (player.Actions.Count > 0 && player.Actions[0].Participation is not null
-            && player is not PlayerAggregate { IsParticipationSessionContainer: true }) return attributes;
+            && player is not PlayerAggregate { IsParticipationSessionContainer: true })
+        {
+            if (changed) player.MarkDirty(PlayerSectionKind.Combat);
+            return attributes;
+        }
         // 参与会话期间资源钳制上限取冻结面板：实时换装漂移不进入共享战斗的单位输入。
         var sessionMember = player.Actions.Count > 0
             && player.Actions[0].Participation?.Spec is { } sessionSpec
             && player.Actions[0].Expedition is { SelfIndex: var selfIndex }
             && selfIndex >= 0 && selfIndex < sessionSpec.Members.Count
                 ? sessionSpec.Members[selfIndex] : null;
-        r.Hitpoints = Math.Min(r.Hitpoints, sessionMember?.Stats.MaxHitpoints ?? r.MaxHitpoints);
-        r.Manapoints = Math.Min(r.Manapoints, sessionMember?.Stats.MaxManapoints ?? r.MaxManapoints);
+        var nextHp = Math.Min(r.Hitpoints, sessionMember?.Stats.MaxHitpoints ?? r.MaxHitpoints);
+        var nextMp = Math.Min(r.Manapoints, sessionMember?.Stats.MaxManapoints ?? r.MaxManapoints);
+        if (nextHp != r.Hitpoints || nextMp != r.Manapoints)
+        {
+            r.Hitpoints = nextHp;
+            r.Manapoints = nextMp;
+            changed = true;
+        }
+        if (changed) player.MarkDirty(PlayerSectionKind.Combat);
         return attributes;
     }
 
@@ -282,7 +309,10 @@ internal static partial class ActionExecutionRules
                 else updated[i] = ally;
             }
             if (changed && player.Actions.Count > 0)
+            {
                 player.Actions[0].Expedition = expedition! with { Allies = updated };
+                player.MarkDirty(PlayerSectionKind.ActionQueue);
+            }
         }
         var skills = player.Combat.Skills;
         if (skills.Cooldowns.Count == 0 && skills.CastingAbilityId is null) return changed;
@@ -318,10 +348,22 @@ internal static partial class ActionExecutionRules
         else
         {
             var attributes = ApplyResourceAttributes(player, gameData);
-            maxHitpoints = attributes.MaxHitpoints;
-            maxManapoints = attributes.MaxManapoints;
-            hpRegen = attributes.HpRegen;
-            mpRegen = attributes.MpRegen;
+            if (player.Actions.Count > 0
+                && player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat, PlayerState: { } pausedPlayerState })
+            {
+                var combatAttributes = PlayerAttributeResolver.ResolveForCombat(player, gameData, pausedPlayerState.Traits);
+                maxHitpoints = combatAttributes.MaxHitpoints;
+                maxManapoints = combatAttributes.MaxManapoints;
+                hpRegen = combatAttributes.HpRegen;
+                mpRegen = combatAttributes.MpRegen;
+            }
+            else
+            {
+                maxHitpoints = attributes.MaxHitpoints;
+                maxManapoints = attributes.MaxManapoints;
+                hpRegen = attributes.HpRegen;
+                mpRegen = attributes.MpRegen;
+            }
         }
         var hitpoints = player.Resources.Hitpoints;
         var manapoints = player.Resources.Manapoints;
@@ -333,12 +375,16 @@ internal static partial class ActionExecutionRules
                 EntryPreCombatHitpoints: { } preHpVal, EntryPreCombatManapoints: { } preMpVal } exp0
             ? (Expedition: exp0, PreHp: preHpVal, PreMp: preMpVal)
             : ((CombatExpeditionState Expedition, double PreHp, double PreMp)?)null;
-        var baseHp = entryExpedition?.PreHp ?? hitpoints;
-        var baseMp = entryExpedition?.PreMp ?? manapoints;
+        var pausedSoloCombat = entryExpedition is null && participationSpec is null && player.Actions.Count > 0
+            && player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat } pausedExp
+            ? pausedExp : null;
+        var baseHp = entryExpedition?.PreHp ?? pausedSoloCombat?.PlayerHitpoints ?? hitpoints;
+        var baseMp = entryExpedition?.PreMp ?? pausedSoloCombat?.PlayerManapoints ?? manapoints;
         var nextBaseHp = baseHp > 0 ? Math.Min(maxHitpoints, baseHp + hpRegen) : baseHp;
         var nextBaseMp = Math.Min(maxManapoints, baseMp + mpRegen);
         var hpDelta = nextBaseHp - baseHp;
         var mpDelta = nextBaseMp - baseMp;
+        var expeditionDirty = false;
         if (entryExpedition is { } entry)
         {
             player.Actions[0].Expedition = entry.Expedition with
@@ -346,11 +392,12 @@ internal static partial class ActionExecutionRules
                 EntryPreCombatHitpoints = null,
                 EntryPreCombatManapoints = null
             };
+            expeditionDirty = true;
         }
         else
         {
-            player.Resources.Hitpoints = nextBaseHp;
-            player.Resources.Manapoints = nextBaseMp;
+            player.Resources.Hitpoints = Math.Min(nextBaseHp, player.Resources.MaxHitpoints);
+            player.Resources.Manapoints = Math.Min(nextBaseMp, player.Resources.MaxManapoints);
         }
         if (hpDelta > 0)
             statsBook?.RecordHealing("player", player.DisplayName, autoRegen: true, hpDelta);
@@ -365,16 +412,28 @@ internal static partial class ActionExecutionRules
                 : player.Resources.Manapoints;
             if (expedition.Phase == CombatExpeditionPhase.Combat)
             {
-                player.Resources.Hitpoints = nextExpeditionHp;
-                player.Resources.Manapoints = nextExpeditionMp;
+                player.Resources.Hitpoints = Math.Min(nextExpeditionHp, player.Resources.MaxHitpoints);
+                player.Resources.Manapoints = Math.Min(nextExpeditionMp, player.Resources.MaxManapoints);
             }
-            if (expedition.PlayerHitpoints != nextExpeditionHp || expedition.PlayerManapoints != nextExpeditionMp)
+            var updatedPlayerState = expedition.Phase == CombatExpeditionPhase.Combat && expedition.PlayerState is { } ps
+                ? ps with
+                {
+                    Hitpoints = nextExpeditionHp,
+                    Manapoints = nextExpeditionMp,
+                    Buffs = SyncDerivedBuffStacks(ps.Buffs, maxHitpoints, nextExpeditionHp)
+                }
+                : expedition.PlayerState;
+            if (expedition.PlayerHitpoints != nextExpeditionHp
+                || expedition.PlayerManapoints != nextExpeditionMp
+                || !ReferenceEquals(updatedPlayerState, expedition.PlayerState))
             {
                 player.Actions[0].Expedition = expedition with
                 {
                     PlayerHitpoints = nextExpeditionHp,
-                    PlayerManapoints = nextExpeditionMp
+                    PlayerManapoints = nextExpeditionMp,
+                    PlayerState = updatedPlayerState
                 };
+                expeditionDirty = true;
             }
         }
         // 盟友镜像回复：只在非战斗相位按冻结面板结算（战斗相位由战斗内状态权威承载）。
@@ -404,11 +463,17 @@ internal static partial class ActionExecutionRules
                 else updated[i] = ally;
             }
             if (anyAllyChange)
+            {
                 player.Actions[0].Expedition = player.Actions[0].Expedition! with { Allies = updated };
+                expeditionDirty = true;
+            }
         }
+        if (expeditionDirty)
+            player.MarkDirty(PlayerSectionKind.ActionQueue);
         // 统计簿有写入时统一标脏：重建账本导出文档并推送 duel 分段。
         if (statsBook is not null) ActionReportBook.FlushCombatStats(player, player.Actions[0].Id);
-        if (player.Resources.Hitpoints == hitpoints && player.Resources.Manapoints == manapoints) return anyAllyChange;
+        if (player.Resources.Hitpoints == hitpoints && player.Resources.Manapoints == manapoints)
+            return anyAllyChange || expeditionDirty;
         player.MarkDirty(PlayerSectionKind.Combat);
         return true;
     }
@@ -613,7 +678,8 @@ internal static partial class ActionExecutionRules
                 if (!combatRunning) continue;
             }
             if (evalCaster is null && (definition.Strike is not null || definition.ManaCostRatio > 0 || hpRegenRatio > 0 || shieldMaxHpRatio > 0
-                || string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal)))
+                || string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal)
+                || (liveBattle is null && (hp > 0 || mp > 0) && player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat })))
             {
                 EnsureLiveSynced();
                 evalCaster = BuildConsumableEvalUnits(player, catalog, out evalTarget, out evalAllies, out evalEnemies, now, liveBattle);
@@ -627,14 +693,19 @@ internal static partial class ActionExecutionRules
                 : definition.CooldownSeconds;
             void CommitSlotCooldown()
             {
+                var cooldownUntil = now + cooldown;
                 if (!isAbilityTalismanSlot)
                 {
-                    player.Settings.AutoUseSlots[i] = slot with { CooldownUntilUnixSeconds = now + cooldown };
+                    player.Settings.AutoUseSlots[i] = slot with { CooldownUntilUnixSeconds = cooldownUntil };
                     player.MarkDirty(PlayerSectionKind.Settings);
                 }
-                else
+                if (isAbilityTalismanSlot
+                    || string.Equals(item.DisplaySubCategory, Domain.GameData.TechniqueCatalog.Talisman, StringComparison.Ordinal))
                 {
-                    player.Combat.TalismanCooldowns[id.Value] = now + cooldown;
+                    player.Combat.TalismanCooldowns[id.Value] = Math.Max(
+                        player.Combat.TalismanCooldowns.GetValueOrDefault(id.Value),
+                        cooldownUntil);
+                    player.MarkDirty(PlayerSectionKind.Combat);
                 }
             }
             if (definition.Strike is { } strike)
@@ -759,14 +830,26 @@ internal static partial class ActionExecutionRules
                     ItemDeltas: new Dictionary<ItemId, double> { [id] = -1 }));
                 continue;
             }
+            var targetCombatUnit = liveBattle?.Player
+                ?? (player.Actions[0].Expedition is { Phase: CombatExpeditionPhase.Combat } ? evalCaster : null);
             if (definition.ManaCostRatio > 0)
             {
-                var selfManaCost = DeterministicCombatEngine.ResolveConsumableManaCost(item, definition.ManaCostRatio, evalCaster!.Stats);
-                if (player.Resources.Manapoints < selfManaCost - 1e-9) continue;
-                player.Resources.Manapoints = Math.Max(0, player.Resources.Manapoints - selfManaCost);
+                var manaStats = (targetCombatUnit ?? evalCaster)!.Stats;
+                var selfManaCost = DeterministicCombatEngine.ResolveConsumableManaCost(item, definition.ManaCostRatio, manaStats);
+                var availableMana = targetCombatUnit?.Manapoints ?? player.Resources.Manapoints;
+                if (availableMana < selfManaCost - 1e-9) continue;
+                var nextMana = Math.Max(0, availableMana - selfManaCost);
+                player.Resources.Manapoints = nextMana;
+                if (targetCombatUnit is not null)
+                    targetCombatUnit.Manapoints = nextMana;
             }
-            var totalHpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(hp, hpRegenRatio, evalCaster);
-            var (healed, _) = CombatItemTags.RestoreMedicine(liveBattle, null, player, totalHpRestore, mp);
+            var totalHpRestore = DeterministicCombatEngine.ResolveConsumableHitpointRestore(hp, hpRegenRatio, targetCombatUnit ?? evalCaster);
+            var (healed, _) = CombatItemTags.RestoreMedicine(liveBattle, targetCombatUnit, player, totalHpRestore, mp);
+            if (targetCombatUnit is not null)
+            {
+                player.Resources.Hitpoints = targetCombatUnit.Hitpoints;
+                player.Resources.Manapoints = targetCombatUnit.Manapoints;
+            }
             if (healed > 0)
             {
                 var headAction = player.Actions[0];
@@ -780,7 +863,9 @@ internal static partial class ActionExecutionRules
                     ActionReportBook.FlushCombatStats(player, headAction.Id);
                 }
             }
-            SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle, evalCaster?.Stats.MaxHitpoints, evalCaster?.Stats.MaxManapoints);
+            SyncConsumableResourcesToBattle(player, player.Actions[0], liveBattle,
+                (targetCombatUnit ?? evalCaster)?.Stats.MaxHitpoints,
+                (targetCombatUnit ?? evalCaster)?.Stats.MaxManapoints);
             var shieldGain = shieldMaxHpRatio > 0 && evalCaster is not null
                 ? evalCaster.Stats.MaxHitpoints * shieldMaxHpRatio
                 : 0;
@@ -861,6 +946,7 @@ internal static partial class ActionExecutionRules
             player.MarkDirty(PlayerSectionKind.Combat);
             (deltas ??= []).Add(new AssetDelta(player.PlayerId, new AssetKey(id), -1, "auto-use"));
             evalCaster = null;
+            liveSynced = false;
             player.RecordStats(player.Actions[0].Id, now, new PlayerStatsDelta { LostItem = id, LostQuantity = 1 });
             var potionMsg = hpRegenRatio > 0 && healed > 0
                 ? $"自动使用 {item.Name}，恢复 {healed:0.##} 点气血。"
@@ -891,8 +977,8 @@ internal static partial class ActionExecutionRules
             : player.ResolveAttributes(catalog);
         var caster = new CombatantState("player", casterAttributes.ToCombatant(player.Progression.CombatExperience))
         {
-            Hitpoints = player.Resources.Hitpoints,
-            Manapoints = player.Resources.Manapoints,
+            Hitpoints = activeCombatPlayer?.Hitpoints ?? player.Resources.Hitpoints,
+            Manapoints = activeCombatPlayer?.Manapoints ?? player.Resources.Manapoints,
             Shield = activeCombatPlayer?.Shield ?? 0,
             BonusAbsorptionPoints = activeCombatPlayer?.BonusAbsorptionPoints ?? 0
         };
@@ -1237,8 +1323,13 @@ internal static partial class ActionExecutionRules
                 execution.Changed = true;
             }
         }
-        ApplyResourceAttributes(player, gameData);
-        return changed;
+        ApplyResourceAttributes(player, gameData, out var attributesChanged);
+        if (attributesChanged && execution is not null)
+        {
+            execution.Versions.MarkRequestChanged(true);
+            execution.Changed = true;
+        }
+        return changed || attributesChanged;
     }
 
     /// <summary>

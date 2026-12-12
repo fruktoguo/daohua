@@ -30,7 +30,7 @@ import {
   type FloatingGap,
   type PositionResult,
 } from './floatingPosition'
-import { hasOpenEscPopover, isTopEscPopover, popEscPopover, pushEscPopover } from './Modal'
+import { hasOpenEscPopover, isImeComposingKeyEvent, isTopEscPopover, popEscPopover, pushEscPopover } from './Modal'
 export { hasOpenEscPopover }
 
 /**
@@ -543,7 +543,8 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
   ) {
     const isControlled = controlledOpen !== undefined
     const [internalOpen, setInternalOpen] = useState(false)
-    const isOpen = isControlled ? controlledOpen : internalOpen
+    const rawOpen = isControlled ? controlledOpen : internalOpen
+    const isOpen = !disabled && rawOpen
 
     const id = useId()
     const anchorRef = useRef<HTMLElement>(null)
@@ -556,6 +557,8 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
     const isLongPressActiveRef = useRef(false)
     const suppressClickUntilRef = useRef(0)
 
+    const onOpenChangeRef = useRef(onOpenChange)
+    onOpenChangeRef.current = onOpenChange
     const lastPlacementRef = useRef<FloatingPlacement | null>(null)
     const onPlacementChangeRef = useRef(onPlacementChange)
     onPlacementChangeRef.current = onPlacementChange
@@ -570,7 +573,7 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
 
     const setOpen = useCallback(
       (nextOpen: boolean) => {
-        if (disabled) return
+        if (disabled && nextOpen) return
         if (openTimerRef.current) {
           window.clearTimeout(openTimerRef.current)
           openTimerRef.current = null
@@ -582,10 +585,32 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
         if (!isControlled) {
           setInternalOpen(nextOpen)
         }
-        onOpenChange?.(nextOpen)
+        onOpenChangeRef.current?.(nextOpen)
       },
-      [disabled, isControlled, onOpenChange]
+      [disabled, isControlled]
     )
+
+    useEffect(() => {
+      if (!disabled) return
+      if (openTimerRef.current) {
+        window.clearTimeout(openTimerRef.current)
+        openTimerRef.current = null
+      }
+      if (closeTimerRef.current) {
+        window.clearTimeout(closeTimerRef.current)
+        closeTimerRef.current = null
+      }
+      if (longPressTimerRef.current) {
+        window.clearTimeout(longPressTimerRef.current)
+        longPressTimerRef.current = null
+      }
+      if (rawOpen) {
+        if (!isControlled) {
+          setInternalOpen(false)
+        }
+        onOpenChangeRef.current?.(false)
+      }
+    }, [disabled, isControlled, rawOpen])
 
     const handleOpen = useCallback(() => {
       if (disabled) return
@@ -787,17 +812,20 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
       }
     }, [anchorEl, isOpen, setOpen, trigger, interactive, updatePosition])
 
+    // 仅在非 hover 浮层真正进入展开态时收起已有悬停气泡，避免父组件高频重渲染反复误关内部子说明卡
+    useEffect(() => {
+      if (!isOpen || trigger === 'hover') return
+      lastInteractivePopoverOpenedAt = Date.now()
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(DISMISS_HOVER_POPOVERS_EVENT))
+      }
+    }, [isOpen, trigger])
+
     // 处理全局点击空白处关闭 (Outside PointerDown / Click) 以及 Escape 键关闭
     // 采用非侵入式被动关闭，绝对不拦截用户对其他按钮的点击
     useEffect(() => {
       if (!isOpen) return undefined
       const escToken = closeOnEsc ? pushEscPopover() : null
-      if (trigger !== 'hover') {
-        lastInteractivePopoverOpenedAt = Date.now()
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent(DISMISS_HOVER_POPOVERS_EVENT))
-        }
-      }
 
       const handlePointerDownOutside = (event: PointerEvent | MouseEvent) => {
         const target = event.target as Node | null
@@ -815,6 +843,9 @@ export const FloatingPopover = React.forwardRef<FloatingPopoverHandle, FloatingP
 
       const handleKeyDown = (event: KeyboardEvent) => {
         if (closeOnEsc && event.key === 'Escape') {
+          if (isImeComposingKeyEvent(event)) {
+            return
+          }
           if (escToken && !isTopEscPopover(escToken)) {
             return
           }

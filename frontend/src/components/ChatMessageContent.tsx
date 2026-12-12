@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react'
 import { ENHANCE_MAX_LEVEL } from '../game/combatConstants'
-import { DEFAULT_ZONGMEN_RESIDENCE_ZH, isExternalLocaleActive, resolveAssetName, resolveLocalizedEntityName, resolvePartyLinkDisplay } from '../game/entityNames'
+import { isDefaultZongmenResidenceLabel, resolveAssetName, resolveLocalizedEntityName, resolvePartyLinkDisplay } from '../game/entityNames'
 import { formatNumber, formatValuation } from '../game/format'
 import { parseChatMarkup, type ChatMarkupSegment, type ChatTokenSegment } from '../game/chatMarkup'
 import { resolveEffectiveRootPoints } from '../game/genjiCalculations'
@@ -225,7 +225,7 @@ const ChatLocationReference = memo(function ChatLocationReference({
     ? isWorldNodePerceived(nodeInfo.node, consciousnessLevel, currentWorldNodeId)
     : true
 
-  const candidateName = isExternalLocaleActive() && location.name === DEFAULT_ZONGMEN_RESIDENCE_ZH
+  const candidateName = isDefaultZongmenResidenceLabel(location.name)
     ? t('social.zongmen.residenceLabel')
     : location.name
   const displayName = resolveLocalizedEntityName(t, 'location', location.nodeId, candidateName, nodeInfo?.node.name)

@@ -2,7 +2,10 @@
 
 > **文档状态**：目标架构基线（2026-08-27）。
 >
-> **权威性**：本文件定义本次一次性 clean-room 重写采用的持久化、恢复、容量和中间件边界。现有代码、旧物理表、旧快照载荷、旧 outbox、旧市场账本、旧 API/WebSocket 字段和旧部署拓扑均不是本方案的兼容约束；实现直接建立当前 **schema v4**（`PostgresSchema.Version = 4`）、清空本地内测数据并删除旧模型。
+> **权威性**：本文件定义 clean-room 架构采用的持久化、恢复、容量和中间件边界。
+> 历史旧物理表、旧快照载荷、旧 outbox 与旧部署拓扑均不保留运行时兼容层；
+> 现行数据库结构与玩家分段载荷权威版本号分别以 `src/Server/Clean/PostgresSchema.cs`（`PostgresSchema.Version`）与 `src/Domain/Persistence/SectionCodec.cs`（`SectionCodec.CurrentSchemaVersion`）为准，
+> 完整演进历史与增量升级脚本见 [`docs/backend/db-version-changes.md`](db-version-changes.md) 与仓库根 `migrations/` 目录。
 >
 > **重要说明**：本文是从业务不变量、故障模型、容量预算和运维成本重新推导出的方案。若最终选出的 PostgreSQL、.NET 或单写者模型与当前代码碰巧相同，只代表它们在约束下仍是最优解，不代表继承了旧表、旧载荷或旧调用链。项目既定的层级边界（`Domain` 纯领域、`Protocol` 纯协议、`Server` 宿主、`ComputeNode` 只做冷挂机补算）属于产品硬约束，不是历史兼容层。
 
@@ -173,7 +176,9 @@ OTel/结构化日志 ───────────► 远端观测平台
 
 成交立即入账；领取只保存 `market.settlement_claims` 确认游标，不再次转账。`deploy/market-ledger-archive.sh` 维护按月 RANGE 分区的归档表，热表与归档表应区分描述。
 
-该结构使用 schema v4，一次性初始化新库；不提供旧版本（v1/v2/v3）的 migration、默认到期列或旧格式回填。部署到已有远程数据库前须独立完成备份与获准的数据替换，不能直接启动旧库。恢复归档时数据库 schema 与应用版本必须一致，启动会拒绝旧 schema；当前热表不因该变更转成分区表。v3 相对 v2 增加 `platform.compute_jobs` 租约字段（`lease_token`/`next_attempt_at`/`last_error` 与单开任务部分唯一索引 `ux_compute_jobs_open`，见 `migrations/0002_v2_to_v3.sql`）以及节点公共建筑表 `game.node_buildings`；v4 相对 v3 新增 `social` schema 与好友/队伍/队伍邀请/传音消息六张表（见 `migrations/0003_v3_to_v4.sql`）；v5 相对 v4 为 `identity.players` 增加 `player_seq` 自增序号列，并顺带推进存档载荷 `schema_version` 标签（settings 新增 `autoTravelEnabled`、ActionIntent 新增 `anchorNodeId` 均可缺省解码，见 `migrations/0004_v4_to_v5.sql`）。
+空库启动统一由 `PostgresSchema.Sql` 按当前权威 `PostgresSchema.Version` 一次性直建，代码中不内嵌运行时 migration runner 或旧格式回填。
+已有数据库升级与灾备恢复时，数据库 schema 版本与 `PostgresSchema.Version`、`SectionCodec.CurrentSchemaVersion` 必须严格对齐，启动门禁拒绝未迁移旧库；当前热表不因该设计转成分区表。
+各版本 DDL 与分段载荷演进明细统一维护在 [`docs/backend/db-version-changes.md`](db-version-changes.md)，对应离线增量 SQL 脚本位于可整体删除的 `migrations/` 目录（如早期 `0002_v2_to_v3.sql`～`0004_v4_to_v5.sql` 及后续单步脚本）。
 
 唯一装备实例交易尚未实现：现有 `economy.player_asset_instances` 与 reservation 的 `instance_id` 仅为 DDL 设计，当前交易按可堆叠资产和 variant 结算，不能宣称已支持唯一装备冻结、转移和退款。
 
@@ -626,14 +631,14 @@ payload
 
 这是本次 clean-room 重写的一次性实施顺序，不保留旧路径：
 
-1. 冻结本文档的 schema v4、section 编号、协议字段和事务不变量。
+1. 冻结本文档的权威 schema（以 `PostgresSchema.Version` 与 `SectionCodec.CurrentSchemaVersion` 为准）、section 编号、协议字段和事务不变量。
 2. 新建 identity/game/economy/market/social/platform schema 与索引，清空本地旧数据。
 3. 删除旧的整玩家 Blob、旧市场账本 Blob、旧 outbox 适配和旧协议对象；实现新的 section/资产/市场/queue/outbox 适配。
 4. 在玩家级单写者安全点接入 section 编码和 latest-only queue；Worker 以版本条件提交和删除。
 5. 实现资产/市场同事务、幂等键、fence token、审计和错误证据。
 6. 接入 PostgreSQL WAL/pgBackRest/COS 归档，完成 PITR 和磁盘保护演练。
 7. 运行领域确定性测试、数据库集成测试、崩溃恢复、重复请求、并发成交、队列堆积、磁盘接近满和 capacity-target 门禁。
-8. 只有在上述门禁通过后，才把 schema v4 视为当前唯一生产基线；旧实现不再参与运行。
+8. 只有在上述门禁通过后，才把当前权威 `PostgresSchema.Version` 视为唯一生产基线；旧实现不再参与运行。
 
 ---
 

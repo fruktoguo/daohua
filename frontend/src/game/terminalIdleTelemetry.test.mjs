@@ -249,3 +249,28 @@ test('GA-FIX-20261209-19: 挂机终端检视页签具备 tablist/tab/aria-select
   assert.match(markup, /role="tab"[^>]*aria-selected="true"/)
   assert.match(markup, /aria-pressed="true"/)
 })
+
+test('GA-FIX-20261212-40: formatPlainLogSegments 保留 +N 强化等级、优先按 seg.kind 区分阵法状态/护盾/机制且角色空 ID 不输出空方括号', () => {
+  const segments = [
+    { type: 'reference', kind: 'character', id: '', label: '修士' },
+    { type: 'text', value: ' 淬炼 ' },
+    { type: 'reference', kind: 'item', id: 'equipment.qingfeng-sword', label: '青锋剑', enhancementLevel: 12 },
+    { type: 'text', value: ' 触发 ' },
+    { type: 'reference', kind: 'buff', id: 'formation.tianlei', label: '天雷阵' },
+    { type: 'text', value: ' 获得 ' },
+    { type: 'reference', kind: 'buff', id: 'status.shield', label: '护盾' },
+    { type: 'text', value: ' ' },
+    { type: 'reference', kind: 'mechanic', id: 'crit', label: '暴击' },
+  ]
+  const zhText = formatPlainLogSegments(segments, 'zh')
+  assert.match(zhText, /\[青锋剑 \+12\]/)
+  assert.match(zhText, /\[天雷阵\]/)
+  assert.match(zhText, /\[护盾\]/)
+
+  const enText = formatPlainLogSegments(segments, 'en')
+  assert.doesNotMatch(enText, /\[\s*\]/, '角色空 ID 分段不得输出空 []')
+  assert.match(enText, /\[Cultivator\]/)
+  assert.match(enText, /\[Qingfeng Sword \+12\]/)
+  assert.match(enText, /\[Shield\]/)
+  assert.match(enText, /\[Crit\]/)
+})

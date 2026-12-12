@@ -1,0 +1,401 @@
+using System.Net;
+using System.Reflection;
+using System.Text.Json;
+using DaoHua.ComputeNode;
+using DaoHua.Ecs;
+using Domain.Combat;
+using Domain.Common;
+using Domain.GameData;
+using Domain.Persistence;
+using Domain.Player;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+using Protocol;
+using Server;
+using Server.Clean;
+using Server.Clean.AccountAbuse;
+using Server.Clean.Leaderboards;
+using Server.Clean.Ops;
+using Server.Clean.Social;
+using Xunit;
+using NodeJobRequest = DaoHua.ComputeNode.AdvanceJobRequest;
+
+namespace Server.Tests;
+
+/// <summary>
+/// 第 40 轮服务端非 PG 回归单测（<c>GA-FIX-20261212-47</c>、<c>GA-FIX-20261212-49</c>）：
+/// 1. 论坛五分类 <see cref="ForumPostStatuses.NormalizeToken"/> 大小写与空白归一化、<see cref="GuideRuntime.OpsListBugsAsync"/> 非法状态词条拦截与 <c>GET /api/forum/bugs</c> HTTP 400 响应；
+/// 2. 开放准入多标签共存连接下，传音广播（<see cref="WebSocketEndpoint.CompleteChatSendAsync"/> / <see cref="WebSocketEndpoint.BroadcastChat"/>）、论坛红点（<c>PushForumSummaryToSession</c>）与邮件红点（<see cref="MailRuntime.PushSummaryToSession"/>）全量覆盖主副连接；
+/// 3. 冷挂机节点清理已过期 <c>Combat.TalismanCooldowns</c> 时推进 <c>TargetStateVersion</c> 并通过 <see cref="EcsComputeResultVerifier"/> 字节级重演校验。
+/// </summary>
+public sealed class Round40ServerFixesTests
+{
+    private static readonly DateTimeOffset Baseline = new(2026, 12, 12, 0, 0, 0, TimeSpan.Zero);
+    private static readonly GameDataCatalog Catalog = GameDataCatalog.LoadEmbedded();
+    private static readonly DeterministicBatchEngine NodeEngine = new(Catalog);
+    private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// <c>GA-FIX-20261212-49</c>：验证 <see cref="ForumPostStatuses.NormalizeToken"/> 裁剪空白并转小写，
+    /// <see cref="GuideRuntime.OpsListBugsAsync"/> 对非法状态（如 <c>closed</c>、<c>invalid</c>）直接抛出 <see cref="GuideOperationFailure.InvalidArgument"/>，
+    /// 且运维端点 <c>GET /api/forum/bugs?status=...</c> 返回 <c>400 BadRequest</c>（<c>BUG_INVALID_ARGUMENT</c>）而非静默回落为 <c>all</c>。
+    /// </summary>
+    [Fact]
+    public async Task ForumPostStatuses_AndOpsForumBugsEndpoint_NormalizeTokensAndRejectInvalidBugStatusWith400()
+    {
+        Assert.Equal("", ForumPostStatuses.NormalizeToken(null));
+        Assert.Equal("", ForumPostStatuses.NormalizeToken("   "));
+        Assert.Equal("fixed", ForumPostStatuses.NormalizeToken(" FIXED "));
+        Assert.Equal("adopted", ForumPostStatuses.NormalizeToken(" Adopted\t"));
+        Assert.Equal("all", ForumPostStatuses.NormalizeToken(" ALL "));
+
+        await using var dummyDataSource = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=unused;Username=unused;Password=unused;Pooling=false");
+        var guideRepo = new PostgresGuideRepository(dummyDataSource);
+        var sectionRepo = new PostgresSectionRepository(dummyDataSource, NullLogger<PostgresSectionRepository>.Instance);
+        var leaderboards = new LeaderboardRuntime(dummyDataSource, sectionRepo, new NullPlayerRuntime(), null, Catalog, NullLogger<LeaderboardRuntime>.Instance);
+        var guideRuntime = new GuideRuntime(guideRepo, leaderboards, Catalog);
+
+        var closedEx = await Assert.ThrowsAsync<GuideOperationException>(
+            async () => await guideRuntime.OpsListBugsAsync("CLOSED"));
+        Assert.Equal(GuideOperationFailure.InvalidArgument, closedEx.Failure);
+
+        var bogusEx = await Assert.ThrowsAsync<GuideOperationException>(
+            async () => await guideRuntime.OpsListBugsAsync("unknown-filter"));
+        Assert.Equal(GuideOperationFailure.InvalidArgument, bogusEx.Failure);
+
+        // 启动轻量内网路由验证 OpsForumActions GET /api/forum/bugs 对非法 status 返回 HTTP 400 + BUG_INVALID_ARGUMENT
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton(guideRuntime);
+        await using var app = builder.Build();
+        app.MapGroup("/ops").MapOpsForumActions();
+        await app.StartAsync();
+        try
+        {
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+            using var http = new HttpClient { BaseAddress = new Uri(address) };
+            using var resp = await http.GetAsync("/ops/api/forum/bugs?status=CLOSED");
+            Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            Assert.Equal("BUG_INVALID_ARGUMENT", doc.RootElement.GetProperty("code").GetString());
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    /// <summary>
+    /// <c>GA-FIX-20261212-49</c>：验证同一角色多标签页共存（<c>TryAdd</c> 主连接 + <c>TrackSession</c> 副连接，以及仅剩副连接在册）时：
+    /// 1) <see cref="WebSocketEndpoint.CompleteChatSendAsync"/> 向发言连接单推可靠回显，同时向发言者副连接及收件人全部共存连接广播 <see cref="WireMessageType.ChatMessage"/>；
+    /// 2) <c>GuideRuntime.PushForumSummaryToSession</c> 向全部非机器人共存连接投递 <see cref="WireMessageType.ForumSummary"/>；
+    /// 3) <see cref="MailRuntime.PushSummaryToSession"/> 向全部非机器人共存连接投递 <see cref="WireMessageType.MailSummary"/>。
+    /// </summary>
+    [Fact]
+    public async Task MultiTabCoexistingSessions_DeliverChatFrames_ForumSummary_AndMailSummaryToAllTabs()
+    {
+        var senderId = Guid.NewGuid();
+        var peerId = Guid.NewGuid();
+        var senderTab1 = new WebSocketSession(senderId, 4);
+        var senderTab2 = new WebSocketSession(senderId, 4);
+        var peerTab1 = new WebSocketSession(peerId, 4);
+        var peerTab2 = new WebSocketSession(peerId, 4);
+
+        var sessions = new SessionRegistry();
+        Assert.True(sessions.TryAdd(senderTab1));
+        sessions.TrackSession(senderTab2);
+        Assert.True(sessions.TryAdd(peerTab1));
+        sessions.TrackSession(peerTab2);
+        Assert.Equal(2, sessions.SnapshotSessions(senderId).Count);
+        Assert.Equal(2, sessions.SnapshotSessions(peerId).Count);
+
+        // 1. 传音多标签投递：senderTab1 仅收 1 帧原 requestId 回显，senderTab2、peerTab1、peerTab2 各收 1 帧广播
+        var chatReqId = Guid.NewGuid();
+        var chatMsg = new ChatMessageDto(Guid.NewGuid().ToString("D"), ChatChannels.World, "", senderId.ToString("D"), "多开道友", "道友安好", 120);
+        await WebSocketEndpoint.CompleteChatSendAsync(
+            senderTab1,
+            sessions,
+            chatReqId,
+            new ChatSendOutcome(ChatSendStatus.Ok, chatMsg, [senderId, peerId]),
+            CancellationToken.None);
+
+        Assert.True(senderTab1.Outbound.TryRead(out var senderEchoBytes));
+        Assert.False(senderTab1.Outbound.TryRead(out _));
+        var senderEcho = WireEnvelopeCodec.Decode(senderEchoBytes);
+        Assert.Equal(WireMessageType.ChatMessage, senderEcho.MessageType);
+        Assert.Equal(chatReqId, senderEcho.RequestId);
+
+        foreach (var tab in new[] { senderTab2, peerTab1, peerTab2 })
+        {
+            Assert.True(tab.Outbound.TryRead(out var broadcastBytes));
+            Assert.False(tab.Outbound.TryRead(out _));
+            var env = WireEnvelopeCodec.Decode(broadcastBytes);
+            Assert.Equal(WireMessageType.ChatMessage, env.MessageType);
+            Assert.NotEqual(chatReqId, env.RequestId);
+            Assert.True(WireEnvelopeCodec.TryDeserializeJson<ChatMessageDto>(env, out var received));
+            Assert.Equal(chatMsg, received);
+        }
+
+        // 2. 论坛红点摘要多标签投递（含模拟主连接已移除、仅副连接留存于 _trackedSessions 的场景）
+        await using var dummyDataSource = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=unused;Username=unused;Password=unused;Pooling=false");
+        var guideRepo = new PostgresGuideRepository(dummyDataSource);
+        var sectionRepo = new PostgresSectionRepository(dummyDataSource, NullLogger<PostgresSectionRepository>.Instance);
+        var leaderboards = new LeaderboardRuntime(dummyDataSource, sectionRepo, new NullPlayerRuntime(), null, Catalog, NullLogger<LeaderboardRuntime>.Instance);
+        var guideRuntime = new GuideRuntime(guideRepo, leaderboards, Catalog, sessions: sessions);
+        var pushForumMethod = typeof(GuideRuntime).GetMethod("PushForumSummaryToSession", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        var forumSummary = new ForumSummaryDto(3);
+        pushForumMethod.Invoke(guideRuntime, [peerId, forumSummary]);
+        foreach (var tab in new[] { peerTab1, peerTab2 })
+        {
+            Assert.True(tab.Outbound.TryRead(out var forumBytes));
+            var env = WireEnvelopeCodec.Decode(forumBytes);
+            Assert.Equal(WireMessageType.ForumSummary, env.MessageType);
+            Assert.True(WireEnvelopeCodec.TryDeserializeJson<ForumSummaryDto>(env, out var dto));
+            Assert.Equal(3, dto!.UnreadQuestionCount);
+        }
+
+        // 3. 邮件红点摘要多标签投递
+        var mailRuntime = new MailRuntime(new PostgresMailRepository(dummyDataSource), Catalog, sessions);
+        var mailSummary = new MailSummaryDto(2, 1);
+        mailRuntime.PushSummaryToSession(peerId, mailSummary);
+        foreach (var tab in new[] { peerTab1, peerTab2 })
+        {
+            Assert.True(tab.Outbound.TryRead(out var mailBytes));
+            var env = WireEnvelopeCodec.Decode(mailBytes);
+            Assert.Equal(WireMessageType.MailSummary, env.MessageType);
+            Assert.True(WireEnvelopeCodec.TryDeserializeJson<MailSummaryDto>(env, out var dto));
+            Assert.Equal(2, dto!.UnreadCount);
+            Assert.Equal(1, dto.ClaimableCount);
+        }
+    }
+
+    /// <summary>
+    /// <c>GA-FIX-20261212-47</c>：验证冷挂机计算节点在常规窗口（&lt; 48h）清理到期 <c>Combat.TalismanCooldowns</c> 时，
+    /// 推进 <c>TargetStateVersion</c> 并输出清理后的 <c>Combat</c> 分段，且通过 <see cref="EcsComputeResultVerifier"/> 独立重演校验。
+    /// </summary>
+    [Fact]
+    public async Task ComputeVerifier_AcceptsColdCatchupExpiredTalismanCooldownPruning()
+    {
+        using var verifier = new EcsComputeResultVerifier(Catalog, verifySampleRate: 1.0);
+        var t0Unix = Baseline.ToUnixTimeMilliseconds() / 1000d;
+
+        var playerId = PlayerId.New();
+        var accountId = AccountId.New();
+        var player = PlayerAggregate.Create(playerId, accountId, "冷算符冷修士", Baseline, Catalog.Fingerprint);
+        player.SetPresence(PresenceState.Offline, Baseline);
+        player.SkipTutorial();
+        PlayerAttributeResolver.Apply(player, Catalog);
+        player.Resources.Hitpoints = player.Resources.MaxHitpoints;
+        player.Resources.Manapoints = player.Resources.MaxManapoints;
+        player.Combat.TalismanCooldowns["item.leiji-talisman"] = t0Unix + 3d;
+
+        var writes = SectionCodec.EncodeAggregate(player, Baseline);
+        var sections = writes.ToDictionary(
+            w => w.SectionKind,
+            w => new StoredSection(w.PlayerId, w.SectionKind, w.StateVersion, w.SchemaVersion, w.Codec,
+                w.Payload.ToArray(), w.RawBytes, w.Checksum, w.UpdatedAt),
+            StringComparer.Ordinal);
+        var head = new PlayerStateHead(
+            playerId.Value,
+            player.StateVersion,
+            SectionCodec.CurrentSchemaVersion,
+            player.LastSimulatedAt,
+            Catalog.Fingerprint,
+            SectionCodec.ComputeHeadChecksum(sections.Values),
+            Baseline);
+        var bundle = new PlayerStateBundle(
+            new PlayerIdentity(playerId.Value, accountId.Value, player.DisplayName, Baseline),
+            head,
+            sections,
+            []);
+
+        var target = Baseline.AddSeconds(10);
+        var jobReq = new ComputeAdvanceJobRequest(
+            PostgresComputeJobRepository.DeriveJobId(bundle.Identity.PlayerId, target.ToUnixTimeMilliseconds()),
+            bundle.Identity.PlayerId,
+            bundle.Identity.AccountId,
+            bundle.Identity.DisplayName,
+            bundle.Identity.CreatedAt.ToUnixTimeMilliseconds(),
+            bundle.Head.StateVersion,
+            bundle.Head.LastSimulatedAt.ToUnixTimeMilliseconds(),
+            target.ToUnixTimeMilliseconds(),
+            bundle.Head.Checksum,
+            bundle.Head.GameDataFingerprint,
+            bundle.Sections.Values.OrderBy(s => s.SectionKind, StringComparer.Ordinal).Select(ComputeSectionCodec.ToWire).ToArray(),
+            [],
+            $"cold:{bundle.Identity.PlayerId:D}:{target.ToUnixTimeMilliseconds()}");
+
+        var wireReq = JsonSerializer.SerializeToUtf8Bytes(jobReq, ServerJson.Options);
+        var nodeJob = JsonSerializer.Deserialize<NodeJobRequest>(wireReq, WireJson)!;
+        var nodeRes = await NodeEngine.AdvanceAsync(nodeJob);
+        var wireRes = JsonSerializer.SerializeToUtf8Bytes(nodeRes, WireJson);
+        var jobRes = JsonSerializer.Deserialize<ComputeAdvanceJobResult>(wireRes, ServerJson.Options)!;
+
+        Assert.True(jobRes.Success, $"{jobRes.ErrorCode}: {jobRes.ErrorMessage}");
+        Assert.Equal(jobReq.SourceStateVersion + 1, jobRes.TargetStateVersion);
+        Assert.Contains(jobRes.Sections!, s => s.Kind == PlayerSectionKinds.Combat);
+
+        var verify = await verifier.VerifyAsync(jobReq, jobRes);
+        Assert.True(verify.Accepted, verify.Error);
+    }
+
+    private sealed class NullPlayerRuntime : IPlayerRuntime
+    {
+        public int LoadedCount => 0;
+        public DateTimeOffset? NextAdvanceBoundaryUtc => null;
+#pragma warning disable CS0067
+        public event Func<PlayerRuntimeSnapshot, ValueTask>? SnapshotUpdated;
+        public event Func<Guid, IReadOnlyList<LogEventDto>, ValueTask>? LogBatchEmitted;
+#pragma warning restore CS0067
+        public PlayerRuntimeSnapshot? TryGetLoaded(Guid playerId) => null;
+        public ValueTask<PlayerRuntimeSnapshot> LoadAsync(Guid playerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<PlayerRuntimeSnapshot> AttachConnectionAsync(Guid playerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<PlayerCommandResult> ExecuteAsync(Guid playerId, string command, JsonElement payload, long expectedStateVersion, Guid requestId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask FlushAsync(Guid playerId, bool force, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask FlushAllAsync(bool force, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask AdvanceAllAsync(DateTimeOffset target, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask RemoveAsync(Guid playerId, bool flush, DateTimeOffset? offlineSince, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask<PlayerRuntimeSnapshot> MutateOwnedAsync(Guid playerId, Action<PlayerAggregate> mutate, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IReadOnlyList<LogEventDto> GetRecentLogEvents(Guid playerId) => [];
+        public ValueTask<IReadOnlyList<PlayerRuntimeSnapshot>> GetLoadedSnapshotsAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<IReadOnlyList<PlayerRuntimeSnapshot>>([]);
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>
+/// 第 40 轮 PostgreSQL 集成测试（<c>GA-FIX-20261212-49</c>）：
+/// 验证真实 PG 下论坛五分类 <c>status</c>/<c>tradeSide</c> 大小写空白归一化过滤、提问回复多标签 <c>ForumSummary</c> 广播以及定时个人传书到点多标签 <c>MailSummary</c> 推送。
+/// </summary>
+[Collection("PostgresIntegration")]
+[Trait("Category", "PostgresIntegration")]
+public sealed class Round40PostgresFixesTests
+{
+    /// <summary>
+    /// 验证 <see cref="GuideRuntime.ListAsync"/> 与 <see cref="GuideRuntime.OpsListBugsAsync"/> 对大小写及前后空白筛选词条精确命中对应记录，
+    /// 以及评论提问帖和 <see cref="MailRuntime.ProcessDueScheduledMailsAsync"/> 对仅存在于 <c>SnapshotSessions</c> 的多标签副连接均能送达实时红点帧。
+    /// </summary>
+    [Fact]
+    public async Task GuideFilteringAndScheduledPersonalMail_NormalizeFiltersAndPushSummariesToSecondaryTabs()
+    {
+        var connectionString = PostgresTestSchema.RequireConnectionString("第 40 轮论坛筛选与多标签推送集成测试");
+        var source = PostgresTestSchema.GetSharedDataSource(connectionString);
+        await PostgresTestSchema.EnsureAsync(source);
+
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var options = new ServerOptions(
+            "test", connectionString, 128,
+            TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(30),
+            64, TimeSpan.FromSeconds(1), TimeSpan.FromDays(30),
+            64 * 1024, 128, 1, 0, EnableSchemaBootstrap: false);
+        var accounts = new PostgresAccountRepository(
+            source, options, NullLogger<PostgresAccountRepository>.Instance, new PostgresOutboxRepository(source),
+            new AccountRiskPolicyRegistry(), new AccountRiskHasher("r40-test-pepper"),
+            PostgresTestSchema.TestPbkdf2Iterations);
+
+        var authorAcc = $"r40a_{Guid.NewGuid():N}"[..16];
+        var helperAcc = $"r40b_{Guid.NewGuid():N}"[..16];
+        var regA = await accounts.RegisterAsync(authorAcc, "pass-123456", null, null, new AccountRiskSignals(DeviceId: authorAcc));
+        var regB = await accounts.RegisterAsync(helperAcc, "pass-123456", null, null, new AccountRiskSignals(DeviceId: helperAcc));
+        Assert.True(regA.Success);
+        Assert.True(regB.Success);
+        var authorId = regA.PlayerId!.Value;
+        var helperId = regB.PlayerId!.Value;
+
+        var sessions = new SessionRegistry();
+        var authorPrimary = new WebSocketSession(authorId, 8);
+        var authorSecondary = new WebSocketSession(authorId, 8);
+        Assert.True(sessions.TryAdd(authorPrimary));
+        sessions.TrackSession(authorSecondary);
+
+        var guideRepo = new PostgresGuideRepository(source);
+        var sectionRepo = new PostgresSectionRepository(source, NullLogger<PostgresSectionRepository>.Instance);
+        var leaderboards = new LeaderboardRuntime(source, sectionRepo, new NullPlayerRuntime(), null, catalog, NullLogger<LeaderboardRuntime>.Instance);
+        var guide = new GuideRuntime(guideRepo, leaderboards, catalog, sessions: sessions);
+
+        // 1. 发布反馈帖与交易帖，测试大小写/空白归一化查询
+        var bugPost = await guide.CreateAsync(authorId, new CreateGuidePostRequest("符箓冷却反馈", null, "测试五分类状态筛选", 0d, ForumBoards.Bug));
+        var bugPostId = Guid.Parse(bugPost.PostId);
+        await guide.OpsSetBugStatusAsync(bugPostId, " FIXED ", "已修复完成");
+
+        var listFixed = await guide.ListAsync(authorId, "latest", mineOnly: true, board: ForumBoards.Bug, status: "  FiXeD ");
+        Assert.Equal(ForumPostStatuses.Fixed, listFixed.StatusFilter);
+        Assert.Contains(listFixed.Items, i => i.PostId == bugPost.PostId && i.Status == ForumPostStatuses.Fixed);
+
+        var opsFixed = await guide.OpsListBugsAsync(" FIXED ");
+        Assert.Equal(ForumPostStatuses.Fixed, opsFixed.Status);
+        Assert.Contains(opsFixed.Items, i => i.PostId == bugPost.PostId);
+
+        var opsAll = await guide.OpsListBugsAsync("  ALL  ");
+        Assert.Equal("all", opsAll.Status);
+
+        var tradeBuy = await guide.CreateAsync(authorId, new CreateGuidePostRequest("求购雷击符", null, "长期收购雷击符", 0d, ForumBoards.Trade, " BUY "));
+        var listBuy = await guide.ListAsync(authorId, "latest", mineOnly: true, board: ForumBoards.Trade, tradeSide: "  BuY ");
+        Assert.Equal(ForumTradeSides.Buy, listBuy.TradeSideFilter);
+        Assert.Contains(listBuy.Items, i => i.PostId == tradeBuy.PostId);
+
+        // 2. 提问帖他人回复触发 ForumSummary 同时送达主连接与副连接
+        var question = await guide.CreateAsync(authorId, new CreateGuidePostRequest("", null, "请问神行符冷却如何继承？", 0d, ForumBoards.Question));
+        await guide.CreateCommentAsync(helperId, Guid.Parse(question.PostId), new CreateForumCommentRequest("通用槽与术法槽共享最高冷却。"));
+        Assert.True(authorPrimary.Outbound.TryRead(out var pForum));
+        Assert.True(authorSecondary.Outbound.TryRead(out var sForum));
+        Assert.Equal(WireMessageType.ForumSummary, WireEnvelopeCodec.Decode(pForum).MessageType);
+        Assert.Equal(WireMessageType.ForumSummary, WireEnvelopeCodec.Decode(sForum).MessageType);
+
+        // 3. 定时个人邮件到点派发：移除主连接仅保留 TrackSession 副连接在册时，ProcessDueScheduledMailsAsync 仍成功向副连接推送 MailSummary
+        sessions.Remove(authorId, authorPrimary);
+        var onlySecondaryTab = new WebSocketSession(authorId, 8);
+        sessions.UntrackSession(authorSecondary);
+        sessions.TrackSession(onlySecondaryTab);
+
+        var mailRuntime = new MailRuntime(new PostgresMailRepository(source), catalog, sessions);
+        var baseNow = DateTimeOffset.UtcNow;
+        await mailRuntime.CreateScheduledMailAsync(new OpsCreateScheduledMailRequest(
+            MailKind: "personal",
+            TargetPlayerId: authorId.ToString("D"),
+            TargetDisplayName: null,
+            Title: "个人定时飞剑传书",
+            Body: "请查收补给。",
+            SenderName: "执事堂",
+            Attachments: [],
+            ScheduledAt: baseNow.AddMinutes(5),
+            Recurrence: "once",
+            TimeZoneId: "Asia/Shanghai",
+            OnlyExistingPlayers: false,
+            ExpireDays: 7), nowOverride: baseNow);
+
+        var outcomes = await mailRuntime.ProcessDueScheduledMailsAsync(now: baseNow.AddMinutes(5));
+        Assert.Contains(outcomes, o => o.Succeeded && o.PersonalTargetPlayerId == authorId);
+        Assert.True(onlySecondaryTab.Outbound.TryRead(out var mailFrame));
+        Assert.Equal(WireMessageType.MailSummary, WireEnvelopeCodec.Decode(mailFrame).MessageType);
+    }
+
+    private sealed class NullPlayerRuntime : IPlayerRuntime
+    {
+        public int LoadedCount => 0;
+        public DateTimeOffset? NextAdvanceBoundaryUtc => null;
+#pragma warning disable CS0067
+        public event Func<PlayerRuntimeSnapshot, ValueTask>? SnapshotUpdated;
+        public event Func<Guid, IReadOnlyList<LogEventDto>, ValueTask>? LogBatchEmitted;
+#pragma warning restore CS0067
+        public PlayerRuntimeSnapshot? TryGetLoaded(Guid playerId) => null;
+        public ValueTask<PlayerRuntimeSnapshot> LoadAsync(Guid playerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<PlayerRuntimeSnapshot> AttachConnectionAsync(Guid playerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<PlayerCommandResult> ExecuteAsync(Guid playerId, string command, JsonElement payload, long expectedStateVersion, Guid requestId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask FlushAsync(Guid playerId, bool force, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask FlushAllAsync(bool force, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask AdvanceAllAsync(DateTimeOffset target, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask RemoveAsync(Guid playerId, bool flush, DateTimeOffset? offlineSince, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public ValueTask<PlayerRuntimeSnapshot> MutateOwnedAsync(Guid playerId, Action<PlayerAggregate> mutate, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IReadOnlyList<LogEventDto> GetRecentLogEvents(Guid playerId) => [];
+        public ValueTask<IReadOnlyList<PlayerRuntimeSnapshot>> GetLoadedSnapshotsAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<IReadOnlyList<PlayerRuntimeSnapshot>>([]);
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}

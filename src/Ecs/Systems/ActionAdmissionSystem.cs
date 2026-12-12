@@ -63,6 +63,11 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         {
             player.Resources.Hitpoints = 1;
             player.MarkDirty(PlayerSectionKind.Combat);
+            if (execution is not null)
+            {
+                execution.Versions.MarkRequestChanged(true);
+                execution.Changed = true;
+            }
         }
         if (TryStart(player, action, definition, gameData, assets, at, deltas, ref events, commitHandoff: false, execution: execution))
             return true;

@@ -663,7 +663,7 @@ public sealed class CombatantState
             return _effectiveStatsCache = Stats with
             {
                 AttackPower = Math.Max(0, (Stats.AttackPower + totals[(int)BuffEffectChannel.AttackPower] + totals[(int)BuffEffectChannel.ConvertedAttackPower]) * PostSoftRatio(totals[(int)BuffEffectChannel.AttackPowerPostRatio])),
-                SpellAttack = (Stats.SpellAttack + totals[(int)BuffEffectChannel.SpellAttackPower]) * PostSoftRatio(totals[(int)BuffEffectChannel.SpellAttackPostRatio]),
+                SpellAttack = Math.Max(0, (Stats.SpellAttack + totals[(int)BuffEffectChannel.SpellAttackPower]) * PostSoftRatio(totals[(int)BuffEffectChannel.SpellAttackPostRatio])),
                 Accuracy = Math.Max(0, Stats.Accuracy + totals[(int)BuffEffectChannel.Accuracy]),
                 Critical = Math.Max(0, (Stats.Critical + totals[(int)BuffEffectChannel.Critical]) * PostSoftRatio(totals[(int)BuffEffectChannel.CriticalPostRatio])),
                 ActionSpeedPoints = Stats.ActionSpeedPoints + totals[(int)BuffEffectChannel.ActionSpeedPoints],
@@ -716,7 +716,7 @@ public sealed class CombatantState
         {
             AttackPower = Math.Max(0, (baseStats.AttackPower + totals[(int)BuffEffectChannel.AttackPower] + totals[(int)BuffEffectChannel.ConvertedAttackPower])
                 * PostSoftRatio(totals[(int)BuffEffectChannel.AttackPowerPostRatio])),
-            SpellAttack = (baseStats.SpellAttack + totals[(int)BuffEffectChannel.SpellAttackPower]) * PostSoftRatio(totals[(int)BuffEffectChannel.SpellAttackPostRatio]),
+            SpellAttack = Math.Max(0, (baseStats.SpellAttack + totals[(int)BuffEffectChannel.SpellAttackPower]) * PostSoftRatio(totals[(int)BuffEffectChannel.SpellAttackPostRatio])),
             Accuracy = Math.Max(0, baseStats.Accuracy + totals[(int)BuffEffectChannel.Accuracy]),
             Critical = Math.Max(0, (baseStats.Critical + totals[(int)BuffEffectChannel.Critical])
                 * PostSoftRatio(totals[(int)BuffEffectChannel.CriticalPostRatio])),

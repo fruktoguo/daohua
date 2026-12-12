@@ -49,6 +49,8 @@ public sealed class EcsActionExecutionComponent : YuoComponent
     internal bool Changed;
     internal bool Committed;
     internal bool Detached;
+    /// <summary>请求挂载瞬间的分段脏流水号总和：用于 Commit 兜底校验本请求是否实际标脏了任意持久化分段。</summary>
+    internal long InitialDirtyMarkSum;
 
     // —— 同步队首准入：只在 Tag 派发期间承载当前尝试和消费结果 ——
     internal (QueuedAction Action, ActionDefinition Definition)? AdmissionRequest;
@@ -159,6 +161,8 @@ public sealed class EcsActionExecutionComponent : YuoComponent
         component.BattleAllyDeaths.Clear();
         component.BattleAllyRespawns.Clear();
         component.BulkStepCount = 0;
+        component.InitialDirtyMarkSum = EcsActionSession.SumDirtyMarks(
+            entity.GetComponent<PlayerIdentityComponent>()!.DirtyMarks);
         return component;
     }
 
@@ -386,6 +390,12 @@ public static class EcsActionSession
         var inventory = e.Entity.GetComponent<PlayerInventoryComponent>()!.Items;
         inventory.Clear();
         foreach (var balance in e.ExternalWallet.Balances) inventory[balance.Asset] = balance.Quantity;
+        var currentDirtyMarkSum = SumDirtyMarks(e.Entity.GetComponent<PlayerIdentityComponent>()!.DirtyMarks);
+        if (currentDirtyMarkSum != e.InitialDirtyMarkSum || deltas.Count > 0)
+        {
+            e.Versions.MarkRequestChanged(true);
+            e.Changed = true;
+        }
         e.Versions.Commit(e.Player);
         var result = new SimulationResult(e.Player.PlayerId, e.From, e.Target, (e.Target - e.From).TotalSeconds,
             e.Request.CompletedActions, e.Request.CompletedRepeats, deltas, e.Request.Events,
@@ -393,6 +403,15 @@ public static class EcsActionSession
         e.Committed = true;
         e.Detach();
         return result;
+    }
+
+    /// <summary>汇总分段脏流水号：任意一次 MarkDirty 都会严格递增对应分段流水号并使总和前进。</summary>
+    internal static long SumDirtyMarks(IReadOnlyDictionary<PlayerSectionKind, long> marks)
+    {
+        long sum = 0;
+        foreach (var mark in marks.Values)
+            sum = checked(sum + mark);
+        return sum;
     }
 
     /// <summary>将战斗内相对秒数换算回本资源窗口对应的墙钟时刻。</summary>

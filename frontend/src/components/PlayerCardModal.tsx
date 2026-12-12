@@ -11,6 +11,7 @@ import { resolveItemIconUrl } from '../game/itemIcons'
 import { ConditionedTile } from './ConditionedTile'
 import { ConfirmDialog } from './ConfirmDialog'
 import { resolveAbilityAsideCards } from './EffectTooltip'
+import { FloatingTooltip } from './FloatingPopover'
 import { useGameStore } from '../game/gameStore'
 import { findAbilityInCatalog, findEquipmentInCatalog, findItemInCatalog, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory } from '../game/ids'
 import { useSocialStore } from '../game/socialStore'
@@ -539,11 +540,21 @@ const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCard
           <section className="player-card-section">
             <h4 className="player-card-section-title">{t('social.card.consumables')}</h4>
             {([
-              { id: 'potion', label: t('social.card.potionGroup'), slots: potionSlots },
-              { id: 'general', label: t('social.card.generalGroup'), slots: generalSlots },
+              { id: 'potion', label: t('social.card.potionGroup'), hint: t('app.combatPanel.consumablesGroupHint'), slots: potionSlots },
+              { id: 'general', label: t('social.card.generalGroup'), hint: t('app.combatPanel.generalGroupHint'), slots: generalSlots },
             ]).map(group => (
               <div className="player-card-consumable-group" key={group.id}>
-                <h5 className="player-card-consumable-label">{group.label}</h5>
+                <h5 className="player-card-consumable-label">
+                  <FloatingTooltip
+                    placement="top"
+                    size="small"
+                    title={group.hint}
+                    triggerClassName="enhancement-term-trigger"
+                    width={260}
+                  >
+                    <span className="enhancement-term">{group.label}</span>
+                  </FloatingTooltip>
+                </h5>
                 <div className="player-card-consumable-slots">
                   {Array.from({ length: CONSUMABLE_GROUP_SLOTS }, (_, index) => {
                     const slot = group.slots.find(entry => entry.slotIndex === index)

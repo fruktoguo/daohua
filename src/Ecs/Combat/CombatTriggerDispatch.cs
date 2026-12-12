@@ -202,8 +202,14 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
     {
         var pending = encounter.PendingTriggers;
         if (pending.Count == 0) return;
-        for (var i = 0; i < pending.Count; i++) Dispatch(pending[i]);
-        pending.Clear();
+        try
+        {
+            for (var i = 0; i < pending.Count; i++) Dispatch(pending[i]);
+        }
+        finally
+        {
+            pending.Clear();
+        }
     }
 
     /// <summary>在遭遇宿主实体上派发 <see cref="ICombatAliveCountsChanged"/>，驱动存活人数条件特质刷新。</summary>
@@ -230,12 +236,7 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
     /// <summary>在受袭目标单位实体上派发 <see cref="ICombatChannelingAttacked"/>，结算吟唱受袭增益（如天罡断岳）。</summary>
     public void ChannelingAttacked(in CombatChannelingAttacked reaction)
     {
-        RequireHost(reaction.Encounter);
-        var entity = _world.GetEntity(reaction.Target.EntityId);
-        if (!ReferenceEquals(entity?.GetComponent<CombatantComponent>()?.State, reaction.Target))
-            throw new InvalidOperationException("吟唱受袭目标实体与当前战态不一致。");
-        var inbox = entity!.GetComponent<CombatTriggerInboxComponent>()
-            ?? throw new InvalidOperationException("吟唱受袭目标缺少触发器信箱。");
+        var (entity, inbox) = RequireReactionTarget(reaction.Encounter, reaction.Target);
         var previous = inbox.ChannelingAttacked;
         var consumed = inbox.ChannelingAttackedConsumed;
         inbox.ChannelingAttacked = reaction;
@@ -255,11 +256,7 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
     /// <summary>在受击目标单位实体上派发 <see cref="ICombatJianjueDamageTaken"/>，结算「坚决」受击叠层与「参天决意」激活。</summary>
     public void JianjueDamageTaken(CombatEncounterState encounter, CombatantState target, int hits)
     {
-        RequireHost(encounter);
-        var entity = _world.GetEntity(target.EntityId);
-        if (!ReferenceEquals(entity?.GetComponent<CombatantComponent>()?.State, target))
-            throw new InvalidOperationException("坚决受击实体与当前战态不一致。");
-        var inbox = entity!.GetComponent<CombatTriggerInboxComponent>()!;
+        var (entity, inbox) = RequireReactionTarget(encounter, target);
         var previous = inbox.JianjueDamage;
         var consumed = inbox.JianjueDamageConsumed;
         inbox.JianjueDamage = (encounter, hits);
@@ -343,18 +340,19 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
     /// <summary>校验当前宿主实体存活且仍指向同一遭遇状态实例。</summary>
     internal CombatEncounterComponent RequireHost(CombatEncounterState encounter)
     {
-        if (!ReferenceEquals(_host.State, encounter) || _host.Entity.IsDisposed)
+        if (!ReferenceEquals(_host.State, encounter) || _host.Entity is not { IsDisposed: false })
             throw new InvalidOperationException("战斗反应宿主与当前遭遇不一致。");
         return _host;
     }
 
     private void Dispatch(PendingCombatTrigger trigger)
     {
-        var entity = _world.GetEntity(trigger.UnitEntityId)
-            ?? throw new DomainException(DomainErrorCode.InvariantViolation, "战斗单位实体缺失。");
+        RequireHost(trigger.Context.Encounter);
+        var entity = _world.GetEntity(trigger.UnitEntityId);
+        if (entity is null || entity.IsDisposed)
+            throw new DomainException(DomainErrorCode.InvariantViolation, "战斗单位实体缺失或已销毁。");
         var inbox = entity.GetComponent<CombatTriggerInboxComponent>()
             ?? throw new DomainException(DomainErrorCode.InvariantViolation, "战斗单位缺少触发器信箱组件。");
-        var tag = TagTypeOf(trigger.Kind);
         var expected = CombatHitConsumers.None;
         if (trigger.Kind == CombatTriggerKind.OnHit)
         {
@@ -370,7 +368,7 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
         inbox.HitCompleted = CombatHitConsumers.None;
         try
         {
-            YuoWorld.RunSystem(tag, entity);
+            DispatchTriggerTag(trigger.Kind, entity);
             var missing = expected & ~inbox.HitCompleted;
             if (missing != CombatHitConsumers.None)
                 throw new InvalidOperationException($"命中反应 Tag 消费不全：{missing}（{trigger.Unit.Id}）。");
@@ -383,9 +381,15 @@ public sealed class EcsCombatTriggerSink : ICombatTriggerSink
         CombatHitEventSettlement.Append(trigger);
     }
 
-    private static Type TagTypeOf(CombatTriggerKind kind) => kind switch
+    private static void DispatchTriggerTag(CombatTriggerKind kind, YuoEntity entity)
     {
-        CombatTriggerKind.OnHit => typeof(IOnHitTrigger),
-        _ => throw new DomainException(DomainErrorCode.InvariantViolation, "未知战斗触发器种类。"),
-    };
+        switch (kind)
+        {
+            case CombatTriggerKind.OnHit:
+                YuoWorld.RunSystem<IOnHitTrigger>(entity);
+                break;
+            default:
+                throw new DomainException(DomainErrorCode.InvariantViolation, "未知战斗触发器种类。");
+        }
+    }
 }

@@ -202,132 +202,183 @@ public sealed class PostgresAccountRepository(
         var riskPolicy = policySnapshot ?? riskPolicyRegistry.Current;
         var riskHashes = riskHasher.Hash(riskSignals, riskPolicy);
 
-        // 专属邀请码极小概率撞唯一索引：整个事务换新码重试。
+        // 携带邀请码时在加锁与开启写事务前先做轻量只读探测：无效邀请码快速失败，命中则锁定目标邀请人用于条带排序。
+        Guid? probedInviterId = null;
+        if (normalizedInvitation is not null)
+        {
+            await using var probeConnection = await dataSource.OpenConnectionAsync(cancellationToken);
+            await using var probeInviter = new NpgsqlCommand(
+                "SELECT player_id FROM identity.players WHERE invite_code = $1", probeConnection);
+            probeInviter.Parameters.Add(new NpgsqlParameter { Value = normalizedInvitation });
+            probedInviterId = await probeInviter.ExecuteScalarAsync(cancellationToken) as Guid?;
+            if (probedInviterId is null)
+                return FailureRegistration("INVALID_INVITATION_CODE", "邀请码无效。");
+        }
+
+        const int maxRetryAttempts = 4;
+        int[] retryBackoffMs = [20, 60, 140];
+
+        // 专属邀请码极小概率撞唯一索引或邀请奖励 Serializable 并发冲突（40001/40P01）：安全回滚后有界退避重试。
         for (var attempt = 1; ; attempt++)
         {
             var ownInviteCode = GenerateInviteCode();
-            long playerSeq;
+            long playerSeq = 0;
             Guid? inviterId = null;
-            using var signalLease = await PostgresAccountRiskRepository.AcquireSignalLeaseAsync(
-                dataSource, riskHashes, riskPolicy, registration: true, cancellationToken);
-            await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-            await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
-            try
+            TimeSpan? retryDelay = null;
+            using (var signalLease = await PostgresAccountRiskRepository.AcquireSignalLeaseAsync(
+                dataSource, riskHashes, riskPolicy, registration: true, cancellationToken))
             {
-                // 风控按信号取得事务锁；后续查询可见前一个持锁注册刚提交的关联行。
-                var decision = await PostgresAccountRiskRepository.EvaluateAsync(
-                    connection, transaction, accountId, riskHashes, riskPolicy, cancellationToken);
-                if (!decision.Allowed)
+                var stripes = probedInviterId is { } targetInviter
+                    ? PlayerCommitGates.StripesFor([playerId, targetInviter])
+                    : [];
+                if (stripes.Length > 0)
+                    await PlayerCommitGates.AcquireAllAsync(stripes, cancellationToken);
+                try
                 {
-                    // 此时尚未建账号；提交拒绝审计保留无信号和额度拒绝的证据。
-                    await PostgresAccountRiskRepository.AppendEventAsync(
-                        connection, transaction, null, decision, now, cancellationToken);
-                    await transaction.CommitAsync(cancellationToken);
-                    return FailureRegistration(decision.ErrorCode!, decision.Message!);
-                }
-
-                await using (var accountCommand = new NpgsqlCommand("""
-                    INSERT INTO identity.accounts
-                        (account_id, login_normalized, password_hash, password_salt,
-                         password_iterations, status, created_at, updated_at)
-                    VALUES ($1, $2, $3, $4, $5, 1, $6, $6)
-                    """, connection, transaction))
-                {
-                    accountCommand.Parameters.Add(new NpgsqlParameter { Value = accountId });
-                    accountCommand.Parameters.Add(new NpgsqlParameter { Value = normalizedAccount });
-                    accountCommand.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Bytea, Value = hash });
-                    accountCommand.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Bytea, Value = salt });
-                    accountCommand.Parameters.Add(new NpgsqlParameter { Value = Pbkdf2Iterations });
-                    accountCommand.Parameters.Add(new NpgsqlParameter { Value = now });
-                    await accountCommand.ExecuteNonQueryAsync(cancellationToken);
-                }
-
-                // 邀请者在本人玩家行插入之前解析：本事务内自己的邀请码尚未入库，结构上不可能命中自己。
-                if (normalizedInvitation is not null)
-                {
-                    await using var findInviter = new NpgsqlCommand(
-                        "SELECT player_id FROM identity.players WHERE invite_code = $1", connection, transaction);
-                    findInviter.Parameters.Add(new NpgsqlParameter { Value = normalizedInvitation });
-                    inviterId = await findInviter.ExecuteScalarAsync(cancellationToken) as Guid?;
-                    if (inviterId is null)
+                    await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+                    var isolationLevel = probedInviterId is not null
+                        ? System.Data.IsolationLevel.Serializable
+                        : System.Data.IsolationLevel.ReadCommitted;
+                    await using var transaction = await connection.BeginTransactionAsync(isolationLevel, cancellationToken);
+                    try
                     {
-                        await transaction.RollbackAsync(cancellationToken);
-                        return FailureRegistration("INVALID_INVITATION_CODE", "邀请码无效。");
+                        // 风控按信号取得事务锁；后续查询可见前一个持锁注册刚提交的关联行。
+                        var decision = await PostgresAccountRiskRepository.EvaluateAsync(
+                            connection, transaction, accountId, riskHashes, riskPolicy, cancellationToken);
+                        if (!decision.Allowed)
+                        {
+                            // 此时尚未建账号；提交拒绝审计保留无信号和额度拒绝的证据。
+                            await PostgresAccountRiskRepository.AppendEventAsync(
+                                connection, transaction, null, decision, now, cancellationToken);
+                            await transaction.CommitAsync(cancellationToken);
+                            return FailureRegistration(decision.ErrorCode!, decision.Message!);
+                        }
+
+                        await using (var accountCommand = new NpgsqlCommand("""
+                            INSERT INTO identity.accounts
+                                (account_id, login_normalized, password_hash, password_salt,
+                                 password_iterations, status, created_at, updated_at)
+                            VALUES ($1, $2, $3, $4, $5, 1, $6, $6)
+                            """, connection, transaction))
+                        {
+                            accountCommand.Parameters.Add(new NpgsqlParameter { Value = accountId });
+                            accountCommand.Parameters.Add(new NpgsqlParameter { Value = normalizedAccount });
+                            accountCommand.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Bytea, Value = hash });
+                            accountCommand.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Bytea, Value = salt });
+                            accountCommand.Parameters.Add(new NpgsqlParameter { Value = Pbkdf2Iterations });
+                            accountCommand.Parameters.Add(new NpgsqlParameter { Value = now });
+                            await accountCommand.ExecuteNonQueryAsync(cancellationToken);
+                        }
+
+                        // 邀请者在本人玩家行插入之前解析：本事务内自己的邀请码尚未入库，结构上不可能命中自己。
+                        if (normalizedInvitation is not null)
+                        {
+                            await using var findInviter = new NpgsqlCommand(
+                                "SELECT player_id FROM identity.players WHERE invite_code = $1", connection, transaction);
+                            findInviter.Parameters.Add(new NpgsqlParameter { Value = normalizedInvitation });
+                            inviterId = await findInviter.ExecuteScalarAsync(cancellationToken) as Guid?;
+                            if (inviterId is null || inviterId != probedInviterId)
+                            {
+                                await transaction.RollbackAsync(cancellationToken);
+                                return FailureRegistration("INVALID_INVITATION_CODE", "邀请码无效。");
+                            }
+                        }
+
+                        await using (var playerCommand = new NpgsqlCommand("""
+                            INSERT INTO identity.players
+                                (player_id, account_id, display_name, display_name_normalized,
+                                 invite_code, created_at, last_seen_at, status)
+                            VALUES ($1, $2, $3, $4, $5, $6, $6, 1)
+                            RETURNING player_seq
+                            """, connection, transaction))
+                        {
+                            playerCommand.Parameters.Add(new NpgsqlParameter { Value = playerId });
+                            playerCommand.Parameters.Add(new NpgsqlParameter { Value = accountId });
+                            playerCommand.Parameters.Add(new NpgsqlParameter { Value = normalizedName });
+                            playerCommand.Parameters.Add(new NpgsqlParameter { Value = NormalizeNameForLookup(normalizedName) });
+                            playerCommand.Parameters.Add(new NpgsqlParameter { Value = ownInviteCode });
+                            playerCommand.Parameters.Add(new NpgsqlParameter { Value = now });
+                            playerSeq = (long)(await playerCommand.ExecuteScalarAsync(cancellationToken))!;
+                        }
+
+                        await InsertSessionAsync(connection, transaction, accountId, sessionTokenHash, now, now.Add(options.SessionLifetime), cancellationToken);
+
+                        if (riskHashes.Count > 0)
+                            await PostgresAccountRiskRepository.PersistSignalsAsync(connection, transaction, accountId, riskHashes, now, cancellationToken);
+                        await PostgresAccountRiskRepository.AppendEventAsync(connection, transaction, accountId, decision, now, cancellationToken);
+
+                        if (inviterId is { } inviter)
+                        {
+                            await using (var inviteCommand = new NpgsqlCommand("""
+                                INSERT INTO social.player_invitations
+                                    (invitee_id, inviter_id, invitation_code, highest_realm_level,
+                                     qi_rewarded, foundation_rewarded, created_at, updated_at)
+                                VALUES ($1, $2, $3, 1, false, false, $4, $4)
+                                """, connection, transaction))
+                            {
+                                inviteCommand.Parameters.Add(new NpgsqlParameter { Value = playerId });
+                                inviteCommand.Parameters.Add(new NpgsqlParameter { Value = inviter });
+                                inviteCommand.Parameters.Add(new NpgsqlParameter { Value = normalizedInvitation! });
+                                inviteCommand.Parameters.Add(new NpgsqlParameter { Value = now });
+                                await inviteCommand.ExecuteNonQueryAsync(cancellationToken);
+                            }
+
+                            // 注册奖励随注册事务原子落库：幂等键以被邀请者为界，天然一次性。
+                            var rewardResult = await PostgresEconomyRepository.CommitCoreAsync(connection, transaction,
+                                new EconomyTransactionRequest(
+                                    Guid.NewGuid(),
+                                    $"invitation.signup:{playerId:D}",
+                                    "invitation.signup",
+                                    playerId,
+                                    [
+                                        new AssetDelta(playerId, Social.InvitationRewards.BoundMeritItemId, string.Empty, Social.InvitationRewards.SignupInviteeMerit),
+                                        new AssetDelta(playerId, Social.InvitationRewards.SpiritStoneItemId, string.Empty, Social.InvitationRewards.SignupInviteeSpiritStones),
+                                        new AssetDelta(inviter, Social.InvitationRewards.BoundMeritItemId, string.Empty, Social.InvitationRewards.SignupInviterMerit),
+                                    ],
+                                    now),
+                                cancellationToken);
+                            if (!rewardResult.Applied)
+                                throw new InvalidOperationException($"邀请注册奖励事务未提交：invitee={playerId:D}");
+                        }
+
+                        await outbox.AppendAsync(connection, transaction, accountId, "account",
+                            "auth.account.registered",
+                            JsonSerializer.SerializeToUtf8Bytes(new { accountId, playerId, account = normalizedAccount }),
+                            now, cancellationToken);
+
+                        await transaction.CommitAsync(cancellationToken);
+                    }
+                    catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.UniqueViolation)
+                    {
+                        try { await transaction.RollbackAsync(CancellationToken.None); } catch { /* ignore */ }
+                        if (ex.ConstraintName == "ux_players_invite_code" && attempt < maxRetryAttempts)
+                            retryDelay = TimeSpan.Zero;
+                        else
+                            return ex.ConstraintName == "ux_players_invite_code"
+                                ? FailureRegistration("INVITE_CODE_CONFLICT", "邀请码生成冲突，请重试。")
+                                : FailureRegistration("DUPLICATE_ACCOUNT_OR_NAME", "账号或角色名已存在。");
+                    }
+                    catch (PostgresException ex) when (
+                        ex.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected
+                        && attempt < maxRetryAttempts)
+                    {
+                        try { await transaction.RollbackAsync(CancellationToken.None); } catch { /* ignore */ }
+                        retryDelay = TimeSpan.FromMilliseconds(
+                            retryBackoffMs[Math.Min(attempt - 1, retryBackoffMs.Length - 1)]);
                     }
                 }
-
-                await using (var playerCommand = new NpgsqlCommand("""
-                    INSERT INTO identity.players
-                        (player_id, account_id, display_name, display_name_normalized,
-                         invite_code, created_at, last_seen_at, status)
-                    VALUES ($1, $2, $3, $4, $5, $6, $6, 1)
-                    RETURNING player_seq
-                    """, connection, transaction))
+                finally
                 {
-                    playerCommand.Parameters.Add(new NpgsqlParameter { Value = playerId });
-                    playerCommand.Parameters.Add(new NpgsqlParameter { Value = accountId });
-                    playerCommand.Parameters.Add(new NpgsqlParameter { Value = normalizedName });
-                    playerCommand.Parameters.Add(new NpgsqlParameter { Value = NormalizeNameForLookup(normalizedName) });
-                    playerCommand.Parameters.Add(new NpgsqlParameter { Value = ownInviteCode });
-                    playerCommand.Parameters.Add(new NpgsqlParameter { Value = now });
-                    playerSeq = (long)(await playerCommand.ExecuteScalarAsync(cancellationToken))!;
+                    if (stripes.Length > 0)
+                        PlayerCommitGates.ReleaseAll(stripes);
                 }
-
-                await InsertSessionAsync(connection, transaction, accountId, sessionTokenHash, now, now.Add(options.SessionLifetime), cancellationToken);
-
-                if (riskHashes.Count > 0)
-                    await PostgresAccountRiskRepository.PersistSignalsAsync(connection, transaction, accountId, riskHashes, now, cancellationToken);
-                await PostgresAccountRiskRepository.AppendEventAsync(connection, transaction, accountId, decision, now, cancellationToken);
-
-                if (inviterId is { } inviter)
-                {
-                    await using (var inviteCommand = new NpgsqlCommand("""
-                        INSERT INTO social.player_invitations
-                            (invitee_id, inviter_id, invitation_code, highest_realm_level,
-                             qi_rewarded, foundation_rewarded, created_at, updated_at)
-                        VALUES ($1, $2, $3, 1, false, false, $4, $4)
-                        """, connection, transaction))
-                    {
-                        inviteCommand.Parameters.Add(new NpgsqlParameter { Value = playerId });
-                        inviteCommand.Parameters.Add(new NpgsqlParameter { Value = inviter });
-                        inviteCommand.Parameters.Add(new NpgsqlParameter { Value = normalizedInvitation! });
-                        inviteCommand.Parameters.Add(new NpgsqlParameter { Value = now });
-                        await inviteCommand.ExecuteNonQueryAsync(cancellationToken);
-                    }
-
-                    // 注册奖励随注册事务原子落库：幂等键以被邀请者为界，天然一次性。
-                    var rewardResult = await PostgresEconomyRepository.CommitCoreAsync(connection, transaction,
-                        new EconomyTransactionRequest(
-                            Guid.NewGuid(),
-                            $"invitation.signup:{playerId:D}",
-                            "invitation.signup",
-                            playerId,
-                            [
-                                new AssetDelta(playerId, Social.InvitationRewards.BoundMeritItemId, string.Empty, Social.InvitationRewards.SignupInviteeMerit),
-                                new AssetDelta(playerId, Social.InvitationRewards.SpiritStoneItemId, string.Empty, Social.InvitationRewards.SignupInviteeSpiritStones),
-                                new AssetDelta(inviter, Social.InvitationRewards.BoundMeritItemId, string.Empty, Social.InvitationRewards.SignupInviterMerit),
-                            ],
-                            now),
-                        cancellationToken);
-                    if (!rewardResult.Applied)
-                        throw new InvalidOperationException($"邀请注册奖励事务未提交：invitee={playerId:D}");
-                }
-
-                await outbox.AppendAsync(connection, transaction, accountId, "account",
-                    "auth.account.registered",
-                    JsonSerializer.SerializeToUtf8Bytes(new { accountId, playerId, account = normalizedAccount }),
-                    now, cancellationToken);
-
-                await transaction.CommitAsync(cancellationToken);
             }
-            catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.UniqueViolation)
+
+            if (retryDelay is { } delay)
             {
-                await transaction.RollbackAsync(cancellationToken);
-                if (ex.ConstraintName == "ux_players_invite_code" && attempt < 4)
-                    continue;
-                return ex.ConstraintName == "ux_players_invite_code"
-                    ? FailureRegistration("INVITE_CODE_CONFLICT", "邀请码生成冲突，请重试。")
-                    : FailureRegistration("DUPLICATE_ACCOUNT_OR_NAME", "账号或角色名已存在。");
+                if (delay > TimeSpan.Zero)
+                    await Task.Delay(delay, cancellationToken);
+                continue;
             }
 
             logger.LogInformation("新账号注册成功 accountId={AccountId} playerId={PlayerId}", accountId, playerId);

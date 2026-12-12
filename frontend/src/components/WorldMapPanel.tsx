@@ -1653,7 +1653,10 @@ export const WorldMapPanel = memo(function WorldMapPanel({ hidden = false }: { h
                 <button
                   className="world-share-location-btn"
                   onClick={() => {
-                    const markup = buildLocationChatMarkup(selectedNode.nodeId, selectedNode.name)
+                    const markup = buildLocationChatMarkup(
+                      selectedNode.nodeId,
+                      selectedNode.nodeId.startsWith('node.zongmen.') ? selectedNode.name : undefined,
+                    )
                     shareToChat(markup)
                   }}
                   title={t('combat.chat.shareToChat')}

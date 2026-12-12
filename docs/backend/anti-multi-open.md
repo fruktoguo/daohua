@@ -43,7 +43,9 @@
 
 注册使用 ReadCommitted 事务，按种类/摘要固定顺序取得 PostgreSQL advisory xact lock，再查询关联和速度。进程内同一数据源先按相同键排队，再申请连接。SQL 锁与计数是同批次的独立语句，计数读在等待锁之后取得快照，能看见前一事务刚提交的关联，防止跨进程突破额度。通过后账号、玩家、会话、信号、审计与 outbox 同事务提交；拒绝只提交风险审计。
 
-登录先校验口令，再在同一 ReadCommitted 事务执行关联额度、写风险事件；通过后才更新最近登录、签发会话与成功 outbox。拒绝不产生会话或成功登录事件。密码错误返回 401，风险拒绝返回 403。登录成功（含账密登录、注册自动登录、TapTap 网页回调与原生登录）且 `onlineDeviceQuota` 启用时，按同设备信号（受保护设备 Cookie 优先，非 Android 桌面端辅助匹配稳定主体）查找并强制下线同设备其他仍处于在线或离线挂机状态的账号，使其立即结算截至当前的进度并转为彻底离线（停止后续离线挂机），同时将下线记录随登录响应与后续 WebSocket `HelloAck` 下发给前端弹窗告知。 对 Hello，可以在 IP 或网段已达到「阈值加一个账号」时，用同键共享事务锁并重新查库验证对该请求仍达阈值；验证失败则回滚并重取排他锁。设备、主体、注册和密码登录仍走排他口径，风险权重与拒绝结果不变。
+登录先校验口令，再在同一 ReadCommitted 事务执行关联额度、写风险事件；通过后才更新最近登录、签发会话与成功 outbox。拒绝不产生会话或成功登录事件。密码错误返回 401，风险拒绝返回 403。
+登录成功（含账密登录、注册自动登录、TapTap 网页回调与原生登录）且 `onlineDeviceQuota` 启用时，按同设备信号（受保护设备 Cookie 优先，非 Android 桌面端辅助匹配稳定主体）查找并强制下线同设备其他仍处于在线或离线挂机状态的账号，使其立即结算截至当前的进度并转为彻底离线（停止后续离线挂机），同时将下线记录随登录响应与后续 WebSocket `HelloAck` 下发给前端弹窗告知。
+对 Hello，可以在 IP 或网段已达到「阈值加一个账号」时，用同键共享事务锁并重新查库验证对该请求仍达阈值；验证失败则回滚并重取排他锁。设备、主体、注册和密码登录仍走排他口径，风险权重与拒绝结果不变。
 
 每次注册、登录和 Hello 从数据库取得策略快照；同一请求的观测、准入和 HelloAck 使用同一份快照。仓储以数据库更新时间推进进程内策略，旧读不能覆盖新策略。Hello 的关联与审计同批提交，准入仍等确认提交。非法信号也记录脱敏拒绝事件。事件种类为 `register`、`login`、`handshake`；运维统计是判定次数，不是独立登录人数。
 
@@ -73,7 +75,9 @@
 
 接口为 `GET /ops/api/account-abuse` 与 `POST /ops/api/account-abuse/policy`。沿用面板 Development-only 边界；生产不装配 Ops 路由，生产 Caddy 拦截 `/ops`。当前生产部署中修改策略需另行授权受控运维流程，本任务没有将开发面板开放到公网。
 
-风险事件按 `Storage:AccountRiskEventRetentionDays`（默认 30 天）分批清理，稳定账号关联和 HMAC 密钥不随事件清理。schema 与分段标签统一为 v11（v11 重建 `account_risk_events.event_kind` 约束纳入 `handshake`，修复开发中间态 v10 库的旧约束；载荷结构未改变）；一次性迁移位于 `migrations/0010_v9_to_v10.sql` 与 `migrations/0011_v10_to_v11.sql`，不参与运行时。独立压测环境若需要大量注册，应显式调整策略，禁止在生产绕过检测。
+风险事件按 `Storage:AccountRiskEventRetentionDays`（默认 30 天）分批清理，稳定账号关联和 HMAC 密钥不随事件清理。
+当前权威数据库与玩家分段版本分别以 `PostgresSchema.Version` 与 `SectionCodec.CurrentSchemaVersion` 为准，风控表历史约束演进（如早期纳入 `handshake` 事件种类的 `0010_v9_to_v10.sql`、`0011_v10_to_v11.sql`）及后续版本迁移统一登记于 [`docs/backend/db-version-changes.md`](db-version-changes.md) 与 `migrations/` 目录，不参与运行时。
+独立压测环境若需要大量注册，应显式调整策略，禁止在生产绕过检测。
 
 ## 8. 反多开边界与交易层非阻塞审计
 

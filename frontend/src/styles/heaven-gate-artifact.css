@@ -15,14 +15,14 @@
       --hg-ink-main: #111111;
       --hg-ink-deep: #21242a;
       --hg-ink-gray: #555555;
-      --hg-ink-light: #b2b2b2;
+      --hg-ink-light: #6b665e;
 
       --hg-ochre: #9b5a2c;
       --hg-ochre-deep: #7e4b27;
       --hg-seal-red: #c53c3c;
       --hg-seal-red-hover: #a12b2b;
 
-      --hg-metal: #a67c33;
+      --hg-metal: #85611e;
       --hg-wood: #4d7a43;
       --hg-water: #4a7398;
       --hg-fire: #b44b39;
@@ -261,7 +261,11 @@
     }
 
     .hg-bonus-card[data-active="false"] {
-      opacity: 0.52;
+      border-style: dashed;
+    }
+
+    .hg-bonus-card[data-active="false"] .hg-bonus-card__badge {
+      opacity: 0.76;
     }
 
     .hg-bonus-card__top {
@@ -306,7 +310,7 @@
 
     .hg-bonus-card__empty {
       font-size: 11px;
-      color: var(--hg-ink-faint);
+      color: var(--hg-ink-gray);
       font-style: italic;
     }
 

@@ -84,6 +84,11 @@ export const RenameModal = memo(function RenameModal({ open, onClose }: RenameMo
             className="modal-form-input"
             maxLength={12}
             onChange={handleChange}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+                e.preventDefault()
+              }
+            }}
             placeholder={t('app.rename.inputPlaceholder')}
             ref={inputRef}
             type="text"

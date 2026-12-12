@@ -362,6 +362,7 @@ public static partial class SimulationEngine
     {
         var from = player.LastSimulatedAt;
         if (target < from) throw new DomainException(DomainErrorCode.InvalidArgument, "目标时间不能倒退。");
+        var initialDirtyMarkSum = EcsActionSession.SumDirtyMarks(player.DirtySectionMarks);
         player.DuelSettingsTuning = gameData.Duel;
         var wallet = new AssetWallet(player.PlayerId);
         if (assets is not null) wallet.Restore(assets.Balances);
@@ -430,8 +431,14 @@ public static partial class SimulationEngine
             repeats += result.CompletedRepeats;
             changed |= result.Changed;
             changed |= CompleteResourceRegeneration(player, gameData, step);
+            var stepEndUnix = now.AddSecondsExact(step).ToUnixTimeMilliseconds() / 1000d;
             if (player.Buffs.Active.Count > 0)
-                changed |= ((IPlayerResourceContext)player).ExpireBuffs(now.AddSecondsExact(step).ToUnixTimeMilliseconds() / 1000d);
+                changed |= ((IPlayerResourceContext)player).ExpireBuffs(stepEndUnix);
+            if (Systems.ActionExecutionRules.PruneExpiredTalismanCooldowns(player.Combat.TalismanCooldowns, stepEndUnix))
+            {
+                player.MarkDirty(PlayerSectionKind.Combat);
+                changed = true;
+            }
         }
         }
         finally
@@ -463,9 +470,14 @@ public static partial class SimulationEngine
             if (from <= capAt)
                 events.Add(new SimulationEvent(target, "offline.capped", "离线补算达到 48 小时上限，超出部分未累积收益。", null));
         }
+        var finalDeltas = deltas.Where(pair => pair.Value != 0)
+            .Select(pair => new AssetDelta(player.PlayerId, pair.Key, pair.Value, "simulation"))
+            .ToArray();
+        if (EcsActionSession.SumDirtyMarks(player.DirtySectionMarks) != initialDirtyMarkSum || finalDeltas.Length > 0)
+            changed = true;
         if (changed) player.StateVersion = checked(player.StateVersion + 1);
         return new(player.PlayerId, from, target, (target - from).TotalSeconds, actions, repeats,
-            deltas.Where(pair => pair.Value != 0).Select(pair => new AssetDelta(player.PlayerId, pair.Key, pair.Value, "simulation")).ToArray(),
+            finalDeltas,
             events.View, player.StateVersion, changed, events.Dropped);
     }
 

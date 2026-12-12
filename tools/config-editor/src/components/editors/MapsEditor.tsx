@@ -387,6 +387,42 @@ export function MapsEditor() {
                   clearLabel="— 不可建造 —"
                 />
 
+                <NumberInput
+                  label="神识感知门槛 (Requirements.Consciousness)"
+                  description="隐藏秘境节点需玩家有效神识高于此值方可感知"
+                  value={currentNode.requirements?.consciousness}
+                  min={0}
+                  step={1}
+                  onChange={v => {
+                    const prevReq = currentNode.requirements ? { ...currentNode.requirements } : {};
+                    if (v === undefined || v === null || Number.isNaN(v)) {
+                      delete prevReq.consciousness;
+                    } else {
+                      prevReq.consciousness = Math.max(0, Math.floor(v));
+                    }
+                    handleUpdateNode(currentNode.id, {
+                      requirements: Object.keys(prevReq).length > 0 ? prevReq : undefined,
+                    });
+                  }}
+                />
+
+                <div className="flex flex-col justify-end gap-1.5 pb-1">
+                  <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(currentNode.hidden)}
+                      onChange={e =>
+                        handleUpdateNode(currentNode.id, {
+                          hidden: e.target.checked ? true : undefined,
+                        })
+                      }
+                      className="w-4 h-4 rounded border-zinc-700 bg-zinc-900 text-indigo-500 focus:ring-indigo-500/30"
+                    />
+                    <span className="text-xs font-medium text-zinc-200">隐藏秘境节点 (Hidden)</span>
+                  </label>
+                  <span className="text-[11px] text-zinc-500">启用后未达神识门槛前在世界地图迷雾中隐匿</span>
+                </div>
+
                 <div className="md:col-span-3 flex flex-col gap-1.5">
                   <label className="text-xs font-medium text-zinc-300 tracking-tight">区域生态描述</label>
                   <input
@@ -444,6 +480,24 @@ export function MapsEditor() {
                   values={currentNode.encounterIds}
                   onChange={ids => handleUpdateNode(currentNode.id, { encounterIds: ids.length > 0 ? ids : undefined })}
                   placeholder="+ 添加关联的秘境遭遇..."
+                />
+
+                <MultiReferenceSelect
+                  kind="dungeon"
+                  label="该节点关联秘境副本 (DungeonIds)"
+                  description="在当前地图节点可开启的十波制追忆秘境副本"
+                  values={currentNode.dungeonIds}
+                  onChange={ids => handleUpdateNode(currentNode.id, { dungeonIds: ids.length > 0 ? ids : undefined })}
+                  placeholder="+ 添加关联的秘境副本..."
+                />
+
+                <MultiReferenceSelect
+                  kind="building"
+                  label="自定义可建建筑白名单 (BuildableList)"
+                  description="显式指定允许建造的公共建筑 ID（配置后优先于 BuildableTemplate）"
+                  values={currentNode.buildableList}
+                  onChange={ids => handleUpdateNode(currentNode.id, { buildableList: ids.length > 0 ? ids : undefined })}
+                  placeholder="+ 添加允许建造的公共建筑..."
                 />
               </div>
 

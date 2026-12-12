@@ -134,7 +134,7 @@
     "description": "以 1200 万感悟凝作筑基灵丹，为凝练根基省下大量修为。",
     "type": "alchemy",
     "technique": "alchemy",
-    "level": 99,
+    "level": 31,
     "durationSeconds": 60,
     "inputs": {
       "item.ganwu": 12000000

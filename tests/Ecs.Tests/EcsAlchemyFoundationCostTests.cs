@@ -44,8 +44,8 @@ public sealed class EcsAlchemyFoundationCostTests
     }
 
     /// <summary>
-    /// 筑基丹硬门槛：门槛前一档（<c>ZhujiPillRecipeRealmLevel - 1</c>，当前 Lv.98）即使底蕴充足也不得借生活技艺提前炼制；
-    /// 达到配表门槛等级（当前 Lv.99）后同一配方可正常产出。
+    /// 筑基丹硬门槛：门槛前一档（<c>ZhujiPillRecipeRealmLevel - 1</c>，当前 Lv.30）即使感悟充足也不得借生活技艺提前炼制；
+    /// 达到配表门槛等级（当前 Lv.31 筑基一层）后同一配方可正常产出。
     /// </summary>
     [Fact]
     public async Task ZhujiPillRecipeRequiresConfiguredRealmLevel()

@@ -2150,9 +2150,11 @@ export function completeCombatAdvanceCore(
   const finishAtUnix = ticksToUnixSeconds(finishAtTicks)
 
   if (combatResult.outcome !== CombatOutcome.PlayerWon) {
-    player.state.totalDefeats += 1
-    player.markDirty(PlayerSectionKind.Progression)
-    player.recordStats(finishAtUnix, { deaths: 1 })
+    if (battleState.playerRespawnSeconds <= 0) {
+      player.state.totalDefeats += 1
+      player.markDirty(PlayerSectionKind.Progression)
+      player.recordStats(finishAtUnix, { deaths: 1 })
+    }
     if (dungeon) {
       action.dungeonFailedRuns = (action.dungeonFailedRuns ?? 0) + 1
       if (battleState.timedOut) {
