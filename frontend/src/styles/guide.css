@@ -1378,7 +1378,7 @@
   font-weight: 700;
   line-height: 1;
   color: #fff;
-  background: #e5484d;
+  background: #c53030;
 }
 
 .forum-quota-chip {
@@ -1461,15 +1461,15 @@
 }
 
 .forum-status-tag.is-closed {
-  color: var(--text-muted, #9aa4b2);
+  color: #b5beca;
   background: rgba(148, 163, 184, 0.12);
   border: 1px solid rgba(148, 163, 184, 0.28);
 }
 
 .forum-status-tag.is-unread {
   color: #fff;
-  background: #e5484d;
-  border: 1px solid #e5484d;
+  background: #c53030;
+  border: 1px solid #c53030;
 }
 
 .forum-card-solved-line {
@@ -1515,7 +1515,7 @@
   font-size: 13px;
 }
 
-.forum-resolution-box strong {
+.forum-resolution-box > strong {
   display: block;
   margin-bottom: 4px;
   color: #52c997;
@@ -1525,6 +1525,11 @@
   margin: 0;
   color: var(--text-primary, #eef2f6);
   white-space: pre-wrap;
+}
+
+.forum-resolution-rich {
+  gap: 6px;
+  font-size: 13px;
 }
 
 /* ---------------- 评论区 ---------------- */

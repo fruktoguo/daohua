@@ -63,7 +63,42 @@ const BUG_STATUS_FILTERS: readonly ('all' | 'open' | 'adopted' | 'resolved' | 'f
   'fixed',
 ]
 
-function resolveBugStatusTag(
+export function resolveEffectiveForumFilters(
+  board: ForumBoard,
+  statusFilter: 'all' | ForumPostStatus,
+  tradeSideFilter: 'all' | 'buy' | 'sell',
+): {
+  status: 'all' | ForumPostStatus
+  tradeSide: 'all' | 'buy' | 'sell'
+} {
+  if (board === 'guide') {
+    return { status: 'all', tradeSide: 'all' }
+  }
+  if (board === 'question') {
+    return {
+      status: statusFilter === 'open' || statusFilter === 'resolved' ? statusFilter : 'all',
+      tradeSide: 'all',
+    }
+  }
+  if (board === 'bug') {
+    return {
+      status:
+        statusFilter === 'open'
+        || statusFilter === 'adopted'
+        || statusFilter === 'resolved'
+        || statusFilter === 'fixed'
+          ? statusFilter
+          : 'all',
+      tradeSide: 'all',
+    }
+  }
+  return {
+    status: statusFilter === 'open' || statusFilter === 'closed' ? statusFilter : 'all',
+    tradeSide: tradeSideFilter === 'buy' || tradeSideFilter === 'sell' ? tradeSideFilter : 'all',
+  }
+}
+
+export function resolveBugStatusTag(
   status: ForumPostStatus,
   t: ReturnType<typeof useT>,
 ): { className: string; label: string } {
@@ -74,6 +109,8 @@ function resolveBugStatusTag(
       return { className: 'is-resolved', label: t('social.forum.badgeResolved') }
     case 'fixed':
       return { className: 'is-fixed', label: t('social.forum.badgeFixed') }
+    case 'closed':
+      return { className: 'is-closed', label: t('social.forum.badgeTradeClosed') }
     default:
       return { className: 'is-bug-open', label: t('social.forum.badgeOpen') }
   }
@@ -381,6 +418,9 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     setSelectedPostId(null)
     setDetail(null)
     setCommentInput('')
+    setStatusFilter('all')
+    setTradeSideFilter('all')
+    setMineOnly(false)
   }, [selfPlayerId])
 
   // 拉取当前板块帖子列表
@@ -395,8 +435,18 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     setLoadError(null)
 
     const effectiveSort = board === 'guide' ? sort : 'latest'
+    const effectiveFilters = resolveEffectiveForumFilters(board, statusFilter, tradeSideFilter)
     const fallbackKey = board === 'guide' ? 'social.guide.loadFailed' : 'social.forum.loadFailed'
-    fetchGuideList(effectiveSort, mineOnly, FORUM_LIST_PAGE_SIZE, 0, controller.signal, board, statusFilter, tradeSideFilter)
+    fetchGuideList(
+      effectiveSort,
+      mineOnly,
+      FORUM_LIST_PAGE_SIZE,
+      0,
+      controller.signal,
+      board,
+      effectiveFilters.status,
+      effectiveFilters.tradeSide,
+    )
       .then(res => {
         if (
           controller.signal.aborted
@@ -438,6 +488,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
     const querySeq = listQuerySeqRef.current
     const sessionGen = getSessionGeneration()
     const effectiveSort = board === 'guide' ? sort : 'latest'
+    const effectiveFilters = resolveEffectiveForumFilters(board, statusFilter, tradeSideFilter)
     const fallbackKey = board === 'guide' ? 'social.guide.loadFailed' : 'social.forum.loadFailed'
     setLoadingMore(true)
     try {
@@ -448,8 +499,8 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         items.length,
         controller.signal,
         board,
-        statusFilter,
-        tradeSideFilter,
+        effectiveFilters.status,
+        effectiveFilters.tradeSide,
       )
       if (controller.signal.aborted || !mountedRef.current || querySeq !== listQuerySeqRef.current || sessionGen !== getSessionGeneration()) {
         return
@@ -520,6 +571,8 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
         }
         if (dto.board && dto.board !== boardRef.current) {
           setBoard(dto.board)
+          setStatusFilter('all')
+          setTradeSideFilter('all')
         }
         setDetail(dto)
         setDetailLoading(false)
@@ -561,6 +614,8 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
   useEffect(() => {
     if (!guideFocusPostId) return
     setBoard('guide')
+    setStatusFilter('all')
+    setTradeSideFilter('all')
     setSelectedPostId(guideFocusPostId)
     setGuideFocusPostId(null)
   }, [guideFocusPostId, setGuideFocusPostId])
@@ -1424,7 +1479,7 @@ export const GuidePage = memo(function GuidePage(): React.JSX.Element {
               {detailBoard === 'bug' && detailStatus !== 'open' && detail.resolutionNote && (
                 <div className="forum-resolution-box">
                   <strong>{t('social.forum.bugResolutionTitle')}</strong>
-                  <p>{detail.resolutionNote}</p>
+                  <GuideRichContent body={detail.resolutionNote} className="forum-resolution-rich" />
                 </div>
               )}
 

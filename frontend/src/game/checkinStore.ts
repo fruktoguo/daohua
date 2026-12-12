@@ -235,10 +235,10 @@ export const useCheckinStore = create<CheckinStore>((set, get) => ({
   },
 
   refreshStatus: async options => {
-    if (activeRefreshPromise) return activeRefreshPromise
     if (!options?.silent) {
       set({ loading: true, error: null })
     }
+    if (activeRefreshPromise) return activeRefreshPromise
     const generation = getSessionGeneration()
     const mutationEpoch = checkinMutationEpoch
     const promise = (async () => {
@@ -273,13 +273,14 @@ export const useCheckinStore = create<CheckinStore>((set, get) => ({
     checkinMutationEpoch += 1
     activeRefreshPromise = null
     const claimEpoch = checkinMutationEpoch
-    set({ claiming: true, error: null })
+    set({ claiming: true, loading: false, error: null })
     try {
       const result = await claimDailyCheckin()
       if (generation !== getSessionGeneration() || claimEpoch !== checkinMutationEpoch) return null
       checkinMutationEpoch += 1
       set({
         claiming: false,
+        loading: false,
         status: result.status,
         summary: summaryFromStatus(result.status),
         lastClaimResult: result.claimed ? result : get().lastClaimResult,
@@ -293,7 +294,7 @@ export const useCheckinStore = create<CheckinStore>((set, get) => ({
     } catch (err) {
       if (generation !== getSessionGeneration() || claimEpoch !== checkinMutationEpoch) return null
       const message = resolveApiErrorMessage(err, CHECKIN_ERROR_CODE_MAP, 'app.checkin.claimFailed')
-      set({ claiming: false, error: message })
+      set({ claiming: false, loading: false, error: message })
       useGameStore.getState().setNotice(message)
       return null
     }

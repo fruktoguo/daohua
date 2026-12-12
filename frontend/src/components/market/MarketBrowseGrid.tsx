@@ -260,6 +260,52 @@ interface MarketBrowseGridProps {
 }
 
 /**
+ * 将背包列表压缩为仅含坊市可交易标的持有量的确定性标量签名。
+ * 灵石、感悟、绑定物品等非坊市标的高频变动时签名恒定不变，彻底切断 80+ 张坊市卡片的无效重绘。
+ */
+export function buildTradableInventorySignature(
+  inventory: ReadonlyArray<{ itemId: string; amount: number }>,
+  tradableIdSet: ReadonlySet<string>,
+): string {
+  if (inventory.length === 0 || tradableIdSet.size === 0) return ''
+  const totals = new Map<string, number>()
+  for (let i = 0; i < inventory.length; i += 1) {
+    const entry = inventory[i]
+    if (!tradableIdSet.has(entry.itemId) || entry.amount === 0) continue
+    totals.set(entry.itemId, (totals.get(entry.itemId) ?? 0) + entry.amount)
+  }
+  if (totals.size === 0) return ''
+  const keys = Array.from(totals.keys()).sort()
+  const parts: string[] = []
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]
+    const total = totals.get(key) ?? 0
+    if (total !== 0) {
+      parts.push(`${key}:${total}`)
+    }
+  }
+  return parts.join('|')
+}
+
+/** 将坊市可交易背包签名还原为 O(1) 持有量字典 */
+export function parseTradableInventorySignature(signature: string): Map<string, number> {
+  const amounts = new Map<string, number>()
+  if (!signature) return amounts
+  const parts = signature.split('|')
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]
+    const sep = part.lastIndexOf(':')
+    if (sep <= 0) continue
+    const itemId = part.slice(0, sep)
+    const amount = Number(part.slice(sep + 1))
+    if (Number.isFinite(amount) && amount !== 0) {
+      amounts.set(itemId, amount)
+    }
+  }
+  return amounts
+}
+
+/**
  * 坊市标的网格检索与多维分类浏览组件 (MarketBrowseGrid)
  *
  * 筛选体系：每个维度统一为「任意 + 互斥选项」Toggle 组，任意即该维不过滤，多维 AND 联合；
@@ -272,7 +318,16 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
 }: MarketBrowseGridProps): React.JSX.Element {
   const t = useT()
   const compactFilters = useCompactMarketFilters()
-  const inventory = useGameStore(state => state.inventory)
+  const tradableIdSet = useMemo(
+    () => new Set(instruments.map(inst => inst.itemId)),
+    [instruments],
+  )
+  const tradableInventorySignature = useGameStore(
+    useCallback(
+      state => buildTradableInventorySignature(state.inventory, tradableIdSet),
+      [tradableIdSet],
+    ),
+  )
   const marketStats = useGameStore(state => state.marketStats)
   const amountDisplayMode = useMarketStore(state => state.amountDisplayMode)
   const setAmountDisplayMode = useMarketStore(state => state.setAmountDisplayMode)
@@ -349,13 +404,12 @@ export const MarketBrowseGrid = memo(function MarketBrowseGrid({
     }
   }, [flushScrollTop])
 
-  // 3. 背包字典 O(1) 映射，避免每次渲染 80 * N 线性扫描。
+  // 3. 背包字典 O(1) 映射（由可交易标的标量签名还原），避免非交易资产变动触发 80+ 张卡片联级重绘。
   //    同一 itemId 可能存在多条变体行（如不同强化等级），角标显示全部变体合计持有量。
-  const inventoryMap = useMemo(() => {
-    const amounts = new Map<string, number>()
-    for (const entry of inventory) amounts.set(entry.itemId, (amounts.get(entry.itemId) ?? 0) + entry.amount)
-    return amounts
-  }, [inventory])
+  const inventoryMap = useMemo(
+    () => parseTradableInventorySignature(tradableInventorySignature),
+    [tradableInventorySignature],
+  )
 
   // 3. 单遍扫描 marketStats 同时聚合在售总量、求购总量与基础参考价（避免三次 Object.values 全表遍历）
   const { marketOnSaleMap, marketBidMap, marketPriceMap } = useMemo(() => {
