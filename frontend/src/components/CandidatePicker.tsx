@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useT } from '../i18n'
 import { FloatingPopover, type FloatingPlacement } from './FloatingPopover'
 import { Icon } from './Icon'
@@ -91,6 +91,11 @@ export function CandidatePicker({
   const t = useT()
   const [query, setQuery] = useState('')
   const normalizedQuery = query.trim().toLocaleLowerCase('zh-CN')
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  const handleOpenChange = useCallback((next: boolean) => {
+    if (!next) onCloseRef.current()
+  }, [])
   const searchable = options.length > searchThreshold
 
   useEffect(() => {
@@ -195,9 +200,7 @@ export function CandidatePicker({
       )}
       displayContents
       interactive
-      onOpenChange={next => {
-        if (!next) onClose()
-      }}
+      onOpenChange={handleOpenChange}
       open={open && anchor !== null}
       placement={placement}
       size="auto"

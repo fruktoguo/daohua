@@ -332,7 +332,10 @@ export const SecretArtOperations = memo(function SecretArtOperations({
         <div className="enhancement-target">
           <ItemUseSlot
             item={selected}
-            onClick={event => setPickerAnchor(prev => (prev ? null : event.currentTarget))}
+            onClick={event => {
+              const anchor = event.currentTarget
+              setPickerAnchor(prev => (prev ? null : anchor))
+            }}
           />
           <div className="enhancement-target-config">
             <span className="setting-label">{t('app.enhancement.repeats')}</span>
