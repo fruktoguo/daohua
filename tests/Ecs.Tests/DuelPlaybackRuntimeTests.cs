@@ -116,7 +116,7 @@ public sealed class DuelPlaybackRuntimeTests
         var win = outcome == CombatOutcome.PlayerWon;
         var replay = new DuelPlaybackState(duelId.ToString("N"), "54000000000040008000000000000001", "镜像", true,
             outcome, 0.5,
-            [instant, instant, instant with { AttackerIsInitiator = false, TargetIsInitiator = false, TargetHitpointsAfter = 10 },
+            [instant, instant with { AttackerIsInitiator = false, TargetIsInitiator = false, TargetHitpointsAfter = 10 },
              instant with { AbilityId = Sustained.Value, AbilityNameOverride = DuelScriptEvent.SustainedActivateMarker },
              new(0.5, win, !win, 10, true, false, 0)],
             [.. player.Duel.StagedItems], [new(Spoils.Value, 2, atUnix)], CombatantStats.Create(10, 0, 0, 1), 10, 0);

@@ -3682,6 +3682,7 @@ function advanceCombatBoundary(
     if (encounter.isSymmetric) {
       interruptDeadUnits(encounter)
     } else {
+      registerNewlyDownedAllies(encounter, playerDeaths, allyDeaths)
       for (let i = 0; i < encounter.enemies.length; i++) {
         if (!encounter.enemies[i].isAlive && hasPendingCastOrChannel(encounter.enemies[i])) {
           interruptUnitCast(encounter.enemies[i])

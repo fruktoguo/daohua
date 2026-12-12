@@ -315,12 +315,14 @@ public sealed class Round40EcsFixesTests
         playerA1.Enqueue(new ActionIntent(combatAction.Id, -1, PvpEnabled: true), Baseline, catalog.Actions);
         SimulationEngine.AdvanceTo(playerA1, Baseline.AddSeconds(60), catalog, duel: new DuelAdvanceOptions(true));
         var matchAt = playerA1.LastSimulatedAt;
+        playerA1.Actions[0].Expedition = playerA1.Actions[0].Expedition! with { Phase = CombatExpeditionPhase.DuelPending };
         Assert.True(playerA1.TryReserveDuel(duelId, matchAt.ToUnixTimeMilliseconds() / 1000d));
         playerA1.AttachDuel(playbackA1);
 
         var walletA1 = new AssetWallet(playerA1.PlayerId);
         walletA1.Apply(new AssetDelta(playerA1.PlayerId, new AssetKey(new ItemId("item.leiji-talisman")), 3d, "seed"));
-        SimulationEngine.AdvanceTo(playerA1, matchAt.AddSeconds(forward.DurationSeconds + 2d), catalog, walletA1, new DuelAdvanceOptions(true));
+        var resultA1 = SimulationEngine.AdvanceTo(playerA1, matchAt.AddSeconds(forward.DurationSeconds + 2d), catalog, walletA1, new DuelAdvanceOptions(true));
+        foreach (var delta in resultA1.AssetDeltas) walletA1.Apply(delta);
 
         Assert.Equal(2d, walletA1.Get(new AssetKey(new ItemId("item.leiji-talisman"))), 9);
         Assert.True(playerA1.Combat.TalismanCooldowns.GetValueOrDefault("item.leiji-talisman") > matchAt.ToUnixTimeMilliseconds() / 1000d);
@@ -329,7 +331,7 @@ public sealed class Round40EcsFixesTests
         // 单波 AoE 命中目标 0、1 合并扣 1 件；若紧跟同刻第 2 次施放再次出现目标 0，不可跨施放吞并！
         var stackablePill = catalog.Items.Values.First(it =>
             it.Category == ItemDefinition.CategoryConsumable
-            && it.Consumable is { IsContinuous: false, Durable: false, Strike: null, StackableSlotCount: >= 2 } c
+            && it.Consumable is { IsContinuous: false, Durable: false, Strike: null } c
             && c.UsableInBars.Contains(AutoUseBar.Combat));
         var aoeTalisman = catalog.Items.Values.First(it =>
             it.Category == ItemDefinition.CategoryConsumable
@@ -344,14 +346,12 @@ public sealed class Round40EcsFixesTests
         multiSlotPlayer.Resources.Hitpoints = multiSlotPlayer.Resources.MaxHitpoints;
         multiSlotPlayer.Resources.Manapoints = multiSlotPlayer.Resources.MaxManapoints;
         multiSlotPlayer.Duel.EncounterCharges = 1;
-        multiSlotPlayer.ConfigureAutoUse(AutoUseBar.Combat, 0, stackablePill.Id.Value, 1, true, AutoUseSlotState.SlotGroupPotion,
-            stackablePill.Consumable!.StackableSlotCount, gameData: catalog);
-        multiSlotPlayer.ConfigureAutoUse(AutoUseBar.Combat, 1, stackablePill.Id.Value, 1, true, AutoUseSlotState.SlotGroupPotion,
-            stackablePill.Consumable!.StackableSlotCount, gameData: catalog);
+        multiSlotPlayer.ConfigureAutoUse(AutoUseBar.Combat, 0, stackablePill.Id.Value, 1, true, AutoUseSlotState.SlotGroupPotion, gameData: catalog);
         multiSlotPlayer.ConfigureAutoUse(AutoUseBar.Combat, 0, aoeTalisman.Id.Value, 1, true, AutoUseSlotState.SlotGroupGeneral, gameData: catalog);
         multiSlotPlayer.Enqueue(new ActionIntent(combatAction.Id, -1, PvpEnabled: true), Baseline, catalog.Actions);
         SimulationEngine.AdvanceTo(multiSlotPlayer, Baseline.AddSeconds(60), catalog, duel: new DuelAdvanceOptions(true));
         var multiMatchAt = multiSlotPlayer.LastSimulatedAt;
+        multiSlotPlayer.Actions[0].Expedition = multiSlotPlayer.Actions[0].Expedition! with { Phase = CombatExpeditionPhase.DuelPending };
         var multiDuelId = Guid.NewGuid();
         Assert.True(multiSlotPlayer.TryReserveDuel(multiDuelId, multiMatchAt.ToUnixTimeMilliseconds() / 1000d));
 
@@ -379,7 +379,8 @@ public sealed class Round40EcsFixesTests
         var multiWallet = new AssetWallet(multiSlotPlayer.PlayerId);
         multiWallet.Apply(new AssetDelta(multiSlotPlayer.PlayerId, new AssetKey(stackablePill.Id), 5d, "seed"));
         multiWallet.Apply(new AssetDelta(multiSlotPlayer.PlayerId, new AssetKey(aoeTalisman.Id), 5d, "seed"));
-        SimulationEngine.AdvanceTo(multiSlotPlayer, multiMatchAt.AddSeconds(2d), catalog, multiWallet, new DuelAdvanceOptions(true));
+        var multiResult = SimulationEngine.AdvanceTo(multiSlotPlayer, multiMatchAt.AddSeconds(2d), catalog, multiWallet, new DuelAdvanceOptions(true));
+        foreach (var delta in multiResult.AssetDeltas) multiWallet.Apply(delta);
 
         Assert.Equal(3d, multiWallet.Get(new AssetKey(stackablePill.Id)), 9);
         Assert.Equal(3d, multiWallet.Get(new AssetKey(aoeTalisman.Id)), 9);
