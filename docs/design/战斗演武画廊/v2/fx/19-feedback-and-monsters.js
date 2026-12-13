@@ -5,34 +5,41 @@
 (function (global) {
   'use strict';
   var FX = global.DaoHuaPixelFX;
-  var Particles = FX.Particles, Lights = FX.Lights, P = FX.P, PF = FX.PF, Rng = FX.Rng;
+  var Particles = FX.Particles, Bits = FX.Bits, Lights = FX.Lights, P = FX.P, PF = FX.PF, B = FX.B, Rng = FX.Rng;
   var fit = FX.fit, band = FX.band, flare = FX.flare, sparkle = FX.sparkle;
-  var zigzag = FX.zigzag, strokeBolt = FX.strokeBolt, scorchFloor = FX.scorchFloor, unlight = FX.unlight;
-  var drawFlame = FX.drawFlame, drawPixelLotus = FX.drawPixelLotus, drawPixelSword = FX.drawPixelSword;
+  var zigzag = FX.zigzag, strokeBolt = FX.strokeBolt, scorchFloor = FX.scorchFloor, floorCrack = FX.floorCrack, unlight = FX.unlight;
+  var drawFlame = FX.drawFlame, drawPixelLotus = FX.drawPixelLotus, drawPixelSword = FX.drawPixelSword, drawTaijiDisc = FX.drawTaijiDisc;
   var clamp = FX.clamp, smooth = FX.smooth, ease = FX.ease, TAU = FX.TAU, WHITE = FX.WHITE;
 
   // =========================================================================
-  // 共享 S 级弯月剑弧着色器（让每一式普攻都像真正的冷兵器剑弧！）
+  // 共享 S 级高对比弯月剑弧着色器（深墨衬底 + 饱和刀身 + 纯白锋利外刃 + 辉光）
   // =========================================================================
   function drawSlashArc(p, cx, cy, r, thickness, aStart, aEnd, prog, pal, alpha) {
     if (alpha <= 0.02 || prog <= 0.02) return;
     var curEnd = aStart + (aEnd - aStart) * clamp(prog);
-    var curStart = aStart + (aEnd - aStart) * clamp((prog - 0.72) * 1.35);
+    var curStart = aStart + (aEnd - aStart) * clamp((prog - 0.56) * 1.45);
     var span = curEnd - curStart;
     if (Math.abs(span) < 0.05) return;
-    var segs = 12, outer = [], inner = [];
+    var segs = 14, outer = [], inner = [], rimOuter = [], rimInner = [];
     for (var i = 0; i <= segs; i++) {
       var u = i / segs, a = curStart + span * u;
       var taper = Math.sin(u * Math.PI);
-      var w = thickness * (0.2 + 0.8 * taper);
-      outer.push([cx + Math.cos(a) * (r + w * 0.55), cy + Math.sin(a) * (r + w * 0.55)]);
-      inner.unshift([cx + Math.cos(a) * (r - w * 0.75), cy + Math.sin(a) * (r - w * 0.75)]);
+      var w = thickness * (0.24 + 0.76 * taper);
+      var ca = Math.cos(a), sa = Math.sin(a);
+      rimOuter.push([cx + ca * (r + w * 0.68 + 1.8), cy + sa * (r + w * 0.68 + 1.8)]);
+      rimInner.unshift([cx + ca * (r - w * 0.88 - 1.8), cy + sa * (r - w * 0.88 - 1.8)]);
+      outer.push([cx + ca * (r + w * 0.58), cy + sa * (r + w * 0.58)]);
+      inner.unshift([cx + ca * (r - w * 0.76), cy + sa * (r - w * 0.76)]);
     }
-    p.poly(outer.concat(inner), pal[2], alpha * 0.92);
-    // 锋利纯白外刃高光弧线
+    // 深墨衬底描边：确保在浅色宣纸与暗黑战场下均极度锐利醒目
+    p.poly(rimOuter.concat(rimInner), pal[0], alpha * 0.76);
+    p.poly(outer.concat(inner), pal[2], alpha * 0.96);
+    // 锋利纯白双层外刃高光弧线
     for (var k = 1; k < outer.length; k++) {
       p.line(outer[k - 1][0], outer[k - 1][1], outer[k][0], outer[k][1], WHITE, alpha);
     }
+    var midA = (curStart + curEnd) * 0.5;
+    p.glow(cx + Math.cos(midA) * r, cy + Math.sin(midA) * r, Math.max(18, r * 0.85), pal[2], alpha * 0.48);
   }
 
   /** 像素实体「弯月爪痕」（两头尖锐中间粗弧，用于巨猿震击） */
@@ -53,16 +60,481 @@
     for (var k = 1; k < top.length; k++) p.line(top[k - 1][0], top[k - 1][1], top[k][0], top[k][1], WHITE, alpha * 0.9);
   }
 
+  /** 绘制攻方→目标的凌厉起手掠光轨迹（未命中时偏斜擦身掠过） */
+  function drawStrikeApproach(p, o, u, dir, progress, pal, alpha, sK, missed) {
+    if (alpha <= 0.02 || progress <= 0.01) return;
+    var tx = missed ? u.x + dir * 18 * sK : u.x;
+    var ty = missed ? u.y - 24 * sK : u.y;
+    var sx = o.frontX !== undefined ? o.frontX : o.x;
+    var sy = o.y;
+    var head = clamp(progress);
+    var tail = clamp((progress - 0.36) * 1.56);
+    if (head - tail < 0.02) return;
+    var x0 = sx + (tx - sx) * tail, y0 = sy + (ty - sy) * tail;
+    var x1 = sx + (tx - sx) * head, y1 = sy + (ty - sy) * head;
+    p.beam(x0, y0, x1, y1, (missed ? 3.2 : 5.2) * sK * alpha, function (uu, vv) {
+      return vv < 0.35 ? WHITE : (vv < 0.72 ? pal[2] : pal[0]);
+    }, alpha * (missed ? 0.68 : 0.9));
+    // 攻方起手闪光
+    if (progress < 0.55) {
+      var gk = 1 - progress / 0.55;
+      sparkle(p, sx, sy, 5 * sK * gk, pal[2], WHITE, gk * 0.65);
+    }
+  }
+
   // =========================================================================
-  // 1~5. 普攻五式连段（全弧形刀锋 / 实体刺剑，干脆利落 0.42~0.48s！）
+  // 五态随机打击结算系统（普通命中 / 未命中 / 破招 / 被化解 / 暴击，各 3 种随机变体）
+  // =========================================================================
+  function createOutcomeFeedback(kind, env, explicitVariant, delayStart) {
+    var R = new Rng(((env.seed | 0) * 1664525 + 1013904223) >>> 0);
+    var u = env.primaryTarget || env.origin;
+    var o = env.origin || u;
+    var dir = env.dir || 1;
+    var sK = env.isPortrait ? 0.92 : 1.12;
+    var unitR = Math.max(24, Math.min(48, Math.max(u.w || 32, u.h || 42) * 0.58)) * sK;
+    var variant = typeof explicitVariant === 'number'
+      ? Math.abs(explicitVariant | 0) % 3
+      : Math.floor(R.next() * 3);
+    var delay = delayStart || 0;
+    var dur = kind === 'crit' ? 0.52 : (kind === 'break' ? 0.5 : (kind === 'parry' ? 0.48 : (kind === 'miss' ? 0.44 : 0.42)));
+
+    var pal;
+    if (kind === 'crit') pal = fit(['#3b0712', '#ea580c', '#f59e0b', '#fef08a', '#ffffff'], 5);
+    else if (kind === 'break') pal = fit(['#2a0407', '#b91c1c', '#ef4444', '#fb923c', '#fef08a', '#ffffff'], 6);
+    else if (kind === 'parry') pal = fit(['#042f2e', '#0d9488', '#2dd4bf', '#fde047', '#ffffff'], 5);
+    else if (kind === 'miss') pal = fit(['#0f172a', '#38bdf8', '#94a3b8', '#e2e8f0', '#ffffff'], 5);
+    else pal = fit(['#271206', '#d97706', '#fbbf24', '#fef08a', '#ffffff'], 5);
+
+    var ps = new Particles({
+      rng: R,
+      ground: function () { return u.footY; },
+      sparks: [WHITE, pal[pal.length - 2], pal[Math.max(1, pal.length - 3)]],
+    });
+    var shards = [];
+    var bolts = [];
+    var cracks = [];
+    var t = 0, triggered = false;
+
+    function triggerBurst() {
+      triggered = true;
+      if (kind === 'hit') {
+        var nHit = variant === 2 ? 32 : 26;
+        for (var i = 0; i < nHit; i++) {
+          var ha = variant === 0
+            ? R.range(0, TAU)
+            : (dir > 0 ? 0 : Math.PI) + R.range(-1.15, 1.15);
+          var hsp = R.range(95, 290) * sK;
+          ps.spawn(i % 4 === 0 ? P.STAR : P.SPARK, u.x + R.range(-6, 6), u.y + R.range(-6, 6), Math.cos(ha) * hsp, Math.sin(ha) * hsp - 28, R.range(0.14, 0.3), R.pick([WHITE, pal[3], pal[2]]), R.range(1.0, 2.0));
+        }
+      } else if (kind === 'miss') {
+        for (var mi = 0; mi < 24; mi++) {
+          var ma = R.range(0, TAU), msp = R.range(35, 125) * sK;
+          ps.spawn(mi % 2 === 0 ? P.MOTE : P.SMOKE, u.x + R.range(-18, 18) * sK, u.y + R.range(-16, 16) * sK, Math.cos(ma) * msp + dir * 24, -Math.abs(Math.sin(ma) * msp) - 22, R.range(0.18, 0.36), mi % 3 === 0 ? WHITE : pal[1], R.range(1.1, 2.8) * sK);
+        }
+      } else if (kind === 'break') {
+        if (variant === 1) {
+          cracks = [floorCrack(R, -1, unitR * 0.95), floorCrack(R, 1, unitR * 0.95)];
+        }
+        // 碎甲飞片（供变体 0/2 使用）
+        var scnt = variant === 0 ? 12 : 8;
+        for (var si = 0; si < scnt; si++) {
+          var sa = (si / scnt) * TAU + R.range(-0.25, 0.25);
+          var ssp = R.range(85, 225) * sK;
+          shards.push({
+            x: u.x + Math.cos(sa) * 6 * sK,
+            y: u.y + Math.sin(sa) * 6 * sK,
+            vx: Math.cos(sa) * ssp,
+            vy: Math.sin(sa) * ssp - 45,
+            rot: R.range(0, TAU),
+            vr: R.range(-14, 14),
+            sz: R.range(3.8, 7.2) * sK,
+            col: si % 3 === 0 ? pal[4] : (si % 2 === 0 ? pal[2] : pal[3]),
+          });
+        }
+        for (var bi = 0; bi < 44; bi++) {
+          var ba = R.range(0, TAU), bsp = R.range(110, 360) * sK;
+          ps.spawn(bi % 3 === 0 ? P.STAR : P.SPARK, u.x, u.y, Math.cos(ba) * bsp, Math.sin(ba) * bsp - 35, R.range(0.14, 0.34), R.pick([WHITE, pal[4], pal[2], pal[3]]), R.range(1.1, 2.2));
+        }
+      } else if (kind === 'parry') {
+        // 弹反火花朝攻方反方向迸射（清脆弹刀感！）
+        var backAng = dir > 0 ? Math.PI : 0;
+        for (var pi = 0; pi < 36; pi++) {
+          var pa = pi < 22 ? backAng + R.range(-1.15, 1.15) : R.range(0, TAU);
+          var psp = R.range(105, 310) * sK;
+          ps.spawn(pi % 3 === 0 ? P.STAR : P.SPARK, u.x - dir * 8 * sK, u.y, Math.cos(pa) * psp, Math.sin(pa) * psp - 30, R.range(0.14, 0.32), pi % 2 === 0 ? pal[3] : (pi % 3 === 0 ? WHITE : pal[2]), R.range(1.0, 2.1));
+        }
+      } else if (kind === 'crit') {
+        if (variant === 1) {
+          for (var ci = 0; ci < 4; ci++) {
+            var ca = (ci * TAU) / 4 + 0.78;
+            bolts.push(zigzag(R, u.x, u.y, u.x + Math.cos(ca) * unitR * 1.45, u.y + Math.sin(ca) * unitR * 1.45, 0.28, 0.25, 1));
+          }
+        }
+        for (var ki = 0; ki < 64; ki++) {
+          var ka = R.range(0, TAU), ksp = R.range(125, 440) * sK;
+          ps.spawn(ki % 3 === 0 ? P.STAR : P.SPARK, u.x, u.y, Math.cos(ka) * ksp, Math.sin(ka) * ksp - 45, R.range(0.16, 0.38), R.pick([WHITE, pal[3], pal[2], pal[1]]), R.range(1.2, 2.5));
+        }
+      }
+    }
+
+    return {
+      duration: delay + dur,
+      variant: variant,
+      kind: kind,
+      countParticles: function () { return ps.list.length + shards.length; },
+      update: function (dt) {
+        t += dt;
+        if (!triggered && t >= delay) triggerBurst();
+        if (triggered) {
+          for (var i = 0; i < shards.length; i++) {
+            var sh = shards[i];
+            sh.x += sh.vx * dt;
+            sh.y += sh.vy * dt;
+            sh.vy += 420 * dt;
+            sh.rot += sh.vr * dt;
+          }
+          ps.update(dt);
+        }
+      },
+      drawBack: function (p) {
+        if (!triggered) return;
+        var age = t - delay, q = clamp(age / dur), fk = 1 - q;
+        if (kind === 'break' && variant === 1) {
+          scorchFloor(p, u.x, u.footY, unitR * 0.85, fk * 0.9, fk * 0.9, 4);
+          for (var cr = 0; cr < cracks.length; cr++) {
+            var pts = cracks[cr];
+            for (var cj = 1; cj < pts.length; cj++) {
+              p.line(u.x + pts[cj - 1][0], u.footY + pts[cj - 1][1], u.x + pts[cj][0], u.footY + pts[cj][1], cj % 2 === 0 ? pal[4] : pal[2], fk);
+            }
+          }
+        } else if (kind === 'crit' && variant === 2) {
+          scorchFloor(p, u.x, u.footY, unitR * 0.95, fk, fk, 5);
+        } else if (kind === 'miss' && variant === 2) {
+          band(p, u.x, u.footY - 2, (12 + unitR * 0.85 * ease.outCubic(q)) * sK, 0.34, 3.2 * fk, fk * 0.85, [pal[0], pal[1], pal[3], WHITE]);
+        }
+        ps.draw(p, 'back');
+      },
+      draw: function (p) {
+        if (!triggered) return;
+        var age = t - delay, q = clamp(age / dur), fk = 1 - smooth(0.28, 1.0, q);
+        if (fk <= 0.02) { ps.draw(p, 'front'); return; }
+
+        if (kind === 'hit') {
+          if (variant === 0) {
+            // 变体 0 · 裂斩星花
+            var r0 = unitR * (0.28 + 0.68 * ease.outCubic(q));
+            p.ring(u.x, u.y, r0 + 1.5, 4.2 * fk, pal[0], fk * 0.65);
+            p.ring(u.x, u.y, r0, 2.8 * fk, q < 0.3 ? WHITE : pal[2], fk * 0.95);
+            for (var h0 = 0; h0 < 4; h0++) {
+              var ha0 = (h0 * TAU) / 4 + 0.4;
+              var hl0 = unitR * (0.65 + 0.25 * ease.outExpo(clamp(age / 0.1))) * fk;
+              p.beam(u.x - Math.cos(ha0) * hl0 * 0.2, u.y - Math.sin(ha0) * hl0 * 0.2, u.x + Math.cos(ha0) * hl0, u.y + Math.sin(ha0) * hl0, 3.6 * fk * sK, function (uu, vv) { return vv < 0.45 ? WHITE : pal[2]; }, fk);
+            }
+            if (age < 0.16) flare(p, u.x, u.y, unitR * 0.78 * (1 - age / 0.16), 1 - age / 0.16, pal);
+          } else if (variant === 1) {
+            // 变体 1 · 震波气爆
+            var r1 = unitR * (0.22 + 0.92 * ease.outCubic(q));
+            p.ring(u.x + dir * 4 * sK, u.y, r1, 4.4 * fk, pal[2], fk * 0.92);
+            p.ring(u.x - dir * 3 * sK, u.y, r1 * 0.64, 2.8 * fk, WHITE, fk * 0.88);
+            p.circle(u.x, u.y, Math.max(2, unitR * 0.34 * (1 - q)), q < 0.35 ? WHITE : pal[3], fk * 0.9);
+          } else {
+            // 变体 2 · 双痕追火花
+            var len2 = unitR * 0.95 * ease.outExpo(clamp(age / 0.09));
+            var angA = -0.68, angB = 0.78;
+            p.beam(u.x - Math.cos(angA) * len2, u.y - Math.sin(angA) * len2, u.x + Math.cos(angA) * len2, u.y + Math.sin(angA) * len2, 5.2 * fk * sK, function (uu, vv) { return vv < 0.35 ? WHITE : (vv < 0.75 ? pal[2] : pal[0]); }, fk);
+            p.beam(u.x - Math.cos(angB) * len2 * 0.78, u.y - Math.sin(angB) * len2 * 0.78, u.x + Math.cos(angB) * len2 * 0.78, u.y + Math.sin(angB) * len2 * 0.78, 3.8 * fk * sK, function (uu, vv) { return vv < 0.4 ? WHITE : pal[1]; }, fk * 0.9);
+            p.ring(u.x, u.y, unitR * (0.2 + 0.58 * ease.outCubic(q)), 2.5 * fk, pal[3], fk * 0.85);
+          }
+          p.glow(u.x, u.y, unitR * 1.15, pal[2], 0.48 * fk);
+        } else if (kind === 'miss') {
+          if (variant === 0) {
+            // 变体 0 · 身法残影（2 道错位像素虚影 + 3 道斜掠风纹）
+            for (var g = 1; g <= 2; g++) {
+              var gx = u.x + dir * (g * 14 * ease.outCubic(q)) * sK;
+              var ga = fk * (g === 1 ? 0.78 : 0.48);
+              var gw = unitR * 0.38, gh = unitR * 0.62;
+              p.ring(gx, u.y - gh * 0.46, gw * 0.58, 2.2, pal[1], ga);
+              p.poly([[gx - gw * 0.85, u.y + gh * 0.55], [gx - gw * 0.5, u.y - gh * 0.15], [gx + gw * 0.5, u.y - gh * 0.15], [gx + gw * 0.85, u.y + gh * 0.55]], pal[1], ga * 0.42);
+              p.line(gx - gw * 0.85, u.y + gh * 0.55, gx - gw * 0.5, u.y - gh * 0.15, WHITE, ga * 0.85);
+              p.line(gx + gw * 0.85, u.y + gh * 0.55, gx + gw * 0.5, u.y - gh * 0.15, WHITE, ga * 0.85);
+            }
+            for (var wi = -1; wi <= 1; wi++) {
+              var wy = u.y + wi * 11 * sK;
+              var wx0 = u.x - dir * 18 * sK, wx1 = u.x + dir * (14 + 22 * ease.outCubic(q)) * sK;
+              p.beam(wx0, wy, wx1, wy - 4 * sK, 2.4 * fk * sK, wi === 0 ? WHITE : pal[1], fk * 0.85);
+            }
+          } else if (variant === 1) {
+            // 变体 1 · 掠空斩偏（目标侧上方空斩裂风 + 双螺旋风环）
+            var ox = u.x + dir * 12 * sK, oy = u.y - unitR * 0.55;
+            drawSlashArc(p, ox, oy, unitR * 0.82, 6.2 * sK, dir > 0 ? -1.4 : -1.7, dir > 0 ? 0.5 : -3.6, ease.outCubic(clamp(age / 0.15)), pal, fk * 0.9);
+            p.ring(ox, oy, unitR * (0.2 + 0.68 * ease.outCubic(q)), 2.4 * fk, pal[1], fk * 0.82);
+            p.ring(u.x, u.y, unitR * (0.32 + 0.45 * ease.outCubic(q)), 1.8 * fk, WHITE, fk * 0.65);
+          } else {
+            // 变体 2 · 轻烟遁步（左右急闪双风弧 + 银青虚影环）
+            drawSlashArc(p, u.x, u.y, unitR * 0.72, 5.0 * sK, -2.2 + q * 1.4, -0.5 + q * 1.4, 0.85, pal, fk * 0.88);
+            drawSlashArc(p, u.x, u.y, unitR * 0.72, 5.0 * sK, 0.9 + q * 1.4, 2.6 + q * 1.4, 0.85, pal, fk * 0.88);
+            sparkle(p, u.x + dir * 14 * sK, u.y - 8 * sK, 7 * sK * fk, pal[1], WHITE, fk * 0.8);
+          }
+          p.glow(u.x, u.y, unitR * 1.05, pal[1], 0.36 * fk);
+        } else if (kind === 'break') {
+          if (variant === 0) {
+            // 变体 0 · 碎甲崩盾（被拦腰劈开的裂盾 + 12 块旋转碎甲多边形）
+            var split = 4 + 18 * ease.outCubic(q);
+            var sr = unitR * 0.68;
+            // 左半裂盾
+            p.poly([
+              [u.x - split * 0.5 - sr * 0.72, u.y - sr * 0.65],
+              [u.x - split * 0.35, u.y - sr * 0.78],
+              [u.x - split * 0.55, u.y + sr * 0.12],
+              [u.x - split * 0.3, u.y + sr * 0.78],
+              [u.x - split * 0.5 - sr * 0.72, u.y + sr * 0.32],
+            ], pal[2], fk * 0.72);
+            // 右半裂盾
+            p.poly([
+              [u.x + split * 0.35, u.y - sr * 0.78],
+              [u.x + split * 0.5 + sr * 0.72, u.y - sr * 0.65],
+              [u.x + split * 0.5 + sr * 0.72, u.y + sr * 0.32],
+              [u.x + split * 0.3, u.y + sr * 0.78],
+              [u.x + split * 0.55, u.y + sr * 0.12],
+            ], pal[3], fk * 0.72);
+            // 中心斜劈裂光
+            p.beam(u.x - sr * 0.45, u.y - sr * 0.95, u.x + sr * 0.45, u.y + sr * 0.95, 6.2 * fk * sK, function (uu, vv) { return vv < 0.4 ? WHITE : pal[2]; }, fk);
+            p.ring(u.x, u.y, unitR * (0.28 + 1.08 * ease.outCubic(q)), 4.6 * fk, pal[2], fk * 0.95);
+          } else if (variant === 1) {
+            // 变体 1 · 裂星贯破（6 道粗砺猩红熔金裂空星芒 + 双层冲击波）
+            for (var bk = 0; bk < 6; bk++) {
+              var bang = (bk * TAU) / 6 + 0.25;
+              var blen = unitR * (0.55 + 0.85 * ease.outExpo(clamp(age / 0.12)));
+              p.beam(u.x, u.y, u.x + Math.cos(bang) * blen, u.y + Math.sin(bang) * blen, (bk % 2 === 0 ? 5.6 : 3.8) * fk * sK, function (uu, vv) { return vv < 0.35 ? WHITE : (vv < 0.72 ? pal[2] : pal[0]); }, fk);
+            }
+            p.ring(u.x, u.y, unitR * (0.3 + 1.15 * ease.outCubic(q)), 5.0 * fk, pal[2], fk * 0.95);
+            p.ring(u.x, u.y, unitR * (0.18 + 0.72 * ease.outCubic(q)), 3.0 * fk, pal[4], fk * 0.9);
+            if (age < 0.18) flare(p, u.x, u.y, unitR * 1.05 * (1 - age / 0.18), 1 - age / 0.18, pal);
+          } else {
+            // 变体 2 · 断刃重震（巨幅赤红斜切重斩 + 上下反向震波半月环）
+            drawSlashArc(p, u.x, u.y, unitR * 1.05, 11.5 * sK, -1.65, 1.15, ease.outCubic(clamp(age / 0.15)), pal, fk);
+            p.ring(u.x, u.y - 8 * sK, unitR * (0.24 + 0.95 * ease.outCubic(q)), 4.2 * fk, pal[3], fk * 0.9);
+            p.ring(u.x, u.y + 8 * sK, unitR * (0.24 + 0.95 * ease.outCubic(q)), 4.2 * fk, pal[2], fk * 0.9);
+          }
+          // 绘制旋转飞散的破甲碎块
+          for (var sj = 0; sj < shards.length; sj++) {
+            var sd = shards[sj], cs = Math.cos(sd.rot), sn = Math.sin(sd.rot), sz = sd.sz * fk;
+            if (sz < 1) continue;
+            p.poly([
+              [sd.x + cs * sz, sd.y + sn * sz],
+              [sd.x - sn * sz * 0.7, sd.y + cs * sz * 0.7],
+              [sd.x - cs * sz * 0.9, sd.y - sn * sz * 0.9],
+            ], sd.col, fk);
+            p.dot(sd.x, sd.y, WHITE, fk * 0.9);
+          }
+          p.glow(u.x, u.y, unitR * 1.45, pal[2], 0.62 * fk);
+        } else if (kind === 'parry') {
+          var shieldX = u.x - dir * 8 * sK;
+          if (variant === 0) {
+            // 变体 0 · 青玉六角八卦御盾 + 弹刀金闪
+            var pr0 = unitR * (0.58 + 0.38 * ease.outCubic(q));
+            var hexPts = [];
+            for (var hi = 0; hi < 6; hi++) {
+              var ha = (hi * TAU) / 6 + age * 1.4;
+              hexPts.push([shieldX + Math.cos(ha) * pr0, u.y + Math.sin(ha) * pr0]);
+            }
+            p.poly(hexPts, pal[1], fk * 0.34);
+            for (var hj = 0; hj < 6; hj++) {
+              p.beam(hexPts[hj][0], hexPts[hj][1], hexPts[(hj + 1) % 6][0], hexPts[(hj + 1) % 6][1], 3.4 * fk * sK, hj % 2 === 0 ? WHITE : pal[2], fk);
+            }
+            p.ring(shieldX, u.y, pr0 * 0.75, 2.8 * fk, pal[3], fk * 0.9);
+            if (age < 0.16) flare(p, shieldX, u.y, unitR * 0.72 * (1 - age / 0.16), 1 - age / 0.16, [pal[0], pal[2], pal[3], WHITE]);
+          } else if (variant === 1) {
+            // 变体 1 · 太极卸力旋涡（旋转像素太极双鱼 + 双切线青白卸力弧带）
+            var tr1 = unitR * (0.55 + 0.32 * ease.outCubic(q));
+            drawTaijiDisc(p, shieldX, u.y, tr1, age * 8.5, WHITE, pal[0], pal[2], fk * 0.92);
+            drawSlashArc(p, shieldX, u.y, tr1 * 1.18, 5.2 * sK, age * 6, age * 6 + 2.2, 0.85, pal, fk * 0.88);
+            drawSlashArc(p, shieldX, u.y, tr1 * 1.18, 5.2 * sK, age * 6 + Math.PI, age * 6 + Math.PI + 2.2, 0.85, pal, fk * 0.88);
+          } else {
+            // 变体 2 · 兵刃交锋弹反（青金竖架格挡刀光 + 金属交鸣十字白金爆闪 + 反震半环）
+            var br2 = unitR * 0.92;
+            p.beam(shieldX - dir * 8 * sK, u.y - br2, shieldX + dir * 10 * sK, u.y + br2, 6.2 * fk * sK, function (uu, vv) { return vv < 0.42 ? WHITE : (vv < 0.78 ? pal[2] : pal[0]); }, fk);
+            p.beam(shieldX - dir * br2 * 0.7, u.y + 8 * sK, shieldX + dir * br2 * 0.7, u.y - 8 * sK, 4.4 * fk * sK, function (uu, vv) { return vv < 0.45 ? WHITE : pal[3]; }, fk);
+            p.ring(shieldX, u.y, unitR * (0.24 + 0.85 * ease.outCubic(q)), 3.6 * fk, pal[3], fk * 0.9);
+            if (age < 0.18) sparkle(p, shieldX, u.y, 13 * sK * (1 - age / 0.18), pal[3], WHITE, 1 - age / 0.18);
+          }
+          p.glow(shieldX, u.y, unitR * 1.25, pal[2], 0.54 * fk);
+        } else if (kind === 'crit') {
+          if (variant === 0) {
+            // 变体 0 · 八芒白金刃星（S 级暴击招牌）
+            for (var b0 = 0; b0 < 8; b0++) {
+              var ca0 = (b0 * TAU) / 8 + 0.18;
+              var cl0 = unitR * (b0 % 2 === 0 ? 1.48 : 0.86) * ease.outExpo(clamp(age / 0.11));
+              var nx0 = -Math.sin(ca0) * (b0 % 2 === 0 ? 5.6 : 3.0) * sK * fk;
+              var ny0 = Math.cos(ca0) * (b0 % 2 === 0 ? 5.6 : 3.0) * sK * fk;
+              p.poly([[u.x + nx0 * 1.35, u.y + ny0 * 1.35], [u.x + Math.cos(ca0) * (cl0 + 2), u.y + Math.sin(ca0) * (cl0 + 2)], [u.x - nx0 * 1.35, u.y - ny0 * 1.35]], pal[0], fk * 0.75);
+              p.poly([[u.x + nx0, u.y + ny0], [u.x + Math.cos(ca0) * cl0, u.y + Math.sin(ca0) * cl0], [u.x - nx0, u.y - ny0]], b0 % 2 === 0 ? WHITE : pal[2], fk);
+            }
+            p.ring(u.x, u.y, unitR * (0.3 + 1.42 * ease.outCubic(q)), 5.4 * fk, q < 0.25 ? WHITE : pal[2], fk);
+            p.ring(u.x, u.y, unitR * (0.18 + 0.92 * ease.outCubic(q)), 3.2 * fk, pal[3], fk * 0.95);
+          } else if (variant === 1) {
+            // 变体 1 · 裁决十字裂空（巨幅赤金十字光刃 + 四向金雷电弧）
+            var cr1 = unitR * 1.55 * ease.outExpo(clamp(age / 0.11));
+            p.beam(u.x - cr1, u.y, u.x + cr1, u.y, 9.0 * fk * sK, function (uu, vv) { return vv < 0.36 ? WHITE : (vv < 0.72 ? pal[3] : pal[1]); }, fk);
+            p.beam(u.x, u.y - cr1 * 0.88, u.x, u.y + cr1 * 0.88, 9.0 * fk * sK, function (uu, vv) { return vv < 0.36 ? WHITE : (vv < 0.72 ? pal[3] : pal[1]); }, fk);
+            p.circle(u.x, u.y, Math.max(3, unitR * 0.42 * (1 - q * 0.75)), q < 0.35 ? WHITE : pal[3], fk);
+            for (var lb = 0; lb < bolts.length; lb++) {
+              strokeBolt(p, bolts[lb], fk, pal, 0.9 * sK);
+            }
+            p.ring(u.x, u.y, unitR * (0.28 + 1.25 * ease.outCubic(q)), 4.4 * fk, pal[1], fk * 0.95);
+          } else {
+            // 变体 2 · 龙鸣重击震环（三层嵌套爆环 + 10 道放射速度线）
+            p.ring(u.x, u.y, unitR * (0.35 + 1.5 * ease.outCubic(q)), 5.8 * fk, pal[1], fk * 0.95);
+            p.ring(u.x, u.y, unitR * (0.24 + 1.08 * ease.outCubic(q)), 4.2 * fk, pal[2], fk * 0.95);
+            p.ring(u.x, u.y, unitR * (0.14 + 0.68 * ease.outCubic(q)), 3.0 * fk, WHITE, fk);
+            for (var sl = 0; sl < 10; sl++) {
+              var sla = (sl * TAU) / 10 + 0.12;
+              var rIn = unitR * (0.42 + 0.35 * q);
+              var rOut = unitR * (1.05 + 0.65 * ease.outCubic(q));
+              p.beam(u.x + Math.cos(sla) * rIn, u.y + Math.sin(sla) * rIn, u.x + Math.cos(sla) * rOut, u.y + Math.sin(sla) * rOut, (sl % 2 === 0 ? 3.2 : 2.0) * fk * sK, sl % 2 === 0 ? WHITE : pal[3], fk * 0.92);
+            }
+            if (age < 0.18) flare(p, u.x, u.y, unitR * 1.2 * (1 - age / 0.18), 1 - age / 0.18, pal);
+          }
+          p.glow(u.x, u.y, unitR * 1.75, pal[2], 0.72 * fk);
+        }
+        ps.draw(p, 'front');
+      },
+    };
+  }
+
+  // =========================================================================
+  // 1~6. 普攻六式随机招式（起手突刺轨迹 + 大尺度高对比兵刃 + 五态结算联动）
   // =========================================================================
   var BASICS = [
-    { id: 'basic.slash-1', name: '普攻·断岳斜劈', glyph: '劈', mode: 'downArc', accent: '#fde047', sub: '普攻第一式 · 银金弯月斜劈' },
-    { id: 'basic.slash-2', name: '普攻·惊鸿逆撩', glyph: '撩', mode: 'upArc', accent: '#bae6fd', sub: '普攻第二式 · 寒锋弯月上挑' },
-    { id: 'basic.thrust-3', name: '普攻·穿云疾刺', glyph: '刺', mode: 'thrust', accent: '#fef08a', sub: '普攻第三式 · 实体破风螺旋刺' },
-    { id: 'basic.sweep-4', name: '普攻·残月横扫', glyph: '扫', mode: 'sweep', accent: '#7dd3fc', sub: '普攻第四式 · 广域残月横斩' },
-    { id: 'basic.cross-5', name: '普攻·双绝交错', glyph: '绝', mode: 'cross', accent: '#fbbf24', sub: '普攻第五式 · 交叉双月绝斩' },
+    { id: 'basic.slash-1', alias: 'slash-down', name: '普攻·断岳斜劈', glyph: '劈', mode: 'downArc', accent: '#f59e0b', mid: '#fde047', dark: '#271206', sub: '普攻第一式 · 墨金大弯月斜劈' },
+    { id: 'basic.slash-2', alias: 'slash-up', name: '普攻·惊鸿逆撩', glyph: '撩', mode: 'upArc', accent: '#38bdf8', mid: '#bae6fd', dark: '#082f49', sub: '普攻第二式 · 寒锋弯月上挑' },
+    { id: 'basic.thrust-3', alias: 'thrust', name: '普攻·穿云疾刺', glyph: '刺', mode: 'thrust', accent: '#facc15', mid: '#fef08a', dark: '#2e1a05', sub: '普攻第三式 · 实体破风螺旋刺' },
+    { id: 'basic.sweep-4', alias: 'sweep', name: '普攻·残月横扫', glyph: '扫', mode: 'sweep', accent: '#22d3ee', mid: '#a5f3fc', dark: '#083344', sub: '普攻第四式 · 广域残月大横斩' },
+    { id: 'basic.cross-5', alias: 'cross', name: '普攻·双绝交错', glyph: '绝', mode: 'cross', accent: '#fb923c', mid: '#fde047', dark: '#2e0d04', sub: '普攻第五式 · 交叉双月绝斩' },
+    { id: 'basic.wave-6', alias: 'crescent-wave', name: '普攻·裂空斩波', glyph: '波', mode: 'wave', accent: '#a78bfa', mid: '#e9d5ff', dark: '#1e1038', sub: '普攻第六式 · 飞驰弯月剑气波' },
   ];
+
+  function createBasicAttackInstance(env, spec, outcomeOpts) {
+    var opts = outcomeOpts || {};
+    var isHit = opts.hit !== false;
+    var isCrit = isHit && !!opts.crit;
+    var isBroken = isHit && !!opts.broken;
+    var isParried = isHit && !!opts.parried && !isBroken;
+    var accentCol = isCrit ? '#f59e0b' : (isBroken ? '#ef4444' : (isParried ? '#2dd4bf' : (isHit ? spec.accent : '#94a3b8')));
+    var darkCol = isCrit ? '#3b0712' : (isBroken ? '#2a0407' : (isParried ? '#042f2e' : (isHit ? spec.dark : '#0f172a')));
+    var C = fit([darkCol, accentCol, isHit ? spec.mid : '#cbd5e1', '#ffffff'], 4);
+    var R = new Rng(env.seed), o = env.origin, u = env.primaryTarget, dir = env.dir, sK = env.isPortrait ? 0.92 : 1.12;
+    var unitR = Math.max(26, Math.min(50, Math.max(u.w || 34, u.h || 44) * 0.62)) * sK;
+    var ps = new Particles({ rng: R, ground: function () { return u.footY; }, sparks: [WHITE, C[2], C[1]] });
+
+    // 组合结算反馈实例（未命中 / 破招 / 被化解 / 暴击 / 普通命中；若同时破招+暴击则双层叠加！）
+    var outcomes = [];
+    var hitDelay = spec.mode === 'wave' ? 0.11 : 0.06;
+    if (!isHit) {
+      outcomes.push(createOutcomeFeedback('miss', env, opts.resultVariant, hitDelay));
+    } else {
+      if (isBroken) outcomes.push(createOutcomeFeedback('break', env, opts.resultVariant, hitDelay));
+      if (isParried) outcomes.push(createOutcomeFeedback('parry', env, opts.resultVariant, hitDelay));
+      if (isCrit) outcomes.push(createOutcomeFeedback('crit', env, opts.resultVariant, hitDelay + (isBroken ? 0.03 : 0)));
+      if (!isBroken && !isParried && !isCrit) {
+        outcomes.push(createOutcomeFeedback('hit', env, opts.resultVariant, hitDelay));
+      }
+    }
+
+    var totalDur = Math.min(0.56, Math.max(0.46, outcomes.reduce(function (m, it) { return Math.max(m, it.duration); }, 0.46)));
+    var t = 0, sent = false;
+
+    return {
+      duration: totalDur,
+      countParticles: function () {
+        var c = ps.list.length;
+        for (var i = 0; i < outcomes.length; i++) c += outcomes[i].countParticles();
+        return c;
+      },
+      update: function (dt) {
+        t += dt;
+        if (!sent && t >= hitDelay) {
+          sent = true;
+          if (isHit) {
+            env.hit({
+              casterAction: 'attack',
+              casterId: o.id,
+              stop: isCrit ? 0.032 : 0.018,
+              shake: isCrit ? 0.2 : 0.1,
+              amp: isCrit ? 5.0 : 2.8,
+              targetIds: [u.id],
+              skin: isCrit ? 'crit' : 'gold',
+              damage: Math.round(145 + R.range(-10, 20)),
+              crit: isCrit,
+            });
+          }
+          var sparkCnt = isHit ? 28 : 12;
+          for (var i = 0; i < sparkCnt; i++) {
+            var a = (dir > 0 ? 0 : Math.PI) + R.range(-1.3, 1.3), sp = R.range(85, 290) * sK;
+            ps.spawn(P.SPARK, u.x, u.y, Math.cos(a) * sp, Math.sin(a) * sp - 28, R.range(0.12, 0.28), R.pick([WHITE, C[2], C[1]]), R.range(1.0, 1.8));
+          }
+        }
+        ps.update(dt);
+        for (var oi = 0; oi < outcomes.length; oi++) outcomes[oi].update(dt);
+      },
+      drawBack: function (p) {
+        ps.draw(p, 'back');
+        for (var oi = 0; oi < outcomes.length; oi++) outcomes[oi].drawBack(p);
+      },
+      draw: function (p) {
+        // 1) 攻方→目标凌厉起手掠光（0.00 ~ 0.18s，让普攻来源与落点一目了然！）
+        if (t < 0.2) {
+          drawStrikeApproach(p, o, u, dir, clamp(t / 0.11), C, 1 - smooth(0.09, 0.2, t), sK, !isHit);
+        }
+
+        // 2) 目标处大尺度高对比招式挥击（未命中时自动偏斜至侧上方挥空）
+        var ux = isHit ? u.x : u.x + dir * 14 * sK;
+        var uy = isHit ? u.y : u.y - 18 * sK;
+        var slashAlphaScale = isHit ? 1.0 : 0.72;
+
+        if (spec.mode === 'wave') {
+          // 裂空斩波：攻方身前飞驰弯月剑气直劈目标！
+          if (t < 0.38) {
+            var wq = ease.outQuad(clamp(t / 0.14));
+            var wf = (1 - smooth(0.18, 0.38, t)) * slashAlphaScale;
+            var wx = (o.frontX !== undefined ? o.frontX : o.x) + (ux - (o.frontX !== undefined ? o.frontX : o.x)) * wq;
+            var wy = o.y + (uy - o.y) * wq;
+            drawSlashArc(p, wx - dir * 10 * sK, wy, unitR * 0.88, 10.5 * sK, dir > 0 ? -1.15 : Math.PI - 1.15, dir > 0 ? 1.15 : Math.PI + 1.15, 0.85, C, wf);
+            drawSlashArc(p, wx - dir * 20 * sK, wy, unitR * 0.72, 6.2 * sK, dir > 0 ? -0.95 : Math.PI - 0.95, dir > 0 ? 0.95 : Math.PI + 0.95, 0.85, C, wf * 0.55);
+          }
+        } else if (t >= 0.02 && t < 0.4) {
+          var age = t - 0.02;
+          var fk = (1 - smooth(0.18, 0.38, age)) * slashAlphaScale;
+          var pr = ease.outCubic(clamp(age / 0.13));
+          if (spec.mode === 'thrust') {
+            var sx = ux - dir * unitR * 1.15, ex = ux + dir * unitR * 0.55;
+            var cx = sx + (ex - sx) * pr;
+            p.beam(sx, uy, cx, uy, 6.5 * fk * sK, function (uu, vv) { return vv < 0.35 ? WHITE : (vv < 0.75 ? C[1] : C[0]); }, fk * 0.85);
+            drawPixelSword(p, cx, uy, unitR * 1.25, dir > 0 ? 0 : Math.PI, C, fk, 1.15);
+            for (var rr = 0; rr < 3; rr++) {
+              var rx = ux - dir * (unitR * 0.45 - rr * unitR * 0.36);
+              p.ring(rx, uy, (7 + unitR * 0.42 * pr) * (1 - rr * 0.14), 2.4 * fk, rr === 0 ? WHITE : C[1], fk * 0.9);
+            }
+          } else if (spec.mode === 'downArc') {
+            drawSlashArc(p, ux - dir * unitR * 0.25, uy + 4 * sK, unitR * 0.96, 11.5 * sK, dir > 0 ? -1.55 : -1.6, dir > 0 ? 1.05 : -4.2, pr, C, fk);
+          } else if (spec.mode === 'upArc') {
+            drawSlashArc(p, ux - dir * unitR * 0.25, uy - 2 * sK, unitR * 0.96, 11.0 * sK, dir > 0 ? 1.45 : 1.7, dir > 0 ? -1.2 : 4.35, pr, C, fk);
+          } else if (spec.mode === 'sweep') {
+            drawSlashArc(p, ux - dir * unitR * 0.32, uy, unitR * 1.14, 12.5 * sK, dir > 0 ? -1.28 : 1.88, dir > 0 ? 1.28 : 4.44, pr, C, fk);
+            drawSlashArc(p, ux - dir * unitR * 0.42, uy, unitR * 0.9, 6.5 * sK, dir > 0 ? -1.1 : 2.05, dir > 0 ? 1.1 : 4.25, pr, C, fk * 0.55);
+          } else {
+            drawSlashArc(p, ux - dir * 8 * sK, uy, unitR * 0.96, 11.0 * sK, -1.55, 1.0, pr, C, fk);
+            drawSlashArc(p, ux + dir * 8 * sK, uy, unitR * 0.96, 11.0 * sK, 1.55, 4.1, ease.outCubic(clamp((age - 0.04) / 0.13)), C, fk);
+          }
+          if (isHit && age < 0.15) flare(p, ux, uy, unitR * 0.72 * (1 - age / 0.15), 1 - age / 0.15, C);
+        }
+
+        // 3) 叠加精准结算演出（普通命中 / 未命中 / 破招 / 被化解 / 暴击）
+        for (var oi = 0; oi < outcomes.length; oi++) outcomes[oi].draw(p);
+        ps.draw(p, 'front');
+      },
+    };
+  }
 
   BASICS.forEach(function (spec) {
     FX.register({
@@ -75,58 +547,11 @@
       targetMode: 'single',
       glyph: spec.glyph,
       accent: spec.accent,
-      tags: ['极速弧形刀锋', '银金剑气', '清脆火星'],
-      desc: spec.sub + '：零拖泥带水的弯月像素刀锋与迸射火星。',
-      duration: spec.mode === 'cross' ? 0.48 : 0.44,
+      tags: ['攻方起手轨迹', '高对比大弯月刀锋', '清脆受击火星'],
+      desc: spec.sub + '：攻方起手掠光直贯目标，大尺度暗底亮刃像素刀锋与受击打击爆发。',
+      duration: 0.48,
       create: function (env) {
-        var C = fit(['#1e293b', '#94a3b8', spec.accent, '#ffffff'], 4);
-        var R = new Rng(env.seed), o = env.origin, u = env.primaryTarget, dir = env.dir, sK = env.isPortrait ? 0.88 : 1.08;
-        var ps = new Particles({ rng: R, ground: function () { return u.footY; }, sparks: [WHITE, C[2], C[1]] });
-        var t = 0, sent = false;
-        return {
-          duration: spec.mode === 'cross' ? 0.48 : 0.44,
-          countParticles: function () { return ps.list.length; },
-          update: function (dt) {
-            t += dt;
-            if (!sent && t >= 0.05) {
-              sent = true;
-              env.hit({ casterAction: 'attack', casterId: o.id, stop: 0.018, shake: 0.09, amp: 2.5, targetIds: [u.id], skin: 'gold', damage: Math.round(145 + R.range(-10, 20)) });
-              for (var i = 0; i < 38; i++) {
-                var a = (dir > 0 ? 0 : Math.PI) + R.range(-1.3, 1.3), sp = R.range(95, 310) * sK;
-                ps.spawn(P.SPARK, u.x, u.y, Math.cos(a) * sp, Math.sin(a) * sp - 30, R.range(0.12, 0.3));
-              }
-            }
-            ps.update(dt);
-          },
-          drawBack: function (p) { ps.draw(p, 'back'); },
-          draw: function (p) {
-            if (t >= 0.02 && t < 0.34) {
-              var age = t - 0.02, fk = 1 - smooth(0.14, 0.32, age), pr = ease.outExpo(clamp(age / 0.08));
-              if (spec.mode === 'thrust') {
-                // 穿云疾刺：实体飞剑贯入 + 两圈螺旋破风气环！
-                var sx = u.x - dir * 32 * sK, ex = u.x + dir * 16 * sK;
-                var cx = sx + (ex - sx) * pr;
-                drawPixelSword(p, cx, u.y, 34 * sK, dir > 0 ? 0 : Math.PI, C, fk, 1.05);
-                for (var rr = 0; rr < 2; rr++) {
-                  var rx = u.x - dir * (12 - rr * 14) * sK;
-                  p.ring(rx, u.y, (6 + 9 * pr) * sK, 1.8 * fk, rr === 0 ? WHITE : C[2], fk * 0.85);
-                }
-              } else if (spec.mode === 'downArc') {
-                drawSlashArc(p, u.x - dir * 10 * sK, u.y + 4 * sK, 26 * sK, 8.5 * sK, dir > 0 ? -1.45 : -1.7, dir > 0 ? 0.95 : -4.1, pr, C, fk);
-              } else if (spec.mode === 'upArc') {
-                drawSlashArc(p, u.x - dir * 10 * sK, u.y - 2 * sK, 26 * sK, 8.0 * sK, dir > 0 ? 1.35 : 1.8, dir > 0 ? -1.15 : 4.3, pr, C, fk);
-              } else if (spec.mode === 'sweep') {
-                drawSlashArc(p, u.x - dir * 14 * sK, u.y, 32 * sK, 10.0 * sK, dir > 0 ? -1.2 : 1.95, dir > 0 ? 1.2 : 4.35, pr, C, fk);
-              } else {
-                // 双绝交错：正反两道弯月双绝弧交错斩！
-                drawSlashArc(p, u.x - dir * 8 * sK, u.y, 26 * sK, 8.5 * sK, -1.5, 0.9, pr, C, fk);
-                drawSlashArc(p, u.x + dir * 8 * sK, u.y, 26 * sK, 8.5 * sK, 1.6, 4.0, ease.outExpo(clamp((age - 0.03) / 0.08)), C, fk);
-              }
-              if (age < 0.13) flare(p, u.x, u.y, 22 * sK * (1 - age / 0.13), 1 - age / 0.13, C);
-            }
-            ps.draw(p, 'front');
-          },
-        };
+        return createBasicAttackInstance(env, spec, env.extra || { hit: true });
       },
     });
   });
@@ -624,40 +1049,70 @@
     accent: '#ffef9f',
     tags: ['立体八芒白金刃星', '双重极速震环', '顿帧震屏跳大字'],
     desc: '通用暴击爆裂反馈：骤绽立体八芒白金极光刃星 + 双重冲击波环 + 顿帧震屏与大字！',
+    duration: 0.52,
+    create: function (env) {
+      var ex = env.extra || {};
+      return createOutcomeFeedback('crit', env, ex.resultVariant, 0);
+    },
+  });
+
+  // =========================================================================
+  // 13b. 演武画廊可独立点播的未命中 / 破招 / 被化解三态演示条目
+  // =========================================================================
+  FX.register({
+    id: 'feedback.miss',
+    category: 'feedback',
+    name: '反馈·闪避未命中',
+    subtitle: '普攻未命中 · 身法残影 / 掠空斩偏 / 轻烟遁步三式随机',
+    element: 'water',
+    elementLabel: '闪避反馈',
+    targetMode: 'single',
+    glyph: '闪',
+    accent: '#38bdf8',
+    tags: ['身法双残影', '掠空斩偏风纹', '轻烟遁步'],
+    desc: '攻击未命中/被闪避时在 3 种随机身法与掠空风纹像素演出中自动切换。',
     duration: 0.48,
     create: function (env) {
-      var G = fit(FX.PAL.gold, 7), R = new Rng(env.seed), u = env.primaryTarget, sK = env.isPortrait ? 0.88 : 1.1;
-      var ps = new Particles({ rng: R, ground: function () { return u.footY; }, sparks: [WHITE, G[5], G[4]] });
-      var t = 0, sent = false;
-      return {
-        duration: 0.48,
-        countParticles: function () { return ps.list.length; },
-        update: function (dt) {
-          t += dt;
-          if (!sent && t >= 0.03) {
-            sent = true;
-            env.hit({ stop: 0.038, shake: 0.24, amp: 5.8, targetIds: [u.id], skin: 'crit', damage: 888, crit: true, badge: '致命暴击' });
-            for (var i = 0; i < 72; i++) {
-              var a = R.range(0, TAU), sp = R.range(120, 430) * sK;
-              ps.spawn(i % 3 === 0 ? P.STAR : P.SPARK, u.x, u.y, Math.cos(a) * sp, Math.sin(a) * sp - 45, R.range(0.14, 0.34), R.pick([WHITE, G[5], G[4]]), R.range(1.0, 2.3));
-            }
-          }
-          ps.update(dt);
-        },
-        drawBack: function (p) { ps.draw(p, 'back'); },
-        draw: function (p) {
-          var u2 = clamp(t / 0.42), fk = 1 - u2;
-          // 立体八芒白金刃星
-          for (var b = 0; b < 8; b++) {
-            var a = (b * TAU) / 8, len = (b % 2 === 0 ? 44 : 24) * sK * ease.outExpo(clamp(t / 0.1));
-            var nx = -Math.sin(a) * (b % 2 === 0 ? 4.2 : 2.2) * sK * fk, ny = Math.cos(a) * (b % 2 === 0 ? 4.2 : 2.2) * sK * fk;
-            p.poly([[u.x + nx, u.y + ny], [u.x + Math.cos(a) * len, u.y + Math.sin(a) * len], [u.x - nx, u.y - ny]], b % 2 === 0 ? WHITE : G[4], fk);
-          }
-          p.ring(u.x, u.y, (8 + 46 * ease.outCubic(u2)) * sK, 4.4 * fk, u2 < 0.25 ? WHITE : G[4], fk);
-          p.ring(u.x, u.y, (5 + 28 * ease.outCubic(u2)) * sK, 2.6 * fk, G[5], fk);
-          ps.draw(p, 'front');
-        },
-      };
+      var ex = env.extra || {};
+      return createBasicAttackInstance(env, BASICS[(env.seed | 0) % BASICS.length], { hit: false, resultVariant: ex.resultVariant });
+    },
+  });
+
+  FX.register({
+    id: 'feedback.break',
+    category: 'feedback',
+    name: '反馈·强破架势（破招）',
+    subtitle: '破招打击 · 碎甲崩盾 / 裂星贯破 / 断刃重震三式随机',
+    element: 'fire',
+    elementLabel: '破招反馈',
+    targetMode: 'single',
+    glyph: '破',
+    accent: '#ef4444',
+    tags: ['碎盾飞片', '六向裂星', '猩红重震'],
+    desc: '触发破招时在碎甲崩盾、裂星贯破与断刃重震 3 种霸道赤红碎防特效中随机切换。',
+    duration: 0.52,
+    create: function (env) {
+      var ex = env.extra || {};
+      return createBasicAttackInstance(env, BASICS[(env.seed | 0) % BASICS.length], { hit: true, broken: true, resultVariant: ex.resultVariant });
+    },
+  });
+
+  FX.register({
+    id: 'feedback.parry',
+    category: 'feedback',
+    name: '反馈·拆招化解（格挡）',
+    subtitle: '被化解 · 青玉六角御盾 / 太极卸力 / 兵刃弹反三式随机',
+    element: 'wood',
+    elementLabel: '化解反馈',
+    targetMode: 'single',
+    glyph: '化',
+    accent: '#2dd4bf',
+    tags: ['青玉八卦御盾', '太极双鱼卸力', '兵刃弹反火花'],
+    desc: '攻击被化解/拆招时在青玉六角御盾、太极卸力旋涡与兵刃交锋弹反 3 种随机演出中切换。',
+    duration: 0.5,
+    create: function (env) {
+      var ex = env.extra || {};
+      return createBasicAttackInstance(env, BASICS[(env.seed | 0) % BASICS.length], { hit: true, parried: true, resultVariant: ex.resultVariant });
     },
   });
 
@@ -729,126 +1184,65 @@
   });
 
   // =========================================================================
-  // 15. 正式通用普攻分发器（feedback.attack：五式连段 + 闪避掠风态，供正式战斗直接调用）
+  // 15. 正式通用普攻分发器（feedback.attack：6 式随机招式 × 5 态各 3 种随机结算特效）
   // =========================================================================
   var ATTACK_VARIANT_MAP = {
-    'slash-down': 'basic.slash-1',
-    'slash-up': 'basic.slash-2',
-    thrust: 'basic.thrust-3',
-    sweep: 'basic.sweep-4',
-    cross: 'basic.cross-5',
+    'slash-down': 0,
+    'slash-up': 1,
+    thrust: 2,
+    sweep: 3,
+    cross: 4,
+    'crescent-wave': 5,
   };
-  var ATTACK_VARIANT_LIST = ['basic.slash-1', 'basic.slash-2', 'basic.thrust-3', 'basic.sweep-4', 'basic.cross-5'];
 
   FX.register({
     id: 'feedback.attack',
     category: 'feedback',
     hiddenInGallery: true,
-    name: '反馈·通用五式普攻',
-    subtitle: '正式战斗通用普攻 · 五式弯月剑弧与疾刺',
+    name: '反馈·通用六式普攻与五态结算',
+    subtitle: '正式战斗通用普攻 · 6 式随机刀锋 + 命中/未命中/破招/化解/暴击 15 态随机',
     element: 'none',
     elementLabel: '通用普攻',
     targetMode: 'single',
     glyph: '攻',
     accent: '#fde047',
-    duration: 0.46,
+    duration: 0.52,
     create: function (env) {
       var ex = env.extra || {};
-      // 闪避（hit === false）：轻盈掠风青白气刃，无血光震颤
-      if (ex.hit === false) {
-        var W = fit(['#1e293b', '#64748b', '#cbd5e1', '#ffffff'], 4);
-        var u = env.primaryTarget || env.origin, dir = env.dir || 1, sK = env.isPortrait ? 0.86 : 1.04;
-        var t = 0;
-        return {
-          duration: 0.34,
-          countParticles: function () { return 6; },
-          update: function (dt) { t += dt; },
-          draw: function (p) {
-            var fk = 1 - smooth(0.14, 0.34, t), pr = ease.outCubic(clamp(t / 0.12));
-            drawSlashArc(p, u.x - dir * 10 * sK, u.y, 26 * sK, 3.6 * sK, -1.1, 0.9, pr, W, fk * 0.55);
-          },
-        };
-      }
       var v = ex.attackVariant;
-      var subId = typeof v === 'string' && ATTACK_VARIANT_MAP[v]
+      var idx = typeof v === 'string' && ATTACK_VARIANT_MAP[v] !== undefined
         ? ATTACK_VARIANT_MAP[v]
-        : ATTACK_VARIANT_LIST[(typeof v === 'number' ? Math.abs(v | 0) : (env.seed | 0)) % 5];
-      var subDef = FX.byId[subId];
-      if (subDef && typeof subDef.create === 'function') {
-        return subDef.create(env);
-      }
-      return { duration: 0.36, update: function () {}, draw: function () {} };
+        : (typeof v === 'number' ? Math.abs(v | 0) : Math.abs(env.seed | 0)) % BASICS.length;
+      var spec = BASICS[idx] || BASICS[0];
+      return createBasicAttackInstance(env, spec, {
+        hit: ex.hit !== false,
+        crit: !!ex.crit,
+        broken: !!ex.broken,
+        parried: !!ex.parried,
+        resultVariant: ex.resultVariant,
+      });
     },
   });
 
   // =========================================================================
-  // 16. 破招 / 拆招 / 受击短促激荡反馈（feedback.impact）
+  // 16. 主动技能破招 / 被化解 / 普通受击随机激荡反馈（feedback.impact）
   // =========================================================================
   FX.register({
     id: 'feedback.impact',
     category: 'feedback',
     hiddenInGallery: true,
-    name: '反馈·破招拆招激荡',
-    subtitle: '通用打击反馈 · 破招猩红裂星 / 拆招青玉盾弹',
+    name: '反馈·破招拆招受击随机激荡',
+    subtitle: '通用打击反馈 · 破招碎甲裂星 / 被化解御盾太极 / 受击火花各 3 式随机',
     element: 'none',
     elementLabel: '受击反馈',
     targetMode: 'single',
     glyph: '震',
     accent: '#f97316',
-    duration: 0.38,
+    duration: 0.5,
     create: function (env) {
       var ex = env.extra || {};
-      var isBroken = !!ex.broken, isParried = !!ex.parried && !isBroken;
-      var pal = isBroken
-        ? fit(['#450a0a', '#dc2626', '#fb923c', '#fef08a', '#ffffff'], 5)
-        : isParried
-          ? fit(['#064e3b', '#0d9488', '#5eead4', '#ccfbf1', '#ffffff'], 5)
-          : fit(['#1e293b', '#f59e0b', '#fde047', '#ffffff'], 4);
-      var R = new Rng(env.seed), u = env.primaryTarget || env.origin, sK = env.isPortrait ? 0.85 : 1.05;
-      var ps = new Particles({ rng: R, ground: function () { return u.footY; }, sparks: [WHITE, pal[pal.length - 2], pal[pal.length - 3]] });
-      var t = 0, burst = false;
-      return {
-        duration: 0.38,
-        countParticles: function () { return ps.list.length; },
-        update: function (dt) {
-          t += dt;
-          if (!burst && t >= 0.01) {
-            burst = true;
-            var cnt = isBroken ? 44 : 28;
-            for (var i = 0; i < cnt; i++) {
-              var a = R.range(0, TAU), sp = R.range(90, isBroken ? 320 : 220) * sK;
-              ps.spawn(i % 3 === 0 ? P.STAR : P.SPARK, u.x, u.y, Math.cos(a) * sp, Math.sin(a) * sp - 25, R.range(0.12, 0.28), R.pick([WHITE, pal[pal.length - 2], pal[1]]), R.range(0.9, 1.8));
-            }
-          }
-          ps.update(dt);
-        },
-        draw: function (p) {
-          var q = clamp(t / 0.36), fk = 1 - q;
-          if (isParried) {
-            // 青玉六角御盾弹反光环
-            var r = (12 + 20 * ease.outCubic(q)) * sK;
-            var pts = [];
-            for (var i = 0; i < 6; i++) {
-              var a = (i * TAU) / 6 + t * 2.2;
-              pts.push([u.x + Math.cos(a) * r, u.y + Math.sin(a) * r]);
-            }
-            for (var j = 0; j < 6; j++) p.line(pts[j][0], pts[j][1], pts[(j + 1) % 6][0], pts[(j + 1) % 6][1], j % 2 ? WHITE : pal[2], fk);
-            p.ring(u.x, u.y, r * 0.82, 2.6 * fk, pal[2], fk * 0.85);
-          } else if (isBroken) {
-            // 猩红破招碎裂星爆
-            for (var k = 0; k < 6; k++) {
-              var ba = (k * TAU) / 6 + 0.35;
-              var bl = (16 + 24 * ease.outExpo(clamp(t / 0.1))) * sK;
-              p.beam(u.x, u.y, u.x + Math.cos(ba) * bl, u.y + Math.sin(ba) * bl, 3.2 * fk * sK, k % 2 ? WHITE : pal[2], fk);
-            }
-            p.ring(u.x, u.y, (10 + 34 * ease.outCubic(q)) * sK, 3.6 * fk, pal[2], fk);
-          } else {
-            p.ring(u.x, u.y, (8 + 24 * ease.outCubic(q)) * sK, 2.8 * fk, pal[2], fk);
-          }
-          p.glow(u.x, u.y, 26 * sK, pal[pal.length - 2], 0.42 * fk);
-          ps.draw(p, 'front');
-        },
-      };
+      var kind = ex.broken ? 'break' : (ex.parried ? 'parry' : 'hit');
+      return createOutcomeFeedback(kind, env, ex.resultVariant, 0);
     },
   });
 

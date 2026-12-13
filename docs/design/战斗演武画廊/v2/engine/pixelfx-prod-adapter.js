@@ -51,7 +51,17 @@
   function measureUnit(el, fallbackSide) {
     if (!stage) return null;
     if (el && typeof el.getBoundingClientRect === 'function') {
-      var m = stage.measureEl(el);
+      var targetEl = el;
+      if (typeof el.querySelector === 'function') {
+        var avatarStage = el.querySelector('.arena-avatar-stage');
+        if (avatarStage && typeof avatarStage.getBoundingClientRect === 'function') {
+          var ar = avatarStage.getBoundingClientRect();
+          if (ar && ar.width >= 16 && ar.height >= 16) {
+            targetEl = avatarStage;
+          }
+        }
+      }
+      var m = stage.measureEl(targetEl);
       if (m && isFinite(m.x) && isFinite(m.y)) {
         var key = typeof el.getAttribute === 'function' ? (el.getAttribute('data-actor-key') || '') : '';
         return {
@@ -239,7 +249,7 @@
       if (id === 'feedback.attack' && attackVariant === undefined) {
         var ak = ctx.attackerKey || side;
         var cur = comboByActor[ak] || 0;
-        comboByActor[ak] = (cur + 1) % 5;
+        comboByActor[ak] = (cur + 1) % 6;
         attackVariant = cur;
       }
 
@@ -247,6 +257,7 @@
         side: side,
         attackerKey: ctx.attackerKey,
         attackVariant: attackVariant,
+        resultVariant: ctx.resultVariant,
         element: ctx.element || (ctx.skill && ctx.skill.element) || 'none',
         castMs: ctx.castMs || ctx.durationMs || (ctx.skill && ctx.skill.castMilliseconds) || 1200,
         crit: !!ctx.crit,

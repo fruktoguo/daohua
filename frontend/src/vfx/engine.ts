@@ -27,6 +27,7 @@ export interface VfxPlayContext {
   readonly side?: 'ally' | 'enemy'
   readonly attackerKey?: string
   readonly attackVariant?: number | string
+  readonly resultVariant?: number
   readonly casterEl?: HTMLElement | null
   readonly targetEl?: HTMLElement | null
   readonly targetEls?: readonly HTMLElement[]

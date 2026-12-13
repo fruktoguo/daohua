@@ -317,20 +317,38 @@ function createHeadlessPixelFxSandbox() {
   }
 }
 
-test('feedback.attack：PixelFX 五式通用普攻轮换（2x 原版复古密度、显式序号/别名/多单位独立/闪避态）', () => {
+test('feedback.attack：PixelFX 六式随机普攻与五态随机结算（普通/命中/未命中/破招/被化解/暴击均清晰可见）', () => {
   const { VFX, pixelStage, allyEl, enemyEl, topEnemyEl, bottomAllyEl, stepRaf } = createHeadlessPixelFxSandbox()
   assert.equal(VFX.isPixelFX, true)
   assert.equal(pixelStage.pixelScale, 2, '正式生产模式默认使用 2x 原版复古像素粒度')
   assert.equal(pixelStage.resScale, 1)
   assert.equal(VFX.has('feedback.attack'), true)
+  assert.equal(VFX.has('feedback.miss'), true)
+  assert.equal(VFX.has('feedback.break'), true)
+  assert.equal(VFX.has('feedback.parry'), true)
+  assert.equal(VFX.has('feedback.crit'), true)
+  assert.equal(VFX.has('basic.wave-6'), true)
 
-  // 1. 显式播放第 0..4 式与别名，确保均正常创建活跃实例并无异常绘制
-  const aliases = ['slash-down', 'slash-up', 'thrust', 'sweep', 'cross']
-  for (let i = 0; i < 5; i++) {
+  const measurePeakPixels = () => {
+    let peak = 0
+    for (let f = 0; f < 10; f++) {
+      stepRaf(30)
+      let nonZero = 0
+      const buf = pixelStage.sOut32
+      for (let k = 0; k < buf.length; k++) if (buf[k] !== 0) nonZero++
+      if (nonZero > peak) peak = nonZero
+    }
+    return peak
+  }
+
+  // 1. 显式播放第 0..5 式与别名，确保六式均在 <= 600ms 内绘制出高密度清晰像素
+  const aliases = ['slash-down', 'slash-up', 'thrust', 'sweep', 'cross', 'crescent-wave']
+  for (let i = 0; i < 6; i++) {
     VFX.clear()
     const dur = VFX.play('feedback.attack', {
       side: 'ally',
       attackVariant: i % 2 === 0 ? i : aliases[i],
+      resultVariant: i % 3,
       casterEl: allyEl,
       targetEl: enemyEl,
       element: 'none',
@@ -339,19 +357,49 @@ test('feedback.attack：PixelFX 五式通用普攻轮换（2x 原版复古密度
     })
     assert.ok(dur > 0 && dur <= 600, `第 ${i} 式普攻时长应在 (0, 600] ms 内，实际 ${dur}`)
     assert.ok(VFX.activeCount().total > 0)
-    stepRaf(34)
-    stepRaf(34)
+    const peak = measurePeakPixels()
+    assert.ok(peak >= 600, `第 ${i} 式普攻（${aliases[i]}）可见像素偏低：${peak}`)
   }
 
-  // 2. 竖屏上下对阵 + 多出手单位独立轮换
+  // 2. 五种普攻结果态（普通命中 / 未命中 / 破招 / 被化解 / 暴击 + 破招暴击双叠）× 各 3 种随机变体全覆盖验收
+  const outcomeCases = [
+    { label: '普通命中', flags: { hit: true, crit: false, broken: false, parried: false }, minPx: 700 },
+    { label: '未命中闪避', flags: { hit: false, crit: false, broken: false, parried: false }, minPx: 500 },
+    { label: '破招碎防', flags: { hit: true, crit: false, broken: true, parried: false }, minPx: 1100 },
+    { label: '被化解格挡', flags: { hit: true, crit: false, broken: false, parried: true }, minPx: 900 },
+    { label: '致命暴击', flags: { hit: true, crit: true, broken: false, parried: false }, minPx: 1400 },
+    { label: '破招暴击双叠', flags: { hit: true, crit: true, broken: true, parried: false }, minPx: 1800 },
+  ]
+  for (const oc of outcomeCases) {
+    for (let rv = 0; rv < 3; rv++) {
+      VFX.clear()
+      const dur = VFX.play('feedback.attack', {
+        side: 'ally',
+        attackVariant: rv,
+        resultVariant: rv,
+        casterEl: allyEl,
+        targetEl: enemyEl,
+        damage: oc.flags.hit ? 240 : 0,
+        ...oc.flags,
+      })
+      assert.ok(dur > 0 && dur <= 600, `${oc.label} 变体 ${rv} 时长超标：${dur}`)
+      const peak = measurePeakPixels()
+      assert.ok(peak >= oc.minPx, `${oc.label} 变体 ${rv} 峰值可见像素 ${peak} < 下限 ${oc.minPx}`)
+    }
+  }
+
+  // 3. 竖屏上下对阵 + 多出手单位独立轮换
   VFX.clear()
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     VFX.play('feedback.attack', {
       side: 'ally',
       attackerKey: 'player',
       casterEl: bottomAllyEl,
       targetEl: topEnemyEl,
-      hit: true,
+      hit: i !== 2,
+      broken: i === 3,
+      parried: i === 4,
+      crit: i === 5,
     })
     VFX.play('feedback.attack', {
       side: 'enemy',
@@ -364,18 +412,6 @@ test('feedback.attack：PixelFX 五式通用普攻轮换（2x 原版复古密度
     assert.ok(VFX.activeCount().total > 0)
   }
 
-  // 3. 闪避（hit: false）仍可优雅挥出掠风气刃并自动结束
-  VFX.clear()
-  const dodgeDur = VFX.play('feedback.attack', {
-    side: 'ally',
-    attackVariant: 0,
-    casterEl: allyEl,
-    targetEl: enemyEl,
-    damage: 0,
-    hit: false,
-  })
-  assert.ok(dodgeDur > 0 && dodgeDur <= 400)
-  stepRaf(34)
   VFX.dispose()
 })
 

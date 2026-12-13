@@ -407,11 +407,13 @@ export class CombatVfxRuntime {
     const attackVariant = !abilityId
       ? this.nextBasicAttackVariant(batch.canonicalAttackerKey)
       : undefined
+    const resultVariant = !abilityId ? Math.floor(Math.random() * 3) : undefined
 
     const ctx: VfxPlayContext = {
       side,
       attackerKey: !abilityId ? batch.canonicalAttackerKey : undefined,
       attackVariant,
+      resultVariant,
       casterEl,
       targetEl: primaryTargetEl,
       targetEls,
@@ -436,20 +438,9 @@ export class CombatVfxRuntime {
       this.engine.play(vfxId, ctx)
     }
 
-    // 普攻暴击额外叠加金耀暴击爆发反馈（各独立技能内部已自行处理 ctx.crit）
-    if (!abilityId && batch.anyCrit && batch.anyHit && primaryTargetEl && this.engine.has('feedback.crit')) {
-      this.engine.play('feedback.crit', {
-        side,
-        casterEl,
-        targetEl: primaryTargetEl,
-        targetEls,
-        crit: true,
-        damage: batch.totalDamage,
-      })
-    }
-
-    // 破招 / 拆招补充短促受击激荡波纹
-    if ((batch.anyBroken || batch.anyParried) && primaryTargetEl && this.engine.has('feedback.impact')) {
+    // 主动功法（abilityId 非空）破招 / 被化解补充随机受击激荡反馈；
+    // 普攻（!abilityId）已在 feedback.attack 内一站式精准整合 6 式招式与 5 态（命中/未命中/破招/被化解/暴击）随机演出，避免重复叠播。
+    if (abilityId && (batch.anyBroken || batch.anyParried) && primaryTargetEl && this.engine.has('feedback.impact')) {
       this.engine.play('feedback.impact', {
         side,
         casterEl,
@@ -616,11 +607,17 @@ export class CombatVfxRuntime {
     this.engine.dispose()
   }
 
+  /** 普攻 6 式防连重随机选择：每刀从 6 种大尺度像素兵刃招式中随机抽取，绝不与上一刀重复 */
   private nextBasicAttackVariant(canonicalAttackerKey: string): number {
     const key = canonicalAttackerKey || 'default'
-    const current = this.basicAttackComboByActor.get(key) ?? 0
-    this.basicAttackComboByActor.set(key, (current + 1) % 5)
-    return current
+    const prev = this.basicAttackComboByActor.get(key)
+    const count = 6
+    let next = Math.floor(Math.random() * count)
+    if (prev !== undefined && next === prev) {
+      next = (next + 1 + Math.floor(Math.random() * (count - 1))) % count
+    }
+    this.basicAttackComboByActor.set(key, next)
+    return next
   }
 
   private createCastRingSafetyTimer(canonicalKey: string, remainingMs: number): ReturnType<typeof setTimeout> {
