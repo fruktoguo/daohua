@@ -15,6 +15,8 @@
 | `FB-PEND-006` | `1b566c90-3f41-47a0-9597-a533a44238fa` | `2026-12-11 16:21:50` | 叶天帝 (`89442d37-1bdb-476e-a7a5-a7ffc0962ae8`, Lv.30) | 阴阳转化异常 | 「双极转换·阳/阴」（吟唱 `1.0s`、冷却 `60s`、增益 `60s`）若已完成 `1.0s` 吟唱，其 Buff 可正常经 `SoloConversionCarry` 跨搜寻期延续至下一波；但在波末收尾窗口存在两条「未完成吟唱即进入寻怪阶段」路径（① 致死一击命中后 `ICombatPveNextActionPhase` 先于 `PlayerWon` 触发起手吟唱，② `1.0s` 吟唱读条期间由阵盘反击/燃烧 DoT/队友击杀清空怪物转入 `Search`），由于 `CombatSkillTags.Start` 在起手瞬间即预提交 `SkillCooldownUntil = castEndAt + 60s` 且 `PlayerCombatSkillState.AdvanceIdle` 明确规定“离开战斗取消吟唱；已支付的灵力不退还”，与总纲 §7.7.2“吟唱完成才扣蓝进冷却”存在口径冲突，改动直接影响全局 PvE 技能排程/DPS 与 `parityCases.json` 冻结黄金对拍基线 | 方案 A（推荐 · 对齐总纲 §7.7.2）：全敌方阵亡时跳过 `DecideNextAction`，且波次结束/脱战取消未完成吟唱时回退本次预锁冷却（及预扣灵力），同步更新双端引擎与 `parityCases.json`；方案 B：波间 `Search` 相位冻结并跨波保留未完成吟唱进度而非在 `AdvanceIdle` 取消；方案 C：维持现行 `AdvanceIdle` 脱战取消吟唱不退还约定并仅拦截全灭当拍的多余 `DecideNextAction` | `[待裁定]` |
 | `FB-PEND-007` | `503c5fd6-d733-419f-a738-7686377e84b2` | `2026-12-12 09:04:33` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.19) | 强化界面可视化 | 玩家在长线强化（`+5 → +15`、`protectLevel = 10`，已跑 `2,330` 轮冲到 `+10` 掉回 `+9` 未达起护线直接归零至 `+1`）时诉求：① 强化页下方增加「波动曲线」可视化；② 给出当前强化策略达成目标的「预算成本」。涉及两层关键取舍：(1) 波动曲线语义与持久化红线——服务端 `ActionEnhancementRecord` 仅存 `1..20` 各阶聚合频次而无逐轮序列，且 `AGENTS.md §3` 禁止 `player_state_sections` 沉淀单人高频过程历史：纯前端在线采样无法覆盖离线挂机/冷补算轮次，服务端加定长环形缓冲则涉及 `SectionCodec v60→v61` 与协议扩展，抑或做理论概率/成本分位分布曲线；(2) 预算成本口径与三栏紧凑版面——吸收态马尔可夫链仅展示分项期望均值（轮次/灵石/护材/耗时）还是含 `P50/P90` 欧非波动带、持续消耗品余量耗尽折算或总灵石等效折算，以及三栏紧凑布局（`frontend/AGENTS.md §1`）下通栏底卡 vs 第三栏子页签切换 | 方案 A（推荐 · 纯前端零协议改动）：吸收态马尔可夫链实时解算当前策略期望预算（轮次/灵石/护材/耗时 + `P50/P90` 分位区间，并提示更优起护线对比）+ 前端监听在线强化等级变化绘最近 `N` 轮走势折线（离线段标断点）置于右栏子页签或紧凑底栏；方案 B（全场景连续走势）：在 `ActionEnhancementRecord` 增定长 `byte[]` 环形缓冲（如最近 120 轮等级）随 `v60→v61` 同步离线/多端强化走势曲线 + 前端马尔可夫期望预算；方案 C：不记录历史轨迹，仅新增「策略预算与成本概率分布曲线（P10~P95 波动曲线）」纯前端推演面板 | `[待裁定]` |
 | `FB-PEND-008` | `8e81aaef-f1ef-4e64-b64b-148e359466c3` | `2026-12-12 12:14:57` | 叶天帝 (`89442d37-1bdb-476e-a7a5-a7ffc0962ae8`, Lv.31) | 快捷挂队列 | 玩家在大地图（`WorldMapPanel`）点击地点「产出资源」胶囊（如荧石铜渊的赤铜矿，当前弹出 `ItemActionMenuPopover`：图鉴/交易/分享）时诉求新增「快速队列」选项。涉及跨前后端协议与三项核心设计取舍：(1) **异地节点入队与协议/准入规则**——玩家在地图页常浏览非当前驻留节点（含从图鉴跳转地点），但现行 `ActionIntentRequest`（`src/Protocol/Contracts.cs:525`）不含 `AnchorNodeId`，且 `EcsPlayerRuntimeAdapter.cs:770-776`（总纲 §8.3）在 `effectiveNodeId` 不属于 `AllowedNodeIds` 时直接拒绝 `WRONG_LOCATION`，而 `world.travel` 恒为 `EnqueuePriority` 会打断当前队首行动（如玩家正排队 333 轮炼器/精炼），`AutoTravelEnabled` 又默认关闭；(2) **「快速队列」交互形态**——是一键静默追加队尾（默认无限 `-1` 轮会阻断队列循环后续轮转，或固定轮次，且如何自动挂载 `useActionLoadout` 记忆配装），还是唤起 `ActionModal` 选次数/配装/立即开始或入队；(3) **覆盖范围**——仅地图「产出资源」采集/挖掘行动，还是同步支持地图「栖息生灵」快捷讨伐 | 方案 A（推荐 · 扩展协议支持显式 `AnchorNodeId` 异地锚定入队 + 地图资源菜单唤起 `ActionModal` / 一键入队）：`ActionIntentRequest` 新增可选 `AnchorNodeId`，服务端按显式锚点校验 `WRONG_LOCATION`（异地入队且未开自动移动时提示或联动开启 `AutoTravelEnabled`），地图资源菜单前置「采集/挖掘入队…」（唤起绑定该地点锚点的 `ActionModal` 可选次数与配装，或并列提供一键入队）；方案 B（零后端改动 · 仅驻留本地/队尾已规划赶往该地时可入队）：在 `WorldMapPanel` 注入 `ActionModal`，本地节点直接打开行动配置弹窗，异地节点菜单显示「前往此地」或先规划赶路；方案 C：支持将 `world.travel` 作为非优先队尾条目（`priority=false`）与采集行动成对顺序追加进队列 | `[待裁定]` |
+| `FB-PEND-009` | `0ff24a50-02ae-450c-896a-845e4496a693` | `2026-12-12 22:38:07` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`) | 还是关于之前配装的问题 | 针对前帖 `f9b2dfa5` 机制说明的进一步追问与诉求：当原队列行动入队时选「不使用配装（`LoadoutPreset = null`）」、中途插队执行带生活配装的行动后，原队列恢复时是否应自动还原至插队前的配装状态（或将「不配置」视作入队时刻的隐藏配装快照）。涉及核心队列配装交互语义的正负取舍：① 若每个行动强制切入/切出快照，玩家挂机期间手动微调装备/技能/消耗品会被后续“切出还原”或“隐藏快照”覆盖导致反直觉；② 改变现行「未绑定配装 = 沿用当前穿戴」语义会影响习惯先切一次配装再续挂后续未绑配装队列的玩家，且涉及 `ActionIntent` / `ActionQueueEntry` 存档协议扩展 | 方案 A（推荐 · 仅对「优先插队抢占」增加可选回切，或保持现行显式绑定语义并在插队切装时二次提示）：若原队首无预设且即将被带预设的 `Priority` 插队抢占，可在插队时记录一次性临时回切快照（玩家期间手动换装则失效）或前端弹窗提示「原队列未绑定配装，插队切装后不会自动切回」；方案 B（全队列隐藏快照）：入队选「不使用」时自动 `Capture` 当前穿戴作为隐藏 `LoadoutPreset`（需裁定与手动换装/装备强化消耗的冲突处理）；方案 C：维持现行「仅显式绑定配装才自动切装」设定并补充界面文案提示 | `[待裁定]` |
+| `FB-PEND-010` | `1c7cc247-0d39-4cf0-aada-7dda21bd44d2` | `2026-12-12 22:19:26` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`) | <战斗>频道的日志里，看不到符箓的释放和效果？ | 服务端 `CombatActionRules.cs:1977` 实际已为战斗符箓（雷击符/血剑符/怒焰符/玄盾符等）生成详细 `auto-use.activated` 伤害/护盾/异常日志并下发至 `combat` 频道；但前端 `gameLogService.ts:93-95` 的 `isSuppressedLogTemplate` 将所有 `自动使用 ` 前缀事件统一静默过滤不入库（仅透传 `subscribeRawBatch` 播放战斗 VFX 飘字，且 `gameLogService.test.mjs:356-374` 明确锁定了 `channel: 'combat'` 下 `自动使用 止血散` 亦须被过滤的契约）。放开战斗符箓日志展示 vs 保持防刷屏静默过滤存在体验正负取舍，且需调整既有单测契约 | 方案 A（推荐 · 精细化豁免战斗进攻/护盾/特效符箓日志）：保留 `system` 频道及普通回血/回蓝丹药的静默过滤防刷屏，仅放行战斗中带有直接伤害/护盾/状态效果的符箓（或提供「战斗日志显示消耗品/符箓」开关）并同步更新 `gameLogService.test.mjs`；方案 B（全量放开 `combat` 频道 `自动使用` 日志）：仅过滤 `system` 频道持续消耗品与耗尽提示；方案 C：维持现行「文本日志静默、仅播战斗画布 VFX/飘字」的防刷屏设定并回复说明 | `[待裁定]` |
 
 ## 已自动采纳并落地记录（`auto_adopted`）
 
@@ -183,6 +185,39 @@
   - **方案 A（推荐 · 扩展 `ActionIntentRequest.AnchorNodeId` 支持全图任意已解锁节点锚定入队 + 菜单唤起 `ActionModal`）**：① 在 `ActionIntentRequest` 与服务端 `action.enqueue` 新增可选 `AnchorNodeId`（校验节点存在、隐藏节点神识已感知且满足 `AllowedNodeIds / ExcludedNodeIds`，同步修订总纲 §2.4 / §8.3）；② `ItemTooltipTarget` 透传 `menuLeadingItems`（或 `WorldMapPanel` 外包 `ItemActionMenuPopover`），在地图「产出资源」菜单首项增加「配置队列 / 采集入队」（唤起预绑定 `anchorNodeId = selectedNode.nodeId` 的 `ActionModal`，若异地入队且 `autoTravelEnabled` 未开则自动开启或附勾选提示），兼顾当前节点与全图异地规划且不误打断在途生产。
   - **方案 B（纯前端零协议改动 · 区分当前节点与异地节点）**：不改后端协议；当 `selectedNode` 为当前驻留节点（或队列前方最后一条 `world.travel` 已指向 `selectedNode`）时，资源菜单首项直接提供「快速入队（唤起 `ActionModal` 或一键按记忆配装入队）」；当 `selectedNode` 为异地节点时，菜单项显示为「启程前往（抵达后可采集）」或灰显提示需先在当前地点。
   - **方案 C（支持 `world.travel` 队尾顺序排队 + 一键「赶路并采集」组合入队）**：扩展 `world.travel`（或 `action.enqueue` `actionId = "world.travel"`，`priority = false`）允许将赶路作为普通队尾条目排在现有 333 轮生产之后，大地图异地点击赤铜矿「快速队列」时一键向队尾顺序追加 `[赶路至荧石铜渊] + [挖掘赤铜矿]`（无需依赖全局 `AutoTravelEnabled` 开关）。
+- **裁定批注**：`[待裁定]`
+
+### `[FB-PEND-009]` 还是关于之前配装的问题
+
+- **帖子信息**：`postId = 0ff24a50-02ae-450c-896a-845e4496a693` · 板块：`bug`（当前 `status = open`）· 作者：`孙悟色`（`player_id = f1ed6711-3697-47d8-a710-9550397b441c`）· 发布时间：`2026-12-12 22:38:07 UTC+8`（`2026-12-12T14:38:07.360813+00:00`）
+- **玩家反馈原文**：
+  - 标题：`还是关于之前配装的问题`
+  - 正文：`我的意思是，插队的动作只管改变配装，不管恢复吗？如果之前没有配置配装，是否也应该切回没配置的状态呢？是否每一个队列动作，都应该有独立的配装切入和切出？这样整个队列的配装就不会互相干扰，不会因为某一个配装的问题，造成队列配装乱套。`
+  - 追评补充：`如果不是因为我偶然发现配装被改了，等会遇到BOSS，挂了都不知道怎么挂的。这对于普通玩家来说，就有些理解困难了。` / `或者，既然<不配置>是默认配置，那<不配置>是否也应该视作是一种隐藏的配置，即将设定动作时的状态另存为一种隐藏配置？这样等于没有不赋值的变量，整个交互体验就会友好的多。`
+- **线上存档与代码取证**：
+  - **正式服玩家存档现场**：承接前帖 `f9b2dfa5-dede-4317-a362-62ee5657668e`，玩家挂机中的玄元古墟战斗条目（`combat.sweep-twilight-valley`）入队时 `LoadoutPreset = null`；中途插队 10 个铜精时带上了生活配装，插队完成后回归战斗条目未切回战斗装。
+  - **本地关联代码**：`src/Server/EcsPlayerRuntimeAdapter.cs:782-792`（入队冻结 `LoadoutPreset`）、`src/Ecs/Systems/ActionExecutionRules.Timed.cs:25-64`（`ResolveLoadoutHandoff` / `CommitLoadoutHandoff`：仅当 `action.Intent.LoadoutPreset != null` 时切装并记录 `AppliedPresetActionId`，`null` 仅清空 `AppliedPresetActionId` 而沿用当前穿戴）、`src/Ecs/Systems/ActionAdmissionSystem.cs:219-225`。
+- **待裁定分歧**：
+  - **方案 A（推荐 · 仅针对优先插队做一次性回切保护或前端提示）**：保持「未绑定配装 = 沿用当前穿戴」的主语义，但在 `Priority` 插队切装打断未绑配装的原队首时，提供一次性临时快照回切（期间玩家手动换装则自动放弃回切）或前端明确提示。
+  - **方案 B（全队列隐藏快照）**：入队选「不使用」时自动 `Capture` 当前穿戴作为隐藏 `LoadoutPreset`（需评估队列期间手动换装被下次轮转/恢复覆盖的负面体验及存档体积）。
+  - **方案 C（维持现行机制）**：维持「仅显式绑定配装才自动切装」规则，通过 UI 提示引导玩家为常驻战斗/生产队列显式绑定预设。
+- **裁定批注**：`[待裁定]`
+
+### `[FB-PEND-010]` <战斗>频道的日志里，看不到符箓的释放和效果？
+
+- **帖子信息**：`postId = 1c7cc247-0d39-4cf0-aada-7dda21bd44d2` · 板块：`bug`（当前 `status = open`）· 作者：`孙悟色`（`player_id = f1ed6711-3697-47d8-a710-9550397b441c`）· 发布时间：`2026-12-12 22:19:26 UTC+8`（`2026-12-12T14:19:26.17159+00:00`）
+- **玩家反馈原文**：
+  - 标题：`<战斗>频道的日志里，看不到符箓的释放和效果？`
+  - 正文：`RT`
+- **线上存档与代码取证**：
+  - **本地关联代码**：
+    1. 服务端 `src/Ecs/Systems/CombatActionRules.cs:1966-1979` 与 `src/Ecs/Systems/ActionExecutionRules.Resources.cs:829, 956` 已为战斗符箓/丹药生成详尽的 `auto-use.activated` 事件文案（例如 `自动使用 雷击符，造成 112.31 点伤害（暴击）。`、`自动使用 玄盾符，获得 1000 点护盾。`）并随 `combat` 频道下发至前端。
+    2. 前端 `frontend/src/logging/gameLogService.ts:93-95` 的 `isSuppressedLogTemplate(template)` 将所有 `template.startsWith('自动使用 ')` 与 `template.endsWith('的持续时间已耗尽。')` 统一静默过滤不写入可见日志列表（仅经 `subscribeRawBatch` 送达 `useCombatVfx` 播放特效/飘字）。
+    3. 既有单测 `frontend/src/logging/gameLogService.test.mjs:158-171, 356-374` 明确锁定了 `channel: 'combat'` 的 `自动使用 止血散，恢复 50 点气血。` 同样被过滤不展示的契约。
+- **待裁定分歧**：
+  - **方案 A（推荐 · 仅豁免战斗符箓/或新增战斗日志过滤开关）**：保持生活持续消耗品及高频回血/回蓝丹药静默防刷屏，允许战斗中符箓释放与效果（伤害/护盾/状态）展示在 `<战斗>` 频道，或提供「战斗日志显示自动消耗品/符箓」选项（同步修订 `gameLogService.test.mjs`）。
+  - **方案 B（放开全部 `combat` 频道 `自动使用` 日志）**：仅过滤 `system` 频道持续消耗品激活与耗尽提示。
+  - **方案 C（维持现行防刷屏设定）**：维持战斗消耗品/符箓仅在画布播放 VFX/飘字、不刷入文本日志的规则，并在原帖回复说明。
 - **裁定批注**：`[待裁定]`
 
 ## 详细取证记录模板
