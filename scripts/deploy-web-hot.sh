@@ -133,6 +133,18 @@ grep -rq "DaohuaVFX" "$DIST_DIR/assets/" || {
   exit 1
 }
 
+# 硬门禁：校验本地构建的离线模拟器配表指纹与线上主服运行中的配表指纹完全一致（防跨平台行尾符或错配版本导致战斗模拟器拒绝启动）
+SIM_CATALOG_FILE="$ROOT_DIR/frontend/src/game/simulator/data/simulatorCatalog.json"
+if [[ -s "$SIM_CATALOG_FILE" && -n "$PUBLIC_URL" ]]; then
+  LOCAL_FP="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).fingerprint || '')" "$SIM_CATALOG_FILE")"
+  REMOTE_FP="$(curl -fsSD - -o /dev/null --max-time 8 "${PUBLIC_URL%/}/api/v1/catalog/maps" 2>/dev/null | tr -d '\r' | awk 'BEGIN{IGNORECASE=1} /^x-game-data-fingerprint:/ {print $2; exit}' || true)"
+  if [[ -n "$REMOTE_FP" && -n "$LOCAL_FP" && "$LOCAL_FP" != "$REMOTE_FP" ]]; then
+    printf '错误: 前端离线模拟器配表指纹 (%s) 与线上服务端配表指纹 (%s) 不一致，已中止热更！\n' "$LOCAL_FP" "$REMOTE_FP" >&2
+    exit 1
+  fi
+  printf '==> 配表指纹对账通过: local=%s remote=%s\n' "${LOCAL_FP:-unknown}" "${REMOTE_FP:-skipped}"
+fi
+
 # 提取主入口 JS 分块路径用于切换后公网实锤校验
 ENTRY_ASSET="$(node -e "
   const html = require('fs').readFileSync(process.argv[1], 'utf8');

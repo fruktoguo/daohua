@@ -70,10 +70,10 @@ function collectJsonFiles(dir) {
     if (entry.isDirectory()) {
       result.push(...collectJsonFiles(fullPath))
     } else if (entry.name.endsWith('.json')) {
-      const rel = relative(gameDataDir, fullPath).replace(/\//g, '\\')
+      const rel = relative(gameDataDir, fullPath).replace(/\\/g, '/')
       result.push({
         key: `Domain.Catalog.Defaults.${rel}`,
-        rel: rel.replace(/\\/g, '/'),
+        rel,
         fullPath,
       })
     }
@@ -107,7 +107,12 @@ export function buildSimulatorCatalogPayload() {
   const actionYieldBuffs = {}
 
   for (const file of files) {
-    const bytes = readFileSync(file.fullPath)
+    const rawBytes = readFileSync(file.fullPath)
+    // 遵循 .gitattributes（*.json text eol=lf）：计算配表指纹前将 CRLF 规范化为 LF，
+    // 防止 Windows 宿主本地静态热更时因工作区行尾符与 Linux 容器（git archive LF）分叉导致模拟器指纹失配。
+    const bytes = rawBytes.includes(13)
+      ? Buffer.from(rawBytes.toString('utf8').replace(/\r\n/g, '\n'), 'utf8')
+      : rawBytes
     digest.update(bytes)
     const parsed = JSON.parse(bytes.toString('utf8'))
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
