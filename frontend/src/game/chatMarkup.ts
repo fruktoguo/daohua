@@ -82,6 +82,9 @@ const QQ_EMOJI_PATTERN = /\[([^\[\]\s]{1,10})\]/g
 /** 匹配常见图片扩展名的 HTTP/HTTPS 直链 */
 const IMAGE_EXT_PATTERN = /\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#]|$)/i
 
+/** 仅包含合法 ASCII URL 字符的整段 HTTP/HTTPS 链接（防止紧随其后的中文文字/标点被吞并成失效图片地址） */
+const STANDALONE_ASCII_URL_PATTERN = /^https?:\/\/[a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]+$/
+
 /** 匹配正文中的有效图片直链（支持中文紧随混排，不吞并后续汉字或中文标点） */
 const IMAGE_URL_PATTERN = /(https?:\/\/[a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]+?\.(?:png|jpe?g|gif|webp|svg|avif)(?:[?#][a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]*)?)/gi
 
@@ -420,11 +423,17 @@ export function parseChatMarkup(body: string): readonly ChatMarkupSegment[] {
       continue
     }
     const text = seg.text
-    // 若整个文本段就是一个合法的 URL（单发表情包或常见图片链接），直接转为 sticker
+    // 若整个文本段就是一个合法的纯 ASCII URL（单发表情包或常见图片链接），且不含图片后缀后紧随的多余文本，直接转为 sticker
     const trimmed = text.trim()
+    IMAGE_URL_PATTERN.lastIndex = 0
+    const standaloneImageMatch = IMAGE_URL_PATTERN.exec(trimmed)
+    const hasTrailingAfterImageUrl =
+      standaloneImageMatch !== null &&
+      standaloneImageMatch.index === 0 &&
+      standaloneImageMatch[0].length < trimmed.length
     if (
-      (trimmed.startsWith('http://') || trimmed.startsWith('https://')) &&
-      !/\s/.test(trimmed) &&
+      STANDALONE_ASCII_URL_PATTERN.test(trimmed) &&
+      !hasTrailingAfterImageUrl &&
       trimmed.length <= 200 &&
       (IMAGE_EXT_PATTERN.test(trimmed) || trimmed.length > 10)
     ) {

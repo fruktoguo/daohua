@@ -96,8 +96,19 @@ export function normalizeDraftNodes(nodes: readonly ChatDraftNode[]): ChatDraftN
  */
 export function serializeChatDraftNodes(nodes: readonly ChatDraftNode[]): string {
   let out = ''
+  let prevWasBareStickerUrl = false
   for (const node of nodes) {
-    out += node.type === 'text' ? escapePlainChatMarkup(node.text) : node.raw
+    const part = node.type === 'text' ? escapePlainChatMarkup(node.text) : node.raw
+    if (!part) continue
+    // 裸图片直链表情包芯片后紧接非空白内容时补单空格，防止后续标点/字母/数字与直链粘连破坏解析
+    if (prevWasBareStickerUrl && !/^\s/.test(part) && !/\s$/.test(out)) {
+      out += ' '
+    }
+    out += part
+    prevWasBareStickerUrl =
+      node.type === 'token' &&
+      node.segment.type === 'sticker' &&
+      /^https?:\/\//i.test(part.trim())
   }
   return out
 }

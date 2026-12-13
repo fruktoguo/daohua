@@ -1039,7 +1039,7 @@ class ChatStickerService {
 
   /** 发送聊天草稿前检查其中包含的已收藏表情包链接：若已过期自动重传并替换成新直链 */
   async prepareDraftStickersForSend(draft: string): Promise<PrepareDraftStickersResult> {
-    const urlMatches = draft.match(/https?:\/\/[^\s"'<>]+/gi)
+    const urlMatches = draft.match(/https?:\/\/[a-zA-Z0-9\-._~:/?#[\]@!$&'*+,;=%]+/gi)
     if (!urlMatches || urlMatches.length === 0) {
       return { ok: true, body: draft, healedCount: 0 }
     }
