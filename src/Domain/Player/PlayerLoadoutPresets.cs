@@ -17,7 +17,9 @@ public sealed record PlayerLoadoutPresetConfig(
     IReadOnlyList<string> TraitIds,
     IReadOnlyList<PlayerLoadoutPresetAutoUse> AutoUseSlots,
     IReadOnlyDictionary<string, JsonElement[]>? AbilityTriggers = null,
-    IReadOnlyDictionary<string, JsonElement[]>? ConsumableTriggers = null);
+    IReadOnlyDictionary<string, JsonElement[]>? ConsumableTriggers = null,
+    /// <summary>可选金丹道途覆盖（null 表示跟随当前不切换；非空表示切至该已证道途）。</summary>
+    string? JindanPathId = null);
 
 /// <summary>玩家命名保存的单套配装预设，包含唯一标识、展示名与完整装配选择。</summary>
 /// <param name="Id">配装预设唯一 ID。</param>
@@ -105,7 +107,8 @@ public static class PlayerLoadoutPresets
             player.Progression.TraitIds.ToArray(),
             slots,
             PlayerAggregate.CloneTriggerMap(player.Loadout.AbilityTriggers),
-            PlayerAggregate.CloneTriggerMap(player.Loadout.ConsumableTriggers));
+            PlayerAggregate.CloneTriggerMap(player.Loadout.ConsumableTriggers),
+            player.Progression.Jindan.ActivePathId);
     }
 
     /// <summary>裁剪配装中不属于当前已装配功法或消耗品的触发条件键（供导入当前装配保存前规整使用）。</summary>
@@ -154,10 +157,14 @@ public static class PlayerLoadoutPresets
             throw Invalid("配装槽位无效。");
         var abilityIds = config.AbilitySlots.Where(IsAbility).Select(id => id!).ToHashSet(StringComparer.Ordinal);
         var itemIds = ConsumableIds(config.AbilitySlots, config.AutoUseSlots).ToHashSet(StringComparer.Ordinal);
+        var normalizedJindanPathId = string.IsNullOrWhiteSpace(config.JindanPathId)
+            ? null
+            : config.JindanPathId.Trim();
         var normalized = config with
         {
             AbilityTriggers = NormalizeTriggers(config.AbilityTriggers, abilityIds, data, forAbility: true),
-            ConsumableTriggers = NormalizeTriggers(config.ConsumableTriggers, itemIds, data, forAbility: false)
+            ConsumableTriggers = NormalizeTriggers(config.ConsumableTriggers, itemIds, data, forAbility: false),
+            JindanPathId = normalizedJindanPathId
         };
         var resolved = Resolve(player, normalized, data, balance);
         if (resolved.Skipped.Count != 0)
@@ -217,6 +224,25 @@ public static class PlayerLoadoutPresets
             equipment.AddRange(currentEquipment.Where(e => IsWeapon(e.Slot)));
         }
 
+        string? resolvedJindanPathId = null;
+        var effectiveJindanPathId = player.Progression.Jindan.ActivePathId;
+        var effectiveJindanGrade = player.Progression.Jindan.ActiveGrade;
+        if (!string.IsNullOrWhiteSpace(config.JindanPathId))
+        {
+            var wantedPath = config.JindanPathId.Trim();
+            var wantedGrade = player.Progression.Jindan.GradeOf(wantedPath);
+            if (JindanRules.IsKnownPath(wantedPath) && wantedGrade > 0)
+            {
+                resolvedJindanPathId = wantedPath;
+                effectiveJindanPathId = wantedPath;
+                effectiveJindanGrade = wantedGrade;
+            }
+            else
+            {
+                skipped.Add(wantedPath);
+            }
+        }
+
         bool TraitAllowed(string id) => id is not null && CombatTraitRules.AllTraits.ContainsKey(id) && player.Progression.UnlockedTraits.ContainsKey(id);
         var rawTraits = config.TraitIds.Where(TraitAllowed).Distinct(StringComparer.Ordinal).ToList();
         if (rawTraits.Count != config.TraitIds.Count) skipped.Add("未觉醒或重复的特质");
@@ -230,7 +256,7 @@ public static class PlayerLoadoutPresets
             }
             traits.Add(id);
         }
-        var capacity = CombatTraitRules.CalculateCapacity(player.Progression.RealmLevel);
+        var capacity = CombatTraitRules.CalculateCapacity(player.Progression.RealmLevel, effectiveJindanPathId, effectiveJindanGrade);
         if (CombatTraitRules.TotalCost(traits) > capacity)
         {
             skipped.Add("特质容量");
@@ -309,7 +335,7 @@ public static class PlayerLoadoutPresets
             abilities.Where(IsAbility).Select(id => id!), config.AbilitySlots.Where(IsAbility).Select(id => id!), data);
         var consumableTriggers = ResolveTriggers(config.ConsumableTriggers,
             ConsumableIds(abilities, autoUse), ConsumableIds(config.AbilitySlots, config.AutoUseSlots), data);
-        return new(new(equipment, abilities, traits, autoUse, abilityTriggers, consumableTriggers), skipped);
+        return new(new(equipment, abilities, traits, autoUse, abilityTriggers, consumableTriggers, resolvedJindanPathId), skipped);
     }
 
     /// <summary>装配应用以配置为输入，按当前可变状态合并等级、时钟与未管理条件。</summary>
@@ -317,10 +343,47 @@ public static class PlayerLoadoutPresets
     {
         PreserveUnidentifiedWaves(player);
         var config = resolved.Config;
-        if (!player.Progression.TraitIds.SequenceEqual(config.TraitIds))
+        var progressionDirty = false;
+        var trimmedJindanPathId = string.IsNullOrWhiteSpace(config.JindanPathId) ? null : config.JindanPathId.Trim();
+        var needSwitchJindan = trimmedJindanPathId is not null
+            && player.Progression.Jindan.GradeOf(trimmedJindanPathId) > 0
+            && !string.Equals(player.Progression.Jindan.ActivePathId, trimmedJindanPathId, StringComparison.Ordinal);
+        var needUpdateTraits = !player.Progression.TraitIds.SequenceEqual(config.TraitIds);
+        if (needSwitchJindan || needUpdateTraits)
         {
-            player.Progression.SetTraits(config.TraitIds);
-            player.MarkDirty(PlayerSectionKind.Progression);
+            // 按容量升降方向决定金丹与特质的写入顺序，避免切入/切出鸿钧道途时误触临时超容校验。
+            var oldCap = CombatTraitRules.CalculateCapacity(player.Progression.RealmLevel,
+                player.Progression.Jindan.ActivePathId, player.Progression.Jindan.ActiveGrade);
+            var targetPath = needSwitchJindan ? trimmedJindanPathId! : player.Progression.Jindan.ActivePathId;
+            var targetGrade = targetPath is not null ? player.Progression.Jindan.GradeOf(targetPath) : 0;
+            var newCap = CombatTraitRules.CalculateCapacity(player.Progression.RealmLevel, targetPath, targetGrade);
+            if (newCap >= oldCap)
+            {
+                if (needSwitchJindan)
+                {
+                    player.Progression.Jindan.SelectActive(trimmedJindanPathId!);
+                    progressionDirty = true;
+                }
+                if (needUpdateTraits)
+                {
+                    player.Progression.SetTraits(config.TraitIds);
+                    progressionDirty = true;
+                }
+            }
+            else
+            {
+                if (needUpdateTraits)
+                {
+                    player.Progression.SetTraits(config.TraitIds);
+                    progressionDirty = true;
+                }
+                if (needSwitchJindan)
+                {
+                    player.Progression.Jindan.SelectActive(trimmedJindanPathId!);
+                    progressionDirty = true;
+                }
+            }
+            if (progressionDirty) player.MarkDirty(PlayerSectionKind.Progression);
         }
         var equipment = config.Equipment.Select(e => new PlayerEquipmentSlot(e.ItemId, e.EnhancementLevel)).ToArray();
         var abilities = config.AbilitySlots.Select(id => new PlayerAbilitySlot(id, id is not null
@@ -527,24 +590,7 @@ public static class PlayerLoadoutPresets
                 var rule = rules[i];
                 if (rule.ValueKind != JsonValueKind.Object) throw Invalid("配装释放条件无效。");
                 SkillTriggerEvaluator.ValidateTrigger(rule, data.TriggerBuffIds, data.TriggerCastingAbilityIds, allowBasicAttackHold);
-                var condition = JsonRead.Text(rule, "condition")!;
-                if (condition == SkillTriggerEvaluator.CastingAbilityCondition)
-                {
-                    items[i] = SkillTriggerEvaluator.CopyValidatedTrigger(rule);
-                    continue;
-                }
-                var comparator = JsonRead.Text(rule, "comparator")!;
-                var clean = new Dictionary<string, object> { ["dependency"] = JsonRead.Text(rule, "dependency")!,
-                    ["condition"] = condition, ["comparator"] = comparator };
-                if (comparator is not ("is-active" or "is-inactive"))
-                {
-                    if (!rule.TryGetProperty("value", out var raw) || raw.ValueKind != JsonValueKind.Number
-                        || !raw.TryGetDouble(out var value) || !double.IsFinite(value) || value < 0) throw Invalid("配装释放条件阈值无效。");
-                    clean.Add("value", value);
-                }
-                else clean.Add("value", 0);
-                if (condition == "buff-stacks") clean.Add("buffId", JsonRead.Text(rule, "buffId")!);
-                items[i] = JsonSerializer.SerializeToElement(clean, PersistenceJson.Options);
+                items[i] = SkillTriggerEvaluator.CopyValidatedTrigger(rule, isFirst: i == 0);
             }
             result.Add(id, items);
         }
@@ -583,6 +629,8 @@ public static class PlayerLoadoutPresets
             return abilityName.GetString()!;
         if (CombatTraitRules.AllTraits.TryGetValue(entry, out var trait) && !string.IsNullOrWhiteSpace(trait.Name))
             return trait.Name;
+        if (JindanRules.TryGetPath(entry, out var jindanPath))
+            return $"金丹·{jindanPath.Name}";
         return entry;
     }
 

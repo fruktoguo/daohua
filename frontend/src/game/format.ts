@@ -823,7 +823,11 @@ export function describeCombatTrigger(trigger: CombatTrigger, referenceName?: st
     return t('game.trigger.template.status', { dependency, condition, comparator })
   }
   const isPercentage = trigger.condition.includes('percentage')
-  const unit = isPercentage ? '%' : trigger.condition === 'elapsed-seconds' ? t('game.trigger.unit.seconds') : ''
+  const unit = isPercentage
+    ? '%'
+    : trigger.condition === 'elapsed-seconds' || trigger.condition === 'casting-remaining-seconds'
+      ? t('game.trigger.unit.seconds')
+      : ''
   return t('game.trigger.template.value', {
     dependency,
     condition,
@@ -831,6 +835,38 @@ export function describeCombatTrigger(trigger: CombatTrigger, referenceName?: st
     value: formatNumber(trigger.value),
     unit,
   })
+}
+
+/**
+ * 按「且（AND）优先于或（OR）」规则格式化整套触发条件的自然语言总览文本。
+ * 纯 AND 或纯 OR 不添加多余括号；混合使用 AND 与 OR 时对包含 ≥2 条条件的 AND 分组包裹括号。
+ */
+export function describeCombatTriggerList(
+  triggers: readonly CombatTrigger[],
+  resolveReferenceName?: (trigger: CombatTrigger) => string | undefined,
+): string {
+  if (triggers.length === 0) return ''
+  const t = getT()
+  const groups: string[][] = []
+  let currentGroup: string[] = []
+  for (let i = 0; i < triggers.length; i++) {
+    const trigger = triggers[i]
+    if (i > 0 && trigger.logic === 'or') {
+      groups.push(currentGroup)
+      currentGroup = []
+    }
+    currentGroup.push(describeCombatTrigger(trigger, resolveReferenceName?.(trigger)))
+  }
+  if (currentGroup.length > 0) groups.push(currentGroup)
+  const andJoin = ` ${t('combat.trigger.logicAnd')} `
+  const orJoin = ` ${t('combat.trigger.logicOr')} `
+  const hasMultipleGroups = groups.length > 1
+  return groups
+    .map(group => {
+      const joined = group.join(andJoin)
+      return hasMultipleGroups && group.length > 1 ? `(${joined})` : joined
+    })
+    .join(orJoin)
 }
 
 /**

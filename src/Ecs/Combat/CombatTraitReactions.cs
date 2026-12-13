@@ -46,7 +46,7 @@ internal static class CombatTraitReactions
             var strikeElement = primary ? CombatElement.None : CombatTraitRules.ResolveDamageElement(attacker.Stats.Traits, CombatElement.None);
             var damage = primary ? stacks : DeterministicCombatEngine.ResolveStrikeDamage(
                 CombatDamageSettlement.StrikeStats(attacker, stacks, CombatDamageKind.Physical, strikeElement),
-                target);
+                target, encounter: context.Encounter, attacker: attacker);
             var settled = CombatDamageSettlement.Apply(context.Encounter, attacker, target, damage, accumulateXuyi: false);
             if (attacker.Side != target.Side)
             {
@@ -260,7 +260,7 @@ internal static class CombatTraitReactions
                 ?? throw new DomainException(DomainErrorCode.InvariantViolation, "持续伤害缺少战斗来源。");
             var wasAlive = target.IsAlive;
             var attack = CombatDamageSettlement.StrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire);
-            var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target);
+            var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target, encounter: encounter, attacker: source);
             var settled = CombatDamageSettlement.Apply(encounter, source, target, damage);
             // 友方燃烧（如雷劫友伤施加）跳伤不计威胁（总纲 §7.8.1）。
             if (source.Side != target.Side) source.Threat += settled.Damage;
@@ -290,6 +290,46 @@ internal static class CombatTraitReactions
             // 受击积蓄意可能修改目标 Buff 列表；燃烧当前仅单条生效，落账后立即跳出以防枚举器失效。
             break;
         }
+        TickYehuo(encounter, target, at, ref events);
+    }
+
+    /// <summary>
+    /// 二阶丙火劫雷「业火」整秒灼伤（总纲 §7.9.5.4）：
+    /// 按受击者实时有效面板 (物攻 + 法攻 + 护甲 + 法抗) × 10% × 层数 结算火属性术法伤害（受火抗/减伤/护盾影响）。
+    /// </summary>
+    internal static void TickYehuo(CombatEncounterState encounter, CombatantState target, double at, ref List<CombatEvent>? events)
+    {
+        if (!target.IsAlive || target.Buffs.Count == 0) return;
+        CombatBuffState? yehuo = null;
+        for (var i = 0; i < target.Buffs.Count; i++)
+        {
+            var b = target.Buffs[i];
+            if (b.Stacks > 0 && b.EffectValue(BuffEffectChannel.YehuoBurnPerSecond) > 0 && b.ExpiresAtSeconds + 1e-9 >= at)
+            {
+                yehuo = b;
+                break;
+            }
+        }
+        if (yehuo is null) return;
+        var ratio = yehuo.EffectValue(BuffEffectChannel.YehuoBurnPerSecond);
+        var eff = target.EffectiveStats;
+        var power = (eff.AttackPower + eff.SpellAttack + eff.Defense + eff.MagicResistance) * ratio * yehuo.Stacks;
+        if (power <= 0) return;
+        var source = encounter.FindUnit(yehuo.SourceUnitId) ?? (encounter.Enemies.Count > 0 ? encounter.Enemies[0] : target);
+        var wasAlive = target.IsAlive;
+        var attack = CombatDamageSettlement.StrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire);
+        var damage = DeterministicCombatEngine.ResolveStrikeDamage(attack, target, encounter: encounter, attacker: source);
+        var settled = CombatDamageSettlement.Apply(encounter, source, target, damage);
+        if (source.Side != target.Side) source.Threat += settled.Damage;
+        encounter.StatsBook?.RecordHit(source, target, CombatDamageKind.Spell, settled.Damage, Math.Max(0, power - settled.Damage), yehuo.BuffId);
+        (events ??= []).Add(new CombatEvent(at, source.Id, target.Id, settled.Damage, true, CombatDamageKind.Spell, target.Hitpoints)
+        {
+            AbilityId = yehuo.BuffId,
+            AttackerManapointsAfter = source.Manapoints,
+            TargetManapointsAfter = target.Manapoints,
+            AttackerShieldAfter = source.Shield,
+            TargetShieldAfter = target.Shield
+        });
     }
 
     /// <summary>
@@ -373,7 +413,7 @@ internal static class CombatTraitReactions
             {
                 var foe = opponents[i];
                 if (!CombatDamageSettlement.IsTargetAlive(encounter, foe)) continue;
-                var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe));
+                var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, encounter: encounter, attacker: caster));
                 var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
                 var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage);
                 ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);

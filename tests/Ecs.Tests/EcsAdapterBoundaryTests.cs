@@ -959,6 +959,8 @@ public sealed class EcsAdapterBoundaryTests
         var seeker = PlayerAggregate.Create(new PlayerId(seekerId), fixture.InitialState.AccountId,
             "短离线PvP玩家", Epoch, fixture.Catalog.Fingerprint);
         seeker.SkipTutorial();
+        seeker.Progression.RealmLevel = 5;
+        PlayerAttributeResolver.Apply(seeker, fixture.Catalog);
         seeker.Duel.EncounterCharges = 110;
         seeker.Enqueue(new ActionIntent(new ActionId("combat.hunt-qi-beast"), -1, PvpEnabled: true), Epoch, fixture.Catalog.Actions);
         seeker.SetPresence(PresenceState.Offline, Epoch);

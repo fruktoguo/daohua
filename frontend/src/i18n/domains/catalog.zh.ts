@@ -54,6 +54,11 @@ export const catalogZh = {
     "ability.yuhuo-zhiwang": { name: "狱火之王", description: "吞尽人间无名火，独坐炼狱称君王。" },
     "ability.shuangji-yin": { name: "双极转换·阴", description: "敛锋入玄，转力为法。" },
     "ability.shuangji-yang": { name: "双极转换·阳", description: "凝神为锋，化法作力。" },
+    "ability.tribulation-yimu": { name: "乙木神雷", description: "震雷初动，青冥电芒直贯灵台，锁滞周身经脉。" },
+    "ability.tribulation-binghuo": { name: "丙火劫雷", description: "天雷夹赤焰而降，道行愈深者业火焚身愈烈。" },
+    "ability.tribulation-jiuxiao": { name: "九霄天雷", description: "紫霄雷海撕裂苍穹，三道神雷接踵劈落，印刻天道雷痕。" },
+    "ability.tribulation-dutian": { name: "都天神雷", description: "雷眼洞开，破罡碎灵，催动万劫诸煞同刻反噬。" },
+    "ability.tribulation-jimie": { name: "寂灭黑雷", description: "九霄云灭、天穹归墨，一道漆黑劫雷贯世而落，万法皆寂。" },
   },
   building: {
     "building.meditation-circle": { name: "蒲团", description: "以灵草茎秆编织的打坐蒲团，四周布下简易聚灵阵纹，盘坐其上可安心纳气。", effect: "提升此地吐纳修炼的灵气收益" },

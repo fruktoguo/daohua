@@ -402,7 +402,7 @@ public sealed class CombatMechanicTraitTests
         // 基线种子 4 的下次决策命中低血目标；错误复用当前出手随机通道时会选满血盟友。
         Assert.Equal(0, foe.PendingSkillIndex);
         Assert.Equal(2, foe.NextAttackAtSeconds, 8);
-        Assert.Equal(Assert.IsType<double>(strike.AttackerManapointsAfter) - 10, foe.Manapoints, 8);
+        Assert.Equal(Assert.IsType<double>(strike.AttackerManapointsAfter) - 15, foe.Manapoints, 8);
     }
 
     [Fact]
@@ -476,8 +476,8 @@ public sealed class CombatMechanicTraitTests
 
         // 1. 盟友施放「跃迁」：3s 后全体友方获得 5s「移形」（3 层固定次数、×2 闪避）与「行进速率」（20 层、每层 +1 行动速度点）。
         var yixingGateTrigger = TriggerJson("self", "buff-stacks", "greater-than-equal", 1, CombatTraitRules.YixingBuffId);
-        var slowAllyStats = Stats(attack: 100, interval: 1.6) with { Evasion = 10, MaxManapoints = 500, Accuracy = 1000 };
-        var casterStats = Stats(attack: 10, interval: 100) with { Evasion = 15, MaxManapoints = 500 };
+        var slowAllyStats = Stats(attack: 100, interval: 1.6) with { Evasion = 10, MaxManapoints = 5_000, Accuracy = 1000 };
+        var casterStats = Stats(attack: 10, interval: 100) with { Evasion = 15, MaxManapoints = 5_000 };
         var enemyStats = Stats(hp: 50_000, attack: 0, interval: 100);
 
         var alliedBattle = CombatEventAdvanceSystem.StartAllied(
@@ -550,7 +550,7 @@ public sealed class CombatMechanicTraitTests
 
         // 再用跃迁叠层并验证持续时间刷新且仍为 2× 闪避
         var refreshBattle = CombatEventAdvanceSystem.Start("yueqian-refresh", 11,
-            new CombatantTemplate(Stats(interval: 100) with { Evasion = 10, MaxManapoints = 500 }, [new SkillSlot(yueqian, Triggers: [])]),
+            new CombatantTemplate(Stats(interval: 100) with { Evasion = 10, MaxManapoints = 5_000 }, [new SkillSlot(yueqian, Triggers: [])]),
             [new(Stats(hp: 10_000, interval: 100))]);
         refreshBattle.Player.SetBuff(new CombatBuffState(CombatTraitRules.YixingBuffId, 4.0, 1, "移形", ResetOnWave: true,
             Effects: [new BuffEffect(BuffEffectChannel.EvasionPostRatio, 1.0)]));
@@ -589,7 +589,7 @@ public sealed class CombatMechanicTraitTests
     {
         var catalog = Domain.GameData.GameDataCatalog.LoadEmbedded();
         var zhanyu = catalog.Abilities["ability.zhanyu"];
-        var stats = Stats(attack: 100, interval: 100) with { Accuracy = 1_000_000, MaxManapoints = 500 };
+        var stats = Stats(attack: 100, interval: 100) with { Accuracy = 1_000_000, MaxManapoints = 5_000 };
         var e1 = new CombatantTemplate(Stats(hp: 5_000, interval: 100));
         var e2 = new CombatantTemplate(Stats(hp: 5_000, interval: 100));
 
@@ -656,7 +656,7 @@ public sealed class CombatMechanicTraitTests
             {
                 SpellAttack = 100,
                 Accuracy = 1_000_000,
-                MaxManapoints = 500,
+                MaxManapoints = 5_000,
                 Traits = traits
             };
             var enemyTemplate = new CombatantTemplate(Stats(hp: 10_000, interval: 100));
@@ -730,7 +730,7 @@ public sealed class CombatMechanicTraitTests
             SpellAttack = 100,
             SkillBonusPoints = 50,
             Accuracy = 1_000_000,
-            MaxManapoints = 500,
+            MaxManapoints = 5_000,
             Traits = [CombatTraitRules.RanhunTraitId]
         };
         var enemy = new CombatantTemplate(Stats(hp: 20_000, interval: 100));
@@ -762,7 +762,7 @@ public sealed class CombatMechanicTraitTests
                     SpellAttack = 120,
                     Accuracy = 1000,
                     Evasion = 20,
-                    MaxManapoints = 1000,
+                    MaxManapoints = 5_000,
                     Traits = [CombatTraitRules.JianyuxinTraitId, CombatTraitRules.RanhunTraitId]
                 },
                 [
@@ -1000,7 +1000,7 @@ public sealed class CombatMechanicTraitTests
         {
             SpellAttack = 100,
             Accuracy = 1_000_000,
-            MaxManapoints = 500
+            MaxManapoints = 5_000
         };
         var mabiTargetStats = Stats(hp: 10_000, interval: 100) with { Evasion = 50, ParryResolve = 50 };
         var tianleiBattle = CombatEventAdvanceSystem.Start("tianlei-po", 11,
@@ -1034,7 +1034,7 @@ public sealed class CombatMechanicTraitTests
         var swordCaster = Stats(hp: 2000, attack: 100, interval: 100) with
         {
             Accuracy = 1_000_000,
-            MaxManapoints = 500
+            MaxManapoints = 5_000
         };
         var fragileEnemy = Stats(hp: 150, interval: 100);
         // 3a. 无移形开局打死首怪 -> 赋 1 层移形且进入 24s CD

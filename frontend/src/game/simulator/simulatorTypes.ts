@@ -33,6 +33,8 @@ export interface SimulatorProfileDto {
   assets: SimulatorAssetDto[]
   respawnPolicy: number; respawnTargetPlayerId: string | null
   genjiPoints?: number
+  jindanActivePathId?: string | null
+  jindanPathGrades?: Record<string, number> | null
 }
 export interface SimulatorNodeBuildingDto { buildingId: string; level: number; targetLevel: number; startedAtUnixSeconds: number; contributedMaterials?: Record<string, number> }
 export interface SimulatorNodeBuildingUsageDto { buildingId: string; activeUsers: number; capacity: number; efficiency: number }

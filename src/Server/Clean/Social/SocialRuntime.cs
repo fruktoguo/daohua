@@ -766,7 +766,12 @@ public sealed class SocialRuntime
             LoadoutUnlockedUntilUnixSeconds: loadoutUnlockedUntilUnixSeconds,
             PresenceStatus: cardPresence.Status,
             OfflineSinceUnixMilliseconds: cardPresence.OfflineSinceUnixMilliseconds,
-            OfflineIdleDeadlineUnixMilliseconds: cardPresence.OfflineIdleDeadlineUnixMilliseconds);
+            OfflineIdleDeadlineUnixMilliseconds: cardPresence.OfflineIdleDeadlineUnixMilliseconds,
+            JindanActivePathId: state.Progression.JindanActivePathId,
+            JindanPathGrades: state.Progression.JindanPathGrades,
+            JindanTitle: JindanRules.FormatTitle(
+                state.Progression.JindanActivePathId,
+                JindanRules.ResolveActiveGrade(state.Progression.JindanActivePathId, state.Progression.JindanPathGrades)));
     }
 
     /// <summary>执行一条社交指令。</summary>
@@ -823,6 +828,8 @@ public sealed class SocialRuntime
             }
             case SocialActions.PartyCreate:
             {
+                if (await IsPlayerInTribulationAsync(playerId, cancellationToken))
+                    return new SocialOutcome(SocialFailure.InTribulation, "金丹渡劫进行中，不可创建队伍。");
                 if (await _repository.GetPartyIdAsync(playerId, cancellationToken) is not null)
                     return new SocialOutcome(SocialFailure.AlreadyInParty);
                 if (!TryBuildProfile(action.Party, PartyProfileRecord.Default, full: true, out var profile))
@@ -842,6 +849,10 @@ public sealed class SocialRuntime
                 var targetId = ResolveTargetId(action);
                 if (targetId is null) return new SocialOutcome(SocialFailure.TargetNotFound);
                 if (targetId == playerId) return new SocialOutcome(SocialFailure.SelfTarget);
+                if (await IsPlayerInTribulationAsync(playerId, cancellationToken))
+                    return new SocialOutcome(SocialFailure.InTribulation, "金丹渡劫进行中，不可邀请他人组队。");
+                if (await IsPlayerInTribulationAsync(targetId.Value, cancellationToken))
+                    return new SocialOutcome(SocialFailure.InTribulation, "对方正在金丹渡劫中，暂不可接受组队邀请。");
                 if (!await _repository.IsActiveHumanPlayerAsync(targetId.Value, cancellationToken))
                     return new SocialOutcome(SocialFailure.TargetNotFound);
                 // 未组队时以默认档案自建队伍并任队长：好友列表的「邀请入队」不经大厅表单也可直达。
@@ -859,6 +870,8 @@ public sealed class SocialRuntime
             }
             case SocialActions.PartyAccept:
             {
+                if (await IsPlayerInTribulationAsync(playerId, cancellationToken))
+                    return new SocialOutcome(SocialFailure.InTribulation, "金丹渡劫进行中，不可接受队伍邀请。");
                 var invitation = await _repository.GetPartyInvitationAsync(playerId, cancellationToken);
                 if (invitation is null) return new SocialOutcome(SocialFailure.InvitationNotFound);
                 if (await _repository.GetPartyIdAsync(playerId, cancellationToken) is not null)
@@ -902,6 +915,8 @@ public sealed class SocialRuntime
             {
                 if (!Guid.TryParse(action.PartyId, out var partyId) || partyId == Guid.Empty)
                     return new SocialOutcome(SocialFailure.PartyNotFound);
+                if (await IsPlayerInTribulationAsync(playerId, cancellationToken))
+                    return new SocialOutcome(SocialFailure.InTribulation, "金丹渡劫进行中，不可加入队伍。");
                 if (await _repository.GetPartyIdAsync(playerId, cancellationToken) is not null)
                     return new SocialOutcome(SocialFailure.AlreadyInParty);
                 var party = await _repository.GetPartyAsync(partyId, cancellationToken);
@@ -988,6 +1003,8 @@ public sealed class SocialRuntime
             }
             case SocialActions.PartyMatchSet:
             {
+                if (await IsPlayerInTribulationAsync(playerId, cancellationToken))
+                    return new SocialOutcome(SocialFailure.InTribulation, "金丹渡劫进行中，不可参与组队匹配。");
                 if (await _repository.GetPartyIdAsync(playerId, cancellationToken) is not null)
                     return new SocialOutcome(SocialFailure.AlreadyInParty);
                 if (!TryBuildSeekerCriteria(action.Party, out var activity, out var nodeId, out var minValuation))
@@ -2192,15 +2209,21 @@ public sealed class SocialRuntime
 
         using var owners = await PartyOpeningPlayers.AcquirePartyOpeningPlayersAsync(
             [.. party.Members.Select(member => member.PlayerId)], cancellationToken);
-        // 玩家门内检查真实队首：弃战虽已判胜，仍须等胜方实际入账、清除进行中标记。
+        // 玩家门内检查真实队首：弃战虽已判胜，仍须等胜方实际入账、清除进行中标记；任何成员处于金丹渡劫中也禁止开团抢占。
         foreach (var member in party.Members)
-            if (_players!.TryGetLoaded(member.PlayerId)?.State is { } state
-                && state.Actions.FirstOrDefault()?.Expedition?.Duel is { } duel
-                && state.Duel.ActiveDuelId == duel.DuelId)
+        {
+            if (_players!.TryGetLoaded(member.PlayerId)?.State is { } state)
             {
-                _partyStartsWaitingForDuel.TryAdd(party.PartyId, 0);
-                return null;
+                if (HasTribulationAction(state))
+                    return null;
+                if (state.Actions.FirstOrDefault()?.Expedition?.Duel is { } duel
+                    && state.Duel.ActiveDuelId == duel.DuelId)
+                {
+                    _partyStartsWaitingForDuel.TryAdd(party.PartyId, 0);
+                    return null;
+                }
             }
+        }
         var aggregates = new PlayerAggregate[party.Members.Count];
         var evidence = new ParticipationOpeningMember[party.Members.Count];
         for (var i = 0; i < party.Members.Count; i++)
@@ -2208,6 +2231,7 @@ public sealed class SocialRuntime
             var member = party.Members[i];
             var captured = await CapturePartyOpeningMemberAsync(member, targetNode, cancellationToken);
             if (captured is not { } candidate) return null;
+            if (HasTribulationAction(candidate.Aggregate.Actions)) return null;
             aggregates[i] = candidate.Aggregate;
             evidence[i] = candidate.Evidence;
         }
@@ -2396,6 +2420,41 @@ public sealed class SocialRuntime
             .Levels(_gameData.RealmProgression)
             .WithGenjiBonus(state.Progression.GenjiPoints);
         return levels.Consciousness > worldNode.RequiredConsciousness;
+    }
+
+    private bool HasTribulationAction(PlayerAggregateState state)
+    {
+        for (var i = 0; i < state.Actions.Count; i++)
+        {
+            if (_gameData.Actions.TryGet(state.Actions[i].Intent.ActionId, out var def)
+                && def.ExecutionKind == Domain.GameData.ActionExecutionKind.Tribulation)
+                return true;
+        }
+        return false;
+    }
+
+    private bool HasTribulationAction(IReadOnlyList<QueuedAction> actions)
+    {
+        for (var i = 0; i < actions.Count; i++)
+        {
+            if (_gameData.Actions.TryGet(actions[i].Intent.ActionId, out var def)
+                && def.ExecutionKind == Domain.GameData.ActionExecutionKind.Tribulation)
+                return true;
+        }
+        return false;
+    }
+
+    private async ValueTask<bool> IsPlayerInTribulationAsync(Guid playerId, CancellationToken cancellationToken)
+    {
+        var state = _players?.TryGetLoaded(playerId)?.State;
+        if (state is null)
+        {
+            if (_sections is null) return false;
+            var bundle = await _sections.LoadAsync(playerId, cancellationToken);
+            if (bundle is null) return false;
+            state = DecodePartyMember(bundle);
+        }
+        return HasTribulationAction(state);
     }
 
     private PlayerAggregateState DecodePartyMember(PlayerStateBundle bundle) =>

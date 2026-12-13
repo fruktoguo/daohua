@@ -68,7 +68,9 @@ public static class SimulatorProfileCapture
             assets.ToArray(),
             (int)state.Settings.RespawnPolicy,
             state.Settings.RespawnTargetPlayerId?.ToString("D"),
-            progression.GenjiPoints);
+            progression.GenjiPoints,
+            progression.JindanActivePathId,
+            progression.JindanPathGrades is null ? null : new Dictionary<string, int>(progression.JindanPathGrades, StringComparer.Ordinal));
     }
 
     /// <summary>将玩家跨战技能冷却与吟唱状态转换为战斗预演器 DTO。</summary>

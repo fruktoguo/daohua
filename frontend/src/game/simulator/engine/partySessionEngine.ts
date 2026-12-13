@@ -97,7 +97,13 @@ import {
   type SimCombatExpeditionState,
   type SimEvent,
 } from './simulationState.ts'
-import { buildSkillSlotsFromAbilitySlots, evaluateTriggers, resolveConsumableTriggers } from './triggerEvaluator.ts'
+import {
+  buildSkillSlotsFromAbilitySlots,
+  evaluateTriggers,
+  hasCastingRemainingCondition,
+  nextCastingRemainingWakeSeconds,
+  resolveConsumableTriggers,
+} from './triggerEvaluator.ts'
 import { isAttackConversionBuff, resolveBattleActionSpeed } from './rules.ts'
 import {
   BattleFact,
@@ -496,6 +502,7 @@ export class ActionParticipationSessionEngine {
   private _battle: CombatEncounterState | null = null
   private _consumables: SessionConsumableSlot[] | null = null
   private _wakeMasks: SlotWakeMask[] | null = null
+  private _hasCastingRemainingConsumableTrigger = false
   private _walletDirty = false
   // key = `${memberIndex}\0${itemId}\0${variant}`
   private readonly _workingWallet = new Map<string, number>()
@@ -654,6 +661,7 @@ export class ActionParticipationSessionEngine {
 
   private buildWakeMasks(): void {
     this._wakeMasks = null
+    this._hasCastingRemainingConsumableTrigger = false
     if (!this._consumables) return
     const masks: SlotWakeMask[] = new Array(this._consumables.length)
     for (let s = 0; s < this._consumables.length; s++) {
@@ -666,6 +674,9 @@ export class ActionParticipationSessionEngine {
           item.consumable,
           this._members[row.memberIndex].state.consumableTriggers,
         )
+        if (hasCastingRemainingCondition(triggers)) {
+          this._hasCastingRemainingConsumableTrigger = true
+        }
         mask = resolveTriggerListWakeMask(triggers, false)
         if (item.consumable.strike !== null || item.consumable.manaCostRatio > 0) {
           mask = unionWakeMask(mask, { ...EMPTY_WAKE_MASK, self: UnitChannel.Mana })
@@ -1434,6 +1445,54 @@ export class ActionParticipationSessionEngine {
     }
   }
 
+  private nextConsumableCastingWakeSeconds(battle: CombatEncounterState, nowUnix: number): number {
+    if (
+      !this._hasCastingRemainingConsumableTrigger ||
+      !this._consumables ||
+      battle.outcome !== CombatOutcome.Running
+    ) {
+      return Number.POSITIVE_INFINITY
+    }
+    const target = highestThreatAlive(battle.enemies)
+    let next = Number.POSITIVE_INFINITY
+    for (let s = 0; s < this._consumables.length; s++) {
+      const row = this._consumables[s]
+      const caster = battle.playerAllies[row.memberIndex]
+      if (!caster.isAlive || this.availableQuantity(row.memberIndex, row.itemId) < 1) continue
+      const item = this._catalog.items.get(row.itemId)
+      const consumable = item?.consumable
+      if (
+        !item ||
+        item.category !== 'consumable' ||
+        !consumable ||
+        consumable.durable ||
+        !consumable.usableInBars.has(AutoUseBar.Combat)
+      ) {
+        continue
+      }
+      if (consumable.isContinuous && consumable.durationSeconds > 0) {
+        if (row.sustainedExpiresAtUnixSeconds > nowUnix) continue
+      } else if (row.cooldownUntilUnixSeconds > nowUnix) {
+        continue
+      }
+      const triggers = resolveConsumableTriggers(
+        item.id,
+        consumable,
+        this._members[row.memberIndex].state.consumableTriggers,
+      )
+      if (!hasCastingRemainingCondition(triggers)) continue
+      const candidate = nextCastingRemainingWakeSeconds(
+        triggers,
+        caster,
+        target,
+        battle.elapsedSeconds,
+        true,
+      )
+      if (candidate < next) next = candidate
+    }
+    return next
+  }
+
   private consumableWakeUnix(now: number): number {
     if (this._scheduleMode === ConsumableScheduleMode.PeriodicTick) {
       return this._nextConsumableEvaluation
@@ -1861,10 +1920,17 @@ export class ActionParticipationSessionEngine {
     let result: CombatAdvanceResult
     if (this._scheduleMode === ConsumableScheduleMode.EventDriven) {
       const battleFrom = this._battle.elapsedSeconds
-      const hook = new CombatBoundaryHookDispatcher((encounterCtx, delta) => {
-        const atTicks = addSecondsExactTicks(fromTicks, encounterCtx.elapsedSeconds - battleFrom)
-        this.evaluateConsumableCascade(atTicks, delta)
-      }, this._battle)
+      const hook = new CombatBoundaryHookDispatcher(
+        (encounterCtx, delta) => {
+          const atTicks = addSecondsExactTicks(fromTicks, encounterCtx.elapsedSeconds - battleFrom)
+          this.evaluateConsumableCascade(atTicks, delta)
+        },
+        this._battle,
+        (encounterCtx) => {
+          const atTicks = addSecondsExactTicks(fromTicks, encounterCtx.elapsedSeconds - battleFrom)
+          return this.nextConsumableCastingWakeSeconds(encounterCtx, ticksToUnixSeconds(atTicks))
+        },
+      )
       if (this._walletDirty) {
         hook.markExternal()
         this._walletDirty = false
@@ -2301,6 +2367,8 @@ function createEmptyMemberState(
     heavenGateEntered: false,
     effectiveLinggen: { metal: 0, wood: 0, water: 0, fire: 0, earth: 0 },
     genjiPoints: 0,
+    jindanActivePathId: null,
+    jindanPathGrades: null,
     coreAttributes: {
       staminaExp: 0,
       meridiansExp: 0,

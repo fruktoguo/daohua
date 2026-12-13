@@ -408,6 +408,6 @@ test('GA-FIX-20261211-33: tools/config-editor 双极/多状态禁配旧单数 bu
   assert.match(triggerEd, /if \((?:trig\.)?comparator === 'is-inactive-hold-basic'\)/)
   assert.match(
     triggerEd,
-    /condition === 'casting-ability' && canHold\((?:trig\.)?dependency\)\s*\?\s*'is-inactive-hold-basic'\s*:\s*'is-inactive'/,
+    /condition === 'casting-ability' && canHold(?:\((?:trig\.)?dependency\))?\s*\?\s*'is-inactive-hold-basic'\s*:\s*'is-inactive'/,
   )
 })

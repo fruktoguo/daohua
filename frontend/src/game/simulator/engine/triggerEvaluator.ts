@@ -1,14 +1,24 @@
 // 技能与消耗品触发条件求值与默认条件推断（严格对应 Domain.Combat.SkillTriggerEvaluator / SkillSlot / ConsumableTriggerResolver）
 
 import { SHIELD_STATUS_ID } from '../../triggerStates.ts'
-import { CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR, canObserveCasting } from '../../triggerCasting.ts'
-import { convertsDirectHealing } from './buffSpecs.ts'
+import {
+  CASTING_ABILITY_CONDITION,
+  CASTING_REMAINING_SECONDS_CONDITION,
+  HOLD_BASIC_COMPARATOR,
+  canObserveCasting,
+} from '../../triggerCasting.ts'
+import { abilityChannel, convertsDirectHealing } from './buffSpecs.ts'
 import type { SkillSlotDefinition } from './catalog.ts'
-import type { CombatantState } from './combatModels.ts'
-import { CombatMonsterRank } from './rules.ts'
+import type { CombatBuffState, CombatantState } from './combatModels.ts'
+import { CombatMonsterRank, PercentCurveMode, percentMultiplier } from './rules.ts'
 import type { AbilityJson, ConsumableDefinition, TriggerConditionJson } from './types.ts'
 
 const EQUAL_TOLERANCE = 1e-6
+
+/** 判断单条条件是否以「或（OR）」连接到前一条条件；缺省或非 "or" 一律视为「且（AND）」。 */
+export function isOrTriggerLogic(trigger: TriggerConditionJson | null | undefined): boolean {
+  return Boolean(trigger && trigger.logic === 'or')
+}
 
 /** 读取真实待施放槽；不把瞬发术法或冷却误认作吟唱。 */
 export function readPendingCastingAbilityId(
@@ -17,6 +27,130 @@ export function readPendingCastingAbilityId(
 ): string | null {
   const ability = skills[index]?.ability
   return ability && canObserveCasting(ability) && typeof ability.id === 'string' ? ability.id : null
+}
+
+/**
+ * 按槽位与引导状态计算距离整段吟唱/引导结束的剩余总秒数；非可观察读条返回 NaN。
+ * 普通技能 = max(0, nextAttackAtSeconds - elapsedSeconds)；
+ * 引导技能 = 当前跳剩余 + max(0, 剩余引导层数 - 1) × 单跳间隔。
+ */
+export function computeCastingRemainingSeconds(
+  skills: readonly SkillSlotDefinition[],
+  pendingIndex: number,
+  nextAttackAtSeconds: number,
+  pendingActionDurationSeconds: number,
+  buffs: readonly CombatBuffState[] | null | undefined,
+  actionSpeedPoints: number,
+  elapsedSeconds: number,
+): number {
+  if (pendingIndex < 0 || pendingIndex >= skills.length) return Number.NaN
+  const ability = skills[pendingIndex].ability
+  if (!canObserveCasting(ability)) return Number.NaN
+  if (!Number.isFinite(nextAttackAtSeconds) || !Number.isFinite(elapsedSeconds)) return Number.NaN
+  const currentRemaining = Math.max(0, nextAttackAtSeconds - elapsedSeconds)
+  const channel = abilityChannel(ability)
+  if (channel && buffs && buffs.length > 0) {
+    let remainingTicks = 0
+    for (let i = 0; i < buffs.length; i++) {
+      if (buffs[i].buffId === channel.buffId) remainingTicks += buffs[i].stacks
+    }
+    if (remainingTicks > 1) {
+      const castMs = typeof ability.castMilliseconds === 'number' && Number.isFinite(ability.castMilliseconds)
+        ? ability.castMilliseconds : 0
+      const tickSeconds = pendingActionDurationSeconds > 0
+        ? pendingActionDurationSeconds
+        : Math.max(1e-9, (castMs / 1000) * percentMultiplier(actionSpeedPoints, PercentCurveMode.NonLinear))
+      return currentRemaining + (remainingTicks - 1) * tickSeconds
+    }
+  }
+  return currentRemaining
+}
+
+/**
+ * 读取被观察单位当前正在施放/引导主动技能距离整段结束的剩余读条时间（秒）。
+ * 未在施放、普攻、瞬发、内功、阵亡、脱战或战斗终局一律返回 NaN（任何比较符均严格判定为 false）。
+ */
+export function readCastingRemainingSeconds(
+  observed: CombatantState,
+  elapsedSeconds: number,
+  castingVisible: boolean,
+): number {
+  if (!castingVisible || !observed.isAlive) return Number.NaN
+  if (observed.projectedCastingRemainingSeconds !== null) {
+    const projected = observed.projectedCastingRemainingSeconds
+    return Number.isFinite(projected) && projected >= 0 ? projected : Number.NaN
+  }
+  return computeCastingRemainingSeconds(
+    observed.skills,
+    observed.pendingSkillIndex,
+    observed.nextAttackAtSeconds,
+    observed.pendingActionDurationSeconds,
+    observed.buffs,
+    observed.effectiveStats.actionSpeedPoints,
+    elapsedSeconds,
+  )
+}
+
+/** 判断条件列表是否包含剩余读条时间条件（供消耗品唤醒底座 O(1) 快速剪枝）。 */
+export function hasCastingRemainingCondition(
+  triggers: readonly TriggerConditionJson[] | null | undefined,
+): boolean {
+  if (!triggers || triggers.length === 0) return false
+  for (let i = 0; i < triggers.length; i++) {
+    if (triggers[i]?.condition === CASTING_REMAINING_SECONDS_CONDITION) return true
+  }
+  return false
+}
+
+/**
+ * 计算条件列表中所有剩余读条时间（<= / < / =）规则在当前这一跳读条区间内最早的阈值跨越唤醒时刻（战斗时钟秒）；
+ * 无待跨越点或未在读条时返回 +Infinity。仅消耗品调度使用，绝不改变技能出手与随机流。
+ */
+export function nextCastingRemainingWakeSeconds(
+  triggers: readonly TriggerConditionJson[] | null | undefined,
+  caster: CombatantState,
+  primaryTarget: CombatantState | null,
+  elapsedSeconds: number,
+  castingVisible: boolean,
+): number {
+  if (!castingVisible || !triggers || triggers.length === 0) return Number.POSITIVE_INFINITY
+  let next = Number.POSITIVE_INFINITY
+  for (let i = 0; i < triggers.length; i++) {
+    const trigger = triggers[i]
+    if (!trigger || trigger.condition !== CASTING_REMAINING_SECONDS_CONDITION) continue
+    const dependency = typeof trigger.dependency === 'string' ? trigger.dependency : 'self'
+    const observed = dependency === 'self'
+      ? caster
+      : dependency === 'target-enemy' || dependency === 'target' ? primaryTarget : null
+    if (!observed?.isAlive || observed.isTimeFrozen) continue
+    const remaining = readCastingRemainingSeconds(observed, elapsedSeconds, true)
+    if (!Number.isFinite(remaining) || remaining <= 0) continue
+    const threshold = typeof trigger.value === 'number' && Number.isFinite(trigger.value) ? trigger.value : Number.NaN
+    if (!Number.isFinite(threshold) || threshold < 0) continue
+    const endAt = elapsedSeconds + remaining
+    const tickEnd = observed.nextAttackAtSeconds
+    let candidate = Number.POSITIVE_INFINITY
+    switch (trigger.comparator) {
+      case 'less-than-equal':
+        if (remaining <= threshold || threshold <= 1e-9) continue
+        candidate = Math.min(endAt - 1e-9, endAt - threshold + 1e-9)
+        break
+      case 'less-than':
+        if (remaining < threshold || threshold <= 1e-6) continue
+        candidate = Math.min(endAt - 1e-9, endAt - threshold + 1e-6)
+        break
+      case 'equal':
+        if (remaining <= threshold + EQUAL_TOLERANCE || threshold <= 1e-9) continue
+        candidate = endAt - threshold
+        break
+      default:
+        continue
+    }
+    if (candidate > elapsedSeconds + 1e-9 && candidate < tickEnd - 1e-9 && candidate < next) {
+      next = candidate
+    }
+  }
+  return next
 }
 
 /** 按入场实际技能槽收集停普攻声明，不受槽位冷却或其它条件影响。 */
@@ -241,6 +375,28 @@ function matchesSingleTrigger(
     if (trigger.comparator === 'is-inactive' || (trigger.comparator === HOLD_BASIC_COMPARATOR && dependency !== 'self')) return !active
     return false
   }
+  if (condition === CASTING_REMAINING_SECONDS_CONDITION) {
+    const observed = dependency === 'self'
+      ? caster : dependency === 'target-enemy' || dependency === 'target' ? primaryTarget : null
+    if (!observed) return false
+    const remaining = readCastingRemainingSeconds(observed, elapsedSeconds, castingVisible)
+    if (!Number.isFinite(remaining)) return false
+    const remThreshold = typeof trigger.value === 'number' && Number.isFinite(trigger.value) ? trigger.value : 0
+    switch (trigger.comparator) {
+      case 'greater-than-equal':
+        return remaining >= remThreshold
+      case 'less-than-equal':
+        return remaining <= remThreshold
+      case 'greater-than':
+        return remaining > remThreshold
+      case 'less-than':
+        return remaining < remThreshold
+      case 'equal':
+        return Math.abs(remaining - remThreshold) <= EQUAL_TOLERANCE
+      default:
+        return false
+    }
+  }
   let value: number
 
   if (dependency === 'battle') {
@@ -359,12 +515,25 @@ export function evaluateTriggers(
   castingVisible = true,
 ): boolean {
   if (!triggers || triggers.length === 0) return true
+  let groupMatched = true
   for (let i = 0; i < triggers.length; i++) {
-    if (!matchesSingleTrigger(triggers[i], caster, primaryTarget, allies, opponents, elapsedSeconds, castingVisible)) {
-      return false
+    const trigger = triggers[i]
+    if (i > 0 && isOrTriggerLogic(trigger)) {
+      if (groupMatched) return true
+      groupMatched = true
     }
+    if (!groupMatched) continue
+    groupMatched = matchesSingleTrigger(
+      trigger,
+      caster,
+      primaryTarget,
+      allies,
+      opponents,
+      elapsedSeconds,
+      castingVisible,
+    )
   }
-  return true
+  return groupMatched
 }
 
 export function inferDefaultTriggers(ability: AbilityJson): TriggerConditionJson[] {

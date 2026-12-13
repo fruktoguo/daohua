@@ -465,8 +465,13 @@
           <div class="panel-head">
             <div class="panel-title">同级怪物同构 &amp; 战斗手感验算（重击阻尼平方减伤 K = Tier²）</div>
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--text-dim);">
+              <label>HP倍率(妖/精/王):
+                <input type="number" id="inpHpMinion" min="0.1" step="0.5" value="1" style="width:46px;" /> /
+                <input type="number" id="inpHpElite" min="0.1" step="0.5" value="2" style="width:46px;" /> /
+                <input type="number" id="inpHpBoss" min="0.1" step="0.5" value="5" style="width:46px;" />
+              </label>
               <label style="cursor:pointer;"><input type="checkbox" id="chkMonsterAtkDecay" checked /> 怪物双攻阶梯衰减 (0.6→0.8)</label>
-              <label style="cursor:pointer;"><input type="checkbox" id="chkMonsterPost18" /> 保留旧 Lv18+ 怪物线性补偿 (+2%/+3%)</label>
+              <label style="cursor:pointer;"><input type="checkbox" id="chkMonsterPost18" /> 保留旧 Lv18+ 怪物线性补偿</label>
               <label style="cursor:pointer;"><input type="checkbox" id="chkMonsterHalfEva" checked /> 怪物闪避/免爆减半</label>
             </div>
           </div>
@@ -1367,7 +1372,7 @@
       const pm = playerRow.meta;
 
       const attrMult = rankKind === 'boss' ? 1.5 : rankKind === 'elite' ? 1.2 : 0.8;
-      const hpMult = rankKind === 'boss' ? 20.0 : rankKind === 'elite' ? 5.0 : 3.0;
+      const hpMult = rankKind === 'boss' ? (monsterOpts.hpBoss ?? 5.0) : rankKind === 'elite' ? (monsterOpts.hpElite ?? 2.0) : (monsterOpts.hpMinion ?? 1.0);
       const post18Step = rankKind === 'boss' ? 0.03 : 0.02;
       const post18Mult = monsterOpts.post18 ? (1 + post18Step * Math.max(0, lv - 18)) : 1.0;
       const atkDecay = monsterOpts.atkDecay
@@ -1426,7 +1431,7 @@
       tableScope: 'tiers',
       tableShowDiff: true,
       inspectorStat: 'ad',
-      monsterOpts: { atkDecay: true, post18: false, halfEva: true },
+      monsterOpts: { atkDecay: true, post18: false, halfEva: true, hpMinion: 1.0, hpElite: 2.0, hpBoss: 5.0 },
       openModules: { realmBase: false, coreRoots: false, equipment: true, traits: false, internal: false, linggen: true, genji: true, buffs: false, rm_jindan: true },
       exportType: 'full'
     };
@@ -2252,9 +2257,9 @@
 
       // 怪物同构 & 战斗手感验算
       const ranks = [
-        { key: 'minion', title: '同级妖兽 (Minion)', badge: '80% 全属性 / 300% HP', color: '#3fb950' },
-        { key: 'elite',  title: '同级精英 (Elite)',  badge: '120% 全属性 / 500% HP', color: '#e3b341' },
-        { key: 'boss',   title: '同级妖王 (Boss)',   badge: '150% 全属性 / 2000% HP', color: '#f85149' },
+        { key: 'minion', title: '同级妖兽 (Minion)', badge: `80% 全属性 / ${Math.round(state.monsterOpts.hpMinion * 100)}% HP`, color: '#3fb950' },
+        { key: 'elite',  title: '同级精英 (Elite)',  badge: `120% 全属性 / ${Math.round(state.monsterOpts.hpElite * 100)}% HP`, color: '#e3b341' },
+        { key: 'boss',   title: '同级妖王 (Boss)',   badge: `150% 全属性 / ${Math.round(state.monsterOpts.hpBoss * 100)}% HP`, color: '#f85149' },
       ];
       document.getElementById('monsterPreviewGrid').innerHTML = ranks.map(rk => {
         const sim = simulateMatchup(cur, rk.key, state.monsterOpts);
@@ -2508,7 +2513,10 @@
       });
       document.getElementById('chkTableDiff').addEventListener('change', e => { state.tableShowDiff = e.target.checked; recomputeAndRender(false); });
 
-      // 怪物验算开关
+      // 怪物验算开关与 HP 倍率
+      document.getElementById('inpHpMinion').addEventListener('input', e => { state.monsterOpts.hpMinion = Math.max(0.1, parseFloat(e.target.value) || 1); recomputeAndRender(false); });
+      document.getElementById('inpHpElite').addEventListener('input', e => { state.monsterOpts.hpElite = Math.max(0.1, parseFloat(e.target.value) || 2); recomputeAndRender(false); });
+      document.getElementById('inpHpBoss').addEventListener('input', e => { state.monsterOpts.hpBoss = Math.max(0.1, parseFloat(e.target.value) || 5); recomputeAndRender(false); });
       document.getElementById('chkMonsterAtkDecay').addEventListener('change', e => { state.monsterOpts.atkDecay = e.target.checked; recomputeAndRender(false); });
       document.getElementById('chkMonsterPost18').addEventListener('change', e => { state.monsterOpts.post18 = e.target.checked; recomputeAndRender(false); });
       document.getElementById('chkMonsterHalfEva').addEventListener('change', e => { state.monsterOpts.halfEva = e.target.checked; recomputeAndRender(false); });

@@ -688,7 +688,7 @@ export function isActionUnlocked(
   realmLevel: number,
   techniqueLevel = 0,
 ): boolean {
-  if (action.type === 'combat' || action.executionKind === 'combat-encounter' || action.executionKind === 'dungeon') return true
+  if (action.type === 'combat' || action.executionKind === 'combat-encounter' || action.executionKind === 'dungeon' || action.executionKind === 'tribulation') return true
   if (actionLevel <= 1 || realmLevel >= actionLevel) return true
   if (isGanwuCostAction(action)) return false
   return Boolean(action.technique && techniqueLevel >= actionLevel)

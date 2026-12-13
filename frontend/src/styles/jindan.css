@@ -1,0 +1,743 @@
+/* ========================================================================= */
+/* 金丹十五道途主面板 & 战场天劫横幅（适配玄墨暗色 / 宣纸浅色与横竖屏）            */
+/* ========================================================================= */
+
+.jindan-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.jindan-hero-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 175, 55, 0.32);
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.1), rgba(15, 22, 32, 0.72));
+}
+
+.jindan-hero-main {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.jindan-hero-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.jindan-hero-badge {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  background: rgba(212, 175, 55, 0.14);
+  color: #f4d378;
+  letter-spacing: 0.04em;
+}
+
+.jindan-active-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.jindan-active-title.is-unformed {
+  color: var(--text-muted, #9aa4b2);
+  font-weight: 600;
+}
+
+.jindan-rules-hint {
+  font-size: 12px;
+  color: var(--text-muted, #9aa4b2);
+}
+
+.jindan-hero-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary, #cbd5e1);
+}
+
+.jindan-hero-metrics {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.jindan-metric-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(10, 15, 24, 0.48);
+  min-width: 68px;
+}
+
+.jindan-metric-label {
+  font-size: 11px;
+  color: var(--text-muted, #9aa4b2);
+}
+
+.jindan-metric-val {
+  font-size: 13.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.jindan-filter-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.jindan-path-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(252px, 1fr));
+  gap: 10px;
+}
+
+.jindan-path-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(15, 21, 31, 0.68);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.jindan-path-card.is-proven {
+  border-color: rgba(212, 175, 55, 0.28);
+}
+
+.jindan-path-card.is-active {
+  border-color: rgba(244, 211, 120, 0.72);
+  box-shadow: 0 0 0 1px rgba(244, 211, 120, 0.26), inset 0 0 22px rgba(212, 175, 55, 0.09);
+}
+
+.jindan-path-card.is-maxed {
+  background: linear-gradient(160deg, rgba(212, 175, 55, 0.11), rgba(15, 21, 31, 0.78));
+}
+
+.jindan-path-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.jindan-path-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.jindan-path-pulse {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.jindan-path-pulse.is-offense {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+}
+
+.jindan-path-pulse.is-swift {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+}
+
+.jindan-path-pulse.is-defense {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+
+.jindan-path-pulse.is-mystic {
+  background: rgba(192, 132, 252, 0.16);
+  border-color: rgba(192, 132, 252, 0.38);
+  color: #d8b4fe;
+}
+
+.jindan-path-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* 15 道途标题与激活称号的 14 种 PillTone 暗色文字色映射 */
+.jindan-active-title.pill-tone--crimson,
+.jindan-path-name.pill-tone--crimson { color: #f87171; }
+.jindan-active-title.pill-tone--purple,
+.jindan-path-name.pill-tone--purple { color: #d8b4fe; }
+.jindan-active-title.pill-tone--violet,
+.jindan-path-name.pill-tone--violet { color: #c084fc; }
+.jindan-active-title.pill-tone--gold,
+.jindan-path-name.pill-tone--gold { color: #fde047; }
+.jindan-active-title.pill-tone--amber,
+.jindan-path-name.pill-tone--amber { color: #fb923c; }
+.jindan-active-title.pill-tone--sky,
+.jindan-path-name.pill-tone--sky { color: #67e8f9; }
+.jindan-active-title.pill-tone--teal,
+.jindan-path-name.pill-tone--teal { color: #2dd4bf; }
+.jindan-active-title.pill-tone--bronze,
+.jindan-path-name.pill-tone--bronze { color: #fbbf24; }
+.jindan-active-title.pill-tone--silver,
+.jindan-path-name.pill-tone--silver { color: #cbd5e1; }
+.jindan-active-title.pill-tone--cyan,
+.jindan-path-name.pill-tone--cyan { color: #38bdf8; }
+.jindan-active-title.pill-tone--emerald,
+.jindan-path-name.pill-tone--emerald { color: #34d399; }
+.jindan-active-title.pill-tone--jade,
+.jindan-path-name.pill-tone--jade { color: #6ee7b7; }
+.jindan-active-title.pill-tone--indigo,
+.jindan-path-name.pill-tone--indigo { color: #a5b4fc; }
+.jindan-active-title.pill-tone--qi,
+.jindan-path-name.pill-tone--qi { color: #7dd3fc; }
+.jindan-active-title.pill-tone--slate,
+.jindan-path-name.pill-tone--slate { color: #a1a1aa; }
+
+.jindan-disabled-btn-anchor {
+  display: inline-flex;
+  border-radius: 6px;
+}
+
+.jindan-rules-hint:focus-visible,
+.jindan-trial-hint:focus-visible,
+.jindan-disabled-btn-anchor:focus-visible {
+  outline: 2px solid rgba(212, 175, 55, 0.75);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.jindan-indep-tag {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(99, 230, 190, 0.35);
+  background: rgba(99, 230, 190, 0.12);
+  color: #63e6be;
+}
+
+.jindan-grade-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted, #94a3b8);
+  flex-shrink: 0;
+}
+
+.jindan-grade-badge.is-proven {
+  background: rgba(212, 175, 55, 0.16);
+  color: #f4d378;
+}
+
+.jindan-grade-badge.is-nine {
+  background: linear-gradient(135deg, rgba(245, 197, 66, 0.3), rgba(217, 119, 6, 0.28));
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fef08a;
+}
+
+.jindan-path-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.jindan-path-effect {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.jindan-path-effect-cur {
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.jindan-path-effect-preview {
+  font-size: 12.5px;
+  color: var(--text-secondary, #cbd5e1);
+}
+
+.jindan-path-per-grade {
+  font-size: 11.5px;
+  color: var(--text-muted, #94a3b8);
+}
+
+.jindan-grade-pips {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 3px;
+}
+
+.jindan-grade-pip {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.jindan-grade-pip.is-filled {
+  background: linear-gradient(90deg, #d4af37, #fde047);
+}
+
+.jindan-trial-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted, #94a3b8);
+  line-height: 1.4;
+}
+
+.jindan-trial-hint {
+  flex-shrink: 0;
+  color: #e5c07b;
+}
+
+.jindan-trial-short {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jindan-path-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.jindan-active-pill,
+.jindan-maxed-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.jindan-active-pill {
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+
+.jindan-maxed-pill {
+  background: rgba(245, 197, 66, 0.14);
+  border: 1px solid rgba(245, 197, 66, 0.35);
+  color: #fde047;
+}
+
+.jindan-action-btn,
+.jindan-tribulate-btn {
+  font-size: 12px !important;
+  padding: 4px 10px !important;
+  min-height: 28px;
+}
+
+/* 确认弹窗 */
+.jindan-confirm-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.jindan-confirm-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #f4d378;
+}
+
+.jindan-confirm-header h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.jindan-confirm-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(15, 22, 34, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.jindan-confirm-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.jindan-confirm-trial-box {
+  padding-top: 6px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.1);
+}
+
+.jindan-confirm-trial-title {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f4d378;
+  margin-bottom: 4px;
+}
+
+.jindan-confirm-trial-box p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary, #cbd5e1);
+}
+
+.jindan-confirm-warning {
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(185, 28, 28, 0.16);
+  color: #fecaca;
+}
+
+.jindan-confirm-warning strong {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 3px;
+}
+
+.jindan-confirm-warning p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.jindan-confirm-rules {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--text-muted, #94a3b8);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.jindan-confirm-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+/* 角色名片 / 内视头部的金丹称号徽章 */
+.jindan-title-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border: 1px solid rgba(212, 175, 55, 0.48);
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.2), rgba(180, 83, 9, 0.14));
+  color: #f6dc88;
+  letter-spacing: 0.03em;
+}
+
+/* 通用独立乘区层展示芯片 */
+.independent-layers-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.independent-layer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid rgba(99, 230, 190, 0.3);
+  background: rgba(15, 28, 36, 0.6);
+  color: var(--text-primary, #e2e8f0);
+}
+
+.independent-layer-source {
+  font-weight: 700;
+  color: #63e6be;
+}
+
+/* 战场九重天劫专属横幅 */
+.arena-tribulation-banner {
+  border-color: rgba(168, 85, 247, 0.42) !important;
+  background: linear-gradient(135deg, rgba(88, 28, 135, 0.26), rgba(15, 20, 34, 0.86)) !important;
+}
+
+.arena-tribulation-cloud {
+  font-size: 12px;
+  font-weight: 700;
+  color: #e9d5ff;
+}
+
+.arena-tribulation-path {
+  font-size: 11.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 211, 120, 0.45);
+  background: rgba(244, 211, 120, 0.14);
+  color: #fde68a;
+}
+
+.arena-tribulation-pip.is-done {
+  background: linear-gradient(90deg, #d4af37, #fde047) !important;
+}
+
+.arena-tribulation-pip.is-active {
+  background: linear-gradient(90deg, #a855f7, #f472b6) !important;
+  box-shadow: 0 0 8px rgba(192, 132, 252, 0.7);
+}
+
+/* 归寂时间静止单位视觉态 */
+.arena-actor.is-time-frozen {
+  filter: grayscale(0.55) contrast(1.08);
+  box-shadow: 0 0 0 1px rgba(148, 163, 184, 0.55), inset 0 0 18px rgba(15, 23, 42, 0.72);
+}
+
+/* ========================================================================= */
+/* 浅色宣纸主题高对比度覆盖 ([data-theme="light"])                              */
+/* ========================================================================= */
+
+[data-theme='light'] .jindan-hero-card {
+  background: linear-gradient(135deg, rgba(217, 165, 32, 0.14), rgba(250, 245, 233, 0.96));
+  border-color: rgba(161, 98, 7, 0.34);
+}
+
+[data-theme='light'] .jindan-hero-badge {
+  color: #854d0e;
+  background: rgba(217, 165, 32, 0.18);
+  border-color: rgba(161, 98, 7, 0.4);
+}
+
+[data-theme='light'] .jindan-hero-desc {
+  color: #3f3a32;
+}
+
+[data-theme='light'] .jindan-metric-pill {
+  background: rgba(255, 252, 244, 0.85);
+  border-color: rgba(120, 100, 72, 0.22);
+}
+
+[data-theme='light'] .jindan-path-card {
+  background: rgba(255, 252, 245, 0.92);
+  border-color: rgba(120, 100, 72, 0.22);
+}
+
+[data-theme='light'] .jindan-path-card.is-proven {
+  border-color: rgba(180, 83, 9, 0.38);
+}
+
+[data-theme='light'] .jindan-path-card.is-active {
+  border-color: #b45309;
+  box-shadow: 0 0 0 1px rgba(180, 83, 9, 0.26), inset 0 0 18px rgba(217, 165, 32, 0.12);
+}
+
+[data-theme='light'] .jindan-path-card.is-maxed {
+  background: linear-gradient(160deg, rgba(234, 179, 8, 0.14), rgba(255, 252, 245, 0.96));
+}
+
+[data-theme='light'] .jindan-active-title.pill-tone--crimson,
+[data-theme='light'] .jindan-path-name.pill-tone--crimson { color: #991b1b; }
+[data-theme='light'] .jindan-active-title.pill-tone--purple,
+[data-theme='light'] .jindan-path-name.pill-tone--purple { color: #6b21a8; }
+[data-theme='light'] .jindan-active-title.pill-tone--violet,
+[data-theme='light'] .jindan-path-name.pill-tone--violet { color: #5b21b6; }
+[data-theme='light'] .jindan-active-title.pill-tone--gold,
+[data-theme='light'] .jindan-path-name.pill-tone--gold { color: #854d0e; }
+[data-theme='light'] .jindan-active-title.pill-tone--amber,
+[data-theme='light'] .jindan-path-name.pill-tone--amber { color: #9a3412; }
+[data-theme='light'] .jindan-active-title.pill-tone--sky,
+[data-theme='light'] .jindan-path-name.pill-tone--sky { color: #075985; }
+[data-theme='light'] .jindan-active-title.pill-tone--teal,
+[data-theme='light'] .jindan-path-name.pill-tone--teal { color: #115e59; }
+[data-theme='light'] .jindan-active-title.pill-tone--bronze,
+[data-theme='light'] .jindan-path-name.pill-tone--bronze { color: #78350f; }
+[data-theme='light'] .jindan-active-title.pill-tone--silver,
+[data-theme='light'] .jindan-path-name.pill-tone--silver { color: #334155; }
+[data-theme='light'] .jindan-active-title.pill-tone--cyan,
+[data-theme='light'] .jindan-path-name.pill-tone--cyan { color: #155e75; }
+[data-theme='light'] .jindan-active-title.pill-tone--emerald,
+[data-theme='light'] .jindan-path-name.pill-tone--emerald { color: #065f46; }
+[data-theme='light'] .jindan-active-title.pill-tone--jade,
+[data-theme='light'] .jindan-path-name.pill-tone--jade { color: #065f46; }
+[data-theme='light'] .jindan-active-title.pill-tone--indigo,
+[data-theme='light'] .jindan-path-name.pill-tone--indigo { color: #3730a3; }
+[data-theme='light'] .jindan-active-title.pill-tone--qi,
+[data-theme='light'] .jindan-path-name.pill-tone--qi { color: #075985; }
+[data-theme='light'] .jindan-active-title.pill-tone--slate,
+[data-theme='light'] .jindan-path-name.pill-tone--slate { color: #3f3f46; }
+
+[data-theme='light'] .jindan-path-pulse.is-offense {
+  color: #991b1b;
+  background: rgba(239, 68, 68, 0.12);
+}
+
+[data-theme='light'] .jindan-path-pulse.is-swift {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.12);
+}
+
+[data-theme='light'] .jindan-path-pulse.is-defense {
+  color: #065f46;
+  border-color: rgba(6, 95, 70, 0.34);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+[data-theme='light'] .jindan-path-pulse.is-mystic {
+  color: #6b21a8;
+  background: rgba(168, 85, 247, 0.12);
+}
+
+[data-theme='light'] .jindan-indep-tag {
+  color: #115e59;
+  background: rgba(20, 184, 166, 0.12);
+  border-color: rgba(17, 94, 89, 0.35);
+}
+
+[data-theme='light'] .jindan-grade-badge {
+  background: rgba(120, 100, 72, 0.1);
+  color: #5c5346;
+}
+
+[data-theme='light'] .jindan-grade-badge.is-proven {
+  background: rgba(217, 165, 32, 0.2);
+  color: #92400e;
+}
+
+[data-theme='light'] .jindan-grade-badge.is-nine {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.32), rgba(217, 119, 6, 0.24));
+  color: #78350f;
+}
+
+[data-theme='light'] .jindan-path-effect-cur {
+  color: #1f1b16;
+}
+
+[data-theme='light'] .jindan-path-effect-preview,
+[data-theme='light'] .jindan-confirm-trial-box p {
+  color: #443d34;
+}
+
+[data-theme='light'] .jindan-trial-hint {
+  color: #9a3412;
+}
+
+[data-theme='light'] .jindan-grade-pip {
+  background: rgba(120, 100, 72, 0.16);
+}
+
+[data-theme='light'] .jindan-active-pill {
+  color: #065f46;
+  background: rgba(16, 185, 129, 0.14);
+}
+
+[data-theme='light'] .jindan-maxed-pill {
+  color: #854d0e;
+  background: rgba(234, 179, 8, 0.2);
+}
+
+[data-theme='light'] .jindan-confirm-header {
+  color: #92400e;
+}
+
+[data-theme='light'] .jindan-confirm-summary {
+  background: rgba(246, 240, 228, 0.85);
+  border-color: rgba(120, 100, 72, 0.22);
+}
+
+[data-theme='light'] .jindan-confirm-trial-title {
+  color: #92400e;
+}
+
+[data-theme='light'] .jindan-confirm-warning {
+  background: rgba(220, 38, 38, 0.1);
+  border-color: rgba(185, 28, 28, 0.42);
+  color: #991b1b;
+}
+
+[data-theme='light'] .jindan-title-badge {
+  color: #854d0e;
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.22), rgba(217, 119, 6, 0.12));
+  border-color: rgba(161, 98, 7, 0.42);
+}
+
+[data-theme='light'] .independent-layer-chip {
+  background: rgba(240, 249, 247, 0.9);
+  border-color: rgba(15, 118, 110, 0.3);
+  color: #1f2937;
+}
+
+[data-theme='light'] .independent-layer-source {
+  color: #0f766e;
+}
+
+[data-theme='light'] .arena-tribulation-banner {
+  background: linear-gradient(135deg, rgba(126, 34, 206, 0.12), rgba(250, 245, 236, 0.95)) !important;
+  border-color: rgba(126, 34, 206, 0.36) !important;
+}
+
+[data-theme='light'] .arena-tribulation-cloud {
+  color: #6b21a8;
+}
+
+[data-theme='light'] .arena-tribulation-path {
+  color: #92400e;
+  background: rgba(234, 179, 8, 0.18);
+  border-color: rgba(161, 98, 7, 0.42);
+}
+
+@media (max-width: 720px) {
+  .jindan-hero-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .jindan-hero-metrics {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .jindan-metric-pill {
+    align-items: flex-start;
+    flex: 1;
+  }
+
+  .jindan-path-grid {
+    grid-template-columns: 1fr;
+  }
+}

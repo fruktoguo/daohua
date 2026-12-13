@@ -6,6 +6,7 @@ import {
 } from './combatConstants'
 import { meetsEquipmentRequirement } from './equipmentRequirement'
 import { collectOccupiedEquipmentCounts, parseEnhancementVariant } from './ids'
+import { resolveJindanExtraTraitCapacity } from './jindanCalculations'
 import type {
   SimulatorAbilitySlotDto,
   SimulatorAutoUseSlotDto,
@@ -82,6 +83,9 @@ export function areTriggerListsEqual(
     }
     if ((l.buffId ?? null) !== (r.buffId ?? null)) return false
     if ((l.abilityId ?? null) !== (r.abilityId ?? null)) return false
+    const ll = i > 0 && l.logic === 'or' ? 'or' : 'and'
+    const rl = i > 0 && r.logic === 'or' ? 'or' : 'and'
+    if (ll !== rl) return false
   }
   return true
 }
@@ -97,6 +101,7 @@ export function configForSave(config: LoadoutPresetConfig): LoadoutPresetConfig 
     ...config,
     abilityTriggers: cloneTriggerMap(config.abilityTriggers, abilities),
     consumableTriggers: cloneTriggerMap(config.consumableTriggers, items),
+    jindanPathId: typeof config.jindanPathId === 'string' ? (config.jindanPathId.trim() || null) : null,
   }
 }
 
@@ -106,6 +111,8 @@ export interface CaptureCurrentLoadoutInput {
   autoUseSlots: Partial<Record<AutoUseBarType, readonly AutoUseSlot[]>> | null | undefined
   traitIds: readonly string[] | null | undefined
   abilitySlotCount: number
+  /** 可选：当前激活金丹道途 ID（null/undefined 表示默认不覆写，跟随当前） */
+  jindanPathId?: string | null
   /** 可选：物品库存总量与强化锁定数，用于跳过已锁定无法保存的装备。 */
   availableEquipmentQuantity?: (itemId: string, enhancementLevel: number) => number
 }
@@ -167,6 +174,7 @@ export function captureCurrentLoadoutPresetConfig(input: CaptureCurrentLoadoutIn
     autoUseSlots,
     abilityTriggers: {},
     consumableTriggers: {},
+    jindanPathId: input.jindanPathId ?? null,
   })
 }
 
@@ -175,13 +183,14 @@ function canonicalTriggerEntries(map: Record<string, CombatTrigger[]> | undefine
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([id, rules]) => [
       id,
-      rules.map(rule => ({
+      rules.map((rule, index) => ({
         dependency: normalizeTriggerDependency(rule.dependency) as CombatTrigger['dependency'],
         condition: rule.condition,
         comparator: rule.comparator,
         value: BOOL_COMPARATORS.has(rule.comparator) ? 0 : (Number.isFinite(rule.value) ? rule.value : 0),
         buffId: rule.buffId ?? null,
         abilityId: rule.abilityId ?? null,
+        logic: index > 0 && rule.logic === 'or' ? 'or' as const : 'and' as const,
       })),
     ])
 }
@@ -199,6 +208,7 @@ function canonicalConfig(config: LoadoutPresetConfig): string {
     ),
     abilityTriggers: canonicalTriggerEntries(clean.abilityTriggers),
     consumableTriggers: canonicalTriggerEntries(clean.consumableTriggers),
+    jindanPathId: clean.jindanPathId ?? null,
   })
 }
 
@@ -419,7 +429,16 @@ export function applyLoadoutPresetToSimulatorProfile(
     if (findMutuallyExclusiveTrait(nextTraitIds, id) !== null) continue
     nextTraitIds.push(id)
   }
-  const capacity = calculateTraitCapacity(Math.max(1, Math.floor(profile.realmLevel ?? 1)))
+  const requestedJindanPathId =
+    typeof config.jindanPathId === 'string' ? config.jindanPathId.trim() : ''
+  const nextJindanActivePathId =
+    requestedJindanPathId &&
+    profile.jindanPathGrades &&
+    (profile.jindanPathGrades[requestedJindanPathId] ?? 0) >= 1
+      ? requestedJindanPathId
+      : (profile.jindanActivePathId ?? null)
+  const jindanExtraCap = resolveJindanExtraTraitCapacity(nextJindanActivePathId, profile.jindanPathGrades)
+  const capacity = calculateTraitCapacity(Math.max(1, Math.floor(profile.realmLevel ?? 1)), jindanExtraCap)
   const allowedCurrentTraits: string[] = []
   for (const current of profile.traitIds ?? []) {
     if (traitAllowed(current) && !allowedCurrentTraits.includes(current)) {
@@ -696,6 +715,7 @@ export function applyLoadoutPresetToSimulatorProfile(
 
   return {
     ...profile,
+    jindanActivePathId: nextJindanActivePathId,
     traitIds: nextTraitIds,
     unlockedTraits: [...unlockedById.values()],
     equipment: nextEquipment,

@@ -26,6 +26,7 @@ import {
   formatQueueRepeatsText,
   resolveLiveRemainingSeconds,
 } from '../game/queueTimeEstimate'
+import { getJindanPathName, resolveTribulationQueuePathId } from '../game/jindanCalculations'
 import { calculateBriefStats } from '../game/statsCalculations'
 import {
   buildHexDumpRows,
@@ -95,6 +96,18 @@ function formatEntryDisplayName(
     let base = entry.executionKind === 'travel' && entry.travelDestinationNodeId
       ? `Travel -> ${resolveEnglishTerminalEntityName(entry.travelDestinationNodeId, 'location', entry.actionId)}`
       : resolveEnglishTerminalEntityName(entry.actionId, 'action', entry.actionId)
+    const tribulationPathId = resolveTribulationQueuePathId(entry)
+    if (entry.executionKind === 'tribulation' || tribulationPathId) {
+      if (tribulationPathId) {
+        const localizedPath = getJindanPathName(tribulationPathId)
+        const pathEn =
+          localizedPath && !/[\u4e00-\u9fff]/.test(localizedPath)
+            ? localizedPath
+            : resolveEnglishTerminalEntityName(tribulationPathId, 'action', tribulationPathId)
+        base = `${base} · ${pathEn}`
+      }
+      return base
+    }
     if (entry.targetItemId) {
       const targetEn = resolveEnglishTerminalEntityName(entry.targetItemId, 'asset', entry.targetItemId)
       const currentLevel = resolveQueueEntryEnhancementLevel(entry)
@@ -124,6 +137,11 @@ function formatEntryDisplayName(
     ? entry.actionName
     : localizedActionName
   let display = world ? localizeActionDisplayText(rawName, world, maps) : rawName
+  const tribulationPathId = resolveTribulationQueuePathId(entry)
+  if (entry.executionKind === 'tribulation' || tribulationPathId) {
+    const pathName = tribulationPathId ? getJindanPathName(tribulationPathId) : ''
+    return pathName ? `${display} · ${pathName}` : display
+  }
   if (entry.targetItemId) {
     const targetName = resolveAssetName(
       t,

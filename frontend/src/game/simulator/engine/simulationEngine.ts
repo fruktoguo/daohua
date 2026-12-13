@@ -20,6 +20,7 @@ import {
   advanceBlockedAction,
   advanceIdleSkillResources,
   completeResourceRegeneration,
+  nextSoloConsumableCastingWakeSeconds,
   prepareResourceBoundaryCore,
   pruneExpiredTalismanCooldowns,
   tryStartActionCore,
@@ -469,7 +470,17 @@ function advanceCombatAction(
       )
       live.current.attributeRevision = player.attributeInputRevision
       evaluateConsumablesAt(wallAtTicks, ctx, null)
-    }, battleState)
+    }, battleState, (ctx) => {
+      const wallAtTicks = addSecondsExactTicks(callWallTicks, ctx.elapsedSeconds - battleFrom)
+      return nextSoloConsumableCastingWakeSeconds(
+        player,
+        catalog,
+        wallet,
+        ctx,
+        ticksToUnixSeconds(wallAtTicks),
+        deltas,
+      )
+    })
     combatResult = advanceCombatTo(battleState, battleFrom + stateRef.remainingSeconds, hook)
     evaluateWindowEndConsumables = () => {
       if (battleState.outcome !== CombatOutcome.Running) return

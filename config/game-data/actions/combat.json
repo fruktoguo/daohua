@@ -86,5 +86,15 @@
       "node.tianshu-terrace",
       "node.fenlei-linxu"
     ]
+  },
+  {
+    "id": "combat.jindan-tribulation",
+    "name": "金丹天劫",
+    "description": "引动九重天劫淬炼道果，破劫方成无上金丹。",
+    "type": "combat",
+    "level": 42,
+    "durationSeconds": 0,
+    "executionKind": "tribulation",
+    "hiddenFromCatalog": true
   }
 ]

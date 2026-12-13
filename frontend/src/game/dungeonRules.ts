@@ -282,9 +282,7 @@ export function resolveDungeonMonsterForDisplay(
       resolvedTier = anchor.tier
       const rawRank = (monster.rank ?? 'normal').toLowerCase()
       const attrMult = rawRank === 'boss' ? 1.5 : rawRank === 'elite' ? 1.2 : 0.8
-      const hpMult = rawRank === 'boss' ? 20.0 : rawRank === 'elite' ? 5.0 : 3.0
-      const post18Step = rawRank === 'boss' ? 0.03 : 0.02
-      const post18Mult = 1.0 + post18Step * Math.max(0, dynLvl - 18)
+      const hpMult = rawRank === 'boss' ? 5.0 : rawRank === 'elite' ? 2.0 : 1.0
       const attackMult = dynLvl <= 1 ? 0.6 : dynLvl >= 24 ? 0.8 : 0.6 + (0.2 * (dynLvl - 1.0)) / 23.0
       const weights = ('weights' in monster ? monster.weights : null) ?? null
       const w = (key: string): number =>
@@ -292,18 +290,18 @@ export function resolveDungeonMonsterForDisplay(
 
       baseAttrs = {
         ...monster.attributes,
-        maxHitpoints: Math.ceil(anchor.hp * hpMult * w('hp') * post18Mult),
-        maxManapoints: Math.ceil(anchor.mp * attrMult * w('mp') * post18Mult),
-        physicalAttack: Math.ceil(anchor.ad * attrMult * w('ad') * attackMult * post18Mult),
-        spellAttack: Math.ceil(anchor.ap * attrMult * w('ap') * attackMult * post18Mult),
-        armor: Math.ceil(anchor.armor * attrMult * w('armor') * post18Mult),
-        magicResistance: Math.ceil(anchor.mr * attrMult * w('mres') * post18Mult),
-        accuracy: Math.ceil(anchor.acc * attrMult * w('hit') * post18Mult),
-        evasion: Math.ceil(anchor.eva * attrMult * w('eva') * 0.5 * post18Mult),
-        critical: Math.ceil(anchor.crit * attrMult * w('crit') * post18Mult),
-        criticalResistance: Math.ceil(anchor.cavoid * attrMult * w('cavoid') * 0.5 * post18Mult),
-        breakPower: Math.ceil(anchor.breakPt * attrMult * w('break') * post18Mult),
-        parryResolve: Math.ceil(anchor.parry * attrMult * w('parry') * post18Mult),
+        maxHitpoints: Math.ceil(anchor.hp * hpMult * w('hp')),
+        maxManapoints: Math.ceil(anchor.mp * attrMult * w('mp')),
+        physicalAttack: Math.ceil(anchor.ad * attrMult * w('ad') * attackMult),
+        spellAttack: Math.ceil(anchor.ap * attrMult * w('ap') * attackMult),
+        armor: Math.ceil(anchor.armor * attrMult * w('armor')),
+        magicResistance: Math.ceil(anchor.mr * attrMult * w('mres')),
+        accuracy: Math.ceil(anchor.acc * attrMult * w('hit')),
+        evasion: Math.ceil(anchor.eva * attrMult * w('eva') * 0.5),
+        critical: Math.ceil(anchor.crit * attrMult * w('crit')),
+        criticalResistance: Math.ceil(anchor.cavoid * attrMult * w('cavoid') * 0.5),
+        breakPower: Math.ceil(anchor.breakPt * attrMult * w('break')),
+        parryResolve: Math.ceil(anchor.parry * attrMult * w('parry')),
       }
 
       const pickKillExp = (row: DungeonLevelAnchor): number =>

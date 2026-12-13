@@ -75,7 +75,7 @@
     "budgetCost": 15,
     "weights": {
       "hp": 0.5,
-      "mp": 0.06,
+      "mp": 0.04,
       "ad": 0.4,
       "ap": 0.2,
       "armor": 0.87,

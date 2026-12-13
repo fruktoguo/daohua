@@ -349,13 +349,24 @@ public static class PlayerActionQueueRules
         if (!catalog.Contains(intent.ActionId))
             throw new DomainException(DomainErrorCode.NotFound, $"行动 {intent.ActionId} 不存在。");
         var definition = catalog.Get(intent.ActionId);
-        // 追忆副本禁用斗法开关并放宽难度范围至 0..10；普通野外讨伐保持 0..5。
+        // 追忆副本禁用斗法开关并放宽难度范围至 0..10；普通野外讨伐保持 0..5；金丹渡劫强制单次单人且禁用斗法。
         if (definition.ExecutionKind == ActionExecutionKind.Dungeon)
         {
             intent = intent with
             {
                 PvpEnabled = false,
                 Difficulty = Domain.Combat.DungeonDifficultyRules.Clamp(intent.Difficulty)
+            };
+        }
+        else if (definition.ExecutionKind == ActionExecutionKind.Tribulation)
+        {
+            var pathId = Domain.Combat.JindanTribulationRules.ResolvePathIdFromIntent(intent);
+            intent = intent with
+            {
+                RepeatCount = 1,
+                PvpEnabled = false,
+                Difficulty = 0,
+                TargetItemId = pathId
             };
         }
         else if (definition.ExecutionKind == ActionExecutionKind.CombatEncounter)
@@ -369,6 +380,7 @@ public static class PlayerActionQueueRules
         if (!isParticipation && intent.RepeatCount == -1 && definition.DurationSeconds <= 0
             && definition.ExecutionKind != ActionExecutionKind.CombatEncounter
             && definition.ExecutionKind != ActionExecutionKind.Dungeon
+            && definition.ExecutionKind != ActionExecutionKind.Tribulation
             && definition.Kind != ActionKind.Enhancement)
             throw new DomainException(DomainErrorCode.InvalidArgument, "无限重复行动必须具有正时长，避免模拟无法推进。");
         return intent;

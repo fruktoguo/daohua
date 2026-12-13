@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import { resolveAbilityDefaultTriggers } from '../game/combatAbilityRules'
 import { calculateTraitCapacity, findMutuallyExclusiveTrait } from '../game/combatConstants'
+import { formatJindanTitle, JINDAN_PATH_METAS, resolveJindanExtraTraitCapacity } from '../game/jindanCalculations'
 import { meetsEquipmentRequirement } from '../game/equipmentRequirement'
 import { displayTraitDefinition } from '../game/traitCatalog'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
@@ -175,6 +176,8 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
   const abilities = useGameStore(state => state.abilities)
   const unlockedTraits = useGameStore(state => state.stats.unlockedTraits)
   const realm = useGameStore(state => state.stats.realmLevel)
+  const jindanActivePathId = useGameStore(state => state.stats.jindanActivePathId ?? null)
+  const jindanPathGrades = useGameStore(state => state.stats.jindanPathGrades ?? null)
   const locked = useSocialStore(selectPartyLoadoutLocked)
   const { name, saving } = editor
   const draft = editor.config ?? preset.config
@@ -281,8 +284,23 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
   }
   const levelFor = (id: string) => learnedAbilityLevelMap.get(id) ?? 1
   const slots = Array.from({ length: Math.max(COMBAT_ABILITY_SLOT_COUNT, draft.abilitySlots.length) }, (_, i) => draft.abilitySlots[i] ?? null)
+  const effectiveJindanPathId = draft.jindanPathId ?? jindanActivePathId
+  const jindanExtraCap = resolveJindanExtraTraitCapacity(effectiveJindanPathId, jindanPathGrades)
+  const provenJindanOptions = useMemo(() => {
+    const opts: Array<{ id: string; label: string }> = [
+      { id: '', label: t('app.loadout.jindanFollowCurrent') },
+    ]
+    if (!jindanPathGrades) return opts
+    for (const meta of JINDAN_PATH_METAS) {
+      const g = jindanPathGrades[meta.id] ?? 0
+      if (g >= 1) {
+        opts.push({ id: meta.id, label: formatJindanTitle(meta.id, g) })
+      }
+    }
+    return opts
+  }, [jindanPathGrades, t])
   const spent = draft.traitIds.reduce((sum, id) => sum + (displayTraitDefinition(traitCatalog, id)?.cost ?? 0), 0)
-  const capacity = calculateTraitCapacity(realm)
+  const capacity = calculateTraitCapacity(realm, jindanExtraCap)
   const hasTalismanTrait = draft.traitIds.includes('trait.fufatianming')
   const closePicker = () => setTarget(null)
   const gearSlots = (Object.keys(GEAR_LABELS) as DisplayGearSlot[]).filter(slot => equipment.some(item => visibleSlot(item.slot) === slot)
@@ -494,6 +512,20 @@ function LoadoutPresetDetail({ preset, editor }: { preset: LoadoutPreset; editor
           return slotButton(slot, labelForGear(slot), equipped?.itemId ?? null, anchor => setTarget({ kind: 'equipment', slot, anchor }), undefined, equipped?.enhancementLevel)
         })}</div>
       </div>
+      {provenJindanOptions.length > 1 && (
+        <div className="insight-pill-group">
+          <div className="loadout-preset-toolbar">
+            <h4 className="insight-pill-group-title">{t('app.loadout.jindanPathLabel')}</h4>
+            <DropdownSelect
+              disabled={busy}
+              label={t('app.loadout.jindanPathLabel')}
+              onSelect={value => setDraft(configForSave({ ...draft, jindanPathId: value || null }))}
+              options={provenJindanOptions}
+              value={draft.jindanPathId ?? ''}
+            />
+          </div>
+        </div>
+      )}
       <div className="insight-pill-group">
         <div className="loadout-preset-toolbar"><h4 className="insight-pill-group-title">{t('insight.combat.loadoutTraits')}</h4>
           <FloatingPopover disabled={busy} interactive placement="bottom-start" trigger="click" content={

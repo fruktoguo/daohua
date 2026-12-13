@@ -14,7 +14,7 @@ internal static class CombatDamageSettlement
     /// <summary>扣除护盾与生命并返回裁决总伤害及实际扣血；对称同刻波次期间暂存至波次缓冲区统一落账。</summary>
     internal static (double Damage, double Actual) Apply(CombatEncounterState? encounter,
         CombatantState attacker, CombatantState target, double damage, bool accumulateXuyi = true, bool bypassShield = false,
-        bool rageFollowup = false, bool countQingtian = true)
+        bool rageFollowup = false, bool countQingtian = true, double shieldDamageMultiplier = 1.0)
     {
         if (encounter?.ActiveWave is SimultaneousCombatWave wave)
         {
@@ -27,9 +27,20 @@ internal static class CombatDamageSettlement
         var shieldAbsorbed = 0d;
         if (!bypassShield && target.Shield > 0 && remainingDamage > 0)
         {
-            shieldAbsorbed = Math.Min(target.Shield, remainingDamage);
-            target.Shield = Math.Max(0, target.Shield - shieldAbsorbed);
-            remainingDamage -= shieldAbsorbed;
+            if (shieldDamageMultiplier > 1.0 + 1e-12)
+            {
+                // 破盾增效（如四阶都天神雷 2×）：每 1 点原伤可消耗 multiplier 点护盾；击碎护盾后仅未耗尽原伤按 1× 扣血。
+                var maxShieldBreak = remainingDamage * shieldDamageMultiplier;
+                shieldAbsorbed = Math.Min(target.Shield, maxShieldBreak);
+                target.Shield = Math.Max(0, target.Shield - shieldAbsorbed);
+                remainingDamage = Math.Max(0, remainingDamage - shieldAbsorbed / shieldDamageMultiplier);
+            }
+            else
+            {
+                shieldAbsorbed = Math.Min(target.Shield, remainingDamage);
+                target.Shield = Math.Max(0, target.Shield - shieldAbsorbed);
+                remainingDamage -= shieldAbsorbed;
+            }
         }
         var hpDamage = remainingDamage > 0 ? Limit(attacker, target.Hitpoints, remainingDamage) : 0;
         var before = target.Hitpoints;

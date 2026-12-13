@@ -470,7 +470,7 @@ public static partial class DuelScriptEngine
             {
                 var caster = units[u];
                 var runtime = runtimes[u];
-                if (!caster.IsAlive || runtime is null) continue;
+                if (!caster.IsAlive || caster.IsTimeFrozen || runtime is null) continue;
                 var primaryOpponent = PickConsumableTarget(encounter, caster, opponents, runtime.StrikeUseCount);
                 for (var i = 0; i < runtime.SustainedSlots.Count; i++)
                 {
@@ -496,7 +496,7 @@ public static partial class DuelScriptEngine
             {
                 var caster = units[u];
                 var runtime = runtimes[u];
-                if (!caster.IsAlive || runtime is null) continue;
+                if (!caster.IsAlive || caster.IsTimeFrozen || runtime is null) continue;
                 var opponent = PickConsumableTarget(encounter, caster, opponents, runtime.StrikeUseCount);
                 for (var i = 0; i < runtime.InstantSlots.Count; i++)
                 {

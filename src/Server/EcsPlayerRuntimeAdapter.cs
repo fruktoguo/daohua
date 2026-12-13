@@ -222,6 +222,9 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     public event Func<Guid, IReadOnlyList<LogEventDto>, ValueTask>? LogBatchEmitted;
     /// <summary>月卡激活/续期或免费皮肤资格消耗后触发（供宿主向在线玩家推送最新邮件与签到摘要）。</summary>
     public event Action<Guid>? MonthlyCardStateChanged;
+    /// <summary>领域模拟产出全服世界传音事件（如首次凝成九品金丹贺道）后在锁外异步触发。</summary>
+    public event Func<Guid, string, ValueTask>? WorldAnnouncementEmitted;
+    private readonly ConcurrentQueue<(Guid PlayerId, string Message)> _pendingWorldAnnouncements = new();
     /// <inheritdoc />
     public DateTimeOffset? NextAdvanceBoundaryUtc
     {
@@ -595,6 +598,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             throw new DomainException(DomainErrorCode.InvalidArgument, "请求标识不一致。");
                         var actionId = new ActionId(request.ActionId);
                         var hasActionDefinition = gameData.Actions.TryGet(actionId, out var actionDefinition);
+                        if (hasActionDefinition && actionDefinition!.ExecutionKind == ActionExecutionKind.Tribulation)
+                            return new PlayerCommandResult(false, "TRIBULATION_DEDICATED_ENTRY_ONLY", "金丹天劫须通过突破引劫指令发起。", before);
                         var isDungeonAction = hasActionDefinition && actionDefinition!.ExecutionKind == ActionExecutionKind.Dungeon;
                         var clampedDifficulty = isDungeonAction
                             ? DungeonDifficultyRules.Clamp(request.Difficulty)
@@ -642,6 +647,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         // 会话进行中禁止斗法撮合（总纲 §21.13：阵容冻结期间不可进入斗法）。
                         if (effectivePvpEnabled && IsActionParticipationActive(currentState))
                             return await RejectEnqueueAsync("IN_PARTY_EXPEDITION", "组队讨伐进行中，无法参与斗法撮合。").ConfigureAwait(false);
+                        if (request.Priority && HasActiveTribulation(currentState, gameData))
+                            return await RejectEnqueueAsync("IN_TRIBULATION", "金丹渡劫进行中，不可插队抢占；如需放弃请先取消渡劫行动。").ConfigureAwait(false);
                         if (hasActionDefinition)
                         {
                             // 秘境入队前置体力检查：若体力不足以开启 1 把，立刻拦截返回清晰提示。
@@ -893,6 +900,15 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         // 沿袭历史 OOP 运行时的次序基线：先推进到当前，再按是否挪动队首做弃战判定。
                         if (_simulationClock.UtcNow > before.State.LastSimulatedAt)
                             await ecs.RunPlayerOnceAsync(playerId, _simulationClock.UtcNow, cancellationToken).ConfigureAwait(false);
+                        var moveCheckState = ecs.ExportSnapshot(playerId).State;
+                        var moveTouchesHead = moveCheckState.Actions.Count > 0
+                            && (moveCheckState.Actions[0].Id == actionInstanceId
+                                || (direction < 0 && moveCheckState.Actions.Count > 1 && moveCheckState.Actions[1].Id == actionInstanceId));
+                        if (HasActiveTribulation(moveCheckState, gameData) && moveTouchesHead)
+                        {
+                            RestoreUncommittedPlayer(playerId, before, dirtySectionsBefore);
+                            return new PlayerCommandResult(false, "IN_TRIBULATION", "金丹渡劫进行中，不可调整队首行动次序。", before);
+                        }
                         var affectsSlotZero = before.State.Actions.Count > 0
                             && (before.State.Actions[0].Id == actionInstanceId
                                 || (direction < 0 && before.State.Actions.Count > 1 && before.State.Actions[1].Id == actionInstanceId));
@@ -926,6 +942,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                         var targetAction = before.State.Actions.FirstOrDefault(a => a.Id == actionInstanceId);
                         if (targetAction is null)
                             return new PlayerCommandResult(false, "ACTION_NOT_FOUND", "行动不存在。", before);
+                        if (HasActiveTribulation(before.State, gameData))
+                            return new PlayerCommandResult(false, "IN_TRIBULATION", "金丹渡劫进行中，不可修改行动地点。", before);
                         if (targetAction.Participation is not null)
                             return new PlayerCommandResult(false, "IN_PARTY_EXPEDITION", "组队讨伐会话不可修改地点。", before);
                         if (!gameData.Actions.TryGet(targetAction.Intent.ActionId, out var anchorActionDef))
@@ -2071,6 +2089,71 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                             return new PlayerCommandResult(false, "INSUFFICIENT_ITEM", "筑基丹数量不足。", before);
                         }
                         receiptAlreadyCommitted = true;
+                        break;
+                    }
+                    case "progression.jindan.select":
+                    {
+                        var pathId = payload.ValueKind == JsonValueKind.Object
+                            && payload.TryGetProperty("pathId", out var pathEl) && pathEl.ValueKind == JsonValueKind.String
+                            ? pathEl.GetString()?.Trim() : null;
+                        if (!JindanRules.IsKnownPath(pathId))
+                            return new PlayerCommandResult(false, "INVALID_PAYLOAD", "金丹道途标识无效。", before);
+                        await SettleElapsedRunningQueueBeforeConfigChangeAsync(playerId, before.State, cancellationToken).ConfigureAwait(false);
+                        touched = ecs.MutatePlayer(playerId, aggregate =>
+                        {
+                            aggregate.SelectJindanPath(pathId!);
+                            PlayerAttributeResolver.Apply(aggregate, gameData);
+                        });
+                        break;
+                    }
+                    case "progression.jindan.tribulation":
+                    {
+                        var pathId = payload.ValueKind == JsonValueKind.Object
+                            && payload.TryGetProperty("pathId", out var pathEl) && pathEl.ValueKind == JsonValueKind.String
+                            ? pathEl.GetString()?.Trim() : null;
+                        if (!JindanRules.IsKnownPath(pathId))
+                            return new PlayerCommandResult(false, "INVALID_PAYLOAD", "金丹道途标识无效。", before);
+                        if (IsActionParticipationActive(before.State))
+                            return new PlayerCommandResult(false, "IN_PARTY_EXPEDITION", "组队讨伐进行中，不可引动金丹天劫。", before);
+                        if (socialRepository is not null
+                            && await socialRepository.GetPartyIdAsync(playerId, cancellationToken).ConfigureAwait(false) is not null)
+                            return new PlayerCommandResult(false, "IN_PARTY", "组队状态下不可引动金丹天劫，请先离队。", before);
+                        if (before.State.Duel.ActiveDuelId is not null
+                            || before.State.Actions.Any(a => a.Expedition is { Phase: CombatExpeditionPhase.Duel or CombatExpeditionPhase.DuelPending }))
+                            return new PlayerCommandResult(false, "IN_DUEL", "斗法进行中，不可引动金丹天劫。", before);
+                        var tribProg = before.State.Progression;
+                        var tribExpCap = GenjiRules.ResolveEffectiveExpCap(
+                            tribProg.RealmLevel,
+                            tribProg.HeavenGateConfirmed ?? LinggenValues.Empty,
+                            tribProg.HeavenGateEntered,
+                            gameData.RealmProgression);
+                        var hasAnyGrade = tribProg.JindanPathGrades is { Count: > 0 };
+                        if (!JindanRules.CanInitiateTribulation(tribProg.RealmLevel, hasAnyGrade, tribProg.Experience, tribExpCap))
+                            return new PlayerCommandResult(false, "CONFLICT", "尚未满足渡劫条件：需达半步金丹且修为满层。", before);
+                        var existingGrade = tribProg.JindanPathGrades is not null
+                            && tribProg.JindanPathGrades.TryGetValue(pathId!, out var g) ? g : 0;
+                        if (existingGrade >= JindanRules.MaxGrade)
+                            return new PlayerCommandResult(false, "CONFLICT", "该金丹道途已证得九品圆满，无需再次渡劫。", before);
+                        if (!gameData.Actions.Contains(new ActionId(JindanTribulationRules.TribulationActionId)))
+                            return new PlayerCommandResult(false, "NOT_FOUND", "天劫行动配表缺失。", before);
+                        var tribNow = _simulationClock.UtcNow;
+                        if (tribNow > before.State.LastSimulatedAt)
+                            await ecs.RunPlayerOnceAsync(playerId, tribNow, cancellationToken).ConfigureAwait(false);
+                        touched = await ecs.MutatePlayerWithDuelForfeitAsync(playerId, (aggregate, tryForfeit) =>
+                        {
+                            forfeit = tryForfeit(tribNow);
+                            aggregate.ClearActions();
+                            if (aggregate.Settings.QueuePaused)
+                            {
+                                aggregate.Settings.QueuePaused = false;
+                                aggregate.Touch(PlayerSectionKind.Settings);
+                            }
+                            var enqueuedAt = aggregate.LastSimulatedAt > tribNow ? aggregate.LastSimulatedAt : tribNow;
+                            aggregate.EnqueuePriority(
+                                new ActionIntent(new ActionId(JindanTribulationRules.TribulationActionId), RepeatCount: 1, TargetItemId: pathId),
+                                enqueuedAt,
+                                gameData.Actions);
+                        }, destroyEncounters: true).ConfigureAwait(false);
                         break;
                     }
                     case var zongmenCommand when zongmenCommand.StartsWith("zongmen.", StringComparison.Ordinal):
@@ -4763,6 +4846,8 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         // 天门阵盘四步共用一条回执文案：具体结果（灵根点数、改命次数）由快照透出，气泡不再复述。
         "progression.heaven_gate" => "天门已应，灵根既定。",
         "progression.genji" => "根基已凝练，道基愈固。",
+        "progression.jindan.select" => "已切换当前生效的金丹道途。",
+        "progression.jindan.tribulation" => "天劫已引动，凝神迎雷！",
         "world.travel" => "已启程赶路。",
         "building.build" => "建造已发起。",
         "building.upgrade" => "升级已发起。",
@@ -4861,6 +4946,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         }
         // Mapper 推进日志 sequence 与回放缓冲，只能在原子提交成功后执行。
         var events = ecs.DrainSimulationEvents(playerId);
+        CollectWorldAnnouncements(playerId, events);
         var logs = events.Count == 0 ? null : SimulationLogMapper.ToLogEvents(events, gameData,
             _logs.GetOrAdd(playerId, static _ => new PlayerLogBuffer(LogBufferCapacity)), LogBufferCapacity);
         return new(logs, simulation);
@@ -5232,7 +5318,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
     private static bool ShouldPersistReceipt(string command) => command.StartsWith("zongmen.", StringComparison.Ordinal) || command is
         "action.enqueue" or "action.remove" or
         "queue.configure" or "queue.move" or "queue.set_anchor" or "queue.clear" or "queue.auto_use.configure" or
-        "loadout.replace" or "loadout.preset.save" or "loadout.preset.apply" or "loadout.preset.delete" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "world.travel" or
+        "loadout.replace" or "loadout.preset.save" or "loadout.preset.apply" or "loadout.preset.delete" or "ability.learn" or "progression.breakthrough" or "progression.heaven_gate" or "progression.genji" or "progression.jindan.select" or "progression.jindan.tribulation" or "world.travel" or
         "building.build" or "building.upgrade" or "building.contribute" or "player.rename" or "player.set_avatar" or "player.set_privacy" or "player.unlock_avatar" or "market.claim" or
         "item.discard" or "item.sell" or "trait.set" or TraitAwakeningCatalog.Command or "item.use" or "tutorial.skip" or "tutorial.restart" or "simulation.advance";
 
@@ -5289,6 +5375,37 @@ public sealed partial class EcsPlayerRuntimeAdapter(
                 await AsyncEventDispatch.InvokeEachAsync(
                     SnapshotUpdated, snapshot, _logger, $"快照推送订阅者异常 playerId={notification.PlayerId:D}").ConfigureAwait(false);
         }
+        while (_pendingWorldAnnouncements.TryDequeue(out var announcement))
+        {
+            await AsyncEventDispatch.InvokeEachAsync(
+                WorldAnnouncementEmitted, announcement.PlayerId, announcement.Message, _logger,
+                $"全服传音贺道订阅者异常 playerId={announcement.PlayerId:D}").ConfigureAwait(false);
+        }
+    }
+
+    private void CollectWorldAnnouncements(Guid playerId, IReadOnlyList<SimulationEvent> events)
+    {
+        for (var i = 0; i < events.Count; i++)
+        {
+            if (string.Equals(events[i].Code, "jindan.nine_grade", StringComparison.Ordinal)
+                && !string.IsNullOrWhiteSpace(events[i].Message))
+            {
+                _pendingWorldAnnouncements.Enqueue((playerId, events[i].Message));
+            }
+        }
+    }
+
+    private static bool HasJindanGradeIncreased(PlayerRuntimeSnapshot before, PlayerRuntimeSnapshot after)
+    {
+        var afterGrades = after.State.Progression.JindanPathGrades;
+        if (afterGrades is not { Count: > 0 }) return false;
+        var beforeGrades = before.State.Progression.JindanPathGrades;
+        foreach (var (pathId, grade) in afterGrades)
+        {
+            var prev = beforeGrades is not null && beforeGrades.TryGetValue(pathId, out var g) ? g : 0;
+            if (grade > prev) return true;
+        }
+        return false;
     }
 
     private static CommandReceipt CreateReceipt(Guid playerId, Guid requestId, string command,
@@ -5439,10 +5556,11 @@ public sealed partial class EcsPlayerRuntimeAdapter(
             TrackDirty(playerId);
             var duelBefore = GetActiveDuelPlayback(beforeSnapshot);
             var duelCompleted = duelBefore is not null && afterSnapshot.State.Duel.ActiveDuelId != duelBefore.DuelId;
+            var jindanGradeIncreased = HasJindanGradeIncreased(beforeSnapshot, afterSnapshot);
             var lastSimCheckpoint = _lastCheckpointSimAt.GetValueOrDefault(playerId, beforeSnapshot.LastSimulatedAt);
             var checkpointDue = target - lastSimCheckpoint >= _onlineCheckpointInterval;
 
-            if (duelCompleted || checkpointDue)
+            if (duelCompleted || jindanGradeIncreased || checkpointDue)
             {
                 await FlushOwnedAsync(playerId, force: true, cancellationToken, uncommittedBatch).ConfigureAwait(false);
                 flushed = true;
@@ -5470,6 +5588,7 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         }
 
         var events = ecs.DrainSimulationEvents(playerId);
+        CollectWorldAnnouncements(playerId, events);
         var logs = events.Count == 0 ? null : SimulationLogMapper.ToLogEvents(events, gameData,
             _logs.GetOrAdd(playerId, static _ => new PlayerLogBuffer(LogBufferCapacity)), LogBufferCapacity);
         return new(logs, simulation, flushed);
@@ -5741,6 +5860,17 @@ public sealed partial class EcsPlayerRuntimeAdapter(
         double DurationSeconds,
         IReadOnlyList<DuelStagedItem> InitiatorStaged,
         IReadOnlyList<DuelStagedItem> TargetStaged);
+
+    private static bool HasActiveTribulation(PlayerAggregateState state, GameDataCatalog gameData)
+    {
+        for (var i = 0; i < state.Actions.Count; i++)
+        {
+            if (gameData.Actions.TryGet(state.Actions[i].Intent.ActionId, out var def)
+                && def.ExecutionKind == ActionExecutionKind.Tribulation)
+                return true;
+        }
+        return false;
+    }
 
     private PlayerRuntimeSnapshot ToSnapshot(EcsPlayerSnapshot snapshot)
         => new(snapshot.PlayerId, snapshot.State.AccountId.Value.ToString("D"), snapshot.State.DisplayName,

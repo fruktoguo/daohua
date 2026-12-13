@@ -55,6 +55,13 @@ import {
   getLinggenDerivedBonuses,
   shouldShowOpenHeavenGate,
 } from '../game/linggenCalculations'
+import {
+  JINDAN_REALM_LEVEL,
+  resolveJindanDisplayTitle,
+  resolveJindanExtraTraitCapacity,
+  shouldShowCondenseJindanForBreakthrough,
+} from '../game/jindanCalculations'
+import { JindanPanel } from './JindanPanel'
 import { StatGlyph } from './StatGlyph'
 import { TraitBarItem } from './TraitBarItem'
 import { ItemIcon } from './ItemDisplay'
@@ -62,8 +69,8 @@ import { ItemIcon } from './ItemDisplay'
 /** 内视五大核心模块 Tab 标识 */
 type InsightTab = 'roots' | 'foundation' | 'combat' | 'technique' | 'biography' | 'traits'
 
-/** 根基模块二级子 Tab 标识 (六维灵根与基础属性乘区) */
-type RootsSubTab = 'sixDimensions' | 'baseAttributes' | 'linggen'
+/** 根基模块二级子 Tab 标识 (六维、基础、灵根、金丹) */
+type RootsSubTab = 'sixDimensions' | 'baseAttributes' | 'linggen' | 'jindan'
 
 const EMPTY_BUFFS: NonNullable<ReturnType<typeof useGameStore.getState>['buffs']> = []
 const EMPTY_ABILITY_SLOTS: NonNullable<NonNullable<ReturnType<typeof useGameStore.getState>['combat']>['abilitySlots']> = []
@@ -110,6 +117,11 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const rawGenjiCap = useGameStore(state => state.stats.genjiCap)
   const rawGenjiUnlocked = useGameStore(state => state.stats.genjiUnlocked)
   const rawGenjiNextCost = useGameStore(state => state.stats.genjiNextCost)
+  const jindanActivePathId = useGameStore(state => state.stats.jindanActivePathId ?? null)
+  const jindanPathGrades = useGameStore(state => state.stats.jindanPathGrades ?? null)
+  const jindanActiveGrade = useGameStore(state => state.stats.jindanActiveGrade ?? 0)
+  const jindanTitle = useGameStore(state => state.stats.jindanTitle ?? '')
+  const jindanExtraTraitCapacityRaw = useGameStore(state => state.stats.jindanExtraTraitCapacity)
   const needHeavenGateFields = isHeavenGateModalOpen || (activeTab === 'roots' && rootsSubTab === 'linggen')
   const heavenGateRolled = useGameStore(state => isHeavenGateModalOpen ? state.stats.heavenGateRolled : undefined)
   const heavenGateConfirmed = useGameStore(state => needHeavenGateFields ? state.stats.heavenGateConfirmed : undefined)
@@ -205,6 +217,11 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
       setRootsSubTab('sixDimensions')
     }
   }, [heavenGateEntered, rootsSubTab])
+  useEffect(() => {
+    if ((rawRealmLevel ?? 1) < JINDAN_REALM_LEVEL && rootsSubTab === 'jindan') {
+      setRootsSubTab('sixDimensions')
+    }
+  }, [rawRealmLevel, rootsSubTab])
 
   // 境界计算体系 (大境界 · 境界阶段 · 小境界)
   // 入天门后瓶颈 = 配表值 × 灵根乘区（总纲 §7.7.5.1），必须用服务端权威 expToNextLinggen；
@@ -217,10 +234,20 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
   const authoritativeExpToNext = realmProgress.expToNext ?? 0
   // 叩天门满修但尚未入天门：突破按钮语义改为「开天门」，且服务端会阻断直接突破。
   const realmLevel = rawRealmLevel ?? 1
-  // 内测内容闸门：半步金丹（Lv.42）起金丹篇章未就绪，突破按钮置灰并提示，服务端同口径拦截。
+  // 内测内容闸门：半步金丹（Lv.42）暂不开放突破至金丹一层（未结丹时仍显示「凝成金丹」入口，已结丹后突破按钮置灰提示），服务端同口径拦截。
   const breakthroughCapped = realmLevel >= HALF_STEP_JINDAN_REALM_LEVEL
   const expFull = isPendingBreakthrough || realmProgress.progressPercentage >= 99.99
+  const hasAnyJindan = Boolean(jindanPathGrades && Object.keys(jindanPathGrades).length > 0)
   const showOpenGateBtn = shouldShowOpenHeavenGate(realmLevel, heavenGateEntered, expFull)
+  const showCondenseJindanBtn = !showOpenGateBtn
+    && shouldShowCondenseJindanForBreakthrough(realmLevel, hasAnyJindan, expFull)
+  const effectiveActiveGrade = jindanActivePathId
+    ? (jindanPathGrades?.[jindanActivePathId] ?? jindanActiveGrade)
+    : jindanActiveGrade
+  const displayJindanTitle = resolveJindanDisplayTitle(jindanActivePathId, effectiveActiveGrade, jindanTitle)
+  const jindanExtraTraitCapacity = jindanExtraTraitCapacityRaw !== undefined
+    ? jindanExtraTraitCapacityRaw
+    : resolveJindanExtraTraitCapacity(jindanActivePathId, jindanPathGrades)
   const realmInfo = useMemo(
     () => calculateRealmInfo(rawExperience ?? 0, rawRealmLevel, expToNextCap),
     [rawRealmLevel, rawExperience, expToNextCap, t],
@@ -427,8 +454,11 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
     }
   }
 
-  // 特质容量与当前装配特质列表
-  const traitCapacity = useMemo(() => calculateTraitCapacity(realmLevel), [realmLevel])
+  // 特质容量与当前装配特质列表（叠加鸿钧金丹额外特质上限）
+  const traitCapacity = useMemo(
+    () => calculateTraitCapacity(realmLevel, jindanExtraTraitCapacity),
+    [realmLevel, jindanExtraTraitCapacity],
+  )
   const equippedTraits = useMemo(() => {
     const ids = traitIds ?? []
     const progressMap = new Map((unlockedTraitsRaw ?? []).map(t => [t.id, t]))
@@ -600,6 +630,9 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
             <div className="insight-title-row">
               <h2 className="insight-main-title">{name}</h2>
               <RealmBadge realmInfo={realmInfo} />
+              {displayJindanTitle && (
+                <span className="jindan-title-badge">{displayJindanTitle}</span>
+              )}
             </div>
             {/* 突破修为进度 */}
             <div className="insight-progress-block">
@@ -655,7 +688,26 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                   </button>
                 </FloatingTooltip>
               )}
-              {!showOpenGateBtn && !showCondenseGenjiBtn && (isPendingBreakthrough || (realmInfo.layerProgress >= 99.99 && currentExp > 0)) && (
+              {showCondenseJindanBtn && (
+                <FloatingTooltip
+                  placement="top"
+                  title={t('insight.jindan.openBtnTooltip')}
+                  tone="gold"
+                  triggerClassName="insight-breakthrough-tooltip-trigger"
+                >
+                  <button
+                    className="insight-breakthrough-btn"
+                    onClick={() => {
+                      setActiveTab('roots')
+                      setRootsSubTab('jindan')
+                    }}
+                    type="button"
+                  >
+                    {t('insight.jindan.openBtn')}
+                  </button>
+                </FloatingTooltip>
+              )}
+              {!showOpenGateBtn && !showCondenseGenjiBtn && !showCondenseJindanBtn && (isPendingBreakthrough || (realmInfo.layerProgress >= 99.99 && currentExp > 0)) && (
                 <FloatingTooltip
                   placement="top"
                   title={breakthroughCapped ? t('insight.breakthroughCappedTooltip') : undefined}
@@ -772,6 +824,17 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                   type="button"
                 >
                   {t('insight.subTab.linggen')}
+                </button>
+              )}
+              {realmLevel >= JINDAN_REALM_LEVEL && (
+                <button
+                  aria-selected={rootsSubTab === 'jindan'}
+                  className={`insight-sub-tab-btn ${rootsSubTab === 'jindan' ? 'active' : ''}`}
+                  onClick={() => setRootsSubTab('jindan')}
+                  role="tab"
+                  type="button"
+                >
+                  {t('insight.subTab.jindan')}
                 </button>
               )}
             </div>
@@ -969,6 +1032,8 @@ export const InsightPage = memo(function InsightPage(): React.JSX.Element {
                   </button>
                 </div>
               </div>
+            ) : rootsSubTab === 'jindan' && realmLevel >= JINDAN_REALM_LEVEL ? (
+              <JindanPanel expFull={expFull} />
             ) : (
               <div className="insight-base-layout">
                 {/* 第 1 排：血蓝与自然回复 */}

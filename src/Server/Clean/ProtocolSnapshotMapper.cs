@@ -381,6 +381,24 @@ public static class ProtocolSnapshotMapper
                 effectiveExpCap,
                 state.Progression.GenjiPoints,
                 genjiCap),
+            // 金丹期十五道途与品阶投影（总纲 §3.2.5）：当前激活道途、全道途永久最高品阶、称号、鸿钧额外特质容量与渡劫准入态。
+            jindanActivePathId = state.Progression.JindanActivePathId,
+            jindanPathGrades = state.Progression.JindanPathGrades,
+            jindanActiveGrade = Domain.Player.JindanRules.ResolveActiveGrade(
+                state.Progression.JindanActivePathId, state.Progression.JindanPathGrades),
+            jindanTitle = Domain.Player.JindanRules.FormatTitle(
+                state.Progression.JindanActivePathId,
+                Domain.Player.JindanRules.ResolveActiveGrade(
+                    state.Progression.JindanActivePathId, state.Progression.JindanPathGrades)),
+            jindanMaxGrade = state.Progression.JindanPathGrades is { Count: > 0 } grades
+                ? grades.Values.Max() : 0,
+            jindanCanTribulate = Domain.Player.JindanRules.CanInitiateTribulation(
+                state.Progression.RealmLevel,
+                state.Progression.JindanPathGrades is { Count: > 0 },
+                state.Progression.Experience,
+                effectiveExpCap),
+            jindanExtraTraitCapacity = Domain.Player.JindanRules.ResolveExtraTraitCapacity(
+                state.Progression.JindanActivePathId, state.Progression.JindanPathGrades),
             lifespanYears = gameData?.RealmProgression is { } realm && gameData.BaseAttributes is { } baseAttributes
                 ? realm.LifespanYearsFor(baseAttributes.TierAt(state.Progression.RealmLevel))
                 : 0,
@@ -496,7 +514,21 @@ public static class ProtocolSnapshotMapper
         damageReflectPoints = a.Effects.DamageReflectPoints, healingBonusPoints = a.Effects.HealingBonusPoints,
         // 已装配特质与等级随面板下发：详情弹窗/信息卡「装配」Tab 的只读展示数据源（总纲 §7.12）。
         traits = includeTraits ? a.Traits : null,
-        traitLevels = includeTraits ? a.TraitLevels : null
+        traitLevels = includeTraits ? a.TraitLevels : null,
+        // 通用独立乘区层（如灵根 linggen、金丹 jindan）：供内视属性拆解面板逐层展示。
+        independentMultiplierLayers = a.IndependentMultiplierLayers is { Count: > 0 } layers
+            ? layers.Select(l => new
+            {
+                sourceId = l.Id,
+                displayName = l.Id switch
+                {
+                    "linggen" => "灵根",
+                    JindanRules.IndependentMultiplierLayerId => "金丹",
+                    _ => l.Id
+                },
+                ratios = l.Ratios
+            }).ToArray()
+            : null
     };
 
     /// <summary>战斗单位属性（怪物/斗法镜像/战内折叠实时面板）到统一属性投影的重载；
@@ -648,6 +680,7 @@ public static class ProtocolSnapshotMapper
                 ActionExecutionKind.CombatEncounter => "combat-encounter",
                 ActionExecutionKind.Travel => "travel",
                 ActionExecutionKind.Dungeon => "dungeon",
+                ActionExecutionKind.Tribulation => "tribulation",
                 _ => "timed"
             };
             double durationSeconds;
@@ -769,12 +802,17 @@ public static class ProtocolSnapshotMapper
         var carriedBuffs = expedition.Phase == CombatExpeditionPhase.Combat
             ? null : ProjectExpeditionCarry(expedition, playerCarriedBuffs, isQueueHead && spec is not null);
         var isDungeon = !string.IsNullOrEmpty(expedition.DungeonId);
+        var isTribulation = !string.IsNullOrEmpty(expedition.TribulationPathId);
         return new
         {
             expedition.EncounterId,
             dungeonId = expedition.DungeonId,
             dungeonTotalWaves = expedition.DungeonTotalWaves > 0 ? (int?)expedition.DungeonTotalWaves : null,
             dungeonEnergyCharged = isDungeon ? (bool?)expedition.DungeonEnergyCharged : null,
+            tribulationPathId = expedition.TribulationPathId,
+            tribulationStartWave = expedition.TribulationStartWave,
+            tribulationRealmLevel = expedition.TribulationRealmLevel,
+            tribulationTotalWaves = isTribulation ? (int?)Domain.Combat.JindanTribulationRules.TotalWaves : null,
             difficulty = effectiveDifficulty,
             phase = MapExpeditionPhase(expedition.Phase),
             expedition.PhaseElapsedSeconds, expedition.PhaseDurationSeconds,
@@ -813,7 +851,7 @@ public static class ProtocolSnapshotMapper
             // 前端按 battleElapsedSeconds 反推剩余；非战斗相位改投跨波携带态
             // （expiresAt = 冻结时钟基准 + 剩余秒数，前端换算后倒计时即剩余时长）。
             playerBuffs = ToExpeditionPlayerBuffsDto(expedition, carriedBuffs, autoUseSlots, gameData),
-            enemies = (expedition.Enemies ?? []).Select((enemy, i) => ToExpeditionEnemyDto(enemy, gameData, inspectedEnemyIndex == i, onAttributesProjected, effectiveMonsterWeaken, effectiveDifficulty, isDungeon, expedition.DungeonId, maxPartyRealmLevel, challenge)).ToArray(),
+            enemies = (expedition.Enemies ?? []).Select((enemy, i) => ToExpeditionEnemyDto(enemy, gameData, inspectedEnemyIndex == i, onAttributesProjected, effectiveMonsterWeaken, effectiveDifficulty, isDungeon, expedition.DungeonId, maxPartyRealmLevel, challenge, expedition.TribulationPathId, expedition.WaveNumber, expedition.TribulationRealmLevel)).ToArray(),
             duel = expedition.Duel is null ? null : ToDuelPlaybackDto(expedition.Duel, inspectedEnemyIndex, inspectedAllyIndex, onAttributesProjected),
             recentEvents = expedition.RecentEvents is null || expedition.RecentEvents.Count == 0 ? null : expedition.RecentEvents.Select(e => new
             {
@@ -975,8 +1013,23 @@ public static class ProtocolSnapshotMapper
         bool isDungeon,
         string? dungeonId,
         int maxPartyRealmLevel,
-        bool challenge)
+        bool challenge,
+        string? tribulationPathId = null,
+        int tribulationWave = 1,
+        int? tribulationRealmLevel = null)
     {
+        if (gameData is not null
+            && !string.IsNullOrEmpty(tribulationPathId)
+            && Domain.Player.JindanRules.IsKnownPath(tribulationPathId)
+            && Domain.Combat.JindanTribulationRules.TryGetCloudName(enemyId, out var cloudName))
+        {
+            var (cloudTemplate, _) = Domain.Combat.JindanTribulationRules.BuildCloudTemplate(
+                tribulationPathId, tribulationWave, tribulationRealmLevel ?? maxPartyRealmLevel, gameData);
+            var synth = new CombatMonsterDefinition(
+                enemyId, cloudName, 1, tribulationRealmLevel ?? maxPartyRealmLevel,
+                CombatMonsterRank.Boss, cloudTemplate.Stats, [], cloudTemplate.Skills ?? []);
+            return (synth, cloudTemplate.Stats);
+        }
         var definition = gameData is null
             ? null
             : (isDungeon && !string.IsNullOrEmpty(dungeonId) && gameData.Dungeons.TryGetValue(dungeonId, out var dungeonDef) && gameData.CombatMonsters.ContainsKey(enemyId)
@@ -992,10 +1045,11 @@ public static class ProtocolSnapshotMapper
         return (definition, CombatTraitRules.ApplySoloChallenge(stats, challenge));
     }
 
-    private static object ToExpeditionEnemyDto(ExpeditionEnemyState enemy, GameDataCatalog? gameData, bool includeAttributes, Action? onAttributesProjected, double monsterWeakenRatio, int difficulty, bool isDungeon, string? dungeonId, int maxPartyRealmLevel, bool challenge)
+    private static object ToExpeditionEnemyDto(ExpeditionEnemyState enemy, GameDataCatalog? gameData, bool includeAttributes, Action? onAttributesProjected, double monsterWeakenRatio, int difficulty, bool isDungeon, string? dungeonId, int maxPartyRealmLevel, bool challenge, string? tribulationPathId = null, int tribulationWave = 1, int? tribulationRealmLevel = null)
     {
         var (definition, stats) = ResolveExpeditionEnemyStats(
-            enemy.EnemyId, gameData, monsterWeakenRatio, difficulty, isDungeon, dungeonId, maxPartyRealmLevel, challenge);
+            enemy.EnemyId, gameData, monsterWeakenRatio, difficulty, isDungeon, dungeonId, maxPartyRealmLevel, challenge,
+            tribulationPathId, tribulationWave, tribulationRealmLevel);
         var found = definition is not null;
         JsonElement? visual = null;
         if (gameData is not null

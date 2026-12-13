@@ -12,11 +12,11 @@ public sealed record CombatDropDefinition(
 /// <summary>怪物生命层次：妖兽 / 精英 / 妖王。</summary>
 public enum CombatMonsterRank : byte
 {
-    /// <summary>妖兽：80% 全属性，300% 玩家生命。</summary>
+    /// <summary>妖兽：80% 全属性，100% 玩家生命。</summary>
     Minion = 0,
-    /// <summary>精英：120% 全属性，500% 玩家生命。</summary>
+    /// <summary>精英：120% 全属性，200% 玩家生命。</summary>
     Elite = 1,
-    /// <summary>妖王：150% 全属性，2000% 玩家生命。</summary>
+    /// <summary>妖王：150% 全属性，500% 玩家生命。</summary>
     Boss = 2
 }
 

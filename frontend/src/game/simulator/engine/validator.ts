@@ -1,15 +1,22 @@
 import type { GameDataCatalog } from './catalog.ts';
-import { CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR } from '../../triggerCasting.ts';
+import {
+  CASTING_ABILITY_CONDITION,
+  CASTING_REMAINING_SECONDS_CONDITION,
+  HOLD_BASIC_COMPARATOR,
+} from '../../triggerCasting.ts';
 import { EMPTY_GUID, tryParseGuid } from './math.ts';
 import { abilityAttackConversion, abilityChannel } from './buffSpecs.ts';
 import {
   ALL_TRAITS,
   AutoUseBar,
   BUFF_CHANNEL_BY_KEY,
+  BUFF_CHANNELS,
   CombatElement,
   findMutuallyExclusiveTraitPair,
+  isKnownJindanPath,
   isZongmenResidenceNodeId,
   ItemCategories,
+  JINDAN_MAX_GRADE,
   parseCombatElement,
   SlotGroupAbility,
   SlotGroupGeneral,
@@ -101,6 +108,9 @@ export function validateTrigger(
     throw new SimulatorValidationError('触发条件对象无效。');
   }
   const t = trigger as TriggerConditionJson;
+  if (t.logic !== undefined && t.logic !== null && t.logic !== 'and' && t.logic !== 'or') {
+    throw new SimulatorValidationError('触发条件逻辑连接符必须为 and 或 or。');
+  }
   const dependency = typeof t.dependency === 'string' ? t.dependency : null;
   if (
     !dependency ||
@@ -119,6 +129,19 @@ export function validateTrigger(
     }
     if (typeof t.abilityId !== 'string' || !t.abilityId.trim() || (knownCastingAbilityIds && !knownCastingAbilityIds.has(t.abilityId))) {
       throw new SimulatorValidationError('施放条件必须选择有读条的主动技能。');
+    }
+    return;
+  }
+  if (condition === CASTING_REMAINING_SECONDS_CONDITION) {
+    if (dependency !== 'self' && dependency !== 'target-enemy' && dependency !== 'target') {
+      throw new SimulatorValidationError('剩余读条时间条件只可观察自身或目标。');
+    }
+    const remComp = typeof t.comparator === 'string' ? t.comparator : null;
+    if (!remComp || !NUMERIC_COMPARATORS.has(remComp)) {
+      throw new SimulatorValidationError('触发条件比对方式与类型不匹配。');
+    }
+    if (typeof t.value !== 'number' || !Number.isFinite(t.value) || t.value < 0) {
+      throw new SimulatorValidationError('触发条件阈值无效。');
     }
     return;
   }
@@ -573,6 +596,28 @@ export function validateMember(
   ) {
     throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员根基点数无效。`);
   }
+  if (profile.jindanPathGrades !== undefined && profile.jindanPathGrades !== null) {
+    for (const [pathId, grade] of Object.entries(profile.jindanPathGrades)) {
+      if (
+        !isKnownJindanPath(pathId) ||
+        typeof grade !== 'number' ||
+        !Number.isInteger(grade) ||
+        grade < 1 ||
+        grade > JINDAN_MAX_GRADE
+      ) {
+        throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员金丹道途记录无效。`);
+      }
+    }
+  }
+  if (profile.jindanActivePathId !== undefined && profile.jindanActivePathId !== null) {
+    if (!isKnownJindanPath(profile.jindanActivePathId)) {
+      throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员激活金丹道途无效。`);
+    }
+    const activeGrade = profile.jindanPathGrades?.[profile.jindanActivePathId] ?? 0;
+    if (activeGrade < 1) {
+      throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员激活金丹尚未证得品阶。`);
+    }
+  }
   if (
     !profile.coreAttributes ||
     !Array.isArray(profile.abilitySlots) ||
@@ -822,7 +867,28 @@ export function validateMember(
   }
 
   // Buffs & Skills
+  const validateProfileBuffEffects = (effects: unknown, errorMsg: string) => {
+    if (effects === undefined || effects === null) return;
+    if (!Array.isArray(effects)) {
+      throw new SimulatorValidationError(errorMsg);
+    }
+    for (const eff of effects) {
+      if (
+        !eff ||
+        typeof eff !== 'object' ||
+        typeof (eff as { channel?: unknown }).channel !== 'number' ||
+        !Number.isInteger((eff as { channel: number }).channel) ||
+        (eff as { channel: number }).channel < 0 ||
+        (eff as { channel: number }).channel >= BUFF_CHANNELS.length ||
+        typeof (eff as { value?: unknown }).value !== 'number' ||
+        !Number.isFinite((eff as { value: number }).value)
+      ) {
+        throw new SimulatorValidationError(errorMsg);
+      }
+    }
+  };
   for (const buff of profile.buffs) {
+    const buffErrMsg = `预演档案第 ${memberIndex + 1} 名成员战外增益条目无效。`;
     if (
       !buff ||
       !buff.buffId ||
@@ -831,10 +897,12 @@ export function validateMember(
       !Number.isFinite(buff.stacks) ||
       buff.stacks <= 0
     ) {
-      throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员战外增益条目无效。`);
+      throw new SimulatorValidationError(buffErrMsg);
     }
+    validateProfileBuffEffects(buff.effects, buffErrMsg);
   }
   for (const carry of profile.combatBuffCarry) {
+    const carryErrMsg = `预演档案第 ${memberIndex + 1} 名成员战内增益条目无效。`;
     if (
       !carry ||
       !carry.buffId ||
@@ -844,8 +912,9 @@ export function validateMember(
       !Number.isFinite(carry.stacks) ||
       carry.stacks < 0
     ) {
-      throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员战内增益条目无效。`);
+      throw new SimulatorValidationError(carryErrMsg);
     }
+    validateProfileBuffEffects(carry.effects, carryErrMsg);
   }
   if (!Array.isArray(profile.combatSkills.cooldowns)) {
     throw new SimulatorValidationError(`预演档案第 ${memberIndex + 1} 名成员技能冷却列表缺失。`);

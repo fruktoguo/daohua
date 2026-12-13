@@ -1,0 +1,326 @@
+using Domain.Combat;
+using Domain.Common;
+using Domain.GameData;
+using Domain.Persistence;
+using Domain.Player;
+using Xunit;
+
+namespace Domain.Tests;
+
+/// <summary>
+/// 突破金丹「十五道途 · 通用独立乘区 · 多道途切换 · 破境闸门」纯领域门禁测试（TASK-20261213-03）。
+/// </summary>
+public sealed class JindanRulesTests
+{
+    private static readonly GameDataCatalog Catalog = GameDataCatalog.LoadEmbedded();
+    private static readonly DateTimeOffset BaseTime = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
+
+    private static PlayerAggregate CreateLevel42Player(string name = "金丹试炼者")
+    {
+        var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), name, BaseTime, Catalog.Fingerprint);
+        player.Progression.HeavenGate.Apply(
+            new LinggenValues(100, 100, 100, 100, 100),
+            new LinggenValues(100, 100, 100, 100, 100),
+            entered: true,
+            rerollCount: 0);
+        player.Progression.RealmLevel = JindanRules.JindanRealmLevel;
+        return player;
+    }
+
+    [Fact]
+    public void All15Paths_AtGrade9_MatchDesignSpecValuesAndIndependentMultiplierPipeline()
+    {
+        Assert.Equal(15, JindanRules.AllPaths.Count);
+
+        var baselinePlayer = CreateLevel42Player("无金丹基线");
+        var baseAttrs = PlayerAttributeResolver.Resolve(baselinePlayer, Catalog);
+        Assert.NotNull(baseAttrs.IndependentMultiplierLayers);
+        Assert.Contains(baseAttrs.IndependentMultiplierLayers!, l => l.Id == "linggen");
+        Assert.DoesNotContain(baseAttrs.IndependentMultiplierLayers!, l => l.Id == JindanRules.IndependentMultiplierLayerId);
+
+        // 1. 攻伐脉：七杀 / 太虚 / 万法 / 无极 / 天诛
+        var pQisha = CreateLevel42Player();
+        pQisha.RecordJindanTribulationClear(JindanRules.PathQisha, 9);
+        var aQisha = PlayerAttributeResolver.Resolve(pQisha, Catalog);
+        Assert.Equal(baseAttrs.PhysicalDamageBonusPoints + 45d, aQisha.PhysicalDamageBonusPoints, 6);
+
+        var pTaixu = CreateLevel42Player();
+        pTaixu.RecordJindanTribulationClear(JindanRules.PathTaixu, 9);
+        var aTaixu = PlayerAttributeResolver.Resolve(pTaixu, Catalog);
+        Assert.Equal(baseAttrs.SpellDamageBonusPoints + 45d, aTaixu.SpellDamageBonusPoints, 6);
+
+        var pWanfa = CreateLevel42Player();
+        pWanfa.RecordJindanTribulationClear(JindanRules.PathWanfa, 9);
+        var aWanfa = PlayerAttributeResolver.Resolve(pWanfa, Catalog);
+        Assert.Equal(baseAttrs.SkillBonusPoints + 45d, aWanfa.SkillBonusPoints, 6);
+
+        var pWuji = CreateLevel42Player();
+        pWuji.RecordJindanTribulationClear(JindanRules.PathWuji, 9);
+        var aWuji = PlayerAttributeResolver.Resolve(pWuji, Catalog);
+        Assert.Equal(baseAttrs.TotalDamageBonusPoints + 36d, aWuji.TotalDamageBonusPoints, 6);
+
+        var pTianzhu = CreateLevel42Player();
+        pTianzhu.RecordJindanTribulationClear(JindanRules.PathTianzhu, 9);
+        var aTianzhu = PlayerAttributeResolver.Resolve(pTianzhu, Catalog);
+        // 天诛暴击走独立乘区：与火灵根独立乘区（×1.50）累乘而非加算 → 终值严格等于 baseAttrs.Critical × 1.45
+        Assert.Equal(baseAttrs.Critical * 1.45d, aTianzhu.Critical, 6);
+        Assert.Equal(baseAttrs.CriticalDamagePoints + 45d, aTianzhu.CriticalDamagePoints, 6);
+        Assert.NotNull(aTianzhu.IndependentMultiplierLayers);
+        var jindanLayer = Assert.Single(aTianzhu.IndependentMultiplierLayers!, l => l.Id == JindanRules.IndependentMultiplierLayerId);
+        Assert.Equal(0.45d, jindanLayer.Ratios["criticalChance"], 9);
+
+        // 2. 疾行脉：流光 / 千刃
+        var pLiuguang = CreateLevel42Player();
+        pLiuguang.RecordJindanTribulationClear(JindanRules.PathLiuguang, 9);
+        var aLiuguang = PlayerAttributeResolver.Resolve(pLiuguang, Catalog);
+        Assert.Equal(baseAttrs.ActionSpeedPoints + 36d, aLiuguang.ActionSpeedPoints, 6);
+
+        var pQianren = CreateLevel42Player();
+        pQianren.RecordJindanTribulationClear(JindanRules.PathQianren, 9);
+        var aQianren = PlayerAttributeResolver.Resolve(pQianren, Catalog);
+        Assert.Equal(baseAttrs.BasicAttackBonusPoints + 45d, aQianren.BasicAttackBonusPoints, 6);
+        Assert.Equal(baseAttrs.AttackSpeedPoints + 45d, aQianren.AttackSpeedPoints, 6);
+
+        // 3. 镇守脉：须弥 / 不朽 / 踏虚 / 长生 / 青华 / 天殇
+        var pXumi = CreateLevel42Player();
+        pXumi.RecordJindanTribulationClear(JindanRules.PathXumi, 9);
+        var aXumi = PlayerAttributeResolver.Resolve(pXumi, Catalog);
+        Assert.Equal(baseAttrs.Armor * 1.36d, aXumi.Armor, 6);
+        Assert.Equal(baseAttrs.MagicResistance * 1.36d, aXumi.MagicResistance, 6);
+
+        var pBuxiu = CreateLevel42Player();
+        pBuxiu.RecordJindanTribulationClear(JindanRules.PathBuxiu, 9);
+        var aBuxiu = PlayerAttributeResolver.Resolve(pBuxiu, Catalog);
+        Assert.Equal(baseAttrs.DamageAbsorptionPoints + 36d, aBuxiu.DamageAbsorptionPoints, 6);
+
+        var pTaxu = CreateLevel42Player();
+        pTaxu.RecordJindanTribulationClear(JindanRules.PathTaxu, 9);
+        var aTaxu = PlayerAttributeResolver.Resolve(pTaxu, Catalog);
+        Assert.Equal(baseAttrs.Evasion * 1.54d, aTaxu.Evasion, 6);
+
+        var pChangsheng = CreateLevel42Player();
+        pChangsheng.RecordJindanTribulationClear(JindanRules.PathChangsheng, 9);
+        var aChangsheng = PlayerAttributeResolver.Resolve(pChangsheng, Catalog);
+        Assert.Equal(baseAttrs.MaxHitpoints * 1.45d, aChangsheng.MaxHitpoints, 6);
+
+        var pQinghua = CreateLevel42Player();
+        pQinghua.RecordJindanTribulationClear(JindanRules.PathQinghua, 9);
+        var aQinghua = PlayerAttributeResolver.Resolve(pQinghua, Catalog);
+        Assert.Equal(baseAttrs.Effects.HealingBonusPoints + 54d, aQinghua.Effects.HealingBonusPoints, 6);
+
+        var pTianshang = CreateLevel42Player();
+        pTianshang.RecordJindanTribulationClear(JindanRules.PathTianshang, 9);
+        var aTianshang = PlayerAttributeResolver.Resolve(pTianshang, Catalog);
+        Assert.Equal(baseAttrs.Effects.DamageReflectPoints + 45d, aTianshang.Effects.DamageReflectPoints, 6);
+
+        // 4. 奇道脉：沧溟 / 鸿钧
+        var pCangming = CreateLevel42Player();
+        pCangming.RecordJindanTribulationClear(JindanRules.PathCangming, 9);
+        var aCangming = PlayerAttributeResolver.Resolve(pCangming, Catalog);
+        Assert.Equal(baseAttrs.MaxManapoints * 1.54d, aCangming.MaxManapoints, 6);
+
+        Assert.Equal(0, JindanRules.ResolveExtraTraitCapacity(JindanRules.PathHongjun, 0));
+        for (var g = 1; g <= 8; g++)
+            Assert.Equal(g * 2, JindanRules.ResolveExtraTraitCapacity(JindanRules.PathHongjun, g));
+        Assert.Equal(20, JindanRules.ResolveExtraTraitCapacity(JindanRules.PathHongjun, 9));
+        Assert.Equal("丹成九品·天诛", JindanRules.FormatTitle(JindanRules.PathTianzhu, 9));
+    }
+
+    [Fact]
+    public void MultiPathRetention_FreeSwitch_AndHongjunCapacityGuard_WorkDeterministically()
+    {
+        var player = CreateLevel42Player("多丹切换者");
+
+        var first = player.RecordJindanTribulationClear(JindanRules.PathTianzhu, 9);
+        Assert.True(first.IsFirstNineGrade);
+        Assert.Equal(JindanRules.PathTianzhu, player.Progression.Jindan.ActivePathId);
+        Assert.Equal(9, player.Progression.Jindan.GradeOf(JindanRules.PathTianzhu));
+        Assert.Equal(45d, JindanRules.ResolveValuationScore(player.Progression.Jindan.PathGrades));
+
+        // 开辟第二道途鸿钧证得九品：不移除天诛、不重复触发首次九品、道行仍封顶 45 分
+        var second = player.RecordJindanTribulationClear(JindanRules.PathHongjun, 9);
+        Assert.False(second.IsFirstNineGrade);
+        Assert.Equal(9, player.Progression.Jindan.GradeOf(JindanRules.PathTianzhu));
+        Assert.Equal(9, player.Progression.Jindan.GradeOf(JindanRules.PathHongjun));
+        Assert.Equal(45d, JindanRules.ResolveValuationScore(player.Progression.Jindan.PathGrades));
+
+        // 免渡劫切至鸿钧：特质上限 +20
+        var baseCap = CombatTraitRules.CalculateCapacity(player.Progression.RealmLevel);
+        player.SelectJindanPath(JindanRules.PathHongjun);
+        Assert.Equal(JindanRules.PathHongjun, player.Progression.Jindan.ActivePathId);
+        var hongjunCap = CombatTraitRules.CalculateCapacity(player.Progression.RealmLevel, JindanRules.PathHongjun, 9);
+        Assert.Equal(baseCap + 20, hongjunCap);
+
+        // 填满超出基础容量的特质后，尝试切回天诛必须被拦截
+        var traitList = new List<string>();
+        var cost = 0;
+        foreach (var def in CombatTraitRules.AllTraits.Values)
+        {
+            if (CombatTraitRules.FindMutuallyExclusivePair([.. traitList, def.Id]) is not null) continue;
+            if (cost + def.Cost <= hongjunCap)
+            {
+                player.Progression.UnlockedTraits[def.Id] = new TraitProgressState(def.Id, 1, 0);
+                traitList.Add(def.Id);
+                cost += def.Cost;
+                if (cost > baseCap) break;
+            }
+        }
+        Assert.True(cost > baseCap);
+        player.Progression.SetTraits(traitList);
+
+        var ex = Assert.Throws<DomainException>(() => player.SelectJindanPath(JindanRules.PathTianzhu));
+        Assert.Equal(DomainErrorCode.Conflict, ex.Code);
+
+        // 卸下特质后即可顺利切回天诛，且两个道途记录均完好保留
+        player.Progression.SetTraits([]);
+        player.SelectJindanPath(JindanRules.PathTianzhu);
+        Assert.Equal(JindanRules.PathTianzhu, player.Progression.Jindan.ActivePathId);
+        Assert.Equal(9, player.Progression.Jindan.GradeOf(JindanRules.PathHongjun));
+    }
+
+    [Fact]
+    public void Breakthrough_RemainsCappedAtLv42HalfStepJindan_EvenAfterFormingJindan()
+    {
+        var realm = Catalog.RealmProgression!;
+        var player = CreateLevel42Player("半步金丹守门人");
+        var cap42 = HeavenGateRules.ResolveExpCapWithLinggen(42, player.Progression.HeavenGate.EffectiveValues, true, realm);
+        player.Progression.Experience = cap42;
+
+        // 未结丹时 Lv.42 突破被内测半步金丹闸门拦截
+        var blockedBefore = Assert.Throws<DomainException>(() => player.Breakthrough(realm));
+        Assert.Equal(DomainErrorCode.Conflict, blockedBefore.Code);
+        Assert.Contains("半步金丹", blockedBefore.Message);
+        Assert.Equal(42, player.Progression.RealmLevel);
+
+        // 在 Lv.42 证得金丹（一品乃至九品）均可正常落盘与激活，但境界上限仍暂止于 Lv.42 半步金丹
+        player.RecordJindanTribulationClear(JindanRules.PathWuji, 9);
+        Assert.Equal(9, player.Progression.Jindan.GradeOf(JindanRules.PathWuji));
+        var blockedAfter = Assert.Throws<DomainException>(() => player.Breakthrough(realm));
+        Assert.Equal(DomainErrorCode.Conflict, blockedAfter.Code);
+        Assert.Contains("半步金丹", blockedAfter.Message);
+        Assert.Equal(42, player.Progression.RealmLevel);
+    }
+
+    [Fact]
+    public void LoadoutPreset_AtomicSwitchIntoAndOutOfHongjun_NeverThrowsOverflow()
+    {
+        var player = CreateLevel42Player("配装切换者");
+        player.RecordJindanTribulationClear(JindanRules.PathTianzhu, 9);
+        player.RecordJindanTribulationClear(JindanRules.PathHongjun, 9);
+        player.SelectJindanPath(JindanRules.PathTianzhu);
+
+        var baseCap = CombatTraitRules.CalculateCapacity(42);
+        var hongjunCap = CombatTraitRules.CalculateCapacity(42, JindanRules.PathHongjun, 9);
+        var bigTraits = new List<string>();
+        var cost = 0;
+        foreach (var def in CombatTraitRules.AllTraits.Values)
+        {
+            if (CombatTraitRules.FindMutuallyExclusivePair([.. bigTraits, def.Id]) is not null) continue;
+            if (cost + def.Cost <= hongjunCap)
+            {
+                player.Progression.UnlockedTraits[def.Id] = new TraitProgressState(def.Id, 1, 0);
+                bigTraits.Add(def.Id);
+                cost += def.Cost;
+                if (cost > baseCap) break;
+            }
+        }
+
+        // 从天诛切入鸿钧（同时带上超基础容量的特质）：先切金丹扩容再换特质，不抛异常
+        var toHongjun = new PlayerLoadoutPresetConfig([], [], bigTraits, [], JindanPathId: JindanRules.PathHongjun);
+        var resolved1 = PlayerLoadoutPresets.Resolve(player, toHongjun, Catalog, _ => 0);
+        PlayerLoadoutPresets.Apply(player, resolved1);
+        Assert.Equal(JindanRules.PathHongjun, player.Progression.Jindan.ActivePathId);
+        Assert.Equal(bigTraits.Count, player.Progression.TraitIds.Count);
+
+        // 从鸿钧切回天诛（同时清空特质）：先减特质再切金丹缩容，不抛异常
+        var toTianzhu = new PlayerLoadoutPresetConfig([], [], [], [], JindanPathId: JindanRules.PathTianzhu);
+        var resolved2 = PlayerLoadoutPresets.Resolve(player, toTianzhu, Catalog, _ => 0);
+        PlayerLoadoutPresets.Apply(player, resolved2);
+        Assert.Equal(JindanRules.PathTianzhu, player.Progression.Jindan.ActivePathId);
+        Assert.Empty(player.Progression.TraitIds);
+
+        // 存档 SectionCodec v62 导出/恢复完整往返保真
+        var exported = player.ExportState();
+        var writes = SectionCodec.EncodeAggregateFull(exported, BaseTime);
+        var stored = writes.ToDictionary(
+            w => w.SectionKind,
+            w => new StoredSection(w.PlayerId, w.SectionKind, w.StateVersion, w.SchemaVersion, w.Codec, w.Payload.ToArray(), w.RawBytes, w.Checksum, w.UpdatedAt),
+            StringComparer.Ordinal);
+        var head = new PlayerStateHead(exported.PlayerId.Value, exported.StateVersion, SectionCodec.CurrentSchemaVersion,
+            exported.LastSimulatedAt, exported.GameDataFingerprint, SectionCodec.ComputeHeadChecksum(stored.Values), BaseTime);
+        var bundle = new PlayerStateBundle(
+            new PlayerIdentity(exported.PlayerId.Value, exported.AccountId.Value, exported.DisplayName, BaseTime),
+            head, stored, []);
+        var restored = PlayerAggregate.Restore(SectionCodec.DecodeAggregate(bundle));
+        Assert.Equal(JindanRules.PathTianzhu, restored.Progression.Jindan.ActivePathId);
+        Assert.Equal(9, restored.Progression.Jindan.GradeOf(JindanRules.PathTianzhu));
+        Assert.Equal(9, restored.Progression.Jindan.GradeOf(JindanRules.PathHongjun));
+    }
+
+    [Fact]
+    public void TribulationCloud_ScalesWithChallengerRealmLevel_AndHasFiveZeroCdAbilities()
+    {
+        var expected42 = Catalog.ExpectedAttributes!.At(42);
+        var (cloud1, _) = JindanTribulationRules.BuildCloudTemplate(JindanRules.PathWanfa, 1, 42, Catalog);
+        var (cloud9, _) = JindanTribulationRules.BuildCloudTemplate(JindanRules.PathWanfa, 9, 42, Catalog);
+        var (wuji1, _) = JindanTribulationRules.BuildCloudTemplate(JindanRules.PathWuji, 1, 42, Catalog);
+
+        Assert.Equal("震雷", JindanTribulationRules.CloudForWave(1).Name);
+        Assert.Equal("寂灭", JindanTribulationRules.CloudForWave(9).Name);
+        Assert.Equal(expected42.Hp * 7.5, cloud1.Stats.MaxHitpoints, 6);
+        Assert.Equal(expected42.Hp * 100.0, cloud9.Stats.MaxHitpoints, 6);
+        // 震雷自带「气感充盈」（术攻 +5%）、寂灭自带「天煞狂骨」（双攻 +45%、免爆 -25%）与「藏锋」（技能增幅 +10）
+        Assert.Equal(expected42.Ap * 1.00 * 1.05, cloud1.Stats.SpellAttack, 6);
+        Assert.Equal(expected42.Eva * 1.00 * 0.5, cloud1.Stats.Evasion, 6);
+        Assert.Equal(expected42.Cavoid * 4.50 * 0.5 * 0.75, cloud9.Stats.CriticalResistance, 6);
+        Assert.Equal(10d, cloud9.Stats.SkillBonusPoints, 6);
+        // 无极磨炼：全基础属性 ×1.10 且额外 +50 总免伤
+        Assert.Equal(expected42.Hp * 7.5 * 1.10, wuji1.Stats.MaxHitpoints, 6);
+        Assert.Equal(50d, wuji1.Stats.DamageAbsorptionPoints, 6);
+
+        // 全部九重天劫均不含「劫云」二字、自带各自专属且已注册的主题特质，且九重特质组合互不重复
+        var distinctTraitSets = new HashSet<string>(StringComparer.Ordinal);
+        for (var w = 1; w <= JindanTribulationRules.TotalWaves; w++)
+        {
+            var def = JindanTribulationRules.CloudForWave(w);
+            Assert.DoesNotContain("劫云", def.Name);
+            Assert.NotEmpty(def.BaseTraitIds);
+            Assert.All(def.BaseTraitIds, tid => Assert.True(CombatTraitRules.AllTraits.ContainsKey(tid), $"未知特质 {tid}"));
+            Assert.True(distinctTraitSets.Add(string.Join(",", def.BaseTraitIds.OrderBy(x => x, StringComparer.Ordinal))),
+                $"第 {w} 重特质组合与其他重重复");
+        }
+
+        // 鸿钧磨炼：在每重固有特质之上再叠加 1~3 项高阶机制特质，并将本场全特质等级升至 Lv.10
+        var (hongjun1, _) = JindanTribulationRules.BuildCloudTemplate(JindanRules.PathHongjun, 1, 42, Catalog);
+        var (hongjun9, _) = JindanTribulationRules.BuildCloudTemplate(JindanRules.PathHongjun, 9, 42, Catalog);
+        Assert.Equal(3, hongjun1.Stats.Traits!.Count);
+        Assert.Equal(7, hongjun9.Stats.Traits!.Count);
+        Assert.All(hongjun1.Stats.Traits!, tid => Assert.Equal(JindanTribulationRules.HongjunTraitLevel, hongjun1.Stats.TraitLevels![tid]));
+        Assert.All(hongjun9.Stats.Traits!, tid => Assert.Equal(JindanTribulationRules.HongjunTraitLevel, hongjun9.Stats.TraitLevels![tid]));
+        // 鸿钧 Lv.10 气感充盈：正向 +5% × (1 + 0.05×9) = +7.25%
+        Assert.Equal(expected42.Ap * 1.00 * (1 + 0.05 * 1.45), hongjun1.Stats.SpellAttack, 6);
+
+        // 第 9 重拥有 4 个血线阶段（100%/75%/50%/30%），末段（<=30%）启用五阶寂灭黑雷（技能表末位下标 4）
+        Assert.NotNull(cloud9.SkillPhases);
+        Assert.Equal(4, cloud9.SkillPhases!.Count);
+        Assert.Equal(JindanTribulationRules.AbilityJimie, cloud9.Skills![4].Ability.GetProperty("id").GetString());
+        Assert.Contains(4, cloud9.SkillPhases[^1].SkillIndices);
+
+        // 全部 5 阶天雷均为 0 冷却、0 蓝耗且 monsterOnly
+        string[] fiveAbilities =
+        [
+            JindanTribulationRules.AbilityYimu,
+            JindanTribulationRules.AbilityBinghuo,
+            JindanTribulationRules.AbilityJiuxiao,
+            JindanTribulationRules.AbilityDutian,
+            JindanTribulationRules.AbilityJimie
+        ];
+        foreach (var id in fiveAbilities)
+        {
+            Assert.True(Catalog.Abilities.TryGetValue(id, out var ab), $"缺少天劫技能 {id}");
+            Assert.Equal(0d, ab.GetProperty("cooldownMilliseconds").GetDouble());
+            Assert.Equal(0d, ab.GetProperty("manaCost").GetDouble());
+            Assert.True(ab.GetProperty("monsterOnly").GetBoolean());
+        }
+    }
+}

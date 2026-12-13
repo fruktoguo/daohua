@@ -168,6 +168,8 @@ public static class LoadoutCommand
     private static JsonElement[] ReadTriggers(JsonElement rules, GameDataCatalog catalog, bool allowBasicAttackHold = false)
     {
         SkillTriggerEvaluator.ValidateTriggerList(rules, catalog.TriggerBuffIds, catalog.TriggerCastingAbilityIds, allowBasicAttackHold);
-        return rules.EnumerateArray().Select(SkillTriggerEvaluator.CopyValidatedTrigger).ToArray();
+        return rules.EnumerateArray()
+            .Select((rule, index) => SkillTriggerEvaluator.CopyValidatedTrigger(rule, isFirst: index == 0))
+            .ToArray();
     }
 }

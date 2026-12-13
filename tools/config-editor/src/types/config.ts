@@ -44,7 +44,7 @@ export interface ActionConfig {
   durationSeconds: number;
   level?: number; // 行动需求境界/技艺等级
   technique?: string; // 关联生活技艺（alchemy | forging | talisman | formation | gathering | enhancement）
-  executionKind?: string; // ActionExecutionKind: timed | combatEncounter | travel（缺省按 type 推导）
+  executionKind?: string; // ActionExecutionKind: timed | combatEncounter | dungeon | tribulation | travel（缺省按 type 推导）
   combatEncounterId?: string; // 关联遭遇战 ID
   availableNodeIds?: string[]; // 可用大地图节点 ID
   excludedNodeIds?: string[]; // 排除大地图节点 ID（与 availableNodeIds 互斥）
@@ -112,10 +112,11 @@ export interface ItemConfig {
 // 4. Abilities (abilities.json)
 /** 技能/消耗品共用的战内触发条件；字段矩阵由 SkillTriggerEvaluator 校验。 */
 export interface CombatTrigger {
-  dependency: string; // self | target-enemy | ally-lowest-hp | ally-highest-hp | enemy-lowest-hp | enemy-highest-hp
-  condition: string; // current-hp | missing-hp | *-percentage | current-mana | missing-mana | buff-stacks
-  comparator: string; // greater-than-equal | less-than-equal | greater-than | less-than
+  dependency: string; // self | target-enemy | target | allies | ally | enemies | enemy | ally-lowest-hp | ally-highest-hp | enemy-lowest-hp | enemy-highest-hp | battle
+  condition: string; // current-hp | missing-hp | *-percentage | current-mana | missing-mana | buff-stacks | casting-ability | casting-remaining-seconds | ...
+  comparator: string; // greater-than-equal | less-than-equal | equal | greater-than | less-than | is-active | is-inactive | is-inactive-hold-basic
   value: number;
+  logic?: 'and' | 'or'; // 与上一条条件的逻辑连接符（缺省为 and，仅 index > 0 允许为 'or'）
   buffId?: string | null; // condition=buff-stacks 时必需
   abilityId?: string; // condition=casting-ability 时必需
 }

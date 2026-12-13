@@ -619,7 +619,7 @@ public sealed class SymmetricDuelSymmetryTests
         var tiangang = Catalog.Abilities["ability.tiangang-duanyue"];
         var stats = CombatantStats.Create(5_000, 120, 20, 2.0) with
         {
-            MaxManapoints = 1_000,
+            MaxManapoints = 5_000,
             Accuracy = 1_000_000,
             Evasion = 0,
             Critical = 0,

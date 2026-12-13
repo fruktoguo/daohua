@@ -52,7 +52,7 @@ internal static class CombatEquipmentReactions
         var wave = encounter.ActiveWave as SimultaneousCombatWave;
         var strikeElement = CombatTraitRules.ResolveDamageElement(attacker.Stats.Traits, CombatElement.Wood);
         var strikeStats = CombatDamageSettlement.StrikeStats(attacker, power, CombatDamageKind.Spell, strikeElement);
-        var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target));
+        var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, encounter: encounter));
         var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
         var settled = CombatDamageSettlement.Apply(encounter, attacker, context.Target, damage);
         CombatTraitReactions.ApplyRanhun(attacker, context.Target, strikeElement, settled.Actual, context.AtSeconds, encounter);
@@ -162,7 +162,7 @@ internal static class CombatEquipmentReactions
                 var foe = opponents[i];
                 if (!CombatDamageSettlement.IsTargetAlive(encounter, foe)) continue;
                 var strikeStats = CombatDamageSettlement.StrikeStats(caster, power, CombatDamageKind.Physical, strikeElement);
-                var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe));
+                var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, encounter: encounter));
                 var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
                 var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage);
                 CombatTraitReactions.ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);
@@ -236,7 +236,7 @@ internal static class CombatEquipmentReactions
         for (var i = 0; i < units.Count; i++)
         {
             var unit = units[i];
-            if (unit.StarfallTriggered || (unit.Stats.EquipmentPassives & EquipmentPassives.Xingyun) == 0)
+            if (unit.StarfallTriggered || unit.IsTimeFrozen || (unit.Stats.EquipmentPassives & EquipmentPassives.Xingyun) == 0)
                 continue;
             // 到达 10 秒节点即标记已消耗触发机会，即便此刻阵亡也不在后续复活时补发。
             unit.StarfallTriggered = true;
@@ -272,7 +272,7 @@ internal static class CombatEquipmentReactions
                 var foe = opponents[i];
                 if (!CombatDamageSettlement.IsTargetAlive(encounter, foe)) continue;
                 var strikeStats = CombatDamageSettlement.StrikeStats(caster, Math.Max(0, power), CombatDamageKind.Physical, strikeElement);
-                var damage = power > 0 ? Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe)) : 0;
+                var damage = power > 0 ? Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, encounter: encounter)) : 0;
                 var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
                 var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage);
                 CombatTraitReactions.ApplyRanhun(caster, foe, strikeElement, settled.Actual, at, encounter);

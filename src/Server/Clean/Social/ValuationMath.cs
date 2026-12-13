@@ -66,7 +66,8 @@ public static class ValuationMath
 
         var realmLevel = Math.Max(1, progression?.RealmLevel ?? fallbackRealmLevel);
         var genjiPoints = Math.Max(0, progression?.GenjiPoints ?? 0);
-        var realmAndGenji = RoundDaohang(realmLevel * 2.0 + genjiPoints * 1.5);
+        var jindanScore = JindanRules.ResolveValuationScore(progression?.JindanPathGrades);
+        var realmAndGenji = RoundDaohang(realmLevel * 2.0 + genjiPoints * 1.5 + jindanScore);
 
         var equipmentTotal = 0d;
         if (loadout?.Equipment is { Count: > 0 } equipment)

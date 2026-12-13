@@ -318,12 +318,15 @@ static void ValidateReferences(string directory)
     // 技能 Buff 与消耗品 Buff 修饰键同样是授权词汇表；ratio 后缀旧键已废除。
     string[] abilitySingleBuffProps = ["buff", "onHitBuff", "selfBuff", "channelingAttackedBuff"];
     string[] abilityArrayBuffProps = ["buffs", "onHitBuffs", "selfBuffs", "channelingAttackedBuffs"];
+    var monsterOnlyAbilities = new HashSet<string>(StringComparer.Ordinal);
     foreach (var file in JsonFiles(directory, "abilities"))
     {
         using var doc = JsonDocument.Parse(File.ReadAllBytes(file));
         foreach (var ability in Elements(doc.RootElement))
         {
             var abilityId = Text(ability, "id");
+            if (Property(ability, "monsterOnly").ValueKind == JsonValueKind.True)
+                monsterOnlyAbilities.Add(abilityId);
             var discipline = Text(ability, "discipline");
             if (Property(ability, "attackConversion").ValueKind != JsonValueKind.Undefined)
             {
@@ -368,6 +371,61 @@ static void ValidateReferences(string directory)
                         && manaCostFactorProp.GetDouble() >= 0
                         && manaCostFactorProp.GetDouble() <= 1_000_000,
                     $"{Rel(directory, file)} 主动技能 {abilityId} 必须配置非负有限的 manaCostFactor。");
+            }
+            var hitCountProp = Property(ability, "hitCount");
+            if (hitCountProp.ValueKind != JsonValueKind.Undefined)
+            {
+                Require(hitCountProp.ValueKind == JsonValueKind.Number
+                        && hitCountProp.TryGetInt32(out var hitCount)
+                        && hitCount is >= 1 and <= 99,
+                    $"{Rel(directory, file)} 技能 {abilityId} 的 hitCount 必须为 1..99 的整数。");
+            }
+            var shieldDamageMultProp = Property(ability, "shieldDamageMultiplier");
+            if (shieldDamageMultProp.ValueKind != JsonValueKind.Undefined)
+            {
+                Require(shieldDamageMultProp.ValueKind == JsonValueKind.Number
+                        && shieldDamageMultProp.TryGetDouble(out var shieldDamageMult)
+                        && double.IsFinite(shieldDamageMult)
+                        && shieldDamageMult >= 0d,
+                    $"{Rel(directory, file)} 技能 {abilityId} 的 shieldDamageMultiplier 必须为非负有限数。");
+            }
+            var burnCurrentManaProp = Property(ability, "burnCurrentManaRatio");
+            if (burnCurrentManaProp.ValueKind != JsonValueKind.Undefined)
+            {
+                Require(burnCurrentManaProp.ValueKind == JsonValueKind.Number
+                        && burnCurrentManaProp.TryGetDouble(out var burnCurrentMana)
+                        && double.IsFinite(burnCurrentMana)
+                        && burnCurrentMana is >= 0d and <= 1d,
+                    $"{Rel(directory, file)} 技能 {abilityId} 的 burnCurrentManaRatio 必须在 [0, 1] 内。");
+            }
+            var extraTribStackProp = Property(ability, "extraDamagePerTribulationDebuffStack");
+            if (extraTribStackProp.ValueKind != JsonValueKind.Undefined)
+            {
+                Require(extraTribStackProp.ValueKind == JsonValueKind.Number
+                        && extraTribStackProp.TryGetDouble(out var extraTribStack)
+                        && double.IsFinite(extraTribStack)
+                        && extraTribStack >= 0d,
+                    $"{Rel(directory, file)} 技能 {abilityId} 的 extraDamagePerTribulationDebuffStack 必须为非负有限数。");
+            }
+            string[] abilityBoolProps = ["extendAllDebuffs", "cannotEvade", "channelStrikeOnFinalTickOnly", "channelKarmaPerDebuffKind"];
+            foreach (var boolPropName in abilityBoolProps)
+            {
+                var boolProp = Property(ability, boolPropName);
+                Require(boolProp.ValueKind is JsonValueKind.Undefined or JsonValueKind.True or JsonValueKind.False,
+                    $"{Rel(directory, file)} 技能 {abilityId} 的 {boolPropName} 必须是布尔值。");
+            }
+            if (Property(ability, "channelStrikeOnFinalTickOnly").ValueKind == JsonValueKind.True
+                || Property(ability, "channelKarmaPerDebuffKind").ValueKind == JsonValueKind.True)
+            {
+                var channelProp = Property(ability, "channel");
+                var channelTicksProp = Property(channelProp, "ticks");
+                var channelBuffId = Text(channelProp, "buffId");
+                Require(channelProp.ValueKind == JsonValueKind.Object
+                        && channelTicksProp.ValueKind == JsonValueKind.Number
+                        && channelTicksProp.TryGetInt32(out var channelTicks)
+                        && channelTicks > 0
+                        && !string.IsNullOrWhiteSpace(channelBuffId),
+                    $"{Rel(directory, file)} 技能 {abilityId} 启用 channelStrikeOnFinalTickOnly 或 channelKarmaPerDebuffKind 时必须声明有效 channel（正整数 ticks 与非空 buffId）。");
             }
             foreach (var propName in abilitySingleBuffProps)
                 foreach (var key in ObjectKeys(Property(ability, propName)))
@@ -576,9 +634,31 @@ static void ValidateReferences(string directory)
             // 制造大类行动按 technique 归属对应技艺物品栏：必须声明制造技艺（总纲 §6.2.3）。
             Require(type != "alchemy" || ManufacturingTechniqueVocabulary().Contains(technique),
                 $"{Rel(directory, file)} 行动 {id} 为制造大类，technique={technique} 必须是制造技艺之一。");
+            var executionKindProp = Property(action, "executionKind");
+            Require(executionKindProp.ValueKind is JsonValueKind.Undefined or JsonValueKind.String,
+                $"{Rel(directory, file)} 行动 {id} 的 executionKind 必须是字符串。");
+            var executionKind = Text(action, "executionKind");
+            Require(executionKind.Length == 0 || ActionExecutionKindVocabulary().Contains(executionKind),
+                $"{Rel(directory, file)} 行动 {id} 的 executionKind={executionKind} 不是合法执行类型。");
+            var hiddenFromCatalogProp = Property(action, "hiddenFromCatalog");
+            Require(hiddenFromCatalogProp.ValueKind is JsonValueKind.Undefined or JsonValueKind.True or JsonValueKind.False,
+                $"{Rel(directory, file)} 行动 {id} 的 hiddenFromCatalog 必须是布尔值。");
+            var encounterProp = Property(action, "combatEncounterId");
+            Require(encounterProp.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.String,
+                $"{Rel(directory, file)} 行动 {id} 的 combatEncounterId 必须是字符串。");
             var encounterId = Text(action, "combatEncounterId");
             if (encounterId.Length > 0)
                 Require(encounters.Contains(encounterId), $"{Rel(directory, file)} 行动 {id} 引用了不存在的遭遇 {encounterId}。");
+            var effectiveExecutionKind = executionKind.Length > 0
+                ? executionKind
+                : type switch
+                {
+                    "combat" => "combatEncounter",
+                    "travel" => "travel",
+                    _ => "timed"
+                };
+            Require(!string.Equals(effectiveExecutionKind, "tribulation", StringComparison.Ordinal) || encounterId.Length == 0,
+                $"{Rel(directory, file)} 天劫行动 {id}（executionKind=tribulation）不得绑定普通 combatEncounterId。");
             var foundationCostRatio = 0d;
             var foundationCostProp = Property(action, "foundationCostRatio");
             if (foundationCostProp.ValueKind != JsonValueKind.Undefined)
@@ -778,10 +858,11 @@ static void ValidateReferences(string directory)
         }
     }
 
-    // 秘籍覆盖面守恒律与通用回收价公式校验（总纲 §5.2）。
+    // 秘籍覆盖面守恒律与通用回收价公式校验（总纲 §5.2）；monsterOnly 怪物专属技能豁免。
     foreach (var abilityId in abilities)
     {
         if (!abilityId.StartsWith("ability.", StringComparison.Ordinal)) continue;
+        if (monsterOnlyAbilities.Contains(abilityId)) continue;
         var slug = abilityId["ability.".Length..];
         Require(manualTomes.TryGetValue(slug, out var tome), $"技能 {abilityId} 缺少配套完整秘籍 item.tome.{slug}。");
         Require(manualFragments.TryGetValue(slug, out var frag), $"技能 {abilityId} 缺少配套功法残卷 item.fragment.{slug}。");
@@ -797,6 +878,7 @@ static void ValidateReferences(string directory)
 
     ValidateMarketSettings(directory);
     ValidateDuelSettings(directory);
+    ValidateExpectedAttributes(directory);
 }
 
 static double ComputeManualFragmentPrice(int level, int tier)
@@ -959,6 +1041,101 @@ static void ValidateDuelSettings(string directory)
     Require(maxReports is >= 1 and <= 100, $"{rel} maxBattleReports 必须在 1..100 内。");
 }
 
+static void ValidateExpectedAttributes(string directory)
+{
+    var expectedPath = Path.Combine(directory, "expected-attributes.json");
+    if (!File.Exists(expectedPath)) return;
+    var rel = Rel(directory, expectedPath);
+    using var doc = JsonDocument.Parse(File.ReadAllBytes(expectedPath));
+    var root = doc.RootElement;
+    Require(root.ValueKind == JsonValueKind.Object, $"{rel} 根节点必须为 JSON 对象。");
+
+    var anchorsProp = Property(root, "baseAttributeAnchors");
+    Require(anchorsProp.ValueKind == JsonValueKind.Array, $"{rel} baseAttributeAnchors 必须为数组。");
+    var anchorCount = 0;
+    var prevAnchorLevel = 0;
+    foreach (var anchor in anchorsProp.EnumerateArray())
+    {
+        Require(anchor.ValueKind == JsonValueKind.Object, $"{rel} baseAttributeAnchors 元素必须为对象。");
+        var levelProp = Property(anchor, "level");
+        var anchorLevel = 0;
+        Require(levelProp.ValueKind == JsonValueKind.Number
+                && levelProp.TryGetInt32(out anchorLevel)
+                && anchorLevel > prevAnchorLevel,
+            $"{rel} baseAttributeAnchors 的 level 必须为严格递增的正整数。");
+        prevAnchorLevel = anchorLevel;
+        anchorCount++;
+    }
+    Require(anchorCount > 0, $"{rel} baseAttributeAnchors 不能为空。");
+
+    var model = Property(root, "baselineModel");
+    Require(model.ValueKind == JsonValueKind.Object, $"{rel} baselineModel 必须为对象。");
+    var equipment = Property(model, "equipment");
+    if (equipment.ValueKind != JsonValueKind.Undefined)
+    {
+        Require(equipment.ValueKind == JsonValueKind.Object, $"{rel} baselineModel.equipment 必须为对象。");
+        var modeProp = Property(equipment, "mode");
+        if (modeProp.ValueKind != JsonValueKind.Undefined)
+        {
+            Require(modeProp.ValueKind == JsonValueKind.String
+                    && modeProp.GetString() is "twoStage" or "classicPct",
+                $"{rel} baselineModel.equipment.mode 必须为 twoStage 或 classicPct。");
+        }
+    }
+
+    var tiers = Property(model, "tiers");
+    Require(tiers.ValueKind == JsonValueKind.Array, $"{rel} baselineModel.tiers 必须为数组。");
+    var tierCount = 0;
+    var prevTierLevel = 0d;
+    foreach (var tier in tiers.EnumerateArray())
+    {
+        Require(tier.ValueKind == JsonValueKind.Object, $"{rel} baselineModel.tiers 元素必须为对象。");
+        var tierLevelProp = Property(tier, "level");
+        var tierLevel = 0d;
+        Require(tierLevelProp.ValueKind == JsonValueKind.Number
+                && tierLevelProp.TryGetDouble(out tierLevel)
+                && double.IsFinite(tierLevel)
+                && tierLevel > prevTierLevel,
+            $"{rel} baselineModel.tiers 的 level 必须为严格递增的正数。");
+        prevTierLevel = tierLevel;
+        tierCount++;
+    }
+    Require(tierCount > 0, $"{rel} baselineModel.tiers 不能为空。");
+
+    var realmModules = Property(model, "realmModules");
+    if (realmModules.ValueKind != JsonValueKind.Undefined)
+    {
+        Require(realmModules.ValueKind == JsonValueKind.Array, $"{rel} baselineModel.realmModules 必须为数组。");
+        var allowedChannels = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "independentMult", "outerRatioAdd", "baseFlatAdd", "rootBoostPct", "buffRatioAdd", "specialPoints"
+        };
+        var allowedCurves = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "linear", "quadratic", "sqrt", "step"
+        };
+        foreach (var mod in realmModules.EnumerateArray())
+        {
+            Require(mod.ValueKind == JsonValueKind.Object, $"{rel} baselineModel.realmModules 元素必须为对象。");
+            var modId = Text(mod, "id");
+            var channelProp = Property(mod, "channel");
+            if (channelProp.ValueKind != JsonValueKind.Undefined)
+            {
+                Require(channelProp.ValueKind == JsonValueKind.String
+                        && allowedChannels.Contains(channelProp.GetString() ?? string.Empty),
+                    $"{rel} baselineModel.realmModules[{modId}] 的 channel 不在合法集合内。");
+            }
+            var curveProp = Property(mod, "curve");
+            if (curveProp.ValueKind != JsonValueKind.Undefined)
+            {
+                Require(curveProp.ValueKind == JsonValueKind.String
+                        && allowedCurves.Contains(curveProp.GetString() ?? string.Empty),
+                    $"{rel} baselineModel.realmModules[{modId}] 的 curve 不在合法集合内。");
+            }
+        }
+    }
+}
+
 static HashSet<string> CollectIds(string directory, string subfolder)
 {
     var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -1050,7 +1227,9 @@ static HashSet<string> AbilityBuffKeys() => new(StringComparer.Ordinal)
     "actionSpeedPoints", "criticalDamagePoints", "healingBonusPoints", "fireSpellDamagePerSecond",
     "attackPowerPostRatio", "criticalPostRatio", "defensePostRatio", "magicResistancePostRatio",
     "basicAttackBonusPoints", "breakPower", "damageReflectPoints", "talismanFormationDamageReductionPoints", "skillBonusPoints", "spellAttackPower",
-    "convertedAttackPower", "spellAttackPostRatio"
+    "convertedAttackPower", "spellAttackPostRatio",
+    "yehuoBurnPerSecond", "healingReceivedReductionPoints", "damageTakenBonusPoints",
+    "freezeUnitClock", "maxHpDecayPerSecondRatio", "maxMpDrainPerSecondRatio", "basicAttackDamageTakenBonusPoints"
 };
 
 /// <summary>消耗品战外 Buff 授权键（含 statRatios 通用比率字典与回复后段乘区）。</summary>
@@ -1085,6 +1264,12 @@ static HashSet<string> StrikeKeys() => new(StringComparer.Ordinal)
 static HashSet<string> ActionKindVocabulary() => new(StringComparer.Ordinal)
 {
     "cultivation", "exploration", "alchemy", "combat", "travel", "enhancement"
+};
+
+/// <summary>行动执行类型词汇表：与 GameDataCatalog.ParseExecutionKind 同口径。</summary>
+static HashSet<string> ActionExecutionKindVocabulary() => new(StringComparer.Ordinal)
+{
+    "timed", "combatEncounter", "travel", "dungeon", "tribulation"
 };
 
 /// <summary>物品栏域词汇表：与 AutoUseBar 栏域常量同口径（历练涵盖修炼/历练两大类行动）。</summary>

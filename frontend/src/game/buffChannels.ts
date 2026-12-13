@@ -40,6 +40,13 @@ export type BuffEffectChannel =
   | 'spellAttackPower'
   | 'convertedAttackPower'
   | 'spellAttackPostRatio'
+  | 'yehuoBurnPerSecond'
+  | 'healingReceivedReductionPoints'
+  | 'damageTakenBonusPoints'
+  | 'freezeUnitClock'
+  | 'maxHpDecayPerSecondRatio'
+  | 'maxMpDrainPerSecondRatio'
+  | 'basicAttackDamageTakenBonusPoints'
 
 /** 单条效果载荷：通道 + 每层基础值（resistancePoints 实例型通道为总值）。 */
 export interface BuffEffectEntry {
@@ -57,6 +64,9 @@ export type BuffChannelFormat =
   | 'absorption' // NonLinear 减伤：正值 +x/(100+x)、负值线性易伤 -|x|%
   | 'resistance' // 正值 1+x/100、负值 -|x|/(100+|x|)
   | 'threatPerSecond' // +x.x%（每秒威胁）
+  | 'perSecondRatio' // 每秒百分比（如 -1.0%/秒）
+  | 'healingReduction' // NonLinear 受疗削减：x/(100+x) → -p%
+  | 'freezeFlag' // 通用时间冻结开关（展示「时间静止」）
 
 /** 通道展示注册表条目：效果行 pill 的全部呈现元数据。 */
 export interface BuffChannelDisplay {
@@ -112,11 +122,36 @@ export const BUFF_CHANNELS: Record<BuffEffectChannel, BuffChannelDisplay> = {
   spellAttackPower: { labelKey: 'market.effect.badgeSpellAttack', glyph: 'spell-atk', positiveTone: 'violet', negativeTone: 'crimson', format: 'flat', perStack: true },
   convertedAttackPower: { labelKey: 'market.effect.badgeAttackPower', glyph: 'phys-atk', positiveTone: 'gold', negativeTone: 'crimson', format: 'flat', perStack: true },
   spellAttackPostRatio: { labelKey: 'market.effect.badgeSpellAttack', glyph: 'spell-atk', positiveTone: 'violet', negativeTone: 'crimson', format: 'softPercentRaw', perStack: true },
+  yehuoBurnPerSecond: { labelKey: 'market.effect.badgeYehuoBurn', glyph: 'element-fire', positiveTone: 'crimson', negativeTone: 'crimson', format: 'perSecondRatio', perStack: true },
+  healingReceivedReductionPoints: { labelKey: 'market.effect.badgeHealingReduction', glyph: 'hp-regen', positiveTone: 'crimson', negativeTone: 'emerald', format: 'healingReduction', perStack: true },
+  damageTakenBonusPoints: { labelKey: 'market.effect.badgeDamageTakenBonus', glyph: 'total-damage', positiveTone: 'crimson', negativeTone: 'jade', format: 'percentPoint', perStack: true },
+  freezeUnitClock: { labelKey: 'market.effect.badgeFreezeUnitClock', glyph: 'lifespan', positiveTone: 'indigo', negativeTone: 'indigo', format: 'freezeFlag', perStack: false },
+  maxHpDecayPerSecondRatio: { labelKey: 'market.effect.badgeMaxHpDecay', glyph: 'hp-regen', positiveTone: 'crimson', negativeTone: 'crimson', format: 'perSecondRatio', perStack: false },
+  maxMpDrainPerSecondRatio: { labelKey: 'market.effect.badgeMaxMpDrain', glyph: 'mp-regen', positiveTone: 'cyan', negativeTone: 'cyan', format: 'perSecondRatio', perStack: false },
+  basicAttackDamageTakenBonusPoints: { labelKey: 'market.effect.badgeBasicAttackTakenBonus', glyph: 'phys-atk', positiveTone: 'crimson', negativeTone: 'jade', format: 'percentPoint', perStack: true },
 }
 
 /** wire 通道名 → 是否已登记（未登记通道不参与展示渲染）。 */
 export function isBuffEffectChannel(channel: string): channel is BuffEffectChannel {
   return Object.prototype.hasOwnProperty.call(BUFF_CHANNELS, channel)
+}
+
+/** 以正数 value > 0 表示负面减益强度的效果通道集合（燃烧、业火、减疗、易伤、时间冻结、天象扣血/抽蓝）。 */
+export const POSITIVE_VALUE_DEBUFF_CHANNELS: ReadonlySet<string> = new Set<BuffEffectChannel>([
+  'fireSpellDamagePerSecond',
+  'yehuoBurnPerSecond',
+  'healingReceivedReductionPoints',
+  'damageTakenBonusPoints',
+  'freezeUnitClock',
+  'maxHpDecayPerSecondRatio',
+  'maxMpDrainPerSecondRatio',
+  'basicAttackDamageTakenBonusPoints',
+])
+
+/** 判定单条 Buff 数值效果是否属于负面减益（Debuff）方向。 */
+export function isHarmfulBuffEffect(effect: { channel: string; value: number }): boolean {
+  if (effect.value < 0 && effect.channel !== 'threatPoints') return true
+  return effect.value > 0 && POSITIVE_VALUE_DEBUFF_CHANNELS.has(effect.channel)
 }
 
 function signedPercent(value: number): string {
@@ -162,6 +197,18 @@ export function formatBuffChannelValue(
     }
     case 'threatPerSecond':
       return `+${(value / 100).toFixed(1)}%`
+    case 'perSecondRatio': {
+      const pct = +(scaled * 100).toFixed(1)
+      return `${pct}%/s${perStackSuffix}`
+    }
+    case 'healingReduction': {
+      const pct = scaled >= 0
+        ? +(scaled / (100 + scaled) * 100).toFixed(1)
+        : +Math.abs(scaled).toFixed(1)
+      return `${scaled >= 0 ? '-' : '+'}${pct}%${perStackSuffix}`
+    }
+    case 'freezeFlag':
+      return getT()('market.effect.freezeClockActive')
   }
 }
 
@@ -195,7 +242,14 @@ export function specToBuffEffects(
       key === 'skillBonusPoints' ||
       key === 'spellAttackPower' ||
       key === 'convertedAttackPower' ||
-      key === 'spellAttackPostRatio'
+      key === 'spellAttackPostRatio' ||
+      key === 'yehuoBurnPerSecond' ||
+      key === 'healingReceivedReductionPoints' ||
+      key === 'damageTakenBonusPoints' ||
+      key === 'freezeUnitClock' ||
+      key === 'maxHpDecayPerSecondRatio' ||
+      key === 'maxMpDrainPerSecondRatio' ||
+      key === 'basicAttackDamageTakenBonusPoints'
         ? raw
         : raw * growth
     effects.push({ channel: key, value })

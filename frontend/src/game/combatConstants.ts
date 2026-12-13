@@ -296,16 +296,16 @@ export function getAbilityCumulativeExpForLevel(level: number): number {
  */
 export const NON_PLAYER_UNIT_TIERS = {
   normal: {
-    allStatsMultiplier: 1.0,
+    allStatsMultiplier: 0.8,
     hpMultiplier: 1.0,
   },
   elite: {
     allStatsMultiplier: 1.2,
-    hpMultiplier: 3.0,
+    hpMultiplier: 2.0,
   },
   boss: {
     allStatsMultiplier: 1.5,
-    hpMultiplier: 10.0,
+    hpMultiplier: 5.0,
   },
 } as const
 
@@ -316,11 +316,14 @@ export const NON_PLAYER_UNIT_TIERS = {
 /** 境界等级上限：Lv.127 飞升（18 级凡俗武道 + 9 大修真境界 × 12 层） */
 export const MAX_REALM_LEVEL = 127
 
-/**
- * 内测内容闸门：金丹及以上大境界内容未就绪，境界进度暂止于半步金丹（Lv.42），
- * 与服务端 `PlayerAggregate.HalfStepJindanRealmLevel` 同源；金丹篇章内容就绪后同步移除。
- */
+/** 半步金丹（Lv.42，突破至金丹一层需先证得任一道途金丹）。 */
 export const HALF_STEP_JINDAN_REALM_LEVEL = 42
+
+/**
+ * 内测内容闸门：元婴及以上大境界内容未就绪，境界进度暂止于半步元婴（Lv.54），
+ * 与服务端 `JindanRules.HalfStepYuanyingRealmLevel` 同源；元婴篇章内容就绪后同步移除。
+ */
+export const HALF_STEP_YUANYING_REALM_LEVEL = 54
 
 /** 每级境界突破所需修为查表（索引 = 等级 - 1；末位 0 表示飞升后无下一级） */
 export const REALM_LEVEL_EXP_TO_NEXT: readonly number[] = [
@@ -1837,10 +1840,10 @@ export const TRAIT_DEFINITIONS: Readonly<Record<string, TraitMeta>> = Object.fre
   ),
 )
 /**
- * 根据角色境界等级计算当前特质点数容量上限（总纲 §7.12.1）：
- * 初始底座 5 点 + 每小境界 1 点 + 每境界阶段额外 1 点 + 每大境界额外 1 点。
+ * 根据角色境界等级与额外容量（如鸿钧金丹）计算当前特质点数容量上限（总纲 §7.12.1 / §3.2.5）：
+ * 初始底座 5 点 + 每小境界 1 点 + 每境界阶段额外 1 点 + 每大境界额外 1 点 + 额外上限。
  */
-export function calculateTraitCapacity(realmLevel = 1): number {
+export function calculateTraitCapacity(realmLevel = 1, extraCapacity = 0): number {
   if (realmLevel < 1) return 0
   let pts = 5
   pts += realmLevel - 1
@@ -1875,7 +1878,7 @@ export function calculateTraitCapacity(realmLevel = 1): number {
     if (realmLevel >= 127) pts++
   }
 
-  return pts
+  return pts + Math.max(0, Math.trunc(extraCapacity || 0))
 }
 
 /** 特质升至下一级所需经验点数：Lv N -> N+1 需 N 点经验 */

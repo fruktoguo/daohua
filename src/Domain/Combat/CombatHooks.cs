@@ -57,6 +57,10 @@ public sealed class CombatHitContext
     public string? AbilityId { get; init; }
     /// <summary>本次攻击是否由「移形」提供 2× 命中加倍（仅伤害型技能触发）。</summary>
     public bool DoubleAccuracy { get; init; }
+    /// <summary>本次攻击是否无法被闪避（如五阶寂灭黑雷强制命中）。</summary>
+    public bool CannotEvade { get; init; }
+    /// <summary>对护盾的破盾效率倍率（如四阶都天神雷为 2.0，击碎护盾后溢出仍按未耗尽原伤 1× 扣血）。</summary>
+    public double ShieldDamageMultiplier { get; init; } = 1.0;
     /// <summary>零直伤标志（如「灼心」：仅判定破招/化解与命中，不计攻击力、固定伤害与暴击直伤）。</summary>
     public bool ZeroDirectDamage { get; init; }
     /// <summary>独立终伤额外乘区（如「天罡断岳」消耗天罡层数按 1+0.20×层数 在吃到天罡自身增伤后再独立放大）。</summary>

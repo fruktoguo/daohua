@@ -194,6 +194,9 @@ public sealed class PlayerProgression
     /// <summary>筑基期专属根基状态：半步筑基满修为后解锁常驻凝练，百分比提升全六维。</summary>
     public PlayerGenjiState Genji { get; } = new();
 
+    /// <summary>金丹期专属多道途留存与单丹激活状态（总纲 §3.2.5）。</summary>
+    public PlayerJindanState Jindan { get; } = new();
+
     /// <summary>秘境副本周清体力锚点值（0..1680，与 TiliUpdatedAtUnixSeconds 联合懒恢复推导）。</summary>
     public int TiliValue { get; set; }
 
@@ -278,9 +281,9 @@ public sealed class PlayerProgression
             throw new DomainException(DomainErrorCode.InvalidArgument, $"特质「{firstName}」与「{secondName}」互斥，无法同时装配。");
         }
         var totalCost = Domain.Combat.CombatTraitRules.TotalCost(list);
-        var capacity = Domain.Combat.CombatTraitRules.CalculateCapacity(RealmLevel);
+        var capacity = Domain.Combat.CombatTraitRules.CalculateCapacity(RealmLevel, Jindan.ActivePathId, Jindan.ActiveGrade);
         if (totalCost > capacity)
-            throw new DomainException(DomainErrorCode.InvalidArgument, $"特质点数超出上限：当前境界容量 {capacity} 点，所选特质需 {totalCost} 点。");
+            throw new DomainException(DomainErrorCode.InvalidArgument, $"特质点数超出上限：当前容量 {capacity} 点，所选特质需 {totalCost} 点。");
 
         TraitIds.Clear();
         TraitIds.AddRange(list);
@@ -308,7 +311,7 @@ public sealed class PlayerProgression
     }
 
     /// <summary>分段回滚检查点专用：按备份文档就地恢复全部字段，并把境界修订号写回备份值。</summary>
-    internal void RestoreSnapshot(PlayerProgressionState state, long realmLevelVersion, long traitIdsVersion, long defeatedMonsterIdsVersion, long unlockedTraitsVersion, long stagedEnhancementsVersion, long heavenGateVersion, long genjiVersion)
+    internal void RestoreSnapshot(PlayerProgressionState state, long realmLevelVersion, long traitIdsVersion, long defeatedMonsterIdsVersion, long unlockedTraitsVersion, long stagedEnhancementsVersion, long heavenGateVersion, long genjiVersion, long jindanVersion)
     {
         _realmLevel = state.RealmLevel;
         RealmLevelVersion = realmLevelVersion;
@@ -342,6 +345,8 @@ public sealed class PlayerProgression
         HeavenGate.RestoreVersion(heavenGateVersion);
         Genji.Apply(state.GenjiPoints, state.GenjiUnlocked);
         Genji.RestoreVersion(genjiVersion);
+        Jindan.Apply(state.JindanActivePathId, state.JindanPathGrades);
+        Jindan.RestoreVersion(jindanVersion);
         TiliValue = state.TiliValue;
         TiliUpdatedAtUnixSeconds = state.TiliUpdatedAtUnixSeconds;
         StagedEnhancements.Clear();
@@ -856,11 +861,14 @@ public sealed partial class PlayerAggregate
     /// <summary>行动队列容量上限。</summary>
     public const int MaxActionQueueLength = 256;
 
+    /// <summary>半步金丹境界等级常量（Lv.42）：需先经九重天劫结成至少一品金丹方可突破至金丹一层。</summary>
+    public const int HalfStepJindanRealmLevel = JindanRules.JindanRealmLevel;
+
     /// <summary>
-    /// 内测内容闸门：金丹及以上大境界内容未就绪，境界进度暂止于半步金丹（Lv.42）；
-    /// 金丹篇章内容就绪后移除 <see cref="Breakthrough"/> 中的闸门校验即可恢复正常突破。
+    /// 内测内容闸门：元婴及以上大境界内容未就绪，境界进度暂止于半步元婴（Lv.54）；
+    /// 元婴篇章内容就绪后移除 <see cref="Breakthrough"/> 中的闸门校验即可恢复正常突破。
     /// </summary>
-    public const int HalfStepJindanRealmLevel = 42;
+    public const int HalfStepYuanyingRealmLevel = JindanRules.HalfStepYuanyingRealmLevel;
     private readonly List<QueuedAction> _actions;
     private readonly HashSet<PlayerSectionKind> _dirtySections = [];
     private readonly Dictionary<PlayerSectionKind, long> _dirtyMarks = [];
@@ -980,9 +988,10 @@ public sealed partial class PlayerAggregate
         + Progression.TraitIds.Version
         + Progression.UnlockedTraits.Version
         + Loadout.AbilitySlots.Version
-        // 开天门 / 逆天改命改写生效灵根，凝练根基改写全六维百分比增幅：均须令面板缓存失效。
+        // 开天门 / 逆天改命改写生效灵根，凝练根基改写全六维百分比增幅，金丹切道/升品改写独立乘区与特殊点数：均须令面板缓存失效。
         + Progression.HeavenGate.Version
-        + Progression.Genji.Version;
+        + Progression.Genji.Version
+        + Progression.Jindan.Version;
 
     /// <summary>尝试命中属性解析缓存：同配表实例且属性输入修订号未变时复用上轮结果。</summary>
     internal bool TryGetCachedAttributes(GameDataCatalog catalog, out PlayerAttributes attributes)
@@ -1531,10 +1540,10 @@ public sealed partial class PlayerAggregate
     {
         if (Progression.RealmLevel < 1)
             throw new DomainException(DomainErrorCode.InvariantViolation, "当前境界状态无效。");
-        // 内测内容闸门：半步金丹（Lv.42）起金丹及以上大境界内容未就绪，禁止继续突破；
-        // 已超出该档的存档同样不可再上升，待金丹篇章内容完成后移除本闸门。
+        // 内测内容闸门：半步金丹（Lv.42）暂不开放突破至金丹一层（可先在 Lv.42 渡劫凝丹并享受金丹道果）；
+        // 待金丹期后续地图/装备就绪后将闸门顺延至 HalfStepYuanyingRealmLevel（Lv.54）即可恢复突破。
         if (Progression.RealmLevel >= HalfStepJindanRealmLevel)
-            throw new DomainException(DomainErrorCode.Conflict, "金丹篇章尚未开启，境界暂止于半步金丹。");
+            throw new DomainException(DomainErrorCode.Conflict, "金丹境界暂未开放突破，境界暂止于半步金丹。");
         if (realm is not null)
         {
             // 灵根破镜乘区（总纲 §7.7.5.1）：入天门后每多一条有效灵根，本层修为瓶颈 +50%，
@@ -1562,6 +1571,9 @@ public sealed partial class PlayerAggregate
                 if (!Progression.Genji.Unlocked)
                     Progression.Genji.Apply(Progression.Genji.Points, unlocked: true);
             }
+            // 半步金丹突破至金丹一层（Lv.42 → Lv.43）要求已渡过至少第一重金丹天劫凝成一品及以上金丹（总纲 §3.2.5）。
+            if (Progression.RealmLevel == JindanRules.JindanRealmLevel && !Progression.Jindan.HasAnyGrade)
+                throw new DomainException(DomainErrorCode.Conflict, "丹道未成：需先渡过金丹天劫凝成金丹，方可突破至金丹一层。");
         }
         var realmBefore = Progression.RealmLevel;
         Progression.RealmLevel = checked(Progression.RealmLevel + 1);
@@ -1627,6 +1639,47 @@ public sealed partial class PlayerAggregate
         Progression.Experience = Math.Max(0d, Progression.Experience - cost);
         Progression.Genji.Apply(Progression.Genji.Points + 1, unlocked: true);
         if (touch) Touch(PlayerSectionKind.Progression);
+    }
+
+    /// <summary>
+    /// 切换当前生效的已证金丹道途（总纲 §3.2.5）：免渡劫即时切换；
+    /// 若从「鸿钧」切出导致特质容量降低且当前已装配特质总消耗超出新上限，拒绝切换并提示先卸下多余特质。
+    /// </summary>
+    /// <param name="pathId">已证金丹道途标识。</param>
+    public void SelectJindanPath(string pathId)
+    {
+        if (!JindanRules.IsKnownPath(pathId))
+            throw new DomainException(DomainErrorCode.InvalidArgument, $"未知金丹道途：{pathId}。");
+        var targetGrade = Progression.Jindan.GradeOf(pathId);
+        if (targetGrade <= 0)
+            throw new DomainException(DomainErrorCode.Conflict, "尚未证得该金丹道途，需先渡劫凝聚。");
+        if (string.Equals(Progression.Jindan.ActivePathId, pathId, StringComparison.Ordinal))
+            return;
+
+        var newCapacity = Domain.Combat.CombatTraitRules.CalculateCapacity(Progression.RealmLevel, pathId, targetGrade);
+        var currentTraitCost = Domain.Combat.CombatTraitRules.TotalCost(Progression.TraitIds);
+        if (currentTraitCost > newCapacity)
+            throw new DomainException(DomainErrorCode.Conflict,
+                $"切换道途后特质容量将降至 {newCapacity} 点，当前已装配特质消耗 {currentTraitCost} 点，请先卸下多余特质。");
+
+        Progression.Jindan.SelectActive(pathId);
+        Touch(PlayerSectionKind.Progression);
+    }
+
+    /// <summary>
+    /// 登记一次九重天劫单重通关成绩（总纲 §3.2.5）：实时更新对应道途历史最高品阶（不降品），
+    /// 首次任一道途达成九品返回 <c>IsFirstNineGrade = true</c> 供宿主触发全服传音贺道。
+    /// 仅当本次渡劫使最高品阶提升或首次凝聚激活道途时推进 Progression 脏标记。
+    /// </summary>
+    public (int PreviousGrade, int NewGrade, bool Improved, bool IsFirstNineGrade) RecordJindanTribulationClear(
+        string pathId, int clearedWave)
+    {
+        var previousGrade = Progression.Jindan.GradeOf(pathId);
+        var changed = Progression.Jindan.RecordGrade(pathId, clearedWave, out var isFirstNineGrade);
+        var newGrade = Progression.Jindan.GradeOf(pathId);
+        if (changed)
+            Touch(PlayerSectionKind.Progression);
+        return (previousGrade, newGrade, newGrade > previousGrade || changed, isFirstNineGrade);
     }
 
     /// <summary>

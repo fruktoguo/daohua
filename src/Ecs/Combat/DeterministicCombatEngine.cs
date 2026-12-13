@@ -259,7 +259,7 @@ public static class DeterministicCombatEngine
         var evasion = defenseEffective.Evasion * (parried ? 2 : 1);
         // 战斗经验对抗修正（总纲 §7.7.6）：作用于两侧等效输入，不占随机通道，不改暴击/破招判定与伤害链。
         (accuracy, evasion) = ApplyCombatExperienceContest(accuracy, evasion, attack.CombatExperience, defense.CombatExperience);
-        var hit = Roll(encounter.Seed, side, context.Count, 1) >= CalculateEvadeChance(evasion, accuracy);
+        var hit = context.CannotEvade || Roll(encounter.Seed, side, context.Count, 1) >= CalculateEvadeChance(evasion, accuracy);
         if (context.ZeroDirectDamage)
         {
             // 零直伤施加型技能（如「灼心」）：完整结算破招/化解与命中检定，跳过暴击、面板直伤与固定伤害加成。
@@ -276,6 +276,13 @@ public static class DeterministicCombatEngine
             < criticalPoints / (criticalPoints + defenseEffective.CriticalResistance + 100);
         var resistance = attack.DamageKind == CombatDamageKind.Physical ? defenseEffective.Defense : defenseEffective.MagicResistance;
         resistance *= parried ? 2 : 1;
+        // 不朽道途天劫磨炼：劫云攻击无视玩家 50% 有效护甲与法抗。
+        var trial = encounter.TribulationTrial;
+        if (trial is not null && trial.EnemyDefensePenetrationRatio > 0
+            && context.Attacker.Side == CombatSide.SideB && target.Side == CombatSide.SideA)
+        {
+            resistance *= Math.Max(0, 1.0 - trial.EnemyDefensePenetrationRatio);
+        }
         // 原始威力口径（总纲 §7.7.1）：普攻 = AttackPower ×(1+普攻增幅点数/100)；
         // 技能命中的 AttackPower 已在出手构造时并入技能增幅与倍率，此处不再二次乘算。
         // 技能命中沿用出手时构造的 AttackPower（已含倍率），仅叠加战内 Buff 的攻击力加成。
@@ -326,6 +333,38 @@ public static class DeterministicCombatEngine
         // 消耗层数类终伤独立倍率（如「天罡断岳」先吃天罡自身增伤，再按消耗层数额外乘算）。
         if (context.PostFinalDamageMultiplier != 1.0)
             damage *= context.PostFinalDamageMultiplier;
+        // 守方受击易伤通道（三阶九霄「雷印」每层 +20%、千刃磨炼「碎云」每层普攻 +2%）。
+        if (hit && target.Buffs.Count > 0)
+        {
+            var takenBonus = target.BuffTotal(BuffEffectChannel.DamageTakenBonusPoints);
+            if (abilityId is null)
+                takenBonus += target.BuffTotal(BuffEffectChannel.BasicAttackDamageTakenBonusPoints);
+            if (takenBonus != 0)
+                damage *= PercentValue.Multiplier(takenBonus, PercentCurveMode.Linear);
+        }
+        // 金丹九重天劫 15 道途磨炼终伤修正（常规战斗 trial 恒为 null 零开销）。
+        if (hit && trial is not null)
+        {
+            if (context.Attacker.Side == CombatSide.SideA && target.Side == CombatSide.SideB)
+            {
+                if (abilityId is null && trial.NonActiveSkillDamageTakenRatio != 1.0)
+                    damage *= trial.NonActiveSkillDamageTakenRatio;
+                if (abilityId is not null && trial.ActiveSkillAndConsumableDamageTakenRatio != 1.0)
+                    damage *= trial.ActiveSkillAndConsumableDamageTakenRatio;
+                if (critical && trial.CritDamageTakenRatio != 1.0)
+                    damage *= trial.CritDamageTakenRatio;
+                else if (!critical && trial.NonCritDamageTakenRatio != 1.0)
+                    damage *= trial.NonCritDamageTakenRatio;
+            }
+            else if (context.Attacker.Side == CombatSide.SideB && target.Side == CombatSide.SideA)
+            {
+                if (trial.EnemyFinalDamageMultiplier != 1.0)
+                    damage *= trial.EnemyFinalDamageMultiplier;
+                if (trial.LowManaDamageTakenMultiplier != 1.0 && target.Stats.MaxManapoints > 0
+                    && target.Manapoints < target.Stats.MaxManapoints * 0.10)
+                    damage *= trial.LowManaDamageTakenMultiplier;
+            }
+        }
         // 第六层：固定伤害增减修正（总纲 §7.7.1：命中时末位固定点数直加直减，不吃抗性与百分比，最低截断为 0）。
         if (hit)
         {
@@ -440,8 +479,19 @@ public static class DeterministicCombatEngine
     }
 
     /// <summary>
+    /// 计算受疗方因「业火」等减疗状态受到的治疗效果倍率（NonLinear 收敛：100/(100+点数)，永不归零）。
+    /// 无减疗状态时零开销返回 1.0。
+    /// </summary>
+    internal static double HealingReceivedMultiplier(CombatantState? recipient)
+    {
+        if (recipient is null || recipient.Buffs.Count == 0) return 1.0;
+        var reduction = recipient.BuffTotal(BuffEffectChannel.HealingReceivedReductionPoints);
+        return reduction > 0 ? 100.0 / (100.0 + reduction) : 1.0;
+    }
+
+    /// <summary>
     /// 计算即时消耗品的单次气血瞬回量：固定回复 hitpointRestore 加上按战时有效生命自动回复倍率折算、
-    /// 并受当前有效治疗加成（healingBonusPoints，Linear 乘区）增幅的瞬回量。
+    /// 并受当前有效治疗加成（healingBonusPoints，Linear 乘区）与受疗方减疗（业火 NonLinear）修正的瞬回量。
     /// </summary>
     internal static double ResolveConsumableHitpointRestore(
         double flatRestore,
@@ -457,6 +507,7 @@ public static class DeterministicCombatEngine
                 PercentCurveMode.Linear);
             total += effectiveHpRegen * regenRatio * healingMult;
         }
+        total *= HealingReceivedMultiplier(caster);
         return Math.Max(0, total);
     }
 
@@ -490,10 +541,16 @@ public static class DeterministicCombatEngine
     /// 携带「符法·破阵」触发暴击时乘入暴伤乘区；固定走重击阻尼抗性减伤 → 攻方 Linear 增伤 → 守方 NonLinear 减伤 → 暴击 → 免伤收口。
     /// </summary>
     internal static double ResolveStrikeDamage(
-        CombatantStats attack, CombatantState target, bool critical = false, bool isTalismanOrFormation = false)
+        CombatantStats attack, CombatantState target, bool critical = false, bool isTalismanOrFormation = false,
+        CombatEncounterState? encounter = null, CombatantState? attacker = null)
     {
         var defense = target.EffectiveStats;
         var resistance = attack.DamageKind == CombatDamageKind.Physical ? defense.Defense : defense.MagicResistance;
+        if (encounter?.TribulationTrial is { EnemyDefensePenetrationRatio: > 0 } penTrial
+            && attacker?.Side == CombatSide.SideB && target.Side == CombatSide.SideA)
+        {
+            resistance *= Math.Max(0, 1.0 - penTrial.EnemyDefensePenetrationRatio);
+        }
         var rawDamage = attack.AttackPower;
         // 第一层：大类抗性重击阻尼平方减伤（与 ResolveHit 同一辅助入口）。
         var damage = ApplyCategoryResistance(rawDamage, resistance, defense.ResistanceScale);
@@ -538,6 +595,36 @@ public static class DeterministicCombatEngine
             var talismanFormationRed = target.BuffTotal(BuffEffectChannel.TalismanFormationDamageReductionPoints);
             if (talismanFormationRed != 0)
                 damage *= PercentValue.Multiplier(talismanFormationRed, PercentCurveMode.NonLinear);
+        }
+        // 守方受击易伤通道（三阶九霄「雷印」）。
+        if (target.Buffs.Count > 0)
+        {
+            var takenBonus = target.BuffTotal(BuffEffectChannel.DamageTakenBonusPoints);
+            if (takenBonus != 0)
+                damage *= PercentValue.Multiplier(takenBonus, PercentCurveMode.Linear);
+        }
+        // 金丹天劫磨炼修正（常规战斗 encounter?.TribulationTrial 为 null 零开销）。
+        if (encounter?.TribulationTrial is { } trial)
+        {
+            if (target.Side == CombatSide.SideB)
+            {
+                if (trial.NonActiveSkillDamageTakenRatio != 1.0)
+                    damage *= trial.NonActiveSkillDamageTakenRatio;
+                if (isTalismanOrFormation && trial.ActiveSkillAndConsumableDamageTakenRatio != 1.0)
+                    damage *= trial.ActiveSkillAndConsumableDamageTakenRatio;
+                if (critical && trial.CritDamageTakenRatio != 1.0)
+                    damage *= trial.CritDamageTakenRatio;
+                else if (!critical && trial.NonCritDamageTakenRatio != 1.0)
+                    damage *= trial.NonCritDamageTakenRatio;
+            }
+            else if (target.Side == CombatSide.SideA)
+            {
+                if (attacker?.Side == CombatSide.SideB && trial.EnemyFinalDamageMultiplier != 1.0)
+                    damage *= trial.EnemyFinalDamageMultiplier;
+                if (trial.LowManaDamageTakenMultiplier != 1.0 && target.Stats.MaxManapoints > 0
+                    && target.Manapoints < target.Stats.MaxManapoints * 0.10)
+                    damage *= trial.LowManaDamageTakenMultiplier;
+            }
         }
         // 第六层：固定伤害增减修正（总纲 §7.7.1）。
         var fixedBonus = attack.FixedDamageBonus

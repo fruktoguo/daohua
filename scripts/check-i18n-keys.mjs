@@ -426,7 +426,7 @@ for (const file of sourceFiles) {
 //    - VectorCharacter.tsx：按服务端下发中文名匹配立绘形态，属 zh 输入耦合逻辑而非展示文案；
 //    - LoginPage.tsx：随机占位道号池，属游戏内容数据；
 //    - ErrorBoundary.tsx / main.tsx：崩溃诊断与启动失败信息，面向开发者控制台；
-//    - game/ids.ts / game/combatConstants.ts / game/qqEmojis.ts：静态实体/表情/属性兜底字典；
+//    - game/ids.ts / game/combatConstants.ts / game/qqEmojis.ts / game/triggerTextSyntax.ts：静态实体/表情/属性兜底字典与条件分享文本 DSL 协议关键字词表；
 //    - game/chatStickerService.ts / game/linggenEvaluation.ts / game/gameStore.ts：IndexedDB 日志/不变量异常/默认初始占位符；
 //    - game/{buildingCalculations,codexCalculations,format,storageBagLoot,chatImageUploadService}.ts & game/itemSources.tsx：存量历史辅助模块，其余 src/game 模块与新增文件均受门禁约束。
 //    行级豁免：单字 CJK（图标化字形 token，如 glyph: '修'）；includes('中文') 对译文的运行时反查。
@@ -442,6 +442,7 @@ const CJK_FILE_EXEMPT = fragment =>
   fragment.endsWith('/game/ids.ts') ||
   fragment.endsWith('/game/combatConstants.ts') ||
   fragment.endsWith('/game/qqEmojis.ts') ||
+  fragment.endsWith('/game/triggerTextSyntax.ts') ||
   fragment.endsWith('/game/chatStickerService.ts') ||
   fragment.endsWith('/game/linggenEvaluation.ts') ||
   fragment.endsWith('/game/gameStore.ts') ||

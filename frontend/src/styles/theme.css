@@ -589,6 +589,77 @@
   box-shadow: 0 10px 24px rgba(71, 49, 18, 0.18), 0 0 10px rgba(201, 180, 109, 0.14);
 }
 
+:root[data-theme="light"] .combat-trigger-tool-btn,
+:root[data-theme="light"] .combat-trigger-card-action-btn {
+  background: rgba(125, 82, 26, 0.06);
+  border-color: rgba(125, 82, 26, 0.28);
+  color: #5c3d12;
+}
+
+:root[data-theme="light"] .combat-trigger-tool-btn:hover:not(:disabled),
+:root[data-theme="light"] .combat-trigger-tool-btn.is-active,
+:root[data-theme="light"] .combat-trigger-card-action-btn:hover,
+:root[data-theme="light"] .combat-trigger-card-action-btn.is-active {
+  background: rgba(125, 82, 26, 0.14);
+  border-color: rgba(125, 82, 26, 0.48);
+  color: #3f2808;
+}
+
+:root[data-theme="light"] .combat-trigger-tool-btn--primary {
+  background: rgba(125, 82, 26, 0.16);
+  border-color: rgba(125, 82, 26, 0.5);
+  color: #3f2808;
+}
+
+:root[data-theme="light"] .combat-trigger-feedback--success {
+  background: rgba(24, 128, 92, 0.1);
+  border-color: rgba(24, 128, 92, 0.34);
+  color: #135c44;
+}
+
+:root[data-theme="light"] .combat-trigger-feedback--error,
+:root[data-theme="light"] .combat-trigger-text-status.is-invalid,
+:root[data-theme="light"] .combat-trigger-inline-paste-error {
+  color: #a1291a;
+}
+
+:root[data-theme="light"] .combat-trigger-feedback--error {
+  background: rgba(180, 52, 36, 0.09);
+  border-color: rgba(180, 52, 36, 0.32);
+}
+
+:root[data-theme="light"] .combat-trigger-text-panel,
+:root[data-theme="light"] .combat-trigger-inline-paste {
+  background: rgba(var(--surface-rgb), 0.72);
+  border-color: rgba(125, 82, 26, 0.24);
+}
+
+:root[data-theme="light"] .combat-trigger-text-label {
+  color: #5c3d12;
+}
+
+:root[data-theme="light"] .combat-trigger-textarea,
+:root[data-theme="light"] .combat-trigger-inline-paste-input {
+  background: rgba(255, 252, 245, 0.94);
+  border-color: rgba(125, 82, 26, 0.28);
+  color: var(--text-main);
+}
+
+:root[data-theme="light"] .combat-trigger-logic-toggle {
+  background: rgba(125, 82, 26, 0.07);
+  border-color: rgba(125, 82, 26, 0.24);
+}
+
+:root[data-theme="light"] .combat-trigger-logic-btn.is-active {
+  background: rgba(24, 128, 92, 0.16);
+  color: #135c44;
+}
+
+:root[data-theme="light"] .combat-trigger-logic-btn--or.is-active {
+  background: rgba(176, 102, 16, 0.18);
+  color: #7c4505;
+}
+
 :root[data-theme="light"] .abilities-slot-tag-badge.is-internal,
 :root[data-theme="light"] .avatar-tile:hover,
 :root[data-theme="light"] .item-slot-inline-action,

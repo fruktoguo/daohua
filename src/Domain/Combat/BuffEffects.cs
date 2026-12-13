@@ -114,7 +114,21 @@ public enum BuffEffectChannel : byte
     /// <summary>双极的物攻固定值，不混入遗留的通用技能威力加成。</summary>
     ConvertedAttackPower = 32,
     /// <summary>术攻后段乘区比率，负向走软除。</summary>
-    SpellAttackPostRatio = 33
+    SpellAttackPostRatio = 33,
+    /// <summary>业火每秒灼伤系数（PerStack，Tick1s）：每层每秒按受击者实时有效 (AD+AP+护甲+法抗)×Value 结算火法伤害。</summary>
+    YehuoBurnPerSecond = 34,
+    /// <summary>受治疗削减点数（PerStack，NonLinear 收敛 100/(100+点数)，永不归零防死锁；业火每层 15 点）。</summary>
+    HealingReceivedReductionPoints = 35,
+    /// <summary>受击易伤点数（PerStack，Linear 独立易伤 1+点数/100；雷印每层 20 点）。</summary>
+    DamageTakenBonusPoints = 36,
+    /// <summary>通用单位级时间冻结开关（Instance，非零即生效）：冻结读条、全冷却、其余 Buff 到期与周期、自然回复与血气化盾。</summary>
+    FreezeUnitClock = 37,
+    /// <summary>每秒纯天象气血流失比例（Instance，Tick1s）：每秒扣除 Value×MaxHitpoints，不触发受击/反伤/蓄意。</summary>
+    MaxHpDecayPerSecondRatio = 38,
+    /// <summary>每秒灵力流失比例（Instance，Tick1s）：每秒扣除 Value×MaxManapoints（如沧溟噬灵雷域）。</summary>
+    MaxMpDrainPerSecondRatio = 39,
+    /// <summary>承受普攻易伤点数（PerStack，Linear 1+点数/100；如千刃碎云每层 2 点）。</summary>
+    BasicAttackDamageTakenBonusPoints = 40
 }
 
 /// <summary>Buff 效果载荷条目：通道 + 每层基础值（Instance 型通道为总值）。</summary>
@@ -214,6 +228,20 @@ public static class BuffEffectRegistry
         new(BuffEffectChannel.ConvertedAttackPower, "convertedAttackPower",
             BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
         new(BuffEffectChannel.SpellAttackPostRatio, "spellAttackPostRatio",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.YehuoBurnPerSecond, "yehuoBurnPerSecond",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.Tick1s, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.HealingReceivedReductionPoints, "healingReceivedReductionPoints",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.DamageTakenBonusPoints, "damageTakenBonusPoints",
+            BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.FreezeUnitClock, "freezeUnitClock",
+            BuffEffectStackMode.Instance, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.MaxHpDecayPerSecondRatio, "maxHpDecayPerSecondRatio",
+            BuffEffectStackMode.Instance, false, BuffEffectTickGroup.Tick1s, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.MaxMpDrainPerSecondRatio, "maxMpDrainPerSecondRatio",
+            BuffEffectStackMode.Instance, false, BuffEffectTickGroup.Tick1s, BuffOutOfCombatPanel.None),
+        new(BuffEffectChannel.BasicAttackDamageTakenBonusPoints, "basicAttackDamageTakenBonusPoints",
             BuffEffectStackMode.PerStack, false, BuffEffectTickGroup.None, BuffOutOfCombatPanel.None),
     ];
 

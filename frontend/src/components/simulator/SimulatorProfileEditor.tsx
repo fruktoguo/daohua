@@ -15,7 +15,8 @@ import {
   getRootCumulativeExpForLevel,
   getRootPointsForExp,
 } from '../../game/combatConstants'
-import { describeAbility, describeCombatTrigger, formatAbilityCornerCost, formatNumber } from '../../game/format'
+import { describeAbility, describeCombatTriggerList, formatAbilityCornerCost, formatNumber } from '../../game/format'
+import { resolveJindanExtraTraitCapacity } from '../../game/jindanCalculations'
 import { localeParens, resolveAssetName, resolveLocalizedEntityName } from '../../game/entityNames'
 import { resolveCatalogItemMetadata, resolveItemCategoryLabel } from '../../game/ids'
 import { resolveItemIconUrl } from '../../game/itemIcons'
@@ -223,9 +224,9 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
     if (mode === 'none') return t('combat.simulator.triggerNone')
     const list = resolveActiveTriggers(kind, key)
     return list.length > 0
-      ? list.map(trigger => describeCombatTrigger(trigger, trigger.condition === 'casting-ability' && trigger.abilityId
-        ? abilityName(trigger.abilityId)
-        : triggerBuffs.find(buff => buff.buffId === trigger.buffId)?.name)).join(' · ')
+      ? describeCombatTriggerList(list, trigger => (trigger.condition === 'casting-ability' && trigger.abilityId
+          ? abilityName(trigger.abilityId)
+          : triggerBuffs.find(buff => buff.buffId === trigger.buffId)?.name))
       : t('combat.simulator.triggerDefault')
   }, [abilityName, abilityTriggers, consumableTriggers, resolveActiveTriggers, t, triggerBuffs, triggerMode])
 
@@ -253,7 +254,14 @@ export const SimulatorProfileEditor = memo(function SimulatorProfileEditor({
   const traitIdSet = useMemo(() => new Set(member.traitIds ?? []), [member.traitIds])
   const unlockedMap = useMemo(() =>
     new Map((member.unlockedTraits ?? []).map(tr => [tr.id, tr])), [member.unlockedTraits])
-  const traitCapacity = useMemo(() => calculateTraitCapacity(member.realmLevel), [member.realmLevel])
+  const traitCapacity = useMemo(
+    () =>
+      calculateTraitCapacity(
+        member.realmLevel,
+        resolveJindanExtraTraitCapacity(member.jindanActivePathId, member.jindanPathGrades),
+      ),
+    [member.realmLevel, member.jindanActivePathId, member.jindanPathGrades],
+  )
   const traitCost = useMemo(() =>
     (member.traitIds ?? []).reduce((sum, id) => sum + (TRAIT_DEFINITIONS[id]?.cost ?? 0), 0), [member.traitIds])
 

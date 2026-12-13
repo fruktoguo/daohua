@@ -112,9 +112,10 @@ export function buildSimulatorCatalogPayload() {
     const parsed = JSON.parse(bytes.toString('utf8'))
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       if (parsed.contentVersion) contentVersion = String(parsed.contentVersion)
-      if (parsed.baseAttributeAnchors || parsed.levelExpected || parsed.realmProgression) {
+      if (parsed.baseAttributeAnchors || parsed.baselineModel || parsed.levelExpected || parsed.realmProgression) {
         expectedConfig = {
           baseAttributeAnchors: parsed.baseAttributeAnchors ?? null,
+          baselineModel: parsed.baselineModel ?? null,
           levelExpected: parsed.levelExpected ?? null,
           realmProgression: parsed.realmProgression ?? null,
         }

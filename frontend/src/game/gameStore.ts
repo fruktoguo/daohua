@@ -411,6 +411,7 @@ export function shallowEqualTriggerMap(left: TriggerMapValue | undefined, right:
         || a[i].value !== b[i].value
         || (a[i].buffId ?? null) !== (b[i].buffId ?? null)
         || (a[i].abilityId ?? null) !== (b[i].abilityId ?? null)
+        || (i > 0 && a[i].logic === 'or' ? 'or' : 'and') !== (i > 0 && b[i].logic === 'or' ? 'or' : 'and')
       ) return false
     }
   }
@@ -1099,6 +1100,7 @@ export function selectIsPlayerInCombat(state: Pick<GameStore, 'duel' | 'queue'>)
     || head.type === 'combat'
     || head.executionKind === 'combat-encounter'
     || head.executionKind === 'dungeon'
+    || head.executionKind === 'tribulation'
   ) {
     return true
   }

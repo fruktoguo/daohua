@@ -24,14 +24,14 @@ public sealed class CombatPartyWipeTests
         var encounter = DeterministicCombatEngine.Start("downed", 5, playerTemplate, [new CombatantTemplate(enemy)],
             playerRespawnSeconds: 10);
 
-        // t=1 玩家完成吟唱（预扣 10 灵力、冷却预排至 19）；t=2 敌方出手击杀玩家 → 倒地窗口至 t=12。
+        // t=1 玩家完成吟唱（预扣 15 灵力、冷却预排至 19）；t=2 敌方出手击杀玩家 → 倒地窗口至 t=12。
         var downed = DeterministicCombatEngine.AdvanceTo(encounter, 3);
         Assert.True(encounter.IsPlayerDowned);
         Assert.Equal(CombatOutcome.Running, encounter.Outcome);
         Assert.Equal(12, encounter.PlayerRespawnAtSeconds, 9);
         Assert.Equal(2, Assert.Single(downed.PlayerDeathTimestamps!), 9);
         Assert.Equal(0, encounter.Player.Hitpoints);
-        Assert.Equal(990, encounter.Player.Manapoints);
+        Assert.Equal(985, encounter.Player.Manapoints);
         Assert.True(encounter.Enemies[0].IsAlive);
         Assert.Equal(1, encounter.Enemies[0].AttackCount);
 
@@ -39,14 +39,14 @@ public sealed class CombatPartyWipeTests
         DeterministicCombatEngine.AdvanceTo(encounter, 11.5);
         Assert.Equal(1, encounter.Enemies[0].AttackCount);
         Assert.Equal(0, encounter.Player.Hitpoints);
-        Assert.Equal(994, encounter.Player.Manapoints, 9);
+        Assert.Equal(989, encounter.Player.Manapoints, 9);
 
         // 复活点起身：仅气血回满，灵力不重置、技能冷却保持原到期时刻（19s > 12s → 回落普攻蓄势）。
         var respawned = DeterministicCombatEngine.AdvanceTo(encounter, 12.5);
         Assert.False(encounter.IsPlayerDowned);
         Assert.Equal(stats.MaxHitpoints, encounter.Player.Hitpoints);
         Assert.Equal(12, Assert.Single(respawned.PlayerRespawnTimestamps!), 9);
-        Assert.Equal(994, encounter.Player.Manapoints, 9);
+        Assert.Equal(989, encounter.Player.Manapoints, 9);
         Assert.Equal(19, encounter.Player.SkillCooldownUntil![0], 6);
         Assert.Equal(-1, encounter.Player.PendingSkillIndex);
         Assert.Equal(CombatOutcome.Running, encounter.Outcome);
@@ -73,10 +73,10 @@ public sealed class CombatPartyWipeTests
 
         // 开局决策：玩家与 B 均预扣灵力进入吟唱并预排冷却。
         Assert.Equal(0, encounter.Player.PendingSkillIndex);
-        Assert.Equal(990, encounter.Player.Manapoints);
+        Assert.Equal(985, encounter.Player.Manapoints);
         Assert.True(encounter.Player.SkillCooldownUntil![0] > 0);
         Assert.Equal(0, encounter.Enemies[1].PendingSkillIndex);
-        Assert.Equal(90, encounter.Enemies[1].Manapoints);
+        Assert.Equal(85, encounter.Enemies[1].Manapoints);
 
         var observesEnemy = JsonSerializer.SerializeToElement(new
         {

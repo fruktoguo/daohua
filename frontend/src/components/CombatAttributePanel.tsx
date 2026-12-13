@@ -331,6 +331,47 @@ export const CombatAttributePanel = memo(function CombatAttributePanel({
       {activeGroup === 'base' && (
         <div className="insight-base-layout">
           {renderRows(baseRows, 'insight-base-row')}
+          {attributes.independentMultiplierLayers && attributes.independentMultiplierLayers.length > 0 && (
+            <div className="insight-pill-group">
+              <h4 className="insight-pill-group-title">{t('insight.combat.independentMultipliersTitle')}</h4>
+              <div className="independent-layers-row">
+                {attributes.independentMultiplierLayers.map(layer => {
+                  const entries = Object.entries(layer.ratios)
+                    .filter(([, r]) => Number.isFinite(r) && r !== 0)
+                    .map(([statKey, r]) => {
+                      const labelKey =
+                        statKey === 'maxHitpoints' ? 'insight.combat.hp'
+                          : statKey === 'maxManapoints' ? 'insight.combat.mp'
+                          : statKey === 'physicalAttack' ? 'insight.combat.physAtk'
+                          : statKey === 'spellAttack' ? 'insight.combat.spellAtk'
+                          : statKey === 'physicalArmor' ? 'insight.combat.armor'
+                          : statKey === 'spellResistance' ? 'insight.combat.magicRes'
+                          : statKey === 'accuracy' ? 'insight.combat.accuracy'
+                          : statKey === 'evasion' ? 'insight.combat.evasion'
+                          : statKey === 'criticalChance' ? 'insight.combat.crit'
+                          : statKey === 'criticalAvoidance' ? 'insight.combat.critAvoid'
+                          : statKey === 'break' ? 'insight.combat.parryBreak'
+                          : statKey === 'parry' ? 'insight.combat.parryResolve'
+                          : null
+                      const name = labelKey ? t(labelKey) : statKey
+                      const pct = +(r * 100).toFixed(1)
+                      return `${name} ×${(1 + r).toFixed(2)} (${pct > 0 ? '+' : ''}${pct}%)`
+                    })
+                  if (entries.length === 0) return null
+                  const layerSourceName =
+                    layer.sourceId === 'linggen' ? t('insight.combat.independentLayerLinggen')
+                      : layer.sourceId === 'jindan' ? t('insight.combat.independentLayerJindan')
+                      : layer.displayName
+                  return (
+                    <span className="independent-layer-chip" key={layer.sourceId}>
+                      <span className="independent-layer-source">{layerSourceName}</span>
+                      <span>{entries.join(' · ')}</span>
+                    </span>
+                  )
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

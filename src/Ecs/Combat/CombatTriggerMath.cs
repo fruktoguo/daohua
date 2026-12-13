@@ -15,7 +15,8 @@ public static class CombatTriggerMath
         if (!context.Hit || context.Damage <= 0 || !context.Attacker.IsAlive) return;
         if (points <= 0) return;
         var rawHeal = context.Damage * points / 100
-            * PercentValue.Multiplier(context.Attacker.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear);
+            * PercentValue.Multiplier(context.Attacker.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear)
+            * DeterministicCombatEngine.HealingReceivedMultiplier(context.Attacker);
         if (rawHeal <= 0) return;
         if (context.Encounter.ActiveWave is SimultaneousCombatWave wave)
         {
@@ -71,6 +72,21 @@ public static class CombatTriggerMath
         var attackerStats = context.Attacker.EffectiveStats;
         var damage = DeterministicCombatEngine.ApplyCategoryResistance(rawDamage, attackerStats.Defense, attackerStats.ResistanceScale)
             * PercentValue.Multiplier(attackerStats.PhysicalDamageReductionPoints, PercentCurveMode.NonLinear);
+        if (context.Encounter.TribulationTrial is { } trial && context.Attacker.Side == CombatSide.SideB)
+        {
+            if (!trial.ReflectIgnoresEnemyAbsorption)
+            {
+                var absorptionPoints = attackerStats.DamageAbsorptionPoints
+                    + context.Attacker.BonusAbsorptionPoints
+                    + context.Attacker.BuffTotal(BuffEffectChannel.DamageAbsorptionPoints);
+                if (absorptionPoints != 0)
+                    damage *= PercentValue.Multiplier(absorptionPoints, PercentCurveMode.NonLinear);
+            }
+            if (trial.NonActiveSkillDamageTakenRatio != 1.0)
+                damage *= trial.NonActiveSkillDamageTakenRatio;
+            if (trial.NonCritDamageTakenRatio != 1.0)
+                damage *= trial.NonCritDamageTakenRatio;
+        }
         if (damage <= 0) return;
         var reflected = CombatDamageSettlement.Apply(context.Encounter, context.Target, context.Attacker, damage).Damage;
         if (context.Encounter.ActiveWave is SimultaneousCombatWave wave)
@@ -120,7 +136,7 @@ public static class CombatTriggerMath
         for (var i = 0; i < allies.Count; i++)
         {
             var ally = allies[i];
-            if (!CombatDamageSettlement.IsTargetAlive(encounter, ally) || !CombatDamageSettlement.IsTargetAlive(encounter, context.Target)) continue;
+            if (ally.IsTimeFrozen || !CombatDamageSettlement.IsTargetAlive(encounter, ally) || !CombatDamageSettlement.IsTargetAlive(encounter, context.Target)) continue;
             if (ally.BuffStacks("formation.tianlei") > 0)
                 CombatMomentTags.TianleiCounterstrike(context, ally);
             // 第一种反击可能击倒目标；不能提前掷第二种或把不同成员的阵盘分批执行。
@@ -129,7 +145,7 @@ public static class CombatTriggerMath
                 CombatMomentTags.XueshaCounterstrike(context, ally);
         }
         var defender = context.Target;
-        if (CombatDamageSettlement.IsTargetAlive(encounter, defender) && defender.BuffStacks("formation.zhenyue") > 0
+        if (!defender.IsTimeFrozen && CombatDamageSettlement.IsTargetAlive(encounter, defender) && defender.BuffStacks("formation.zhenyue") > 0
             && !ReferenceEquals(defender, context.Attacker)
             && CombatDamageSettlement.IsTargetAlive(encounter, context.Attacker))
             CombatMomentTags.ZhenyueCounterstrike(context);
@@ -166,7 +182,7 @@ public static class CombatTriggerMath
             var damageBonusPoints = ally.Stats.TotalDamageBonusPoints + ally.BuffTotal(BuffEffectChannel.DamageBonusPoints);
             strikeStats = strikeStats with { TotalDamageBonusPoints = damageBonusPoints };
             var unmitigatedTianlei = rawDamage * PercentValue.Multiplier(damageBonusPoints, PercentCurveMode.Linear);
-            var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, isTalismanOrFormation: true));
+            var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, isTalismanOrFormation: true, encounter: encounter));
             if (damage > 0)
             {
                 var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
@@ -217,7 +233,7 @@ public static class CombatTriggerMath
                 Element = strikeElement
             };
             strikeStats = strikeStats with { TotalDamageBonusPoints = ally.Stats.TotalDamageBonusPoints + ally.BuffTotal(BuffEffectChannel.DamageBonusPoints) };
-            var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, isTalismanOrFormation: true));
+            var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, context.Target, isTalismanOrFormation: true, encounter: encounter));
             if (damage > 0)
             {
                 var wasTargetAlive = CombatDamageSettlement.IsTargetAlive(encounter, context.Target);
@@ -225,7 +241,8 @@ public static class CombatTriggerMath
                 var actualDamage = settled.Actual;
                 CombatTraitReactions.ApplyRanhun(ally, context.Target, strikeElement, actualDamage, context.AtSeconds, encounter);
 
-                var rawHeal = actualDamage * PercentValue.Multiplier(ally.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear);
+                var rawHeal = actualDamage * PercentValue.Multiplier(ally.EffectiveStats.Effects.HealingBonusPoints, PercentCurveMode.Linear)
+                    * DeterministicCombatEngine.HealingReceivedMultiplier(ally);
                 double heal;
                 if (wave is not null)
                 {
@@ -314,7 +331,7 @@ public static class CombatTriggerMath
                         Element = strikeElement,
                         TotalDamageBonusPoints = defender.Stats.TotalDamageBonusPoints + defender.BuffTotal(BuffEffectChannel.DamageBonusPoints)
                     };
-                    var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, attacker, isTalismanOrFormation: true));
+                    var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, attacker, isTalismanOrFormation: true, encounter: encounter));
                     if (damage > 0)
                     {
                         var wasAttackerAlive = CombatDamageSettlement.IsTargetAlive(encounter, attacker);

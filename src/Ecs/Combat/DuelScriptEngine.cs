@@ -205,9 +205,18 @@ public static partial class DuelScriptEngine
             {
                 if (++stepCount > CombatEventAdvanceSystem.MaxEventsPerAdvance)
                     throw new DomainException(DomainErrorCode.InvariantViolation, "斗法剧本推进超过最大事件数。");
+                var prevElapsed = encounter.ElapsedSeconds;
+                var frozenMaskA = CaptureFrozenMask(encounter.SideA);
+                var frozenMaskB = CaptureFrozenMask(encounter.SideB);
                 var stepTarget = Math.Min(settings.MaxDuelSeconds,
-                    NextConsumableWake(encounter.ElapsedSeconds, sideARuntimes, sideBRuntimes, sideACombatants, sideBCombatants));
+                    NextConsumableWake(encounter, sideARuntimes, sideBRuntimes, sideACombatants, sideBCombatants));
                 CombatEventAdvanceSystem.AdvanceOneDuelBoundary(battle, stepTarget);
+                var dt = encounter.ElapsedSeconds - prevElapsed;
+                if (dt > 0)
+                {
+                    ShiftFrozenSideConsumables(sideARuntimes, frozenMaskA, dt);
+                    ShiftFrozenSideConsumables(sideBRuntimes, frozenMaskB, dt);
+                }
                 AppendStepEvents();
                 if (encounter.Outcome != CombatOutcome.Running) break;
                 battle.Dispatch<IDuelExpireSustained>();
@@ -449,6 +458,27 @@ public static partial class DuelScriptEngine
         }
     }
 
+    private static ulong CaptureFrozenMask(IReadOnlyList<CombatantState> units)
+    {
+        ulong mask = 0;
+        for (var i = 0; i < units.Count && i < 64; i++)
+            if (units[i].IsTimeFrozen) mask |= 1UL << i;
+        return mask;
+    }
+
+    private static void ShiftFrozenSideConsumables(DuelConsumableRuntime?[] runtimes, ulong frozenMask, double dt)
+    {
+        if (frozenMask == 0 || dt <= 0) return;
+        for (var i = 0; i < runtimes.Length && i < 64; i++)
+        {
+            if ((frozenMask & (1UL << i)) == 0 || runtimes[i] is not { } runtime) continue;
+            foreach (var slot in runtime.InstantSlots)
+                if (slot.AvailableAtSeconds > 0) slot.AvailableAtSeconds += dt;
+            foreach (var slot in runtime.SustainedSlots)
+                if (slot.SustainedExpiresAtSeconds > 0) slot.SustainedExpiresAtSeconds += dt;
+        }
+    }
+
     private static void ExpireSideSustainedSlots(DuelConsumableRuntime?[] runtimes, double elapsed)
     {
         for (var i = 0; i < runtimes.Length; i++)
@@ -461,27 +491,62 @@ public static partial class DuelScriptEngine
         }
     }
 
-    /// <summary>扫描双方消耗品冷却、持续到期与战外 Buff 到期时刻，返回下一个消耗品重检边界（秒）。</summary>
-    private static double NextConsumableWake(double elapsed,
+    /// <summary>扫描双方消耗品冷却、持续到期、战外 Buff 到期及剩余读条时间跨越时刻，返回下一个消耗品重检边界（秒）。</summary>
+    private static double NextConsumableWake(CombatEncounterState encounter,
         DuelConsumableRuntime?[] sideARuntimes, DuelConsumableRuntime?[] sideBRuntimes,
         IReadOnlyList<DuelCombatant> sideACombatants, IReadOnlyList<DuelCombatant> sideBCombatants)
     {
+        var elapsed = encounter.ElapsedSeconds;
         var next = double.PositiveInfinity;
-        for (var i = 0; i < sideARuntimes.Length; i++) ScanRuntime(sideARuntimes[i]);
-        for (var i = 0; i < sideBRuntimes.Length; i++) ScanRuntime(sideBRuntimes[i]);
+        for (var i = 0; i < sideARuntimes.Length; i++) ScanRuntime(sideARuntimes[i], encounter.SideA[i], encounter.SideB);
+        for (var i = 0; i < sideBRuntimes.Length; i++) ScanRuntime(sideBRuntimes[i], encounter.SideB[i], encounter.SideA);
         for (var i = 0; i < sideACombatants.Count; i++) ScanExternal(sideACombatants[i].ExternalBuffs, sideACombatants[i].SnapshotAtUnixSeconds);
         for (var i = 0; i < sideBCombatants.Count; i++) ScanExternal(sideBCombatants[i].ExternalBuffs, sideBCombatants[i].SnapshotAtUnixSeconds);
         return next;
 
-        void ScanRuntime(DuelConsumableRuntime? runtime)
+        void ScanRuntime(DuelConsumableRuntime? runtime, CombatantState caster, IReadOnlyList<CombatantState> opponents)
         {
-            if (runtime is null) return;
+            if (runtime is null || caster.IsTimeFrozen) return;
+            CombatantState? pickedTarget = null;
+            var targetPicked = false;
+            void ScanCastingTriggers(DuelSlotRuntime slot, bool ready)
+            {
+                if (!ready || !caster.IsAlive) return;
+                if (runtime.Balances.GetValueOrDefault(slot.Item.Id.Value) < 1d) return;
+                var triggers = ConsumableTriggerResolver.Resolve(slot.Item.Id.Value, slot.Consumable, runtime.Triggers);
+                if (!SkillTriggerEvaluator.HasCastingRemainingCondition(triggers)) return;
+                if (!targetPicked)
+                {
+                    targetPicked = true;
+                    pickedTarget = PickConsumableTarget(encounter, caster, opponents, runtime.StrikeUseCount);
+                }
+                var wakeAt = SkillTriggerEvaluator.NextCastingRemainingWakeSeconds(
+                    triggers, caster, pickedTarget, elapsed, castingVisible: true);
+                if (wakeAt > elapsed + 1e-9 && wakeAt < next)
+                    next = wakeAt;
+            }
             foreach (var slot in runtime.InstantSlots)
-                if (slot.AvailableAtSeconds > elapsed + 1e-9 && slot.AvailableAtSeconds < next)
-                    next = slot.AvailableAtSeconds;
+            {
+                if (slot.AvailableAtSeconds > elapsed + 1e-9)
+                {
+                    if (slot.AvailableAtSeconds < next) next = slot.AvailableAtSeconds;
+                }
+                else
+                {
+                    ScanCastingTriggers(slot, ready: true);
+                }
+            }
             foreach (var slot in runtime.SustainedSlots)
-                if (slot.SustainedExpiresAtSeconds > elapsed + 1e-9 && slot.SustainedExpiresAtSeconds < next)
-                    next = slot.SustainedExpiresAtSeconds;
+            {
+                if (slot.SustainedExpiresAtSeconds > elapsed + 1e-9)
+                {
+                    if (slot.SustainedExpiresAtSeconds < next) next = slot.SustainedExpiresAtSeconds;
+                }
+                else
+                {
+                    ScanCastingTriggers(slot, ready: true);
+                }
+            }
         }
 
         void ScanExternal(IReadOnlyList<ActiveBuff>? external, double snapshotAtUnix)

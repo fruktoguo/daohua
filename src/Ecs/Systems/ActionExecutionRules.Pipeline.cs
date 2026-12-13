@@ -158,7 +158,7 @@ internal static partial class ActionExecutionRules
                 && !CombatActionRules.ExpeditionServedHere(e.Player, definition, expedition, e.Catalog);
             if (!ActionAdmissionSystem.Dispatch(e, action, definition)) continue;
             ReconcileDurableBuffsAndAttributes(e.Player, e.Catalog, e.WorkingWallet, e.Core.Deltas, e);
-            if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon)
+            if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon or ActionExecutionKind.Tribulation)
             {
                 e.PreparedAction = action;
                 e.Definition = definition;

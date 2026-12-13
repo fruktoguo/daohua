@@ -49,9 +49,18 @@ public sealed class ManualPricingRulesTests
     [Fact]
     public void AllManualFragmentsAndTomesInCatalogStrictlyMatchFormula()
     {
-        foreach (var abilityId in Catalog.Abilities.Keys)
+        var learnableCount = 0;
+        foreach (var (abilityId, ability) in Catalog.Abilities)
         {
             var slug = abilityId["ability.".Length..];
+            if (ability.TryGetProperty("monsterOnly", out var monsterOnlyEl) && monsterOnlyEl.ValueKind == System.Text.Json.JsonValueKind.True)
+            {
+                // 怪物/天劫专属技能不可被玩家学习，不得拥有残卷或秘籍物品
+                Assert.False(Catalog.Items.ContainsKey(new Domain.Common.ItemId("item.tome." + slug)), $"怪物专属技能 {abilityId} 不应存在秘籍");
+                Assert.False(Catalog.Items.ContainsKey(new Domain.Common.ItemId("item.fragment." + slug)), $"怪物专属技能 {abilityId} 不应存在残卷");
+                continue;
+            }
+            learnableCount++;
             Assert.True(Catalog.Items.TryGetValue(new Domain.Common.ItemId("item.tome." + slug), out var tome), $"缺少秘籍 item.tome.{slug}");
             Assert.True(Catalog.Items.TryGetValue(new Domain.Common.ItemId("item.fragment." + slug), out var frag), $"缺少残卷 item.fragment.{slug}");
             var tomeLevel = CraftingRecipeRules.ResolveItemLevel(tome.Id.Value, Catalog);
@@ -68,7 +77,7 @@ public sealed class ManualPricingRulesTests
             .ToArray();
 
         Assert.NotEmpty(manuals);
-        Assert.Equal(Catalog.Abilities.Count * 2, manuals.Length);
+        Assert.Equal(learnableCount * 2, manuals.Length);
 
         foreach (var item in manuals)
         {

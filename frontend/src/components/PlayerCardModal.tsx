@@ -5,6 +5,7 @@ import { calculateRealmInfo, getRootCumulativeExpForLevel, hitpointRegenLadderMu
 import { hasUnknownStaticTrait, resolveCatalogEquippedTraitViews } from '../game/traitCatalog'
 import { useTraitCatalogValue } from '../game/useTraitCatalog'
 import { resolveGenjiBonusPoints } from '../game/genjiCalculations'
+import { resolveJindanDisplayTitle } from '../game/jindanCalculations'
 import { sortEquippedItemsBySlot } from '../game/equipmentOrder'
 import { describeAbility, formatAbilityCategory, formatNumber, formatValuation } from '../game/format'
 import { resolveItemIconUrl } from '../game/itemIcons'
@@ -336,9 +337,20 @@ const PlayerCardBody = memo(function PlayerCardBody({ card }: { card: PlayerCard
             </ValuationHoverTarget>
           </div>
         </div>
-        {/* 下部 20%：三段式牌匾 */}
+        {/* 下部 20%：三段式牌匾与金丹道果徽章 */}
         <div className="player-card-hero-bottom">
           <RealmBadge realmInfo={realmInfo} />
+          {(() => {
+            const activeGrade = card.jindanActivePathId
+              ? (card.jindanPathGrades?.[card.jindanActivePathId] ?? card.jindanActiveGrade ?? 0)
+              : (card.jindanActiveGrade ?? 0)
+            const displayTitle = resolveJindanDisplayTitle(
+              card.jindanActivePathId,
+              activeGrade,
+              card.jindanTitle,
+            )
+            return displayTitle ? <span className="jindan-title-badge">{displayTitle}</span> : null
+          })()}
         </div>
       </header>
 

@@ -12,7 +12,7 @@ import { calculateEquipmentSellPrice, computeManualFallbackSellPrice, findAbilit
 import { applyCdnImageFallback, isCdnAssetUrl } from '../game/cdnAssets'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import { getT, useT } from '../i18n'
-import { BUFF_CHANNELS, formatBuffChannelValue, isBuffEffectChannel, specToBuffEffects, type BuffEffectEntry } from '../game/buffChannels'
+import { BUFF_CHANNELS, formatBuffChannelValue, isBuffEffectChannel, isHarmfulBuffEffect, specToBuffEffects, type BuffEffectEntry } from '../game/buffChannels'
 export { specToBuffEffects }
 import { marketStatsKey } from '../network/apiClient'
 import type { Buff, CombatAbilityDefinition, CombatEquipmentDefinition, InventoryItem, ItemDefinition, MonsterDropDefinition } from '../game/types'
@@ -2208,7 +2208,7 @@ export function resolveItemAsideCards(
     // 配表 Buff 定义为平铺键规格：转换为通道载荷后走统一注册表解析。
     const buffEffects = specToBuffEffects(buff as unknown as Record<string, number | undefined>, 1)
     const items = extractBuffBonusItems({ ...buff, effects: buffEffects })
-    const isDebuff = buffEffects.some(effect => effect.value < 0 && effect.channel !== 'threatPoints')
+    const isDebuff = buffEffects.some(effect => (effect.value < 0 && effect.channel !== 'threatPoints') || isHarmfulBuffEffect(effect))
     cards.push(
       createStandaloneBuffAsideCard({
         id: `aside-buff-${buff.name}`,
@@ -2730,7 +2730,7 @@ export function createBuffAsideCard(
   const items = extractBuffBonusItems(buff)
 
   const isDebuff =
-    buff.effects.some(effect => effect.value < 0 && effect.channel !== 'threatPoints') ||
+    buff.effects.some(effect => (effect.value < 0 && effect.channel !== 'threatPoints') || isHarmfulBuffEffect(effect)) ||
     Object.values(buff.statRatios ?? {}).some(value => value < 0)
 
   if (buff.stacks > 1) {

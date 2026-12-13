@@ -239,7 +239,9 @@ public enum SocialFailure : byte
     /// <summary>斗地主牌桌状态不满足该操作条件。</summary>
     DouDiZhuUnavailable,
     /// <summary>斗地主操作载荷无效或牌局版本已过期。</summary>
-    DouDiZhuInvalid
+    DouDiZhuInvalid,
+    /// <summary>角色或目标正在金丹渡劫中，禁止组队操作。</summary>
+    InTribulation
 }
 
 /// <summary>社交指令执行结局。</summary>

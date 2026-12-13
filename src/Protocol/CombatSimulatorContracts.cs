@@ -120,7 +120,9 @@ public sealed record SimulatorProfileDto(
     IReadOnlyList<SimulatorAssetDto> Assets,
     int RespawnPolicy,
     string? RespawnTargetPlayerId,
-    int GenjiPoints = 0);
+    int GenjiPoints = 0,
+    string? JindanActivePathId = null,
+    IReadOnlyDictionary<string, int>? JindanPathGrades = null);
 
 /// <summary>单座节点建筑快照。</summary>
 public sealed record SimulatorNodeBuildingDto(

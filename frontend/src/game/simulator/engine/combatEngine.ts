@@ -10,6 +10,7 @@ import {
   CombatStatSources,
   CombatantState,
   CombatUnitStatsBook,
+  buffEffectValue,
   normalizeBuffStacks,
   type AllyMark,
   type CombatAdvanceResult,
@@ -470,6 +471,15 @@ export function resolveHit(context: CombatHitContext): void {
   ) {
     damage *= context.postFinalDamageMultiplier
   }
+  if (hit && target.buffs.length > 0) {
+    let takenBonus = target.buffTotal(BuffEffectChannel.DamageTakenBonusPoints)
+    if (abilityId === null) {
+      takenBonus += target.buffTotal(BuffEffectChannel.BasicAttackDamageTakenBonusPoints)
+    }
+    if (takenBonus !== 0) {
+      damage *= percentMultiplier(takenBonus, PercentCurveMode.Linear)
+    }
+  }
   if (hit) {
     const fixedBonus =
       attack.fixedDamageBonus +
@@ -588,9 +598,15 @@ export function resolveEffectiveHpRegen(unit: CombatantState): number {
   return Math.max(0, hp * (1 + hpPost))
 }
 
+export function healingReceivedMultiplier(recipient: CombatantState | null): number {
+  if (recipient === null || recipient.buffs.length === 0) return 1.0
+  const reduction = recipient.buffTotal(BuffEffectChannel.HealingReceivedReductionPoints)
+  return reduction > 0 ? 100.0 / (100.0 + reduction) : 1.0
+}
+
 /**
  * 计算即时消耗品的单次气血瞬回量：固定回复 hitpointRestore 加上按战时有效生命自动回复倍率折算、
- * 并受当前有效治疗加成（healingBonusPoints，Linear 乘区）增幅的瞬回量。
+ * 并受当前有效治疗加成（healingBonusPoints，Linear 乘区）与受疗方减疗（业火 NonLinear）修正的瞬回量。
  */
 export function resolveConsumableHitpointRestore(
   flatRestore: number,
@@ -606,6 +622,7 @@ export function resolveConsumableHitpointRestore(
     )
     total += effectiveHpRegen * regenRatio * healingMult
   }
+  total *= healingReceivedMultiplier(caster)
   return Math.max(0, total)
 }
 
@@ -700,6 +717,12 @@ export function resolveStrikeDamage(
     )
     if (talismanFormationRed !== 0) {
       damage *= percentMultiplier(talismanFormationRed, PercentCurveMode.NonLinear)
+    }
+  }
+  if (target.buffs.length > 0) {
+    const takenBonus = target.buffTotal(BuffEffectChannel.DamageTakenBonusPoints)
+    if (takenBonus !== 0) {
+      damage *= percentMultiplier(takenBonus, PercentCurveMode.Linear)
     }
   }
   const fixedBonus =
@@ -1135,6 +1158,7 @@ function tickRanhun(
     })
     break
   }
+  tickYehuo(encounter, target, at, events)
   if (
     at > 1e-9 &&
     target.isAlive &&
@@ -1163,6 +1187,67 @@ function tickRanhun(
   }
 }
 
+function tickYehuo(
+  encounter: CombatEncounterState,
+  target: CombatantState,
+  at: number,
+  events: CombatEvent[],
+): void {
+  if (!target.isAlive || target.buffs.length === 0) return
+  let yehuo: CombatBuffState | null = null
+  for (let i = 0; i < target.buffs.length; i++) {
+    const b = target.buffs[i]
+    if (
+      b.stacks > 0 &&
+      buffEffectValue(b, BuffEffectChannel.YehuoBurnPerSecond) > 0 &&
+      b.expiresAtSeconds + 1e-9 >= at
+    ) {
+      yehuo = b
+      break
+    }
+  }
+  if (!yehuo) return
+  const ratio = buffEffectValue(yehuo, BuffEffectChannel.YehuoBurnPerSecond)
+  const eff = target.effectiveStats
+  const power =
+    (eff.attackPower + eff.spellAttack + eff.defense + eff.magicResistance) * ratio * yehuo.stacks
+  if (power <= 0) return
+  const source =
+    encounter.findUnit(yehuo.sourceUnitId) ??
+    (encounter.enemies.length > 0 ? encounter.enemies[0] : target)
+  const attack = buildStrikeStats(source, power, CombatDamageKind.Spell, CombatElement.Fire)
+  const damage = resolveStrikeDamage(attack, target)
+  const settled = applyCombatDamage(encounter, source, target, damage)
+  if (source.side !== target.side) source.threat += settled.damage
+  encounter.statsBook?.recordHitUnit(
+    source,
+    target,
+    CombatDamageKind.Spell,
+    settled.damage,
+    Math.max(0, power - settled.damage),
+    CombatElement.Fire,
+    yehuo.buffId,
+  )
+  events.push({
+    atSeconds: at,
+    attackerId: source.id,
+    targetId: target.id,
+    damage: settled.damage,
+    hit: true,
+    damageKind: CombatDamageKind.Spell,
+    targetHitpointsAfter: target.hitpoints,
+    critical: false,
+    break: false,
+    parried: false,
+    abilityId: yehuo.buffId,
+    healing: 0,
+    attackerManapointsAfter: source.manapoints,
+    targetManapointsAfter: target.manapoints,
+    attackerShieldAfter: source.shield,
+    targetShieldAfter: target.shield,
+  })
+}
+
 // ---------- 内联命中触发器管线（Strict Order: 50 -> 100 -> 110 -> 200 -> 300 -> 400） ----------
 
 function triggerHpDrain(context: CombatHitContext, points: number, derivedEvents: CombatEvent[]): void {
@@ -1170,7 +1255,8 @@ function triggerHpDrain(context: CombatHitContext, points: number, derivedEvents
   if (points <= 0) return
   const rawHeal =
     ((context.damage * points) / 100) *
-    percentMultiplier(context.attacker.effectiveStats.effects.healingBonusPoints, PercentCurveMode.Linear)
+    percentMultiplier(context.attacker.effectiveStats.effects.healingBonusPoints, PercentCurveMode.Linear) *
+    healingReceivedMultiplier(context.attacker)
   if (rawHeal <= 0) return
   const wave = getActiveWave(context.encounter)
   if (wave) {
@@ -1405,7 +1491,8 @@ function triggerFormationReactiveStrike(
             percentMultiplier(
               ally.effectiveStats.effects.healingBonusPoints,
               PercentCurveMode.Linear,
-            )
+            ) *
+            healingReceivedMultiplier(ally)
           let heal: number
           if (wave) {
             heal = rawHeal
@@ -1550,7 +1637,7 @@ function collectPeriodicFormationCasters(
 ): void {
   for (let i = 0; i < units.length; i++) {
     const unit = units[i]
-    if (!unit.isAlive) continue
+    if (!unit.isAlive || unit.isTimeFrozen) continue
     if (
       unit.buffStacks('formation.gengjin') > 0 ||
       unit.buffStacks('formation.fentian') > 0 ||
@@ -2318,10 +2405,10 @@ function castSkill(
   if (healing) {
     const output = healWithBonus
     const applyHeal = (ally: CombatantState) => {
+      const effectiveOutput = Math.max(0, output) * healingReceivedMultiplier(ally)
       if (wave) {
         const eventIdx = events.length
-        const rawHeal = Math.max(0, output)
-        wave.recordHeal(caster, ally, rawHeal, id, eventIdx)
+        wave.recordHeal(caster, ally, effectiveOutput, id, eventIdx)
         events.push({
           atSeconds: encounter.elapsedSeconds,
           attackerId: caster.id,
@@ -2334,7 +2421,7 @@ function castSkill(
           break: false,
           parried: false,
           abilityId: id,
-          healing: rawHeal,
+          healing: effectiveOutput,
           attackerManapointsAfter: caster.manapoints,
           targetManapointsAfter: ally.manapoints,
           attackerShieldAfter: caster.shield,
@@ -2342,7 +2429,7 @@ function castSkill(
         })
         return
       }
-      const healed = Math.min(ally.stats.maxHitpoints - ally.hitpoints, Math.max(0, output))
+      const healed = Math.min(ally.stats.maxHitpoints - ally.hitpoints, effectiveOutput)
       ally.hitpoints += healed
       ally.syncDerivedStacks()
       if (healed > 0) encounter.statsBook?.recordHealingUnit(caster, false, healed, id)
@@ -3172,6 +3259,7 @@ function tickUnitBuffEffects(
       unit.threat = Math.max(0, unit.threat + (unit.stats.maxHitpoints * threatPoints) / 100)
     }
     if (hpPerSecond !== 0 && unit.isAlive) {
+      if (hpPerSecond > 0) hpPerSecond *= healingReceivedMultiplier(unit)
       const hpBefore = unit.hitpoints
       unit.hitpoints = Math.max(0, Math.min(unit.stats.maxHitpoints, unit.hitpoints + hpPerSecond))
       if (unit.hitpoints > hpBefore) {
@@ -3203,6 +3291,7 @@ function tickUnitBuffEffects(
   }
   hp *= 1 + hpPost
   mp *= 1 + mpPost
+  if (hp > 0) hp *= healingReceivedMultiplier(unit)
   if (unit.isAlive && hp !== 0) {
     const hpBefore = unit.hitpoints
     unit.hitpoints = Math.max(0, Math.min(unit.stats.maxHitpoints, unit.hitpoints + hp))
@@ -3236,6 +3325,7 @@ function collectXingyunCasters(
     const unit = units[i]
     if (
       unit.starfallTriggered ||
+      unit.isTimeFrozen ||
       ((unit.stats.equipmentPassives ?? 0) & EquipmentPassives.Xingyun) === 0
     ) {
       continue
@@ -3436,7 +3526,7 @@ function tickShengjiZhanfang(
   const casters: CombatantState[] = []
   for (let i = 0; i < firstSide.length; i++) {
     const unit = firstSide[i]
-    if (unit.isAlive && unit.buffStacks(BuffIds.Shengjizhanfang) > 0) {
+    if (unit.isAlive && !unit.isTimeFrozen && unit.buffStacks(BuffIds.Shengjizhanfang) > 0) {
       if (!containsTrait(unit.stats.traits, TraitIds.Shengjizhanfang)) {
         unit.removeBuffsWhere((b) => b.buffId === BuffIds.Shengjizhanfang)
         continue
@@ -3446,7 +3536,7 @@ function tickShengjiZhanfang(
   }
   for (let i = 0; i < secondSide.length; i++) {
     const unit = secondSide[i]
-    if (unit.isAlive && unit.buffStacks(BuffIds.Shengjizhanfang) > 0) {
+    if (unit.isAlive && !unit.isTimeFrozen && unit.buffStacks(BuffIds.Shengjizhanfang) > 0) {
       if (!containsTrait(unit.stats.traits, TraitIds.Shengjizhanfang)) {
         unit.removeBuffsWhere((b) => b.buffId === BuffIds.Shengjizhanfang)
         continue
@@ -3476,6 +3566,64 @@ function tickShengjiZhanfang(
   }
 }
 
+function applyEnvironmentSecondChannels(
+  encounter: CombatEncounterState,
+  unit: CombatantState,
+  at: number,
+  events: CombatEvent[],
+): void {
+  if (!unit.isAlive || unit.buffs.length === 0) return
+  const hpDecayRatio = unit.buffTotal(BuffEffectChannel.MaxHpDecayPerSecondRatio)
+  if (hpDecayRatio > 0) {
+    const loss = Math.min(unit.hitpoints, unit.stats.maxHitpoints * hpDecayRatio)
+    if (loss > 0) {
+      unit.hitpoints = Math.max(0, unit.hitpoints - loss)
+      if (!unit.isAlive) {
+        unit.shield = 0
+        unit.removeBuffsWhere((b) => isQingtianBuff(b.buffId) || b.buffId === BuffIds.Shengjizhanfang)
+        encounter.notifyAliveCountsChanged()
+      }
+      unit.syncDerivedStacks()
+      const envId =
+        unit.buffStacks(BuffIds.JieyunDecay) > 0 ? BuffIds.JieyunDecay : BuffIds.KurongJieqi
+      events.push({
+        atSeconds: at,
+        attackerId: unit.id,
+        targetId: unit.id,
+        damage: loss,
+        hit: true,
+        damageKind: CombatDamageKind.True,
+        targetHitpointsAfter: unit.hitpoints,
+        critical: false,
+        break: false,
+        parried: false,
+        abilityId: envId,
+        healing: 0,
+        attackerManapointsAfter: unit.manapoints,
+        targetManapointsAfter: unit.manapoints,
+        attackerShieldAfter: unit.shield,
+        targetShieldAfter: unit.shield,
+      })
+    }
+  }
+  const mpDrainRatio = unit.buffTotal(BuffEffectChannel.MaxMpDrainPerSecondRatio)
+  if (mpDrainRatio > 0 && unit.isAlive && unit.manapoints > 0) {
+    unit.manapoints = Math.max(0, unit.manapoints - unit.stats.maxManapoints * mpDrainRatio)
+  }
+}
+
+function expireUnitBuffs(unit: CombatantState, effectAt: number): void {
+  if (unit.buffs.length === 0) return
+  if (unit.isTimeFrozen) {
+    unit.removeBuffsWhere(
+      (b) => buffEffectValue(b, BuffEffectChannel.FreezeUnitClock) > 0 && b.expiresAtSeconds <= effectAt + 1e-9,
+    )
+  }
+  if (!unit.isTimeFrozen && unit.buffs.length > 0) {
+    unit.removeBuffsWhere((b) => b.expiresAtSeconds <= effectAt + 1e-9)
+  }
+}
+
 function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, events: CombatEvent[]): void {
   const regenTick =
     effectAt > 1e-9 && Math.abs(effectAt / BUFF_TICK_SECONDS - Math.round(effectAt / BUFF_TICK_SECONDS)) <= 1e-9
@@ -3492,8 +3640,12 @@ function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, e
       const advanceSide = (side: readonly CombatantState[]) => {
         for (let i = 0; i < side.length; i++) {
           const unit = side[i]
+          if (unit.isTimeFrozen) continue
           const aliveBefore = unit.isAlive
           tickUnitBuffEffects(unit, statsBook, regenTick, secondTick)
+          if (secondTick && unit.buffs.length > 0) {
+            applyEnvironmentSecondChannels(encounter, unit, effectAt, events)
+          }
           if (regenTick) applyXueqihuadun(encounter, unit)
           if (aliveBefore !== unit.isAlive) encounter.notifyAliveCountsChanged()
           if (secondTick) {
@@ -3505,10 +3657,14 @@ function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, e
       advanceSide(secondSide)
       if (secondTick) {
         for (let i = 0; i < firstSide.length; i++) {
-          if (firstSide[i].buffs.length > 0) firstSide[i].decayBuffStacksPerSecond()
+          if (firstSide[i].buffs.length > 0 && !firstSide[i].isTimeFrozen) {
+            firstSide[i].decayBuffStacksPerSecond()
+          }
         }
         for (let i = 0; i < secondSide.length; i++) {
-          if (secondSide[i].buffs.length > 0) secondSide[i].decayBuffStacksPerSecond()
+          if (secondSide[i].buffs.length > 0 && !secondSide[i].isTimeFrozen) {
+            secondSide[i].decayBuffStacksPerSecond()
+          }
         }
         tickShengjiZhanfang(encounter, firstSide, secondSide, effectAt, events)
       }
@@ -3520,16 +3676,10 @@ function applyBuffTickPhase(encounter: CombatEncounterState, effectAt: number, e
       tickXingyun(encounter, effectAt, events)
     }
     for (let i = 0; i < firstSide.length; i++) {
-      const ally = firstSide[i]
-      if (ally.buffs.length > 0) {
-        ally.removeBuffsWhere((b) => b.expiresAtSeconds <= effectAt + 1e-9)
-      }
+      expireUnitBuffs(firstSide[i], effectAt)
     }
     for (let i = 0; i < secondSide.length; i++) {
-      const enemy = secondSide[i]
-      if (enemy.buffs.length > 0) {
-        enemy.removeBuffsWhere((b) => b.expiresAtSeconds <= effectAt + 1e-9)
-      }
+      expireUnitBuffs(secondSide[i], effectAt)
     }
   } finally {
     if (encounter.isSymmetric) encounter.flushAliveCountNotifications()
@@ -3632,8 +3782,19 @@ function scanBuffUnit(
   elapsedSeconds: number,
   state: { next: number; regenPending: boolean; threatTickPending: boolean },
 ): void {
-  if (unit.stats.hpRegen !== 0 || unit.stats.mpRegen !== 0) state.regenPending = true
   const buffs = unit.buffs
+  if (unit.isTimeFrozen) {
+    for (let i = 0; i < buffs.length; i++) {
+      if (
+        buffEffectValue(buffs[i], BuffEffectChannel.FreezeUnitClock) > 0 &&
+        buffs[i].expiresAtSeconds < state.next
+      ) {
+        state.next = buffs[i].expiresAtSeconds
+      }
+    }
+    return
+  }
+  if (unit.stats.hpRegen !== 0 || unit.stats.mpRegen !== 0) state.regenPending = true
   if (buffs.length > 0) {
     if (unit.buffRegenTickPending) state.regenPending = true
     if (unit.buffSecondTickPending) state.threatTickPending = true
@@ -3701,11 +3862,13 @@ function naturalNextAttackOrRespawn(encounter: CombatEncounterState): number {
   let next = Number.POSITIVE_INFINITY
   for (let i = 0; i < encounter.playerAllies.length; i++) {
     const ally = encounter.playerAllies[i]
+    if (ally.isTimeFrozen) continue
     if (ally.isAlive && ally.nextAttackAtSeconds < next) next = ally.nextAttackAtSeconds
     else if (!ally.isAlive && ally.respawnAtSeconds < next) next = ally.respawnAtSeconds
   }
   for (let i = 0; i < encounter.enemies.length; i++) {
     const enemy = encounter.enemies[i]
+    if (enemy.isTimeFrozen) continue
     if (enemy.isAlive && enemy.nextAttackAtSeconds < next) next = enemy.nextAttackAtSeconds
   }
   return next
@@ -3729,15 +3892,28 @@ export type CombatBoundaryAfterHook = (
 export class CombatBoundaryHookDispatcher {
   private readonly afterBoundary: CombatBoundaryAfterHook
   private readonly tracker: CombatFactTracker | null
+  private readonly nextCastingWake: ((encounter: CombatEncounterState) => number) | null
   private accAllies = new Uint8Array(0)
   private accEnemies = new Uint8Array(0)
   private accAllyUnion = 0
   private accEnemyUnion = 0
   private accFacts = 0
 
-  constructor(afterBoundary: CombatBoundaryAfterHook, tracked: CombatEncounterState | null = null) {
+  constructor(
+    afterBoundary: CombatBoundaryAfterHook,
+    tracked: CombatEncounterState | null = null,
+    nextCastingWake: ((encounter: CombatEncounterState) => number) | null = null,
+  ) {
     this.afterBoundary = afterBoundary
     this.tracker = tracked ? new CombatFactTracker(tracked) : null
+    this.nextCastingWake = nextCastingWake
+  }
+
+  nextConsumableCastingWakeSeconds(encounter: CombatEncounterState): number {
+    if (encounter.outcome !== CombatOutcome.Running || encounter.player.isTimeFrozen) {
+      return Number.POSITIVE_INFINITY
+    }
+    return this.nextCastingWake ? this.nextCastingWake(encounter) : Number.POSITIVE_INFINITY
   }
 
   markExternal(): void {
@@ -3823,6 +3999,21 @@ function registerNewlyDownedAllies(
   }
 }
 
+function advanceEncounterClock(encounter: CombatEncounterState, nextElapsed: number): void {
+  const prev = encounter.elapsedSeconds
+  const dt = nextElapsed - prev
+  encounter.elapsedSeconds = nextElapsed
+  if (dt <= 0) return
+  for (let i = 0; i < encounter.playerAllies.length; i++) {
+    const unit = encounter.playerAllies[i]
+    if (unit.isTimeFrozen) unit.shiftTimersForTimeFreeze(prev, dt)
+  }
+  for (let i = 0; i < encounter.enemies.length; i++) {
+    const unit = encounter.enemies[i]
+    if (unit.isTimeFrozen) unit.shiftTimersForTimeFreeze(prev, dt)
+  }
+}
+
 function advanceCombatBoundary(
   encounter: CombatEncounterState,
   targetSeconds: number,
@@ -3839,11 +4030,24 @@ function advanceCombatBoundary(
   if (!Number.isFinite(naturalBoundary)) {
     throw new Error('战斗攻击时间无效。')
   }
+  if (hook !== null) {
+    const castingWake = hook.nextConsumableCastingWakeSeconds(encounter)
+    if (
+      castingWake > encounter.elapsedSeconds + 1e-9 &&
+      castingWake < naturalBoundary - 1e-9 &&
+      castingWake <= targetSeconds + 1e-12
+    ) {
+      advanceEncounterClock(encounter, Math.min(castingWake, targetSeconds))
+      hook.onOutcome(encounter, false)
+      applyOutcomePhase(encounter, events)
+      return true
+    }
+  }
   if (naturalBoundary > targetSeconds) {
-    encounter.elapsedSeconds = targetSeconds
+    advanceEncounterClock(encounter, targetSeconds)
     return false
   }
-  encounter.elapsedSeconds = Math.max(encounter.elapsedSeconds, naturalBoundary)
+  advanceEncounterClock(encounter, Math.max(encounter.elapsedSeconds, naturalBoundary))
 
   let acted = false
   if (effectAt <= encounter.elapsedSeconds + 1e-12) {
@@ -3915,12 +4119,20 @@ function advanceCombatBoundary(
     const firstSide = flip ? encounter.sideB : encounter.sideA
     const secondSide = flip ? encounter.sideA : encounter.sideB
     for (let i = 0; i < firstSide.length; i++) {
-      if (firstSide[i].isAlive && firstSide[i].nextAttackAtSeconds <= encounter.elapsedSeconds + 1e-12) {
+      if (
+        firstSide[i].isAlive &&
+        !firstSide[i].isTimeFrozen &&
+        firstSide[i].nextAttackAtSeconds <= encounter.elapsedSeconds + 1e-12
+      ) {
         dueUnits.push(firstSide[i])
       }
     }
     for (let i = 0; i < secondSide.length; i++) {
-      if (secondSide[i].isAlive && secondSide[i].nextAttackAtSeconds <= encounter.elapsedSeconds + 1e-12) {
+      if (
+        secondSide[i].isAlive &&
+        !secondSide[i].isTimeFrozen &&
+        secondSide[i].nextAttackAtSeconds <= encounter.elapsedSeconds + 1e-12
+      ) {
         dueUnits.push(secondSide[i])
       }
     }
@@ -3992,7 +4204,7 @@ function advanceCombatBoundary(
     if (!encounter.isAllAlliesDowned) {
       for (let i = 0; i < encounter.playerAllies.length; i++) {
         const ally = encounter.playerAllies[i]
-        if (ally.isAlive && ally.nextAttackAtSeconds <= encounter.elapsedSeconds + 1e-12) {
+        if (ally.isAlive && !ally.isTimeFrozen && ally.nextAttackAtSeconds <= encounter.elapsedSeconds + 1e-12) {
           const side = allySide(i)
           resolvePending(
             encounter,
@@ -4020,7 +4232,7 @@ function advanceCombatBoundary(
       }
       for (let i = 0; i < encounter.enemies.length; i++) {
         const enemy = encounter.enemies[i]
-        if (enemy.isAlive && enemy.nextAttackAtSeconds <= encounter.elapsedSeconds + 1e-12) {
+        if (enemy.isAlive && !enemy.isTimeFrozen && enemy.nextAttackAtSeconds <= encounter.elapsedSeconds + 1e-12) {
           const side = BigInt(1 + i)
           const target = selectTarget(
             encounter.playerAllies,

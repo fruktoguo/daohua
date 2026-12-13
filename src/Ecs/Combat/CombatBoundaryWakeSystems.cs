@@ -59,6 +59,75 @@ internal sealed class CombatBoundaryWakeWindow
     /// <summary>标记发生过外部事实变化（如钱包库存或外部装备变动），合并入下一次边界增量唤醒。</summary>
     internal void MarkExternal() => _tracker.MarkExternal();
 
+    /// <summary>只读预估单人战斗中「剩余读条时间」消耗品最早唤醒时刻（战斗时钟秒），供在线推送调度器合并边界。</summary>
+    internal static double PeekNextSoloConsumableWakeSeconds(
+        IPlayerResourceContext player,
+        GameDataCatalog catalog,
+        CombatEncounterState battle,
+        double nowUnix,
+        IReadOnlyDictionary<AssetKey, double>? assetBalances = null)
+        => ActionExecutionRules.NextSoloConsumableCastingWakeSeconds(
+            player, catalog, wallet: null, battle, nowUnix, assetBalances: assetBalances);
+
+    /// <summary>查询所属玩法中配置了「剩余读条时间」条件的消耗品最早阈值跨越唤醒时刻（战斗时钟秒）；无相关配置返回 +∞。</summary>
+    internal double NextConsumableCastingWakeSeconds(CombatEncounterState battle)
+    {
+        if (battle.Outcome != CombatOutcome.Running) return double.PositiveInfinity;
+        if (_solo is { } solo)
+        {
+            if (battle.Player.IsTimeFrozen) return double.PositiveInfinity;
+            var nowUnix = EcsActionSession.CombatBoundaryAt(solo, battle.ElapsedSeconds).ToUnixTimeMilliseconds() / 1000d;
+            return ActionExecutionRules.NextSoloConsumableCastingWakeSeconds(
+                solo.Player, solo.Catalog, solo.WorkingWallet, battle, nowUnix);
+        }
+        var atUnix = _wallStart.AddSecondsExact(battle.ElapsedSeconds - _battleStart).ToUnixTimeMilliseconds() / 1000d;
+        if (_party is { } party) return party.NextConsumableCastingWakeSeconds(battle, atUnix);
+        if (_simulation is { } sim)
+        {
+            if (battle.Player.IsTimeFrozen) return double.PositiveInfinity;
+            return sim.NextCastingWakeSeconds(battle, atUnix);
+        }
+        return double.PositiveInfinity;
+    }
+
+    /// <summary>通用单位级时间冻结（如「归寂」）推进时钟时，按被冻结成员粒度顺延战斗自动用品槽、持续扣减游标与符箓冷却。</summary>
+    internal void ShiftFrozenPlayerConsumableCooldowns(double dt, int allyIndex = -1, bool isSelf = true)
+    {
+        if (dt <= 0) return;
+        if (_party is { } party && allyIndex >= 0)
+        {
+            party.ShiftFrozenMemberConsumableCooldowns(allyIndex, dt);
+            return;
+        }
+        if (!isSelf) return;
+        if (_solo is not null) _solo.BattleSustainedDrainedUntil += dt;
+        if (_simulation is not null) _simulation.SustainedDrainedUntil += dt;
+        IPlayerResourceContext? player = (IPlayerResourceContext?)_solo?.Player ?? _simulation?.Player;
+        if (player is null) return;
+        var slotsChanged = false;
+        for (var i = 0; i < player.Settings.AutoUseSlots.Count; i++)
+        {
+            var slot = player.Settings.AutoUseSlots[i];
+            if (slot.CooldownUntilUnixSeconds > 0
+                && string.Equals(slot.ActionType, AutoUseBar.Combat, StringComparison.OrdinalIgnoreCase))
+            {
+                player.Settings.AutoUseSlots[i] = slot with { CooldownUntilUnixSeconds = slot.CooldownUntilUnixSeconds + dt };
+                slotsChanged = true;
+            }
+        }
+        if (slotsChanged) player.MarkDirty(PlayerSectionKind.Settings);
+        if (player.Combat.TalismanCooldowns.Count > 0)
+        {
+            var keys = player.Combat.TalismanCooldowns.Keys.ToArray();
+            for (var i = 0; i < keys.Length; i++)
+            {
+                if (player.Combat.TalismanCooldowns[keys[i]] > 0)
+                    player.Combat.TalismanCooldowns[keys[i]] += dt;
+            }
+            player.MarkDirty(PlayerSectionKind.Combat);
+        }
+    }
+
     /// <summary>计算自上次采样以来的战斗事实增量，折叠进双方单位的技能唤醒位，再驱动对应玩法的消耗品级联。</summary>
     /// <summary>即时采样并折叠当前边界内的战斗事实增量进双方单位技能唤醒位，同时按位并集累积供边界末尾消耗品唤醒消费。</summary>
     internal void FoldFacts(CombatEncounterState battle)
@@ -173,6 +242,12 @@ internal sealed class ReferenceCombatConsumableWindow(PlayerAggregate player, Ga
 {
     /// <summary>本窗口内已对持续消耗品槽完成时长扣减的战斗内时钟游标。</summary>
     internal double SustainedDrainedUntil { get; set; } = initialBattleSeconds;
+    /// <summary>离线模拟窗口关联的玩家聚合，供时间冻结顺延消耗品冷却。</summary>
+    internal PlayerAggregate Player => player;
+
+    /// <summary>查询离线模拟窗口中消耗品「剩余读条时间」条件最早阈值跨越时刻（战斗时钟秒）。</summary>
+    internal double NextCastingWakeSeconds(CombatEncounterState battle, double nowUnix)
+        => ActionExecutionRules.NextSoloConsumableCastingWakeSeconds(player, catalog, wallet, battle, nowUnix, deltas);
 
     /// <summary>以双向级联循环（上限 256 趟防异常配表死循环）依次评估持续消耗品耗尽补能与即时消耗品触发，并累加资产差量。</summary>
     internal void Evaluate(DateTimeOffset at, CombatEncounterState battle, CombatFactDelta? wake = null)

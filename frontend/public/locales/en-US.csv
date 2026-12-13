@@ -789,7 +789,7 @@ app.inventoryPanel.useAwakenTitle,觉醒 {name},Awaken {name}
 app.inventoryPanel.useEquip,装备,Equip
 app.inventoryPanel.useFragmentDescription,每本 +500 功法经验（须已习得对应功法）。,+500 Ability EXP per tome (requires the corresponding Ability learned).
 app.inventoryPanel.useGanwu,转化为底蕴,Convert to Foundation
-app.inventoryPanel.useGanwuDescription,每点感悟可按 1:1 转化为底蕴（本次共 +{foundation} 底蕴）；亦可留作炼制逆命丹与筑基丹。,"Each Insight converts 1:1 into Foundation (+{foundation} Foundation total); can also be saved to refine Reverse-Fate Pills and Foundation Pills."
+app.inventoryPanel.useGanwuDescription,每点感悟可按 1:1 转化为底蕴（本次共 +{foundation} 底蕴）；亦可留作炼制逆命丹与筑基丹。,Each Insight converts 1:1 into Foundation (+{foundation} Foundation total); can also be saved to refine Reverse-Fate Pills and Foundation Pills.
 app.inventoryPanel.useGanwuQuantityAria,转化数量,Conversion quantity
 app.inventoryPanel.useGanwuTitle,使用 {name},Use {name}
 app.inventoryPanel.useLearn,参悟,Study
@@ -881,6 +881,8 @@ app.loadout.emptySlot,空,Empty
 app.loadout.importCurrent,导入当前配装,Import Current Loadout
 app.loadout.importCurrentOnCreate,导入当前装配,Import Current Loadout
 app.loadout.importedNotice,已导入当前装配到草稿（释放条件保持不修改），点击「保存配装」生效。,Imported current loadout into draft (trigger rules kept unchanged). Click Save Loadout to persist.
+app.loadout.jindanFollowCurrent,跟随当前不变,Follow current (unchanged)
+app.loadout.jindanPathLabel,金丹道途,Golden Core Path
 app.loadout.name,配装名称,Loadout Name
 app.loadout.none,不使用,Do not use
 app.loadout.save,保存配装,Save Loadout
@@ -1679,7 +1681,7 @@ combat.chat.partyLeave,离开队伍,Leave Party
 combat.chat.partyLeaveFirst,你已在其他队伍中，需先离开当前队伍。,Leave your current party first.
 combat.chat.partyMembersHeading,队伍成员,Party Members
 combat.chat.partyUnavailable,尚未加入队伍，无法使用队伍频道。,Join a party to use Party chat.
-combat.chat.pasteTempUploaded,"图片已压缩并插入（临时有效 1 小时，右键可添加到表情包）","Image compressed and inserted (temporary 1h link; right-click to save as sticker)"
+combat.chat.pasteTempUploaded,图片已压缩并插入（临时有效 1 小时，右键可添加到表情包）,Image compressed and inserted (temporary 1h link; right-click to save as sticker)
 combat.chat.placeholder,输入传音内容…,Transmit a message…
 combat.chat.quoteAuthor,引用 · {name},Quote · {name}
 combat.chat.quoteImage,[图片],[Image]
@@ -1738,12 +1740,12 @@ combat.chat.tabSystem,系统,System
 combat.chat.tabWorld,世界,World
 combat.chat.tooLong,正文长度超出上限,Message exceeds length limit
 combat.chat.uploadFailed,图片上传失败,Image upload failed
-combat.chat.uploadImageTooLarge,"图片压缩后仍超过 1 MB 上限，请换用更小图片重试","Image still exceeds the 1 MB limit after compression; please try a smaller image"
+combat.chat.uploadImageTooLarge,图片压缩后仍超过 1 MB 上限，请换用更小图片重试,Image still exceeds the 1 MB limit after compression; please try a smaller image
 combat.chat.uploadImageTooltip,上传本地图片为表情包,Upload local image as sticker
-combat.chat.uploadRateLimited,"表情包上传过于频繁（每分钟 5 次 / 每小时 60 次 / 每天 120 次），请稍后再试","Too many sticker uploads (limit: 5/min, 60/hr, 120/day). Please try again later"
-combat.chat.uploadRateLimitedDay,"表情包上传过于频繁（每天最多上传 {limit} 次），请 {seconds} 秒后再试","Too many sticker uploads (max {limit}/day). Please retry in {seconds}s"
-combat.chat.uploadRateLimitedHour,"表情包上传过于频繁（每小时最多上传 {limit} 次），请 {seconds} 秒后再试","Too many sticker uploads (max {limit}/hr). Please retry in {seconds}s"
-combat.chat.uploadRateLimitedMinute,"表情包上传过于频繁（每分钟最多上传 {limit} 次），请 {seconds} 秒后再试","Too many sticker uploads (max {limit}/min). Please retry in {seconds}s"
+combat.chat.uploadRateLimited,表情包上传过于频繁（每分钟 5 次 / 每小时 60 次 / 每天 120 次），请稍后再试,"Too many sticker uploads (limit: 5/min, 60/hr, 120/day). Please try again later"
+combat.chat.uploadRateLimitedDay,表情包上传过于频繁（每天最多上传 {limit} 次），请 {seconds} 秒后再试,Too many sticker uploads (max {limit}/day). Please retry in {seconds}s
+combat.chat.uploadRateLimitedHour,表情包上传过于频繁（每小时最多上传 {limit} 次），请 {seconds} 秒后再试,Too many sticker uploads (max {limit}/hr). Please retry in {seconds}s
+combat.chat.uploadRateLimitedMinute,表情包上传过于频繁（每分钟最多上传 {limit} 次），请 {seconds} 秒后再试,Too many sticker uploads (max {limit}/min). Please retry in {seconds}s
 combat.chat.uploadReused,已复用相同图片直链,Reused existing image link
 combat.chat.uploadSuccess,图片上传成功,Image uploaded
 combat.chat.uploadingImage,正在上传图片…,Uploading image…
@@ -2476,9 +2478,16 @@ combat.travel.stopTravel,终止赶路,Stop Traveling
 combat.travel.tag,赶路,Travel
 combat.travel.totalDistance,规划路程：,Planned distance: 
 combat.travel.travelledDistance,已行路程：,Distance traveled: 
+combat.tribulation.arenaBarAria,金丹九重天劫进度,Golden Core Ninefold Tribulation progress
+combat.tribulation.arenaTitle,金丹天劫,Golden Core Tribulation
+combat.tribulation.gatheringHint,天劫凝聚中（10s）,Tribulation gathering (10s)
+combat.tribulation.pathTag,丹道·{name},Path · {name}
+combat.tribulation.waveText,第 {wave} / {total} 重,Tribulation {wave} / {total}
 combat.trigger.abilityLabel,具体技能,Skill
 combat.trigger.addCondition,+ 添加条件,+ Add Condition
-combat.trigger.andHint,{count}/{max} · 全部条件同时满足才触发（且）,{count}/{max} · Triggers only when all conditions are met (AND)
+combat.trigger.andHint,{count}/{max} · 支持「且 / 或」组合（「且」高于「或」）,{count}/{max} · Supports AND / OR logic (AND binds tighter than OR)
+combat.trigger.appliedText,已应用文本条件（共 {count} 条）,Applied condition text ({count} total)
+combat.trigger.applyText,应用文本,Apply Text
 combat.trigger.boolHave,有,Present
 combat.trigger.boolNo,否,No
 combat.trigger.boolNone,无,None
@@ -2488,13 +2497,18 @@ combat.trigger.buff.buff.chujian,初见,First Sight
 combat.trigger.buff.buff.dantiaowang,单挑王,Duel King
 combat.trigger.buff.buff.fire-talisman,赤焰符,Crimson Flame Talisman
 combat.trigger.buff.buff.fuyue,负岳,Mountain Burden
+combat.trigger.buff.buff.guiji,归寂,Stasis
 combat.trigger.buff.buff.guixu,归虚,Return to Void
 combat.trigger.buff.buff.heqi,合气,Harmonized Qi
 combat.trigger.buff.buff.huangya,黄芽,Yellow Sprout
 combat.trigger.buff.buff.jianjue,坚决,Resolute
 combat.trigger.buff.buff.jianyi,剑意,Sword Intent
+combat.trigger.buff.buff.jieyun-decay,劫气消散,Tribulation Decay
+combat.trigger.buff.buff.jilei,疾雷,Swift Thunder
 combat.trigger.buff.buff.jinghong,惊鸿,Startled Swan
+combat.trigger.buff.buff.kurong-jieqi,枯荣劫气,Withering Tribulation Aura
 combat.trigger.buff.buff.leijie,雷劫,Thunder Tribulation
+combat.trigger.buff.buff.leiyin,雷印,Thunder Mark
 combat.trigger.buff.buff.mabi,麻痹,Paralyzed
 combat.trigger.buff.buff.ningqi,凝气,Condensed Qi
 combat.trigger.buff.buff.peiyuan,培元,Peiyuan
@@ -2508,18 +2522,23 @@ combat.trigger.buff.buff.shengji,生肌,Flesh Regeneration
 combat.trigger.buff.buff.shengjizhanfang,生机绽放,Vital Bloom
 combat.trigger.buff.buff.shenxing,神行,Swift Stride
 combat.trigger.buff.buff.shibukedang,势不可挡,Unstoppable
+combat.trigger.buff.buff.shiling-leiyu,噬灵雷域,Spirit-Devouring Domain
 combat.trigger.buff.buff.shuangji-yang,双极·阳,Polar Conversion: Yang
 combat.trigger.buff.buff.shuangji-yang-suppression,双极·术攻压制,Spell Attack Suppressed
 combat.trigger.buff.buff.shuangji-yin,双极·阴,Polar Conversion: Yin
 combat.trigger.buff.buff.shuangji-yin-suppression,双极·物攻压制,Physical Attack Suppressed
 combat.trigger.buff.buff.shunqi,顺气丸,Qi-Soothing Pill
 combat.trigger.buff.buff.spirit-tea,凝神茶,Mind-Calming Tea
+combat.trigger.buff.buff.suiyun,碎云,Shattercloud
 combat.trigger.buff.buff.tiangang,天罡,Celestial Astral
 combat.trigger.buff.buff.tianshu,天枢,Celestial Pivot
+combat.trigger.buff.buff.tribulation-jimie-channel,寂灭引导,Annihilation Channel
 combat.trigger.buff.buff.woyaodashige,我要打十个,One Against Ten
 combat.trigger.buff.buff.xingjin-sulv,行进速率,Momentum
 combat.trigger.buff.buff.xuanyuan,玄元,Xuanyuan
 combat.trigger.buff.buff.xuyi,蓄意,Haymaker
+combat.trigger.buff.buff.yehuo,业火,Karma Fire
+combat.trigger.buff.buff.yinguo,因果,Karma
 combat.trigger.buff.buff.yinshen,隐身,Stealth
 combat.trigger.buff.buff.yixing,移形,Shifting Form
 combat.trigger.buff.buff.yuhuo,狱火,Infernal Fire
@@ -2542,13 +2561,18 @@ combat.trigger.buff.formation.zhenyue,镇岳玄阵,Peak-Guarding Array
 combat.trigger.buff.fuyue,负岳,Mountain Burden
 combat.trigger.buff.gang-feng,罡锋,Astral Edge
 combat.trigger.buff.ganlu,甘露,Sweet Dew
+combat.trigger.buff.guiji,归寂,Stasis
 combat.trigger.buff.guixu,归虚,Return to Void
 combat.trigger.buff.heqi,合气,Harmonized Qi
 combat.trigger.buff.huangya,黄芽,Yellow Sprout
 combat.trigger.buff.jianjue,坚决,Resolute
 combat.trigger.buff.jianyi,剑意,Sword Intent
+combat.trigger.buff.jieyun-decay,劫气消散,Tribulation Decay
+combat.trigger.buff.jilei,疾雷,Swift Thunder
 combat.trigger.buff.jinghong,惊鸿,Startled Swan
+combat.trigger.buff.kurong-jieqi,枯荣劫气,Withering Tribulation Aura
 combat.trigger.buff.leijie,雷劫,Thunder Tribulation
+combat.trigger.buff.leiyin,雷印,Thunder Mark
 combat.trigger.buff.mabi,麻痹,Paralyzed
 combat.trigger.buff.ningqi,凝气,Condensed Qi
 combat.trigger.buff.peiyuan,培元,Peiyuan
@@ -2564,6 +2588,7 @@ combat.trigger.buff.shengji,生肌,Flesh Regeneration
 combat.trigger.buff.shengjizhanfang,生机绽放,Vital Bloom
 combat.trigger.buff.shenxing,神行,Swift Stride
 combat.trigger.buff.shibukedang,势不可挡,Unstoppable
+combat.trigger.buff.shiling-leiyu,噬灵雷域,Spirit-Devouring Domain
 combat.trigger.buff.shuangji-yang,双极·阳,Polar Conversion: Yang
 combat.trigger.buff.shuangji-yang-suppression,双极·术攻压制,Spell Attack Suppressed
 combat.trigger.buff.shuangji-yin,双极·阴,Polar Conversion: Yin
@@ -2572,13 +2597,17 @@ combat.trigger.buff.shunqi,顺气丸,Qi-Soothing Pill
 combat.trigger.buff.spirit-tea,凝神茶,Mind-Calming Tea
 combat.trigger.buff.status.shield,护盾,Shield
 combat.trigger.buff.sui-gang,碎罡,Astral Shatter
+combat.trigger.buff.suiyun,碎云,Shattercloud
 combat.trigger.buff.taunt,嘲讽,Taunt
 combat.trigger.buff.tiangang,天罡,Celestial Astral
 combat.trigger.buff.tianshu,天枢,Celestial Pivot
+combat.trigger.buff.tribulation-jimie-channel,寂灭引导,Annihilation Channel
 combat.trigger.buff.woyaodashige,我要打十个,One Against Ten
 combat.trigger.buff.xingjin-sulv,行进速率,Momentum
 combat.trigger.buff.xuanyuan,玄元,Xuanyuan
 combat.trigger.buff.xuyi,蓄意,Haymaker
+combat.trigger.buff.yehuo,业火,Karma Fire
+combat.trigger.buff.yinguo,因果,Karma
 combat.trigger.buff.yinshen,隐身,Stealth
 combat.trigger.buff.yixing,移形,Shifting Form
 combat.trigger.buff.yuhuo,狱火,Infernal Fire
@@ -2586,19 +2615,72 @@ combat.trigger.buff.yusuzebuda,欲速则不达,Haste Makes Waste
 combat.trigger.buff.zhixue,止血散,Hemostatic Powder
 combat.trigger.buffLabel,具体状态,Target Status
 combat.trigger.buffStackUnit,层,stacks
+combat.trigger.cancelInlinePaste,取消,Cancel
 combat.trigger.castingActive,正在施放,is casting
 combat.trigger.castingHoldBasic,未施放（停普攻）,Not Casting (Hold Basic Attacks)
 combat.trigger.castingHoldHint,读条时暂停对目标的普攻,Skip basic attacks on this target while it casts
 combat.trigger.castingInactive,未在施放,is not casting
 combat.trigger.clearAll,清空全部,Clear All
+combat.trigger.clipboardReadFallbackAll,浏览器未授予剪贴板读取权限，请在下方文本框按 Ctrl+V 粘贴后点击「应用文本」,Clipboard read permission unavailable. Press Ctrl+V in the box below and click Apply Text
+combat.trigger.clipboardReadFallbackSingle,无法直接读取剪贴板，请在上方输入框按 Ctrl+V 粘贴后点击「替换」,Cannot read clipboard directly. Press Ctrl+V above and click Replace
+combat.trigger.clipboardWriteFailed,复制失败，请手动展开「文本编辑」全选复制,Copy failed. Open Text Edit and copy manually
+combat.trigger.codec.battleOnlyElapsed,对象「战场」仅支持「战斗时间」条件，不支持「{cond}」。,"Target ""battle"" only supports ""elapsed time"", not ""{cond}""."
+combat.trigger.codec.buffNeedBracket,「状态」条件请使用「状态[状态名]」格式指定具体状态，例如：自身 状态[护盾] = 0层。,"Specify a status in brackets, e.g. Self Status[Shield] = 0 stacks."
+combat.trigger.codec.buffUnitScopeOnly,「状态层数」条件仅适用于单体对象（如自身、目标）。,"""Status Stacks"" only applies to single-unit targets (e.g. self, target)."
+combat.trigger.codec.cannotParseCondition,无法解析条件类型：「{raw}」。,"Cannot parse condition type: ""{raw}""."
+combat.trigger.codec.castingHoldOnlyActiveTarget,仅主动技能的「目标」施放条件可配置「未施放(停普攻)」。,"""Not Casting (Hold Basic)"" is only allowed on target casting conditions of active skills."
+combat.trigger.codec.castingNeedBracket,「施放技能」条件请使用「施放技能[技能名]」格式指定具体技能，例如：目标 施放技能[天罡断岳] 正在施放。,"Specify a skill in brackets, e.g. Target Casting[Celestial Mountain Cleave] casting."
+combat.trigger.codec.castingRemainingScopeOnly,「剩余读条时间」条件仅可观察「自身」或「目标」。,"""Remaining Cast Time"" only supports ""self"" or ""target""."
+combat.trigger.codec.castingScopeOnly,「施放技能」条件仅可观察「自身」或「目标」。,"""Casting Skill"" only supports ""self"" or ""target""."
+combat.trigger.codec.emptyValue,空,empty
+combat.trigger.codec.entityAmbiguous,存在多个名为「{name}」的{entity}，请使用「名称|标识」区分（如：{hints}）。,"Multiple {entity} entries share the name ""{name}"". Disambiguate with ""Name|ID"" (e.g. {hints})."
+combat.trigger.codec.entityBuff,状态,status
+combat.trigger.codec.entityCastingAbility,有读条的主动技能,cast-time active skill
+combat.trigger.codec.entityEmptyId,{entity}标识不能为空。,{entity} ID cannot be empty.
+combat.trigger.codec.entityMissing,缺少具体的{entity}名称或标识。,Missing {entity} name or ID.
+combat.trigger.codec.entityNotFoundById,未找到标识为「{id}」的{entity}。,"No {entity} found with ID ""{id}""."
+combat.trigger.codec.entityNotFoundByName,未找到名为「{name}」的{entity}。,"No {entity} found named ""{name}""."
+combat.trigger.codec.exceedMaxTriggers,条件总数超过上限（最多 {max} 条，当前 {count} 条）。,"Too many conditions (max {max}, got {count})."
+combat.trigger.codec.incompleteClause,条件内容不完整。,Condition content is incomplete.
+combat.trigger.codec.invalidBoolComparator,布尔条件「{cond}」的比对结果无效：「{raw}」（应为 是/否 或 有/无）。,"Invalid boolean value for ""{cond}"": ""{raw}""."
+combat.trigger.codec.invalidCastingComparator,「施放技能」比较方式无效：「{raw}」（应为 正在施放 / 未在施放 / 未施放(停普攻)）。,"Invalid casting comparator ""{raw}"" (expected casting / not casting / hold basic)."
+combat.trigger.codec.invalidThresholdFormat,阈值格式无效：「{raw}」（需为非负数字，可选单位 %/秒/层/点/个）。,"Invalid threshold ""{raw}"" (must be a non-negative number, optional unit %/s/stacks)."
+combat.trigger.codec.lineError,第 {line} 行：{error},Line {line}: {error}
+combat.trigger.codec.lineMissingBody,第 {line} 行：逻辑词后缺少条件内容。,Line {line}: missing condition after logical operator.
+combat.trigger.codec.missingComparator,缺少有效的比较符（应为 >、>=、=、<=、<），实际为「{raw}」。,"Missing a valid comparator (>, >=, =, <=, <); got ""{raw}""."
+combat.trigger.codec.missingCondition,缺少条件类型与比较内容。,Missing condition type and comparison.
+combat.trigger.codec.negativeThreshold,阈值必须为不小于 0 的有效数字，实际为「{raw}」。,"Threshold must be a finite number >= 0; got ""{raw}""."
+combat.trigger.codec.setUnsupportedCondition,群体对象「{dep}」不支持条件「{cond}」。,"Group target ""{dep}"" does not support condition ""{cond}""."
+combat.trigger.codec.singleEmpty,剪贴板或输入内容为空，无法替换该条条件。,Clipboard or input is empty; cannot replace this condition.
+combat.trigger.codec.singleMultiple,单条替换仅接受 1 条条件，当前文本包含 {count} 条；如需替换全部请使用「粘贴全部」或「文本编辑」。,Single replacement accepts only 1 condition (got {count}). Use Paste All or Text Edit instead.
+combat.trigger.codec.unitUnsupportedCondition,单体对象「{dep}」不支持条件「{cond}」。,"Single-unit target ""{dep}"" does not support condition ""{cond}""."
+combat.trigger.codec.unknownCondition,未知的条件类型「{cond}」。,"Unknown condition type ""{cond}""."
+combat.trigger.codec.unknownDependency,无法识别的对象「{token}」（支持：自身、目标、友方、敌方、战场等）。,"Unrecognized target ""{token}"" (supported: self, target, allies, enemies, battle, etc.)."
+combat.trigger.codec.unsupportedBracketSyntax,条件「{cond}」不支持方括号参数语法。,"Condition ""{cond}"" does not support bracket parameter syntax."
 combat.trigger.comparatorLabel,比较方式,Comparator
 combat.trigger.conditionLabel,判断属性,Property
+combat.trigger.copiedAll,已复制整套条件文本,Copied all condition text
+combat.trigger.copiedSingle,已复制第 {n} 条条件,Copied condition {n}
+combat.trigger.copyAll,复制全部,Copy All
+combat.trigger.copySingle,复制,Copy
+combat.trigger.copySingleAria,复制第 {n} 条条件,Copy condition {n}
 combat.trigger.dependencyLabel,观察对象,Subject
 combat.trigger.indexLabel,条件 {n},Condition {n}
+combat.trigger.inlinePastePlaceholder,粘贴单条条件文本后回车替换（如：目标 剩余读条时间 <= 1.5秒）,Paste one condition line and press Enter (e.g. Target Remaining Cast Time <= 1.5s)
+combat.trigger.logicAnd,且,AND
+combat.trigger.logicAria,第 {n} 条条件与前一条的逻辑关系,Logical relation between condition {n} and the previous condition
+combat.trigger.logicOr,或,OR
 combat.trigger.noMatchingOptions,无匹配结果,No matching results
+combat.trigger.pasteAll,粘贴全部,Paste All
+combat.trigger.pasteSingle,粘贴,Paste
+combat.trigger.pasteSingleAria,粘贴替换第 {n} 条条件,Paste to replace condition {n}
+combat.trigger.pastedAll,已解析并替换全部条件（共 {count} 条）,Parsed and replaced all conditions ({count} total)
+combat.trigger.pastedSingle,已替换第 {n} 条条件,Replaced condition {n}
 combat.trigger.pointUnit,点,pts
 combat.trigger.removeAria,删除条件 {n},Remove condition {n}
+combat.trigger.replaceSingle,替换,Replace
 combat.trigger.resetDefault,重置为默认,Reset to Default
+combat.trigger.revertText,恢复当前,Revert
 combat.trigger.ruleOverview,规则总览,Rule Overview
 combat.trigger.save,保存条件,Save Conditions
 combat.trigger.searchAbility,搜索技能,Search skills
@@ -2612,7 +2694,9 @@ combat.trigger.subtitle.allyHighestHp,友方队伍中生命值最高的成员,Al
 combat.trigger.subtitle.allyLowestHp,友方队伍中生命值最低的成员,Allied party member with the lowest HP
 combat.trigger.subtitle.allySet,我方全体存活单位构成的集合,Set of all living allied units
 combat.trigger.subtitle.battle,全局战场环境与时钟,Global battlefield state and timer
+combat.trigger.subtitle.blindStatus,判断该单位当前是否处于致盲控制状态,Checks whether this unit is currently blinded
 combat.trigger.subtitle.buffStacks,指定状态/Buff的叠加层数,Stack count of the specified status/buff
+combat.trigger.subtitle.castingRemainingSeconds,正在施放或引导的主动技能距离结束的剩余秒数（未读条恒为否）,Remaining cast or full channel duration in seconds (always false if not casting)
 combat.trigger.subtitle.deadCount,集合中已阵亡的成员数量,Number of fallen members in the set
 combat.trigger.subtitle.elapsedSeconds,当前战斗已进行的累积战斗时长（秒）,Cumulative elapsed combat time (seconds)
 combat.trigger.subtitle.enemies,敌方阵营全体单位构成的集合,Set of all enemy faction units
@@ -2629,13 +2713,30 @@ combat.trigger.subtitle.isElite,判断该单位是否为精英级怪物,Checks i
 combat.trigger.subtitle.isPlayer,判断该单位是否为玩家（含镜像）,Checks if the unit is a Player (including mirror images)
 combat.trigger.subtitle.isSummon,判断该单位是否为召唤物,Checks if the unit is a Summon
 combat.trigger.subtitle.lowestHpPercentage,集合中当前存活成员里生命百分比最低的值,Lowest HP percentage among living members in the set
+combat.trigger.subtitle.silenceStatus,判断该单位当前是否处于沉默控制状态,Checks whether this unit is currently silenced
+combat.trigger.subtitle.stunStatus,判断该单位当前是否处于定身控制状态,Checks whether this unit is currently stunned
 combat.trigger.subtitle.targetEnemy,当前交战的敌方单位,Current engaged enemy unit
 combat.trigger.subtitle.totalCount,集合中的全体成员总编制数量,Total roster count of all members in the set
 combat.trigger.subtitle.totalHpPercentage,集合中全体单位的当前总生命占总生命上限比例,Combined current HP as a percentage of combined Max HP
 combat.trigger.subtitle.totalManaPercentage,集合中全体单位的当前总灵力占总灵力上限比例,Combined current MP as a percentage of combined Max MP
 combat.trigger.summarySeparator,；,; 
+combat.trigger.textEditToggle,文本编辑,Text Edit
+combat.trigger.textPanelAria,完整条件文本编辑框,Full condition text editor
+combat.trigger.textPanelHint,每行一条（兼容分号单行），以「且 / 或」连接，清空或写「无条件」即无条件,"One rule per line (semicolons also supported), joined by AND / OR; clear or write Unconditional for none"
+combat.trigger.textPanelTitle,完整条件文本（支持直接编辑或分享粘贴）,Full Condition Text (edit directly or paste shared rules)
+combat.trigger.textPlaceholder,"例如：
+自身 生命百分比 <= 30%
+或 目标 施放技能[天罡断岳] 正在施放
+且 目标 剩余读条时间 <= 1.5秒","Example:
+Self HP % <= 30%
+OR Target Casting[Celestial Mountain Cleave] casting
+AND Target Remaining Cast Time <= 1.5s"
+combat.trigger.textReadyApply,格式校验通过（共 {count} 条），点击「应用文本」或按 Ctrl+Enter 生效,Valid format ({count} condition(s)). Click Apply Text or press Ctrl+Enter
+combat.trigger.textSynced,已与当前 {count} 条条件同步,Synced with {count} current condition(s)
 combat.trigger.threshold,阈值,Threshold
 combat.trigger.thresholdPercent,阈值（%）,Threshold (%)
+combat.trigger.unconditionalSummary,无条件（满足时立即释放）,Unconditional (triggers whenever ready)
+combat.trigger.unconditionalToken,无条件,Unconditional
 combat.trigger.unitUnit,个,units
 combat.trigger.unspecifiedAbility,选择技能,Select a skill
 combat.trigger.unspecifiedBuff,指定状态,Specified Status
@@ -2697,7 +2798,9 @@ common.net.cmdError.heavenGateAlreadyRolled,天门已开，灵根已现。,Heave
 common.net.cmdError.heavenGateNotEntered,尚未入天门，请先完成入天门。,You have not entered the Heaven Gate yet.
 common.net.cmdError.heavenGateNotRolled,尚未开天门，无法执行此操作。,Heaven Gate has not been opened yet.
 common.net.cmdError.inCombat,当前处于战斗中，无法执行该操作。,Cannot perform this action while in combat.
+common.net.cmdError.inParty,组队状态下无法执行此操作，请先离队。,Cannot perform this action while in a party. Please leave the party first.
 common.net.cmdError.inPartyExpedition,组队讨伐进行中，无法执行此操作。,Cannot perform this action during a party expedition.
+common.net.cmdError.inTribulation,金丹天劫渡劫进行中，无法执行此操作。,Cannot perform this action while undergoing Golden Core Heavenly Tribulation.
 common.net.cmdError.insufficientFoundation,道基底蕴不足。,Insufficient Dao Foundation.
 common.net.cmdError.insufficientItem,所需丹药或物品数量不足。,Insufficient required pills or items.
 common.net.cmdError.insufficientMaterials,所需建造材料不足。,Insufficient construction materials.
@@ -2739,6 +2842,7 @@ common.net.cmdError.slotLocked,目标槽位尚未解锁。,This slot is not unlo
 common.net.cmdError.stateVersionConflict,角色状态已更新，请重试。,Character state was updated. Please try again.
 common.net.cmdError.teleportAnchorEmpty,该命石槽位尚未刻印传送点。,No teleport anchor is inscribed in this Fate Stone slot.
 common.net.cmdError.transactionRejected,交易未能提交，请稍后重试。,Transaction could not be committed. Please try again.
+common.net.cmdError.tribulationDedicatedEntryOnly,金丹天劫须从内视金丹面板引动，无法作为普通行动入队。,Golden Core Heavenly Tribulation must be invoked from the Insight Golden Core panel and cannot be queued normally.
 common.net.cmdError.upgradeFailed,建筑升级未能发起，请检查条件后重试。,Failed to start building upgrade. Check requirements and try again.
 common.net.cmdError.wrongLocation,当前所在位置无法执行此操作。,Cannot perform this action at your current location.
 common.net.cmdError.zongmenUnavailable,宗门服务暂不可用或操作条件不满足。,Sect service is unavailable or requirements are not met.
@@ -2752,8 +2856,10 @@ common.net.cmdSuccess.genji,根基已凝练，道基愈固。,Foundation Root co
 common.net.cmdSuccess.heavenGate,天门已应，灵根既定。,Heaven Gate answered; Spirit Roots established.
 common.net.cmdSuccess.itemDiscard,物品已丢弃。,Item discarded.
 common.net.cmdSuccess.itemSell,物品已售出。,Item sold.
+common.net.cmdSuccess.jindanSelect,金丹道途已切换，即刻生效。,Golden Core path switched and active.
+common.net.cmdSuccess.jindanTribulation,天劫已引动，九重雷劫正在凝聚。,Heavenly Tribulation invoked; the ninefold lightning is gathering.
 common.net.cmdSuccess.loadoutPresetApply,已应用配装。,Loadout preset applied.
-common.net.cmdSuccess.loadoutPresetApplyPartial,已应用配装，以下条目已跳过：{items}。,"Loadout preset applied; skipped: {items}."
+common.net.cmdSuccess.loadoutPresetApplyPartial,已应用配装，以下条目已跳过：{items}。,Loadout preset applied; skipped: {items}.
 common.net.cmdSuccess.loadoutPresetDelete,已删除配装。,Loadout preset deleted.
 common.net.cmdSuccess.loadoutPresetRejected,配装中含有不可选或互斥的条目：{items}。,Loadout contains unavailable or mutually exclusive entries: {items}.
 common.net.cmdSuccess.loadoutPresetSave,配装方案已保存。,Loadout preset saved.
@@ -2930,6 +3036,16 @@ game.ability.ability.tide.description,潮汐暗涌，巨浪滔天。,Hidden tide
 game.ability.ability.tide.name,潮汐,Tide
 game.ability.ability.tiebu-shan.description,筋骨如铁，刀枪不入。,"Sinews like iron, impervious to blade and spear."
 game.ability.ability.tiebu-shan.name,铁布衫,Iron Shirt
+game.ability.ability.tribulation-binghuo.description,天雷夹赤焰而降，道行愈深者业火焚身愈烈。,"Heavenly lightning descends wrapped in crimson flame; the deeper one's cultivation, the fiercer Karma Fire burns."
+game.ability.ability.tribulation-binghuo.name,丙火劫雷,Bing-Fire Tribulation Thunder
+game.ability.ability.tribulation-dutian.description,雷眼洞开，破罡碎灵，催动万劫诸煞同刻反噬。,"The eye of thunder opens wide, shattering wards and draining spirit while igniting every tribulation curse at once."
+game.ability.ability.tribulation-dutian.name,都天神雷,Dutian Divine Thunder
+game.ability.ability.tribulation-jimie.description,九霄云灭、天穹归墨，一道漆黑劫雷贯世而落，万法皆寂。,"Clouds vanish across the Nine Heavens as the sky turns ink-black; one pitch-black bolt pierces the world, silencing all laws."
+game.ability.ability.tribulation-jimie.name,寂灭黑雷,Annihilation Black Thunder
+game.ability.ability.tribulation-jiuxiao.description,紫霄雷海撕裂苍穹，三道神雷接踵劈落，印刻天道雷痕。,"A sea of violet lightning tears the firmament apart as three divine bolts strike in succession, branding Heavenly Thunder Marks."
+game.ability.ability.tribulation-jiuxiao.name,九霄天雷,Nine-Heavens Thunder
+game.ability.ability.tribulation-yimu.description,震雷初动，青冥电芒直贯灵台，锁滞周身经脉。,"First shock of thunder stirs; azure lightning pierces the Spirit Terrace, locking every meridian in the body."
+game.ability.ability.tribulation-yimu.name,乙木神雷,Yimu Divine Thunder
 game.ability.ability.tuna-gong.description,一呼一吸，气行周身。,"With every breath, Qi courses through the body."
 game.ability.ability.tuna-gong.name,吐纳功,Breathing Art
 game.ability.ability.xiaozhoutian-gong.description,气行任督，周天不息。,Qi moves through Ren and Du in an unending heavenly cycle.
@@ -3140,6 +3256,8 @@ game.action.combat.hunt-qi-beast.description,在青云仙山各处搜寻妖兽�
 game.action.combat.hunt-qi-beast.name,讨伐 青云仙山,Crusade: Qingyun Immortal Mountain
 game.action.combat.hunt-trail-beast.description,在青云古道沿线搜寻凶兽踪迹——驿路苍狼、险栈暗涌、落石巨獠、古关暴猿，步步凶险。,"Hunt fierce beasts along Qingyun Ancient Trail—post-road wolves, cliffside currents, falling-rock tuskers, and ancient-pass apes."
 game.action.combat.hunt-trail-beast.name,讨伐 青云古道,Crusade: Qingyun Ancient Trail
+game.action.combat.jindan-tribulation.description,引动九重天劫淬炼道果，破劫方成无上金丹。,Invoke the Ninefold Heavenly Tribulation to temper your Dao fruit and forge a supreme Golden Core.
+game.action.combat.jindan-tribulation.name,金丹天劫,Golden Core Tribulation
 game.action.combat.sweep-cangwu-ruins.description,北越剑冢沉潭踏入苍梧玄墟——古阶石傀、玄矿镇兽、断霄雷傀与天枢玄傀，直面筑基后期试炼。,"Venture north from the Sword Tomb Abyss into Cangwu Xuan Ruins—face Stone Golems, Jade Mountain Beasts, Thunder Puppets, and the Supreme Guardian in late Foundation trials."
 game.action.combat.sweep-cangwu-ruins.name,讨伐 苍梧玄墟,Expedition: Cangwu Xuan Ruins
 game.action.combat.sweep-twilight-valley.description,深入星陨异境搜寻妖兽踪迹——界隙狼群、焦林火鸦、血池邪修、荒坑尸煞，各险地盘踞不同妖物。,"Venture deep into Starfall Domain—rift wolf packs, scorched-wood fire crows, blood-pool cultists, and wasteland corpse fiends."
@@ -5045,7 +5163,7 @@ game.itemUsages.fragmentLearnDesc,在储物袋批量研读可积累对应功法�
 game.itemUsages.fragmentLearnTitle,参悟招式残卷,Study Ability Fragment
 game.itemUsages.ganwuCraftDesc,炼制逆命丹（25% 升级修为）与筑基丹（1200 万感悟）须消耗对应数值的感悟。,"Refining Reverse-Fate Pills (25% level-up Cultivation) and Foundation Pills (12,000,000 Insight) consumes matching Insight."
 game.itemUsages.ganwuCraftTitle,炼制逆命丹与筑基丹,Refine Reverse-Fate & Foundation Pills
-game.itemUsages.ganwuUseDesc,在储物袋点击使用可按 1:1 将感悟转化为底蕴，用于打坐加速或突破消耗。,"Use directly from Inventory to convert Insight 1:1 into Foundation for meditation acceleration or breakthroughs."
+game.itemUsages.ganwuUseDesc,在储物袋点击使用可按 1:1 将感悟转化为底蕴，用于打坐加速或突破消耗。,Use directly from Inventory to convert Insight 1:1 into Foundation for meditation acceleration or breakthroughs.
 game.itemUsages.ganwuUseTitle,直接 1:1 转化为底蕴,Convert 1:1 into Foundation
 game.itemUsages.gongdeShopDesc,可在「坊市 → 商店」兑换觉醒石、太初月令等稀缺灵物，或用于解锁角色形象。,"Redeem rare items like Awakening Stones or Monthly Pass in Shop, or unlock avatars."
 game.itemUsages.gongdeShopTitle,系统商店官价兑换,System Shop Exchange
@@ -5297,7 +5415,7 @@ game.traitMechanics.daoguanzhiwang,每秒原始吟唱使本次直伤提升 {pct}
 game.traitMechanics.qingtianGuard,敌伤叠层 · 上限 50 · 换波或阵亡清空,Stacks from enemy damage · Max 50 · Clears on death or a new wave
 game.traitMechanics.qingtianRage,擎天满层开启 · 普攻每层附加双抗之和 10% 的物理威力 · 上限 10,Unlocks at full Guard · Basic attacks gain 10% of combined armor and magic resistance as physical power per stack · Max 10
 game.traitMechanics.qingtianzhinu,每段敌伤实际扣盾或扣血：叠 1 层擎天，每层双抗提升 1%，最多 50 层。叠满开启 1 层怒；每次普攻再加 1 层，最多 10 层。每层使命中附加双抗之和 10% 的物理威力。换波或阵亡清空,"Each enemy damage segment that reduces HP or shield grants 1 Skyward Guard stack: +1% to both defenses, max 50. At 50, gain 1 Skyward Fury stack. Basic attacks grant another, max 10; each stack adds 10% of combined armor and magic resistance as physical power on hit. Both clear on death or a new wave."
-game.traitMechanics.shengjizhanfang,"保留原有治疗。造成的全部直接治疗（主动直疗功法、战斗瞬回丹药、血气化盾波末治疗，含满血溢出）按 {pct}% 积为「生机绽放」层数（同场跨波保留，阵亡或结束行动清空）；开战后每秒消耗全部层数，对全体敌人造成等额术法威力伤害（不暴击、不吃技能增幅，可被火神转火）。持续治疗与汲取不计入","Retains original healing. Accumulates {pct}% of all direct healing you deal (active healing arts, combat instant healing pills, and Blood-to-Shield wave-end healing, including overheal) as Vital Bloom stacks (carries across waves; cleared on death or action end). Every second after combat starts, consumes all stacks to deal equal spell power damage to all living enemies (cannot crit, unaffected by Skill Bonus, converted to Fire by Flame Sovereign). Healing over time and lifedrain do not stack."
+game.traitMechanics.shengjizhanfang,保留原有治疗。造成的全部直接治疗（主动直疗功法、战斗瞬回丹药、血气化盾波末治疗，含满血溢出）按 {pct}% 积为「生机绽放」层数（同场跨波保留，阵亡或结束行动清空）；开战后每秒消耗全部层数，对全体敌人造成等额术法威力伤害（不暴击、不吃技能增幅，可被火神转火）。持续治疗与汲取不计入,"Retains original healing. Accumulates {pct}% of all direct healing you deal (active healing arts, combat instant healing pills, and Blood-to-Shield wave-end healing, including overheal) as Vital Bloom stacks (carries across waves; cleared on death or action end). Every second after combat starts, consumes all stacks to deal equal spell power damage to all living enemies (cannot crit, unaffected by Skill Bonus, converted to Fire by Flame Sovereign). Healing over time and lifedrain do not stack."
 game.traitMechanics.wobudaole,有基础冷却的功法行动速度提升 {pct}%，冷却速度降低 100 点。与「别停止引导」互斥,Arts with a base cooldown gain {pct}% action speed and lose 100 cooldown speed points. Incompatible with Never Stop Channeling.
 game.traitMechanics.zhenzhengdezhandou,单人对妖兽时，敌方气血变为 4 倍，击杀这些妖兽所得修为提升 {pct}%。掉落和额外通关奖励不变,"In solo PvE, enemies have 4× HP and grant {pct}% more combat cultivation when killed. Drops and bonus clear rewards are unchanged."
 game.trigger.comparator.equal,等于,equals
@@ -5312,6 +5430,7 @@ game.trigger.condition.alive-count,存活数量,Alive Count
 game.trigger.condition.blind-status,致盲,Blind
 game.trigger.condition.buff-stacks,状态层数,Buff Stacks
 game.trigger.condition.casting-ability,施放技能,Casting Skill
+game.trigger.condition.casting-remaining-seconds,剩余读条时间,Remaining Cast Time
 game.trigger.condition.current-hp,当前生命,Current HP
 game.trigger.condition.current-hp-percentage,生命百分比,HP %
 game.trigger.condition.current-mana,当前灵力,Current MP
@@ -5350,7 +5469,7 @@ game.trigger.dependency.self,自身,Self
 game.trigger.dependency.target,目标,Target
 game.trigger.dependency.target-enemy,目标,Target
 game.trigger.editor.empty,暂无条件。点击下方「添加条件」开始配置。,"No conditions yet. Click ""Add Condition"" below to configure."
-game.trigger.editor.hint,最多 {max} 条条件，全部同时满足（且）才会触发。,Up to {max} conditions; all must be met (AND) to trigger.
+game.trigger.editor.hint,最多 {max} 条条件，支持「且 / 或」逻辑组合（「且」优先级高于「或」，满足任一「且」组即触发）。,Up to {max} conditions with AND / OR logic (AND binds tighter than OR; triggers if any AND-group matches).
 game.trigger.template.buffStack,当 {dependency} 的 {buff} 状态层数 {comparator} {value}{unit} 时,When {dependency}'s {buff} stacks {comparator} {value}{unit}
 game.trigger.template.casting,当 {dependency} {comparator}「{ability}」时,When {dependency} {comparator} {ability}
 game.trigger.template.castingHoldBasic,当 {dependency} 未在施放「{ability}」时（读条时停普攻）,When {dependency} is not casting {ability} (hold basic attacks during the cast)
@@ -5428,7 +5547,7 @@ insight.bio.totalDefeatsTooltip,历练或斗法中仙躯重伤败退的累计次
 insight.bio.totalMonsters,斩妖总计,Monsters Slain
 insight.bio.totalMonstersTooltip,修仙历练途中诛灭妖邪魔物总尊数,Total fiends and monsters vanquished along your cultivation path.
 insight.breakthroughBtn,破境突破,Breakthrough
-insight.breakthroughCappedTooltip,金丹篇章未开启，境界暂止于半步金丹,Golden Core content is not yet available; progress is capped at Half-Step Golden Core.
+insight.breakthroughCappedTooltip,金丹境界暂未开放突破，境界暂止于半步金丹,Golden Core realm breakthrough is not yet open; progress is capped at Half-Step Golden Core.
 insight.breakthroughModal.confirmBtn,确认破境,Confirm Breakthrough
 insight.breakthroughModal.noChange,本次突破无基础属性提升。,No base stat increases from this breakthrough.
 insight.breakthroughModal.title,破境突破,Realm Breakthrough
@@ -5535,6 +5654,9 @@ insight.combat.hpRegenTooltip,"每5秒自然恢复的生命值
 角色自身固定回血（基础/体魄/装备/内功）随中境界阶梯放大（凡俗玄/天及修真每大境界中/后/极各 +1 倍），建筑与丹药固定回血不重复乘玩家阶梯","HP naturally restored every 5 seconds.
 Character flat HP Regen (Base / Stamina / Gear / Internal Art) scales with the mid-realm ladder (+1x at Mortal Mystic/Heaven and each Mid/Late/Peak sub-stage); Building and Pill flat regen are not multiplied again."
 insight.combat.hpTooltip,能够承受的伤害上限，归零则倒地,Maximum damage you can endure; reaching zero results in defeat.
+insight.combat.independentLayerJindan,金丹,Golden Core
+insight.combat.independentLayerLinggen,灵根,Spirit Root
+insight.combat.independentMultipliersTitle,独立乘区,Independent Multipliers
 insight.combat.loadoutAbilities,功法,Abilities
 insight.combat.loadoutEmpty,暂无功法、装备与特质,"No Abilities, equipment, or Traits equipped."
 insight.combat.loadoutEquipment,装备,Equipment
@@ -5871,6 +5993,150 @@ insight.heavenGate.totalShort,总,Sum
 insight.heavenGate.unallocated,未分配,Unallocated
 insight.heavenGate.undetermined,未定,Undetermined
 insight.heavenGate.usePillLabel,消耗逆命丹，底蕴成本降至 5%,Use Reverse-Fate Pill (Foundation cost reduced to 5%)
+insight.jindan.activeEffectSummary,当前激活生效：{effect},Active Bonus: {effect}
+insight.jindan.activeStatus,生效中,Active
+insight.jindan.blockedInDuel,斗法进行中，不可引动金丹天劫。,Cannot invoke Golden Core Tribulation during a duel.
+insight.jindan.blockedInParty,组队状态下不可引动金丹天劫，请先离队。,Cannot invoke Golden Core Tribulation while in a party. Please leave the party first.
+insight.jindan.blockedInTribulation,当前已在渡劫之中。,Already undergoing Heavenly Tribulation.
+insight.jindan.blockedNeedFullExp,需达半步金丹（Lv.42）且修为满层后方可首次引动天劫。,Requires Half-Step Golden Core (Lv.42) with full experience to invoke your first tribulation.
+insight.jindan.cloudName.w1,震雷,Thunderclap
+insight.jindan.cloudName.w2,罡风,Astral-Wind
+insight.jindan.cloudName.w3,离火,Blazing-Fire
+insight.jindan.cloudName.w4,庚金,Geng-Metal
+insight.jindan.cloudName.w5,紫霄,Purple-Empyrean
+insight.jindan.cloudName.w6,阴阳,Yin-Yang
+insight.jindan.cloudName.w7,太乙,Taiyi
+insight.jindan.cloudName.w8,玄阴,Profound-Yin
+insight.jindan.cloudName.w9,寂灭,Annihilation
+insight.jindan.confirmBenefitLabel,九品圆满道果,Grade 9 Completion Bonus
+insight.jindan.confirmQueueWarningBody,确认后将立刻停止并清空队列中所有进行中与排队行动，切入单人九重天劫。,"Confirming immediately stops and clears all running and queued actions, entering solo Ninefold Tribulation."
+insight.jindan.confirmQueueWarningTitle,注意：立即打断并清空当前行动队列,Warning: Immediately Interrupts & Clears Action Queue
+insight.jindan.confirmRule1,无需门票，连续迎战至多九重天劫，波间固定凝聚 10 秒，不产出掉落与常规修为。,"No entry fee. Face up to 9 consecutive Heavenly Tribulations with 10s intervals, no item drops or regular cultivation EXP."
+insight.jindan.confirmRule2,每重天劫自带专属主题特质，每秒自动消散 1% 最大生命（可致死判胜），按血线轮转释放五阶 0 冷却天雷。,"Each tribulation carries themed combat traits, loses 1% Max HP per second (lethal), and cycles 0-CD Tier I-V thunders by HP phase."
+insight.jindan.confirmRule3,每击破一重天劫立即落盘保存品阶；若败北将保留 1 点气血自动出队，已破重数永久保留。,Each cleared wave saves your grade immediately; defeat exits with 1 HP while keeping all cleared grades.
+insight.jindan.confirmStartBtn,确认引动天劫,Invoke Tribulation
+insight.jindan.confirmTitle,引动「{name}」金丹天劫,"Invoke ""{name}"" Golden Core Tribulation"
+insight.jindan.confirmTrialLabel,专属天劫磨炼,Exclusive Path Tempering
+insight.jindan.confirmWaveLabel,本次渡劫起止,Tribulation Span
+insight.jindan.confirmWaveValue,第 {start} 重（{cloud}）→ 第 {total} 重,Wave {start} ({cloud}) -> Wave {total}
+insight.jindan.continueTribulationBtn,补劫第 {wave} 重,Challenge Wave {wave}
+insight.jindan.currentEffectPrefix,当前生效：,Active:
+insight.jindan.encounterTitleFormat,九重天劫·{name},Ninefold Tribulation · {name}
+insight.jindan.gradeLabel.g1,一品,Grade 1
+insight.jindan.gradeLabel.g2,二品,Grade 2
+insight.jindan.gradeLabel.g3,三品,Grade 3
+insight.jindan.gradeLabel.g4,四品,Grade 4
+insight.jindan.gradeLabel.g5,五品,Grade 5
+insight.jindan.gradeLabel.g6,六品,Grade 6
+insight.jindan.gradeLabel.g7,七品,Grade 7
+insight.jindan.gradeLabel.g8,八品,Grade 8
+insight.jindan.gradeLabel.g9,九品,Grade 9
+insight.jindan.independentTag,独立乘区,Independent
+insight.jindan.maxGradeLabel,最高品阶,Highest Grade
+insight.jindan.maxPreviewPrefix,九品圆满：,Grade 9 Max:
+insight.jindan.maxedStatus,九品圆满,Grade 9 Maxed
+insight.jindan.openBtn,凝成金丹,Form Golden Core
+insight.jindan.openBtnTooltip,突破至金丹一层前，需先前往内视「根基 → 金丹」渡过天劫证得任一道途金丹,"Before breaking into Golden Core Layer 1, visit Insight -> Foundation -> Golden Core and clear a tribulation."
+insight.jindan.pathEffect.buxiu,总减伤 +{value} 点,Total Damage Reduction +{value} pts
+insight.jindan.pathEffect.cangming,最大灵力独立乘区 +{value}%,Max MP Independent +{value}%
+insight.jindan.pathEffect.changsheng,最大生命独立乘区 +{value}%,Max HP Independent +{value}%
+insight.jindan.pathEffect.hongjun,特质点数上限 +{value},Trait Point Capacity +{value}
+insight.jindan.pathEffect.liuguang,行动速度 +{value}%,Action Speed +{value}%
+insight.jindan.pathEffect.qianren,普攻增幅 +{value}% · 攻击速度 +{value}%,Basic Attack +{value}% · Attack Speed +{value}%
+insight.jindan.pathEffect.qinghua,治疗增幅 +{value}%,Healing Bonus +{value}%
+insight.jindan.pathEffect.qisha,物理增伤 +{value}%,Physical Damage +{value}%
+insight.jindan.pathEffect.taixu,法术增伤 +{value}%,Spell Damage +{value}%
+insight.jindan.pathEffect.taxu,闪避独立乘区 +{value}%,Evasion Independent +{value}%
+insight.jindan.pathEffect.tianshang,伤害反弹 +{value}%,Damage Reflect +{value}%
+insight.jindan.pathEffect.tianzhu,暴击独立乘区 +{value}% · 暴击伤害 +{value}%,Crit Independent +{value}% · Crit Damage +{value}%
+insight.jindan.pathEffect.wanfa,技能增幅 +{value}%,Skill Bonus +{value}%
+insight.jindan.pathEffect.wuji,总增伤 +{value}%,Total Damage +{value}%
+insight.jindan.pathEffect.xumi,护甲与法抗独立乘区各 +{value}%,Armor & Spell Res Independent +{value}% each
+insight.jindan.pathName.buxiu,不朽,Buxiu
+insight.jindan.pathName.cangming,沧溟,Cangming
+insight.jindan.pathName.changsheng,长生,Changsheng
+insight.jindan.pathName.hongjun,鸿钧,Hongjun
+insight.jindan.pathName.liuguang,流光,Liuguang
+insight.jindan.pathName.qianren,千刃,Qianren
+insight.jindan.pathName.qinghua,青华,Qinghua
+insight.jindan.pathName.qisha,七杀,Qisha
+insight.jindan.pathName.taixu,太虚,Taixu
+insight.jindan.pathName.taxu,踏虚,Taxu
+insight.jindan.pathName.tianshang,天殇,Tianshang
+insight.jindan.pathName.tianzhu,天诛,Tianzhu
+insight.jindan.pathName.wanfa,万法,Wanfa
+insight.jindan.pathName.wuji,无极,Wuji
+insight.jindan.pathName.xumi,须弥,Xumi
+insight.jindan.perGrade.buxiu,每品 +{per} 点（九品 +{max} 点）,+{per} pts/grade (+{max} pts at Grade 9)
+insight.jindan.perGrade.cangming,每品灵力独立 +{per}%（九品 +{max}%）,+{per}% MP independent/grade (+{max}% at Grade 9)
+insight.jindan.perGrade.changsheng,每品生命独立 +{per}%（九品 +{max}%）,+{per}% HP independent/grade (+{max}% at Grade 9)
+insight.jindan.perGrade.hongjun,1~8 品每品 +2 点，九品 +4 点凑整 +20 点,"+2 pts/grade for G1-G8, +4 pts at G9 (+20 total)"
+insight.jindan.perGrade.liuguang,每品 +{per}%（九品 +{max}%）,+{per}%/grade (+{max}% at Grade 9)
+insight.jindan.perGrade.qianren,每品普攻与攻速各 +{per}%（九品各 +{max}%）,+{per}% basic & atk speed/grade (+{max}% each at Grade 9)
+insight.jindan.perGrade.qinghua,每品 +{per}%（九品 +{max}%）,+{per}%/grade (+{max}% at Grade 9)
+insight.jindan.perGrade.qisha,每品 +{per}%（九品 +{max}%）,+{per}%/grade (+{max}% at Grade 9)
+insight.jindan.perGrade.taixu,每品 +{per}%（九品 +{max}%）,+{per}%/grade (+{max}% at Grade 9)
+insight.jindan.perGrade.taxu,每品闪避独立 +{per}%（九品 +{max}%）,+{per}% Evasion independent/grade (+{max}% at Grade 9)
+insight.jindan.perGrade.tianshang,每品 +{per}%（九品 +{max}%）,+{per}%/grade (+{max}% at Grade 9)
+insight.jindan.perGrade.tianzhu,每品暴击独立 +{per}%、暴伤 +{per}%（九品各 +{max}%）,+{per}% Crit independent & +{per}% Crit DMG/grade (+{max}% each at G9)
+insight.jindan.perGrade.wanfa,每品 +{per}%（九品 +{max}%）,+{per}%/grade (+{max}% at Grade 9)
+insight.jindan.perGrade.wuji,每品 +{per}%（九品 +{max}%）,+{per}%/grade (+{max}% at Grade 9)
+insight.jindan.perGrade.xumi,每品双抗独立各 +{per}%（九品各 +{max}%）,+{per}% Armor & MR independent/grade (+{max}% each at Grade 9)
+insight.jindan.provenCountLabel,已证道途,Proven Paths
+insight.jindan.pulse.all,全部,All
+insight.jindan.pulse.defense,镇守脉,Bulwark
+insight.jindan.pulse.mystic,奇道脉,Arcane
+insight.jindan.pulse.offense,攻伐脉,Offense
+insight.jindan.pulse.swift,疾行脉,Swift
+insight.jindan.pulseFilterAria,金丹四脉筛选,Filter Golden Core paths by pulse
+insight.jindan.rulesLabel,丹道与天劫规则,Golden Core & Tribulation Rules
+insight.jindan.rulesTooltip,"· 15 条丹道彼此独立，多道途永久保留历史最高品阶（1~9品），同一时刻仅一条激活生效
+· 已证道途免渡劫随时切换，开辟新道途从第1重起渡，补劫从当前品阶+1重起渡
+· 九重天劫数值按渡劫者当前境界基准倍增、自带专属主题特质，且每秒自损1%最大生命
+· 每破一重即时落盘刷新品阶，败北留1点气血出队，无门票与常规收益","· All 15 Golden Core paths retain their highest cleared grade (1-9) permanently; only 1 active path grants bonuses at a time
+· Switch proven paths freely without re-challenging; new paths start at Wave 1, upgrades resume at current grade + 1
+· Ninefold Tribulations scale with your current realm baseline, carry themed traits, and lose 1% Max HP per second
+· Each cleared wave saves immediately; defeat exits with 1 HP, no fee or regular loot"
+insight.jindan.sectionBadge,金丹道果,Golden Core
+insight.jindan.startTribulationBtn,引动天劫,Invoke Tribulation
+insight.jindan.switchBtn,激活此丹,Activate Core
+insight.jindan.switchTraitCapBlocked,当前已装配特质点数（{spent}）超出切换后上限（{cap}），请先卸下部分特质。,Equipped trait cost ({spent}) exceeds capacity after switching ({cap}). Unequip traits first.
+insight.jindan.titleFormat,丹成{grade}·{name},{grade} Core · {name}
+insight.jindan.trial.buxiu,【不朽磨炼】天劫获得 +900 总免伤（90% 减伤），且天雷无视目标 50% 护甲与法抗，专试纯粹总减伤之躯。,"[Buxiu Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation), and its lightning ignores 50% of your Armor & Spell Res."
+insight.jindan.trial.cangming,【沧溟磨炼】天劫获得 +900 总免伤（90% 减伤），全场常驻「噬灵雷域」每秒抽离（1.5% + 0.3% × 重数）最大灵力；灵力低于 10% 时承受一切伤害翻倍（2×）。,"[Cangming Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation); Spirit-Devouring Domain drains (1.5% + 0.3% × wave) Max MP/s, and damage taken doubles (2x) below 10% MP."
+insight.jindan.trial.changsheng,【长生磨炼】天劫获得 +900 总免伤（90% 减伤），每 5 秒对渡劫者降下基准血量（3% + 1.5% × 重数）的固定真实伤害，专试气血厚重。,[Changsheng Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation) and deals flat True Damage equal to (3% + 1.5% × wave) of realm baseline HP every 5s.
+insight.jindan.trial.hongjun,【鸿钧磨炼】在每重固有主题特质之上，再按重数额外叠加 1~3 项高阶机制特质（单挑王/初见/火神/燃魂/闪身步），并将全场所有特质等级提升至 Lv.10。,"[Hongjun Trial] Adds 1 to 3 extra high-tier mechanical traits (Duel King, First Sight, Fire God, Ranhun, Flashstep) on top of each wave's themed traits, and elevates all traits in the fight to Lv.10."
+insight.jindan.trial.liuguang,【流光磨炼】天劫开场自带 +30 行动速度，且每经过 10 秒叠加 1 层「疾雷」（每层行速 +10 点），唯快不破。,[Liuguang Trial] Tribulation starts with +30 Action Speed and gains 1 stack of Swift Thunder (+10 Action Speed pts) every 10s—strike fast.
+insight.jindan.trial.qianren,【千刃磨炼】主动技能与符阵伤害衰减 80%；每次普攻命中为天劫叠加 1 层「碎云」（每层受普攻 +2%，上限 50 层），越斩越烈。,"[Qianren Trial] Active skill and talisman/formation damage is reduced by 80%; each basic hit inflicts 1 stack of Shattercloud (+2% basic damage taken, max 50)."
+insight.jindan.trial.qinghua,【青华磨炼】天劫获得 +900 总免伤（90% 减伤），全场常驻「枯荣劫气」每秒扣除最大生命（3% + 0.5% × 重数），逆境疗愈维系生机破劫。,[Qinghua Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation); Withering Aura drains (3% + 0.5% × wave) Max HP per second—sustain through healing.
+insight.jindan.trial.qisha,【七杀磨炼】天劫法术减伤 +400 点（法伤 -80%）且物理护甲 +25%，封禁术法攻势，唯极致物理杀伐可破天劫。,[Qisha Trial] Tribulation gains +400 Spell Damage Reduction (-80% spell dmg) and +25% Armor—only pure physical might breaks the tribulation.
+insight.jindan.trial.taixu,【太虚磨炼】天劫物理减伤 +400 点（物伤 -80%）且术法抗性 +25%，封禁物理攻势，唯极致术法神通可破天劫。,[Taixu Trial] Tribulation gains +400 Physical Damage Reduction (-80% physical dmg) and +25% Spell Resistance—only spell arts break the tribulation.
+insight.jindan.trial.taxu,【踏虚磨炼】天劫获得 +900 总免伤（90% 减伤）、命中降低 25%，但任意命中造成的最终伤害翻倍（2×），以身法闪避化解杀劫。,"[Taxu Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation) and -25% Accuracy, but every hit it lands deals double final damage (2x)."
+insight.jindan.trial.tianshang,【天殇磨炼】天劫获得 +900 总免伤（90% 减伤）且行动速度 +50 点；主动进攻收效甚微，唯反伤完全无视天劫总免伤，以敌之雷反噬天劫。,"[Tianshang Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation) and +50 Action Speed; direct hits falter, while reflected damage completely ignores its absorption."
+insight.jindan.trial.tianzhu,【天诛磨炼】未暴击伤害衰减 80%（×0.20），触发暴击时伤害额外 +20%（×1.20），以极致暴击爆发试炼道心。,"[Tianzhu Trial] Non-critical damage is reduced by 80% (×0.20), while critical strikes deal +20% bonus damage (×1.20)."
+insight.jindan.trial.wanfa,【万法磨炼】天劫压制普攻、符阵与反伤（非主动技能最终伤害 -80%），唯万法神通主动功法可破天劫。,"[Wanfa Trial] All non-active-skill damage (basic attacks, talismans, formations, reflect) is reduced by 80%—only active skills prevail."
+insight.jindan.trial.wuji,【无极磨炼】天劫全基础属性 +10% 并获 +50 总免伤（33.3% 减伤），以全维度综合实力问鼎九重天劫。,[Wuji Trial] Tribulation gains +10% all base stats and +50 Total Damage Reduction (33.3% mitigation)—a balanced test of overall power.
+insight.jindan.trial.xumi,【须弥磨炼】天劫获得 +900 总免伤（90% 减伤）且双攻 +50%，以厚重双抗硬扛绝境雷威并借每秒 1% 劫气消散破劫。,[Xumi Trial] Tribulation gains +900 Total Damage Reduction (90% mitigation) and +50% Attack & Spell Power—endure with twin defenses as it dissipates 1% HP/s.
+insight.jindan.trialHintLabel,天劫磨炼,Path Trial
+insight.jindan.trialShort.buxiu,天劫 +900 总免伤并穿 50% 双抗,+900 DR & 50% defense pierce
+insight.jindan.trialShort.cangming,天劫 +900 免伤，每秒抽灵 1.8%~4.2% 且 <10% 伤 2×,"+900 DR, 1.8%-4.2% MP/s drain & 2x dmg <10% MP"
+insight.jindan.trialShort.changsheng,天劫 +900 总免伤，每 5s 降 4.5%~16.5% 基准真伤,+900 DR & 4.5%-16.5% base HP true dmg / 5s
+insight.jindan.trialShort.hongjun,额外叠加 1~3 项特质且全特质 Lv.10,+1-3 extra traits & all traits Lv.10
+insight.jindan.trialShort.liuguang,天劫 +30 行速且每 10s 叠 +10 行速,+30 Speed & +10 Speed every 10s
+insight.jindan.trialShort.qianren,主动技能与符阵 -80%，普攻叠碎云易伤,"Skills/talismans -80%, basic stacks vuln"
+insight.jindan.trialShort.qinghua,天劫 +900 总免伤，每秒扣 3.5%~7.5% 生命,+900 DR & 3.5%-7.5% Max HP/s drain
+insight.jindan.trialShort.qisha,天劫法减 +400、护甲 +25%，唯物理可破,+400 Spell DR & +25% Armor; physical only
+insight.jindan.trialShort.taixu,天劫物减 +400、法抗 +25%，唯术法可破,+400 Phys DR & +25% MR; spell only
+insight.jindan.trialShort.taxu,天劫 +900 总免伤，命中 -25% 但终伤 2×,"+900 DR, -25% Acc, hits deal 2x"
+insight.jindan.trialShort.tianshang,天劫 +900 免伤、行速 +50，反伤无视免伤,+900 DR & +50 Speed; reflect pierces DR
+insight.jindan.trialShort.tianzhu,未暴击 -80%，暴击伤害 +20%,"Non-crit -80%, crit dmg +20%"
+insight.jindan.trialShort.wanfa,非主动技能伤害衰减 80%,Non-active-skill damage -80%
+insight.jindan.trialShort.wuji,天劫全属性 +10%、+50 总免伤,Tribulation +10% stats & +50 Total DR
+insight.jindan.trialShort.xumi,天劫 +900 总免伤，双攻 +50%,+900 DR & +50% dual attack
+insight.jindan.unformedDesc,择一丹道引动九重天劫，破过第一重即可结丹破境；已证道途永久保留，随时免渡劫切换。,Select a path and invoke the Ninefold Tribulation. Clear Wave 1 to form your Golden Core; proven paths remain permanent and can be switched freely.
+insight.jindan.unformedTitle,尚未结丹,Golden Core Unformed
+insight.jindan.unprovenShort,未证,Unproven
+insight.jindan.valuationLabel,道行加成,Valuation Bonus
 insight.nextExp,突破所需,Next Breakthrough
 insight.progressComplete,修为圆满 (待破境),Cap Reached (Ready)
 insight.progressLabel,修为,Cultivation
@@ -5922,6 +6188,7 @@ Each point grants +1% +1 Physical ATK, +1% +1 Crit, +1% +1 Break."
 insight.root.strength.name,力道,Strength
 insight.root.strength.pinyin,lì dào,lì dào
 insight.subTab.base,基础,Base
+insight.subTab.jindan,金丹,Golden Core
 insight.subTab.linggen,灵根,Spirit Root
 insight.subTab.sixDimensions,六维,Dimensions
 insight.tab.biography,生平,Biography
@@ -6128,6 +6395,7 @@ market.effect.badgeActionSpeed,行动速度,Action Speed
 market.effect.badgeAttackPower,物理攻击,Physical ATK
 market.effect.badgeAttackSpeed,攻击速度,Attack Speed
 market.effect.badgeBasicAttackBonus,普攻伤害,Basic Atk Dmg
+market.effect.badgeBasicAttackTakenBonus,普攻易伤,Basic Vuln
 market.effect.badgeBreakPower,破招,Break Power
 market.effect.badgeCantianDamage,群体震击,AoE Shockwave
 market.effect.badgeCritical,暴击,Crit
@@ -6135,6 +6403,7 @@ market.effect.badgeCriticalDamage,暴击伤害,Crit DMG
 market.effect.badgeDamageAbsorption,伤害减免,DMG Absorption
 market.effect.badgeDamageBonus,伤害增幅,DMG Bonus
 market.effect.badgeDamageReflect,伤害反弹,Damage Reflect
+market.effect.badgeDamageTakenBonus,受击易伤,Dmg Taken
 market.effect.badgeDecayStacksPerSecond,每秒衰减层数,Stack Decay /s
 market.effect.badgeDefensePostRatio,物理护甲,Physical Armor
 market.effect.badgeEleiDamage,恶雷伤害,Bane-Thunder Damage
@@ -6145,16 +6414,20 @@ market.effect.badgeFentianDamage,炎瀑伤害,Flame Damage
 market.effect.badgeFentianTrigger,炎瀑降世,Flame Cascade
 market.effect.badgeFireDamagePerSecond,每秒火属性术法伤害,Fire Spell DMG /s
 market.effect.badgeFormationScope,布阵范围,Formation Scope
+market.effect.badgeFreezeUnitClock,归寂定格,Stasis
 market.effect.badgeFullStackAwaken,满层觉醒,Max-Stack Awakening
 market.effect.badgeGeneral,效果,Effect
 market.effect.badgeGengjinCost,激发消耗,Trigger Cost
 market.effect.badgeGengjinDamage,剑芒伤害,Sword Damage
 market.effect.badgeGengjinTrigger,剑阵齐射,Sword Volley
 market.effect.badgeHealingBonus,治疗增幅,Healing Bonus
+market.effect.badgeHealingReduction,受疗削减,Anti-Heal
 market.effect.badgeHpPostRatio,气血回复,HP Regen
 market.effect.badgeHpRegen,气血回复,HP Regen
 market.effect.badgeHpRegenPerSecond,每秒气血回复,HP Regen /s
 market.effect.badgeMagicResistancePostRatio,法术抗性,Spell Resistance
+market.effect.badgeMaxHpDecay,劫气消散,HP Decay
+market.effect.badgeMaxMpDrain,灵力流失,MP Drain
 market.effect.badgeMpPostRatio,灵力回复,MP Regen
 market.effect.badgeMpRegen,灵力回复,MP Regen
 market.effect.badgeParry,化解,Parry
@@ -6181,6 +6454,7 @@ market.effect.badgeXueshaTrigger,血煞追击,Bloodfiend Follow-Up
 market.effect.badgeXuyiBurstDamage,爆发伤害,Burst DMG
 market.effect.badgeXuyiBurstTrigger,爆发条件,Burst Trigger
 market.effect.badgeXuyiStackSource,叠层来源,Stack Source
+market.effect.badgeYehuoBurn,业火灼伤,Karma Burn
 market.effect.badgeYixingConsume,触发消耗,Trigger Cost
 market.effect.badgeZhenyueCost,凝盾消耗,Shield Cost
 market.effect.badgeZhenyueCounter,受击反震,Earth Counter
@@ -6201,6 +6475,7 @@ market.effect.fentianTriggerValue,每5秒全体轰击,Every 5s (All Enemies)
 market.effect.formationScopePersonal,自身,Self
 market.effect.formationScopeTeam,队伍,Party
 market.effect.formationScopeTeamUnique,队伍,Party
+market.effect.freezeClockActive,时间静止,Time Frozen
 market.effect.gatheringOutput,采集产出 {value},Gathering Yield {value}
 market.effect.gengjinCostValue,每次 2% 最大法力,2% Max MP per strike
 market.effect.gengjinDamageFormula,物攻 {ad}% + {flat} (金),{ad}% ATK + {flat} (Metal)

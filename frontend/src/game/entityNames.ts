@@ -115,8 +115,11 @@ function entityI18nNameKey(kind: EntityNameKind | 'encounter' | 'dungeon', id: s
       return `game.encounter.${id}.name`
     case 'dungeon':
       return `game.dungeon.${id}.name`
-    case 'enemy':
+    case 'enemy': {
+      const cloudMatch = /^tribulation\.cloud-([1-9])$/.exec(id)
+      if (cloudMatch) return `insight.jindan.cloudName.w${cloudMatch[1]}`
       return `game.monster.${id}.name`
+    }
     case 'location':
       return id.startsWith('map.') ? `game.map.${id}.name` : `game.node.${id}.name`
     case 'buff': {
@@ -163,6 +166,18 @@ export function resolveLocalizedEntityName(
   let i18nCandidate = key && (!hasTranslationFn || hasTranslationFn(key)) ? t(key) : undefined
   if (!i18nCandidate && kind === 'location' && id.startsWith('node.zongmen.')) {
     i18nCandidate = t('social.zongmen.residenceLabel')
+  }
+  if (!i18nCandidate && kind === 'encounter' && id) {
+    const tribMatch = /^tribulation\.jindan\.([a-z0-9-]+)$/.exec(id)
+    if (tribMatch) {
+      const pathKey = `insight.jindan.pathName.${tribMatch[1]}`
+      if (!hasTranslationFn || (hasTranslationFn(pathKey) && hasTranslationFn('insight.jindan.encounterTitleFormat'))) {
+        const resolvedPath = t(pathKey)
+        if (resolvedPath !== pathKey) {
+          i18nCandidate = t('insight.jindan.encounterTitleFormat', { name: resolvedPath })
+        }
+      }
+    }
   }
   if (!i18nCandidate && kind === 'buff' && id && !id.startsWith('ability-buff:')) {
     const baseId = stripPerCasterBuffSuffix(id)

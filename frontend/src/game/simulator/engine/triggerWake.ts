@@ -1,7 +1,7 @@
 // 触发条件订阅掩码与边界事实追踪（严格对应 Domain.Combat.TriggerWake / CombatFactTracker）
 
 import { SHIELD_STATUS_ID } from '../../triggerStates.ts'
-import { CASTING_ABILITY_CONDITION } from '../../triggerCasting.ts'
+import { CASTING_ABILITY_CONDITION, CASTING_REMAINING_SECONDS_CONDITION } from '../../triggerCasting.ts'
 import { CombatOutcome, type CombatantState, type CombatEncounterState } from './combatModels.ts'
 import { BATTLE_LIFETIME_SECONDS, type CombatantStats } from './rules.ts'
 import type { TriggerConditionJson } from './types.ts'
@@ -171,6 +171,8 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
     condCh = isShieldStatus ? UnitChannel.Hp : UnitChannel.Buff
   } else if (condition === CASTING_ABILITY_CONDITION) {
     condCh = UnitChannel.Casting | UnitChannel.Alive
+  } else if (condition === CASTING_REMAINING_SECONDS_CONDITION) {
+    condCh = UnitChannel.Casting | UnitChannel.Alive | UnitChannel.Buff
   } else if (
     condition === 'is-player' ||
     condition === 'is-elite' ||
@@ -208,6 +210,12 @@ function resolveSingleTriggerMask(trigger: TriggerConditionJson, selfInEnemies: 
   }
 
   if (isShieldStatus || condition === CASTING_ABILITY_CONDITION) return { ...baseMask, requiresLiveSkillCheck: true }
+  if (condition === CASTING_REMAINING_SECONDS_CONDITION) {
+    return {
+      ...unionWakeMask(baseMask, { ...EMPTY_WAKE_MASK, facts: BattleFact.Elapsed }),
+      requiresLiveSkillCheck: true,
+    }
+  }
   if (condition === 'buff-stacks') {
     baseMask = unionWakeMask(baseMask, { ...EMPTY_WAKE_MASK, facts: BattleFact.External })
   }

@@ -96,6 +96,10 @@ public static class SimulationSchedule
                             && Math.Abs(liveBattle.ElapsedSeconds - expedition.BattleElapsedSeconds) <= 1e-9)
                         {
                             var nextCombatAt = CombatEventAdvanceSystem.NextBoundarySeconds(liveBattle, double.MaxValue);
+                            var consumableWakeAt = Combat.CombatBoundaryWakeWindow.PeekNextSoloConsumableWakeSeconds(
+                                player, gameData, liveBattle, fromUnix, assetBalances);
+                            if (consumableWakeAt < nextCombatAt)
+                                nextCombatAt = consumableWakeAt;
                             if (double.IsFinite(nextCombatAt))
                                 Consider(Math.Max(0, nextCombatAt - liveBattle.ElapsedSeconds));
                             var liveSkillBoundary = player.Combat.Skills.NextBoundarySeconds;
@@ -150,7 +154,7 @@ public static class SimulationSchedule
             }
             else
             {
-                if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon or ActionExecutionKind.Travel)
+                if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon or ActionExecutionKind.Tribulation or ActionExecutionKind.Travel)
                 {
                     // 刚入队尚未初始化 Expedition/Travel 子状态时立即唤醒完成首帧建档。
                     Consider(0);
@@ -352,6 +356,14 @@ public static class SimulationSchedule
 
         if (expedition.Enemies is { Count: > 0 } enemies)
         {
+            var isTribulation = Systems.CombatActionRules.TryGetTribulation(expedition, out var tribPathId);
+            if (isTribulation)
+            {
+                // 天劫劫云自带每秒劫气消散与流光疾雷 1s 脉动；长生道途另含每 5s 固定真伤。
+                threatTickPending = true;
+                if (string.Equals(tribPathId, Domain.Player.JindanRules.PathChangsheng, StringComparison.Ordinal))
+                    regenPending = true;
+            }
             var isDungeon = gameData.Dungeons.TryGetValue(expedition.EncounterId, out var dungeon);
             var difficulty = action.Participation?.Spec?.Difficulty ?? action.Intent.Difficulty;
             var maxRealm = player.Progression.RealmLevel;

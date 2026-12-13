@@ -176,7 +176,7 @@ export const CombatHeaderRateBar = memo(function CombatHeaderRateBar({
   const t = useT()
   const isCombatHead = useGameStoreWhenVisible(
     hidden,
-    state => state.queue.entries[0]?.executionKind === 'combat-encounter' || state.queue.entries[0]?.executionKind === 'dungeon',
+    state => state.queue.entries[0]?.executionKind === 'combat-encounter' || state.queue.entries[0]?.executionKind === 'dungeon' || state.queue.entries[0]?.executionKind === 'tribulation',
   )
   const currentReport = useGameStoreWhenVisible(hidden, state => state.duel.currentReport)
   const itemsCatalog = useGameStoreWhenVisible(hidden, state => state.items)

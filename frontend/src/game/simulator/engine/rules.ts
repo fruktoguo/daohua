@@ -161,6 +161,13 @@ export const BuffEffectChannel = {
   SpellAttackPower: 31,
   ConvertedAttackPower: 32,
   SpellAttackPostRatio: 33,
+  YehuoBurnPerSecond: 34,
+  HealingReceivedReductionPoints: 35,
+  DamageTakenBonusPoints: 36,
+  FreezeUnitClock: 37,
+  MaxHpDecayPerSecondRatio: 38,
+  MaxMpDrainPerSecondRatio: 39,
+  BasicAttackDamageTakenBonusPoints: 40,
 } as const
 export type BuffEffectChannel = (typeof BuffEffectChannel)[keyof typeof BuffEffectChannel]
 
@@ -215,6 +222,13 @@ export const BUFF_CHANNELS: readonly BuffEffectChannelInfo[] = [
   { channel: BuffEffectChannel.SpellAttackPower, configKey: 'spellAttackPower', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.ConvertedAttackPower, configKey: 'convertedAttackPower', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
   { channel: BuffEffectChannel.SpellAttackPostRatio, configKey: 'spellAttackPostRatio', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.YehuoBurnPerSecond, configKey: 'yehuoBurnPerSecond', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.Tick1s, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.HealingReceivedReductionPoints, configKey: 'healingReceivedReductionPoints', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.DamageTakenBonusPoints, configKey: 'damageTakenBonusPoints', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.FreezeUnitClock, configKey: 'freezeUnitClock', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.MaxHpDecayPerSecondRatio, configKey: 'maxHpDecayPerSecondRatio', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.Tick1s, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.MaxMpDrainPerSecondRatio, configKey: 'maxMpDrainPerSecondRatio', stackMode: BuffEffectStackMode.Instance, growsWithLevel: false, tickGroup: BuffEffectTickGroup.Tick1s, outOfCombatPanel: BuffOutOfCombatPanel.None },
+  { channel: BuffEffectChannel.BasicAttackDamageTakenBonusPoints, configKey: 'basicAttackDamageTakenBonusPoints', stackMode: BuffEffectStackMode.PerStack, growsWithLevel: false, tickGroup: BuffEffectTickGroup.None, outOfCombatPanel: BuffOutOfCombatPanel.None },
 ]
 
 export const BUFF_CHANNEL_BY_KEY = new Map<string, BuffEffectChannelInfo>(
@@ -773,6 +787,15 @@ export const BuffIds = {
   ShuangjiYangSuppression: 'buff.shuangji-yang-suppression',
   Qingtian: 'buff.qingtian',
   QingtianRage: 'buff.qingtian-zhinu',
+  Yehuo: 'buff.yehuo',
+  Leiyin: 'buff.leiyin',
+  Yinguo: 'buff.yinguo',
+  Guiji: 'buff.guiji',
+  JieyunDecay: 'buff.jieyun-decay',
+  Suiyun: 'buff.suiyun',
+  Jilei: 'buff.jilei',
+  KurongJieqi: 'buff.kurong-jieqi',
+  ShilingLeiyu: 'buff.shiling-leiyu',
 } as const
 
 export function isAttackConversionBuff(buffId: string): boolean {
@@ -1143,6 +1166,102 @@ export function resolveEarthCriticalAvoidanceRatio(pts: number): number {
 export function resolveEarthFixedDamageReduction(pts: number): number {
   const safe = clamp(Math.trunc(pts), 0, 100)
   return safe <= 0 ? 0 : 1.0 + safe * 0.09
+}
+
+// ---------- 金丹十五道途规则（严格对应 Domain.Player.JindanRules） ----------
+
+export const JINDAN_MAX_GRADE = 9
+export const JINDAN_HONGJUN_PATH_ID = 'jindan.hongjun'
+
+export interface JindanPathDefinition {
+  readonly id: string
+  readonly name: string
+  readonly pulse: 'offense' | 'swift' | 'defense' | 'mystic'
+  readonly primaryStatKey?: string
+  readonly secondaryStatKey?: string
+  readonly independentRatioPerGrade?: number
+  readonly primaryPointKey?: string
+  readonly secondaryPointKey?: string
+  readonly pointPerGrade?: number
+  readonly isTraitCapacityPath?: boolean
+}
+
+export const JINDAN_PATHS: readonly JindanPathDefinition[] = [
+  // 攻伐脉（5）
+  { id: 'jindan.qisha', name: '七杀', pulse: 'offense', primaryPointKey: 'physicalDamageBonusPoints', pointPerGrade: 5 },
+  { id: 'jindan.taixu', name: '太虚', pulse: 'offense', primaryPointKey: 'spellDamageBonusPoints', pointPerGrade: 5 },
+  { id: 'jindan.wanfa', name: '万法', pulse: 'offense', primaryPointKey: 'skillBonusPoints', pointPerGrade: 5 },
+  { id: 'jindan.wuji', name: '无极', pulse: 'offense', primaryPointKey: 'totalDamageBonusPoints', pointPerGrade: 4 },
+  { id: 'jindan.tianzhu', name: '天诛', pulse: 'offense', primaryStatKey: 'criticalChance', independentRatioPerGrade: 0.05, primaryPointKey: 'criticalDamageBonusPoints', pointPerGrade: 5 },
+  // 疾行脉（2）
+  { id: 'jindan.liuguang', name: '流光', pulse: 'swift', primaryPointKey: 'actionSpeedPoints', pointPerGrade: 4 },
+  { id: 'jindan.qianren', name: '千刃', pulse: 'swift', primaryPointKey: 'basicAttackBonusPoints', secondaryPointKey: 'attackSpeedPoints', pointPerGrade: 5 },
+  // 镇守脉（6）
+  { id: 'jindan.xumi', name: '须弥', pulse: 'defense', primaryStatKey: 'physicalArmor', secondaryStatKey: 'spellResistance', independentRatioPerGrade: 0.04 },
+  { id: 'jindan.buxiu', name: '不朽', pulse: 'defense', primaryPointKey: 'damageAbsorptionPoints', pointPerGrade: 4 },
+  { id: 'jindan.taxu', name: '踏虚', pulse: 'defense', primaryStatKey: 'evasion', independentRatioPerGrade: 0.06 },
+  { id: 'jindan.changsheng', name: '长生', pulse: 'defense', primaryStatKey: 'maxHitpoints', independentRatioPerGrade: 0.05 },
+  { id: 'jindan.qinghua', name: '青华', pulse: 'defense', primaryPointKey: 'healingBonusPoints', pointPerGrade: 6 },
+  { id: 'jindan.tianshang', name: '天殇', pulse: 'defense', primaryPointKey: 'damageReflectPoints', pointPerGrade: 5 },
+  // 奇道脉（2）
+  { id: 'jindan.cangming', name: '沧溟', pulse: 'mystic', primaryStatKey: 'maxManapoints', independentRatioPerGrade: 0.06 },
+  { id: 'jindan.hongjun', name: '鸿钧', pulse: 'mystic', isTraitCapacityPath: true },
+]
+
+export const JINDAN_PATH_MAP = new Map<string, JindanPathDefinition>(
+  JINDAN_PATHS.map((p) => [p.id, p]),
+)
+
+export function isKnownJindanPath(pathId: string | null | undefined): boolean {
+  return typeof pathId === 'string' && JINDAN_PATH_MAP.has(pathId)
+}
+
+export function resolveJindanActiveGrade(
+  activePathId: string | null | undefined,
+  pathGrades: Record<string, number> | null | undefined,
+): number {
+  if (!activePathId || !pathGrades) return 0
+  const raw = pathGrades[activePathId]
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 1) return 0
+  return clamp(Math.trunc(raw), 1, JINDAN_MAX_GRADE)
+}
+
+export function resolveJindanExtraTraitCapacity(
+  activePathId: string | null | undefined,
+  activeGrade: number,
+): number {
+  if (activePathId !== JINDAN_HONGJUN_PATH_ID || activeGrade < 1) return 0
+  const g = clamp(Math.trunc(activeGrade), 1, JINDAN_MAX_GRADE)
+  return g >= JINDAN_MAX_GRADE ? 20 : g * 2
+}
+
+/**
+ * 将当前激活金丹的属性贡献写入特殊点数池，并返回独立乘区 `"jindan"` 层比率映射（无基础属性独立乘区时返回 null）。
+ */
+export function accumulateJindanAttributes(
+  activePathId: string | null | undefined,
+  activeGrade: number,
+  points: Map<string, number>,
+): Map<string, number> | null {
+  if (!activePathId || activeGrade < 1) return null
+  const def = JINDAN_PATH_MAP.get(activePathId)
+  if (!def) return null
+  const g = clamp(Math.trunc(activeGrade), 1, JINDAN_MAX_GRADE)
+
+  if (def.primaryPointKey && def.pointPerGrade) {
+    points.set(def.primaryPointKey, (points.get(def.primaryPointKey) ?? 0) + def.pointPerGrade * g)
+  }
+  if (def.secondaryPointKey && def.pointPerGrade) {
+    points.set(def.secondaryPointKey, (points.get(def.secondaryPointKey) ?? 0) + def.pointPerGrade * g)
+  }
+
+  if (!def.primaryStatKey || !def.independentRatioPerGrade) return null
+  const layer = new Map<string, number>()
+  layer.set(def.primaryStatKey, def.independentRatioPerGrade * g)
+  if (def.secondaryStatKey) {
+    layer.set(def.secondaryStatKey, def.independentRatioPerGrade * g)
+  }
+  return layer
 }
 
 // ---------- 通用稀有掉落与宗门节点校验 ----------

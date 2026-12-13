@@ -1006,6 +1006,8 @@ export const appZh = {
       deleteConfirmTitle: '删除配装「{name}」',
       deleteShort: '删除',
       editTraits: '选择特质',
+      jindanPathLabel: '金丹道途',
+      jindanFollowCurrent: '跟随当前不变',
       empty: '尚无配装',
       emptySlot: '空',
       importCurrent: '导入当前配装',

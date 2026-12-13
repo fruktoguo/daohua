@@ -70,6 +70,6 @@ public sealed class MonsterDropTableValidationTests
         var blastCost = JsonRead.Number(fire.Skills[0].Ability, "manaCost", 0);
         Assert.True(fire.Stats.MaxManapoints >= blastCost && fire.Stats.MaxManapoints < blastCost * 2,
             $"火灵 MP={fire.Stats.MaxManapoints} 应落在 [{blastCost}, {blastCost * 2}) 以恰好施放一次轰炎。");
-        Assert.Equal(17, fire.Stats.MaxManapoints, 0);
+        Assert.Equal(28, fire.Stats.MaxManapoints, 0);
     }
 }

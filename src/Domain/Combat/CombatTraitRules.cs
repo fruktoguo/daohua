@@ -508,6 +508,14 @@ public static class CombatTraitRules
     }
 
     /// <summary>
+    /// 计算包含金丹「鸿钧」道途额外特质点数的总特质点数容量上限（总纲 §3.2.5 / §7.12.1）。
+    /// 未激活鸿钧道途时退化为 <see cref="CalculateCapacity(int)"/>。
+    /// </summary>
+    public static int CalculateCapacity(int realmLevel, string? activeJindanPathId, int activeJindanGrade)
+        => CalculateCapacity(realmLevel)
+            + Domain.Player.JindanRules.ResolveExtraTraitCapacity(activeJindanPathId, activeJindanGrade);
+
+    /// <summary>
     /// 计算指定特质 ID 集合的总特质点数消耗。
     /// </summary>
     public static int TotalCost(IEnumerable<string>? traitIds)

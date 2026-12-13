@@ -79,7 +79,14 @@ import {
   type SimActionState,
   type SimCombatExpeditionState,
 } from './simulationState.ts'
-import { evaluateTriggers, readPendingCastingAbilityId, resolveConsumableTriggers } from './triggerEvaluator.ts'
+import {
+  computeCastingRemainingSeconds,
+  evaluateTriggers,
+  hasCastingRemainingCondition,
+  nextCastingRemainingWakeSeconds,
+  readPendingCastingAbilityId,
+  resolveConsumableTriggers,
+} from './triggerEvaluator.ts'
 import {
   BattleFact,
   EMPTY_WAKE_MASK,
@@ -846,16 +853,29 @@ function buildConsumableEvalUnits(
   caster.manapoints = player.state.manapoints
   caster.shield = combatPlayerState?.shield ?? 0
   caster.bonusAbsorptionPoints = combatPlayerState?.bonusAbsorptionPoints ?? 0
+  const battleBuffs = head?.expedition?.playerState?.buffs
+  if (battleBuffs) caster.replaceBuffs(battleBuffs)
   if (castingVisible && combatPlayerState && combatPlayerState.pendingSkillIndex >= 0) {
     const skills = liveBattle?.player.skills
       ?? resolveSoloWaveSkills(player, catalog, head.expedition!.playerWaveAbilities, combatPlayerState.traits)
     caster.projectedCastingAbilityId = readPendingCastingAbilityId(skills, combatPlayerState.pendingSkillIndex)
+    const elapsedSec = liveBattle?.elapsedSeconds ?? head.expedition!.battleElapsedSeconds
+    const remaining = computeCastingRemainingSeconds(
+      skills,
+      combatPlayerState.pendingSkillIndex,
+      combatPlayerState.nextAttackAtSeconds,
+      combatPlayerState.pendingActionDurationSeconds ?? 0,
+      caster.buffs,
+      caster.effectiveStats.actionSpeedPoints,
+      elapsedSec,
+    )
+    if (Number.isFinite(remaining)) {
+      caster.projectedCastingRemainingSeconds = remaining
+    }
   }
   const activeBuffs = player.state.buffs
   caster.externalBuffStacks = (buffId) =>
     sumUnmergedActiveBuffStacks(caster.buffs, activeBuffs, buffId, nowUnix)
-  const battleBuffs = head?.expedition?.playerState?.buffs
-  if (battleBuffs) caster.replaceBuffs(battleBuffs)
   const allies = [caster]
   const enemies: CombatantState[] = []
   const dungeon =
@@ -890,6 +910,8 @@ function buildConsumableEvalUnits(
       unit.threat = enemy.state.threat
       unit.threatBonusPoints = enemy.state.threatBonusPoints
       unit.bonusAbsorptionPoints = enemy.state.bonusAbsorptionPoints
+      unit.nextAttackAtSeconds = enemy.state.nextAttackAtSeconds
+      unit.pendingActionDurationSeconds = enemy.state.pendingActionDurationSeconds ?? 0
       unit.pendingSkillIndex =
         enemy.state.hitpoints > 0 &&
         enemy.state.pendingSkillIndex >= 0 &&
@@ -913,6 +935,116 @@ function buildConsumableEvalUnits(
     }
   }
   return { caster, target: best, allies, enemies }
+}
+
+/**
+ * 扫描单人战斗中启用且就绪的战斗消耗品与术法槽符箓，计算「剩余读条时间」条件最早阈值跨越唤醒时刻（战斗时钟秒）。
+ * 严格对应 C# ActionExecutionRules.NextSoloConsumableCastingWakeSeconds。
+ */
+export function nextSoloConsumableCastingWakeSeconds(
+  player: SimPlayerRuntime,
+  catalog: GameDataCatalog,
+  wallet: AssetWallet,
+  battle: CombatEncounterState,
+  nowUnix: number,
+  pendingSpends: ReadonlyMap<string, number> | null = null,
+): number {
+  if (battle.outcome !== CombatOutcome.Running || !battle.player.isAlive) {
+    return Number.POSITIVE_INFINITY
+  }
+  if (player.actions.length === 0 || player.actions[0].participation !== null) {
+    return Number.POSITIVE_INFINITY
+  }
+  const slots = player.state.autoUseSlots
+  const { allowAbilityTalismans, frozenAbilities, firstAbilitySlot, abilitySlotCount } =
+    resolveAbilityTalismanWave(player)
+  const totalCandidateCount =
+    slots.length + (allowAbilityTalismans ? Math.max(0, abilitySlotCount - firstAbilitySlot) : 0)
+  if (totalCandidateCount === 0) return Number.POSITIVE_INFINITY
+
+  let primaryTarget: CombatantState | null = null
+  let targetResolved = false
+  let next = Number.POSITIVE_INFINITY
+  for (let i = 0; i < totalCandidateCount; i++) {
+    const isAbilityTalismanSlot = i >= slots.length
+    let slotItemId: string | null = null
+    let abilitySlotIdx = -1
+    let isSustainedSlot = false
+    if (!isAbilityTalismanSlot) {
+      const slot = slots[i]
+      if (!slot.enabled || !slot.itemId || slot.actionType.toLowerCase() !== AutoUseBar.Combat) {
+        continue
+      }
+      slotItemId = slot.itemId
+      const checkItem = catalog.items.get(slotItemId)
+      const checkDef = checkItem?.consumable
+      if (!checkDef || checkDef.durable || !checkDef.usableInBars.has(AutoUseBar.Combat)) {
+        continue
+      }
+      if (checkDef.isContinuous) {
+        if (slot.remainingDurationSeconds > 1e-9) continue
+        isSustainedSlot = true
+      } else {
+        const cd = Math.max(
+          slot.cooldownUntilUnixSeconds,
+          player.state.talismanCooldowns?.[slotItemId] ?? 0,
+        )
+        if (cd > nowUnix) continue
+      }
+    } else {
+      abilitySlotIdx = i - slots.length + firstAbilitySlot
+      const aid =
+        frozenAbilities != null
+          ? frozenAbilities[abilitySlotIdx]?.slot.abilityId
+          : player.state.abilitySlots[abilitySlotIdx]?.abilityId
+      if (!aid || !aid.startsWith('item.')) continue
+      slotItemId = aid
+      if ((player.state.talismanCooldowns?.[slotItemId] ?? 0) > nowUnix) continue
+    }
+
+    const item = catalog.items.get(slotItemId)
+    const definition = item?.consumable
+    if (!item || !definition || definition.durable || !definition.usableInBars.has(AutoUseBar.Combat)) {
+      continue
+    }
+    if (
+      isAbilityTalismanSlot &&
+      (definition.isContinuous || item.displaySubCategory !== TECHNIQUE_SUBCATEGORY_TALISMAN)
+    ) {
+      continue
+    }
+    if (isSustainedSlot && definition.durationSeconds <= 0) continue
+
+    const triggers =
+      abilitySlotIdx >= 0 && frozenAbilities != null
+        ? (frozenAbilities[abilitySlotIdx]?.triggers ?? definition.triggers ?? [])
+        : resolveConsumableTriggers(item.id, definition, player.state.consumableTriggers)
+    if (!hasCastingRemainingCondition(triggers)) continue
+
+    const pending = pendingSpends?.get(assetKeyString(item.id, '')) ?? 0
+    if (wallet.get(item.id) + pending < 1) continue
+
+    if (!targetResolved) {
+      targetResolved = true
+      for (let e = 0; e < battle.enemies.length; e++) {
+        if (
+          battle.enemies[e].isAlive &&
+          (primaryTarget === null || battle.enemies[e].effectiveThreat > primaryTarget.effectiveThreat)
+        ) {
+          primaryTarget = battle.enemies[e]
+        }
+      }
+    }
+    const candidate = nextCastingRemainingWakeSeconds(
+      triggers,
+      battle.player,
+      primaryTarget,
+      battle.elapsedSeconds,
+      true,
+    )
+    if (candidate < next) next = candidate
+  }
+  return next
 }
 
 function applyStrikeDamageToBattle(

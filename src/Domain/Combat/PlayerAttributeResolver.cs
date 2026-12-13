@@ -5,6 +5,17 @@ using Domain.Player;
 namespace Domain.Combat;
 
 /// <summary>
+/// 通用独立属性乘区层（总纲 §3.2 乘区 2.5）：
+/// 灵根（<c>linggen</c>）、金丹（<c>jindan</c>）及后续高阶大境界成长系统各自作为一个命名层，
+/// 统一挂入属性管线独立累乘，避免每新增大境界系统重复手写乘区公式。
+/// </summary>
+/// <param name="Id">乘区层唯一标识（如 <c>linggen</c>、<c>jindan</c>）。</param>
+/// <param name="Ratios">该层对通用基础属性的比率加成字典（键名与基础属性键一致，0.45 表示 +45%）。</param>
+public sealed record IndependentStatMultiplierLayer(
+    string Id,
+    IReadOnlyDictionary<string, double> Ratios);
+
+/// <summary>
 /// 玩家综合战斗属性面板：由境界锚点、装备、Buff 与六维根骨经乘区结算导出。
 /// 百分比修饰属性一律以点数存储（100 点 = 100%，总纲第七篇 §7.1.2/§7.7.5）。
 /// </summary>
@@ -97,6 +108,8 @@ public sealed record PlayerAttributes(
     public IReadOnlyDictionary<string, int>? TraitLevels { get; init; }
     /// <summary>穿戴装备提供的战内机制被动标记位。</summary>
     public EquipmentPassives EquipmentPassives { get; init; }
+    /// <summary>生效中的通用独立乘区层列表（如 <c>linggen</c> 灵根、<c>jindan</c> 金丹），供面板拆解展示。</summary>
+    public IReadOnlyList<IndependentStatMultiplierLayer>? IndependentMultiplierLayers { get; init; }
     /// <summary>折叠为战斗单位属性规格：普攻全流派统一走物理攻击力与物理伤害；术法攻击仅供技能结算。</summary>
     /// <param name="combatExperience">战斗经验对抗池取值（总纲 §7.7.6）：由调用方从 Progression.CombatExperience 注入；
     /// 属性面板不承载该字段——它不随装备/Buff/境界等属性输入修订号变化，缓存命中时也必须取调用方现值。</param>
@@ -166,7 +179,9 @@ public static class PlayerAttributeResolver
             state.Progression.UnlockedTraits?.ToDictionary(t => t.Id, t => t.Level, StringComparer.Ordinal),
             // 未入天门（或快照缺省）时按空灵根结算：五系点数全 0，行为等同未取得灵根。
             state.Progression.HeavenGateEntered ? state.Progression.HeavenGateConfirmed ?? LinggenValues.Empty : LinggenValues.Empty,
-            state.Progression.GenjiPoints);
+            state.Progression.GenjiPoints,
+            state.Progression.JindanActivePathId,
+            JindanRules.ResolveActiveGrade(state.Progression.JindanActivePathId, state.Progression.JindanPathGrades));
 
     /// <summary>从在线玩家聚合解析属性面板（含装备强化、Buff 与六维加成）。
     /// 带「属性输入修订号」缓存：同配表实例且全部输入源版本号未变时直接复用上轮结果；
@@ -185,7 +200,9 @@ public static class PlayerAttributeResolver
             player.World.EffectiveNodeBuildingEffects, player.Progression.TraitIds,
             ExtractEquippedTraitLevels(player.Progression.TraitIds, player.Progression.UnlockedTraits),
             player.Progression.HeavenGate.EffectiveValues,
-            player.Progression.Genji.Points);
+            player.Progression.Genji.Points,
+            player.Progression.Jindan.ActivePathId,
+            player.Progression.Jindan.ActiveGrade);
         if (catalog.BaseAttributes is not null)
             player.StoreCachedAttributes(catalog, resolved);
         return resolved;
@@ -199,7 +216,9 @@ public static class PlayerAttributeResolver
                 combat.AttackPower, combat.Defense), catalog, world.EffectiveNodeBuildingEffects, progression.TraitIds,
             ExtractEquippedTraitLevels(progression.TraitIds, progression.UnlockedTraits),
             progression.HeavenGate.EffectiveValues,
-            progression.Genji.Points);
+            progression.Genji.Points,
+            progression.Jindan.ActivePathId,
+            progression.Jindan.ActiveGrade);
 
     /// <summary>仅提取当前已装配特质（最多 4 个）的等级映射，避免每次缓存失效都复制整张已解锁特质字典。</summary>
     private static Dictionary<string, int>? ExtractEquippedTraitLevels(
@@ -224,7 +243,9 @@ public static class PlayerAttributeResolver
             new(player.Resources.Hitpoints, player.Resources.MaxHitpoints, player.Resources.Manapoints,
                 player.Resources.MaxManapoints, player.Combat.AttackPower, player.Combat.Defense), catalog,
             player.World.EffectiveNodeBuildingEffects, traits.Ids, traits.Levels, player.Progression.HeavenGate.EffectiveValues,
-            player.Progression.Genji.Points);
+            player.Progression.Genji.Points,
+            player.Progression.Jindan.ActivePathId,
+            player.Progression.Jindan.ActiveGrade);
 
     /// <summary>从聚合快照解析战斗中基础面板：沿用本场入战定格特质，其余输入读取当前快照。</summary>
     public static PlayerAttributes ResolveForCombat(PlayerAggregateState state,
@@ -234,7 +255,9 @@ public static class PlayerAttributeResolver
                 ? state.World.NodeBuildingEffects
                 : null, traits.Ids, traits.Levels,
             state.Progression.HeavenGateEntered ? state.Progression.HeavenGateConfirmed ?? LinggenValues.Empty : LinggenValues.Empty,
-            state.Progression.GenjiPoints);
+            state.Progression.GenjiPoints,
+            state.Progression.JindanActivePathId,
+            JindanRules.ResolveActiveGrade(state.Progression.JindanActivePathId, state.Progression.JindanPathGrades));
 
     /// <summary>同一组直接分段的属性输入修订号，允许状态所有者复用已解析面板。</summary>
     public static long InputRevision(PlayerProgression progression, PlayerWorldState world,
@@ -244,12 +267,13 @@ public static class PlayerAttributeResolver
             + loadout.AbilityExperiences.Version
             + loadout.TechniqueExperiences.Version
             + progression.TraitIds.Version + progression.UnlockedTraits.Version + loadout.AbilitySlots.Version
-            + progression.HeavenGate.Version + progression.Genji.Version;
+            + progression.HeavenGate.Version + progression.Genji.Version + progression.Jindan.Version;
 
     private static PlayerAttributes Resolve(int level, IReadOnlyList<ItemId> equipment, PlayerLoadoutDocument loadout, IReadOnlyList<ActiveBuff> buffs,
         PlayerCombatStateDocument combat, GameDataCatalog catalog, Domain.World.BuildingEffectSet? nodeBuildingEffects = null,
         IReadOnlyList<string>? traitIds = null, IReadOnlyDictionary<string, int>? traitLevels = null,
-        LinggenValues linggen = default, int genjiPoints = 0)
+        LinggenValues linggen = default, int genjiPoints = 0,
+        string? jindanActivePathId = null, int jindanActiveGrade = 0)
     {
         var traits = traitIds is { Count: > 0 } ? traitIds.ToArray() : null;
         var equipmentPassives = CombatEquipmentRules.ResolveFlags(equipment);
@@ -278,8 +302,9 @@ public static class PlayerAttributeResolver
         var a = catalog.BaseAttributes.At(level);
         var flat = new Dictionary<string, double>(StringComparer.Ordinal);
         var ratios = new Dictionary<string, double>(StringComparer.Ordinal);
-        // 灵根对通用战斗基础属性（生命/灵力/双攻/双防/命中/暴击/免爆/破招/拆招）的百分比加成走独立乘区，
-        // 不与装备/特质/默认百分比加算；回复等特殊百分比仍并入 ratios 加算（总纲 §3.2 / §7.7.5.1）。
+        // 通用独立乘区管线（总纲 §3.2 乘区 2.5）：灵根("linggen")、金丹("jindan")及后续大境界成长系统
+        // 各自作为独立命名层挂入累乘，不与装备/特质加算。
+        var independentLayers = new List<IndependentStatMultiplierLayer>(2);
         var linggenRatios = new Dictionary<string, double>(StringComparer.Ordinal);
         // 点数通道汇总：装备 flatStats 中 *Points 键（随强化缩放，总纲 §4）+ Buff/特质/技艺点数通道（100 点 = 100%）。
         var points = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -350,6 +375,15 @@ public static class PlayerAttributeResolver
                 linggenRatios["criticalAvoidance"] = HeavenGateRules.ResolveEarthCriticalAvoidanceRatio(earth);
                 flat["fixedDamageReduction"] = flat.GetValueOrDefault("fixedDamageReduction") + HeavenGateRules.ResolveEarthFixedDamageReduction(earth);
             }
+            if (linggenRatios.Count > 0)
+                independentLayers.Add(new IndependentStatMultiplierLayer("linggen", linggenRatios));
+        }
+        // 金丹道途属性注入（总纲 §3.2.5）：基础属性比率挂入独立乘区 "jindan" 层，特殊点数并入 points 通道。
+        if (jindanActiveGrade > 0 && !string.IsNullOrWhiteSpace(jindanActivePathId))
+        {
+            var jindanRatios = JindanRules.AccumulateAttributes(jindanActivePathId, jindanActiveGrade, points);
+            if (jindanRatios is { Count: > 0 })
+                independentLayers.Add(new IndependentStatMultiplierLayer(JindanRules.IndependentMultiplierLayerId, jindanRatios));
         }
         foreach (var id in equipment)
         {
@@ -483,16 +517,22 @@ public static class PlayerAttributeResolver
                 foreach (var pair in buff.StatRatios)
                     buffRatios[pair.Key] = buffRatios.GetValueOrDefault(pair.Key) + pair.Value * buff.Stacks;
         }
-        // 属性管线（TASK-20261026-03 三大乘区收拢）：
+        // 属性管线（总纲 §3.2 通用独立乘区收拢）：
         // (基础锚点+六维固定值) ×(1+六维%) +装备固定值
         // → × SoftRatio(装备% + 特质% + 默认%) [常驻外物大乘区，内部加算]
-        // → × (1 + 灵根%) [灵根独立乘区，仅作用于通用战斗基础属性]
+        // → × Π SoftRatio(独立乘区层[i]%) [灵根/金丹/后续大境界逐层独立累乘]
         // → × SoftRatio(Buff%) [战时/状态Buff乘区，各Buff间加算]，负向按比例软着陆。
-        double Stat(string key, double value) =>
-            ((value + RootFlat(key)) * (1 + RootRatio(key)) + flat.GetValueOrDefault(key))
-            * SoftRatio(ratios.GetValueOrDefault(key))
-            * (1 + linggenRatios.GetValueOrDefault(key))
-            * SoftRatio(buffRatios.GetValueOrDefault(key));
+        double Stat(string key, double value)
+        {
+            var result = ((value + RootFlat(key)) * (1 + RootRatio(key)) + flat.GetValueOrDefault(key))
+                * SoftRatio(ratios.GetValueOrDefault(key));
+            for (var i = 0; i < independentLayers.Count; i++)
+            {
+                if (independentLayers[i].Ratios.TryGetValue(key, out var layerRatio) && layerRatio != 0)
+                    result *= SoftRatio(layerRatio);
+            }
+            return result * SoftRatio(buffRatios.GetValueOrDefault(key));
+        }
         // 回复收口公式（总纲 §20.3 + §7.9.2 中境界阶梯）：角色自身固定回血（基础锚点/六维/装备/内功 passive）
         // 同源同倍率，等价于对固定池聚合输出整体乘一次 M(玩家境界)；后段加项不参与阶梯——节点建筑已随建筑等级自成长、
         // 消耗品 Buff 已在目录加载层按物品等级预乘、技能治疗走每秒通道豁免。(面板回复×M + Σ固定加成) × (1 + Σ后段比率)。
@@ -552,6 +592,7 @@ public static class PlayerAttributeResolver
             Traits = traits,
             TraitLevels = traitLevels,
             EquipmentPassives = equipmentPassives,
+            IndependentMultiplierLayers = independentLayers.Count > 0 ? independentLayers : null,
             Effects = new CombatEffectProfile(P("hpDrainPoints"), P("mpDrainPoints"), P("damageReflectPoints"), P("healingBonusPoints"), P("threatOnTakenPoints"))
         };
     }

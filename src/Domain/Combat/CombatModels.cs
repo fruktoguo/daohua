@@ -314,14 +314,16 @@ public sealed record CombatBuffState(
         => double.IsFinite(stacks) && stacks > 0 ? Math.Floor(stacks + 1e-9) : 0;
 }
 
-/// <summary>战斗单位生成模板：静态属性 + 可选技能槽 + 实体身份扩展。</summary>
+/// <summary>战斗单位生成模板：静态属性 + 可选技能槽 + 实体身份扩展 + 可选血线转阶段规格。</summary>
 public sealed record CombatantTemplate(
     CombatantStats Stats,
     IReadOnlyList<SkillSlot>? Skills = null,
     string? DefinitionId = null,
     CombatMonsterRank? Rank = null,
     bool IsSummon = false,
-    CombatantKind? Kind = null);
+    CombatantKind? Kind = null,
+    string? Name = null,
+    IReadOnlyList<CombatSkillPhase>? SkillPhases = null);
 
 /// <summary>
 /// 战斗交锋中的单位动态运行时状态（维护当前气血、灵力、威胁与下一次出手时刻）。
@@ -376,8 +378,20 @@ public sealed class CombatantState
     public long EntityId { get; set; } = -1;
     /// <summary>配表怪物定义 ID（玩家为 null）。</summary>
     public string? DefinitionId { get; set; }
+    /// <summary>战斗单位展示名（动态生成怪物如九重劫云显式赋值；空时按 DefinitionId 查表）。</summary>
+    public string? Name { get; set; }
     /// <summary>单位阶层：妖兽(普通)/精英/妖王，玩家为 null。</summary>
     public CombatMonsterRank? Rank { get; set; }
+    /// <summary>通用怪物血线转阶段与 0 冷却轮转规格（常规单位恒为 null，零额外分支开销）。</summary>
+    public IReadOnlyList<CombatSkillPhase>? SkillPhases { get; set; }
+    /// <summary>当前生效的血线阶段下标（-1 表示尚未进入任何阶段）。</summary>
+    public int PhaseIndex { get; internal set; } = -1;
+    /// <summary>当前血线阶段内的轮转游标（按模递增取阶段技能槽）。</summary>
+    public int PhaseRotationCursor { get; internal set; }
+    /// <summary>当前血线阶段赋予的额外行动速度点数（如罡风劫云半血风助雷势 +40 点）。</summary>
+    public double PhaseActionSpeedBonusPoints { get; internal set; }
+    /// <summary>单位是否正处于通用时间冻结状态（如五阶寂灭黑雷 3 秒「归寂」）。</summary>
+    public bool IsTimeFrozen => BuffTotal(BuffEffectChannel.FreezeUnitClock) > 0;
     /// <summary>单位身份类别（玩家 / 怪物 / 召唤物）；唯一身份真源。</summary>
     public CombatantKind Kind { get; set; }
     /// <summary>是否为召唤物（由 <see cref="Kind"/> 派生）。</summary>
@@ -423,6 +437,8 @@ public sealed class CombatantState
     public int PendingSkillIndex { get; internal set; } = -1;
     /// <summary>仅即时消耗品求值替身携带的吟唱投影；战斗单位直接读取实际施放槽。</summary>
     internal string? ProjectedCastingAbilityId { get; set; }
+    /// <summary>仅即时消耗品求值替身携带的剩余读条时间投影（秒）；null 表示按战斗单位实际待施放槽实时计算。</summary>
+    internal double? ProjectedCastingRemainingSeconds { get; set; }
     /// <summary>本场主动技能槽声明的停普攻对象技能，按需编译一次。</summary>
     internal string[]? BasicAttackHoldAbilityIds;
     /// <summary>逐槽技能冷却就绪时刻（所有带技能单位共用）；冷却自吟唱完成时刻起算。</summary>
@@ -656,7 +672,7 @@ public sealed class CombatantState
     {
         get
         {
-            if (Buffs.Count == 0) return Stats;
+            if (Buffs.Count == 0 && PhaseActionSpeedBonusPoints == 0) return Stats;
             if (_effectiveStatsCache is not null) return _effectiveStatsCache;
             var totals = EnsureBuffTotals();
             var resistanceTotal = totals[(int)BuffEffectChannel.ResistancePoints];
@@ -668,7 +684,7 @@ public sealed class CombatantState
                 SpellAttack = Math.Max(0, (Stats.SpellAttack + totals[(int)BuffEffectChannel.SpellAttackPower]) * PostSoftRatio(totals[(int)BuffEffectChannel.SpellAttackPostRatio])),
                 Accuracy = Math.Max(0, Stats.Accuracy + totals[(int)BuffEffectChannel.Accuracy]),
                 Critical = Math.Max(0, (Stats.Critical + totals[(int)BuffEffectChannel.Critical]) * PostSoftRatio(totals[(int)BuffEffectChannel.CriticalPostRatio])),
-                ActionSpeedPoints = Stats.ActionSpeedPoints + totals[(int)BuffEffectChannel.ActionSpeedPoints],
+                ActionSpeedPoints = Stats.ActionSpeedPoints + PhaseActionSpeedBonusPoints + totals[(int)BuffEffectChannel.ActionSpeedPoints],
                 CriticalDamagePoints = Stats.CriticalDamagePoints + totals[(int)BuffEffectChannel.CriticalDamagePoints],
                 BasicAttackBonusPoints = Stats.BasicAttackBonusPoints + totals[(int)BuffEffectChannel.BasicAttackBonusPoints],
                 SkillBonusPoints = Stats.SkillBonusPoints + totals[(int)BuffEffectChannel.SkillBonusPoints],
@@ -852,6 +868,109 @@ public sealed class CombatantState
             InvalidateBuffAggregates();
         }
     }
+
+    /// <summary>更新血线阶段下标、轮转游标与阶段额外行速点数；行速变化时自动作废折叠面板缓存。</summary>
+    internal void SetPhaseState(int phaseIndex, int rotationCursor, double bonusActionSpeedPoints)
+    {
+        PhaseIndex = phaseIndex;
+        PhaseRotationCursor = rotationCursor;
+        if (PhaseActionSpeedBonusPoints != bonusActionSpeedPoints)
+        {
+            PhaseActionSpeedBonusPoints = bonusActionSpeedPoints;
+            _effectiveStatsCache = null;
+        }
+    }
+
+    /// <summary>
+    /// 通用单位级时间冻结推进（总纲 §7.9.5.4，如「归寂」）：
+    /// 当战斗全局时钟推进 <paramref name="dt"/> 秒时，将该被冻结单位的全部读条时刻、
+    /// 尚未就绪的技能冷却、非冻结类其余 Buff 到期时刻及内置冷却统一顺延 <paramref name="dt"/> 秒，
+    /// 使其在冻结窗口内一切与时间相关的驱动严格静止，仅「归寂」自身正常倒计时。
+    /// </summary>
+    /// <param name="beforeSeconds">本步推进前的战斗时钟秒数。</param>
+    /// <param name="dt">本步推进的战斗时钟时长（秒）。</param>
+    internal void ShiftTimersForTimeFreeze(double beforeSeconds, double dt)
+    {
+        if (dt <= 0 || !double.IsFinite(dt)) return;
+        if (double.IsFinite(NextAttackAtSeconds))
+            NextAttackAtSeconds += dt;
+        if (SkillCooldownUntil is { } cds)
+        {
+            for (var i = 0; i < cds.Length; i++)
+                if (cds[i] > beforeSeconds - 1e-12 && double.IsFinite(cds[i]))
+                    cds[i] += dt;
+        }
+        if (double.IsFinite(RespawnAtSeconds)) RespawnAtSeconds += dt;
+        if (double.IsFinite(RespawnDeadlineSeconds)) RespawnDeadlineSeconds += dt;
+        if (double.IsFinite(RespawnWaitingUntilSeconds)) RespawnWaitingUntilSeconds += dt;
+        if (LastTianleiTriggerAtSeconds >= 0) LastTianleiTriggerAtSeconds += dt;
+        if (LastXueshaTriggerAtSeconds >= 0) LastXueshaTriggerAtSeconds += dt;
+        if (LastZhenyueTriggerAtSeconds >= 0) LastZhenyueTriggerAtSeconds += dt;
+        if (LastShanshenbuTriggerAtSeconds >= 0) LastShanshenbuTriggerAtSeconds += dt;
+        if (LastDirectDamageAtSeconds >= 0) LastDirectDamageAtSeconds += dt;
+        if (LastEleiTriggerAtSeconds >= 0) LastEleiTriggerAtSeconds += dt;
+        for (var i = 0; i < _buffs.Count; i++)
+        {
+            var buff = _buffs[i];
+            // 时间冻结自身（如归寂）与天象永驻环境状态不顺延；其余全部 Buff 顺延冻结时长。
+            if (buff.EffectValue(BuffEffectChannel.FreezeUnitClock) > 0
+                || CombatDebuffRules.IsEnvironmentRuleBuff(buff.BuffId))
+                continue;
+            if (double.IsFinite(buff.ExpiresAtSeconds) && buff.ExpiresAtSeconds < 900_000)
+                _buffs[i] = buff with { ExpiresAtSeconds = buff.ExpiresAtSeconds + dt };
+        }
+    }
+
+    /// <summary>
+    /// 四阶「都天神雷」效果：使目标身上全部有效 Debuff 各叠加 1 层（受各自上限截断）并刷新持续时间。
+    /// 天象环境规则状态自动排除。
+    /// </summary>
+    internal bool ExtendAndRefreshAllDebuffs(double nowSeconds)
+    {
+        if (_buffs.Count == 0) return false;
+        var changed = false;
+        for (var i = 0; i < _buffs.Count; i++)
+        {
+            var buff = _buffs[i];
+            if (!CombatDebuffRules.IsDebuff(buff)) continue;
+            var maxStacks = CombatDebuffRules.MaxStacksFor(buff.BuffId);
+            var nextStacks = Math.Min(maxStacks, buff.Stacks + 1.0);
+            var baseDuration = CombatDebuffRules.DefaultRefreshDurationSeconds(buff.BuffId);
+            var nextExpires = Math.Max(buff.ExpiresAtSeconds, nowSeconds + baseDuration);
+            _buffs[i] = buff with { Stacks = nextStacks, ExpiresAtSeconds = nextExpires };
+            changed = true;
+        }
+        if (changed) InvalidateBuffAggregates();
+        return changed;
+    }
+
+    /// <summary>统计目标当前携带的不同 Debuff 种类数（去 perCaster 后缀，排除天象环境状态）。</summary>
+    internal int CountDistinctDebuffKinds()
+    {
+        if (_buffs.Count == 0) return 0;
+        HashSet<string>? kinds = null;
+        for (var i = 0; i < _buffs.Count; i++)
+        {
+            var buff = _buffs[i];
+            if (!CombatDebuffRules.IsDebuff(buff)) continue;
+            var id = buff.BuffId;
+            var colon = id.IndexOf(':');
+            if (colon > 0) id = id[..colon];
+            kinds ??= new HashSet<string>(StringComparer.Ordinal);
+            kinds.Add(id);
+        }
+        return kinds?.Count ?? 0;
+    }
+
+    /// <summary>统计目标当前「麻痹 + 业火 + 雷印」三类天劫印记的总层数（供寂灭黑雷每层 +10% 终伤）。</summary>
+    internal double GetTribulationDebuffTotalStacks()
+        => BuffStacks(CombatDebuffRules.MabiBuffId)
+            + BuffStacks(CombatDebuffRules.YehuoBuffId)
+            + BuffStacks(CombatDebuffRules.LeiyinBuffId);
+
+    /// <summary>清除单位身上的「因果」状态（寂灭黑雷落雷结算后调用）。</summary>
+    internal void ClearKarmaBuff()
+        => RemoveBuffsWhere(static b => b.BuffId == CombatDebuffRules.YinguoBuffId);
 }
 
 /// <summary>战斗单位可持久化的运行时快照。</summary>
@@ -898,6 +1017,14 @@ public sealed record CombatantSnapshot(
     public double? LastEleiTriggerAtSeconds { get; init; }
     /// <summary>星陨镇灵冠【星陨】本波战斗是否已触发；缺省为 false。</summary>
     public bool StarfallTriggered { get; init; }
+    /// <summary>血线转阶段当前阶段下标；缺省 -1（普通单位）。</summary>
+    public int PhaseIndex { get; init; } = -1;
+    /// <summary>血线转阶段内轮转游标；缺省 0。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int PhaseRotationCursor { get; init; }
+    /// <summary>血线转阶段当前赋予的额外行动速度点数；缺省 0。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double PhaseActionSpeedBonusPoints { get; init; }
     /// <summary>快照字段的有限性/取值域校验（不含上限比对——上限依赖施法时面板）。</summary>
     internal bool IsValid => Traits is not null && Traits.IsValid && double.IsFinite(Hitpoints) && Hitpoints >= 0
         && double.IsFinite(Manapoints) && Manapoints >= 0
@@ -909,6 +1036,9 @@ public sealed record CombatantSnapshot(
         && double.IsFinite(ThreatBonusPoints) && ThreatBonusPoints >= 0
         && double.IsFinite(BonusAbsorptionPoints)
         && PendingSkillIndex >= -1
+        && PhaseIndex >= -1
+        && PhaseRotationCursor >= 0
+        && double.IsFinite(PhaseActionSpeedBonusPoints)
         && double.IsFinite(SkillCastCount) && SkillCastCount >= 0
         && (RespawnAtSeconds is null || (double.IsFinite(RespawnAtSeconds.Value) && RespawnAtSeconds.Value >= 0))
         && Enum.IsDefined(RespawnPolicy)
@@ -1151,6 +1281,11 @@ public sealed class CombatEncounterState
     internal bool BattleStartReactionsApplied { get; set; }
     /// <summary>本波终局护盾收尾（如血气化盾剩余护盾转治疗）是否已结算。</summary>
     internal bool WaveEndShieldsSettled { get; set; }
+    /// <summary>
+    /// 金丹九重天劫专属道途磨炼规则（运行时挂载，不进入快照，常规战斗恒为 null 零成本旁路）；
+    /// 快照恢复天劫战斗时按远征的 <see cref="CombatExpeditionState.TribulationPathId"/> 重建。
+    /// </summary>
+    public CombatTribulationTrial? TribulationTrial { get; set; }
     /// <summary>本机成员当前集火目标：存活敌人中有效威胁最高者。</summary>
     public CombatantState? PrimaryEnemy
     {
@@ -1280,7 +1415,9 @@ public sealed class CombatEncounterState
             {
                 SideIndex = i,
                 DefinitionId = allies[i].DefinitionId,
-                Rank = allies[i].Rank
+                Name = allies[i].Name,
+                Rank = allies[i].Rank,
+                SkillPhases = allies[i].SkillPhases
             };
         }
         var enemyStates = new CombatantState[enemies.Count];
@@ -1292,7 +1429,9 @@ public sealed class CombatEncounterState
             {
                 SideIndex = i,
                 DefinitionId = enemies[i].DefinitionId,
-                Rank = enemies[i].Rank
+                Name = enemies[i].Name,
+                Rank = enemies[i].Rank,
+                SkillPhases = enemies[i].SkillPhases
             };
         }
         return new CombatEncounterState(encounterId, seed, allyStates, selfIndex, enemyStates, playerRespawnSeconds, wipeEndsBattle);
@@ -1335,7 +1474,9 @@ public sealed class CombatEncounterState
                 {
                     SideIndex = i,
                     DefinitionId = template.DefinitionId,
-                    Rank = template.Rank
+                    Name = template.Name,
+                    Rank = template.Rank,
+                    SkillPhases = template.SkillPhases
                 };
             }
             return states;
@@ -1474,7 +1615,10 @@ public sealed class CombatEncounterState
             LastShanshenbuTriggerAtSeconds = state.LastShanshenbuTriggerAtSeconds >= 0 ? state.LastShanshenbuTriggerAtSeconds : null,
             LastDirectDamageAtSeconds = state.LastDirectDamageAtSeconds >= 0 ? state.LastDirectDamageAtSeconds : null,
             LastEleiTriggerAtSeconds = state.LastEleiTriggerAtSeconds >= 0 ? state.LastEleiTriggerAtSeconds : null,
-            StarfallTriggered = state.StarfallTriggered
+            StarfallTriggered = state.StarfallTriggered,
+            PhaseIndex = state.PhaseIndex,
+            PhaseRotationCursor = state.PhaseRotationCursor,
+            PhaseActionSpeedBonusPoints = state.PhaseActionSpeedBonusPoints
         };
 
     private static void ApplySnapshot(CombatantState state, CombatantSnapshot snapshot, double maxHitpoints, double maxManapoints)
@@ -1517,6 +1661,7 @@ public sealed class CombatEncounterState
         state.LastDirectDamageAtSeconds = snapshot.LastDirectDamageAtSeconds ?? -1;
         state.LastEleiTriggerAtSeconds = snapshot.LastEleiTriggerAtSeconds ?? -1;
         state.StarfallTriggered = snapshot.StarfallTriggered;
+        state.SetPhaseState(snapshot.PhaseIndex, snapshot.PhaseRotationCursor, snapshot.PhaseActionSpeedBonusPoints);
         // 倒地复活截止点随快照恢复（友方单位口径）；null 表示未倒地。
         state.RespawnAtSeconds = snapshot.RespawnAtSeconds ?? double.PositiveInfinity;
         // 复活时机策略与等待上限随快照恢复：等待期间跨进程重启不丢失门禁输入。
@@ -1699,6 +1844,12 @@ public sealed record CombatExpeditionState(
     public int? DungeonTotalWaves { get; init; }
     /// <summary>本局秘境是否已于第 1 波开局扣除体力（用于跨波与重启幂等防重复扣费；开启下把时归 false）。</summary>
     public bool DungeonEnergyCharged { get; init; }
+    /// <summary>金丹九重天劫所选道途 ID（仅渡劫行动携带，如 <c>jindan.tianzhu</c>；其余行动恒为 null）。</summary>
+    public string? TribulationPathId { get; init; }
+    /// <summary>金丹九重天劫本次起始重数（1..9；开辟新道途为 1，同道途补劫为当前最高品阶 + 1）。</summary>
+    public int? TribulationStartWave { get; init; }
+    /// <summary>金丹九重天劫开局定格的渡劫者境界等级（用于跨波与离线恢复一致的期望基准倍数）。</summary>
+    public int? TribulationRealmLevel { get; init; }
     /// <summary>
     /// 最近一次推进产生的基础战斗事件流（命中/闪避/破招/拆招/暴击），用于快照下发前端战场浮字与打击反馈。
     /// 仅作为快照下发的瞬时表现通道，不参与存档持久化与确定性状态比较。
@@ -1743,7 +1894,10 @@ public sealed record CombatExpeditionState(
             && EqualityComparer<IReadOnlyList<ExpeditionAllyState>>.Default.Equals(Allies, other.Allies)
             && DungeonId == other.DungeonId
             && DungeonTotalWaves == other.DungeonTotalWaves
-            && DungeonEnergyCharged == other.DungeonEnergyCharged;
+            && DungeonEnergyCharged == other.DungeonEnergyCharged
+            && TribulationPathId == other.TribulationPathId
+            && TribulationStartWave == other.TribulationStartWave
+            && TribulationRealmLevel == other.TribulationRealmLevel;
     }
 
     /// <summary>基于与 <see cref="Equals(CombatExpeditionState?)"/> 一致的确定性字段计算哈希码（排除瞬时 <see cref="RecentEvents"/>）。</summary>
@@ -1778,6 +1932,9 @@ public sealed record CombatExpeditionState(
         hash.Add(DungeonId);
         hash.Add(DungeonTotalWaves);
         hash.Add(DungeonEnergyCharged);
+        hash.Add(TribulationPathId);
+        hash.Add(TribulationStartWave);
+        hash.Add(TribulationRealmLevel);
         return hash.ToHashCode();
     }
     /// <summary>校验远征状态是否满足持久化不变量。</summary>
@@ -1810,6 +1967,9 @@ public sealed record CombatExpeditionState(
         && (OriginNodeId is null || (OriginNodeId.Length is > 0 and <= 128))
         && (DungeonId is null || (DungeonId.Length is > 0 and <= 128))
         && (DungeonTotalWaves is null || DungeonTotalWaves >= 1)
+        && (TribulationPathId is null || Domain.Player.JindanRules.IsKnownPath(TribulationPathId))
+        && (TribulationStartWave is null || TribulationStartWave is >= 1 and <= JindanTribulationRules.TotalWaves)
+        && (TribulationRealmLevel is null || TribulationRealmLevel >= 1)
         // 倒地复活读条：Combat 相位为战斗时钟绝对截止点；组队会话波间搜寻相位携带剩余秒数
         // 跨波续计（AdvancePreparationResources 逐段递减、入场时再折算回战斗时钟），
         // InitialSearch/Search 相位同样允许非空；Respawning/Duel 相位仍不得携带。

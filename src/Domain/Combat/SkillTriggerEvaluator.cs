@@ -19,13 +19,23 @@ public static class SkillTriggerEvaluator
 
     /// <summary>观察指定主动技能的真实吟唱。</summary>
     internal const string CastingAbilityCondition = "casting-ability";
+    /// <summary>观察自身或目标当前正在施放/引导主动技能的剩余读条时间（秒）。</summary>
+    public const string CastingRemainingSecondsCondition = "casting-remaining-seconds";
     private const string HoldBasicComparator = "is-inactive-hold-basic";
 
     /// <summary>数值等值比较容差：气血/灵力百分比由除法的浮点结果参与比较，
     /// 精确 `==` 在连续量上永不成立，故 equal 一律按本容差判定。前端模拟器必须同值对齐。</summary>
     public const double EqualTolerance = 1e-6;
 
-    /// <summary>全部触发条件同时满足才返回 true；任一不满足即短路。空表视为恒可用。</summary>
+    /// <summary>判断单条条件是否以「或（OR）」连接到前一条条件；缺省或非 "or" 一律视为「且（AND）」。</summary>
+    internal static bool IsOrLogic(JsonElement trigger)
+        => trigger.ValueKind == JsonValueKind.Object
+            && string.Equals(JsonRead.Text(trigger, "logic"), "or", StringComparison.Ordinal);
+
+    /// <summary>
+    /// 求值触发条件列表：遵循标准布尔优先级——「且（AND）」优先于「或（OR）」（按 "or" 切分为若干 AND 组，
+    /// 组内全满足才算该组成立，任一组成立即放行，组内与组间双短路）。空表视为恒可用。
+    /// </summary>
     /// <param name="triggers">触发条件 JSON 列表。</param>
     /// <param name="caster">施放方战斗单位。</param>
     /// <param name="primaryTarget">当前集火目标（target-enemy 依赖的解析对象，可空）。</param>
@@ -37,9 +47,20 @@ public static class SkillTriggerEvaluator
         CombatantState? primaryTarget, IReadOnlyList<CombatantState> allies, IReadOnlyList<CombatantState> opponents,
         double elapsedSeconds = 0, bool castingVisible = true)
     {
-        foreach (var trigger in triggers)
-            if (!Matches(trigger, caster, primaryTarget, allies, opponents, elapsedSeconds, castingVisible)) return false;
-        return true;
+        if (triggers.Count == 0) return true;
+        var groupMatched = true;
+        for (var i = 0; i < triggers.Count; i++)
+        {
+            var trigger = triggers[i];
+            if (i > 0 && IsOrLogic(trigger))
+            {
+                if (groupMatched) return true;
+                groupMatched = true;
+            }
+            if (!groupMatched) continue;
+            groupMatched = Matches(trigger, caster, primaryTarget, allies, opponents, elapsedSeconds, castingVisible);
+        }
+        return groupMatched;
     }
 
     /// <summary>校验功法/神通配表的可执行性：必须具备有效效果、正施放周期、合法伤害类别与目标类型。</summary>
@@ -260,6 +281,130 @@ public static class SkillTriggerEvaluator
         return CanObserveCasting(ability) ? JsonRead.Text(ability, "id") : null;
     }
 
+    /// <summary>
+    /// 读取被观察单位当前正在施放/引导主动技能距离整段结束的剩余读条时间（秒）。
+    /// 未在施放、普攻、瞬发、内功、阵亡、脱战或战斗终局一律返回 NaN（任何比较符均严格判定为 false）。
+    /// </summary>
+    public static double ReadCastingRemainingSeconds(CombatantState observed, double elapsedSeconds, bool castingVisible)
+    {
+        if (!castingVisible || !observed.IsAlive) return double.NaN;
+        if (observed.ProjectedCastingRemainingSeconds is { } projected)
+            return double.IsFinite(projected) && projected >= 0 ? projected : double.NaN;
+        return ComputeCastingRemainingSeconds(
+            observed.Skills,
+            observed.PendingSkillIndex,
+            observed.NextAttackAtSeconds,
+            observed.PendingActionDurationSeconds,
+            observed.Buffs,
+            observed.EffectiveStats.ActionSpeedPoints,
+            elapsedSeconds);
+    }
+
+    /// <summary>
+    /// 按槽位与引导状态计算距离整段吟唱/引导结束的剩余总秒数；非可观察读条返回 NaN。
+    /// 普通技能 = max(0, nextAttackAtSeconds - elapsedSeconds)；
+    /// 引导技能 = 当前跳剩余 + max(0, 剩余引导层数 - 1) × 单跳间隔。
+    /// </summary>
+    public static double ComputeCastingRemainingSeconds(
+        IReadOnlyList<SkillSlot> skills,
+        int pendingIndex,
+        double nextAttackAtSeconds,
+        double pendingActionDurationSeconds,
+        IReadOnlyList<CombatBuffState>? buffs,
+        double actionSpeedPoints,
+        double elapsedSeconds)
+    {
+        if ((uint)pendingIndex >= (uint)skills.Count) return double.NaN;
+        var ability = skills[pendingIndex].Ability;
+        if (!CanObserveCasting(ability)) return double.NaN;
+        if (!double.IsFinite(nextAttackAtSeconds) || !double.IsFinite(elapsedSeconds)) return double.NaN;
+        var currentRemaining = Math.Max(0d, nextAttackAtSeconds - elapsedSeconds);
+        if (CombatBuffSpec.ReadChannel(ability) is { } channel && buffs is { Count: > 0 })
+        {
+            var remainingTicks = 0d;
+            for (var i = 0; i < buffs.Count; i++)
+                if (buffs[i].BuffId == channel.BuffId)
+                    remainingTicks += buffs[i].Stacks;
+            if (remainingTicks > 1d)
+            {
+                var tickSeconds = pendingActionDurationSeconds > 0
+                    ? pendingActionDurationSeconds
+                    : Math.Max(1e-9, JsonRead.Number(ability, "castMilliseconds") / 1000d
+                        * PercentValue.Multiplier(actionSpeedPoints, PercentCurveMode.NonLinear));
+                return currentRemaining + (remainingTicks - 1d) * tickSeconds;
+            }
+        }
+        return currentRemaining;
+    }
+
+    /// <summary>判断条件列表是否包含剩余读条时间条件（供消耗品唤醒底座 O(1) 快速剪枝）。</summary>
+    public static bool HasCastingRemainingCondition(IReadOnlyList<JsonElement> triggers)
+    {
+        for (var i = 0; i < triggers.Count; i++)
+            if (triggers[i].ValueKind == JsonValueKind.Object
+                && JsonRead.Text(triggers[i], "condition") == CastingRemainingSecondsCondition)
+                return true;
+        return false;
+    }
+
+    /// <summary>
+    /// 计算条件列表中所有剩余读条时间（&lt;= / &lt; / =）规则在当前这一跳读条区间内最早的阈值跨越唤醒时刻（战斗时钟秒）；
+    /// 无待跨越点或未在读条时返回 +∞。仅消耗品调度使用，绝不改变技能出手与随机流。
+    /// </summary>
+    public static double NextCastingRemainingWakeSeconds(
+        IReadOnlyList<JsonElement> triggers,
+        CombatantState caster,
+        CombatantState? primaryTarget,
+        double elapsedSeconds,
+        bool castingVisible)
+    {
+        if (!castingVisible || triggers.Count == 0) return double.PositiveInfinity;
+        var next = double.PositiveInfinity;
+        for (var i = 0; i < triggers.Count; i++)
+        {
+            var trigger = triggers[i];
+            if (trigger.ValueKind != JsonValueKind.Object) continue;
+            if (JsonRead.Text(trigger, "condition") != CastingRemainingSecondsCondition) continue;
+            var dependency = JsonRead.Text(trigger, "dependency") ?? "self";
+            var observed = dependency switch
+            {
+                "self" => caster,
+                "target-enemy" or "target" => primaryTarget,
+                _ => null
+            };
+            if (observed is not { IsAlive: true } || observed.IsTimeFrozen) continue;
+            var remaining = ReadCastingRemainingSeconds(observed, elapsedSeconds, castingVisible: true);
+            if (!double.IsFinite(remaining) || remaining <= 0) continue;
+            var threshold = JsonRead.Number(trigger, "value");
+            if (!double.IsFinite(threshold) || threshold < 0) continue;
+            var endAt = elapsedSeconds + remaining;
+            var tickEnd = observed.NextAttackAtSeconds;
+            double candidate;
+            switch (JsonRead.Text(trigger, "comparator"))
+            {
+                case "less-than-equal":
+                    if (remaining <= threshold || threshold <= 1e-9) continue;
+                    // 微偏 +1e-9 确保浮点减法后 endAt - wakeAt <= threshold 必然成立，且下次不再重复排。
+                    candidate = Math.Min(endAt - 1e-9, endAt - threshold + 1e-9);
+                    break;
+                case "less-than":
+                    if (remaining < threshold || threshold <= 1e-6) continue;
+                    candidate = Math.Min(endAt - 1e-9, endAt - threshold + 1e-6);
+                    break;
+                case "equal":
+                    if (remaining <= threshold + EqualTolerance || threshold <= 1e-9) continue;
+                    candidate = endAt - threshold;
+                    break;
+                default:
+                    continue;
+            }
+            // 仅当跨越时刻严格落在当前这一跳读条区间内时截停；引导后续跳点由自然边界先抵达后再重算。
+            if (candidate > elapsedSeconds + 1e-9 && candidate < tickEnd - 1e-9 && candidate < next)
+                next = candidate;
+        }
+        return next;
+    }
+
     /// <summary>编译装配主动技能公开声明的停普攻条件，不受槽位可用性影响。</summary>
     internal static string[] ResolveBasicAttackHolds(IReadOnlyList<SkillSlot> skills)
     {
@@ -287,6 +432,13 @@ public static class SkillTriggerEvaluator
     public static void ValidateTrigger(JsonElement trigger, IReadOnlySet<string>? knownBuffIds = null,
         IReadOnlySet<string>? knownCastingAbilityIds = null, bool allowBasicAttackHold = false)
     {
+        if (trigger.ValueKind != JsonValueKind.Object)
+            throw new DomainException(DomainErrorCode.InvalidArgument, "触发条件对象无效。");
+        if (trigger.TryGetProperty("logic", out var rawLogic) && rawLogic.ValueKind != JsonValueKind.Null)
+        {
+            if (rawLogic.ValueKind != JsonValueKind.String || rawLogic.GetString() is not ("and" or "or"))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "触发条件逻辑连接符必须为 and 或 or。");
+        }
         var dependency = JsonRead.Text(trigger, "dependency");
         if (!IsUnitDependency(dependency) && !IsSetDependency(dependency) && !IsBattleDependency(dependency))
             throw new DomainException(DomainErrorCode.InvalidArgument, "触发条件对象无效。");
@@ -303,6 +455,20 @@ public static class SkillTriggerEvaluator
             var abilityId = JsonRead.Text(trigger, "abilityId");
             if (string.IsNullOrWhiteSpace(abilityId) || (knownCastingAbilityIds is not null && !knownCastingAbilityIds.Contains(abilityId)))
                 throw new DomainException(DomainErrorCode.InvalidArgument, "施放条件必须选择有读条的主动技能。");
+            return;
+        }
+        if (condition == CastingRemainingSecondsCondition)
+        {
+            if (dependency is not ("self" or "target-enemy" or "target"))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "剩余读条时间条件只可观察自身或目标。");
+            if (comparator is not ("greater-than-equal" or "less-than-equal" or "greater-than" or "less-than" or "equal"))
+                throw new DomainException(DomainErrorCode.InvalidArgument, "触发条件比对方式与类型不匹配。");
+            if (!trigger.TryGetProperty("value", out var rawRemVal)
+                || rawRemVal.ValueKind != JsonValueKind.Number
+                || !rawRemVal.TryGetDouble(out var remVal)
+                || !double.IsFinite(remVal)
+                || remVal < 0)
+                throw new DomainException(DomainErrorCode.InvalidArgument, "触发条件阈值无效。");
             return;
         }
         bool conditionValid;
@@ -366,35 +532,70 @@ public static class SkillTriggerEvaluator
             ValidateTrigger(trigger, knownBuffIds, knownCastingAbilityIds, allowBasicAttackHold);
     }
 
-    /// <summary>按字段白名单重序列化已校验规则，只保存实际使用的字段，消除任意冗余 JSON 属性注入与导入配装类型异常。</summary>
-    public static JsonElement CopyValidatedTrigger(JsonElement trigger)
+    /// <summary>按字段白名单重序列化已校验规则，只保存实际使用的字段，消除任意冗余 JSON 属性注入与导入配装类型异常。
+    /// 首条条件与缺省/and 连接符不写入 logic 字段以保持旧载荷零膨胀，仅非首条 "or" 保留 logic="or"。</summary>
+    public static JsonElement CopyValidatedTrigger(JsonElement trigger, bool isFirst = false)
     {
         var dependency = JsonRead.Text(trigger, "dependency");
         var condition = JsonRead.Text(trigger, "condition");
         var comparator = JsonRead.Text(trigger, "comparator");
+        var keepOr = !isFirst && IsOrLogic(trigger);
         if (condition == CastingAbilityCondition)
         {
-            return JsonSerializer.SerializeToElement(new
-            {
-                dependency,
-                condition = CastingAbilityCondition,
-                comparator,
-                value = 0,
-                abilityId = JsonRead.Text(trigger, "abilityId")
-            });
+            var abilityId = JsonRead.Text(trigger, "abilityId");
+            return keepOr
+                ? JsonSerializer.SerializeToElement(new
+                {
+                    dependency,
+                    condition = CastingAbilityCondition,
+                    comparator,
+                    value = 0,
+                    abilityId,
+                    logic = "or"
+                })
+                : JsonSerializer.SerializeToElement(new
+                {
+                    dependency,
+                    condition = CastingAbilityCondition,
+                    comparator,
+                    value = 0,
+                    abilityId
+                });
         }
         var value = comparator is "is-active" or "is-inactive"
             ? 0d
             : (trigger.TryGetProperty("value", out var rawVal) && rawVal.ValueKind == JsonValueKind.Number
                 && rawVal.TryGetDouble(out var numVal) && double.IsFinite(numVal) && numVal >= 0 ? numVal : 0d);
-        return condition == "buff-stacks"
+        if (condition == "buff-stacks")
+        {
+            var buffId = JsonRead.Text(trigger, "buffId");
+            return keepOr
+                ? JsonSerializer.SerializeToElement(new
+                {
+                    dependency,
+                    condition,
+                    comparator,
+                    value,
+                    buffId,
+                    logic = "or"
+                })
+                : JsonSerializer.SerializeToElement(new
+                {
+                    dependency,
+                    condition,
+                    comparator,
+                    value,
+                    buffId
+                });
+        }
+        return keepOr
             ? JsonSerializer.SerializeToElement(new
             {
                 dependency,
                 condition,
                 comparator,
                 value,
-                buffId = JsonRead.Text(trigger, "buffId")
+                logic = "or"
             })
             : JsonSerializer.SerializeToElement(new
             {
@@ -429,6 +630,28 @@ public static class SkillTriggerEvaluator
                 "is-active" => active,
                 "is-inactive" => !active,
                 HoldBasicComparator when dependency != "self" => !active,
+                _ => false
+            };
+        }
+        if (condition == CastingRemainingSecondsCondition)
+        {
+            var observed = dependency switch
+            {
+                "self" => caster,
+                "target-enemy" or "target" => primaryTarget,
+                _ => null
+            };
+            if (observed is null) return false;
+            var remaining = ReadCastingRemainingSeconds(observed, elapsedSeconds, castingVisible);
+            if (!double.IsFinite(remaining)) return false;
+            var remThreshold = JsonRead.Number(trigger, "value");
+            return JsonRead.Text(trigger, "comparator") switch
+            {
+                "greater-than-equal" => remaining >= remThreshold,
+                "less-than-equal" => remaining <= remThreshold,
+                "greater-than" => remaining > remThreshold,
+                "less-than" => remaining < remThreshold,
+                "equal" => Math.Abs(remaining - remThreshold) <= EqualTolerance,
                 _ => false
             };
         }

@@ -87,7 +87,7 @@ export function normalizeRosterRespawnTargets(
 }
 
 const SIMULATOR_ENTITY_ID_IN_ERROR_RE =
-  /\b(?:ability-buff:[a-z0-9._:-]+|(?:item\.tome|item\.fragment|item|equipment\.tool|equipment|ability|buff|trait|building|dungeon|encounter|enemy|monster|node|map)\.[a-z0-9._-]+)\b/gi
+  /\b(?:ability-buff:[a-z0-9._:-]+|(?:tribulation\.jindan|tribulation|jindan|item\.tome|item\.fragment|item|equipment\.tool|equipment|ability|buff|trait|building|dungeon|encounter|enemy|monster|node|map)\.[a-z0-9._-]+)\b/gi
 
 const SIMULATOR_UNKNOWN_NAME_KEY_BY_KIND = {
   ability: 'common.unknownName.ability',
@@ -125,11 +125,17 @@ function localizeEmbeddedEntityIds(text: string, t: TFunction): string {
     if (id.startsWith('dungeon.')) {
       return resolveKnownOrHumanizedEntityName(t, 'dungeon', id)
     }
-    if (id.startsWith('encounter.')) {
+    if (id.startsWith('encounter.') || id.startsWith('tribulation.jindan.')) {
       return resolveKnownOrHumanizedEntityName(t, 'encounter', id)
     }
-    if (id.startsWith('enemy.') || id.startsWith('monster.')) {
+    if (id.startsWith('enemy.') || id.startsWith('monster.') || id.startsWith('tribulation.cloud-')) {
       return resolveKnownOrHumanizedEntityName(t, 'enemy', id)
+    }
+    if (id.startsWith('jindan.')) {
+      const slug = id.slice('jindan.'.length)
+      const key = `insight.jindan.pathName.${slug}`
+      const translated = t(key)
+      return translated && translated !== key ? translated : humanizeEntityId(id, id)
     }
     if (id.startsWith('trait.')) {
       return resolveKnownOrHumanizedEntityName(t, 'trait', id)
@@ -173,14 +179,20 @@ const SIMULATOR_WORKER_EXACT_EN: Readonly<Record<string, string>> = {
   '复活目标不在当前推演阵容中。': 'Selected respawn target is not in the current simulator roster.',
   '复活目标必须是阵容中的另一名成员。': 'Respawn target must be another member in the roster.',
   '触发条件对象无效。': 'Invalid trigger condition target.',
+  '触发条件逻辑连接符必须为 and 或 or。': 'Trigger logical operator must be "and" or "or".',
   '施放条件只可观察自身或目标。': 'Casting trigger conditions can only observe self or target.',
   '仅主动技能的目标施放条件可配置停普攻。': 'Hold-basic-attack can only be used on target casting conditions of active abilities.',
   '施放条件必须选择有读条的主动技能。': 'Casting trigger condition requires selecting a casted active ability.',
+  '剩余读条时间条件只可观察自身或目标。': 'Remaining cast time conditions can only observe self or target.',
   '触发条件类型对所选对象不可用。': 'Trigger condition type is not available for the selected target.',
   '触发条件比对方式与类型不匹配。': 'Trigger comparator does not match the condition type.',
   '触发条件阈值无效。': 'Invalid trigger condition threshold.',
   '触发条件必须是数组。': 'Trigger conditions must be an array.',
   '状态层数条件必须指定具体状态。': 'Buff-stack trigger condition requires selecting a buff.',
+  '增益效果通道无效。': 'Invalid buff effect channel.',
+  '技能 Buff 数值无效。': 'Invalid ability buff value.',
+  '技能 Buff 的 stackPolicy 无效。': 'Invalid ability buff stackPolicy.',
+  '技能 Buff 必须配置正持续时长。': 'Ability buff must specify a positive duration.',
   '环境快照节点列表缺失。': 'Environment snapshot node list is missing.',
   '环境快照捕获时间无效。': 'Environment snapshot timestamp is invalid.',
   '环境快照节点标识为空或重复。': 'Duplicate or empty node ID in environment snapshot.',
@@ -194,6 +206,9 @@ const SIMULATOR_MEMBER_CLAUSE_EN: Readonly<Record<string, string>> = {
   '基础数值无效': 'Invalid base stats',
   '境界无效': 'Invalid realm level',
   '根基点数无效': 'Invalid Root Base points',
+  '金丹道途记录无效': 'Invalid Golden Core path grade entry',
+  '激活金丹道途无效': 'Invalid active Golden Core path',
+  '激活金丹尚未证得品阶': 'Active Golden Core path has no proven grade',
   '缺必需段': 'Missing required profile sections',
   '装备条目无效': 'Invalid equipment entry',
   '装备强化等级无效': 'Invalid equipment enhancement level',
@@ -226,7 +241,13 @@ const SIMULATOR_MEMBER_CLAUSE_EN: Readonly<Record<string, string>> = {
   '药品栏只能装配药品类即时消耗品': 'Potion bar can only equip instant potion consumables',
   '消耗品槽同物品槽数超限': 'Too many consumable slots for the same item',
   '战外增益条目无效': 'Invalid out-of-combat buff entry',
+  '战外增益效果通道无效': 'Invalid out-of-combat buff effect channel',
+  '战外增益效果数值无效': 'Invalid out-of-combat buff effect value',
   '战内增益条目无效': 'Invalid in-combat buff carry entry',
+  '战内增益效果通道无效': 'Invalid in-combat buff carry effect channel',
+  '战内增益效果数值无效': 'Invalid in-combat buff carry effect value',
+  '增益效果通道无效': 'Invalid buff effect channel',
+  '增益效果数值无效': 'Invalid buff effect value',
   '技能冷却列表缺失': 'Missing ability cooldown list',
   '技能冷却条目无效': 'Invalid ability cooldown entry',
   '吟唱状态无效': 'Invalid casting state',
@@ -282,6 +303,10 @@ export function formatSimulatorWorkerError(err: unknown, t: TFunction = getT()):
   const memberEquipMissing = raw.match(/^预演档案第\s*(\d+)\s*名成员装备了不存在的装备：(.+?)。?$/)
   if (memberEquipMissing) {
     return `Member #${memberEquipMissing[1]} equipped an unknown item: ${localizeEmbeddedEntityIds(memberEquipMissing[2], t)}.`
+  }
+  const memberTraitCap = raw.match(/^预演档案第\s*(\d+)\s*名成员特质点数超出上限[：:].*?(\d+).*?(\d+).*?$/)
+  if (memberTraitCap) {
+    return `Member #${memberTraitCap[1]}: equipped trait cost (${memberTraitCap[3]}) exceeds capacity (${memberTraitCap[2]}).`
   }
   const memberGeneric = raw.match(/^预演档案第\s*(\d+)\s*名成员(.+?)。?$/)
   if (memberGeneric) {

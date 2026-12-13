@@ -55,6 +55,7 @@ import { localeParens, resolveAssetName, resolveLocalizedEntityName } from './ga
 import { ACTION_TAB_META, assignAbilityToSlot, autoUseBarFor, autoUseBarLabel, findAbilityInCatalog, findActionInCatalog, findEncounterInCatalog, findEquipmentInCatalog, findItemInCatalog, getOccupiedEquipmentCounts, isActionUnlocked, isGanwuCostAction, learnedAbilityLevel, localizeActionDisplayText, resolveActionDefinition, resolveActionLevel, resolveActionRarity, resolveCatalogItemMetadata, resolveItemCategoryLabel, resolveItemSubCategory, resolveQueueActionName, resolveQueueEntryEnhancementLevel, resolveQueueEntryWorldAnchor, resolveWorldLocationName } from './game/ids'
 import { clampDifficultyTier, getDifficultyBracket } from './game/combatDifficulty'
 import { computeDungeonEnergy, getDungeonDifficultyMeta } from './game/dungeonRules'
+import { getJindanPathName, resolveTribulationQueuePathId } from './game/jindanCalculations'
 import { useGameStore, useGameStoreWhenVisible } from './game/gameStore'
 import { useDocumentVisible } from './game/combatVfxStore'
 import {
@@ -133,6 +134,11 @@ function resolveQueueEntryName(
   maps?: readonly WorldMapDefinition[],
 ): string {
   const localized = resolveQueueActionName(entry, actions, world, maps)
+  const tribulationPathId = resolveTribulationQueuePathId(entry)
+  if (entry.executionKind === 'tribulation' || tribulationPathId) {
+    const pathName = tribulationPathId ? getJindanPathName(tribulationPathId) : ''
+    return pathName ? `${localized} · ${pathName}` : localized
+  }
   // 目标型行动（装备强化）：名称后缀拼接目标装备名与目标强化等级
   if (entry.targetItemId) {
     const state = useGameStore.getState()
@@ -154,7 +160,14 @@ function resolveQueueEntryName(
 /** 解析普通讨伐队列条目的非默认难度标识（T1~T5）；非讨伐、追忆副本或 T0 默认难度返回 null */
 function resolveCombatTierLabel(entry: QueueEntry): string | null {
   if (entry.type !== 'combat') return null
-  if (entry.executionKind === 'dungeon' || Boolean(entry.expedition?.dungeonId)) return null
+  if (
+    entry.executionKind === 'dungeon' ||
+    entry.executionKind === 'tribulation' ||
+    Boolean(entry.expedition?.dungeonId) ||
+    Boolean(entry.expedition?.tribulationPathId)
+  ) {
+    return null
+  }
   const tier = clampDifficultyTier(entry.expedition?.difficulty ?? entry.difficulty ?? 0)
   return tier > 0 ? `T${tier}` : null
 }

@@ -1538,7 +1538,10 @@ public sealed record PlayerCardDto(
     double? LoadoutUnlockedUntilUnixSeconds = null,
     string PresenceStatus = PlayerPresenceStates.Offline,
     long? OfflineSinceUnixMilliseconds = null,
-    long? OfflineIdleDeadlineUnixMilliseconds = null);
+    long? OfflineIdleDeadlineUnixMilliseconds = null,
+    string? JindanActivePathId = null,
+    IReadOnlyDictionary<string, int>? JindanPathGrades = null,
+    string? JindanTitle = null);
 
 /// <summary>全服排行榜固定榜别标识与动态技艺榜前缀。</summary>
 public static class LeaderboardBoardIds

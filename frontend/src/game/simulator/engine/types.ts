@@ -125,6 +125,8 @@ export interface SimulatorProfileDto {
   respawnPolicy: number;
   respawnTargetPlayerId: string | null;
   genjiPoints?: number;
+  jindanActivePathId?: string | null;
+  jindanPathGrades?: Record<string, number> | null;
 }
 
 export interface SimulatorNodeBuildingDto {
@@ -338,6 +340,12 @@ export interface SimulatorRunResultDto {
   dungeonSummary?: SimulatorDungeonSummaryDto | null;
 }
 
+export interface IndependentStatMultiplierLayer {
+  sourceId: string;
+  displayName: string;
+  ratios: Record<string, number>;
+}
+
 export interface PlayerAttributes {
   maxHitpoints: number;
   maxManapoints: number;
@@ -394,6 +402,7 @@ export interface PlayerAttributes {
   traits: string[] | null;
   traitLevels: Record<string, number> | null;
   equipmentPassives?: number;
+  independentMultiplierLayers?: IndependentStatMultiplierLayer[];
 }
 
 export interface SimulatorResolvedProfileDto {
@@ -466,6 +475,7 @@ export interface TriggerConditionJson {
   value?: number;
   buffId?: string | null;
   abilityId?: string | null;
+  logic?: 'and' | 'or' | null;
 }
 
 export type AbilityBuffJson = Record<string, unknown>;
@@ -594,6 +604,8 @@ export interface PlayerState {
   heavenGateEntered: boolean;
   effectiveLinggen: LinggenValues;
   genjiPoints: number;
+  jindanActivePathId?: string | null;
+  jindanPathGrades?: Record<string, number> | null;
   coreAttributes: SimulatorCoreAttributesDto;
   abilitySlots: SimulatorAbilitySlotDto[];
   abilityExperiences: Record<string, number>;

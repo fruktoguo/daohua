@@ -103,4 +103,109 @@ public sealed class CastingTriggerCombatTests
         await owner.Fiber.DrainMailboxAsync();
         Assert.True(await call);
     }
+
+    [Fact]
+    public void DuelConsumable_CastingRemainingSeconds_WakesPreciselyBeforeCastCompletesAndIsSymmetric()
+    {
+        const string pillId = "item.zhixue-powder";
+        var defenderStats = Stats with { AttackPower = 0, AttackIntervalSeconds = 10 };
+        var casterStats = Stats with { AttackPower = 0, AttackIntervalSeconds = 10 };
+        var castSkill = new SkillSlot(Catalog.Abilities[Tiangang], Triggers: []);
+        var remainingRule = JsonSerializer.SerializeToElement(new
+        {
+            dependency = "target-enemy",
+            condition = "casting-remaining-seconds",
+            comparator = "less-than-equal",
+            value = 1.5
+        });
+        var pillSlot = new DuelConsumableSlotSnapshot(0, Domain.Player.AutoUseSlotState.SlotGroupPotion, pillId, 0, 0);
+        var triggers = new Dictionary<string, JsonElement[]> { [pillId] = [remainingRule] };
+        var balances = new Dictionary<string, double> { [pillId] = 1 };
+
+        var defender = new Domain.Combat.DuelCombatant(Domain.Common.PlayerId.New(), "守方", 1, defenderStats, [], [], [],
+            ConsumableSlots: [pillSlot], ConsumableTriggers: triggers, ItemBalances: balances);
+        var caster = new Domain.Combat.DuelCombatant(Domain.Common.PlayerId.New(), "攻方", 1, casterStats, [castSkill], [], []);
+        var settings = Catalog.Duel with { MaxDuelSeconds = 12 };
+
+        var forward = DuelScriptEngine.Resolve(defender, caster, 19, settings, Catalog);
+        var reversed = DuelScriptEngine.Resolve(caster, defender, 19, settings, Catalog);
+
+        var castEvent = forward.Events.First(e => e.AbilityId == Tiangang);
+        var pillEvent = forward.Events.First(e => e.AbilityId == pillId);
+        // 消耗品必须在天罡断岳落地前恰好 1.5s 精准抢拍触发（不是开场 0s，也不是落地后）
+        Assert.Equal(castEvent.AtSeconds - 1.5, pillEvent.AtSeconds, 3);
+        Assert.True(pillEvent.AtSeconds > 0.5 && pillEvent.AtSeconds < castEvent.AtSeconds);
+
+        // 交换先后手，触发时刻保持完全对称
+        var revCast = reversed.Events.First(e => e.AbilityId == Tiangang);
+        var revPill = reversed.Events.First(e => e.AbilityId == pillId);
+        Assert.Equal(castEvent.AtSeconds, revCast.AtSeconds, 6);
+        Assert.Equal(pillEvent.AtSeconds, revPill.AtSeconds, 6);
+
+        // 对手没有读条技能（纯普攻）时，<= 1.5s 严禁误触发
+        var idleOpponent = new Domain.Combat.DuelCombatant(Domain.Common.PlayerId.New(), "普攻桩", 1, casterStats, [], [], []);
+        var idleScript = DuelScriptEngine.Resolve(defender, idleOpponent, 19, settings, Catalog);
+        Assert.DoesNotContain(idleScript.Events, e => e.AbilityId == pillId);
+    }
+
+    [Fact]
+    public void DuelConsumable_ChannelTotalRemainingSeconds_WakesOnLaterChannelTick()
+    {
+        const string leijieId = "ability.leijie";
+        const string pillId = "item.zhixue-powder";
+        var quietStats = Stats with { AttackPower = 0, AttackIntervalSeconds = 20, MaxManapoints = 10_000_000 };
+        var channelSkill = new SkillSlot(Catalog.Abilities[leijieId], Triggers: []);
+        // 雷劫共 10 跳、每跳 0.5s（总计 5.0s）；配置 <= 1.2s 应在剩余总时长恰好降至 1.2s（t = 3.8s）时触发
+        var remainingRule = JsonSerializer.SerializeToElement(new
+        {
+            dependency = "target-enemy",
+            condition = "casting-remaining-seconds",
+            comparator = "less-than-equal",
+            value = 1.2
+        });
+        var pillSlot = new DuelConsumableSlotSnapshot(0, Domain.Player.AutoUseSlotState.SlotGroupPotion, pillId, 0, 0);
+        var defender = new Domain.Combat.DuelCombatant(Domain.Common.PlayerId.New(), "守方", 1, quietStats, [], [], [],
+            ConsumableSlots: [pillSlot],
+            ConsumableTriggers: new Dictionary<string, JsonElement[]> { [pillId] = [remainingRule] },
+            ItemBalances: new Dictionary<string, double> { [pillId] = 1 });
+        var caster = new Domain.Combat.DuelCombatant(Domain.Common.PlayerId.New(), "雷修", 1, quietStats, [channelSkill], [], []);
+        var script = DuelScriptEngine.Resolve(defender, caster, 23, Catalog.Duel with { MaxDuelSeconds = 8 }, Catalog);
+
+        var channelTicks = script.Events.Where(e => e.AbilityId == leijieId).ToList();
+        Assert.True(channelTicks.Count >= 10, $"雷劫应完成 10 跳，实际 {channelTicks.Count} 跳");
+        var lastTickAt = channelTicks[9].AtSeconds;
+        var pillEvent = Assert.Single(script.Events, e => e.AbilityId == pillId);
+        // 必须在总引导结束前 1.2s 精准触发（即不会在第 1 跳 0.5s 提前误触发）
+        Assert.Equal(lastTickAt - 1.2, pillEvent.AtSeconds, 3);
+        Assert.True(pillEvent.AtSeconds > channelTicks[5].AtSeconds);
+    }
+
+    [Fact]
+    public void ActiveSkill_AndOrCombinedTriggers_CastOnSecondOrBranch()
+    {
+        // 配置罡气护体：自身生命 <= 20%（满血为假） 或 (目标施放天罡断岳 且 目标剩余读条 <= 4s)（为真）
+        var lowHp = JsonSerializer.SerializeToElement(new
+        {
+            dependency = "self", condition = "current-hp-percentage", comparator = "less-than-equal", value = 20.0
+        });
+        var enemyCasting = JsonSerializer.SerializeToElement(new
+        {
+            dependency = "target-enemy", condition = "casting-ability", comparator = "is-active", abilityId = Tiangang, logic = "or"
+        });
+        var enemyRem = JsonSerializer.SerializeToElement(new
+        {
+            dependency = "target-enemy", condition = "casting-remaining-seconds", comparator = "less-than-equal", value = 10.0, logic = "and"
+        });
+        var shieldSlot = new SkillSlot(Catalog.Abilities[Shield], Triggers: [lowHp, enemyCasting, enemyRem]);
+        var battle = CombatEncounterState.Create("and-or-shield", 11, new(Stats, [shieldSlot]), [BossCastingOnly()]);
+        var enemy = battle.Enemies[0];
+        enemy.Hitpoints *= 0.5;
+        DeterministicCombatEngine.DecideInitialActions(battle);
+        Assert.Equal(0, enemy.PendingSkillIndex);
+
+        var finish = enemy.NextAttackAtSeconds;
+        var res = DeterministicCombatEngine.AdvanceTo(battle, finish - 0.01);
+        Assert.Contains(res.Events, e => e.AttackerId == battle.Player.Id && e.AbilityId == Shield);
+        Assert.True(battle.Player.Shield > 0);
+    }
 }

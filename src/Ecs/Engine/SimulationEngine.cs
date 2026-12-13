@@ -590,7 +590,7 @@ public static partial class SimulationEngine
             durableChanged |= Systems.ActionExecutionRules.ReconcileDurableBuffsAndAttributes(player, gameData, assetBalances, deltas);
             blockedActions?.Clear();
             var isActionStart = action.ProgressSeconds <= SecondQuantizationEpsilon;
-            if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon)
+            if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon or ActionExecutionKind.Tribulation)
             {
                 if (gameData is null)
                     throw new DomainException(DomainErrorCode.NotFound, $"行动 {definition.Id} 缺少战斗配表上下文。");
@@ -754,10 +754,14 @@ public static partial class SimulationEngine
         if (expedition.Phase != CombatExpeditionPhase.Combat
             || expedition.Enemies is not { Count: > 0 } waveEnemies)
             throw new DomainException(DomainErrorCode.InvariantViolation, "战斗远征敌人状态无效。");
-        // 敌人字典查找展开为显式循环：每场战斗一次、语义与原来的 Any 短路一致。
-        for (var i = 0; i < waveEnemies.Count; i++)
-            if (!gameData.CombatMonsters.ContainsKey(waveEnemies[i].EnemyId))
-                throw new DomainException(DomainErrorCode.InvariantViolation, "战斗远征敌人状态无效。");
+        // 敌人字典查找展开为显式循环：每场战斗一次、语义与原来的 Any 短路一致；金丹天劫劫云由代码动态构造，不走静态怪物表。
+        var isTribulation = Systems.CombatActionRules.TryGetTribulation(expedition, out _);
+        if (!isTribulation)
+        {
+            for (var i = 0; i < waveEnemies.Count; i++)
+                if (!gameData.CombatMonsters.ContainsKey(waveEnemies[i].EnemyId))
+                    throw new DomainException(DomainErrorCode.InvariantViolation, "战斗远征敌人状态无效。");
+        }
 
         var activeBuffs = player.Buffs.Active;
         CombatEncounterState battleState;

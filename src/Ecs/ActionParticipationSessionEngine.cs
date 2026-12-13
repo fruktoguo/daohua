@@ -29,6 +29,8 @@ public sealed class ActionParticipationSessionEngine
     private SessionConsumableSlot[]? _consumables;
     /// <summary>与 _consumables 平行的槽位唤醒掩码（TASK-20261112-15）：构建台账时按冻结条件编译。</summary>
     private SlotWakeMask[]? _wakeMasks;
+    /// <summary>是否至少有一个冻结消耗品槽配置了「剩余读条时间」条件（O(1) 剪枝，避免常规战斗额外扫描）。</summary>
+    private bool _hasCastingRemainingConsumableTrigger;
     /// <summary>共享钱包脏标记：余额自上次战斗推进后变更过时置位，下一边界以外部事实唤醒受库存门控的槽位。</summary>
     private bool _walletDirty;
     private readonly Dictionary<(int MemberIndex, AssetKey Asset), double> _workingWallet = [];
@@ -192,6 +194,7 @@ public sealed class ActionParticipationSessionEngine
     private void BuildWakeMasks()
     {
         _wakeMasks = null;
+        _hasCastingRemainingConsumableTrigger = false;
         if (_consumables is null) return;
         var masks = new SlotWakeMask[_consumables.Length];
         for (var s = 0; s < _consumables.Length; s++)
@@ -203,6 +206,8 @@ public sealed class ActionParticipationSessionEngine
             {
                 var triggers = ConsumableTriggerResolver.Resolve(row.ItemId, consumable,
                     _members[row.MemberIndex].Loadout.ConsumableTriggers);
+                if (SkillTriggerEvaluator.HasCastingRemainingCondition(triggers))
+                    _hasCastingRemainingConsumableTrigger = true;
                 mask = TriggerWakePlanner.ResolveMask(triggers, selfInEnemies: false);
                 if (consumable.Strike is not null || consumable.ManaCostRatio > 0)
                     mask = mask.Union(new SlotWakeMask { Self = UnitChannel.Mana });
@@ -824,6 +829,7 @@ public sealed class ActionParticipationSessionEngine
     private bool EvaluateSustained(int index, SessionConsumableSlot row, ItemDefinition item,
         ConsumableDefinition consumable, DateTimeOffset at, double now)
     {
+        if (_battle is not null && _battle.PlayerAllies[row.MemberIndex].IsTimeFrozen) return false;
         if (row.SustainedExpiresAtUnixSeconds > 0 && row.SustainedExpiresAtUnixSeconds <= now)
         {
             _consumables![index] = row = row with { SustainedExpiresAtUnixSeconds = 0, CooldownUntilUnixSeconds = 0 };
@@ -877,8 +883,8 @@ public sealed class ActionParticipationSessionEngine
         if (shieldMaxHpRatio > 0 && !hasBuffs && hp == 0 && hpRegenRatio == 0 && mp == 0 && strike is null
             && _battle is not { Outcome: CombatOutcome.Running })
             return false;
-        // 倒地单位不吃药、不打符，现有持续周期仍按墙钟到期。
-        if (caster is not null ? !caster.IsAlive : _members[memberIndex].Resources.Hitpoints <= 0) return false;
+        // 倒地或时间冻结单位不吃药、不打符，现有持续周期按单位冻结时钟顺延。
+        if (caster is not null ? (!caster.IsAlive || caster.IsTimeFrozen) : _members[memberIndex].Resources.Hitpoints <= 0) return false;
         CombatantState? target = _battle is { } battle ? HighestThreatAlive(battle.Enemies) : null;
         var triggerList = ConsumableTriggerResolver.Resolve(item.Id.Value, consumable,
             _members[memberIndex].Loadout.ConsumableTriggers);
@@ -1069,6 +1075,57 @@ public sealed class ActionParticipationSessionEngine
             if (merged != slot.CooldownUntilUnixSeconds)
                 _consumables[i] = slot with { CooldownUntilUnixSeconds = merged };
         }
+    }
+
+    /// <summary>单成员时间冻结期间同步顺延该成员的战斗自动消耗品冷却与持续生效截止时刻。</summary>
+    internal void ShiftFrozenMemberConsumableCooldowns(int memberIndex, double dt)
+    {
+        if (dt <= 0 || _consumables is null) return;
+        for (var i = 0; i < _consumables.Length; i++)
+        {
+            var slot = _consumables[i];
+            if (slot.MemberIndex != memberIndex) continue;
+            var cd = slot.CooldownUntilUnixSeconds > 0 ? slot.CooldownUntilUnixSeconds + dt : slot.CooldownUntilUnixSeconds;
+            var sus = slot.SustainedExpiresAtUnixSeconds > 0 ? slot.SustainedExpiresAtUnixSeconds + dt : slot.SustainedExpiresAtUnixSeconds;
+            if (cd != slot.CooldownUntilUnixSeconds || sus != slot.SustainedExpiresAtUnixSeconds)
+                _consumables[i] = slot with { CooldownUntilUnixSeconds = cd, SustainedExpiresAtUnixSeconds = sus };
+        }
+    }
+
+    /// <summary>查询组队会话中就绪消耗品槽「剩余读条时间」条件的最早阈值跨越唤醒时刻（战斗时钟秒）。</summary>
+    internal double NextConsumableCastingWakeSeconds(CombatEncounterState battle, double nowUnix)
+    {
+        if (!_hasCastingRemainingConsumableTrigger || _consumables is null || battle.Outcome != CombatOutcome.Running)
+            return double.PositiveInfinity;
+        var target = HighestThreatAlive(battle.Enemies);
+        var next = double.PositiveInfinity;
+        for (var s = 0; s < _consumables.Length; s++)
+        {
+            var row = _consumables[s];
+            var caster = battle.PlayerAllies[row.MemberIndex];
+            if (!caster.IsAlive || caster.IsTimeFrozen || AvailableQuantity(row.MemberIndex, row.ItemId) < 1) continue;
+            var itemId = new ItemId(row.ItemId);
+            if (!_catalog.Items.TryGetValue(itemId, out var item)
+                || item.Category != ItemDefinition.CategoryConsumable
+                || item.Consumable is not { Durable: false } consumable
+                || !consumable.UsableInBars.Contains(AutoUseBar.Combat))
+                continue;
+            if (consumable is { IsContinuous: true, DurationSeconds: > 0 })
+            {
+                if (row.SustainedExpiresAtUnixSeconds > nowUnix) continue;
+            }
+            else if (row.CooldownUntilUnixSeconds > nowUnix)
+            {
+                continue;
+            }
+            var triggers = ConsumableTriggerResolver.Resolve(item.Id.Value, consumable,
+                _members[row.MemberIndex].Loadout.ConsumableTriggers);
+            if (!SkillTriggerEvaluator.HasCastingRemainingCondition(triggers)) continue;
+            var candidate = SkillTriggerEvaluator.NextCastingRemainingWakeSeconds(
+                triggers, caster, target, battle.ElapsedSeconds, castingVisible: true);
+            if (candidate < next) next = candidate;
+        }
+        return next;
     }
 
     /// <summary>

@@ -16,6 +16,7 @@ import {
   COMBAT_TRIGGER_COMPARATORS,
   COMBAT_TRIGGER_CONDITIONS,
   COMBAT_TRIGGER_DEPENDENCIES,
+  COMBAT_TRIGGER_LOGICS,
 } from '../game/types'
 import type {
   ActionType,
@@ -201,7 +202,23 @@ export function mapCombatAttributes(value: unknown, name: string): CombatAttribu
         traitId,
         Math.max(1, Math.floor(finiteValue(level, `${name}.traitLevels.${traitId}`))),
       ]))
-  return { ...numbers, traits, traitLevels } as unknown as CombatAttributes
+  const independentMultiplierLayers = Array.isArray(source.independentMultiplierLayers)
+    ? source.independentMultiplierLayers
+        .map((entry: unknown) => {
+          const row = object(entry)
+          const sourceId = stringValue(row.sourceId)
+          if (!sourceId) return null
+          const displayName = stringValue(row.displayName) || sourceId
+          const rawRatios = object(row.ratios)
+          const ratios: Record<string, number> = {}
+          for (const [k, v] of Object.entries(rawRatios)) {
+            if (typeof v === 'number' && Number.isFinite(v) && v !== 0) ratios[k] = v
+          }
+          return Object.keys(ratios).length > 0 ? { sourceId, displayName, ratios } : null
+        })
+        .filter((layer): layer is NonNullable<typeof layer> => layer !== null)
+    : null
+  return { ...numbers, traits, traitLevels, independentMultiplierLayers } as unknown as CombatAttributes
 }
 
 /** 立绘渲染配置解码（远征敌方条目随快照下发的 catalog visual 透传对象）。 */
@@ -277,12 +294,14 @@ function mapExecutionKind(value: unknown, fallback?: QueueEntry['executionKind']
     if (value === 1) return 'combat-encounter'
     if (value === 2) return 'travel'
     if (value === 3) return 'dungeon'
+    if (value === 4) return 'tribulation'
   }
   if (typeof value !== 'string') throw new Error('行动 executionKind 字段无效。')
   switch (value.trim().toLowerCase().replaceAll('_', '-')) {
     case 'timed': return 'timed'
     case 'travel': return 'travel'
     case 'dungeon': return 'dungeon'
+    case 'tribulation': return 'tribulation'
     case 'combat-encounter':
     case 'combatencounter': return 'combat-encounter'
     default: throw new Error('行动 executionKind 字段无效。')
@@ -644,6 +663,13 @@ function mapExpedition(value: unknown, actionId: string): ExpeditionProgress {
       ? null
       : finiteInteger(row.dungeonTotalWaves, `行动 ${actionId} 的 dungeonTotalWaves`),
     dungeonEnergyCharged: typeof row.dungeonEnergyCharged === 'boolean' ? row.dungeonEnergyCharged : null,
+    tribulationPathId: optionalString(row.tribulationPathId, `行动 ${actionId} 的 tribulationPathId`),
+    tribulationStartWave: row.tribulationStartWave === null || row.tribulationStartWave === undefined
+      ? null
+      : finiteInteger(row.tribulationStartWave, `行动 ${actionId} 的 tribulationStartWave`),
+    tribulationTotalWaves: row.tribulationTotalWaves === null || row.tribulationTotalWaves === undefined
+      ? null
+      : finiteInteger(row.tribulationTotalWaves, `行动 ${actionId} 的 tribulationTotalWaves`),
     duel: mapExpeditionDuel(row.duel, actionId),
     allies,
     selfIndex,
@@ -861,6 +887,22 @@ function mapStats(value: unknown): Stats {
     genjiUnlocked: row.genjiUnlocked === true,
     genjiCap: Math.max(0, Math.trunc(numberValue(row.genjiCap))),
     genjiNextCost: Math.max(0, numberValue(row.genjiNextCost)),
+    jindanActivePathId: typeof row.jindanActivePathId === 'string' && row.jindanActivePathId.length > 0 ? row.jindanActivePathId : null,
+    jindanPathGrades: (() => {
+      if (!row.jindanPathGrades || typeof row.jindanPathGrades !== 'object') return null
+      const out: Record<string, number> = {}
+      for (const [k, v] of Object.entries(row.jindanPathGrades as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v) && v >= 1) {
+          out[k] = Math.min(9, Math.trunc(v))
+        }
+      }
+      return Object.keys(out).length > 0 ? out : null
+    })(),
+    jindanActiveGrade: Math.max(0, Math.min(9, Math.trunc(numberValue(row.jindanActiveGrade)))),
+    jindanTitle: typeof row.jindanTitle === 'string' ? row.jindanTitle : '',
+    jindanMaxGrade: Math.max(0, Math.min(9, Math.trunc(numberValue(row.jindanMaxGrade)))),
+    jindanCanTribulate: row.jindanCanTribulate === true,
+    jindanExtraTraitCapacity: Math.max(0, Math.trunc(numberValue(row.jindanExtraTraitCapacity))),
     completedActions: numberValue(row.completedActions),
     normalKills,
     eliteKills,
@@ -1002,21 +1044,28 @@ function mapCombat(value: unknown): { resources: CombatResourceState; attributes
 
 function mapTriggers(value: unknown): CombatTrigger[] {
   if (!Array.isArray(value)) throw new Error('战斗触发条件必须是数组。')
-  return value.map(item => {
+  return value.map((item, index) => {
     const row = requiredObject(item, 'trigger')
     const condition = enumValue(row.condition, COMBAT_TRIGGER_CONDITIONS, 'trigger.condition')
     const dependency = enumValue(row.dependency, COMBAT_TRIGGER_DEPENDENCIES, 'trigger.dependency')
     const comparator = enumValue(row.comparator, COMBAT_TRIGGER_COMPARATORS, 'trigger.comparator')
+    const rawLogic = row.logic === undefined || row.logic === null
+      ? undefined
+      : enumValue(row.logic, COMBAT_TRIGGER_LOGICS, 'trigger.logic')
+    const logic = index > 0 && rawLogic === 'or' ? 'or' as const : undefined
     if (condition === 'casting-ability') {
       const abilityId = optionalString(row.abilityId, 'trigger.abilityId')
       if (!abilityId) throw new Error('读条条件缺少技能。')
-      return { dependency, condition, comparator, value: 0, abilityId }
+      return logic
+        ? { dependency, condition, comparator, value: 0, abilityId, logic }
+        : { dependency, condition, comparator, value: 0, abilityId }
     }
-    return {
+    const base: CombatTrigger = {
       dependency, condition, comparator,
       value: finiteValue(row.value, 'trigger.value'),
       buffId: optionalString(row.buffId, 'trigger.buffId'),
     }
+    return logic ? { ...base, logic } : base
   })
 }
 
@@ -1049,6 +1098,7 @@ function mapPresets(value: unknown): LoadoutPreset[] {
         }),
         abilityTriggers: mapAbilityTriggers(config.abilityTriggers, 'preset.abilityTriggers'),
         consumableTriggers: mapAbilityTriggers(config.consumableTriggers, 'preset.consumableTriggers'),
+        jindanPathId: optionalString(config.jindanPathId, 'preset.jindanPathId'),
       },
     }
   })

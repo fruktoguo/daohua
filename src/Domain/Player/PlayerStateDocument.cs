@@ -69,7 +69,11 @@ public sealed record PlayerProgressionState(
     /// <summary>秘境体力锚点值（0..1680；可缺省解码为 0）。</summary>
     int TiliValue = 0,
     /// <summary>秘境体力锚点时刻（Unix 秒；可缺省解码为 0，旧档首次加载按初始 240 点激活）。</summary>
-    double TiliUpdatedAtUnixSeconds = 0);
+    double TiliUpdatedAtUnixSeconds = 0,
+    /// <summary>当前生效的金丹道途标识（未结丹为 null；可缺省解码）。</summary>
+    string? JindanActivePathId = null,
+    /// <summary>全部已证金丹道途的永久最高品阶映射（道途 ID → 1..9；可缺省解码）。</summary>
+    IReadOnlyDictionary<string, int>? JindanPathGrades = null);
 
 /// <summary>世界地理坐标与探索种子快照 DTO</summary>
 public sealed record PlayerWorldStateDocument(
@@ -263,7 +267,9 @@ public sealed partial class PlayerAggregate
                 Progression.Genji.Points,
                 Progression.Genji.Unlocked,
                 Progression.TiliValue,
-                Progression.TiliUpdatedAtUnixSeconds),
+                Progression.TiliUpdatedAtUnixSeconds,
+                Progression.Jindan.ActivePathId,
+                Progression.Jindan.ExportGrades()),
             new PlayerWorldStateDocument(World.NodeId, World.X, World.Y, World.ExplorationSeed, World.EdgeId, World.EdgeProgress, World.NodeBuildings.ToArray(), World.NodeBuildingEffects, World.NodeBuildingNodeId, World.NodeBuildingUsages.ToArray(),
                 World.TeleportAnchors.Count > 0 ? World.TeleportAnchors.ToArray() : null,
                 World.MingshiTeleportCooldownUntilUnixSeconds),
@@ -548,6 +554,9 @@ public sealed partial class PlayerAggregate
         aggregate.Progression.Genji.Apply(
             state.Progression.GenjiPoints,
             state.Progression.GenjiUnlocked);
+        aggregate.Progression.Jindan.Apply(
+            state.Progression.JindanActivePathId,
+            state.Progression.JindanPathGrades);
         aggregate.Progression.TiliValue = state.Progression.TiliValue;
         aggregate.Progression.TiliUpdatedAtUnixSeconds = state.Progression.TiliUpdatedAtUnixSeconds;
         if (state.Progression.TraitIds is { Count: > 0 } traitIds)
@@ -788,6 +797,7 @@ public sealed partial class PlayerAggregate
             restored.Progression.HeavenGate.Entered,
             restored.Progression.HeavenGate.RerollCount);
         Progression.Genji.Apply(restored.Progression.Genji.Points, restored.Progression.Genji.Unlocked);
+        Progression.Jindan.Apply(restored.Progression.Jindan.ActivePathId, restored.Progression.Jindan.ExportGrades());
         Progression.TiliValue = restored.Progression.TiliValue;
         Progression.TiliUpdatedAtUnixSeconds = restored.Progression.TiliUpdatedAtUnixSeconds;
         Progression.UnlockedTraits.Clear();
@@ -964,7 +974,7 @@ public sealed partial class PlayerAggregate
         long SectionVersion,
         Domain.Combat.DuelSettings DuelSettingsTuning);
 
-    private sealed record ProgressionCheckpoint(PlayerProgressionState State, long RealmLevelVersion, long TraitIdsVersion, long DefeatedMonsterIdsVersion, long UnlockedTraitsVersion, long StagedEnhancementsVersion, long HeavenGateVersion, long GenjiVersion);
+    private sealed record ProgressionCheckpoint(PlayerProgressionState State, long RealmLevelVersion, long TraitIdsVersion, long DefeatedMonsterIdsVersion, long UnlockedTraitsVersion, long StagedEnhancementsVersion, long HeavenGateVersion, long GenjiVersion, long JindanVersion);
     private sealed record WorldCheckpoint(PlayerWorldStateDocument State, long AttributeInputVersion);
     private sealed record CombatCheckpoint(PlayerCombatStateDocument State);
     private sealed record BuffsCheckpoint(ActiveBuff[] Items, long Version);
@@ -1032,14 +1042,17 @@ public sealed partial class PlayerAggregate
                 Progression.Genji.Points,
                 Progression.Genji.Unlocked,
                 Progression.TiliValue,
-                Progression.TiliUpdatedAtUnixSeconds),
+                Progression.TiliUpdatedAtUnixSeconds,
+                Progression.Jindan.ActivePathId,
+                Progression.Jindan.ExportGrades()),
             Progression.RealmLevelVersion,
             Progression.TraitIds.Version,
             Progression.DefeatedMonsterIds.Version,
             Progression.UnlockedTraits.Version,
             Progression.StagedEnhancements.Version,
             Progression.HeavenGate.Version,
-            Progression.Genji.Version),
+            Progression.Genji.Version,
+            Progression.Jindan.Version),
         PlayerSectionKind.World => new WorldCheckpoint(
             new PlayerWorldStateDocument(World.NodeId, World.X, World.Y, World.ExplorationSeed, World.EdgeId, World.EdgeProgress,
                 World.NodeBuildings.ToArray(), World.NodeBuildingEffects, World.NodeBuildingNodeId, World.NodeBuildingUsages.ToArray(),
@@ -1090,7 +1103,7 @@ public sealed partial class PlayerAggregate
             case PlayerSectionKind.Progression:
             {
                 var data = (ProgressionCheckpoint)checkpoint;
-                Progression.RestoreSnapshot(data.State, data.RealmLevelVersion, data.TraitIdsVersion, data.DefeatedMonsterIdsVersion, data.UnlockedTraitsVersion, data.StagedEnhancementsVersion, data.HeavenGateVersion, data.GenjiVersion);
+                Progression.RestoreSnapshot(data.State, data.RealmLevelVersion, data.TraitIdsVersion, data.DefeatedMonsterIdsVersion, data.UnlockedTraitsVersion, data.StagedEnhancementsVersion, data.HeavenGateVersion, data.GenjiVersion, data.JindanVersion);
                 break;
             }
             case PlayerSectionKind.World:

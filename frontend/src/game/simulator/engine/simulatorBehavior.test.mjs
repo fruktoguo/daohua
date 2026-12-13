@@ -582,7 +582,7 @@ test('移形位移体系、剑与心特质与三新技能模拟行为正确', ()
       overrides.evasion ?? 10,
       CombatDamageKind.Physical,
       {
-        maxManapoints: 500,
+        maxManapoints: 5000,
         spellAttack: 100,
         ...overrides,
       },
@@ -958,7 +958,7 @@ test('雾梦泽 20 级五技能在 TS 模拟器中与服务端语义 1:1 一致�
 
   // 1. 天雷破：至多 2 名目标受 5s 麻痹（闪避/化解 ×0.8，行动速度 -10，不吃成长）
   const spellBase = createCombatantStats(2000, 10, 100, 100, 1_000_000, 0, CombatDamageKind.Spell, {
-    maxManapoints: 500,
+    maxManapoints: 5000,
     accuracy: 1_000_000,
     spellAttack: 100,
   })
@@ -999,7 +999,7 @@ test('雾梦泽 20 级五技能在 TS 模拟器中与服务端语义 1:1 一致�
 
   // 3. 瞬闪：先导移形击杀刷新 CD 且不重施，二连杀后正常入 CD 并重获移形
   const swordBase = createCombatantStats(2000, 100, 0, 100, 1_000_000, 0, CombatDamageKind.Physical, {
-    maxManapoints: 500,
+    maxManapoints: 5000,
     accuracy: 1_000_000,
   })
   const fragile = createCombatantStats(150, 10, 0, 100, 0, 0, CombatDamageKind.Physical)
@@ -1099,7 +1099,7 @@ test('追忆副本模拟：目录解析、单人/组队十波通关、现世动�
   const guaranteedLoot = qingyunDef.clearLootTable.find(e => e.kind === 'guaranteed')
   assert.ok(guaranteedLoot, '青云秘峡应配置至少 1 项通关保底材料')
 
-  // 构造一名配装齐全的修士（Lv.25 + 强化 +15 成套武修装备与技能），稳定速通青云秘峡虚境与现世凡阶
+  // 构造一名配装齐全的修士（Lv.25 + 灵根/特质/内功/强化 +18 成套武修装备与技能），稳定速通青云秘峡虚境与现世凡阶
   const makeStrongMember = (name, realmLevel = 25) => {
     const p = createDefaultProfile(liveCatalog)
     p.displayName = name
@@ -1113,19 +1113,23 @@ test('追忆副本模拟：目录解析、单人/组队十波通关、现世动�
       agilityExp: fullExp,
       consciousnessExp: fullExp,
     }
+    p.heavenGateEntered = true
+    p.confirmedLinggen = { metal: 60, wood: 10, water: 10, fire: 10, earth: 10 }
+    p.traitIds = ['trait.xuyi', 'trait.chujian', 'trait.dantiaowang', 'trait.xueqihuadun']
+    p.unlockedTraits = p.traitIds.map(id => ({ id, level: 8, exp: 0 }))
     p.equipment = [
-      { itemId: 'equipment.pogang-sword', enhancementLevel: 15 },
-      { itemId: 'equipment.xuanjia-guard', enhancementLevel: 15 },
-      { itemId: 'equipment.chijin-helmet', enhancementLevel: 15 },
-      { itemId: 'equipment.liegang-armor', enhancementLevel: 15 },
-      { itemId: 'equipment.tafeng-pants', enhancementLevel: 15 },
-      { itemId: 'equipment.shouya-pendant', enhancementLevel: 15 },
+      { itemId: 'equipment.pogang-sword', enhancementLevel: 18 },
+      { itemId: 'equipment.xuanjia-guard', enhancementLevel: 18 },
+      { itemId: 'equipment.chijin-helmet', enhancementLevel: 18 },
+      { itemId: 'equipment.liegang-armor', enhancementLevel: 18 },
+      { itemId: 'equipment.tafeng-pants', enhancementLevel: 18 },
+      { itemId: 'equipment.shouya-pendant', enhancementLevel: 18 },
     ]
     p.abilitySlots = [
-      { abilityId: null, level: 1 },
+      { abilityId: 'ability.taibai-jianjing', level: 25 },
       { abilityId: 'ability.pojun', level: 30 },
       { abilityId: 'ability.shunshan', level: 30 },
-      { abilityId: null, level: 1 },
+      { abilityId: 'ability.gangqi-huti', level: 25 },
       { abilityId: null, level: 1 },
     ]
     p.maxHitpoints = 50_000
@@ -2335,36 +2339,40 @@ test('技能灵力消耗系数化：前后端动态推导与美化取整逐位�
   )
   const liveCatalog = buildGameDataCatalog(liveCatalogJson)
   const expectedCosts = {
-    'ability.palm-lightning': 4,
-    'ability.heavy-slash': 10,
-    'ability.ganlu': 20,
-    'ability.blazing-blast': 10,
-    'ability.taunt': 20,
-    'ability.chain-strike': 10,
-    'ability.gangqi-huti': 50,
-    'ability.tide': 10,
+    'ability.palm-lightning': 5,
+    'ability.heavy-slash': 15,
+    'ability.ganlu': 30,
+    'ability.blazing-blast': 15,
+    'ability.taunt': 35,
+    'ability.chain-strike': 15,
+    'ability.gangqi-huti': 105,
+    'ability.tide': 20,
     'ability.sui-gang': 0,
-    'ability.lightning-attraction': 20,
+    'ability.lightning-attraction': 50,
     'ability.benglie': 0,
-    'ability.qingping-melody': 50,
-    'ability.pozhen-melody': 100,
-    'ability.heavy-clouds': 40,
-    'ability.star-piercer': 185,
-    'ability.zhuoxin': 85,
-    'ability.huoyan-fengbao': 205,
-    'ability.pojun': 150,
-    'ability.tianlei-po': 110,
-    'ability.yueqian': 280,
-    'ability.shangui-yao': 390,
-    'ability.tiangang-duanyue': 555,
-    'ability.zhanyu': 70,
-    'ability.shunshan': 215,
-    'ability.zhuiyue': 540,
-    'ability.jinghong': 235,
-    'ability.huanxisha': 765,
-    'ability.fuyue': 445,
-    'ability.guixu': 475,
-    'ability.jingzhe': 315,
+    'ability.qingping-melody': 140,
+    'ability.pozhen-melody': 285,
+    'ability.heavy-clouds': 110,
+    'ability.star-piercer': 520,
+    'ability.zhuoxin': 240,
+    'ability.huoyan-fengbao': 605,
+    'ability.pojun': 455,
+    'ability.tianlei-po': 340,
+    'ability.yueqian': 855,
+    'ability.shangui-yao': 1200,
+    'ability.tiangang-duanyue': 1700,
+    'ability.zhanyu': 245,
+    'ability.shunshan': 735,
+    'ability.zhuiyue': 2300,
+    'ability.jinghong': 1100,
+    'ability.huanxisha': 3600,
+    'ability.fuyue': 2300,
+    'ability.guixu': 2500,
+    'ability.jingzhe': 1700,
+    'ability.leijie': 55000,
+    'ability.yuhuo-zhiwang': 28000,
+    'ability.shuangji-yin': 2800,
+    'ability.shuangji-yang': 2800,
   }
   for (const [id, cost] of Object.entries(expectedCosts)) {
     assert.equal(liveCatalog.abilities.get(id)?.manaCost, cost, `${id} 动态灵力消耗应为 ${cost}`)

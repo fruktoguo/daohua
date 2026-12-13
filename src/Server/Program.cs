@@ -516,6 +516,7 @@ if (processRole == ServerProcessRole.Api)
                     ActionExecutionKind.CombatEncounter => "combat-encounter",
                     ActionExecutionKind.Travel => "travel",
                     ActionExecutionKind.Dungeon => "dungeon",
+                    ActionExecutionKind.Tribulation => "tribulation",
                     _ => "timed"
                 },
                 combatEncounterId = action.CombatEncounterId,
@@ -1343,6 +1344,27 @@ if (processRole == ServerProcessRole.Api)
     });
     app.MapFallback("/api/{**path}", () => Results.NotFound(Problem(404, "NOT_FOUND", "接口不存在。")));
     if (hasWebRoot) app.MapFallbackToFile("index.html", staticFileOptions);
+
+    // 首次凝成九品金丹全服传音贺道（单例级事件监听，确保同玩家多连接也仅发一条全服传音）。
+    var hostPlayerRuntime = app.Services.GetService<IPlayerRuntime>() as EcsPlayerRuntimeAdapter;
+    var hostChatRuntime = app.Services.GetService<Server.Clean.Social.ChatRuntime>();
+    var hostSessions = app.Services.GetService<SessionRegistry>();
+    if (hostPlayerRuntime is not null && hostChatRuntime is not null && hostSessions is not null)
+    {
+        hostPlayerRuntime.WorldAnnouncementEmitted += async (evPlayerId, evMessage) =>
+        {
+            try
+            {
+                var announcement = await hostChatRuntime.SendSystemWorldAnnouncementAsync(evPlayerId, evMessage);
+                if (announcement.Status == Server.Clean.Social.ChatSendStatus.Ok)
+                    Server.Clean.WebSocketEndpoint.BroadcastChat(hostSessions, announcement);
+            }
+            catch (Exception ex)
+            {
+                app.Logger.LogWarning(ex, "九品金丹全服传音贺道发送失败 playerId={PlayerId}", evPlayerId);
+            }
+        };
+    }
 }
 
 app.Run();

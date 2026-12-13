@@ -148,15 +148,13 @@ public sealed class BaseAttributeCatalog
     }
 
     /// <summary>
-    /// 从 expected-attributes.json 的 `levelExpected[].finalExpected` 解析每级期望玩家面板锚点目录（四乘区完全体）。
-    /// 怪物同构建模以此面板为底座（总纲 §7.3/§10.1），而非裸 `baseAttributeAnchors`；
+    /// 从 expected-attributes.json 的 <c>levelExpected[].finalExpected</c> 直接解析逐级期望玩家面板锚点目录
+    /// （供未声明 <c>baselineModel</c> 的最小测试夹具直读；正式配表优先经 <see cref="ExpectedBaselineResolver.Resolve"/> 动态展开）。
     /// 期望面板不建模回复列，HpRegen/MpRegen 置 0（怪物面板不消费回复属性）。
     /// </summary>
-    /// <param name="tiers">expected-attributes 中携带 level/finalExpected 的锚点数组 JSON（levelExpected 或 tiers 均可）。</param>
-    /// <param name="scaledBase">已应用前三后二缩放的境界基础属性目录（若提供，用于同步抬升同构期望底座）。</param>
-    /// <param name="rawBase">原始未缩放的境界基础属性目录。</param>
-    /// <returns>按等阶锚点等级排列的期望属性目录。</returns>
-    public static BaseAttributeCatalog ParseExpected(JsonElement tiers, BaseAttributeCatalog? scaledBase = null, BaseAttributeCatalog? rawBase = null)
+    /// <param name="tiers">携带 level/finalExpected 的锚点数组 JSON。</param>
+    /// <returns>按等级排列的期望属性目录。</returns>
+    public static BaseAttributeCatalog ParseExpected(JsonElement tiers)
     {
         var anchors = new List<BaseAttributeAnchor>();
         foreach (var tier in tiers.EnumerateArray())
@@ -167,36 +165,22 @@ public sealed class BaseAttributeCatalog
             var level = JsonRead.Number(tier, "level", 0);
             double Field(string key) => JsonRead.Number(expected, key, 0);
 
-            double Diff(Func<BaseAttributeAnchor, double> getter, bool isAp = false)
-                => scaledBase is not null && rawBase is not null
-                    ? Math.Max(0, getter(scaledBase.At(level)) - getter(rawBase.At(level))) * CompoundMultiplier(level, isAp)
-                    : 0;
-
             anchors.Add(new BaseAttributeAnchor(
                 level,
-                Field("maxHitpoints") + Diff(a => a.Hp),
-                Field("maxManapoints") + Diff(a => a.Mp),
-                Field("physicalAttack") + Diff(a => a.Ad),
-                Field("magicAttack") + Diff(a => a.Ap, isAp: true),
-                Field("armor") + Diff(a => a.Armor),
-                Field("magicResistance") + Diff(a => a.Mr),
-                Field("accuracyRating") + Diff(a => a.Acc),
-                Field("evasionRating") + Diff(a => a.Eva),
-                Field("criticalRating") + Diff(a => a.Crit),
-                Field("criticalAvoidance") + Diff(a => a.Cavoid),
-                Field("breakRating") + Diff(a => a.BreakPt),
-                Field("parryRating") + Diff(a => a.Parry), 0, 0));
+                Field("maxHitpoints"),
+                Field("maxManapoints"),
+                Field("physicalAttack"),
+                Field("magicAttack"),
+                Field("armor"),
+                Field("magicResistance"),
+                Field("accuracyRating"),
+                Field("evasionRating"),
+                Field("criticalRating"),
+                Field("criticalAvoidance"),
+                Field("breakRating"),
+                Field("parryRating"), 0, 0));
         }
         return new BaseAttributeCatalog(anchors);
-    }
-
-    private static double CompoundMultiplier(double level, bool isAp = false)
-    {
-        var pts = 3 * level;
-        var rootMult = 1.0 + pts * (isAp ? 0.02 : 0.01);
-        var equipMult = level < 18 ? 1.1158 : level < 30 ? 1.2042 : level < 42 ? 1.2814 : level < 54 ? 1.4654 : level < 66 ? 1.6516 : 1.8979;
-        var buffMult = level < 18 ? 1.0042 : level < 30 ? 1.0133 : level < 42 ? 1.0333 : level < 54 ? 1.075 : level < 66 ? 1.1333 : 1.2292;
-        return rootMult * equipMult * buffMult;
     }
 
     /// <summary>按等级在相邻锚点间线性插值；越界时钳制到端点锚点。</summary>

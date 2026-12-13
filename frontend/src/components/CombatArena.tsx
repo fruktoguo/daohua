@@ -45,6 +45,12 @@ import { CombatAttributePanel, type UnitLoadoutView } from './CombatAttributePan
 import { CombatStatsPanel } from './CombatStatsPanel'
 import { ConfirmDialog } from './ConfirmDialog'
 import { BonusAsideList, extractBuffBonusItems, ItemIcon, ItemTooltipTarget } from './ItemDisplay'
+import {
+  getJindanPathMeta,
+  getJindanPathName,
+  getTribulationCloudName,
+  JINDAN_MAX_GRADE,
+} from '../game/jindanCalculations'
 import { Icon } from './Icon'
 import { resolveItemIconUrl } from '../game/itemIcons'
 import { useCombatVfx } from '../vfx/useCombatVfx'
@@ -879,6 +885,8 @@ function ArenaBuffTooltipCard({
   )
 }
 
+import { isHarmfulBuffEffect } from '../game/buffChannels'
+
 /**
  * 战场 Buff 方块组件 (ArenaBuffSquare)
  *
@@ -908,9 +916,14 @@ function ArenaBuffSquare({ buff, hidden: hiddenProp }: { buff: ArenaBuff; hidden
   // 效果说明与单字图标：效果行经通道注册表解析；色调按结算语义粗分，字形取 Buff 名首字。
   const hasChannel = (channel: BuffEffectChannel) =>
     buff.effects.some(effect => effect.channel === channel && effect.value > 0)
+  const isDebuff =
+    buff.effects.length > 0 &&
+    buff.effects.some(effect => isHarmfulBuffEffect(effect)) &&
+    buff.effects.every(effect => isHarmfulBuffEffect(effect) || effect.value === 0)
   const tone: 'qi' | 'jade' | 'purple' | 'danger' | 'gold' =
-    hasChannel('damageAbsorptionPoints') ? 'jade'
-      : (hasChannel('hpRegen') || hasChannel('mpRegen')) ? 'qi' : 'gold'
+    isDebuff ? 'danger'
+      : hasChannel('damageAbsorptionPoints') ? 'jade'
+        : (hasChannel('hpRegen') || hasChannel('mpRegen')) ? 'qi' : 'gold'
   const glyph = hasChannel('attackSpeedPoints')
     ? t('combat.arena.glyphSpeed')
     : displayName.slice(0, 1) || t('combat.arena.glyphGeneric')
@@ -1516,10 +1529,13 @@ function ArenaActor({
   }, [])
 
   const interactive = onInspect !== undefined
+  const isTimeFrozen = buffs.some(
+    buff => buff.buffId === 'buff.guiji' || buff.effects?.some(eff => eff.channel === 'freezeUnitClock' && eff.value !== 0),
+  )
   return (
     <article
       aria-label={t('combat.arena.inspectAria', { name: name || t('combat.arena.defaultActorName') })}
-      className={`arena-actor arena-actor--${role} is-${role === 'enemy' ? 'enemy' : 'ally'}${compact ? ' arena-actor--compact' : ''}${visible ? '' : ' is-dormant'}${hp <= 0 ? ' is-dead' : ''}${actionMotion ? ` is-action-${actionMotion.kind}` : ''}${impact ? ' is-hit' : ''}${dodging ? ' is-dodging' : ''}`}
+      className={`arena-actor arena-actor--${role} is-${role === 'enemy' ? 'enemy' : 'ally'}${compact ? ' arena-actor--compact' : ''}${visible ? '' : ' is-dormant'}${hp <= 0 ? ' is-dead' : ''}${isTimeFrozen ? ' is-time-frozen' : ''}${actionMotion ? ` is-action-${actionMotion.kind}` : ''}${impact ? ' is-hit' : ''}${dodging ? ' is-dodging' : ''}`}
       data-actor-key={actorKey}
       ref={articleRef}
       style={{
@@ -2395,14 +2411,20 @@ interface AllyDisplayState {
  * 战内 Buff → 展示 Buff 形状：战斗中到期时刻换算到服务端时钟域；波间只展示冻结的剩余秒数。
  * 永驻哨兵（>1e15 剩余）按常驻展示。
  */
+const WAVE_PERMANENT_THRESHOLD_SECONDS = 900_000
+
 function combatBuffToBuff(entry: CombatBuffEntry, battleElapsedSeconds: number, serverNowUnixMilliseconds: number, freeze = false): ArenaBuff {
   const remaining = Math.max(0, entry.expiresAtSeconds - battleElapsedSeconds)
+  const isPermanent =
+    !Number.isFinite(entry.expiresAtSeconds) ||
+    entry.expiresAtSeconds >= WAVE_PERMANENT_THRESHOLD_SECONDS ||
+    remaining >= WAVE_PERMANENT_THRESHOLD_SECONDS
   return {
     buffId: entry.buffId,
     name: entry.name,
     stacks: entry.stacks,
-    expiresAtUnixSeconds: remaining > 1e15 ? 1e15 : serverNowUnixMilliseconds / 1000 + remaining,
-    frozenRemainingSeconds: freeze ? remaining : undefined,
+    expiresAtUnixSeconds: isPermanent ? 1e15 : serverNowUnixMilliseconds / 1000 + remaining,
+    frozenRemainingSeconds: !isPermanent && freeze ? remaining : undefined,
     effects: entry.effects,
     statRatios: entry.statRatios ?? null,
   }
@@ -2761,7 +2783,7 @@ export const CombatArena = memo(function CombatArena({
   const alliesFormationRef = useRef<HTMLDivElement | null>(null)
 
   const current = queue[0] ?? null
-  const isCombat = current?.type === 'combat' && (current.executionKind === 'combat-encounter' || current.executionKind === 'dungeon')
+  const isCombat = current?.type === 'combat' && (current.executionKind === 'combat-encounter' || current.executionKind === 'dungeon' || current.executionKind === 'tribulation')
   const isTravel = current !== null && (current.executionKind === 'travel' || current.actionId === 'world.travel')
   const isLifeAction = current !== null && !isCombat && !isTravel
   const expedition = isCombat ? current.expedition : null
@@ -3565,6 +3587,48 @@ export const CombatArena = memo(function CombatArena({
           </div>
         )}
       </div>
+      {/* 金丹九重天劫专属进度横幅：展示道途、当前重数/劫云名、九重进度珠与波间凝聚提示 */}
+      {current?.executionKind === 'tribulation' && expedition && (() => {
+        const totalWaves = expedition.tribulationTotalWaves ?? JINDAN_MAX_GRADE
+        const currentWave = Math.max(1, Math.min(totalWaves, expedition.waveNumber ?? 1))
+        const pathMeta = getJindanPathMeta(expedition.tribulationPathId ?? current.targetItemId)
+        const cloudName = getTribulationCloudName(currentWave)
+        const isGathering = phase === 'search' || phase === 'initial-search'
+        return (
+          <div aria-label={t('combat.tribulation.arenaBarAria')} className="arena-dungeon-banner arena-tribulation-banner">
+            <div className="arena-dungeon-head">
+              <Icon name="bolt" size={15} />
+              <span className="arena-dungeon-title">
+                {t('combat.tribulation.arenaTitle')}
+              </span>
+              {pathMeta && (
+                <span className="arena-tribulation-path">
+                  {t('combat.tribulation.pathTag', { name: getJindanPathName(pathMeta.id) })}
+                </span>
+              )}
+              <span className="arena-dungeon-wave-label">
+                {t('combat.tribulation.waveText', { wave: currentWave, total: totalWaves })}
+              </span>
+              <span className="arena-tribulation-cloud">{cloudName}</span>
+              {isGathering && (
+                <span className="arena-dungeon-rest-tag">{t('combat.tribulation.gatheringHint')}</span>
+              )}
+            </div>
+            <div aria-hidden="true" className="arena-dungeon-pips">
+              {Array.from({ length: totalWaves }, (_, i) => {
+                const waveNo = i + 1
+                const stateClass = waveNo < currentWave ? 'is-done' : waveNo === currentWave ? 'is-active' : ''
+                return (
+                  <span
+                    className={`arena-dungeon-pip arena-tribulation-pip${stateClass ? ` ${stateClass}` : ''}`}
+                    key={waveNo}
+                  />
+                )
+              })}
+            </div>
+          </div>
+        )
+      })()}
       {/* 秘境副本专属十波进度横幅：展示秘境名、难度品质色、波次与十格灯珠 */}
       {activeDungeonId && expedition && (() => {
         const totalWaves = expedition.dungeonTotalWaves ?? activeDungeon?.totalWaves ?? 10

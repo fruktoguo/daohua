@@ -84,7 +84,7 @@ try {
         export { resolveMarketInstrumentMetadata } from './src/game/marketStore.ts'
         export { resolveItemMetadata, withItemGrade } from './src/game/ids.ts'
         export { notifyServerVersion, triggerVersionReload, isReloadCircuitBroken, _resetVersionStateForTest } from './src/network/versionManager.ts'
-        export { describeCombatTrigger, resolveTriggerBuffName } from './src/game/format.ts'
+        export { describeCombatTrigger, describeCombatTriggerList, resolveTriggerBuffName } from './src/game/format.ts'
       `,
       resolveDir: frontendDir,
       loader: 'ts',
@@ -347,7 +347,7 @@ try {
   _resetVersionStateForTest()
 
   // 触发条件格式化断言：状态层数必须正确注入具体状态名称，且句式为自然语言“当...时”
-  const { describeCombatTrigger, resolveTriggerBuffName } = mod
+  const { describeCombatTrigger, describeCombatTriggerList, resolveTriggerBuffName } = mod
   assert.equal(resolveTriggerBuffName('buff.spirit-tea'), '凝神茶', 'Buff ID 必须解析为凝神茶')
   assert.equal(resolveTriggerBuffName('buff.qi-gathering'), '引气', 'Buff ID 必须解析为引气')
   assert.equal(resolveTriggerBuffName('buff.zhixue'), '止血散', 'Buff ID 必须解析为止血散')
@@ -371,6 +371,20 @@ try {
   const hpSummary = describeCombatTrigger(hpTrigger)
   assert.equal(hpSummary, '当 自身 的 生命百分比 小于等于 50% 时', '生命百分比条件必须以自然语言呈现')
 
+  const castRemTrigger = {
+    dependency: 'target-enemy',
+    condition: 'casting-remaining-seconds',
+    comparator: 'less-than-equal',
+    value: 1.5,
+    logic: 'or',
+  }
+  assert.equal(describeCombatTrigger(castRemTrigger), '当 目标 的 剩余读条时间 小于等于 1.5秒 时', '剩余读条时间条件必须以自然语言呈现')
+  assert.equal(
+    describeCombatTriggerList([hpTrigger, castRemTrigger, buffTrigger]),
+    '当 自身 的 生命百分比 小于等于 50% 时 或 (当 目标 的 剩余读条时间 小于等于 1.5秒 时 且 当 目标 的 凝神茶 状态层数 大于 0 时)',
+    '多条件混合 AND/OR 列表总览必须按优先级加括号展示',
+  )
+
   // 触发条件解码白名单门禁：服务端接受的词表项必须全部可解码，否则可配置即整帧抛错自锁断连。
   // 覆盖 equal 比较、集合对象（ally/enemy）与群体聚合条件（alive-count/dead-count）。
   const triggerLoadout = {
@@ -387,7 +401,10 @@ try {
     consumableTriggers: {
       'item.zhixue-powder': [{ dependency: 'self', condition: 'current-hp-percentage', comparator: 'less-than-equal', value: 35 }],
       'item.shunqi-pill': [],
-      'item.casting-pill': [{ dependency: 'self', condition: 'casting-ability', comparator: 'is-active', abilityId: 'ability.tiangang-duanyue' }],
+      'item.casting-pill': [
+        { dependency: 'self', condition: 'casting-ability', comparator: 'is-active', abilityId: 'ability.tiangang-duanyue' },
+        { dependency: 'target-enemy', condition: 'casting-remaining-seconds', comparator: 'less-than-equal', value: 1.5, logic: 'or' },
+      ],
     },
     presets: [{
       id: '00000000-0000-0000-0000-000000000001',
@@ -416,6 +433,9 @@ try {
   assert.equal(triggerPatch.combat.presets[0].config.abilityTriggers['ability.observe'][0].abilityId, observe.abilityId)
   assert.equal(triggerPatch.combat.consumableTriggers['item.casting-pill'][0].dependency, 'self')
   assert.equal(triggerPatch.combat.consumableTriggers['item.casting-pill'][0].abilityId, observe.abilityId)
+  assert.equal(triggerPatch.combat.consumableTriggers['item.casting-pill'][1].condition, 'casting-remaining-seconds')
+  assert.equal(triggerPatch.combat.consumableTriggers['item.casting-pill'][1].logic, 'or')
+  assert.equal(triggerPatch.combat.consumableTriggers['item.casting-pill'][1].value, 1.5)
   assert.deepEqual(triggerPatch.combat.presets[0].config.abilityTriggers['ability.test'], [], '配装无条件覆盖不得影响身上条件')
   assert.equal(triggerPatch.combat.presets[0].config.equipment[0].enhancementLevel, 2, '配装保留精确强化变体')
   assert.equal(triggerPatch.combat.presets[0].config.autoUseSlots[0].group, 'potion', '配装保留消耗品栏域')

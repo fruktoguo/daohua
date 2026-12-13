@@ -4645,8 +4645,9 @@ input[type="checkbox"] {
 .combat-trigger-summary-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 10px;
   background: rgba(201, 180, 109, 0.06);
   border: 1px solid rgba(201, 180, 109, 0.18);
   border-radius: 6px;
@@ -4664,13 +4665,283 @@ input[type="checkbox"] {
 }
 
 .combat-trigger-summary-text {
-  flex: 1;
+  flex: 1 1 180px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-dim);
   font-size: 11px;
+}
+
+.combat-trigger-summary-tools {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.combat-trigger-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(201, 180, 109, 0.28);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--gold-bright, #e8d69a);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.combat-trigger-tool-btn:hover:not(:disabled) {
+  background: rgba(201, 180, 109, 0.14);
+  border-color: rgba(201, 180, 109, 0.5);
+}
+
+.combat-trigger-tool-btn.is-active {
+  background: rgba(201, 180, 109, 0.18);
+  border-color: var(--gold);
+}
+
+.combat-trigger-tool-btn--primary {
+  background: rgba(201, 180, 109, 0.2);
+  border-color: rgba(201, 180, 109, 0.55);
+  font-weight: 600;
+}
+
+.combat-trigger-tool-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.combat-trigger-tool-caret {
+  font-size: 9px;
+  opacity: 0.85;
+}
+
+.combat-trigger-feedback {
+  padding: 5px 10px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.combat-trigger-feedback--success {
+  background: rgba(74, 179, 134, 0.12);
+  border: 1px solid rgba(74, 179, 134, 0.35);
+  color: #82e0b6;
+}
+
+.combat-trigger-feedback--error {
+  background: rgba(200, 82, 63, 0.14);
+  border: 1px solid rgba(200, 82, 63, 0.38);
+  color: #ff9c8a;
+}
+
+.combat-trigger-text-panel {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(201, 180, 109, 0.26);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.combat-trigger-text-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.combat-trigger-text-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--gold-bright, #e8d69a);
+}
+
+.combat-trigger-text-hint {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.combat-trigger-textarea {
+  width: 100%;
+  min-height: 68px;
+  max-height: 150px;
+  padding: 7px 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(201, 180, 109, 0.25);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text, #ece3cf);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.combat-trigger-textarea:focus {
+  outline: none;
+  border-color: var(--gold);
+  box-shadow: 0 0 8px rgba(201, 180, 109, 0.18);
+}
+
+.combat-trigger-textarea.is-invalid {
+  border-color: rgba(220, 92, 72, 0.65);
+}
+
+.combat-trigger-text-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.combat-trigger-text-status {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.combat-trigger-text-status.is-valid {
+  color: var(--text-dim);
+}
+
+.combat-trigger-text-status.is-invalid {
+  color: #ff9c8a;
+}
+
+.combat-trigger-text-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.combat-trigger-logic-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -2px 0;
+}
+
+.combat-trigger-logic-line {
+  flex: 1;
+  height: 1px;
+  background: rgba(201, 180, 109, 0.16);
+}
+
+.combat-trigger-logic-row.is-or .combat-trigger-logic-line {
+  background: rgba(232, 168, 76, 0.36);
+}
+
+.combat-trigger-logic-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid rgba(201, 180, 109, 0.26);
+  background: rgba(0, 0, 0, 0.24);
+  gap: 2px;
+}
+
+.combat-trigger-logic-btn {
+  min-width: 34px;
+  height: 20px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.combat-trigger-logic-btn:hover:not(.is-active) {
+  color: var(--gold-bright, #e8d69a);
+}
+
+.combat-trigger-logic-btn.is-active {
+  background: rgba(114, 184, 168, 0.24);
+  color: #9ce6d4;
+}
+
+.combat-trigger-logic-btn--or.is-active {
+  background: rgba(232, 168, 76, 0.28);
+  color: #f6ca7c;
+}
+
+.combat-trigger-card.is-or-start {
+  border-left: 2px solid rgba(232, 168, 76, 0.65);
+}
+
+.combat-trigger-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.combat-trigger-card-action-btn {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(201, 180, 109, 0.22);
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text-dim);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.12s, background 0.12s, border-color 0.12s;
+}
+
+.combat-trigger-card-action-btn:hover,
+.combat-trigger-card-action-btn.is-active {
+  color: var(--gold-bright, #e8d69a);
+  background: rgba(201, 180, 109, 0.14);
+  border-color: rgba(201, 180, 109, 0.45);
+}
+
+.combat-trigger-inline-paste {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px dashed rgba(201, 180, 109, 0.3);
+}
+
+.combat-trigger-inline-paste-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(201, 180, 109, 0.28);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text, #ece3cf);
+  font-size: 11px;
+}
+
+.combat-trigger-inline-paste-error {
+  flex: 1 0 100%;
+  font-size: 11px;
+  color: #ff9c8a;
+  line-height: 1.35;
 }
 
 .combat-trigger-list {
@@ -5020,6 +5291,20 @@ input[type="checkbox"] {
   .combat-trigger-fields,
   .combat-trigger-fields.has-buff {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .combat-trigger-summary-tools {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .combat-trigger-card-header {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .combat-trigger-card-actions {
+    margin-left: auto;
   }
 }
 

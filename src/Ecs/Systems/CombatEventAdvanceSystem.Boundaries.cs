@@ -86,12 +86,14 @@ public sealed partial class CombatEventAdvanceSystem
         for (var i = 0; i < encounter.PlayerAllies.Count; i++)
         {
             var ally = encounter.PlayerAllies[i];
+            if (ally.IsTimeFrozen) continue;
             if (ally.IsAlive && ally.NextAttackAtSeconds < next) next = ally.NextAttackAtSeconds;
             else if (!ally.IsAlive && ally.RespawnAtSeconds < next) next = ally.RespawnAtSeconds;
         }
         for (var i = 0; i < encounter.Enemies.Count; i++)
         {
             var enemy = encounter.Enemies[i];
+            if (enemy.IsTimeFrozen) continue;
             if (enemy.IsAlive && enemy.NextAttackAtSeconds < next) next = enemy.NextAttackAtSeconds;
         }
         return next;
@@ -248,14 +250,29 @@ public sealed partial class CombatEventAdvanceSystem
     {
         using var measurement = RuntimeInstrumentation.MeasureCurrent("domain.combat.event");
         var naturalBoundary = GetNaturalBoundarySeconds(encounter, out var effectAt);
+        // 消耗品「剩余读条时间」阈值跨越唤醒：严格落于当前时钟与下一自然边界之间时插入消耗品唤醒相位，
+        // 不推进战斗随机流与 Sequence，未配置该条件时快速返回 +∞ 零影响。
+        if (context.BoundaryWake is not null)
+        {
+            var castingWake = context.BoundaryWake.NextConsumableCastingWakeSeconds(encounter);
+            if (castingWake > encounter.ElapsedSeconds + 1e-9
+                && castingWake < naturalBoundary - 1e-9
+                && castingWake <= targetSeconds + 1e-12)
+            {
+                AdvanceEncounterClock(encounter, Math.Min(castingWake, targetSeconds), context.BoundaryWake);
+                dispatcher.Dispatch<ICombatBoundaryWakePhase>(host, context);
+                dispatcher.Dispatch<ICombatOutcomePhase>(host, context);
+                return true;
+            }
+        }
         if (naturalBoundary > targetSeconds)
         {
-            encounter.ElapsedSeconds = targetSeconds;
+            AdvanceEncounterClock(encounter, targetSeconds, context.BoundaryWake);
             return false;
         }
 
         // 即使浮点差值小于容差也必须写入边界原值，避免 5 秒回复网格在浮点尾差处重复命中同一边界。
-        encounter.ElapsedSeconds = Math.Max(encounter.ElapsedSeconds, naturalBoundary);
+        AdvanceEncounterClock(encounter, Math.Max(encounter.ElapsedSeconds, naturalBoundary), context.BoundaryWake);
 
         if (effectAt <= encounter.ElapsedSeconds + 1e-12)
         {
@@ -321,10 +338,10 @@ public sealed partial class CombatEventAdvanceSystem
             var firstSide = flipTieOrder ? encounter.SideB : encounter.SideA;
             var secondSide = flipTieOrder ? encounter.SideA : encounter.SideB;
             for (var i = 0; i < firstSide.Count; i++)
-                if (firstSide[i].IsAlive && firstSide[i].NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
+                if (firstSide[i].IsAlive && !firstSide[i].IsTimeFrozen && firstSide[i].NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
                     dueUnits.Add(firstSide[i]);
             for (var i = 0; i < secondSide.Count; i++)
-                if (secondSide[i].IsAlive && secondSide[i].NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
+                if (secondSide[i].IsAlive && !secondSide[i].IsTimeFrozen && secondSide[i].NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
                     dueUnits.Add(secondSide[i]);
 
             if (dueUnits.Count == 1)
@@ -342,7 +359,7 @@ public sealed partial class CombatEventAdvanceSystem
                 for (var i = 0; i < encounter.PlayerAllies.Count; i++)
                 {
                     var ally = encounter.PlayerAllies[i];
-                    if (ally.IsAlive && ally.NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
+                    if (ally.IsAlive && !ally.IsTimeFrozen && ally.NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
                     {
                         context.AllyIndex = i;
                         context.Ally = ally;
@@ -362,7 +379,7 @@ public sealed partial class CombatEventAdvanceSystem
                 for (var i = 0; i < encounter.Enemies.Count; i++)
                 {
                     var enemy = encounter.Enemies[i];
-                    if (enemy.IsAlive && enemy.NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
+                    if (enemy.IsAlive && !enemy.IsTimeFrozen && enemy.NextAttackAtSeconds <= encounter.ElapsedSeconds + 1e-12)
                     {
                         context.EnemyIndex = i;
                         context.Enemy = enemy;
@@ -431,6 +448,11 @@ public sealed partial class CombatEventAdvanceSystem
             ScanBuffUnit(encounter.PlayerAllies[i], encounter.ElapsedSeconds, ref next, ref regenPending, ref threatTickPending);
         for (var i = 0; i < encounter.Enemies.Count; i++)
             ScanBuffUnit(encounter.Enemies[i], encounter.ElapsedSeconds, ref next, ref regenPending, ref threatTickPending);
+        if (encounter.TribulationTrial is { } trial)
+        {
+            if (trial.PeriodicTrueDamageEvery5Seconds > 0) regenPending = true;
+            if (trial.GainJileiEvery10Seconds) threatTickPending = true;
+        }
         if (regenPending)
             next = Math.Min(next, (Math.Floor(encounter.ElapsedSeconds / Systems.CombatBuffTickSystem.TickSeconds) + 1) * Systems.CombatBuffTickSystem.TickSeconds);
         if (threatTickPending)
@@ -438,10 +460,42 @@ public sealed partial class CombatEventAdvanceSystem
         return next;
     }
 
+    /// <summary>推进遭遇战斗时钟，并同步顺延处于通用时间冻结状态单位的全部倒计时、冷却与非冻结 Buff 到期点。</summary>
+    private static void AdvanceEncounterClock(CombatEncounterState encounter, double nextElapsed, CombatBoundaryWakeWindow? wake)
+    {
+        var prev = encounter.ElapsedSeconds;
+        var dt = nextElapsed - prev;
+        encounter.ElapsedSeconds = nextElapsed;
+        if (dt <= 0) return;
+        for (var i = 0; i < encounter.PlayerAllies.Count; i++)
+        {
+            var unit = encounter.PlayerAllies[i];
+            if (!unit.IsTimeFrozen) continue;
+            unit.ShiftTimersForTimeFreeze(prev, dt);
+            wake?.ShiftFrozenPlayerConsumableCooldowns(dt, allyIndex: i, isSelf: i == encounter.SelfIndex);
+        }
+        for (var i = 0; i < encounter.Enemies.Count; i++)
+        {
+            var unit = encounter.Enemies[i];
+            if (unit.IsTimeFrozen)
+                unit.ShiftTimersForTimeFreeze(prev, dt);
+        }
+    }
+
     private static void ScanBuffUnit(CombatantState unit, double elapsedSeconds, ref double next, ref bool regenPending, ref bool threatTickPending)
     {
-        if (unit.Stats.HpRegen != 0 || unit.Stats.MpRegen != 0) regenPending = true;
         var buffs = unit.Buffs;
+        // 通用单位级时间冻结（如「归寂」）：暂停该单位全部周期与非冻结 Buff 到期，仅监听冻结 Buff 本身的解除边界。
+        if (unit.IsTimeFrozen)
+        {
+            for (var i = 0; i < buffs.Count; i++)
+            {
+                if (buffs[i].EffectValue(BuffEffectChannel.FreezeUnitClock) > 0 && buffs[i].ExpiresAtSeconds < next)
+                    next = buffs[i].ExpiresAtSeconds;
+            }
+            return;
+        }
+        if (unit.Stats.HpRegen != 0 || unit.Stats.MpRegen != 0) regenPending = true;
         if (buffs.Count > 0)
         {
             if (unit.BuffRegenTickPending) regenPending = true;

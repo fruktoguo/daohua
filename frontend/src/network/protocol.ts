@@ -1077,6 +1077,14 @@ export interface PlayerCardDto {
   loadoutInspectPrice?: number | null
   /** 当查询方通过当日付费查阅获得可见权时，下发北京时间当日结束零点的 Unix 秒时间戳 */
   loadoutUnlockedUntilUnixSeconds?: number | null
+  /** 目标玩家当前激活的金丹道途 ID（未结丹为空） */
+  jindanActivePathId?: string | null
+  /** 目标玩家各金丹道途已证品阶表（与后端 Contracts.PlayerCardDto.JindanPathGrades 对齐） */
+  jindanPathGrades?: Record<string, number> | null
+  /** 目标玩家当前激活金丹品阶（可选快捷字段，0 表示未结丹） */
+  jindanActiveGrade?: number | null
+  /** 目标玩家当前金丹道果称号（如「丹成九品·天诛」） */
+  jindanTitle?: string | null
 }
 
 /** 全服排行榜单榜摘要元数据（GET /api/v1/leaderboards） */

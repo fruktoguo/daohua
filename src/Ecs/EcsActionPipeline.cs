@@ -252,7 +252,7 @@ public static class EcsActionSession
         if (IsComplete(e)) return e.Target;
         if (NeedsPreparation(e)) throw new InvalidOperationException("必须先运行行动准备阶段。");
         if (e.Waiting) return e.WindowEnd;
-        if (e.Definition!.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon)
+        if (e.Definition!.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon or ActionExecutionKind.Tribulation)
         {
             if (e.Battle is not null)
             {
@@ -297,7 +297,7 @@ public static class EcsActionSession
     public static void AdvanceCombatPreparation(EcsActionExecutionComponent e)
     {
         if (e.PreparedAction is not { } action
-            || e.Definition is not { ExecutionKind: ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon } definition
+            || e.Definition is not { ExecutionKind: ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon or ActionExecutionKind.Tribulation } definition
             || e.Battle is not null || e.FrameTarget < NextBoundaryAt(e)) return;
         var step = CombatActionRules.AdvanceCombatPreparation(e.Player, action, definition, e.Catalog,
             e.WorkingWallet, e.WindowStart, e.WindowEnd, e.RemainingSeconds, e.Core, e.DuelAdvance,

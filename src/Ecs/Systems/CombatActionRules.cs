@@ -50,8 +50,31 @@ internal static class CombatActionRules
                 3,
                 PartyWipeRule.Defeat));
         }
+        if (JindanTribulationRules.IsTribulationEncounterId(encounterId))
+        {
+            var pathId = encounterId["tribulation.".Length..];
+            return JindanTribulationRules.CreateEncounterShell(pathId);
+        }
         throw new DomainException(DomainErrorCode.NotFound, $"远征状态引用的遭遇或秘境 {encounterId} 不存在。");
     }
+
+    /// <summary>尝试解析远征对应的金丹渡劫道途 ID。</summary>
+    public static bool TryGetTribulation(CombatExpeditionState? expedition, out string pathId)
+    {
+        if (expedition?.TribulationPathId is { Length: > 0 } id && JindanRules.IsKnownPath(id))
+        {
+            pathId = id;
+            return true;
+        }
+        pathId = string.Empty;
+        return false;
+    }
+
+    /// <summary>统一解析怪物或九重劫云展示名，避免天劫劫云不在静态 CombatMonsters 表中而抛异常。</summary>
+    private static string ResolveMonsterDisplayName(string enemyId, GameDataCatalog gameData)
+        => JindanTribulationRules.TryGetCloudName(enemyId, out var cloudName)
+            ? cloudName
+            : gameData.CombatMonsters.TryGetValue(enemyId, out var monster) ? monster.Name : enemyId;
 
     /// <summary>尝试解析远征对应的秘境副本定义。</summary>
     public static bool TryGetDungeon(CombatExpeditionState? expedition, GameDataCatalog gameData, out DungeonDefinition dungeon)
@@ -102,6 +125,24 @@ internal static class CombatActionRules
             };
             mutations.AddEvent(new SimulationEvent(at, "combat.search.started",
                 $"准备挑战追忆副本：{dungeon.Name}（{DungeonDifficultyRules.DisplayName(diff)}）。", definition.Id));
+            return;
+        }
+        if (definition.ExecutionKind == ActionExecutionKind.Tribulation)
+        {
+            var pathId = JindanTribulationRules.ResolvePathIdFromIntent(action.Intent);
+            var startWave = Math.Clamp(player.Progression.Jindan.GradeOf(pathId) + 1, 1, JindanTribulationRules.TotalWaves);
+            var realmLevel = Math.Max(JindanRules.JindanRealmLevel, player.Progression.RealmLevel);
+            var tribEncounter = JindanTribulationRules.CreateEncounterShell(pathId);
+            var pathName = JindanRules.TryGetPath(pathId, out var pathDef) ? pathDef.Name : pathId;
+            action.Expedition = CreateSearchState(player, action, tribEncounter, CombatExpeditionPhase.InitialSearch, gameData, waveNumber: startWave) with
+            {
+                TribulationPathId = pathId,
+                TribulationStartWave = startWave,
+                TribulationRealmLevel = realmLevel,
+                IsPinned = true
+            };
+            mutations.AddEvent(new SimulationEvent(at, "jindan.tribulation.started",
+                $"引动金丹九重天劫（{pathName}道途，自第 {startWave} 重起）！", definition.Id));
             return;
         }
         if (action.Participation?.Spec is { } spec)
@@ -294,9 +335,9 @@ internal static class CombatActionRules
             if (updated.PhaseElapsedSeconds + 1e-9 < updated.PhaseDurationSeconds) return null;
 
             var seed = updated.Seed;
-            // 斗法入场判定：勾选斗法且不在失败冷却中时，每次进入战斗先判定遭遇计数（秘境副本全程禁用斗法干扰）。
+            // 斗法入场判定：勾选斗法且不在失败冷却中时，每次进入战斗先判定遭遇计数（秘境副本与金丹天劫全程禁用斗法干扰）。
             var duelSettings = gameData.Duel;
-            if (action.Intent.PvpEnabled && updated.DungeonId is null)
+            if (action.Intent.PvpEnabled && updated.DungeonId is null && updated.TribulationPathId is null)
             {
                 var entryAtUnix = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds).ToUnixTimeMilliseconds() / 1000d;
                 if (player.Duel.CooldownUntilUnixSeconds <= entryAtUnix)
@@ -554,16 +595,36 @@ internal static class CombatActionRules
         if (combatResult.Outcome == CombatOutcome.Running) return;
         var soloConversionCarry = spec is null ? AttackConversionRules.ConversionCarry(carriedBuffs) : null;
         var isDungeon = TryGetDungeon(updatedBattle, gameData, out var dungeon);
+        var isTribulation = TryGetTribulation(updatedBattle, out var tribPathId);
         var dungeonDifficulty = isDungeon ? DungeonDifficultyRules.Clamp(spec?.Difficulty ?? action.Intent.Difficulty) : 0;
         var finishAtUnix = from.AddSecondsExact((target - from).TotalSeconds - remainingSeconds).ToUnixTimeMilliseconds() / 1000d;
         // 战斗终局：会话随终局文档替换自然失效，提前释放避免下一波误命中守卫。
         if (combatResult.Outcome != CombatOutcome.PlayerWon)
         {
-            // 团灭即败（defeat 分支 / 秘境全员团灭）：计入生平败走。
+            // 团灭即败（defeat 分支 / 秘境全员团灭 / 金丹渡劫失败）：计入生平败走。
             // 原地复活遭遇的阵亡不经此分支——引擎保持 Running 直至起身续战。
             player.Progression.TotalDefeats += 1;
             player.MarkDirty(PlayerSectionKind.Progression);
             player.RecordStats(action.Id, finishAtUnix, new PlayerStatsDelta { Deaths = 1 });
+            if (isTribulation)
+            {
+                if (player.Resources.Hitpoints <= 0)
+                {
+                    player.Resources.Hitpoints = 1;
+                    player.MarkDirty(PlayerSectionKind.Combat);
+                }
+                var cloudDef = JindanTribulationRules.CloudForWave(updatedBattle.WaveNumber);
+                var currentGrade = player.Progression.Jindan.GradeOf(tribPathId);
+                var gradeNote = currentGrade > 0
+                    ? $"已证「{JindanRules.FormatTitle(tribPathId, currentGrade)}」完整保留。"
+                    : "尚未凝成金丹，可整备后再启天劫。";
+                AddCombatEvent(ref events, from, target, remainingSeconds, "jindan.tribulation.failed",
+                    $"未能抵御第 {updatedBattle.WaveNumber}/{JindanTribulationRules.TotalWaves} 重天劫（{cloudDef.Name}），渡劫中止。{gradeNote}",
+                    definition.Id);
+                action.RemainingRepeats = 0;
+                player.FinishActionRound(action.Id, loopable: false, finishAtUnix);
+                return;
+            }
             if (isDungeon)
             {
                 // 追忆副本全员团灭即败（总纲 §30.4.2）：开局已扣体力不返还，直接终止本次与连刷（不再原地复活复刷）。
@@ -618,6 +679,56 @@ internal static class CombatActionRules
         var killAtUnix = finishAtUnix;
         var killSeed = updatedBattle.Seed;
         var challengeCultivation = CombatTraitRules.ChallengeCultivationPoints(spec is null ? battleState.Player.TraitState : null);
+        if (isTribulation)
+        {
+            // 金丹九重天劫单重通关：无常规掉落与修为产出，立即更新该道途永久最高品阶并落盘。
+            var clearedWave = Math.Clamp(updatedBattle.WaveNumber, 1, JindanTribulationRules.TotalWaves);
+            var cloudDef = JindanTribulationRules.CloudForWave(clearedWave);
+            var changed = player.Progression.Jindan.RecordGrade(tribPathId, clearedWave, out var isFirstNineGrade);
+            var title = JindanRules.FormatTitle(tribPathId, clearedWave);
+            var isFinalWave = clearedWave >= JindanTribulationRules.TotalWaves;
+            player.RecordStats(action.Id, killAtUnix, new PlayerStatsDelta
+            {
+                Cycles = isFinalWave ? 1 : 0,
+                BossKills = 1
+            });
+            if (changed) player.MarkDirty(PlayerSectionKind.Progression);
+            player.MarkDirty(PlayerSectionKind.Combat);
+            player.MarkDirty(PlayerSectionKind.ActionQueue);
+            AddCombatEvent(ref events, from, target, remainingSeconds, "jindan.tribulation.wave_cleared",
+                $"度过第 {clearedWave}/{JindanTribulationRules.TotalWaves} 重天劫（{cloudDef.Name}），证得「{title}」！",
+                definition.Id);
+            if (isFirstNineGrade)
+            {
+                AddCombatEvent(ref events, from, target, remainingSeconds, "jindan.nine_grade",
+                    $"天降祥瑞！{player.DisplayName} 渡过九重天劫，证得「{title}」！",
+                    definition.Id);
+            }
+            if (!isFinalWave)
+            {
+                action.Expedition = CreateSearchState(player, action, encounter, CombatExpeditionPhase.Search,
+                    gameData, DeterministicSequence.NextSeed(updatedBattle.Seed), clearedWave + 1,
+                    soloConversionCarry: soloConversionCarry) with
+                {
+                    TribulationPathId = tribPathId,
+                    TribulationStartWave = updatedBattle.TribulationStartWave,
+                    TribulationRealmLevel = updatedBattle.TribulationRealmLevel,
+                    IsPinned = true,
+                    RecentEvents = updatedBattle.RecentEvents
+                };
+                return;
+            }
+            completedActions += 1;
+            completedRepeats += 1;
+            PlayerActionQueueRules.RecordCompletedRound(action);
+            player.Progression.CompletedActions += 1;
+            player.MarkDirty(PlayerSectionKind.Progression);
+            AddCombatEvent(ref events, from, target, remainingSeconds, "jindan.tribulation.completed",
+                $"九重天劫圆满！已成「{title}」！", definition.Id);
+            action.RemainingRepeats = 0;
+            player.FinishActionRound(action.Id, loopable: false, killAtUnix);
+            return;
+        }
         if (isDungeon)
         {
             var isAssist = spec is not null && spec.Members[expedition.SelfIndex].AssistMode;
@@ -835,10 +946,10 @@ internal static class CombatActionRules
 
     private static string FormatWaveMonsterNames(IReadOnlyList<ExpeditionEnemyState> waveEnemies, GameDataCatalog gameData)
     {
-        if (waveEnemies.Count == 1) return gameData.CombatMonsters[waveEnemies[0].EnemyId].Name;
+        if (waveEnemies.Count == 1) return ResolveMonsterDisplayName(waveEnemies[0].EnemyId, gameData);
         var names = new string[waveEnemies.Count];
         for (var i = 0; i < waveEnemies.Count; i++)
-            names[i] = gameData.CombatMonsters[waveEnemies[i].EnemyId].Name;
+            names[i] = ResolveMonsterDisplayName(waveEnemies[i].EnemyId, gameData);
         return string.Join("、", names);
     }
 
@@ -852,7 +963,12 @@ internal static class CombatActionRules
             return spec.Members[allyIndex].DisplayName;
         if (combatantId.StartsWith("enemy:", StringComparison.Ordinal)
             && int.TryParse(combatantId.AsSpan(6), out var enemyIndex) && enemyIndex >= 0 && enemyIndex < waveEnemies.Count)
-            return $"{{{{enemy:{waveEnemies[enemyIndex].EnemyId}|{gameData.CombatMonsters[waveEnemies[enemyIndex].EnemyId].Name}}}}}";
+        {
+            var enemyId = waveEnemies[enemyIndex].EnemyId;
+            if (JindanTribulationRules.TryGetCloudName(enemyId, out var cloudName))
+                return cloudName;
+            return $"{{{{enemy:{enemyId}|{ResolveMonsterDisplayName(enemyId, gameData)}}}}}";
+        }
         return combatantId;
     }
 
@@ -926,24 +1042,37 @@ internal static class CombatActionRules
         var challenge = action.Participation?.Spec is null
             && CombatTraitRules.ChallengeCultivationPoints(selfSnapshot.Traits) > 0;
         var isDungeon = TryGetDungeon(expedition, gameData, out var dungeon);
-        // 快照恢复按恢复时点的建筑投影重解析削弱（与玩家面板「随输入漂移、越界钳制」口径一致）；追忆副本独立双轴缩放不吃封魔阵削弱。
-        var weaken = isDungeon ? 0 : player.World.EffectiveNodeBuildingEffects.MonsterWeakenRatio;
+        var isTribulation = TryGetTribulation(expedition, out var tribPathId);
+        CombatTribulationTrial? tribulationTrial = null;
+        // 快照恢复按恢复时点的建筑投影重解析削弱（与玩家面板「随输入漂移、越界钳制」口径一致）；追忆副本与金丹天劫不吃封魔阵削弱。
+        var weaken = isDungeon || isTribulation ? 0 : player.World.EffectiveNodeBuildingEffects.MonsterWeakenRatio;
         var difficulty = action.Participation?.Spec?.Difficulty ?? action.Intent.Difficulty;
         var restoreMaxRealmLevel = action.Participation?.Spec is { Members.Count: > 0 } restoreSpec
             ? restoreSpec.Members.Max(m => m.RealmLevel)
             : player.Progression.RealmLevel;
-        var templates = waveEnemies.Select(enemy =>
+        CombatantTemplate[] templates;
+        if (isTribulation)
         {
-            var monster = isDungeon
-                ? gameData.ResolveDungeonMonster(dungeon, enemy.EnemyId, difficulty, restoreMaxRealmLevel)
-                : gameData.CombatMonsters[enemy.EnemyId];
-            var scaledStats = isDungeon
-                ? DungeonDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty)
-                : NodeBuildingRules.WeakenMonsterStats(CombatDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty), weaken);
-            return new CombatantTemplate(CombatTraitRules.ApplySoloChallenge(scaledStats, challenge), monster.Skills, monster.Id, monster.Rank);
-        }).ToArray();
-        var respawnSeconds = isDungeon ? DungeonDefinition.InBattleRespawnSeconds : InBattleRespawnSeconds(encounter);
-        var wipeEndsBattle = isDungeon;
+            var (cloudTemplate, trial) = JindanTribulationRules.BuildCloudTemplate(
+                tribPathId, expedition.WaveNumber, expedition.TribulationRealmLevel ?? player.Progression.RealmLevel, gameData);
+            tribulationTrial = trial;
+            templates = [cloudTemplate];
+        }
+        else
+        {
+            templates = waveEnemies.Select(enemy =>
+            {
+                var monster = isDungeon
+                    ? gameData.ResolveDungeonMonster(dungeon, enemy.EnemyId, difficulty, restoreMaxRealmLevel)
+                    : gameData.CombatMonsters[enemy.EnemyId];
+                var scaledStats = isDungeon
+                    ? DungeonDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty)
+                    : NodeBuildingRules.WeakenMonsterStats(CombatDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty), weaken);
+                return new CombatantTemplate(CombatTraitRules.ApplySoloChallenge(scaledStats, challenge), monster.Skills, monster.Id, monster.Rank);
+            }).ToArray();
+        }
+        var respawnSeconds = isTribulation ? 0 : isDungeon ? DungeonDefinition.InBattleRespawnSeconds : InBattleRespawnSeconds(encounter);
+        var wipeEndsBattle = isDungeon || isTribulation;
         CombatEncounterState battleState;
         if (action.Participation?.Spec is { } spec)
         {
@@ -1015,6 +1144,8 @@ internal static class CombatActionRules
         }
         for (var i = 0; i < waveEnemies.Count; i++)
             battleState.Enemies[i].DefinitionId = waveEnemies[i].EnemyId;
+        if (tribulationTrial is not null)
+            battleState.TribulationTrial = tribulationTrial;
         AttachCombatStats(player, action, battleState, action.Participation?.Spec, gameData);
         return battleState;
     }
@@ -1043,8 +1174,7 @@ internal static class CombatActionRules
                 spec?.Members[i].DisplayName ?? (i == selfIndex ? player.DisplayName : ""));
         foreach (var enemy in battle.Enemies)
             if (enemy.DefinitionId is { } definitionId)
-                book.Register($"monster:{definitionId}",
-                    gameData.CombatMonsters.TryGetValue(definitionId, out var monster) ? monster.Name : definitionId);
+                book.Register($"monster:{definitionId}", ResolveMonsterDisplayName(definitionId, gameData));
     }
 
     /// <summary>
@@ -1075,14 +1205,17 @@ internal static class CombatActionRules
         if (waveNumber < 1)
             throw new DomainException(DomainErrorCode.InvalidArgument, "战斗波次无效。");
 
-        // 首波使用遭遇固定搜寻读条；波间搜寻按寻敌速度点数除数缩短（秘境副本波间休整采用配表固定时长）。
+        // 首波使用遭遇固定搜寻读条；波间搜寻按寻敌速度点数除数缩短（秘境副本与金丹天劫波间休整采用固定时长）。
         var isDungeon = gameData.Dungeons.TryGetValue(encounter.Id, out var dungeon);
+        var isTribulation = JindanTribulationRules.IsTribulationEncounterId(encounter.Id);
         var searchSpeedPoints = spec?.SearchSpeedPoints ?? player.ResolveAttributes(gameData).SearchSpeedPoints;
-        var duration = isDungeon
-            ? (phase == CombatExpeditionPhase.InitialSearch ? DungeonDefinition.InitialSearchSeconds : dungeon!.WaveRestSeconds)
-            : (phase == CombatExpeditionPhase.InitialSearch
-                ? encounter.SearchSeconds
-                : encounter.RespawnSeconds * PercentValue.Multiplier(searchSpeedPoints, PercentCurveMode.NonLinear));
+        var duration = isTribulation
+            ? (phase == CombatExpeditionPhase.InitialSearch ? JindanTribulationRules.InitialSearchSeconds : JindanTribulationRules.WaveRestSeconds)
+            : isDungeon
+                ? (phase == CombatExpeditionPhase.InitialSearch ? DungeonDefinition.InitialSearchSeconds : dungeon!.WaveRestSeconds)
+                : (phase == CombatExpeditionPhase.InitialSearch
+                    ? encounter.SearchSeconds
+                    : encounter.RespawnSeconds * PercentValue.Multiplier(searchSpeedPoints, PercentCurveMode.NonLinear));
         if (!double.IsFinite(duration) || duration <= 0)
             throw new DomainException(DomainErrorCode.InvalidArgument, "战斗搜寻时长无效。");
         var selfIndex = spec?.SelfIndexOf(player.PlayerId) ?? 0;
@@ -1103,8 +1236,8 @@ internal static class CombatActionRules
             null)
         {
             OriginNodeId = isDungeon ? dungeon!.NodeId : spec?.NodeId ?? player.World.NodeId,
-            // 秘境与组队远征钉死（不走节点池重锚）+ 本机成员下标 + 盟友镜像。
-            IsPinned = isDungeon || spec is not null,
+            // 秘境、金丹天劫与组队远征钉死（不走节点池重锚）+ 本机成员下标 + 盟友镜像。
+            IsPinned = isDungeon || isTribulation || spec is not null,
             SelfIndex = selfIndex,
             Allies = spec is null || spec.Members.Count == 1 ? null : allies ?? BuildAllyCarry(spec, selfIndex),
             DungeonId = isDungeon ? dungeon!.Id : null,
@@ -1159,6 +1292,7 @@ internal static class CombatActionRules
             throw new DomainException(DomainErrorCode.InvalidArgument, "战斗搜寻尚未完成，不能进入战斗。");
         var spec = action.Participation?.Spec;
         var isDungeon = TryGetDungeon(completedSearch, gameData, out var dungeon);
+        var isTribulation = TryGetTribulation(completedSearch, out var tribPathId);
         var difficulty = spec?.Difficulty ?? action.Intent.Difficulty;
         Dictionary<AssetKey, double>? deltas = null;
         SimulationEventTail? events = null;
@@ -1198,34 +1332,49 @@ internal static class CombatActionRules
         }
 
         var partySize = spec?.Members.Count ?? 1;
-        IReadOnlyList<CombatMonsterDefinition> wave;
-        if (isDungeon)
+        IReadOnlyList<CombatMonsterDefinition> wave = [];
+        CombatTribulationTrial? tribulationTrial = null;
+        CombatantTemplate[] enemyTemplates;
+        string waveNames;
+        var soloStats = spec is null ? player.ResolveAttributes(gameData).ToCombatant(player.Progression.CombatExperience) : null;
+        if (isTribulation)
         {
-            var maxPartyRealmLevel = spec is { Members.Count: > 0 } ? spec.Members.Max(m => m.RealmLevel) : player.Progression.RealmLevel;
-            var waveDef = dungeon.GetWave(completedSearch.WaveNumber);
-            var resolvedWave = new CombatMonsterDefinition[waveDef.EnemyIds.Count];
-            for (var i = 0; i < waveDef.EnemyIds.Count; i++)
-                resolvedWave[i] = gameData.ResolveDungeonMonster(dungeon, waveDef.EnemyIds[i], difficulty, maxPartyRealmLevel);
-            wave = resolvedWave;
+            var (cloudTemplate, trial) = JindanTribulationRules.BuildCloudTemplate(
+                tribPathId, completedSearch.WaveNumber, completedSearch.TribulationRealmLevel ?? player.Progression.RealmLevel, gameData);
+            tribulationTrial = trial;
+            enemyTemplates = [cloudTemplate];
+            waveNames = cloudTemplate.Name ?? JindanTribulationRules.CloudForWave(completedSearch.WaveNumber).Name;
         }
         else
         {
-            wave = EncounterWaveSelector.Select(encounter, gameData.CombatMonsters,
-                completedSearch.Seed, completedSearch.WaveNumber, partySize);
+            if (isDungeon)
+            {
+                var maxPartyRealmLevel = spec is { Members.Count: > 0 } ? spec.Members.Max(m => m.RealmLevel) : player.Progression.RealmLevel;
+                var waveDef = dungeon.GetWave(completedSearch.WaveNumber);
+                var resolvedWave = new CombatMonsterDefinition[waveDef.EnemyIds.Count];
+                for (var i = 0; i < waveDef.EnemyIds.Count; i++)
+                    resolvedWave[i] = gameData.ResolveDungeonMonster(dungeon, waveDef.EnemyIds[i], difficulty, maxPartyRealmLevel);
+                wave = resolvedWave;
+            }
+            else
+            {
+                wave = EncounterWaveSelector.Select(encounter, gameData.CombatMonsters,
+                    completedSearch.Seed, completedSearch.WaveNumber, partySize);
+            }
+            // 节点封魔阵类削弱：仅野外遭遇生效；秘境强度严格由「副本基础配表 × 难度双轴倍率」唯一决定。
+            var weaken = isDungeon ? 0 : player.World.EffectiveNodeBuildingEffects.MonsterWeakenRatio;
+            var challenge = CombatTraitRules.ContainsTrait(soloStats?.Traits, CombatTraitRules.ZhenzhengDeZhandouTraitId);
+            enemyTemplates = wave.Select(monster =>
+            {
+                var scaledStats = isDungeon
+                    ? DungeonDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty)
+                    : NodeBuildingRules.WeakenMonsterStats(CombatDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty), weaken);
+                return new CombatantTemplate(CombatTraitRules.ApplySoloChallenge(scaledStats, challenge), monster.Skills, monster.Id, monster.Rank);
+            }).ToArray();
+            waveNames = string.Join("、", wave.Select(monster => monster.Name));
         }
-        // 节点封魔阵类削弱：仅野外遭遇生效；秘境强度严格由「副本基础配表 × 难度双轴倍率」唯一决定。
-        var weaken = isDungeon ? 0 : player.World.EffectiveNodeBuildingEffects.MonsterWeakenRatio;
-        var soloStats = spec is null ? player.ResolveAttributes(gameData).ToCombatant(player.Progression.CombatExperience) : null;
-        var challenge = CombatTraitRules.ContainsTrait(soloStats?.Traits, CombatTraitRules.ZhenzhengDeZhandouTraitId);
-        var enemyTemplates = wave.Select(monster =>
-        {
-            var scaledStats = isDungeon
-                ? DungeonDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty)
-                : NodeBuildingRules.WeakenMonsterStats(CombatDifficultyRules.ScaleMonsterStats(monster.Stats, difficulty), weaken);
-            return new CombatantTemplate(CombatTraitRules.ApplySoloChallenge(scaledStats, challenge), monster.Skills, monster.Id, monster.Rank);
-        }).ToArray();
-        var respawnSeconds = isDungeon ? DungeonDefinition.InBattleRespawnSeconds : InBattleRespawnSeconds(encounter);
-        var wipeEndsBattle = isDungeon;
+        var respawnSeconds = isTribulation ? 0 : isDungeon ? DungeonDefinition.InBattleRespawnSeconds : InBattleRespawnSeconds(encounter);
+        var wipeEndsBattle = isDungeon || isTribulation;
         CombatEncounterState battle;
         double? preEntryHp = null;
         double? preEntryMp = null;
@@ -1365,9 +1514,17 @@ internal static class CombatActionRules
             InjectCombatOnlyActiveBuffs(player, battle, entryUnix, entryOwner);
         }
         for (var i = 0; i < wave.Count; i++) battle.Enemies[i].DefinitionId = wave[i].Id;
+        if (tribulationTrial is not null)
+        {
+            battle.TribulationTrial = tribulationTrial;
+            // 劫云开战自带「劫气消散」（每秒 -1% 最大生命值）；青华/沧溟按道途为玩家挂天象环境状态。
+            if (battle.Enemies.Count > 0)
+                CombatBuffTags.Set(battle, battle.Enemies[0], JindanTribulationRules.CreateCloudSelfDecayBuff(), entryOwner);
+            if (JindanTribulationRules.CreatePlayerEnvironmentBuff(tribulationTrial) is { } playerEnvBuff)
+                CombatBuffTags.Set(battle, battle.Player, playerEnvBuff, entryOwner);
+        }
         AttachCombatStats(player, action, battle, spec, gameData);
 
-        var waveNames = string.Join("、", wave.Select(monster => monster.Name));
         if (battle.Player.Hitpoints <= 0 && spec is null)
         {
             if (entryOwner is not null)
@@ -1454,9 +1611,11 @@ internal static class CombatActionRules
         }
         player.RecordStats(action.Id, atUnix, new PlayerStatsDelta { Encounters = 1 });
         AddCombatEventAt(ref events, entryAt, "combat.started",
-            isDungeon
-                ? $"追忆第 {completedSearch.WaveNumber}/{dungeon.TotalWaves} 波：遭遇 {waveNames}。"
-                : $"遭遇妖兽：{waveNames}。",
+            isTribulation
+                ? $"第 {completedSearch.WaveNumber}/{JindanTribulationRules.TotalWaves} 重天劫降临：{waveNames}！"
+                : isDungeon
+                    ? $"追忆第 {completedSearch.WaveNumber}/{dungeon.TotalWaves} 波：遭遇 {waveNames}。"
+                    : $"遭遇妖兽：{waveNames}。",
             definition.Id);
         return new CombatEntryPreparation(battle, combatState,
             deltas ?? new Dictionary<AssetKey, double>(), events?.View ?? [], false);
@@ -2638,7 +2797,7 @@ internal static class CombatActionRules
         CombatEncounterState battle,
         double pendingBattleSeconds = 0)
     {
-        if (battle.Outcome != CombatOutcome.Running || !battle.Player.IsAlive) return false;
+        if (battle.Outcome != CombatOutcome.Running || !battle.Player.IsAlive || battle.Player.IsTimeFrozen) return false;
         var step = Math.Max(0, pendingBattleSeconds);
         for (var index = 0; index < player.Settings.AutoUseSlots.Count; index++)
         {
@@ -2656,7 +2815,7 @@ internal static class CombatActionRules
         AssetWallet? assetBalances, DateTimeOffset at, Guid actionInstanceId, CombatEncounterState battle,
         ref Dictionary<AssetKey, double>? deltas, ref SimulationEventTail? events)
     {
-        if (battle.Outcome != CombatOutcome.Running || !battle.Player.IsAlive) return false;
+        if (battle.Outcome != CombatOutcome.Running || !battle.Player.IsAlive || battle.Player.IsTimeFrozen) return false;
         var atUnix = at.ToUnixTimeMilliseconds() / 1000d;
         var recharged = false;
         for (var index = 0; index < player.Settings.AutoUseSlots.Count; index++)

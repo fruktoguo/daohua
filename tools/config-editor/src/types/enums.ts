@@ -169,6 +169,7 @@ export const ACTION_EXECUTION_KINDS: EnumOption[] = [
   { value: 'timed', label: '周期性结算 (Timed)', en: 'Timed', badgeColor: 'bg-blue-500/10 text-blue-300 border-blue-500/20' },
   { value: 'combatEncounter', label: '遭遇战结算 (CombatEncounter)', en: 'CombatEncounter', badgeColor: 'bg-rose-500/10 text-rose-300 border-rose-500/20' },
   { value: 'dungeon', label: '秘境挑战 (Dungeon)', en: 'Dungeon', badgeColor: 'bg-purple-500/10 text-purple-300 border-purple-500/20' },
+  { value: 'tribulation', label: '金丹渡劫 (Tribulation)', en: 'Tribulation', badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
   { value: 'travel', label: '赶路移动 (Travel)', en: 'Travel', badgeColor: 'bg-teal-500/10 text-teal-300 border-teal-500/20' }
 ];
 
@@ -229,6 +230,7 @@ export const TRIGGER_CONDITIONS: EnumOption[] = [
   { value: 'current-mana-percentage', label: '当前灵力百分比 (CurrentMana%)', en: 'CurrentMana%' },
   { value: 'missing-mana-percentage', label: '已损灵力百分比 (MissingMana%)', en: 'MissingMana%' },
   { value: 'buff-stacks', label: 'Buff 层数 (BuffStacks)', en: 'BuffStacks' },
+  { value: 'casting-remaining-seconds', label: '当前技能剩余读条时间 (CastingRemainingSec)', en: 'CastRemSec' },
   // 单体 Boolean 条件（身份、控制状态与读条观察）
   { value: 'casting-ability', label: '施放技能 (CastingAbility)', en: 'Casting' },
   { value: 'stun-status', label: '眩晕状态 (Stun)', en: 'Stun' },
@@ -298,6 +300,7 @@ export const TRIGGER_UNIT_CONDITIONS = new Set([
   'current-mana-percentage',
   'missing-mana-percentage',
   'buff-stacks',
+  'casting-remaining-seconds',
   'casting-ability',
   'stun-status',
   'blind-status',

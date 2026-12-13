@@ -84,8 +84,9 @@ public static class CraftingRecipeRules
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(catalog);
         requiredLevel = ResolveRequiredRealmLevel(action, catalog);
-        // 讨伐行动的等级仅用于推荐强度与品质展示，任何境界均可发起讨伐。
-        if (action.Kind == ActionKind.Combat || action.ExecutionKind == ActionExecutionKind.CombatEncounter)
+        // 讨伐行动的等级仅用于推荐强度与品质展示，任何境界均可发起讨伐；金丹天劫专属行动不享受免等级放行。
+        if (action.ExecutionKind != ActionExecutionKind.Tribulation
+            && (action.Kind == ActionKind.Combat || action.ExecutionKind == ActionExecutionKind.CombatEncounter))
             return true;
         if (requiredLevel <= 1) return true;
         if (realmLevel >= requiredLevel) return true;

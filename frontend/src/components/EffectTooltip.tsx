@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react'
+import { isHarmfulBuffEffect } from '../game/buffChannels'
 import { attackConversionPresentation } from '../game/combatAbilityRules'
 import { calculateAbilityLevelAndProgress } from '../game/combatConstants'
 import { resolveLocalizedEntityName } from '../game/entityNames'
@@ -314,7 +315,7 @@ export function createAbilityBuffAsideCards(
           ? t('game.abilityAside.buffTitle')
           : t('game.abilityAside.buffFallback', { index: index + 1 })))
     const specEffects = specToBuffEffects(spec as Record<string, number | undefined>, 1)
-    const isDebuff = specEffects.some(effect => effect.value < 0 && effect.channel !== 'threatPoints')
+    const isDebuff = specEffects.some(effect => (effect.value < 0 && effect.channel !== 'threatPoints') || isHarmfulBuffEffect(effect))
     return createStandaloneBuffAsideCard({
       id: `aside-ability-buff-${ability.abilityId}-${spec.buffId || index}`,
       name: buffName,

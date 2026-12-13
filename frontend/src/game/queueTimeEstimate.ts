@@ -98,6 +98,7 @@ export function getQueueEstimateDependencies(
     entry.type === 'combat' ||
     entry.executionKind === 'combat-encounter' ||
     entry.executionKind === 'dungeon' ||
+    entry.executionKind === 'tribulation' ||
     entry.executionKind === 'travel'
   ) {
     return {

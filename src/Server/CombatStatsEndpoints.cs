@@ -412,7 +412,10 @@ public static class CombatStatsEndpoints
             isDungeon,
             expedition.DungeonId,
             maxPartyRealmLevel,
-            spec is null && CombatTraitRules.ChallengeCultivationPoints(expedition.PlayerState?.Traits) > 0);
+            spec is null && CombatTraitRules.ChallengeCultivationPoints(expedition.PlayerState?.Traits) > 0,
+            expedition.TribulationPathId,
+            expedition.WaveNumber,
+            expedition.TribulationRealmLevel);
         if (baseStats is null)
             return null;
 

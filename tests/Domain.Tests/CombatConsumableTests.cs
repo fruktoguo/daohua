@@ -918,9 +918,11 @@ public sealed class CombatConsumableTests
         var catalog = GameDataCatalog.LoadEmbedded();
         var combatAction = catalog.Actions.All.First(a => a.ExecutionKind == ActionExecutionKind.CombatEncounter);
         var player = PlayerAggregate.Create(PlayerId.New(), AccountId.New(), "甲", Baseline, catalog.ContentVersion);
+        player.Progression.RealmLevel = 5;
+        PlayerAttributeResolver.Apply(player, catalog);
         player.Buffs.Active.Add(new ActiveBuff(
             "formation.xuesha", Baseline.AddSeconds(300).ToUnixTimeSeconds(), 1, "血煞阵", SourceItemId: "item.xuesha-formation-disk"));
-        player.Resources.Hitpoints = 40;
+        player.Resources.Hitpoints = Math.Floor(player.Resources.MaxHitpoints * 0.5);
         player.Enqueue(new ActionIntent(combatAction.Id, -1), Baseline, catalog.Actions);
 
         var wallet = CreateWallet(player);

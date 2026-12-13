@@ -41,48 +41,56 @@ public sealed class AbilityManaCostFactorTests
 
         var expected = new Dictionary<string, (double Factor, double ManaCost)>
         {
-            // Lv.18 前：系数反推，保持既有蓝耗不变
-            ["ability.palm-lightning"] = (1.5, 4),
-            ["ability.heavy-slash"] = (4.0, 10),
-            ["ability.ganlu"] = (8.0, 20),
-            ["ability.blazing-blast"] = (3.0, 10),
-            ["ability.taunt"] = (3.5, 20),
-            ["ability.chain-strike"] = (1.0, 10),
-            ["ability.gangqi-huti"] = (4.5, 50),
-            ["ability.tide"] = (0.8, 10),
+            // 按模块化期望基准（baselineModel）的 2% × manaCostFactor 动态推导并美化取整
+            ["ability.palm-lightning"] = (1.5, 5),
+            ["ability.heavy-slash"] = (4.0, 15),
+            ["ability.ganlu"] = (8.0, 30),
+            ["ability.blazing-blast"] = (3.0, 15),
+            ["ability.taunt"] = (3.5, 35),
+            ["ability.chain-strike"] = (1.0, 15),
+            ["ability.gangqi-huti"] = (4.5, 105),
+            ["ability.tide"] = (0.8, 20),
             ["ability.sui-gang"] = (0.0, 0),
-            ["ability.lightning-attraction"] = (1.0, 20),
-            // Lv.18+：按期望灵力 2% × 系数动态计算并美化取整
+            ["ability.lightning-attraction"] = (1.0, 50),
             ["ability.benglie"] = (0.0, 0),
-            ["ability.qingping-melody"] = (2.0, 50),
-            ["ability.pozhen-melody"] = (4.0, 100),
-            ["ability.heavy-clouds"] = (1.0, 40),
-            ["ability.star-piercer"] = (2.5, 185),
-            ["ability.zhuoxin"] = (1.0, 85),
-            ["ability.huoyan-fengbao"] = (2.0, 205),
-            ["ability.pojun"] = (1.5, 150),
-            ["ability.tianlei-po"] = (1.0, 110),
-            ["ability.yueqian"] = (2.5, 280),
-            ["ability.shangui-yao"] = (3.5, 390),
-            ["ability.tiangang-duanyue"] = (5.0, 555),
-            ["ability.zhanyu"] = (0.5, 70),
-            ["ability.shunshan"] = (1.5, 215),
-            ["ability.zhuiyue"] = (2.5, 540),
-            ["ability.jinghong"] = (1.0, 235),
-            ["ability.huanxisha"] = (3.0, 765),
-            ["ability.fuyue"] = (1.5, 445),
-            ["ability.guixu"] = (1.5, 475),
-            ["ability.jingzhe"] = (1.0, 315),
-            ["ability.leijie"] = (20.0, 9100),
-            ["ability.yuhuo-zhiwang"] = (10.0, 4600),
-            ["ability.shuangji-yin"] = (1.0, 455),
-            ["ability.shuangji-yang"] = (1.0, 455),
+            ["ability.qingping-melody"] = (2.0, 140),
+            ["ability.pozhen-melody"] = (4.0, 285),
+            ["ability.heavy-clouds"] = (1.0, 110),
+            ["ability.star-piercer"] = (2.5, 520),
+            ["ability.zhuoxin"] = (1.0, 240),
+            ["ability.huoyan-fengbao"] = (2.0, 605),
+            ["ability.pojun"] = (1.5, 455),
+            ["ability.tianlei-po"] = (1.0, 340),
+            ["ability.yueqian"] = (2.5, 855),
+            ["ability.shangui-yao"] = (3.5, 1200),
+            ["ability.tiangang-duanyue"] = (5.0, 1700),
+            ["ability.zhanyu"] = (0.5, 245),
+            ["ability.shunshan"] = (1.5, 735),
+            ["ability.zhuiyue"] = (2.5, 2300),
+            ["ability.jinghong"] = (1.0, 1100),
+            ["ability.huanxisha"] = (3.0, 3600),
+            ["ability.fuyue"] = (1.5, 2300),
+            ["ability.guixu"] = (1.5, 2500),
+            ["ability.jingzhe"] = (1.0, 1700),
+            ["ability.leijie"] = (20.0, 55000),
+            ["ability.yuhuo-zhiwang"] = (10.0, 28000),
+            ["ability.shuangji-yin"] = (1.0, 2800),
+            ["ability.shuangji-yang"] = (1.0, 2800),
         };
 
         var activeCount = 0;
+        var monsterOnlyCount = 0;
         foreach (var (id, ability) in catalog.Abilities)
         {
             if (JsonRead.Text(ability, "discipline") == "internal") continue;
+            if (ability.TryGetProperty("monsterOnly", out var monsterOnlyEl) && monsterOnlyEl.ValueKind == JsonValueKind.True)
+            {
+                // 怪物/天劫专属主动技（如五阶天劫雷技）不走玩家可学秘籍锚点表，校验其 0 蓝耗约定
+                monsterOnlyCount++;
+                Assert.Equal(0d, JsonRead.Number(ability, "manaCostFactor"), 9);
+                Assert.Equal(0d, JsonRead.Number(ability, "manaCost"), 9);
+                continue;
+            }
             activeCount++;
             Assert.True(expected.TryGetValue(id, out var spec), $"未收录主动技能 {id}");
             Assert.Equal(spec.Factor, JsonRead.Number(ability, "manaCostFactor"), 9);
@@ -90,6 +98,7 @@ public sealed class AbilityManaCostFactorTests
         }
 
         Assert.Equal(expected.Count, activeCount);
+        Assert.Equal(5, monsterOnlyCount);
     }
 
     [Fact]

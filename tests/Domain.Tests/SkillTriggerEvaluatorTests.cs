@@ -296,4 +296,215 @@ public sealed class SkillTriggerEvaluatorTests
         Assert.False(cleanBool.TryGetProperty("buffId", out _));
         Assert.False(cleanBool.TryGetProperty("extra", out _));
     }
+
+    [Fact]
+    public void CastingRemainingSeconds_ValidationAndCopyBoundaries()
+    {
+        var knownBuffs = new HashSet<string>(StringComparer.Ordinal);
+        // 合法：self / target-enemy / target + 5 种数值比较符 + 非负有限值
+        var validSelf = Json("""{"dependency":"self","condition":"casting-remaining-seconds","comparator":"less-than-equal","value":1.5,"logic":"or","extra":"drop"}""");
+        var validTarget = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"greater-than","value":0,"logic":"and"}""");
+        var validAlias = Json("""{"dependency":"target","condition":"casting-remaining-seconds","comparator":"equal","value":2.25}""");
+        SkillTriggerEvaluator.ValidateTrigger(validSelf, knownBuffs);
+        SkillTriggerEvaluator.ValidateTrigger(validTarget, knownBuffs);
+        SkillTriggerEvaluator.ValidateTrigger(validAlias, knownBuffs);
+
+        // 复制清洗：首条强制剥离 logic，非首条仅 "or" 落盘
+        var firstClean = SkillTriggerEvaluator.CopyValidatedTrigger(validSelf, isFirst: true);
+        Assert.Equal(1.5, firstClean.GetProperty("value").GetDouble());
+        Assert.False(firstClean.TryGetProperty("logic", out _));
+        Assert.False(firstClean.TryGetProperty("extra", out _));
+
+        var secondOrClean = SkillTriggerEvaluator.CopyValidatedTrigger(validSelf, isFirst: false);
+        Assert.Equal("or", secondOrClean.GetProperty("logic").GetString());
+
+        var secondAndClean = SkillTriggerEvaluator.CopyValidatedTrigger(validTarget, isFirst: false);
+        Assert.False(secondAndClean.TryGetProperty("logic", out _));
+
+        // 非法作用域 / 比较符 / 负数阈值 / 缺失阈值 / 非法 logic
+        Assert.Throws<Domain.Common.DomainException>(() => SkillTriggerEvaluator.ValidateTrigger(
+            Json("""{"dependency":"enemy","condition":"casting-remaining-seconds","comparator":"less-than-equal","value":1}"""), knownBuffs));
+        Assert.Throws<Domain.Common.DomainException>(() => SkillTriggerEvaluator.ValidateTrigger(
+            Json("""{"dependency":"battle","condition":"casting-remaining-seconds","comparator":"less-than-equal","value":1}"""), knownBuffs));
+        Assert.Throws<Domain.Common.DomainException>(() => SkillTriggerEvaluator.ValidateTrigger(
+            Json("""{"dependency":"ally-lowest-hp","condition":"casting-remaining-seconds","comparator":"less-than-equal","value":1}"""), knownBuffs));
+        Assert.Throws<Domain.Common.DomainException>(() => SkillTriggerEvaluator.ValidateTrigger(
+            Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"is-active","value":1}"""), knownBuffs));
+        Assert.Throws<Domain.Common.DomainException>(() => SkillTriggerEvaluator.ValidateTrigger(
+            Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"is-inactive-hold-basic","value":1}"""), knownBuffs));
+        Assert.Throws<Domain.Common.DomainException>(() => SkillTriggerEvaluator.ValidateTrigger(
+            Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"less-than-equal","value":-0.1}"""), knownBuffs));
+        Assert.Throws<Domain.Common.DomainException>(() => SkillTriggerEvaluator.ValidateTrigger(
+            Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"less-than-equal"}"""), knownBuffs));
+        Assert.Throws<Domain.Common.DomainException>(() => SkillTriggerEvaluator.ValidateTrigger(
+            Json("""{"dependency":"self","condition":"current-hp-percentage","comparator":"less-than-equal","value":50,"logic":"xor"}"""), knownBuffs));
+    }
+
+    [Fact]
+    public void CastingRemainingSeconds_EvaluatesNormalCastChannelAndStrictFalseWhenIdle()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var tiangang = catalog.Abilities["ability.tiangang-duanyue"];
+        var leijie = catalog.Abilities["ability.leijie"];
+        var instant = Json("""{"id":"ability.test-instant","name":"瞬发","castMilliseconds":0,"cooldownMilliseconds":1000}""");
+        var internalAbility = Json("""{"id":"ability.test-internal","name":"内功","discipline":"internal","castMilliseconds":3000}""");
+
+        var caster = new CombatantState("player", CreateStats(1000, 1000));
+        var target = new CombatantState("enemy:0", CreateStats(1000, 1000),
+            [new SkillSlot(tiangang, Triggers: []), new SkillSlot(leijie, Triggers: []), new SkillSlot(instant, Triggers: []), new SkillSlot(internalAbility, Triggers: [])]);
+        var allies = new[] { caster };
+        var enemies = new[] { target };
+
+        var le15 = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"less-than-equal","value":1.5}""");
+        var lt15 = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"less-than","value":1.5}""");
+        var eq15 = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"equal","value":1.5}""");
+        var ge15 = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"greater-than-equal","value":1.5}""");
+        var gt15 = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"greater-than","value":1.5}""");
+        var le10 = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"less-than-equal","value":10.0}""");
+        var eq0 = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"equal","value":0.0}""");
+
+        // 1. 普通吟唱技能：NextAttackAtSeconds = 5.0，elapsed = 3.5 -> 剩余 1.5s
+        target.PendingSkillIndex = 0;
+        target.NextAttackAtSeconds = 5.0;
+        target.PendingActionDurationSeconds = 4.0;
+        Assert.Equal(1.5, SkillTriggerEvaluator.ReadCastingRemainingSeconds(target, 3.5, castingVisible: true), 6);
+        Assert.True(SkillTriggerEvaluator.MatchesAll([le15], caster, target, allies, enemies, 3.5));
+        Assert.False(SkillTriggerEvaluator.MatchesAll([lt15], caster, target, allies, enemies, 3.5));
+        Assert.True(SkillTriggerEvaluator.MatchesAll([eq15], caster, target, allies, enemies, 3.5));
+        Assert.True(SkillTriggerEvaluator.MatchesAll([ge15], caster, target, allies, enemies, 3.5));
+        Assert.False(SkillTriggerEvaluator.MatchesAll([gt15], caster, target, allies, enemies, 3.5));
+        Assert.True(SkillTriggerEvaluator.MatchesAll([lt15], caster, target, allies, enemies, 3.51));
+        Assert.True(SkillTriggerEvaluator.MatchesAll([gt15], caster, target, allies, enemies, 3.49));
+
+        // 2. 引导技能（雷劫 10 跳）：通过 buff.leijie 层数表示剩余跳数 4，单跳 0.5s，当前跳剩 0.3s -> 总剩 0.3 + 3*0.5 = 1.8s
+        target.PendingSkillIndex = 1;
+        target.SetBuff(new CombatBuffState("buff.leijie", ExpiresAtSeconds: 100, Stacks: 4, Name: "雷劫"));
+        target.PendingActionDurationSeconds = 0.5;
+        target.NextAttackAtSeconds = 10.3;
+        Assert.Equal(1.8, SkillTriggerEvaluator.ReadCastingRemainingSeconds(target, 10.0, castingVisible: true), 6);
+        Assert.False(SkillTriggerEvaluator.MatchesAll([le15], caster, target, allies, enemies, 10.0));
+        // 推进到下一跳（剩余 3 跳，当前跳剩 0.5s -> 总剩 1.5s）
+        target.SetBuff(new CombatBuffState("buff.leijie", ExpiresAtSeconds: 100, Stacks: 3, Name: "雷劫"));
+        target.NextAttackAtSeconds = 10.8;
+        Assert.Equal(1.5, SkillTriggerEvaluator.ReadCastingRemainingSeconds(target, 10.3, castingVisible: true), 6);
+        Assert.True(SkillTriggerEvaluator.MatchesAll([le15], caster, target, allies, enemies, 10.3));
+
+        // 3. 严格红线：普攻、瞬发、内功、阵亡、无目标、非战斗态(castingVisible=false) 一律返回 false（含 <= 10 与 = 0）
+        void AssertAllComparatorsFalse(CombatantState? observed, double elapsed, bool visible = true)
+        {
+            Assert.False(SkillTriggerEvaluator.MatchesAll([le10], caster, observed, allies, enemies, elapsed, visible));
+            Assert.False(SkillTriggerEvaluator.MatchesAll([lt15], caster, observed, allies, enemies, elapsed, visible));
+            Assert.False(SkillTriggerEvaluator.MatchesAll([eq0], caster, observed, allies, enemies, elapsed, visible));
+            Assert.False(SkillTriggerEvaluator.MatchesAll([ge15], caster, observed, allies, enemies, elapsed, visible));
+            Assert.False(SkillTriggerEvaluator.MatchesAll([gt15], caster, observed, allies, enemies, elapsed, visible));
+        }
+
+        // 普攻 (PendingSkillIndex = -1)
+        target.PendingSkillIndex = -1;
+        target.ReplaceBuffs(null);
+        AssertAllComparatorsFalse(target, 3.5);
+
+        // 瞬发技能 (castMilliseconds = 0)
+        target.PendingSkillIndex = 2;
+        AssertAllComparatorsFalse(target, 3.5);
+
+        // 内功技能
+        target.PendingSkillIndex = 3;
+        AssertAllComparatorsFalse(target, 3.5);
+
+        // 合法吟唱但目标阵亡
+        target.PendingSkillIndex = 0;
+        target.Hitpoints = 0;
+        AssertAllComparatorsFalse(target, 3.5);
+
+        // 合法吟唱存活但非战斗态（castingVisible = false）
+        target.Hitpoints = 500;
+        AssertAllComparatorsFalse(target, 3.5, visible: false);
+
+        // 无目标
+        AssertAllComparatorsFalse(null, 3.5);
+
+        // 显式投影覆盖（消耗品边界评估场景）：NaN 时严禁误触发，有限值按投影判定
+        var projectedIdle = new CombatantState("enemy:proj", CreateStats(1000, 1000)) { ProjectedCastingRemainingSeconds = double.NaN };
+        AssertAllComparatorsFalse(projectedIdle, 3.5);
+        var projectedActive = new CombatantState("enemy:proj2", CreateStats(1000, 1000)) { ProjectedCastingRemainingSeconds = 1.2 };
+        Assert.True(SkillTriggerEvaluator.MatchesAll([le15], caster, projectedActive, allies, [projectedActive], 3.5));
+    }
+
+    [Fact]
+    public void LogicAndOrPrecedenceAndShortCircuit_EvaluatesDnfCorrectly()
+    {
+        var caster = new CombatantState("player", CreateStats(100, 100)) { Hitpoints = 40, Manapoints = 80 };
+        var allies = new[] { caster };
+        // T: hp <= 50 (40 <= 50), F: hp > 60 (40 > 60), T2: mp >= 70 (80 >= 70), F2: mp < 50 (80 < 50)
+        var t1 = Json("""{"dependency":"self","condition":"current-hp-percentage","comparator":"less-than-equal","value":50}""");
+        var f1 = Json("""{"dependency":"self","condition":"current-hp-percentage","comparator":"greater-than","value":60}""");
+        var t2And = Json("""{"dependency":"self","condition":"current-mana-percentage","comparator":"greater-than-equal","value":70,"logic":"and"}""");
+        var f2And = Json("""{"dependency":"self","condition":"current-mana-percentage","comparator":"less-than","value":50,"logic":"and"}""");
+        var t2Or = Json("""{"dependency":"self","condition":"current-mana-percentage","comparator":"greater-than-equal","value":70,"logic":"or"}""");
+        var f2Or = Json("""{"dependency":"self","condition":"current-mana-percentage","comparator":"less-than","value":50,"logic":"or"}""");
+
+        // AND 高于 OR：
+        // (F && T) || T -> true
+        Assert.True(SkillTriggerEvaluator.MatchesAll([f1, t2And, t2Or], caster, null, allies, []));
+        // T || (F && F) -> true（首组为真立即短路）
+        Assert.True(SkillTriggerEvaluator.MatchesAll([t1, f2Or, f2And], caster, null, allies, []));
+        // F || (T && F) -> false（首组假，第二组因末尾 F 而假）
+        Assert.False(SkillTriggerEvaluator.MatchesAll([f1, t2Or, f2And], caster, null, allies, []));
+        // (F && F) || (T && T) -> true
+        Assert.True(SkillTriggerEvaluator.MatchesAll([f1, f2And, t2Or, t2And], caster, null, allies, []));
+        // (T && F) || (F && T) -> false
+        Assert.False(SkillTriggerEvaluator.MatchesAll([t1, f2And, f2Or, t2And], caster, null, allies, []));
+        // F || F || T -> true
+        Assert.True(SkillTriggerEvaluator.MatchesAll([f1, f2Or, t2Or], caster, null, allies, []));
+        // 首条若误带 logic:"or" 仍作为首组起点正常求值
+        Assert.True(SkillTriggerEvaluator.MatchesAll([t2Or, t2And], caster, null, allies, []));
+        Assert.False(SkillTriggerEvaluator.MatchesAll([f2Or, t2And], caster, null, allies, []));
+    }
+
+    [Fact]
+    public void CastingRemainingSeconds_WakeSecondsAndWakeMask()
+    {
+        var catalog = GameDataCatalog.LoadEmbedded();
+        var tiangang = catalog.Abilities["ability.tiangang-duanyue"];
+        var leijie = catalog.Abilities["ability.leijie"];
+        var caster = new CombatantState("player", CreateStats(1000, 1000));
+        var target = new CombatantState("enemy:0", CreateStats(1000, 1000),
+            [new SkillSlot(tiangang, Triggers: []), new SkillSlot(leijie, Triggers: [])]);
+
+        var le15 = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"less-than-equal","value":1.5}""");
+        var lt15 = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"less-than","value":1.5}""");
+        var eq15 = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"equal","value":1.5}""");
+        var ge15 = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"greater-than-equal","value":1.5}""");
+
+        // 1. 普通读条：NextAttack = 6.0，elapsed = 3.0 -> 剩余 3.0s
+        target.PendingSkillIndex = 0;
+        target.NextAttackAtSeconds = 6.0;
+        target.PendingActionDurationSeconds = 4.0;
+        Assert.Equal(4.5, SkillTriggerEvaluator.NextCastingRemainingWakeSeconds([le15], caster, target, 3.0, castingVisible: true), 5);
+        Assert.Equal(4.5 + 1e-6, SkillTriggerEvaluator.NextCastingRemainingWakeSeconds([lt15], caster, target, 3.0, castingVisible: true), 5);
+        Assert.Equal(4.5, SkillTriggerEvaluator.NextCastingRemainingWakeSeconds([eq15], caster, target, 3.0, castingVisible: true), 5);
+        Assert.True(double.IsPositiveInfinity(SkillTriggerEvaluator.NextCastingRemainingWakeSeconds([ge15], caster, target, 3.0, castingVisible: true)));
+        // 已经满足 <= 1.5 时不再插额外唤醒点
+        Assert.True(double.IsPositiveInfinity(SkillTriggerEvaluator.NextCastingRemainingWakeSeconds([le15], caster, target, 4.6, castingVisible: true)));
+
+        // 2. 引导技能：剩余 4 跳（buff.leijie=4），每跳 0.5s，当前跳还剩 0.3s（总剩 1.8s）
+        target.PendingSkillIndex = 1;
+        target.SetBuff(new CombatBuffState("buff.leijie", ExpiresAtSeconds: 100, Stacks: 4, Name: "雷劫"));
+        target.PendingActionDurationSeconds = 0.5;
+        target.NextAttackAtSeconds = 10.3;
+        var le16 = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"less-than-equal","value":1.6}""");
+        var le12 = Json("""{"dependency":"target-enemy","condition":"casting-remaining-seconds","comparator":"less-than-equal","value":1.2}""");
+        // 落在当前跳内（需再走 0.2s < 0.3s）-> 10.2
+        Assert.Equal(10.2, SkillTriggerEvaluator.NextCastingRemainingWakeSeconds([le16], caster, target, 10.0, castingVisible: true), 5);
+        // 跨越当前跳（需再走 0.6s > 0.3s）-> +∞，等待下一跳自然重算
+        Assert.True(double.IsPositiveInfinity(SkillTriggerEvaluator.NextCastingRemainingWakeSeconds([le12], caster, target, 10.0, castingVisible: true)));
+
+        // 3. WakeMask 正确订阅 Casting | Alive | Buff + BattleFact.Elapsed + RequiresLiveSkillCheck
+        var mask = TriggerWakePlanner.ResolveMask([le15], selfInEnemies: false);
+        Assert.Equal(UnitChannel.None, mask.Self);
+        Assert.True((mask.Facts & BattleFact.Elapsed) != 0);
+        Assert.True((mask.EnemySide & (UnitChannel.Casting | UnitChannel.Alive | UnitChannel.Buff)) == (UnitChannel.Casting | UnitChannel.Alive | UnitChannel.Buff));
+        Assert.True(mask.RequiresLiveSkillCheck);
+    }
 }

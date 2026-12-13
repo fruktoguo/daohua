@@ -82,6 +82,23 @@ export interface CombatBuffState {
   sourceUnitId: string | null
 }
 
+export function buffEffectValue(buff: CombatBuffState, channel: BuffEffectChannel): number {
+  if (!buff.effects) return 0
+  let sum = 0
+  for (let i = 0; i < buff.effects.length; i++) {
+    if (buff.effects[i].channel === channel) sum += buff.effects[i].value
+  }
+  return sum
+}
+
+export function isEnvironmentRuleBuff(buffId: string): boolean {
+  return (
+    buffId === BuffIds.JieyunDecay ||
+    buffId === BuffIds.KurongJieqi ||
+    buffId === BuffIds.ShilingLeiyu
+  )
+}
+
 export interface CombatantTemplate {
   stats: CombatantStats
   skills?: SkillSlotDefinition[] | null
@@ -190,6 +207,8 @@ export class CombatantState {
   pendingSkillIndex = -1
   /** 仅即时消耗品求值替身携带；战斗单位以待施放槽为准。 */
   projectedCastingAbilityId: string | null = null
+  /** 仅即时消耗品求值替身携带的剩余读条时间投影（秒）；null 表示按战斗单位实际待施放槽实时计算。 */
+  projectedCastingRemainingSeconds: number | null = null
   basicAttackHoldAbilityIds: string[] | null = null
   skillCooldownUntil: number[] | null = null
   skillWakeMasks: SlotWakeMask[] | null = null
@@ -265,6 +284,48 @@ export class CombatantState {
 
   get isAlive(): boolean {
     return this.hitpoints > 1e-12
+  }
+
+  get isTimeFrozen(): boolean {
+    return this._buffs.length > 0 && this.buffTotal(BuffEffectChannel.FreezeUnitClock) > 0
+  }
+
+  shiftTimersForTimeFreeze(beforeSeconds: number, dt: number): void {
+    if (dt <= 0 || !Number.isFinite(dt)) return
+    if (Number.isFinite(this.nextAttackAtSeconds)) {
+      this.nextAttackAtSeconds += dt
+    }
+    if (this.skillCooldownUntil) {
+      for (let i = 0; i < this.skillCooldownUntil.length; i++) {
+        if (
+          this.skillCooldownUntil[i] > beforeSeconds - 1e-12 &&
+          Number.isFinite(this.skillCooldownUntil[i])
+        ) {
+          this.skillCooldownUntil[i] += dt
+        }
+      }
+    }
+    if (Number.isFinite(this.respawnAtSeconds)) this.respawnAtSeconds += dt
+    if (Number.isFinite(this.respawnDeadlineSeconds)) this.respawnDeadlineSeconds += dt
+    if (Number.isFinite(this.respawnWaitingUntilSeconds)) this.respawnWaitingUntilSeconds += dt
+    if (this.lastTianleiTriggerAtSeconds >= 0) this.lastTianleiTriggerAtSeconds += dt
+    if (this.lastXueshaTriggerAtSeconds >= 0) this.lastXueshaTriggerAtSeconds += dt
+    if (this.lastZhenyueTriggerAtSeconds >= 0) this.lastZhenyueTriggerAtSeconds += dt
+    if (this.lastShanshenbuTriggerAtSeconds >= 0) this.lastShanshenbuTriggerAtSeconds += dt
+    if (this.lastDirectDamageAtSeconds >= 0) this.lastDirectDamageAtSeconds += dt
+    if (this.lastEleiTriggerAtSeconds >= 0) this.lastEleiTriggerAtSeconds += dt
+    for (let i = 0; i < this._buffs.length; i++) {
+      const buff = this._buffs[i]
+      if (
+        buffEffectValue(buff, BuffEffectChannel.FreezeUnitClock) > 0 ||
+        isEnvironmentRuleBuff(buff.buffId)
+      ) {
+        continue
+      }
+      if (Number.isFinite(buff.expiresAtSeconds) && buff.expiresAtSeconds < 900_000) {
+        this._buffs[i] = { ...buff, expiresAtSeconds: buff.expiresAtSeconds + dt }
+      }
+    }
   }
 
   get effectiveThreat(): number {
@@ -347,6 +408,7 @@ export class CombatantState {
       for (let j = 0; j < effects.length; j++) {
         const eff = effects[j]
         const info = CHANNEL_INFO_LIST[eff.channel]
+        if (!info) continue
         const stackMult =
           info.stackMode === BuffEffectStackMode.PerStack &&
           !(eff.channel === BuffEffectChannel.EvasionPostRatio && buff.buffId === BuffIds.Yixing)

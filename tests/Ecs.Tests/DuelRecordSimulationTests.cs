@@ -23,7 +23,7 @@ public sealed class DuelRecordSimulationTests
         var initStats = CombatantStats.Create(600, 30, 0, 1.0) with
         {
             SpellAttack = 50,
-            MaxManapoints = 300,
+            MaxManapoints = 2_000,
             HpRegen = 5,
             MpRegen = 5,
             Accuracy = 100,
@@ -216,7 +216,7 @@ public sealed class DuelRecordSimulationTests
         var casterStats = CombatantStats.Create(50_000, 40, 0, 3.0) with
         {
             SpellAttack = 100,
-            MaxManapoints = 500,
+            MaxManapoints = 2_000,
             Accuracy = 1_000_000,
             Evasion = 0,
             Traits = [CombatTraitRules.HuoshenTraitId, CombatTraitRules.RanhunTraitId]

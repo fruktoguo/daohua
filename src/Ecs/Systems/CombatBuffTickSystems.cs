@@ -90,6 +90,9 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                 // 两侧的回复、燃烧与减层先完成；新阵盘保留独立的同刻阵法波，仍在星陨和到期之前。
                 if (regenTick)
                     CombatPeriodicFormations.Advance(host, context, dispatcher);
+                // 金丹天劫道途周期磨炼（常规战斗 TribulationTrial 为 null 零开销）：流光 10s 叠疾雷、长生 5s 降固定真伤。
+                if (encounter.TribulationTrial is { } trial)
+                    AdvanceTribulationTrialTicks(encounter, trial, at, regenTick, secondTick, ref context.Events);
                 context.BuffTick = default;
             }
             if (at >= CombatEquipmentRules.XingyunTriggerAtSeconds - 1e-9)
@@ -110,6 +113,7 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
         for (var i = 0; i < side.Count; i++)
         {
             var unit = side[i];
+            if (unit.IsTimeFrozen) continue;
             var alive = unit.IsAlive;
             context.BuffTick = new(unit);
             if (secondTick && unit.Buffs.Count > 0)
@@ -120,6 +124,8 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
                     dispatcher.Dispatch<ICombatBuffThreatTickPhase>(host, context);
                 if (context.BuffTick.HealPerSecond != 0 && unit.IsAlive)
                     dispatcher.Dispatch<ICombatBuffHealTickPhase>(host, context);
+                // 天象环境规则每秒结算：劫气消散 / 枯荣劫气扣最大生命比例、噬灵雷域扣最大灵力比例。
+                ApplyEnvironmentSecondChannels(context.Encounter, unit, context.EffectAt, ref context.Events);
             }
             if (regenTick)
             {
@@ -150,7 +156,7 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
         for (var i = 0; i < side.Count; i++)
         {
             var unit = side[i];
-            if (unit.Buffs.Count == 0) continue;
+            if (unit.Buffs.Count == 0 || unit.IsTimeFrozen) continue;
             context.BuffTick = new(unit);
             dispatcher.Dispatch<ICombatBuffDecayPhase>(host, context);
         }
@@ -204,7 +210,7 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
         for (var i = 0; i < units.Count; i++)
         {
             var unit = units[i];
-            if (!unit.IsAlive || unit.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId) <= 0) continue;
+            if (!unit.IsAlive || unit.IsTimeFrozen || unit.BuffStacks(CombatTraitRules.ShengjiZhanfangBuffId) <= 0) continue;
             if (!CombatTraitRules.ContainsTrait(unit.Stats.Traits, CombatTraitRules.ShengjiZhanfangTraitId))
             {
                 CombatTraitReactions.ClearShengjiZhanfangStacks(encounter, unit);
@@ -231,6 +237,89 @@ public sealed class CombatBuffTickSystem : YuoSystem<CombatEncounterComponent>, 
         finally
         {
             recorder.EndAction();
+        }
+    }
+
+    /// <summary>
+    /// 结算单位身上的天象环境规则每秒通道（劫气消散 -1% MaxHP、枯荣劫气扣血、噬灵雷域抽蓝）：
+    /// 纯天象衰减不触发反伤、蓄意、擎天或欲速则不达留一血。
+    /// </summary>
+    private static void ApplyEnvironmentSecondChannels(CombatEncounterState encounter, CombatantState unit,
+        double at, ref List<CombatEvent>? events)
+    {
+        if (!unit.IsAlive || unit.Buffs.Count == 0) return;
+        var hpDecayRatio = unit.BuffTotal(BuffEffectChannel.MaxHpDecayPerSecondRatio);
+        if (hpDecayRatio > 0)
+        {
+            var loss = Math.Min(unit.Hitpoints, unit.Stats.MaxHitpoints * hpDecayRatio);
+            if (loss > 0)
+            {
+                unit.Hitpoints = Math.Max(0, unit.Hitpoints - loss);
+                if (!unit.IsAlive)
+                {
+                    unit.Shield = 0;
+                    CombatQingtianRules.ClearStacks(encounter, unit);
+                    CombatTraitReactions.ClearShengjiZhanfangStacks(encounter, unit);
+                    encounter.NotifyAliveCountsChanged();
+                }
+                unit.SyncDerivedStacks();
+                var envId = unit.BuffStacks(CombatDebuffRules.JieyunDecayBuffId) > 0
+                    ? CombatDebuffRules.JieyunDecayBuffId
+                    : CombatDebuffRules.KurongJieqiBuffId;
+                (events ??= []).Add(new CombatEvent(at, unit.Id, unit.Id, loss, true, CombatDamageKind.True, unit.Hitpoints)
+                {
+                    AbilityId = envId,
+                    AttackerManapointsAfter = unit.Manapoints,
+                    TargetManapointsAfter = unit.Manapoints,
+                    AttackerShieldAfter = unit.Shield,
+                    TargetShieldAfter = unit.Shield
+                });
+            }
+        }
+        var mpDrainRatio = unit.BuffTotal(BuffEffectChannel.MaxMpDrainPerSecondRatio);
+        if (mpDrainRatio > 0 && unit.IsAlive && unit.Manapoints > 0)
+        {
+            unit.Manapoints = Math.Max(0, unit.Manapoints - unit.Stats.MaxManapoints * mpDrainRatio);
+        }
+    }
+
+    /// <summary>结算金丹天劫道途周期磨炼：流光每 10 秒劫云 +1 层「疾雷」、长生每 5 秒对玩家降固定真伤。</summary>
+    private static void AdvanceTribulationTrialTicks(CombatEncounterState encounter, CombatTribulationTrial trial,
+        double at, bool regenTick, bool secondTick, ref List<CombatEvent>? events)
+    {
+        if (secondTick && trial.GainJileiEvery10Seconds && at > 1e-9
+            && Math.Abs(at / 10.0 - Math.Round(at / 10.0)) <= 1e-9
+            && encounter.Enemies.Count > 0 && encounter.Enemies[0].IsAlive)
+        {
+            var cloud = encounter.Enemies[0];
+            var cur = cloud.BuffStacks(CombatDebuffRules.JileiBuffId);
+            var next = Math.Min(99.0, cur + 1.0);
+            cloud.SetBuff(new CombatBuffState(
+                CombatDebuffRules.JileiBuffId,
+                CombatTraitRules.BattleLifetimeSeconds,
+                next,
+                "疾雷",
+                ResetOnWave: true,
+                Effects: [new BuffEffect(BuffEffectChannel.ActionSpeedPoints, 10.0)]));
+        }
+        if (regenTick && trial.PeriodicTrueDamageEvery5Seconds > 0
+            && encounter.Player.IsAlive && encounter.Enemies.Count > 0 && encounter.Enemies[0].IsAlive)
+        {
+            var cloud = encounter.Enemies[0];
+            var player = encounter.Player;
+            var settled = CombatDamageSettlement.Apply(encounter, cloud, player, trial.PeriodicTrueDamageEvery5Seconds);
+            if (settled.Damage > 0)
+            {
+                encounter.StatsBook?.RecordHit(cloud, player, CombatDamageKind.True, settled.Damage, 0, trial.PathId);
+                (events ??= []).Add(new CombatEvent(at, cloud.Id, player.Id, settled.Damage, true, CombatDamageKind.True, player.Hitpoints)
+                {
+                    AbilityId = trial.PathId,
+                    AttackerManapointsAfter = cloud.Manapoints,
+                    TargetManapointsAfter = player.Manapoints,
+                    AttackerShieldAfter = cloud.Shield,
+                    TargetShieldAfter = player.Shield
+                });
+            }
         }
     }
 }
@@ -266,7 +355,12 @@ internal sealed class CombatBuffHealTickSystem : CombatBuffEffectSystem, ICombat
     protected override void Consume(CombatPhaseContext context) => Apply(context);
 
     internal static void Apply(CombatPhaseContext context)
-        => CombatBuffTickResources.RestoreHitpoints(context, context.BuffTick.HealPerSecond);
+    {
+        var heal = context.BuffTick.HealPerSecond;
+        if (heal > 0)
+            heal *= DeterministicCombatEngine.HealingReceivedMultiplier(context.BuffTick.Unit);
+        CombatBuffTickResources.RestoreHitpoints(context, heal);
+    }
 }
 
 /// <summary>五秒回复：按 Buff 列表顺序累加面板与增益通道，最后乘入后段回复比率。</summary>
@@ -287,6 +381,8 @@ internal sealed class CombatBuffRecoverySystem : CombatBuffEffectSystem, ICombat
         }
         hp *= 1 + hpPost;
         mp *= 1 + mpPost;
+        if (hp > 0)
+            hp *= DeterministicCombatEngine.HealingReceivedMultiplier(unit);
         CombatBuffTickResources.RestoreHitpoints(context, hp);
         // 倒地气血锁为 0，灵力仍照常回复。
         if (mp != 0)
@@ -448,6 +544,16 @@ internal sealed class CombatBuffExpirySystem : CombatBuffEffectSystem, ICombatBu
     private static void Expire(IReadOnlyList<CombatantState> side, double at)
     {
         for (var i = 0; i < side.Count; i++)
-            if (side[i].Buffs.Count > 0) side[i].RemoveBuffsWhere(buff => buff.ExpiresAtSeconds <= at + 1e-9);
+        {
+            var unit = side[i];
+            if (unit.Buffs.Count == 0) continue;
+            if (unit.IsTimeFrozen)
+            {
+                // 时间冻结单位仅允许冻结状态自身（如「归寂」）到期解除；若解除后已不再冻结，同刻到期的常规状态一并清理。
+                unit.RemoveBuffsWhere(buff => buff.EffectValue(BuffEffectChannel.FreezeUnitClock) > 0 && buff.ExpiresAtSeconds <= at + 1e-9);
+                if (unit.IsTimeFrozen) continue;
+            }
+            unit.RemoveBuffsWhere(buff => buff.ExpiresAtSeconds <= at + 1e-9);
+        }
     }
 }

@@ -1359,7 +1359,10 @@ export const COMMAND_ERROR_I18N_KEYS: Readonly<Record<string, string>> = {
   INSUFFICIENT_MATERIALS: 'common.net.cmdError.insufficientMaterials',
   CONSCIOUSNESS_TOO_LOW: 'common.net.cmdError.consciousnessTooLow',
   NODE_ACTION_UNAVAILABLE: 'common.net.cmdError.nodeActionUnavailable',
+  IN_PARTY: 'common.net.cmdError.inParty',
   IN_PARTY_EXPEDITION: 'common.net.cmdError.inPartyExpedition',
+  IN_TRIBULATION: 'common.net.cmdError.inTribulation',
+  TRIBULATION_DEDICATED_ENTRY_ONLY: 'common.net.cmdError.tribulationDedicatedEntryOnly',
   NODE_NOT_FOUND: 'common.net.cmdError.nodeNotFound',
   ACTION_NOT_FOUND: 'common.net.cmdError.actionNotFound',
   ACTION_LOCKED: 'common.net.cmdError.actionLocked',
@@ -1442,6 +1445,8 @@ export const COMMAND_SUCCESS_I18N_KEYS: Readonly<Record<string, string>> = {
   'progression.breakthrough': 'common.net.cmdSuccess.breakthrough',
   'progression.heaven_gate': 'common.net.cmdSuccess.heavenGate',
   'progression.genji': 'common.net.cmdSuccess.genji',
+  'progression.jindan.select': 'common.net.cmdSuccess.jindanSelect',
+  'progression.jindan.tribulation': 'common.net.cmdSuccess.jindanTribulation',
   'world.travel': 'common.net.cmdSuccess.worldTravel',
   'building.build': 'common.net.cmdSuccess.buildingBuild',
   'building.upgrade': 'common.net.cmdSuccess.buildingUpgrade',
@@ -1467,7 +1472,7 @@ const LOADOUT_PRESET_SKIP_SENTINEL_KEYS: Readonly<Record<string, string>> = {
   '特质容量': 'common.net.cmdSuccess.loadoutPresetSkipReasonTraitCapacity',
 }
 
-function localizeLoadoutPresetSkippedEntry(t: TFunction, entry: string): string {
+export function localizeLoadoutPresetSkippedEntry(t: TFunction, entry: string): string {
   const sentinelKey = LOADOUT_PRESET_SKIP_SENTINEL_KEYS[entry]
   if (sentinelKey) return t(sentinelKey)
   if (entry.startsWith('equipment.') || entry.startsWith('item.')) {
@@ -1478,6 +1483,12 @@ function localizeLoadoutPresetSkippedEntry(t: TFunction, entry: string): string 
   }
   if (entry.startsWith('trait.')) {
     return resolveLocalizedEntityName(t, 'trait', entry)
+  }
+  if (entry.startsWith('jindan.')) {
+    const slug = entry.slice('jindan.'.length)
+    const key = `insight.jindan.pathName.${slug}`
+    const translated = t(key)
+    if (translated && translated !== key) return translated
   }
   return entry
 }
@@ -1508,6 +1519,14 @@ export function resolveCommandResultNotice(
         return mode === 'inscribe'
           ? t('app.mingshiModal.noticeInscribed', { location })
           : t('app.mingshiModal.noticeTeleported', { location })
+      }
+    }
+    if (Array.isArray(payload.loadoutPresetSkipped) && payload.loadoutPresetSkipped.length > 0) {
+      const items = payload.loadoutPresetSkipped
+        .filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+        .map(entry => localizeLoadoutPresetSkippedEntry(t, entry))
+      if (items.length > 0) {
+        return t('common.net.cmdSuccess.loadoutPresetApplyPartial', { items: items.join(localeListSep()) })
       }
     }
     if (isExternalLocaleActive()) {
@@ -1545,14 +1564,6 @@ export function resolveCommandResultNotice(
       if (Array.isArray(payload.awakenedTraits)) {
         return t('common.net.cmdSuccess.traitAwakened')
       }
-      if (Array.isArray(payload.loadoutPresetSkipped) && payload.loadoutPresetSkipped.length > 0) {
-        const items = payload.loadoutPresetSkipped
-          .filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
-          .map(entry => localizeLoadoutPresetSkippedEntry(t, entry))
-        if (items.length > 0) {
-          return t('common.net.cmdSuccess.loadoutPresetApplyPartial', { items: items.join(localeListSep()) })
-        }
-      }
       if (payload.storageBagResult && typeof payload.storageBagResult === 'object') {
         const row = payload.storageBagResult as Record<string, unknown>
         const stones = typeof row.spiritStones === 'number' && Number.isFinite(row.spiritStones) ? row.spiritStones : 0
@@ -1576,18 +1587,18 @@ export function resolveCommandResultNotice(
       return null
     }
   }
-  if (!result.succeeded && (isExternalLocaleActive() || !result.message)) {
-    if (result.data && typeof result.data === 'object') {
-      const payload = result.data as Record<string, unknown>
-      if (Array.isArray(payload.loadoutPresetRejected) && payload.loadoutPresetRejected.length > 0) {
-        const items = payload.loadoutPresetRejected
-          .filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
-          .map(entry => localizeLoadoutPresetSkippedEntry(t, entry))
-        if (items.length > 0) {
-          return t('common.net.cmdSuccess.loadoutPresetRejected', { items: items.join(localeListSep()) })
-        }
+  if (!result.succeeded && result.data && typeof result.data === 'object') {
+    const payload = result.data as Record<string, unknown>
+    if (Array.isArray(payload.loadoutPresetRejected) && payload.loadoutPresetRejected.length > 0) {
+      const items = payload.loadoutPresetRejected
+        .filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+        .map(entry => localizeLoadoutPresetSkippedEntry(t, entry))
+      if (items.length > 0) {
+        return t('common.net.cmdSuccess.loadoutPresetRejected', { items: items.join(localeListSep()) })
       }
     }
+  }
+  if (!result.succeeded && (isExternalLocaleActive() || !result.message)) {
     const mappedKey = COMMAND_ERROR_I18N_KEYS[result.code] ?? WS_ERROR_I18N_KEYS[result.code]
     if (mappedKey) return t(mappedKey)
     if (isExternalLocaleActive()) return t('common.net.invalidCommand')

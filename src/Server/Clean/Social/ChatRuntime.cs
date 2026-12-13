@@ -143,6 +143,23 @@ public sealed class ChatRuntime
         return new ChatSendOutcome(ChatSendStatus.Ok, ToDto(record, topRank), recipients);
     }
 
+    /// <summary>
+    /// 发布全服世界传音贺道（如玩家首次任一道途凝成九品金丹）：不走个人发言节流，直接写入世界频道并向全服在线玩家广播。
+    /// </summary>
+    public async ValueTask<ChatSendOutcome> SendSystemWorldAnnouncementAsync(
+        Guid subjectPlayerId, string body, int realmLevel = 42, CancellationToken cancellationToken = default)
+    {
+        var clean = Domain.Common.Utf8TextSanitizer.SanitizeMultiline(body).Trim();
+        if (clean.Length == 0 || clean.Length > MaxBodyLength)
+            return new ChatSendOutcome(ChatSendStatus.InvalidBody);
+        var record = new ChatMessageRecord(
+            Guid.NewGuid(), ChatChannels.World, string.Empty, subjectPlayerId, "天道传音", clean,
+            DateTimeOffset.UtcNow, null, Math.Max(1, realmLevel));
+        await _repository.AppendAsync(record, RetentionPerScope, cancellationToken: cancellationToken);
+        var recipients = await ResolveRecipientsAsync(ChatChannels.World, string.Empty, subjectPlayerId, null, cancellationToken);
+        return new ChatSendOutcome(ChatSendStatus.Ok, ToDto(record, null), recipients);
+    }
+
     /// <summary>读取某频道作用域的最近消息（时间正序）。</summary>
     /// <param name="playerId">请求玩家 ID（好友/队伍作用域按请求者解析）。</param>
     /// <param name="request">历史回放请求载荷。</param>

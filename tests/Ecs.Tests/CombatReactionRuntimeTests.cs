@@ -307,7 +307,7 @@ public sealed class CombatReactionRuntimeTests
             expectedAttributes: DuelTagFixture.Catalog.ExpectedAttributes,
             combatMonsters: new Dictionary<string, CombatMonsterDefinition> { [enemy.Id] = enemy },
             combatEncounters: new Dictionary<string, CombatEncounterDefinition> { [encounter.Id] = encounter });
-        var stats = CombatantStats.Create(10_000, 100, 0, 100) with { Evasion = 1_000_000, MaxManapoints = 1_000 };
+        var stats = CombatantStats.Create(10_000, 100, 0, 100) with { Evasion = 1_000_000, MaxManapoints = 5_000 };
         var members = new[] { "00000000-0000-4000-8000-000000000101", "00000000-0000-4000-8000-000000000102" }
             .Select(id => new ActionParticipantSnapshot(id, "天罡队员", 1, 0, 0, stats.MaxHitpoints, stats.MaxManapoints,
                 stats, [new SkillSlot(abilities[Tiangang], 1, [])])).ToArray();

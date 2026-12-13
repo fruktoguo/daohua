@@ -277,6 +277,7 @@ export const gameZh = {
       'dungeon.cangwu-tianshu-ruin': { name: '追忆·苍梧天枢', description: '封存于苍梧玄墟天枢灵台的太古宗门星阵旧忆，石傀灵隼与雷傀镇山兽列阵十重，镇墟玄傀静立星枢尽头静候问道之人。' },
       // 三阶筑基采集/精炼/锻造与五图讨伐（TASK-20261202-03）
       'combat.sweep-cangwu-ruins': { name: '讨伐 苍梧玄墟', description: '北越剑冢沉潭踏入苍梧玄墟——古阶石傀、玄矿镇兽、断霄雷傀与天枢玄傀，直面筑基后期试炼。' },
+      'combat.jindan-tribulation': { name: '金丹天劫', description: '引动九重天劫淬炼道果，破劫方成无上金丹。' },
       'craft.refine-hanxuan-iron': { name: '寒玄铁精', description: '' },
       'craft.refine-qingming-wood-crystal': { name: '青冥木晶', description: '' },
       'craft.refine-xuanyu-essence': { name: '玄玉精髓', description: '' },
@@ -733,6 +734,7 @@ export const gameZh = {
         'missing-mana-percentage': '灵力缺口百分比',
         'buff-stacks': '状态层数',
         'casting-ability': '施放技能',
+        'casting-remaining-seconds': '剩余读条时间',
         'stun-status': '定身',
         'blind-status': '致盲',
         'silence-status': '沉默',
@@ -778,7 +780,7 @@ export const gameZh = {
         seconds: '秒',
       },
       editor: {
-        hint: '最多 {max} 条条件，全部同时满足（且）才会触发。',
+        hint: '最多 {max} 条条件，支持「且 / 或」逻辑组合（「且」优先级高于「或」，满足任一「且」组即触发）。',
         empty: '暂无条件。点击下方「添加条件」开始配置。',
       },
     },

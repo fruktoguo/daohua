@@ -1,5 +1,9 @@
 import type { BuffEffectEntry } from './buffChannels'
-import { CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR } from './triggerCasting'
+import {
+  CASTING_ABILITY_CONDITION,
+  CASTING_REMAINING_SECONDS_CONDITION,
+  HOLD_BASIC_COMPARATOR,
+} from './triggerCasting'
 
 /**
  * 玩家行动类型：修炼 (cultivation)、探索 (exploration)、炼丹技艺 (alchemy)、战斗 (combat)、装备强化 (enhancement)
@@ -45,7 +49,7 @@ export type QueueEntryStatus = 'queued' | 'running' | 'blocked'
 /**
  * 行动执行推进模式分类：标准计时推进 (timed)、战斗遭遇推进 (combat-encounter)、大地图移动旅行 (travel)、秘境副本 (dungeon)
  */
-export type ActionExecutionKind = 'timed' | 'combat-encounter' | 'travel' | 'dungeon'
+export type ActionExecutionKind = 'timed' | 'combat-encounter' | 'travel' | 'dungeon' | 'tribulation'
 
 /**
  * 远征探索与战斗历练阶段枚举：
@@ -244,6 +248,7 @@ export const COMBAT_TRIGGER_CONDITIONS = [
   'missing-mana-percentage',
   'buff-stacks',
   CASTING_ABILITY_CONDITION,
+  CASTING_REMAINING_SECONDS_CONDITION,
   'stun-status',
   'blind-status',
   'silence-status',
@@ -294,6 +299,16 @@ export const COMBAT_TRIGGER_COMPARATORS = [
  * 战斗自动触发条件比较操作符
  */
 export type CombatTriggerComparator = (typeof COMBAT_TRIGGER_COMPARATORS)[number]
+
+/**
+ * 战斗触发条件逻辑连接符枚举清单（与前一条条件的逻辑关系：且 AND / 或 OR，AND 优先级高于 OR）
+ */
+export const COMBAT_TRIGGER_LOGICS = ['and', 'or'] as const
+
+/**
+ * 战斗触发条件逻辑连接符
+ */
+export type CombatTriggerLogic = (typeof COMBAT_TRIGGER_LOGICS)[number]
 /**
  * 功法技能效果类型
  */
@@ -691,6 +706,12 @@ export interface ExpeditionProgress {
   dungeonTotalWaves?: number | null
   /** 本把秘境是否已在第 1 波开局完成体力扣除 */
   dungeonEnergyCharged?: boolean | null
+  /** 金丹渡劫道途 ID（仅金丹天劫行动非空） */
+  tribulationPathId?: string | null
+  /** 金丹渡劫起始重数（1..9） */
+  tribulationStartWave?: number | null
+  /** 金丹渡劫总重数（固定 9） */
+  tribulationTotalWaves?: number | null
   /** 斗法回放显示信息（仅 phase 为 duel / duel-pending 时可能下发） */
   duel?: ExpeditionDuel | null
   /** 行动参与会话盟友阵列：按参与者固定顺序下发，含本机成员位。 */
@@ -1146,6 +1167,16 @@ export interface CombatResourceState {
  * 全部百分比属性按点数下发（100 点 = 100%，总纲第七篇 §7.7.5），
  * 前端按对应曲线渲染：增伤类 Linear（+x → ×(1+x/100)），减伤/速率类 NonLinear（+x → ×100/(100+x)）。
  */
+/** 通用基础属性独立乘区层（总纲 §3.2.5 / §7.1：如灵根 "linggen"、金丹 "jindan"） */
+export interface IndependentStatMultiplierLayer {
+  /** 层稳定源 ID */
+  sourceId: string
+  /** 展示名（如「灵根」「金丹」） */
+  displayName: string
+  /** 属性键 → 独立乘区增益比例（如 0.45 表示 ×1.45） */
+  ratios: Record<string, number>
+}
+
 export interface CombatAttributes {
   maxHitpoints: number
   maxManapoints: number
@@ -1236,6 +1267,8 @@ export interface CombatAttributes {
   traits?: string[] | null
   /** 特质等级表（traitId → 等级；仅已解锁特质，按 traits 过滤取装配等级） */
   traitLevels?: Record<string, number> | null
+  /** 通用基础属性独立乘区层明细（如灵根、金丹等，按结算顺序累乘） */
+  independentMultiplierLayers?: IndependentStatMultiplierLayer[] | null
 }
 
 /**
@@ -1533,6 +1566,20 @@ export interface Stats {
   genjiCap?: number
   /** 凝练下一点根基所需的权威修为消耗（progression.genjiNextCost 透传） */
   genjiNextCost?: number
+  /** 当前激活生效的金丹道途 ID（未结丹为 null/undefined） */
+  jindanActivePathId?: string | null
+  /** 全部已证金丹道途的历史最高品阶（key = 道途 ID，value = 1..9） */
+  jindanPathGrades?: Record<string, number> | null
+  /** 当前激活金丹品阶（0 表示未结丹） */
+  jindanActiveGrade?: number
+  /** 当前激活金丹标准称号（如「丹成九品·天诛」） */
+  jindanTitle?: string
+  /** 全部已证道途中的最高单丹品阶（0..9） */
+  jindanMaxGrade?: number
+  /** 当前是否满足引动金丹天劫前置条件 */
+  jindanCanTribulate?: boolean
+  /** 当前激活金丹提供的额外特质点数上限（鸿钧专属） */
+  jindanExtraTraitCapacity?: number
   /** 服务端暂存的装备分级强化履历记录（供本地持久化与回执清理） */
   stagedEnhancements?: StagedEnhancementRecord[]
   /** 秘境体力持久化锚点值 */
@@ -1655,6 +1702,8 @@ export interface CombatTrigger {
   buffId?: string | null
   /** 读条条件观察的具体技能 ID。 */
   abilityId?: string | null
+  /** 与前一条条件的逻辑连接符（缺省与首条为 'and'，'or' 表示开启新析取组；AND 优先级高于 OR）。 */
+  logic?: CombatTriggerLogic
 }
 
 /**
@@ -1681,6 +1730,20 @@ export interface AbilityBuffSpec {
   spellAttackPower?: number
   convertedAttackPower?: number
   spellAttackPostRatio?: number
+  /** 业火每秒灼伤系数（每层每秒按受击者实时有效 (AD+AP+双抗)×值 结算火伤） */
+  yehuoBurnPerSecond?: number
+  /** 受治疗削减点数（NonLinear：100/(100+点数)） */
+  healingReceivedReductionPoints?: number
+  /** 受击易伤点数（Linear：1+点数/100） */
+  damageTakenBonusPoints?: number
+  /** 通用单位级时间冻结开关（非零冻结读条、冷却、回复与其余状态） */
+  freezeUnitClock?: number
+  /** 每秒纯天象气血流失比例（最大生命×值） */
+  maxHpDecayPerSecondRatio?: number
+  /** 每秒灵力流失比例（最大灵力×值） */
+  maxMpDrainPerSecondRatio?: number
+  /** 承受普攻易伤点数（Linear：1+点数/100） */
+  basicAttackDamageTakenBonusPoints?: number
   threatPerSecondMaxHpPoints?: number
   /** 每层物理攻击力加成 */
   attackPower?: number
@@ -2014,6 +2077,8 @@ export interface LoadoutPresetConfig {
   autoUseSlots: LoadoutPresetAutoUse[]
   abilityTriggers?: Record<string, CombatTrigger[]>
   consumableTriggers?: Record<string, CombatTrigger[]>
+  /** 可选金丹道途覆盖（null/undefined 表示跟随当前激活不变；非空字符串表示切至指定已证道途） */
+  jindanPathId?: string | null
 }
 
 export interface LoadoutPreset {

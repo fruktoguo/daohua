@@ -17,11 +17,12 @@ namespace Ecs.Tests;
 public sealed class DuelTagRuntimeTests
 {
     // 同一夹具由迁移前正式 A（7dbd937f / 7ea0939）独立直接 Resolve 两次；逐事件的原有结算字段完整参与基线。
-    // 奇数对称种子（wave-odd / remembrance-odd / consumable）已按 GA-FIX-20261210-27 对齐周期跳点侧序翻转与跨侧衰减同步基线。
-    [InlineData("wave-odd", "C5CF2DF380447FCF689AF8F6A237923AD6A1E5973A86F06789AE83EE77543810")]
-    [InlineData("wave-even", "9DC8833CA61A1EA5AEDA1565D08B26DB8549521653FC8450BA1939307859AC0A")]
+    // 奇数对称种子（wave-odd / remembrance-odd / consumable）已按 GA-FIX-20261210-27 对齐周期跳点侧序翻转与跨侧衰减同步基线；
+    // 携带 ability.heavy-slash 的三组场景（wave-odd / wave-even / consumable）已按 TASK-20261213-01 重斩新蓝耗（10 -> 15）更新基线。
+    [InlineData("wave-odd", "5A0D04F2C6C076F4E5007818CA3353CDDA7E68A3F3B722670C81AAF482AB6DA4")]
+    [InlineData("wave-even", "CD262F8CCF37359029C1A4F106882114D743C838B4F68A75BF430C9664F628F2")]
     [InlineData("lethal", "5BE13DB48FB97C193A8365A245CF2DA44190EC5E83A771C1D9180275CEA9A38C")]
-    [InlineData("consumable", "02DC3608700B9013FD177D2B8742D12F8153E4896F99E47BFEABBB797D9E77B0")]
+    [InlineData("consumable", "33C030D41FE556CF22E710C6B9678C18728011FACBF2E1900D2CC4C379E8CD25")]
     [InlineData("consumable-lethal", "F8107928D3611D2C05FD067CAFB72E7BB9792661948036992B8CE0CBD1CC4EC6")]
     [InlineData("remembrance-odd", "174AF32EF6DA179F5788FA49CB06799A9263317247DE1B6DF43D3283E8CAAF16")]
     [InlineData("remembrance-even", "0F1C868BC3735A93F5FE245D773C7B9CC9ADB0A20E2D98A0298E1166D5A29981")]
@@ -76,7 +77,7 @@ public sealed class DuelTagRuntimeTests
         Assert.Equal(committed.Shield, decided.Shield);
         Assert.Equal(-1, committed.PendingSkills[2]);
         Assert.Equal(0, decided.PendingSkills[2]); // 吸血后超过重斩触发阈值，确实基于波后实账决策。
-        Assert.Equal(committed.Mana[2] - 10, decided.Mana[2]);
+        Assert.Equal(committed.Mana[2] - 15, decided.Mana[2]);
         Assert.All(atOne, entry => Assert.Same(fiber, entry.Fiber));
 
         var single = trace.Where(entry => entry.At == 1.5 && !entry.Phase.StartsWith("hit:")).ToArray();

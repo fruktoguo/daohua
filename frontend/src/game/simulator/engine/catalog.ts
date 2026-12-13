@@ -1,4 +1,5 @@
 import { roundAwayFromZero, roundToEven } from './math.ts';
+import { resolveExpectedBaselineAnchors } from './baselineResolver.ts';
 import { SHIELD_STATUS_ID } from '../../triggerStates.ts';
 import { canObserveCasting, CASTING_ABILITY_CONDITION, HOLD_BASIC_COMPARATOR } from '../../triggerCasting.ts';
 import { validateTrigger } from './validator.ts';
@@ -178,21 +179,7 @@ export class BaseAttributeCatalog {
     return result;
   }
 
-  private static compoundMultiplier(level: number, isAp = false): number {
-    const pts = 3 * level;
-    const rootMult = 1.0 + pts * (isAp ? 0.02 : 0.01);
-    const equipMult =
-      level < 18 ? 1.1158 : level < 30 ? 1.2042 : level < 42 ? 1.2814 : level < 54 ? 1.4654 : level < 66 ? 1.6516 : 1.8979;
-    const buffMult =
-      level < 18 ? 1.0042 : level < 30 ? 1.0133 : level < 42 ? 1.0333 : level < 54 ? 1.075 : level < 66 ? 1.1333 : 1.2292;
-    return rootMult * equipMult * buffMult;
-  }
-
-  static parseExpected(
-    tiers: Record<string, unknown>[],
-    scaledBase: BaseAttributeCatalog | null,
-    rawBase: BaseAttributeCatalog | null,
-  ): BaseAttributeCatalog {
+  static parseExpected(tiers: Record<string, unknown>[]): BaseAttributeCatalog {
     const anchors: BaseAttributeAnchor[] = [];
     for (const tier of tiers) {
       if (!tier || typeof tier !== 'object') continue;
@@ -200,30 +187,34 @@ export class BaseAttributeCatalog {
       if (!expected || typeof expected !== 'object') continue;
       const level = Number(tier.level ?? 0);
       const field = (key: string) => Number(expected[key] ?? 0);
-      const diff = (getter: (a: BaseAttributeAnchor) => number, isAp = false): number =>
-        scaledBase !== null && rawBase !== null
-          ? Math.max(0, getter(scaledBase.at(level)) - getter(rawBase.at(level))) *
-            BaseAttributeCatalog.compoundMultiplier(level, isAp)
-          : 0;
       anchors.push({
         level,
-        hp: field('maxHitpoints') + diff((a) => a.hp),
-        mp: field('maxManapoints') + diff((a) => a.mp),
-        ad: field('physicalAttack') + diff((a) => a.ad),
-        ap: field('magicAttack') + diff((a) => a.ap, true),
-        armor: field('armor') + diff((a) => a.armor),
-        mr: field('magicResistance') + diff((a) => a.mr),
-        acc: field('accuracyRating') + diff((a) => a.acc),
-        eva: field('evasionRating') + diff((a) => a.eva),
-        crit: field('criticalRating') + diff((a) => a.crit),
-        cavoid: field('criticalAvoidance') + diff((a) => a.cavoid),
-        breakPt: field('breakRating') + diff((a) => a.breakPt),
-        parry: field('parryRating') + diff((a) => a.parry),
+        hp: field('maxHitpoints'),
+        mp: field('maxManapoints'),
+        ad: field('physicalAttack'),
+        ap: field('magicAttack'),
+        armor: field('armor'),
+        mr: field('magicResistance'),
+        acc: field('accuracyRating'),
+        eva: field('evasionRating'),
+        crit: field('criticalRating'),
+        cavoid: field('criticalAvoidance'),
+        breakPt: field('breakRating'),
+        parry: field('parryRating'),
         hpRegen: 0,
         mpRegen: 0,
       });
     }
     return new BaseAttributeCatalog(anchors);
+  }
+
+  static parseBaselineModel(
+    scaledBase: BaseAttributeCatalog,
+    baselineModel: Record<string, unknown>,
+  ): BaseAttributeCatalog {
+    return new BaseAttributeCatalog(
+      resolveExpectedBaselineAnchors((level) => scaledBase.at(level), baselineModel),
+    );
   }
 
   at(level: number): BaseAttributeAnchor {
@@ -502,6 +493,7 @@ export interface CatalogJsonShape {
   duel: DuelSettings;
   expectedConfig: {
     baseAttributeAnchors: Record<string, unknown>[];
+    baselineModel?: Record<string, unknown> | null;
     levelExpected: Record<string, unknown>[];
     realmProgression: {
       expToNext: number[];
@@ -687,17 +679,15 @@ function buildMonsterDefinition(
         : CombatMonsterRank.Minion;
   const attrMultiplier =
     rank === CombatMonsterRank.Elite ? 1.2 : rank === CombatMonsterRank.Boss ? 1.5 : 0.8;
+  // 怪物生命层次倍率（TASK-20261213-01）：普通 1.0× / 精英 2.0× / 妖王 5.0×；原 Lv.18+ 外挂补丁已移除。
   const hpMultiplier =
-    rank === CombatMonsterRank.Elite ? 5.0 : rank === CombatMonsterRank.Boss ? 20.0 : 3.0;
-  // 18 级后线性全属性增幅（与服务端 GameDataCatalog 严格同口径：普通/精英每级 +2%，妖王每级 +3%）
-  const post18Step = rank === CombatMonsterRank.Boss ? 0.03 : 0.02;
-  const post18Multiplier = 1.0 + post18Step * Math.max(0, level - 18);
+    rank === CombatMonsterRank.Elite ? 2.0 : rank === CombatMonsterRank.Boss ? 5.0 : 1.0;
   const rawInterval = num(value, 'attackIntervalMilliseconds', 0) / 1000;
   const interval = rawInterval > 0 ? rawInterval : 1;
   const attackMultiplier =
     level <= 1 ? 0.6 : level >= 24 ? 0.8 : 0.6 + (0.2 * (level - 1.0)) / 23.0;
-  const ad = anchor.ad * attrMultiplier * weight('ad') * attackMultiplier * post18Multiplier;
-  const ap = anchor.ap * attrMultiplier * weight('ap') * attackMultiplier * post18Multiplier;
+  const ad = anchor.ad * attrMultiplier * weight('ad') * attackMultiplier;
+  const ap = anchor.ap * attrMultiplier * weight('ap') * attackMultiplier;
   const tier = tierBoundaries.tierAt(level);
 
   const dropTable: CombatDropDefinition[] = [];
@@ -762,23 +752,23 @@ function buildMonsterDefinition(
   };
 
   const rawStats = createCombatantStats(
-    anchor.hp * hpMultiplier * weight('hp') * post18Multiplier,
+    anchor.hp * hpMultiplier * weight('hp'),
     ad,
-    anchor.armor * attrMultiplier * weight('armor') * post18Multiplier,
+    anchor.armor * attrMultiplier * weight('armor'),
     interval,
-    anchor.acc * attrMultiplier * weight('hit') * post18Multiplier,
-    anchor.eva * attrMultiplier * weight('eva') * 0.5 * post18Multiplier,
+    anchor.acc * attrMultiplier * weight('hit'),
+    anchor.eva * attrMultiplier * weight('eva') * 0.5,
     CombatDamageKind.Physical,
     {
       spellAttack: ap,
-      maxManapoints: anchor.mp * attrMultiplier * weight('mp') * post18Multiplier,
-      magicResistance: anchor.mr * attrMultiplier * weight('mres') * post18Multiplier,
+      maxManapoints: anchor.mp * attrMultiplier * weight('mp'),
+      magicResistance: anchor.mr * attrMultiplier * weight('mres'),
       resistanceScale: resistanceScaleForTier(tier),
-      critical: anchor.crit * attrMultiplier * weight('crit') * post18Multiplier,
-      criticalResistance: anchor.cavoid * attrMultiplier * weight('cavoid') * 0.5 * post18Multiplier,
+      critical: anchor.crit * attrMultiplier * weight('crit'),
+      criticalResistance: anchor.cavoid * attrMultiplier * weight('cavoid') * 0.5,
       criticalDamagePoints: growthCriticalDamagePoints(level) + modifier('criticalDamageBonusPoints'),
-      breakPower: anchor.breakPt * attrMultiplier * weight('break') * post18Multiplier,
-      parryResolve: anchor.parry * attrMultiplier * weight('parry') * post18Multiplier,
+      breakPower: anchor.breakPt * attrMultiplier * weight('break'),
+      parryResolve: anchor.parry * attrMultiplier * weight('parry'),
       element: parseCombatElement(text(value, 'element', 'none')),
       physicalDamageBonusPoints: modifier('physicalDamageBonusPoints'),
       spellDamageBonusPoints: modifier('spellDamageBonusPoints'),
@@ -1162,6 +1152,13 @@ function deriveTriggerBuffIds(
   buffs.add(BuffIds.Tianshu);
   buffs.add(BuffIds.Qingtian);
   buffs.add(BuffIds.QingtianRage);
+  buffs.add(BuffIds.Shengjizhanfang);
+  buffs.add(BuffIds.Yinguo);
+  buffs.add(BuffIds.JieyunDecay);
+  buffs.add(BuffIds.Suiyun);
+  buffs.add(BuffIds.Jilei);
+  buffs.add(BuffIds.KurongJieqi);
+  buffs.add(BuffIds.ShilingLeiyu);
   buffs.add(SHIELD_STATUS_ID);
   // 保持与 TraitIds 引用的机制一致
   void TraitIds;
@@ -1238,12 +1235,9 @@ function normalizeAbilities(
 
 export function buildGameDataCatalog(raw: CatalogJsonShape): GameDataCatalog {
   const baseAttributes = BaseAttributeCatalog.parse(raw.expectedConfig.baseAttributeAnchors);
-  const rawBaseAttributes = BaseAttributeCatalog.parseRaw(raw.expectedConfig.baseAttributeAnchors);
-  const expectedAttributes = BaseAttributeCatalog.parseExpected(
-    raw.expectedConfig.levelExpected,
-    baseAttributes,
-    rawBaseAttributes,
-  );
+  const expectedAttributes = raw.expectedConfig.baselineModel
+    ? BaseAttributeCatalog.parseBaselineModel(baseAttributes, raw.expectedConfig.baselineModel)
+    : BaseAttributeCatalog.parseExpected(raw.expectedConfig.levelExpected);
   const realmProgression = new RealmProgressionCatalog(
     raw.expectedConfig.realmProgression.expToNext,
     raw.expectedConfig.realmProgression.lifespanYearsByTier,

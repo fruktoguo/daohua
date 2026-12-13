@@ -208,6 +208,7 @@ public static class TriggerWakePlanner
             "current-mana-percentage" or "missing-mana-percentage" => UnitChannel.Mana | UnitChannel.Stats,
             "buff-stacks" => isShieldStatus ? UnitChannel.Hp : UnitChannel.Buff,
             SkillTriggerEvaluator.CastingAbilityCondition => UnitChannel.Casting | UnitChannel.Alive,
+            SkillTriggerEvaluator.CastingRemainingSecondsCondition => UnitChannel.Casting | UnitChannel.Alive | UnitChannel.Buff,
             "is-player" or "is-elite" or "is-boss" or "is-summon"
                 or "stun-status" or "blind-status" or "silence-status" => UnitChannel.None,
             _ => (UnitChannel)0xFF,
@@ -233,6 +234,8 @@ public static class TriggerWakePlanner
         // buff-stacks 的外部层数视图（宿主注入委托）不可 diff：以外部事实位兜底唤醒。
         if (isShieldStatus || condition == SkillTriggerEvaluator.CastingAbilityCondition)
             return mask with { RequiresLiveSkillCheck = true };
+        if (condition == SkillTriggerEvaluator.CastingRemainingSecondsCondition)
+            return mask.Union(new SlotWakeMask { Facts = BattleFact.Elapsed }) with { RequiresLiveSkillCheck = true };
         if (condition == "buff-stacks")
             mask = mask.Union(new SlotWakeMask { Facts = BattleFact.External });
         return mask;

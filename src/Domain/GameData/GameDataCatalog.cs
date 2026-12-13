@@ -107,7 +107,9 @@ public enum ActionExecutionKind : byte
     /// <summary>跨世界节点移动行动</summary>
     Travel = 2,
     /// <summary>秘境副本有序多波攻坚行动</summary>
-    Dungeon = 3
+    Dungeon = 3,
+    /// <summary>突破金丹九重天劫连续单人渡劫行动</summary>
+    Tribulation = 4
 }
 
 /// <summary>
@@ -802,6 +804,14 @@ public sealed class GameDataCatalog
         Add(Combat.CombatEquipmentRules.JianjueBuffId, "坚决");
         Add(Combat.CombatEquipmentRules.CantianJueyiBuffId, "参天决意");
         Add(Combat.CombatEquipmentRules.TianshuBuffId, "天枢");
+        // 金丹九重天劫与道途磨炼机制 Buff。
+        Add(Combat.CombatDebuffRules.YinguoBuffId, "因果");
+        Add(Combat.CombatDebuffRules.GuijiBuffId, "归寂");
+        Add(Combat.CombatDebuffRules.JieyunDecayBuffId, "劫气消散");
+        Add(Combat.CombatDebuffRules.SuiyunBuffId, "碎云");
+        Add(Combat.CombatDebuffRules.JileiBuffId, "疾雷");
+        Add(Combat.CombatDebuffRules.KurongJieqiBuffId, "枯荣劫气");
+        Add(Combat.CombatDebuffRules.ShilingLeiyuBuffId, "噬灵雷域");
         // 保留词观察护盾资源，不能被真实 Buff 占用。
         if (!buffs.TryAdd(SkillTriggerEvaluator.ShieldStatusId, "护盾"))
             throw new DomainException(DomainErrorCode.InvalidArgument, $"状态标识 {SkillTriggerEvaluator.ShieldStatusId} 为护盾保留。");
@@ -843,11 +853,12 @@ public sealed class GameDataCatalog
             if (document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty("baseAttributeAnchors", out var anchors))
             {
                 baseAttributes = BaseAttributeCatalog.Parse(anchors);
-                var rawBaseAttributes = BaseAttributeCatalog.ParseRaw(anchors);
-                // 同一文件的 levelExpected[].finalExpected = 逐级期望玩家面板（四乘区完全体），怪物同构建模底座；
-                // 按整级锚点建目录避免跨等阶线性插值把 T2 面板提前摊进 T1 中后段。
-                if (document.RootElement.TryGetProperty("levelExpected", out var levelExpected) && levelExpected.ValueKind == JsonValueKind.Array)
-                    expectedAttributes = BaseAttributeCatalog.ParseExpected(levelExpected, baseAttributes, rawBaseAttributes);
+                // 声明式模块化基准（TASK-20261213-01）：优先由 baselineModel 运行时动态展开 Lv.1~127 期望底座；
+                // 未声明 baselineModel 的最小测试夹具直接读取 levelExpected[].finalExpected。
+                if (document.RootElement.TryGetProperty("baselineModel", out var baselineModel) && baselineModel.ValueKind == JsonValueKind.Object)
+                    expectedAttributes = ExpectedBaselineResolver.Resolve(baseAttributes, baselineModel);
+                else if (document.RootElement.TryGetProperty("levelExpected", out var levelExpected) && levelExpected.ValueKind == JsonValueKind.Array)
+                    expectedAttributes = BaseAttributeCatalog.ParseExpected(levelExpected);
             }
             if (document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty("realmProgression", out var progression))
                 realmProgression = RealmProgressionCatalog.Parse(progression);
@@ -1224,6 +1235,7 @@ public sealed class GameDataCatalog
                 "combatencounter" or "combat-encounter" => ActionExecutionKind.CombatEncounter,
                 "travel" => ActionExecutionKind.Travel,
                 "dungeon" => ActionExecutionKind.Dungeon,
+                "tribulation" => ActionExecutionKind.Tribulation,
                 "timed" => ActionExecutionKind.Timed,
                 _ => throw new DomainException(DomainErrorCode.InvalidArgument, "行动执行类型无效。")
             };
@@ -1499,11 +1511,9 @@ public sealed class GameDataCatalog
             _ => CombatMonsterRank.Minion
         };
         var attrMultiplier = rank switch { CombatMonsterRank.Elite => 1.2, CombatMonsterRank.Boss => 1.5, _ => 0.8 };
-        var hpMultiplier = rank switch { CombatMonsterRank.Elite => 5.0, CombatMonsterRank.Boss => 20.0, _ => 3.0 };
-        // 18 级后线性全属性增幅（总纲 §7.3.1）：弥补底座未计入玩家特质与灵根的缺口，
-        // 普通/精英自 18 级起每级 +2%，妖王自 18 级起每级 +3%，于静态解析阶段直接生效（地图/预览/战斗同口径）。
-        var post18Step = rank == CombatMonsterRank.Boss ? 0.03 : 0.02;
-        var post18Multiplier = 1.0 + post18Step * Math.Max(0, level - 18);
+        // 怪物生命层次倍率（TASK-20261213-01 / 总纲 §7.3.1）：普通 1.0× / 精英 2.0× / 妖王 5.0×。
+        // 原 Lv.18+ 外挂线性补丁已由模块化 baselineModel 替代并移除。
+        var hpMultiplier = rank switch { CombatMonsterRank.Elite => 2.0, CombatMonsterRank.Boss => 5.0, _ => 1.0 };
         // 成长点数全单位同构：与玩家属性解析共用 CombatGrowthCurve 单点实现，
         // 折算为点数注入对应通道（下方与 modifiers 同池相加）。
         var interval = JsonRead.Number(value, "attackIntervalMilliseconds", 0) / 1_000d;
@@ -1512,8 +1522,8 @@ public sealed class GameDataCatalog
         interval = interval > 0 ? interval : 1;
         // 怪物双攻按等级阶梯削减（总纲 §7.3.1 / §10.1.1）：1级削40%至24级削20%，后续恒定削20%
         var attackMultiplier = level <= 1 ? 0.6 : (level >= 24 ? 0.8 : 0.6 + 0.2 * (level - 1.0) / 23.0);
-        var ad = anchor.Ad * attrMultiplier * Weight("ad") * attackMultiplier * post18Multiplier;
-        var ap = anchor.Ap * attrMultiplier * Weight("ap") * attackMultiplier * post18Multiplier;
+        var ad = anchor.Ad * attrMultiplier * Weight("ad") * attackMultiplier;
+        var ap = anchor.Ap * attrMultiplier * Weight("ap") * attackMultiplier;
         // 等阶边界由 12 阶锚点目录判定——levelExpected 是 127 个每级锚点，不能直接当等阶边界用。
         var tier = tierBoundaries.TierAt(level);
         var drops = value.ValueKind == JsonValueKind.Object && value.TryGetProperty("dropTable", out var dropValue) && dropValue.ValueKind == JsonValueKind.Array
@@ -1577,24 +1587,24 @@ public sealed class GameDataCatalog
         double Modifier(string key) => (modifiers.ValueKind == JsonValueKind.Object ? JsonRead.Number(modifiers, key) : 0)
             + traitPoints.GetValueOrDefault(key);
         var stats = CombatantStats.Create(
-            anchor.Hp * hpMultiplier * Weight("hp") * post18Multiplier,
+            anchor.Hp * hpMultiplier * Weight("hp"),
             ad,
-            anchor.Armor * attrMultiplier * Weight("armor") * post18Multiplier,
+            anchor.Armor * attrMultiplier * Weight("armor"),
             interval,
-            anchor.Acc * attrMultiplier * Weight("hit") * post18Multiplier,
-            anchor.Eva * attrMultiplier * Weight("eva") * 0.5 * post18Multiplier,
+            anchor.Acc * attrMultiplier * Weight("hit"),
+            anchor.Eva * attrMultiplier * Weight("eva") * 0.5,
             CombatDamageKind.Physical) with
         {
             SpellAttack = ap,
-            MaxManapoints = anchor.Mp * attrMultiplier * Weight("mp") * post18Multiplier,
-            MagicResistance = anchor.Mr * attrMultiplier * Weight("mres") * post18Multiplier,
+            MaxManapoints = anchor.Mp * attrMultiplier * Weight("mp"),
+            MagicResistance = anchor.Mr * attrMultiplier * Weight("mres"),
             ResistanceScale = CombatGrowthCurve.ResistanceScaleForTier(tier),
-            Critical = anchor.Crit * attrMultiplier * Weight("crit") * post18Multiplier,
-            CriticalResistance = anchor.Cavoid * attrMultiplier * Weight("cavoid") * 0.5 * post18Multiplier,
+            Critical = anchor.Crit * attrMultiplier * Weight("crit"),
+            CriticalResistance = anchor.Cavoid * attrMultiplier * Weight("cavoid") * 0.5,
             // 暴击伤害 = 基础 50 点 + 境界成长 + 配表加点，与玩家同池（倍率 = 1+点数/100）。
             CriticalDamagePoints = CombatGrowthCurve.CriticalDamagePoints(level) + Modifier("criticalDamageBonusPoints"),
-            BreakPower = anchor.BreakPt * attrMultiplier * Weight("break") * post18Multiplier,
-            ParryResolve = anchor.Parry * attrMultiplier * Weight("parry") * post18Multiplier,
+            BreakPower = anchor.BreakPt * attrMultiplier * Weight("break"),
+            ParryResolve = anchor.Parry * attrMultiplier * Weight("parry"),
             Element = Enum.Parse<CombatElement>(JsonRead.Text(value, "element", "none"), true),
             PhysicalDamageBonusPoints = Modifier("physicalDamageBonusPoints"),
             SpellDamageBonusPoints = Modifier("spellDamageBonusPoints"),

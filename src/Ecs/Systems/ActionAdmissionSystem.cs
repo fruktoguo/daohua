@@ -59,7 +59,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
     {
         // 濒死复苏：阵亡不回血口径下 hp=0 的受阻战斗行动永远等不到回血，按脱战复苏 1 HP
         // 归一后复核准入；复苏或条件补足即恢复 Running，由正常分派接管，不再永久停泊。
-        if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon && player.Resources.Hitpoints <= 0)
+        if (definition.ExecutionKind is ActionExecutionKind.CombatEncounter or ActionExecutionKind.Dungeon or ActionExecutionKind.Tribulation && player.Resources.Hitpoints <= 0)
         {
             player.Resources.Hitpoints = 1;
             player.MarkDirty(PlayerSectionKind.Combat);
@@ -96,13 +96,46 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         var ganwuCost = ResolveActionFoundationCost(player, definition, gameData);
         var totalRequiredGanwu = ResolveTotalRequiredGanwu(definition, ganwuCost);
         var hasFoundation = ganwuCost <= 0 || HasAvailableGanwuCost(assets, deltas, totalRequiredGanwu);
-        // 特殊感悟配方（逆命丹/筑基丹等）：严禁低境界角色偷跑执行，角色境界必须实打实达到配方所需等级。
-        var levelUnlocked = !definition.IsGanwuCostRecipe
+        // 特殊感悟配方（逆命丹/筑基丹等）与金丹天劫专属行动：严禁低境界角色偷跑执行，角色境界必须实打实达到所需等级。
+        var levelUnlocked = (!definition.IsGanwuCostRecipe && definition.ExecutionKind != ActionExecutionKind.Tribulation)
             || gameData is null
             || player.Progression.RealmLevel >= CraftingRecipeRules.ResolveRequiredRealmLevel(definition, gameData);
+        var tribulationReady = true;
+        string? tribulationBlockedReason = null;
+        if (definition.ExecutionKind == ActionExecutionKind.Tribulation && action.Expedition is null)
+        {
+            var pathId = action.Intent.TargetItemId?.Trim();
+            if (!JindanRules.IsKnownPath(pathId))
+            {
+                tribulationReady = false;
+                tribulationBlockedReason = "金丹道途标识无效，行动受阻。";
+            }
+            else if (player.Progression.Jindan.GradeOf(pathId!) >= JindanRules.MaxGrade)
+            {
+                tribulationReady = false;
+                tribulationBlockedReason = "该金丹道途已证得九品圆满，无需再次渡劫。";
+            }
+            else if (gameData?.RealmProgression is not null)
+            {
+                var expCap = GenjiRules.ResolveEffectiveExpCap(
+                    player.Progression.RealmLevel,
+                    player.Progression.HeavenGate.EffectiveValues,
+                    player.Progression.HeavenGate.Entered,
+                    gameData.RealmProgression);
+                if (!JindanRules.CanInitiateTribulation(
+                        player.Progression.RealmLevel,
+                        player.Progression.Jindan.HasAnyGrade,
+                        player.Progression.Experience,
+                        expCap))
+                {
+                    tribulationReady = false;
+                    tribulationBlockedReason = "尚未满足渡劫条件：需达半步金丹且修为满层。";
+                }
+            }
+        }
         var canHandoffDungeonLoadout = definition.ExecutionKind != ActionExecutionKind.Dungeon
             || CanCommitDungeonLoadoutHandoff(player, action, at);
-        var candidate = hasFoundation && levelUnlocked
+        var candidate = hasFoundation && levelUnlocked && tribulationReady
             && definition.ExecutionKind != ActionExecutionKind.Travel
             && canHandoffDungeonLoadout
             ? ResolveLoadoutHandoff(player, action, gameData, assets, deltas)
@@ -132,6 +165,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         // 境界门槛优先于材料与底蕴报文案：未达境界时先阻断境界。
         var blockedReason = availableHere
             ? !levelUnlocked ? "尚未达到该行动所需境界等级，行动受阻。"
+                : !tribulationReady ? tribulationBlockedReason!
                 : !hasInputs ? inputsBlockedReason
                 : "感悟不足，行动受阻。"
             : definition.ExecutionKind == ActionExecutionKind.CombatEncounter
@@ -184,7 +218,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
                 }
             }
         }
-        var nonLocationReady = hasInputs && hasFoundation && levelUnlocked;
+        var nonLocationReady = hasInputs && hasFoundation && levelUnlocked && tribulationReady;
         if (!availableHere || !nonLocationReady)
         {
             // 地点不符且其他前置全部满足、自动移动开启：插队赶路至指定开始地点替代 Blocked；任一前置不满足回落原语义。
@@ -255,7 +289,7 @@ public sealed class ActionAdmissionSystem : YuoSystem<EcsActionExecutionComponen
         definition.ExecutionKind switch
         {
             ActionExecutionKind.Timed => action.ProgressSeconds <= 1e-9,
-            ActionExecutionKind.Dungeon => action.Expedition is null,
+            ActionExecutionKind.Dungeon or ActionExecutionKind.Tribulation => action.Expedition is null,
             ActionExecutionKind.CombatEncounter => action.Expedition is null
                 || action.Expedition.Phase is CombatExpeditionPhase.InitialSearch or CombatExpeditionPhase.Search,
             _ => false

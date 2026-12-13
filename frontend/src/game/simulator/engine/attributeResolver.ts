@@ -2,6 +2,7 @@ import type { GameDataCatalog } from './catalog.ts';
 import { compareOrdinal, roundAwayFromZero, TICKS_PER_MILLISECOND } from './math.ts';
 import {
   abilityLevelForExp,
+  accumulateJindanAttributes,
   accumulateTraitModifiers,
   BUFF_CHANNELS,
   BuffEffectStackMode,
@@ -21,6 +22,7 @@ import {
   resolveEquipmentPassives,
   resolveFireCriticalChanceRatio,
   resolveFireCriticalDamageBonusPoints,
+  resolveJindanActiveGrade,
   resolveLinggenDamagePoints,
   resolveMetalAccuracyRatio,
   resolveMetalAttackRatio,
@@ -43,6 +45,7 @@ import {
   type AutoUseSlotState,
   type BuildingEffectSet,
   type CombatBuffCarryState,
+  type IndependentStatMultiplierLayer,
   type PlayerAttributes,
   type PlayerState,
   type SimulatorActiveBuffDto,
@@ -165,6 +168,8 @@ export function resolvePlayerAttributesFromState(
     state.effectiveLinggen,
     state.genjiPoints,
     state.techniqueExperiences,
+    state.jindanActivePathId ?? null,
+    state.jindanPathGrades ?? null,
   );
 }
 
@@ -190,14 +195,16 @@ export function resolveAttributesCore(
   linggen: LinggenValues,
   genjiPoints = 0,
   techniqueExperiences?: Record<string, number> | null,
+  jindanActivePathId?: string | null,
+  jindanPathGrades?: Record<string, number> | null,
 ): PlayerAttributes {
   const traits = traitIds && traitIds.length > 0 ? [...traitIds] : null;
   const threatOnTaken = resolveThreatOnTakenPoints(traits, traitLevels);
   const a = catalog.baseAttributes.at(level);
   const flat = new Map<string, number>();
   const ratios = new Map<string, number>();
-  // 五系灵根的基础战斗属性百分比加成归入独立乘区（× (1 + linggenRatio)），
-  // 不与装备/特质百分比加算；水灵根回血/回蓝百分比仍留入 ratios 加算（与后端 PlayerAttributeResolver 严格同构）。
+  // 通用独立乘区管线（总纲 §3.2.5 / §7.1）：按注册顺序累乘各来源层（当前为 "linggen" 与 "jindan"），
+  // 不与装备/特质比率池加算；水灵根回血/回蓝百分比仍留入 ratios 加算（与后端 PlayerAttributeResolver 严格同构）。
   const linggenRatios = new Map<string, number>();
   const points = new Map<string, number>();
 
@@ -207,7 +214,6 @@ export function resolveAttributesCore(
   };
   const F = (key: string) => flat.get(key) ?? 0;
   const R = (key: string) => ratios.get(key) ?? 0;
-  const LR = (key: string) => linggenRatios.get(key) ?? 0;
 
   // 符箓/阵法技艺等级每级分别提供 +1 点对应伤害增幅（与服务端 PlayerAttributeResolver / TechniqueCatalog 1:1 镜像）。
   const talismanExp = techniqueExperiences?.talisman ?? 0;
@@ -268,6 +274,21 @@ export function resolveAttributesCore(
       );
     }
   }
+
+  const independentLayerMaps: Array<{ sourceId: string; displayName: string; ratios: Map<string, number> }> = [];
+  if (linggenRatios.size > 0) {
+    independentLayerMaps.push({ sourceId: 'linggen', displayName: '灵根', ratios: linggenRatios });
+  }
+  const jindanActiveGrade = resolveJindanActiveGrade(jindanActivePathId, jindanPathGrades);
+  const jindanRatios = accumulateJindanAttributes(jindanActivePathId, jindanActiveGrade, points);
+  if (jindanRatios && jindanRatios.size > 0) {
+    independentLayerMaps.push({ sourceId: 'jindan', displayName: '金丹', ratios: jindanRatios });
+  }
+  const independentMultiplierLayers: IndependentStatMultiplierLayer[] = independentLayerMaps.map((l) => ({
+    sourceId: l.sourceId,
+    displayName: l.displayName,
+    ratios: Object.fromEntries(l.ratios),
+  }));
 
   for (const eqId of equippedItemIds) {
     const item = catalog.rawEquipments.get(eqId);
@@ -451,11 +472,14 @@ export function resolveAttributesCore(
     }
   }
 
-  const stat = (key: string, value: number): number =>
-    ((value + rootFlat(key)) * (1 + rootRatio(key)) + F(key)) *
-    softRatio(R(key)) *
-    (1 + LR(key)) *
-    softRatio(buffRatios.get(key) ?? 0);
+  const stat = (key: string, value: number): number => {
+    let cur = ((value + rootFlat(key)) * (1 + rootRatio(key)) + F(key)) * softRatio(R(key));
+    for (let i = 0; i < independentLayerMaps.length; i++) {
+      const r = independentLayerMaps[i].ratios.get(key) ?? 0;
+      if (r !== 0) cur *= 1 + r;
+    }
+    return cur * softRatio(buffRatios.get(key) ?? 0);
+  };
 
   // 角色自身固定回血（基础锚点/六维/装备/内功 passive）同源同倍率，对固定池聚合输出整体乘 M(玩家境界)；
   // 后段加项不参与——节点建筑自成长、消耗品 Buff 目录层已按物品等级预乘、技能治疗走每秒通道豁免。
@@ -537,6 +561,7 @@ export function resolveAttributesCore(
     traits,
     traitLevels: traitLevels ?? null,
     equipmentPassives: resolveEquipmentPassives(equippedItemIds),
+    independentMultiplierLayers,
   };
 }
 
@@ -677,6 +702,8 @@ export function createDefaultProfile(catalog: GameDataCatalog): SimulatorProfile
     respawnPolicy: 0,
     respawnTargetPlayerId: null,
     genjiPoints: 0,
+    jindanActivePathId: null,
+    jindanPathGrades: null,
   };
 }
 
@@ -939,6 +966,8 @@ export function restoreToState(
     heavenGateEntered: profile.heavenGateEntered,
     effectiveLinggen,
     genjiPoints: Math.max(0, Math.floor(profile.genjiPoints ?? 0)),
+    jindanActivePathId: profile.jindanActivePathId ?? null,
+    jindanPathGrades: profile.jindanPathGrades ? { ...profile.jindanPathGrades } : null,
     coreAttributes: { ...profile.coreAttributes },
     abilitySlots: profile.abilitySlots.map((s) => {
       const exp = s.abilityId ? profile.abilityExperiences?.[s.abilityId] : undefined;

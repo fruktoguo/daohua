@@ -70,7 +70,7 @@ internal static class CombatPeriodicFormations
         for (var i = 0; i < units.Count; i++)
         {
             var unit = units[i];
-            if (!unit.IsAlive) continue;
+            if (!unit.IsAlive || unit.IsTimeFrozen) continue;
             if (unit.BuffStacks("formation.gengjin") > 0
                 || unit.BuffStacks("formation.fentian") > 0
                 || unit.BuffStacks("formation.zhenyue") > 0)
@@ -114,7 +114,7 @@ internal sealed class CombatGengjinTickSystem : CombatBuffEffectSystem, ICombatG
                 Element = strikeElement,
                 TotalDamageBonusPoints = caster.Stats.TotalDamageBonusPoints + caster.BuffTotal(BuffEffectChannel.DamageBonusPoints)
             };
-            var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, target, isTalismanOrFormation: true));
+            var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, target, isTalismanOrFormation: true, encounter: encounter));
             recorder?.BeginAction(at, caster, DuelRecordActionKind.Periodic, "item.gengjin-formation-disk");
             try
             {
@@ -208,7 +208,7 @@ internal sealed class CombatFentianTickSystem : CombatBuffEffectSystem, ICombatF
                 {
                     var foe = opponents[i];
                     if (!CombatDamageSettlement.IsTargetAlive(encounter, foe)) continue;
-                    var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, isTalismanOrFormation: true));
+                    var damage = Math.Max(0, DeterministicCombatEngine.ResolveStrikeDamage(strikeStats, foe, isTalismanOrFormation: true, encounter: encounter));
                     if (damage <= 0) continue;
                     var wasAlive = CombatDamageSettlement.IsTargetAlive(encounter, foe);
                     var settled = CombatDamageSettlement.Apply(encounter, caster, foe, damage);

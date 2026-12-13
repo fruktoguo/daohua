@@ -1577,6 +1577,7 @@ public static class WebSocketEndpoint
         Social.SocialFailure.ChannelUnavailable => "SOCIAL_CHANNEL_UNAVAILABLE",
         Social.SocialFailure.DouDiZhuUnavailable => "SOCIAL_DOUDIZHU_UNAVAILABLE",
         Social.SocialFailure.DouDiZhuInvalid => "SOCIAL_DOUDIZHU_INVALID",
+        Social.SocialFailure.InTribulation => "IN_TRIBULATION",
         _ => "SOCIAL_FAILED"
     };
 
@@ -1604,6 +1605,7 @@ public static class WebSocketEndpoint
         Social.SocialFailure.ChannelUnavailable => "该传音频道当前不可用。",
         Social.SocialFailure.DouDiZhuUnavailable => detail ?? "对弈暂不可操作，请确认当前无进行中牌局且持有不少于十倍底注的灵石。",
         Social.SocialFailure.DouDiZhuInvalid => detail ?? "斗地主操作无效或牌局已更新，请重试。",
+        Social.SocialFailure.InTribulation => detail ?? "金丹渡劫进行中，无法执行组队操作。",
         _ => "社交操作失败。"
     };
 
