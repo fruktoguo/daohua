@@ -3,7 +3,7 @@
 > **维护规则（Gemini 全权维护）**：
 > 1. 本台账永久记录所有已由 Gemini 自动修复并经编译/单测门禁验证通过的条目，以及经用户裁定「不是问题 / 保持现状」的排除条目。
 > 2. 每轮 6 小时全仓自动审查启动前，必须先读取本文件与 [`docs/audits/gemini-audit-pending.md`](./gemini-audit-pending.md) 进行根因指纹比对；凡已登记在本台账中的问题，后续轮次一律跳过，绝不重复提出。
-> 3. **累计归档统计**（截至 2026-12-13 第 44 轮）：累计已解决/裁定归档并验证通过 **349** 组（本轮新增 13 组 `GA-FIX-20261213-48` ~ `GA-FIX-20261213-60`，由 `336` 组升至 `349` 组；另含 `5` 项已确认排除条目，合计归档 **354** 项）。
+> 3. **累计归档统计**（截至 2026-12-14 第 45 轮）：累计已解决/裁定归档并验证通过 **365** 组（本轮新增 16 组 `GA-FIX-20261214-01` ~ `GA-FIX-20261214-16`，由 `349` 组升至 `365` 组；另含 `5` 项已确认排除条目，合计归档 **370** 项）。
 
 ---
 
@@ -348,6 +348,22 @@
 | `GA-FIX-20261213-58` | 2026-12-13 第 44 轮 | 浅色传音表情占位/错误胶囊 WCAG AA 对比度与 `TraitBarItem` 键盘无障碍 | `frontend/src/components/TraitBarItem.tsx`<br>`frontend/src/components/round44FrontendFixes.test.mjs` 等 | 浅色主题传音表情占位与错误胶囊对比度不足 `4.5:1`，`TraitBarItem` 缺键盘激活与稳定回调。 | 加固浅色表情占位/错误胶囊达标 WCAG AA，补齐 `TraitBarItem` 键盘激活与稳定回调。 |
 | `GA-FIX-20261213-59` | 2026-12-13 第 44 轮 | `ability-buff:equipment.*` 触发器/战报/悬浮卡路由与模拟器错误裸 ID 净化 | `frontend/src/components/EffectTooltip.tsx`<br>`frontend/src/components/round44FrontendFixes.test.mjs` 等 | `ability-buff:equipment.*` 在触发器、战报与悬浮卡缺路由，模拟器错误横幅漏裸 ID。 | 补齐三处对 `ability-buff:equipment.*` 的路由，净化模拟器错误横幅双语名。 |
 | `GA-FIX-20261213-60` | 2026-12-13 第 44 轮 | `deploy-web-hot.sh` 只读校验、分级器缺私有基线护栏与文档索引登记 | `scripts/deploy-web-hot.sh`<br>`scripts/classify-release-scope.mjs`<br>`docs/README.md` 等 4 处 | 热更脚本锁溯源后跑 `--prune` 污染私有仓，分级器缺私有基线误走 `L0 fast`，索引漏记。 | 热更改走 `sync-cdn-assets.mjs --check`，分级器缺私有基线走容器构建并补索引。 |
+| `GA-FIX-20261214-01` | 2026-12-14 第 45 轮 | 剩余读条唤醒冻结死循环熔断与在线分片唤醒补齐 | `src/Domain/Combat/TriggerWake.cs`<br>`tests/Ecs.Tests/Round45EcsFixesTests.cs` 等 | `casting-remaining-seconds` 观察 `FreezeUnitClock` 冻结单位会死循环，在线分片漏排消耗品读条唤醒。 | 双端对时间冻结单位熔断剩余读条唤醒，并在 `EcsWorldShard` 补齐实时消耗品读条唤醒。 |
+| `GA-FIX-20261214-02` | 2026-12-14 第 45 轮 | 封堵越权直排隐藏天劫行动与渡劫独占隔离加固 | `src/Server/Clean/WebSocketRuntime.cs`<br>`tests/Server.Tests/Round45ServerFixesTests.cs` 等 | `action.enqueue` 可越权直排 `combat.jindan-tribulation`，且渡劫期间组队/斗法/插队换位未完整互斥。 | 拦截 `action.enqueue` 直排隐藏天劫行动，加固渡劫期间组队、斗法与插队换位独占隔离。 |
+| `GA-FIX-20261214-03` | 2026-12-14 第 45 轮 | 天殇道途反伤免伤穿透与劫云持续伤害试炼乘区 | `src/Domain/Combat/JindanTribulationRules.cs`<br>`tests/Ecs.Tests/Round45EcsFixesTests.cs` 等 | 天殇道途 `ReflectIgnoresEnemyAbsorption` 反伤免伤穿透未区分生效，且劫云持续伤害漏乘试炼乘区。 | 实装天殇专属反伤免伤穿透判定，并补齐劫云持续伤害试炼乘区结算。 |
+| `GA-FIX-20261214-04` | 2026-12-14 第 45 轮 | 四阶都天神雷延长负面排除内部压制/永续特质与施法者后缀 | `src/Ecs/Combat/DeterministicCombatEngine.cs`<br>`tests/Ecs.Tests/Round45EcsFixesTests.cs` 等 | 四阶「都天神雷」延长负面状态时误伤「双极转换」压制项与「欲速则不达」永续特质，且漏剥 `:casterId`。 | 延长负面状态时剥离 `:casterId` 判定并排除双极内部压制项与永续特质状态。 |
+| `GA-FIX-20261214-05` | 2026-12-14 第 45 轮 | 通用单位时间冻结（归寂）对阵盘/解冻同刻/冷恢复/组队斗法保护 | `src/Ecs/Engine/SimulationEngine.cs`<br>`tests/Ecs.Tests/Round45EcsFixesTests.cs` 等 | `FreezeUnitClock` 期间持续阵盘仍扣时反击、解冻同刻误提前清 Buff、冷恢复误发瞬发消耗品且组队粒度过粗。 | 补齐单位时间冻结对阵盘扣时反击、解冻同刻普通 Buff、冷恢复瞬发消耗品与单成员粒度的保护。 |
+| `GA-FIX-20261214-06` | 2026-12-14 第 45 轮 | 双端天劫触发 Buff 注册、预设道途 `Trim` 与 `DataTool` 校验 | `src/DataTool/Program.cs`<br>`tests/Domain.Tests/Round45DomainFixesTests.cs` 等 | 双端 `TriggerBuffIds` 漏 6 项天劫状态（模拟器漏生机绽放），预设道途未 `Trim`，`DataTool` 漏新表校验。 | 双端补齐天劫与生机绽放触发状态，预设道途 `Trim` 并补齐 `DataTool` 严格校验。 |
+| `GA-FIX-20261214-07` | 2026-12-14 第 45 轮 | TS 模拟器实装 `v90` 增益通道 `34..40` 与越界校验 | `frontend/src/game/simulator/engine/validator.ts`<br>`frontend/src/components/round45FrontendUiFixes.test.mjs` 等 | TS 模拟器漏实装 `v90` `BuffEffectChannel 34..40` 结算，且 `validator.ts` 缺越界校验。 | 补齐模拟器 `BuffEffectChannel 34..40` 结算与 `validator.ts` 越界校验。 |
+| `GA-FIX-20261214-08` | 2026-12-14 第 45 轮 | 渡劫期间道途 `targetItemId` 误显未知物品修复与难度徽标排除 | `frontend/src/components/RightSidebar.tsx`<br>`frontend/src/components/round45FrontendUiFixes.test.mjs` 等 | 渡劫期间顶栏、队列与终端挂机遮罩将道途 `targetItemId` 误作物品查表显为未知物品，且误渲染难度徽标。 | 识别天劫行动道途目标名展示并在队列/遮罩排除天劫行动的常规战斗难度徽标。 |
+| `GA-FIX-20261214-09` | 2026-12-14 第 45 轮 | `JindanPanel` 队列订阅收窄、斗法禁用态与模拟器鸿钧特质容量 | `frontend/src/components/JindanPanel.tsx`<br>`frontend/src/components/round45FrontendUiFixes.test.mjs` 等 | `JindanPanel` 宽泛订阅队列致战斗高频整页重绘且漏判 `activeDuel` 禁用，模拟器编辑器漏计鸿钧特质容量。 | 收窄 `JindanPanel` 选择器并补判 `activeDuel` 禁用态，模拟器配装计入鸿钧金丹特质容量。 |
+| `GA-FIX-20261214-10` | 2026-12-14 第 45 轮 | 天劫常驻天象状态 `200ms` 定时器消除与 8 项正值减益着色统一 | `frontend/src/components/CombatArena.tsx`<br>`frontend/src/components/round45FrontendUiFixes.test.mjs` 等 | 天劫常驻天象（`1_000_000s` 哨兵）未按常驻态识别致 `200ms` 定时器空转，且 8 项正值减益通道误着增益色。 | 对齐 `1_000_000s` 哨兵常驻判定停用倒计时定时器，并统一 8 项正值减益通道的减益着色。 |
+| `GA-FIX-20261214-11` | 2026-12-14 第 45 轮 | `jindan.css` 15 道途标题色、浅色对比度与禁用提示键盘可达性 | `frontend/src/styles/jindan.css`<br>`frontend/src/components/round45FrontendUiFixes.test.mjs` 等 | `jindan.css` 缺 15 道途 `.pill-tone--*` 色阶，浅色 `.is-proven` 与满九品徽标对比度不足且禁态缺焦点提示。 | 补齐 15 道途色阶、加固浅色金框与满九品徽标 WCAG AA 对比度及禁用按钮键盘焦点可达性。 |
+| `GA-FIX-20261214-12` | 2026-12-14 第 45 轮 | `en-US` 金丹称号、名片品阶协议、乘区来源名与劫云本地化 | `frontend/src/game/jindanCalculations.ts`<br>`frontend/src/components/round45I18nAndTriggerFixes.test.mjs` 等 | `en-US` 金丹称号漏中文，名片 `jindanPathGrades` 协议失配，乘区来源名与劫云缺翻译。 | 修复英文金丹称号、名片 `jindanPathGrades`、独立乘区来源名及 `tribulation.cloud-1..9` 翻译。 |
+| `GA-FIX-20261214-13` | 2026-12-14 第 45 轮 | 组合释放条件编辑器与文本 DSL 编解码及跨语言分享互认加固 | `frontend/src/components/CombatTriggerEditor.tsx`<br>`frontend/src/game/triggerTextCodec.ts` 等 | 文本模式脏输入点保存未自动校验提交，极值目标/控制状态缺比较符，关闭态冗余订阅且英文 `"Unconditional"` 往返失配。 | 脏文本保存自动校验提交，补齐比较符、关闭态零订阅、`"Unconditional"` 往返与跨语言分享串互认。 |
+| `GA-FIX-20261214-14` | 2026-12-14 第 45 轮 | 十五道途磨炼双语校准、天劫词典配表同源与新通知/错误码英文补齐 | `frontend/src/i18n/domains/catalog.zh.ts`<br>`scripts/check-i18n-keys.mjs` 等 | 12/15 条道途磨炼文案偏离实现，天劫行动/天雷中文词典与配表分裂，预设 `jindan.*` 与新错误码缺 `en-US` 翻译。 | 校准 15 道途双语文案，统一词典与配表真源并加门禁比对，补齐预设通知与渡劫/模拟器错误码英文。 |
+| `GA-FIX-20261214-15` | 2026-12-14 第 45 轮 | 配表编辑器同步 `tribulation`、剩余读条条件与且/或逻辑 | `tools/config-editor/src/types/enums.ts`<br>`tools/config-editor/configEditorTriggers.test.mjs` 等 | 配表编辑器缺 `tribulation` 与 `casting-remaining-seconds`，且编辑时抹除 `logic: 'or'`。 | 补齐两项新词表与读条目标门控，保留 `prev.logic`、清洗首条 `logic` 并渲染且/或切换。 |
+| `GA-FIX-20261214-16` | 2026-12-14 第 45 轮 | 迁移总览 `v90/v62` 水位、总纲公式与查看器快照同步 | `migrations/README.md`<br>`docs/design/总纲/11-数值量化模型集.md` 等 | `migrations/README.md` 顶栏读者地板停在 `v61`，总纲第 11/19 篇漏金丹乘区与道行，快照滞后。 | 同步 `migrations/README.md` 至 `v90/v62`，补齐总纲第 11/19 篇公式并刷新 `index.html`。 |
 
 ---
 

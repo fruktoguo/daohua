@@ -1123,3 +1123,64 @@
   - 对 `daohua_bootstrap` / `daohua_api` / `daohua_worker` 对齐最小权限；
   - 写入 `platform.schema_version = 88`。
 - 【离线脚本 / 人工步骤】：若生产启用会员传音图床托管，需在宿主机环境文件（如 `/opt/daohua/daohua.env`）配置 `BEEIMG_API_TOKEN`（推荐仅授予 `basic`、`upload:write`、`user:album:read/write`、`user:photo:read/write`）及可选 `BEEIMG_STORAGE_ID=18`、`BEEIMG_CHAT_ALBUM_ID`；未配置时自动以开源/临时图床口径运行。
+
+
+---
+
+## v88 -> v89
+
+- **变更日期**：2026-12-13 22:09:38
+- **关联任务**：`TASK-20261213-02`（战斗释放条件升级：新增 `casting-remaining-seconds` 剩余读条时间与 `logic` 且/或逻辑组合）
+- **数据库版本**：`PostgresSchema.Version` 88 -> 89
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 60 -> 61；`MinReadableSchemaVersion` 56 -> 61
+- **迁移脚本状态**：已完成 `migrations/0089_v88_to_v89.sql`（支持目标版本幂等重试）
+- **存量处理结论**：仅推进三处玩家存档载荷标签 `60 -> 61` 与库版本号，不改写载荷字节与校验和
+
+### 1. 变了什么
+- 【库结构/权限】无变更。
+- 【存档载荷】`loadout` 分段触发条件集合（`abilityTriggers` / `consumableTriggers` / `presets[*].config.*Triggers`）与 `actionQueue` 分段 `playerWaveAbilities[*].triggers` 中的单条触发条件对象：
+  - 新增条件类型枚举值 `casting-remaining-seconds`（仅允许 `self` / `target` / `target-enemy` 配合数值比较符与非负秒数阈值）；
+  - 新增可选字段 `logic`（`"and" | "or"`，缺省及首条恒按 `"and"` 解码，仅非首条 `"or"` 持久化落盘 `"logic": "or"`）。
+  - 因旧版前端解码器 `COMBAT_TRIGGER_CONDITIONS` 白名单不含 `casting-remaining-seconds` 且会忽略 `logic: "or"` 导致保存覆盖丢失，同步将快照读者地板 `MinReadableSchemaVersion` 推进至 `61`，引导旧客户端刷新升级后再读新快照。
+- 【配表/持久化语义】无破档配表改动；所有既有存档与配表 `defaultTriggers` / `consumable.triggers` 缺省 `logic` 一律按 `"and"` 解码，求值与既有行为 100% 一致。
+
+### 2. 是否需要处理存量数据
+- **仅推进存档标签**：既有 JSON 字节与 SHA-256 校验和在 v61 解码器下完全合法，只需在停写后把 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 的 `schema_version` 从 `60` 推进至 `61` 并登记 `platform.schema_version = 89`。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0089_v88_to_v89.sql` 要点】：
+  - 幂等校验 `platform.schema_version` 为 `88`（或重试时 `89`）；
+  - 将 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 中的 `schema_version = 60` 推进至 `61`；
+  - 写入 `platform.schema_version = 89`。
+- 【离线脚本 / 人工步骤】：无。
+
+---
+
+## v89 -> v90
+
+- **变更日期**：2026-12-13 23:30:00
+- **关联任务**：`TASK-20261213-03`（突破金丹：十五道途、多道途留存切换、九重天劫与三大通用底座）
+- **数据库版本**：`PostgresSchema.Version` 89 -> 90
+- **存档载荷标签**：`SectionCodec.CurrentSchemaVersion` 61 -> 62；`MinReadableSchemaVersion` 61 -> 62
+- **迁移脚本状态**：已完成 `migrations/0090_v89_to_v90.sql`（支持目标版本幂等重试）
+- **存量处理结论**：仅推进三处玩家存档载荷标签 `61 -> 62` 与库版本号，不改写载荷字节与校验和
+
+### 1. 变了什么
+- 【库结构/权限】无变更。
+- 【存档载荷】全部为可缺省解码字段与末尾枚举追加：
+  - `progression` 分段 `PlayerProgressionState` 新增 `jindanActivePathId`（`string?`，缺省 `null`）与 `jindanPathGrades`（`IReadOnlyDictionary<string, int>?`，缺省 `null`）；
+  - `loadout` 分段 `PlayerLoadoutPresetConfig` 新增可选 `jindanPathId`（`string?`，缺省 `null`，表示跟随当前金丹不变）；
+  - `actionQueue` 分段 `CombatantSnapshot` 新增 `phaseIndex`（缺省 `-1`）、`phaseRotationCursor`（缺省 `0`）、`phaseActionSpeedBonusPoints`（缺省 `0`）；`CombatExpeditionState` 新增 `tribulationPathId`、`tribulationStartWave`、`tribulationRealmLevel`（均缺省 `null`）；
+  - `BuffEffectChannel` 末尾追加 `34..40`（`YehuoBurnPerSecond`、`HealingReceivedReductionPoints`、`DamageTakenBonusPoints`、`FreezeUnitClock`、`MaxHpDecayPerSecondRatio`、`MaxMpDrainPerSecondRatio`、`BasicAttackDamageTakenBonusPoints`）；
+  - 因旧版客户端不含金丹界面、新 Buff 通道与渡劫行动视图，同步将快照读者地板 `MinReadableSchemaVersion` 推进至 `62`，引导旧客户端刷新升级。
+- 【配表/持久化语义】新增 `config/game-data/abilities/tribulation_abilities.json`（5 阶 `monsterOnly: true` 天劫技能）与 `config/game-data/actions/combat.json` 中隐藏行动 `combat.jindan-tribulation`（`executionKind: "tribulation"`）；解除 `Lv.42 半步金丹` 内容闸门改为须凝成金丹突破，内测闸门顺延至 `Lv.54 半步元婴`。
+
+### 2. 是否需要处理存量数据
+- **仅推进存档标签**：既有 JSON 字节与 SHA-256 校验和在 v62 解码器下完全合法，只需在停写后把 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 的 `schema_version` 从 `61` 推进至 `62` 并登记 `platform.schema_version = 90`。
+
+### 3. 如果要处理，怎么处理
+- 【增量迁移脚本 `migrations/0090_v89_to_v90.sql` 要点】：
+  - 幂等校验 `platform.schema_version` 为 `89`（或重试时 `90`）；
+  - 将 `game.player_state_heads`、`game.player_state_sections`、`platform.section_flush_queue` 中的 `schema_version = 61` 推进至 `62`；
+  - 写入 `platform.schema_version = 90`。
+- 【离线脚本 / 人工步骤】：无。

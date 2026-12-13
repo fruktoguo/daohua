@@ -18,6 +18,10 @@
 | `FB-PEND-009` | `0ff24a50-02ae-450c-896a-845e4496a693` | `2026-12-12 22:38:07` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`) | 还是关于之前配装的问题 | 针对前帖 `f9b2dfa5` 机制说明的进一步追问与诉求：当原队列行动入队时选「不使用配装（`LoadoutPreset = null`）」、中途插队执行带生活配装的行动后，原队列恢复时是否应自动还原至插队前的配装状态（或将「不配置」视作入队时刻的隐藏配装快照）。涉及核心队列配装交互语义的正负取舍：① 若每个行动强制切入/切出快照，玩家挂机期间手动微调装备/技能/消耗品会被后续“切出还原”或“隐藏快照”覆盖导致反直觉；② 改变现行「未绑定配装 = 沿用当前穿戴」语义会影响习惯先切一次配装再续挂后续未绑配装队列的玩家，且涉及 `ActionIntent` / `ActionQueueEntry` 存档协议扩展 | 方案 A（推荐 · 仅对「优先插队抢占」增加可选回切，或保持现行显式绑定语义并在插队切装时二次提示）：若原队首无预设且即将被带预设的 `Priority` 插队抢占，可在插队时记录一次性临时回切快照（玩家期间手动换装则失效）或前端弹窗提示「原队列未绑定配装，插队切装后不会自动切回」；方案 B（全队列隐藏快照）：入队选「不使用」时自动 `Capture` 当前穿戴作为隐藏 `LoadoutPreset`（需裁定与手动换装/装备强化消耗的冲突处理）；方案 C：维持现行「仅显式绑定配装才自动切装」设定并补充界面文案提示 | `[待裁定]` |
 | `FB-PEND-010` | `1c7cc247-0d39-4cf0-aada-7dda21bd44d2` | `2026-12-12 22:19:26` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`) | <战斗>频道的日志里，看不到符箓的释放和效果？ | 服务端 `CombatActionRules.cs:1977` 实际已为战斗符箓（雷击符/血剑符/怒焰符/玄盾符等）生成详细 `auto-use.activated` 伤害/护盾/异常日志并下发至 `combat` 频道；但前端 `gameLogService.ts:93-95` 的 `isSuppressedLogTemplate` 将所有 `自动使用 ` 前缀事件统一静默过滤不入库（仅透传 `subscribeRawBatch` 播放战斗 VFX 飘字，且 `gameLogService.test.mjs:356-374` 明确锁定了 `channel: 'combat'` 下 `自动使用 止血散` 亦须被过滤的契约）。放开战斗符箓日志展示 vs 保持防刷屏静默过滤存在体验正负取舍，且需调整既有单测契约 | 方案 A（推荐 · 精细化豁免战斗进攻/护盾/特效符箓日志）：保留 `system` 频道及普通回血/回蓝丹药的静默过滤防刷屏，仅放行战斗中带有直接伤害/护盾/状态效果的符箓（或提供「战斗日志显示消耗品/符箓」开关）并同步更新 `gameLogService.test.mjs`；方案 B（全量放开 `combat` 频道 `自动使用` 日志）：仅过滤 `system` 频道持续消耗品与耗尽提示；方案 C：维持现行「文本日志静默、仅播战斗画布 VFX/飘字」的防刷屏设定并回复说明 | `[待裁定]` |
 | `FB-PEND-011` | `268cec65-3074-4995-901c-ddcb7dcdc7b8` | `2026-12-13 09:19:57` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.21) | 关于坊市的品类 | 坊市一级主 Tab 仅有 `全部/材料/装备/消耗品/功法`，导致 `item.gongde`（功德，`category: currency`）、`item.storage-bag.broken`（破损的储物袋，`category: special`）、`item.mingshi`（命石，`category: special`）及 `item.monthly-card`（太初月令，`category: special`）4 件可交易物品在除「全部」外均隐身；另 `item.awakening-stone`（觉醒石）被 `marketFilters.ts:28` 硬编码归入 `isMaterial`、`item.zongmen-lingpai`（宗门令牌）配表为 `material/special`。储物袋分组 `ids.ts:401-428` 将上述特殊/货币类归在 `important`（重要）组，且坊市消耗品二级筛选 `resolveConsumableKind` 仅分 `战斗药品/战斗通用/技艺`，存在「新增坊市主 Tab（重要/奇珍）」vs「全部并入消耗品（并决定是否新增特殊子筛选，避免落入技艺）」的分类架构取舍 | 方案 A（推荐 · 与储物袋对齐）：坊市主 Tab 新增「重要/奇珍」（`important`）分类，统一收纳功德、破损的储物袋、命石、太初月令、觉醒石、宗门令牌，保持与背包分组同源且不污染消耗品/材料子筛选；方案 B（按玩家建议归入消耗品）：将上述 6 件统一归入 `consumable` 并移出 `isMaterial`，同时为 `ConsumableKindFilter` 新增第 4 子类「特殊/杂项」避免落入「技艺」；方案 C（仅最小补齐 4 件漏分项）：保留觉醒石与宗门令在材料，仅将 4 件隐身物品补入消耗品或新分类 | `[待裁定]` |
+| `FB-PEND-012` | `f3148d0c-c44c-4ef7-9ed2-8585c68d6610` | `2026-12-13 19:51:38` | 叶天帝 (`89442d37-1bdb-476e-a7a5-a7ffc0962ae8`, Lv.31) | 增益持续时间异常 | 讨伐「重新搜寻」期间，持续消耗品（阵盘，总纲 §6.2.3）与技能战内 Buff（如双极转换，总纲 §7.9.5）均按战斗时钟冻结暂停；而神行符（`item.shenxing-talisman`，`isContinuous: false`、60s 冷却 / 60s 增益）作为即时消耗品复用了 `player.Buffs.Active` 战外墙钟管线（`ActionExecutionRules.Resources.cs:936-993` + `CombatActionRules.cs:2700-2726` `InjectCombatOnlyActiveBuffs`），在重新搜寻期继续按墙钟流逝。改动涉及符箓消耗速率、战内覆盖率及与 60s 墙钟冷却对齐关系的平衡性取舍，且总纲未明确裁定纯战内即时符箓 Buff 应随墙钟还是随战斗时钟 | 方案 A（维持现行墙钟机制并说明）：即时消耗品 Buff 与槽位冷却统一按真实墙钟流逝（神行符 60s 持续与 60s CD 同步），回复说明三类时钟口径并结案；方案 B（纯战内即时符箓 Buff 改为战斗时钟跨波冻结）：将 `OutOfCombatPanel == None` 的神行符/隐身符 Buff 改为跨波战内携带态（搜寻期暂停），需同步裁定是否将冷却亦改为战斗时钟以防搜寻期空转 CD 白嫖覆盖率；方案 C（改制为持续消耗品）：将神行符改为 `isContinuous: true` 阵盘式扣减模型（需评估与符法特质/术法槽装符的兼容） | `[待裁定]` |
+| `FB-PEND-013` | `3243f099-e506-4d81-b722-52eacd460a7e` | `2026-12-14 00:38:14` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.22) | 建议宗门里设个储物室 | 玩家诉求在宗门内新增「储物室」（每级宗门 20 格、可存任意物品并按单件设置拿取权限，支持存放升级宗门建筑材料与成员内部共享），以增强宗门粘性与功能性。现行宗门设计真源（`docs/design/总纲/25-宗门与专属驻地.md`）仅提供大殿、半价专属驻地建筑与 7 级职位，不含跨账号共享仓库；新增宗门公共仓库直接牵动小号倒货/绑定物品流转风控、PostgreSQL 新增表结构与并发存取锁语义、以及宗门核心玩法与经济平衡 | 方案 A（受限材料库）：仅允许存入「可交易材料 / 宗门营造材料」并按宗门职级（门主/长老/内门等）配置存取权限，配套存取审计日志与冷却上限，降低小号套利风险；方案 B（完整通用储物室）：按玩家建议支持任意可交易物品入库、每级扩容 20 格及按格/按件细粒度权限控制（需同步设计 DB Schema、迁移脚本与跨账号转移风控）；方案 C（维持无共享库设定）：强化宗门驻地既有功能（如驻地专属产出/远程营造），暂不开放跨账号共享仓库 | `[待裁定]` |
+| `FB-PEND-014` | `04649b86-5cd9-4867-a05b-d9b7cd35c073` | `2026-12-14 01:02:03` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.22) | 觉醒石应该绑定个人 | 玩家建议将觉醒石改为个人绑定并取消坊市交易。现行配表（`config/game-data/items/materials.json:874-885`）设 `isTradable: true`，总纲 §7.12.4（`07-战斗数值与内视规约.md:966`）明确约定「觉醒石可在坊市自由交易」，并配合功德商店阶梯每日限购（`24-系统商店与每日限购.md:36-42`）与签到发绑定功德（`28-每日签到系统规约.md:14`）约束小号套利；改为不可交易将直接重塑特质洗炼经济与坊市活跃挂单 | 方案 A（维持可交易设定）：沿用总纲 §7.12.4 自由交易口径，继续通过功德来源绑定与阶梯限购防小号刷货，回复说明设计考量并结案；方案 B（区分绑定/非绑定觉醒石）：功德商店/活动产出改为绑定版，仅高阶掉落或特定渠道产可交易版（需新增物品 ID 与消耗品优先级逻辑）；方案 C（全面绑定）：将 `item.awakening-stone` 改为 `isTradable: false`（需停市撤单/退还坊市存量挂单并同步修改总纲） | `[待裁定]` |
+| `FB-PEND-015` | `5f07f99c-afe2-47ff-846a-d25f983e5e66` | `2026-12-14 01:07:36` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.22) | 战斗中卡了 | **已定位真实死锁根因（涉单测断言与战斗确定性对拍需人工裁定落地）**：截图实证对手 `掠灵邪修` 血量停在 **`0.47/9924`**（`CombatModels.cs:500` `IsAlive => Hitpoints > 1e-12` 仍存活），而发帖玩家携带「藏锋」（`trait.cangfeng`，不再普攻）且 4 个主动术法均未配自定义条件，回落配表 `defaultTriggers`（全部 19 个进攻技能均为 `target-enemy current-hp > 1`），导致 `0.47 > 1` 全槽判定为 `false`；同时 `CombatActSystem.ResolvePending`（`CombatActSystem.cs:308`）在藏锋空过时未递增 `unit.AttackCount`（对比同处停普攻保护 `CombatActSystem.cs:317` 已 `AttackCount += 1` 防止锁死同一目标），令每秒重评 `SelectEnemyTarget(..., ally.AttackCount, 3)` 永久锁死在 `0.47 HP` 目标上。完整修复需同步改 19 门进攻功法 `defaultTriggers` 与 `SkillSlot.InferDefaultTriggers`（`CombatSkillState.cs:20-22`）从 `> 1` 改为 `> 0`（会直接击穿现有单测 `SkillTriggerEvaluatorTests.cs:174` `Assert.Equal(1.0, ...)` 及 `simulatorCatalog.json` 指纹），并裁定藏锋待机是否递增 `AttackCount`（影响双端战斗 RNG 对拍） | 方案 A（推荐 · 双管齐下彻底消除死锁）：① 将 19 门进攻功法 `defaultTriggers` 与 `SkillSlot.InferDefaultTriggers` 统一由 `current-hp > 1` 改为 `current-hp > 0`（同步更新 `SkillTriggerEvaluatorTests.cs:174` 与 `simulatorCatalog.json`）；② 藏锋待机空过时在 C# `CombatActSystem.cs` 与 TS `combatEngine.ts` 同步递增 `AttackCount += 1`（与停普攻保护口径一致），避免自定义条件在多怪场景下锁死单一残血/不匹配目标；方案 B（仅修触发门槛）：只将出厂 `defaultTriggers` 与 `InferDefaultTriggers` 改为 `> 0`，不改藏锋 `AttackCount` 序列（保留多怪自定义条件锁靶风险）；方案 C（仅改藏锋空过换靶）：不改 `> 1` 门槛，但单怪残留 `0 < HP <= 1` 时藏锋仍会死锁 | `[待裁定]` |
 
 ## 已自动采纳并落地记录（`auto_adopted`）
 
@@ -242,6 +246,89 @@
   - **方案 A（推荐 · 与储物袋对齐，新增坊市主分类「重要/奇珍」）**：在 `PRIMARY_TABS` 与 `MarketPrimaryCategory` 中新增 `important`（或 `special`）一级分类，将 `功德 / 破损的储物袋 / 命石 / 太初月令 / 觉醒石 / 宗门令牌` 统一归入该类（并从 `isMaterial` 移除觉醒石与宗门令特判），与背包分组口径完全一致，且不污染「消耗品 → 技艺」语义；代价是主 Tab 由 5 个增至 6 个。
   - **方案 B（按玩家建议统一归入「消耗品」并补齐子类）**：保持 5 个主 Tab 不变，将上述 6 件物品归入 `isConsumable`（移出 `isMaterial`），同时在 `ConsumableKindFilter` 中新增第 4 个子筛选（如「特殊/功能」，同步更新中英文词条），避免功德、太初月令、觉醒石、宗门令牌落入「技艺」子分类。
   - **方案 C（仅补齐 4 件隐身物品）**：仅解决破损的储物袋、功德、命石、太初月令在坊市主分类中隐身的问题，保留觉醒石与宗门令牌在材料分类中。
+- **裁定批注**：`[待裁定]`
+
+### `[FB-PEND-012]` 增益持续时间异常
+
+- **帖子信息**：`postId = f3148d0c-c44c-4ef7-9ed2-8585c68d6610` · 板块：`bug`（当前 `status = open`）· 作者：`叶天帝`（`player_id = 89442d37-1bdb-476e-a7a5-a7ffc0962ae8`，`player_seq = 515`，境界 Lv.31）· 发布时间：`2026-12-13 19:51:38 UTC+8`（`2026-12-13T11:51:38.734899+00:00`）
+- **玩家反馈原文**：
+  - 标题：`增益持续时间异常`
+  - 正文：
+    > `在讨伐-重新搜寻期间，部分增益效果的时间会正常流转（如神行符），部分增益效果则会在期间暂停（如阵法类增益、阴阳转换技能）。`
+    > `提问：神行符BUFF正常流转是否为BUG？`
+    > `若是，请修复。`
+- **线上存档与代码取证**：
+  - **正式服玩家存档现场**：解码 `game.player_state_sections`（`schema_version = 60`）与 `economy.player_asset_balances` 可见，该玩家境界 Lv.31，当前正在苍梧遗迹（`combat.sweep-cangwu-ruins`）挂机讨伐，战斗通用栏装配了 `item.xuesha-formation-disk`（血煞阵盘，余 `112.45s`）、`item.gengjin-formation-disk`（庚金剑阵盘，余 `147.43s`）、`item.pojun-formation-disk`（破军杀阵盘，余 `112.45s`），背包持有 `item.shenxing-talisman`（神行符）× **1,076**。玩家实测对比神行符与阵盘/双极转换技能在讨伐波间「重新搜寻（`Search`）」期间的倒计时表现后提出本帖询问。
+  - **本地关联代码与设计文档**：
+    1. `config/game-data/items/materials.json:362-397` 与 `485-520`：`item.shenxing-talisman`（神行符，`isContinuous: false`、`cooldownSeconds: 60`、`buff.shenxing` 持续 `60s`、`actionSpeedPoints: 10`）与 `item.yinshen-talisman`（隐身符，`isContinuous: false`、`cooldownSeconds: 60`、`buff.yinshen` 持续 `10s`、`threatPoints: -100`）均为**战斗即时消耗品**；同文件 `604-837` 九座阵盘均为**持续消耗品**（`isContinuous: true`、`durationSeconds: 300`）。
+    2. `src/Ecs/Systems/CombatActionRules.cs:2915-2934`（`DrainCombatSustainedSlots`）与 `docs/design/总纲/06-持续消耗品机制与生活制造体系.md:94-103`（§6.2.3）：持续消耗品（阵盘）按「遭遇战存活时钟」扣减，寻敌/重新搜寻期间时钟冻结不扣减。
+    3. `docs/design/总纲/07-战斗数值与内视规约.md:580-586`（§7.9.5）：技能授予的战内 Buff（如双极转换·阳/阴）默认跨波存续，波次清空按战斗时钟剩余秒数定格携带、搜寻/复活等脱战相位时钟冻结不折算；同段注明「战外 Buff、持续消耗品槽注入、特质授予等由外部真源每波重新注入的 Buff 恒视为每波重置」。
+    4. `src/Ecs/Systems/ActionExecutionRules.Resources.cs:936-993` 与 `src/Ecs/Systems/CombatActionRules.cs:2700-2726`（`InjectCombatOnlyActiveBuffs`）：所有即时消耗品（丹药与符箓）的 `buffs[]` 触发后统一写入 `player.Buffs.Active`（按真实墙钟 `ExpiresAtUnixSeconds = now + durationSeconds` 流逝），并在当前波次以 `ResetOnWave: true` 镜像注入战斗；波次结束进入重新搜寻时，因 `ResetOnWave: true` 不进入跨波携带态，而是留在 `player.Buffs.Active` 中继续走墙钟，下一波入场时由 `InjectCombatOnlyActiveBuffs`（代码注释已明确点名「如神行符行动速度、隐身符威胁修正」）按波次入场墙钟折算剩余秒数重注入。
+- **待裁定分歧**：
+  - **方案 A（维持现行墙钟机制并回复说明）**：即时消耗品（丹药/符箓）的 Buff 持续时间与槽位冷却（`cooldownUntilUnixSeconds`）统一走真实墙钟——神行符 60s 持续与 60s 墙钟 CD 对齐，在搜寻期 CD 与 Buff 同步流逝，不会出现「搜寻期 CD 照转而 Buff 冻结」导致每张神行符实际战内覆盖超过 60s 的消耗率失衡；向玩家说明三类增益的时钟口径差异并将帖子移入 `resolved`。
+  - **方案 B（仅将纯战内即时符箓 Buff 改为战斗时钟跨波冻结）**：将 `OutOfCombatPanel == None` 的即时消耗品 Buff（神行符、隐身符）从 `player.Buffs.Active` 剥离，改为纯战内跨波携带 `CombatBuffState`（`ResetOnWave: false`），使其在重新搜寻期间与阵盘/技能 Buff 一致暂停；需同步裁定冷却时钟是否一并改为战斗时钟，避免搜寻期空转 CD 降低神行符消耗频率、改动经济与战斗平衡。
+  - **方案 C（改制为持续消耗品模型）**：将神行符改配为 `isContinuous: true`、`durationSeconds: 60` 的阵盘式持续消耗品（无冷却、仅战中扣减、搜寻期暂停），但会改变其与「符法·疾」「符法·天命」（术法槽装符）等特质的联动语义，属玩法重构。
+- **裁定批注**：`[待裁定]`
+
+### `[FB-PEND-013]` 建议宗门里设个储物室
+
+- **帖子信息**：`postId = 3243f099-e506-4d81-b722-52eacd460a7e` · 板块：`bug`（当前 `status = open`）· 作者：`孙悟色`（`player_id = f1ed6711-3697-47d8-a710-9550397b441c`，`player_seq = 1393`，境界 Lv.22）· 发布时间：`2026-12-14 00:38:14 UTC+8`（`2026-12-13T16:38:14.482044+00:00`）
+- **玩家反馈原文**：
+  - 标题：`建议宗门里设个储物室`
+  - 正文：
+    > `可以放任意物品可以设置每件物品的拿取权限，每级宗门有20个格子就可以了，可以放升级宗门建筑的材料，可以内部共享，提升宗门的粘性和功能性。毕竟现在宗门的建筑跟野外建筑不能叠加，宗门功能比较鸡肋。`
+- **线上存档与代码取证**：
+  - **正式服玩家存档现场**：该玩家为 Lv.22 筑基期玩家（截图与线上记录显示其隶属宗门 `[云]`），长期经营宗门驻地生产建筑（此前亦曾提交 `FB-PEND-004` 建筑升级堆料优化建议）。
+  - **本地关联设计文档**：`docs/design/总纲/25-宗门与专属驻地.md` 当前定义了宗门大殿、专属驻地（建筑造价减半且与野外节点建筑效果按所在节点独立生效、不跨节点叠加）与 7 级宗门职位，未规划宗门共享仓库 / 储物室系统。新增跨账号公共储物室与单件拿取权限控制属于新系统设计与核心玩法/经济规则改动，涉及持久化表结构、并发存取原子锁以及多账号倒货/绑定物品转移防作弊边界。
+- **待裁定分歧**：
+  - **方案 A（受限宗门材料库）**：仅开放可交易的营造/技艺材料存入与按职级统一权限领用，附带存取流水与每日提取限额，兼顾宗门共建筑材协作与反小号倒货风控。
+  - **方案 B（按建议实现通用宗门储物室）**：每级宗门扩容 20 格、允许存入任意可交易物品并支持按件/按格设置拿取权限，需同步设计新表 Schema、并发锁与迁移脚本。
+  - **方案 C（维持无共享库设定）**：保持个人背包与坊市单一流转通道，通过增强宗门驻地玩法或远程营造体验来提升宗门粘性。
+- **裁定批注**：`[待裁定]`
+
+### `[FB-PEND-014]` 觉醒石应该绑定个人
+
+- **帖子信息**：`postId = 04649b86-5cd9-4867-a05b-d9b7cd35c073` · 板块：`bug`（当前 `status = open`）· 作者：`孙悟色`（`player_id = f1ed6711-3697-47d8-a710-9550397b441c`，`player_seq = 1393`，境界 Lv.22）· 发布时间：`2026-12-14 01:02:03 UTC+8`（`2026-12-13T17:02:03.681856+00:00`）
+- **玩家反馈原文**：
+  - 标题：`觉醒石应该绑定个人`
+  - 正文：
+    > `RT`
+    > `建议取消坊市交易觉醒石`
+- **线上存档与代码取证**：
+  - **正式服玩家存档现场**：核查 `economy.player_asset_balances`，该玩家当前持有 `item.awakening-stone = 0`（其余功德与命石均有结余），建议源于对游戏内坊市经济与特质洗炼产销规则的关切。
+  - **本地关联配表与设计文档**：
+    1. `config/game-data/items/materials.json:874-885`：`item.awakening-stone` 明确配置 `"isTradable": true`。
+    2. `docs/design/总纲/07-战斗数值与内视规约.md:966`（§7.12.4）：设计真源显式约定觉醒石可在坊市自由交易。
+    3. `docs/design/总纲/24-系统商店与每日限购.md:36-42` 与 `docs/design/总纲/28-每日签到系统规约.md:14`：现行防小号套利方案采用「每日签到发放绑定功德 `item.gongde-bound` + 系统商店觉醒石按 100/300/500/1000 功德阶梯限购」，而非直接禁售觉醒石。
+- **待裁定分歧**：
+  - **方案 A（维持可交易设定并说明）**：沿用总纲 §7.12.4 自由流通设计，保留功德绑定与阶梯限购作为经济阀，在帖内向玩家说明设计考量后结案。
+  - **方案 B（拆分为绑定与非绑定两类觉醒石）**：商店/签到功德购入的觉醒石绑定个人，其余特定产出保留可交易，需新增绑定道具 ID 及洗炼优先消耗逻辑。
+  - **方案 C（全面改为个人绑定）**：将 `item.awakening-stone` 改为 `isTradable: false` 并同步修订总纲，需先处理坊市在途挂单撤单与退还。
+- **裁定批注**：`[待裁定]`
+
+### `[FB-PEND-015]` 战斗中卡了
+
+- **帖子信息**：`postId = 5f07f99c-afe2-47ff-846a-d25f983e5e66` · 板块：`bug`（当前 `status = open`）· 作者：`孙悟色`（`player_id = f1ed6711-3697-47d8-a710-9550397b441c`，`player_seq = 1393`，境界 Lv.22）· 发布时间：`2026-12-14 01:07:36 UTC+8`（`2026-12-13T17:07:36.950356+00:00`）
+- **玩家反馈原文**：
+  - 标题：`战斗中卡了`
+  - 正文：
+    > `我方卡在那里完全不出手了，干挨打，不明原因`
+    > `![图片](https://beeimg.us.ci/temp/55962c6906e239ec6113ea0cb8ea0f55.jpg)`
+  - 追评 1（`2026-12-14 01:08:10 UTC+8`）：`刷新了页面，也没用，照旧`
+  - 追评 2（`2026-12-14 01:09:57 UTC+8`）：`手动终止战斗以后，重新开启战斗，又正常了。`
+- **线上存档与代码取证**：
+  - **截图与正式服存档交叉还原（100% 锁定死锁现场）**：
+    1. 截图实拍：`孙悟色` 气血 `8710/8867`、灵力 `5832/5832`、行动条全空（藏锋待机态 `playerPendingActionKind === 'idle'`），底部装配内功 `玄元一气功 Lv.9` + 4 门主动雷系术法 `惊蛰 Lv.6`、`天雷破 Lv.5`、`雷光引 Lv.12`、`掌心雷 Lv.17`；敌方三怪分别为 `坠魔祭司`（`2745/1.66万`）、`掠灵邪修` #1（**`0.47/9924`**）、`掠灵邪修` #2（`831/9924`），敌方持续攻击触发 `闪避 / -4 / -154`，玩家端刷新页面仍卡死、手动中止并重开战斗后恢复。
+    2. 正式服 `game.player_state_sections` 解码证实：玩家装备特质 `["trait.woyaodashige", "trait.cangfeng", "trait.ningshenfayan"]`（携带**「藏锋」：战斗中不再施展普通攻击**）；`loadout.state.abilityTriggers` 仅配置了 `ability.qingxin-jue` 与 `ability.tuna-gong`，**4 门已装配主动术法均未设自定义条件**，全部回落配表 `defaultTriggers`。
+  - **双层代码根因**：
+    1. **浮点残血与出厂 `defaultTriggers` 阈值冲突**：`src/Domain/Combat/CombatModels.cs:500` 定义 `IsAlive => Hitpoints > 1e-12`，允许敌怪以 **`0 < HP <= 1`**（本例为 `0.47`）存活并持续攻击；但 `config/game-data/abilities/physical_abilities.json`（9 门）与 `spell_abilities.json`（10 门）共 **19 门进攻功法**（含玩家全部 4 门术法，甚至 0 CD 填充技 `ability.palm-lightning` 掌心雷）及 `src/Domain/Combat/CombatSkillState.cs:20-22`（`SkillSlot.EnemyDefault` / `InferDefaultTriggers`）均将默认触发条件写为 `{"dependency":"target-enemy","condition":"current-hp","comparator":"greater-than","value":1}`。目标血量落入 `(1e-12, 1]` 时 `0.47 > 1` 恒为 `false`，导致所有技能均无法触发。
+    2. **藏锋空过未递增 `AttackCount` 导致确定性永久锁靶**：`src/Ecs/Systems/CombatActSystem.cs:308-319` 与 `frontend/src/game/simulator/engine/combatEngine.ts:2884` 中，普通单位触发停普攻保护时显式执行 `unit.AttackCount += 1`（注释：「这拍无攻击或受击结算，但消耗抽样序号；下一拍不能卡在同一个受保护目标」），但携带 `trait.cangfeng` 无技能可放进入 1s 待机复查时，跳过整个普攻分支且**不递增 `unit.AttackCount`**；于是每秒 `CombatPveNextActionSystem` 调用 `SelectEnemyTarget(encounter, side, ally.AttackCount, 3)` 传入完全相同的 `AttackCount`，只要敌方威胁权重分布未发生大幅偏移，就会永久锁死在同一名 `0.47 HP` 敌怪上，形成刷新也无法解除的真死锁（即使仅剩 1 名 `0.47 HP` 敌怪，只要门槛仍为 `> 1` 且无普攻，同样会永久死锁）。
+  - **为何暂入待裁定而非本次直接自动提交**：
+    - 修改 `SkillSlot.InferDefaultTriggers`（`CombatSkillState.cs:20-22`）从 `1.0` 到 `0.0` 会直接破坏现有门禁单测 `tests/Domain.Tests/SkillTriggerEvaluatorTests.cs:174`（`Assert.Equal(1.0, dmgTriggers[0].GetProperty("value").GetDouble())`），且修改 19 门功法配表需同步重算 `frontend/src/game/simulator/__golden__/simulatorCatalog.json` 并校验双端对拍；本巡检严禁修改任何单测，而仅改其中一侧会留下 1v1 残血死锁或单测破坏，故整理完整根因交由开发者一次性拍板并同步更新单测与黄金基线。
+- **待裁定分歧**：
+  - **方案 A（推荐 · 彻底修复两层根因）**：① 将 19 门进攻功法 `defaultTriggers` 与 `SkillSlot.InferDefaultTriggers`（`CombatSkillState.cs:20-22`）统一由 `current-hp > 1` 改为 `current-hp > 0`，同步更新 `SkillTriggerEvaluatorTests.cs:174` 与 `simulatorCatalog.json`；② 在 `CombatActSystem.cs:308` 与 `frontend/src/game/simulator/engine/combatEngine.ts:2884` 中，藏锋待机空过同样递增 `unit.AttackCount += 1`（与停普攻保护保持一致），防止多怪场景下自定义条件锁死单一目标。
+  - **方案 B（仅调整出厂默认门槛为 `> 0`）**：只修复 `defaultTriggers` 与 `InferDefaultTriggers`（更新单测与黄金目录），不改动藏锋待机 `AttackCount` 抽样序号（保留多怪自定义条件可能锁靶的边界问题）。
+  - **方案 C（仅给藏锋增加空过换靶）**：维持 `defaultTriggers > 1` 不变，但一旦全场仅剩 1 名 `0 < HP <= 1` 敌怪时，藏锋流派仍将永久死锁。
 - **裁定批注**：`[待裁定]`
 
 ## 详细取证记录模板
