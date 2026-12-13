@@ -1,0 +1,2685 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>道化太初 · 全模块化基准数值工作台</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --bg-elev: #121721;
+      --panel: #161c28;
+      --card: #1c2433;
+      --card-hover: #222c3e;
+      --border: #2a3447;
+      --border-strong: #3a4863;
+      --text: #e6edf3;
+      --text-dim: #9aa7b8;
+      --text-muted: #6e7b8f;
+      --accent: #58a6ff;
+      --accent-soft: rgba(88, 166, 255, 0.14);
+      --green: #3fb950;
+      --green-soft: rgba(63, 185, 80, 0.14);
+      --amber: #e3b341;
+      --amber-soft: rgba(227, 179, 65, 0.14);
+      --red: #f85149;
+      --red-soft: rgba(248, 81, 73, 0.14);
+      --purple: #bc8cff;
+      --cyan: #39c5cf;
+      --pink: #f778ba;
+      --orange: #f0883e;
+      --radius: 10px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 13px; line-height: 1.45; }
+
+    /* 顶部栏 */
+    .topbar {
+      position: sticky; top: 0; z-index: 30;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 18px;
+      background: rgba(15, 20, 29, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: 0.3px; }
+    .brand .tag {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(88,166,255,0.35);
+    }
+    .topbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 6px 11px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 12px; font-weight: 500;
+      cursor: pointer; transition: 0.15s; white-space: nowrap;
+    }
+    .btn:hover { background: var(--card-hover); border-color: var(--border-strong); }
+    .btn.primary { background: #1f6feb; border-color: #388bfd; color: #fff; }
+    .btn.primary:hover { background: #2c7bf0; }
+    .btn.success { background: rgba(63,185,80,0.16); border-color: rgba(63,185,80,0.45); color: #6ee787; }
+    .btn.success:hover { background: rgba(63,185,80,0.24); }
+    .btn.warn { background: var(--amber-soft); border-color: rgba(227,179,65,0.45); color: var(--amber); }
+    .btn.danger { background: var(--red-soft); border-color: rgba(248,81,73,0.45); color: #ff7b72; }
+    .btn.sm { padding: 3px 8px; font-size: 11px; border-radius: 5px; }
+
+    .seg {
+      display: inline-flex; background: var(--bg); padding: 2px; border-radius: 8px; border: 1px solid var(--border);
+    }
+    .seg button {
+      border: none; background: transparent; color: var(--text-dim); padding: 5px 10px; font-size: 12px;
+      border-radius: 6px; cursor: pointer; font-weight: 500; transition: 0.15s;
+    }
+    .seg button:hover { color: var(--text); }
+    .seg button.active { background: var(--card); color: var(--accent); box-shadow: inset 0 0 0 1px var(--border-strong); }
+
+    select, input[type="number"], input[type="text"] {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 7px; font-size: 12px; font-family: var(--mono);
+      outline: none;
+    }
+    select:focus, input:focus { border-color: var(--accent); }
+    input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+
+    /* 主工作区：左模块抽屉 + 右结果面板 */
+    .workspace {
+      display: grid;
+      grid-template-columns: 420px minmax(0, 1fr);
+      min-height: calc(100vh - 57px);
+    }
+    @media (max-width: 1120px) {
+      .workspace { grid-template-columns: 1fr; }
+      .sidebar { max-height: none !important; border-right: none !important; border-bottom: 1px solid var(--border); }
+    }
+
+    .sidebar {
+      background: var(--bg-elev);
+      border-right: 1px solid var(--border);
+      padding: 14px;
+      display: flex; flex-direction: column; gap: 10px;
+      max-height: calc(100vh - 57px);
+      overflow-y: auto;
+    }
+    .sidebar-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding-bottom: 6px; border-bottom: 1px solid var(--border);
+    }
+    .sidebar-header h2 { font-size: 13px; color: var(--text-dim); font-weight: 600; }
+
+    /* 模块卡片 */
+    .mod-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      transition: border-color 0.15s;
+    }
+    .mod-card.disabled { opacity: 0.58; }
+    .mod-card.open { border-color: var(--border-strong); }
+    .mod-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 9px 11px;
+      cursor: pointer; user-select: none;
+      background: rgba(255,255,255,0.015);
+    }
+    .mod-head:hover { background: rgba(255,255,255,0.035); }
+    .mod-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+    .mod-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .mod-name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mod-lv {
+      font-family: var(--mono); font-size: 10px; padding: 1px 6px; border-radius: 999px;
+      background: rgba(255,255,255,0.06); color: var(--text-dim); flex-shrink: 0;
+    }
+    .mod-summary {
+      font-family: var(--mono); font-size: 11px; color: var(--text-dim);
+      margin-right: 4px; white-space: nowrap;
+    }
+    .mod-body {
+      display: none;
+      padding: 10px 12px 12px;
+      border-top: 1px solid var(--border);
+      background: rgba(11, 14, 20, 0.35);
+    }
+    .mod-card.open .mod-body { display: flex; flex-direction: column; gap: 9px; }
+
+    /* 开关 Toggle */
+    .switch {
+      position: relative; display: inline-block; width: 32px; height: 18px; flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; inset: 0; background: #2c3547; border-radius: 999px; transition: 0.15s; cursor: pointer;
+    }
+    .slider::before {
+      content: ""; position: absolute; width: 12px; height: 12px; left: 3px; top: 3px;
+      background: #c9d1d9; border-radius: 50%; transition: 0.15s;
+    }
+    .switch input:checked + .slider { background: #238636; }
+    .switch input:checked + .slider::before { transform: translateX(14px); background: #fff; }
+
+    /* 表单行 */
+    .field { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .field label { color: var(--text-dim); font-size: 12px; }
+    .field .ctrl { display: flex; align-items: center; gap: 6px; }
+    .field input[type="range"] { width: 115px; }
+    .field input[type="number"] { width: 72px; text-align: right; }
+    .field-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+    .field-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+    .mini-box {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px;
+      display: flex; flex-direction: column; gap: 3px;
+    }
+    .mini-box span { font-size: 11px; color: var(--text-muted); }
+    .mini-box input { width: 100%; border: none; padding: 2px 0; font-size: 12px; background: transparent; }
+    .hint { font-size: 11px; color: var(--text-muted); line-height: 1.45; }
+    .divider { height: 1px; background: var(--border); margin: 2px 0; }
+
+    .mini-tier-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11px; }
+    .mini-tier-table th, .mini-tier-table td {
+      padding: 3px 4px; border-bottom: 1px solid rgba(42,52,71,0.6); text-align: right;
+    }
+    .mini-tier-table th:first-child, .mini-tier-table td:first-child { text-align: left; color: var(--text-dim); }
+    .mini-tier-table input[type="number"] { width: 52px; padding: 2px 4px; font-size: 11px; text-align: right; }
+    .mini-tier-table select { padding: 2px 3px; font-size: 11px; }
+
+    /* 主内容区 */
+    .main {
+      padding: 16px 20px 36px;
+      display: flex; flex-direction: column; gap: 14px;
+      overflow-x: hidden;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+    }
+    .kpi {
+      background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 11px 13px; display: flex; flex-direction: column; gap: 4px;
+    }
+    .kpi .k-label { font-size: 11px; color: var(--text-dim); display: flex; justify-content: space-between; }
+    .kpi .k-val { font-size: 19px; font-weight: 700; font-family: var(--mono); color: #f0f6fc; }
+    .kpi .k-sub { font-size: 11px; font-family: var(--mono); color: var(--text-muted); }
+
+    .ratio-up { color: var(--green); }
+    .ratio-down { color: var(--red); }
+    .ratio-flat { color: var(--text-dim); }
+
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 14px 16px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .panel-head {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .panel-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+
+    .tabs-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+
+    /* 图表区域 */
+    .chart-box {
+      position: relative; width: 100%; background: var(--bg);
+      border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+      overflow: hidden;
+    }
+    .chart-tooltip {
+      position: absolute; pointer-events: none; display: none; z-index: 20;
+      background: rgba(16, 22, 33, 0.96); border: 1px solid var(--border-strong);
+      border-radius: 8px; padding: 8px 10px; font-size: 11px; font-family: var(--mono);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5); min-width: 190px;
+    }
+    .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--text-dim); }
+    .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+    .legend-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+    /* 数据表格 */
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+    table.data-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+    table.data-table th, table.data-table td {
+      padding: 6px 8px; border-bottom: 1px solid rgba(42,52,71,0.65); text-align: right; white-space: nowrap;
+    }
+    table.data-table th {
+      position: sticky; top: 0; background: #141a26; color: var(--text-dim); font-weight: 600; font-family: var(--sans); font-size: 11px;
+    }
+    table.data-table th:first-child, table.data-table td:first-child,
+    table.data-table th:nth-child(2), table.data-table td:nth-child(2) { text-align: left; }
+    table.data-table tr:hover td { background: rgba(88,166,255,0.06); }
+    table.data-table tr.selected td { background: rgba(88,166,255,0.14); }
+    table.data-table input[type="number"] { width: 68px; padding: 3px 5px; font-size: 11px; }
+
+    /* 瀑布拆解 */
+    .waterfall-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+    .wf-step {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 9px; border-radius: 6px; background: var(--bg); border: 1px solid rgba(42,52,71,0.7);
+      font-family: var(--mono); font-size: 12px;
+    }
+    .wf-step .wf-left { display: flex; align-items: center; gap: 7px; font-family: var(--sans); }
+    .wf-bar-wrap { width: 100%; height: 14px; background: var(--bg); border-radius: 999px; overflow: hidden; display: flex; border: 1px solid var(--border); }
+    .wf-bar-seg { height: 100%; transition: width 0.2s; }
+
+    .monster-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+    .monster-card {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 11px 12px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .monster-card h4 { font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+    .stat-line { display: flex; justify-content: space-between; font-size: 12px; font-family: var(--mono); }
+    .stat-line span:first-child { color: var(--text-dim); font-family: var(--sans); }
+
+    /* 弹窗 */
+    .modal-mask {
+      position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,0.65);
+      display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-mask.show { display: flex; }
+    .modal {
+      width: min(760px, 100%); max-height: 85vh; background: var(--panel);
+      border: 1px solid var(--border-strong); border-radius: 12px;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-head {
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .modal-body { padding: 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .modal textarea {
+      width: 100%; min-height: 300px; background: var(--bg); color: #a5d6ff;
+      border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+      font-family: var(--mono); font-size: 11px; resize: vertical;
+    }
+
+    .pill-row { display: flex; flex-wrap: wrap; gap: 5px; }
+    .lv-chip {
+      padding: 3px 7px; border-radius: 5px; border: 1px solid var(--border); background: var(--bg);
+      color: var(--text-dim); font-family: var(--mono); font-size: 11px; cursor: pointer;
+    }
+    .lv-chip:hover { border-color: var(--accent); color: var(--text); }
+    .lv-chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+    .toast {
+      position: fixed; right: 20px; bottom: 20px; z-index: 80;
+      background: #1f2937; color: #f0f6fc; border: 1px solid var(--border-strong);
+      padding: 9px 14px; border-radius: 8px; font-size: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45); opacity: 0; pointer-events: none; transition: 0.2s;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>道化太初 · 模块化基准数值工作台</h1>
+      <span class="tag">Lv.1~127 全境界实时推演</span>
+    </div>
+    <div class="topbar-actions">
+      <div class="seg" id="presetSeg" title="快速切换基准预设方案">
+        <button data-preset="recommended" class="active">推荐新基准</button>
+        <button data-preset="legacy">还原旧口径</button>
+        <button data-preset="fullcap">满配高压线</button>
+      </div>
+      <div class="seg" id="profileSeg" title="观察不同流派或综合怪物基准">
+        <button data-profile="balanced" class="active">综合基准</button>
+        <button data-profile="physical">物理输出</button>
+        <button data-profile="spell">术法输出</button>
+        <button data-profile="tank">防御坦克</button>
+      </div>
+      <button class="btn" id="btnImport">导入方案</button>
+      <button class="btn success" id="btnExport">导出 JSON</button>
+      <button class="btn danger" id="btnReset">重置默认</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <!-- 左侧：全部模块化参数卡片 -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h2>数值模块管线（按结算顺序）</h2>
+        <div style="display:flex;gap:5px;">
+          <button class="btn sm" id="btnExpandAll">全部展开</button>
+          <button class="btn sm" id="btnCollapseAll">全部收起</button>
+        </div>
+      </div>
+
+      <div id="moduleList" style="display:flex;flex-direction:column;gap:9px;"></div>
+
+      <button class="btn primary" id="btnAddRealmModule" style="justify-content:center;padding:8px;">
+        + 新增境界 / 养成模块（如本命法宝、洞天、法则）
+      </button>
+      <p class="hint">
+        公式链路：<br />
+        <code style="font-family:var(--mono);color:#c9d1d9;">((境界基础 + 六维固定 + 边界固定) × (1 + 有效六维%) + 装备固定 + 内功固定) × SoftRatio(装备% + 特质% + 外物模块%) × (1 + 灵根%) × SoftRatio(Buff%) × ∏独立境界模块</code>
+      </p>
+    </aside>
+
+    <!-- 右侧：实时可视化与分析 -->
+    <main class="main">
+      <!-- 顶部当前聚焦等级条与 KPI -->
+      <div class="panel" style="padding:11px 14px;gap:9px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <strong style="font-size:13px;">焦点等级：</strong>
+            <span id="focusRealmBadge" style="font-family:var(--mono);color:var(--accent);font-weight:700;">Lv.30 · T3 练气 [极] 半步筑基</span>
+            <input type="range" id="focusLevelSlider" min="1" max="127" value="30" style="width:200px;" />
+            <input type="number" id="focusLevelInput" min="1" max="127" value="30" style="width:60px;" />
+          </div>
+          <div class="pill-row" id="quickLevelChips"></div>
+        </div>
+        <div class="kpi-grid" id="kpiGrid"></div>
+      </div>
+
+      <!-- 主视图 Tab 栏 -->
+      <div class="tabs-bar">
+        <div class="seg" id="mainTabSeg">
+          <button data-tab="charts" class="active">曲线与模块占比</button>
+          <button data-tab="table">12 阶 / 127 级总表</button>
+          <button data-tab="inspector">单级解剖 &amp; 实战验算</button>
+          <button data-tab="matrix">12 阶底座与装备直编表</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;" id="chartToolbar">
+          <label style="color:var(--text-dim);font-size:12px;">观察指标：</label>
+          <select id="metricSelect"></select>
+          <div class="seg" id="scaleSeg">
+            <button data-scale="log" class="active">对数坐标 (Log)</button>
+            <button data-scale="linear">线性坐标</button>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-dim);cursor:pointer;">
+            <input type="checkbox" id="chkShowLegacy" checked /> 叠加现行线上基准虚线
+          </label>
+        </div>
+      </div>
+
+      <!-- Tab 1: 图表 -->
+      <section id="tab-charts" class="tab-view" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">全 127 级成长曲线（新模块化基准 vs 现行线上基准）</div>
+            <div class="legend">
+              <span class="legend-item"><span class="legend-swatch" style="background:#58a6ff;"></span>新模块化基准</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:#8b949e;border:1px dashed #c9d1d9;"></span>现行线上基准（已含旧加载补丁）</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:#e3b341;"></span>境界新系统解锁节点</span>
+            </div>
+          </div>
+          <div class="chart-box" id="lineChartWrap">
+            <svg id="lineChartSvg" width="100%" height="340" viewBox="0 0 960 340"></svg>
+            <div class="chart-tooltip" id="lineTooltip"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">12 等阶各模块贡献占比拆解（按对数乘区归因 / 增幅贡献）</div>
+            <div class="legend" id="stackLegend"></div>
+          </div>
+          <div class="chart-box" id="stackChartWrap">
+            <svg id="stackChartSvg" width="100%" height="260" viewBox="0 0 960 260"></svg>
+            <div class="chart-tooltip" id="stackTooltip"></div>
+          </div>
+          <p class="hint">归因算法：将每个模块从 0 叠加到最终面板的边际乘数取 ln(倍率) 归一化为 100% 占比——例如某模块使面板 ×2、另一模块也使面板 ×2，则两者各占 50% 贡献，完全消除乘法顺序偏差。</p>
+        </div>
+      </section>
+
+      <!-- Tab 2: 总表 -->
+      <section id="tab-table" class="tab-view" style="display:none;flex-direction:column;gap:12px;">
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">基准属性总表（点击任意行可切换焦点等级）</div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <div class="seg" id="tableScopeSeg">
+                <button data-scope="tiers" class="active">12 等阶锚点</button>
+                <button data-scope="all127">全部 127 级</button>
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-dim);cursor:pointer;">
+                <input type="checkbox" id="chkTableDiff" checked /> 显示相对现行倍率
+              </label>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:560px;overflow-y:auto;">
+            <table class="data-table" id="summaryTable"></table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 3: 单级解剖与实战验算 -->
+      <section id="tab-inspector" class="tab-view" style="display:none;flex-direction:column;gap:14px;">
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title" id="inspectorTitle">乘区逐层瀑布拆解</div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span style="color:var(--text-dim);font-size:12px;">解剖属性：</span>
+              <select id="inspectorStatSelect"></select>
+            </div>
+          </div>
+          <div class="waterfall-grid" id="waterfallBox"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">同级怪物同构 &amp; 战斗手感验算（重击阻尼平方减伤 K = Tier²）</div>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--text-dim);">
+              <label style="cursor:pointer;"><input type="checkbox" id="chkMonsterAtkDecay" checked /> 怪物双攻阶梯衰减 (0.6→0.8)</label>
+              <label style="cursor:pointer;"><input type="checkbox" id="chkMonsterPost18" /> 保留旧 Lv18+ 怪物线性补偿 (+2%/+3%)</label>
+              <label style="cursor:pointer;"><input type="checkbox" id="chkMonsterHalfEva" checked /> 怪物闪避/免爆减半</label>
+            </div>
+          </div>
+          <div class="monster-grid" id="monsterPreviewGrid"></div>
+          <p class="hint">
+            注：此处按「新模块化基准玩家（含装备/特质/内功/灵根/Buff 提供的特殊增伤、暴伤与减伤）」对抗「以新基准为底座派生的同级怪物（妖兽 80%/300%HP、精英 120%/500%HP、妖王 150%/2000%HP）」估算单发伤害、减伤率、暴击率、闪避率与单怪估算 TTK。若把「保留旧 Lv18+ 怪物补偿」取消勾选，即可验证新基准在**零怪物外挂补丁**下的实战手感！
+          </p>
+        </div>
+      </section>
+
+      <!-- Tab 4: 12 阶直编表 -->
+      <section id="tab-matrix" class="tab-view" style="display:none;flex-direction:column;gap:14px;">
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">12 等阶核心成长参数直编表（装备预算 / 品质 / 强化 / 灵根 / 根基 / 内功 / Buff）</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn sm" id="btnEnhPlus2">全阶强化 +2</button>
+              <button class="btn sm" id="btnEnhMinus2">全阶强化 -2</button>
+              <button class="btn sm warn" id="btnEnhEarlyBoost">前期强化抬升 (+8/+10/+12…)</button>
+              <button class="btn sm" id="btnEnhLegacy">还原旧强化 (+3/+5/+7…)</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="tierConfigTable"></table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">12 等阶境界基础锚点直编表（baseAttributeAnchors 原始值）</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn sm" id="btnBakeBase">将「前三后二 + 双抗倍率」烘焙进原表并归 1×</button>
+              <button class="btn sm" id="btnRestoreRawBase">恢复仓库原始 12 阶锚点</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="baseAnchorTable"></table>
+          </div>
+          <p class="hint">点击「烘焙进原表并归 1×」可把代码层的历史缩放直接固化成所见即所得的 12 阶锚点数字，同时把缩放倍率重置为 1.0×，面板数值保持不变。</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 导出 / 导入弹窗 -->
+  <div class="modal-mask" id="ioModal">
+    <div class="modal">
+      <div class="modal-head">
+        <strong id="ioModalTitle">导出基准配置 JSON</strong>
+        <button class="btn sm" id="btnCloseModal">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;" id="exportModeBar">
+          <div class="seg" id="exportTypeSeg">
+            <button data-etype="full" class="active">完整工作台方案（模块配置 + 12阶 + 127级）</button>
+            <button data-etype="config">仅模块参数配置（轻量分享）</button>
+            <button data-etype="expected">仅 levelExpected + baseAttributeAnchors</button>
+          </div>
+          <button class="btn primary sm" id="btnCopyJson">复制到剪贴板</button>
+          <button class="btn success sm" id="btnDownloadJson">下载 .json 文件</button>
+        </div>
+        <textarea id="ioTextarea" spellcheck="false"></textarea>
+        <div id="importActionBar" style="display:none;justify-content:flex-end;gap:8px;">
+          <button class="btn primary" id="btnApplyImport">解析并应用方案</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // =========================================================================
+    // 1. 仓库现行数据内嵌快照（源自 config/game-data/expected-attributes.json）
+    // =========================================================================
+    const REPO_DATA = {"baseAttributeAnchors":[{"level":1,"hp":100,"mp":50,"ad":10,"ap":5,"armor":10,"mr":0,"acc":1,"eva":1,"crit":1,"cavoid":1,"breakPt":1,"parry":1,"hpRegen":2,"mpRegen":1},{"level":18,"hp":364,"mp":130,"ad":20,"ap":9,"armor":16,"mr":0,"acc":5,"eva":1,"crit":1,"cavoid":1,"breakPt":1,"parry":1,"hpRegen":7.28,"mpRegen":2.6},{"level":30,"hp":844,"mp":1090,"ad":50,"ap":49,"armor":36,"mr":28,"acc":13,"eva":7,"crit":5,"cavoid":3,"breakPt":3,"parry":3,"hpRegen":16.88,"mpRegen":21.8},{"level":42,"hp":2116,"mp":2754,"ad":114,"ap":129,"armor":82,"mr":82,"acc":23,"eva":15,"crit":11,"cavoid":7,"breakPt":7,"parry":7,"hpRegen":42.32,"mpRegen":55.08},{"level":54,"hp":4228,"mp":5490,"ad":222,"ap":261,"armor":156,"mr":170,"acc":37,"eva":29,"crit":25,"cavoid":15,"breakPt":13,"parry":13,"hpRegen":84.56,"mpRegen":109.8},{"level":66,"hp":9148,"mp":8418,"ad":382,"ap":459,"armor":266,"mr":304,"acc":55,"eva":47,"crit":43,"cavoid":27,"breakPt":25,"parry":23,"hpRegen":182.96,"mpRegen":168.36},{"level":78,"hp":16012,"mp":12514,"ad":606,"ap":733,"armor":418,"mr":492,"acc":77,"eva":69,"crit":65,"cavoid":49,"breakPt":45,"parry":39,"hpRegen":320.24,"mpRegen":250.28},{"level":90,"hp":23188,"mp":17122,"ad":850,"ap":1029,"armor":584,"mr":694,"acc":99,"eva":91,"crit":87,"cavoid":71,"breakPt":67,"parry":59,"hpRegen":463.76,"mpRegen":342.44},{"level":102,"hp":32620,"mp":23186,"ad":1170,"ap":1419,"armor":802,"mr":960,"acc":129,"eva":121,"crit":117,"cavoid":99,"breakPt":95,"parry":87,"hpRegen":652.4,"mpRegen":463.72},{"level":114,"hp":44644,"mp":30898,"ad":1578,"ap":1917,"armor":1080,"mr":1300,"acc":167,"eva":157,"crit":153,"cavoid":135,"breakPt":131,"parry":123,"hpRegen":892.88,"mpRegen":617.96},{"level":126,"hp":59548,"mp":40466,"ad":2084,"ap":2535,"armor":1424,"mr":1720,"acc":213,"eva":203,"crit":199,"cavoid":181,"breakPt":177,"parry":167,"hpRegen":1190.96,"mpRegen":809.32},{"level":127,"hp":77644,"mp":52082,"ad":2698,"ap":3285,"armor":1844,"mr":2232,"acc":269,"eva":259,"crit":255,"cavoid":237,"breakPt":231,"parry":221,"hpRegen":1552.88,"mpRegen":1041.64}],"levelExpected":[{"level":1,"finalExpected":{"maxHitpoints":184.6289,"maxManapoints":81.9412,"physicalAttack":13.9896,"magicAttack":12.5376,"armor":37.717,"magicResistance":11.0777,"accuracyRating":4.6164,"evasionRating":4.6164,"criticalRating":4.6164,"criticalAvoidance":4.6164,"breakRating":4.6164,"parryRating":4.6164}},{"level":2,"finalExpected":{"maxHitpoints":248.8609,"maxManapoints":114.8591,"physicalAttack":18.0408,"magicAttack":19.7406,"armor":47.9449,"magicResistance":20.2575,"accuracyRating":8.5935,"evasionRating":8.314,"criticalRating":8.314,"criticalAvoidance":8.314,"breakRating":8.314,"parryRating":8.314}},{"level":3,"finalExpected":{"maxHitpoints":317.1232,"maxManapoints":149.5052,"physicalAttack":22.2077,"magicAttack":27.0782,"armor":58.498,"magicResistance":29.0334,"accuracyRating":12.788,"evasionRating":12.2133,"criticalRating":12.2133,"criticalAvoidance":12.2133,"breakRating":12.2133,"parryRating":12.2133}},{"level":4,"finalExpected":{"maxHitpoints":389.0755,"maxManapoints":185.8795,"physicalAttack":26.5005,"magicAttack":34.5967,"armor":69.4457,"magicResistance":37.8364,"accuracyRating":17.2001,"evasionRating":16.3143,"criticalRating":16.3143,"criticalAvoidance":16.3143,"breakRating":16.3143,"parryRating":16.3143}},{"level":5,"finalExpected":{"maxHitpoints":464.6185,"maxManapoints":223.9819,"physicalAttack":30.9277,"magicAttack":42.3312,"armor":80.8251,"magicResistance":46.8376,"accuracyRating":21.8297,"evasionRating":20.6169,"criticalRating":20.6169,"criticalAvoidance":20.6169,"breakRating":20.6169,"parryRating":20.6169}},{"level":6,"finalExpected":{"maxHitpoints":543.7103,"maxManapoints":263.8126,"physicalAttack":35.4962,"magicAttack":50.3084,"armor":92.6574,"magicResistance":56.1177,"accuracyRating":26.6768,"evasionRating":25.1213,"criticalRating":25.1213,"criticalAvoidance":25.1213,"breakRating":25.1213,"parryRating":25.1213}},{"level":7,"finalExpected":{"maxHitpoints":626.329,"maxManapoints":305.3714,"physicalAttack":40.2117,"magicAttack":58.5484,"armor":104.9557,"magicResistance":65.7205,"accuracyRating":31.7414,"evasionRating":29.8273,"criticalRating":29.8273,"criticalAvoidance":29.8273,"breakRating":29.8273,"parryRating":29.8273}},{"level":8,"finalExpected":{"maxHitpoints":712.4613,"maxManapoints":348.6584,"physicalAttack":45.0789,"magicAttack":67.0666,"armor":117.7284,"magicResistance":75.671,"accuracyRating":37.0235,"evasionRating":34.7351,"criticalRating":34.7351,"criticalAvoidance":34.7351,"breakRating":34.7351,"parryRating":34.7351}},{"level":9,"finalExpected":{"maxHitpoints":799.0706,"maxManapoints":393.6737,"physicalAttack":51.6177,"magicAttack":77.2097,"armor":133.3832,"magicResistance":88.2708,"accuracyRating":42.5231,"evasionRating":39.8445,"criticalRating":39.8445,"criticalAvoidance":39.8445,"breakRating":39.8445,"parryRating":39.8445}},{"level":10,"finalExpected":{"maxHitpoints":892.2543,"maxManapoints":440.4171,"physicalAttack":56.8498,"magicAttack":86.3287,"armor":147.1391,"magicResistance":98.9924,"accuracyRating":48.2402,"evasionRating":45.1556,"criticalRating":45.1556,"criticalAvoidance":45.1556,"breakRating":45.1556,"parryRating":45.1556}},{"level":11,"finalExpected":{"maxHitpoints":988.9273,"maxManapoints":488.8886,"physicalAttack":62.2318,"magicAttack":95.737,"armor":161.3797,"magicResistance":110.0893,"accuracyRating":54.1749,"evasionRating":50.6684,"criticalRating":50.6684,"criticalAvoidance":50.6684,"breakRating":50.6684,"parryRating":50.6684}},{"level":12,"finalExpected":{"maxHitpoints":1089.0863,"maxManapoints":539.0884,"physicalAttack":67.7669,"magicAttack":105.4419,"armor":176.1076,"magicResistance":121.5683,"accuracyRating":60.327,"evasionRating":56.3829,"criticalRating":56.3829,"criticalAvoidance":56.3829,"breakRating":56.3829,"parryRating":56.3829}},{"level":13,"finalExpected":{"maxHitpoints":1192.7285,"maxManapoints":591.0163,"physicalAttack":73.4579,"magicAttack":115.4495,"armor":191.3248,"magicResistance":133.4335,"accuracyRating":66.6966,"evasionRating":62.299,"criticalRating":62.299,"criticalAvoidance":62.299,"breakRating":62.299,"parryRating":62.299}},{"level":14,"finalExpected":{"maxHitpoints":1299.852,"maxManapoints":644.6725,"physicalAttack":79.3071,"magicAttack":125.7645,"armor":207.0328,"magicResistance":145.6881,"accuracyRating":73.2838,"evasionRating":68.4169,"criticalRating":68.4169,"criticalAvoidance":68.4169,"breakRating":68.4169,"parryRating":68.4169}},{"level":15,"finalExpected":{"maxHitpoints":1410.4546,"maxManapoints":700.0568,"physicalAttack":85.3167,"magicAttack":136.391,"armor":223.233,"magicResistance":158.3349,"accuracyRating":80.0884,"evasionRating":74.7364,"criticalRating":74.7364,"criticalAvoidance":74.7364,"breakRating":74.7364,"parryRating":74.7364}},{"level":16,"finalExpected":{"maxHitpoints":1524.5351,"maxManapoints":757.1693,"physicalAttack":91.4884,"magicAttack":147.332,"armor":239.9265,"magicResistance":171.3761,"accuracyRating":87.1106,"evasionRating":81.2577,"criticalRating":81.2577,"criticalAvoidance":81.2577,"breakRating":81.2577,"parryRating":81.2577}},{"level":17,"finalExpected":{"maxHitpoints":1642.0918,"maxManapoints":816.01,"physicalAttack":97.824,"magicAttack":158.5903,"armor":257.1139,"magicResistance":184.8127,"accuracyRating":94.3502,"evasionRating":87.9806,"criticalRating":87.9806,"criticalAvoidance":87.9806,"breakRating":87.9806,"parryRating":87.9806}},{"level":18,"finalExpected":{"maxHitpoints":1929.9988,"maxManapoints":954.5993,"physicalAttack":110.5579,"magicAttack":181.5217,"armor":303.2478,"magicResistance":220.0587,"accuracyRating":110.8688,"evasionRating":103.3523,"criticalRating":103.3523,"criticalAvoidance":103.3523,"breakRating":103.3523,"parryRating":103.3523}},{"level":19,"finalExpected":{"maxHitpoints":2112.5445,"maxManapoints":1166.685,"physicalAttack":119.9,"magicAttack":197.2754,"armor":329.9755,"magicResistance":249.1227,"accuracyRating":120.053,"evasionRating":112.0707,"criticalRating":111.7514,"criticalAvoidance":111.4321,"breakRating":111.4321,"parryRating":111.4321}},{"level":20,"finalExpected":{"maxHitpoints":2300.646,"maxManapoints":1386.1652,"physicalAttack":129.4716,"magicAttack":213.4081,"armor":357.4969,"magicResistance":279.0957,"accuracyRating":129.5056,"evasionRating":121.0454,"criticalRating":120.3946,"criticalAvoidance":119.7438,"breakRating":119.7438,"parryRating":119.7438}},{"level":21,"finalExpected":{"maxHitpoints":2494.3063,"maxManapoints":1613.04,"physicalAttack":139.2774,"magicAttack":229.9304,"armor":385.8136,"magicResistance":309.9893,"accuracyRating":139.2266,"evasionRating":130.2763,"criticalRating":129.2819,"criticalAvoidance":128.2874,"breakRating":128.2874,"parryRating":128.2874}},{"level":22,"finalExpected":{"maxHitpoints":2693.5277,"maxManapoints":1847.3092,"physicalAttack":149.3221,"magicAttack":246.8503,"armor":414.9274,"magicResistance":341.8119,"accuracyRating":149.2161,"evasionRating":139.7635,"criticalRating":138.4132,"criticalAvoidance":137.0628,"breakRating":137.0628,"parryRating":137.0628}},{"level":23,"finalExpected":{"maxHitpoints":2898.3114,"maxManapoints":2088.9729,"physicalAttack":159.6089,"magicAttack":264.174,"armor":444.8397,"magicResistance":374.5685,"accuracyRating":159.4741,"evasionRating":149.5069,"criticalRating":147.7885,"criticalAvoidance":146.07,"breakRating":146.07,"parryRating":146.07}},{"level":24,"finalExpected":{"maxHitpoints":3108.6589,"maxManapoints":2338.0312,"physicalAttack":170.1412,"magicAttack":281.9067,"armor":475.5517,"magicResistance":408.2629,"accuracyRating":170.0005,"evasionRating":159.5066,"criticalRating":157.4078,"criticalAvoidance":155.3091,"breakRating":155.3091,"parryRating":155.3091}},{"level":25,"finalExpected":{"maxHitpoints":3324.5711,"maxManapoints":2594.484,"physicalAttack":180.9213,"magicAttack":300.0522,"armor":507.0639,"magicResistance":442.8984,"accuracyRating":180.7953,"evasionRating":169.7625,"criticalRating":167.2713,"criticalAvoidance":164.78,"breakRating":164.78,"parryRating":164.78}},{"level":26,"finalExpected":{"maxHitpoints":3546.0484,"maxManapoints":2858.3312,"physicalAttack":191.9517,"magicAttack":318.6138,"armor":539.3773,"magicResistance":478.4768,"accuracyRating":191.8586,"evasionRating":180.2747,"criticalRating":177.3787,"criticalAvoidance":174.4827,"breakRating":174.4827,"parryRating":174.4827}},{"level":27,"finalExpected":{"maxHitpoints":3773.0913,"maxManapoints":3129.573,"physicalAttack":203.2343,"magicAttack":337.594,"armor":572.4924,"magicResistance":514.9996,"accuracyRating":203.1903,"evasionRating":191.0431,"criticalRating":187.7302,"criticalAvoidance":184.4173,"breakRating":184.4173,"parryRating":184.4173}},{"level":28,"finalExpected":{"maxHitpoints":4005.7004,"maxManapoints":3408.2093,"physicalAttack":214.7706,"magicAttack":356.995,"armor":606.4095,"magicResistance":552.4682,"accuracyRating":214.7905,"evasionRating":202.0677,"criticalRating":198.3258,"criticalAvoidance":194.5838,"breakRating":194.5838,"parryRating":194.5838}},{"level":29,"finalExpected":{"maxHitpoints":4243.8758,"maxManapoints":3694.2401,"physicalAttack":226.5624,"magicAttack":376.8186,"armor":641.1291,"magicResistance":590.8835,"accuracyRating":226.6592,"evasionRating":213.3486,"criticalRating":209.1653,"criticalAvoidance":204.982,"breakRating":204.982,"parryRating":204.982}},{"level":30,"finalExpected":{"maxHitpoints":4872.5653,"maxManapoints":4327.0628,"physicalAttack":255.8606,"magicAttack":425.9541,"armor":736.2141,"magicResistance":685.8506,"accuracyRating":259.1206,"evasionRating":244.0262,"criticalRating":238.9947,"criticalAvoidance":233.9633,"breakRating":233.9633,"parryRating":233.9633}},{"level":31,"finalExpected":{"maxHitpoints":5312.1048,"maxManapoints":4803.406,"physicalAttack":272.8709,"magicAttack":451.9053,"armor":792.2621,"magicResistance":746.2268,"accuracyRating":273.0079,"evasionRating":257.2493,"criticalRating":251.7124,"criticalAvoidance":246.1756,"breakRating":246.1756,"parryRating":246.1756}},{"level":32,"finalExpected":{"maxHitpoints":5762.8767,"maxManapoints":5292.4338,"physicalAttack":290.2569,"magicAttack":478.3817,"armor":849.6947,"magicResistance":808.1437,"accuracyRating":287.1997,"evasionRating":270.7636,"criticalRating":264.7082,"criticalAvoidance":258.6528,"breakRating":258.6528,"parryRating":258.6528}},{"level":33,"finalExpected":{"maxHitpoints":6224.8908,"maxManapoints":5794.1463,"physicalAttack":308.0228,"magicAttack":505.3872,"armor":908.5129,"magicResistance":871.6033,"accuracyRating":301.6961,"evasionRating":284.5693,"criticalRating":277.982,"criticalAvoidance":271.3948,"breakRating":271.3948,"parryRating":271.3948}},{"level":34,"finalExpected":{"maxHitpoints":6698.1542,"maxManapoints":6308.5433,"physicalAttack":326.1717,"magicAttack":532.9247,"armor":968.7175,"magicResistance":936.6067,"accuracyRating":316.497,"evasionRating":298.6662,"criticalRating":291.5339,"criticalAvoidance":284.4015,"breakRating":284.4015,"parryRating":284.4015}},{"level":35,"finalExpected":{"maxHitpoints":7182.673,"maxManapoints":6835.6249,"physicalAttack":344.7065,"magicAttack":560.9968,"armor":1030.309,"magicResistance":1003.1546,"accuracyRating":331.6025,"evasionRating":313.0544,"criticalRating":305.3638,"criticalAvoidance":297.6731,"breakRating":297.6731,"parryRating":297.6731}},{"level":36,"finalExpected":{"maxHitpoints":7678.4515,"maxManapoints":7375.3911,"physicalAttack":363.6293,"magicAttack":589.6051,"armor":1093.2879,"magicResistance":1071.248,"accuracyRating":347.0124,"evasionRating":327.734,"criticalRating":319.4718,"criticalAvoidance":311.2096,"breakRating":311.2096,"parryRating":311.2096}},{"level":37,"finalExpected":{"maxHitpoints":8185.4935,"maxManapoints":7927.8419,"physicalAttack":382.9421,"magicAttack":618.7515,"armor":1157.6545,"magicResistance":1140.8874,"accuracyRating":362.7269,"evasionRating":342.7048,"criticalRating":333.8578,"criticalAvoidance":325.0108,"breakRating":325.0108,"parryRating":325.0108}},{"level":38,"finalExpected":{"maxHitpoints":8703.8018,"maxManapoints":8492.9774,"physicalAttack":402.6466,"magicAttack":648.4373,"armor":1223.4092,"magicResistance":1212.0733,"accuracyRating":378.746,"evasionRating":357.9669,"criticalRating":348.5219,"criticalAvoidance":339.0768,"breakRating":339.0768,"parryRating":339.0768}},{"level":39,"finalExpected":{"maxHitpoints":9233.3791,"maxManapoints":9070.7974,"physicalAttack":422.7439,"magicAttack":678.6634,"armor":1290.5523,"magicResistance":1284.806,"accuracyRating":395.0696,"evasionRating":373.5203,"criticalRating":363.464,"criticalAvoidance":353.4077,"breakRating":353.4077,"parryRating":353.4077}},{"level":40,"finalExpected":{"maxHitpoints":9774.227,"maxManapoints":9661.302,"physicalAttack":443.2355,"magicAttack":709.431,"armor":1359.0841,"magicResistance":1359.0858,"accuracyRating":411.6977,"evasionRating":389.365,"criticalRating":378.6842,"criticalAvoidance":368.0034,"breakRating":368.0034,"parryRating":368.0034}},{"level":41,"finalExpected":{"maxHitpoints":10326.3474,"maxManapoints":10264.4912,"physicalAttack":464.1222,"magicAttack":740.7407,"armor":1429.0048,"magicResistance":1434.9129,"accuracyRating":428.6303,"evasionRating":405.501,"criticalRating":394.1824,"criticalAvoidance":382.8638,"breakRating":382.8638,"parryRating":382.8638}},{"level":42,"finalExpected":{"maxHitpoints":12960.0641,"maxManapoints":12944.8483,"physicalAttack":568.4861,"magicAttack":904.4447,"armor":1787.643,"magicResistance":1801.8895,"accuracyRating":530.4682,"evasionRating":501.9867,"criticalRating":487.7459,"criticalAvoidance":473.5052,"breakRating":473.5052,"parryRating":473.5052}},{"level":43,"finalExpected":{"maxHitpoints":13896.4906,"maxManapoints":14014.9372,"physicalAttack":600.4784,"magicAttack":948.5554,"armor":1899.3976,"magicResistance":1926.4612,"accuracyRating":552.5409,"evasionRating":523.6813,"criticalRating":509.2515,"criticalAvoidance":493.018,"breakRating":492.4167,"parryRating":492.4167}},{"level":44,"finalExpected":{"maxHitpoints":14852.9218,"maxManapoints":15108.5612,"physicalAttack":633.0985,"magicAttack":993.4113,"armor":2013.4652,"magicResistance":2053.6765,"accuracyRating":575.0073,"evasionRating":545.7697,"criticalRating":531.1508,"criticalAvoidance":512.8773,"breakRating":511.6591,"parryRating":511.6591}},{"level":45,"finalExpected":{"maxHitpoints":15829.363,"maxManapoints":16225.7203,"physicalAttack":666.3487,"magicAttack":1039.0143,"armor":2129.8462,"magicResistance":2183.5357,"accuracyRating":597.8676,"evasionRating":568.2519,"criticalRating":553.444,"criticalAvoidance":533.0832,"breakRating":531.2322,"parryRating":531.2322}},{"level":46,"finalExpected":{"maxHitpoints":16825.8188,"maxManapoints":17366.4144,"physicalAttack":700.231,"magicAttack":1085.3659,"armor":2248.541,"magicResistance":2316.039,"accuracyRating":621.1218,"evasionRating":591.128,"criticalRating":576.131,"criticalAvoidance":553.6357,"breakRating":551.1362,"parryRating":551.1362}},{"level":47,"finalExpected":{"maxHitpoints":17842.2927,"maxManapoints":18530.6435,"physicalAttack":734.7468,"magicAttack":1132.4676,"armor":2369.5499,"magicResistance":2451.1869,"accuracyRating":644.7697,"evasionRating":614.3978,"criticalRating":599.2119,"criticalAvoidance":574.5347,"breakRating":571.371,"parryRating":571.371}},{"level":48,"finalExpected":{"maxHitpoints":18878.7878,"maxManapoints":19718.4077,"physicalAttack":769.8977,"magicAttack":1180.3203,"armor":2492.8728,"magicResistance":2588.9795,"accuracyRating":668.8115,"evasionRating":638.0615,"criticalRating":622.6866,"criticalAvoidance":595.7804,"breakRating":591.9366,"parryRating":591.9366}},{"level":49,"finalExpected":{"maxHitpoints":19935.3063,"maxManapoints":20929.707,"physicalAttack":805.6846,"magicAttack":1228.9252,"armor":2618.5102,"magicResistance":2729.4173,"accuracyRating":693.2471,"evasionRating":662.1191,"criticalRating":646.5551,"criticalAvoidance":617.3725,"breakRating":612.833,"parryRating":612.833}},{"level":50,"finalExpected":{"maxHitpoints":21011.8506,"maxManapoints":22164.5413,"physicalAttack":842.1086,"magicAttack":1278.2827,"armor":2746.4621,"magicResistance":2872.5003,"accuracyRating":718.0765,"evasionRating":686.5704,"criticalRating":670.8174,"criticalAvoidance":639.3113,"breakRating":634.0603,"parryRating":634.0603}},{"level":51,"finalExpected":{"maxHitpoints":22108.4222,"maxManapoints":23422.9107,"physicalAttack":879.1704,"magicAttack":1328.3937,"armor":2876.7287,"magicResistance":3018.2286,"accuracyRating":743.2998,"evasionRating":711.4156,"criticalRating":695.4735,"criticalAvoidance":661.5966,"breakRating":655.6183,"parryRating":655.6183}},{"level":52,"finalExpected":{"maxHitpoints":23225.0225,"maxManapoints":24704.8152,"physicalAttack":916.8709,"magicAttack":1379.2587,"armor":3009.3101,"magicResistance":3166.6025,"accuracyRating":768.9169,"evasionRating":736.6546,"criticalRating":720.5235,"criticalAvoidance":684.2285,"breakRating":677.5072,"parryRating":677.5072}},{"level":53,"finalExpected":{"maxHitpoints":24361.653,"maxManapoints":26010.2547,"physicalAttack":955.2106,"magicAttack":1430.8782,"armor":3144.2062,"magicResistance":3317.6221,"accuracyRating":794.9278,"evasionRating":762.2875,"criticalRating":745.9673,"criticalAvoidance":707.2069,"breakRating":699.7269,"parryRating":699.7269}},{"level":54,"finalExpected":{"maxHitpoints":30323.2017,"maxManapoints":32484.1403,"physicalAttack":1170.0292,"magicAttack":1744.2086,"armor":3900.6559,"magicResistance":4126.2584,"accuracyRating":975.8973,"evasionRating":936.6653,"criticalRating":917.0493,"criticalAvoidance":868.0092,"breakRating":858.2012,"parryRating":858.2012}},{"level":55,"finalExpected":{"maxHitpoints":32882.3644,"maxManapoints":34170.5384,"physicalAttack":1227.2622,"magicAttack":1816.9903,"armor":4111.0851,"magicResistance":4369.032,"accuracyRating":1009.3924,"evasionRating":969.7112,"criticalRating":949.8705,"criticalAvoidance":897.7889,"breakRating":887.8685,"parryRating":887.0418}},{"level":56,"finalExpected":{"maxHitpoints":35491.5539,"maxManapoints":35886.6974,"physicalAttack":1285.4847,"magicAttack":1890.8309,"armor":4325.2753,"magicResistance":4616.24,"accuracyRating":1043.3929,"evasionRating":1003.2624,"criticalRating":983.1972,"criticalAvoidance":928.0178,"breakRating":917.9851,"parryRating":916.313}},{"level":57,"finalExpected":{"maxHitpoints":38150.7818,"maxManapoints":37632.6174,"physicalAttack":1344.6978,"magicAttack":1965.7316,"armor":4543.2264,"magicResistance":4867.8827,"accuracyRating":1077.8988,"evasionRating":1037.3191,"criticalRating":1017.0292,"criticalAvoidance":958.6959,"breakRating":948.5509,"parryRating":946.0147}},{"level":58,"finalExpected":{"maxHitpoints":40860.0568,"maxManapoints":39408.2983,"physicalAttack":1404.9026,"magicAttack":2041.6933,"armor":4764.9389,"magicResistance":5123.9604,"accuracyRating":1112.91,"evasionRating":1071.8811,"criticalRating":1051.3666,"criticalAvoidance":989.8232,"breakRating":979.566,"parryRating":976.1469}},{"level":59,"finalExpected":{"maxHitpoints":43619.386,"maxManapoints":41213.7402,"physicalAttack":1466.0996,"magicAttack":2118.7168,"armor":4990.4125,"magicResistance":5384.4734,"accuracyRating":1148.4267,"evasionRating":1106.9485,"criticalRating":1086.2094,"criticalAvoidance":1021.3998,"breakRating":1011.0302,"parryRating":1006.7096}},{"level":60,"finalExpected":{"maxHitpoints":46428.7749,"maxManapoints":43048.943,"physicalAttack":1528.2897,"magicAttack":2196.8028,"armor":5219.6475,"magicResistance":5649.4213,"accuracyRating":1184.4486,"evasionRating":1142.5213,"criticalRating":1121.5576,"criticalAvoidance":1053.4256,"breakRating":1042.9437,"parryRating":1037.7028}},{"level":61,"finalExpected":{"maxHitpoints":49288.2282,"maxManapoints":44913.9068,"physicalAttack":1591.4733,"magicAttack":2275.9518,"armor":5452.6439,"magicResistance":5918.8046,"accuracyRating":1220.976,"evasionRating":1178.5994,"criticalRating":1157.4111,"criticalAvoidance":1085.9006,"breakRating":1075.3064,"parryRating":1069.1265}},{"level":62,"finalExpected":{"maxHitpoints":52197.7494,"maxManapoints":46808.6316,"physicalAttack":1655.6512,"magicAttack":2356.1644,"armor":5689.4021,"magicResistance":6192.6232,"accuracyRating":1258.0087,"evasionRating":1215.1829,"criticalRating":1193.77,"criticalAvoidance":1118.8248,"breakRating":1108.1183,"parryRating":1100.9807}},{"level":63,"finalExpected":{"maxHitpoints":55157.3413,"maxManapoints":48733.1173,"physicalAttack":1720.8235,"magicAttack":2437.4411,"armor":5929.922,"magicResistance":6470.8773,"accuracyRating":1295.5469,"evasionRating":1252.2718,"criticalRating":1230.6343,"criticalAvoidance":1152.1982,"breakRating":1141.3795,"parryRating":1133.2654}},{"level":64,"finalExpected":{"maxHitpoints":58167.0068,"maxManapoints":50687.364,"physicalAttack":1786.9907,"magicAttack":2519.782,"armor":6174.2033,"magicResistance":6753.5669,"accuracyRating":1333.5903,"evasionRating":1289.8661,"criticalRating":1268.0039,"criticalAvoidance":1186.0209,"breakRating":1175.0898,"parryRating":1165.9806}},{"level":65,"finalExpected":{"maxHitpoints":61226.7477,"maxManapoints":52671.3716,"physicalAttack":1854.1533,"magicAttack":2603.1877,"armor":6422.2465,"magicResistance":7040.6919,"accuracyRating":1372.1392,"evasionRating":1327.9657,"criticalRating":1305.879,"criticalAvoidance":1220.2928,"breakRating":1209.2494,"parryRating":1199.1263}},{"level":66,"finalExpected":{"maxHitpoints":80194.3541,"maxManapoints":68157.7812,"physicalAttack":2344.3694,"magicAttack":3266.7386,"armor":8322.9508,"magicResistance":9143.3159,"accuracyRating":1758.8656,"evasionRating":1703.2493,"criticalRating":1675.4412,"criticalAvoidance":1564.2086,"breakRating":1550.3045,"parryRating":1536.4004}},{"level":67,"finalExpected":{"maxHitpoints":85270.4356,"maxManapoints":71388.2471,"physicalAttack":2446.3587,"magicAttack":3385.5163,"armor":8715.216,"magicResistance":9607.0375,"accuracyRating":1810.5121,"evasionRating":1754.3359,"criticalRating":1726.2478,"criticalAvoidance":1613.8954,"breakRating":1598.681,"parryRating":1582.2963}},{"level":68,"finalExpected":{"maxHitpoints":90431.5937,"maxManapoints":74669.4302,"physicalAttack":2549.912,"magicAttack":3505.8013,"armor":9113.6392,"magicResistance":10078.1767,"accuracyRating":1862.8351,"evasionRating":1806.0991,"criticalRating":1777.731,"criticalAvoidance":1664.2588,"breakRating":1647.7108,"parryRating":1628.7988}},{"level":69,"finalExpected":{"maxHitpoints":95677.8323,"maxManapoints":78001.3305,"physicalAttack":2655.0299,"magicAttack":3627.5946,"armor":9518.2207,"magicResistance":10556.7337,"accuracyRating":1915.8347,"evasionRating":1858.5387,"criticalRating":1829.8907,"criticalAvoidance":1715.2987,"breakRating":1697.3938,"parryRating":1675.9078}},{"level":70,"finalExpected":{"maxHitpoints":101009.1549,"maxManapoints":81383.9481,"physicalAttack":2761.7131,"magicAttack":3750.8969,"armor":9928.96,"magicResistance":11042.7086,"accuracyRating":1969.5108,"evasionRating":1911.6549,"criticalRating":1882.727,"criticalAvoidance":1767.0152,"breakRating":1747.7299,"parryRating":1723.6233}},{"level":71,"finalExpected":{"maxHitpoints":106425.5646,"maxManapoints":84817.2828,"physicalAttack":2869.962,"magicAttack":3875.7086,"armor":10345.8577,"magicResistance":11536.1014,"accuracyRating":2023.8635,"evasionRating":1965.4477,"criticalRating":1936.2398,"criticalAvoidance":1819.4082,"breakRating":1798.7193,"parryRating":1771.9454}},{"level":72,"finalExpected":{"maxHitpoints":111927.0633,"maxManapoints":88301.3348,"physicalAttack":2979.7771,"magicAttack":4002.0303,"armor":10768.9136,"magicResistance":12036.9124,"accuracyRating":2078.8927,"evasionRating":2019.917,"criticalRating":1990.4292,"criticalAvoidance":1872.4778,"breakRating":1850.3619,"parryRating":1820.8741}},{"level":73,"finalExpected":{"maxHitpoints":117513.6535,"maxManapoints":91836.104,"physicalAttack":3091.1587,"magicAttack":4129.8625,"armor":11198.1278,"magicResistance":12545.1416,"accuracyRating":2134.5984,"evasionRating":2075.0628,"criticalRating":2045.295,"criticalAvoidance":1926.2239,"breakRating":1902.6577,"parryRating":1870.4093}},{"level":74,"finalExpected":{"maxHitpoints":123185.3366,"maxManapoints":95421.5904,"physicalAttack":3204.1071,"magicAttack":4259.2054,"armor":11633.5006,"magicResistance":13060.7886,"accuracyRating":2190.9807,"evasionRating":2130.8852,"criticalRating":2100.8375,"criticalAvoidance":1980.6465,"breakRating":1955.6068,"parryRating":1920.5511}},{"level":75,"finalExpected":{"maxHitpoints":128942.1141,"maxManapoints":99057.7941,"physicalAttack":3318.6226,"magicAttack":4390.0594,"armor":12075.0315,"magicResistance":13583.8541,"accuracyRating":2248.0395,"evasionRating":2187.3841,"criticalRating":2157.0564,"criticalAvoidance":2035.7457,"breakRating":2009.209,"parryRating":1971.2994}},{"level":76,"finalExpected":{"maxHitpoints":134783.9873,"maxManapoints":102744.7149,"physicalAttack":3434.7055,"magicAttack":4522.4249,"armor":12522.721,"magicResistance":14114.3375,"accuracyRating":2305.7748,"evasionRating":2244.5596,"criticalRating":2213.952,"criticalAvoidance":2091.5214,"breakRating":2063.4644,"parryRating":2022.6543}},{"level":77,"finalExpected":{"maxHitpoints":140710.9572,"maxManapoints":106482.353,"physicalAttack":3552.3561,"magicAttack":4656.3021,"armor":12976.5691,"magicResistance":14652.2395,"accuracyRating":2364.1867,"evasionRating":2302.4116,"criticalRating":2271.524,"criticalAvoidance":2147.9737,"breakRating":2118.3731,"parryRating":2074.6157}},{"level":78,"finalExpected":{"maxHitpoints":211327.2096,"maxManapoints":158829.038,"physicalAttack":5711.1203,"magicAttack":7757.6188,"armor":17930.8586,"magicResistance":20199.2915,"accuracyRating":3490.3781,"evasionRating":3400.5934,"criticalRating":3355.7011,"criticalAvoidance":3176.1318,"breakRating":3131.2395,"parryRating":3063.901}},{"level":79,"finalExpected":{"maxHitpoints":220403.6994,"maxManapoints":164841.8202,"physicalAttack":5912.8545,"magicAttack":8001.3433,"armor":18581.2438,"magicResistance":20961.5862,"accuracyRating":3576.4609,"evasionRating":3485.8698,"criticalRating":3440.5743,"criticalAvoidance":3259.3921,"breakRating":3214.0965,"parryRating":3144.2659}},{"level":80,"finalExpected":{"maxHitpoints":229608.0053,"maxManapoints":170936.2555,"physicalAttack":6117.2752,"magicAttack":8247.9875,"armor":19240.3544,"magicResistance":21734.2363,"accuracyRating":3663.5182,"evasionRating":3572.1207,"criticalRating":3526.4219,"criticalAvoidance":3343.6268,"breakRating":3297.928,"parryRating":3225.5716}},{"level":81,"finalExpected":{"maxHitpoints":238940.1281,"maxManapoints":177112.3437,"physicalAttack":6324.3823,"magicAttack":8497.5514,"armor":19908.1908,"magicResistance":22517.2416,"accuracyRating":3751.5499,"evasionRating":3659.3459,"criticalRating":3613.2439,"criticalAvoidance":3428.836,"breakRating":3382.734,"parryRating":3307.8182}},{"level":82,"finalExpected":{"maxHitpoints":248400.0684,"maxManapoints":183370.0848,"physicalAttack":6534.176,"magicAttack":8750.0352,"armor":20584.7525,"magicResistance":23310.6019,"accuracyRating":3840.5561,"evasionRating":3747.5457,"criticalRating":3701.0405,"criticalAvoidance":3515.0196,"breakRating":3468.5144,"parryRating":3391.0057}},{"level":83,"finalExpected":{"maxHitpoints":257987.8271,"maxManapoints":189709.4789,"physicalAttack":6746.6565,"magicAttack":9005.439,"armor":21270.0397,"magicResistance":24114.3169,"accuracyRating":3930.5368,"evasionRating":3836.7199,"criticalRating":3789.8115,"criticalAvoidance":3602.1777,"breakRating":3555.2692,"parryRating":3475.134}},{"level":84,"finalExpected":{"maxHitpoints":267703.4044,"maxManapoints":196130.5259,"physicalAttack":6961.8238,"magicAttack":9263.7629,"armor":21964.0521,"magicResistance":24928.3868,"accuracyRating":4021.4919,"evasionRating":3926.8686,"criticalRating":3879.5569,"criticalAvoidance":3690.3102,"breakRating":3642.9986,"parryRating":3560.2031}},{"level":85,"finalExpected":{"maxHitpoints":277546.8008,"maxManapoints":202633.2259,"physicalAttack":7179.6781,"magicAttack":9525.0069,"armor":22666.7897,"magicResistance":25752.8113,"accuracyRating":4113.4215,"evasionRating":4017.9917,"criticalRating":3970.2768,"criticalAvoidance":3779.4172,"breakRating":3731.7023,"parryRating":3646.2131}},{"level":86,"finalExpected":{"maxHitpoints":287518.0168,"maxManapoints":209217.5789,"physicalAttack":7400.2193,"magicAttack":9789.1711,"armor":23378.2523,"magicResistance":26587.5906,"accuracyRating":4206.3255,"evasionRating":4110.0893,"criticalRating":4061.9712,"criticalAvoidance":3869.4987,"breakRating":3821.3806,"parryRating":3733.164}},{"level":87,"finalExpected":{"maxHitpoints":297617.0527,"maxManapoints":215883.5848,"physicalAttack":7623.4476,"magicAttack":10056.2555,"armor":24098.4397,"magicResistance":27432.7242,"accuracyRating":4300.204,"evasionRating":4203.1613,"criticalRating":4154.64,"criticalAvoidance":3960.5546,"breakRating":3912.0333,"parryRating":3821.0558}},{"level":88,"finalExpected":{"maxHitpoints":307843.9088,"maxManapoints":222631.2436,"physicalAttack":7849.3629,"magicAttack":10326.2602,"armor":24827.3522,"magicResistance":28288.2123,"accuracyRating":4395.057,"evasionRating":4297.2078,"criticalRating":4248.2833,"criticalAvoidance":4052.585,"breakRating":4003.6604,"parryRating":3909.8883}},{"level":89,"finalExpected":{"maxHitpoints":318198.5854,"maxManapoints":229460.5554,"physicalAttack":8077.9655,"magicAttack":10599.1853,"armor":25564.9897,"magicResistance":29154.0548,"accuracyRating":4490.8844,"evasionRating":4392.2288,"criticalRating":4342.901,"criticalAvoidance":4145.5898,"breakRating":4096.262,"parryRating":3999.6618}},{"level":90,"finalExpected":{"maxHitpoints":459848.1601,"maxManapoints":330707.4898,"physicalAttack":12298.588,"magicAttack":16581.418,"armor":34809.6657,"magicResistance":39619.7075,"accuracyRating":6418.6337,"evasionRating":6279.4763,"criticalRating":6209.8976,"criticalAvoidance":5931.5829,"breakRating":5862.0042,"parryRating":5722.8468}},{"level":91,"finalExpected":{"maxHitpoints":477989.8046,"maxManapoints":342618.5301,"physicalAttack":12714.046,"magicAttack":17090.8782,"armor":35991.4943,"magicResistance":41015.6433,"accuracyRating":6567.1231,"evasionRating":6426.8374,"criticalRating":6356.6946,"criticalAvoidance":6073.2006,"breakRating":6003.0578,"parryRating":5862.7721}},{"level":92,"finalExpected":{"maxHitpoints":496363.3112,"maxManapoints":354678.0363,"physicalAttack":13134.5944,"magicAttack":17606.153,"armor":37187.8112,"magicResistance":42428.8838,"accuracyRating":6717.1639,"evasionRating":6575.7499,"criticalRating":6505.0429,"criticalAvoidance":6216.3227,"breakRating":6145.6157,"parryRating":6004.2017}},{"level":93,"finalExpected":{"maxHitpoints":514968.6807,"maxManapoints":366886.0084,"physicalAttack":13560.2332,"magicAttack":18127.2423,"armor":38398.6158,"magicResistance":43859.4286,"accuracyRating":6868.7561,"evasionRating":6726.2138,"criticalRating":6654.9427,"criticalAvoidance":6360.9492,"breakRating":6289.6781,"parryRating":6147.1358}},{"level":94,"finalExpected":{"maxHitpoints":533805.9133,"maxManapoints":379242.4463,"physicalAttack":13990.9625,"magicAttack":18654.146,"armor":39623.9084,"magicResistance":45307.2773,"accuracyRating":7021.8997,"evasionRating":6878.2291,"criticalRating":6806.3938,"criticalAvoidance":6507.0801,"breakRating":6435.2448,"parryRating":6291.5742}},{"level":95,"finalExpected":{"maxHitpoints":552875.0097,"maxManapoints":391747.3501,"physicalAttack":14426.7823,"magicAttack":19186.8642,"armor":40863.6885,"magicResistance":46772.4296,"accuracyRating":7176.5947,"evasionRating":7031.7959,"criticalRating":6959.3964,"criticalAvoidance":6654.7154,"breakRating":6582.316,"parryRating":6437.5171}},{"level":96,"finalExpected":{"maxHitpoints":572175.97,"maxManapoints":404400.7197,"physicalAttack":14867.6923,"magicAttack":19725.3968,"armor":42117.9555,"magicResistance":48254.8855,"accuracyRating":7332.8412,"evasionRating":7186.914,"criticalRating":7113.9504,"criticalAvoidance":6803.8551,"breakRating":6730.8915,"parryRating":6584.9644}},{"level":97,"finalExpected":{"maxHitpoints":591708.7946,"maxManapoints":417202.5553,"physicalAttack":15313.6927,"magicAttack":20269.7437,"armor":43386.7098,"magicResistance":49754.6447,"accuracyRating":7490.6391,"evasionRating":7343.5836,"criticalRating":7270.0558,"criticalAvoidance":6954.4993,"breakRating":6880.9715,"parryRating":6733.916}},{"level":98,"finalExpected":{"maxHitpoints":611473.4839,"maxManapoints":430152.8567,"physicalAttack":15764.7835,"magicAttack":20819.9049,"armor":44669.9508,"magicResistance":51271.707,"accuracyRating":7649.9884,"evasionRating":7501.8046,"criticalRating":7427.7127,"criticalAvoidance":7106.6478,"breakRating":7032.5559,"parryRating":6884.3721}},{"level":99,"finalExpected":{"maxHitpoints":631470.0381,"maxManapoints":443251.624,"physicalAttack":16220.9644,"magicAttack":21375.8804,"armor":45967.6785,"magicResistance":52806.0722,"accuracyRating":7810.8891,"evasionRating":7661.577,"criticalRating":7586.9209,"criticalAvoidance":7260.3007,"breakRating":7185.6447,"parryRating":7036.3326}},{"level":100,"finalExpected":{"maxHitpoints":651698.4574,"maxManapoints":456498.8571,"physicalAttack":16682.2357,"magicAttack":21937.6702,"armor":47279.8924,"magicResistance":54357.7401,"accuracyRating":7973.3412,"evasionRating":7822.9008,"criticalRating":7747.6806,"criticalAvoidance":7415.458,"breakRating":7340.2378,"parryRating":7189.7974}},{"level":101,"finalExpected":{"maxHitpoints":672158.742,"maxManapoints":469894.5561,"physicalAttack":17148.5972,"magicAttack":22505.2742,"armor":48606.5928,"magicResistance":55926.7109,"accuracyRating":8137.3447,"evasionRating":7985.776,"criticalRating":7909.9917,"criticalAvoidance":7572.1198,"breakRating":7496.3354,"parryRating":7344.7667}},{"level":102,"finalExpected":{"maxHitpoints":1093476.9195,"maxManapoints":762987.4143,"physicalAttack":29326.183,"magicAttack":39557.0703,"armor":74452.0206,"magicResistance":85504.0415,"accuracyRating":13104.0558,"evasionRating":12863.0617,"criticalRating":12742.5646,"criticalAvoidance":12200.3278,"breakRating":12079.8307,"parryRating":11838.8366}},{"level":103,"finalExpected":{"maxHitpoints":1133055.1958,"maxManapoints":788765.4513,"physicalAttack":30267.1793,"magicAttack":40735.8859,"armor":76810.1717,"magicResistance":88306.7704,"accuracyRating":13388.0228,"evasionRating":13140.1901,"criticalRating":13018.8026,"criticalAvoidance":12472.5592,"breakRating":12351.1717,"parryRating":12108.3969}},{"level":104,"finalExpected":{"maxHitpoints":1173095.5732,"maxManapoints":814838.9435,"physicalAttack":31218.8185,"magicAttack":41927.4517,"armor":79194.8713,"magicResistance":91141.371,"accuracyRating":13674.735,"evasionRating":13419.9896,"criticalRating":13297.7118,"criticalAvoidance":12747.4617,"breakRating":12625.1838,"parryRating":12380.6282}},{"level":105,"finalExpected":{"maxHitpoints":1213598.0522,"maxManapoints":841207.891,"physicalAttack":32181.1004,"magicAttack":43131.7675,"armor":81606.1193,"magicResistance":94007.8427,"accuracyRating":13964.1926,"evasionRating":13702.4602,"criticalRating":13579.2921,"criticalAvoidance":13025.0352,"breakRating":12901.8671,"parryRating":12655.5307}},{"level":106,"finalExpected":{"maxHitpoints":1254562.633,"maxManapoints":867872.2937,"physicalAttack":33154.0247,"magicAttack":44348.833,"armor":84043.9149,"magicResistance":96906.1848,"accuracyRating":14256.3955,"evasionRating":13987.602,"criticalRating":13863.5435,"criticalAvoidance":13305.28,"breakRating":13181.2214,"parryRating":12933.1043}},{"level":107,"finalExpected":{"maxHitpoints":1295989.316,"maxManapoints":894832.1517,"physicalAttack":34137.5912,"magicAttack":45578.6481,"armor":86508.2579,"magicResistance":99836.3971,"accuracyRating":14551.3438,"evasionRating":14275.4149,"criticalRating":14150.466,"criticalAvoidance":13588.1958,"breakRating":13463.2469,"parryRating":13213.349}},{"level":108,"finalExpected":{"maxHitpoints":1337878.1013,"maxManapoints":922087.4649,"physicalAttack":35131.7997,"magicAttack":46821.2125,"armor":88999.1476,"magicResistance":102798.4792,"accuracyRating":14849.0373,"evasionRating":14565.8989,"criticalRating":14440.0596,"criticalAvoidance":13873.7827,"breakRating":13747.9434,"parryRating":13496.2648}},{"level":109,"finalExpected":{"maxHitpoints":1380228.9893,"maxManapoints":949638.2333,"physicalAttack":36136.6502,"magicAttack":48076.526,"armor":91516.5836,"magicResistance":105792.4305,"accuracyRating":15149.4762,"evasionRating":14859.054,"criticalRating":14732.3243,"criticalAvoidance":14162.0408,"breakRating":14035.3111,"parryRating":13781.8518}},{"level":110,"finalExpected":{"maxHitpoints":1423041.9801,"maxManapoints":977484.457,"physicalAttack":37152.1424,"magicAttack":49344.5884,"armor":94060.5659,"magicResistance":108818.2508,"accuracyRating":15452.6603,"evasionRating":15154.8802,"criticalRating":15027.2602,"criticalAvoidance":14452.97,"breakRating":14325.3499,"parryRating":14070.1099}},{"level":111,"finalExpected":{"maxHitpoints":1466317.0738,"maxManapoints":1005626.1359,"physicalAttack":38178.2762,"magicAttack":50625.3997,"armor":96631.0937,"magicResistance":111875.9398,"accuracyRating":15758.5898,"evasionRating":15453.3776,"criticalRating":15324.8672,"criticalAvoidance":14746.5703,"breakRating":14618.0599,"parryRating":14361.039}},{"level":112,"finalExpected":{"maxHitpoints":1510054.2706,"maxManapoints":1034063.2701,"physicalAttack":39215.0515,"magicAttack":51918.9596,"armor":99228.1671,"magicResistance":114965.4974,"accuracyRating":16067.2646,"evasionRating":15754.546,"criticalRating":15625.1452,"criticalAvoidance":15042.8417,"breakRating":14913.4409,"parryRating":14654.6393}},{"level":113,"finalExpected":{"maxHitpoints":1554253.5707,"maxManapoints":1062795.8595,"physicalAttack":40262.4682,"magicAttack":53225.268,"armor":101851.7856,"magicResistance":118086.923,"accuracyRating":16378.6847,"evasionRating":16058.3856,"criticalRating":15928.0945,"criticalAvoidance":15341.7842,"breakRating":15211.4931,"parryRating":14950.9107}},{"level":114,"finalExpected":{"maxHitpoints":2510438.2923,"maxManapoints":1714268.1683,"physicalAttack":66992.1742,"magicAttack":90167.1573,"armor":157747.8054,"magicResistance":182711.1854,"accuracyRating":26209.3746,"evasionRating":25694.4556,"criticalRating":25488.488,"criticalAvoidance":24561.6339,"breakRating":24355.6663,"parryRating":23943.7312}},{"level":115,"finalExpected":{"maxHitpoints":2593728.4628,"maxManapoints":1768327.0081,"physicalAttack":69013.2187,"magicAttack":92729.7053,"armor":162397.696,"magicResistance":188252.9701,"accuracyRating":26741.5157,"evasionRating":26223.1018,"criticalRating":26015.7363,"criticalAvoidance":25082.5913,"breakRating":24875.2258,"parryRating":24451.8544}},{"level":116,"finalExpected":{"maxHitpoints":2677911.9358,"maxManapoints":1822957.8506,"physicalAttack":71055.407,"magicAttack":95318.2624,"armor":167095.8801,"magicResistance":193852.7873,"accuracyRating":27278.4333,"evasionRating":26756.5245,"criticalRating":26547.761,"criticalAvoidance":25608.3251,"breakRating":25399.5616,"parryRating":24964.6376}},{"level":117,"finalExpected":{"maxHitpoints":2762988.7117,"maxManapoints":1878160.6958,"physicalAttack":73118.7386,"magicAttack":97932.828,"armor":171842.357,"magicResistance":199510.6365,"accuracyRating":27820.1272,"evasionRating":27294.7235,"criticalRating":27084.562,"criticalAvoidance":26138.8353,"breakRating":25928.6738,"parryRating":25482.0807}},{"level":118,"finalExpected":{"maxHitpoints":2848958.7904,"maxManapoints":1933935.5437,"physicalAttack":75203.2131,"magicAttack":100573.4018,"armor":176637.1258,"magicResistance":205226.5168,"accuracyRating":28366.5976,"evasionRating":27837.6989,"criticalRating":27626.1395,"criticalAvoidance":26674.1219,"breakRating":26462.5625,"parryRating":26004.1836}},{"level":119,"finalExpected":{"maxHitpoints":2935822.1723,"maxManapoints":1990282.3943,"physicalAttack":77308.8303,"magicAttack":103239.9835,"armor":181480.1862,"magicResistance":211000.4277,"accuracyRating":28917.8443,"evasionRating":28385.4508,"criticalRating":28172.4933,"criticalAvoidance":27214.1849,"breakRating":27001.2275,"parryRating":26530.9465}},{"level":120,"finalExpected":{"maxHitpoints":3023578.8575,"maxManapoints":2047201.2477,"physicalAttack":79435.5898,"magicAttack":105932.5726,"armor":186371.5372,"magicResistance":216832.3688,"accuracyRating":29473.8675,"evasionRating":28937.979,"criticalRating":28723.6236,"criticalAvoidance":27759.0243,"breakRating":27544.6689,"parryRating":27062.3692}},{"level":121,"finalExpected":{"maxHitpoints":3112228.8461,"maxManapoints":2104692.1038,"physicalAttack":81583.4915,"magicAttack":108651.1688,"armor":191311.1784,"magicResistance":222722.3393,"accuracyRating":30034.667,"evasionRating":29495.2836,"criticalRating":29279.5303,"criticalAvoidance":28308.6401,"breakRating":28092.8867,"parryRating":27598.4519}},{"level":122,"finalExpected":{"maxHitpoints":3201772.1382,"maxManapoints":2162754.9626,"physicalAttack":83752.5348,"magicAttack":111395.7718,"armor":196299.1095,"magicResistance":228670.3388,"accuracyRating":30600.243,"evasionRating":30057.3646,"criticalRating":29840.2133,"criticalAvoidance":28863.0323,"breakRating":28645.8809,"parryRating":28139.1945}},{"level":123,"finalExpected":{"maxHitpoints":3292208.7341,"maxManapoints":2221389.8242,"physicalAttack":85942.7197,"magicAttack":114166.3813,"armor":201335.3294,"magicResistance":234676.367,"accuracyRating":31170.5953,"evasionRating":30624.2221,"criticalRating":30405.6728,"criticalAvoidance":29422.2009,"breakRating":29203.6515,"parryRating":28684.5969}},{"level":124,"finalExpected":{"maxHitpoints":3383538.6336,"maxManapoints":2280596.6884,"physicalAttack":88154.0459,"magicAttack":116962.9971,"armor":206419.8383,"magicResistance":240740.4232,"accuracyRating":31745.7241,"evasionRating":31195.8559,"criticalRating":30975.9086,"criticalAvoidance":29986.1458,"breakRating":29766.1986,"parryRating":29234.6593}},{"level":125,"finalExpected":{"maxHitpoints":3475761.8369,"maxManapoints":2340375.5554,"physicalAttack":90386.5133,"magicAttack":119785.619,"armor":211552.6357,"magicResistance":246862.5074,"accuracyRating":32325.6292,"evasionRating":31772.2661,"criticalRating":31550.9208,"criticalAvoidance":30554.8672,"breakRating":30333.522,"parryRating":29789.3816}},{"level":126,"finalExpected":{"maxHitpoints":6381352.2152,"maxManapoints":4292640.3313,"physicalAttack":169764.6102,"magicAttack":228345.7846,"armor":375049.0614,"magicResistance":437334.4171,"accuracyRating":58845.5751,"evasionRating":57849.8801,"criticalRating":57451.6021,"criticalAvoidance":55659.3511,"breakRating":55261.0731,"parryRating":54265.3781}},{"level":127,"finalExpected":{"maxHitpoints":14968247.0943,"maxManapoints":9966913.9591,"physicalAttack":390359.0977,"magicAttack":520621.4308,"armor":831450.737,"magicResistance":977109.2681,"accuracyRating":118330.8202,"evasionRating":116510.346,"criticalRating":115782.1563,"criticalAvoidance":112505.3029,"breakRating":111413.0184,"parryRating":109592.5442}}]};
+
+    const STAT_META = [
+      { key: 'hp',      jsonKey: 'maxHitpoints',      label: '生命上限', short: 'HP',   group: 'hp',    isDefense: true  },
+      { key: 'mp',      jsonKey: 'maxManapoints',     label: '灵力上限', short: 'MP',   group: 'mp',    isDefense: false },
+      { key: 'ad',      jsonKey: 'physicalAttack',    label: '物理攻击', short: 'AD',   group: 'atk',   isDefense: false },
+      { key: 'ap',      jsonKey: 'magicAttack',       label: '术法攻击', short: 'AP',   group: 'atk',   isDefense: false },
+      { key: 'armor',   jsonKey: 'armor',             label: '物理护甲', short: '护甲', group: 'def',   isDefense: true  },
+      { key: 'mr',      jsonKey: 'magicResistance',   label: '法术抗性', short: '法抗', group: 'def',   isDefense: true  },
+      { key: 'acc',     jsonKey: 'accuracyRating',    label: '命中等级', short: '命中', group: 'duel',  isDefense: false },
+      { key: 'eva',     jsonKey: 'evasionRating',     label: '闪避等级', short: '闪避', group: 'duel',  isDefense: true  },
+      { key: 'crit',    jsonKey: 'criticalRating',    label: '暴击等级', short: '暴击', group: 'duel',  isDefense: false },
+      { key: 'cavoid',  jsonKey: 'criticalAvoidance', label: '免爆等级', short: '免爆', group: 'duel',  isDefense: true  },
+      { key: 'breakPt', jsonKey: 'breakRating',       label: '破招等级', short: '破招', group: 'duel',  isDefense: false },
+      { key: 'parry',   jsonKey: 'parryRating',       label: '化解等级', short: '化解', group: 'duel',  isDefense: true  },
+      { key: 'hpRegen', jsonKey: 'hpRegen',           label: '气血回复', short: '回血', group: 'regen', isDefense: false },
+      { key: 'mpRegen', jsonKey: 'mpRegen',           label: '灵力回复', short: '回蓝', group: 'regen', isDefense: false },
+    ];
+    const COMBAT_12_KEYS = STAT_META.slice(0, 12).map(s => s.key);
+    const ALL_14_KEYS = STAT_META.map(s => s.key);
+
+    const QUALITY_TABLE = [
+      { q: 1, name: 'Q1 凡品', mult: 1.00 },
+      { q: 2, name: 'Q2 黄品', mult: 1.15 },
+      { q: 3, name: 'Q3 玄品', mult: 1.35 },
+      { q: 4, name: 'Q4 地品', mult: 1.60 },
+      { q: 5, name: 'Q5 天品', mult: 1.90 },
+      { q: 6, name: 'Q6 灵品', mult: 2.30 },
+      { q: 7, name: 'Q7 圣品', mult: 2.80 },
+      { q: 8, name: 'Q8 帝品', mult: 3.50 },
+    ];
+    const QUALITY_MULT_MAP = Object.fromEntries(QUALITY_TABLE.map(x => [x.q, x.mult]));
+
+    const TIER_LEVELS = [1, 18, 30, 42, 54, 66, 78, 90, 102, 114, 126, 127];
+    const TIER_SHORT_NAMES = [
+      'T1 凡俗', 'T2 练气', 'T3 筑基', 'T4 金丹', 'T5 元婴', 'T6 化神',
+      'T7 炼虚', 'T8 合体', 'T9 大乘', 'T10 渡劫', 'T11 半仙', 'T12 飞升'
+    ];
+    const FAN_NAMES = [
+      '凡胎','炼皮','锻骨','易筋','洗髓','养气',
+      '通脉','瑶光','开阳','玉衡','天权','天玑',
+      '天璇','天枢','宗师','大宗师','临渊','叩天门'
+    ];
+    const MAJOR_REALMS = ['练气','筑基','金丹','元婴','化神','炼虚','合体','大乘','渡劫'];
+    const LAYER_CN = ['一层','二层','三层','四层','五层','六层','七层','八层','九层','巅峰','大圆满'];
+
+    function getRealmName(lv) {
+      if (lv <= 18) {
+        const phase = lv <= 6 ? '武' : lv <= 12 ? '玄' : '天';
+        return `凡俗 [${phase}] ${FAN_NAMES[lv - 1]}`;
+      }
+      if (lv >= 127) return '飞升 [极] 飞升真仙';
+      const cult = lv - 18;
+      const majorIdx = Math.floor((cult - 1) / 12);
+      const layer = (cult - 1) % 12 + 1;
+      const phase = layer <= 3 ? '初' : layer <= 6 ? '中' : layer <= 9 ? '后' : '极';
+      const major = MAJOR_REALMS[majorIdx] || '渡劫';
+      if (layer === 12) {
+        const nextMajor = MAJOR_REALMS[majorIdx + 1] || '飞升';
+        return `${major} [${phase}] 半步${nextMajor}`;
+      }
+      return `${major} [${phase}] ${major}${LAYER_CN[layer - 1]}`;
+    }
+
+    function tierAt(lv) {
+      let t = 0;
+      for (const anchorLv of TIER_LEVELS) {
+        if (anchorLv > lv) break;
+        t++;
+      }
+      return Math.max(1, t);
+    }
+
+    // 与 C# CombatTraitRules.CalculateCapacity 严格逐位一致
+    function calcTraitCapacity(lv) {
+      if (lv < 1) return 0;
+      let pts = 5 + (lv - 1);
+      if (lv >= 7) pts++;
+      if (lv >= 13) pts++;
+      if (lv >= 19) {
+        const cult = lv - 18;
+        const majorIdx = Math.floor((cult - 1) / 12);
+        const layer = (cult - 1) % 12 + 1;
+        pts += majorIdx * 4;
+        if (layer >= 1) pts++;
+        if (layer >= 4) pts++;
+        if (layer >= 7) pts++;
+        if (layer >= 10) pts++;
+        if (lv >= 127) pts++;
+        const majorBreaks = Math.floor((lv - 19) / 12) + 1;
+        pts += majorBreaks;
+        if (lv >= 127) pts++;
+      }
+      return pts;
+    }
+
+    // 与 C# GenjiRules.CalculateCap 同构，但支持参数化调优
+    function calcGenjiCap(lv, cfg) {
+      if (lv < cfg.unlockLevel) return 0;
+      let cap = cfg.initialCap;
+      for (let l = cfg.unlockLevel + 1; l <= lv; l++) {
+        if (l <= 127) {
+          const cult = l - 18;
+          const layer = ((cult - 1) % 12 + 12) % 12 + 1;
+          if (l === 127 || (l >= 19 && layer === 1)) cap += cfg.majorBonus;
+          else if (l >= 19 && (layer === 4 || layer === 7 || layer === 10)) cap += cfg.phaseBonus;
+          else cap += cfg.minorBonus;
+        } else {
+          cap += cfg.minorBonus;
+        }
+      }
+      return cap;
+    }
+
+    // 与 C# CombatGrowthCurve.HitpointRegenLadderMultiplier 一致
+    function hpRegenLadder(lv) {
+      lv = Math.max(1, Math.floor(lv));
+      if (lv <= 18) return 1 + Math.floor((lv - 1) / 6);
+      const layerIdx = lv - 19;
+      return 3 + Math.floor(layerIdx / 12) * 3 + Math.floor((layerIdx % 12) / 3);
+    }
+
+    function softRatio(r) {
+      return r >= 0 ? (1 + r) : (1 / (1 - r));
+    }
+
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    // 预计算现行线上基准（严格按 BaseAttributeCatalog.ParseExpected 补入差量）
+    function buildLegacyRuntimeExpected() {
+      const raw = REPO_DATA.baseAttributeAnchors;
+      const a1 = raw[0];
+      const a18 = raw.find(x => x.level === 18);
+      const s18 = { level: 18 };
+      for (const k of ALL_14_KEYS) s18[k] = a1[k] + 3 * (a18[k] - a1[k]);
+      const scaled = raw.map(cur => {
+        if (cur.level === 1) return { ...cur };
+        if (cur.level === 18) return { ...s18 };
+        const out = { level: cur.level };
+        for (const k of ALL_14_KEYS) {
+          out[k] = cur.level < 18 ? a1[k] + 3 * (cur[k] - a1[k]) : s18[k] + 2 * (cur[k] - a18[k]);
+        }
+        return out;
+      });
+      function at(anchors, lv) {
+        let low = anchors[0], high = low;
+        for (const a of anchors) { high = a; if (a.level >= lv) break; low = a; }
+        const r = high.level === low.level ? 0 : clamp((lv - low.level) / (high.level - low.level), 0, 1);
+        const out = {};
+        for (const k of ALL_14_KEYS) out[k] = low[k] + (high[k] - low[k]) * r;
+        return out;
+      }
+      function compMult(lv, isAp) {
+        const pts = 3 * lv;
+        const rootMult = 1 + pts * (isAp ? 0.02 : 0.01);
+        const equipMult = lv < 18 ? 1.1158 : lv < 30 ? 1.2042 : lv < 42 ? 1.2814 : lv < 54 ? 1.4654 : lv < 66 ? 1.6516 : 1.8979;
+        const buffMult = lv < 18 ? 1.0042 : lv < 30 ? 1.0133 : lv < 42 ? 1.0333 : lv < 54 ? 1.075 : lv < 66 ? 1.1333 : 1.2292;
+        return rootMult * equipMult * buffMult;
+      }
+      const result = {};
+      for (const item of REPO_DATA.levelExpected) {
+        const lv = item.level;
+        const fe = item.finalExpected;
+        const sb = at(scaled, lv);
+        const rb = at(raw, lv);
+        const row = {};
+        for (const s of STAT_META.slice(0, 12)) {
+          const diff = Math.max(0, sb[s.key] - rb[s.key]) * compMult(lv, s.key === 'ap');
+          row[s.key] = (fe[s.jsonKey] || 0) + diff;
+        }
+        row.hpRegen = sb.hpRegen * hpRegenLadder(lv);
+        row.mpRegen = sb.mpRegen;
+        result[lv] = row;
+      }
+      return result;
+    }
+    const LEGACY_EXPECTED = buildLegacyRuntimeExpected();
+
+    // =========================================================================
+    // 2. 模块化配置预设工厂
+    // =========================================================================
+    function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+
+    function createPreset(name) {
+      const rawAnchors = clone(REPO_DATA.baseAttributeAnchors);
+      // 12 阶默认表（贴近实装 T1~T3 并平滑延展至 T12）
+      const tiersRecommended = [
+        { tier: 1,  level: 1,   pieceBase: 28,  quality: 1, enh: 2,  linggenPts: 0,   genjiRatio: 0,   internalPts: 7.5,  buffPct: 2,  equipDmgPts: 15, buffAbsorbPts: 5,  buffDmgPts: 0  },
+        { tier: 2,  level: 18,  pieceBase: 40,  quality: 2, enh: 10, linggenPts: 40,  genjiRatio: 0,   internalPts: 15,   buffPct: 5,  equipDmgPts: 27, buffAbsorbPts: 40, buffDmgPts: 15 },
+        { tier: 3,  level: 30,  pieceBase: 50,  quality: 3, enh: 13, linggenPts: 65,  genjiRatio: 50,  internalPts: 20,   buffPct: 10, equipDmgPts: 40, buffAbsorbPts: 60, buffDmgPts: 25 },
+        { tier: 4,  level: 42,  pieceBase: 65,  quality: 4, enh: 15, linggenPts: 80,  genjiRatio: 50,  internalPts: 28,   buffPct: 16, equipDmgPts: 55, buffAbsorbPts: 80, buffDmgPts: 35 },
+        { tier: 5,  level: 54,  pieceBase: 85,  quality: 4, enh: 16, linggenPts: 90,  genjiRatio: 55,  internalPts: 36,   buffPct: 22, equipDmgPts: 70, buffAbsorbPts: 100,buffDmgPts: 45 },
+        { tier: 6,  level: 66,  pieceBase: 110, quality: 5, enh: 17, linggenPts: 95,  genjiRatio: 60,  internalPts: 46,   buffPct: 30, equipDmgPts: 90, buffAbsorbPts: 125,buffDmgPts: 58 },
+        { tier: 7,  level: 78,  pieceBase: 145, quality: 5, enh: 18, linggenPts: 100, genjiRatio: 65,  internalPts: 58,   buffPct: 40, equipDmgPts: 110,buffAbsorbPts: 150,buffDmgPts: 72 },
+        { tier: 8,  level: 90,  pieceBase: 190, quality: 6, enh: 18, linggenPts: 100, genjiRatio: 70,  internalPts: 72,   buffPct: 52, equipDmgPts: 135,buffAbsorbPts: 180,buffDmgPts: 88 },
+        { tier: 9,  level: 102, pieceBase: 250, quality: 6, enh: 19, linggenPts: 100, genjiRatio: 75,  internalPts: 88,   buffPct: 68, equipDmgPts: 165,buffAbsorbPts: 210,buffDmgPts: 105},
+        { tier: 10, level: 114, pieceBase: 320, quality: 7, enh: 19, linggenPts: 100, genjiRatio: 80,  internalPts: 108,  buffPct: 85, equipDmgPts: 200,buffAbsorbPts: 245,buffDmgPts: 125},
+        { tier: 11, level: 126, pieceBase: 410, quality: 7, enh: 20, linggenPts: 100, genjiRatio: 85,  internalPts: 130,  buffPct: 105,equipDmgPts: 240,buffAbsorbPts: 280,buffDmgPts: 145},
+        { tier: 12, level: 127, pieceBase: 520, quality: 8, enh: 20, linggenPts: 100, genjiRatio: 90,  internalPts: 155,  buffPct: 130,equipDmgPts: 285,buffAbsorbPts: 320,buffDmgPts: 170},
+      ];
+
+      const defaultRealmModules = [
+        {
+          id: 'rm_jindan', name: '金丹 · 凝丹品级', enabled: true, unlockLevel: 42, color: '#f0883e',
+          channel: 'independentMult', curve: 'linear', startVal: 15, maxVal: 60, capLevel: 127,
+          weights: { hp: 1.0, mp: 1.2, atk: 1.0, def: 1.0, duel: 0.8 },
+          specialDmgPts: 20, specialRedPts: 15, note: 'Lv.42 半步金丹解锁：金丹品质/丹火带来的核心乘区跃升'
+        },
+        {
+          id: 'rm_yuanying', name: '元婴 · 元神法相', enabled: false, unlockLevel: 54, color: '#bc8cff',
+          channel: 'independentMult', curve: 'linear', startVal: 15, maxVal: 55, capLevel: 127,
+          weights: { hp: 1.0, mp: 1.3, atk: 1.1, def: 0.9, duel: 1.0 },
+          specialDmgPts: 25, specialRedPts: 15, note: 'Lv.54 半步元婴预留槽位：元神出窍与法相共鸣'
+        },
+        {
+          id: 'rm_huashen', name: '化神 · 法则领域', enabled: false, unlockLevel: 66, color: '#39c5cf',
+          channel: 'outerRatioAdd', curve: 'linear', startVal: 20, maxVal: 100, capLevel: 127,
+          weights: { hp: 1.0, mp: 1.0, atk: 1.2, def: 1.0, duel: 1.1 },
+          specialDmgPts: 35, specialRedPts: 25, note: 'Lv.66 半步化神预留槽位：神识法则领域'
+        },
+        {
+          id: 'rm_lianxu', name: '炼虚 · 虚空本源', enabled: false, unlockLevel: 78, color: '#f778ba',
+          channel: 'independentMult', curve: 'linear', startVal: 15, maxVal: 50, capLevel: 127,
+          weights: { hp: 1.1, mp: 1.0, atk: 1.0, def: 1.1, duel: 1.0 },
+          specialDmgPts: 30, specialRedPts: 30, note: 'Lv.78 半步炼虚预留槽位'
+        },
+        {
+          id: 'rm_heti', name: '合体 · 灵肉合道', enabled: false, unlockLevel: 90, color: '#79c0ff',
+          channel: 'rootBoostPct', curve: 'linear', startVal: 20, maxVal: 100, capLevel: 127,
+          weights: { hp: 1.0, mp: 1.0, atk: 1.0, def: 1.0, duel: 1.0 },
+          specialDmgPts: 30, specialRedPts: 30, note: 'Lv.90 半步合体预留槽位：额外放大六维本源'
+        },
+        {
+          id: 'rm_dacheng', name: '大乘 · 大乘真意', enabled: false, unlockLevel: 102, color: '#d2a8ff',
+          channel: 'independentMult', curve: 'linear', startVal: 15, maxVal: 45, capLevel: 127,
+          weights: { hp: 1.0, mp: 1.0, atk: 1.1, def: 1.1, duel: 1.0 },
+          specialDmgPts: 40, specialRedPts: 35, note: 'Lv.102 半步大乘预留槽位'
+        },
+        {
+          id: 'rm_dujie', name: '渡劫 · 劫雷淬体', enabled: false, unlockLevel: 114, color: '#ffa657',
+          channel: 'independentMult', curve: 'linear', startVal: 15, maxVal: 40, capLevel: 127,
+          weights: { hp: 1.2, mp: 1.0, atk: 1.0, def: 1.2, duel: 1.0 },
+          specialDmgPts: 45, specialRedPts: 45, note: 'Lv.114 半步渡劫预留槽位'
+        },
+        {
+          id: 'rm_feisheng', name: '飞升 · 仙道真源', enabled: false, unlockLevel: 127, color: '#ffd33d',
+          channel: 'independentMult', curve: 'step', startVal: 35, maxVal: 35, capLevel: 127,
+          weights: { hp: 1.0, mp: 1.0, atk: 1.0, def: 1.0, duel: 1.0 },
+          specialDmgPts: 60, specialRedPts: 60, note: 'Lv.127 飞升真仙终极质变'
+        }
+      ];
+
+      const baseCfg = {
+        schemaVersion: 'daohua-baseline-workbench/v1',
+        interpolateTiers: true,
+        realmBase: {
+          enabled: true,
+          enablePre3Post2: true,
+          pre18Scale: 3.0,
+          post18Scale: 2.0,
+          playerDefenseMult: 2.0,
+          enableHpRegenLadder: true,
+          globalMult: 1.0,
+          anchors: rawAnchors
+        },
+        coreRoots: {
+          enabled: true,
+          pointsPerLevel: 3.0,
+          attainmentPct: 100,
+          applyFlat: true,
+          applyRatio: true,
+          flatHpPerPt: 12,
+          flatMpPerPt: 7,
+          flatDefPerPt: 2,
+          flatApPerPt: 2,
+          flatStdPerPt: 1,
+          flatHpRegenPerPt: 0.5,
+          ratioStdPct: 1.0,
+          ratioApPct: 2.0,
+          ratioMpRegenPct: 2.0
+        },
+        equipment: {
+          enabled: true,
+          mode: 'twoStage', // 'twoStage' | 'classicPct'
+          enhanceBase: 1.05,
+          defenseDoubleMult: 2.0,
+          flatSharePct: 50,
+          focusFactor: 1.0
+        },
+        traits: {
+          enabled: true,
+          combatSpendPct: 70,
+          pctPerTraitPoint: 6.5,
+          avgLevelStart: 1,
+          avgLevelEnd: 15,
+          levelGrowthPct: 5,
+          concentrationMult: 1.2,
+          specialDmgRatio: 0.4
+        },
+        internal: {
+          enabled: true,
+          levelStart: 1,
+          levelEnd: 50,
+          growthPerLevelPct: 5,
+          panelRatioSharePct: 0, // 0 = 纯特殊点数（贴近现行内功），>0 则额外折算进外物%
+          dmgToRedSplit: 0.65
+        },
+        linggen: {
+          enabled: true,
+          unlockLevel: 18,
+          independentMult: true,
+          maxBaseBonusPct: 50,
+          maxElemDmgPts: 25,
+          maxCritDmgPts: 25,
+          maxRegenBonusPct: 100
+        },
+        genji: {
+          enabled: true,
+          unlockLevel: 30,
+          initialCap: 30,
+          minorBonus: 4,
+          phaseBonus: 8,
+          majorBonus: 20,
+          pctPerPoint: 1.0,
+          usePerTierRatio: false,
+          globalAttainmentPct: 50
+        },
+        buffs: {
+          enabled: true,
+          scaleMult: 1.0,
+          applyFlatRegen: true
+        },
+        tiers: tiersRecommended,
+        realmModules: defaultRealmModules
+      };
+
+      if (name === 'legacy') {
+        baseCfg.equipment.mode = 'classicPct';
+        baseCfg.equipment.defenseDoubleMult = 1.0;
+        baseCfg.traits.enabled = false;
+        baseCfg.internal.enabled = false;
+        baseCfg.linggen.enabled = false;
+        baseCfg.genji.enabled = false;
+        baseCfg.realmModules.forEach(m => m.enabled = false);
+        const legacyTiers = [
+          [20, 1, 3, 0.42], [32, 1, 5, 1.33], [40, 1, 7, 3.33], [60, 1, 9, 7.5],
+          [80, 1, 10, 13.33], [100, 1, 12, 22.92], [140, 1, 14, 40.83], [180, 1, 15, 63.75],
+          [240, 1, 16, 105], [300, 1, 17, 162.5], [400, 1, 18, 258.33], [500, 1, 20, 395.83]
+        ];
+        baseCfg.tiers.forEach((t, i) => {
+          t.pieceBase = legacyTiers[i][0];
+          t.quality = legacyTiers[i][1];
+          t.enh = legacyTiers[i][2];
+          t.buffPct = legacyTiers[i][3];
+        });
+        baseCfg.realmBase.playerDefenseMult = 1.0;
+        return baseCfg;
+      }
+
+      if (name === 'fullcap') {
+        baseCfg.genji.globalAttainmentPct = 100;
+        baseCfg.tiers.forEach((t, i) => {
+          t.enh = Math.min(20, t.enh + (i < 4 ? 4 : 2));
+          t.linggenPts = t.level >= 18 ? Math.min(100, Math.max(70, t.linggenPts + 25)) : 0;
+          t.genjiRatio = t.level >= 30 ? 100 : 0;
+        });
+        baseCfg.realmModules.forEach(m => m.enabled = true);
+        return baseCfg;
+      }
+
+      return baseCfg;
+    }
+
+    // =========================================================================
+    // 3. 核心确定性计算引擎（单级 + 全 127 级 + 归因拆解 + 实战验算）
+    // =========================================================================
+    const PROFILE_WEIGHTS = {
+      // 各流派在装备与特质预算上的属性分布权重（总和自动归一化）
+      balanced: {
+        hp: 1.35, mp: 0.90, ad: 1.25, ap: 1.25, armor: 1.25, mr: 1.10,
+        acc: 0.95, eva: 0.70, crit: 0.95, cavoid: 0.65, breakPt: 0.75, parry: 0.70,
+        hpRegen: 0.15, mpRegen: 0.15
+      },
+      physical: {
+        hp: 1.00, mp: 0.30, ad: 2.60, ap: 0.00, armor: 0.90, mr: 0.30,
+        acc: 1.40, eva: 0.60, crit: 1.60, cavoid: 0.50, breakPt: 1.30, parry: 0.40,
+        hpRegen: 0.25, mpRegen: 0.05
+      },
+      spell: {
+        hp: 1.00, mp: 1.60, ad: 0.00, ap: 2.80, armor: 0.30, mr: 0.90,
+        acc: 1.30, eva: 0.50, crit: 1.30, cavoid: 0.50, breakPt: 0.30, parry: 0.40,
+        hpRegen: 0.05, mpRegen: 0.30
+      },
+      tank: {
+        hp: 2.20, mp: 0.60, ad: 0.50, ap: 0.00, armor: 2.80, mr: 2.00,
+        acc: 0.50, eva: 0.80, crit: 0.30, cavoid: 1.20, breakPt: 0.20, parry: 1.20,
+        hpRegen: 0.35, mpRegen: 0.10
+      }
+    };
+
+    function getScaledAnchors(rbCfg) {
+      const raw = rbCfg.anchors;
+      if (!rbCfg.enablePre3Post2) return raw.map(x => ({ ...x }));
+      const a1 = raw[0];
+      const a18 = raw.find(x => x.level === 18) || raw[1];
+      const pre = rbCfg.pre18Scale;
+      const post = rbCfg.post18Scale;
+      const s18 = { level: a18.level };
+      for (const k of ALL_14_KEYS) s18[k] = a1[k] + pre * (a18[k] - a1[k]);
+      return raw.map(cur => {
+        if (cur.level === a1.level) return { ...cur };
+        if (cur.level === a18.level) return { ...s18 };
+        const out = { level: cur.level };
+        for (const k of ALL_14_KEYS) {
+          out[k] = cur.level < a18.level
+            ? a1[k] + pre * (cur[k] - a1[k])
+            : s18[k] + post * (cur[k] - a18[k]);
+        }
+        return out;
+      });
+    }
+
+    function interpAnchor(anchors, lv) {
+      let low = anchors[0], high = low;
+      for (const a of anchors) { high = a; if (a.level >= lv) break; low = a; }
+      const r = high.level === low.level ? 0 : clamp((lv - low.level) / (high.level - low.level), 0, 1);
+      const out = { level: lv };
+      for (const k of ALL_14_KEYS) out[k] = low[k] + (high[k] - low[k]) * r;
+      return out;
+    }
+
+    function getTierParamsAt(cfg, lv) {
+      const list = cfg.tiers;
+      if (!cfg.interpolateTiers) {
+        let pick = list[0];
+        for (const row of list) {
+          if (row.level <= lv) pick = row; else break;
+        }
+        return {
+          ...pick,
+          qualityMult: QUALITY_MULT_MAP[pick.quality] || 1
+        };
+      }
+      let low = list[0], high = low;
+      for (const row of list) { high = row; if (row.level >= lv) break; low = row; }
+      const r = high.level === low.level ? 0 : clamp((lv - low.level) / (high.level - low.level), 0, 1);
+      const mix = (a, b) => a + (b - a) * r;
+      const qLow = QUALITY_MULT_MAP[low.quality] || 1;
+      const qHigh = QUALITY_MULT_MAP[high.quality] || 1;
+      return {
+        tier: tierAt(lv),
+        level: lv,
+        pieceBase: mix(low.pieceBase, high.pieceBase),
+        qualityMult: mix(qLow, qHigh),
+        enh: mix(low.enh, high.enh),
+        linggenPts: lv < cfg.linggen.unlockLevel ? 0 : mix(low.level < cfg.linggen.unlockLevel ? high.linggenPts : low.linggenPts, high.linggenPts),
+        genjiRatio: lv < cfg.genji.unlockLevel ? 0 : mix(low.level < cfg.genji.unlockLevel ? high.genjiRatio : low.genjiRatio, high.genjiRatio),
+        internalPts: mix(low.internalPts, high.internalPts),
+        buffPct: mix(low.buffPct, high.buffPct),
+        equipDmgPts: mix(low.equipDmgPts, high.equipDmgPts),
+        buffAbsorbPts: mix(low.buffAbsorbPts, high.buffAbsorbPts),
+        buffDmgPts: mix(low.buffDmgPts, high.buffDmgPts)
+      };
+    }
+
+    function evalRealmModuleStrength(mod, lv) {
+      if (!mod.enabled || lv < mod.unlockLevel) return 0;
+      if (mod.curve === 'step' || mod.capLevel <= mod.unlockLevel) return mod.startVal;
+      const x = clamp((lv - mod.unlockLevel) / (mod.capLevel - mod.unlockLevel), 0, 1);
+      let prog = x;
+      if (mod.curve === 'quadratic') prog = x * x;
+      else if (mod.curve === 'sqrt') prog = Math.sqrt(x);
+      return mod.startVal + (mod.maxVal - mod.startVal) * prog;
+    }
+
+    function computeLevel(cfg, lv, profileKey, scaledAnchors) {
+      const tParams = getTierParamsAt(cfg, lv);
+      const baseA = interpAnchor(scaledAnchors, lv);
+      const pWeights = PROFILE_WEIGHTS[profileKey] || PROFILE_WEIGHTS.balanced;
+      const wSum12 = COMBAT_12_KEYS.reduce((s, k) => s + (pWeights[k] || 0), 0) || 1;
+
+      // 1. 境界基础
+      const baseFlat = {};
+      for (const s of STAT_META) {
+        let v = cfg.realmBase.enabled ? baseA[s.key] * cfg.realmBase.globalMult : 0;
+        if (cfg.realmBase.enabled && (s.key === 'armor' || s.key === 'mr')) {
+          v *= cfg.realmBase.playerDefenseMult;
+        }
+        baseFlat[s.key] = v;
+      }
+
+      // 2. 六维基础 + 7. 根基 + 境界模块(rootBoostPct)
+      const rawRootPts = cfg.coreRoots.enabled
+        ? cfg.coreRoots.pointsPerLevel * lv * (cfg.coreRoots.attainmentPct / 100)
+        : 0;
+      const genjiCap = cfg.genji.enabled ? calcGenjiCap(lv, cfg.genji) : 0;
+      const genjiRatio = cfg.genji.usePerTierRatio ? tParams.genjiRatio : (lv >= cfg.genji.unlockLevel ? cfg.genji.globalAttainmentPct : 0);
+      const genjiPts = cfg.genji.enabled && lv >= cfg.genji.unlockLevel
+        ? Math.round(genjiCap * (genjiRatio / 100))
+        : 0;
+      const genjiBonusPts = genjiPts > 0
+        ? Math.ceil(rawRootPts * genjiPts * (cfg.genji.pctPerPoint / 100))
+        : 0;
+
+      let extraRootBoostPct = 0;
+      for (const m of cfg.realmModules) {
+        if (m.channel === 'rootBoostPct') extraRootBoostPct += evalRealmModuleStrength(m, lv);
+      }
+      const extraRootPts = extraRootBoostPct > 0 ? Math.ceil(rawRootPts * extraRootBoostPct / 100) : 0;
+      const effRootPts = rawRootPts + genjiBonusPts + extraRootPts;
+
+      function rootFlatFor(k, pts) {
+        if (!cfg.coreRoots.enabled || !cfg.coreRoots.applyFlat) return 0;
+        const c = cfg.coreRoots;
+        switch (k) {
+          case 'hp': return pts * 2 * c.flatHpPerPt;       // 体魄 + 根骨
+          case 'mp': return pts * 2 * c.flatMpPerPt;       // 经脉 + 根骨
+          case 'armor': return pts * c.flatDefPerPt;       // 体魄
+          case 'mr': return pts * c.flatDefPerPt;          // 经脉
+          case 'ap': return pts * c.flatApPerPt;           // 神识
+          case 'parry': return pts * 2 * c.flatStdPerPt;   // 根骨 + 身法
+          case 'hpRegen': return pts * c.flatHpRegenPerPt; // 体魄
+          case 'mpRegen': return 0;
+          default: return pts * c.flatStdPerPt;            // ad, acc, eva, crit, cavoid, breakPt
+        }
+      }
+      function rootRatioFor(k, pts) {
+        if (!cfg.coreRoots.enabled || !cfg.coreRoots.applyRatio) return 0;
+        const c = cfg.coreRoots;
+        const s1 = c.ratioStdPct / 100;
+        switch (k) {
+          case 'hp': return pts * 2 * s1;
+          case 'mp': return pts * 2 * s1;
+          case 'parry': return pts * 2 * s1;
+          case 'ap': return pts * (c.ratioApPct / 100);
+          case 'mpRegen': return pts * (c.ratioMpRegenPct / 100);
+          default: return pts * s1;
+        }
+      }
+
+      // 3. 装备体系
+      const enhMult = Math.pow(cfg.equipment.enhanceBase, tParams.enh);
+      const totalEquipBudget = cfg.equipment.enabled
+        ? 6.0 * tParams.pieceBase * tParams.qualityMult * enhMult
+        : 0;
+      const equipFlat = {};
+      const equipRatio = {};
+      for (const s of STAT_META) {
+        if (!cfg.equipment.enabled) {
+          equipFlat[s.key] = 0; equipRatio[s.key] = 0; continue;
+        }
+        const defScale = s.isDefense ? cfg.equipment.defenseDoubleMult : 1.0;
+        if (cfg.equipment.mode === 'classicPct') {
+          // 经典模型：全套 6 件平摊 12 项基础属性 => pieceBase * Q * enhMult / 2
+          const eqPct = (totalEquipBudget / 1200) * defScale;
+          equipFlat[s.key] = 0;
+          equipRatio[s.key] = s.group === 'regen' ? eqPct * 0.5 : eqPct;
+        } else {
+          // 双段式：按流派权重拆分总预算为 固定值 + 百分比
+          const w = (pWeights[s.key] || 0) / wSum12;
+          const attrBudget = totalEquipBudget * w * cfg.equipment.focusFactor;
+          const flatShare = clamp(cfg.equipment.flatSharePct / 100, 0, 1);
+          const ratioShare = 1 - flatShare;
+          if (s.group === 'regen') {
+            // 回复 1 点 = 4 预算
+            equipFlat[s.key] = (attrBudget * 0.7) / 4.0;
+            equipRatio[s.key] = (attrBudget * 0.3) / 100.0;
+          } else {
+            equipFlat[s.key] = attrBudget * flatShare * defScale;
+            equipRatio[s.key] = (attrBudget * ratioShare / 100.0) * defScale;
+          }
+        }
+      }
+
+      // 4. 特质系统
+      const traitCap = calcTraitCapacity(lv);
+      const traitLv = cfg.traits.avgLevelStart + (cfg.traits.avgLevelEnd - cfg.traits.avgLevelStart) * ((lv - 1) / 126);
+      const traitLvScale = 1 + (cfg.traits.levelGrowthPct / 100) * (traitLv - 1);
+      const traitTotalPctPool = cfg.traits.enabled
+        ? traitCap * (cfg.traits.combatSpendPct / 100) * cfg.traits.pctPerTraitPoint * traitLvScale
+        : 0;
+      const traitRatio = {};
+      for (const s of STAT_META) {
+        if (!cfg.traits.enabled) { traitRatio[s.key] = 0; continue; }
+        const wNorm = (pWeights[s.key] || 0) / wSum12;
+        // 将总百分比池按流派权重分布（concentrationMult=1.0 时 12 项之和严格等于总特质池）
+        const atkHalve = (s.key === 'ad' || s.key === 'ap') ? 0.5 : 1.0; // 对齐 §7.12.3 攻击特质减半规则
+        traitRatio[s.key] = (traitTotalPctPool / 100) * wNorm * (cfg.traits.concentrationMult ?? 1.2) * atkHalve;
+      }
+
+      // 5. 内功心法
+      const internalLv = cfg.internal.levelStart + (cfg.internal.levelEnd - cfg.internal.levelStart) * ((lv - 1) / 126);
+      const internalScale = 1 + (cfg.internal.growthPerLevelPct / 100) * (internalLv - 1);
+      const internalTotalPts = cfg.internal.enabled ? tParams.internalPts * internalScale : 0;
+      const internalDmgPts = internalTotalPts * cfg.internal.dmgToRedSplit;
+      const internalRedPts = internalTotalPts * (1 - cfg.internal.dmgToRedSplit);
+      const internalOuterRatio = (cfg.internal.enabled && cfg.internal.panelRatioSharePct > 0)
+        ? (internalTotalPts * (cfg.internal.panelRatioSharePct / 100)) / 100
+        : 0;
+
+      // 6. 五行灵根 (Lv.18+)
+      const lgPts = cfg.linggen.enabled && lv >= cfg.linggen.unlockLevel ? clamp(tParams.linggenPts, 0, 100) : 0;
+      const lgFactor = lgPts / 100;
+      const linggenRatio = {};
+      const linggenRegenRatio = lgFactor * (cfg.linggen.maxRegenBonusPct / 100);
+      for (const s of STAT_META) {
+        if (!cfg.linggen.enabled || lgPts <= 0) { linggenRatio[s.key] = 0; continue; }
+        // 通用战斗基础属性（不含闪避与回复，对齐总纲 §3.2 / §7.7.5.1）
+        if (s.group === 'regen' || s.key === 'eva') {
+          linggenRatio[s.key] = 0;
+        } else {
+          linggenRatio[s.key] = lgFactor * (cfg.linggen.maxBaseBonusPct / 100);
+        }
+      }
+
+      // 8. 常驻丹药 / 建筑 / Buff
+      const buffBaseRatio = cfg.buffs.enabled ? (tParams.buffPct / 100) * cfg.buffs.scaleMult : 0;
+
+      // 9. 后续大境界专属模块汇总
+      const rmBaseFlatAdd = {}, rmOuterRatioAdd = {}, rmBuffRatioAdd = {}, rmIndepMult = {};
+      for (const k of ALL_14_KEYS) {
+        rmBaseFlatAdd[k] = 0; rmOuterRatioAdd[k] = 0; rmBuffRatioAdd[k] = 0; rmIndepMult[k] = 1;
+      }
+      let rmSpecialDmgPts = 0, rmSpecialRedPts = 0;
+      const rmPerModuleMult = {}; // moduleId -> statKey -> multiplier
+      for (const m of cfg.realmModules) {
+        const val = evalRealmModuleStrength(m, lv);
+        rmPerModuleMult[m.id] = {};
+        if (val > 0) {
+          const prog = m.maxVal > 0 ? val / m.maxVal : 1;
+          rmSpecialDmgPts += (m.specialDmgPts || 0) * prog;
+          rmSpecialRedPts += (m.specialRedPts || 0) * prog;
+        }
+        for (const s of STAT_META) {
+          const gw = (m.weights && m.weights[s.group] !== undefined) ? m.weights[s.group] : 1.0;
+          const effVal = val * gw;
+          if (m.channel === 'baseFlatAdd') {
+            rmBaseFlatAdd[s.key] += baseFlat[s.key] * (effVal / 100);
+            rmPerModuleMult[m.id][s.key] = 1 + effVal / 100;
+          } else if (m.channel === 'outerRatioAdd') {
+            rmOuterRatioAdd[s.key] += effVal / 100;
+            rmPerModuleMult[m.id][s.key] = 1 + effVal / 100;
+          } else if (m.channel === 'buffRatioAdd') {
+            rmBuffRatioAdd[s.key] += effVal / 100;
+            rmPerModuleMult[m.id][s.key] = 1 + effVal / 100;
+          } else if (m.channel === 'independentMult') {
+            const mult = 1 + effVal / 100;
+            rmIndepMult[s.key] *= mult;
+            rmPerModuleMult[m.id][s.key] = mult;
+          } else {
+            rmPerModuleMult[m.id][s.key] = 1;
+          }
+        }
+      }
+
+      // 最终按乘区顺序汇总所有 14 项属性 + 保存逐步流水（供瀑布解剖与归因）
+      const finalStats = {};
+      const breakdown = {};
+      const ladder = cfg.realmBase.enableHpRegenLadder ? hpRegenLadder(lv) : 1;
+
+      for (const s of STAT_META) {
+        const k = s.key;
+        const bFlat = baseFlat[k] + rmBaseFlatAdd[k];
+        const rFlatNoGenji = rootFlatFor(k, rawRootPts);
+        const rRatioNoGenji = rootRatioFor(k, rawRootPts);
+        const rFlatAll = rootFlatFor(k, effRootPts);
+        const rRatioAll = rootRatioFor(k, effRootPts);
+
+        const afterBaseAndRootNoGenji = (bFlat + rFlatNoGenji) * (1 + rRatioNoGenji);
+        const afterBaseAndRoot = (bFlat + rFlatAll) * (1 + rRatioAll);
+        const afterEquipFlat = afterBaseAndRoot + equipFlat[k];
+
+        // 外物大乘区 = 装备% + 特质% + 内功折算% + 外物境界模块% + (非独立灵根时拼入灵根%) + 水灵根回复
+        const extraRegenLg = s.group === 'regen' ? linggenRegenRatio : 0;
+        const lgInOuter = (!cfg.linggen.independentMult) ? linggenRatio[k] : 0;
+        const outerRatioSum = equipRatio[k] + traitRatio[k] + internalOuterRatio + rmOuterRatioAdd[k] + lgInOuter + extraRegenLg;
+        const outerMult = softRatio(outerRatioSum);
+        const afterOuter = afterEquipFlat * outerMult;
+
+        // 灵根独立乘区
+        const lgMult = cfg.linggen.independentMult ? (1 + linggenRatio[k]) : 1.0;
+        const afterLinggen = afterOuter * lgMult;
+
+        // Buff 乘区
+        const buffMult = softRatio(buffBaseRatio + rmBuffRatioAdd[k]);
+        const afterBuff = afterLinggen * buffMult;
+
+        // 独立境界模块连乘
+        let val = afterBuff * rmIndepMult[k];
+
+        // 气血回复中境界阶梯 & 丹药固定回复
+        let flatRegenAdd = 0;
+        if (k === 'hpRegen') {
+          val *= ladder;
+          if (cfg.buffs.enabled && cfg.buffs.applyFlatRegen) {
+            flatRegenAdd = (lv < 9 ? 36 : lv < 18 ? 72 : lv < 30 ? 150 : 380 * Math.pow(1.45, Math.max(0, tierAt(lv) - 3))) * ladder * cfg.buffs.scaleMult;
+            val += flatRegenAdd;
+          }
+        } else if (k === 'mpRegen' && cfg.buffs.enabled && cfg.buffs.applyFlatRegen) {
+          flatRegenAdd = (lv < 9 ? 24 : lv < 18 ? 48 : lv < 30 ? 100 : 400 * Math.pow(1.4, Math.max(0, tierAt(lv) - 3))) * cfg.buffs.scaleMult;
+          val += flatRegenAdd;
+        }
+
+        finalStats[k] = val;
+
+        // 逐模块等效对数归因倍率（用于堆叠占比图）
+        const eps = 1e-6;
+        const mBase = Math.max(1, baseFlat[k]);
+        const mRoot = (bFlat + rFlatNoGenji) > eps ? (afterBaseAndRootNoGenji / Math.max(eps, bFlat)) : 1;
+        const mGenji = afterBaseAndRootNoGenji > eps ? (afterBaseAndRoot / afterBaseAndRootNoGenji) : 1;
+        // 装备贡献 = (afterEquipFlat / afterBaseAndRoot) * (1 + equipRatio / ...)
+        const eqFlatMult = afterBaseAndRoot > eps ? (afterEquipFlat / afterBaseAndRoot) : 1;
+        const eqPctShare = outerRatioSum > eps ? (equipRatio[k] / outerRatioSum) : 0;
+        const trPctShare = outerRatioSum > eps ? (traitRatio[k] / outerRatioSum) : 0;
+        const rmOutShare = outerRatioSum > eps ? (rmOuterRatioAdd[k] / outerRatioSum) : 0;
+        const mEquip = eqFlatMult * Math.pow(outerMult, eqPctShare);
+        const mTrait = Math.pow(outerMult, trPctShare);
+        const mLinggen = lgMult * Math.pow(outerMult, outerRatioSum > eps ? ((lgInOuter + extraRegenLg) / outerRatioSum) : 0);
+        const mBuff = buffMult;
+        const mRealm = rmIndepMult[k] * Math.pow(outerMult, rmOutShare) * (baseFlat[k] > eps ? (bFlat / baseFlat[k]) : 1);
+
+        breakdown[k] = {
+          baseFlat: baseFlat[k],
+          rmBaseFlatAdd: rmBaseFlatAdd[k],
+          rawRootPts, effRootPts, genjiPts, genjiCap,
+          rFlatAll, rRatioAll, afterBaseAndRoot,
+          equipFlat: equipFlat[k], afterEquipFlat,
+          equipRatio: equipRatio[k], traitRatio: traitRatio[k], internalOuterRatio, rmOuterRatioAdd: rmOuterRatioAdd[k],
+          outerMult, afterOuter,
+          lgMult, afterLinggen,
+          buffMult, afterBuff,
+          rmIndepMult: rmIndepMult[k],
+          ladder: k === 'hpRegen' ? ladder : 1,
+          flatRegenAdd,
+          finalVal: val,
+          // 归因倍率
+          attrFactors: {
+            realmBase: Math.max(1.0001, mBase > 1 ? Math.pow(mBase, 0.25) : 1.05), // 底座锚点参考权重
+            coreRoots: Math.max(1, mRoot),
+            genji: Math.max(1, mGenji),
+            equipment: Math.max(1, mEquip),
+            traits: Math.max(1, mTrait),
+            linggen: Math.max(1, mLinggen),
+            buffs: Math.max(1, mBuff),
+            realmModules: Math.max(1, mRealm)
+          }
+        };
+      }
+
+      // 汇总特殊战斗点数（用于综合有效 DPS / 有效 EHP 与实战模拟）
+      const equipDmgPts = cfg.equipment.enabled ? tParams.equipDmgPts * enhMult : 0;
+      const traitDmgPts = cfg.traits.enabled ? traitCap * (cfg.traits.combatSpendPct / 100) * cfg.traits.specialDmgRatio * traitLvScale : 0;
+      const lgElemDmgPts = cfg.linggen.enabled && lgPts > 0 ? lgFactor * cfg.linggen.maxElemDmgPts : 0;
+      const lgCritDmgPts = cfg.linggen.enabled && lgPts > 0 ? lgFactor * cfg.linggen.maxCritDmgPts : 0;
+      const buffDmgPts = cfg.buffs.enabled ? tParams.buffDmgPts * cfg.buffs.scaleMult : 0;
+      const buffAbsorbPts = cfg.buffs.enabled ? tParams.buffAbsorbPts * cfg.buffs.scaleMult : 0;
+
+      const totalDmgBonusPts = equipDmgPts + traitDmgPts + internalDmgPts + lgElemDmgPts + buffDmgPts + rmSpecialDmgPts;
+      const totalDmgRedPts = internalRedPts + lgElemDmgPts + buffAbsorbPts + rmSpecialRedPts;
+      const critDamagePts = 50 + lgCritDmgPts;
+
+      // 有效输出指数 (综合 AD/AP × 增伤 × 暴击期望) 与有效生存指数 (HP × (1 + 双抗量级) × 免伤)
+      const mainAtk = profileKey === 'physical' ? finalStats.ad
+        : profileKey === 'spell' ? finalStats.ap
+        : (finalStats.ad + finalStats.ap) * 0.5;
+      const mainDef = profileKey === 'spell' ? finalStats.mr
+        : profileKey === 'physical' ? finalStats.armor
+        : (finalStats.armor + finalStats.mr) * 0.5;
+      const estCritRate = finalStats.crit / (finalStats.crit * 2 + 100);
+      const effDpsIndex = mainAtk * (1 + totalDmgBonusPts / 100) * (1 + estCritRate * (critDamagePts / 100));
+      const effEhpIndex = finalStats.hp * (1 + totalDmgRedPts / 100) * (1 + Math.sqrt(Math.max(0, mainDef) * Math.pow(tierAt(lv), 2)) / Math.max(1, mainAtk) * 0.25);
+
+      return {
+        level: lv,
+        tier: tierAt(lv),
+        realmName: getRealmName(lv),
+        stats: finalStats,
+        breakdown,
+        meta: {
+          rawRootPts, effRootPts, genjiPts, genjiCap,
+          traitCap, traitLv,
+          enh: tParams.enh, enhMult, pieceBase: tParams.pieceBase, qualityMult: tParams.qualityMult, totalEquipBudget,
+          lgPts, internalLv, internalTotalPts,
+          totalDmgBonusPts, totalDmgRedPts, critDamagePts,
+          effDpsIndex, effEhpIndex
+        }
+      };
+    }
+
+    function computeAllLevels(cfg, profileKey) {
+      const scaledAnchors = getScaledAnchors(cfg.realmBase);
+      const levels = [];
+      for (let lv = 1; lv <= 127; lv++) {
+        levels.push(computeLevel(cfg, lv, profileKey, scaledAnchors));
+      }
+      return levels;
+    }
+
+    // 重击阻尼平方减伤（总纲 §7.7.1 A1, k=4）
+    function mitigateDamage(rawD, res, tier) {
+      if (rawD <= 0) return 0;
+      const K = tier * tier;
+      const R = Math.max(0, res) * K + 1.0;
+      const Reff = Math.max(R, 2.0 * Math.sqrt(rawD) * Math.sqrt(R));
+      return rawD * (rawD / (rawD + Reff));
+    }
+
+    // 根号慢尾闪避曲线（总纲 §7.7.3）
+    function dodgeChance(eva, acc) {
+      if (eva <= 0) return 0;
+      const hitTerm = 2.0 * Math.max(0, acc) + 100.0;
+      const r = eva / hitTerm;
+      if (r <= 0) return 0;
+      const sqrtR = Math.sqrt(r);
+      const invR3 = 1.0 / (r * r * r);
+      return 1.0 / ((1.0 + 0.5 / sqrtR) + invR3);
+    }
+
+    function simulateMatchup(playerRow, rankKind, monsterOpts) {
+      const lv = playerRow.level;
+      const tier = playerRow.tier;
+      const p = playerRow.stats;
+      const pm = playerRow.meta;
+
+      const attrMult = rankKind === 'boss' ? 1.5 : rankKind === 'elite' ? 1.2 : 0.8;
+      const hpMult = rankKind === 'boss' ? 20.0 : rankKind === 'elite' ? 5.0 : 3.0;
+      const post18Step = rankKind === 'boss' ? 0.03 : 0.02;
+      const post18Mult = monsterOpts.post18 ? (1 + post18Step * Math.max(0, lv - 18)) : 1.0;
+      const atkDecay = monsterOpts.atkDecay
+        ? (lv <= 1 ? 0.6 : lv >= 24 ? 0.8 : 0.6 + 0.2 * (lv - 1) / 23)
+        : 1.0;
+      const halfEva = monsterOpts.halfEva ? 0.5 : 1.0;
+
+      const m = {
+        hp: p.hp * hpMult * post18Mult,
+        ad: p.ad * attrMult * atkDecay * post18Mult,
+        ap: p.ap * attrMult * atkDecay * post18Mult,
+        armor: p.armor * attrMult * post18Mult,
+        mr: p.mr * attrMult * post18Mult,
+        acc: p.acc * attrMult * post18Mult,
+        eva: p.eva * attrMult * halfEva * post18Mult,
+        crit: p.crit * attrMult * post18Mult,
+        cavoid: p.cavoid * attrMult * halfEva * post18Mult,
+      };
+
+      // 玩家打怪：假设普攻(1.0x AD) + 技能平均等效倍率 1.45x，按玩家综合攻击与增伤/暴伤估算
+      const pRawHit = Math.max(p.ad, p.ap) * 1.25;
+      const pMit = mitigateDamage(pRawHit, (m.armor + m.mr) * 0.5, tier);
+      const pMitRatio = pRawHit > 0 ? 1 - pMit / pRawHit : 0;
+      const pMiss = dodgeChance(m.eva, p.acc);
+      const pCrit = p.crit / (p.crit + m.cavoid + 100);
+      const pCritMult = 1 + pCrit * (pm.critDamagePts / 100);
+      const pDmgPerSec = pMit * (1 + pm.totalDmgBonusPts / 100) * pCritMult * (1 - pMiss);
+      const ttk = pDmgPerSec > 0 ? m.hp / pDmgPerSec : Infinity;
+
+      // 怪打玩家：怪物普攻 + 技能平均 1.15x，吃玩家护甲/法抗与总免伤
+      const mRawHit = Math.max(m.ad, m.ap) * 1.15;
+      const mMit = mitigateDamage(mRawHit, (p.armor + p.mr) * 0.5, tier);
+      const mMiss = dodgeChance(p.eva, m.acc);
+      const mCrit = m.crit / (m.crit + p.cavoid + 100);
+      const x = (lv - 1) / 126;
+      const mCritDmgPts = 50 + 350 * x * x;
+      const mDmgPerSec = mMit * (100 / (100 + pm.totalDmgRedPts)) * (1 + mCrit * (mCritDmgPts / 100)) * (1 - mMiss);
+      const netDpsTaken = Math.max(0, mDmgPerSec - p.hpRegen / 5);
+      const surviveSec = netDpsTaken > 0 ? p.hp / netDpsTaken : Infinity;
+
+      return { m, pMit, pMitRatio, pMiss, pCrit, pDmgPerSec, ttk, mDmgPerSec, mMiss, surviveSec };
+    }
+
+    // =========================================================================
+    // 4. 应用状态与持久化
+    // =========================================================================
+    const STORAGE_KEY = 'daohua_baseline_workbench_v1';
+    let state = {
+      config: createPreset('recommended'),
+      profile: 'balanced',
+      focusLevel: 30,
+      activeTab: 'charts',
+      metric: 'hp',
+      scaleMode: 'log',
+      showLegacy: true,
+      tableScope: 'tiers',
+      tableShowDiff: true,
+      inspectorStat: 'ad',
+      monsterOpts: { atkDecay: true, post18: false, halfEva: true },
+      openModules: { realmBase: false, coreRoots: false, equipment: true, traits: false, internal: false, linggen: true, genji: true, buffs: false, rm_jindan: true },
+      exportType: 'full'
+    };
+
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.tiers && parsed.realmBase && parsed.genji) {
+          state.config = parsed;
+        }
+      }
+    } catch (_) {}
+
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.config)); } catch (_) {}
+    }
+
+    function fmtNum(v) {
+      if (!Number.isFinite(v)) return '∞';
+      const abs = Math.abs(v);
+      if (abs >= 1e8) return (v / 1e8).toFixed(2) + '亿';
+      if (abs >= 1e4) return (v / 1e4).toFixed(2) + '万';
+      if (abs >= 1000) return Math.round(v).toLocaleString('en-US');
+      if (abs >= 100) return v.toFixed(1);
+      if (abs >= 10) return v.toFixed(2);
+      return v.toFixed(2);
+    }
+
+    function fmtPct(v) { return (v * 100).toFixed(1) + '%'; }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    // =========================================================================
+    // 5. 渲染左侧模块卡片（完全模块化）
+    // =========================================================================
+    const MODULE_COLORS = {
+      realmBase: '#388bfd',
+      coreRoots: '#3fb950',
+      genji: '#f0883e',
+      equipment: '#e3b341',
+      traits: '#bc8cff',
+      internal: '#79c0ff',
+      linggen: '#39c5cf',
+      buffs: '#f778ba',
+      realmModules: '#ffa657'
+    };
+
+    function renderModuleCards(allLevels) {
+      const cur = allLevels[state.focusLevel - 1];
+      const cfg = state.config;
+      const wrap = document.getElementById('moduleList');
+      wrap.innerHTML = '';
+
+      function addCard({ id, name, lvTag, color, enabled, summary, onToggle, bodyHtml, extraHeaderHtml }) {
+        const isOpen = !!state.openModules[id];
+        const card = document.createElement('div');
+        card.className = `mod-card ${enabled ? '' : 'disabled'} ${isOpen ? 'open' : ''}`;
+        card.innerHTML = `
+          <div class="mod-head">
+            <div class="mod-title-wrap">
+              <span class="mod-dot" style="background:${color};"></span>
+              <span class="mod-name">${name}</span>
+              <span class="mod-lv">${lvTag}</span>
+            </div>
+            <span class="mod-summary">${summary}</span>
+            ${extraHeaderHtml || ''}
+            <label class="switch" onclick="event.stopPropagation()">
+              <input type="checkbox" ${enabled ? 'checked' : ''} data-mod-toggle="${id}" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="mod-body">${bodyHtml}</div>
+        `;
+        card.querySelector('.mod-head').addEventListener('click', () => {
+          state.openModules[id] = !state.openModules[id];
+          card.classList.toggle('open', state.openModules[id]);
+        });
+        card.querySelector(`[data-mod-toggle="${id}"]`).addEventListener('change', (e) => {
+          onToggle(e.target.checked);
+          recomputeAndRender(false);
+        });
+        wrap.appendChild(card);
+        return card;
+      }
+
+      // M1: 境界基础
+      const c1 = addCard({
+        id: 'realmBase', name: 'M1 · 境界基础锚点', lvTag: 'Lv.1+', color: MODULE_COLORS.realmBase,
+        enabled: cfg.realmBase.enabled,
+        summary: `AD ${fmtNum(cur.breakdown.ad.baseFlat)}`,
+        onToggle: v => cfg.realmBase.enabled = v,
+        bodyHtml: `
+          <div class="field"><label>启用「前三后二」锚点缩放</label><input type="checkbox" data-bind="realmBase.enablePre3Post2" ${cfg.realmBase.enablePre3Post2 ? 'checked' : ''} /></div>
+          <div class="field-grid-2">
+            <div class="mini-box"><span>Lv.18 前增量倍率</span><input type="number" step="0.1" data-bind="realmBase.pre18Scale" value="${cfg.realmBase.pre18Scale}" /></div>
+            <div class="mini-box"><span>Lv.18 后增量倍率</span><input type="number" step="0.1" data-bind="realmBase.post18Scale" value="${cfg.realmBase.post18Scale}" /></div>
+            <div class="mini-box"><span>玩家基础双抗倍率</span><input type="number" step="0.1" data-bind="realmBase.playerDefenseMult" value="${cfg.realmBase.playerDefenseMult}" /></div>
+            <div class="mini-box"><span>全局底座缩放</span><input type="number" step="0.05" data-bind="realmBase.globalMult" value="${cfg.realmBase.globalMult}" /></div>
+          </div>
+          <div class="field"><label>气血回复中境界阶梯倍率</label><input type="checkbox" data-bind="realmBase.enableHpRegenLadder" ${cfg.realmBase.enableHpRegenLadder ? 'checked' : ''} /></div>
+          <button class="btn sm" data-jump-tab="matrix">前往「12 阶底座直编表」修改原始锚点</button>
+        `
+      });
+
+      // M2: 六维基础
+      addCard({
+        id: 'coreRoots', name: 'M2 · 六维资质基础', lvTag: 'Lv.1+', color: MODULE_COLORS.coreRoots,
+        enabled: cfg.coreRoots.enabled,
+        summary: `${Math.round(cur.meta.rawRootPts)}点 (×${(1 + cur.breakdown.ad.rRatioAll).toFixed(2)})`,
+        onToggle: v => cfg.coreRoots.enabled = v,
+        bodyHtml: `
+          <div class="field">
+            <label>每级六维点</label>
+            <div class="ctrl">
+              <input type="range" min="0" max="6" step="0.5" data-bind="coreRoots.pointsPerLevel" value="${cfg.coreRoots.pointsPerLevel}" />
+              <input type="number" step="0.5" data-bind="coreRoots.pointsPerLevel" value="${cfg.coreRoots.pointsPerLevel}" />
+            </div>
+          </div>
+          <div class="field">
+            <label>六维达成率 %</label>
+            <div class="ctrl">
+              <input type="range" min="0" max="150" step="5" data-bind="coreRoots.attainmentPct" value="${cfg.coreRoots.attainmentPct}" />
+              <input type="number" step="5" data-bind="coreRoots.attainmentPct" value="${cfg.coreRoots.attainmentPct}" />
+            </div>
+          </div>
+          <div class="field-grid-2">
+            <label style="font-size:11px;color:var(--text-dim);"><input type="checkbox" data-bind="coreRoots.applyFlat" ${cfg.coreRoots.applyFlat ? 'checked' : ''} /> 生效固定值</label>
+            <label style="font-size:11px;color:var(--text-dim);"><input type="checkbox" data-bind="coreRoots.applyRatio" ${cfg.coreRoots.applyRatio ? 'checked' : ''} /> 生效百分比乘区</label>
+          </div>
+          <div class="field-grid-3">
+            <div class="mini-box"><span>每点HP固定</span><input type="number" step="1" data-bind="coreRoots.flatHpPerPt" value="${cfg.coreRoots.flatHpPerPt}" /></div>
+            <div class="mini-box"><span>每点MP固定</span><input type="number" step="1" data-bind="coreRoots.flatMpPerPt" value="${cfg.coreRoots.flatMpPerPt}" /></div>
+            <div class="mini-box"><span>每点双防固定</span><input type="number" step="0.5" data-bind="coreRoots.flatDefPerPt" value="${cfg.coreRoots.flatDefPerPt}" /></div>
+            <div class="mini-box"><span>每点术攻固定</span><input type="number" step="0.5" data-bind="coreRoots.flatApPerPt" value="${cfg.coreRoots.flatApPerPt}" /></div>
+            <div class="mini-box"><span>每点其余固定</span><input type="number" step="0.5" data-bind="coreRoots.flatStdPerPt" value="${cfg.coreRoots.flatStdPerPt}" /></div>
+            <div class="mini-box"><span>每点回血固定</span><input type="number" step="0.1" data-bind="coreRoots.flatHpRegenPerPt" value="${cfg.coreRoots.flatHpRegenPerPt}" /></div>
+            <div class="mini-box"><span>常规百分比%</span><input type="number" step="0.1" data-bind="coreRoots.ratioStdPct" value="${cfg.coreRoots.ratioStdPct}" /></div>
+            <div class="mini-box"><span>神识AP百分比%</span><input type="number" step="0.1" data-bind="coreRoots.ratioApPct" value="${cfg.coreRoots.ratioApPct}" /></div>
+            <div class="mini-box"><span>经脉回蓝%</span><input type="number" step="0.1" data-bind="coreRoots.ratioMpRegenPct" value="${cfg.coreRoots.ratioMpRegenPct}" /></div>
+          </div>
+        `
+      });
+
+      // M3: 装备体系
+      const tierMiniRows = cfg.tiers.map((t, idx) => `
+        <tr>
+          <td>T${t.tier} <span style="color:var(--text-muted)">L${t.level}</span></td>
+          <td><input type="number" step="1" min="0" data-tier-idx="${idx}" data-tier-key="pieceBase" value="${t.pieceBase}" /></td>
+          <td>
+            <select data-tier-idx="${idx}" data-tier-key="quality">
+              ${QUALITY_TABLE.map(q => `<option value="${q.q}" ${q.q === t.quality ? 'selected' : ''}>Q${q.q}</option>`).join('')}
+            </select>
+          </td>
+          <td><input type="number" step="1" min="0" max="20" data-tier-idx="${idx}" data-tier-key="enh" value="${t.enh}" /></td>
+        </tr>
+      `).join('');
+
+      addCard({
+        id: 'equipment', name: 'M3 · 装备 / 品质 / 强化', lvTag: 'Lv.1+', color: MODULE_COLORS.equipment,
+        enabled: cfg.equipment.enabled,
+        summary: `+${cur.meta.enh.toFixed(0)} · 预算${Math.round(cur.meta.totalEquipBudget)}`,
+        onToggle: v => cfg.equipment.enabled = v,
+        bodyHtml: `
+          <div class="field">
+            <label>装备建模方式</label>
+            <select data-bind="equipment.mode">
+              <option value="twoStage" ${cfg.equipment.mode === 'twoStage' ? 'selected' : ''}>双段式（固定值 + 百分比，贴近实装）</option>
+              <option value="classicPct" ${cfg.equipment.mode === 'classicPct' ? 'selected' : ''}>经典等效%（总预算 / 12）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>跨阶参数平滑插值</label>
+            <input type="checkbox" data-bind="interpolateTiers" ${cfg.interpolateTiers ? 'checked' : ''} />
+          </div>
+          <div class="field-grid-2">
+            <div class="mini-box"><span>强化指数底数</span><input type="number" step="0.01" data-bind="equipment.enhanceBase" value="${cfg.equipment.enhanceBase}" /></div>
+            <div class="mini-box"><span>防御项加载倍率</span><input type="number" step="0.1" data-bind="equipment.defenseDoubleMult" value="${cfg.equipment.defenseDoubleMult}" /></div>
+            <div class="mini-box"><span>固定值占比 %</span><input type="number" step="5" min="0" max="100" data-bind="equipment.flatSharePct" value="${cfg.equipment.flatSharePct}" /></div>
+            <div class="mini-box"><span>流派属性集中度</span><input type="number" step="0.05" min="0.5" max="3" data-bind="equipment.focusFactor" value="${cfg.equipment.focusFactor}" /></div>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button class="btn sm warn" data-quick-enh="earlyBoost">前期强化抬升</button>
+            <button class="btn sm" data-quick-enh="plus2">全阶 +2</button>
+            <button class="btn sm" data-quick-enh="legacy">旧强化 +3/+5</button>
+          </div>
+          <table class="mini-tier-table">
+            <thead><tr><th>等阶</th><th>单件预算</th><th>品质</th><th>强化+N</th></tr></thead>
+            <tbody>${tierMiniRows}</tbody>
+          </table>
+        `
+      });
+
+      // M4: 特质系统
+      addCard({
+        id: 'traits', name: 'M4 · 特质系统', lvTag: 'Lv.1+', color: MODULE_COLORS.traits,
+        enabled: cfg.traits.enabled,
+        summary: `${cur.meta.traitCap}点 · Lv.${cur.meta.traitLv.toFixed(1)}`,
+        onToggle: v => cfg.traits.enabled = v,
+        bodyHtml: `
+          <div class="field">
+            <label>战斗特质点投入 %</label>
+            <div class="ctrl">
+              <input type="range" min="0" max="100" step="5" data-bind="traits.combatSpendPct" value="${cfg.traits.combatSpendPct}" />
+              <input type="number" step="5" data-bind="traits.combatSpendPct" value="${cfg.traits.combatSpendPct}" />
+            </div>
+          </div>
+          <div class="field">
+            <label>每特质点等效 %</label>
+            <div class="ctrl">
+              <input type="range" min="1" max="18" step="0.5" data-bind="traits.pctPerTraitPoint" value="${cfg.traits.pctPerTraitPoint}" />
+              <input type="number" step="0.5" data-bind="traits.pctPerTraitPoint" value="${cfg.traits.pctPerTraitPoint}" />
+            </div>
+          </div>
+          <div class="field-grid-2">
+            <div class="mini-box"><span>Lv.1 特质均级</span><input type="number" step="1" min="1" data-bind="traits.avgLevelStart" value="${cfg.traits.avgLevelStart}" /></div>
+            <div class="mini-box"><span>Lv.127 特质均级</span><input type="number" step="1" min="1" data-bind="traits.avgLevelEnd" value="${cfg.traits.avgLevelEnd}" /></div>
+            <div class="mini-box"><span>属性集中系数</span><input type="number" step="0.1" min="0.5" max="4" data-bind="traits.concentrationMult" value="${cfg.traits.concentrationMult ?? 1.2}" /></div>
+            <div class="mini-box"><span>每级成长 %</span><input type="number" step="1" data-bind="traits.levelGrowthPct" value="${cfg.traits.levelGrowthPct}" /></div>
+          </div>
+          <p class="hint">按总纲 §7.12.1 精确计算境界特质点（Lv.1=5, Lv.18=24, Lv.30=41, Lv.127=182），并入常驻外物大乘区与装备%加算，攻击项遵循减半规则。</p>
+        `
+      });
+
+      // M5: 内功心法
+      addCard({
+        id: 'internal', name: 'M5 · 内功心法被动', lvTag: 'Lv.1+', color: MODULE_COLORS.internal,
+        enabled: cfg.internal.enabled,
+        summary: `+${cur.meta.internalTotalPts.toFixed(0)}点`,
+        onToggle: v => cfg.internal.enabled = v,
+        bodyHtml: `
+          <div class="field-grid-2">
+            <div class="mini-box"><span>Lv.1 参悟等级</span><input type="number" step="1" min="1" data-bind="internal.levelStart" value="${cfg.internal.levelStart}" /></div>
+            <div class="mini-box"><span>Lv.127 参悟等级</span><input type="number" step="1" min="1" data-bind="internal.levelEnd" value="${cfg.internal.levelEnd}" /></div>
+            <div class="mini-box"><span>每级成长 %</span><input type="number" step="1" data-bind="internal.growthPerLevelPct" value="${cfg.internal.growthPerLevelPct}" /></div>
+            <div class="mini-box"><span>折入基础外物%比例</span><input type="number" step="5" min="0" max="100" data-bind="internal.panelRatioSharePct" value="${cfg.internal.panelRatioSharePct}" /></div>
+          </div>
+          <p class="hint">现行内功主要提供特殊点数（增伤/减伤/速度/暴伤，影响实战 DPS 与 EHP）；若希望高阶内功也折算进基础面板，可调高「折入基础外物%比例」。各阶内功基数可在「直编表」调整。</p>
+        `
+      });
+
+      // M6: 五行灵根
+      const lgRows = cfg.tiers.filter(t => t.level >= 18).map((t) => {
+        const idx = t.tier - 1;
+        return `<tr><td>T${t.tier} L${t.level}</td><td><input type="number" min="0" max="100" step="5" data-tier-idx="${idx}" data-tier-key="linggenPts" value="${t.linggenPts}" /></td><td>+${(t.linggenPts / 100 * cfg.linggen.maxBaseBonusPct).toFixed(1)}%</td></tr>`;
+      }).join('');
+      addCard({
+        id: 'linggen', name: 'M6 · 五行灵根（开天门）', lvTag: 'Lv.18+', color: MODULE_COLORS.linggen,
+        enabled: cfg.linggen.enabled,
+        summary: cur.level < cfg.linggen.unlockLevel ? '未解锁' : `×${cur.breakdown.ad.lgMult.toFixed(2)} (${cur.meta.lgPts.toFixed(0)}点)`,
+        onToggle: v => cfg.linggen.enabled = v,
+        bodyHtml: `
+          <div class="field"><label>走独立乘区 (1 + 灵根%)</label><input type="checkbox" data-bind="linggen.independentMult" ${cfg.linggen.independentMult ? 'checked' : ''} /></div>
+          <div class="field-grid-2">
+            <div class="mini-box"><span>解锁等级</span><input type="number" step="1" min="1" max="127" data-bind="linggen.unlockLevel" value="${cfg.linggen.unlockLevel}" /></div>
+            <div class="mini-box"><span>满百基础属性 +%</span><input type="number" step="5" data-bind="linggen.maxBaseBonusPct" value="${cfg.linggen.maxBaseBonusPct}" /></div>
+            <div class="mini-box"><span>满百五行增/减伤点</span><input type="number" step="5" data-bind="linggen.maxElemDmgPts" value="${cfg.linggen.maxElemDmgPts}" /></div>
+            <div class="mini-box"><span>满百火灵根暴伤点</span><input type="number" step="5" data-bind="linggen.maxCritDmgPts" value="${cfg.linggen.maxCritDmgPts}" /></div>
+          </div>
+          <table class="mini-tier-table">
+            <thead><tr><th>等阶</th><th>期望点数(0~100)</th><th>乘区增幅</th></tr></thead>
+            <tbody>${lgRows}</tbody>
+          </table>
+        `
+      });
+
+      // M7: 筑基·根基
+      const genjiRatioRows = cfg.tiers.filter(t => t.level >= cfg.genji.unlockLevel).map(t => {
+        const idx = t.tier - 1;
+        const cap = calcGenjiCap(t.level, cfg.genji);
+        const effP = Math.round(cap * t.genjiRatio / 100);
+        return `<tr><td>T${t.tier} L${t.level}</td><td>${cap}</td><td><input type="number" min="0" max="100" step="5" data-tier-idx="${idx}" data-tier-key="genjiRatio" value="${t.genjiRatio}" />%</td><td>+${effP}</td></tr>`;
+      }).join('');
+      addCard({
+        id: 'genji', name: 'M7 · 筑基·根基 (Genji)', lvTag: `Lv.${cfg.genji.unlockLevel}+`, color: MODULE_COLORS.genji,
+        enabled: cfg.genji.enabled,
+        summary: cur.level < cfg.genji.unlockLevel ? '未解锁' : `${cur.meta.genjiPts}/${cur.meta.genjiCap}点 → 六维${Math.round(cur.meta.effRootPts)}`,
+        onToggle: v => cfg.genji.enabled = v,
+        bodyHtml: `
+          <div class="field">
+            <label>按等阶自定义达成率</label>
+            <input type="checkbox" data-bind="genji.usePerTierRatio" ${cfg.genji.usePerTierRatio ? 'checked' : ''} />
+          </div>
+          ${!cfg.genji.usePerTierRatio ? `
+            <div class="field">
+              <label>全局根基达成率 %</label>
+              <div class="ctrl">
+                <input type="range" min="0" max="100" step="5" data-bind="genji.globalAttainmentPct" value="${cfg.genji.globalAttainmentPct}" />
+                <input type="number" step="5" min="0" max="100" data-bind="genji.globalAttainmentPct" value="${cfg.genji.globalAttainmentPct}" />
+              </div>
+            </div>
+          ` : `
+            <table class="mini-tier-table">
+              <thead><tr><th>等阶</th><th>上限</th><th>达成率</th><th>实点</th></tr></thead>
+              <tbody>${genjiRatioRows}</tbody>
+            </table>
+          `}
+          <div class="field-grid-2">
+            <div class="mini-box"><span>每点放大全六维 %</span><input type="number" step="0.1" min="0" data-bind="genji.pctPerPoint" value="${cfg.genji.pctPerPoint}" /></div>
+            <div class="mini-box"><span>初始上限 (Lv.30)</span><input type="number" step="5" min="0" data-bind="genji.initialCap" value="${cfg.genji.initialCap}" /></div>
+          </div>
+          <div class="field-grid-3">
+            <div class="mini-box"><span>小境界 +</span><input type="number" step="1" data-bind="genji.minorBonus" value="${cfg.genji.minorBonus}" /></div>
+            <div class="mini-box"><span>中境界 +</span><input type="number" step="1" data-bind="genji.phaseBonus" value="${cfg.genji.phaseBonus}" /></div>
+            <div class="mini-box"><span>大境界 +</span><input type="number" step="2" data-bind="genji.majorBonus" value="${cfg.genji.majorBonus}" /></div>
+          </div>
+          <p class="hint">根基直接按向上取整放大六维有效点数（同时作用于 RootFlat 与 Root%）。当前 Lv.127 上限 ${calcGenjiCap(127, cfg.genji)} 点。</p>
+        `
+      });
+
+      // M8: Buff / 丹药 / 建筑
+      addCard({
+        id: 'buffs', name: 'M8 · 丹药 / 建筑 / 状态 Buff', lvTag: 'Lv.1+', color: MODULE_COLORS.buffs,
+        enabled: cfg.buffs.enabled,
+        summary: `×${cur.breakdown.ad.buffMult.toFixed(2)}`,
+        onToggle: v => cfg.buffs.enabled = v,
+        bodyHtml: `
+          <div class="field">
+            <label>Buff 强度总倍率</label>
+            <div class="ctrl">
+              <input type="range" min="0" max="2" step="0.1" data-bind="buffs.scaleMult" value="${cfg.buffs.scaleMult}" />
+              <input type="number" step="0.1" data-bind="buffs.scaleMult" value="${cfg.buffs.scaleMult}" />
+            </div>
+          </div>
+          <div class="field"><label>计入丹药固定回血 / 回蓝</label><input type="checkbox" data-bind="buffs.applyFlatRegen" ${cfg.buffs.applyFlatRegen ? 'checked' : ''} /></div>
+          <p class="hint">各阶 Buff 百分比、免伤与增伤点数可在「12 阶直编表」逐阶微调。</p>
+        `
+      });
+
+      // M9+: 金丹及后续全部大境界专属模块（支持增删与自由改乘区！）
+      const CHANNEL_LABELS = {
+        independentMult: '独立乘区连乘',
+        outerRatioAdd: '并入外物大乘区',
+        baseFlatAdd: '直接放大基础底座',
+        rootBoostPct: '放大六维点数（同根基）',
+        buffRatioAdd: '并入 Buff 乘区',
+        specialPoints: '仅加特殊增免伤点数'
+      };
+      cfg.realmModules.forEach((m, idx) => {
+        const curStrength = evalRealmModuleStrength(m, cur.level);
+        const sumText = !m.enabled ? '已关闭'
+          : cur.level < m.unlockLevel ? '未解锁'
+          : (m.channel === 'specialPoints' ? `+${(m.specialDmgPts||0).toFixed(0)}点` : `+${curStrength.toFixed(1)}%`);
+
+        addCard({
+          id: m.id,
+          name: `M${9 + idx} · ${m.name}`,
+          lvTag: `Lv.${m.unlockLevel}+`,
+          color: m.color || '#ffa657',
+          enabled: m.enabled,
+          summary: sumText,
+          onToggle: v => m.enabled = v,
+          bodyHtml: `
+            <div class="field-grid-2">
+              <div class="mini-box"><span>模块名称</span><input type="text" data-rm-idx="${idx}" data-rm-key="name" value="${m.name}" /></div>
+              <div class="mini-box"><span>解锁等级</span><input type="number" min="1" max="127" data-rm-idx="${idx}" data-rm-key="unlockLevel" value="${m.unlockLevel}" /></div>
+            </div>
+            <div class="field">
+              <label>作用乘区通道</label>
+              <select data-rm-idx="${idx}" data-rm-key="channel">
+                ${Object.entries(CHANNEL_LABELS).map(([k, lbl]) => `<option value="${k}" ${m.channel === k ? 'selected' : ''}>${lbl}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label>成长曲线</label>
+              <select data-rm-idx="${idx}" data-rm-key="curve">
+                <option value="linear" ${m.curve === 'linear' ? 'selected' : ''}>线性渐进</option>
+                <option value="quadratic" ${m.curve === 'quadratic' ? 'selected' : ''}>二次（后期陡）</option>
+                <option value="sqrt" ${m.curve === 'sqrt' ? 'selected' : ''}>根号（前期快）</option>
+                <option value="step" ${m.curve === 'step' ? 'selected' : ''}>解锁即满额阶梯</option>
+              </select>
+            </div>
+            <div class="field-grid-3">
+              <div class="mini-box"><span>解锁初值 %</span><input type="number" step="5" data-rm-idx="${idx}" data-rm-key="startVal" value="${m.startVal}" /></div>
+              <div class="mini-box"><span>封顶数值 %</span><input type="number" step="5" data-rm-idx="${idx}" data-rm-key="maxVal" value="${m.maxVal}" /></div>
+              <div class="mini-box"><span>封顶等级</span><input type="number" min="1" max="127" data-rm-idx="${idx}" data-rm-key="capLevel" value="${m.capLevel}" /></div>
+            </div>
+            <div class="field-grid-3">
+              <div class="mini-box"><span>生命权重</span><input type="number" step="0.1" data-rm-idx="${idx}" data-rm-w="hp" value="${m.weights.hp}" /></div>
+              <div class="mini-box"><span>灵力权重</span><input type="number" step="0.1" data-rm-idx="${idx}" data-rm-w="mp" value="${m.weights.mp}" /></div>
+              <div class="mini-box"><span>双攻权重</span><input type="number" step="0.1" data-rm-idx="${idx}" data-rm-w="atk" value="${m.weights.atk}" /></div>
+              <div class="mini-box"><span>双防权重</span><input type="number" step="0.1" data-rm-idx="${idx}" data-rm-w="def" value="${m.weights.def}" /></div>
+              <div class="mini-box"><span>对抗权重</span><input type="number" step="0.1" data-rm-idx="${idx}" data-rm-w="duel" value="${m.weights.duel}" /></div>
+              <div class="mini-box"><span>附带增伤点</span><input type="number" step="5" data-rm-idx="${idx}" data-rm-key="specialDmgPts" value="${m.specialDmgPts || 0}" /></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <span class="hint">${m.note || ''}</span>
+              <button class="btn sm danger" data-rm-del="${idx}">删除</button>
+            </div>
+          `
+        });
+      });
+
+      // 绑定所有表单事件（避免每次输入重绘整个左侧抽屉导致失焦！）
+      wrap.querySelectorAll('[data-bind]').forEach(el => {
+        const path = el.dataset.bind.split('.');
+        const handler = () => {
+          let target = cfg;
+          for (let i = 0; i < path.length - 1; i++) target = target[path[i]];
+          const last = path[path.length - 1];
+          let val;
+          if (el.type === 'checkbox') val = el.checked;
+          else if (el.type === 'number' || el.type === 'range') val = parseFloat(el.value) || 0;
+          else val = el.value;
+          target[last] = val;
+          // 同步同路径的 range 与 number
+          wrap.querySelectorAll(`[data-bind="${el.dataset.bind}"]`).forEach(sib => {
+            if (sib !== el && sib.type !== 'checkbox') sib.value = val;
+          });
+          const needRebuildSidebar = (el.dataset.bind === 'genji.usePerTierRatio' || el.dataset.bind === 'genji.unlockLevel' || el.dataset.bind === 'linggen.unlockLevel');
+          recomputeAndRender(needRebuildSidebar);
+        };
+        el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', handler);
+      });
+
+      wrap.querySelectorAll('[data-tier-idx]').forEach(el => {
+        const idx = parseInt(el.dataset.tierIdx, 10);
+        const key = el.dataset.tierKey;
+        const handler = () => {
+          cfg.tiers[idx][key] = parseFloat(el.value) || 0;
+          recomputeAndRender(false);
+        };
+        el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', handler);
+      });
+
+      wrap.querySelectorAll('[data-rm-idx]').forEach(el => {
+        const idx = parseInt(el.dataset.rmIdx, 10);
+        const handler = () => {
+          const m = cfg.realmModules[idx];
+          if (el.dataset.rmW) {
+            m.weights[el.dataset.rmW] = parseFloat(el.value) || 0;
+          } else {
+            const key = el.dataset.rmKey;
+            m[key] = (el.type === 'number') ? (parseFloat(el.value) || 0) : el.value;
+          }
+          recomputeAndRender(false);
+        };
+        el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', handler);
+      });
+
+      wrap.querySelectorAll('[data-rm-del]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.dataset.rmDel, 10);
+          const removed = cfg.realmModules.splice(idx, 1)[0];
+          showToast(`已删除模块「${removed.name}」`);
+          recomputeAndRender(true);
+        });
+      });
+
+      wrap.querySelectorAll('[data-quick-enh]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          applyQuickEnh(btn.dataset.quickEnh);
+        });
+      });
+
+      wrap.querySelectorAll('[data-jump-tab]').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.jumpTab));
+      });
+    }
+
+    // 仅刷新左侧卡片头部摘要数字（不重建 DOM，防止输入时失焦）
+    function refreshModuleSummaries(allLevels) {
+      const cur = allLevels[state.focusLevel - 1];
+      const cfg = state.config;
+      const cards = document.querySelectorAll('#moduleList .mod-card');
+      const summaries = [
+        `AD ${fmtNum(cur.breakdown.ad.baseFlat)}`,
+        `${Math.round(cur.meta.rawRootPts)}点 (×${(1 + cur.breakdown.ad.rRatioAll).toFixed(2)})`,
+        `+${cur.meta.enh.toFixed(0)} · 预算${Math.round(cur.meta.totalEquipBudget)}`,
+        `${cur.meta.traitCap}点 · Lv.${cur.meta.traitLv.toFixed(1)}`,
+        `+${cur.meta.internalTotalPts.toFixed(0)}点`,
+        cur.level < cfg.linggen.unlockLevel ? '未解锁' : `×${cur.breakdown.ad.lgMult.toFixed(2)} (${cur.meta.lgPts.toFixed(0)}点)`,
+        cur.level < cfg.genji.unlockLevel ? '未解锁' : `${cur.meta.genjiPts}/${cur.meta.genjiCap}点 → 六维${Math.round(cur.meta.effRootPts)}`,
+        `×${cur.breakdown.ad.buffMult.toFixed(2)}`,
+        ...cfg.realmModules.map(m => {
+          const v = evalRealmModuleStrength(m, cur.level);
+          return !m.enabled ? '已关闭' : cur.level < m.unlockLevel ? '未解锁' : (m.channel === 'specialPoints' ? `+${(m.specialDmgPts||0).toFixed(0)}点` : `+${v.toFixed(1)}%`);
+        })
+      ];
+      cards.forEach((card, i) => {
+        const sEl = card.querySelector('.mod-summary');
+        if (sEl && summaries[i] !== undefined) sEl.textContent = summaries[i];
+      });
+    }
+
+    function applyQuickEnh(mode) {
+      const tiers = state.config.tiers;
+      if (mode === 'plus2') tiers.forEach(t => t.enh = Math.min(20, t.enh + 2));
+      else if (mode === 'minus2') tiers.forEach(t => t.enh = Math.max(0, t.enh - 2));
+      else if (mode === 'earlyBoost') {
+        const target = [2, 10, 13, 15, 16, 17, 18, 18, 19, 19, 20, 20];
+        tiers.forEach((t, i) => t.enh = target[i]);
+      } else if (mode === 'legacy') {
+        const target = [3, 5, 7, 9, 10, 12, 14, 15, 16, 17, 18, 20];
+        tiers.forEach((t, i) => t.enh = target[i]);
+      }
+      recomputeAndRender(true);
+    }
+
+    // =========================================================================
+    // 6. 渲染 KPI、图表、表格、瀑布解剖、直编表
+    // =========================================================================
+    function getMetricValue(row, metricKey) {
+      if (metricKey === 'effDps') return row.meta.effDpsIndex;
+      if (metricKey === 'effEhp') return row.meta.effEhpIndex;
+      return row.stats[metricKey] || 0;
+    }
+
+    function getLegacyMetricValue(lv, metricKey) {
+      const leg = LEGACY_EXPECTED[lv];
+      if (!leg) return null;
+      if (metricKey === 'effDps') return (leg.ad + leg.ap) * 0.5;
+      if (metricKey === 'effEhp') return leg.hp;
+      return leg[metricKey] ?? null;
+    }
+
+    function renderKPIs(allLevels) {
+      const cur = allLevels[state.focusLevel - 1];
+      const leg = LEGACY_EXPECTED[cur.level];
+      document.getElementById('focusRealmBadge').textContent = `Lv.${cur.level} · T${cur.tier} ${cur.realmName}`;
+      document.getElementById('focusLevelSlider').value = cur.level;
+      document.getElementById('focusLevelInput').value = cur.level;
+      document.querySelectorAll('#quickLevelChips .lv-chip').forEach(c => {
+        c.classList.toggle('active', parseInt(c.dataset.lv, 10) === cur.level);
+      });
+
+      const items = [
+        { label: '生命上限 HP', val: cur.stats.hp, old: leg.hp, sub: `回血 ${fmtNum(cur.stats.hpRegen)}/5s` },
+        { label: '物理攻击 AD', val: cur.stats.ad, old: leg.ad, sub: `法攻 AP ${fmtNum(cur.stats.ap)}` },
+        { label: '物理护甲 / 法抗', val: cur.stats.armor, old: leg.armor, sub: `法抗 ${fmtNum(cur.stats.mr)} · K=${cur.tier * cur.tier}` },
+        { label: '暴击 / 命中', val: cur.stats.crit, old: leg.crit, sub: `命中 ${fmtNum(cur.stats.acc)} · 破招 ${fmtNum(cur.stats.breakPt)}` },
+        { label: '有效六维（含根基）', val: cur.meta.effRootPts, old: cur.meta.rawRootPts, customRatioLabel: '较裸六维', sub: `根基 ${cur.meta.genjiPts}/${cur.meta.genjiCap} · 强化 +${cur.meta.enh.toFixed(0)}` },
+        { label: '综合有效 DPS / 增伤', val: cur.meta.effDpsIndex, old: (leg.ad + leg.ap) * 0.5, customRatioLabel: '较旧双攻', sub: `增伤+${cur.meta.totalDmgBonusPts.toFixed(0)} 免伤+${cur.meta.totalDmgRedPts.toFixed(0)} 暴伤+${cur.meta.critDamagePts.toFixed(0)}` },
+      ];
+
+      document.getElementById('kpiGrid').innerHTML = items.map(it => {
+        const ratio = it.old > 0 ? it.val / it.old : 1;
+        const cls = ratio > 1.03 ? 'ratio-up' : ratio < 0.97 ? 'ratio-down' : 'ratio-flat';
+        return `
+          <div class="kpi">
+            <div class="k-label"><span>${it.label}</span><span class="${cls}">${it.customRatioLabel || '较现行'} ${ratio.toFixed(2)}×</span></div>
+            <div class="k-val">${fmtNum(it.val)}</div>
+            <div class="k-sub">${it.sub}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderLineChart(allLevels) {
+      const svg = document.getElementById('lineChartSvg');
+      const W = 960, H = 340, padL = 68, padR = 24, padT = 22, padB = 34;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const metric = state.metric;
+      const isLog = state.scaleMode === 'log';
+
+      const newPts = allLevels.map(r => getMetricValue(r, metric));
+      const oldPts = allLevels.map(r => getLegacyMetricValue(r.level, metric) || 0);
+
+      let minV = Infinity, maxV = -Infinity;
+      const consider = v => {
+        if (!Number.isFinite(v)) return;
+        const vv = isLog ? Math.max(0.5, v) : Math.max(0, v);
+        if (vv < minV) minV = vv;
+        if (vv > maxV) maxV = vv;
+      };
+      newPts.forEach(consider);
+      if (state.showLegacy) oldPts.forEach(consider);
+      if (!Number.isFinite(minV) || maxV <= minV) { minV = isLog ? 1 : 0; maxV = minV + 100; }
+
+      const toX = lv => padL + ((lv - 1) / 126) * plotW;
+      const toY = v => {
+        if (isLog) {
+          const lvMin = Math.log10(Math.max(0.5, minV));
+          const lvMax = Math.log10(Math.max(1, maxV));
+          const lvVal = Math.log10(Math.max(0.5, v));
+          return padT + plotH * (1 - (lvVal - lvMin) / Math.max(1e-6, lvMax - lvMin));
+        }
+        return padT + plotH * (1 - (v - minV) / Math.max(1e-6, maxV - minV));
+      };
+
+      // Y 轴网格线
+      let gridHtml = '';
+      const ySteps = 5;
+      for (let i = 0; i <= ySteps; i++) {
+        const frac = i / ySteps;
+        const y = padT + plotH * (1 - frac);
+        const val = isLog
+          ? Math.pow(10, Math.log10(Math.max(0.5, minV)) + frac * (Math.log10(Math.max(1, maxV)) - Math.log10(Math.max(0.5, minV))))
+          : minV + frac * (maxV - minV);
+        gridHtml += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#222b3a" stroke-width="1"/>`;
+        gridHtml += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" fill="#8b949e" font-size="10" font-family="monospace" text-anchor="end">${fmtNum(val)}</text>`;
+      }
+
+      // 等阶竖线与解锁标记
+      const unlockMap = new Map();
+      if (state.config.linggen.enabled) unlockMap.set(state.config.linggen.unlockLevel, '灵根');
+      if (state.config.genji.enabled) unlockMap.set(state.config.genji.unlockLevel, '根基');
+      for (const m of state.config.realmModules) {
+        if (m.enabled) unlockMap.set(m.unlockLevel, m.name.split('·')[0].trim());
+      }
+      for (const lv of TIER_LEVELS) {
+        const x = toX(lv);
+        const isUnlock = unlockMap.has(lv);
+        gridHtml += `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${H - padB}" stroke="${isUnlock ? 'rgba(227,179,65,0.45)' : '#1c2432'}" stroke-dasharray="${isUnlock ? '4,3' : ''}" stroke-width="1"/>`;
+        if (lv !== 126) {
+          gridHtml += `<text x="${x.toFixed(1)}" y="${H - 12}" fill="#8b949e" font-size="10" font-family="monospace" text-anchor="middle">L${lv}</text>`;
+        }
+        if (isUnlock) {
+          gridHtml += `<text x="${x.toFixed(1)}" y="${padT - 6}" fill="#e3b341" font-size="10" text-anchor="middle">${unlockMap.get(lv)}</text>`;
+        }
+      }
+
+      const pathOf = arr => arr.map((v, i) => `${i === 0 ? 'M' : 'L'}${toX(i + 1).toFixed(1)},${toY(v).toFixed(1)}`).join(' ');
+      const newPath = pathOf(newPts);
+      const oldPath = pathOf(oldPts);
+
+      // 当前焦点等级高亮竖线与圆点
+      const fx = toX(state.focusLevel);
+      const fy = toY(newPts[state.focusLevel - 1]);
+
+      svg.innerHTML = `
+        <defs>
+          <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#58a6ff" stop-opacity="0.26"/>
+            <stop offset="100%" stop-color="#58a6ff" stop-opacity="0.01"/>
+          </linearGradient>
+        </defs>
+        ${gridHtml}
+        <path d="${newPath} L${toX(127).toFixed(1)},${(H - padB).toFixed(1)} L${toX(1).toFixed(1)},${(H - padB).toFixed(1)} Z" fill="url(#areaGrad)"/>
+        ${state.showLegacy ? `<path d="${oldPath}" fill="none" stroke="#8b949e" stroke-width="1.8" stroke-dasharray="5,4"/>` : ''}
+        <path d="${newPath}" fill="none" stroke="#58a6ff" stroke-width="2.4"/>
+        <line x1="${fx.toFixed(1)}" y1="${padT}" x2="${fx.toFixed(1)}" y2="${H - padB}" stroke="#58a6ff" stroke-opacity="0.55" stroke-width="1.2"/>
+        <circle cx="${fx.toFixed(1)}" cy="${fy.toFixed(1)}" r="4.5" fill="#58a6ff" stroke="#fff" stroke-width="1.5"/>
+        <rect id="lineHitOverlay" x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair;"/>
+      `;
+
+      const tip = document.getElementById('lineTooltip');
+      const wrap = document.getElementById('lineChartWrap');
+      const overlay = document.getElementById('lineHitOverlay');
+      overlay.addEventListener('mousemove', e => {
+        const rect = svg.getBoundingClientRect();
+        const relX = (e.clientX - rect.left) / rect.width * W;
+        const lv = clamp(Math.round(1 + ((relX - padL) / plotW) * 126), 1, 127);
+        const row = allLevels[lv - 1];
+        const nv = newPts[lv - 1];
+        const ov = oldPts[lv - 1];
+        const ratio = ov > 0 ? nv / ov : 1;
+        tip.style.display = 'block';
+        const wrapRect = wrap.getBoundingClientRect();
+        const left = Math.min(wrapRect.width - 210, Math.max(8, e.clientX - wrapRect.left + 14));
+        const top = Math.max(8, e.clientY - wrapRect.top - 10);
+        tip.style.left = left + 'px';
+        tip.style.top = top + 'px';
+        tip.innerHTML = `
+          <div style="color:#f0f6fc;font-weight:700;margin-bottom:4px;">Lv.${lv} · T${row.tier} ${row.realmName}</div>
+          <div>新基准：<strong style="color:#58a6ff;">${fmtNum(nv)}</strong></div>
+          <div>现行值：${fmtNum(ov)} (<span class="${ratio >= 1 ? 'ratio-up' : 'ratio-down'}">${ratio.toFixed(2)}×</span>)</div>
+          <div style="color:#8b949e;margin-top:3px;">强化+${row.meta.enh.toFixed(0)} · 六维${Math.round(row.meta.effRootPts)} · 根基${row.meta.genjiPts} · 灵根${row.meta.lgPts.toFixed(0)}</div>
+        `;
+      });
+      overlay.addEventListener('mouseleave', () => tip.style.display = 'none');
+      overlay.addEventListener('click', e => {
+        const rect = svg.getBoundingClientRect();
+        const relX = (e.clientX - rect.left) / rect.width * W;
+        const lv = clamp(Math.round(1 + ((relX - padL) / plotW) * 126), 1, 127);
+        setFocusLevel(lv);
+      });
+    }
+
+    function renderStackChart(allLevels) {
+      const svg = document.getElementById('stackChartSvg');
+      const W = 960, H = 260, padL = 56, padR = 20, padT = 18, padB = 34;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const statKey = ALL_14_KEYS.includes(state.metric) ? state.metric : 'ad';
+
+      const series = [
+        { key: 'realmBase',    label: '境界基础',     color: MODULE_COLORS.realmBase },
+        { key: 'coreRoots',    label: '六维基础',     color: MODULE_COLORS.coreRoots },
+        { key: 'genji',        label: '筑基·根基',    color: MODULE_COLORS.genji },
+        { key: 'equipment',    label: '装备+强化',    color: MODULE_COLORS.equipment },
+        { key: 'traits',       label: '特质',         color: MODULE_COLORS.traits },
+        { key: 'linggen',      label: '五行灵根',     color: MODULE_COLORS.linggen },
+        { key: 'buffs',        label: '丹药/Buff',    color: MODULE_COLORS.buffs },
+        { key: 'realmModules', label: '金丹及后续境界', color: MODULE_COLORS.realmModules },
+      ];
+
+      document.getElementById('stackLegend').innerHTML = series.map(s =>
+        `<span class="legend-item"><span class="legend-swatch" style="background:${s.color};"></span>${s.label}</span>`
+      ).join('');
+
+      let html = '';
+      for (let p = 0; p <= 100; p += 25) {
+        const y = padT + plotH * (1 - p / 100);
+        html += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#222b3a" stroke-width="1"/>`;
+        html += `<text x="${padL - 8}" y="${y + 4}" fill="#8b949e" font-size="10" font-family="monospace" text-anchor="end">${p}%</text>`;
+      }
+
+      const barW = (plotW / 12) * 0.62;
+      const slotW = plotW / 12;
+      TIER_LEVELS.forEach((lv, i) => {
+        const row = allLevels[lv - 1];
+        const af = row.breakdown[statKey].attrFactors;
+        const logs = series.map(s => Math.max(0, Math.log(Math.max(1, af[s.key] || 1))));
+        const sumLog = logs.reduce((a, b) => a + b, 0) || 1;
+        const x = padL + i * slotW + (slotW - barW) / 2;
+        let curY = padT + plotH;
+        series.forEach((s, si) => {
+          const share = logs[si] / sumLog;
+          const h = share * plotH;
+          if (h > 0.3) {
+            curY -= h;
+            html += `<rect x="${x.toFixed(1)}" y="${curY.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" fill="${s.color}" opacity="0.9">
+              <title>T${i + 1} (Lv.${lv}) ${s.label}：${(share * 100).toFixed(1)}%</title>
+            </rect>`;
+          }
+        });
+        html += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 12}" fill="${lv === state.focusLevel ? '#58a6ff' : '#8b949e'}" font-size="10" font-family="monospace" text-anchor="middle">T${i + 1}</text>`;
+      });
+
+      svg.innerHTML = html;
+    }
+
+    function renderSummaryTable(allLevels) {
+      const table = document.getElementById('summaryTable');
+      const rows = state.tableScope === 'tiers'
+        ? TIER_LEVELS.map(lv => allLevels[lv - 1])
+        : allLevels;
+      const showDiff = state.tableShowDiff;
+
+      const cols = ['hp', 'mp', 'ad', 'ap', 'armor', 'mr', 'acc', 'crit', 'parry', 'hpRegen'];
+      const head = `<thead><tr>
+        <th>等级</th><th>境界</th><th>强化/六维/根基</th>
+        ${cols.map(k => `<th>${STAT_META.find(s => s.key === k).short}</th>`).join('')}
+        <th>较上阶(AD)</th><th>有效DPS</th>
+      </tr></thead>`;
+
+      let prevAd = null;
+      const body = rows.map(r => {
+        const leg = LEGACY_EXPECTED[r.level];
+        const stepJump = prevAd && prevAd > 0 ? (r.stats.ad / prevAd).toFixed(2) + '×' : '—';
+        prevAd = r.stats.ad;
+        const cells = cols.map(k => {
+          const v = r.stats[k];
+          let diffHtml = '';
+          if (showDiff && leg && leg[k] > 0) {
+            const ratio = v / leg[k];
+            const cls = ratio > 1.03 ? 'ratio-up' : ratio < 0.97 ? 'ratio-down' : 'ratio-flat';
+            diffHtml = `<div class="${cls}" style="font-size:10px;">${ratio.toFixed(2)}×</div>`;
+          }
+          return `<td><div>${fmtNum(v)}</div>${diffHtml}</td>`;
+        }).join('');
+        return `<tr data-row-lv="${r.level}" class="${r.level === state.focusLevel ? 'selected' : ''}" style="cursor:pointer;">
+          <td><strong>Lv.${r.level}</strong> <span style="color:var(--text-muted)">T${r.tier}</span></td>
+          <td style="font-family:var(--sans);">${r.realmName}</td>
+          <td style="color:var(--text-dim);">+${r.meta.enh.toFixed(0)} / ${Math.round(r.meta.effRootPts)} / G${r.meta.genjiPts}</td>
+          ${cells}
+          <td style="color:var(--amber);">${stepJump}</td>
+          <td style="color:var(--accent);">${fmtNum(r.meta.effDpsIndex)}</td>
+        </tr>`;
+      }).join('');
+
+      table.innerHTML = head + `<tbody>${body}</tbody>`;
+      table.querySelectorAll('tr[data-row-lv]').forEach(tr => {
+        tr.addEventListener('click', () => setFocusLevel(parseInt(tr.dataset.rowLv, 10)));
+      });
+    }
+
+    function renderInspector(allLevels) {
+      const cur = allLevels[state.focusLevel - 1];
+      const k = state.inspectorStat;
+      const meta = STAT_META.find(s => s.key === k) || STAT_META[2];
+      const b = cur.breakdown[k];
+      const legVal = LEGACY_EXPECTED[cur.level]?.[k] || 0;
+
+      document.getElementById('inspectorTitle').textContent =
+        `Lv.${cur.level}（T${cur.tier} ${cur.realmName}）·「${meta.label}」逐乘区解剖`;
+
+      const steps = [
+        { color: MODULE_COLORS.realmBase, name: '① 境界基础锚点 BaseFlat', expr: fmtNum(b.baseFlat) + (b.rmBaseFlatAdd > 0 ? ` (+境界固定 ${fmtNum(b.rmBaseFlatAdd)})` : ''), val: b.baseFlat + b.rmBaseFlatAdd },
+        { color: MODULE_COLORS.coreRoots, name: '② 六维固定 + 百分比 (含根基)', expr: `有效六维 ${Math.round(b.effRootPts)}点 (裸${Math.round(b.rawRootPts)} + 根基${b.genjiPts}%) → +${fmtNum(b.rFlatAll)} 且 ×${(1 + b.rRatioAll).toFixed(2)}`, val: b.afterBaseAndRoot },
+        { color: MODULE_COLORS.equipment, name: '③ 装备固定值 EquipFlat', expr: `+${fmtNum(b.equipFlat)}（全套预算 ${Math.round(cur.meta.totalEquipBudget)}，强化 +${cur.meta.enh.toFixed(0)}）`, val: b.afterEquipFlat },
+        { color: MODULE_COLORS.traits,    name: '④ 常驻外物大乘区 SoftRatio', expr: `装备+${(b.equipRatio*100).toFixed(1)}% + 特质+${(b.traitRatio*100).toFixed(1)}% + 其他+${((b.internalOuterRatio+b.rmOuterRatioAdd)*100).toFixed(1)}% → ×${b.outerMult.toFixed(2)}`, val: b.afterOuter },
+        { color: MODULE_COLORS.linggen,   name: '⑤ 五行灵根独立乘区', expr: `灵根 ${cur.meta.lgPts.toFixed(0)}点 → ×${b.lgMult.toFixed(2)}`, val: b.afterLinggen },
+        { color: MODULE_COLORS.buffs,     name: '⑥ 战时/常驻 Buff 乘区', expr: `×${b.buffMult.toFixed(2)}`, val: b.afterBuff },
+        { color: MODULE_COLORS.realmModules, name: '⑦ 金丹及后续独立境界模块', expr: `∏独立模块 ×${b.rmIndepMult.toFixed(2)}` + (b.ladder > 1 ? ` · 回血阶梯×${b.ladder}` : '') + (b.flatRegenAdd > 0 ? ` + 丹药回复 ${fmtNum(b.flatRegenAdd)}` : ''), val: b.finalVal },
+      ];
+
+      const wfHtml = steps.map(st => `
+        <div class="wf-step">
+          <div class="wf-left">
+            <span class="mod-dot" style="background:${st.color};"></span>
+            <div>
+              <div style="font-weight:600;color:var(--text);">${st.name}</div>
+              <div style="font-size:11px;color:var(--text-muted);font-family:var(--mono);">${st.expr}</div>
+            </div>
+          </div>
+          <div style="font-weight:700;color:#f0f6fc;font-size:13px;">${fmtNum(st.val)}</div>
+        </div>
+      `).join('');
+
+      const ratioVsLeg = legVal > 0 ? b.finalVal / legVal : 1;
+      document.getElementById('waterfallBox').innerHTML = `
+        <div style="display:flex;flex-direction:column;gap:7px;">${wfHtml}</div>
+        <div class="panel" style="background:var(--bg);gap:10px;">
+          <div style="font-weight:600;font-size:13px;">当前等级核心对照 &amp; 特殊点数</div>
+          <div class="stat-line"><span>新模块化最终值</span><strong style="color:var(--accent);">${fmtNum(b.finalVal)}</strong></div>
+          <div class="stat-line"><span>现行线上基准值</span><span>${fmtNum(legVal)} (<span class="${ratioVsLeg >= 1 ? 'ratio-up' : 'ratio-down'}">${ratioVsLeg.toFixed(2)}×</span>)</span></div>
+          <div class="divider"></div>
+          <div class="stat-line"><span>境界特质点上限</span><span>${cur.meta.traitCap} 点（均级 Lv.${cur.meta.traitLv.toFixed(1)}）</span></div>
+          <div class="stat-line"><span>内功参悟被动点数</span><span>+${cur.meta.internalTotalPts.toFixed(1)} 点（Lv.${cur.meta.internalLv.toFixed(0)}）</span></div>
+          <div class="stat-line"><span>综合增伤点数（装+特+内+灵+Buff+境界）</span><span class="ratio-up">+${cur.meta.totalDmgBonusPts.toFixed(1)} 点</span></div>
+          <div class="stat-line"><span>综合减伤/免伤点数</span><span style="color:var(--cyan);">+${cur.meta.totalDmgRedPts.toFixed(1)} 点</span></div>
+          <div class="stat-line"><span>暴击伤害点数（倍率）</span><span>${cur.meta.critDamagePts.toFixed(1)} 点（${(100 + cur.meta.critDamagePts).toFixed(0)}%）</span></div>
+          <div class="stat-line"><span>动态抗性系数 K = Tier²</span><span>${cur.tier * cur.tier}</span></div>
+        </div>
+      `;
+
+      // 怪物同构 & 战斗手感验算
+      const ranks = [
+        { key: 'minion', title: '同级妖兽 (Minion)', badge: '80% 全属性 / 300% HP', color: '#3fb950' },
+        { key: 'elite',  title: '同级精英 (Elite)',  badge: '120% 全属性 / 500% HP', color: '#e3b341' },
+        { key: 'boss',   title: '同级妖王 (Boss)',   badge: '150% 全属性 / 2000% HP', color: '#f85149' },
+      ];
+      document.getElementById('monsterPreviewGrid').innerHTML = ranks.map(rk => {
+        const sim = simulateMatchup(cur, rk.key, state.monsterOpts);
+        const ttkColor = sim.ttk < 120 ? 'var(--green)' : sim.ttk < 300 ? 'var(--amber)' : 'var(--red)';
+        const survColor = sim.surviveSec > sim.ttk * 1.5 ? 'var(--green)' : sim.surviveSec > sim.ttk ? 'var(--amber)' : 'var(--red)';
+        return `
+          <div class="monster-card">
+            <h4><span style="color:${rk.color};">${rk.title}</span><span class="mod-lv">${rk.badge}</span></h4>
+            <div class="stat-line"><span>怪物 HP</span><strong>${fmtNum(sim.m.hp)}</strong></div>
+            <div class="stat-line"><span>怪物 AD / AP</span><span>${fmtNum(sim.m.ad)} / ${fmtNum(sim.m.ap)}</span></div>
+            <div class="stat-line"><span>怪物 护甲 / 法抗</span><span>${fmtNum(sim.m.armor)} / ${fmtNum(sim.m.mr)}</span></div>
+            <div class="divider"></div>
+            <div class="stat-line"><span>玩家单发穿甲后伤害</span><span>${fmtNum(sim.pMit)}（怪减伤 ${fmtPct(sim.pMitRatio)}）</span></div>
+            <div class="stat-line"><span>玩家暴击率 / 被闪避率</span><span>${fmtPct(sim.pCrit)} / ${fmtPct(sim.pMiss)}</span></div>
+            <div class="stat-line"><span>玩家估算 DPS</span><strong style="color:var(--accent);">${fmtNum(sim.pDmgPerSec)}/s</strong></div>
+            <div class="stat-line"><span>单怪预计击杀耗时 (TTK)</span><strong style="color:${ttkColor};">${Number.isFinite(sim.ttk) ? sim.ttk.toFixed(1) + 's' : '∞'}</strong></div>
+            <div class="stat-line"><span>玩家承伤 / 预计扛住时长</span><span style="color:${survColor};">${fmtNum(sim.mDmgPerSec)}/s · ${Number.isFinite(sim.surviveSec) ? sim.surviveSec.toFixed(1) + 's' : '稳抗(回血>承伤)'}</span></div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderMatrixTables() {
+      const cfg = state.config;
+      // 表 1：12 阶成长配置表
+      const tTable = document.getElementById('tierConfigTable');
+      tTable.innerHTML = `
+        <thead><tr>
+          <th>等阶</th><th>锚点级</th><th>单件白板预算</th><th>预期品质</th><th>预期强化(+N)</th>
+          <th>灵根点数(0~100)</th><th>根基达成%</th><th>内功基数点</th><th>Buff %</th><th>装备增伤点</th><th>Buff免伤点</th><th>Buff增伤点</th>
+        </tr></thead>
+        <tbody>
+          ${cfg.tiers.map((t, i) => `
+            <tr>
+              <td><strong>${TIER_SHORT_NAMES[i]}</strong></td>
+              <td>Lv.${t.level}</td>
+              <td><input type="number" step="1" data-mt-idx="${i}" data-mt-key="pieceBase" value="${t.pieceBase}" /></td>
+              <td>
+                <select data-mt-idx="${i}" data-mt-key="quality">
+                  ${QUALITY_TABLE.map(q => `<option value="${q.q}" ${q.q === t.quality ? 'selected' : ''}>${q.name} (${q.mult}×)</option>`).join('')}
+                </select>
+              </td>
+              <td><input type="number" min="0" max="20" step="1" data-mt-idx="${i}" data-mt-key="enh" value="${t.enh}" /></td>
+              <td><input type="number" min="0" max="100" step="5" data-mt-idx="${i}" data-mt-key="linggenPts" value="${t.linggenPts}" /></td>
+              <td><input type="number" min="0" max="100" step="5" data-mt-idx="${i}" data-mt-key="genjiRatio" value="${t.genjiRatio}" /></td>
+              <td><input type="number" min="0" step="1" data-mt-idx="${i}" data-mt-key="internalPts" value="${t.internalPts}" /></td>
+              <td><input type="number" min="0" step="1" data-mt-idx="${i}" data-mt-key="buffPct" value="${t.buffPct}" /></td>
+              <td><input type="number" min="0" step="5" data-mt-idx="${i}" data-mt-key="equipDmgPts" value="${t.equipDmgPts}" /></td>
+              <td><input type="number" min="0" step="5" data-mt-idx="${i}" data-mt-key="buffAbsorbPts" value="${t.buffAbsorbPts}" /></td>
+              <td><input type="number" min="0" step="5" data-mt-idx="${i}" data-mt-key="buffDmgPts" value="${t.buffDmgPts}" /></td>
+            </tr>
+          `).join('')}
+        </tbody>
+      `;
+      tTable.querySelectorAll('[data-mt-idx]').forEach(el => {
+        const idx = parseInt(el.dataset.mtIdx, 10);
+        const key = el.dataset.mtKey;
+        const handler = () => {
+          cfg.tiers[idx][key] = parseFloat(el.value) || 0;
+          recomputeAndRender(false);
+        };
+        el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', handler);
+      });
+
+      // 表 2：12 阶 baseAttributeAnchors 编辑表
+      const bTable = document.getElementById('baseAnchorTable');
+      bTable.innerHTML = `
+        <thead><tr>
+          <th>等阶</th><th>Lv</th>
+          ${STAT_META.map(s => `<th>${s.short}</th>`).join('')}
+        </tr></thead>
+        <tbody>
+          ${cfg.realmBase.anchors.map((a, i) => `
+            <tr>
+              <td><strong>T${i + 1}</strong></td>
+              <td>${a.level}</td>
+              ${STAT_META.map(s => `<td><input type="number" step="any" data-ba-idx="${i}" data-ba-key="${s.key}" value="${+Number(a[s.key]).toFixed(2)}" /></td>`).join('')}
+            </tr>
+          `).join('')}
+        </tbody>
+      `;
+      bTable.querySelectorAll('[data-ba-idx]').forEach(el => {
+        const idx = parseInt(el.dataset.baIdx, 10);
+        const key = el.dataset.baKey;
+        el.addEventListener('input', () => {
+          cfg.realmBase.anchors[idx][key] = parseFloat(el.value) || 0;
+          recomputeAndRender(false);
+        });
+      });
+    }
+
+    // =========================================================================
+    // 7. 主渲染管线与事件绑定
+    // =========================================================================
+    let cachedAllLevels = [];
+
+    function recomputeAndRender(rebuildSidebar = false) {
+      saveState();
+      cachedAllLevels = computeAllLevels(state.config, state.profile);
+      if (rebuildSidebar) renderModuleCards(cachedAllLevels);
+      else refreshModuleSummaries(cachedAllLevels);
+
+      renderKPIs(cachedAllLevels);
+      if (state.activeTab === 'charts') {
+        renderLineChart(cachedAllLevels);
+        renderStackChart(cachedAllLevels);
+      } else if (state.activeTab === 'table') {
+        renderSummaryTable(cachedAllLevels);
+      } else if (state.activeTab === 'inspector') {
+        renderInspector(cachedAllLevels);
+      } else if (state.activeTab === 'matrix') {
+        if (rebuildSidebar) renderMatrixTables();
+      }
+    }
+
+    function setFocusLevel(lv) {
+      state.focusLevel = clamp(Math.round(lv), 1, 127);
+      recomputeAndRender(false);
+    }
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      document.querySelectorAll('#mainTabSeg button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      document.querySelectorAll('.tab-view').forEach(sec => sec.style.display = sec.id === `tab-${tab}` ? 'flex' : 'none');
+      document.getElementById('chartToolbar').style.display = tab === 'charts' ? 'flex' : 'none';
+      if (tab === 'matrix') renderMatrixTables();
+      recomputeAndRender(false);
+    }
+
+    function buildExportPayload(type) {
+      const levels = computeAllLevels(state.config, state.profile);
+      const levelExpected = levels.map(r => {
+        const fe = {};
+        for (const s of STAT_META.slice(0, 12)) fe[s.jsonKey] = +r.stats[s.key].toFixed(4);
+        return { level: r.level, finalExpected: fe };
+      });
+      const tierSummary = TIER_LEVELS.map(lv => {
+        const r = levels[lv - 1];
+        const fe = {};
+        for (const s of STAT_META) fe[s.jsonKey] = +r.stats[s.key].toFixed(4);
+        return {
+          tier: r.tier, level: r.level, realmName: r.realmName,
+          meta: {
+            expectedEnhancement: +r.meta.enh.toFixed(2),
+            pieceBase: +r.meta.pieceBase.toFixed(2),
+            qualityMult: +r.meta.qualityMult.toFixed(3),
+            effectiveRootPoints: Math.round(r.meta.effRootPts),
+            genjiPoints: r.meta.genjiPts,
+            linggenPoints: +r.meta.lgPts.toFixed(1),
+            traitCapacity: r.meta.traitCap,
+            totalDmgBonusPoints: +r.meta.totalDmgBonusPts.toFixed(2),
+            totalDmgReductionPoints: +r.meta.totalDmgRedPts.toFixed(2),
+            criticalDamagePoints: +r.meta.critDamagePts.toFixed(2)
+          },
+          finalExpected: fe
+        };
+      });
+      if (type === 'config') return state.config;
+      if (type === 'expected') {
+        return {
+          generatedAt: new Date().toISOString(),
+          profile: state.profile,
+          baseAttributeAnchors: state.config.realmBase.anchors,
+          tiers: tierSummary,
+          levelExpected
+        };
+      }
+      return {
+        generatedAt: new Date().toISOString(),
+        profile: state.profile,
+        moduleConfig: state.config,
+        tiers: tierSummary,
+        levelExpected
+      };
+    }
+
+    function initUI() {
+      // 填充观察指标下拉框
+      const metricSelect = document.getElementById('metricSelect');
+      const inspSelect = document.getElementById('inspectorStatSelect');
+      const metricOpts = [
+        ...STAT_META.map(s => ({ key: s.key, label: `${s.label} (${s.short})` })),
+        { key: 'effDps', label: '综合有效 DPS 指数' },
+        { key: 'effEhp', label: '综合有效生存 EHP 指数' },
+      ];
+      metricSelect.innerHTML = metricOpts.map(o => `<option value="${o.key}">${o.label}</option>`).join('');
+      inspSelect.innerHTML = STAT_META.map(s => `<option value="${s.key}">${s.label} (${s.short})</option>`).join('');
+      metricSelect.value = state.metric;
+      inspSelect.value = state.inspectorStat;
+
+      // 快捷等级芯片
+      const chipLevels = [1, 9, 18, 24, 30, 42, 54, 66, 78, 90, 102, 114, 127];
+      document.getElementById('quickLevelChips').innerHTML = chipLevels.map(lv =>
+        `<button class="lv-chip" data-lv="${lv}">L${lv}</button>`
+      ).join('');
+      document.querySelectorAll('#quickLevelChips .lv-chip').forEach(btn => {
+        btn.addEventListener('click', () => setFocusLevel(parseInt(btn.dataset.lv, 10)));
+      });
+
+      document.getElementById('focusLevelSlider').addEventListener('input', e => setFocusLevel(parseInt(e.target.value, 10)));
+      document.getElementById('focusLevelInput').addEventListener('input', e => setFocusLevel(parseInt(e.target.value, 10) || 1));
+
+      // 预设切换
+      document.querySelectorAll('#presetSeg button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#presetSeg button').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.config = createPreset(btn.dataset.preset);
+          recomputeAndRender(true);
+          if (state.activeTab === 'matrix') renderMatrixTables();
+          showToast(`已切换预设：${btn.textContent}`);
+        });
+      });
+
+      // 流派视角切换
+      document.querySelectorAll('#profileSeg button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#profileSeg button').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.profile = btn.dataset.profile;
+          recomputeAndRender(false);
+        });
+      });
+
+      // 主 Tab
+      document.querySelectorAll('#mainTabSeg button').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      // 图表控制
+      metricSelect.addEventListener('change', e => { state.metric = e.target.value; recomputeAndRender(false); });
+      inspSelect.addEventListener('change', e => { state.inspectorStat = e.target.value; recomputeAndRender(false); });
+      document.querySelectorAll('#scaleSeg button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#scaleSeg button').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.scaleMode = btn.dataset.scale;
+          recomputeAndRender(false);
+        });
+      });
+      document.getElementById('chkShowLegacy').addEventListener('change', e => { state.showLegacy = e.target.checked; recomputeAndRender(false); });
+
+      // 表格控制
+      document.querySelectorAll('#tableScopeSeg button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#tableScopeSeg button').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.tableScope = btn.dataset.scope;
+          recomputeAndRender(false);
+        });
+      });
+      document.getElementById('chkTableDiff').addEventListener('change', e => { state.tableShowDiff = e.target.checked; recomputeAndRender(false); });
+
+      // 怪物验算开关
+      document.getElementById('chkMonsterAtkDecay').addEventListener('change', e => { state.monsterOpts.atkDecay = e.target.checked; recomputeAndRender(false); });
+      document.getElementById('chkMonsterPost18').addEventListener('change', e => { state.monsterOpts.post18 = e.target.checked; recomputeAndRender(false); });
+      document.getElementById('chkMonsterHalfEva').addEventListener('change', e => { state.monsterOpts.halfEva = e.target.checked; recomputeAndRender(false); });
+
+      // 展开/收起
+      document.getElementById('btnExpandAll').addEventListener('click', () => {
+        ['realmBase','coreRoots','equipment','traits','internal','linggen','genji','buffs', ...state.config.realmModules.map(m => m.id)]
+          .forEach(k => state.openModules[k] = true);
+        recomputeAndRender(true);
+      });
+      document.getElementById('btnCollapseAll').addEventListener('click', () => {
+        state.openModules = {};
+        recomputeAndRender(true);
+      });
+
+      // 新增自定义境界/养成模块
+      document.getElementById('btnAddRealmModule').addEventListener('click', () => {
+        const id = 'rm_custom_' + Date.now();
+        const palette = ['#58a6ff', '#3fb950', '#f0883e', '#bc8cff', '#39c5cf', '#f778ba', '#ffd33d'];
+        state.config.realmModules.push({
+          id,
+          name: `自定义境界系统 #${state.config.realmModules.length + 1}`,
+          enabled: true,
+          unlockLevel: state.focusLevel,
+          color: palette[state.config.realmModules.length % palette.length],
+          channel: 'independentMult',
+          curve: 'linear',
+          startVal: 15,
+          maxVal: 50,
+          capLevel: 127,
+          weights: { hp: 1.0, mp: 1.0, atk: 1.0, def: 1.0, duel: 1.0 },
+          specialDmgPts: 15,
+          specialRedPts: 15,
+          note: '自定义扩展养成模块'
+        });
+        state.openModules[id] = true;
+        recomputeAndRender(true);
+        showToast('已新增自定义境界模块');
+      });
+
+      // 矩阵快捷按钮
+      document.getElementById('btnEnhPlus2').addEventListener('click', () => { applyQuickEnh('plus2'); renderMatrixTables(); });
+      document.getElementById('btnEnhMinus2').addEventListener('click', () => { applyQuickEnh('minus2'); renderMatrixTables(); });
+      document.getElementById('btnEnhEarlyBoost').addEventListener('click', () => { applyQuickEnh('earlyBoost'); renderMatrixTables(); });
+      document.getElementById('btnEnhLegacy').addEventListener('click', () => { applyQuickEnh('legacy'); renderMatrixTables(); });
+
+      document.getElementById('btnBakeBase').addEventListener('click', () => {
+        const scaled = getScaledAnchors(state.config.realmBase);
+        const defMult = state.config.realmBase.playerDefenseMult;
+        const gMult = state.config.realmBase.globalMult;
+        state.config.realmBase.anchors = scaled.map(a => {
+          const out = { level: a.level };
+          for (const k of ALL_14_KEYS) {
+            let v = a[k] * gMult;
+            if (k === 'armor' || k === 'mr') v *= defMult;
+            out[k] = +v.toFixed(2);
+          }
+          return out;
+        });
+        state.config.realmBase.enablePre3Post2 = false;
+        state.config.realmBase.pre18Scale = 1.0;
+        state.config.realmBase.post18Scale = 1.0;
+        state.config.realmBase.playerDefenseMult = 1.0;
+        state.config.realmBase.globalMult = 1.0;
+        recomputeAndRender(true);
+        renderMatrixTables();
+        showToast('已将历史缩放烘焙进 12 阶原始锚点，倍率已归 1.0×');
+      });
+
+      document.getElementById('btnRestoreRawBase').addEventListener('click', () => {
+        state.config.realmBase.anchors = clone(REPO_DATA.baseAttributeAnchors);
+        state.config.realmBase.enablePre3Post2 = true;
+        state.config.realmBase.pre18Scale = 3.0;
+        state.config.realmBase.post18Scale = 2.0;
+        state.config.realmBase.playerDefenseMult = 2.0;
+        state.config.realmBase.globalMult = 1.0;
+        recomputeAndRender(true);
+        renderMatrixTables();
+        showToast('已恢复仓库原始 12 阶锚点');
+      });
+
+      // 重置
+      document.getElementById('btnReset').addEventListener('click', () => {
+        state.config = createPreset('recommended');
+        localStorage.removeItem(STORAGE_KEY);
+        recomputeAndRender(true);
+        if (state.activeTab === 'matrix') renderMatrixTables();
+        showToast('已重置为推荐默认配置');
+      });
+
+      // 导入导出弹窗
+      const modal = document.getElementById('ioModal');
+      const textarea = document.getElementById('ioTextarea');
+      const exportBar = document.getElementById('exportModeBar');
+      const importBar = document.getElementById('importActionBar');
+
+      function openExport() {
+        document.getElementById('ioModalTitle').textContent = '导出基准方案 JSON';
+        exportBar.style.display = 'flex';
+        importBar.style.display = 'none';
+        textarea.readOnly = true;
+        textarea.value = JSON.stringify(buildExportPayload(state.exportType), null, 2);
+        modal.classList.add('show');
+      }
+      function openImport() {
+        document.getElementById('ioModalTitle').textContent = '导入工作台配置 JSON';
+        exportBar.style.display = 'none';
+        importBar.style.display = 'flex';
+        textarea.readOnly = false;
+        textarea.value = '';
+        textarea.placeholder = '在此粘贴导出的完整方案 JSON 或仅模块参数配置 JSON...';
+        modal.classList.add('show');
+      }
+
+      document.getElementById('btnExport').addEventListener('click', openExport);
+      document.getElementById('btnImport').addEventListener('click', openImport);
+      document.getElementById('btnCloseModal').addEventListener('click', () => modal.classList.remove('show'));
+      modal.addEventListener('click', e => { if (e.target === modal) modal.classList.remove('show'); });
+
+      document.querySelectorAll('#exportTypeSeg button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#exportTypeSeg button').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.exportType = btn.dataset.etype;
+          textarea.value = JSON.stringify(buildExportPayload(state.exportType), null, 2);
+        });
+      });
+
+      document.getElementById('btnCopyJson').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(textarea.value);
+          showToast('JSON 已复制到剪贴板');
+        } catch (_) {
+          textarea.select();
+          document.execCommand('copy');
+          showToast('JSON 已复制');
+        }
+      });
+
+      document.getElementById('btnDownloadJson').addEventListener('click', () => {
+        const blob = new Blob([textarea.value], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `daohua-baseline-${state.exportType}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('已开始下载 JSON 文件');
+      });
+
+      document.getElementById('btnApplyImport').addEventListener('click', () => {
+        try {
+          const obj = JSON.parse(textarea.value);
+          const candidate = obj.moduleConfig || obj;
+          if (!candidate.realmBase || !candidate.tiers || !candidate.genji) {
+            throw new Error('缺少必需的模块配置字段（realmBase / tiers / genji）');
+          }
+          state.config = candidate;
+          modal.classList.remove('show');
+          recomputeAndRender(true);
+          if (state.activeTab === 'matrix') renderMatrixTables();
+          showToast('方案导入成功');
+        } catch (err) {
+          showToast('导入失败：' + err.message);
+        }
+      });
+
+      recomputeAndRender(true);
+    }
+
+    initUI();
+  </script>
+</body>
+</html>
