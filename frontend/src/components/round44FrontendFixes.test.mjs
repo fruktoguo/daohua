@@ -114,8 +114,28 @@ await build({
 })
 await stopEsbuild()
 
+const _trackedMessageChannels = []
+const _OrigMessageChannel = globalThis.MessageChannel
+if (typeof _OrigMessageChannel === 'function') {
+  globalThis.MessageChannel = class TrackedMessageChannel extends _OrigMessageChannel {
+    constructor() {
+      super()
+      this.port1?.unref?.()
+      this.port2?.unref?.()
+      _trackedMessageChannels.push(this)
+    }
+  }
+}
+
 after(() => {
   globalThis.fetch = prevFetch
+  if (typeof _OrigMessageChannel === 'function') {
+    globalThis.MessageChannel = _OrigMessageChannel
+  }
+  for (const ch of _trackedMessageChannels) {
+    ch.port1?.close?.()
+    ch.port2?.close?.()
+  }
   rmSync(tempBundle, { force: true })
 })
 
