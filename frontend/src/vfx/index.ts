@@ -466,23 +466,23 @@ export class CombatVfxRuntime {
 
   private static readonly CONSUMABLE_VFX_FALLBACK_MAP: Readonly<Record<string, { vfxId: string; mode: 'single-enemy' | 'all-enemies' | 'self'; element?: string }>> = {
     'item.leiji-talisman': { vfxId: 'item.leiji-talisman', mode: 'single-enemy', element: 'wood' },
-    'item.jian-talisman': { vfxId: 'item.leiji-talisman', mode: 'single-enemy', element: 'metal' },
-    'item.dingshen-talisman': { vfxId: 'item.leiji-talisman', mode: 'single-enemy', element: 'water' },
-    'item.pogang-talisman': { vfxId: 'item.leiji-talisman', mode: 'single-enemy', element: 'earth' },
-    'item.nuyan-talisman': { vfxId: 'item.leiji-talisman', mode: 'all-enemies', element: 'fire' },
-    'item.jingtao-talisman': { vfxId: 'item.leiji-talisman', mode: 'all-enemies', element: 'water' },
-    'item.xuandun-talisman': { vfxId: 'item.huangya-pill', mode: 'self', element: 'earth' },
-    'item.shenxing-talisman': { vfxId: 'item.ningqi-powder', mode: 'self', element: 'wood' },
-    'item.yinshen-talisman': { vfxId: 'item.shunqi-pill', mode: 'self', element: 'water' },
-    'item.xuanyuan-pill': { vfxId: 'item.huangya-pill', mode: 'self' },
-    'item.peiyuan-pill': { vfxId: 'item.heqi-pill', mode: 'self' },
-    'item.huiyuan-powder': { vfxId: 'item.zhixue-powder', mode: 'self' },
-    'item.xumai-balm': { vfxId: 'item.shengji-balm', mode: 'self' },
-    'item.dahuan-pill': { vfxId: 'item.huangya-pill', mode: 'self' },
-    'item.jiuzhuan-pill': { vfxId: 'item.huangya-pill', mode: 'self' },
+    'item.jian-talisman': { vfxId: 'item.jian-talisman', mode: 'single-enemy', element: 'metal' },
+    'item.dingshen-talisman': { vfxId: 'item.dingshen-talisman', mode: 'single-enemy', element: 'water' },
+    'item.pogang-talisman': { vfxId: 'item.pogang-talisman', mode: 'all-enemies', element: 'earth' },
+    'item.nuyan-talisman': { vfxId: 'item.nuyan-talisman', mode: 'all-enemies', element: 'fire' },
+    'item.jingtao-talisman': { vfxId: 'item.jingtao-talisman', mode: 'all-enemies', element: 'water' },
+    'item.xuandun-talisman': { vfxId: 'item.xuandun-talisman', mode: 'self', element: 'earth' },
+    'item.shenxing-talisman': { vfxId: 'item.shenxing-talisman', mode: 'self', element: 'wood' },
+    'item.yinshen-talisman': { vfxId: 'item.yinshen-talisman', mode: 'self', element: 'water' },
+    'item.xuanyuan-pill': { vfxId: 'item.xuanyuan-pill', mode: 'self' },
+    'item.peiyuan-pill': { vfxId: 'item.peiyuan-pill', mode: 'self' },
+    'item.huiyuan-powder': { vfxId: 'item.huiyuan-powder', mode: 'self' },
+    'item.xumai-balm': { vfxId: 'item.xumai-balm', mode: 'self' },
+    'item.dahuan-pill': { vfxId: 'item.dahuan-pill', mode: 'self' },
+    'item.jiuzhuan-pill': { vfxId: 'item.jiuzhuan-pill', mode: 'self' },
   }
 
-  /** 播放雷击符与 6 种战斗丹药的即时激活特效（支持本机/盟友与斗法敌方镜像双侧施放） */
+  /** 播放全部战斗符箓与丹药的即时 PixelFX 激活特效（支持本机/盟友与斗法敌方镜像双侧施放） */
   playConsumable(
     itemId: string,
     actorId: string,
@@ -506,7 +506,9 @@ export class CombatVfxRuntime {
         targetPool[0] ??
         null
       const resolvedTargets = fallback.mode === 'all-enemies'
-        ? (targetPool.length > 0 ? targetPool : (targetEl ? [targetEl] : []))
+        ? (targetEl
+          ? [targetEl, ...targetPool.filter(el => el !== targetEl)]
+          : targetPool)
         : (targetEl ? [targetEl] : [])
       if (!casterEl && resolvedTargets.length === 0) return
       this.engine.play(resolvedVfxId, {

@@ -9,17 +9,17 @@ export interface FormationBuffVfxMeta {
   readonly teamWide: boolean
 }
 
-/** 战内阵法 Buff -> 共享 VFX 注册 ID（覆盖 4 张常驻阵盘） */
+/** 战内阵法 Buff -> 共享 PixelFX V2 专属注册 ID（全 9 张常驻阵盘各自独立特效） */
 export const FORMATION_BUFF_TO_VFX: Readonly<Record<string, FormationBuffVfxMeta>> = {
   'formation.juling': { vfxId: 'item.juling-formation-disk', itemId: 'item.juling-formation-disk', teamWide: false },
   'formation.mizong': { vfxId: 'item.mizong-formation-disk', itemId: 'item.mizong-formation-disk', teamWide: true },
   'formation.tianlei': { vfxId: 'item.tianlei-formation-disk', itemId: 'item.tianlei-formation-disk', teamWide: false },
   'formation.xuesha': { vfxId: 'item.xuesha-formation-disk', itemId: 'item.xuesha-formation-disk', teamWide: false },
-  'formation.jingang': { vfxId: 'item.juling-formation-disk', itemId: 'item.jingang-formation-disk', teamWide: true },
-  'formation.gengjin': { vfxId: 'item.tianlei-formation-disk', itemId: 'item.gengjin-formation-disk', teamWide: false },
-  'formation.pojun': { vfxId: 'item.mizong-formation-disk', itemId: 'item.pojun-formation-disk', teamWide: true },
-  'formation.fentian': { vfxId: 'item.xuesha-formation-disk', itemId: 'item.fentian-formation-disk', teamWide: false },
-  'formation.zhenyue': { vfxId: 'item.juling-formation-disk', itemId: 'item.zhenyue-formation-disk', teamWide: false },
+  'formation.jingang': { vfxId: 'item.jingang-formation-disk', itemId: 'item.jingang-formation-disk', teamWide: true },
+  'formation.gengjin': { vfxId: 'item.gengjin-formation-disk', itemId: 'item.gengjin-formation-disk', teamWide: false },
+  'formation.pojun': { vfxId: 'item.pojun-formation-disk', itemId: 'item.pojun-formation-disk', teamWide: true },
+  'formation.fentian': { vfxId: 'item.fentian-formation-disk', itemId: 'item.fentian-formation-disk', teamWide: false },
+  'formation.zhenyue': { vfxId: 'item.zhenyue-formation-disk', itemId: 'item.zhenyue-formation-disk', teamWide: false },
 }
 
 /** 即时战斗丹药 Buff -> 消耗品物品 ID */
@@ -34,13 +34,13 @@ export const PILL_BUFF_TO_ITEM: Readonly<Record<string, string>> = {
   'buff.peiyuan': 'item.peiyuan-pill',
 }
 
-/** 阵法反击/周期触发事件 abilityId -> 触发态 VFX 注册 ID */
+/** 阵法反击/周期触发事件 abilityId -> 触发态专属 PixelFX V2 注册 ID */
 export const FORMATION_PROC_MAP: Readonly<Record<string, string>> = {
   'item.tianlei-formation-disk': 'item.tianlei-formation-disk.proc',
   'item.xuesha-formation-disk': 'item.xuesha-formation-disk.proc',
-  'item.gengjin-formation-disk': 'item.tianlei-formation-disk.proc',
-  'item.fentian-formation-disk': 'item.xuesha-formation-disk.proc',
-  'item.zhenyue-formation-disk': 'item.tianlei-formation-disk.proc',
+  'item.gengjin-formation-disk': 'item.gengjin-formation-disk.proc',
+  'item.fentian-formation-disk': 'item.fentian-formation-disk.proc',
+  'item.zhenyue-formation-disk': 'item.zhenyue-formation-disk.proc',
 }
 
 /** 阵法物品 ID -> 阵法 Buff ID（用于联动当前激活阵盘 handle） */

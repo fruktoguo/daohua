@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>道化太初 · 战斗演武画廊 V2 (PixelFX 全量版)</title>
+  <link rel="stylesheet" href="./v2.css" />
+</head>
+<body>
+  <div class="gallery-app" id="v2App" data-mode="landscape">
+    <!-- ================= 顶部导航栏（原版画廊骨架 + V2 调试控件） ================= -->
+    <header class="gallery-topbar">
+      <div class="gallery-brand">
+        <div class="gallery-brand-seal">演武</div>
+        <div>
+          <h1>道化太初 · 战斗演武画廊 V2</h1>
+          <p class="gallery-subtitle">PixelFX 双缓冲像素引擎 · 全功法、丹符阵、Buff 与金丹五重雷劫</p>
+        </div>
+      </div>
+
+      <div class="gallery-topbar-metrics">
+        <span class="hud-pill is-accent" id="hudFps">休眠 0% CPU</span>
+        <span class="hud-pill" id="hudMs">0.0 ms</span>
+        <span class="hud-pill" id="hudGrid">0×0 px</span>
+        <span class="hud-pill" id="hudParticles">粒子 0</span>
+        <span class="hud-pill" id="hudPersistent">常驻 0</span>
+      </div>
+
+      <div class="gallery-topbar-actions">
+        <div class="seg-group" role="group" aria-label="视图模式">
+          <button type="button" class="seg-btn is-active" data-mode-btn="landscape">横屏</button>
+          <button type="button" class="seg-btn" data-mode-btn="portrait">竖屏</button>
+        </div>
+        <div class="seg-group" role="group" aria-label="对阵规模">
+          <button type="button" class="seg-btn" data-size-btn="1">1v1</button>
+          <button type="button" class="seg-btn is-active" data-size-btn="3">3v3</button>
+          <button type="button" class="seg-btn" data-size-btn="5">5v5</button>
+        </div>
+        <div class="seg-group" role="group" aria-label="像素粒度">
+          <button type="button" class="seg-btn" data-scale-btn="0.5" title="极细高清（16× 密度，总体大小不变）">0.5x</button>
+          <button type="button" class="seg-btn" data-scale-btn="1" title="4× 精细密度（像素格 1/4 面积，总体大小不变）">1x</button>
+          <button type="button" class="seg-btn is-active" data-scale-btn="2" title="原版复古像素粒度（默认 · 正式服同款）">2x</button>
+          <button type="button" class="seg-btn" data-scale-btn="3" title="粗颗粒像素粒度（总体大小不变）">3x</button>
+        </div>
+        <div class="seg-group" role="group" aria-label="播放倍速">
+          <button type="button" class="seg-btn is-active" data-speed-btn="1">1.0x</button>
+          <button type="button" class="seg-btn" data-speed-btn="0.45">0.45x</button>
+        </div>
+        <button type="button" class="btn-ctl is-active" id="btnRandomTarget" title="每次施法随机抽取主目标，检测精准落点与主次分层">目标：随机主目标</button>
+        <button type="button" class="btn-ctl" id="btnClearPersistent" title="清除场上全部挂身 Buff、地面阵盘与心法周天常驻态">清常驻</button>
+        <button type="button" class="btn-ctl" id="btnThemeToggle">亮色</button>
+        <button type="button" class="btn-ctl is-danger" id="btnReset">重置战局</button>
+      </div>
+    </header>
+
+    <!-- ================= 主演武区（左：原版宽舞台 + 底部全量图鉴台；右：详解与战报） ================= -->
+    <main class="gallery-main" id="galleryMain">
+      <section class="gallery-center-col" id="centerCol">
+        <!-- 手机外框壳（横屏透明铺满，竖屏展示真实手机比例 + 竖屏全屏按钮） -->
+        <div class="stage-viewport-wrap" id="stageViewportWrap">
+          <div class="stage-device-frame" id="stageDeviceFrame">
+            <!-- 仅竖屏 / 竖屏全屏可见的顶栏（还原真实网页战斗顶条 + 竖屏全屏专注按钮） -->
+            <div class="portrait-battle-head" id="portraitBattleHead">
+              <span class="pbh-title">演武场 · 竖屏实景</span>
+              <div class="pbh-right">
+                <span class="pbh-meta" id="portraitHudMeta">休眠 · 0×0</span>
+                <button
+                  type="button"
+                  class="portrait-fs-btn"
+                  id="btnPortraitFullscreen"
+                  title="切换竖屏全屏专注模式"
+                  aria-label="切换竖屏全屏专注模式"
+                >
+                  <svg class="icon-expand" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                  </svg>
+                  <svg class="icon-collapse" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- 双层 PixelFX 演武舞台（完全对齐原版宽舞台 + 角色卡 + 实时 Buff 胶囊） -->
+            <div class="arena-shell" id="arenaShell">
+              <div class="vfx-ground-overlay" id="vfxGroundOverlay" aria-hidden="true"></div>
+
+              <div class="combat-arena-field arena-field" id="arenaField">
+                <div class="arena-column is-allies" id="allyColumn">
+                  <div class="arena-column-title">我方道友（点击选为施法主控）</div>
+                  <div class="arena-unit-list" id="allyUnitsContainer"></div>
+                </div>
+                <div class="arena-column is-enemies" id="enemyColumn">
+                  <div class="arena-column-title">妖邪敌阵 / 劫云（点击锁定主目标）</div>
+                  <div class="arena-unit-list" id="enemyUnitsContainer"></div>
+                </div>
+              </div>
+
+              <div class="vfx-stage-overlay" id="vfxOverlay" aria-hidden="true"></div>
+              <div class="v2-float-layer" id="floatLayer" aria-hidden="true"></div>
+
+              <!-- 底部阵盘驻场胶囊栏 -->
+              <div class="arena-formation-hud" id="formationHud"></div>
+            </div>
+
+            <!-- 仅竖屏全屏专注态下出现的底部悬浮精选点播条（不切出全屏即可直接测试所有分类核心招！） -->
+            <div class="portrait-fs-dock" id="portraitFsDock">
+              <div class="portrait-fs-dock-bar">
+                <span class="pfs-dock-stat" id="pfsDockStat">竖屏全屏 · 就绪</span>
+                <div class="pfs-dock-actions">
+                  <button type="button" class="pfs-mini-btn" id="btnPfsSpeed">0.45x</button>
+                  <button type="button" class="pfs-mini-btn" id="btnPfsClear">清常驻</button>
+                  <button type="button" class="pfs-mini-btn" id="btnTogglePfsDock">收起招式</button>
+                </div>
+              </div>
+              <div class="pfs-cat-row" id="pfsCatRow"></div>
+              <div class="pfs-skill-strip" id="pfsSkillStrip"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 原版同款底部全量操作台：快捷栏 + 10 大分类标签 + 检索 + 全量特效卡片网格 -->
+        <section class="gallery-console" id="actionConsole">
+          <div class="console-top-row">
+            <div class="console-tabs" id="consoleTabs" role="tablist"></div>
+            <div class="console-search-wrap">
+              <input type="search" class="console-search" id="catalogSearch" placeholder="搜索招式 / 丹药 / 符阵 / Buff / 雷劫..." />
+            </div>
+          </div>
+          <div class="console-catalog-grid" id="catalogGrid"></div>
+        </section>
+      </section>
+
+      <!-- 原版同款右侧检视器：招式详解 + 演武实时战报 -->
+      <aside class="gallery-sidebar" id="gallerySidebar">
+        <section class="inspector-card" id="detailCard">
+          <div class="inspector-header">
+            <h2>招式与器物详解</h2>
+            <span class="inspector-tag" id="detailTag">就绪</span>
+          </div>
+          <div class="inspector-body" id="detailBody"></div>
+        </section>
+
+        <section class="inspector-card is-log-card">
+          <div class="inspector-header">
+            <h2>演武实时战报</h2>
+            <button type="button" class="btn-mini" id="btnClearLog">清空</button>
+          </div>
+          <div class="combat-log-list" id="combatLog"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- 1. PixelFX 双缓冲核心引擎 -->
+  <script src="./engine/pixelfx-core.js"></script>
+
+  <!-- 2. 首批 10 大标杆招式 -->
+  <script src="./fx/01-heavy-slash.js"></script>
+  <script src="./fx/02-tianlei-po.js"></script>
+  <script src="./fx/03-huoyan-fengbao.js"></script>
+  <script src="./fx/04-heavy-clouds.js"></script>
+  <script src="./fx/05-star-piercer.js"></script>
+  <script src="./fx/06-tide.js"></script>
+  <script src="./fx/07-blazing-blast.js"></script>
+  <script src="./fx/08-zhuiyue.js"></script>
+  <script src="./fx/09-guixu.js"></script>
+  <script src="./fx/10-qingping-melody.js"></script>
+
+  <!-- 3. 金丹渡劫 · 五阶天雷与五大渡劫 Buff -->
+  <script src="./fx/11-tribulation-thunders.js"></script>
+
+  <!-- 4. 全量外功绝学与内功法术 -->
+  <script src="./fx/12-physical-all.js"></script>
+  <script src="./fx/13-spell-all.js"></script>
+
+  <!-- 5. 全量战斗丹药、符箓与阵盘(含触发反击) -->
+  <script src="./fx/14-consumables-pills.js"></script>
+  <script src="./fx/15-consumables-talismans.js"></script>
+  <script src="./fx/16-consumables-formations.js"></script>
+
+  <!-- 6. 战内核心 Buff / Debuff 与 16 门内功心法周天 -->
+  <script src="./fx/17-buffs-all.js"></script>
+  <script src="./fx/18-internal-arts.js"></script>
+
+  <!-- 7. 普攻五式、妖兽三技、特质反应与通用反馈 -->
+  <script src="./fx/19-feedback-and-monsters.js"></script>
+
+  <!-- 8. 画廊主控制器 -->
+  <script src="./v2-app.js"></script>
+</body>
+</html>

@@ -466,9 +466,9 @@
 
 - **适用场景**：
   - 历练遭遇战/组队讨伐/斗法回放中功法出手（含 0ms 瞬发技与「斩玉→踏云」移形变招）、内功心法入战护体、战斗特质反应（`trait.xuyi` 蓄意爆发 / `trait.ranhun` 燃烧灼烧）、消耗品（雷击符/战斗丹药/常驻阵盘及反击 `.proc`）、普攻暴击、吟唱前摇、复活与尸体消散的双层 High-DPI Canvas 2D 流体粒子演出；统一走 `frontend/src/vfx/` 模块，禁止在 `CombatArena` 或其他业务组件内硬编码技能特效。
-  - **单一真源**：引擎内核（`core.js` v2.3.0）和特效脚本位于 `docs/design/战斗演武画廊/vfx/`（`feedback.js`、`abilities/*.js`、`consumables/*.js`）；覆盖正式配表全部 30 门主动技（含「踏云」共 31 态）和 16 门心法。前端经 Vite `import.meta.glob(eager)` 直接载入，在 `mount(..., { mode: 'production' })` 挂载；改画廊脚本即同步改正式页面演出。
+  - **单一真源**：双缓冲像素引擎内核（`pixelfx-core.js` + 正式生产桥接 `pixelfx-prod-adapter.js`，固定 `2x` 原版复古像素密度）与全部特效包位于 `docs/design/战斗演武画廊/v2/`（`engine/` + `fx/01..19.js`）；覆盖正式配表全部 55 门功法（含「踏云」、16 门内功心法、5 阶金丹渡劫雷劫）、21 项丹药/符箓、9 张常驻阵盘（含 5 种反击 `.proc`）、特质/装备反应、通用反馈与全部战内 Buff。前端经 `pixelCore.ts -> pixelModules.ts -> pixelAdapter.ts` 静态依赖链由 Vite `import.meta.glob(eager)` 确定性载入，以 `mount(..., { mode: 'production' })` 挂载。
   - **双层叠加架构**：底层地面画布 `.vfx-ground-overlay`（`z-index: 1`，位于 `.combat-arena-field` 下方）承接脚下法阵/阵盘/地裂/波纹；高层天幕画布 `.vfx-stage-overlay`（`z-index: 8`，位于角色上方、顶栏操作区 `.combat-arena-top-actions` 与弹窗下方）承接刀光/雷霆/流光飞弹/爆发粒子。
-  - **模块化注册**：`vfx/abilities/*.js` 与 `vfx/consumables/*.js` 向 `window.DaohuaVFXModules` 推入 `VFX.register('id', handler)`；新增功法时同步登记画廊 `vfx/catalog.js`，新脚本加入画廊 `index.html`，正式前端由 glob 自动发现。`frontend/src/vfx/vfxRouting.test.mjs` 以正式功法配表查漏并检查横竖屏渲染。
+  - **模块化注册**：`v2/fx/*.js` 通过 `DaoHuaPixelFX.register(def)` 与 `registerAlias` 注册；新增功法时同步在 `v2/fx/` 注册并加入 `v2/index.html`，正式前端由 glob 自动发现。`frontend/src/vfx/vfxRouting.test.mjs` 以正式功法配表查漏并检查 2x 复古密度、持久句柄与横竖屏渲染。
   - **演出上下文 `VfxPlayContext`**：`{side, casterEl, targetEl, targetEls, allyEls, enemyEls, ability, castMs, morphed, formationHandle, after}` 由桥接层在出手时刻结合 `data-actor-key` 解析（兼容 `.arena-actor-card` `--arena-scale` 与竖屏纵列坐标系），技能模块只做纯粒子演出，不写结算。
   - **触发源**：玩家/盟友/敌方吟唱 `castingAbilityId`/`pendingAbilityId`（即播 `feedback.castRing`）；开战/进入斗法首帧为 0 号位装配心法的单位触发一次内功心法周天护体演出（`playInternalArtIntro`）；`recentCombatEvents` / `duel.events` 事件流驱动全部主动技（同拍多目标聚合、吸血自疗排重、`allAllies`/`lowestHitpointsAlly` 零伤辅疗目标展开）、变招踏云、特质事件（`trait.xuyi`/`trait.ranhun`）、天雷/血煞阵盘反击 `.proc` 及普攻/暴击/闪避；消耗品冷却跃迁与战内 Buff 同步驱动 6 种丹药、雷击符与 4 种常驻阵盘启停；全部按 signature 防重，未知 `abilityId` 回退 `feedback.burst`。
   - **结算边界**：伤害跳字/血条碎条/权威受击震颤/出手动作由服务端快照驱动的既有组件（`ArenaResource`/`ArenaActor`）承担；生产模式下引擎自动屏蔽演示性 `floatText`/`defeat`/`revive` 状态类突变，绝不篡改真实战斗状态。
@@ -477,8 +477,8 @@
   - **尸体消散**：波次清空转入搜寻相位后服务端即清空 `enemies[]`，`CombatArena` 缓存战斗相位末帧敌方阵容继续以尸体形态（`is-dead`、不可交互）展示至寻敌倒数 1 秒，到点调 `CombatVfxRuntime.playCorpseDissipate()` 对全部 `.arena-actor--enemy` 播 `feedback.defeat` Canvas 残魂碎片与灵雾，槽位 CSS 淡出（`arena-corpse-dissipate` + `--corpse-fade-ms`）同步收束至新一波入场。
   - **后台防积压与可见性基线同步**：`useCombatVfx`、`CombatVfxRuntime`、`core.js` 生产模式及 `ArenaActor`/`ArenaResource` 均接入页面页签隐藏态（`hidden`）与浏览器标签页可见性（`document.visibilityState`）联合门控；切至其它页签或浏览器切后台时立即停用调度并调用 `clearBattle()` 清空在途定时器/rAF/粒子/法阵，期间抵达的事件经 `markHandledCombatEvents` 静默推进基线；恢复可见时按最新快照重建基线（仅恢复实时吟唱与常驻阵盘，绝不补播切走期间积累的历史特效或动作）。
   - **左上角「特效」切换胶囊与无动画模式**：`CombatArena` 顶部左侧操作区（`.combat-arena-top-actions-left`）提供紧凑「特效」切换胶囊（`.combat-vfx-toggle`），状态由 `useCombatVfxStore` 持久化至 `localStorage`（`daohua.combatVfxEnabled`）。关闭时 `.combat-arena-shell.is-vfx-disabled` 立即停用 Canvas 双层覆盖层、角色出招/受击/闪避动作、血条断裂切片、尸体消散动画及暴击/破招光效标签，去除击中前摇等待，仅保留简洁正常的伤害/治疗/闪避数字飘字与常规血蓝/行动读条推进。
-- **模块源码**：[`frontend/src/vfx/`](../../frontend/src/vfx/)（`engine.ts` Canvas v2.3.0 TS 门面 · `useCombatVfx.ts` React 全通道桥接 · `index.ts` 运行时与锚点/常驻阵管理 · `vfxRouting.ts` 纯规则映射）与 [`frontend/src/game/combatVfxStore.ts`](../../frontend/src/game/combatVfxStore.ts)；**脚本真源** [`docs/design/战斗演武画廊/vfx/`](../../docs/design/战斗演武画廊/vfx/)
-- **样式文件**：[`frontend/src/styles/vfx.css`](../../frontend/src/styles/vfx.css)（`.vfx-ground-overlay`/`.vfx-stage-overlay`/`.combat-vfx-toggle`/`.is-vfx-disabled`/顶栏层级保护）
+- **模块源码**：[`frontend/src/vfx/`](../../frontend/src/vfx/)（`pixelCore.ts` / `pixelModules.ts` / `pixelAdapter.ts` / `engine.ts` PixelFX V2 TS 门面 · `useCombatVfx.ts` React 全通道桥接 · `index.ts` 运行时与锚点/常驻阵管理 · `vfxRouting.ts` 纯规则映射）与 [`frontend/src/game/combatVfxStore.ts`](../../frontend/src/game/combatVfxStore.ts)；**脚本真源** [`docs/design/战斗演武画廊/v2/`](../../docs/design/战斗演武画廊/v2/)
+- **样式文件**：[`frontend/src/styles/vfx.css`](../../frontend/src/styles/vfx.css)（`.vfx-ground-overlay`/`.vfx-stage-overlay`/`.pixelfx-canvas`/`.combat-vfx-toggle`/`.is-vfx-disabled`/顶栏层级保护）
 - **接入方式**：`CombatArena` shell 挂 `ref` + 渲染 `<div className="vfx-ground-overlay"/>` 与 `<div className="vfx-stage-overlay"/>` + `useCombatVfx(shellRef, overlayRef, groundOverlayRef, { hidden, enabled })`；返回值是运行时 ref，供快照调度之外的一次性演出（尸体消散）主动触发。
 - **注意**：`vite.config.ts` 的 `server.fs.allow: ['..']` 为 dev server serve 仓库根共享脚本所必需，勿删。
 
@@ -791,3 +791,35 @@
   - **横竖屏自适配挂载**：横屏时置于顶栏 `.topbar-actions` 最左侧（`variant="topbar"`，外层 `FloatingTooltip` 启用 `displayContents`，点击直达「历练」页）；竖屏（`@media (orientation: portrait)`）下隐藏顶栏胶囊避免挤压 `.topbar` 第一行，改为在「历练」页标题栏（`.exploration-header`）右侧渲染同款胶囊（`variant="panel"`，非按钮锚点以保证触屏轻触与桌面悬停均可直接唤起恢复倒计时浮层）。
 - **组件源码**：[`frontend/src/App.tsx`](../../frontend/src/App.tsx)（`TiliBadge`、`TopBar`、`ExplorationPage`）
 - **样式文件**：[`frontend/src/styles/dungeon.css`](../../frontend/src/styles/dungeon.css)（搜索 `.topbar-tili-btn`、`.exploration-header`）
+
+---
+
+## 49. 战斗释放条件编辑器与紧凑文本编解码器 (`CombatTriggerEditor` / `triggerTextCodec`)
+
+- **适用场景**：
+  - 功法槽、战斗消耗品（药品/通用/术法符箓）、角色配装预设与离线战斗预演统一复用的释放条件配置弹窗 -> `CombatTriggerEditor`
+  - **支持特性**：
+    - 全词表原位微标签下拉（含状态搜索、`casting-ability` 读条与停普攻、`casting-remaining-seconds` 剩余读条时间小数秒输入）；
+    - 相邻条件「且（AND）/ 或（OR）」双态逻辑切换胶囊（`.combat-trigger-logic-toggle`，AND 优先级高于 OR，总览调用 `describeCombatTriggerList` 自动按组加括号）；
+    - 每条条件独立「复制」与「粘贴替换」（保留该行原有 `logic` 连接符，无剪贴板读权限或内容校验失败时原地展开 `.combat-trigger-inline-paste` 微型兜底输入框）；
+    - 顶部规则总览集成「复制全部」「粘贴全部」与可展开的完整文本编辑框（`.combat-trigger-text-panel`，双向同步、实时校验并定位到行号报中文错误）。
+  - 纯函数文本编解码器（`formatSingleCombatTriggerText` / `formatCombatTriggersText` / `parseSingleCombatTriggerText` / `parseCombatTriggersText`）支持多行与分号单行拼接及重名 `名称|ID` 消歧，实现 100% 精确无损往返 -> `triggerTextCodec.ts`
+- **组件与纯逻辑源码**：
+  - [`frontend/src/components/CombatTriggerEditor.tsx`](../../frontend/src/components/CombatTriggerEditor.tsx)
+  - [`frontend/src/game/triggerTextCodec.ts`](../../frontend/src/game/triggerTextCodec.ts)
+  - [`frontend/src/game/format.ts`](../../frontend/src/game/format.ts)（`describeCombatTrigger` / `describeCombatTriggerList`）
+- **样式文件**：[`frontend/src/styles.css`](../../frontend/src/styles.css)（搜索 `.combat-trigger-*`）、[`frontend/src/styles/theme.css`](../../frontend/src/styles/theme.css)
+
+---
+
+## 50. 金丹十五道途面板与通用独立乘区展示 (`JindanPanel` / `independentMultiplierLayers`)
+
+- **适用场景**：
+  - 内视「根基 → 金丹」子页（`Lv.42` 起可见）：复用 `OptionToggle`（四脉筛选：全部/攻伐/疾行/镇守/奇道）、`FloatingTooltip`（专属天劫磨炼与规则悬停长句收拢）与 `Modal`（引动天劫二次确认及队列清空警告） -> `JindanPanel`
+  - 通用基础属性独立乘区芯片组（`CombatAttributePanel` 基础属性区底部自动遍历 `attributes.independentMultiplierLayers`，当前承载「灵根」与「金丹」两层，未来新增境界独立乘区零改动自动展示） -> `.independent-layers-row` / `.independent-layer-chip`
+  - 金丹道果牌匾徽章（内视头部与角色名片 `PlayerCardModal` 复用 `丹成九品·天诛` 牌匾） -> `.jindan-title-badge`
+  - 战场九重天劫进度横幅（`CombatArena` 复用 `.arena-dungeon-banner` 结构，配 `.arena-tribulation-banner` 与九格进度灯珠；归寂时间冻结态挂接 `.arena-actor.is-time-frozen`）
+- **组件与纯逻辑源码**：
+  - [`frontend/src/components/JindanPanel.tsx`](../../frontend/src/components/JindanPanel.tsx)
+  - [`frontend/src/game/jindanCalculations.ts`](../../frontend/src/game/jindanCalculations.ts)
+- **样式文件**：[`frontend/src/styles/jindan.css`](../../frontend/src/styles/jindan.css)（含深/浅双主题与 `≤720px` 竖屏自适应）

@@ -94,6 +94,7 @@ function isFrontendImpactPath(filePath) {
     filePath.startsWith('frontend/') ||
     filePath.startsWith('src/Protocol/') ||
     filePath.startsWith('config/game-data/') ||
+    filePath.startsWith('docs/design/战斗演武画廊/v2/') ||
     filePath.startsWith('docs/design/战斗演武画廊/vfx/') ||
     filePath === 'scripts/gen-simulator-catalog.mjs' ||
     filePath === 'scripts/export-i18n-csv.mjs' ||

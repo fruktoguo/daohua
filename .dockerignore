@@ -16,8 +16,11 @@ artifacts
 docs
 !docs/design
 !docs/design/战斗演武画廊
-!docs/design/战斗演武画廊/vfx
-!docs/design/战斗演武画廊/vfx/**
+!docs/design/战斗演武画廊/v2
+!docs/design/战斗演武画廊/v2/engine
+!docs/design/战斗演武画廊/v2/engine/**
+!docs/design/战斗演武画廊/v2/fx
+!docs/design/战斗演武画廊/v2/fx/**
 art
 tests
 temp

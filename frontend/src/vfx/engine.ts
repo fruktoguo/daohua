@@ -1,16 +1,13 @@
 /**
- * 正式战斗前端 Canvas 2D V2 特效引擎桥接层。
+ * 正式战斗前端 PixelFX V2（2x 原版复古密度）双缓冲像素特效引擎桥接层。
  *
- * 通过 Vite `import.meta.glob` 直接挂载 `docs/design/战斗演武画廊/vfx/` 唯一真源：
- * - 零复制：功法、心法、战斗反馈、特质与消耗品特效直接复用演武画廊脚本；
- * - 零侧效导入报错：规避 `tsconfig.app.json` 的 `noUncheckedSideEffectImports` 限制；
- * - 宿主隔离：以 `mode: 'production'` 挂载，关闭画廊模拟浮动数字与假死亡样式，严格服从服务端权威结算。
+ * 通过 Vite `import.meta.glob` 按静态依赖链直接挂载 `docs/design/战斗演武画廊/v2/` 唯一真源：
+ * - 零复制：功法、心法、五阶渡劫雷劫、丹药、符箓、九大阵盘与反击、通用反馈直接复用 V2 演武画廊脚本；
+ * - 严格顺序：`pixelCore` -> `pixelModules` -> `pixelAdapter` 确保 ESM 打包顺序 100% 确定；
+ * - 宿主隔离：以 `mode: 'production'`（固定 2x 原版复古粒度）挂载，严格服从服务端权威结算。
  */
 
-const SHARED_CORE_MODULES = import.meta.glob('../../../docs/design/战斗演武画廊/vfx/core.js', { eager: true })
-const SHARED_FEEDBACK_MODULES = import.meta.glob('../../../docs/design/战斗演武画廊/vfx/feedback.js', { eager: true })
-const SHARED_ABILITY_MODULES = import.meta.glob('../../../docs/design/战斗演武画廊/vfx/abilities/*.js', { eager: true })
-const SHARED_CONSUMABLE_MODULES = import.meta.glob('../../../docs/design/战斗演武画廊/vfx/consumables/*.js', { eager: true })
+import { PIXEL_FX_ADAPTER_READY } from './pixelAdapter'
 
 export interface VfxSkillDescriptor {
   readonly id?: string
@@ -91,16 +88,8 @@ let sharedModulesEnsured = false
  * 返回全局 `window.DaohuaVFX` 实例。
  */
 export function resolveSharedDaohuaVfx(): DaohuaVfxGlobalApi | null {
-  if (!sharedModulesEnsured) {
-    // 显式读取各 glob 键计数，防止开启 noUnusedLocals 或摇树时裁剪侧效模块
-    const totalLoaded =
-      Object.keys(SHARED_CORE_MODULES).length +
-      Object.keys(SHARED_FEEDBACK_MODULES).length +
-      Object.keys(SHARED_ABILITY_MODULES).length +
-      Object.keys(SHARED_CONSUMABLE_MODULES).length
-    if (totalLoaded > 0) {
-      sharedModulesEnsured = true
-    }
+  if (!sharedModulesEnsured && PIXEL_FX_ADAPTER_READY) {
+    sharedModulesEnsured = true
   }
   const api = typeof window !== 'undefined' ? (window.DaohuaVFX ?? null) : null
   if (api && typeof api.flushModules === 'function') {

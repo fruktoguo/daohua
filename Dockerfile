@@ -16,12 +16,15 @@ COPY config/game-data/ /src/config/game-data/
 COPY scripts/gen-simulator-catalog.mjs /src/scripts/gen-simulator-catalog.mjs
 COPY scripts/export-i18n-csv.mjs /src/scripts/export-i18n-csv.mjs
 COPY scripts/gen-asset-manifest.mjs /src/scripts/gen-asset-manifest.mjs
-COPY docs/design/战斗演武画廊/vfx/ /src/docs/design/战斗演武画廊/vfx/
+COPY docs/design/战斗演武画廊/v2/engine/ /src/docs/design/战斗演武画廊/v2/engine/
+COPY docs/design/战斗演武画廊/v2/fx/ /src/docs/design/战斗演武画廊/v2/fx/
 RUN if [ "${REQUIRE_PRIVATE_MODULES}" = "1" ]; then \
       test -f /src/frontend/src/private-impl/index.ts \
       && ./node_modules/.bin/tsc -p tsconfig.private-impl.json --noEmit; \
     fi \
-    && test -n "$(find /src/docs/design/战斗演武画廊/vfx/abilities /src/docs/design/战斗演武画廊/vfx/consumables -maxdepth 1 -name '*.js' -print -quit)" \
+    && test -f /src/docs/design/战斗演武画廊/v2/engine/pixelfx-core.js \
+    && test -f /src/docs/design/战斗演武画廊/v2/engine/pixelfx-prod-adapter.js \
+    && test -n "$(find /src/docs/design/战斗演武画廊/v2/fx -maxdepth 1 -name '*.js' -print -quit)" \
     && npm run build \
     && grep -rq "DaohuaVFX" /src/frontend/dist/assets/
 

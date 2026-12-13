@@ -24,6 +24,18 @@
   pointer-events: none;
 }
 
+/* PixelFX 双缓冲像素画布（2x 原版复古密度 · 锐利近邻缩放铺满舞台） */
+.pixelfx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
 /* 保证战场顶部操作栏（特效开关/统计/模拟器/停止）层级高于天幕粒子层 */
 .combat-arena-shell > .combat-arena-top-actions {
   position: relative;

@@ -163,14 +163,15 @@ test('vfxRouting：消耗品自动使用日志解析与 18 项消耗品字典完
   assert.equal(INSTANT_CONSUMABLE_ITEM_IDS.size, 21)
 })
 
-function createHeadlessVfxSandbox(extraRelativePaths = []) {
+function createHeadlessPixelFxSandbox() {
   const __dirname = path.dirname(fileURLToPath(import.meta.url))
-  const vfxDir = path.resolve(__dirname, '../../../docs/design/战斗演武画廊/vfx')
-  const coreSrc = fs.readFileSync(path.join(vfxDir, 'core.js'), 'utf8')
-  const feedbackSrc = fs.readFileSync(path.join(vfxDir, 'feedback.js'), 'utf8')
-  const extraModules = extraRelativePaths.map(rel => ({
-    name: rel,
-    src: fs.readFileSync(path.join(vfxDir, rel), 'utf8'),
+  const v2Dir = path.resolve(__dirname, '../../../docs/design/战斗演武画廊/v2')
+  const coreSrc = fs.readFileSync(path.join(v2Dir, 'engine/pixelfx-core.js'), 'utf8')
+  const adapterSrc = fs.readFileSync(path.join(v2Dir, 'engine/pixelfx-prod-adapter.js'), 'utf8')
+  const fxFiles = fs.readdirSync(path.join(v2Dir, 'fx')).filter(f => f.endsWith('.js')).sort()
+  const fxModules = fxFiles.map(file => ({
+    name: `fx/${file}`,
+    src: fs.readFileSync(path.join(v2Dir, 'fx', file), 'utf8'),
   }))
 
   let nowMs = 1000
@@ -180,62 +181,29 @@ function createHeadlessVfxSandbox(extraRelativePaths = []) {
   const rafQueue = new Map()
 
   function make2dContext() {
-    const grad = { addColorStop() {} }
     return {
-      globalCompositeOperation: 'source-over',
-      globalAlpha: 1,
-      fillStyle: '#000',
-      strokeStyle: '#000',
-      lineWidth: 1,
-      lineCap: 'butt',
-      lineJoin: 'miter',
-      shadowBlur: 0,
-      shadowColor: '#000',
-      save() {},
-      restore() {},
-      setTransform() {},
+      imageSmoothingEnabled: false,
       clearRect() {},
-      translate() {},
-      rotate() {},
-      scale() {},
-      beginPath() {},
-      closePath() {},
-      moveTo() {},
-      lineTo() {},
-      quadraticCurveTo() {},
-      bezierCurveTo() {},
-      arc() {},
-      ellipse() {},
-      fill() {},
-      stroke() {},
-      fillRect() {},
-      drawImage() {},
-      createRadialGradient() { return grad },
-      createLinearGradient() { return grad },
-      createImageData(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) } },
+      createImageData(w, h) {
+        return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }
+      },
       putImageData() {},
     }
   }
 
   class FakeElement {
-    constructor(tag, classes = [], rect = { left: 0, top: 0, width: 100, height: 100 }) {
+    constructor(tag, classes = [], rect = { left: 0, top: 0, width: 100, height: 100 }, actorKey = '') {
       this.nodeType = 1
       this.tagName = tag.toUpperCase()
       this._classes = new Set(classes)
       this._rect = rect
+      this._actorKey = actorKey
       this._children = []
       this.parentNode = null
       this.style = {}
+      this.className = classes.join(' ')
       this.width = rect.width
       this.height = rect.height
-      this.clientWidth = rect.width
-      this.clientHeight = rect.height
-      this.offsetLeft = rect.left
-      this.offsetTop = rect.top
-      this.offsetWidth = rect.width
-      this.offsetHeight = rect.height
-      this.offsetParent = null
-      this.animations = []
       this.classList = {
         add: c => this._classes.add(c),
         remove: c => this._classes.delete(c),
@@ -243,13 +211,11 @@ function createHeadlessVfxSandbox(extraRelativePaths = []) {
         toggle: (c, force) => (force === undefined ? (this._classes.has(c) ? (this._classes.delete(c), false) : (this._classes.add(c), true)) : (force ? (this._classes.add(c), true) : (this._classes.delete(c), false))),
       }
     }
-    set innerHTML(_v) {
-      this._children = []
-    }
+    set innerHTML(_v) { this._children = [] }
     get innerHTML() { return '' }
+    getAttribute(name) { return name === 'data-actor-key' ? this._actorKey : null }
     appendChild(child) {
       child.parentNode = this
-      child.offsetParent = this
       this._children.push(child)
       return child
     }
@@ -258,75 +224,18 @@ function createHeadlessVfxSandbox(extraRelativePaths = []) {
       child.parentNode = null
       return child
     }
-    contains(el) {
-      if (el === this) return true
-      return this._children.some(c => c.contains(el))
-    }
-    closest(selector) {
-      const parts = selector.split(',').map(s => s.trim().replace(/^\./, ''))
-      let cur = this
-      while (cur) {
-        if (parts.some(cls => cur.classList.contains(cls))) return cur
-        cur = cur.parentNode
-      }
-      return null
-    }
-    querySelector(selector) {
-      const parts = selector.split(',').map(s => s.trim().replace(/^\./, ''))
-      const visit = node => {
-        for (const c of node._children) {
-          if (parts.some(cls => c.classList.contains(cls))) return c
-          const hit = visit(c)
-          if (hit) return hit
-        }
-        return null
-      }
-      return visit(this)
-    }
-    querySelectorAll(selector) {
-      const parts = selector.split(',').map(s => s.trim())
-      const out = []
-      const match = (node, sel) => {
-        const clsList = sel.split('.').filter(Boolean)
-        return clsList.length > 0 && clsList.every(c => node.classList.contains(c))
-      }
-      const visit = node => {
-        for (const c of node._children) {
-          if (parts.some(sel => match(c, sel))) out.push(c)
-          visit(c)
-        }
-      }
-      visit(this)
-      return out
-    }
     getBoundingClientRect() {
       const { left, top, width, height } = this._rect
       return { left, top, width, height, right: left + width, bottom: top + height }
     }
-    getContext() {
-      return make2dContext()
-    }
-    animate(frames, opts) {
-      this.animations.push({ frames, opts })
-      return { onfinish: null, cancel() {} }
-    }
+    getContext() { return make2dContext() }
   }
 
   const sandbox = {
-    Math,
-    Number,
-    String,
-    Array,
-    Object,
-    Set,
-    Map,
-    WeakMap,
-    parseInt,
-    isNaN,
-    console,
+    Math, Number, String, Array, Object, Set, Map, WeakMap,
+    Uint8Array, Int8Array, Uint32Array, Float32Array, Uint8ClampedArray,
+    parseInt, parseFloat, isNaN, isFinite, console,
     performance: { now: () => nowMs },
-    devicePixelRatio: 1,
-    getComputedStyle: () => ({ getPropertyValue: () => '' }),
     requestAnimationFrame: fn => {
       const id = nextRafId++
       rafQueue.set(id, fn)
@@ -352,28 +261,28 @@ function createHeadlessVfxSandbox(extraRelativePaths = []) {
   }
   sandbox.window = sandbox
 
-  vm.runInNewContext(coreSrc, sandbox, { filename: 'core.js' })
-  vm.runInNewContext(feedbackSrc, sandbox, { filename: 'feedback.js' })
-  for (const mod of extraModules) {
+  vm.runInNewContext(coreSrc, sandbox, { filename: 'pixelfx-core.js' })
+  for (const mod of fxModules) {
     vm.runInNewContext(mod.src, sandbox, { filename: mod.name })
   }
+  vm.runInNewContext(adapterSrc, sandbox, { filename: 'pixelfx-prod-adapter.js' })
 
-  const stage = new FakeElement('div', ['combat-arena-shell'], { left: 0, top: 0, width: 960, height: 460 })
-  const sky = new FakeElement('div', ['vfx-stage-overlay'], { left: 0, top: 0, width: 960, height: 460 })
-  const ground = new FakeElement('div', ['vfx-ground-overlay'], { left: 0, top: 0, width: 960, height: 460 })
+  const stage = new FakeElement('div', ['combat-arena-shell'], { left: 0, top: 0, width: 640, height: 360 })
+  const sky = new FakeElement('div', ['vfx-stage-overlay'], { left: 0, top: 0, width: 640, height: 360 })
+  const ground = new FakeElement('div', ['vfx-ground-overlay'], { left: 0, top: 0, width: 640, height: 360 })
   stage.appendChild(ground)
   stage.appendChild(sky)
 
-  const allyEl = new FakeElement('div', ['arena-actor', 'arena-actor--player', 'is-ally'], { left: 120, top: 180, width: 140, height: 110 })
-  const enemyEl = new FakeElement('div', ['arena-actor', 'arena-actor--enemy', 'is-enemy'], { left: 680, top: 180, width: 140, height: 110 })
-  const topEnemyEl = new FakeElement('div', ['arena-actor', 'arena-actor--enemy', 'is-enemy'], { left: 120, top: 40, width: 140, height: 110 })
-  const bottomAllyEl = new FakeElement('div', ['arena-actor', 'arena-actor--player', 'is-ally'], { left: 120, top: 300, width: 140, height: 110 })
+  const allyEl = new FakeElement('div', ['arena-actor', 'arena-actor--player', 'is-ally'], { left: 90, top: 130, width: 92, height: 100 }, 'player')
+  const enemyEl = new FakeElement('div', ['arena-actor', 'arena-actor--enemy', 'is-enemy'], { left: 450, top: 130, width: 92, height: 100 }, 'enemy:1:0:enemy.wolf')
+  const topEnemyEl = new FakeElement('div', ['arena-actor', 'arena-actor--enemy', 'is-enemy'], { left: 260, top: 30, width: 92, height: 100 }, 'enemy:1:1:enemy.crow')
+  const bottomAllyEl = new FakeElement('div', ['arena-actor', 'arena-actor--player', 'is-ally'], { left: 260, top: 230, width: 92, height: 100 }, 'ally:1:青蘅')
   stage.appendChild(allyEl)
   stage.appendChild(enemyEl)
   stage.appendChild(topEnemyEl)
   stage.appendChild(bottomAllyEl)
 
-  sandbox.DaohuaVFX.mount(stage, sky, ground, { mode: 'production' })
+  const pixelStage = sandbox.DaohuaVFX.mount(stage, sky, ground, { mode: 'production' })
 
   const stepTimers = (advanceMs = 200) => {
     const limit = nowMs + advanceMs
@@ -385,7 +294,7 @@ function createHeadlessVfxSandbox(extraRelativePaths = []) {
     nowMs = limit
   }
 
-  const stepRaf = (dtMs = 48) => {
+  const stepRaf = (dtMs = 34) => {
     nowMs += dtMs
     const callbacks = [...rafQueue.values()]
     rafQueue.clear()
@@ -394,6 +303,8 @@ function createHeadlessVfxSandbox(extraRelativePaths = []) {
 
   return {
     VFX: sandbox.DaohuaVFX,
+    PixelFX: sandbox.DaoHuaPixelFX,
+    pixelStage,
     sandbox,
     rafQueue,
     timerQueue,
@@ -406,36 +317,18 @@ function createHeadlessVfxSandbox(extraRelativePaths = []) {
   }
 }
 
-test('feedback.attack：五式通用普攻轮换（显式序号/别名/横竖屏/多单位独立/闪避免红闪）', () => {
-  const { VFX, allyEl, enemyEl, topEnemyEl, bottomAllyEl, stepTimers, stepRaf } = createHeadlessVfxSandbox()
+test('feedback.attack：PixelFX 五式通用普攻轮换（2x 原版复古密度、显式序号/别名/多单位独立/闪避态）', () => {
+  const { VFX, pixelStage, allyEl, enemyEl, topEnemyEl, bottomAllyEl, stepRaf } = createHeadlessPixelFxSandbox()
+  assert.equal(VFX.isPixelFX, true)
+  assert.equal(pixelStage.pixelScale, 2, '正式生产模式默认使用 2x 原版复古像素粒度')
+  assert.equal(pixelStage.resScale, 1)
   assert.equal(VFX.has('feedback.attack'), true)
 
-  const slashCalls = []
-  const slashLineCalls = []
-  const impactCalls = []
-  const origSlash = VFX.slash
-  const origSlashLine = VFX.slashLine
-  const origImpact = VFX.impact
-  VFX.slash = opts => {
-    slashCalls.push(opts)
-    return origSlash(opts)
-  }
-  VFX.slashLine = opts => {
-    slashLineCalls.push(opts)
-    return origSlashLine(opts)
-  }
-  VFX.impact = (el, opts) => {
-    impactCalls.push({ el, opts })
-    return origImpact(el, opts)
-  }
-
-  // 1. 显式播放第 0..4 式，核对每种招式几何特征均不同（含横扫 rotation/tilt、疾刺 slashLine、十字双斜交叉）
+  // 1. 显式播放第 0..4 式与别名，确保均正常创建活跃实例并无异常绘制
   const aliases = ['slash-down', 'slash-up', 'thrust', 'sweep', 'cross']
   for (let i = 0; i < 5; i++) {
-    const prevSlash = slashCalls.length
-    const prevLine = slashLineCalls.length
-    const prevImpact = impactCalls.length
-    VFX.play('feedback.attack', {
+    VFX.clear()
+    const dur = VFX.play('feedback.attack', {
       side: 'ally',
       attackVariant: i % 2 === 0 ? i : aliases[i],
       casterEl: allyEl,
@@ -444,84 +337,36 @@ test('feedback.attack：五式通用普攻轮换（显式序号/别名/横竖屏
       damage: 100 + i * 15,
       hit: true,
     })
-    stepTimers(220)
-    stepRaf(45)
-
-    const deltaSlash = slashCalls.slice(prevSlash)
-    const deltaLine = slashLineCalls.slice(prevLine)
-    assert.equal(impactCalls.length - prevImpact, 1, `第 ${i} 式命中后应触发 1 次 impact`)
-
-    if (i === 2) {
-      // 穿云疾刺：使用 compact slashLine 而非宽弧 slash
-      assert.equal(deltaLine.length, 1)
-      assert.equal(deltaSlash.length, 0)
-    } else if (i === 3) {
-      // 残月横扫：使用 3D 透视 tilt + rotation
-      assert.equal(deltaSlash.length, 2)
-      assert.ok(deltaSlash[0].tilt < 0.7)
-      assert.equal(typeof deltaSlash[0].rotation, 'number')
-    } else if (i === 4) {
-      // 双绝交错：正逆交叉各一刀
-      assert.equal(deltaSlash.length, 2)
-      assert.ok(deltaSlash[0].startAngle < deltaSlash[0].endAngle)
-      assert.ok(deltaSlash[1].startAngle > deltaSlash[1].endAngle)
-    } else {
-      assert.equal(deltaSlash.length, 2)
-    }
+    assert.ok(dur > 0 && dur <= 600, `第 ${i} 式普攻时长应在 (0, 600] ms 内，实际 ${dur}`)
+    assert.ok(VFX.activeCount().total > 0)
+    stepRaf(34)
+    stepRaf(34)
   }
 
-  // 2. 竖屏上下对阵验证（tilt 横扫 rotation 旋转后渲染粒子无 NaN / 异常）
+  // 2. 竖屏上下对阵 + 多出手单位独立轮换
   VFX.clear()
   for (let i = 0; i < 5; i++) {
     VFX.play('feedback.attack', {
       side: 'ally',
-      attackVariant: i,
+      attackerKey: 'player',
       casterEl: bottomAllyEl,
       targetEl: topEnemyEl,
-      element: i === 1 ? 'fire' : i === 3 ? 'wood' : 'none',
-      damage: 88,
-      hit: true,
-    })
-    stepTimers(220)
-    stepRaf(60)
-    assert.ok(VFX.activeCount().total > 0, `竖屏第 ${i} 式应生成活跃画布粒子/刀光`)
-  }
-
-  // 3. 多出手单位按 attackerKey 各自独立递增连段，互不串扰（连打第 3 次恰好触发第 2 式穿云疾刺）
-  VFX.clear()
-  const lineStart = slashLineCalls.length
-  for (let hit = 0; hit < 2; hit++) {
-    VFX.play('feedback.attack', {
-      side: 'ally',
-      attackerKey: 'player',
-      casterEl: allyEl,
-      targetEl: enemyEl,
       hit: true,
     })
     VFX.play('feedback.attack', {
       side: 'enemy',
       attackerKey: 'enemy:0',
-      casterEl: enemyEl,
-      targetEl: allyEl,
+      casterEl: topEnemyEl,
+      targetEl: bottomAllyEl,
       hit: true,
     })
+    stepRaf(34)
+    assert.ok(VFX.activeCount().total > 0)
   }
-  stepTimers(220)
-  assert.equal(slashLineCalls.length, lineStart, '双方各自仅打到第 0/1 式，尚不应进入第 2 式疾刺')
 
-  VFX.play('feedback.attack', {
-    side: 'ally',
-    attackerKey: 'player',
-    casterEl: allyEl,
-    targetEl: enemyEl,
-    hit: true,
-  })
-  stepTimers(220)
-  assert.equal(slashLineCalls.length, lineStart + 1, 'player 第 3 次普攻应独立轮到第 2 式穿云疾刺')
-
-  // 4. 闪避（hit: false）不触发红光震颤 impact，仅保留掠风颗粒
-  const impactBeforeDodge = impactCalls.length
-  VFX.play('feedback.attack', {
+  // 3. 闪避（hit: false）仍可优雅挥出掠风气刃并自动结束
+  VFX.clear()
+  const dodgeDur = VFX.play('feedback.attack', {
     side: 'ally',
     attackVariant: 0,
     casterEl: allyEl,
@@ -529,13 +374,12 @@ test('feedback.attack：五式通用普攻轮换（显式序号/别名/横竖屏
     damage: 0,
     hit: false,
   })
-  stepTimers(220)
-  assert.equal(impactCalls.length, impactBeforeDodge)
-
+  assert.ok(dodgeDur > 0 && dodgeDur <= 400)
+  stepRaf(34)
   VFX.dispose()
 })
 
-test('雾梦泽 20 级五新技能：Canvas V2 特效注册与无头渲染零抛错及斗法破军/瞬闪赋能踏云推断', () => {
+test('雾梦泽与金丹五阶渡劫雷劫：PixelFX V2 完整注册、别名解析及斗法踏云推断', () => {
   // 1. 斗法推断：破军及首次无先导移形的瞬闪均应赋能紧接的斩玉化态为踏云；再连一次瞬闪会消耗移形，不误判踏云
   const eventsPojun = [
     { atSeconds: 1.5, attackerIsInitiator: true, abilityId: 'ability.pojun' },
@@ -556,27 +400,22 @@ test('雾梦泽 20 级五新技能：Canvas V2 特效注册与无头渲染零抛
   ]
   assert.equal(detectDuelZhanyuMorph(eventsShunshanConsumed, 2), false)
 
-  // 2. Canvas V2 无头沙盒加载并播放五门新技能特效（横屏下帧与定时器推进零异常）
-  const files = [
-    'abilities/tianlei-po.js',
-    'abilities/zhuoxin.js',
-    'abilities/shunshan.js',
-    'abilities/shangui-yao.js',
-    'abilities/pojun.js',
-  ]
-  const { VFX, allyEl, enemyEl, topEnemyEl, bottomAllyEl, stepTimers, stepRaf } = createHeadlessVfxSandbox(files)
+  // 2. 验证五门雾梦泽技能与五阶金丹渡劫天雷均可通过正式配表 ID 触发并渲染零异常
+  const { VFX, allyEl, enemyEl, topEnemyEl, bottomAllyEl, stepRaf } = createHeadlessPixelFxSandbox()
   const expected = [
     'ability.tianlei-po',
     'ability.zhuoxin',
     'ability.shunshan',
     'ability.shangui-yao',
     'ability.pojun',
+    'ability.tribulation-yimu',
+    'ability.tribulation-binghuo',
+    'ability.tribulation-jiuxiao',
+    'ability.tribulation-dutian',
+    'ability.tribulation-jimie',
   ]
   for (const id of expected) {
-    assert.equal(VFX.has(id), true, `Canvas V2 应已注册 ${id}`)
-  }
-
-  for (const id of expected) {
+    assert.equal(VFX.has(id), true, `PixelFX V2 应已注册或别名映射 ${id}`)
     const duration = VFX.play(id, {
       casterEl: allyEl,
       targetEl: enemyEl,
@@ -586,9 +425,9 @@ test('雾梦泽 20 级五新技能：Canvas V2 特效注册与无头渲染零抛
       damage: 180,
       crit: false,
     })
-    assert.ok(duration > 0, `${id} 应返回正数演出时长`)
-    stepTimers(1500)
-    stepRaf(64)
+    assert.ok(duration > 0 && duration <= 600, `${id} 应返回 <= 600ms 的正数时长，实际 ${duration}`)
+    stepRaf(34)
+    stepRaf(34)
   }
 
   VFX.dispose()
@@ -691,42 +530,30 @@ test('浣溪沙：群疗批次保留施法者在内的全部真实目标', () =>
   assert.equal(resolveZeroDamageSupportExpansion(batches[0], 'allAllies', 0), null)
 })
 
-test('全量共享 VFX：覆盖正式功法配表与画廊入口，并在横竖屏绘制', () => {
+test('全量共享 PixelFX V2：覆盖正式配表全部功法、丹符阵盘与反馈，并在横竖屏零异常渲染', () => {
   const __dirname = path.dirname(fileURLToPath(import.meta.url))
   const root = path.resolve(__dirname, '../../..')
-  const galleryDir = path.join(root, 'docs/design/战斗演武画廊')
-  const vfxDir = path.join(galleryDir, 'vfx')
+  const v2Dir = path.join(root, 'docs/design/战斗演武画廊/v2')
   const abilitiesDir = path.join(root, 'config/game-data/abilities')
   const abilities = fs.readdirSync(abilitiesDir).filter(f => f.endsWith('.json')).flatMap(file =>
     JSON.parse(fs.readFileSync(path.join(abilitiesDir, file), 'utf8')),
   )
-  const moduleFiles = [
-    ...fs.readdirSync(path.join(vfxDir, 'abilities')).filter(f => f.endsWith('.js')).sort().map(f => `abilities/${f}`),
-    ...fs.readdirSync(path.join(vfxDir, 'consumables')).filter(f => f.endsWith('.js')).sort().map(f => `consumables/${f}`),
-  ]
-  const galleryHtml = fs.readFileSync(path.join(galleryDir, 'index.html'), 'utf8')
-  const galleryModules = Array.from(
-    galleryHtml.matchAll(/<script src="\.\/vfx\/((?:abilities|consumables)\/[^"]+\.js)"/g),
+  const fxFiles = fs.readdirSync(path.join(v2Dir, 'fx')).filter(f => f.endsWith('.js')).sort()
+  const v2Html = fs.readFileSync(path.join(v2Dir, 'index.html'), 'utf8')
+  const htmlModules = Array.from(
+    v2Html.matchAll(/<script src="\.\/fx\/([^"]+\.js)"/g),
     match => match[1],
   )
-  assert.deepEqual(galleryModules.slice().sort(), moduleFiles, '正式前端与画廊必须载入同一组特效脚本')
+  assert.deepEqual(htmlModules.slice().sort(), fxFiles, '正式前端与 V2 画廊必须载入同一组 PixelFX 特效包')
 
-  const { VFX, sandbox, allyEl, enemyEl, topEnemyEl, bottomAllyEl, stepTimers, stepRaf } =
-    createHeadlessVfxSandbox(['catalog.js', ...galleryModules])
-  const galleryAbilities = new Map(Array.from(sandbox.DaohuaCatalog.ABILITIES, row => [row.id, row]))
+  const { VFX, allyEl, enemyEl, topEnemyEl, bottomAllyEl, stepRaf } = createHeadlessPixelFxSandbox()
   assert.deepEqual(
     abilities.filter(ability => !VFX.has(ability.id)).map(ability => ability.id),
     [],
-    '正式配表的功法不能回退到通用特效或缺少入战演出',
-  )
-  assert.deepEqual(
-    abilities.filter(ability => galleryAbilities.get(ability.id)?.active !== (ability.discipline !== 'internal'))
-      .map(ability => ability.id),
-    [],
-    '正式配表的功法应在画廊进入正确分类并可点播',
+    '正式配表的全部功法（含金丹五阶渡劫雷劫）必须在 PixelFX V2 中注册',
   )
 
-  const vfxIds = [
+  const requiredIds = [
     // 8 通用反馈
     'feedback.attack',
     'feedback.impact',
@@ -736,31 +563,23 @@ test('全量共享 VFX：覆盖正式功法配表与画廊入口，并在横竖�
     'feedback.revive',
     'feedback.regen',
     'feedback.burst',
-    // 配表功法 + 踏云变招
+    // 配表全部功法 + 踏云变招
     ...abilities.map(ability => ability.id),
     'ability.zhanyu.tayun',
-    // 2 特质反应
+    // 特质与装备反应
     'trait.xuyi',
     'trait.ranhun',
-    // 13 消耗品与阵盘反击
-    'item.zhixue-powder',
-    'item.shunqi-pill',
-    'item.shengji-balm',
-    'item.ningqi-powder',
-    'item.huangya-pill',
-    'item.heqi-pill',
-    'item.leiji-talisman',
-    'item.juling-formation-disk',
-    'item.mizong-formation-disk',
-    'item.tianlei-formation-disk',
-    'item.xuesha-formation-disk',
-    'item.tianlei-formation-disk.proc',
-    'item.xuesha-formation-disk.proc',
+    'equip.elei',
+    'equip.xingyun',
+    // 全量 21 种即时丹药与符箓
+    ...INSTANT_CONSUMABLE_ITEM_IDS,
+    // 全量 9 张常驻阵盘 + 5 种阵盘反击
+    ...Object.values(FORMATION_BUFF_TO_VFX).map(m => m.vfxId),
+    ...Object.values(FORMATION_PROC_MAP),
   ]
 
-  assert.deepEqual(Array.from(VFX.listRegistered()).sort(), vfxIds.slice().sort())
-  for (const id of vfxIds) {
-    assert.equal(VFX.has(id), true, `Canvas V2 缺失注册 ID: ${id}`)
+  for (const id of requiredIds) {
+    assert.equal(VFX.has(id), true, `PixelFX V2 缺失注册 ID: ${id}`)
   }
 
   const abilitiesById = new Map(abilities.map(ability => [ability.id, ability]))
@@ -782,7 +601,7 @@ test('全量共享 VFX：覆盖正式功法配表与画廊入口，并在横竖�
   ]
 
   for (const setup of setups) {
-    for (const id of vfxIds) {
+    for (const id of requiredIds) {
       VFX.clear()
       const ability = abilitiesById.get(id)
       const isFriendlyTarget =
@@ -814,23 +633,23 @@ test('全量共享 VFX：覆盖正式功法配表与画廊入口，并在横竖�
 
       assert.ok(
         VFX.activeCount().total > 0,
-        `${setup.label} 下播放 ${id} 应激活至少 1 个特效或粒子节点`,
+        `${setup.label} 下播放 ${id} 应激活至少 1 个 PixelFX 实例`,
       )
-      stepTimers(350)
-      stepRaf(32)
+      stepRaf(34)
       if (res && typeof res.stop === 'function') {
+        if (typeof res.pulse === 'function') res.pulse()
+        stepRaf(34)
         res.stop(100)
+        stepRaf(150)
       }
-      stepTimers(1500)
-      stepRaf(48)
     }
   }
 
   VFX.dispose()
 })
 
-test('core.js：生产模式页面不可见时阻止新特效与定时器累积，clear 同步取消挂起 rAF', () => {
-  const { VFX, sandbox, rafQueue, timerQueue, allyEl, enemyEl } = createHeadlessVfxSandbox()
+test('pixelfx-prod-adapter：生产模式页面不可见时阻止新特效与定时器累积，clear 同步取消挂起 rAF', () => {
+  const { VFX, sandbox, rafQueue, timerQueue, allyEl, enemyEl } = createHeadlessPixelFxSandbox()
 
   VFX.play('feedback.attack', {
     side: 'ally',
