@@ -718,3 +718,30 @@ test('combatVfxStore：特效开关读写持久化与默认值兜底', async () 
   assert.equal(backing.get(COMBAT_VFX_STORAGE_KEY), 'true')
   assert.equal(readStoredCombatVfxEnabled(mockStorage), true)
 })
+
+test('PixelFX V2 模块导入顺序门禁：防止 Vite eager glob 提升抢跑导致 CombatArena 初始化崩溃', () => {
+  const vfxDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)))
+  const engineSrc = fs.readFileSync(path.join(vfxDir, 'engine.ts'), 'utf8')
+  const coreSrc = fs.readFileSync(path.join(vfxDir, 'pixelCore.ts'), 'utf8')
+  const modulesSrc = fs.readFileSync(path.join(vfxDir, 'pixelModules.ts'), 'utf8')
+  const adapterSrc = fs.readFileSync(path.join(vfxDir, 'pixelAdapter.ts'), 'utf8')
+
+  // 三个子模块各用 import.meta.glob(..., { eager: true }) 时，内部绝不能含前置 import，否则 Vite 会把 glob 提升到文件顶行反超依赖。
+  for (const [name, src] of [
+    ['pixelCore.ts', coreSrc],
+    ['pixelModules.ts', modulesSrc],
+    ['pixelAdapter.ts', adapterSrc],
+  ]) {
+    assert.equal(
+      /^\s*import\s+/m.test(src),
+      false,
+      `${name} 使用 eager import.meta.glob，禁止再包含静态 import 语句（否则 Vite glob 顶置会反转求值顺序）`,
+    )
+  }
+
+  // engine.ts 必须按严格兄弟静态导入顺序先导入 core -> modules -> adapter。
+  const idxCore = engineSrc.indexOf("'./pixelCore'")
+  const idxModules = engineSrc.indexOf("'./pixelModules'")
+  const idxAdapter = engineSrc.indexOf("'./pixelAdapter'")
+  assert.ok(idxCore > 0 && idxModules > idxCore && idxAdapter > idxModules, 'engine.ts 必须严格按 pixelCore -> pixelModules -> pixelAdapter 顺序静态导入')
+})

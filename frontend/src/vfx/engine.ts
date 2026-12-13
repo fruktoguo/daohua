@@ -7,6 +7,10 @@
  * - 宿主隔离：以 `mode: 'production'`（固定 2x 原版复古粒度）挂载，严格服从服务端权威结算。
  */
 
+// 严格兄弟静态导入顺序：Vite/Rollup 严格按源码深度优先依次求值 pixelCore -> pixelModules -> pixelAdapter，
+// 避免在子模块内同时使用普通 import 与 import.meta.glob({ eager: true }) 触发 glob 顶置抢跑。
+import { PIXEL_FX_CORE_LOADED } from './pixelCore'
+import { PIXEL_FX_MODULE_COUNT } from './pixelModules'
 import { PIXEL_FX_ADAPTER_READY } from './pixelAdapter'
 
 export interface VfxSkillDescriptor {
@@ -88,7 +92,7 @@ let sharedModulesEnsured = false
  * 返回全局 `window.DaohuaVFX` 实例。
  */
 export function resolveSharedDaohuaVfx(): DaohuaVfxGlobalApi | null {
-  if (!sharedModulesEnsured && PIXEL_FX_ADAPTER_READY) {
+  if (!sharedModulesEnsured && PIXEL_FX_CORE_LOADED && PIXEL_FX_MODULE_COUNT > 0 && PIXEL_FX_ADAPTER_READY) {
     sharedModulesEnsured = true
   }
   const api = typeof window !== 'undefined' ? (window.DaohuaVFX ?? null) : null
