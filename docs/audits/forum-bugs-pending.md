@@ -17,6 +17,7 @@
 | `FB-PEND-008` | `8e81aaef-f1ef-4e64-b64b-148e359466c3` | `2026-12-12 12:14:57` | 叶天帝 (`89442d37-1bdb-476e-a7a5-a7ffc0962ae8`, Lv.31) | 快捷挂队列 | 玩家在大地图（`WorldMapPanel`）点击地点「产出资源」胶囊（如荧石铜渊的赤铜矿，当前弹出 `ItemActionMenuPopover`：图鉴/交易/分享）时诉求新增「快速队列」选项。涉及跨前后端协议与三项核心设计取舍：(1) **异地节点入队与协议/准入规则**——玩家在地图页常浏览非当前驻留节点（含从图鉴跳转地点），但现行 `ActionIntentRequest`（`src/Protocol/Contracts.cs:525`）不含 `AnchorNodeId`，且 `EcsPlayerRuntimeAdapter.cs:770-776`（总纲 §8.3）在 `effectiveNodeId` 不属于 `AllowedNodeIds` 时直接拒绝 `WRONG_LOCATION`，而 `world.travel` 恒为 `EnqueuePriority` 会打断当前队首行动（如玩家正排队 333 轮炼器/精炼），`AutoTravelEnabled` 又默认关闭；(2) **「快速队列」交互形态**——是一键静默追加队尾（默认无限 `-1` 轮会阻断队列循环后续轮转，或固定轮次，且如何自动挂载 `useActionLoadout` 记忆配装），还是唤起 `ActionModal` 选次数/配装/立即开始或入队；(3) **覆盖范围**——仅地图「产出资源」采集/挖掘行动，还是同步支持地图「栖息生灵」快捷讨伐 | 方案 A（推荐 · 扩展协议支持显式 `AnchorNodeId` 异地锚定入队 + 地图资源菜单唤起 `ActionModal` / 一键入队）：`ActionIntentRequest` 新增可选 `AnchorNodeId`，服务端按显式锚点校验 `WRONG_LOCATION`（异地入队且未开自动移动时提示或联动开启 `AutoTravelEnabled`），地图资源菜单前置「采集/挖掘入队…」（唤起绑定该地点锚点的 `ActionModal` 可选次数与配装，或并列提供一键入队）；方案 B（零后端改动 · 仅驻留本地/队尾已规划赶往该地时可入队）：在 `WorldMapPanel` 注入 `ActionModal`，本地节点直接打开行动配置弹窗，异地节点菜单显示「前往此地」或先规划赶路；方案 C：支持将 `world.travel` 作为非优先队尾条目（`priority=false`）与采集行动成对顺序追加进队列 | `[待裁定]` |
 | `FB-PEND-009` | `0ff24a50-02ae-450c-896a-845e4496a693` | `2026-12-12 22:38:07` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`) | 还是关于之前配装的问题 | 针对前帖 `f9b2dfa5` 机制说明的进一步追问与诉求：当原队列行动入队时选「不使用配装（`LoadoutPreset = null`）」、中途插队执行带生活配装的行动后，原队列恢复时是否应自动还原至插队前的配装状态（或将「不配置」视作入队时刻的隐藏配装快照）。涉及核心队列配装交互语义的正负取舍：① 若每个行动强制切入/切出快照，玩家挂机期间手动微调装备/技能/消耗品会被后续“切出还原”或“隐藏快照”覆盖导致反直觉；② 改变现行「未绑定配装 = 沿用当前穿戴」语义会影响习惯先切一次配装再续挂后续未绑配装队列的玩家，且涉及 `ActionIntent` / `ActionQueueEntry` 存档协议扩展 | 方案 A（推荐 · 仅对「优先插队抢占」增加可选回切，或保持现行显式绑定语义并在插队切装时二次提示）：若原队首无预设且即将被带预设的 `Priority` 插队抢占，可在插队时记录一次性临时回切快照（玩家期间手动换装则失效）或前端弹窗提示「原队列未绑定配装，插队切装后不会自动切回」；方案 B（全队列隐藏快照）：入队选「不使用」时自动 `Capture` 当前穿戴作为隐藏 `LoadoutPreset`（需裁定与手动换装/装备强化消耗的冲突处理）；方案 C：维持现行「仅显式绑定配装才自动切装」设定并补充界面文案提示 | `[待裁定]` |
 | `FB-PEND-010` | `1c7cc247-0d39-4cf0-aada-7dda21bd44d2` | `2026-12-12 22:19:26` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`) | <战斗>频道的日志里，看不到符箓的释放和效果？ | 服务端 `CombatActionRules.cs:1977` 实际已为战斗符箓（雷击符/血剑符/怒焰符/玄盾符等）生成详细 `auto-use.activated` 伤害/护盾/异常日志并下发至 `combat` 频道；但前端 `gameLogService.ts:93-95` 的 `isSuppressedLogTemplate` 将所有 `自动使用 ` 前缀事件统一静默过滤不入库（仅透传 `subscribeRawBatch` 播放战斗 VFX 飘字，且 `gameLogService.test.mjs:356-374` 明确锁定了 `channel: 'combat'` 下 `自动使用 止血散` 亦须被过滤的契约）。放开战斗符箓日志展示 vs 保持防刷屏静默过滤存在体验正负取舍，且需调整既有单测契约 | 方案 A（推荐 · 精细化豁免战斗进攻/护盾/特效符箓日志）：保留 `system` 频道及普通回血/回蓝丹药的静默过滤防刷屏，仅放行战斗中带有直接伤害/护盾/状态效果的符箓（或提供「战斗日志显示消耗品/符箓」开关）并同步更新 `gameLogService.test.mjs`；方案 B（全量放开 `combat` 频道 `自动使用` 日志）：仅过滤 `system` 频道持续消耗品与耗尽提示；方案 C：维持现行「文本日志静默、仅播战斗画布 VFX/飘字」的防刷屏设定并回复说明 | `[待裁定]` |
+| `FB-PEND-011` | `268cec65-3074-4995-901c-ddcb7dcdc7b8` | `2026-12-13 09:19:57` | 孙悟色 (`f1ed6711-3697-47d8-a710-9550397b441c`, Lv.21) | 关于坊市的品类 | 坊市一级主 Tab 仅有 `全部/材料/装备/消耗品/功法`，导致 `item.gongde`（功德，`category: currency`）、`item.storage-bag.broken`（破损的储物袋，`category: special`）、`item.mingshi`（命石，`category: special`）及 `item.monthly-card`（太初月令，`category: special`）4 件可交易物品在除「全部」外均隐身；另 `item.awakening-stone`（觉醒石）被 `marketFilters.ts:28` 硬编码归入 `isMaterial`、`item.zongmen-lingpai`（宗门令牌）配表为 `material/special`。储物袋分组 `ids.ts:401-428` 将上述特殊/货币类归在 `important`（重要）组，且坊市消耗品二级筛选 `resolveConsumableKind` 仅分 `战斗药品/战斗通用/技艺`，存在「新增坊市主 Tab（重要/奇珍）」vs「全部并入消耗品（并决定是否新增特殊子筛选，避免落入技艺）」的分类架构取舍 | 方案 A（推荐 · 与储物袋对齐）：坊市主 Tab 新增「重要/奇珍」（`important`）分类，统一收纳功德、破损的储物袋、命石、太初月令、觉醒石、宗门令牌，保持与背包分组同源且不污染消耗品/材料子筛选；方案 B（按玩家建议归入消耗品）：将上述 6 件统一归入 `consumable` 并移出 `isMaterial`，同时为 `ConsumableKindFilter` 新增第 4 子类「特殊/杂项」避免落入「技艺」；方案 C（仅最小补齐 4 件漏分项）：保留觉醒石与宗门令在材料，仅将 4 件隐身物品补入消耗品或新分类 | `[待裁定]` |
 
 ## 已自动采纳并落地记录（`auto_adopted`）
 
@@ -218,6 +219,29 @@
   - **方案 A（推荐 · 仅豁免战斗符箓/或新增战斗日志过滤开关）**：保持生活持续消耗品及高频回血/回蓝丹药静默防刷屏，允许战斗中符箓释放与效果（伤害/护盾/状态）展示在 `<战斗>` 频道，或提供「战斗日志显示自动消耗品/符箓」选项（同步修订 `gameLogService.test.mjs`）。
   - **方案 B（放开全部 `combat` 频道 `自动使用` 日志）**：仅过滤 `system` 频道持续消耗品激活与耗尽提示。
   - **方案 C（维持现行防刷屏设定）**：维持战斗消耗品/符箓仅在画布播放 VFX/飘字、不刷入文本日志的规则，并在原帖回复说明。
+- **裁定批注**：`[待裁定]`
+
+### `[FB-PEND-011]` 关于坊市的品类
+
+- **帖子信息**：`postId = 268cec65-3074-4995-901c-ddcb7dcdc7b8` · 板块：`bug`（当前 `status = open`）· 作者：`孙悟色`（`player_id = f1ed6711-3697-47d8-a710-9550397b441c`，`player_seq = 1393`，境界 Lv.21）· 发布时间：`2026-12-13 09:19:57 UTC+8`（`2026-12-13T01:19:57.449159+00:00`）
+- **玩家反馈原文**：
+  - 标题：`关于坊市的品类`
+  - 正文：
+    > `发现坊市里两样物品不在任何分类里，一个是干粮袋（破损的储物袋）、一个是功德，建议都归类到<消耗品>里。`
+    > `另外，觉醒石、宗门令，被归类于<材料>，个人感觉这两样似乎也应该归类为<消耗品>，因为它们都使用即直接消耗，不参加什么合成，逻辑上算不上是材料。`
+  - 追评（`6c63edad-c3b6-4578-96b5-3207d9d2372f`，`2026-12-13 09:26:02 UTC+8`）：
+    > `另外，再补充一个实际存在但没有在任何分类的物品：命石，这个显然也应该是归类到<消耗品>`
+- **线上存档与代码取证**：
+  - **正式服玩家存档现场**：核查 `economy.player_asset_balances` 与 `game.player_state_heads`（`schema_version = 60`），该玩家当前持有 `item.gongde = 1042`、`item.mingshi = 182`、`item.storage-bag.broken = 7`、`item.awakening-stone = 0`、`item.zongmen-lingpai = 0`。
+  - **本地关联代码与配表**：
+    1. `frontend/src/components/market/MarketBrowseGrid.tsx:43-49`（`PRIMARY_TABS`）与 `frontend/src/components/market/marketFilters.ts:26-49`：坊市一级主分类仅含 `all / material / equipment / consumable / manual`，`isMaterial` 仅匹配 `category === 'material' || itemId === 'item.awakening-stone'`，`isConsumable` 仅匹配 `category === 'consumable'`。
+    2. 全仓 `config/game-data/items/*.json` 扫描确认，共有 **4 件可交易物品**在除「全部」外的 4 个主分类中均完全隐身：`item.gongde`（功德，`materials.json:848-854`，`category: "currency"`）、`item.storage-bag.broken`（破损的储物袋，`materials.json:955-965`，`category: "special"`）、`item.monthly-card`（太初月令，`materials.json:966-977`，`category: "special"`）、`item.mingshi`（命石，`materials.json:978-989`，`category: "special"`）。
+    3. `item.awakening-stone`（觉醒石，`materials.json:874-885`，`category: "special", subCategory: "special"`）被 `marketFilters.ts:28` 特判归入 `isMaterial`；`item.zongmen-lingpai`（宗门令牌，`zongmen.json:1-13`，`category: "material", subCategory: "special"`）归在 `isMaterial`；两者仅在「全部材料」下可见，切换至灵材/矿石/异材/精材任意子页签均消失。
+    4. `frontend/src/game/ids.ts:401-428`（`resolveInventoryGroup`）中，背包将 `currency.*`、`item.gongde`、`item.awakening-stone`、`item.monthly-card`、`item.mingshi`、`item.storage-bag.*` 统一归入 **`important`（重要）** 分组而非 `consumable`；且坊市消耗品二级筛选 `resolveConsumableKind`（`marketFilters.ts:153-159`）目前仅区分 `combatPotion`（战斗药品）、`combatGeneral`（战斗通用）、`technique`（技艺），无栏域声明的功能道具会默认落入「技艺」。
+- **待裁定分歧**：
+  - **方案 A（推荐 · 与储物袋对齐，新增坊市主分类「重要/奇珍」）**：在 `PRIMARY_TABS` 与 `MarketPrimaryCategory` 中新增 `important`（或 `special`）一级分类，将 `功德 / 破损的储物袋 / 命石 / 太初月令 / 觉醒石 / 宗门令牌` 统一归入该类（并从 `isMaterial` 移除觉醒石与宗门令特判），与背包分组口径完全一致，且不污染「消耗品 → 技艺」语义；代价是主 Tab 由 5 个增至 6 个。
+  - **方案 B（按玩家建议统一归入「消耗品」并补齐子类）**：保持 5 个主 Tab 不变，将上述 6 件物品归入 `isConsumable`（移出 `isMaterial`），同时在 `ConsumableKindFilter` 中新增第 4 个子筛选（如「特殊/功能」，同步更新中英文词条），避免功德、太初月令、觉醒石、宗门令牌落入「技艺」子分类。
+  - **方案 C（仅补齐 4 件隐身物品）**：仅解决破损的储物袋、功德、命石、太初月令在坊市主分类中隐身的问题，保留觉醒石与宗门令牌在材料分类中。
 - **裁定批注**：`[待裁定]`
 
 ## 详细取证记录模板
